@@ -1,0 +1,260 @@
+use super::*;
+use near_sdk::test_utils::{accounts, VMContextBuilder};
+use near_sdk::testing_env;
+
+const NEAR: u128 = 1_000_000_000_000_000_000_000_000;
+
+fn admin() -> AccountId { accounts(0) }
+fn pets() -> AccountId { accounts(1) }
+fn brain() -> AccountId { accounts(2) }
+fn alice() -> AccountId { accounts(3) }
+fn bob() -> AccountId { accounts(4) }
+fn arena_acct() -> AccountId { accounts(5) }
+
+fn config() -> Config {
+    Config { admin: admin(), pets: pets(), brain: brain(), referee_fee_bps: 500, job_fee_bps: 500, sale_fee_bps: 300 }
+}
+
+fn ctx(predecessor: AccountId, deposit: u128) -> VMContextBuilder {
+    let mut b = VMContextBuilder::new();
+    b.current_account_id(arena_acct())
+        .signer_account_id(predecessor.clone())
+        .predecessor_account_id(predecessor)
+        .attached_deposit(NearToken::from_yoctonear(deposit))
+        .block_timestamp(1_000);
+    b
+}
+
+fn setup() -> Contract {
+    testing_env!(ctx(admin(), 0).build());
+    Contract::new(config())
+}
+
+// ----------------------------------------------------------------- duels
+
+#[test]
+fn duel_lifecycle_open_accept_settle() {
+    let mut c = setup();
+    testing_env!(ctx(alice(), 0).build());
+    let _ = c.create_duel("1".into(), "2".into(), U128(NEAR / 100));
+    let d = c.get_duel(1).unwrap();
+    assert_eq!(d.status, DuelStatus::Open);
+    assert_eq!(d.owner_a, alice());
+    // the pets contract locked the challenger's stake
+    testing_env!(ctx(arena_acct(), 0).signer_account_id(alice()).build());
+    assert!(c.on_stake_locked(1, false, Ok(true)));
+    assert_eq!(c.get_duel(1).unwrap().status, DuelStatus::Open);
+    assert_eq!(c.open_duels(None).len(), 1);
+    // bob accepts and his stake locks
+    testing_env!(ctx(bob(), 0).build());
+    let _ = c.accept_duel(1);
+    testing_env!(ctx(arena_acct(), 0).signer_account_id(bob()).build());
+    assert!(c.on_stake_locked(1, true, Ok(true)));
+    let d = c.get_duel(1).unwrap();
+    assert_eq!(d.status, DuelStatus::Accepted);
+    assert_eq!(d.owner_b, Some(bob()));
+    assert_eq!(c.open_duels(None).len(), 0);
+    // the brain settles: A wins, referee pet 9
+    testing_env!(ctx(brain(), 0).build());
+    let r = c.settle_duel(1, "riddlehash".into(), Some("9".into()), Winner::A, "A named the candle".into());
+    assert!(matches!(r, PromiseOrValue::Promise(_)));
+    let d = c.get_duel(1).unwrap();
+    assert_eq!(d.status, DuelStatus::Settled);
+    assert_eq!(d.winner, Some(Winner::A));
+    assert_eq!(d.referee.as_deref(), Some("9"));
+    assert_eq!(c.duels_for_pet("1".into(), None).len(), 1);
+}
+
+#[test]
+fn duel_is_cancelled_when_the_challenger_cannot_stake() {
+    let mut c = setup();
+    testing_env!(ctx(alice(), 0).build());
+    let _ = c.create_duel("1".into(), "2".into(), U128(NEAR));
+    testing_env!(ctx(arena_acct(), 0).build());
+    assert!(!c.on_stake_locked(1, false, Ok(false)));
+    assert_eq!(c.get_duel(1).unwrap().status, DuelStatus::Cancelled);
+    // a failed promise counts as not locked too
+    testing_env!(ctx(alice(), 0).build());
+    let _ = c.create_duel("1".into(), "2".into(), U128(NEAR));
+    testing_env!(ctx(arena_acct(), 0).build());
+    assert!(!c.on_stake_locked(2, false, Err(PromiseError::Failed)));
+    assert_eq!(c.get_duel(2).unwrap().status, DuelStatus::Cancelled);
+}
+
+#[test]
+#[should_panic(expected = "You cannot accept your own challenge")]
+fn cannot_accept_own_duel() {
+    let mut c = setup();
+    testing_env!(ctx(alice(), 0).build());
+    let _ = c.create_duel("1".into(), "2".into(), U128(NEAR / 100));
+    let _ = c.accept_duel(1);
+}
+
+#[test]
+#[should_panic(expected = "Only the brain may call this")]
+fn only_brain_settles() {
+    let mut c = setup();
+    testing_env!(ctx(alice(), 0).build());
+    let _ = c.create_duel("1".into(), "2".into(), U128(NEAR / 100));
+    testing_env!(ctx(arena_acct(), 0).build());
+    c.on_stake_locked(1, false, Ok(true));
+    testing_env!(ctx(bob(), 0).build());
+    let _ = c.accept_duel(1);
+    testing_env!(ctx(arena_acct(), 0).build());
+    c.on_stake_locked(1, true, Ok(true));
+    testing_env!(ctx(alice(), 0).build());
+    let _ = c.settle_duel(1, "h".into(), None, Winner::A, "x".into());
+}
+
+#[test]
+#[should_panic(expected = "Duel is not accepted")]
+fn cannot_settle_an_open_duel() {
+    let mut c = setup();
+    testing_env!(ctx(alice(), 0).build());
+    let _ = c.create_duel("1".into(), "2".into(), U128(NEAR / 100));
+    testing_env!(ctx(brain(), 0).build());
+    let _ = c.settle_duel(1, "h".into(), None, Winner::A, "x".into());
+}
+
+#[test]
+fn challenger_can_cancel_an_open_duel() {
+    let mut c = setup();
+    testing_env!(ctx(alice(), 0).build());
+    let _ = c.create_duel("1".into(), "2".into(), U128(NEAR / 100));
+    let _ = c.cancel_duel(1);
+    assert_eq!(c.get_duel(1).unwrap().status, DuelStatus::Cancelled);
+}
+
+// ------------------------------------------------------------------ jobs
+
+#[test]
+fn job_lifecycle_post_apply_assign_deliver_accept() {
+    let mut c = setup();
+    testing_env!(ctx(alice(), NEAR / 4).build());
+    let job = c.post_job("naming".into(), "briefhash".into());
+    assert_eq!(job.status, JobStatus::Open);
+    assert_eq!(job.bounty.0, NEAR / 4);
+    // bob's pet 7 applies; ownership confirmed by the pets contract
+    testing_env!(ctx(bob(), 0).build());
+    let _ = c.apply(1, "7".into());
+    testing_env!(ctx(arena_acct(), 0).build());
+    assert!(c.on_apply_checked(1, "7".into(), Ok(true)));
+    assert!(!c.on_apply_checked(1, "8".into(), Ok(false)), "a pet bob does not own is not added");
+    assert_eq!(c.get_job(1).unwrap().applicants, vec!["7".to_string()]);
+    // alice assigns, the brain delivers, alice accepts with a 5
+    testing_env!(ctx(alice(), 0).build());
+    c.assign(1, "7".into());
+    assert_eq!(c.get_job(1).unwrap().status, JobStatus::Assigned);
+    testing_env!(ctx(brain(), 0).build());
+    c.deliver(1, "outhash".into());
+    assert_eq!(c.get_job(1).unwrap().status, JobStatus::Delivered);
+    testing_env!(ctx(alice(), 0).build());
+    let _ = c.accept(1, 5);
+    let j = c.get_job(1).unwrap();
+    assert_eq!(j.status, JobStatus::Accepted);
+    assert_eq!(j.rating, Some(5));
+    assert_eq!(c.fees_balance().0, NEAR / 4 * 500 / 10_000, "5% job fee kept");
+    assert_eq!(c.jobs_by_status(JobStatus::Accepted, None).len(), 1);
+}
+
+#[test]
+fn reject_allows_one_revision_then_refunds() {
+    let mut c = setup();
+    testing_env!(ctx(alice(), NEAR / 4).build());
+    c.post_job("writing".into(), "b".into());
+    testing_env!(ctx(arena_acct(), 0).build());
+    c.on_apply_checked(1, "7".into(), Ok(true));
+    testing_env!(ctx(alice(), 0).build());
+    c.assign(1, "7".into());
+    testing_env!(ctx(brain(), 0).build());
+    c.deliver(1, "v1".into());
+    testing_env!(ctx(alice(), 0).build());
+    assert!(c.reject(1).is_none(), "first rejection asks for a revision");
+    let j = c.get_job(1).unwrap();
+    assert_eq!(j.status, JobStatus::Assigned);
+    assert_eq!(j.revisions, 1);
+    testing_env!(ctx(brain(), 0).build());
+    c.deliver(1, "v2".into());
+    testing_env!(ctx(alice(), 0).build());
+    assert!(c.reject(1).is_some(), "second rejection refunds the poster");
+    assert_eq!(c.get_job(1).unwrap().status, JobStatus::Refunded);
+}
+
+#[test]
+#[should_panic(expected = "Not your job")]
+fn only_poster_assigns() {
+    let mut c = setup();
+    testing_env!(ctx(alice(), NEAR / 4).build());
+    c.post_job("summary".into(), "b".into());
+    testing_env!(ctx(arena_acct(), 0).build());
+    c.on_apply_checked(1, "7".into(), Ok(true));
+    testing_env!(ctx(bob(), 0).build());
+    c.assign(1, "7".into());
+}
+
+#[test]
+#[should_panic(expected = "Unknown job kind")]
+fn job_kinds_are_fixed() {
+    let mut c = setup();
+    testing_env!(ctx(alice(), NEAR / 4).build());
+    c.post_job("hacking".into(), "b".into());
+}
+
+// ---------------------------------------------------------------- market
+
+#[test]
+fn listing_via_approval_then_buy_pays_seller_minus_fee() {
+    let mut c = setup();
+    testing_env!(ctx(pets(), 0).build());
+    c.nft_on_approve("1".into(), alice(), 3, "{\"price\":\"2000000000000000000000000\"}".into());
+    let l = c.get_listing("1".into()).unwrap();
+    assert_eq!(l.seller, alice());
+    assert_eq!(l.price.0, 2 * NEAR);
+    assert_eq!(l.approval_id, 3);
+    testing_env!(ctx(bob(), 2 * NEAR).build());
+    let _ = c.buy("1".into());
+    assert!(c.get_listing("1".into()).is_none(), "listing is consumed on buy");
+    testing_env!(ctx(arena_acct(), 0).build());
+    let _ = c.on_sold("1".into(), alice(), bob(), U128(2 * NEAR), U128(2 * NEAR), Ok(()));
+    assert_eq!(c.fees_balance().0, 2 * NEAR * 300 / 10_000, "3% sale fee kept");
+}
+
+#[test]
+fn failed_transfer_refunds_the_buyer_and_keeps_no_fee() {
+    let mut c = setup();
+    testing_env!(ctx(pets(), 0).build());
+    c.nft_on_approve("1".into(), alice(), 3, "{\"price\":\"1000000000000000000000000\"}".into());
+    testing_env!(ctx(bob(), NEAR).build());
+    let _ = c.buy("1".into());
+    testing_env!(ctx(arena_acct(), 0).build());
+    let _ = c.on_sold("1".into(), alice(), bob(), U128(NEAR), U128(NEAR), Err(PromiseError::Failed));
+    assert_eq!(c.fees_balance().0, 0);
+}
+
+#[test]
+#[should_panic(expected = "Only the pets contract")]
+fn only_pets_contract_can_list() {
+    let mut c = setup();
+    testing_env!(ctx(bob(), 0).build());
+    c.nft_on_approve("1".into(), bob(), 1, "{\"price\":\"1\"}".into());
+}
+
+#[test]
+#[should_panic(expected = "Attach the full price")]
+fn buy_needs_the_price() {
+    let mut c = setup();
+    testing_env!(ctx(pets(), 0).build());
+    c.nft_on_approve("1".into(), alice(), 3, "{\"price\":\"1000000000000000000000000\"}".into());
+    testing_env!(ctx(bob(), NEAR / 2).build());
+    let _ = c.buy("1".into());
+}
+
+#[test]
+fn seller_can_unlist() {
+    let mut c = setup();
+    testing_env!(ctx(pets(), 0).build());
+    c.nft_on_approve("1".into(), alice(), 3, "{\"price\":\"1000000000000000000000000\"}".into());
+    testing_env!(ctx(alice(), 0).build());
+    c.unlist("1".into());
+    assert!(c.get_listing("1".into()).is_none());
+}

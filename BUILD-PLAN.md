@@ -43,13 +43,13 @@ Each day ends with something runnable. P0 features only until day 10.
 
 | Day | Date | Goal | Done when |
 | --- | --- | --- | --- |
-| 1 | Sat 1 Nov | Repo, monorepo layout, `pets` contract skeleton with NEP-171 | `cargo test` mints and transfers a pet in sandbox |
-| 2 | Sun 2 Nov | Pet state, traits, `feed`, `charge_inference`, spending policy, sleep | Policy tests green: cap, wrong caller, sleep at zero |
+| 1 | ~~Sat 1 Nov~~ done 21 Oct | Repo, monorepo layout, `pets` contract skeleton with NEP-171 | done: 20 unit tests, wasm builds |
+| 2 | ~~Sun 2 Nov~~ done 21 Oct | Pet state, traits, `feed`, `charge_inference`, spending policy, sleep | done: cap, wrong caller, sleep at zero, Intents hook, retire, leaderboards all tested |
 | 3 | Mon 3 Nov | Brain service: chat endpoint, NEAR AI Cloud call, attestation, charge | `curl /chat` returns a reply and the pet balance drops on testnet |
 | 4 | Tue 4 Nov | Web app: sign-in, mint (sponsored), pet home with chat and food bar | A new user mints and chats in the browser with no wallet |
 | 5 | Wed 5 Nov | Memory and mood, personalities, avatar SVGs, sleep/wake UI | Pet remembers your name across sessions; sleeps and wakes |
 | 6 | Thu 6 Nov | Feeding: wallet feed + Intents 1-Click flow + public pet page | Feed from another chain credits the pet; shareable link works |
-| 7 | Fri 7 Nov | `arena` contract: duels escrow + brain duel runner | Two pets duel on testnet, pot moves, replay stored |
+| 7 | ~~Fri 7 Nov~~ contract done 21 Oct | `arena` contract: duels escrow + brain duel runner | contract: 15 unit tests; the brain duel runner and testnet run are still due in the window |
 | 8 | Sat 8 Nov | Duel UI, referee pet, leaderboard views | Judge can run a duel from the browser end to end |
 | 9 | Sun 9 Nov | Jobs: contract escrow, three job types, brain job runner, UI | Post → apply → deliver → accept → pet paid, rated |
 | 10 | Mon 10 Nov | Marketplace: list, buy (NEAR + Intents), gift; memory transfers | Second account buys a pet and sees its memory |

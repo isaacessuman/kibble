@@ -45,6 +45,15 @@ enum StorageKey {
     Pets,
 }
 
+/// Where locked funds go when the arena settles.
+#[near(serializers = [json, borsh])]
+#[derive(Clone, Debug)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum PayTo {
+    Pet { pet_id: TokenId, reason: String },
+    Treasury,
+}
+
 /// Fees and roles. All amounts in yoctoNEAR.
 #[near(serializers = [json, borsh])]
 #[derive(Clone, Debug)]
@@ -239,10 +248,15 @@ impl Contract {
 
     // ------------------------------------------------------- arena-only calls
 
-    /// Lock part of a pet's balance as a duel stake or job budget. Returns false when the pet
-    /// cannot afford it or the stake exceeds its level cap.
-    pub fn lock_stake(&mut self, pet_id: TokenId, amount: U128) -> bool {
+    /// Lock part of a pet's balance as a duel stake or job budget. The arena passes the account
+    /// that asked, and we check it owns the pet, so only an owner can stake their pet's money.
+    /// Returns false when the pet is asleep, cannot afford it, the stake exceeds its level cap,
+    /// or `owner` does not own it.
+    pub fn lock_stake_for(&mut self, pet_id: TokenId, amount: U128, owner: AccountId) -> bool {
         self.assert_arena();
+        if self.owner_of(&pet_id) != owner {
+            return false;
+        }
         let pet = self.pets.get_mut(&pet_id).expect("No such pet");
         if pet.mood == Mood::Asleep || amount.0 > pet.balance || amount.0 > stake_cap(pet.level) {
             return false;
@@ -252,14 +266,41 @@ impl Contract {
         true
     }
 
-    /// Release a lock: `to_balance` returns to the pet, the rest leaves to the arena's winner.
-    pub fn release_stake(&mut self, pet_id: TokenId, locked: U128, to_balance: U128) {
+    /// Return locked funds to the pet's own balance (a cancelled duel, a drawn duel).
+    pub fn unlock(&mut self, pet_id: TokenId, amount: U128) {
         self.assert_arena();
         let pet = self.pets.get_mut(&pet_id).expect("No such pet");
-        require!(pet.locked >= locked.0, "Not that much locked");
-        require!(to_balance.0 <= locked.0, "Cannot return more than locked");
-        pet.locked -= locked.0;
-        pet.balance += to_balance.0;
+        require!(pet.locked >= amount.0, "Not that much locked");
+        pet.locked -= amount.0;
+        pet.balance += amount.0;
+    }
+
+    /// Move locked funds from one pet to another pet's balance (a lost duel), or to the
+    /// treasury (a referee fee with no referee pet). The NEAR never leaves this contract.
+    pub fn pay_from_locked(&mut self, from_pet: TokenId, amount: U128, to: PayTo) {
+        self.assert_arena();
+        {
+            let from = self.pets.get_mut(&from_pet).expect("No such pet");
+            require!(from.locked >= amount.0, "Not that much locked");
+            from.locked -= amount.0;
+        }
+        match to {
+            PayTo::Pet { pet_id, reason } => {
+                let now = env::block_timestamp();
+                let pet = self.pets.get_mut(&pet_id).expect("No such pet");
+                pet.balance += amount.0;
+                pet.earned += amount.0;
+                if pet.mood == Mood::Asleep && pet.balance > 0 {
+                    pet.mood = Mood::Hungry;
+                }
+                if reason == "duel_win" {
+                    pet.duel_wins += 1;
+                }
+                let _ = now;
+                self.refresh_extra(&pet_id);
+            }
+            PayTo::Treasury => self.treasury += amount.0,
+        }
     }
 
     /// Credit a pet: duel winnings, job payment, referee fee. The arena attaches the NEAR.
@@ -394,6 +435,10 @@ impl Contract {
 
     pub fn get_policy(&self, pet_id: TokenId) -> Option<PolicyView> {
         self.pets.get(&pet_id).map(|p| PolicyView::for_pet(p, &self.config, env::block_timestamp()))
+    }
+
+    pub fn is_owner(&self, pet_id: TokenId, account_id: AccountId) -> bool {
+        self.tokens.owner_by_id.get(&pet_id).map(|o| o == account_id).unwrap_or(false)
     }
 
     pub fn get_config(&self) -> Config {

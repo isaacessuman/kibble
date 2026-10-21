@@ -186,16 +186,25 @@ fn transfer_moves_the_balance_and_memory_with_the_token() {
 fn arena_locks_stakes_within_cap_and_credits_winnings() {
     let mut c = setup();
     let id = mint_for(&mut c, alice(), NEAR);
+    let rival = mint_for(&mut c, bob(), NEAR);
     testing_env!(ctx(arena(), 0, DAY + 1).build());
-    assert!(!c.lock_stake(id.clone(), U128(stake_cap(1) + 1)), "over the stake cap");
-    assert!(c.lock_stake(id.clone(), U128(NEAR / 100)));
+    assert!(!c.lock_stake_for(id.clone(), U128(stake_cap(1) + 1), alice()), "over the stake cap");
+    assert!(!c.lock_stake_for(id.clone(), U128(NEAR / 100), bob()), "bob does not own it");
+    assert!(c.lock_stake_for(id.clone(), U128(NEAR / 100), alice()));
     let v = c.get_pet(id.clone()).unwrap();
     assert_eq!(v.locked.0, NEAR / 100);
     assert_eq!(v.balance.0, NEAR - NEAR / 100);
-    // the duel is lost: the lock leaves, nothing comes back
+    // the duel is lost: the stake goes to the rival, minus a referee fee to the treasury
     testing_env!(ctx(arena(), 0, DAY + 3).build());
-    c.release_stake(id.clone(), U128(NEAR / 100), U128(0));
+    let before = c.treasury_balance().0;
+    c.pay_from_locked(id.clone(), U128(NEAR / 200), PayTo::Pet { pet_id: rival.clone(), reason: "duel_win".into() });
+    c.pay_from_locked(id.clone(), U128(NEAR / 200), PayTo::Treasury);
     c.record(id.clone(), "duel_loss".into(), None);
+    assert_eq!(c.treasury_balance().0, before + NEAR / 200);
+    let r = c.get_pet(rival).unwrap();
+    assert_eq!(r.balance.0, NEAR + NEAR / 200);
+    assert_eq!(r.duel_wins, 1);
+    assert_eq!(r.earned.0, NEAR / 200);
     // later it wins a job and is credited 0.1 NEAR by the arena
     testing_env!(ctx(arena(), NEAR / 10, DAY + 4).build());
     let v = c.credit(id.clone(), "job:42".into());
@@ -279,6 +288,20 @@ fn leaderboards_sort() {
 }
 
 #[test]
+fn unlock_returns_a_stake_after_a_draw() {
+    let mut c = setup();
+    let id = mint_for(&mut c, alice(), NEAR);
+    testing_env!(ctx(arena(), 0, DAY + 1).build());
+    assert!(c.lock_stake_for(id.clone(), U128(NEAR / 100), alice()));
+    c.unlock(id.clone(), U128(NEAR / 100));
+    let v = c.get_pet(id.clone()).unwrap();
+    assert_eq!(v.locked.0, 0);
+    assert_eq!(v.balance.0, NEAR);
+    assert!(c.is_owner(id.clone(), alice()));
+    assert!(!c.is_owner(id, bob()));
+}
+
+#[test]
 fn xp_levels_up_and_raises_the_cap() {
     let mut c = setup();
     let id = mint_for(&mut c, alice(), NEAR);
@@ -296,7 +319,7 @@ fn locked_pets_cannot_be_transferred() {
     let mut c = setup();
     let id = mint_for(&mut c, alice(), NEAR);
     testing_env!(ctx(arena(), 0, DAY + 1).build());
-    assert!(c.lock_stake(id.clone(), U128(NEAR / 100)));
+    assert!(c.lock_stake_for(id.clone(), U128(NEAR / 100), alice()));
     testing_env!(ctx(alice(), 1, DAY + 2).build());
     c.nft_transfer(bob(), id, None, None);
 }

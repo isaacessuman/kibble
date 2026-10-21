@@ -53,9 +53,13 @@ pub fn charge_inference(&mut self, pet_id: PetId, cost: U128, memory_root: Optio
 pub fn add_xp(&mut self, pet_id: PetId, xp: u32);
 pub fn set_mood(&mut self, pet_id: PetId, mood: u8);
 
-// Arena hooks — only callable by the arena contract
-pub fn lock_stake(&mut self, pet_id: PetId, amount: U128) -> bool;
-pub fn settle(&mut self, pet_id: PetId, delta: I128);         // credit or debit after duel/job
+// Arena hooks — only callable by the arena contract. Pet money never leaves this contract:
+pub fn lock_stake_for(&mut self, pet_id: PetId, amount: U128, owner: AccountId) -> bool; // checks owner
+pub fn unlock(&mut self, pet_id: PetId, amount: U128);                                    // draw / cancel
+pub fn pay_from_locked(&mut self, from_pet: PetId, amount: U128, to: PayTo);              // to a pet or the treasury
+pub fn credit(&mut self, pet_id: PetId, reason: String);                                  // payable: job pay, sale
+pub fn record(&mut self, pet_id: PetId, event: String, rating: Option<u8>);
+pub fn is_owner(&self, pet_id: PetId, account_id: AccountId) -> bool;
 
 // Views
 pub fn get_pet(&self, pet_id: PetId) -> PetView;             // includes computed hunger, state, age
@@ -75,20 +79,23 @@ Policy rules in `charge_inference`:
 Escrow for duels, jobs, and fixed-price sales. Cross-contract calls into `pets` for stakes and settlement.
 
 ```rust
-// Duels
-pub fn create_duel(&mut self, challenger: PetId, opponent: PetId, stake: U128) -> DuelId;
-pub fn accept_duel(&mut self, duel_id: DuelId);             // opponent owner
-pub fn submit_answers(&mut self, duel_id: DuelId, a: String, b: String, referee: PetId, verdict: u8); // brain key
-// Jobs
-pub fn post_job(&mut self, kind: JobKind, brief: String) -> JobId;   // payable: bounty
-pub fn apply(&mut self, job_id: JobId, pet_id: PetId);
-pub fn deliver(&mut self, job_id: JobId, output_hash: Base64VecU8); // brain key
-pub fn accept(&mut self, job_id: JobId, rating: u8);                 // poster → pays pet, updates reputation
-pub fn reject(&mut self, job_id: JobId);                             // one revision then refund
-// Market
-pub fn list(&mut self, pet_id: PetId, price: U128);
+// Duels (stakes are locked on the pets contract; the arena never holds pet money)
+pub fn create_duel(&mut self, pet_a: PetId, pet_b: PetId, stake: U128) -> Promise;  // locks A's stake, owner-checked
+pub fn accept_duel(&mut self, duel_id: DuelId) -> Promise;                           // locks B's stake
+pub fn cancel_duel(&mut self, duel_id: DuelId) -> Promise;                           // challenger, open duels only
+pub fn settle_duel(&mut self, duel_id, riddle_hash, referee: Option<PetId>, winner: Winner, reason) // brain key
+// Jobs (bounties are escrowed in the arena account)
+pub fn post_job(&mut self, kind: String, brief_hash: String) -> Job;   // payable: bounty; kinds naming|summary|writing
+pub fn apply(&mut self, job_id: JobId, pet_id: PetId) -> Promise;      // ownership checked via pets.is_owner
+pub fn assign(&mut self, job_id: JobId, pet_id: PetId);                // poster
+pub fn deliver(&mut self, job_id: JobId, output_hash: String);         // brain key
+pub fn accept(&mut self, job_id: JobId, rating: u8) -> Promise;        // poster: pays the pet via pets.credit, 5% fee
+pub fn reject(&mut self, job_id: JobId) -> Option<Promise>;            // first: one revision; second: refund
+pub fn cancel_job(&mut self, job_id: JobId) -> Promise;                // poster, open jobs only
+// Market (standard NEP-178 flow: owner approves the arena with {"price":".."}, that is the listing)
+pub fn nft_on_approve(&mut self, token_id, owner_id, approval_id, msg);
 pub fn unlist(&mut self, pet_id: PetId);
-pub fn buy(&mut self, pet_id: PetId);                                 // payable; uses NEP-178 approval
+pub fn buy(&mut self, pet_id: PetId) -> Promise;                       // payable; transfers first, pays seller on success, 3% fee
 ```
 
 Duel and job text lives off-chain (Postgres) with hashes onchain, to keep storage cheap. Replays are served from the DB and verifiable against the hash.
