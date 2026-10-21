@@ -145,7 +145,7 @@ export function PetHome({ pet: initial, history = [], lastReceipt = null, others
 
   return (
     <section className="wrap grid" style={{ gridTemplateColumns: "1fr", gap: 32, paddingTop: 32, paddingBottom: 32, alignItems: "start" }}>
-      {feeding && <FeedSheet petId={pet.id} petName={pet.name} onClose={() => setFeeding(false)} onFed={() => { setFeeding(false); wake(); router.refresh(); }} />}
+      {feeding && <FeedSheet petId={pet.id} petName={pet.name} onClose={() => setFeeding(false)} onFed={() => { setFeeding(false); wake(); const t = cachedToken(initial.id); if (t && !access) setAccess({ token: t.token, kind: t.kind }); router.refresh(); }} />}
       <style>{`@media (min-width: 980px){ .pet-cols { grid-template-columns: 420px 1fr !important; } }`}</style>
       <div className="pet-cols grid" style={{ gridTemplateColumns: "1fr", gap: 32, alignItems: "start" }}>
         <div className="stack" style={{ gap: 16 }}>

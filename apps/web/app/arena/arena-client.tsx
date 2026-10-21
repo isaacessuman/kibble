@@ -156,7 +156,10 @@ export function ArenaClient({ open, pets, showcase }: { open: Duel[]; pets: Pet[
                   <span className="title">{a?.name ?? d.pet_a} challenges {b?.name ?? d.pet_b}</span>
                   <span className="small muted">Stake ${yoctoToUsd(d.stake).toFixed(2)} each · #{d.id}</span>
                 </div>
-                {forMe ? <Button size="sm" onClick={() => accept(d.id)} disabled={busy !== null}>Accept</Button> : <Badge>waiting</Badge>}
+                <div className="row" style={{ gap: 8 }}>
+                  <Button size="sm" variant="ghost" href={`/duel/${d.id}`}>Watch</Button>
+                  {forMe ? <Button size="sm" onClick={() => accept(d.id)} disabled={busy !== null}>Accept</Button> : <Badge>waiting</Badge>}
+                </div>
               </div>
             );
           })}

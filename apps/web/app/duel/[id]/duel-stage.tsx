@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Badge, Button, PetSprite } from "@/components/kibble";
+import { Badge, Button, PetSprite, Strip } from "@/components/kibble";
 import { renderFor } from "@/lib/pets";
 import type { Duel, DuelTranscript } from "@/lib/arena";
 
@@ -22,10 +22,31 @@ function useTyped(text: string, on: boolean, speed = 18) {
   return on ? text.slice(0, n) : "";
 }
 
-export function DuelStage({ duel, transcript }: { duel: Duel; transcript: DuelTranscript | null }) {
+export function DuelStage({ duel: initialDuel, transcript: initialTranscript, names }: { duel: Duel; transcript: DuelTranscript | null; names?: { a: string; b: string } }) {
   const [beat, setBeat] = useState(0);
   const [auto, setAuto] = useState(true);
-  const t = transcript;
+  const [duel, setDuel] = useState(initialDuel);
+  const [t, setT] = useState(initialTranscript);
+  const [running, setRunning] = useState(false);
+  // a duel that is accepted but not settled: watch it live, and kick the brain if nobody has
+  useEffect(() => {
+    if (t || duel.status === "settled" || duel.status === "cancelled") return;
+    let alive = true;
+    const tick = async () => {
+      const r = await fetch(`/api/duel/${duel.id}`, { cache: "no-store" }).then((x) => x.json()).catch(() => null);
+      if (!alive || !r) return;
+      if (r.duel) setDuel(r.duel);
+      if (r.transcript) setT(r.transcript);
+    };
+    const h = setInterval(tick, 3000);
+    tick();
+    if ((duel.status === "accepted" || duel.status === "open") && !running) {
+      setRunning(true);
+      fetch("/api/duel/run", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ duelId: duel.id }) }).catch(() => undefined);
+    }
+    return () => { alive = false; clearInterval(h); };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [duel.status, t]);
   const typedA = useTyped(t?.answers.a ?? "", beat >= 1);
   const typedB = useTyped(t?.answers.b ?? "", beat >= 1, 22);
   useEffect(() => {
@@ -40,8 +61,9 @@ export function DuelStage({ duel, transcript }: { duel: Duel; transcript: DuelTr
     return (
       <section className="wrap stack" style={{ paddingTop: 40, paddingBottom: 72, gap: 12 }}>
         <span className="label" style={{ color: "var(--kibble-deep)" }}>Arena · Duel #{duel.id}</span>
-        <h1 className="display-lg">{duel.pet_a} vs {duel.pet_b}</h1>
-        <p className="body muted">This duel is {duel.status}. The show starts once it is settled.</p>
+        <h1 className="display-lg">{names?.a ?? duel.pet_a} vs {names?.b ?? duel.pet_b}</h1>
+        <p className="body muted">{duel.status === "open" ? `Waiting for ${names?.b ?? duel.pet_b} to accept. This page updates by itself.` : duel.status === "accepted" ? "Both pets are thinking inside their enclaves and the referee is reading. The show starts the moment it settles." : `This duel is ${duel.status}.`}</p>
+        {duel.status !== "cancelled" && <Strip tone="chain" busy>Live · watching duel #{duel.id} on NEAR</Strip>}
         <div className="row"><Button href="/arena">Back to the arena</Button></div>
       </section>
     );

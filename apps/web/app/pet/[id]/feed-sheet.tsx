@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { rememberPaid } from "@/lib/chat-auth";
 import QRCode from "qrcode";
 import { Badge, Button, Strip } from "@/components/kibble";
 
@@ -127,7 +128,11 @@ function ChainTab({ petId, petName, onFed }: { petId: string; petName: string; o
         const r = await fetch(`/api/feed/status?depositAddress=${encodeURIComponent(quote.depositAddress)}&pet=${encodeURIComponent(petId)}`);
         const d = await r.json();
         setStatus(d.status ?? null);
-        if (d.status === "SUCCESS") { clearInterval(t); onFed(); }
+        if (d.status === "SUCCESS") {
+          clearInterval(t);
+          if (d.talk?.token) rememberPaid(petId, d.talk.token); // the feeder may now talk to the pet
+          onFed();
+        }
         if (["FAILED", "REFUNDED", "INCOMPLETE_DEPOSIT"].includes(d.status)) clearInterval(t);
       } catch { /* keep polling */ }
     }, 5000);

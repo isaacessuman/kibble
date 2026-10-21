@@ -1,6 +1,7 @@
 import { notFound } from "next/navigation";
 import { Nav } from "@/components/kibble";
 import { getDuel, readDuelTranscript } from "@/lib/arena";
+import { getPetView } from "@/lib/near";
 import { DuelStage } from "./duel-stage";
 
 export const dynamic = "force-dynamic";
@@ -20,10 +21,11 @@ export default async function DuelPage({ params }: { params: Promise<{ id: strin
   if (!Number.isInteger(duelId)) notFound();
   const [duel, transcript] = await Promise.all([getDuel(duelId), readDuelTranscript(duelId)]);
   if (!duel) notFound();
+  const [a, b] = transcript ? [null, null] : await Promise.all([getPetView(duel.pet_a), getPetView(duel.pet_b)]);
   return (
     <>
       <Nav active="Arena" />
-      <DuelStage duel={duel} transcript={transcript} />
+      <DuelStage duel={duel} transcript={transcript} names={{ a: a?.name ?? duel.pet_a, b: b?.name ?? duel.pet_b }} />
     </>
   );
 }

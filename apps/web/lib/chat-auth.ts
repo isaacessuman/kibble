@@ -65,6 +65,11 @@ export async function walletOwnerToken(petId: string, signMessage: (p: { message
   return d.token!;
 }
 
+/** A paid session handed over by another flow (a cross-chain feed that settled). */
+export function rememberPaid(petId: string, token: string) {
+  remember(petId, token, "paid", 7 * 24 * 60 * 60 * 1000);
+}
+
 /** Visitor session from a feed transaction hash. */
 export async function paidToken(petId: string, txHash: string): Promise<{ token: string; messages: number }> {
   const d = await exchange(petId, { txHash });
