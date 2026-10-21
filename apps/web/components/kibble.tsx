@@ -1,0 +1,211 @@
+"use client";
+
+import Link from "next/link";
+import { useRef, useState, type MouseEvent, type ReactNode } from "react";
+
+/* TSX ports of the Kibble design system components (see design-system/project/components).
+   Styles come from app/components.css; tokens from app/tokens.css. */
+
+const cx = (...xs: Array<string | false | null | undefined>) => xs.filter(Boolean).join(" ");
+
+export type Species = "cat" | "pup" | "frog" | "owl" | "bot" | "blob";
+export type Mood = "content" | "hungry" | "sad" | "asleep";
+
+export function Button({
+  variant = "primary",
+  size = "md",
+  href,
+  children,
+  className,
+  ...rest
+}: {
+  variant?: "primary" | "secondary" | "ghost" | "danger";
+  size?: "sm" | "md" | "lg";
+  href?: string;
+  children: ReactNode;
+  className?: string;
+  onClick?: () => void;
+  disabled?: boolean;
+  type?: "button" | "submit";
+}) {
+  const cls = cx("kb-btn", `kb-btn--${variant}`, size !== "md" && `kb-btn--${size}`, className);
+  if (href) {
+    return (
+      <Link href={href} className={cls}>
+        {children}
+      </Link>
+    );
+  }
+  return (
+    <button className={cls} type={rest.type ?? "button"} onClick={rest.onClick} disabled={rest.disabled}>
+      {children}
+    </button>
+  );
+}
+
+export function KibbleBar({
+  filled,
+  pieces = 8,
+  amount,
+  name = "Pet",
+  size,
+}: {
+  filled: number;
+  pieces?: number;
+  amount?: string;
+  name?: string;
+  size?: "md" | "lg";
+}) {
+  const f = Math.max(0, Math.min(pieces, filled));
+  const state = f === 0 ? "asleep" : f < 3 ? "hungry" : "fed";
+  return (
+    <div
+      className={cx("kb-bar", `kb-bar--${state}`, size === "lg" && "kb-bar--lg")}
+      role="img"
+      aria-label={`${name} has ${f} of ${pieces} kibble${amount ? `, ${amount}` : ""}`}
+    >
+      <div className="kb-bar__pieces">
+        {Array.from({ length: pieces }, (_, i) => (
+          <span key={i} className={cx("kb-bar__piece", i < f && "kb-bar__piece--on")} />
+        ))}
+      </div>
+      {amount && <span className="kb-bar__amount">{amount}</span>}
+    </div>
+  );
+}
+
+export function Badge({
+  tone = "neutral",
+  dot,
+  children,
+  className,
+}: {
+  tone?: "private" | "money" | "chain" | "rare" | "warn" | "neutral";
+  dot?: boolean;
+  children: ReactNode;
+  className?: string;
+}) {
+  return (
+    <span className={cx("kb-badge", `kb-badge--${tone}`, className)}>
+      {dot && <span className="kb-badge__dot" />}
+      {children}
+    </span>
+  );
+}
+
+export function ChatBubble({ from, cost, children }: { from: "pet" | "you"; cost?: string; children: ReactNode }) {
+  return (
+    <div className={cx("kb-bubble", `kb-bubble--${from}`)}>
+      <span>{children}</span>
+      {cost && <span className="kb-bubble__cost">{cost}</span>}
+    </div>
+  );
+}
+
+export function StatTile({ label, value, delta, display }: { label: string; value: string; delta?: string; display?: boolean }) {
+  return (
+    <div className="kb-stat">
+      <span className="kb-stat__label">{label}</span>
+      <span className={cx("kb-stat__value", display && "kb-stat__value--display")}>{value}</span>
+      {delta && <span className={cx("kb-stat__delta", delta.startsWith("-") ? "kb-stat__delta--down" : "kb-stat__delta--up")}>{delta}</span>}
+    </div>
+  );
+}
+
+export function Strip({ tone = "chain", busy, children }: { tone?: "warn" | "chain" | "money"; busy?: boolean; children: ReactNode }) {
+  return (
+    <div className={cx("kb-strip", `kb-strip--${tone}`)} role="status">
+      {busy && <span className="kb-strip__spinner" />}
+      {children}
+    </div>
+  );
+}
+
+export function Nav({ active, children }: { active?: string; children?: ReactNode }) {
+  const links = [
+    { label: "My pets", href: "/pet/1" },
+    { label: "Arena", href: "/arena" },
+    { label: "Jobs", href: "/jobs" },
+    { label: "Market", href: "/market" },
+    { label: "Leaderboard", href: "/leaderboard" },
+  ];
+  return (
+    <nav className="kb-nav">
+      <Link className="kb-nav__brand" href="/">
+        <span className="kb-nav__mark" />
+        Kibble
+      </Link>
+      <div className="kb-nav__links">
+        {links.map((l) => (
+          <Link key={l.label} href={l.href} className={cx("kb-nav__link", active === l.label && "kb-nav__link--active")}>
+            {l.label}
+          </Link>
+        ))}
+      </div>
+      {children}
+    </nav>
+  );
+}
+
+/** The pet render, alive: idle motion by mood, a hover reaction by species, cursor tilt, a talk squash on click. */
+export function PetSprite({
+  src,
+  species,
+  mood = "content",
+  name = "Pet",
+  size,
+  onClick,
+  className,
+}: {
+  src: string;
+  species: Species;
+  mood?: Mood;
+  name?: string;
+  size?: number | string;
+  onClick?: () => void;
+  className?: string;
+}) {
+  const ref = useRef<HTMLDivElement>(null);
+  const [talking, setTalking] = useState(false);
+  const onMove = (e: MouseEvent<HTMLDivElement>) => {
+    const el = ref.current;
+    if (!el || mood === "asleep") return;
+    const r = el.getBoundingClientRect();
+    const x = (e.clientX - r.left) / r.width - 0.5;
+    const y = (e.clientY - r.top) / r.height - 0.5;
+    el.style.setProperty("--kb-tilt-x", `${(x * 10).toFixed(2)}deg`);
+    el.style.setProperty("--kb-tilt-y", `${(-y * 8).toFixed(2)}deg`);
+  };
+  const onLeave = () => {
+    const el = ref.current;
+    if (!el) return;
+    el.style.setProperty("--kb-tilt-x", "0deg");
+    el.style.setProperty("--kb-tilt-y", "0deg");
+  };
+  const handleClick = () => {
+    setTalking(true);
+    setTimeout(() => setTalking(false), 500);
+    onClick?.();
+  };
+  const style = size ? ({ "--kb-sprite-size": typeof size === "number" ? `${size}px` : size } as React.CSSProperties) : undefined;
+  return (
+    <div
+      ref={ref}
+      className={cx("kb-sprite", `kb-sprite--${species}`, `kb-sprite--${mood}`, talking && "kb-sprite--talk", className)}
+      style={style}
+      onMouseMove={onMove}
+      onMouseLeave={onLeave}
+      onClick={handleClick}
+      role={onClick ? "button" : "img"}
+      tabIndex={onClick ? 0 : undefined}
+      aria-label={`${name}, ${species}, ${mood}`}
+    >
+      <div className="kb-sprite__shadow" />
+      {/* eslint-disable-next-line @next/next/no-img-element */}
+      <img className="kb-sprite__img" src={src} alt="" draggable={false} />
+      <span className="kb-sprite__zz" />
+      <span className="kb-sprite__zz" />
+      <span className="kb-sprite__zz" />
+    </div>
+  );
+}

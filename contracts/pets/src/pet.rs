@@ -176,10 +176,11 @@ impl Pet {
         }
     }
 
-    /// Kibble pieces shown on the bar: 8 pieces per 1 NEAR of balance, capped at 8.
+    /// Kibble pieces shown on the bar: a full bar of 8 is 0.25 NEAR (about $1.25), so each
+    /// piece is 1/32 NEAR. Capped at 8; extra balance is a reserve the bar does not show.
     pub fn kibble(&self) -> u8 {
-        let one_near: u128 = 1_000_000_000_000_000_000_000_000;
-        ((self.balance * 8) / one_near).min(8) as u8
+        const PIECE: u128 = 1_000_000_000_000_000_000_000_000 / 32;
+        (self.balance / PIECE).min(8) as u8
     }
 
     /// The mood the apps should show right now.

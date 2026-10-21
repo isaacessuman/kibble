@@ -23,6 +23,7 @@ Research spikes (throwaway, outside the repo):
 - [x] 1-Click credit format: `customRecipientMsg` → `ft_on_transfer` on the pets contract (RESEARCH.md §2).
 - [x] NEAR AI Cloud: base URL, 59 models, tiers, prices, attestation endpoints confirmed (RESEARCH.md §3).
 - [x] Relayer: built into near-kit (NEP-366); our own `/api/relay` route, no third party (RESEARCH.md §4).
+- [x] Animation: PetSprite (idle motion by mood, hover reaction by species, cursor tilt, talk squash) in the design system, the canvas and the web app (21 Oct).
 - [x] Art: premium designer-toy renders, approved 21 Oct. 48 renders done (6 species × fed, hungry, sad, asleep, crown, halo, shades, sparkle) in the Kibble design system assets/Pets and in `design-system/project/assets/Pets/`. Palette variants are not rendered; v1 uses the one palette per species.
 - [x] Design: Kibble design system and an 11-board website canvas (10 screens + mood asset sheet), approved 21 Oct. Landing page carries a Built on NEAR section and NEAR footer.
 
@@ -46,7 +47,7 @@ Each day ends with something runnable. P0 features only until day 10.
 | 1 | ~~Sat 1 Nov~~ done 21 Oct | Repo, monorepo layout, `pets` contract skeleton with NEP-171 | done: 20 unit tests, wasm builds |
 | 2 | ~~Sun 2 Nov~~ done 21 Oct | Pet state, traits, `feed`, `charge_inference`, spending policy, sleep | done: cap, wrong caller, sleep at zero, Intents hook, retire, leaderboards all tested |
 | 3 | Mon 3 Nov | Brain service: chat endpoint, NEAR AI Cloud call, attestation, charge | `curl /chat` returns a reply and the pet balance drops on testnet |
-| 4 | Tue 4 Nov | Web app: sign-in, mint (sponsored), pet home with chat and food bar | A new user mints and chats in the browser with no wallet |
+| 4 | ~~Tue 4 Nov~~ shell done 21 Oct | Web app: sign-in, mint (sponsored), pet home with chat and food bar | shell: all 8 routes build on seed data with animated pets; sign-in, sponsored mint and the real brain are still due in the window |
 | 5 | Wed 5 Nov | Memory and mood, personalities, avatar SVGs, sleep/wake UI | Pet remembers your name across sessions; sleeps and wakes |
 | 6 | Thu 6 Nov | Feeding: wallet feed + Intents 1-Click flow + public pet page | Feed from another chain credits the pet; shareable link works |
 | 7 | ~~Fri 7 Nov~~ contract done 21 Oct | `arena` contract: duels escrow + brain duel runner | contract: 15 unit tests; the brain duel runner and testnet run are still due in the window |

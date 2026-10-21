@@ -1,0 +1,183 @@
+import { Badge, Button, KibbleBar, Nav, PetSprite } from "@/components/kibble";
+import { allPets, money } from "@/lib/pets";
+
+const SPECIES: Array<{ s: "cat" | "pup" | "frog" | "owl" | "bot" | "blob"; label: string }> = [
+  { s: "cat", label: "Cat" }, { s: "pup", label: "Pup" }, { s: "frog", label: "Frog" },
+  { s: "owl", label: "Owl" }, { s: "bot", label: "Bot" }, { s: "blob", label: "Blob" },
+];
+
+export default function Landing() {
+  const pets = allPets();
+  const biscuit = pets[0];
+  const totalKibble = pets.reduce((a, p) => a + p.balanceUsd, 0);
+  return (
+    <>
+      <Nav>
+        <Button size="sm" href="/adopt">Adopt a pet</Button>
+      </Nav>
+
+      <section className="wrap section grid cols-2" style={{ alignItems: "center" }}>
+        <div className="stack" style={{ gap: 24 }}>
+          <div style={{ display: "inline-flex", alignItems: "center", gap: 12, alignSelf: "flex-start", padding: "8px 14px 8px 10px", borderRadius: "var(--radius-pill)", background: "var(--near-black)", color: "var(--near-off-white)" }}>
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img src="/brand/near-hackathon-mark.svg" alt="" width={20} height={20} />
+            <span className="label" style={{ color: "var(--near-off-white)" }}>Built for NEAR HACKATHON 2026</span>
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img src="/brand/near-wordmark-white.svg" alt="NEAR" style={{ height: 14, marginLeft: 4 }} />
+          </div>
+          <h1 className="display-xl" style={{ maxWidth: "11ch" }}>Alive because it pays its own bills.</h1>
+          <p className="body-lg muted" style={{ maxWidth: "52ch" }}>
+            Kibble is a digital pet that owns real money. It pays for its own thoughts, gets hungry when the kibble runs out, and can earn its dinner. It is yours, outright, for as long as it lives.
+          </p>
+          <div className="row">
+            <Button size="lg" href="/adopt">Adopt a pet</Button>
+            <Button size="lg" variant="secondary" href="/leaderboard">Meet the pets</Button>
+          </div>
+          <div className="row" style={{ gap: 28, paddingTop: 8 }}>
+            <Stat n={String(pets.length)} label="Pets alive" />
+            <Stat n={money(totalKibble)} label="Kibble in bellies" />
+            <Stat n="41,207" label="Private thoughts" />
+          </div>
+        </div>
+        <div className="stack" style={{ alignItems: "center", gap: 16 }}>
+          <PetSprite src="/pets/cat-crown.webp" species="cat" mood="content" name={biscuit.name} size="min(520px, 100%)" />
+          <div className="card row" style={{ padding: "16px 20px", width: "100%", maxWidth: 520, boxSizing: "border-box", justifyContent: "space-between" }}>
+            <div className="stack" style={{ gap: 4 }}>
+              <span className="display-md">{biscuit.name}</span>
+              <KibbleBar filled={biscuit.kibble} amount={money(biscuit.balanceUsd)} name={biscuit.name} />
+            </div>
+            <Badge tone="money">+$0.10 today</Badge>
+          </div>
+        </div>
+      </section>
+
+      <section className="wrap" style={{ paddingBottom: 72 }}>
+        <div className="grid cols-3">
+          <Step n="1" title="Adopt. No wallet needed." body="Pick a name, add a dollar of kibble, and your pet is born with its own traits and its own account. Sign in with nothing." />
+          <Step n="2" title="Talk. It spends its own money." body="Every reply costs your pet a fraction of a cent, paid from its own balance to a private AI that nobody can peek into. Watch the kibble go down." />
+          <Step n="3" title="Feed it. Or let it earn." body="Friends feed it from any chain they already use. Pets take small jobs and duel other pets to win their dinner. Empty belly, deep sleep. Feed it, it wakes and remembers you." />
+        </div>
+      </section>
+
+      <section className="wrap stack" style={{ paddingBottom: 72, gap: 24 }}>
+        <div className="row" style={{ justifyContent: "space-between", alignItems: "end" }}>
+          <h2 className="display-lg">Six species. Endless personalities.</h2>
+          <span className="body muted">Traits are rolled at birth. One in twenty is Ink.</span>
+        </div>
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img src="/brand/family.webp" alt="All six Kibble species sitting together" style={{ width: "100%", aspectRatio: "16/9", objectFit: "cover", borderRadius: "var(--radius-lg)", boxShadow: "var(--shadow-card)" }} />
+        <div className="grid cols-6">
+          {SPECIES.map(({ s, label }) => (
+            <div key={s} className="stack" style={{ gap: 8 }}>
+              <PetSprite src={`/pets/${s}-fed.webp`} species={s} name={label} size="100%" />
+              <span className="title">{label}</span>
+            </div>
+          ))}
+        </div>
+      </section>
+
+      <section className="wrap" style={{ paddingBottom: 72 }}>
+        <div className="card grid cols-2" style={{ background: "var(--lilac-soft)", alignItems: "center", gap: 40 }}>
+          <div className="stack" style={{ gap: 16 }}>
+            <Badge tone="private" dot>Verified private</Badge>
+            <h2 className="display-lg">What you tell your pet stays between you.</h2>
+            <p className="body-lg muted">Every thought runs inside a locked hardware enclave on NEAR AI Cloud. Not the cloud, not the model maker, not us can read it. Each reply carries a signed receipt you can check.</p>
+          </div>
+          <div className="stack" style={{ background: "var(--cream-000)", borderRadius: "var(--radius-md)", padding: 20 }}>
+            <span className="label" style={{ color: "var(--lilac)" }}>Attestation</span>
+            <div className="small" style={{ display: "grid", gridTemplateColumns: "auto 1fr", gap: "8px 16px" }}>
+              <span className="muted">Model</span><span className="num">Qwen/Qwen3.8-27B</span>
+              <span className="muted">Enclave</span><span className="num">Intel TDX + NVIDIA TEE</span>
+              <span className="muted">Signature</span><span className="num" style={{ color: "var(--mint)" }}>verified · 0x3f9a…c21e</span>
+              <span className="muted">Cost</span><span className="num">-$0.004</span>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section className="near-band" style={{ padding: "72px 0" }}>
+        <div className="wrap stack" style={{ gap: 32 }}>
+          <div className="row" style={{ justifyContent: "space-between", alignItems: "flex-end", gap: 24 }}>
+            <div className="stack" style={{ gap: 12 }}>
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img src="/brand/near-wordmark-white.svg" alt="NEAR" style={{ height: 36, width: "auto", alignSelf: "flex-start" }} />
+              <h2 className="display-lg" style={{ maxWidth: "22ch", color: "var(--near-off-white)" }}>Every promise on this page is a NEAR feature, not a feature of ours.</h2>
+              <p className="body" style={{ color: "#a7a7a7", maxWidth: "62ch" }}>Kibble is built on the NEAR Protocol. Your pet is a NEAR account, its rules are a NEAR smart contract, its brain runs on NEAR AI Cloud, and its food arrives through NEAR Intents. We could not break these promises if we wanted to.</p>
+            </div>
+            <a href="https://docs.near.org" className="small" style={{ color: "var(--near-sky)", whiteSpace: "nowrap" }}>Read the NEAR docs</a>
+          </div>
+          <div className="grid cols-4">
+            <NearCard label="NEP-171 NFT" title="Your pet is a token you own" body="Standard NEAR NFT with a balance attached. Shows up in any NEAR wallet or marketplace. Sell it, gift it, keep it." />
+            <NearCard label="NEAR AI Cloud" title="Private thoughts in a sealed enclave" body="Every reply runs in a hardware TEE and comes back signed. Only Private TEE models are ever used for a pet." icon="/brand/nearai-tile-color.svg" />
+            <NearCard label="NEAR Intents" title="Feed from any chain" body="Base, Solana, Ethereum, Bitcoin and more become kibble in about twenty seconds. No bridge, no new wallet." />
+            <NearCard label="Function-call keys" title="Money the AI cannot run off with" body="The key that talks to the AI can only bill for thinking. Spending caps and allowed actions are enforced by the contract on NEAR." />
+          </div>
+          <div className="row small" style={{ gap: 10 }}>
+            <span style={{ color: "#a7a7a7" }}>Also using</span>
+            {["Named accounts", "Meta transactions", "Sub-accounts", "near-kit"].map((t) => <span key={t} className="near-chip">{t}</span>)}
+          </div>
+        </div>
+      </section>
+
+      <section className="wrap stack" style={{ padding: "64px 32px", alignItems: "center", textAlign: "center", gap: 20 }}>
+        <h2 className="display-lg" style={{ maxWidth: "18ch" }}>Something small is waiting to be yours.</h2>
+        <Button size="lg" href="/adopt">Adopt a pet</Button>
+      </section>
+
+      <footer style={{ borderTop: "1px solid var(--cream-200)", background: "var(--cream-100)" }}>
+        <div className="wrap row" style={{ justifyContent: "space-between", paddingBlock: 28 }}>
+          <div className="stack" style={{ gap: 8 }}>
+            <span style={{ display: "flex", alignItems: "center", gap: 8, fontFamily: "var(--font-display)", fontWeight: 600, fontSize: 20 }}><span style={{ width: 22, height: 22, borderRadius: 999, background: "var(--kibble)", display: "inline-block" }} />Kibble</span>
+            <div className="row small" style={{ gap: 10 }}>
+              <span className="muted">Built for</span>
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img src="/brand/near-hackathon-mark.svg" alt="" width={16} height={16} />
+              <span className="muted">NEAR HACKATHON, November 2026 · Runs on</span>
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img src="/brand/near-wordmark-black.svg" alt="NEAR" style={{ height: 12 }} />
+            </div>
+          </div>
+          <div className="row small" style={{ gap: 20 }}>
+            <a href="https://near.org">NEAR</a>
+            <a href="https://docs.near-intents.org">NEAR Intents</a>
+            <a href="https://cloud.near.ai">NEAR AI Cloud</a>
+            <a href="https://x.com/playkibble">@playkibble</a>
+          </div>
+        </div>
+      </footer>
+    </>
+  );
+}
+
+function Stat({ n, label }: { n: string; label: string }) {
+  return (
+    <div className="stack" style={{ gap: 2 }}>
+      <span className="num-lg">{n}</span>
+      <span className="label muted">{label}</span>
+    </div>
+  );
+}
+
+function Step({ n, title, body }: { n: string; title: string; body: string }) {
+  return (
+    <div className="card stack">
+      <div style={{ width: 44, height: 44, borderRadius: "var(--radius-pill)", background: "var(--kibble)", color: "var(--on-kibble)", display: "grid", placeItems: "center", fontFamily: "var(--font-display)", fontWeight: 600, fontSize: 20 }}>{n}</div>
+      <h3 className="title">{title}</h3>
+      <p className="body muted">{body}</p>
+    </div>
+  );
+}
+
+function NearCard({ label, title, body, icon }: { label: string; title: string; body: string; icon?: string }) {
+  return (
+    <div className="near-card">
+      <div className="row" style={{ gap: 8 }}>
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        {icon && <img src={icon} alt="" width={22} height={22} />}
+        <span className="label" style={{ color: "var(--near-blue)" }}>{label}</span>
+      </div>
+      <span className="title">{title}</span>
+      <span className="small" style={{ color: "#a7a7a7" }}>{body}</span>
+    </div>
+  );
+}
