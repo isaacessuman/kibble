@@ -65,7 +65,7 @@ export default function Landing() {
           <span className="body muted">Traits are rolled at birth. One in twenty is Ink.</span>
         </div>
         {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img src="/brand/family.webp" alt="All six Kibble species sitting together" style={{ width: "100%", aspectRatio: "16/9", objectFit: "cover", borderRadius: "var(--radius-lg)", boxShadow: "var(--shadow-card)" }} />
+        <img src="/brand/family.webp" sizes="(min-width: 1180px) 1116px, 100vw" alt="All six Kibble species sitting together" style={{ width: "100%", aspectRatio: "16/9", objectFit: "cover", borderRadius: "var(--radius-lg)", boxShadow: "var(--shadow-card)" }} />
         <div className="grid cols-6">
           {SPECIES.map(({ s, label }) => (
             <div key={s} className="stack" style={{ gap: 8 }}>

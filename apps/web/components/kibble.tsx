@@ -202,7 +202,14 @@ export function PetSprite({
     >
       <div className="kb-sprite__shadow" />
       {/* eslint-disable-next-line @next/next/no-img-element */}
-      <img className="kb-sprite__img" src={src} alt="" draggable={false} />
+      <img
+        className="kb-sprite__img"
+        src={src}
+        srcSet={`${src} 1024w, ${src.replace(".webp", "@2x.webp")} 2048w`}
+        sizes={typeof size === "number" ? `${size}px` : "(min-width: 900px) 520px, 100vw"}
+        alt=""
+        draggable={false}
+      />
       <span className="kb-sprite__zz" />
       <span className="kb-sprite__zz" />
       <span className="kb-sprite__zz" />
