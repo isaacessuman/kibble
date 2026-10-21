@@ -1,0 +1,81 @@
+# Kibble — Build Plan
+
+Rule (revised 21 Oct): **building before 1 November is allowed.** Community consensus in NearBuilders Chat, including the group owner, is that only submissions open on 1 Nov and that judges expect significant development during the window. So: start now, keep an honest commit history, say so in the README, and make sure the NEAR-specific work (contracts, Intents, TEE attestation, duels, jobs, market) visibly lands between 1 and 14 Nov. The official FAQ is still pending; re-read HACKATHON.md before submitting.
+
+## Phase 0 — Prep (20–31 October)
+
+Accounts and access (Isaac does these; Claude cannot create accounts or hold keys):
+- [ ] NEAR **mainnet** named account for the prize payout (e.g. `isaacessuman.near`) in Meteor Wallet, HOT Wallet, or near.com. **Not MyNearWallet** (sunset 31 Oct).
+- [ ] NEAR **testnet** account `kibble.testnet` (or chosen name) via wallet.testnet.near.org or `near-cli-rs`. Get testnet NEAR from the faucet.
+- [ ] NEAR AI Cloud account at cloud.near.ai; create an API key; prepay ~$20.
+- [ ] NEAR Intents 1-Click API key — **optional** (confirmed by efiz.near in NEAR Discord, 20 Oct): works without a key but swaps pay higher fees. Request one anyway to lower fees; find the request path on docs.near-intents.org.
+- [ ] Supabase project (free). Vercel account (free). GitHub repo name reserved but **empty** until Nov 1.
+- [x] X account @playkibble set up (21 Oct): bio, location, avatar and header. Still to do: follow @NEARProtocol and @NEAR_hckthn; first post waits for the demo. Claim/verify the Discord account so it can post.
+- [x] Project name: Kibble. `kibble.near` and `kibble.testnet` were free on 20 Oct; create `kibble.testnet` with the faucet command.
+
+Tooling (Claude installs with Isaac's approval):
+- [x] Rust toolchain (1.99), `cargo-near` 0.22, `near-cli-rs` 0.30, Node 22, pnpm 12 — installed 20 Oct.
+- [x] `npx skills add near/agent-skills` — installed 20 Oct into `.agents/skills`.
+
+Research spikes (throwaway, outside the repo):
+- [x] Social login: none exists on NEAR; decided guest accounts + HOT Connect (RESEARCH.md §1).
+- [x] 1-Click testnet: **none** (confirmed 20 Oct). Test with the `dryRun` quote parameter; real feed demo uses cents on mainnet.
+- [x] 1-Click credit format: `customRecipientMsg` → `ft_on_transfer` on the pets contract (RESEARCH.md §2).
+- [x] NEAR AI Cloud: base URL, 59 models, tiers, prices, attestation endpoints confirmed (RESEARCH.md §3).
+- [x] Relayer: built into near-kit (NEP-366); our own `/api/relay` route, no third party (RESEARCH.md §4).
+- [x] Art: premium designer-toy renders, approved 21 Oct. 48 renders done (6 species × fed, hungry, sad, asleep, crown, halo, shades, sparkle) in the Kibble design system assets/Pets and in `design-system/project/assets/Pets/`. Palette variants are not rendered; v1 uses the one palette per species.
+- [x] Design: Kibble design system and an 11-board website canvas (10 screens + mood asset sheet), approved 21 Oct. Landing page carries a Built on NEAR section and NEAR footer.
+
+- [x] Content: eight personalities and a 52-riddle bank with referee prompt in `content/` (21 Oct).
+- [x] Marketing: group portrait of all six species (`design-system/project/assets/Marketing/family.png`, spare `family-alt.png`) for the X post and landing page (21 Oct).
+- [x] Submission: description draft, payload template and day-14 checklist in `docs/SUBMISSION.md`; demo seed data in `content/seed.json` (21 Oct).
+- [x] Stack pinned: exact crate and npm versions in ARCHITECTURE.md §9 (21 Oct).
+- [x] Docs: judge-facing README draft and the demo video script + X post in `docs/` (21 Oct). Fill the bracketed placeholders on day 13.
+- [ ] 1-Click dry run: API still returned 500 on 21 Oct; retry with `spikes/oneclick-quote.sh`.
+- [ ] Organizer FAQ: not published as of 21 Oct; check #dev-chat, NearBuilders Chat on Telegram, and @NEAR_hckthn.
+- [ ] P1 idea from Owen's list: expose pet jobs over x402 so other agents can hire pets per call (Agent Economy track). Schedule after P0 if ahead.
+
+Deliverable by Oct 31: every open question in `PRD.md` §10 answered and written into `ARCHITECTURE.md`. Research findings live in `RESEARCH.md`.
+
+## Phase 1 — Build (1–14 November)
+
+Each day ends with something runnable. P0 features only until day 10.
+
+| Day | Date | Goal | Done when |
+| --- | --- | --- | --- |
+| 1 | Sat 1 Nov | Repo, monorepo layout, `pets` contract skeleton with NEP-171 | `cargo test` mints and transfers a pet in sandbox |
+| 2 | Sun 2 Nov | Pet state, traits, `feed`, `charge_inference`, spending policy, sleep | Policy tests green: cap, wrong caller, sleep at zero |
+| 3 | Mon 3 Nov | Brain service: chat endpoint, NEAR AI Cloud call, attestation, charge | `curl /chat` returns a reply and the pet balance drops on testnet |
+| 4 | Tue 4 Nov | Web app: sign-in, mint (sponsored), pet home with chat and food bar | A new user mints and chats in the browser with no wallet |
+| 5 | Wed 5 Nov | Memory and mood, personalities, avatar SVGs, sleep/wake UI | Pet remembers your name across sessions; sleeps and wakes |
+| 6 | Thu 6 Nov | Feeding: wallet feed + Intents 1-Click flow + public pet page | Feed from another chain credits the pet; shareable link works |
+| 7 | Fri 7 Nov | `arena` contract: duels escrow + brain duel runner | Two pets duel on testnet, pot moves, replay stored |
+| 8 | Sat 8 Nov | Duel UI, referee pet, leaderboard views | Judge can run a duel from the browser end to end |
+| 9 | Sun 9 Nov | Jobs: contract escrow, three job types, brain job runner, UI | Post → apply → deliver → accept → pet paid, rated |
+| 10 | Mon 10 Nov | Marketplace: list, buy (NEAR + Intents), gift; memory transfers | Second account buys a pet and sees its memory |
+| 11 | Tue 11 Nov | Progression (P1): level tiers, daily caps by level, evolution stub | Level-up changes model tier and cap visibly |
+| 12 | Wed 12 Nov | Polish, Playwright judge path, `fast_forward` demo tool, seed demo pets ("Judge") | Full judge path passes on a clean testnet deploy |
+| 13 | Thu 13 Nov | README with "do X, see Y", architecture diagram, demo video recorded | A fresh reader can run everything in 5 minutes |
+| 14 | Fri 14 Nov | Buffer. Make repo public, post demo on X, submit form (Isaac confirms payload) | 201 from the submission API, before 23:59 UTC |
+
+Hard stops:
+- Day 10 evening: feature freeze. Only bugs, polish, README, video after this.
+- Day 13: video done. Do not record on day 14.
+- Submit on day 14 morning, not evening. The form cannot be edited.
+
+## Demo video (≤ 90 seconds, screen recording with voice)
+
+1. "This is Biscuit. Biscuit owns $1.20." Chat; food bar ticks down. Click the private badge.
+2. Feed Biscuit from Base through NEAR Intents; balance rises.
+3. Biscuit duels Judge for $0.05. Both answers, verdict, pot moves.
+4. Biscuit takes a job and earns $0.10.
+5. Let Biscuit starve (fast-forward), it sleeps. Feed it. It wakes and remembers you.
+6. "Built for NEAR HACKATHON. NFTs that own money, spend within rules they can't break, and pay for their own private AI." Repo link.
+
+## Submission checklist (day 14)
+
+- [ ] Repo public, README passes a cold read, `.env.example` present, no secrets in history.
+- [ ] Demo post on X says "built for NEAR HACKATHON", has the video, links the repo.
+- [ ] Re-read the live `https://nearhackathon.com/HACKATHON.md` for rule changes.
+- [ ] Payload fields: name, lead, email, size `1`, tracks `["nfts","games","agents","privacy","security"]`, mainnet payout account, repo URL, X post URL, description, consent.
+- [ ] Isaac confirms the exact payload; Claude sends once; keep the `requestId`.

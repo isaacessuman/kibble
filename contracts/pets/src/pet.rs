@@ -1,0 +1,293 @@
+//! Pet state, trait rolling, and the JSON view the apps read.
+
+use near_contract_standards::non_fungible_token::TokenId;
+use near_sdk::json_types::U128;
+use near_sdk::near;
+use near_sdk::serde_json;
+
+const NANOS_PER_DAY: u64 = 86_400_000_000_000;
+/// Three days without a visit and the pet is sad.
+const NEGLECT_DAYS: u64 = 3;
+
+#[near(serializers = [json, borsh])]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum Species {
+    Cat,
+    Pup,
+    Frog,
+    Owl,
+    Bot,
+    Blob,
+}
+
+impl Species {
+    pub fn slug(&self) -> &'static str {
+        match self {
+            Species::Cat => "cat",
+            Species::Pup => "pup",
+            Species::Frog => "frog",
+            Species::Owl => "owl",
+            Species::Bot => "bot",
+            Species::Blob => "blob",
+        }
+    }
+}
+
+#[near(serializers = [json, borsh])]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum Trait {
+    None,
+    Crown,
+    Halo,
+    Shades,
+    Sparkle,
+}
+
+impl Trait {
+    pub fn slug(&self) -> Option<&'static str> {
+        match self {
+            Trait::None => None,
+            Trait::Crown => Some("crown"),
+            Trait::Halo => Some("halo"),
+            Trait::Shades => Some("shades"),
+            Trait::Sparkle => Some("sparkle"),
+        }
+    }
+}
+
+/// Mood is what the pet shows. `Content` is the fed state; `Hungry` is 1–2 kibble; `Sad` is
+/// neglect; `Asleep` is an empty balance. Hunger is derived from balance in `view`, so only the
+/// brain-set and system-set moods are stored.
+#[near(serializers = [json, borsh])]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum Mood {
+    Content,
+    Hungry,
+    Sad,
+    Asleep,
+}
+
+#[near(serializers = [borsh])]
+#[derive(Clone, Debug)]
+pub struct Pet {
+    pub name: String,
+    pub species: Species,
+    pub palette: String,
+    pub personality_id: String,
+    pub rare_trait: Trait,
+    /// yoctoNEAR held by the contract in this pet's name
+    pub balance: u128,
+    /// yoctoNEAR locked in a duel or job by the arena
+    pub locked: u128,
+    pub earned: u128,
+    pub level: u32,
+    pub xp: u32,
+    pub mood: Mood,
+    pub born_at: u64,
+    pub last_fed_at: u64,
+    pub last_active_at: u64,
+    pub woke_at: Option<u64>,
+    pub thoughts: u64,
+    pub fed_by: u32,
+    pub jobs_done: u32,
+    pub rating_sum: u32,
+    pub ratings: u32,
+    pub duel_wins: u32,
+    pub duel_losses: u32,
+    pub memory_root: Option<String>,
+    pub daily_spent: u128,
+    pub day_index: u64,
+}
+
+const PALETTES: [&str; 6] = ["butterscotch", "mint", "lilac", "coral", "sky", "ink"];
+const PERSONALITIES: [&str; 8] = ["grumpy", "hype", "anxious", "sage", "sleepy", "detective", "poet", "cheeky"];
+/// Rarity weights from content/personalities.json, summing to 100.
+const PERSONALITY_WEIGHTS: [u32; 8] = [16, 15, 14, 12, 12, 11, 10, 10];
+/// Species are even; palettes mirror content/seed.json; Ink is the 5% rare palette.
+const PALETTE_WEIGHTS: [u32; 6] = [24, 19, 19, 19, 14, 5];
+
+impl Pet {
+    pub fn roll(name: String, seed: &[u8], balance: u128, now: u64) -> Self {
+        let b = |i: usize| seed.get(i).copied().unwrap_or(0) as u32;
+        let species = match b(0) % 6 {
+            0 => Species::Cat,
+            1 => Species::Pup,
+            2 => Species::Frog,
+            3 => Species::Owl,
+            4 => Species::Bot,
+            _ => Species::Blob,
+        };
+        let palette = PALETTES[weighted(b(1) % 100, &PALETTE_WEIGHTS)].to_string();
+        let personality_id = PERSONALITIES[weighted(b(2) % 100, &PERSONALITY_WEIGHTS)].to_string();
+        let rare_trait = match b(3) % 100 {
+            0..=4 => Trait::Crown,
+            5..=9 => Trait::Halo,
+            10..=14 => Trait::Shades,
+            15..=19 => Trait::Sparkle,
+            _ => Trait::None,
+        };
+        Pet {
+            name,
+            species,
+            palette,
+            personality_id,
+            rare_trait,
+            balance,
+            locked: 0,
+            earned: 0,
+            level: 1,
+            xp: 0,
+            mood: Mood::Content,
+            born_at: now,
+            last_fed_at: now,
+            last_active_at: now,
+            woke_at: None,
+            thoughts: 0,
+            fed_by: 0,
+            jobs_done: 0,
+            rating_sum: 0,
+            ratings: 0,
+            duel_wins: 0,
+            duel_losses: 0,
+            memory_root: None,
+            daily_spent: 0,
+            day_index: now / NANOS_PER_DAY,
+        }
+    }
+
+    /// Reset the daily spend counter when the day changes.
+    pub fn roll_day(&mut self, now: u64) {
+        let day = now / NANOS_PER_DAY;
+        if day != self.day_index {
+            self.day_index = day;
+            self.daily_spent = 0;
+        }
+    }
+
+    /// 100 xp per level, flat.
+    pub fn add_xp(&mut self, xp: u32) {
+        self.xp += xp;
+        while self.xp >= 100 && self.level < 50 {
+            self.xp -= 100;
+            self.level += 1;
+        }
+    }
+
+    /// Kibble pieces shown on the bar: 8 pieces per 1 NEAR of balance, capped at 8.
+    pub fn kibble(&self) -> u8 {
+        let one_near: u128 = 1_000_000_000_000_000_000_000_000;
+        ((self.balance * 8) / one_near).min(8) as u8
+    }
+
+    /// The mood the apps should show right now.
+    pub fn effective_mood(&self, now: u64) -> Mood {
+        if self.mood == Mood::Asleep || self.balance == 0 {
+            return Mood::Asleep;
+        }
+        if now.saturating_sub(self.last_active_at) >= NEGLECT_DAYS * NANOS_PER_DAY || self.mood == Mood::Sad {
+            return Mood::Sad;
+        }
+        if self.kibble() < 3 {
+            return Mood::Hungry;
+        }
+        Mood::Content
+    }
+
+    /// Which render file to show: trait render when fed, else the mood render.
+    pub fn render_slug(&self) -> String {
+        let now = self.last_active_at.max(self.last_fed_at);
+        match self.effective_mood(now) {
+            Mood::Content => self.rare_trait.slug().unwrap_or("fed").to_string(),
+            Mood::Hungry => "hungry".into(),
+            Mood::Sad => "sad".into(),
+            Mood::Asleep => "asleep".into(),
+        }
+    }
+
+    pub fn extra_json(&self) -> String {
+        serde_json::json!({
+            "species": self.species.slug(),
+            "palette": self.palette,
+            "personality": self.personality_id,
+            "trait": self.rare_trait.slug(),
+            "level": self.level,
+            "mood": self.effective_mood(self.last_active_at.max(self.last_fed_at)),
+            "balance": U128(self.balance),
+        })
+        .to_string()
+    }
+
+    pub fn view(&self, id: &TokenId, now: u64) -> PetView {
+        PetView {
+            id: id.clone(),
+            name: self.name.clone(),
+            species: self.species,
+            palette: self.palette.clone(),
+            personality_id: self.personality_id.clone(),
+            rare_trait: self.rare_trait,
+            balance: U128(self.balance),
+            locked: U128(self.locked),
+            earned: U128(self.earned),
+            kibble: self.kibble(),
+            level: self.level,
+            xp: self.xp,
+            mood: self.effective_mood(now),
+            age_days: now.saturating_sub(self.born_at) / NANOS_PER_DAY,
+            born_at: self.born_at,
+            last_fed_at: self.last_fed_at,
+            last_active_at: self.last_active_at,
+            thoughts: self.thoughts,
+            fed_by: self.fed_by,
+            jobs_done: self.jobs_done,
+            rating: if self.ratings == 0 { 0.0 } else { self.rating_sum as f32 / self.ratings as f32 },
+            duel_wins: self.duel_wins,
+            duel_losses: self.duel_losses,
+            memory_root: self.memory_root.clone(),
+            daily_spent: U128(self.daily_spent),
+        }
+    }
+}
+
+fn weighted(roll: u32, weights: &[u32]) -> usize {
+    let mut acc = 0;
+    for (i, w) in weights.iter().enumerate() {
+        acc += w;
+        if roll < acc {
+            return i;
+        }
+    }
+    weights.len() - 1
+}
+
+#[near(serializers = [json])]
+#[derive(Clone, Debug)]
+pub struct PetView {
+    pub id: TokenId,
+    pub name: String,
+    pub species: Species,
+    pub palette: String,
+    pub personality_id: String,
+    pub rare_trait: Trait,
+    pub balance: U128,
+    pub locked: U128,
+    pub earned: U128,
+    pub kibble: u8,
+    pub level: u32,
+    pub xp: u32,
+    pub mood: Mood,
+    pub age_days: u64,
+    pub born_at: u64,
+    pub last_fed_at: u64,
+    pub last_active_at: u64,
+    pub thoughts: u64,
+    pub fed_by: u32,
+    pub jobs_done: u32,
+    pub rating: f32,
+    pub duel_wins: u32,
+    pub duel_losses: u32,
+    pub memory_root: Option<String>,
+    pub daily_spent: U128,
+}

@@ -1,0 +1,15 @@
+[package]
+name = "kibble-arena"
+version = "0.1.0"
+edition = "2021"
+description = "Kibble arena: escrow for riddle duels, jobs and fixed-price pet sales."
+license = "MIT"
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+near-sdk = { workspace = true }
+
+[dev-dependencies]
+near-sdk = { workspace = true, features = ["unit-testing"] }

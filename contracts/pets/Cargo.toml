@@ -1,0 +1,17 @@
+[package]
+name = "kibble-pets"
+version = "0.1.0"
+edition = "2021"
+description = "Kibble pets: NEP-171 NFTs that own money and spend it within rules they cannot break."
+repository = "https://github.com/isaacessuman/kibble"
+license = "MIT"
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+near-sdk = { workspace = true }
+near-contract-standards = { workspace = true }
+
+[dev-dependencies]
+near-sdk = { workspace = true, features = ["unit-testing"] }

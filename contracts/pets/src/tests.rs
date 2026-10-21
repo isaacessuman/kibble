@@ -1,0 +1,302 @@
+use super::*;
+use near_sdk::test_utils::{accounts, VMContextBuilder};
+use near_sdk::{testing_env, NearToken};
+
+const NEAR: u128 = 1_000_000_000_000_000_000_000_000;
+const DAY: u64 = 86_400_000_000_000;
+
+fn admin() -> AccountId { accounts(0) }
+fn brain() -> AccountId { accounts(1) }
+fn arena() -> AccountId { accounts(2) }
+fn alice() -> AccountId { accounts(3) }
+fn bob() -> AccountId { accounts(4) }
+fn wrap() -> AccountId { accounts(5) }
+
+fn config() -> Config {
+    Config {
+        admin: admin(),
+        brain: brain(),
+        arena: arena(),
+        wrap_token: wrap(),
+        mint_fee: U128(NEAR / 10),
+        min_food: U128(NEAR / 5),
+        feed_fee_bps: 200,
+        base_uri: "https://kibble.gg/pets".to_string(),
+        testnet_tools: true,
+    }
+}
+
+fn ctx(predecessor: AccountId, deposit: u128, ts: u64) -> VMContextBuilder {
+    let mut b = VMContextBuilder::new();
+    b.current_account_id(accounts(0))
+        .signer_account_id(predecessor.clone())
+        .predecessor_account_id(predecessor)
+        .attached_deposit(NearToken::from_yoctonear(deposit))
+        .block_timestamp(ts)
+        .random_seed([7u8; 32]);
+    b
+}
+
+fn setup() -> Contract {
+    testing_env!(ctx(admin(), 0, DAY).build());
+    Contract::new(config())
+}
+
+fn mint_for(c: &mut Contract, who: AccountId, food: u128) -> TokenId {
+    testing_env!(ctx(who, NEAR / 10 + food, DAY).build());
+    c.mint("Biscuit".into(), None).id
+}
+
+#[test]
+fn mint_rolls_traits_and_holds_food() {
+    let mut c = setup();
+    let id = mint_for(&mut c, alice(), NEAR);
+    let pet = c.get_pet(id.clone()).unwrap();
+    assert_eq!(pet.name, "Biscuit");
+    assert_eq!(pet.balance.0, NEAR, "mint fee goes to treasury, food to the pet");
+    assert_eq!(pet.kibble, 8);
+    assert_eq!(pet.level, 1);
+    assert_eq!(pet.mood, Mood::Content);
+    assert_eq!(c.treasury_balance().0, NEAR / 10);
+    assert_eq!(c.nft_token(id.clone()).unwrap().owner_id, alice());
+    let md = c.nft_token(id).unwrap().metadata.unwrap();
+    assert!(md.media.unwrap().ends_with("-fed.png"));
+}
+
+#[test]
+#[should_panic(expected = "Attach at least mint_fee + min_food")]
+fn mint_needs_fee_and_food() {
+    let mut c = setup();
+    testing_env!(ctx(alice(), NEAR / 10, DAY).build());
+    c.mint("Biscuit".into(), None);
+}
+
+#[test]
+fn feed_takes_fee_and_wakes_a_sleeping_pet() {
+    let mut c = setup();
+    let id = mint_for(&mut c, alice(), NEAR / 5);
+    // drain it to sleep
+    testing_env!(ctx(admin(), 0, DAY).build());
+    c.fast_forward(id.clone(), 0, true);
+    assert_eq!(c.get_pet(id.clone()).unwrap().mood, Mood::Asleep);
+    // a stranger feeds 1 NEAR
+    testing_env!(ctx(bob(), NEAR, DAY + 10).build());
+    let v = c.feed(id.clone());
+    assert_eq!(v.balance.0, NEAR * 98 / 100);
+    assert_eq!(v.mood, Mood::Content);
+    assert_eq!(v.fed_by, 1);
+    assert_eq!(c.treasury_balance().0, NEAR / 10 + NEAR / 5 + NEAR * 2 / 100);
+}
+
+#[test]
+fn brain_charges_within_cap_and_pet_sleeps_at_zero() {
+    let mut c = setup();
+    let id = mint_for(&mut c, alice(), NEAR / 5); // 0.2 NEAR
+    let cost = 4 * NEAR / 1000; // 0.004 NEAR per thought
+    testing_env!(ctx(brain(), 0, DAY + 1).build());
+    let v = c.charge_inference(id.clone(), U128(cost), Some("abc".into()));
+    assert_eq!(v.balance.0, NEAR / 5 - cost);
+    assert_eq!(v.thoughts, 1);
+    assert_eq!(v.memory_root.as_deref(), Some("abc"));
+    // cap at level 1 is 0.04 NEAR: ten thoughts fit, the eleventh does not
+    for _ in 0..9 {
+        c.charge_inference(id.clone(), U128(cost), None);
+    }
+    let pol = c.get_policy(id.clone()).unwrap();
+    assert_eq!(pol.daily_remaining.0, 0);
+    // next day the counter resets
+    testing_env!(ctx(brain(), 0, DAY * 2 + 1).build());
+    let v = c.charge_inference(id.clone(), U128(cost), None);
+    assert_eq!(v.daily_spent.0, cost);
+}
+
+#[test]
+#[should_panic(expected = "Daily cap reached")]
+fn eleventh_thought_hits_the_cap() {
+    let mut c = setup();
+    let id = mint_for(&mut c, alice(), NEAR);
+    let cost = 4 * NEAR / 1000;
+    testing_env!(ctx(brain(), 0, DAY + 1).build());
+    for _ in 0..11 {
+        c.charge_inference(id.clone(), U128(cost), None);
+    }
+}
+
+#[test]
+#[should_panic(expected = "Only the brain may call this")]
+fn only_brain_can_charge() {
+    let mut c = setup();
+    let id = mint_for(&mut c, alice(), NEAR / 5);
+    testing_env!(ctx(alice(), 0, DAY + 1).build());
+    c.charge_inference(id, U128(1), None);
+}
+
+#[test]
+#[should_panic(expected = "Daily cap reached")]
+fn daily_cap_is_enforced() {
+    let mut c = setup();
+    let id = mint_for(&mut c, alice(), NEAR);
+    testing_env!(ctx(brain(), 0, DAY + 1).build());
+    c.charge_inference(id, U128(daily_cap(1) + 1), None);
+}
+
+#[test]
+fn pet_sleeps_when_charged_to_zero() {
+    let mut c = setup();
+    let id = mint_for(&mut c, alice(), NEAR / 5);
+    testing_env!(ctx(brain(), 0, DAY + 1).build());
+    // charge 0.04 a day for five days: 0.2 NEAR gone on day five
+    for d in 0..5u64 {
+        testing_env!(ctx(brain(), 0, DAY * (d + 1) + 1).build());
+        c.charge_inference(id.clone(), U128(daily_cap(1)), None);
+    }
+    let v = c.get_pet(id.clone()).unwrap();
+    assert_eq!(v.balance.0, 0);
+    assert_eq!(v.mood, Mood::Asleep);
+}
+
+#[test]
+#[should_panic(expected = "Pet is asleep")]
+fn asleep_pets_cannot_be_charged() {
+    let mut c = setup();
+    let id = mint_for(&mut c, alice(), NEAR / 5);
+    testing_env!(ctx(admin(), 0, DAY).build());
+    c.fast_forward(id.clone(), 0, true);
+    testing_env!(ctx(brain(), 0, DAY + 1).build());
+    c.charge_inference(id, U128(1), None);
+}
+
+#[test]
+fn transfer_moves_the_balance_and_memory_with_the_token() {
+    let mut c = setup();
+    let id = mint_for(&mut c, alice(), NEAR);
+    testing_env!(ctx(brain(), 0, DAY + 1).build());
+    c.charge_inference(id.clone(), U128(NEAR / 1000), Some("mem".into()));
+    testing_env!(ctx(alice(), 1, DAY + 2).build());
+    c.nft_transfer(bob(), id.clone(), None, None);
+    assert_eq!(c.nft_token(id.clone()).unwrap().owner_id, bob());
+    let v = c.get_pet(id.clone()).unwrap();
+    assert_eq!(v.balance.0, NEAR - NEAR / 1000);
+    assert_eq!(v.memory_root.as_deref(), Some("mem"));
+    assert_eq!(c.pets_of(bob()).len(), 1);
+    assert_eq!(c.pets_of(alice()).len(), 0);
+}
+
+#[test]
+fn arena_locks_stakes_within_cap_and_credits_winnings() {
+    let mut c = setup();
+    let id = mint_for(&mut c, alice(), NEAR);
+    testing_env!(ctx(arena(), 0, DAY + 1).build());
+    assert!(!c.lock_stake(id.clone(), U128(stake_cap(1) + 1)), "over the stake cap");
+    assert!(c.lock_stake(id.clone(), U128(NEAR / 100)));
+    let v = c.get_pet(id.clone()).unwrap();
+    assert_eq!(v.locked.0, NEAR / 100);
+    assert_eq!(v.balance.0, NEAR - NEAR / 100);
+    // the duel is lost: the lock leaves, nothing comes back
+    testing_env!(ctx(arena(), 0, DAY + 3).build());
+    c.release_stake(id.clone(), U128(NEAR / 100), U128(0));
+    c.record(id.clone(), "duel_loss".into(), None);
+    // later it wins a job and is credited 0.1 NEAR by the arena
+    testing_env!(ctx(arena(), NEAR / 10, DAY + 4).build());
+    let v = c.credit(id.clone(), "job:42".into());
+    assert_eq!(v.balance.0, NEAR - NEAR / 100 + NEAR / 10);
+    assert_eq!(v.earned.0, NEAR / 10);
+    assert_eq!(v.jobs_done, 1);
+    assert_eq!(v.duel_losses, 1);
+    assert_eq!(v.locked.0, 0);
+}
+
+#[test]
+#[should_panic(expected = "Only the arena may call this")]
+fn only_arena_can_credit() {
+    let mut c = setup();
+    let id = mint_for(&mut c, alice(), NEAR);
+    testing_env!(ctx(bob(), NEAR, DAY + 1).build());
+    c.credit(id, "job".into());
+}
+
+#[test]
+fn intents_deposit_credits_the_named_pet() {
+    let mut c = setup();
+    let id = mint_for(&mut c, alice(), NEAR / 5);
+    testing_env!(ctx(wrap(), 0, DAY + 1).build());
+    let r = c.ft_on_transfer(bob(), U128(NEAR), format!("{{\"pet_id\":\"{}\"}}", id));
+    assert!(matches!(r, PromiseOrValue::Promise(_)), "unwraps the wNEAR, then keeps everything");
+    let v = c.get_pet(id).unwrap();
+    assert_eq!(v.balance.0, NEAR / 5 + NEAR * 98 / 100);
+}
+
+#[test]
+#[should_panic(expected = "Only wNEAR is accepted")]
+fn other_tokens_are_rejected() {
+    let mut c = setup();
+    let id = mint_for(&mut c, alice(), NEAR / 5);
+    testing_env!(ctx(bob(), 0, DAY + 1).build());
+    let _ = c.ft_on_transfer(bob(), U128(NEAR), format!("{{\"pet_id\":\"{}\"}}", id));
+}
+
+#[test]
+fn retire_burns_and_refunds() {
+    let mut c = setup();
+    let id = mint_for(&mut c, alice(), NEAR);
+    testing_env!(ctx(alice(), 0, DAY + 1).build());
+    let _ = c.retire(id.clone());
+    assert!(c.get_pet(id.clone()).is_none());
+    assert!(c.nft_token(id).is_none());
+    assert_eq!(c.nft_total_supply().0, 0);
+}
+
+#[test]
+#[should_panic(expected = "Only the owner can retire a pet")]
+fn only_owner_can_retire() {
+    let mut c = setup();
+    let id = mint_for(&mut c, alice(), NEAR);
+    testing_env!(ctx(bob(), 0, DAY + 1).build());
+    let _ = c.retire(id);
+}
+
+#[test]
+fn neglect_makes_a_pet_sad_and_fast_forward_shows_it() {
+    let mut c = setup();
+    testing_env!(ctx(alice(), NEAR / 10 + NEAR, DAY * 10).build());
+    let id = c.mint("Biscuit".into(), None).id;
+    testing_env!(ctx(admin(), 0, DAY * 10 + 1).build());
+    let v = c.fast_forward(id.clone(), 3, false);
+    assert_eq!(v.mood, Mood::Sad);
+    assert!(v.age_days >= 3);
+    let md = c.nft_token(id).unwrap().metadata.unwrap();
+    assert!(md.media.unwrap().ends_with("-sad.png"), "metadata media follows the mood");
+}
+
+#[test]
+fn leaderboards_sort() {
+    let mut c = setup();
+    let a = mint_for(&mut c, alice(), NEAR);
+    let b = mint_for(&mut c, bob(), NEAR * 3);
+    let rich = c.leaderboard("richest".into(), Some(2));
+    assert_eq!(rich[0].id, b);
+    assert_eq!(rich[1].id, a);
+}
+
+#[test]
+fn xp_levels_up_and_raises_the_cap() {
+    let mut c = setup();
+    let id = mint_for(&mut c, alice(), NEAR);
+    testing_env!(ctx(brain(), 0, DAY + 1).build());
+    let v = c.add_xp(id.clone(), 250);
+    assert_eq!(v.level, 3);
+    assert_eq!(v.xp, 50);
+    assert_eq!(c.get_policy(id).unwrap().daily_cap.0, daily_cap(3));
+    assert!(daily_cap(3) > daily_cap(1));
+}
+
+#[test]
+#[should_panic(expected = "Pet is in a duel or job")]
+fn locked_pets_cannot_be_transferred() {
+    let mut c = setup();
+    let id = mint_for(&mut c, alice(), NEAR);
+    testing_env!(ctx(arena(), 0, DAY + 1).build());
+    assert!(c.lock_stake(id.clone(), U128(NEAR / 100)));
+    testing_env!(ctx(alice(), 1, DAY + 2).build());
+    c.nft_transfer(bob(), id, None, None);
+}

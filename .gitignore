@@ -1,0 +1,22 @@
+# secrets
+.env
+.env.*
+!.env.example
+# node
+node_modules/
+.next/
+dist/
+coverage/
+# rust
+target/
+# os / editors
+.DS_Store
+*.log
+# large design sources stay out of the app repo
+design-system/project/assets/Marketing/family-alt.png
+# agent skills and design sources live outside the app repo
+.agents/
+.claude/
+design-system/
+website-design/
+art/

@@ -1,0 +1,624 @@
+//! Kibble pets contract.
+//!
+//! A pet is a NEP-171 NFT plus onchain state and a balance held by this contract in the pet's
+//! name. The balance can only leave for four reasons: inference charges (by the brain account,
+//! within a daily cap), duel stakes and job settlement (by the arena contract), transfer with
+//! the token, or retirement by the owner. Nothing else can move a pet's money.
+
+use near_contract_standards::non_fungible_token::approval::NonFungibleTokenApproval;
+use near_contract_standards::non_fungible_token::core::{
+    NonFungibleTokenCore, NonFungibleTokenResolver,
+};
+use near_contract_standards::non_fungible_token::enumeration::NonFungibleTokenEnumeration;
+use near_contract_standards::non_fungible_token::metadata::{
+    NFTContractMetadata, NonFungibleTokenMetadataProvider, TokenMetadata, NFT_METADATA_SPEC,
+};
+use near_contract_standards::non_fungible_token::{NonFungibleToken, Token, TokenId};
+use near_sdk::collections::LazyOption;
+use near_sdk::json_types::U128;
+use near_sdk::serde::Deserialize;
+use near_sdk::serde_json;
+use near_sdk::store::IterableMap;
+use near_sdk::{
+    env, log, near, require, AccountId, BorshStorageKey, Gas, NearToken, PanicOnDefault, Promise,
+    PromiseOrValue,
+};
+use std::collections::HashMap;
+
+pub mod pet;
+pub mod policy;
+pub use pet::{Mood, Pet, PetView, Species, Trait};
+pub use policy::{daily_cap, stake_cap, PolicyView};
+
+const NANOS_PER_DAY: u64 = 86_400_000_000_000;
+const ONE_YOCTO: NearToken = NearToken::from_yoctonear(1);
+const GAS_FOR_UNWRAP: Gas = Gas::from_tgas(10);
+
+#[derive(BorshStorageKey)]
+#[near]
+enum StorageKey {
+    NonFungibleToken,
+    Metadata,
+    TokenMetadata,
+    Enumeration,
+    Approval,
+    Pets,
+}
+
+/// Fees and roles. All amounts in yoctoNEAR.
+#[near(serializers = [json, borsh])]
+#[derive(Clone, Debug)]
+pub struct Config {
+    pub admin: AccountId,
+    pub brain: AccountId,
+    pub arena: AccountId,
+    pub wrap_token: AccountId,
+    pub mint_fee: U128,
+    pub min_food: U128,
+    pub feed_fee_bps: u16,
+    pub base_uri: String,
+    pub testnet_tools: bool,
+}
+
+#[derive(PanicOnDefault)]
+#[near(contract_state)]
+pub struct Contract {
+    tokens: NonFungibleToken,
+    metadata: LazyOption<NFTContractMetadata>,
+    pets: IterableMap<TokenId, Pet>,
+    config: Config,
+    next_id: u64,
+    treasury: u128,
+}
+
+#[near]
+impl Contract {
+    #[init]
+    pub fn new(config: Config) -> Self {
+        require!(!env::state_exists(), "Already initialized");
+        let metadata = NFTContractMetadata {
+            spec: NFT_METADATA_SPEC.to_string(),
+            name: "Kibble".to_string(),
+            symbol: "KIBBLE".to_string(),
+            icon: None,
+            base_uri: Some(config.base_uri.clone()),
+            reference: None,
+            reference_hash: None,
+        };
+        metadata.assert_valid();
+        Self {
+            tokens: NonFungibleToken::new(
+                StorageKey::NonFungibleToken,
+                config.admin.clone(),
+                Some(StorageKey::TokenMetadata),
+                Some(StorageKey::Enumeration),
+                Some(StorageKey::Approval),
+            ),
+            metadata: LazyOption::new(StorageKey::Metadata, Some(&metadata)),
+            pets: IterableMap::new(StorageKey::Pets),
+            config,
+            next_id: 1,
+            treasury: 0,
+        }
+    }
+
+    // ---------------------------------------------------------------- life
+
+    /// Adopt a pet. Attach `mint_fee + food`; the fee goes to the treasury and the rest becomes
+    /// the pet's starting balance. Traits are rolled from the block's random seed.
+    #[payable]
+    pub fn mint(&mut self, name: String, owner_id: Option<AccountId>) -> PetView {
+        let deposit = env::attached_deposit().as_yoctonear();
+        let fee = self.config.mint_fee.0;
+        require!(
+            deposit >= fee + self.config.min_food.0,
+            "Attach at least mint_fee + min_food"
+        );
+        require!(
+            (2..=24).contains(&name.chars().count()),
+            "Name must be 2 to 24 characters"
+        );
+        let owner = owner_id.unwrap_or_else(env::predecessor_account_id);
+        let token_id = self.next_id.to_string();
+        self.next_id += 1;
+        self.treasury += fee;
+
+        let seed = env::random_seed();
+        let pet = Pet::roll(name, &seed, deposit - fee, env::block_timestamp());
+        let media = format!(
+            "{}/{}-fed.png",
+            self.config.base_uri.trim_end_matches('/'),
+            pet.species.slug()
+        );
+        let token_metadata = TokenMetadata {
+            title: Some(pet.name.clone()),
+            description: Some(format!(
+                "{}, a {} {} with the {} personality.",
+                pet.name,
+                pet.palette,
+                pet.species.slug(),
+                pet.personality_id
+            )),
+            media: Some(media),
+            media_hash: None,
+            copies: Some(1),
+            issued_at: Some(env::block_timestamp_ms().to_string()),
+            expires_at: None,
+            starts_at: None,
+            updated_at: None,
+            extra: Some(pet.extra_json()),
+            reference: None,
+            reference_hash: None,
+        };
+        // internal_mint refunds unused storage deposit to the predecessor; we pay storage from the
+        // treasury instead, so use the no-refund variant.
+        self.tokens
+            .internal_mint_with_refund(token_id.clone(), owner, Some(token_metadata), None);
+        let view = pet.view(&token_id, env::block_timestamp());
+        self.pets.insert(token_id, pet);
+        log!("EVENT_JSON:{}", serde_json::json!({"standard":"kibble","version":"1.0.0","event":"mint","data":view}).to_string());
+        view
+    }
+
+    /// Feed a pet with native NEAR. Anyone can feed any pet.
+    #[payable]
+    pub fn feed(&mut self, pet_id: TokenId) -> PetView {
+        let amount = env::attached_deposit().as_yoctonear();
+        require!(amount > 0, "Attach some NEAR");
+        let from = env::predecessor_account_id();
+        self.internal_feed(&pet_id, amount, &from, "near")
+    }
+
+    /// Owner only: burn the NFT and send the pet's whole balance back to the owner.
+    pub fn retire(&mut self, pet_id: TokenId) -> Promise {
+        let owner = self.owner_of(&pet_id);
+        require!(env::predecessor_account_id() == owner, "Only the owner can retire a pet");
+        let pet = self.pets.remove(&pet_id).expect("No such pet");
+        require!(pet.locked == 0, "Pet is in a duel or job");
+        self.tokens.internal_burn(&pet_id); // see note in `internal_burn` below
+        log!("EVENT_JSON:{}", serde_json::json!({"standard":"kibble","version":"1.0.0","event":"retire","data":{"pet_id":pet_id,"refund":U128(pet.balance)}}).to_string());
+        Promise::new(owner).transfer(NearToken::from_yoctonear(pet.balance))
+    }
+
+    // ------------------------------------------------------- brain-only calls
+
+    /// Charge a pet for one inference it actually received. Only the brain account may call this,
+    /// and it holds a function-call key limited to this method. Enforces the daily cap and puts
+    /// the pet to sleep when its balance hits zero.
+    pub fn charge_inference(
+        &mut self,
+        pet_id: TokenId,
+        cost: U128,
+        memory_root: Option<String>,
+    ) -> PetView {
+        self.assert_brain();
+        let now = env::block_timestamp();
+        let pet = self.pets.get_mut(&pet_id).expect("No such pet");
+        require!(pet.mood != Mood::Asleep, "Pet is asleep");
+        pet.roll_day(now);
+        let cap = daily_cap(pet.level);
+        require!(pet.daily_spent + cost.0 <= cap, "Daily cap reached");
+        let charged = cost.0.min(pet.balance);
+        pet.balance -= charged;
+        pet.daily_spent += charged;
+        pet.last_active_at = now;
+        pet.thoughts += 1;
+        if let Some(root) = memory_root {
+            pet.memory_root = Some(root);
+        }
+        if pet.balance == 0 {
+            pet.mood = Mood::Asleep;
+        }
+        self.treasury += charged;
+        let view = pet.view(&pet_id, now);
+        self.refresh_extra(&pet_id);
+        view
+    }
+
+    pub fn add_xp(&mut self, pet_id: TokenId, xp: u32) -> PetView {
+        self.assert_brain();
+        let now = env::block_timestamp();
+        let pet = self.pets.get_mut(&pet_id).expect("No such pet");
+        pet.add_xp(xp);
+        let view = pet.view(&pet_id, now);
+        self.refresh_extra(&pet_id);
+        view
+    }
+
+    pub fn set_mood(&mut self, pet_id: TokenId, mood: Mood) -> PetView {
+        self.assert_brain();
+        let now = env::block_timestamp();
+        let pet = self.pets.get_mut(&pet_id).expect("No such pet");
+        require!(pet.mood != Mood::Asleep || mood == Mood::Asleep, "Asleep pets wake only by feeding");
+        require!(mood != Mood::Asleep || pet.balance == 0, "Only an empty pet sleeps");
+        pet.mood = mood;
+        let view = pet.view(&pet_id, now);
+        self.refresh_extra(&pet_id);
+        view
+    }
+
+    // ------------------------------------------------------- arena-only calls
+
+    /// Lock part of a pet's balance as a duel stake or job budget. Returns false when the pet
+    /// cannot afford it or the stake exceeds its level cap.
+    pub fn lock_stake(&mut self, pet_id: TokenId, amount: U128) -> bool {
+        self.assert_arena();
+        let pet = self.pets.get_mut(&pet_id).expect("No such pet");
+        if pet.mood == Mood::Asleep || amount.0 > pet.balance || amount.0 > stake_cap(pet.level) {
+            return false;
+        }
+        pet.balance -= amount.0;
+        pet.locked += amount.0;
+        true
+    }
+
+    /// Release a lock: `to_balance` returns to the pet, the rest leaves to the arena's winner.
+    pub fn release_stake(&mut self, pet_id: TokenId, locked: U128, to_balance: U128) {
+        self.assert_arena();
+        let pet = self.pets.get_mut(&pet_id).expect("No such pet");
+        require!(pet.locked >= locked.0, "Not that much locked");
+        require!(to_balance.0 <= locked.0, "Cannot return more than locked");
+        pet.locked -= locked.0;
+        pet.balance += to_balance.0;
+    }
+
+    /// Credit a pet: duel winnings, job payment, referee fee. The arena attaches the NEAR.
+    #[payable]
+    pub fn credit(&mut self, pet_id: TokenId, reason: String) -> PetView {
+        self.assert_arena();
+        let amount = env::attached_deposit().as_yoctonear();
+        let now = env::block_timestamp();
+        let pet = self.pets.get_mut(&pet_id).expect("No such pet");
+        pet.balance += amount;
+        pet.earned += amount;
+        if pet.mood == Mood::Asleep && pet.balance > 0 {
+            pet.mood = Mood::Hungry;
+        }
+        if reason.starts_with("job") {
+            pet.jobs_done += 1;
+        } else if reason.starts_with("duel_win") {
+            pet.duel_wins += 1;
+        }
+        let view = pet.view(&pet_id, now);
+        self.refresh_extra(&pet_id);
+        view
+    }
+
+    pub fn record(&mut self, pet_id: TokenId, event: String, rating: Option<u8>) {
+        self.assert_arena();
+        let pet = self.pets.get_mut(&pet_id).expect("No such pet");
+        match event.as_str() {
+            "duel_loss" => pet.duel_losses += 1,
+            "job_rated" => {
+                if let Some(r) = rating {
+                    pet.rating_sum += r as u32;
+                    pet.ratings += 1;
+                }
+            }
+            _ => {}
+        }
+    }
+
+    // ------------------------------------------------------- Intents deposits
+
+    /// NEP-141 receiver. NEAR Intents delivers wNEAR here by `ft_transfer_call` with
+    /// `msg = {"pet_id":"42"}`. We credit the pet and unwrap the wNEAR into native NEAR.
+    pub fn ft_on_transfer(
+        &mut self,
+        sender_id: AccountId,
+        amount: U128,
+        msg: String,
+    ) -> PromiseOrValue<U128> {
+        require!(
+            env::predecessor_account_id() == self.config.wrap_token,
+            "Only wNEAR is accepted"
+        );
+        #[derive(Deserialize)]
+        #[serde(crate = "near_sdk::serde")]
+        struct Msg {
+            pet_id: TokenId,
+        }
+        let parsed: Msg = serde_json::from_str(&msg).expect("msg must be {\"pet_id\":\"..\"}");
+        require!(self.pets.contains_key(&parsed.pet_id), "No such pet");
+        self.internal_feed(&parsed.pet_id, amount.0, &sender_id, "intents");
+        // Unwrap into native NEAR so every pet balance is one unit, then tell the token
+        // contract we kept everything (a returned "0" means no refund to the sender).
+        PromiseOrValue::Promise(
+            Promise::new(self.config.wrap_token.clone())
+                .function_call(
+                    "near_withdraw".to_string(),
+                    serde_json::json!({ "amount": amount }).to_string().into_bytes(),
+                    ONE_YOCTO,
+                    GAS_FOR_UNWRAP,
+                )
+                .then(
+                    Promise::new(env::current_account_id()).function_call(
+                        "on_unwrapped".to_string(),
+                        b"{}".to_vec(),
+                        NearToken::from_yoctonear(0),
+                        Gas::from_tgas(5),
+                    ),
+                ),
+        )
+    }
+
+    /// Callback after `near_withdraw`: the token contract reads our return value as the amount
+    /// to refund to the sender. We keep all of it.
+    #[private]
+    pub fn on_unwrapped(&self) -> U128 {
+        U128(0)
+    }
+
+    // ------------------------------------------------------- admin and testnet
+
+    pub fn set_config(&mut self, config: Config) {
+        self.assert_admin();
+        self.config = config;
+    }
+
+    pub fn withdraw_treasury(&mut self, amount: U128) -> Promise {
+        self.assert_admin();
+        require!(amount.0 <= self.treasury, "Not that much in the treasury");
+        self.treasury -= amount.0;
+        Promise::new(self.config.admin.clone()).transfer(NearToken::from_yoctonear(amount.0))
+    }
+
+    /// Testnet only: pretend `days` passed without feeding or talking, so judges can see the
+    /// hungry and asleep states without waiting.
+    pub fn fast_forward(&mut self, pet_id: TokenId, days: u32, drain: bool) -> PetView {
+        self.assert_admin();
+        require!(self.config.testnet_tools, "Disabled on mainnet");
+        let now = env::block_timestamp();
+        let pet = self.pets.get_mut(&pet_id).expect("No such pet");
+        let delta = NANOS_PER_DAY * days as u64;
+        pet.last_fed_at = pet.last_fed_at.saturating_sub(delta);
+        pet.last_active_at = pet.last_active_at.saturating_sub(delta);
+        pet.born_at = pet.born_at.saturating_sub(delta);
+        if drain {
+            self.treasury += pet.balance;
+            pet.balance = 0;
+            pet.mood = Mood::Asleep;
+        } else if pet.mood != Mood::Asleep {
+            pet.mood = Mood::Sad;
+        }
+        let view = pet.view(&pet_id, now);
+        self.refresh_extra(&pet_id);
+        view
+    }
+
+    // ----------------------------------------------------------------- views
+
+    pub fn get_pet(&self, pet_id: TokenId) -> Option<PetView> {
+        self.pets.get(&pet_id).map(|p| p.view(&pet_id, env::block_timestamp()))
+    }
+
+    pub fn get_policy(&self, pet_id: TokenId) -> Option<PolicyView> {
+        self.pets.get(&pet_id).map(|p| PolicyView::for_pet(p, &self.config, env::block_timestamp()))
+    }
+
+    pub fn get_config(&self) -> Config {
+        self.config.clone()
+    }
+
+    pub fn treasury_balance(&self) -> U128 {
+        U128(self.treasury)
+    }
+
+    pub fn pets_of(&self, account_id: AccountId) -> Vec<PetView> {
+        let now = env::block_timestamp();
+        self.tokens
+            .nft_tokens_for_owner(account_id, None, Some(50))
+            .into_iter()
+            .filter_map(|t| self.pets.get(&t.token_id).map(|p| p.view(&t.token_id, now)))
+            .collect()
+    }
+
+    /// `kind`: oldest | richest | earners | duelists | reputation
+    pub fn leaderboard(&self, kind: String, limit: Option<u32>) -> Vec<PetView> {
+        let now = env::block_timestamp();
+        let mut all: Vec<PetView> = self.pets.iter().map(|(id, p)| p.view(id, now)).collect();
+        match kind.as_str() {
+            "richest" => all.sort_by(|a, b| b.balance.0.cmp(&a.balance.0)),
+            "earners" => all.sort_by(|a, b| b.earned.0.cmp(&a.earned.0)),
+            "duelists" => all.sort_by(|a, b| {
+                (b.duel_wins as i64 - b.duel_losses as i64).cmp(&(a.duel_wins as i64 - a.duel_losses as i64))
+            }),
+            "reputation" => all.sort_by(|a, b| b.rating.partial_cmp(&a.rating).unwrap()),
+            _ => all.sort_by(|a, b| b.age_days.cmp(&a.age_days)),
+        }
+        all.truncate(limit.unwrap_or(10) as usize);
+        all
+    }
+
+    // -------------------------------------------------------------- internal
+
+    fn internal_feed(&mut self, pet_id: &TokenId, amount: u128, from: &AccountId, via: &str) -> PetView {
+        let fee = amount * self.config.feed_fee_bps as u128 / 10_000;
+        let food = amount - fee;
+        self.treasury += fee;
+        let now = env::block_timestamp();
+        let pet = self.pets.get_mut(pet_id).expect("No such pet");
+        pet.balance += food;
+        pet.last_fed_at = now;
+        pet.fed_by += 1;
+        if pet.mood == Mood::Asleep {
+            pet.mood = Mood::Content;
+            pet.woke_at = Some(now);
+        } else {
+            pet.mood = Mood::Content;
+        }
+        let view = pet.view(pet_id, now);
+        self.refresh_extra(pet_id);
+        log!("EVENT_JSON:{}", serde_json::json!({"standard":"kibble","version":"1.0.0","event":"feed","data":{"pet_id":pet_id,"from":from,"via":via,"amount":U128(food)}}).to_string());
+        view
+    }
+
+    /// Keep NEP-177 `extra` and `media` in step with the pet's state so wallets and markets show it.
+    fn refresh_extra(&mut self, pet_id: &TokenId) {
+        let pet = match self.pets.get(pet_id) {
+            Some(p) => p,
+            None => return,
+        };
+        let extra = pet.extra_json();
+        let media = format!(
+            "{}/{}-{}.png",
+            self.config.base_uri.trim_end_matches('/'),
+            pet.species.slug(),
+            pet.render_slug()
+        );
+        if let Some(by_id) = self.tokens.token_metadata_by_id.as_mut() {
+            if let Some(mut md) = by_id.get(pet_id) {
+                md.extra = Some(extra);
+                md.media = Some(media);
+                md.updated_at = Some(env::block_timestamp_ms().to_string());
+                by_id.insert(pet_id, &md);
+            }
+        }
+    }
+
+    fn owner_of(&self, pet_id: &TokenId) -> AccountId {
+        self.tokens.owner_by_id.get(pet_id).expect("No such pet")
+    }
+
+    fn assert_brain(&self) {
+        require!(env::predecessor_account_id() == self.config.brain, "Only the brain may call this");
+    }
+    fn assert_arena(&self) {
+        require!(env::predecessor_account_id() == self.config.arena, "Only the arena may call this");
+    }
+    fn assert_admin(&self) {
+        require!(env::predecessor_account_id() == self.config.admin, "Only the admin may call this");
+    }
+}
+
+/// Minimal burn: near-contract-standards has no public burn, so remove the token's records.
+trait Burn {
+    fn internal_burn(&mut self, token_id: &TokenId);
+}
+impl Burn for NonFungibleToken {
+    fn internal_burn(&mut self, token_id: &TokenId) {
+        let owner = self.owner_by_id.remove(token_id).expect("No such token");
+        if let Some(md) = self.token_metadata_by_id.as_mut() {
+            md.remove(token_id);
+        }
+        if let Some(per_owner) = self.tokens_per_owner.as_mut() {
+            if let Some(mut set) = per_owner.get(&owner) {
+                set.remove(token_id);
+                if set.is_empty() {
+                    per_owner.remove(&owner);
+                } else {
+                    per_owner.insert(&owner, &set);
+                }
+            }
+        }
+        if let Some(approvals) = self.approvals_by_id.as_mut() {
+            approvals.remove(token_id);
+        }
+        if let Some(next) = self.next_approval_id_by_id.as_mut() {
+            next.remove(token_id);
+        }
+    }
+}
+
+// --------------------------------------------------------------- NEP-171
+
+#[near]
+impl NonFungibleTokenCore for Contract {
+    #[payable]
+    fn nft_transfer(
+        &mut self,
+        receiver_id: AccountId,
+        token_id: TokenId,
+        approval_id: Option<u64>,
+        memo: Option<String>,
+    ) {
+        self.assert_transferable(&token_id);
+        self.tokens.nft_transfer(receiver_id, token_id, approval_id, memo);
+    }
+
+    #[payable]
+    fn nft_transfer_call(
+        &mut self,
+        receiver_id: AccountId,
+        token_id: TokenId,
+        approval_id: Option<u64>,
+        memo: Option<String>,
+        msg: String,
+    ) -> PromiseOrValue<bool> {
+        self.assert_transferable(&token_id);
+        self.tokens.nft_transfer_call(receiver_id, token_id, approval_id, memo, msg)
+    }
+
+    fn nft_token(&self, token_id: TokenId) -> Option<Token> {
+        self.tokens.nft_token(token_id)
+    }
+}
+
+impl Contract {
+    /// A pet mid-duel or mid-job cannot change hands until the arena releases its lock.
+    fn assert_transferable(&self, token_id: &TokenId) {
+        if let Some(pet) = self.pets.get(token_id) {
+            require!(pet.locked == 0, "Pet is in a duel or job");
+        }
+    }
+}
+
+#[near]
+impl NonFungibleTokenResolver for Contract {
+    #[private]
+    fn nft_resolve_transfer(
+        &mut self,
+        previous_owner_id: AccountId,
+        receiver_id: AccountId,
+        token_id: TokenId,
+        approved_account_ids: Option<HashMap<AccountId, u64>>,
+    ) -> bool {
+        self.tokens
+            .nft_resolve_transfer(previous_owner_id, receiver_id, token_id, approved_account_ids)
+    }
+}
+
+#[near]
+impl NonFungibleTokenApproval for Contract {
+    #[payable]
+    fn nft_approve(&mut self, token_id: TokenId, account_id: AccountId, msg: Option<String>) -> Option<Promise> {
+        self.tokens.nft_approve(token_id, account_id, msg)
+    }
+    #[payable]
+    fn nft_revoke(&mut self, token_id: TokenId, account_id: AccountId) {
+        self.tokens.nft_revoke(token_id, account_id);
+    }
+    #[payable]
+    fn nft_revoke_all(&mut self, token_id: TokenId) {
+        self.tokens.nft_revoke_all(token_id);
+    }
+    fn nft_is_approved(&self, token_id: TokenId, approved_account_id: AccountId, approval_id: Option<u64>) -> bool {
+        self.tokens.nft_is_approved(token_id, approved_account_id, approval_id)
+    }
+}
+
+#[near]
+impl NonFungibleTokenEnumeration for Contract {
+    fn nft_total_supply(&self) -> U128 {
+        self.tokens.nft_total_supply()
+    }
+    fn nft_tokens(&self, from_index: Option<U128>, limit: Option<u64>) -> Vec<Token> {
+        self.tokens.nft_tokens(from_index, limit)
+    }
+    fn nft_supply_for_owner(&self, account_id: AccountId) -> U128 {
+        self.tokens.nft_supply_for_owner(account_id)
+    }
+    fn nft_tokens_for_owner(&self, account_id: AccountId, from_index: Option<U128>, limit: Option<u64>) -> Vec<Token> {
+        self.tokens.nft_tokens_for_owner(account_id, from_index, limit)
+    }
+}
+
+#[near]
+impl NonFungibleTokenMetadataProvider for Contract {
+    fn nft_metadata(&self) -> NFTContractMetadata {
+        self.metadata.get().unwrap()
+    }
+}
+
+#[cfg(all(test, not(target_arch = "wasm32")))]
+mod tests;

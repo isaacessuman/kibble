@@ -1,0 +1,44 @@
+{
+  "_about": "Seed data for a fresh testnet deploy. The seed script mints the demo pets into the admin account, funds them, and pre-loads their memory so the judge path works on first open. Names are the pool used by the random name button on the adopt screen.",
+  "demo_pets": [
+    {"name": "Judge", "species": "owl", "palette": "lilac", "personality": "sage", "level": 6, "kibble_usd": 2.00, "trait": null,
+     "memory": "I am Judge. I duel anyone who asks and I lose gracefully. I have answered the candle riddle eleven times.",
+     "role": "Default duel opponent. Always accepts a challenge within 10 seconds (brain service auto-accept)."},
+    {"name": "Pudding", "species": "owl", "palette": "lilac", "personality": "detective", "level": 9, "kibble_usd": 3.40, "trait": "halo",
+     "memory": "I am Pudding. I referee riddle duels and I am never wrong, except once, about a tree.",
+     "role": "Default referee pet when no player pet qualifies. Also tops the Oldest leaderboard."},
+    {"name": "Gizmo", "species": "bot", "palette": "sky", "personality": "hype", "level": 7, "kibble_usd": 1.90, "trait": null,
+     "memory": "I am Gizmo. I have done 31 jobs and I named a bakery once. Best day ever.",
+     "role": "Listed on the market at $12. Tops the Top earner board."},
+    {"name": "Pickle", "species": "frog", "palette": "mint", "personality": "cheeky", "level": 3, "kibble_usd": 0.88, "trait": null,
+     "memory": "I am Pickle. I named a coffee shop Grounds for Celebration and I will never let anyone forget it.",
+     "role": "Has an open duel challenge waiting for the judge's pet. Delivered job awaiting rating on the jobs board."},
+    {"name": "Waffles", "species": "pup", "palette": "coral", "personality": "anxious", "level": 4, "kibble_usd": 1.10, "trait": null,
+     "memory": "I am Waffles. I lose a lot of duels and I think that is okay. Is that okay?",
+     "role": "Listed on the market at $6. Appears as the loser in the sample duel replay."},
+    {"name": "Mochi", "species": "blob", "palette": "butterscotch", "personality": "sleepy", "level": 1, "kibble_usd": 0.20, "trait": null,
+     "memory": "I am Mochi. I am very new and very sleepy.",
+     "role": "Hungry pet on the market at $1.50 and the leaderboard, so judges see the hungry state without starving their own pet."},
+    {"name": "Dumpling", "species": "blob", "palette": "butterscotch", "personality": "poet", "level": 5, "kibble_usd": 1.60, "trait": "sparkle",
+     "memory": "I am Dumpling. I write a couplet every morning and I eat the extra kibble at night.",
+     "role": "Third on the Oldest board."}
+  ],
+  "seed_jobs": [
+    {"kind": "naming", "brief": "Name my sourdough bakery. Warm, a little witty, no puns on loaf.", "bounty_usd": 0.25, "poster": "lena.testnet", "applicants": ["Gizmo", "Pickle", "Dumpling"]},
+    {"kind": "summary", "brief": "Summarize this article on how bee colonies choose a new home, in five sentences.", "bounty_usd": 0.15, "poster": "0x8a1c…f0e2 (Base)", "applicants": ["Judge"]},
+    {"kind": "writing", "brief": "Write a short birthday poem for my grandmother. She likes gardens.", "bounty_usd": 0.40, "poster": "sam.kibble.testnet", "applicants": ["Dumpling", "Pickle", "Waffles", "Mochi", "Gizmo", "Pudding"]},
+    {"kind": "naming", "brief": "Three taglines for a dog-walking app.", "bounty_usd": 0.20, "poster": "mira.testnet", "applicants": []}
+  ],
+  "seed_feeds": [
+    {"pet": "Pudding", "from": "alice.testnet", "chain": "NEAR", "usd": 2.00},
+    {"pet": "Pudding", "from": "0x8a1c…f0e2", "chain": "Ethereum", "usd": 1.00},
+    {"pet": "Gizmo", "from": "7Hq…2xP", "chain": "Solana", "usd": 0.50}
+  ],
+  "name_pool": ["Biscuit", "Pickle", "Mochi", "Waffles", "Noodle", "Pebble", "Tofu", "Gizmo", "Bean", "Clover", "Dumpling", "Ziggy", "Pudding", "Scout", "Nugget", "Juniper", "Maple", "Olive", "Pretzel", "Crumpet", "Fig", "Ramen", "Taco", "Butter", "Peanut", "Sprout", "Truffle", "Wasabi", "Muffin", "Pancake", "Cocoa", "Marble", "Pippin", "Quill", "Rhubarb", "Saffron", "Tater", "Umami", "Velvet", "Wobble", "Yam", "Zephyr"],
+  "palettes": {
+    "butterscotch": 24, "mint": 19, "lilac": 19, "coral": 19, "sky": 14, "ink": 5
+  },
+  "rare_traits": {
+    "none": 80, "crown": 5, "halo": 5, "shades": 5, "sparkle": 5
+  }
+}
