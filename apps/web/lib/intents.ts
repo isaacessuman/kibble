@@ -1,0 +1,107 @@
+import "server-only";
+import { PETS } from "./near";
+
+/* NEAR Intents 1-Click: feed a pet from any chain. We ask for a quote that delivers wNEAR to
+   the pets contract with the pet's id in the message; the contract's ft_on_transfer credits the
+   pet and unwraps. No API key is required; one lowers the fee. See RESEARCH.md §2. */
+
+const BASE = "https://1click.chaindefuser.com/v0";
+const TREASURY = process.env.TREASURY_ACCOUNT ?? "kibble.near";
+/** Our feeding fee, in basis points, collected by 1-Click and split with them. */
+const FEED_FEE_BPS = 200;
+
+function headers() {
+  const h: Record<string, string> = { "Content-Type": "application/json" };
+  if (process.env.ONECLICK_API_KEY) h.Authorization = `Bearer ${process.env.ONECLICK_API_KEY}`;
+  return h;
+}
+
+export type Token = { assetId: string; symbol: string; blockchain: string; decimals: number; price?: number };
+
+/** The chains we show. Everything 1-Click supports still works if the asset id is passed directly. */
+const CURATED: Array<{ blockchain: string; symbol: string; label: string }> = [
+  { blockchain: "base", symbol: "USDC", label: "USDC on Base" },
+  { blockchain: "base", symbol: "ETH", label: "ETH on Base" },
+  { blockchain: "sol", symbol: "USDC", label: "USDC on Solana" },
+  { blockchain: "sol", symbol: "SOL", label: "SOL on Solana" },
+  { blockchain: "eth", symbol: "USDC", label: "USDC on Ethereum" },
+  { blockchain: "eth", symbol: "ETH", label: "ETH on Ethereum" },
+  { blockchain: "arb", symbol: "USDC", label: "USDC on Arbitrum" },
+  { blockchain: "btc", symbol: "BTC", label: "Bitcoin" },
+  { blockchain: "near", symbol: "USDC", label: "USDC on NEAR" },
+  { blockchain: "near", symbol: "USDT", label: "USDT on NEAR" },
+];
+
+let tokenCache: { at: number; tokens: Token[] } | undefined;
+export async function tokens(): Promise<Array<Token & { label: string }>> {
+  if (!tokenCache || Date.now() - tokenCache.at > 10 * 60 * 1000) {
+    const r = await fetch(`${BASE}/tokens`, { headers: headers(), next: { revalidate: 600 } });
+    if (!r.ok) throw new Error(`1-Click tokens: ${r.status}`);
+    tokenCache = { at: Date.now(), tokens: (await r.json()) as Token[] };
+  }
+  const out: Array<Token & { label: string }> = [];
+  for (const c of CURATED) {
+    const t = tokenCache.tokens.find((x) => x.blockchain === c.blockchain && x.symbol === c.symbol);
+    if (t) out.push({ ...t, label: c.label });
+  }
+  return out;
+}
+
+export type Quote = {
+  correlationId: string;
+  depositAddress: string;
+  depositMemo: string | null;
+  amountIn: string;
+  amountInFormatted: string;
+  amountOut: string;
+  amountOutFormatted: string;
+  amountOutUsd: string;
+  deadline: string;
+  timeEstimate: number;
+};
+
+export async function quote(opts: { petId: string; originAsset: string; amount: string; refundTo: string; dry: boolean }): Promise<Quote> {
+  const deadline = new Date(Date.now() + 15 * 60 * 1000).toISOString();
+  const body = {
+    dry: opts.dry,
+    swapType: "EXACT_INPUT",
+    originAsset: opts.originAsset,
+    destinationAsset: "nep141:wrap.near",
+    amount: opts.amount,
+    depositType: "ORIGIN_CHAIN",
+    recipientType: "DESTINATION_CHAIN",
+    refundType: "ORIGIN_CHAIN",
+    recipient: PETS,
+    refundTo: opts.refundTo,
+    customRecipientMsg: JSON.stringify({ pet_id: opts.petId }),
+    slippageTolerance: 100,
+    deadline,
+    referral: "kibble",
+    appFees: [{ recipient: TREASURY, fee: FEED_FEE_BPS }],
+    quoteWaitingTimeMs: 3000,
+  };
+  const r = await fetch(`${BASE}/quote`, { method: "POST", headers: headers(), body: JSON.stringify(body) });
+  const j = (await r.json()) as { message?: string; correlationId?: string; quote?: Record<string, string | number | null> };
+  if (!r.ok || !j.quote) throw new Error(j.message ?? `1-Click quote failed (${r.status})`);
+  const q = j.quote;
+  return {
+    correlationId: j.correlationId ?? "",
+    depositAddress: String(q.depositAddress ?? ""),
+    depositMemo: (q.depositMemo as string | null) ?? null,
+    amountIn: String(q.amountIn),
+    amountInFormatted: String(q.amountInFormatted),
+    amountOut: String(q.amountOut),
+    amountOutFormatted: String(q.amountOutFormatted),
+    amountOutUsd: String(q.amountOutUsd),
+    deadline: String(q.deadline),
+    timeEstimate: Number(q.timeEstimate ?? 0),
+  };
+}
+
+export type Status = { status: string; swapDetails?: Record<string, unknown> };
+
+export async function status(depositAddress: string): Promise<Status> {
+  const r = await fetch(`${BASE}/status?depositAddress=${encodeURIComponent(depositAddress)}`, { headers: headers(), cache: "no-store" });
+  if (!r.ok) throw new Error(`1-Click status: ${r.status}`);
+  return (await r.json()) as Status;
+}

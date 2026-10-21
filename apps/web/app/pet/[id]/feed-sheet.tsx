@@ -1,0 +1,221 @@
+"use client";
+
+import { useEffect, useRef, useState } from "react";
+import QRCode from "qrcode";
+import { Badge, Button, Strip } from "@/components/kibble";
+
+/* Feed a pet: from a NEAR wallet (one transaction to pets.kibble.near), or from any other chain
+   through NEAR Intents (deposit to a one-time address; settles in about 30 seconds). */
+
+type Tok = { assetId: string; symbol: string; blockchain: string; decimals: number; price?: number; label: string };
+type Quote = { depositAddress: string; depositMemo: string | null; amountInFormatted: string; amountOutFormatted: string; amountOutUsd: string; deadline: string; timeEstimate: number };
+
+const PETS = "pets.kibble.near";
+const WALLET_AMOUNTS = ["0.1", "0.25", "0.5", "1"];
+const USD_AMOUNTS = [1, 2, 5];
+
+export function FeedSheet({ petId, petName, onClose, onFed }: { petId: string; petName: string; onClose: () => void; onFed: () => void }) {
+  const [tab, setTab] = useState<"wallet" | "chain">("wallet");
+  return (
+    <div role="dialog" aria-labelledby="feed-title" style={{ position: "fixed", inset: 0, zIndex: 50, display: "grid", placeItems: "center", padding: 16, background: "rgba(31,26,46,.45)" }} onClick={onClose}>
+      <div className="card stack" style={{ width: "100%", maxWidth: 560, gap: 20, background: "var(--cream-000)", boxShadow: "var(--shadow-pop)", maxHeight: "92vh", overflowY: "auto" }} onClick={(e) => e.stopPropagation()}>
+        <div className="row" style={{ justifyContent: "space-between" }}>
+          <div className="stack" style={{ gap: 4 }}>
+            <span className="label" style={{ color: "var(--sky)" }}>Feed from anywhere</span>
+            <h2 className="display-md" id="feed-title">Feed {petName}</h2>
+          </div>
+          <button type="button" className="tab" onClick={onClose} aria-label="Close">Close</button>
+        </div>
+        <div className="row" style={{ gap: 8 }}>
+          <button type="button" className={`tab ${tab === "wallet" ? "tab--on" : ""}`} onClick={() => setTab("wallet")}>NEAR wallet</button>
+          <button type="button" className={`tab ${tab === "chain" ? "tab--on" : ""}`} onClick={() => setTab("chain")}>Another chain</button>
+        </div>
+        {tab === "wallet" ? <WalletTab petId={petId} petName={petName} onFed={onFed} /> : <ChainTab petId={petId} petName={petName} onFed={onFed} />}
+        <span className="small muted">2% of every feed goes to the kibble jar that pays for storage and sponsored adoptions.</span>
+      </div>
+    </div>
+  );
+}
+
+function WalletTab({ petId, petName, onFed }: { petId: string; petName: string; onFed: () => void }) {
+  const [amount, setAmount] = useState("0.25");
+  const [account, setAccount] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState<{ tone: "warn" | "money" | "chain"; text: string } | null>(null);
+  const connectorRef = useRef<import("@hot-labs/near-connect").NearConnector | null>(null);
+
+  async function connector() {
+    if (!connectorRef.current) {
+      const { NearConnector } = await import("@hot-labs/near-connect");
+      connectorRef.current = new NearConnector({ network: "mainnet" });
+    }
+    return connectorRef.current;
+  }
+
+  const connect = async () => {
+    setMsg(null);
+    try {
+      const c = await connector();
+      const wallet = await c.connect();
+      const accounts = await wallet.getAccounts();
+      setAccount(accounts[0]?.accountId ?? null);
+    } catch (e) {
+      setMsg({ tone: "warn", text: e instanceof Error ? e.message : "Could not connect a wallet" });
+    }
+  };
+
+  const feed = async () => {
+    setBusy(true);
+    setMsg({ tone: "chain", text: "Confirm the transaction in your wallet" });
+    try {
+      const c = await connector();
+      const wallet = await c.wallet();
+      const yocto = (BigInt(Math.round(Number(amount) * 1e6)) * 10n ** 18n).toString();
+      await wallet.signAndSendTransaction({
+        receiverId: PETS,
+        actions: [{ type: "FunctionCall", params: { methodName: "feed", args: { pet_id: petId }, gas: "30000000000000", deposit: yocto } }],
+      });
+      setMsg({ tone: "money", text: `${amount} NEAR of kibble arrived. ${petName} is eating.` });
+      onFed();
+    } catch (e) {
+      setMsg({ tone: "warn", text: e instanceof Error ? e.message : "The feed did not go through" });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="stack" style={{ gap: 16 }}>
+      <p className="body muted">Send NEAR straight to {petName}&apos;s bowl. Works with HOT, Meteor, Nightly and any WalletConnect wallet.</p>
+      <div className="stack" style={{ gap: 8 }}>
+        <span className="small">Amount</span>
+        <div className="row" style={{ gap: 8 }}>
+          {WALLET_AMOUNTS.map((a) => (
+            <button key={a} type="button" className={`chip ${amount === a ? "chip--on" : ""}`} onClick={() => setAmount(a)}>{a} NEAR</button>
+          ))}
+        </div>
+      </div>
+      {msg && <Strip tone={msg.tone} busy={busy}>{msg.text}</Strip>}
+      <div className="row" style={{ justifyContent: "space-between" }}>
+        <span className="small muted">{account ? `Connected as ${account}` : "No wallet connected"}</span>
+        {account ? <Button onClick={feed} disabled={busy}>Feed {amount} NEAR</Button> : <Button onClick={connect}>Connect a wallet</Button>}
+      </div>
+    </div>
+  );
+}
+
+function ChainTab({ petId, petName, onFed }: { petId: string; petName: string; onFed: () => void }) {
+  const [toks, setToks] = useState<Tok[]>([]);
+  const [tok, setTok] = useState<Tok | null>(null);
+  const [usd, setUsd] = useState(2);
+  const [refundTo, setRefundTo] = useState("");
+  const [quote, setQuote] = useState<Quote | null>(null);
+  const [qr, setQr] = useState<string | null>(null);
+  const [status, setStatus] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    fetch("/api/feed/tokens").then((r) => r.json()).then((d) => { setToks(d.tokens ?? []); setTok(d.tokens?.[0] ?? null); }).catch(() => setError("Could not load chains"));
+  }, []);
+
+  useEffect(() => {
+    if (!quote) return;
+    QRCode.toDataURL(quote.depositAddress, { margin: 1, width: 192 }).then(setQr).catch(() => setQr(null));
+    const t = setInterval(async () => {
+      try {
+        const r = await fetch(`/api/feed/status?depositAddress=${encodeURIComponent(quote.depositAddress)}`);
+        const d = await r.json();
+        setStatus(d.status ?? null);
+        if (d.status === "SUCCESS") { clearInterval(t); onFed(); }
+        if (["FAILED", "REFUNDED", "INCOMPLETE_DEPOSIT"].includes(d.status)) clearInterval(t);
+      } catch { /* keep polling */ }
+    }, 5000);
+    return () => clearInterval(t);
+  }, [quote, onFed]);
+
+  const getAddress = async () => {
+    if (!tok) return;
+    setBusy(true);
+    setError(null);
+    try {
+      const units = tok.price ? usd / tok.price : usd;
+      const amount = BigInt(Math.round(units * 10 ** Math.min(tok.decimals, 9))) * 10n ** BigInt(Math.max(0, tok.decimals - 9));
+      const r = await fetch("/api/feed/quote", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ petId, originAsset: tok.assetId, amount: amount.toString(), refundTo, dry: false }) });
+      const d = await r.json();
+      if (!r.ok) throw new Error(d.error ?? "Quote failed");
+      setQuote(d);
+      setStatus("PENDING_DEPOSIT");
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Quote failed");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const STATUS_TEXT: Record<string, string> = {
+    PENDING_DEPOSIT: `Waiting for your deposit. Feeding takes about ${quote?.timeEstimate ?? 30} seconds once it lands.`,
+    KNOWN_DEPOSIT_TX: "Deposit seen. Turning it into kibble.",
+    PROCESSING: "Almost there. NEAR Intents is settling.",
+    SUCCESS: `${petName} has been fed. Thank you.`,
+    REFUNDED: "The swap could not complete; your deposit was refunded.",
+    FAILED: "Something went wrong on the way. Your deposit will be refunded.",
+    INCOMPLETE_DEPOSIT: "The deposit was below the quoted amount and will be refunded.",
+  };
+
+  if (quote) {
+    return (
+      <div className="stack" style={{ gap: 16 }}>
+        <span className="small">Send exactly <span className="num">{quote.amountInFormatted} {tok?.symbol}</span> on {tok?.label.split(" on ")[1] ?? tok?.blockchain} to</span>
+        <div className="row" style={{ alignItems: "center", gap: 14, padding: "14px 16px", borderRadius: "var(--radius-sm)", background: "var(--cream-100)", border: "1px dashed var(--cream-200)" }}>
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          {qr && <img src={qr} alt="QR code of the deposit address" width={96} height={96} style={{ borderRadius: "var(--radius-sm)", flex: "none" }} />}
+          <div className="stack" style={{ gap: 6, minWidth: 0, flex: 1 }}>
+            <span className="num" style={{ wordBreak: "break-all" }}>{quote.depositAddress}</span>
+            {quote.depositMemo && <span className="small" style={{ color: "var(--coral)" }}>Memo required: {quote.depositMemo}</span>}
+            <span className="small muted">Valid until {new Date(quote.deadline).toLocaleTimeString()}. Anything extra comes back to you.</span>
+          </div>
+          <button type="button" className="tab" onClick={() => navigator.clipboard?.writeText(quote.depositAddress).catch(() => {})}>Copy</button>
+        </div>
+        <div className="row small" style={{ justifyContent: "space-between" }}>
+          <span className="muted">{petName} gets about <span className="num" style={{ color: "var(--mint)" }}>{Number(quote.amountOutFormatted).toFixed(3)} NEAR</span> (${Number(quote.amountOutUsd).toFixed(2)}) of kibble</span>
+          <Badge tone="chain">NEAR Intents</Badge>
+        </div>
+        <Strip tone={status === "SUCCESS" ? "money" : status && /FAIL|REFUND|INCOMPLETE/.test(status) ? "warn" : "chain"} busy={!!status && !/SUCCESS|FAIL|REFUND|INCOMPLETE/.test(status)}>
+          {STATUS_TEXT[status ?? "PENDING_DEPOSIT"]}
+        </Strip>
+      </div>
+    );
+  }
+
+  return (
+    <div className="stack" style={{ gap: 16 }}>
+      <p className="body muted">Pay in whatever you already hold. NEAR Intents turns it into kibble for {petName}, no bridge, no new wallet.</p>
+      <div className="stack" style={{ gap: 8 }}>
+        <span className="small">Pay from</span>
+        <div className="row" style={{ gap: 8 }}>
+          {toks.map((t) => (
+            <button key={t.assetId} type="button" className={`chip ${tok?.assetId === t.assetId ? "chip--on" : ""}`} onClick={() => setTok(t)}>{t.label}</button>
+          ))}
+          {toks.length === 0 && <span className="small muted">Loading chains…</span>}
+        </div>
+      </div>
+      <div className="stack" style={{ gap: 8 }}>
+        <span className="small">Amount</span>
+        <div className="row" style={{ gap: 8 }}>
+          {USD_AMOUNTS.map((a) => (
+            <button key={a} type="button" className={`chip ${usd === a ? "chip--on" : ""}`} onClick={() => setUsd(a)}>${a}</button>
+          ))}
+        </div>
+      </div>
+      <div className="stack" style={{ gap: 6 }}>
+        <label className="small" htmlFor="refund">Your address on that chain, for refunds if anything fails</label>
+        <input className="input" id="refund" value={refundTo} onChange={(e) => setRefundTo(e.target.value)} placeholder={tok?.blockchain === "sol" ? "Your Solana address" : tok?.blockchain === "btc" ? "Your Bitcoin address" : tok?.blockchain === "near" ? "yourname.near" : "0x…"} />
+      </div>
+      {error && <Strip tone="warn">{error}</Strip>}
+      <div className="row" style={{ justifyContent: "flex-end" }}>
+        <Button onClick={getAddress} disabled={!tok || !refundTo || busy}>{busy ? "Getting a quote" : "Get deposit address"}</Button>
+      </div>
+    </div>
+  );
+}

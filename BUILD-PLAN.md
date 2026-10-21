@@ -32,7 +32,7 @@ Research spikes (throwaway, outside the repo):
 - [x] Submission: description draft, payload template and day-14 checklist in `docs/SUBMISSION.md`; demo seed data in `content/seed.json` (21 Oct).
 - [x] Stack pinned: exact crate and npm versions in ARCHITECTURE.md §9 (21 Oct).
 - [x] Docs: judge-facing README draft and the demo video script + X post in `docs/` (21 Oct). Fill the bracketed placeholders on day 13.
-- [ ] 1-Click dry run: API still returned 500 on 21 Oct; retry with `spikes/oneclick-quote.sh`.
+- [x] 1-Click quote works (21 Oct afternoon): $1 USDC on Base → ~0.18 NEAR to pets.kibble.near for a named pet, ~35 s.
 - [ ] Organizer FAQ: not published as of 21 Oct; check #dev-chat, NearBuilders Chat on Telegram, and @NEAR_hckthn.
 - [ ] P1 idea from Owen's list: expose pet jobs over x402 so other agents can hire pets per call (Agent Economy track). Schedule after P0 if ahead.
 
@@ -51,7 +51,7 @@ Each day ends with something runnable. P0 features only until day 10.
 | 3 | ~~Mon 3 Nov~~ done 21 Oct | Brain service: chat endpoint, NEAR AI Cloud call, attestation, charge | done on mainnet: /api/chat replies from a Private TEE model, fetches the enclave signature, and charges the pet with the restricted brain key |
 | 4 | ~~Tue 4 Nov~~ done 21 Oct | Web app: sign-in, mint (sponsored), pet home with chat and food bar | done on mainnet: guest adoption creates `<nick>.players.kibble.near` with two restricted keys and mints a sponsored pet; pet home chats for real |
 | 5 | Wed 5 Nov | Memory and mood, personalities, avatar SVGs, sleep/wake UI | Pet remembers your name across sessions; sleeps and wakes |
-| 6 | Thu 6 Nov | Feeding: wallet feed + Intents 1-Click flow + public pet page | Feed from another chain credits the pet; shareable link works |
+| 6 | ~~Thu 6 Nov~~ done 21 Oct | Feeding: wallet feed + Intents 1-Click flow + public pet page | done: wallet tab (HOT Connect) and any-chain tab (1-Click quote, deposit address, QR, status polling); pets contract registered with wrap.near. A real cross-chain settlement is still to be exercised with a small USDC deposit |
 | 7 | ~~Fri 7 Nov~~ contract done 21 Oct | `arena` contract: duels escrow + brain duel runner | contract: 15 unit tests; the brain duel runner and testnet run are still due in the window |
 | 8 | Sat 8 Nov | Duel UI, referee pet, leaderboard views | Judge can run a duel from the browser end to end |
 | 9 | Sun 9 Nov | Jobs: contract escrow, three job types, brain job runner, UI | Post → apply → deliver → accept → pet paid, rated |

@@ -1,6 +1,8 @@
 "use client";
 
 import { useState } from "react";
+import { useRouter } from "next/navigation";
+import { FeedSheet } from "./feed-sheet";
 import { Badge, Button, ChatBubble, KibbleBar, PetSprite, Strip } from "@/components/kibble";
 import { kibbleFor, money, moodFor, personalityFor, renderFor, type Pet } from "@/lib/pets";
 
@@ -27,6 +29,8 @@ export function PetHome({ pet: initial, live = false }: { pet: Pet; live?: boole
   const [busy, setBusy] = useState(false);
   const [receipt, setReceipt] = useState<Receipt | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [feeding, setFeeding] = useState(false);
+  const router = useRouter();
   const kibble = kibbleFor(balance);
   const mood = moodFor(kibble);
   const pet = { ...initial, balanceUsd: balance, kibble, mood };
@@ -68,6 +72,7 @@ export function PetHome({ pet: initial, live = false }: { pet: Pet; live?: boole
 
   return (
     <section className="wrap grid" style={{ gridTemplateColumns: "1fr", gap: 32, paddingTop: 32, paddingBottom: 32, alignItems: "start" }}>
+      {feeding && <FeedSheet petId={pet.id} petName={pet.name} onClose={() => setFeeding(false)} onFed={() => { setFeeding(false); router.refresh(); }} />}
       <style>{`@media (min-width: 980px){ .pet-cols { grid-template-columns: 420px 1fr !important; } }`}</style>
       <div className="pet-cols grid" style={{ gridTemplateColumns: "1fr", gap: 32, alignItems: "start" }}>
         <div className="stack" style={{ gap: 16 }}>
@@ -83,12 +88,15 @@ export function PetHome({ pet: initial, live = false }: { pet: Pet; live?: boole
               <span>{cap(pet.species)} · {cap(pet.palette)}</span><span>{pet.ageDays} days old</span><span>Level {pet.level}</span>
             </div>
             <div className="row" style={{ width: "100%" }}>
-              <Button onClick={() => feed(2)} className="grow">Feed {pet.name} $2</Button>
+              <Button onClick={() => (live ? setFeeding(true) : feed(2))} className="grow">Feed {pet.name}</Button>
               <Button variant="secondary" href={`/pet/${pet.id}`} className="grow">Share</Button>
             </div>
-            <button type="button" className="small muted" style={{ background: "none", border: 0, cursor: "pointer", textDecoration: "underline" }} onClick={starve}>
-              Demo tool: fast-forward until it starves
-            </button>
+            {!live && (
+              <button type="button" className="small muted" style={{ background: "none", border: 0, cursor: "pointer", textDecoration: "underline" }} onClick={starve}>
+                Demo tool: fast-forward until it starves
+              </button>
+            )}
+            {live && <span className="small muted">Share {pet.name}&apos;s link and anyone can feed it from any chain.</span>}
           </div>
           <div className="stack" style={{ gap: 8, background: "var(--lilac-soft)", borderRadius: "var(--radius-md)", padding: "16px 20px" }}>
             <div className="row" style={{ justifyContent: "space-between" }}>
