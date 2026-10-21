@@ -1,2 +1,4 @@
 packages:
   - apps/*
+minimumReleaseAgeExclude:
+  - openai@7.41.0

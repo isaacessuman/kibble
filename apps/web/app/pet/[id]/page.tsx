@@ -1,21 +1,23 @@
 import { notFound } from "next/navigation";
 import { Badge, Nav, StatTile } from "@/components/kibble";
 import { getPet, money } from "@/lib/pets";
+import { livePet } from "@/lib/live";
 import { PetHome } from "./pet-home";
 
 export default async function PetPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
-  const pet = getPet(id);
+  const pet = (await livePet(id)) ?? getPet(id.replace(/^seed-/, ""));
   if (!pet) notFound();
+  const live = !id.startsWith("seed-") && pet.owner === "";
   return (
     <>
       <Nav active="My pets">
-        <Badge>{pet.owner}</Badge>
+        <Badge tone={live ? "money" : "neutral"} dot={live}>{live ? "live on NEAR mainnet" : "sample pet"}</Badge>
       </Nav>
-      <PetHome pet={pet} />
+      <PetHome pet={pet} live={live} />
       <section className="wrap" style={{ paddingBottom: 64 }}>
         <div className="grid cols-4">
-          <StatTile label="Earned" value={money(pet.earnedUsd)} delta="+$0.10 today" />
+          <StatTile label="Earned" value={money(pet.earnedUsd)} />
           <StatTile label="Duels" value={`${pet.duelWins} – ${pet.duelLosses}`} />
           <StatTile label="Jobs done" value={String(pet.jobsDone)} delta={pet.rating ? `${pet.rating} rating` : undefined} />
           <StatTile label="Fed by" value={`${pet.fedBy} people`} />
@@ -30,10 +32,10 @@ export default async function PetPage({ params }: { params: Promise<{ id: string
           </div>
           <div className="small" style={{ display: "grid", gridTemplateColumns: "auto 1fr", gap: "10px 20px", alignContent: "start" }}>
             <span className="muted">Model</span><span className="num">Qwen/Qwen3.8-27B</span>
-            <span className="muted">Tier</span><span className="num">Private TEE</span>
-            <span className="muted">Signing address</span><span className="num">0x3f9a…c21e</span>
-            <span className="muted">Signature</span><span className="num" style={{ color: "var(--mint)" }}>verified</span>
-            <span className="muted">Charged on NEAR</span><span className="num">tx 8Hq2…vK9p · -$0.004</span>
+            <span className="muted">Tier</span><span className="num">Private TEE on NEAR AI Cloud</span>
+            <span className="muted">Enclave</span><span className="num">Intel TDX + NVIDIA confidential GPU</span>
+            <span className="muted">Per reply</span><span className="num">-0.0008 NEAR, charged by brain.kibble.near</span>
+            <span className="muted">Contract</span><span className="num">pets.kibble.near</span>
           </div>
         </div>
       </section>

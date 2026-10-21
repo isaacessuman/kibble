@@ -10,28 +10,54 @@ const COST_USD = 0.004;
 
 /** The pet home: device on the left, chat on the right. Until the brain service exists the pet
  *  answers from its personality's sample lines, and every reply still burns kibble locally. */
-export function PetHome({ pet: initial }: { pet: Pet }) {
+type Receipt = { model: string; chatId: string; signing_address?: string; signature?: string; kind?: string; tokens: { prompt: number; completion: number } };
+
+export function PetHome({ pet: initial, live = false }: { pet: Pet; live?: boolean }) {
   const persona = personalityFor(initial.personality);
   const [balance, setBalance] = useState(initial.balanceUsd);
-  const [msgs, setMsgs] = useState<Msg[]>([
-    { from: "you", text: "Morning. Did you miss me?" },
-    { from: "pet", text: persona?.samples.fed ?? "Hello.", cost: "-$0.004" },
-  ]);
+  const [msgs, setMsgs] = useState<Msg[]>(
+    live
+      ? []
+      : [
+          { from: "you", text: "Morning. Did you miss me?" },
+          { from: "pet", text: persona?.samples.fed ?? "Hello.", cost: "-$0.004" },
+        ],
+  );
   const [draft, setDraft] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [receipt, setReceipt] = useState<Receipt | null>(null);
+  const [error, setError] = useState<string | null>(null);
   const kibble = kibbleFor(balance);
   const mood = moodFor(kibble);
   const pet = { ...initial, balanceUsd: balance, kibble, mood };
   const moodLabel = { content: "Content", hungry: "Hungry", sad: "Neglected", asleep: "Asleep" }[mood];
   const moodTone = { content: "money", hungry: "warn", sad: "warn", asleep: "neutral" } as const;
 
-  const send = () => {
+  const send = async () => {
     const text = draft.trim();
-    if (!text || mood === "asleep") return;
-    const next = Math.max(0, balance - COST_USD);
-    const reply = pick(persona, kibbleFor(next));
-    setMsgs((m) => [...m, { from: "you", text }, { from: "pet", text: reply, cost: `-$${COST_USD.toFixed(3)}` }]);
-    setBalance(next);
+    if (!text || mood === "asleep" || busy) return;
     setDraft("");
+    setError(null);
+    setMsgs((m) => [...m, { from: "you", text }]);
+    if (!live) {
+      const next = Math.max(0, balance - COST_USD);
+      setMsgs((m) => [...m, { from: "pet", text: pick(persona, kibbleFor(next)), cost: `-$${COST_USD.toFixed(3)}` }]);
+      setBalance(next);
+      return;
+    }
+    setBusy(true);
+    try {
+      const r = await fetch("/api/chat", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ petId: pet.id, text }) });
+      const d = await r.json();
+      if (!r.ok) throw new Error(d.error ?? "Something went wrong");
+      setMsgs((m) => [...m, { from: "pet", text: d.reply, cost: `-$${COST_USD.toFixed(3)}` }]);
+      setBalance(Number(BigInt(d.pet.balance) / 1_000_000_000_000_000_000n) / 1_000_000 * 5);
+      setReceipt({ model: d.model, chatId: d.chatId, tokens: d.tokens, ...(d.signature ?? {}) });
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Something went wrong");
+    } finally {
+      setBusy(false);
+    }
   };
   const feed = (usd: number) => {
     const wasAsleep = mood === "asleep";
@@ -61,7 +87,7 @@ export function PetHome({ pet: initial }: { pet: Pet }) {
               <Button variant="secondary" href={`/pet/${pet.id}`} className="grow">Share</Button>
             </div>
             <button type="button" className="small muted" style={{ background: "none", border: 0, cursor: "pointer", textDecoration: "underline" }} onClick={starve}>
-              Testnet only: fast-forward until it starves
+              Demo tool: fast-forward until it starves
             </button>
           </div>
           <div className="stack" style={{ gap: 8, background: "var(--lilac-soft)", borderRadius: "var(--radius-md)", padding: "16px 20px" }}>
@@ -81,12 +107,23 @@ export function PetHome({ pet: initial }: { pet: Pet }) {
           {mood === "hungry" && <div style={{ padding: "12px 24px 0" }}><Strip tone="warn">{pet.name} is hungry. Feed {pet.name} to keep chatting.</Strip></div>}
           {mood === "asleep" && <div style={{ padding: "12px 24px 0" }}><Strip tone="warn">{pet.name} is asleep. Feed {pet.name} to wake it.</Strip></div>}
           <div className="stack" style={{ padding: 24, flex: 1, gap: 12 }}>
+            {live && msgs.length === 0 && <p className="body muted">Say hello. {pet.name} thinks inside a sealed enclave on NEAR AI Cloud and pays for each reply from its own kibble.</p>}
             {msgs.map((m, i) => <ChatBubble key={i} from={m.from} cost={m.cost}>{m.text}</ChatBubble>)}
+            {busy && <ChatBubble from="pet">…</ChatBubble>}
+            {error && <Strip tone="warn">{error}</Strip>}
+            {receipt && (
+              <div className="small" style={{ background: "var(--lilac-soft)", borderRadius: "var(--radius-md)", padding: "12px 16px", display: "grid", gridTemplateColumns: "auto 1fr", gap: "6px 14px" }}>
+                <span className="muted">Model</span><span className="num">{receipt.model}</span>
+                <span className="muted">Signed by</span><span className="num">{receipt.kind === "provider_tee" ? "the model's enclave" : receipt.kind ?? "pending"} · {receipt.signing_address?.slice(0, 10)}…</span>
+                <span className="muted">Tokens</span><span className="num">{receipt.tokens.prompt} in · {receipt.tokens.completion} out</span>
+                <span className="muted">Receipt</span><span className="num">{receipt.chatId.slice(0, 16)}…</span>
+              </div>
+            )}
           </div>
           <form className="row" style={{ padding: "16px 24px", borderTop: "1px solid var(--cream-200)" }} onSubmit={(e) => { e.preventDefault(); send(); }}>
             <label htmlFor="say" style={{ position: "absolute", left: -9999 }}>Message {pet.name}</label>
             <input className="input" id="say" placeholder={mood === "asleep" ? `${pet.name} is asleep` : `Say something to ${pet.name}`} value={draft} onChange={(e) => setDraft(e.target.value)} disabled={mood === "asleep"} style={{ flex: 1, minWidth: 0 }} />
-            <Button type="submit" disabled={mood === "asleep"}>Send</Button>
+            <Button type="submit" disabled={mood === "asleep" || busy}>{busy ? "Thinking" : "Send"}</Button>
           </form>
         </div>
       </div>

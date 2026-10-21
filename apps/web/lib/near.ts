@@ -1,0 +1,84 @@
+import "server-only";
+import { InMemoryKeyStore, Near } from "near-kit";
+
+/* One read-only client for views, and one signer per restricted brain key. The brain holds
+   function-call keys only: it can charge a pet for thinking and settle duels, nothing else. */
+
+export const NETWORK = (process.env.NEAR_NETWORK ?? "mainnet") as "mainnet" | "testnet";
+export const PETS = process.env.PETS_CONTRACT ?? "pets.kibble.near";
+export const ARENA = process.env.ARENA_CONTRACT ?? "arena.kibble.near";
+export const BRAIN = process.env.BRAIN_ACCOUNT ?? "brain.kibble.near";
+
+let reader: Near | undefined;
+export function near(): Near {
+  if (!reader) reader = new Near({ network: NETWORK });
+  return reader;
+}
+
+function signer(key: string | undefined, what: string): Near {
+  if (!key) throw new Error(`${what} is not set in .env`);
+  return new Near({
+    network: NETWORK,
+    keyStore: new InMemoryKeyStore({ [BRAIN]: key }),
+    defaultSignerId: BRAIN,
+  });
+}
+
+let brainPets: Near | undefined;
+let brainArena: Near | undefined;
+/** Signs with the key that may only call charge_inference, add_xp and set_mood on the pets contract. */
+export function brainForPets(): Near {
+  if (!brainPets) brainPets = signer(process.env.BRAIN_PETS_KEY, "BRAIN_PETS_KEY");
+  return brainPets;
+}
+/** Signs with the key that may only call settle_duel and deliver on the arena. */
+export function brainForArena(): Near {
+  if (!brainArena) brainArena = signer(process.env.BRAIN_ARENA_KEY, "BRAIN_ARENA_KEY");
+  return brainArena;
+}
+
+/** PetView as the contract returns it. Amounts are yoctoNEAR strings. */
+export type PetView = {
+  id: string;
+  name: string;
+  species: "cat" | "pup" | "frog" | "owl" | "bot" | "blob";
+  palette: string;
+  personality_id: string;
+  rare_trait: "none" | "crown" | "halo" | "shades" | "sparkle";
+  balance: string;
+  locked: string;
+  earned: string;
+  kibble: number;
+  level: number;
+  xp: number;
+  mood: "content" | "hungry" | "sad" | "asleep";
+  age_days: number;
+  born_at: number;
+  last_fed_at: number;
+  last_active_at: number;
+  thoughts: number;
+  fed_by: number;
+  jobs_done: number;
+  rating: number;
+  duel_wins: number;
+  duel_losses: number;
+  memory_root: string | null;
+  daily_spent: string;
+};
+
+export async function getPetView(id: string): Promise<PetView | null> {
+  return (await near().view(PETS, "get_pet", { pet_id: id })) as PetView | null;
+}
+
+export async function getLeaderboard(kind: string, limit = 20): Promise<PetView[]> {
+  return (await near().view(PETS, "leaderboard", { kind, limit })) as PetView[];
+}
+
+export async function getPetsOf(accountId: string): Promise<PetView[]> {
+  return (await near().view(PETS, "pets_of", { account_id: accountId })) as PetView[];
+}
+
+export const YOCTO = 1_000_000_000_000_000_000_000_000n;
+/** Display rate only. The game thinks in NEAR; dollars are for people. */
+export const NEAR_USD = Number(process.env.NEAR_USD ?? 5);
+export const yoctoToUsd = (y: string) => (Number(BigInt(y) / 1_000_000_000_000_000_000n) / 1_000_000) * NEAR_USD;
