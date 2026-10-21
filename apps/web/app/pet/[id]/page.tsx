@@ -6,6 +6,15 @@ import { PetHome } from "./pet-home";
 import { Diary } from "./diary";
 import { loadMemory } from "@/lib/store";
 
+export async function generateMetadata({ params }: { params: Promise<{ id: string }> }) {
+  const { id } = await params;
+  const pet = await livePet(id);
+  if (!pet) return { title: "Kibble" };
+  const title = `${pet.name} on Kibble`;
+  const description = `A ${pet.palette} ${pet.species}, level ${pet.level}, with ${money(pet.balanceUsd)} of kibble. It pays for its own thoughts. Feed it from any chain.`;
+  return { title, description, openGraph: { title, description, type: "website" }, twitter: { card: "summary_large_image", title, description, site: "@playkibble" } };
+}
+
 export default async function PetPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   const pet = await livePet(id);
