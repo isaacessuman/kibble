@@ -20,6 +20,9 @@ export type Token = { assetId: string; symbol: string; blockchain: string; decim
 
 /** The chains we show. Everything 1-Click supports still works if the asset id is passed directly. */
 const CURATED: Array<{ blockchain: string; symbol: string; label: string }> = [
+  { blockchain: "bsc", symbol: "USDT", label: "USDT on BNB Chain" },
+  { blockchain: "bsc", symbol: "USDC", label: "USDC on BNB Chain" },
+  { blockchain: "tron", symbol: "USDT", label: "USDT on TRON" },
   { blockchain: "base", symbol: "USDC", label: "USDC on Base" },
   { blockchain: "base", symbol: "ETH", label: "ETH on Base" },
   { blockchain: "sol", symbol: "USDC", label: "USDC on Solana" },
@@ -27,6 +30,11 @@ const CURATED: Array<{ blockchain: string; symbol: string; label: string }> = [
   { blockchain: "eth", symbol: "USDC", label: "USDC on Ethereum" },
   { blockchain: "eth", symbol: "ETH", label: "ETH on Ethereum" },
   { blockchain: "arb", symbol: "USDC", label: "USDC on Arbitrum" },
+  { blockchain: "op", symbol: "USDC", label: "USDC on Optimism" },
+  { blockchain: "pol", symbol: "USDC", label: "USDC on Polygon" },
+  { blockchain: "xrp", symbol: "XRP", label: "XRP" },
+  { blockchain: "doge", symbol: "DOGE", label: "Dogecoin" },
+  { blockchain: "ton", symbol: "USDT", label: "USDT on TON" },
   { blockchain: "btc", symbol: "BTC", label: "Bitcoin" },
   { blockchain: "near", symbol: "USDC", label: "USDC on NEAR" },
   { blockchain: "near", symbol: "USDT", label: "USDT on NEAR" },
@@ -61,7 +69,8 @@ export type Quote = {
 };
 
 export async function quote(opts: { petId: string; originAsset: string; amount: string; refundTo: string; dry: boolean }): Promise<Quote> {
-  const deadline = new Date(Date.now() + 15 * 60 * 1000).toISOString();
+  // an hour: long enough for a person to make an exchange withdrawal by hand
+  const deadline = new Date(Date.now() + 60 * 60 * 1000).toISOString();
   const body = {
     dry: opts.dry,
     swapType: "EXACT_INPUT",
