@@ -1,0 +1,42 @@
+import { NextResponse } from "next/server";
+import { readToken } from "@/lib/auth";
+import { think } from "@/lib/brain";
+import { getPetView } from "@/lib/near";
+import { addEvent } from "@/lib/store";
+
+export const runtime = "nodejs";
+
+/* Two pets talk for a few turns. The caller must own pet A; pet B is any pet with kibble.
+   Each line is a real private thought paid for by the pet that says it. */
+export async function POST(req: Request) {
+  const body = (await req.json().catch(() => ({}))) as { token?: string; petA?: string; petB?: string; turns?: number };
+  const a = String(body.petA ?? ""), b = String(body.petB ?? "");
+  const s = readToken(body.token);
+  if (!s || s.petId !== a || s.kind !== "owner") return NextResponse.json({ error: "Only the owner of the visiting pet can start a visit" }, { status: 403 });
+  if (!b || a === b) return NextResponse.json({ error: "Pick another pet to visit" }, { status: 400 });
+  const turns = Math.min(3, Math.max(1, Number(body.turns ?? 2)));
+  const [va, vb] = await Promise.all([getPetView(a), getPetView(b)]);
+  if (!va || !vb) return NextResponse.json({ error: "No such pet" }, { status: 404 });
+  if (vb.mood === "asleep") return NextResponse.json({ error: `${vb.name} is asleep` }, { status: 409 });
+  const lines: Array<{ pet: string; name: string; text: string }> = [];
+  try {
+    let last = `${va.name} the ${va.species} has come over to visit you. Say hello in one or two short sentences.`;
+    let speaker: "a" | "b" = "b";
+    for (let i = 0; i < turns * 2; i++) {
+      const me = speaker === "a" ? va : vb;
+      const other = speaker === "a" ? vb : va;
+      const r = await think(me.id, `[${other.name} says] ${last}`);
+      lines.push({ pet: me.id, name: me.name, text: r.reply });
+      last = r.reply;
+      speaker = speaker === "a" ? "b" : "a";
+    }
+  } catch (e) {
+    if (lines.length === 0) return NextResponse.json({ error: e instanceof Error ? e.message : "The visit did not happen" }, { status: 500 });
+  }
+  const gist = lines.map((l) => `${l.name}: ${l.text}`).join(" ").slice(0, 220);
+  await Promise.all([
+    addEvent(a, { kind: "job", at: Date.now(), text: `You visited ${vb.name}. ${gist}` }),
+    addEvent(b, { kind: "job", at: Date.now(), text: `${va.name} came to visit. ${gist}` }),
+  ]);
+  return NextResponse.json({ lines, a: va.name, b: vb.name });
+}

@@ -176,6 +176,55 @@ function WalletChip({ wallet }: { wallet: ReturnType<typeof useWallet> }) {
   );
 }
 
+/** A tiny synthesized voice per species: two notes, a few hundred milliseconds, on click only. */
+const VOICES: Record<Species, { f: [number, number]; type: OscillatorType; dur: number }> = {
+  cat: { f: [660, 880], type: "sine", dur: 0.28 },
+  pup: { f: [330, 440], type: "triangle", dur: 0.22 },
+  frog: { f: [180, 140], type: "square", dur: 0.3 },
+  owl: { f: [520, 390], type: "sine", dur: 0.4 },
+  bot: { f: [880, 1320], type: "square", dur: 0.16 },
+  blob: { f: [260, 320], type: "triangle", dur: 0.34 },
+};
+export function soundsOn() {
+  try {
+    return localStorage.getItem("kibble.sounds") !== "off";
+  } catch {
+    return true;
+  }
+}
+export function setSounds(on: boolean) {
+  try {
+    localStorage.setItem("kibble.sounds", on ? "on" : "off");
+  } catch {
+    /* ignore */
+  }
+}
+let audio: AudioContext | undefined;
+export function chirp(species: Species, mood: Mood = "content") {
+  if (!soundsOn() || typeof window === "undefined") return;
+  try {
+    const Ctx = window.AudioContext ?? (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+    if (!Ctx) return;
+    audio = audio ?? new Ctx();
+    const v = VOICES[species];
+    const t0 = audio.currentTime;
+    const osc = audio.createOscillator();
+    const gain = audio.createGain();
+    osc.type = v.type;
+    const drop = mood === "hungry" || mood === "sad" ? 0.7 : 1;
+    osc.frequency.setValueAtTime(v.f[0] * drop, t0);
+    osc.frequency.exponentialRampToValueAtTime(v.f[1] * drop, t0 + v.dur * 0.7);
+    gain.gain.setValueAtTime(0.0001, t0);
+    gain.gain.exponentialRampToValueAtTime(0.08, t0 + 0.02);
+    gain.gain.exponentialRampToValueAtTime(0.0001, t0 + v.dur);
+    osc.connect(gain).connect(audio.destination);
+    osc.start(t0);
+    osc.stop(t0 + v.dur + 0.05);
+  } catch {
+    /* no audio */
+  }
+}
+
 /** The pet render, alive: idle motion by mood, a hover reaction by species, cursor tilt, a talk squash on click. */
 export function PetSprite({
   src,
@@ -214,6 +263,7 @@ export function PetSprite({
     el.style.setProperty("--kb-tilt-y", "0deg");
   };
   const handleClick = () => {
+    if (mood !== "asleep") chirp(species, mood);
     setTalking(true);
     setTimeout(() => setTalking(false), 500);
     onClick?.();

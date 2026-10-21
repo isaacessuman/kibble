@@ -14,14 +14,15 @@ export type EventKind = "born" | "fed" | "duel" | "job" | "paid" | "level" | "ad
 export type PetEvent = { kind: EventKind; at: number; text: string; ref?: string };
 /** The on-chain counters as last seen, so changes made outside the app can be noticed. */
 export type Snapshot = { balance: string; fed_by: number; duel_wins: number; duel_losses: number; jobs_done: number; earned: string; level: number; owner: string };
-export type PetMemory = { summary: string; messages: StoredMessage[]; events: PetEvent[]; snapshot?: Snapshot };
+export type Trick = { name: string; phrase: string; at: number };
+export type PetMemory = { summary: string; messages: StoredMessage[]; events: PetEvent[]; snapshot?: Snapshot; tricks: Trick[] };
 
 const MAX_MESSAGES = 40;
 const MAX_EVENTS = 40;
 
 export async function loadMemory(petId: string): Promise<PetMemory> {
   const m = await getDoc<Partial<PetMemory>>(`pet-${petId}`);
-  return { summary: m?.summary ?? "", messages: m?.messages ?? [], events: m?.events ?? [], snapshot: m?.snapshot };
+  return { summary: m?.summary ?? "", messages: m?.messages ?? [], events: m?.events ?? [], snapshot: m?.snapshot, tricks: m?.tricks ?? [] };
 }
 
 export async function saveMemory(petId: string, memory: PetMemory) {
@@ -105,6 +106,15 @@ export async function syncEvents(petId: string, view: PetView, owner: string): P
     await saveMemory(petId, m);
   }
   return m;
+}
+
+/** Teach a trick: a name and the phrase the pet performs. Up to eight; a repeated name replaces. */
+export async function teachTrick(petId: string, name: string, phrase: string): Promise<Trick[]> {
+  const m = await loadMemory(petId);
+  m.tricks = [...m.tricks.filter((t) => t.name.toLowerCase() !== name.toLowerCase()), { name, phrase, at: Date.now() }].slice(-8);
+  m.events.push({ kind: "level", at: Date.now(), text: `Your owner taught you a trick called "${name}".` });
+  await saveMemory(petId, m);
+  return m.tricks;
 }
 
 /** "2 hours ago", for the prompt and the diary. */

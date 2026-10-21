@@ -48,7 +48,8 @@ export function systemPrompt(pet: PetView, memory: PetMemory, waking: boolean) {
   const moodKey = waking ? "wake" : pet.mood === "content" ? "fed" : pet.mood;
   const moodBlock = (personalities.mood_blocks as Record<string, string>)[moodKey] ?? "";
   const lately = diary ? `\nWhat happened to you lately (newest last). You may bring these up when they fit, briefly and in your own words:\n${diary}` : "";
-  return `${shared}${lately}\n\nPersonality: ${p.name}. ${p.prompt}\nVoice: ${p.voice.join(" ")}\n${moodBlock}`;
+  const tricks = memory.tricks.length ? `\nTricks your owner taught you. When asked to do one by name, perform it exactly, in character:\n${memory.tricks.map((t) => `- ${t.name}: ${t.phrase}`).join("\n")}` : "";
+  return `${shared}${lately}${tricks}\n\nPersonality: ${p.name}. ${p.prompt}\nVoice: ${p.voice.join(" ")}\n${moodBlock}`;
 }
 
 export type ThoughtResult = {

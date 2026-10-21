@@ -1,7 +1,7 @@
 import { notFound } from "next/navigation";
 import { Badge, Nav, StatTile } from "@/components/kibble";
 import { money } from "@/lib/pets";
-import { livePet } from "@/lib/live";
+import { livePet, livePets } from "@/lib/live";
 import { PetHome } from "./pet-home";
 import { Diary } from "./diary";
 import { loadMemory } from "@/lib/store";
@@ -21,7 +21,8 @@ export default async function PetPage({ params }: { params: Promise<{ id: string
   if (!pet) notFound();
   const live = true;
   // the pet remembers the conversation; show the recent part so coming back feels like coming back
-  const memory = await loadMemory(pet.id);
+  const [memory, all] = await Promise.all([loadMemory(pet.id), livePets("oldest")]);
+  const others = all.filter((p) => p.id !== pet.id);
   const lastReply = memory?.messages.slice().reverse().find((m) => m.role === "assistant" && m.chatId);
   const lastReceipt = lastReply?.chatId
     ? { model: lastReply.model ?? "Qwen/Qwen3.8-27B", chatId: lastReply.chatId, signing_address: lastReply.signing_address, signature: lastReply.signature, kind: lastReply.kind, tokens: lastReply.tokens ?? { prompt: 0, completion: 0 } }
@@ -35,7 +36,7 @@ export default async function PetPage({ params }: { params: Promise<{ id: string
       <Nav active="My pets">
         <Badge tone="money" dot>live on NEAR · {pet.owner}</Badge>
       </Nav>
-      <PetHome pet={pet} live={live} history={history} lastReceipt={lastReceipt} />
+      <PetHome pet={pet} live={live} history={history} lastReceipt={lastReceipt} others={others} />
       {live && (
         <section className="wrap" style={{ paddingBottom: 24 }}>
           <Diary petId={pet.id} petName={pet.name} />

@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { FeedSheet } from "./feed-sheet";
+import { Play } from "./play";
 import { Badge, Button, ChatBubble, KibbleBar, PetSprite, Strip } from "@/components/kibble";
 import { dailyCapNear, kibbleFor, money, moodFor, personalityFor, renderFor, tierFor, yoctoToUsdClient, type Pet } from "@/lib/pets";
 import { cachedToken, forgetToken, guestOwnerToken, paidToken, walletOwnerToken } from "@/lib/chat-auth";
@@ -17,7 +18,7 @@ const COST_USD = 0.004;
  *  NEAR AI Cloud enclave, charged to the pet on chain. */
 type Receipt = { model: string; chatId: string; signing_address?: string; signature?: string; kind?: string; tokens: { prompt: number; completion: number } };
 
-export function PetHome({ pet: initial, history = [], lastReceipt = null }: { pet: Pet; live?: boolean; history?: Msg[]; lastReceipt?: Receipt | null }) {
+export function PetHome({ pet: initial, history = [], lastReceipt = null, others = [] }: { pet: Pet; live?: boolean; history?: Msg[]; lastReceipt?: Receipt | null; others?: Pet[] }) {
   const persona = personalityFor(initial.personality);
   const [balance, setBalance] = useState(initial.balanceUsd);
   const [level, setLevel] = useState(initial.level);
@@ -109,8 +110,8 @@ export function PetHome({ pet: initial, history = [], lastReceipt = null }: { pe
   const moodLabel = { content: "Content", hungry: "Hungry", sad: "Neglected", asleep: "Asleep" }[mood];
   const moodTone = { content: "money", hungry: "warn", sad: "warn", asleep: "neutral" } as const;
 
-  const send = async () => {
-    const text = draft.trim();
+  const send = async (given?: string) => {
+    const text = (given ?? draft).trim();
     if (!text || mood === "asleep" || busy) return;
     setDraft("");
     setError(null);
@@ -267,6 +268,9 @@ export function PetHome({ pet: initial, history = [], lastReceipt = null }: { pe
             <Button type="submit" disabled={mood === "asleep" || busy || !access}>{busy ? "Thinking" : "Send"}</Button>
           </form>
         </div>
+      </div>
+    <div style={{ gridColumn: "1 / -1" }}>
+        <Play pet={pet} others={others} isOwner={access?.kind === "owner"} onSay={(t) => send(t)} />
       </div>
     </section>
   );
