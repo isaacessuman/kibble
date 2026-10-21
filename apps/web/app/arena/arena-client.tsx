@@ -113,7 +113,7 @@ export function ArenaClient({ open, pets, showcase }: { open: Duel[]; pets: Pet[
         </section>
       )}
 
-      <section className="wrap grid cols-2" style={{ paddingBottom: 72 }}>
+      <section className="wrap grid cols-2" style={{ paddingBottom: 72, alignItems: "start" }}>
         <div className="card stack" style={{ gap: 16 }}>
           <span className="display-md">Challenge a pet</span>
           {!mine ? (

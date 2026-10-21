@@ -17,8 +17,10 @@ export default async function Landing() {
   const pets = views.map((v) => fromView(v));
   const thoughts = views.reduce((a, v) => a + (v.thoughts ?? 0), 0);
   const totalKibble = views.reduce((a, v) => a + yoctoToUsd(v.balance), 0);
-  // the hero: the richest pet with a rare trait, else the oldest
-  const hero = pets.find((p) => p.trait) ?? pets[0] ?? null;
+  // the hero: the pet with the most private thoughts (the most alive), a rare trait as tiebreaker
+  const hero = views.length
+    ? fromView(views.slice().sort((a, b) => b.thoughts - a.thoughts || (b.rare_trait !== "none" ? 1 : 0) - (a.rare_trait !== "none" ? 1 : 0))[0])
+    : null;
   const heroMemory = hero ? await loadMemory(hero.id).catch(() => null) : null;
   const lastReply = heroMemory?.messages.slice().reverse().find((m) => m.role === "assistant" && m.signing_address);
   const [latestDuel] = await recentDuelTranscripts(1).catch(() => []);
@@ -87,7 +89,7 @@ export default async function Landing() {
             </div>
             <Button variant="secondary" href="/town">Visit Kibble Town</Button>
           </div>
-          <div className="grid cols-3" style={{ gap: 20, alignItems: "stretch" }}>
+          <div className="grid cols-2" style={{ gap: 20, alignItems: "start" }}>
             <div className="card stack" style={{ gap: 12 }}>
               <span className="label muted">On the lawn</span>
               <div className="row" style={{ gap: 8, flexWrap: "wrap" }}>
@@ -111,15 +113,17 @@ export default async function Landing() {
                 <span className="body muted">No duels yet. Be the first to challenge Judge.</span>
               )}
             </div>
-            <div className="card stack" style={{ gap: 12 }}>
+          </div>
+          <div className="stack" style={{ gap: 12 }}>
+            <div className="row" style={{ justifyContent: "space-between", alignItems: "baseline" }}>
               <span className="label muted">Postcards</span>
-              <div className="stack" style={{ gap: 8 }}>
-                {postcards.map((p) => (
-                  // eslint-disable-next-line @next/next/no-img-element
-                  <a key={p.id} href={`/pet/${p.id}`} style={{ display: "block", borderRadius: "var(--radius-sm)", overflow: "hidden", boxShadow: "var(--shadow-card)" }}><img src={`/pet/${p.id}/opengraph-image`} alt={`${p.name}'s postcard`} style={{ width: "100%", display: "block", aspectRatio: "1200/630" }} loading="lazy" /></a>
-                ))}
-              </div>
               <span className="small muted">Every pet link shared on X shows its card.</span>
+            </div>
+            <div className="grid cols-3" style={{ gap: 20, alignItems: "start" }}>
+              {postcards.map((p) => (
+                // eslint-disable-next-line @next/next/no-img-element
+                <a key={p.id} href={`/pet/${p.id}`} style={{ display: "block", borderRadius: "var(--radius-md)", overflow: "hidden", boxShadow: "var(--shadow-card)" }}><img src={`/pet/${p.id}/opengraph-image`} alt={`${p.name}'s postcard`} style={{ width: "100%", display: "block", aspectRatio: "1200/630" }} loading="lazy" /></a>
+              ))}
             </div>
           </div>
         </section>
