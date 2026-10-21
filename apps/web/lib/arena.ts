@@ -7,6 +7,7 @@ import personalities from "@content/personalities.json";
 import { ARENA, NETWORK, PETS, brainForArena, getPetView, near, type PetView } from "./near";
 import { modelFor } from "./brain";
 import { getDoc, listDocs, putDoc } from "./db";
+import { addEvent } from "./store";
 
 /* The arena runner. The brain settles duels and delivers jobs; it holds a key that can only
    call settle_duel and deliver on the arena contract. Transcripts live off-chain with their
@@ -131,6 +132,19 @@ export async function runDuel(duelId: number): Promise<DuelTranscript> {
     tx: outcome?.transaction?.hash,
   };
   await putDoc(`duel-${duelId}`, "duel", transcript);
+
+  // Both pets remember the duel; the fresh views move their snapshots past the settlement.
+  const stakeNear = (Number(BigInt(duel.stake) / 1_000_000_000_000_000_000n) / 1_000_000).toFixed(3).replace(/\.?0+$/, "");
+  await new Promise((r) => setTimeout(r, 2500)); // the settlement's cross-contract callbacks land a block or two later
+  const [fa, fb] = await Promise.all([getPetView(duel.pet_a), getPetView(duel.pet_b)]);
+  const line = (me: PetView, other: PetView, mine: "a" | "b") => {
+    const won = verdict.winner === mine; const draw = verdict.winner === "draw";
+    return `${draw ? `You drew a riddle duel with ${other.name}` : won ? `You beat ${other.name} in a riddle duel and ate the pot of ${stakeNear} NEAR` : `You lost a riddle duel to ${other.name} and your ${stakeNear} NEAR stake went to them`}. The riddle was "${riddle.text}" (answer: ${riddle.answer}). The referee said: ${verdict.reason}`;
+  };
+  await Promise.all([
+    addEvent(duel.pet_a, { kind: "duel", at: Date.now(), text: line(a, b, "a"), ref: `duel-${duelId}` }, fa ?? undefined, duel.owner_a),
+    addEvent(duel.pet_b, { kind: "duel", at: Date.now(), text: line(b, a, "b"), ref: `duel-${duelId}` }, fb ?? undefined, duel.owner_b ?? undefined),
+  ]);
   return transcript;
 }
 
@@ -193,5 +207,6 @@ export async function deliverJob(jobId: number): Promise<JobText> {
   await brainForArena().call(ARENA, "deliver", { job_id: jobId, output_hash: outputHash }, { gas: "30 Tgas" });
   const rec: JobText = { ...brief, jobId, output, outputHash, pet: pet.name };
   await putDoc(`job-${jobId}`, "job", rec);
+  await addEvent(job.assigned, { kind: "job", at: Date.now(), text: `You did a ${job.kind} job for ${job.poster}. The brief: "${brief.brief.slice(0, 120)}". You answered: "${output.slice(0, 160)}". Payment comes if they accept.`, ref: `job-${jobId}` });
   return rec;
 }

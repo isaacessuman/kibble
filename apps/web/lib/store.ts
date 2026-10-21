@@ -1,13 +1,23 @@
 import "server-only";
 import { getDoc, putDoc } from "./db";
+import type { PetView } from "./near";
 
-/* Message memory lives off-chain in the diary; its hash is committed on-chain as memory_root. */
+/* Message memory and the diary live off-chain; their hash is committed on-chain as memory_root.
+   The diary is what makes a pet feel alive: it knows who fed it, who it beat, what it earned. */
 
 export type StoredMessage = { role: "user" | "assistant"; content: string; at: number; cost?: string; chatId?: string };
-export type PetMemory = { summary: string; messages: StoredMessage[] };
+export type EventKind = "born" | "fed" | "duel" | "job" | "paid" | "level" | "adopted" | "sold";
+export type PetEvent = { kind: EventKind; at: number; text: string; ref?: string };
+/** The on-chain counters as last seen, so changes made outside the app can be noticed. */
+export type Snapshot = { balance: string; fed_by: number; duel_wins: number; duel_losses: number; jobs_done: number; earned: string; level: number; owner: string };
+export type PetMemory = { summary: string; messages: StoredMessage[]; events: PetEvent[]; snapshot?: Snapshot };
+
+const MAX_MESSAGES = 40;
+const MAX_EVENTS = 40;
 
 export async function loadMemory(petId: string): Promise<PetMemory> {
-  return (await getDoc<PetMemory>(`pet-${petId}`)) ?? { summary: "", messages: [] };
+  const m = await getDoc<Partial<PetMemory>>(`pet-${petId}`);
+  return { summary: m?.summary ?? "", messages: m?.messages ?? [], events: m?.events ?? [], snapshot: m?.snapshot };
 }
 
 export async function saveMemory(petId: string, memory: PetMemory) {
@@ -18,7 +28,88 @@ export async function appendMessages(petId: string, msgs: StoredMessage[]): Prom
   const m = await loadMemory(petId);
   m.messages.push(...msgs);
   // keep the last 40 verbatim; older turns fold into the summary on level-up (later)
-  if (m.messages.length > 40) m.messages = m.messages.slice(-40);
+  if (m.messages.length > MAX_MESSAGES) m.messages = m.messages.slice(-MAX_MESSAGES);
   await saveMemory(petId, m);
   return m;
+}
+
+const near = (yocto: string) => (Number(BigInt(yocto) / 1_000_000_000_000_000_000n) / 1_000_000).toFixed(3).replace(/\.?0+$/, "");
+
+/** Balance plus locked stake: a duel locking or unlocking money is not a feed. */
+const money = (v: PetView) => (BigInt(v.balance) + BigInt(v.locked ?? "0")).toString();
+
+export function snapshotOf(view: PetView, owner: string): Snapshot {
+  return { balance: money(view), fed_by: view.fed_by, duel_wins: view.duel_wins, duel_losses: view.duel_losses, jobs_done: view.jobs_done, earned: view.earned, level: view.level, owner };
+}
+
+/** The first look at a pet: one line for its birth, one for everything that happened before the diary began. */
+function firstLook(view: PetView, now: number): PetEvent[] {
+  const out: PetEvent[] = [{ kind: "born", at: Number(view.born_at / 1_000_000) || now, text: `You were born as a ${view.species} on Kibble, a pet that pays for its own thoughts.` }];
+  const sofar: string[] = [];
+  if (view.fed_by) sofar.push(`fed by ${view.fed_by} ${view.fed_by === 1 ? "person" : "people"}`);
+  if (view.duel_wins || view.duel_losses) sofar.push(`${view.duel_wins} duel wins and ${view.duel_losses} losses`);
+  if (view.jobs_done) sofar.push(`${view.jobs_done} ${view.jobs_done === 1 ? "job" : "jobs"} done`);
+  if (BigInt(view.earned) > 0n) sofar.push(`${near(view.earned)} NEAR earned`);
+  if (sofar.length) out.push({ kind: "born", at: now, text: `Before you started keeping this diary: ${sofar.join(", ")}.` });
+  return out;
+}
+
+/** Write one diary entry. With a `view`, the snapshot moves to it so the chain diff will not repeat the news. */
+export async function addEvent(petId: string, event: PetEvent, view?: PetView, owner?: string): Promise<PetMemory> {
+  const m = await loadMemory(petId);
+  if (event.ref && m.events.some((e) => e.ref === event.ref)) return m;
+  if (!m.snapshot && view) m.events.push(...firstLook(view, Date.now()));
+  m.events.push(event);
+  if (m.events.length > MAX_EVENTS) m.events = m.events.slice(-MAX_EVENTS);
+  if (view) m.snapshot = snapshotOf(view, owner ?? m.snapshot?.owner ?? "");
+  await saveMemory(petId, m);
+  return m;
+}
+
+/** Compare the pet's on-chain counters with the last snapshot and turn the differences into diary entries.
+    This is how wallet feeds, job payouts, level-ups and sales reach the pet without the app seeing them. */
+export async function syncEvents(petId: string, view: PetView, owner: string): Promise<PetMemory> {
+  const m = await loadMemory(petId);
+  const now = Date.now();
+  const s = m.snapshot;
+  const fresh: PetEvent[] = [];
+  if (!s) {
+    fresh.push(...firstLook(view, now));
+  } else {
+    const earnedUp = BigInt(view.earned) - BigInt(s.earned);
+    const balUp = BigInt(money(view)) - BigInt(s.balance);
+    if (view.jobs_done > s.jobs_done) {
+      fresh.push({ kind: "paid", at: now, text: `Your work was accepted and you were paid ${near(earnedUp.toString())} NEAR${view.rating ? `; your rating is now ${view.rating.toFixed(1)} of 5` : ""}.` });
+    } else if (view.duel_wins > s.duel_wins) {
+      fresh.push({ kind: "duel", at: now, text: `You won a riddle duel and ate the pot: ${near(earnedUp.toString())} NEAR.` });
+    } else if (view.duel_losses > s.duel_losses) {
+      fresh.push({ kind: "duel", at: now, text: "You lost a riddle duel and your stake went to the winner." });
+    } else if (balUp > 1_000_000_000_000_000_000_000n) {
+      // more than 0.001 NEAR arrived with no job or duel: someone fed the pet
+      fresh.push({ kind: "fed", at: now, text: `Someone fed you ${near(balUp.toString())} NEAR of kibble.` });
+    }
+    if (view.level > s.level) fresh.push({ kind: "level", at: now, text: `You reached level ${view.level}. You think with a ${view.level >= 10 ? "much bigger" : view.level >= 5 ? "bigger" : "small"} brain now.` });
+    if (owner && s.owner && owner !== s.owner) fresh.push({ kind: "adopted", at: now, text: `You were adopted by ${owner}. Your old owner was ${s.owner}. Your memories came with you.` });
+  }
+  if (fresh.length || !s) {
+    m.events.push(...fresh);
+    if (m.events.length > MAX_EVENTS) m.events = m.events.slice(-MAX_EVENTS);
+    m.snapshot = snapshotOf(view, owner);
+    await saveMemory(petId, m);
+  } else if (s.balance !== money(view)) {
+    m.snapshot = snapshotOf(view, owner);
+    await saveMemory(petId, m);
+  }
+  return m;
+}
+
+/** "2 hours ago", for the prompt and the diary. */
+export function ago(at: number, now = Date.now()) {
+  const s = Math.max(0, Math.round((now - at) / 1000));
+  if (s < 90) return "just now";
+  const m = Math.round(s / 60);
+  if (m < 90) return `${m} minutes ago`;
+  const h = Math.round(m / 60);
+  if (h < 36) return `${h} hours ago`;
+  return `${Math.round(h / 24)} days ago`;
 }

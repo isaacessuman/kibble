@@ -124,7 +124,7 @@ function ChainTab({ petId, petName, onFed }: { petId: string; petName: string; o
     QRCode.toDataURL(quote.depositAddress, { margin: 1, width: 192 }).then(setQr).catch(() => setQr(null));
     const t = setInterval(async () => {
       try {
-        const r = await fetch(`/api/feed/status?depositAddress=${encodeURIComponent(quote.depositAddress)}`);
+        const r = await fetch(`/api/feed/status?depositAddress=${encodeURIComponent(quote.depositAddress)}&pet=${encodeURIComponent(petId)}`);
         const d = await r.json();
         setStatus(d.status ?? null);
         if (d.status === "SUCCESS") { clearInterval(t); onFed(); }

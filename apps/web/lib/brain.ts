@@ -2,8 +2,8 @@ import "server-only";
 import { createHash } from "node:crypto";
 import OpenAI from "openai";
 import personalities from "@content/personalities.json";
-import { PETS, brainForPets, getPetView, yoctoToUsd, type PetView } from "./near";
-import { appendMessages, loadMemory, type PetMemory } from "./store";
+import { PETS, brainForPets, getPetView, near, yoctoToUsd, type PetView } from "./near";
+import { ago, appendMessages, syncEvents, type PetMemory } from "./store";
 
 /* The brain: builds the pet's prompt, thinks inside NEAR AI Cloud's TEE, verifies the reply
    was signed there, and charges the pet on-chain with the restricted brain key. */
@@ -42,11 +42,13 @@ export function systemPrompt(pet: PetView, memory: PetMemory, waking: boolean) {
     memory: memory.summary || "nothing yet, you are new",
     recent: "",
   };
+  const diary = memory.events.slice(-8).map((e) => `- ${ago(e.at)}: ${e.text}`).join("\n");
   const fill = (s: string) => s.replace(/\{(\w+)\}/g, (_, k) => vars[k] ?? `{${k}}`);
   const shared = personalities.shared_rules.map(fill).join("\n");
   const moodKey = waking ? "wake" : pet.mood === "content" ? "fed" : pet.mood;
   const moodBlock = (personalities.mood_blocks as Record<string, string>)[moodKey] ?? "";
-  return `${shared}\n\nPersonality: ${p.name}. ${p.prompt}\nVoice: ${p.voice.join(" ")}\n${moodBlock}`;
+  const lately = diary ? `\nWhat happened to you lately (newest last). You may bring these up when they fit, briefly and in your own words:\n${diary}` : "";
+  return `${shared}${lately}\n\nPersonality: ${p.name}. ${p.prompt}\nVoice: ${p.voice.join(" ")}\n${moodBlock}`;
 }
 
 export type ThoughtResult = {
@@ -64,7 +66,8 @@ export async function think(petId: string, text: string): Promise<ThoughtResult>
   if (!pet) throw new Error("No such pet");
   if (pet.mood === "asleep") throw new Error(`${pet.name} is asleep. Feed ${pet.name} to wake it.`);
 
-  const memory = await loadMemory(petId);
+  const token = (await near().view(PETS, "nft_token", { token_id: petId })) as { owner_id?: string } | null;
+  const memory = await syncEvents(petId, pet, token?.owner_id ?? "");
   const waking = memory.messages.length > 0 && memory.messages[memory.messages.length - 1].content.startsWith("[asleep]");
   const model = modelFor(pet.level);
   const messages = [

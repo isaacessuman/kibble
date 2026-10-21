@@ -3,6 +3,7 @@ import { Badge, Nav, StatTile } from "@/components/kibble";
 import { getPet, money } from "@/lib/pets";
 import { livePet } from "@/lib/live";
 import { PetHome } from "./pet-home";
+import { Diary } from "./diary";
 
 export default async function PetPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
@@ -16,6 +17,11 @@ export default async function PetPage({ params }: { params: Promise<{ id: string
         <Badge tone={live ? "money" : "neutral"} dot={live}>{live ? `live on NEAR · ${pet.owner}` : "sample pet"}</Badge>
       </Nav>
       <PetHome pet={pet} live={live} />
+      {live && (
+        <section className="wrap" style={{ paddingBottom: 24 }}>
+          <Diary petId={pet.id} petName={pet.name} />
+        </section>
+      )}
       <section className="wrap" style={{ paddingBottom: 64 }}>
         <div className="grid cols-4">
           <StatTile label="Earned" value={money(pet.earnedUsd)} />
