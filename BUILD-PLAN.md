@@ -36,6 +36,7 @@ Research spikes (throwaway, outside the repo):
 - [ ] Organizer FAQ: not published as of 21 Oct; check #dev-chat, NearBuilders Chat on Telegram, and @NEAR_hckthn.
 - [ ] P1 idea from Owen's list: expose pet jobs over x402 so other agents can hire pets per call (Agent Economy track). Schedule after P0 if ahead.
 
+- [x] **Live on Netlify (21 Oct):** https://playkibble.netlify.app (site `playkibble`, team isaacessuman), built from `apps/web` with `netlify deploy --build --prod`; env vars imported from `.env`. Pets contract redeployed: media is `<species>-<mood>.webp`, `set_config` also updates NFT metadata, `refresh_media` rewrites token media. Open: connect Git CD once the repo is on GitHub; rotate the Supabase service key and the players.kibble.near key (both exposed in a tool log on 21 Oct).
 - [x] **Diary store on Supabase (21 Oct):** project `Kibble` (ref ywrgkycxhggumzgyzxev), one `docs` table with RLS and no public policies; the app uses it when `SUPABASE_URL`/`SUPABASE_SERVICE_KEY` are set and falls back to `.kibble-data` files otherwise. Local diary migrated with `pnpm --filter web db:migrate`.
 - [x] **Mainnet deployment (21 Oct):** `pets.kibble.near` and `arena.kibble.near` deployed and initialised; `brain.kibble.near` and `relayer.kibble.near` created; first pet minted (Biscuit #1, lilac pup, sage). ~9.5 NEAR used, mostly refundable storage.
 

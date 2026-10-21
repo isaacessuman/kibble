@@ -135,7 +135,7 @@ impl Contract {
         let seed = env::random_seed();
         let pet = Pet::roll(name, &seed, deposit - fee, env::block_timestamp());
         let media = format!(
-            "{}/{}-fed.png",
+            "{}/{}-fed.webp",
             self.config.base_uri.trim_end_matches('/'),
             pet.species.slug()
         );
@@ -394,7 +394,19 @@ impl Contract {
 
     pub fn set_config(&mut self, config: Config) {
         self.assert_admin();
+        if let Some(mut md) = self.metadata.get() {
+            md.base_uri = Some(config.base_uri.clone());
+            self.metadata.set(&md);
+        }
         self.config = config;
+    }
+
+    /// Admin: rewrite a pet's NEP-177 media and extra from its current state (after a base URL change).
+    pub fn refresh_media(&mut self, pet_ids: Vec<TokenId>) {
+        self.assert_admin();
+        for id in pet_ids {
+            self.refresh_extra(&id);
+        }
     }
 
     pub fn withdraw_treasury(&mut self, amount: U128) -> Promise {
@@ -506,7 +518,7 @@ impl Contract {
         };
         let extra = pet.extra_json();
         let media = format!(
-            "{}/{}-{}.png",
+            "{}/{}-{}.webp",
             self.config.base_uri.trim_end_matches('/'),
             pet.species.slug(),
             pet.render_slug()

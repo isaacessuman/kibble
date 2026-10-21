@@ -60,7 +60,7 @@ fn mint_rolls_traits_and_holds_food() {
     assert_eq!(c.treasury_balance().0, NEAR / 10);
     assert_eq!(c.nft_token(id.clone()).unwrap().owner_id, alice());
     let md = c.nft_token(id).unwrap().metadata.unwrap();
-    assert!(md.media.unwrap().ends_with("-fed.png"));
+    assert!(md.media.unwrap().ends_with("-fed.webp"));
 }
 
 #[test]
@@ -274,7 +274,7 @@ fn neglect_makes_a_pet_sad_and_fast_forward_shows_it() {
     assert_eq!(v.mood, Mood::Sad);
     assert!(v.age_days >= 3);
     let md = c.nft_token(id).unwrap().metadata.unwrap();
-    assert!(md.media.unwrap().ends_with("-sad.png"), "metadata media follows the mood");
+    assert!(md.media.unwrap().ends_with("-sad.webp"), "metadata media follows the mood");
 }
 
 #[test]
