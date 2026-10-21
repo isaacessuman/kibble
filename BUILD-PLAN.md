@@ -9,7 +9,7 @@ Accounts and access (Isaac does these; Claude cannot create accounts or hold key
 - [x] Decision 21 Oct: no testnet. Local sandbox for tests, mainnet for everything real.
 - [x] NEAR AI Cloud account with credits (21 Oct). API key goes into `.env` when the brain service is built.
 - [ ] NEAR Intents 1-Click API key — **optional** (confirmed by efiz.near in NEAR Discord, 20 Oct): works without a key but swaps pay higher fees. Request one anyway to lower fees; find the request path on docs.near-intents.org.
-- [ ] Supabase project (free). Vercel account (free). GitHub repo name reserved but **empty** until Nov 1.
+- [x] Supabase project, Netlify site and GitHub repo (`isaacessuman/kibble`, private, made 21 Oct with honest history; make public at submission) all set up.
 - [x] X account @playkibble set up (21 Oct): bio, location, avatar and header. Still to do: follow @NEARProtocol and @NEAR_hckthn; first post waits for the demo. Claim/verify the Discord account so it can post.
 - [x] Project name: Kibble. `kibble.near` and `kibble.testnet` were free on 20 Oct; create `kibble.testnet` with the faucet command.
 
