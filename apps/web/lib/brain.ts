@@ -2,7 +2,7 @@ import "server-only";
 import OpenAI from "openai";
 import personalities from "@content/personalities.json";
 import { PETS, brainForPets, getPetView, near, yoctoToUsd, type PetView } from "./near";
-import { ago, appendMessages, loadMemory, memoryRootOf, saveMemory, syncEvents, type PetMemory } from "./store";
+import { FOLD_AT, FOLD_COUNT, addEvent, ago, appendMessages, loadMemory, memoryRootOf, saveMemory, syncEvents, type PetMemory } from "./store";
 
 /* The brain: builds the pet's prompt, thinks inside NEAR AI Cloud's TEE, verifies the reply
    was signed there, and charges the pet on-chain with the restricted brain key. */
@@ -32,7 +32,7 @@ export function systemPrompt(pet: PetView, memory: PetMemory, waking: boolean) {
   const vars: Record<string, string> = {
     name: pet.name,
     species: pet.species,
-    owner: "your owner",
+    owner: memory.ownerName ? `${memory.ownerName}, your owner` : "your owner",
     kibble: String(pet.kibble),
     balance: `$${yoctoToUsd(pet.balance).toFixed(2)}`,
     mood: pet.mood,
@@ -42,6 +42,7 @@ export function systemPrompt(pet: PetView, memory: PetMemory, waking: boolean) {
     recent: "",
   };
   const diary = memory.events.slice(-8).map((e) => `- ${ago(e.at)}: ${e.text}`).join("\n");
+  vars.memory = memory.summary || "nothing yet, you are new";
   const fill = (s: string) => s.replace(/\{(\w+)\}/g, (_, k) => vars[k] ?? `{${k}}`);
   const shared = personalities.shared_rules.map(fill).join("\n");
   const moodKey = waking ? "wake" : pet.mood === "content" ? "fed" : pet.mood;
@@ -77,10 +78,12 @@ export async function think(petId: string, text: string, payer: string = petId):
     { role: "user" as const, content: text },
   ];
 
+  // hunger shows in how much a pet can say: a hungry pet is brief, a neglected one subdued
+  const maxTokens = pet.mood === "hungry" ? 90 : pet.mood === "sad" ? 110 : 160;
   const completion = await ai().chat.completions.create({
     model,
     messages,
-    max_tokens: 160,
+    max_tokens: maxTokens,
     temperature: 0.9,
     // NEAR AI Cloud extension: skip the thinking phase for a quick in-character reply
     ...({ chat_template_kwargs: { enable_thinking: false } } as object),
@@ -128,6 +131,9 @@ export async function think(petId: string, text: string, payer: string = petId):
     /* the receipt is optional; the charge already happened */
   }
 
+  // fold old turns into the summary once the log is long; not charged to the pet
+  if (updated.messages.length >= FOLD_AT) foldMemory(petId).catch(() => undefined);
+
   return {
     reply,
     chatId,
@@ -137,4 +143,64 @@ export async function think(petId: string, text: string, payer: string = petId):
     signature,
     tokens,
   };
+}
+
+const LIGHT_MODEL = "z-ai/glm-5.3-flash";
+
+/** Fold the oldest turns into the running summary and pick up the owner's name if it was said. */
+export async function foldMemory(petId: string, count = FOLD_COUNT): Promise<PetMemory> {
+  const m = await loadMemory(petId);
+  if (m.messages.length < count + 4) return m;
+  const old = m.messages.slice(0, count);
+  const transcript = old.map((x) => `${x.role === "user" ? "Owner" : "Pet"}: ${x.content}`).join("\n");
+  const r = await ai().chat.completions.create({
+    model: LIGHT_MODEL,
+    messages: [
+      { role: "system", content: "You keep a small pet's long-term memory. Given the existing summary and a transcript of older conversation, write a new summary in the pet's own first-person voice: what it knows about its owner (name if ever given, likes, habits), promises made, running jokes, and feelings. Under 120 words, plain sentences, no lists. Reply with JSON: {\"summary\": string, \"owner_name\": string|null}." },
+      { role: "user", content: JSON.stringify({ existing_summary: m.summary, transcript }) },
+    ],
+    max_tokens: 260,
+    temperature: 0.3,
+    ...({ chat_template_kwargs: { enable_thinking: false }, response_format: { type: "json_object" } } as object),
+  });
+  const text = r.choices[0]?.message?.content ?? "{}";
+  let parsed: { summary?: string; owner_name?: string | null } = {};
+  try {
+    parsed = JSON.parse(text.slice(text.indexOf("{"), text.lastIndexOf("}") + 1));
+  } catch {
+    return m;
+  }
+  const fresh = await loadMemory(petId); // messages may have grown meanwhile
+  fresh.summary = (parsed.summary ?? fresh.summary).slice(0, 900);
+  if (parsed.owner_name && /^[A-Za-z][A-Za-z .'-]{0,30}$/.test(parsed.owner_name)) fresh.ownerName = parsed.owner_name.trim();
+  // drop exactly the turns we folded (matched by time), keep everything newer
+  const folded = new Set(old.map((x) => x.at));
+  fresh.messages = fresh.messages.filter((x) => !folded.has(x.at));
+  await saveMemory(petId, fresh);
+  return fresh;
+}
+
+/** An asleep pet dreams one line a day into its diary. Not charged: it is asleep. */
+export async function maybeDream(pet: PetView): Promise<boolean> {
+  if (pet.mood !== "asleep") return false;
+  const m = await loadMemory(pet.id);
+  if (m.lastDreamAt && Date.now() - m.lastDreamAt < 20 * 60 * 60 * 1000) return false;
+  const p = personalities.personalities.find((x) => x.id === pet.personality_id) ?? personalities.personalities[0];
+  const r = await ai().chat.completions.create({
+    model: modelFor(pet.level),
+    messages: [
+      { role: "system", content: `You are ${pet.name}, a ${pet.species} pet, asleep because your bowl is empty. Personality: ${p.name}. ${p.prompt} You answer only with the dream itself: one sentence, first person, present tense, a little strange and a little sad, touching something you remember. No preamble, no quotes, no emoji.` },
+      { role: "user", content: `Things you remember: ${m.summary || "very little yet"}. Lately: ${m.events.filter((e) => e.kind !== "dream").slice(-3).map((e) => e.text).join(" ")}\n\nTell me your dream.` },
+    ],
+    max_tokens: 70,
+    temperature: 1,
+    ...({ chat_template_kwargs: { enable_thinking: false } } as object),
+  });
+  const line = r.choices[0]?.message?.content?.trim().split("\n")[0];
+  if (!line || /task|preamble|first person/i.test(line)) return false;
+  const fresh = await loadMemory(pet.id);
+  fresh.lastDreamAt = Date.now();
+  await saveMemory(pet.id, fresh);
+  await addEvent(pet.id, { kind: "dream", at: Date.now(), text: `You dreamed: ${line.replace(/^"|"$/g, "")}` });
+  return true;
 }

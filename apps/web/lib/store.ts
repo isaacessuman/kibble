@@ -11,19 +11,22 @@ export type StoredMessage = {
   /** the enclave's receipt for an assistant reply */
   model?: string; signing_address?: string; signature?: string; kind?: string; tokens?: { prompt: number; completion: number };
 };
-export type EventKind = "born" | "fed" | "duel" | "job" | "paid" | "level" | "adopted" | "sold";
+export type EventKind = "born" | "fed" | "duel" | "job" | "paid" | "level" | "adopted" | "sold" | "dream";
 export type PetEvent = { kind: EventKind; at: number; text: string; ref?: string };
 /** The on-chain counters as last seen, so changes made outside the app can be noticed. */
 export type Snapshot = { balance: string; fed_by: number; duel_wins: number; duel_losses: number; jobs_done: number; earned: string; level: number; owner: string };
 export type Trick = { name: string; phrase: string; at: number };
-export type PetMemory = { summary: string; messages: StoredMessage[]; events: PetEvent[]; snapshot?: Snapshot; tricks: Trick[] };
+export type PetMemory = { summary: string; messages: StoredMessage[]; events: PetEvent[]; snapshot?: Snapshot; tricks: Trick[]; ownerName?: string; lastDreamAt?: number };
 
 const MAX_MESSAGES = 40;
+/** When the verbatim log passes this, the oldest turns fold into the summary. */
+export const FOLD_AT = 28;
+export const FOLD_COUNT = 14;
 const MAX_EVENTS = 40;
 
 export async function loadMemory(petId: string): Promise<PetMemory> {
   const m = await getDoc<Partial<PetMemory>>(`pet-${petId}`);
-  return { summary: m?.summary ?? "", messages: m?.messages ?? [], events: m?.events ?? [], snapshot: m?.snapshot, tricks: m?.tricks ?? [] };
+  return { summary: m?.summary ?? "", messages: m?.messages ?? [], events: m?.events ?? [], snapshot: m?.snapshot, tricks: m?.tricks ?? [], ownerName: m?.ownerName, lastDreamAt: m?.lastDreamAt };
 }
 
 export async function saveMemory(petId: string, memory: PetMemory) {
@@ -33,7 +36,7 @@ export async function saveMemory(petId: string, memory: PetMemory) {
 export async function appendMessages(petId: string, msgs: StoredMessage[]): Promise<PetMemory> {
   const m = await loadMemory(petId);
   m.messages.push(...msgs);
-  // keep the last 40 verbatim; older turns fold into the summary on level-up (later)
+  // the brain folds old turns into the summary (see brain.foldMemory); this is only the hard cap
   if (m.messages.length > MAX_MESSAGES) m.messages = m.messages.slice(-MAX_MESSAGES);
   await saveMemory(petId, m);
   return m;

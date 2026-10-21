@@ -37,7 +37,7 @@ export function PetHome({ pet: initial, history = [], lastReceipt = null, others
     }
   };
   const [demoBusy, setDemoBusy] = useState(false);
-  const demo = async (tool: "xp" | "days" | "starve") => {
+  const demo = async (tool: "xp" | "days" | "starve" | "fold") => {
     if (!access || access.kind !== "owner") return;
     setDemoBusy(true);
     setError(null);
@@ -45,7 +45,7 @@ export function PetHome({ pet: initial, history = [], lastReceipt = null, others
       const r = await fetch("/api/demo", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ petId: initial.id, token: access.token, tool }) });
       const d = await r.json();
       if (!r.ok) throw new Error(d.error ?? "Demo tool failed");
-      absorb(d.pet);
+      if (d.pet) absorb(d.pet);
       router.refresh();
     } catch (e) {
       setError(e instanceof Error ? e.message : "Demo tool failed");
@@ -196,6 +196,7 @@ export function PetHome({ pet: initial, history = [], lastReceipt = null, others
                 <button type="button" className="small" style={demoBtn} disabled={demoBusy} onClick={() => demo("xp")}>+40 XP</button>
                 <button type="button" className="small" style={demoBtn} disabled={demoBusy} onClick={() => demo("days")}>skip 3 days</button>
                 <button type="button" className="small" style={demoBtn} disabled={demoBusy} onClick={() => demo("starve")}>starve it</button>
+                <button type="button" className="small" style={demoBtn} disabled={demoBusy} onClick={() => demo("fold")}>fold memory</button>
               </div>
             )}
           </div>

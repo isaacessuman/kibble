@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { PETS, brainForPets, getPetView, type PetView } from "@/lib/near";
 import { readToken } from "@/lib/auth";
+import { foldMemory } from "@/lib/brain";
 
 export const runtime = "nodejs";
 
@@ -18,7 +19,10 @@ export async function POST(req: Request) {
     if (body.tool === "xp") outcome = await brain.call<Outcome>(PETS, "add_xp", { pet_id: petId, xp: 40 }, { gas: "30 Tgas" });
     else if (body.tool === "days") outcome = await brain.call<Outcome>(PETS, "fast_forward", { pet_id: petId, days: 3, drain: false }, { gas: "30 Tgas" });
     else if (body.tool === "starve") outcome = await brain.call<Outcome>(PETS, "fast_forward", { pet_id: petId, days: 1, drain: true }, { gas: "30 Tgas" });
-    else return NextResponse.json({ error: "Unknown tool" }, { status: 400 });
+    else if (body.tool === "fold") {
+      const m = await foldMemory(petId, 8);
+      return NextResponse.json({ pet: await getPetView(petId), summary: m.summary, ownerName: m.ownerName ?? null });
+    } else return NextResponse.json({ error: "Unknown tool" }, { status: 400 });
     // the contract returns the updated view; reading it back immediately can race finality
     const encoded = outcome?.status?.SuccessValue;
     const pet: PetView | null = encoded ? (JSON.parse(Buffer.from(encoded, "base64").toString("utf8")) as PetView) : await getPetView(petId);

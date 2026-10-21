@@ -4,8 +4,8 @@ import { useEffect, useState } from "react";
 import { Badge } from "@/components/kibble";
 
 type PetEvent = { kind: string; at: number; text: string };
-const LABEL: Record<string, string> = { born: "Born", fed: "Fed", duel: "Duel", job: "Job", paid: "Paid", level: "Level up", adopted: "Adopted", sold: "Sold" };
-const TONE: Record<string, "money" | "rare" | "private" | "neutral" | "warn"> = { fed: "money", paid: "money", duel: "rare", job: "private", level: "rare", adopted: "warn", born: "neutral", sold: "warn" };
+const LABEL: Record<string, string> = { born: "Born", fed: "Fed", duel: "Duel", job: "Job", paid: "Paid", level: "Level up", adopted: "Adopted", sold: "Sold", dream: "Dream" };
+const TONE: Record<string, "money" | "rare" | "private" | "neutral" | "warn"> = { fed: "money", paid: "money", duel: "rare", job: "private", level: "rare", adopted: "warn", born: "neutral", sold: "warn", dream: "private" };
 
 function ago(at: number) {
   const s = Math.max(0, Math.round((Date.now() - at) / 1000));
@@ -20,11 +20,12 @@ function ago(at: number) {
 /** What the pet remembers happening to it. Read from its diary, refreshed from the chain on load. */
 export function Diary({ petId, petName, refreshKey = 0 }: { petId: string; petName: string; refreshKey?: number }) {
   const [events, setEvents] = useState<PetEvent[] | null>(null);
+  const [summary, setSummary] = useState<string>("");
   useEffect(() => {
     let alive = true;
     fetch(`/api/pet/${petId}/diary`, { cache: "no-store" })
       .then((r) => r.json())
-      .then((d: { events?: PetEvent[] }) => alive && setEvents(d.events ?? []))
+      .then((d: { events?: PetEvent[]; summary?: string }) => { if (alive) { setEvents(d.events ?? []); setSummary(d.summary ?? ""); } })
       .catch(() => alive && setEvents([]));
     return () => {
       alive = false;
@@ -36,6 +37,7 @@ export function Diary({ petId, petName, refreshKey = 0 }: { petId: string; petNa
         <span className="label muted">What {petName} remembers</span>
         <span className="small muted">Hash committed on NEAR with every thought</span>
       </div>
+      {summary && <p className="body" style={{ background: "var(--cream-000)", borderRadius: "var(--radius-md)", padding: "12px 16px", margin: "0 0 8px" }}>{summary}</p>}
       {events === null && <span className="body muted">Reading the diary…</span>}
       {events?.length === 0 && <span className="body muted">Nothing yet. Feed {petName}, send it to a duel, or give it a job.</span>}
       {events?.slice(0, 8).map((e, i) => (
