@@ -8,6 +8,8 @@ use near_sdk::serde_json;
 const NANOS_PER_DAY: u64 = 86_400_000_000_000;
 /// Three days without a visit and the pet is sad.
 const NEGLECT_DAYS: u64 = 3;
+/// Two weeks asleep and untouched, and a pet goes to the shelter.
+pub const ABANDON_DAYS: u64 = 14;
 
 #[near(serializers = [json, borsh])]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -167,13 +169,28 @@ impl Pet {
         }
     }
 
-    /// 100 xp per level, flat.
-    pub fn add_xp(&mut self, xp: u32) {
+    /// XP needed to leave this level: 40 at level 1, +20 per level (level 9 → 10 needs 220).
+    pub fn xp_to_next(level: u32) -> u32 {
+        40 + 20 * level.saturating_sub(1)
+    }
+
+    /// Add XP and level up as far as it goes. Returns how many levels were gained.
+    pub fn add_xp(&mut self, xp: u32) -> u32 {
         self.xp += xp;
-        while self.xp >= 100 && self.level < 50 {
-            self.xp -= 100;
+        let mut gained = 0;
+        while self.xp >= Self::xp_to_next(self.level) && self.level < 50 {
+            self.xp -= Self::xp_to_next(self.level);
             self.level += 1;
+            gained += 1;
         }
+        gained
+    }
+
+    /// Nobody has fed or talked to the pet for this long, and its bowl is empty: it may be
+    /// adopted from the shelter by anyone who brings food.
+    pub fn is_abandoned(&self, now: u64) -> bool {
+        let last = self.last_fed_at.max(self.last_active_at);
+        self.balance == 0 && now.saturating_sub(last) >= ABANDON_DAYS * NANOS_PER_DAY
     }
 
     /// Kibble pieces shown on the bar: a full bar of 8 is 0.25 NEAR (about $1.25), so each
@@ -235,6 +252,8 @@ impl Pet {
             kibble: self.kibble(),
             level: self.level,
             xp: self.xp,
+            xp_to_next: Self::xp_to_next(self.level),
+            abandoned: self.is_abandoned(now),
             mood: self.effective_mood(now),
             age_days: now.saturating_sub(self.born_at) / NANOS_PER_DAY,
             born_at: self.born_at,
@@ -278,6 +297,8 @@ pub struct PetView {
     pub kibble: u8,
     pub level: u32,
     pub xp: u32,
+    pub xp_to_next: u32,
+    pub abandoned: bool,
     pub mood: Mood,
     pub age_days: u64,
     pub born_at: u64,

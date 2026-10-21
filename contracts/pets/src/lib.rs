@@ -178,6 +178,37 @@ impl Contract {
         self.internal_feed(&pet_id, amount, &from, "near")
     }
 
+    /// The shelter: a pet asleep and untouched for two weeks may be adopted by anyone who
+    /// brings at least `min_food` of NEAR, which goes straight into its bowl. The NFT moves,
+    /// the memory and record stay with the pet.
+    #[payable]
+    pub fn adopt_abandoned(&mut self, pet_id: TokenId) -> PetView {
+        let food = env::attached_deposit().as_yoctonear();
+        require!(food >= self.config.min_food.0, "Bring at least the minimum food");
+        let now = env::block_timestamp();
+        let pet = self.pets.get(&pet_id).expect("No such pet");
+        require!(pet.is_abandoned(now), "This pet is not in the shelter");
+        require!(pet.locked == 0, "Pet is in a duel or job");
+        let old_owner = self.owner_of(&pet_id);
+        let new_owner = env::predecessor_account_id();
+        require!(old_owner != new_owner, "You already own this pet");
+        self.tokens.internal_transfer_unguarded(&pet_id, &old_owner, &new_owner);
+        log!("EVENT_JSON:{}", serde_json::json!({"standard":"nep171","version":"1.1.0","event":"nft_transfer","data":[{"old_owner_id":old_owner,"new_owner_id":new_owner,"token_ids":[pet_id],"memo":"adopted from the shelter"}]}).to_string());
+        log!("EVENT_JSON:{}", serde_json::json!({"standard":"kibble","version":"1.0.0","event":"shelter_adopt","data":{"pet_id":pet_id,"from":old_owner,"to":new_owner}}).to_string());
+        self.internal_feed(&pet_id, food, &new_owner, "shelter")
+    }
+
+    /// Pets waiting in the shelter.
+    pub fn shelter(&self, limit: Option<u32>) -> Vec<PetView> {
+        let now = env::block_timestamp();
+        self.pets
+            .iter()
+            .filter(|(_, p)| p.is_abandoned(now))
+            .map(|(id, p)| p.view(id, now))
+            .take(limit.unwrap_or(40) as usize)
+            .collect()
+    }
+
     /// Owner only: burn the NFT and send the pet's whole balance back to the owner.
     pub fn retire(&mut self, pet_id: TokenId) -> Promise {
         let owner = self.owner_of(&pet_id);
@@ -212,6 +243,7 @@ impl Contract {
         pet.daily_spent += charged;
         pet.last_active_at = now;
         pet.thoughts += 1;
+        Self::grant_xp(&pet_id, pet, 3);
         if let Some(root) = memory_root {
             pet.memory_root = Some(root);
         }
@@ -295,6 +327,7 @@ impl Contract {
                 }
                 if reason == "duel_win" {
                     pet.duel_wins += 1;
+                    Self::grant_xp(&pet_id, pet, 40);
                 }
                 let _ = now;
                 self.refresh_extra(&pet_id);
@@ -317,8 +350,10 @@ impl Contract {
         }
         if reason.starts_with("job") {
             pet.jobs_done += 1;
+            Self::grant_xp(&pet_id, pet, 30);
         } else if reason.starts_with("duel_win") {
             pet.duel_wins += 1;
+            Self::grant_xp(&pet_id, pet, 40);
         }
         let view = pet.view(&pet_id, now);
         self.refresh_extra(&pet_id);
@@ -329,11 +364,15 @@ impl Contract {
         self.assert_arena();
         let pet = self.pets.get_mut(&pet_id).expect("No such pet");
         match event.as_str() {
-            "duel_loss" => pet.duel_losses += 1,
+            "duel_loss" => {
+                pet.duel_losses += 1;
+                Self::grant_xp(&pet_id, pet, 10);
+            }
             "job_rated" => {
                 if let Some(r) = rating {
                     pet.rating_sum += r as u32;
                     pet.ratings += 1;
+                    Self::grant_xp(&pet_id, pet, 2 * r as u32);
                 }
             }
             _ => {}
@@ -419,8 +458,8 @@ impl Contract {
     /// Testnet only: pretend `days` passed without feeding or talking, so judges can see the
     /// hungry and asleep states without waiting.
     pub fn fast_forward(&mut self, pet_id: TokenId, days: u32, drain: bool) -> PetView {
-        self.assert_admin();
-        require!(self.config.testnet_tools, "Disabled on mainnet");
+        self.assert_admin_or_brain();
+        require!(self.config.testnet_tools, "Demo tools are off");
         let now = env::block_timestamp();
         let pet = self.pets.get_mut(&pet_id).expect("No such pet");
         let delta = NANOS_PER_DAY * days as u64;
@@ -498,6 +537,7 @@ impl Contract {
         pet.balance += food;
         pet.last_fed_at = now;
         pet.fed_by += 1;
+        Self::grant_xp(pet_id, pet, 8);
         if pet.mood == Mood::Asleep {
             pet.mood = Mood::Content;
             pet.woke_at = Some(now);
@@ -537,11 +577,23 @@ impl Contract {
         self.tokens.owner_by_id.get(pet_id).expect("No such pet")
     }
 
+    /// Grant XP and announce any level-up so wallets and the app can celebrate it.
+    fn grant_xp(pet_id: &TokenId, pet: &mut Pet, xp: u32) {
+        let gained = pet.add_xp(xp);
+        if gained > 0 {
+            log!("EVENT_JSON:{}", serde_json::json!({"standard":"kibble","version":"1.0.0","event":"level_up","data":{"pet_id":pet_id,"level":pet.level}}).to_string());
+        }
+    }
+
     fn assert_brain(&self) {
         require!(env::predecessor_account_id() == self.config.brain, "Only the brain may call this");
     }
     fn assert_arena(&self) {
         require!(env::predecessor_account_id() == self.config.arena, "Only the arena may call this");
+    }
+    fn assert_admin_or_brain(&self) {
+        let p = env::predecessor_account_id();
+        require!(p == self.config.admin || p == self.config.brain, "Only the admin or the brain may call this");
     }
     fn assert_admin(&self) {
         require!(env::predecessor_account_id() == self.config.admin, "Only the admin may call this");

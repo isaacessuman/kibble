@@ -306,11 +306,51 @@ fn xp_levels_up_and_raises_the_cap() {
     let mut c = setup();
     let id = mint_for(&mut c, alice(), NEAR);
     testing_env!(ctx(brain(), 0, DAY + 1).build());
+    // 40 + 60 + 80 = 180 to reach level 4, 70 left towards the 100 that level 5 needs
     let v = c.add_xp(id.clone(), 250);
-    assert_eq!(v.level, 3);
-    assert_eq!(v.xp, 50);
-    assert_eq!(c.get_policy(id).unwrap().daily_cap.0, daily_cap(3));
-    assert!(daily_cap(3) > daily_cap(1));
+    assert_eq!(v.level, 4);
+    assert_eq!(v.xp, 70);
+    assert_eq!(v.xp_to_next, 100);
+    assert_eq!(c.get_policy(id).unwrap().daily_cap.0, daily_cap(4));
+    assert!(daily_cap(4) > daily_cap(1));
+}
+
+#[test]
+fn thinking_and_feeding_earn_xp() {
+    let mut c = setup();
+    let id = mint_for(&mut c, alice(), NEAR);
+    testing_env!(ctx(brain(), 0, 1).build());
+    let v = c.charge_inference(id.clone(), U128(NEAR / 1000), None);
+    assert_eq!(v.xp, 3);
+    testing_env!(ctx(bob(), NEAR / 10, 2).build());
+    let v = c.feed(id);
+    assert_eq!(v.xp, 11);
+}
+
+#[test]
+fn an_abandoned_pet_can_be_adopted_from_the_shelter() {
+    let mut c = setup();
+    let id = mint_for(&mut c, alice(), NEAR);
+    // the brain's demo tool drains the bowl and winds the clock back two weeks
+    testing_env!(ctx(brain(), 0, 20 * DAY).build());
+    c.fast_forward(id.clone(), 15, true);
+    testing_env!(ctx(bob(), 0, 20 * DAY).build());
+    assert_eq!(c.shelter(None).len(), 1);
+    assert!(c.get_pet(id.clone()).unwrap().abandoned);
+    testing_env!(ctx(bob(), NEAR / 5, 20 * DAY).build());
+    let v = c.adopt_abandoned(id.clone());
+    assert!(c.is_owner(id.clone(), bob()));
+    assert!(v.balance.0 > 0);
+    assert!(c.shelter(None).is_empty());
+}
+
+#[test]
+#[should_panic(expected = "not in the shelter")]
+fn a_cared_for_pet_is_not_in_the_shelter() {
+    let mut c = setup();
+    let id = mint_for(&mut c, alice(), NEAR);
+    testing_env!(ctx(bob(), NEAR / 5, 15 * DAY).build());
+    c.adopt_abandoned(id);
 }
 
 #[test]
