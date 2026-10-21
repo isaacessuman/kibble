@@ -14,7 +14,7 @@ const COST_USD = 0.004;
  *  answers from its personality's sample lines, and every reply still burns kibble locally. */
 type Receipt = { model: string; chatId: string; signing_address?: string; signature?: string; kind?: string; tokens: { prompt: number; completion: number } };
 
-export function PetHome({ pet: initial, live = false, history = [] }: { pet: Pet; live?: boolean; history?: Msg[] }) {
+export function PetHome({ pet: initial, live = false, history = [], lastReceipt = null }: { pet: Pet; live?: boolean; history?: Msg[]; lastReceipt?: Receipt | null }) {
   const persona = personalityFor(initial.personality);
   const [balance, setBalance] = useState(initial.balanceUsd);
   const [msgs, setMsgs] = useState<Msg[]>(
@@ -27,7 +27,7 @@ export function PetHome({ pet: initial, live = false, history = [] }: { pet: Pet
   );
   const [draft, setDraft] = useState("");
   const [busy, setBusy] = useState(false);
-  const [receipt, setReceipt] = useState<Receipt | null>(null);
+  const [receipt, setReceipt] = useState<Receipt | null>(lastReceipt);
   const [showProof, setShowProof] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [feeding, setFeeding] = useState(false);

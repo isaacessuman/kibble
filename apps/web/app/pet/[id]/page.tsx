@@ -13,8 +13,13 @@ export default async function PetPage({ params }: { params: Promise<{ id: string
   if (!pet) notFound();
   const live = livePetOrNull !== null;
   // the pet remembers the conversation; show the recent part so coming back feels like coming back
-  const history = live
-    ? (await loadMemory(pet.id)).messages
+  const memory = live ? await loadMemory(pet.id) : null;
+  const lastReply = memory?.messages.slice().reverse().find((m) => m.role === "assistant" && m.chatId);
+  const lastReceipt = lastReply?.chatId
+    ? { model: lastReply.model ?? "Qwen/Qwen3.8-27B", chatId: lastReply.chatId, signing_address: lastReply.signing_address, signature: lastReply.signature, kind: lastReply.kind, tokens: lastReply.tokens ?? { prompt: 0, completion: 0 } }
+    : null;
+  const history = memory
+    ? memory.messages
         .slice(-12)
         .filter((m) => !m.content.startsWith("[asleep]"))
         .map((m) => ({ from: m.role === "user" ? ("you" as const) : ("pet" as const), text: m.content, cost: m.role === "assistant" ? "-$0.004" : undefined }))
@@ -24,7 +29,7 @@ export default async function PetPage({ params }: { params: Promise<{ id: string
       <Nav active="My pets">
         <Badge tone={live ? "money" : "neutral"} dot={live}>{live ? `live on NEAR · ${pet.owner}` : "sample pet"}</Badge>
       </Nav>
-      <PetHome pet={pet} live={live} history={history} />
+      <PetHome pet={pet} live={live} history={history} lastReceipt={lastReceipt} />
       {live && (
         <section className="wrap" style={{ paddingBottom: 24 }}>
           <Diary petId={pet.id} petName={pet.name} />

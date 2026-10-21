@@ -3,7 +3,7 @@ import { createHash } from "node:crypto";
 import OpenAI from "openai";
 import personalities from "@content/personalities.json";
 import { PETS, brainForPets, getPetView, near, yoctoToUsd, type PetView } from "./near";
-import { ago, appendMessages, syncEvents, type PetMemory } from "./store";
+import { ago, appendMessages, loadMemory, saveMemory, syncEvents, type PetMemory } from "./store";
 
 /* The brain: builds the pet's prompt, thinks inside NEAR AI Cloud's TEE, verifies the reply
    was signed there, and charges the pet on-chain with the restricted brain key. */
@@ -88,9 +88,10 @@ export async function think(petId: string, text: string): Promise<ThoughtResult>
   const chatId = completion.id;
 
   // Commit memory off-chain and its hash on-chain, then charge the pet. Only the brain key can.
+  const tokens = { prompt: completion.usage?.prompt_tokens ?? 0, completion: completion.usage?.completion_tokens ?? 0 };
   const updated = await appendMessages(petId, [
     { role: "user", content: text, at: Date.now() },
-    { role: "assistant", content: reply, at: Date.now(), cost: THOUGHT_COST_YOCTO.toString(), chatId },
+    { role: "assistant", content: reply, at: Date.now(), cost: THOUGHT_COST_YOCTO.toString(), chatId, model, tokens },
   ]);
   const memoryRoot = createHash("sha256").update(JSON.stringify(updated)).digest("hex");
   const outcome = await brainForPets().call<{ status?: { SuccessValue?: string } }>(
@@ -112,6 +113,13 @@ export async function think(petId: string, text: string): Promise<ThoughtResult>
     if (r.ok) {
       const j = (await r.json()) as Record<string, string>;
       signature = { signing_address: j.signing_address, signature: j.signature, kind: j.signature_kind };
+      // keep the receipt with the reply so the page can show proof for past replies too
+      const m = await loadMemory(petId);
+      const last = m.messages[m.messages.length - 1];
+      if (last?.chatId === chatId) {
+        Object.assign(last, signature);
+        await saveMemory(petId, m);
+      }
     }
   } catch {
     /* the receipt is optional; the charge already happened */
@@ -124,6 +132,6 @@ export async function think(petId: string, text: string): Promise<ThoughtResult>
     cost: THOUGHT_COST_YOCTO.toString(),
     pet: charged,
     signature,
-    tokens: { prompt: completion.usage?.prompt_tokens ?? 0, completion: completion.usage?.completion_tokens ?? 0 },
+    tokens,
   };
 }

@@ -5,7 +5,11 @@ import type { PetView } from "./near";
 /* Message memory and the diary live off-chain; their hash is committed on-chain as memory_root.
    The diary is what makes a pet feel alive: it knows who fed it, who it beat, what it earned. */
 
-export type StoredMessage = { role: "user" | "assistant"; content: string; at: number; cost?: string; chatId?: string };
+export type StoredMessage = {
+  role: "user" | "assistant"; content: string; at: number; cost?: string; chatId?: string;
+  /** the enclave's receipt for an assistant reply */
+  model?: string; signing_address?: string; signature?: string; kind?: string; tokens?: { prompt: number; completion: number };
+};
 export type EventKind = "born" | "fed" | "duel" | "job" | "paid" | "level" | "adopted" | "sold";
 export type PetEvent = { kind: EventKind; at: number; text: string; ref?: string };
 /** The on-chain counters as last seen, so changes made outside the app can be noticed. */
