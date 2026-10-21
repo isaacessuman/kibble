@@ -14,12 +14,12 @@ const COST_USD = 0.004;
  *  answers from its personality's sample lines, and every reply still burns kibble locally. */
 type Receipt = { model: string; chatId: string; signing_address?: string; signature?: string; kind?: string; tokens: { prompt: number; completion: number } };
 
-export function PetHome({ pet: initial, live = false }: { pet: Pet; live?: boolean }) {
+export function PetHome({ pet: initial, live = false, history = [] }: { pet: Pet; live?: boolean; history?: Msg[] }) {
   const persona = personalityFor(initial.personality);
   const [balance, setBalance] = useState(initial.balanceUsd);
   const [msgs, setMsgs] = useState<Msg[]>(
     live
-      ? []
+      ? history
       : [
           { from: "you", text: "Morning. Did you miss me?" },
           { from: "pet", text: persona?.samples.fed ?? "Hello.", cost: "-$0.004" },
@@ -28,6 +28,7 @@ export function PetHome({ pet: initial, live = false }: { pet: Pet; live?: boole
   const [draft, setDraft] = useState("");
   const [busy, setBusy] = useState(false);
   const [receipt, setReceipt] = useState<Receipt | null>(null);
+  const [showProof, setShowProof] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [feeding, setFeeding] = useState(false);
   const router = useRouter();
@@ -120,11 +121,19 @@ export function PetHome({ pet: initial, live = false }: { pet: Pet; live?: boole
             {busy && <ChatBubble from="pet">…</ChatBubble>}
             {error && <Strip tone="warn">{error}</Strip>}
             {receipt && (
-              <div className="small" style={{ background: "var(--lilac-soft)", borderRadius: "var(--radius-md)", padding: "12px 16px", display: "grid", gridTemplateColumns: "auto 1fr", gap: "6px 14px" }}>
-                <span className="muted">Model</span><span className="num">{receipt.model}</span>
-                <span className="muted">Signed by</span><span className="num">{receipt.kind === "provider_tee" ? "the model's enclave" : receipt.kind ?? "pending"} · {receipt.signing_address?.slice(0, 10)}…</span>
-                <span className="muted">Tokens</span><span className="num">{receipt.tokens.prompt} in · {receipt.tokens.completion} out</span>
-                <span className="muted">Receipt</span><span className="num">{receipt.chatId.slice(0, 16)}…</span>
+              <div className="small" style={{ background: "var(--lilac-soft)", borderRadius: "var(--radius-md)", padding: "10px 14px" }}>
+                <div className="row" style={{ justifyContent: "space-between", gap: 12 }}>
+                  <span><Badge tone="private" dot>Private</Badge> <span className="muted" style={{ marginLeft: 8 }}>Thought inside a sealed enclave and signed by it.</span></span>
+                  <button type="button" className="small" style={{ background: "none", border: 0, cursor: "pointer", textDecoration: "underline", color: "var(--ink)" }} onClick={() => setShowProof((v) => !v)}>{showProof ? "Hide proof" : "Show proof"}</button>
+                </div>
+                {showProof && (
+                  <div style={{ display: "grid", gridTemplateColumns: "auto 1fr", gap: "6px 14px", paddingTop: 10 }}>
+                    <span className="muted">Model</span><span className="num">{receipt.model}</span>
+                    <span className="muted">Signed by</span><span className="num">{receipt.kind === "provider_tee" ? "the model's enclave" : receipt.kind ?? "pending"} · {receipt.signing_address?.slice(0, 10)}…</span>
+                    <span className="muted">Tokens</span><span className="num">{receipt.tokens.prompt} in · {receipt.tokens.completion} out</span>
+                    <span className="muted">Receipt</span><span className="num">{receipt.chatId.slice(0, 16)}…</span>
+                  </div>
+                )}
               </div>
             )}
           </div>

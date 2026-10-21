@@ -4,6 +4,7 @@ import { getPet, money } from "@/lib/pets";
 import { livePet } from "@/lib/live";
 import { PetHome } from "./pet-home";
 import { Diary } from "./diary";
+import { loadMemory } from "@/lib/store";
 
 export default async function PetPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
@@ -11,12 +12,19 @@ export default async function PetPage({ params }: { params: Promise<{ id: string
   const pet = livePetOrNull ?? getPet(id.replace(/^seed-/, ""));
   if (!pet) notFound();
   const live = livePetOrNull !== null;
+  // the pet remembers the conversation; show the recent part so coming back feels like coming back
+  const history = live
+    ? (await loadMemory(pet.id)).messages
+        .slice(-12)
+        .filter((m) => !m.content.startsWith("[asleep]"))
+        .map((m) => ({ from: m.role === "user" ? ("you" as const) : ("pet" as const), text: m.content, cost: m.role === "assistant" ? "-$0.004" : undefined }))
+    : [];
   return (
     <>
       <Nav active="My pets">
         <Badge tone={live ? "money" : "neutral"} dot={live}>{live ? `live on NEAR · ${pet.owner}` : "sample pet"}</Badge>
       </Nav>
-      <PetHome pet={pet} live={live} />
+      <PetHome pet={pet} live={live} history={history} />
       {live && (
         <section className="wrap" style={{ paddingBottom: 24 }}>
           <Diary petId={pet.id} petName={pet.name} />

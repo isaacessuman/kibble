@@ -124,11 +124,13 @@ export function Strip({ tone = "chain", busy, children }: { tone?: "warn" | "cha
 }
 
 export function Nav({ active, children }: { active?: string; children?: ReactNode }) {
-  const [hasPet, setHasPet] = useState(false);
+  const wallet = useWallet();
+  const [hasGuest, setHasGuest] = useState(false);
   useEffect(() => {
-    setHasPet(Boolean(loadSession()?.petId));
+    setHasGuest(Boolean(loadSession()?.petId));
   }, []);
   // "My pets" lists wallet-owned pets and the guest pet; newcomers see "Adopt" until they have one
+  const hasPet = hasGuest || Boolean(wallet.account);
   const links = [
     { label: hasPet ? "My pets" : "Adopt", href: hasPet ? "/my" : "/adopt" },
     { label: "Arena", href: "/arena" },
@@ -149,15 +151,14 @@ export function Nav({ active, children }: { active?: string; children?: ReactNod
           </Link>
         ))}
       </div>
-      <WalletChip />
+      <WalletChip wallet={wallet} />
       {children}
     </nav>
   );
 }
 
 /** The wallet, on every page: guests never need it, owners find their pets through it. */
-function WalletChip() {
-  const wallet = useWallet();
+function WalletChip({ wallet }: { wallet: ReturnType<typeof useWallet> }) {
   const [err, setErr] = useState<string | null>(null);
   if (wallet.account) {
     return (
