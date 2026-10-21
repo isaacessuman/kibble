@@ -61,7 +61,8 @@ export type ThoughtResult = {
   tokens: { prompt: number; completion: number };
 };
 
-export async function think(petId: string, text: string): Promise<ThoughtResult> {
+/** `payer`: which pet is charged for this thought (defaults to the thinker). Visits charge the visitor. */
+export async function think(petId: string, text: string, payer: string = petId): Promise<ThoughtResult> {
   const pet = await getPetView(petId);
   if (!pet) throw new Error("No such pet");
   if (pet.mood === "asleep") throw new Error(`${pet.name} is asleep. Feed ${pet.name} to wake it.`);
@@ -97,12 +98,14 @@ export async function think(petId: string, text: string): Promise<ThoughtResult>
   const outcome = await brainForPets().call<{ status?: { SuccessValue?: string } }>(
     PETS,
     "charge_inference",
-    { pet_id: petId, cost: THOUGHT_COST_YOCTO.toString(), memory_root: memoryRoot },
+    // when another pet pays, its own memory root is left as it is (its next thought recommits it)
+    payer === petId ? { pet_id: petId, cost: THOUGHT_COST_YOCTO.toString(), memory_root: memoryRoot } : { pet_id: payer, cost: THOUGHT_COST_YOCTO.toString(), memory_root: null },
     { gas: "30 Tgas" },
   );
   // The contract returns the updated PetView; it is base64 JSON in the outcome.
   const encoded = outcome?.status?.SuccessValue;
-  const charged: PetView = encoded ? (JSON.parse(Buffer.from(encoded, "base64").toString("utf8")) as PetView) : (await getPetView(petId)) ?? pet;
+  const chargedView: PetView = encoded ? (JSON.parse(Buffer.from(encoded, "base64").toString("utf8")) as PetView) : (await getPetView(petId)) ?? pet;
+  const charged = payer === petId ? chargedView : ((await getPetView(petId)) ?? pet);
 
   // The TEE signs every reply; fetch the signature so the UI can show the receipt.
   let signature: ThoughtResult["signature"];

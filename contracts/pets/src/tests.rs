@@ -345,6 +345,25 @@ fn an_abandoned_pet_can_be_adopted_from_the_shelter() {
 }
 
 #[test]
+fn a_guest_can_link_its_pet_to_a_wallet() {
+    let mut c = setup();
+    let id = mint_for(&mut c, alice(), NEAR);
+    testing_env!(ctx(alice(), 0, 2).build());
+    c.link_owner(id.clone(), bob());
+    assert!(c.is_owner(id.clone(), bob()));
+    assert!(!c.is_owner(id, alice()));
+}
+
+#[test]
+#[should_panic(expected = "Only the owner")]
+fn only_the_owner_can_link() {
+    let mut c = setup();
+    let id = mint_for(&mut c, alice(), NEAR);
+    testing_env!(ctx(bob(), 0, 2).build());
+    c.link_owner(id, bob());
+}
+
+#[test]
 #[should_panic(expected = "not in the shelter")]
 fn a_cared_for_pet_is_not_in_the_shelter() {
     let mut c = setup();

@@ -39,7 +39,7 @@ export default async function Leaderboard({ searchParams }: { searchParams: Prom
               <div style={{ borderRadius: "var(--radius-md)", boxShadow: "0 0 0 6px var(--gold)" }}><PetSprite src={renderFor(first)} species={first.species} mood={first.mood} name={first.name} size="min(220px, 100%)" /></div>
               <span className="display-lg">{first.name}</span>
               <KibbleBar filled={first.kibble} amount={money(first.balanceUsd)} name={first.name} />
-              <span className="small muted">Level {first.level} · fed by {first.fedBy} people</span>
+              <span className="small muted">Level {first.level} · fed {first.fedBy} times</span>
               <Button size="sm" variant="ghost" href={`/pet/${first.id}`}>Visit</Button>
             </div>
             {third ? <Pod place="3rd" p={third} stat={kind.stat(third)} /> : <div />}

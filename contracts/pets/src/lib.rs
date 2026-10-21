@@ -198,6 +198,18 @@ impl Contract {
         self.internal_feed(&pet_id, food, &new_owner, "shelter")
     }
 
+    /// A guest links a wallet: the pet moves from the game account to `to`. No deposit, so the
+    /// guest's restricted key can call it; nothing else about the pet changes.
+    pub fn link_owner(&mut self, pet_id: TokenId, to: AccountId) {
+        let from = env::predecessor_account_id();
+        require!(self.owner_of(&pet_id) == from, "Only the owner can link a pet");
+        require!(from != to, "Already owned by that account");
+        let pet = self.pets.get(&pet_id).expect("No such pet");
+        require!(pet.locked == 0, "Pet is in a duel or job");
+        self.tokens.internal_transfer_unguarded(&pet_id, &from, &to);
+        log!("EVENT_JSON:{}", serde_json::json!({"standard":"nep171","version":"1.1.0","event":"nft_transfer","data":[{"old_owner_id":from,"new_owner_id":to,"token_ids":[pet_id],"memo":"linked to a wallet"}]}).to_string());
+    }
+
     /// Pets waiting in the shelter.
     pub fn shelter(&self, limit: Option<u32>) -> Vec<PetView> {
         let now = env::block_timestamp();

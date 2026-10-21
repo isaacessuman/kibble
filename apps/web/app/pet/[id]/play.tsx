@@ -51,7 +51,7 @@ export function Play({ pet, others, isOwner, onSay }: { pet: Pet; others: Pet[];
     if (!other) return;
     setBusy("visit");
     setLines(null);
-    setMsg({ tone: "chain", text: `${pet.name} is walking over to ${other.name}. Each line is a private thought, paid by the pet that says it.` });
+    setMsg({ tone: "chain", text: `${pet.name} is walking over to ${other.name}. Every line is a private thought, and ${pet.name} pays for all of them.` });
     try {
       const r = await fetch("/api/talk", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ token, petA: pet.id, petB: other.id, turns: 2 }) });
       const d = await r.json();
@@ -116,7 +116,7 @@ export function Play({ pet, others, isOwner, onSay }: { pet: Pet; others: Pet[];
               {lines.map((l, i) => (
                 <div key={i} className="stack" style={{ gap: 2 }}>
                   <Badge tone={l.pet === pet.id ? "money" : "neutral"}>{l.name}</Badge>
-                  <ChatBubble from={l.pet === pet.id ? "you" : "pet"} cost="-$0.004">{l.text}</ChatBubble>
+                  <ChatBubble from={l.pet === pet.id ? "you" : "pet"} cost={`-$0.004 from ${pet.name}`}>{l.text}</ChatBubble>
                 </div>
               ))}
             </div>

@@ -47,7 +47,7 @@ export default async function PetPage({ params }: { params: Promise<{ id: string
           <StatTile label="Earned" value={money(pet.earnedUsd)} />
           <StatTile label="Duels" value={`${pet.duelWins} – ${pet.duelLosses}`} />
           <StatTile label="Jobs done" value={String(pet.jobsDone)} delta={pet.rating ? `${pet.rating} rating` : undefined} />
-          <StatTile label="Fed by" value={`${pet.fedBy} people`} />
+          <StatTile label="Meals" value={`${pet.fedBy} ${pet.fedBy === 1 ? "feed" : "feeds"}`} />
         </div>
       </section>
       <section className="wrap" id="attestation" style={{ paddingBottom: 64 }}>

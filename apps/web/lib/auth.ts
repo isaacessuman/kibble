@@ -89,6 +89,13 @@ export async function paidSession(petId: string, txHash: string): Promise<{ toke
 export async function spendMessage(petId: string, token: string | undefined): Promise<{ session: Session; left: number }> {
   const s = readToken(token);
   if (!s || s.petId !== petId) throw new Error("You need permission to talk to this pet. Owners sign in; visitors can pay the pet to talk.");
+  void petId;
+  // sixty messages an hour per account, whoever is paying
+  const hour = Math.floor(Date.now() / 3_600_000);
+  const rateKey = `misc-rate-${s.accountId}-${hour}`;
+  const rate = (await getDoc<{ n: number }>(rateKey)) ?? { n: 0 };
+  if (rate.n >= 60) throw new Error("That is a lot of talking for one hour. Give the pet a rest and come back later.");
+  await putDoc(rateKey, "misc", { n: rate.n + 1 });
   if (s.kind === "owner") return { session: s, left: -1 };
   const doc = (await getDoc<{ remaining: number }>(`talk-${s.sid}`)) ?? { remaining: 0 };
   if (doc.remaining < 1) throw new Error("Your paid messages are used up. Feed the pet again to keep talking.");

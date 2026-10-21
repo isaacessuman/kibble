@@ -52,7 +52,7 @@ export function snapshotOf(view: PetView, owner: string): Snapshot {
 function firstLook(view: PetView, now: number): PetEvent[] {
   const out: PetEvent[] = [{ kind: "born", at: Number(view.born_at / 1_000_000) || now, text: `You were born as a ${view.species} on Kibble, a pet that pays for its own thoughts.` }];
   const sofar: string[] = [];
-  if (view.fed_by) sofar.push(`fed by ${view.fed_by} ${view.fed_by === 1 ? "person" : "people"}`);
+  if (view.fed_by) sofar.push(`fed ${view.fed_by} ${view.fed_by === 1 ? "time" : "times"}`);
   if (view.duel_wins || view.duel_losses) sofar.push(`${view.duel_wins} duel wins and ${view.duel_losses} losses`);
   if (view.jobs_done) sofar.push(`${view.jobs_done} ${view.jobs_done === 1 ? "job" : "jobs"} done`);
   if (BigInt(view.earned) > 0n) sofar.push(`${near(view.earned)} NEAR earned`);

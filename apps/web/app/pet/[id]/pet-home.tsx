@@ -4,6 +4,8 @@ import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { FeedSheet } from "./feed-sheet";
 import { Play } from "./play";
+import { LinkWallet } from "./link-wallet";
+import { loadSession } from "@/lib/session";
 import { Badge, Button, ChatBubble, KibbleBar, PetSprite, Strip } from "@/components/kibble";
 import { dailyCapNear, kibbleFor, money, moodFor, personalityFor, renderFor, tierFor, yoctoToUsdClient, type Pet } from "@/lib/pets";
 import { cachedToken, forgetToken, guestOwnerToken, paidToken, walletOwnerToken } from "@/lib/chat-auth";
@@ -69,6 +71,8 @@ export function PetHome({ pet: initial, history = [], lastReceipt = null, others
     guestOwnerToken(initial.id).then((tok) => tok && setAccess({ token: tok, kind: "owner" })).catch(() => undefined);
   }, [initial.id]);
   const isWalletOwner = !!wallet.account && wallet.account === initial.owner;
+  const [guestOwns, setGuestOwns] = useState(false);
+  useEffect(() => setGuestOwns(loadSession()?.petId === initial.id), [initial.id]);
 
   const signInWithWallet = async () => {
     setAccessBusy(true);
@@ -185,6 +189,7 @@ export function PetHome({ pet: initial, history = [], lastReceipt = null, others
               <Button variant="secondary" href={`https://x.com/intent/post?text=${encodeURIComponent(`Meet ${pet.name}, my Kibble pet. It pays for its own thoughts on @NEARProtocol. Feed it from any chain:`)}&url=${encodeURIComponent(`https://playkibble.netlify.app/pet/${pet.id}`)}`}>Share</Button>
             </div>
             <span className="small muted">Share {pet.name}&apos;s link and anyone can feed it from any chain.</span>
+            {guestOwns && access?.kind === "owner" && <LinkWallet petId={initial.id} petName={initial.name} />}
             {access?.kind === "owner" && (
               <div className="row small" style={{ gap: 10, justifyContent: "center", flexWrap: "wrap" }}>
                 <span className="muted">Demo tools:</span>

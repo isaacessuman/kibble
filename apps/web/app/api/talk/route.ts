@@ -6,8 +6,8 @@ import { addEvent } from "@/lib/store";
 
 export const runtime = "nodejs";
 
-/* Two pets talk for a few turns. The caller must own pet A; pet B is any pet with kibble.
-   Each line is a real private thought paid for by the pet that says it. */
+/* Two pets talk for a few turns. The caller must own pet A; pet B is any awake pet.
+   Every line is a real private thought, and the visiting pet pays for all of them. */
 export async function POST(req: Request) {
   const body = (await req.json().catch(() => ({}))) as { token?: string; petA?: string; petB?: string; turns?: number };
   const a = String(body.petA ?? ""), b = String(body.petB ?? "");
@@ -25,7 +25,7 @@ export async function POST(req: Request) {
     for (let i = 0; i < turns * 2; i++) {
       const me = speaker === "a" ? va : vb;
       const other = speaker === "a" ? vb : va;
-      const r = await think(me.id, `[${other.name} says] ${last}`);
+      const r = await think(me.id, `[${other.name} says] ${last}`, a); // the visitor pays for both sides
       lines.push({ pet: me.id, name: me.name, text: r.reply });
       last = r.reply;
       speaker = speaker === "a" ? "b" : "a";
