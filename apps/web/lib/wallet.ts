@@ -62,7 +62,17 @@ export function useWallet() {
     [connector],
   );
 
-  return { account, connect, disconnect, call };
+  /** NEP-413: sign a message to prove the account, no transaction. */
+  const signMessage = useCallback(
+    async (p: { message: string; recipient: string; nonce: Uint8Array }) => {
+      const c = await connector();
+      const w = await c.wallet();
+      return w.signMessage({ message: p.message, recipient: p.recipient, nonce: p.nonce });
+    },
+    [connector],
+  );
+
+  return { account, connect, disconnect, call, signMessage };
 }
 
 export const nearToYocto = (near: number) => (BigInt(Math.round(near * 1e6)) * 10n ** 18n).toString();

@@ -1,0 +1,97 @@
+import "server-only";
+import { createHash, createHmac, timingSafeEqual } from "node:crypto";
+import { verifyNep413Signature } from "near-kit";
+import { PETS, near } from "./near";
+import { getDoc, putDoc } from "./db";
+
+/* Who may talk to a pet. Owners prove it once by signing a NEP-413 message with the key of
+   the account that owns the pet (a guest's restricted key or a wallet's key) and get a
+   24-hour session. Strangers buy messages: a `feed` transaction of at least 0.001 NEAR per
+   message, verified on chain, becomes a session with that many messages. */
+
+export const CHAT_RECIPIENT = "playkibble.netlify.app";
+export const PAID_MESSAGE_YOCTO = 1_000_000_000_000_000_000_000n; // 0.001 NEAR
+const MAX_PAID = 50;
+const OWNER_TTL = 24 * 60 * 60 * 1000;
+
+export type Session = { v: 1; petId: string; accountId: string; kind: "owner" | "paid"; sid?: string; exp: number };
+
+function secret() {
+  const s = process.env.SESSION_SECRET ?? process.env.BRAIN_PETS_KEY;
+  if (!s) throw new Error("SESSION_SECRET is not set");
+  return createHash("sha256").update(s).digest();
+}
+const b64 = (b: Buffer | string) => Buffer.from(b).toString("base64url");
+
+export function issueToken(s: Omit<Session, "v">): string {
+  const body = b64(JSON.stringify({ v: 1, ...s }));
+  const sig = createHmac("sha256", secret()).update(body).digest("base64url");
+  return `${body}.${sig}`;
+}
+
+export function readToken(token: string | undefined): Session | null {
+  if (!token || !token.includes(".")) return null;
+  const [body, sig] = token.split(".");
+  const want = createHmac("sha256", secret()).update(body).digest("base64url");
+  if (sig.length !== want.length || !timingSafeEqual(Buffer.from(sig), Buffer.from(want))) return null;
+  try {
+    const s = JSON.parse(Buffer.from(body, "base64url").toString()) as Session;
+    return s.v === 1 && s.exp > Date.now() ? s : null;
+  } catch {
+    return null;
+  }
+}
+
+export const chatMessage = (petId: string) => `Talk to pet #${petId} on Kibble`;
+
+/** An owner's signed NEP-413 message → a 24h session, if the signing account owns the pet. */
+export async function ownerSession(petId: string, signed: { accountId: string; publicKey: string; signature: string }, nonceB64: string): Promise<string> {
+  const nonce = Buffer.from(nonceB64, "base64");
+  if (nonce.length !== 32) throw new Error("Bad nonce");
+  const ok = await verifyNep413Signature(signed, { message: chatMessage(petId), recipient: CHAT_RECIPIENT, nonce }, { near: near() }).catch(() => false);
+  if (!ok) {
+    // near-kit's chain check may only accept full-access keys; a guest's restricted key is still proof of the account
+    const key = await near().getAccessKey(signed.accountId, signed.publicKey).catch(() => null);
+    const sigOk = key ? await verifyNep413Signature(signed, { message: chatMessage(petId), recipient: CHAT_RECIPIENT, nonce }).catch(() => false) : false;
+    if (!sigOk) throw new Error("The signature did not check out");
+  }
+  const owns = (await near().view(PETS, "is_owner", { pet_id: petId, account_id: signed.accountId })) as boolean;
+  if (!owns) throw new Error(`${signed.accountId} does not own this pet`);
+  return issueToken({ petId, accountId: signed.accountId, kind: "owner", exp: Date.now() + OWNER_TTL });
+}
+
+type RpcTx = { transaction: { signer_id: string; receiver_id: string; actions: Array<{ FunctionCall?: { method_name: string; args: string; deposit: string } }> }; status: Record<string, unknown> };
+
+/** A stranger's `feed` transaction → a session with one message per 0.001 NEAR, once. */
+export async function paidSession(petId: string, txHash: string): Promise<{ token: string; messages: number }> {
+  if (!/^[1-9A-HJ-NP-Za-km-z]{40,50}$/.test(txHash)) throw new Error("Bad transaction hash");
+  if (await getDoc(`talk-tx-${txHash}`)) throw new Error("That payment was already used");
+  const rpc = process.env.NEAR_RPC_URL ?? "https://rpc.mainnet.fastnear.com";
+  const r = await fetch(rpc, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tx", params: { tx_hash: txHash, sender_account_id: PETS, wait_until: "FINAL" } }) });
+  const j = (await r.json()) as { result?: RpcTx; error?: unknown };
+  const tx = j.result;
+  if (!tx) throw new Error("Transaction not found yet; try again in a moment");
+  if (tx.transaction.receiver_id !== PETS) throw new Error("That transaction did not feed a pet");
+  if (!("SuccessValue" in tx.status)) throw new Error("That transaction did not succeed");
+  const call = tx.transaction.actions.find((a) => a.FunctionCall?.method_name === "feed")?.FunctionCall;
+  if (!call) throw new Error("That transaction did not feed a pet");
+  const args = JSON.parse(Buffer.from(call.args, "base64").toString()) as { pet_id?: string };
+  if (args.pet_id !== petId) throw new Error("That payment fed a different pet");
+  const messages = Math.min(MAX_PAID, Number(BigInt(call.deposit) / PAID_MESSAGE_YOCTO));
+  if (messages < 1) throw new Error("Feed at least 0.001 NEAR per message");
+  const sid = txHash.slice(0, 16);
+  await putDoc(`talk-tx-${txHash}`, "talk", { petId, by: tx.transaction.signer_id, messages, at: Date.now() });
+  await putDoc(`talk-${sid}`, "talk", { remaining: messages });
+  return { token: issueToken({ petId, accountId: tx.transaction.signer_id, kind: "paid", sid, exp: Date.now() + 7 * 24 * 60 * 60 * 1000 }), messages };
+}
+
+/** Check a session for one message; paid sessions are decremented. Returns messages left (-1 = unlimited). */
+export async function spendMessage(petId: string, token: string | undefined): Promise<{ session: Session; left: number }> {
+  const s = readToken(token);
+  if (!s || s.petId !== petId) throw new Error("You need permission to talk to this pet. Owners sign in; visitors can pay the pet to talk.");
+  if (s.kind === "owner") return { session: s, left: -1 };
+  const doc = (await getDoc<{ remaining: number }>(`talk-${s.sid}`)) ?? { remaining: 0 };
+  if (doc.remaining < 1) throw new Error("Your paid messages are used up. Feed the pet again to keep talking.");
+  await putDoc(`talk-${s.sid}`, "talk", { remaining: doc.remaining - 1 });
+  return { session: s, left: doc.remaining - 1 };
+}

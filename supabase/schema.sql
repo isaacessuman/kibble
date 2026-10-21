@@ -4,7 +4,7 @@
 
 create table if not exists public.docs (
   key        text primary key,            -- pet-2, duel-1, job-1, job-brief-<sha256>
-  kind       text not null check (kind in ('pet', 'duel', 'job', 'brief')),
+  kind       text not null check (kind in ('pet', 'duel', 'job', 'brief', 'talk', 'misc')),
   data       jsonb not null,
   updated_at timestamptz not null default now()
 );

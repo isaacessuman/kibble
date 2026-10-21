@@ -7,7 +7,7 @@ import { join } from "node:path";
    hold. Supabase (Postgres over REST) when SUPABASE_URL is set, else JSON files in .kibble-data
    for local development. Same interface either way. */
 
-export type DocKind = "pet" | "duel" | "job" | "brief";
+export type DocKind = "pet" | "duel" | "job" | "brief" | "talk";
 
 const URL_ = process.env.SUPABASE_URL?.replace(/\/$/, "");
 const KEY = process.env.SUPABASE_SERVICE_KEY;

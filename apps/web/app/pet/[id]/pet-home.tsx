@@ -1,10 +1,13 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { FeedSheet } from "./feed-sheet";
 import { Badge, Button, ChatBubble, KibbleBar, PetSprite, Strip } from "@/components/kibble";
 import { kibbleFor, money, moodFor, personalityFor, renderFor, yoctoToUsdClient, type Pet } from "@/lib/pets";
+import { cachedToken, forgetToken, guestOwnerToken, paidToken, walletOwnerToken } from "@/lib/chat-auth";
+import { useWallet } from "@/lib/wallet";
+import { PETS } from "@/lib/guest-sign";
 
 type Msg = { from: "pet" | "you"; text: string; cost?: string };
 
@@ -22,6 +25,50 @@ export function PetHome({ pet: initial, history = [], lastReceipt = null }: { pe
   const [busy, setBusy] = useState(false);
   const [receipt, setReceipt] = useState<Receipt | null>(lastReceipt);
   const [showProof, setShowProof] = useState(false);
+  // who is talking: the owner (guest key or wallet), a paying visitor, or nobody yet
+  const wallet = useWallet();
+  const [access, setAccess] = useState<{ token: string; kind: "owner" | "paid"; left?: number } | null>(null);
+  const [accessBusy, setAccessBusy] = useState(false);
+  useEffect(() => {
+    const t = cachedToken(initial.id);
+    if (t) {
+      setAccess({ token: t.token, kind: t.kind });
+      return;
+    }
+    guestOwnerToken(initial.id).then((tok) => tok && setAccess({ token: tok, kind: "owner" })).catch(() => undefined);
+  }, [initial.id]);
+  const isWalletOwner = !!wallet.account && wallet.account === initial.owner;
+
+  const signInWithWallet = async () => {
+    setAccessBusy(true);
+    setError(null);
+    try {
+      const tok = await walletOwnerToken(initial.id, wallet.signMessage);
+      setAccess({ token: tok, kind: "owner" });
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Could not sign in");
+    } finally {
+      setAccessBusy(false);
+    }
+  };
+
+  const payToTalk = async (near: number) => {
+    setAccessBusy(true);
+    setError(null);
+    try {
+      const yocto = (BigInt(Math.round(near * 1e6)) * 10n ** 18n).toString();
+      const outcome = (await wallet.call(PETS, "feed", { pet_id: initial.id }, yocto, "30000000000000")) as { transaction?: { hash?: string } } | undefined;
+      const hash = outcome?.transaction?.hash;
+      if (!hash) throw new Error("The wallet did not return a transaction hash");
+      const { token, messages } = await paidToken(initial.id, hash);
+      setAccess({ token, kind: "paid", left: messages });
+      setBalance((b) => b + near * 0.98 * (Number(document.documentElement.dataset.nearUsd) || 5));
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "The payment did not go through");
+    } finally {
+      setAccessBusy(false);
+    }
+  };
   const [error, setError] = useState<string | null>(null);
   const [feeding, setFeeding] = useState(false);
   const router = useRouter();
@@ -39,9 +86,14 @@ export function PetHome({ pet: initial, history = [], lastReceipt = null }: { pe
     setMsgs((m) => [...m, { from: "you", text }]);
     setBusy(true);
     try {
-      const r = await fetch("/api/chat", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ petId: pet.id, text }) });
+      const r = await fetch("/api/chat", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ petId: pet.id, text, token: access?.token }) });
       const d = await r.json();
+      if (r.status === 403) {
+        forgetToken(pet.id);
+        setAccess(null);
+      }
       if (!r.ok) throw new Error(d.error ?? "Something went wrong");
+      if (typeof d.messagesLeft === "number" && d.messagesLeft >= 0) setAccess((a) => (a ? { ...a, left: d.messagesLeft } : a));
       setMsgs((m) => [...m, { from: "pet", text: d.reply, cost: `-$${COST_USD.toFixed(3)}` }]);
       setBalance(yoctoToUsdClient(d.pet.balance));
       setReceipt({ model: d.model, chatId: d.chatId, tokens: d.tokens, ...(d.signature ?? {}) });
@@ -90,8 +142,38 @@ export function PetHome({ pet: initial, history = [], lastReceipt = null }: { pe
         <div className="card" style={{ padding: 0, display: "flex", flexDirection: "column", minHeight: 640 }}>
           <div className="row" style={{ justifyContent: "space-between", padding: "16px 24px", borderBottom: "1px solid var(--cream-200)" }}>
             <span className="title">Chat</span>
-            <span className="small muted">Each reply costs {pet.name} about $0.004 of its own kibble</span>
+            <span className="small muted">
+              {access?.kind === "paid" ? `${access.left ?? "?"} paid messages left` : access ? `Each reply costs ${pet.name} about $0.004 of its own kibble` : `Owned by ${pet.owner}`}
+            </span>
           </div>
+          {!access && (
+            <div style={{ padding: "12px 24px 0" }}>
+              <div className="stack" style={{ gap: 10, background: "var(--cream-000)", borderRadius: "var(--radius-md)", padding: "14px 16px" }}>
+                {isWalletOwner ? (
+                  <>
+                    <span className="body">This is your pet. Sign a message with your wallet to prove it, no transaction.</span>
+                    <div className="row"><Button size="sm" onClick={signInWithWallet} disabled={accessBusy}>{accessBusy ? "Waiting for the wallet" : `Sign in as ${wallet.account}`}</Button></div>
+                  </>
+                ) : wallet.account ? (
+                  <>
+                    <span className="body">{pet.name} belongs to {pet.owner}. Visitors can talk to it by paying it: 0.001 NEAR per message goes straight into its bowl.</span>
+                    <div className="row" style={{ gap: 8 }}>
+                      <Button size="sm" onClick={() => payToTalk(0.01)} disabled={accessBusy}>{accessBusy ? "Confirm in your wallet" : "10 messages for 0.01 NEAR"}</Button>
+                      <Button size="sm" variant="secondary" onClick={() => payToTalk(0.05)} disabled={accessBusy}>50 for 0.05 NEAR</Button>
+                    </div>
+                  </>
+                ) : (
+                  <>
+                    <span className="body">{pet.name} belongs to {pet.owner}. Owners sign in with their wallet; visitors can pay {pet.name} to talk, 0.001 NEAR a message.</span>
+                    <div className="row" style={{ gap: 8 }}>
+                      <Button size="sm" onClick={() => wallet.connect().catch((e: unknown) => setError(e instanceof Error ? e.message : "Could not connect"))}>Connect a wallet</Button>
+                      <Button size="sm" variant="secondary" href="/adopt">Adopt your own</Button>
+                    </div>
+                  </>
+                )}
+              </div>
+            </div>
+          )}
           {mood === "hungry" && <div style={{ padding: "12px 24px 0" }}><Strip tone="warn">{pet.name} is hungry. Feed {pet.name} to keep chatting.</Strip></div>}
           {mood === "asleep" && <div style={{ padding: "12px 24px 0" }}><Strip tone="warn">{pet.name} is asleep. Feed {pet.name} to wake it.</Strip></div>}
           <div className="stack" style={{ padding: 24, flex: 1, gap: 12 }}>
@@ -118,8 +200,8 @@ export function PetHome({ pet: initial, history = [], lastReceipt = null }: { pe
           </div>
           <form className="row" style={{ padding: "16px 24px", borderTop: "1px solid var(--cream-200)" }} onSubmit={(e) => { e.preventDefault(); send(); }}>
             <label htmlFor="say" style={{ position: "absolute", left: -9999 }}>Message {pet.name}</label>
-            <input className="input" id="say" placeholder={mood === "asleep" ? `${pet.name} is asleep` : `Say something to ${pet.name}`} value={draft} onChange={(e) => setDraft(e.target.value)} disabled={mood === "asleep"} style={{ flex: 1, minWidth: 0 }} />
-            <Button type="submit" disabled={mood === "asleep" || busy}>{busy ? "Thinking" : "Send"}</Button>
+            <input className="input" id="say" placeholder={mood === "asleep" ? `${pet.name} is asleep` : access ? `Say something to ${pet.name}` : `Sign in or pay to talk to ${pet.name}`} value={draft} onChange={(e) => setDraft(e.target.value)} disabled={mood === "asleep" || !access} style={{ flex: 1, minWidth: 0 }} />
+            <Button type="submit" disabled={mood === "asleep" || busy || !access}>{busy ? "Thinking" : "Send"}</Button>
           </form>
         </div>
       </div>

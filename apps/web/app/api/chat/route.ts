@@ -1,11 +1,13 @@
 import { NextResponse } from "next/server";
 import { think } from "@/lib/brain";
+import { spendMessage } from "@/lib/auth";
 
 export const runtime = "nodejs";
 
-/** POST { petId, text } → the pet's reply, the on-chain charge, and the TEE receipt. */
+/** POST { petId, text, token } → the pet's reply, the on-chain charge, and the TEE receipt.
+    The token is a chat session: the owner's, or a visitor's paid one (see /api/chat/session). */
 export async function POST(req: Request) {
-  let body: { petId?: string; text?: string };
+  let body: { petId?: string; text?: string; token?: string };
   try {
     body = await req.json();
   } catch {
@@ -15,11 +17,12 @@ export async function POST(req: Request) {
   const text = String(body.text ?? "").trim().slice(0, 600);
   if (!petId || !text) return NextResponse.json({ error: "petId and text are required" }, { status: 400 });
   try {
+    const { left } = await spendMessage(petId, body.token);
     const result = await think(petId, text);
-    return NextResponse.json(result);
+    return NextResponse.json({ ...result, messagesLeft: left });
   } catch (e) {
     const message = e instanceof Error ? e.message : "Something went wrong";
-    const status = /asleep|No such pet|Daily cap/.test(message) ? 409 : 500;
+    const status = /permission|used up/.test(message) ? 403 : /asleep|No such pet|Daily cap/.test(message) ? 409 : 500;
     return NextResponse.json({ error: message }, { status });
   }
 }
