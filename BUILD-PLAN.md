@@ -52,10 +52,10 @@ Each day ends with something runnable. P0 features only until day 10.
 | 4 | ~~Tue 4 Nov~~ done 21 Oct | Web app: sign-in, mint (sponsored), pet home with chat and food bar | done on mainnet: guest adoption creates `<nick>.players.kibble.near` with two restricted keys and mints a sponsored pet; pet home chats for real |
 | 5 | Wed 5 Nov | Memory and mood, personalities, avatar SVGs, sleep/wake UI | Pet remembers your name across sessions; sleeps and wakes |
 | 6 | ~~Thu 6 Nov~~ done 21 Oct | Feeding: wallet feed + Intents 1-Click flow + public pet page | done: wallet tab (HOT Connect) and any-chain tab (1-Click quote, deposit address, QR, status polling); pets contract registered with wrap.near. A real cross-chain settlement is still to be exercised with a small USDC deposit |
-| 7 | ~~Fri 7 Nov~~ contract done 21 Oct | `arena` contract: duels escrow + brain duel runner | contract: 15 unit tests; the brain duel runner and testnet run are still due in the window |
-| 8 | Sat 8 Nov | Duel UI, referee pet, leaderboard views | Judge can run a duel from the browser end to end |
-| 9 | Sun 9 Nov | Jobs: contract escrow, three job types, brain job runner, UI | Post → apply → deliver → accept → pet paid, rated |
-| 10 | Mon 10 Nov | Marketplace: list, buy (NEAR + Intents), gift; memory transfers | Second account buys a pet and sees its memory |
+| 7 | ~~Fri 7 Nov~~ done 21 Oct | `arena` contract: duels escrow + brain duel runner | done on mainnet: duels #1 and #2 settled (both draws); joint-promise bug fixed and contract redeployed |
+| 8 | ~~Sat 8 Nov~~ done 21 Oct | Duel UI, referee pet, leaderboard views | done: Pickle challenged Judge (pet #3, house pet owned by players.kibble.near, auto-accepts) from the browser with its restricted key; leaderboard reads live |
+| 9 | ~~Sun 9 Nov~~ done 21 Oct | Jobs: contract escrow, three job types, brain job runner, UI | done on mainnet: job #1 posted by kibble.near → Pickle applied from the browser → assigned → delivered from a TEE → accepted 5★; Pickle earned 0.0475 NEAR |
+| 10 | ~~Mon 10 Nov~~ done 21 Oct (NEAR only) | Marketplace: list, buy (NEAR + Intents), gift; memory transfers | done: Pudding (#4) listed by kibble.near via `nft_approve`, bought by players.kibble.near for 0.2 NEAR; arena holds 3% fee. Intents buy and gift still open |
 | 11 | Tue 11 Nov | Progression (P1): level tiers, daily caps by level, evolution stub | Level-up changes model tier and cap visibly |
 | 12 | Wed 12 Nov | Polish, Playwright judge path, `fast_forward` demo tool, seed demo pets ("Judge") | Full judge path passes on a clean testnet deploy |
 | 13 | Thu 13 Nov | README with "do X, see Y", architecture diagram, demo video recorded | A fresh reader can run everything in 5 minutes |

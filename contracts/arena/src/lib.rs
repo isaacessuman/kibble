@@ -27,6 +27,19 @@ enum StorageKey {
     Duels,
     Jobs,
     Listings,
+    ListingsV2,
+}
+
+/// State layout before listings became iterable (v1, no listings were ever made).
+#[near(serializers = [borsh])]
+pub struct ContractV1 {
+    config: Config,
+    duels: IterableMap<DuelId, Duel>,
+    jobs: IterableMap<JobId, Job>,
+    listings: LookupMap<PetId, Listing>,
+    next_duel: DuelId,
+    next_job: JobId,
+    fees: u128,
 }
 
 // ----------------------------------------------------------------- pets contract
@@ -160,7 +173,7 @@ pub struct Contract {
     config: Config,
     duels: IterableMap<DuelId, Duel>,
     jobs: IterableMap<JobId, Job>,
-    listings: LookupMap<PetId, Listing>,
+    listings: IterableMap<PetId, Listing>,
     next_duel: DuelId,
     next_job: JobId,
     /// Fees kept by the arena, in yoctoNEAR, withdrawable by the admin.
@@ -176,10 +189,26 @@ impl Contract {
             config,
             duels: IterableMap::new(StorageKey::Duels),
             jobs: IterableMap::new(StorageKey::Jobs),
-            listings: LookupMap::new(StorageKey::Listings),
+            listings: IterableMap::new(StorageKey::Listings),
             next_duel: 1,
             next_job: 1,
             fees: 0,
+        }
+    }
+
+    /// One-time upgrade from v1: the listings map becomes iterable so the market can list them.
+    #[private]
+    #[init(ignore_state)]
+    pub fn migrate() -> Self {
+        let old: ContractV1 = env::state_read().expect("No v1 state");
+        Self {
+            config: old.config,
+            duels: old.duels,
+            jobs: old.jobs,
+            listings: IterableMap::new(StorageKey::ListingsV2),
+            next_duel: old.next_duel,
+            next_job: old.next_job,
+            fees: old.fees,
         }
     }
 
@@ -292,7 +321,7 @@ impl Contract {
             Winner::B => (b, a),
             Winner::Draw => {
                 let p = self.pets().unlock(a, U128(stake)).and(self.pets().unlock(b, U128(stake)));
-                return PromiseOrValue::Promise(p);
+                return PromiseOrValue::Promise(self.done(p));
             }
         };
         // Winner: own stake back; loser's stake minus the fee; fee to the referee.
@@ -306,7 +335,7 @@ impl Contract {
             ))
             .and(self.pets().pay_from_locked(lose.clone(), U128(fee_each), referee_target))
             .and(self.pets().record(lose, "duel_loss".into(), None));
-        PromiseOrValue::Promise(p)
+        PromiseOrValue::Promise(self.done(p))
     }
 
     pub fn get_duel(&self, duel_id: DuelId) -> Option<Duel> {
@@ -419,10 +448,12 @@ impl Contract {
         let fee = job.bounty.0 * self.config.job_fee_bps as u128 / BPS;
         let pay = job.bounty.0 - fee;
         self.fees += fee;
-        self.pets()
+        let p = self
+            .pets()
             .with_attached_deposit(NearToken::from_yoctonear(pay))
             .credit(pet.clone(), format!("job:{}", job_id))
-            .and(self.pets().record(pet, "job_rated".into(), Some(rating)))
+            .and(self.pets().record(pet, "job_rated".into(), Some(rating)));
+        self.done(p)
     }
 
     /// Poster rejects. The first rejection asks for one revision; the second refunds.
@@ -532,13 +563,17 @@ impl Contract {
         log!("sold {} to {} for {}", pet_id, buyer, price.0);
         let mut p = Promise::new(seller).transfer(NearToken::from_yoctonear(price.0 - fee));
         if paid.0 > price.0 {
-            p = p.and(Promise::new(buyer).transfer(NearToken::from_yoctonear(paid.0 - price.0)));
+            p = self.done(p.and(Promise::new(buyer).transfer(NearToken::from_yoctonear(paid.0 - price.0))));
         }
         p
     }
 
     pub fn get_listing(&self, pet_id: PetId) -> Option<Listing> {
         self.listings.get(&pet_id).cloned()
+    }
+
+    pub fn listings(&self, limit: Option<u32>) -> Vec<Listing> {
+        self.listings.iter().map(|(_, l)| l.clone()).take(limit.unwrap_or(40) as usize).collect()
     }
 
     // =================================================================== admin
@@ -562,6 +597,14 @@ impl Contract {
     pub fn get_config(&self) -> Config {
         self.config.clone()
     }
+
+    /// NEAR forbids returning a joint (`.and`) promise; a trailing callback makes it returnable.
+    fn done(&self, p: Promise) -> Promise {
+        p.then(Self::ext(env::current_account_id()).with_static_gas(GAS_CALLBACK).on_done())
+    }
+
+    #[private]
+    pub fn on_done(&mut self) {}
 
     fn pets(&self) -> ext_pets::PetsExt {
         ext_pets::ext(self.config.pets.clone()).with_static_gas(GAS_PETS_CALL)

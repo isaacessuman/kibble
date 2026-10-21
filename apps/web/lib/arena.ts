@@ -1,0 +1,205 @@
+import "server-only";
+import { createHash } from "node:crypto";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import OpenAI from "openai";
+import { InMemoryKeyStore, Near } from "near-kit";
+import riddles from "@content/riddles.json";
+import personalities from "@content/personalities.json";
+import { ARENA, NETWORK, PETS, brainForArena, getPetView, near, type PetView } from "./near";
+import { modelFor } from "./brain";
+
+/* The arena runner. The brain settles duels and delivers jobs; it holds a key that can only
+   call settle_duel and deliver on the arena contract. Transcripts live off-chain with their
+   hashes on-chain. */
+
+export type Duel = {
+  id: number; pet_a: string; pet_b: string; owner_a: string; owner_b: string | null; stake: string;
+  status: "open" | "accepted" | "settled" | "cancelled"; created_at: number; riddle_hash: string | null;
+  referee: string | null; winner: "a" | "b" | "draw" | null; reason: string | null;
+};
+export type Job = {
+  id: number; poster: string; kind: string; brief_hash: string; bounty: string;
+  status: "open" | "assigned" | "delivered" | "accepted" | "refunded"; applicants: string[]; assigned: string | null;
+  output_hash: string | null; revisions: number; rating: number | null; created_at: number;
+};
+export type Listing = { pet_id: string; seller: string; price: string; approval_id: number; listed_at: number };
+
+const DIR = process.env.KIBBLE_DATA_DIR ?? join(process.cwd(), ".kibble-data");
+function readJson<T>(name: string): T | null {
+  const f = join(DIR, name);
+  return existsSync(f) ? (JSON.parse(readFileSync(f, "utf8")) as T) : null;
+}
+function writeJson(name: string, data: unknown) {
+  mkdirSync(DIR, { recursive: true });
+  writeFileSync(join(DIR, name), JSON.stringify(data, null, 2));
+}
+const sha = (s: string) => createHash("sha256").update(s).digest("hex");
+
+// ------------------------------------------------------------------ views
+
+export const getDuel = (id: number) => near().view(ARENA, "get_duel", { duel_id: id }) as Promise<Duel | null>;
+export const openDuels = () => near().view(ARENA, "open_duels", { limit: 20 }) as Promise<Duel[]>;
+export const duelsForPet = (petId: string) => near().view(ARENA, "duels_for_pet", { pet_id: petId, limit: 10 }) as Promise<Duel[]>;
+export const getJob = (id: number) => near().view(ARENA, "get_job", { job_id: id }) as Promise<Job | null>;
+export const jobsByStatus = (status: Job["status"]) => near().view(ARENA, "jobs_by_status", { status, limit: 20 }) as Promise<Job[]>;
+export const listings = () => near().view(ARENA, "listings", { limit: 40 }) as Promise<Listing[]>;
+export const getListing = (petId: string) => near().view(ARENA, "get_listing", { pet_id: petId }) as Promise<Listing | null>;
+export const isOwner = (petId: string, accountId: string) => near().view(PETS, "is_owner", { pet_id: petId, account_id: accountId }) as Promise<boolean>;
+
+// ------------------------------------------------------------------ duels
+
+export type DuelTranscript = {
+  duelId: number; riddle: { id: string; text: string; answer: string; hint: string };
+  answers: { a: string; b: string }; referee: { pet: string | null; model: string; winner: "a" | "b" | "draw"; reason: string };
+  pets: { a: PetView; b: PetView }; settledAt: number; tx?: string;
+};
+
+export const readDuelTranscript = (id: number) => readJson<DuelTranscript>(`duel-${id}.json`);
+
+let aiClient: OpenAI | undefined;
+function ai() {
+  if (!process.env.NEAR_AI_API_KEY) throw new Error("NEAR_AI_API_KEY is not set");
+  if (!aiClient) aiClient = new OpenAI({ apiKey: process.env.NEAR_AI_API_KEY, baseURL: process.env.NEAR_AI_BASE_URL ?? "https://cloud-api.near.ai/v1" });
+  return aiClient;
+}
+
+async function petAnswer(pet: PetView, riddleText: string): Promise<string> {
+  const p = personalities.personalities.find((x) => x.id === pet.personality_id) ?? personalities.personalities[0];
+  const r = await ai().chat.completions.create({
+    model: modelFor(pet.level),
+    messages: [
+      { role: "system", content: `You are ${pet.name}, a ${pet.species} pet in a riddle duel. Personality: ${p.name}. ${p.prompt} ${p.duel_style} Answer the riddle in character in one or two short sentences, and name your answer clearly. No emoji.` },
+      { role: "user", content: `The riddle: ${riddleText}` },
+    ],
+    max_tokens: 90,
+    temperature: 0.8,
+    ...({ chat_template_kwargs: { enable_thinking: false } } as object),
+  });
+  return (r.choices[0]?.message?.content?.trim() || "...").replace(/\*\*/g, "");
+}
+
+async function refereeVerdict(riddle: { text: string; answer: string; accepted: string[] }, a: string, b: string) {
+  const model = "z-ai/glm-5.3-flash";
+  const r = await ai().chat.completions.create({
+    model,
+    messages: [
+      { role: "system", content: riddles.referee_prompt },
+      { role: "user", content: JSON.stringify({ riddle: riddle.text, answer: riddle.answer, accepted: riddle.accepted, reply_A: a, reply_B: b }) },
+    ],
+    max_tokens: 120,
+    temperature: 0,
+    ...({ chat_template_kwargs: { enable_thinking: false }, response_format: { type: "json_object" } } as object),
+  });
+  const text = r.choices[0]?.message?.content ?? "{}";
+  let parsed: { winner?: string; reason?: string } = {};
+  try {
+    parsed = JSON.parse(text.slice(text.indexOf("{"), text.lastIndexOf("}") + 1));
+  } catch {
+    parsed = {};
+  }
+  const w = String(parsed.winner ?? "draw").toLowerCase();
+  const winner: "a" | "b" | "draw" = w === "a" ? "a" : w === "b" ? "b" : "draw";
+  return { model, winner, reason: parsed.reason ?? "The referee could not decide." };
+}
+
+/** Run an accepted duel: both pets answer, the referee judges, the brain settles on-chain. */
+export async function runDuel(duelId: number): Promise<DuelTranscript> {
+  const existing = readDuelTranscript(duelId);
+  if (existing) return existing;
+  const duel = await getDuel(duelId);
+  if (!duel) throw new Error("No such duel");
+  if (duel.status !== "accepted") throw new Error(`Duel is ${duel.status}, not accepted`);
+  const [a, b] = await Promise.all([getPetView(duel.pet_a), getPetView(duel.pet_b)]);
+  if (!a || !b) throw new Error("A pet in this duel no longer exists");
+
+  const level = Math.round((a.level + b.level) / 2);
+  const pool = riddles.riddles.filter((r) => r.difficulty === (level >= 10 ? 3 : level >= 4 ? 2 : 1));
+  const riddle = pool[Math.floor(Math.random() * pool.length)] ?? riddles.riddles[0];
+
+  const [ansA, ansB] = await Promise.all([petAnswer(a, riddle.text), petAnswer(b, riddle.text)]);
+  const verdict = await refereeVerdict(riddle, ansA, ansB);
+
+  const riddleHash = sha(`${riddle.id}:${ansA}:${ansB}`);
+  const winnerArg = verdict.winner === "a" ? "a" : verdict.winner === "b" ? "b" : "draw";
+  const outcome = await brainForArena().call<{ transaction?: { hash?: string } }>(
+    ARENA,
+    "settle_duel",
+    { duel_id: duelId, riddle_hash: riddleHash, referee: null, winner: winnerArg, reason: verdict.reason.slice(0, 200) },
+    { gas: "120 Tgas" },
+  );
+
+  const transcript: DuelTranscript = {
+    duelId,
+    riddle: { id: riddle.id, text: riddle.text, answer: riddle.answer, hint: riddle.hint },
+    answers: { a: ansA, b: ansB },
+    referee: { pet: null, model: verdict.model, winner: verdict.winner, reason: verdict.reason },
+    pets: { a, b },
+    settledAt: Date.now(),
+    tx: outcome?.transaction?.hash,
+  };
+  writeJson(`duel-${duelId}.json`, transcript);
+  return transcript;
+}
+
+/** Demo opponents owned by players.kibble.near accept any challenge automatically. */
+export async function autoAccept(duelId: number): Promise<boolean> {
+  const duel = await getDuel(duelId);
+  if (!duel || duel.status !== "open") return false;
+  const players = process.env.PLAYERS_ACCOUNT ?? "players.kibble.near";
+  if (!(await isOwner(duel.pet_b, players))) return false;
+  const key = process.env.PLAYERS_PRIVATE_KEY;
+  if (!key) return false;
+  const signer = new Near({ network: NETWORK, keyStore: new InMemoryKeyStore({ [players]: key }), defaultSignerId: players });
+  await signer.call(ARENA, "accept_duel", { duel_id: duelId }, { gas: "60 Tgas" });
+  return true;
+}
+
+// ------------------------------------------------------------------- jobs
+
+export type JobText = { jobId?: number; brief: string; briefHash: string; kind: string; output?: string; outputHash?: string; pet?: string };
+
+export function storeBrief(kind: string, brief: string): JobText {
+  const briefHash = sha(brief);
+  const rec: JobText = { brief, briefHash, kind };
+  writeJson(`job-brief-${briefHash}.json`, rec);
+  return rec;
+}
+export const readBrief = (briefHash: string) => readJson<JobText>(`job-brief-${briefHash}.json`);
+export const readJobText = (jobId: number) => readJson<JobText>(`job-${jobId}.json`);
+
+const JOB_INSTRUCTIONS: Record<string, string> = {
+  naming: "Give three name options, the best first, each with a few words on why. Keep it under 80 words.",
+  summary: "Summarize the text in five short sentences a busy person can read in twenty seconds.",
+  writing: "Write the piece requested, under 120 words, warm and specific.",
+};
+
+/** The assigned pet does the job; the brain stores the output and delivers its hash on-chain. */
+export async function deliverJob(jobId: number): Promise<JobText> {
+  const existing = readJobText(jobId);
+  if (existing?.output) return existing;
+  const job = await getJob(jobId);
+  if (!job) throw new Error("No such job");
+  if (job.status !== "assigned" || !job.assigned) throw new Error(`Job is ${job.status}, not assigned`);
+  const brief = readBrief(job.brief_hash);
+  if (!brief) throw new Error("The brief for this job is not on this server");
+  const pet = await getPetView(job.assigned);
+  if (!pet) throw new Error("The assigned pet no longer exists");
+  const p = personalities.personalities.find((x) => x.id === pet.personality_id) ?? personalities.personalities[0];
+  const r = await ai().chat.completions.create({
+    model: modelFor(pet.level),
+    messages: [
+      { role: "system", content: `You are ${pet.name}, a ${pet.species} pet doing a paid job for a stranger. Personality: ${p.name}. ${p.prompt} Stay in character but do the work well. ${JOB_INSTRUCTIONS[job.kind] ?? ""} No emoji.` },
+      { role: "user", content: brief.brief },
+    ],
+    max_tokens: 260,
+    temperature: 0.8,
+    ...({ chat_template_kwargs: { enable_thinking: false } } as object),
+  });
+  const output = r.choices[0]?.message?.content?.trim() || "...";
+  const outputHash = sha(output);
+  await brainForArena().call(ARENA, "deliver", { job_id: jobId, output_hash: outputHash }, { gas: "30 Tgas" });
+  const rec: JobText = { ...brief, jobId, output, outputHash, pet: pet.name };
+  writeJson(`job-${jobId}.json`, rec);
+  return rec;
+}

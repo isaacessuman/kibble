@@ -1,0 +1,166 @@
+"use client";
+
+import { useEffect, useState } from "react";
+import { useRouter } from "next/navigation";
+import { Badge, Button, KibbleBar, PetSprite, Strip } from "@/components/kibble";
+import { money, renderFor, type Pet } from "@/lib/pets";
+import { ARENA, PETS } from "@/lib/guest-sign";
+import { nearToYocto, useWallet } from "@/lib/wallet";
+import type { Listing } from "@/lib/arena";
+
+export type ListedPet = { listing: Listing; pet: Pet };
+const NEAR_USD = 5;
+const yoctoToNear = (y: string) => Number(BigInt(y) / 1_000_000_000_000_000_000n) / 1_000_000;
+type Msg = { tone: "warn" | "money" | "chain"; text: string };
+
+export function MarketClient({ listed, pets }: { listed: ListedPet[]; pets: Pet[] }) {
+  const router = useRouter();
+  const wallet = useWallet();
+  const [msg, setMsg] = useState<Msg | null>(null);
+  const [busy, setBusy] = useState<string | null>(null);
+  const [selling, setSelling] = useState(false);
+  const [sellId, setSellId] = useState("");
+  const [price, setPrice] = useState("0.5");
+  const [owned, setOwned] = useState<Pet[]>([]);
+
+  useEffect(() => {
+    if (!wallet.account) return setOwned([]);
+    fetch(`/api/pets/of?account=${encodeURIComponent(wallet.account)}`, { cache: "no-store" })
+      .then((r) => r.json())
+      .then((d: { pets?: Pet[] }) => setOwned(d.pets ?? []))
+      .catch(() => setOwned([]));
+  }, [wallet.account]);
+
+  const fail = (e: unknown, fallback: string) => {
+    setMsg({ tone: "warn", text: e instanceof Error ? e.message : fallback });
+    setBusy(null);
+  };
+  const done = (text: string) => {
+    setMsg({ tone: "money", text });
+    setBusy(null);
+    setTimeout(() => router.refresh(), 1500);
+  };
+
+  const buy = async ({ listing, pet }: ListedPet) => {
+    setBusy(`buy-${pet.id}`);
+    setMsg({ tone: "chain", text: `Confirm ${yoctoToNear(listing.price)} NEAR in your wallet. ${pet.name} comes with its kibble and memory.` });
+    try {
+      await wallet.call(ARENA, "buy", { pet_id: pet.id }, listing.price, "120000000000000");
+      done(`${pet.name} is yours. Its memory, record and ${money(pet.balanceUsd)} of kibble came along.`);
+    } catch (e) {
+      fail(e, "The purchase did not go through");
+    }
+  };
+
+  const list = async () => {
+    const pet = owned.find((p) => p.id === sellId);
+    if (!pet) return;
+    setBusy("list");
+    setMsg({ tone: "chain", text: "Confirm in your wallet. The arena gets permission to transfer the pet only when someone pays." });
+    try {
+      await wallet.call(PETS, "nft_approve", { token_id: pet.id, account_id: ARENA, msg: JSON.stringify({ price: nearToYocto(Number(price)) }) }, nearToYocto(0.001), "80000000000000");
+      setSelling(false);
+      done(`${pet.name} is listed for ${price} NEAR.`);
+    } catch (e) {
+      fail(e, "Could not list the pet");
+    }
+  };
+
+  const unlist = async (pet: Pet) => {
+    setBusy(`unlist-${pet.id}`);
+    setMsg({ tone: "chain", text: "Confirm in your wallet" });
+    try {
+      await wallet.call(ARENA, "unlist", { pet_id: pet.id });
+      done(`${pet.name} is off the market.`);
+    } catch (e) {
+      fail(e, "Could not unlist");
+    }
+  };
+
+  const sellable = owned.filter((p) => !listed.some((l) => l.pet.id === p.id));
+
+  return (
+    <>
+      <section className="wrap row" style={{ justifyContent: "space-between", alignItems: "end", paddingTop: 40, paddingBottom: 24 }}>
+        <div className="stack" style={{ gap: 8 }}>
+          <span className="label" style={{ color: "var(--kibble-deep)" }}>Market</span>
+          <h1 className="display-lg">Pets looking for a new home</h1>
+          <p className="body muted" style={{ maxWidth: "60ch" }}>A pet is never worth less than the kibble in its belly. Everything comes with it: its money, its memory, its traits and its record.</p>
+        </div>
+        {wallet.account ? (
+          <Button variant="secondary" onClick={() => setSelling((s) => !s)}>{selling ? "Close" : "List one of my pets"}</Button>
+        ) : (
+          <Button variant="secondary" onClick={() => wallet.connect().catch((e) => fail(e, "Could not connect"))}>Connect a wallet</Button>
+        )}
+      </section>
+
+      {msg && <section className="wrap" style={{ paddingBottom: 16 }}><Strip tone={msg.tone} busy={busy !== null && msg.tone === "chain"}>{msg.text}</Strip></section>}
+
+      {selling && wallet.account && (
+        <section className="wrap" style={{ paddingBottom: 24 }}>
+          <div className="card stack" style={{ gap: 16 }}>
+            <span className="display-md">Sell with its story</span>
+            {sellable.length === 0 ? (
+              <span className="body muted">{wallet.account} owns no unlisted pets. Pets adopted as a guest live in a guest account; they can be sold once moved to a wallet.</span>
+            ) : (
+              <>
+                <div className="row" style={{ gap: 8 }}>
+                  {sellable.map((p) => <button key={p.id} type="button" className={`chip ${sellId === p.id ? "chip--on" : ""}`} onClick={() => setSellId(p.id)}>{p.name} · L{p.level} · {money(p.balanceUsd)} kibble</button>)}
+                </div>
+                <div className="row" style={{ gap: 12, alignItems: "end" }}>
+                  <div className="stack" style={{ gap: 6 }}>
+                    <label className="small" htmlFor="price">Price in NEAR</label>
+                    <input className="input" id="price" value={price} onChange={(e) => setPrice(e.target.value)} inputMode="decimal" style={{ width: 140 }} />
+                  </div>
+                  <Button onClick={list} disabled={!sellId || !(Number(price) > 0) || busy !== null}>{busy === "list" ? "Listing" : `List for ${price} NEAR`}</Button>
+                </div>
+                <span className="small muted">Memory, record and kibble travel with the pet. 3% of the price goes to the kibble jar.</span>
+              </>
+            )}
+          </div>
+        </section>
+      )}
+
+      <section className="wrap grid cols-4" style={{ paddingBottom: 72, gap: 20 }}>
+        {listed.length === 0 && (
+          <div className="card stack" style={{ gridColumn: "1 / -1" }}>
+            <span className="body muted">No pets for sale right now. Pets stay with their owner until someone lists one.</span>
+          </div>
+        )}
+        {listed.map((l) => {
+          const p = l.pet;
+          const near = yoctoToNear(l.listing.price);
+          const own = wallet.account === l.listing.seller;
+          return (
+            <div key={p.id} className="card stack" style={{ padding: 16, gap: 12 }}>
+              <PetSprite src={renderFor(p)} species={p.species} mood={p.mood} name={p.name} size="100%" />
+              <div className="row" style={{ justifyContent: "space-between", alignItems: "baseline" }}>
+                <span className="display-md">{p.name}</span><span className="label muted">{cap(p.species)}</span>
+              </div>
+              <KibbleBar filled={p.kibble} amount={money(p.balanceUsd)} name={p.name} />
+              <div className="row" style={{ gap: 6 }}>
+                {p.trait && <Badge tone="rare">{cap(p.trait)}</Badge>}
+                {p.mood === "hungry" && <Badge tone="warn" dot>Hungry</Badge>}
+                <Badge>Level {p.level}</Badge><Badge>{p.ageDays} days</Badge>
+              </div>
+              <div className="row" style={{ justifyContent: "space-between", alignItems: "baseline" }}>
+                <span className="num-lg">{near} NEAR</span>
+                <span className="small muted">≈ {money(near * NEAR_USD)} · incl. {money(p.balanceUsd)} kibble</span>
+              </div>
+              <span className="small muted">Sold by {l.listing.seller}</span>
+              {own ? (
+                <Button variant="ghost" onClick={() => unlist(p)} disabled={busy !== null}>Take off the market</Button>
+              ) : wallet.account ? (
+                <Button onClick={() => buy(l)} disabled={busy !== null}>{busy === `buy-${p.id}` ? "Buying" : `Adopt ${p.name}`}</Button>
+              ) : (
+                <Button variant="secondary" onClick={() => wallet.connect().catch((e) => fail(e, "Could not connect"))}>Connect to adopt</Button>
+              )}
+            </div>
+          );
+        })}
+      </section>
+    </>
+  );
+}
+
+const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
