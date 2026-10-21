@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { refreshNearPrice } from "@/lib/near";
 import "./tokens.css";
 import "./components.css";
 import "./globals.css";
@@ -8,9 +9,10 @@ export const metadata: Metadata = {
   description: "A digital pet that is alive because it pays its own bills. Built on NEAR.",
 };
 
-export default function RootLayout({ children }: { children: React.ReactNode }) {
+export default async function RootLayout({ children }: { children: React.ReactNode }) {
+  const nearUsd = await refreshNearPrice();
   return (
-    <html lang="en">
+    <html lang="en" data-near-usd={nearUsd.toFixed(4)}>
       <head>
         <link rel="preconnect" href="https://fonts.googleapis.com" />
         <link

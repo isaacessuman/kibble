@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Badge, Button, Strip } from "@/components/kibble";
-import { renderFor, type Pet } from "@/lib/pets";
+import { renderFor, yoctoToUsdClient, type Pet } from "@/lib/pets";
 import { loadSession, type GuestSession } from "@/lib/session";
 import { ARENA, guestNear } from "@/lib/guest-sign";
 import { nearToYocto, useWallet } from "@/lib/wallet";
@@ -13,7 +13,7 @@ export type JobCard = { job: Job; brief: string | null; output: string | null };
 
 const KIND_LABEL: Record<string, string> = { naming: "Naming", summary: "Summary", writing: "Writing" };
 const BOUNTIES = [0.05, 0.1, 0.25];
-const yoctoToUsd = (y: string) => (Number(BigInt(y) / 1_000_000_000_000_000_000n) / 1_000_000) * 5;
+const yoctoToUsd = (y: string) => yoctoToUsdClient(y);
 type Msg = { tone: "warn" | "money" | "chain"; text: string };
 
 export function JobsClient({ jobs, pets }: { jobs: JobCard[]; pets: Pet[] }) {

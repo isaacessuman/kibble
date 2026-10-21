@@ -1,9 +1,8 @@
 import "server-only";
 import { PETS, getLeaderboard, getPetView, near, yoctoToUsd, type PetView } from "./near";
-import { allPets as seedPets, moodFor, type Pet } from "./pets";
+import { moodFor, type Pet } from "./pets";
 
-/* Bridges the contract's PetView to the app's Pet shape. Live pets come from pets.kibble.near;
-   the seed pets fill the gaps on screens that need a crowd before launch. */
+/* Bridges the contract's PetView to the app's Pet shape. Every pet comes from pets.kibble.near. */
 
 export function fromView(v: PetView, owner = ""): Pet {
   const balanceUsd = yoctoToUsd(v.balance);
@@ -43,15 +42,11 @@ export async function livePet(id: string): Promise<Pet | null> {
   }
 }
 
-/** Live pets first, then seed pets to fill the room. */
+/** Every live pet, ranked by the contract. */
 export async function livePets(kind = "oldest"): Promise<Pet[]> {
-  let live: Pet[] = [];
   try {
-    live = (await getLeaderboard(kind, 50)).map((v) => fromView(v));
+    return (await getLeaderboard(kind, 50)).map((v) => fromView(v));
   } catch {
-    live = [];
+    return [];
   }
-  const liveIds = new Set(live.map((p) => p.id));
-  const fill = seedPets().filter((p) => !liveIds.has(p.id)).map((p) => ({ ...p, id: `seed-${p.id}` }));
-  return [...live, ...fill];
 }

@@ -67,18 +67,37 @@ export type PetView = {
 };
 
 export async function getPetView(id: string): Promise<PetView | null> {
+  await refreshNearPrice();
   return (await near().view(PETS, "get_pet", { pet_id: id })) as PetView | null;
 }
 
 export async function getLeaderboard(kind: string, limit = 20): Promise<PetView[]> {
+  await refreshNearPrice();
   return (await near().view(PETS, "leaderboard", { kind, limit })) as PetView[];
 }
 
 export async function getPetsOf(accountId: string): Promise<PetView[]> {
+  await refreshNearPrice();
   return (await near().view(PETS, "pets_of", { account_id: accountId })) as PetView[];
 }
 
 export const YOCTO = 1_000_000_000_000_000_000_000_000n;
-/** Display rate only. The game thinks in NEAR; dollars are for people. */
-export const NEAR_USD = Number(process.env.NEAR_USD ?? 5);
-export const yoctoToUsd = (y: string) => (Number(BigInt(y) / 1_000_000_000_000_000_000n) / 1_000_000) * NEAR_USD;
+/* The game thinks in NEAR; dollars are for people. The rate comes from the 1-Click token list
+   (wrap.near's USD price), cached for ten minutes, with a fallback so pages never break. */
+let nearUsd = Number(process.env.NEAR_USD ?? 5);
+let priceAt = 0;
+export async function refreshNearPrice(): Promise<number> {
+  if (Date.now() - priceAt < 10 * 60 * 1000) return nearUsd;
+  try {
+    const r = await fetch("https://1click.chaindefuser.com/v0/tokens", { next: { revalidate: 600 } });
+    const tokens = (await r.json()) as Array<{ assetId: string; price?: number }>;
+    const w = tokens.find((t) => t.assetId === "nep141:wrap.near");
+    if (w?.price && w.price > 0) nearUsd = w.price;
+    priceAt = Date.now();
+  } catch {
+    /* keep the last known rate */
+  }
+  return nearUsd;
+}
+export const NEAR_USD = () => nearUsd;
+export const yoctoToUsd = (y: string) => (Number(BigInt(y) / 1_000_000_000_000_000_000n) / 1_000_000) * nearUsd;

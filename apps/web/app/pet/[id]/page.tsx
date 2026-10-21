@@ -1,6 +1,6 @@
 import { notFound } from "next/navigation";
 import { Badge, Nav, StatTile } from "@/components/kibble";
-import { getPet, money } from "@/lib/pets";
+import { money } from "@/lib/pets";
 import { livePet } from "@/lib/live";
 import { PetHome } from "./pet-home";
 import { Diary } from "./diary";
@@ -8,26 +8,23 @@ import { loadMemory } from "@/lib/store";
 
 export default async function PetPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
-  const livePetOrNull = id.startsWith("seed-") ? null : await livePet(id);
-  const pet = livePetOrNull ?? getPet(id.replace(/^seed-/, ""));
+  const pet = await livePet(id);
   if (!pet) notFound();
-  const live = livePetOrNull !== null;
+  const live = true;
   // the pet remembers the conversation; show the recent part so coming back feels like coming back
-  const memory = live ? await loadMemory(pet.id) : null;
+  const memory = await loadMemory(pet.id);
   const lastReply = memory?.messages.slice().reverse().find((m) => m.role === "assistant" && m.chatId);
   const lastReceipt = lastReply?.chatId
     ? { model: lastReply.model ?? "Qwen/Qwen3.8-27B", chatId: lastReply.chatId, signing_address: lastReply.signing_address, signature: lastReply.signature, kind: lastReply.kind, tokens: lastReply.tokens ?? { prompt: 0, completion: 0 } }
     : null;
-  const history = memory
-    ? memory.messages
+  const history = memory.messages
         .slice(-12)
         .filter((m) => !m.content.startsWith("[asleep]"))
-        .map((m) => ({ from: m.role === "user" ? ("you" as const) : ("pet" as const), text: m.content, cost: m.role === "assistant" ? "-$0.004" : undefined }))
-    : [];
+        .map((m) => ({ from: m.role === "user" ? ("you" as const) : ("pet" as const), text: m.content, cost: m.role === "assistant" ? "-$0.004" : undefined }));
   return (
     <>
       <Nav active="My pets">
-        <Badge tone={live ? "money" : "neutral"} dot={live}>{live ? `live on NEAR · ${pet.owner}` : "sample pet"}</Badge>
+        <Badge tone="money" dot>live on NEAR · {pet.owner}</Badge>
       </Nav>
       <PetHome pet={pet} live={live} history={history} lastReceipt={lastReceipt} />
       {live && (

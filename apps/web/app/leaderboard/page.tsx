@@ -16,7 +16,7 @@ const KINDS: { key: string; label: string; stat: (p: Pet) => string }[] = [
 export default async function Leaderboard({ searchParams }: { searchParams: Promise<{ kind?: string }> }) {
   const kindKey = (await searchParams).kind ?? "oldest";
   const kind = KINDS.find((k) => k.key === kindKey) ?? KINDS[0];
-  const pets = (await livePets(kind.key)).filter((p) => !p.id.startsWith("seed-"));
+  const pets = await livePets(kind.key);
   const [first, second, third, ...rest] = pets;
   return (
     <>

@@ -4,27 +4,20 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { FeedSheet } from "./feed-sheet";
 import { Badge, Button, ChatBubble, KibbleBar, PetSprite, Strip } from "@/components/kibble";
-import { kibbleFor, money, moodFor, personalityFor, renderFor, type Pet } from "@/lib/pets";
+import { kibbleFor, money, moodFor, personalityFor, renderFor, yoctoToUsdClient, type Pet } from "@/lib/pets";
 
 type Msg = { from: "pet" | "you"; text: string; cost?: string };
 
 const COST_USD = 0.004;
 
-/** The pet home: device on the left, chat on the right. Until the brain service exists the pet
- *  answers from its personality's sample lines, and every reply still burns kibble locally. */
+/** The pet home: device on the left, chat on the right. Every reply is a real thought in a
+ *  NEAR AI Cloud enclave, charged to the pet on chain. */
 type Receipt = { model: string; chatId: string; signing_address?: string; signature?: string; kind?: string; tokens: { prompt: number; completion: number } };
 
-export function PetHome({ pet: initial, live = false, history = [], lastReceipt = null }: { pet: Pet; live?: boolean; history?: Msg[]; lastReceipt?: Receipt | null }) {
+export function PetHome({ pet: initial, history = [], lastReceipt = null }: { pet: Pet; live?: boolean; history?: Msg[]; lastReceipt?: Receipt | null }) {
   const persona = personalityFor(initial.personality);
   const [balance, setBalance] = useState(initial.balanceUsd);
-  const [msgs, setMsgs] = useState<Msg[]>(
-    live
-      ? history
-      : [
-          { from: "you", text: "Morning. Did you miss me?" },
-          { from: "pet", text: persona?.samples.fed ?? "Hello.", cost: "-$0.004" },
-        ],
-  );
+  const [msgs, setMsgs] = useState<Msg[]>(history);
   const [draft, setDraft] = useState("");
   const [busy, setBusy] = useState(false);
   const [receipt, setReceipt] = useState<Receipt | null>(lastReceipt);
@@ -44,19 +37,13 @@ export function PetHome({ pet: initial, live = false, history = [], lastReceipt 
     setDraft("");
     setError(null);
     setMsgs((m) => [...m, { from: "you", text }]);
-    if (!live) {
-      const next = Math.max(0, balance - COST_USD);
-      setMsgs((m) => [...m, { from: "pet", text: pick(persona, kibbleFor(next)), cost: `-$${COST_USD.toFixed(3)}` }]);
-      setBalance(next);
-      return;
-    }
     setBusy(true);
     try {
       const r = await fetch("/api/chat", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ petId: pet.id, text }) });
       const d = await r.json();
       if (!r.ok) throw new Error(d.error ?? "Something went wrong");
       setMsgs((m) => [...m, { from: "pet", text: d.reply, cost: `-$${COST_USD.toFixed(3)}` }]);
-      setBalance(Number(BigInt(d.pet.balance) / 1_000_000_000_000_000_000n) / 1_000_000 * 5);
+      setBalance(yoctoToUsdClient(d.pet.balance));
       setReceipt({ model: d.model, chatId: d.chatId, tokens: d.tokens, ...(d.signature ?? {}) });
     } catch (e) {
       setError(e instanceof Error ? e.message : "Something went wrong");
@@ -64,16 +51,13 @@ export function PetHome({ pet: initial, live = false, history = [], lastReceipt 
       setBusy(false);
     }
   };
-  const feed = (usd: number) => {
-    const wasAsleep = mood === "asleep";
-    setBalance((b) => b + usd * 0.98);
-    if (wasAsleep && persona) setMsgs((m) => [...m, { from: "pet", text: persona.samples.wake }]);
+  const wake = () => {
+    if (mood === "asleep" && persona) setMsgs((m) => [...m, { from: "pet", text: persona.samples.wake }]);
   };
-  const starve = () => setBalance(0);
 
   return (
     <section className="wrap grid" style={{ gridTemplateColumns: "1fr", gap: 32, paddingTop: 32, paddingBottom: 32, alignItems: "start" }}>
-      {feeding && <FeedSheet petId={pet.id} petName={pet.name} onClose={() => setFeeding(false)} onFed={() => { setFeeding(false); router.refresh(); }} />}
+      {feeding && <FeedSheet petId={pet.id} petName={pet.name} onClose={() => setFeeding(false)} onFed={() => { setFeeding(false); wake(); router.refresh(); }} />}
       <style>{`@media (min-width: 980px){ .pet-cols { grid-template-columns: 420px 1fr !important; } }`}</style>
       <div className="pet-cols grid" style={{ gridTemplateColumns: "1fr", gap: 32, alignItems: "start" }}>
         <div className="stack" style={{ gap: 16 }}>
@@ -89,22 +73,17 @@ export function PetHome({ pet: initial, live = false, history = [], lastReceipt 
               <span>{cap(pet.species)} · {cap(pet.palette)}</span><span>{pet.ageDays} days old</span><span>Level {pet.level}</span>
             </div>
             <div className="row" style={{ width: "100%" }}>
-              <Button onClick={() => (live ? setFeeding(true) : feed(2))} className="grow">Feed {pet.name}</Button>
+              <Button onClick={() => setFeeding(true)} className="grow">Feed {pet.name}</Button>
               <Button variant="secondary" href={`/pet/${pet.id}`} className="grow">Share</Button>
             </div>
-            {!live && (
-              <button type="button" className="small muted" style={{ background: "none", border: 0, cursor: "pointer", textDecoration: "underline" }} onClick={starve}>
-                Demo tool: fast-forward until it starves
-              </button>
-            )}
-            {live && <span className="small muted">Share {pet.name}&apos;s link and anyone can feed it from any chain.</span>}
+            <span className="small muted">Share {pet.name}&apos;s link and anyone can feed it from any chain.</span>
           </div>
           <div className="stack" style={{ gap: 8, background: "var(--lilac-soft)", borderRadius: "var(--radius-md)", padding: "16px 20px" }}>
             <div className="row" style={{ justifyContent: "space-between" }}>
               <Badge tone="private" dot>Verified private</Badge>
               <a className="small" href="#attestation">Details</a>
             </div>
-            <span className="small muted">Every reply is computed inside a sealed enclave and signed. Last check: 2 seconds ago.</span>
+            <span className="small muted">Every reply is computed inside a sealed enclave and comes back signed by it.</span>
           </div>
         </div>
 
@@ -116,7 +95,7 @@ export function PetHome({ pet: initial, live = false, history = [], lastReceipt 
           {mood === "hungry" && <div style={{ padding: "12px 24px 0" }}><Strip tone="warn">{pet.name} is hungry. Feed {pet.name} to keep chatting.</Strip></div>}
           {mood === "asleep" && <div style={{ padding: "12px 24px 0" }}><Strip tone="warn">{pet.name} is asleep. Feed {pet.name} to wake it.</Strip></div>}
           <div className="stack" style={{ padding: 24, flex: 1, gap: 12 }}>
-            {live && msgs.length === 0 && <p className="body muted">Say hello. {pet.name} thinks inside a sealed enclave on NEAR AI Cloud and pays for each reply from its own kibble.</p>}
+            {msgs.length === 0 && <p className="body muted">Say hello. {pet.name} thinks inside a sealed enclave on NEAR AI Cloud and pays for each reply from its own kibble.</p>}
             {msgs.map((m, i) => <ChatBubble key={i} from={m.from} cost={m.cost}>{m.text}</ChatBubble>)}
             {busy && <ChatBubble from="pet">…</ChatBubble>}
             {error && <Strip tone="warn">{error}</Strip>}
@@ -146,14 +125,6 @@ export function PetHome({ pet: initial, live = false, history = [], lastReceipt 
       </div>
     </section>
   );
-}
-
-function pick(persona: ReturnType<typeof personalityFor>, kibbleAfter: number) {
-  if (!persona) return "...";
-  if (kibbleAfter === 0) return persona.samples.hungry;
-  if (kibbleAfter < 3) return persona.samples.hungry;
-  const lines = [persona.samples.fed, persona.samples.sad, persona.tagline];
-  return lines[Math.floor(Math.random() * lines.length)];
 }
 
 const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);

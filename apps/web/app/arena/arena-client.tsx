@@ -3,13 +3,13 @@
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Badge, Button, PetSprite, Strip } from "@/components/kibble";
-import { money, renderFor, type Pet } from "@/lib/pets";
+import { money, renderFor, yoctoToUsdClient, type Pet } from "@/lib/pets";
 import { loadSession, type GuestSession } from "@/lib/session";
 import { ARENA, guestNear } from "@/lib/guest-sign";
 import type { Duel, DuelTranscript } from "@/lib/arena";
 
-const STAKES = [{ label: "$0.05", yocto: "10000000000000000000000" }, { label: "$0.10", yocto: "20000000000000000000000" }, { label: "$0.25", yocto: "50000000000000000000000" }];
-const yoctoToUsd = (y: string) => (Number(BigInt(y) / 1_000_000_000_000_000_000n) / 1_000_000) * 5;
+const STAKES = [{ label: "0.01 NEAR", yocto: "10000000000000000000000" }, { label: "0.02 NEAR", yocto: "20000000000000000000000" }, { label: "0.05 NEAR", yocto: "50000000000000000000000" }];
+const yoctoToUsd = (y: string) => yoctoToUsdClient(y);
 
 export function ArenaClient({ open, pets, showcase }: { open: Duel[]; pets: Pet[]; showcase: DuelTranscript | null }) {
   const router = useRouter();

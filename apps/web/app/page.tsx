@@ -1,15 +1,25 @@
 import { Badge, Button, KibbleBar, Nav, PetSprite } from "@/components/kibble";
-import { allPets, money } from "@/lib/pets";
+import { money, renderFor } from "@/lib/pets";
+import { getLeaderboard, yoctoToUsd } from "@/lib/near";
+import { fromView } from "@/lib/live";
+import { loadMemory } from "@/lib/store";
+
+export const dynamic = "force-dynamic";
 
 const SPECIES: Array<{ s: "cat" | "pup" | "frog" | "owl" | "bot" | "blob"; label: string }> = [
   { s: "cat", label: "Cat" }, { s: "pup", label: "Pup" }, { s: "frog", label: "Frog" },
   { s: "owl", label: "Owl" }, { s: "bot", label: "Bot" }, { s: "blob", label: "Blob" },
 ];
 
-export default function Landing() {
-  const pets = allPets();
-  const biscuit = pets[0];
-  const totalKibble = pets.reduce((a, p) => a + p.balanceUsd, 0);
+export default async function Landing() {
+  const views = await getLeaderboard("oldest", 50).catch(() => []);
+  const pets = views.map((v) => fromView(v));
+  const thoughts = views.reduce((a, v) => a + (v.thoughts ?? 0), 0);
+  const totalKibble = views.reduce((a, v) => a + yoctoToUsd(v.balance), 0);
+  // the hero: the richest pet with a rare trait, else the oldest
+  const hero = pets.find((p) => p.trait) ?? pets[0] ?? null;
+  const heroMemory = hero ? await loadMemory(hero.id).catch(() => null) : null;
+  const lastReply = heroMemory?.messages.slice().reverse().find((m) => m.role === "assistant" && m.signing_address);
   return (
     <>
       <Nav>
@@ -36,18 +46,24 @@ export default function Landing() {
           <div className="row" style={{ gap: 28, paddingTop: 8 }}>
             <Stat n={String(pets.length)} label="Pets alive" />
             <Stat n={money(totalKibble)} label="Kibble in bellies" />
-            <Stat n="41,207" label="Private thoughts" />
+            <Stat n={thoughts.toLocaleString("en-US")} label="Private thoughts" />
           </div>
         </div>
         <div className="stack" style={{ alignItems: "center", gap: 16 }}>
-          <PetSprite src="/pets/cat-crown.webp" species="cat" mood="content" name={biscuit.name} size="min(520px, 100%)" />
-          <div className="card row" style={{ padding: "16px 20px", width: "100%", maxWidth: 520, boxSizing: "border-box", justifyContent: "space-between" }}>
-            <div className="stack" style={{ gap: 4 }}>
-              <span className="display-md">{biscuit.name}</span>
-              <KibbleBar filled={biscuit.kibble} amount={money(biscuit.balanceUsd)} name={biscuit.name} />
-            </div>
-            <Badge tone="money">+$0.10 today</Badge>
-          </div>
+          {hero ? (
+            <>
+              <PetSprite src={renderFor(hero)} species={hero.species} mood={hero.mood} name={hero.name} size="min(520px, 100%)" />
+              <div className="card row" style={{ padding: "16px 20px", width: "100%", maxWidth: 520, boxSizing: "border-box", justifyContent: "space-between" }}>
+                <div className="stack" style={{ gap: 4 }}>
+                  <span className="display-md">{hero.name}</span>
+                  <KibbleBar filled={hero.kibble} amount={money(hero.balanceUsd)} name={hero.name} />
+                </div>
+                <Badge tone="money">{hero.earnedUsd > 0 ? `earned ${money(hero.earnedUsd)}` : `fed ${hero.fedBy} ${hero.fedBy === 1 ? "time" : "times"}`}</Badge>
+              </div>
+            </>
+          ) : (
+            <PetSprite src="/pets/cat-crown.webp" species="cat" mood="content" name="Kibble" size="min(520px, 100%)" />
+          )}
         </div>
       </section>
 
@@ -62,7 +78,7 @@ export default function Landing() {
       <section className="wrap stack" style={{ paddingBottom: 72, gap: 24 }}>
         <div className="row" style={{ justifyContent: "space-between", alignItems: "end" }}>
           <h2 className="display-lg">Six species. Endless personalities.</h2>
-          <span className="body muted">Traits are rolled at birth. One in twenty is Ink.</span>
+          <span className="body muted">Traits are rolled at birth. One in five is born with a rare one.</span>
         </div>
         {/* eslint-disable-next-line @next/next/no-img-element */}
         <img src="/brand/family.webp" sizes="(min-width: 1180px) 1116px, 100vw" alt="All six Kibble species sitting together" style={{ width: "100%", aspectRatio: "16/9", objectFit: "cover", borderRadius: "var(--radius-lg)", boxShadow: "var(--shadow-card)" }} />
@@ -86,10 +102,10 @@ export default function Landing() {
           <div className="stack" style={{ background: "var(--cream-000)", borderRadius: "var(--radius-md)", padding: 20 }}>
             <span className="label" style={{ color: "var(--lilac)" }}>Attestation</span>
             <div className="small" style={{ display: "grid", gridTemplateColumns: "auto 1fr", gap: "8px 16px" }}>
-              <span className="muted">Model</span><span className="num">Qwen/Qwen3.8-27B</span>
+              <span className="muted">Model</span><span className="num">{lastReply?.model ?? "Qwen/Qwen3.8-27B"}</span>
               <span className="muted">Enclave</span><span className="num">Intel TDX + NVIDIA TEE</span>
-              <span className="muted">Signature</span><span className="num" style={{ color: "var(--mint)" }}>verified · 0x3f9a…c21e</span>
-              <span className="muted">Cost</span><span className="num">-$0.004</span>
+              <span className="muted">Signature</span><span className="num" style={{ color: "var(--mint)" }}>{lastReply?.signing_address ? `verified · ${lastReply.signing_address.slice(0, 6)}…${lastReply.signing_address.slice(-4)}` : "signed by the enclave"}</span>
+              <span className="muted">Cost</span><span className="num">-0.0008 NEAR{hero ? ` · ${hero.name}'s last reply` : ""}</span>
             </div>
           </div>
         </div>

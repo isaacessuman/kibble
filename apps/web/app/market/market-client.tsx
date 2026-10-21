@@ -3,13 +3,13 @@
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Badge, Button, KibbleBar, PetSprite, Strip } from "@/components/kibble";
-import { money, renderFor, type Pet } from "@/lib/pets";
+import { money, nearUsd, renderFor, type Pet } from "@/lib/pets";
 import { ARENA, PETS } from "@/lib/guest-sign";
 import { nearToYocto, useWallet } from "@/lib/wallet";
 import type { Listing } from "@/lib/arena";
 
 export type ListedPet = { listing: Listing; pet: Pet };
-const NEAR_USD = 5;
+const NEAR_USD = () => nearUsd();
 const yoctoToNear = (y: string) => Number(BigInt(y) / 1_000_000_000_000_000_000n) / 1_000_000;
 type Msg = { tone: "warn" | "money" | "chain"; text: string };
 
@@ -145,7 +145,7 @@ export function MarketClient({ listed, pets }: { listed: ListedPet[]; pets: Pet[
               </div>
               <div className="row" style={{ justifyContent: "space-between", alignItems: "baseline" }}>
                 <span className="num-lg">{near} NEAR</span>
-                <span className="small muted">≈ {money(near * NEAR_USD)} · incl. {money(p.balanceUsd)} kibble</span>
+                <span className="small muted">≈ {money(near * NEAR_USD())} · incl. {money(p.balanceUsd)} kibble</span>
               </div>
               <span className="small muted">Sold by {l.listing.seller}</span>
               {own ? (
