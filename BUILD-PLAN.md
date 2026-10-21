@@ -49,7 +49,7 @@ Each day ends with something runnable. P0 features only until day 10.
 | 1 | ~~Sat 1 Nov~~ done 21 Oct | Repo, monorepo layout, `pets` contract skeleton with NEP-171 | done: 20 unit tests, wasm builds |
 | 2 | ~~Sun 2 Nov~~ done 21 Oct | Pet state, traits, `feed`, `charge_inference`, spending policy, sleep | done: cap, wrong caller, sleep at zero, Intents hook, retire, leaderboards all tested |
 | 3 | ~~Mon 3 Nov~~ done 21 Oct | Brain service: chat endpoint, NEAR AI Cloud call, attestation, charge | done on mainnet: /api/chat replies from a Private TEE model, fetches the enclave signature, and charges the pet with the restricted brain key |
-| 4 | ~~Tue 4 Nov~~ shell done 21 Oct | Web app: sign-in, mint (sponsored), pet home with chat and food bar | shell: all 8 routes build on seed data with animated pets; sign-in, sponsored mint and the real brain are still due in the window |
+| 4 | ~~Tue 4 Nov~~ done 21 Oct | Web app: sign-in, mint (sponsored), pet home with chat and food bar | done on mainnet: guest adoption creates `<nick>.players.kibble.near` with two restricted keys and mints a sponsored pet; pet home chats for real |
 | 5 | Wed 5 Nov | Memory and mood, personalities, avatar SVGs, sleep/wake UI | Pet remembers your name across sessions; sleeps and wakes |
 | 6 | Thu 6 Nov | Feeding: wallet feed + Intents 1-Click flow + public pet page | Feed from another chain credits the pet; shareable link works |
 | 7 | ~~Fri 7 Nov~~ contract done 21 Oct | `arena` contract: duels escrow + brain duel runner | contract: 15 unit tests; the brain duel runner and testnet run are still due in the window |

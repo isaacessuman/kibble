@@ -1,5 +1,5 @@
 import "server-only";
-import { getLeaderboard, getPetView, yoctoToUsd, type PetView } from "./near";
+import { PETS, getLeaderboard, getPetView, near, yoctoToUsd, type PetView } from "./near";
 import { allPets as seedPets, moodFor, type Pet } from "./pets";
 
 /* Bridges the contract's PetView to the app's Pet shape. Live pets come from pets.kibble.near;
@@ -33,8 +33,11 @@ export function fromView(v: PetView, owner = ""): Pet {
 /** A live pet by id, or null when the contract has no such pet. */
 export async function livePet(id: string): Promise<Pet | null> {
   try {
-    const v = await getPetView(id);
-    return v ? fromView(v) : null;
+    const [v, token] = await Promise.all([
+      getPetView(id),
+      near().view(PETS, "nft_token", { token_id: id }) as Promise<{ owner_id?: string } | null>,
+    ]);
+    return v ? fromView(v, token?.owner_id ?? "") : null;
   } catch {
     return null;
   }

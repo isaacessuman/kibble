@@ -1,0 +1,69 @@
+import "server-only";
+import { InMemoryKeyStore, Near } from "near-kit";
+import { NETWORK, PETS, ARENA, near, type PetView } from "./near";
+
+/* Guest adoption. A visitor's browser makes two keypairs; we create
+   <nick>.players.kibble.near with those keys restricted to the pets and arena contracts,
+   pay the account's storage, and mint the pet to it with a sponsored starting balance.
+   The visitor never sees a wallet. They can move the pet to a real wallet later. */
+
+export const PLAYERS = process.env.PLAYERS_ACCOUNT ?? "players.kibble.near";
+/** Storage and gas for a fresh guest account. */
+const ACCOUNT_FUND = "0.1 NEAR";
+/** Sponsored adoption: mint fee + starting food, matching the contract's minimums. */
+const MINT_DEPOSIT = "0.3 NEAR";
+/** Hard stop on sponsored adoptions so the players account cannot be drained. */
+const MAX_SPONSORED = Number(process.env.MAX_SPONSORED_ADOPTIONS ?? 40);
+
+let players: Near | undefined;
+function signer(): Near {
+  const key = process.env.PLAYERS_PRIVATE_KEY;
+  if (!key) throw new Error("PLAYERS_PRIVATE_KEY is not set in .env");
+  if (!players) players = new Near({ network: NETWORK, keyStore: new InMemoryKeyStore({ [PLAYERS]: key }), defaultSignerId: PLAYERS });
+  return players;
+}
+
+export function validNick(nick: string) {
+  return /^[a-z0-9]([a-z0-9-]{1,22}[a-z0-9])?$/.test(nick);
+}
+
+export type GuestResult = { accountId: string; pet: PetView; createTx: string; mintTx: string };
+
+export async function adoptAsGuest(opts: { nick: string; name: string; petsKey: string; arenaKey: string }): Promise<GuestResult> {
+  const nick = opts.nick.toLowerCase();
+  if (!validNick(nick)) throw new Error("Nickname must be 2 to 24 lowercase letters, digits or dashes");
+  if (!/^ed25519:[1-9A-HJ-NP-Za-km-z]{43,44}$/.test(opts.petsKey) || !/^ed25519:[1-9A-HJ-NP-Za-km-z]{43,44}$/.test(opts.arenaKey)) {
+    throw new Error("Bad key format");
+  }
+  const accountId = `${nick}.${PLAYERS}`;
+  if (await near().accountExists(accountId)) throw new Error("That nickname is taken");
+
+  const minted = (await near().view(PETS, "nft_total_supply", {})) as string;
+  if (Number(minted) >= MAX_SPONSORED) throw new Error("Sponsored adoptions are paused for now");
+
+  // 1. The account, paid by players.kibble.near, with two restricted keys and no full key.
+  const create = await signer()
+    .transaction(PLAYERS)
+    .createAccount(accountId)
+    .transfer(accountId, ACCOUNT_FUND)
+    .addKey(opts.petsKey, { type: "functionCall", receiverId: PETS, methodNames: [], allowance: "0.25 NEAR" })
+    .addKey(opts.arenaKey, { type: "functionCall", receiverId: ARENA, methodNames: [], allowance: "0.25 NEAR" })
+    .send();
+
+  // 2. The pet, minted to the new account with sponsored kibble.
+  const mint = await signer().call<{ status?: { SuccessValue?: string }; transaction?: { hash?: string } }>(
+    PETS,
+    "mint",
+    { name: opts.name, owner_id: accountId },
+    { gas: "60 Tgas", attachedDeposit: MINT_DEPOSIT },
+  );
+  const encoded = mint?.status?.SuccessValue;
+  if (!encoded) throw new Error("Mint did not return a pet");
+  const pet = JSON.parse(Buffer.from(encoded, "base64").toString("utf8")) as PetView;
+  return {
+    accountId,
+    pet,
+    createTx: (create as { transaction?: { hash?: string } })?.transaction?.hash ?? "",
+    mintTx: mint?.transaction?.hash ?? "",
+  };
+}

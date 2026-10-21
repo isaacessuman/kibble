@@ -1,7 +1,8 @@
 "use client";
 
 import Link from "next/link";
-import { useRef, useState, type MouseEvent, type ReactNode } from "react";
+import { useEffect, useRef, useState, type MouseEvent, type ReactNode } from "react";
+import { loadSession } from "@/lib/session";
 
 /* TSX ports of the Kibble design system components (see design-system/project/components).
    Styles come from app/components.css; tokens from app/tokens.css. */
@@ -122,8 +123,12 @@ export function Strip({ tone = "chain", busy, children }: { tone?: "warn" | "cha
 }
 
 export function Nav({ active, children }: { active?: string; children?: ReactNode }) {
+  const [myPet, setMyPet] = useState<string | null>(null);
+  useEffect(() => {
+    setMyPet(loadSession()?.petId ?? null);
+  }, []);
   const links = [
-    { label: "My pets", href: "/pet/1" },
+    { label: myPet ? "My pet" : "Adopt", href: myPet ? `/pet/${myPet}` : "/adopt" },
     { label: "Arena", href: "/arena" },
     { label: "Jobs", href: "/jobs" },
     { label: "Market", href: "/market" },
@@ -137,7 +142,7 @@ export function Nav({ active, children }: { active?: string; children?: ReactNod
       </Link>
       <div className="kb-nav__links">
         {links.map((l) => (
-          <Link key={l.label} href={l.href} className={cx("kb-nav__link", active === l.label && "kb-nav__link--active")}>
+          <Link key={l.label} href={l.href} className={cx("kb-nav__link", (active === l.label || (active === "My pets" && l.href.startsWith("/pet"))) && "kb-nav__link--active")}>
             {l.label}
           </Link>
         ))}

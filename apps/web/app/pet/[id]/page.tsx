@@ -6,13 +6,14 @@ import { PetHome } from "./pet-home";
 
 export default async function PetPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
-  const pet = (await livePet(id)) ?? getPet(id.replace(/^seed-/, ""));
+  const livePetOrNull = id.startsWith("seed-") ? null : await livePet(id);
+  const pet = livePetOrNull ?? getPet(id.replace(/^seed-/, ""));
   if (!pet) notFound();
-  const live = !id.startsWith("seed-") && pet.owner === "";
+  const live = livePetOrNull !== null;
   return (
     <>
       <Nav active="My pets">
-        <Badge tone={live ? "money" : "neutral"} dot={live}>{live ? "live on NEAR mainnet" : "sample pet"}</Badge>
+        <Badge tone={live ? "money" : "neutral"} dot={live}>{live ? `live on NEAR · ${pet.owner}` : "sample pet"}</Badge>
       </Nav>
       <PetHome pet={pet} live={live} />
       <section className="wrap" style={{ paddingBottom: 64 }}>
