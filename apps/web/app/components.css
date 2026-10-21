@@ -111,6 +111,9 @@
 .kb-sprite--blob:not(.kb-sprite--asleep):hover .kb-sprite__img{animation:kb-jiggle .7s ease-in-out both}
 .kb-sprite--asleep:hover .kb-sprite__img{animation:kb-stir 1.2s ease-in-out both}
 .kb-sprite.kb-sprite--talk .kb-sprite__img{animation:kb-talk .45s ease-in-out both !important}
+.kb-thinking{display:flex;gap:4px}.kb-thinking span{width:8px;height:8px;border-radius:50%;background:var(--ink-soft);animation:kb-bounce 1s ease-in-out infinite}
+.kb-thinking span:nth-child(2){animation-delay:.15s}.kb-thinking span:nth-child(3){animation-delay:.3s}
+@keyframes kb-bounce{0%,100%{transform:translateY(0)}50%{transform:translateY(-6px)}}
 /* The duel stage */
 .kb-stage{position:relative;border-radius:var(--radius-lg);background:var(--cream-100);box-shadow:var(--shadow-card);padding:32px 24px;overflow:hidden}
 @media (min-width:900px){.kb-stage{padding:40px 48px}}

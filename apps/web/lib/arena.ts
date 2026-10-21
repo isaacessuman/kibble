@@ -57,7 +57,7 @@ function ai() {
   return aiClient;
 }
 
-async function petAnswer(pet: PetView, riddleText: string): Promise<string> {
+export async function petAnswer(pet: PetView, riddleText: string): Promise<string> {
   const p = personalities.personalities.find((x) => x.id === pet.personality_id) ?? personalities.personalities[0];
   const r = await ai().chat.completions.create({
     model: modelFor(pet.level),

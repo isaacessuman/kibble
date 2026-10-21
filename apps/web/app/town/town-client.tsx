@@ -50,6 +50,7 @@ export function TownClient({ pets }: { pets: Pet[] }) {
             <div className="stack" style={{ gap: 0 }}><span className="num-lg" style={{ color: hungry ? "var(--coral)" : undefined }}>{hungry}</span><span className="label muted">Need food</span></div>
           </div>
           <Button href="/adopt">Adopt a pet</Button>
+          <Button href="/shelter" variant="secondary">The shelter</Button>
         </div>
       </section>
 

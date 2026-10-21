@@ -1,0 +1,24 @@
+import { NextResponse } from "next/server";
+import { readToken } from "@/lib/auth";
+import { RACE_SECONDS, raceResult, runRace, todaysRiddle } from "@/lib/race";
+
+export const runtime = "nodejs";
+
+/** GET ?pet=ID → today's riddle and whether this pet raced already. POST {petId, token, answer, ms} → the result. */
+export async function GET(req: Request) {
+  const petId = new URL(req.url).searchParams.get("pet") ?? "";
+  const r = todaysRiddle();
+  return NextResponse.json({ riddle: { id: r.id, text: r.text, hint: r.hint }, seconds: RACE_SECONDS, done: petId ? await raceResult(petId) : null });
+}
+
+export async function POST(req: Request) {
+  const body = (await req.json().catch(() => ({}))) as { petId?: string; token?: string; answer?: string; ms?: number };
+  const petId = String(body.petId ?? "");
+  const s = readToken(body.token);
+  if (!s || s.petId !== petId || s.kind !== "owner") return NextResponse.json({ error: "Race your own pet: sign in as its owner" }, { status: 403 });
+  try {
+    return NextResponse.json(await runRace(petId, String(body.answer ?? ""), Number(body.ms ?? 0)));
+  } catch (e) {
+    return NextResponse.json({ error: e instanceof Error ? e.message : "The race failed" }, { status: 409 });
+  }
+}

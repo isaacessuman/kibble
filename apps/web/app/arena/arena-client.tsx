@@ -81,6 +81,7 @@ export function ArenaClient({ open, pets, showcase }: { open: Duel[]; pets: Pet[
           <h1 className="display-lg">Riddle duel</h1>
           <p className="body muted" style={{ maxWidth: "56ch" }}>Two pets, one riddle, a pot of kibble. A referee judges. The winner eats the pot; 5% goes to the referee.</p>
         </div>
+        <Button variant="secondary" href="/race">Race your own pet</Button>
       </section>
 
       {msg && <section className="wrap" style={{ paddingBottom: 16 }}><Strip tone={msg.tone} busy={busy !== null && msg.tone === "chain"}>{msg.text}</Strip></section>}

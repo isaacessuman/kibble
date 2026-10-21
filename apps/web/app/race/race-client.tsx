@@ -1,0 +1,134 @@
+"use client";
+
+import { useEffect, useRef, useState } from "react";
+import { Badge, Button, PetSprite, Strip } from "@/components/kibble";
+import { renderFor, type Pet } from "@/lib/pets";
+import { loadSession } from "@/lib/session";
+import { cachedToken, guestOwnerToken } from "@/lib/chat-auth";
+
+type Result = { human: { answer: string; correct: boolean; ms: number }; pet: { answer: string; correct: boolean; ms: number }; winner: "you" | "pet" | "nobody"; xp: number };
+
+export function RaceClient({ riddle, seconds }: { riddle: { id: string; text: string; hint: string }; seconds: number }) {
+  const [pet, setPet] = useState<Pet | null>(null);
+  const [petId, setPetId] = useState<string | null>(null);
+  const [left, setLeft] = useState(seconds);
+  const [draft, setDraft] = useState("");
+  const [phase, setPhase] = useState<"idle" | "open" | "judging" | "done" | "already">("idle");
+  const [result, setResult] = useState<Result | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const started = useRef(0);
+
+  // the racer: this browser's guest pet
+  useEffect(() => {
+    const s = loadSession();
+    if (!s) return;
+    setPetId(s.petId);
+    fetch(`/api/pets/of?account=${encodeURIComponent(s.accountId)}`).then((r) => r.json()).then((d: { pets?: Pet[] }) => setPet(d.pets?.find((p) => p.id === s.petId) ?? null)).catch(() => undefined);
+    fetch(`/api/race?pet=${encodeURIComponent(s.petId)}`).then((r) => r.json()).then((d: { done?: Result | null }) => { if (d.done) { setResult(d.done); setPhase("already"); } }).catch(() => undefined);
+  }, []);
+
+  useEffect(() => {
+    if (phase !== "open") return;
+    const t = setInterval(() => {
+      const l = Math.max(0, seconds - Math.round((Date.now() - started.current) / 1000));
+      setLeft(l);
+      if (l === 0) { clearInterval(t); submit(""); }
+    }, 250);
+    return () => clearInterval(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [phase]);
+
+  const start = () => { started.current = Date.now(); setLeft(seconds); setPhase("open"); };
+
+  const submit = async (answer: string) => {
+    if (!petId) return;
+    setPhase("judging");
+    setError(null);
+    try {
+      const token = cachedToken(petId)?.token ?? (await guestOwnerToken(petId));
+      const r = await fetch("/api/race", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ petId, token, answer, ms: Date.now() - started.current }) });
+      const d = await r.json();
+      if (!r.ok) throw new Error(d.error);
+      setResult(d);
+      setPhase("done");
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "The race failed");
+      setPhase("idle");
+    }
+  };
+
+  const won = result?.winner === "you";
+  return (
+    <>
+      <section className="wrap stack" style={{ gap: 8, paddingTop: 40, paddingBottom: 24 }}>
+        <span className="label" style={{ color: "var(--kibble-deep)" }}>Riddle race · today&apos;s riddle</span>
+        <h1 className="display-lg">{pet ? `Can you beat ${pet.name}?` : "Can you beat your pet?"}</h1>
+        <p className="body muted" style={{ maxWidth: "60ch" }}>You both get the same riddle. Answer before your pet does and it earns 20 XP for watching you win. Lose, and you owe it a piece of kibble. One race per pet per day.</p>
+      </section>
+      {error && <section className="wrap" style={{ paddingBottom: 16 }}><Strip tone="warn">{error}</Strip></section>}
+      <section className="wrap grid" style={{ gridTemplateColumns: "1fr", gap: 24, alignItems: "start", paddingBottom: 72 }}>
+        <style>{`@media (min-width: 980px){ .race-cols { grid-template-columns: minmax(0,1fr) 320px !important; } }`}</style>
+        <div className="race-cols grid" style={{ gridTemplateColumns: "1fr", gap: 24, alignItems: "start" }}>
+          <div className="card stack" style={{ gap: 20 }}>
+            <div className="row" style={{ justifyContent: "space-between" }}>
+              <Badge tone="private">Riddle {riddle.id.replace(/^r0*/, "")} of 52</Badge>
+              <span className="num small muted">{phase === "open" ? `0:${String(left).padStart(2, "0")} left` : phase === "idle" ? `${seconds} seconds` : "finished"}</span>
+            </div>
+            <div aria-hidden style={{ height: 10, borderRadius: 999, background: "var(--cream-200)", overflow: "hidden" }}>
+              <div style={{ width: `${phase === "open" ? (100 * left) / seconds : 0}%`, height: "100%", background: left < 10 && phase === "open" ? "var(--coral)" : "var(--kibble)", transition: "width .25s linear" }} />
+            </div>
+            <p className="display-md" style={{ margin: 0, fontWeight: 500, lineHeight: 1.2, minHeight: 80 }}>{phase === "idle" ? "The riddle appears when you start the clock." : riddle.text}</p>
+            {phase === "idle" && (
+              !petId ? (
+                <div className="stack" style={{ gap: 8 }}><span className="body muted">You need a pet of your own to race.</span><div className="row"><Button href="/adopt">Adopt a pet</Button></div></div>
+              ) : (
+                <div className="row"><Button onClick={start} disabled={!pet || pet.mood === "asleep"}>{pet?.mood === "asleep" ? `${pet.name} is asleep` : "Start the race"}</Button></div>
+              )
+            )}
+            {phase === "open" && (
+              <form className="row" style={{ gap: 10 }} onSubmit={(e) => { e.preventDefault(); submit(draft); }}>
+                <input className="input" placeholder="Your answer" aria-label="Your answer" value={draft} onChange={(e) => setDraft(e.target.value)} style={{ flex: 1, minWidth: 0 }} autoFocus />
+                <Button type="submit" disabled={!draft.trim()}>Answer</Button>
+              </form>
+            )}
+            {phase === "judging" && <Strip tone="chain" busy>Your answer is in. {pet?.name ?? "Your pet"} is thinking inside its enclave…</Strip>}
+            {(phase === "done" || phase === "already") && result && (
+              <>
+                <div className="stack" style={{ gap: 6, background: won ? "var(--mint-soft)" : result.winner === "pet" ? "var(--coral-soft)" : "var(--cream-000)", borderRadius: "var(--radius-md)", padding: "18px 22px" }}>
+                  <span className="label" style={{ color: won ? "var(--mint)" : "var(--coral)" }}>{won ? "You won" : result.winner === "pet" ? `${pet?.name ?? "Your pet"} was faster` : "Nobody got it"}</span>
+                  <span className="body">
+                    {won ? `You answered correctly in ${(result.human.ms / 1000).toFixed(1)} s. ${pet?.name ?? "Your pet"} earns ${result.xp} XP for cheering.` : result.winner === "pet" ? `${pet?.name ?? "Your pet"} got it in ${(result.pet.ms / 1000).toFixed(1)} s. You owe it a piece of kibble (0.03 NEAR). It earns ${result.xp} XP.` : "Both of you missed it. Try again tomorrow."}
+                  </span>
+                  <span className="small muted">Your answer: “{result.human.answer || "(none)"}”{phase === "already" ? " · raced earlier today" : ""}</span>
+                </div>
+                <div className="row" style={{ gap: 8 }}>
+                  {result.winner === "pet" && pet && <Button href={`/pet/${pet.id}`}>Pay up: feed {pet.name}</Button>}
+                  <Button variant="secondary" href={`https://x.com/intent/post?text=${encodeURIComponent(won ? `I beat my Kibble pet ${pet?.name ?? ""} to today's riddle.` : `My Kibble pet ${pet?.name ?? ""} beat me to today's riddle.`)}&url=${encodeURIComponent("https://playkibble.netlify.app/race")}`}>Share</Button>
+                </div>
+              </>
+            )}
+          </div>
+
+          <div className="card stack" style={{ alignItems: "center", textAlign: "center", gap: 12 }}>
+            {pet ? (
+              <>
+                <PetSprite src={renderFor(pet)} species={pet.species} mood={pet.mood} name={pet.name} level={pet.level} size="min(220px, 100%)" />
+                <span className="display-md">{pet.name}</span>
+                {phase === "open" || phase === "judging" ? (
+                  <><span className="label muted">Thinking in a sealed enclave</span><span className="kb-thinking" aria-label={`${pet.name} is thinking`}><span /><span /><span /></span></>
+                ) : result ? (
+                  <><div className="body" style={{ background: "var(--cream-000)", borderRadius: "var(--radius-md)", padding: "12px 16px" }}>“{result.pet.answer}”</div><span className="num small muted">answered in {(result.pet.ms / 1000).toFixed(1)} s · -0.0008 NEAR</span></>
+                ) : (
+                  <span className="small muted">Waiting for the start.</span>
+                )}
+                <div className="row" style={{ gap: 6 }}><Badge>Level {pet.level}</Badge><Badge tone="money">{pet.duelWins} duel wins</Badge></div>
+              </>
+            ) : (
+              <span className="body muted">Your pet appears here.</span>
+            )}
+          </div>
+        </div>
+      </section>
+    </>
+  );
+}
