@@ -1,0 +1,10 @@
+# Kibble web app (Next.js 16 in a pnpm workspace). Secrets are set in the Netlify UI/CLI,
+# never here. The Next.js runtime is detected automatically.
+[build]
+  base = "apps/web"
+  command = "pnpm build"
+  publish = ".next"
+
+[build.environment]
+  NODE_VERSION = "22"
+  PNPM_FLAGS = "--frozen-lockfile"
