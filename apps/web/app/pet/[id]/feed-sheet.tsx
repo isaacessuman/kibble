@@ -1,7 +1,8 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { rememberPaid } from "@/lib/chat-auth";
+import { useWallet } from "@/lib/wallet";
 import QRCode from "qrcode";
 import { Badge, Button, Strip } from "@/components/kibble";
 
@@ -40,26 +41,15 @@ export function FeedSheet({ petId, petName, onClose, onFed }: { petId: string; p
 
 function WalletTab({ petId, petName, onFed }: { petId: string; petName: string; onFed: () => void }) {
   const [amount, setAmount] = useState("0.25");
-  const [account, setAccount] = useState<string | null>(null);
+  const wallet = useWallet(); // the one connection for the whole app; it remembers you between pages
+  const account = wallet.account;
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<{ tone: "warn" | "money" | "chain"; text: string } | null>(null);
-  const connectorRef = useRef<import("@hot-labs/near-connect").NearConnector | null>(null);
-
-  async function connector() {
-    if (!connectorRef.current) {
-      const { NearConnector } = await import("@hot-labs/near-connect");
-      connectorRef.current = new NearConnector({ network: "mainnet" });
-    }
-    return connectorRef.current;
-  }
 
   const connect = async () => {
     setMsg(null);
     try {
-      const c = await connector();
-      const wallet = await c.connect();
-      const accounts = await wallet.getAccounts();
-      setAccount(accounts[0]?.accountId ?? null);
+      await wallet.connect();
     } catch (e) {
       setMsg({ tone: "warn", text: e instanceof Error ? e.message : "Could not connect a wallet" });
     }
@@ -69,13 +59,8 @@ function WalletTab({ petId, petName, onFed }: { petId: string; petName: string; 
     setBusy(true);
     setMsg({ tone: "chain", text: "Confirm the transaction in your wallet" });
     try {
-      const c = await connector();
-      const wallet = await c.wallet();
       const yocto = (BigInt(Math.round(Number(amount) * 1e6)) * 10n ** 18n).toString();
-      await wallet.signAndSendTransaction({
-        receiverId: PETS,
-        actions: [{ type: "FunctionCall", params: { methodName: "feed", args: { pet_id: petId }, gas: "30000000000000", deposit: yocto } }],
-      });
+      await wallet.call(PETS, "feed", { pet_id: petId }, yocto, "30000000000000");
       setMsg({ tone: "money", text: `${amount} NEAR of kibble arrived. ${petName} is eating.` });
       onFed();
     } catch (e) {
