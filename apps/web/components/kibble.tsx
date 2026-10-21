@@ -133,6 +133,7 @@ export function Nav({ active, children }: { active?: string; children?: ReactNod
   const hasPet = hasGuest || Boolean(wallet.account);
   const links = [
     { label: hasPet ? "My pets" : "Adopt", href: hasPet ? "/my" : "/adopt" },
+    { label: "Town", href: "/town" },
     { label: "Arena", href: "/arena" },
     { label: "Jobs", href: "/jobs" },
     { label: "Market", href: "/market" },

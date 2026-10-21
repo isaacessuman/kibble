@@ -45,10 +45,14 @@ export async function livePet(id: string): Promise<Pet | null> {
   }
 }
 
-/** Every live pet, ranked by the contract. */
+/** Every live pet, ranked by the contract, with its owner. */
 export async function livePets(kind = "oldest"): Promise<Pet[]> {
   try {
-    return (await getLeaderboard(kind, 50)).map((v) => fromView(v));
+    const views = await getLeaderboard(kind, 50);
+    const owners = await Promise.all(
+      views.map((v) => (near().view(PETS, "nft_token", { token_id: v.id }) as Promise<{ owner_id?: string } | null>).then((t) => t?.owner_id ?? "").catch(() => "")),
+    );
+    return views.map((v, i) => fromView(v, owners[i]));
   } catch {
     return [];
   }

@@ -7,7 +7,6 @@ const nextConfig: NextConfig = {
   // pnpm workspace: trace from the repo root, and keep the big static assets and the local
   // file-store fallback out of the server bundle (Supabase is the store in production).
   outputFileTracingRoot: join(__dirname, "../.."),
-  outputFileTracingIncludes: { "/pet/[id]/opengraph-image": ["./public/pets/og/**"] },
   outputFileTracingExcludes: {
     "*": ["./public/**", "./.kibble-data/**", "../../design-system/**", "../../website-design/**", "../../art/**", "../../target/**", "../../contracts/**"],
   },

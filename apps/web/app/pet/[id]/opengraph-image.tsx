@@ -12,10 +12,20 @@ export const alt = "A Kibble pet";
 export const size = { width: 1200, height: 630 };
 export const contentType = "image/png";
 
-/** The pet render as a data URL: the renderer cannot fetch localhost and cannot decode webp, so small JPEG copies ship with the function. */
+const SITE = process.env.NEXT_PUBLIC_SITE_URL ?? process.env.URL ?? "https://playkibble.netlify.app";
+
+/** The pet render as a data URL. The renderer cannot decode webp or fetch localhost, so small JPEG
+    copies live in public/pets/og: read from disk in development, fetched from the site in production. */
 async function renderData(path: string) {
   const file = path.replace("/pets/", "").replace(".webp", ".jpg");
-  const bytes = await readFile(join(process.cwd(), "public", "pets", "og", file));
+  let bytes: Buffer;
+  if (process.env.NODE_ENV === "development") {
+    bytes = await readFile(join(process.cwd(), "public", "pets", "og", file));
+  } else {
+    const r = await fetch(`${SITE}/pets/og/${file}`);
+    if (!r.ok) throw new Error(`render ${r.status}`);
+    bytes = Buffer.from(await r.arrayBuffer());
+  }
   return `data:image/jpeg;base64,${bytes.toString("base64")}`;
 }
 
