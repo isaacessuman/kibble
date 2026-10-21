@@ -100,15 +100,15 @@ pub fn buy(&mut self, pet_id: PetId) -> Promise;                       // payabl
 
 Duel and job text lives off-chain (Postgres) with hashes onchain, to keep storage cheap. Replays are served from the DB and verifiable against the hash.
 
-### 2.3 Accounts and keys (testnet)
+### 2.3 Accounts and keys (mainnet, deployed 21 Oct 2026)
 | Account | Role | Keys |
 | --- | --- | --- |
-| `kibble.testnet` | admin, deploys contracts, treasury withdrawals | full-access, kept offline in env of the owner only |
-| `pets.kibble.testnet` | pets contract | contract-only |
-| `arena.kibble.testnet` | arena contract | contract-only |
-| `brain.kibble.testnet` | brain service | **function-call keys** on `pets` (`charge_inference`, `add_xp`, `set_mood`) and `arena` (`submit_answers`, `deliver`) with a gas allowance. No full-access key on the server. |
-| `relayer.kibble.testnet` | creates guest accounts, sponsors mints and guest gameplay via NEP-366 | function-call key on the server; balance monitored |
-| `<nick>.kibble.testnet` | guest player accounts | one function-call key (browser-held) limited to `pets` and `arena`; replaced by a real wallet on "Link a wallet" |
+| `kibble.near` | admin, deploys contracts, treasury withdrawals, prize payout | full-access key in Isaac's Meteor wallet and in the macOS keychain of his Mac for the CLI |
+| `pets.kibble.near` | pets contract (tx GbAosi58…) | funded 4.5 NEAR for storage |
+| `arena.kibble.near` | arena contract (tx 7z9QNhww…) | funded 3 NEAR for storage |
+| `brain.kibble.near` | brain service | **function-call keys** on `pets` (`charge_inference`, `add_xp`, `set_mood`) and `arena` (`settle_duel`, `deliver`) with a gas allowance. No full-access key on the server. |
+| `relayer.kibble.near` | creates guest accounts, sponsors mints and guest gameplay via NEP-366 | funded 1.5 NEAR; key on the server; balance monitored |
+| `<nick>.kibble.near` | guest player accounts | one function-call key (browser-held) limited to `pets` and `arena`; replaced by a real wallet on "Link a wallet" |
 
 This is the AI Security story: the component that talks to the AI has a key that can only bill for thinking.
 

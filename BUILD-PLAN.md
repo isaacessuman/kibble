@@ -5,9 +5,9 @@ Rule (revised 21 Oct): **building before 1 November is allowed.** Community cons
 ## Phase 0 — Prep (20–31 October)
 
 Accounts and access (Isaac does these; Claude cannot create accounts or hold keys):
-- [ ] NEAR **mainnet** named account for the prize payout (e.g. `isaacessuman.near`) in Meteor Wallet, HOT Wallet, or near.com. **Not MyNearWallet** (sunset 31 Oct).
-- [ ] NEAR **testnet** account `kibble.testnet` (or chosen name) via wallet.testnet.near.org or `near-cli-rs`. Get testnet NEAR from the faucet.
-- [ ] NEAR AI Cloud account at cloud.near.ai; create an API key; prepay ~$20.
+- [x] `kibble.near` created in Meteor and funded with 16.7 NEAR (21 Oct). Key imported to the Mac keychain for the CLI. Prize payout goes here.
+- [x] Decision 21 Oct: no testnet. Local sandbox for tests, mainnet for everything real.
+- [x] NEAR AI Cloud account with credits (21 Oct). API key goes into `.env` when the brain service is built.
 - [ ] NEAR Intents 1-Click API key — **optional** (confirmed by efiz.near in NEAR Discord, 20 Oct): works without a key but swaps pay higher fees. Request one anyway to lower fees; find the request path on docs.near-intents.org.
 - [ ] Supabase project (free). Vercel account (free). GitHub repo name reserved but **empty** until Nov 1.
 - [x] X account @playkibble set up (21 Oct): bio, location, avatar and header. Still to do: follow @NEARProtocol and @NEAR_hckthn; first post waits for the demo. Claim/verify the Discord account so it can post.
@@ -35,6 +35,8 @@ Research spikes (throwaway, outside the repo):
 - [ ] 1-Click dry run: API still returned 500 on 21 Oct; retry with `spikes/oneclick-quote.sh`.
 - [ ] Organizer FAQ: not published as of 21 Oct; check #dev-chat, NearBuilders Chat on Telegram, and @NEAR_hckthn.
 - [ ] P1 idea from Owen's list: expose pet jobs over x402 so other agents can hire pets per call (Agent Economy track). Schedule after P0 if ahead.
+
+- [x] **Mainnet deployment (21 Oct):** `pets.kibble.near` and `arena.kibble.near` deployed and initialised; `brain.kibble.near` and `relayer.kibble.near` created; first pet minted (Biscuit #1, lilac pup, sage). ~9.5 NEAR used, mostly refundable storage.
 
 Deliverable by Oct 31: every open question in `PRD.md` §10 answered and written into `ARCHITECTURE.md`. Research findings live in `RESEARCH.md`.
 
