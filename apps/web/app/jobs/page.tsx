@@ -13,13 +13,15 @@ export default async function Jobs() {
     Promise.all(STATUSES.map((s) => jobsByStatus(s).catch(() => [] as Job[]))),
     getLeaderboard("oldest", 50).catch(() => []),
   ]);
-  const jobs: JobCard[] = lists
-    .flat()
-    .sort((a, b) => b.id - a.id)
-    .map((job) => {
-      const text = readJobText(job.id) ?? readBrief(job.brief_hash);
-      return { job, brief: text?.brief ?? null, output: text?.output ?? null };
-    });
+  const jobs: JobCard[] = await Promise.all(
+    lists
+      .flat()
+      .sort((a, b) => b.id - a.id)
+      .map(async (job) => {
+        const text = (await readJobText(job.id)) ?? (await readBrief(job.brief_hash));
+        return { job, brief: text?.brief ?? null, output: text?.output ?? null };
+      }),
+  );
   return (
     <>
       <Nav active="Jobs" />

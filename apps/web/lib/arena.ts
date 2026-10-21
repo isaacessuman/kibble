@@ -1,13 +1,12 @@
 import "server-only";
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
 import OpenAI from "openai";
 import { InMemoryKeyStore, Near } from "near-kit";
 import riddles from "@content/riddles.json";
 import personalities from "@content/personalities.json";
 import { ARENA, NETWORK, PETS, brainForArena, getPetView, near, type PetView } from "./near";
 import { modelFor } from "./brain";
+import { getDoc, listDocs, putDoc } from "./db";
 
 /* The arena runner. The brain settles duels and delivers jobs; it holds a key that can only
    call settle_duel and deliver on the arena contract. Transcripts live off-chain with their
@@ -25,15 +24,6 @@ export type Job = {
 };
 export type Listing = { pet_id: string; seller: string; price: string; approval_id: number; listed_at: number };
 
-const DIR = process.env.KIBBLE_DATA_DIR ?? join(process.cwd(), ".kibble-data");
-function readJson<T>(name: string): T | null {
-  const f = join(DIR, name);
-  return existsSync(f) ? (JSON.parse(readFileSync(f, "utf8")) as T) : null;
-}
-function writeJson(name: string, data: unknown) {
-  mkdirSync(DIR, { recursive: true });
-  writeFileSync(join(DIR, name), JSON.stringify(data, null, 2));
-}
 const sha = (s: string) => createHash("sha256").update(s).digest("hex");
 
 // ------------------------------------------------------------------ views
@@ -55,7 +45,9 @@ export type DuelTranscript = {
   pets: { a: PetView; b: PetView }; settledAt: number; tx?: string;
 };
 
-export const readDuelTranscript = (id: number) => readJson<DuelTranscript>(`duel-${id}.json`);
+export const readDuelTranscript = (id: number) => getDoc<DuelTranscript>(`duel-${id}`);
+/** The newest settled duels with transcripts, for the arena showcase. */
+export const recentDuelTranscripts = async (limit = 1) => (await listDocs<DuelTranscript>("duel", limit)).map((d) => d.data);
 
 let aiClient: OpenAI | undefined;
 function ai() {
@@ -105,7 +97,7 @@ async function refereeVerdict(riddle: { text: string; answer: string; accepted: 
 
 /** Run an accepted duel: both pets answer, the referee judges, the brain settles on-chain. */
 export async function runDuel(duelId: number): Promise<DuelTranscript> {
-  const existing = readDuelTranscript(duelId);
+  const existing = await readDuelTranscript(duelId);
   if (existing) return existing;
   const duel = await getDuel(duelId);
   if (!duel) throw new Error("No such duel");
@@ -138,7 +130,7 @@ export async function runDuel(duelId: number): Promise<DuelTranscript> {
     settledAt: Date.now(),
     tx: outcome?.transaction?.hash,
   };
-  writeJson(`duel-${duelId}.json`, transcript);
+  await putDoc(`duel-${duelId}`, "duel", transcript);
   return transcript;
 }
 
@@ -159,14 +151,14 @@ export async function autoAccept(duelId: number): Promise<boolean> {
 
 export type JobText = { jobId?: number; brief: string; briefHash: string; kind: string; output?: string; outputHash?: string; pet?: string };
 
-export function storeBrief(kind: string, brief: string): JobText {
+export async function storeBrief(kind: string, brief: string): Promise<JobText> {
   const briefHash = sha(brief);
   const rec: JobText = { brief, briefHash, kind };
-  writeJson(`job-brief-${briefHash}.json`, rec);
+  await putDoc(`job-brief-${briefHash}`, "brief", rec);
   return rec;
 }
-export const readBrief = (briefHash: string) => readJson<JobText>(`job-brief-${briefHash}.json`);
-export const readJobText = (jobId: number) => readJson<JobText>(`job-${jobId}.json`);
+export const readBrief = (briefHash: string) => getDoc<JobText>(`job-brief-${briefHash}`);
+export const readJobText = (jobId: number) => getDoc<JobText>(`job-${jobId}`);
 
 const JOB_INSTRUCTIONS: Record<string, string> = {
   naming: "Give three name options, the best first, each with a few words on why. Keep it under 80 words.",
@@ -176,12 +168,12 @@ const JOB_INSTRUCTIONS: Record<string, string> = {
 
 /** The assigned pet does the job; the brain stores the output and delivers its hash on-chain. */
 export async function deliverJob(jobId: number): Promise<JobText> {
-  const existing = readJobText(jobId);
+  const existing = await readJobText(jobId);
   if (existing?.output) return existing;
   const job = await getJob(jobId);
   if (!job) throw new Error("No such job");
   if (job.status !== "assigned" || !job.assigned) throw new Error(`Job is ${job.status}, not assigned`);
-  const brief = readBrief(job.brief_hash);
+  const brief = await readBrief(job.brief_hash);
   if (!brief) throw new Error("The brief for this job is not on this server");
   const pet = await getPetView(job.assigned);
   if (!pet) throw new Error("The assigned pet no longer exists");
@@ -200,6 +192,6 @@ export async function deliverJob(jobId: number): Promise<JobText> {
   const outputHash = sha(output);
   await brainForArena().call(ARENA, "deliver", { job_id: jobId, output_hash: outputHash }, { gas: "30 Tgas" });
   const rec: JobText = { ...brief, jobId, output, outputHash, pet: pet.name };
-  writeJson(`job-${jobId}.json`, rec);
+  await putDoc(`job-${jobId}`, "job", rec);
   return rec;
 }

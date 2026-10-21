@@ -11,5 +11,5 @@ export async function POST(req: Request) {
   if (!["naming", "summary", "writing"].includes(kind) || brief.length < 8) {
     return NextResponse.json({ error: "Pick a kind and write a brief of at least 8 characters" }, { status: 400 });
   }
-  return NextResponse.json(storeBrief(kind, brief));
+  return NextResponse.json(await storeBrief(kind, brief));
 }

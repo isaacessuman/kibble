@@ -64,7 +64,7 @@ export async function think(petId: string, text: string): Promise<ThoughtResult>
   if (!pet) throw new Error("No such pet");
   if (pet.mood === "asleep") throw new Error(`${pet.name} is asleep. Feed ${pet.name} to wake it.`);
 
-  const memory = loadMemory(petId);
+  const memory = await loadMemory(petId);
   const waking = memory.messages.length > 0 && memory.messages[memory.messages.length - 1].content.startsWith("[asleep]");
   const model = modelFor(pet.level);
   const messages = [
@@ -85,7 +85,7 @@ export async function think(petId: string, text: string): Promise<ThoughtResult>
   const chatId = completion.id;
 
   // Commit memory off-chain and its hash on-chain, then charge the pet. Only the brain key can.
-  const updated = appendMessages(petId, [
+  const updated = await appendMessages(petId, [
     { role: "user", content: text, at: Date.now() },
     { role: "assistant", content: reply, at: Date.now(), cost: THOUGHT_COST_YOCTO.toString(), chatId },
   ]);
