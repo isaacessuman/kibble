@@ -69,7 +69,7 @@ export default async function Landing() {
 
       <section className="wrap" style={{ paddingBottom: 72 }}>
         <div className="grid cols-3">
-          <Step n="1" title="Adopt. No wallet needed." body="Pick a name, add a dollar of kibble, and your pet is born with its own traits and its own account. Sign in with nothing." />
+          <Step n="1" title="Adopt. No wallet needed." body="Pick a name and your pet is born with its own traits, its own NEAR account and a sponsored bowl of kibble. Sign in with nothing." />
           <Step n="2" title="Talk. It spends its own money." body="Every reply costs your pet a fraction of a cent, paid from its own balance to a private AI that nobody can peek into. Watch the kibble go down." />
           <Step n="3" title="Feed it. Or let it earn." body="Friends feed it from any chain they already use. Pets take small jobs and duel other pets to win their dinner. Empty belly, deep sleep. Feed it, it wakes and remembers you." />
         </div>
@@ -125,7 +125,7 @@ export default async function Landing() {
           <div className="grid cols-4">
             <NearCard label="NEP-171 NFT" title="Your pet is a token you own" body="Standard NEAR NFT with a balance attached. Shows up in any NEAR wallet or marketplace. Sell it, gift it, keep it." />
             <NearCard label="NEAR AI Cloud" title="Private thoughts in a sealed enclave" body="Every reply runs in a hardware TEE and comes back signed. Only Private TEE models are ever used for a pet." icon="/brand/nearai-tile-color.svg" />
-            <NearCard label="NEAR Intents" title="Feed from any chain" body="Base, Solana, Ethereum, Bitcoin and more become kibble in about twenty seconds. No bridge, no new wallet." />
+            <NearCard label="NEAR Intents" title="Feed from any chain" body="Base, Solana, Ethereum, Bitcoin and more become kibble in about a minute. No bridge, no new wallet." />
             <NearCard label="Function-call keys" title="Money the AI cannot run off with" body="The key that talks to the AI can only bill for thinking. Spending caps and allowed actions are enforced by the contract on NEAR." />
           </div>
           <div className="row small" style={{ gap: 10 }}>

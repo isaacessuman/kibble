@@ -1,4 +1,5 @@
 import "server-only";
+import { createHash } from "node:crypto";
 import { getDoc, putDoc } from "./db";
 import type { PetView } from "./near";
 
@@ -115,6 +116,33 @@ export async function teachTrick(petId: string, name: string, phrase: string): P
   m.events.push({ kind: "level", at: Date.now(), text: `Your owner taught you a trick called "${name}".` });
   await saveMemory(petId, m);
   return m.tricks;
+}
+
+/** Stable JSON: keys sorted at every level, so the same diary always hashes the same way
+    whatever store it came back from. */
+function canonical(v: unknown): string {
+  if (Array.isArray(v)) return `[${v.map(canonical).join(",")}]`;
+  if (v && typeof v === "object") {
+    const o = v as Record<string, unknown>;
+    return `{${Object.keys(o).sort().filter((k) => o[k] !== undefined).map((k) => `${JSON.stringify(k)}:${canonical(o[k])}`).join(",")}}`;
+  }
+  return JSON.stringify(v);
+}
+
+/** The hash the contract holds as memory_root: the conversation, the diary and the tricks,
+    without receipts or snapshots, so anyone can recompute it from the public diary. */
+export function memoryRootOf(m: PetMemory): string {
+  const body = {
+    summary: m.summary,
+    messages: m.messages.map((x) => ({ role: x.role, content: x.content, at: x.at, chatId: x.chatId ?? null })),
+    events: m.events.map((e) => ({ kind: e.kind, at: e.at, text: e.text })),
+    tricks: m.tricks.map((t) => ({ name: t.name, phrase: t.phrase, at: t.at })),
+  };
+  return createHash("sha256").update(canonical(body)).digest("hex");
+}
+/** What the hash covers, for anyone who wants to check it themselves. */
+export function memoryPublic(m: PetMemory) {
+  return { summary: m.summary, messages: m.messages.map((x) => ({ role: x.role, content: x.content, at: x.at, chatId: x.chatId ?? null })), events: m.events.map((e) => ({ kind: e.kind, at: e.at, text: e.text })), tricks: m.tricks.map((t) => ({ name: t.name, phrase: t.phrase, at: t.at })) };
 }
 
 /** "2 hours ago", for the prompt and the diary. */

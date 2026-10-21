@@ -1,9 +1,8 @@
 import "server-only";
-import { createHash } from "node:crypto";
 import OpenAI from "openai";
 import personalities from "@content/personalities.json";
 import { PETS, brainForPets, getPetView, near, yoctoToUsd, type PetView } from "./near";
-import { ago, appendMessages, loadMemory, saveMemory, syncEvents, type PetMemory } from "./store";
+import { ago, appendMessages, loadMemory, memoryRootOf, saveMemory, syncEvents, type PetMemory } from "./store";
 
 /* The brain: builds the pet's prompt, thinks inside NEAR AI Cloud's TEE, verifies the reply
    was signed there, and charges the pet on-chain with the restricted brain key. */
@@ -94,7 +93,7 @@ export async function think(petId: string, text: string): Promise<ThoughtResult>
     { role: "user", content: text, at: Date.now() },
     { role: "assistant", content: reply, at: Date.now(), cost: THOUGHT_COST_YOCTO.toString(), chatId, model, tokens },
   ]);
-  const memoryRoot = createHash("sha256").update(JSON.stringify(updated)).digest("hex");
+  const memoryRoot = memoryRootOf(updated);
   const outcome = await brainForPets().call<{ status?: { SuccessValue?: string } }>(
     PETS,
     "charge_inference",

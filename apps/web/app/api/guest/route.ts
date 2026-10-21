@@ -1,15 +1,17 @@
 import { NextResponse } from "next/server";
+import { createHash } from "node:crypto";
 import { adoptAsGuest } from "@/lib/guest";
+import { getDoc, putDoc } from "@/lib/db";
 
 export const runtime = "nodejs";
 
-/* Simple per-process rate limit: one sponsored adoption per IP per hour. */
-const recent = new Map<string, number>();
+/* One sponsored adoption per IP per hour, remembered in the store so every server instance agrees. */
+const ipKey = (ip: string) => `misc-guest-ip-${createHash("sha256").update(ip).digest("hex").slice(0, 24)}`;
 
 /** POST { nick, name, petsKey, arenaKey } → { accountId, pet, createTx, mintTx } */
 export async function POST(req: Request) {
   const ip = req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() || "local";
-  const last = recent.get(ip) ?? 0;
+  const last = ip === "local" ? 0 : ((await getDoc<{ at: number }>(ipKey(ip)).catch(() => null))?.at ?? 0);
   if (Date.now() - last < 60 * 60 * 1000 && ip !== "local") {
     return NextResponse.json({ error: "One adoption per hour, so everyone gets a turn" }, { status: 429 });
   }
@@ -28,7 +30,7 @@ export async function POST(req: Request) {
       petsKey: String(body.petsKey ?? ""),
       arenaKey: String(body.arenaKey ?? ""),
     });
-    recent.set(ip, Date.now());
+    if (ip !== "local") await putDoc(ipKey(ip), "misc", { at: Date.now() }).catch(() => undefined);
     return NextResponse.json(result);
   } catch (e) {
     const message = e instanceof Error ? e.message : "Something went wrong";

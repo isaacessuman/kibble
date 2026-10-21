@@ -93,7 +93,7 @@ export default function Adopt() {
             <div className="stack" style={{ gap: 8 }}>
               <span className="small">Starting kibble</span>
               <div className="row" style={{ gap: 8 }}>
-                <span className="chip chip--on">Sponsored · $1.00</span>
+                <span className="chip chip--on">Sponsored · 0.2 NEAR</span>
               </div>
               <span className="small muted">During the hackathon the first bowl is on us: 0.2 NEAR, about 250 conversations. Paid adoption with more kibble comes next.</span>
             </div>

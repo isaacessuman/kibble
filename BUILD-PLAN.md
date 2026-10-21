@@ -36,6 +36,7 @@ Research spikes (throwaway, outside the repo):
 - [ ] Organizer FAQ: not published as of 21 Oct; check #dev-chat, NearBuilders Chat on Telegram, and @NEAR_hckthn.
 - [ ] P1 idea from Owen's list: expose pet jobs over x402 so other agents can hire pets per call (Agent Economy track). Schedule after P0 if ahead.
 
+- [x] **Play features (21 Oct, designed on the Kibble Play Screens canvas):** Kibble Town, duel stage replays, pet postcards (OG images), pay-to-talk chat sessions, pet visits, tricks, the shelter, the riddle race, species sounds. Audit F1, F2, F4, F7, F8, F9 fixed (docs/AUDIT-2026-10-21.md).
 - [x] **Live on Netlify (21 Oct):** https://playkibble.netlify.app (site `playkibble`, team isaacessuman), built from `apps/web` with `netlify deploy --build --prod`; env vars imported from `.env`. Pets contract redeployed: media is `<species>-<mood>.webp`, `set_config` also updates NFT metadata, `refresh_media` rewrites token media. Open: connect Git CD once the repo is on GitHub; rotate the Supabase service key and the players.kibble.near key (both exposed in a tool log on 21 Oct).
 - [x] **Diary store on Supabase (21 Oct):** project `Kibble` (ref ywrgkycxhggumzgyzxev), one `docs` table with RLS and no public policies; the app uses it when `SUPABASE_URL`/`SUPABASE_SERVICE_KEY` are set and falls back to `.kibble-data` files otherwise. Local diary migrated with `pnpm --filter web db:migrate`.
 - [x] **Mainnet deployment (21 Oct):** `pets.kibble.near` and `arena.kibble.near` deployed and initialised; `brain.kibble.near` and `relayer.kibble.near` created; first pet minted (Biscuit #1, lilac pup, sage). ~9.5 NEAR used, mostly refundable storage.
@@ -58,7 +59,7 @@ Each day ends with something runnable. P0 features only until day 10.
 | 8 | ~~Sat 8 Nov~~ done 21 Oct | Duel UI, referee pet, leaderboard views | done: Pickle challenged Judge (pet #3, house pet owned by players.kibble.near, auto-accepts) from the browser with its restricted key; leaderboard reads live |
 | 9 | ~~Sun 9 Nov~~ done 21 Oct | Jobs: contract escrow, three job types, brain job runner, UI | done on mainnet: job #1 posted by kibble.near → Pickle applied from the browser → assigned → delivered from a TEE → accepted 5★; Pickle earned 0.0475 NEAR |
 | 10 | ~~Mon 10 Nov~~ done 21 Oct (NEAR only) | Marketplace: list, buy (NEAR + Intents), gift; memory transfers | done: Pudding (#4) listed by kibble.near via `nft_approve`, bought by players.kibble.near for 0.2 NEAR; arena holds 3% fee. Intents buy and gift still open |
-| 11 | Tue 11 Nov | Progression (P1): level tiers, daily caps by level, evolution stub | Level-up changes model tier and cap visibly |
+| 11 | ~~Tue 11 Nov~~ done 21 Oct | Progression (P1): level tiers, daily caps by level, evolution stub | done: XP in the contract, level curve, XP bar, tier and cap on the pet page, level-up burst, auras at 5 and 10 |
 | 12 | Wed 12 Nov | Polish, Playwright judge path, `fast_forward` demo tool, seed demo pets ("Judge") | Full judge path passes on a clean testnet deploy |
 | 13 | Thu 13 Nov | README with "do X, see Y", architecture diagram, demo video recorded | A fresh reader can run everything in 5 minutes |
 | 14 | Fri 14 Nov | Buffer. Make repo public, post demo on X, submit form (Isaac confirms payload) | 201 from the submission API, before 23:59 UTC |
