@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useEffect, useRef, useState, type MouseEvent, type ReactNode } from "react";
 import { loadSession } from "@/lib/session";
+import { useWallet } from "@/lib/wallet";
 
 /* TSX ports of the Kibble design system components (see design-system/project/components).
    Styles come from app/components.css; tokens from app/tokens.css. */
@@ -123,12 +124,13 @@ export function Strip({ tone = "chain", busy, children }: { tone?: "warn" | "cha
 }
 
 export function Nav({ active, children }: { active?: string; children?: ReactNode }) {
-  const [myPet, setMyPet] = useState<string | null>(null);
+  const [hasPet, setHasPet] = useState(false);
   useEffect(() => {
-    setMyPet(loadSession()?.petId ?? null);
+    setHasPet(Boolean(loadSession()?.petId));
   }, []);
+  // "My pets" lists wallet-owned pets and the guest pet; newcomers see "Adopt" until they have one
   const links = [
-    { label: myPet ? "My pet" : "Adopt", href: myPet ? `/pet/${myPet}` : "/adopt" },
+    { label: hasPet ? "My pets" : "Adopt", href: hasPet ? "/my" : "/adopt" },
     { label: "Arena", href: "/arena" },
     { label: "Jobs", href: "/jobs" },
     { label: "Market", href: "/market" },
@@ -142,13 +144,33 @@ export function Nav({ active, children }: { active?: string; children?: ReactNod
       </Link>
       <div className="kb-nav__links">
         {links.map((l) => (
-          <Link key={l.label} href={l.href} className={cx("kb-nav__link", (active === l.label || (active === "My pets" && l.href.startsWith("/pet"))) && "kb-nav__link--active")}>
+          <Link key={l.label} href={l.href} className={cx("kb-nav__link", (active === l.label || (active === "My pets" && (l.href === "/my" || l.href === "/adopt"))) && "kb-nav__link--active")}>
             {l.label}
           </Link>
         ))}
       </div>
+      <WalletChip />
       {children}
     </nav>
+  );
+}
+
+/** The wallet, on every page: guests never need it, owners find their pets through it. */
+function WalletChip() {
+  const wallet = useWallet();
+  const [err, setErr] = useState<string | null>(null);
+  if (wallet.account) {
+    return (
+      <Link href="/my" className="kb-nav__wallet kb-nav__wallet--on" title="Your pets">
+        <span className="kb-nav__dot" />
+        {wallet.account}
+      </Link>
+    );
+  }
+  return (
+    <button type="button" className="kb-nav__wallet" title={err ?? "Connect a NEAR wallet"} onClick={() => wallet.connect().catch((e: unknown) => setErr(e instanceof Error ? e.message : "Could not connect"))}>
+      Connect wallet
+    </button>
   );
 }
 
