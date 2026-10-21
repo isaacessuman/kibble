@@ -62,6 +62,16 @@ export function useWallet() {
     [connector],
   );
 
+  /** Send NEAR to an account. `yocto` as a string. */
+  const transfer = useCallback(
+    async (receiverId: string, yocto: string) => {
+      const c = await connector();
+      const w = await c.wallet();
+      return w.signAndSendTransaction({ receiverId, actions: [{ type: "Transfer", params: { deposit: yocto } }] });
+    },
+    [connector],
+  );
+
   /** NEP-413: sign a message to prove the account, no transaction. */
   const signMessage = useCallback(
     async (p: { message: string; recipient: string; nonce: Uint8Array }) => {
@@ -72,7 +82,7 @@ export function useWallet() {
     [connector],
   );
 
-  return { account, connect, disconnect, call, signMessage };
+  return { account, connect, disconnect, call, transfer, signMessage };
 }
 
 export const nearToYocto = (near: number) => (BigInt(Math.round(near * 1e6)) * 10n ** 18n).toString();
