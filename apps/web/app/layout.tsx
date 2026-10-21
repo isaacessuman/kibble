@@ -14,6 +14,12 @@ export default async function RootLayout({ children }: { children: React.ReactNo
   return (
     <html lang="en" data-near-usd={nearUsd.toFixed(4)}>
       <head>
+        {/* the saved theme, before first paint: "light" or "dark" pins it; nothing saved follows the system */}
+        <script
+          dangerouslySetInnerHTML={{
+            __html: `try{var t=localStorage.getItem("kibble.theme");if(t==="light"||t==="dark"){document.documentElement.setAttribute("data-theme",t)}}catch(e){}`,
+          }}
+        />
         <link rel="preconnect" href="https://fonts.googleapis.com" />
         <link
           rel="stylesheet"
