@@ -34,6 +34,7 @@ Research spikes (throwaway, outside the repo):
 - [x] Docs: judge-facing README draft and the demo video script + X post in `docs/` (21 Oct). Fill the bracketed placeholders on day 13.
 - [x] 1-Click quote works (21 Oct afternoon): $1 USDC on Base → ~0.18 NEAR to pets.kibble.near for a named pet, ~35 s.
 - [ ] Organizer FAQ: not published as of 21 Oct; check #dev-chat, NearBuilders Chat on Telegram, and @NEAR_hckthn.
+- [ ] **November window, agreed 21 Oct:** (1) Playwright judge path; (2) Intents for market buys and shelter adoption, a seeded shelter pet, a duel ladder, fed_by counting people; (3) real evolution renders at level 5 and 10; (4) dark and phone QA, copy, accessibility; (5) rate limits on remaining routes, 1-Click API key, key-permission review, re-read HACKATHON.md; (6) README with video, screenshots, diagram; (7) submit Nov 12 or 13. Plus **wallet-paid adoption**: mint from a connected wallet with 0.3 NEAR or more, so adoptions are unlimited beyond the 40 sponsored guest pets. Isaac: top-ups, video, X post approval, repo public, payload confirmation.
 - [ ] P1 idea from Owen's list: expose pet jobs over x402 so other agents can hire pets per call (Agent Economy track). Schedule after P0 if ahead.
 
 - [x] **Second pass (21 Oct):** link-a-wallet for guests (`link_owner`), fair visits (visitor pays), hourly chat limit, memory summaries with the owner's name, dreams, live duels, Intents pay-to-talk, x402-style `/api/hire`, landing tour, view caches, phone layouts, system dark theme, README, judge path, video script.
