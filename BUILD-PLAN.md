@@ -36,6 +36,7 @@ Research spikes (throwaway, outside the repo):
 - [ ] Organizer FAQ: not published as of 21 Oct; check #dev-chat, NearBuilders Chat on Telegram, and @NEAR_hckthn.
 - [ ] P1 idea from Owen's list: expose pet jobs over x402 so other agents can hire pets per call (Agent Economy track). Schedule after P0 if ahead.
 
+- [x] **Diary store on Supabase (21 Oct):** project `Kibble` (ref ywrgkycxhggumzgyzxev), one `docs` table with RLS and no public policies; the app uses it when `SUPABASE_URL`/`SUPABASE_SERVICE_KEY` are set and falls back to `.kibble-data` files otherwise. Local diary migrated with `pnpm --filter web db:migrate`.
 - [x] **Mainnet deployment (21 Oct):** `pets.kibble.near` and `arena.kibble.near` deployed and initialised; `brain.kibble.near` and `relayer.kibble.near` created; first pet minted (Biscuit #1, lilac pup, sage). ~9.5 NEAR used, mostly refundable storage.
 
 Deliverable by Oct 31: every open question in `PRD.md` §10 answered and written into `ARCHITECTURE.md`. Research findings live in `RESEARCH.md`.
