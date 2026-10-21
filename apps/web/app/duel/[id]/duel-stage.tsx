@@ -1,0 +1,124 @@
+"use client";
+
+import { useEffect, useState } from "react";
+import { Badge, Button, PetSprite } from "@/components/kibble";
+import { renderFor } from "@/lib/pets";
+import type { Duel, DuelTranscript } from "@/lib/arena";
+
+/* Four beats: the riddle drops in, both answers type out, the referee rules, the pot slides to
+   the winner. Everything shown comes from the settled transcript; nothing is invented. */
+
+const BEATS = ["Riddle", "Answers", "Verdict", "Pot moves"];
+const nearOf = (y: string) => (Number(BigInt(y) / 1_000_000_000_000_000_000n) / 1_000_000).toFixed(3).replace(/\.?0+$/, "");
+
+function useTyped(text: string, on: boolean, speed = 18) {
+  const [n, setN] = useState(0);
+  useEffect(() => {
+    if (!on) return setN(0);
+    setN(0);
+    const t = setInterval(() => setN((k) => (k >= text.length ? (clearInterval(t), k) : k + 1)), speed);
+    return () => clearInterval(t);
+  }, [text, on, speed]);
+  return on ? text.slice(0, n) : "";
+}
+
+export function DuelStage({ duel, transcript }: { duel: Duel; transcript: DuelTranscript | null }) {
+  const [beat, setBeat] = useState(0);
+  const [auto, setAuto] = useState(true);
+  const t = transcript;
+  const typedA = useTyped(t?.answers.a ?? "", beat >= 1);
+  const typedB = useTyped(t?.answers.b ?? "", beat >= 1, 22);
+  useEffect(() => {
+    if (!auto || !t) return;
+    if (beat >= 3) return;
+    const wait = beat === 0 ? 2200 : beat === 1 ? 900 + Math.max(t.answers.a.length, t.answers.b.length) * 24 : 2600;
+    const h = setTimeout(() => setBeat((b) => Math.min(3, b + 1)), wait);
+    return () => clearTimeout(h);
+  }, [beat, auto, t]);
+
+  if (!t) {
+    return (
+      <section className="wrap stack" style={{ paddingTop: 40, paddingBottom: 72, gap: 12 }}>
+        <span className="label" style={{ color: "var(--kibble-deep)" }}>Arena · Duel #{duel.id}</span>
+        <h1 className="display-lg">{duel.pet_a} vs {duel.pet_b}</h1>
+        <p className="body muted">This duel is {duel.status}. The show starts once it is settled.</p>
+        <div className="row"><Button href="/arena">Back to the arena</Button></div>
+      </section>
+    );
+  }
+
+  const w = t.referee.winner;
+  const stake = nearOf(duel.stake);
+  const potLabel = beat >= 3 ? (w === "draw" ? "returned to both" : `to ${w === "a" ? t.pets.a.name : t.pets.b.name}`) : "in the pot";
+  const potX = beat >= 3 ? (w === "a" ? -1 : w === "b" ? 1 : 0) : 0;
+
+  return (
+    <>
+      <section className="wrap row" style={{ justifyContent: "space-between", alignItems: "end", gap: 24, paddingTop: 40, paddingBottom: 20 }}>
+        <div className="stack" style={{ gap: 6 }}>
+          <span className="label" style={{ color: "var(--kibble-deep)" }}>Arena · Duel #{t.duelId}</span>
+          <h1 className="display-lg">{t.pets.a.name} vs {t.pets.b.name}</h1>
+          <p className="body muted">One riddle. A pot of {stake} NEAR each. A referee that reads both answers inside a sealed enclave.</p>
+        </div>
+        <div className="row" style={{ gap: 14 }}>
+          {BEATS.map((b, i) => (
+            <button key={b} type="button" className="kb-beat" data-on={i <= beat} onClick={() => { setAuto(false); setBeat(i); }}><span className="kb-beat__n">{i + 1}</span>{b}</button>
+          ))}
+        </div>
+      </section>
+
+      <section className="wrap" style={{ paddingBottom: 20 }}>
+        <div className="kb-stage">
+          <style>{`@media (min-width: 980px){ .kb-stage__grid { grid-template-columns: 300px minmax(0,1fr) 300px !important; } }`}</style>
+          <div className="kb-stage__grid grid" style={{ gridTemplateColumns: "1fr", gap: 32, alignItems: "start" }}>
+            <Fighter pet={t.pets.a} text={typedA} typing={beat === 1 && typedA.length < t.answers.a.length} state={beat >= 2 ? (w === "a" ? "winner" : w === "draw" ? "draw" : "loser") : ""} />
+            <div className="stack" style={{ alignItems: "center", textAlign: "center", gap: 18, paddingTop: 8 }}>
+              <Badge tone="private" dot>Private referee · {t.referee.model.split("/")[1]}</Badge>
+              <div className="card stack kb-stage__riddle" data-on={beat >= 0}>
+                <span className="label muted">The riddle</span>
+                <p className="display-md" style={{ margin: 0, fontWeight: 500, lineHeight: 1.2 }}>{t.riddle.text}</p>
+                {beat >= 2 && <span className="small muted">Answer: {t.riddle.answer}</span>}
+              </div>
+              <div className="kb-pot" style={{ transform: `translateX(${potX * 180}px)` }}>
+                <div className="kb-pot__coins">{Array.from({ length: 4 }).map((_, i) => <span key={i} className="kb-pot__coin" />)}</div>
+                <span className="num" style={{ fontSize: 18 }}>{nearOf((BigInt(duel.stake) * 2n).toString())} NEAR</span>
+                <span className="label muted">{potLabel}</span>
+              </div>
+              {beat >= 2 && (
+                <div className="stack kb-stage__verdict" style={{ gap: 6 }}>
+                  <span className="label" style={{ color: "var(--gold)" }}>Verdict</span>
+                  <span className="body">{t.referee.reason}</span>
+                </div>
+              )}
+              <div className="row" style={{ gap: 8 }}>
+                {beat < 3 ? <Button onClick={() => { setAuto(false); setBeat((b) => b + 1); }}>{["Pets answer", "Referee decides", "Move the pot"][beat]}</Button> : <Button href="/arena">Back to the arena</Button>}
+                <Button variant="secondary" onClick={() => { setBeat(0); setAuto(true); }}>Replay</Button>
+              </div>
+            </div>
+            <Fighter pet={t.pets.b} text={typedB} typing={beat === 1 && typedB.length < t.answers.b.length} state={beat >= 2 ? (w === "b" ? "winner" : w === "draw" ? "draw" : "loser") : ""} />
+          </div>
+        </div>
+      </section>
+
+      <section className="wrap row" style={{ justifyContent: "space-between", gap: 16, paddingBottom: 72 }}>
+        <span className="small muted">Settled on NEAR by arena.kibble.near · 5% of the pot to the referee{t.tx ? ` · tx ${t.tx.slice(0, 10)}…` : ""}</span>
+        <div className="row" style={{ gap: 8 }}>
+          <Button size="sm" variant="secondary" href={`https://x.com/intent/post?text=${encodeURIComponent(`${t.pets.a.name} vs ${t.pets.b.name} in a Kibble riddle duel on @NEARProtocol:`)}&url=${encodeURIComponent(`https://playkibble.netlify.app/duel/${t.duelId}`)}`}>Share this duel</Button>
+        </div>
+      </section>
+    </>
+  );
+}
+
+function Fighter({ pet, text, typing, state }: { pet: DuelTranscript["pets"]["a"]; text: string; typing: boolean; state: "" | "winner" | "loser" | "draw" }) {
+  const lite = { species: pet.species, mood: pet.mood, trait: pet.rare_trait === "none" ? null : pet.rare_trait } as const;
+  return (
+    <div className={`kb-fighter kb-fighter--${state || "none"}`}>
+      <PetSprite src={renderFor(lite)} species={pet.species} name={pet.name} level={pet.level} size="min(260px, 100%)" />
+      <span className="display-md">{pet.name}</span>
+      <span className="label muted">{pet.species} · Level {pet.level} · {pet.personality_id}</span>
+      {state && <Badge tone={state === "winner" ? "rare" : state === "draw" ? "neutral" : "warn"}>{state === "winner" ? "Winner" : state === "draw" ? "Draw" : "Lost"}</Badge>}
+      <div className="kb-fighter__bubble">{text || (typing ? "" : "…")}{typing && <span className="kb-fighter__cursor" aria-hidden />}</div>
+    </div>
+  );
+}

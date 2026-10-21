@@ -103,7 +103,10 @@ export function ArenaClient({ open, pets, showcase }: { open: Duel[]; pets: Pet[
             <div className="stack" style={{ gap: 6, borderTop: "1px solid var(--cream-200)", paddingTop: 16 }}>
               <span className="label muted">Referee&apos;s verdict</span>
               <p className="body">&ldquo;{result.referee.reason}&rdquo;</p>
-              <span className="small muted">Duel #{result.duelId} · settled on NEAR{result.tx ? ` · tx ${result.tx.slice(0, 8)}…` : ""}</span>
+              <div className="row" style={{ justifyContent: "space-between", gap: 12 }}>
+                <span className="small muted">Duel #{result.duelId} · settled on NEAR{result.tx ? ` · tx ${result.tx.slice(0, 8)}…` : ""}</span>
+                <Button size="sm" variant="secondary" href={`/duel/${result.duelId}`}>Watch the replay</Button>
+              </div>
             </div>
           </div>
         </section>
