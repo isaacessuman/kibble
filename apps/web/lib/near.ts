@@ -51,6 +51,8 @@ export type PetView = {
   kibble: number;
   level: number;
   xp: number;
+  xp_to_next: number;
+  abandoned: boolean;
   mood: "content" | "hungry" | "sad" | "asleep";
   age_days: number;
   born_at: number;

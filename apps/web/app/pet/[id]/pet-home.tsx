@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { FeedSheet } from "./feed-sheet";
 import { Badge, Button, ChatBubble, KibbleBar, PetSprite, Strip } from "@/components/kibble";
-import { kibbleFor, money, moodFor, personalityFor, renderFor, yoctoToUsdClient, type Pet } from "@/lib/pets";
+import { dailyCapNear, kibbleFor, money, moodFor, personalityFor, renderFor, tierFor, yoctoToUsdClient, type Pet } from "@/lib/pets";
 import { cachedToken, forgetToken, guestOwnerToken, paidToken, walletOwnerToken } from "@/lib/chat-auth";
 import { useWallet } from "@/lib/wallet";
 import { PETS } from "@/lib/guest-sign";
@@ -20,6 +20,36 @@ type Receipt = { model: string; chatId: string; signing_address?: string; signat
 export function PetHome({ pet: initial, history = [], lastReceipt = null }: { pet: Pet; live?: boolean; history?: Msg[]; lastReceipt?: Receipt | null }) {
   const persona = personalityFor(initial.personality);
   const [balance, setBalance] = useState(initial.balanceUsd);
+  const [level, setLevel] = useState(initial.level);
+  const [xp, setXp] = useState({ xp: initial.xp, next: initial.xpToNext });
+  const [levelUp, setLevelUp] = useState<number | null>(null);
+  /** Take the pet's fresh on-chain view after anything that may change it. */
+  const absorb = (v: { balance: string; level: number; xp: number; xp_to_next: number }) => {
+    setBalance(yoctoToUsdClient(v.balance));
+    setXp({ xp: v.xp, next: v.xp_to_next });
+    if (v.level > level) {
+      setLevel(v.level);
+      setLevelUp(v.level);
+      setTimeout(() => setLevelUp(null), 3200);
+    }
+  };
+  const [demoBusy, setDemoBusy] = useState(false);
+  const demo = async (tool: "xp" | "days" | "starve") => {
+    if (!access || access.kind !== "owner") return;
+    setDemoBusy(true);
+    setError(null);
+    try {
+      const r = await fetch("/api/demo", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ petId: initial.id, token: access.token, tool }) });
+      const d = await r.json();
+      if (!r.ok) throw new Error(d.error ?? "Demo tool failed");
+      absorb(d.pet);
+      router.refresh();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Demo tool failed");
+    } finally {
+      setDemoBusy(false);
+    }
+  };
   const [msgs, setMsgs] = useState<Msg[]>(history);
   const [draft, setDraft] = useState("");
   const [busy, setBusy] = useState(false);
@@ -74,7 +104,8 @@ export function PetHome({ pet: initial, history = [], lastReceipt = null }: { pe
   const router = useRouter();
   const kibble = kibbleFor(balance);
   const mood = moodFor(kibble);
-  const pet = { ...initial, balanceUsd: balance, kibble, mood };
+  const pet = { ...initial, balanceUsd: balance, kibble, mood, level };
+  const tier = tierFor(level);
   const moodLabel = { content: "Content", hungry: "Hungry", sad: "Neglected", asleep: "Asleep" }[mood];
   const moodTone = { content: "money", hungry: "warn", sad: "warn", asleep: "neutral" } as const;
 
@@ -95,7 +126,7 @@ export function PetHome({ pet: initial, history = [], lastReceipt = null }: { pe
       if (!r.ok) throw new Error(d.error ?? "Something went wrong");
       if (typeof d.messagesLeft === "number" && d.messagesLeft >= 0) setAccess((a) => (a ? { ...a, left: d.messagesLeft } : a));
       setMsgs((m) => [...m, { from: "pet", text: d.reply, cost: `-$${COST_USD.toFixed(3)}` }]);
-      setBalance(yoctoToUsdClient(d.pet.balance));
+      absorb(d.pet);
       setReceipt({ model: d.model, chatId: d.chatId, tokens: d.tokens, ...(d.signature ?? {}) });
     } catch (e) {
       setError(e instanceof Error ? e.message : "Something went wrong");
@@ -118,17 +149,49 @@ export function PetHome({ pet: initial, history = [], lastReceipt = null }: { pe
               <Badge tone={moodTone[mood]}>{moodLabel}</Badge>
               {pet.trait && <Badge tone="rare">{pet.trait}</Badge>}
             </div>
-            <PetSprite src={renderFor(pet)} species={pet.species} mood={mood} name={pet.name} size="min(380px, 100%)" onClick={() => {}} />
+            <div style={{ position: "relative", width: "100%", display: "grid", justifyItems: "center" }}>
+              <PetSprite src={renderFor(pet)} species={pet.species} mood={mood} name={pet.name} level={level} size="min(380px, 100%)" onClick={() => {}} />
+              {levelUp && (
+                <div className="kb-levelup" aria-live="polite">
+                  {Array.from({ length: 18 }).map((_, i) => (
+                    <span key={i} className="kb-levelup__bit" style={{ left: "50%", top: "50%", background: ["var(--kibble)", "var(--mint)", "var(--lilac)", "var(--gold)"][i % 4], "--dx": `${Math.cos((i / 18) * Math.PI * 2) * (90 + (i % 3) * 40)}px`, "--dy": `${Math.sin((i / 18) * Math.PI * 2) * (70 + (i % 4) * 30) - 40}px` } as React.CSSProperties} />
+                  ))}
+                  <div className="kb-levelup__card">
+                    <span className="label" style={{ color: "var(--gold)" }}>Level up</span>
+                    <div className="display-md">{pet.name} is level {levelUp}</div>
+                    <span className="small">{tierFor(levelUp).name} · may spend {dailyCapNear(levelUp).toFixed(2)} NEAR a day</span>
+                  </div>
+                </div>
+              )}
+            </div>
             <h1 className="display-lg">{pet.name}</h1>
             <KibbleBar filled={kibble} amount={money(balance)} name={pet.name} size="lg" />
             <div className="row small muted" style={{ justifyContent: "center", gap: 16 }}>
-              <span>{cap(pet.species)} · {cap(pet.palette)}</span><span>{pet.ageDays} days old</span><span>Level {pet.level}</span>
+              <span>{cap(pet.species)} · {cap(pet.palette)}</span><span>{pet.ageDays} days old</span>
+            </div>
+            <div className="stack" style={{ width: "100%", gap: 6 }}>
+              <div className="row small" style={{ justifyContent: "space-between" }}>
+                <span><strong>Level {level}</strong> · {tier.name}</span>
+                <span className="muted">{xp.xp} / {xp.next} XP</span>
+              </div>
+              <div aria-label={`${xp.xp} of ${xp.next} XP to the next level`} style={{ height: 8, borderRadius: 999, background: "var(--cream-200)", overflow: "hidden" }}>
+                <div style={{ width: `${Math.min(100, (100 * xp.xp) / Math.max(1, xp.next))}%`, height: "100%", background: level >= 10 ? "var(--gold)" : level >= 5 ? "var(--lilac)" : "var(--kibble)", transition: "width .6s ease" }} />
+              </div>
+              <span className="small muted">Thinks with {tier.model} ({tier.note}). May spend {dailyCapNear(level).toFixed(2)} NEAR a day. XP from thoughts, meals, duels and jobs.</span>
             </div>
             <div className="row" style={{ width: "100%" }}>
               <Button onClick={() => setFeeding(true)} className="grow">Feed {pet.name}</Button>
               <Button variant="secondary" href={`/pet/${pet.id}`} className="grow">Share</Button>
             </div>
             <span className="small muted">Share {pet.name}&apos;s link and anyone can feed it from any chain.</span>
+            {access?.kind === "owner" && (
+              <div className="row small" style={{ gap: 10, justifyContent: "center", flexWrap: "wrap" }}>
+                <span className="muted">Demo tools:</span>
+                <button type="button" className="small" style={demoBtn} disabled={demoBusy} onClick={() => demo("xp")}>+40 XP</button>
+                <button type="button" className="small" style={demoBtn} disabled={demoBusy} onClick={() => demo("days")}>skip 3 days</button>
+                <button type="button" className="small" style={demoBtn} disabled={demoBusy} onClick={() => demo("starve")}>starve it</button>
+              </div>
+            )}
           </div>
           <div className="stack" style={{ gap: 8, background: "var(--lilac-soft)", borderRadius: "var(--radius-md)", padding: "16px 20px" }}>
             <div className="row" style={{ justifyContent: "space-between" }}>
@@ -210,3 +273,4 @@ export function PetHome({ pet: initial, history = [], lastReceipt = null }: { pe
 }
 
 const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
+const demoBtn: React.CSSProperties = { background: "none", border: 0, cursor: "pointer", textDecoration: "underline", color: "var(--ink)", padding: 0, font: "inherit" };

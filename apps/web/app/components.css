@@ -111,6 +111,24 @@
 .kb-sprite--blob:not(.kb-sprite--asleep):hover .kb-sprite__img{animation:kb-jiggle .7s ease-in-out both}
 .kb-sprite--asleep:hover .kb-sprite__img{animation:kb-stir 1.2s ease-in-out both}
 .kb-sprite.kb-sprite--talk .kb-sprite__img{animation:kb-talk .45s ease-in-out both !important}
+/* evolution: level 5 earns a soft aura, level 10 a golden one with drifting sparks */
+.kb-sprite__aura{position:absolute;inset:-4%;border-radius:calc(var(--radius-md) + 8px);pointer-events:none;background:radial-gradient(closest-side,rgba(130,110,255,.0) 70%,rgba(130,110,255,.28) 100%);animation:kb-aura 4s ease-in-out infinite;z-index:0}
+.kb-sprite--legend .kb-sprite__aura{background:radial-gradient(closest-side,rgba(255,196,60,0) 66%,rgba(255,196,60,.45) 100%);animation-duration:3s}
+.kb-sprite--evolved .kb-sprite__img,.kb-sprite--legend .kb-sprite__img{position:relative;z-index:1;box-shadow:0 0 0 3px rgba(130,110,255,.35),0 12px 30px rgba(130,110,255,.18)}
+.kb-sprite--legend .kb-sprite__img{box-shadow:0 0 0 3px rgba(255,196,60,.6),0 14px 36px rgba(255,196,60,.25)}
+.kb-sprite__spark{position:absolute;width:6%;height:6%;border-radius:50%;background:radial-gradient(circle,#fff 0 30%,rgba(255,214,90,.9) 31% 60%,transparent 61%);pointer-events:none;z-index:2;opacity:0;animation:kb-spark 2.8s ease-in-out infinite}
+.kb-sprite__spark:nth-child(3){left:12%;top:18%;animation-delay:0s}
+.kb-sprite__spark:nth-child(4){left:78%;top:22%;animation-delay:.7s}
+.kb-sprite__spark:nth-child(5){left:22%;top:70%;animation-delay:1.4s}
+.kb-sprite__spark:nth-child(6){left:72%;top:64%;animation-delay:2.1s}
+@keyframes kb-aura{0%,100%{opacity:.7;transform:scale(1)}50%{opacity:1;transform:scale(1.03)}}
+@keyframes kb-spark{0%,100%{opacity:0;transform:translateY(0) scale(.6)}30%{opacity:1;transform:translateY(-6px) scale(1)}70%{opacity:.8;transform:translateY(-14px) scale(.8)}}
+/* level-up burst over the device */
+.kb-levelup{position:absolute;inset:0;display:grid;place-items:center;pointer-events:none;z-index:5}
+.kb-levelup__card{background:var(--ink);color:var(--cream-000);border-radius:var(--radius-md);padding:16px 22px;box-shadow:0 20px 50px rgba(31,26,46,.35);animation:kb-pop .6s cubic-bezier(.2,1.4,.4,1) both;text-align:center}
+.kb-levelup__bit{position:absolute;width:10px;height:14px;border-radius:3px;animation:kb-confetti 1.6s ease-out forwards}
+@keyframes kb-pop{0%{transform:scale(.6);opacity:0}100%{transform:scale(1);opacity:1}}
+@keyframes kb-confetti{0%{transform:translate(0,0) rotate(0);opacity:1}100%{transform:translate(var(--dx),var(--dy)) rotate(540deg);opacity:0}}
 @keyframes kb-breathe{0%,100%{transform:translateY(0) scale(1,1) rotateY(var(--kb-tilt-x,0deg)) rotateX(var(--kb-tilt-y,0deg))}50%{transform:translateY(-1.5%) scale(1.012,.988) rotateY(var(--kb-tilt-x,0deg)) rotateX(var(--kb-tilt-y,0deg))}}
 @keyframes kb-shadow{0%,100%{transform:scaleX(1);opacity:1}50%{transform:scaleX(.94);opacity:.8}}
 @keyframes kb-droop{0%,100%{transform:translateY(1%) rotate(-1.5deg) scale(1,.99)}45%{transform:translateY(1.5%) rotate(1.5deg) scale(1,.985)}50%{transform:translateY(1.5%) rotate(1deg) scale(1,.985)}55%{transform:translateY(1.5%) rotate(2deg) scale(1,.985)}}

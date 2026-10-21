@@ -15,6 +15,9 @@ export type Pet = {
   balanceUsd: number;
   kibble: number;
   level: number;
+  xp: number;
+  xpToNext: number;
+  abandoned: boolean;
   mood: Mood;
   ageDays: number;
   earnedUsd: number;
@@ -57,6 +60,16 @@ export function renderFor(pet: Pick<Pet, "species" | "mood" | "trait">) {
 }
 
 export const money = (usd: number) => `$${usd.toFixed(2)}`;
+
+/** What a level means: the brain tier it thinks with and how much it may spend per day. */
+export function tierFor(level: number) {
+  if (level >= 10) return { name: "Great brain", model: "qwen3.5-397B", note: "the largest private model" };
+  if (level >= 5) return { name: "Bigger brain", model: "Qwen3.6-35B", note: "a mid-size private model" };
+  return { name: "Small brain", model: "Qwen3.8-27B", note: "a compact private model" };
+}
+export const dailyCapNear = (level: number) => Math.min(1, 0.04 + 0.02 * (level - 1));
+/** The look a level earns: a soft aura at 5, a golden one with sparkles at 10. */
+export const evolutionFor = (level: number): "" | "evolved" | "legend" => (level >= 10 ? "legend" : level >= 5 ? "evolved" : "");
 
 export function personalityFor(id: string) {
   return personalities.personalities.find((p) => p.id === id);

@@ -1,0 +1,29 @@
+import { NextResponse } from "next/server";
+import { PETS, brainForPets, getPetView, type PetView } from "@/lib/near";
+import { readToken } from "@/lib/auth";
+
+export const runtime = "nodejs";
+
+/* Demo tools for owners and judges, only while the contract has demo tools switched on.
+   POST { petId, token, tool: "xp" | "days" | "starve" } */
+export async function POST(req: Request) {
+  const body = (await req.json().catch(() => ({}))) as { petId?: string; token?: string; tool?: string };
+  const petId = String(body.petId ?? "");
+  const s = readToken(body.token);
+  if (!s || s.petId !== petId || s.kind !== "owner") return NextResponse.json({ error: "Only the owner can use demo tools" }, { status: 403 });
+  try {
+    const brain = brainForPets();
+    type Outcome = { status?: { SuccessValue?: string } };
+    let outcome: Outcome | undefined;
+    if (body.tool === "xp") outcome = await brain.call<Outcome>(PETS, "add_xp", { pet_id: petId, xp: 40 }, { gas: "30 Tgas" });
+    else if (body.tool === "days") outcome = await brain.call<Outcome>(PETS, "fast_forward", { pet_id: petId, days: 3, drain: false }, { gas: "30 Tgas" });
+    else if (body.tool === "starve") outcome = await brain.call<Outcome>(PETS, "fast_forward", { pet_id: petId, days: 1, drain: true }, { gas: "30 Tgas" });
+    else return NextResponse.json({ error: "Unknown tool" }, { status: 400 });
+    // the contract returns the updated view; reading it back immediately can race finality
+    const encoded = outcome?.status?.SuccessValue;
+    const pet: PetView | null = encoded ? (JSON.parse(Buffer.from(encoded, "base64").toString("utf8")) as PetView) : await getPetView(petId);
+    return NextResponse.json({ pet });
+  } catch (e) {
+    return NextResponse.json({ error: e instanceof Error ? e.message : "Demo tool failed" }, { status: 500 });
+  }
+}

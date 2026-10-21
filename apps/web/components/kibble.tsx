@@ -182,6 +182,7 @@ export function PetSprite({
   mood = "content",
   name = "Pet",
   size,
+  level = 1,
   onClick,
   className,
 }: {
@@ -189,6 +190,7 @@ export function PetSprite({
   species: Species;
   mood?: Mood;
   name?: string;
+  level?: number;
   size?: number | string;
   onClick?: () => void;
   className?: string;
@@ -219,7 +221,7 @@ export function PetSprite({
   return (
     <div
       ref={ref}
-      className={cx("kb-sprite", `kb-sprite--${species}`, `kb-sprite--${mood}`, talking && "kb-sprite--talk", className)}
+      className={cx("kb-sprite", `kb-sprite--${species}`, `kb-sprite--${mood}`, level >= 10 ? "kb-sprite--legend" : level >= 5 ? "kb-sprite--evolved" : null, talking && "kb-sprite--talk", className)}
       style={style}
       onMouseMove={onMove}
       onMouseLeave={onLeave}
@@ -229,6 +231,12 @@ export function PetSprite({
       aria-label={`${name}, ${species}, ${mood}`}
     >
       <div className="kb-sprite__shadow" />
+      {level >= 5 && <span className="kb-sprite__aura" aria-hidden />}
+      {level >= 10 && (
+        <>
+          <span className="kb-sprite__spark" aria-hidden /><span className="kb-sprite__spark" aria-hidden /><span className="kb-sprite__spark" aria-hidden /><span className="kb-sprite__spark" aria-hidden />
+        </>
+      )}
       {/* eslint-disable-next-line @next/next/no-img-element */}
       <img
         className="kb-sprite__img"
