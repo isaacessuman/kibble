@@ -1,4 +1,4 @@
-# Kibble web app (Next.js 16 in a pnpm workspace). Secrets are set in the Netlify UI/CLI,
+# Kibble web app (Next.js 16 in a pnpm workspace). Pushes to main deploy automatically. Secrets are set in the Netlify UI/CLI,
 # never here. The Next.js runtime is detected automatically.
 [build]
   base = "apps/web"
