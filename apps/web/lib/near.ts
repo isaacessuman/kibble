@@ -68,13 +68,34 @@ export type PetView = {
   daily_spent: string;
 };
 
+/* Short caches: a page can ask for the same pet several times in one render, and serverless
+   instances answer many requests a minute. Seconds, not minutes, so chat and feeding stay live. */
+const cache = new Map<string, { at: number; v: unknown }>();
+async function cached<T>(key: string, ttlMs: number, load: () => Promise<T>): Promise<T> {
+  const hit = cache.get(key);
+  if (hit && Date.now() - hit.at < ttlMs) return hit.v as T;
+  const v = await load();
+  cache.set(key, { at: Date.now(), v });
+  if (cache.size > 500) cache.delete(cache.keys().next().value as string);
+  return v;
+}
+export function forget(key: string) {
+  for (const k of Array.from(cache.keys())) if (k.includes(key)) cache.delete(k);
+}
+
 export async function getPetView(id: string): Promise<PetView | null> {
   await refreshNearPrice();
+  return cached(`pet:${id}`, 2500, () => getPetViewLive(id));
+}
+async function getPetViewLive(id: string): Promise<PetView | null> {
   return (await near().view(PETS, "get_pet", { pet_id: id })) as PetView | null;
 }
 
 export async function getLeaderboard(kind: string, limit = 20): Promise<PetView[]> {
   await refreshNearPrice();
+  return cached(`board:${kind}:${limit}`, 8000, () => getLeaderboardLive(kind, limit));
+}
+async function getLeaderboardLive(kind: string, limit = 20): Promise<PetView[]> {
   return (await near().view(PETS, "leaderboard", { kind, limit })) as PetView[];
 }
 

@@ -1,7 +1,7 @@
 import "server-only";
 import OpenAI from "openai";
 import personalities from "@content/personalities.json";
-import { PETS, brainForPets, getPetView, near, yoctoToUsd, type PetView } from "./near";
+import { PETS, brainForPets, forget, getPetView, near, yoctoToUsd, type PetView } from "./near";
 import { FOLD_AT, FOLD_COUNT, addEvent, ago, appendMessages, loadMemory, memoryRootOf, saveMemory, syncEvents, type PetMemory } from "./store";
 
 /* The brain: builds the pet's prompt, thinks inside NEAR AI Cloud's TEE, verifies the reply
@@ -105,6 +105,8 @@ export async function think(petId: string, text: string, payer: string = petId):
     payer === petId ? { pet_id: petId, cost: THOUGHT_COST_YOCTO.toString(), memory_root: memoryRoot } : { pet_id: payer, cost: THOUGHT_COST_YOCTO.toString(), memory_root: null },
     { gas: "30 Tgas" },
   );
+  forget(`pet:${petId}`);
+  forget(`pet:${payer}`);
   // The contract returns the updated PetView; it is base64 JSON in the outcome.
   const encoded = outcome?.status?.SuccessValue;
   const chargedView: PetView = encoded ? (JSON.parse(Buffer.from(encoded, "base64").toString("utf8")) as PetView) : (await getPetView(petId)) ?? pet;

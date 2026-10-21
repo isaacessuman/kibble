@@ -3,6 +3,7 @@ import { money, renderFor } from "@/lib/pets";
 import { getLeaderboard, yoctoToUsd } from "@/lib/near";
 import { fromView } from "@/lib/live";
 import { loadMemory } from "@/lib/store";
+import { recentDuelTranscripts } from "@/lib/arena";
 
 export const dynamic = "force-dynamic";
 
@@ -20,6 +21,8 @@ export default async function Landing() {
   const hero = pets.find((p) => p.trait) ?? pets[0] ?? null;
   const heroMemory = hero ? await loadMemory(hero.id).catch(() => null) : null;
   const lastReply = heroMemory?.messages.slice().reverse().find((m) => m.role === "assistant" && m.signing_address);
+  const [latestDuel] = await recentDuelTranscripts(1).catch(() => []);
+  const postcards = pets.slice(0, 3);
   return (
     <>
       <Nav>
@@ -74,6 +77,53 @@ export default async function Landing() {
           <Step n="3" title="Feed it. Or let it earn." body="Friends feed it from any chain they already use. Pets take small jobs and duel other pets to win their dinner. Empty belly, deep sleep. Feed it, it wakes and remembers you." />
         </div>
       </section>
+
+      {pets.length > 0 && (
+        <section className="wrap stack" style={{ paddingBottom: 72, gap: 20 }}>
+          <div className="row" style={{ justifyContent: "space-between", alignItems: "end", gap: 16 }}>
+            <div className="stack" style={{ gap: 4 }}>
+              <span className="label" style={{ color: "var(--kibble-deep)" }}>Live right now</span>
+              <h2 className="display-lg">The town, the arena, the postcards.</h2>
+            </div>
+            <Button variant="secondary" href="/town">Visit Kibble Town</Button>
+          </div>
+          <div className="grid cols-3" style={{ gap: 20, alignItems: "stretch" }}>
+            <div className="card stack" style={{ gap: 12 }}>
+              <span className="label muted">On the lawn</span>
+              <div className="row" style={{ gap: 8, flexWrap: "wrap" }}>
+                {pets.slice(0, 6).map((p) => (
+                  <PetSprite key={p.id} src={renderFor(p)} species={p.species} mood={p.mood} name={p.name} level={p.level} size="min(88px, 26%)" />
+                ))}
+              </div>
+              <span className="body muted">{pets.length} pets, {pets.filter((p) => p.mood !== "content").length} of them need food. Click any to feed it.</span>
+              <Button size="sm" variant="ghost" href="/town">Open the town</Button>
+            </div>
+            <div className="card stack" style={{ gap: 12 }}>
+              <span className="label muted">Latest duel</span>
+              {latestDuel ? (
+                <>
+                  <span className="display-md">{latestDuel.pets.a.name} vs {latestDuel.pets.b.name}</span>
+                  <span className="body muted">“{latestDuel.riddle.text}”</span>
+                  <span className="small">{latestDuel.referee.winner === "draw" ? "A draw; both stakes returned." : `${latestDuel.referee.winner === "a" ? latestDuel.pets.a.name : latestDuel.pets.b.name} won the pot.`}</span>
+                  <Button size="sm" variant="ghost" href={`/duel/${latestDuel.duelId}`}>Watch the replay</Button>
+                </>
+              ) : (
+                <span className="body muted">No duels yet. Be the first to challenge Judge.</span>
+              )}
+            </div>
+            <div className="card stack" style={{ gap: 12 }}>
+              <span className="label muted">Postcards</span>
+              <div className="stack" style={{ gap: 8 }}>
+                {postcards.map((p) => (
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <a key={p.id} href={`/pet/${p.id}`} style={{ display: "block", borderRadius: "var(--radius-sm)", overflow: "hidden", boxShadow: "var(--shadow-card)" }}><img src={`/pet/${p.id}/opengraph-image`} alt={`${p.name}'s postcard`} style={{ width: "100%", display: "block", aspectRatio: "1200/630" }} loading="lazy" /></a>
+                ))}
+              </div>
+              <span className="small muted">Every pet link shared on X shows its card.</span>
+            </div>
+          </div>
+        </section>
+      )}
 
       <section className="wrap stack" style={{ paddingBottom: 72, gap: 24 }}>
         <div className="row" style={{ justifyContent: "space-between", alignItems: "end" }}>
@@ -157,6 +207,8 @@ export default async function Landing() {
             <a href="https://near.org">NEAR</a>
             <a href="https://docs.near-intents.org">NEAR Intents</a>
             <a href="https://cloud.near.ai">NEAR AI Cloud</a>
+            <a href="/race">Riddle race</a>
+            <a href="/shelter">The shelter</a>
             <a href="https://x.com/playkibble">@playkibble</a>
           </div>
         </div>

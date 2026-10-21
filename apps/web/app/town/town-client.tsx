@@ -16,19 +16,28 @@ export function TownClient({ pets }: { pets: Pet[] }) {
   const [picked, setPicked] = useState<string | null>(pets[0]?.id ?? null);
   const [feeding, setFeeding] = useState<Pet | null>(null);
   const [mounted, setMounted] = useState(false);
-  useEffect(() => setMounted(true), []);
+  const [narrow, setNarrow] = useState(false);
+  useEffect(() => {
+    setMounted(true);
+    const check = () => setNarrow(window.innerWidth < 640);
+    check();
+    window.addEventListener("resize", check);
+    return () => window.removeEventListener("resize", check);
+  }, []);
 
   const placed = useMemo(() => {
-    const cols = Math.max(3, Math.min(6, Math.ceil(Math.sqrt(pets.length * 1.6))));
+    // phones get two columns and more rows; the lawn grows to fit
+    const cols = narrow ? 2 : Math.max(3, Math.min(6, Math.ceil(Math.sqrt(pets.length * 1.6))));
     return pets.map((p, i) => {
       const h = hash(p.id);
       const col = i % cols;
       const row = Math.floor(i / cols);
       const x = ((col + 0.5) / cols) * 100 + ((h % 11) - 5) * 0.8;
-      const y = 18 + row * 30 + ((h >> 4) % 9) * 1.2;
-      return { pet: p, x: Math.max(6, Math.min(94, x)), y: Math.max(8, Math.min(78, y)), dx: ((h >> 8) % 60) - 30, dy: ((h >> 12) % 30) - 15, dur: 14 + ((h >> 16) % 12) };
+      const rowGap = narrow ? 24 : 30;
+      const y = 18 + row * rowGap + ((h >> 4) % 9) * 1.2;
+      return { pet: p, x: Math.max(narrow ? 20 : 6, Math.min(narrow ? 80 : 94, x)), y: Math.max(8, Math.min(84, y)), dx: ((h >> 8) % (narrow ? 20 : 60)) - (narrow ? 10 : 30), dy: ((h >> 12) % 30) - 15, dur: 14 + ((h >> 16) % 12) };
     });
-  }, [pets]);
+  }, [pets, narrow]);
 
   const sel = pets.find((p) => p.id === picked) ?? null;
   const hungry = pets.filter((p) => p.mood !== "content").length;
@@ -55,7 +64,7 @@ export function TownClient({ pets }: { pets: Pet[] }) {
       </section>
 
       <section className="wrap" style={{ paddingBottom: 72 }}>
-        <div className="kb-lawn">
+        <div className="kb-lawn" style={narrow ? { height: `${Math.max(420, 140 + Math.ceil(pets.length / 2) * 190)}px` } : undefined}>
           <div className="row" style={{ position: "absolute", left: 24, top: 20, gap: 8, zIndex: 3 }}>
             <Badge tone="money" dot>Fed</Badge><Badge tone="warn" dot>Hungry</Badge><Badge tone="neutral" dot>Asleep</Badge><Badge tone="rare" dot>Rare</Badge>
           </div>
@@ -67,7 +76,7 @@ export function TownClient({ pets }: { pets: Pet[] }) {
               style={{ left: `${x}%`, top: `${y}%`, "--dx": `${dx}px`, "--dy": `${dy}px`, "--dur": `${dur}s`, animationPlayState: mounted && pet.mood !== "asleep" ? "running" : "paused" } as React.CSSProperties}
             >
               <PetSprite src={renderFor(pet)} species={pet.species} mood={pet.mood} name={pet.name} level={pet.level} size="min(150px, 18vw)" onClick={() => setPicked(pet.id)} />
-              <span className="kb-lawn__tag"><span className="kb-lawn__dot" style={{ background: `var(--${tone(pet)})` }} />{pet.name}<span className="num muted" style={{ marginLeft: 6 }}>{money(pet.balanceUsd)}</span></span>
+              <span className="kb-lawn__tag"><span className="kb-lawn__dot" style={{ background: `var(--${tone(pet)})` }} />{pet.name}{!narrow && <span className="num muted" style={{ marginLeft: 6 }}>{money(pet.balanceUsd)}</span>}</span>
             </div>
           ))}
           {sel && (
