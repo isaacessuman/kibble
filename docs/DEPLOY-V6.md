@@ -1,4 +1,6 @@
-# Pets v6: what Isaac runs, in order
+# Pets v6: the admin steps (all done 22 Oct 2026)
+
+Kept as the record of what was run and as the recipe for the next contract version. All three steps below ran on 22 Oct; the prover shows five of five for pet #7 and Biscuit #1 wears a beanie on chain.
 
 Built 22 Oct 2026: prompts on chain, prompt roots, the wardrobe, signature verification, the prover and voice. The app side is deployed by the push to `main`. The chain side needs the admin key, which lives only in Isaac's keychain, so these three commands are his. Each one is safe to run twice.
 
