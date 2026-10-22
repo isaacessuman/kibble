@@ -45,8 +45,8 @@ Research spikes (throwaway, outside the repo):
   8. [x] Story first (done 22 Oct): README opens with "A day in Pickle's life" from Pickle's real diary and on-chain counters, then problem, answer, proof, what it leads to; the video shot list and the X post lead with Pickle too; the "why it is not simple" beat is shot 6 (brain keys on NearBlocks). Numbers in the story are to be re-checked against the pet page before recording and before submission.
   9. [x] Seed-the-demo-world script (done 22 Oct, dry-run against mainnet): `pnpm seed:status | seed:dry | seed | seed:wake` in apps/web (scripts/seed-world.mjs). Seeds Crumb (hungry), Dozer (asleep with a dream), Pudding on the market at 1.5 NEAR, Judge challenging Biscuit, and a delivered naming job waiting for a rating; wake feeds every sleeper before judging. Costs about 0.75 NEAR from players.kibble.near; run for real on 15 Nov (see item 12).
   10. [x] Judge Q&A (done 22 Oct): docs/JUDGE-QA.md, ten questions with answers that point at keys, contracts and endpoints, linked from the README; re-read before submission and after the November features land.
-  11. [ ] Attention plan, kept quiet until submission (Isaac's decision 21 Oct: no progress posts anywhere before the entry is in, so the idea is not copied): the only public moment is the demo post on X at submission; the phone-in-hand shot in the video; the NEAR Agent Market listing and the weekly ship stream come after judging, not before.
-  12. [ ] Rules written into the plan: the last two days of the window (Nov 13-14) are demo polish only, nothing new; every account topped up, `pnpm seed` run on Nov 15 and `pnpm seed:wake` on the morning of Nov 16 so every pet is awake before judging starts.
+  11. [x] Attention plan, written as rules (22 Oct): see "Rules for November" below.
+  12. [x] Rules written into the plan (22 Oct): see "Rules for November" below. October list closed 22 Oct, nine days early; the time until 1 Nov is for rest, the video dry run, and reading the November items again.
   Isaac now: top up players.kibble.near; a rough first take of the video to find what reads badly.
 - [ ] **November window checklist (agreed 21 Oct; 23 items; every item ships inside Nov 1-14, in this order; if time runs short, the tournament, Kibble Kit and the loose ends become "next" in the README):**
   1. [ ] Prompt on chain: personality prompts in the pets contract, read by the brain each thought, hash of the assembled prompt committed with the memory root.
@@ -83,6 +83,16 @@ Research spikes (throwaway, outside the repo):
 - [x] **Mainnet deployment (21 Oct):** `pets.kibble.near` and `arena.kibble.near` deployed and initialised; `brain.kibble.near` and `relayer.kibble.near` created; first pet minted (Biscuit #1, lilac pup, sage). ~9.5 NEAR used, mostly refundable storage.
 
 Deliverable by Oct 31: every open question in `PRD.md` §10 answered and written into `ARCHITECTURE.md`. Research findings live in `RESEARCH.md`.
+
+## Rules for November (agreed 21–22 Oct)
+
+1. **No public word before the entry is in.** No progress posts on X, Telegram, Discord or the NEAR builders groups; no listing on the NEAR Agent Market; no stream. The repo stays private until submission day. The one public moment is the demo post on X at submission, which Isaac confirms word for word before it goes out. The weekly ship stream and the Agent Market listing come after judging ends on 18 Nov.
+2. **Nothing new in the last two days.** Nov 13 and 14 are demo polish only: copy, screenshots, the video, the judge path run against the live site. Any feature not merged by the end of Nov 12 waits for after judging.
+3. **Submit on Nov 12 or 13, never on the 14th.** The 14th is the buffer for a failed upload or a rule change. Payload shown to Isaac field by field, sent once, request id kept.
+4. **The world is ready before judging.** On Nov 15: top up `brain.kibble.near` to 2 NEAR and `players.kibble.near` to 3 NEAR, run `pnpm seed:status`, then `pnpm seed`, accept duel 13 (or whatever is open) from kibble.near only if the plan is to show a settled duel, rate the delivered job only if the plan is to show a paid one. On the morning of Nov 16: `pnpm seed:wake`, then `pnpm test:judge:live`, then read every page once on a phone.
+5. **Keys and money.** Nothing that reads `.env` prints to a log. The admin wallet signs top-ups and withdrawals; nobody else does. Every feature that spends from a pet keeps the daily cap in the contract, never in the app.
+6. **Honesty in the story.** Every number in the README, the video and the X post is re-checked against the chain on the day it is recorded or posted.
+7. **Judge path before every push to main** during the window: `pnpm test:judge` locally, `test:judge:live` after each deploy that touches the contracts or the chat.
 
 ## Phase 1 — Build (1–14 November)
 
