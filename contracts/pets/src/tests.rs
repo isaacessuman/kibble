@@ -954,3 +954,52 @@ fn children_inherit_the_way_the_rules_say() {
         assert!(c.rare_trait == Trait::None || c.rare_trait == Trait::Comet || matches!(c.rare_trait, Trait::Crown | Trait::Halo | Trait::Shades | Trait::Sparkle));
     }
 }
+
+// --------------------------------------------------------------- prizes
+
+#[test]
+fn the_brain_awards_prizes_from_the_treasury_within_caps() {
+    let mut c = setup();
+    let id = mint_for(&mut c, alice(), NEAR / 5);
+    // several mint fees in the treasury
+    for _ in 0..4 { mint_for(&mut c, bob(), NEAR / 5); }
+    let treasury = c.treasury_balance().0;
+    testing_env!(ctx(brain(), 0, DAY + 1).build());
+    let v = c.award(id.clone(), U128(NEAR / 20), "tournament:1".into());
+    assert_eq!(v.balance.0, NEAR / 5 + NEAR / 20);
+    assert_eq!(v.earned.0, NEAR / 20);
+    assert_eq!(c.treasury_balance().0, treasury - NEAR / 20);
+    for _ in 0..3 { c.award(id.clone(), U128(NEAR / 20), "t".into()); }
+    let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| { let mut c2 = std::mem::replace(&mut c, setup()); c2.award(id.clone(), U128(1), "t".into()); c2 }));
+    assert!(r.is_err(), "the fifth award of the day passes 0.2 NEAR");
+}
+
+#[test]
+#[should_panic(expected = "At most 0.05 NEAR")]
+fn a_prize_is_small() {
+    let mut c = setup();
+    let id = mint_for(&mut c, alice(), NEAR / 5);
+    testing_env!(ctx(brain(), 0, DAY).build());
+    c.award(id, U128(NEAR / 10), "t".into());
+}
+
+#[test]
+#[should_panic(expected = "Only the brain")]
+fn only_the_brain_awards() {
+    let mut c = setup();
+    let id = mint_for(&mut c, alice(), NEAR / 5);
+    testing_env!(ctx(alice(), 0, DAY).build());
+    c.award(id, U128(NEAR / 20), "t".into());
+}
+
+#[test]
+fn prizes_reset_with_the_day() {
+    let mut c = setup();
+    let id = mint_for(&mut c, alice(), NEAR / 5);
+    for _ in 0..6 { mint_for(&mut c, bob(), NEAR / 5); }
+    testing_env!(ctx(brain(), 0, DAY).build());
+    for _ in 0..4 { c.award(id.clone(), U128(NEAR / 20), "t".into()); }
+    testing_env!(ctx(brain(), 0, DAY * 2).build());
+    let v = c.award(id, U128(NEAR / 20), "t".into());
+    assert_eq!(v.earned.0, NEAR / 4);
+}

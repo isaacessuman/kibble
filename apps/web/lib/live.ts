@@ -29,6 +29,7 @@ export function fromView(v: PetView, owner = ""): Pet {
     fedBy: v.fed_by,
     owner,
     memory: "",
+    quietDays: Math.max(0, Math.floor((Date.now() - Math.max(v.last_fed_at, v.last_active_at) / 1e6) / 86_400_000)),
     outfit: v.outfit ?? [],
     wardrobe: v.wardrobe ?? [],
     parents: v.parents ?? null,

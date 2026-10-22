@@ -10,7 +10,7 @@ import { Wardrobe } from "./wardrobe";
 import { MicButton, SpeakerToggle, useSpeech } from "./voice";
 import { loadSession } from "@/lib/session";
 import { Badge, Button, ChatBubble, KibbleBar, PetSprite, Strip } from "@/components/kibble";
-import { dailyCapNear, kibbleFor, money, moodFor, personalityFor, renderFor, tierFor, yoctoToUsdClient, type Pet } from "@/lib/pets";
+import { dailyCapNear, isGhost, kibbleFor, money, moodFor, personalityFor, renderFor, tierFor, yoctoToUsdClient, type Pet } from "@/lib/pets";
 import { cachedToken, forgetToken, guestOwnerToken, paidToken, walletOwnerToken } from "@/lib/chat-auth";
 import { useWallet } from "@/lib/wallet";
 import { PETS } from "@/lib/guest-sign";
@@ -160,7 +160,7 @@ export function PetHome({ pet: initial, history = [], lastReceipt = null, others
         <div className="stack" style={{ gap: 16 }}>
           <div className="card stack" style={{ alignItems: "center", gap: 16, padding: 24 }}>
             <div className="row" style={{ justifyContent: "space-between", width: "100%" }}>
-              <Badge tone={moodTone[mood]}>{moodLabel}</Badge>
+              <Badge tone={moodTone[mood]}>{isGhost({ ...pet, mood }) ? "Ghost" : moodLabel}</Badge>
               {pet.trait && <Badge tone="rare">{pet.trait}</Badge>}
             </div>
             <div style={{ position: "relative", width: "100%", display: "grid", justifyItems: "center" }}>
@@ -261,7 +261,7 @@ export function PetHome({ pet: initial, history = [], lastReceipt = null, others
             </div>
           )}
           {mood === "hungry" && <div style={{ padding: "12px 24px 0" }}><Strip tone="warn">{pet.name} is hungry. Feed {pet.name} to keep chatting.</Strip></div>}
-          {mood === "asleep" && <div style={{ padding: "12px 24px 0" }}><Strip tone="warn">{pet.name} is asleep. Feed {pet.name} to wake it.</Strip></div>}
+          {mood === "asleep" && <div style={{ padding: "12px 24px 0" }}><Strip tone="warn">{isGhost({ ...pet, mood }) ? `${pet.name} faded into a ghost after ${pet.quietDays} days with an empty bowl. It drifts on the town lawn and dreams one line a day. Feed ${pet.name} to bring it back, memories and all.` : `${pet.name} is asleep. Feed ${pet.name} to wake it.`}</Strip></div>}
           <div className="stack" style={{ padding: 24, flex: 1, gap: 12 }}>
             {msgs.length === 0 && <p className="body muted">Say hello. {pet.name} thinks inside a sealed enclave on NEAR AI Cloud and pays for each reply from its own kibble.</p>}
             {msgs.map((m, i) => {

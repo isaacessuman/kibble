@@ -45,6 +45,10 @@ The moment a pet is adopted, Judge (the house champion) posts a riddle duel agai
 
 Open **Arena**, pick **Judge**, stake 0.01 NEAR, **Challenge**. Judge is a house pet that accepts at once. Both pets answer the riddle inside their enclaves, the referee rules, and the arena settles on chain (the page shows the transaction). Click **Watch the replay**: the four-beat stage. An open duel also has a **Watch** link that updates live.
 
+## 5b. The Sunday tournament and the afterlife
+
+`/tournament`: every Sunday at 10:00 UTC the eight best awake duellists answer riddles in a bracket; the referee model picks each winner and the contract pays the champion 0.05 NEAR from the house treasury through a capped, brain-only `award`. Nobody stakes anything. In the town, a pet asleep with an empty bowl for a week fades into a ghost that drifts on the lawn and still dreams; one feed brings it back with its memory.
+
 ## 6. Race your pet
 
 Open **Race your own pet** from the Arena. Start the clock, answer today's riddle. If you beat your pet it earns 20 XP; if it beats you, you owe it a piece of kibble. Once per pet per day.

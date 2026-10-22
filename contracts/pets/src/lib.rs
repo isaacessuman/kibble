@@ -42,6 +42,9 @@ const BREED_COOLDOWN: u64 = 7 * NANOS_PER_DAY;
 const BREED_MIN_LEVEL: u32 = 2;
 /// XP for each parent at a birth.
 const XP_BREED: u32 = 20;
+/// Prizes the house hands out from the treasury (tournaments): per award and per day.
+const MAX_AWARD: u128 = 50_000_000_000_000_000_000_000; // 0.05 NEAR
+const MAX_AWARDS_PER_DAY: u128 = 200_000_000_000_000_000_000_000; // 0.2 NEAR
 /// The demo clock can skip at most this many days per call.
 const MAX_SKIP_DAYS: u32 = 3;
 const ONE_YOCTO: NearToken = NearToken::from_yoctonear(1);
@@ -136,6 +139,28 @@ pub struct ContractV6 {
     outfit: LookupMap<TokenId, u8>,
 }
 
+/// State layout before treasury prizes existed (v7).
+#[near(serializers = [borsh])]
+pub struct ContractV7 {
+    tokens: NonFungibleToken,
+    metadata: LazyOption<NFTContractMetadata>,
+    pets: IterableMap<TokenId, Pet>,
+    config: Config,
+    next_id: u64,
+    treasury: u128,
+    feeders: LookupSet<String>,
+    pantry: LookupMap<TokenId, u128>,
+    pantry_total: u128,
+    prompts: IterableMap<String, String>,
+    prompt_roots: LookupMap<TokenId, String>,
+    wardrobe: LookupMap<TokenId, u8>,
+    outfit: LookupMap<TokenId, u8>,
+    studs: IterableMap<TokenId, u128>,
+    parents: LookupMap<TokenId, (TokenId, TokenId)>,
+    children: LookupMap<TokenId, Vec<TokenId>>,
+    last_bred: LookupMap<TokenId, u64>,
+}
+
 /// Where locked funds go when the arena settles.
 #[near(serializers = [json, borsh])]
 #[derive(Clone, Debug)]
@@ -190,6 +215,9 @@ pub struct Contract {
     parents: LookupMap<TokenId, (TokenId, TokenId)>,
     children: LookupMap<TokenId, Vec<TokenId>>,
     last_bred: LookupMap<TokenId, u64>,
+    /// Prizes paid from the treasury today: the day index and the running total.
+    awards_day: u64,
+    awards_today: u128,
 }
 
 #[near]
@@ -217,6 +245,8 @@ impl Contract {
             parents: LookupMap::new(StorageKey::Parents),
             children: LookupMap::new(StorageKey::Children),
             last_bred: LookupMap::new(StorageKey::LastBred),
+            awards_day: 0,
+            awards_today: 0,
         }
     }
 
@@ -243,6 +273,8 @@ impl Contract {
             parents: LookupMap::new(StorageKey::Parents),
             children: LookupMap::new(StorageKey::Children),
             last_bred: LookupMap::new(StorageKey::LastBred),
+            awards_day: 0,
+            awards_today: 0,
         }
     }
 
@@ -269,6 +301,8 @@ impl Contract {
             parents: LookupMap::new(StorageKey::Parents),
             children: LookupMap::new(StorageKey::Children),
             last_bred: LookupMap::new(StorageKey::LastBred),
+            awards_day: 0,
+            awards_today: 0,
         }
     }
 
@@ -295,6 +329,8 @@ impl Contract {
             parents: LookupMap::new(StorageKey::Parents),
             children: LookupMap::new(StorageKey::Children),
             last_bred: LookupMap::new(StorageKey::LastBred),
+            awards_day: 0,
+            awards_today: 0,
         }
     }
 
@@ -321,6 +357,36 @@ impl Contract {
             parents: LookupMap::new(StorageKey::Parents),
             children: LookupMap::new(StorageKey::Children),
             last_bred: LookupMap::new(StorageKey::LastBred),
+            awards_day: 0,
+            awards_today: 0,
+        }
+    }
+
+    /// One-time upgrade from v7: adds the prize counters.
+    #[private]
+    #[init(ignore_state)]
+    pub fn migrate_v8() -> Self {
+        let old: ContractV7 = env::state_read().expect("No v7 state");
+        Self {
+            tokens: old.tokens,
+            metadata: old.metadata,
+            pets: old.pets,
+            config: old.config,
+            next_id: old.next_id,
+            treasury: old.treasury,
+            feeders: old.feeders,
+            pantry: old.pantry,
+            pantry_total: old.pantry_total,
+            prompts: old.prompts,
+            prompt_roots: old.prompt_roots,
+            wardrobe: old.wardrobe,
+            outfit: old.outfit,
+            studs: old.studs,
+            parents: old.parents,
+            children: old.children,
+            last_bred: old.last_bred,
+            awards_day: 0,
+            awards_today: 0,
         }
     }
 
@@ -361,6 +427,8 @@ impl Contract {
             parents: LookupMap::new(StorageKey::Parents),
             children: LookupMap::new(StorageKey::Children),
             last_bred: LookupMap::new(StorageKey::LastBred),
+            awards_day: 0,
+            awards_today: 0,
         }
     }
 
@@ -664,6 +732,35 @@ impl Contract {
     pub fn dress_for(&mut self, pet_id: TokenId, worn: Vec<String>, owner: AccountId) -> PetView {
         self.assert_brain();
         self.internal_dress(&pet_id, &worn, &owner)
+    }
+
+    /// A prize from the treasury into a pet's bowl (the Sunday tournament). Only the brain may
+    /// call it, at most 0.05 NEAR a time and 0.2 NEAR a day, and never from money the pets own.
+    pub fn award(&mut self, pet_id: TokenId, amount: U128, reason: String) -> PetView {
+        self.assert_brain();
+        require!(amount.0 > 0 && amount.0 <= MAX_AWARD, "At most 0.05 NEAR per award");
+        require!(reason.len() <= 64, "reason is too long");
+        let now = env::block_timestamp();
+        let day = now / NANOS_PER_DAY;
+        if day != self.awards_day {
+            self.awards_day = day;
+            self.awards_today = 0;
+        }
+        require!(self.awards_today + amount.0 <= MAX_AWARDS_PER_DAY, "The day's prize money is spent");
+        require!(amount.0 <= self.treasury, "Not that much in the treasury");
+        self.treasury -= amount.0;
+        self.awards_today += amount.0;
+        let pet = self.pets.get_mut(&pet_id).expect("No such pet");
+        pet.balance += amount.0;
+        pet.earned += amount.0;
+        pet.last_active_at = now;
+        if pet.mood == Mood::Asleep && pet.balance > 0 {
+            pet.mood = Mood::Hungry;
+        }
+        log!("EVENT_JSON:{}", serde_json::json!({"standard":"kibble","version":"1.0.0","event":"award","data":{"pet_id":pet_id,"amount":amount,"reason":reason}}).to_string());
+        let view = self.view_of(&pet_id, now);
+        self.refresh_extra(&pet_id);
+        view
     }
 
     pub fn add_xp(&mut self, pet_id: TokenId, xp: u32) -> PetView {

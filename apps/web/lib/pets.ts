@@ -31,6 +31,8 @@ export type Pet = {
   /** what it wears and what it owns: beanie, scarf, bow, specs */
   outfit?: string[];
   wardrobe?: string[];
+  /** days since anyone fed it or talked to it */
+  quietDays?: number;
   /** breeding: parents by id, how many children, the stud fee in yoctoNEAR while listed */
   parents?: [string, string] | null;
   children?: number;
@@ -57,6 +59,10 @@ export function kibbleFor(balanceUsd: number) {
   const pieceUsd = nearUsd() / 32;
   return Math.min(8, Math.floor(balanceUsd / pieceUsd));
 }
+
+/** A ghost: asleep with an empty bowl for a week or more. Food brings it back. */
+export const GHOST_DAYS = 7;
+export const isGhost = (p: Pick<Pet, "mood" | "quietDays">) => p.mood === "asleep" && (p.quietDays ?? 0) >= GHOST_DAYS;
 
 export function moodFor(kibble: number, daysUnvisited = 0): Mood {
   if (kibble === 0) return "asleep";

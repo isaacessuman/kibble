@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { memo } from "react";
 import { Badge, Button, KibbleBar, PetSprite, chirp } from "@/components/kibble";
 const Sprite = memo(PetSprite);
-import { money, renderFor, type Pet } from "@/lib/pets";
+import { money, renderFor, type Pet, isGhost } from "@/lib/pets";
 import { loadSession } from "@/lib/session";
 import { cachedToken, guestOwnerToken, walletOwnerToken } from "@/lib/chat-auth";
 import { PETS } from "@/lib/guest-sign";
@@ -504,7 +504,7 @@ export function TownClient({ pets: cast, total: census }: { pets: Pet[]; total: 
   const hungry = pets.filter((p) => p.mood !== "content").length;
   const total = pets.reduce((a, p) => a + p.balanceUsd, 0);
   const tone = (p: Pet) => (p.trait ? "gold" : p.mood === "hungry" ? "coral" : p.mood === "asleep" ? "ink-soft" : "mint");
-  const moodLine = (p: Pet) => (p.mood === "asleep" ? `${p.name} is asleep. Feed it to wake it.` : p.mood === "hungry" ? `${p.name} is hungry.` : p.mood === "sad" ? `${p.name} misses its owner.` : `${p.name} is doing fine. Kept by ${p.owner || "a guest"}.`);
+  const moodLine = (p: Pet) => (isGhost(p) ? `${p.name} faded into a ghost after ${p.quietDays} days with an empty bowl. It still dreams one line a day. Food brings it back.` : p.mood === "asleep" ? `${p.name} is asleep. Feed it to wake it.` : p.mood === "hungry" ? `${p.name} is hungry.` : p.mood === "sad" ? `${p.name} misses its owner.` : `${p.name} is doing fine. Kept by ${p.owner || "a guest"}.`);
   const opponentFor = (p: Place) => here(p).find((q) => !mineIds.has(q.id) && q.mood !== "asleep") ?? pets.find((q) => q.owner === "players.kibble.near" && q.mood !== "asleep") ?? null;
   const placeHref = (p: Place) => (p.id === "arena" ? `/arena${sel && selMine ? `?mine=${sel.id}` : ""}${opponentFor(p) ? `${sel && selMine ? "&" : "?"}opponent=${opponentFor(p)!.id}` : ""}` : p.id === "workshop" ? "/jobs" : p.id === "market" ? "/market" : p.id === "shelter" ? "/shelter" : p.id === "lawn" && sel ? `/pet/${sel.id}` : "/adopt");
 
@@ -570,12 +570,12 @@ export function TownClient({ pets: cast, total: census }: { pets: Pet[]; total: 
                 return (
                   <div
                     key={pet.id}
-                    className={`kb-town__pet ${on ? "kb-town__pet--on" : ""} ${isMine ? "kb-town__pet--mine" : ""} ${b.moving && !reduced ? "kb-town__pet--walk" : ""}`}
+                    className={`kb-town__pet ${on ? "kb-town__pet--on" : ""} ${isMine ? "kb-town__pet--mine" : ""} ${b.moving && !reduced ? "kb-town__pet--walk" : ""} ${isGhost(pet) ? "kb-town__pet--ghost" : ""}`}
                     style={{ left: b.x, top: b.y, zIndex: Math.round(b.y), "--face": b.face } as CSSProperties}
                     onPointerDown={(e) => e.stopPropagation()}
                   >
                     <Sprite src={renderFor(pet)} species={pet.species} mood={pet.mood} name={pet.name} level={pet.level} size={SPRITE} onClick={() => pick(pet.id)} />
-                    <span className="kb-town__tag"><span className="kb-lawn__dot" style={{ background: `var(--${tone(pet)})` }} />{pet.name}{isMine && <span className="muted" style={{ marginLeft: 4 }}>· yours</span>}{newcomers.has(pet.id) && <span className="kb-town__new">just adopted</span>}</span>
+                    <span className="kb-town__tag"><span className="kb-lawn__dot" style={{ background: `var(--${tone(pet)})` }} />{pet.name}{isGhost(pet) && <span className="muted" style={{ marginLeft: 4 }}>· ghost</span>}{isMine && <span className="muted" style={{ marginLeft: 4 }}>· yours</span>}{newcomers.has(pet.id) && <span className="kb-town__new">just adopted</span>}</span>
                     {pot?.winner === pet.id && <span className="kb-town__pot" aria-live="polite">+{money(Number(BigInt(pot.pot) / 10n ** 18n) / 1e6 * (Number(document.documentElement.dataset.nearUsd) || 0))} pot</span>}
                   </div>
                 );

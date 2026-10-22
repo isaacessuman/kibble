@@ -61,3 +61,9 @@
 .kb-town__frame:fullscreen{background:var(--cream-100);display:grid;place-items:center;overflow:auto}
 .kb-town__frame:fullscreen .kb-town__scene{margin:auto}
 @media (max-width:900px){.kb-town__tools{top:auto;bottom:12px;left:12px;right:auto}.kb-town__clock{right:12px}}
+
+/* the afterlife: a pet asleep for a week fades to a ghost that drifts a little */
+.kb-town__pet--ghost .kb-sprite, .kb-town__pet--ghost img{filter:grayscale(1) brightness(1.25) contrast(.8);opacity:.5}
+.kb-town__pet--ghost{animation:kb-ghost-drift 6s ease-in-out infinite}
+@keyframes kb-ghost-drift{0%,100%{translate:0 0}50%{translate:0 -10px}}
+@media (prefers-reduced-motion:reduce){.kb-town__pet--ghost{animation:none}}

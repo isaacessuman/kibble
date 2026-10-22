@@ -1,0 +1,28 @@
+import { NextResponse } from "next/server";
+import { timingSafeEqual } from "node:crypto";
+import { lastTournament, runTournament } from "@/lib/tournament";
+
+export const runtime = "nodejs";
+export const maxDuration = 180;
+
+/* The Sunday tournament. POST with the shared secret runs this week's (the scheduled Netlify
+   function does it on Sundays; `?force=1` reruns); GET shows the latest to anyone. */
+const ok = (given: string | null) => {
+  const want = process.env.DAY_SECRET ?? "";
+  if (!want || !given || given.length !== want.length) return false;
+  return timingSafeEqual(Buffer.from(given), Buffer.from(want));
+};
+
+export async function GET() {
+  return NextResponse.json((await lastTournament().catch(() => null)) ?? null);
+}
+
+export async function POST(req: Request) {
+  if (!ok(req.headers.get("x-day-secret"))) return NextResponse.json({ error: "Not the town clock" }, { status: 403 });
+  const force = new URL(req.url).searchParams.get("force") === "1";
+  try {
+    return NextResponse.json(await runTournament(force));
+  } catch (e) {
+    return NextResponse.json({ error: e instanceof Error ? e.message : "The tournament did not finish" }, { status: 500 });
+  }
+}

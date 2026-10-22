@@ -73,7 +73,7 @@ export async function petAnswer(pet: PetView, riddleText: string): Promise<strin
   return (r.choices[0]?.message?.content?.trim() || "...").replace(/\*\*/g, "");
 }
 
-async function refereeVerdict(riddle: { text: string; answer: string; accepted: string[] }, a: string, b: string) {
+export async function refereeVerdict(riddle: { text: string; answer: string; accepted: string[] }, a: string, b: string) {
   const model = "z-ai/glm-5.3-flash";
   const r = await ai().chat.completions.create({
     model,

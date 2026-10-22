@@ -1,0 +1,11 @@
+/* The Sunday tournament: hero and ladder, then the champion and the bracket round by round. */
+.tn{display:flex;flex-direction:column;gap:28px}
+.tn-hero{display:grid;grid-template-columns:minmax(0,1fr) minmax(280px,380px);gap:40px;align-items:start;padding-top:48px}
+.tn-champ{display:flex;gap:20px;align-items:center;flex-wrap:wrap;background:var(--gold-soft,var(--cream-100));border-left:5px solid var(--gold-fill,var(--gold))}
+.tn-rounds{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:16px;align-items:start}
+.tn-match{padding:12px 16px}
+.tn-match summary{cursor:pointer;list-style:none;display:flex;gap:8px;align-items:center;justify-content:space-between;font-weight:800}
+.tn-match summary::-webkit-details-marker{display:none}
+.tn-win{color:var(--kibble-deep)}
+.tn-win::after{content:" ✓"}
+@media (max-width:900px){.tn-hero{grid-template-columns:1fr;padding-top:28px}}

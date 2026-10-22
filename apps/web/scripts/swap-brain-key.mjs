@@ -6,9 +6,9 @@ import { createPublicKey, createPrivateKey } from "node:crypto";
 const ENV = new URL("../../../.env", import.meta.url);
 const env = readFileSync(ENV, "utf8");
 const get = (k) => env.match(new RegExp(`^${k}=(.*)$`, "m"))?.[1]?.trim();
-const next = get("BRAIN_PETS_KEY_V6");
+const next = get(process.argv[2] ?? "BRAIN_PETS_KEY_V6");
 const old = get("BRAIN_PETS_KEY");
-if (!next) throw new Error("BRAIN_PETS_KEY_V6 is not in .env");
+if (!next) throw new Error("the new key is not in .env");
 if (old === next) { console.log("already swapped"); process.exit(0); }
 const ALPHABET = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz";
 const b58d = (s) => { let n = 0n; for (const c of s) n = n * 58n + BigInt(ALPHABET.indexOf(c)); let h = n.toString(16); if (h.length % 2) h = "0" + h; let b = Buffer.from(h, "hex"); let z = 0; for (const c of s) { if (c === "1") z++; else break; } return Buffer.concat([Buffer.alloc(z), b]); };
