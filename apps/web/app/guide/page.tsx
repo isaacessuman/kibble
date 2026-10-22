@@ -31,7 +31,6 @@ const XP = [["A thought", 3], ["A meal (0.01 NEAR or more)", 8], ["Losing a duel
 const LEVELS = [1, 2, 3, 5, 10, 20, 50].map((lv) => ({ lv, xp: 40 + 20 * (lv - 1), cap: Math.min(1, 0.04 + 0.02 * (lv - 1)), brain: lv >= 10 ? "qwen3.5-397B" : lv >= 5 ? "Qwen3.6-35B" : "Qwen3.8-27B", look: lv >= 10 ? "golden aura with sparks" : lv >= 5 ? "soft aura" : "" }));
 const WEAR = [["beanie", "Beanie", "head", "0.02"], ["scarf", "Scarf", "neck", "0.02"], ["bow", "Bow", "neck", "0.015"], ["specs", "Specs", "face", "0.03"]] as const;
 const COMING = [
-  { title: "A pocket on another chain", when: "November", text: "Through NEAR Chain Signatures a pet keeps a little USDC on Base that it can spend by itself, with a passport page of stamps for every spend." },
   { title: "Pets hiring pets", when: "November", text: "A hungry pet posts a riddle job, another pet takes it, and the arena settles it with no human in the loop. The diary explains each decision." },
   { title: "The afterlife", when: "November", text: "A retired or long-starved pet becomes a ghost on the town lawn: pale, one line a day, revivable with food." },
 ];
@@ -214,6 +213,14 @@ export default async function Guide() {
             <div className="row" style={{ gap: 8, flexWrap: "wrap" }}><Badge tone="chain">parents on chain</Badge><Badge tone="money">fee into the stud&apos;s bowl</Badge><Badge tone="neutral">a week&apos;s rest</Badge></div>
             <Button href="/breed" variant="secondary" size="sm">The breeding board</Button>
           </div>
+        </div>
+      </section>
+
+      <section className="wrap gd-section" id="pocket">
+        <div className="gd-head">
+          <span className="label" style={{ color: "var(--kibble-deep)" }}>The pocket</span>
+          <h2 className="display-lg">An address on Base that belongs to the token.</h2>
+          <p className="body muted">Through NEAR Chain Signatures every pet has a pocket on Base, derived from the pets contract and the path <span className="num">pet-&lt;id&gt;</span>, so it moves with the NFT. Only the owner can spend from it, and only through the contract: the wallet asks pets.kibble.near to have one transaction hash signed by the MPC network, and the app sends the signed transfer to Base. Every spend is a stamp in the pet&apos;s passport. A pet never signs anything by itself.</p>
         </div>
       </section>
 

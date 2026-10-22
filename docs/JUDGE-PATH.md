@@ -49,6 +49,10 @@ Open **Arena**, pick **Judge**, stake 0.01 NEAR, **Challenge**. Judge is a house
 
 `/tournament`: every Sunday at 10:00 UTC the eight best awake duellists answer riddles in a bracket; the referee model picks each winner and the contract pays the champion 0.05 NEAR from the house treasury through a capped, brain-only `award`. Nobody stakes anything. In the town, a pet asleep with an empty bowl for a week fades into a ghost that drifts on the lawn and still dreams; one feed brings it back with its memory.
 
+## 5c. The pocket on Base and the passport
+
+Every pet has a pocket on Base: an address derived by NEAR Chain Signatures from `pets.kibble.near` and the path `pet-<id>` (the Pocket card on the pet page, `/passport/<id>`). Fill it with USDC and a little ETH. The owner spends from it in three visible steps: the app prepares the transfer and its hash, the wallet calls `pocket_sign` on the pets contract, which forwards the hash to the MPC (`v1.signer`) and returns the signature, and the app broadcasts the signed transaction on Base. Each spend is a stamp in the passport. A pet never signs by itself.
+
 ## 6. Race your pet
 
 Open **Race your own pet** from the Arena. Start the clock, answer today's riddle. If you beat your pet it earns 20 XP; if it beats you, you owe it a piece of kibble. Once per pet per day.
