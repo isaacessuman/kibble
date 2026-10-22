@@ -9,6 +9,8 @@ import { useWallet } from "@/lib/wallet";
    Styles come from app/components.css; tokens from app/tokens.css. */
 
 const cx = (...xs: Array<string | false | null | undefined>) => xs.filter(Boolean).join(" ");
+/** The operator's account; the contracts enforce it, this only decides whether to show the link. */
+const ADMIN_ACCOUNT = process.env.NEXT_PUBLIC_ADMIN_ACCOUNT ?? "kibble.near";
 
 export type Species = "cat" | "pup" | "frog" | "owl" | "bot" | "blob";
 export type Mood = "content" | "hungry" | "sad" | "asleep";
@@ -138,6 +140,7 @@ export function Nav({ active, children }: { active?: string; children?: ReactNod
     { label: "Jobs", href: "/jobs" },
     { label: "Market", href: "/market" },
     { label: "Leaderboard", href: "/leaderboard" },
+    ...(wallet.account === ADMIN_ACCOUNT ? [{ label: "Admin", href: "/admin" }] : []),
   ];
   return (
     <nav className="kb-nav">

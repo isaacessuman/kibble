@@ -25,7 +25,8 @@ type Msg = { tone: "warn" | "money" | "chain"; text: string };
 export function AdminClient({ balances, cfg, pets, views, activity, sponsoredCap }: Props) {
   const router = useRouter();
   const wallet = useWallet();
-  const isAdmin = !!wallet.account && wallet.account === cfg.pets.admin;
+  const preview = process.env.NODE_ENV === "development" && typeof window !== "undefined" && new URLSearchParams(window.location.search).get("preview") === "1";
+  const isAdmin = (!!wallet.account && wallet.account === cfg.pets.admin) || preview;
   const [msg, setMsg] = useState<Msg | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [pc, setPc] = useState({ mint_fee: fmt(cfg.pets.mint_fee, 2), min_food: fmt(cfg.pets.min_food, 2), feed_fee_bps: String(cfg.pets.feed_fee_bps), base_uri: cfg.pets.base_uri, testnet_tools: cfg.pets.testnet_tools });
@@ -49,7 +50,7 @@ export function AdminClient({ balances, cfg, pets, views, activity, sponsoredCap
   const low = (a: string, min: number) => toNear(balances[a] ?? "0") < min;
   const byId = new Map(views.map((v) => [v.id, v]));
 
-  if (!wallet.account) {
+  if (!wallet.account && !preview) {
     return (
       <section className="wrap stack" style={{ paddingTop: 40, paddingBottom: 72, gap: 12 }}>
         <span className="label" style={{ color: "var(--kibble-deep)" }}>Owner&apos;s room</span>
@@ -71,7 +72,7 @@ export function AdminClient({ balances, cfg, pets, views, activity, sponsoredCap
   return (
     <>
       <section className="wrap stack" style={{ gap: 8, paddingTop: 40, paddingBottom: 20 }}>
-        <span className="label" style={{ color: "var(--kibble-deep)" }}>Owner&apos;s room · {wallet.account}</span>
+        <span className="label" style={{ color: "var(--kibble-deep)" }}>Owner&apos;s room · {wallet.account ?? "preview"}</span>
         <h1 className="display-lg">Everything you can see, and the few things you can change.</h1>
         <p className="body muted" style={{ maxWidth: "64ch" }}>Every change here is a transaction you sign. No button on this page can move a pet&apos;s balance: no key exists that could.</p>
       </section>

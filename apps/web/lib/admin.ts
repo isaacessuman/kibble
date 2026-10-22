@@ -13,9 +13,16 @@ export type ArenaConfig = { admin: string; pets: string; brain: string; referee_
 export const ACCOUNTS = ["kibble.near", "pets.kibble.near", "arena.kibble.near", "brain.kibble.near", "players.kibble.near", "relayer.kibble.near"];
 const POLYGON_USDC = "nep245:v2_1.omni.hot.tg:137_qiStmoQJDQPTebaPjgx5VBxZv6L";
 
+/** Account balances in yoctoNEAR (near-kit's getBalance returns a decimal NEAR string). */
 export async function balances(): Promise<Record<string, string>> {
   const out: Record<string, string> = {};
-  await Promise.all(ACCOUNTS.map(async (a) => { out[a] = await near().getBalance(a).catch(() => "0"); }));
+  await Promise.all(
+    ACCOUNTS.map(async (a) => {
+      const s = await near().getBalance(a).catch(() => "0");
+      const n = Number(s);
+      out[a] = Number.isFinite(n) && (s.includes(".") || s.length < 20) ? (BigInt(Math.round(n * 1e6)) * 10n ** 18n).toString() : s;
+    }),
+  );
   return out;
 }
 
