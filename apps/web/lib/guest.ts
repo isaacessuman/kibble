@@ -46,8 +46,8 @@ export async function adoptAsGuest(opts: { nick: string; name: string; petsKey: 
     .transaction(PLAYERS)
     .createAccount(accountId)
     .transfer(accountId, ACCOUNT_FUND)
-    .addKey(opts.petsKey, { type: "functionCall", receiverId: PETS, methodNames: [], allowance: "0.25 NEAR" })
-    .addKey(opts.arenaKey, { type: "functionCall", receiverId: ARENA, methodNames: [], allowance: "0.25 NEAR" })
+    .addKey(opts.petsKey, { type: "functionCall", receiverId: PETS, methodNames: ["link_owner", "retire"], allowance: "0.25 NEAR" })
+    .addKey(opts.arenaKey, { type: "functionCall", receiverId: ARENA, methodNames: ["create_duel", "accept_duel", "cancel_duel", "apply"], allowance: "0.25 NEAR" })
     .send();
 
   // 2. The pet, minted to the new account with sponsored kibble.

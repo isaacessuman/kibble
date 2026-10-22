@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { callerIp, rateLimit } from "@/lib/ratelimit";
 import { PETS, brainForPets, getPetView, type PetView } from "@/lib/near";
 import { readToken } from "@/lib/auth";
 import { foldMemory } from "@/lib/brain";
@@ -12,6 +13,11 @@ export async function POST(req: Request) {
   const petId = String(body.petId ?? "");
   const s = readToken(body.token);
   if (!s || s.petId !== petId || s.kind !== "owner") return NextResponse.json({ error: "Only the owner can use demo tools" }, { status: 403 });
+  try {
+    await rateLimit("demo", petId, 8, 24 * 60 * 60 * 1000, "Demo tools are limited to eight uses a day per pet.");
+  } catch (e) {
+    return NextResponse.json({ error: e instanceof Error ? e.message : "Slow down" }, { status: 429 });
+  }
   try {
     const brain = brainForPets();
     type Outcome = { status?: { SuccessValue?: string } };

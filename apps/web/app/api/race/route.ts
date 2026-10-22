@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { callerIp, rateLimit } from "@/lib/ratelimit";
 import { readToken } from "@/lib/auth";
 import { RACE_SECONDS, raceResult, runRace, todaysRiddle } from "@/lib/race";
 
@@ -16,6 +17,11 @@ export async function POST(req: Request) {
   const petId = String(body.petId ?? "");
   const s = readToken(body.token);
   if (!s || s.petId !== petId || s.kind !== "owner") return NextResponse.json({ error: "Race your own pet: sign in as its owner" }, { status: 403 });
+  try {
+    await rateLimit("race", callerIp(req), 20, 60 * 60 * 1000);
+  } catch (e) {
+    return NextResponse.json({ error: e instanceof Error ? e.message : "Slow down" }, { status: 429 });
+  }
   try {
     return NextResponse.json(await runRace(petId, String(body.answer ?? ""), Number(body.ms ?? 0)));
   } catch (e) {

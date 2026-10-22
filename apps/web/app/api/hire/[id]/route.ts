@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { callerIp, rateLimit } from "@/lib/ratelimit";
 import OpenAI from "openai";
 import personalities from "@content/personalities.json";
 import { PETS, getPetView } from "@/lib/near";
@@ -61,6 +62,11 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
   const txHash = String(body.txHash ?? "");
   if (!KINDS[kind]) return NextResponse.json({ error: `kind must be one of ${Object.keys(KINDS).join(", ")}` }, { status: 400 });
   if (brief.length < 4) return NextResponse.json({ error: "Send a brief" }, { status: 400 });
+  try {
+    await rateLimit("hire", callerIp(req), 30, 60 * 60 * 1000);
+  } catch (e) {
+    return NextResponse.json({ error: e instanceof Error ? e.message : "Slow down" }, { status: 429 });
+  }
   if (!/^[1-9A-HJ-NP-Za-km-z]{40,50}$/.test(txHash)) return NextResponse.json(requirements(id, kind), { status: 402 });
   const pet = await getPetView(id);
   if (!pet) return NextResponse.json({ error: "No such pet" }, { status: 404 });

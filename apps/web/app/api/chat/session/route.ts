@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { callerIp, rateLimit } from "@/lib/ratelimit";
 import { chatMessage, CHAT_RECIPIENT, ownerSession, paidSession } from "@/lib/auth";
 
 export const runtime = "nodejs";
@@ -13,6 +14,11 @@ export async function POST(req: Request) {
   const body = (await req.json().catch(() => ({}))) as { petId?: string; signed?: { accountId: string; publicKey: string; signature: string }; nonce?: string; txHash?: string };
   const petId = String(body.petId ?? "");
   if (!petId) return NextResponse.json({ error: "petId is required" }, { status: 400 });
+  try {
+    await rateLimit("session", callerIp(req), 60, 60 * 60 * 1000);
+  } catch (e) {
+    return NextResponse.json({ error: e instanceof Error ? e.message : "Slow down" }, { status: 429 });
+  }
   try {
     if (body.txHash) {
       const { token, messages } = await paidSession(petId, String(body.txHash));

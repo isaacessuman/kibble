@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { callerIp, rateLimit } from "@/lib/ratelimit";
 import { autoAccept, getDuel, runDuel } from "@/lib/arena";
 
 export const runtime = "nodejs";
@@ -7,6 +8,11 @@ export const runtime = "nodejs";
 export async function POST(req: Request) {
   const body = (await req.json().catch(() => ({}))) as { duelId?: number };
   const duelId = Number(body.duelId);
+  try {
+    await rateLimit("duel-run", callerIp(req), 20, 60 * 60 * 1000);
+  } catch (e) {
+    return NextResponse.json({ error: e instanceof Error ? e.message : "Slow down" }, { status: 429 });
+  }
   if (!Number.isInteger(duelId)) return NextResponse.json({ error: "duelId is required" }, { status: 400 });
   try {
     let duel = await getDuel(duelId);
