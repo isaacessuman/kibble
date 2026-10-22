@@ -6,6 +6,13 @@ import { generateKey } from "near-kit";
 import { Badge, Button, Nav, PetSprite, Strip } from "@/components/kibble";
 import { namePool } from "@/lib/pets";
 import { saveSession } from "@/lib/session";
+import { describeTxError, nearToYocto, useWallet } from "@/lib/wallet";
+import { PETS } from "@/lib/guest-sign";
+
+/* Two ways in: a sponsored guest account (no wallet, during the hackathon), or a connected
+   wallet that pays the mint fee and the first bowl itself (0.1 NEAR fee + the food). */
+const MINT_FEE = 0.1;
+const WALLET_FOOD = [0.2, 0.5, 1] as const;
 
 type Rolled = { id: string; name: string; species: "cat" | "pup" | "frog" | "owl" | "bot" | "blob"; palette: string; personality_id: string; rare_trait: string; kibble: number };
 
@@ -16,6 +23,34 @@ export default function Adopt() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [rolled, setRolled] = useState<{ pet: Rolled; accountId: string; mintTx: string } | null>(null);
+  const wallet = useWallet();
+  const [mode, setMode] = useState<"sponsored" | "wallet">("sponsored");
+  const [food, setFood] = useState<number>(WALLET_FOOD[0]);
+
+  const adoptWithWallet = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      const account = wallet.account ?? (await wallet.connect());
+      if (!account) throw new Error("Connect a wallet first");
+      const before = ((await (await fetch(`/api/pets/of?account=${encodeURIComponent(account)}`)).json()) as { pets?: Array<{ id: string }> }).pets ?? [];
+      const outcome = (await wallet.call(PETS, "mint", { name: name.trim() }, nearToYocto(MINT_FEE + food), "60000000000000")) as { transaction?: { hash?: string } } | undefined;
+      // the new pet is the one that was not there before
+      let mine: Array<Rolled & { id: string }> = [];
+      for (let i = 0; i < 6 && !mine.some((p) => !before.some((b) => b.id === p.id)); i++) {
+        await new Promise((r) => setTimeout(r, 1500));
+        mine = (((await (await fetch(`/api/pets/of?account=${encodeURIComponent(account)}`)).json()) as { pets?: Array<Rolled & { id: string }> }).pets ?? []);
+      }
+      const pet = mine.filter((p) => !before.some((b) => b.id === p.id)).sort((a, b) => Number(b.id) - Number(a.id))[0];
+      if (!pet) throw new Error("The mint went through but the pet has not shown up yet. Open My pets in a moment.");
+      fetch(`/api/pet/${pet.id}/welcome`, { method: "POST" }).catch(() => undefined);
+      setRolled({ pet, accountId: account, mintTx: outcome?.transaction?.hash ?? "" });
+    } catch (e) {
+      setError(describeTxError(e, "The adoption did not go through"));
+    } finally {
+      setBusy(false);
+    }
+  };
   const slug = (nick || name).toLowerCase().replace(/[^a-z0-9-]/g, "").slice(0, 24) || "pet";
 
   const adopt = async () => {
@@ -51,7 +86,7 @@ export default function Adopt() {
           <PetSprite src={`/pets/${p.species}-${trait ?? "fed"}.webp`} species={p.species} name={p.name} size="min(380px, 100%)" onClick={() => {}} />
           <h1 className="display-xl">{p.name}</h1>
           <p className="body-lg muted" style={{ maxWidth: "40ch" }}>
-            A {p.palette} {p.species} with the {cap(p.personality_id)} personality{trait ? ` and a rare ${trait}` : ""}. It lives at <span className="num">{rolled.accountId}</span> and starts with {p.kibble} of 8 kibble.
+            A {p.palette} {p.species} with the {cap(p.personality_id)} personality{trait ? ` and a rare ${trait}` : ""}. It belongs to <span className="num">{rolled.accountId}</span> and starts with {p.kibble} of 8 kibble.
           </p>
           <div className="row" style={{ justifyContent: "center", gap: 8 }}>
             {trait && <Badge tone="rare">{cap(trait)}</Badge>}
@@ -61,7 +96,9 @@ export default function Adopt() {
             <Button size="lg" onClick={() => router.push(`/pet/${p.id}`)}>Meet {p.name}</Button>
           </div>
           <p className="small muted" style={{ maxWidth: "48ch" }}>
-            Your pet&apos;s keys are saved in this browser. Keep this device, or link a wallet from the pet page later so you can reach {p.name} from anywhere.
+            {rolled.accountId.endsWith(".guests.kibble.near")
+              ? `Your pet's keys are saved in this browser. Keep this device, or link a wallet from the pet page later so you can reach ${p.name} from anywhere.`
+              : `${p.name} is an NFT in your wallet. On its page, sign a message with the wallet to talk to it. Judge has a riddle duel waiting for it in the arena.`}
           </p>
         </section>
       </>
@@ -77,7 +114,7 @@ export default function Adopt() {
           <h1 className="display-lg" style={{ maxWidth: "14ch" }}>Name it, and it is yours.</h1>
           <p className="body-lg muted" style={{ maxWidth: "48ch" }}>No wallet, no sign-up. We make a game account for your pet on NEAR and put the first kibble in its bowl. You can link a real wallet later.</p>
 
-          <form className="card stack" style={{ gap: 24 }} onSubmit={(e) => { e.preventDefault(); adopt(); }}>
+          <form className="card stack" style={{ gap: 24 }} onSubmit={(e) => { e.preventDefault(); if (mode === "wallet") adoptWithWallet(); else adopt(); }}>
             <div className="stack" style={{ gap: 8 }}>
               <label className="small" htmlFor="petname">Pet name</label>
               <div className="row">
@@ -86,21 +123,36 @@ export default function Adopt() {
               </div>
             </div>
             <div className="stack" style={{ gap: 8 }}>
-              <label className="small" htmlFor="nick">Account nickname <span className="muted">(optional)</span></label>
-              <input className="input" id="nick" value={nick} onChange={(e) => setNick(e.target.value)} maxLength={24} placeholder={slug} disabled={busy} />
-              <span className="small muted">Your pet&apos;s account will be <span className="num">{slug}.guests.kibble.near</span></span>
-            </div>
-            <div className="stack" style={{ gap: 8 }}>
-              <span className="small">Starting kibble</span>
-              <div className="row" style={{ gap: 8 }}>
-                <span className="chip chip--on">Sponsored · 0.2 NEAR</span>
+              <span className="small">Who pays the first bowl</span>
+              <div className="row" style={{ gap: 8, flexWrap: "wrap" }} role="radiogroup" aria-label="How to adopt">
+                <button type="button" role="radio" aria-checked={mode === "sponsored"} className={`chip ${mode === "sponsored" ? "chip--on" : ""}`} onClick={() => setMode("sponsored")} disabled={busy}>Sponsored · no wallet</button>
+                <button type="button" role="radio" aria-checked={mode === "wallet"} className={`chip ${mode === "wallet" ? "chip--on" : ""}`} onClick={() => setMode("wallet")} disabled={busy}>My wallet</button>
               </div>
-              <span className="small muted">During the hackathon the first bowl is on us: 0.2 NEAR, about 250 conversations. Paid adoption with more kibble comes next.</span>
             </div>
+            {mode === "sponsored" ? (
+              <>
+                <div className="stack" style={{ gap: 8 }}>
+                  <label className="small" htmlFor="nick">Account nickname <span className="muted">(optional)</span></label>
+                  <input className="input" id="nick" value={nick} onChange={(e) => setNick(e.target.value)} maxLength={24} placeholder={slug} disabled={busy} />
+                  <span className="small muted">Your pet&apos;s account will be <span className="num">{slug}.guests.kibble.near</span></span>
+                </div>
+                <span className="small muted">During the hackathon the first bowl is on us: 0.2 NEAR, about 250 conversations. The first forty adoptions are sponsored; after that, adopt with a wallet.</span>
+              </>
+            ) : (
+              <div className="stack" style={{ gap: 8 }}>
+                <span className="small">Starting kibble</span>
+                <div className="row" style={{ gap: 8, flexWrap: "wrap" }} role="radiogroup" aria-label="Starting kibble">
+                  {WALLET_FOOD.map((f) => (
+                    <button key={f} type="button" role="radio" aria-checked={food === f} className={`chip ${food === f ? "chip--on" : ""}`} onClick={() => setFood(f)} disabled={busy}>{f} NEAR · about {Math.round(f / 0.0008)} thoughts</button>
+                  ))}
+                </div>
+                <span className="small muted">The pet is minted to <span className="num">{wallet.account ?? "your wallet"}</span>. One transaction: {MINT_FEE} NEAR mint fee plus {food} NEAR into the bowl, {(MINT_FEE + food).toFixed(1)} NEAR in all. The bowl is the pet&apos;s own money; retire it and the kibble comes back.</span>
+              </div>
+            )}
             {error && <Strip tone="warn">{error}</Strip>}
             <div className="row" style={{ justifyContent: "space-between", paddingTop: 8, borderTop: "1px solid var(--cream-200)" }}>
-              <span className="small muted">Takes about five seconds. Two transactions on NEAR.</span>
-              <Button size="lg" type="submit" disabled={busy || name.trim().length < 2}>{busy ? "Rolling your pet" : `Adopt ${name || "it"}`}</Button>
+              <span className="small muted">{mode === "sponsored" ? "Takes about five seconds. Two transactions on NEAR." : wallet.account ? "One transaction, signed in your wallet." : "Your wallet opens to connect, then to sign."}</span>
+              <Button size="lg" type="submit" disabled={busy || name.trim().length < 2}>{busy ? (mode === "wallet" ? "Confirm in your wallet" : "Rolling your pet") : `Adopt ${name || "it"}`}</Button>
             </div>
           </form>
         </div>

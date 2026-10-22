@@ -45,7 +45,7 @@ export async function adoptAsGuest(opts: { nick: string; name: string; petsKey: 
   // counted in the store: retiring a pet lowers nft_total_supply, so supply alone could be cycled
   const minted = (await near().view(PETS, "nft_total_supply", {})) as string;
   const sponsored = (await getDoc<{ n: number }>("misc-sponsored-adoptions").catch(() => null))?.n ?? 0;
-  if (Math.max(Number(minted), sponsored) >= MAX_SPONSORED) throw new Error("All the free hackathon pets have been adopted. Wallet adoption is coming; for now, ask for an invite.");
+  if (Math.max(Number(minted), sponsored) >= MAX_SPONSORED) throw new Error("All forty sponsored pets have been adopted. Choose "My wallet" on the adopt page to mint one with your own NEAR.");
   await putDoc("misc-sponsored-adoptions", "misc", { n: sponsored + 1 });
 
   // 1. The account, paid by the sponsor, with two restricted keys and no full key.

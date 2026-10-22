@@ -65,7 +65,7 @@ Research spikes (throwaway, outside the repo):
   14. [ ] The passport: a page of stamps for every cross-chain spend made through Chain Signatures (chain, amount, what for).
   15. [ ] Weekly tournament: a Sunday bracket of duels with a treasury-funded pot, live on the town with the ladder updating.
   16. [ ] Kibble Kit: the pet brain as a library so any NEAR project can give its NFTs a bowl, a diary and a private mind; README and example.
-  17. [ ] Wallet-paid adoption: mint from a connected wallet with 0.3 NEAR or more; unlimited beyond the sponsored cap.
+  17. [x] Wallet-paid adoption: mint from a connected wallet with 0.3 NEAR or more; unlimited beyond the sponsored cap. (built 22 Oct: "My wallet" on /adopt mints straight from the connected wallet with 0.1 NEAR fee + 0.2/0.5/1 NEAR of food in one transaction, finds the new pet through /api/pets/of, and asks /api/pet/ID/welcome for Judge's duel; the sponsored path says to use a wallet once the forty are gone.)
   18. [ ] Playwright judge path: adopt, chat, feed, duel, race, verify, run before every submission step.
   19. [ ] Intents for market buys and shelter adoption; a seeded shelter pet; duel ladder on the leaderboard; fed_by counting people.
   20. [ ] Quality pass: dark and phone on every page, copy, accessibility, reduced motion, error messages.
