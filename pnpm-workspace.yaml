@@ -3,3 +3,7 @@ packages:
   - packages/*
 minimumReleaseAgeExclude:
   - openai@7.41.0
+  - ox@0.14.57
+  - viem@2.57.10
+ignoredBuiltDependencies:
+  - esbuild

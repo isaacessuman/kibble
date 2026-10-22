@@ -21,6 +21,8 @@
     "@hot-labs/near-connect": "0.11.4",
     "@noble/curves": "2.0.1",
     "@noble/hashes": "2.0.1",
+    "chainsig.js": "1.1.16",
+    "kibble-kit": "workspace:*",
     "near-kit": "0.20.2",
     "next": "16.4.2",
     "openai": "7.41.0",
@@ -28,7 +30,7 @@
     "react": "19.3.1",
     "react-dom": "19.3.1",
     "server-only": "0.0.1",
-    "kibble-kit": "workspace:*"
+    "viem": "2.57.10"
   },
   "devDependencies": {
     "@axe-core/playwright": "4.10.2",
