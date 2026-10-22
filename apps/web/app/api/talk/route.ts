@@ -1,9 +1,9 @@
 import { NextResponse } from "next/server";
-import { readToken } from "@/lib/auth";
+import { requireOwner, type Session } from "@/lib/auth";
 import { think } from "@/lib/brain";
 import { getPetView } from "@/lib/near";
 import { addEvent } from "@/lib/store";
-import { callerIp, rateLimit } from "@/lib/ratelimit";
+import { callerIp, rateLimit, validPetId } from "@/lib/ratelimit";
 
 export const runtime = "nodejs";
 
@@ -12,15 +12,16 @@ export const runtime = "nodejs";
 export async function POST(req: Request) {
   const body = (await req.json().catch(() => ({}))) as { token?: string; petA?: string; petB?: string; turns?: number };
   const a = String(body.petA ?? ""), b = String(body.petB ?? "");
-  const s = readToken(body.token);
-  if (!s || s.petId !== a || s.kind !== "owner") return NextResponse.json({ error: "Only the owner of the visiting pet can start a visit" }, { status: 403 });
+  if (!validPetId(a) || !validPetId(b)) return NextResponse.json({ error: "Bad pet id" }, { status: 400 });
+  let s: Session;
+  try { s = await requireOwner(body.token, a); } catch (e) { return NextResponse.json({ error: e instanceof Error ? e.message : "Only the owner of the visiting pet can start a visit" }, { status: 403 }); }
   if (!b || a === b) return NextResponse.json({ error: "Pick another pet to visit" }, { status: 400 });
   try {
     await rateLimit("talk", s.accountId, 10, 60 * 60 * 1000, "Ten visits an hour is plenty. Let the pets rest.");
   } catch (e) {
     return NextResponse.json({ error: e instanceof Error ? e.message : "Slow down" }, { status: 429 });
   }
-  const turns = Math.min(3, Math.max(1, Number(body.turns ?? 2)));
+  const turns = Math.min(2, Math.max(1, Number(body.turns ?? 1))); // each turn is two enclave thoughts; two turns fit a serverless call
   const [va, vb] = await Promise.all([getPetView(a), getPetView(b)]);
   if (!va || !vb) return NextResponse.json({ error: "No such pet" }, { status: 404 });
   if (vb.mood === "asleep") return NextResponse.json({ error: `${vb.name} is asleep` }, { status: 409 });

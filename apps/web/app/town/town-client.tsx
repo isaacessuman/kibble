@@ -2,7 +2,9 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent } from "react";
 import { useRouter } from "next/navigation";
+import { memo } from "react";
 import { Badge, Button, KibbleBar, PetSprite, chirp } from "@/components/kibble";
+const Sprite = memo(PetSprite);
 import { money, renderFor, type Pet } from "@/lib/pets";
 import { loadSession } from "@/lib/session";
 import { cachedToken, guestOwnerToken, walletOwnerToken } from "@/lib/chat-auth";
@@ -78,6 +80,7 @@ function routeTo(from: XY, target: XY, endNode?: string): XY[] {
   const pts = pathBetween(a, b).map((id) => NODES[id]);
   if (pts.length && dist(pts[0], from) < 8) pts.shift();
   if (!endNode || dist(pts[pts.length - 1] ?? from, target) > 1) pts.push(target);
+  if (!pts.length) pts.push(target);
   return pts;
 }
 const clear = (a: XY, b: XY) => { for (let i = 1; i <= 8; i++) { const t = i / 8; if (blocked(a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t)) return false; } return true; };
@@ -176,6 +179,7 @@ export function TownClient({ pets }: { pets: Pet[] }) {
   const shownDuel = useRef<number | null>(null);
   const [crowdLine, setCrowdLine] = useState<{ pet: string; text: string } | null>(null);
   const known = useRef<Set<string> | null>(null);
+  const lastTotal = useRef<number | null>(null);
   const [newcomers, setNewcomers] = useState<Set<string>>(new Set());
 
   // the notice board: read from the contracts every half minute
@@ -186,7 +190,8 @@ export function TownClient({ pets }: { pets: Pet[] }) {
         const b = (await fetch("/api/town/board", { cache: "no-store" }).then((r) => r.json())) as Board;
         if (!alive) return;
         setBoard(b);
-        if (b.total > pets.length) router.refresh();
+        if (lastTotal.current !== null && b.total > lastTotal.current) router.refresh();
+        lastTotal.current = b.total;
         if (b.settled && b.settled.winner && Date.now() - b.settled.at < 3 * 60_000 && shownDuel.current !== b.settled.duelId) {
           shownDuel.current = b.settled.duelId;
           setPot({ winner: b.settled.winner, loser: b.settled.loser, pot: b.settled.pot });
@@ -203,7 +208,7 @@ export function TownClient({ pets }: { pets: Pet[] }) {
 
   // newcomers: pets that appeared after the first load walk in through the shelter gate
   useEffect(() => {
-    if (!known.current) { known.current = new Set(pets.map((p) => p.id)); return; }
+    if (!known.current) { if (pets.length) known.current = new Set(pets.map((p) => p.id)); return; }
     const fresh = pets.filter((p) => !known.current!.has(p.id));
     if (!fresh.length) return;
     fresh.forEach((p) => { known.current!.add(p.id); const b = bodies.current.get(p.id); if (b) { b.x = GATE.x; b.y = GATE.y; const r = routeTo(b, NODES.lawn, "lawn"); const first = r.shift(); if (first) { b.tx = first.x; b.ty = first.y; b.route = r; } } });
@@ -255,6 +260,7 @@ export function TownClient({ pets }: { pets: Pet[] }) {
     const at = placeAt(a.x, a.y);
     const where = at ? `the ${at.name.toLowerCase()}` : "the path";
     const m: Meeting = { a: a.id, b: b.id, x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 - SPRITE * 0.2, where, lines: null };
+    meetingRef.current = m;
     setMeeting(m);
     try {
       let token = cachedToken(a.id)?.token ?? null;
@@ -315,11 +321,23 @@ export function TownClient({ pets }: { pets: Pet[] }) {
     for (const id of Array.from(m.keys())) if (!byId.has(id)) m.delete(id);
   }, [pets, mineIds, byId]);
 
+  // ownership resolves after the first render: once a pet turns out to be yours, put it where you left it
+  const placed = useRef<Set<string>>(new Set());
+  useEffect(() => {
+    const saved = loadPos();
+    for (const id of mineIds) {
+      if (placed.current.has(id)) continue;
+      placed.current.add(id);
+      const b = bodies.current.get(id), sv = saved[id];
+      if (b && sv && !b.moving && b.tx === null) { b.x = clamp(sv.x, 60, W - 60); b.y = clamp(sv.y, 60, H - 40); }
+    }
+  }, [mineIds]);
+
   // fit the world to the frame; phones get a wider world and pan
   useEffect(() => {
     const el = frameRef.current;
     if (!el) return;
-    const fit = () => setScale(Math.max(el.clientWidth, 900) / W);
+    const fit = () => setScale(Math.max(el.clientWidth, 1100) / W);
     fit();
     const ro = new ResizeObserver(fit);
     ro.observe(el);
@@ -396,7 +414,14 @@ export function TownClient({ pets }: { pets: Pet[] }) {
       const list = Array.from(m.values());
       for (let i = 0; i < list.length; i++) for (let j = i + 1; j < list.length; j++) {
         const a = list[i], c = list[j], dx = c.x - a.x, dy = c.y - a.y, d = Math.hypot(dx, dy) || 1;
-        if (d < SPRITE * 0.9) { const push = (SPRITE * 0.9 - d) * 0.5 * dt * 4, ux = dx / d, uy = dy / d; const am = mineRef.current.has(a.id), cm = mineRef.current.has(c.id); if (!am) { a.x -= ux * push; a.y -= uy * push; } if (!cm) { c.x += ux * push; c.y += uy * push; } if (am && cm) { a.x -= ux * push * 0.5; c.x += ux * push * 0.5; } changed = true; }
+        if (d < SPRITE * 0.9) {
+          const push = (SPRITE * 0.9 - d) * 0.5 * dt * 4, ux = dx / d, uy = dy / d; const am = mineRef.current.has(a.id), cm = mineRef.current.has(c.id);
+          const nudge = (b: Body, kx: number, ky: number) => { const nx = clamp(b.x + kx, 50, W - 50), ny = clamp(b.y + ky, 50, H - 30); if (!blocked(nx, ny)) { b.x = nx; b.y = ny; } };
+          if (!am) nudge(a, -ux * push, -uy * push);
+          if (!cm) nudge(c, ux * push, uy * push);
+          if (am && cm) { nudge(a, -ux * push * 0.5, 0); nudge(c, ux * push * 0.5, 0); }
+          changed = true;
+        }
       }
       if (changed) tick((n) => n + 1);
       if (now - saveAt > 1500) { saveAt = now; const out: Record<string, { x: number; y: number }> = {}; for (const id of mineRef.current) { const b = m.get(id); if (b) out[id] = { x: Math.round(b.x), y: Math.round(b.y) }; } if (Object.keys(out).length) savePos(out); }
@@ -438,12 +463,14 @@ export function TownClient({ pets }: { pets: Pet[] }) {
   const selMine = !!sel && mineIds.has(sel.id);
   const mine = pets.filter((p) => mineIds.has(p.id));
   const curPlace = place ? PLACES.find((p) => p.id === place) ?? null : null;
-  const here = (p: Place) => pets.filter((q) => { const b = bodies.current.get(q.id); return b && placeAt(b.x, b.y)?.id === p.id; });
+  const whereIs = new Map<string, PlaceId | undefined>();
+  for (const q of pets) { const b = bodies.current.get(q.id); whereIs.set(q.id, b ? placeAt(b.x, b.y)?.id : undefined); }
+  const here = (p: Place) => pets.filter((q) => whereIs.get(q.id) === p.id);
   const hungry = pets.filter((p) => p.mood !== "content").length;
   const total = pets.reduce((a, p) => a + p.balanceUsd, 0);
   const tone = (p: Pet) => (p.trait ? "gold" : p.mood === "hungry" ? "coral" : p.mood === "asleep" ? "ink-soft" : "mint");
   const moodLine = (p: Pet) => (p.mood === "asleep" ? `${p.name} is asleep. Feed it to wake it.` : p.mood === "hungry" ? `${p.name} is hungry.` : p.mood === "sad" ? `${p.name} misses its owner.` : `${p.name} is doing fine. Kept by ${p.owner || "a guest"}.`);
-  const opponentFor = (p: Place) => here(p).find((q) => !mineIds.has(q.id) && q.mood !== "asleep") ?? pets.find((q) => q.name === "Judge") ?? null;
+  const opponentFor = (p: Place) => here(p).find((q) => !mineIds.has(q.id) && q.mood !== "asleep") ?? pets.find((q) => q.owner === "players.kibble.near" && q.mood !== "asleep") ?? null;
   const placeHref = (p: Place) => (p.id === "arena" ? `/arena${sel && selMine ? `?mine=${sel.id}` : ""}${opponentFor(p) ? `${sel && selMine ? "&" : "?"}opponent=${opponentFor(p)!.id}` : ""}` : p.id === "workshop" ? "/jobs" : p.id === "market" ? "/market" : p.id === "shelter" ? "/shelter" : p.id === "lawn" && sel ? `/pet/${sel.id}` : "/adopt");
 
   return (
@@ -488,7 +515,7 @@ export function TownClient({ pets }: { pets: Pet[] }) {
                   style={{ left: p.x, top: p.y, width: p.w, height: p.h }}
                   onPointerDown={(e) => e.stopPropagation()}
                   onClick={() => { setPlace(p.id); if (picked && mineIds.has(picked)) walkTo(picked, p.id); }}
-                  aria-label={`${p.name}. ${here(p).length} pets here.`}
+                  aria-label={`${p.name}. ${here(p).length === 1 ? "1 pet" : `${here(p).length} pets`} here.`}
                 >
                   <span className="kb-town__sign" style={{ left: p.door.x - p.x, top: p.door.y - p.y - 34 }}>{p.name}{here(p).length ? <span className="kb-town__sign-count">{here(p).length}</span> : null}</span>
                   {place === p.id && <span className="kb-town__callout" aria-hidden="true" style={{ left: p.w / 2, top: -18 }}><span className="kb-town__callout-wide">Details in the panel →</span><span className="kb-town__callout-narrow">Details below ↓</span></span>}
@@ -512,7 +539,7 @@ export function TownClient({ pets }: { pets: Pet[] }) {
                     style={{ left: b.x, top: b.y, zIndex: Math.round(b.y), "--face": b.face } as CSSProperties}
                     onPointerDown={(e) => e.stopPropagation()}
                   >
-                    <PetSprite src={renderFor(pet)} species={pet.species} mood={pet.mood} name={pet.name} level={pet.level} size={SPRITE} onClick={() => pick(pet.id)} />
+                    <Sprite src={renderFor(pet)} species={pet.species} mood={pet.mood} name={pet.name} level={pet.level} size={SPRITE} onClick={() => pick(pet.id)} />
                     <span className="kb-town__tag"><span className="kb-lawn__dot" style={{ background: `var(--${tone(pet)})` }} />{pet.name}{isMine && <span className="muted" style={{ marginLeft: 4 }}>· yours</span>}{newcomers.has(pet.id) && <span className="kb-town__new">just adopted</span>}</span>
                     {pot?.winner === pet.id && <span className="kb-town__pot" aria-live="polite">+{money(Number(BigInt(pot.pot) / 10n ** 18n) / 1e6 * (Number(document.documentElement.dataset.nearUsd) || 0))} pot</span>}
                   </div>
@@ -534,6 +561,7 @@ export function TownClient({ pets }: { pets: Pet[] }) {
           <button type="button" className={`kb-town__clock ${dayDemo !== null ? "kb-town__clock--demo" : ""}`} onClick={() => setDayDemo((d) => (d === null ? Date.now() : null))} aria-label={dayDemo !== null ? "Stop the day demo" : "Play a whole day in one minute"} title={dayDemo !== null ? "Back to real time" : "Play a whole day in one minute"}>
             <span className="kb-town__clock-dot" aria-hidden="true" />{sky.word} · {sky.time}<span className="kb-town__clock-hint">{dayDemo !== null ? "playing a day · stop" : "play a day"}</span>
           </button>
+          <div className="sr-only" aria-live="polite">{pot ? `${byId.get(pot.winner)?.name ?? "A pet"} won the pot` : wish ? `${byId.get(wish.pet)?.name ?? "Your pet"} wished: ${wish.text}` : arrived && sel ? `${sel.name} arrived at the ${arrived}` : ""}</div>
           <div className="row kb-town__legend"><Badge tone="money" dot>Fed</Badge><Badge tone="warn" dot>Hungry</Badge><Badge tone="neutral" dot>Asleep</Badge><Badge tone="rare" dot>Rare</Badge></div>
         </div>
 
@@ -584,7 +612,7 @@ export function TownClient({ pets }: { pets: Pet[] }) {
                     <span className="label muted">The fountain</span>
                     {board.fountain ? (
                       <>
-                        <span className="small">Drop a coin for <b>{board.fountain.name}</b>, asleep {board.fountain.days} days. The 0.01 NEAR lands in its bowl, and {sel && selMine ? sel.name : "your pet"} makes a wish.</span>
+                        <span className="small">Drop a coin for <b>{board.fountain.name}</b>, asleep {board.fountain.days === 1 ? "1 day" : `${board.fountain.days} days`}. The 0.01 NEAR lands in its bowl, and {sel && selMine ? sel.name : "your pet"} makes a wish.</span>
                         {sel && selMine ? <Button size="sm" onClick={() => dropCoin(sel.id)} disabled={wishing !== null}>{wishing ?? `Drop a coin · 0.01 NEAR`}</Button> : <span className="small muted">Pick one of your pets to make a wish.</span>}
                       </>
                     ) : <span className="small muted">Nobody is asleep. The fountain rests.</span>}

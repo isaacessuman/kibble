@@ -1,8 +1,8 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useState, useRef } from "react";
 import { rememberPaid } from "@/lib/chat-auth";
-import { useWallet } from "@/lib/wallet";
+import { useWallet, describeTxError } from "@/lib/wallet";
 import QRCode from "qrcode";
 import { Badge, Button, Strip } from "@/components/kibble";
 
@@ -18,15 +18,23 @@ const USD_AMOUNTS = [1, 2, 5];
 
 export function FeedSheet({ petId, petName, onClose, onFed }: { petId: string; petName: string; onClose: () => void; onFed: () => void }) {
   const [tab, setTab] = useState<"wallet" | "chain">("wallet");
+  const closeRef = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    const opener = document.activeElement as HTMLElement | null;
+    closeRef.current?.focus();
+    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") onClose(); };
+    window.addEventListener("keydown", onKey);
+    return () => { window.removeEventListener("keydown", onKey); opener?.focus?.(); };
+  }, [onClose]);
   return (
-    <div role="dialog" aria-labelledby="feed-title" style={{ position: "fixed", inset: 0, zIndex: 50, display: "grid", placeItems: "center", padding: 16, background: "rgba(31,26,46,.45)" }} onClick={onClose}>
+    <div role="dialog" aria-modal="true" aria-labelledby="feed-title" style={{ position: "fixed", inset: 0, zIndex: 50, display: "grid", placeItems: "center", padding: 16, background: "rgba(31,26,46,.45)" }} onClick={onClose}>
       <div className="card stack" style={{ width: "100%", maxWidth: 560, gap: 20, background: "var(--cream-000)", boxShadow: "var(--shadow-pop)", maxHeight: "92vh", overflowY: "auto" }} onClick={(e) => e.stopPropagation()}>
         <div className="row" style={{ justifyContent: "space-between" }}>
           <div className="stack" style={{ gap: 4 }}>
             <span className="label" style={{ color: "var(--sky)" }}>Feed from anywhere</span>
             <h2 className="display-md" id="feed-title">Feed {petName}</h2>
           </div>
-          <button type="button" className="tab" onClick={onClose} aria-label="Close">Close</button>
+          <button ref={closeRef} type="button" className="tab" onClick={onClose} aria-label="Close">Close</button>
         </div>
         <div className="row" style={{ gap: 8 }}>
           <button type="button" className={`tab ${tab === "wallet" ? "tab--on" : ""}`} onClick={() => setTab("wallet")}>NEAR wallet</button>
@@ -51,7 +59,7 @@ function WalletTab({ petId, petName, onFed }: { petId: string; petName: string; 
     try {
       await wallet.connect();
     } catch (e) {
-      setMsg({ tone: "warn", text: e instanceof Error ? e.message : "Could not connect a wallet" });
+      setMsg({ tone: "warn", text: describeTxError(e, "Could not connect a wallet") });
     }
   };
 
@@ -64,7 +72,7 @@ function WalletTab({ petId, petName, onFed }: { petId: string; petName: string; 
       setMsg({ tone: "money", text: `${amount} NEAR of kibble arrived. ${petName} is eating.` });
       onFed();
     } catch (e) {
-      setMsg({ tone: "warn", text: e instanceof Error ? e.message : "The feed did not go through" });
+      setMsg({ tone: "warn", text: describeTxError(e, "The feed did not go through") });
     } finally {
       setBusy(false);
     }
@@ -137,7 +145,7 @@ function ChainTab({ petId, petName, onFed }: { petId: string; petName: string; o
       setQuote(d);
       setStatus("PENDING_DEPOSIT");
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Quote failed");
+      setError(describeTxError(e, "Quote failed"));
     } finally {
       setBusy(false);
     }

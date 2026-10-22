@@ -1,7 +1,7 @@
 import "server-only";
 import { createHash, createHmac, timingSafeEqual } from "node:crypto";
 import { verifyNep413Signature } from "near-kit";
-import { PETS, near } from "./near";
+import { PETS, near, cached } from "./near";
 import { getDoc, putDoc } from "./db";
 
 /* Who may talk to a pet. Owners prove it once by signing a NEP-413 message with the key of
@@ -65,7 +65,7 @@ type RpcTx = { transaction: { signer_id: string; receiver_id: string; actions: A
 /** A stranger's `feed` transaction → a session with one message per 0.001 NEAR, once. */
 export async function paidSession(petId: string, txHash: string): Promise<{ token: string; messages: number }> {
   if (!/^[1-9A-HJ-NP-Za-km-z]{40,50}$/.test(txHash)) throw new Error("Bad transaction hash");
-  if (await getDoc(`talk-tx-${txHash}`)) throw new Error("That payment was already used");
+  if (await feedTxUsed(txHash)) throw new Error("That payment was already used");
   const rpc = process.env.NEAR_RPC_URL ?? "https://rpc.mainnet.fastnear.com";
   const r = await fetch(rpc, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tx", params: { tx_hash: txHash, sender_account_id: PETS, wait_until: "FINAL" } }) });
   const j = (await r.json()) as { result?: RpcTx; error?: unknown };
@@ -80,9 +80,27 @@ export async function paidSession(petId: string, txHash: string): Promise<{ toke
   const messages = Math.min(MAX_PAID, Number(BigInt(call.deposit) / PAID_MESSAGE_YOCTO));
   if (messages < 1) throw new Error("Feed at least 0.001 NEAR per message");
   const sid = txHash.slice(0, 16);
-  await putDoc(`talk-tx-${txHash}`, "talk", { petId, by: tx.transaction.signer_id, messages, at: Date.now() });
+  await markFeedTx(txHash, "talk", { petId, by: tx.transaction.signer_id, messages });
   await putDoc(`talk-${sid}`, "talk", { remaining: messages });
   return { token: issueToken({ petId, accountId: tx.transaction.signer_id, kind: "paid", sid, exp: Date.now() + 7 * 24 * 60 * 60 * 1000 }), messages };
+}
+
+/** One feed transaction buys one thing: paid messages, or a hire, or a wish. All three routes share this record. */
+export async function feedTxUsed(txHash: string): Promise<boolean> {
+  const [shared, talk, hire, wish] = await Promise.all([getDoc(`feed-tx-${txHash}`), getDoc(`talk-tx-${txHash}`), getDoc(`hire-${txHash}`), getDoc(`wish-tx-${txHash}`)]);
+  return Boolean(shared || talk || hire || wish);
+}
+export async function markFeedTx(txHash: string, use: "talk" | "hire" | "wish", data: Record<string, unknown>) {
+  await putDoc(`feed-tx-${txHash}`, "misc", { use, ...data, at: Date.now() });
+}
+
+/** Owner sessions are bearer tokens for a day; ownership can change in that day (sale, link, shelter), so every owner route re-checks the chain. */
+export async function requireOwner(token: string | undefined, petId: string): Promise<Session> {
+  const s = readToken(token);
+  if (!s || s.petId !== petId || s.kind !== "owner") throw new Error("Only the pet's owner can do that");
+  const owns = (await cached(`owner:${petId}:${s.accountId}`, 60_000, () => near().view(PETS, "is_owner", { pet_id: petId, account_id: s.accountId }) as Promise<boolean>).catch(() => false)) === true;
+  if (!owns) throw new Error(`${s.accountId} no longer owns this pet. Sign in again.`);
+  return s;
 }
 
 /** Check a session for one message; paid sessions are decremented. Returns messages left (-1 = unlimited). */
@@ -96,7 +114,10 @@ export async function spendMessage(petId: string, token: string | undefined): Pr
   const rate = (await getDoc<{ n: number }>(rateKey)) ?? { n: 0 };
   if (rate.n >= 60) throw new Error("That is a lot of talking for one hour. Give the pet a rest and come back later.");
   await putDoc(rateKey, "misc", { n: rate.n + 1 });
-  if (s.kind === "owner") return { session: s, left: -1 };
+  if (s.kind === "owner") {
+    await requireOwner(token, petId);
+    return { session: s, left: -1 };
+  }
   const doc = (await getDoc<{ remaining: number }>(`talk-${s.sid}`)) ?? { remaining: 0 };
   if (doc.remaining < 1) throw new Error("Your paid messages are used up. Feed the pet again to keep talking.");
   await putDoc(`talk-${s.sid}`, "talk", { remaining: doc.remaining - 1 });

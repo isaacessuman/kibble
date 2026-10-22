@@ -1,5 +1,6 @@
 import "server-only";
 import { InMemoryKeyStore, Near } from "near-kit";
+import { getDoc, putDoc } from "./db";
 import { NETWORK, PETS, ARENA, near, type PetView } from "./near";
 
 /* Guest adoption. A visitor's browser makes two keypairs; we create
@@ -38,8 +39,11 @@ export async function adoptAsGuest(opts: { nick: string; name: string; petsKey: 
   const accountId = `${nick}.${PLAYERS}`;
   if (await near().accountExists(accountId)) throw new Error("That nickname is taken");
 
+  // counted in the store: retiring a pet lowers nft_total_supply, so supply alone could be cycled
   const minted = (await near().view(PETS, "nft_total_supply", {})) as string;
-  if (Number(minted) >= MAX_SPONSORED) throw new Error("All the free hackathon pets have been adopted. Wallet adoption is coming; for now, ask for an invite.");
+  const sponsored = (await getDoc<{ n: number }>("misc-sponsored-adoptions").catch(() => null))?.n ?? 0;
+  if (Math.max(Number(minted), sponsored) >= MAX_SPONSORED) throw new Error("All the free hackathon pets have been adopted. Wallet adoption is coming; for now, ask for an invite.");
+  await putDoc("misc-sponsored-adoptions", "misc", { n: sponsored + 1 });
 
   // 1. The account, paid by players.kibble.near, with two restricted keys and no full key.
   const create = await signer()

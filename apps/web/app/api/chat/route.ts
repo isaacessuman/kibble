@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { think } from "@/lib/brain";
 import { spendMessage } from "@/lib/auth";
+import { validPetId } from "@/lib/ratelimit";
 
 export const runtime = "nodejs";
 
@@ -14,11 +15,13 @@ export async function POST(req: Request) {
     return NextResponse.json({ error: "Send JSON with petId and text" }, { status: 400 });
   }
   const petId = String(body.petId ?? "").trim();
+  if (petId && !validPetId(petId)) return NextResponse.json({ error: "Bad pet id" }, { status: 400 });
   const text = String(body.text ?? "").trim().slice(0, 600);
   if (!petId || !text) return NextResponse.json({ error: "petId and text are required" }, { status: 400 });
   try {
-    const { left } = await spendMessage(petId, body.token);
-    const result = await think(petId, text);
+    const { left, session } = await spendMessage(petId, body.token);
+    const said = session.kind === "paid" ? `[A visitor who paid to talk, not your owner, says] ${text}` : text;
+    const result = await think(petId, said);
     return NextResponse.json({ ...result, messagesLeft: left });
   } catch (e) {
     const message = e instanceof Error ? e.message : "Something went wrong";

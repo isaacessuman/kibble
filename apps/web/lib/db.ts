@@ -15,6 +15,14 @@ const TABLE = "docs";
 const DIR = process.env.KIBBLE_DATA_DIR ?? join(process.cwd(), ".kibble-data");
 
 export const usingSupabase = Boolean(URL_ && KEY);
+if (!usingSupabase && process.env.NODE_ENV === "production" && !process.env.KIBBLE_DATA_DIR) {
+  throw new Error("SUPABASE_URL and SUPABASE_SERVICE_KEY must be set in production: the file store does not survive a serverless deploy");
+}
+/** Supabase error bodies go to the logs; callers get a short message. */
+function fail(what: string, status: number, body: string): never {
+  console.error(`Supabase ${what} failed: ${status} ${body.slice(0, 300)}`);
+  throw new Error(`The store is unavailable (${what} ${status}). Try again in a moment.`);
+}
 
 function headers(extra: Record<string, string> = {}) {
   return { apikey: KEY!, Authorization: `Bearer ${KEY}`, "Content-Type": "application/json", ...extra };
@@ -23,7 +31,7 @@ function headers(extra: Record<string, string> = {}) {
 export async function getDoc<T>(key: string): Promise<T | null> {
   if (usingSupabase) {
     const r = await fetch(`${URL_}/rest/v1/${TABLE}?key=eq.${encodeURIComponent(key)}&select=data`, { headers: headers(), cache: "no-store" });
-    if (!r.ok) throw new Error(`Supabase read failed: ${r.status} ${await r.text()}`);
+    if (!r.ok) fail("read", r.status, await r.text());
     const rows = (await r.json()) as Array<{ data: T }>;
     return rows[0]?.data ?? null;
   }
@@ -38,7 +46,7 @@ export async function putDoc(key: string, kind: DocKind, data: unknown): Promise
       headers: headers({ Prefer: "resolution=merge-duplicates,return=minimal" }),
       body: JSON.stringify({ key, kind, data, updated_at: new Date().toISOString() }),
     });
-    if (!r.ok) throw new Error(`Supabase write failed: ${r.status} ${await r.text()}`);
+    if (!r.ok) fail("write", r.status, await r.text());
     return;
   }
   mkdirSync(DIR, { recursive: true });
@@ -49,7 +57,7 @@ export async function putDoc(key: string, kind: DocKind, data: unknown): Promise
 export async function listDocs<T>(kind: DocKind, limit = 10): Promise<Array<{ key: string; data: T }>> {
   if (usingSupabase) {
     const r = await fetch(`${URL_}/rest/v1/${TABLE}?kind=eq.${kind}&select=key,data&order=updated_at.desc&limit=${limit}`, { headers: headers(), cache: "no-store" });
-    if (!r.ok) throw new Error(`Supabase list failed: ${r.status} ${await r.text()}`);
+    if (!r.ok) fail("list", r.status, await r.text());
     return (await r.json()) as Array<{ key: string; data: T }>;
   }
   if (!existsSync(DIR)) return [];

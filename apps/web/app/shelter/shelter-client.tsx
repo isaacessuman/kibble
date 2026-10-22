@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { Badge, Button, PetSprite, Strip } from "@/components/kibble";
 import { renderFor, type Pet } from "@/lib/pets";
 import { PETS } from "@/lib/guest-sign";
-import { nearToYocto, useWallet } from "@/lib/wallet";
+import { nearToYocto, useWallet, describeTxError } from "@/lib/wallet";
 
 const FOOD_NEAR = 0.2;
 
@@ -23,7 +23,7 @@ export function ShelterClient({ pets }: { pets: Pet[] }) {
       setMsg({ tone: "money", text: `${p.name} is yours. It remembers everything that happened before.` });
       setTimeout(() => router.push(`/pet/${p.id}`), 1500);
     } catch (e) {
-      setMsg({ tone: "warn", text: e instanceof Error ? e.message : "The adoption did not go through" });
+      setMsg({ tone: "warn", text: describeTxError(e, "The adoption did not go through") });
     } finally {
       setBusy(null);
     }

@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
-import { callerIp, rateLimit } from "@/lib/ratelimit";
+import { callerIp, rateLimit, validPetId } from "@/lib/ratelimit";
 import { PETS, brainForPets, getPetView, type PetView } from "@/lib/near";
-import { readToken } from "@/lib/auth";
+import { requireOwner } from "@/lib/auth";
 import { foldMemory } from "@/lib/brain";
 
 export const runtime = "nodejs";
@@ -11,8 +11,8 @@ export const runtime = "nodejs";
 export async function POST(req: Request) {
   const body = (await req.json().catch(() => ({}))) as { petId?: string; token?: string; tool?: string };
   const petId = String(body.petId ?? "");
-  const s = readToken(body.token);
-  if (!s || s.petId !== petId || s.kind !== "owner") return NextResponse.json({ error: "Only the owner can use demo tools" }, { status: 403 });
+  if (!validPetId(petId)) return NextResponse.json({ error: "Bad pet id" }, { status: 400 });
+  try { await requireOwner(body.token, petId); } catch (e) { return NextResponse.json({ error: e instanceof Error ? e.message : "Only the owner can use demo tools" }, { status: 403 }); }
   try {
     await rateLimit("demo", petId, 8, 24 * 60 * 60 * 1000, "Demo tools are limited to eight uses a day per pet.");
   } catch (e) {

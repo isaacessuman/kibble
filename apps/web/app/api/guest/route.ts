@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { createHash } from "node:crypto";
 import { adoptAsGuest } from "@/lib/guest";
 import { getDoc, putDoc } from "@/lib/db";
+import { callerIp } from "@/lib/ratelimit";
 
 export const runtime = "nodejs";
 
@@ -10,9 +11,10 @@ const ipKey = (ip: string) => `misc-guest-ip-${createHash("sha256").update(ip).d
 
 /** POST { nick, name, petsKey, arenaKey } → { accountId, pet, createTx, mintTx } */
 export async function POST(req: Request) {
-  const ip = req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() || "local";
-  const last = ip === "local" ? 0 : ((await getDoc<{ at: number }>(ipKey(ip)).catch(() => null))?.at ?? 0);
-  if (Date.now() - last < 60 * 60 * 1000 && ip !== "local") {
+  const ip = callerIp(req);
+  const dev = ip === "local" && process.env.NODE_ENV !== "production";
+  const last = dev ? 0 : ((await getDoc<{ at: number }>(ipKey(ip)).catch(() => null))?.at ?? 0);
+  if (Date.now() - last < 60 * 60 * 1000 && !dev) {
     return NextResponse.json({ error: "One adoption per hour, so everyone gets a turn" }, { status: 429 });
   }
   let body: { nick?: string; name?: string; petsKey?: string; arenaKey?: string };

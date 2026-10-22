@@ -71,7 +71,7 @@ export type PetView = {
 /* Short caches: a page can ask for the same pet several times in one render, and serverless
    instances answer many requests a minute. Seconds, not minutes, so chat and feeding stay live. */
 const cache = new Map<string, { at: number; v: unknown }>();
-async function cached<T>(key: string, ttlMs: number, load: () => Promise<T>): Promise<T> {
+export async function cached<T>(key: string, ttlMs: number, load: () => Promise<T>): Promise<T> {
   const hit = cache.get(key);
   if (hit && Date.now() - hit.at < ttlMs) return hit.v as T;
   const v = await load();
@@ -112,7 +112,7 @@ let priceAt = 0;
 export async function refreshNearPrice(): Promise<number> {
   if (Date.now() - priceAt < 10 * 60 * 1000) return nearUsd;
   try {
-    const r = await fetch("https://1click.chaindefuser.com/v0/tokens", { next: { revalidate: 600 } });
+    const r = await fetch("https://1click.chaindefuser.com/v0/tokens", { next: { revalidate: 600 }, signal: AbortSignal.timeout(6_000) });
     const tokens = (await r.json()) as Array<{ assetId: string; price?: number }>;
     const w = tokens.find((t) => t.assetId === "nep141:wrap.near");
     if (w?.price && w.price > 0) nearUsd = w.price;

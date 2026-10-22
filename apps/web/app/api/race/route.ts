@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
-import { callerIp, rateLimit } from "@/lib/ratelimit";
-import { readToken } from "@/lib/auth";
+import { callerIp, rateLimit, validPetId } from "@/lib/ratelimit";
+import { requireOwner, type Session } from "@/lib/auth";
 import { RACE_SECONDS, raceResult, runRace, todaysRiddle } from "@/lib/race";
 
 export const runtime = "nodejs";
@@ -15,8 +15,9 @@ export async function GET(req: Request) {
 export async function POST(req: Request) {
   const body = (await req.json().catch(() => ({}))) as { petId?: string; token?: string; answer?: string; ms?: number };
   const petId = String(body.petId ?? "");
-  const s = readToken(body.token);
-  if (!s || s.petId !== petId || s.kind !== "owner") return NextResponse.json({ error: "Race your own pet: sign in as its owner" }, { status: 403 });
+  if (!validPetId(petId)) return NextResponse.json({ error: "Bad pet id" }, { status: 400 });
+  let s: Session;
+  try { s = await requireOwner(body.token, petId); } catch (e) { return NextResponse.json({ error: e instanceof Error ? e.message : "Race your own pet: sign in as its owner" }, { status: 403 }); }
   try {
     await rateLimit("race", callerIp(req), 20, 60 * 60 * 1000);
   } catch (e) {

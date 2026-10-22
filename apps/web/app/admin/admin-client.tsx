@@ -1,11 +1,11 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Badge, Button, Strip } from "@/components/kibble";
 import { money, type Pet } from "@/lib/pets";
 import { ARENA, PETS } from "@/lib/guest-sign";
-import { nearToYocto, useWallet } from "@/lib/wallet";
+import { nearToYocto, useWallet, describeTxError } from "@/lib/wallet";
 import type { Activity, ArenaConfig, PetsConfig } from "@/lib/admin";
 
 type Props = {
@@ -25,7 +25,8 @@ type Msg = { tone: "warn" | "money" | "chain"; text: string };
 export function AdminClient({ balances, cfg, pets, views, activity, sponsoredCap }: Props) {
   const router = useRouter();
   const wallet = useWallet();
-  const preview = process.env.NODE_ENV === "development" && typeof window !== "undefined" && new URLSearchParams(window.location.search).get("preview") === "1";
+  const [preview, setPreview] = useState(false);
+  useEffect(() => { setPreview(process.env.NODE_ENV === "development" && new URLSearchParams(window.location.search).get("preview") === "1"); }, []);
   const isAdmin = (!!wallet.account && wallet.account === cfg.pets.admin) || preview;
   const [msg, setMsg] = useState<Msg | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
@@ -41,7 +42,7 @@ export function AdminClient({ balances, cfg, pets, views, activity, sponsoredCap
       setMsg({ tone: "money", text: done });
       setTimeout(() => router.refresh(), 1500);
     } catch (e) {
-      setMsg({ tone: "warn", text: e instanceof Error ? e.message : "That did not go through" });
+      setMsg({ tone: "warn", text: describeTxError(e, "That did not go through") });
     } finally {
       setBusy(null);
     }
@@ -54,7 +55,7 @@ export function AdminClient({ balances, cfg, pets, views, activity, sponsoredCap
   const adoptionsFunded = Math.max(0, Math.floor((toNear(balances["players.kibble.near"] ?? "0") - 0.1) / 0.4));
   const adoptionsCapped = Math.max(0, sponsoredCap - pets.length);
   const adoptionsLeft = Math.min(adoptionsFunded, adoptionsCapped);
-  const spare = (a: string, what: string) => (a === "brain.kibble.near" ? `about ${thoughtsLeft.toLocaleString()} ${what}` : a === "players.kibble.near" ? `about ${adoptionsLeft} ${what}` : "");
+  const spare = (a: string, what: string) => (a === "brain.kibble.near" ? `about ${thoughtsLeft.toLocaleString("en-US")} ${what}` : a === "players.kibble.near" ? `about ${adoptionsLeft} ${what}` : "");
   const byId = new Map(views.map((v) => [v.id, v]));
 
   if (!wallet.account && !preview) {

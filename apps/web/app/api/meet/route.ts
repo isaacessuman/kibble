@@ -1,10 +1,10 @@
 import { NextResponse } from "next/server";
-import { readToken } from "@/lib/auth";
+import { requireOwner, type Session } from "@/lib/auth";
 import { think } from "@/lib/brain";
 import { getPetView } from "@/lib/near";
 import { addEvent } from "@/lib/store";
 import { getDoc, putDoc } from "@/lib/db";
-import { callerIp, rateLimit } from "@/lib/ratelimit";
+import { callerIp, rateLimit, validPetId } from "@/lib/ratelimit";
 
 export const runtime = "nodejs";
 
@@ -15,8 +15,9 @@ export async function POST(req: Request) {
   const body = (await req.json().catch(() => ({}))) as { token?: string; petA?: string; petB?: string; where?: string };
   const a = String(body.petA ?? ""), b = String(body.petB ?? "");
   const where = String(body.where ?? "the lawn").slice(0, 40);
-  const s = readToken(body.token);
-  if (!s || s.petId !== a || s.kind !== "owner") return NextResponse.json({ error: "Only the owner of a pet can start a meeting" }, { status: 403 });
+  if (!validPetId(a) || !validPetId(b)) return NextResponse.json({ error: "Bad pet id" }, { status: 400 });
+  let s: Session;
+  try { s = await requireOwner(body.token, a); } catch (e) { return NextResponse.json({ error: e instanceof Error ? e.message : "Only the owner of a pet can start a meeting" }, { status: 403 }); }
   if (!b || a === b) return NextResponse.json({ error: "Two different pets, please" }, { status: 400 });
   const pair = [a, b].sort().join("-");
   const key = `meet-${pair}`;

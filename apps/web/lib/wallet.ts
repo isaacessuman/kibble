@@ -1,42 +1,48 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useSyncExternalStore } from "react";
 
 /* One wallet connection for the whole app (HOT, Meteor, Nightly, WalletConnect via near-connect).
-   Anything that attaches NEAR (post a job, buy, list) goes through here; guests' restricted keys
-   cannot carry a deposit. */
+   The connector and the connected account live at module level, so the nav chip, the feed sheet
+   and the town all see the same connection. Anything that attaches NEAR goes through here;
+   guests' restricted keys cannot carry a deposit. */
 
 type Connector = import("@hot-labs/near-connect").NearConnector;
 
+let connectorPromise: Promise<Connector> | null = null;
+let account: string | null = null;
+let restored = false;
+const listeners = new Set<() => void>();
+const emit = () => listeners.forEach((l) => l());
+const setAccount = (a: string | null) => { account = a; emit(); };
+
+async function connector(): Promise<Connector> {
+  if (!connectorPromise) {
+    connectorPromise = import("@hot-labs/near-connect").then(({ NearConnector }) => new NearConnector({ network: "mainnet" }));
+  }
+  return connectorPromise;
+}
+
+/** Restore a connection the wallet already remembers; runs once per page load. */
+async function restore() {
+  if (restored) return;
+  restored = true;
+  try {
+    const c = await connector();
+    const w = await c.wallet();
+    const a = await w.getAccounts();
+    setAccount(a[0]?.accountId ?? null);
+  } catch {
+    /* not connected yet */
+  }
+}
+
+const subscribe = (l: () => void) => { listeners.add(l); if (typeof window !== "undefined") void restore(); return () => { listeners.delete(l); }; };
+const getSnapshot = () => account;
+const getServerSnapshot = () => null;
+
 export function useWallet() {
-  const ref = useRef<Connector | null>(null);
-  const [account, setAccount] = useState<string | null>(null);
-
-  const connector = useCallback(async () => {
-    if (!ref.current) {
-      const { NearConnector } = await import("@hot-labs/near-connect");
-      ref.current = new NearConnector({ network: "mainnet" });
-    }
-    return ref.current;
-  }, []);
-
-  // restore a connection the wallet already remembers
-  useEffect(() => {
-    let alive = true;
-    (async () => {
-      try {
-        const c = await connector();
-        const w = await c.wallet();
-        const a = await w.getAccounts();
-        if (alive) setAccount(a[0]?.accountId ?? null);
-      } catch {
-        /* not connected yet */
-      }
-    })();
-    return () => {
-      alive = false;
-    };
-  }, [connector]);
+  const current = useSyncExternalStore(subscribe, getSnapshot, getServerSnapshot);
 
   const connect = useCallback(async () => {
     const c = await connector();
@@ -44,45 +50,55 @@ export function useWallet() {
     const a = await w.getAccounts();
     setAccount(a[0]?.accountId ?? null);
     return a[0]?.accountId ?? null;
-  }, [connector]);
+  }, []);
 
   const disconnect = useCallback(async () => {
     const c = await connector();
     await c.disconnect().catch(() => undefined);
     setAccount(null);
-  }, [connector]);
+  }, []);
 
   /** Sign one function call. `deposit` is yoctoNEAR as a string. */
-  const call = useCallback(
-    async (receiverId: string, methodName: string, args: Record<string, unknown>, deposit = "0", gas = "60000000000000") => {
-      const c = await connector();
-      const w = await c.wallet();
-      return w.signAndSendTransaction({ receiverId, actions: [{ type: "FunctionCall", params: { methodName, args, gas, deposit } }] });
-    },
-    [connector],
-  );
+  const call = useCallback(async (receiverId: string, methodName: string, args: Record<string, unknown>, deposit = "0", gas = "60000000000000") => {
+    const c = await connector();
+    const w = await c.wallet();
+    return w.signAndSendTransaction({ receiverId, actions: [{ type: "FunctionCall", params: { methodName, args, gas, deposit } }] });
+  }, []);
 
   /** Send NEAR to an account. `yocto` as a string. */
-  const transfer = useCallback(
-    async (receiverId: string, yocto: string) => {
-      const c = await connector();
-      const w = await c.wallet();
-      return w.signAndSendTransaction({ receiverId, actions: [{ type: "Transfer", params: { deposit: yocto } }] });
-    },
-    [connector],
-  );
+  const transfer = useCallback(async (receiverId: string, yocto: string) => {
+    const c = await connector();
+    const w = await c.wallet();
+    return w.signAndSendTransaction({ receiverId, actions: [{ type: "Transfer", params: { deposit: yocto } }] });
+  }, []);
 
   /** NEP-413: sign a message to prove the account, no transaction. */
-  const signMessage = useCallback(
-    async (p: { message: string; recipient: string; nonce: Uint8Array }) => {
-      const c = await connector();
-      const w = await c.wallet();
-      return w.signMessage({ message: p.message, recipient: p.recipient, nonce: p.nonce });
-    },
-    [connector],
-  );
+  const signMessage = useCallback(async (p: { message: string; recipient: string; nonce: Uint8Array }) => {
+    const c = await connector();
+    const w = await c.wallet();
+    return w.signMessage({ message: p.message, recipient: p.recipient, nonce: p.nonce });
+  }, []);
 
-  return { account, connect, disconnect, call, transfer, signMessage };
+  return { account: current, connect, disconnect, call, transfer, signMessage };
 }
 
-export const nearToYocto = (near: number) => (BigInt(Math.round(near * 1e6)) * 10n ** 18n).toString();
+/** Decimal NEAR (number or string) to yoctoNEAR, exactly, up to 24 decimals. Throws on anything that is not a positive amount. */
+export function nearToYocto(near: number | string): string {
+  const s = String(near).trim();
+  if (!/^\d+(\.\d+)?$/.test(s)) throw new Error("Enter an amount in NEAR, like 0.25");
+  const [whole, frac = ""] = s.split(".");
+  if (frac.length > 24) throw new Error("Too many decimals");
+  return (BigInt(whole) * 10n ** 24n + BigInt((frac + "0".repeat(24)).slice(0, 24))).toString();
+}
+
+/** What a failed wallet transaction means in plain words. */
+export function describeTxError(e: unknown, fallback = "The transaction did not go through"): string {
+  const m = e instanceof Error ? e.message : typeof e === "string" ? e : "";
+  if (/reject|cancel|denied|closed|dismiss/i.test(m)) return "You cancelled it in the wallet. Nothing was sent.";
+  if (/insufficient|not enough|NotEnoughBalance|LackBalance/i.test(m)) return "Not enough NEAR in the wallet for that amount plus gas.";
+  if (/cannot be converted to a BigInt|Enter an amount|Too many decimals/i.test(m)) return "Enter an amount in NEAR, like 0.25.";
+  if (/No wallet|not connected|wallet\(\)/i.test(m)) return "Connect a wallet first.";
+  if (/Exceeded the allowance|allowance/i.test(m)) return "This key's gas allowance is used up. Link a wallet to keep going.";
+  if (m && m.length < 140 && !/^\{/.test(m)) return m;
+  return fallback;
+}

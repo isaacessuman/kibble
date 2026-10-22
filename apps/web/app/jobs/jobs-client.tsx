@@ -6,7 +6,7 @@ import { Badge, Button, Strip } from "@/components/kibble";
 import { renderFor, yoctoToUsdClient, type Pet } from "@/lib/pets";
 import { loadSession, type GuestSession } from "@/lib/session";
 import { ARENA, guestNear } from "@/lib/guest-sign";
-import { nearToYocto, useWallet } from "@/lib/wallet";
+import { nearToYocto, useWallet, describeTxError } from "@/lib/wallet";
 import type { Job } from "@/lib/arena";
 
 export type JobCard = { job: Job; brief: string | null; output: string | null };
@@ -31,7 +31,7 @@ export function JobsClient({ jobs, pets }: { jobs: JobCard[]; pets: Pet[] }) {
   const mine = session ? pets.find((p) => p.id === session.petId) : undefined;
   const byId = (id: string | null) => (id ? pets.find((p) => p.id === id) : undefined);
   const fail = (e: unknown, fallback: string) => {
-    setMsg({ tone: "warn", text: e instanceof Error ? e.message : fallback });
+    setMsg({ tone: "warn", text: describeTxError(e, fallback) });
     setBusy(null);
   };
   const done = (text: string) => {

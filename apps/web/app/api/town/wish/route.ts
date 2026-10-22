@@ -1,10 +1,10 @@
 import { NextResponse } from "next/server";
-import { readToken } from "@/lib/auth";
+import { feedTxUsed, markFeedTx, requireOwner, type Session } from "@/lib/auth";
 import { think } from "@/lib/brain";
 import { getPetView, PETS } from "@/lib/near";
 import { addEvent } from "@/lib/store";
 import { getDoc, putDoc } from "@/lib/db";
-import { rateLimit } from "@/lib/ratelimit";
+import { rateLimit, validPetId } from "@/lib/ratelimit";
 
 export const runtime = "nodejs";
 
@@ -19,10 +19,11 @@ type RpcTx = { transaction: { receiver_id: string; signer_id: string; actions: A
 export async function POST(req: Request) {
   const body = (await req.json().catch(() => ({}))) as { token?: string; petId?: string; txHash?: string };
   const petId = String(body.petId ?? ""), txHash = String(body.txHash ?? "");
-  const s = readToken(body.token);
-  if (!s || s.petId !== petId || s.kind !== "owner") return NextResponse.json({ error: "Only a pet's owner can make it wish" }, { status: 403 });
+  if (!validPetId(petId)) return NextResponse.json({ error: "Bad pet id" }, { status: 400 });
+  let s: Session;
+  try { s = await requireOwner(body.token, petId); } catch (e) { return NextResponse.json({ error: e instanceof Error ? e.message : "Only a pet's owner can make it wish" }, { status: 403 }); }
   if (!/^[1-9A-HJ-NP-Za-km-z]{40,50}$/.test(txHash)) return NextResponse.json({ error: "Bad transaction hash" }, { status: 400 });
-  if (await getDoc(`wish-tx-${txHash}`)) return NextResponse.json({ error: "That coin was already wished on" }, { status: 409 });
+  if (await feedTxUsed(txHash)) return NextResponse.json({ error: "That coin was already used" }, { status: 409 });
   try {
     await rateLimit("wish", s.accountId, 10, 60 * 60 * 1000, "Ten wishes an hour. Let some come true first.");
   } catch (e) {
@@ -38,7 +39,7 @@ export async function POST(req: Request) {
   const fedId = (JSON.parse(Buffer.from(call.args, "base64").toString()) as { pet_id?: string }).pet_id ?? "";
   const [wisher, fed] = await Promise.all([getPetView(petId), getPetView(fedId)]);
   if (!wisher || !fed) return NextResponse.json({ error: "No such pet" }, { status: 404 });
-  await putDoc(`wish-tx-${txHash}`, "misc", { petId, fedId, by: tx.transaction.signer_id, at: Date.now() });
+  await markFeedTx(txHash, "wish", { petId, fedId, by: tx.transaction.signer_id });
   let text = "";
   try {
     const t = await think(petId, `[You drop a coin into the fountain on the lawn. The coin feeds ${fed.name} the ${fed.species}, who had been asleep with an empty bowl.] Make one wish out loud, in character, one sentence.`, petId);

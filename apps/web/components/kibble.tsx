@@ -33,6 +33,13 @@ export function Button({
   type?: "button" | "submit";
 }) {
   const cls = cx("kb-btn", `kb-btn--${variant}`, size !== "md" && `kb-btn--${size}`, className);
+  if (href && /^https?:\/\//.test(href)) {
+    return (
+      <a href={href} className={cls} target="_blank" rel="noreferrer">
+        {children}<span className="sr-only"> (opens in a new tab)</span>
+      </a>
+    );
+  }
   if (href) {
     return (
       <Link href={href} className={cls}>
@@ -321,6 +328,7 @@ export function PetSprite({
       onMouseMove={onMove}
       onMouseLeave={onLeave}
       onClick={handleClick}
+      onKeyDown={(e) => { if (onClick && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); handleClick(); } }}
       role={onClick ? "button" : "img"}
       tabIndex={onClick ? 0 : undefined}
       aria-label={`${name}, ${species}, ${mood}`}

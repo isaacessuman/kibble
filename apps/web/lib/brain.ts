@@ -23,7 +23,7 @@ let client: OpenAI | undefined;
 function ai() {
   const apiKey = process.env.NEAR_AI_API_KEY;
   if (!apiKey) throw new Error("NEAR_AI_API_KEY is not set in .env");
-  if (!client) client = new OpenAI({ apiKey, baseURL: BASE_URL });
+  if (!client) client = new OpenAI({ apiKey, baseURL: BASE_URL, timeout: 60_000, maxRetries: 1 });
   return client;
 }
 
@@ -117,6 +117,7 @@ export async function think(petId: string, text: string, payer: string = petId):
   try {
     const r = await fetch(`${BASE_URL}/signature/${chatId}?model=${encodeURIComponent(model)}&signing_algo=ecdsa`, {
       headers: { Authorization: `Bearer ${process.env.NEAR_AI_API_KEY}` },
+      signal: AbortSignal.timeout(8_000),
     });
     if (r.ok) {
       const j = (await r.json()) as Record<string, string>;

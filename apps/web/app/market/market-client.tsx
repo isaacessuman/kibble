@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { Badge, Button, KibbleBar, PetSprite, Strip } from "@/components/kibble";
 import { money, nearUsd, renderFor, type Pet } from "@/lib/pets";
 import { ARENA, PETS } from "@/lib/guest-sign";
-import { nearToYocto, useWallet } from "@/lib/wallet";
+import { nearToYocto, useWallet, describeTxError } from "@/lib/wallet";
 import type { Listing } from "@/lib/arena";
 
 export type ListedPet = { listing: Listing; pet: Pet };
@@ -32,7 +32,7 @@ export function MarketClient({ listed, pets }: { listed: ListedPet[]; pets: Pet[
   }, [wallet.account]);
 
   const fail = (e: unknown, fallback: string) => {
-    setMsg({ tone: "warn", text: e instanceof Error ? e.message : fallback });
+    setMsg({ tone: "warn", text: describeTxError(e, fallback) });
     setBusy(null);
   };
   const done = (text: string) => {

@@ -43,7 +43,7 @@ const CURATED: Array<{ blockchain: string; symbol: string; label: string }> = [
 let tokenCache: { at: number; tokens: Token[] } | undefined;
 export async function tokens(): Promise<Array<Token & { label: string }>> {
   if (!tokenCache || Date.now() - tokenCache.at > 10 * 60 * 1000) {
-    const r = await fetch(`${BASE}/tokens`, { headers: headers(), next: { revalidate: 600 } });
+    const r = await fetch(`${BASE}/tokens`, { headers: headers(), next: { revalidate: 600 }, signal: AbortSignal.timeout(8_000) });
     if (!r.ok) throw new Error(`1-Click tokens: ${r.status}`);
     tokenCache = { at: Date.now(), tokens: (await r.json()) as Token[] };
   }
@@ -89,7 +89,7 @@ export async function quote(opts: { petId: string; originAsset: string; amount: 
     appFees: [{ recipient: TREASURY, fee: FEED_FEE_BPS }],
     quoteWaitingTimeMs: 3000,
   };
-  const r = await fetch(`${BASE}/quote`, { method: "POST", headers: headers(), body: JSON.stringify(body) });
+  const r = await fetch(`${BASE}/quote`, { method: "POST", headers: headers(), body: JSON.stringify(body), signal: AbortSignal.timeout(15_000) });
   const j = (await r.json()) as { message?: string; correlationId?: string; quote?: Record<string, string | number | null> };
   if (!r.ok || !j.quote) throw new Error(j.message ?? `1-Click quote failed (${r.status})`);
   const q = j.quote;

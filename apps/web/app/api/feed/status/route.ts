@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { validPetId } from "@/lib/ratelimit";
 import { status } from "@/lib/intents";
 import { getPetView } from "@/lib/near";
 import { addEvent } from "@/lib/store";
@@ -18,8 +19,11 @@ function chainWord(d: Record<string, string>) {
 export async function GET(req: Request) {
   const url = new URL(req.url);
   const depositAddress = url.searchParams.get("depositAddress") ?? "";
-  const petId = url.searchParams.get("pet") ?? "";
   if (!depositAddress) return NextResponse.json({ error: "depositAddress is required" }, { status: 400 });
+  // the pet this deposit feeds was fixed when the quote was issued; the query string is only a hint for older quotes
+  const bound = (await getDoc<{ petId: string }>(`intents-quote-${depositAddress}`).catch(() => null))?.petId;
+  const hinted = url.searchParams.get("pet") ?? "";
+  const petId = bound ?? (validPetId(hinted) ? hinted : "");
   try {
     const s = await status(depositAddress);
     if (s.status === "SUCCESS" && petId) {

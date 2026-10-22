@@ -8,6 +8,7 @@ import { ARENA, NETWORK, PETS, brainForArena, getPetView, near, type PetView } f
 import { modelFor } from "./brain";
 import { getDoc, listDocs, putDoc } from "./db";
 import { addEvent } from "./store";
+import { rateLimit } from "./ratelimit";
 
 /* The arena runner. The brain settles duels and delivers jobs; it holds a key that can only
    call settle_duel and deliver on the arena contract. Transcripts live off-chain with their
@@ -53,7 +54,7 @@ export const recentDuelTranscripts = async (limit = 1) => (await listDocs<DuelTr
 let aiClient: OpenAI | undefined;
 function ai() {
   if (!process.env.NEAR_AI_API_KEY) throw new Error("NEAR_AI_API_KEY is not set");
-  if (!aiClient) aiClient = new OpenAI({ apiKey: process.env.NEAR_AI_API_KEY, baseURL: process.env.NEAR_AI_BASE_URL ?? "https://cloud-api.near.ai/v1" });
+  if (!aiClient) aiClient = new OpenAI({ apiKey: process.env.NEAR_AI_API_KEY, baseURL: process.env.NEAR_AI_BASE_URL ?? "https://cloud-api.near.ai/v1", timeout: 60_000, maxRetries: 1 });
   return aiClient;
 }
 
@@ -154,6 +155,13 @@ export async function autoAccept(duelId: number): Promise<boolean> {
   if (!duel || duel.status !== "open") return false;
   const players = process.env.PLAYERS_ACCOUNT ?? "players.kibble.near";
   if (!(await isOwner(duel.pet_b, players))) return false;
+  // house pets are demo opponents, not a free bank: small stakes, a handful of duels a day each
+  if (BigInt(duel.stake) > 50_000_000_000_000_000_000_000n) return false; // 0.05 NEAR
+  try {
+    await rateLimit("autoaccept", duel.pet_b, 12, 24 * 60 * 60 * 1000);
+  } catch {
+    return false;
+  }
   const key = process.env.PLAYERS_PRIVATE_KEY;
   if (!key) return false;
   const signer = new Near({ network: NETWORK, keyStore: new InMemoryKeyStore({ [players]: key }), defaultSignerId: players });

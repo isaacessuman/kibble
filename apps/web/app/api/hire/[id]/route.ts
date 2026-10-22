@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { feedTxUsed, markFeedTx } from "@/lib/auth";
 import { callerIp, rateLimit } from "@/lib/ratelimit";
 import OpenAI from "openai";
 import personalities from "@content/personalities.json";
@@ -71,7 +72,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
   const pet = await getPetView(id);
   if (!pet) return NextResponse.json({ error: "No such pet" }, { status: 404 });
   if (pet.mood === "asleep") return NextResponse.json({ error: `${pet.name} is asleep; the feed will wake it, try again in a moment` }, { status: 409 });
-  if (await getDoc(`hire-${txHash}`)) return NextResponse.json({ error: "That payment was already used" }, { status: 409 });
+  if (await feedTxUsed(txHash)) return NextResponse.json({ error: "That payment was already used" }, { status: 409 });
 
   // verify the payment on chain
   const rpc = process.env.NEAR_RPC_URL ?? "https://rpc.mainnet.fastnear.com";
@@ -82,7 +83,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
   if (!tx || tx.transaction.receiver_id !== PETS || !("SuccessValue" in tx.status) || !call || args?.pet_id !== id || BigInt(call.deposit) < PRICE_YOCTO) {
     return NextResponse.json({ ...requirements(id, kind), error: "Payment not found or too small" }, { status: 402 });
   }
-  await putDoc(`hire-${txHash}`, "talk", { petId: id, by: tx.transaction.signer_id, kind, at: Date.now() });
+  await markFeedTx(txHash, "hire", { petId: id, by: tx.transaction.signer_id, kind });
 
   // the work, in the pet's own voice, inside a private enclave
   const p = personalities.personalities.find((x) => x.id === pet.personality_id) ?? personalities.personalities[0];
