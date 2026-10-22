@@ -170,6 +170,41 @@ export async function autoAccept(duelId: number): Promise<boolean> {
   return true;
 }
 
+/** Judge (#3, a house pet) challenges a newcomer to a small riddle duel the moment it is adopted,
+    so the arena has something waiting for every new owner. One challenge per pet, ever; a handful a day. */
+export const JUDGE = process.env.JUDGE_PET ?? "3";
+const WELCOME_STAKE = "10000000000000000000000"; // 0.01 NEAR
+export async function challengeNewcomer(petId: string): Promise<number | null> {
+  const players = process.env.PLAYERS_ACCOUNT ?? "players.kibble.near";
+  const key = process.env.PLAYERS_ACCEPT_KEY;
+  if (!key || petId === JUDGE) return null;
+  const mark = `misc-welcome-duel-${petId}`;
+  if (await getDoc(mark).catch(() => null)) return null;
+  try {
+    await rateLimit("welcome-duel", JUDGE, 20, 24 * 60 * 60 * 1000);
+  } catch {
+    return null;
+  }
+  const judge = await getPetView(JUDGE);
+  if (!judge || judge.mood === "asleep" || BigInt(judge.balance) < BigInt(WELCOME_STAKE) * 2n) return null;
+  if (!(await isOwner(JUDGE, players))) return null;
+  const signer = new Near({ network: NETWORK, keyStore: new InMemoryKeyStore({ [players]: key }), defaultSignerId: players });
+  const outcome = await signer.call<{ status?: { SuccessValue?: string } }>(ARENA, "create_duel", { pet_a: JUDGE, pet_b: petId, stake: WELCOME_STAKE }, { gas: "80 Tgas" });
+  // the duel id is the contract's next_duel before the call; read it back from the pet's duels
+  const mine = await duelsForPet(petId).catch(() => [] as Duel[]);
+  const duel = mine.find((d) => d.pet_a === JUDGE && d.pet_b === petId && (d.status === "open" || d.status === "locking"));
+  void outcome;
+  await putDoc(mark, "misc", { duelId: duel?.id ?? null, at: Date.now() });
+  if (duel) await addEvent(petId, { kind: "duel", at: Date.now(), text: `Judge, the house champion, challenged you to a riddle duel for 0.01 NEAR the day you arrived.`, ref: `welcome-${duel.id}` });
+  return duel?.id ?? null;
+}
+
+/** The open welcome duel waiting for a pet, if any. */
+export async function pendingChallenge(petId: string): Promise<Duel | null> {
+  const mine = await duelsForPet(petId).catch(() => [] as Duel[]);
+  return mine.find((d) => d.pet_b === petId && d.status === "open") ?? null;
+}
+
 // ------------------------------------------------------------------- jobs
 
 export type JobText = { jobId?: number; brief: string; briefHash: string; kind: string; output?: string; outputHash?: string; pet?: string };

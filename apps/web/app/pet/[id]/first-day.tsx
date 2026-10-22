@@ -12,7 +12,7 @@ const KEY = (id: string) => `kibble.firstday.${id}`;
 export const markSeen = (what: "town" | "race") => { try { localStorage.setItem(`kibble.seen.${what}`, "1"); } catch { /* private window */ } };
 const seen = (what: string) => { try { return localStorage.getItem(`kibble.seen.${what}`) === "1"; } catch { return false; } };
 
-export function FirstDay({ pet, talked, onFeed }: { pet: Pet; talked: boolean; onFeed: () => void }) {
+export function FirstDay({ pet, talked, onFeed, challenge = null }: { pet: Pet; talked: boolean; onFeed: () => void; challenge?: { id: number; from: string } | null }) {
   const [hidden, setHidden] = useState(true);
   const [flags, setFlags] = useState({ town: false, race: false });
   useEffect(() => {
@@ -23,7 +23,9 @@ export function FirstDay({ pet, talked, onFeed }: { pet: Pet; talked: boolean; o
     { label: `Say hello to ${pet.name}`, done: talked, hint: "Every reply is a private thought it pays for.", action: null },
     { label: "Feed it", done: pet.fedBy > 0, hint: "From a NEAR wallet or any chain.", action: <Button size="sm" variant="secondary" onClick={onFeed}>Feed</Button> },
     { label: "Walk it around the town", done: flags.town, hint: "Arrow keys or click a place.", action: <Button size="sm" variant="secondary" href="/town">Town</Button> },
-    { label: "Challenge Judge to a riddle duel", done: pet.duelWins + pet.duelLosses > 0, hint: "0.01 NEAR stake, settled on chain.", action: <Button size="sm" variant="secondary" href="/arena?opponent=3">Arena</Button> },
+    challenge
+      ? { label: `Accept ${challenge.from}'s riddle duel`, done: pet.duelWins + pet.duelLosses > 0, hint: "It challenged you the moment you arrived. 0.01 NEAR stake, settled on chain.", action: <Button size="sm" variant="secondary" href="/arena">Accept</Button> }
+      : { label: "Challenge Judge to a riddle duel", done: pet.duelWins + pet.duelLosses > 0, hint: "0.01 NEAR stake, settled on chain.", action: <Button size="sm" variant="secondary" href="/arena?opponent=3">Arena</Button> },
     { label: "Race it to today's riddle", done: flags.race, hint: "Beat it and it earns XP.", action: <Button size="sm" variant="secondary" href="/race">Race</Button> },
   ];
   const left = items.filter((i) => !i.done).length;

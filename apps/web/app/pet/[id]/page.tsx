@@ -2,6 +2,7 @@ import { notFound } from "next/navigation";
 import { Badge, Button, Nav, StatTile } from "@/components/kibble";
 import { money } from "@/lib/pets";
 import { livePet, livePets } from "@/lib/live";
+import { pendingChallenge } from "@/lib/arena";
 import { PetHome } from "./pet-home";
 import { Diary } from "./diary";
 import { loadMemory } from "@/lib/store";
@@ -21,7 +22,7 @@ export default async function PetPage({ params }: { params: Promise<{ id: string
   if (!pet) notFound();
   const live = true;
   // the pet remembers the conversation; show the recent part so coming back feels like coming back
-  const [memory, all] = await Promise.all([loadMemory(pet.id), livePets("oldest")]);
+  const [memory, all, challenge] = await Promise.all([loadMemory(pet.id), livePets("oldest"), pendingChallenge(pet.id)]);
   const others = all.filter((p) => p.id !== pet.id);
   const lastReply = memory?.messages.slice().reverse().find((m) => m.role === "assistant" && m.chatId);
   const lastReceipt = lastReply?.chatId
@@ -36,7 +37,7 @@ export default async function PetPage({ params }: { params: Promise<{ id: string
       <Nav active="My pets">
         <Badge tone="money" dot>live on NEAR · {pet.owner}</Badge>
       </Nav>
-      <PetHome pet={pet} live={live} history={history} lastReceipt={lastReceipt} others={others} />
+      <PetHome pet={pet} live={live} history={history} lastReceipt={lastReceipt} others={others} challenge={challenge ? { id: challenge.id, from: all.find((p) => p.id === challenge.pet_a)?.name ?? `pet #${challenge.pet_a}`, stake: challenge.stake } : null} />
       {live && (
         <section className="wrap" style={{ paddingBottom: 24 }}>
           <Diary petId={pet.id} petName={pet.name} />

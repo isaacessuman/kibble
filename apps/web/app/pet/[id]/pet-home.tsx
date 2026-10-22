@@ -23,7 +23,9 @@ const COST_USD = 0.004;
  *  NEAR AI Cloud enclave, charged to the pet on chain. */
 type Receipt = { model: string; chatId: string; signing_address?: string; signature?: string; kind?: string; text?: string; verified?: boolean; reason?: string; tokens: { prompt: number; completion: number } };
 
-export function PetHome({ pet: initial, history = [], lastReceipt = null, others = [] }: { pet: Pet; live?: boolean; history?: Msg[]; lastReceipt?: Receipt | null; others?: Pet[] }) {
+type Challenge = { id: number; from: string; stake: string };
+
+export function PetHome({ pet: initial, history = [], lastReceipt = null, others = [], challenge = null }: { pet: Pet; live?: boolean; history?: Msg[]; lastReceipt?: Receipt | null; others?: Pet[]; challenge?: Challenge | null }) {
   const persona = personalityFor(initial.personality);
   const [outfit, setOutfit] = useState<string[]>(initial.outfit ?? []);
   const speech = useSpeech(initial.species);
@@ -196,7 +198,10 @@ export function PetHome({ pet: initial, history = [], lastReceipt = null, others
               <Button variant="secondary" href={`https://x.com/intent/post?text=${encodeURIComponent(`Meet ${pet.name}, my Kibble pet. It pays for its own thoughts on @NEARProtocol. Feed it from any chain:`)}&url=${encodeURIComponent(`https://playkibble.netlify.app/pet/${pet.id}`)}`}>Share</Button>
             </div>
             <span className="small muted">Share {pet.name}&apos;s link and anyone can feed it from any chain.</span>
-            {access?.kind === "owner" && <FirstDay pet={pet} talked={msgs.some((m) => m.from === "pet")} onFeed={() => setFeeding(true)} />}
+            {access?.kind === "owner" && challenge && (
+              <Strip tone="chain">{challenge.from} has challenged {pet.name} to a riddle duel for {(Number(BigInt(challenge.stake) / 1_000_000_000_000_000_000n) / 1_000_000).toFixed(3).replace(/0+$/, "")} NEAR. <a href="/arena">Accept in the arena</a>.</Strip>
+            )}
+            {access?.kind === "owner" && <FirstDay pet={pet} talked={msgs.some((m) => m.from === "pet")} onFeed={() => setFeeding(true)} challenge={challenge} />}
             {access?.kind === "owner" && <Wardrobe pet={{ ...pet, outfit }} token={access.token} onDressed={(v) => { absorb(v); router.refresh(); }} />}
             {guestOwns && access?.kind === "owner" && <LinkWallet petId={initial.id} petName={initial.name} />}
             {access?.kind === "owner" && (

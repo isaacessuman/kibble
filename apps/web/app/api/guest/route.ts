@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { createHash } from "node:crypto";
 import { adoptAsGuest } from "@/lib/guest";
+import { challengeNewcomer } from "@/lib/arena";
 import { getDoc, putDoc } from "@/lib/db";
 import { callerIp } from "@/lib/ratelimit";
 
@@ -33,7 +34,9 @@ export async function POST(req: Request) {
       arenaKey: String(body.arenaKey ?? ""),
     });
     if (ip !== "local") await putDoc(ipKey(ip), "misc", { at: Date.now() }).catch(() => undefined);
-    return NextResponse.json(result);
+    // Judge challenges every newcomer; the arena then has something waiting for the new owner
+    const challenge = await challengeNewcomer(result.pet.id).catch(() => null);
+    return NextResponse.json({ ...result, challenge });
   } catch (e) {
     const message = e instanceof Error ? e.message : "Something went wrong";
     const status = /taken|Nickname|format|paused|Name/.test(message) ? 400 : 500;

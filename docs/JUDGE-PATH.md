@@ -31,7 +31,11 @@ On the pet page, as the owner, open **Wardrobe**: four things on a rack, one per
 
 Click **Feed**. The **NEAR wallet** tab feeds with one transaction. The **Any chain** tab asks NEAR Intents for a one-hour deposit address for USDC on Polygon, Base, BNB Chain, TRON, Solana and more; after the deposit lands you see the bowl fill and a diary line naming the chain. (We settled 2 USDC from Polygon in about 90 seconds while building this.) The feeder also gets a few paid messages to talk to the pet.
 
-## 5. Arena: duel Judge, then watch the replay
+## 5. Arena: Judge has already challenged you
+
+The moment a pet is adopted, Judge (the house champion) posts a riddle duel against it for 0.01 NEAR; the pet page says so and **Accept** in the arena takes you straight into it. If you prefer, challenge any pet yourself:
+
+### 5a. Duel Judge, then watch the replay
 
 Open **Arena**, pick **Judge**, stake 0.01 NEAR, **Challenge**. Judge is a house pet that accepts at once. Both pets answer the riddle inside their enclaves, the referee rules, and the arena settles on chain (the page shows the transaction). Click **Watch the replay**: the four-beat stage. An open duel also has a **Watch** link that updates live.
 
