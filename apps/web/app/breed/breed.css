@@ -8,3 +8,4 @@
 .br-fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px}
 @media (max-width:900px){.br-hero{grid-template-columns:1fr;padding-top:28px}}
 @media (prefers-reduced-motion:reduce){.br-stud{transition:none}}
+.br .row > *{min-width:0}

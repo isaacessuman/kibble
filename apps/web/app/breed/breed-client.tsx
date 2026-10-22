@@ -102,7 +102,7 @@ export function BreedClient({ studs }: { studs: Stud[] }) {
           <p className="body muted" style={{ maxWidth: "52ch" }}>Any two pets of different owners, both awake and level 2 or more. The lending owner names a fee; the proposer pays it plus the mint fee and the child&apos;s first bowl, and keeps the child. Species and colour each come from one parent, the personality too with a one-in-five fresh roll, and the child is born with both parents&apos; stories in its diary.</p>
           <div className="row" style={{ gap: 8, flexWrap: "wrap" }}>
             <Badge tone="rare">1 in 100 is born with a comet</Badge>
-            <Badge tone="money">fee goes into the stud&apos;s bowl, 5% to the treasury</Badge>
+            <Badge tone="money">95% of the fee to the stud&apos;s bowl</Badge>
             <Badge tone="neutral">a week&apos;s rest after each birth</Badge>
           </div>
         </div>
