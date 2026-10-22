@@ -116,10 +116,14 @@ test("race: today's riddle runs or reports today's result", async ({ page }) => 
     await page.reload();
     await expect(start.or(result)).toBeVisible({ timeout: 30_000 });
   }
-  if (await start.isVisible()) {
-    await start.click();
-    await page.getByLabel("Your answer").fill("I do not know");
-    await page.getByRole("button", { name: "Answer" }).click();
+  // today's result can replace the start button a moment after the page paints; only race if it is still there
+  if (!(await result.isVisible()) && (await start.isVisible())) {
+    await start.click({ timeout: 10_000 }).catch(() => undefined);
+    const answer = page.getByLabel("Your answer");
+    if (await answer.isVisible({ timeout: 5_000 }).catch(() => false)) {
+      await answer.fill("I do not know");
+      await page.getByRole("button", { name: "Answer" }).click();
+    }
   }
   await expect(page.getByText(/You won|was faster|Nobody got it/)).toBeVisible({ timeout: 90_000 });
 });
