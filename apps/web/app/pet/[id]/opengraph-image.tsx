@@ -29,6 +29,18 @@ async function renderData(path: string) {
   return `data:image/jpeg;base64,${bytes.toString("base64")}`;
 }
 
+/** The brand mark for the postcard header, same dev/prod split as the renders. */
+async function markData() {
+  let bytes: Buffer;
+  if (process.env.NODE_ENV === "development") bytes = await readFile(join(process.cwd(), "public", "brand", "mark-og.png"));
+  else {
+    const r = await fetch(`${SITE}/brand/mark-og.png`);
+    if (!r.ok) throw new Error(`mark ${r.status}`);
+    bytes = Buffer.from(await r.arrayBuffer());
+  }
+  return `data:image/png;base64,${bytes.toString("base64")}`;
+}
+
 async function font(family: string, weight: number) {
   const css = await fetch(`https://fonts.googleapis.com/css2?family=${family}:wght@${weight}`, { headers: { "User-Agent": "Mozilla/5.0" } }).then((r) => r.text());
   const url = css.match(/src: url\((.+?)\) format\('(?:woff2|truetype|opentype)'\)/)?.[1];
@@ -39,6 +51,7 @@ export default async function Image({ params }: { params: Promise<{ id: string }
   const { id } = await params;
   const [pet, memory, fredoka, nunito] = await Promise.all([livePet(id), loadMemory(id).catch(() => null), font("Fredoka", 600), font("Nunito", 700)]);
   const picture = pet ? await renderData(renderFor(pet)).catch(() => null) : null;
+  const mark = await markData().catch(() => null);
   const lately = memory?.events.slice(-2).map((e) => e.text).join(" ") ?? "";
   const fonts = [fredoka && { name: "Fredoka", data: fredoka, weight: 600 as const }, nunito && { name: "Nunito", data: nunito, weight: 700 as const }].filter(Boolean) as Array<{ name: string; data: ArrayBuffer; weight: 600 | 700 }>;
   const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
@@ -60,7 +73,7 @@ export default async function Image({ params }: { params: Promise<{ id: string }
         </div>
         <div style={{ flex: 1, display: "flex", flexDirection: "column", justifyContent: "center", gap: 22, padding: "56px 64px 56px 48px" }}>
           <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
-            <div style={{ width: 30, height: 30, borderRadius: 999, background: "#ff7a1a", display: "flex", alignItems: "center", justifyContent: "center" }}><div style={{ width: 14, height: 14, borderRadius: 999, background: "#fbf7ef" }} /></div>
+            {mark && <img src={mark} width={34} height={34} style={{ borderRadius: 9 }} alt="" />}
             <span style={{ fontFamily: "Fredoka", fontSize: 26 }}>Kibble</span>
             <span style={{ marginLeft: "auto", fontSize: 14, letterSpacing: 1, textTransform: "uppercase", color: "#5b5470" }}>{`playkibble.netlify.app/pet/${pet.id}`}</span>
           </div>

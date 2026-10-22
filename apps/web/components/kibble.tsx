@@ -145,7 +145,7 @@ export function Nav({ active, children }: { active?: string; children?: ReactNod
   return (
     <nav className="kb-nav">
       <Link className="kb-nav__brand" href="/">
-        <span className="kb-nav__mark" />
+        <img className="kb-nav__mark" src="/brand/mark.webp" srcSet="/brand/mark.webp 1x, /brand/mark@2x.webp 2x" alt="" width={34} height={32} />
         Kibble
       </Link>
       <div className="kb-nav__links">

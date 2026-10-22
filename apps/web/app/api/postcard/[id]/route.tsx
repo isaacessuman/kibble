@@ -39,6 +39,7 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
   const place = PLACES[at] ?? PLACES.lawn;
   const [pet, fredoka, nunito] = await Promise.all([livePet(id), font("Fredoka", 600), font("Nunito", 700)]);
   if (!pet) return new Response("No such pet", { status: 404 });
+  const mark = await bytesOf("brand/mark-og.png").then((b) => `data:image/png;base64,${b.toString("base64")}`).catch(() => null);
   const [backdrop, picture] = await Promise.all([
     dataUrl(`town/places/${PLACES[at] ? at : "lawn"}.jpg`).catch(() => null),
     dataUrl(`pets/og/${renderFor(pet).replace("/pets/", "").replace(".webp", ".jpg")}`).catch(() => null),
@@ -61,7 +62,7 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
           </div>
         </div>
         <div style={{ position: "absolute", right: 60, top: 44, display: "flex", alignItems: "center", gap: 12, background: "#fbf7ef", borderRadius: 999, padding: "10px 18px", boxShadow: "0 8px 24px rgba(31,26,46,.12)" }}>
-          <div style={{ width: 26, height: 26, borderRadius: 999, background: "#ff7a1a", display: "flex", alignItems: "center", justifyContent: "center" }}><div style={{ width: 12, height: 12, borderRadius: 999, background: "#fbf7ef" }} /></div>
+          {mark && <img src={mark} width={34} height={34} style={{ borderRadius: 9 }} alt="" />}
           <span style={{ fontFamily: "Fredoka", fontSize: 24 }}>Kibble</span>
           <span style={{ fontSize: 14, color: "#5b5470" }}>{`playkibble.netlify.app/pet/${pet.id}`}</span>
         </div>

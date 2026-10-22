@@ -1,3 +1,5 @@
+<p align="center"><img src="docs/img/lockup-light.webp" alt="Kibble" width="420"></p>
+
 # Kibble
 
 **A digital pet that is alive because it pays its own bills.**
