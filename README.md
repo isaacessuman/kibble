@@ -14,7 +14,7 @@ If nobody feeds Pickle, it will spend its last kibble on a last thought and fall
 
 **The answer.** Kibble makes each pet a NEP-171 token with a balance inside the contract. The AI's only hands on chain are function-call keys on `brain.kibble.near` that can charge a thought, award XP, set a mood and settle a duel. They cannot move a balance, sell a pet or raise a cap; the daily cap is in the contract and grows with level. Thinking happens only in Private TEE models on NEAR AI Cloud, so the operator never sees a conversation, and every reply comes back signed by the enclave. The diary that gives a pet its memory is hashed, and the hash is committed on chain with every charged thought. Feeding works from any chain through NEAR Intents, so a pet can be kept alive by someone who has never held NEAR.
 
-**The proof.** Everything described here runs on NEAR mainnet today, with cents. The ten-minute walk for a judge is in [docs/JUDGE-PATH.md](docs/JUDGE-PATH.md), and a Playwright script replays it end to end before every push.
+**The proof.** Everything described here runs on NEAR mainnet today, with cents. The ten-minute walk for a judge is in [docs/JUDGE-PATH.md](docs/JUDGE-PATH.md), the questions we expect are answered in [docs/JUDGE-QA.md](docs/JUDGE-QA.md), and a Playwright script replays the walk end to end before every push.
 
 **What it leads to.** A pet is a wallet that spends on private inference all day. Ten thousand chatty pets are a small business for the operator and a steady stream of paid enclave work for NEAR AI Cloud ([docs/ECONOMICS.md](docs/ECONOMICS.md)). The November build adds personality prompts on chain, a prover page, dressing, voice, breeding, a town map, Chain Signatures for a pocket on Base, and an MCP server so AI judges can play.
 
@@ -114,7 +114,7 @@ Without Supabase keys the app keeps the diary in `apps/web/.kibble-data`. Withou
 - `contracts/arena`: duels, jobs, fixed-price sales (15 tests)
 - `apps/web`: the app, the brain routes, the diary, Intents, postcards
 - `content/`: eight personalities, 52 riddles
-- `docs/`: PRD, architecture, audit, judge path, video script
+- `docs/`: judge path, [judge Q&A](docs/JUDGE-QA.md), economics, audit, breeding sketch, November prep, video script
 - Design: the Kibble design system and the play-screen designs were made with Claude Design; the renders are in `apps/web/public/pets`
 
 Built by Isaac Essuman with Claude Code. Rules: https://nearhackathon.com/HACKATHON.md

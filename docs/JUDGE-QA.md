@@ -1,0 +1,47 @@
+# Questions a judge will ask, and the honest answers
+
+Ten questions we expect, answered the way we would answer them live. Each answer points at where to look.
+
+## 1. The AI has a wallet. What stops it from running off with the money?
+
+It never holds the keys that could. `brain.kibble.near` carries function-call keys limited to `charge_inference`, `add_xp`, `set_mood` and `fast_forward` on `pets.kibble.near`, and `settle_duel` and `deliver` on `arena.kibble.near`. There is no method it can call that transfers a balance, lists a pet, buys one or changes a cap. `charge_inference` moves exactly 0.0008 NEAR from the pet's own bowl to the treasury and refuses past the daily cap, which is `0.04 + 0.02 × level` NEAR and lives in the contract. Check the keys yourself on [NearBlocks](https://nearblocks.io/address/brain.kibble.near?tab=accesskeys); the cap logic is in `contracts/pets/src/policy.rs`.
+
+## 2. Is the inference really private? From whom?
+
+From us. Only Private TEE models on NEAR AI Cloud are used (`apps/web/lib/brain.ts`, `modelFor`). The prompt and reply exist in clear only inside the enclave; the operator's server sees the reply because the pet shows it to you, but cannot see or alter what the enclave was asked without breaking the signature. Each reply's signature is fetched from NEAR AI Cloud and shown under **Show proof**: model id, the enclave's signing address and the receipt id. November adds server-side verification against the attested key and a prover page that does all the checks in front of you.
+
+## 3. How do I know the pet's memory is real and not edited?
+
+The diary is public (`/api/pet/ID/diary`). Its canonical JSON is hashed and the hash is written to the pets contract as `memory_root` with every charged thought. `/api/pet/ID/verify` recomputes the hash and compares it with the chain, and returns `matches: true` or `false`. If we edited a diary after the fact, the next verify would fail until a new thought committed the new hash, and the diary's fold events show the hash before and after each summary.
+
+## 4. Why does feeding from Polygon work, and what did it cost?
+
+NEAR Intents 1-Click gives a one-hour deposit address for the asset you choose; the swap delivers wNEAR to `pets.kibble.near` with `ft_transfer_call` and the pet id in the message; `ft_on_transfer` credits the bowl and unwraps. We settled 2 USDC from Polygon in about 90 seconds while building; the feed shows up as a diary line naming the chain. Fees: 2% to the treasury on every feed, plus the Intents swap spread. Code: `apps/web/lib/intents.ts` and `ft_on_transfer` in `contracts/pets/src/lib.rs`.
+
+## 5. What can the operator do, and not do?
+
+Can: set the mint fee, minimum first bowl, feed fee, base URI and the brain and arena accounts; withdraw the two treasuries; use the demo tools (`fast_forward`) while `testnet_tools` is true; top up the brain and the sponsor. Cannot: move a pet's balance, transfer a pet, read a conversation, or change a diary without the verify check failing. All of it is on the owner's room (`/admin`, admin wallet only) with the balances and a note of what each key can do.
+
+## 6. Is this a game or a demo? Does anyone play?
+
+It is live on mainnet with real money, and everything in the judge path has been exercised by real transactions, including guest adoption, duels, jobs, a sale and the Polygon feed. It has not been marketed on purpose: the plan was to build quietly and show it finished. The economics are written down honestly in `docs/ECONOMICS.md`: one thought earns about $0.0025 after compute and gas, so this is an arcade, not a casino.
+
+## 7. Where does the money go, and is there a token?
+
+No token. Everything is NEAR (or wNEAR inside Intents). Pets pay thoughts into the pets treasury; mint fees and 2% of feeds join it; the arena keeps 5% of duel pots and job bounties and 3% of sales. Only `kibble.near` can withdraw either treasury. Pets keep their own balances inside the contract and take them along when sold or adopted from the shelter.
+
+## 8. What happens when a pet runs out of money?
+
+It spends its last kibble on a last thought and falls asleep (`mood = asleep` is derived on chain from balance and last activity). Asleep, it dreams one diary line a day when someone visits. Anyone can feed it and it wakes with its memory intact. After fourteen days asleep and untouched it appears in the shelter, where anyone can adopt it by bringing 0.2 NEAR of food; the NFT moves, the diary stays.
+
+## 9. Why NEAR, specifically?
+
+Four things we could not have done elsewhere this cheaply: named accounts with function-call keys, which make "an AI with a wallet but not the keys" a one-line design; NEAR AI Cloud's Private TEE models with signed replies; NEAR Intents for feeding from any chain without bridging; and gas cheap enough that a 0.0008 NEAR thought is still profitable after being recorded on chain. Chain Signatures (a pet keeping a USDC pocket on Base) is the November addition.
+
+## 10. What would break at 100,000 pets?
+
+Gas, not AI: recording a thought on chain costs about 13 times the inference. The levers, in order: batch `charge_inference` per pet per minute instead of per reply, move guest calls to meta-transactions through `relayer.kibble.near`, raise the price per thought at higher levels. The store (Supabase) and the brain routes are stateless and scale sideways. The single brain account would become a pool of keys. None of this changes the contracts' rules.
+
+## If they ask for one sentence
+
+A pet that is alive because it pays its own bills: an NFT with a bowl of NEAR, a mind in a private enclave, a memory you can verify, and an AI that can spend but can never run off with the money.
