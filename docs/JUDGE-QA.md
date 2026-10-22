@@ -4,7 +4,7 @@ Ten questions we expect, answered the way we would answer them live. Each answer
 
 ## 1. The AI has a wallet. What stops it from running off with the money?
 
-It never holds the keys that could. `brain.kibble.near` carries function-call keys limited to `charge_inference`, `add_xp`, `set_mood` and `fast_forward` on `pets.kibble.near`, and `settle_duel` and `deliver` on `arena.kibble.near`. There is no method it can call that transfers a balance, lists a pet, buys one or changes a cap. `charge_inference` moves exactly 0.0008 NEAR from the pet's own bowl to the treasury and refuses past the daily cap, which is `0.04 + 0.02 × level` NEAR and lives in the contract. Check the keys yourself on [NearBlocks](https://nearblocks.io/address/brain.kibble.near?tab=accesskeys); the cap logic is in `contracts/pets/src/policy.rs`.
+It never holds the keys that could. `brain.kibble.near` carries function-call keys limited to `charge_inference`, `add_xp`, `set_mood` and `fast_forward` on `pets.kibble.near`, and `settle_duel` and `deliver` on `arena.kibble.near`. There is no method it can call that transfers a balance, lists a pet, buys one or changes a cap. `charge_inference` moves exactly 0.0008 NEAR from the pet's own bowl to the treasury and refuses past the daily cap, which is `0.04 + 0.02 × (level − 1)` NEAR, capped at 1 NEAR, and lives in the contract. Check the keys yourself on [NearBlocks](https://nearblocks.io/address/brain.kibble.near?tab=accesskeys); the cap logic is in `contracts/pets/src/policy.rs`.
 
 ## 2. Is the inference really private? From whom?
 
