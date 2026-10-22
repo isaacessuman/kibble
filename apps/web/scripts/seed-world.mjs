@@ -143,8 +143,12 @@ async function seed() {
       const job = returned(await players().call(ARENA, "post_job", { kind: "naming", brief_hash: briefHash }, { gas: "30 Tgas", attachedDeposit: "0.02 NEAR" }));
       const jobId = job.id;
       await players().call(ARENA, "apply", { job_id: jobId, pet_id: judge.id }, { gas: "60 Tgas" });
-      await new Promise((r) => setTimeout(r, 3000));
+      // apply checks ownership on the pets contract in a callback; wait until the applicant is recorded
+      const until = async (pred, what) => { for (let i = 0; i < 20; i++) { const j = await view(ARENA, "get_job", { job_id: jobId }); if (pred(j)) return j; await new Promise((r) => setTimeout(r, 1500)); } throw new Error(`gave up waiting for ${what}`); };
+      await until((j) => j.applicants.includes(judge.id), "the application");
       await players().call(ARENA, "assign", { job_id: jobId, pet_id: judge.id }, { gas: "30 Tgas" });
+      await until((j) => j.status === "assigned", "the assignment");
+      await new Promise((r) => setTimeout(r, 4000)); // let the site's RPC view catch up
       const out = await fetch(`${SITE}/api/job/deliver`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ jobId }) }).then((r) => r.json());
       log(`   job #${jobId} delivered: "${(out.output ?? out.error ?? "").slice(0, 100)}"`);
     });
