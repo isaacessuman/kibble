@@ -6,7 +6,7 @@ import { mkdirSync, writeFileSync } from "node:fs";
    overflow and serious or critical accessibility violations, and saves screenshots to
    test-results/quality for a human look. Run with `pnpm --filter web test:quality`. */
 
-const PAGES = ["/", "/adopt", "/my", "/town", "/guide", "/prove", "/breed", "/tournament", "/arena", "/race", "/shelter", "/market", "/jobs", "/leaderboard", "/pet/2", "/duel/4", "/admin"];
+const PAGES = ["/", "/adopt", "/my", "/town", "/guide", "/prove", "/breed", "/tournament", "/passport/1", "/arena", "/race", "/shelter", "/market", "/jobs", "/leaderboard", "/pet/2", "/duel/4", "/admin"];
 const MODES = [
   { name: "desktop-light", width: 1280, height: 900, scheme: "light" as const },
   { name: "desktop-dark", width: 1280, height: 900, scheme: "dark" as const },

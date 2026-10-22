@@ -7,6 +7,7 @@ import { Play } from "./play";
 import { LinkWallet } from "./link-wallet";
 import { FirstDay } from "./first-day";
 import { Wardrobe } from "./wardrobe";
+import { Pocket } from "./pocket";
 import { MicButton, SpeakerToggle, useSpeech } from "./voice";
 import { loadSession } from "@/lib/session";
 import { Badge, Button, ChatBubble, KibbleBar, PetSprite, Strip } from "@/components/kibble";
@@ -203,6 +204,7 @@ export function PetHome({ pet: initial, history = [], lastReceipt = null, others
             )}
             {access?.kind === "owner" && <FirstDay pet={pet} talked={msgs.some((m) => m.from === "pet")} onFeed={() => setFeeding(true)} challenge={challenge} />}
             {access?.kind === "owner" && <Wardrobe pet={{ ...pet, outfit }} token={access.token} onDressed={(v) => { absorb(v); router.refresh(); }} />}
+            <Pocket petId={pet.id} petName={pet.name} token={access?.kind === "owner" ? access.token : undefined} isOwner={access?.kind === "owner"} />
             {guestOwns && access?.kind === "owner" && <LinkWallet petId={initial.id} petName={initial.name} />}
             {access?.kind === "owner" && (
               <div className="row small" style={{ gap: 10, justifyContent: "center", flexWrap: "wrap" }}>

@@ -1,0 +1,64 @@
+import { NextResponse } from "next/server";
+import { isAddress, type Hex } from "viem";
+import { requireOwner } from "@/lib/auth";
+import { addStamp, broadcast, EXPLORER, pocketState, prepareUsdcTransfer, stampsOf, toRsv, type Unsigned } from "@/lib/pocket";
+import { getDoc, putDoc } from "@/lib/db";
+import { addEvent } from "@/lib/store";
+import { callerIp, rateLimit, validPetId } from "@/lib/ratelimit";
+
+export const runtime = "nodejs";
+
+/* The pocket. GET → the pet's Base address, balances and passport stamps. POST { token, step:
+   "prepare", to, amount } → an unsigned USDC transfer and the hash for the contract to sign.
+   POST { token, step: "broadcast", hash, signature, what } → the signed transaction goes to
+   Base and the spend gets a stamp. The signing itself happens in the owner's wallet, through
+   pets.kibble.near's pocket_sign, never here. */
+
+export async function GET(_: Request, { params }: { params: Promise<{ id: string }> }) {
+  const { id } = await params;
+  if (!validPetId(id)) return NextResponse.json({ error: "Bad pet id" }, { status: 400 });
+  try {
+    const [state, stamps] = await Promise.all([pocketState(id), stampsOf(id)]);
+    return NextResponse.json({ ...state, stamps });
+  } catch (e) {
+    return NextResponse.json({ error: e instanceof Error ? e.message : "The pocket is out of reach" }, { status: 502 });
+  }
+}
+
+type Pending = { tx: Unsigned; hash: Hex; to: Hex; amount: string; by: string; at: number };
+
+export async function POST(req: Request, { params }: { params: Promise<{ id: string }> }) {
+  const { id } = await params;
+  if (!validPetId(id)) return NextResponse.json({ error: "Bad pet id" }, { status: 400 });
+  const body = (await req.json().catch(() => ({}))) as { token?: string; step?: string; to?: string; amount?: string; hash?: string; signature?: unknown; what?: string };
+  try {
+    await rateLimit("pocket", callerIp(req), 30, 60 * 60 * 1000);
+    const session = await requireOwner(body.token, id);
+    if (body.step === "prepare") {
+      const to = String(body.to ?? "");
+      if (!isAddress(to)) return NextResponse.json({ error: "That is not a Base address" }, { status: 400 });
+      const amount = String(body.amount ?? "");
+      if (!/^\d+(\.\d{1,6})?$/.test(amount) || Number(amount) <= 0 || Number(amount) > 50) return NextResponse.json({ error: "Amount in USDC, up to 50" }, { status: 400 });
+      const p = await prepareUsdcTransfer(id, to as Hex, amount);
+      const pending: Pending = { tx: p.tx, hash: p.hash, to: to as Hex, amount, by: session.accountId, at: Date.now() };
+      await putDoc(`pocket-pending-${id}-${p.hash.slice(2, 18)}`, "misc", pending);
+      return NextResponse.json({ hash: p.hash, payload: Array.from(Buffer.from(p.hash.slice(2), "hex")), tx: p.tx });
+    }
+    if (body.step === "broadcast") {
+      const hash = String(body.hash ?? "");
+      if (!/^0x[0-9a-f]{64}$/.test(hash)) return NextResponse.json({ error: "Bad hash" }, { status: 400 });
+      const pending = await getDoc<Pending>(`pocket-pending-${id}-${hash.slice(2, 18)}`);
+      if (!pending || pending.hash !== hash) return NextResponse.json({ error: "No prepared transaction with that hash. Prepare it again." }, { status: 409 });
+      const rsv = toRsv((body.signature ?? {}) as Parameters<typeof toRsv>[0]);
+      const txHash = await broadcast(pending.tx, rsv);
+      const what = String(body.what ?? "").slice(0, 80) || "a spend";
+      await addStamp(id, { at: Date.now(), chain: "base", txHash, to: pending.to, amount: pending.amount, what, by: session.accountId });
+      await addEvent(id, { kind: "paid", at: Date.now(), text: `Your owner spent ${pending.amount} USDC from your pocket on Base for ${what}. The stamp is in your passport.`, ref: `pocket-${txHash}` });
+      return NextResponse.json({ txHash, explorer: `${EXPLORER}/tx/${txHash}` });
+    }
+    return NextResponse.json({ error: "step must be prepare or broadcast" }, { status: 400 });
+  } catch (e) {
+    const message = e instanceof Error ? e.message : "The pocket did not answer";
+    return NextResponse.json({ error: message.slice(0, 300) }, { status: /owner|permission/.test(message) ? 403 : 500 });
+  }
+}
