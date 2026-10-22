@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { Badge, Button, PetSprite, Strip } from "@/components/kibble";
 import { money, renderFor, yoctoToUsdClient, type Pet } from "@/lib/pets";
 import { loadSession, type GuestSession } from "@/lib/session";
-import { ARENA, guestNear } from "@/lib/guest-sign";
+import { ARENA, guestNear, guestCall } from "@/lib/guest-sign";
 import type { Duel, DuelTranscript } from "@/lib/arena";
 
 const STAKES = [{ label: "0.01 NEAR", yocto: "10000000000000000000000" }, { label: "0.02 NEAR", yocto: "20000000000000000000000" }, { label: "0.05 NEAR", yocto: "50000000000000000000000" }];
@@ -51,7 +51,7 @@ export function ArenaClient({ open, pets, showcase, ladder = [] }: { open: Duel[
     setBusy("challenge");
     setMsg({ tone: "chain", text: `Locking ${mine.name}'s stake on NEAR…` });
     try {
-      await g.near.call(ARENA, "create_duel", { pet_a: mine.id, pet_b: opponent, stake: stake.yocto }, { gas: "80 Tgas" });
+      await guestCall(ARENA, "create_duel", { pet_a: mine.id, pet_b: opponent, stake: stake.yocto }, "80 Tgas");
       const duelId = await latestDuelFor(mine.id);
       setMsg({ tone: "chain", text: "Challenge posted. If the opponent is a house pet, it accepts right away." });
       await run(duelId);
@@ -67,7 +67,7 @@ export function ArenaClient({ open, pets, showcase, ladder = [] }: { open: Duel[
     setBusy(`accept-${duelId}`);
     setMsg({ tone: "chain", text: "Locking your stake on NEAR…" });
     try {
-      await g.near.call(ARENA, "accept_duel", { duel_id: duelId }, { gas: "80 Tgas" });
+      await guestCall(ARENA, "accept_duel", { duel_id: duelId }, "80 Tgas");
       await run(duelId);
     } catch (e) {
       setMsg({ tone: "warn", text: e instanceof Error ? e.message : "Could not accept" });

@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { Badge, Button, PetSprite, Strip } from "@/components/kibble";
 import { renderFor, namePool, type Pet } from "@/lib/pets";
 import { describeTxError, nearToYocto, useWallet } from "@/lib/wallet";
-import { guestNear, PETS } from "@/lib/guest-sign";
+import { guestNear, PETS, guestCall } from "@/lib/guest-sign";
 import { loadSession } from "@/lib/session";
 
 /* The breeding board. Owners list a pet with a fee (wallet or guest key). A proposer picks a
@@ -80,7 +80,7 @@ export function BreedClient({ studs }: { studs: Stud[] }) {
       if (pet.id === guestPet && !wallet.account) {
         const g = guestNear(PETS);
         if (!g) throw new Error("No guest key in this browser");
-        await g.near.call(PETS, "set_stud_fee", args, { gas: "30 Tgas" });
+        await guestCall(PETS, "set_stud_fee", args, "30 Tgas");
       } else {
         await wallet.call(PETS, "set_stud_fee", args, "0", "30000000000000");
       }

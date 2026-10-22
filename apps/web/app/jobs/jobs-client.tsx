@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { Badge, Button, Strip } from "@/components/kibble";
 import { renderFor, yoctoToUsdClient, type Pet } from "@/lib/pets";
 import { loadSession, type GuestSession } from "@/lib/session";
-import { ARENA, guestNear } from "@/lib/guest-sign";
+import { ARENA, guestNear, guestCall } from "@/lib/guest-sign";
 import { nearToYocto, useWallet, describeTxError } from "@/lib/wallet";
 import type { Job } from "@/lib/arena";
 
@@ -62,7 +62,7 @@ export function JobsClient({ jobs, pets }: { jobs: JobCard[]; pets: Pet[] }) {
     setBusy(`apply-${jobId}`);
     setMsg({ tone: "chain", text: `${mine.name} is applying…` });
     try {
-      await g.near.call(ARENA, "apply", { job_id: jobId, pet_id: mine.id }, { gas: "60 Tgas" });
+      await guestCall(ARENA, "apply", { job_id: jobId, pet_id: mine.id }, "60 Tgas");
       done(`${mine.name} applied. The poster picks who gets the job.`);
     } catch (e) {
       fail(e, "Could not apply");

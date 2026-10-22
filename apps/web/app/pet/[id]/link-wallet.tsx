@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { Button, Strip } from "@/components/kibble";
-import { PETS, guestNear } from "@/lib/guest-sign";
+import { PETS, guestNear, guestCall } from "@/lib/guest-sign";
 import { clearSession } from "@/lib/session";
 import { forgetToken } from "@/lib/chat-auth";
 import { useWallet } from "@/lib/wallet";
@@ -25,7 +25,7 @@ export function LinkWallet({ petId, petName }: { petId: string; petName: string 
     setBusy(true);
     setMsg({ tone: "chain", text: `Moving ${petName} to ${target} on NEAR…` });
     try {
-      await g.near.call(PETS, "link_owner", { pet_id: petId, to: target }, { gas: "30 Tgas" });
+      await guestCall(PETS, "link_owner", { pet_id: petId, to: target }, "30 Tgas");
       forgetToken(petId);
       clearSession();
       setMsg({ tone: "money", text: `${petName} now belongs to ${target}. Sign in with that wallet to keep talking; its memory came along.` });

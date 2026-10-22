@@ -111,15 +111,29 @@ export async function duel(opponent = JUDGE, stakeNear = 0.01): Promise<{ duelId
   const s = loadSession();
   if (!s) throw new Error("No pet on this machine yet. Call kibble_adopt first.");
   const near = arenaSigner(s);
+  // the guest key signs a delegate action and the site's relayer pays the gas (NEP-366);
+  // if the relay is down, the guest pays from its own small balance
+  const call = async (method: string, args: Record<string, unknown>) => {
+    try {
+      const { payload } = await near.transaction(s.accountId).functionCall(ARENA, method, args, { gas: "80 Tgas" }).delegate();
+      const r = await fetch(`${SITE}/api/relay`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ payload }) });
+      const d = (await r.json().catch(() => ({}))) as { error?: string };
+      if (r.ok) return;
+      if ([403, 409, 429].includes(r.status)) throw new Error(d.error ?? "The call was refused");
+    } catch (e) {
+      if (e instanceof Error && /refused|panicked|guest may relay|Relayed calls|Too much|relayed calls|Slow down/.test(e.message)) throw e;
+    }
+    await near.call(ARENA, method, args, { gas: "80 Tgas" });
+  };
   const mine = (await reader().view(ARENA, "duels_for_pet", { pet_id: s.petId, limit: 10 })) as Duel[];
   const pending = mine.find((d) => d.pet_b === s.petId && d.status === "open");
   let duelId: number;
   if (pending) {
-    await near.call(ARENA, "accept_duel", { duel_id: pending.id }, { gas: "80 Tgas" });
+    await call("accept_duel", { duel_id: pending.id });
     duelId = pending.id;
   } else {
     const stake = BigInt(Math.round(stakeNear * 1e6)) * 10n ** 18n;
-    await near.call(ARENA, "create_duel", { pet_a: s.petId, pet_b: opponent, stake: stake.toString() }, { gas: "80 Tgas" });
+    await call("create_duel", { pet_a: s.petId, pet_b: opponent, stake: stake.toString() });
     const after = (await reader().view(ARENA, "duels_for_pet", { pet_id: s.petId, limit: 10 })) as Duel[];
     const fresh = after.filter((d) => !mine.some((m) => m.id === d.id)).sort((a, b) => b.id - a.id)[0];
     if (!fresh) throw new Error("The challenge went out but the duel has not shown up yet");
