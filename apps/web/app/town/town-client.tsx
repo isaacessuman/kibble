@@ -145,12 +145,26 @@ export function TownClient({ pets }: { pets: Pet[] }) {
   const met = useRef<Map<string, number>>(new Map());
   const walletRef = useRef(wallet);
   walletRef.current = wallet;
+  // "Play a day": a demo for judges that runs the whole 24 hours in a minute, then returns to real time
+  const [dayDemo, setDayDemo] = useState<number | null>(null);
   useEffect(() => {
-    const tickClock = () => setSky(skyFor(new Date()));
-    tickClock();
-    const t = setInterval(tickClock, 60_000);
+    if (dayDemo === null) {
+      const tickClock = () => setSky(skyFor(new Date()));
+      tickClock();
+      const t = setInterval(tickClock, 60_000);
+      return () => clearInterval(t);
+    }
+    const startHour = new Date().getHours() + new Date().getMinutes() / 60;
+    const DAY_MS = 60_000;
+    const t = setInterval(() => {
+      const elapsed = Date.now() - dayDemo;
+      if (elapsed >= DAY_MS) { setDayDemo(null); return; }
+      const h = (startHour + (elapsed / DAY_MS) * 24) % 24;
+      const d = new Date(); d.setHours(Math.floor(h), Math.floor((h % 1) * 60), 0, 0);
+      setSky({ ...skyFor(d), time: d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) });
+    }, 200);
     return () => clearInterval(t);
-  }, []);
+  }, [dayDemo]);
   const skyRef = useRef(sky);
   skyRef.current = sky;
   const [board, setBoard] = useState<Board | null>(null);
@@ -511,7 +525,9 @@ export function TownClient({ pets }: { pets: Pet[] }) {
               )}
             </div>
           </div>
-          <span className="kb-town__clock">{sky.word} · {sky.time}</span>
+          <button type="button" className={`kb-town__clock ${dayDemo !== null ? "kb-town__clock--demo" : ""}`} onClick={() => setDayDemo((d) => (d === null ? Date.now() : null))} aria-label={dayDemo !== null ? "Stop the day demo" : "Play a whole day in one minute"} title={dayDemo !== null ? "Back to real time" : "Play a whole day in one minute"}>
+            <span className="kb-town__clock-dot" aria-hidden="true" />{sky.word} · {sky.time}<span className="kb-town__clock-hint">{dayDemo !== null ? "playing a day · stop" : "play a day"}</span>
+          </button>
           <div className="row kb-town__legend"><Badge tone="money" dot>Fed</Badge><Badge tone="warn" dot>Hungry</Badge><Badge tone="neutral" dot>Asleep</Badge><Badge tone="rare" dot>Rare</Badge></div>
         </div>
 
