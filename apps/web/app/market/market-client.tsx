@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
-import { Badge, Button, KibbleBar, PetSprite, Strip } from "@/components/kibble";
+import { Badge, Button, KibbleBar, PetSprite, Strip, PageHero } from "@/components/kibble";
 import { money, nearUsd, renderFor, type Pet } from "@/lib/pets";
 import { ARENA, PETS } from "@/lib/guest-sign";
 import { nearToYocto, useWallet, describeTxError } from "@/lib/wallet";
@@ -81,18 +81,14 @@ export function MarketClient({ listed, pets }: { listed: ListedPet[]; pets: Pet[
 
   return (
     <>
-      <section className="wrap row" style={{ justifyContent: "space-between", alignItems: "end", paddingTop: 40, paddingBottom: 24 }}>
-        <div className="stack" style={{ gap: 8 }}>
-          <span className="label" style={{ color: "var(--kibble-deep)" }}>Market</span>
-          <h1 className="display-lg">Pets looking for a new home</h1>
-          <p className="body muted" style={{ maxWidth: "60ch" }}>A pet is never worth less than the kibble in its belly. Everything comes with it: its money, its memory, its traits and its record.</p>
-        </div>
+      <PageHero compact eyebrow="Market" tone="gold" art="/town/places/market.jpg" artAlt="The market stall" title="Pets looking for a new home." lede="A pet is never worth less than the kibble in its belly. Everything comes with it: its money, its memory, its traits and its record. A sale is one NEAR transaction; 3% goes to the arena.">
         {wallet.account ? (
           <Button variant="secondary" onClick={() => setSelling((s) => !s)}>{selling ? "Close" : "List one of my pets"}</Button>
         ) : (
           <Button variant="secondary" onClick={() => wallet.connect().catch((e) => fail(e, "Could not connect"))}>Connect a wallet</Button>
         )}
-      </section>
+        <Badge tone="rare">{listed.length === 0 ? "nothing for sale right now" : `${listed.length} for sale`}</Badge>
+      </PageHero>
 
       {msg && <section className="wrap" style={{ paddingBottom: 16 }}><Strip tone={msg.tone} busy={busy !== null && msg.tone === "chain"}>{msg.text}</Strip></section>}
 

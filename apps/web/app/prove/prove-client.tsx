@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { Badge, Button } from "@/components/kibble";
+import { Badge, Button, PageHero } from "@/components/kibble";
 
 type Check = { id: string; title: string; ok: boolean | null; detail: string; data?: Record<string, unknown> };
 type Result = { pet: { id: string; name: string; species: string; personality_id: string; thoughts: number; level: number }; checks: Check[]; checked_at: number };
@@ -51,48 +51,56 @@ export function ProveClient({ initialId }: { initialId: string }) {
   const pending = result?.checks.filter((c) => c.ok === null).length ?? 0;
   const allIn = result ? revealed >= result.checks.length : false;
   return (
-    <main className="wrap pv">
-      <section className="pv-hero">
-        <div className="stack" style={{ gap: 12 }}>
-          <span className="label" style={{ color: "var(--lilac)" }}>The prover</span>
-          <h1 className="display-xl" style={{ maxWidth: "14ch" }}>Don&apos;t take our word for it.</h1>
-          <p className="body muted" style={{ maxWidth: "52ch" }}>Every Kibble thought leaves a trail: the words on the contract, the hash of the prompt and of the diary, the signature from the enclave, and the attestation of the hardware it ran on. Paste a pet&apos;s number and watch each link checked live.</p>
-          <form className="row pv-form" onSubmit={(e) => { e.preventDefault(); run(id); }}>
-            <label htmlFor="pv-id" className="sr-only">Pet number</label>
-            <input id="pv-id" className="input" inputMode="numeric" placeholder="Pet number, like 2" value={id} onChange={(e) => setId(e.target.value.replace(/\D/g, ""))} style={{ maxWidth: 220 }} />
-            <Button type="submit" disabled={busy}>{busy ? "Checking" : "Check"}</Button>
-            <Button variant="secondary" onClick={() => { setId("2"); run("2"); }} disabled={busy}>Try Pickle</Button>
-          </form>
-          {error && <span className="small" style={{ color: "var(--coral)" }}>{error}</span>}
-        </div>
-        <ol className="pv-steps" aria-label="What is checked">
-          {STEPS.map((s) => {
-            const c = result?.checks.find((x) => x.id === s.id);
-            const shown = c && result && result.checks.indexOf(c) < revealed;
-            return (
-              <li key={s.id} className={`pv-step ${shown ? (c.ok === true ? "pv-step--ok" : c.ok === false ? "pv-step--no" : "pv-step--wait") : ""}`}>
-                <span className="pv-step__dot" aria-hidden="true">{shown ? (c.ok === true ? "✓" : c.ok === false ? "✕" : "…") : ""}</span>
-                <span className="stack" style={{ gap: 2 }}>
-                  <span style={{ fontWeight: 800 }}>{s.label}</span>
-                  <span className="small muted num">{s.what}</span>
-                </span>
-              </li>
-            );
-          })}
-        </ol>
-      </section>
+    <main className="pv">
+      <PageHero
+        eyebrow="The prover"
+        tone="lilac"
+        title={<>Don&apos;t take our word for it.</>}
+        lede={<>Every Kibble thought leaves a trail: the words on the contract, the hash of the prompt and of the diary, the signature from the enclave, and the attestation of the hardware it ran on. Paste a pet&apos;s number and watch each link checked live.</>}
+        aside={
+          <ol className="pv-steps" aria-label="What is checked">
+            {STEPS.map((s) => {
+              const c = result?.checks.find((x) => x.id === s.id);
+              const shown = c && result && result.checks.indexOf(c) < revealed;
+              return (
+                <li key={s.id} className={`pv-step ${shown ? (c.ok === true ? "pv-step--ok" : c.ok === false ? "pv-step--no" : "pv-step--wait") : ""}`}>
+                  <span className="pv-step__dot" aria-hidden="true">{shown ? (c.ok === true ? "✓" : c.ok === false ? "✕" : "…") : ""}</span>
+                  <span className="stack" style={{ gap: 2 }}>
+                    <span style={{ fontWeight: 800 }}>{s.label}</span>
+                    <span className="small muted num">{s.what}</span>
+                  </span>
+                </li>
+              );
+            })}
+          </ol>
+        }
+      >
+        <form className="row pv-form" onSubmit={(e) => { e.preventDefault(); run(id); }}>
+          <label htmlFor="pv-id" className="sr-only">Pet number</label>
+          <input id="pv-id" className="input" inputMode="numeric" placeholder="Pet number, like 2" value={id} onChange={(e) => setId(e.target.value.replace(/\D/g, ""))} style={{ maxWidth: 220 }} />
+          <Button type="submit" disabled={busy}>{busy ? "Checking" : "Check"}</Button>
+          <Button variant="secondary" onClick={() => { setId("2"); run("2"); }} disabled={busy}>Try Pickle</Button>
+        </form>
+        {error && <span className="small" style={{ color: "var(--coral)" }}>{error}</span>}
+      </PageHero>
 
       {result && (
         <section className="stack" style={{ gap: 14, paddingBottom: 64 }}>
-          <div className="row" style={{ justifyContent: "space-between", alignItems: "baseline", flexWrap: "wrap", gap: 10 }}>
-            <h2 className="display-md">{result.pet.name} · pet #{result.pet.id} · {result.pet.thoughts} thoughts</h2>
-            {allIn && <Badge tone={passed === result.checks.length ? "private" : pending ? "neutral" : "warn"} dot>{passed === result.checks.length ? "every link holds" : `${passed} of ${result.checks.length} hold${pending ? `, ${pending} waiting on a first thought` : ""}`}</Badge>}
+          <div className={`card pv-subject ${allIn && passed === result.checks.length ? "pv-subject--sealed" : ""}`}>
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img src={`/pets/${result.pet.species}-fed.webp`} alt="" width={96} height={96} style={{ borderRadius: "var(--radius-md)", background: "var(--cream-000)" }} />
+            <div className="stack" style={{ gap: 4, flex: 1, minWidth: 0 }}>
+              <span className="label muted">Pet #{result.pet.id} · {result.pet.personality_id} · level {result.pet.level}</span>
+              <h2 className="display-md">{result.pet.name}, {result.pet.thoughts} {result.pet.thoughts === 1 ? "thought" : "thoughts"} so far</h2>
+              <span className="small muted">Checked {new Date(result.checked_at).toUTCString().slice(5, 25)} UTC, against the contract and NEAR AI Cloud, just now.</span>
+            </div>
+            {allIn && <span className={`pv-seal ${passed === result.checks.length ? "pv-seal--ok" : pending ? "pv-seal--wait" : "pv-seal--no"}`} aria-label={`${passed} of ${result.checks.length} checks hold`}><b>{passed}/{result.checks.length}</b><span>{passed === result.checks.length ? "every link holds" : pending ? "waiting on a thought" : "a link failed"}</span></span>}
           </div>
-          {result.checks.slice(0, revealed).map((c) => (
-            <article key={c.id} className={`card pv-check pv-check--${c.ok === true ? "ok" : c.ok === false ? "no" : "wait"}`}>
+          {result.checks.slice(0, revealed).map((c, i) => (
+            <article key={c.id} className={`card pv-check pv-check--${c.ok === true ? "ok" : c.ok === false ? "no" : "wait"}`} style={{ animationDelay: `${i * 60}ms` }}>
               <div className="row" style={{ justifyContent: "space-between", gap: 12, alignItems: "flex-start" }}>
                 <div className="stack" style={{ gap: 6, minWidth: 0 }}>
-                  <span className="title">{c.title}</span>
+                  <span className="title"><span className="pv-check__n">{STEPS.findIndex((s) => s.id === c.id) + 1}</span>{c.title}</span>
                   <span className="body muted">{c.detail}</span>
                 </div>
                 <Badge tone={c.ok === true ? "private" : c.ok === false ? "warn" : "neutral"}>{c.ok === true ? "holds" : c.ok === false ? "fails" : "waiting"}</Badge>

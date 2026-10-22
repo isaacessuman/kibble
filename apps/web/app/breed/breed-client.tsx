@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
-import { Badge, Button, PetSprite, Strip } from "@/components/kibble";
+import { Badge, Button, PetSprite, Strip, PageHero } from "@/components/kibble";
 import { renderFor, namePool, type Pet } from "@/lib/pets";
 import { describeTxError, nearToYocto, useWallet } from "@/lib/wallet";
 import { guestNear, PETS, guestCall } from "@/lib/guest-sign";
@@ -94,43 +94,51 @@ export function BreedClient({ studs }: { studs: Stud[] }) {
   };
 
   return (
-    <main className="wrap br">
-      <section className="br-hero">
-        <div className="stack" style={{ gap: 12 }}>
-          <span className="label" style={{ color: "var(--coral)" }}>Breeding</span>
-          <h1 className="display-xl" style={{ maxWidth: "14ch" }}>Two pets, one new life.</h1>
-          <p className="body muted" style={{ maxWidth: "52ch" }}>Any two pets of different owners, both awake and level 2 or more. The lending owner names a fee; the proposer pays it plus the mint fee and the child&apos;s first bowl, and keeps the child. Species and colour each come from one parent, the personality too with a one-in-five fresh roll, and the child is born with both parents&apos; stories in its diary.</p>
-          <div className="row" style={{ gap: 8, flexWrap: "wrap" }}>
-            <Badge tone="rare">1 in 100 is born with a comet</Badge>
-            <Badge tone="money">95% of the fee to the stud&apos;s bowl</Badge>
-            <Badge tone="neutral">a week&apos;s rest after each birth</Badge>
-          </div>
-        </div>
-        <div className="card stack" style={{ gap: 10 }}>
-          <span className="label muted">Open one of yours to breeding</span>
-          {mine.length === 0 && <span className="small muted">{wallet.account || guestPet ? "No pets of yours here yet." : "Connect a wallet, or adopt a pet, to list one."}</span>}
-          {mine.map((p) => (
-            <div key={p.id} className="row" style={{ justifyContent: "space-between", gap: 10, alignItems: "center" }}>
-              <span className="row" style={{ gap: 8, alignItems: "center" }}>
-                {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img src={renderFor(p)} alt="" width={40} height={40} style={{ borderRadius: 10 }} />
-                <span className="stack" style={{ gap: 0 }}><span style={{ fontWeight: 800 }}>{p.name}</span><span className="small muted">level {p.level}{p.studFee ? ` · listed at ${fmt(near(p.studFee))} NEAR` : p.level < 2 ? " · breeds from level 2" : ""}</span></span>
-              </span>
-              {p.studFee ? (
-                <Button size="sm" variant="secondary" onClick={() => list(p, false)} disabled={busy !== null}>Unlist</Button>
-              ) : listing === p.id ? (
-                <span className="row" style={{ gap: 6 }}>
-                  <input className="input" inputMode="decimal" value={fee} onChange={(e) => setFee(e.target.value)} style={{ width: 90 }} aria-label="Stud fee in NEAR" />
-                  <Button size="sm" onClick={() => list(p, true)} disabled={busy !== null || p.level < 2}>{busy === `list-${p.id}` ? "Listing" : "List"}</Button>
+    <main className="br">
+      <PageHero
+        eyebrow="Breeding"
+        tone="coral"
+        title="Two pets, one new life."
+        lede={<>Any two pets of different owners, both awake and level 2 or more. The lending owner names a fee; the proposer pays it plus the mint fee and the child&apos;s first bowl, and keeps the child. Species and colour each come from one parent, the personality too with a one-in-five fresh roll, and the child is born with both parents&apos; stories in its diary.</>}
+        aside={
+          <div className="card stack" style={{ gap: 10 }}>
+            <span className="label muted">Open one of yours to breeding</span>
+            {mine.length === 0 && <span className="small muted">{wallet.account || guestPet ? "No pets of yours here yet." : "Connect a wallet, or adopt a pet, to list one."}</span>}
+            {mine.map((p) => (
+              <div key={p.id} className="row" style={{ justifyContent: "space-between", gap: 10, alignItems: "center" }}>
+                <span className="row" style={{ gap: 8, alignItems: "center" }}>
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img src={renderFor(p)} alt="" width={40} height={40} style={{ borderRadius: 10 }} />
+                  <span className="stack" style={{ gap: 0 }}><span style={{ fontWeight: 800 }}>{p.name}</span><span className="small muted">level {p.level}{p.studFee ? ` · listed at ${fmt(near(p.studFee))} NEAR` : p.level < 2 ? " · breeds from level 2" : ""}</span></span>
                 </span>
-              ) : (
-                <Button size="sm" variant="secondary" onClick={() => setListing(p.id)} disabled={busy !== null || p.level < 2 || p.mood === "asleep"}>Open to breeding</Button>
-              )}
+                {p.studFee ? (
+                  <Button size="sm" variant="secondary" onClick={() => list(p, false)} disabled={busy !== null}>Unlist</Button>
+                ) : listing === p.id ? (
+                  <span className="row" style={{ gap: 6 }}>
+                    <input className="input" inputMode="decimal" value={fee} onChange={(e) => setFee(e.target.value)} style={{ width: 90 }} aria-label="Stud fee in NEAR" />
+                    <Button size="sm" onClick={() => list(p, true)} disabled={busy !== null || p.level < 2}>{busy === `list-${p.id}` ? "Listing" : "List"}</Button>
+                  </span>
+                ) : (
+                  <Button size="sm" variant="secondary" onClick={() => setListing(p.id)} disabled={busy !== null || p.level < 2 || p.mood === "asleep"}>Open to breeding</Button>
+                )}
+              </div>
+            ))}
+            {!wallet.account && <Button size="sm" variant="secondary" onClick={() => wallet.connect().catch(() => undefined)}>Connect a wallet</Button>}
+            <div className="br-family" aria-hidden="true">
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img src="/pets/pup-fed.webp" alt="" /><span>+</span>
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img src="/pets/bot-fed.webp" alt="" /><span>=</span>
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img src="/pets/pup-fed-beanie.webp" alt="" className="br-family__child" />
             </div>
-          ))}
-          {!wallet.account && <Button size="sm" variant="secondary" onClick={() => wallet.connect().catch(() => undefined)}>Connect a wallet</Button>}
-        </div>
-      </section>
+          </div>
+        }
+      >
+        <Badge tone="rare">1 in 100 is born with a comet</Badge>
+        <Badge tone="money">95% of the fee to the stud&apos;s bowl</Badge>
+        <Badge tone="neutral">a week&apos;s rest after each birth</Badge>
+      </PageHero>
 
       {error && <Strip tone="warn">{error}</Strip>}
 

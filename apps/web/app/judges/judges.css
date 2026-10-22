@@ -1,0 +1,11 @@
+/* The judges' tour: hero, the five tracks, then twelve numbered stops. */
+.jd{display:flex;flex-direction:column;gap:24px}
+.jd-tracks{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:12px}
+.jd-stops{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:12px;counter-reset:stop}
+.jd-stop{display:flex;gap:18px;align-items:flex-start;border-left:5px solid var(--lilac);animation:jd-in .4s ease both}
+.jd-stop__n{flex:none;width:40px;height:40px;border-radius:50%;background:var(--lilac);color:var(--cream-000);display:grid;place-items:center;font-family:var(--font-display);font-weight:600;font-size:18px}
+.jd-stop__grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:6px 20px;background:var(--cream-000);border-radius:var(--radius-md);padding:10px 14px}
+.jd-stop__cta{flex:none;align-self:center}
+@keyframes jd-in{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
+@media (max-width:900px){.jd-stop{flex-wrap:wrap}.jd-stop__cta{width:100%;align-self:auto}}
+@media (prefers-reduced-motion:reduce){.jd-stop{animation:none}}

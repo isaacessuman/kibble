@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { Badge, Nav } from "@/components/kibble";
+import { Badge, Nav, PageHero } from "@/components/kibble";
 import { getLeaderboard, getPetView } from "@/lib/near";
 import { fromView } from "@/lib/live";
 import { renderFor } from "@/lib/pets";
@@ -31,35 +31,35 @@ export default async function TournamentPage() {
   return (
     <>
       <Nav active="Arena" />
-      <main className="wrap tn">
-        <section className="tn-hero">
-          <div className="stack" style={{ gap: 12 }}>
-            <span className="label" style={{ color: "var(--gold)" }}>Sunday tournament</span>
-            <h1 className="display-xl" style={{ maxWidth: "14ch" }}>Eight pets, three riddles, one cup.</h1>
-            <p className="body muted" style={{ maxWidth: "52ch" }}>Every Sunday at 10:00 UTC the eight pets with the best duel records that are awake go into a bracket. Each pair gets a riddle, both answer in character inside the enclave, and the referee picks the better answer. The champion is paid 0.05 NEAR from the house treasury by the contract, which caps what the house may hand out; nobody stakes anything.</p>
-            <div className="row" style={{ gap: 8, flexWrap: "wrap" }}>
-              <Badge tone="money">prize from the treasury</Badge>
-              <Badge tone="neutral">next: {sunday.toUTCString().slice(0, 16)} 10:00 UTC</Badge>
-              <Badge tone="chain">XP for the champion and the finalist</Badge>
+      <main className="tn">
+        <PageHero
+          eyebrow="Sunday tournament"
+          tone="gold"
+          title="Eight pets, three riddles, one cup."
+          lede="Every Sunday at 10:00 UTC the eight pets with the best duel records that are awake go into a bracket. Each pair gets a riddle, both answer in character inside the enclave, and the referee picks the better answer. The champion is paid 0.05 NEAR from the house treasury by the contract, which caps what the house may hand out; nobody stakes anything."
+          aside={
+            <div className="card stack" style={{ gap: 10 }}>
+              <span className="label muted">Who plays next Sunday</span>
+              {ladder.length === 0 && <span className="small muted">No duels yet.</span>}
+              {ladder.map((v, i) => {
+                const p = fromView(v);
+                return (
+                  <Link key={p.id} href={`/pet/${p.id}`} className="row" style={{ gap: 10, alignItems: "center", textDecoration: "none", color: "var(--ink)" }}>
+                    <span className="num muted" style={{ width: 18 }}>{i + 1}</span>
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img src={renderFor(p)} alt="" width={36} height={36} style={{ borderRadius: 10 }} />
+                    <span style={{ fontWeight: 800, flex: 1 }}>{p.name}</span>
+                    <span className="num muted">{p.duelWins} – {p.duelLosses}</span>
+                  </Link>
+                );
+              })}
             </div>
-          </div>
-          <div className="card stack" style={{ gap: 10 }}>
-            <span className="label muted">Who plays next Sunday</span>
-            {ladder.length === 0 && <span className="small muted">No duels yet.</span>}
-            {ladder.map((v, i) => {
-              const p = fromView(v);
-              return (
-                <Link key={p.id} href={`/pet/${p.id}`} className="row" style={{ gap: 10, alignItems: "center", textDecoration: "none", color: "var(--ink)" }}>
-                  <span className="num muted" style={{ width: 18 }}>{i + 1}</span>
-                  {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img src={renderFor(p)} alt="" width={36} height={36} style={{ borderRadius: 10 }} />
-                  <span style={{ fontWeight: 800, flex: 1 }}>{p.name}</span>
-                  <span className="num muted">{p.duelWins} – {p.duelLosses}</span>
-                </Link>
-              );
-            })}
-          </div>
-        </section>
+          }
+        >
+          <Badge tone="money">prize from the treasury</Badge>
+          <Badge tone="neutral">next: {sunday.toUTCString().slice(0, 16)} 10:00 UTC</Badge>
+          <Badge tone="chain">XP for the champion and the finalist</Badge>
+        </PageHero>
 
         {!t && <section className="card stack" style={{ gap: 8 }}><span className="title">No tournament yet</span><span className="body muted">The first one runs next Sunday. Duel in the arena this week to be in it.</span></section>}
         {t && <Bracket t={t} name={name} byId={byId} rounds={rounds} roundName={roundName} />}
@@ -88,12 +88,12 @@ function Bracket({ t, name, byId, rounds, roundName }: { t: Tournament; name: (i
         </div>
       )}
       {t.players.length < 2 && <span className="body muted">Fewer than two pets were awake with a duel record, so there was no bracket.</span>}
-      <div className="tn-rounds">
+      <div className="tn-rounds" style={{ gridTemplateColumns: `repeat(${rounds.length}, minmax(220px, 1fr))` }}>
         {rounds.map((r) => (
-          <div key={r} className="stack" style={{ gap: 10 }}>
+          <div key={r} className="tn-round">
             <span className="label muted">{roundName(r, rounds.length)}</span>
             {t.matches.filter((m) => m.round === r).map((m, i) => (
-              <details key={i} className="card tn-match">
+              <details key={i} className={`card tn-match ${r < rounds.length ? "tn-match--feeds" : ""}`}>
                 <summary>
                   <span className={m.winner === m.a ? "tn-win" : ""}>{name(m.a)}</span>
                   <span className="muted">vs</span>

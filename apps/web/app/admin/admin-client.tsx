@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
-import { Badge, Button, Strip } from "@/components/kibble";
+import { Badge, Button, Strip, PageHero } from "@/components/kibble";
 import { money, type Pet } from "@/lib/pets";
 import { ARENA, PETS } from "@/lib/guest-sign";
 import { nearToYocto, useWallet, describeTxError } from "@/lib/wallet";
@@ -65,31 +65,59 @@ export function AdminClient({ balances, cfg, pets, views, activity, sponsoredCap
   const spare = (a: string, what: string) => (a === "brain.kibble.near" ? `about ${thoughtsLeft.toLocaleString("en-US")} ${what}` : a === "guests.kibble.near" ? `about ${adoptionsLeft} ${what}` : "");
   const byId = new Map(views.map((v) => [v.id, v]));
 
+  const totals = {
+    thoughts: views.reduce((n, v) => n + v.thoughts, 0),
+    bellies: pets.reduce((n, p) => n + p.balanceUsd, 0),
+    awake: pets.filter((p) => p.mood !== "asleep").length,
+    hungry: pets.filter((p) => p.mood === "hungry" || p.mood === "sad").length,
+  };
+  const attention: string[] = [];
+  if (adoptionsFunded < 3) attention.push(`guests.kibble.near can sponsor ${adoptionsFunded} more adoption${adoptionsFunded === 1 ? "" : "s"}: top it up (0.4 NEAR each)`);
+  if (thoughtsLeft < 2000) attention.push(`brain.kibble.near has gas for about ${thoughtsLeft.toLocaleString("en-US")} thoughts`);
+  if (toNear(balances["players.kibble.near"] ?? "0") < 0.3) attention.push("players.kibble.near is low; the house pets cannot stake duels");
+  for (const [a, h] of Object.entries(headroom)) if (toNear(h.free) < 1) attention.push(`${a} has ${fmt(h.free, 2)} NEAR of storage headroom; every new pet, duel or job needs some`);
+  if (totals.hungry) attention.push(`${totals.hungry} ${totals.hungry === 1 ? "pet is" : "pets are"} hungry or neglected`);
+
   if (!wallet.account && !preview) {
     return (
-      <section className="wrap stack" style={{ paddingTop: 40, paddingBottom: 72, gap: 12 }}>
-        <span className="label" style={{ color: "var(--kibble-deep)" }}>Owner&apos;s room</span>
-        <h1 className="display-lg">Connect the admin wallet.</h1>
-        <p className="body muted">This page is for {cfg.pets.admin}. Everyone else can read the contracts on NearBlocks.</p>
-        <div className="row"><Button onClick={() => wallet.connect().catch(() => undefined)}>Connect a wallet</Button></div>
-      </section>
+      <PageHero eyebrow="Owner's room" tone="gold" art="/brand/mark@2x.webp" artAlt="The Kibble mark" title="Connect the admin wallet." lede={`This page is for ${cfg.pets.admin}. Everyone else can read the contracts on NearBlocks; nothing here can move a pet's money, because no key exists that could.`}>
+        <Button onClick={() => wallet.connect().catch(() => undefined)}>Connect a wallet</Button>
+        <Button href="https://nearblocks.io/address/pets.kibble.near" variant="secondary">pets.kibble.near on NearBlocks</Button>
+      </PageHero>
     );
   }
   if (!isAdmin) {
     return (
-      <section className="wrap stack" style={{ paddingTop: 40, paddingBottom: 72, gap: 12 }}>
-        <h1 className="display-lg">Not the admin.</h1>
-        <p className="body muted">{wallet.account} is connected; the admin is {cfg.pets.admin}. Nothing here would work for you anyway: the contracts check the caller.</p>
-      </section>
+      <PageHero eyebrow="Owner's room" tone="gold" title="Not the admin." lede={`${wallet.account} is connected; the admin is ${cfg.pets.admin}. Nothing here would work for you anyway: the contracts check the caller.`} />
     );
   }
 
   return (
     <>
-      <section className="wrap stack" style={{ gap: 8, paddingTop: 40, paddingBottom: 20 }}>
-        <span className="label" style={{ color: "var(--kibble-deep)" }}>Owner&apos;s room · {wallet.account ?? "preview"}</span>
-        <h1 className="display-lg">Everything you can see, and the few things you can change.</h1>
-        <p className="body muted" style={{ maxWidth: "64ch" }}>Every change here is a transaction you sign. No button on this page can move a pet&apos;s balance: no key exists that could.</p>
+      <PageHero
+        compact
+        eyebrow={`Owner's room · ${wallet.account ?? "preview"}`}
+        tone="gold"
+        title="The owner's room."
+        lede="Every change here is a transaction you sign. No button on this page can move a pet's balance: no key exists that could."
+        aside={
+          <div className="kb-tiles" style={{ gridTemplateColumns: "repeat(2, 1fr)" }}>
+            <div className="kb-tile"><span className="kb-tile__v">{pets.length}</span><span className="kb-tile__k">pets</span><span className="kb-tile__n">{totals.awake} awake</span></div>
+            <div className="kb-tile"><span className="kb-tile__v">{totals.thoughts.toLocaleString("en-US")}</span><span className="kb-tile__k">thoughts</span><span className="kb-tile__n">all paid by pets</span></div>
+            <div className="kb-tile"><span className="kb-tile__v">{money(totals.bellies)}</span><span className="kb-tile__k">in bellies</span><span className="kb-tile__n">the pets&apos; own money</span></div>
+            <div className={`kb-tile ${withdrawable === 0n ? "kb-tile--warn" : ""}`}><span className="kb-tile__v">{fmt(withdrawable.toString(), 2)}</span><span className="kb-tile__k">NEAR to withdraw</span><span className="kb-tile__n">of {fmt(cfg.treasury, 2)} in the treasury</span></div>
+          </div>
+        }
+      />
+      {attention.length > 0 && (
+        <section className="wrap" style={{ paddingBottom: 20 }}>
+          <div className="kb-band kb-band--coral stack" style={{ gap: 6 }}>
+            <span className="label" style={{ color: "var(--coral)" }}>Needs attention</span>
+            {attention.map((a) => <span key={a} className="small">{a}</span>)}
+          </div>
+        </section>
+      )}
+      <section className="wrap stack" style={{ gap: 8, paddingBottom: 20 }}>
       </section>
       {msg && <section className="wrap" style={{ paddingBottom: 16 }}><Strip tone={msg.tone} busy={busy !== null && msg.tone === "chain"}>{msg.text}</Strip></section>}
 

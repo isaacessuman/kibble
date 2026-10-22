@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { Badge, Nav } from "@/components/kibble";
+import { Badge, Nav, PageHero } from "@/components/kibble";
 import { livePet } from "@/lib/live";
 import { renderFor } from "@/lib/pets";
 import { EXPLORER, pocketState, stampsOf } from "@/lib/pocket";
@@ -21,21 +21,19 @@ export default async function Passport({ params }: { params: Promise<{ id: strin
   return (
     <>
       <Nav active="My pets" />
-      <main className="wrap pp">
-        <section className="pp-hero">
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img src={renderFor(pet)} alt="" width={160} height={160} style={{ borderRadius: "var(--radius-lg)", background: "var(--cream-100)" }} />
-          <div className="stack" style={{ gap: 10 }}>
-            <span className="label" style={{ color: "var(--sky)" }}>Passport</span>
-            <h1 className="display-xl">{pet.name}</h1>
-            <p className="body muted" style={{ maxWidth: "52ch" }}>{pet.name} has a pocket on Base that nobody else can hold: an address derived by NEAR Chain Signatures from pets.kibble.near and the path <span className="num">pet-{id}</span>. The MPC network signs only what the contract passes it, the contract passes only what {pet.name}&apos;s owner asks, and every spend leaves a stamp here.</p>
-            <div className="row" style={{ gap: 8, flexWrap: "wrap" }}>
-              <Badge tone="chain">NEAR Chain Signatures</Badge>
-              <Badge tone="neutral">Base · USDC</Badge>
-              <Link className="small" href={`/pet/${id}`}>Back to {pet.name}</Link>
-            </div>
-          </div>
-        </section>
+      <main className="pp">
+        <PageHero
+          eyebrow="Passport"
+          tone="sky"
+          art={renderFor(pet)}
+          artAlt={`${pet.name}, a ${pet.species}`}
+          title={pet.name}
+          lede={<>{pet.name} has a pocket on Base that nobody else can hold: an address derived by NEAR Chain Signatures from pets.kibble.near and the path <span className="num">pet-{id}</span>. The MPC network signs only what the contract passes it, the contract passes only what {pet.name}&apos;s owner asks, and every spend leaves a stamp here.</>}
+        >
+          <Badge tone="chain">NEAR Chain Signatures</Badge>
+          <Badge tone="neutral">Base · USDC</Badge>
+          <Link className="small" href={`/pet/${id}`}>Back to {pet.name}</Link>
+        </PageHero>
 
         <section className="card pp-pocket">
           {state ? (

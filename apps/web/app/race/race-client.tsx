@@ -3,7 +3,7 @@
 import { markSeen } from "../pet/[id]/first-day";
 
 import { useEffect, useRef, useState } from "react";
-import { Badge, Button, PetSprite, Strip } from "@/components/kibble";
+import { Badge, Button, PetSprite, Strip, PageHero } from "@/components/kibble";
 import { renderFor, type Pet } from "@/lib/pets";
 import { loadSession } from "@/lib/session";
 import { cachedToken, guestOwnerToken } from "@/lib/chat-auth";
@@ -63,11 +63,10 @@ export function RaceClient({ riddle, seconds }: { riddle: { id: string; text: st
   const won = result?.winner === "you";
   return (
     <>
-      <section className="wrap stack" style={{ gap: 8, paddingTop: 40, paddingBottom: 24 }}>
-        <span className="label" style={{ color: "var(--kibble-deep)" }}>Riddle race · today&apos;s riddle</span>
-        <h1 className="display-lg">{pet ? `Can you beat ${pet.name}?` : "Can you beat your pet?"}</h1>
-        <p className="body muted" style={{ maxWidth: "60ch" }}>You both get the same riddle. Answer before your pet does and it earns 20 XP for watching you win. Lose, and you owe it a piece of kibble. One race per pet per day.</p>
-      </section>
+      <PageHero compact eyebrow="Riddle race · today's riddle" tone="coral" art="/town/places/arena.jpg" artAlt="The arena" title={pet ? `Can you beat ${pet.name}?` : "Can you beat your pet?"} lede="You both get the same riddle. Answer before your pet does and it earns 20 XP for watching you win. Lose, and you owe it a piece of kibble. One race per pet per day.">
+        <Badge tone="warn">60 seconds on the clock</Badge>
+        <Badge tone="neutral">one race a day</Badge>
+      </PageHero>
       {error && <section className="wrap" style={{ paddingBottom: 16 }}><Strip tone="warn">{error}</Strip></section>}
       <section className="wrap grid" style={{ gridTemplateColumns: "1fr", gap: 24, alignItems: "start", paddingBottom: 72 }}>
         <style>{`@media (min-width: 980px){ .race-cols { grid-template-columns: minmax(0,1fr) 320px !important; } }`}</style>

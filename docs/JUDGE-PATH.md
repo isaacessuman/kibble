@@ -4,6 +4,8 @@ Ten minutes, one browser, NEAR mainnet, a few cents. Each step says what to do a
 
 ## 0. Before you start
 
+The same path, as a page with live numbers and a button per stop: **https://playkibble.netlify.app/judges**.
+
 - Open https://playkibble.netlify.app in a normal browser window (not private mode: the guest keys live in local storage).
 - Optional: a NEAR wallet (HOT, Meteor, Nightly) with 0.1 NEAR for the wallet-only steps (post a job, buy, pay-to-talk). Everything else works as a guest.
 

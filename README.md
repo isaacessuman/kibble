@@ -53,6 +53,8 @@ Live pages on NEAR mainnet, captured 22 Oct 2026.
 
 ## Try it in five minutes (do X, see Y)
 
+The tour as a page, with live numbers and a button per stop: [playkibble.netlify.app/judges](https://playkibble.netlify.app/judges).
+
 Everything runs on NEAR mainnet with cents. The full walk, with what to expect at each step, is in [docs/JUDGE-PATH.md](docs/JUDGE-PATH.md).
 
 1. Open https://playkibble.netlify.app. **See** the live counters: pets alive, kibble in bellies, private thoughts, all read from `pets.kibble.near`.

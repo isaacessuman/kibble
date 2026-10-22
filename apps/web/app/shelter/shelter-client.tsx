@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
-import { Badge, Button, PetSprite, Strip } from "@/components/kibble";
+import { Badge, Button, PetSprite, Strip, PageHero } from "@/components/kibble";
 import { renderFor, type Pet } from "@/lib/pets";
 import { PETS } from "@/lib/guest-sign";
 import { nearToYocto, useWallet, describeTxError } from "@/lib/wallet";
@@ -31,18 +31,21 @@ export function ShelterClient({ pets }: { pets: Pet[] }) {
 
   return (
     <>
-      <section className="wrap stack" style={{ gap: 8, paddingTop: 40, paddingBottom: 24 }}>
-        <span className="label" style={{ color: "var(--kibble-deep)" }}>The shelter</span>
-        <h1 className="display-lg">Pets whose owners vanished.</h1>
-        <p className="body muted" style={{ maxWidth: "60ch" }}>A pet asleep and untouched for two weeks ends up here. Anyone who brings {FOOD_NEAR} NEAR of food can take it home. The NFT moves to you; its memory, record and diary come along, so it will remember being left and being found.</p>
-      </section>
+      <PageHero eyebrow="The shelter" tone="sky" art="/town/places/shelter.jpg" artAlt="The shelter, a small house with a heart on its door" title="Pets whose owners vanished." lede={`A pet asleep and untouched for two weeks ends up here. Anyone who brings ${FOOD_NEAR} NEAR of food can take it home. The NFT moves to you; its memory, record and diary come along, so it will remember being left and being found.`}>
+        <Badge tone="chain">{pets.length === 0 ? "nobody here tonight" : `${pets.length} waiting`}</Badge>
+        <Button href="/town" variant="secondary" size="sm">See the town</Button>
+      </PageHero>
       {msg && <section className="wrap" style={{ paddingBottom: 16 }}><Strip tone={msg.tone} busy={busy !== null && msg.tone === "chain"}>{msg.text}</Strip></section>}
       <section className="wrap grid cols-4" style={{ paddingBottom: 72, gap: 20 }}>
         {pets.length === 0 && (
-          <div className="card stack" style={{ gridColumn: "1 / -1", gap: 8 }}>
-            <span className="display-md">The shelter is empty.</span>
-            <span className="body muted">Every pet on Kibble is being looked after right now. Check back; or make sure yours never ends up here by keeping its bowl full.</span>
-            <div className="row"><Button href="/town" variant="secondary">Back to the town</Button></div>
+          <div className="card row" style={{ gridColumn: "1 / -1", gap: 24, alignItems: "center", flexWrap: "wrap", background: "var(--sky-soft)" }}>
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img src="/pets/pup-asleep.webp" alt="" width={120} height={120} style={{ borderRadius: "var(--radius-md)", opacity: .7, filter: "grayscale(.4)" }} />
+            <div className="stack" style={{ gap: 6, flex: 1, minWidth: 240 }}>
+              <span className="display-md">The lights are off. Nobody is here.</span>
+              <span className="body muted">Every pet on Kibble is being looked after right now. A pet comes here after two weeks asleep with an empty bowl; a ghost on the town lawn is the week before that, and one feed brings it back.</span>
+              <div className="row"><Button href="/town" variant="secondary" size="sm">Back to the town</Button><Button href="/adopt" size="sm">Adopt a new one</Button></div>
+            </div>
           </div>
         )}
         {pets.map((p) => (

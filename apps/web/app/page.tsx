@@ -33,13 +33,13 @@ export default async function Landing() {
 
       <section className="wrap section grid cols-2" style={{ alignItems: "center" }}>
         <div className="stack" style={{ gap: 24 }}>
-          <div style={{ display: "inline-flex", alignItems: "center", gap: 12, alignSelf: "flex-start", padding: "8px 14px 8px 10px", borderRadius: "var(--radius-pill)", background: "var(--near-black)", color: "var(--near-off-white)" }}>
+          <a href="/judges" title="The tour for judges" style={{ display: "inline-flex", alignItems: "center", gap: 12, alignSelf: "flex-start", padding: "8px 14px 8px 10px", borderRadius: "var(--radius-pill)", background: "var(--near-black)", color: "var(--near-off-white)", textDecoration: "none" }}>
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img src="/brand/near-hackathon-mark.svg" alt="" width={20} height={20} />
-            <span className="label" style={{ color: "var(--near-off-white)" }}>Built for NEAR HACKATHON 2026</span>
+            <span className="label" style={{ color: "var(--near-off-white)" }}>Built for NEAR HACKATHON 2026 · the tour for judges</span>
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img src="/brand/near-wordmark-white.svg" alt="NEAR" style={{ height: 14, marginLeft: 4 }} />
-          </div>
+          </a>
           <h1 className="display-xl" style={{ maxWidth: "11ch" }}>Alive because it pays its own bills.</h1>
           <p className="body-lg muted" style={{ maxWidth: "52ch" }}>
             Kibble is a digital pet that owns real money. It pays for its own thoughts, gets hungry when the kibble runs out, and can earn its dinner. It is yours, outright, for as long as it lives.
@@ -202,7 +202,7 @@ export default async function Landing() {
               <span className="muted">Built for</span>
               {/* eslint-disable-next-line @next/next/no-img-element */}
               <img src="/brand/near-hackathon-mark.svg" alt="" width={16} height={16} />
-              <span className="muted">NEAR HACKATHON, November 2026 · Runs on</span>
+              <span className="muted"><a href="/judges" style={{ color: "inherit" }}>NEAR HACKATHON, November 2026</a> · Runs on</span>
               {/* eslint-disable-next-line @next/next/no-img-element */}
               <img src="/brand/near-wordmark-black.svg" alt="NEAR" style={{ height: 12 }} />
             </div>

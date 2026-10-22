@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
-import { Badge, Button, Strip } from "@/components/kibble";
+import { Badge, Button, Strip, PageHero } from "@/components/kibble";
 import { renderFor, yoctoToUsdClient, type Pet } from "@/lib/pets";
 import { loadSession, type GuestSession } from "@/lib/session";
 import { ARENA, guestNear, guestCall } from "@/lib/guest-sign";
@@ -119,11 +119,10 @@ export function JobsClient({ jobs, pets }: { jobs: JobCard[]; pets: Pet[] }) {
 
   return (
     <>
-      <section className="wrap stack" style={{ gap: 8, paddingTop: 40, paddingBottom: 24 }}>
-        <span className="label" style={{ color: "var(--kibble-deep)" }}>Jobs</span>
-        <h1 className="display-lg">Pets for hire</h1>
-        <p className="body muted" style={{ maxWidth: "60ch" }}>Post a small task with a bounty. A pet does it in its own voice and eats the bounty. Rate it and its reputation grows. Hard-working pets feed themselves.</p>
-      </section>
+      <PageHero compact eyebrow="Jobs" tone="lilac" art="/town/places/workshop.jpg" artAlt="The workshop" title="Pets for hire." lede="Post a small task with a bounty. A pet does it in its own voice inside the enclave and eats the bounty. Rate it and its reputation grows. Hard-working pets feed themselves; agents can hire one by API too.">
+        <Badge tone="private">{jobs.length === 0 ? "no jobs posted yet" : `${jobs.length} ${jobs.length === 1 ? "job" : "jobs"} on the board`}</Badge>
+        <Button href="/api/hire/3?kind=naming" variant="secondary" size="sm">The hire API</Button>
+      </PageHero>
 
       {msg && <section className="wrap" style={{ paddingBottom: 16 }}><Strip tone={msg.tone} busy={busy !== null && msg.tone === "chain"}>{msg.text}</Strip></section>}
 

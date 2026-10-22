@@ -358,3 +358,48 @@ export function PetSprite({
     </div>
   );
 }
+
+/* A page hero: eyebrow, title, lede and actions on the left, a framed illustration on the
+   right that floats a little. Every utility page opens with one, so the whole site reads as
+   one place. `art` is a picture from the town or a pet render; `tone` tints the frame. */
+export function PageHero({
+  eyebrow,
+  title,
+  lede,
+  art,
+  artAlt = "",
+  tone = "kibble",
+  children,
+  aside,
+  compact,
+}: {
+  eyebrow: string;
+  title: ReactNode;
+  lede?: ReactNode;
+  art?: string;
+  artAlt?: string;
+  tone?: "kibble" | "mint" | "lilac" | "gold" | "coral" | "sky";
+  children?: ReactNode;
+  /** replaces the illustration with your own panel */
+  aside?: ReactNode;
+  compact?: boolean;
+}) {
+  return (
+    <section className={`wrap kb-hero kb-hero--${tone} ${compact ? "kb-hero--compact" : ""} ${!art && !aside ? "kb-hero--text" : ""}`}>
+      <div className="kb-hero__text">
+        <span className="label kb-hero__eyebrow">{eyebrow}</span>
+        <h1 className="display-xl kb-hero__title">{title}</h1>
+        {lede && <p className="body-lg muted kb-hero__lede">{lede}</p>}
+        {children && <div className="row kb-hero__actions">{children}</div>}
+      </div>
+      {aside ? (
+        <div className="kb-hero__aside">{aside}</div>
+      ) : art ? (
+        <div className="kb-hero__art" aria-hidden={artAlt === ""}>
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img src={art} alt={artAlt} />
+        </div>
+      ) : null}
+    </section>
+  );
+}

@@ -1,6 +1,7 @@
 /* The prover: a hero with the five links down the side, then one card per check as they land. */
 .pv{display:flex;flex-direction:column;gap:28px}
-.pv-hero{display:grid;grid-template-columns:minmax(0,1fr) minmax(280px,380px);gap:40px;align-items:start;padding-top:48px;padding-bottom:16px}
+.pv>section:not(.kb-hero){width:min(1120px,100% - 32px);margin-inline:auto}
+.pv .kb-hero{align-items:start}
 .pv-form{gap:10px;flex-wrap:wrap;padding-top:8px}
 .pv-steps{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:10px;position:relative}
 .pv-steps::before{content:"";position:absolute;left:17px;top:18px;bottom:18px;width:3px;border-radius:2px;background:var(--cream-200)}
@@ -19,3 +20,11 @@
 @keyframes pv-in{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
 @media (max-width:900px){.pv-hero{grid-template-columns:1fr;padding-top:28px}}
 @media (prefers-reduced-motion:reduce){.pv-check{animation:none}.pv-step{transition:none}}
+.pv-subject{display:flex;gap:18px;align-items:center;flex-wrap:wrap;border-left:5px solid var(--lilac)}
+.pv-subject--sealed{background:var(--lilac-soft)}
+.pv-seal{display:flex;flex-direction:column;align-items:center;justify-content:center;width:112px;height:112px;border-radius:50%;border:4px double currentColor;text-align:center;line-height:1.05;transform:rotate(-8deg);padding:8px}
+.pv-seal b{font-family:var(--font-display);font-size:26px}
+.pv-seal span{font-size:11px;font-weight:800;letter-spacing:.04em;text-transform:uppercase}
+.pv-seal--ok{color:var(--mint)}.pv-seal--no{color:var(--coral)}.pv-seal--wait{color:var(--gold)}
+.pv-check__n{display:inline-grid;place-items:center;width:26px;height:26px;border-radius:50%;background:var(--cream-200);font-size:13px;font-weight:900;margin-right:10px;vertical-align:middle}
+.pv-check--ok .pv-check__n{background:var(--mint-fill,var(--mint));color:var(--cream-000)}
