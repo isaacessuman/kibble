@@ -55,6 +55,18 @@ curl -X POST https://playkibble.netlify.app/api/hire/2 \
   -d '{"kind":"naming","brief":"Name a tea shop by the sea","txHash":"<your tx>"}'
 ```
 
+## For the operator: seed the world before judging
+
+```bash
+cd apps/web
+pnpm seed:status   # every pet, its mood, the market, open duels, delivered jobs
+pnpm seed:dry      # the plan, nothing sent
+pnpm seed          # mint Crumb (hungry) and Dozer (asleep, dreaming), list Pudding, Judge challenges Biscuit, a delivered naming job waits for a rating; ~0.75 NEAR from players.kibble.near
+pnpm seed:wake     # feed every sleeping pet 0.05 NEAR, except Mochi (shelter) and Dozer (the dreamer)
+```
+
+Idempotent: it skips any state that already exists. Run `seed` on 15 November, `seed:wake` on the morning of 16 November, and `seed:status` before each.
+
 ## Where to look in the code
 
 - Inference charging and caps: `contracts/pets/src/lib.rs` (`charge_inference`), `policy.rs`
