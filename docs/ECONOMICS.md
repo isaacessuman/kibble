@@ -54,7 +54,15 @@ Reading it: thoughts are more than half of revenue at every size; feeds, duels, 
 
 The first two are planned (wallet-paid adoption and meta transactions are on the November list). Batching thoughts into one charge per few messages is a contract change worth doing after the hackathon. Raising the thought price is the blunt tool; 0.0015 NEAR is still under a cent.
 
-## 5. What this leaves out
+## 5. Decisions taken on 21 October
+
+- No global cap on pets: revenue is per thought, so every living pet that talks is income. Scarcity comes from rare traits and lineage.
+- Breeding: the proposer pays the stud fee plus the 0.3 NEAR mint and keeps the child; the stud fee goes into the lent pet's bowl (it thinks longer, and the bowl travels with the pet when sold) with a 5% arena fee; a 1-in-100 birth-only trait never inherits; a child always costs more than the bowl it is born with.
+- Sponsorship stays a promotion lever: forty free pets for the hackathon, wallet adoption as the main door afterwards.
+- Gas is cut twice: meta transactions for guests (November), batched charges after the hackathon; together they lift the thought margin from about 60% to about 80%.
+- The thought price stays at 0.0008 NEAR until a thousand chatty pets show whether 0.0015 is felt at the bowl.
+
+## 6. What this leaves out
 
 - Treasury NEAR is only worth what NEAR is worth; a 50% drop halves every dollar figure but not the NEAR figures.
 - Hosting (Netlify, Supabase) is a few dollars a month until tens of thousands of pets; not modelled.
@@ -62,6 +70,6 @@ The first two are planned (wallet-paid adoption and meta transactions are on the
 - Pets that are abandoned stop costing anything; sleeping pets do not think.
 - No marketing cost, no team cost: this is the product's own margin.
 
-## 6. The honest summary
+## 7. The honest summary
 
 Kibble makes money the way an arcade does: many small coins, each with a known margin. One thought earns about $0.0025 after its costs; a pet that talks sixty times a month earns about $0.15. A thousand chatty pets is pocket money, ten thousand is a small business, a hundred thousand is a real one. The way to get there is to make the pets worth talking to, which is what the November list is for.
