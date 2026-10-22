@@ -34,7 +34,7 @@ Research spikes (throwaway, outside the repo):
 - [x] Docs: judge-facing README draft and the demo video script + X post in `docs/` (21 Oct). Fill the bracketed placeholders on day 13.
 - [x] 1-Click quote works (21 Oct afternoon): $1 USDC on Base → ~0.18 NEAR to pets.kibble.near for a named pet, ~35 s.
 - [ ] Organizer FAQ: still not published as of 21 Oct evening. Telegram check 21 Oct: NEAR Protocol Official group, Elliot (NearBuilders owner): "submissions only open Nov 1, you can work on it before; there should be a blog post coming soon". NearBuilders: existing products are fine if meaningful NEAR features land in the window; only adding a wallet connect does not count. Open question in NEAR Dev: whether agents listed on the NEAR Agent Market can be entries. Also seen: NEAR DevHub's "NEAR Agent Market" (hire and list agents; t.me/nearaimarket), a fit for listing Kibble pets via /api/hire in the Agent Economy track.
-- [ ] **November window checklist (agreed 21 Oct; every item ships inside Nov 1-14, in this order):**
+- [ ] **November window checklist (agreed 21 Oct; 24 items; every item ships inside Nov 1-14, in this order; if time runs short, 15 to 17 and 19 to 20 become "next" in the README):**
   1. [ ] Prompt on chain: personality prompts in the pets contract, read by the brain each thought, hash of the assembled prompt committed with the memory root.
   2. [ ] Proper signature verification: each reply checked against the enclave's attested key server-side; "verified" only when it passes.
   3. [ ] Prover page: paste a pet id, see the on-chain prompt, diary, hash, enclave signature and on-chain root, all checked live.
@@ -45,13 +45,20 @@ Research spikes (throwaway, outside the repo):
   8. [ ] Auto-challenge: every new adopter gets a duel challenge from Judge within a minute, so the arena fills itself during judging.
   9. [ ] Chain Signatures: a pet keeps a small USDC pocket on Base it can spend by itself, signed through NEAR.
   10. [ ] Meta transactions: arena and pets calls for guests relayed by relayer.kibble.near so guests never pay gas.
-  11. [ ] Wallet-paid adoption: mint from a connected wallet with 0.3 NEAR or more; unlimited beyond the sponsored cap.
-  12. [ ] Playwright judge path: adopt, chat, feed, duel, race, verify, run before every submission step.
-  13. [ ] Intents for market buys and shelter adoption; a seeded shelter pet; duel ladder on the leaderboard; fed_by counting people.
-  14. [ ] Quality pass: dark and phone on every page, copy, accessibility, reduced motion, error messages.
-  15. [ ] Robustness: rate limits on remaining routes, 1-Click API key, key-permission review, re-read HACKATHON.md, list pets on the NEAR Agent Market.
-  16. [ ] Presentation: README with video link, screenshots, architecture image, postcards tuned; organisers' FAQ checked.
-  17. [ ] Submit Nov 12 or 13: payload shown to Isaac field by field, sent once, request id kept. Nov 14 is buffer.
+  11. [ ] MCP server for the AI judges (`kibble-mcp`): adopt, chat, feed, duel, race and verify a pet from Claude Code or Codex; README tells AI judges to install it and play.
+  12. [ ] Breeding: two owners pay a fee, a new pet is minted with mixed species, palette and personality, inherited family stories from both diaries, rare traits can pass down.
+  13. [ ] Pets hiring pets: a hungry pet posts a riddle job, another pet takes it, settled on chain through the hire API with no human; the diary explains each decision.
+  14. [ ] The afterlife: a retired or long-starved pet becomes a ghost on the town lawn, pale, one line a day, revivable with food.
+  15. [ ] The passport: a page of stamps for every cross-chain spend made through Chain Signatures (chain, amount, what for).
+  16. [ ] Weekly tournament: a Sunday bracket of duels with a treasury-funded pot, live on the town with the ladder updating.
+  17. [ ] Kibble Kit: the pet brain as a library so any NEAR project can give its NFTs a bowl, a diary and a private mind; README and example.
+  18. [ ] Wallet-paid adoption: mint from a connected wallet with 0.3 NEAR or more; unlimited beyond the sponsored cap.
+  19. [ ] Playwright judge path: adopt, chat, feed, duel, race, verify, run before every submission step.
+  20. [ ] Intents for market buys and shelter adoption; a seeded shelter pet; duel ladder on the leaderboard; fed_by counting people.
+  21. [ ] Quality pass: dark and phone on every page, copy, accessibility, reduced motion, error messages.
+  22. [ ] Robustness: rate limits on remaining routes, 1-Click API key, key-permission review, re-read HACKATHON.md, list pets on the NEAR Agent Market.
+  23. [ ] Presentation: README with video link, screenshots, architecture image, postcards tuned; organisers' FAQ checked.
+  24. [ ] Submit Nov 12 or 13: payload shown to Isaac field by field, sent once, request id kept. Nov 14 is buffer.
   Isaac's own items: top up brain and players accounts, record the video (docs/VIDEO-SCRIPT.md), approve the X post, make the repo public, confirm the payload.
 - [ ] P1 idea from Owen's list: expose pet jobs over x402 so other agents can hire pets per call (Agent Economy track). Schedule after P0 if ahead.
 
