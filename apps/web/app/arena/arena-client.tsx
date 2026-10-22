@@ -148,7 +148,10 @@ export function ArenaClient({ open, pets, showcase, ladder = [] }: { open: Duel[
         </div>
         <div className="stack" style={{ gap: 20 }}>
         <div className="card stack" style={{ gap: 0 }}>
-          <span className="label muted" style={{ paddingBottom: 8 }}>The ladder</span>
+          <div className="row" style={{ justifyContent: "space-between", alignItems: "baseline", paddingBottom: 8 }}>
+            <span className="label muted">The ladder</span>
+            <a className="small" href="/tournament">Sunday tournament</a>
+          </div>
           {ladder.length === 0 && <span className="body muted">No duels settled yet. The first winner tops the ladder.</span>}
           {ladder.map((p, i) => (
             <div key={p.id} className="row" style={{ justifyContent: "space-between", padding: "10px 0", borderTop: i ? "1px solid var(--cream-200)" : 0 }}>
