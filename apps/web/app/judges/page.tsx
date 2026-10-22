@@ -21,7 +21,7 @@ export default async function Judges() {
   const bellies = pets.reduce((n, p) => n + p.balanceUsd, 0);
   const judge = pets.find((p) => p.id === "3") ?? pets[0];
   const pickle = pets.find((p) => p.id === "2") ?? pets[0];
-  const verifiedLine = `${thoughts.toLocaleString("en-US")} private thoughts so far, every one paid by a pet and signed by an enclave.`;
+  const verifiedLine = `${thoughts.toLocaleString("en-US")} private thoughts, all paid by pets`;
 
   const stops: Array<{ n: number; title: string; why: string; do: string; check: string; href: string; cta: string; live?: string; tone?: "money" | "private" | "chain" | "rare" | "warn" | "neutral" }> = [
     { n: 1, title: "Adopt a pet in five seconds, no wallet", why: "NEAR account abstraction: the site makes a guest account with two restricted keys and mints the NFT to it.", do: "Name a pet and press Adopt.", check: "Two transactions on NEAR, a pet rolled from the block's randomness, and a riddle duel from Judge waiting for it.", href: "/adopt", cta: "Adopt", live: `${total} pets alive`, tone: "money" },

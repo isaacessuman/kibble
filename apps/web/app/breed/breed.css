@@ -13,3 +13,6 @@
 .br-family{display:flex;align-items:center;justify-content:center;gap:8px;padding-top:6px;color:var(--ink-soft);font-family:var(--font-display);font-size:22px}
 .br-family img{width:56px;height:56px;border-radius:14px;background:var(--cream-000)}
 .br-family__child{width:68px !important;height:68px !important;box-shadow:0 0 0 3px var(--coral-fill,var(--coral))}
+
+/* flex children must not grow to their grid content on phones */
+.br>*{min-width:0;max-width:100%}

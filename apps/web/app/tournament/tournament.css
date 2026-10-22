@@ -13,3 +13,6 @@
 .tn-win{color:var(--kibble-deep)}
 .tn-win::after{content:" ✓"}
 @media (max-width:900px){.tn-rounds{grid-template-columns:1fr !important}.tn-match--feeds::after{display:none}.tn-round{justify-content:flex-start}}
+
+/* flex children must not grow to their grid content on phones */
+.tn>*{min-width:0;max-width:100%}

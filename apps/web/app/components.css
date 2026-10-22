@@ -266,3 +266,6 @@
 .kb-tile--warn .kb-tile__v{color:var(--coral)}
 .kb-tile__k{font-size:12px;font-weight:800;letter-spacing:.06em;text-transform:uppercase;color:var(--ink-soft)}
 .kb-tile__n{font-size:13px;color:var(--ink-soft)}
+
+/* page mains lay their sections out by outer width */
+.pp>section,.jd>section,.pv>section,.tn>section,.br>section{box-sizing:border-box}

@@ -9,3 +9,7 @@
 @keyframes jd-in{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
 @media (max-width:900px){.jd-stop{flex-wrap:wrap}.jd-stop__cta{width:100%;align-self:auto}}
 @media (prefers-reduced-motion:reduce){.jd-stop{animation:none}}
+
+/* flex children must not grow to their grid content on phones */
+.jd>*{min-width:0;max-width:100%}
+.jd-stop .kb-badge{white-space:normal;text-align:left;line-height:1.3}

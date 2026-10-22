@@ -28,3 +28,6 @@
 .pv-seal--ok{color:var(--mint)}.pv-seal--no{color:var(--coral)}.pv-seal--wait{color:var(--gold)}
 .pv-check__n{display:inline-grid;place-items:center;width:26px;height:26px;border-radius:50%;background:var(--cream-200);font-size:13px;font-weight:900;margin-right:10px;vertical-align:middle}
 .pv-check--ok .pv-check__n{background:var(--mint-fill,var(--mint));color:var(--cream-000)}
+
+/* flex children must not grow to their grid content on phones */
+.pv>*{min-width:0;max-width:100%}
