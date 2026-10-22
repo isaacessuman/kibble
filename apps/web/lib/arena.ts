@@ -9,6 +9,7 @@ import { modelFor } from "./brain";
 import { getDoc, listDocs, putDoc } from "./db";
 import { addEvent } from "./store";
 import { rateLimit } from "./ratelimit";
+import { jobInstruction, jobLabel, jobMaxTokens } from "./jobs";
 
 /* The arena runner. The brain settles duels and delivers jobs; it holds a key that can only
    call settle_duel and deliver on the arena contract. Transcripts live off-chain with their
@@ -218,11 +219,9 @@ export async function storeBrief(kind: string, brief: string): Promise<JobText> 
 export const readBrief = (briefHash: string) => getDoc<JobText>(`job-brief-${briefHash}`);
 export const readJobText = (jobId: number) => getDoc<JobText>(`job-${jobId}`);
 
-const JOB_INSTRUCTIONS: Record<string, string> = {
-  naming: "Give three name options, the best first, each with a few words on why. Keep it under 80 words.",
-  summary: "Summarize the text in five short sentences a busy person can read in twenty seconds.",
-  writing: "Write the piece requested, under 120 words, warm and specific.",
-};
+/* The prompts per kind live in lib/jobs.ts with the labels and examples, so the board, the post
+   route and the hire API all agree. The brief record carries the exact kind; the chain only
+   carries its family. */
 
 /** The assigned pet does the job; the brain stores the output and delivers its hash on-chain. */
 export async function deliverJob(jobId: number): Promise<JobText> {
@@ -236,13 +235,14 @@ export async function deliverJob(jobId: number): Promise<JobText> {
   const pet = await getPetView(job.assigned);
   if (!pet) throw new Error("The assigned pet no longer exists");
   const p = personalities.personalities.find((x) => x.id === pet.personality_id) ?? personalities.personalities[0];
+  const kind = brief.kind || job.kind;
   const r = await ai().chat.completions.create({
     model: modelFor(pet.level),
     messages: [
-      { role: "system", content: `You are ${pet.name}, a ${pet.species} pet doing a paid job for a stranger. Personality: ${p.name}. ${p.prompt} Stay in character but do the work well. ${JOB_INSTRUCTIONS[job.kind] ?? ""} No emoji.` },
+      { role: "system", content: `You are ${pet.name}, a ${pet.species} pet doing a paid job for a stranger. Personality: ${p.name}. ${p.prompt} Stay in character but do the work well. ${jobInstruction(kind)} No emoji.` },
       { role: "user", content: brief.brief },
     ],
-    max_tokens: 260,
+    max_tokens: jobMaxTokens(kind),
     temperature: 0.8,
     ...({ chat_template_kwargs: { enable_thinking: false } } as object),
   });
@@ -251,6 +251,6 @@ export async function deliverJob(jobId: number): Promise<JobText> {
   await brainForArena().call(ARENA, "deliver", { job_id: jobId, output_hash: outputHash }, { gas: "30 Tgas" });
   const rec: JobText = { ...brief, jobId, output, outputHash, pet: pet.name };
   await putDoc(`job-${jobId}`, "job", rec);
-  await addEvent(job.assigned, { kind: "job", at: Date.now(), text: `You did a ${job.kind} job for ${job.poster}. The brief: "${brief.brief.slice(0, 120)}". You answered: "${output.slice(0, 160)}". Payment comes if they accept.`, ref: `job-${jobId}` });
+  await addEvent(job.assigned, { kind: "job", at: Date.now(), text: `You did a "${jobLabel(kind).toLowerCase()}" job for ${job.poster}. The brief: "${brief.brief.slice(0, 120)}". You answered: "${output.slice(0, 160)}". Payment comes if they accept.`, ref: `job-${jobId}` });
   return rec;
 }

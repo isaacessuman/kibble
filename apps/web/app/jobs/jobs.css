@@ -1,0 +1,44 @@
+/* The jobs board: the open-jobs list on the left, the "Post a job" card on the right. */
+.jb{grid-template-columns:minmax(0,1fr);gap:24px;align-items:start}
+@media (min-width:980px){.jb{grid-template-columns:minmax(0,1fr) 440px}}
+.jb>*{min-width:0}
+
+/* the kind picker */
+.jb-kinds{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+@media (max-width:420px){.jb-kinds{grid-template-columns:minmax(0,1fr)}}
+.jb-kind{display:flex;flex-direction:column;gap:4px;text-align:left;padding:12px 14px;border-radius:var(--radius-md);border:2px solid var(--cream-200);background:var(--cream-000);color:var(--ink);font:inherit;cursor:pointer;min-width:0;transition:border-color .12s,transform .12s}
+.jb-kind:hover{border-color:var(--ink-soft)}
+.jb-kind:focus-visible{outline:3px solid var(--focus);outline-offset:2px}
+.jb-kind--on{border-color:var(--kibble);background:var(--cream-100);box-shadow:var(--shadow-card)}
+.jb-kind__label{font-weight:800;font-size:14px;line-height:1.3;overflow-wrap:anywhere}
+.jb-kind__blurb{font-size:12px;line-height:1.4;font-weight:600;color:var(--ink-soft);overflow-wrap:anywhere}
+.jb-kind__bounty{font-family:var(--font-mono);font-size:12px;font-weight:500;color:var(--mint);margin-top:2px}
+.jb-pick{display:flex;flex-direction:column;gap:6px;background:var(--cream-000);border-radius:var(--radius-md);padding:12px 14px}
+.jb-pick__example{font-style:italic;overflow-wrap:anywhere}
+
+/* text controls */
+.jb-link{font:inherit;font-size:13px;font-weight:800;color:var(--lilac);background:none;border:0;padding:0;cursor:pointer;text-decoration:underline;text-underline-offset:3px}
+.jb-link:focus-visible{outline:3px solid var(--focus);outline-offset:2px;border-radius:4px}
+.jb-textarea{resize:vertical;min-height:112px;line-height:1.5;font-weight:500}
+.jb-between{display:flex;justify-content:space-between;align-items:baseline;gap:12px;flex-wrap:wrap}
+
+/* the bill */
+.jb-bill{display:flex;flex-direction:column;gap:6px;background:var(--cream-000);border-radius:var(--radius-md);padding:12px 14px}
+.jb-bill__row{display:flex;justify-content:space-between;gap:12px;align-items:baseline}
+.jb-bill__row>span:first-child{min-width:0;overflow-wrap:anywhere}
+.jb-bill__row>span:last-child{flex:none}
+.jb-bill__row--total{border-top:1px solid var(--cream-200);padding-top:6px;margin-top:2px;font-weight:800}
+.jb-get{display:flex;flex-direction:column;gap:6px;border-left:4px solid var(--lilac);padding:6px 0 6px 14px}
+
+/* the list */
+.jb-job{gap:12px}
+.jb-job__head{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:16px;align-items:start}
+@media (max-width:520px){.jb-job__head{grid-template-columns:minmax(0,1fr)}.jb-job__side{align-items:flex-start!important;flex-direction:row;flex-wrap:wrap}}
+.jb-job__side{display:flex;flex-direction:column;align-items:flex-end;gap:6px;min-width:0}
+.jb-job__title{overflow-wrap:anywhere}
+.jb-job__brief{white-space:pre-wrap;overflow-wrap:anywhere;margin:0}
+.jb-job__meta{overflow-wrap:anywhere}
+.jb-job__meta a{color:inherit}
+.jb-work{background:var(--cream-000);border-radius:var(--radius-md);padding:14px 16px;white-space:pre-wrap;overflow-wrap:anywhere;margin:0}
+.jb-job__pet{width:64px;height:64px;border-radius:var(--radius-md);object-fit:cover;flex:none}
+.jb-empty{display:flex;flex-direction:column;gap:10px}

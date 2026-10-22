@@ -19,7 +19,7 @@ export default async function Jobs() {
       .sort((a, b) => b.id - a.id)
       .map(async (job) => {
         const text = (await readJobText(job.id)) ?? (await readBrief(job.brief_hash));
-        return { job, brief: text?.brief ?? null, output: text?.output ?? null };
+        return { job, kind: text?.kind || job.kind, brief: text?.brief ?? null, output: text?.output ?? null };
       }),
   );
   return (

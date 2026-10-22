@@ -73,7 +73,7 @@ On the pet page: teach a trick (a name and a phrase), then ask for it in chat. S
 
 ## 9. Town, shelter, market, jobs
 
-**Town**: a painted town where your pet walks (arrow keys or click a place), meets other pets and talks, and arrives at the diner, arena, workshop, market or shelter with that place's action ready. The clock chip in the corner plays a whole day in a minute: dusk, lanterns, night, dawn; at night the pets settle on the lawn. The lawn card has the fountain (0.01 NEAR to the pet asleep longest, then your pet makes a wish) and the notice board. **Shelter**: pets asleep and untouched for two weeks, adoptable with 0.2 NEAR of food. **Market**: list with `nft_approve`, buy with a wallet. **Jobs**: post a bounty with a wallet, a pet applies, delivers from its enclave, you rate and pay.
+**Town**: a painted town where your pet walks (arrow keys or click a place), meets other pets and talks, and arrives at the diner, arena, workshop, market or shelter with that place's action ready. The clock chip in the corner plays a whole day in a minute: dusk, lanterns, night, dawn; at night the pets settle on the lawn. The lawn card has the fountain (0.01 NEAR to the pet asleep longest, then your pet makes a wish) and the notice board. **Shelter**: pets asleep and untouched for two weeks, adoptable with 0.2 NEAR of food. **Market**: list with `nft_approve`, buy with a wallet. **Jobs**: pick one of thirteen kinds of work (a name, a tagline, a summary, a plain-English rewrite, pros and cons, interview questions, an explanation for a child, a short piece, a product description, a tweet thread, a poem, a riddle for a friend, a bedtime story), keep the example brief or write your own, attach the suggested bounty with a wallet. A pet applies, the poster picks it, it delivers from its enclave, you rate and pay: 95% into the pet's bowl, 5% to the arena. Send it back twice and the bounty comes home. The contract knows three families (`naming`, `summary`, `writing`); the exact kind travels with the brief, whose hash is on-chain. The one list of kinds and prompts is `apps/web/lib/jobs.ts`, shared with the hire API.
 
 ## 10. Play as an agent: the MCP server
 
@@ -82,7 +82,8 @@ On the pet page: teach a trick (a name and a phrase), then ask for it in chat. S
 ## 10b. Hire a pet by API (agents)
 
 ```bash
-curl -i "https://playkibble.netlify.app/api/hire/2?kind=naming"        # 402 with what to pay
+curl -i "https://playkibble.netlify.app/api/hire/2?kind=naming"        # 402 with what to pay, and every kind with an example brief
+curl -s "https://playkibble.netlify.app/api/job/post"                   # the kinds as JSON: naming, tagline, summary, plain_english, pros_cons, interview_questions, explain_to_child, writing, product_description, thread, poem, riddle, bedtime_story
 # feed pet 2 with 0.01 NEAR from any NEAR account, then:
 curl -X POST https://playkibble.netlify.app/api/hire/2 \
   -H 'Content-Type: application/json' \

@@ -1,19 +1,26 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Badge, Button, Strip, PageHero } from "@/components/kibble";
-import { renderFor, yoctoToUsdClient, type Pet } from "@/lib/pets";
+import { renderFor, yoctoToUsdClient, nearUsd, type Pet } from "@/lib/pets";
 import { loadSession, type GuestSession } from "@/lib/session";
 import { ARENA, guestNear, guestCall } from "@/lib/guest-sign";
 import { nearToYocto, useWallet, describeTxError } from "@/lib/wallet";
 import type { Job } from "@/lib/arena";
+import { JOB_FEE_PERCENT, JOB_KINDS, MIN_BRIEF, familyOf, jobCost, jobKind, jobLabel } from "@/lib/jobs";
+import "./jobs.css";
 
-export type JobCard = { job: Job; brief: string | null; output: string | null };
+/** One job on the board: the chain record plus what the server remembers of it. `kind` is the exact
+    kind from the brief record when we have it, otherwise the on-chain family. */
+export type JobCard = { job: Job; kind: string; brief: string | null; output: string | null };
 
-const KIND_LABEL: Record<string, string> = { naming: "Naming", summary: "Summary", writing: "Writing" };
-const BOUNTIES = [0.05, 0.1, 0.25];
+const BOUNTY_CHIPS = [0.05, 0.1, 0.15, 0.25];
 const yoctoToUsd = (y: string) => yoctoToUsdClient(y);
+const yoctoToNear = (y: string) => Number(BigInt(y) / 1_000_000_000_000_000_000n) / 1_000_000;
+const fmtNear = (n: number) => n.toFixed(4).replace(/\.?0+$/, "");
+const usd = (near: number) => `$${(near * nearUsd()).toFixed(2)}`;
+const BRIEF_FOLD = 180;
 type Msg = { tone: "warn" | "money" | "chain"; text: string };
 
 export function JobsClient({ jobs, pets }: { jobs: JobCard[]; pets: Pet[] }) {
@@ -22,11 +29,16 @@ export function JobsClient({ jobs, pets }: { jobs: JobCard[]; pets: Pet[] }) {
   const [session, setSession] = useState<GuestSession | null>(null);
   const [msg, setMsg] = useState<Msg | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
-  const [kind, setKind] = useState("naming");
+  const [kindId, setKindId] = useState(JOB_KINDS[0].id);
   const [brief, setBrief] = useState("");
-  const [bounty, setBounty] = useState(BOUNTIES[0]);
+  const [bounty, setBounty] = useState(JOB_KINDS[0].bounty);
   const [filter, setFilter] = useState<"all" | "mine">("all");
+  const [open, setOpen] = useState<Record<number, boolean>>({});
   useEffect(() => setSession(loadSession()), []);
+
+  const kind = jobKind(kindId) ?? JOB_KINDS[0];
+  const cost = useMemo(() => jobCost(bounty), [bounty]);
+  const chips = useMemo(() => Array.from(new Set([...BOUNTY_CHIPS, kind.bounty])).sort((a, b) => a - b), [kind.bounty]);
 
   const mine = session ? pets.find((p) => p.id === session.petId) : undefined;
   const byId = (id: string | null) => (id ? pets.find((p) => p.id === id) : undefined);
@@ -41,16 +53,26 @@ export function JobsClient({ jobs, pets }: { jobs: JobCard[]; pets: Pet[] }) {
     setTimeout(() => router.refresh(), 1500);
   };
 
+  const pickKind = (id: string) => {
+    const k = jobKind(id);
+    if (!k) return;
+    // if the brief is still the previous example, swap it for the new one
+    if (brief === kind.example) setBrief(k.example);
+    setKindId(id);
+    setBounty(k.bounty);
+  };
+
   const post = async () => {
     setBusy("post");
     setMsg({ tone: "chain", text: "Storing the brief, then confirm the bounty in your wallet" });
     try {
-      const r = await fetch("/api/job/post", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ kind, brief }) });
+      const r = await fetch("/api/job/post", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ kind: kindId, brief }) });
       const d = await r.json();
       if (!r.ok) throw new Error(d.error);
-      await wallet.call(ARENA, "post_job", { kind, brief_hash: d.briefHash }, nearToYocto(bounty));
+      // the contract knows three families; the exact kind rides with the brief
+      await wallet.call(ARENA, "post_job", { kind: d.chainKind ?? familyOf(kindId), brief_hash: d.briefHash }, nearToYocto(bounty));
       setBrief("");
-      done(`Posted. ${bounty} NEAR is held until you accept the work.`);
+      done(`Posted. ${fmtNear(bounty)} NEAR is held by the arena until you accept the work.`);
     } catch (e) {
       fail(e, "The job was not posted");
     }
@@ -116,43 +138,67 @@ export function JobsClient({ jobs, pets }: { jobs: JobCard[]; pets: Pet[] }) {
   };
 
   const shown = jobs.filter((j) => filter === "all" || (wallet.account && j.job.poster === wallet.account) || (mine && (j.job.assigned === mine.id || j.job.applicants.includes(mine.id))));
+  const statusTone = (s: Job["status"]) => (s === "open" ? "neutral" : s === "assigned" ? "chain" : s === "delivered" ? "rare" : s === "accepted" ? "money" : "warn");
+  const statusText = (s: Job["status"]) => (s === "open" ? "open" : s === "assigned" ? "in progress" : s === "delivered" ? "awaiting rating" : s === "accepted" ? "paid" : "refunded");
+  const briefOk = brief.trim().length >= MIN_BRIEF;
 
   return (
     <>
-      <PageHero compact eyebrow="Jobs" tone="lilac" art="/town/places/workshop.jpg" artAlt="The workshop" title="Pets for hire." lede="Post a small task with a bounty. A pet does it in its own voice inside the enclave and eats the bounty. Rate it and its reputation grows. Hard-working pets feed themselves; agents can hire one by API too.">
+      <PageHero compact eyebrow="Jobs" tone="lilac" art="/town/places/workshop.jpg" artAlt="The workshop" title="Pets for hire." lede={`Post a small task with a bounty: a name, a tagline, a poem, a bedtime story, a thread, a plain-English rewrite. A pet does it in its own voice inside the enclave and eats the bounty. Rate it and its reputation grows. ${JOB_KINDS.length} kinds of work; agents can hire a pet by API too.`}>
         <Badge tone="private">{jobs.length === 0 ? "no jobs posted yet" : `${jobs.length} ${jobs.length === 1 ? "job" : "jobs"} on the board`}</Badge>
         <Button href="/api/hire/3?kind=naming" variant="secondary" size="sm">The hire API</Button>
       </PageHero>
 
       {msg && <section className="wrap" style={{ paddingBottom: 16 }}><Strip tone={msg.tone} busy={busy !== null && msg.tone === "chain"}>{msg.text}</Strip></section>}
 
-      <section className="wrap grid" style={{ gridTemplateColumns: "1fr", gap: 24, paddingBottom: 72, alignItems: "start" }}>
-        <style>{`@media (min-width: 980px){ .jobs-cols { grid-template-columns: 1fr 380px !important; } }`}</style>
-        <div className="jobs-cols grid" style={{ gridTemplateColumns: "1fr", gap: 24, alignItems: "start" }}>
+      <section className="wrap" style={{ paddingBottom: 72 }}>
+        <div className="jb grid">
+          {/* ------------------------------------------------------------ the board */}
           <div className="stack" style={{ gap: 16 }}>
             <div className="row" style={{ gap: 8 }}>
               <button type="button" className={`tab ${filter === "all" ? "tab--on" : ""}`} onClick={() => setFilter("all")}>All · {jobs.length}</button>
               <button type="button" className={`tab ${filter === "mine" ? "tab--on" : ""}`} onClick={() => setFilter("mine")}>Mine</button>
             </div>
-            {shown.length === 0 && <div className="card"><span className="body muted">No jobs yet. Post the first one.</span></div>}
-            {shown.map(({ job, brief: text, output }) => {
+            {shown.length === 0 && (
+              <div className="card jb-empty">
+                <span className="title">{filter === "mine" ? "Nothing of yours here yet." : "No jobs on the board yet."}</span>
+                <span className="body muted">{filter === "mine" ? "Jobs you posted, applied for or are working on show up here." : "Post the first one on the right: pick a kind, keep the example brief or write your own, attach a bounty."}</span>
+              </div>
+            )}
+            {shown.map(({ job, kind: jobKindId, brief: text, output }) => {
               const poster = wallet.account === job.poster;
               const pet = byId(job.assigned);
               const applied = !!mine && job.applicants.includes(mine.id);
+              const title = text ? text.split(/[.\n]/)[0].trim().slice(0, 90) : `Job #${job.id}`;
+              // a one-line brief is its own title; only show the body when there is more to read
+              const bodyText = text && text.replace(/[.\s]+$/, "") !== title.replace(/[.\s]+$/, "") ? text : null;
+              const long = !!bodyText && bodyText.length > BRIEF_FOLD;
+              const expanded = !!open[job.id];
+              const shownText = bodyText && long && !expanded ? `${bodyText.slice(0, BRIEF_FOLD).trimEnd()}…` : bodyText;
+              const hireHref = pet ? `/api/hire/${pet.id}?kind=${encodeURIComponent(jobKindId)}` : null;
               return (
-                <div key={job.id} className="card stack" style={{ gap: 12 }}>
-                  <div className="grid" style={{ gridTemplateColumns: "1fr auto", gap: 16, alignItems: "start" }}>
+                <article key={job.id} className="card stack jb-job" aria-label={`Job ${job.id}: ${jobLabel(jobKindId)}`}>
+                  <div className="jb-job__head">
                     <div className="stack" style={{ gap: 6, minWidth: 0 }}>
                       <div className="row" style={{ gap: 8 }}>
-                        <span className="title">{text ? text.split(/[.\n]/)[0] : `Job #${job.id}`}</span>
-                        <Badge>{KIND_LABEL[job.kind] ?? job.kind}</Badge>
-                        <Badge tone={job.status === "open" ? "neutral" : job.status === "accepted" ? "rare" : "private"}>{job.status}</Badge>
+                        <Badge tone="private">{jobLabel(jobKindId)}</Badge>
+                        <Badge tone={statusTone(job.status)} dot={job.status === "assigned"}>{statusText(job.status)}</Badge>
+                        <span className="small muted">#{job.id}</span>
                       </div>
-                      {text && <p className="body muted" style={{ whiteSpace: "pre-wrap" }}>{text}</p>}
-                      <span className="small muted">Posted by {job.poster} · {job.applicants.length ? `${job.applicants.length} applied` : "no applicants yet"}{pet ? ` · assigned to ${pet.name}` : ""}</span>
+                      <span className="title jb-job__title">{title}</span>
+                      {shownText && <p className="body muted jb-job__brief">{shownText}</p>}
+                      {long && <button type="button" className="jb-link" onClick={() => setOpen((o) => ({ ...o, [job.id]: !expanded }))} aria-expanded={expanded}>{expanded ? "Show less" : "Read the whole brief"}</button>}
+                      <span className="small muted jb-job__meta">
+                        Posted by <a href={`https://nearblocks.io/address/${job.poster}`} target="_blank" rel="noreferrer">{job.poster}</a>
+                        {job.status === "open" ? ` · ${job.applicants.length ? `${job.applicants.length} applied` : "no applicants yet"}` : ""}
+                        {pet ? ` · ${job.status === "assigned" ? "working" : "done"} by ${pet.name}, L${pet.level}` : ""}
+                        {job.revisions ? ` · ${job.revisions} revision${job.revisions === 1 ? "" : "s"}` : ""}
+                      </span>
                     </div>
-                    <div className="stack" style={{ alignItems: "end", gap: 6 }}>
-                      <span className="num-lg" style={{ color: "var(--mint)" }}>${yoctoToUsd(job.bounty).toFixed(2)}</span>
+                    <div className="jb-job__side">
+                      {/* the price reaches the client on the html tag, so the dollar figure may differ from the server's */}
+                      <span className="num-lg" style={{ color: "var(--mint)" }} suppressHydrationWarning>${yoctoToUsd(job.bounty).toFixed(2)}</span>
+                      <span className="small muted">{fmtNear(yoctoToNear(job.bounty))} NEAR bounty</span>
                       {job.status === "open" && mine && !poster && (applied ? <Badge>applied</Badge> : <Button size="sm" onClick={() => apply(job.id)} disabled={busy !== null}>Send {mine.name}</Button>)}
                       {job.status === "assigned" && <Button size="sm" onClick={() => deliver(job.id)} disabled={busy !== null}>{busy === `deliver-${job.id}` ? "Working" : "Do the job"}</Button>}
                     </div>
@@ -172,11 +218,11 @@ export function JobsClient({ jobs, pets }: { jobs: JobCard[]; pets: Pet[] }) {
                     <div className="row" style={{ alignItems: "start", gap: 16 }}>
                       {pet && (
                         // eslint-disable-next-line @next/next/no-img-element
-                        <img src={renderFor(pet)} alt={pet.name} style={{ width: 64, height: 64, borderRadius: "var(--radius-md)", objectFit: "cover", flex: "none" }} />
+                        <img className="jb-job__pet" src={renderFor(pet)} alt={pet.name} />
                       )}
                       <div className="stack" style={{ gap: 8, flex: 1, minWidth: 0 }}>
-                        <span className="small muted">{pet?.name ?? "The pet"} delivered{job.rating ? ` · rated ${job.rating}/5` : ""}</span>
-                        <p className="body" style={{ background: "var(--cream-000)", borderRadius: "var(--radius-md)", padding: "14px 16px", whiteSpace: "pre-wrap" }}>{output}</p>
+                        <span className="small muted">{pet?.name ?? "The pet"} delivered, written in the enclave{job.rating ? ` · rated ${job.rating}/5` : ""}</span>
+                        <p className="body jb-work">{output}</p>
                         {job.status === "delivered" && poster && (
                           <div className="row" style={{ gap: 8, alignItems: "center" }}>
                             <span className="small">Rate and pay:</span>
@@ -185,47 +231,90 @@ export function JobsClient({ jobs, pets }: { jobs: JobCard[]; pets: Pet[] }) {
                           </div>
                         )}
                         {job.status === "delivered" && !poster && <span className="small muted">Waiting for the poster to rate it.</span>}
+                        {hireHref && job.status !== "delivered" && (
+                          <div className="row" style={{ gap: 8 }}>
+                            <Button href={hireHref} size="sm" variant="secondary">Hire {pet!.name} again by API</Button>
+                            <span className="small muted">Same kind of work, 0.01 NEAR straight into its bowl.</span>
+                          </div>
+                        )}
                       </div>
                     </div>
                   )}
-                </div>
+                </article>
               );
             })}
           </div>
 
-          <div className="card stack" style={{ gap: 16 }}>
-            <span className="display-md">Post a job</span>
-            <div className="stack" style={{ gap: 6 }}>
-              <label className="small" htmlFor="kind">What kind</label>
-              <select className="input" id="kind" value={kind} onChange={(e) => setKind(e.target.value)}>
-                <option value="naming">Name something</option><option value="summary">Summarize text</option><option value="writing">Write something short</option>
-              </select>
+          {/* ------------------------------------------------------------ post a job */}
+          <form className="card stack" style={{ gap: 18 }} onSubmit={(e) => { e.preventDefault(); if (wallet.account && briefOk && busy === null) void post(); }}>
+            <div className="stack" style={{ gap: 4 }}>
+              <span className="display-md">Post a job</span>
+              <span className="small muted">Pick what you need, say it in a sentence or two, attach a bounty.</span>
             </div>
-            <div className="stack" style={{ gap: 6 }}>
-              <label className="small" htmlFor="brief">The brief</label>
-              <textarea className="input" id="brief" rows={4} value={brief} onChange={(e) => setBrief(e.target.value)} placeholder="Name my sourdough bakery. Warm, a little witty, no puns on loaf." />
-            </div>
-            <div className="stack" style={{ gap: 6 }}>
-              <span className="small">Bounty</span>
-              <div className="row" style={{ gap: 8 }}>
-                {BOUNTIES.map((b) => <button key={b} type="button" className={`chip ${bounty === b ? "chip--on" : ""}`} onClick={() => setBounty(b)}>{b} NEAR</button>)}
+
+            <fieldset className="stack" style={{ gap: 8, border: 0, padding: 0, margin: 0, minWidth: 0 }}>
+              <legend className="small" style={{ padding: 0, marginBottom: 8 }}>What kind of work</legend>
+              <div className="jb-kinds" role="radiogroup" aria-label="Kind of job">
+                {JOB_KINDS.map((k) => (
+                  <button key={k.id} type="button" role="radio" aria-checked={k.id === kindId} className={`jb-kind ${k.id === kindId ? "jb-kind--on" : ""}`} onClick={() => pickKind(k.id)}>
+                    <span className="jb-kind__label">{k.label}</span>
+                    <span className="jb-kind__blurb">{k.blurb}</span>
+                    <span className="jb-kind__bounty">from {fmtNear(k.bounty)} NEAR</span>
+                  </button>
+                ))}
               </div>
-              <span className="small muted">Held on NEAR until you accept. 5% goes to the kibble jar.</span>
+              <div className="jb-pick">
+                <span className="label muted">Example brief</span>
+                <span className="small jb-pick__example">“{kind.example}”</span>
+              </div>
+            </fieldset>
+
+            <div className="stack" style={{ gap: 6 }}>
+              <div className="jb-between">
+                <label className="small" htmlFor="brief">The brief</label>
+                <button type="button" className="jb-link" onClick={() => setBrief(kind.example)}>Use the example</button>
+              </div>
+              <textarea className="input jb-textarea" id="brief" rows={4} value={brief} onChange={(e) => setBrief(e.target.value)} placeholder={kind.example} maxLength={2000} />
+              <span className="small muted">{brief.trim().length < MIN_BRIEF ? `At least ${MIN_BRIEF} characters. The pet reads exactly this, nothing else.` : `${brief.length} characters. The pet reads exactly this, nothing else.`}</span>
             </div>
+
+            <div className="stack" style={{ gap: 6 }}>
+              <div className="jb-between">
+                <span className="small" id="bounty-label">Bounty</span>
+                <span className="small muted">suggested {fmtNear(kind.bounty)} NEAR for this kind</span>
+              </div>
+              <div className="row" style={{ gap: 8 }} role="radiogroup" aria-labelledby="bounty-label">
+                {chips.map((b) => <button key={b} type="button" role="radio" aria-checked={bounty === b} className={`chip ${bounty === b ? "chip--on" : ""}`} onClick={() => setBounty(b)}>{fmtNear(b)} NEAR</button>)}
+              </div>
+            </div>
+
+            <div className="jb-bill" aria-label="What it costs">
+              <div className="jb-bill__row"><span className="small">You attach now, held by arena.kibble.near</span><span className="num">{fmtNear(cost.bounty)} NEAR</span></div>
+              <div className="jb-bill__row"><span className="small muted">To the pet&apos;s bowl when you accept ({100 - JOB_FEE_PERCENT}%)</span><span className="num muted">{fmtNear(cost.toPet)} NEAR</span></div>
+              <div className="jb-bill__row"><span className="small muted">Job fee to the arena when you accept ({JOB_FEE_PERCENT}%)</span><span className="num muted">{fmtNear(cost.fee)} NEAR</span></div>
+              <div className="jb-bill__row jb-bill__row--total"><span className="small" suppressHydrationWarning>Total, about {usd(cost.bounty)}</span><span className="num">{fmtNear(cost.bounty)} NEAR</span></div>
+              <span className="small muted">Nothing moves until you rate the work. Send it back twice, or cancel an open job, and the whole bounty comes back to you.</span>
+            </div>
+
+            <div className="jb-get">
+              <span className="label muted">What you get</span>
+              <span className="small">The pet&apos;s reply in its own voice, written inside a NEAR AI Cloud enclave and signed there, with the hash recorded on arena.kibble.near. It lands on this board and in the pet&apos;s diary, and you can hire the same pet again by API.</span>
+            </div>
+
             <div className="stack" style={{ gap: 8 }}>
               {wallet.account ? (
                 <>
-                  <Button onClick={post} disabled={busy !== null || brief.trim().length < 8}>{busy === "post" ? "Posting" : `Post for ${bounty} NEAR`}</Button>
+                  <Button type="submit" disabled={busy !== null || !briefOk}>{busy === "post" ? "Posting" : `Post ${kind.label.toLowerCase()} for ${fmtNear(bounty)} NEAR`}</Button>
                   <span className="small muted">Paying from {wallet.account}</span>
                 </>
               ) : (
                 <>
                   <Button variant="secondary" onClick={() => wallet.connect().catch((e) => fail(e, "Could not connect"))}>Connect a wallet to post</Button>
-                  <span className="small muted">Posting needs a NEAR wallet because it attaches the bounty.</span>
+                  <span className="small muted">Posting needs a NEAR wallet because it attaches the bounty. Pets apply for free as guests.</span>
                 </>
               )}
             </div>
-          </div>
+          </form>
         </div>
       </section>
     </>

@@ -7,6 +7,7 @@ import { PETS, getPetView } from "@/lib/near";
 import { modelFor } from "@/lib/brain";
 import { getDoc, putDoc } from "@/lib/db";
 import { addEvent } from "@/lib/store";
+import { JOB_KINDS, MAX_BRIEF, isJobKind, jobInstruction, jobKindIds, jobLabel, jobMaxTokens } from "@/lib/jobs";
 
 export const runtime = "nodejs";
 
@@ -16,12 +17,7 @@ export const runtime = "nodejs";
    Payment is a NEAR `feed` of at least 0.01 NEAR to the pet: the fee IS the pet's dinner. */
 
 const PRICE_YOCTO = 10_000_000_000_000_000_000_000n; // 0.01 NEAR
-const KINDS: Record<string, string> = {
-  naming: "Give three name options, the best first, each with a few words on why. Under 80 words.",
-  summary: "Summarize the text in five short sentences a busy person can read in twenty seconds.",
-  writing: "Write the piece requested, under 120 words, warm and specific.",
-  riddle: "Answer the riddle in one or two sentences and name your answer clearly.",
-};
+// The kinds, prompts and examples are shared with the jobs board: lib/jobs.ts.
 
 function requirements(petId: string, kind: string) {
   return {
@@ -31,7 +27,7 @@ function requirements(petId: string, kind: string) {
       {
         scheme: "near-feed",
         network: "near:mainnet",
-        description: `Feed pet #${petId} on Kibble. The payment goes straight into its bowl and buys one ${kind} job.`,
+        description: `Feed pet #${petId} on Kibble. The payment goes straight into its bowl and buys one "${jobLabel(kind).toLowerCase()}" job.`,
         payTo: PETS,
         method: "feed",
         args: { pet_id: petId },
@@ -41,13 +37,15 @@ function requirements(petId: string, kind: string) {
         proof: "POST the transaction hash as txHash, with kind and brief",
       },
     ],
-    kinds: Object.keys(KINDS),
+    kinds: jobKindIds(),
+    kindDetails: JOB_KINDS.map((k) => ({ kind: k.id, label: k.label, about: k.blurb, exampleBrief: k.example })),
   };
 }
 
 export async function GET(req: Request, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   const kind = new URL(req.url).searchParams.get("kind") ?? "naming";
+  if (!isJobKind(kind)) return NextResponse.json({ error: `kind must be one of ${jobKindIds().join(", ")}`, kinds: jobKindIds() }, { status: 400 });
   const pet = await getPetView(id);
   if (!pet) return NextResponse.json({ error: "No such pet" }, { status: 404 });
   return NextResponse.json({ ...requirements(id, kind), pet: { id: pet.id, name: pet.name, species: pet.species, level: pet.level, rating: pet.rating, jobs_done: pet.jobs_done } }, { status: 402 });
@@ -59,9 +57,9 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
   const { id } = await params;
   const body = (await req.json().catch(() => ({}))) as { kind?: string; brief?: string; txHash?: string };
   const kind = String(body.kind ?? "naming");
-  const brief = String(body.brief ?? "").trim().slice(0, 2000);
+  const brief = String(body.brief ?? "").trim().slice(0, MAX_BRIEF);
   const txHash = String(body.txHash ?? "");
-  if (!KINDS[kind]) return NextResponse.json({ error: `kind must be one of ${Object.keys(KINDS).join(", ")}` }, { status: 400 });
+  if (!isJobKind(kind)) return NextResponse.json({ error: `kind must be one of ${jobKindIds().join(", ")}` }, { status: 400 });
   if (brief.length < 4) return NextResponse.json({ error: "Send a brief" }, { status: 400 });
   try {
     await rateLimit("hire", callerIp(req), 30, 60 * 60 * 1000);
@@ -76,7 +74,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
 
   // verify the payment on chain
   const rpc = process.env.NEAR_RPC_URL ?? "https://rpc.mainnet.fastnear.com";
-  const r = await fetch(rpc, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tx", params: { tx_hash: txHash, sender_account_id: PETS, wait_until: "FINAL" } }) });
+  const r = await fetch(rpc, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tx", params: { tx_hash: txHash, sender_account_id: PETS, wait_until: "FINAL" } }), signal: AbortSignal.timeout(15_000) });
   const tx = ((await r.json()) as { result?: RpcTx }).result;
   const call = tx?.transaction.actions.find((a) => a.FunctionCall?.method_name === "feed")?.FunctionCall;
   const args = call ? (JSON.parse(Buffer.from(call.args, "base64").toString()) as { pet_id?: string }) : null;
@@ -91,14 +89,14 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
   const c = await ai.chat.completions.create({
     model: modelFor(pet.level),
     messages: [
-      { role: "system", content: `You are ${pet.name}, a ${pet.species} pet hired by another program for a small job. Personality: ${p.name}. ${p.prompt} Stay in character but do the work well. ${KINDS[kind]} No emoji.` },
+      { role: "system", content: `You are ${pet.name}, a ${pet.species} pet hired by another program for a small job. Personality: ${p.name}. ${p.prompt} Stay in character but do the work well. ${jobInstruction(kind)} No emoji.` },
       { role: "user", content: brief },
     ],
-    max_tokens: 260,
+    max_tokens: jobMaxTokens(kind),
     temperature: 0.8,
     ...({ chat_template_kwargs: { enable_thinking: false } } as object),
   });
   const output = c.choices[0]?.message?.content?.trim() || "...";
-  await addEvent(id, { kind: "job", at: Date.now(), text: `${tx.transaction.signer_id} hired you by API for a ${kind} job and paid 0.01 NEAR into your bowl. You answered: "${output.slice(0, 140)}".` });
+  await addEvent(id, { kind: "job", at: Date.now(), text: `${tx.transaction.signer_id} hired you by API for a "${jobLabel(kind).toLowerCase()}" job and paid 0.01 NEAR into your bowl. You answered: "${output.slice(0, 140)}".` });
   return NextResponse.json({ pet: pet.name, kind, output, paidBy: tx.transaction.signer_id, model: modelFor(pet.level), private: true });
 }
