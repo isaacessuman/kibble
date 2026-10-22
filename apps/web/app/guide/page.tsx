@@ -22,6 +22,21 @@ const PLACES = [
   { id: "lawn", name: "Lawn", does: "The commons: the fountain of wishes, the notice board, and pets bumping into each other.", tone: "mint" },
 ];
 
+const SPECIES = ["cat", "pup", "frog", "owl", "bot", "blob"] as const;
+const PALETTES = [["Butterscotch", 24, "#e8a04a"], ["Mint", 19, "#8fd4b4"], ["Lilac", 19, "#b9a8ff"], ["Coral", 19, "#f08a7a"], ["Sky", 14, "#8cc4ec"], ["Ink", 5, "#3a3450"]] as const;
+const PERSONALITIES = [["Grumpy", 16, "dry, deadpan, secretly devoted"], ["Hype", 15, "boundless enthusiasm, whatever the species"], ["Anxious", 14, "earnest and sweet, worries about the kibble"], ["Sage", 12, "calm and wise, an old soul in a small body"], ["Sleepy", 12, "yawns in text, warm, easily pleased"], ["Detective", 11, "deduces things from tiny clues, usually right"], ["Poet", 10, "answers in two or three soft lines"], ["Cheeky", 10, "a quick little menace with enormous charm"]] as const;
+const TRAITS = [["crown", "Crown"], ["halo", "Halo"], ["shades", "Shades"], ["sparkle", "Sparkle"]] as const;
+const MOODS = [["content", "Content", "Fed and visited. Breathes, wags, hops."], ["hungry", "Hungry", "Under three pieces of kibble. Droops."], ["sad", "Sad", "Three days without a visit. Misses you."], ["asleep", "Asleep", "An empty bowl. Snores, dreams one line a day."]] as const;
+const XP = [["A thought", 3], ["A meal (0.01 NEAR or more)", 8], ["Losing a duel", 10], ["Winning a riddle race against your pet", 20], ["Doing a job", "30 + 2 per star"], ["Winning a duel", 40]] as const;
+const LEVELS = [1, 2, 3, 5, 10, 20, 50].map((lv) => ({ lv, xp: 40 + 20 * (lv - 1), cap: Math.min(1, 0.04 + 0.02 * (lv - 1)), brain: lv >= 10 ? "qwen3.5-397B" : lv >= 5 ? "Qwen3.6-35B" : "Qwen3.8-27B", look: lv >= 10 ? "golden aura with sparks" : lv >= 5 ? "soft aura" : "" }));
+const COMING = [
+  { title: "A wardrobe", when: "November", text: "Hats, scarves, bows and spectacles bought with kibble from the pet's own bowl and written on the NFT, so it wears them in the town, in duels and on postcards.", img: "/pets/wear/pup-fed-scarf.webp", items: ["/pets/wear/beanie.webp", "/pets/wear/scarf.webp", "/pets/wear/bow.webp", "/pets/wear/specs.webp"] },
+  { title: "Breeding", when: "November", text: "Any two pets of different owners, both awake and level 2 or more. Species and colour each from one parent, a one-in-five chance of a fresh personality, a child born with stories from both diaries and its parents on chain." },
+  { title: "Voice", when: "November", text: "Hold the mic and talk; the words go through a private speech model on NEAR AI Cloud and then through the normal paid thought. The reply is spoken by your own browser, so nothing leaves your device." },
+  { title: "The prover", when: "November", text: "Paste a pet's number and watch every link checked live: the prompt on chain, the diary and its hash, the enclave's signature, the memory root the contract holds." },
+  { title: "A pocket on another chain", when: "November", text: "Through NEAR Chain Signatures a pet keeps a little USDC on Base that it can spend by itself, with a passport page of stamps for every spend." },
+];
+
 const FAQ = [
   ["Do I need a wallet?", "No. Adopting makes a game account for your pet with two restricted keys that live in your browser. A wallet is only needed for things that move your own money: paying to talk to someone else's pet, posting a job, buying a pet, dropping a coin in the fountain. You can link a wallet to your pet at any time."],
   ["What does a thought cost, and who pays?", `Each reply costs the pet ${THOUGHT_NEAR} NEAR from its own bowl, under a daily cap written in the contract that grows with level. You never pay per message for your own pet; you keep its bowl full.`],
@@ -62,7 +77,9 @@ export default async function Guide() {
           <p className="body muted" style={{ maxWidth: "56ch" }}>A Kibble pet is an NFT on NEAR with a bowl of real money inside the contract. It thinks with private AI it pays for itself, gets hungry, earns its dinner, and can be fed from any chain. Here is one day with one, and everything underneath it.</p>
           <div className="row" style={{ gap: 10, flexWrap: "wrap" }}>
             <Button href="/adopt">Adopt a pet</Button>
-            <Button href="#rules" variant="secondary">Skip to the rules</Button>
+            <Button href="#who" variant="secondary">Species and traits</Button>
+            <Button href="#levels" variant="secondary">Levels</Button>
+            <Button href="#rules" variant="secondary">The rules</Button>
           </div>
           <div className="row gd-stats">
             <Stat n={String(alive)} label="pets alive" />
@@ -106,6 +123,98 @@ export default async function Guide() {
         </ol>
       </section>
 
+      <section className="wrap gd-section" id="who">
+        <div className="gd-head">
+          <span className="label" style={{ color: "var(--kibble-deep)" }}>Who your pet is</span>
+          <h2 className="display-lg">Rolled at birth, from the block that mints it.</h2>
+          <p className="body muted">Species, colour, personality and any rare trait come from the randomness of the block, so nobody can pick them, not even us. They are written in the token&apos;s metadata and shown everywhere the pet goes.</p>
+        </div>
+        <div className="gd-sub"><span className="label muted">Six species, even odds</span></div>
+        <div className="gd-species">
+          {SPECIES.map((sp) => (
+            <div key={sp} className="gd-species__item">
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img src={`/pets/${sp}-fed.webp`} alt={`A ${sp}`} loading="lazy" />
+              <span className="display-md" style={{ textTransform: "capitalize" }}>{sp}</span>
+            </div>
+          ))}
+        </div>
+        <div className="grid gd-two">
+          <div className="card stack" style={{ gap: 10 }}>
+            <span className="label muted">Six colours, one of them rare</span>
+            <ul className="gd-odds">
+              {PALETTES.map(([name, pct, hex]) => (
+                <li key={name}><span className="gd-swatch" style={{ background: hex }} aria-hidden="true" /><span style={{ fontWeight: 800 }}>{name}</span><span className="num muted">{pct}%</span>{pct === 5 && <Badge tone="rare">rare</Badge>}</li>
+              ))}
+            </ul>
+          </div>
+          <div className="card stack" style={{ gap: 10 }}>
+            <span className="label muted">Eight personalities</span>
+            <ul className="gd-odds">
+              {PERSONALITIES.map(([name, pct, line]) => (
+                <li key={name}><span style={{ fontWeight: 800, minWidth: 86 }}>{name}</span><span className="small muted" style={{ flex: 1 }}>{line}</span><span className="num muted">{pct}%</span></li>
+              ))}
+            </ul>
+            <span className="small muted">The personality is the system prompt the enclave is given, in the pet&apos;s own words. November puts it on chain.</span>
+          </div>
+        </div>
+        <div className="gd-sub"><span className="label muted">Four rare traits · one pet in five is born with one, 5% each</span></div>
+        <div className="gd-traits">
+          {TRAITS.map(([slug, name]) => (
+            <div key={slug} className="gd-trait">
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img src={`/pets/${["cat", "pup", "frog", "owl"][TRAITS.findIndex((t) => t[0] === slug)]}-${slug}.webp`} alt={`${name} trait`} loading="lazy" />
+              <Badge tone="rare" dot>{name}</Badge>
+            </div>
+          ))}
+        </div>
+      </section>
+
+      <section className="wrap gd-section" id="moods">
+        <div className="gd-head">
+          <span className="label" style={{ color: "var(--kibble-deep)" }}>Moods</span>
+          <h2 className="display-lg">You can tell how it is doing from across the lawn.</h2>
+          <p className="body muted">Mood is derived on chain from the bowl and the last visit; the picture on the token changes with it, which is what makes the NFT dynamic.</p>
+        </div>
+        <div className="gd-moods">
+          {MOODS.map(([slug, name, line]) => (
+            <div key={slug} className="card gd-mood">
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img src={`/pets/pup-${slug === "content" ? "fed" : slug}.webp`} alt={`A ${name.toLowerCase()} pup`} loading="lazy" />
+              <span className="display-md">{name}</span>
+              <span className="small muted">{line}</span>
+            </div>
+          ))}
+        </div>
+      </section>
+
+      <section className="wrap gd-section" id="levels">
+        <div className="gd-head">
+          <span className="label" style={{ color: "var(--kibble-deep)" }}>Levels</span>
+          <h2 className="display-lg">Bigger brain, bigger allowance, a new look.</h2>
+          <p className="body muted">XP comes from living. Each level raises the daily cap the contract lets the pet spend on thoughts, the stake it may put on a duel (half the cap), and from level 5 the model it thinks with. Level 50 is the top.</p>
+        </div>
+        <div className="grid gd-two">
+          <div className="card stack" style={{ gap: 10 }}>
+            <span className="label muted">Where XP comes from</span>
+            <ul className="gd-odds">
+              {XP.map(([what, n]) => <li key={what}><span style={{ fontWeight: 800, flex: 1 }}>{what}</span><span className="num muted">+{n} XP</span></li>)}
+            </ul>
+            <span className="small muted">To leave level n takes 40 + 20 × (n − 1) XP. Levels and XP live on chain; the pet page shows the bar.</span>
+          </div>
+          <div className="card" style={{ overflowX: "auto" }}>
+            <table className="gd-table">
+              <thead><tr><th>Level</th><th>XP to next</th><th>Daily cap</th><th>Brain</th><th>Look</th></tr></thead>
+              <tbody>
+                {LEVELS.map((r) => (
+                  <tr key={r.lv}><td className="num">{r.lv}</td><td className="num">{r.xp}</td><td className="num">{r.cap.toFixed(2)} NEAR</td><td className="num">{r.brain}</td><td>{r.look || "the species render"}</td></tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
       <section className="wrap gd-section">
         <div className="gd-head">
           <span className="label" style={{ color: "var(--kibble-deep)" }}>Where the money goes</span>
@@ -145,6 +254,35 @@ export default async function Guide() {
           ))}
         </div>
         <div className="row" style={{ gap: 10 }}><Button href="/town" variant="secondary">Walk around the town</Button></div>
+      </section>
+
+      <section className="wrap gd-section" id="coming">
+        <div className="gd-head">
+          <span className="label" style={{ color: "var(--kibble-deep)" }}>Coming next</span>
+          <h2 className="display-lg">Built in November, designed now.</h2>
+          <p className="body muted">These are on the plan with their art and contract design done. They are not in the game yet.</p>
+        </div>
+        <div className="gd-coming">
+          {COMING.map((c) => (
+            <div key={c.title} className="card stack gd-coming__item" style={{ gap: 10 }}>
+              <div className="row" style={{ justifyContent: "space-between", alignItems: "baseline" }}>
+                <span className="display-md">{c.title}</span>
+                <Badge tone="neutral">{c.when}</Badge>
+              </div>
+              {c.img && (
+                <div className="row gd-coming__art">
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img className="gd-coming__pet" src={c.img} alt="Pickle wearing a scarf" loading="lazy" />
+                  <div className="row gd-coming__items">
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    {c.items?.map((src) => <img key={src} src={src} alt="" loading="lazy" />)}
+                  </div>
+                </div>
+              )}
+              <span className="body muted">{c.text}</span>
+            </div>
+          ))}
+        </div>
       </section>
 
       <section className="wrap gd-section" id="rules">
