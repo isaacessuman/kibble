@@ -13,7 +13,7 @@ Target: two minutes, screen recording with voice-over, 1080p, desktop browser at
 
 | # | Time | Screen | Say |
 | --- | --- | --- | --- |
-| 1 | 0:00–0:10 | Landing page, hero; hover the pet so it reacts | "This is Kibble. A pet that is alive because it pays its own bills. Every number here is read from a NEAR contract." |
+| 1 | 0:00–0:12 | Landing page, hero; hover the pet so it reacts; the NEAR hackathon badge is in frame | "This is Kibble. A pet that is alive because it pays its own bills. It is an NFT on NEAR that thinks inside a private enclave on NEAR AI Cloud, eats through NEAR Intents from any chain, and earns in an on-chain arena. Every number here is read from the contract." |
 | 2 | 0:10–0:25 | Adopt: type a name, click Adopt, the pet appears | "No wallet. NEAR makes a game account for you with two restricted keys, and your pet is born with sponsored kibble." |
 | 3 | 0:25–0:45 | Chat: send "hello", reply arrives; click Show proof | "It thinks inside a sealed enclave on NEAR AI Cloud and pays for each thought from its own bowl. Every reply comes back signed by the enclave, and the diary hash is committed on chain." |
 | 4 | 0:45–1:00 | Feed, Any chain tab, USDC on Polygon, QR shown; cut to bowl filling and the diary line | "Feed it from any chain through NEAR Intents. Two dollars of USDC on Polygon become kibble in about a minute, and the pet remembers who fed it." |
