@@ -36,7 +36,7 @@ export default async function Leaderboard({ searchParams }: { searchParams: Prom
             {second ? <Pod place="2nd" p={second} stat={kind.stat(second)} /> : <div />}
             <div className="card stack" style={{ alignItems: "center", textAlign: "center", gap: 10, padding: 20 }}>
               <Badge tone="rare">1st · {kind.stat(first)}</Badge>
-              <div style={{ borderRadius: "var(--radius-md)", boxShadow: "0 0 0 6px var(--gold)" }}><PetSprite src={renderFor(first)} species={first.species} mood={first.mood} name={first.name} size="min(220px, 100%)" /></div>
+              <div style={{ borderRadius: "var(--radius-md)", boxShadow: "0 0 0 6px var(--gold-fill)" }}><PetSprite src={renderFor(first)} species={first.species} mood={first.mood} name={first.name} size="min(220px, 100%)" /></div>
               <span className="display-lg">{first.name}</span>
               <KibbleBar filled={first.kibble} amount={money(first.balanceUsd)} name={first.name} />
               <span className="small muted">Level {first.level} · fed {first.fedBy} times</span>

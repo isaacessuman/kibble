@@ -179,7 +179,7 @@ function Fighter({ pet, answer, won, draw, stake }: { pet: DuelTranscript["pets"
   const lite = { species: pet.species, mood: pet.mood, trait: pet.rare_trait === "none" ? null : pet.rare_trait } as const;
   return (
     <div className="stack" style={{ alignItems: "center", textAlign: "center", gap: 12 }}>
-      <div style={{ borderRadius: "var(--radius-md)", boxShadow: won ? "0 0 0 6px var(--gold)" : undefined }}>
+      <div style={{ borderRadius: "var(--radius-md)", boxShadow: won ? "0 0 0 6px var(--gold-fill)" : undefined }}>
         <PetSprite src={renderFor(lite)} species={pet.species} name={pet.name} size="min(260px, 100%)" />
       </div>
       <span className="display-md">{pet.name}</span>

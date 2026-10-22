@@ -53,7 +53,7 @@ export async function ownerSession(petId: string, signed: { accountId: string; p
     // near-kit's chain check may only accept full-access keys; a guest's restricted key is still proof of the account
     const key = await near().getAccessKey(signed.accountId, signed.publicKey).catch(() => null);
     const sigOk = key ? await verifyNep413Signature(signed, { message: chatMessage(petId), recipient: CHAT_RECIPIENT, nonce }).catch(() => false) : false;
-    if (!sigOk) throw new Error("The signature did not check out");
+    if (!sigOk) throw new Error("That signature did not match the account that owns this pet. Try signing in again.");
   }
   const owns = (await near().view(PETS, "is_owner", { pet_id: petId, account_id: signed.accountId })) as boolean;
   if (!owns) throw new Error(`${signed.accountId} does not own this pet`);
@@ -70,7 +70,7 @@ export async function paidSession(petId: string, txHash: string): Promise<{ toke
   const r = await fetch(rpc, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tx", params: { tx_hash: txHash, sender_account_id: PETS, wait_until: "FINAL" } }) });
   const j = (await r.json()) as { result?: RpcTx; error?: unknown };
   const tx = j.result;
-  if (!tx) throw new Error("Transaction not found yet; try again in a moment");
+  if (!tx) throw new Error("That transaction is not final yet. Wait a few seconds and try again.");
   if (tx.transaction.receiver_id !== PETS) throw new Error("That transaction did not feed a pet");
   if (!("SuccessValue" in tx.status)) throw new Error("That transaction did not succeed");
   const call = tx.transaction.actions.find((a) => a.FunctionCall?.method_name === "feed")?.FunctionCall;

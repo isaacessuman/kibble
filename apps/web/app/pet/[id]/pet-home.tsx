@@ -159,7 +159,7 @@ export function PetHome({ pet: initial, history = [], lastReceipt = null, others
               {levelUp && (
                 <div className="kb-levelup" aria-live="polite">
                   {Array.from({ length: 18 }).map((_, i) => (
-                    <span key={i} className="kb-levelup__bit" style={{ left: "50%", top: "50%", background: ["var(--kibble)", "var(--mint)", "var(--lilac)", "var(--gold)"][i % 4], "--dx": `${Math.cos((i / 18) * Math.PI * 2) * (90 + (i % 3) * 40)}px`, "--dy": `${Math.sin((i / 18) * Math.PI * 2) * (70 + (i % 4) * 30) - 40}px` } as React.CSSProperties} />
+                    <span key={i} className="kb-levelup__bit" style={{ left: "50%", top: "50%", background: ["var(--kibble)", "var(--mint-fill)", "var(--lilac)", "var(--gold-fill)"][i % 4], "--dx": `${Math.cos((i / 18) * Math.PI * 2) * (90 + (i % 3) * 40)}px`, "--dy": `${Math.sin((i / 18) * Math.PI * 2) * (70 + (i % 4) * 30) - 40}px` } as React.CSSProperties} />
                   ))}
                   <div className="kb-levelup__card">
                     <span className="label" style={{ color: "var(--gold)" }}>Level up</span>
@@ -179,8 +179,8 @@ export function PetHome({ pet: initial, history = [], lastReceipt = null, others
                 <span><strong>Level {level}</strong> · {tier.name}</span>
                 <span className="muted">{xp.xp} / {xp.next} XP</span>
               </div>
-              <div aria-label={`${xp.xp} of ${xp.next} XP to the next level`} style={{ height: 8, borderRadius: 999, background: "var(--cream-200)", overflow: "hidden" }}>
-                <div style={{ width: `${Math.min(100, (100 * xp.xp) / Math.max(1, xp.next))}%`, height: "100%", background: level >= 10 ? "var(--gold)" : level >= 5 ? "var(--lilac)" : "var(--kibble)", transition: "width .6s ease" }} />
+              <div role="progressbar" aria-label="XP to the next level" aria-valuemin={0} aria-valuemax={xp.next} aria-valuenow={xp.xp} style={{ height: 8, borderRadius: 999, background: "var(--cream-200)", overflow: "hidden" }}>
+                <div style={{ width: `${Math.min(100, (100 * xp.xp) / Math.max(1, xp.next))}%`, height: "100%", background: level >= 10 ? "var(--gold-fill)" : level >= 5 ? "var(--lilac)" : "var(--kibble)", transition: "width .6s ease" }} />
               </div>
               <span className="small muted">Thinks with {tier.model} ({tier.note}). May spend {dailyCapNear(level).toFixed(2)} NEAR a day. XP from thoughts, meals, duels and jobs.</span>
             </div>

@@ -20,7 +20,7 @@
 .kb-bar__pieces{display:flex;gap:var(--space-1)}
 .kb-bar__piece{width:22px;height:12px;border-radius:var(--radius-pill);background:var(--cream-200);transition:background .2s ease-out,transform .2s ease-out}
 .kb-bar__piece--on{background:var(--kibble)}
-.kb-bar--hungry .kb-bar__piece--on{background:var(--coral)}
+.kb-bar--hungry .kb-bar__piece--on{background:var(--coral-fill)}
 .kb-bar--asleep .kb-bar__piece{background:var(--cream-200)}
 .kb-bar__amount{font-family:var(--font-mono);font-size:15px;font-variant-numeric:tabular-nums;color:var(--ink-soft)}
 .kb-bar--lg .kb-bar__piece{width:34px;height:18px}
@@ -77,7 +77,7 @@
 .kb-nav__wallet{display:inline-flex;align-items:center;gap:8px;font:inherit;font-weight:700;font-size:14px;color:var(--ink);background:var(--cream-000);border:2px solid var(--cream-200);border-radius:var(--radius-pill);padding:7px 14px;cursor:pointer;text-decoration:none;max-width:220px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .kb-nav__wallet:hover{border-color:var(--kibble)}
 .kb-nav__wallet--on{border-color:var(--mint);background:var(--mint-soft, var(--cream-100))}
-.kb-nav__dot{width:8px;height:8px;border-radius:50%;background:var(--mint);flex:none}
+.kb-nav__dot{width:8px;height:8px;border-radius:50%;background:var(--mint-fill);flex:none}
 
 /* Strip (status) */
 .kb-strip{display:flex;align-items:center;gap:var(--space-3);padding:10px 14px;border-radius:var(--radius-sm);font-size:14px;font-weight:700}
@@ -126,7 +126,7 @@
 .kb-beat__n{width:22px;height:22px;border-radius:50%;background:var(--cream-200);display:grid;place-items:center;font-size:12px}
 .kb-beat[data-on="true"] .kb-beat__n{background:var(--kibble)}
 .kb-fighter{display:flex;flex-direction:column;align-items:center;gap:10px;text-align:center;transition:opacity .4s,filter .4s}
-.kb-fighter--winner .kb-sprite__img{box-shadow:0 0 0 6px var(--gold),0 18px 40px rgba(217,154,12,.25)}
+.kb-fighter--winner .kb-sprite__img{box-shadow:0 0 0 6px var(--gold-fill),0 18px 40px rgba(217,154,12,.25)}
 .kb-fighter--loser{opacity:.82;filter:saturate(.85)}
 .kb-fighter__bubble{background:var(--cream-000);border-radius:var(--radius-md);padding:14px 18px;font-size:15px;line-height:1.45;box-shadow:var(--shadow-card);min-height:64px;width:100%;box-sizing:border-box;text-align:left}
 .kb-fighter__cursor{display:inline-block;width:8px;height:16px;background:var(--ink);margin-left:2px;vertical-align:text-bottom;animation:kb-blink 1s steps(2) infinite}
@@ -186,3 +186,9 @@
 .kb-nav__links{flex-wrap:wrap;gap:4px}
 .kb-nav__link{white-space:nowrap;padding:8px 10px}
 @media (max-width:720px){.kb-nav__links{order:3;width:100%;margin-left:0}}
+
+/* reduced motion: pets hold still, state shows by colour and pose instead */
+@media (prefers-reduced-motion: reduce){
+  .kb-sprite__img,.kb-sprite__shadow,.kb-sprite__aura,.kb-sprite__spark,.kb-sprite__zz,.kb-lawn__pet,.kb-pot,.kb-levelup__bit,.kb-levelup__card,.kb-stage__riddle,.kb-stage__verdict,.kb-fighter__cursor,.kb-thinking span{animation:none!important;transition:none!important}
+  .kb-sprite__img{transform:none!important}
+}

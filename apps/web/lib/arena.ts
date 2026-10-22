@@ -104,7 +104,7 @@ export async function runDuel(duelId: number): Promise<DuelTranscript> {
   if (!duel) throw new Error("No such duel");
   if (duel.status !== "accepted") throw new Error(`Duel is ${duel.status}, not accepted`);
   const [a, b] = await Promise.all([getPetView(duel.pet_a), getPetView(duel.pet_b)]);
-  if (!a || !b) throw new Error("A pet in this duel no longer exists");
+  if (!a || !b) throw new Error("One of the pets in this duel has been retired, so it cannot run.");
 
   const level = Math.round((a.level + b.level) / 2);
   const pool = riddles.riddles.filter((r) => r.difficulty === (level >= 10 ? 3 : level >= 4 ? 2 : 1));
@@ -188,7 +188,7 @@ export async function deliverJob(jobId: number): Promise<JobText> {
   if (!job) throw new Error("No such job");
   if (job.status !== "assigned" || !job.assigned) throw new Error(`Job is ${job.status}, not assigned`);
   const brief = await readBrief(job.brief_hash);
-  if (!brief) throw new Error("The brief for this job is not on this server");
+  if (!brief) throw new Error("This job's brief is missing on this server. Ask the poster to post it again.");
   const pet = await getPetView(job.assigned);
   if (!pet) throw new Error("The assigned pet no longer exists");
   const p = personalities.personalities.find((x) => x.id === pet.personality_id) ?? personalities.personalities[0];

@@ -39,7 +39,7 @@ export async function adoptAsGuest(opts: { nick: string; name: string; petsKey: 
   if (await near().accountExists(accountId)) throw new Error("That nickname is taken");
 
   const minted = (await near().view(PETS, "nft_total_supply", {})) as string;
-  if (Number(minted) >= MAX_SPONSORED) throw new Error("Sponsored adoptions are paused for now");
+  if (Number(minted) >= MAX_SPONSORED) throw new Error("All the free hackathon pets have been adopted. Wallet adoption is coming; for now, ask for an invite.");
 
   // 1. The account, paid by players.kibble.near, with two restricted keys and no full key.
   const create = await signer()

@@ -3,12 +3,12 @@
 :root, [data-theme="light"] {
   --cream-000: #fbf7ef; --cream-100: #f3ebdb; --cream-200: #e6dac3;
   --ink: #1f1a2e; --ink-soft: #5b5470;
-  --kibble: #ff7a1a; --kibble-deep: #c4500a; --on-kibble: #1f1a2e;
-  --mint: #1f9f73; --mint-soft: #d9f3e7;
+  --kibble: #ff7a1a; --kibble-deep: #9c3f00; --on-kibble: #1f1a2e;
+  --mint: #156f50; --mint-fill: #1f9f73; --mint-soft: #d9f3e7;
   --lilac: #6b4fd8; --lilac-soft: #ebe5fb;
-  --gold: #d99a0c; --gold-soft: #fbefcf;
-  --coral: #d4433f; --coral-soft: #fbe1df;
-  --sky: #2b7fc4; --sky-soft: #dcedfa;
+  --gold: #7f5600; --gold-fill: #d99a0c; --gold-soft: #fbefcf;
+  --coral: #b22d29; --coral-fill: #d4433f; --coral-soft: #fbe1df;
+  --sky: #1f6aa8; --sky-soft: #dcedfa;
   --focus: #1f1a2e;
   --near-black: #000000; --near-blue: #0091fd; --near-sky: #83dcff; --near-off-white: #eeeeeb;
   --shadow-card: 0 1px 2px rgba(31,26,46,0.06), 0 8px 24px rgba(31,26,46,0.08);
@@ -18,10 +18,10 @@
   --cream-000: #16131f; --cream-100: #221d2e; --cream-200: #332c44;
   --ink: #f5efe4; --ink-soft: #b5abc6;
   --kibble: #ff8a3a; --kibble-deep: #ffb27a; --on-kibble: #1f1a2e;
-  --mint: #3dd39f; --mint-soft: #1d3a30;
+  --mint: #3dd39f; --mint-fill: #3dd39f; --mint-soft: #1d3a30;
   --lilac: #b39cf7; --lilac-soft: #2b2345;
-  --gold: #f5c04a; --gold-soft: #3d3118;
-  --coral: #f07a76; --coral-soft: #43232a;
+  --gold: #f5c04a; --gold-fill: #f5c04a; --gold-soft: #3d3118;
+  --coral: #f07a76; --coral-fill: #f07a76; --coral-soft: #43232a;
   --sky: #79bdf2; --sky-soft: #1d3346;
   --focus: #f5efe4;
   --near-black: #000000; --near-blue: #0091fd; --near-sky: #83dcff; --near-off-white: #eeeeeb;
@@ -33,10 +33,10 @@
   --cream-000: #16131f; --cream-100: #221d2e; --cream-200: #332c44;
   --ink: #f5efe4; --ink-soft: #b5abc6;
   --kibble: #ff8a3a; --kibble-deep: #ffb27a; --on-kibble: #1f1a2e;
-  --mint: #3dd39f; --mint-soft: #1d3a30;
+  --mint: #3dd39f; --mint-fill: #3dd39f; --mint-soft: #1d3a30;
   --lilac: #b39cf7; --lilac-soft: #2b2345;
-  --gold: #f5c04a; --gold-soft: #3d3118;
-  --coral: #f07a76; --coral-soft: #43232a;
+  --gold: #f5c04a; --gold-fill: #f5c04a; --gold-soft: #3d3118;
+  --coral: #f07a76; --coral-fill: #f07a76; --coral-soft: #43232a;
   --sky: #79bdf2; --sky-soft: #1d3346;
   --focus: #f5efe4;
   --near-black: #000000; --near-blue: #0091fd; --near-sky: #83dcff; --near-off-white: #eeeeeb;
