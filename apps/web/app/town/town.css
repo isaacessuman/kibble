@@ -19,3 +19,13 @@
 .kb-town__meet{position:absolute;transform:translate(-50%,-50%);z-index:999;width:16px;height:16px;border-radius:50%;background:var(--kibble);opacity:.0;animation:kb-meet .9s ease-out both;pointer-events:none}
 @keyframes kb-meet{0%{opacity:.6;transform:translate(-50%,-50%) scale(.4)}100%{opacity:0;transform:translate(-50%,-50%) scale(3)}}
 @media (prefers-reduced-motion: reduce){.kb-town__lamp{animation:none}.kb-town__bubble{animation:none}.kb-town__meet{display:none}.kb-town__sky,.kb-town__dusk{transition:none}}
+
+/* the fountain, the crowd, the pot, the newcomers */
+.kb-town__ripple{position:absolute;transform:translate(-50%,-50%);width:40px;height:40px;border-radius:50%;border:3px solid var(--sky);opacity:0;animation:kb-ripple 1.4s ease-out infinite;pointer-events:none;z-index:998}
+@keyframes kb-ripple{0%{opacity:.8;transform:translate(-50%,-50%) scale(.4)}100%{opacity:0;transform:translate(-50%,-50%) scale(3)}}
+.kb-town__bubble--crowd{background:var(--cream-100);font-size:12px;max-width:160px;animation-duration:.2s}
+.kb-town__pot{position:absolute;left:50%;top:-14px;transform:translateX(-50%);background:var(--gold-fill,var(--gold));color:var(--ink);border-radius:999px;padding:4px 10px;font-family:var(--font-mono,ui-monospace);font-size:13px;font-weight:800;white-space:nowrap;animation:kb-pot 1.6s ease-out both;box-shadow:var(--shadow-card);z-index:1001}
+@keyframes kb-pot{0%{opacity:0;transform:translate(-50%,10px) scale(.7)}30%{opacity:1;transform:translate(-50%,-10px) scale(1.1)}100%{opacity:1;transform:translate(-50%,-26px) scale(1)}}
+.kb-town__new{margin-left:6px;background:var(--mint-fill,var(--mint));color:var(--cream-000);border-radius:999px;padding:1px 7px;font-size:10px;letter-spacing:.04em;text-transform:uppercase}
+.kb-town__fountain{background:var(--sky-soft,var(--cream-100));border-radius:14px;padding:10px 12px}
+@media (prefers-reduced-motion: reduce){.kb-town__ripple{animation:none;opacity:.6}.kb-town__pot{animation:none}}

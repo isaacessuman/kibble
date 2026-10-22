@@ -6,6 +6,9 @@ import { Badge, Button, KibbleBar, PetSprite, chirp } from "@/components/kibble"
 import { money, renderFor, type Pet } from "@/lib/pets";
 import { loadSession } from "@/lib/session";
 import { cachedToken, guestOwnerToken, walletOwnerToken } from "@/lib/chat-auth";
+import { PETS } from "@/lib/guest-sign";
+import { nearToYocto } from "@/lib/wallet";
+import type { Board } from "../api/town/board/route";
 import { useWallet } from "@/lib/wallet";
 import { FeedSheet } from "../pet/[id]/feed-sheet";
 
@@ -115,6 +118,10 @@ function skyFor(d: Date) {
 /* Lantern spots traced over the painting; they glow at night. */
 const LAMPS: XY[] = [{ x: 300, y: 300 }, { x: 560, y: 235 }, { x: 775, y: 225 }, { x: 1000, y: 335 }, { x: 905, y: 405 }, { x: 710, y: 555 }, { x: 430, y: 560 }, { x: 318, y: 500 }];
 const MEET_RADIUS = 62;
+const FOUNTAIN: XY = { x: 673, y: 405 };
+const GATE: XY = { x: 330, y: 660 };
+const ARENA_SIDE = ["arena", "arenaBend", "rtr", "rt"];
+const CROWD_LINES = ["Go on, answer it!", "I knew that one.", "Is it the one about keys again?", "Judge never blinks.", "Riddle me this.", "My money is on the small one.", "Think, think, think."];
 type Meeting = { a: string; b: string; x: number; y: number; where: string; lines: Array<{ pet: string; name: string; text: string }> | null; note?: string };
 
 // ------------------------------------------------------------------ the component
@@ -146,6 +153,63 @@ export function TownClient({ pets }: { pets: Pet[] }) {
   }, []);
   const skyRef = useRef(sky);
   skyRef.current = sky;
+  const [board, setBoard] = useState<Board | null>(null);
+  const boardRef = useRef<Board | null>(null);
+  boardRef.current = board;
+  const [wish, setWish] = useState<{ pet: string; text: string } | null>(null);
+  const [wishing, setWishing] = useState<string | null>(null);
+  const [pot, setPot] = useState<{ winner: string; loser: string | null; pot: string } | null>(null);
+  const shownDuel = useRef<number | null>(null);
+  const [crowdLine, setCrowdLine] = useState<{ pet: string; text: string } | null>(null);
+  const known = useRef<Set<string> | null>(null);
+  const [newcomers, setNewcomers] = useState<Set<string>>(new Set());
+
+  // the notice board: read from the contracts every half minute
+  useEffect(() => {
+    let alive = true;
+    const read = async () => {
+      try {
+        const b = (await fetch("/api/town/board", { cache: "no-store" }).then((r) => r.json())) as Board;
+        if (!alive) return;
+        setBoard(b);
+        if (b.total > pets.length) router.refresh();
+        if (b.settled && b.settled.winner && Date.now() - b.settled.at < 3 * 60_000 && shownDuel.current !== b.settled.duelId) {
+          shownDuel.current = b.settled.duelId;
+          setPot({ winner: b.settled.winner, loser: b.settled.loser, pot: b.settled.pot });
+          const loser = b.settled.loser ? bodies.current.get(b.settled.loser) : null;
+          if (loser && !mineRef.current.has(loser.id)) { const r = routeTo(loser, NODES.diner, "diner"); const first = r.shift(); if (first) { loser.tx = first.x; loser.ty = first.y; loser.route = r; } }
+          setTimeout(() => setPot(null), 8000);
+        } else if (b.settled) shownDuel.current = shownDuel.current ?? b.settled.duelId;
+      } catch { /* the board is decoration; the map works without it */ }
+    };
+    read();
+    const t = setInterval(read, 30_000);
+    return () => { alive = false; clearInterval(t); };
+  }, [pets.length, router]);
+
+  // newcomers: pets that appeared after the first load walk in through the shelter gate
+  useEffect(() => {
+    if (!known.current) { known.current = new Set(pets.map((p) => p.id)); return; }
+    const fresh = pets.filter((p) => !known.current!.has(p.id));
+    if (!fresh.length) return;
+    fresh.forEach((p) => { known.current!.add(p.id); const b = bodies.current.get(p.id); if (b) { b.x = GATE.x; b.y = GATE.y; const r = routeTo(b, NODES.lawn, "lawn"); const first = r.shift(); if (first) { b.tx = first.x; b.ty = first.y; b.route = r; } } });
+    setNewcomers((n) => new Set([...n, ...fresh.map((p) => p.id)]));
+    setTimeout(() => setNewcomers((n) => { const c = new Set(n); fresh.forEach((p) => c.delete(p.id)); return c; }), 120_000);
+  }, [pets]);
+
+  // the crowd by the arena has opinions while a duel is on
+  useEffect(() => {
+    if (!board?.duels.length) { setCrowdLine(null); return; }
+    const say = () => {
+      const near = pets.filter((p) => { const b = bodies.current.get(p.id); return b && p.mood !== "asleep" && !mineIds.has(p.id) && Math.hypot(b.x - NODES.arena.x, b.y - NODES.arena.y) < 220; });
+      if (!near.length) return setCrowdLine(null);
+      const p = near[Math.floor(Math.random() * near.length)];
+      setCrowdLine({ pet: p.id, text: CROWD_LINES[Math.floor(Math.random() * CROWD_LINES.length)] });
+    };
+    say();
+    const t = setInterval(say, 7000);
+    return () => clearInterval(t);
+  }, [board?.duels.length, pets, mineIds]);
   const [scale, setScale] = useState(1);
   const [, tick] = useState(0);
 
@@ -192,6 +256,36 @@ export function TownClient({ pets }: { pets: Pet[] }) {
     }
     setTimeout(() => setMeeting((cur) => (cur && cur.a === a.id && cur.b === b.id ? null : cur)), 14000);
   }, [byId]);
+
+  /** Drop 0.01 NEAR into the bowl of the pet that has been asleep longest, then your pet makes a wish. */
+  const dropCoin = useCallback(async (petId: string) => {
+    const target = boardRef.current?.fountain;
+    if (!target) return;
+    setWishing("Paying the coin…");
+    try {
+      // a coin is a deposit, and function-call keys cannot carry one, so the connected wallet pays it
+      let hash = "";
+      if (walletRef.current.account) {
+        const out = (await walletRef.current.call(PETS, "feed", { pet_id: target.id }, nearToYocto(0.01), "30000000000000")) as { transaction?: { hash?: string }; transaction_outcome?: { id?: string } } | undefined;
+        hash = out?.transaction?.hash ?? out?.transaction_outcome?.id ?? "";
+      } else throw new Error("Connect a wallet to pay the coin: guest keys cannot carry NEAR. The wish still comes from your pet.");
+      if (!hash) throw new Error("The coin went in but the transaction hash did not come back; refresh and check the diary");
+      setWishing("Making a wish in the enclave…");
+      let token = cachedToken(petId)?.token ?? (await guestOwnerToken(petId));
+      if (!token && walletRef.current.account) token = await walletOwnerToken(petId, walletRef.current.signMessage);
+      const r = await fetch("/api/town/wish", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ token, petId, txHash: hash }) });
+      const d = (await r.json()) as { text?: string; error?: string };
+      if (!r.ok) throw new Error(d.error ?? "No wish came out");
+      setWish({ pet: petId, text: d.text ?? "" });
+      setWishing(null);
+      setTimeout(() => setWish(null), 14000);
+      router.refresh();
+    } catch (e) {
+      setWishing(null);
+      setWish({ pet: petId, text: e instanceof Error ? e.message : "The coin missed the water." });
+      setTimeout(() => setWish(null), 8000);
+    }
+  }, [byId, router]);
 
   const pick = (id: string) => { userPicked.current = true; setPicked(id); setArrived(null); sceneRef.current?.focus({ preventScroll: true }); };
 
@@ -257,7 +351,8 @@ export function TownClient({ pets }: { pets: Pet[] }) {
             // at night everyone drifts to the lawn and settles; at dawn the hungry queue at the diner
             const nightNow = skyRef.current.night > 0.6;
             if (nightNow && placeAt(b.x, b.y)?.id === "lawn") { b.idle = 30 + Math.random() * 30; continue; }
-            const among = nightNow ? ["lawn", "rt", "rb"] : pet.mood === "hungry" ? DINER_SIDE : RING;
+            const duelOn = (boardRef.current?.duels.length ?? 0) > 0;
+            const among = nightNow ? ["lawn", "rt", "rb"] : duelOn && pet.mood !== "hungry" ? ARENA_SIDE : pet.mood === "hungry" ? DINER_SIDE : RING;
             const at = nearestNode(b, among), options = (NEXT[at] ?? []).filter((n) => among.includes(n));
             const to = NODES[options.length ? options[Math.floor(Math.random() * options.length)] : among[Math.floor(Math.random() * among.length)]];
             b.route = []; b.tx = to.x + Math.random() * 36 - 18; b.ty = to.y + Math.random() * 24 - 12;
@@ -398,10 +493,14 @@ export function TownClient({ pets }: { pets: Pet[] }) {
                     onPointerDown={(e) => e.stopPropagation()}
                   >
                     <PetSprite src={renderFor(pet)} species={pet.species} mood={pet.mood} name={pet.name} level={pet.level} size={SPRITE} onClick={() => pick(pet.id)} />
-                    <span className="kb-town__tag"><span className="kb-lawn__dot" style={{ background: `var(--${tone(pet)})` }} />{pet.name}{isMine && <span className="muted" style={{ marginLeft: 4 }}>· yours</span>}</span>
+                    <span className="kb-town__tag"><span className="kb-lawn__dot" style={{ background: `var(--${tone(pet)})` }} />{pet.name}{isMine && <span className="muted" style={{ marginLeft: 4 }}>· yours</span>}{newcomers.has(pet.id) && <span className="kb-town__new">just adopted</span>}</span>
+                    {pot?.winner === pet.id && <span className="kb-town__pot" aria-live="polite">+{money(Number(BigInt(pot.pot) / 10n ** 18n) / 1e6 * (Number(document.documentElement.dataset.nearUsd) || 0))} pot</span>}
                   </div>
                 );
               })}
+              {wish && (() => { const b = bodies.current.get(wish.pet); return b ? <span className="kb-town__bubble kb-town__bubble--mine" style={{ left: b.x, top: b.y - SPRITE * 0.95 }}>{wish.text}</span> : null; })()}
+              {wishing && <span className="kb-town__ripple" aria-hidden="true" style={{ left: FOUNTAIN.x, top: FOUNTAIN.y }} />}
+              {crowdLine && !meeting && (() => { const b = bodies.current.get(crowdLine.pet); return b ? <span className="kb-town__bubble kb-town__bubble--crowd" style={{ left: b.x, top: b.y - SPRITE * 0.95 }}>{crowdLine.text}</span> : null; })()}
               {meeting && (
                 <>
                   <span className="kb-town__meet" aria-hidden="true" style={{ left: meeting.x, top: meeting.y }} />
@@ -456,6 +555,33 @@ export function TownClient({ pets }: { pets: Pet[] }) {
                     {here(curPlace).map((q) => <button key={q.id} type="button" className={`chip ${picked === q.id ? "chip--on" : ""}`} onClick={() => pick(q.id)}>{q.name}</button>)}
                   </div>
                 </>
+              )}
+              {curPlace.id === "lawn" && board && (
+                <div className="stack" style={{ gap: 10 }}>
+                  <div className="kb-town__fountain stack" style={{ gap: 6 }}>
+                    <span className="label muted">The fountain</span>
+                    {board.fountain ? (
+                      <>
+                        <span className="small">Drop a coin for <b>{board.fountain.name}</b>, asleep {board.fountain.days} days. The 0.01 NEAR lands in its bowl, and {sel && selMine ? sel.name : "your pet"} makes a wish.</span>
+                        {sel && selMine ? <Button size="sm" onClick={() => dropCoin(sel.id)} disabled={wishing !== null}>{wishing ?? `Drop a coin · 0.01 NEAR`}</Button> : <span className="small muted">Pick one of your pets to make a wish.</span>}
+                      </>
+                    ) : <span className="small muted">Nobody is asleep. The fountain rests.</span>}
+                    {board.wishes.length > 0 && <span className="small muted">Latest wish, by {board.wishes[board.wishes.length - 1].name}: “{board.wishes[board.wishes.length - 1].text.slice(0, 120)}”</span>}
+                  </div>
+                  <span className="label muted">Notice board</span>
+                  <div className="stack" style={{ gap: 4 }}>
+                    {board.duels.map((d) => <button key={`d${d.id}`} type="button" className="kb-town__row" onClick={() => { setPlace("arena"); if (sel && selMine) walkTo(sel.id, "arena"); }}><span>Duel #{d.id}: {byId.get(d.a)?.name ?? d.a} vs {byId.get(d.b)?.name ?? d.b}</span><span className="label muted">{d.status}</span></button>)}
+                    {board.jobs.map((j) => <button key={`j${j.id}`} type="button" className="kb-town__row" onClick={() => { setPlace("workshop"); if (sel && selMine) walkTo(sel.id, "workshop"); }}><span>Job #{j.id}: {j.kind}</span><span className="label muted">{j.status}</span></button>)}
+                    {board.listings.map((l) => <button key={`l${l.pet}`} type="button" className="kb-town__row" onClick={() => { setPlace("market"); if (sel && selMine) walkTo(sel.id, "market"); }}><span>{byId.get(l.pet)?.name ?? `Pet ${l.pet}`} for sale</span><span className="label muted">{(Number(BigInt(l.price) / 10n ** 18n) / 1e6).toFixed(2)} NEAR</span></button>)}
+                    {board.duels.length + board.jobs.length + board.listings.length === 0 && <span className="small muted">Nothing posted right now.</span>}
+                  </div>
+                </div>
+              )}
+              {arrived === curPlace.id && sel && (
+                <div className="row" style={{ gap: 8 }}>
+                  <a className="kb-btn kb-btn--sm kb-btn--secondary grow" href={`/api/postcard/${sel.id}?at=${curPlace.id}`} target="_blank" rel="noreferrer">Postcard from here</a>
+                  <a className="kb-btn kb-btn--sm kb-btn--secondary grow" href={`https://x.com/intent/post?text=${encodeURIComponent(`${sel.name} at ${curPlace.name} in Kibble Town`)}&url=${encodeURIComponent(`${typeof window !== "undefined" ? window.location.origin : "https://playkibble.netlify.app"}/api/postcard/${sel.id}?at=${curPlace.id}`)}`} target="_blank" rel="noreferrer">Share on X</a>
+                </div>
               )}
               <div className="row" style={{ gap: 8 }}>
                 {curPlace.id === "diner" ? (

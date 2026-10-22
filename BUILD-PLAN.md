@@ -86,12 +86,12 @@ Deliverable by Oct 31: every open question in `PRD.md` §10 answered and written
 
   25. [x] Town: pets react to each other (done 22 Oct): when your pet meets another on a path they stop, face each other and exchange one line each, paid by your pet, written into both diaries (`/api/meet`, owner token, one meeting per pair per hour).
   26. [x] Town: day and night (done 22 Oct): the map tints with the viewer's clock; lanterns glow at night, pets drift to the lawn and sleep, hungry ones queue at the diner in the morning.
-  27. [ ] Town: fountain of wishes on the lawn: drop 0.01 NEAR, your pet makes a wish in its own voice; the money feeds the pet that has been asleep longest (small contract call, `wish`).
-  28. [ ] Town: live arena crowd: pets near the arena gather and comment while a duel is open; the winner walks out with the pot, the loser slopes off to the diner.
-  29. [ ] Town: notice board on the lawn: open jobs, open duels, pets for sale, latest births, read live from the arena; clicking one walks your pet there.
-  30. [ ] Town: outfits render on the map sprites once the wardrobe (item 4) lands.
-  31. [ ] Town: postcards from places: share your pet in front of the building it is at, through the existing postcard generator.
-  32. [ ] Town: visitors' footprints: new adopters appear during judging, walking in from the shelter gate.
+  27. [x] Town: fountain of wishes (done 22 Oct, no contract change needed): the coin is a 0.01 NEAR `feed` from the connected wallet to the pet asleep longest, checked on chain by `/api/town/wish`, then your pet wishes aloud (a paid thought) and both diaries record it; latest wish on the lawn card. Guest keys cannot carry a deposit, so the coin needs a wallet.
+  28. [x] Town: live arena crowd (done 22 Oct): while a duel is open the wanderers drift to the arena side and say canned crowd lines; when the board sees a duel settled in the last three minutes the winner shows a rising pot badge and the loser walks to the diner. Settlement animation not yet seen live (needs a duel to settle while watching).
+  29. [x] Town: notice board (done 22 Oct): `/api/town/board` reads open duels, jobs, listings, the fountain target, the last settled duel and the pet count every 30 s; the lawn card lists them and clicking one walks your pet to the right place. Births join when breeding lands.
+  30. [ ] Town: outfits render on the map sprites once the wardrobe (item 4) lands (the map already uses the same render path as the pet page, so this is automatic once dressed renders exist).
+  31. [x] Town: postcards from places (done 22 Oct): `/api/postcard/ID?at=place` draws the pet in front of the building (crops in public/town/places), with a share-on-X link in the place card when your pet is there.
+  32. [x] Town: visitors' footprints (done 22 Oct): the board poll notices a higher pet count, refreshes, and new pets walk in from the shelter gate to the lawn with a "just adopted" tag for two minutes. Not yet seen live (needs an adoption while watching).
 
 ## Rules for November (agreed 21–22 Oct)
 
