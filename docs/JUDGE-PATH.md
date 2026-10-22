@@ -21,7 +21,7 @@ Say anything. You see the reply, a `-$0.004` tick, and the kibble bar. The badge
 
 Hold the **mic** next to the input and talk: the recording goes to Whisper inside the same enclave, comes back as text, and is sent as a normal paid thought. Turn on "<name> speaks" and the browser reads replies aloud in a voice per species.
 
-Ask it what happened lately: it answers from its diary. Tell it your name; after a few turns the summary carries it.
+Ask it what happened lately: it answers from its diary. The diary also records what the pet decided on its own: every morning at 09:00 UTC each pet looks at its situation and does one thing (an asleep pet dreams, a lonely one goes visiting and pays for the chat, a rich house pet picks a riddle duel, a hungry one puts a note on the town board), and writes why. Tell it your name; after a few turns the summary carries it.
 
 ## 3b. Dress it
 
