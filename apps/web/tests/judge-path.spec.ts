@@ -1,0 +1,136 @@
+import { test, expect, type Page } from "@playwright/test";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+
+/* The judge path, as a judge would walk it: landing, adopt, chat with proof, diary, feed sheet,
+   duel Judge and watch the replay, race, verify, town, shelter, market, jobs, admin gate.
+   The guest pet is created once and reused from .kibble-data/test-session.json (gitignored),
+   so a run costs a few thoughts and a 0.01 NEAR duel stake, not a sponsored adoption each time. */
+
+const SESSION_FILE = join(process.cwd(), ".kibble-data", "test-session.json");
+type Session = { accountId: string; petId: string; petName: string; petsKey: string; arenaKey: string; createdAt: number };
+
+async function loadOrAdopt(page: Page): Promise<Session> {
+  if (existsSync(SESSION_FILE)) return JSON.parse(readFileSync(SESSION_FILE, "utf8")) as Session;
+  await page.goto("/adopt");
+  await page.getByLabel("Pet name").fill("Tester");
+  await page.getByRole("button", { name: /^Adopt/ }).click();
+  await expect(page.getByText("Born just now on NEAR")).toBeVisible({ timeout: 90_000 });
+  const raw = await page.evaluate(() => localStorage.getItem("kibble.guest"));
+  if (!raw) throw new Error("No guest session after adoption");
+  mkdirSync(join(process.cwd(), ".kibble-data"), { recursive: true });
+  writeFileSync(SESSION_FILE, raw);
+  return JSON.parse(raw) as Session;
+}
+
+async function withSession(page: Page, s: Session) {
+  await page.addInitScript((session: string) => localStorage.setItem("kibble.guest", session), JSON.stringify(s));
+}
+
+test.describe.configure({ mode: "serial" });
+
+test("landing shows live counters and the tour", async ({ page }) => {
+  await page.goto("/");
+  await expect(page.getByText("Pets alive", { exact: true })).toBeVisible();
+  await expect(page.getByText("Private thoughts", { exact: true })).toBeVisible();
+  await expect(page.getByRole("heading", { name: /Alive because/ })).toBeVisible();
+  const html = await page.content();
+  expect(html).toMatch(/data-near-usd="\d/);
+});
+
+test("adopt (or reuse) a guest pet and see it on My pets", async ({ page }) => {
+  const s = await loadOrAdopt(page);
+  await withSession(page, s);
+  await page.goto("/my");
+  await expect(page.getByText("Your guest pet")).toBeVisible();
+  await expect(page.getByText(s.petName, { exact: true }).first()).toBeVisible();
+});
+
+test("chat: a private reply with proof, charged on chain", async ({ page }) => {
+  const s = await loadOrAdopt(page);
+  await withSession(page, s);
+  await page.goto(`/pet/${s.petId}`);
+  const box = page.getByPlaceholder(`Say something to ${s.petName}`);
+  await expect(box).toBeEnabled({ timeout: 60_000 }); // the guest key signs in by itself
+  const before = await page.locator("text=-$0.004").count();
+  await box.fill("Hello, one short sentence please.");
+  await page.getByRole("button", { name: "Send", exact: true }).click();
+  // wait for the new reply (one more cost tick), not just the proof line from an earlier reply
+  await expect.poll(async () => page.locator("text=-$0.004").count(), { timeout: 90_000 }).toBeGreaterThan(before);
+  await expect(page.getByText("Show proof")).toBeVisible({ timeout: 30_000 });
+  await page.getByText("Show proof").click();
+  await expect(page.getByText(/^Qwen\//).first()).toBeVisible(); // the model id in the proof
+  await expect(page.getByText(/the model's enclave/).first()).toBeVisible();
+});
+
+test("diary and verify endpoint agree with the chain", async ({ page, request }) => {
+  const s = await loadOrAdopt(page);
+  await withSession(page, s);
+  await page.goto(`/pet/${s.petId}`);
+  await expect(page.getByText(`What ${s.petName} remembers`)).toBeVisible();
+  // the view is cached for a few seconds after a thought; poll until the chain and the diary agree
+  await expect
+    .poll(
+      async () => {
+        const v = await request.get(`/api/pet/${s.petId}/verify`);
+        const j = (await v.json()) as { matches: boolean; on_chain_memory_root: string | null };
+        return v.ok() && !!j.on_chain_memory_root && j.matches;
+      },
+      { timeout: 30_000, intervals: [2000, 3000, 5000] },
+    )
+    .toBe(true);
+});
+
+test("feed sheet opens with a wallet tab and a cross-chain quote", async ({ page }) => {
+  const s = await loadOrAdopt(page);
+  await withSession(page, s);
+  await page.goto(`/pet/${s.petId}`);
+  await page.getByRole("button", { name: `Feed ${s.petName}` }).click();
+  await expect(page.getByRole("button", { name: "NEAR wallet" })).toBeVisible();
+  await page.getByRole("button", { name: /Another chain/ }).click();
+  await expect(page.getByText(/USDC on/).first()).toBeVisible({ timeout: 30_000 });
+});
+
+test("arena: challenge Judge, the duel settles, the replay plays", async ({ page }) => {
+  const s = await loadOrAdopt(page);
+  await withSession(page, s);
+  await page.goto("/arena");
+  await page.getByRole("button", { name: /^Judge · L/ }).click();
+  await page.getByRole("button", { name: /Challenge for/ }).click();
+  await expect(page.getByText(/Settled\./)).toBeVisible({ timeout: 170_000 });
+  await page.getByRole("link", { name: "Watch the replay" }).click();
+  await expect(page.getByText("The riddle")).toBeVisible();
+  await expect(page.getByText("Verdict")).toBeVisible({ timeout: 60_000 });
+});
+
+test("race: today's riddle runs or reports today's result", async ({ page }) => {
+  const s = await loadOrAdopt(page);
+  await withSession(page, s);
+  await page.goto("/race");
+  const start = page.getByRole("button", { name: "Start the race" });
+  const result = page.getByText(/You won|was faster|Nobody got it/);
+  await expect(start.or(result)).toBeVisible({ timeout: 30_000 }); // the pet loads first
+  if (await start.isVisible()) {
+    await start.click();
+    await page.getByLabel("Your answer").fill("I do not know");
+    await page.getByRole("button", { name: "Answer" }).click();
+  }
+  await expect(page.getByText(/You won|was faster|Nobody got it/)).toBeVisible({ timeout: 90_000 });
+});
+
+test("town, shelter, market, jobs, leaderboard, duel stage all render", async ({ page }) => {
+  for (const path of ["/town", "/shelter", "/market", "/jobs", "/leaderboard", "/duel/4"]) {
+    const r = await page.goto(path);
+    expect(r?.status(), path).toBe(200);
+    await expect(page.getByRole("heading").first()).toBeVisible();
+  }
+});
+
+test("admin is gated and a stranger cannot chat", async ({ page, request }) => {
+  await page.goto("/admin");
+  await expect(page.getByText("Connect the admin wallet.")).toBeVisible();
+  const r = await request.post("/api/chat", { data: { petId: "1", text: "hi" } });
+  expect(r.status()).toBe(403);
+  const missing = await page.goto("/pet/999999");
+  expect(missing?.status()).toBe(404);
+});

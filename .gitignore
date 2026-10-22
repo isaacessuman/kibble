@@ -26,3 +26,7 @@ design-system/project/assets/Pets/src2048/
 
 # Netlify link state
 .netlify/
+
+# Playwright
+apps/web/test-results/
+apps/web/playwright-report/
