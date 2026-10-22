@@ -46,6 +46,14 @@ export async function livePet(id: string): Promise<Pet | null> {
 }
 
 /** Every live pet, ranked by the contract, with its owner. */
+/** Attach owners to a list of views (one nft_token read each, cached upstream). */
+export async function withOwners(views: PetView[]): Promise<Pet[]> {
+  const owners = await Promise.all(
+    views.map((v) => (near().view(PETS, "nft_token", { token_id: v.id }) as Promise<{ owner_id?: string } | null>).then((t) => t?.owner_id ?? "").catch(() => "")),
+  );
+  return views.map((v, i) => fromView(v, owners[i]));
+}
+
 export async function livePets(kind = "oldest"): Promise<Pet[]> {
   try {
     const views = await getLeaderboard(kind, 50);

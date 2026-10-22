@@ -129,11 +129,45 @@ const CROWD_LINES = ["Go on, answer it!", "I knew that one.", "Is it the one abo
 type Meeting = { a: string; b: string; x: number; y: number; where: string; lines: Array<{ pet: string; name: string; text: string }> | null; note?: string };
 
 // ------------------------------------------------------------------ the component
-export function TownClient({ pets }: { pets: Pet[] }) {
+export function TownClient({ pets: cast, total: census }: { pets: Pet[]; total: number }) {
   const router = useRouter();
   const wallet = useWallet();
   const [guest, setGuest] = useState<string | null>(null);
   useEffect(() => { setGuest(loadSession()?.accountId ?? null); markSeen("town"); }, []);
+  // the viewer's own pets and any pet called over by search join the cast
+  const [extra, setExtra] = useState<Pet[]>([]);
+  const pets = useMemo(() => { const seen = new Set(cast.map((p) => p.id)); return [...cast, ...extra.filter((p) => !seen.has(p.id))]; }, [cast, extra]);
+  const addPets = useCallback((list: Pet[]) => setExtra((e) => { const have = new Set([...cast, ...e].map((p) => p.id)); const fresh = list.filter((p) => !have.has(p.id)); return fresh.length ? [...e, ...fresh] : e; }), [cast]);
+  useEffect(() => {
+    const accounts = [wallet.account, guest].filter((a): a is string => Boolean(a));
+    if (!accounts.length) return;
+    let alive = true;
+    Promise.all(accounts.map((a) => fetch(`/api/pets/of?account=${encodeURIComponent(a)}`, { cache: "no-store" }).then((r) => r.json()).then((d: { pets?: Pet[] }) => d.pets ?? []).catch(() => [] as Pet[])))
+      .then((lists) => { if (alive) addPets(lists.flat()); });
+    return () => { alive = false; };
+  }, [wallet.account, guest, addPets]);
+  // find a pet by name or number and call it over
+  const [query, setQuery] = useState("");
+  const [finding, setFinding] = useState<string | null>(null);
+  const findPet = async () => {
+    const q = query.trim(); if (!q) return;
+    setFinding("Looking…");
+    try {
+      const d = (await fetch(`/api/pet/find?q=${encodeURIComponent(q)}`).then((r) => r.json())) as { pets?: Pet[]; error?: string };
+      if (d.error) throw new Error(d.error);
+      if (!d.pets?.length) { setFinding(`No pet called "${q}" in the first thousand. Try its number.`); return; }
+      addPets(d.pets);
+      setFinding(d.pets.length === 1 ? `${d.pets[0].name} is on its way in.` : `${d.pets.length} pets are on their way in.`);
+      setQuery("");
+      userPicked.current = true; setPicked(d.pets[0].id);
+    } catch (e) { setFinding(e instanceof Error ? e.message : "Could not look that up"); }
+  };
+  // bigger map: the panel moves below; fullscreen where the browser allows it
+  const [big, setBig] = useState(false);
+  const [canFull, setCanFull] = useState(false);
+  useEffect(() => { try { setBig(localStorage.getItem("kibble.town.big") === "1"); } catch { /* ignore */ } setCanFull(typeof document !== "undefined" && "requestFullscreen" in document.documentElement); }, []);
+  const toggleBig = () => setBig((b) => { try { localStorage.setItem("kibble.town.big", b ? "0" : "1"); } catch { /* ignore */ } return !b; });
+  const goFull = () => { const el = frameRef.current; if (!el) return; if (document.fullscreenElement) void document.exitFullscreen(); else void el.requestFullscreen().catch(() => undefined); };
   const mineIds = useMemo(() => new Set(pets.filter((p) => (wallet.account && p.owner === wallet.account) || (guest && p.owner === guest)).map((p) => p.id)), [pets, wallet.account, guest]);
   const byId = useMemo(() => new Map(pets.map((p) => [p.id, p])), [pets]);
 
@@ -484,7 +518,7 @@ export function TownClient({ pets }: { pets: Pet[] }) {
         </div>
         <div className="row" style={{ gap: 12 }}>
           <div className="card row" style={{ gap: 24, padding: "14px 20px" }}>
-            <div className="stack" style={{ gap: 0 }}><span className="num-lg">{pets.length}</span><span className="label muted">Alive</span></div>
+            <div className="stack" style={{ gap: 0 }}><span className="num-lg">{Math.max(census, pets.length)}</span><span className="label muted">Alive</span></div>
             <div className="stack" style={{ gap: 0 }}><span className="num-lg" style={{ color: "var(--mint)" }}>{money(total)}</span><span className="label muted">Kibble in bellies</span></div>
             <div className="stack" style={{ gap: 0 }}><span className="num-lg" style={{ color: hungry ? "var(--coral)" : undefined }}>{hungry}</span><span className="label muted">Need food</span></div>
           </div>
@@ -492,7 +526,7 @@ export function TownClient({ pets }: { pets: Pet[] }) {
         </div>
       </section>
 
-      <section className="wrap wrap--wide kb-town" style={{ paddingBottom: 72 }}>
+      <section className={`wrap wrap--wide kb-town ${big ? "kb-town--big" : ""}`} style={{ paddingBottom: 72 }}>
         <div className={`kb-town__frame ${sky.night > 0.5 ? "kb-town--night" : ""}`} ref={frameRef} style={{ "--kb-night": sky.night, "--kb-dusk": sky.dusk } as CSSProperties}>
           <div
             ref={sceneRef}
@@ -562,6 +596,10 @@ export function TownClient({ pets }: { pets: Pet[] }) {
           <button type="button" className={`kb-town__clock ${dayDemo !== null ? "kb-town__clock--demo" : ""}`} onClick={() => setDayDemo((d) => (d === null ? Date.now() : null))} aria-label={dayDemo !== null ? "Stop the day demo" : "Play a whole day in one minute"} title={dayDemo !== null ? "Back to real time" : "Play a whole day in one minute"}>
             <span className="kb-town__clock-dot" aria-hidden="true" />{sky.word} · {sky.time}<span className="kb-town__clock-hint">{dayDemo !== null ? "playing a day · stop" : "play a day"}</span>
           </button>
+          <div className="kb-town__tools">
+            <button type="button" className="kb-town__tool" onClick={toggleBig} aria-pressed={big}>{big ? "Smaller" : "Bigger"}</button>
+            {canFull && <button type="button" className="kb-town__tool" onClick={goFull}>Fullscreen</button>}
+          </div>
           <div className="sr-only" aria-live="polite">{pot ? `${byId.get(pot.winner)?.name ?? "A pet"} won the pot` : wish ? `${byId.get(wish.pet)?.name ?? "Your pet"} wished: ${wish.text}` : arrived && sel ? `${sel.name} arrived at the ${arrived}` : ""}</div>
           <div className="row kb-town__legend"><Badge tone="money" dot>Fed</Badge><Badge tone="warn" dot>Hungry</Badge><Badge tone="neutral" dot>Asleep</Badge><Badge tone="rare" dot>Rare</Badge></div>
         </div>
@@ -647,6 +685,19 @@ export function TownClient({ pets }: { pets: Pet[] }) {
             </div>
           )}
 
+          <div className="card stack" style={{ gap: 8 }}>
+            <div className="row" style={{ justifyContent: "space-between", alignItems: "baseline" }}>
+              <span className="label muted">Who is in town</span>
+              <span className="small muted">{pets.length} of {Math.max(census, pets.length)} here now</span>
+            </div>
+            <span className="small muted">{census > pets.length ? "The neighbours change every hour so everyone gets seen. Call any pet over by name or number." : "Every pet is here. Call one over by name or number."}</span>
+            <form className="row" style={{ gap: 6 }} onSubmit={(e) => { e.preventDefault(); void findPet(); }}>
+              <label htmlFor="findpet" className="sr-only">Find a pet by name or number</label>
+              <input id="findpet" className="input" style={{ padding: "8px 12px", minWidth: 0, flex: 1 }} placeholder="Name or number" value={query} onChange={(e) => setQuery(e.target.value)} maxLength={24} />
+              <Button size="sm" variant="secondary" type="submit">Find</Button>
+            </form>
+            {finding && <span className="small muted" aria-live="polite">{finding}</span>}
+          </div>
           <div className="card stack" style={{ gap: 8 }}>
             <span className="label muted">Your pets</span>
             {mine.length === 0 ? (

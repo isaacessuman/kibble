@@ -818,6 +818,32 @@ impl Contract {
         U128(self.pets.iter().map(|(_, p)| p.balance + p.locked).sum::<u128>() + self.pantry_total + self.treasury)
     }
 
+    /// Pets in token order, a page at a time, without sorting: the town and any crawler read
+    /// the whole collection this way no matter how large it grows.
+    pub fn pets_page(&self, from_index: u64, limit: u64) -> Vec<PetView> {
+        let now = env::block_timestamp();
+        self.pets
+            .iter()
+            .skip(from_index as usize)
+            .take(limit.min(100) as usize)
+            .map(|(id, p)| p.view(id, now))
+            .collect()
+    }
+
+    /// Find pets by the start of their name (case-insensitive), scanning at most `scan` pets from `from_index`.
+    pub fn find_pets(&self, prefix: String, from_index: u64, scan: u64, limit: u64) -> Vec<PetView> {
+        let now = env::block_timestamp();
+        let needle = prefix.to_lowercase();
+        self.pets
+            .iter()
+            .skip(from_index as usize)
+            .take(scan.min(1000) as usize)
+            .filter(|(_, p)| p.name.to_lowercase().starts_with(&needle))
+            .take(limit.min(20) as usize)
+            .map(|(id, p)| p.view(id, now))
+            .collect()
+    }
+
     /// What the demo tool has set aside for a pet.
     pub fn pantry_of(&self, pet_id: TokenId) -> U128 {
         U128(self.pantry.get(&pet_id).copied().unwrap_or(0))

@@ -647,3 +647,20 @@ fn a_pet_cannot_be_linked_into_the_arena() {
     testing_env!(ctx(alice(), 0, DAY).build());
     c.link_owner(id, arena());
 }
+
+
+#[test]
+fn pets_are_readable_a_page_at_a_time_and_by_name() {
+    let mut c = setup();
+    for n in ["Biscuit", "Pickle", "Pudding"] {
+        testing_env!(ctx(alice(), NEAR / 10 + NEAR / 5, DAY).build());
+        c.mint(n.into(), None);
+    }
+    assert_eq!(c.pets_page(0, 2).len(), 2);
+    assert_eq!(c.pets_page(2, 10).len(), 1);
+    assert_eq!(c.pets_page(99, 10).len(), 0);
+    let found = c.find_pets("pi".into(), 0, 100, 5);
+    assert_eq!(found.len(), 1);
+    assert_eq!(found[0].name, "Pickle");
+    assert_eq!(c.find_pets("P".into(), 0, 100, 5).len(), 2);
+}

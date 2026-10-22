@@ -99,6 +99,19 @@ async function getLeaderboardLive(kind: string, limit = 20): Promise<PetView[]> 
   return (await near().view(PETS, "leaderboard", { kind, limit })) as PetView[];
 }
 
+/** Pets in token order, a page at a time: no sorting, so it costs the same at ten pets or ten thousand. */
+export async function getPetsPage(fromIndex: number, limit: number): Promise<PetView[]> {
+  await refreshNearPrice();
+  return cached(`page:${fromIndex}:${limit}`, 8000, () => near().view(PETS, "pets_page", { from_index: fromIndex, limit }) as Promise<PetView[]>);
+}
+export async function findPets(prefix: string, limit = 8): Promise<PetView[]> {
+  await refreshNearPrice();
+  return (await near().view(PETS, "find_pets", { prefix, from_index: 0, scan: 1000, limit })) as PetView[];
+}
+export async function getTotalPets(): Promise<number> {
+  return Number(await cached("total", 8000, () => near().view(PETS, "nft_total_supply", {}) as Promise<string>));
+}
+
 export async function getPetsOf(accountId: string): Promise<PetView[]> {
   await refreshNearPrice();
   return (await near().view(PETS, "pets_of", { account_id: accountId })) as PetView[];
