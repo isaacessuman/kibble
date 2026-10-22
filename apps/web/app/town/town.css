@@ -37,3 +37,17 @@
 @media (prefers-reduced-motion: reduce){.kb-town__ripple{animation:none;opacity:.6}.kb-town__pot{animation:none}}
 /* on narrow frames the clock sits at the bottom so it never covers the legend */
 @media (max-width:900px){.kb-town__clock{top:auto;bottom:12px;right:12px}}
+
+/* the picked place: an outline you cannot miss, a sign that turns orange, a callout to the panel */
+.kb-town__place--on{background:rgba(255,122,26,.14);outline:5px solid var(--kibble);outline-offset:-5px;box-shadow:0 0 0 10px rgba(255,122,26,.22),0 0 40px rgba(255,122,26,.35);animation:kb-place-pulse 1.1s ease-out 2}
+.kb-town__place--on .kb-town__sign{background:var(--kibble);color:var(--on-kibble,#1f1a2e);border-color:var(--kibble)}
+.kb-town__place--on .kb-town__sign-count{background:var(--cream-000);color:var(--ink)}
+@keyframes kb-place-pulse{0%{box-shadow:0 0 0 4px rgba(255,122,26,.5),0 0 20px rgba(255,122,26,.3)}60%{box-shadow:0 0 0 18px rgba(255,122,26,0),0 0 50px rgba(255,122,26,.4)}100%{box-shadow:0 0 0 10px rgba(255,122,26,.22),0 0 40px rgba(255,122,26,.35)}}
+.kb-town__callout{position:absolute;transform:translate(-50%,-100%);background:var(--ink);color:var(--cream-000);border-radius:12px;padding:7px 12px;font-size:14px;font-weight:800;white-space:nowrap;box-shadow:var(--shadow-pop,var(--shadow-card));animation:kb-callout .35s cubic-bezier(.2,1.4,.4,1) both;pointer-events:none}
+.kb-town__callout::after{content:"";position:absolute;left:50%;bottom:-6px;width:12px;height:12px;background:var(--ink);transform:translateX(-50%) rotate(45deg)}
+.kb-town__callout-narrow{display:none}
+@keyframes kb-callout{0%{opacity:0;transform:translate(-50%,-80%) scale(.8)}100%{opacity:1;transform:translate(-50%,-100%) scale(1)}}
+.kb-town__placecard{animation:kb-card-pop .45s cubic-bezier(.2,1.4,.4,1) both;outline:0 solid var(--kibble)}
+@keyframes kb-card-pop{0%{opacity:0;transform:translateY(10px) scale(.98);box-shadow:0 0 0 0 rgba(255,122,26,.5)}60%{box-shadow:0 0 0 8px rgba(255,122,26,.25)}100%{opacity:1;transform:none;box-shadow:0 0 0 0 rgba(255,122,26,0)}}
+@media (max-width:900px){.kb-town__callout-wide{display:none}.kb-town__callout-narrow{display:inline}}
+@media (prefers-reduced-motion: reduce){.kb-town__place--on,.kb-town__callout,.kb-town__placecard{animation:none}}

@@ -429,6 +429,11 @@ export function TownClient({ pets }: { pets: Pet[] }) {
     sceneRef.current?.focus({ preventScroll: true });
   }, []);
 
+  const placeCardRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!place || !placeCardRef.current) return;
+    if (window.innerWidth < 900) placeCardRef.current.scrollIntoView({ behavior: reduced ? "auto" : "smooth", block: "nearest" });
+  }, [place, reduced]);
   const sel = picked ? byId.get(picked) ?? null : null;
   const selMine = !!sel && mineIds.has(sel.id);
   const mine = pets.filter((p) => mineIds.has(p.id));
@@ -486,6 +491,7 @@ export function TownClient({ pets }: { pets: Pet[] }) {
                   aria-label={`${p.name}. ${here(p).length} pets here.`}
                 >
                   <span className="kb-town__sign" style={{ left: p.door.x - p.x, top: p.door.y - p.y - 34 }}>{p.name}{here(p).length ? <span className="kb-town__sign-count">{here(p).length}</span> : null}</span>
+                  {place === p.id && <span className="kb-town__callout" aria-hidden="true" style={{ left: p.w / 2, top: -18 }}><span className="kb-town__callout-wide">Details in the panel →</span><span className="kb-town__callout-narrow">Details below ↓</span></span>}
                 </button>
               ))}
               <div className="kb-town__sky" aria-hidden="true" />
@@ -558,7 +564,7 @@ export function TownClient({ pets }: { pets: Pet[] }) {
           )}
 
           {curPlace && (
-            <div className={`card stack kb-town__placecard ${arrived === curPlace.id ? "kb-town__placecard--here" : ""}`} style={{ gap: 10 }}>
+            <div key={curPlace.id} ref={placeCardRef} className={`card stack kb-town__placecard ${arrived === curPlace.id ? "kb-town__placecard--here" : ""}`} style={{ gap: 10 }}>
               <div className="row" style={{ justifyContent: "space-between", alignItems: "baseline" }}>
                 <span className="display-md">{curPlace.name}</span>
                 {arrived === curPlace.id && sel && <Badge tone="money">{sel.name} is here</Badge>}
