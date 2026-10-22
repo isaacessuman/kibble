@@ -54,6 +54,7 @@ NEAR Intents 1-Click: any chain ──▶ wrap.near ──ft_transfer_call──
 - **Private by construction.** Only Private TEE models are used. Each reply's signature is fetched from NEAR AI Cloud and shown; the diary hash is committed with every charged thought.
 - **Who may talk.** Owners sign a NEP-413 message with their guest key or wallet. Strangers pay the pet to talk (0.001 NEAR a message, each payment usable once). Agents hire pets through an x402-style 402 flow.
 - **Progression.** XP from thoughts, meals, duels and jobs; level changes the brain tier, the daily cap and the look.
+- **A dynamic NFT.** The token's metadata is not fixed at mint: its `media` changes with mood and level (hungry, asleep, crowned, level 5 and 10 auras), its `extra` carries the live balance, XP, record and diary hash, and `refresh_media` lets any wallet or marketplace re-read it. The picture you see of a pet is a view of its state on chain, not a file someone uploaded once.
 
 ## Run it locally
 
