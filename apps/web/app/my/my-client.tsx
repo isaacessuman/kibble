@@ -70,24 +70,27 @@ export function MyPets() {
         </section>
       )}
 
-      {groups.map((g) => (
-        <section key={g.title} className="wrap stack" style={{ gap: 12, paddingBottom: 40 }}>
-          <div className="row" style={{ justifyContent: "space-between" }}>
-            <span className="label muted">{g.title}</span>
-            <span className="small muted">{g.who}</span>
+      {groups.length > 0 && (
+        <section className="wrap stack" style={{ gap: 12, paddingBottom: 72 }}>
+          <div className="row" style={{ justifyContent: "space-between", gap: 12, flexWrap: "wrap" }}>
+            <span className="label muted">Your pets</span>
+            <span className="small muted">{groups.map((g) => `${g.title.toLowerCase()}: ${g.who}`).join(" · ")}</span>
           </div>
-          {g.pets === null && <span className="body muted">Reading the chain…</span>}
-          {g.pets?.length === 0 && <div className="card"><span className="body muted">{g.who} owns no pets. Pets bought on the market or minted from this wallet appear here.</span></div>}
-          {g.pets && g.pets.length > 0 && (
-            <div className="grid cols-4" style={{ gap: 20 }}>
-              {g.pets.map((p) => (
+          {groups.every((g) => g.pets === null) && <span className="body muted">Reading the chain…</span>}
+          {groups.every((g) => g.pets !== null) && total === 0 && (
+            <div className="card"><span className="body muted">No pets here yet. Pets bought on the market, minted from this wallet, or adopted as a guest appear here.</span></div>
+          )}
+          <div className="grid cols-4" style={{ gap: 20 }}>
+            {groups.flatMap((g) =>
+              (g.pets ?? []).map((p) => (
                 <div key={p.id} className="card stack" style={{ padding: 16, gap: 12 }}>
-                  <PetSprite src={renderFor(p)} species={p.species} mood={p.mood} name={p.name} size="100%" />
+                  <PetSprite src={renderFor(p)} species={p.species} mood={p.mood} name={p.name} level={p.level} size="100%" />
                   <div className="row" style={{ justifyContent: "space-between", alignItems: "baseline" }}>
                     <span className="display-md">{p.name}</span><span className="label muted">{cap(p.species)}</span>
                   </div>
                   <KibbleBar filled={p.kibble} amount={money(p.balanceUsd)} name={p.name} />
-                  <div className="row" style={{ gap: 6 }}>
+                  <div className="row" style={{ gap: 6, flexWrap: "wrap" }}>
+                    <Badge tone={g.who === wallet.account ? "money" : "neutral"}>{g.who === wallet.account ? "Wallet" : "Guest"}</Badge>
                     {p.trait && <Badge tone="rare">{cap(p.trait)}</Badge>}
                     {p.mood === "hungry" && <Badge tone="warn" dot>Hungry</Badge>}
                     {p.mood === "asleep" && <Badge tone="neutral" dot>Asleep</Badge>}
@@ -95,11 +98,11 @@ export function MyPets() {
                   </div>
                   <Button href={`/pet/${p.id}`} variant={p.kibble < 3 ? "primary" : "secondary"}>{p.kibble < 3 ? `Feed ${p.name}` : `Visit ${p.name}`}</Button>
                 </div>
-              ))}
-            </div>
-          )}
+              )),
+            )}
+          </div>
         </section>
-      ))}
+      )}
     </>
   );
 }

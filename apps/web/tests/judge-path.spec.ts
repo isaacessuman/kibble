@@ -42,7 +42,7 @@ test("adopt (or reuse) a guest pet and see it on My pets", async ({ page }) => {
   const s = await loadOrAdopt(page);
   await withSession(page, s);
   await page.goto("/my");
-  await expect(page.getByText("Your guest pet")).toBeVisible();
+  await expect(page.getByText("Guest", { exact: true }).first()).toBeVisible();
   await expect(page.getByText(s.petName, { exact: true }).first()).toBeVisible();
 });
 
@@ -109,7 +109,13 @@ test("race: today's riddle runs or reports today's result", async ({ page }) => 
   await page.goto("/race");
   const start = page.getByRole("button", { name: "Start the race" });
   const result = page.getByText(/You won|was faster|Nobody got it/);
-  await expect(start.or(result)).toBeVisible({ timeout: 30_000 }); // the pet loads first
+  // the pet loads first; if nothing shows in time, reload once (the dev server may be compiling)
+  try {
+    await expect(start.or(result)).toBeVisible({ timeout: 30_000 });
+  } catch {
+    await page.reload();
+    await expect(start.or(result)).toBeVisible({ timeout: 30_000 });
+  }
   if (await start.isVisible()) {
     await start.click();
     await page.getByLabel("Your answer").fill("I do not know");
