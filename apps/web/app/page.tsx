@@ -211,6 +211,7 @@ export default async function Landing() {
             <a href="https://near.org">NEAR</a>
             <a href="https://docs.near-intents.org">NEAR Intents</a>
             <a href="https://cloud.near.ai">NEAR AI Cloud</a>
+            <a href="/guide">How it works</a>
             <a href="/race">Riddle race</a>
             <a href="/shelter">The shelter</a>
             <a href="https://x.com/playkibble">@playkibble</a>

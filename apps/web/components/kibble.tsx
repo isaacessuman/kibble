@@ -147,6 +147,7 @@ export function Nav({ active, children }: { active?: string; children?: ReactNod
     { label: "Jobs", href: "/jobs" },
     { label: "Market", href: "/market" },
     { label: "Leaderboard", href: "/leaderboard" },
+    { label: "How it works", href: "/guide" },
     ...(wallet.account === ADMIN_ACCOUNT ? [{ label: "Admin", href: "/admin" }] : []),
   ];
   return (
@@ -155,7 +156,7 @@ export function Nav({ active, children }: { active?: string; children?: ReactNod
         <img className="kb-nav__mark" src="/brand/mark.webp" srcSet="/brand/mark.webp 1x, /brand/mark@2x.webp 2x" alt="" width={34} height={32} />
         Kibble
       </Link>
-      <div className="kb-nav__links">
+      <div className="kb-nav__links" aria-label="Pages">
         {links.map((l) => (
           <Link key={l.label} href={l.href} className={cx("kb-nav__link", (active === l.label || (active === "My pets" && (l.href === "/my" || l.href === "/adopt"))) && "kb-nav__link--active")}>
             {l.label}

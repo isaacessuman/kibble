@@ -1,5 +1,7 @@
 "use client";
 
+import { markSeen } from "../pet/[id]/first-day";
+
 import { useEffect, useRef, useState } from "react";
 import { Badge, Button, PetSprite, Strip } from "@/components/kibble";
 import { renderFor, type Pet } from "@/lib/pets";
@@ -19,6 +21,7 @@ export function RaceClient({ riddle, seconds }: { riddle: { id: string; text: st
   const started = useRef(0);
 
   // the racer: this browser's guest pet
+  useEffect(() => markSeen("race"), []);
   useEffect(() => {
     const s = loadSession();
     if (!s) return;

@@ -47,7 +47,7 @@ export default async function PetPage({ params }: { params: Promise<{ id: string
           <StatTile label="Earned" value={money(pet.earnedUsd)} />
           <StatTile label="Duels" value={`${pet.duelWins} – ${pet.duelLosses}`} />
           <StatTile label="Jobs done" value={String(pet.jobsDone)} delta={pet.rating ? `${pet.rating} rating` : undefined} />
-          <StatTile label="Meals" value={`${pet.fedBy} ${pet.fedBy === 1 ? "feed" : "feeds"}`} />
+          <StatTile label="Fed by" value={`${pet.fedBy} ${pet.fedBy === 1 ? "person" : "people"}`} />
         </div>
       </section>
       <section className="wrap" id="attestation" style={{ paddingBottom: 64 }}>
@@ -55,7 +55,7 @@ export default async function PetPage({ params }: { params: Promise<{ id: string
           <div className="stack">
             <span className="label" style={{ color: "var(--lilac)" }}>Attestation for the last reply</span>
             <h2 className="display-md">Proof the thought was private.</h2>
-            <p className="body muted">The model ran inside Intel TDX with NVIDIA confidential GPUs on NEAR AI Cloud. The response was signed by a key that never leaves the enclave. We check the signature against the enclave&apos;s attested address on every message.</p>
+            <p className="body muted">The model ran inside Intel TDX with NVIDIA confidential GPUs on NEAR AI Cloud. The response was signed by a key that never leaves the enclave; the signature and the enclave&apos;s address are shown under every reply. Checking each signature against the attested key is the next thing we build.</p>
           </div>
           <div className="small" style={{ display: "grid", gridTemplateColumns: "auto 1fr", gap: "10px 20px", alignContent: "start" }}>
             <span className="muted">Model</span><span className="num">Qwen/Qwen3.8-27B</span>

@@ -13,6 +13,7 @@ import { nearToYocto } from "@/lib/wallet";
 import type { Board } from "../api/town/board/route";
 import { useWallet } from "@/lib/wallet";
 import { FeedSheet } from "../pet/[id]/feed-sheet";
+import { markSeen } from "../pet/[id]/first-day";
 
 /* Kibble Town as a small game. A top-down town with six places joined by paths. Every live pet
    is a sprite. The ones you own you drive with the arrow keys (or WASD) or by clicking where they
@@ -132,7 +133,7 @@ export function TownClient({ pets }: { pets: Pet[] }) {
   const router = useRouter();
   const wallet = useWallet();
   const [guest, setGuest] = useState<string | null>(null);
-  useEffect(() => setGuest(loadSession()?.accountId ?? null), []);
+  useEffect(() => { setGuest(loadSession()?.accountId ?? null); markSeen("town"); }, []);
   const mineIds = useMemo(() => new Set(pets.filter((p) => (wallet.account && p.owner === wallet.account) || (guest && p.owner === guest)).map((p) => p.id)), [pets, wallet.account, guest]);
   const byId = useMemo(() => new Map(pets.map((p) => [p.id, p])), [pets]);
 

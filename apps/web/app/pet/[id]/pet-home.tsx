@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { FeedSheet } from "./feed-sheet";
 import { Play } from "./play";
 import { LinkWallet } from "./link-wallet";
+import { FirstDay } from "./first-day";
 import { loadSession } from "@/lib/session";
 import { Badge, Button, ChatBubble, KibbleBar, PetSprite, Strip } from "@/components/kibble";
 import { dailyCapNear, kibbleFor, money, moodFor, personalityFor, renderFor, tierFor, yoctoToUsdClient, type Pet } from "@/lib/pets";
@@ -189,6 +190,7 @@ export function PetHome({ pet: initial, history = [], lastReceipt = null, others
               <Button variant="secondary" href={`https://x.com/intent/post?text=${encodeURIComponent(`Meet ${pet.name}, my Kibble pet. It pays for its own thoughts on @NEARProtocol. Feed it from any chain:`)}&url=${encodeURIComponent(`https://playkibble.netlify.app/pet/${pet.id}`)}`}>Share</Button>
             </div>
             <span className="small muted">Share {pet.name}&apos;s link and anyone can feed it from any chain.</span>
+            {access?.kind === "owner" && <FirstDay pet={pet} talked={msgs.some((m) => m.from === "pet")} onFeed={() => setFeeding(true)} />}
             {guestOwns && access?.kind === "owner" && <LinkWallet petId={initial.id} petName={initial.name} />}
             {access?.kind === "owner" && (
               <div className="row small" style={{ gap: 10, justifyContent: "center", flexWrap: "wrap" }}>
@@ -232,6 +234,8 @@ export function PetHome({ pet: initial, history = [], lastReceipt = null, others
                       <Button size="sm" variant="secondary" onClick={() => payToTalk(0.05)} disabled={accessBusy}>50 for 0.05 NEAR</Button>
                     </div>
                   </>
+                ) : guestOwns ? (
+                  <span className="body">Signing you in as {pet.name}&apos;s owner with the key in this browser…</span>
                 ) : (
                   <>
                     <span className="body">{pet.name} belongs to {pet.owner}. Owners sign in with their wallet; visitors can pay {pet.name} to talk, 0.001 NEAR a message.</span>
@@ -248,7 +252,14 @@ export function PetHome({ pet: initial, history = [], lastReceipt = null, others
           {mood === "asleep" && <div style={{ padding: "12px 24px 0" }}><Strip tone="warn">{pet.name} is asleep. Feed {pet.name} to wake it.</Strip></div>}
           <div className="stack" style={{ padding: 24, flex: 1, gap: 12 }}>
             {msgs.length === 0 && <p className="body muted">Say hello. {pet.name} thinks inside a sealed enclave on NEAR AI Cloud and pays for each reply from its own kibble.</p>}
-            {msgs.map((m, i) => <ChatBubble key={i} from={m.from} cost={m.cost}>{m.text}</ChatBubble>)}
+            {msgs.map((m, i) => {
+              // the diary keeps the exact text the pet was given; some of it is the town talking, not a person
+              const sys = m.from === "you" ? m.text.match(/^\[(.+?)\]\s*(.*)$/s) : null;
+              if (sys && /^You bump into|^You visited|^You drop|says, bumping/.test(sys[1])) return <span key={i} className="small muted" style={{ alignSelf: "center", fontStyle: "italic" }}>{sys[1].replace(/\.$/, "")}</span>;
+              if (sys && /^A visitor/.test(sys[1])) return <ChatBubble key={i} from="you" cost={m.cost}><span className="label" style={{ marginRight: 8, opacity: .8 }}>Visitor</span>{sys[2]}</ChatBubble>;
+              if (sys) return <ChatBubble key={i} from="you" cost={m.cost}>{sys[2] || sys[1]}</ChatBubble>;
+              return <ChatBubble key={i} from={m.from} cost={m.cost}>{m.text}</ChatBubble>;
+            })}
             {busy && <ChatBubble from="pet">…</ChatBubble>}
             {error && <Strip tone="warn">{error}</Strip>}
             {receipt && (
