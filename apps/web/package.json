@@ -21,7 +21,6 @@
     "@hot-labs/near-connect": "0.11.4",
     "@noble/curves": "2.0.1",
     "@noble/hashes": "2.0.1",
-    "chainsig.js": "1.1.16",
     "kibble-kit": "workspace:*",
     "near-kit": "0.20.2",
     "next": "16.4.2",
