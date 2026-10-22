@@ -6,6 +6,7 @@ a:hover { color: var(--ink); }
 h1, h2, h3 { margin: 0; text-wrap: balance; }
 p { margin: 0; }
 .wrap { max-width: 1180px; margin: 0 auto; padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); }
+.wrap--wide { max-width: 1600px; }
 @media (min-width: 900px) { .wrap { padding-left: 32px; padding-right: 32px; } }
 .card { background: var(--cream-100); border-radius: var(--radius-lg); padding: 24px; box-shadow: var(--shadow-card); }
 @media (min-width: 900px) { .card { padding: 32px; } }

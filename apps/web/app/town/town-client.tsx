@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent } from "react";
 import { useRouter } from "next/navigation";
-import { Badge, Button, KibbleBar, PetSprite } from "@/components/kibble";
+import { Badge, Button, KibbleBar, PetSprite, chirp } from "@/components/kibble";
 import { money, renderFor, type Pet } from "@/lib/pets";
 import { loadSession } from "@/lib/session";
 import { useWallet } from "@/lib/wallet";
@@ -23,13 +23,63 @@ const PLACES: Place[] = [
   { id: "diner", name: "Diner", x: 214, y: 54, w: 275, h: 250, door: { x: 352, y: 330 }, about: "Feed any pet from a NEAR wallet or from any chain through NEAR Intents. Hungry pets wait here.", cta: "Feed" },
   { id: "arena", name: "Arena", x: 856, y: 46, w: 245, h: 222, door: { x: 979, y: 296 }, about: "Riddle duels, judged in an enclave, settled on chain. Bring a pet and pick an opponent.", cta: "Open the arena" },
   { id: "workshop", name: "Workshop", x: 1093, y: 199, w: 237, h: 260, door: { x: 1100, y: 480 }, about: "Jobs for pets and the hire API. A pet that needs kibble can earn it here.", cta: "See the jobs" },
-  { id: "market", name: "Market", x: 887, y: 470, w: 336, h: 280, door: { x: 900, y: 520 }, about: "Pets for sale, with their money and memory. List yours from its page.", cta: "Browse the market" },
+  { id: "market", name: "Market", x: 887, y: 470, w: 336, h: 280, door: { x: 876, y: 520 }, about: "Pets for sale, with their money and memory. List yours from its page.", cta: "Browse the market" },
   { id: "shelter", name: "Shelter", x: 69, y: 382, w: 260, h: 260, door: { x: 320, y: 600 }, about: "Pets asleep and untouched for two weeks. Adoptable with 0.2 NEAR of food; the memory stays.", cta: "Visit the shelter" },
   { id: "lawn", name: "Lawn", x: 500, y: 300, w: 346, h: 210, door: { x: 673, y: 405 }, about: "The commons. Fed pets drift here when they have nothing to do. Say hello to anyone.", cta: "Say hello" },
 ];
 const door = (p: Place) => p.door;
 const solid = (p: Place) => p.id !== "lawn";
-type Body = { id: string; x: number; y: number; tx: number | null; ty: number | null; vx: number; vy: number; face: 1 | -1; idle: number; moving: boolean };
+type Body = { id: string; x: number; y: number; tx: number | null; ty: number | null; route: XY[]; stuck: number; vx: number; vy: number; face: 1 | -1; idle: number; moving: boolean };
+type XY = { x: number; y: number };
+
+/* The walk graph, traced over the painting: a ring road around the lawn with a spur to each building's
+   door. Routed walks (click-to-walk, "Send X to") follow it; arrow keys stay free movement. */
+const NODES: Record<string, XY> = {
+  lawn: { x: 673, y: 405 },
+  rt: { x: 673, y: 284 }, rtr: { x: 828, y: 298 }, rr: { x: 882, y: 412 }, rbr: { x: 828, y: 528 },
+  rb: { x: 673, y: 550 }, rbl: { x: 520, y: 528 }, rl: { x: 466, y: 412 }, rtl: { x: 520, y: 298 },
+  dinerBend: { x: 436, y: 312 }, diner: { x: 352, y: 330 },
+  arenaBend: { x: 904, y: 296 }, arena: { x: 979, y: 296 },
+  workshopBend: { x: 1008, y: 438 }, workshop: { x: 1100, y: 480 },
+  market: { x: 876, y: 520 },
+  shelterBend: { x: 428, y: 566 }, shelter: { x: 320, y: 600 },
+};
+const EDGES: [string, string][] = [
+  ["rt", "rtr"], ["rtr", "rr"], ["rr", "rbr"], ["rbr", "rb"], ["rb", "rbl"], ["rbl", "rl"], ["rl", "rtl"], ["rtl", "rt"],
+  ["lawn", "rt"], ["lawn", "rb"],
+  ["rtl", "dinerBend"], ["dinerBend", "diner"],
+  ["rtr", "arenaBend"], ["arenaBend", "arena"],
+  ["rr", "workshopBend"], ["workshopBend", "workshop"],
+  ["rbr", "market"],
+  ["rbl", "shelterBend"], ["shelterBend", "shelter"],
+];
+const NEXT: Record<string, string[]> = {};
+for (const [a, b] of EDGES) { (NEXT[a] ??= []).push(b); (NEXT[b] ??= []).push(a); }
+const dist = (a: XY, b: XY) => Math.hypot(a.x - b.x, a.y - b.y);
+const nearestNode = (p: XY, among: string[] = Object.keys(NODES)) => among.reduce((best, id) => (dist(NODES[id], p) < dist(NODES[best], p) ? id : best), among[0]);
+/** Shortest path between two nodes (Dijkstra on a dozen nodes), as a list of node ids including both ends. */
+function pathBetween(from: string, to: string): string[] {
+  const best: Record<string, number> = { [from]: 0 }, prev: Record<string, string> = {}, open = new Set([from]);
+  while (open.size) {
+    let cur = ""; for (const id of open) if (!cur || best[id] < best[cur]) cur = id;
+    open.delete(cur); if (cur === to) break;
+    for (const n of NEXT[cur] ?? []) { const d = best[cur] + dist(NODES[cur], NODES[n]); if (best[n] === undefined || d < best[n]) { best[n] = d; prev[n] = cur; open.add(n); } }
+  }
+  const out = [to]; while (out[0] !== from) { const p = prev[out[0]]; if (!p) return [from, to]; out.unshift(p); }
+  return out;
+}
+/** Waypoints from a body's position to a target: along the graph, then straight to the target. */
+function routeTo(from: XY, target: XY, endNode?: string): XY[] {
+  const a = nearestNode(from), b = endNode ?? nearestNode(target);
+  const pts = pathBetween(a, b).map((id) => NODES[id]);
+  if (pts.length && dist(pts[0], from) < 8) pts.shift();
+  if (!endNode || dist(pts[pts.length - 1] ?? from, target) > 1) pts.push(target);
+  return pts;
+}
+const clear = (a: XY, b: XY) => { for (let i = 1; i <= 8; i++) { const t = i / 8; if (blocked(a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t)) return false; } return true; };
+/** The nearest graph node a pet can walk straight to; used to unstick a pet wedged on a building corner. */
+const unstickNode = (p: XY): XY => { const ids = Object.keys(NODES).sort((a, b) => dist(NODES[a], p) - dist(NODES[b], p)); return NODES[ids.find((id) => clear(p, NODES[id])) ?? ids[0]]; };
+const RING = ["lawn", "rt", "rtr", "rr", "rbr", "rb", "rbl", "rl", "rtl"], DINER_SIDE = ["diner", "dinerBend", "rtl"];
 
 const hash = (s: string) => Array.from(s).reduce((h, c) => (h * 31 + c.charCodeAt(0)) >>> 0, 7);
 const clamp = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v));
@@ -74,6 +124,7 @@ export function TownClient({ pets }: { pets: Pet[] }) {
   const keys = useRef<Set<string>>(new Set());
   const sceneRef = useRef<HTMLDivElement>(null);
   const frameRef = useRef<HTMLDivElement>(null);
+  const interacted = useRef(false);
   const pickedRef = useRef<string | null>(null);
   pickedRef.current = picked;
   const mineRef = useRef(mineIds);
@@ -95,7 +146,7 @@ export function TownClient({ pets }: { pets: Pet[] }) {
     pets.forEach((p, i) => {
       if (m.has(p.id)) return;
       const s = saved[p.id] && mineIds.has(p.id) ? saved[p.id] : spawn(p, i);
-      m.set(p.id, { id: p.id, x: clamp(s.x, 60, W - 60), y: clamp(s.y, 60, H - 40), tx: null, ty: null, vx: 0, vy: 0, face: 1, idle: 2 + (hash(p.id) % 5), moving: false });
+      m.set(p.id, { id: p.id, x: clamp(s.x, 60, W - 60), y: clamp(s.y, 60, H - 40), tx: null, ty: null, route: [], stuck: 0, vx: 0, vy: 0, face: 1, idle: 2 + (hash(p.id) % 5), moving: false });
     });
     for (const id of Array.from(m.keys())) if (!byId.has(id)) m.delete(id);
   }, [pets, mineIds, byId]);
@@ -131,28 +182,36 @@ export function TownClient({ pets }: { pets: Pet[] }) {
           if (k.has("ArrowRight") || k.has("d")) vx += 1;
           if (k.has("ArrowUp") || k.has("w")) vy -= 1;
           if (k.has("ArrowDown") || k.has("s")) vy += 1;
-          if (vx || vy) { b.tx = b.ty = null; const n = Math.hypot(vx, vy); vx = (vx / n) * SPEED; vy = (vy / n) * SPEED; }
+          if (vx || vy) { b.tx = b.ty = null; b.route = []; const n = Math.hypot(vx, vy); vx = (vx / n) * SPEED; vy = (vy / n) * SPEED; }
         }
         if (!vx && !vy && b.tx !== null && b.ty !== null) {
           const dx = b.tx - b.x, dy = b.ty - b.y, d = Math.hypot(dx, dy);
           const sp = mine ? SPEED : WANDER;
-          if (d < 4) { b.tx = b.ty = null; b.idle = 3 + Math.random() * 6; if (mine) { const at = placeAt(b.x, b.y); if (at && b.id === pickedRef.current) { setArrived(at.id); setPlace(at.id); } } }
-          else { vx = (dx / d) * sp; vy = (dy / d) * sp; }
+          if (d < 4) {
+            const next = b.route.shift();
+            if (next) { b.tx = next.x; b.ty = next.y; }
+            else { b.tx = b.ty = null; b.idle = 3 + Math.random() * 6; if (mine) { const at = placeAt(b.x, b.y); if (at && b.id === pickedRef.current) { setArrived(at.id); setPlace(at.id); if (at.id !== "lawn" && interacted.current && pet.mood !== "asleep") chirp(pet.species, pet.mood); } } }
+          } else { vx = (dx / d) * sp; vy = (dy / d) * sp; }
         }
         if (!mine && !vx && !vy && pet.mood !== "asleep" && !reduced) {
           b.idle -= dt;
           if (b.idle <= 0) {
-            const t = pet.mood === "hungry" ? { x: 360 + Math.random() * 220 - 110, y: 350 + Math.random() * 60 - 30 } : { x: 673 + Math.random() * 300 - 150, y: 405 + Math.random() * 160 - 80 };
-            b.tx = t.x; b.ty = t.y;
+            const among = pet.mood === "hungry" ? DINER_SIDE : RING;
+            const at = nearestNode(b, among), options = (NEXT[at] ?? []).filter((n) => among.includes(n));
+            const to = NODES[options.length ? options[Math.floor(Math.random() * options.length)] : among[Math.floor(Math.random() * among.length)]];
+            b.route = []; b.tx = to.x + Math.random() * 36 - 18; b.ty = to.y + Math.random() * 24 - 12;
           }
         }
         if (vx || vy) {
           let nx = b.x + vx * dt, ny = b.y + vy * dt;
-          if (blocked(nx, ny)) { if (!blocked(nx, b.y)) ny = b.y; else if (!blocked(b.x, ny)) nx = b.x; else { nx = b.x; ny = b.y; b.tx = b.ty = null; } }
+          if (blocked(nx, ny)) { if (!blocked(nx, b.y)) ny = b.y; else if (!blocked(b.x, ny)) nx = b.x; else { nx = b.x; ny = b.y; } }
           nx = clamp(nx, 50, W - 50); ny = clamp(ny, 50, H - 30);
           if (vx) b.face = vx < 0 ? -1 : 1;
+          // safety net: a pet that still has a target but has not moved for about a second is wedged on a
+          // corner, so point it at the nearest graph node it can reach in a straight line and carry on
+          if (b.tx !== null && Math.hypot(nx - b.x, ny - b.y) < 0.3 * SPEED * dt * 0.2) { b.stuck += dt; if (b.stuck > 1) { const n = unstickNode(b); b.tx = n.x; b.ty = n.y; b.stuck = 0; } } else b.stuck = 0;
           b.x = nx; b.y = ny; b.moving = true; changed = true;
-          if (mine && b.id === pickedRef.current && (keys.current.size > 0)) { const at = placeAt(b.x, b.y); if (at && at.id !== arrived) { setArrived(at.id); setPlace(at.id); } else if (!at && arrived) setArrived(null); }
+          if (mine && b.id === pickedRef.current && (keys.current.size > 0)) { const at = placeAt(b.x, b.y); if (at && at.id !== arrived) { setArrived(at.id); setPlace(at.id); if (at.id !== "lawn" && interacted.current && pet.mood !== "asleep") chirp(pet.species, pet.mood); } else if (!at && arrived) setArrived(null); }
         } else if (b.moving) { b.moving = false; changed = true; }
       }
       // keep names readable: nudge wanderers apart
@@ -178,16 +237,17 @@ export function TownClient({ pets }: { pets: Pet[] }) {
   };
   const onGround = (e: PointerEvent<HTMLDivElement>) => {
     const el = sceneRef.current; if (!el) return;
+    interacted.current = true;
     const r = el.getBoundingClientRect();
-    const x = (e.clientX - r.left) / scale, y = (e.clientY - r.top) / scale;
+    const x = clamp((e.clientX - r.left) / scale, 50, W - 50), y = clamp((e.clientY - r.top) / scale, 50, H - 30);
     const hit = PLACES.find((p) => solid(p) && inside(x, y, p));
     if (hit) { setPlace(hit.id); if (picked && mineIds.has(picked)) walkTo(picked, hit.id); return; }
-    if (picked && mineIds.has(picked)) { const b = bodies.current.get(picked); if (b && !blocked(x, y)) { b.tx = x; b.ty = y; setArrived(null); } }
+    if (picked && mineIds.has(picked)) { const b = bodies.current.get(picked); if (b && !blocked(x, y)) { const r = routeTo(b, { x, y }); const first = r.shift()!; b.tx = first.x; b.ty = first.y; b.route = r; setArrived(null); } }
     el.focus({ preventScroll: true });
   };
   const walkTo = useCallback((petId: string, to: PlaceId) => {
     const p = PLACES.find((x) => x.id === to); const b = bodies.current.get(petId);
-    if (!p || !b) return; const d = door(p); b.tx = d.x; b.ty = d.y; setArrived(null); setPlace(to);
+    if (!p || !b) return; const r = routeTo(b, door(p), to); const first = r.shift()!; b.tx = first.x; b.ty = first.y; b.route = r; setArrived(null); setPlace(to);
     sceneRef.current?.focus({ preventScroll: true });
   }, []);
 
@@ -221,7 +281,7 @@ export function TownClient({ pets }: { pets: Pet[] }) {
         </div>
       </section>
 
-      <section className="wrap kb-town" style={{ paddingBottom: 72 }}>
+      <section className="wrap wrap--wide kb-town" style={{ paddingBottom: 72 }}>
         <div className="kb-town__frame" ref={frameRef}>
           <div
             ref={sceneRef}
@@ -229,7 +289,7 @@ export function TownClient({ pets }: { pets: Pet[] }) {
             role="application"
             aria-label="Kibble Town. Arrow keys move your selected pet; click the ground to send it somewhere."
             tabIndex={0}
-            onKeyDown={(e) => onKey(e, true)}
+            onKeyDown={(e) => { interacted.current = true; onKey(e, true); }}
             onKeyUp={(e) => onKey(e, false)}
             onBlur={() => keys.current.clear()}
             onPointerDown={onGround}
@@ -251,6 +311,10 @@ export function TownClient({ pets }: { pets: Pet[] }) {
                 </button>
               ))}
               <span className="kb-town__sign kb-town__sign--lawn" style={{ left: 673, top: 300 }}>Lawn</span>
+              <span className="kb-town__steam" aria-hidden="true" style={{ left: 352, top: 104 }}><i /><i /><i /></span>
+              <span className={`kb-town__flags ${here(PLACES[1]).length ? "kb-town__flags--up" : ""}`} aria-hidden="true">
+                {[[908, 70], [952, 48], [1002, 36], [1048, 56], [1078, 100]].map(([x, y]) => <i key={x} style={{ left: x, top: y }} />)}
+              </span>
               {pets.map((pet) => {
                 const b = bodies.current.get(pet.id); if (!b) return null;
                 const isMine = mineIds.has(pet.id), on = picked === pet.id;
