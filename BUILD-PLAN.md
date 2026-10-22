@@ -36,12 +36,12 @@ Research spikes (throwaway, outside the repo):
 - [ ] Organizer FAQ: still not published as of 21 Oct evening. Telegram check 21 Oct: NEAR Protocol Official group, Elliot (NearBuilders owner): "submissions only open Nov 1, you can work on it before; there should be a blog post coming soon". NearBuilders: existing products are fine if meaningful NEAR features land in the window; only adding a wallet connect does not count. Open question in NEAR Dev: whether agents listed on the NEAR Agent Market can be entries. Also seen: NEAR DevHub's "NEAR Agent Market" (hire and list agents; t.me/nearaimarket), a fit for listing Kibble pets via /api/hire in the Agent Economy track.
 - [ ] **November window checklist (agreed 21 Oct; every item ships inside Nov 1-14, in this order):**
   1. [ ] Prompt on chain: personality prompts in the pets contract, read by the brain each thought, hash of the assembled prompt committed with the memory root.
-  2. [ ] Real x402: seller side on `@fastnear/x402` (v2 exact, near:mainnet), settled through a facilitator; feed-transaction proof stays as the wallet fallback.
-  3. [ ] Proper signature verification: each reply checked against the enclave's attested key server-side; "verified" only when it passes.
-  4. [ ] Dressing as real art: hats, scarves, bows, glasses rendered through the art pipeline, bought with kibble, recorded on the NFT, worn everywhere; folds in the level 5 and 10 evolution looks.
-  5. [ ] Voice: spoken replies through NEAR AI Cloud's private speech models, a voice per species, mute switch.
-  6. [ ] Autonomous daily actions: once a day each pet decides (duel when rich, job when hungry, visit when lonely) and writes why in its diary; scheduled Netlify function.
-  7. [ ] Prover page: paste a pet id, see the on-chain prompt, diary, hash, enclave signature and on-chain root, all checked live.
+  2. [ ] Proper signature verification: each reply checked against the enclave's attested key server-side; "verified" only when it passes.
+  3. [ ] Prover page: paste a pet id, see the on-chain prompt, diary, hash, enclave signature and on-chain root, all checked live.
+  4. [ ] Real x402: seller side on `@fastnear/x402` (v2 exact, near:mainnet), settled through a facilitator; feed-transaction proof stays as the wallet fallback.
+  5. [ ] Dressing as real art: hats, scarves, bows, glasses rendered through the art pipeline, bought with kibble, recorded on the NFT, worn everywhere; folds in the level 5 and 10 evolution looks.
+  6. [ ] Voice: spoken replies through NEAR AI Cloud's private speech models, a voice per species, mute switch.
+  7. [ ] Autonomous daily actions: once a day each pet decides (duel when rich, job when hungry, visit when lonely) and writes why in its diary; scheduled Netlify function.
   8. [ ] Auto-challenge: every new adopter gets a duel challenge from Judge within a minute, so the arena fills itself during judging.
   9. [ ] Chain Signatures: a pet keeps a small USDC pocket on Base it can spend by itself, signed through NEAR.
   10. [ ] Meta transactions: arena and pets calls for guests relayed by relayer.kibble.near so guests never pay gas.
