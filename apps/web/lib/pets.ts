@@ -37,6 +37,8 @@ export type Pet = {
   parents?: [string, string] | null;
   children?: number;
   studFee?: string | null;
+  /** block timestamp (ns) of its last birth; parents rest seven days after one */
+  lastBredAt?: number;
 };
 
 /** The one worn item a render shows: the head first, then the face, then the neck. */

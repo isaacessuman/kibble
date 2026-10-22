@@ -144,12 +144,14 @@ export function Nav({ active, children }: { active?: string; children?: ReactNod
     { label: hasPet ? "My pets" : "Adopt", href: hasPet ? "/my" : "/adopt" },
     { label: "Town", href: "/town" },
     { label: "Arena", href: "/arena" },
+    { label: "Tournament", href: "/tournament" },
     { label: "Jobs", href: "/jobs" },
     { label: "Market", href: "/market" },
-    { label: "Leaderboard", href: "/leaderboard" },
-    { label: "How it works", href: "/guide" },
-    { label: "Prover", href: "/prove" },
     { label: "Breed", href: "/breed" },
+    { label: "Leaderboard", href: "/leaderboard" },
+    { label: "Prover", href: "/prove" },
+    { label: "How it works", href: "/guide" },
+    { label: "Judges", href: "/judges" },
     ...(wallet.account === ADMIN_ACCOUNT ? [{ label: "Admin", href: "/admin" }] : []),
   ];
   return (

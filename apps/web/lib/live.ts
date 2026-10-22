@@ -35,6 +35,7 @@ export function fromView(v: PetView, owner = ""): Pet {
     parents: v.parents ?? null,
     children: v.children ?? 0,
     studFee: v.stud_fee ?? null,
+    lastBredAt: v.last_bred_at ?? 0,
   };
 }
 

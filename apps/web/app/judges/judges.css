@@ -1,15 +1,68 @@
-/* The judges' tour: hero, the five tracks, then twelve numbered stops. */
-.jd{display:flex;flex-direction:column;gap:24px}
-.jd-tracks{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:12px}
-.jd-stops{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:12px;counter-reset:stop}
-.jd-stop{display:flex;gap:18px;align-items:flex-start;border-left:5px solid var(--lilac);animation:jd-in .4s ease both}
-.jd-stop__n{flex:none;width:40px;height:40px;border-radius:50%;background:var(--lilac);color:var(--cream-000);display:grid;place-items:center;font-family:var(--font-display);font-weight:600;font-size:18px}
-.jd-stop__grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:6px 20px;background:var(--cream-000);border-radius:var(--radius-md);padding:10px 14px}
-.jd-stop__cta{flex:none;align-self:center}
-@keyframes jd-in{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
-@media (max-width:900px){.jd-stop{flex-wrap:wrap}.jd-stop__cta{width:100%;align-self:auto}}
-@media (prefers-reduced-motion:reduce){.jd-stop{animation:none}}
-
-/* flex children must not grow to their grid content on phones */
+/* The judges' tour: hero with Judge, what to expect, the five tracks, twelve stops in two
+   columns, the MCP server, and what is under the hood. */
+.jd{display:flex;flex-direction:column;gap:28px;padding-bottom:72px}
+.jd>section:not(.kb-hero){width:min(1180px,100% - 32px);margin-inline:auto;box-sizing:border-box}
 .jd>*{min-width:0;max-width:100%}
+.jd .kb-hero{grid-template-columns:minmax(0,1fr) minmax(260px,360px);align-items:center;padding-bottom:12px}
+.jd-jump{gap:10px}
+
+/* the guide */
+.jd-guide{position:relative;border-radius:var(--radius-lg);background:var(--lilac-soft);box-shadow:var(--shadow-card);padding:18px;display:flex;flex-direction:column;align-items:center;gap:10px}
+.jd-guide img{width:100%;max-width:280px;aspect-ratio:1;border-radius:var(--radius-md);object-fit:cover;animation:kb-hero-float 7s ease-in-out infinite}
+.jd-guide__plate{display:flex;flex-direction:column;align-items:center;gap:2px;text-align:center}
+.jd-guide__name{font-family:var(--font-display);font-weight:600;font-size:26px}
+.jd-guide__badge{position:absolute;top:14px;left:14px}
+
+/* what to expect, tracks */
+.jd-expect{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px}
+.jd-expect__card{gap:6px;padding:20px 22px}
+.jd-tracks{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:12px}
+.jd-track{display:flex;flex-direction:column;gap:6px;background:var(--cream-100);border-radius:var(--radius-md);padding:14px 16px;box-shadow:var(--shadow-card);min-width:0}
+.jd-head{display:flex;align-items:baseline;justify-content:space-between;gap:16px;flex-wrap:wrap}
+
+/* stops */
+.jd-stops{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
+.jd-stop{display:flex;flex-direction:column;gap:10px;background:var(--cream-100);border-radius:var(--radius-md);padding:20px 22px;border-left:6px solid var(--lilac);box-shadow:var(--shadow-card);animation:jd-in .4s ease both;min-width:0}
+.jd-stop__head{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.jd-stop__n{flex:none;width:34px;height:34px;border-radius:50%;background:var(--lilac);color:var(--cream-000);display:grid;place-items:center;font-family:var(--font-display);font-weight:600;font-size:16px}
+.jd-stop__title{flex:1;min-width:180px;font-size:18px}
+.jd-stop__why{line-height:1.5}
+.jd-stop__grid{display:grid;grid-template-columns:1fr;gap:4px;background:var(--cream-000);border-radius:var(--radius-sm);padding:10px 14px}
+.jd-stop__cta{padding-top:2px}
 .jd-stop .kb-badge{white-space:normal;text-align:left;line-height:1.3}
+
+/* the MCP server */
+.jd-mcp{display:grid;grid-template-columns:minmax(0,1.4fr) minmax(0,1fr);gap:14px;align-items:start}
+.jd-mcp__main{display:flex;flex-direction:column;gap:14px;background:var(--cream-100);border-radius:var(--radius-lg);padding:26px 28px;box-shadow:var(--shadow-card);min-width:0}
+.jd-mcp__title{margin:0;font-size:40px}
+.jd-mcp__side{display:flex;flex-direction:column;gap:12px;background:var(--lilac-soft);border-radius:var(--radius-lg);padding:22px 24px;min-width:0}
+.jd-code{margin:0;background:var(--ink);color:var(--cream-000);border-radius:var(--radius-sm);padding:14px 16px;font-family:var(--font-mono);font-size:13px;line-height:1.6;overflow-x:auto;white-space:pre}
+:root[data-theme="dark"] .jd-code{background:var(--cream-000)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]) .jd-code{background:var(--cream-000)}}
+.jd-inline{font-family:var(--font-mono);font-size:12px;background:var(--cream-000);border-radius:6px;padding:1px 6px}
+.jd-tools{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.jd-tool{display:flex;flex-direction:column;gap:2px;background:var(--cream-000);border-radius:var(--radius-sm);padding:10px 12px;min-width:0}
+.jd-tool__name{font-family:var(--font-mono);font-size:13px;font-weight:500;color:var(--lilac)}
+.jd-expectlist{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:8px}
+.jd-expectlist li{display:grid;grid-template-columns:118px minmax(0,1fr);gap:10px;align-items:start;background:var(--cream-000);border-radius:var(--radius-sm);padding:10px 12px}
+.jd-hire{background:var(--cream-000);border-radius:var(--radius-sm);padding:10px 12px;line-height:1.5}
+
+/* under the hood */
+.jd-hood{display:flex;flex-direction:column;gap:16px;background:var(--sky-soft);padding:26px 28px}
+.jd-hood__text{display:flex;flex-direction:column;gap:8px;max-width:72ch}
+.jd-hood__grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px}
+.jd-hood__tile{display:flex;flex-direction:column;gap:2px;background:var(--cream-000);border-radius:var(--radius-sm);padding:12px 14px;text-decoration:none;color:var(--ink);min-width:0}
+.jd-hood__tile .jd-tool__name{color:var(--sky);overflow-wrap:anywhere}
+
+@keyframes jd-in{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
+@media (max-width:1100px){.jd-tracks{grid-template-columns:repeat(3,minmax(0,1fr))}.jd-hood__grid{grid-template-columns:repeat(2,minmax(0,1fr))}.jd-tools{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media (max-width:900px){
+  .jd .kb-hero{grid-template-columns:1fr}
+  .jd-guide{max-width:320px}
+  .jd-expect,.jd-stops,.jd-mcp,.jd-tracks{grid-template-columns:1fr}
+  .jd-mcp__main,.jd-mcp__side,.jd-hood{padding:18px}
+  .jd-mcp__title{font-size:32px}
+  .jd-expectlist li{grid-template-columns:1fr}
+  .jd-stop{padding:16px}
+}
+@media (prefers-reduced-motion:reduce){.jd-stop{animation:none}.jd-guide img{animation:none}}

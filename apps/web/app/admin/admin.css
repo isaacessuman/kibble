@@ -1,0 +1,55 @@
+/* The owner's room: a compact hero with four tiles, the attention band, then money, pets,
+   settings and the explanation, each section the same width with the same rhythm. */
+.ad{display:flex;flex-direction:column;gap:28px;padding-bottom:72px}
+.ad>section:not(.kb-hero){width:min(1180px,100% - 32px);margin-inline:auto;box-sizing:border-box}
+.ad>*{min-width:0;max-width:100%}
+.ad .kb-hero--compact{grid-template-columns:minmax(0,1fr) minmax(320px,520px);align-items:center}
+.ad-tiles{grid-template-columns:repeat(2,minmax(0,1fr))}
+.kb-tile__n{font-size:12px}
+
+.ad-head{display:flex;align-items:baseline;justify-content:space-between;gap:16px;flex-wrap:wrap}
+.ad-card{padding:20px 22px}
+
+/* attention */
+.ad-attention{display:flex;flex-direction:column;gap:12px;padding:20px 24px}
+.ad-attention__list{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:8px 24px}
+.ad-attention__list li{display:flex;gap:10px;align-items:flex-start;min-width:0}
+.ad-attention__dot{width:8px;height:8px;border-radius:50%;background:var(--coral-fill,var(--coral));flex:none;margin-top:7px}
+
+/* money */
+.ad-money{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px;align-items:start}
+.ad-row{display:flex;justify-content:space-between;gap:12px;align-items:baseline}
+.ad-meter{height:8px;border-radius:999px;background:var(--cream-200);overflow:hidden}
+.ad-meter span{display:block;height:100%;background:var(--mint-fill,var(--mint));border-radius:999px;transition:width .4s}
+.ad-accounts{width:100%;border-collapse:collapse}
+.ad-accounts td{padding:8px 0;border-top:1px solid var(--cream-200);vertical-align:top}
+.ad-accounts tr:first-child td{border-top:0}
+.ad-accounts td:last-child{text-align:right;white-space:nowrap;padding-left:12px}
+.ad-topup{display:grid;grid-template-columns:minmax(0,1fr) 76px auto;gap:8px;align-items:center}
+.ad-topup .input{padding:8px 10px;text-align:right}
+
+/* pets */
+.ad-table{padding:8px 16px}
+.ad-table .table td,.ad-table .table th{padding:12px 10px}
+
+/* settings + activity */
+.ad-three{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px;align-items:start}
+.ad-act{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:10px;align-items:start;padding:10px 0;border-top:1px solid var(--cream-200)}
+.ad-act .kb-badge{white-space:nowrap}
+
+/* how it works */
+.ad-how{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:18px 28px;padding:24px 26px}
+
+@media (max-width:1100px){.ad-money,.ad-three{grid-template-columns:1fr 1fr}}
+@media (max-width:900px){
+  .ad .kb-hero--compact{grid-template-columns:1fr}
+  .ad-money,.ad-three,.ad-how{grid-template-columns:1fr}
+  .ad-attention{padding:16px}
+  .ad-card,.ad-how{padding:16px}
+}
+@media (prefers-reduced-motion:reduce){.ad-meter span{transition:none}}
+
+/* activity lines stay two lines: the diary has the whole story */
+.ad-act a{text-decoration:none}
+.ad-act a:hover{text-decoration:underline}
+.ad-act__text{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;line-height:1.4}

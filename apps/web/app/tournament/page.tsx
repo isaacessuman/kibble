@@ -30,7 +30,7 @@ export default async function TournamentPage() {
   const sunday = nextSunday();
   return (
     <>
-      <Nav active="Arena" />
+      <Nav active="Tournament" />
       <main className="tn">
         <PageHero
           eyebrow="Sunday tournament"

@@ -2,23 +2,27 @@
 
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
-import { Badge, Button, PetSprite, Strip, PageHero } from "@/components/kibble";
+import { Badge, Button, Strip, PageHero } from "@/components/kibble";
 import { renderFor, namePool, type Pet } from "@/lib/pets";
 import { describeTxError, nearToYocto, useWallet } from "@/lib/wallet";
 import { guestNear, PETS, guestCall } from "@/lib/guest-sign";
 import { loadSession } from "@/lib/session";
 
-/* The breeding board. Owners list a pet with a fee (wallet or guest key). A proposer picks a
-   stud, one of their own pets and a name, and pays the fee plus the mint fee and the child's
-   first bowl in one wallet transaction; the contract rolls the child and gives it to them. */
+/* The nursery. A stud rack of pets whose owners opened them to breeding, a form to propose a
+   birth (stud + one of yours + a name, one wallet transaction), and a listing card to open one
+   of your own. The contract rolls the child and mints it to the proposer. */
 
 export type Stud = { pet: Pet; fee: string };
+export type Birth = { child: Pet; a: Pet | null; b: Pet | null } | null;
 const MINT_FEE = 0.1;
 const FIRST_BOWL = 0.2;
+const REST_MS = 7 * 24 * 3_600_000;
 const near = (yocto: string) => Number(BigInt(yocto) / 1_000_000_000_000_000_000n) / 1_000_000;
 const fmt = (n: number) => n.toFixed(3).replace(/0+$/, "").replace(/\.$/, "");
+/** days of rest left after a birth, 0 when ready */
+const restDays = (p: Pet) => (p.lastBredAt ? Math.max(0, Math.ceil((p.lastBredAt / 1e6 + REST_MS - Date.now()) / 86_400_000)) : 0);
 
-export function BreedClient({ studs }: { studs: Stud[] }) {
+export function BreedClient({ studs, latest }: { studs: Stud[]; latest: Birth }) {
   const wallet = useWallet();
   const router = useRouter();
   const [mine, setMine] = useState<Pet[]>([]);
@@ -28,8 +32,8 @@ export function BreedClient({ studs }: { studs: Stud[] }) {
   const [name, setName] = useState(namePool[Math.floor(Math.random() * namePool.length)]);
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [listPet, setListPet] = useState<string>("");
   const [fee, setFee] = useState("0.05");
-  const [listing, setListing] = useState<string | null>(null);
 
   // my pets: the wallet's, and the guest pet in this browser
   useEffect(() => {
@@ -40,11 +44,14 @@ export function BreedClient({ studs }: { studs: Stud[] }) {
       const all = lists.flat();
       setMine(all);
       if (!withPet && all[0]) setWithPet(all[0].id);
+      if (!listPet && all[0]) { setListPet(all[0].id); if (all[0].studFee) setFee(fmt(near(all[0].studFee))); }
     });
   }, [wallet.account]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const ready = mine.filter((p) => p.level >= 2 && p.mood !== "asleep");
+  const ready = mine.filter((p) => p.level >= 2 && p.mood !== "asleep" && restDays(p) === 0);
   const canPay = !!wallet.account;
+  const listed = mine.find((p) => p.id === listPet);
+  const total = picked ? near(picked.fee) + MINT_FEE + FIRST_BOWL : 0;
 
   const breed = async () => {
     if (!picked || !withPet) return;
@@ -54,7 +61,6 @@ export function BreedClient({ studs }: { studs: Stud[] }) {
       const account = wallet.account ?? (await wallet.connect());
       if (!account) throw new Error("Connect a wallet to pay the fee and the child's first bowl");
       const before = ((await (await fetch(`/api/pets/of?account=${encodeURIComponent(account)}`)).json()).pets ?? []) as Pet[];
-      const total = near(picked.fee) + MINT_FEE + FIRST_BOWL;
       await wallet.call(PETS, "breed", { stud_id: picked.pet.id, pet_id: withPet, name: name.trim() }, nearToYocto(total), "80000000000000");
       let child: Pet | undefined;
       for (let i = 0; i < 6 && !child; i++) {
@@ -85,7 +91,6 @@ export function BreedClient({ studs }: { studs: Stud[] }) {
         await wallet.call(PETS, "set_stud_fee", args, "0", "30000000000000");
       }
       router.refresh();
-      setListing(null);
     } catch (e) {
       setError(describeTxError(e, open ? "Could not list the pet" : "Could not unlist the pet"));
     } finally {
@@ -96,99 +101,181 @@ export function BreedClient({ studs }: { studs: Stud[] }) {
   return (
     <main className="br">
       <PageHero
-        eyebrow="Breeding"
+        eyebrow="The nursery"
         tone="coral"
-        title="Two pets, one new life."
-        lede={<>Any two pets of different owners, both awake and level 2 or more. The lending owner names a fee; the proposer pays it plus the mint fee and the child&apos;s first bowl, and keeps the child. Species and colour each come from one parent, the personality too with a one-in-five fresh roll, and the child is born with both parents&apos; stories in its diary.</>}
+        title="Two pets, one new pet."
+        lede={<>Pick a stud, pick one of yours, name the pup. The contract rolls the species, colour and trait from both parents, pays the stud&apos;s bowl, and the newborn gets a first memory written from both diaries inside the enclave. Breeding has no gender: any two pets of different owners can.</>}
         aside={
-          <div className="card stack" style={{ gap: 10 }}>
-            <span className="label muted">Open one of yours to breeding</span>
-            {mine.length === 0 && <span className="small muted">{wallet.account || guestPet ? "No pets of yours here yet." : "Connect a wallet, or adopt a pet, to list one."}</span>}
-            {mine.map((p) => (
-              <div key={p.id} className="row" style={{ justifyContent: "space-between", gap: 10, alignItems: "center" }}>
-                <span className="row" style={{ gap: 8, alignItems: "center" }}>
+          latest ? (
+            <div className="br-birth">
+              <span className="label muted">Latest birth · pet #{latest.child.id}</span>
+              <div className="br-birth__row">
+                <Parent p={latest.a} fallback={latest.child.parents?.[0]} />
+                <span className="br-birth__op">+</span>
+                <Parent p={latest.b} fallback={latest.child.parents?.[1]} />
+                <span className="br-birth__op">=</span>
+                <a href={`/pet/${latest.child.id}`} className="br-birth__pet br-birth__pet--child">
                   {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img src={renderFor(p)} alt="" width={40} height={40} style={{ borderRadius: 10 }} />
-                  <span className="stack" style={{ gap: 0 }}><span style={{ fontWeight: 800 }}>{p.name}</span><span className="small muted">level {p.level}{p.studFee ? ` · listed at ${fmt(near(p.studFee))} NEAR` : p.level < 2 ? " · breeds from level 2" : ""}</span></span>
-                </span>
-                {p.studFee ? (
-                  <Button size="sm" variant="secondary" onClick={() => list(p, false)} disabled={busy !== null}>Unlist</Button>
-                ) : listing === p.id ? (
-                  <span className="row" style={{ gap: 6 }}>
-                    <input className="input" inputMode="decimal" value={fee} onChange={(e) => setFee(e.target.value)} style={{ width: 90 }} aria-label="Stud fee in NEAR" />
-                    <Button size="sm" onClick={() => list(p, true)} disabled={busy !== null || p.level < 2}>{busy === `list-${p.id}` ? "Listing" : "List"}</Button>
-                  </span>
-                ) : (
-                  <Button size="sm" variant="secondary" onClick={() => setListing(p.id)} disabled={busy !== null || p.level < 2 || p.mood === "asleep"}>Open to breeding</Button>
-                )}
+                  <img src={renderFor(latest.child)} alt="" />
+                  <span className="br-birth__name">{latest.child.name}</span>
+                  <span className="small muted">newborn{latest.child.trait === "comet" ? " · comet" : ""}</span>
+                </a>
               </div>
-            ))}
-            {!wallet.account && <Button size="sm" variant="secondary" onClick={() => wallet.connect().catch(() => undefined)}>Connect a wallet</Button>}
-            <div className="br-family" aria-hidden="true">
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img src="/pets/pup-fed.webp" alt="" /><span>+</span>
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img src="/pets/bot-fed.webp" alt="" /><span>=</span>
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img src="/pets/pup-fed-beanie.webp" alt="" className="br-family__child" />
+              {latest.child.memory && <span className="small muted br-birth__story">&ldquo;{latest.child.memory.slice(0, 140)}{latest.child.memory.length > 140 ? "…" : ""}&rdquo;</span>}
             </div>
-          </div>
+          ) : (
+            <div className="br-birth">
+              <span className="label muted">No births yet</span>
+              <div className="br-birth__row" aria-hidden="true">
+                <span className="br-birth__pet"><img src="/pets/pup-fed.webp" alt="" /><span className="br-birth__name">a pup</span></span>
+                <span className="br-birth__op">+</span>
+                <span className="br-birth__pet"><img src="/pets/bot-fed.webp" alt="" /><span className="br-birth__name">a bot</span></span>
+                <span className="br-birth__op">=</span>
+                <span className="br-birth__pet br-birth__pet--child"><img src="/pets/cat-fed.webp" alt="" /><span className="br-birth__name">?</span></span>
+              </div>
+              <span className="small muted">The first child born here will show up in this corner.</span>
+            </div>
+          )
         }
       >
-        <Badge tone="rare">1 in 100 is born with a comet</Badge>
         <Badge tone="money">95% of the fee to the stud&apos;s bowl</Badge>
-        <Badge tone="neutral">a week&apos;s rest after each birth</Badge>
+        <Badge tone="neutral">7 days rest for both parents</Badge>
+        <Badge tone="rare">1 in 100 is a comet</Badge>
       </PageHero>
 
       {error && <Strip tone="warn">{error}</Strip>}
 
-      <section className="stack" style={{ gap: 14, paddingBottom: 24 }}>
-        <h2 className="display-md">Open to breeding</h2>
-        {studs.length === 0 && <p className="body muted">Nobody has opened a pet to breeding yet. Be the first: list one of yours above.</p>}
-        <div className="br-grid">
+      <section className="stack" style={{ gap: 14 }}>
+        <div className="br-head">
+          <h2 className="display-md">Studs for hire</h2>
+          <span className="small muted">{studs.length} listed · fees go into their bowls</span>
+        </div>
+        {studs.length === 0 && <p className="body muted" style={{ margin: 0 }}>Nobody has opened a pet to breeding yet. Be the first: list one of yours below.</p>}
+        <div className="br-rack">
           {studs.map((s) => {
             const p = s.pet;
             const own = mine.some((m) => m.id === p.id);
+            const rest = restDays(p);
+            const blocked = own || p.mood === "asleep" || rest > 0;
+            const on = picked?.pet.id === p.id;
             return (
-              <article key={p.id} className={`card br-stud ${picked?.pet.id === p.id ? "br-stud--on" : ""}`}>
-                <PetSprite src={renderFor(p)} species={p.species} mood={p.mood} name={p.name} level={p.level} size="100%" />
-                <div className="row" style={{ justifyContent: "space-between", alignItems: "baseline" }}>
-                  <span className="title">{p.name}</span>
-                  <span className="num">{fmt(near(s.fee))} NEAR</span>
+              <article key={p.id} className={`br-stud ${on ? "br-stud--on" : ""} ${blocked ? "br-stud--off" : ""}`}>
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img src={renderFor(p)} alt="" className="br-stud__img" />
+                <div className="stack" style={{ gap: 4, minWidth: 0 }}>
+                  <span className="br-stud__name">{p.name} <span className="small muted">#{p.id}</span></span>
+                  <span className="small muted">{p.species} · level {p.level} · {p.personality}{p.trait ? ` · ${p.trait}` : ""} · {p.children ?? 0} {p.children === 1 ? "pup" : "pups"} sired</span>
+                  <span className="row" style={{ gap: 8, marginTop: 4 }}>
+                    <span className="num">{fmt(near(s.fee))} NEAR</span>
+                    {on ? (
+                      <Badge tone="money">chosen</Badge>
+                    ) : own ? (
+                      <Badge tone="neutral">yours</Badge>
+                    ) : p.mood === "asleep" ? (
+                      <Badge tone="neutral">asleep</Badge>
+                    ) : rest > 0 ? (
+                      <Badge tone="neutral">resting {rest}d</Badge>
+                    ) : (
+                      <button type="button" className="br-choose" onClick={() => { setPicked(s); setError(null); }}>Choose</button>
+                    )}
+                  </span>
                 </div>
-                <span className="small muted">{p.species} · level {p.level}{p.trait ? ` · ${p.trait}` : ""} · {p.children ?? 0} {p.children === 1 ? "child" : "children"} · {p.owner}</span>
-                <Button size="sm" onClick={() => { setPicked(s); setError(null); }} disabled={own || p.mood === "asleep"}>{own ? "Yours" : p.mood === "asleep" ? "Asleep" : "Breed with " + p.name}</Button>
               </article>
             );
           })}
         </div>
       </section>
 
-      {picked && (
-        <section className="card stack br-form" style={{ gap: 14 }} aria-label="Propose a breeding">
-          <div className="row" style={{ justifyContent: "space-between", alignItems: "baseline", flexWrap: "wrap", gap: 8 }}>
-            <span className="title">Breed with {picked.pet.name}</span>
-            <button type="button" className="small" style={{ background: "none", border: 0, cursor: "pointer", textDecoration: "underline", color: "var(--ink)" }} onClick={() => setPicked(null)}>Cancel</button>
-          </div>
-          <div className="br-fields">
-            <label className="stack" style={{ gap: 6 }}>
-              <span className="small">Your pet</span>
+      <section className="br-cols">
+        <div className="br-propose" aria-label="Propose a breeding">
+          <span className="display-md">Make a pup</span>
+          <div className="br-pair">
+            <div className="stack" style={{ gap: 6, minWidth: 0 }}>
+              <span className="label muted">Stud</span>
+              {picked ? (
+                <div className="br-slot">
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img src={renderFor(picked.pet)} alt="" />
+                  <span style={{ fontWeight: 800 }}>{picked.pet.name} #{picked.pet.id}</span>
+                  <span className="num small muted" style={{ marginLeft: "auto" }}>{fmt(near(picked.fee))}</span>
+                  <button type="button" className="br-choose" onClick={() => setPicked(null)} aria-label="Clear the stud">✕</button>
+                </div>
+              ) : (
+                <div className="br-slot br-slot--empty"><span className="small muted">Choose a stud from the rack above</span></div>
+              )}
+            </div>
+            <span className="br-pair__op" aria-hidden="true">+</span>
+            <label className="stack" style={{ gap: 6, minWidth: 0 }}>
+              <span className="label muted">Your pet</span>
               <select className="input" value={withPet} onChange={(e) => setWithPet(e.target.value)}>
-                {ready.length === 0 && <option value="">No pet of yours is ready (awake, level 2 or more)</option>}
-                {ready.map((p) => <option key={p.id} value={p.id}>{p.name} · level {p.level}</option>)}
+                {ready.length === 0 && <option value="">{mine.length ? "None of yours is ready: awake, level 2, rested" : canPay ? "You have no pet yet" : "Connect a wallet to see your pets"}</option>}
+                {ready.map((p) => <option key={p.id} value={p.id}>{p.name} #{p.id} · {p.species} · level {p.level}</option>)}
               </select>
             </label>
-            <label className="stack" style={{ gap: 6 }}>
-              <span className="small">The child&apos;s name</span>
-              <input className="input" value={name} onChange={(e) => setName(e.target.value)} maxLength={24} />
-            </label>
           </div>
-          <span className="small muted">You pay {fmt(near(picked.fee))} NEAR to {picked.pet.name}&apos;s bowl, {MINT_FEE} NEAR mint fee and {FIRST_BOWL} NEAR into the child&apos;s first bowl: {fmt(near(picked.fee) + MINT_FEE + FIRST_BOWL)} NEAR in one transaction{canPay ? ` from ${wallet.account}` : ", from a connected wallet"}. The child is minted to you.</span>
-          <div className="row" style={{ gap: 10 }}>
-            <Button onClick={breed} disabled={busy !== null || !withPet || name.trim().length < 2}>{busy === "breed" ? "Confirm in your wallet" : canPay ? `Breed · ${fmt(near(picked.fee) + MINT_FEE + FIRST_BOWL)} NEAR` : "Connect a wallet and breed"}</Button>
+          <label className="stack" style={{ gap: 6 }}>
+            <span className="label muted">Name the pup</span>
+            <input className="input" value={name} onChange={(e) => setName(e.target.value)} maxLength={24} />
+          </label>
+          <div className="br-go">
+            <Button onClick={breed} disabled={busy !== null || !picked || !withPet || name.trim().length < 2}>{busy === "breed" ? "Confirm in your wallet" : picked ? (canPay ? `Breed for ${fmt(total)} NEAR` : "Connect a wallet and breed") : "Pick a stud first"}</Button>
+            <span className="small muted">
+              {picked
+                ? <>{fmt(near(picked.fee) * 0.95)} NEAR into {picked.pet.name}&apos;s bowl, {fmt(near(picked.fee) * 0.05)} to the shelter, {MINT_FEE} mint fee and {FIRST_BOWL} into the pup&apos;s first bowl. One wallet signature; the pup is minted to you and appears on My pets.</>
+                : <>You pay the stud&apos;s fee, the {MINT_FEE} NEAR mint fee and {FIRST_BOWL} NEAR into the pup&apos;s first bowl, in one wallet transaction.</>}
+            </span>
           </div>
-        </section>
-      )}
+        </div>
+
+        <div className="stack" style={{ gap: 14 }}>
+          <div className="br-listing">
+            <span className="label" style={{ color: "var(--gold)" }}>Your listing</span>
+            <span className="display-md" style={{ fontSize: 24 }}>List a pet as a stud, earn while it sleeps</span>
+            <span className="small muted">Any awake pet of yours at level 2 or more can be listed. Set the fee; 95% lands in its bowl the moment someone breeds with it, and the bowl pays for its thoughts.</span>
+            {mine.length > 0 ? (
+              <>
+                <div className="br-listing__fields">
+                  <select className="input" value={listPet} onChange={(e) => { setListPet(e.target.value); const p = mine.find((m) => m.id === e.target.value); if (p?.studFee) setFee(fmt(near(p.studFee))); }} aria-label="Pet to list">
+                    {mine.map((p) => <option key={p.id} value={p.id}>{p.name} #{p.id}{p.studFee ? ` · listed at ${fmt(near(p.studFee))}` : p.level < 2 ? " · breeds from level 2" : ""}</option>)}
+                  </select>
+                  <input className="input num" inputMode="decimal" value={fee} onChange={(e) => setFee(e.target.value)} aria-label="Stud fee in NEAR" />
+                </div>
+                <div className="row" style={{ gap: 10 }}>
+                  {listed?.studFee ? (
+                    <>
+                      <Button size="sm" onClick={() => list(listed, true)} disabled={busy !== null}>{busy === `list-${listed.id}` ? "Saving" : "Update fee"}</Button>
+                      <Button size="sm" variant="secondary" onClick={() => list(listed, false)} disabled={busy !== null}>Unlist</Button>
+                    </>
+                  ) : (
+                    <Button size="sm" onClick={() => listed && list(listed, true)} disabled={busy !== null || !listed || listed.level < 2 || listed.mood === "asleep"}>{busy === `list-${listed?.id}` ? "Listing" : "Open to breeding"}</Button>
+                  )}
+                </div>
+              </>
+            ) : (
+              <div className="row" style={{ gap: 10 }}>
+                {!wallet.account && <Button size="sm" variant="secondary" onClick={() => wallet.connect().catch(() => undefined)}>Connect a wallet</Button>}
+                <Button size="sm" variant="secondary" href="/adopt">Adopt a pet</Button>
+              </div>
+            )}
+          </div>
+          <div className="card stack br-dice">
+            <span className="title">How the dice fall</span>
+            <span className="small muted">Species and colour each come from one parent, 50/50. The personality is one parent&apos;s, with a fresh roll one time in five. Traits: 5% from a crowned parent, 25% from a halo, 50% from shades or a sparkle, and 1 pup in 100 is born a comet, which no adoption can give. The pup starts at level 1 with a first memory about its family, and both parents rest for a week.</span>
+          </div>
+        </div>
+      </section>
     </main>
+  );
+}
+
+function Parent({ p, fallback }: { p: Pet | null; fallback?: string }) {
+  if (!p) return <span className="br-birth__pet"><span className="br-birth__blank" /><span className="br-birth__name">#{fallback ?? "?"}</span></span>;
+  return (
+    <a href={`/pet/${p.id}`} className="br-birth__pet">
+      {/* eslint-disable-next-line @next/next/no-img-element */}
+      <img src={renderFor(p)} alt="" />
+      <span className="br-birth__name">{p.name}</span>
+      <span className="small muted">#{p.id}</span>
+    </a>
   );
 }
