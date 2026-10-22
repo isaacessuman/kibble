@@ -328,6 +328,20 @@ fn thinking_and_feeding_earn_xp() {
 }
 
 #[test]
+fn fed_by_counts_people_not_feeds() {
+    let mut c = setup();
+    let id = mint_for(&mut c, alice(), NEAR);
+    testing_env!(ctx(bob(), NEAR / 10, 2).build());
+    c.feed(id.clone());
+    testing_env!(ctx(bob(), NEAR / 10, 3).build());
+    let v = c.feed(id.clone());
+    assert_eq!(v.fed_by, 1, "the same person twice is one feeder");
+    testing_env!(ctx(alice(), NEAR / 10, 4).build());
+    let v = c.feed(id);
+    assert_eq!(v.fed_by, 2);
+}
+
+#[test]
 fn an_abandoned_pet_can_be_adopted_from_the_shelter() {
     let mut c = setup();
     let id = mint_for(&mut c, alice(), NEAR);

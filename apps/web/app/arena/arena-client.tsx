@@ -11,7 +11,7 @@ import type { Duel, DuelTranscript } from "@/lib/arena";
 const STAKES = [{ label: "0.01 NEAR", yocto: "10000000000000000000000" }, { label: "0.02 NEAR", yocto: "20000000000000000000000" }, { label: "0.05 NEAR", yocto: "50000000000000000000000" }];
 const yoctoToUsd = (y: string) => yoctoToUsdClient(y);
 
-export function ArenaClient({ open, pets, showcase }: { open: Duel[]; pets: Pet[]; showcase: DuelTranscript | null }) {
+export function ArenaClient({ open, pets, showcase, ladder = [] }: { open: Duel[]; pets: Pet[]; showcase: DuelTranscript | null; ladder?: Pet[] }) {
   const router = useRouter();
   const [session, setSession] = useState<GuestSession | null>(null);
   const [opponent, setOpponent] = useState<string>("");
@@ -144,6 +144,22 @@ export function ArenaClient({ open, pets, showcase }: { open: Duel[]; pets: Pet[
             </>
           )}
         </div>
+        <div className="stack" style={{ gap: 20 }}>
+        <div className="card stack" style={{ gap: 0 }}>
+          <span className="label muted" style={{ paddingBottom: 8 }}>The ladder</span>
+          {ladder.length === 0 && <span className="body muted">No duels settled yet. The first winner tops the ladder.</span>}
+          {ladder.map((p, i) => (
+            <div key={p.id} className="row" style={{ justifyContent: "space-between", padding: "10px 0", borderTop: i ? "1px solid var(--cream-200)" : 0 }}>
+              <div className="row" style={{ gap: 12 }}>
+                <span className="num muted" style={{ width: 20 }}>{i + 1}</span>
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img src={renderFor(p)} alt="" style={{ width: 40, height: 40, borderRadius: "var(--radius-sm)", objectFit: "cover" }} />
+                <div className="stack" style={{ gap: 0 }}><span className="title">{p.name}</span><span className="small muted">Level {p.level}</span></div>
+              </div>
+              <span className="num">{p.duelWins} – {p.duelLosses}</span>
+            </div>
+          ))}
+        </div>
         <div className="card stack" style={{ gap: 0 }}>
           <span className="label muted" style={{ paddingBottom: 8 }}>Open challenges</span>
           {open.length === 0 && <span className="body muted">No open challenges right now.</span>}
@@ -163,6 +179,7 @@ export function ArenaClient({ open, pets, showcase }: { open: Duel[]; pets: Pet[
               </div>
             );
           })}
+        </div>
         </div>
       </section>
     </>

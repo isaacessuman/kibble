@@ -18,7 +18,7 @@ use near_sdk::collections::LazyOption;
 use near_sdk::json_types::U128;
 use near_sdk::serde::Deserialize;
 use near_sdk::serde_json;
-use near_sdk::store::IterableMap;
+use near_sdk::store::{IterableMap, LookupSet};
 use near_sdk::{
     env, log, near, require, AccountId, BorshStorageKey, Gas, NearToken, PanicOnDefault, Promise,
     PromiseOrValue,
@@ -43,6 +43,18 @@ enum StorageKey {
     Enumeration,
     Approval,
     Pets,
+    Feeders,
+}
+
+/// State layout before `feeders` existed (v2).
+#[near(serializers = [borsh])]
+pub struct ContractV2 {
+    tokens: NonFungibleToken,
+    metadata: LazyOption<NFTContractMetadata>,
+    pets: IterableMap<TokenId, Pet>,
+    config: Config,
+    next_id: u64,
+    treasury: u128,
 }
 
 /// Where locked funds go when the arena settles.
@@ -78,10 +90,28 @@ pub struct Contract {
     config: Config,
     next_id: u64,
     treasury: u128,
+    /// "<pet id>:<account>" for every account that has fed a pet, so `fed_by` counts people.
+    feeders: LookupSet<String>,
 }
 
 #[near]
 impl Contract {
+    /// One-time upgrade from v2: adds the feeders set. Existing `fed_by` counts stay as they are.
+    #[private]
+    #[init(ignore_state)]
+    pub fn migrate_v3() -> Self {
+        let old: ContractV2 = env::state_read().expect("No v2 state");
+        Self {
+            tokens: old.tokens,
+            metadata: old.metadata,
+            pets: old.pets,
+            config: old.config,
+            next_id: old.next_id,
+            treasury: old.treasury,
+            feeders: LookupSet::new(StorageKey::Feeders),
+        }
+    }
+
     #[init]
     pub fn new(config: Config) -> Self {
         require!(!env::state_exists(), "Already initialized");
@@ -108,6 +138,7 @@ impl Contract {
             config,
             next_id: 1,
             treasury: 0,
+            feeders: LookupSet::new(StorageKey::Feeders),
         }
     }
 
@@ -545,10 +576,13 @@ impl Contract {
         let food = amount - fee;
         self.treasury += fee;
         let now = env::block_timestamp();
+        let first_time = self.feeders.insert(format!("{}:{}", pet_id, from));
         let pet = self.pets.get_mut(pet_id).expect("No such pet");
         pet.balance += food;
         pet.last_fed_at = now;
-        pet.fed_by += 1;
+        if first_time {
+            pet.fed_by += 1;
+        }
         Self::grant_xp(pet_id, pet, 8);
         if pet.mood == Mood::Asleep {
             pet.mood = Mood::Content;
