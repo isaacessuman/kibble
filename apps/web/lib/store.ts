@@ -1,5 +1,5 @@
 import "server-only";
-import { createHash } from "node:crypto";
+import { memoryPublic as kitMemoryPublic, memoryRootOf as kitMemoryRoot } from "kibble-kit";
 import { getDoc, putDoc } from "./db";
 import type { PetView } from "./near";
 
@@ -127,27 +127,10 @@ export async function teachTrick(petId: string, name: string, phrase: string): P
   return m.tricks;
 }
 
-/** Stable JSON: keys sorted at every level, so the same diary always hashes the same way
-    whatever store it came back from. */
-function canonical(v: unknown): string {
-  if (Array.isArray(v)) return `[${v.map(canonical).join(",")}]`;
-  if (v && typeof v === "object") {
-    const o = v as Record<string, unknown>;
-    return `{${Object.keys(o).sort().filter((k) => o[k] !== undefined).map((k) => `${JSON.stringify(k)}:${canonical(o[k])}`).join(",")}}`;
-  }
-  return JSON.stringify(v);
-}
-
-/** The hash the contract holds as memory_root: the conversation, its summary and the tricks,
-    without receipts, snapshots or the diary of chain events (those arrive between thoughts and
-    would make the hash drift), so anyone can recompute it from the public record. */
-export function memoryRootOf(m: PetMemory): string {
-  return createHash("sha256").update(canonical(memoryPublic(m))).digest("hex");
-}
-/** What the hash covers, for anyone who wants to check it themselves. */
-export function memoryPublic(m: PetMemory) {
-  return { summary: m.summary, messages: m.messages.map((x) => ({ role: x.role, content: x.content, at: x.at, chatId: x.chatId ?? null })), tricks: m.tricks.map((t) => ({ name: t.name, phrase: t.phrase, at: t.at })) };
-}
+/** The hash the contract holds as memory_root, and what it covers: from kibble-kit, so any
+    project can recompute it the same way. */
+export const memoryRootOf = (m: PetMemory) => kitMemoryRoot(m);
+export const memoryPublic = (m: PetMemory) => kitMemoryPublic(m);
 
 /** "2 hours ago", for the prompt and the diary. */
 export function ago(at: number, now = Date.now()) {

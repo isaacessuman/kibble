@@ -1,0 +1,32 @@
+{
+  "name": "kibble-kit",
+  "version": "0.1.0",
+  "description": "The Kibble pet brain as a library: give any NEAR NFT a bowl, a diary and a private, verified mind on NEAR AI Cloud.",
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "scripts": {
+    "build": "tsc -p .",
+    "typecheck": "tsc -p . --noEmit"
+  },
+  "dependencies": {
+    "@noble/curves": "2.0.1",
+    "@noble/hashes": "2.0.1"
+  },
+  "devDependencies": {
+    "@types/node": "24.9.1",
+    "typescript": "5.9.3",
+    "near-kit": "0.20.2"
+  },
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "files": [
+    "dist",
+    "examples",
+    "README.md"
+  ]
+}

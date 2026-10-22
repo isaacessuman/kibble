@@ -3,6 +3,7 @@ import OpenAI from "openai";
 import personalities from "@content/personalities.json";
 import { PETS, brainForPets, cached, forget, getPetView, near, yoctoToUsd, type PetView } from "./near";
 import { FOLD_AT, FOLD_COUNT, addEvent, ago, appendMessages, loadMemory, memoryRootOf, saveMemory, syncEvents, type PetMemory } from "./store";
+import { assemblePrompt } from "kibble-kit";
 import { fetchSignature, sha256hex, verifyReply } from "./verify";
 
 /* The brain: builds the pet's prompt from the words held on chain, thinks inside NEAR AI
@@ -51,30 +52,7 @@ function ai() {
 }
 
 export function systemPrompt(pet: PetView, memory: PetMemory, waking: boolean, blocks: Record<string, string> = filePrompts()) {
-  const file = filePrompts();
-  const block = (k: string) => blocks[k] ?? file[k] ?? "";
-  const vars: Record<string, string> = {
-    name: pet.name,
-    species: pet.species,
-    owner: memory.ownerName ? `${memory.ownerName}, your owner` : "your owner",
-    kibble: String(pet.kibble),
-    balance: `$${yoctoToUsd(pet.balance).toFixed(2)}`,
-    mood: pet.mood,
-    age_days: String(pet.age_days),
-    level: String(pet.level),
-    memory: memory.summary || "nothing yet, you are new",
-    recent: "",
-  };
-  const diary = memory.events.slice(-8).map((e) => `- ${ago(e.at)}: ${e.text}`).join("\n");
-  vars.memory = memory.summary || "nothing yet, you are new";
-  const fill = (s: string) => s.replace(/\{(\w+)\}/g, (_, k) => vars[k] ?? `{${k}}`);
-  const shared = fill(block("shared"));
-  const moodKey = waking ? "wake" : pet.mood === "content" ? "fed" : pet.mood;
-  const moodBlock = block(`mood:${moodKey}`);
-  const lately = diary ? `\nWhat happened to you lately (newest last). You may bring these up when they fit, briefly and in your own words:\n${diary}` : "";
-  const tricks = memory.tricks.length ? `\nTricks your owner taught you. When asked to do one by name, perform it exactly, in character:\n${memory.tricks.map((t) => `- ${t.name}: ${t.phrase}`).join("\n")}` : "";
-  const personality = block(pet.personality_id) || block("sleepy");
-  return `${shared}${lately}${tricks}\n\n${personality}\n${moodBlock}`;
+  return assemblePrompt(blocks, { name: pet.name, species: pet.species, personality_id: pet.personality_id, kibble: pet.kibble, balanceText: `$${yoctoToUsd(pet.balance).toFixed(2)}`, mood: pet.mood, age_days: pet.age_days, level: pet.level }, memory, { waking, fallback: filePrompts() });
 }
 
 export type ThoughtResult = {

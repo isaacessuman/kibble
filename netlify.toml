@@ -2,7 +2,7 @@
 # never here. The Next.js runtime is detected automatically.
 [build]
   base = "apps/web"
-  command = "pnpm build"
+  command = "pnpm --filter kibble-kit build && pnpm build"
   publish = ".next"
 
 [build.environment]
