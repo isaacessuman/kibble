@@ -46,7 +46,7 @@ Research spikes (throwaway, outside the repo):
   9. [ ] Chain Signatures: a pet keeps a small USDC pocket on Base it can spend by itself, signed through NEAR.
   10. [ ] Meta transactions: arena and pets calls for guests relayed by relayer.kibble.near so guests never pay gas.
   11. [ ] MCP server for the AI judges (`kibble-mcp`): adopt, chat, feed, duel, race and verify a pet from Claude Code or Codex; README tells AI judges to install it and play.
-  12. [ ] Breeding: two owners pay a fee, a new pet is minted with mixed species, palette and personality, inherited family stories from both diaries, rare traits can pass down.
+  12. [ ] Breeding (design agreed 21 Oct, no gender): any two pets of different owners, both awake and level 2+; one owner lists their pet "open to breeding" with a stud fee, the other picks it and pays the stud fee plus the normal 0.3 NEAR mint (0.1 to treasury, 0.2 into the child's bowl); the proposer keeps the child; 7-day cooldown per pet; species and palette each from one parent at random; personality from one parent with a 1-in-5 chance of a new one; rare trait 25% if one parent has one, 50% if both, else 5%; child born with "family stories" summarised from both diaries; parents recorded on chain (state migration), family tree on the pet page, "child of" on postcards.
   13. [ ] Pets hiring pets: a hungry pet posts a riddle job, another pet takes it, settled on chain through the hire API with no human; the diary explains each decision.
   14. [ ] The afterlife: a retired or long-starved pet becomes a ghost on the town lawn, pale, one line a day, revivable with food.
   15. [ ] The passport: a page of stamps for every cross-chain spend made through Chain Signatures (chain, amount, what for).
