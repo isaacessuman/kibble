@@ -1,6 +1,7 @@
 import { Nav } from "@/components/kibble";
 import { livePets } from "@/lib/live";
 import { TownClient } from "./town-client";
+import "./town.css";
 
 export const dynamic = "force-dynamic";
 

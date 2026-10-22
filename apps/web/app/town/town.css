@@ -1,0 +1,21 @@
+/* Town extras that live beside the engine: the clock's tint and the meeting bubbles.
+   Everything is a token so the dark theme and reduced motion behave. */
+
+/* day and night: a tint layer over the painting, driven by --kb-night (0 = noon, 1 = midnight) */
+.kb-town__sky{position:absolute;inset:0;pointer-events:none;z-index:1;mix-blend-mode:multiply;background:linear-gradient(180deg,rgba(40,48,110,calc(var(--kb-night,0) * .55)) 0%,rgba(30,34,80,calc(var(--kb-night,0) * .62)) 100%);transition:background 2s linear}
+.kb-town__dusk{position:absolute;inset:0;pointer-events:none;z-index:1;mix-blend-mode:screen;opacity:var(--kb-dusk,0);background:linear-gradient(180deg,rgba(255,140,80,.25) 0%,rgba(255,120,120,.12) 60%,transparent 100%);transition:opacity 2s linear}
+.kb-town__lamp{position:absolute;width:140px;height:140px;border-radius:50%;transform:translate(-50%,-50%);pointer-events:none;z-index:2;opacity:var(--kb-night,0);background:radial-gradient(closest-side,rgba(255,214,120,.55),rgba(255,214,120,.18) 55%,transparent 70%);animation:kb-lamp 3.6s ease-in-out infinite}
+.kb-town__lamp:nth-child(2n){animation-delay:1.2s}
+@keyframes kb-lamp{0%,100%{transform:translate(-50%,-50%) scale(1)}50%{transform:translate(-50%,-50%) scale(1.06)}}
+.kb-town__clock{position:absolute;right:14px;top:12px;z-index:5;display:inline-flex;align-items:center;gap:6px;background:var(--cream-000);border:1px solid var(--cream-200);border-radius:var(--radius-pill);padding:4px 10px;font-size:12px;font-weight:800;color:var(--ink-soft);pointer-events:none}
+.kb-town--night .kb-town__tag,.kb-town--night .kb-town__sign{background:var(--cream-100)}
+
+/* meetings: two pets stop, face each other, one line each */
+.kb-town__bubble{position:absolute;transform:translate(-50%,-100%);max-width:220px;background:var(--cream-000);color:var(--ink);border:1px solid var(--cream-200);border-radius:14px;padding:8px 12px;font-size:13px;line-height:1.35;box-shadow:var(--shadow-pop,var(--shadow-card));z-index:1000;animation:kb-bubble .25s ease-out both;pointer-events:none}
+.kb-town__bubble::after{content:"";position:absolute;left:50%;bottom:-7px;width:12px;height:12px;background:var(--cream-000);border-right:1px solid var(--cream-200);border-bottom:1px solid var(--cream-200);transform:translateX(-50%) rotate(45deg)}
+.kb-town__bubble--thinking{color:var(--ink-soft);font-style:italic}
+.kb-town__bubble--mine{border-color:var(--kibble)}
+@keyframes kb-bubble{0%{opacity:0;transform:translate(-50%,-92%) scale(.9)}100%{opacity:1;transform:translate(-50%,-100%) scale(1)}}
+.kb-town__meet{position:absolute;transform:translate(-50%,-50%);z-index:999;width:16px;height:16px;border-radius:50%;background:var(--kibble);opacity:.0;animation:kb-meet .9s ease-out both;pointer-events:none}
+@keyframes kb-meet{0%{opacity:.6;transform:translate(-50%,-50%) scale(.4)}100%{opacity:0;transform:translate(-50%,-50%) scale(3)}}
+@media (prefers-reduced-motion: reduce){.kb-town__lamp{animation:none}.kb-town__bubble{animation:none}.kb-town__meet{display:none}.kb-town__sky,.kb-town__dusk{transition:none}}

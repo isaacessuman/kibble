@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { Badge, Button, KibbleBar, PetSprite, chirp } from "@/components/kibble";
 import { money, renderFor, type Pet } from "@/lib/pets";
 import { loadSession } from "@/lib/session";
+import { cachedToken, guestOwnerToken, walletOwnerToken } from "@/lib/chat-auth";
 import { useWallet } from "@/lib/wallet";
 import { FeedSheet } from "../pet/[id]/feed-sheet";
 
@@ -103,6 +104,19 @@ function spawn(p: Pet, i: number): { x: number; y: number } {
   return { x: 673 + Math.cos(a) * Math.min(r, 190) * 1.15, y: 405 + Math.sin(a) * Math.min(r, 110) };
 }
 
+/** The town's clock: 0 at noon, 1 at midnight, with a dusk/dawn glow either side. */
+function skyFor(d: Date) {
+  const h = d.getHours() + d.getMinutes() / 60;
+  const night = h >= 21 || h < 5 ? 1 : h >= 18 ? (h - 18) / 3 : h < 7 ? 1 - (h - 5) / 2 : 0;
+  const dusk = h >= 17.5 && h <= 20.5 ? 1 - Math.abs(h - 19) / 1.5 : h >= 5 && h <= 7.5 ? 1 - Math.abs(h - 6.25) / 1.25 : 0;
+  const word = night > 0.7 ? "Night" : h < 12 ? (night > 0 ? "Dawn" : "Morning") : night > 0 ? "Evening" : "Afternoon";
+  return { night: Math.max(0, Math.min(1, night)), dusk: Math.max(0, Math.min(0.7, dusk * 0.7)), word, time: d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) };
+}
+/* Lantern spots traced over the painting; they glow at night. */
+const LAMPS: XY[] = [{ x: 300, y: 300 }, { x: 560, y: 235 }, { x: 775, y: 225 }, { x: 1000, y: 335 }, { x: 905, y: 405 }, { x: 710, y: 555 }, { x: 430, y: 560 }, { x: 318, y: 500 }];
+const MEET_RADIUS = 62;
+type Meeting = { a: string; b: string; x: number; y: number; where: string; lines: Array<{ pet: string; name: string; text: string }> | null; note?: string };
+
 // ------------------------------------------------------------------ the component
 export function TownClient({ pets }: { pets: Pet[] }) {
   const router = useRouter();
@@ -117,6 +131,21 @@ export function TownClient({ pets }: { pets: Pet[] }) {
   const [arrived, setArrived] = useState<PlaceId | null>(null);
   const [feeding, setFeeding] = useState<Pet | null>(null);
   const [reduced, setReduced] = useState(false);
+  const [sky, setSky] = useState(() => skyFor(new Date(2026, 0, 1, 12)));
+  const [meeting, setMeeting] = useState<Meeting | null>(null);
+  const meetingRef = useRef<Meeting | null>(null);
+  meetingRef.current = meeting;
+  const met = useRef<Map<string, number>>(new Map());
+  const walletRef = useRef(wallet);
+  walletRef.current = wallet;
+  useEffect(() => {
+    const tickClock = () => setSky(skyFor(new Date()));
+    tickClock();
+    const t = setInterval(tickClock, 60_000);
+    return () => clearInterval(t);
+  }, []);
+  const skyRef = useRef(sky);
+  skyRef.current = sky;
   const [scale, setScale] = useState(1);
   const [, tick] = useState(0);
 
@@ -137,6 +166,33 @@ export function TownClient({ pets }: { pets: Pet[] }) {
     const mineFirst = pets.find((p) => mineIds.has(p.id))?.id;
     if (mineFirst) setPicked(mineFirst); else if (!picked) setPicked(pets[0]?.id ?? null);
   }, [pets, mineIds, picked]);
+  /** Your pet bumped into another one: both stop, face each other, and say one line each. */
+  const startMeeting = useCallback(async (a: Body, b: Body) => {
+    const pa = byId.get(a.id), pb = byId.get(b.id);
+    if (!pa || !pb) return;
+    const key = [a.id, b.id].sort().join("-");
+    met.current.set(key, Date.now());
+    a.tx = a.ty = null; a.route = []; keys.current.clear();
+    a.face = b.x < a.x ? -1 : 1; b.face = a.x < b.x ? -1 : 1;
+    const at = placeAt(a.x, a.y);
+    const where = at ? `the ${at.name.toLowerCase()}` : "the path";
+    const m: Meeting = { a: a.id, b: b.id, x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 - SPRITE * 0.2, where, lines: null };
+    setMeeting(m);
+    try {
+      let token = cachedToken(a.id)?.token ?? null;
+      if (!token) token = await guestOwnerToken(a.id);
+      if (!token && walletRef.current.account) token = await walletOwnerToken(a.id, walletRef.current.signMessage);
+      if (!token) throw new Error("Connect the wallet that owns this pet to let it talk");
+      const r = await fetch("/api/meet", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ token, petA: a.id, petB: b.id, where }) });
+      const d = (await r.json()) as { lines?: Meeting["lines"]; error?: string; repeat?: boolean };
+      if (!r.ok || !d.lines) throw new Error(d.error ?? "They did not get a word out");
+      setMeeting({ ...m, lines: d.lines, note: d.repeat ? "They met earlier; this is what they said." : undefined });
+    } catch (e) {
+      setMeeting({ ...m, lines: [], note: e instanceof Error ? e.message : "They nodded and moved on." });
+    }
+    setTimeout(() => setMeeting((cur) => (cur && cur.a === a.id && cur.b === b.id ? null : cur)), 14000);
+  }, [byId]);
+
   const pick = (id: string) => { userPicked.current = true; setPicked(id); setArrived(null); sceneRef.current?.focus({ preventScroll: true }); };
 
   // bodies follow the pet list; remembered positions win for your pets
@@ -176,6 +232,8 @@ export function TownClient({ pets }: { pets: Pet[] }) {
         if (!pet) continue;
         const mine = mineRef.current.has(b.id);
         let vx = 0, vy = 0;
+        const mt = meetingRef.current;
+        if (mt && (b.id === mt.a || b.id === mt.b)) { if (b.moving) { b.moving = false; changed = true; } continue; }
         if (mine && b.id === pickedRef.current) {
           const k = keys.current;
           if (k.has("ArrowLeft") || k.has("a")) vx -= 1;
@@ -196,7 +254,10 @@ export function TownClient({ pets }: { pets: Pet[] }) {
         if (!mine && !vx && !vy && pet.mood !== "asleep" && !reduced) {
           b.idle -= dt;
           if (b.idle <= 0) {
-            const among = pet.mood === "hungry" ? DINER_SIDE : RING;
+            // at night everyone drifts to the lawn and settles; at dawn the hungry queue at the diner
+            const nightNow = skyRef.current.night > 0.6;
+            if (nightNow && placeAt(b.x, b.y)?.id === "lawn") { b.idle = 30 + Math.random() * 30; continue; }
+            const among = nightNow ? ["lawn", "rt", "rb"] : pet.mood === "hungry" ? DINER_SIDE : RING;
             const at = nearestNode(b, among), options = (NEXT[at] ?? []).filter((n) => among.includes(n));
             const to = NODES[options.length ? options[Math.floor(Math.random() * options.length)] : among[Math.floor(Math.random() * among.length)]];
             b.route = []; b.tx = to.x + Math.random() * 36 - 18; b.ty = to.y + Math.random() * 24 - 12;
@@ -211,6 +272,14 @@ export function TownClient({ pets }: { pets: Pet[] }) {
           // corner, so point it at the nearest graph node it can reach in a straight line and carry on
           if (b.tx !== null && Math.hypot(nx - b.x, ny - b.y) < 0.3 * SPEED * dt * 0.2) { b.stuck += dt; if (b.stuck > 1) { const n = unstickNode(b); b.tx = n.x; b.ty = n.y; b.stuck = 0; } } else b.stuck = 0;
           b.x = nx; b.y = ny; b.moving = true; changed = true;
+          if (mine && b.id === pickedRef.current && !meetingRef.current) {
+            for (const o of m.values()) {
+              if (o.id === b.id || mineRef.current.has(o.id)) continue;
+              const op = byId.get(o.id); if (!op || op.mood === "asleep") continue;
+              const key = [b.id, o.id].sort().join("-"), lastMet = met.current.get(key) ?? 0;
+              if (Math.hypot(o.x - b.x, o.y - b.y) < MEET_RADIUS && Date.now() - lastMet > 60 * 60 * 1000) { void startMeeting(b, o); break; }
+            }
+          }
           if (mine && b.id === pickedRef.current && (keys.current.size > 0)) { const at = placeAt(b.x, b.y); if (at && at.id !== arrived) { setArrived(at.id); setPlace(at.id); if (at.id !== "lawn" && interacted.current && pet.mood !== "asleep") chirp(pet.species, pet.mood); } else if (!at && arrived) setArrived(null); }
         } else if (b.moving) { b.moving = false; changed = true; }
       }
@@ -226,7 +295,7 @@ export function TownClient({ pets }: { pets: Pet[] }) {
     };
     raf = requestAnimationFrame(step);
     return () => cancelAnimationFrame(raf);
-  }, [byId, reduced, arrived]);
+  }, [byId, reduced, arrived, startMeeting]);
 
   const onKey = (e: KeyboardEvent<HTMLDivElement>, down: boolean) => {
     const k = e.key.length === 1 ? e.key.toLowerCase() : e.key;
@@ -282,7 +351,7 @@ export function TownClient({ pets }: { pets: Pet[] }) {
       </section>
 
       <section className="wrap wrap--wide kb-town" style={{ paddingBottom: 72 }}>
-        <div className="kb-town__frame" ref={frameRef}>
+        <div className={`kb-town__frame ${sky.night > 0.5 ? "kb-town--night" : ""}`} ref={frameRef} style={{ "--kb-night": sky.night, "--kb-dusk": sky.dusk } as CSSProperties}>
           <div
             ref={sceneRef}
             className="kb-town__scene"
@@ -310,6 +379,9 @@ export function TownClient({ pets }: { pets: Pet[] }) {
                   <span className="kb-town__sign" style={{ left: p.door.x - p.x, top: p.door.y - p.y - 34 }}>{p.name}{here(p).length ? <span className="kb-town__sign-count">{here(p).length}</span> : null}</span>
                 </button>
               ))}
+              <div className="kb-town__sky" aria-hidden="true" />
+              <div className="kb-town__dusk" aria-hidden="true" />
+              {LAMPS.map((l) => <span key={`${l.x}-${l.y}`} className="kb-town__lamp" aria-hidden="true" style={{ left: l.x, top: l.y }} />)}
               <span className="kb-town__sign kb-town__sign--lawn" style={{ left: 673, top: 300 }}>Lawn</span>
               <span className="kb-town__steam" aria-hidden="true" style={{ left: 352, top: 104 }}><i /><i /><i /></span>
               <span className={`kb-town__flags ${here(PLACES[1]).length ? "kb-town__flags--up" : ""}`} aria-hidden="true">
@@ -330,8 +402,17 @@ export function TownClient({ pets }: { pets: Pet[] }) {
                   </div>
                 );
               })}
+              {meeting && (
+                <>
+                  <span className="kb-town__meet" aria-hidden="true" style={{ left: meeting.x, top: meeting.y }} />
+                  {meeting.lines === null && (() => { const b = bodies.current.get(meeting.a); return b ? <span className="kb-town__bubble kb-town__bubble--thinking kb-town__bubble--mine" style={{ left: b.x, top: b.y - SPRITE * 0.95 }}>thinking in the enclave…</span> : null; })()}
+                  {meeting.lines?.map((l, i) => { const b = bodies.current.get(l.pet); return b ? <span key={l.pet} className={`kb-town__bubble ${l.pet === meeting.a ? "kb-town__bubble--mine" : ""}`} style={{ left: b.x, top: b.y - SPRITE * 0.95 - (i ? 0 : 0), animationDelay: `${i * 1.2}s` }}>{l.text}</span> : null; })}
+                  {meeting.lines?.length === 0 && meeting.note && (() => { const b = bodies.current.get(meeting.a); return b ? <span className="kb-town__bubble kb-town__bubble--thinking" style={{ left: b.x, top: b.y - SPRITE * 0.95 }}>{meeting.note}</span> : null; })()}
+                </>
+              )}
             </div>
           </div>
+          <span className="kb-town__clock">{sky.word} · {sky.time}</span>
           <div className="row kb-town__legend"><Badge tone="money" dot>Fed</Badge><Badge tone="warn" dot>Hungry</Badge><Badge tone="neutral" dot>Asleep</Badge><Badge tone="rare" dot>Rare</Badge></div>
         </div>
 

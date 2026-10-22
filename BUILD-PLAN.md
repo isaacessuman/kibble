@@ -84,8 +84,8 @@ Research spikes (throwaway, outside the repo):
 
 Deliverable by Oct 31: every open question in `PRD.md` §10 answered and written into `ARCHITECTURE.md`. Research findings live in `RESEARCH.md`.
 
-  25. [ ] Town: pets react to each other (started 22 Oct): when your pet meets another on a path they stop, face each other and exchange one line each, paid by your pet, written into both diaries (`/api/meet`, owner token, one meeting per pair per hour).
-  26. [ ] Town: day and night (started 22 Oct): the map tints with the viewer's clock; lanterns glow at night, pets drift to the lawn and sleep, hungry ones queue at the diner in the morning.
+  25. [x] Town: pets react to each other (done 22 Oct): when your pet meets another on a path they stop, face each other and exchange one line each, paid by your pet, written into both diaries (`/api/meet`, owner token, one meeting per pair per hour).
+  26. [x] Town: day and night (done 22 Oct): the map tints with the viewer's clock; lanterns glow at night, pets drift to the lawn and sleep, hungry ones queue at the diner in the morning.
   27. [ ] Town: fountain of wishes on the lawn: drop 0.01 NEAR, your pet makes a wish in its own voice; the money feeds the pet that has been asleep longest (small contract call, `wish`).
   28. [ ] Town: live arena crowd: pets near the arena gather and comment while a duel is open; the winner walks out with the pot, the loser slopes off to the diner.
   29. [ ] Town: notice board on the lawn: open jobs, open duels, pets for sale, latest births, read live from the arena; clicking one walks your pet there.
