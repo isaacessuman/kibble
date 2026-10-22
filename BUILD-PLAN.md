@@ -8,7 +8,7 @@ Accounts and access (Isaac does these; Claude cannot create accounts or hold key
 - [x] `kibble.near` created in Meteor and funded with 16.7 NEAR (21 Oct). Key imported to the Mac keychain for the CLI. Prize payout goes here.
 - [x] Decision 21 Oct: no testnet. Local sandbox for tests, mainnet for everything real.
 - [x] NEAR AI Cloud account with credits (21 Oct). API key goes into `.env` when the brain service is built.
-- [ ] NEAR Intents 1-Click API key — **optional** (confirmed by efiz.near in NEAR Discord, 20 Oct): works without a key but swaps pay higher fees. Request one anyway to lower fees; find the request path on docs.near-intents.org.
+- [x] NEAR Intents 1-Click API key (done 22 Oct): Kibble registered as a partner at partners.near-intents.org (channel DApp), key "Kibble 1Click" auto-approved, stored as `ONECLICK_API_KEY` in `.env` and on Netlify. Optional per efiz.near (20 Oct), but lowers swap fees.
 - [x] Supabase project, Netlify site and GitHub repo (`isaacessuman/kibble`, private, made 21 Oct with honest history; make public at submission) all set up.
 - [x] X account @playkibble set up (21 Oct): bio, location, avatar and header. Still to do: follow @NEARProtocol and @NEAR_hckthn; first post waits for the demo. Claim/verify the Discord account so it can post.
 - [x] Project name: Kibble. `kibble.near` and `kibble.testnet` were free on 20 Oct; create `kibble.testnet` with the faucet command.
@@ -69,7 +69,7 @@ Research spikes (throwaway, outside the repo):
   18. [ ] Playwright judge path: adopt, chat, feed, duel, race, verify, run before every submission step.
   19. [ ] Intents for market buys and shelter adoption; a seeded shelter pet; duel ladder on the leaderboard; fed_by counting people.
   20. [ ] Quality pass: dark and phone on every page, copy, accessibility, reduced motion, error messages.
-  21. [ ] Robustness: rate limits on remaining routes, 1-Click API key, key-permission review, re-read HACKATHON.md, list pets on the NEAR Agent Market.
+  21. [ ] Robustness: rate limits on remaining routes, ~~1-Click API key~~ (done 22 Oct), key-permission review, re-read HACKATHON.md, list pets on the NEAR Agent Market.
   22. [ ] Presentation: README with video link, screenshots, architecture image, postcards tuned; organisers' FAQ checked.
   23. [ ] Submit Nov 12 or 13: payload shown to Isaac field by field, sent once, request id kept. Nov 14 is buffer.
   Isaac's own items: top up brain and players accounts, record the video (docs/VIDEO-SCRIPT.md), approve the X post, make the repo public, confirm the payload.
