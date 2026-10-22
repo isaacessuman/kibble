@@ -10,7 +10,7 @@ import type { DuelTranscript, JobText } from "./arena";
 export type PetsConfig = { admin: string; brain: string; arena: string; wrap_token: string; mint_fee: string; min_food: string; feed_fee_bps: number; base_uri: string; testnet_tools: boolean };
 export type ArenaConfig = { admin: string; pets: string; brain: string; referee_fee_bps: number; job_fee_bps: number; sale_fee_bps: number };
 
-export const ACCOUNTS = ["kibble.near", "pets.kibble.near", "arena.kibble.near", "brain.kibble.near", "players.kibble.near", "relayer.kibble.near"];
+export const ACCOUNTS = ["kibble.near", "pets.kibble.near", "arena.kibble.near", "brain.kibble.near", "players.kibble.near", "guests.kibble.near", "relayer.kibble.near"];
 const POLYGON_USDC = "nep245:v2_1.omni.hot.tg:137_qiStmoQJDQPTebaPjgx5VBxZv6L";
 
 /** Account balances in yoctoNEAR (near-kit's getBalance returns a decimal NEAR string). */

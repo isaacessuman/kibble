@@ -6,7 +6,8 @@
 //   node --env-file=../../.env scripts/seed-world.mjs seed          do it (about 0.75 NEAR from players.kibble.near)
 //   node --env-file=../../.env scripts/seed-world.mjs wake          feed every sleeping pet 0.05 NEAR (before judging)
 //
-// Everything goes through the same keys the app uses: players.kibble.near (house pets, sponsor)
+// Operator-only: this uses the players.kibble.near full key from the local .env (house pets). The server never has it;
+// it holds a function-call key for accept_duel and the guests.kibble.near sponsor key instead.
 // and the brain's function-call keys (fast_forward, deliver). Nothing here can touch a player's pet.
 import { InMemoryKeyStore, Near } from "near-kit";
 

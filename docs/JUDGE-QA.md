@@ -20,6 +20,9 @@ NEAR Intents 1-Click gives a one-hour deposit address for the asset you choose; 
 
 ## 5. What can the operator do, and not do?
 
+The server holds no full-access key to any account with pets' money: the brain's keys are function-call keys, the house account's server key can only accept duels, and guest accounts are created by `guests.kibble.near`, a sponsor that holds a few NEAR at a time.
+
+
 Can: set the mint fee, minimum first bowl, feed fee, base URI and the brain and arena accounts; withdraw the two treasuries; use the demo tools (`fast_forward`) while `testnet_tools` is true; top up the brain and the sponsor. Cannot: move a pet's balance, transfer a pet, read a conversation, or change a diary without the verify check failing. All of it is on the owner's room (`/admin`, admin wallet only) with the balances and a note of what each key can do.
 
 ## 6. Is this a game or a demo? Does anyone play?

@@ -162,7 +162,8 @@ export async function autoAccept(duelId: number): Promise<boolean> {
   } catch {
     return false;
   }
-  const key = process.env.PLAYERS_PRIVATE_KEY;
+  // a function-call key that can only call accept_duel on the arena; the players full key never reaches the server
+  const key = process.env.PLAYERS_ACCEPT_KEY;
   if (!key) return false;
   const signer = new Near({ network: NETWORK, keyStore: new InMemoryKeyStore({ [players]: key }), defaultSignerId: players });
   await signer.call(ARENA, "accept_duel", { duel_id: duelId }, { gas: "60 Tgas" });

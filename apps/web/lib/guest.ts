@@ -9,6 +9,9 @@ import { NETWORK, PETS, ARENA, near, type PetView } from "./near";
    The visitor never sees a wallet. They can move the pet to a real wallet later. */
 
 export const PLAYERS = process.env.PLAYERS_ACCOUNT ?? "players.kibble.near";
+/** The sponsor: a small account whose only job is to create guest accounts and mint their pets.
+    It holds a few NEAR at a time, so a stolen server key can lose only that. */
+export const SPONSOR = process.env.SPONSOR_ACCOUNT ?? "guests.kibble.near";
 /** Storage and gas for a fresh guest account. */
 const ACCOUNT_FUND = "0.1 NEAR";
 /** Sponsored adoption: mint fee + starting food, matching the contract's minimums. */
@@ -18,9 +21,9 @@ const MAX_SPONSORED = Number(process.env.MAX_SPONSORED_ADOPTIONS ?? 40);
 
 let players: Near | undefined;
 function signer(): Near {
-  const key = process.env.PLAYERS_PRIVATE_KEY;
-  if (!key) throw new Error("PLAYERS_PRIVATE_KEY is not set in .env");
-  if (!players) players = new Near({ network: NETWORK, keyStore: new InMemoryKeyStore({ [PLAYERS]: key }), defaultSignerId: PLAYERS });
+  const key = process.env.SPONSOR_PRIVATE_KEY;
+  if (!key) throw new Error("SPONSOR_PRIVATE_KEY is not set in .env");
+  if (!players) players = new Near({ network: NETWORK, keyStore: new InMemoryKeyStore({ [SPONSOR]: key }), defaultSignerId: SPONSOR });
   return players;
 }
 
@@ -36,7 +39,7 @@ export async function adoptAsGuest(opts: { nick: string; name: string; petsKey: 
   if (!/^ed25519:[1-9A-HJ-NP-Za-km-z]{43,44}$/.test(opts.petsKey) || !/^ed25519:[1-9A-HJ-NP-Za-km-z]{43,44}$/.test(opts.arenaKey)) {
     throw new Error("Bad key format");
   }
-  const accountId = `${nick}.${PLAYERS}`;
+  const accountId = `${nick}.${SPONSOR}`;
   if (await near().accountExists(accountId)) throw new Error("That nickname is taken");
 
   // counted in the store: retiring a pet lowers nft_total_supply, so supply alone could be cycled
@@ -45,9 +48,9 @@ export async function adoptAsGuest(opts: { nick: string; name: string; petsKey: 
   if (Math.max(Number(minted), sponsored) >= MAX_SPONSORED) throw new Error("All the free hackathon pets have been adopted. Wallet adoption is coming; for now, ask for an invite.");
   await putDoc("misc-sponsored-adoptions", "misc", { n: sponsored + 1 });
 
-  // 1. The account, paid by players.kibble.near, with two restricted keys and no full key.
+  // 1. The account, paid by the sponsor, with two restricted keys and no full key.
   const create = await signer()
-    .transaction(PLAYERS)
+    .transaction(SPONSOR)
     .createAccount(accountId)
     .transfer(accountId, ACCOUNT_FUND)
     .addKey(opts.petsKey, { type: "functionCall", receiverId: PETS, methodNames: ["link_owner", "retire"], allowance: "0.25 NEAR" })

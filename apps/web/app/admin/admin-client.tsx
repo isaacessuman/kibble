@@ -32,7 +32,7 @@ export function AdminClient({ balances, cfg, pets, views, activity, sponsoredCap
   const [busy, setBusy] = useState<string | null>(null);
   const [pc, setPc] = useState({ mint_fee: fmt(cfg.pets.mint_fee, 2), min_food: fmt(cfg.pets.min_food, 2), feed_fee_bps: String(cfg.pets.feed_fee_bps), base_uri: cfg.pets.base_uri, testnet_tools: cfg.pets.testnet_tools });
   const [ac, setAc] = useState({ referee_fee_bps: String(cfg.arena.referee_fee_bps), job_fee_bps: String(cfg.arena.job_fee_bps), sale_fee_bps: String(cfg.arena.sale_fee_bps) });
-  const [topup, setTopup] = useState({ brain: "1.5", players: "2" });
+  const [topup, setTopup] = useState({ brain: "1.5", players: "1", guests: "2" });
 
   const run = async (key: string, text: string, fn: () => Promise<unknown>, done: string) => {
     setBusy(key);
@@ -52,10 +52,10 @@ export function AdminClient({ balances, cfg, pets, views, activity, sponsoredCap
   // (charge_inference, 25 recent calls, 22 Oct); a guest adoption costs the sponsor 0.4 NEAR
   // (0.1 to fund the account, 0.3 for the mint and first bowl). Each keeps a 0.1 NEAR reserve for storage.
   const thoughtsLeft = Math.max(0, Math.floor((toNear(balances["brain.kibble.near"] ?? "0") - 0.1) / 0.00025));
-  const adoptionsFunded = Math.max(0, Math.floor((toNear(balances["players.kibble.near"] ?? "0") - 0.1) / 0.4));
+  const adoptionsFunded = Math.max(0, Math.floor((toNear(balances["guests.kibble.near"] ?? "0") - 0.1) / 0.4));
   const adoptionsCapped = Math.max(0, sponsoredCap - pets.length);
   const adoptionsLeft = Math.min(adoptionsFunded, adoptionsCapped);
-  const spare = (a: string, what: string) => (a === "brain.kibble.near" ? `about ${thoughtsLeft.toLocaleString("en-US")} ${what}` : a === "players.kibble.near" ? `about ${adoptionsLeft} ${what}` : "");
+  const spare = (a: string, what: string) => (a === "brain.kibble.near" ? `about ${thoughtsLeft.toLocaleString("en-US")} ${what}` : a === "guests.kibble.near" ? `about ${adoptionsLeft} ${what}` : "");
   const byId = new Map(views.map((v) => [v.id, v]));
 
   if (!wallet.account && !preview) {
@@ -104,15 +104,16 @@ export function AdminClient({ balances, cfg, pets, views, activity, sponsoredCap
           <div className="card stack" style={{ gap: 10 }}>
             <span className="title">Accounts</span>
             {Object.entries(balances).map(([a, y]) => (
-              <Row key={a} k={a} v={`${fmt(y, 2)} NEAR`} note={a === "brain.kibble.near" ? spare(a, "thoughts of gas left") : a === "players.kibble.near" ? spare(a, adoptionsCapped <= adoptionsFunded ? "adoptions left under the cap" : "adoptions left") : undefined} warn={(a === "brain.kibble.near" && thoughtsLeft < 2000) || (a === "players.kibble.near" && adoptionsFunded < 3)} />
+              <Row key={a} k={a} v={`${fmt(y, 2)} NEAR`} note={a === "brain.kibble.near" ? spare(a, "thoughts of gas left") : a === "guests.kibble.near" ? spare(a, adoptionsCapped <= adoptionsFunded ? "adoptions left under the cap" : "adoptions left") : a === "players.kibble.near" ? "house pets and their duel stakes" : undefined} warn={(a === "brain.kibble.near" && thoughtsLeft < 2000) || (a === "guests.kibble.near" && adoptionsFunded < 3) || (a === "players.kibble.near" && toNear(balances[a] ?? "0") < 0.3)} />
             ))}
             <span className="small muted">pets.kibble.near holds every pet&apos;s balance plus the treasury; arena.kibble.near holds escrowed bounties and fees. A thought costs the brain about 0.00025 NEAR of gas; a guest adoption costs the sponsor 0.4 NEAR.</span>
           </div>
           <div className="card stack" style={{ gap: 10 }}>
             <span className="title">Top up</span>
-            <span className="small muted">The brain pays gas for every thought; the sponsor pays for guest adoptions (about 0.4 NEAR each, cap {sponsoredCap}).</span>
-            <TopUp label="brain.kibble.near" value={topup.brain} onChange={(v) => setTopup({ ...topup, brain: v })} busy={busy !== null} onSend={() => run("tb", "Confirm in your wallet", () => wallet.transfer("brain.kibble.near", nearToYocto(Number(topup.brain))), `Sent ${topup.brain} NEAR to the brain`)} />
-            <TopUp label="players.kibble.near" value={topup.players} onChange={(v) => setTopup({ ...topup, players: v })} busy={busy !== null} onSend={() => run("tp", "Confirm in your wallet", () => wallet.transfer("players.kibble.near", nearToYocto(Number(topup.players))), `Sent ${topup.players} NEAR to the sponsor`)} />
+            <span className="small muted">The brain pays gas for every thought; guests.kibble.near pays for guest adoptions (about 0.4 NEAR each, cap {sponsoredCap}); players.kibble.near owns the house pets and stakes their duels.</span>
+            <TopUp label="brain.kibble.near" value={topup.brain} onChange={(v) => setTopup({ ...topup, brain: v })} busy={busy !== null} onSend={() => run("tb", "Confirm in your wallet", () => wallet.transfer("brain.kibble.near", nearToYocto(topup.brain)), `Sent ${topup.brain} NEAR to the brain`)} />
+            <TopUp label="guests.kibble.near" value={topup.guests} onChange={(v) => setTopup({ ...topup, guests: v })} busy={busy !== null} onSend={() => run("tg", "Confirm in your wallet", () => wallet.transfer("guests.kibble.near", nearToYocto(topup.guests)), `Sent ${topup.guests} NEAR to the sponsor`)} />
+            <TopUp label="players.kibble.near" value={topup.players} onChange={(v) => setTopup({ ...topup, players: v })} busy={busy !== null} onSend={() => run("tp", "Confirm in your wallet", () => wallet.transfer("players.kibble.near", nearToYocto(topup.players)), `Sent ${topup.players} NEAR to the house`)} />
           </div>
         </div>
       </section>

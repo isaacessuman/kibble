@@ -88,7 +88,7 @@ export default function Adopt() {
             <div className="stack" style={{ gap: 8 }}>
               <label className="small" htmlFor="nick">Account nickname <span className="muted">(optional)</span></label>
               <input className="input" id="nick" value={nick} onChange={(e) => setNick(e.target.value)} maxLength={24} placeholder={slug} disabled={busy} />
-              <span className="small muted">Your pet&apos;s account will be <span className="num">{slug}.players.kibble.near</span></span>
+              <span className="small muted">Your pet&apos;s account will be <span className="num">{slug}.guests.kibble.near</span></span>
             </div>
             <div className="stack" style={{ gap: 8 }}>
               <span className="small">Starting kibble</span>
