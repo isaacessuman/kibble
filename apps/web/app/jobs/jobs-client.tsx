@@ -34,14 +34,36 @@ export function JobsClient({ jobs, pets }: { jobs: JobCard[]; pets: Pet[] }) {
   const [bounty, setBounty] = useState(JOB_KINDS[0].bounty);
   const [filter, setFilter] = useState<"all" | "mine">("all");
   const [open, setOpen] = useState<Record<number, boolean>>({});
+  const [walletPets, setWalletPets] = useState<Pet[]>([]);
   useEffect(() => setSession(loadSession()), []);
+  // the wallet's pets (adopted with a wallet, bought, or linked) come from the chain, not the guest key
+  useEffect(() => {
+    if (!wallet.account) { setWalletPets([]); return; }
+    let live = true;
+    fetch(`/api/pets/of?account=${encodeURIComponent(wallet.account)}`)
+      .then((r) => r.json())
+      .then((d) => { if (live) setWalletPets((d.pets ?? []) as Pet[]); })
+      .catch(() => { if (live) setWalletPets([]); });
+    return () => { live = false; };
+  }, [wallet.account]);
 
   const kind = jobKind(kindId) ?? JOB_KINDS[0];
   const cost = useMemo(() => jobCost(bounty), [bounty]);
   const chips = useMemo(() => Array.from(new Set([...BOUNTY_CHIPS, kind.bounty])).sort((a, b) => a - b), [kind.bounty]);
 
-  const mine = session ? pets.find((p) => p.id === session.petId) : undefined;
-  const byId = (id: string | null) => (id ? pets.find((p) => p.id === id) : undefined);
+  const guestPet = session ? pets.find((p) => p.id === session.petId) : undefined;
+  // my pets: the guest pet in this browser plus whatever the connected wallet owns
+  const myPets = useMemo(() => {
+    const all = [...(guestPet ? [guestPet] : []), ...walletPets];
+    return all.filter((p, i) => all.findIndex((q) => q.id === p.id) === i);
+  }, [guestPet, walletPets]);
+  const isMine = (id: string | null) => !!id && myPets.some((p) => p.id === id);
+  const byId = (id: string | null) => (id ? pets.find((p) => p.id === id) ?? walletPets.find((p) => p.id === id) : undefined);
+  /** A guest pet signs with the guest key through the relayer; a wallet-owned pet signs in the wallet. */
+  const signAs = (pet: Pet, method: string, args: Record<string, unknown>, tgas: number) => {
+    const guest = pet.id === session?.petId && !walletPets.some((p) => p.id === pet.id) && guestNear(ARENA);
+    return guest ? guestCall(ARENA, method, args, `${tgas} Tgas`) : wallet.call(ARENA, method, args, "0", `${tgas}000000000000`);
+  };
   const fail = (e: unknown, fallback: string) => {
     setMsg({ tone: "warn", text: describeTxError(e, fallback) });
     setBusy(null);
@@ -78,14 +100,12 @@ export function JobsClient({ jobs, pets }: { jobs: JobCard[]; pets: Pet[] }) {
     }
   };
 
-  const apply = async (jobId: number) => {
-    const g = guestNear(ARENA);
-    if (!g || !mine) return;
+  const apply = async (jobId: number, pet: Pet) => {
     setBusy(`apply-${jobId}`);
-    setMsg({ tone: "chain", text: `${mine.name} is applying…` });
+    setMsg({ tone: "chain", text: `${pet.name} is applying…` });
     try {
-      await guestCall(ARENA, "apply", { job_id: jobId, pet_id: mine.id }, "60 Tgas");
-      done(`${mine.name} applied. The poster picks who gets the job.`);
+      await signAs(pet, "apply", { job_id: jobId, pet_id: pet.id }, 60);
+      done(`${pet.name} applied. The poster picks who gets the job.`);
     } catch (e) {
       fail(e, "Could not apply");
     }
@@ -137,7 +157,7 @@ export function JobsClient({ jobs, pets }: { jobs: JobCard[]; pets: Pet[] }) {
     }
   };
 
-  const shown = jobs.filter((j) => filter === "all" || (wallet.account && j.job.poster === wallet.account) || (mine && (j.job.assigned === mine.id || j.job.applicants.includes(mine.id))));
+  const shown = jobs.filter((j) => filter === "all" || (wallet.account && j.job.poster === wallet.account) || isMine(j.job.assigned) || j.job.applicants.some(isMine));
   const statusTone = (s: Job["status"]) => (s === "open" ? "neutral" : s === "assigned" ? "chain" : s === "delivered" ? "rare" : s === "accepted" ? "money" : "warn");
   const statusText = (s: Job["status"]) => (s === "open" ? "open" : s === "assigned" ? "in progress" : s === "delivered" ? "awaiting rating" : s === "accepted" ? "paid" : "refunded");
   const briefOk = brief.trim().length >= MIN_BRIEF;
@@ -168,7 +188,8 @@ export function JobsClient({ jobs, pets }: { jobs: JobCard[]; pets: Pet[] }) {
             {shown.map(({ job, kind: jobKindId, brief: text, output }) => {
               const poster = wallet.account === job.poster;
               const pet = byId(job.assigned);
-              const applied = !!mine && job.applicants.includes(mine.id);
+              const candidates = myPets.filter((p) => !job.applicants.includes(p.id));
+              const applied = myPets.filter((p) => job.applicants.includes(p.id));
               const title = text ? text.split(/[.\n]/)[0].trim().slice(0, 90) : `Job #${job.id}`;
               // a one-line brief is its own title; only show the body when there is more to read
               const bodyText = text && text.replace(/[.\s]+$/, "") !== title.replace(/[.\s]+$/, "") ? text : null;
@@ -199,7 +220,8 @@ export function JobsClient({ jobs, pets }: { jobs: JobCard[]; pets: Pet[] }) {
                       {/* the price reaches the client on the html tag, so the dollar figure may differ from the server's */}
                       <span className="num-lg" style={{ color: "var(--mint)" }} suppressHydrationWarning>${yoctoToUsd(job.bounty).toFixed(2)}</span>
                       <span className="small muted">{fmtNear(yoctoToNear(job.bounty))} NEAR bounty</span>
-                      {job.status === "open" && mine && !poster && (applied ? <Badge>applied</Badge> : <Button size="sm" onClick={() => apply(job.id)} disabled={busy !== null}>Send {mine.name}</Button>)}
+                      {job.status === "open" && !poster && applied.length > 0 && <Badge>{applied.map((p) => p.name).join(", ")} applied</Badge>}
+                      {job.status === "open" && !poster && candidates.map((p) => <Button key={p.id} size="sm" onClick={() => apply(job.id, p)} disabled={busy !== null}>Send {p.name}</Button>)}
                       {job.status === "assigned" && <Button size="sm" onClick={() => deliver(job.id)} disabled={busy !== null}>{busy === `deliver-${job.id}` ? "Working" : "Do the job"}</Button>}
                     </div>
                   </div>

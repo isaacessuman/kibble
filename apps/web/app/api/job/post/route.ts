@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { storeBrief } from "@/lib/arena";
 import { JOB_KINDS, MAX_BRIEF, MIN_BRIEF, familyOf, isJobKind } from "@/lib/jobs";
+import { callerIp, rateLimit } from "@/lib/ratelimit";
 
 export const runtime = "nodejs";
 
@@ -17,6 +18,12 @@ export async function POST(req: Request) {
   const brief = String(body.brief ?? "").trim().slice(0, MAX_BRIEF);
   if (!isJobKind(kind) || brief.length < MIN_BRIEF) {
     return NextResponse.json({ error: `Pick a kind and write a brief of at least ${MIN_BRIEF} characters` }, { status: 400 });
+  }
+  // anyone can store a brief; the bounty comes later from a wallet, so cap the free writes per address
+  try {
+    await rateLimit("job-post", callerIp(req), 30, 60 * 60 * 1000);
+  } catch (e) {
+    return NextResponse.json({ error: e instanceof Error ? e.message : "Slow down" }, { status: 429 });
   }
   const stored = await storeBrief(kind, brief);
   return NextResponse.json({ ...stored, chainKind: familyOf(kind) });
