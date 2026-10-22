@@ -45,7 +45,7 @@ Research spikes (throwaway, outside the repo):
   8. [ ] Story first: rewrite the README opening, the video script and the X post to open with Pickle's story ("a day in Pickle's life"), then the meat, then why it is not simple; pitch order problem, solution, demo, impact, next.
   9. [ ] Seed-the-demo-world script: before judging, put pets into every state (hungry, asleep with a dream, crowned on the market, an open duel waiting, a delivered job waiting for a rating) so judges see everything without waiting.
   10. [ ] Judge Q&A page: ten likely questions with answers that tie back to strengths (the AI can spend but cannot run off with money; the diary hash; cross-chain feeding; what the operator cannot do).
-  11. [ ] Attention plan: progress posts in NearBuilders during the window, NEAR AI's weekly "What did you ship this week" stream, listing pets on the NEAR Agent Market, the phone-in-hand shot in the video.
+  11. [ ] Attention plan, kept quiet until submission (Isaac's decision 21 Oct: no progress posts anywhere before the entry is in, so the idea is not copied): the only public moment is the demo post on X at submission; the phone-in-hand shot in the video; the NEAR Agent Market listing and the weekly ship stream come after judging, not before.
   12. [ ] Rules written into the plan: the last two days of the window (Nov 13-14) are demo polish only, nothing new; every account topped up and every pet awake before judging starts (Nov 16).
   Isaac now: top up players.kibble.near; a rough first take of the video to find what reads badly.
 - [ ] **November window checklist (agreed 21 Oct; 23 items; every item ships inside Nov 1-14, in this order; if time runs short, the tournament, Kibble Kit and the loose ends become "next" in the README):**
