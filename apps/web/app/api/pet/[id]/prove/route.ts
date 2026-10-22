@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { PETS, getPetView, near } from "@/lib/near";
+import { PETS, forget, getPetView, near } from "@/lib/near";
 import { loadMemory, memoryPublic, memoryRootOf } from "@/lib/store";
 import { attestationFor, recheckReceipt, sha256hex } from "@/lib/verify";
 import { validPetId } from "@/lib/ratelimit";
@@ -14,6 +14,8 @@ export type Check = { id: string; title: string; ok: boolean | null; detail: str
 export async function GET(_: Request, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   if (!validPetId(id)) return NextResponse.json({ error: "Bad pet id" }, { status: 400 });
+  // always a fresh view: the prover must not read a pet cached from before its last thought
+  forget(`pet:${id}`);
   const [pet, memory, promptRows] = await Promise.all([
     getPetView(id),
     loadMemory(id),

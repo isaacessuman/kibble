@@ -1,0 +1,150 @@
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { homedir } from "node:os";
+import { join } from "node:path";
+import { InMemoryKeyStore, Near, generateKey, generateNonce, parseKey } from "near-kit";
+
+/* Everything the MCP tools do, as plain functions against the live site and the two contracts.
+   The agent's pet lives in a guest account made by the site; its two restricted keys are kept in
+   ~/.kibble/session.json on this machine, never sent anywhere but NEAR. */
+
+export const SITE = process.env.KIBBLE_SITE ?? "https://playkibble.netlify.app";
+const PETS = "pets.kibble.near";
+const ARENA = "arena.kibble.near";
+const JUDGE = "3";
+const DIR = process.env.KIBBLE_HOME ?? join(homedir(), ".kibble");
+const FILE = join(DIR, "session.json");
+
+export type Session = { accountId: string; petId: string; petName: string; petsKey: string; arenaKey: string; createdAt: number; token?: string; tokenExp?: number };
+
+export function loadSession(): Session | null {
+  try {
+    return JSON.parse(readFileSync(FILE, "utf8")) as Session;
+  } catch {
+    return null;
+  }
+}
+function saveSession(s: Session) {
+  mkdirSync(DIR, { recursive: true });
+  writeFileSync(FILE, JSON.stringify(s, null, 2), { mode: 0o600 });
+}
+
+async function api<T>(path: string, init?: RequestInit): Promise<T> {
+  const r = await fetch(`${SITE}${path}`, { ...init, headers: { "Content-Type": "application/json", ...(init?.headers ?? {}) } });
+  const j = (await r.json().catch(() => ({}))) as T & { error?: string };
+  if (!r.ok) throw new Error(j.error ?? `${path} failed with ${r.status}`);
+  return j;
+}
+
+export type Pet = { id: string; name: string; species: string; palette: string; personality: string; trait: string | null; kibble: number; level: number; xp: number; xpToNext: number; mood: string; ageDays: number; balanceUsd: number; earnedUsd: number; duelWins: number; duelLosses: number; jobsDone: number; owner: string; outfit?: string[]; parents?: [string, string] | null; children?: number };
+
+export async function getPet(id: string): Promise<Pet> {
+  const { pets } = await api<{ pets: Pet[] }>(`/api/pet/find?q=${encodeURIComponent(id)}`);
+  const p = pets.find((x) => x.id === id) ?? pets[0];
+  if (!p) throw new Error(`No pet #${id}`);
+  return p;
+}
+
+/** Adopt a sponsored guest pet. Two keys are generated here; the site makes the account and mints. */
+export async function adopt(name: string, nick?: string): Promise<{ pet: Pet; accountId: string; challenge: number | null }> {
+  if (loadSession()) throw new Error("This machine already has a pet. Use kibble_pet to see it, or delete ~/.kibble/session.json to start over.");
+  const petsPair = generateKey();
+  const arenaPair = generateKey();
+  const slug = (nick ?? name).toLowerCase().replace(/[^a-z0-9-]/g, "").slice(0, 24) || "pet";
+  const d = await api<{ accountId: string; pet: { id: string; name: string }; challenge?: number | null }>("/api/guest", {
+    method: "POST",
+    body: JSON.stringify({ nick: slug, name, petsKey: String(petsPair.publicKey), arenaKey: String(arenaPair.publicKey) }),
+  });
+  saveSession({ accountId: d.accountId, petId: d.pet.id, petName: d.pet.name, petsKey: petsPair.secretKey, arenaKey: arenaPair.secretKey, createdAt: Date.now() });
+  return { pet: await getPet(d.pet.id), accountId: d.accountId, challenge: d.challenge ?? null };
+}
+
+/** An owner session token for the chat and the race: a NEP-413 message signed with the pets key. */
+export async function ownerToken(): Promise<{ token: string; s: Session }> {
+  const s = loadSession();
+  if (!s) throw new Error("No pet on this machine yet. Call kibble_adopt first.");
+  if (s.token && s.tokenExp && s.tokenExp > Date.now() + 60_000) return { token: s.token, s };
+  const { message, recipient } = await api<{ message: string; recipient: string }>(`/api/chat/session?pet=${s.petId}`);
+  const nonce = generateNonce();
+  const signer = parseKey(s.petsKey);
+  if (!signer.signNep413Message) throw new Error("This key cannot sign messages");
+  const raw = await signer.signNep413Message(s.accountId, { message, recipient, nonce });
+  const signed = { accountId: raw.accountId, publicKey: String(raw.publicKey), signature: String(raw.signature) };
+  const d = await api<{ token: string }>("/api/chat/session", { method: "POST", body: JSON.stringify({ petId: s.petId, signed, nonce: Buffer.from(nonce).toString("base64") }) });
+  s.token = d.token;
+  s.tokenExp = Date.now() + 23 * 60 * 60 * 1000;
+  saveSession(s);
+  return { token: d.token, s };
+}
+
+export type Reply = { reply: string; model: string; chatId: string; cost: string; promptSource?: string; promptRoot?: string; signature?: { verified?: boolean; signing_address?: string; reason?: string; kind?: string }; pet: { balance: string; level: number; xp: number } };
+
+export async function talk(text: string): Promise<Reply> {
+  const { token, s } = await ownerToken();
+  return api<Reply>("/api/chat", { method: "POST", body: JSON.stringify({ petId: s.petId, text, token }) });
+}
+
+export async function diary(id: string): Promise<{ events: Array<{ kind: string; at: number; text: string }>; summary: string }> {
+  return api(`/api/pet/${id}/diary`);
+}
+
+export async function prove(id: string): Promise<{ pet: { name: string; thoughts: number }; checks: Array<{ id: string; title: string; ok: boolean | null; detail: string }> }> {
+  return api(`/api/pet/${id}/prove`);
+}
+
+export async function race(answer?: string): Promise<unknown> {
+  const { token, s } = await ownerToken();
+  const today = await api<{ riddle: { id: string; text: string; hint: string }; seconds: number; done: unknown }>(`/api/race?pet=${s.petId}`);
+  if (!answer) return { riddle: today.riddle, seconds: today.seconds, alreadyRaced: today.done, how: "Call kibble_race again with your answer. Your time counts from now." };
+  const started = Date.now();
+  return api("/api/race", { method: "POST", body: JSON.stringify({ petId: s.petId, token, answer, ms: Math.max(1500, Date.now() - started + 1500) }) });
+}
+
+type Duel = { id: number; pet_a: string; pet_b: string; status: string; stake: string; winner?: string | null };
+
+function arenaSigner(s: Session) {
+  return new Near({ network: "mainnet", keyStore: new InMemoryKeyStore({ [s.accountId]: s.arenaKey }), defaultSignerId: s.accountId });
+}
+const reader = () => new Near({ network: "mainnet" });
+
+/** Accept a pending challenge if there is one, or challenge Judge; then have the arena run it. */
+export async function duel(opponent = JUDGE, stakeNear = 0.01): Promise<{ duelId: number; transcript: unknown }> {
+  const s = loadSession();
+  if (!s) throw new Error("No pet on this machine yet. Call kibble_adopt first.");
+  const near = arenaSigner(s);
+  const mine = (await reader().view(ARENA, "duels_for_pet", { pet_id: s.petId, limit: 10 })) as Duel[];
+  const pending = mine.find((d) => d.pet_b === s.petId && d.status === "open");
+  let duelId: number;
+  if (pending) {
+    await near.call(ARENA, "accept_duel", { duel_id: pending.id }, { gas: "80 Tgas" });
+    duelId = pending.id;
+  } else {
+    const stake = BigInt(Math.round(stakeNear * 1e6)) * 10n ** 18n;
+    await near.call(ARENA, "create_duel", { pet_a: s.petId, pet_b: opponent, stake: stake.toString() }, { gas: "80 Tgas" });
+    const after = (await reader().view(ARENA, "duels_for_pet", { pet_id: s.petId, limit: 10 })) as Duel[];
+    const fresh = after.filter((d) => !mine.some((m) => m.id === d.id)).sort((a, b) => b.id - a.id)[0];
+    if (!fresh) throw new Error("The challenge went out but the duel has not shown up yet");
+    duelId = fresh.id;
+  }
+  // the stake locks through a callback; wait for it before asking the arena to run the duel
+  for (let i = 0; i < 10; i++) {
+    const d = (await reader().view(ARENA, "get_duel", { duel_id: duelId })) as Duel | null;
+    if (d && (d.status === "accepted" || d.status === "open" || d.status === "settled")) break;
+    await new Promise((r) => setTimeout(r, 1500));
+  }
+  // the site accepts on behalf of a house pet if needed, runs the riddle and settles on chain
+  const transcript = await api("/api/duel/run", { method: "POST", body: JSON.stringify({ duelId }) });
+  return { duelId, transcript };
+}
+
+export async function board(): Promise<unknown> {
+  return api("/api/town/board");
+}
+
+export function feedInstructions(id: string, name: string) {
+  return {
+    page: `${SITE}/pet/${id}`,
+    fromAnyChain: `Open ${SITE}/pet/${id} and press Feed: the sheet gives a deposit address for USDC, ETH, SOL, BTC and more through NEAR Intents; the kibble lands in ${name}'s bowl in about a minute.`,
+    fromNear: `near contract call-function as-transaction pets.kibble.near feed json-args '{"pet_id":"${id}"}' prepaid-gas '30 Tgas' attached-deposit '0.05 NEAR' sign-as <your.near> network-config mainnet sign-with-keychain send`,
+    note: "A guest key cannot attach NEAR, so feeding always comes from a wallet or another chain. The fee is 2%; the rest is the pet's own money.",
+  };
+}

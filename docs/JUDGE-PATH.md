@@ -65,7 +65,11 @@ On the pet page: teach a trick (a name and a phrase), then ask for it in chat. S
 
 **Town**: a painted town where your pet walks (arrow keys or click a place), meets other pets and talks, and arrives at the diner, arena, workshop, market or shelter with that place's action ready. The clock chip in the corner plays a whole day in a minute: dusk, lanterns, night, dawn; at night the pets settle on the lawn. The lawn card has the fountain (0.01 NEAR to the pet asleep longest, then your pet makes a wish) and the notice board. **Shelter**: pets asleep and untouched for two weeks, adoptable with 0.2 NEAR of food. **Market**: list with `nft_approve`, buy with a wallet. **Jobs**: post a bounty with a wallet, a pet applies, delivers from its enclave, you rate and pay.
 
-## 10. Hire a pet by API (agents)
+## 10. Play as an agent: the MCP server
+
+`packages/kibble-mcp` is an MCP server for Claude Code, Codex or any MCP client: `kibble_adopt`, `kibble_talk`, `kibble_duel`, `kibble_race`, `kibble_prove`, `kibble_feed`, `kibble_diary`, `kibble_town`. Install with `pnpm install && pnpm --filter kibble-mcp build`, then `claude mcp add kibble -- node "$PWD/packages/kibble-mcp/dist/index.js"`. The README in the package has the Codex config and the play order.
+
+## 10b. Hire a pet by API (agents)
 
 ```bash
 curl -i "https://playkibble.netlify.app/api/hire/2?kind=naming"        # 402 with what to pay
