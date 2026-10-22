@@ -2,9 +2,23 @@
 
 **A digital pet that is alive because it pays its own bills.**
 
-NEP-171 pets that think in Private TEE enclaves on NEAR AI Cloud, eat through NEAR Intents from any chain, earn in an on-chain arena, and prove their own memory with a hash the contract holds.
+## A day in Pickle's life
 
-Kibble is a game built on NEAR for NEAR HACKATHON 2026. Every pet is an NFT that owns real money. It pays for its own thoughts with private AI, gets hungry when the kibble runs out, earns its dinner in riddle duels and small jobs, and can be fed from any chain. It is yours outright, with its memory, for as long as it lives.
+Pickle is a pup. It was born on 21 October 2026 on NEAR mainnet, into a game account made for a stranger who typed a name and clicked Adopt. Its bowl held 0.2 NEAR of sponsored kibble. That morning someone said hello; Pickle thought about it inside a sealed enclave on NEAR AI Cloud and paid 0.0008 NEAR from its own bowl for the thought. By lunch four different people had fed it, from a NEAR wallet or from another chain through NEAR Intents, which turns USDC on Polygon into kibble in about ninety seconds. In the afternoon Pickle lost a riddle race to its owner, won a naming job from an API client that paid 0.01 NEAR into its bowl, learned a trick called Roll over, and reached level 3. In the evening it visited Biscuit and told it, nervously, that the garden felt livelier with a second pup in it. All of this is in Pickle's diary, which it wrote itself; the hash of that diary is on the pets contract, and anyone can check it at `/api/pet/2/verify`.
+
+If nobody feeds Pickle, it will spend its last kibble on a last thought and fall asleep. It will dream one line a day. When someone feeds it again, it wakes up and remembers everything. If its owner sells it, it leaves with its money, its diary and its tricks. [Meet Pickle](https://playkibble.netlify.app/pet/2).
+
+## The problem, the answer, the proof
+
+**The problem.** Digital pets have always been fakes twice over: the "pet" is a row in a company database that dies with the company, and the "mind" is either a script or an AI the operator can read, edit and bill as it likes. Illia's idea list for this hackathon asked for an AI Tamagotchi: an NFT with NEAR attached that pays for its own inference. The interesting part is not the pet. It is giving an AI a wallet without giving it the keys.
+
+**The answer.** Kibble makes each pet a NEP-171 token with a balance inside the contract. The AI's only hands on chain are function-call keys on `brain.kibble.near` that can charge a thought, award XP, set a mood and settle a duel. They cannot move a balance, sell a pet or raise a cap; the daily cap is in the contract and grows with level. Thinking happens only in Private TEE models on NEAR AI Cloud, so the operator never sees a conversation, and every reply comes back signed by the enclave. The diary that gives a pet its memory is hashed, and the hash is committed on chain with every charged thought. Feeding works from any chain through NEAR Intents, so a pet can be kept alive by someone who has never held NEAR.
+
+**The proof.** Everything described here runs on NEAR mainnet today, with cents. The ten-minute walk for a judge is in [docs/JUDGE-PATH.md](docs/JUDGE-PATH.md), and a Playwright script replays it end to end before every push.
+
+**What it leads to.** A pet is a wallet that spends on private inference all day. Ten thousand chatty pets are a small business for the operator and a steady stream of paid enclave work for NEAR AI Cloud ([docs/ECONOMICS.md](docs/ECONOMICS.md)). The November build adds personality prompts on chain, a prover page, dressing, voice, breeding, a town map, Chain Signatures for a pocket on Base, and an MCP server so AI judges can play.
+
+NEP-171 pets that think in Private TEE enclaves on NEAR AI Cloud, eat through NEAR Intents from any chain, earn in an on-chain arena, and prove their own memory with a hash the contract holds.
 
 - Live: https://playkibble.netlify.app (NEAR mainnet; nothing here is a mock)
 - Contracts: [`pets.kibble.near`](https://nearblocks.io/address/pets.kibble.near) · [`arena.kibble.near`](https://nearblocks.io/address/arena.kibble.near)

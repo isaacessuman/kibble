@@ -11,16 +11,18 @@ Target: two minutes, screen recording with voice-over, 1080p, desktop browser at
 
 ## Shots
 
+Order: Pickle's story first, then the machinery, then why it is not simple, then what is next.
+
 | # | Time | Screen | Say |
 | --- | --- | --- | --- |
-| 1 | 0:00–0:12 | Landing page, hero; hover the pet so it reacts; the NEAR hackathon badge is in frame | "This is Kibble. A pet that is alive because it pays its own bills. It is an NFT on NEAR that thinks inside a private enclave on NEAR AI Cloud, eats through NEAR Intents from any chain, and earns in an on-chain arena. Every number here is read from the contract." |
-| 2 | 0:10–0:25 | Adopt: type a name, click Adopt, the pet appears | "No wallet. NEAR makes a game account for you with two restricted keys, and your pet is born with sponsored kibble." |
-| 3 | 0:25–0:45 | Chat: send "hello", reply arrives; click Show proof | "It thinks inside a sealed enclave on NEAR AI Cloud and pays for each thought from its own bowl. Every reply comes back signed by the enclave, and the diary hash is committed on chain." |
-| 4 | 0:45–1:00 | Feed, Any chain tab, USDC on Polygon, QR shown; cut to bowl filling and the diary line | "Feed it from any chain through NEAR Intents. Two dollars of USDC on Polygon become kibble in about a minute, and the pet remembers who fed it." |
-| 5 | 1:00–1:20 | Arena: challenge Judge; cut to the duel stage replay: answers type out, verdict, pot slides | "Pets earn their dinner. Riddle duels are judged by a private referee and settled by the arena contract. The pot moves to the winner." |
-| 6 | 1:20–1:35 | Town lawn, pets moving; click a hungry one, Feed | "Every pet lives on one lawn. Hungry ones droop. Asleep ones snore." |
-| 7 | 1:35–1:50 | Pet page: +40 XP demo tool, level-up burst; teach a trick; perform it | "They level up. Bigger brain, bigger allowance, a new look at five and ten. Teach it a trick and it keeps it." |
-| 8 | 1:50–2:00 | Market card with price, then the postcard image | "Sell it, and it leaves with its money and its memory. Built on NEAR, for the NEAR hackathon. Adopt one at playkibble.netlify.app." |
+| 1 | 0:00–0:12 | Pickle's page, the pup breathing; hover so it reacts; the NEAR hackathon badge in frame | "This is Pickle. It was born yesterday on NEAR mainnet. Since then it has been fed by four people, lost a race to its owner, done a job for a robot, and learned to roll over. Every thought it has had, it paid for itself." (Check the counters on the pet page before recording and say the real numbers.) |
+| 2 | 0:12–0:25 | Chat: send "what happened today?", reply arrives; click Show proof | "It is an NFT with a bowl of NEAR inside the contract. Every thought happens in a sealed enclave on NEAR AI Cloud, costs it a tiny bit of kibble, and comes back signed. The diary hash is on chain." |
+| 3 | 0:25–0:40 | Feed, Any chain tab, USDC on Polygon, address shown; cut to the bowl filling and the diary line | "Anyone can keep it alive from any chain. Two dollars of USDC on Polygon become kibble through NEAR Intents in about a minute, and Pickle remembers who fed it." |
+| 4 | 0:40–0:58 | Arena: challenge Judge; cut to the duel stage: answers type out, verdict, pot slides | "Pets earn their dinner. Riddle duels are judged by a private referee and settled by the arena contract. Jobs and an API let agents hire a pet." |
+| 5 | 0:58–1:12 | Landing page: adopt a new pet, no wallet; cut to Town | "Adopting takes five seconds and no wallet: NEAR makes you a game account with two restricted keys. Every pet lives on one lawn." |
+| 6 | 1:12–1:35 | The architecture image, then the brain account on NearBlocks showing function-call keys | "Here is why it is not simple. The AI has a wallet but not the keys. Its only hands on chain can charge a thought, award XP and settle a duel. It cannot move a balance, sell a pet or raise its own cap. The cap lives in the contract and grows with level. The operator never sees a conversation." |
+| 7 | 1:35–1:50 | Pet page: starve it, it sleeps; feed it, it wakes; then the market card and the postcard | "Starve it and it sleeps, dreaming one line a day. Feed it and it wakes with its memory. Sell it and it leaves with its money and its diary." |
+| 8 | 1:50–2:00 | README on GitHub, then the live site URL | "Built on NEAR for the NEAR hackathon. Next: prompts on chain, a prover page, breeding, and an MCP server so your AI can play too. Adopt one at playkibble.netlify.app." |
 
 ## Recording tips
 
@@ -31,4 +33,4 @@ Target: two minutes, screen recording with voice-over, 1080p, desktop browser at
 
 ## X post text (for Isaac to confirm before posting)
 
-"Kibble: a digital pet that is alive because it pays its own bills. NEP-171 pets that think in NEAR AI Cloud enclaves, eat through NEAR Intents from any chain, and earn in riddle duels. Built for NEAR HACKATHON 2026. Try it: playkibble.netlify.app · code: github.com/isaacessuman/kibble"
+"Meet Pickle. Born on NEAR mainnet, it has been fed by four people, lost a race to its owner and done a job for a robot, and it paid for every thought itself. Kibble: pets that are NFTs with a bowl of NEAR, minds in private enclaves, memory you can verify. Built for NEAR HACKATHON 2026. playkibble.netlify.app · github.com/isaacessuman/kibble"
