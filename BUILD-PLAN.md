@@ -35,7 +35,7 @@ Research spikes (throwaway, outside the repo):
 - [x] 1-Click quote works (21 Oct afternoon): $1 USDC on Base → ~0.18 NEAR to pets.kibble.near for a named pet, ~35 s.
 - [ ] Organizer FAQ: still not published as of 21 Oct evening. Telegram check 21 Oct: NEAR Protocol Official group, Elliot (NearBuilders owner): "submissions only open Nov 1, you can work on it before; there should be a blog post coming soon". NearBuilders: existing products are fine if meaningful NEAR features land in the window; only adding a wallet connect does not count. Open question in NEAR Dev: whether agents listed on the NEAR Agent Market can be entries. Also seen: NEAR DevHub's "NEAR Agent Market" (hire and list agents; t.me/nearaimarket), a fit for listing Kibble pets via /api/hire in the Agent Economy track.
 - [ ] **October list (agreed 21 Oct; groundwork, testing, polish and presentation prep; no NEAR-visible features until Nov 1):**
-  1. [ ] Automated judge path with Playwright: adopt, chat, feed, duel, race, verify.
+  1. [x] Automated judge path with Playwright (done 21 Oct): nine steps, passes against localhost and the live site in about 45 s; `pnpm --filter web test:judge` or `test:judge:live`. Uses a saved test pet (Tester, #7) so a run costs a few thoughts and a 0.01 NEAR duel stake.
   2. [ ] Quality pass: dark theme and phone width on every page, copy, accessibility labels, reduced motion, error messages that say what to do.
   3. [ ] Robustness: rate limits on remaining routes, pin dependencies and re-run the audit, request the 1-Click API key, review every key's permissions.
   4. [ ] Loose ends: seeded shelter pet, duel ladder on the leaderboard, fed_by counting people.
