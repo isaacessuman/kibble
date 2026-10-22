@@ -45,6 +45,8 @@ pub enum Trait {
     Halo,
     Shades,
     Sparkle,
+    /// A birth-only mark (1 in 100 at breeding). Never inherited.
+    Comet,
 }
 
 impl Trait {
@@ -55,6 +57,14 @@ impl Trait {
             Trait::Halo => Some("halo"),
             Trait::Shades => Some("shades"),
             Trait::Sparkle => Some("sparkle"),
+            Trait::Comet => Some("comet"),
+        }
+    }
+    /// The traits a child can get from a parent: everything but the birth-only comet.
+    pub fn heritable(&self) -> Option<Trait> {
+        match self {
+            Trait::None | Trait::Comet => None,
+            t => Some(*t),
         }
     }
 }
@@ -188,6 +198,39 @@ impl Pet {
         }
     }
 
+    /// A child of two pets. Species and palette each come from one parent at random; the
+    /// personality from one parent with a one-in-five fresh roll; a rare trait with 5% odds,
+    /// 25% if one parent has one, 50% if both (then inherited); and a one-in-a-hundred comet
+    /// that only happens at birth and is never passed on.
+    pub fn from_parents(name: String, seed: &[u8], a: &Pet, b: &Pet, balance: u128, now: u64) -> Self {
+        let byte = |i: usize| seed.get(i).copied().unwrap_or(0) as u32;
+        let mut child = Pet::roll(name, seed, balance, now);
+        child.species = if byte(0) % 2 == 0 { a.species } else { b.species };
+        child.palette = if byte(1) % 2 == 0 { a.palette.clone() } else { b.palette.clone() };
+        if byte(2) % 5 != 0 {
+            child.personality_id = if byte(2) % 2 == 0 { a.personality_id.clone() } else { b.personality_id.clone() };
+        }
+        let (ta, tb) = (a.rare_trait.heritable(), b.rare_trait.heritable());
+        let odds = match (ta, tb) {
+            (Some(_), Some(_)) => 50,
+            (Some(_), None) | (None, Some(_)) => 25,
+            (None, None) => 5,
+        };
+        child.rare_trait = if byte(4) % 100 < odds {
+            match (ta, tb) {
+                (Some(x), Some(y)) => if byte(5) % 2 == 0 { x } else { y },
+                (Some(x), None) | (None, Some(x)) => x,
+                // neither parent has one: a fresh roll, the same odds per trait as at adoption
+                (None, None) => match byte(3) % 4 { 0 => Trait::Crown, 1 => Trait::Halo, 2 => Trait::Shades, _ => Trait::Sparkle },
+            }
+        } else if byte(5) % 100 == 0 {
+            Trait::Comet
+        } else {
+            Trait::None
+        };
+        child
+    }
+
     /// Reset the daily spend counter when the day changes.
     pub fn roll_day(&mut self, now: u64) {
         let day = now / NANOS_PER_DAY;
@@ -307,6 +350,10 @@ impl Pet {
             prompt_root: None,
             outfit: vec![],
             wardrobe: vec![],
+            parents: None,
+            children: 0,
+            stud_fee: None,
+            last_bred_at: 0,
         }
     }
 }
@@ -357,6 +404,27 @@ pub struct PetView {
     /// what the pet wears and what it owns, as item slugs
     pub outfit: Vec<String>,
     pub wardrobe: Vec<String>,
+    /// breeding: who it was born to, how many it has had, its stud fee while listed, the last birth
+    pub parents: Option<(TokenId, TokenId)>,
+    pub children: u32,
+    pub stud_fee: Option<U128>,
+    pub last_bred_at: u64,
+}
+
+/// A pet open to breeding and its fee.
+#[near(serializers = [json])]
+#[derive(Clone, Debug)]
+pub struct StudView {
+    pub pet: PetView,
+    pub fee: U128,
+}
+
+/// A pet's family: parents and children by id.
+#[near(serializers = [json])]
+#[derive(Clone, Debug)]
+pub struct FamilyView {
+    pub parents: Option<(TokenId, TokenId)>,
+    pub children: Vec<TokenId>,
 }
 
 /// One thing in the shop.
@@ -375,7 +443,7 @@ impl PetView {
             id: id.clone(), name: "(retired)".into(), species: Species::Blob, palette: "ink".into(), personality_id: "sleepy".into(), rare_trait: Trait::None,
             balance: U128(0), locked: U128(0), earned: U128(0), kibble: 0, level: 0, xp: 0, xp_to_next: 0, abandoned: false, mood: Mood::Asleep,
             age_days: 0, born_at: 0, last_fed_at: 0, last_active_at: 0, thoughts: 0, fed_by: 0, jobs_done: 0, rating: 0.0, duel_wins: 0, duel_losses: 0, memory_root: None, daily_spent: U128(0),
-            prompt_root: None, outfit: vec![], wardrobe: vec![],
+            prompt_root: None, outfit: vec![], wardrobe: vec![], parents: None, children: 0, stud_fee: None, last_bred_at: 0,
         }
     }
 }

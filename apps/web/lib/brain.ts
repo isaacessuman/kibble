@@ -245,6 +245,26 @@ export async function foldMemory(petId: string, count = FOLD_COUNT): Promise<Pet
   return fresh;
 }
 
+/** A newborn's first summary, written from what both parents remember. Not charged: it is a gift. */
+export async function familyStory(child: PetView, a: PetView, b: PetView): Promise<string | null> {
+  const [ma, mb] = await Promise.all([loadMemory(a.id), loadMemory(b.id)]);
+  const tell = (p: PetView, m: PetMemory) => `${p.name} the ${p.species} (${p.personality_id}) remembers: ${m.summary || "very little yet"}. Lately: ${m.events.slice(-4).map((e) => e.text).join(" ")}`;
+  const r = await ai().chat.completions.create({
+    // the same private model the pets think with: the light model tends to narrate its task instead
+    model: modelFor(1),
+    messages: [
+      { role: "system", content: "You are a newborn pet in a small game, writing your first memory in your own first-person voice: what you were told about your two parents, one thing from each parent's life you will carry, and how you feel on your first day. Pets have no mothers or fathers: call them your parents, by name. Under 110 words, plain sentences, warm, no lists, no emoji, no preamble. Begin with 'I'." },
+      { role: "user", content: `I am ${child.name}, a ${child.palette} ${child.species} with the ${child.personality_id} personality, just born to ${a.name} and ${b.name}.\n${tell(a, ma)}\n${tell(b, mb)}` },
+    ],
+    max_tokens: 220,
+    temperature: 0.8,
+    ...({ chat_template_kwargs: { enable_thinking: false } } as object),
+  });
+  const text = r.choices[0]?.message?.content?.trim();
+  if (!text || text.length < 20 || /^(the task|task:|key details|here is|sure)/i.test(text)) return null;
+  return text;
+}
+
 /** An asleep pet dreams one line a day into its diary. Not charged: it is asleep. */
 export async function maybeDream(pet: PetView): Promise<boolean> {
   if (pet.mood !== "asleep") return false;

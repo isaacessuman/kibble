@@ -1,0 +1,10 @@
+/* The breeding board: a hero with the listing card beside it, then the studs as a rack. */
+.br{display:flex;flex-direction:column;gap:28px;padding-bottom:64px}
+.br-hero{display:grid;grid-template-columns:minmax(0,1fr) minmax(280px,400px);gap:40px;align-items:start;padding-top:48px}
+.br-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:14px}
+.br-stud{display:flex;flex-direction:column;gap:8px;border:3px solid transparent;transition:border-color .2s,transform .2s}
+.br-stud--on{border-color:var(--coral-fill,var(--coral));transform:translateY(-3px)}
+.br-form{border-left:5px solid var(--coral-fill,var(--coral))}
+.br-fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px}
+@media (max-width:900px){.br-hero{grid-template-columns:1fr;padding-top:28px}}
+@media (prefers-reduced-motion:reduce){.br-stud{transition:none}}

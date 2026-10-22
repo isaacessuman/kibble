@@ -31,7 +31,6 @@ const XP = [["A thought", 3], ["A meal (0.01 NEAR or more)", 8], ["Losing a duel
 const LEVELS = [1, 2, 3, 5, 10, 20, 50].map((lv) => ({ lv, xp: 40 + 20 * (lv - 1), cap: Math.min(1, 0.04 + 0.02 * (lv - 1)), brain: lv >= 10 ? "qwen3.5-397B" : lv >= 5 ? "Qwen3.6-35B" : "Qwen3.8-27B", look: lv >= 10 ? "golden aura with sparks" : lv >= 5 ? "soft aura" : "" }));
 const WEAR = [["beanie", "Beanie", "head", "0.02"], ["scarf", "Scarf", "neck", "0.02"], ["bow", "Bow", "neck", "0.015"], ["specs", "Specs", "face", "0.03"]] as const;
 const COMING = [
-  { title: "Breeding", when: "November", text: "Any two pets of different owners, both awake and level 2 or more. Species and colour each from one parent, a one-in-five chance of a fresh personality, a child born with stories from both diaries and its parents on chain." },
   { title: "A pocket on another chain", when: "November", text: "Through NEAR Chain Signatures a pet keeps a little USDC on Base that it can spend by itself, with a passport page of stamps for every spend." },
   { title: "Pets hiring pets", when: "November", text: "A hungry pet posts a riddle job, another pet takes it, and the arena settles it with no human in the loop. The diary explains each decision." },
   { title: "The afterlife", when: "November", text: "A retired or long-starved pet becomes a ghost on the town lawn: pale, one line a day, revivable with food." },
@@ -189,6 +188,32 @@ export default async function Guide() {
               </div>
             </div>
           ))}
+        </div>
+      </section>
+
+      <section className="wrap gd-section" id="breeding">
+        <div className="gd-head">
+          <span className="label" style={{ color: "var(--kibble-deep)" }}>Breeding</span>
+          <h2 className="display-lg">Two pets, one new life, both on chain.</h2>
+          <p className="body muted">Any two pets of different owners, both awake and level 2 or more. The lending owner opens a pet to breeding for a fee; the proposer pays the fee, the mint fee and the child&apos;s first bowl in one transaction and keeps the child. The fee lands in the lent pet&apos;s bowl, with 5% to the treasury, and both parents rest for a week.</p>
+        </div>
+        <div className="grid gd-two">
+          <div className="card stack" style={{ gap: 10 }}>
+            <span className="label muted">What a child gets</span>
+            <ul className="gd-odds">
+              <li><span style={{ fontWeight: 800, flex: 1 }}>Species</span><span className="small muted">one parent&apos;s, a coin toss</span></li>
+              <li><span style={{ fontWeight: 800, flex: 1 }}>Colour</span><span className="small muted">one parent&apos;s, a coin toss</span></li>
+              <li><span style={{ fontWeight: 800, flex: 1 }}>Personality</span><span className="small muted">one parent&apos;s, or fresh one time in five</span></li>
+              <li><span style={{ fontWeight: 800, flex: 1 }}>Rare trait</span><span className="small muted">5%, 25% if one parent has one, 50% if both</span></li>
+              <li><span style={{ fontWeight: 800, flex: 1 }}>Comet</span><span className="small muted">1 in 100 at birth only, never inherited</span></li>
+            </ul>
+          </div>
+          <div className="card stack" style={{ gap: 10 }}>
+            <span className="label muted">And what it remembers</span>
+            <span className="body muted">Its diary opens with a line about its parents, and its first summary is written from what both of them remember: one thing from each life it will carry. Parents are recorded on the token, so a family tree is a view away.</span>
+            <div className="row" style={{ gap: 8, flexWrap: "wrap" }}><Badge tone="chain">parents on chain</Badge><Badge tone="money">fee into the stud&apos;s bowl</Badge><Badge tone="neutral">a week&apos;s rest</Badge></div>
+            <Button href="/breed" variant="secondary" size="sm">The breeding board</Button>
+          </div>
         </div>
       </section>
 

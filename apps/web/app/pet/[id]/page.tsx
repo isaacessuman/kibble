@@ -5,6 +5,7 @@ import { livePet, livePets } from "@/lib/live";
 import { pendingChallenge } from "@/lib/arena";
 import { PetHome } from "./pet-home";
 import { Diary } from "./diary";
+import { Family } from "./family";
 import { loadMemory } from "@/lib/store";
 
 export async function generateMetadata({ params }: { params: Promise<{ id: string }> }) {
@@ -41,6 +42,7 @@ export default async function PetPage({ params }: { params: Promise<{ id: string
       {live && (
         <section className="wrap" style={{ paddingBottom: 24 }}>
           <Diary petId={pet.id} petName={pet.name} />
+          <Family petId={pet.id} petName={pet.name} />
         </section>
       )}
       <section className="wrap" style={{ paddingBottom: 64 }}>

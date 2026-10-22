@@ -44,7 +44,7 @@ export type PetView = {
   species: "cat" | "pup" | "frog" | "owl" | "bot" | "blob";
   palette: string;
   personality_id: string;
-  rare_trait: "none" | "crown" | "halo" | "shades" | "sparkle";
+  rare_trait: "none" | "crown" | "halo" | "shades" | "sparkle" | "comet";
   balance: string;
   locked: string;
   earned: string;
@@ -71,7 +71,23 @@ export type PetView = {
   /** what the pet wears and owns, as item slugs (v6 contracts) */
   outfit?: string[];
   wardrobe?: string[];
+  /** breeding (v7 contracts): who it was born to, how many it has had, its stud fee while listed */
+  parents?: [string, string] | null;
+  children?: number;
+  stud_fee?: string | null;
+  last_bred_at?: number;
 };
+export type StudView = { pet: PetView; fee: string };
+export type FamilyView = { parents: [string, string] | null; children: string[] };
+
+/** Pets open to breeding, with their fee. */
+export async function getStuds(): Promise<StudView[]> {
+  await refreshNearPrice();
+  return cached("studs", 5000, () => near().view(PETS, "studs", { from_index: 0, limit: 100 }) as Promise<StudView[]>);
+}
+export async function getFamily(id: string): Promise<FamilyView> {
+  return cached(`family:${id}`, 5000, () => near().view(PETS, "family_of", { pet_id: id }) as Promise<FamilyView>);
+}
 
 /* Short caches: a page can ask for the same pet several times in one render, and serverless
    instances answer many requests a minute. Seconds, not minutes, so chat and feeding stay live. */

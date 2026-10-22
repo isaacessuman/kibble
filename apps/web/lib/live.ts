@@ -31,6 +31,9 @@ export function fromView(v: PetView, owner = ""): Pet {
     memory: "",
     outfit: v.outfit ?? [],
     wardrobe: v.wardrobe ?? [],
+    parents: v.parents ?? null,
+    children: v.children ?? 0,
+    studFee: v.stud_fee ?? null,
   };
 }
 

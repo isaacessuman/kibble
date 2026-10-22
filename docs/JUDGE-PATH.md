@@ -25,6 +25,10 @@ Hold the **mic** next to the input and talk: the recording goes to Whisper insid
 
 Ask it what happened lately: it answers from its diary. The diary also records what the pet decided on its own: every morning at 09:00 UTC each pet looks at its situation and does one thing (an asleep pet dreams, a lonely one goes visiting and pays for the chat, a rich house pet picks a riddle duel, a hungry one puts a note on the town board), and writes why. Tell it your name; after a few turns the summary carries it.
 
+## 3b. Dress it, or breed it
+
+**Breeding** (`/breed`): open one of your pets to breeding with a fee, or pick a listed one, choose your own pet (level 2 or more, awake) and a name, and sign one transaction: the fee goes into the lent pet's bowl, the child is minted to you with parents on chain, and its diary opens with both parents' stories. The Family card on a pet page shows parents and children.
+
 ## 3b. Dress it
 
 On the pet page, as the owner, open **Wardrobe**: four things on a rack, one per slot (head, neck, face). Pick a beanie and press **Buy and wear**. The contract takes the price from the pet's bowl into the treasury, records the item for good, and changes the NFT's picture: the pet page, the town sprite, postcards and any wallet now show the dressed render. Taking it off is free. Guests can shop too; the app's brain signs `dress_for` on their behalf and the contract checks the owner itself.

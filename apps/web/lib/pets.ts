@@ -11,7 +11,7 @@ export type Pet = {
   species: Species;
   palette: string;
   personality: string;
-  trait: "crown" | "halo" | "shades" | "sparkle" | null;
+  trait: "crown" | "halo" | "shades" | "sparkle" | "comet" | null;
   balanceUsd: number;
   kibble: number;
   level: number;
@@ -31,6 +31,10 @@ export type Pet = {
   /** what it wears and what it owns: beanie, scarf, bow, specs */
   outfit?: string[];
   wardrobe?: string[];
+  /** breeding: parents by id, how many children, the stud fee in yoctoNEAR while listed */
+  parents?: [string, string] | null;
+  children?: number;
+  studFee?: string | null;
 };
 
 /** The one worn item a render shows: the head first, then the face, then the neck. */

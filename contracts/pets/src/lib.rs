@@ -27,7 +27,7 @@ use std::collections::HashMap;
 
 pub mod pet;
 pub mod policy;
-pub use pet::{item_bit, item_slugs, ItemView, Mood, Pet, PetView, Species, Trait, ITEMS};
+pub use pet::{item_bit, item_slugs, FamilyView, ItemView, Mood, Pet, PetView, Species, StudView, Trait, ITEMS};
 pub use policy::{daily_cap, stake_cap, PolicyView};
 
 const NANOS_PER_DAY: u64 = 86_400_000_000_000;
@@ -35,6 +35,13 @@ const NANOS_PER_DAY: u64 = 86_400_000_000_000;
 const MIN_FEED: u128 = 1_000_000_000_000_000_000_000;
 /// A meal that counts for XP and the feeder count: 0.01 NEAR.
 const MEAL: u128 = 10_000_000_000_000_000_000_000;
+/// Breeding: the lent pet keeps 95% of its stud fee, the treasury 5%.
+const BREED_FEE_BPS: u128 = 500;
+/// Both parents rest this long after a birth.
+const BREED_COOLDOWN: u64 = 7 * NANOS_PER_DAY;
+const BREED_MIN_LEVEL: u32 = 2;
+/// XP for each parent at a birth.
+const XP_BREED: u32 = 20;
 /// The demo clock can skip at most this many days per call.
 const MAX_SKIP_DAYS: u32 = 3;
 const ONE_YOCTO: NearToken = NearToken::from_yoctonear(1);
@@ -55,6 +62,10 @@ enum StorageKey {
     PromptRoots,
     Wardrobe,
     Outfit,
+    Studs,
+    Parents,
+    Children,
+    LastBred,
 }
 
 /// State layout before `feeders` existed (v2).
@@ -107,6 +118,24 @@ pub struct ContractV5 {
     pantry_total: u128,
 }
 
+/// State layout before breeding existed (v6).
+#[near(serializers = [borsh])]
+pub struct ContractV6 {
+    tokens: NonFungibleToken,
+    metadata: LazyOption<NFTContractMetadata>,
+    pets: IterableMap<TokenId, Pet>,
+    config: Config,
+    next_id: u64,
+    treasury: u128,
+    feeders: LookupSet<String>,
+    pantry: LookupMap<TokenId, u128>,
+    pantry_total: u128,
+    prompts: IterableMap<String, String>,
+    prompt_roots: LookupMap<TokenId, String>,
+    wardrobe: LookupMap<TokenId, u8>,
+    outfit: LookupMap<TokenId, u8>,
+}
+
 /// Where locked funds go when the arena settles.
 #[near(serializers = [json, borsh])]
 #[derive(Clone, Debug)]
@@ -155,6 +184,12 @@ pub struct Contract {
     /// Items a pet owns (bitmask over `ITEMS`) and the ones it wears right now.
     wardrobe: LookupMap<TokenId, u8>,
     outfit: LookupMap<TokenId, u8>,
+    /// Pets open to breeding and their stud fee in yoctoNEAR.
+    studs: IterableMap<TokenId, u128>,
+    /// (stud, the proposer's pet) for every pet born here.
+    parents: LookupMap<TokenId, (TokenId, TokenId)>,
+    children: LookupMap<TokenId, Vec<TokenId>>,
+    last_bred: LookupMap<TokenId, u64>,
 }
 
 #[near]
@@ -178,6 +213,10 @@ impl Contract {
             prompt_roots: LookupMap::new(StorageKey::PromptRoots),
             wardrobe: LookupMap::new(StorageKey::Wardrobe),
             outfit: LookupMap::new(StorageKey::Outfit),
+            studs: IterableMap::new(StorageKey::Studs),
+            parents: LookupMap::new(StorageKey::Parents),
+            children: LookupMap::new(StorageKey::Children),
+            last_bred: LookupMap::new(StorageKey::LastBred),
         }
     }
 
@@ -200,6 +239,10 @@ impl Contract {
             prompt_roots: LookupMap::new(StorageKey::PromptRoots),
             wardrobe: LookupMap::new(StorageKey::Wardrobe),
             outfit: LookupMap::new(StorageKey::Outfit),
+            studs: IterableMap::new(StorageKey::Studs),
+            parents: LookupMap::new(StorageKey::Parents),
+            children: LookupMap::new(StorageKey::Children),
+            last_bred: LookupMap::new(StorageKey::LastBred),
         }
     }
 
@@ -222,6 +265,10 @@ impl Contract {
             prompt_roots: LookupMap::new(StorageKey::PromptRoots),
             wardrobe: LookupMap::new(StorageKey::Wardrobe),
             outfit: LookupMap::new(StorageKey::Outfit),
+            studs: IterableMap::new(StorageKey::Studs),
+            parents: LookupMap::new(StorageKey::Parents),
+            children: LookupMap::new(StorageKey::Children),
+            last_bred: LookupMap::new(StorageKey::LastBred),
         }
     }
 
@@ -244,6 +291,36 @@ impl Contract {
             prompt_roots: LookupMap::new(StorageKey::PromptRoots),
             wardrobe: LookupMap::new(StorageKey::Wardrobe),
             outfit: LookupMap::new(StorageKey::Outfit),
+            studs: IterableMap::new(StorageKey::Studs),
+            parents: LookupMap::new(StorageKey::Parents),
+            children: LookupMap::new(StorageKey::Children),
+            last_bred: LookupMap::new(StorageKey::LastBred),
+        }
+    }
+
+    /// One-time upgrade from v6: adds the breeding records.
+    #[private]
+    #[init(ignore_state)]
+    pub fn migrate_v7() -> Self {
+        let old: ContractV6 = env::state_read().expect("No v6 state");
+        Self {
+            tokens: old.tokens,
+            metadata: old.metadata,
+            pets: old.pets,
+            config: old.config,
+            next_id: old.next_id,
+            treasury: old.treasury,
+            feeders: old.feeders,
+            pantry: old.pantry,
+            pantry_total: old.pantry_total,
+            prompts: old.prompts,
+            prompt_roots: old.prompt_roots,
+            wardrobe: old.wardrobe,
+            outfit: old.outfit,
+            studs: IterableMap::new(StorageKey::Studs),
+            parents: LookupMap::new(StorageKey::Parents),
+            children: LookupMap::new(StorageKey::Children),
+            last_bred: LookupMap::new(StorageKey::LastBred),
         }
     }
 
@@ -280,6 +357,10 @@ impl Contract {
             prompt_roots: LookupMap::new(StorageKey::PromptRoots),
             wardrobe: LookupMap::new(StorageKey::Wardrobe),
             outfit: LookupMap::new(StorageKey::Outfit),
+            studs: IterableMap::new(StorageKey::Studs),
+            parents: LookupMap::new(StorageKey::Parents),
+            children: LookupMap::new(StorageKey::Children),
+            last_bred: LookupMap::new(StorageKey::LastBred),
         }
     }
 
@@ -295,19 +376,30 @@ impl Contract {
             deposit >= fee + self.config.min_food.0,
             "Attach at least mint_fee + min_food"
         );
+        let name = Self::clean_name(name);
+        let owner = owner_id.unwrap_or_else(env::predecessor_account_id);
+        self.treasury += fee;
+        let pet = Pet::roll(name, &env::random_seed(), deposit - fee, env::block_timestamp());
+        let view = self.internal_mint(owner, pet);
+        log!("EVENT_JSON:{}", serde_json::json!({"standard":"kibble","version":"1.0.0","event":"mint","data":view}).to_string());
+        view
+    }
+
+    fn clean_name(name: String) -> String {
         let name = name.trim().to_string();
         require!(
             (2..=24).contains(&name.len()) && name.chars().all(|c| c.is_ascii_alphanumeric() || c == ' ' || c == '\'' || c == '-'),
             "Name must be 2 to 24 letters, digits, spaces, apostrophes or dashes"
         );
-        let owner = owner_id.unwrap_or_else(env::predecessor_account_id);
+        name
+    }
+
+    /// Write a rolled pet as a token. Storage comes out of the treasury (the mint fee was just
+    /// added to it), never out of money the pets own.
+    fn internal_mint(&mut self, owner: AccountId, pet: Pet) -> PetView {
         let token_id = self.next_id.to_string();
         self.next_id += 1;
         let storage_before = env::storage_usage();
-        self.treasury += fee;
-
-        let seed = env::random_seed();
-        let pet = Pet::roll(name, &seed, deposit - fee, env::block_timestamp());
         let media = format!(
             "{}/{}-fed.webp",
             self.config.base_uri.trim_end_matches('/'),
@@ -338,12 +430,108 @@ impl Contract {
         self.tokens
             .internal_mint_with_refund(token_id.clone(), owner, Some(token_metadata), None);
         let view = pet.view(&token_id, env::block_timestamp());
-        self.pets.insert(token_id, pet);
-        // the new records cost storage; that comes out of the mint fee, never out of money the pets own
+        self.pets.insert(token_id.clone(), pet);
         let storage_cost = env::storage_byte_cost().as_yoctonear() * env::storage_usage().saturating_sub(storage_before) as u128;
         self.treasury = self.treasury.saturating_sub(storage_cost);
-        log!("EVENT_JSON:{}", serde_json::json!({"standard":"kibble","version":"1.0.0","event":"mint","data":view}).to_string());
-        view
+        self.refresh_extra(&token_id);
+        self.decorate(&token_id, view)
+    }
+
+    // ------------------------------------------------------------- breeding
+
+    /// Owner only: open the pet to breeding for a fee, or close it with `None`.
+    pub fn set_stud_fee(&mut self, pet_id: TokenId, fee: Option<U128>) -> PetView {
+        require!(env::predecessor_account_id() == self.owner_of(&pet_id), "Only the owner can list a pet");
+        let now = env::block_timestamp();
+        {
+            let pet = self.pets.get(&pet_id).expect("No such pet");
+            require!(pet.level >= BREED_MIN_LEVEL, "A pet breeds from level 2");
+            require!(pet.effective_mood(now) != Mood::Asleep, "Pet is asleep");
+        }
+        match fee {
+            Some(f) => {
+                require!(f.0 >= MIN_FEED, "Ask at least 0.001 NEAR");
+                self.studs.insert(pet_id.clone(), f.0);
+            }
+            None => {
+                self.studs.remove(&pet_id);
+            }
+        }
+        log!("EVENT_JSON:{}", serde_json::json!({"standard":"kibble","version":"1.0.0","event":"stud","data":{"pet_id":pet_id,"fee":fee}}).to_string());
+        self.view_of(&pet_id, now)
+    }
+
+    /// The owner of `pet_id` breeds it with a listed stud and keeps the child. Attach the stud
+    /// fee plus mint_fee + min_food: the fee goes into the stud's bowl (5% to the treasury),
+    /// the mint fee to the treasury, the rest becomes the child's first bowl.
+    #[payable]
+    pub fn breed(&mut self, stud_id: TokenId, pet_id: TokenId, name: String) -> PetView {
+        let caller = env::predecessor_account_id();
+        let now = env::block_timestamp();
+        let name = Self::clean_name(name);
+        require!(stud_id != pet_id, "A pet cannot breed with itself");
+        require!(caller == self.owner_of(&pet_id), "Only the owner of the proposing pet can breed it");
+        require!(self.owner_of(&stud_id) != caller, "The two pets must have different owners");
+        let fee = *self.studs.get(&stud_id).expect("That pet is not open to breeding");
+        let mint_fee = self.config.mint_fee.0;
+        let deposit = env::attached_deposit().as_yoctonear();
+        require!(deposit >= fee + mint_fee + self.config.min_food.0, "Attach the stud fee plus mint_fee + min_food");
+        for id in [&stud_id, &pet_id] {
+            let p = self.pets.get(id).expect("No such pet");
+            require!(p.effective_mood(now) != Mood::Asleep, if id == &stud_id { "The stud is asleep" } else { "Your pet is asleep" });
+            require!(p.level >= BREED_MIN_LEVEL, "Both pets must be level 2 or more");
+            let last = self.last_bred.get(id).copied().unwrap_or(0);
+            require!(last == 0 || now.saturating_sub(last) >= BREED_COOLDOWN, "That pet is still resting from its last litter");
+        }
+        // the money: the stud's share into its bowl, the rest to the treasury
+        let treasury_cut = fee * BREED_FEE_BPS / 10_000;
+        self.treasury += mint_fee + treasury_cut;
+        let (child, seed) = {
+            let a = self.pets.get(&stud_id).expect("No such pet");
+            let b = self.pets.get(&pet_id).expect("No such pet");
+            let seed = env::random_seed();
+            (Pet::from_parents(name, &seed, a, b, deposit - fee - mint_fee, now), seed)
+        };
+        drop(seed);
+        {
+            let stud = self.pets.get_mut(&stud_id).expect("No such pet");
+            stud.balance += fee - treasury_cut;
+            stud.earned += fee - treasury_cut;
+            stud.last_active_at = now;
+            Self::grant_xp(&stud_id, stud, XP_BREED);
+        }
+        {
+            let mine = self.pets.get_mut(&pet_id).expect("No such pet");
+            mine.last_active_at = now;
+            Self::grant_xp(&pet_id, mine, XP_BREED);
+        }
+        let view = self.internal_mint(caller, child);
+        let child_id = view.id.clone();
+        self.parents.insert(child_id.clone(), (stud_id.clone(), pet_id.clone()));
+        for id in [&stud_id, &pet_id] {
+            let mut kids = self.children.get(id).cloned().unwrap_or_default();
+            kids.push(child_id.clone());
+            self.children.insert(id.clone(), kids);
+            self.last_bred.insert(id.clone(), now);
+            self.refresh_extra(id);
+        }
+        log!("EVENT_JSON:{}", serde_json::json!({"standard":"kibble","version":"1.0.0","event":"breed","data":{"child":view,"stud":stud_id,"pet":pet_id,"fee":U128(fee)}}).to_string());
+        self.decorate(&child_id, view)
+    }
+
+    /// Pets open to breeding, in token order.
+    pub fn studs(&self, from_index: u64, limit: u64) -> Vec<StudView> {
+        let now = env::block_timestamp();
+        self.studs
+            .iter()
+            .skip(from_index as usize)
+            .take(limit.min(100) as usize)
+            .filter_map(|(id, fee)| self.pets.get(id).map(|p| StudView { pet: self.decorate(id, p.view(id, now)), fee: U128(*fee) }))
+            .collect()
+    }
+
+    pub fn family_of(&self, pet_id: TokenId) -> FamilyView {
+        FamilyView { parents: self.parents.get(&pet_id).cloned(), children: self.children.get(&pet_id).cloned().unwrap_or_default() }
     }
 
     /// Feed a pet with native NEAR. Anyone can feed any pet.
@@ -423,6 +611,7 @@ impl Contract {
         self.wardrobe.remove(&pet_id);
         self.outfit.remove(&pet_id);
         self.prompt_roots.remove(&pet_id);
+        self.studs.remove(&pet_id);
         self.tokens.internal_burn(&pet_id); // see note in `internal_burn` below
         log!("EVENT_JSON:{}", serde_json::json!({"standard":"kibble","version":"1.0.0","event":"retire","data":{"pet_id":pet_id,"refund":U128(refund)}}).to_string());
         Promise::new(owner).transfer(NearToken::from_yoctonear(refund))
@@ -887,6 +1076,8 @@ impl Contract {
 
     /// A change of owner outside nft_transfer must drop market approvals, or a listing could sell the pet from under its new owner.
     fn clear_approvals(&mut self, pet_id: &TokenId) {
+        // a new owner decides for themselves whether the pet is open to breeding
+        self.studs.remove(pet_id);
         if let Some(approvals) = self.tokens.approvals_by_id.as_mut() {
             approvals.remove(pet_id);
         }
@@ -1022,6 +1213,10 @@ impl Contract {
         v.prompt_root = self.prompt_roots.get(pet_id).cloned();
         v.outfit = item_slugs(self.outfit.get(pet_id).copied().unwrap_or(0));
         v.wardrobe = item_slugs(self.wardrobe.get(pet_id).copied().unwrap_or(0));
+        v.parents = self.parents.get(pet_id).cloned();
+        v.children = self.children.get(pet_id).map(|k| k.len() as u32).unwrap_or(0);
+        v.stud_fee = self.studs.get(pet_id).map(|f| U128(*f));
+        v.last_bred_at = self.last_bred.get(pet_id).copied().unwrap_or(0);
         v
     }
     fn view_of(&self, pet_id: &TokenId, now: u64) -> PetView {
@@ -1087,6 +1282,7 @@ impl NonFungibleTokenCore for Contract {
     ) {
         self.assert_transferable(&token_id);
         self.tokens.nft_transfer(receiver_id, token_id.clone(), approval_id, memo);
+        self.studs.remove(&token_id);
         self.touch(&token_id, env::block_timestamp());
     }
 
@@ -1100,6 +1296,7 @@ impl NonFungibleTokenCore for Contract {
         msg: String,
     ) -> PromiseOrValue<bool> {
         self.assert_transferable(&token_id);
+        self.studs.remove(&token_id);
         self.touch(&token_id, env::block_timestamp());
         self.tokens.nft_transfer_call(receiver_id, token_id, approval_id, memo, msg)
     }

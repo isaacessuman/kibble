@@ -149,6 +149,7 @@ export function Nav({ active, children }: { active?: string; children?: ReactNod
     { label: "Leaderboard", href: "/leaderboard" },
     { label: "How it works", href: "/guide" },
     { label: "Prover", href: "/prove" },
+    { label: "Breed", href: "/breed" },
     ...(wallet.account === ADMIN_ACCOUNT ? [{ label: "Admin", href: "/admin" }] : []),
   ];
   return (

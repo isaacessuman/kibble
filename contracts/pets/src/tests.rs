@@ -75,7 +75,7 @@ fn mint_rolls_traits_and_holds_food() {
     about_fee(c.treasury_balance().0, NEAR / 10);
     assert_eq!(c.nft_token(id.clone()).unwrap().owner_id, alice());
     let md = c.nft_token(id).unwrap().metadata.unwrap();
-    assert!(md.media.unwrap().ends_with("-fed.webp"));
+    assert!(md.media.unwrap().ends_with("-halo.webp"), "the seed rolls a halo, and the media shows it from birth");
 }
 
 #[test]
@@ -773,4 +773,184 @@ fn hungry_pets_keep_their_clothes_but_show_the_mood() {
     let md = c.nft_token(id.clone()).unwrap().metadata.unwrap();
     assert!(md.media.unwrap().ends_with("-asleep.webp"));
     assert_eq!(c.get_pet(id).unwrap().outfit, vec!["beanie"]);
+}
+
+// ------------------------------------------------------------- breeding
+
+/// Two pets of different owners, both at level 2, the first listed as a stud for `fee`.
+fn breeders(c: &mut Contract, fee: u128) -> (TokenId, TokenId) {
+    let a = mint_for(c, alice(), NEAR);
+    let b = mint_for(c, bob(), NEAR);
+    testing_env!(ctx(brain(), 0, DAY).build());
+    grant(c, &a, 40);
+    grant(c, &b, 40);
+    testing_env!(ctx(alice(), 0, DAY).build());
+    c.set_stud_fee(a.clone(), Some(U128(fee)));
+    (a, b)
+}
+
+#[test]
+fn breeding_mints_a_child_and_pays_the_stud() {
+    let mut c = setup();
+    let fee = NEAR / 20;
+    let (a, b) = breeders(&mut c, fee);
+    assert_eq!(c.studs(0, 10).len(), 1);
+    assert_eq!(c.get_pet(a.clone()).unwrap().stud_fee, Some(U128(fee)));
+    let treasury_before = c.treasury_balance().0;
+    testing_env!(ctx(bob(), fee + NEAR / 10 + NEAR / 5, DAY + 1).build());
+    let child = c.breed(a.clone(), b.clone(), "Crumpet".into());
+    assert_eq!(child.name, "Crumpet");
+    assert_eq!(child.balance.0, NEAR / 5, "the child's bowl is the deposit minus fee and mint fee");
+    assert_eq!(child.parents, Some((a.clone(), b.clone())));
+    assert_eq!(c.nft_token(child.id.clone()).unwrap().owner_id, bob(), "the proposer keeps the child");
+    let stud = c.get_pet(a.clone()).unwrap();
+    assert_eq!(stud.balance.0, NEAR + fee * 95 / 100, "the stud keeps 95% of the fee in its bowl");
+    assert_eq!(stud.earned.0, fee * 95 / 100);
+    assert_eq!(stud.children, 1);
+    assert_eq!(stud.last_bred_at, DAY + 1);
+    assert_eq!(c.get_pet(b.clone()).unwrap().children, 1);
+    let fam = c.family_of(a.clone());
+    assert_eq!(fam.children, vec![child.id.clone()]);
+    assert_eq!(c.family_of(child.id.clone()).parents, Some((a.clone(), b.clone())));
+    let gained = c.treasury_balance().0 - treasury_before;
+    assert!(gained >= NEAR / 10 + fee * 5 / 100 - NEAR * 2 / 100 && gained <= NEAR / 10 + fee * 5 / 100, "mint fee and 5% of the stud fee, minus the child's storage: {}", gained);
+    assert!(c.get_pet(a).unwrap().xp >= 20 && c.get_pet(b).unwrap().xp >= 20, "both parents gain XP");
+}
+
+#[test]
+#[should_panic(expected = "still resting")]
+fn parents_rest_a_week() {
+    let mut c = setup();
+    let fee = NEAR / 20;
+    let (a, b) = breeders(&mut c, fee);
+    testing_env!(ctx(bob(), fee + NEAR / 10 + NEAR / 5, DAY + 1).build());
+    c.breed(a.clone(), b.clone(), "One".into());
+    testing_env!(ctx(bob(), fee + NEAR / 10 + NEAR / 5, DAY + 1 + 6 * DAY).build());
+    c.breed(a, b, "Two".into());
+}
+
+#[test]
+fn parents_breed_again_after_a_week() {
+    let mut c = setup();
+    let fee = NEAR / 20;
+    let (a, b) = breeders(&mut c, fee);
+    testing_env!(ctx(bob(), fee + NEAR / 10 + NEAR / 5, DAY + 1).build());
+    c.breed(a.clone(), b.clone(), "One".into());
+    testing_env!(ctx(bob(), fee + NEAR / 10 + NEAR / 5, DAY + 1 + 7 * DAY).build());
+    let two = c.breed(a.clone(), b, "Two".into());
+    assert_eq!(c.family_of(a).children.len(), 2);
+    assert_eq!(two.name, "Two");
+}
+
+#[test]
+#[should_panic(expected = "different owners")]
+fn no_breeding_within_one_owner() {
+    let mut c = setup();
+    let a = mint_for(&mut c, alice(), NEAR);
+    let b = mint_for(&mut c, alice(), NEAR);
+    testing_env!(ctx(brain(), 0, DAY).build());
+    grant(&mut c, &a, 40);
+    grant(&mut c, &b, 40);
+    testing_env!(ctx(alice(), 0, DAY).build());
+    c.set_stud_fee(a.clone(), Some(U128(NEAR / 20)));
+    testing_env!(ctx(alice(), NEAR, DAY).build());
+    c.breed(a, b, "Kid".into());
+}
+
+#[test]
+#[should_panic(expected = "not open to breeding")]
+fn the_stud_must_be_listed() {
+    let mut c = setup();
+    let (a, b) = breeders(&mut c, NEAR / 20);
+    testing_env!(ctx(alice(), 0, DAY).build());
+    c.set_stud_fee(a.clone(), None);
+    testing_env!(ctx(bob(), NEAR, DAY).build());
+    c.breed(a, b, "Kid".into());
+}
+
+#[test]
+#[should_panic(expected = "Attach the stud fee")]
+fn breeding_needs_the_whole_deposit() {
+    let mut c = setup();
+    let (a, b) = breeders(&mut c, NEAR / 20);
+    testing_env!(ctx(bob(), NEAR / 4, DAY).build());
+    c.breed(a, b, "Kid".into());
+}
+
+#[test]
+#[should_panic(expected = "level 2")]
+fn breeding_starts_at_level_two() {
+    let mut c = setup();
+    let a = mint_for(&mut c, alice(), NEAR);
+    let b = mint_for(&mut c, bob(), NEAR);
+    testing_env!(ctx(brain(), 0, DAY).build());
+    grant(&mut c, &a, 40);
+    testing_env!(ctx(alice(), 0, DAY).build());
+    c.set_stud_fee(a.clone(), Some(U128(NEAR / 20)));
+    testing_env!(ctx(bob(), NEAR, DAY).build());
+    c.breed(a, b, "Kid".into());
+}
+
+#[test]
+#[should_panic(expected = "The stud is asleep")]
+fn a_sleeping_stud_refuses() {
+    let mut c = setup();
+    let (a, b) = breeders(&mut c, NEAR / 20);
+    testing_env!(ctx(admin(), 0, DAY).build());
+    c.fast_forward(a.clone(), 0, true);
+    testing_env!(ctx(bob(), NEAR, DAY).build());
+    c.breed(a, b, "Kid".into());
+}
+
+#[test]
+fn a_sale_drops_the_stud_listing() {
+    let mut c = setup();
+    let (a, _b) = breeders(&mut c, NEAR / 20);
+    assert_eq!(c.studs(0, 10).len(), 1);
+    testing_env!(ctx(alice(), 0, DAY).build());
+    c.link_owner(a.clone(), bob());
+    assert!(c.studs(0, 10).is_empty(), "the new owner decides");
+    assert_eq!(c.get_pet(a).unwrap().stud_fee, None);
+}
+
+#[test]
+fn children_inherit_the_way_the_rules_say() {
+    let mut a = Pet::roll("A".into(), &[0u8; 32], NEAR, DAY);
+    a.species = Species::Cat;
+    a.palette = "ink".into();
+    a.personality_id = "grumpy".into();
+    a.rare_trait = Trait::Crown;
+    let mut b = Pet::roll("B".into(), &[0u8; 32], NEAR, DAY);
+    b.species = Species::Frog;
+    b.palette = "mint".into();
+    b.personality_id = "poet".into();
+    b.rare_trait = Trait::None;
+    let (mut cats, mut inks, mut fresh, mut traits, mut comets, mut crowns) = (0, 0, 0, 0, 0, 0);
+    let n = 2000u32;
+    for i in 0..n {
+        // a spread of seeds, every byte different
+        let mut seed = [0u8; 32];
+        let mut x: u32 = i.wrapping_mul(2654435761) ^ 0x9e3779b9;
+        for s in seed.iter_mut() { x ^= x << 13; x ^= x >> 17; x ^= x << 5; *s = (x >> 8) as u8; }
+        let c = Pet::from_parents("C".into(), &seed, &a, &b, NEAR / 5, DAY);
+        if c.species == Species::Cat { cats += 1; }
+        if c.palette == "ink" { inks += 1; }
+        if c.personality_id != "grumpy" && c.personality_id != "poet" { fresh += 1; }
+        match c.rare_trait { Trait::None => {}, Trait::Comet => comets += 1, Trait::Crown => { traits += 1; crowns += 1; }, _ => traits += 1 }
+    }
+    let pct = |x: u32| x * 100 / n;
+    assert!((40..=60).contains(&pct(cats)), "species about half: {}%", pct(cats));
+    assert!((40..=60).contains(&pct(inks)), "palette about half: {}%", pct(inks));
+    assert!((10..=25).contains(&pct(fresh)), "fresh personality about a fifth: {}%", pct(fresh));
+    assert!((18..=32).contains(&pct(traits)), "one parent with a trait: about 25%: {}%", pct(traits));
+    assert_eq!(traits, crowns, "an inherited trait is the parent's own");
+    assert!(comets * 100 / n <= 3, "comets are rare: {}", comets);
+    // a comet parent never passes it on
+    a.rare_trait = Trait::Comet;
+    for i in 0..500u32 {
+        let seed = [i as u8; 32];
+        let c = Pet::from_parents("C".into(), &seed, &a, &b, NEAR / 5, DAY);
+        assert!(c.rare_trait != Trait::Comet || seed[5] % 100 == 0, "a comet only ever comes from the birth roll");
+        assert!(c.rare_trait == Trait::None || c.rare_trait == Trait::Comet || matches!(c.rare_trait, Trait::Crown | Trait::Halo | Trait::Shades | Trait::Sparkle));
+    }
 }
