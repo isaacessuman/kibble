@@ -27,9 +27,10 @@ export async function balances(): Promise<Record<string, string>> {
 }
 
 /** How much each contract can still afford to store: balance minus the storage stake minus what it owes others. */
-export async function headroom(): Promise<Record<string, { free: string; storageNear: string; owed: string }>> {
+export type Headroom = { free: string; storageNear: string; owed: string; /** pets only: what withdraw_treasury may pay right now */ withdrawable?: string };
+export async function headroom(): Promise<Record<string, Headroom>> {
   const rpc = process.env.NEAR_RPC_URL ?? "https://rpc.mainnet.fastnear.com";
-  const out: Record<string, { free: string; storageNear: string; owed: string }> = {};
+  const out: Record<string, Headroom> = {};
   await Promise.all(
     [PETS, ARENA].map(async (account) => {
       try {
@@ -39,6 +40,13 @@ export async function headroom(): Promise<Record<string, { free: string; storage
         const storage = BigInt(a.storage_usage) * 10_000_000_000_000_000_000n; // 1e-5 NEAR per byte
         const free = BigInt(a.amount) - storage - owed;
         out[account] = { free: (free < 0n ? 0n : free).toString(), storageNear: storage.toString(), owed: owed.toString() };
+        if (account === PETS) {
+          // `owed` counts the treasury; the contract lets the treasury leave only up to what is
+          // left after the storage stake and the pets' own money
+          const treasury = BigInt((await near().view(PETS, "treasury_balance", {})) as string);
+          const room = BigInt(a.amount) - storage - (owed - treasury);
+          out[account].withdrawable = (room < 0n ? 0n : room < treasury ? room : treasury).toString();
+        }
       } catch {
         /* the admin page still renders without it */
       }
