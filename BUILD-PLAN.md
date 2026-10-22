@@ -52,7 +52,7 @@ Research spikes (throwaway, outside the repo):
   1. [ ] Prompt on chain: personality prompts in the pets contract, read by the brain each thought, hash of the assembled prompt committed with the memory root.
   2. [ ] Proper signature verification: each reply checked against the enclave's attested key server-side; "verified" only when it passes.
   3. [ ] Prover page: paste a pet id, see the on-chain prompt, diary, hash, enclave signature and on-chain root, all checked live.
-  4. [ ] Dressing as real art: hats, scarves, bows, glasses rendered through the art pipeline, bought with kibble, recorded on the NFT, worn everywhere; folds in the level 5 and 10 evolution looks.
+  4. [ ] Dressing as real art: hats, scarves, bows, glasses rendered through the art pipeline, bought with kibble, recorded on the NFT, worn everywhere; folds in the level 5 and 10 evolution looks. The guide already promises this (section "Coming next", 22 Oct) with the four item renders in `public/pets/wear`, so the names there (beanie, scarf, bow, specs) are the ones to ship.
   5. [ ] Voice: talk to your pet by holding the mic (Whisper on NEAR AI Cloud, private; checked 22 Oct, there is no TTS there), replies spoken by the browser's own speech synthesis with a voice per species, mute switch.
   6. [ ] Autonomous daily actions: once a day each pet decides (duel when rich, job when hungry, visit when lonely) and writes why in its diary; scheduled Netlify function.
   7. [ ] Auto-challenge: every new adopter gets a duel challenge from Judge within a minute, so the arena fills itself during judging.
