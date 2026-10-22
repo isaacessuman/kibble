@@ -34,6 +34,20 @@ Research spikes (throwaway, outside the repo):
 - [x] Docs: judge-facing README draft and the demo video script + X post in `docs/` (21 Oct). Fill the bracketed placeholders on day 13.
 - [x] 1-Click quote works (21 Oct afternoon): $1 USDC on Base → ~0.18 NEAR to pets.kibble.near for a named pet, ~35 s.
 - [ ] Organizer FAQ: still not published as of 21 Oct evening. Telegram check 21 Oct: NEAR Protocol Official group, Elliot (NearBuilders owner): "submissions only open Nov 1, you can work on it before; there should be a blog post coming soon". NearBuilders: existing products are fine if meaningful NEAR features land in the window; only adding a wallet connect does not count. Open question in NEAR Dev: whether agents listed on the NEAR Agent Market can be entries. Also seen: NEAR DevHub's "NEAR Agent Market" (hire and list agents; t.me/nearaimarket), a fit for listing Kibble pets via /api/hire in the Agent Economy track.
+- [ ] **October list (agreed 21 Oct; groundwork, testing, polish and presentation prep; no NEAR-visible features until Nov 1):**
+  1. [ ] Automated judge path with Playwright: adopt, chat, feed, duel, race, verify.
+  2. [ ] Quality pass: dark theme and phone width on every page, copy, accessibility labels, reduced motion, error messages that say what to do.
+  3. [ ] Robustness: rate limits on remaining routes, pin dependencies and re-run the audit, request the 1-Click API key, review every key's permissions.
+  4. [ ] Loose ends: seeded shelter pet, duel ladder on the leaderboard, fed_by counting people.
+  5. [ ] Admin polish: "about N thoughts of gas left" and "about N adoptions left" instead of raw balances.
+  6. [ ] Preparation for November features without shipping them: dressing art through the pipeline; wardrobe, prover page and family tree designs on the canvas; test NEAR AI Cloud speech models; sketch the breeding contract and migration.
+  7. [ ] Presentation groundwork: architecture diagram image, README screenshots of what exists, comparison table (AiPet, Fren Pet, tamagotchi-on-near, Bandai's AI pet, and what only Kibble does), a one-line technology headline (Private TEE inference, NEP-171, NEAR Intents, Chain Signatures) at the top of the README and in the video's first 15 seconds, a "who it is for and how it pays" section from docs/ECONOMICS.md.
+  8. [ ] Story first: rewrite the README opening, the video script and the X post to open with Pickle's story ("a day in Pickle's life"), then the meat, then why it is not simple; pitch order problem, solution, demo, impact, next.
+  9. [ ] Seed-the-demo-world script: before judging, put pets into every state (hungry, asleep with a dream, crowned on the market, an open duel waiting, a delivered job waiting for a rating) so judges see everything without waiting.
+  10. [ ] Judge Q&A page: ten likely questions with answers that tie back to strengths (the AI can spend but cannot run off with money; the diary hash; cross-chain feeding; what the operator cannot do).
+  11. [ ] Attention plan: progress posts in NearBuilders during the window, NEAR AI's weekly "What did you ship this week" stream, listing pets on the NEAR Agent Market, the phone-in-hand shot in the video.
+  12. [ ] Rules written into the plan: the last two days of the window (Nov 13-14) are demo polish only, nothing new; every account topped up and every pet awake before judging starts (Nov 16).
+  Isaac now: top up players.kibble.near; a rough first take of the video to find what reads badly.
 - [ ] **November window checklist (agreed 21 Oct; 23 items; every item ships inside Nov 1-14, in this order; if time runs short, the tournament, Kibble Kit and the loose ends become "next" in the README):**
   1. [ ] Prompt on chain: personality prompts in the pets contract, read by the brain each thought, hash of the assembled prompt committed with the memory root.
   2. [ ] Proper signature verification: each reply checked against the enclave's attested key server-side; "verified" only when it passes.
