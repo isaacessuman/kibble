@@ -24,6 +24,11 @@ const ago = (ns: number) => { const h = Math.round((Date.now() - ns / 1e6) / 3_6
 type Msg = { tone: "warn" | "money" | "chain"; text: string };
 
 export function AdminClient({ balances, cfg, pets, views, activity, sponsoredCap, headroom }: Props) {
+  // what the treasury can actually pay out: the contract keeps the storage stake and the pets'
+  // own money first; `owed` already counts the treasury, so add it back
+  const room = headroom[PETS];
+  const treasury = BigInt(cfg.treasury);
+  const withdrawable = room ? (() => { const free = BigInt(room.free) + treasury; return free < treasury ? (free < 0n ? 0n : free) : treasury; })() : treasury;
   const router = useRouter();
   const wallet = useWallet();
   const [preview, setPreview] = useState(false);
@@ -93,11 +98,11 @@ export function AdminClient({ balances, cfg, pets, views, activity, sponsoredCap
         <div className="grid cols-3" style={{ gap: 16, alignItems: "start" }}>
           <div className="card stack" style={{ gap: 10 }}>
             <span className="title">Revenue waiting</span>
-            <Row k="Treasury (pets contract)" v={`${fmt(cfg.treasury)} NEAR`} />
+            <Row k="Treasury (pets contract)" v={`${fmt(cfg.treasury)} NEAR`} note={withdrawable < BigInt(cfg.treasury) ? `${fmt(withdrawable.toString())} NEAR can leave now; the rest is pinned as the storage stake until the account is topped up` : undefined} />
             <Row k="Arena fees" v={`${fmt(cfg.fees, 4)} NEAR`} />
             <Row k="Intents fees" v={`${(Number(cfg.intents.polygonUsdc) / 1e6).toFixed(2)} USDC · ${fmt(cfg.intents.wnear)} wNEAR`} />
             <div className="row" style={{ gap: 8, flexWrap: "wrap" }}>
-              <Button size="sm" disabled={busy !== null || cfg.treasury === "0"} onClick={() => run("wt", "Confirm in your wallet", () => wallet.call(PETS, "withdraw_treasury", { amount: cfg.treasury }), "Treasury withdrawn to your wallet")}>Withdraw treasury</Button>
+              <Button size="sm" disabled={busy !== null || withdrawable <= 0n} onClick={() => run("wt", "Confirm in your wallet", () => wallet.call(PETS, "withdraw_treasury", { amount: withdrawable.toString() }), "Treasury withdrawn to your wallet")}>{withdrawable > 0n ? `Withdraw ${fmt(withdrawable.toString())} NEAR` : "Nothing free to withdraw"}</Button>
               <Button size="sm" variant="secondary" disabled={busy !== null || cfg.fees === "0"} onClick={() => run("wf", "Confirm in your wallet", () => wallet.call(ARENA, "withdraw_fees", { amount: cfg.fees }), "Arena fees withdrawn")}>Withdraw arena fees</Button>
             </div>
             <span className="small muted">Intents fees are withdrawn from the Intents interface to any chain.</span>
