@@ -47,7 +47,14 @@ export function AdminClient({ balances, cfg, pets, views, activity, sponsoredCap
     }
   };
 
-  const low = (a: string, min: number) => toNear(balances[a] ?? "0") < min;
+  // What the balances buy, measured on chain: a thought costs the brain about 0.00025 NEAR of gas
+  // (charge_inference, 25 recent calls, 22 Oct); a guest adoption costs the sponsor 0.4 NEAR
+  // (0.1 to fund the account, 0.3 for the mint and first bowl). Each keeps a 0.1 NEAR reserve for storage.
+  const thoughtsLeft = Math.max(0, Math.floor((toNear(balances["brain.kibble.near"] ?? "0") - 0.1) / 0.00025));
+  const adoptionsFunded = Math.max(0, Math.floor((toNear(balances["players.kibble.near"] ?? "0") - 0.1) / 0.4));
+  const adoptionsCapped = Math.max(0, sponsoredCap - pets.length);
+  const adoptionsLeft = Math.min(adoptionsFunded, adoptionsCapped);
+  const spare = (a: string, what: string) => (a === "brain.kibble.near" ? `about ${thoughtsLeft.toLocaleString()} ${what}` : a === "players.kibble.near" ? `about ${adoptionsLeft} ${what}` : "");
   const byId = new Map(views.map((v) => [v.id, v]));
 
   if (!wallet.account && !preview) {
@@ -96,9 +103,9 @@ export function AdminClient({ balances, cfg, pets, views, activity, sponsoredCap
           <div className="card stack" style={{ gap: 10 }}>
             <span className="title">Accounts</span>
             {Object.entries(balances).map(([a, y]) => (
-              <Row key={a} k={a} v={`${fmt(y, 2)} NEAR`} warn={(a === "brain.kibble.near" && low(a, 0.5)) || (a === "players.kibble.near" && low(a, 1))} />
+              <Row key={a} k={a} v={`${fmt(y, 2)} NEAR`} note={a === "brain.kibble.near" ? spare(a, "thoughts of gas left") : a === "players.kibble.near" ? spare(a, adoptionsCapped <= adoptionsFunded ? "adoptions left under the cap" : "adoptions left") : undefined} warn={(a === "brain.kibble.near" && thoughtsLeft < 2000) || (a === "players.kibble.near" && adoptionsFunded < 3)} />
             ))}
-            <span className="small muted">pets.kibble.near holds every pet&apos;s balance plus the treasury; arena.kibble.near holds escrowed bounties and fees.</span>
+            <span className="small muted">pets.kibble.near holds every pet&apos;s balance plus the treasury; arena.kibble.near holds escrowed bounties and fees. A thought costs the brain about 0.00025 NEAR of gas; a guest adoption costs the sponsor 0.4 NEAR.</span>
           </div>
           <div className="card stack" style={{ gap: 10 }}>
             <span className="title">Top up</span>
@@ -193,8 +200,16 @@ export function AdminClient({ balances, cfg, pets, views, activity, sponsoredCap
   );
 }
 
-function Row({ k, v, warn }: { k: string; v: string; warn?: boolean }) {
-  return <div className="row" style={{ justifyContent: "space-between", gap: 12 }}><span className="small muted">{k}</span><span className="num small" style={{ color: warn ? "var(--coral)" : undefined }}>{v}{warn ? " · low" : ""}</span></div>;
+function Row({ k, v, note, warn }: { k: string; v: string; note?: string; warn?: boolean }) {
+  return (
+    <div className="row" style={{ justifyContent: "space-between", gap: 12, alignItems: "baseline" }}>
+      <span className="small muted">{k}</span>
+      <span className="stack" style={{ gap: 0, alignItems: "flex-end" }}>
+        <span className="num small" style={{ color: warn ? "var(--coral)" : undefined }}>{v}{warn ? " · low" : ""}</span>
+        {note ? <span className="small muted" style={{ color: warn ? "var(--coral)" : undefined }}>{note}</span> : null}
+      </span>
+    </div>
+  );
 }
 function Field({ label, value, onChange }: { label: string; value: string; onChange: (v: string) => void }) {
   return <label className="stack" style={{ gap: 4 }}><span className="small">{label}</span><input className="input" value={value} onChange={(e) => onChange(e.target.value)} style={{ padding: "8px 12px" }} /></label>;

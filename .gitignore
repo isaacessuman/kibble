@@ -30,3 +30,6 @@ design-system/project/assets/Pets/src2048/
 # Playwright
 apps/web/test-results/
 apps/web/playwright-report/
+
+# key exports downloaded from partner portals
+api-keys-*.csv
