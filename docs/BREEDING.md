@@ -1,4 +1,6 @@
-# Breeding: contract sketch and migration (October prep, ships in November)
+# Breeding: the pre-build sketch (21 Oct)
+
+> Historical. Breeding shipped on 22 Oct as pets v7; the record of what was deployed is `docs/DEPLOY-V7.md` and the code is `contracts/pets/src/lib.rs` (constants `BREED_FEE_BPS`, `BREED_COOLDOWN`, `BREED_MIN_LEVEL`; views `family_of(pet_id)` and `studs(from_index, limit)`; guests may `set_stud_fee`, breeding itself needs a wallet). Names and fields below are the sketch, not the contract.
 
 Design agreed 21 Oct (BUILD-PLAN November item 11, economics in ECONOMICS.md). This is the shape of the code, written before the build window so the November work is typing, not deciding. Nothing here is deployed.
 

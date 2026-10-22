@@ -53,6 +53,61 @@ export async function putDoc(key: string, kind: DocKind, data: unknown): Promise
   writeFileSync(join(DIR, `${key}.json`), JSON.stringify(data, null, 2));
 }
 
+/** Create a document only if none exists: true when this call created it. An atomic claim
+    (one feed transaction, one birth story) that no burst of parallel requests can take twice. */
+export async function insertDoc(key: string, kind: DocKind, data: unknown): Promise<boolean> {
+  if (usingSupabase) {
+    const r = await fetch(`${URL_}/rest/v1/${TABLE}`, {
+      method: "POST",
+      headers: headers({ Prefer: "return=minimal" }),
+      body: JSON.stringify({ key, kind, data, updated_at: new Date().toISOString() }),
+    });
+    if (r.status === 409) return false;
+    if (!r.ok) fail("insert", r.status, await r.text());
+    return true;
+  }
+  mkdirSync(DIR, { recursive: true });
+  try {
+    writeFileSync(join(DIR, `${key}.json`), JSON.stringify(data, null, 2), { flag: "wx" });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** Add `by` to a numeric field atomically (compare-and-set, retried) and return the new value,
+    or null when the result would pass `max` or drop under `min`. Counters and quotas use this so
+    parallel requests cannot all read the old number and all pass. */
+export async function bumpDoc(key: string, kind: DocKind, field: string, by: number, bounds: { min?: number; max?: number } = {}): Promise<number | null> {
+  const within = (n: number) => (bounds.max === undefined || n <= bounds.max) && (bounds.min === undefined || n >= bounds.min);
+  for (let attempt = 0; attempt < 6; attempt++) {
+    const cur = await getDoc<Record<string, number>>(key);
+    if (cur === null) {
+      const next = by;
+      if (!within(next)) return null;
+      if (await insertDoc(key, kind, { [field]: next })) return next;
+      continue;
+    }
+    const old = Number(cur[field] ?? 0);
+    const next = old + by;
+    if (!within(next)) return null;
+    if (usingSupabase) {
+      const r = await fetch(`${URL_}/rest/v1/${TABLE}?key=eq.${encodeURIComponent(key)}&data->>${field}=eq.${old}`, {
+        method: "PATCH",
+        headers: headers({ Prefer: "return=representation" }),
+        body: JSON.stringify({ data: { ...cur, [field]: next }, updated_at: new Date().toISOString() }),
+      });
+      if (!r.ok) fail("bump", r.status, await r.text());
+      const rows = (await r.json()) as unknown[];
+      if (rows.length === 1) return next;
+      continue; // someone else moved it first; read again
+    }
+    writeFileSync(join(DIR, `${key}.json`), JSON.stringify({ ...cur, [field]: next }, null, 2));
+    return next;
+  }
+  throw new Error("The store is busy. Try again in a moment.");
+}
+
 /** Newest documents of a kind, most recent first. */
 export async function listDocs<T>(kind: DocKind, limit = 10): Promise<Array<{ key: string; data: T }>> {
   if (usingSupabase) {

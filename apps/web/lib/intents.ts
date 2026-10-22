@@ -110,7 +110,7 @@ export async function quote(opts: { petId: string; originAsset: string; amount: 
 export type Status = { status: string; swapDetails?: Record<string, unknown> };
 
 export async function status(depositAddress: string): Promise<Status> {
-  const r = await fetch(`${BASE}/status?depositAddress=${encodeURIComponent(depositAddress)}`, { headers: headers(), cache: "no-store" });
+  const r = await fetch(`${BASE}/status?depositAddress=${encodeURIComponent(depositAddress)}`, { headers: headers(), cache: "no-store", signal: AbortSignal.timeout(15_000) });
   if (!r.ok) throw new Error(`1-Click status: ${r.status}`);
   return (await r.json()) as Status;
 }

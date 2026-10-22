@@ -52,12 +52,12 @@ Reading it: thoughts are more than half of revenue at every size; feeds, duels, 
 | Sponsor 0% (wallet adoption only) | $3,770 | +1,272 |
 | Thoughts per pet 60 → 150 | $4,777 | +2,280 |
 
-The first two are planned (wallet-paid adoption and meta transactions are on the November list). Batching thoughts into one charge per few messages is a contract change worth doing after the hackathon. Raising the thought price is the blunt tool; 0.0015 NEAR is still under a cent.
+The first two shipped on 22 October (wallet-paid adoption and meta transactions through the relayer). Batching thoughts into one charge per few messages is a contract change worth doing after the hackathon. Raising the thought price is the blunt tool; 0.0015 NEAR is still under a cent.
 
 ## 5. Decisions taken on 21 October
 
 - No global cap on pets: revenue is per thought, so every living pet that talks is income. Scarcity comes from rare traits and lineage.
-- Breeding: the proposer pays the stud fee plus the 0.3 NEAR mint and keeps the child; the stud fee goes into the lent pet's bowl (it thinks longer, and the bowl travels with the pet when sold) with a 5% arena fee; a 1-in-100 birth-only trait never inherits; a child always costs more than the bowl it is born with.
+- Breeding: the proposer pays the stud fee plus the 0.3 NEAR mint and keeps the child; the stud fee goes into the lent pet's bowl (it thinks longer, and the bowl travels with the pet when sold) with 5% to the pets treasury; a 1-in-100 birth-only trait never inherits; a child always costs more than the bowl it is born with.
 - Sponsorship stays a promotion lever: forty free pets for the hackathon, wallet adoption as the main door afterwards.
 - Gas is cut twice: meta transactions for guests (November), batched charges after the hackathon; together they lift the thought margin from about 60% to about 80%.
 - The thought price stays at 0.0008 NEAR until a thousand chatty pets show whether 0.0015 is felt at the bowl.

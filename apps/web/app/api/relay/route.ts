@@ -1,5 +1,8 @@
 import { NextResponse } from "next/server";
-import { InMemoryKeyStore, Near, decodeSignedDelegateAction } from "near-kit";
+import { DELEGATE_ACTION_PREFIX, InMemoryKeyStore, Near, decodeSignedDelegateAction } from "near-kit";
+import { ed25519 } from "@noble/curves/ed25519.js";
+import { sha256 } from "@noble/hashes/sha2.js";
+import { base58 } from "@scure/base";
 import { ARENA, NETWORK, PETS } from "@/lib/near";
 import { callerIp, rateLimit } from "@/lib/ratelimit";
 
@@ -9,7 +12,9 @@ export const runtime = "nodejs";
    sends it here; relayer.kibble.near wraps it in a transaction and pays the gas. The relayer
    only forwards: it checks the sender is a guest, the receiver is one of the two Kibble
    contracts, the single action is a function call on the guest's own allow-list with no
-   deposit and modest gas. The guest's key permissions are enforced by the protocol as well. */
+   deposit and modest gas, and, before it spends a yocto of gas or counts a rate limit, that the
+   signature really comes from a function-call key the sender holds for that receiver. The
+   guest's key permissions are enforced by the protocol as well. */
 
 const RELAYER = process.env.RELAYER_ACCOUNT ?? "relayer.kibble.near";
 const MAX_GAS = 100_000_000_000_000n;
@@ -18,6 +23,7 @@ const ALLOWED: Record<string, Set<string>> = {
   [ARENA]: new Set(["create_duel", "accept_duel", "cancel_duel", "apply"]),
 };
 const GUEST_SUFFIXES = [".guests.kibble.near", ".players.kibble.near"];
+const RPC = process.env.NEAR_RPC_URL ?? "https://rpc.mainnet.fastnear.com";
 
 let relayer: Near | undefined;
 function signer(): Near {
@@ -34,6 +40,21 @@ function panicMessage(text: string): string | null {
 }
 
 type Call = { methodName?: string; args?: unknown; gas?: bigint | string | number; deposit?: bigint | string | number };
+type KeyBytes = { ed25519Key?: { data: number[] | Uint8Array } };
+type SigBytes = { ed25519Signature?: { data: number[] | Uint8Array } };
+type Permission = "FullAccess" | { FunctionCall: { receiver_id: string; method_names: string[] } };
+
+/** The access key as the chain holds it, or null when the sender does not have that key. */
+async function accessKey(accountId: string, publicKey: string): Promise<Permission | null> {
+  const r = await fetch(RPC, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "query", params: { request_type: "view_access_key", finality: "final", account_id: accountId, public_key: publicKey } }),
+    signal: AbortSignal.timeout(10_000),
+  });
+  const j = (await r.json()) as { result?: { permission?: Permission }; error?: unknown };
+  return j.result?.permission ?? null;
+}
 
 export async function POST(req: Request) {
   const body = (await req.json().catch(() => ({}))) as { payload?: string };
@@ -44,15 +65,48 @@ export async function POST(req: Request) {
   } catch {
     return NextResponse.json({ error: "That is not a signed delegate action" }, { status: 400 });
   }
-  const d = signed.signedDelegate.delegateAction as unknown as { senderId: string; receiverId: string; actions: Array<Record<string, Call>> };
-  if (!GUEST_SUFFIXES.some((s) => d.senderId.endsWith(s))) return NextResponse.json({ error: "The relayer pays gas for guest accounts only" }, { status: 403 });
+  const delegate = signed.signedDelegate.delegateAction;
+  const d = delegate as unknown as { senderId: string; receiverId: string; actions: Array<Record<string, Call>>; publicKey: KeyBytes };
+  if (typeof d.senderId !== "string" || !GUEST_SUFFIXES.some((s) => d.senderId.endsWith(s))) return NextResponse.json({ error: "The relayer pays gas for guest accounts only" }, { status: 403 });
+  if (typeof d.receiverId !== "string" || !Object.hasOwn(ALLOWED, d.receiverId)) return NextResponse.json({ error: "The relayer only forwards calls to the Kibble contracts" }, { status: 403 });
   const allowed = ALLOWED[d.receiverId];
-  if (!allowed) return NextResponse.json({ error: "The relayer only forwards calls to the Kibble contracts" }, { status: 403 });
-  if (d.actions.length !== 1) return NextResponse.json({ error: "One action at a time" }, { status: 400 });
+  if (!Array.isArray(d.actions) || d.actions.length !== 1) return NextResponse.json({ error: "One action at a time" }, { status: 400 });
   const [kind, call] = Object.entries(d.actions[0])[0] ?? [];
   if (kind !== "functionCall" || !call?.methodName || !allowed.has(call.methodName)) return NextResponse.json({ error: `That call is not one a guest may relay` }, { status: 403 });
   if (BigInt(call.deposit ?? 0) !== 0n) return NextResponse.json({ error: "Relayed calls carry no deposit" }, { status: 403 });
   if (BigInt(call.gas ?? 0) > MAX_GAS) return NextResponse.json({ error: "Too much gas" }, { status: 403 });
+
+  // the signature must come from the sender's own key, and that key must be a function-call key
+  // for this receiver: a forged payload costs the relayer nothing and counts against nobody
+  const pub = d.publicKey?.ed25519Key?.data;
+  const sig = (signed.signedDelegate.signature as unknown as SigBytes).ed25519Signature?.data;
+  if (!pub || !sig) return NextResponse.json({ error: "Guests sign with ed25519 keys" }, { status: 403 });
+  const pubBytes = Uint8Array.from(pub);
+  // the payload is borsh(delegate action) followed by the 65-byte signature; what the key signed
+  // is sha256 of the NEP-461 prefix and the delegate action bytes
+  let valid = false;
+  try {
+    const raw = Buffer.from(body.payload, "base64");
+    if (raw.length > 65) {
+      const action = raw.subarray(0, raw.length - 65);
+      const prefixed = new Uint8Array(4 + action.length);
+      new DataView(prefixed.buffer).setUint32(0, DELEGATE_ACTION_PREFIX, true);
+      prefixed.set(action, 4);
+      valid = ed25519.verify(Uint8Array.from(sig), sha256(prefixed), pubBytes);
+    }
+  } catch {
+    valid = false;
+  }
+  if (!valid) return NextResponse.json({ error: "That delegate action is not signed by the sender's key" }, { status: 403 });
+  const publicKey = `ed25519:${base58.encode(pubBytes)}`;
+  const permission = await accessKey(d.senderId, publicKey).catch(() => null);
+  if (!permission) return NextResponse.json({ error: "The sender does not hold that key" }, { status: 403 });
+  if (permission === "FullAccess") return NextResponse.json({ error: "The relayer pays for restricted keys only" }, { status: 403 });
+  const fc = permission.FunctionCall;
+  if (fc.receiver_id !== d.receiverId || (fc.method_names.length > 0 && !fc.method_names.includes(call.methodName))) {
+    return NextResponse.json({ error: "That key cannot make this call" }, { status: 403 });
+  }
+
   try {
     await rateLimit("relay", d.senderId, 60, 60 * 60 * 1000, "That is a lot of relayed calls for one hour.");
     await rateLimit("relay-ip", callerIp(req), 120, 60 * 60 * 1000);
@@ -67,11 +121,13 @@ export async function POST(req: Request) {
     const receiptFailure = receipts.map((r) => r.outcome?.status).find((s) => s && "Failure" in s);
     if (failure || receiptFailure) {
       const text = JSON.stringify(failure ?? receiptFailure);
-      return NextResponse.json({ error: panicMessage(text) ?? "The relayed call failed", detail: text.slice(0, 300) }, { status: 409 });
+      console.error("relay: call failed", text.slice(0, 500));
+      return NextResponse.json({ error: panicMessage(text) ?? "The relayed call failed" }, { status: 409 });
     }
     return NextResponse.json({ hash: (outcome as { transaction?: { hash?: string } }).transaction?.hash ?? null, relayer: RELAYER, status: "ok" });
   } catch (e) {
     const message = e instanceof Error ? e.message : "The relayer could not send that";
-    return NextResponse.json({ error: panicMessage(message) ?? message.slice(0, 300) }, { status: 502 });
+    console.error("relay", message.slice(0, 500));
+    return NextResponse.json({ error: panicMessage(message) ?? "The relayer could not send that call" }, { status: 502 });
   }
 }

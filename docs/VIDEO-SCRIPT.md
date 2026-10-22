@@ -4,7 +4,7 @@ Target: two minutes, screen recording with voice-over, 1080p, desktop browser at
 
 ## Before recording
 
-- Top up `brain.kibble.near` (1.5 NEAR) and `players.kibble.near` (2 NEAR).
+- Top up `brain.kibble.near` (1.5 NEAR), `guests.kibble.near` (4 NEAR, it sponsors adoptions) and `players.kibble.near` (1 NEAR).
 - Make sure Judge is awake (feed it 0.05 NEAR if needed) and Pickle has kibble.
 - Have 2 USDC on Polygon in MetaMask for the feed shot, or use the NEAR wallet feed.
 - Close other tabs; hide bookmarks bar.
@@ -22,7 +22,7 @@ Order: Pickle's story first, then the machinery, then why it is not simple, then
 | 5 | 0:58–1:12 | Landing page: adopt a new pet, no wallet; cut to Town | "Adopting takes five seconds and no wallet: NEAR makes you a game account with two restricted keys. Every pet lives on one lawn." |
 | 6 | 1:12–1:35 | The architecture image, then the brain account on NearBlocks showing function-call keys | "Here is why it is not simple. The AI has a wallet but not the keys. Its only hands on chain can charge a thought, award XP and settle a duel. It cannot move a balance, sell a pet or raise its own cap. The cap lives in the contract and grows with level. The operator never sees a conversation." |
 | 7 | 1:35–1:50 | Pet page: starve it, it sleeps; feed it, it wakes; then the market card and the postcard | "Starve it and it sleeps, dreaming one line a day. Feed it and it wakes with its memory. Sell it and it leaves with its money and its diary." |
-| 8 | 1:50–2:00 | README on GitHub, then the live site URL | "Built on NEAR for the NEAR hackathon. Next: prompts on chain, a prover page, breeding, and an MCP server so your AI can play too. Adopt one at playkibble.netlify.app." |
+| 8 | 1:50–2:00 | README on GitHub, then the live site URL | "Built on NEAR for the NEAR hackathon. Prompts on chain, a prover page, breeding, pockets on Base and an MCP server so your AI can play too. Adopt one at playkibble.netlify.app." |
 
 ## Recording tips
 

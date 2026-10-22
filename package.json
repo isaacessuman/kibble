@@ -8,5 +8,9 @@
     "contracts:test": "cd contracts/pets && cargo test && cd ../arena && cargo test",
     "dev": "pnpm --filter web dev",
     "test": "pnpm -r test"
+  },
+  "engines": {
+    "node": ">=22",
+    "pnpm": ">=12"
   }
 }

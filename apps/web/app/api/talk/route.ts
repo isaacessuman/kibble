@@ -6,6 +6,8 @@ import { addEvent } from "@/lib/store";
 import { callerIp, rateLimit, validPetId } from "@/lib/ratelimit";
 
 export const runtime = "nodejs";
+// several enclave thoughts can run in one call; the platform default would cut them off mid-way
+export const maxDuration = 120;
 
 /* Two pets talk for a few turns. The caller must own pet A; pet B is any awake pet.
    Every line is a real private thought, and the visiting pet pays for all of them. */

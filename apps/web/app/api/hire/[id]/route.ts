@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { feedTxUsed, markFeedTx } from "@/lib/auth";
+import { markFeedTx } from "@/lib/auth";
 import { callerIp, rateLimit } from "@/lib/ratelimit";
 import OpenAI from "openai";
 import personalities from "@content/personalities.json";
@@ -10,6 +10,7 @@ import { addEvent } from "@/lib/store";
 import { JOB_KINDS, MAX_BRIEF, isJobKind, jobInstruction, jobKindIds, jobLabel, jobMaxTokens } from "@/lib/jobs";
 
 export const runtime = "nodejs";
+export const maxDuration = 90;
 
 /* Hire a pet per call, x402 style, for other agents and scripts.
    GET  /api/hire/ID?kind=naming       → 402 with what to pay and how
@@ -70,7 +71,6 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
   const pet = await getPetView(id);
   if (!pet) return NextResponse.json({ error: "No such pet" }, { status: 404 });
   if (pet.mood === "asleep") return NextResponse.json({ error: `${pet.name} is asleep; the feed will wake it, try again in a moment` }, { status: 409 });
-  if (await feedTxUsed(txHash)) return NextResponse.json({ error: "That payment was already used" }, { status: 409 });
 
   // verify the payment on chain
   const rpc = process.env.NEAR_RPC_URL ?? "https://rpc.mainnet.fastnear.com";
@@ -81,11 +81,20 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
   if (!tx || tx.transaction.receiver_id !== PETS || !("SuccessValue" in tx.status) || !call || args?.pet_id !== id || BigInt(call.deposit) < PRICE_YOCTO) {
     return NextResponse.json({ ...requirements(id, kind), error: "Payment not found or too small" }, { status: 402 });
   }
-  await markFeedTx(txHash, "hire", { petId: id, by: tx.transaction.signer_id, kind });
+  // one payment buys one job: the claim is atomic, and a job whose model call failed may be
+  // retried with the same payment until its output exists (the output itself is returned on replay)
+  const outKey = `hire-out-${txHash}`;
+  if (!(await markFeedTx(txHash, "hire", { petId: id, by: tx.transaction.signer_id, kind }))) {
+    const done = await getDoc<{ at: number; result: Record<string, unknown> }>(outKey);
+    if (done) return NextResponse.json({ ...done.result, replay: true });
+    const claim = await getDoc<{ at: number; use: string }>(`feed-tx-${txHash}`);
+    if (claim?.use !== "hire") return NextResponse.json({ error: "That payment was already used" }, { status: 409 });
+    if (Date.now() - (claim.at ?? 0) < 90_000) return NextResponse.json({ error: "That job is being written right now. Ask again in a minute." }, { status: 409 });
+  }
 
   // the work, in the pet's own voice, inside a private enclave
   const p = personalities.personalities.find((x) => x.id === pet.personality_id) ?? personalities.personalities[0];
-  const ai = new OpenAI({ apiKey: process.env.NEAR_AI_API_KEY, baseURL: process.env.NEAR_AI_BASE_URL ?? "https://cloud-api.near.ai/v1" });
+  const ai = new OpenAI({ apiKey: process.env.NEAR_AI_API_KEY, baseURL: process.env.NEAR_AI_BASE_URL ?? "https://cloud-api.near.ai/v1", timeout: 60_000, maxRetries: 1 });
   const c = await ai.chat.completions.create({
     model: modelFor(pet.level),
     messages: [
@@ -98,5 +107,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
   });
   const output = c.choices[0]?.message?.content?.trim() || "...";
   await addEvent(id, { kind: "job", at: Date.now(), text: `${tx.transaction.signer_id} hired you by API for a "${jobLabel(kind).toLowerCase()}" job and paid 0.01 NEAR into your bowl. You answered: "${output.slice(0, 140)}".` });
-  return NextResponse.json({ pet: pet.name, kind, output, paidBy: tx.transaction.signer_id, model: modelFor(pet.level), private: true });
+  const result = { pet: pet.name, kind, output, paidBy: tx.transaction.signer_id, model: modelFor(pet.level), private: true };
+  await putDoc(outKey, "misc", { at: Date.now(), result }).catch(() => undefined);
+  return NextResponse.json(result);
 }

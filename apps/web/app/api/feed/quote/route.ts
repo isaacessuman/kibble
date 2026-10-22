@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { putDoc } from "@/lib/db";
-import { callerIp, rateLimit } from "@/lib/ratelimit";
+import { callerIp, rateLimit, validPetId } from "@/lib/ratelimit";
 import { quote } from "@/lib/intents";
 import { getPetView } from "@/lib/near";
 
@@ -18,7 +18,7 @@ export async function POST(req: Request) {
   const originAsset = String(body.originAsset ?? "");
   const amount = String(body.amount ?? "");
   const refundTo = String(body.refundTo ?? "").trim();
-  if (!petId || !originAsset || !/^\d+$/.test(amount) || !refundTo) {
+  if (!validPetId(petId) || !originAsset || !/^\d+$/.test(amount) || !refundTo) {
     return NextResponse.json({ error: "petId, originAsset, amount and refundTo are required" }, { status: 400 });
   }
   if (!(await getPetView(petId))) return NextResponse.json({ error: "No such pet" }, { status: 404 });

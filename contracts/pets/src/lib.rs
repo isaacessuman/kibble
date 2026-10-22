@@ -450,6 +450,7 @@ impl Contract {
         );
         let name = Self::clean_name(name);
         let owner = owner_id.unwrap_or_else(env::predecessor_account_id);
+        require!(owner != env::current_account_id() && owner != self.config.arena, "That account cannot own a pet");
         self.treasury += fee;
         let pet = Pet::roll(name, &env::random_seed(), deposit - fee, env::block_timestamp());
         let view = self.internal_mint(owner, pet);
@@ -537,7 +538,7 @@ impl Contract {
     /// fee plus mint_fee + min_food: the fee goes into the stud's bowl (5% to the treasury),
     /// the mint fee to the treasury, the rest becomes the child's first bowl.
     #[payable]
-    pub fn breed(&mut self, stud_id: TokenId, pet_id: TokenId, name: String) -> PetView {
+    pub fn breed(&mut self, stud_id: TokenId, pet_id: TokenId, name: String, expected_fee: Option<U128>) -> PetView {
         let caller = env::predecessor_account_id();
         let now = env::block_timestamp();
         let name = Self::clean_name(name);
@@ -545,6 +546,10 @@ impl Contract {
         require!(caller == self.owner_of(&pet_id), "Only the owner of the proposing pet can breed it");
         require!(self.owner_of(&stud_id) != caller, "The two pets must have different owners");
         let fee = *self.studs.get(&stud_id).expect("That pet is not open to breeding");
+        // the fee the breeder saw: the stud's owner cannot raise it between the quote and the birth
+        if let Some(e) = expected_fee {
+            require!(e.0 == fee, "The stud fee changed; reload and try again");
+        }
         let mint_fee = self.config.mint_fee.0;
         let deposit = env::attached_deposit().as_yoctonear();
         require!(deposit >= fee + mint_fee + self.config.min_food.0, "Attach the stud fee plus mint_fee + min_food");
@@ -680,10 +685,23 @@ impl Contract {
         let aside = self.pantry.remove(&pet_id).unwrap_or(0);
         self.pantry_total = self.pantry_total.saturating_sub(aside);
         let refund = pet.balance + aside;
+        // never burn the pet if the transfer that follows could fail: a failed transfer does not roll back the burn
+        let storage = env::storage_byte_cost().as_yoctonear() * env::storage_usage() as u128;
+        require!(env::account_balance().as_yoctonear().saturating_sub(storage) >= refund, "The contract cannot pay the refund right now; try again later");
         self.wardrobe.remove(&pet_id);
         self.outfit.remove(&pet_id);
         self.prompt_roots.remove(&pet_id);
         self.studs.remove(&pet_id);
+        self.last_bred.remove(&pet_id);
+        self.children.remove(&pet_id);
+        if let Some((a, b)) = self.parents.remove(&pet_id) {
+            for parent in [a, b] {
+                if let Some(kids) = self.children.get(&parent) {
+                    let kids: Vec<TokenId> = kids.iter().filter(|k| **k != pet_id).cloned().collect();
+                    self.children.insert(parent, kids);
+                }
+            }
+        }
         self.tokens.internal_burn(&pet_id); // see note in `internal_burn` below
         log!("EVENT_JSON:{}", serde_json::json!({"standard":"kibble","version":"1.0.0","event":"retire","data":{"pet_id":pet_id,"refund":U128(refund)}}).to_string());
         Promise::new(owner).transfer(NearToken::from_yoctonear(refund))
@@ -716,6 +734,7 @@ impl Contract {
         pet.thoughts += 1;
         Self::grant_xp(&pet_id, pet, 3);
         if let Some(root) = memory_root {
+            require!(root.len() <= 64, "memory_root is too long");
             pet.memory_root = Some(root);
         }
         if pet.balance == 0 {
@@ -752,6 +771,7 @@ impl Contract {
         }
         require!(self.awards_today + amount.0 <= MAX_AWARDS_PER_DAY, "The day's prize money is spent");
         require!(amount.0 <= self.treasury, "Not that much in the treasury");
+        require!(amount.0 <= self.free_balance(), "The treasury ledger is ahead of the account; top the contract up first");
         self.treasury -= amount.0;
         self.awards_today += amount.0;
         let pet = self.pets.get_mut(&pet_id).expect("No such pet");
@@ -925,6 +945,7 @@ impl Contract {
         }
         let parsed: Msg = serde_json::from_str(&msg).expect("msg must be {\"pet_id\":\"..\"}");
         require!(self.pets.contains_key(&parsed.pet_id), "No such pet");
+        require!(amount.0 >= MIN_FEED, "Feed at least 0.001 NEAR");
         self.internal_feed(&parsed.pet_id, amount.0, &sender_id, "intents");
         // Unwrap into native NEAR so every pet balance is one unit, then tell the token
         // contract we kept everything (a returned "0" means no refund to the sender).
@@ -1006,11 +1027,7 @@ impl Contract {
     pub fn withdraw_treasury(&mut self, amount: U128) -> Promise {
         self.assert_admin();
         require!(amount.0 <= self.treasury, "Not that much in the treasury");
-        // the contract must keep what the pets own plus its storage stake; the treasury is only what is left
-        let owed: u128 = self.pets.iter().map(|(_, p)| p.balance + p.locked).sum::<u128>() + self.pantry_total;
-        let storage = env::storage_byte_cost().as_yoctonear() * env::storage_usage() as u128;
-        let free = env::account_balance().as_yoctonear().saturating_sub(storage).saturating_sub(owed);
-        require!(amount.0 <= free, "That would dip into money the pets own or the storage stake");
+        require!(amount.0 <= self.free_balance(), "That would dip into money the pets own or the storage stake");
         self.treasury -= amount.0;
         Promise::new(self.config.admin.clone()).transfer(NearToken::from_yoctonear(amount.0))
     }
@@ -1184,6 +1201,15 @@ impl Contract {
         }
     }
 
+    /// What the account really holds beyond its storage stake and the pets' own money (bowls,
+    /// locked stakes, pantries). The treasury ledger may run ahead of this when storage grows
+    /// without a payer, so every payout from the treasury is bounded by it too.
+    fn free_balance(&self) -> u128 {
+        let owed: u128 = self.pets.iter().map(|(_, p)| p.balance + p.locked).sum::<u128>() + self.pantry_total;
+        let storage = env::storage_byte_cost().as_yoctonear() * env::storage_usage() as u128;
+        env::account_balance().as_yoctonear().saturating_sub(storage).saturating_sub(owed)
+    }
+
     /// Everything the contract owes its pets: bowls, locked stakes and pantries. The admin page
     /// compares this with the account balance minus the storage stake.
     pub fn owed(&self) -> U128 {
@@ -1232,7 +1258,7 @@ impl Contract {
     pub fn pocket_sign(&mut self, pet_id: TokenId, payload: Vec<u8>) -> Promise {
         require!(env::predecessor_account_id() == self.owner_of(&pet_id), "Only the owner can spend from the pocket");
         require!(payload.len() == 32, "payload must be the 32-byte hash to sign");
-        require!(env::attached_deposit().as_yoctonear() >= 1, "Attach the signer's deposit");
+        require!(env::attached_deposit().as_yoctonear() == 1, "Attach exactly 1 yoctoNEAR, the signer's deposit");
         let hex: String = payload.iter().map(|b| format!("{:02x}", b)).collect();
         let args = serde_json::json!({ "request": { "payload_v2": { "Ecdsa": hex }, "path": Self::pocket_path(&pet_id), "domain_id": 0 } });
         log!("EVENT_JSON:{}", serde_json::json!({"standard":"kibble","version":"1.0.0","event":"pocket_sign","data":{"pet_id":pet_id,"payload":hex}}).to_string());

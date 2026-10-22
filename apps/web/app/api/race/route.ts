@@ -8,6 +8,7 @@ export const runtime = "nodejs";
 /** GET ?pet=ID → today's riddle and whether this pet raced already. POST {petId, token, answer, ms} → the result. */
 export async function GET(req: Request) {
   const petId = new URL(req.url).searchParams.get("pet") ?? "";
+  if (petId && !validPetId(petId)) return NextResponse.json({ error: "Bad pet id" }, { status: 400 });
   const r = todaysRiddle();
   return NextResponse.json({ riddle: { id: r.id, text: r.text, hint: r.hint }, seconds: RACE_SECONDS, done: petId ? await raceResult(petId) : null });
 }

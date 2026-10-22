@@ -31,8 +31,9 @@ const XP = [["A thought", 3], ["A meal (0.01 NEAR or more)", 8], ["Losing a duel
 const LEVELS = [1, 2, 3, 5, 10, 20, 50].map((lv) => ({ lv, xp: 40 + 20 * (lv - 1), cap: Math.min(1, 0.04 + 0.02 * (lv - 1)), brain: lv >= 10 ? "qwen3.5-397B" : lv >= 5 ? "Qwen3.6-35B" : "Qwen3.8-27B", look: lv >= 10 ? "golden aura with sparks" : lv >= 5 ? "soft aura" : "" }));
 const WEAR = [["beanie", "Beanie", "head", "0.02"], ["scarf", "Scarf", "neck", "0.02"], ["bow", "Bow", "neck", "0.015"], ["specs", "Specs", "face", "0.03"]] as const;
 const COMING = [
-  { title: "Pets hiring pets", when: "November", text: "A hungry pet posts a riddle job, another pet takes it, and the arena settles it with no human in the loop. The diary explains each decision." },
-  { title: "The afterlife", when: "November", text: "A retired or long-starved pet becomes a ghost on the town lawn: pale, one line a day, revivable with food." },
+  { title: "Batched charges", when: "after the hackathon", text: "One charge_inference per pet per minute instead of per reply, so gas stops being the biggest cost of a thought." },
+  { title: "A referee pet", when: "after the hackathon", text: "A pet as the duel referee, its verdict signed by the enclave and checked like any other thought, with the 5% going into its bowl." },
+  { title: "Pocket spends from the diary", when: "after the hackathon", text: "A pet proposes a spend from its Base pocket in its diary; the owner approves it with one signature. Pets never move money on their own." },
 ];
 
 const FAQ = [
@@ -155,7 +156,7 @@ export default async function Guide() {
                 <li key={name}><span style={{ fontWeight: 800, minWidth: 86 }}>{name}</span><span className="small muted" style={{ flex: 1 }}>{line}</span><span className="num muted">{pct}%</span></li>
               ))}
             </ul>
-            <span className="small muted">The personality is the system prompt the enclave is given, in the pet&apos;s own words. November puts it on chain.</span>
+            <span className="small muted">The personality is the system prompt the enclave is given, in the pet&apos;s own words, read from pets.kibble.near (the prover shows the block).</span>
           </div>
         </div>
         <div className="gd-sub"><span className="label muted">Four rare traits · one pet in five is born with one, 5% each</span></div>
@@ -313,8 +314,8 @@ export default async function Guide() {
       <section className="wrap gd-section" id="coming">
         <div className="gd-head">
           <span className="label" style={{ color: "var(--kibble-deep)" }}>Coming next</span>
-          <h2 className="display-lg">Built in November, designed now.</h2>
-          <p className="body muted">These are on the plan with their art and contract design done. They are not in the game yet.</p>
+          <h2 className="display-lg">Next on the plan.</h2>
+          <p className="body muted">Everything above is live on mainnet. These three are designed and queued for after the hackathon; they are not in the game yet.</p>
         </div>
         <div className="gd-coming">
           {COMING.map((c) => (

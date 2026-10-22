@@ -4,11 +4,11 @@ Ten questions we expect, answered the way we would answer them live. Each answer
 
 ## 1. The AI has a wallet. What stops it from running off with the money?
 
-It never holds the keys that could. `brain.kibble.near` carries function-call keys limited to `charge_inference`, `add_xp`, `set_mood` and `fast_forward` on `pets.kibble.near`, and `settle_duel` and `deliver` on `arena.kibble.near`. There is no method it can call that transfers a balance to an account, lists a pet, buys one or changes a cap. The demo "starve" tool (`fast_forward` with drain) does not take a pet's money either: it moves it into the pet's own pantry on the contract, and the next feed puts it back. `charge_inference` moves exactly 0.0008 NEAR from the pet's own bowl to the treasury and refuses past the daily cap, which is `0.04 + 0.02 × (level − 1)` NEAR, capped at 1 NEAR, and lives in the contract. Check the keys yourself on [NearBlocks](https://nearblocks.io/address/brain.kibble.near?tab=accesskeys); the cap logic is in `contracts/pets/src/policy.rs`.
+It never holds the keys that could. `brain.kibble.near` carries function-call keys limited to `charge_inference`, `add_xp`, `set_mood`, `fast_forward`, `dress_for` and `award` (a treasury prize, at most 0.05 NEAR a time and 0.2 NEAR a day, never from a pet\'s bowl) on `pets.kibble.near`, and `settle_duel` and `deliver` on `arena.kibble.near`. There is no method it can call that transfers a balance to an account, lists a pet, buys one or changes a cap. The demo "starve" tool (`fast_forward` with drain) does not take a pet's money either: it moves it into the pet's own pantry on the contract, and the next feed puts it back. `charge_inference` moves exactly 0.0008 NEAR from the pet's own bowl to the treasury and refuses past the daily cap, which is `0.04 + 0.02 × (level − 1)` NEAR, capped at 1 NEAR, and lives in the contract. Check the keys yourself on [NearBlocks](https://nearblocks.io/address/brain.kibble.near?tab=accesskeys); the cap logic is in `contracts/pets/src/policy.rs`.
 
 ## 2. Is the inference really private? From whom?
 
-From us. Only Private TEE models on NEAR AI Cloud are used (`apps/web/lib/brain.ts`, `modelFor`). The prompt and reply exist in clear only inside the enclave; the operator's server sees the reply because the pet shows it to you, but cannot see or alter what the enclave was asked without breaking the signature. Each reply's signature is fetched from NEAR AI Cloud and shown under **Show proof**: model id, the enclave's signing address and the receipt id. November adds server-side verification against the attested key and a prover page that does all the checks in front of you.
+From us. Only Private TEE models on NEAR AI Cloud are used (`apps/web/lib/brain.ts`, `modelFor`). The prompt and reply exist in clear only inside the enclave; the operator's server sees the reply because the pet shows it to you, but cannot see or alter what the enclave was asked without breaking the signature. Each reply's signature is fetched from NEAR AI Cloud and shown under **Show proof**: model id, the enclave's signing address and the receipt id. Server-side verification is live: `/prove` and `/api/pet/ID/prove` recover the enclave's signature over the exact bytes and match it to the attestation report (`packages/kibble-kit/src/verify.ts`).
 
 ## 3. How do I know the pet's memory is real and not edited?
 
@@ -20,7 +20,7 @@ NEAR Intents 1-Click gives a one-hour deposit address for the asset you choose; 
 
 ## 5. What can the operator do, and not do?
 
-The server holds no full-access key to any account with pets' money: the brain's keys are function-call keys, the house account's server key can only accept duels, and guest accounts are created by `guests.kibble.near`, a sponsor that holds a few NEAR at a time.
+The server holds no full-access key to any account with pets' money: the brain's keys are function-call keys, the house account's server key can only create and accept duels, and guest accounts are created by `guests.kibble.near`, a sponsor that holds a few NEAR at a time.
 
 
 Can: set the mint fee, minimum first bowl, feed fee, base URI and the brain and arena accounts; withdraw the two treasuries; use the demo tools (`fast_forward`) while `testnet_tools` is true; top up the brain and the sponsor. Cannot: move a pet's balance, transfer a pet, read a conversation, or change a diary without the verify check failing. All of it is on the owner's room (`/admin`, admin wallet only) with the balances and a note of what each key can do.
@@ -39,11 +39,11 @@ It spends its last kibble on a last thought and falls asleep (`mood = asleep` is
 
 ## 9. Why NEAR, specifically?
 
-Four things we could not have done elsewhere this cheaply: named accounts with function-call keys, which make "an AI with a wallet but not the keys" a one-line design; NEAR AI Cloud's Private TEE models with signed replies; NEAR Intents for feeding from any chain without bridging; and gas cheap enough that a 0.0008 NEAR thought is still profitable after being recorded on chain. Chain Signatures (a pet keeping a USDC pocket on Base) is the November addition.
+Four things we could not have done elsewhere this cheaply: named accounts with function-call keys, which make "an AI with a wallet but not the keys" a one-line design; NEAR AI Cloud's Private TEE models with signed replies; NEAR Intents for feeding from any chain without bridging; and gas cheap enough that a 0.0008 NEAR thought is still profitable after being recorded on chain. Chain Signatures (a pet keeping a USDC pocket on Base) is live: every pet has a Base pocket (`pocket_sign`, `/passport/ID`).
 
 ## 10. What would break at 100,000 pets?
 
-Gas, not AI: recording a thought on chain costs about 13 times the inference. The levers, in order: batch `charge_inference` per pet per minute instead of per reply, move guest calls to meta-transactions through `relayer.kibble.near`, raise the price per thought at higher levels. The store (Supabase) and the brain routes are stateless and scale sideways. The single brain account would become a pool of keys. None of this changes the contracts' rules.
+Gas, not AI: recording a thought on chain costs about 13 times the inference. The levers, in order: batch `charge_inference` per pet per minute instead of per reply, batch the relayed guest calls (meta transactions through `relayer.kibble.near` are already live), raise the price per thought at higher levels. The store (Supabase) and the brain routes are stateless and scale sideways. The single brain account would become a pool of keys. None of this changes the contracts' rules.
 
 ## If they ask for one sentence
 

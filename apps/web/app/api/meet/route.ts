@@ -4,6 +4,8 @@ import { meet } from "@/lib/meet";
 import { callerIp, rateLimit, validPetId } from "@/lib/ratelimit";
 
 export const runtime = "nodejs";
+// several enclave thoughts can run in one call; the platform default would cut them off mid-way
+export const maxDuration = 120;
 
 /* Two pets meet on a path in the town and say one line each. The caller must own pet A, which
    pays for both thoughts (0.0008 NEAR each). One meeting per pair per hour, so a pet bumping into

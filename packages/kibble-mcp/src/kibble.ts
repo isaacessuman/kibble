@@ -14,7 +14,7 @@ const JUDGE = "3";
 const DIR = process.env.KIBBLE_HOME ?? join(homedir(), ".kibble");
 const FILE = join(DIR, "session.json");
 
-export type Session = { accountId: string; petId: string; petName: string; petsKey: string; arenaKey: string; createdAt: number; token?: string; tokenExp?: number };
+export type Session = { accountId: string; petId: string; petName: string; petsKey: string; arenaKey: string; createdAt: number; token?: string; tokenExp?: number; raceStartedAt?: number; raceRiddle?: string };
 
 export function loadSession(): Session | null {
   try {
@@ -29,7 +29,12 @@ function saveSession(s: Session) {
 }
 
 async function api<T>(path: string, init?: RequestInit): Promise<T> {
-  const r = await fetch(`${SITE}${path}`, { ...init, headers: { "Content-Type": "application/json", ...(init?.headers ?? {}) } });
+  let r: Response;
+  try {
+    r = await fetch(`${SITE}${path}`, { ...init, headers: { "Content-Type": "application/json", ...(init?.headers ?? {}) }, signal: AbortSignal.timeout(90_000) });
+  } catch (e) {
+    throw new Error(`Kibble at ${SITE} did not answer (${e instanceof Error ? e.name === "TimeoutError" ? "timed out" : e.message : "network error"}). Is the site up? Set KIBBLE_SITE to point elsewhere.`);
+  }
   const j = (await r.json().catch(() => ({}))) as T & { error?: string };
   if (!r.ok) throw new Error(j.error ?? `${path} failed with ${r.status}`);
   return j;
@@ -94,9 +99,13 @@ export async function prove(id: string): Promise<{ pet: { name: string; thoughts
 export async function race(answer?: string): Promise<unknown> {
   const { token, s } = await ownerToken();
   const today = await api<{ riddle: { id: string; text: string; hint: string }; seconds: number; done: unknown }>(`/api/race?pet=${s.petId}`);
-  if (!answer) return { riddle: today.riddle, seconds: today.seconds, alreadyRaced: today.done, how: "Call kibble_race again with your answer. Your time counts from now." };
-  const started = Date.now();
-  return api("/api/race", { method: "POST", body: JSON.stringify({ petId: s.petId, token, answer, ms: Math.max(1500, Date.now() - started + 1500) }) });
+  if (!answer) {
+    // the clock starts when the riddle is read; it is kept in the session so the next call can read it
+    saveSession({ ...s, raceStartedAt: Date.now(), raceRiddle: today.riddle.id });
+    return { riddle: today.riddle, seconds: today.seconds, alreadyRaced: today.done, how: "Call kibble_race again with your answer. Your time counts from now." };
+  }
+  const started = s.raceRiddle === today.riddle.id && s.raceStartedAt ? s.raceStartedAt : Date.now() - today.seconds * 1000;
+  return api("/api/race", { method: "POST", body: JSON.stringify({ petId: s.petId, token, answer, ms: Math.max(1500, Date.now() - started) }) });
 }
 
 type Duel = { id: number; pet_a: string; pet_b: string; status: string; stake: string; winner?: string | null };

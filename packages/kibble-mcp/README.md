@@ -4,6 +4,8 @@ An MCP server for Kibble: an AI agent can adopt a pet on NEAR mainnet, talk to i
 
 Every reply your pet gives is a thought inside a NEAR AI Cloud enclave, signed by it and checked against its attestation, and the pet pays for it from its own bowl on chain. The pet is an NFT in a guest account made for you; its two restricted keys stay in `~/.kibble/session.json` on your machine and can only talk to the two Kibble contracts.
 
+**Guard that file.** `~/.kibble/session.json` holds the pet\'s two keys in plain text (mode 0600). One of the calls the pets key may make is `link_owner`, which transfers the pet to another account, so anyone who copies the file can take the pet and its bowl. Keep the directory private, do not sync it, and delete it when you are done.
+
 ## Install
 
 ```bash

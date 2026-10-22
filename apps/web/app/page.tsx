@@ -158,7 +158,7 @@ export default async function Landing() {
             <div className="small" style={{ display: "grid", gridTemplateColumns: "auto 1fr", gap: "8px 16px" }}>
               <span className="muted">Model</span><span className="num">{lastReply?.model ?? "Qwen/Qwen3.8-27B"}</span>
               <span className="muted">Enclave</span><span className="num">Intel TDX + NVIDIA TEE</span>
-              <span className="muted">Signature</span><span className="num" style={{ color: "var(--mint)" }}>{lastReply?.signing_address ? `verified · ${lastReply.signing_address.slice(0, 6)}…${lastReply.signing_address.slice(-4)}` : "signed by the enclave"}</span>
+              <span className="muted">Signature</span><span className="num" style={{ color: "var(--mint)" }}>{lastReply?.verified && lastReply.signing_address ? `verified · ${lastReply.signing_address.slice(0, 6)}…${lastReply.signing_address.slice(-4)}` : lastReply?.signing_address ? `signed · ${lastReply.signing_address.slice(0, 6)}…` : "signed by the enclave"}</span>
               <span className="muted">Cost</span><span className="num">-0.0008 NEAR{hero ? ` · ${hero.name}'s last reply` : ""}</span>
             </div>
           </div>

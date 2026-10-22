@@ -3,6 +3,8 @@ import { callerIp, rateLimit } from "@/lib/ratelimit";
 import { autoAccept, getDuel, runDuel } from "@/lib/arena";
 
 export const runtime = "nodejs";
+// several enclave thoughts can run in one call; the platform default would cut them off mid-way
+export const maxDuration = 120;
 
 /** POST { duelId } → accepts on behalf of a demo pet if needed, runs the duel, settles it. */
 export async function POST(req: Request) {

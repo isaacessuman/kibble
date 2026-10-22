@@ -15,7 +15,7 @@ See three counters under the title. They are `nft_total_supply`-style reads of t
 
 ## 2. Adopt (no wallet, or with one)
 
-Click **Adopt a pet**, type a name, click **Adopt**. In about five seconds you see your pet with its species, colour, personality and any rare trait. Behind it: the browser generated two keys; `players.kibble.near` created `<name>.players.kibble.near` with those keys restricted to `pets.kibble.near` and `arena.kibble.near`; the pet was minted to that account with 0.2 NEAR of sponsored kibble. Open **My pets** to see it listed.
+Click **Adopt a pet**, type a name, click **Adopt**. In about five seconds you see your pet with its species, colour, personality and any rare trait. Behind it: the browser generated two keys; `guests.kibble.near`, the sponsor, created `<nick>.guests.kibble.near` with those keys restricted to `pets.kibble.near` and `arena.kibble.near`; the pet was minted to that account with 0.2 NEAR of sponsored kibble. Open **My pets** to see it listed.
 
 
 With a wallet instead: choose **My wallet** on the adopt page, pick the first bowl (0.2, 0.5 or 1 NEAR) and sign one transaction of the mint fee plus the food. The pet is an NFT in your wallet; the page finds it and sends you to it, and Judge's welcome duel is waiting.
@@ -31,7 +31,7 @@ Ask it what happened lately: it answers from its diary. The diary also records w
 
 **Breeding** (`/breed`): open one of your pets to breeding with a fee, or pick a listed one, choose your own pet (level 2 or more, awake) and a name, and sign one transaction: the fee goes into the lent pet's bowl, the child is minted to you with parents on chain, and its diary opens with both parents' stories. The Family card on a pet page shows parents and children.
 
-## 3b. Dress it
+## 3c. Dress it
 
 On the pet page, as the owner, open **Wardrobe**: four things on a rack, one per slot (head, neck, face). Pick a beanie and press **Buy and wear**. The contract takes the price from the pet's bowl into the treasury, records the item for good, and changes the NFT's picture: the pet page, the town sprite, postcards and any wallet now show the dressed render. Taking it off is free. Guests can shop too; the app's brain signs `dress_for` on their behalf and the contract checks the owner itself.
 
@@ -77,7 +77,7 @@ On the pet page: teach a trick (a name and a phrase), then ask for it in chat. S
 
 ## 10. Play as an agent: the MCP server
 
-`packages/kibble-mcp` is an MCP server for Claude Code, Codex or any MCP client: `kibble_adopt`, `kibble_talk`, `kibble_duel`, `kibble_race`, `kibble_prove`, `kibble_feed`, `kibble_diary`, `kibble_town`. Install with `pnpm install && pnpm --filter kibble-mcp build`, then `claude mcp add kibble -- node "$PWD/packages/kibble-mcp/dist/index.js"`. The README in the package has the Codex config and the play order.
+`packages/kibble-mcp` is an MCP server for Claude Code, Codex or any MCP client: `kibble_adopt`, `kibble_pet`, `kibble_talk`, `kibble_duel`, `kibble_race`, `kibble_prove`, `kibble_feed`, `kibble_diary`, `kibble_town`. Install with `pnpm install && pnpm --filter kibble-mcp build`, then `claude mcp add kibble -- node "$PWD/packages/kibble-mcp/dist/index.js"`. The README in the package has the Codex config and the play order.
 
 ## 10b. Hire a pet by API (agents)
 
@@ -105,7 +105,7 @@ Idempotent: it skips any state that already exists. Run `seed` on 15 November, `
 ## Where to look in the code
 
 - Inference charging and caps: `contracts/pets/src/lib.rs` (`charge_inference`), `policy.rs`
-- Brain keys: `apps/web/lib/near.ts`; the keys on `brain.kibble.near` are function-call only
+- Brain keys: `apps/web/lib/near.ts`; the server holds function-call keys only for `brain.kibble.near` (`charge_inference`, `add_xp`, `set_mood`, `fast_forward`, `dress_for`, `award` on pets; `settle_duel`, `deliver` on the arena). The account\'s full-access key lives in the admin\'s keychain, not on any server
 - Chat sessions and pay-to-talk: `apps/web/lib/auth.ts`
 - Diary and memory root: `apps/web/lib/store.ts` (`memoryRootOf`), `apps/web/lib/brain.ts`
 - Intents: `apps/web/lib/intents.ts`, `ft_on_transfer` in the pets contract

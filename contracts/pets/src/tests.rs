@@ -798,7 +798,7 @@ fn breeding_mints_a_child_and_pays_the_stud() {
     assert_eq!(c.get_pet(a.clone()).unwrap().stud_fee, Some(U128(fee)));
     let treasury_before = c.treasury_balance().0;
     testing_env!(ctx(bob(), fee + NEAR / 10 + NEAR / 5, DAY + 1).build());
-    let child = c.breed(a.clone(), b.clone(), "Crumpet".into());
+    let child = c.breed(a.clone(), b.clone(), "Crumpet".into(), None);
     assert_eq!(child.name, "Crumpet");
     assert_eq!(child.balance.0, NEAR / 5, "the child's bowl is the deposit minus fee and mint fee");
     assert_eq!(child.parents, Some((a.clone(), b.clone())));
@@ -824,9 +824,9 @@ fn parents_rest_a_week() {
     let fee = NEAR / 20;
     let (a, b) = breeders(&mut c, fee);
     testing_env!(ctx(bob(), fee + NEAR / 10 + NEAR / 5, DAY + 1).build());
-    c.breed(a.clone(), b.clone(), "One".into());
+    c.breed(a.clone(), b.clone(), "One".into(), None);
     testing_env!(ctx(bob(), fee + NEAR / 10 + NEAR / 5, DAY + 1 + 6 * DAY).build());
-    c.breed(a, b, "Two".into());
+    c.breed(a, b, "Two".into(), None);
 }
 
 #[test]
@@ -835,9 +835,9 @@ fn parents_breed_again_after_a_week() {
     let fee = NEAR / 20;
     let (a, b) = breeders(&mut c, fee);
     testing_env!(ctx(bob(), fee + NEAR / 10 + NEAR / 5, DAY + 1).build());
-    c.breed(a.clone(), b.clone(), "One".into());
+    c.breed(a.clone(), b.clone(), "One".into(), None);
     testing_env!(ctx(bob(), fee + NEAR / 10 + NEAR / 5, DAY + 1 + 7 * DAY).build());
-    let two = c.breed(a.clone(), b, "Two".into());
+    let two = c.breed(a.clone(), b, "Two".into(), None);
     assert_eq!(c.family_of(a).children.len(), 2);
     assert_eq!(two.name, "Two");
 }
@@ -854,7 +854,7 @@ fn no_breeding_within_one_owner() {
     testing_env!(ctx(alice(), 0, DAY).build());
     c.set_stud_fee(a.clone(), Some(U128(NEAR / 20)));
     testing_env!(ctx(alice(), NEAR, DAY).build());
-    c.breed(a, b, "Kid".into());
+    c.breed(a, b, "Kid".into(), None);
 }
 
 #[test]
@@ -865,7 +865,7 @@ fn the_stud_must_be_listed() {
     testing_env!(ctx(alice(), 0, DAY).build());
     c.set_stud_fee(a.clone(), None);
     testing_env!(ctx(bob(), NEAR, DAY).build());
-    c.breed(a, b, "Kid".into());
+    c.breed(a, b, "Kid".into(), None);
 }
 
 #[test]
@@ -874,7 +874,7 @@ fn breeding_needs_the_whole_deposit() {
     let mut c = setup();
     let (a, b) = breeders(&mut c, NEAR / 20);
     testing_env!(ctx(bob(), NEAR / 4, DAY).build());
-    c.breed(a, b, "Kid".into());
+    c.breed(a, b, "Kid".into(), None);
 }
 
 #[test]
@@ -888,7 +888,7 @@ fn breeding_starts_at_level_two() {
     testing_env!(ctx(alice(), 0, DAY).build());
     c.set_stud_fee(a.clone(), Some(U128(NEAR / 20)));
     testing_env!(ctx(bob(), NEAR, DAY).build());
-    c.breed(a, b, "Kid".into());
+    c.breed(a, b, "Kid".into(), None);
 }
 
 #[test]
@@ -899,7 +899,7 @@ fn a_sleeping_stud_refuses() {
     testing_env!(ctx(admin(), 0, DAY).build());
     c.fast_forward(a.clone(), 0, true);
     testing_env!(ctx(bob(), NEAR, DAY).build());
-    c.breed(a, b, "Kid".into());
+    c.breed(a, b, "Kid".into(), None);
 }
 
 #[test]
@@ -1025,4 +1025,59 @@ fn the_pocket_signs_only_a_hash() {
     let id = mint_for(&mut c, alice(), NEAR / 5);
     testing_env!(ctx(alice(), 1, DAY).build());
     let _ = c.pocket_sign(id, vec![1, 2, 3]);
+}
+
+// ------------------------------------------------------------- audit of 22 Oct, pass three
+
+#[test]
+#[should_panic(expected = "The stud fee changed")]
+fn breeding_refuses_a_fee_that_changed_since_the_quote() {
+    let mut c = setup();
+    let fee = NEAR / 20;
+    let (a, b) = breeders(&mut c, fee);
+    // the stud's owner raises the fee after the breeder saw 0.05
+    testing_env!(ctx(alice(), 0, DAY).build());
+    c.set_stud_fee(a.clone(), Some(U128(NEAR / 2)));
+    testing_env!(ctx(bob(), NEAR, DAY + 1).build());
+    c.breed(a, b, "Kid".into(), Some(U128(fee)));
+}
+
+#[test]
+fn retiring_a_child_cleans_its_family_records() {
+    let mut c = setup();
+    let fee = NEAR / 20;
+    let (a, b) = breeders(&mut c, fee);
+    testing_env!(ctx(bob(), fee + NEAR / 10 + NEAR / 5, DAY + 1).build());
+    let child = c.breed(a.clone(), b.clone(), "Kid".into(), Some(U128(fee)));
+    testing_env!(ctx(bob(), 0, DAY + 2).build());
+    let _ = c.retire(child.id.clone());
+    assert_eq!(c.family_of(a.clone()).children.len(), 0, "the parent's list no longer names the retired child");
+    assert_eq!(c.get_pet(a).unwrap().children, 0);
+    assert_eq!(c.family_of(child.id).parents, None);
+}
+
+#[test]
+#[should_panic(expected = "Feed at least 0.001 NEAR")]
+fn an_intents_feed_has_the_same_minimum_as_a_wallet_feed() {
+    let mut c = setup();
+    let id = mint_for(&mut c, alice(), NEAR);
+    testing_env!(ctx(wrap(), 0, DAY).build());
+    let _ = c.ft_on_transfer(bob(), U128(1), format!("{{\"pet_id\":\"{}\"}}", id));
+}
+
+#[test]
+#[should_panic(expected = "That account cannot own a pet")]
+fn the_arena_cannot_be_minted_a_pet() {
+    let mut c = setup();
+    testing_env!(ctx(alice(), NEAR, DAY).build());
+    c.mint("Biscuit".into(), Some(arena()));
+}
+
+#[test]
+#[should_panic(expected = "memory_root is too long")]
+fn charge_inference_bounds_the_memory_root() {
+    let mut c = setup();
+    let id = mint_for(&mut c, alice(), NEAR);
+    testing_env!(ctx(brain(), 0, DAY).build());
+    c.charge_inference(id, U128(MIN_FEED), Some("x".repeat(65)), None);
 }

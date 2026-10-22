@@ -119,7 +119,7 @@ export function RaceClient({ riddle, seconds }: { riddle: { id: string; text: st
                 {phase === "open" || phase === "judging" ? (
                   <><span className="label muted">Thinking in a sealed enclave</span><span className="kb-thinking" aria-label={`${pet.name} is thinking`}><span /><span /><span /></span></>
                 ) : result ? (
-                  <><div className="body" style={{ background: "var(--cream-000)", borderRadius: "var(--radius-md)", padding: "12px 16px" }}>“{result.pet.answer}”</div><span className="num small muted">answered in {(result.pet.ms / 1000).toFixed(1)} s · -0.0008 NEAR</span></>
+                  <><div className="body" style={{ background: "var(--cream-000)", borderRadius: "var(--radius-md)", padding: "12px 16px" }}>“{result.pet.answer}”</div><span className="num small muted">answered in {(result.pet.ms / 1000).toFixed(1)} s · not charged</span></>
                 ) : (
                   <span className="small muted">Waiting for the start.</span>
                 )}

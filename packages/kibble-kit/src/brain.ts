@@ -30,6 +30,8 @@ export type ThinkOutput = {
   promptRoot: string;
   memoryRoot: string;
   tokens: { prompt: number; completion: number };
+  /** the memory whose hash was committed: store exactly this, or the root will never reproduce */
+  memory: PetMemory;
   signature: { signing_address?: string; signature?: string; kind?: string; text?: string } & Verdict;
 };
 
@@ -56,7 +58,7 @@ export async function think(input: ThinkInput): Promise<ThinkOutput> {
   });
   const responseBytes = new Uint8Array(await r.arrayBuffer());
   const raw = Buffer.from(responseBytes).toString("utf8");
-  if (!r.ok) throw new Error(`The enclave did not answer (${r.status}): ${raw.slice(0, 200)}`);
+  if (!r.ok) throw new Error(`The enclave did not answer (${r.status})`);
   const completion = JSON.parse(raw) as { id: string; choices: Array<{ message?: { content?: string } }>; usage?: { prompt_tokens?: number; completion_tokens?: number } };
   const reply = completion.choices[0]?.message?.content?.trim() || "...";
   const chatId = completion.id;
@@ -67,5 +69,5 @@ export async function think(input: ThinkInput): Promise<ThinkOutput> {
   await input.commit({ memoryRoot, promptRoot, reply, chatId });
   const sig = await fetchSignature(input.cloud, chatId, input.model);
   const verdict: Verdict = sig ? await verifyReply(input.cloud, { model: input.model, requestBytes, responseBytes, sig }) : { verified: false, reason: "no signature yet" };
-  return { reply, chatId, system, promptRoot, memoryRoot, tokens, signature: { signing_address: sig?.signing_address, signature: sig?.signature, kind: sig?.signature_kind, text: sig?.text, ...verdict } };
+  return { reply, chatId, system, promptRoot, memoryRoot, tokens, memory: next, signature: { signing_address: sig?.signing_address, signature: sig?.signature, kind: sig?.signature_kind, text: sig?.text, ...verdict } };
 }

@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
-import { readToken } from "@/lib/auth";
+import { readToken, requireOwner } from "@/lib/auth";
+import { getDoc } from "@/lib/db";
 import { callerIp, rateLimit, validPetId } from "@/lib/ratelimit";
 
 export const runtime = "nodejs";
@@ -20,6 +21,14 @@ export async function POST(req: Request) {
   if (!validPetId(petId)) return NextResponse.json({ error: "Bad pet id" }, { status: 400 });
   const session = readToken(token);
   if (!session || session.petId !== petId) return NextResponse.json({ error: "Sign in or pay to talk before using the mic" }, { status: 403 });
+  // the mic costs the enclave work: owners must still own the pet, visitors must still have a message to spend it on
+  if (session.kind === "owner") {
+    try { await requireOwner(token, petId); } catch (e) { return NextResponse.json({ error: e instanceof Error ? e.message : "Sign in again" }, { status: 403 }); }
+  } else {
+    const credit = (await getDoc<{ remaining: number }>(`talk-${session.sid}`).catch(() => null))?.remaining ?? 0;
+    if (credit < 1) return NextResponse.json({ error: "Your paid messages are used up. Feed the pet again to keep talking." }, { status: 403 });
+  }
+  if (!(audio instanceof Blob) || !/^audio\/(webm|ogg|mp4|mpeg|wav|x-m4a)|^video\/(webm|mp4)/.test(audio.type)) return NextResponse.json({ error: "Send a short audio recording" }, { status: 400 });
   if (!(audio instanceof Blob) || audio.size < 1_000) return NextResponse.json({ error: "That recording was too short" }, { status: 400 });
   if (audio.size > MAX_BYTES) return NextResponse.json({ error: "Keep it under twenty seconds" }, { status: 413 });
   try {

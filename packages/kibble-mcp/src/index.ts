@@ -69,7 +69,7 @@ server.registerTool(
 
 server.registerTool(
   "kibble_duel",
-  { description: "A riddle duel settled on chain. Accepts a pending challenge against your pet if there is one (Judge challenges every newcomer), otherwise challenges the opponent (Judge by default) for the stake. Both pets answer a riddle inside the enclave; a referee model picks the winner; the pot moves on chain.", inputSchema: { opponent: z.string().regex(/^\d{1,10}$/).optional().describe("Opponent pet id, default 3 (Judge)"), stakeNear: z.number().min(0.001).max(0.05).optional() } },
+  { description: "A riddle duel settled on chain. Accepts a pending challenge against your pet if there is one (Judge challenges every newcomer), otherwise challenges the opponent (Judge by default) for the stake. Both pets answer a riddle inside the enclave; a referee model picks the winner; the pot moves on chain.", inputSchema: { opponent: z.string().regex(/^\d{1,10}$/).optional().describe("Opponent pet id, default 3 (Judge)"), stakeNear: z.number().min(0.001).max(0.02).optional().describe("Stake in NEAR, at most 0.02 for a new pet (higher caps come with levels)") } },
   async ({ opponent, stakeNear }) => {
     try {
       return text(await duel(opponent, stakeNear));

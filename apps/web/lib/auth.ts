@@ -2,7 +2,7 @@ import "server-only";
 import { createHash, createHmac, timingSafeEqual } from "node:crypto";
 import { verifyNep413Signature } from "near-kit";
 import { PETS, near, cached } from "./near";
-import { getDoc, putDoc } from "./db";
+import { bumpDoc, getDoc, insertDoc, putDoc } from "./db";
 
 /* Who may talk to a pet. Owners prove it once by signing a NEP-413 message with the key of
    the account that owns the pet (a guest's restricted key or a wallet's key) and get a
@@ -17,7 +17,7 @@ const OWNER_TTL = 24 * 60 * 60 * 1000;
 export type Session = { v: 1; petId: string; accountId: string; kind: "owner" | "paid"; sid?: string; exp: number };
 
 function secret() {
-  const s = process.env.SESSION_SECRET ?? process.env.BRAIN_PETS_KEY;
+  const s = process.env.SESSION_SECRET;
   if (!s) throw new Error("SESSION_SECRET is not set");
   return createHash("sha256").update(s).digest();
 }
@@ -67,7 +67,7 @@ export async function paidSession(petId: string, txHash: string): Promise<{ toke
   if (!/^[1-9A-HJ-NP-Za-km-z]{40,50}$/.test(txHash)) throw new Error("Bad transaction hash");
   if (await feedTxUsed(txHash)) throw new Error("That payment was already used");
   const rpc = process.env.NEAR_RPC_URL ?? "https://rpc.mainnet.fastnear.com";
-  const r = await fetch(rpc, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tx", params: { tx_hash: txHash, sender_account_id: PETS, wait_until: "FINAL" } }) });
+  const r = await fetch(rpc, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tx", params: { tx_hash: txHash, sender_account_id: PETS, wait_until: "FINAL" } }), signal: AbortSignal.timeout(15_000) });
   const j = (await r.json()) as { result?: RpcTx; error?: unknown };
   const tx = j.result;
   if (!tx) throw new Error("That transaction is not final yet. Wait a few seconds and try again.");
@@ -80,7 +80,7 @@ export async function paidSession(petId: string, txHash: string): Promise<{ toke
   const messages = Math.min(MAX_PAID, Number(BigInt(call.deposit) / PAID_MESSAGE_YOCTO));
   if (messages < 1) throw new Error("Feed at least 0.001 NEAR per message");
   const sid = txHash.slice(0, 16);
-  await markFeedTx(txHash, "talk", { petId, by: tx.transaction.signer_id, messages });
+  if (!(await markFeedTx(txHash, "talk", { petId, by: tx.transaction.signer_id, messages }))) throw new Error("That payment was already used");
   await putDoc(`talk-${sid}`, "talk", { remaining: messages });
   return { token: issueToken({ petId, accountId: tx.transaction.signer_id, kind: "paid", sid, exp: Date.now() + 7 * 24 * 60 * 60 * 1000 }), messages };
 }
@@ -90,8 +90,9 @@ export async function feedTxUsed(txHash: string): Promise<boolean> {
   const [shared, talk, hire, wish] = await Promise.all([getDoc(`feed-tx-${txHash}`), getDoc(`talk-tx-${txHash}`), getDoc(`hire-${txHash}`), getDoc(`wish-tx-${txHash}`)]);
   return Boolean(shared || talk || hire || wish);
 }
-export async function markFeedTx(txHash: string, use: "talk" | "hire" | "wish", data: Record<string, unknown>) {
-  await putDoc(`feed-tx-${txHash}`, "misc", { use, ...data, at: Date.now() });
+/** Claims the transaction; false when another request claimed it first. Call it before any work the payment buys. */
+export async function markFeedTx(txHash: string, use: "talk" | "hire" | "wish", data: Record<string, unknown>): Promise<boolean> {
+  return insertDoc(`feed-tx-${txHash}`, "misc", { use, ...data, at: Date.now() });
 }
 
 /** Owner sessions are bearer tokens for a day; ownership can change in that day (sale, link, shelter), so every owner route re-checks the chain. */
@@ -111,15 +112,13 @@ export async function spendMessage(petId: string, token: string | undefined): Pr
   // sixty messages an hour per account, whoever is paying
   const hour = Math.floor(Date.now() / 3_600_000);
   const rateKey = `misc-rate-${s.accountId}-${hour}`;
-  const rate = (await getDoc<{ n: number }>(rateKey)) ?? { n: 0 };
-  if (rate.n >= 60) throw new Error("That is a lot of talking for one hour. Give the pet a rest and come back later.");
-  await putDoc(rateKey, "misc", { n: rate.n + 1 });
+  if ((await bumpDoc(rateKey, "misc", "n", 1, { max: 60 })) === null) throw new Error("That is a lot of talking for one hour. Give the pet a rest and come back later.");
   if (s.kind === "owner") {
     await requireOwner(token, petId);
     return { session: s, left: -1 };
   }
-  const doc = (await getDoc<{ remaining: number }>(`talk-${s.sid}`)) ?? { remaining: 0 };
-  if (doc.remaining < 1) throw new Error("Your paid messages are used up. Feed the pet again to keep talking.");
-  await putDoc(`talk-${s.sid}`, "talk", { remaining: doc.remaining - 1 });
-  return { session: s, left: doc.remaining - 1 };
+  // one atomic decrement: parallel messages cannot all spend the same last credit
+  const left = await bumpDoc(`talk-${s.sid}`, "talk", "remaining", -1, { min: 0 });
+  if (left === null) throw new Error("Your paid messages are used up. Feed the pet again to keep talking.");
+  return { session: s, left };
 }

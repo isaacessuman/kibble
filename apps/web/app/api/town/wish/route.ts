@@ -30,7 +30,7 @@ export async function POST(req: Request) {
     return NextResponse.json({ error: e instanceof Error ? e.message : "Slow down" }, { status: 429 });
   }
   const rpc = process.env.NEAR_RPC_URL ?? "https://rpc.mainnet.fastnear.com";
-  const r = await fetch(rpc, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tx", params: { tx_hash: txHash, sender_account_id: PETS, wait_until: "FINAL" } }) });
+  const r = await fetch(rpc, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tx", params: { tx_hash: txHash, sender_account_id: PETS, wait_until: "FINAL" } }), signal: AbortSignal.timeout(15_000) });
   const tx = ((await r.json()) as { result?: RpcTx }).result;
   if (!tx) return NextResponse.json({ error: "That transaction is not final yet. Wait a few seconds and try again." }, { status: 409 });
   if (tx.transaction.receiver_id !== PETS || !("SuccessValue" in tx.status)) return NextResponse.json({ error: "That transaction did not feed a pet" }, { status: 400 });
@@ -39,7 +39,7 @@ export async function POST(req: Request) {
   const fedId = (JSON.parse(Buffer.from(call.args, "base64").toString()) as { pet_id?: string }).pet_id ?? "";
   const [wisher, fed] = await Promise.all([getPetView(petId), getPetView(fedId)]);
   if (!wisher || !fed) return NextResponse.json({ error: "No such pet" }, { status: 404 });
-  await markFeedTx(txHash, "wish", { petId, fedId, by: tx.transaction.signer_id });
+  if (!(await markFeedTx(txHash, "wish", { petId, fedId, by: tx.transaction.signer_id }))) return NextResponse.json({ error: "That coin was already used" }, { status: 409 });
   let text = "";
   try {
     const t = await think(petId, `[You drop a coin into the fountain on the lawn. The coin feeds ${fed.name} the ${fed.species}, who had been asleep with an empty bowl.] Make one wish out loud, in character, one sentence.`, petId);

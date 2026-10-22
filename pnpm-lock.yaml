@@ -177,6 +177,9 @@ importers:
       '@noble/hashes':
         specifier: 2.0.1
         version: 2.0.1
+      '@scure/base':
+        specifier: ^2.4.0
+        version: 2.4.0
       kibble-kit:
         specifier: workspace:*
         version: link:../../packages/kibble-kit

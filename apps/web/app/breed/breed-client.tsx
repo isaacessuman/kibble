@@ -29,12 +29,14 @@ export function BreedClient({ studs, latest }: { studs: Stud[]; latest: Birth })
   const [guestPet, setGuestPet] = useState<string | null>(null);
   const [picked, setPicked] = useState<Stud | null>(null);
   const [withPet, setWithPet] = useState<string>("");
-  const [name, setName] = useState(namePool[Math.floor(Math.random() * namePool.length)]);
+  const [name, setName] = useState("");
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [listPet, setListPet] = useState<string>("");
   const [fee, setFee] = useState("0.05");
 
+  // a random name from the pool, picked after mount so the server and the client render the same input
+  useEffect(() => { setName((n) => n || namePool[Math.floor(Math.random() * namePool.length)]); }, []);
   // my pets: the wallet's, and the guest pet in this browser
   useEffect(() => {
     const s = loadSession();
@@ -61,7 +63,7 @@ export function BreedClient({ studs, latest }: { studs: Stud[]; latest: Birth })
       const account = wallet.account ?? (await wallet.connect());
       if (!account) throw new Error("Connect a wallet to pay the fee and the child's first bowl");
       const before = ((await (await fetch(`/api/pets/of?account=${encodeURIComponent(account)}`)).json()).pets ?? []) as Pet[];
-      await wallet.call(PETS, "breed", { stud_id: picked.pet.id, pet_id: withPet, name: name.trim() }, nearToYocto(total), "80000000000000");
+      await wallet.call(PETS, "breed", { stud_id: picked.pet.id, pet_id: withPet, name: name.trim(), expected_fee: picked.fee }, nearToYocto(total), "80000000000000");
       let child: Pet | undefined;
       for (let i = 0; i < 6 && !child; i++) {
         await new Promise((r) => setTimeout(r, 1500));

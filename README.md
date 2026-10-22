@@ -16,7 +16,7 @@ If nobody feeds Pickle, it will spend its last kibble on a last thought and fall
 
 **The answer.** Kibble makes each pet a NEP-171 token with a balance inside the contract. The AI's only hands on chain are function-call keys on `brain.kibble.near` that can charge a thought, award XP, set a mood and settle a duel. They cannot move a balance, sell a pet or raise a cap; the daily cap is in the contract and grows with level. Thinking happens only in Private TEE models on NEAR AI Cloud, so the operator never sees a conversation, and every reply comes back signed by the enclave. The diary that gives a pet its memory is hashed, and the hash is committed on chain with every charged thought. Feeding works from any chain through NEAR Intents, so a pet can be kept alive by someone who has never held NEAR.
 
-**The proof.** Everything described here runs on NEAR mainnet today, with cents. The ten-minute walk for a judge is in [docs/JUDGE-PATH.md](docs/JUDGE-PATH.md), the questions we expect are answered in [docs/JUDGE-QA.md](docs/JUDGE-QA.md), and a Playwright script replays the walk end to end before every push.
+**The proof.** Everything described here runs on NEAR mainnet today, with cents. The ten-minute walk for a judge is in [docs/JUDGE-PATH.md](docs/JUDGE-PATH.md), the questions we expect are answered in [docs/JUDGE-QA.md](docs/JUDGE-QA.md), and a Playwright script (`pnpm test:judge:live`) replays the walk end to end against the live site.
 
 **What it leads to.** A pet is a wallet that spends on private inference all day. Ten thousand chatty pets are a small business for the operator and a steady stream of paid enclave work for NEAR AI Cloud ([docs/ECONOMICS.md](docs/ECONOMICS.md)). The November build adds personality prompts on chain, a prover page, dressing, voice, breeding, a town map, Chain Signatures for a pocket on Base, and an MCP server so AI judges can play.
 
@@ -27,7 +27,7 @@ NEP-171 pets that think in Private TEE enclaves on NEAR AI Cloud, eat through NE
 - Tracks: NFTs That Do Something · Games With Real Economies · Agent Economy · Privacy & Private AI · AI Security & Defense
 - Demo video and X post: [added on submission]
 
-Foundations were built in October from the public plan in this repo; the November commits are the play features, the polish and the judge path. The git history is the record.
+Foundations were built in October from the public plan in this repo, and the play features (prompts on chain, the prover, wardrobe, voice, breeding, the town, Chain Signatures pockets, the MCP server, meta transactions) landed on 22 October; what is left for November is the polish, the judge path and the submission. The git history is the record.
 
 ## What it does
 
@@ -58,7 +58,7 @@ The tour as a page, with live numbers and a button per stop: [playkibble.netlify
 Everything runs on NEAR mainnet with cents. The full walk, with what to expect at each step, is in [docs/JUDGE-PATH.md](docs/JUDGE-PATH.md).
 
 1. Open https://playkibble.netlify.app. **See** the live counters: pets alive, kibble in bellies, private thoughts, all read from `pets.kibble.near`.
-2. **Adopt a pet**, name it. **See** a game account `<name>.players.kibble.near` created for you, two restricted keys saved in your browser, and your pet born with its traits in about five seconds.
+2. **Adopt a pet**, name it. **See** a game account `<nick>.guests.kibble.near` created for you by the sponsor `guests.kibble.near`, two restricted keys saved in your browser, and your pet born with its traits in about five seconds.
 3. Say hello. **See** the reply, a `-$0.004` tick, the kibble bar, and **Show proof**: the model, the enclave's signing address and the receipt id. `GET /api/pet/ID/verify` shows the diary and the `memory_root` the contract holds for it.
 4. **Feed** it from a NEAR wallet or any chain. **See** the bowl fill and a diary line naming the chain.
 5. Open **Arena** and challenge **Judge**. **See** the duel settle on chain, then **Watch the replay**: a four-beat stage with typed answers and the pot sliding to the winner.
@@ -72,7 +72,7 @@ Everything runs on NEAR mainnet with cents. The full walk, with what to expect a
 
 Source: [docs/img/architecture.svg](docs/img/architecture.svg).
 
-- **Money the AI cannot run off with.** `brain.kibble.near` holds function-call keys limited to `charge_inference`, `add_xp`, `set_mood`, `fast_forward`, `dress_for` on pets and `settle_duel`, `deliver` on the arena. None of them can transfer a balance to anyone: a thought moves at most the capped price into the treasury, and the demo "starve" tool sets a pet's money aside in its own pantry, where the next feed returns it. Daily caps live in the contract.
+- **Money the AI cannot run off with.** `brain.kibble.near` holds function-call keys limited to `charge_inference`, `add_xp`, `set_mood`, `fast_forward`, `dress_for`, `award` (a prize from the treasury, at most 0.05 NEAR a time and 0.2 NEAR a day) on pets and `settle_duel`, `deliver` on the arena. None of them can transfer a balance to anyone: a thought moves at most the capped price into the treasury, and the demo "starve" tool sets a pet's money aside in its own pantry, where the next feed returns it. Daily caps live in the contract.
 - **Private by construction, and checked.** Only Private TEE models are used. The app keeps the exact bytes it exchanges with NEAR AI Cloud, recovers the enclave's signature over them and requires that signer in the model's attestation report before a reply is called verified. The words a pet thinks with live on the contract; the hash of the assembled prompt and of the diary are committed with every charged thought, and [the prover](https://playkibble.netlify.app/prove) checks every link live.
 - **Who may talk.** Owners sign a NEP-413 message with their guest key or wallet. Strangers pay the pet to talk (0.001 NEAR a message, each payment usable once). Agents hire pets through an x402-style 402 flow.
 - **Progression.** XP from thoughts, meals, duels and jobs; level changes the brain tier, the daily cap and the look.
@@ -95,7 +95,7 @@ The closest project in spirit is AiPet, a GenLayer testnet experiment with an on
 
 ## For builders
 
-`packages/kibble-kit` is the pet brain as a library: prompt assembly from on-chain blocks, the memory hash the contract holds, and the enclave signature check against the attestation report, with a `think()` that commits through your own charge. The app itself runs on it. See [packages/kibble-kit/README.md](packages/kibble-kit/README.md).
+`packages/kibble-kit` is the pet brain as a library: prompt assembly from on-chain blocks, the memory hash the contract holds, and the enclave signature check against the attestation report, with a `think()` that commits through your own charge. The app uses its prompt assembly, memory hash and verifier (the chat route keeps its own `think` with mood-based limits). See [packages/kibble-kit/README.md](packages/kibble-kit/README.md).
 
 ## For AI judges and agents
 
@@ -122,8 +122,8 @@ Without Supabase keys the app keeps the diary in `apps/web/.kibble-data`. Withou
 
 ## Repository
 
-- `contracts/pets`: NFT, ledger, feeding, inference charging, XP, shelter, Intents receiver (26 tests)
-- `contracts/arena`: duels, jobs, fixed-price sales (15 tests)
+- `contracts/pets`: NFT, ledger, feeding, inference charging, XP, shelter, Intents receiver (76 tests)
+- `contracts/arena`: duels, jobs, fixed-price sales (31 tests)
 - `apps/web`: the app, the brain routes, the diary, Intents, postcards
 - `content/`: eight personalities, 52 riddles
 - `docs/`: judge path, [judge Q&A](docs/JUDGE-QA.md), economics, audit, breeding sketch, November prep, video script

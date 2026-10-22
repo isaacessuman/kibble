@@ -6,14 +6,24 @@ import { Badge, Button, PetSprite, Strip } from "@/components/kibble";
 import { money, renderFor, yoctoToUsdClient, type Pet } from "@/lib/pets";
 import { loadSession, type GuestSession } from "@/lib/session";
 import { ARENA, guestNear, guestCall } from "@/lib/guest-sign";
+import { describeTxError, useWallet } from "@/lib/wallet";
 import type { Duel, DuelTranscript } from "@/lib/arena";
+
+/* Who signs: a guest pet uses the restricted key in this browser (gas paid by the relayer); a
+   wallet-owned pet (adopted with a wallet, bought, or a guest that linked a wallet) signs with
+   the wallet. House pets accept a challenge on their own; anyone else has to come and accept. */
+const HOUSE = "players.kibble.near";
 
 const STAKES = [{ label: "0.01 NEAR", yocto: "10000000000000000000000" }, { label: "0.02 NEAR", yocto: "20000000000000000000000" }, { label: "0.05 NEAR", yocto: "50000000000000000000000" }];
 const yoctoToUsd = (y: string) => yoctoToUsdClient(y);
 
 export function ArenaClient({ open, pets, showcase, ladder = [] }: { open: Duel[]; pets: Pet[]; showcase: DuelTranscript | null; ladder?: Pet[] }) {
   const router = useRouter();
+  const wallet = useWallet();
   const [session, setSession] = useState<GuestSession | null>(null);
+  const [walletPets, setWalletPets] = useState<Pet[]>([]);
+  const [houseIds, setHouseIds] = useState<string[]>([]);
+  const [chosen, setChosen] = useState<string>("");
   const [opponent, setOpponent] = useState<string>("");
   // the town can send a pet here with an opponent already chosen: /arena?opponent=ID
   useEffect(() => { const o = new URLSearchParams(window.location.search).get("opponent"); if (o) setOpponent(o); }, []);
@@ -23,11 +33,28 @@ export function ArenaClient({ open, pets, showcase, ladder = [] }: { open: Duel[
   const [result, setResult] = useState<DuelTranscript | null>(showcase);
   useEffect(() => {
     setSession(loadSession());
+    fetch(`/api/pets/of?account=${HOUSE}`).then((r) => r.json()).then((d) => setHouseIds(((d.pets ?? []) as Pet[]).map((p) => p.id))).catch(() => undefined);
   }, []);
+  useEffect(() => {
+    if (!wallet.account) { setWalletPets([]); return; }
+    fetch(`/api/pets/of?account=${encodeURIComponent(wallet.account)}`).then((r) => r.json()).then((d) => setWalletPets((d.pets ?? []) as Pet[])).catch(() => setWalletPets([]));
+  }, [wallet.account]);
 
-  const mine = session ? pets.find((p) => p.id === session.petId) : undefined;
   const byId = (id: string) => pets.find((p) => p.id === id);
-  const others = pets.filter((p) => p.id !== session?.petId);
+  // my pets: the guest pet in this browser, then the wallet's
+  const myPets: Pet[] = [...(session ? pets.filter((p) => p.id === session.petId) : []), ...walletPets.filter((p) => p.id !== session?.petId)];
+  const mine = myPets.find((p) => p.id === chosen) ?? myPets[0];
+  const isMine = (id: string) => myPets.some((p) => p.id === id);
+  const isGuestPet = (id: string) => !!session && session.petId === id && !!guestNear(ARENA);
+  const others = pets.filter((p) => !isMine(p.id));
+  const isHouse = (id: string) => houseIds.includes(id);
+
+  /** One arena call, signed by whoever owns the pet it is about. */
+  const sign = async (petId: string, method: string, args: Record<string, unknown>) => {
+    if (isGuestPet(petId)) return guestCall(ARENA, method, args, "80 Tgas");
+    if (!wallet.account) throw new Error("Connect the wallet that owns this pet");
+    await wallet.call(ARENA, method, args, "0", "80000000000000");
+  };
 
   const run = async (duelId: number) => {
     setBusy(`run-${duelId}`);
@@ -46,31 +73,49 @@ export function ArenaClient({ open, pets, showcase, ladder = [] }: { open: Duel[
   };
 
   const challenge = async () => {
-    const g = guestNear(ARENA);
-    if (!g || !mine || !opponent) return;
+    if (!mine || !opponent) return;
     setBusy("challenge");
     setMsg({ tone: "chain", text: `Locking ${mine.name}'s stake on NEAR…` });
     try {
-      await guestCall(ARENA, "create_duel", { pet_a: mine.id, pet_b: opponent, stake: stake.yocto }, "80 Tgas");
+      await sign(mine.id, "create_duel", { pet_a: mine.id, pet_b: opponent, stake: stake.yocto });
+      if (!isHouse(opponent)) {
+        setMsg({ tone: "money", text: `Challenge posted. ${byId(opponent)?.name ?? "The opponent"}'s owner has to accept it; until then it waits under Open challenges, where you can cancel it and get the stake back.` });
+        setBusy(null);
+        router.refresh();
+        return;
+      }
       const duelId = await latestDuelFor(mine.id);
-      setMsg({ tone: "chain", text: "Challenge posted. If the opponent is a house pet, it accepts right away." });
+      setMsg({ tone: "chain", text: "Challenge posted. The house pet accepts right away." });
       await run(duelId);
     } catch (e) {
-      setMsg({ tone: "warn", text: e instanceof Error ? e.message : "Could not create the duel" });
+      setMsg({ tone: "warn", text: describeTxError(e, "Could not create the duel") });
       setBusy(null);
     }
   };
 
-  const accept = async (duelId: number) => {
-    const g = guestNear(ARENA);
-    if (!g) return;
-    setBusy(`accept-${duelId}`);
+  const accept = async (duel: Duel) => {
+    setBusy(`accept-${duel.id}`);
     setMsg({ tone: "chain", text: "Locking your stake on NEAR…" });
     try {
-      await guestCall(ARENA, "accept_duel", { duel_id: duelId }, "80 Tgas");
-      await run(duelId);
+      await sign(duel.pet_b, "accept_duel", { duel_id: duel.id });
+      await run(duel.id);
     } catch (e) {
-      setMsg({ tone: "warn", text: e instanceof Error ? e.message : "Could not accept" });
+      setMsg({ tone: "warn", text: describeTxError(e, "Could not accept") });
+      setBusy(null);
+    }
+  };
+
+  /** Take back an unanswered challenge: the stake unlocks into the pet's bowl. */
+  const cancel = async (duel: Duel) => {
+    setBusy(`cancel-${duel.id}`);
+    setMsg({ tone: "chain", text: "Unlocking the stake on NEAR…" });
+    try {
+      await sign(duel.pet_a, "cancel_duel", { duel_id: duel.id });
+      setMsg({ tone: "money", text: "Challenge withdrawn; the stake is back in the bowl." });
+      setBusy(null);
+      router.refresh();
+    } catch (e) {
+      setMsg({ tone: "warn", text: describeTxError(e, "Could not cancel") });
       setBusy(null);
     }
   };
@@ -120,12 +165,23 @@ export function ArenaClient({ open, pets, showcase, ladder = [] }: { open: Duel[
           <span className="display-md">Challenge a pet</span>
           {!mine ? (
             <>
-              <p className="body muted">Adopt a pet first, then come back to challenge.</p>
-              <Button href="/adopt">Adopt a pet</Button>
+              <p className="body muted">Adopt a pet first, or connect the wallet that owns one, then come back to challenge.</p>
+              <div className="row" style={{ gap: 8 }}>
+                <Button href="/adopt">Adopt a pet</Button>
+                {!wallet.account && <Button variant="secondary" onClick={() => wallet.connect().catch(() => undefined)}>Connect wallet</Button>}
+              </div>
             </>
           ) : (
             <>
               <p className="body muted">{mine.name} has {money(mine.balanceUsd)} of kibble. Pick an opponent and a stake.</p>
+              {myPets.length > 1 && (
+                <div className="stack" style={{ gap: 8 }}>
+                  <span className="small">Your pet</span>
+                  <div className="row" style={{ gap: 8 }}>
+                    {myPets.map((p) => <button key={p.id} type="button" className={`chip ${mine.id === p.id ? "chip--on" : ""}`} onClick={() => setChosen(p.id)}>{p.name} · L{p.level}</button>)}
+                  </div>
+                </div>
+              )}
               <div className="stack" style={{ gap: 8 }}>
                 <span className="small">Opponent</span>
                 <div className="row" style={{ gap: 8 }}>
@@ -170,7 +226,8 @@ export function ArenaClient({ open, pets, showcase, ladder = [] }: { open: Duel[
           {open.length === 0 && <span className="body muted">No open challenges right now.</span>}
           {open.map((d) => {
             const a = byId(d.pet_a); const b = byId(d.pet_b);
-            const forMe = !!session && b?.id === session.petId;
+            const forMe = isMine(d.pet_b);
+            const byMe = isMine(d.pet_a);
             return (
               <div key={d.id} className="row" style={{ justifyContent: "space-between", padding: "14px 0", borderTop: "1px solid var(--cream-200)" }}>
                 <div className="stack" style={{ gap: 0 }}>
@@ -179,7 +236,7 @@ export function ArenaClient({ open, pets, showcase, ladder = [] }: { open: Duel[
                 </div>
                 <div className="row" style={{ gap: 8 }}>
                   <Button size="sm" variant="ghost" href={`/duel/${d.id}`}>Watch</Button>
-                  {forMe ? <Button size="sm" onClick={() => accept(d.id)} disabled={busy !== null}>Accept</Button> : <Badge>waiting</Badge>}
+                  {forMe ? <Button size="sm" onClick={() => accept(d)} disabled={busy !== null}>Accept</Button> : byMe ? <Button size="sm" variant="secondary" onClick={() => cancel(d)} disabled={busy !== null}>{busy === `cancel-${d.id}` ? "Cancelling" : "Cancel"}</Button> : <Badge>waiting</Badge>}
                 </div>
               </div>
             );
@@ -207,7 +264,7 @@ function Fighter({ pet, answer, won, draw, stake }: { pet: DuelTranscript["pets"
       <span className="display-md">{pet.name}</span>
       <Badge tone={won ? "rare" : draw ? "neutral" : "warn"}>{won ? "Winner" : draw ? "Draw" : "Lost"}</Badge>
       <div className="body" style={{ background: "var(--cream-000)", borderRadius: "var(--radius-md)", padding: "16px 20px", textAlign: "left" }}>{answer}</div>
-      <span className="small muted">{stake !== "0" ? `stake $${yoctoToUsd(stake).toFixed(2)}` : ""}</span>
+      <span className="small muted" suppressHydrationWarning>{stake !== "0" ? `stake $${yoctoToUsd(stake).toFixed(2)}` : ""}</span>
     </div>
   );
 }

@@ -4,6 +4,8 @@ import { spendMessage } from "@/lib/auth";
 import { validPetId } from "@/lib/ratelimit";
 
 export const runtime = "nodejs";
+// several enclave thoughts can run in one call; the platform default would cut them off mid-way
+export const maxDuration = 120;
 
 /** POST { petId, text, token } → the pet's reply, the on-chain charge, and the TEE receipt.
     The token is a chat session: the owner's, or a visitor's paid one (see /api/chat/session). */

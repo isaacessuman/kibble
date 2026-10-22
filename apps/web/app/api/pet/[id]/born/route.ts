@@ -2,10 +2,12 @@ import { NextResponse } from "next/server";
 import { familyStory } from "@/lib/brain";
 import { getFamily, getPetView } from "@/lib/near";
 import { addEvent, loadMemory, saveMemory } from "@/lib/store";
-import { getDoc, putDoc } from "@/lib/db";
+import { getDoc, insertDoc, putDoc } from "@/lib/db";
 import { callerIp, rateLimit, validPetId } from "@/lib/ratelimit";
 
 export const runtime = "nodejs";
+// several enclave thoughts can run in one call; the platform default would cut them off mid-way
+export const maxDuration = 120;
 
 /* A newborn asks for its family stories: a diary line on the child and on both parents, and a
    first summary written from what the parents remember. Anyone may call it; it only works for a
@@ -27,7 +29,9 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
   const [a, b] = await Promise.all(fam.parents.map((p) => getPetView(p)));
   if (!a || !b) return NextResponse.json({ error: "A parent is missing" }, { status: 409 });
   const now = Date.now();
-  if (!done) await putDoc(mark, "misc", { at: now });
+  // one request writes the diary lines and asks for the story; parallel first calls stop here
+  const first = !done && (await insertDoc(mark, "misc", { at: now }));
+  if (!done && !first) return NextResponse.json({ done: true, again: true });
   if (!done) await Promise.all([
     addEvent(id, { kind: "born", at: now, text: `You were born to ${a.name} the ${a.species} and ${b.name} the ${b.species}. You have ${a.name}'s ${child.species === a.species ? "shape" : "colour"} and ${b.name}'s ${child.species === b.species ? "shape" : "colour"}.${child.rare_trait === "comet" ? " A comet lit the sky the moment you arrived, and the mark stayed on your cheek." : ""}`, ref: `born-${id}` }, child, ""),
     addEvent(a.id, { kind: "level", at: now, text: `${child.name} was born to you and ${b.name}. The fee went into your bowl.`, ref: `child-${id}` }),

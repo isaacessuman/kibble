@@ -59,6 +59,8 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     return NextResponse.json({ error: "step must be prepare or broadcast" }, { status: 400 });
   } catch (e) {
     const message = e instanceof Error ? e.message : "The pocket did not answer";
-    return NextResponse.json({ error: message.slice(0, 300) }, { status: /owner|permission/.test(message) ? 403 : 500 });
+    if (/owner|permission/.test(message)) return NextResponse.json({ error: message.slice(0, 200) }, { status: 403 });
+    console.error("pocket", message.slice(0, 500));
+    return NextResponse.json({ error: "The pocket did not answer. Try again in a moment." }, { status: 500 });
   }
 }

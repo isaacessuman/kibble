@@ -1,6 +1,6 @@
 import "server-only";
 import { InMemoryKeyStore, Near } from "near-kit";
-import { getDoc, putDoc } from "./db";
+import { bumpDoc, getDoc, putDoc } from "./db";
 import { NETWORK, PETS, ARENA, near, type PetView } from "./near";
 
 /* Guest adoption. A visitor's browser makes two keypairs; we create
@@ -44,9 +44,13 @@ export async function adoptAsGuest(opts: { nick: string; name: string; petsKey: 
 
   // counted in the store: retiring a pet lowers nft_total_supply, so supply alone could be cycled
   const minted = (await near().view(PETS, "nft_total_supply", {})) as string;
-  const sponsored = (await getDoc<{ n: number }>("misc-sponsored-adoptions").catch(() => null))?.n ?? 0;
-  if (Math.max(Number(minted), sponsored) >= MAX_SPONSORED) throw new Error("All forty sponsored pets have been adopted. Choose 'My wallet' on the adopt page to mint one with your own NEAR.");
-  await putDoc("misc-sponsored-adoptions", "misc", { n: sponsored + 1 });
+  const soldOut = "All forty sponsored pets have been adopted. Choose 'My wallet' on the adopt page to mint one with your own NEAR.";
+  if (Number(minted) >= MAX_SPONSORED) throw new Error(soldOut);
+  // one atomic count: a burst of parallel adoptions cannot all pass the cap
+  if ((await bumpDoc("misc-sponsored-adoptions", "misc", "n", 1, { max: MAX_SPONSORED })) === null) throw new Error(soldOut);
+  // the sponsor must be able to pay for this one before anything is created
+  const sponsorBalance = Number(await near().getBalance(SPONSOR).catch(() => "0"));
+  if (!(sponsorBalance >= 0.5)) throw new Error("Sponsored adoptions are paused for a moment while the shelter is topped up. Choose 'My wallet' to mint one with your own NEAR.");
 
   // 1. The account, paid by the sponsor, with two restricted keys and no full key.
   const create = await signer()
