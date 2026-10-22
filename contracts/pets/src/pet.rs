@@ -176,12 +176,16 @@ impl Pet {
 
     /// Add XP and level up as far as it goes. Returns how many levels were gained.
     pub fn add_xp(&mut self, xp: u32) -> u32 {
-        self.xp += xp;
+        self.xp = self.xp.saturating_add(xp);
         let mut gained = 0;
         while self.xp >= Self::xp_to_next(self.level) && self.level < 50 {
             self.xp -= Self::xp_to_next(self.level);
             self.level += 1;
             gained += 1;
+        }
+        // at the cap the bar stays full rather than counting forever
+        if self.level >= 50 {
+            self.xp = self.xp.min(Self::xp_to_next(50));
         }
         gained
     }

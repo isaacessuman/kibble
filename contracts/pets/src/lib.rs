@@ -31,6 +31,12 @@ pub use pet::{Mood, Pet, PetView, Species, Trait};
 pub use policy::{daily_cap, stake_cap, PolicyView};
 
 const NANOS_PER_DAY: u64 = 86_400_000_000_000;
+/// The smallest feed: 0.001 NEAR. Dust feeds would be a free way to farm XP and storage.
+const MIN_FEED: u128 = 1_000_000_000_000_000_000_000;
+/// A meal that counts for XP and the feeder count: 0.01 NEAR.
+const MEAL: u128 = 10_000_000_000_000_000_000_000;
+/// The demo clock can skip at most this many days per call.
+const MAX_SKIP_DAYS: u32 = 3;
 const ONE_YOCTO: NearToken = NearToken::from_yoctonear(1);
 const GAS_FOR_UNWRAP: Gas = Gas::from_tgas(10);
 
@@ -68,6 +74,19 @@ pub struct ContractV3 {
     next_id: u64,
     treasury: u128,
     feeders: LookupSet<String>,
+}
+
+/// State layout before `pantry_total` existed (v4).
+#[near(serializers = [borsh])]
+pub struct ContractV4 {
+    tokens: NonFungibleToken,
+    metadata: LazyOption<NFTContractMetadata>,
+    pets: IterableMap<TokenId, Pet>,
+    config: Config,
+    next_id: u64,
+    treasury: u128,
+    feeders: LookupSet<String>,
+    pantry: LookupMap<TokenId, u128>,
 }
 
 /// Where locked funds go when the arena settles.
@@ -108,6 +127,8 @@ pub struct Contract {
     /// Kibble set aside by the demo "starve" tool. It is the pet's own money, kept out of its
     /// bowl so the pet sleeps, and put back the next time anyone feeds it. It never goes anywhere else.
     pantry: LookupMap<TokenId, u128>,
+    /// Sum of every pantry, so the treasury guard knows what the contract owes without iterating.
+    pantry_total: u128,
 }
 
 #[near]
@@ -126,6 +147,7 @@ impl Contract {
             treasury: old.treasury,
             feeders: LookupSet::new(StorageKey::Feeders),
             pantry: LookupMap::new(StorageKey::Pantry),
+            pantry_total: 0,
         }
     }
 
@@ -143,6 +165,25 @@ impl Contract {
             treasury: old.treasury,
             feeders: old.feeders,
             pantry: LookupMap::new(StorageKey::Pantry),
+            pantry_total: 0,
+        }
+    }
+
+    /// One-time upgrade from v4: tracks the pantry total. Pantries were empty at the time.
+    #[private]
+    #[init(ignore_state)]
+    pub fn migrate_v5() -> Self {
+        let old: ContractV4 = env::state_read().expect("No v4 state");
+        Self {
+            tokens: old.tokens,
+            metadata: old.metadata,
+            pets: old.pets,
+            config: old.config,
+            next_id: old.next_id,
+            treasury: old.treasury,
+            feeders: old.feeders,
+            pantry: old.pantry,
+            pantry_total: 0,
         }
     }
 
@@ -174,6 +215,7 @@ impl Contract {
             treasury: 0,
             feeders: LookupSet::new(StorageKey::Feeders),
             pantry: LookupMap::new(StorageKey::Pantry),
+            pantry_total: 0,
         }
     }
 
@@ -189,13 +231,15 @@ impl Contract {
             deposit >= fee + self.config.min_food.0,
             "Attach at least mint_fee + min_food"
         );
+        let name = name.trim().to_string();
         require!(
-            (2..=24).contains(&name.chars().count()),
-            "Name must be 2 to 24 characters"
+            (2..=24).contains(&name.len()) && name.chars().all(|c| c.is_ascii_alphanumeric() || c == ' ' || c == '\'' || c == '-'),
+            "Name must be 2 to 24 letters, digits, spaces, apostrophes or dashes"
         );
         let owner = owner_id.unwrap_or_else(env::predecessor_account_id);
         let token_id = self.next_id.to_string();
         self.next_id += 1;
+        let storage_before = env::storage_usage();
         self.treasury += fee;
 
         let seed = env::random_seed();
@@ -231,6 +275,9 @@ impl Contract {
             .internal_mint_with_refund(token_id.clone(), owner, Some(token_metadata), None);
         let view = pet.view(&token_id, env::block_timestamp());
         self.pets.insert(token_id, pet);
+        // the new records cost storage; that comes out of the mint fee, never out of money the pets own
+        let storage_cost = env::storage_byte_cost().as_yoctonear() * env::storage_usage().saturating_sub(storage_before) as u128;
+        self.treasury = self.treasury.saturating_sub(storage_cost);
         log!("EVENT_JSON:{}", serde_json::json!({"standard":"kibble","version":"1.0.0","event":"mint","data":view}).to_string());
         view
     }
@@ -239,7 +286,7 @@ impl Contract {
     #[payable]
     pub fn feed(&mut self, pet_id: TokenId) -> PetView {
         let amount = env::attached_deposit().as_yoctonear();
-        require!(amount > 0, "Attach some NEAR");
+        require!(amount >= MIN_FEED, "Feed at least 0.001 NEAR");
         let from = env::predecessor_account_id();
         self.internal_feed(&pet_id, amount, &from, "near")
     }
@@ -260,6 +307,15 @@ impl Contract {
         require!(old_owner != new_owner, "You already own this pet");
         self.tokens.internal_transfer_unguarded(&pet_id, &old_owner, &new_owner);
         self.clear_approvals(&pet_id);
+        self.touch(&pet_id, now);
+        // money the demo tool set aside belongs to the previous owner, not to the adopter
+        if let Some(aside) = self.pantry.remove(&pet_id) {
+            if aside > 0 {
+                self.pantry_total = self.pantry_total.saturating_sub(aside);
+                // a detached promise still runs when it is dropped; it just is not awaited
+                let _refund = Promise::new(old_owner.clone()).transfer(NearToken::from_yoctonear(aside));
+            }
+        }
         log!("EVENT_JSON:{}", serde_json::json!({"standard":"nep171","version":"1.1.0","event":"nft_transfer","data":[{"old_owner_id":old_owner,"new_owner_id":new_owner,"token_ids":[pet_id],"memo":"adopted from the shelter"}]}).to_string());
         log!("EVENT_JSON:{}", serde_json::json!({"standard":"kibble","version":"1.0.0","event":"shelter_adopt","data":{"pet_id":pet_id,"from":old_owner,"to":new_owner}}).to_string());
         self.internal_feed(&pet_id, food, &new_owner, "shelter")
@@ -273,8 +329,10 @@ impl Contract {
         require!(from != to, "Already owned by that account");
         let pet = self.pets.get(&pet_id).expect("No such pet");
         require!(pet.locked == 0, "Pet is in a duel or job");
+        require!(to != env::current_account_id() && to != self.config.arena, "That account cannot own a pet");
         self.tokens.internal_transfer_unguarded(&pet_id, &from, &to);
         self.clear_approvals(&pet_id);
+        self.touch(&pet_id, env::block_timestamp());
         log!("EVENT_JSON:{}", serde_json::json!({"standard":"nep171","version":"1.1.0","event":"nft_transfer","data":[{"old_owner_id":from,"new_owner_id":to,"token_ids":[pet_id],"memo":"linked to a wallet"}]}).to_string());
     }
 
@@ -295,7 +353,9 @@ impl Contract {
         require!(env::predecessor_account_id() == owner, "Only the owner can retire a pet");
         let pet = self.pets.remove(&pet_id).expect("No such pet");
         require!(pet.locked == 0, "Pet is in a duel or job");
-        let refund = pet.balance + self.pantry.remove(&pet_id).unwrap_or(0);
+        let aside = self.pantry.remove(&pet_id).unwrap_or(0);
+        self.pantry_total = self.pantry_total.saturating_sub(aside);
+        let refund = pet.balance + aside;
         self.tokens.internal_burn(&pet_id); // see note in `internal_burn` below
         log!("EVENT_JSON:{}", serde_json::json!({"standard":"kibble","version":"1.0.0","event":"retire","data":{"pet_id":pet_id,"refund":U128(refund)}}).to_string());
         Promise::new(owner).transfer(NearToken::from_yoctonear(refund))
@@ -340,6 +400,7 @@ impl Contract {
 
     pub fn add_xp(&mut self, pet_id: TokenId, xp: u32) -> PetView {
         self.assert_brain();
+        require!(xp <= 200, "At most 200 XP at a time");
         let now = env::block_timestamp();
         let pet = self.pets.get_mut(&pet_id).expect("No such pet");
         pet.add_xp(xp);
@@ -551,6 +612,20 @@ impl Contract {
         self.config = config;
     }
 
+    /// Admin: release funds the arena left locked after a failed settlement leg. The money goes back
+    /// into the pet's own bowl; it cannot go anywhere else.
+    pub fn admin_release(&mut self, pet_id: TokenId, amount: U128) {
+        self.assert_admin();
+        let pet = self.pets.get_mut(&pet_id).expect("No such pet");
+        require!(pet.locked >= amount.0, "Not that much locked");
+        pet.locked -= amount.0;
+        pet.balance += amount.0;
+        if pet.mood == Mood::Asleep && pet.balance > 0 {
+            pet.mood = Mood::Hungry;
+        }
+        log!("admin released {} from the lock of pet {}", amount.0, pet_id);
+    }
+
     /// Admin: rewrite a pet's NEP-177 media and extra from its current state (after a base URL change).
     pub fn refresh_media(&mut self, pet_ids: Vec<TokenId>) {
         self.assert_admin();
@@ -562,6 +637,11 @@ impl Contract {
     pub fn withdraw_treasury(&mut self, amount: U128) -> Promise {
         self.assert_admin();
         require!(amount.0 <= self.treasury, "Not that much in the treasury");
+        // the contract must keep what the pets own plus its storage stake; the treasury is only what is left
+        let owed: u128 = self.pets.iter().map(|(_, p)| p.balance + p.locked).sum::<u128>() + self.pantry_total;
+        let storage = env::storage_byte_cost().as_yoctonear() * env::storage_usage() as u128;
+        let free = env::account_balance().as_yoctonear().saturating_sub(storage).saturating_sub(owed);
+        require!(amount.0 <= free, "That would dip into money the pets own or the storage stake");
         self.treasury -= amount.0;
         Promise::new(self.config.admin.clone()).transfer(NearToken::from_yoctonear(amount.0))
     }
@@ -571,20 +651,25 @@ impl Contract {
     pub fn fast_forward(&mut self, pet_id: TokenId, days: u32, drain: bool) -> PetView {
         self.assert_admin_or_brain();
         require!(self.config.testnet_tools, "Demo tools are off");
+        require!(days <= MAX_SKIP_DAYS, "At most three days at a time");
         let now = env::block_timestamp();
         let pet = self.pets.get_mut(&pet_id).expect("No such pet");
         let delta = NANOS_PER_DAY * days as u64;
-        pet.last_fed_at = pet.last_fed_at.saturating_sub(delta);
-        pet.last_active_at = pet.last_active_at.saturating_sub(delta);
-        pet.born_at = pet.born_at.saturating_sub(delta);
+        if !drain {
+            pet.last_fed_at = pet.last_fed_at.saturating_sub(delta);
+            pet.last_active_at = pet.last_active_at.saturating_sub(delta);
+        }
         if drain {
-            // the pet's money is set aside, not taken: the next feed puts it back in the bowl
+            // the pet's money is set aside, not taken: the next feed puts it back in the bowl.
+            // Draining counts as activity, so a drained pet never looks abandoned.
             let aside = pet.balance;
             pet.balance = 0;
             pet.mood = Mood::Asleep;
+            pet.last_active_at = now;
             if aside > 0 {
                 let had = self.pantry.get(&pet_id).copied().unwrap_or(0);
                 self.pantry.insert(pet_id.clone(), had + aside);
+                self.pantry_total += aside;
             }
             let pet = self.pets.get_mut(&pet_id).expect("No such pet");
             let view = pet.view(&pet_id, now);
@@ -634,13 +719,13 @@ impl Contract {
         let now = env::block_timestamp();
         let mut all: Vec<PetView> = self.pets.iter().map(|(id, p)| p.view(id, now)).collect();
         match kind.as_str() {
-            "richest" => all.sort_by(|a, b| b.balance.0.cmp(&a.balance.0)),
-            "earners" => all.sort_by(|a, b| b.earned.0.cmp(&a.earned.0)),
+            "richest" => all.sort_by_key(|p| std::cmp::Reverse(p.balance.0)),
+            "earners" => all.sort_by_key(|p| std::cmp::Reverse(p.earned.0)),
             "duelists" => all.sort_by(|a, b| {
                 (b.duel_wins as i64 - b.duel_losses as i64).cmp(&(a.duel_wins as i64 - a.duel_losses as i64))
             }),
-            "reputation" => all.sort_by(|a, b| b.rating.partial_cmp(&a.rating).unwrap()),
-            _ => all.sort_by(|a, b| b.age_days.cmp(&a.age_days)),
+            "reputation" => all.sort_by(|a, b| b.rating.total_cmp(&a.rating)),
+            _ => all.sort_by_key(|p| std::cmp::Reverse(p.age_days)),
         }
         all.truncate(limit.unwrap_or(10) as usize);
         all
@@ -653,15 +738,19 @@ impl Contract {
         let food = amount - fee;
         self.treasury += fee;
         let now = env::block_timestamp();
-        let first_time = self.feeders.insert(format!("{}:{}", pet_id, from));
+        let meal = amount >= MEAL;
+        let first_time = meal && self.feeders.insert(format!("{}:{}", pet_id, from));
         let aside = self.pantry.remove(pet_id).unwrap_or(0);
+        self.pantry_total = self.pantry_total.saturating_sub(aside);
         let pet = self.pets.get_mut(pet_id).expect("No such pet");
         pet.balance += food + aside;
         pet.last_fed_at = now;
         if first_time {
             pet.fed_by += 1;
         }
-        Self::grant_xp(pet_id, pet, 8);
+        if meal {
+            Self::grant_xp(pet_id, pet, 8);
+        }
         if pet.mood == Mood::Asleep {
             pet.mood = Mood::Content;
             pet.woke_at = Some(now);
@@ -709,11 +798,24 @@ impl Contract {
         }
     }
 
+    /// A change of owner counts as activity, so a pet can never sit in the shelter the moment it changes hands.
+    fn touch(&mut self, pet_id: &TokenId, now: u64) {
+        if let Some(pet) = self.pets.get_mut(pet_id) {
+            pet.last_active_at = now;
+        }
+    }
+
     /// A change of owner outside nft_transfer must drop market approvals, or a listing could sell the pet from under its new owner.
     fn clear_approvals(&mut self, pet_id: &TokenId) {
         if let Some(approvals) = self.tokens.approvals_by_id.as_mut() {
             approvals.remove(pet_id);
         }
+    }
+
+    /// Everything the contract owes its pets: bowls, locked stakes and pantries. The admin page
+    /// compares this with the account balance minus the storage stake.
+    pub fn owed(&self) -> U128 {
+        U128(self.pets.iter().map(|(_, p)| p.balance + p.locked).sum::<u128>() + self.pantry_total + self.treasury)
     }
 
     /// What the demo tool has set aside for a pet.
@@ -778,7 +880,8 @@ impl NonFungibleTokenCore for Contract {
         memo: Option<String>,
     ) {
         self.assert_transferable(&token_id);
-        self.tokens.nft_transfer(receiver_id, token_id, approval_id, memo);
+        self.tokens.nft_transfer(receiver_id, token_id.clone(), approval_id, memo);
+        self.touch(&token_id, env::block_timestamp());
     }
 
     #[payable]
@@ -791,6 +894,7 @@ impl NonFungibleTokenCore for Contract {
         msg: String,
     ) -> PromiseOrValue<bool> {
         self.assert_transferable(&token_id);
+        self.touch(&token_id, env::block_timestamp());
         self.tokens.nft_transfer_call(receiver_id, token_id, approval_id, memo, msg)
     }
 

@@ -26,6 +26,27 @@ export async function balances(): Promise<Record<string, string>> {
   return out;
 }
 
+/** How much each contract can still afford to store: balance minus the storage stake minus what it owes others. */
+export async function headroom(): Promise<Record<string, { free: string; storageNear: string; owed: string }>> {
+  const rpc = process.env.NEAR_RPC_URL ?? "https://rpc.mainnet.fastnear.com";
+  const out: Record<string, { free: string; storageNear: string; owed: string }> = {};
+  await Promise.all(
+    [PETS, ARENA].map(async (account) => {
+      try {
+        const r = await fetch(rpc, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "query", params: { request_type: "view_account", finality: "final", account_id: account } }), signal: AbortSignal.timeout(8_000) });
+        const a = ((await r.json()) as { result: { amount: string; storage_usage: number } }).result;
+        const owed = BigInt((await near().view(account, "owed", {})) as string);
+        const storage = BigInt(a.storage_usage) * 10_000_000_000_000_000_000n; // 1e-5 NEAR per byte
+        const free = BigInt(a.amount) - storage - owed;
+        out[account] = { free: (free < 0n ? 0n : free).toString(), storageNear: storage.toString(), owed: owed.toString() };
+      } catch {
+        /* the admin page still renders without it */
+      }
+    }),
+  );
+  return out;
+}
+
 export async function configs() {
   const [pets, arena, treasury, fees, intents] = await Promise.all([
     near().view(PETS, "get_config", {}) as Promise<PetsConfig>,

@@ -49,6 +49,11 @@ const allPets = async () => {
 const ownerOf = async (id) => (await view(PETS, "nft_token", { token_id: String(id) }))?.owner_id ?? "";
 
 const log = (...a) => console.log(...a);
+/** Put a house pet into the shelter: drain it, then skip the clock three days at a time (the contract's cap). */
+async function intoShelter(petId, days = 15) {
+  await brainPets().call(PETS, "fast_forward", { pet_id: petId, days: 0, drain: true }, { gas: "30 Tgas" });
+  for (let left = days; left > 0; left -= 3) await brainPets().call(PETS, "fast_forward", { pet_id: petId, days: Math.min(3, left), drain: false }, { gas: "30 Tgas" });
+}
 /** near-kit returns the raw outcome for a call; the contract's return value is base64 JSON in SuccessValue. */
 const returned = (outcome) => {
   const v = outcome?.status?.SuccessValue;
@@ -99,7 +104,7 @@ async function seed() {
   }
   if (crumb.id !== "new" && mood(crumb) !== "hungry") {
     await act(`drain Crumb (#${crumb.id}) with fast_forward, then feed it 0.04 NEAR so it is hungry, not asleep`, async () => {
-      await brainPets().call(PETS, "fast_forward", { pet_id: crumb.id, days: 1, drain: true }, { gas: "30 Tgas" });
+      await brainPets().call(PETS, "fast_forward", { pet_id: crumb.id, days: 0, drain: true }, { gas: "30 Tgas" });
       await players().call(PETS, "feed", { pet_id: crumb.id }, { gas: "30 Tgas", attachedDeposit: "0.04 NEAR" });
     });
   } else if (crumb.id === "new") log("   (then drain it and feed 0.04 NEAR, once it exists)");
@@ -111,7 +116,7 @@ async function seed() {
     dozer = r?.id ? r : { id: "new", balance: yocto(0.2) };
   }
   if (dozer.id !== "new" && mood(dozer) !== "asleep") {
-    await act(`starve Dozer (#${dozer.id}) with fast_forward(1, drain)`, () => brainPets().call(PETS, "fast_forward", { pet_id: dozer.id, days: 1, drain: true }, { gas: "30 Tgas" }));
+    await act(`starve Dozer (#${dozer.id}) with fast_forward(0, drain)`, () => brainPets().call(PETS, "fast_forward", { pet_id: dozer.id, days: 0, drain: true }, { gas: "30 Tgas" }));
   }
   if (dozer.id !== "new") {
     await act(`open ${SITE}/pet/${dozer.id} so the brain writes tonight's dream into the diary`, async () => {

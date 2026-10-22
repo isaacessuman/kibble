@@ -15,6 +15,7 @@ type Props = {
   views: Array<{ id: string; thoughts: number; last_active_at: number; daily_spent: string }>;
   activity: Activity[];
   sponsoredCap: number;
+  headroom: Record<string, { free: string; storageNear: string; owed: string }>;
 };
 
 const toNear = (y: string) => Number(BigInt(y) / 1_000_000_000_000_000_000n) / 1_000_000;
@@ -22,7 +23,7 @@ const fmt = (y: string, d = 3) => toNear(y).toFixed(d);
 const ago = (ns: number) => { const h = Math.round((Date.now() - ns / 1e6) / 3_600_000); return h < 1 ? "just now" : h < 36 ? `${h} h ago` : `${Math.round(h / 24)} d ago`; };
 type Msg = { tone: "warn" | "money" | "chain"; text: string };
 
-export function AdminClient({ balances, cfg, pets, views, activity, sponsoredCap }: Props) {
+export function AdminClient({ balances, cfg, pets, views, activity, sponsoredCap, headroom }: Props) {
   const router = useRouter();
   const wallet = useWallet();
   const [preview, setPreview] = useState(false);
@@ -106,7 +107,10 @@ export function AdminClient({ balances, cfg, pets, views, activity, sponsoredCap
             {Object.entries(balances).map(([a, y]) => (
               <Row key={a} k={a} v={`${fmt(y, 2)} NEAR`} note={a === "brain.kibble.near" ? spare(a, "thoughts of gas left") : a === "guests.kibble.near" ? spare(a, adoptionsCapped <= adoptionsFunded ? "adoptions left under the cap" : "adoptions left") : a === "players.kibble.near" ? "house pets and their duel stakes" : undefined} warn={(a === "brain.kibble.near" && thoughtsLeft < 2000) || (a === "guests.kibble.near" && adoptionsFunded < 3) || (a === "players.kibble.near" && toNear(balances[a] ?? "0") < 0.3)} />
             ))}
-            <span className="small muted">pets.kibble.near holds every pet&apos;s balance plus the treasury; arena.kibble.near holds escrowed bounties and fees. A thought costs the brain about 0.00025 NEAR of gas; a guest adoption costs the sponsor 0.4 NEAR.</span>
+            {Object.entries(headroom).map(([a, h]) => (
+              <Row key={`room-${a}`} k={`${a} storage headroom`} v={`${fmt(h.free, 2)} NEAR`} note={`owes ${fmt(h.owed, 2)} NEAR, storage stake ${fmt(h.storageNear, 2)} NEAR`} warn={toNear(h.free) < 1} />
+            ))}
+            <span className="small muted">Headroom is what a contract can still spend on storage after what it owes its pets and players. Below 1 NEAR, top the contract account up: every new pet, duel or job costs it a little storage. A thought costs the brain about 0.00025 NEAR of gas; a guest adoption costs the sponsor 0.4 NEAR.</span>
           </div>
           <div className="card stack" style={{ gap: 10 }}>
             <span className="title">Top up</span>

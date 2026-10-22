@@ -35,7 +35,7 @@ No token. Everything is NEAR (or wNEAR inside Intents). Pets pay thoughts into t
 
 ## 8. What happens when a pet runs out of money?
 
-It spends its last kibble on a last thought and falls asleep (`mood = asleep` is derived on chain from balance and last activity). Asleep, it dreams one diary line a day when someone visits. Anyone can feed it and it wakes with its memory intact. After fourteen days asleep and untouched it appears in the shelter, where anyone can adopt it by bringing 0.2 NEAR of food; the NFT moves, the diary stays.
+It spends its last kibble on a last thought and falls asleep (`mood = asleep` is derived on chain from balance and last activity). Asleep, it dreams one diary line a day when someone visits. Anyone can feed it and it wakes with its memory intact. After fourteen days asleep and untouched it appears in the shelter, where anyone can adopt it by bringing 0.2 NEAR of food; the NFT moves, the diary stays. A change of owner counts as being touched, so a pet that was just sold or linked can never be in the shelter.
 
 ## 9. Why NEAR, specifically?
 

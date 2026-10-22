@@ -42,6 +42,21 @@ fn setup() -> Contract {
     Contract::new(config())
 }
 
+/// Storage for a new pet comes out of the mint fee, so the treasury holds a little less than the fee.
+fn about_fee(treasury: u128, fees: u128) {
+    assert!(treasury <= fees && treasury >= fees - NEAR * 2 / 100, "treasury {} vs fees {}", treasury, fees);
+}
+/// The demo clock skips at most three days per call.
+fn skip_days(c: &mut Contract, id: &TokenId, days: u32) {
+    let mut left = days;
+    while left > 0 { let d = left.min(3); c.fast_forward(id.clone(), d, false); left -= d; }
+}
+/// Pile on XP in bounded calls.
+fn grant(c: &mut Contract, id: &TokenId, total: u32) {
+    let mut left = total;
+    while left > 0 { let x = left.min(200); c.add_xp(id.clone(), x); left -= x; }
+}
+
 fn mint_for(c: &mut Contract, who: AccountId, food: u128) -> TokenId {
     testing_env!(ctx(who, NEAR / 10 + food, DAY).build());
     c.mint("Biscuit".into(), None).id
@@ -57,7 +72,7 @@ fn mint_rolls_traits_and_holds_food() {
     assert_eq!(pet.kibble, 8);
     assert_eq!(pet.level, 1);
     assert_eq!(pet.mood, Mood::Content);
-    assert_eq!(c.treasury_balance().0, NEAR / 10);
+    about_fee(c.treasury_balance().0, NEAR / 10);
     assert_eq!(c.nft_token(id.clone()).unwrap().owner_id, alice());
     let md = c.nft_token(id).unwrap().metadata.unwrap();
     assert!(md.media.unwrap().ends_with("-fed.webp"));
@@ -81,7 +96,7 @@ fn feed_takes_fee_and_wakes_a_sleeping_pet() {
     assert_eq!(c.get_pet(id.clone()).unwrap().mood, Mood::Asleep);
     // the demo tool set the money aside, it did not take it
     assert_eq!(c.pantry_of(id.clone()).0, NEAR / 5);
-    assert_eq!(c.treasury_balance().0, NEAR / 10, "only the mint fee is in the treasury");
+    about_fee(c.treasury_balance().0, NEAR / 10);
     // a stranger feeds 1 NEAR: the pantry comes back with it
     testing_env!(ctx(bob(), NEAR, DAY + 10).build());
     let v = c.feed(id.clone());
@@ -89,7 +104,7 @@ fn feed_takes_fee_and_wakes_a_sleeping_pet() {
     assert_eq!(v.mood, Mood::Content);
     assert_eq!(v.fed_by, 1);
     assert_eq!(c.pantry_of(id.clone()).0, 0);
-    assert_eq!(c.treasury_balance().0, NEAR / 10 + NEAR * 2 / 100);
+    about_fee(c.treasury_balance().0, NEAR / 10 + NEAR * 2 / 100);
 }
 
 // ----------------------------------------------------------- audit of 22 Oct
@@ -127,13 +142,15 @@ fn adopting_from_the_shelter_drops_market_approvals() {
     c.nft_approve(id.clone(), arena(), None);
     // the pet is drained and forgotten for two weeks
     testing_env!(ctx(admin(), 0, DAY).build());
-    c.fast_forward(id.clone(), 15, true);
+    c.fast_forward(id.clone(), 0, true);
+    skip_days(&mut c, &id, 15);
     testing_env!(ctx(bob(), NEAR / 5, 20 * DAY).build());
     let v = c.adopt_abandoned(id.clone());
     assert_eq!(c.nft_token(id.clone()).unwrap().owner_id, bob());
     assert!(!c.nft_is_approved(id.clone(), arena(), None));
-    // the pantry came back to the pet with the adopter's food
-    assert_eq!(v.balance.0, NEAR / 5 * 98 / 100 + NEAR / 5);
+    // the adopter's food is the bowl; the pantry went back to the previous owner, not to the adopter
+    assert_eq!(v.balance.0, NEAR / 5 * 98 / 100);
+    assert_eq!(c.pantry_of(id).0, 0);
 }
 
 #[test]
@@ -143,7 +160,7 @@ fn a_pet_with_everything_locked_cannot_think_for_free() {
     let id = mint_for(&mut c, alice(), NEAR / 5);
     // a high-level pet may stake its whole bowl
     testing_env!(ctx(brain(), 0, DAY).build());
-    c.add_xp(id.clone(), 100_000);
+    grant(&mut c, &id, 100_000);
     testing_env!(ctx(arena(), 0, DAY).build());
     assert!(c.lock_stake_for(id.clone(), U128(NEAR / 5), alice()));
     testing_env!(ctx(brain(), 0, DAY).build());
@@ -155,7 +172,7 @@ fn unlocking_wakes_a_pet_that_has_money_again() {
     let mut c = setup();
     let id = mint_for(&mut c, alice(), NEAR / 5);
     testing_env!(ctx(brain(), 0, DAY).build());
-    c.add_xp(id.clone(), 100_000);
+    grant(&mut c, &id, 100_000);
     testing_env!(ctx(arena(), 0, DAY).build());
     assert!(c.lock_stake_for(id.clone(), U128(NEAR / 5), alice()));
     testing_env!(ctx(brain(), 0, DAY).build());
@@ -372,7 +389,6 @@ fn neglect_makes_a_pet_sad_and_fast_forward_shows_it() {
     testing_env!(ctx(admin(), 0, DAY * 10 + 1).build());
     let v = c.fast_forward(id.clone(), 3, false);
     assert_eq!(v.mood, Mood::Sad);
-    assert!(v.age_days >= 3);
     let md = c.nft_token(id).unwrap().metadata.unwrap();
     assert!(md.media.unwrap().ends_with("-sad.webp"), "metadata media follows the mood");
 }
@@ -407,7 +423,8 @@ fn xp_levels_up_and_raises_the_cap() {
     let id = mint_for(&mut c, alice(), NEAR);
     testing_env!(ctx(brain(), 0, DAY + 1).build());
     // 40 + 60 + 80 = 180 to reach level 4, 70 left towards the 100 that level 5 needs
-    let v = c.add_xp(id.clone(), 250);
+    grant(&mut c, &id, 200);
+    let v = c.add_xp(id.clone(), 50);
     assert_eq!(v.level, 4);
     assert_eq!(v.xp, 70);
     assert_eq!(v.xp_to_next, 100);
@@ -447,7 +464,8 @@ fn an_abandoned_pet_can_be_adopted_from_the_shelter() {
     let id = mint_for(&mut c, alice(), NEAR);
     // the brain's demo tool drains the bowl and winds the clock back two weeks
     testing_env!(ctx(brain(), 0, 20 * DAY).build());
-    c.fast_forward(id.clone(), 15, true);
+    c.fast_forward(id.clone(), 0, true);
+    skip_days(&mut c, &id, 15);
     testing_env!(ctx(bob(), 0, 20 * DAY).build());
     assert_eq!(c.shelter(None).len(), 1);
     assert!(c.get_pet(id.clone()).unwrap().abandoned);
@@ -495,4 +513,137 @@ fn locked_pets_cannot_be_transferred() {
     assert!(c.lock_stake_for(id.clone(), U128(NEAR / 100), alice()));
     testing_env!(ctx(alice(), 1, DAY + 2).build());
     c.nft_transfer(bob(), id, None, None);
+}
+
+
+// ----------------------------------------------------------- adversarial pass of 22 Oct
+
+#[test]
+fn a_sold_pet_is_not_abandoned_the_moment_it_changes_hands() {
+    let mut c = setup();
+    let id = mint_for(&mut c, alice(), NEAR / 5);
+    // neglected for two weeks with an empty bowl, so it would be adoptable
+    testing_env!(ctx(admin(), 0, DAY).build());
+    c.fast_forward(id.clone(), 0, true);
+    skip_days(&mut c, &id, 15);
+    testing_env!(ctx(alice(), 0, 20 * DAY).build());
+    assert!(c.get_pet(id.clone()).unwrap().abandoned);
+    // the owner hands it to bob (a sale or a link); bob's ownership is fresh activity
+    c.link_owner(id.clone(), bob());
+    testing_env!(ctx(bob(), 0, 20 * DAY + 1).build());
+    assert!(!c.get_pet(id.clone()).unwrap().abandoned, "a change of owner counts as activity");
+    let stolen = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        testing_env!(ctx(alice(), NEAR / 5, 20 * DAY + 2).build());
+        c.adopt_abandoned(id.clone());
+    }));
+    assert!(stolen.is_err(), "the previous owner cannot take it back through the shelter");
+}
+
+#[test]
+fn draining_a_pet_never_makes_it_adoptable() {
+    let mut c = setup();
+    let id = mint_for(&mut c, alice(), NEAR / 5);
+    testing_env!(ctx(brain(), 0, 10 * DAY).build());
+    c.fast_forward(id.clone(), 0, true);
+    // even after the demo clock skips, the drain itself was activity
+    testing_env!(ctx(brain(), 0, 10 * DAY).build());
+    skip_days(&mut c, &id, 3);
+    assert!(!c.get_pet(id.clone()).unwrap().abandoned);
+    assert_eq!(c.pantry_of(id).0, NEAR / 5);
+}
+
+#[test]
+#[should_panic(expected = "At most three days")]
+fn the_demo_clock_cannot_skip_two_weeks_at_once() {
+    let mut c = setup();
+    let id = mint_for(&mut c, alice(), NEAR / 5);
+    testing_env!(ctx(brain(), 0, DAY).build());
+    c.fast_forward(id, 14, false);
+}
+
+#[test]
+fn the_demo_clock_does_not_change_a_birthday() {
+    let mut c = setup();
+    let id = mint_for(&mut c, alice(), NEAR / 5);
+    let born = c.get_pet(id.clone()).unwrap().born_at;
+    testing_env!(ctx(brain(), 0, DAY).build());
+    c.fast_forward(id.clone(), 3, false);
+    assert_eq!(c.get_pet(id).unwrap().born_at, born);
+}
+
+#[test]
+#[should_panic(expected = "Feed at least")]
+fn dust_feeds_are_refused() {
+    let mut c = setup();
+    let id = mint_for(&mut c, alice(), NEAR / 5);
+    testing_env!(ctx(bob(), 1, DAY).build());
+    c.feed(id);
+}
+
+#[test]
+fn small_feeds_do_not_farm_xp_or_feeder_counts() {
+    let mut c = setup();
+    let id = mint_for(&mut c, alice(), NEAR / 5);
+    let before = c.get_pet(id.clone()).unwrap();
+    testing_env!(ctx(bob(), NEAR / 1000, DAY).build());
+    let v = c.feed(id.clone());
+    assert_eq!(v.xp, before.xp, "0.001 NEAR is food, not a meal");
+    assert_eq!(v.fed_by, before.fed_by);
+    testing_env!(ctx(bob(), NEAR / 100, DAY).build());
+    let v = c.feed(id);
+    assert_eq!(v.xp, before.xp + 8, "0.01 NEAR is a meal");
+    assert_eq!(v.fed_by, before.fed_by + 1);
+}
+
+#[test]
+fn xp_saturates_at_the_level_cap() {
+    let mut c = setup();
+    let id = mint_for(&mut c, alice(), NEAR / 5);
+    testing_env!(ctx(brain(), 0, DAY).build());
+    grant(&mut c, &id, 1_000_000);
+    let v = c.get_pet(id.clone()).unwrap();
+    assert_eq!(v.level, 50);
+    assert!(v.xp <= Pet::xp_to_next(50));
+    // feeding a capped pet still works
+    testing_env!(ctx(bob(), NEAR / 100, DAY).build());
+    c.feed(id);
+}
+
+#[test]
+#[should_panic(expected = "At most 200 XP")]
+fn the_brain_cannot_grant_a_level_in_one_call() {
+    let mut c = setup();
+    let id = mint_for(&mut c, alice(), NEAR / 5);
+    testing_env!(ctx(brain(), 0, DAY).build());
+    c.add_xp(id, 100_000);
+}
+
+#[test]
+#[should_panic(expected = "Name must be")]
+fn names_are_plain_text() {
+    let mut c = setup();
+    testing_env!(ctx(alice(), NEAR / 10 + NEAR / 5, DAY).build());
+    c.mint("Bis\u{202e}cuit".into(), None);
+}
+
+#[test]
+fn the_admin_can_release_a_stranded_lock_only_into_the_pets_own_bowl() {
+    let mut c = setup();
+    let id = mint_for(&mut c, alice(), NEAR / 5);
+    testing_env!(ctx(arena(), 0, DAY).build());
+    assert!(c.lock_stake_for(id.clone(), U128(NEAR / 50), alice()));
+    testing_env!(ctx(admin(), 0, DAY).build());
+    c.admin_release(id.clone(), U128(NEAR / 50));
+    let v = c.get_pet(id).unwrap();
+    assert_eq!(v.locked.0, 0);
+    assert_eq!(v.balance.0, NEAR / 5);
+}
+
+#[test]
+#[should_panic(expected = "That account cannot own a pet")]
+fn a_pet_cannot_be_linked_into_the_arena() {
+    let mut c = setup();
+    let id = mint_for(&mut c, alice(), NEAR / 5);
+    testing_env!(ctx(alice(), 0, DAY).build());
+    c.link_owner(id, arena());
 }

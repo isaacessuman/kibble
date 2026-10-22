@@ -6,7 +6,7 @@
 
 use near_sdk::json_types::U128;
 use near_sdk::serde::Deserialize;
-use near_sdk::store::{IterableMap, LookupMap};
+use near_sdk::store::{IterableMap, IterableSet, LookupMap};
 use near_sdk::{
     env, ext_contract, log, near, require, AccountId, BorshStorageKey, Gas, NearToken,
     PanicOnDefault, Promise, PromiseError, PromiseOrValue,
@@ -16,8 +16,11 @@ pub type PetId = String;
 pub type DuelId = u64;
 pub type JobId = u64;
 
-const GAS_PETS_CALL: Gas = Gas::from_tgas(15);
+const GAS_PETS_CALL: Gas = Gas::from_tgas(20);
+/// Callbacks that only write state. A callback that schedules more promises needs GAS_CALLBACK_CHAIN.
 const GAS_CALLBACK: Gas = Gas::from_tgas(10);
+const GAS_CALLBACK_CHAIN: Gas = Gas::from_tgas(40);
+const DAY_NS: u64 = 86_400_000_000_000;
 const ONE_YOCTO: NearToken = NearToken::from_yoctonear(1);
 const BPS: u128 = 10_000;
 
@@ -28,6 +31,8 @@ enum StorageKey {
     Jobs,
     Listings,
     ListingsV2,
+    DuelsByPet,
+    OpenIds,
 }
 
 /// State layout before listings became iterable (v1, no listings were ever made).
@@ -37,6 +42,18 @@ pub struct ContractV1 {
     duels: IterableMap<DuelId, Duel>,
     jobs: IterableMap<JobId, Job>,
     listings: LookupMap<PetId, Listing>,
+    next_duel: DuelId,
+    next_job: JobId,
+    fees: u128,
+}
+
+/// State layout before the duel indexes (v2).
+#[near(serializers = [borsh])]
+pub struct ContractV2 {
+    config: Config,
+    duels: IterableMap<DuelId, Duel>,
+    jobs: IterableMap<JobId, Job>,
+    listings: IterableMap<PetId, Listing>,
     next_duel: DuelId,
     next_job: JobId,
     fees: u128,
@@ -193,6 +210,10 @@ pub struct Contract {
     next_job: JobId,
     /// Fees kept by the arena, in yoctoNEAR, withdrawable by the admin.
     fees: u128,
+    /// Every duel a pet took part in, so a pet's history never scans the whole table.
+    duels_by_pet: LookupMap<PetId, Vec<DuelId>>,
+    /// Duels waiting for an opponent, so the arena page never scans the whole table.
+    open_ids: IterableSet<DuelId>,
 }
 
 #[near]
@@ -208,6 +229,8 @@ impl Contract {
             next_duel: 1,
             next_job: 1,
             fees: 0,
+            duels_by_pet: LookupMap::new(StorageKey::DuelsByPet),
+            open_ids: IterableSet::new(StorageKey::OpenIds),
         }
     }
 
@@ -224,6 +247,38 @@ impl Contract {
             next_duel: old.next_duel,
             next_job: old.next_job,
             fees: old.fees,
+            duels_by_pet: LookupMap::new(StorageKey::DuelsByPet),
+            open_ids: IterableSet::new(StorageKey::OpenIds),
+        }
+    }
+
+    /// One-time upgrade from v2: builds the per-pet and open-duel indexes from the existing duels.
+    #[private]
+    #[init(ignore_state)]
+    pub fn migrate_v3() -> Self {
+        let old: ContractV2 = env::state_read().expect("No v2 state");
+        let mut duels_by_pet: LookupMap<PetId, Vec<DuelId>> = LookupMap::new(StorageKey::DuelsByPet);
+        let mut open_ids: IterableSet<DuelId> = IterableSet::new(StorageKey::OpenIds);
+        for (id, d) in old.duels.iter() {
+            for pet in [&d.pet_a, &d.pet_b] {
+                let mut list = duels_by_pet.get(pet).cloned().unwrap_or_default();
+                list.push(*id);
+                duels_by_pet.insert(pet.clone(), list);
+            }
+            if d.status == DuelStatus::Open {
+                open_ids.insert(*id);
+            }
+        }
+        Self {
+            config: old.config,
+            duels: old.duels,
+            jobs: old.jobs,
+            listings: old.listings,
+            next_duel: old.next_duel,
+            next_job: old.next_job,
+            fees: old.fees,
+            duels_by_pet,
+            open_ids,
         }
     }
 
@@ -239,6 +294,11 @@ impl Contract {
         let owner = env::predecessor_account_id();
         let id = self.next_duel;
         self.next_duel += 1;
+        for pet in [&pet_a, &pet_b] {
+            let mut list = self.duels_by_pet.get(pet).cloned().unwrap_or_default();
+            list.push(id);
+            self.duels_by_pet.insert(pet.clone(), list);
+        }
         self.duels.insert(
             id,
             Duel {
@@ -293,6 +353,7 @@ impl Contract {
             if ok {
                 duel.status = DuelStatus::Accepted;
                 duel.owner_b = Some(owner);
+                self.open_ids.remove(&duel_id);
                 log!("duel {} accepted", duel_id);
             } else {
                 duel.status = DuelStatus::Open;
@@ -303,13 +364,33 @@ impl Contract {
             require!(duel.status == DuelStatus::Locking, "Duel is not being created");
             if ok {
                 duel.status = DuelStatus::Open;
+                self.open_ids.insert(duel_id);
                 log!("duel {} open", duel_id);
             } else {
-                duel.status = DuelStatus::Cancelled;
-                log!("duel {} cancelled: challenger stake not locked", duel_id);
+                // nothing was locked and nothing happened: free the storage instead of keeping a dead record
+                let (a, b) = (duel.pet_a.clone(), duel.pet_b.clone());
+                self.duels.remove(&duel_id);
+                self.forget_duel(&a, &b, duel_id);
+                log!("duel {} dropped: challenger stake not locked", duel_id);
             }
         }
         ok
+    }
+
+    #[private]
+    pub fn on_cancel_unlocked(&mut self, duel_id: DuelId, #[callback_result] unlocked: Result<(), PromiseError>) {
+        let duel = self.duels.get_mut(&duel_id).expect("No such duel");
+        if unlocked.is_ok() {
+            let (a, b) = (duel.pet_a.clone(), duel.pet_b.clone());
+            self.duels.remove(&duel_id);
+            self.forget_duel(&a, &b, duel_id);
+            log!("duel {} cancelled and cleared", duel_id);
+        } else {
+            // the stake is still locked, so the challenge is still live
+            duel.status = DuelStatus::Open;
+            self.open_ids.insert(duel_id);
+            log!("duel {} cancel failed: stake still locked, duel stays open", duel_id);
+        }
     }
 
     /// Challenger withdraws an open challenge; their stake unlocks.
@@ -318,8 +399,27 @@ impl Contract {
         require!(duel.status == DuelStatus::Open, "Duel is not open");
         require!(duel.owner_a == env::predecessor_account_id(), "Not your duel");
         duel.status = DuelStatus::Cancelled;
+        self.open_ids.remove(&duel_id);
         let (pet_a, stake) = (duel.pet_a.clone(), duel.stake);
-        ext_pets::ext(self.config.pets.clone()).with_static_gas(GAS_PETS_CALL).unlock(pet_a, stake)
+        ext_pets::ext(self.config.pets.clone())
+            .with_static_gas(GAS_PETS_CALL)
+            .unlock(pet_a, stake)
+            .then(Self::ext(env::current_account_id()).with_static_gas(GAS_CALLBACK).on_cancel_unlocked(duel_id))
+    }
+
+    /// Either owner may call a draw on a duel the brain never settled, after a day: both stakes come back.
+    pub fn cancel_accepted(&mut self, duel_id: DuelId) -> Promise {
+        let caller = env::predecessor_account_id();
+        let duel = self.duels.get_mut(&duel_id).expect("No such duel");
+        require!(duel.status == DuelStatus::Accepted, "Duel is not accepted");
+        require!(duel.owner_a == caller || duel.owner_b.as_ref() == Some(&caller), "Not your duel");
+        require!(env::block_timestamp().saturating_sub(duel.created_at) >= DAY_NS, "Give the referee a day first");
+        duel.status = DuelStatus::Settled;
+        duel.winner = Some(Winner::Draw);
+        duel.reason = Some("No verdict within a day; both stakes returned.".into());
+        let (a, b, stake) = (duel.pet_a.clone(), duel.pet_b.clone(), duel.stake.0);
+        let p = self.pets().unlock(a, U128(stake)).and(self.pets().unlock(b, U128(stake)));
+        self.done(p)
     }
 
     /// Brain only: record the riddle, answers and verdict, and settle the pot.
@@ -333,8 +433,8 @@ impl Contract {
         reason: String,
     ) -> PromiseOrValue<bool> {
         self.assert_brain();
-        assert_short(&riddle_hash, 128, "riddle_hash");
-        assert_short(&reason, 512, "reason");
+        assert_short(&riddle_hash, 64, "riddle_hash");
+        assert_short(&reason, 200, "reason");
         if let Some(r) = &referee {
             assert_pet_id(r);
         }
@@ -378,22 +478,19 @@ impl Contract {
     }
 
     pub fn open_duels(&self, limit: Option<u32>) -> Vec<Duel> {
-        self.duels
+        self.open_ids
             .iter()
-            .filter(|(_, d)| d.status == DuelStatus::Open)
-            .map(|(_, d)| d.clone())
-            .take(limit.unwrap_or(20) as usize)
+            .filter_map(|id| self.duels.get(id).cloned())
+            .filter(|d| d.status == DuelStatus::Open)
+            .take(limit.unwrap_or(20).min(100) as usize)
             .collect()
     }
 
     pub fn duels_for_pet(&self, pet_id: PetId, limit: Option<u32>) -> Vec<Duel> {
-        self.duels
-            .iter()
-            .filter(|(_, d)| d.pet_a == pet_id || d.pet_b == pet_id)
-            .map(|(_, d)| d.clone())
-            .rev()
-            .take(limit.unwrap_or(20) as usize)
-            .collect()
+        self.duels_by_pet
+            .get(&pet_id)
+            .map(|ids| ids.iter().rev().filter_map(|id| self.duels.get(id).cloned()).take(limit.unwrap_or(20).min(100) as usize).collect())
+            .unwrap_or_default()
     }
 
     // =================================================================== jobs
@@ -486,12 +583,11 @@ impl Contract {
         let fee = job.bounty.0 * self.config.job_fee_bps as u128 / BPS;
         let pay = job.bounty.0 - fee;
         self.fees += fee;
-        let p = self
-            .pets()
+        self.pets()
             .with_attached_deposit(NearToken::from_yoctonear(pay))
             .credit(pet.clone(), format!("job:{}", job_id))
-            .and(self.pets().record(pet, "job_rated".into(), Some(rating)));
-        self.done(p)
+            .then(Self::ext(env::current_account_id()).with_static_gas(GAS_CALLBACK).on_credited(job_id, U128(fee)))
+            .then(self.pets().record(pet, "job_rated".into(), Some(rating)))
     }
 
     /// Poster rejects. The first rejection asks for one revision; the second refunds.
@@ -505,9 +601,37 @@ impl Contract {
             job.output_hash = None;
             None
         } else {
-            job.status = JobStatus::Refunded;
             let (poster, bounty) = (job.poster.clone(), job.bounty.0);
-            Some(Promise::new(poster).transfer(NearToken::from_yoctonear(bounty)))
+            Some(self.refund(job_id, poster, bounty))
+        }
+    }
+
+    /// Send the bounty back and only then mark the job refunded; a failed transfer leaves it retryable.
+    fn refund(&self, job_id: JobId, poster: AccountId, bounty: u128) -> Promise {
+        Promise::new(poster)
+            .transfer(NearToken::from_yoctonear(bounty))
+            .then(Self::ext(env::current_account_id()).with_static_gas(GAS_CALLBACK).on_refunded(job_id))
+    }
+
+    #[private]
+    pub fn on_refunded(&mut self, job_id: JobId, #[callback_result] sent: Result<(), PromiseError>) {
+        if sent.is_ok() {
+            self.jobs.remove(&job_id);
+            log!("job {} refunded and cleared", job_id);
+        } else {
+            log!("job {} refund failed; the bounty stays escrowed, try again", job_id);
+        }
+    }
+
+    #[private]
+    pub fn on_credited(&mut self, job_id: JobId, fee: U128, #[callback_result] credited: Result<(), PromiseError>) {
+        if credited.is_err() {
+            // the attached pay came back to this account; put the job back so the poster can accept again
+            if let Some(job) = self.jobs.get_mut(&job_id) {
+                job.status = JobStatus::Delivered;
+            }
+            self.fees = self.fees.saturating_sub(fee.0);
+            log!("job {} payment failed; delivered again, accept to retry", job_id);
         }
     }
 
@@ -518,9 +642,43 @@ impl Contract {
         require!(job.poster == env::predecessor_account_id(), "Not your job");
         let stale = job.status == JobStatus::Assigned && env::block_timestamp().saturating_sub(job.created_at) >= 3 * 86_400_000_000_000;
         require!(job.status == JobStatus::Open || stale, "Only open jobs, or assigned jobs older than three days, can be cancelled");
-        job.status = JobStatus::Refunded;
         let (poster, bounty) = (job.poster.clone(), job.bounty.0);
-        Promise::new(poster).transfer(NearToken::from_yoctonear(bounty))
+        self.refund(job_id, poster, bounty)
+    }
+
+    /// The worker's owner may claim a delivered job the poster has ignored for a week: paid, unrated.
+    pub fn claim_job(&mut self, job_id: JobId) -> Promise {
+        let job = self.jobs.get(&job_id).expect("No such job");
+        require!(job.status == JobStatus::Delivered, "Nothing delivered yet");
+        require!(env::block_timestamp().saturating_sub(job.created_at) >= 7 * DAY_NS, "Give the poster a week first");
+        let pet = job.assigned.clone().expect("No pet assigned");
+        ext_pets::ext(self.config.pets.clone())
+            .with_static_gas(GAS_PETS_CALL)
+            .is_owner(pet, env::predecessor_account_id())
+            .then(Self::ext(env::current_account_id()).with_static_gas(GAS_CALLBACK_CHAIN).on_claim_checked(job_id))
+    }
+
+    #[private]
+    pub fn on_claim_checked(&mut self, job_id: JobId, #[callback_result] is_owner: Result<bool, PromiseError>) -> PromiseOrValue<bool> {
+        if !is_owner.unwrap_or(false) {
+            log!("claim of job {} refused: not the worker's owner", job_id);
+            return PromiseOrValue::Value(false);
+        }
+        let job = self.jobs.get_mut(&job_id).expect("No such job");
+        if job.status != JobStatus::Delivered {
+            return PromiseOrValue::Value(false);
+        }
+        job.status = JobStatus::Accepted;
+        let pet = job.assigned.clone().expect("No pet assigned");
+        let fee = job.bounty.0 * self.config.job_fee_bps as u128 / BPS;
+        let pay = job.bounty.0 - fee;
+        self.fees += fee;
+        PromiseOrValue::Promise(
+            self.pets()
+                .with_attached_deposit(NearToken::from_yoctonear(pay))
+                .credit(pet, format!("job:{}", job_id))
+                .then(Self::ext(env::current_account_id()).with_static_gas(GAS_CALLBACK).on_credited(job_id, U128(fee))),
+        )
     }
 
     pub fn get_job(&self, job_id: JobId) -> Option<Job> {
@@ -569,7 +727,7 @@ impl Contract {
     pub fn buy(&mut self, pet_id: PetId) -> Promise {
         let listing = self.listings.get(&pet_id).expect("Not listed").clone();
         let paid = env::attached_deposit().as_yoctonear();
-        require!(paid >= listing.price.0, "Attach the full price");
+        require!(paid == listing.price.0, "Attach exactly the price");
         let buyer = env::predecessor_account_id();
         require!(buyer != listing.seller, "You already own it");
         self.listings.remove(&pet_id);
@@ -600,12 +758,8 @@ impl Contract {
         }
         let fee = price.0 * self.config.sale_fee_bps as u128 / BPS;
         self.fees += fee;
-        log!("sold {} to {} for {}", pet_id, buyer, price.0);
-        let mut p = Promise::new(seller).transfer(NearToken::from_yoctonear(price.0 - fee));
-        if paid.0 > price.0 {
-            p = self.done(p.and(Promise::new(buyer).transfer(NearToken::from_yoctonear(paid.0 - price.0))));
-        }
-        p
+        log!("sold {} to {} for {} (paid {})", pet_id, buyer, price.0, paid.0);
+        Promise::new(seller).transfer(NearToken::from_yoctonear(price.0 - fee))
     }
 
     pub fn get_listing(&self, pet_id: PetId) -> Option<Listing> {
@@ -617,6 +771,13 @@ impl Contract {
     }
 
     // =================================================================== admin
+
+    /// Everything the arena holds for others: escrowed bounties plus the fees. The admin page
+    /// compares this with the account balance minus the storage stake.
+    pub fn owed(&self) -> U128 {
+        let escrow: u128 = self.jobs.iter().filter(|(_, j)| matches!(j.status, JobStatus::Open | JobStatus::Assigned | JobStatus::Delivered)).map(|(_, j)| j.bounty.0).sum();
+        U128(escrow + self.fees)
+    }
 
     pub fn fees_balance(&self) -> U128 {
         U128(self.fees)
@@ -637,6 +798,16 @@ impl Contract {
 
     pub fn get_config(&self) -> Config {
         self.config.clone()
+    }
+
+    fn forget_duel(&mut self, a: &PetId, b: &PetId, duel_id: DuelId) {
+        for pet in [a, b] {
+            if let Some(mut list) = self.duels_by_pet.get(pet).cloned() {
+                list.retain(|d| *d != duel_id);
+                self.duels_by_pet.insert(pet.clone(), list);
+            }
+        }
+        self.open_ids.remove(&duel_id);
     }
 
     /// NEAR forbids returning a joint (`.and`) promise; a trailing callback makes it returnable.
