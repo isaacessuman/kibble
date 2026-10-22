@@ -60,4 +60,4 @@
 .kb-town__tool:hover,.kb-town__tool[aria-pressed="true"]{border-color:var(--kibble)}
 .kb-town__frame:fullscreen{background:var(--cream-100);display:grid;place-items:center;overflow:auto}
 .kb-town__frame:fullscreen .kb-town__scene{margin:auto}
-@media (max-width:900px){.kb-town__tools{bottom:auto;top:12px;right:12px}.kb-town__clock{right:12px}}
+@media (max-width:900px){.kb-town__tools{top:auto;bottom:12px;left:12px;right:auto}.kb-town__clock{right:12px}}
