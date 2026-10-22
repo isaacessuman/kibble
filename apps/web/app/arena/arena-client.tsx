@@ -15,6 +15,8 @@ export function ArenaClient({ open, pets, showcase, ladder = [] }: { open: Duel[
   const router = useRouter();
   const [session, setSession] = useState<GuestSession | null>(null);
   const [opponent, setOpponent] = useState<string>("");
+  // the town can send a pet here with an opponent already chosen: /arena?opponent=ID
+  useEffect(() => { const o = new URLSearchParams(window.location.search).get("opponent"); if (o) setOpponent(o); }, []);
   const [stake, setStake] = useState(STAKES[0]);
   const [busy, setBusy] = useState<string | null>(null);
   const [msg, setMsg] = useState<{ tone: "warn" | "money" | "chain"; text: string } | null>(null);

@@ -1,56 +1,215 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent } from "react";
 import { useRouter } from "next/navigation";
 import { Badge, Button, KibbleBar, PetSprite } from "@/components/kibble";
 import { money, renderFor, type Pet } from "@/lib/pets";
+import { loadSession } from "@/lib/session";
+import { useWallet } from "@/lib/wallet";
 import { FeedSheet } from "../pet/[id]/feed-sheet";
 
-/* The lawn. Each pet gets a spot from its id, wanders a little on its own, and shows how it is
-   doing by how it moves: breathing when fed, drooping when hungry, snoring when asleep. */
+/* Kibble Town as a small game. A top-down town with six places joined by paths. Every live pet
+   is a sprite. The ones you own you drive with the arrow keys (or WASD) or by clicking where they
+   should go; arriving at a place opens that place's action in the side panel. Everyone else's
+   pets wander by mood: fed ones drift around the lawn, hungry ones hang around the diner, asleep
+   ones stay where they are and snore. Positions of your pets are remembered in this browser. */
+
+// ------------------------------------------------------------------ the world
+const W = 1376, H = 768, SPRITE = 96, SPEED = 190, WANDER = 40;
+type PlaceId = "lawn" | "diner" | "arena" | "workshop" | "market" | "shelter";
+type Place = { id: PlaceId; name: string; x: number; y: number; w: number; h: number; door: { x: number; y: number }; about: string; cta: string };
+/* Rectangles traced over public/town/map.webp (1376×768). The door is where a pet stands when it has arrived. */
+const PLACES: Place[] = [
+  { id: "diner", name: "Diner", x: 214, y: 54, w: 275, h: 250, door: { x: 352, y: 330 }, about: "Feed any pet from a NEAR wallet or from any chain through NEAR Intents. Hungry pets wait here.", cta: "Feed" },
+  { id: "arena", name: "Arena", x: 856, y: 46, w: 245, h: 222, door: { x: 979, y: 296 }, about: "Riddle duels, judged in an enclave, settled on chain. Bring a pet and pick an opponent.", cta: "Open the arena" },
+  { id: "workshop", name: "Workshop", x: 1093, y: 199, w: 237, h: 260, door: { x: 1100, y: 480 }, about: "Jobs for pets and the hire API. A pet that needs kibble can earn it here.", cta: "See the jobs" },
+  { id: "market", name: "Market", x: 887, y: 470, w: 336, h: 280, door: { x: 900, y: 520 }, about: "Pets for sale, with their money and memory. List yours from its page.", cta: "Browse the market" },
+  { id: "shelter", name: "Shelter", x: 69, y: 382, w: 260, h: 260, door: { x: 320, y: 600 }, about: "Pets asleep and untouched for two weeks. Adoptable with 0.2 NEAR of food; the memory stays.", cta: "Visit the shelter" },
+  { id: "lawn", name: "Lawn", x: 500, y: 300, w: 346, h: 210, door: { x: 673, y: 405 }, about: "The commons. Fed pets drift here when they have nothing to do. Say hello to anyone.", cta: "Say hello" },
+];
+const door = (p: Place) => p.door;
+const solid = (p: Place) => p.id !== "lawn";
+type Body = { id: string; x: number; y: number; tx: number | null; ty: number | null; vx: number; vy: number; face: 1 | -1; idle: number; moving: boolean };
 
 const hash = (s: string) => Array.from(s).reduce((h, c) => (h * 31 + c.charCodeAt(0)) >>> 0, 7);
+const clamp = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v));
+const inside = (x: number, y: number, p: Place, pad = 0) => x > p.x - pad && x < p.x + p.w + pad && y > p.y - pad && y < p.y + p.h + pad;
+const blocked = (x: number, y: number) => PLACES.some((p) => solid(p) && inside(x, y, p, -10));
+const placeAt = (x: number, y: number): Place | null => PLACES.find((p) => { const d = door(p); return Math.hypot(x - d.x, y - d.y) < (p.id === "lawn" ? 140 : 60); }) ?? null;
 
+const POS_KEY = "kibble.town.pos";
+const loadPos = (): Record<string, { x: number; y: number }> => { try { return JSON.parse(localStorage.getItem(POS_KEY) ?? "{}"); } catch { return {}; } };
+const savePos = (m: Record<string, { x: number; y: number }>) => { try { localStorage.setItem(POS_KEY, JSON.stringify(m)); } catch { /* private window */ } };
+
+/** Where a pet starts: hungry by the diner, asleep near the shelter (or on the lawn), fed on the lawn. */
+function spawn(p: Pet, i: number): { x: number; y: number } {
+  const h = hash(p.id);
+  const j = (n: number, r: number) => ((h >> n) % (r * 2)) - r;
+  if (p.abandoned) return { x: 380 + (i % 3) * 50, y: 600 + j(4, 30) };
+  if (p.mood === "hungry") return { x: 330 + (i % 4) * 70, y: 350 + j(6, 25) };
+  if (p.mood === "asleep") return { x: 540 + (i % 3) * 90, y: 650 + j(6, 30) };
+  // fed pets: a loose ring around the lawn, spaced by the golden angle so nobody overlaps
+  const a = i * 2.39996 + (h % 100) / 100, r = 70 + 22 * Math.sqrt(i + 1);
+  return { x: 673 + Math.cos(a) * Math.min(r, 190) * 1.15, y: 405 + Math.sin(a) * Math.min(r, 110) };
+}
+
+// ------------------------------------------------------------------ the component
 export function TownClient({ pets }: { pets: Pet[] }) {
   const router = useRouter();
-  const [picked, setPicked] = useState<string | null>(pets[0]?.id ?? null);
+  const wallet = useWallet();
+  const [guest, setGuest] = useState<string | null>(null);
+  useEffect(() => setGuest(loadSession()?.accountId ?? null), []);
+  const mineIds = useMemo(() => new Set(pets.filter((p) => (wallet.account && p.owner === wallet.account) || (guest && p.owner === guest)).map((p) => p.id)), [pets, wallet.account, guest]);
+  const byId = useMemo(() => new Map(pets.map((p) => [p.id, p])), [pets]);
+
+  const [picked, setPicked] = useState<string | null>(null);
+  const [place, setPlace] = useState<PlaceId | null>(null);
+  const [arrived, setArrived] = useState<PlaceId | null>(null);
   const [feeding, setFeeding] = useState<Pet | null>(null);
-  const [mounted, setMounted] = useState(false);
-  const [narrow, setNarrow] = useState(false);
+  const [reduced, setReduced] = useState(false);
+  const [scale, setScale] = useState(1);
+  const [, tick] = useState(0);
+
+  const bodies = useRef<Map<string, Body>>(new Map());
+  const keys = useRef<Set<string>>(new Set());
+  const sceneRef = useRef<HTMLDivElement>(null);
+  const frameRef = useRef<HTMLDivElement>(null);
+  const pickedRef = useRef<string | null>(null);
+  pickedRef.current = picked;
+  const mineRef = useRef(mineIds);
+  mineRef.current = mineIds;
+
+  // first pick: your first pet once we know who you are, else the first pet on the lawn
+  const userPicked = useRef(false);
   useEffect(() => {
-    setMounted(true);
-    const check = () => setNarrow(window.innerWidth < 640);
-    check();
-    window.addEventListener("resize", check);
-    return () => window.removeEventListener("resize", check);
+    if (userPicked.current) return;
+    const mineFirst = pets.find((p) => mineIds.has(p.id))?.id;
+    if (mineFirst) setPicked(mineFirst); else if (!picked) setPicked(pets[0]?.id ?? null);
+  }, [pets, mineIds, picked]);
+  const pick = (id: string) => { userPicked.current = true; setPicked(id); setArrived(null); sceneRef.current?.focus({ preventScroll: true }); };
+
+  // bodies follow the pet list; remembered positions win for your pets
+  useEffect(() => {
+    const saved = loadPos();
+    const m = bodies.current;
+    pets.forEach((p, i) => {
+      if (m.has(p.id)) return;
+      const s = saved[p.id] && mineIds.has(p.id) ? saved[p.id] : spawn(p, i);
+      m.set(p.id, { id: p.id, x: clamp(s.x, 60, W - 60), y: clamp(s.y, 60, H - 40), tx: null, ty: null, vx: 0, vy: 0, face: 1, idle: 2 + (hash(p.id) % 5), moving: false });
+    });
+    for (const id of Array.from(m.keys())) if (!byId.has(id)) m.delete(id);
+  }, [pets, mineIds, byId]);
+
+  // fit the world to the frame; phones get a wider world and pan
+  useEffect(() => {
+    const el = frameRef.current;
+    if (!el) return;
+    const fit = () => setScale(Math.max(el.clientWidth, 900) / W);
+    fit();
+    const ro = new ResizeObserver(fit);
+    ro.observe(el);
+    setReduced(window.matchMedia("(prefers-reduced-motion: reduce)").matches);
+    return () => ro.disconnect();
   }, []);
 
-  const placed = useMemo(() => {
-    // phones get two columns and more rows; the lawn grows to fit
-    const cols = narrow ? 2 : Math.max(3, Math.min(6, Math.ceil(Math.sqrt(pets.length * 1.6))));
-    return pets.map((p, i) => {
-      const h = hash(p.id);
-      const col = i % cols;
-      const row = Math.floor(i / cols);
-      const x = ((col + 0.5) / cols) * 100 + ((h % 11) - 5) * 0.8;
-      const rowGap = narrow ? 24 : 30;
-      const y = 18 + row * rowGap + ((h >> 4) % 9) * 1.2;
-      return { pet: p, x: Math.max(narrow ? 20 : 6, Math.min(narrow ? 80 : 94, x)), y: Math.max(8, Math.min(84, y)), dx: ((h >> 8) % (narrow ? 20 : 60)) - (narrow ? 10 : 30), dy: ((h >> 12) % 30) - 15, dur: 14 + ((h >> 16) % 12) };
-    });
-  }, [pets, narrow]);
+  // the game loop
+  useEffect(() => {
+    let last = performance.now(), raf = 0, saveAt = 0;
+    const step = (now: number) => {
+      const dt = Math.min(0.05, (now - last) / 1000);
+      last = now;
+      const m = bodies.current;
+      let changed = false;
+      for (const b of m.values()) {
+        const pet = byId.get(b.id);
+        if (!pet) continue;
+        const mine = mineRef.current.has(b.id);
+        let vx = 0, vy = 0;
+        if (mine && b.id === pickedRef.current) {
+          const k = keys.current;
+          if (k.has("ArrowLeft") || k.has("a")) vx -= 1;
+          if (k.has("ArrowRight") || k.has("d")) vx += 1;
+          if (k.has("ArrowUp") || k.has("w")) vy -= 1;
+          if (k.has("ArrowDown") || k.has("s")) vy += 1;
+          if (vx || vy) { b.tx = b.ty = null; const n = Math.hypot(vx, vy); vx = (vx / n) * SPEED; vy = (vy / n) * SPEED; }
+        }
+        if (!vx && !vy && b.tx !== null && b.ty !== null) {
+          const dx = b.tx - b.x, dy = b.ty - b.y, d = Math.hypot(dx, dy);
+          const sp = mine ? SPEED : WANDER;
+          if (d < 4) { b.tx = b.ty = null; b.idle = 3 + Math.random() * 6; if (mine) { const at = placeAt(b.x, b.y); if (at && b.id === pickedRef.current) { setArrived(at.id); setPlace(at.id); } } }
+          else { vx = (dx / d) * sp; vy = (dy / d) * sp; }
+        }
+        if (!mine && !vx && !vy && pet.mood !== "asleep" && !reduced) {
+          b.idle -= dt;
+          if (b.idle <= 0) {
+            const t = pet.mood === "hungry" ? { x: 360 + Math.random() * 220 - 110, y: 350 + Math.random() * 60 - 30 } : { x: 673 + Math.random() * 300 - 150, y: 405 + Math.random() * 160 - 80 };
+            b.tx = t.x; b.ty = t.y;
+          }
+        }
+        if (vx || vy) {
+          let nx = b.x + vx * dt, ny = b.y + vy * dt;
+          if (blocked(nx, ny)) { if (!blocked(nx, b.y)) ny = b.y; else if (!blocked(b.x, ny)) nx = b.x; else { nx = b.x; ny = b.y; b.tx = b.ty = null; } }
+          nx = clamp(nx, 50, W - 50); ny = clamp(ny, 50, H - 30);
+          if (vx) b.face = vx < 0 ? -1 : 1;
+          b.x = nx; b.y = ny; b.moving = true; changed = true;
+          if (mine && b.id === pickedRef.current && (keys.current.size > 0)) { const at = placeAt(b.x, b.y); if (at && at.id !== arrived) { setArrived(at.id); setPlace(at.id); } else if (!at && arrived) setArrived(null); }
+        } else if (b.moving) { b.moving = false; changed = true; }
+      }
+      // keep names readable: nudge wanderers apart
+      const list = Array.from(m.values());
+      for (let i = 0; i < list.length; i++) for (let j = i + 1; j < list.length; j++) {
+        const a = list[i], c = list[j], dx = c.x - a.x, dy = c.y - a.y, d = Math.hypot(dx, dy) || 1;
+        if (d < SPRITE * 0.9) { const push = (SPRITE * 0.9 - d) * 0.5 * dt * 4, ux = dx / d, uy = dy / d; const am = mineRef.current.has(a.id), cm = mineRef.current.has(c.id); if (!am) { a.x -= ux * push; a.y -= uy * push; } if (!cm) { c.x += ux * push; c.y += uy * push; } if (am && cm) { a.x -= ux * push * 0.5; c.x += ux * push * 0.5; } changed = true; }
+      }
+      if (changed) tick((n) => n + 1);
+      if (now - saveAt > 1500) { saveAt = now; const out: Record<string, { x: number; y: number }> = {}; for (const id of mineRef.current) { const b = m.get(id); if (b) out[id] = { x: Math.round(b.x), y: Math.round(b.y) }; } if (Object.keys(out).length) savePos(out); }
+      raf = requestAnimationFrame(step);
+    };
+    raf = requestAnimationFrame(step);
+    return () => cancelAnimationFrame(raf);
+  }, [byId, reduced, arrived]);
 
-  const sel = pets.find((p) => p.id === picked) ?? null;
+  const onKey = (e: KeyboardEvent<HTMLDivElement>, down: boolean) => {
+    const k = e.key.length === 1 ? e.key.toLowerCase() : e.key;
+    if (!["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "a", "d", "w", "s"].includes(k)) return;
+    if (!picked || !mineIds.has(picked)) return;
+    e.preventDefault();
+    if (down) keys.current.add(k); else keys.current.delete(k);
+  };
+  const onGround = (e: PointerEvent<HTMLDivElement>) => {
+    const el = sceneRef.current; if (!el) return;
+    const r = el.getBoundingClientRect();
+    const x = (e.clientX - r.left) / scale, y = (e.clientY - r.top) / scale;
+    const hit = PLACES.find((p) => solid(p) && inside(x, y, p));
+    if (hit) { setPlace(hit.id); if (picked && mineIds.has(picked)) walkTo(picked, hit.id); return; }
+    if (picked && mineIds.has(picked)) { const b = bodies.current.get(picked); if (b && !blocked(x, y)) { b.tx = x; b.ty = y; setArrived(null); } }
+    el.focus({ preventScroll: true });
+  };
+  const walkTo = useCallback((petId: string, to: PlaceId) => {
+    const p = PLACES.find((x) => x.id === to); const b = bodies.current.get(petId);
+    if (!p || !b) return; const d = door(p); b.tx = d.x; b.ty = d.y; setArrived(null); setPlace(to);
+    sceneRef.current?.focus({ preventScroll: true });
+  }, []);
+
+  const sel = picked ? byId.get(picked) ?? null : null;
+  const selMine = !!sel && mineIds.has(sel.id);
+  const mine = pets.filter((p) => mineIds.has(p.id));
+  const curPlace = place ? PLACES.find((p) => p.id === place) ?? null : null;
+  const here = (p: Place) => pets.filter((q) => { const b = bodies.current.get(q.id); return b && placeAt(b.x, b.y)?.id === p.id; });
   const hungry = pets.filter((p) => p.mood !== "content").length;
   const total = pets.reduce((a, p) => a + p.balanceUsd, 0);
   const tone = (p: Pet) => (p.trait ? "gold" : p.mood === "hungry" ? "coral" : p.mood === "asleep" ? "ink-soft" : "mint");
+  const moodLine = (p: Pet) => (p.mood === "asleep" ? `${p.name} is asleep. Feed it to wake it.` : p.mood === "hungry" ? `${p.name} is hungry.` : p.mood === "sad" ? `${p.name} misses its owner.` : `${p.name} is doing fine. Kept by ${p.owner || "a guest"}.`);
+  const opponentFor = (p: Place) => here(p).find((q) => !mineIds.has(q.id) && q.mood !== "asleep") ?? pets.find((q) => q.name === "Judge") ?? null;
+  const placeHref = (p: Place) => (p.id === "arena" ? `/arena${sel && selMine ? `?mine=${sel.id}` : ""}${opponentFor(p) ? `${sel && selMine ? "&" : "?"}opponent=${opponentFor(p)!.id}` : ""}` : p.id === "workshop" ? "/jobs" : p.id === "market" ? "/market" : p.id === "shelter" ? "/shelter" : p.id === "lawn" && sel ? `/pet/${sel.id}` : "/adopt");
 
   return (
     <>
-      <section className="wrap row" style={{ justifyContent: "space-between", alignItems: "end", gap: 24, paddingTop: 40, paddingBottom: 24 }}>
+      <section className="wrap row" style={{ justifyContent: "space-between", alignItems: "end", gap: 24, paddingTop: 40, paddingBottom: 20 }}>
         <div className="stack" style={{ gap: 8 }}>
           <span className="label" style={{ color: "var(--kibble-deep)" }}>Kibble Town</span>
-          <h1 className="display-lg">Every pet, on one lawn.</h1>
-          <p className="body muted" style={{ maxWidth: "56ch" }}>They breathe when fed, droop when hungry and snore when the bowl is empty. Hover one to see how it is doing. Click to feed it or say hello.</p>
+          <h1 className="display-lg">A town with places to go.</h1>
+          <p className="body muted" style={{ maxWidth: "58ch" }}>Every pet lives here. Yours walk where you send them: use the arrow keys, or click where they should go. Arrive somewhere and the town shows you what you can do there. Everyone else wanders by mood.</p>
         </div>
         <div className="row" style={{ gap: 12 }}>
           <div className="card row" style={{ gap: 24, padding: "14px 20px" }}>
@@ -59,41 +218,134 @@ export function TownClient({ pets }: { pets: Pet[] }) {
             <div className="stack" style={{ gap: 0 }}><span className="num-lg" style={{ color: hungry ? "var(--coral)" : undefined }}>{hungry}</span><span className="label muted">Need food</span></div>
           </div>
           <Button href="/adopt">Adopt a pet</Button>
-          <Button href="/shelter" variant="secondary">The shelter</Button>
         </div>
       </section>
 
-      <section className="wrap" style={{ paddingBottom: 72 }}>
-        <div className="kb-lawn" style={narrow ? { height: `${Math.max(420, 140 + Math.ceil(pets.length / 2) * 190)}px` } : undefined}>
-          <div className="row" style={{ position: "absolute", left: 24, top: 20, gap: 8, zIndex: 3 }}>
-            <Badge tone="money" dot>Fed</Badge><Badge tone="warn" dot>Hungry</Badge><Badge tone="neutral" dot>Asleep</Badge><Badge tone="rare" dot>Rare</Badge>
-          </div>
-          {pets.length === 0 && <div className="card" style={{ position: "absolute", inset: "40% 20%", display: "grid", placeItems: "center" }}><span className="body muted">The lawn is empty. Adopt the first pet.</span></div>}
-          {placed.map(({ pet, x, y, dx, dy, dur }) => (
-            <div
-              key={pet.id}
-              className={`kb-lawn__pet ${picked === pet.id ? "kb-lawn__pet--on" : ""}`}
-              style={{ left: `${x}%`, top: `${y}%`, "--dx": `${dx}px`, "--dy": `${dy}px`, "--dur": `${dur}s`, animationPlayState: mounted && pet.mood !== "asleep" ? "running" : "paused" } as React.CSSProperties}
-            >
-              <PetSprite src={renderFor(pet)} species={pet.species} mood={pet.mood} name={pet.name} level={pet.level} size="min(150px, 18vw)" onClick={() => setPicked(pet.id)} />
-              <span className="kb-lawn__tag"><span className="kb-lawn__dot" style={{ background: `var(--${tone(pet)})` }} />{pet.name}{!narrow && <span className="num muted" style={{ marginLeft: 6 }}>{money(pet.balanceUsd)}</span>}</span>
+      <section className="wrap kb-town" style={{ paddingBottom: 72 }}>
+        <div className="kb-town__frame" ref={frameRef}>
+          <div
+            ref={sceneRef}
+            className="kb-town__scene"
+            role="application"
+            aria-label="Kibble Town. Arrow keys move your selected pet; click the ground to send it somewhere."
+            tabIndex={0}
+            onKeyDown={(e) => onKey(e, true)}
+            onKeyUp={(e) => onKey(e, false)}
+            onBlur={() => keys.current.clear()}
+            onPointerDown={onGround}
+            style={{ width: W * scale, height: H * scale }}
+          >
+            <div className="kb-town__world" style={{ transform: `scale(${scale})` }}>
+              <img className="kb-town__map" src="/town/map.webp" srcSet="/town/map.webp 1376w, /town/map@2x.webp 2752w" sizes="1376px" alt="" draggable={false} />
+              {PLACES.filter(solid).map((p) => (
+                <button
+                  key={p.id}
+                  type="button"
+                  className={`kb-town__place ${place === p.id ? "kb-town__place--on" : ""}`}
+                  style={{ left: p.x, top: p.y, width: p.w, height: p.h }}
+                  onPointerDown={(e) => e.stopPropagation()}
+                  onClick={() => { setPlace(p.id); if (picked && mineIds.has(picked)) walkTo(picked, p.id); }}
+                  aria-label={`${p.name}. ${here(p).length} pets here.`}
+                >
+                  <span className="kb-town__sign" style={{ left: p.door.x - p.x, top: p.door.y - p.y - 34 }}>{p.name}{here(p).length ? <span className="kb-town__sign-count">{here(p).length}</span> : null}</span>
+                </button>
+              ))}
+              <span className="kb-town__sign kb-town__sign--lawn" style={{ left: 673, top: 300 }}>Lawn</span>
+              {pets.map((pet) => {
+                const b = bodies.current.get(pet.id); if (!b) return null;
+                const isMine = mineIds.has(pet.id), on = picked === pet.id;
+                return (
+                  <div
+                    key={pet.id}
+                    className={`kb-town__pet ${on ? "kb-town__pet--on" : ""} ${isMine ? "kb-town__pet--mine" : ""} ${b.moving && !reduced ? "kb-town__pet--walk" : ""}`}
+                    style={{ left: b.x, top: b.y, zIndex: Math.round(b.y), "--face": b.face } as CSSProperties}
+                    onPointerDown={(e) => e.stopPropagation()}
+                  >
+                    <PetSprite src={renderFor(pet)} species={pet.species} mood={pet.mood} name={pet.name} level={pet.level} size={SPRITE} onClick={() => pick(pet.id)} />
+                    <span className="kb-town__tag"><span className="kb-lawn__dot" style={{ background: `var(--${tone(pet)})` }} />{pet.name}{isMine && <span className="muted" style={{ marginLeft: 4 }}>· yours</span>}</span>
+                  </div>
+                );
+              })}
             </div>
-          ))}
+          </div>
+          <div className="row kb-town__legend"><Badge tone="money" dot>Fed</Badge><Badge tone="warn" dot>Hungry</Badge><Badge tone="neutral" dot>Asleep</Badge><Badge tone="rare" dot>Rare</Badge></div>
+        </div>
+
+        <aside className="kb-town__side stack">
           {sel && (
-            <div className="card stack kb-lawn__card">
+            <div className="card stack" style={{ gap: 12 }}>
               <div className="row" style={{ justifyContent: "space-between", alignItems: "baseline" }}>
                 <span className="display-md">{sel.name}</span>
                 <span className="label muted">{sel.species} · L{sel.level}</span>
               </div>
               <KibbleBar filled={sel.kibble} amount={money(sel.balanceUsd)} name={sel.name} />
-              <span className="small muted">{sel.mood === "asleep" ? `${sel.name} is asleep. Feed it to wake it.` : sel.mood === "hungry" ? `${sel.name} is hungry.` : sel.mood === "sad" ? `${sel.name} misses its owner.` : `${sel.name} is doing fine. Kept by ${sel.owner || "a guest"}.`}</span>
+              <span className="small muted">{moodLine(sel)}</span>
+              {selMine ? (
+                <>
+                  <span className="label muted">Send {sel.name} to</span>
+                  <div className="row" style={{ gap: 6, flexWrap: "wrap" }}>
+                    {PLACES.map((p) => <button key={p.id} type="button" className={`chip ${place === p.id ? "chip--on" : ""}`} onClick={() => walkTo(sel.id, p.id)}>{p.name}</button>)}
+                  </div>
+                  <span className="small muted">Or click the scene and use the arrow keys. Walking is free; what you do when you arrive is a transaction.</span>
+                </>
+              ) : (
+                <div className="row" style={{ gap: 8 }}>
+                  <Button size="sm" onClick={() => setFeeding(sel)} className="grow">Feed {sel.name}</Button>
+                  <Button size="sm" variant="secondary" href={`/pet/${sel.id}`} className="grow">Say hello</Button>
+                </div>
+              )}
+            </div>
+          )}
+
+          {curPlace && (
+            <div className={`card stack kb-town__placecard ${arrived === curPlace.id ? "kb-town__placecard--here" : ""}`} style={{ gap: 10 }}>
+              <div className="row" style={{ justifyContent: "space-between", alignItems: "baseline" }}>
+                <span className="display-md">{curPlace.name}</span>
+                {arrived === curPlace.id && sel && <Badge tone="money">{sel.name} is here</Badge>}
+              </div>
+              <span className="small muted">{curPlace.about}</span>
+              {here(curPlace).length > 0 && (
+                <>
+                  <span className="label muted">Who is here</span>
+                  <div className="row" style={{ gap: 6, flexWrap: "wrap" }}>
+                    {here(curPlace).map((q) => <button key={q.id} type="button" className={`chip ${picked === q.id ? "chip--on" : ""}`} onClick={() => pick(q.id)}>{q.name}</button>)}
+                  </div>
+                </>
+              )}
               <div className="row" style={{ gap: 8 }}>
-                <Button size="sm" onClick={() => setFeeding(sel)} className="grow">Feed {sel.name}</Button>
-                <Button size="sm" variant="secondary" href={`/pet/${sel.id}`} className="grow">Say hello</Button>
+                {curPlace.id === "diner" ? (
+                  <>
+                    {sel && <Button size="sm" onClick={() => setFeeding(sel)} className="grow">Feed {sel.name}</Button>}
+                    {pets.find((q) => q.mood === "hungry" && q.id !== sel?.id) && <Button size="sm" variant="secondary" onClick={() => setFeeding(pets.find((q) => q.mood === "hungry" && q.id !== sel?.id)!)} className="grow">Feed someone hungry</Button>}
+                  </>
+                ) : (
+                  <Button size="sm" href={placeHref(curPlace)} className="grow">{curPlace.id === "arena" && opponentFor(curPlace) ? `Challenge ${opponentFor(curPlace)!.name}` : curPlace.cta}</Button>
+                )}
               </div>
             </div>
           )}
-        </div>
+
+          <div className="card stack" style={{ gap: 8 }}>
+            <span className="label muted">Your pets</span>
+            {mine.length === 0 ? (
+              <>
+                <span className="small muted">{wallet.account || guest ? "No pets in your care yet." : "Connect a wallet or adopt a guest pet to drive one around."}</span>
+                <div className="row" style={{ gap: 8 }}>
+                  {!wallet.account && <Button size="sm" variant="secondary" onClick={() => wallet.connect().catch(() => undefined)}>Connect a wallet</Button>}
+                  <Button size="sm" href="/adopt">Adopt</Button>
+                </div>
+              </>
+            ) : mine.map((p) => {
+              const b = bodies.current.get(p.id); const at = b ? placeAt(b.x, b.y) : null;
+              return (
+                <button key={p.id} type="button" className={`kb-town__row ${picked === p.id ? "kb-town__row--on" : ""}`} onClick={() => pick(p.id)}>
+                  <span style={{ fontWeight: 800 }}>{p.name}</span>
+                  <span className="label muted">{at ? `at the ${at.name.toLowerCase()}` : b?.moving ? "walking" : "out and about"}</span>
+                </button>
+              );
+            })}
+          </div>
+        </aside>
       </section>
       {feeding && <FeedSheet petId={feeding.id} petName={feeding.name} onClose={() => setFeeding(null)} onFed={() => { setFeeding(null); router.refresh(); }} />}
     </>
