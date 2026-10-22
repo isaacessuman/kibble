@@ -1,13 +1,36 @@
 import "server-only";
 import OpenAI from "openai";
 import personalities from "@content/personalities.json";
-import { PETS, brainForPets, forget, getPetView, near, yoctoToUsd, type PetView } from "./near";
+import { PETS, brainForPets, cached, forget, getPetView, near, yoctoToUsd, type PetView } from "./near";
 import { FOLD_AT, FOLD_COUNT, addEvent, ago, appendMessages, loadMemory, memoryRootOf, saveMemory, syncEvents, type PetMemory } from "./store";
+import { fetchSignature, sha256hex, verifyReply } from "./verify";
 
-/* The brain: builds the pet's prompt, thinks inside NEAR AI Cloud's TEE, verifies the reply
-   was signed there, and charges the pet on-chain with the restricted brain key. */
+/* The brain: builds the pet's prompt from the words held on chain, thinks inside NEAR AI
+   Cloud's TEE, checks the reply was signed there, and charges the pet on-chain with the
+   restricted brain key, committing the hash of the diary and of the prompt it used. */
 
 const BASE_URL = process.env.NEAR_AI_BASE_URL ?? "https://cloud-api.near.ai/v1";
+
+/** The prompt blocks as the pets contract holds them (keys: shared, mood:<mood>, <personality id>).
+    Cached for five minutes; empty when the contract has none yet, in which case the file is used. */
+export async function chainPrompts(): Promise<Record<string, string>> {
+  return cached("prompts", 5 * 60 * 1000, async () => {
+    try {
+      const rows = (await near().view(PETS, "prompts", {})) as Array<[string, string]>;
+      return Object.fromEntries(rows);
+    } catch {
+      return {};
+    }
+  });
+}
+
+/** The same blocks built from content/personalities.json: what `set_prompts` is given, and the fallback. */
+export function filePrompts(): Record<string, string> {
+  const out: Record<string, string> = { shared: personalities.shared_rules.join("\n") };
+  for (const [k, v] of Object.entries(personalities.mood_blocks as Record<string, string>)) out[`mood:${k}`] = v;
+  for (const p of personalities.personalities) out[p.id] = `Personality: ${p.name}. ${p.prompt}\nVoice: ${p.voice.join(" ")}`;
+  return out;
+}
 
 /** Private TEE models only, by level. See RESEARCH.md §3. */
 export function modelFor(level: number) {
@@ -27,8 +50,9 @@ function ai() {
   return client;
 }
 
-export function systemPrompt(pet: PetView, memory: PetMemory, waking: boolean) {
-  const p = personalities.personalities.find((x) => x.id === pet.personality_id) ?? personalities.personalities[0];
+export function systemPrompt(pet: PetView, memory: PetMemory, waking: boolean, blocks: Record<string, string> = filePrompts()) {
+  const file = filePrompts();
+  const block = (k: string) => blocks[k] ?? file[k] ?? "";
   const vars: Record<string, string> = {
     name: pet.name,
     species: pet.species,
@@ -44,12 +68,13 @@ export function systemPrompt(pet: PetView, memory: PetMemory, waking: boolean) {
   const diary = memory.events.slice(-8).map((e) => `- ${ago(e.at)}: ${e.text}`).join("\n");
   vars.memory = memory.summary || "nothing yet, you are new";
   const fill = (s: string) => s.replace(/\{(\w+)\}/g, (_, k) => vars[k] ?? `{${k}}`);
-  const shared = personalities.shared_rules.map(fill).join("\n");
+  const shared = fill(block("shared"));
   const moodKey = waking ? "wake" : pet.mood === "content" ? "fed" : pet.mood;
-  const moodBlock = (personalities.mood_blocks as Record<string, string>)[moodKey] ?? "";
+  const moodBlock = block(`mood:${moodKey}`);
   const lately = diary ? `\nWhat happened to you lately (newest last). You may bring these up when they fit, briefly and in your own words:\n${diary}` : "";
   const tricks = memory.tricks.length ? `\nTricks your owner taught you. When asked to do one by name, perform it exactly, in character:\n${memory.tricks.map((t) => `- ${t.name}: ${t.phrase}`).join("\n")}` : "";
-  return `${shared}${lately}${tricks}\n\nPersonality: ${p.name}. ${p.prompt}\nVoice: ${p.voice.join(" ")}\n${moodBlock}`;
+  const personality = block(pet.personality_id) || block("sleepy");
+  return `${shared}${lately}${tricks}\n\n${personality}\n${moodBlock}`;
 }
 
 export type ThoughtResult = {
@@ -58,9 +83,32 @@ export type ThoughtResult = {
   model: string;
   cost: string;
   pet: PetView;
-  signature?: { signing_address?: string; signature?: string; kind?: string };
+  signature?: { signing_address?: string; signature?: string; kind?: string; text?: string; verified?: boolean; reason?: string };
   tokens: { prompt: number; completion: number };
+  /** sha256 of the system prompt the enclave was given, committed on chain with the charge */
+  promptRoot: string;
+  /** where the words came from: the contract, or the file while the contract has none */
+  promptSource: "chain" | "file";
 };
+
+/** One chat completion by hand, keeping the exact bytes sent and received so the enclave's
+    signature over them can be checked. `x-no-aliasing` keeps the model id as signed. */
+async function completeRaw(body: Record<string, unknown>) {
+  const apiKey = process.env.NEAR_AI_API_KEY;
+  if (!apiKey) throw new Error("NEAR_AI_API_KEY is not set in .env");
+  const requestBytes = Buffer.from(JSON.stringify(body), "utf8");
+  const r = await fetch(`${BASE_URL}/chat/completions`, {
+    method: "POST",
+    headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json", Accept: "application/json", "Accept-Encoding": "identity", "x-no-aliasing": "true" },
+    body: requestBytes,
+    signal: AbortSignal.timeout(60_000),
+  });
+  const responseBytes = new Uint8Array(await r.arrayBuffer());
+  const text = Buffer.from(responseBytes).toString("utf8");
+  if (!r.ok) throw new Error(`The enclave did not answer (${r.status}): ${text.slice(0, 200)}`);
+  const completion = JSON.parse(text) as { id: string; choices: Array<{ message?: { content?: string } }>; usage?: { prompt_tokens?: number; completion_tokens?: number } };
+  return { completion, requestBytes, responseBytes };
+}
 
 /** `payer`: which pet is charged for this thought (defaults to the thinker). Visits charge the visitor. */
 export async function think(petId: string, text: string, payer: string = petId): Promise<ThoughtResult> {
@@ -72,21 +120,25 @@ export async function think(petId: string, text: string, payer: string = petId):
   const memory = await syncEvents(petId, pet, token?.owner_id ?? "");
   const waking = memory.messages.length > 0 && memory.messages[memory.messages.length - 1].content.startsWith("[asleep]");
   const model = modelFor(pet.level);
+  const onChain = await chainPrompts();
+  const promptSource: ThoughtResult["promptSource"] = Object.keys(onChain).length ? "chain" : "file";
+  const system = systemPrompt(pet, memory, waking, onChain);
+  const promptRoot = sha256hex(system);
   const messages = [
-    { role: "system" as const, content: systemPrompt(pet, memory, waking) },
+    { role: "system" as const, content: system },
     ...memory.messages.slice(-12).map((m) => ({ role: m.role, content: m.content })),
     { role: "user" as const, content: text },
   ];
 
   // hunger shows in how much a pet can say: a hungry pet is brief, a neglected one subdued
   const maxTokens = pet.mood === "hungry" ? 90 : pet.mood === "sad" ? 110 : 160;
-  const completion = await ai().chat.completions.create({
+  const { completion, requestBytes, responseBytes } = await completeRaw({
     model,
     messages,
     max_tokens: maxTokens,
     temperature: 0.9,
     // NEAR AI Cloud extension: skip the thinking phase for a quick in-character reply
-    ...({ chat_template_kwargs: { enable_thinking: false } } as object),
+    chat_template_kwargs: { enable_thinking: false },
   });
   const reply = completion.choices[0]?.message?.content?.trim() || "...";
   const chatId = completion.id;
@@ -95,16 +147,24 @@ export async function think(petId: string, text: string, payer: string = petId):
   const tokens = { prompt: completion.usage?.prompt_tokens ?? 0, completion: completion.usage?.completion_tokens ?? 0 };
   const updated = await appendMessages(petId, [
     { role: "user", content: text, at: Date.now() },
-    { role: "assistant", content: reply, at: Date.now(), cost: THOUGHT_COST_YOCTO.toString(), chatId, model, tokens },
+    { role: "assistant", content: reply, at: Date.now(), cost: THOUGHT_COST_YOCTO.toString(), chatId, model, tokens, promptRoot },
   ]);
   const memoryRoot = memoryRootOf(updated);
   const outcome = await brainForPets().call<{ status?: { SuccessValue?: string } }>(
     PETS,
     "charge_inference",
     // when another pet pays, its own memory root is left as it is (its next thought recommits it)
-    payer === petId ? { pet_id: petId, cost: THOUGHT_COST_YOCTO.toString(), memory_root: memoryRoot } : { pet_id: payer, cost: THOUGHT_COST_YOCTO.toString(), memory_root: null },
+    payer === petId
+      ? { pet_id: petId, cost: THOUGHT_COST_YOCTO.toString(), memory_root: memoryRoot, prompt_root: promptRoot }
+      : { pet_id: payer, cost: THOUGHT_COST_YOCTO.toString(), memory_root: null, prompt_root: null },
     { gas: "30 Tgas" },
   );
+  // the prover shows the exact words of the last thought beside the hash the chain holds
+  if (payer === petId) {
+    const m = await loadMemory(petId);
+    m.lastPrompt = { system, root: promptRoot, memoryRoot, chatId, at: Date.now(), source: promptSource };
+    await saveMemory(petId, m);
+  }
   forget(`pet:${petId}`);
   forget(`pet:${payer}`);
   // The contract returns the updated PetView; it is base64 JSON in the outcome.
@@ -112,23 +172,23 @@ export async function think(petId: string, text: string, payer: string = petId):
   const chargedView: PetView = encoded ? (JSON.parse(Buffer.from(encoded, "base64").toString("utf8")) as PetView) : (await getPetView(petId)) ?? pet;
   const charged = payer === petId ? chargedView : ((await getPetView(petId)) ?? pet);
 
-  // The TEE signs every reply; fetch the signature so the UI can show the receipt.
+  // The TEE signs every reply: fetch the signature, check it against the bytes we exchanged
+  // and the model's attestation, and keep the verdict with the reply.
   let signature: ThoughtResult["signature"];
   try {
-    const r = await fetch(`${BASE_URL}/signature/${chatId}?model=${encodeURIComponent(model)}&signing_algo=ecdsa`, {
-      headers: { Authorization: `Bearer ${process.env.NEAR_AI_API_KEY}` },
-      signal: AbortSignal.timeout(8_000),
-    });
-    if (r.ok) {
-      const j = (await r.json()) as Record<string, string>;
-      signature = { signing_address: j.signing_address, signature: j.signature, kind: j.signature_kind };
-      // keep the receipt with the reply so the page can show proof for past replies too
-      const m = await loadMemory(petId);
-      const last = m.messages[m.messages.length - 1];
-      if (last?.chatId === chatId) {
-        Object.assign(last, signature);
-        await saveMemory(petId, m);
-      }
+    const sig = await fetchSignature(chatId, model);
+    if (sig) {
+      const verdict = await verifyReply({ model, requestBytes, responseBytes, sig });
+      signature = { signing_address: sig.signing_address, signature: sig.signature, kind: sig.signature_kind, text: sig.text, verified: verdict.verified, reason: verdict.reason };
+    } else {
+      signature = { verified: false, reason: "no signature yet" };
+    }
+    // keep the receipt with the reply so the page can show proof for past replies too
+    const m = await loadMemory(petId);
+    const last = m.messages[m.messages.length - 1];
+    if (last?.chatId === chatId) {
+      Object.assign(last, signature);
+      await saveMemory(petId, m);
     }
   } catch {
     /* the receipt is optional; the charge already happened */
@@ -145,6 +205,8 @@ export async function think(petId: string, text: string, payer: string = petId):
     pet: charged,
     signature,
     tokens,
+    promptRoot,
+    promptSource,
   };
 }
 

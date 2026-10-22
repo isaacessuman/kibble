@@ -28,7 +28,15 @@ export type Pet = {
   fedBy: number;
   owner: string;
   memory: string;
+  /** what it wears and what it owns: beanie, scarf, bow, specs */
+  outfit?: string[];
+  wardrobe?: string[];
 };
+
+/** The one worn item a render shows: the head first, then the face, then the neck. */
+export const shownItem = (outfit: string[] | undefined) => ["beanie", "specs", "scarf", "bow"].find((i) => outfit?.includes(i)) ?? null;
+export const ITEM_NAMES: Record<string, string> = { beanie: "Beanie", scarf: "Scarf", bow: "Bow", specs: "Specs" };
+export const ITEM_SLOTS: Record<string, string> = { beanie: "head", scarf: "neck", bow: "neck", specs: "face" };
 
 /** The NEAR price in dollars. The server fetches it and writes it on the <html> tag; the client reads it there. */
 export function nearUsd(): number {
@@ -53,9 +61,11 @@ export function moodFor(kibble: number, daysUnvisited = 0): Mood {
   return "content";
 }
 
-/** Which render to show: the trait render when content, else the mood render. */
-export function renderFor(pet: Pick<Pet, "species" | "mood" | "trait">) {
-  const slug = pet.mood === "content" ? pet.trait ?? "fed" : pet.mood;
+/** Which render to show: the dressed render when content and wearing something, else the
+    trait render when content, else the mood render. */
+export function renderFor(pet: Pick<Pet, "species" | "mood" | "trait"> & { outfit?: string[] }) {
+  const item = pet.mood === "content" ? shownItem(pet.outfit) : null;
+  const slug = item ? `fed-${item}` : pet.mood === "content" ? pet.trait ?? "fed" : pet.mood;
   return `/pets/${pet.species}-${slug}.webp`;
 }
 

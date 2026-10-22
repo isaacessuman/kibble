@@ -66,6 +66,11 @@ export type PetView = {
   duel_losses: number;
   memory_root: string | null;
   daily_spent: string;
+  /** sha256 of the system prompt of the last charged thought (v6 contracts) */
+  prompt_root?: string | null;
+  /** what the pet wears and owns, as item slugs (v6 contracts) */
+  outfit?: string[];
+  wardrobe?: string[];
 };
 
 /* Short caches: a page can ask for the same pet several times in one render, and serverless

@@ -6,6 +6,8 @@ import { FeedSheet } from "./feed-sheet";
 import { Play } from "./play";
 import { LinkWallet } from "./link-wallet";
 import { FirstDay } from "./first-day";
+import { Wardrobe } from "./wardrobe";
+import { MicButton, SpeakerToggle, useSpeech } from "./voice";
 import { loadSession } from "@/lib/session";
 import { Badge, Button, ChatBubble, KibbleBar, PetSprite, Strip } from "@/components/kibble";
 import { dailyCapNear, kibbleFor, money, moodFor, personalityFor, renderFor, tierFor, yoctoToUsdClient, type Pet } from "@/lib/pets";
@@ -19,17 +21,20 @@ const COST_USD = 0.004;
 
 /** The pet home: device on the left, chat on the right. Every reply is a real thought in a
  *  NEAR AI Cloud enclave, charged to the pet on chain. */
-type Receipt = { model: string; chatId: string; signing_address?: string; signature?: string; kind?: string; tokens: { prompt: number; completion: number } };
+type Receipt = { model: string; chatId: string; signing_address?: string; signature?: string; kind?: string; text?: string; verified?: boolean; reason?: string; tokens: { prompt: number; completion: number } };
 
 export function PetHome({ pet: initial, history = [], lastReceipt = null, others = [] }: { pet: Pet; live?: boolean; history?: Msg[]; lastReceipt?: Receipt | null; others?: Pet[] }) {
   const persona = personalityFor(initial.personality);
+  const [outfit, setOutfit] = useState<string[]>(initial.outfit ?? []);
+  const speech = useSpeech(initial.species);
   const [balance, setBalance] = useState(initial.balanceUsd);
   const [level, setLevel] = useState(initial.level);
   const [xp, setXp] = useState({ xp: initial.xp, next: initial.xpToNext });
   const [levelUp, setLevelUp] = useState<number | null>(null);
   /** Take the pet's fresh on-chain view after anything that may change it. */
-  const absorb = (v: { balance: string; level: number; xp: number; xp_to_next: number }) => {
+  const absorb = (v: { balance: string; level: number; xp: number; xp_to_next: number; outfit?: string[] }) => {
     setBalance(yoctoToUsdClient(v.balance));
+    if (Array.isArray(v.outfit)) setOutfit(v.outfit);
     setXp({ xp: v.xp, next: v.xp_to_next });
     if (v.level > level) {
       setLevel(v.level);
@@ -132,6 +137,7 @@ export function PetHome({ pet: initial, history = [], lastReceipt = null, others
       if (!r.ok) throw new Error(d.error ?? "Something went wrong");
       if (typeof d.messagesLeft === "number" && d.messagesLeft >= 0) setAccess((a) => (a ? { ...a, left: d.messagesLeft } : a));
       setMsgs((m) => [...m, { from: "pet", text: d.reply, cost: `-$${COST_USD.toFixed(3)}` }]);
+      speech.speak(d.reply);
       absorb(d.pet);
       setReceipt({ model: d.model, chatId: d.chatId, tokens: d.tokens, ...(d.signature ?? {}) });
     } catch (e) {
@@ -156,7 +162,7 @@ export function PetHome({ pet: initial, history = [], lastReceipt = null, others
               {pet.trait && <Badge tone="rare">{pet.trait}</Badge>}
             </div>
             <div style={{ position: "relative", width: "100%", display: "grid", justifyItems: "center" }}>
-              <PetSprite src={renderFor(pet)} species={pet.species} mood={mood} name={pet.name} level={level} size="min(380px, 100%)" onClick={() => {}} />
+              <PetSprite src={renderFor({ ...pet, outfit })} species={pet.species} mood={mood} name={pet.name} level={level} size="min(380px, 100%)" onClick={() => {}} />
               {levelUp && (
                 <div className="kb-levelup" aria-live="polite">
                   {Array.from({ length: 18 }).map((_, i) => (
@@ -191,6 +197,7 @@ export function PetHome({ pet: initial, history = [], lastReceipt = null, others
             </div>
             <span className="small muted">Share {pet.name}&apos;s link and anyone can feed it from any chain.</span>
             {access?.kind === "owner" && <FirstDay pet={pet} talked={msgs.some((m) => m.from === "pet")} onFeed={() => setFeeding(true)} />}
+            {access?.kind === "owner" && <Wardrobe pet={{ ...pet, outfit }} token={access.token} onDressed={(v) => { absorb(v); router.refresh(); }} />}
             {guestOwns && access?.kind === "owner" && <LinkWallet petId={initial.id} petName={initial.name} />}
             {access?.kind === "owner" && (
               <div className="row small" style={{ gap: 10, justifyContent: "center", flexWrap: "wrap" }}>
@@ -204,10 +211,10 @@ export function PetHome({ pet: initial, history = [], lastReceipt = null, others
           </div>
           <div className="stack" style={{ gap: 8, background: "var(--lilac-soft)", borderRadius: "var(--radius-md)", padding: "16px 20px" }}>
             <div className="row" style={{ justifyContent: "space-between" }}>
-              <Badge tone="private" dot>Verified private</Badge>
-              <a className="small" href="#attestation">Details</a>
+              <Badge tone="private" dot>{receipt?.verified ? "Verified private" : "Private"}</Badge>
+              <a className="small" href={`/prove?pet=${pet.id}`}>Prove it</a>
             </div>
-            <span className="small muted">Every reply is computed inside a sealed enclave and comes back signed by it.</span>
+            <span className="small muted">{receipt?.verified ? "The last reply's signature was checked against the enclave's attested key." : "Every reply is computed inside a sealed enclave and comes back signed by it."}</span>
           </div>
         </div>
 
@@ -265,7 +272,7 @@ export function PetHome({ pet: initial, history = [], lastReceipt = null, others
             {receipt && (
               <div className="small" style={{ background: "var(--lilac-soft)", borderRadius: "var(--radius-md)", padding: "10px 14px" }}>
                 <div className="row" style={{ justifyContent: "space-between", gap: 12 }}>
-                  <span><Badge tone="private" dot>Private</Badge> <span className="muted" style={{ marginLeft: 8 }}>Thought inside a sealed enclave and signed by it.</span></span>
+                  <span><Badge tone="private" dot>{receipt.verified ? "Verified" : "Private"}</Badge> <span className="muted" style={{ marginLeft: 8 }}>{receipt.verified ? "Signed by the enclave; the signature checked against its attested key." : receipt.reason ? `Thought inside a sealed enclave. Signature ${receipt.reason}.` : "Thought inside a sealed enclave and signed by it."}</span></span>
                   <button type="button" className="small" style={{ background: "none", border: 0, cursor: "pointer", textDecoration: "underline", color: "var(--ink)" }} onClick={() => setShowProof((v) => !v)}>{showProof ? "Hide proof" : "Show proof"}</button>
                 </div>
                 {showProof && (
@@ -274,6 +281,8 @@ export function PetHome({ pet: initial, history = [], lastReceipt = null, others
                     <span className="muted">Signed by</span><span className="num">{receipt.kind === "provider_tee" ? "the model's enclave" : receipt.kind ?? "pending"} · {receipt.signing_address?.slice(0, 10)}…</span>
                     <span className="muted">Tokens</span><span className="num">{receipt.tokens.prompt} in · {receipt.tokens.completion} out</span>
                     <span className="muted">Receipt</span><span className="num">{receipt.chatId.slice(0, 16)}…</span>
+                    {receipt.text && <><span className="muted">Signed text</span><span className="num" style={{ wordBreak: "break-all" }}>{receipt.text.slice(0, 56)}…</span></>}
+                    <span className="muted">Checked</span><span className="num">{receipt.verified ? "recovers to the attested address" : receipt.reason ?? "not yet"} · <a href={`/prove?pet=${pet.id}`}>prover</a></span>
                   </div>
                 )}
               </div>
@@ -282,8 +291,15 @@ export function PetHome({ pet: initial, history = [], lastReceipt = null, others
           <form className="row" style={{ padding: "16px 24px", borderTop: "1px solid var(--cream-200)" }} onSubmit={(e) => { e.preventDefault(); send(); }}>
             <label htmlFor="say" style={{ position: "absolute", left: -9999 }}>Message {pet.name}</label>
             <input className="input" id="say" placeholder={mood === "asleep" ? `${pet.name} is asleep` : access ? `Say something to ${pet.name}` : `Sign in or pay to talk to ${pet.name}`} value={draft} onChange={(e) => setDraft(e.target.value)} disabled={mood === "asleep" || !access} style={{ flex: 1, minWidth: 0 }} />
+            <MicButton petId={pet.id} token={access?.token} disabled={mood === "asleep" || busy || !access} onText={(t) => send(t)} onError={setError} />
             <Button type="submit" disabled={mood === "asleep" || busy || !access}>{busy ? "Thinking" : "Send"}</Button>
           </form>
+          {speech.supported && access && (
+            <div className="row small muted" style={{ padding: "0 24px 14px", gap: 12, justifyContent: "space-between", flexWrap: "wrap" }}>
+              <span>Hold the mic to talk: your voice goes to Whisper inside the same enclave.</span>
+              <SpeakerToggle on={speech.on} toggle={speech.toggle} name={pet.name} />
+            </div>
+          )}
         </div>
       </div>
     <div style={{ gridColumn: "1 / -1" }}>

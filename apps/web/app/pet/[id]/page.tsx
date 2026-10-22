@@ -1,5 +1,5 @@
 import { notFound } from "next/navigation";
-import { Badge, Nav, StatTile } from "@/components/kibble";
+import { Badge, Button, Nav, StatTile } from "@/components/kibble";
 import { money } from "@/lib/pets";
 import { livePet, livePets } from "@/lib/live";
 import { PetHome } from "./pet-home";
@@ -25,7 +25,7 @@ export default async function PetPage({ params }: { params: Promise<{ id: string
   const others = all.filter((p) => p.id !== pet.id);
   const lastReply = memory?.messages.slice().reverse().find((m) => m.role === "assistant" && m.chatId);
   const lastReceipt = lastReply?.chatId
-    ? { model: lastReply.model ?? "Qwen/Qwen3.8-27B", chatId: lastReply.chatId, signing_address: lastReply.signing_address, signature: lastReply.signature, kind: lastReply.kind, tokens: lastReply.tokens ?? { prompt: 0, completion: 0 } }
+    ? { model: lastReply.model ?? "Qwen/Qwen3.8-27B", chatId: lastReply.chatId, signing_address: lastReply.signing_address, signature: lastReply.signature, kind: lastReply.kind, text: lastReply.text, verified: lastReply.verified, reason: lastReply.reason, tokens: lastReply.tokens ?? { prompt: 0, completion: 0 } }
     : null;
   const history = memory.messages
         .slice(-12)
@@ -55,7 +55,8 @@ export default async function PetPage({ params }: { params: Promise<{ id: string
           <div className="stack">
             <span className="label" style={{ color: "var(--lilac)" }}>Attestation for the last reply</span>
             <h2 className="display-md">Proof the thought was private.</h2>
-            <p className="body muted">The model ran inside Intel TDX with NVIDIA confidential GPUs on NEAR AI Cloud. The response was signed by a key that never leaves the enclave; the signature and the enclave&apos;s address are shown under every reply. Checking each signature against the attested key is the next thing we build.</p>
+            <p className="body muted">The model ran inside Intel TDX with NVIDIA confidential GPUs on NEAR AI Cloud. The response was signed by a key that never leaves the enclave. The app hashes the exact bytes it sent and received, recovers the signer from the signature, and checks that address is in the model&apos;s attestation report before it says &quot;verified&quot;. The words the pet thinks with live on the contract, and the hash of the whole prompt is committed with every thought.</p>
+            <div className="row"><Button href={`/prove?pet=${pet.id}`} variant="secondary" size="sm">Check every link for {pet.name}</Button></div>
           </div>
           <div className="small" style={{ display: "grid", gridTemplateColumns: "auto 1fr", gap: "10px 20px", alignContent: "start" }}>
             <span className="muted">Model</span><span className="num">Qwen/Qwen3.8-27B</span>

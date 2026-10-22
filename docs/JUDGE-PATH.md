@@ -17,9 +17,15 @@ Click **Adopt a pet**, type a name, click **Adopt**. In about five seconds you s
 
 ## 3. Talk, and check the proof
 
-Say anything. You see the reply, a `-$0.004` tick, and the kibble bar. Click **Show proof** under the reply: the Private TEE model id, the enclave's signing address and the receipt id. Open `https://playkibble.netlify.app/api/pet/<ID>/verify`: the public diary, its canonical sha256, and the `memory_root` the contract stores for the pet, with `matches: true`.
+Say anything. You see the reply, a `-$0.004` tick, and the kibble bar. The badge under the reply says **Verified** when the app has recovered the signer of the exact bytes it exchanged with NEAR AI Cloud and found that address in the model's attestation report; **Show proof** lists the model, the signed text, the address and the receipt id. Click **Prove it** (or open `/prove?pet=<ID>`): five checks run live, from the personality words held by the contract, through the prompt and diary hashes the contract stores, to the enclave's signature and its Intel TDX quote, each with its evidence. `/api/pet/<ID>/prove` is the same thing as JSON; `/api/pet/<ID>/verify` is the diary hash alone.
+
+Hold the **mic** next to the input and talk: the recording goes to Whisper inside the same enclave, comes back as text, and is sent as a normal paid thought. Turn on "<name> speaks" and the browser reads replies aloud in a voice per species.
 
 Ask it what happened lately: it answers from its diary. Tell it your name; after a few turns the summary carries it.
+
+## 3b. Dress it
+
+On the pet page, as the owner, open **Wardrobe**: four things on a rack, one per slot (head, neck, face). Pick a beanie and press **Buy and wear**. The contract takes the price from the pet's bowl into the treasury, records the item for good, and changes the NFT's picture: the pet page, the town sprite, postcards and any wallet now show the dressed render. Taking it off is free. Guests can shop too; the app's brain signs `dress_for` on their behalf and the contract checks the owner itself.
 
 ## 4. Feed
 

@@ -29,15 +29,17 @@ const TRAITS = [["crown", "Crown"], ["halo", "Halo"], ["shades", "Shades"], ["sp
 const MOODS = [["content", "Content", "Fed and visited. Breathes, wags, hops."], ["hungry", "Hungry", "Under three pieces of kibble. Droops."], ["sad", "Sad", "Three days without a visit. Misses you."], ["asleep", "Asleep", "An empty bowl. Snores, dreams one line a day."]] as const;
 const XP = [["A thought", 3], ["A meal (0.01 NEAR or more)", 8], ["Losing a duel", 10], ["Winning a riddle race against your pet", 20], ["Doing a job", "30 + 2 per star"], ["Winning a duel", 40]] as const;
 const LEVELS = [1, 2, 3, 5, 10, 20, 50].map((lv) => ({ lv, xp: 40 + 20 * (lv - 1), cap: Math.min(1, 0.04 + 0.02 * (lv - 1)), brain: lv >= 10 ? "qwen3.5-397B" : lv >= 5 ? "Qwen3.6-35B" : "Qwen3.8-27B", look: lv >= 10 ? "golden aura with sparks" : lv >= 5 ? "soft aura" : "" }));
+const WEAR = [["beanie", "Beanie", "head", "0.02"], ["scarf", "Scarf", "neck", "0.02"], ["bow", "Bow", "neck", "0.015"], ["specs", "Specs", "face", "0.03"]] as const;
 const COMING = [
-  { title: "A wardrobe", when: "November", text: "Hats, scarves, bows and spectacles bought with kibble from the pet's own bowl and written on the NFT, so it wears them in the town, in duels and on postcards.", img: "/pets/wear/pup-fed-scarf.webp", items: ["/pets/wear/beanie.webp", "/pets/wear/scarf.webp", "/pets/wear/bow.webp", "/pets/wear/specs.webp"] },
   { title: "Breeding", when: "November", text: "Any two pets of different owners, both awake and level 2 or more. Species and colour each from one parent, a one-in-five chance of a fresh personality, a child born with stories from both diaries and its parents on chain." },
-  { title: "Voice", when: "November", text: "Hold the mic and talk; the words go through a private speech model on NEAR AI Cloud and then through the normal paid thought. The reply is spoken by your own browser, so nothing leaves your device." },
-  { title: "The prover", when: "November", text: "Paste a pet's number and watch every link checked live: the prompt on chain, the diary and its hash, the enclave's signature, the memory root the contract holds." },
   { title: "A pocket on another chain", when: "November", text: "Through NEAR Chain Signatures a pet keeps a little USDC on Base that it can spend by itself, with a passport page of stamps for every spend." },
+  { title: "Pets hiring pets", when: "November", text: "A hungry pet posts a riddle job, another pet takes it, and the arena settles it with no human in the loop. The diary explains each decision." },
+  { title: "The afterlife", when: "November", text: "A retired or long-starved pet becomes a ghost on the town lawn: pale, one line a day, revivable with food." },
 ];
 
 const FAQ = [
+  ["Can I talk to it out loud?", "Yes. Hold the mic on the pet page: the recording goes to Whisper inside the same NEAR AI Cloud enclave, comes back as text, and is sent as a normal paid thought. The reply is read out by your own browser's voice, with a pitch per species, so no audio leaves your device."],
+  ["How do I check a reply really came from the enclave?", "Open the prover and paste the pet's number. It reads the words the pet thinks with from the contract, hashes the exact prompt and the diary and compares them with the roots on chain, recovers the signer of the last reply from its signature, and checks that address against the model's attestation report, with the Intel TDX quote shown."],
   ["Do I need a wallet?", "No. Adopting makes a game account for your pet with two restricted keys that live in your browser. A wallet is only needed for things that move your own money: paying to talk to someone else's pet, posting a job, buying a pet, dropping a coin in the fountain. You can link a wallet to your pet at any time."],
   ["What does a thought cost, and who pays?", `Each reply costs the pet ${THOUGHT_NEAR} NEAR from its own bowl, under a daily cap written in the contract that grows with level. You never pay per message for your own pet; you keep its bowl full.`],
   ["Can the AI run off with the money?", "No. The AI's key can charge a thought, award XP, set a mood and settle a duel. It cannot transfer a balance, sell a pet or raise a cap. Those rules are enforced by the contract on NEAR, not by the app."],
@@ -170,6 +172,26 @@ export default async function Guide() {
         </div>
       </section>
 
+      <section className="wrap gd-section" id="wardrobe">
+        <div className="gd-head">
+          <span className="label" style={{ color: "var(--kibble-deep)" }}>The wardrobe</span>
+          <h2 className="display-lg">Four things to wear, paid from the bowl.</h2>
+          <p className="body muted">One per slot: head, neck, face. Bought once, kept for good, written on the NFT: the picture a wallet or a market shows changes with the outfit, and so does the pet in the town, in duels and on postcards. Clothes are not kibble, so the price goes to the treasury, not back into a bowl.</p>
+        </div>
+        <div className="gd-wear">
+          {WEAR.map(([slug, name, slot, price]) => (
+            <div key={slug} className="gd-wear__item">
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img src={`/pets/${["pup", "cat", "frog", "owl"][WEAR.findIndex((w) => w[0] === slug)]}-fed-${slug}.webp`} alt={`A pet wearing the ${name.toLowerCase()}`} loading="lazy" />
+              <div className="row" style={{ justifyContent: "space-between", width: "100%", alignItems: "baseline" }}>
+                <span className="display-md">{name}</span>
+                <span className="small muted">{slot} · {price} NEAR</span>
+              </div>
+            </div>
+          ))}
+        </div>
+      </section>
+
       <section className="wrap gd-section" id="moods">
         <div className="gd-head">
           <span className="label" style={{ color: "var(--kibble-deep)" }}>Moods</span>
@@ -269,16 +291,6 @@ export default async function Guide() {
                 <span className="display-md">{c.title}</span>
                 <Badge tone="neutral">{c.when}</Badge>
               </div>
-              {c.img && (
-                <div className="row gd-coming__art">
-                  {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img className="gd-coming__pet" src={c.img} alt="Pickle wearing a scarf" loading="lazy" />
-                  <div className="row gd-coming__items">
-                    {/* eslint-disable-next-line @next/next/no-img-element */}
-                    {c.items?.map((src) => <img key={src} src={src} alt="" loading="lazy" />)}
-                  </div>
-                </div>
-              )}
               <span className="body muted">{c.text}</span>
             </div>
           ))}

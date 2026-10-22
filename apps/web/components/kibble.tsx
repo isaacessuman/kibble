@@ -148,6 +148,7 @@ export function Nav({ active, children }: { active?: string; children?: ReactNod
     { label: "Market", href: "/market" },
     { label: "Leaderboard", href: "/leaderboard" },
     { label: "How it works", href: "/guide" },
+    { label: "Prover", href: "/prove" },
     ...(wallet.account === ADMIN_ACCOUNT ? [{ label: "Admin", href: "/admin" }] : []),
   ];
   return (

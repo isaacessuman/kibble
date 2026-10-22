@@ -10,13 +10,19 @@ export type StoredMessage = {
   role: "user" | "assistant"; content: string; at: number; cost?: string; chatId?: string;
   /** the enclave's receipt for an assistant reply */
   model?: string; signing_address?: string; signature?: string; kind?: string; tokens?: { prompt: number; completion: number };
+  /** the signed text, whether it checked out against the attested key, and why not if it did not */
+  text?: string; verified?: boolean; reason?: string;
+  /** sha256 of the system prompt this reply was thought with */
+  promptRoot?: string;
 };
 export type EventKind = "born" | "fed" | "duel" | "job" | "paid" | "level" | "adopted" | "sold" | "dream";
 export type PetEvent = { kind: EventKind; at: number; text: string; ref?: string };
 /** The on-chain counters as last seen, so changes made outside the app can be noticed. */
 export type Snapshot = { balance: string; fed_by: number; duel_wins: number; duel_losses: number; jobs_done: number; earned: string; level: number; owner: string };
 export type Trick = { name: string; phrase: string; at: number };
-export type PetMemory = { summary: string; messages: StoredMessage[]; events: PetEvent[]; snapshot?: Snapshot; tricks: Trick[]; ownerName?: string; lastDreamAt?: number };
+/** The exact words the enclave was given for the last charged thought, so the prover can show them beside the hash on chain. */
+export type LastPrompt = { system: string; root: string; memoryRoot: string; chatId: string; at: number; source: "chain" | "file" };
+export type PetMemory = { summary: string; messages: StoredMessage[]; events: PetEvent[]; snapshot?: Snapshot; tricks: Trick[]; ownerName?: string; lastDreamAt?: number; lastPrompt?: LastPrompt };
 
 const MAX_MESSAGES = 40;
 /** When the verbatim log passes this, the oldest turns fold into the summary. */
@@ -26,7 +32,7 @@ const MAX_EVENTS = 40;
 
 export async function loadMemory(petId: string): Promise<PetMemory> {
   const m = await getDoc<Partial<PetMemory>>(`pet-${petId}`);
-  return { summary: m?.summary ?? "", messages: m?.messages ?? [], events: m?.events ?? [], snapshot: m?.snapshot, tricks: m?.tricks ?? [], ownerName: m?.ownerName, lastDreamAt: m?.lastDreamAt };
+  return { summary: m?.summary ?? "", messages: m?.messages ?? [], events: m?.events ?? [], snapshot: m?.snapshot, tricks: m?.tricks ?? [], ownerName: m?.ownerName, lastDreamAt: m?.lastDreamAt, lastPrompt: m?.lastPrompt };
 }
 
 export async function saveMemory(petId: string, memory: PetMemory) {
@@ -132,20 +138,15 @@ function canonical(v: unknown): string {
   return JSON.stringify(v);
 }
 
-/** The hash the contract holds as memory_root: the conversation, the diary and the tricks,
-    without receipts or snapshots, so anyone can recompute it from the public diary. */
+/** The hash the contract holds as memory_root: the conversation, its summary and the tricks,
+    without receipts, snapshots or the diary of chain events (those arrive between thoughts and
+    would make the hash drift), so anyone can recompute it from the public record. */
 export function memoryRootOf(m: PetMemory): string {
-  const body = {
-    summary: m.summary,
-    messages: m.messages.map((x) => ({ role: x.role, content: x.content, at: x.at, chatId: x.chatId ?? null })),
-    events: m.events.map((e) => ({ kind: e.kind, at: e.at, text: e.text })),
-    tricks: m.tricks.map((t) => ({ name: t.name, phrase: t.phrase, at: t.at })),
-  };
-  return createHash("sha256").update(canonical(body)).digest("hex");
+  return createHash("sha256").update(canonical(memoryPublic(m))).digest("hex");
 }
 /** What the hash covers, for anyone who wants to check it themselves. */
 export function memoryPublic(m: PetMemory) {
-  return { summary: m.summary, messages: m.messages.map((x) => ({ role: x.role, content: x.content, at: x.at, chatId: x.chatId ?? null })), events: m.events.map((e) => ({ kind: e.kind, at: e.at, text: e.text })), tricks: m.tricks.map((t) => ({ name: t.name, phrase: t.phrase, at: t.at })) };
+  return { summary: m.summary, messages: m.messages.map((x) => ({ role: x.role, content: x.content, at: x.at, chatId: x.chatId ?? null })), tricks: m.tricks.map((t) => ({ name: t.name, phrase: t.phrase, at: t.at })) };
 }
 
 /** "2 hours ago", for the prompt and the diary. */

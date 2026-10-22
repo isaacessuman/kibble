@@ -104,6 +104,34 @@ pub struct Pet {
     pub day_index: u64,
 }
 
+/// The wardrobe: a slug, the slot it takes (one thing per slot) and its price in yoctoNEAR.
+/// Bits: beanie 1, scarf 2, bow 4, specs 8.
+pub const ITEMS: [(&str, &str, u8, u128); 4] = [
+    ("beanie", "head", 1, 20_000_000_000_000_000_000_000),
+    ("scarf", "neck", 2, 20_000_000_000_000_000_000_000),
+    ("bow", "neck", 4, 15_000_000_000_000_000_000_000),
+    ("specs", "face", 8, 30_000_000_000_000_000_000_000),
+];
+
+pub fn item_bit(slug: &str) -> Option<u8> {
+    ITEMS.iter().find(|i| i.0 == slug).map(|i| i.2)
+}
+/// Which items a mask names, in catalogue order.
+pub fn item_slugs(mask: u8) -> Vec<String> {
+    ITEMS.iter().filter(|i| mask & i.2 != 0).map(|i| i.0.to_string()).collect()
+}
+/// The one item a render shows when several are worn: the head first, then the face, then the neck.
+pub fn shown_item(mask: u8) -> Option<&'static str> {
+    for slug in ["beanie", "specs", "scarf", "bow"] {
+        if let Some(bit) = item_bit(slug) {
+            if mask & bit != 0 {
+                return Some(slug);
+            }
+        }
+    }
+    None
+}
+
 const PALETTES: [&str; 6] = ["butterscotch", "mint", "lilac", "coral", "sky", "ink"];
 const PERSONALITIES: [&str; 8] = ["grumpy", "hype", "anxious", "sage", "sleepy", "detective", "poet", "cheeky"];
 /// Rarity weights from content/personalities.json, summing to 100.
@@ -218,19 +246,24 @@ impl Pet {
         Mood::Content
     }
 
-    /// Which render file to show: trait render when fed, else the mood render.
-    pub fn render_slug(&self) -> String {
+    /// Which render file to show: the dressed render when fed and wearing something, else the
+    /// trait render when fed, else the mood render.
+    pub fn render_slug(&self, worn: u8) -> String {
         let now = self.last_active_at.max(self.last_fed_at);
         match self.effective_mood(now) {
-            Mood::Content => self.rare_trait.slug().unwrap_or("fed").to_string(),
+            Mood::Content => match shown_item(worn) {
+                Some(item) => format!("fed-{}", item),
+                None => self.rare_trait.slug().unwrap_or("fed").to_string(),
+            },
             Mood::Hungry => "hungry".into(),
             Mood::Sad => "sad".into(),
             Mood::Asleep => "asleep".into(),
         }
     }
 
-    pub fn extra_json(&self) -> String {
+    pub fn extra_json(&self, worn: u8) -> String {
         serde_json::json!({
+            "outfit": item_slugs(worn),
             "species": self.species.slug(),
             "palette": self.palette,
             "personality": self.personality_id,
@@ -271,6 +304,9 @@ impl Pet {
             duel_losses: self.duel_losses,
             memory_root: self.memory_root.clone(),
             daily_spent: U128(self.daily_spent),
+            prompt_root: None,
+            outfit: vec![],
+            wardrobe: vec![],
         }
     }
 }
@@ -316,6 +352,20 @@ pub struct PetView {
     pub duel_losses: u32,
     pub memory_root: Option<String>,
     pub daily_spent: U128,
+    /// sha256 of the system prompt the enclave was given for the last charged thought
+    pub prompt_root: Option<String>,
+    /// what the pet wears and what it owns, as item slugs
+    pub outfit: Vec<String>,
+    pub wardrobe: Vec<String>,
+}
+
+/// One thing in the shop.
+#[near(serializers = [json])]
+#[derive(Clone, Debug)]
+pub struct ItemView {
+    pub slug: String,
+    pub slot: String,
+    pub price: U128,
 }
 
 impl PetView {
@@ -325,6 +375,7 @@ impl PetView {
             id: id.clone(), name: "(retired)".into(), species: Species::Blob, palette: "ink".into(), personality_id: "sleepy".into(), rare_trait: Trait::None,
             balance: U128(0), locked: U128(0), earned: U128(0), kibble: 0, level: 0, xp: 0, xp_to_next: 0, abandoned: false, mood: Mood::Asleep,
             age_days: 0, born_at: 0, last_fed_at: 0, last_active_at: 0, thoughts: 0, fed_by: 0, jobs_done: 0, rating: 0.0, duel_wins: 0, duel_losses: 0, memory_root: None, daily_spent: U128(0),
+            prompt_root: None, outfit: vec![], wardrobe: vec![],
         }
     }
 }

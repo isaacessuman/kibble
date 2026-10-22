@@ -76,3 +76,6 @@
 .gd-coming__pet{width:120px;height:120px;border-radius:var(--radius-md);object-fit:cover}
 .gd-coming__items{gap:6px}
 .gd-coming__items img{width:52px;height:52px;border-radius:12px;object-fit:cover;background:var(--cream-100)}
+.gd-wear{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:12px}
+.gd-wear__item{display:flex;flex-direction:column;align-items:center;gap:8px;background:var(--cream-100);border-radius:var(--radius-lg);padding:14px;box-shadow:var(--shadow-card)}
+.gd-wear__item img{width:100%;max-width:190px;aspect-ratio:1;object-fit:cover;border-radius:var(--radius-md)}

@@ -53,7 +53,7 @@ export async function adoptAsGuest(opts: { nick: string; name: string; petsKey: 
     .transaction(SPONSOR)
     .createAccount(accountId)
     .transfer(accountId, ACCOUNT_FUND)
-    .addKey(opts.petsKey, { type: "functionCall", receiverId: PETS, methodNames: ["link_owner", "retire"], allowance: "0.25 NEAR" })
+    .addKey(opts.petsKey, { type: "functionCall", receiverId: PETS, methodNames: ["link_owner", "retire", "set_outfit"], allowance: "0.25 NEAR" })
     .addKey(opts.arenaKey, { type: "functionCall", receiverId: ARENA, methodNames: ["create_duel", "accept_duel", "cancel_duel", "apply"], allowance: "0.25 NEAR" })
     .send();
 

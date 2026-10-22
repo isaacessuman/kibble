@@ -29,6 +29,8 @@ export function fromView(v: PetView, owner = ""): Pet {
     fedBy: v.fed_by,
     owner,
     memory: "",
+    outfit: v.outfit ?? [],
+    wardrobe: v.wardrobe ?? [],
   };
 }
 

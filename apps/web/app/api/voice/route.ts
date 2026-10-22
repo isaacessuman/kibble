@@ -1,0 +1,46 @@
+import { NextResponse } from "next/server";
+import { readToken } from "@/lib/auth";
+import { callerIp, rateLimit, validPetId } from "@/lib/ratelimit";
+
+export const runtime = "nodejs";
+
+/* Voice in: a short recording from the browser goes to Whisper inside NEAR AI Cloud's enclave
+   and comes back as text. The text is then sent as an ordinary paid thought by the client.
+   Only someone with a chat session for the pet (its owner or a paying visitor) may transcribe. */
+
+const BASE_URL = process.env.NEAR_AI_BASE_URL ?? "https://cloud-api.near.ai/v1";
+const MAX_BYTES = 1_500_000; // about 20 seconds of opus
+
+export async function POST(req: Request) {
+  const form = await req.formData().catch(() => null);
+  if (!form) return NextResponse.json({ error: "Send a form with audio, petId and token" }, { status: 400 });
+  const petId = String(form.get("petId") ?? "");
+  const token = String(form.get("token") ?? "");
+  const audio = form.get("audio");
+  if (!validPetId(petId)) return NextResponse.json({ error: "Bad pet id" }, { status: 400 });
+  const session = readToken(token);
+  if (!session || session.petId !== petId) return NextResponse.json({ error: "Sign in or pay to talk before using the mic" }, { status: 403 });
+  if (!(audio instanceof Blob) || audio.size < 1_000) return NextResponse.json({ error: "That recording was too short" }, { status: 400 });
+  if (audio.size > MAX_BYTES) return NextResponse.json({ error: "Keep it under twenty seconds" }, { status: 413 });
+  try {
+    await rateLimit("voice", callerIp(req), 60, 60 * 60 * 1000);
+  } catch (e) {
+    return NextResponse.json({ error: e instanceof Error ? e.message : "Slow down" }, { status: 429 });
+  }
+  const apiKey = process.env.NEAR_AI_API_KEY;
+  if (!apiKey) return NextResponse.json({ error: "The brain is not configured" }, { status: 500 });
+  const out = new FormData();
+  out.append("model", "openai/whisper-large-v3");
+  out.append("file", audio, audio.type.includes("mp4") ? "say.mp4" : "say.webm");
+  out.append("response_format", "json");
+  try {
+    const r = await fetch(`${BASE_URL}/audio/transcriptions`, { method: "POST", headers: { Authorization: `Bearer ${apiKey}` }, body: out, signal: AbortSignal.timeout(30_000) });
+    const j = (await r.json().catch(() => ({}))) as { text?: string; error?: unknown };
+    if (!r.ok || typeof j.text !== "string") return NextResponse.json({ error: "The enclave could not hear that. Try again." }, { status: 502 });
+    const text = j.text.trim().slice(0, 600);
+    if (!text) return NextResponse.json({ error: "Nothing was said" }, { status: 400 });
+    return NextResponse.json({ text, model: "openai/whisper-large-v3" });
+  } catch {
+    return NextResponse.json({ error: "The enclave took too long to listen" }, { status: 504 });
+  }
+}

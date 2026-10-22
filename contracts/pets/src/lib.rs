@@ -27,7 +27,7 @@ use std::collections::HashMap;
 
 pub mod pet;
 pub mod policy;
-pub use pet::{Mood, Pet, PetView, Species, Trait};
+pub use pet::{item_bit, item_slugs, ItemView, Mood, Pet, PetView, Species, Trait, ITEMS};
 pub use policy::{daily_cap, stake_cap, PolicyView};
 
 const NANOS_PER_DAY: u64 = 86_400_000_000_000;
@@ -51,6 +51,10 @@ enum StorageKey {
     Pets,
     Feeders,
     Pantry,
+    Prompts,
+    PromptRoots,
+    Wardrobe,
+    Outfit,
 }
 
 /// State layout before `feeders` existed (v2).
@@ -87,6 +91,20 @@ pub struct ContractV4 {
     treasury: u128,
     feeders: LookupSet<String>,
     pantry: LookupMap<TokenId, u128>,
+}
+
+/// State layout before prompts and the wardrobe existed (v5).
+#[near(serializers = [borsh])]
+pub struct ContractV5 {
+    tokens: NonFungibleToken,
+    metadata: LazyOption<NFTContractMetadata>,
+    pets: IterableMap<TokenId, Pet>,
+    config: Config,
+    next_id: u64,
+    treasury: u128,
+    feeders: LookupSet<String>,
+    pantry: LookupMap<TokenId, u128>,
+    pantry_total: u128,
 }
 
 /// Where locked funds go when the arena settles.
@@ -129,6 +147,14 @@ pub struct Contract {
     pantry: LookupMap<TokenId, u128>,
     /// Sum of every pantry, so the treasury guard knows what the contract owes without iterating.
     pantry_total: u128,
+    /// The words every pet thinks with: the shared rules, a block per personality and a block per
+    /// mood, keyed by name. Set by the admin, read by the brain, visible to anyone.
+    prompts: IterableMap<String, String>,
+    /// sha256 of the full system prompt the enclave was given for a pet's last charged thought.
+    prompt_roots: LookupMap<TokenId, String>,
+    /// Items a pet owns (bitmask over `ITEMS`) and the ones it wears right now.
+    wardrobe: LookupMap<TokenId, u8>,
+    outfit: LookupMap<TokenId, u8>,
 }
 
 #[near]
@@ -148,6 +174,10 @@ impl Contract {
             feeders: LookupSet::new(StorageKey::Feeders),
             pantry: LookupMap::new(StorageKey::Pantry),
             pantry_total: 0,
+            prompts: IterableMap::new(StorageKey::Prompts),
+            prompt_roots: LookupMap::new(StorageKey::PromptRoots),
+            wardrobe: LookupMap::new(StorageKey::Wardrobe),
+            outfit: LookupMap::new(StorageKey::Outfit),
         }
     }
 
@@ -166,6 +196,10 @@ impl Contract {
             feeders: old.feeders,
             pantry: LookupMap::new(StorageKey::Pantry),
             pantry_total: 0,
+            prompts: IterableMap::new(StorageKey::Prompts),
+            prompt_roots: LookupMap::new(StorageKey::PromptRoots),
+            wardrobe: LookupMap::new(StorageKey::Wardrobe),
+            outfit: LookupMap::new(StorageKey::Outfit),
         }
     }
 
@@ -184,6 +218,32 @@ impl Contract {
             feeders: old.feeders,
             pantry: old.pantry,
             pantry_total: 0,
+            prompts: IterableMap::new(StorageKey::Prompts),
+            prompt_roots: LookupMap::new(StorageKey::PromptRoots),
+            wardrobe: LookupMap::new(StorageKey::Wardrobe),
+            outfit: LookupMap::new(StorageKey::Outfit),
+        }
+    }
+
+    /// One-time upgrade from v5: adds the prompt store, prompt roots and the wardrobe.
+    #[private]
+    #[init(ignore_state)]
+    pub fn migrate_v6() -> Self {
+        let old: ContractV5 = env::state_read().expect("No v5 state");
+        Self {
+            tokens: old.tokens,
+            metadata: old.metadata,
+            pets: old.pets,
+            config: old.config,
+            next_id: old.next_id,
+            treasury: old.treasury,
+            feeders: old.feeders,
+            pantry: old.pantry,
+            pantry_total: old.pantry_total,
+            prompts: IterableMap::new(StorageKey::Prompts),
+            prompt_roots: LookupMap::new(StorageKey::PromptRoots),
+            wardrobe: LookupMap::new(StorageKey::Wardrobe),
+            outfit: LookupMap::new(StorageKey::Outfit),
         }
     }
 
@@ -216,6 +276,10 @@ impl Contract {
             feeders: LookupSet::new(StorageKey::Feeders),
             pantry: LookupMap::new(StorageKey::Pantry),
             pantry_total: 0,
+            prompts: IterableMap::new(StorageKey::Prompts),
+            prompt_roots: LookupMap::new(StorageKey::PromptRoots),
+            wardrobe: LookupMap::new(StorageKey::Wardrobe),
+            outfit: LookupMap::new(StorageKey::Outfit),
         }
     }
 
@@ -265,7 +329,7 @@ impl Contract {
             expires_at: None,
             starts_at: None,
             updated_at: None,
-            extra: Some(pet.extra_json()),
+            extra: Some(pet.extra_json(0)),
             reference: None,
             reference_hash: None,
         };
@@ -342,7 +406,7 @@ impl Contract {
         self.pets
             .iter()
             .filter(|(_, p)| p.is_abandoned(now))
-            .map(|(id, p)| p.view(id, now))
+            .map(|(id, p)| self.decorate(id, p.view(id, now)))
             .take(limit.unwrap_or(40) as usize)
             .collect()
     }
@@ -356,6 +420,9 @@ impl Contract {
         let aside = self.pantry.remove(&pet_id).unwrap_or(0);
         self.pantry_total = self.pantry_total.saturating_sub(aside);
         let refund = pet.balance + aside;
+        self.wardrobe.remove(&pet_id);
+        self.outfit.remove(&pet_id);
+        self.prompt_roots.remove(&pet_id);
         self.tokens.internal_burn(&pet_id); // see note in `internal_burn` below
         log!("EVENT_JSON:{}", serde_json::json!({"standard":"kibble","version":"1.0.0","event":"retire","data":{"pet_id":pet_id,"refund":U128(refund)}}).to_string());
         Promise::new(owner).transfer(NearToken::from_yoctonear(refund))
@@ -371,6 +438,7 @@ impl Contract {
         pet_id: TokenId,
         cost: U128,
         memory_root: Option<String>,
+        prompt_root: Option<String>,
     ) -> PetView {
         self.assert_brain();
         let now = env::block_timestamp();
@@ -393,9 +461,20 @@ impl Contract {
             pet.mood = Mood::Asleep;
         }
         self.treasury += charged;
-        let view = pet.view(&pet_id, now);
+        if let Some(root) = prompt_root {
+            require!(root.len() <= 64, "prompt_root is too long");
+            self.prompt_roots.insert(pet_id.clone(), root);
+        }
+        let view = self.view_of(&pet_id, now);
         self.refresh_extra(&pet_id);
         view
+    }
+
+    /// Dress a pet on its owner's behalf: the app checks the owner's session and the brain signs,
+    /// so guests with restricted keys can shop too. The contract still checks `owner` owns the pet.
+    pub fn dress_for(&mut self, pet_id: TokenId, worn: Vec<String>, owner: AccountId) -> PetView {
+        self.assert_brain();
+        self.internal_dress(&pet_id, &worn, &owner)
     }
 
     pub fn add_xp(&mut self, pet_id: TokenId, xp: u32) -> PetView {
@@ -404,7 +483,7 @@ impl Contract {
         let now = env::block_timestamp();
         let pet = self.pets.get_mut(&pet_id).expect("No such pet");
         pet.add_xp(xp);
-        let view = pet.view(&pet_id, now);
+        let view = self.view_of(&pet_id, now);
         self.refresh_extra(&pet_id);
         view
     }
@@ -416,7 +495,7 @@ impl Contract {
         require!(pet.mood != Mood::Asleep || mood == Mood::Asleep, "Asleep pets wake only by feeding");
         require!(mood != Mood::Asleep || pet.balance == 0, "Only an empty pet sleeps");
         pet.mood = mood;
-        let view = pet.view(&pet_id, now);
+        let view = self.view_of(&pet_id, now);
         self.refresh_extra(&pet_id);
         view
     }
@@ -511,7 +590,7 @@ impl Contract {
             pet.duel_wins += 1;
             Self::grant_xp(&pet_id, pet, 40);
         }
-        let view = pet.view(&pet_id, now);
+        let view = self.view_of(&pet_id, now);
         self.refresh_extra(&pet_id);
         view
     }
@@ -678,7 +757,7 @@ impl Contract {
         } else if pet.mood != Mood::Asleep {
             pet.mood = Mood::Sad;
         }
-        let view = pet.view(&pet_id, now);
+        let view = self.view_of(&pet_id, now);
         self.refresh_extra(&pet_id);
         view
     }
@@ -686,7 +765,7 @@ impl Contract {
     // ----------------------------------------------------------------- views
 
     pub fn get_pet(&self, pet_id: TokenId) -> Option<PetView> {
-        self.pets.get(&pet_id).map(|p| p.view(&pet_id, env::block_timestamp()))
+        self.pets.get(&pet_id).map(|p| self.decorate(&pet_id, p.view(&pet_id, env::block_timestamp())))
     }
 
     pub fn get_policy(&self, pet_id: TokenId) -> Option<PolicyView> {
@@ -710,14 +789,14 @@ impl Contract {
         self.tokens
             .nft_tokens_for_owner(account_id, None, Some(50))
             .into_iter()
-            .filter_map(|t| self.pets.get(&t.token_id).map(|p| p.view(&t.token_id, now)))
+            .filter_map(|t| self.pets.get(&t.token_id).map(|p| self.decorate(&t.token_id, p.view(&t.token_id, now))))
             .collect()
     }
 
     /// `kind`: oldest | richest | earners | duelists | reputation
     pub fn leaderboard(&self, kind: String, limit: Option<u32>) -> Vec<PetView> {
         let now = env::block_timestamp();
-        let mut all: Vec<PetView> = self.pets.iter().map(|(id, p)| p.view(id, now)).collect();
+        let mut all: Vec<PetView> = self.pets.iter().map(|(id, p)| self.decorate(id, p.view(id, now))).collect();
         match kind.as_str() {
             "richest" => all.sort_by_key(|p| std::cmp::Reverse(p.balance.0)),
             "earners" => all.sort_by_key(|p| std::cmp::Reverse(p.earned.0)),
@@ -769,12 +848,13 @@ impl Contract {
             Some(p) => p,
             None => return,
         };
-        let extra = pet.extra_json();
+        let worn = self.outfit.get(pet_id).copied().unwrap_or(0);
+        let extra = pet.extra_json(worn);
         let media = format!(
             "{}/{}-{}.webp",
             self.config.base_uri.trim_end_matches('/'),
             pet.species.slug(),
-            pet.render_slug()
+            pet.render_slug(worn)
         );
         if let Some(by_id) = self.tokens.token_metadata_by_id.as_mut() {
             if let Some(mut md) = by_id.get(pet_id) {
@@ -826,7 +906,7 @@ impl Contract {
             .iter()
             .skip(from_index as usize)
             .take(limit.min(100) as usize)
-            .map(|(id, p)| p.view(id, now))
+            .map(|(id, p)| self.decorate(id, p.view(id, now)))
             .collect()
     }
 
@@ -840,13 +920,113 @@ impl Contract {
             .take(scan.min(1000) as usize)
             .filter(|(_, p)| p.name.to_lowercase().starts_with(&needle))
             .take(limit.min(20) as usize)
-            .map(|(id, p)| p.view(id, now))
+            .map(|(id, p)| self.decorate(id, p.view(id, now)))
             .collect()
     }
 
     /// What the demo tool has set aside for a pet.
     pub fn pantry_of(&self, pet_id: TokenId) -> U128 {
         U128(self.pantry.get(&pet_id).copied().unwrap_or(0))
+    }
+
+    // ------------------------------------------------------------- wardrobe
+
+    /// Owner only: choose what the pet wears. Items it does not own yet are bought from its bowl
+    /// into the treasury (clothes are not kibble, so the money does not come back as food).
+    /// One thing per slot; an empty list undresses it, which is free.
+    pub fn set_outfit(&mut self, pet_id: TokenId, worn: Vec<String>) -> PetView {
+        let owner = env::predecessor_account_id();
+        self.internal_dress(&pet_id, &worn, &owner)
+    }
+
+    /// The shop.
+    pub fn items(&self) -> Vec<ItemView> {
+        ITEMS.iter().map(|(slug, slot, _, price)| ItemView { slug: slug.to_string(), slot: slot.to_string(), price: U128(*price) }).collect()
+    }
+
+    pub fn wardrobe_of(&self, pet_id: TokenId) -> Vec<String> {
+        item_slugs(self.wardrobe.get(&pet_id).copied().unwrap_or(0))
+    }
+
+    fn internal_dress(&mut self, pet_id: &TokenId, worn: &[String], owner: &AccountId) -> PetView {
+        require!(&self.owner_of(pet_id) == owner, "Only the owner can dress a pet");
+        require!(worn.len() <= ITEMS.len(), "Too many things");
+        let mut mask: u8 = 0;
+        let mut slots: Vec<&str> = vec![];
+        for slug in worn {
+            let (_, slot, bit, _) = ITEMS.iter().find(|i| i.0 == slug).expect("No such item");
+            require!(mask & bit == 0, "Listed twice");
+            require!(!slots.contains(slot), "One thing per slot: head, neck or face");
+            slots.push(slot);
+            mask |= bit;
+        }
+        let owned = self.wardrobe.get(pet_id).copied().unwrap_or(0);
+        let buying = mask & !owned;
+        let price: u128 = ITEMS.iter().filter(|i| buying & i.2 != 0).map(|i| i.3).sum();
+        let now = env::block_timestamp();
+        let pet = self.pets.get_mut(pet_id).expect("No such pet");
+        if price > 0 {
+            require!(pet.mood != Mood::Asleep && pet.balance > 0, "Pet is asleep");
+            require!(pet.balance >= price, "Not enough kibble in the bowl for that");
+            pet.balance -= price;
+            pet.last_active_at = now;
+            if pet.balance == 0 {
+                pet.mood = Mood::Asleep;
+            }
+            self.treasury += price;
+            self.wardrobe.insert(pet_id.clone(), owned | buying);
+        }
+        if mask == 0 {
+            self.outfit.remove(pet_id);
+        } else {
+            self.outfit.insert(pet_id.clone(), mask);
+        }
+        log!("EVENT_JSON:{}", serde_json::json!({"standard":"kibble","version":"1.0.0","event":"dress","data":{"pet_id":pet_id,"worn":item_slugs(mask),"bought":item_slugs(buying),"paid":U128(price)}}).to_string());
+        let view = self.view_of(pet_id, now);
+        self.refresh_extra(pet_id);
+        view
+    }
+
+    // -------------------------------------------------------------- prompts
+
+    /// Admin only: write the words the pets think with. Keys are "shared", "mood:<mood>" and a
+    /// personality id; the brain assembles them and commits the hash of the result with every thought.
+    pub fn set_prompts(&mut self, entries: Vec<(String, String)>) {
+        self.assert_admin();
+        for (key, text) in entries {
+            require!(!key.is_empty() && key.len() <= 32, "Bad prompt key");
+            require!(text.len() <= 4000, "A prompt block is at most 4000 bytes");
+            if text.is_empty() {
+                self.prompts.remove(&key);
+            } else {
+                self.prompts.insert(key, text);
+            }
+        }
+    }
+
+    pub fn get_prompt(&self, key: String) -> Option<String> {
+        self.prompts.get(&key).cloned()
+    }
+
+    /// Every prompt block, so anyone can rebuild what a pet was told.
+    pub fn prompts(&self) -> Vec<(String, String)> {
+        self.prompts.iter().map(|(k, v)| (k.clone(), v.clone())).collect()
+    }
+
+    pub fn prompt_root_of(&self, pet_id: TokenId) -> Option<String> {
+        self.prompt_roots.get(&pet_id).cloned()
+    }
+
+    /// A pet's view with the records kept beside it: prompt root, outfit and wardrobe.
+    fn decorate(&self, pet_id: &TokenId, mut v: PetView) -> PetView {
+        v.prompt_root = self.prompt_roots.get(pet_id).cloned();
+        v.outfit = item_slugs(self.outfit.get(pet_id).copied().unwrap_or(0));
+        v.wardrobe = item_slugs(self.wardrobe.get(pet_id).copied().unwrap_or(0));
+        v
+    }
+    fn view_of(&self, pet_id: &TokenId, now: u64) -> PetView {
+        let v = self.pets.get(pet_id).expect("No such pet").view(pet_id, now);
+        self.decorate(pet_id, v)
     }
 
     fn assert_brain(&self) {
