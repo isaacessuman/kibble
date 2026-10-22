@@ -1003,3 +1003,26 @@ fn prizes_reset_with_the_day() {
     let v = c.award(id, U128(NEAR / 20), "t".into());
     assert_eq!(v.earned.0, NEAR / 4);
 }
+
+// ---------------------------------------------------------------- pocket
+
+#[test]
+fn only_the_owner_asks_the_pocket_to_sign() {
+    let mut c = setup();
+    let id = mint_for(&mut c, alice(), NEAR / 5);
+    testing_env!(ctx(alice(), 1, DAY).build());
+    let _ = c.pocket_sign(id.clone(), vec![7u8; 32]);
+    assert_eq!(c.pocket_path_of(id.clone()), format!("pet-{}", id));
+    testing_env!(ctx(bob(), 1, DAY).build());
+    let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| { let mut c2 = std::mem::replace(&mut c, setup()); let _ = c2.pocket_sign(id.clone(), vec![7u8; 32]); }));
+    assert!(r.is_err(), "a stranger cannot sign");
+}
+
+#[test]
+#[should_panic(expected = "32-byte hash")]
+fn the_pocket_signs_only_a_hash() {
+    let mut c = setup();
+    let id = mint_for(&mut c, alice(), NEAR / 5);
+    testing_env!(ctx(alice(), 1, DAY).build());
+    let _ = c.pocket_sign(id, vec![1, 2, 3]);
+}

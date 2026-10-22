@@ -48,6 +48,10 @@ const MAX_AWARDS_PER_DAY: u128 = 200_000_000_000_000_000_000_000; // 0.2 NEAR
 /// The demo clock can skip at most this many days per call.
 const MAX_SKIP_DAYS: u32 = 3;
 const ONE_YOCTO: NearToken = NearToken::from_yoctonear(1);
+/// NEAR Chain Signatures: the MPC contract that holds the key every pocket is derived from.
+const SIGNER: &str = "v1.signer";
+const GAS_FOR_SIGN: Gas = Gas::from_tgas(250);
+const GAS_FOR_SIGN_CALLBACK: Gas = Gas::from_tgas(10);
 const GAS_FOR_UNWRAP: Gas = Gas::from_tgas(10);
 
 #[derive(BorshStorageKey)]
@@ -1215,6 +1219,48 @@ impl Contract {
     /// What the demo tool has set aside for a pet.
     pub fn pantry_of(&self, pet_id: TokenId) -> U128 {
         U128(self.pantry.get(&pet_id).copied().unwrap_or(0))
+    }
+
+    // --------------------------------------------------------------- pocket
+
+    /// The pet's pocket on another chain: an address derived by NEAR Chain Signatures from this
+    /// contract and the path `pet-<id>`, so it belongs to the token and moves with it. Only the
+    /// owner may ask for a signature, with the exact 32-byte hash of a transaction they built;
+    /// the pet itself can never sign. The MPC's fee (1 yoctoNEAR at the time of writing) is
+    /// attached by the caller and forwarded.
+    #[payable]
+    pub fn pocket_sign(&mut self, pet_id: TokenId, payload: Vec<u8>) -> Promise {
+        require!(env::predecessor_account_id() == self.owner_of(&pet_id), "Only the owner can spend from the pocket");
+        require!(payload.len() == 32, "payload must be the 32-byte hash to sign");
+        require!(env::attached_deposit().as_yoctonear() >= 1, "Attach the signer's deposit");
+        let hex: String = payload.iter().map(|b| format!("{:02x}", b)).collect();
+        let args = serde_json::json!({ "request": { "payload_v2": { "Ecdsa": hex }, "path": Self::pocket_path(&pet_id), "domain_id": 0 } });
+        log!("EVENT_JSON:{}", serde_json::json!({"standard":"kibble","version":"1.0.0","event":"pocket_sign","data":{"pet_id":pet_id,"payload":hex}}).to_string());
+        Promise::new(SIGNER.parse().unwrap())
+            .function_call("sign".to_string(), args.to_string().into_bytes(), env::attached_deposit(), GAS_FOR_SIGN)
+            .then(Self::ext(env::current_account_id()).with_static_gas(GAS_FOR_SIGN_CALLBACK).on_pocket_signed(pet_id))
+    }
+
+    /// The signature comes back as the MPC returns it (big_r, s, recovery_id); the app turns it
+    /// into the transaction's r, s, v and broadcasts it on the other chain.
+    #[private]
+    pub fn on_pocket_signed(&mut self, pet_id: TokenId, #[callback_result] signed: Result<serde_json::Value, PromiseError>) -> serde_json::Value {
+        match signed {
+            Ok(v) => {
+                self.touch(&pet_id, env::block_timestamp());
+                v
+            }
+            Err(_) => env::panic_str("The signer did not return a signature"),
+        }
+    }
+
+    /// The derivation path of a pet's pocket, for anyone computing its address.
+    pub fn pocket_path(pet_id: &TokenId) -> String {
+        format!("pet-{}", pet_id)
+    }
+
+    pub fn pocket_path_of(&self, pet_id: TokenId) -> String {
+        Self::pocket_path(&pet_id)
     }
 
     // ------------------------------------------------------------- wardrobe

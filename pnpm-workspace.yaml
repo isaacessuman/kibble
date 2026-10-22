@@ -7,3 +7,7 @@ minimumReleaseAgeExclude:
   - viem@2.57.10
 ignoredBuiltDependencies:
   - esbuild
+  - bufferutil
+  - utf-8-validate
+  - secp256k1
+strictDepBuilds: false

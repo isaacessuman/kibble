@@ -1,0 +1,132 @@
+import "server-only";
+import { createPublicClient, encodeFunctionData, formatUnits, getAddress, http, keccak256, serializeTransaction, type Hex } from "viem";
+import { base } from "viem/chains";
+import { PETS, cached, near } from "./near";
+import { getDoc, putDoc } from "./db";
+
+/* The pocket: a Base address every pet owns through NEAR Chain Signatures. The MPC network
+   (v1.signer) holds one root key; the pet's key is derived from pets.kibble.near and the path
+   `pet-<id>`, so the address belongs to the token and moves with it. Only the owner can ask the
+   contract to sign, and only a transaction hash they built here; the signature comes back from
+   the MPC through the contract and the app broadcasts it on Base. Every spend gets a stamp. */
+
+export const SIGNER = "v1.signer";
+export const USDC_BASE = getAddress("0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913");
+const RPC = process.env.BASE_RPC_URL ?? "https://mainnet.base.org";
+export const EXPLORER = "https://basescan.org";
+
+export const client = () => createPublicClient({ chain: base, transport: http(RPC) });
+export const pocketPath = (petId: string) => `pet-${petId}`;
+
+/** The uncompressed secp256k1 key the MPC derives for this pet, as a hex string without 04. */
+async function derivedKey(petId: string): Promise<string> {
+  return cached(`pocket-key:${petId}`, 24 * 60 * 60 * 1000, async () => {
+    const k = (await near().view(SIGNER, "derived_public_key", { path: pocketPath(petId), predecessor: PETS, domain_id: 0 })) as string;
+    // "secp256k1:<base58 of 64 bytes>"
+    const raw = k.replace(/^secp256k1:/, "");
+    const bytes = base58decode(raw);
+    if (bytes.length !== 64) throw new Error("Unexpected key length from the signer");
+    return Buffer.from(bytes).toString("hex");
+  });
+}
+
+/** The pet's Base address: keccak of the uncompressed key, last twenty bytes. */
+export async function pocketAddress(petId: string): Promise<Hex> {
+  const key = await derivedKey(petId);
+  const h = keccak256(`0x${key}`);
+  return getAddress(`0x${h.slice(-40)}`);
+}
+
+export type PocketState = { address: Hex; usdc: string; eth: string; path: string; explorer: string };
+
+export async function pocketState(petId: string): Promise<PocketState> {
+  const address = await pocketAddress(petId);
+  const c = client();
+  const [usdc, eth] = await Promise.all([
+    c.readContract({ address: USDC_BASE, abi: ERC20, functionName: "balanceOf", args: [address] }).catch(() => 0n),
+    c.getBalance({ address }).catch(() => 0n),
+  ]);
+  return { address, usdc: formatUnits(usdc, 6), eth: formatUnits(eth, 18), path: pocketPath(petId), explorer: `${EXPLORER}/address/${address}` };
+}
+
+const ERC20 = [
+  { type: "function", name: "balanceOf", stateMutability: "view", inputs: [{ name: "a", type: "address" }], outputs: [{ type: "uint256" }] },
+  { type: "function", name: "transfer", stateMutability: "nonpayable", inputs: [{ name: "to", type: "address" }, { name: "amount", type: "uint256" }], outputs: [{ type: "bool" }] },
+] as const;
+
+export type Unsigned = { to: Hex; data: Hex; value: string; nonce: number; gas: string; maxFeePerGas: string; maxPriorityFeePerGas: string; chainId: number };
+
+/** A USDC transfer from the pocket, with gas and nonce filled in, and the hash the MPC must sign. */
+export async function prepareUsdcTransfer(petId: string, to: Hex, amountUsdc: string): Promise<{ tx: Unsigned; hash: Hex; serialized: Hex }> {
+  const from = await pocketAddress(petId);
+  const c = client();
+  const units = BigInt(Math.round(Number(amountUsdc) * 1e6));
+  if (units <= 0n) throw new Error("Amount must be more than zero");
+  const data = encodeFunctionData({ abi: ERC20, functionName: "transfer", args: [getAddress(to), units] });
+  const [nonce, fees, gas] = await Promise.all([
+    c.getTransactionCount({ address: from, blockTag: "pending" }),
+    c.estimateFeesPerGas(),
+    c.estimateGas({ account: from, to: USDC_BASE, data }).catch(() => 80_000n),
+  ]);
+  const tx = {
+    chainId: base.id,
+    to: USDC_BASE,
+    data,
+    value: 0n,
+    nonce,
+    gas: (gas * 12n) / 10n,
+    maxFeePerGas: fees.maxFeePerGas,
+    maxPriorityFeePerGas: fees.maxPriorityFeePerGas,
+    type: "eip1559" as const,
+  };
+  const serialized = serializeTransaction(tx);
+  const hash = keccak256(serialized);
+  return {
+    tx: { to: tx.to, data: tx.data, value: "0", nonce: tx.nonce, gas: tx.gas.toString(), maxFeePerGas: tx.maxFeePerGas.toString(), maxPriorityFeePerGas: tx.maxPriorityFeePerGas.toString(), chainId: tx.chainId },
+    hash,
+    serialized,
+  };
+}
+
+/** The MPC's signature, as the contract returns it, turned into r, s and yParity. */
+export function toRsv(sig: { big_r?: { affine_point?: string }; s?: { scalar?: string }; recovery_id?: number }): { r: Hex; s: Hex; yParity: 0 | 1 } {
+  const point = sig.big_r?.affine_point;
+  const s = sig.s?.scalar;
+  if (!point || !s || sig.recovery_id === undefined) throw new Error("That is not a signature from the signer");
+  return { r: `0x${point.slice(2).padStart(64, "0")}`, s: `0x${s.padStart(64, "0")}`, yParity: (sig.recovery_id % 2) as 0 | 1 };
+}
+
+/** Put the signature on the transaction and send it to Base. Returns the transaction hash. */
+export async function broadcast(tx: Unsigned, rsv: { r: Hex; s: Hex; yParity: 0 | 1 }): Promise<Hex> {
+  const signed = serializeTransaction(
+    { chainId: tx.chainId, to: tx.to, data: tx.data, value: BigInt(tx.value), nonce: tx.nonce, gas: BigInt(tx.gas), maxFeePerGas: BigInt(tx.maxFeePerGas), maxPriorityFeePerGas: BigInt(tx.maxPriorityFeePerGas), type: "eip1559" },
+    { r: rsv.r, s: rsv.s, yParity: rsv.yParity },
+  );
+  return client().sendRawTransaction({ serializedTransaction: signed });
+}
+
+export type Stamp = { at: number; chain: "base"; txHash: Hex; to: Hex; amount: string; what: string; by: string };
+
+export const stampsOf = async (petId: string): Promise<Stamp[]> => ((await getDoc<{ items: Stamp[] }>(`pocket-stamps-${petId}`).catch(() => null))?.items ?? []).slice().reverse();
+
+export async function addStamp(petId: string, stamp: Stamp) {
+  const items = (await getDoc<{ items: Stamp[] }>(`pocket-stamps-${petId}`).catch(() => null))?.items ?? [];
+  if (items.some((s) => s.txHash === stamp.txHash)) return;
+  await putDoc(`pocket-stamps-${petId}`, "misc", { items: [...items, stamp].slice(-100) });
+}
+
+const ALPHABET = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz";
+function base58decode(s: string): Uint8Array {
+  let n = 0n;
+  for (const c of s) {
+    const i = ALPHABET.indexOf(c);
+    if (i < 0) throw new Error("Bad base58");
+    n = n * 58n + BigInt(i);
+  }
+  let hex = n.toString(16);
+  if (hex.length % 2) hex = "0" + hex;
+  const body = Buffer.from(hex, "hex");
+  let zeros = 0;
+  for (const c of s) { if (c === "1") zeros++; else break; }
+  return Buffer.concat([Buffer.alloc(zeros), body]);
+}
