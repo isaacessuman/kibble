@@ -16,7 +16,9 @@ export async function GET(_: Request, { params }: { params: Promise<{ id: string
   const { id } = await params;
   if (!validPetId(id)) return NextResponse.json({ error: "Bad pet id" }, { status: 400 });
   try {
-    const [items, pet] = await Promise.all([near().view(PETS, "items", {}) as Promise<Item[]>, getPetView(id)]);
+    // the catalogue as the contract holds it; before the v6 contract is live, the same four at the same prices
+    const fallback: Item[] = [{ slug: "beanie", slot: "head", price: "20000000000000000000000" }, { slug: "scarf", slot: "neck", price: "20000000000000000000000" }, { slug: "bow", slot: "neck", price: "15000000000000000000000" }, { slug: "specs", slot: "face", price: "30000000000000000000000" }];
+    const [items, pet] = await Promise.all([(near().view(PETS, "items", {}) as Promise<Item[]>).catch(() => fallback), getPetView(id)]);
     if (!pet) return NextResponse.json({ error: "No such pet" }, { status: 404 });
     return NextResponse.json({ items, outfit: pet.outfit ?? [], wardrobe: pet.wardrobe ?? [] });
   } catch (e) {
@@ -47,6 +49,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
   } catch (e) {
     const message = e instanceof Error ? e.message : "Could not dress the pet";
     const status = /owner|permission/.test(message) ? 403 : /kibble|asleep|slot|No such item/.test(message) ? 409 : 500;
-    return NextResponse.json({ error: message.replace(/^.*Smart contract panicked: /, "") }, { status });
+    const friendly = /MethodNotFound/.test(message) ? "The wardrobe opens when the v6 pets contract is live." : message.replace(/^.*Smart contract panicked: /, "");
+    return NextResponse.json({ error: friendly }, { status });
   }
 }
