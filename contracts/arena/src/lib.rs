@@ -93,7 +93,22 @@ pub enum DuelStatus {
     Accepted,
     Settled,
     Cancelled,
+    /// The challenger's stake is being locked on the pets contract; nothing else may happen yet.
+    Locking,
+    /// An opponent's stake is being locked; a second accept or a cancel must wait for the callback.
+    Accepting,
 }
+
+/// Pet ids are the pets contract's token ids: small decimal integers. Anything else is refused
+/// before it can take up storage the arena pays for.
+fn assert_pet_id(id: &str) {
+    require!(!id.is_empty() && id.len() <= 20 && id.bytes().all(|b| b.is_ascii_digit()), "Bad pet id");
+}
+fn assert_short(s: &str, max: usize, what: &str) {
+    require!(s.len() <= max, format!("{} is too long", what));
+}
+/// The smallest stake or bounty: 0.001 NEAR, so a duel or job is never free storage.
+const MIN_AMOUNT: u128 = 1_000_000_000_000_000_000_000;
 
 #[near(serializers = [json, borsh])]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -217,8 +232,10 @@ impl Contract {
     /// Challenge another pet. The caller must own `pet_a`; the pets contract checks that
     /// when it locks the stake.
     pub fn create_duel(&mut self, pet_a: PetId, pet_b: PetId, stake: U128) -> Promise {
+        assert_pet_id(&pet_a);
+        assert_pet_id(&pet_b);
         require!(pet_a != pet_b, "A pet cannot duel itself");
-        require!(stake.0 > 0, "Stake something");
+        require!(stake.0 >= MIN_AMOUNT, "Stake at least 0.001 NEAR");
         let owner = env::predecessor_account_id();
         let id = self.next_duel;
         self.next_duel += 1;
@@ -231,7 +248,7 @@ impl Contract {
                 owner_a: owner.clone(),
                 owner_b: None,
                 stake,
-                status: DuelStatus::Open,
+                status: DuelStatus::Locking,
                 created_at: env::block_timestamp(),
                 riddle_hash: None,
                 referee: None,
@@ -241,21 +258,24 @@ impl Contract {
         );
         ext_pets::ext(self.config.pets.clone())
             .with_static_gas(GAS_PETS_CALL)
-            .lock_stake_for(pet_a, stake, owner)
-            .then(Self::ext(env::current_account_id()).with_static_gas(GAS_CALLBACK).on_stake_locked(id, false))
+            .lock_stake_for(pet_a, stake, owner.clone())
+            .then(Self::ext(env::current_account_id()).with_static_gas(GAS_CALLBACK).on_stake_locked(id, false, owner))
     }
 
     /// The opponent's owner accepts; their stake is locked too.
     pub fn accept_duel(&mut self, duel_id: DuelId) -> Promise {
         let owner = env::predecessor_account_id();
-        let duel = self.duels.get(&duel_id).expect("No such duel");
+        let duel = self.duels.get_mut(&duel_id).expect("No such duel");
         require!(duel.status == DuelStatus::Open, "Duel is not open");
         require!(duel.owner_a != owner, "You cannot accept your own challenge");
+        // one accept at a time: the status flips here, so a second accept or a cancel waits for the callback
+        duel.status = DuelStatus::Accepting;
+        duel.owner_b = Some(owner.clone());
         let (pet_b, stake) = (duel.pet_b.clone(), duel.stake);
         ext_pets::ext(self.config.pets.clone())
             .with_static_gas(GAS_PETS_CALL)
-            .lock_stake_for(pet_b, stake, owner)
-            .then(Self::ext(env::current_account_id()).with_static_gas(GAS_CALLBACK).on_stake_locked(duel_id, true))
+            .lock_stake_for(pet_b, stake, owner.clone())
+            .then(Self::ext(env::current_account_id()).with_static_gas(GAS_CALLBACK).on_stake_locked(duel_id, true, owner))
     }
 
     #[private]
@@ -263,21 +283,31 @@ impl Contract {
         &mut self,
         duel_id: DuelId,
         accepting: bool,
+        owner: AccountId,
         #[callback_result] locked: Result<bool, PromiseError>,
     ) -> bool {
         let ok = locked.unwrap_or(false);
         let duel = self.duels.get_mut(&duel_id).expect("No such duel");
         if accepting {
+            require!(duel.status == DuelStatus::Accepting, "Duel is not being accepted");
             if ok {
                 duel.status = DuelStatus::Accepted;
-                duel.owner_b = Some(env::signer_account_id());
+                duel.owner_b = Some(owner);
                 log!("duel {} accepted", duel_id);
             } else {
+                duel.status = DuelStatus::Open;
+                duel.owner_b = None;
                 log!("duel {} accept failed: stake not locked", duel_id);
             }
-        } else if !ok {
-            duel.status = DuelStatus::Cancelled;
-            log!("duel {} cancelled: challenger stake not locked", duel_id);
+        } else {
+            require!(duel.status == DuelStatus::Locking, "Duel is not being created");
+            if ok {
+                duel.status = DuelStatus::Open;
+                log!("duel {} open", duel_id);
+            } else {
+                duel.status = DuelStatus::Cancelled;
+                log!("duel {} cancelled: challenger stake not locked", duel_id);
+            }
         }
         ok
     }
@@ -303,6 +333,11 @@ impl Contract {
         reason: String,
     ) -> PromiseOrValue<bool> {
         self.assert_brain();
+        assert_short(&riddle_hash, 128, "riddle_hash");
+        assert_short(&reason, 512, "reason");
+        if let Some(r) = &referee {
+            assert_pet_id(r);
+        }
         let duel = self.duels.get_mut(&duel_id).expect("No such duel");
         require!(duel.status == DuelStatus::Accepted, "Duel is not accepted");
         duel.status = DuelStatus::Settled;
@@ -367,8 +402,9 @@ impl Contract {
     #[payable]
     pub fn post_job(&mut self, kind: String, brief_hash: String) -> Job {
         let bounty = env::attached_deposit().as_yoctonear();
-        require!(bounty > 0, "Attach the bounty");
+        require!(bounty >= MIN_AMOUNT, "Attach a bounty of at least 0.001 NEAR");
         require!(["naming", "summary", "writing"].contains(&kind.as_str()), "Unknown job kind");
+        assert_short(&brief_hash, 128, "brief_hash");
         let id = self.next_job;
         self.next_job += 1;
         let job = Job {
@@ -391,6 +427,7 @@ impl Contract {
 
     /// A pet's owner applies. Ownership is checked on the pets contract.
     pub fn apply(&mut self, job_id: JobId, pet_id: PetId) -> Promise {
+        assert_pet_id(&pet_id);
         let job = self.jobs.get(&job_id).expect("No such job");
         require!(job.status == JobStatus::Open, "Job is not open");
         require!(!job.applicants.contains(&pet_id), "Already applied");
@@ -430,6 +467,7 @@ impl Contract {
     /// Brain only: the assigned pet delivered. The text lives off-chain; its hash lives here.
     pub fn deliver(&mut self, job_id: JobId, output_hash: String) {
         self.assert_brain();
+        assert_short(&output_hash, 128, "output_hash");
         let job = self.jobs.get_mut(&job_id).expect("No such job");
         require!(job.status == JobStatus::Assigned, "Job is not assigned");
         job.output_hash = Some(output_hash);
@@ -473,11 +511,13 @@ impl Contract {
         }
     }
 
-    /// Poster cancels an open job and gets the bounty back.
+    /// Poster cancels an open job and gets the bounty back. An assigned job that nobody delivered
+    /// for three days can be cancelled too, so a bounty is never stuck.
     pub fn cancel_job(&mut self, job_id: JobId) -> Promise {
         let job = self.jobs.get_mut(&job_id).expect("No such job");
         require!(job.poster == env::predecessor_account_id(), "Not your job");
-        require!(job.status == JobStatus::Open, "Only open jobs can be cancelled");
+        let stale = job.status == JobStatus::Assigned && env::block_timestamp().saturating_sub(job.created_at) >= 3 * 86_400_000_000_000;
+        require!(job.status == JobStatus::Open || stale, "Only open jobs, or assigned jobs older than three days, can be cancelled");
         job.status = JobStatus::Refunded;
         let (poster, bounty) = (job.poster.clone(), job.bounty.0);
         Promise::new(poster).transfer(NearToken::from_yoctonear(bounty))
@@ -591,6 +631,7 @@ impl Contract {
 
     pub fn set_config(&mut self, config: Config) {
         self.assert_admin();
+        require!(config.referee_fee_bps <= 5_000 && config.job_fee_bps <= 5_000 && config.sale_fee_bps <= 5_000, "Fees are in basis points, at most 50%");
         self.config = config;
     }
 

@@ -40,7 +40,7 @@ export function DuelStage({ duel: initialDuel, transcript: initialTranscript, na
     };
     const h = setInterval(tick, 3000);
     tick();
-    if ((duel.status === "accepted" || duel.status === "open") && !running) {
+    if ((duel.status === "accepted" || duel.status === "open" || duel.status === "locking" || duel.status === "accepting") && !running) {
       setRunning(true);
       fetch("/api/duel/run", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ duelId: duel.id }) }).catch(() => undefined);
     }
@@ -62,7 +62,7 @@ export function DuelStage({ duel: initialDuel, transcript: initialTranscript, na
       <section className="wrap stack" style={{ paddingTop: 40, paddingBottom: 72, gap: 12 }}>
         <span className="label" style={{ color: "var(--kibble-deep)" }}>Arena · Duel #{duel.id}</span>
         <h1 className="display-lg">{names?.a ?? duel.pet_a} vs {names?.b ?? duel.pet_b}</h1>
-        <p className="body muted">{duel.status === "open" ? `Waiting for ${names?.b ?? duel.pet_b} to accept. This page updates by itself.` : duel.status === "accepted" ? "Both pets are thinking inside their enclaves and the referee is reading. The show starts the moment it settles." : `This duel is ${duel.status}.`}</p>
+        <p className="body muted">{duel.status === "locking" || duel.status === "accepting" ? "Locking the stakes on NEAR. This page updates by itself." : duel.status === "open" ? `Waiting for ${names?.b ?? duel.pet_b} to accept. This page updates by itself.` : duel.status === "accepted" ? "Both pets are thinking inside their enclaves and the referee is reading. The show starts the moment it settles." : `This duel is ${duel.status}.`}</p>
         {duel.status !== "cancelled" && <Strip tone="chain" busy>Live · watching duel #{duel.id} on NEAR</Strip>}
         <div className="row"><Button href="/arena">Back to the arena</Button></div>
       </section>

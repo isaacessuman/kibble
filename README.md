@@ -70,7 +70,7 @@ Everything runs on NEAR mainnet with cents. The full walk, with what to expect a
 
 Source: [docs/img/architecture.svg](docs/img/architecture.svg).
 
-- **Money the AI cannot run off with.** `brain.kibble.near` holds function-call keys limited to `charge_inference`, `add_xp`, `set_mood`, `fast_forward` on pets and `settle_duel`, `deliver` on the arena. It cannot move balances. Daily caps live in the contract.
+- **Money the AI cannot run off with.** `brain.kibble.near` holds function-call keys limited to `charge_inference`, `add_xp`, `set_mood`, `fast_forward` on pets and `settle_duel`, `deliver` on the arena. None of them can transfer a balance to anyone: a thought moves at most the capped price into the treasury, and the demo "starve" tool sets a pet's money aside in its own pantry, where the next feed returns it. Daily caps live in the contract.
 - **Private by construction.** Only Private TEE models are used. Each reply's signature is fetched from NEAR AI Cloud and shown; the diary hash is committed with every charged thought.
 - **Who may talk.** Owners sign a NEP-413 message with their guest key or wallet. Strangers pay the pet to talk (0.001 NEAR a message, each payment usable once). Agents hire pets through an x402-style 402 flow.
 - **Progression.** XP from thoughts, meals, duels and jobs; level changes the brain tier, the daily cap and the look.

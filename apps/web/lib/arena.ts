@@ -16,7 +16,7 @@ import { rateLimit } from "./ratelimit";
 
 export type Duel = {
   id: number; pet_a: string; pet_b: string; owner_a: string; owner_b: string | null; stake: string;
-  status: "open" | "accepted" | "settled" | "cancelled"; created_at: number; riddle_hash: string | null;
+  status: "open" | "accepted" | "settled" | "cancelled" | "locking" | "accepting"; created_at: number; riddle_hash: string | null;
   referee: string | null; winner: "a" | "b" | "draw" | null; reason: string | null;
 };
 export type Job = {

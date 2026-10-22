@@ -313,3 +313,14 @@ pub struct PetView {
     pub memory_root: Option<String>,
     pub daily_spent: U128,
 }
+
+impl PetView {
+    /// A placeholder view for a pet that has been retired, returned where a callback still expects one.
+    pub fn gone(id: &TokenId) -> PetView {
+        PetView {
+            id: id.clone(), name: "(retired)".into(), species: Species::Blob, palette: "ink".into(), personality_id: "sleepy".into(), rare_trait: Trait::None,
+            balance: U128(0), locked: U128(0), earned: U128(0), kibble: 0, level: 0, xp: 0, xp_to_next: 0, abandoned: false, mood: Mood::Asleep,
+            age_days: 0, born_at: 0, last_fed_at: 0, last_active_at: 0, thoughts: 0, fed_by: 0, jobs_done: 0, rating: 0.0, duel_wins: 0, duel_losses: 0, memory_root: None, daily_spent: U128(0),
+        }
+    }
+}

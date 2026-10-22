@@ -16,9 +16,14 @@ export async function POST(req: Request) {
   if (!Number.isInteger(duelId)) return NextResponse.json({ error: "duelId is required" }, { status: 400 });
   try {
     let duel = await getDuel(duelId);
+    // a fresh challenge is "locking" until the pets contract confirms the stake; wait for it to open
+    for (let i = 0; i < 6 && duel?.status === "locking"; i++) {
+      await new Promise((r) => setTimeout(r, 1500));
+      duel = await getDuel(duelId);
+    }
     if (duel?.status === "open" && (await autoAccept(duelId))) {
       // give the chain a moment to finalise the acceptance callback
-      for (let i = 0; i < 6 && duel?.status !== "accepted"; i++) {
+      for (let i = 0; i < 8 && duel?.status !== "accepted"; i++) {
         await new Promise((r) => setTimeout(r, 1500));
         duel = await getDuel(duelId);
       }

@@ -79,13 +79,113 @@ fn feed_takes_fee_and_wakes_a_sleeping_pet() {
     testing_env!(ctx(admin(), 0, DAY).build());
     c.fast_forward(id.clone(), 0, true);
     assert_eq!(c.get_pet(id.clone()).unwrap().mood, Mood::Asleep);
-    // a stranger feeds 1 NEAR
+    // the demo tool set the money aside, it did not take it
+    assert_eq!(c.pantry_of(id.clone()).0, NEAR / 5);
+    assert_eq!(c.treasury_balance().0, NEAR / 10, "only the mint fee is in the treasury");
+    // a stranger feeds 1 NEAR: the pantry comes back with it
     testing_env!(ctx(bob(), NEAR, DAY + 10).build());
     let v = c.feed(id.clone());
-    assert_eq!(v.balance.0, NEAR * 98 / 100);
+    assert_eq!(v.balance.0, NEAR * 98 / 100 + NEAR / 5);
     assert_eq!(v.mood, Mood::Content);
     assert_eq!(v.fed_by, 1);
-    assert_eq!(c.treasury_balance().0, NEAR / 10 + NEAR / 5 + NEAR * 2 / 100);
+    assert_eq!(c.pantry_of(id.clone()).0, 0);
+    assert_eq!(c.treasury_balance().0, NEAR / 10 + NEAR * 2 / 100);
+}
+
+// ----------------------------------------------------------- audit of 22 Oct
+
+#[test]
+fn retiring_a_starved_pet_refunds_the_pantry_too() {
+    let mut c = setup();
+    let id = mint_for(&mut c, alice(), NEAR / 5);
+    testing_env!(ctx(admin(), 0, DAY).build());
+    c.fast_forward(id.clone(), 0, true);
+    testing_env!(ctx(alice(), 0, DAY).build());
+    let _ = c.retire(id.clone());
+    assert!(c.get_pet(id.clone()).is_none());
+    assert_eq!(c.pantry_of(id).0, 0);
+}
+
+#[test]
+fn linking_a_wallet_drops_market_approvals() {
+    let mut c = setup();
+    let id = mint_for(&mut c, alice(), NEAR / 5);
+    testing_env!(ctx(alice(), NEAR / 100, DAY).build());
+    c.nft_approve(id.clone(), arena(), None);
+    assert!(c.nft_is_approved(id.clone(), arena(), None));
+    testing_env!(ctx(alice(), 0, DAY).build());
+    c.link_owner(id.clone(), bob());
+    assert!(!c.nft_is_approved(id.clone(), arena(), None), "a listing must not survive a change of owner");
+    assert_eq!(c.nft_token(id).unwrap().owner_id, bob());
+}
+
+#[test]
+fn adopting_from_the_shelter_drops_market_approvals() {
+    let mut c = setup();
+    let id = mint_for(&mut c, alice(), NEAR / 5);
+    testing_env!(ctx(alice(), NEAR / 100, DAY).build());
+    c.nft_approve(id.clone(), arena(), None);
+    // the pet is drained and forgotten for two weeks
+    testing_env!(ctx(admin(), 0, DAY).build());
+    c.fast_forward(id.clone(), 15, true);
+    testing_env!(ctx(bob(), NEAR / 5, 20 * DAY).build());
+    let v = c.adopt_abandoned(id.clone());
+    assert_eq!(c.nft_token(id.clone()).unwrap().owner_id, bob());
+    assert!(!c.nft_is_approved(id.clone(), arena(), None));
+    // the pantry came back to the pet with the adopter's food
+    assert_eq!(v.balance.0, NEAR / 5 * 98 / 100 + NEAR / 5);
+}
+
+#[test]
+#[should_panic(expected = "Pet is asleep")]
+fn a_pet_with_everything_locked_cannot_think_for_free() {
+    let mut c = setup();
+    let id = mint_for(&mut c, alice(), NEAR / 5);
+    // a high-level pet may stake its whole bowl
+    testing_env!(ctx(brain(), 0, DAY).build());
+    c.add_xp(id.clone(), 100_000);
+    testing_env!(ctx(arena(), 0, DAY).build());
+    assert!(c.lock_stake_for(id.clone(), U128(NEAR / 5), alice()));
+    testing_env!(ctx(brain(), 0, DAY).build());
+    c.charge_inference(id, U128(800_000_000_000_000_000_000), None);
+}
+
+#[test]
+fn unlocking_wakes_a_pet_that_has_money_again() {
+    let mut c = setup();
+    let id = mint_for(&mut c, alice(), NEAR / 5);
+    testing_env!(ctx(brain(), 0, DAY).build());
+    c.add_xp(id.clone(), 100_000);
+    testing_env!(ctx(arena(), 0, DAY).build());
+    assert!(c.lock_stake_for(id.clone(), U128(NEAR / 5), alice()));
+    testing_env!(ctx(brain(), 0, DAY).build());
+    c.set_mood(id.clone(), Mood::Asleep);
+    testing_env!(ctx(arena(), 0, DAY).build());
+    c.unlock(id.clone(), U128(NEAR / 5));
+    assert_ne!(c.get_pet(id).unwrap().mood, Mood::Asleep, "the view derives the mood from the bowl again");
+}
+
+#[test]
+fn paying_a_retired_pet_goes_to_the_treasury_instead_of_failing() {
+    let mut c = setup();
+    let a = mint_for(&mut c, alice(), NEAR / 5);
+    let b = mint_for(&mut c, bob(), NEAR / 5);
+    testing_env!(ctx(arena(), 0, DAY).build());
+    assert!(c.lock_stake_for(a.clone(), U128(NEAR / 50), alice()));
+    testing_env!(ctx(bob(), 0, DAY).build());
+    let _ = c.retire(b.clone());
+    let before = c.treasury_balance().0;
+    testing_env!(ctx(arena(), 0, DAY).build());
+    c.pay_from_locked(a, U128(NEAR / 50), PayTo::Pet { pet_id: b, reason: "duel_win".into() });
+    assert_eq!(c.treasury_balance().0, before + NEAR / 50);
+}
+
+#[test]
+#[should_panic(expected = "feed_fee_bps")]
+fn config_fees_are_bounded() {
+    let mut c = setup();
+    testing_env!(ctx(admin(), 0, DAY).build());
+    c.set_config(Config { feed_fee_bps: 9_000, ..config() });
 }
 
 #[test]

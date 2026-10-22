@@ -38,18 +38,18 @@ fn duel_lifecycle_open_accept_settle() {
     testing_env!(ctx(alice(), 0).build());
     let _ = c.create_duel("1".into(), "2".into(), U128(NEAR / 100));
     let d = c.get_duel(1).unwrap();
-    assert_eq!(d.status, DuelStatus::Open);
+    assert_eq!(d.status, DuelStatus::Locking, "nothing can happen until the stake is locked");
     assert_eq!(d.owner_a, alice());
     // the pets contract locked the challenger's stake
     testing_env!(ctx(arena_acct(), 0).signer_account_id(alice()).build());
-    assert!(c.on_stake_locked(1, false, Ok(true)));
+    assert!(c.on_stake_locked(1, false, alice(), Ok(true)));
     assert_eq!(c.get_duel(1).unwrap().status, DuelStatus::Open);
     assert_eq!(c.open_duels(None).len(), 1);
     // bob accepts and his stake locks
     testing_env!(ctx(bob(), 0).build());
     let _ = c.accept_duel(1);
     testing_env!(ctx(arena_acct(), 0).signer_account_id(bob()).build());
-    assert!(c.on_stake_locked(1, true, Ok(true)));
+    assert!(c.on_stake_locked(1, true, bob(), Ok(true)));
     let d = c.get_duel(1).unwrap();
     assert_eq!(d.status, DuelStatus::Accepted);
     assert_eq!(d.owner_b, Some(bob()));
@@ -71,13 +71,13 @@ fn duel_is_cancelled_when_the_challenger_cannot_stake() {
     testing_env!(ctx(alice(), 0).build());
     let _ = c.create_duel("1".into(), "2".into(), U128(NEAR));
     testing_env!(ctx(arena_acct(), 0).build());
-    assert!(!c.on_stake_locked(1, false, Ok(false)));
+    assert!(!c.on_stake_locked(1, false, alice(), Ok(false)));
     assert_eq!(c.get_duel(1).unwrap().status, DuelStatus::Cancelled);
     // a failed promise counts as not locked too
     testing_env!(ctx(alice(), 0).build());
     let _ = c.create_duel("1".into(), "2".into(), U128(NEAR));
     testing_env!(ctx(arena_acct(), 0).build());
-    assert!(!c.on_stake_locked(2, false, Err(PromiseError::Failed)));
+    assert!(!c.on_stake_locked(2, false, alice(), Err(PromiseError::Failed)));
     assert_eq!(c.get_duel(2).unwrap().status, DuelStatus::Cancelled);
 }
 
@@ -87,6 +87,9 @@ fn cannot_accept_own_duel() {
     let mut c = setup();
     testing_env!(ctx(alice(), 0).build());
     let _ = c.create_duel("1".into(), "2".into(), U128(NEAR / 100));
+    testing_env!(ctx(arena_acct(), 0).build());
+    assert!(c.on_stake_locked(1, false, alice(), Ok(true)));
+    testing_env!(ctx(alice(), 0).build());
     let _ = c.accept_duel(1);
 }
 
@@ -97,11 +100,11 @@ fn only_brain_settles() {
     testing_env!(ctx(alice(), 0).build());
     let _ = c.create_duel("1".into(), "2".into(), U128(NEAR / 100));
     testing_env!(ctx(arena_acct(), 0).build());
-    c.on_stake_locked(1, false, Ok(true));
+    c.on_stake_locked(1, false, alice(), Ok(true));
     testing_env!(ctx(bob(), 0).build());
     let _ = c.accept_duel(1);
     testing_env!(ctx(arena_acct(), 0).build());
-    c.on_stake_locked(1, true, Ok(true));
+    c.on_stake_locked(1, true, bob(), Ok(true));
     testing_env!(ctx(alice(), 0).build());
     let _ = c.settle_duel(1, "h".into(), None, Winner::A, "x".into());
 }
@@ -121,6 +124,9 @@ fn challenger_can_cancel_an_open_duel() {
     let mut c = setup();
     testing_env!(ctx(alice(), 0).build());
     let _ = c.create_duel("1".into(), "2".into(), U128(NEAR / 100));
+    testing_env!(ctx(arena_acct(), 0).build());
+    assert!(c.on_stake_locked(1, false, alice(), Ok(true)));
+    testing_env!(ctx(alice(), 0).build());
     let _ = c.cancel_duel(1);
     assert_eq!(c.get_duel(1).unwrap().status, DuelStatus::Cancelled);
 }
@@ -257,4 +263,119 @@ fn seller_can_unlist() {
     testing_env!(ctx(alice(), 0).build());
     c.unlist("1".into());
     assert!(c.get_listing("1".into()).is_none());
+}
+
+
+// ----------------------------------------------------------- audit of 22 Oct: duel races and storage
+
+fn open_duel(c: &mut Contract) -> DuelId {
+    testing_env!(ctx(alice(), 0).build());
+    let _ = c.create_duel("1".into(), "2".into(), U128(NEAR / 100));
+    testing_env!(ctx(arena_acct(), 0).build());
+    assert!(c.on_stake_locked(1, false, alice(), Ok(true)));
+    1
+}
+
+#[test]
+#[should_panic(expected = "Duel is not open")]
+fn cannot_cancel_while_the_stake_is_still_locking() {
+    let mut c = setup();
+    testing_env!(ctx(alice(), 0).build());
+    let _ = c.create_duel("1".into(), "2".into(), U128(NEAR / 100));
+    // the lock callback has not arrived; cancelling now would unlock money that was never locked
+    let _ = c.cancel_duel(1);
+}
+
+#[test]
+#[should_panic(expected = "Duel is not open")]
+fn cannot_accept_twice() {
+    let mut c = setup();
+    let id = open_duel(&mut c);
+    testing_env!(ctx(bob(), 0).build());
+    let _ = c.accept_duel(id);
+    assert_eq!(c.get_duel(id).unwrap().status, DuelStatus::Accepting);
+    let _ = c.accept_duel(id);
+}
+
+#[test]
+#[should_panic(expected = "Duel is not open")]
+fn cannot_cancel_while_an_accept_is_pending() {
+    let mut c = setup();
+    let id = open_duel(&mut c);
+    testing_env!(ctx(bob(), 0).build());
+    let _ = c.accept_duel(id);
+    testing_env!(ctx(alice(), 0).build());
+    let _ = c.cancel_duel(id);
+}
+
+#[test]
+fn a_failed_accept_reopens_the_duel_without_an_opponent() {
+    let mut c = setup();
+    let id = open_duel(&mut c);
+    testing_env!(ctx(bob(), 0).build());
+    let _ = c.accept_duel(id);
+    testing_env!(ctx(arena_acct(), 0).build());
+    assert!(!c.on_stake_locked(id, true, bob(), Ok(false)));
+    let d = c.get_duel(id).unwrap();
+    assert_eq!(d.status, DuelStatus::Open);
+    assert_eq!(d.owner_b, None);
+    assert_eq!(c.open_duels(None).len(), 1);
+}
+
+#[test]
+fn the_accept_callback_records_the_caller_not_the_signer() {
+    let mut c = setup();
+    let id = open_duel(&mut c);
+    testing_env!(ctx(bob(), 0).build());
+    let _ = c.accept_duel(id);
+    // a relayer signed the transaction; the owner is whoever called accept_duel
+    testing_env!(ctx(arena_acct(), 0).signer_account_id(admin()).build());
+    assert!(c.on_stake_locked(id, true, bob(), Ok(true)));
+    assert_eq!(c.get_duel(id).unwrap().owner_b, Some(bob()));
+}
+
+#[test]
+#[should_panic(expected = "Bad pet id")]
+fn duels_refuse_pet_ids_that_are_not_token_ids() {
+    let mut c = setup();
+    testing_env!(ctx(alice(), 0).build());
+    let _ = c.create_duel("x".repeat(5000), "2".into(), U128(NEAR / 100));
+}
+
+#[test]
+#[should_panic(expected = "Stake at least")]
+fn duels_need_a_real_stake() {
+    let mut c = setup();
+    testing_env!(ctx(alice(), 0).build());
+    let _ = c.create_duel("1".into(), "2".into(), U128(1));
+}
+
+#[test]
+fn an_assigned_job_nobody_delivered_can_be_cancelled_after_three_days() {
+    let mut c = setup();
+    testing_env!(ctx(alice(), NEAR / 20).build());
+    let job = c.post_job("naming".into(), "h".into());
+    testing_env!(ctx(bob(), 0).build());
+    let _ = c.apply(job.id, "7".into());
+    testing_env!(ctx(arena_acct(), 0).build());
+    assert!(c.on_apply_checked(job.id, "7".into(), Ok(true)));
+    testing_env!(ctx(alice(), 0).build());
+    c.assign(job.id, "7".into());
+    // too early
+    let early = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        testing_env!(ctx(alice(), 0).block_timestamp(1_000 + 86_400_000_000_000).build());
+        let _ = c.cancel_job(job.id);
+    }));
+    assert!(early.is_err(), "one day is too early");
+    testing_env!(ctx(alice(), 0).block_timestamp(1_000 + 3 * 86_400_000_000_000).build());
+    let _ = c.cancel_job(job.id);
+    assert_eq!(c.get_job(job.id).unwrap().status, JobStatus::Refunded);
+}
+
+#[test]
+#[should_panic(expected = "basis points")]
+fn fees_are_bounded() {
+    let mut c = setup();
+    testing_env!(ctx(admin(), 0).build());
+    c.set_config(Config { referee_fee_bps: 20_000, ..config() });
 }
