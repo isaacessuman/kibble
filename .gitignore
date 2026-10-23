@@ -33,3 +33,6 @@ apps/web/playwright-report/
 
 # key exports downloaded from partner portals
 api-keys-*.csv
+
+# hero film working files (takes, auditions); the finished cut goes to apps/web/public/film
+film-work/
