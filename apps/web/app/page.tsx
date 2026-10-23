@@ -10,7 +10,6 @@ export const dynamic = "force-dynamic";
 
 // the same lists the guide shows, which match the contract's roll
 const PERSONALITIES = [["Grumpy", "dry, deadpan, secretly devoted"], ["Hype", "boundless enthusiasm"], ["Anxious", "earnest, worries about the kibble"], ["Sage", "an old soul in a small body"], ["Sleepy", "warm and easily pleased"], ["Detective", "deduces from tiny clues"], ["Poet", "answers in soft lines"], ["Cheeky", "a little menace with charm"]] as const;
-const FILM_SCENES = [["Adopt", "kibble"], ["Feed", "gold"], ["Think in private", "lilac"], ["Arena", "coral"], ["Tournament", "gold"], ["Jobs", "sky"], ["Market", "mint"], ["Breed", "coral"], ["Wardrobe", "lilac"], ["Letters", "sky"]] as const;
 const TRAITS = [["crown", "Crown", "cat"], ["halo", "Halo", "owl"], ["shades", "Shades", "frog"], ["sparkle", "Sparkle", "blob"]] as const;
 
 export default async function Landing() {
@@ -81,25 +80,21 @@ export default async function Landing() {
         </div>
       </section>
 
-      {/* live numbers, read from the chain on every load, on a card that rides up over the hero's foot */}
-      <section className="wrap kb-pulse" aria-label="Kibble right now">
-        <div className="kb-pulse__card">
-          <span className="kb-pulse__live"><span className="kb-pulse__dot" aria-hidden="true" />Live on NEAR mainnet</span>
-          <div className="kb-pulse__stats">
-            <PulseStat tone="kibble" icon="paw" n={String(pets.length)} label="Pets alive" />
-            <PulseStat tone="mint" icon="bowl" n={money(totalKibble)} label="Kibble in bellies" />
-            <PulseStat tone="lilac" icon="lock" n={thoughts.toLocaleString("en-US")} label="Private thoughts" />
-          </div>
+      <section className="wrap" style={{ paddingTop: 28, paddingBottom: 8 }}>
+        <div className="row" style={{ gap: 32, justifyContent: "center" }}>
+          <Stat n={String(pets.length)} label="Pets alive" />
+          <Stat n={money(totalKibble)} label="Kibble in bellies" />
+          <Stat n={thoughts.toLocaleString("en-US")} label="Private thoughts" />
         </div>
       </section>
 
-      <section className="wrap stack" style={{ paddingTop: 56, paddingBottom: 72, gap: 24 }}>
-        <div className="kb-film-head">
-          <span className="kb-film-head__eyebrow">Ninety seconds in Kibble Town</span>
-          <h2 className="display-lg" style={{ margin: 0 }}>What a pet can do.</h2>
-          <ul className="kb-film-head__scenes" aria-label="What the film shows">
-            {FILM_SCENES.map(([name, tone]) => <li key={name} className={`kb-film-head__scene kb-film-head__scene--${tone}`}>{name}</li>)}
-          </ul>
+      <section className="wrap stack" style={{ paddingTop: 48, paddingBottom: 72, gap: 20 }}>
+        <div className="kb-home-head">
+          <div className="stack" style={{ gap: 6, minWidth: 0 }}>
+            <span className="label" style={{ color: "var(--kibble-deep)" }}>Ninety seconds in Kibble Town</span>
+            <h2 className="display-lg" style={{ margin: 0 }}>What a pet can do.</h2>
+          </div>
+          <span className="body muted" style={{ maxWidth: "44ch" }}>Adopt, feed, the Arena, the Sunday Tournament, Jobs, the Market, breeding and the Wardrobe, narrated.</span>
         </div>
         <HeroFilm />
       </section>
@@ -293,22 +288,11 @@ export default async function Landing() {
   );
 }
 
-const ICONS = {
-  paw: <><circle cx="6.5" cy="9" r="1.8" /><circle cx="10" cy="5.5" r="1.8" /><circle cx="14" cy="5.5" r="1.8" /><circle cx="17.5" cy="9" r="1.8" /><path d="M12 11c-3 0-5.5 3.2-5.5 5.6 0 1.7 1.3 2.4 2.8 2.4 1.2 0 1.8-.6 2.7-.6s1.5.6 2.7.6c1.5 0 2.8-.7 2.8-2.4C17.5 14.2 15 11 12 11z" /></>,
-  bowl: <><path d="M3.5 11h17a8.5 8.5 0 0 1-17 0z" /><path d="M8 8.5c.5-1.2 1.4-1.8 2.4-1.8M12.5 7.2c.6-1 1.5-1.5 2.5-1.4" /></>,
-  lock: <><rect x="5" y="10.5" width="14" height="9.5" rx="2.5" /><path d="M8.5 10.5V8a3.5 3.5 0 0 1 7 0v2.5" /><path d="M12 14.2v2.2" /></>,
-} as const;
-
-function PulseStat({ n, label, icon, tone }: { n: string; label: string; icon: keyof typeof ICONS; tone: "kibble" | "mint" | "lilac" }) {
+function Stat({ n, label }: { n: string; label: string }) {
   return (
-    <div className={`kb-pulse__stat kb-pulse__stat--${tone}`}>
-      <span className="kb-pulse__icon" aria-hidden="true">
-        <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">{ICONS[icon]}</svg>
-      </span>
-      <span className="stack" style={{ gap: 2, minWidth: 0 }}>
-        <span className="kb-pulse__num">{n}</span>
-        <span className="label muted">{label}</span>
-      </span>
+    <div className="stack" style={{ gap: 2 }}>
+      <span className="num-lg">{n}</span>
+      <span className="label muted">{label}</span>
     </div>
   );
 }
