@@ -18,11 +18,11 @@ SITE_URL="https://playkibble.netlify.app"
 SITE_ID="cf2db67c-6a03-41a0-8168-c08ac2b8a126"
 
 [ -f "$ENV" ] || { echo "No .env at $ENV"; exit 1; }
-TOKEN="$(grep -E '^TELEGRAM_BOT_TOKEN=' "$ENV" | tail -1 | cut -d= -f2- | tr -d '"'"'"' \r')"
+TOKEN="$(grep -E '^TELEGRAM_BOT_TOKEN=' "$ENV" | tail -1 | cut -d= -f2- | tr -d '"'"'"' \r' || true)"
 if [ -z "$TOKEN" ]; then
   # ask for it here, hidden as you paste, and keep it only in .env (never printed)
   printf "Paste the bot token from BotFather (it stays hidden), then press Enter: "
-  IFS= read -rs TOKEN; echo
+  IFS= read -rs TOKEN || true; echo
   TOKEN="$(printf '%s' "$TOKEN" | tr -d ' \r\n')"
   [ -n "$TOKEN" ] || { echo "No token given."; exit 1; }
   printf '\nTELEGRAM_BOT_TOKEN=%s\n' "$TOKEN" >> "$ENV"
