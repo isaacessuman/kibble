@@ -18,7 +18,7 @@ type Rolled = { id: string; name: string; species: "cat" | "pup" | "frog" | "owl
 
 export default function Adopt() {
   const router = useRouter();
-  const [name, setName] = useState("Biscuit");
+  const [name, setName] = useState("");
   const [nick, setNick] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -116,7 +116,7 @@ export default function Adopt() {
             <div className="stack" style={{ gap: 8 }}>
               <label className="small" htmlFor="petname">Pet name</label>
               <div className="row">
-                <input className="input" id="petname" value={name} onChange={(e) => setName(e.target.value)} maxLength={24} style={{ flex: 1 }} disabled={busy} />
+                <input className="input" id="petname" value={name} onChange={(e) => setName(e.target.value)} maxLength={24} style={{ flex: 1 }} disabled={busy} placeholder="Give your pet a name" autoComplete="off" />
                 <Button variant="secondary" size="sm" onClick={() => setName(namePool[Math.floor(Math.random() * namePool.length)])}>Random</Button>
               </div>
             </div>
@@ -150,7 +150,7 @@ export default function Adopt() {
             {error && <Strip tone="warn">{error}</Strip>}
             <div className="row" style={{ justifyContent: "space-between", paddingTop: 8, borderTop: "1px solid var(--cream-200)" }}>
               <span className="small muted">{mode === "sponsored" ? "Takes about five seconds. Two transactions on NEAR." : wallet.account ? "One transaction, signed in your wallet." : "Your wallet opens to connect, then to sign."}</span>
-              <Button size="lg" type="submit" disabled={busy || name.trim().length < 2}>{busy ? (mode === "wallet" ? "Confirm in your wallet" : "Rolling your pet") : `Adopt ${name || "it"}`}</Button>
+              <Button size="lg" type="submit" disabled={busy || name.trim().length < 2}>{busy ? (mode === "wallet" ? "Confirm in your wallet" : "Rolling your pet") : `Adopt ${name.trim() || "your pet"}`}</Button>
             </div>
           </form>
         </div>
