@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useEffect, useRef, useState, type MouseEvent, type ReactNode } from "react";
 import { loadSession } from "@/lib/session";
+import { idleClipFor, placeClipFor, reactionClipFor, type Reaction } from "@/lib/motion";
 import { useWallet } from "@/lib/wallet";
 
 /* TSX ports of the Kibble design system components (see design-system/project/components).
@@ -282,6 +283,41 @@ export function chirp(species: Species, mood: Mood = "content") {
 }
 
 /** The pet render, alive: idle motion by mood, a hover reaction by species, cursor tilt, a talk squash on click. */
+/** Motion is welcome: no reduced-motion preference and no data saver. Read after mount only. */
+function motionWelcome() {
+  if (typeof window === "undefined") return false;
+  if (window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) return false;
+  const c = (navigator as Navigator & { connection?: { saveData?: boolean } }).connection;
+  return !c?.saveData;
+}
+
+/** The living part of a sprite: the idle loop plays while the sprite is on screen and is shown only
+    once it is actually playing (so the still never flashes away); a reaction plays once on top. */
+function useLiveSprite(ref: React.RefObject<HTMLDivElement | null>, src: string, species: string, react: { kind: Reaction; key: number } | null | undefined, still?: boolean) {
+  const [ok, setOk] = useState(false);
+  const [live, setLive] = useState(false);
+  const [reacting, setReacting] = useState<{ src: string; key: number } | null>(null);
+  const idleRef = useRef<HTMLVideoElement>(null);
+  useEffect(() => setOk(motionWelcome()), []);
+  const idle = ok && !still ? idleClipFor(src) : null;
+  useEffect(() => setLive(false), [idle]);
+  // loops start on their own; the watcher pauses the ones scrolled away and resumes them on the way back,
+  // so a page of pets never plays them all at once
+  useEffect(() => {
+    const el = ref.current, v = idleRef.current;
+    if (!idle || !el || !v) return;
+    const io = new IntersectionObserver(([e]) => { if (e.isIntersecting) void v.play().catch(() => undefined); else v.pause(); }, { rootMargin: "160px" });
+    io.observe(el);
+    return () => io.disconnect();
+  }, [idle, ref]);
+  useEffect(() => {
+    if (!ok || !react) return;
+    const clip = reactionClipFor(species, react.kind);
+    if (clip) setReacting({ src: clip, key: react.key });
+  }, [ok, species, react?.kind, react?.key]); // eslint-disable-line react-hooks/exhaustive-deps
+  return { idle, live, reacting, idleRef, onIdlePlaying: () => setLive(true), endReaction: () => setReacting(null) };
+}
+
 export function PetSprite({
   src,
   species,
@@ -291,6 +327,8 @@ export function PetSprite({
   level = 1,
   onClick,
   className,
+  react,
+  still,
 }: {
   src: string;
   species: Species;
@@ -300,9 +338,14 @@ export function PetSprite({
   size?: number | string;
   onClick?: () => void;
   className?: string;
+  /** play a one-shot reaction (eating, cheering) over the idle loop; change `key` to play it again */
+  react?: { kind: Reaction; key: number } | null;
+  /** keep the still image even when a loop exists */
+  still?: boolean;
 }) {
   const ref = useRef<HTMLDivElement>(null);
   const [talking, setTalking] = useState(false);
+  const { idle, live, reacting, endReaction, onIdlePlaying, idleRef } = useLiveSprite(ref, src, species, react, still);
   const onMove = (e: MouseEvent<HTMLDivElement>) => {
     const el = ref.current;
     if (!el || mood === "asleep") return;
@@ -328,7 +371,7 @@ export function PetSprite({
   return (
     <div
       ref={ref}
-      className={cx("kb-sprite", `kb-sprite--${species}`, `kb-sprite--${mood}`, level >= 10 ? "kb-sprite--legend" : level >= 5 ? "kb-sprite--evolved" : null, talking && "kb-sprite--talk", className)}
+      className={cx("kb-sprite", `kb-sprite--${species}`, `kb-sprite--${mood}`, level >= 10 ? "kb-sprite--legend" : level >= 5 ? "kb-sprite--evolved" : null, talking && "kb-sprite--talk", live && "kb-sprite--live", reacting && "kb-sprite--reacting", className)}
       style={style}
       onMouseMove={onMove}
       onMouseLeave={onLeave}
@@ -357,6 +400,23 @@ export function PetSprite({
       <span className="kb-sprite__zz" />
       <span className="kb-sprite__zz" />
       <span className="kb-sprite__zz" />
+      {idle && <video ref={idleRef} className="kb-sprite__img kb-sprite__vid" src={idle} muted loop autoPlay playsInline preload="metadata" aria-hidden="true" onPlaying={onIdlePlaying} />}
+      {reacting && <video key={reacting.key} className="kb-sprite__img kb-sprite__vid kb-sprite__vid--react" src={reacting.src} muted playsInline autoPlay aria-hidden="true" onEnded={endReaction} onError={endReaction} />}
+    </div>
+  );
+}
+
+/** The hero illustration; a town place with an ambient loop plays it once it is actually playing. */
+function HeroArt({ art, artAlt }: { art: string; artAlt: string }) {
+  const [ok, setOk] = useState(false);
+  const [live, setLive] = useState(false);
+  useEffect(() => setOk(motionWelcome()), []);
+  const clip = ok ? placeClipFor(art) : null;
+  return (
+    <div className={cx("kb-hero__art", live && "kb-hero__art--live")} aria-hidden={artAlt === ""}>
+      {/* eslint-disable-next-line @next/next/no-img-element */}
+      <img src={art} alt={artAlt} />
+      {clip && <video className="kb-hero__vid" src={clip} muted loop autoPlay playsInline preload="metadata" aria-hidden="true" onPlaying={() => setLive(true)} />}
     </div>
   );
 }
@@ -397,10 +457,7 @@ export function PageHero({
       {aside ? (
         <div className="kb-hero__aside">{aside}</div>
       ) : art ? (
-        <div className="kb-hero__art" aria-hidden={artAlt === ""}>
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img src={art} alt={artAlt} />
-        </div>
+        <HeroArt art={art} artAlt={artAlt} />
       ) : null}
     </section>
   );

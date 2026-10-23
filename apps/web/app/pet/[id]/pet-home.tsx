@@ -115,6 +115,8 @@ export function PetHome({ pet: initial, history = [], lastReceipt = null, others
   };
   const [error, setError] = useState<string | null>(null);
   const [feeding, setFeeding] = useState(false);
+  // a one-shot reaction on the big sprite: it eats when fed
+  const [reaction, setReaction] = useState<{ kind: "eat" | "cheer"; key: number } | null>(null);
   const [refill, setRefill] = useState<"idle" | "busy" | "done">("idle");
   const askRefill = async () => {
     if (!access || access.kind !== "owner") return;
@@ -173,7 +175,7 @@ export function PetHome({ pet: initial, history = [], lastReceipt = null, others
 
   return (
     <section className="wrap grid" style={{ gridTemplateColumns: "1fr", gap: 32, paddingTop: 32, paddingBottom: 32, alignItems: "start" }}>
-      {feeding && <FeedSheet petId={pet.id} petName={pet.name} onClose={() => setFeeding(false)} onFed={() => { setFeeding(false); wake(); const t = cachedToken(initial.id); if (t && !access) setAccess({ token: t.token, kind: t.kind }); router.refresh(); }} />}
+      {feeding && <FeedSheet petId={pet.id} petName={pet.name} onClose={() => setFeeding(false)} onFed={() => { setFeeding(false); setReaction({ kind: "eat", key: Date.now() }); wake(); const t = cachedToken(initial.id); if (t && !access) setAccess({ token: t.token, kind: t.kind }); router.refresh(); }} />}
       <style>{`@media (min-width: 980px){ .pet-cols { grid-template-columns: 420px 1fr !important; } }`}</style>
       <div className="pet-cols grid" style={{ gridTemplateColumns: "1fr", gap: 32, alignItems: "start" }}>
         <div className="stack" style={{ gap: 16 }}>
@@ -183,7 +185,7 @@ export function PetHome({ pet: initial, history = [], lastReceipt = null, others
               {pet.trait && <Badge tone="rare">{pet.trait}</Badge>}
             </div>
             <div style={{ position: "relative", width: "100%", display: "grid", justifyItems: "center" }}>
-              <PetSprite src={renderFor({ ...pet, outfit })} species={pet.species} mood={mood} name={pet.name} level={level} size="min(380px, 100%)" onClick={() => {}} />
+              <PetSprite src={renderFor({ ...pet, outfit })} species={pet.species} mood={mood} name={pet.name} level={level} size="min(380px, 100%)" react={reaction} />
               {levelUp && (
                 <div className="kb-levelup" aria-live="polite">
                   {Array.from({ length: 18 }).map((_, i) => (

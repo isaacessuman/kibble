@@ -271,3 +271,20 @@
 .pp>section,.jd>section,.pv>section,.tn>section,.br>section{box-sizing:border-box}
 /* the owner badge a page puts in the nav: a long account name is cut with an ellipsis, never past the edge */
 .kb-nav__owner{max-width:100%;min-width:0;overflow:hidden;text-overflow:ellipsis;display:inline-block;vertical-align:middle}
+/* living sprites: the video sits exactly over the still; the still hides only once the loop plays */
+.kb-sprite__vid{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;opacity:0;transition:opacity .25s ease;animation:none;pointer-events:none;background:transparent}
+.kb-sprite--live .kb-sprite__vid:not(.kb-sprite__vid--react){opacity:1}
+.kb-sprite--live>img.kb-sprite__img{visibility:hidden}
+.kb-sprite--live .kb-sprite__img{animation:none}
+.kb-sprite--live .kb-sprite__shadow{animation:none}
+.kb-sprite--live .kb-sprite__zz{display:none}
+.kb-sprite__vid--react{opacity:1;z-index:3}
+.kb-sprite--reacting>img.kb-sprite__img{visibility:hidden}
+@media (prefers-reduced-motion:reduce){.kb-sprite__vid{display:none}}
+.kb-sprite>.kb-sprite__vid{position:absolute!important;inset:0;z-index:1}
+.kb-sprite>.kb-sprite__vid--react{z-index:3}
+/* hero places with an ambient loop: the video covers the still once it plays; the gentle float stays on the box */
+.kb-hero__vid{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;z-index:2;opacity:0;transition:opacity .3s ease;pointer-events:none}
+.kb-hero__art--live .kb-hero__vid{opacity:1}
+.kb-hero__art--live img{animation:none}
+@media (prefers-reduced-motion:reduce){.kb-hero__vid{display:none}}

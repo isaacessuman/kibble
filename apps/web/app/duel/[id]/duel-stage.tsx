@@ -136,7 +136,7 @@ function Fighter({ pet, text, typing, state }: { pet: DuelTranscript["pets"]["a"
   const lite = { species: pet.species, mood: pet.mood, trait: pet.rare_trait === "none" ? null : pet.rare_trait } as const;
   return (
     <div className={`kb-fighter kb-fighter--${state || "none"}`}>
-      <PetSprite src={renderFor(lite)} species={pet.species} name={pet.name} level={pet.level} size="min(260px, 100%)" />
+      <PetSprite src={renderFor(lite)} species={pet.species} name={pet.name} level={pet.level} size="min(260px, 100%)" react={state === "winner" ? { kind: "cheer", key: 1 } : null} />
       <span className="display-md">{pet.name}</span>
       <span className="label muted">{pet.species} · Level {pet.level} · {pet.personality_id}</span>
       {state && <Badge tone={state === "winner" ? "rare" : state === "draw" ? "neutral" : "warn"}>{state === "winner" ? "Winner" : state === "draw" ? "Draw" : "Lost"}</Badge>}

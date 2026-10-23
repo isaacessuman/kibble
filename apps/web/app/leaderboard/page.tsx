@@ -6,7 +6,7 @@ import { livePets } from "@/lib/live";
 export const dynamic = "force-dynamic";
 
 const KINDS: { key: string; label: string; stat: (p: Pet) => string }[] = [
-  { key: "oldest", label: "Oldest", stat: (p) => `${p.ageDays} {p.ageDays === 1 ? "day" : "days"}` },
+  { key: "oldest", label: "Oldest", stat: (p) => `${p.ageDays} ${p.ageDays === 1 ? "day" : "days"}` },
   { key: "richest", label: "Richest", stat: (p) => money(p.balanceUsd) },
   { key: "reputation", label: "Best rated", stat: (p) => `${p.rating.toFixed(1)}★ · ${p.jobsDone} jobs` },
   { key: "duelists", label: "Best duelist", stat: (p) => `${p.duelWins} wins` },

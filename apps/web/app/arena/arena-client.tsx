@@ -337,7 +337,7 @@ function Fighter({ pet, answer, won, draw, stake }: { pet: DuelTranscript["pets"
   return (
     <div className="stack" style={{ alignItems: "center", textAlign: "center", gap: 12 }}>
       <div style={{ borderRadius: "var(--radius-md)", boxShadow: won ? "0 0 0 6px var(--gold-fill)" : undefined }}>
-        <PetSprite src={renderFor(lite)} species={pet.species} name={pet.name} size="min(260px, 100%)" />
+        <PetSprite src={renderFor(lite)} species={pet.species} name={pet.name} size="min(260px, 100%)" react={won ? { kind: "cheer", key: 1 } : null} />
       </div>
       <span className="display-md">{pet.name}</span>
       <Badge tone={won ? "rare" : draw ? "neutral" : "warn"}>{won ? "Winner" : draw ? "Draw" : "Lost"}</Badge>
