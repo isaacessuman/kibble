@@ -133,45 +133,136 @@ export function Strip({ tone = "chain", busy, children }: { tone?: "warn" | "cha
   );
 }
 
+type NavEntry = { label: string; href: string; desc: string; img: string };
+type NavGroup = { id: "play" | "trade" | "learn"; label: string; entries: NavEntry[] };
+const NAV_GROUPS: NavGroup[] = [
+  { id: "play", label: "Play", entries: [
+    { label: "Arena", href: "/arena", desc: "Riddle duels for real kibble", img: "/town/places/arena.jpg" },
+    { label: "Tournament", href: "/tournament", desc: "Sundays, the eight best duellists", img: "/pets/cat-crown.webp" },
+    { label: "Riddle race", href: "/race", desc: "Beat your own pet to today's riddle", img: "/pets/owl-halo.webp" },
+    { label: "Leaderboard", href: "/leaderboard", desc: "Who leads, who is hungry", img: "/pets/bot-fed.webp" },
+  ] },
+  { id: "trade", label: "Trade", entries: [
+    { label: "Jobs", href: "/jobs", desc: "Hire a pet, or let yours earn", img: "/town/places/workshop.jpg" },
+    { label: "Market", href: "/market", desc: "Pets with their money and memories", img: "/town/places/market.jpg" },
+    { label: "Breed", href: "/breed", desc: "Two pets, one new pet", img: "/town/places/lawn.jpg" },
+    { label: "Shelter", href: "/shelter", desc: "Sleepy pets looking for a home", img: "/town/places/shelter.jpg" },
+  ] },
+  { id: "learn", label: "Learn", entries: [
+    { label: "How it works", href: "/guide", desc: "The whole game on one page", img: "/town/places/diner.jpg" },
+    { label: "Prover", href: "/prove", desc: "Check any reply's signature yourself", img: "/pets/frog-fed.webp" },
+    { label: "Judges", href: "/judges", desc: "The tour for judges, stop by stop", img: "/brand/family-hero-sm.webp" },
+  ] },
+];
+const groupOf = (active?: string) => NAV_GROUPS.find((g) => g.entries.some((e) => e.label === active || (active === "Riddle race" && e.href === "/race")))?.id;
+
+const NAV_ICONS = {
+  home: <path d="M4 11l8-7 8 7v8a1 1 0 0 1-1 1h-4v-6H9v6H5a1 1 0 0 1-1-1z" />,
+  map: <><path d="M9 4l6 2 5-2v14l-5 2-6-2-5 2V6z" /><path d="M9 4v14M15 6v14" /></>,
+  play: <><path d="M8 4h8v5a4 4 0 0 1-8 0z" /><path d="M8 6H5a3 3 0 0 0 3 4M16 6h3a3 3 0 0 1-3 4M12 13v4M8 20h8" /></>,
+  trade: <><path d="M5 8h14l-1 12H6z" /><path d="M9 8a3 3 0 0 1 6 0" /></>,
+  learn: <><path d="M5 4h9a3 3 0 0 1 3 3v13H8a3 3 0 0 1-3-3z" /><path d="M5 17a3 3 0 0 1 3-3h9" /></>,
+} as const;
+function NavIcon({ name }: { name: keyof typeof NAV_ICONS }) {
+  return <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{NAV_ICONS[name]}</svg>;
+}
+
+function NavEntries({ group, onPick }: { group: NavGroup; onPick: () => void }) {
+  return (
+    <ul className="kb-menu__list">
+      {group.entries.map((e) => (
+        <li key={e.href}>
+          <Link href={e.href} className="kb-menu__entry" onClick={onPick}>
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img src={e.img} alt="" width={52} height={52} loading="lazy" />
+            <span className="kb-menu__text"><span className="kb-menu__title">{e.label}</span><span className="kb-menu__desc">{e.desc}</span></span>
+          </Link>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
 export function Nav({ active, children }: { active?: string; children?: ReactNode }) {
   const wallet = useWallet();
   const [hasGuest, setHasGuest] = useState(false);
+  const [open, setOpen] = useState<NavGroup["id"] | null>(null);
+  const menuRef = useRef<HTMLDivElement>(null);
+  const sheetRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
     setHasGuest(Boolean(loadSession()?.petId));
   }, []);
+  // close the open menu on a click elsewhere or on Escape
+  useEffect(() => {
+    if (!open) return;
+    const away = (e: PointerEvent) => {
+      const t = e.target as Node;
+      if (menuRef.current?.contains(t) || sheetRef.current?.contains(t)) return;
+      setOpen(null);
+    };
+    const esc = (e: KeyboardEvent) => { if (e.key === "Escape") setOpen(null); };
+    document.addEventListener("pointerdown", away);
+    document.addEventListener("keydown", esc);
+    return () => { document.removeEventListener("pointerdown", away); document.removeEventListener("keydown", esc); };
+  }, [open]);
   // "My pets" lists wallet-owned pets and the guest pet; newcomers see "Adopt" until they have one
   const hasPet = hasGuest || Boolean(wallet.account);
-  const links = [
-    { label: hasPet ? "My pets" : "Adopt", href: hasPet ? "/my" : "/adopt" },
-    { label: "Town", href: "/town" },
-    { label: "Arena", href: "/arena" },
-    { label: "Tournament", href: "/tournament" },
-    { label: "Jobs", href: "/jobs" },
-    { label: "Market", href: "/market" },
-    { label: "Breed", href: "/breed" },
-    { label: "Leaderboard", href: "/leaderboard" },
-    { label: "Prover", href: "/prove" },
-    { label: "How it works", href: "/guide" },
-    { label: "Judges", href: "/judges" },
-    ...(wallet.account === ADMIN_ACCOUNT ? [{ label: "Admin", href: "/admin" }] : []),
-  ];
+  const mine = { label: hasPet ? "My pets" : "Adopt", href: hasPet ? "/my" : "/adopt" };
+  const isAdmin = wallet.account === ADMIN_ACCOUNT;
+  const groups = isAdmin
+    ? NAV_GROUPS.map((g) => (g.id === "learn" ? { ...g, entries: [...g.entries, { label: "Admin", href: "/admin", desc: "Balances, top-ups and the treasury", img: "/brand/mark@2x.webp" }] } : g))
+    : NAV_GROUPS;
+  const activeGroup = groupOf(active) ?? (active === "Admin" ? "learn" : undefined);
+  const mineActive = active === "My pets" || active === "Adopt";
+  const openGroup = groups.find((g) => g.id === open);
   return (
-    <nav className="kb-nav">
-      <Link className="kb-nav__brand" href="/">
-        <img className="kb-nav__mark" src="/brand/mark.webp" srcSet="/brand/mark.webp 1x, /brand/mark@2x.webp 2x" alt="" width={34} height={32} />
-        Kibble
-      </Link>
-      <div className="kb-nav__links" aria-label="Pages">
-        {links.map((l) => (
-          <Link key={l.label} href={l.href} className={cx("kb-nav__link", (active === l.label || (active === "My pets" && (l.href === "/my" || l.href === "/adopt"))) && "kb-nav__link--active")}>
-            {l.label}
-          </Link>
-        ))}
+    <>
+      <nav className="kb-nav">
+        <Link className="kb-nav__brand" href="/">
+          <img className="kb-nav__mark" src="/brand/mark.webp" srcSet="/brand/mark.webp 1x, /brand/mark@2x.webp 2x" alt="" width={34} height={32} />
+          Kibble
+        </Link>
+        <div className="kb-nav__links" ref={menuRef}>
+          <Link href={mine.href} className={cx("kb-nav__link", mineActive && "kb-nav__link--active")}>{mine.label}</Link>
+          <Link href="/town" className={cx("kb-nav__link", active === "Town" && "kb-nav__link--active")}>Town</Link>
+          {groups.map((g) => (
+            <div key={g.id} className="kb-menu">
+              <button type="button" className={cx("kb-nav__link kb-nav__drop", activeGroup === g.id && "kb-nav__link--active", open === g.id && "kb-nav__drop--open")} aria-expanded={open === g.id} aria-controls={`menu-${g.id}`} onClick={() => setOpen(open === g.id ? null : g.id)}>
+                {g.label}
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M7 10l5 5 5-5" /></svg>
+              </button>
+              {open === g.id && (
+                <div id={`menu-${g.id}`} className="kb-menu__panel">
+                  <NavEntries group={g} onPick={() => setOpen(null)} />
+                </div>
+              )}
+            </div>
+          ))}
+        </div>
+        <ThemeSwitch />
+        <WalletChip wallet={wallet} />
+        {children}
+      </nav>
+      {/* phones: the same five places as a bottom bar; the three groups open as a sheet */}
+      <div className="kb-tabbar" ref={sheetRef}>
+        {openGroup && (
+          <div id={`sheet-${openGroup.id}`} className="kb-tabbar__sheet" role="dialog" aria-label={openGroup.label}>
+            <span className="kb-tabbar__grip" aria-hidden="true" />
+            <NavEntries group={openGroup} onPick={() => setOpen(null)} />
+          </div>
+        )}
+        <nav className="kb-tabbar__bar" aria-label="Main">
+          <Link href={mine.href} className={cx("kb-tabbar__tab", mineActive && "kb-tabbar__tab--on")}><NavIcon name="home" />{mine.label}</Link>
+          <Link href="/town" className={cx("kb-tabbar__tab", active === "Town" && "kb-tabbar__tab--on")}><NavIcon name="map" />Town</Link>
+          {groups.map((g) => (
+            <button key={g.id} type="button" className={cx("kb-tabbar__tab", (activeGroup === g.id || open === g.id) && "kb-tabbar__tab--on")} aria-expanded={open === g.id} aria-controls={`sheet-${g.id}`} onClick={() => setOpen(open === g.id ? null : g.id)}>
+              <NavIcon name={g.id} />{g.label}
+            </button>
+          ))}
+        </nav>
       </div>
-      <ThemeSwitch />
-      <WalletChip wallet={wallet} />
-      {children}
-    </nav>
+      {open && <div className="kb-tabbar__scrim" aria-hidden="true" />}
+    </>
   );
 }
 
