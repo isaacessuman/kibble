@@ -11,7 +11,7 @@ export async function GET(req: Request) {
 }
 
 export async function POST(req: Request) {
-  const body = (await req.json().catch(() => ({}))) as { petId?: string; signed?: { accountId: string; publicKey: string; signature: string }; nonce?: string; txHash?: string };
+  const body = (await req.json().catch(() => ({}))) as { petId?: string; signed?: { accountId: string; publicKey: string; signature: string }; nonce?: string; txHash?: string; claimSecret?: string };
   const petId = String(body.petId ?? "");
   if (!validPetId(petId)) return NextResponse.json({ error: "petId is required" }, { status: 400 });
   try {
@@ -21,7 +21,7 @@ export async function POST(req: Request) {
   }
   try {
     if (body.txHash) {
-      const { token, messages } = await paidSession(petId, String(body.txHash));
+      const { token, messages } = await paidSession(petId, String(body.txHash), typeof body.claimSecret === "string" ? body.claimSecret : undefined);
       return NextResponse.json({ token, kind: "paid", messages });
     }
     if (body.signed && body.nonce) {

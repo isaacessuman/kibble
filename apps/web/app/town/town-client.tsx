@@ -1,5 +1,6 @@
 "use client";
 
+import { newClaim } from "@/lib/claim-code";
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent } from "react";
 import { useRouter } from "next/navigation";
 import { memo } from "react";
@@ -339,15 +340,16 @@ export function TownClient({ pets: cast, total: census }: { pets: Pet[]; total: 
     try {
       // a coin is a deposit, and function-call keys cannot carry one, so the connected wallet pays it
       let hash = "";
+      const claim = await newClaim();
       if (walletRef.current.account) {
-        const out = (await walletRef.current.call(PETS, "feed", { pet_id: target.id }, nearToYocto(0.01), "30000000000000")) as { transaction?: { hash?: string }; transaction_outcome?: { id?: string } } | undefined;
+        const out = (await walletRef.current.call(PETS, "feed", { pet_id: target.id, claim: claim.code }, nearToYocto(0.01), "30000000000000")) as { transaction?: { hash?: string }; transaction_outcome?: { id?: string } } | undefined;
         hash = out?.transaction?.hash ?? out?.transaction_outcome?.id ?? "";
       } else throw new Error("Connect a wallet to pay the coin: guest keys cannot carry NEAR. The wish still comes from your pet.");
       if (!hash) throw new Error("The coin went in but the transaction hash did not come back; refresh and check the diary");
       setWishing("Making a wish in the enclave…");
       let token = cachedToken(petId)?.token ?? (await guestOwnerToken(petId));
       if (!token && walletRef.current.account) token = await walletOwnerToken(petId, walletRef.current.signMessage);
-      const r = await fetch("/api/town/wish", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ token, petId, txHash: hash }) });
+      const r = await fetch("/api/town/wish", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ token, petId, txHash: hash, claimSecret: claim.secret }) });
       const d = (await r.json()) as { text?: string; error?: string };
       if (!r.ok) throw new Error(d.error ?? "No wish came out");
       setWish({ pet: petId, text: d.text ?? "" });

@@ -1,3 +1,4 @@
+import { NO_CLAIM, claimMatches } from "./claim-code";
 import "server-only";
 import { createHash, createHmac, timingSafeEqual } from "node:crypto";
 import { verifyNep413Signature } from "near-kit";
@@ -57,13 +58,17 @@ export async function ownerSession(petId: string, signed: { accountId: string; p
   }
   const owns = (await near().view(PETS, "is_owner", { pet_id: petId, account_id: signed.accountId })) as boolean;
   if (!owns) throw new Error(`${signed.accountId} does not own this pet`);
+  // each signed sign-in works once: a captured signature cannot be replayed for fresh sessions
+  if (!(await insertDoc(`misc-nep413-${nonce.toString("hex")}`, "misc", { petId, accountId: signed.accountId, at: Date.now() }))) {
+    throw new Error("That sign-in was already used. Sign in again.");
+  }
   return issueToken({ petId, accountId: signed.accountId, kind: "owner", exp: Date.now() + OWNER_TTL });
 }
 
 type RpcTx = { transaction: { signer_id: string; receiver_id: string; actions: Array<{ FunctionCall?: { method_name: string; args: string; deposit: string } }> }; status: Record<string, unknown> };
 
 /** A stranger's `feed` transaction → a session with one message per 0.001 NEAR, once. */
-export async function paidSession(petId: string, txHash: string): Promise<{ token: string; messages: number }> {
+export async function paidSession(petId: string, txHash: string, claimSecret?: string): Promise<{ token: string; messages: number }> {
   if (!/^[1-9A-HJ-NP-Za-km-z]{40,50}$/.test(txHash)) throw new Error("Bad transaction hash");
   if (await feedTxUsed(txHash)) throw new Error("That payment was already used");
   const rpc = process.env.NEAR_RPC_URL ?? "https://rpc.mainnet.fastnear.com";
@@ -75,8 +80,9 @@ export async function paidSession(petId: string, txHash: string): Promise<{ toke
   if (!("SuccessValue" in tx.status)) throw new Error("That transaction did not succeed");
   const call = tx.transaction.actions.find((a) => a.FunctionCall?.method_name === "feed")?.FunctionCall;
   if (!call) throw new Error("That transaction did not feed a pet");
-  const args = JSON.parse(Buffer.from(call.args, "base64").toString()) as { pet_id?: string };
+  const args = JSON.parse(Buffer.from(call.args, "base64").toString()) as { pet_id?: string; claim?: string };
   if (args.pet_id !== petId) throw new Error("That payment fed a different pet");
+  if (!(await claimMatches(args, claimSecret))) throw new Error(NO_CLAIM);
   const messages = Math.min(MAX_PAID, Number(BigInt(call.deposit) / PAID_MESSAGE_YOCTO));
   if (messages < 1) throw new Error("Feed at least 0.001 NEAR per message");
   const sid = txHash.slice(0, 16);

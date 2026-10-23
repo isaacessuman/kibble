@@ -1,4 +1,4 @@
-import { insertDoc } from "./db";
+import { insertDoc, takeLease, releaseLease } from "./db";
 import "server-only";
 import OpenAI from "openai";
 import personalities from "@content/personalities.json";
@@ -109,7 +109,24 @@ async function completeRaw(body: Record<string, unknown>) {
 }
 
 /** `payer`: which pet is charged for this thought (defaults to the thinker). Visits charge the visitor. */
+/** One thought at a time per pet: overlapping thoughts would each commit a memory hash over a different
+    memory, and the prover would show a hard "fails" until the next thought. A second caller waits for
+    the first (up to 20 s); the lease ends by itself after 90 s if a holder dies. */
 export async function think(petId: string, text: string, payer: string = petId): Promise<ThoughtResult> {
+  const key = `misc-think-lease-${petId}`;
+  const deadline = Date.now() + 20_000;
+  while (!(await takeLease(key, 90_000))) {
+    if (Date.now() > deadline) throw new Error("Your pet is still answering the last message. Try again in a moment.");
+    await new Promise((r) => setTimeout(r, 700));
+  }
+  try {
+    return await thinkNow(petId, text, payer);
+  } finally {
+    await releaseLease(key);
+  }
+}
+
+async function thinkNow(petId: string, text: string, payer: string = petId): Promise<ThoughtResult> {
   const pet = await getPetView(petId);
   if (!pet) throw new Error("No such pet");
   if (pet.mood === "asleep") throw new Error(`${pet.name} is asleep. Feed ${pet.name} to wake it.`);

@@ -71,8 +71,8 @@ export function rememberPaid(petId: string, token: string) {
 }
 
 /** Visitor session from a feed transaction hash. */
-export async function paidToken(petId: string, txHash: string): Promise<{ token: string; messages: number }> {
-  const d = await exchange(petId, { txHash });
+export async function paidToken(petId: string, txHash: string, claimSecret: string): Promise<{ token: string; messages: number }> {
+  const d = await exchange(petId, { txHash, claimSecret });
   remember(petId, d.token!, "paid", 7 * 24 * 60 * 60 * 1000);
   return { token: d.token!, messages: d.messages ?? 0 };
 }

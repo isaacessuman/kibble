@@ -40,16 +40,23 @@ export function fromView(v: PetView, owner = ""): Pet {
 }
 
 /** A live pet by id, or null when the contract has no such pet. */
+/** One pet with its owner, or null when there is no such pet. A busy or failing RPC is retried and,
+    if it stays down, thrown: "no such pet" (a 404) and "NEAR did not answer" (try again) are different. */
 export async function livePet(id: string): Promise<Pet | null> {
-  try {
-    const [v, token] = await Promise.all([
-      getPetView(id),
-      near().view(PETS, "nft_token", { token_id: id }) as Promise<{ owner_id?: string } | null>,
-    ]);
-    return v ? fromView(v, token?.owner_id ?? "") : null;
-  } catch {
-    return null;
+  let last: unknown;
+  for (const wait of [0, 400, 1200]) {
+    if (wait) await new Promise((r) => setTimeout(r, wait));
+    try {
+      const [v, token] = await Promise.all([
+        getPetView(id),
+        near().view(PETS, "nft_token", { token_id: id }) as Promise<{ owner_id?: string } | null>,
+      ]);
+      return v ? fromView(v, token?.owner_id ?? "") : null;
+    } catch (e) {
+      last = e;
+    }
   }
+  throw new Error(`NEAR did not answer for pet #${id}: ${last instanceof Error ? last.message.slice(0, 120) : "unknown"}`);
 }
 
 /** Every live pet, ranked by the contract, with its owner. */

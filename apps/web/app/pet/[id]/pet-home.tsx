@@ -1,5 +1,6 @@
 "use client";
 
+import { newClaim } from "@/lib/claim-code";
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { FeedSheet } from "./feed-sheet";
@@ -101,10 +102,11 @@ export function PetHome({ pet: initial, history = [], lastReceipt = null, others
     setError(null);
     try {
       const yocto = (BigInt(Math.round(near * 1e6)) * 10n ** 18n).toString();
-      const outcome = (await wallet.call(PETS, "feed", { pet_id: initial.id }, yocto, "30000000000000")) as { transaction?: { hash?: string } } | undefined;
+      const claim = await newClaim();
+      const outcome = (await wallet.call(PETS, "feed", { pet_id: initial.id, claim: claim.code }, yocto, "30000000000000")) as { transaction?: { hash?: string } } | undefined;
       const hash = outcome?.transaction?.hash;
       if (!hash) throw new Error("The wallet did not return a transaction hash");
-      const { token, messages } = await paidToken(initial.id, hash);
+      const { token, messages } = await paidToken(initial.id, hash, claim.secret);
       setAccess({ token, kind: "paid", left: messages });
       setBalance((b) => b + near * 0.98 * (Number(document.documentElement.dataset.nearUsd) || 5));
     } catch (e) {

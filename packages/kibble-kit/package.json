@@ -11,7 +11,8 @@
   },
   "scripts": {
     "build": "tsc -p .",
-    "typecheck": "tsc -p . --noEmit"
+    "typecheck": "tsc -p . --noEmit",
+    "test": "tsc -p . && node --test test/kit.test.mjs"
   },
   "dependencies": {
     "@noble/curves": "2.0.1",

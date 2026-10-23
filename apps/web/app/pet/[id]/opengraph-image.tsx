@@ -49,7 +49,7 @@ async function font(family: string, weight: number) {
 
 export default async function Image({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
-  const [pet, memory, fredoka, nunito] = await Promise.all([livePet(id), loadMemory(id).catch(() => null), font("Fredoka", 600), font("Nunito", 700)]);
+  const [pet, memory, fredoka, nunito] = await Promise.all([livePet(id).catch(() => null), loadMemory(id).catch(() => null), font("Fredoka", 600), font("Nunito", 700)]);
   const picture = pet ? await renderData(renderFor(pet)).catch(() => null) : null;
   const mark = await markData().catch(() => null);
   const lately = memory?.events.slice(-2).map((e) => e.text).join(" ") ?? "";

@@ -37,7 +37,7 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
   const { id } = await params;
   const at = new URL(req.url).searchParams.get("at") ?? "lawn";
   const place = PLACES[at] ?? PLACES.lawn;
-  const [pet, fredoka, nunito] = await Promise.all([livePet(id), font("Fredoka", 600), font("Nunito", 700)]);
+  const [pet, fredoka, nunito] = await Promise.all([livePet(id).catch(() => null), font("Fredoka", 600), font("Nunito", 700)]);
   if (!pet) return new Response("No such pet", { status: 404 });
   const mark = await bytesOf("brand/mark-og.png").then((b) => `data:image/png;base64,${b.toString("base64")}`).catch(() => null);
   const [backdrop, picture] = await Promise.all([

@@ -31,7 +31,7 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
   const { id } = await params;
   if (!validPetId(id)) return new Response("Bad pet id", { status: 400 });
   const chatId = new URL(req.url).searchParams.get("m");
-  const [pet, quote, fredoka, nunito] = await Promise.all([livePet(id), quoteFor(id, chatId), font("Fredoka", 600), font("Nunito", 700)]);
+  const [pet, quote, fredoka, nunito] = await Promise.all([livePet(id).catch(() => null), quoteFor(id, chatId), font("Fredoka", 600), font("Nunito", 700)]);
   if (!pet) return new Response("No such pet", { status: 404 });
   if (!quote) return new Response("That pet has not said anything yet", { status: 404 });
   const [picture, mark] = await Promise.all([

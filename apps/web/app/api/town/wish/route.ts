@@ -1,3 +1,4 @@
+import { NO_CLAIM, claimMatches } from "@/lib/claim-code";
 import { NextResponse } from "next/server";
 import { feedTxUsed, markFeedTx, requireOwner, type Session } from "@/lib/auth";
 import { think } from "@/lib/brain";
@@ -17,7 +18,7 @@ type RpcTx = { transaction: { receiver_id: string; signer_id: string; actions: A
    from its own bowl, written into both diaries. One coin, one wish; the transaction is checked
    on chain and can only be used once. */
 export async function POST(req: Request) {
-  const body = (await req.json().catch(() => ({}))) as { token?: string; petId?: string; txHash?: string };
+  const body = (await req.json().catch(() => ({}))) as { token?: string; petId?: string; txHash?: string; claimSecret?: string };
   const petId = String(body.petId ?? ""), txHash = String(body.txHash ?? "");
   if (!validPetId(petId)) return NextResponse.json({ error: "Bad pet id" }, { status: 400 });
   let s: Session;
@@ -36,7 +37,9 @@ export async function POST(req: Request) {
   if (tx.transaction.receiver_id !== PETS || !("SuccessValue" in tx.status)) return NextResponse.json({ error: "That transaction did not feed a pet" }, { status: 400 });
   const call = tx.transaction.actions.find((a) => a.FunctionCall?.method_name === "feed")?.FunctionCall;
   if (!call || BigInt(call.deposit) < MIN_COIN) return NextResponse.json({ error: "A coin is at least 0.01 NEAR fed to the sleeping pet" }, { status: 400 });
-  const fedId = (JSON.parse(Buffer.from(call.args, "base64").toString()) as { pet_id?: string }).pet_id ?? "";
+  const coinArgs = JSON.parse(Buffer.from(call.args, "base64").toString()) as { pet_id?: string; claim?: string };
+  if (!(await claimMatches(coinArgs, body.claimSecret))) return NextResponse.json({ error: NO_CLAIM }, { status: 403 });
+  const fedId = coinArgs.pet_id ?? "";
   const [wisher, fed] = await Promise.all([getPetView(petId), getPetView(fedId)]);
   if (!wisher || !fed) return NextResponse.json({ error: "No such pet" }, { status: 404 });
   if (!(await markFeedTx(txHash, "wish", { petId, fedId, by: tx.transaction.signer_id }))) return NextResponse.json({ error: "That coin was already used" }, { status: 409 });

@@ -1,3 +1,4 @@
+import { NO_CLAIM, claimMatches } from "@/lib/claim-code";
 import { NextResponse } from "next/server";
 import { markFeedTx } from "@/lib/auth";
 import { callerIp, rateLimit } from "@/lib/ratelimit";
@@ -31,11 +32,11 @@ function requirements(petId: string, kind: string) {
         description: `Feed pet #${petId} on Kibble. The payment goes straight into its bowl and buys one "${jobLabel(kind).toLowerCase()}" job.`,
         payTo: PETS,
         method: "feed",
-        args: { pet_id: petId },
+        args: { pet_id: petId, claim: "<sha256 hex of a 32-byte random secret you keep>" },
         amount: PRICE_YOCTO.toString(),
         amountFormatted: "0.01 NEAR",
         maxTimeoutSeconds: 3600,
-        proof: "POST the transaction hash as txHash, with kind and brief",
+        proof: "POST the transaction hash as txHash and your secret as claimSecret (64 hex characters), with kind and brief. The claim code binds the payment to you: someone watching the chain cannot use it.",
       },
     ],
     kinds: jobKindIds(),
@@ -56,7 +57,7 @@ type RpcTx = { transaction: { signer_id: string; receiver_id: string; actions: A
 
 export async function POST(req: Request, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
-  const body = (await req.json().catch(() => ({}))) as { kind?: string; brief?: string; txHash?: string };
+  const body = (await req.json().catch(() => ({}))) as { kind?: string; brief?: string; txHash?: string; claimSecret?: string };
   const kind = String(body.kind ?? "naming");
   const brief = String(body.brief ?? "").trim().slice(0, MAX_BRIEF);
   const txHash = String(body.txHash ?? "");
@@ -77,10 +78,11 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
   const r = await fetch(rpc, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tx", params: { tx_hash: txHash, sender_account_id: PETS, wait_until: "FINAL" } }), signal: AbortSignal.timeout(15_000) });
   const tx = ((await r.json()) as { result?: RpcTx }).result;
   const call = tx?.transaction.actions.find((a) => a.FunctionCall?.method_name === "feed")?.FunctionCall;
-  const args = call ? (JSON.parse(Buffer.from(call.args, "base64").toString()) as { pet_id?: string }) : null;
+  const args = call ? (JSON.parse(Buffer.from(call.args, "base64").toString()) as { pet_id?: string; claim?: string }) : null;
   if (!tx || tx.transaction.receiver_id !== PETS || !("SuccessValue" in tx.status) || !call || args?.pet_id !== id || BigInt(call.deposit) < PRICE_YOCTO) {
     return NextResponse.json({ ...requirements(id, kind), error: "Payment not found or too small" }, { status: 402 });
   }
+  if (!(await claimMatches(args ?? {}, body.claimSecret))) return NextResponse.json({ ...requirements(id, kind), error: NO_CLAIM }, { status: 403 });
   // one payment buys one job: the claim is atomic, and a job whose model call failed may be
   // retried with the same payment until its output exists (the output itself is returned on replay)
   const outKey = `hire-out-${txHash}`;

@@ -175,7 +175,7 @@ claude mcp add kibble -- node "$PWD/packages/kibble-mcp/dist/index.js"`}</code><
                 <li key={n}><code className="jd-tool__name">{n}</code><span className="small">{d}</span></li>
               ))}
             </ol>
-            <div className="jd-hire small">Also for agents: the hire API, x402 style. <code className="jd-inline">GET /api/hire/3?kind=naming</code> returns a 402 with the price; a feed of 0.01 NEAR to the pet buys the work, and the result comes back signed by the enclave.</div>
+            <div className="jd-hire small">Also for agents: the hire API, x402 style. <code className="jd-inline">GET /api/hire/3?kind=naming</code> returns a 402 with the price; a feed of 0.01 NEAR to the pet, carrying a claim code only the payer can open, buys the work, and the result comes back signed by the enclave.</div>
           </div>
         </section>
 

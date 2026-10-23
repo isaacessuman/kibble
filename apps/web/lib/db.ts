@@ -108,6 +108,39 @@ export async function bumpDoc(key: string, kind: DocKind, field: string, by: num
   throw new Error("The store is busy. Try again in a moment.");
 }
 
+/** A short exclusive lease on a key: true when this caller now holds it until `ms` from now. A lease
+    that ran out (a crashed holder) can be taken over; the takeover is a compare-and-set on its end time. */
+export async function takeLease(key: string, ms: number): Promise<boolean> {
+  for (let attempt = 0; attempt < 4; attempt++) {
+    const now = Date.now();
+    const cur = await getDoc<{ until?: number }>(key);
+    if (cur === null) {
+      if (await insertDoc(key, "misc", { until: now + ms })) return true;
+      continue;
+    }
+    const old = Number(cur.until ?? 0);
+    if (old > now) return false;
+    if (usingSupabase) {
+      const r = await fetch(`${URL_}/rest/v1/${TABLE}?key=eq.${encodeURIComponent(key)}&data->>until=eq.${old}`, {
+        method: "PATCH",
+        headers: headers({ Prefer: "return=representation" }),
+        body: JSON.stringify({ data: { until: now + ms }, updated_at: new Date().toISOString() }),
+      });
+      if (!r.ok) fail("lease", r.status, await r.text());
+      if (((await r.json()) as unknown[]).length === 1) return true;
+      continue;
+    }
+    writeFileSync(join(DIR, `${key}.json`), JSON.stringify({ until: now + ms }, null, 2));
+    return true;
+  }
+  return false;
+}
+
+/** Give a lease back early. */
+export async function releaseLease(key: string): Promise<void> {
+  await putDoc(key, "misc", { until: 0 }).catch(() => undefined);
+}
+
 /** Newest documents of a kind, most recent first. */
 export async function listDocs<T>(kind: DocKind, limit = 10): Promise<Array<{ key: string; data: T }>> {
   if (usingSupabase) {
