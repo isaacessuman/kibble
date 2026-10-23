@@ -1,5 +1,5 @@
 {
- "duration": 89.28,
+ "duration": 93.44,
  "cues": [
   {
    "start": 0.35,
@@ -53,12 +53,12 @@
   },
   {
    "start": 70.99,
-   "end": 76.76,
-   "text": "Open the Wardrobe and dress it up. Everything it owns lives on its token."
+   "end": 80.92,
+   "text": "Open the Wardrobe: a beanie, specs, a scarf, a bow. Everything it owns lives on its token."
   },
   {
-   "start": 77.31,
-   "end": 80.43,
+   "start": 81.47,
+   "end": 84.59,
    "text": "And every morning, it writes you a letter."
   }
  ]
