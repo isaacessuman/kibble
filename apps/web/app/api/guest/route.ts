@@ -47,7 +47,7 @@ export async function POST(req: Request) {
     return res;
   } catch (e) {
     const message = e instanceof Error ? e.message : "Something went wrong";
-    const status = /taken|Nickname|format|paused|Name/.test(message) ? 400 : 500;
+    const status = /sponsored pets have/.test(message) ? 429 : /taken|Nickname|format|paused|Name/.test(message) ? 400 : 500;
     return NextResponse.json({ error: message }, { status });
   }
 }

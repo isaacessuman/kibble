@@ -18,6 +18,8 @@ const ACCOUNT_FUND = "0.1 NEAR";
 const MINT_DEPOSIT = "0.3 NEAR";
 /** Hard stop on sponsored adoptions so the players account cannot be drained. */
 const MAX_SPONSORED = Number(process.env.MAX_SPONSORED_ADOPTIONS ?? 40);
+/** a daily ceiling across everyone, on top of one per person per month (checked in /api/guest) */
+const MAX_SPONSORED_PER_DAY = Number(process.env.MAX_SPONSORED_PER_DAY ?? 5);
 
 let players: Near | undefined;
 function signer(): Near {
@@ -53,6 +55,11 @@ export async function adoptAsGuest(opts: { nick: string; name: string; petsKey: 
   const soldOut = "All forty sponsored pets have been adopted. Choose 'My wallet' on the adopt page to mint one with your own NEAR.";
   if (Number(minted) >= MAX_SPONSORED) throw new Error(soldOut);
   // one atomic count: a burst of parallel adoptions cannot all pass the cap
+  // today's ceiling (UTC day), one atomic count like the total so a burst cannot slip past it
+  const day = new Date().toISOString().slice(0, 10);
+  if ((await bumpDoc(`misc-sponsored-day-${day}`, "misc", "n", 1, { max: MAX_SPONSORED_PER_DAY })) === null) {
+    throw new Error(`Today's ${MAX_SPONSORED_PER_DAY} sponsored pets have all found homes. Come back tomorrow, or adopt one right now with your own wallet: choose 'My wallet'.`);
+  }
   if ((await bumpDoc("misc-sponsored-adoptions", "misc", "n", 1, { max: MAX_SPONSORED })) === null) throw new Error(soldOut);
   // the sponsor must be able to pay for this one before anything is created
   const sponsorBalance = Number(await near().getBalance(SPONSOR).catch(() => "0"));

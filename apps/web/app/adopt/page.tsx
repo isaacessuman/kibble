@@ -139,7 +139,7 @@ export default function Adopt() {
               <span className="small muted">
                 {sponsoredUntil
                   ? `You have had your sponsored pet this month. Adopt with your wallet now, or come back on ${new Date(sponsoredUntil).toLocaleDateString("en-GB", { day: "numeric", month: "long" })} for another.`
-                  : "One sponsored pet per person each month. After that, adopt with your own wallet."}
+                  : "One sponsored pet per person each month, and five a day for everyone. After that, adopt with your own wallet."}
               </span>
             </div>
             {mode === "sponsored" ? (
