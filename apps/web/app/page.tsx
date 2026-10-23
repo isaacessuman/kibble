@@ -1,4 +1,5 @@
 import { HeroFilm } from "@/components/hero-film";
+import { HeroLoop } from "@/components/hero-loop";
 import { Button, KibbleBar, Nav, PetSprite } from "@/components/kibble";
 import { money, renderFor } from "@/lib/pets";
 import { getLeaderboard, yoctoToUsd } from "@/lib/near";
@@ -61,20 +62,21 @@ export default async function Landing() {
           </p>
           <div className="row" style={{ justifyContent: "center" }}>
             <Button size="lg" href="/adopt">Adopt a pet</Button>
-            <a className="kb-home-hero__ghost" href="#meet">Meet the pets</a>
           </div>
         </div>
-        {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img
-          className="kb-home-hero__photo"
-          src="/brand/family-hero.webp"
-          srcSet="/brand/family-hero-sm.webp 720w, /brand/family-hero.webp 1200w, /brand/family-hero@2x.webp 2048w"
-          sizes="100vw"
-          width={2048}
-          height={1143}
-          alt="All six Kibble species sitting together: an owl, a pup, a cat, a frog, a bot and a blob"
-          fetchPriority="high"
-        />
+        <HeroLoop>
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img
+            className="kb-home-hero__still"
+            src="/brand/family-hero.webp"
+            srcSet="/brand/family-hero-sm.webp 720w, /brand/family-hero.webp 1200w, /brand/family-hero@2x.webp 2048w"
+            sizes="100vw"
+            width={2048}
+            height={1143}
+            alt="All six Kibble species sitting together: an owl, a pup, a cat, a frog, a bot and a blob"
+            fetchPriority="high"
+          />
+        </HeroLoop>
         {/* the rare traits sit on the floor just under the pets */}
         <div className="wrap kb-home-hero__traits">
           <div className="kb-home-hero__shelf">

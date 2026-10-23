@@ -375,7 +375,7 @@ export function chirp(species: Species, mood: Mood = "content") {
 
 /** The pet render, alive: idle motion by mood, a hover reaction by species, cursor tilt, a talk squash on click. */
 /** Motion is welcome: no reduced-motion preference and no data saver. Read after mount only. */
-function motionWelcome() {
+export function motionWelcome() {
   if (typeof window === "undefined") return false;
   if (window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) return false;
   const c = (navigator as Navigator & { connection?: { saveData?: boolean } }).connection;

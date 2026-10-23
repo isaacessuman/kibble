@@ -634,3 +634,10 @@
 a.card{transition:translate .25s ease,box-shadow .25s ease}
 a.card:hover{translate:0 -4px;box-shadow:0 22px 44px rgba(31,26,46,.14)}
 @media (prefers-reduced-motion:reduce){.card{animation:none!important}a.card{transition:none}a.card:hover{translate:none}}
+
+/* landing hero: the living photo (a loop over the still, faded in once playing) */
+.kb-home-hero__photo{position:relative;z-index:1}
+.kb-home-hero__still{display:block;width:100%;height:auto}
+.kb-home-hero__loop{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;opacity:0;transition:opacity .6s ease}
+.kb-home-hero__photo--live .kb-home-hero__loop{opacity:1}
+@media (prefers-reduced-motion:reduce){.kb-home-hero__loop{display:none}}
