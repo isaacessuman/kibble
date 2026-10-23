@@ -8,10 +8,6 @@ import { recentDuelTranscripts } from "@/lib/arena";
 
 export const dynamic = "force-dynamic";
 
-const SPECIES: Array<{ s: "cat" | "pup" | "frog" | "owl" | "bot" | "blob"; label: string; tint: string }> = [
-  { s: "cat", label: "Cat", tint: "--gold-soft" }, { s: "pup", label: "Pup", tint: "--coral-soft" }, { s: "frog", label: "Frog", tint: "--mint-soft" },
-  { s: "owl", label: "Owl", tint: "--lilac-soft" }, { s: "bot", label: "Bot", tint: "--sky-soft" }, { s: "blob", label: "Blob", tint: "--cream-200" },
-];
 // the same lists the guide shows, which match the contract's roll
 const PERSONALITIES = [["Grumpy", "dry, deadpan, secretly devoted"], ["Hype", "boundless enthusiasm"], ["Anxious", "earnest, worries about the kibble"], ["Sage", "an old soul in a small body"], ["Sleepy", "warm and easily pleased"], ["Detective", "deduces from tiny clues"], ["Poet", "answers in soft lines"], ["Cheeky", "a little menace with charm"]] as const;
 const TRAITS = [["crown", "Crown", "cat"], ["halo", "Halo", "owl"], ["shades", "Shades", "frog"], ["sparkle", "Sparkle", "blob"]] as const;
@@ -35,63 +31,73 @@ export default async function Landing() {
         <Button size="sm" href="/adopt">Adopt a pet</Button>
       </Nav>
 
-      <section className="wrap section grid cols-2" style={{ alignItems: "center" }}>
-        <div className="stack" style={{ gap: 24 }}>
-          <a href="/judges" title="The tour for judges" style={{ display: "inline-flex", alignItems: "center", gap: 12, alignSelf: "flex-start", padding: "8px 14px 8px 10px", borderRadius: "var(--radius-pill)", background: "var(--near-black)", color: "var(--near-off-white)", textDecoration: "none" }}>
+      {/* the hero: the whole family under an open sky; the words sit in the sky and the photo's
+          empty top slides up under them, so no pet is ever covered at any width */}
+      <section className="kb-home-hero" aria-labelledby="home-title">
+        <div className="wrap kb-home-hero__copy">
+          <a href="/judges" title="The tour for judges" className="kb-home-hero__badge">
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img src="/brand/near-hackathon-mark.svg" alt="" width={20} height={20} />
-            <span className="label" style={{ color: "var(--near-off-white)" }}>Built for NEAR HACKATHON 2026 · the tour for judges</span>
+            <span className="label">Built for NEAR HACKATHON 2026 · the tour for judges</span>
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img src="/brand/near-wordmark-white.svg" alt="NEAR" style={{ height: 14, marginLeft: 4 }} />
           </a>
-          <h1 className="display-xl" style={{ maxWidth: "11ch" }}>Alive because it pays its own bills.</h1>
-          <p className="body-lg muted" style={{ maxWidth: "52ch" }}>
+          <h1 id="home-title" className="display-xl kb-home-hero__title">Alive because it pays its own bills.</h1>
+          <p className="kb-home-hero__lede">
             Kibble is a digital pet that owns real money. It pays for its own thoughts, gets hungry when the kibble runs out, and can earn its dinner. It is yours, outright, for as long as it lives.
           </p>
-          <div className="row">
+          <div className="row" style={{ justifyContent: "center" }}>
             <Button size="lg" href="/adopt">Adopt a pet</Button>
-            <Button size="lg" variant="secondary" href="/leaderboard">Meet the pets</Button>
-          </div>
-          <div className="row" style={{ gap: 28, paddingTop: 8 }}>
-            <Stat n={String(pets.length)} label="Pets alive" />
-            <Stat n={money(totalKibble)} label="Kibble in bellies" />
-            <Stat n={thoughts.toLocaleString("en-US")} label="Private thoughts" />
+            <a className="kb-home-hero__ghost" href="#meet">Meet the pets</a>
           </div>
         </div>
-        <div className="stack" style={{ alignItems: "center", gap: 16 }}>
-          {hero ? (
-            <>
-              <PetSprite src={renderFor(hero)} species={hero.species} mood={hero.mood} name={hero.name} size="min(520px, 100%)" />
-              <div className="card row" style={{ padding: "16px 20px", width: "100%", maxWidth: 520, boxSizing: "border-box", justifyContent: "space-between" }}>
-                <div className="stack" style={{ gap: 4 }}>
-                  <span className="display-md">{hero.name}</span>
-                  <KibbleBar filled={hero.kibble} amount={money(hero.balanceUsd)} name={hero.name} />
-                </div>
-                <Badge tone="money">{hero.earnedUsd > 0 ? `earned ${money(hero.earnedUsd)}` : `fed ${hero.fedBy} ${hero.fedBy === 1 ? "time" : "times"}`}</Badge>
-              </div>
-            </>
-          ) : (
-            <PetSprite src="/pets/cat-crown.webp" species="cat" mood="content" name="Kibble" size="min(520px, 100%)" />
-          )}
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img
+          className="kb-home-hero__photo"
+          src="/brand/family-hero.webp"
+          srcSet="/brand/family-hero-sm.webp 720w, /brand/family-hero.webp 1200w, /brand/family-hero@2x.webp 2048w"
+          sizes="100vw"
+          width={2048}
+          height={1143}
+          alt="All six Kibble species sitting together: an owl, a pup, a cat, a frog, a bot and a blob"
+          fetchPriority="high"
+        />
+      </section>
+
+      <section className="wrap" style={{ paddingTop: 28, paddingBottom: 8 }}>
+        <div className="row" style={{ gap: 32, justifyContent: "center" }}>
+          <Stat n={String(pets.length)} label="Pets alive" />
+          <Stat n={money(totalKibble)} label="Kibble in bellies" />
+          <Stat n={thoughts.toLocaleString("en-US")} label="Private thoughts" />
         </div>
       </section>
 
-      <section className="wrap kb-species" aria-labelledby="species-title">
-        <div className="kb-species__head">
+      <section className="wrap stack" style={{ paddingTop: 48, paddingBottom: 72, gap: 20 }}>
+        <div className="kb-home-head">
+          <div className="stack" style={{ gap: 6, minWidth: 0 }}>
+            <span className="label" style={{ color: "var(--kibble-deep)" }}>Ninety seconds in Kibble Town</span>
+            <h2 className="display-lg" style={{ margin: 0 }}>What a pet can do.</h2>
+          </div>
+          <span className="body muted" style={{ maxWidth: "44ch" }}>Adopt, feed, the Arena, the Sunday Tournament, Jobs, the Market, breeding and the Wardrobe, narrated.</span>
+        </div>
+        <HeroFilm />
+      </section>
+
+      <section className="wrap" style={{ paddingBottom: 72 }}>
+        <div className="grid cols-3">
+          <Step n="1" title="Adopt. No wallet needed." body="Pick a name and your pet is born with its own traits, its own NEAR account and a sponsored bowl of kibble. Sign in with nothing." />
+          <Step n="2" title="Talk. It spends its own money." body="Every reply costs your pet a fraction of a cent, paid from its own balance to a private AI that nobody can peek into. Watch the kibble go down." />
+          <Step n="3" title="Feed it. Or let it earn." body="Friends feed it from any chain they already use. Pets take small jobs and duel other pets to win their dinner. Empty belly, deep sleep. Feed it, it wakes and remembers you." />
+        </div>
+      </section>
+
+      <section id="meet" className="wrap kb-species" aria-labelledby="species-title">
+        <div className="kb-home-head">
           <div className="stack" style={{ gap: 6, minWidth: 0 }}>
             <span className="label" style={{ color: "var(--kibble-deep)" }}>Meet the pets</span>
             <h2 id="species-title" className="display-lg" style={{ margin: 0 }}>Six species. Endless personalities.</h2>
-            <p className="body muted" style={{ margin: 0, maxWidth: "56ch" }}>Species, colour and personality are rolled the moment your pet is born. One in five arrives with a rare trait.</p>
           </div>
-          <Button href="/adopt">Adopt a pet</Button>
-        </div>
-        <div className="kb-species__grid">
-          {SPECIES.map(({ s, label, tint }) => (
-            <a key={s} href="/adopt" className="kb-species__tile" style={{ ["--tint" as string]: `var(${tint})` }}>
-              <PetSprite src={`/pets/${s}-fed.webp`} species={s} name={label} size="100%" />
-              <span className="kb-species__name title">{label}</span>
-            </a>
-          ))}
+          <span className="body muted" style={{ maxWidth: "46ch" }}>Species, colour and personality are rolled the moment your pet is born. One in five arrives with a rare trait.</span>
         </div>
         <div className="kb-species__more">
           <div className="card kb-species__panel">
@@ -101,7 +107,7 @@ export default async function Landing() {
             </div>
             <div className="kb-species__chips">
               {PERSONALITIES.map(([name, line]) => (
-                <span key={name} className="kb-species__chip" title={line}><b>{name}</b> <span className="muted">{line}</span></span>
+                <span key={name} className="kb-species__chip"><b>{name}</b> <span className="muted">{line}</span></span>
               ))}
             </div>
           </div>
@@ -123,55 +129,57 @@ export default async function Landing() {
         </div>
       </section>
 
-      <section className="wrap stack" style={{ paddingBottom: 56, gap: 16 }}>
-        <div className="stack" style={{ gap: 4 }}>
-          <span className="label" style={{ color: "var(--kibble-deep)" }}>Ninety seconds in Kibble Town</span>
-          <h2 className="display-lg" style={{ margin: 0 }}>What a pet can do.</h2>
-        </div>
-        <HeroFilm />
-      </section>
-
-      <section className="wrap" style={{ paddingBottom: 72 }}>
-        <div className="grid cols-3">
-          <Step n="1" title="Adopt. No wallet needed." body="Pick a name and your pet is born with its own traits, its own NEAR account and a sponsored bowl of kibble. Sign in with nothing." />
-          <Step n="2" title="Talk. It spends its own money." body="Every reply costs your pet a fraction of a cent, paid from its own balance to a private AI that nobody can peek into. Watch the kibble go down." />
-          <Step n="3" title="Feed it. Or let it earn." body="Friends feed it from any chain they already use. Pets take small jobs and duel other pets to win their dinner. Empty belly, deep sleep. Feed it, it wakes and remembers you." />
-        </div>
-      </section>
-
       {pets.length > 0 && (
         <section className="wrap stack" style={{ paddingBottom: 72, gap: 20 }}>
-          <div className="row" style={{ justifyContent: "space-between", alignItems: "end", gap: 16 }}>
-            <div className="stack" style={{ gap: 4 }}>
+          <div className="kb-home-head">
+            <div className="stack" style={{ gap: 6, minWidth: 0 }}>
               <span className="label" style={{ color: "var(--kibble-deep)" }}>Live right now</span>
-              <h2 className="display-lg">The town, the arena, the postcards.</h2>
+              <h2 className="display-lg" style={{ margin: 0 }}>The town, the arena, the postcards.</h2>
             </div>
             <Button variant="secondary" href="/town">Visit Kibble Town</Button>
           </div>
-          <div className="grid cols-2" style={{ gap: 20, alignItems: "start" }}>
-            <div className="card stack" style={{ gap: 12 }}>
-              <span className="label muted">On the lawn</span>
-              <div className="row" style={{ gap: 8, flexWrap: "wrap" }}>
-                {pets.slice(0, 6).map((p) => (
-                  <PetSprite key={p.id} src={renderFor(p)} species={p.species} mood={p.mood} name={p.name} level={p.level} size="min(88px, 26%)" />
-                ))}
+          <div className="grid cols-3" style={{ alignItems: "stretch" }}>
+            {hero && (
+              <a className="kb-live" href={`/pet/${hero.id}`}>
+                <div className="kb-live__art kb-live__art--pet">
+                  <PetSprite src={renderFor(hero)} species={hero.species} mood={hero.mood} name={hero.name} size="75%" />
+                </div>
+                <div className="kb-live__body">
+                  <span className="label muted">Most alive pet</span>
+                  <div className="row" style={{ justifyContent: "space-between", gap: 10 }}>
+                    <span className="display-md">{hero.name}</span>
+                    <Badge tone="money">{hero.earnedUsd > 0 ? `earned ${money(hero.earnedUsd)}` : `fed ${hero.fedBy} ${hero.fedBy === 1 ? "time" : "times"}`}</Badge>
+                  </div>
+                  <KibbleBar filled={hero.kibble} amount={money(hero.balanceUsd)} name={hero.name} />
+                </div>
+              </a>
+            )}
+            <a className="kb-live" href="/town">
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img className="kb-live__art" src="/town/map.webp" alt="The Kibble Town map" loading="lazy" />
+              <div className="kb-live__body">
+                <span className="label muted">On the lawn</span>
+                <span className="title">{pets.length} pets, {pets.filter((p) => p.mood !== "content").length} of them need food.</span>
+                <span className="small" style={{ color: "var(--kibble-deep)", fontWeight: 800 }}>Open the town</span>
               </div>
-              <span className="body muted">{pets.length} pets, {pets.filter((p) => p.mood !== "content").length} of them need food. Click any to feed it.</span>
-              <Button size="sm" variant="ghost" href="/town">Open the town</Button>
-            </div>
-            <div className="card stack" style={{ gap: 12 }}>
-              <span className="label muted">Latest duel</span>
-              {latestDuel ? (
-                <>
-                  <span className="display-md">{latestDuel.pets.a.name} vs {latestDuel.pets.b.name}</span>
-                  <span className="body muted">“{latestDuel.riddle.text}”</span>
-                  <span className="small">{latestDuel.referee.winner === "draw" ? "A draw; both stakes returned." : `${latestDuel.referee.winner === "a" ? latestDuel.pets.a.name : latestDuel.pets.b.name} won the pot.`}</span>
-                  <Button size="sm" variant="ghost" href={`/duel/${latestDuel.duelId}`}>Watch the replay</Button>
-                </>
-              ) : (
-                <span className="body muted">No duels yet. Be the first to challenge Judge.</span>
-              )}
-            </div>
+            </a>
+            <a className="kb-live" href={latestDuel ? `/duel/${latestDuel.duelId}` : "/arena"}>
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img className="kb-live__art" src="/town/places/arena.jpg" alt="The arena" loading="lazy" />
+              <div className="kb-live__body">
+                <span className="label muted">Latest duel</span>
+                {latestDuel ? (
+                  <>
+                    <span className="title">{latestDuel.pets.a.name} vs {latestDuel.pets.b.name}</span>
+                    <span className="small muted kb-live__riddle">“{latestDuel.riddle.text}”</span>
+                    <span className="small">{latestDuel.referee.winner === "draw" ? "A draw; both stakes returned." : `${latestDuel.referee.winner === "a" ? latestDuel.pets.a.name : latestDuel.pets.b.name} won the pot.`}</span>
+                    <span className="small" style={{ color: "var(--kibble-deep)", fontWeight: 800 }}>Watch the replay</span>
+                  </>
+                ) : (
+                  <span className="body muted">No duels yet. Be the first to challenge Judge.</span>
+                )}
+              </div>
+            </a>
           </div>
           <div className="stack" style={{ gap: 12 }}>
             <div className="row" style={{ justifyContent: "space-between", alignItems: "baseline" }}>

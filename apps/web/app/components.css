@@ -323,3 +323,26 @@
   .kb-species__more{grid-template-columns:3fr 2fr}
 }
 @media (prefers-reduced-motion:reduce){.kb-species__tile{transition:none}.kb-species__tile:hover{transform:none}}
+
+/* landing: the hero. A light photo world in both themes, so its colours are its own. */
+.kb-home-hero{position:relative;background:#f6e5d0;color:#1f1a2e;overflow:hidden;display:flex;flex-direction:column}
+.kb-home-hero__copy{position:relative;z-index:2;display:flex;flex-direction:column;align-items:center;text-align:center;gap:18px;padding-top:36px}
+.kb-home-hero__badge{display:inline-flex;align-items:center;gap:10px;max-width:100%;box-sizing:border-box;padding:8px 14px 8px 10px;border-radius:var(--radius-pill);background:#111;color:#f2f1ea;text-decoration:none}
+.kb-home-hero__badge .label{color:#f2f1ea;overflow-wrap:anywhere}
+.kb-home-hero__title{max-width:15ch;margin:0;color:#1f1a2e;text-wrap:balance}
+.kb-home-hero__lede{margin:0;max-width:56ch;font-size:19px;line-height:1.55;font-weight:600;color:#2b2540}
+.kb-home-hero__ghost{display:inline-flex;align-items:center;justify-content:center;min-height:44px;box-sizing:border-box;padding:14px 26px;border-radius:var(--radius-md);background:#fbf7ef;color:#1f1a2e;border:2px solid #1f1a2e;font-weight:800;font-size:17px;text-decoration:none}
+.kb-home-hero__ghost:hover{background:#fff}
+.kb-home-hero__photo{position:relative;z-index:1;display:block;width:100%;height:auto;margin-top:-15vw;-webkit-mask-image:linear-gradient(to bottom,transparent 0%,#000 14%);mask-image:linear-gradient(to bottom,transparent 0%,#000 14%)}
+@media (max-width:640px){.kb-home-hero__title{font-size:46px;line-height:1}.kb-home-hero__lede{font-size:17px}.kb-home-hero__photo{margin-top:-10vw}}
+
+/* landing: section heads and the live cards */
+.kb-home-head{display:flex;flex-wrap:wrap;align-items:flex-end;justify-content:space-between;gap:12px 24px}
+.kb-live{display:flex;flex-direction:column;border-radius:var(--radius-lg);overflow:hidden;background:var(--cream-100);color:inherit;text-decoration:none;box-shadow:var(--shadow-card);transition:transform .18s ease;min-width:0}
+.kb-live:hover{transform:translateY(-3px)}
+.kb-live__art{display:block;width:100%;aspect-ratio:4/3;object-fit:cover;background:var(--cream-200)}
+.kb-live__art--pet{display:grid;place-items:center;overflow:hidden}
+.kb-live__art--pet .kb-sprite__img,.kb-live__art--pet .kb-sprite>.kb-sprite__vid{border-radius:0}
+.kb-live__body{display:flex;flex-direction:column;gap:8px;padding:18px 20px 20px;min-width:0}
+.kb-live__riddle{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+@media (prefers-reduced-motion:reduce){.kb-live{transition:none}.kb-live:hover{transform:none}}
