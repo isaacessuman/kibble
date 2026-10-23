@@ -117,6 +117,8 @@ export function PetHome({ pet: initial, history = [], lastReceipt = null, others
   };
   const [error, setError] = useState<string | null>(null);
   const [feeding, setFeeding] = useState(false);
+  // the hunger ping on Telegram links here with ?feed=1: open the feed sheet straight away
+  useEffect(() => { if (new URLSearchParams(window.location.search).get("feed") === "1") setFeeding(true); }, []);
   // a one-shot reaction on the big sprite: it eats when fed
   const [reaction, setReaction] = useState<{ kind: "eat" | "cheer"; key: number } | null>(null);
   const [refill, setRefill] = useState<"idle" | "busy" | "done">("idle");

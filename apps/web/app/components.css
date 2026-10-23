@@ -665,3 +665,29 @@ a.card:hover{translate:0 -4px;box-shadow:0 22px 44px rgba(31,26,46,.14)}
 @media (prefers-reduced-motion:reduce){.kb-home-hero__react{display:none}.kb-petspot--on .kb-petspot__heart{animation:none}.kb-petspot__bubble{transition:none}}
 /* phones: the photo's sky already matches the hero, so drop the top fade; it would wash out the pets' bubbles */
 @media (max-width:760px){.kb-home-hero__photo{-webkit-mask-image:none;mask-image:none}}
+
+/* ---------- care calendar (pet page): one square a day, totals beside it ---------- */
+.kb-care{display:grid;grid-template-columns:minmax(0,1fr);gap:16px;margin-top:20px}
+@media (min-width:900px){.kb-care{grid-template-columns:minmax(0,3fr) minmax(0,2fr)}}
+.kb-care__cal,.kb-care__stats{display:flex;flex-direction:column;gap:14px}
+.kb-care__head{display:flex;justify-content:space-between;align-items:baseline;gap:12px;flex-wrap:wrap}
+.kb-care__head h3{margin:0}
+.kb-care__grid{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:6px;max-width:460px}
+.kb-care__grid i,.kb-care__legend i{display:block;aspect-ratio:1;border-radius:7px;background:var(--cream-100)}
+.kb-care__grid i.is-before{background:transparent;border:1px dashed var(--cream-200)}
+.kb-care i.is-fed,.kb-care i.is-talked{background:#ffb36b}
+.kb-care i.is-both{background:var(--kibble)}
+.kb-care i.is-hungry{background:#f6d38a}
+.kb-care i.is-asleep{background:#b9aed6}
+.kb-care__grid i.is-today{outline:3px solid var(--ink);outline-offset:1px}
+.kb-care__grid i{animation:kbCareIn .5s cubic-bezier(.3,1.4,.5,1) both}
+.kb-care__grid i:nth-child(7n+2){animation-delay:.04s}.kb-care__grid i:nth-child(7n+3){animation-delay:.08s}.kb-care__grid i:nth-child(7n+4){animation-delay:.12s}.kb-care__grid i:nth-child(7n+5){animation-delay:.16s}.kb-care__grid i:nth-child(7n+6){animation-delay:.2s}.kb-care__grid i:nth-child(7n){animation-delay:.24s}
+@keyframes kbCareIn{from{opacity:0;transform:scale(.4)}to{opacity:1;transform:none}}
+@media (prefers-reduced-motion:reduce){.kb-care__grid i{animation:none}}
+.kb-care__legend{display:flex;gap:14px;flex-wrap:wrap}
+.kb-care__legend span{display:inline-flex;align-items:center;gap:6px;font-size:13px;font-weight:700;color:var(--ink-soft)}
+.kb-care__legend i{width:14px;height:14px;border-radius:4px}
+.kb-care__row{display:flex;justify-content:space-between;gap:12px;padding-bottom:10px;border-bottom:1px solid var(--cream-200)}
+.kb-care__row span{font-weight:700;color:var(--ink-soft)}
+.kb-care__row b{font-family:var(--font-display, "Fredoka"),sans-serif;font-weight:600;font-size:20px}
+.kb-care i.is-quiet{box-shadow:inset 0 0 0 1px var(--cream-200)}

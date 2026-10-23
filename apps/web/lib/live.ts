@@ -1,6 +1,7 @@
 import "server-only";
 import { PETS, getLeaderboard, getPetView, near, yoctoToUsd, type PetView } from "./near";
 import { moodFor, type Pet } from "./pets";
+import { withForms } from "./care";
 
 /* Bridges the contract's PetView to the app's Pet shape. Every pet comes from pets.kibble.near. */
 
@@ -51,7 +52,7 @@ export async function livePet(id: string): Promise<Pet | null> {
         getPetView(id),
         near().view(PETS, "nft_token", { token_id: id }) as Promise<{ owner_id?: string } | null>,
       ]);
-      return v ? fromView(v, token?.owner_id ?? "") : null;
+      return v ? (await withForms([fromView(v, token?.owner_id ?? "")]))[0] : null;
     } catch (e) {
       last = e;
     }
@@ -65,7 +66,7 @@ export async function withOwners(views: PetView[]): Promise<Pet[]> {
   const owners = await Promise.all(
     views.map((v) => (near().view(PETS, "nft_token", { token_id: v.id }) as Promise<{ owner_id?: string } | null>).then((t) => t?.owner_id ?? "").catch(() => "")),
   );
-  return views.map((v, i) => fromView(v, owners[i]));
+  return withForms(views.map((v, i) => fromView(v, owners[i])));
 }
 
 export async function livePets(kind = "oldest"): Promise<Pet[]> {
@@ -74,7 +75,7 @@ export async function livePets(kind = "oldest"): Promise<Pet[]> {
     const owners = await Promise.all(
       views.map((v) => (near().view(PETS, "nft_token", { token_id: v.id }) as Promise<{ owner_id?: string } | null>).then((t) => t?.owner_id ?? "").catch(() => "")),
     );
-    return views.map((v, i) => fromView(v, owners[i]));
+    return await withForms(views.map((v, i) => fromView(v, owners[i])));
   } catch {
     return [];
   }

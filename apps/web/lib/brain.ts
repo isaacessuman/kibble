@@ -5,6 +5,8 @@ import personalities from "@content/personalities.json";
 import { PETS, brainForPets, cached, forget, getPetView, near, yoctoToUsd, type PetView } from "./near";
 import { FOLD_AT, FOLD_COUNT, addEvent, ago, appendMessages, loadMemory, memoryRootOf, saveMemory, syncEvents, type PetMemory } from "./store";
 import { assemblePrompt } from "kibble-kit";
+import { formsIndex } from "./care";
+import { FORMS, type Form } from "./care-rules";
 import { fetchSignature, sha256hex, verifyReply } from "./verify";
 
 /* The brain: builds the pet's prompt from the words held on chain, thinks inside NEAR AI
@@ -52,9 +54,10 @@ function ai() {
   return client;
 }
 
-export function systemPrompt(pet: PetView, memory: PetMemory, waking: boolean, blocks: Record<string, string> = filePrompts()) {
+export function systemPrompt(pet: PetView, memory: PetMemory, waking: boolean, blocks: Record<string, string> = filePrompts(), form?: Form) {
   const base = assemblePrompt(blocks, { name: pet.name, species: pet.species, personality_id: pet.personality_id, kibble: pet.kibble, balanceText: `$${yoctoToUsd(pet.balance).toFixed(2)}`, mood: pet.mood, age_days: pet.age_days, level: pet.level }, memory, { waking, fallback: filePrompts() });
-  return `${base}\n${growth(pet.level)}`;
+  // a grown pet knows what it grew into (see care-rules.ts)
+  return `${base}\n${growth(pet.level)}${form && pet.level >= 5 ? `\n${FORMS[form].line}` : ""}`;
 }
 
 /** How a pet talks changes as it levels: a pup in short bursts, a grown pet with stories, a legend with ease.
@@ -137,7 +140,8 @@ async function thinkNow(petId: string, text: string, payer: string = petId): Pro
   const model = modelFor(pet.level);
   const onChain = await chainPrompts();
   const promptSource: ThoughtResult["promptSource"] = Object.keys(onChain).length ? "chain" : "file";
-  const system = systemPrompt(pet, memory, waking, onChain);
+  const form = (await formsIndex().catch(() => ({} as Record<string, Form>)))[petId];
+  const system = systemPrompt(pet, memory, waking, onChain, form);
   const promptRoot = sha256hex(system);
   const messages = [
     { role: "system" as const, content: system },

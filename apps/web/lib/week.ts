@@ -1,6 +1,7 @@
 import "server-only";
 import { loadMemory, type PetMemory } from "./store";
 import { getDoc, insertDoc } from "./db";
+import { isHungerNote } from "./care-rules";
 import { PETS, brainForPets, forget } from "./near";
 
 /* Streaks and the week. A day counts when the owner talked to the pet or someone fed it. Three
@@ -30,7 +31,7 @@ const ownerTurn = (c: string) => !/^\[/.test(c);
 function activeDays(m: PetMemory): Set<number> {
   const days = new Set<number>();
   for (const x of m.messages) if (x.role === "user" && ownerTurn(x.content)) days.add(dayOf(x.at));
-  for (const e of m.events) if (e.kind === "fed") days.add(dayOf(e.at));
+  for (const e of m.events) if (e.kind === "fed" && !isHungerNote(e.text)) days.add(dayOf(e.at));
   return days;
 }
 
@@ -49,7 +50,7 @@ const feederOf = (text: string) => text.match(/^(\S+) fed you/)?.[1] ?? text.mat
 export async function weekOf(petId: string): Promise<Week> {
   const m = await loadMemory(petId);
   const since = Date.now() - 7 * DAY;
-  const recent = m.events.filter((e) => e.at >= since);
+  const recent = m.events.filter((e) => e.at >= since && !isHungerNote(e.text));
   const fedBy = Array.from(new Set(recent.filter((e) => e.kind === "fed").map((e) => feederOf(e.text)).filter((x): x is string => !!x)));
   const duels = recent.filter((e) => e.kind === "duel");
   const { streak, today } = streakOf(m);

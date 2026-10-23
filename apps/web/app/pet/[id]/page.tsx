@@ -7,6 +7,8 @@ import { PetHome } from "./pet-home";
 import { Diary } from "./diary";
 import { Family } from "./family";
 import { loadMemory } from "@/lib/store";
+import { careRecord, settleForm, snapshot } from "@/lib/care";
+import { CareCalendar } from "./care-calendar";
 
 export async function generateMetadata({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
@@ -25,6 +27,10 @@ export default async function PetPage({ params }: { params: Promise<{ id: string
   // the pet remembers the conversation; show the recent part so coming back feels like coming back
   const [memory, all, challenge] = await Promise.all([loadMemory(pet.id), livePets("oldest"), pendingChallenge(pet.id)]);
   const others = all.filter((p) => p.id !== pet.id);
+  // the care log: note today's hunger, grow up at level 5, and read the record for the calendar
+  await snapshot(pet.id, pet.mood).catch(() => undefined);
+  const form = pet.form ?? (await settleForm(pet, memory).catch(() => null));
+  const record = await careRecord(pet, memory).catch(() => null);
   const lastReply = memory?.messages.slice().reverse().find((m) => m.role === "assistant" && m.chatId);
   const lastReceipt = lastReply?.chatId
     ? { model: lastReply.model ?? "Qwen/Qwen3.8-27B", chatId: lastReply.chatId, signing_address: lastReply.signing_address, signature: lastReply.signature, kind: lastReply.kind, text: lastReply.text, verified: lastReply.verified, reason: lastReply.reason, tokens: lastReply.tokens ?? { prompt: 0, completion: 0 } }
@@ -42,7 +48,7 @@ export default async function PetPage({ params }: { params: Promise<{ id: string
         compact
         eyebrow={`Live on NEAR · pet #${pet.id}`}
         tone={pet.mood === "content" ? "mint" : pet.mood === "hungry" ? "gold" : pet.mood === "sad" ? "lilac" : "sky"}
-        art={renderFor(pet)}
+        art={renderFor({ ...pet, form: form ?? undefined })}
         artAlt={`${pet.name} the ${pet.species}`}
         title={`${pet.name} is ${({ content: "happy and well fed.", hungry: "a little hungry.", sad: "missing you.", asleep: "fast asleep." } as Record<string, string>)[pet.mood] ?? "doing fine."}`}
         lede={`A ${pet.palette.toLowerCase()} ${pet.species} with the ${pet.personality} personality, level ${pet.level}. It pays for every thought from its own bowl and writes to its owner every morning.`}
@@ -52,9 +58,10 @@ export default async function PetPage({ params }: { params: Promise<{ id: string
         <Badge tone="neutral">{pet.duelWins} – {pet.duelLosses} in duels</Badge>
       </PageHero>
       <div style={{ height: 24 }} />
-      <PetHome pet={pet} live={live} history={history} lastReceipt={lastReceipt} others={others} challenge={challenge ? { id: challenge.id, from: all.find((p) => p.id === challenge.pet_a)?.name ?? `pet #${challenge.pet_a}`, stake: challenge.stake } : null} />
+      <PetHome pet={form ? { ...pet, form } : pet} live={live} history={history} lastReceipt={lastReceipt} others={others} challenge={challenge ? { id: challenge.id, from: all.find((p) => p.id === challenge.pet_a)?.name ?? `pet #${challenge.pet_a}`, stake: challenge.stake } : null} />
       {live && (
         <section className="wrap" style={{ paddingBottom: 24 }}>
+          {record && <CareCalendar pet={pet} record={record} form={form} />}
           <Diary petId={pet.id} petName={pet.name} />
           <Family petId={pet.id} petName={pet.name} />
         </section>

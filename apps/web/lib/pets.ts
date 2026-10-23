@@ -1,6 +1,7 @@
 import seed from "@content/seed.json";
 import personalities from "@content/personalities.json";
 import type { Mood, Species } from "@/components/kibble";
+import type { Form } from "./care-rules";
 
 /* Shared shapes and helpers for pets. Live pets come from pets.kibble.near (see live.ts). The
    contract's PetView so swapping in live reads is a one-file change. */
@@ -39,6 +40,8 @@ export type Pet = {
   studFee?: string | null;
   /** block timestamp (ns) of its last birth; parents rest seven days after one */
   lastBredAt?: number;
+  /** what it grew up into at level 5 (see care-rules.ts) */
+  form?: Form;
 };
 
 /** The one worn item a render shows: the head first, then the face, then the neck. */
@@ -73,11 +76,11 @@ export function moodFor(kibble: number, daysUnvisited = 0): Mood {
   return "content";
 }
 
-/** Which render to show: the dressed render when content and wearing something, else the
-    trait render when content, else the mood render. */
-export function renderFor(pet: Pick<Pet, "species" | "mood" | "trait"> & { outfit?: string[] }) {
+/** Which render to show when content: the dressed render when wearing something, else its
+    grown-up form, else its rare trait, else the plain fed render. Otherwise the mood render. */
+export function renderFor(pet: Pick<Pet, "species" | "mood" | "trait"> & { outfit?: string[]; form?: Form }) {
   const item = pet.mood === "content" ? shownItem(pet.outfit) : null;
-  const slug = item ? `fed-${item}` : pet.mood === "content" ? pet.trait ?? "fed" : pet.mood;
+  const slug = item ? `fed-${item}` : pet.mood === "content" ? (pet.form ? `form-${pet.form}` : pet.trait ?? "fed") : pet.mood;
   return `/pets/${pet.species}-${slug}.webp`;
 }
 

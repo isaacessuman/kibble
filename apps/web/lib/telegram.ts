@@ -83,6 +83,32 @@ export async function sendLetter(chatId: string | number, view: PetView, text: s
   return sendTelegram(chatId, full);
 }
 
+const LINES = [
+  (n: number) => `My bowl is down to ${n} kibble and my tummy is talking. Could you feed me today?`,
+  (n: number) => `Only ${n} kibble left in my bowl. I am being brave about it, but a snack would help.`,
+  (n: number) => `I counted my kibble: ${n}. That is not very many. Could you come by with a meal?`,
+];
+const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+
+/** The hunger ping: the pet's hungry clip, a line in its own voice, and two buttons. Falls back to
+    a plain message with the same buttons when Telegram will not take the clip. */
+export async function sendPing(chatId: string | number, view: PetView): Promise<boolean> {
+  if (!TOKEN) return false;
+  const caption = `<b>${esc(view.name)}</b>\n${LINES[Number(view.id) % LINES.length](view.kibble)}`;
+  const reply_markup = { inline_keyboard: [[{ text: `Feed ${view.name} 0.05 NEAR`, url: `${SITE}/pet/${view.id}?feed=1` }], [{ text: "Say hi", url: `${SITE}/pet/${view.id}` }]] };
+  const clip = clipFor(view);
+  if (clip) {
+    const r = await fetch(`https://api.telegram.org/bot${TOKEN}/sendAnimation`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ chat_id: chatId, animation: clip, caption, parse_mode: "HTML", reply_markup }),
+      signal: AbortSignal.timeout(20_000),
+    }).catch(() => null);
+    if (r?.ok) return true;
+  }
+  return sendTelegram(chatId, caption, { parse_mode: "HTML", reply_markup });
+}
+
 /** Send today's letter for every subscribed pet, once per chat and pet per day. */
 export async function sendLetters(): Promise<{ sent: number; skipped: number }> {
   if (!TOKEN) return { sent: 0, skipped: 0 };
