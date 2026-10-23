@@ -62,6 +62,22 @@ export default async function Landing() {
           alt="All six Kibble species sitting together: an owl, a pup, a cat, a frog, a bot and a blob"
           fetchPriority="high"
         />
+        {/* the rare traits sit on the floor just under the pets */}
+        <div className="wrap kb-home-hero__traits">
+          <div className="kb-home-hero__shelf">
+            <div className="stack" style={{ gap: 2, textAlign: "left" }}>
+              <span className="label" style={{ color: "#8a5a00" }}>Rare traits</span>
+              <span className="small" style={{ fontWeight: 700, color: "#2b2540" }}>1 in 5 is born with one</span>
+            </div>
+            {TRAITS.map(([slug, name, sp]) => (
+              <a key={slug} href="#meet" className="kb-home-hero__trait">
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img src={`/pets/${sp}-${slug}.webp`} alt={`A ${sp} with the ${name.toLowerCase()} trait`} width={56} height={56} />
+                <span>{name}</span>
+              </a>
+            ))}
+          </div>
+        </div>
       </section>
 
       <section className="wrap" style={{ paddingTop: 28, paddingBottom: 8 }}>
