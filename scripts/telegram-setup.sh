@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Switches the Kibble daily-letter bot on, after you created it with @BotFather and put its token
-# in .env as TELEGRAM_BOT_TOKEN=... (one line). Run from anywhere:
+# Switches the Kibble daily-letter bot on, after you created it with @BotFather. If .env has no
+# TELEGRAM_BOT_TOKEN yet, it asks you to paste it (hidden) and saves it there. Run from anywhere:
 #
 #   bash "/Users/isaacessuman/Near Hackathon Project/scripts/telegram-setup.sh"
 #
@@ -19,7 +19,15 @@ SITE_ID="cf2db67c-6a03-41a0-8168-c08ac2b8a126"
 
 [ -f "$ENV" ] || { echo "No .env at $ENV"; exit 1; }
 TOKEN="$(grep -E '^TELEGRAM_BOT_TOKEN=' "$ENV" | tail -1 | cut -d= -f2- | tr -d '"'"'"' \r')"
-[ -n "$TOKEN" ] || { echo "Add TELEGRAM_BOT_TOKEN=<token from BotFather> to .env first."; exit 1; }
+if [ -z "$TOKEN" ]; then
+  # ask for it here, hidden as you paste, and keep it only in .env (never printed)
+  printf "Paste the bot token from BotFather (it stays hidden), then press Enter: "
+  IFS= read -rs TOKEN; echo
+  TOKEN="$(printf '%s' "$TOKEN" | tr -d ' \r\n')"
+  [ -n "$TOKEN" ] || { echo "No token given."; exit 1; }
+  printf '\nTELEGRAM_BOT_TOKEN=%s\n' "$TOKEN" >> "$ENV"
+  echo "Token saved to .env"
+fi
 
 # 1. who is the bot
 BOT="$(curl -s "https://api.telegram.org/bot${TOKEN}/getMe" | python3 -c 'import sys,json; j=json.load(sys.stdin); print(j["result"]["username"] if j.get("ok") else "")')"
