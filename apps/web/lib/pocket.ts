@@ -56,17 +56,55 @@ const ERC20 = [
 
 export type Unsigned = { to: Hex; data: Hex; value: string; nonce: number; gas: string; maxFeePerGas: string; maxPriorityFeePerGas: string; chainId: number };
 
-/** A USDC transfer from the pocket, with gas and nonce filled in, and the hash the MPC must sign. */
-export async function prepareUsdcTransfer(petId: string, to: Hex, amountUsdc: string): Promise<{ tx: Unsigned; hash: Hex; serialized: Hex }> {
+/* Two contract versions. v10's pocket_sign takes the 32-byte hash (`payload`). v11 takes the whole
+   transaction, hashes it itself, counts nonces, and names the pocket epoch the request was built
+   in (it moves on every change of hands, so a request built for one owner never signs for the
+   next). Which one is deployed is read from the chain: v10 has no pocket_of. */
+
+/** What pocket_of shows on v11; v10 answers nothing. */
+export type PocketView = { path: string; epoch: number; next_nonce: number; inherited_below: number };
+
+/** The transaction as v11's pocket_sign takes it: numbers as decimal strings, hex as 0x. */
+export type ContractTx = { chain_id: number; nonce: number; max_priority_fee_per_gas: string; max_fee_per_gas: string; gas_limit: string; to: string; value: string; data: string };
+
+/** v11's pocket_of, or null on v10 (MethodNotFound). Any other failure is thrown, so a busy RPC
+    never sends a v11 contract the v10 call. */
+export async function pocketOf(petId: string): Promise<PocketView | null> {
+  try {
+    return (await near().view(PETS, "pocket_of", { pet_id: petId })) as PocketView;
+  } catch (e) {
+    if (/MethodNotFound/.test(e instanceof Error ? e.message : String(e))) return null;
+    throw e;
+  }
+}
+
+export const toContractTx = (tx: Unsigned): ContractTx => ({
+  chain_id: tx.chainId,
+  nonce: tx.nonce,
+  max_priority_fee_per_gas: tx.maxPriorityFeePerGas,
+  max_fee_per_gas: tx.maxFeePerGas,
+  gas_limit: tx.gas,
+  to: tx.to.toLowerCase(),
+  value: tx.value,
+  data: tx.data,
+});
+
+export type Prepared = { tx: Unsigned; hash: Hex; serialized: Hex; version: 10 | 11; epoch?: number; contractTx?: ContractTx };
+
+/** A USDC transfer from the pocket, with gas and nonce filled in, and the hash the MPC must sign.
+    On v11 it also carries the epoch and the transaction in the contract's shape, and the
+    contract's own hash of it is checked against viem's before anyone is asked to sign. */
+export async function prepareUsdcTransfer(petId: string, to: Hex, amountUsdc: string): Promise<Prepared> {
   const from = await pocketAddress(petId);
   const c = client();
   const units = BigInt(Math.round(Number(amountUsdc) * 1e6));
   if (units <= 0n) throw new Error("Amount must be more than zero");
   const data = encodeFunctionData({ abi: ERC20, functionName: "transfer", args: [getAddress(to), units] });
-  const [nonce, fees, gas] = await Promise.all([
+  const [nonce, fees, gas, view] = await Promise.all([
     c.getTransactionCount({ address: from, blockTag: "pending" }),
     c.estimateFeesPerGas(),
     c.estimateGas({ account: from, to: USDC_BASE, data }).catch(() => 80_000n),
+    pocketOf(petId),
   ]);
   const tx = {
     chainId: base.id,
@@ -81,11 +119,12 @@ export async function prepareUsdcTransfer(petId: string, to: Hex, amountUsdc: st
   };
   const serialized = serializeTransaction(tx);
   const hash = keccak256(serialized);
-  return {
-    tx: { to: tx.to, data: tx.data, value: "0", nonce: tx.nonce, gas: tx.gas.toString(), maxFeePerGas: tx.maxFeePerGas.toString(), maxPriorityFeePerGas: tx.maxPriorityFeePerGas.toString(), chainId: tx.chainId },
-    hash,
-    serialized,
-  };
+  const unsigned: Unsigned = { to: tx.to, data: tx.data, value: "0", nonce: tx.nonce, gas: tx.gas.toString(), maxFeePerGas: tx.maxFeePerGas.toString(), maxPriorityFeePerGas: tx.maxPriorityFeePerGas.toString(), chainId: tx.chainId };
+  if (!view) return { tx: unsigned, hash, serialized, version: 10 };
+  const contractTx = toContractTx(unsigned);
+  const theirs = String(await near().view(PETS, "pocket_hash", { tx: contractTx })).replace(/^0x/, "").toLowerCase();
+  if (theirs !== hash.slice(2)) throw new Error("The contract and the app hash this transaction differently; not signing it");
+  return { tx: unsigned, hash, serialized, version: 11, epoch: view.epoch, contractTx };
 }
 
 /** The MPC's signature, as the contract returns it, turned into r, s and yParity. */

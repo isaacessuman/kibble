@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { isAddress, type Hex } from "viem";
 import { requireOwner } from "@/lib/auth";
-import { addStamp, broadcast, EXPLORER, pocketState, prepareUsdcTransfer, stampsOf, toRsv, type Unsigned } from "@/lib/pocket";
+import { addStamp, broadcast, EXPLORER, pocketOf, pocketState, prepareUsdcTransfer, stampsOf, toRsv, type Unsigned } from "@/lib/pocket";
 import { getDoc, putDoc } from "@/lib/db";
 import { addEvent } from "@/lib/store";
 import { callerIp, rateLimit, validPetId } from "@/lib/ratelimit";
@@ -18,8 +18,8 @@ export async function GET(_: Request, { params }: { params: Promise<{ id: string
   const { id } = await params;
   if (!validPetId(id)) return NextResponse.json({ error: "Bad pet id" }, { status: 400 });
   try {
-    const [state, stamps] = await Promise.all([pocketState(id), stampsOf(id)]);
-    return NextResponse.json({ ...state, stamps });
+    const [state, stamps, view] = await Promise.all([pocketState(id), stampsOf(id), pocketOf(id).catch(() => null)]);
+    return NextResponse.json({ ...state, stamps, epoch: view?.epoch ?? null, nextNonce: view?.next_nonce ?? null });
   } catch (e) {
     return NextResponse.json({ error: e instanceof Error ? e.message : "The pocket is out of reach" }, { status: 502 });
   }
@@ -42,7 +42,8 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
       const p = await prepareUsdcTransfer(id, to as Hex, amount);
       const pending: Pending = { tx: p.tx, hash: p.hash, to: to as Hex, amount, by: session.accountId, at: Date.now() };
       await putDoc(`pocket-pending-${id}-${p.hash.slice(2, 18)}`, "misc", pending);
-      return NextResponse.json({ hash: p.hash, payload: Array.from(Buffer.from(p.hash.slice(2), "hex")), tx: p.tx });
+      // v10 signs `payload`; v11 signs `{ epoch, tx }` and hashes it itself (the client picks by `version`)
+      return NextResponse.json({ hash: p.hash, payload: Array.from(Buffer.from(p.hash.slice(2), "hex")), tx: p.tx, version: p.version, epoch: p.epoch, contractTx: p.contractTx });
     }
     if (body.step === "broadcast") {
       const hash = String(body.hash ?? "");
@@ -59,6 +60,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     return NextResponse.json({ error: "step must be prepare or broadcast" }, { status: 400 });
   } catch (e) {
     const message = e instanceof Error ? e.message : "The pocket did not answer";
+    if (/hash this transaction differently/.test(message)) return NextResponse.json({ error: message }, { status: 409 });
     if (/owner|permission/.test(message)) return NextResponse.json({ error: message.slice(0, 200) }, { status: 403 });
     console.error("pocket", message.slice(0, 500));
     return NextResponse.json({ error: "The pocket did not answer. Try again in a moment." }, { status: 500 });

@@ -31,9 +31,11 @@ export function Pocket({ petId, petName, token, isOwner }: { petId: string; petN
     setDone(null);
     try {
       setStep("prepare");
-      const p = await fetch(`/api/pet/${petId}/pocket`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ token, step: "prepare", to, amount }) }).then(async (r) => { const d = await r.json(); if (!r.ok) throw new Error(d.error); return d as { hash: string; payload: number[] }; });
+      const p = await fetch(`/api/pet/${petId}/pocket`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ token, step: "prepare", to, amount }) }).then(async (r) => { const d = await r.json(); if (!r.ok) throw new Error(d.error); return d as { hash: string; payload: number[]; version?: number; epoch?: number; contractTx?: unknown }; });
       setStep("sign");
-      const outcome = (await wallet.call(PETS, "pocket_sign", { pet_id: petId, payload: p.payload }, "1", "300000000000000")) as { status?: { SuccessValue?: string } } | undefined;
+      // v11 takes the whole transaction and the pocket epoch; v10 takes the hash
+      const args = p.version === 11 ? { pet_id: petId, epoch: p.epoch, tx: p.contractTx } : { pet_id: petId, payload: p.payload };
+      const outcome = (await wallet.call(PETS, "pocket_sign", args, "1", "300000000000000")) as { status?: { SuccessValue?: string } } | undefined;
       const encoded = outcome?.status?.SuccessValue;
       if (!encoded) throw new Error("The wallet did not return the signature");
       const signature = JSON.parse(atob(encoded));
