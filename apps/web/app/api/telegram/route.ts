@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { timingSafeEqual } from "node:crypto";
 import { getPetView } from "@/lib/near";
 import { dailyLetter, today } from "@/lib/letter";
-import { letterMessage, sendTelegram, subscribe, subscriptions, telegramConfigured, unsubscribe } from "@/lib/telegram";
+import { sendLetter, sendTelegram, subscribe, subscriptions, telegramConfigured, unsubscribe } from "@/lib/telegram";
 import { validPetId } from "@/lib/ratelimit";
 
 export const runtime = "nodejs";
@@ -45,7 +45,7 @@ export async function POST(req: Request) {
           await sendTelegram(chatId, `${name} will write to you every morning after the town's daily round (about 09:00 UTC). Here is today's letter:`);
           const letter = await dailyLetter(arg, today());
           const pet = await getPetView(arg).catch(() => null);
-          if (letter && pet) await sendTelegram(chatId, letterMessage(pet, letter.text, letter.day));
+          if (letter && pet) await sendLetter(chatId, pet, letter.text, letter.day);
           else await sendTelegram(chatId, `${name} is still thinking about what to write. Send /letter in a minute.`);
         }
       }
@@ -55,7 +55,7 @@ export async function POST(req: Request) {
       if (pets.length === 0) await sendTelegram(chatId, `No pet writes to you yet. ${HELP}`);
       for (const id of pets.slice(0, 5)) {
         const [pet, letter] = await Promise.all([getPetView(id).catch(() => null), dailyLetter(id, today())]);
-        if (pet && letter) await sendTelegram(chatId, letterMessage(pet, letter.text, letter.day));
+        if (pet && letter) await sendLetter(chatId, pet, letter.text, letter.day);
         else if (pet) await sendTelegram(chatId, `${pet.name} is still thinking about what to write. Try again in a minute.`);
       }
     } else if (command === "/pets") {

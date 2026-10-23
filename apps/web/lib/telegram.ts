@@ -1,6 +1,8 @@
 import "server-only";
 import { getDoc, putDoc } from "./db";
-import { getPetView } from "./near";
+import { getPetView, type PetView } from "./near";
+import { fromView } from "./live";
+import { IDLE_CLIPS } from "./motion";
 import { dailyLetter, today } from "./letter";
 
 /* The Telegram bot: a thin wrapper that delivers the daily letter. People subscribe by opening
@@ -55,6 +57,32 @@ export function letterMessage(pet: { id: string; name: string }, text: string, d
   return `✉️ A letter from ${pet.name} · ${day}\n\n${text}\n\nRead it with the picture: ${SITE}/pet/${pet.id}/letter\nFeed or talk: ${SITE}/pet/${pet.id}`;
 }
 
+/** The pet's own living loop for its mood (the same clips the site plays), or null when it has none. */
+function clipFor(view: PetView): string | null {
+  const pet = fromView(view);
+  const slug = `${pet.species}-${pet.mood === "content" ? "fed" : pet.mood}`;
+  return IDLE_CLIPS.has(slug) ? `${SITE}/pets/live/${slug}.mp4` : null;
+}
+
+/** Deliver a letter as the pet itself: its live clip, moving, with the letter as the caption. A letter
+    too long for a caption (1024 characters) follows the clip as its own message; if Telegram will not
+    take the clip, the letter still arrives as plain text. */
+export async function sendLetter(chatId: string | number, view: PetView, text: string, day: string): Promise<boolean> {
+  const full = letterMessage(view, text, day);
+  const clip = clipFor(view);
+  if (clip && TOKEN) {
+    const fits = full.length <= 1024;
+    const r = await fetch(`https://api.telegram.org/bot${TOKEN}/sendAnimation`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ chat_id: chatId, animation: clip, caption: fits ? full : `✉️ A letter from ${view.name} · ${day}` }),
+      signal: AbortSignal.timeout(20_000),
+    }).catch(() => null);
+    if (r?.ok) return fits ? true : sendTelegram(chatId, full);
+  }
+  return sendTelegram(chatId, full);
+}
+
 /** Send today's letter for every subscribed pet, once per chat and pet per day. */
 export async function sendLetters(): Promise<{ sent: number; skipped: number }> {
   if (!TOKEN) return { sent: 0, skipped: 0 };
@@ -67,7 +95,7 @@ export async function sendLetters(): Promise<{ sent: number; skipped: number }> 
       if (await getDoc(mark).catch(() => null)) { skipped++; continue; }
       const [pet, letter] = await Promise.all([getPetView(petId).catch(() => null), dailyLetter(petId, day)]);
       if (!pet || !letter) { skipped++; continue; }
-      if (await sendTelegram(chatId, letterMessage(pet, letter.text, day))) {
+      if (await sendLetter(chatId, pet, letter.text, day)) {
         await putDoc(mark, "misc", { at: Date.now() }).catch(() => undefined);
         sent++;
       } else skipped++;
