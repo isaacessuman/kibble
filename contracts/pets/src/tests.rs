@@ -1355,7 +1355,7 @@ fn withdrawals_ride_the_next_cycle_back_to_the_bowl() {
     let a = mint_for(&mut c, alice(), 12 * NEAR);
     save_ok(&mut c, alice(), &a, 6 * NEAR);
     testing_env!(ctx(alice(), 1, DAY).build());
-    let v = c.unsave(a.clone(), U128(2 * NEAR));
+    let v = c.unsave(a.clone(), U128(2 * NEAR), None);
     assert_eq!((v.principal.0, v.withdrawing.0, v.fresh.0), (4 * NEAR, 2 * NEAR, 4 * NEAR));
     assert_eq!(c.savings_book().queued.0, 2 * NEAR);
     assert_eq!(c.savings_book().principal_total.0, 4 * NEAR);
@@ -1364,7 +1364,7 @@ fn withdrawals_ride_the_next_cycle_back_to_the_bowl() {
     assert_eq!(c.savings_book().queued.0, 0);
     // asking for more while the cycle runs waits for the next one
     testing_env!(ctx(alice(), 1, DAY).build());
-    c.unsave(a.clone(), U128(NEAR));
+    c.unsave(a.clone(), U128(NEAR), None);
     c.finish_unstake(true);
     let bowl = c.get_pet(a.clone()).unwrap().balance.0;
     c.finish_withdraw(true);
@@ -1380,7 +1380,7 @@ fn a_failed_unstake_is_retried_and_a_failed_withdraw_keeps_the_cycle() {
     let a = mint_for(&mut c, alice(), 12 * NEAR);
     save_ok(&mut c, alice(), &a, 6 * NEAR);
     testing_env!(ctx(alice(), 1, DAY).build());
-    c.unsave(a.clone(), U128(NEAR));
+    c.unsave(a.clone(), U128(NEAR), None);
     testing_env!(ctx(alice(), 0, DAY).epoch_height(10).build());
     c.begin_cycle(6 * NEAR).unwrap();
     assert!(!c.finish_unstake(false));
@@ -1397,7 +1397,7 @@ fn the_pools_rounding_never_asks_for_more_than_it_holds() {
     let a = mint_for(&mut c, alice(), 12 * NEAR);
     save_ok(&mut c, alice(), &a, 6 * NEAR);
     testing_env!(ctx(alice(), 1, DAY).build());
-    c.unsave(a.clone(), U128(6 * NEAR));
+    c.unsave(a.clone(), U128(6 * NEAR), None);
     testing_env!(ctx(alice(), 0, DAY).epoch_height(10).build());
     // the pool says 2 yocto less than went in
     assert_eq!(c.begin_cycle(6 * NEAR - 2), Some(6 * NEAR - 2));
@@ -1437,9 +1437,9 @@ fn a_pet_with_savings_cannot_be_retired_and_savings_sell_with_it() {
     testing_env!(ctx(alice(), 1, DAY).build());
     c.nft_transfer(bob(), a.clone(), None, None);
     assert_eq!(c.savings_of(a.clone()).principal.0, 6 * NEAR);
-    assert!(panics(&mut c, |c| { testing_env!(ctx(alice(), 1, DAY).build()); c.unsave(a.clone(), U128(NEAR)); }), "the old owner");
+    assert!(panics(&mut c, |c| { testing_env!(ctx(alice(), 1, DAY).build()); c.unsave(a.clone(), U128(NEAR), None); }), "the old owner");
     testing_env!(ctx(bob(), 1, DAY).build());
-    c.unsave(a.clone(), U128(NEAR));
+    c.unsave(a.clone(), U128(NEAR), None);
 }
 
 #[test]
@@ -1459,4 +1459,48 @@ fn split_survives_large_numbers() {
     let s = savings::split(40_000 * NEAR, &w);
     assert_eq!(s[0].1, 10_000 * NEAR);
     assert_eq!(s[1].1, 30_000 * NEAR);
+}
+
+#[test]
+fn savings_can_go_to_the_owners_wallet() {
+    let mut c = setup();
+    let a = mint_for(&mut c, alice(), 12 * NEAR);
+    save_ok(&mut c, alice(), &a, 6 * NEAR);
+    testing_env!(ctx(alice(), 1, DAY).build());
+    let v = c.unsave(a.clone(), U128(2 * NEAR), Some(true));
+    assert_eq!((v.withdrawing.0, v.cash_out.0, v.cash_to.clone()), (2 * NEAR, 2 * NEAR, Some(alice())));
+    testing_env!(ctx(alice(), 1, DAY).build());
+    c.unsave(a.clone(), U128(NEAR), None); // a bowl withdrawal in the same cycle
+    testing_env!(ctx(alice(), 0, DAY).epoch_height(10).build());
+    assert_eq!(c.begin_cycle(6 * NEAR), Some(3 * NEAR));
+    assert_eq!(c.savings_book().cycle.unwrap().cash, vec![(a.clone(), alice(), U128(2 * NEAR))]);
+    c.finish_unstake(true);
+    let bowl = c.get_pet(a.clone()).unwrap().balance.0;
+    assert!(c.finish_withdraw(true));
+    assert_eq!(c.get_pet(a.clone()).unwrap().balance.0, bowl + NEAR, "only the bowl's part lands in the bowl");
+    let jar = c.savings_of(a.clone());
+    assert_eq!((jar.principal.0, jar.withdrawing.0, jar.cash_out.0, jar.cash_to), (3 * NEAR, 0, 0, None));
+}
+
+#[test]
+fn a_previous_owners_cash_out_arrives_before_the_next_owner_can_cash_out() {
+    let mut c = setup();
+    let a = mint_for(&mut c, alice(), 12 * NEAR);
+    save_ok(&mut c, alice(), &a, 6 * NEAR);
+    testing_env!(ctx(alice(), 1, DAY).build());
+    c.unsave(a.clone(), U128(2 * NEAR), Some(true));
+    testing_env!(ctx(alice(), 1, DAY).build());
+    c.nft_transfer(bob(), a.clone(), None, None);
+    // bob may take savings back to the bowl, but not to his wallet until alice's cash-out lands
+    testing_env!(ctx(bob(), 1, DAY).build());
+    c.unsave(a.clone(), U128(NEAR), None);
+    assert!(panics(&mut c, |c| { testing_env!(ctx(bob(), 1, DAY).build()); c.unsave(a.clone(), U128(NEAR), Some(true)); }));
+    testing_env!(ctx(bob(), 0, DAY).epoch_height(10).build());
+    c.begin_cycle(6 * NEAR).unwrap();
+    assert_eq!(c.savings_book().cycle.unwrap().cash, vec![(a.clone(), alice(), U128(2 * NEAR))], "alice asked; alice is paid");
+    c.finish_unstake(true);
+    c.finish_withdraw(true);
+    testing_env!(ctx(bob(), 1, DAY).build());
+    let v = c.unsave(a.clone(), U128(NEAR), Some(true));
+    assert_eq!(v.cash_to, Some(bob()));
 }

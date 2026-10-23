@@ -13,8 +13,9 @@
 //!   (about two days); the next tick after that withdraws it and pays each pet: yield and
 //!   returned savings both land in the bowl. One cycle at a time, because a new unstake would
 //!   restart the pool's timer for everything already unstaked.
-//! - The money never leaves the pet: bowl to stake to bowl. It sells with the pet, and a pet with
-//!   savings cannot be retired until they are back in the bowl.
+//! - Savings come back to the bowl, or, when the owner asks (`unsave` with `to_wallet`), to the
+//!   wallet of the owner who asked, once the pool releases them. Nobody else can move them. They
+//!   sell with the pet, and a pet with savings cannot be retired until they are out of the jar.
 
 use near_contract_standards::non_fungible_token::TokenId;
 use near_sdk::json_types::U128;
@@ -35,14 +36,17 @@ pub const GAS_SAVINGS_CALLBACK: Gas = Gas::from_tgas(25);
 
 /// One pet's savings.
 #[near(serializers = [borsh])]
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct Savings {
     /// Staked and not asked back, fresh included.
     pub principal: u128,
     /// Staked since the current cycle's yield was counted; earns from the next one.
     pub fresh: u128,
-    /// Asked back, on its way to the bowl.
+    /// Asked back, on its way to the bowl (or, for `cash_out` of it, to a wallet).
     pub withdrawing: u128,
+    /// The part of `withdrawing` the owner asked to have sent to their wallet, and whose wallet.
+    pub cash_out: u128,
+    pub cash_to: Option<AccountId>,
     /// Yield paid into the bowl so far.
     pub earned: u128,
 }
@@ -56,6 +60,8 @@ pub struct Cycle {
     /// (pet, yield, returned savings paid, returned savings asked): paid falls short of asked only
     /// by the pool's rounding, a few yocto at most
     pub payouts: Vec<(TokenId, U128, U128, U128)>,
+    /// (pet, wallet, amount): returned savings that go to a wallet instead of the bowl
+    pub cash: Vec<(TokenId, AccountId, U128)>,
     /// false until the pool confirmed the unstake
     pub unstaked: bool,
 }
@@ -97,12 +103,15 @@ pub struct SavingsView {
     pub principal: U128,
     pub fresh: U128,
     pub withdrawing: U128,
+    /// of `withdrawing`, the part going to a wallet, and whose
+    pub cash_out: U128,
+    pub cash_to: Option<AccountId>,
     pub earned: U128,
 }
 
 impl From<Savings> for SavingsView {
     fn from(s: Savings) -> Self {
-        Self { principal: U128(s.principal), fresh: U128(s.fresh), withdrawing: U128(s.withdrawing), earned: U128(s.earned) }
+        Self { principal: U128(s.principal), fresh: U128(s.fresh), withdrawing: U128(s.withdrawing), cash_out: U128(s.cash_out), cash_to: s.cash_to, earned: U128(s.earned) }
     }
 }
 

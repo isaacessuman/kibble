@@ -27,14 +27,14 @@ Signatures asked for under v10 were bare hashes and cannot be counted. Every poc
 A pet's owner can stake part of the bowl with a NEAR validator; the yield comes back into the bowl and pays for thoughts. About 5% a year at today's numbers (2.5% yearly issuance over ~593M NEAR staked, less the validator's 1%), so roughly 5.8 NEAR saved pays for a thought a day for good. Code: `contracts/pets/src/savings.rs` and the "savings jar" section of `src/lib.rs`.
 
 - `save(pet_id, amount)` (owner, 1 yocto, 100 Tgas from the app): bowl to the pool's `deposit_and_stake`. At least 0.1 NEAR; the bowl keeps a little so the pet stays awake. If the pool refuses, the callback puts it back in the bowl.
-- `unsave(pet_id, amount)` (owner, 1 yocto): savings join the next cycle and land back in the bowl when the pool releases them, about two days later.
+- `unsave(pet_id, amount, to_wallet)` (owner, 1 yocto): savings join the next cycle and, when the pool releases them about two days later, land back in the bowl, or with `to_wallet: true` in the wallet of the owner who asked (paid to that account even if the pet changes hands meanwhile; a new owner's own cash-out waits until a previous owner's has arrived).
 - `savings_tick()` (anyone; the app calls it hourly with the relayer key, 200 Tgas): with no cycle running it reads the pool's staked balance, counts everything above principal plus queued withdrawals as yield, splits it over matured principal (a deposit earns from the next count on, so a deposit made just before a count takes nothing it did not earn), and unstakes the yield with the queued withdrawals. Four epochs later the next tick withdraws and pays every pet's bowl. One cycle at a time, because a second `unstake` would restart the pool's timer for everything already unstaked. A busy flag blocks a new deposit or count while the pool is answering; `savings_unstick` (admin, after an hour) clears one whose callback never came back.
-- The money never leaves the pet: bowl, stake, bowl. It sells with the pet (`nft_transfer` keeps the jar; the new owner controls it), and `retire` refuses a pet whose jar is not empty.
+- Only the owner moves savings, and only to the pet's bowl or to their own wallet. They sell with the pet (`nft_transfer` keeps the jar; the new owner controls it), and `retire` refuses a pet whose jar is not empty.
 - Accounting: staked NEAR leaves the account balance at the same moment it leaves the bowl, and comes back as liquid NEAR in the callback that credits the bowls, so `owed`, `free_balance` and `withdraw_treasury` need no change. The pool's share rounding (a few yocto) is never asked for: a cycle unstakes at most what the pool reports.
 - Pool: `astro-stakers.poolv1.near` (largest validator, 1% fee, full uptime when chosen). `set_savings_pool` (admin) works only while nothing is staked or on its way back.
 - Views: `savings_of(pet_id)`, `savings_book()`; `get_pet` and every pet view gain `savings` and `savings_earned`.
-- Tests: 13 new (97 in all): deposit and refused deposit, owner-only and limits, the busy flag, yield to matured principal only, proportional split, withdrawals riding the next cycle (and ones asked during a cycle waiting for the one after), a failed unstake retried and a failed withdraw kept, the pool's rounding, a sleeping pet woken by a payout, retire refused and savings following a sale, the pool switch, and the share math at large amounts.
-- Storage: the wasm grew 35 KB, so `pets.kibble.near` needs about 0.35 NEAR more for storage. Its free balance should cover it; the admin page shows the headroom.
+- Tests: 15 new (99 in all): deposit and refused deposit, owner-only and limits, the busy flag, yield to matured principal only, proportional split, withdrawals riding the next cycle (and ones asked during a cycle waiting for the one after), a failed unstake retried and a failed withdraw kept, the pool's rounding, a sleeping pet woken by a payout, retire refused and savings following a sale, the pool switch, the share math at large amounts, a cash-out to the owner's wallet next to a bowl withdrawal, and a previous owner's cash-out paid to them while the new owner waits.
+- Storage: the wasm grew 41 KB, so `pets.kibble.near` needs about 0.41 NEAR more for storage. Before the 24 Oct top-up it was already about 0.02 NEAR short of covering the pets' own money; Isaac sent 1.3 NEAR, leaving about 0.87 NEAR spare after the deploy.
 
 ## What changes in the contract
 
@@ -62,9 +62,9 @@ shasum -a 256 "/Users/isaacessuman/Near Hackathon Project/target/near/kibble_pet
 The build of main with the savings jar (24 Oct, same toolchain) printed:
 
 ```
-size        550847 bytes
-sha256 hex  420a70b33f0978eaa6016fbe45ec70cccd5849ffec8889d2e9f8c7e7214780f9
-sha256 bs58 5So9CqQsUenyvpp3pGjRABkHav8Utn3bvqVYGiCQ2XRS
+size        556815 bytes
+sha256 hex  040a7702289d12f92d3792d8db826bbdfce636e29af58600c551b999a7ce5203
+sha256 bs58 GmtPSXszyt7qTNTQGyxsD6D42d3gFHsk4VzLrpGGvUA
 ```
 
 A non-reproducible build can differ across toolchains. If your hash differs, the source is what counts: check `git log -1 -- contracts/pets` is this commit, and record the hash you actually deploy under "Status".

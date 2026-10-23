@@ -4,7 +4,8 @@
 //! name. The balance can only leave for four reasons: inference charges (by the brain account,
 //! within a daily cap), duel stakes and job settlement (by the arena contract), transfer with
 //! the token, or retirement by the owner. The owner may also move part of it into the pet's
-//! savings jar (staked, see `savings.rs`), from which it only ever comes back to the same bowl.
+//! savings jar (staked, see `savings.rs`), from which it comes back to the same bowl, or to the
+//! owner's own wallet when the owner asks.
 //! Nothing else can move a pet's money.
 
 use near_contract_standards::non_fungible_token::approval::NonFungibleTokenApproval;
@@ -775,7 +776,7 @@ impl Contract {
         require!(env::predecessor_account_id() == owner, "Only the owner can retire a pet");
         let pet = self.pets.remove(&pet_id).expect("No such pet");
         require!(pet.locked == 0, "Pet is in a duel or job");
-        let jar = self.savings.get(&pet_id).copied().unwrap_or_default();
+        let jar = self.savings.get(&pet_id).cloned().unwrap_or_default();
         require!(jar.principal == 0 && jar.withdrawing == 0, "Take the savings back into the bowl before retiring the pet");
         self.savings.remove(&pet_id);
         let aside = self.pantry.remove(&pet_id).unwrap_or(0);
@@ -1307,7 +1308,7 @@ impl Contract {
     fn finish_save(&mut self, pet_id: &TokenId, amount: u128, ok: bool) -> bool {
         self.savings_book.busy_since = None;
         if ok {
-            let mut jar = self.savings.get(pet_id).copied().unwrap_or_default();
+            let mut jar = self.savings.get(pet_id).cloned().unwrap_or_default();
             jar.principal += amount;
             jar.fresh += amount;
             self.savings.insert(pet_id.clone(), jar);
@@ -1327,7 +1328,7 @@ impl Contract {
         let book = &self.savings_book;
         let owed = book.principal_total + book.queued;
         let gain = staked.saturating_sub(owed);
-        let jars: Vec<(TokenId, Savings)> = self.savings.iter().map(|(id, j)| (id.clone(), *j)).collect();
+        let jars: Vec<(TokenId, Savings)> = self.savings.iter().map(|(id, j)| (id.clone(), j.clone())).collect();
         let matured: Vec<(TokenId, u128)> = jars.iter().map(|(id, j)| (id.clone(), j.principal - j.fresh)).collect();
         let shares = savings::split(gain, &matured);
         let paid_yield: u128 = shares.iter().map(|(_, a)| *a).sum();
@@ -1335,7 +1336,7 @@ impl Contract {
         // fresh principal matures at every count, cycle or not: it earns from here on
         for (id, j) in &jars {
             if j.fresh > 0 {
-                self.savings.insert(id.clone(), Savings { fresh: 0, ..*j });
+                self.savings.insert(id.clone(), Savings { fresh: 0, ..j.clone() });
             }
         }
         if paid_yield + queued < savings::MIN_CYCLE && queued == 0 {
@@ -1345,6 +1346,7 @@ impl Contract {
         let amount = (paid_yield + queued).min(staked);
         let mut short = paid_yield + queued - amount;
         let mut payouts: Vec<(TokenId, U128, U128, U128)> = vec![];
+        let mut cash: Vec<(TokenId, AccountId, U128)> = vec![];
         for (id, j) in &jars {
             let y = shares.iter().find(|(i, _)| i == id).map(|(_, a)| *a).unwrap_or(0);
             let mut w = j.withdrawing;
@@ -1354,6 +1356,10 @@ impl Contract {
             if y > 0 || j.withdrawing > 0 {
                 payouts.push((id.clone(), U128(y), U128(w), U128(j.withdrawing)));
             }
+            // the wallet's part of what comes back: never more than is paid back for this pet
+            if let (true, Some(to)) = (j.cash_out > 0, j.cash_to.clone()) {
+                cash.push((id.clone(), to, U128(j.cash_out.min(w))));
+            }
         }
         let now = env::block_timestamp();
         self.savings_book.last_count_at = now;
@@ -1361,7 +1367,7 @@ impl Contract {
         self.savings_book.last_yield = paid_yield;
         self.savings_book.last_matured = matured.iter().map(|(_, w)| *w).sum();
         self.savings_book.queued = 0;
-        self.savings_book.cycle = Some(Cycle { amount: U128(amount), ready_epoch: env::epoch_height() + savings::UNLOCK_EPOCHS, payouts, unstaked: false });
+        self.savings_book.cycle = Some(Cycle { amount: U128(amount), ready_epoch: env::epoch_height() + savings::UNLOCK_EPOCHS, payouts, cash, unstaked: false });
         Some(amount)
     }
 
@@ -1385,11 +1391,24 @@ impl Contract {
         let Some(c) = self.savings_book.cycle.take() else { return false };
         let now = env::block_timestamp();
         for (id, y, w, asked) in &c.payouts {
-            let mut jar = self.savings.get(id).copied().unwrap_or_default();
+            let mut jar = self.savings.get(id).cloned().unwrap_or_default();
             jar.earned += y.0;
             // what was asked back for this cycle leaves `withdrawing`; anything asked since waits for the next
             jar.withdrawing = jar.withdrawing.saturating_sub(asked.0);
+            // the wallet's part goes to the wallet that asked for it; the rest to the bowl
+            let cashed = c.cash.iter().find(|(p, _, _)| p == id).map(|(_, to, a)| (to.clone(), a.0));
+            let to_wallet = cashed.as_ref().map(|(_, a)| *a).unwrap_or(0);
+            if let Some((to, a)) = cashed {
+                // the cash-out asked before this cycle is settled in full (a rounding cut of a few yocto is forgiven)
+                jar.cash_out = 0;
+                jar.cash_to = None;
+                if a > 0 {
+                    Promise::new(to.clone()).transfer(NearToken::from_yoctonear(a)).detach();
+                }
+                log!("EVENT_JSON:{}", serde_json::json!({"standard":"kibble","version":"1.1.0","event":"savings_cashed_out","data":{"pet_id":id,"to":to,"amount":U128(a)}}).to_string());
+            }
             self.savings.insert(id.clone(), jar);
+            let w = U128(w.0.saturating_sub(to_wallet));
             match self.pets.get_mut(id) {
                 Some(pet) => {
                     pet.balance += y.0 + w.0;
@@ -1560,22 +1579,31 @@ impl Contract {
         self.finish_save(&pet_id, amount.0, r.is_ok())
     }
 
-    /// Owner only: ask for `amount` of savings back. It joins the next cycle and lands in the bowl
-    /// when the pool releases it, about two days later.
+    /// Owner only: ask for `amount` of savings back. It joins the next cycle and, when the pool
+    /// releases it (about two days later), lands in the bowl, or with `to_wallet` in the wallet of
+    /// the owner asking. A cash-out already on its way to another account (a previous owner's)
+    /// has to arrive first.
     #[payable]
-    pub fn unsave(&mut self, pet_id: TokenId, amount: U128) -> SavingsView {
-        require!(env::predecessor_account_id() == self.owner_of(&pet_id), "Only the owner can empty the savings jar");
+    pub fn unsave(&mut self, pet_id: TokenId, amount: U128, to_wallet: Option<bool>) -> SavingsView {
+        let owner = self.owner_of(&pet_id);
+        require!(env::predecessor_account_id() == owner, "Only the owner can empty the savings jar");
         require!(env::attached_deposit() == ONE_YOCTO, "Attach exactly 1 yoctoNEAR");
-        let mut jar = self.savings.get(&pet_id).copied().unwrap_or_default();
+        let mut jar = self.savings.get(&pet_id).cloned().unwrap_or_default();
         require!(amount.0 > 0 && amount.0 <= jar.principal, "Not that much in the savings jar");
+        let to_wallet = to_wallet.unwrap_or(false);
+        if to_wallet {
+            require!(jar.cash_to.as_ref().map(|a| a == &owner).unwrap_or(true), "A cash-out to the previous owner is still on its way; try again when it has arrived");
+            jar.cash_out += amount.0;
+            jar.cash_to = Some(owner.clone());
+        }
         let from_fresh = amount.0.min(jar.fresh);
         jar.fresh -= from_fresh;
         jar.principal -= amount.0;
         jar.withdrawing += amount.0;
         self.savings_book.principal_total -= amount.0;
         self.savings_book.queued += amount.0;
-        self.savings.insert(pet_id.clone(), jar);
-        log!("EVENT_JSON:{}", serde_json::json!({"standard":"kibble","version":"1.1.0","event":"unsave","data":{"pet_id":pet_id,"amount":amount}}).to_string());
+        self.savings.insert(pet_id.clone(), jar.clone());
+        log!("EVENT_JSON:{}", serde_json::json!({"standard":"kibble","version":"1.1.0","event":"unsave","data":{"pet_id":pet_id,"amount":amount,"to":if to_wallet { owner.to_string() } else { "bowl".to_string() }}}).to_string());
         jar.into()
     }
 
@@ -1653,7 +1681,7 @@ impl Contract {
     }
 
     pub fn savings_of(&self, pet_id: TokenId) -> SavingsView {
-        self.savings.get(&pet_id).copied().unwrap_or_default().into()
+        self.savings.get(&pet_id).cloned().unwrap_or_default().into()
     }
 
     pub fn savings_book(&self) -> SavingsBookView {
@@ -1784,7 +1812,7 @@ impl Contract {
         v.children = self.children.get(pet_id).map(|k| k.len() as u32).unwrap_or(0);
         v.stud_fee = self.studs.get(pet_id).map(|f| U128(*f));
         v.last_bred_at = self.last_bred.get(pet_id).copied().unwrap_or(0);
-        let jar = self.savings.get(pet_id).copied().unwrap_or_default();
+        let jar = self.savings.get(pet_id).cloned().unwrap_or_default();
         v.savings = U128(jar.principal);
         v.savings_earned = U128(jar.earned);
         v

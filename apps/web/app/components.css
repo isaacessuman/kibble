@@ -719,3 +719,7 @@ a.card:hover{translate:0 -4px;box-shadow:0 22px 44px rgba(31,26,46,.14)}
 .kb-jar__scale{display:flex;justify-content:space-between;font-size:13px;font-weight:700;color:var(--ink-soft)}
 .kb-jar__proj{display:flex;flex-direction:column;gap:4px;padding:14px 16px;border-radius:18px;background:var(--gold-soft)}
 .kb-leaf--sm{padding:3px 6px;vertical-align:middle}
+.kb-jar__where{border:0;margin:0;padding:0;display:flex;flex-direction:column;gap:8px}
+.kb-jar__where label{display:flex;align-items:center;gap:10px;min-height:44px;padding:0 14px;border-radius:14px;border:2px solid var(--cream-200);font-weight:700;cursor:pointer}
+.kb-jar__where label:has(input:checked){border-color:var(--kibble);background:var(--gold-soft)}
+.kb-jar__where input{accent-color:var(--kibble);width:18px;height:18px}

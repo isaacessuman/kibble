@@ -11,7 +11,7 @@ import { THOUGHT_NEAR, thoughtsPerDay } from "@/lib/pets";
    itself and wears the leaf. Saving and withdrawing are the owner's wallet calls (`save`,
    `unsave` on pets.kibble.near, 1 yoctoNEAR each). Hidden on a contract without savings. */
 
-type Jar = { principal: string; fresh: string; withdrawing: string; earned: string };
+type Jar = { principal: string; fresh: string; withdrawing: string; earned: string; cash_out?: string; cash_to?: string | null };
 type Data = { available: boolean; jar?: Jar; rate?: number; measured?: boolean; pool?: string; payout?: { yield: string; returned: string } | null };
 
 const YOCTO = 10n ** 24n;
@@ -31,6 +31,7 @@ export function SavingsJar({ petId, petName, bowlNear, isWalletOwner }: { petId:
   const [previewing, setPreviewing] = useState(false);
   const [mode, setMode] = useState<"" | "save" | "unsave">("");
   const [amount, setAmount] = useState(0);
+  const [toWallet, setToWallet] = useState(false);
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState<{ tone: "money" | "warn"; text: string } | null>(null);
   const load = () => fetch(`/api/pet/${petId}/savings`).then((r) => r.json()).then((d: Data) => setData(d)).catch(() => undefined);
@@ -49,6 +50,7 @@ export function SavingsJar({ petId, petName, bowlNear, isWalletOwner }: { petId:
   const saved = toNear(data.jar.principal);
   const earned = toNear(data.jar.earned);
   const coming = toNear(data.jar.withdrawing);
+  const cashing = toNear(data.jar.cash_out ?? "0");
   const perDay = thoughtsPerDay(saved, rate);
   const feedsItself = perDay >= 1;
   const line = (THOUGHT_NEAR * 365) / rate; // NEAR needed for a thought a day
@@ -60,6 +62,7 @@ export function SavingsJar({ petId, petName, bowlNear, isWalletOwner }: { petId:
   const open = (m: "save" | "unsave") => {
     setNote(null);
     setMode(m);
+    setToWallet(false);
     setAmount(m === "save" ? Math.min(Math.max(MIN_SAVE, Math.round(line * 10) / 10), Math.max(0, Math.floor((bowlNear - KEEP) * 100) / 100)) : saved);
   };
   const submit = async () => {
@@ -67,8 +70,8 @@ export function SavingsJar({ petId, petName, bowlNear, isWalletOwner }: { petId:
     setNote(null);
     try {
       if (mode === "save") await wallet.call(PETS, "save", { pet_id: petId, amount: toYocto(pick) }, "1", "100000000000000");
-      else await wallet.call(PETS, "unsave", { pet_id: petId, amount: pick >= saved ? data.jar!.principal : toYocto(pick) }, "1", "30000000000000");
-      setNote({ tone: "money", text: mode === "save" ? `${fmt(pick)} NEAR is in ${petName}'s jar. It starts earning at the next count, within the day.` : `${fmt(pick)} NEAR is on its way back to the bowl. Validators release it in about two days.` });
+      else await wallet.call(PETS, "unsave", { pet_id: petId, amount: pick >= saved ? data.jar!.principal : toYocto(pick), to_wallet: toWallet }, "1", "30000000000000");
+      setNote({ tone: "money", text: mode === "save" ? `${fmt(pick)} NEAR is in ${petName}'s jar. It starts earning at the next count, within the day.` : `${fmt(pick)} NEAR is on its way ${toWallet ? `to ${wallet.account ?? "your wallet"}` : "back to the bowl"}. Validators release it in about two days.` });
       setMode("");
       load();
     } catch (e) {
@@ -99,7 +102,8 @@ export function SavingsJar({ petId, petName, bowlNear, isWalletOwner }: { petId:
             <div className="kb-care__row"><span>Earned so far</span><b>{fmt(earned, 4)} NEAR</b></div>
             <div className="kb-care__row"><span>{data.measured ? "Rate last week" : "Rate (estimate)"}</span><b>{fmt(rate * 100, 1)}% a year</b></div>
             <div className="kb-care__row"><span>Pays for</span><b>{fmt(perDay)} thoughts a day</b></div>
-            {coming > 0 && <div className="kb-care__row"><span>On its way to the bowl</span><b>{fmt(coming)} NEAR</b></div>}
+            {coming - cashing > 0.00001 && <div className="kb-care__row"><span>On its way to the bowl</span><b>{fmt(coming - cashing)} NEAR</b></div>}
+            {cashing > 0 && <div className="kb-care__row"><span>On its way to {data.jar.cash_to ?? "the owner's wallet"}</span><b>{fmt(cashing)} NEAR</b></div>}
           </div>
         </div>
         <p className="small muted" style={{ margin: 0 }}>
@@ -125,7 +129,14 @@ export function SavingsJar({ petId, petName, bowlNear, isWalletOwner }: { petId:
       </div>
       {mode !== "" && (
         <div className="card kb-jar__dialog" role="dialog" aria-label={mode === "save" ? "Add to savings" : "Withdraw savings"}>
-          <span className="label">{mode === "save" ? `Grow ${petName}'s savings` : `Take savings back to the bowl`}</span>
+          <span className="label">{mode === "save" ? `Grow ${petName}'s savings` : `Take savings out`}</span>
+          {mode === "unsave" && (
+            <fieldset className="kb-jar__where">
+              <legend className="small muted">Where to</legend>
+              <label><input type="radio" name="kb-jar-where" checked={!toWallet} onChange={() => setToWallet(false)} /> Back to {petName}&apos;s bowl</label>
+              <label><input type="radio" name="kb-jar-where" checked={toWallet} onChange={() => setToWallet(true)} /> To my wallet{wallet.account ? ` (${wallet.account})` : ""}</label>
+            </fieldset>
+          )}
           <label htmlFor="kb-jar-amt" className="kb-jar__amt"><span>{mode === "save" ? "How much to stake from the bowl" : "How much to take back"}</span><b>{fmt(pick)} NEAR</b></label>
           <input id="kb-jar-amt" type="range" className="kb-jar__slider" min={mode === "save" ? MIN_SAVE : 0.01} max={Math.max(max, MIN_SAVE)} step={0.01} value={pick} onChange={(e) => setAmount(Number(e.target.value))} style={{ ["--p" as string]: `${(pick / Math.max(max, 0.01)) * 100}%` }} />
           <div className="kb-jar__scale"><span>{mode === "save" ? fmt(MIN_SAVE) : "0.01"}</span><span>{mode === "save" ? `bowl: ${fmt(bowlNear)} NEAR` : `saved: ${fmt(saved)} NEAR`}</span></div>
@@ -137,7 +148,7 @@ export function SavingsJar({ petId, petName, bowlNear, isWalletOwner }: { petId:
             <Button onClick={submit} disabled={busy || pick < (mode === "save" ? MIN_SAVE : 0.01) || pick > max + 1e-9}>{busy ? "Sign in your wallet" : mode === "save" ? `Stake ${fmt(pick)} NEAR` : `Withdraw ${fmt(pick)} NEAR`}</Button>
             <Button variant="secondary" onClick={() => setMode("")} disabled={busy}>Cancel</Button>
           </div>
-          <span className="small muted">Only the owner can stake or withdraw. The NEAR stays {petName}&apos;s: it goes from the bowl to the stake and back, nowhere else.</span>
+          <span className="small muted">{mode === "unsave" && toWallet ? `Only the owner can withdraw. It goes to the wallet that asks, once validators release it, even if ${petName} changes hands meanwhile.` : `Only the owner can stake or withdraw. Savings come back to ${petName}'s bowl, or to the owner's wallet when the owner asks.`}</span>
         </div>
       )}
     </div>
