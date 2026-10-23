@@ -8,10 +8,13 @@ import { recentDuelTranscripts } from "@/lib/arena";
 
 export const dynamic = "force-dynamic";
 
-const SPECIES: Array<{ s: "cat" | "pup" | "frog" | "owl" | "bot" | "blob"; label: string }> = [
-  { s: "cat", label: "Cat" }, { s: "pup", label: "Pup" }, { s: "frog", label: "Frog" },
-  { s: "owl", label: "Owl" }, { s: "bot", label: "Bot" }, { s: "blob", label: "Blob" },
+const SPECIES: Array<{ s: "cat" | "pup" | "frog" | "owl" | "bot" | "blob"; label: string; tint: string }> = [
+  { s: "cat", label: "Cat", tint: "--gold-soft" }, { s: "pup", label: "Pup", tint: "--coral-soft" }, { s: "frog", label: "Frog", tint: "--mint-soft" },
+  { s: "owl", label: "Owl", tint: "--lilac-soft" }, { s: "bot", label: "Bot", tint: "--sky-soft" }, { s: "blob", label: "Blob", tint: "--cream-200" },
 ];
+// the same lists the guide shows, which match the contract's roll
+const PERSONALITIES = [["Grumpy", "dry, deadpan, secretly devoted"], ["Hype", "boundless enthusiasm"], ["Anxious", "earnest, worries about the kibble"], ["Sage", "an old soul in a small body"], ["Sleepy", "warm and easily pleased"], ["Detective", "deduces from tiny clues"], ["Poet", "answers in soft lines"], ["Cheeky", "a little menace with charm"]] as const;
+const TRAITS = [["crown", "Crown", "cat"], ["halo", "Halo", "owl"], ["shades", "Shades", "frog"], ["sparkle", "Sparkle", "blob"]] as const;
 
 export default async function Landing() {
   const views = await getLeaderboard("oldest", 50).catch(() => []);
@@ -70,6 +73,53 @@ export default async function Landing() {
           ) : (
             <PetSprite src="/pets/cat-crown.webp" species="cat" mood="content" name="Kibble" size="min(520px, 100%)" />
           )}
+        </div>
+      </section>
+
+      <section className="wrap kb-species" aria-labelledby="species-title">
+        <div className="kb-species__head">
+          <div className="stack" style={{ gap: 6, minWidth: 0 }}>
+            <span className="label" style={{ color: "var(--kibble-deep)" }}>Meet the pets</span>
+            <h2 id="species-title" className="display-lg" style={{ margin: 0 }}>Six species. Endless personalities.</h2>
+            <p className="body muted" style={{ margin: 0, maxWidth: "56ch" }}>Species, colour and personality are rolled the moment your pet is born. One in five arrives with a rare trait.</p>
+          </div>
+          <Button href="/adopt">Adopt a pet</Button>
+        </div>
+        <div className="kb-species__grid">
+          {SPECIES.map(({ s, label, tint }) => (
+            <a key={s} href="/adopt" className="kb-species__tile" style={{ ["--tint" as string]: `var(${tint})` }}>
+              <PetSprite src={`/pets/${s}-fed.webp`} species={s} name={label} size="100%" />
+              <span className="kb-species__name title">{label}</span>
+            </a>
+          ))}
+        </div>
+        <div className="kb-species__more">
+          <div className="card kb-species__panel">
+            <div className="row" style={{ justifyContent: "space-between", alignItems: "baseline", gap: 12 }}>
+              <span className="label muted">8 personalities</span>
+              <a className="small" href="/guide">How it thinks</a>
+            </div>
+            <div className="kb-species__chips">
+              {PERSONALITIES.map(([name, line]) => (
+                <span key={name} className="kb-species__chip" title={line}><b>{name}</b> <span className="muted">{line}</span></span>
+              ))}
+            </div>
+          </div>
+          <div className="card kb-species__panel">
+            <div className="row" style={{ justifyContent: "space-between", alignItems: "baseline", gap: 12 }}>
+              <span className="label muted">Rare traits</span>
+              <span className="small muted">1 in 5</span>
+            </div>
+            <div className="kb-species__traits">
+              {TRAITS.map(([slug, name, sp]) => (
+                <div key={slug} className="stack" style={{ gap: 6, alignItems: "center", minWidth: 0 }}>
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img src={`/pets/${sp}-${slug}.webp`} alt={`A ${sp} with the ${name.toLowerCase()} trait`} loading="lazy" />
+                  <span className="small" style={{ fontWeight: 700 }}>{name}</span>
+                </div>
+              ))}
+            </div>
+          </div>
         </div>
       </section>
 
@@ -137,23 +187,6 @@ export default async function Landing() {
           </div>
         </section>
       )}
-
-      <section className="wrap stack" style={{ paddingBottom: 72, gap: 24 }}>
-        <div className="row" style={{ justifyContent: "space-between", alignItems: "end" }}>
-          <h2 className="display-lg">Six species. Endless personalities.</h2>
-          <span className="body muted">Traits are rolled at birth. One in five is born with a rare one.</span>
-        </div>
-        {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img src="/brand/family.webp" sizes="(min-width: 1180px) 1116px, 100vw" alt="All six Kibble species sitting together" style={{ width: "100%", aspectRatio: "16/9", objectFit: "cover", borderRadius: "var(--radius-lg)", boxShadow: "var(--shadow-card)" }} />
-        <div className="grid cols-6">
-          {SPECIES.map(({ s, label }) => (
-            <div key={s} className="stack" style={{ gap: 8 }}>
-              <PetSprite src={`/pets/${s}-fed.webp`} species={s} name={label} size="100%" />
-              <span className="title">{label}</span>
-            </div>
-          ))}
-        </div>
-      </section>
 
       <section className="wrap" style={{ paddingBottom: 72 }}>
         <div className="card grid cols-2" style={{ background: "var(--lilac-soft)", alignItems: "center", gap: 40 }}>
