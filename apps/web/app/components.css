@@ -16,9 +16,9 @@
 .kb-btn[disabled]{opacity:.5;cursor:not-allowed;transform:none}
 
 /* KibbleBar */
-.kb-bar{display:inline-flex;align-items:center;gap:var(--space-3)}
-.kb-bar__pieces{display:flex;gap:var(--space-1)}
-.kb-bar__piece{width:22px;height:12px;border-radius:var(--radius-pill);background:var(--cream-200);transition:background .2s ease-out,transform .2s ease-out}
+.kb-bar{display:inline-flex;align-items:center;gap:var(--space-2) var(--space-3);flex-wrap:wrap;max-width:100%}
+.kb-bar__pieces{display:flex;gap:var(--space-1);min-width:0;max-width:100%}
+.kb-bar__piece{width:22px;min-width:8px;flex:0 1 auto;height:12px;border-radius:var(--radius-pill);background:var(--cream-200);transition:background .2s ease-out,transform .2s ease-out}
 .kb-bar__piece--on{background:var(--kibble)}
 .kb-bar--hungry .kb-bar__piece--on{background:var(--coral-fill)}
 .kb-bar--asleep .kb-bar__piece{background:var(--cream-200)}
@@ -269,3 +269,5 @@
 
 /* page mains lay their sections out by outer width */
 .pp>section,.jd>section,.pv>section,.tn>section,.br>section{box-sizing:border-box}
+/* the owner badge a page puts in the nav: a long account name is cut with an ellipsis, never past the edge */
+.kb-nav__owner{max-width:100%;min-width:0;overflow:hidden;text-overflow:ellipsis;display:inline-block;vertical-align:middle}

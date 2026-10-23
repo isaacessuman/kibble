@@ -36,7 +36,7 @@ export default async function PetPage({ params }: { params: Promise<{ id: string
   return (
     <>
       <Nav active="My pets">
-        <Badge tone="money" dot>live on NEAR · {pet.owner}</Badge>
+        <Badge tone="money" dot className="kb-nav__owner">live on NEAR · {pet.owner}</Badge>
       </Nav>
       <PetHome pet={pet} live={live} history={history} lastReceipt={lastReceipt} others={others} challenge={challenge ? { id: challenge.id, from: all.find((p) => p.id === challenge.pet_a)?.name ?? `pet #${challenge.pet_a}`, stake: challenge.stake } : null} />
       {live && (

@@ -55,7 +55,7 @@ export function ShelterClient({ pets }: { pets: Pet[] }) {
               <span className="display-md">{p.name}</span><span className="label muted">{p.species}</span>
             </div>
             <div className="row" style={{ gap: 6 }}>
-              {p.trait && <Badge tone="rare">{p.trait}</Badge>}<Badge>Level {p.level}</Badge><Badge>{p.ageDays} days</Badge><Badge tone="warn" dot>Asleep</Badge>
+              {p.trait && <Badge tone="rare">{p.trait}</Badge>}<Badge>Level {p.level}</Badge><Badge>{p.ageDays} {p.ageDays === 1 ? "day" : "days"}</Badge><Badge tone="warn" dot>Asleep</Badge>
             </div>
             <span className="small muted">Left by {p.owner || "a guest"}. {p.jobsDone} jobs done, {p.duelWins} duels won.</span>
             {wallet.account ? (

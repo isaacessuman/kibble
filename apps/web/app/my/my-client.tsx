@@ -80,10 +80,10 @@ export function MyPets() {
           {groups.every((g) => g.pets !== null) && total === 0 && (
             <div className="card"><span className="body muted">No pets here yet. Pets bought on the market, minted from this wallet, or adopted as a guest appear here.</span></div>
           )}
-          <div className="grid cols-4" style={{ gap: 20 }}>
+          <div className="my-grid">
             {groups.flatMap((g) =>
               (g.pets ?? []).map((p) => (
-                <div key={p.id} className="card stack" style={{ padding: 16, gap: 12 }}>
+                <div key={p.id} className="card stack my-card">
                   <PetSprite src={renderFor(p)} species={p.species} mood={p.mood} name={p.name} level={p.level} size="100%" />
                   <div className="row" style={{ justifyContent: "space-between", alignItems: "baseline" }}>
                     <span className="display-md">{p.name}</span><span className="label muted">{cap(p.species)}</span>
@@ -94,7 +94,7 @@ export function MyPets() {
                     {p.trait && <Badge tone="rare">{cap(p.trait)}</Badge>}
                     {p.mood === "hungry" && <Badge tone="warn" dot>Hungry</Badge>}
                     {p.mood === "asleep" && <Badge tone="neutral" dot>Asleep</Badge>}
-                    <Badge>Level {p.level}</Badge><Badge>{p.ageDays} days</Badge>
+                    <Badge>Level {p.level}</Badge><Badge>{p.ageDays} {p.ageDays === 1 ? "day" : "days"}</Badge>
                   </div>
                   <WeekStrip petId={p.id} />
                   <Button href={`/pet/${p.id}`} variant={p.kibble < 3 ? "primary" : "secondary"}>{p.kibble < 3 ? `Feed ${p.name}` : `Visit ${p.name}`}</Button>
@@ -121,7 +121,7 @@ function WeekStrip({ petId }: { petId: string }) {
   if (!w) return <span className="small muted">Reading the week…</span>;
   const flame = w.streak >= 3 ? "🔥" : "";
   return (
-    <div className="stack" style={{ gap: 6, background: "var(--cream-000)", borderRadius: "var(--radius-md)", padding: "10px 12px" }}>
+    <div className="stack my-week">
       <div className="row" style={{ justifyContent: "space-between", gap: 8 }}>
         <span className="small" style={{ fontWeight: 800 }}>{w.streak > 0 ? `${w.streak}-day streak ${flame}` : "No streak yet"}</span>
         <span className="small muted">{w.today ? "today counted" : "talk or feed today to keep it"}</span>

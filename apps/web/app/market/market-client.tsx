@@ -137,7 +137,7 @@ export function MarketClient({ listed, pets }: { listed: ListedPet[]; pets: Pet[
               <div className="row" style={{ gap: 6 }}>
                 {p.trait && <Badge tone="rare">{cap(p.trait)}</Badge>}
                 {p.mood === "hungry" && <Badge tone="warn" dot>Hungry</Badge>}
-                <Badge>Level {p.level}</Badge><Badge>{p.ageDays} days</Badge>
+                <Badge>Level {p.level}</Badge><Badge>{p.ageDays} {p.ageDays === 1 ? "day" : "days"}</Badge>
               </div>
               <div className="row" style={{ justifyContent: "space-between", alignItems: "baseline" }}>
                 <span className="num-lg">{near} NEAR</span>

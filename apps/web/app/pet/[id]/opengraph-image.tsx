@@ -79,7 +79,7 @@ export default async function Image({ params }: { params: Promise<{ id: string }
           </div>
           <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
             <span style={{ fontFamily: "Fredoka", fontSize: 72, lineHeight: 1 }}>{pet.name}</span>
-            <span style={{ fontSize: 22, color: "#5b5470" }}>{`${cap(pet.palette)} ${pet.species} · Level ${pet.level} · ${pet.ageDays} days old · kept by ${pet.owner}`}</span>
+            <span style={{ fontSize: 22, color: "#5b5470" }}>{`${cap(pet.palette)} ${pet.species} · Level ${pet.level} · ${pet.ageDays} {pet.ageDays === 1 ? "day" : "days"} old · kept by ${pet.owner}`}</span>
           </div>
           <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
             {pieces.map((f, i) => <div key={i} style={{ width: 44, height: 24, borderRadius: 999, background: f ? (pet.kibble < 3 ? "#d4433f" : "#ff7a1a") : "#e6dac3" }} />)}
