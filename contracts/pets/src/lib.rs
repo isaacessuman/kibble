@@ -26,8 +26,10 @@ use near_sdk::{
 use std::collections::HashMap;
 
 pub mod pet;
+pub mod pocket;
 pub mod policy;
 pub use pet::{item_bit, item_slugs, FamilyView, ItemView, Mood, Pet, PetView, Species, StudView, Trait, ITEMS};
+pub use pocket::{PocketState, PocketTx, PocketView};
 pub use policy::{daily_cap, stake_cap, PolicyView};
 
 const NANOS_PER_DAY: u64 = 86_400_000_000_000;
@@ -73,6 +75,7 @@ enum StorageKey {
     Parents,
     Children,
     LastBred,
+    Pockets,
 }
 
 /// State layout before `feeders` existed (v2).
@@ -165,6 +168,30 @@ pub struct ContractV7 {
     last_bred: LookupMap<TokenId, u64>,
 }
 
+/// State layout from v8 through v10, before pocket epochs.
+#[near(serializers = [borsh])]
+pub struct ContractV10 {
+    tokens: NonFungibleToken,
+    metadata: LazyOption<NFTContractMetadata>,
+    pets: IterableMap<TokenId, Pet>,
+    config: Config,
+    next_id: u64,
+    treasury: u128,
+    feeders: LookupSet<String>,
+    pantry: LookupMap<TokenId, u128>,
+    pantry_total: u128,
+    prompts: IterableMap<String, String>,
+    prompt_roots: LookupMap<TokenId, String>,
+    wardrobe: LookupMap<TokenId, u8>,
+    outfit: LookupMap<TokenId, u8>,
+    studs: IterableMap<TokenId, u128>,
+    parents: LookupMap<TokenId, (TokenId, TokenId)>,
+    children: LookupMap<TokenId, Vec<TokenId>>,
+    last_bred: LookupMap<TokenId, u64>,
+    awards_day: u64,
+    awards_today: u128,
+}
+
 /// Where locked funds go when the arena settles.
 #[near(serializers = [json, borsh])]
 #[derive(Clone, Debug)]
@@ -222,6 +249,8 @@ pub struct Contract {
     /// Prizes paid from the treasury today: the day index and the running total.
     awards_day: u64,
     awards_today: u128,
+    /// Each pocket's epoch and nonce count (see `pocket.rs`). Absent means it never signed and never changed hands since v11.
+    pockets: LookupMap<TokenId, PocketState>,
 }
 
 #[near]
@@ -251,6 +280,7 @@ impl Contract {
             last_bred: LookupMap::new(StorageKey::LastBred),
             awards_day: 0,
             awards_today: 0,
+            pockets: LookupMap::new(StorageKey::Pockets),
         }
     }
 
@@ -279,6 +309,7 @@ impl Contract {
             last_bred: LookupMap::new(StorageKey::LastBred),
             awards_day: 0,
             awards_today: 0,
+            pockets: LookupMap::new(StorageKey::Pockets),
         }
     }
 
@@ -307,6 +338,7 @@ impl Contract {
             last_bred: LookupMap::new(StorageKey::LastBred),
             awards_day: 0,
             awards_today: 0,
+            pockets: LookupMap::new(StorageKey::Pockets),
         }
     }
 
@@ -335,6 +367,7 @@ impl Contract {
             last_bred: LookupMap::new(StorageKey::LastBred),
             awards_day: 0,
             awards_today: 0,
+            pockets: LookupMap::new(StorageKey::Pockets),
         }
     }
 
@@ -363,6 +396,7 @@ impl Contract {
             last_bred: LookupMap::new(StorageKey::LastBred),
             awards_day: 0,
             awards_today: 0,
+            pockets: LookupMap::new(StorageKey::Pockets),
         }
     }
 
@@ -391,6 +425,37 @@ impl Contract {
             last_bred: old.last_bred,
             awards_day: 0,
             awards_today: 0,
+            pockets: LookupMap::new(StorageKey::Pockets),
+        }
+    }
+
+    /// One-time upgrade from v10: adds the pocket epochs. Every pocket starts at epoch 0 with no
+    /// signatures counted; signatures asked for under v10 were bare hashes and cannot be counted.
+    #[private]
+    #[init(ignore_state)]
+    pub fn migrate_v11() -> Self {
+        let old: ContractV10 = env::state_read().expect("No v10 state");
+        Self {
+            tokens: old.tokens,
+            metadata: old.metadata,
+            pets: old.pets,
+            config: old.config,
+            next_id: old.next_id,
+            treasury: old.treasury,
+            feeders: old.feeders,
+            pantry: old.pantry,
+            pantry_total: old.pantry_total,
+            prompts: old.prompts,
+            prompt_roots: old.prompt_roots,
+            wardrobe: old.wardrobe,
+            outfit: old.outfit,
+            studs: old.studs,
+            parents: old.parents,
+            children: old.children,
+            last_bred: old.last_bred,
+            awards_day: old.awards_day,
+            awards_today: old.awards_today,
+            pockets: LookupMap::new(StorageKey::Pockets),
         }
     }
 
@@ -433,6 +498,7 @@ impl Contract {
             last_bred: LookupMap::new(StorageKey::LastBred),
             awards_day: 0,
             awards_today: 0,
+            pockets: LookupMap::new(StorageKey::Pockets),
         }
     }
 
@@ -636,6 +702,7 @@ impl Contract {
         require!(old_owner != new_owner, "You already own this pet");
         self.tokens.internal_transfer_unguarded(&pet_id, &old_owner, &new_owner);
         self.clear_approvals(&pet_id);
+        self.bump_pocket(&pet_id);
         self.touch(&pet_id, now);
         // money the demo tool set aside belongs to the previous owner, not to the adopter
         if let Some(aside) = self.pantry.remove(&pet_id) {
@@ -661,6 +728,7 @@ impl Contract {
         require!(to != env::current_account_id() && to != self.config.arena, "That account cannot own a pet");
         self.tokens.internal_transfer_unguarded(&pet_id, &from, &to);
         self.clear_approvals(&pet_id);
+        self.bump_pocket(&pet_id);
         self.touch(&pet_id, env::block_timestamp());
         log!("EVENT_JSON:{}", serde_json::json!({"standard":"nep171","version":"1.1.0","event":"nft_transfer","data":[{"old_owner_id":from,"new_owner_id":to,"token_ids":[pet_id],"memo":"linked to a wallet"}]}).to_string());
     }
@@ -703,6 +771,8 @@ impl Contract {
             }
         }
         self.tokens.internal_burn(&pet_id); // see note in `internal_burn` below
+        // the record stays, so `pocket_of` still says which nonces were signed before the burn
+        self.bump_pocket(&pet_id);
         log!("EVENT_JSON:{}", serde_json::json!({"standard":"kibble","version":"1.0.0","event":"retire","data":{"pet_id":pet_id,"refund":U128(refund)}}).to_string());
         Promise::new(owner).transfer(NearToken::from_yoctonear(refund))
     }
@@ -1192,6 +1262,19 @@ impl Contract {
         }
     }
 
+    /// Every change of hands starts a new pocket epoch: requests built before it are refused, and
+    /// every signature made so far is marked as the earlier owners'.
+    fn bump_pocket(&mut self, pet_id: &TokenId) {
+        let mut s = self.pockets.get(pet_id).copied().unwrap_or_default();
+        s.epoch += 1;
+        s.inherited_below = s.next_nonce;
+        self.pockets.insert(pet_id.clone(), s);
+    }
+
+    fn is_listed(&self, pet_id: &TokenId) -> bool {
+        self.tokens.approvals_by_id.as_ref().and_then(|a| a.get(pet_id)).map(|m| !m.is_empty()).unwrap_or(false)
+    }
+
     /// A change of owner outside nft_transfer must drop market approvals, or a listing could sell the pet from under its new owner.
     fn clear_approvals(&mut self, pet_id: &TokenId) {
         // a new owner decides for themselves whether the pet is open to breeding
@@ -1251,17 +1334,30 @@ impl Contract {
 
     /// The pet's pocket on another chain: an address derived by NEAR Chain Signatures from this
     /// contract and the path `pet-<id>`, so it belongs to the token and moves with it. Only the
-    /// owner may ask for a signature, with the exact 32-byte hash of a transaction they built;
-    /// the pet itself can never sign. The MPC's fee (1 yoctoNEAR at the time of writing) is
-    /// attached by the caller and forwarded.
+    /// owner may ask for a signature, and only for a Base transaction they hand over whole: the
+    /// contract hashes it itself (EIP-1559) and counts its nonce, so it always knows which nonces
+    /// any owner holds signatures for (see `pocket.rs`). `epoch` is the one `pocket_of` showed
+    /// when the request was built; a change of hands since then refuses it. A pet on the market
+    /// cannot sign, so a buyer who sees the pocket clear on Base buys it clear. The pet itself can
+    /// never sign. The MPC's fee is exactly 1 yoctoNEAR, attached by the caller and forwarded.
     #[payable]
-    pub fn pocket_sign(&mut self, pet_id: TokenId, payload: Vec<u8>) -> Promise {
+    pub fn pocket_sign(&mut self, pet_id: TokenId, epoch: u32, tx: PocketTx) -> Promise {
         require!(env::predecessor_account_id() == self.owner_of(&pet_id), "Only the owner can spend from the pocket");
-        require!(payload.len() == 32, "payload must be the 32-byte hash to sign");
         require!(env::attached_deposit().as_yoctonear() == 1, "Attach exactly 1 yoctoNEAR, the signer's deposit");
-        let hex: String = payload.iter().map(|b| format!("{:02x}", b)).collect();
+        let mut state = self.pockets.get(&pet_id).copied().unwrap_or_default();
+        require!(epoch == state.epoch, "The pet changed hands since this request was built; read pocket_of and build it again");
+        require!(!self.is_listed(&pet_id), "Take the pet off the market before spending from its pocket");
+        let chain_ok = tx.chain_id == pocket::BASE_CHAIN_ID || (self.config.testnet_tools && tx.chain_id == pocket::BASE_SEPOLIA_CHAIN_ID);
+        require!(chain_ok, "The pocket signs Base transactions only");
+        require!(tx.nonce <= state.next_nonce + pocket::MAX_NONCE_AHEAD, "That nonce is too far ahead of the pocket's");
+        let hash = tx.signing_hash();
+        let hex = pocket::to_hex(&hash);
+        // a nonce below next_nonce replaces or cancels an earlier signature (a fee bump, or a new
+        // owner spending the nonces an earlier owner signed); it never moves the count back
+        state.next_nonce = state.next_nonce.max(tx.nonce + 1);
+        self.pockets.insert(pet_id.clone(), state);
         let args = serde_json::json!({ "request": { "payload_v2": { "Ecdsa": hex }, "path": Self::pocket_path(&pet_id), "domain_id": 0 } });
-        log!("EVENT_JSON:{}", serde_json::json!({"standard":"kibble","version":"1.0.0","event":"pocket_sign","data":{"pet_id":pet_id,"payload":hex}}).to_string());
+        log!("EVENT_JSON:{}", serde_json::json!({"standard":"kibble","version":"1.1.0","event":"pocket_sign","data":{"pet_id":pet_id,"payload":hex,"epoch":epoch,"chain_id":tx.chain_id,"nonce":tx.nonce}}).to_string());
         Promise::new(SIGNER.parse().unwrap())
             .function_call("sign".to_string(), args.to_string().into_bytes(), env::attached_deposit(), GAS_FOR_SIGN)
             .then(Self::ext(env::current_account_id()).with_static_gas(GAS_FOR_SIGN_CALLBACK).on_pocket_signed(pet_id))
@@ -1287,6 +1383,20 @@ impl Contract {
 
     pub fn pocket_path_of(&self, pet_id: TokenId) -> String {
         Self::pocket_path(&pet_id)
+    }
+
+    /// The pocket's epoch and nonce count. On Base, a pocket whose nonce has reached
+    /// `inherited_below` carries no signature from an earlier owner, and one whose nonce has
+    /// reached `next_nonce` carries no unspent signature at all.
+    pub fn pocket_of(&self, pet_id: TokenId) -> PocketView {
+        require!(self.pets.get(&pet_id).is_some() || self.pockets.get(&pet_id).is_some(), "No such pet");
+        let s = self.pockets.get(&pet_id).copied().unwrap_or_default();
+        PocketView { path: Self::pocket_path(&pet_id), epoch: s.epoch, next_nonce: s.next_nonce, inherited_below: s.inherited_below }
+    }
+
+    /// The hash `pocket_sign` would have signed for `tx`, so an app can check its own serializer.
+    pub fn pocket_hash(&self, tx: PocketTx) -> String {
+        format!("0x{}", pocket::to_hex(&tx.signing_hash()))
     }
 
     // ------------------------------------------------------------- wardrobe
@@ -1452,6 +1562,7 @@ impl NonFungibleTokenCore for Contract {
         self.assert_transferable(&token_id);
         self.tokens.nft_transfer(receiver_id, token_id.clone(), approval_id, memo);
         self.studs.remove(&token_id);
+        self.bump_pocket(&token_id);
         self.touch(&token_id, env::block_timestamp());
     }
 
@@ -1466,6 +1577,8 @@ impl NonFungibleTokenCore for Contract {
     ) -> PromiseOrValue<bool> {
         self.assert_transferable(&token_id);
         self.studs.remove(&token_id);
+        // bumped even if the receiver hands the pet back: a refused request can be built again
+        self.bump_pocket(&token_id);
         self.touch(&token_id, env::block_timestamp());
         self.tokens.nft_transfer_call(receiver_id, token_id, approval_id, memo, msg)
     }

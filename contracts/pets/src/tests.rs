@@ -1006,25 +1006,185 @@ fn prizes_reset_with_the_day() {
 
 // ---------------------------------------------------------------- pocket
 
+/// A USDC transfer on Base, as the app prepares it (viem `serializeTransaction` gave the hashes below).
+fn usdc_tx(nonce: u64) -> PocketTx {
+    PocketTx {
+        chain_id: 8453,
+        nonce,
+        max_priority_fee_per_gas: U128(1_000_000),
+        max_fee_per_gas: U128(12_000_000),
+        gas_limit: near_sdk::json_types::U64(96_000),
+        to: "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913".into(),
+        value: U128(0),
+        data: "0xa9059cbb000000000000000000000000111111111111111111111111111111111111111100000000000000000000000000000000000000000000000000000000000186a0".into(),
+    }
+}
+
+fn sign(c: &mut Contract, who: AccountId, id: &TokenId, epoch: u32, tx: PocketTx) {
+    testing_env!(ctx(who, 1, DAY).build());
+    let _ = c.pocket_sign(id.clone(), epoch, tx);
+}
+
+fn panics<F: FnOnce(&mut Contract)>(c: &mut Contract, f: F) -> bool {
+    let mut taken = std::mem::replace(c, setup());
+    let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| f(&mut taken)));
+    *c = taken;
+    r.is_err()
+}
+
+#[test]
+fn the_pocket_hashes_base_transactions_as_viem_does() {
+    let c = setup();
+    assert_eq!(c.pocket_hash(usdc_tx(3)), "0xb0f48506071c806fa8eaadb202e379347fd305bd64ebc7761ac12a2647542fa9");
+    let eth = PocketTx {
+        chain_id: 8453,
+        nonce: 0,
+        max_priority_fee_per_gas: U128(0),
+        max_fee_per_gas: U128(2_000_000_000),
+        gas_limit: near_sdk::json_types::U64(21_000),
+        to: "0x2222222222222222222222222222222222222222".into(),
+        value: U128(1_000_000_000_000_000),
+        data: "0x".into(),
+    };
+    assert_eq!(c.pocket_hash(eth), "0xc4b9bce1400de199c3f92d6e8d8da68c9312babe64e410756efd1d190105025b");
+}
+
 #[test]
 fn only_the_owner_asks_the_pocket_to_sign() {
     let mut c = setup();
     let id = mint_for(&mut c, alice(), NEAR / 5);
-    testing_env!(ctx(alice(), 1, DAY).build());
-    let _ = c.pocket_sign(id.clone(), vec![7u8; 32]);
+    sign(&mut c, alice(), &id, 0, usdc_tx(0));
     assert_eq!(c.pocket_path_of(id.clone()), format!("pet-{}", id));
-    testing_env!(ctx(bob(), 1, DAY).build());
-    let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| { let mut c2 = std::mem::replace(&mut c, setup()); let _ = c2.pocket_sign(id.clone(), vec![7u8; 32]); }));
-    assert!(r.is_err(), "a stranger cannot sign");
+    let v = c.pocket_of(id.clone());
+    assert_eq!((v.epoch, v.next_nonce, v.inherited_below), (0, 1, 0));
+    assert!(panics(&mut c, |c| sign(c, bob(), &id, 0, usdc_tx(1))), "a stranger cannot sign");
 }
 
 #[test]
-#[should_panic(expected = "32-byte hash")]
-fn the_pocket_signs_only_a_hash() {
+#[should_panic(expected = "to must be a 20-byte address")]
+fn the_pocket_signs_only_a_whole_transaction() {
     let mut c = setup();
     let id = mint_for(&mut c, alice(), NEAR / 5);
+    let mut tx = usdc_tx(0);
+    tx.to = "0x0102".into();
+    sign(&mut c, alice(), &id, 0, tx);
+}
+
+#[test]
+#[should_panic(expected = "Base transactions only")]
+fn the_pocket_signs_for_base_only() {
+    let mut c = setup();
+    let id = mint_for(&mut c, alice(), NEAR / 5);
+    let mut tx = usdc_tx(0);
+    tx.chain_id = 1;
+    sign(&mut c, alice(), &id, 0, tx);
+}
+
+#[test]
+#[should_panic(expected = "too far ahead")]
+fn the_pocket_cannot_park_a_signature_far_ahead() {
+    let mut c = setup();
+    let id = mint_for(&mut c, alice(), NEAR / 5);
+    sign(&mut c, alice(), &id, 0, usdc_tx(65));
+}
+
+#[test]
+fn a_sale_turns_the_sellers_pocket_signatures_into_inherited_nonces() {
+    let mut c = setup();
+    let id = mint_for(&mut c, alice(), NEAR / 5);
+    // the seller pre-signs two spends and keeps them
+    sign(&mut c, alice(), &id, 0, usdc_tx(0));
+    sign(&mut c, alice(), &id, 0, usdc_tx(1));
     testing_env!(ctx(alice(), 1, DAY).build());
-    let _ = c.pocket_sign(id, vec![1, 2, 3]);
+    c.nft_transfer(bob(), id.clone(), None, None);
+    let v = c.pocket_of(id.clone());
+    assert_eq!((v.epoch, v.next_nonce, v.inherited_below), (1, 2, 2), "both of alice's signatures sit below inherited_below");
+    // the seller can ask for nothing more
+    assert!(panics(&mut c, |c| sign(c, alice(), &id, 0, usdc_tx(2))));
+    assert!(panics(&mut c, |c| sign(c, alice(), &id, 1, usdc_tx(2))));
+    // the buyer can spend the inherited nonces itself (a cancel), which never moves the count back
+    sign(&mut c, bob(), &id, 1, usdc_tx(0));
+    sign(&mut c, bob(), &id, 1, usdc_tx(1));
+    assert_eq!(c.pocket_of(id.clone()).next_nonce, 2);
+    sign(&mut c, bob(), &id, 1, usdc_tx(2));
+    let v = c.pocket_of(id);
+    assert_eq!((v.epoch, v.next_nonce, v.inherited_below), (1, 3, 2));
+}
+
+#[test]
+#[should_panic(expected = "changed hands since this request was built")]
+fn a_request_built_before_a_change_of_hands_is_refused_even_for_the_same_owner() {
+    let mut c = setup();
+    let id = mint_for(&mut c, alice(), NEAR / 5);
+    sign(&mut c, alice(), &id, 0, usdc_tx(0));
+    testing_env!(ctx(alice(), 1, DAY).build());
+    c.nft_transfer(bob(), id.clone(), None, None);
+    testing_env!(ctx(bob(), 1, DAY).build());
+    c.nft_transfer(alice(), id.clone(), None, None);
+    assert_eq!(c.pocket_of(id.clone()).epoch, 2);
+    // alice owns it again, but the request she built in epoch 0 is stale
+    sign(&mut c, alice(), &id, 0, usdc_tx(1));
+}
+
+#[test]
+fn every_change_of_hands_starts_a_new_pocket_epoch() {
+    let mut c = setup();
+    // market buy: the arena moves the pet with its approval
+    let id = mint_for(&mut c, alice(), NEAR / 5);
+    sign(&mut c, alice(), &id, 0, usdc_tx(0));
+    testing_env!(ctx(alice(), NEAR / 100, DAY).build());
+    c.nft_approve(id.clone(), arena(), None);
+    let approval = c.nft_token(id.clone()).unwrap().approved_account_ids.unwrap()[&arena()];
+    testing_env!(ctx(arena(), 1, DAY).build());
+    c.nft_transfer(bob(), id.clone(), Some(approval), None);
+    assert_eq!(c.pocket_of(id.clone()).epoch, 1);
+    assert_eq!(c.pocket_of(id.clone()).inherited_below, 1);
+    // link_owner
+    testing_env!(ctx(bob(), 0, DAY).build());
+    c.link_owner(id.clone(), alice());
+    assert_eq!(c.pocket_of(id.clone()).epoch, 2);
+    // shelter adoption
+    testing_env!(ctx(admin(), 0, DAY).build());
+    c.fast_forward(id.clone(), 0, true);
+    skip_days(&mut c, &id, 15);
+    testing_env!(ctx(bob(), NEAR / 5, 20 * DAY).build());
+    c.adopt_abandoned(id.clone());
+    assert_eq!(c.pocket_of(id.clone()).epoch, 3);
+    // retire: the record outlives the token
+    testing_env!(ctx(bob(), 0, 20 * DAY).build());
+    let _ = c.retire(id.clone());
+    let v = c.pocket_of(id.clone());
+    assert_eq!((v.epoch, v.next_nonce, v.inherited_below), (4, 1, 1));
+    assert!(panics(&mut c, |c| sign(c, bob(), &id, 4, usdc_tx(1))), "nobody signs for a retired pet");
+}
+
+#[test]
+#[should_panic(expected = "off the market before spending")]
+fn a_listed_pet_cannot_sign() {
+    let mut c = setup();
+    let id = mint_for(&mut c, alice(), NEAR / 5);
+    testing_env!(ctx(alice(), NEAR / 100, DAY).build());
+    c.nft_approve(id.clone(), arena(), None);
+    sign(&mut c, alice(), &id, 0, usdc_tx(0));
+}
+
+#[test]
+fn migrate_v11_keeps_every_pet_and_starts_pockets_at_epoch_zero() {
+    let mut c = setup();
+    let id = mint_for(&mut c, alice(), NEAR);
+    let Contract { tokens, metadata, pets, config, next_id, treasury, feeders, pantry, pantry_total, prompts, prompt_roots, wardrobe, outfit, studs, parents, children, last_bred, awards_day, awards_today, pockets: _ } = c;
+    let old = ContractV10 { tokens, metadata, pets, config, next_id, treasury, feeders, pantry, pantry_total, prompts, prompt_roots, wardrobe, outfit, studs, parents, children, last_bred, awards_day, awards_today };
+    let treasury = old.treasury;
+    near_sdk::env::state_write(&old);
+    drop(old); // the collections write their entries out when dropped, as at the end of a v10 call
+    let mut c = Contract::migrate_v11();
+    assert_eq!(c.get_pet(id.clone()).unwrap().balance.0, NEAR);
+    assert_eq!(c.nft_token(id.clone()).unwrap().owner_id, alice());
+    assert_eq!(c.treasury_balance().0, treasury);
+    let v = c.pocket_of(id.clone());
+    assert_eq!((v.epoch, v.next_nonce, v.inherited_below), (0, 0, 0));
+    sign(&mut c, alice(), &id, 0, usdc_tx(4));
+    assert_eq!(c.pocket_of(id).next_nonce, 5, "the first v11 spend catches the count up with Base");
 }
 
 // ------------------------------------------------------------- audit of 22 Oct, pass three
