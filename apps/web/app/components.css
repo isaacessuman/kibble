@@ -641,3 +641,27 @@ a.card:hover{translate:0 -4px;box-shadow:0 22px 44px rgba(31,26,46,.14)}
 .kb-home-hero__loop{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;opacity:0;transition:opacity .6s ease}
 .kb-home-hero__photo--live .kb-home-hero__loop{opacity:1}
 @media (prefers-reduced-motion:reduce){.kb-home-hero__loop{display:none}}
+
+/* landing hero: each pet notices you. Hover, tap or tab to a pet and its reaction clip plays. */
+.kb-home-hero__react{position:absolute;inset:0;z-index:1;width:100%;height:100%;object-fit:cover;opacity:0;transition:opacity .28s ease;pointer-events:none}
+.kb-home-hero__react--on{opacity:1}
+.kb-petspots{position:absolute;inset:0;z-index:2}
+.kb-petspot{position:absolute;padding:0;margin:0;border:0;background:none;cursor:pointer;border-radius:40%;-webkit-tap-highlight-color:transparent}
+.kb-petspot:focus-visible{outline:3px solid #ff7a1a;outline-offset:-6px}
+.kb-petspot__ring{position:absolute;left:14%;right:14%;bottom:1%;height:8%;border-radius:50%;background:radial-gradient(closest-side,rgba(255,122,26,.45),transparent);opacity:0;transition:opacity .2s}
+.kb-petspot__bubble{position:absolute;left:50%;top:0;transform:translate(-50%,-100%) scale(.6);opacity:0;white-space:nowrap;padding:10px 16px;border-radius:18px 18px 18px 6px;background:#fbf7ef;border:2px solid #1f1a2e;box-shadow:0 10px 24px rgba(31,26,46,.16);font:inherit;font-weight:800;font-size:clamp(12px,1.1vw,16px);color:#1f1a2e;transition:opacity .2s,transform .25s cubic-bezier(.3,1.6,.5,1);pointer-events:none}
+.kb-petspot__bubble b{color:#e2620a;margin-right:6px}
+.kb-petspot__heart{position:absolute;left:50%;top:22%;width:22px;height:22px;fill:#ff7a1a;opacity:0;pointer-events:none}
+.kb-petspot--on .kb-petspot__ring{opacity:1}
+.kb-petspot--on .kb-petspot__bubble{opacity:1;transform:translate(-50%,-112%) scale(1)}
+.kb-petspot--on .kb-petspot__heart{animation:kb-heart 1.5s ease-out infinite}
+.kb-petspot--on .kb-petspot__heart--1{animation-delay:.5s;left:34%}
+.kb-petspot--on .kb-petspot__heart--2{animation-delay:1s;left:64%}
+@keyframes kb-heart{0%{opacity:0;transform:translateY(0) scale(.5)}20%{opacity:1}100%{opacity:0;transform:translateY(-110px) scale(1.2)}}
+.kb-petspot:first-child .kb-petspot__bubble{left:0;transform:translate(0,-100%) scale(.6)}
+.kb-petspot:first-child.kb-petspot--on .kb-petspot__bubble{transform:translate(0,-112%) scale(1)}
+.kb-petspot:last-child .kb-petspot__bubble{left:auto;right:0;transform:translate(0,-100%) scale(.6);border-radius:18px 18px 6px 18px}
+.kb-petspot:last-child.kb-petspot--on .kb-petspot__bubble{transform:translate(0,-112%) scale(1)}
+@media (prefers-reduced-motion:reduce){.kb-home-hero__react{display:none}.kb-petspot--on .kb-petspot__heart{animation:none}.kb-petspot__bubble{transition:none}}
+/* phones: the photo's sky already matches the hero, so drop the top fade; it would wash out the pets' bubbles */
+@media (max-width:760px){.kb-home-hero__photo{-webkit-mask-image:none;mask-image:none}}
