@@ -1,3 +1,4 @@
+import { HeroFilm } from "@/components/hero-film";
 import { Badge, Button, KibbleBar, Nav, PetSprite } from "@/components/kibble";
 import { money, renderFor } from "@/lib/pets";
 import { getLeaderboard, yoctoToUsd } from "@/lib/near";
@@ -70,6 +71,14 @@ export default async function Landing() {
             <PetSprite src="/pets/cat-crown.webp" species="cat" mood="content" name="Kibble" size="min(520px, 100%)" />
           )}
         </div>
+      </section>
+
+      <section className="wrap stack" style={{ paddingBottom: 56, gap: 16 }}>
+        <div className="stack" style={{ gap: 4 }}>
+          <span className="label" style={{ color: "var(--kibble-deep)" }}>One minute in Kibble Town</span>
+          <h2 className="display-lg" style={{ margin: 0 }}>What a pet can do.</h2>
+        </div>
+        <HeroFilm />
       </section>
 
       <section className="wrap" style={{ paddingBottom: 72 }}>

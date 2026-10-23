@@ -1,0 +1,50 @@
+{
+ "duration": 59.25,
+ "cues": [
+  {
+   "start": 0.35,
+   "end": 4.61,
+   "text": "In Kibble Town, every pet wakes up hungry."
+  },
+  {
+   "start": 5.6,
+   "end": 10.2,
+   "text": "Each one is a real pet you own, living on NEAR."
+  },
+  {
+   "start": 10.85,
+   "end": 16.7,
+   "text": "Feed it from any chain. Every thought it has is paid from its own bowl."
+  },
+  {
+   "start": 17.25,
+   "end": 24.53,
+   "text": "It thinks in private, inside a sealed enclave, and signs every word."
+  },
+  {
+   "start": 25.07,
+   "end": 30.19,
+   "text": "It solves riddles, duels its friends, and wins real prizes."
+  },
+  {
+   "start": 30.74,
+   "end": 34.46,
+   "text": "It takes small jobs, and earns its keep."
+  },
+  {
+   "start": 35.99,
+   "end": 40.38,
+   "text": "It makes friends. It even starts a family."
+  },
+  {
+   "start": 41.24,
+   "end": 46.73,
+   "text": "Dress it up. Everything it owns lives on the token."
+  },
+  {
+   "start": 47.28,
+   "end": 51.56,
+   "text": "And every morning, it writes to you."
+  }
+ ]
+}

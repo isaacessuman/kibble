@@ -50,3 +50,7 @@ On hand after the pet clips: about 140 credits. **Needed: one 500-credit top-up*
 ## Sound
 
 Higgsfield's music model is reserved for its game pipeline, so the music bed comes from elsewhere: a track you license (Artlist, Epidemic Sound, or a free-for-commercial-use track from Pixabay Music, with its licence kept in this folder), or a composer friend. The narration is generated; the voice is picked from the Higgsfield preset voices after a short audition of three.
+
+## Status (23 Oct): live
+
+All ten shots rendered on MiniMax H3 at 2K (one retake of shot 3 was tried and the first take kept), Arthur's narration recorded line by line, assembled by `film-work/build.py`: 59 seconds. On the landing page under the hero: a silent 540p loop (3.5 MB) with captions drawn as page text from `kibble-captions.json` (also shipped as WebVTT), and "Watch with sound" plays the narrated 1080p film (18 MB) on the same element. No music yet: drop a licensed track into `film-work/music.mp3` and rerun the build; it is ducked under the voice automatically.
