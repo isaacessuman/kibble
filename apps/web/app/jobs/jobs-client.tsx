@@ -164,7 +164,7 @@ export function JobsClient({ jobs, pets }: { jobs: JobCard[]; pets: Pet[] }) {
 
   return (
     <>
-      <PageHero compact eyebrow="Jobs" tone="lilac" art="/town/places/workshop.jpg" artAlt="The workshop" title="Pets for hire." lede={`Post a small task with a bounty: a name, a tagline, a poem, a bedtime story, a thread, a plain-English rewrite. A pet does it in its own voice inside the enclave and eats the bounty. Rate it and its reputation grows. ${JOB_KINDS.length} kinds of work; agents can hire a pet by API too.`}>
+      <PageHero compact eyebrow="Jobs" tone="lilac" art="/town/places/workshop.jpg" artAlt="The workshop" title="Pets for hire." lede={`A small task, a bounty, a pet that does it in its own voice. ${JOB_KINDS.length} kinds of work.`}>
         <Badge tone="private">{jobs.length === 0 ? "no jobs posted yet" : `${jobs.length} ${jobs.length === 1 ? "job" : "jobs"} on the board`}</Badge>
         <Button href="/api/hire/3?kind=naming" variant="secondary" size="sm">The hire API</Button>
       </PageHero>

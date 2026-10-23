@@ -115,6 +115,23 @@ export function PetHome({ pet: initial, history = [], lastReceipt = null, others
   };
   const [error, setError] = useState<string | null>(null);
   const [feeding, setFeeding] = useState(false);
+  const [refill, setRefill] = useState<"idle" | "busy" | "done">("idle");
+  const askRefill = async () => {
+    if (!access || access.kind !== "owner") return;
+    setRefill("busy");
+    setError(null);
+    try {
+      const r = await fetch(`/api/pet/${pet.id}/refill`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ token: access.token }) });
+      const d = await r.json();
+      if (!r.ok) throw new Error(d.error ?? "The shelter could not help right now");
+      setRefill("done");
+      wake();
+      router.refresh();
+    } catch (e) {
+      setRefill("idle");
+      setError(e instanceof Error ? e.message : "The shelter could not help right now");
+    }
+  };
   const router = useRouter();
   const kibble = kibbleFor(balance);
   const mood = moodFor(kibble);
@@ -143,6 +160,7 @@ export function PetHome({ pet: initial, history = [], lastReceipt = null, others
       speech.speak(d.reply);
       absorb(d.pet);
       setReceipt({ model: d.model, chatId: d.chatId, tokens: d.tokens, ...(d.signature ?? {}) });
+      if (d.streakBonus > 0) setMsgs((m) => [...m, { from: "pet", text: `*${pet.name} does a little dance* Three days in a row with you. +${d.streakBonus} XP.` }]);
     } catch (e) {
       setError(e instanceof Error ? e.message : "Something went wrong");
     } finally {
@@ -199,6 +217,9 @@ export function PetHome({ pet: initial, history = [], lastReceipt = null, others
               <Button variant="secondary" href={`https://x.com/intent/post?text=${encodeURIComponent(`Meet ${pet.name}, my Kibble pet. It pays for its own thoughts on @NEARProtocol. Feed it from any chain:`)}&url=${encodeURIComponent(`https://playkibble.netlify.app/pet/${pet.id}`)}`}>Share</Button>
             </div>
             <span className="small muted">Share {pet.name}&apos;s link and anyone can feed it from any chain.</span>
+            {access?.kind === "owner" && pet.owner?.endsWith(".guests.kibble.near") && kibble <= 2 && refill !== "done" && (
+              <Strip tone="chain">The bowl is nearly empty. The shelter gives every guest pet one refill of 0.1 NEAR. <button type="button" className="small" style={{ background: "none", border: 0, cursor: "pointer", textDecoration: "underline", color: "inherit", padding: 0, font: "inherit" }} onClick={askRefill} disabled={refill === "busy"}>{refill === "busy" ? "Asking the shelter…" : "Ask for it"}</button></Strip>
+            )}
             {access?.kind === "owner" && challenge && (
               <Strip tone="chain">{challenge.from} has challenged {pet.name} to a riddle duel for {(Number(BigInt(challenge.stake) / 1_000_000_000_000_000_000n) / 1_000_000).toFixed(3).replace(/0+$/, "")} NEAR. <a href="/arena">Accept in the arena</a>.</Strip>
             )}

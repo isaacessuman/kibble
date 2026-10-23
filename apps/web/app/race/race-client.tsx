@@ -63,7 +63,7 @@ export function RaceClient({ riddle, seconds }: { riddle: { id: string; text: st
   const won = result?.winner === "you";
   return (
     <>
-      <PageHero compact eyebrow="Riddle race · today's riddle" tone="coral" art="/town/places/arena.jpg" artAlt="The arena" title={pet ? `Can you beat ${pet.name}?` : "Can you beat your pet?"} lede="You both get the same riddle. Answer before your pet does and it earns 20 XP for watching you win. Lose, and you owe it a piece of kibble. One race per pet per day.">
+      <PageHero compact eyebrow="Riddle race · today's riddle" tone="coral" art="/town/places/arena.jpg" artAlt="The arena" title={pet ? `Can you beat ${pet.name}?` : "Can you beat your pet?"} lede="Same riddle, same clock. Beat your pet and it earns 20 XP for cheering you on.">
         <Badge tone="warn">60 seconds on the clock</Badge>
         <Badge tone="neutral">one race a day</Badge>
       </PageHero>

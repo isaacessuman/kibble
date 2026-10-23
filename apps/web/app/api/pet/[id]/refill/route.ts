@@ -1,0 +1,52 @@
+import { NextResponse } from "next/server";
+import { requireOwner } from "@/lib/auth";
+import { bumpDoc, insertDoc } from "@/lib/db";
+import { SPONSOR, sponsorRefill } from "@/lib/guest";
+import { PETS, forget, getPetView, near } from "@/lib/near";
+import { addEvent } from "@/lib/store";
+import { callerIp, rateLimit, validPetId } from "@/lib/ratelimit";
+
+export const runtime = "nodejs";
+
+/* The shelter's one refill. A guest pet (owned by a <nick>.guests.kibble.near account, which has
+   no NEAR of its own) whose bowl is nearly empty may ask once for 0.1 NEAR from the sponsor, so a
+   player without a wallet gets a second week before the feeding wall. Counted like adoptions:
+   a global cap, one per pet, and the sponsor must be able to pay. */
+
+const CAP = Number(process.env.MAX_SPONSORED_REFILLS ?? 60);
+const LOW_KIBBLE = 2;
+
+export async function POST(req: Request, { params }: { params: Promise<{ id: string }> }) {
+  const { id } = await params;
+  const body = (await req.json().catch(() => ({}))) as { token?: string };
+  if (!validPetId(id)) return NextResponse.json({ error: "Bad pet id" }, { status: 400 });
+  try {
+    await requireOwner(body.token, id);
+  } catch (e) {
+    return NextResponse.json({ error: e instanceof Error ? e.message : "Only the owner can ask" }, { status: 403 });
+  }
+  try {
+    await rateLimit("refill", callerIp(req), 10, 60 * 60 * 1000);
+  } catch (e) {
+    return NextResponse.json({ error: e instanceof Error ? e.message : "Slow down" }, { status: 429 });
+  }
+  const [pet, token] = await Promise.all([getPetView(id), (near().view(PETS, "nft_token", { token_id: id }) as Promise<{ owner_id?: string } | null>).catch(() => null)]);
+  if (!pet) return NextResponse.json({ error: "No such pet" }, { status: 404 });
+  const owner = token?.owner_id ?? "";
+  if (!owner.endsWith(`.${SPONSOR}`)) return NextResponse.json({ error: "The refill is for guest pets; this one has a wallet behind it, which can feed it." }, { status: 409 });
+  if (pet.kibble > LOW_KIBBLE && pet.mood !== "asleep") return NextResponse.json({ error: `${pet.name} still has kibble. Ask again when the bowl is nearly empty.` }, { status: 409 });
+  // one per pet, ever
+  if (!(await insertDoc(`misc-refill-${id}`, "misc", { at: Date.now(), by: owner }).catch(() => false))) return NextResponse.json({ error: `${pet.name} already had its one refill from the shelter.` }, { status: 409 });
+  if ((await bumpDoc("misc-sponsored-refills", "misc", "n", 1, { max: CAP })) === null) return NextResponse.json({ error: "The shelter's refill jar is empty for now." }, { status: 409 });
+  const balance = Number(await near().getBalance(SPONSOR).catch(() => "0"));
+  if (!(balance >= 0.5)) return NextResponse.json({ error: "The shelter is being topped up; try again later." }, { status: 503 });
+  try {
+    const out = (await sponsorRefill(id)) as { transaction?: { hash?: string } } | undefined;
+    forget(`pet:${id}`);
+    await addEvent(id, { kind: "fed", at: Date.now(), text: "The shelter dropped 0.1 NEAR of kibble into your bowl, its one refill, because your owner asked. Next time it is on them." }).catch(() => undefined);
+    return NextResponse.json({ ok: true, amount: "0.1 NEAR", tx: out?.transaction?.hash ?? null });
+  } catch (e) {
+    console.error("refill", e instanceof Error ? e.message : e);
+    return NextResponse.json({ error: "The refill did not go through. Try again in a minute." }, { status: 502 });
+  }
+}

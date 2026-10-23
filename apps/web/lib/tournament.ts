@@ -1,5 +1,5 @@
 import "server-only";
-import riddles from "@content/riddles.json";
+import { freshRiddles, pickRiddle } from "./riddles";
 import { PETS, brainForPets, forget, getPetsPage, getTotalPets, type PetView } from "./near";
 import { petAnswer, refereeVerdict } from "./arena";
 import { addEvent } from "./store";
@@ -59,8 +59,7 @@ export async function runTournament(force = false): Promise<Tournament> {
       const bId = alive[i + 1];
       if (!bId) { next.push(a.id); continue; } // a bye
       const b = byId.get(bId)!;
-      const pool = riddles.riddles.filter((r) => r.difficulty === (round >= 3 ? 3 : round === 2 ? 2 : 1));
-      const riddle = pool[Math.floor(Math.random() * pool.length)] ?? riddles.riddles[0];
+      const riddle = await pickRiddle(round >= 3 ? 3 : round === 2 ? 2 : 1);
       const [answerA, answerB] = await Promise.all([petAnswer(a, riddle.text), petAnswer(b, riddle.text)]);
       const verdict = await refereeVerdict(riddle, answerA, answerB);
       const winner = verdict.winner === "a" ? a.id : verdict.winner === "b" ? b.id : a.level !== b.level ? (a.level > b.level ? a.id : b.id) : a.id;
@@ -85,6 +84,8 @@ export async function runTournament(force = false): Promise<Tournament> {
   }
   await putDoc(`misc-tournament-${week}`, "misc", t);
   await putDoc("misc-tournament-last", "misc", t);
+  // a fresh themed batch of riddles for the week ahead, so the pool keeps growing
+  await freshRiddles().catch(() => undefined);
   // every player's diary says how it went
   const champ = byId.get(t.champion)!;
   await Promise.all(

@@ -53,7 +53,23 @@ function ai() {
 }
 
 export function systemPrompt(pet: PetView, memory: PetMemory, waking: boolean, blocks: Record<string, string> = filePrompts()) {
-  return assemblePrompt(blocks, { name: pet.name, species: pet.species, personality_id: pet.personality_id, kibble: pet.kibble, balanceText: `$${yoctoToUsd(pet.balance).toFixed(2)}`, mood: pet.mood, age_days: pet.age_days, level: pet.level }, memory, { waking, fallback: filePrompts() });
+  const base = assemblePrompt(blocks, { name: pet.name, species: pet.species, personality_id: pet.personality_id, kibble: pet.kibble, balanceText: `$${yoctoToUsd(pet.balance).toFixed(2)}`, mood: pet.mood, age_days: pet.age_days, level: pet.level }, memory, { waking, fallback: filePrompts() });
+  return `${base}\n${growth(pet.level)}`;
+}
+
+/** How a pet talks changes as it levels: a pup in short bursts, a grown pet with stories, a legend with ease.
+    The line is part of the system prompt, so it is hashed and committed with every thought. */
+export function growth(level: number) {
+  if (level >= 10) return "Growth: you are a legend of the town at level " + level + ". You speak with ease and a little wisdom, in three or four full sentences, and you sometimes recall things from long ago.";
+  if (level >= 5) return "Growth: you are grown at level " + level + ". You can tell a small story in two or three sentences and you notice more about the person talking to you.";
+  if (level >= 3) return "Growth: you are level " + level + ", no longer brand new. Two sentences, sometimes three, and you have started to have opinions.";
+  return "Growth: you are young, level " + level + ". Short bursts: one or two sentences, simple words, easily delighted.";
+}
+
+/** How much a pet may say, by level and hunger: a young pet is brief, a legend is not; a hungry pet trails off. */
+export function replyBudget(level: number, mood: PetView["mood"]) {
+  const base = level >= 10 ? 260 : level >= 5 ? 220 : level >= 3 ? 150 : 100;
+  return Math.round(mood === "hungry" ? base * 0.6 : mood === "sad" ? base * 0.7 : base);
 }
 
 export type ThoughtResult = {
@@ -112,8 +128,8 @@ export async function think(petId: string, text: string, payer: string = petId):
     { role: "user" as const, content: text },
   ];
 
-  // hunger shows in how much a pet can say: a hungry pet is brief, a neglected one subdued
-  const maxTokens = pet.mood === "hungry" ? 90 : pet.mood === "sad" ? 110 : 160;
+  // how much it may say: by level, and hunger makes it brief
+  const maxTokens = replyBudget(pet.level, pet.mood);
   const { completion, requestBytes, responseBytes } = await completeRaw({
     model,
     messages,

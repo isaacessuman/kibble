@@ -4,6 +4,7 @@ import { getDoc, putDoc } from "./db";
 import { PETS, brainForPets, getPetView } from "./near";
 import { petAnswer } from "./arena";
 import { addEvent } from "./store";
+import { isCorrect } from "./riddles";
 
 /* The riddle race: one riddle a day, the same for everyone. A person races their own pet.
    Beat the pet and it earns XP for watching you win; lose and you owe it a piece of kibble. */
@@ -15,15 +16,7 @@ export function todaysRiddle() {
   const r = list[dayIndex() % list.length];
   return { id: r.id, text: r.text, hint: r.hint, day: dayIndex() };
 }
-const norm = (s: string) => s.toLowerCase().replace(/[^a-z0-9 ]/g, "").replace(/^(a|an|the) /, "").trim();
-export function isCorrect(answer: string, riddle: { answer: string; accepted: string[] }) {
-  const a = norm(answer);
-  if (!a) return false;
-  return [riddle.answer, ...riddle.accepted].some((x) => {
-    const n = norm(x);
-    return n === a || a.includes(n) || (n.length > 3 && n.includes(a) && a.length >= 3);
-  });
-}
+export { isCorrect } from "./riddles";
 
 export type RaceResult = { day: number; petId: string; human: { answer: string; correct: boolean; ms: number }; pet: { answer: string; correct: boolean; ms: number }; winner: "you" | "pet" | "nobody"; xp: number };
 

@@ -7,6 +7,7 @@ import { money, renderFor, yoctoToUsdClient, type Pet } from "@/lib/pets";
 import { loadSession, type GuestSession } from "@/lib/session";
 import { ARENA, guestNear, guestCall } from "@/lib/guest-sign";
 import { describeTxError, useWallet } from "@/lib/wallet";
+import { cachedToken, guestOwnerToken, walletOwnerToken } from "@/lib/chat-auth";
 import type { Duel, DuelTranscript } from "@/lib/arena";
 
 /* Who signs: a guest pet uses the restricted key in this browser (gas paid by the relayer); a
@@ -31,6 +32,15 @@ export function ArenaClient({ open, pets, showcase, ladder = [] }: { open: Duel[
   const [busy, setBusy] = useState<string | null>(null);
   const [msg, setMsg] = useState<{ tone: "warn" | "money" | "chain"; text: string } | null>(null);
   const [result, setResult] = useState<DuelTranscript | null>(showcase);
+  // the owner's turn: the riddle, a guess box and a clock, before the pets answer
+  const [turn, setTurn] = useState<{ duelId: number; pet: string; text: string; hint: string; until: number } | null>(null);
+  const [guess, setGuess] = useState("");
+  const [left, setLeft] = useState(0);
+  useEffect(() => {
+    if (!turn) return;
+    const t = setInterval(() => setLeft(Math.max(0, Math.ceil((turn.until - Date.now()) / 1000))), 250);
+    return () => clearInterval(t);
+  }, [turn]);
   useEffect(() => {
     setSession(loadSession());
     fetch(`/api/pets/of?account=${HOUSE}`).then((r) => r.json()).then((d) => setHouseIds(((d.pets ?? []) as Pet[]).map((p) => p.id))).catch(() => undefined);
@@ -56,10 +66,45 @@ export function ArenaClient({ open, pets, showcase, ladder = [] }: { open: Duel[
     await wallet.call(ARENA, method, args, "0", "80000000000000");
   };
 
-  const run = async (duelId: number) => {
+  /** The owner's token for one of my pets, from the cache, the guest key or the wallet. */
+  const ownerToken = async (petId: string) => {
+    // a guest key signs a fresh token in a moment; a cached one could predate a secret change
+    let token = isGuestPet(petId) ? await guestOwnerToken(petId).catch(() => null) : cachedToken(petId)?.token ?? null;
+    if (!token) token = await guestOwnerToken(petId).catch(() => null);
+    if (!token && wallet.account) token = await walletOwnerToken(petId, wallet.signMessage).catch(() => null);
+    return token;
+  };
+
+  /** Before the pets answer, the owner gets the riddle for 45 seconds. Falls through to a plain run when the peek fails. */
+  const offerTurn = async (duelId: number, petId: string) => {
+    setBusy(`peek-${duelId}`);
+    setMsg({ tone: "chain", text: "Reading the riddle…" });
+    try {
+      const r = await fetch("/api/duel/run", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ duelId, peek: true }) });
+      const d = await r.json();
+      if (!r.ok || !d.riddle) throw new Error(d.error ?? "no riddle");
+      setGuess("");
+      setTurn({ duelId, pet: petId, text: d.riddle.text, hint: d.riddle.hint, until: Date.now() + (d.seconds ?? 45) * 1000 });
+      setMsg({ tone: "chain", text: "Your turn first: answer the riddle and whisper it to your pet. A right whisper breaks a tie." });
+      setBusy(null);
+    } catch {
+      await run(duelId);
+    }
+  };
+
+  const whisper = async () => {
+    if (!turn) return;
+    const t = turn;
+    setTurn(null);
+    const token = await ownerToken(t.pet);
+    await run(t.duelId, token ? { pet: t.pet, answer: guess, token } : undefined);
+  };
+  useEffect(() => { if (turn && left === 0 && Date.now() >= turn.until) void whisper(); }, [left]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const run = async (duelId: number, owner?: { pet: string; answer: string; token: string }) => {
     setBusy(`run-${duelId}`);
-    setMsg({ tone: "chain", text: "Both pets are thinking. The referee reads the answers. Settling on NEAR." });
-    const r = await fetch("/api/duel/run", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ duelId }) });
+    setMsg({ tone: "chain", text: owner?.answer ? `You whispered "${owner.answer}". Both pets are thinking. The referee reads the answers. Settling on NEAR.` : "Both pets are thinking. The referee reads the answers. Settling on NEAR." });
+    const r = await fetch("/api/duel/run", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ duelId, owner }) });
     const d = await r.json();
     if (!r.ok) {
       setMsg({ tone: "warn", text: d.error ?? "The duel could not run" });
@@ -86,7 +131,8 @@ export function ArenaClient({ open, pets, showcase, ladder = [] }: { open: Duel[
       }
       const duelId = await latestDuelFor(mine.id);
       setMsg({ tone: "chain", text: "Challenge posted. The house pet accepts right away." });
-      await run(duelId);
+      await waitAccepted(duelId);
+      await offerTurn(duelId, mine.id);
     } catch (e) {
       setMsg({ tone: "warn", text: describeTxError(e, "Could not create the duel") });
       setBusy(null);
@@ -98,7 +144,8 @@ export function ArenaClient({ open, pets, showcase, ladder = [] }: { open: Duel[
     setMsg({ tone: "chain", text: "Locking your stake on NEAR…" });
     try {
       await sign(duel.pet_b, "accept_duel", { duel_id: duel.id });
-      await run(duel.id);
+      await waitAccepted(duel.id);
+      await offerTurn(duel.id, duel.pet_b);
     } catch (e) {
       setMsg({ tone: "warn", text: describeTxError(e, "Could not accept") });
       setBusy(null);
@@ -133,6 +180,25 @@ export function ArenaClient({ open, pets, showcase, ladder = [] }: { open: Duel[
 
       {msg && <section className="wrap" style={{ paddingBottom: 16 }}><Strip tone={msg.tone} busy={busy !== null && msg.tone === "chain"}>{msg.text}</Strip></section>}
 
+      {turn && (
+        <section className="wrap" style={{ paddingBottom: 24 }}>
+          <form className="card stack" style={{ gap: 12, borderLeft: "6px solid var(--kibble)" }} onSubmit={(e) => { e.preventDefault(); void whisper(); }}>
+            <div className="row" style={{ justifyContent: "space-between", gap: 10 }}>
+              <span className="label" style={{ color: "var(--kibble-deep)" }}>Your turn first</span>
+              <span className="num" aria-live="polite">{left}s</span>
+            </div>
+            <p className="title" style={{ margin: 0, maxWidth: "40ch" }}>{turn.text}</p>
+            <span className="small muted">Hint: {turn.hint}</span>
+            <div className="row" style={{ gap: 8 }}>
+              <input className="input" value={guess} onChange={(e) => setGuess(e.target.value)} placeholder="Your answer" maxLength={80} autoFocus style={{ maxWidth: 320 }} aria-label="Your answer to the riddle" />
+              <Button type="submit">Whisper it to {byId(turn.pet)?.name ?? "your pet"}</Button>
+              <Button variant="ghost" onClick={() => { setGuess(""); void whisper(); }}>Let it answer alone</Button>
+            </div>
+            <span className="small muted">Your pet hears your whisper and answers in character. If the referee calls a draw and you were right, your pet wins.</span>
+          </form>
+        </section>
+      )}
+
       {result && (
         <section className="wrap" style={{ paddingBottom: 40 }}>
           <div className="card grid" style={{ gridTemplateColumns: "1fr", gap: 28, alignItems: "start" }}>
@@ -151,6 +217,7 @@ export function ArenaClient({ open, pets, showcase, ladder = [] }: { open: Duel[
             <div className="stack" style={{ gap: 6, borderTop: "1px solid var(--cream-200)", paddingTop: 16 }}>
               <span className="label muted">Referee&apos;s verdict</span>
               <p className="body">&ldquo;{result.referee.reason}&rdquo;</p>
+              {result.owner && <span className="small muted">{result.owner.side === "a" ? result.pets.a.name : result.pets.b.name}&apos;s owner whispered &ldquo;{result.owner.answer || "nothing"}&rdquo;{result.owner.correct ? ", and was right." : "."}</span>}
               <div className="row" style={{ justifyContent: "space-between", gap: 12 }}>
                 <span className="small muted">Duel #{result.duelId} · settled on NEAR{result.tx ? ` · tx ${result.tx.slice(0, 8)}…` : ""}</span>
                 <Button size="sm" variant="secondary" href={`/duel/${result.duelId}`}>Watch the replay</Button>
@@ -246,6 +313,17 @@ export function ArenaClient({ open, pets, showcase, ladder = [] }: { open: Duel[
       </section>
     </>
   );
+}
+
+/** A fresh challenge is "locking" until the pets contract confirms the stake; an acceptance lands a block or two later. */
+async function waitAccepted(duelId: number) {
+  for (let i = 0; i < 10; i++) {
+    const r = await fetch(`/api/duel/${duelId}`, { cache: "no-store" }).catch(() => null);
+    const d = r ? ((await r.json().catch(() => ({}))) as { status?: string; duel?: { status?: string } }) : {};
+    const status = d.status ?? d.duel?.status;
+    if (status === "accepted" || status === "settled") return;
+    await new Promise((res) => setTimeout(res, 1500));
+  }
 }
 
 async function latestDuelFor(petId: string): Promise<number> {

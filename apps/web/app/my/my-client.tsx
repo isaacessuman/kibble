@@ -96,6 +96,7 @@ export function MyPets() {
                     {p.mood === "asleep" && <Badge tone="neutral" dot>Asleep</Badge>}
                     <Badge>Level {p.level}</Badge><Badge>{p.ageDays} days</Badge>
                   </div>
+                  <WeekStrip petId={p.id} />
                   <Button href={`/pet/${p.id}`} variant={p.kibble < 3 ? "primary" : "secondary"}>{p.kibble < 3 ? `Feed ${p.name}` : `Visit ${p.name}`}</Button>
                 </div>
               )),
@@ -108,3 +109,30 @@ export function MyPets() {
 }
 
 const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
+
+type Week = { streak: number; today: boolean; thoughts: number; fedBy: string[]; feeds: number; earnedLines: number; duels: { won: number; lost: number }; bonusDue: boolean };
+
+/** The streak and the week, read from the diary: the numbers that make a pet feel like a game. */
+function WeekStrip({ petId }: { petId: string }) {
+  const [w, setW] = useState<Week | null>(null);
+  useEffect(() => {
+    fetch(`/api/pet/${petId}/week`).then((r) => r.json()).then((d: Week) => setW(d)).catch(() => undefined);
+  }, [petId]);
+  if (!w) return <span className="small muted">Reading the week…</span>;
+  const flame = w.streak >= 3 ? "🔥" : "";
+  return (
+    <div className="stack" style={{ gap: 6, background: "var(--cream-000)", borderRadius: "var(--radius-md)", padding: "10px 12px" }}>
+      <div className="row" style={{ justifyContent: "space-between", gap: 8 }}>
+        <span className="small" style={{ fontWeight: 800 }}>{w.streak > 0 ? `${w.streak}-day streak ${flame}` : "No streak yet"}</span>
+        <span className="small muted">{w.today ? "today counted" : "talk or feed today to keep it"}</span>
+      </div>
+      <div className="row" style={{ gap: 6, flexWrap: "wrap" }}>
+        <Badge tone="private">{w.thoughts} thoughts this week</Badge>
+        <Badge tone="money">{w.feeds} {w.feeds === 1 ? "meal" : "meals"}{w.fedBy.length ? ` · fed by ${w.fedBy.slice(0, 2).map((f) => f.split(".")[0]).join(", ")}${w.fedBy.length > 2 ? ` +${w.fedBy.length - 2}` : ""}` : ""}</Badge>
+        {(w.duels.won || w.duels.lost) ? <Badge tone="rare">duels {w.duels.won}–{w.duels.lost}</Badge> : null}
+        {w.earnedLines > 0 && <Badge tone="money">paid {w.earnedLines}×</Badge>}
+      </div>
+      <span className="small muted">Three days running earns 15 XP, every three days.{w.bonusDue ? " A bonus is waiting: say hello to collect it." : ""}</span>
+    </div>
+  );
+}

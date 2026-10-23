@@ -31,7 +31,7 @@ export function ShelterClient({ pets }: { pets: Pet[] }) {
 
   return (
     <>
-      <PageHero eyebrow="The shelter" tone="sky" art="/town/places/shelter.jpg" artAlt="The shelter, a small house with a heart on its door" title="Pets whose owners vanished." lede={`A pet asleep and untouched for two weeks ends up here. Anyone who brings ${FOOD_NEAR} NEAR of food can take it home. The NFT moves to you; its memory, record and diary come along, so it will remember being left and being found.`}>
+      <PageHero eyebrow="The shelter" tone="sky" art="/town/places/shelter.jpg" artAlt="The shelter, a small house with a heart on its door" title="Pets whose owners vanished." lede={`Asleep and alone for two weeks. Bring ${FOOD_NEAR} NEAR of food and take one home, memory and all.`}>
         <Badge tone="chain">{pets.length === 0 ? "nobody here tonight" : `${pets.length} waiting`}</Badge>
         <Button href="/town" variant="secondary" size="sm">See the town</Button>
       </PageHero>

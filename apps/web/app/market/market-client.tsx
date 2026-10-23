@@ -81,7 +81,7 @@ export function MarketClient({ listed, pets }: { listed: ListedPet[]; pets: Pet[
 
   return (
     <>
-      <PageHero compact eyebrow="Market" tone="gold" art="/town/places/market.jpg" artAlt="The market stall" title="Pets looking for a new home." lede="A pet is never worth less than the kibble in its belly. Everything comes with it: its money, its memory, its traits and its record. A sale is one NEAR transaction; 3% goes to the arena.">
+      <PageHero compact eyebrow="Market" tone="gold" art="/town/places/market.jpg" artAlt="The market stall" title="Pets looking for a new home." lede="Every pet comes with its money, its memory and its record. One signature and it is yours.">
         {wallet.account ? (
           <Button variant="secondary" onClick={() => setSelling((s) => !s)}>{selling ? "Close" : "List one of my pets"}</Button>
         ) : (

@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { payStreakBonus } from "@/lib/week";
 import { think } from "@/lib/brain";
 import { spendMessage } from "@/lib/auth";
 import { validPetId } from "@/lib/ratelimit";
@@ -24,7 +25,9 @@ export async function POST(req: Request) {
     const { left, session } = await spendMessage(petId, body.token);
     const said = session.kind === "paid" ? `[A visitor who paid to talk, not your owner, says] ${text}` : text;
     const result = await think(petId, said);
-    return NextResponse.json({ ...result, messagesLeft: left });
+    // three days running: the pet earns a little XP, once per milestone
+    const streakBonus = session.kind === "owner" ? await payStreakBonus(petId).catch(() => 0) : 0;
+    return NextResponse.json({ ...result, messagesLeft: left, streakBonus });
   } catch (e) {
     const message = e instanceof Error ? e.message : "Something went wrong";
     const status = /permission|used up/.test(message) ? 403 : /asleep|No such pet|Daily cap/.test(message) ? 409 : 500;

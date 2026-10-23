@@ -1,15 +1,33 @@
 import { NextResponse } from "next/server";
 import { callerIp, rateLimit } from "@/lib/ratelimit";
-import { autoAccept, getDuel, runDuel } from "@/lib/arena";
+import { autoAccept, duelRiddle, getDuel, runDuel } from "@/lib/arena";
+import { getPetView } from "@/lib/near";
+import { requireOwner } from "@/lib/auth";
+import { validPetId } from "@/lib/ratelimit";
+
+export const OWNER_SECONDS = 45;
 
 export const runtime = "nodejs";
 // several enclave thoughts can run in one call; the platform default would cut them off mid-way
 export const maxDuration = 120;
 
-/** POST { duelId } → accepts on behalf of a demo pet if needed, runs the duel, settles it. */
+/** POST { duelId } → accepts on behalf of a demo pet if needed, runs the duel, settles it.
+    POST { duelId, peek: true } → the duel's riddle, so the owner can play along (45 seconds).
+    POST { duelId, owner: { pet, answer, token } } → runs it with the owner's whisper. */
 export async function POST(req: Request) {
-  const body = (await req.json().catch(() => ({}))) as { duelId?: number };
+  const body = (await req.json().catch(() => ({}))) as { duelId?: number; peek?: boolean; owner?: { pet?: string; answer?: string; token?: string } };
   const duelId = Number(body.duelId);
+  let owner: { pet: string; answer: string } | undefined;
+  if (body.owner && validPetId(body.owner.pet ?? "")) {
+    try {
+      await requireOwner(body.owner.token, String(body.owner.pet));
+      owner = { pet: String(body.owner.pet), answer: String(body.owner.answer ?? "").slice(0, 80) };
+    } catch (e) {
+      // the whisper needs the owner; without it the duel still runs, so a stale token never strands a stake
+      console.warn("duel whisper refused:", e instanceof Error ? e.message : e);
+      owner = undefined;
+    }
+  }
   try {
     await rateLimit("duel-run", callerIp(req), 20, 60 * 60 * 1000);
   } catch (e) {
@@ -30,7 +48,13 @@ export async function POST(req: Request) {
         duel = await getDuel(duelId);
       }
     }
-    const transcript = await runDuel(duelId);
+    if (body.peek) {
+      if (duel?.status !== "accepted") return NextResponse.json({ error: `Duel is ${duel?.status ?? "missing"}, not accepted` }, { status: 409 });
+      const [a, b] = await Promise.all([getPetView(duel.pet_a), getPetView(duel.pet_b)]);
+      const riddle = await duelRiddle(duelId, Math.round(((a?.level ?? 1) + (b?.level ?? 1)) / 2));
+      return NextResponse.json({ duelId, riddle: { text: riddle.text, hint: riddle.hint }, seconds: OWNER_SECONDS });
+    }
+    const transcript = await runDuel(duelId, owner);
     return NextResponse.json(transcript);
   } catch (e) {
     const message = e instanceof Error ? e.message : "Duel failed";

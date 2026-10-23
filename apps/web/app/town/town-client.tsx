@@ -121,6 +121,22 @@ function skyFor(d: Date) {
 }
 /* Lantern spots traced over the painting; they glow at night. */
 const LAMPS: XY[] = [{ x: 300, y: 300 }, { x: 560, y: 235 }, { x: 775, y: 225 }, { x: 1000, y: 335 }, { x: 905, y: 405 }, { x: 710, y: 555 }, { x: 430, y: 560 }, { x: 318, y: 500 }];
+/* Free reactions. A pet you pass after you have already met says one line from its personality's
+   table: no thought, no charge, just the town feeling alive. */
+const REACTIONS: Record<string, string[]> = {
+  sleepy: ["*yawn* oh, hi {name}…", "mm, five more minutes…", "is it nap time yet, {name}?", "*stretches* …hello."],
+  grumpy: ["hmph. {name}.", "you're standing in my sun.", "fine. hello.", "don't touch my bowl."],
+  anxious: ["oh! {name}, you startled me.", "is everything alright? it is, right?", "did I leave my bowl somewhere…", "hi. sorry. hi."],
+  sage: ["ah, {name}. walk with me a moment.", "every riddle has a door.", "you are early, or I am late.", "patience, {name}."],
+  hype: ["{name}!! BEST DAY EVER!", "let's GO!", "did you see the arena today?!", "high paw, {name}!"],
+  poet: ["the light is kind today, {name}.", "a small hello, folded twice.", "I was counting clouds. lost count.", "walk softly; the lawn is listening."],
+  detective: ["{name}. where were you at noon?", "interesting. very interesting.", "I have my eye on the fountain.", "a clue, perhaps. carry on."],
+  cheeky: ["{name}! race you. loser buys kibble.", "I did not touch your bowl.", "psst. want to hear a secret?", "that's my sunny spot. was."],
+};
+function reactionFor(p: { personality?: string }, name: string) {
+  const list = REACTIONS[(p.personality ?? "").toLowerCase()] ?? ["hello, {name}.", "*nods*", "oh, {name}!", "hi there."];
+  return list[Math.floor(Math.random() * list.length)].replace("{name}", name);
+}
 const MEET_RADIUS = 62;
 const FOUNTAIN: XY = { x: 673, y: 405 };
 const GATE: XY = { x: 330, y: 660 };
@@ -213,6 +229,9 @@ export function TownClient({ pets: cast, total: census }: { pets: Pet[]; total: 
   const [pot, setPot] = useState<{ winner: string; loser: string | null; pot: string } | null>(null);
   const shownDuel = useRef<number | null>(null);
   const [crowdLine, setCrowdLine] = useState<{ pet: string; text: string } | null>(null);
+  // free reactions: a line from the table by personality when your pet passes another and no paid meeting is due
+  const nodded = useRef(new Map<string, number>());
+  const [nod, setNod] = useState<{ pet: string; text: string } | null>(null);
   const known = useRef<Set<string> | null>(null);
   const lastTotal = useRef<number | null>(null);
   const [newcomers, setNewcomers] = useState<Set<string>>(new Set());
@@ -439,7 +458,14 @@ export function TownClient({ pets: cast, total: census }: { pets: Pet[]; total: 
               if (o.id === b.id || mineRef.current.has(o.id)) continue;
               const op = byId.get(o.id); if (!op || op.mood === "asleep") continue;
               const key = [b.id, o.id].sort().join("-"), lastMet = met.current.get(key) ?? 0;
-              if (Math.hypot(o.x - b.x, o.y - b.y) < MEET_RADIUS && Date.now() - lastMet > 60 * 60 * 1000) { void startMeeting(b, o); break; }
+              const near = Math.hypot(o.x - b.x, o.y - b.y) < MEET_RADIUS;
+              if (near && Date.now() - lastMet > 60 * 60 * 1000) { void startMeeting(b, o); break; }
+              // met within the hour: a free nod instead, at most one every 20 seconds per pet
+              if (near && Date.now() - (nodded.current.get(o.id) ?? 0) > 20_000) {
+                nodded.current.set(o.id, Date.now());
+                setNod({ pet: o.id, text: reactionFor(op, pet.name) });
+                setTimeout(() => setNod((cur) => (cur && cur.pet === o.id ? null : cur)), 3500);
+              }
             }
           }
           if (mine && b.id === pickedRef.current && (keys.current.size > 0)) { const at = placeAt(b.x, b.y); if (at && at.id !== arrived) { setArrived(at.id); setPlace(at.id); if (at.id !== "lawn" && interacted.current && pet.mood !== "asleep") chirp(pet.species, pet.mood); } else if (!at && arrived) setArrived(null); }
@@ -582,6 +608,7 @@ export function TownClient({ pets: cast, total: census }: { pets: Pet[]; total: 
               })}
               {wish && (() => { const b = bodies.current.get(wish.pet); return b ? <span className="kb-town__bubble kb-town__bubble--mine" style={{ left: b.x, top: b.y - SPRITE * 0.95 }}>{wish.text}</span> : null; })()}
               {wishing && <span className="kb-town__ripple" aria-hidden="true" style={{ left: FOUNTAIN.x, top: FOUNTAIN.y }} />}
+              {nod && !meeting && (() => { const b = bodies.current.get(nod.pet); return b ? <span className="kb-town__bubble kb-town__bubble--crowd" style={{ left: b.x, top: b.y - SPRITE * 0.95 }}>{nod.text}</span> : null; })()}
               {crowdLine && !meeting && (() => { const b = bodies.current.get(crowdLine.pet); return b ? <span className="kb-town__bubble kb-town__bubble--crowd" style={{ left: b.x, top: b.y - SPRITE * 0.95 }}>{crowdLine.text}</span> : null; })()}
               {meeting && (
                 <>

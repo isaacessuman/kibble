@@ -63,13 +63,14 @@ function WalletTab({ petId, petName, onFed }: { petId: string; petName: string; 
     }
   };
 
-  const feed = async () => {
+  const feed = async (fixed?: string) => {
+    const amt = fixed ?? amount;
     setBusy(true);
     setMsg({ tone: "chain", text: "Confirm the transaction in your wallet" });
     try {
-      const yocto = (BigInt(Math.round(Number(amount) * 1e6)) * 10n ** 18n).toString();
+      const yocto = (BigInt(Math.round(Number(amt) * 1e6)) * 10n ** 18n).toString();
       await wallet.call(PETS, "feed", { pet_id: petId }, yocto, "30000000000000");
-      setMsg({ tone: "money", text: `${amount} NEAR of kibble arrived. ${petName} is eating.` });
+      setMsg({ tone: "money", text: `${amt} NEAR of kibble arrived. ${petName} is eating.` });
       onFed();
     } catch (e) {
       setMsg({ tone: "warn", text: describeTxError(e, "The feed did not go through") });
@@ -80,7 +81,11 @@ function WalletTab({ petId, petName, onFed }: { petId: string; petName: string; 
 
   return (
     <div className="stack" style={{ gap: 16 }}>
-      <p className="body muted">Send NEAR straight to {petName}&apos;s bowl. Works with HOT, Meteor, Nightly and any WalletConnect wallet.</p>
+      <div className="row" style={{ gap: 10, alignItems: "center", background: "var(--mint-soft)", borderRadius: "var(--radius-md)", padding: "12px 14px" }}>
+        <span className="small" style={{ flex: 1, minWidth: 160 }}><b>One tap:</b> 0.05 NEAR is about sixty thoughts.</span>
+        {account ? <Button size="sm" onClick={() => feed("0.05")} disabled={busy}>Feed 0.05 NEAR</Button> : <Button size="sm" onClick={connect}>Connect and feed 0.05</Button>}
+      </div>
+      <p className="body muted">Or pick an amount. Works with HOT, Meteor, Nightly and any WalletConnect wallet.</p>
       <div className="stack" style={{ gap: 8 }}>
         <span className="small">Amount</span>
         <div className="row" style={{ gap: 8 }}>
@@ -92,7 +97,7 @@ function WalletTab({ petId, petName, onFed }: { petId: string; petName: string; 
       {msg && <Strip tone={msg.tone} busy={busy}>{msg.text}</Strip>}
       <div className="row" style={{ justifyContent: "space-between" }}>
         <span className="small muted">{account ? `Connected as ${account}` : "No wallet connected"}</span>
-        {account ? <Button onClick={feed} disabled={busy}>Feed {amount} NEAR</Button> : <Button onClick={connect}>Connect a wallet</Button>}
+        {account ? <Button onClick={() => feed()} disabled={busy}>Feed {amount} NEAR</Button> : <Button onClick={connect}>Connect a wallet</Button>}
       </div>
     </div>
   );
