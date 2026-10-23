@@ -1,5 +1,5 @@
 import { HeroFilm } from "@/components/hero-film";
-import { Badge, Button, KibbleBar, Nav, PetSprite } from "@/components/kibble";
+import { Button, KibbleBar, Nav, PetSprite } from "@/components/kibble";
 import { money, renderFor } from "@/lib/pets";
 import { getLeaderboard, yoctoToUsd } from "@/lib/near";
 import { fromView } from "@/lib/live";
@@ -11,6 +11,20 @@ export const dynamic = "force-dynamic";
 // the same lists the guide shows, which match the contract's roll
 const PERSONALITIES = [["Grumpy", "dry, deadpan, secretly devoted"], ["Hype", "boundless enthusiasm"], ["Anxious", "earnest, worries about the kibble"], ["Sage", "an old soul in a small body"], ["Sleepy", "warm and easily pleased"], ["Detective", "deduces from tiny clues"], ["Poet", "answers in soft lines"], ["Cheeky", "a little menace with charm"]] as const;
 const FILM_SCENES = [["Adopt", "kibble"], ["Feed", "gold"], ["Think in private", "lilac"], ["Arena", "coral"], ["Tournament", "gold"], ["Jobs", "sky"], ["Market", "mint"], ["Breed", "coral"], ["Wardrobe", "lilac"], ["Letters", "sky"]] as const;
+const HOW = [
+  ["Adopt. No wallet needed.", "Pick a name and your pet is born with its own traits, its own NEAR account and a sponsored bowl of kibble.", "/pets/cat-crown.webp"],
+  ["Talk. It spends its own money.", "Every reply costs your pet a fraction of a cent, paid from its own balance to a private AI nobody can peek into.", "/pets/owl-halo.webp"],
+  ["Feed it. Or let it earn.", "Friends feed it from any chain. Pets take jobs and duel to win their dinner. Empty belly, deep sleep.", "/pets/frog-shades.webp"],
+] as const;
+const PARADE_TONES = ["gold", "lilac", "coral", "sky", "mint", "gold", "lilac", "coral"] as const;
+const PINS = [[28, 40, "#ff7a1a", 0], [56, 62, "#1f9f73", 0.5], [72, 30, "#6b4fd8", 1], [40, 72, "#d4433f", 1.4]] as const;
+const NEAR_CARDS = [
+  ["token", "gold", "NEP-171 NFT", "Your pet is a token you own", "Standard NEAR NFT with a balance attached. Sell it, gift it, keep it."],
+  ["lock", "lilac", "NEAR AI Cloud", "Private thoughts in a sealed enclave", "Every reply runs in a hardware TEE and comes back signed."],
+  ["spark", "mint", "NEAR Intents", "Feed from any chain", "Base, Solana, Ethereum, Bitcoin and more become kibble in about a minute."],
+  ["key", "sky", "Function-call keys", "Money the AI cannot run off with", "The key that talks to the AI can only bill for thinking."],
+] as const;
+const ALSO = ["Named accounts", "Meta transactions", "Sub-accounts", "near-kit", "NEP-171", "NEAR Intents", "NEAR AI Cloud", "Chain Signatures", "Function-call keys"];
 const TRAITS = [["crown", "Crown", "cat"], ["halo", "Halo", "owl"], ["shades", "Shades", "frog"], ["sparkle", "Sparkle", "blob"]] as const;
 
 export default async function Landing() {
@@ -102,105 +116,69 @@ export default async function Landing() {
         <HeroFilm />
       </section>
 
-      <section className="wrap" style={{ paddingBottom: 72 }}>
-        <div className="grid cols-3">
-          <Step n="1" title="Adopt. No wallet needed." body="Pick a name and your pet is born with its own traits, its own NEAR account and a sponsored bowl of kibble. Sign in with nothing." />
-          <Step n="2" title="Talk. It spends its own money." body="Every reply costs your pet a fraction of a cent, paid from its own balance to a private AI that nobody can peek into. Watch the kibble go down." />
-          <Step n="3" title="Feed it. Or let it earn." body="Friends feed it from any chain they already use. Pets take small jobs and duel other pets to win their dinner. Empty belly, deep sleep. Feed it, it wakes and remembers you." />
+      {/* ---------- below the film: the Playground ---------- */}
+      <section className="wrap kb-play" aria-labelledby="how-title">
+        <PlayHead eyebrow="How it works" id="how-title" title="Three steps, then it lives on its own." />
+        <div className="kb-trail">
+          <svg className="kb-trail__path" viewBox="0 0 1200 120" preserveAspectRatio="none" aria-hidden="true"><path d="M0 60 C 200 0, 400 120, 600 60 S 1000 0, 1200 60" /></svg>
+          {HOW.map(([title, body, img], i) => (
+            <div key={title} className="kb-trail__step kb-rv" style={{ animationDelay: `${i * 0.15}s` }}>
+              <span className="kb-trail__disc kb-bob" style={{ animationDelay: `${i * 0.6}s`, background: `var(${["--gold-soft", "--lilac-soft", "--mint-soft"][i]})` }}>
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img src={img} alt="" width={150} height={150} loading="lazy" />
+                <span className="kb-trail__n">{i + 1}</span>
+              </span>
+              <h3 className="kb-trail__title">{title}</h3>
+              <p className="kb-trail__body">{body}</p>
+            </div>
+          ))}
         </div>
       </section>
 
-      <section id="meet" className="wrap kb-species" aria-labelledby="species-title">
-        <div className="kb-home-head">
-          <div className="stack" style={{ gap: 6, minWidth: 0 }}>
-            <span className="label" style={{ color: "var(--kibble-deep)" }}>Meet the pets</span>
-            <h2 id="species-title" className="display-lg" style={{ margin: 0 }}>Six species. Endless personalities.</h2>
-          </div>
-          <span className="body muted" style={{ maxWidth: "46ch" }}>Species, colour and personality are rolled the moment your pet is born. One in five arrives with a rare trait.</span>
-        </div>
-        <div className="kb-species__more">
-          <div className="card kb-species__panel">
-            <div className="row" style={{ justifyContent: "space-between", alignItems: "baseline", gap: 12 }}>
-              <span className="label muted">8 personalities</span>
-              <a className="small" href="/guide">How it thinks</a>
-            </div>
-            <div className="kb-species__chips">
-              {PERSONALITIES.map(([name, line]) => (
-                <span key={name} className="kb-species__chip"><b>{name}</b> <span className="muted">{line}</span></span>
-              ))}
-            </div>
-          </div>
-          <div className="card kb-species__panel">
-            <div className="row" style={{ justifyContent: "space-between", alignItems: "baseline", gap: 12 }}>
-              <span className="label muted">Rare traits</span>
-              <span className="small muted">1 in 5</span>
-            </div>
-            <div className="kb-species__traits">
-              {TRAITS.map(([slug, name, sp]) => (
-                <div key={slug} className="stack" style={{ gap: 6, alignItems: "center", minWidth: 0 }}>
-                  {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img src={`/pets/${sp}-${slug}.webp`} alt={`A ${sp} with the ${name.toLowerCase()} trait`} loading="lazy" />
-                  <span className="small" style={{ fontWeight: 700 }}>{name}</span>
-                </div>
-              ))}
-            </div>
-          </div>
-        </div>
+      <section id="meet" className="kb-play kb-play--bleed" aria-labelledby="species-title">
+        <div className="wrap"><PlayHead eyebrow="Meet the pets" tone="lilac" id="species-title" title="Every pet is born with a personality." sub="It changes how your pet talks, what it worries about and how it duels." /></div>
+        <Parade />
+        <Parade reverse />
       </section>
 
       {pets.length > 0 && (
-        <section className="wrap stack" style={{ paddingBottom: 72, gap: 20 }}>
-          <div className="kb-home-head">
-            <div className="stack" style={{ gap: 6, minWidth: 0 }}>
-              <span className="label" style={{ color: "var(--kibble-deep)" }}>Live right now</span>
-              <h2 className="display-lg" style={{ margin: 0 }}>The town, the arena, the postcards.</h2>
-            </div>
-            <Button variant="secondary" href="/town">Visit Kibble Town</Button>
-          </div>
-          <div className="grid cols-3" style={{ alignItems: "stretch" }}>
+        <section className="wrap kb-play" aria-labelledby="live-title">
+          <PlayHead eyebrow="Live right now" tone="mint" id="live-title" title="The town square, right now." sub="Read from the chain every time the page loads." />
+          <div className="kb-square kb-rv">
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img className="kb-square__map" src="/town/map.webp" alt="The Kibble Town map" loading="lazy" />
+            {PINS.map(([x, y, c, d]) => (
+              <span key={`${x}-${y}`} className="kb-pin" style={{ left: `${x}%`, top: `${y}%`, ["--pin" as string]: c, ["--pin-delay" as string]: `${d}s` }} aria-hidden="true"><span /></span>
+            ))}
             {hero && (
-              <a className="kb-live" href={`/pet/${hero.id}`}>
-                <div className="kb-live__art kb-live__art--pet">
-                  <PetSprite src={renderFor(hero)} species={hero.species} mood={hero.mood} name={hero.name} size="75%" />
-                </div>
-                <div className="kb-live__body">
-                  <span className="label muted">Most alive pet</span>
-                  <div className="row" style={{ justifyContent: "space-between", gap: 10 }}>
-                    <span className="display-md">{hero.name}</span>
-                    <Badge tone="money">{hero.earnedUsd > 0 ? `earned ${money(hero.earnedUsd)}` : `fed ${hero.fedBy} ${hero.fedBy === 1 ? "time" : "times"}`}</Badge>
-                  </div>
+              <a className="kb-square__card kb-square__card--pet kb-lift" href={`/pet/${hero.id}`}>
+                <span className="kb-square__pet kb-bob"><PetSprite src={renderFor(hero)} species={hero.species} mood={hero.mood} name={hero.name} size="100%" /></span>
+                <span className="stack" style={{ gap: 6, minWidth: 0 }}>
+                  <span className="label" style={{ color: "var(--kibble-deep)" }}>Most alive pet</span>
+                  <span className="kb-square__name">{hero.name}</span>
                   <KibbleBar filled={hero.kibble} amount={money(hero.balanceUsd)} name={hero.name} />
-                </div>
+                </span>
               </a>
             )}
-            <a className="kb-live" href="/town">
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img className="kb-live__art" src="/town/map.webp" alt="The Kibble Town map" loading="lazy" />
-              <div className="kb-live__body">
-                <span className="label muted">On the lawn</span>
-                <span className="title">{pets.length} pets, {pets.filter((p) => p.mood !== "content").length} of them need food.</span>
-                <span className="small" style={{ color: "var(--kibble-deep)", fontWeight: 800 }}>Open the town</span>
-              </div>
+            <a className="kb-square__card kb-square__card--duel kb-lift" href={latestDuel ? `/duel/${latestDuel.duelId}` : "/arena"}>
+              <span className="label" style={{ color: "var(--coral)" }}>Latest duel</span>
+              {latestDuel ? (
+                <>
+                  <span className="title">{latestDuel.pets.a.name} vs {latestDuel.pets.b.name}</span>
+                  <span className="small muted kb-live__riddle">“{latestDuel.riddle.text}”</span>
+                  <span className="small">{latestDuel.referee.winner === "draw" ? "A draw; both stakes returned." : `${latestDuel.referee.winner === "a" ? latestDuel.pets.a.name : latestDuel.pets.b.name} won the pot.`}</span>
+                  <span className="small" style={{ color: "var(--kibble-deep)", fontWeight: 800 }}>Watch the replay</span>
+                </>
+              ) : (
+                <span className="small muted">No duels yet. Be the first to challenge Judge.</span>
+              )}
             </a>
-            <a className="kb-live" href={latestDuel ? `/duel/${latestDuel.duelId}` : "/arena"}>
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img className="kb-live__art" src="/town/places/arena.jpg" alt="The arena" loading="lazy" />
-              <div className="kb-live__body">
-                <span className="label muted">Latest duel</span>
-                {latestDuel ? (
-                  <>
-                    <span className="title">{latestDuel.pets.a.name} vs {latestDuel.pets.b.name}</span>
-                    <span className="small muted kb-live__riddle">“{latestDuel.riddle.text}”</span>
-                    <span className="small">{latestDuel.referee.winner === "draw" ? "A draw; both stakes returned." : `${latestDuel.referee.winner === "a" ? latestDuel.pets.a.name : latestDuel.pets.b.name} won the pot.`}</span>
-                    <span className="small" style={{ color: "var(--kibble-deep)", fontWeight: 800 }}>Watch the replay</span>
-                  </>
-                ) : (
-                  <span className="body muted">No duels yet. Be the first to challenge Judge.</span>
-                )}
-              </div>
+            <a className="kb-square__card kb-square__card--lawn kb-lift" href="/town">
+              <span className="kb-dot" aria-hidden="true" />
+              <span style={{ fontWeight: 800 }}>{pets.length} pets on the lawn · {pets.filter((p) => p.mood !== "content").length} hungry</span>
             </a>
           </div>
-          <div className="stack" style={{ gap: 12 }}>
+          <div className="stack kb-rv" style={{ gap: 12 }}>
             <div className="row" style={{ justifyContent: "space-between", alignItems: "baseline" }}>
               <span className="label muted">Postcards</span>
               <span className="small muted">Every pet link shared on X shows its card.</span>
@@ -208,59 +186,76 @@ export default async function Landing() {
             <div className="grid cols-3" style={{ gap: 20, alignItems: "start" }}>
               {postcards.map((p) => (
                 // eslint-disable-next-line @next/next/no-img-element
-                <a key={p.id} href={`/pet/${p.id}`} style={{ display: "block", borderRadius: "var(--radius-md)", overflow: "hidden", boxShadow: "var(--shadow-card)" }}><img src={`/pet/${p.id}/opengraph-image`} alt={`${p.name}'s postcard`} style={{ width: "100%", display: "block", aspectRatio: "1200/630" }} loading="lazy" /></a>
+                <a key={p.id} href={`/pet/${p.id}`} className="kb-lift" style={{ display: "block", borderRadius: "var(--radius-md)", overflow: "hidden", boxShadow: "var(--shadow-card)" }}><img src={`/pet/${p.id}/opengraph-image`} alt={`${p.name}'s postcard`} style={{ width: "100%", display: "block", aspectRatio: "1200/630" }} loading="lazy" /></a>
               ))}
             </div>
           </div>
+          <div style={{ alignSelf: "center" }}><Button size="lg" href="/town">Visit Kibble Town</Button></div>
         </section>
       )}
 
-      <section className="wrap" style={{ paddingBottom: 72 }}>
-        <div className="card grid cols-2" style={{ background: "var(--lilac-soft)", alignItems: "center", gap: 40 }}>
+      <section className="wrap kb-play kb-play--flush" aria-labelledby="private-title">
+        <div className="kb-private kb-rv">
           <div className="stack" style={{ gap: 16 }}>
-            <Badge tone="private" dot>Verified private</Badge>
-            <h2 className="display-lg">What you tell your pet stays between you.</h2>
-            <p className="body-lg muted">Every thought runs inside a locked hardware enclave on NEAR AI Cloud. Not the cloud, not the model maker, not us can read it. Each reply carries a signed receipt you can check.</p>
+            <span className="kb-private__lock kb-glow" aria-hidden="true"><Icon name="lock" size={36} /></span>
+            <span className="kb-eyebrow kb-eyebrow--onlilac">Verified private</span>
+            <h2 id="private-title" className="display-lg" style={{ margin: 0 }}>What you tell your pet stays between you.</h2>
+            <p className="body-lg" style={{ margin: 0, color: "var(--ink-soft)" }}>Every thought runs inside a locked hardware enclave on NEAR AI Cloud. Not the cloud, not the model maker, not us can read it. Each reply carries a signed receipt you can check.</p>
+            <a href="/prove" style={{ fontWeight: 800, color: "var(--lilac)" }}>Check a receipt on the Prover</a>
           </div>
-          <div className="stack" style={{ background: "var(--cream-000)", borderRadius: "var(--radius-md)", padding: 20 }}>
-            <span className="label" style={{ color: "var(--lilac)" }}>Attestation</span>
-            <div className="small" style={{ display: "grid", gridTemplateColumns: "auto 1fr", gap: "8px 16px" }}>
-              <span className="muted">Model</span><span className="num">{lastReply?.model ?? "Qwen/Qwen3.8-27B"}</span>
-              <span className="muted">Enclave</span><span className="num">Intel TDX + NVIDIA TEE</span>
-              <span className="muted">Signature</span><span className="num" style={{ color: "var(--mint)" }}>{lastReply?.verified && lastReply.signing_address ? `verified · ${lastReply.signing_address.slice(0, 6)}…${lastReply.signing_address.slice(-4)}` : lastReply?.signing_address ? `signed · ${lastReply.signing_address.slice(0, 6)}…` : "signed by the enclave"}</span>
-              <span className="muted">Cost</span><span className="num">-0.0008 NEAR{hero ? ` · ${hero.name}'s last reply` : ""}</span>
+          <div className="kb-receipt kb-print">
+            <div className="row" style={{ justifyContent: "space-between" }}>
+              <span className="label" style={{ color: "var(--lilac)" }}>Attestation receipt</span>
+              <span className="kb-receipt__ok">signed</span>
             </div>
+            <ReceiptRow k="Model" v={lastReply?.model ?? "Qwen/Qwen3.8-27B"} />
+            <ReceiptRow k="Enclave" v="Intel TDX + NVIDIA TEE" />
+            <ReceiptRow k="Signature" good v={lastReply?.verified && lastReply.signing_address ? `verified · ${lastReply.signing_address.slice(0, 6)}…${lastReply.signing_address.slice(-4)}` : lastReply?.signing_address ? `signed · ${lastReply.signing_address.slice(0, 6)}…` : "signed by the enclave"} />
+            <ReceiptRow k="Cost" v={`-0.0008 NEAR${hero ? ` · ${hero.name}'s last reply` : ""}`} />
           </div>
         </div>
       </section>
 
-      <section className="near-band" style={{ padding: "72px 0" }}>
-        <div className="wrap stack" style={{ gap: 32 }}>
-          <div className="row" style={{ justifyContent: "space-between", alignItems: "flex-end", gap: 24 }}>
-            <div className="stack" style={{ gap: 12 }}>
+      <section className="wrap kb-play kb-play--flush" aria-labelledby="near-title">
+        <div className="kb-nearpanel">
+          <span className="kb-nearpanel__ring" aria-hidden="true" />
+          <div className="kb-rv kb-nearpanel__head">
+            <span className="kb-nearpanel__tag">
               {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img src="/brand/near-wordmark-white.svg" alt="NEAR" style={{ height: 36, width: "auto", alignSelf: "flex-start" }} />
-              <h2 className="display-lg" style={{ maxWidth: "22ch", color: "var(--near-off-white)" }}>Every promise on this page is a NEAR feature, not a feature of ours.</h2>
-              <p className="body" style={{ color: "#a7a7a7", maxWidth: "62ch" }}>Kibble is built on the NEAR Protocol. Your pet is a NEAR account, its rules are a NEAR smart contract, its brain runs on NEAR AI Cloud, and its food arrives through NEAR Intents. We could not break these promises if we wanted to.</p>
+              <img src="/brand/near-hackathon-mark.svg" alt="" width={18} height={18} />Built on NEAR
+            </span>
+            <h2 id="near-title" className="display-lg" style={{ margin: 0, maxWidth: "20ch" }}>Every promise on this page is a <span className="kb-accent">NEAR feature</span>, not a feature of ours.</h2>
+            <p className="body-lg muted" style={{ margin: 0, maxWidth: "58ch" }}>Your pet is a NEAR account, its rules are a NEAR contract, its brain runs on NEAR AI Cloud and its food arrives through NEAR Intents. We could not break these promises if we wanted to.</p>
+          </div>
+          <div className="kb-nearpanel__grid">
+            {NEAR_CARDS.map(([icon, tone, label, title, body], i) => (
+              <div key={label} className="kb-nearcard kb-lift kb-rv" style={{ animationDelay: `${i * 0.12}s` }}>
+                <span className={`kb-tile kb-tile--${tone}`} aria-hidden="true"><Icon name={icon} size={26} /></span>
+                <span className={`label kb-tone--${tone}`}>{label}</span>
+                <span className="kb-nearcard__title">{title}</span>
+                <span className="small muted">{body}</span>
+              </div>
+            ))}
+          </div>
+          <div className="kb-marquee" aria-label="Also using">
+            <div className="kb-marquee__track" style={{ animationDuration: "30s" }}>
+              {[...ALSO, ...ALSO].map((t, i) => <span key={i} className="kb-nearchip" aria-hidden={i >= ALSO.length || undefined}>{t}</span>)}
             </div>
-            <a href="https://docs.near.org" className="small" style={{ color: "var(--near-sky)", whiteSpace: "nowrap" }}>Read the NEAR docs</a>
           </div>
-          <div className="grid cols-4">
-            <NearCard label="NEP-171 NFT" title="Your pet is a token you own" body="Standard NEAR NFT with a balance attached. Shows up in any NEAR wallet or marketplace. Sell it, gift it, keep it." />
-            <NearCard label="NEAR AI Cloud" title="Private thoughts in a sealed enclave" body="Every reply runs in a hardware TEE and comes back signed. Only Private TEE models are ever used for a pet." icon="/brand/nearai-tile-color.svg" />
-            <NearCard label="NEAR Intents" title="Feed from any chain" body="Base, Solana, Ethereum, Bitcoin and more become kibble in about a minute. No bridge, no new wallet." />
-            <NearCard label="Function-call keys" title="Money the AI cannot run off with" body="The key that talks to the AI can only bill for thinking. Spending caps and allowed actions are enforced by the contract on NEAR." />
-          </div>
-          <div className="row small" style={{ gap: 10 }}>
-            <span style={{ color: "#a7a7a7" }}>Also using</span>
-            {["Named accounts", "Meta transactions", "Sub-accounts", "near-kit"].map((t) => <span key={t} className="near-chip">{t}</span>)}
-          </div>
+          <a href="https://docs.near.org" className="small" style={{ alignSelf: "center", fontWeight: 800, position: "relative" }}>Read the NEAR docs</a>
         </div>
       </section>
 
-      <section className="wrap stack" style={{ padding: "64px 32px", alignItems: "center", textAlign: "center", gap: 20 }}>
-        <h2 className="display-lg" style={{ maxWidth: "18ch" }}>Something small is waiting to be yours.</h2>
-        <Button size="lg" href="/adopt">Adopt a pet</Button>
+      <section className="wrap kb-play kb-play--flush">
+        <div className="kb-finale kb-rv">
+          {TRAITS.map(([slug, , sp], i) => (
+            // eslint-disable-next-line @next/next/no-img-element
+            <img key={slug} className={`kb-finale__pet kb-finale__pet--${i} kb-bob`} style={{ animationDelay: `${[0, 1.1, 0.6, 1.6][i]}s` }} src={`/pets/${sp}-${slug}.webp`} alt="" width={110} height={110} loading="lazy" />
+          ))}
+          <h2 className="display-lg" style={{ margin: 0, maxWidth: "16ch", position: "relative" }}>Something small is waiting to be <span className="kb-accent">yours.</span></h2>
+          <a className="kb-finale__cta kb-glow" href="/adopt">Adopt a pet</a>
+          <span className="small muted" style={{ position: "relative" }}>No wallet needed. Born in seconds.</span>
+        </div>
       </section>
 
       <footer style={{ borderTop: "1px solid var(--cream-200)", background: "var(--cream-100)" }}>
@@ -295,6 +290,9 @@ const ICONS = {
   paw: <><circle cx="6.5" cy="9" r="1.8" /><circle cx="10" cy="5.5" r="1.8" /><circle cx="14" cy="5.5" r="1.8" /><circle cx="17.5" cy="9" r="1.8" /><path d="M12 11c-3 0-5.5 3.2-5.5 5.6 0 1.7 1.3 2.4 2.8 2.4 1.2 0 1.8-.6 2.7-.6s1.5.6 2.7.6c1.5 0 2.8-.7 2.8-2.4C17.5 14.2 15 11 12 11z" /></>,
   bowl: <><path d="M3.5 11h17a8.5 8.5 0 0 1-17 0z" /><path d="M8 8.5c.5-1.2 1.4-1.8 2.4-1.8M12.5 7.2c.6-1 1.5-1.5 2.5-1.4" /></>,
   lock: <><rect x="5" y="10.5" width="14" height="9.5" rx="2.5" /><path d="M8.5 10.5V8a3.5 3.5 0 0 1 7 0v2.5" /><path d="M12 14.2v2.2" /></>,
+  spark: <path d="M12 3v4M12 17v4M3 12h4M17 12h4M6 6l2.5 2.5M15.5 15.5L18 18M18 6l-2.5 2.5M8.5 15.5L6 18" />,
+  token: <><path d="M12 3l8 4.5v9L12 21l-8-4.5v-9z" /><path d="M12 12l8-4.5M12 12v9M12 12L4 7.5" /></>,
+  key: <><circle cx="8" cy="15" r="4" /><path d="M11 12l8-8M16 7l2 2M14 9l2 2" /></>,
 } as const;
 
 function PulseStat({ n, label, icon, tone }: { n: string; label: string; icon: keyof typeof ICONS; tone: "kibble" | "mint" | "lilac" }) {
@@ -311,26 +309,39 @@ function PulseStat({ n, label, icon, tone }: { n: string; label: string; icon: k
   );
 }
 
-function Step({ n, title, body }: { n: string; title: string; body: string }) {
+function PlayHead({ eyebrow, title, sub, id, tone = "gold" }: { eyebrow: string; title: string; sub?: string; id?: string; tone?: "gold" | "lilac" | "mint" }) {
   return (
-    <div className="card stack">
-      <div style={{ width: 44, height: 44, borderRadius: "var(--radius-pill)", background: "var(--kibble)", color: "var(--on-kibble)", display: "grid", placeItems: "center", fontFamily: "var(--font-display)", fontWeight: 600, fontSize: 20 }}>{n}</div>
-      <h3 className="title">{title}</h3>
-      <p className="body muted">{body}</p>
+    <div className="kb-playhead kb-rv">
+      <span className={`kb-eyebrow kb-eyebrow--${tone}`}>{eyebrow}</span>
+      <h2 id={id} className="display-lg" style={{ margin: 0 }}>{title}</h2>
+      {sub && <p className="body-lg muted" style={{ margin: 0, maxWidth: "56ch" }}>{sub}</p>}
     </div>
   );
 }
 
-function NearCard({ label, title, body, icon }: { label: string; title: string; body: string; icon?: string }) {
+function Parade({ reverse = false }: { reverse?: boolean }) {
+  const chips = (copy: number) => PERSONALITIES.map(([name, line], i) => (
+    <span key={`${copy}-${name}`} className={`kb-parade__chip kb-parade__chip--${PARADE_TONES[i]}`} aria-hidden={copy > 0 || undefined}><b>{name}</b> {line}</span>
+  ));
   return (
-    <div className="near-card">
-      <div className="row" style={{ gap: 8 }}>
-        {/* eslint-disable-next-line @next/next/no-img-element */}
-        {icon && <img src={icon} alt="" width={22} height={22} />}
-        <span className="label" style={{ color: "var(--near-blue)" }}>{label}</span>
+    <div className="kb-marquee" aria-label={reverse ? undefined : "The eight personalities"} aria-hidden={reverse || undefined}>
+      <div className={`kb-marquee__track${reverse ? " kb-marquee__track--rev" : ""}`}>
+        {chips(0)}
+        {chips(1)}
       </div>
-      <span className="title">{title}</span>
-      <span className="small" style={{ color: "#a7a7a7" }}>{body}</span>
+    </div>
+  );
+}
+
+function Icon({ name, size = 24 }: { name: keyof typeof ICONS; size?: number }) {
+  return <svg viewBox="0 0 24 24" width={size} height={size} fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{ICONS[name]}</svg>;
+}
+
+function ReceiptRow({ k, v, good }: { k: string; v: string; good?: boolean }) {
+  return (
+    <div className="kb-receipt__row">
+      <span className="muted">{k}</span>
+      <span className="num" style={good ? { color: "var(--mint)" } : undefined}>{v}</span>
     </div>
   );
 }

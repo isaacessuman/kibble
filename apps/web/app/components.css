@@ -419,3 +419,129 @@
 .kb-home-hero__badge{gap:8px;padding:7px 14px 7px 10px;background:rgba(251,247,239,.85);color:#9c3f00;border:1px solid #ecd2b4;box-shadow:0 2px 10px rgba(31,26,46,.05);font-size:13px;font-weight:800;letter-spacing:.02em}
 .kb-home-hero__badge:hover{background:#fbf7ef;border-color:#e2620a}
 @media (max-width:640px){.kb-home-hero__title{font-size:50px;line-height:.95}}
+
+/* ===================== landing, below the film: the Playground ===================== */
+@keyframes kb-bob{0%,100%{transform:translateY(0)}50%{transform:translateY(-10px)}}
+@keyframes kb-rise{from{opacity:0;transform:translateY(32px)}to{opacity:1;transform:none}}
+@keyframes kb-marq{to{transform:translateX(-50%)}}
+@keyframes kb-marq-rev{from{transform:translateX(-50%)}to{transform:translateX(0)}}
+@keyframes kb-dash{to{stroke-dashoffset:-48}}
+@keyframes kb-ping{0%{transform:scale(.6);opacity:.9}100%{transform:scale(2.6);opacity:0}}
+@keyframes kb-spin{to{transform:rotate(360deg)}}
+@keyframes kb-print{from{clip-path:inset(0 0 100% 0)}to{clip-path:inset(0 0 0 0)}}
+@keyframes kb-glow{0%,100%{box-shadow:0 0 0 0 rgba(255,122,26,.35)}50%{box-shadow:0 0 0 14px rgba(255,122,26,0)}}
+
+/* sections rise in as they scroll into view (where the browser can tie animation to scrolling) */
+.kb-rv{animation:kb-rise .9s cubic-bezier(.2,.7,.2,1) both}
+@supports (animation-timeline: view()){.kb-rv{animation-timeline:view();animation-range:entry 0% cover 28%}}
+.kb-bob{animation:kb-bob 4.2s ease-in-out infinite}
+.kb-lift{transition:translate .25s ease,box-shadow .25s ease}
+.kb-lift:hover{translate:0 -6px;box-shadow:0 26px 50px rgba(31,26,46,.16)}
+.kb-glow{animation:kb-glow 2.4s ease-in-out infinite}
+.kb-print{animation:kb-print 1.4s steps(14) both}
+@supports (animation-timeline: view()){.kb-print{animation-timeline:view();animation-range:entry 10% cover 40%}}
+.kb-accent{color:#e2620a}
+
+.kb-play{display:flex;flex-direction:column;gap:32px;padding-top:72px;padding-bottom:72px}
+.kb-play--flush{padding-top:0}
+.kb-play--bleed{gap:18px;padding-top:24px}
+.kb-playhead{display:flex;flex-direction:column;align-items:center;text-align:center;gap:12px}
+.kb-eyebrow{align-self:center;display:inline-flex;padding:6px 14px;border-radius:999px;font-size:12px;font-weight:800;letter-spacing:.09em;text-transform:uppercase}
+.kb-eyebrow--gold{background:var(--gold-soft);color:var(--kibble-deep)}
+.kb-eyebrow--lilac{background:var(--lilac-soft);color:var(--lilac)}
+.kb-eyebrow--mint{background:var(--mint-soft);color:var(--mint)}
+.kb-eyebrow--onlilac{align-self:flex-start;background:var(--cream-000);color:var(--lilac)}
+
+/* how it works: a winding trail of three bobbing discs */
+.kb-trail{position:relative;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:24px}
+.kb-trail__path{position:absolute;left:8%;top:70px;width:84%;height:120px;pointer-events:none}
+.kb-trail__path path{fill:none;stroke:var(--kibble);stroke-width:4;stroke-dasharray:10 14;stroke-linecap:round;animation:kb-dash 2.4s linear infinite}
+.kb-trail__step{position:relative;display:flex;flex-direction:column;align-items:center;text-align:center;gap:14px;min-width:0}
+.kb-trail__disc{position:relative;width:200px;height:200px;max-width:100%;border-radius:999px;display:grid;place-items:center;box-shadow:0 0 0 10px var(--cream-000),0 20px 40px rgba(31,26,46,.12)}
+.kb-trail__disc img{width:75%;height:75%;border-radius:999px;object-fit:cover}
+.kb-trail__n{position:absolute;right:4px;top:4px;width:48px;height:48px;border-radius:999px;background:var(--kibble);color:var(--on-kibble);display:grid;place-items:center;font-family:var(--font-display);font-weight:600;font-size:22px}
+.kb-trail__title{margin:0;font-family:var(--font-display);font-weight:600;font-size:24px;line-height:1.15}
+.kb-trail__body{margin:0;font-size:15px;line-height:1.55;color:var(--ink-soft);max-width:34ch}
+
+/* meet the pets: two parades of personalities sliding opposite ways */
+.kb-marquee{overflow:hidden;width:100%;-webkit-mask-image:linear-gradient(90deg,transparent,#000 8%,#000 92%,transparent);mask-image:linear-gradient(90deg,transparent,#000 8%,#000 92%,transparent)}
+.kb-marquee__track{display:flex;width:max-content;gap:12px;animation:kb-marq 38s linear infinite}
+.kb-marquee__track--rev{animation-name:kb-marq-rev;animation-duration:44s}
+.kb-marquee:hover .kb-marquee__track{animation-play-state:paused}
+.kb-parade__chip{flex:none;display:inline-flex;gap:8px;align-items:baseline;padding:12px 18px;border-radius:999px;font-size:14px;color:var(--ink)}
+.kb-parade__chip b{font-family:var(--font-display);font-weight:600;font-size:19px}
+.kb-parade__chip--gold{background:var(--gold-soft)}.kb-parade__chip--gold b{color:var(--kibble-deep)}
+.kb-parade__chip--lilac{background:var(--lilac-soft)}.kb-parade__chip--lilac b{color:var(--lilac)}
+.kb-parade__chip--coral{background:var(--coral-soft)}.kb-parade__chip--coral b{color:var(--coral)}
+.kb-parade__chip--sky{background:var(--sky-soft)}.kb-parade__chip--sky b{color:var(--sky)}
+.kb-parade__chip--mint{background:var(--mint-soft)}.kb-parade__chip--mint b{color:var(--mint)}
+
+/* live: the town square with pulsing pins and floating cards */
+.kb-square{position:relative;border-radius:36px;overflow:hidden;box-shadow:0 24px 60px rgba(31,26,46,.14);background:var(--cream-100)}
+.kb-square__map{display:block;width:100%;aspect-ratio:16/8;object-fit:cover}
+.kb-pin{position:absolute;width:18px;height:18px}
+.kb-pin::before{content:"";position:absolute;inset:0;border-radius:999px;background:var(--pin);animation:kb-ping 1.8s ease-out infinite;animation-delay:var(--pin-delay,0s)}
+.kb-pin>span{position:absolute;inset:3px;border-radius:999px;background:var(--pin);border:2px solid #fbf7ef}
+.kb-square__card{position:absolute;display:flex;background:var(--cream-000);border:1px solid var(--cream-200);border-radius:22px;box-shadow:0 2px 4px rgba(31,26,46,.05),0 18px 40px rgba(31,26,46,.12);color:inherit;text-decoration:none;min-width:0}
+.kb-square__card--pet{left:3%;bottom:6%;width:min(340px,40%);padding:16px;gap:14px;align-items:center}
+.kb-square__card--duel{right:3%;top:7%;width:min(300px,38%);padding:16px;flex-direction:column;gap:6px}
+.kb-square__card--lawn{right:3%;bottom:6%;padding:12px 18px;gap:10px;align-items:center}
+.kb-square__pet{flex:none;width:84px;height:84px;border-radius:18px;overflow:hidden}
+.kb-square__pet .kb-sprite__img,.kb-square__pet .kb-sprite>.kb-sprite__vid{border-radius:0}
+.kb-square__name{font-family:var(--font-display);font-weight:600;font-size:24px;line-height:1}
+.kb-dot{position:relative;flex:none;width:12px;height:12px;border-radius:999px;background:var(--mint-fill)}
+.kb-dot::before{content:"";position:absolute;inset:0;border-radius:999px;background:var(--mint-fill);animation:kb-ping 1.8s ease-out infinite}
+
+/* privacy: a lilac panel with a glowing lock and a receipt that prints itself */
+.kb-private{display:grid;grid-template-columns:minmax(0,1fr);gap:40px;align-items:center;background:var(--lilac-soft);border-radius:40px;padding:clamp(24px,4vw,56px)}
+.kb-private__lock{width:72px;height:72px;border-radius:22px;background:var(--cream-000);color:var(--lilac);display:grid;place-items:center}
+.kb-receipt{display:flex;flex-direction:column;gap:12px;padding:26px;background:var(--cream-000);border:1px solid var(--cream-200);border-radius:28px;box-shadow:0 18px 40px rgba(31,26,46,.10);rotate:1.5deg}
+.kb-receipt__ok{padding:4px 10px;border-radius:999px;background:var(--mint-soft);color:var(--mint);font-size:12px;font-weight:800}
+.kb-receipt__row{display:flex;justify-content:space-between;gap:16px;padding-top:10px;border-top:1px dashed var(--cream-200);font-size:14px}
+.kb-receipt__row .num{text-align:right;overflow-wrap:anywhere}
+
+/* NEAR, in Kibble colours: a butter panel, a slowly turning dashed ring, tinted cards, a chip ticker */
+.kb-nearpanel{position:relative;overflow:hidden;display:flex;flex-direction:column;gap:28px;background:var(--gold-soft);border-radius:40px;padding:clamp(24px,4vw,56px)}
+.kb-nearpanel__ring{position:absolute;right:-60px;top:-60px;width:240px;height:240px;border-radius:999px;border:18px dashed rgba(255,122,26,.18);animation:kb-spin 40s linear infinite;pointer-events:none}
+.kb-nearpanel__head{position:relative;display:flex;flex-direction:column;align-items:center;text-align:center;gap:14px}
+.kb-nearpanel__tag{display:inline-flex;align-items:center;gap:10px;padding:8px 16px;border-radius:999px;background:var(--cream-000);border:1px solid #ecd2b4;color:var(--kibble-deep);font-weight:800;font-size:13px}
+.kb-nearpanel__grid{position:relative;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:16px}
+.kb-nearcard{display:flex;flex-direction:column;gap:10px;padding:24px;background:var(--cream-000);border:1px solid var(--cream-200);border-radius:24px;min-width:0}
+.kb-nearcard__title{font-family:var(--font-display);font-weight:600;font-size:21px;line-height:1.15}
+.kb-tile{width:52px;height:52px;border-radius:16px;display:grid;place-items:center}
+.kb-tile--gold{background:var(--gold-soft);color:var(--kibble-deep)}.kb-tone--gold{color:var(--kibble-deep)}
+.kb-tile--lilac{background:var(--lilac-soft);color:var(--lilac)}.kb-tone--lilac{color:var(--lilac)}
+.kb-tile--mint{background:var(--mint-soft);color:var(--mint)}.kb-tone--mint{color:var(--mint)}
+.kb-tile--sky{background:var(--sky-soft);color:var(--sky)}.kb-tone--sky{color:var(--sky)}
+.kb-nearchip{flex:none;padding:8px 14px;border-radius:999px;background:var(--cream-000);border:1px solid var(--cream-200);font-weight:800;font-size:14px}
+
+/* the finale: four trait pets bob around a glowing adopt button */
+.kb-finale{position:relative;overflow:hidden;display:flex;flex-direction:column;align-items:center;text-align:center;gap:20px;padding:64px 24px;background:#f6e5d0;color:#1f1a2e;border-radius:40px}
+.kb-finale .muted{color:#5b5470}
+.kb-finale__pet{position:absolute;width:110px;height:110px;border-radius:28px;object-fit:cover;box-shadow:0 14px 30px rgba(31,26,46,.14)}
+.kb-finale__pet--0{left:6%;top:18%}.kb-finale__pet--1{left:14%;bottom:12%}.kb-finale__pet--2{right:7%;top:16%}.kb-finale__pet--3{right:15%;bottom:10%}
+.kb-finale__cta{position:relative;display:inline-flex;align-items:center;min-height:44px;padding:18px 34px;border-radius:18px;background:var(--kibble);color:var(--on-kibble);font-weight:800;font-size:18px;text-decoration:none}
+.kb-finale__cta:hover{background:#ff8a3a}
+
+@media (min-width:900px){.kb-private{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}}
+@media (max-width:900px){
+  .kb-trail{grid-template-columns:1fr;gap:36px}
+  .kb-trail__path{display:none}
+  .kb-nearpanel__grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .kb-square{display:flex;flex-direction:column;gap:12px;overflow:visible;box-shadow:none;background:transparent;border-radius:0}
+  .kb-square__map{border-radius:24px;aspect-ratio:16/10}
+  .kb-pin{display:none}
+  .kb-square__card{position:static;width:auto}
+  .kb-finale__pet{width:64px;height:64px;border-radius:18px}
+  .kb-finale__pet--0{left:4%;top:6%}.kb-finale__pet--1{left:4%;bottom:6%}.kb-finale__pet--2{right:4%;top:6%}.kb-finale__pet--3{right:4%;bottom:6%}
+}
+@media (max-width:560px){
+  .kb-nearpanel__grid{grid-template-columns:1fr}
+  .kb-play{padding-top:56px;padding-bottom:56px}
+  .kb-play--flush{padding-top:0}
+  .kb-trail__disc{width:168px;height:168px}
+}
+@media (prefers-reduced-motion:reduce){
+  .kb-rv,.kb-bob,.kb-glow,.kb-print,.kb-marquee__track,.kb-trail__path path,.kb-pin::before,.kb-dot::before,.kb-nearpanel__ring{animation:none!important}
+  .kb-lift{transition:none}.kb-lift:hover{translate:none}
+}
