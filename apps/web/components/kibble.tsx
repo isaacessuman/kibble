@@ -512,9 +512,50 @@ function HeroArt({ art, artAlt }: { art: string; artAlt: string }) {
   );
 }
 
-/* A page hero: eyebrow, title, lede and actions on the left, a framed illustration on the
-   right that floats a little. Every utility page opens with one, so the whole site reads as
-   one place. `art` is a picture from the town or a pet render; `tone` tints the frame. */
+/* A page hero in the Sky style of the landing page: a centred eyebrow pill, a big title whose
+   last phrase turns Kibble orange, the lede and actions, then the page's place in Kibble Town
+   rising out of a warm sky. A pet render (`art` under /pets/) bobs on a disc in front of the
+   place; `aside` floats as a card over the place's foot. The hero keeps its light sky in dark mode,
+   like the landing hero, so its colours are its own. */
+const TONE_PLACE: Record<string, string> = { kibble: "diner", mint: "lawn", lilac: "workshop", gold: "market", coral: "arena", sky: "shelter" };
+function withAccent(title: ReactNode): ReactNode {
+  if (typeof title !== "string") return title;
+  const comma = title.lastIndexOf(", ");
+  let cut = comma > 0 ? comma + 2 : -1;
+  if (cut < 0) {
+    const words = title.split(" ");
+    if (words.length < 3) return title;
+    const n = words.length >= 6 ? 3 : 2;
+    cut = words.slice(0, words.length - n).join(" ").length + 1;
+  }
+  return <>{title.slice(0, cut)}<span className="kb-sky__accent">{title.slice(cut)}</span></>;
+}
+function SkyBand({ art, artAlt, tone, compact }: { art?: string; artAlt: string; tone: string; compact?: boolean }) {
+  const pet = art?.startsWith("/pets/") ? art : undefined;
+  const place = art && !pet ? art : `/town/places/${TONE_PLACE[tone] ?? "lawn"}.jpg`;
+  const [ok, setOk] = useState(false);
+  const [live, setLive] = useState(false);
+  useEffect(() => setOk(motionWelcome()), []);
+  const clip = ok ? placeClipFor(place) : null;
+  return (
+    <div className={cx("kb-sky__band", compact && "kb-sky__band--compact")}>
+      {/* eslint-disable-next-line @next/next/no-img-element */}
+      <img className="kb-sky__map" src="/town/map.webp" alt="" />
+      {pet ? (
+        <span className="kb-sky__disc kb-bob">
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img src={pet} alt={artAlt} />
+        </span>
+      ) : (
+        <span className={cx("kb-sky__tile kb-bob", live && "kb-sky__tile--live")}>
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img src={place} alt={artAlt} />
+          {clip && <video src={clip} muted loop autoPlay playsInline preload="metadata" aria-hidden="true" onPlaying={() => setLive(true)} />}
+        </span>
+      )}
+    </div>
+  );
+}
 export function PageHero({
   eyebrow,
   title,
@@ -533,23 +574,20 @@ export function PageHero({
   artAlt?: string;
   tone?: "kibble" | "mint" | "lilac" | "gold" | "coral" | "sky";
   children?: ReactNode;
-  /** replaces the illustration with your own panel */
+  /** a panel that floats as a card over the foot of the place */
   aside?: ReactNode;
   compact?: boolean;
 }) {
   return (
-    <section className={`wrap kb-hero kb-hero--${tone} ${compact ? "kb-hero--compact" : ""} ${!art && !aside ? "kb-hero--text" : ""}`}>
-      <div className="kb-hero__text">
-        <span className="label kb-hero__eyebrow">{eyebrow}</span>
-        <h1 className="display-xl kb-hero__title">{title}</h1>
-        {lede && <p className="body-lg muted kb-hero__lede">{lede}</p>}
-        {children && <div className="row kb-hero__actions">{children}</div>}
+    <section className={cx("kb-sky", `kb-sky--${tone}`, compact && "kb-sky--compact", Boolean(aside) && "kb-sky--aside")}>
+      <div className="wrap kb-sky__copy">
+        <span className={`kb-sky__eyebrow kb-sky__eyebrow--${tone}`}>{eyebrow}</span>
+        <h1 className="kb-sky__title">{withAccent(title)}</h1>
+        {lede && <p className="kb-sky__lede">{lede}</p>}
+        {children && <div className="kb-sky__actions">{children}</div>}
       </div>
-      {aside ? (
-        <div className="kb-hero__aside">{aside}</div>
-      ) : art ? (
-        <HeroArt art={art} artAlt={artAlt} />
-      ) : null}
+      <SkyBand art={art} artAlt={artAlt} tone={tone} compact={compact} />
+      {aside && <div className="wrap kb-sky__aside"><div className="kb-sky__card">{aside}</div></div>}
     </section>
   );
 }

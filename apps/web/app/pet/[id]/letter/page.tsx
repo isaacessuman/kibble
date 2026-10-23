@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
-import { Badge, Button, Nav } from "@/components/kibble";
+import { Badge, Button, Nav, PageHero } from "@/components/kibble";
 import { livePet } from "@/lib/live";
 import { renderFor } from "@/lib/pets";
 import { validPetId } from "@/lib/ratelimit";
@@ -32,16 +32,8 @@ export default async function LetterPage({ params }: { params: Promise<{ id: str
   return (
     <>
       <Nav />
+      <PageHero compact eyebrow="The daily letter" tone="sky" art={renderFor(pet)} artAlt={pet.name} title={`${pet.name} writes every morning.`} lede="What happened, how it feels, one small ask. Written from its diary inside the enclave after the town's daily round, and not charged to the pet: letters are a gift." />
       <main className="lt">
-        <section className="lt-head">
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img src={renderFor(pet)} alt="" width={96} height={96} className="lt-head__img" />
-          <div className="stack" style={{ gap: 6, minWidth: 0 }}>
-            <span className="label" style={{ color: "var(--kibble-deep)" }}>The daily letter</span>
-            <h1 className="display-lg" style={{ margin: 0 }}>{pet.name} writes every morning.</h1>
-            <span className="body muted">What happened, how it feels, one small ask. Written from its diary inside the enclave after the town&apos;s daily round, and not charged to the pet: letters are a gift.</span>
-          </div>
-        </section>
 
         <section className="lt-letter">
           <span className="label muted">{date(day)}</span>

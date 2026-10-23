@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent } from "react";
 import { useRouter } from "next/navigation";
 import { memo } from "react";
-import { Badge, Button, KibbleBar, PetSprite, chirp } from "@/components/kibble";
+import { Badge, Button, KibbleBar, PageHero, PetSprite, chirp } from "@/components/kibble";
 const Sprite = memo(PetSprite);
 import { money, renderFor, type Pet, isGhost } from "@/lib/pets";
 import { loadSession } from "@/lib/session";
@@ -536,21 +536,15 @@ export function TownClient({ pets: cast, total: census }: { pets: Pet[]; total: 
 
   return (
     <>
-      <section className="wrap row" style={{ justifyContent: "space-between", alignItems: "end", gap: 24, paddingTop: 40, paddingBottom: 20 }}>
-        <div className="stack" style={{ gap: 8 }}>
-          <span className="label" style={{ color: "var(--kibble-deep)" }}>Kibble Town</span>
-          <h1 className="display-lg">A town with places to go.</h1>
-          <p className="body muted" style={{ maxWidth: "58ch" }}>Every pet lives here. Yours walk where you send them: use the arrow keys, or click where they should go. Arrive somewhere and the town shows you what you can do there. Everyone else wanders by mood.</p>
-        </div>
-        <div className="row" style={{ gap: 12 }}>
+      <PageHero compact eyebrow="Kibble Town" tone="mint" art="/town/places/lawn.jpg" artAlt="The lawn" title="A town with places to go." lede="Every pet lives here. Yours walk where you send them: use the arrow keys, or click where they should go. Arrive somewhere and the town shows you what you can do there. Everyone else wanders by mood.">
           <div className="card row" style={{ gap: 24, padding: "14px 20px" }}>
             <div className="stack" style={{ gap: 0 }}><span className="num-lg">{Math.max(census, pets.length)}</span><span className="label muted">Alive</span></div>
             <div className="stack" style={{ gap: 0 }}><span className="num-lg" style={{ color: "var(--mint)" }}>{money(total)}</span><span className="label muted">Kibble in bellies</span></div>
             <div className="stack" style={{ gap: 0 }}><span className="num-lg" style={{ color: hungry ? "var(--coral)" : undefined }}>{hungry}</span><span className="label muted">Need food</span></div>
           </div>
           <Button href="/adopt">Adopt a pet</Button>
-        </div>
-      </section>
+      </PageHero>
+      <div style={{ height: 24 }} />
 
       <section className={`wrap wrap--wide kb-town ${big ? "kb-town--big" : ""}`} style={{ paddingBottom: 72 }}>
         <div className={`kb-town__frame ${sky.night > 0.5 ? "kb-town--night" : ""}`} ref={frameRef} style={{ "--kb-night": sky.night, "--kb-dusk": sky.dusk } as CSSProperties}>

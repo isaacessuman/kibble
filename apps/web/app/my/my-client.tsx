@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Badge, Button, KibbleBar, PetSprite, Strip } from "@/components/kibble";
+import { Badge, Button, KibbleBar, PageHero, PetSprite, Strip } from "@/components/kibble";
 import { money, renderFor, type Pet } from "@/lib/pets";
 import { loadSession, type GuestSession } from "@/lib/session";
 import { useWallet } from "@/lib/wallet";
@@ -43,21 +43,15 @@ export function MyPets() {
 
   return (
     <>
-      <section className="wrap row" style={{ justifyContent: "space-between", alignItems: "end", paddingTop: 40, paddingBottom: 24 }}>
-        <div className="stack" style={{ gap: 8 }}>
-          <span className="label" style={{ color: "var(--kibble-deep)" }}>My pets</span>
-          <h1 className="display-lg">{total ? `${total} ${total === 1 ? "pet" : "pets"} in your care` : "Your pets"}</h1>
-          <p className="body muted" style={{ maxWidth: "56ch" }}>Pets owned by your NEAR wallet, and the guest pet that lives in this browser. Each one keeps its own money, memory and record.</p>
-        </div>
-        <div className="row" style={{ gap: 8 }}>
+      <PageHero compact eyebrow="My pets" tone="mint" art="/town/places/lawn.jpg" title={total ? `${total} ${total === 1 ? "pet" : "pets"} in your care` : "Your pets, all in one place."} lede="Pets owned by your NEAR wallet, and the guest pet that lives in this browser. Each one keeps its own money, memory and record.">
           {wallet.account ? (
             <Button variant="ghost" onClick={() => wallet.disconnect()}>Disconnect {wallet.account}</Button>
           ) : (
             <Button variant="secondary" onClick={() => wallet.connect().catch((e: unknown) => setError(e instanceof Error ? e.message : "Could not connect"))}>Connect a wallet</Button>
           )}
           <Button href="/adopt">Adopt a pet</Button>
-        </div>
-      </section>
+      </PageHero>
+      <div style={{ height: 24 }} />
 
       {error && <section className="wrap" style={{ paddingBottom: 16 }}><Strip tone="warn">{error}</Strip></section>}
 

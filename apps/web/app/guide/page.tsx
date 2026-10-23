@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { Badge, Button, Nav, PetSprite } from "@/components/kibble";
+import { Badge, Button, Nav, PageHero, PetSprite } from "@/components/kibble";
 import { livePets } from "@/lib/live";
 import { refreshNearPrice } from "@/lib/near";
 import { money, renderFor } from "@/lib/pets";
@@ -71,30 +71,17 @@ export default async function Guide() {
     <>
       <Nav active="How it works" />
 
-      <section className="wrap gd-hero">
-        <div className="stack" style={{ gap: 14 }}>
-          <span className="label" style={{ color: "var(--kibble-deep)" }}>How it works</span>
-          <h1 className="display-xl" style={{ maxWidth: "12ch" }}>A pet that pays its own bills.</h1>
-          <p className="body muted" style={{ maxWidth: "56ch" }}>A Kibble pet is an NFT on NEAR with a bowl of real money inside the contract. It thinks with private AI it pays for itself, gets hungry, earns its dinner, and can be fed from any chain. Here is one day with one, and everything underneath it.</p>
-          <div className="row" style={{ gap: 10, flexWrap: "wrap" }}>
-            <Button href="/adopt">Adopt a pet</Button>
-            <Button href="#who" variant="secondary">Species and traits</Button>
-            <Button href="#levels" variant="secondary">Levels</Button>
-            <Button href="#rules" variant="secondary">The rules</Button>
-          </div>
-          <div className="row gd-stats">
-            <Stat n={String(alive)} label="pets alive" />
-            <Stat n={money(bellies)} label="kibble in bellies" tone="mint" />
-            <Stat n={cents3(thoughtUsd)} label="per thought, paid by the pet" tone="coral" />
-          </div>
-        </div>
-        <div className="gd-hero__device">
-          {star && (
-            <>
-              <PetSprite src={renderFor(star)} species={star.species} mood={star.mood} name={star.name} level={star.level} size="min(360px, 70vw)" />
-              <div className="gd-hero__tag"><span className="display-md">{star.name}</span><span className="label muted">Level {star.level} · {money(star.balanceUsd)} in its bowl</span></div>
-            </>
-          )}
+      <PageHero eyebrow="How it works" tone="kibble" art={star ? renderFor(star) : "/town/places/diner.jpg"} artAlt={star ? star.name : "The diner"} title="A pet that pays its own bills." lede="A Kibble pet is an NFT on NEAR with a bowl of real money inside the contract. It thinks with private AI it pays for itself, gets hungry, earns its dinner, and can be fed from any chain. Here is one day with one, and everything underneath it.">
+        <Button href="/adopt">Adopt a pet</Button>
+        <Button href="#who" variant="secondary">Species and traits</Button>
+        <Button href="#levels" variant="secondary">Levels</Button>
+        <Button href="#rules" variant="secondary">The rules</Button>
+      </PageHero>
+      <section className="wrap" style={{ paddingTop: 28 }}>
+        <div className="row gd-stats" style={{ justifyContent: "center" }}>
+          <Stat n={String(alive)} label="pets alive" />
+          <Stat n={money(bellies)} label="kibble in bellies" tone="mint" />
+          <Stat n={cents3(thoughtUsd)} label="per thought, paid by the pet" tone="coral" />
         </div>
       </section>
 

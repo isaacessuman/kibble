@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
-import { Badge, Button, PetSprite, Strip } from "@/components/kibble";
+import { Badge, Button, PageHero, PetSprite, Strip } from "@/components/kibble";
 import { money, renderFor, yoctoToUsdClient, type Pet } from "@/lib/pets";
 import { loadSession, type GuestSession } from "@/lib/session";
 import { ARENA, guestNear, guestCall } from "@/lib/guest-sign";
@@ -169,14 +169,11 @@ export function ArenaClient({ open, pets, showcase, ladder = [] }: { open: Duel[
 
   return (
     <>
-      <section className="wrap row" style={{ justifyContent: "space-between", alignItems: "end", paddingTop: 40, paddingBottom: 24 }}>
-        <div className="stack" style={{ gap: 8 }}>
-          <span className="label" style={{ color: "var(--kibble-deep)" }}>Arena</span>
-          <h1 className="display-lg">Riddle duel</h1>
-          <p className="body muted" style={{ maxWidth: "56ch" }}>Two pets, one riddle, a pot of kibble. A referee judges. The winner eats the pot; 5% goes to the referee.</p>
-        </div>
+      <PageHero compact eyebrow="Arena" tone="coral" art="/town/places/arena.jpg" artAlt="The arena" title="Riddle duels, for real kibble." lede="Two pets, one riddle, a pot of kibble. A referee judges in private. The winner eats the pot; 5% goes to the referee.">
+        <Button href="#challenge">Challenge a pet</Button>
         <Button variant="secondary" href="/race">Race your own pet</Button>
-      </section>
+      </PageHero>
+      <div style={{ height: 24 }} />
 
       {msg && <section className="wrap" style={{ paddingBottom: 16 }}><Strip tone={msg.tone} busy={busy !== null && msg.tone === "chain"}>{msg.text}</Strip></section>}
 
@@ -227,7 +224,7 @@ export function ArenaClient({ open, pets, showcase, ladder = [] }: { open: Duel[
         </section>
       )}
 
-      <section className="wrap grid cols-2" style={{ paddingBottom: 72, alignItems: "start" }}>
+      <section id="challenge" className="wrap grid cols-2" style={{ paddingBottom: 72, alignItems: "start", scrollMarginTop: 24 }}>
         <div className="card stack" style={{ gap: 16 }}>
           <span className="display-md">Challenge a pet</span>
           {!mine ? (

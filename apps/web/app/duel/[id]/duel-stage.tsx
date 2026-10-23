@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Badge, Button, PetSprite, Strip } from "@/components/kibble";
+import { Badge, Button, PageHero, PetSprite, Strip } from "@/components/kibble";
 import { renderFor } from "@/lib/pets";
 import type { Duel, DuelTranscript } from "@/lib/arena";
 
@@ -59,13 +59,14 @@ export function DuelStage({ duel: initialDuel, transcript: initialTranscript, na
 
   if (!t) {
     return (
-      <section className="wrap stack" style={{ paddingTop: 40, paddingBottom: 72, gap: 12 }}>
-        <span className="label" style={{ color: "var(--kibble-deep)" }}>Arena · Duel #{duel.id}</span>
-        <h1 className="display-lg">{names?.a ?? duel.pet_a} vs {names?.b ?? duel.pet_b}</h1>
+      <>
+      <PageHero compact eyebrow={`Arena · Duel #${duel.id}`} tone="coral" art="/town/places/arena.jpg" artAlt="The arena" title={`${names?.a ?? duel.pet_a} vs ${names?.b ?? duel.pet_b}`} />
+      <section className="wrap stack" style={{ paddingTop: 28, paddingBottom: 72, gap: 12 }}>
         <p className="body muted">{duel.status === "locking" || duel.status === "accepting" ? "Locking the stakes on NEAR. This page updates by itself." : duel.status === "open" ? `Waiting for ${names?.b ?? duel.pet_b} to accept. This page updates by itself.` : duel.status === "accepted" ? "Both pets are thinking inside their enclaves and the referee is reading. The show starts the moment it settles." : `This duel is ${duel.status}.`}</p>
         {duel.status !== "cancelled" && <Strip tone="chain" busy>Live · watching duel #{duel.id} on NEAR</Strip>}
         <div className="row"><Button href="/arena">Back to the arena</Button></div>
       </section>
+      </>
     );
   }
 
@@ -76,18 +77,12 @@ export function DuelStage({ duel: initialDuel, transcript: initialTranscript, na
 
   return (
     <>
-      <section className="wrap row" style={{ justifyContent: "space-between", alignItems: "end", gap: 24, paddingTop: 40, paddingBottom: 20 }}>
-        <div className="stack" style={{ gap: 6 }}>
-          <span className="label" style={{ color: "var(--kibble-deep)" }}>Arena · Duel #{t.duelId}</span>
-          <h1 className="display-lg">{t.pets.a.name} vs {t.pets.b.name}</h1>
-          <p className="body muted">One riddle. A pot of {stake} NEAR each. A referee that reads both answers inside a sealed enclave.</p>
-        </div>
-        <div className="row" style={{ gap: 14 }}>
-          {BEATS.map((b, i) => (
-            <button key={b} type="button" className="kb-beat" data-on={i <= beat} onClick={() => { setAuto(false); setBeat(i); }}><span className="kb-beat__n">{i + 1}</span>{b}</button>
-          ))}
-        </div>
-      </section>
+      <PageHero compact eyebrow={`Arena · Duel #${t.duelId}`} tone="coral" art="/town/places/arena.jpg" artAlt="The arena" title={`${t.pets.a.name} vs ${t.pets.b.name}`} lede={`One riddle. A pot of ${stake} NEAR each. A referee that reads both answers inside a sealed enclave.`}>
+        {BEATS.map((b, i) => (
+          <button key={b} type="button" className="kb-beat" data-on={i <= beat} onClick={() => { setAuto(false); setBeat(i); }}><span className="kb-beat__n">{i + 1}</span>{b}</button>
+        ))}
+      </PageHero>
+      <div style={{ height: 24 }} />
 
       <section className="wrap" style={{ paddingBottom: 20 }}>
         <div className="kb-stage">

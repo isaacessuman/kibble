@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { Badge, Button, KibbleBar, Nav, PetSprite } from "@/components/kibble";
+import { Badge, Button, KibbleBar, Nav, PageHero, PetSprite } from "@/components/kibble";
 import { money, renderFor, type Pet } from "@/lib/pets";
 import { livePets } from "@/lib/live";
 
@@ -21,14 +21,10 @@ export default async function Leaderboard({ searchParams }: { searchParams: Prom
   return (
     <>
       <Nav active="Leaderboard" />
-      <section className="wrap stack" style={{ gap: 8, paddingTop: 40, paddingBottom: 20 }}>
-        <span className="label" style={{ color: "var(--kibble-deep)" }}>Leaderboard</span>
-        <h1 className="display-lg">The best-kept pets on Kibble</h1>
-        <div className="row" style={{ gap: 8, paddingTop: 8 }}>
-          {KINDS.map((k) => <Link key={k.key} href={`/leaderboard?kind=${k.key}`} className={`tab ${k.key === kind.key ? "tab--on" : ""}`}>{k.label}</Link>)}
-        </div>
-        <span className="small muted">Read live from pets.kibble.near.</span>
-      </section>
+      <PageHero compact eyebrow="Leaderboard · read live from pets.kibble.near" tone="gold" art="/pets/cat-crown.webp" artAlt="A cat wearing a crown" title="The best-kept pets on Kibble.">
+        {KINDS.map((k) => <Link key={k.key} href={`/leaderboard?kind=${k.key}`} className={`tab ${k.key === kind.key ? "tab--on" : ""}`}>{k.label}</Link>)}
+      </PageHero>
+      <div style={{ height: 32 }} />
       {first && (
         <section className="wrap grid" style={{ gridTemplateColumns: "1fr", gap: 20, alignItems: "end", paddingBottom: 28 }}>
           <style>{`@media (min-width: 900px){ .podium { grid-template-columns: 1fr 1.2fr 1fr !important; } }`}</style>

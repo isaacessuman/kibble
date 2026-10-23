@@ -1,6 +1,6 @@
 import { notFound } from "next/navigation";
-import { Badge, Button, Nav, StatTile } from "@/components/kibble";
-import { money } from "@/lib/pets";
+import { Badge, Button, Nav, PageHero, StatTile } from "@/components/kibble";
+import { money, renderFor } from "@/lib/pets";
 import { livePet, livePets } from "@/lib/live";
 import { pendingChallenge } from "@/lib/arena";
 import { PetHome } from "./pet-home";
@@ -38,6 +38,20 @@ export default async function PetPage({ params }: { params: Promise<{ id: string
       <Nav active="My pets">
         <Badge tone="money" dot className="kb-nav__owner">live on NEAR · {pet.owner}</Badge>
       </Nav>
+      <PageHero
+        compact
+        eyebrow={`Live on NEAR · pet #${pet.id}`}
+        tone={pet.mood === "content" ? "mint" : pet.mood === "hungry" ? "gold" : pet.mood === "sad" ? "lilac" : "sky"}
+        art={renderFor(pet)}
+        artAlt={`${pet.name} the ${pet.species}`}
+        title={`${pet.name} is ${({ content: "happy and well fed.", hungry: "a little hungry.", sad: "missing you.", asleep: "fast asleep." } as Record<string, string>)[pet.mood] ?? "doing fine."}`}
+        lede={`A ${pet.palette.toLowerCase()} ${pet.species} with the ${pet.personality} personality, level ${pet.level}. It pays for every thought from its own bowl and writes to its owner every morning.`}
+      >
+        <Badge tone="money">{money(pet.balanceUsd)} in the bowl</Badge>
+        <Badge tone="neutral">Level {pet.level}</Badge>
+        <Badge tone="neutral">{pet.duelWins} – {pet.duelLosses} in duels</Badge>
+      </PageHero>
+      <div style={{ height: 24 }} />
       <PetHome pet={pet} live={live} history={history} lastReceipt={lastReceipt} others={others} challenge={challenge ? { id: challenge.id, from: all.find((p) => p.id === challenge.pet_a)?.name ?? `pet #${challenge.pet_a}`, stake: challenge.stake } : null} />
       {live && (
         <section className="wrap" style={{ paddingBottom: 24 }}>

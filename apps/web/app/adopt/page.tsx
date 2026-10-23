@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { generateKey } from "near-kit";
-import { Badge, Button, Nav, PetSprite, Strip } from "@/components/kibble";
+import { Badge, Button, Nav, PageHero, PetSprite, Strip } from "@/components/kibble";
 import { namePool } from "@/lib/pets";
 import { saveSession } from "@/lib/session";
 import { describeTxError, nearToYocto, useWallet } from "@/lib/wallet";
@@ -108,11 +108,9 @@ export default function Adopt() {
   return (
     <>
       <Nav />
-      <section className="wrap section grid cols-2" style={{ alignItems: "start", gap: 48 }}>
+      <PageHero eyebrow="Adopt a pet" tone="gold" art="/town/places/lawn.jpg" title="Name it, and it is yours." lede="No wallet, no sign-up. We make a game account for your pet on NEAR and put the first kibble in its bowl. You can link a real wallet later." />
+      <section className="wrap grid cols-2" style={{ alignItems: "start", gap: 32, paddingTop: 24, paddingBottom: 72 }}>
         <div className="stack" style={{ gap: 24 }}>
-          <span className="label" style={{ color: "var(--kibble-deep)" }}>Adopt a pet</span>
-          <h1 className="display-lg" style={{ maxWidth: "14ch" }}>Name it, and it is yours.</h1>
-          <p className="body-lg muted" style={{ maxWidth: "48ch" }}>No wallet, no sign-up. We make a game account for your pet on NEAR and put the first kibble in its bowl. You can link a real wallet later.</p>
 
           <form className="card stack" style={{ gap: 24 }} onSubmit={(e) => { e.preventDefault(); if (mode === "wallet") adoptWithWallet(); else adopt(); }}>
             <div className="stack" style={{ gap: 8 }}>
