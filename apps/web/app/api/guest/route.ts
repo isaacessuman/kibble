@@ -7,16 +7,22 @@ import { callerIp } from "@/lib/ratelimit";
 
 export const runtime = "nodejs";
 
-/* One sponsored adoption per IP per hour, remembered in the store so every server instance agrees. */
+/* One sponsored adoption per person per 30 days. A person is recognised two ways, either is enough:
+   their IP (remembered in the store, so every server instance agrees) and a 30-day cookie in their
+   browser. Anyone over the limit can still adopt straight away with their own wallet. */
 const ipKey = (ip: string) => `misc-guest-ip-${createHash("sha256").update(ip).digest("hex").slice(0, 24)}`;
+const MONTH = 30 * 24 * 60 * 60 * 1000;
+const COOKIE = "kb_sponsored";
+const LIMIT = "One sponsored pet per person each month. You can adopt another right now with your own wallet: choose 'My wallet'.";
 
 /** POST { nick, name, petsKey, arenaKey } → { accountId, pet, createTx, mintTx } */
 export async function POST(req: Request) {
   const ip = callerIp(req);
   const dev = ip === "local" && process.env.NODE_ENV !== "production";
   const last = dev ? 0 : ((await getDoc<{ at: number }>(ipKey(ip)).catch(() => null))?.at ?? 0);
-  if (Date.now() - last < 60 * 60 * 1000 && !dev) {
-    return NextResponse.json({ error: "One adoption per hour, so everyone gets a turn" }, { status: 429 });
+  const cookieAt = Number(/(?:^|;\s*)kb_sponsored=(\d+)/.exec(req.headers.get("cookie") ?? "")?.[1] ?? 0);
+  if (!dev && (Date.now() - last < MONTH || Date.now() - cookieAt < MONTH)) {
+    return NextResponse.json({ error: LIMIT, limited: true }, { status: 429 });
   }
   let body: { nick?: string; name?: string; petsKey?: string; arenaKey?: string };
   try {
@@ -36,7 +42,9 @@ export async function POST(req: Request) {
     if (ip !== "local") await putDoc(ipKey(ip), "misc", { at: Date.now() }).catch(() => undefined);
     // Judge challenges every newcomer; the arena then has something waiting for the new owner
     const challenge = await challengeNewcomer(result.pet.id).catch(() => null);
-    return NextResponse.json({ ...result, challenge });
+    const res = NextResponse.json({ ...result, challenge });
+    res.cookies.set(COOKIE, String(Date.now()), { maxAge: MONTH / 1000, httpOnly: true, sameSite: "lax", secure: process.env.NODE_ENV === "production", path: "/" });
+    return res;
   } catch (e) {
     const message = e instanceof Error ? e.message : "Something went wrong";
     const status = /taken|Nickname|format|paused|Name/.test(message) ? 400 : 500;

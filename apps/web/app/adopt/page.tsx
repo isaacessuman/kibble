@@ -1,11 +1,11 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { generateKey } from "near-kit";
 import { Badge, Button, Nav, PageHero, PetSprite, Strip } from "@/components/kibble";
 import { namePool } from "@/lib/pets";
-import { saveSession } from "@/lib/session";
+import { loadSession, saveSession } from "@/lib/session";
 import { describeTxError, nearToYocto, useWallet } from "@/lib/wallet";
 import { PETS } from "@/lib/guest-sign";
 
@@ -25,6 +25,13 @@ export default function Adopt() {
   const [rolled, setRolled] = useState<{ pet: Rolled; accountId: string; mintTx: string } | null>(null);
   const wallet = useWallet();
   const [mode, setMode] = useState<"sponsored" | "wallet">("sponsored");
+  // one sponsored pet per person each month: a browser that adopted one recently starts on "My wallet"
+  const [sponsoredUntil, setSponsoredUntil] = useState<number | null>(null);
+  useEffect(() => {
+    const s = loadSession();
+    const until = s?.accountId.endsWith(".guests.kibble.near") && s.createdAt ? s.createdAt + 30 * 24 * 60 * 60 * 1000 : 0;
+    if (until > Date.now()) { setSponsoredUntil(until); setMode("wallet"); }
+  }, []);
   const [food, setFood] = useState<number>(WALLET_FOOD[0]);
 
   const adoptWithWallet = async () => {
@@ -65,7 +72,10 @@ export default function Adopt() {
         body: JSON.stringify({ nick: slug, name, petsKey: String(petsPair.publicKey), arenaKey: String(arenaPair.publicKey) }),
       });
       const d = await r.json();
-      if (!r.ok) throw new Error(d.error ?? "Something went wrong");
+      if (!r.ok) {
+        if (d.limited) { setSponsoredUntil(Date.now() + 30 * 24 * 60 * 60 * 1000); setMode("wallet"); }
+        throw new Error(d.error ?? "Something went wrong");
+      }
       saveSession({ accountId: d.accountId, petId: d.pet.id, petName: d.pet.name, petsKey: petsPair.secretKey, arenaKey: arenaPair.secretKey, createdAt: Date.now() });
       setRolled({ pet: d.pet, accountId: d.accountId, mintTx: d.mintTx });
     } catch (e) {
@@ -123,9 +133,14 @@ export default function Adopt() {
             <div className="stack" style={{ gap: 8 }}>
               <span className="small">Who pays the first bowl</span>
               <div className="row" style={{ gap: 8, flexWrap: "wrap" }} role="radiogroup" aria-label="How to adopt">
-                <button type="button" role="radio" aria-checked={mode === "sponsored"} className={`chip ${mode === "sponsored" ? "chip--on" : ""}`} onClick={() => setMode("sponsored")} disabled={busy}>Sponsored · no wallet</button>
+                <button type="button" role="radio" aria-checked={mode === "sponsored"} className={`chip ${mode === "sponsored" ? "chip--on" : ""}`} onClick={() => setMode("sponsored")} disabled={busy || sponsoredUntil !== null}>Sponsored · no wallet</button>
                 <button type="button" role="radio" aria-checked={mode === "wallet"} className={`chip ${mode === "wallet" ? "chip--on" : ""}`} onClick={() => setMode("wallet")} disabled={busy}>My wallet</button>
               </div>
+              <span className="small muted">
+                {sponsoredUntil
+                  ? `You have had your sponsored pet this month. Adopt with your wallet now, or come back on ${new Date(sponsoredUntil).toLocaleDateString("en-GB", { day: "numeric", month: "long" })} for another.`
+                  : "One sponsored pet per person each month. After that, adopt with your own wallet."}
+              </span>
             </div>
             {mode === "sponsored" ? (
               <>
@@ -134,7 +149,7 @@ export default function Adopt() {
                   <input className="input" id="nick" value={nick} onChange={(e) => setNick(e.target.value)} maxLength={24} placeholder={slug} disabled={busy} />
                   <span className="small muted">Your pet&apos;s account will be <span className="num">{slug}.guests.kibble.near</span></span>
                 </div>
-                <span className="small muted">During the hackathon the first bowl is on us: 0.2 NEAR, about 250 conversations. The first forty adoptions are sponsored; after that, adopt with a wallet.</span>
+                <span className="small muted">The first bowl is on us: 0.2 NEAR, about 250 conversations. One sponsored pet per person each month, while the shelter&apos;s budget lasts.</span>
               </>
             ) : (
               <div className="stack" style={{ gap: 8 }}>
