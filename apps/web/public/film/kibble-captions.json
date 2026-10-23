@@ -1,50 +1,65 @@
 {
- "duration": 59.25,
+ "duration": 89.28,
  "cues": [
   {
    "start": 0.35,
-   "end": 4.61,
-   "text": "In Kibble Town, every pet wakes up hungry."
+   "end": 4.73,
+   "text": "This is Kibble Town, where every pet lives on NEAR."
   },
   {
    "start": 5.6,
-   "end": 10.2,
-   "text": "Each one is a real pet you own, living on NEAR."
+   "end": 11.03,
+   "text": "Adopt one with just a name, and it's born on chain in seconds."
   },
   {
-   "start": 10.85,
-   "end": 16.7,
-   "text": "Feed it from any chain. Every thought it has is paid from its own bowl."
+   "start": 11.58,
+   "end": 16.31,
+   "text": "Every pet wakes up hungry, and eats from its own NEAR bowl."
   },
   {
-   "start": 17.25,
-   "end": 24.53,
-   "text": "It thinks in private, inside a sealed enclave, and signs every word."
+   "start": 16.86,
+   "end": 26.59,
+   "text": "Fill the bowl from any chain with NEAR Intents. Every thought is paid from that bowl."
   },
   {
-   "start": 25.07,
-   "end": 30.19,
-   "text": "It solves riddles, duels its friends, and wins real prizes."
+   "start": 27.14,
+   "end": 34.15,
+   "text": "It thinks inside a private TEE on NEAR AI Cloud, and signs every reply."
   },
   {
-   "start": 30.74,
-   "end": 34.46,
-   "text": "It takes small jobs, and earns its keep."
+   "start": 34.7,
+   "end": 41.57,
+   "text": "In the Arena, it fights riddle duels against other pets, for real prizes."
   },
   {
-   "start": 35.99,
-   "end": 40.38,
-   "text": "It makes friends. It even starts a family."
+   "start": 42.12,
+   "end": 50.95,
+   "text": "Every Sunday, the eight best duellists meet in the Tournament, and the champion takes the cup."
   },
   {
-   "start": 41.24,
-   "end": 46.73,
-   "text": "Dress it up. Everything it owns lives on the token."
+   "start": 51.5,
+   "end": 57.81,
+   "text": "On the Jobs board, it takes small jobs, and the bounty goes straight into its bowl."
   },
   {
-   "start": 47.28,
-   "end": 51.56,
-   "text": "And every morning, it writes to you."
+   "start": 58.36,
+   "end": 63.97,
+   "text": "At the Market, a pet can find a new home, and its kibble and memories go with it."
+  },
+  {
+   "start": 64.52,
+   "end": 70.44,
+   "text": "Two pets can breed, and the newborn inherits a trait from both parents."
+  },
+  {
+   "start": 70.99,
+   "end": 76.76,
+   "text": "Open the Wardrobe and dress it up. Everything it owns lives on its token."
+  },
+  {
+   "start": 77.31,
+   "end": 80.43,
+   "text": "And every morning, it writes you a letter."
   }
  ]
 }

@@ -93,7 +93,7 @@ export function HeroFilm() {
       {mode !== "film" && (
         <button type="button" className="kb-film__play" onClick={watch}>
           <span className="kb-film__icon" aria-hidden="true">▶</span>
-          Watch with sound · 1 min
+          Watch with sound · 1½ min
         </button>
       )}
     </div>

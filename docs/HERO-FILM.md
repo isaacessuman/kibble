@@ -54,3 +54,11 @@ Higgsfield's music model is reserved for its game pipeline, so the music bed com
 ## Status (23 Oct): live
 
 All ten shots rendered on MiniMax H3 at 2K (one retake of shot 3 was tried and the first take kept), Arthur's narration recorded line by line, assembled by `film-work/build.py`: 59 seconds. On the landing page under the hero: a silent 540p loop (3.5 MB) with captions drawn as page text from `kibble-captions.json` (also shipped as WebVTT), and "Watch with sound" plays the narrated 1080p film (18 MB) on the same element. No music yet: drop a licensed track into `film-work/music.mp3` and rerun the build; it is ducked under the voice automatically.
+
+## Second cut (23 Oct): 13 scenes, product terms, original score, 1440p
+
+- **New scenes:** adoption (a kitten pops out of a gift box), the Sunday Tournament (the frog lifts the cup under confetti) and the Market (a pup with a SOLD tag, a satchel of kibble and a memory locket walks to its new home). Every nav section now has a scene: Adopt, Town, Arena, Tournament, Jobs, Market, Breed, plus the bowl, the TEE, the Wardrobe and the daily letter.
+- **Order:** dawn, adoption, wake, feed, enclave, Arena, Tournament, Jobs, Market, Breed, Wardrobe, letters, end card. `ORDER` and `LINES` in `film-work/build.py`.
+- **Narration in product terms**, re-recorded with Arthur: NEAR bowl, NEAR Intents, private TEE on NEAR AI Cloud, riddle duels in the Arena, the eight best duellists in the Sunday Tournament, the Jobs board bounty paid into the bowl, the Market where kibble and memories go with the pet, breeding traits, the Wardrobe and the token, the morning letter. The first cut's lines are kept in `film-work/v1-lines/`.
+- **Music:** an original score written in code (`film-work/compose.mjs`: a music-box melody over warm pads and a soft bass in F major at 72 bpm, composed to the film's exact length, with a room reverb). It sits about 15 dB under the voice and ducks further while Arthur speaks. Loudness is set with one fixed gain to -16 LUFS, so the music never swells between lines. No licence needed.
+- **Resolution:** the shots are rendered at 2560x1440, and the narrated film is now delivered at that size (43 MB, 89 s). The silent landing loop is 1280x720 (7.6 MB). Long lines slow their shot by up to 40% and then hold its last frame, so lines never overlap.

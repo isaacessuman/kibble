@@ -75,7 +75,7 @@ export default async function Landing() {
 
       <section className="wrap stack" style={{ paddingBottom: 56, gap: 16 }}>
         <div className="stack" style={{ gap: 4 }}>
-          <span className="label" style={{ color: "var(--kibble-deep)" }}>One minute in Kibble Town</span>
+          <span className="label" style={{ color: "var(--kibble-deep)" }}>Ninety seconds in Kibble Town</span>
           <h2 className="display-lg" style={{ margin: 0 }}>What a pet can do.</h2>
         </div>
         <HeroFilm />
