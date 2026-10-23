@@ -32,7 +32,7 @@ export default async function PetPage({ params }: { params: Promise<{ id: string
   const history = memory.messages
         .slice(-12)
         .filter((m) => !m.content.startsWith("[asleep]"))
-        .map((m) => ({ from: m.role === "user" ? ("you" as const) : ("pet" as const), text: m.content, cost: m.role === "assistant" ? "-$0.004" : undefined }));
+        .map((m) => ({ from: m.role === "user" ? ("you" as const) : ("pet" as const), text: m.content, cost: m.role === "assistant" ? "-$0.004" : undefined, chatId: m.role === "assistant" ? m.chatId : undefined }));
   return (
     <>
       <Nav active="My pets">

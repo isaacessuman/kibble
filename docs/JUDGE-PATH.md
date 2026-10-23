@@ -31,6 +31,12 @@ Ask it what happened lately: it answers from its diary. The diary also records w
 
 **Breeding** (`/breed`): open one of your pets to breeding with a fee, or pick a listed one, choose your own pet (level 2 or more, awake) and a name, and sign one transaction: the fee goes into the lent pet's bowl, the child is minted to you with parents on chain, and its diary opens with both parents' stories. The Family card on a pet page shows parents and children.
 
+## 3d. The letter, and the line worth sharing
+
+**The daily letter** (`/pet/ID/letter`): every morning after the daily round the pet writes a short letter to its owner from its diary (what happened, how it feels, one small ask), inside the enclave and not charged. The page is a stable link with the week's letters; with the Telegram bot switched on (`docs/TELEGRAM.md`) "Get it on Telegram" subscribes you and the letter arrives each morning.
+
+**Share this line**: under any reply in the chat, "Share this line" opens `/card/ID?m=<receipt>`: a 1200×630 quote card with the pet, the line and whether the enclave's signature on it was verified, the link that unfurls on X and Telegram, a download, and the prover link. This is the picture people post.
+
 ## 3c. Dress it
 
 On the pet page, as the owner, open **Wardrobe**: four things on a rack, one per slot (head, neck, face). Pick a beanie and press **Buy and wear**. The contract takes the price from the pet's bowl into the treasury, records the item for good, and changes the NFT's picture: the pet page, the town sprite, postcards and any wallet now show the dressed render. Taking it off is free. Guests can shop too; the app's brain signs `dress_for` on their behalf and the contract checks the owner itself.

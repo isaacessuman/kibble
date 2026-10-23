@@ -275,3 +275,24 @@ export async function maybeDream(pet: PetView): Promise<boolean> {
   await addEvent(pet.id, { kind: "dream", at: Date.now(), text: `You dreamed: ${line.replace(/^"|"$/g, "")}` });
   return true;
 }
+
+/** The pet's daily letter to its owner: what happened, how it feels, one small ask. Not charged: it is a gift,
+    written once a day and kept. */
+export async function writeLetter(pet: PetView, m: PetMemory, owner: string | undefined, day: string): Promise<string | null> {
+  const p = personalities.personalities.find((x) => x.id === pet.personality_id) ?? personalities.personalities[0];
+  const recent = m.events.slice(-8).map((e) => e.text).join(" ");
+  const bowl = pet.mood === "asleep" ? "my bowl is empty and I am asleep" : pet.mood === "hungry" || pet.mood === "sad" ? "my bowl is nearly empty" : "my bowl is fine for now";
+  const r = await ai().chat.completions.create({
+    model: modelFor(1),
+    messages: [
+      { role: "system", content: `You are ${pet.name}, a ${pet.species} pet in a small game, writing today's short letter to ${owner ? owner : "your owner"}. Personality: ${p.name}. ${p.prompt} Write in your own first-person voice: what happened to you lately (from the notes), how you feel today, and one small thing you would like. Mention your bowl only if it is low. Under 90 words, plain sentences, warm, no lists, no emoji, no preamble, no subject line. Begin with a greeting and end with your name.` },
+      { role: "user", content: `Today is ${day}. Level ${pet.level}, ${pet.thoughts} thoughts so far, ${bowl}. What I remember: ${m.summary || "very little yet"}. Lately: ${recent || "a quiet few days"}.` },
+    ],
+    max_tokens: 200,
+    temperature: 0.8,
+    ...({ chat_template_kwargs: { enable_thinking: false } } as object),
+  });
+  const text = r.choices[0]?.message?.content?.trim();
+  if (!text || text.length < 20 || /^(the task|task:|key details|here is|sure)/i.test(text)) return null;
+  return text;
+}

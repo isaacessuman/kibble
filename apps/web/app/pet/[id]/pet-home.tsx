@@ -16,7 +16,7 @@ import { cachedToken, forgetToken, guestOwnerToken, paidToken, walletOwnerToken 
 import { useWallet } from "@/lib/wallet";
 import { PETS } from "@/lib/guest-sign";
 
-type Msg = { from: "pet" | "you"; text: string; cost?: string };
+type Msg = { from: "pet" | "you"; text: string; cost?: string; chatId?: string };
 
 const COST_USD = 0.004;
 
@@ -139,7 +139,7 @@ export function PetHome({ pet: initial, history = [], lastReceipt = null, others
       }
       if (!r.ok) throw new Error(d.error ?? "Something went wrong");
       if (typeof d.messagesLeft === "number" && d.messagesLeft >= 0) setAccess((a) => (a ? { ...a, left: d.messagesLeft } : a));
-      setMsgs((m) => [...m, { from: "pet", text: d.reply, cost: `-$${COST_USD.toFixed(3)}` }]);
+      setMsgs((m) => [...m, { from: "pet", text: d.reply, cost: `-$${COST_USD.toFixed(3)}`, chatId: d.chatId }]);
       speech.speak(d.reply);
       absorb(d.pet);
       setReceipt({ model: d.model, chatId: d.chatId, tokens: d.tokens, ...(d.signature ?? {}) });
@@ -205,6 +205,14 @@ export function PetHome({ pet: initial, history = [], lastReceipt = null, others
             {access?.kind === "owner" && <FirstDay pet={pet} talked={msgs.some((m) => m.from === "pet")} onFeed={() => setFeeding(true)} challenge={challenge} />}
             {access?.kind === "owner" && <Wardrobe pet={{ ...pet, outfit }} token={access.token} onDressed={(v) => { absorb(v); router.refresh(); }} />}
             <Pocket petId={pet.id} petName={pet.name} token={access?.kind === "owner" ? access.token : undefined} isOwner={access?.kind === "owner"} />
+            <div className="card stack" style={{ gap: 8 }}>
+              <span className="label muted">The daily letter</span>
+              <span className="small muted">{pet.name} writes to its owner every morning: what happened, how it feels, one small ask. Not charged.</span>
+              <div className="row" style={{ gap: 8 }}>
+                <Button size="sm" variant="secondary" href={`/pet/${pet.id}/letter`}>Read today&apos;s letter</Button>
+                {process.env.NEXT_PUBLIC_TELEGRAM_BOT && <Button size="sm" variant="secondary" href={`https://t.me/${process.env.NEXT_PUBLIC_TELEGRAM_BOT}?start=${pet.id}`}>Get it on Telegram</Button>}
+              </div>
+            </div>
             {guestOwns && access?.kind === "owner" && <LinkWallet petId={initial.id} petName={initial.name} />}
             {access?.kind === "owner" && (
               <div className="row small" style={{ gap: 10, justifyContent: "center", flexWrap: "wrap" }}>
@@ -272,6 +280,14 @@ export function PetHome({ pet: initial, history = [], lastReceipt = null, others
               if (sys && /^You bump into|^You visited|^You drop|says, bumping/.test(sys[1])) return <span key={i} className="small muted" style={{ alignSelf: "center", fontStyle: "italic" }}>{sys[1].replace(/\.$/, "")}</span>;
               if (sys && /^A visitor/.test(sys[1])) return <ChatBubble key={i} from="you" cost={m.cost}><span className="label" style={{ marginRight: 8, opacity: .8 }}>Visitor</span>{sys[2]}</ChatBubble>;
               if (sys) return <ChatBubble key={i} from="you" cost={m.cost}>{sys[2] || sys[1]}</ChatBubble>;
+              if (m.from === "pet" && m.chatId && m.text !== "...") {
+                return (
+                  <div key={i} className="stack" style={{ gap: 2, justifySelf: "start", alignSelf: "flex-start", maxWidth: "85%" }}>
+                    <ChatBubble from="pet" cost={m.cost}>{m.text}</ChatBubble>
+                    <a className="small" href={`/card/${pet.id}?m=${encodeURIComponent(m.chatId)}`} style={{ color: "var(--ink-soft)", textDecoration: "none", paddingLeft: 6 }}>Share this line</a>
+                  </div>
+                );
+              }
               return <ChatBubble key={i} from={m.from} cost={m.cost}>{m.text}</ChatBubble>;
             })}
             {busy && <ChatBubble from="pet">…</ChatBubble>}

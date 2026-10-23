@@ -819,24 +819,24 @@ fn breeding_mints_a_child_and_pays_the_stud() {
 
 #[test]
 #[should_panic(expected = "still resting")]
-fn parents_rest_a_week() {
+fn parents_rest_two_days() {
     let mut c = setup();
     let fee = NEAR / 20;
     let (a, b) = breeders(&mut c, fee);
     testing_env!(ctx(bob(), fee + NEAR / 10 + NEAR / 5, DAY + 1).build());
     c.breed(a.clone(), b.clone(), "One".into(), None);
-    testing_env!(ctx(bob(), fee + NEAR / 10 + NEAR / 5, DAY + 1 + 6 * DAY).build());
+    testing_env!(ctx(bob(), fee + NEAR / 10 + NEAR / 5, DAY + 1 + 1 * DAY).build());
     c.breed(a, b, "Two".into(), None);
 }
 
 #[test]
-fn parents_breed_again_after_a_week() {
+fn parents_breed_again_after_two_days() {
     let mut c = setup();
     let fee = NEAR / 20;
     let (a, b) = breeders(&mut c, fee);
     testing_env!(ctx(bob(), fee + NEAR / 10 + NEAR / 5, DAY + 1).build());
     c.breed(a.clone(), b.clone(), "One".into(), None);
-    testing_env!(ctx(bob(), fee + NEAR / 10 + NEAR / 5, DAY + 1 + 7 * DAY).build());
+    testing_env!(ctx(bob(), fee + NEAR / 10 + NEAR / 5, DAY + 1 + 2 * DAY).build());
     let two = c.breed(a.clone(), b, "Two".into(), None);
     assert_eq!(c.family_of(a).children.len(), 2);
     assert_eq!(two.name, "Two");

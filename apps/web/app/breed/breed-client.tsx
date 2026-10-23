@@ -16,7 +16,7 @@ export type Stud = { pet: Pet; fee: string };
 export type Birth = { child: Pet; a: Pet | null; b: Pet | null } | null;
 const MINT_FEE = 0.1;
 const FIRST_BOWL = 0.2;
-const REST_MS = 7 * 24 * 3_600_000;
+const REST_MS = 2 * 24 * 3_600_000;
 const near = (yocto: string) => Number(BigInt(yocto) / 1_000_000_000_000_000_000n) / 1_000_000;
 const fmt = (n: number) => n.toFixed(3).replace(/0+$/, "").replace(/\.$/, "");
 /** days of rest left after a birth, 0 when ready */
@@ -141,7 +141,7 @@ export function BreedClient({ studs, latest }: { studs: Stud[]; latest: Birth })
         }
       >
         <Badge tone="money">95% of the fee to the stud&apos;s bowl</Badge>
-        <Badge tone="neutral">7 days rest for both parents</Badge>
+        <Badge tone="neutral">2 days rest for both parents</Badge>
         <Badge tone="rare">1 in 100 is a comet</Badge>
       </PageHero>
 
@@ -262,7 +262,7 @@ export function BreedClient({ studs, latest }: { studs: Stud[]; latest: Birth })
           </div>
           <div className="card stack br-dice">
             <span className="title">How the dice fall</span>
-            <span className="small muted">Species and colour each come from one parent, 50/50. The personality is one parent&apos;s, with a fresh roll one time in five. Traits: 5% from a crowned parent, 25% from a halo, 50% from shades or a sparkle, and 1 pup in 100 is born a comet, which no adoption can give. The pup starts at level 1 with a first memory about its family, and both parents rest for a week.</span>
+            <span className="small muted">Species and colour each come from one parent, 50/50. The personality is one parent&apos;s, with a fresh roll one time in five. Traits: 5% from a crowned parent, 25% from a halo, 50% from shades or a sparkle, and 1 pup in 100 is born a comet, which no adoption can give. The pup starts at level 1 with a first memory about its family, and both parents rest for two days.</span>
           </div>
         </div>
       </section>

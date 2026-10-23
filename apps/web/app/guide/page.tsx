@@ -195,7 +195,7 @@ export default async function Guide() {
         <div className="gd-head">
           <span className="label" style={{ color: "var(--kibble-deep)" }}>Breeding</span>
           <h2 className="display-lg">Two pets, one new life, both on chain.</h2>
-          <p className="body muted">Any two pets of different owners, both awake and level 2 or more. The lending owner opens a pet to breeding for a fee; the proposer pays the fee, the mint fee and the child&apos;s first bowl in one transaction and keeps the child. The fee lands in the lent pet&apos;s bowl, with 5% to the treasury, and both parents rest for a week.</p>
+          <p className="body muted">Any two pets of different owners, both awake and level 2 or more. The lending owner opens a pet to breeding for a fee; the proposer pays the fee, the mint fee and the child&apos;s first bowl in one transaction and keeps the child. The fee lands in the lent pet&apos;s bowl, with 5% to the treasury, and both parents rest for two days.</p>
         </div>
         <div className="grid gd-two">
           <div className="card stack" style={{ gap: 10 }}>
@@ -211,7 +211,7 @@ export default async function Guide() {
           <div className="card stack" style={{ gap: 10 }}>
             <span className="label muted">And what it remembers</span>
             <span className="body muted">Its diary opens with a line about its parents, and its first summary is written from what both of them remember: one thing from each life it will carry. Parents are recorded on the token, so a family tree is a view away.</span>
-            <div className="row" style={{ gap: 8, flexWrap: "wrap" }}><Badge tone="chain">parents on chain</Badge><Badge tone="money">fee into the stud&apos;s bowl</Badge><Badge tone="neutral">a week&apos;s rest</Badge></div>
+            <div className="row" style={{ gap: 8, flexWrap: "wrap" }}><Badge tone="chain">parents on chain</Badge><Badge tone="money">fee into the stud&apos;s bowl</Badge><Badge tone="neutral">two days&apos; rest</Badge></div>
             <Button href="/breed" variant="secondary" size="sm">The breeding board</Button>
           </div>
         </div>

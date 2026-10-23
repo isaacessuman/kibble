@@ -38,7 +38,7 @@ const MEAL: u128 = 10_000_000_000_000_000_000_000;
 /// Breeding: the lent pet keeps 95% of its stud fee, the treasury 5%.
 const BREED_FEE_BPS: u128 = 500;
 /// Both parents rest this long after a birth.
-const BREED_COOLDOWN: u64 = 7 * NANOS_PER_DAY;
+const BREED_COOLDOWN: u64 = 2 * NANOS_PER_DAY;
 const BREED_MIN_LEVEL: u32 = 2;
 /// XP for each parent at a birth.
 const XP_BREED: u32 = 20;

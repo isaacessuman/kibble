@@ -1,0 +1,82 @@
+import { NextResponse } from "next/server";
+import { timingSafeEqual } from "node:crypto";
+import { getPetView } from "@/lib/near";
+import { dailyLetter, today } from "@/lib/letter";
+import { letterMessage, sendTelegram, subscribe, subscriptions, telegramConfigured, unsubscribe } from "@/lib/telegram";
+import { validPetId } from "@/lib/ratelimit";
+
+export const runtime = "nodejs";
+export const maxDuration = 60;
+
+/* The Telegram webhook. Telegram posts every message sent to the bot here, with the secret token
+   set when the webhook was registered. Commands: /start <petId> subscribes this chat to that
+   pet's daily letter, /letter sends today's letters now, /pets lists the subscriptions,
+   /stop ends them. Anything else gets the short help. */
+
+const SITE = process.env.NEXT_PUBLIC_SITE_URL ?? process.env.URL ?? "https://playkibble.netlify.app";
+
+const ok = (given: string | null) => {
+  const want = process.env.TELEGRAM_WEBHOOK_SECRET ?? "";
+  if (!want || !given || given.length !== want.length) return false;
+  return timingSafeEqual(Buffer.from(given), Buffer.from(want));
+};
+
+type Update = { message?: { chat: { id: number; first_name?: string }; text?: string } };
+
+const HELP = `I deliver your Kibble pet's daily letter.\n\n/start <pet number> to subscribe (for example /start 3)\n/letter to get today's letters now\n/pets to see which pets write to you\n/stop to end the letters\n\nFind your pet's number on its page at ${SITE}.`;
+
+export async function POST(req: Request) {
+  if (!telegramConfigured()) return NextResponse.json({ error: "The bot is not configured" }, { status: 503 });
+  if (!ok(req.headers.get("x-telegram-bot-api-secret-token"))) return NextResponse.json({ error: "Not Telegram" }, { status: 403 });
+  const update = (await req.json().catch(() => ({}))) as Update;
+  const msg = update.message;
+  if (!msg?.text) return NextResponse.json({ ok: true });
+  const chatId = String(msg.chat.id);
+  const [cmd, arg] = msg.text.trim().split(/\s+/, 2);
+  const command = cmd.toLowerCase().replace(/@.+$/, "");
+  try {
+    if (command === "/start" || command === "/subscribe") {
+      if (!validPetId(arg ?? "")) {
+        await sendTelegram(chatId, `Which pet? Send /start followed by its number, like /start 3.\n\n${HELP}`);
+      } else {
+        const name = await subscribe(chatId, arg, msg.chat.first_name);
+        if (!name) await sendTelegram(chatId, `There is no pet #${arg}. Check the number on its page at ${SITE}.`);
+        else {
+          await sendTelegram(chatId, `${name} will write to you every morning after the town's daily round (about 09:00 UTC). Here is today's letter:`);
+          const letter = await dailyLetter(arg, today());
+          const pet = await getPetView(arg).catch(() => null);
+          if (letter && pet) await sendTelegram(chatId, letterMessage(pet, letter.text, letter.day));
+          else await sendTelegram(chatId, `${name} is still thinking about what to write. Send /letter in a minute.`);
+        }
+      }
+    } else if (command === "/letter" || command === "/today") {
+      const subs = await subscriptions();
+      const pets = subs.chats[chatId]?.pets ?? [];
+      if (pets.length === 0) await sendTelegram(chatId, `No pet writes to you yet. ${HELP}`);
+      for (const id of pets.slice(0, 5)) {
+        const [pet, letter] = await Promise.all([getPetView(id).catch(() => null), dailyLetter(id, today())]);
+        if (pet && letter) await sendTelegram(chatId, letterMessage(pet, letter.text, letter.day));
+        else if (pet) await sendTelegram(chatId, `${pet.name} is still thinking about what to write. Try again in a minute.`);
+      }
+    } else if (command === "/pets") {
+      const subs = await subscriptions();
+      const pets = subs.chats[chatId]?.pets ?? [];
+      const names = await Promise.all(pets.map(async (id) => `${(await getPetView(id).catch(() => null))?.name ?? "?"} (#${id})`));
+      await sendTelegram(chatId, names.length ? `Writing to you: ${names.join(", ")}.` : `No pet writes to you yet. ${HELP}`);
+    } else if (command === "/stop" || command === "/unsubscribe") {
+      await unsubscribe(chatId);
+      await sendTelegram(chatId, "No more letters. Send /start <pet number> whenever you want them back.");
+    } else {
+      await sendTelegram(chatId, HELP);
+    }
+  } catch (e) {
+    console.error("telegram", e instanceof Error ? e.message : e);
+    await sendTelegram(chatId, "Something went wrong on my side. Try again in a minute.").catch(() => undefined);
+  }
+  return NextResponse.json({ ok: true });
+}
+
+/** GET → whether the bot is configured, for the pet page's letter card. */
+export async function GET() {
+  return NextResponse.json({ configured: telegramConfigured(), bot: process.env.NEXT_PUBLIC_TELEGRAM_BOT ?? null });
+}

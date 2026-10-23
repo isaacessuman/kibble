@@ -1,0 +1,11 @@
+/* The daily letter: a header with the pet, today's letter on paper, the subscription row, then the week. */
+.lt{display:flex;flex-direction:column;gap:24px;padding-bottom:72px}
+.lt>section{width:min(820px,100% - 32px);margin-inline:auto;box-sizing:border-box;min-width:0}
+.lt-head{display:flex;gap:20px;align-items:center;padding-top:40px}
+.lt-head__img{width:96px;height:96px;border-radius:var(--radius-md);background:var(--cream-100);flex:none}
+.lt-head h1{text-wrap:balance}
+.lt-letter{display:flex;flex-direction:column;gap:14px;background:var(--cream-100);border-radius:var(--radius-lg);padding:28px 32px;box-shadow:var(--shadow-card);border-left:6px solid var(--kibble)}
+.lt-letter__text{margin:0;font-size:20px;line-height:1.6;font-weight:500;white-space:pre-wrap;max-width:60ch}
+.lt-sub{display:flex;gap:16px;align-items:center;flex-wrap:wrap;background:var(--sky-soft);border-radius:var(--radius-lg);padding:20px 24px}
+.lt-past{gap:6px;padding:18px 22px}
+@media (max-width:900px){.lt-head{padding-top:24px;align-items:flex-start}.lt-letter{padding:20px}.lt-letter__text{font-size:18px}}

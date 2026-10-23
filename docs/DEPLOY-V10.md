@@ -12,6 +12,7 @@ From the third audit pass of 22 Oct (`docs/AUDIT-2026-10-22.md`, "Third pass"):
 - `charge_inference` caps `memory_root` at 64 bytes, as it already did `prompt_root`.
 - `retire` removes the pet's `parents`, `children` and `last_bred` records and prunes it from each parent's children list, so `family_of` never names a pet that is gone.
 - `mint` refuses the pets contract and the arena as owners, as `link_owner` already did.
+- Both parents rest two days after a birth instead of seven, so a second litter fits inside the judging window.
 - `pocket_sign` takes exactly 1 yoctoNEAR (the signer's fee) instead of any amount, so no excess can land on the contract outside the ledger.
 
 Five new tests cover them: 76 pass, clippy clean.
