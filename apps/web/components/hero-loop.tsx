@@ -14,7 +14,10 @@ export function HeroLoop({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     if (!motionWelcome()) return;
-    setSrc(window.innerWidth < 760 ? "/brand/family-hero-loop-sm.mp4" : "/brand/family-hero-loop.mp4");
+    // pick by the pixels the hero actually fills: phones 720p, laptops and desktops 1440p, and only
+    // very large or very dense screens (over 2600 device pixels wide) the 4K loop
+    const px = window.innerWidth * (window.devicePixelRatio || 1);
+    setSrc(window.innerWidth < 760 ? "/brand/family-hero-loop-sm.mp4" : px > 2600 ? "/brand/family-hero-loop-4k.mp4" : "/brand/family-hero-loop.mp4");
   }, []);
 
   useEffect(() => {
