@@ -4,6 +4,18 @@ Every pet writes a short letter to its owner once a day: what happened, how it f
 
 The code is in place (`apps/web/lib/letter.ts`, `lib/telegram.ts`, `app/api/telegram/route.ts`, the send step at the end of `POST /api/town/day`). The bot itself is an account, so Isaac creates it; three environment variables switch it on.
 
+## The short way
+
+1. In Telegram, open @BotFather, send `/newbot`, pick a name ("Kibble letters") and a username ending in `bot`.
+2. Put the token it gives you in `.env` as one line: `TELEGRAM_BOT_TOKEN=...` (never paste it in chat).
+3. Run the setup script. It reads the bot's name from Telegram, creates the webhook secret, sets the three variables on Netlify, registers the webhook and the commands, and starts a rebuild. It never prints the token.
+
+```bash
+bash "/Users/isaacessuman/Near Hackathon Project/scripts/telegram-setup.sh"
+```
+
+The steps below are what the script does, for reference.
+
 ## 1. Create the bot (Isaac, in Telegram)
 
 1. Open [@BotFather](https://t.me/BotFather), send `/newbot`, choose a display name (for example "Kibble letters") and a username ending in `bot` (for example `kibbleletters_bot`).

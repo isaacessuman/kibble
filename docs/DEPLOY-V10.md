@@ -1,4 +1,4 @@
-# Pets v10: the audit fixes (built 22 Oct 2026, deploy pending)
+# Pets v10: the audit fixes (deployed 23 Oct 2026)
 
 The chain side needs the admin key, which lives only in Isaac's keychain, so the deploy command is his, run with the app's auto mode off. Each step is safe to run twice. No state migration: v10 changes code only, every map and field stays as v9 left it, so the deploy carries no init call.
 
@@ -38,3 +38,13 @@ near contract call-function as-read-only pets.kibble.near studs json-args '{"fro
 ```
 
 Then open `/breed` on the live site: the proposal sends `expected_fee` with the fee it shows.
+
+## Status
+
+Deployed 23 Oct 2026 by Isaac's keychain key, without an init call (transaction `9QVpM3aJ4jCJy4yQEwY8bdUv5Ba6YBiFvnxCsXZzRgr3`). The code hash on `pets.kibble.near` equals the base58 sha256 of the committed build:
+
+```
+HvfvC1zeVjc5sbRoVpXJwhcS8TrFJo8AW9KMMGHMPjNN
+```
+
+Checked after the deploy: `get_pet`, `studs`, `family_of`, `treasury_balance`, `owed` and `get_config` answer as before; pets, bowls and the breeding records are unchanged.
