@@ -2,8 +2,8 @@
 
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
-import { Badge, Button, KibbleBar, PetSprite, Strip, PageHero } from "@/components/kibble";
-import { money, nearUsd, renderFor, type Pet } from "@/lib/pets";
+import { Badge, Button, KibbleBar, PetSprite, Strip, PageHero, LeafBadge } from "@/components/kibble";
+import { money, nearUsd, renderFor, type Pet, selfSustaining } from "@/lib/pets";
 import { ARENA, PETS } from "@/lib/guest-sign";
 import { nearToYocto, useWallet, describeTxError } from "@/lib/wallet";
 import type { Listing } from "@/lib/arena";
@@ -43,7 +43,7 @@ export function MarketClient({ listed, pets }: { listed: ListedPet[]; pets: Pet[
 
   const buy = async ({ listing, pet }: ListedPet) => {
     setBusy(`buy-${pet.id}`);
-    setMsg({ tone: "chain", text: `Confirm ${yoctoToNear(listing.price)} NEAR in your wallet. ${pet.name} comes with its kibble and memory.` });
+    setMsg({ tone: "chain", text: `Confirm ${yoctoToNear(listing.price)} NEAR in your wallet. ${pet.name} comes with its kibble${(pet.savingsNear ?? 0) > 0 ? ", its savings jar" : ""} and its memory.` });
     try {
       await wallet.call(ARENA, "buy", { pet_id: pet.id }, listing.price, "120000000000000");
       done(`${pet.name} is yours. Its memory, record and ${money(pet.balanceUsd)} of kibble came along.`);
@@ -134,7 +134,9 @@ export function MarketClient({ listed, pets }: { listed: ListedPet[]; pets: Pet[
                 <span className="display-md">{p.name}</span><span className="label muted">{cap(p.species)}</span>
               </div>
               <KibbleBar filled={p.kibble} amount={money(p.balanceUsd)} name={p.name} />
-              <div className="row" style={{ gap: 6 }}>
+              {(p.savingsNear ?? 0) > 0 && <span className="small">Savings jar: <b>{(p.savingsNear ?? 0).toFixed(2)} NEAR</b>, staked and earning. It sells with {p.name}.</span>}
+              <div className="row" style={{ gap: 6, flexWrap: "wrap" }}>
+                {selfSustaining(p) && <LeafBadge />}
                 {p.trait && <Badge tone="rare">{cap(p.trait)}</Badge>}
                 {p.mood === "hungry" && <Badge tone="warn" dot>Hungry</Badge>}
                 <Badge>Level {p.level}</Badge><Badge>{p.ageDays} {p.ageDays === 1 ? "day" : "days"}</Badge>

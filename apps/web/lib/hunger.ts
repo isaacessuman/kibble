@@ -4,8 +4,9 @@ import { getPetsPage, getTotalPets, type PetView } from "./near";
 import { fromView } from "./live";
 import { formsIndex, settleForm, snapshot } from "./care";
 import { sendPing, subscriptions, telegramConfigured } from "./telegram";
+import { tickSavings } from "./savings";
 
-/* The hourly check. For every pet it notes a hungry or asleep day in the care log and lets a pet
+/* The hourly check. It moves the savings cycle along (lib/savings.ts), then for every pet it notes a hungry or asleep day in the care log and lets a pet
    that reached level 5 grow up. For pets someone follows on Telegram it sends the hunger ping:
    the pet's hungry clip and a line in its own voice, with Feed and Say hi buttons. One ping per
    hungry spell: it waits until the pet has been fed again before it can ask again, and never more
@@ -14,7 +15,9 @@ import { sendPing, subscriptions, telegramConfigured } from "./telegram";
 const PING_GAP = 12 * 60 * 60 * 1000;
 type Mark = { at: number };
 
-export async function checkHunger(now = Date.now()): Promise<{ looked: number; hungry: number; pinged: number; grew: number }> {
+export async function checkHunger(now = Date.now()): Promise<{ looked: number; hungry: number; pinged: number; grew: number; savings: string }> {
+  // the savings cycle first: a jar that pays out can wake a pet before its hunger is counted
+  const savings = await tickSavings().catch((e) => `tick failed: ${e instanceof Error ? e.message.slice(0, 120) : "unknown"}`);
   const total = await getTotalPets().catch(() => 0);
   const views: PetView[] = [];
   for (let from = 0; from < Math.min(total, 300); from += 100) views.push(...(await getPetsPage(from, 100).catch(() => [] as PetView[])));
@@ -46,5 +49,5 @@ export async function checkHunger(now = Date.now()): Promise<{ looked: number; h
       }
     }
   }
-  return { looked: views.length, hungry, pinged, grew };
+  return { looked: views.length, hungry, pinged, grew, savings };
 }

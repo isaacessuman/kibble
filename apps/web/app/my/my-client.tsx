@@ -1,8 +1,8 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Badge, Button, KibbleBar, PageHero, PetSprite, Strip } from "@/components/kibble";
-import { money, renderFor, type Pet } from "@/lib/pets";
+import { Badge, Button, KibbleBar, PageHero, PetSprite, Strip, LeafBadge } from "@/components/kibble";
+import { money, renderFor, type Pet, selfSustaining } from "@/lib/pets";
 import { loadSession, type GuestSession } from "@/lib/session";
 import { useWallet } from "@/lib/wallet";
 
@@ -85,6 +85,7 @@ export function MyPets() {
                   <KibbleBar filled={p.kibble} amount={money(p.balanceUsd)} name={p.name} />
                   <div className="row" style={{ gap: 6, flexWrap: "wrap" }}>
                     <Badge tone={g.who === wallet.account ? "money" : "neutral"}>{g.who === wallet.account ? "Wallet" : "Guest"}</Badge>
+                    {selfSustaining(p) && <LeafBadge />}
                     {p.trait && <Badge tone="rare">{cap(p.trait)}</Badge>}
                     {p.mood === "hungry" && <Badge tone="warn" dot>Hungry</Badge>}
                     {p.mood === "asleep" && <Badge tone="neutral" dot>Asleep</Badge>}

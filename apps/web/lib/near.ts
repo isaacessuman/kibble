@@ -76,6 +76,9 @@ export type PetView = {
   children?: number;
   stud_fee?: string | null;
   last_bred_at?: number;
+  /** savings jar (v11): NEAR staked for the pet, and the yield paid into its bowl so far */
+  savings?: string;
+  savings_earned?: string;
 };
 export type StudView = { pet: PetView; fee: string };
 export type FamilyView = { parents: [string, string] | null; children: string[] };

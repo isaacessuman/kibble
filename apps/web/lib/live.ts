@@ -37,6 +37,7 @@ export function fromView(v: PetView, owner = ""): Pet {
     children: v.children ?? 0,
     studFee: v.stud_fee ?? null,
     lastBredAt: v.last_bred_at ?? 0,
+    savingsNear: v.savings ? Number(BigInt(v.savings) / 1_000_000_000_000_000_000n) / 1_000_000 : 0,
   };
 }
 

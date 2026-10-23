@@ -42,6 +42,8 @@ export type Pet = {
   lastBredAt?: number;
   /** what it grew up into at level 5 (see care-rules.ts) */
   form?: Form;
+  /** NEAR in its savings jar (v11), as a number of NEAR */
+  savingsNear?: number;
 };
 
 /** The one worn item a render shows: the head first, then the face, then the neck. */
@@ -83,6 +85,15 @@ export function renderFor(pet: Pick<Pet, "species" | "mood" | "trait"> & { outfi
   const slug = item ? `fed-${item}` : pet.mood === "content" ? (pet.form ? `form-${pet.form}` : pet.trait ?? "fed") : pet.mood;
   return `/pets/${pet.species}-${slug}.webp`;
 }
+
+/** What a thought costs, in NEAR, and the yield a savings jar earns, a year (an estimate until
+    the jar has a week of its own history; see lib/savings.ts). */
+export const THOUGHT_NEAR = 0.0008;
+export const SAVINGS_RATE_ESTIMATE = 0.05;
+/** Thoughts a day a jar pays for at a yearly rate. */
+export const thoughtsPerDay = (savingsNear: number, rate = SAVINGS_RATE_ESTIMATE) => (savingsNear * rate) / 365 / THOUGHT_NEAR;
+/** A pet whose savings pay for at least one thought a day feeds itself: it wears the leaf. */
+export const selfSustaining = (p: Pick<Pet, "savingsNear">, rate = SAVINGS_RATE_ESTIMATE) => thoughtsPerDay(p.savingsNear ?? 0, rate) >= 1;
 
 export const money = (usd: number) => `$${usd.toFixed(2)}`;
 

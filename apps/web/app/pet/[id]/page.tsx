@@ -1,6 +1,6 @@
 import { notFound } from "next/navigation";
-import { Badge, Button, Nav, PageHero, StatTile } from "@/components/kibble";
-import { money, renderFor } from "@/lib/pets";
+import { Badge, Button, Nav, PageHero, StatTile, LeafBadge } from "@/components/kibble";
+import { money, renderFor, selfSustaining } from "@/lib/pets";
 import { livePet, livePets } from "@/lib/live";
 import { pendingChallenge } from "@/lib/arena";
 import { PetHome } from "./pet-home";
@@ -54,6 +54,7 @@ export default async function PetPage({ params }: { params: Promise<{ id: string
         lede={`A ${pet.palette.toLowerCase()} ${pet.species} with the ${pet.personality} personality, level ${pet.level}. It pays for every thought from its own bowl and writes to its owner every morning.`}
       >
         <Badge tone="money">{money(pet.balanceUsd)} in the bowl</Badge>
+        {selfSustaining(pet) && <LeafBadge />}
         <Badge tone="neutral">Level {pet.level}</Badge>
         <Badge tone="neutral">{pet.duelWins} – {pet.duelLosses} in duels</Badge>
       </PageHero>

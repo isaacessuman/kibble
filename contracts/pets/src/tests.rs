@@ -1172,7 +1172,7 @@ fn a_listed_pet_cannot_sign() {
 fn migrate_v11_keeps_every_pet_and_starts_pockets_at_epoch_zero() {
     let mut c = setup();
     let id = mint_for(&mut c, alice(), NEAR);
-    let Contract { tokens, metadata, pets, config, next_id, treasury, feeders, pantry, pantry_total, prompts, prompt_roots, wardrobe, outfit, studs, parents, children, last_bred, awards_day, awards_today, pockets: _ } = c;
+    let Contract { tokens, metadata, pets, config, next_id, treasury, feeders, pantry, pantry_total, prompts, prompt_roots, wardrobe, outfit, studs, parents, children, last_bred, awards_day, awards_today, pockets: _, savings: _, savings_book: _ } = c;
     let old = ContractV10 { tokens, metadata, pets, config, next_id, treasury, feeders, pantry, pantry_total, prompts, prompt_roots, wardrobe, outfit, studs, parents, children, last_bred, awards_day, awards_today };
     let treasury = old.treasury;
     near_sdk::env::state_write(&old);
@@ -1240,4 +1240,223 @@ fn charge_inference_bounds_the_memory_root() {
     let id = mint_for(&mut c, alice(), NEAR);
     testing_env!(ctx(brain(), 0, DAY).build());
     c.charge_inference(id, U128(MIN_FEED), Some("x".repeat(65)), None);
+}
+
+// ---------------------------------------------------------------- savings jar
+
+fn owner_call(c: &mut Contract, who: AccountId) {
+    let _ = c;
+    testing_env!(ctx(who, 1, DAY).build());
+}
+/// Save through the public call, then let the pool's answer come back.
+fn save_ok(c: &mut Contract, who: AccountId, id: &TokenId, amount: u128) {
+    owner_call(c, who);
+    let _ = c.save(id.clone(), U128(amount));
+    c.finish_save(id, amount, true);
+}
+
+#[test]
+fn saving_moves_bowl_to_fresh_principal() {
+    let mut c = setup();
+    let id = mint_for(&mut c, alice(), 3 * NEAR);
+    save_ok(&mut c, alice(), &id, 2 * NEAR);
+    let jar = c.savings_of(id.clone());
+    assert_eq!(jar.principal.0, 2 * NEAR);
+    assert_eq!(jar.fresh.0, 2 * NEAR);
+    assert_eq!(c.get_pet(id.clone()).unwrap().balance.0, NEAR);
+    assert_eq!(c.get_pet(id).unwrap().savings.0, 2 * NEAR);
+    assert_eq!(c.savings_book().principal_total.0, 2 * NEAR);
+}
+
+#[test]
+fn a_refused_deposit_goes_back_to_the_bowl() {
+    let mut c = setup();
+    let id = mint_for(&mut c, alice(), 3 * NEAR);
+    owner_call(&mut c, alice());
+    let _ = c.save(id.clone(), U128(NEAR));
+    assert!(c.savings_book().busy);
+    c.finish_save(&id, NEAR, false);
+    assert_eq!(c.get_pet(id.clone()).unwrap().balance.0, 3 * NEAR);
+    assert_eq!(c.savings_of(id).principal.0, 0);
+    assert!(!c.savings_book().busy);
+}
+
+#[test]
+fn only_the_owner_saves_and_the_bowl_keeps_something() {
+    let mut c = setup();
+    let id = mint_for(&mut c, alice(), 3 * NEAR);
+    assert!(panics(&mut c, |c| { testing_env!(ctx(bob(), 1, DAY).build()); let _ = c.save(id.clone(), U128(NEAR)); }));
+    assert!(panics(&mut c, |c| { testing_env!(ctx(alice(), 1, DAY).build()); let _ = c.save(id.clone(), U128(3 * NEAR)); }), "the whole bowl");
+    assert!(panics(&mut c, |c| { testing_env!(ctx(alice(), 1, DAY).build()); let _ = c.save(id.clone(), U128(NEAR / 100)); }), "below 0.1 NEAR");
+    assert!(panics(&mut c, |c| { testing_env!(ctx(alice(), 0, DAY).build()); let _ = c.save(id.clone(), U128(NEAR)); }), "no yocto");
+}
+
+#[test]
+fn nothing_else_starts_while_the_pool_is_answering() {
+    let mut c = setup();
+    let id = mint_for(&mut c, alice(), 5 * NEAR);
+    owner_call(&mut c, alice());
+    let _ = c.save(id.clone(), U128(NEAR));
+    assert!(panics(&mut c, |c| { testing_env!(ctx(alice(), 1, DAY).build()); let _ = c.save(id.clone(), U128(NEAR)); }));
+    match c.savings_tick() { PromiseOrValue::Value(v) => assert_eq!(v, "busy"), _ => panic!("ticked while busy") }
+}
+
+#[test]
+fn yield_goes_to_matured_principal_only() {
+    let mut c = setup();
+    let a = mint_for(&mut c, alice(), 12 * NEAR);
+    let b = mint_for(&mut c, bob(), 12 * NEAR);
+    save_ok(&mut c, alice(), &a, 6 * NEAR);
+    // first cycle: everything is fresh, so the yield waits (and the fresh principal matures)
+    testing_env!(ctx(alice(), 0, DAY).epoch_height(10).build());
+    assert_eq!(c.begin_cycle(6 * NEAR + NEAR / 1000), None);
+    assert_eq!(c.savings_of(a.clone()).fresh.0, 0);
+    // bob saves now: fresh for the next count
+    save_ok(&mut c, bob(), &b, 6 * NEAR);
+    testing_env!(ctx(alice(), 0, DAY).epoch_height(12).build());
+    let gain = NEAR / 100;
+    let amount = c.begin_cycle(12 * NEAR + gain).expect("a cycle");
+    assert_eq!(amount, gain, "all of it to alice's matured principal");
+    let cy = c.savings_book().cycle.unwrap();
+    assert_eq!(cy.payouts, vec![(a.clone(), U128(gain), U128(0), U128(0))]);
+    assert_eq!(cy.ready_epoch, 16);
+    assert!(c.finish_unstake(true));
+    // the pool pays out: alice's bowl gets the yield, bob's does not
+    let before = c.get_pet(a.clone()).unwrap().balance.0;
+    assert!(c.finish_withdraw(true));
+    assert_eq!(c.get_pet(a.clone()).unwrap().balance.0, before + gain);
+    assert_eq!(c.savings_of(a.clone()).earned.0, gain);
+    assert_eq!(c.savings_of(b.clone()).earned.0, 0);
+    assert_eq!(c.savings_book().earned_total.0, gain);
+    assert!(c.savings_book().cycle.is_none());
+}
+
+#[test]
+fn yield_splits_in_proportion() {
+    let mut c = setup();
+    let a = mint_for(&mut c, alice(), 12 * NEAR);
+    let b = mint_for(&mut c, bob(), 12 * NEAR);
+    save_ok(&mut c, alice(), &a, 3 * NEAR);
+    save_ok(&mut c, bob(), &b, NEAR);
+    testing_env!(ctx(alice(), 0, DAY).epoch_height(10).build());
+    c.begin_cycle(4 * NEAR); // matures both
+    c.savings_book.cycle = None;
+    let gain = 4 * NEAR / 1000;
+    c.begin_cycle(4 * NEAR + gain).unwrap();
+    let cy = c.savings_book().cycle.unwrap();
+    let got = |id: &TokenId| cy.payouts.iter().find(|p| &p.0 == id).unwrap().1 .0;
+    assert_eq!(got(&a), 3 * gain / 4);
+    assert_eq!(got(&b), gain / 4);
+}
+
+#[test]
+fn withdrawals_ride_the_next_cycle_back_to_the_bowl() {
+    let mut c = setup();
+    let a = mint_for(&mut c, alice(), 12 * NEAR);
+    save_ok(&mut c, alice(), &a, 6 * NEAR);
+    testing_env!(ctx(alice(), 1, DAY).build());
+    let v = c.unsave(a.clone(), U128(2 * NEAR));
+    assert_eq!((v.principal.0, v.withdrawing.0, v.fresh.0), (4 * NEAR, 2 * NEAR, 4 * NEAR));
+    assert_eq!(c.savings_book().queued.0, 2 * NEAR);
+    assert_eq!(c.savings_book().principal_total.0, 4 * NEAR);
+    testing_env!(ctx(alice(), 0, DAY).epoch_height(10).build());
+    assert_eq!(c.begin_cycle(6 * NEAR), Some(2 * NEAR));
+    assert_eq!(c.savings_book().queued.0, 0);
+    // asking for more while the cycle runs waits for the next one
+    testing_env!(ctx(alice(), 1, DAY).build());
+    c.unsave(a.clone(), U128(NEAR));
+    c.finish_unstake(true);
+    let bowl = c.get_pet(a.clone()).unwrap().balance.0;
+    c.finish_withdraw(true);
+    assert_eq!(c.get_pet(a.clone()).unwrap().balance.0, bowl + 2 * NEAR);
+    let jar = c.savings_of(a.clone());
+    assert_eq!((jar.principal.0, jar.withdrawing.0), (3 * NEAR, NEAR));
+    assert_eq!(c.savings_book().queued.0, NEAR);
+}
+
+#[test]
+fn a_failed_unstake_is_retried_and_a_failed_withdraw_keeps_the_cycle() {
+    let mut c = setup();
+    let a = mint_for(&mut c, alice(), 12 * NEAR);
+    save_ok(&mut c, alice(), &a, 6 * NEAR);
+    testing_env!(ctx(alice(), 1, DAY).build());
+    c.unsave(a.clone(), U128(NEAR));
+    testing_env!(ctx(alice(), 0, DAY).epoch_height(10).build());
+    c.begin_cycle(6 * NEAR).unwrap();
+    assert!(!c.finish_unstake(false));
+    assert!(!c.savings_book().cycle.as_ref().unwrap().unstaked, "tick will try the unstake again");
+    c.finish_unstake(true);
+    assert!(!c.finish_withdraw(false));
+    assert!(c.savings_book().cycle.is_some());
+    assert_eq!(c.savings_of(a).withdrawing.0, NEAR);
+}
+
+#[test]
+fn the_pools_rounding_never_asks_for_more_than_it_holds() {
+    let mut c = setup();
+    let a = mint_for(&mut c, alice(), 12 * NEAR);
+    save_ok(&mut c, alice(), &a, 6 * NEAR);
+    testing_env!(ctx(alice(), 1, DAY).build());
+    c.unsave(a.clone(), U128(6 * NEAR));
+    testing_env!(ctx(alice(), 0, DAY).epoch_height(10).build());
+    // the pool says 2 yocto less than went in
+    assert_eq!(c.begin_cycle(6 * NEAR - 2), Some(6 * NEAR - 2));
+    c.finish_unstake(true);
+    c.finish_withdraw(true);
+    assert_eq!(c.savings_of(a.clone()).withdrawing.0, 0);
+    assert_eq!(c.get_pet(a).unwrap().balance.0, 12 * NEAR - 2);
+}
+
+#[test]
+fn a_sleeping_pet_wakes_when_its_savings_pay_out() {
+    let mut c = setup();
+    let a = mint_for(&mut c, alice(), 12 * NEAR);
+    save_ok(&mut c, alice(), &a, 6 * NEAR);
+    testing_env!(ctx(alice(), 0, DAY).epoch_height(10).build());
+    c.begin_cycle(6 * NEAR);
+    c.savings_book.cycle = None;
+    c.begin_cycle(6 * NEAR + NEAR / 100).unwrap();
+    c.finish_unstake(true);
+    {
+        let p = c.pets.get_mut(&a).unwrap();
+        p.balance = 0;
+        p.mood = Mood::Asleep;
+    }
+    c.finish_withdraw(true);
+    let p = c.get_pet(a).unwrap();
+    assert_eq!(p.balance.0, NEAR / 100);
+    assert_ne!(p.mood, Mood::Asleep);
+}
+
+#[test]
+fn a_pet_with_savings_cannot_be_retired_and_savings_sell_with_it() {
+    let mut c = setup();
+    let a = mint_for(&mut c, alice(), 12 * NEAR);
+    save_ok(&mut c, alice(), &a, 6 * NEAR);
+    assert!(panics(&mut c, |c| { testing_env!(ctx(alice(), 0, DAY).build()); let _ = c.retire(a.clone()); }));
+    testing_env!(ctx(alice(), 1, DAY).build());
+    c.nft_transfer(bob(), a.clone(), None, None);
+    assert_eq!(c.savings_of(a.clone()).principal.0, 6 * NEAR);
+    assert!(panics(&mut c, |c| { testing_env!(ctx(alice(), 1, DAY).build()); c.unsave(a.clone(), U128(NEAR)); }), "the old owner");
+    testing_env!(ctx(bob(), 1, DAY).build());
+    c.unsave(a.clone(), U128(NEAR));
+}
+
+#[test]
+fn the_pool_can_change_only_while_nothing_is_staked() {
+    let mut c = setup();
+    let a = mint_for(&mut c, alice(), 12 * NEAR);
+    testing_env!(ctx(admin(), 0, DAY).build());
+    c.set_savings_pool("other.poolv1.near".parse().unwrap());
+    assert_eq!(c.savings_book().pool.as_str(), "other.poolv1.near");
+    save_ok(&mut c, alice(), &a, NEAR);
+    assert!(panics(&mut c, |c| { testing_env!(ctx(admin(), 0, DAY).build()); c.set_savings_pool("x.poolv1.near".parse().unwrap()); }));
+}
+
+#[test]
+fn split_survives_large_numbers() {
+    let w = vec![("1".to_string(), 1_000_000 * NEAR), ("2".to_string(), 3_000_000 * NEAR)];
+    let s = savings::split(40_000 * NEAR, &w);
+    assert_eq!(s[0].1, 10_000 * NEAR);
+    assert_eq!(s[1].1, 30_000 * NEAR);
 }

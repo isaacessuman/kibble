@@ -691,3 +691,31 @@ a.card:hover{translate:0 -4px;box-shadow:0 22px 44px rgba(31,26,46,.14)}
 .kb-care__row span{font-weight:700;color:var(--ink-soft)}
 .kb-care__row b{font-family:var(--font-display, "Fredoka"),sans-serif;font-weight:600;font-size:20px}
 .kb-care i.is-quiet{box-shadow:inset 0 0 0 1px var(--cream-200)}
+
+/* ---------- savings jar (pet page, Endow A) and the leaf ---------- */
+.kb-leaf{display:inline-flex;align-items:center;gap:8px;padding:7px 14px;border-radius:999px;background:var(--mint-soft);color:var(--mint);font-weight:800;font-size:13px}
+.kb-jar{display:grid;grid-template-columns:minmax(0,1fr);gap:16px;margin-top:20px}
+@media (min-width:900px){.kb-jar:has(.kb-jar__dialog){grid-template-columns:minmax(0,1.25fr) minmax(0,1fr)}}
+.kb-jar__card,.kb-jar__dialog{display:flex;flex-direction:column;gap:16px}
+.kb-jar__head{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}
+.kb-jar__head h3{margin:0}
+.kb-jar__body{display:grid;grid-template-columns:minmax(0,1fr);gap:20px;align-items:center}
+@media (min-width:560px){.kb-jar__body{grid-template-columns:180px minmax(0,1fr)}}
+.kb-jar__rows{display:flex;flex-direction:column;gap:10px}
+.kb-jar__art{position:relative;width:170px;height:210px;margin:0 auto;overflow:hidden}
+.kb-jar__glass{position:absolute;left:8px;right:8px;bottom:0;height:160px;border-radius:30px 30px 40px 40px;border:5px solid var(--cream-200);background:color-mix(in srgb,var(--cream-000) 55%,transparent);overflow:hidden}
+.kb-jar__fill{position:absolute;left:0;right:0;bottom:0;background:repeating-radial-gradient(circle at 20% 30%,#f3c44f 0 9px,#e7a21a 10px 12px);transition:height 1s cubic-bezier(.3,1.2,.5,1)}
+.kb-jar__mark{position:absolute;left:0;right:0;border-top:2px dashed var(--kibble);font-size:10px;font-weight:800;color:var(--kibble-deep);text-align:center;letter-spacing:.04em;text-transform:uppercase;padding-top:2px}
+.kb-jar__lid{position:absolute;left:26px;right:26px;bottom:160px;height:16px;border-radius:8px;background:#c98a3a}
+.kb-jar__coin{position:absolute;top:0;left:46px;width:24px;height:24px;border-radius:999px;background:radial-gradient(circle at 35% 35%,#ffe9a8,#e7a21a);box-shadow:inset 0 -3px 0 rgba(0,0,0,.12);animation:kbJarDrop 3.2s ease-in infinite}
+.kb-jar__coin:nth-child(2){left:92px;animation-delay:1.1s}.kb-jar__coin:nth-child(3){left:70px;animation-delay:2.2s}
+@keyframes kbJarDrop{0%{transform:translateY(0);opacity:0}12%{opacity:1}70%{transform:translateY(150px);opacity:1}100%{transform:translateY(160px);opacity:0}}
+@media (prefers-reduced-motion:reduce){.kb-jar__coin{animation:none;opacity:0}}
+.kb-jar__amt{display:flex;justify-content:space-between;align-items:baseline;gap:12px;font-weight:800}
+.kb-jar__amt b{font-family:var(--font-display,"Fredoka"),sans-serif;font-weight:600;font-size:30px}
+.kb-jar__slider{appearance:none;-webkit-appearance:none;width:100%;height:10px;border-radius:999px;background:linear-gradient(90deg,var(--kibble) 0 var(--p,50%),var(--cream-200) var(--p,50%));outline-offset:4px}
+.kb-jar__slider::-webkit-slider-thumb{-webkit-appearance:none;width:26px;height:26px;border-radius:999px;background:var(--cream-000);border:4px solid var(--kibble);box-shadow:0 2px 6px rgba(31,26,46,.2)}
+.kb-jar__slider::-moz-range-thumb{width:20px;height:20px;border-radius:999px;background:var(--cream-000);border:4px solid var(--kibble)}
+.kb-jar__scale{display:flex;justify-content:space-between;font-size:13px;font-weight:700;color:var(--ink-soft)}
+.kb-jar__proj{display:flex;flex-direction:column;gap:4px;padding:14px 16px;border-radius:18px;background:var(--gold-soft)}
+.kb-leaf--sm{padding:3px 6px;vertical-align:middle}

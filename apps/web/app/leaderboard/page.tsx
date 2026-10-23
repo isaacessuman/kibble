@@ -1,6 +1,6 @@
 import Link from "next/link";
-import { Badge, Button, KibbleBar, Nav, PageHero, PetSprite } from "@/components/kibble";
-import { money, renderFor, type Pet } from "@/lib/pets";
+import { Badge, Button, KibbleBar, Nav, PageHero, PetSprite, LeafBadge } from "@/components/kibble";
+import { money, renderFor, type Pet, selfSustaining } from "@/lib/pets";
 import { livePets } from "@/lib/live";
 
 export const dynamic = "force-dynamic";
@@ -55,7 +55,7 @@ export default async function Leaderboard({ searchParams }: { searchParams: Prom
                       <div className="row" style={{ gap: 12 }}>
                         {/* eslint-disable-next-line @next/next/no-img-element */}
                         <img src={renderFor(p)} alt="" style={{ width: 44, height: 44, borderRadius: "var(--radius-sm)", objectFit: "cover" }} />
-                        <div className="stack" style={{ gap: 0 }}><span className="title">{p.name}</span><span className="small muted">{cap(p.species)} · {p.personality}</span></div>
+                        <div className="stack" style={{ gap: 0 }}><span className="title">{p.name}{selfSustaining(p) && <> <LeafBadge compact /></>}</span><span className="small muted">{cap(p.species)} · {p.personality}</span></div>
                       </div>
                     </td>
                     <td className="num">{p.ageDays} d</td>

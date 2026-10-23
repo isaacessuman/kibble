@@ -3,7 +3,9 @@
 //! A pet is a NEP-171 NFT plus onchain state and a balance held by this contract in the pet's
 //! name. The balance can only leave for four reasons: inference charges (by the brain account,
 //! within a daily cap), duel stakes and job settlement (by the arena contract), transfer with
-//! the token, or retirement by the owner. Nothing else can move a pet's money.
+//! the token, or retirement by the owner. The owner may also move part of it into the pet's
+//! savings jar (staked, see `savings.rs`), from which it only ever comes back to the same bowl.
+//! Nothing else can move a pet's money.
 
 use near_contract_standards::non_fungible_token::approval::NonFungibleTokenApproval;
 use near_contract_standards::non_fungible_token::core::{
@@ -27,9 +29,11 @@ use std::collections::HashMap;
 
 pub mod pet;
 pub mod pocket;
+pub mod savings;
 pub mod policy;
 pub use pet::{item_bit, item_slugs, FamilyView, ItemView, Mood, Pet, PetView, Species, StudView, Trait, ITEMS};
 pub use pocket::{PocketState, PocketTx, PocketView};
+pub use savings::{Cycle, Savings, SavingsBook, SavingsBookView, SavingsView};
 pub use policy::{daily_cap, stake_cap, PolicyView};
 
 const NANOS_PER_DAY: u64 = 86_400_000_000_000;
@@ -76,6 +80,7 @@ enum StorageKey {
     Children,
     LastBred,
     Pockets,
+    Savings,
 }
 
 /// State layout before `feeders` existed (v2).
@@ -251,6 +256,9 @@ pub struct Contract {
     awards_today: u128,
     /// Each pocket's epoch and nonce count (see `pocket.rs`). Absent means it never signed and never changed hands since v11.
     pockets: LookupMap<TokenId, PocketState>,
+    /// Each pet's savings jar and the book for the staking pool (see `savings.rs`).
+    savings: IterableMap<TokenId, Savings>,
+    savings_book: SavingsBook,
 }
 
 #[near]
@@ -281,6 +289,8 @@ impl Contract {
             awards_day: 0,
             awards_today: 0,
             pockets: LookupMap::new(StorageKey::Pockets),
+            savings: IterableMap::new(StorageKey::Savings),
+            savings_book: SavingsBook::new(),
         }
     }
 
@@ -310,6 +320,8 @@ impl Contract {
             awards_day: 0,
             awards_today: 0,
             pockets: LookupMap::new(StorageKey::Pockets),
+            savings: IterableMap::new(StorageKey::Savings),
+            savings_book: SavingsBook::new(),
         }
     }
 
@@ -339,6 +351,8 @@ impl Contract {
             awards_day: 0,
             awards_today: 0,
             pockets: LookupMap::new(StorageKey::Pockets),
+            savings: IterableMap::new(StorageKey::Savings),
+            savings_book: SavingsBook::new(),
         }
     }
 
@@ -368,6 +382,8 @@ impl Contract {
             awards_day: 0,
             awards_today: 0,
             pockets: LookupMap::new(StorageKey::Pockets),
+            savings: IterableMap::new(StorageKey::Savings),
+            savings_book: SavingsBook::new(),
         }
     }
 
@@ -397,6 +413,8 @@ impl Contract {
             awards_day: 0,
             awards_today: 0,
             pockets: LookupMap::new(StorageKey::Pockets),
+            savings: IterableMap::new(StorageKey::Savings),
+            savings_book: SavingsBook::new(),
         }
     }
 
@@ -426,11 +444,14 @@ impl Contract {
             awards_day: 0,
             awards_today: 0,
             pockets: LookupMap::new(StorageKey::Pockets),
+            savings: IterableMap::new(StorageKey::Savings),
+            savings_book: SavingsBook::new(),
         }
     }
 
-    /// One-time upgrade from v10: adds the pocket epochs. Every pocket starts at epoch 0 with no
-    /// signatures counted; signatures asked for under v10 were bare hashes and cannot be counted.
+    /// One-time upgrade from v10: adds the pocket epochs and the savings jars. Every pocket starts
+    /// at epoch 0 with no signatures counted (signatures asked for under v10 were bare hashes and
+    /// cannot be counted); every jar starts empty, staking with `savings::DEFAULT_POOL`.
     #[private]
     #[init(ignore_state)]
     pub fn migrate_v11() -> Self {
@@ -456,6 +477,8 @@ impl Contract {
             awards_day: old.awards_day,
             awards_today: old.awards_today,
             pockets: LookupMap::new(StorageKey::Pockets),
+            savings: IterableMap::new(StorageKey::Savings),
+            savings_book: SavingsBook::new(),
         }
     }
 
@@ -499,6 +522,8 @@ impl Contract {
             awards_day: 0,
             awards_today: 0,
             pockets: LookupMap::new(StorageKey::Pockets),
+            savings: IterableMap::new(StorageKey::Savings),
+            savings_book: SavingsBook::new(),
         }
     }
 
@@ -750,6 +775,9 @@ impl Contract {
         require!(env::predecessor_account_id() == owner, "Only the owner can retire a pet");
         let pet = self.pets.remove(&pet_id).expect("No such pet");
         require!(pet.locked == 0, "Pet is in a duel or job");
+        let jar = self.savings.get(&pet_id).copied().unwrap_or_default();
+        require!(jar.principal == 0 && jar.withdrawing == 0, "Take the savings back into the bowl before retiring the pet");
+        self.savings.remove(&pet_id);
         let aside = self.pantry.remove(&pet_id).unwrap_or(0);
         self.pantry_total = self.pantry_total.saturating_sub(aside);
         let refund = pet.balance + aside;
@@ -1271,6 +1299,113 @@ impl Contract {
         self.pockets.insert(pet_id.clone(), s);
     }
 
+    fn assert_savings_idle(&self) {
+        require!(self.savings_book.busy_since.is_none(), "The savings jar is busy with the pool; try again in a minute");
+    }
+
+    /// The pool took the deposit (or refunded it): book it as fresh principal, or put it back in the bowl.
+    fn finish_save(&mut self, pet_id: &TokenId, amount: u128, ok: bool) -> bool {
+        self.savings_book.busy_since = None;
+        if ok {
+            let mut jar = self.savings.get(pet_id).copied().unwrap_or_default();
+            jar.principal += amount;
+            jar.fresh += amount;
+            self.savings.insert(pet_id.clone(), jar);
+            self.savings_book.principal_total += amount;
+        } else if let Some(pet) = self.pets.get_mut(pet_id) {
+            pet.balance += amount;
+        } else {
+            self.treasury += amount;
+        }
+        ok
+    }
+
+    /// Count the yield (the pool's staked balance above principal and queued withdrawals), split
+    /// it over matured principal, and plan a cycle that unstakes it with the queued withdrawals.
+    /// Fresh principal matures here. Returns what to unstake, or None when it is too little.
+    fn begin_cycle(&mut self, staked: u128) -> Option<u128> {
+        let book = &self.savings_book;
+        let owed = book.principal_total + book.queued;
+        let gain = staked.saturating_sub(owed);
+        let jars: Vec<(TokenId, Savings)> = self.savings.iter().map(|(id, j)| (id.clone(), *j)).collect();
+        let matured: Vec<(TokenId, u128)> = jars.iter().map(|(id, j)| (id.clone(), j.principal - j.fresh)).collect();
+        let shares = savings::split(gain, &matured);
+        let paid_yield: u128 = shares.iter().map(|(_, a)| *a).sum();
+        let queued = book.queued;
+        // fresh principal matures at every count, cycle or not: it earns from here on
+        for (id, j) in &jars {
+            if j.fresh > 0 {
+                self.savings.insert(id.clone(), Savings { fresh: 0, ..*j });
+            }
+        }
+        if paid_yield + queued < savings::MIN_CYCLE && queued == 0 {
+            return None;
+        }
+        // the pool rounds its shares down: never ask it for more than it holds
+        let amount = (paid_yield + queued).min(staked);
+        let mut short = paid_yield + queued - amount;
+        let mut payouts: Vec<(TokenId, U128, U128, U128)> = vec![];
+        for (id, j) in &jars {
+            let y = shares.iter().find(|(i, _)| i == id).map(|(_, a)| *a).unwrap_or(0);
+            let mut w = j.withdrawing;
+            let cut = short.min(w);
+            w -= cut;
+            short -= cut;
+            if y > 0 || j.withdrawing > 0 {
+                payouts.push((id.clone(), U128(y), U128(w), U128(j.withdrawing)));
+            }
+        }
+        let now = env::block_timestamp();
+        self.savings_book.last_count_at = now;
+        // the rate history counts what this cycle pays, over the matured principal that earned it
+        self.savings_book.last_yield = paid_yield;
+        self.savings_book.last_matured = matured.iter().map(|(_, w)| *w).sum();
+        self.savings_book.queued = 0;
+        self.savings_book.cycle = Some(Cycle { amount: U128(amount), ready_epoch: env::epoch_height() + savings::UNLOCK_EPOCHS, payouts, unstaked: false });
+        Some(amount)
+    }
+
+    fn finish_unstake(&mut self, ok: bool) -> bool {
+        self.savings_book.busy_since = None;
+        if let Some(c) = self.savings_book.cycle.as_mut() {
+            if ok {
+                c.unstaked = true;
+                c.ready_epoch = env::epoch_height() + savings::UNLOCK_EPOCHS;
+            }
+        }
+        ok
+    }
+
+    /// The pool paid out: every pet in the cycle gets its yield and returned savings in the bowl.
+    fn finish_withdraw(&mut self, ok: bool) -> bool {
+        self.savings_book.busy_since = None;
+        if !ok {
+            return false;
+        }
+        let Some(c) = self.savings_book.cycle.take() else { return false };
+        let now = env::block_timestamp();
+        for (id, y, w, asked) in &c.payouts {
+            let mut jar = self.savings.get(id).copied().unwrap_or_default();
+            jar.earned += y.0;
+            // what was asked back for this cycle leaves `withdrawing`; anything asked since waits for the next
+            jar.withdrawing = jar.withdrawing.saturating_sub(asked.0);
+            self.savings.insert(id.clone(), jar);
+            match self.pets.get_mut(id) {
+                Some(pet) => {
+                    pet.balance += y.0 + w.0;
+                    if pet.mood == Mood::Asleep && pet.balance > 0 {
+                        pet.mood = Mood::Content;
+                        pet.woke_at = Some(now);
+                    }
+                }
+                None => self.treasury += y.0 + w.0,
+            }
+            self.savings_book.earned_total += y.0;
+        }
+        log!("EVENT_JSON:{}", serde_json::json!({"standard":"kibble","version":"1.1.0","event":"savings_paid","data":{"amount":c.amount,"pets":c.payouts.len()}}).to_string());
+        true
+    }
+
     fn is_listed(&self, pet_id: &TokenId) -> bool {
         self.tokens.approvals_by_id.as_ref().and_then(|a| a.get(pet_id)).map(|m| !m.is_empty()).unwrap_or(false)
     }
@@ -1399,6 +1534,159 @@ impl Contract {
         format!("0x{}", pocket::to_hex(&tx.signing_hash()))
     }
 
+    // ---------------------------------------------------------- savings jar
+
+    /// Owner only: move `amount` from the bowl into the savings jar, staked with the pool. At
+    /// least 0.1 NEAR, and the bowl keeps something so the pet stays awake. It earns from the
+    /// next cycle on.
+    #[payable]
+    pub fn save(&mut self, pet_id: TokenId, amount: U128) -> Promise {
+        require!(env::predecessor_account_id() == self.owner_of(&pet_id), "Only the owner can fill the savings jar");
+        require!(env::attached_deposit() == ONE_YOCTO, "Attach exactly 1 yoctoNEAR");
+        self.assert_savings_idle();
+        require!(amount.0 >= savings::MIN_SAVE, "Save at least 0.1 NEAR");
+        let pet = self.pets.get_mut(&pet_id).expect("No such pet");
+        require!(pet.balance > amount.0 + MIN_FEED, "Leave a little in the bowl, or the pet falls asleep");
+        pet.balance -= amount.0;
+        self.savings_book.busy_since = Some(env::block_timestamp());
+        log!("EVENT_JSON:{}", serde_json::json!({"standard":"kibble","version":"1.1.0","event":"save","data":{"pet_id":pet_id,"amount":amount}}).to_string());
+        Promise::new(self.savings_book.pool.clone())
+            .function_call("deposit_and_stake".to_string(), b"{}".to_vec(), NearToken::from_yoctonear(amount.0), savings::GAS_POOL)
+            .then(Self::ext(env::current_account_id()).with_static_gas(savings::GAS_SAVINGS_CALLBACK).on_saved(pet_id, amount))
+    }
+
+    #[private]
+    pub fn on_saved(&mut self, pet_id: TokenId, amount: U128, #[callback_result] r: Result<(), PromiseError>) -> bool {
+        self.finish_save(&pet_id, amount.0, r.is_ok())
+    }
+
+    /// Owner only: ask for `amount` of savings back. It joins the next cycle and lands in the bowl
+    /// when the pool releases it, about two days later.
+    #[payable]
+    pub fn unsave(&mut self, pet_id: TokenId, amount: U128) -> SavingsView {
+        require!(env::predecessor_account_id() == self.owner_of(&pet_id), "Only the owner can empty the savings jar");
+        require!(env::attached_deposit() == ONE_YOCTO, "Attach exactly 1 yoctoNEAR");
+        let mut jar = self.savings.get(&pet_id).copied().unwrap_or_default();
+        require!(amount.0 > 0 && amount.0 <= jar.principal, "Not that much in the savings jar");
+        let from_fresh = amount.0.min(jar.fresh);
+        jar.fresh -= from_fresh;
+        jar.principal -= amount.0;
+        jar.withdrawing += amount.0;
+        self.savings_book.principal_total -= amount.0;
+        self.savings_book.queued += amount.0;
+        self.savings.insert(pet_id.clone(), jar);
+        log!("EVENT_JSON:{}", serde_json::json!({"standard":"kibble","version":"1.1.0","event":"unsave","data":{"pet_id":pet_id,"amount":amount}}).to_string());
+        jar.into()
+    }
+
+    /// Anyone: move the savings cycle along. With no cycle running it reads the pool and starts
+    /// one (count the yield, unstake it with the queued withdrawals); with one running and the
+    /// pool's four epochs passed it withdraws and pays every pet. Otherwise it does nothing.
+    pub fn savings_tick(&mut self) -> PromiseOrValue<String> {
+        if self.savings_book.busy_since.is_some() {
+            return PromiseOrValue::Value("busy".to_string());
+        }
+        let me = env::current_account_id();
+        let pool = self.savings_book.pool.clone();
+        match self.savings_book.cycle.clone() {
+            None => {
+                if self.savings_book.principal_total == 0 && self.savings_book.queued == 0 {
+                    return PromiseOrValue::Value("empty".to_string());
+                }
+                self.savings_book.busy_since = Some(env::block_timestamp());
+                let args = serde_json::json!({ "account_id": me }).to_string().into_bytes();
+                PromiseOrValue::Promise(
+                    Promise::new(pool)
+                        .function_call("get_account_staked_balance".to_string(), args, NearToken::from_yoctonear(0), savings::GAS_POOL_VIEW)
+                        .then(Self::ext(me).with_static_gas(Gas::from_tgas(90)).on_savings_counted()),
+                )
+            }
+            Some(c) if !c.unstaked => {
+                // the unstake did not go through last time: try it again
+                self.savings_book.busy_since = Some(env::block_timestamp());
+                let args = serde_json::json!({ "amount": c.amount }).to_string().into_bytes();
+                PromiseOrValue::Promise(
+                    Promise::new(pool)
+                        .function_call("unstake".to_string(), args, NearToken::from_yoctonear(0), savings::GAS_POOL)
+                        .then(Self::ext(me).with_static_gas(savings::GAS_SAVINGS_CALLBACK).on_savings_unstaked()),
+                )
+            }
+            Some(c) if env::epoch_height() >= c.ready_epoch => {
+                self.savings_book.busy_since = Some(env::block_timestamp());
+                let args = serde_json::json!({ "amount": c.amount }).to_string().into_bytes();
+                PromiseOrValue::Promise(
+                    Promise::new(pool)
+                        .function_call("withdraw".to_string(), args, NearToken::from_yoctonear(0), savings::GAS_POOL)
+                        .then(Self::ext(me).with_static_gas(Gas::from_tgas(40)).on_savings_withdrawn()),
+                )
+            }
+            Some(_) => PromiseOrValue::Value("waiting for the pool".to_string()),
+        }
+    }
+
+    #[private]
+    pub fn on_savings_counted(&mut self, #[callback_result] staked: Result<U128, PromiseError>) -> PromiseOrValue<String> {
+        self.savings_book.busy_since = None;
+        let Ok(staked) = staked else { return PromiseOrValue::Value("the pool did not answer".to_string()) };
+        match self.begin_cycle(staked.0) {
+            None => PromiseOrValue::Value("nothing to unstake yet".to_string()),
+            Some(amount) => {
+                self.savings_book.busy_since = Some(env::block_timestamp());
+                let args = serde_json::json!({ "amount": U128(amount) }).to_string().into_bytes();
+                PromiseOrValue::Promise(
+                    Promise::new(self.savings_book.pool.clone())
+                        .function_call("unstake".to_string(), args, NearToken::from_yoctonear(0), savings::GAS_POOL)
+                        .then(Self::ext(env::current_account_id()).with_static_gas(savings::GAS_SAVINGS_CALLBACK).on_savings_unstaked()),
+                )
+            }
+        }
+    }
+
+    #[private]
+    pub fn on_savings_unstaked(&mut self, #[callback_result] r: Result<(), PromiseError>) -> bool {
+        self.finish_unstake(r.is_ok())
+    }
+
+    #[private]
+    pub fn on_savings_withdrawn(&mut self, #[callback_result] r: Result<(), PromiseError>) -> bool {
+        self.finish_withdraw(r.is_ok())
+    }
+
+    pub fn savings_of(&self, pet_id: TokenId) -> SavingsView {
+        self.savings.get(&pet_id).copied().unwrap_or_default().into()
+    }
+
+    pub fn savings_book(&self) -> SavingsBookView {
+        let b = &self.savings_book;
+        SavingsBookView {
+            pool: b.pool.clone(),
+            principal_total: U128(b.principal_total),
+            queued: U128(b.queued),
+            earned_total: U128(b.earned_total),
+            cycle: b.cycle.clone(),
+            busy: b.busy_since.is_some(),
+            last_count_at: b.last_count_at,
+            last_yield: U128(b.last_yield),
+            last_matured: U128(b.last_matured),
+        }
+    }
+
+    /// Admin only: choose the staking pool, while nothing is staked or on its way back.
+    pub fn set_savings_pool(&mut self, pool: AccountId) {
+        self.assert_admin();
+        let b = &self.savings_book;
+        require!(b.principal_total == 0 && b.queued == 0 && b.cycle.is_none() && b.busy_since.is_none(), "Savings are staked with the current pool");
+        self.savings_book.pool = pool;
+    }
+
+    /// Admin only: clear a busy flag whose callback never came back (after an hour).
+    pub fn savings_unstick(&mut self) {
+        self.assert_admin();
+        let since = self.savings_book.busy_since.expect("Not busy");
+        require!(env::block_timestamp() >= since + savings::STUCK_NANOS, "Give it an hour first");
+        self.savings_book.busy_since = None;
+    }
+
     // ------------------------------------------------------------- wardrobe
 
     /// Owner only: choose what the pet wears. Items it does not own yet are bought from its bowl
@@ -1496,6 +1784,9 @@ impl Contract {
         v.children = self.children.get(pet_id).map(|k| k.len() as u32).unwrap_or(0);
         v.stud_fee = self.studs.get(pet_id).map(|f| U128(*f));
         v.last_bred_at = self.last_bred.get(pet_id).copied().unwrap_or(0);
+        let jar = self.savings.get(pet_id).copied().unwrap_or_default();
+        v.savings = U128(jar.principal);
+        v.savings_earned = U128(jar.earned);
         v
     }
     fn view_of(&self, pet_id: &TokenId, now: u64) -> PetView {

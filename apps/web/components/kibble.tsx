@@ -86,6 +86,16 @@ export function KibbleBar({
   );
 }
 
+/** The leaf a self-sustaining pet wears: its savings pay for at least a thought a day. */
+export function LeafBadge({ label = "Feeds itself", compact = false }: { label?: string; compact?: boolean }) {
+  return (
+    <span className={`kb-leaf${compact ? " kb-leaf--sm" : ""}`} title="Its savings pay for at least a thought a day" aria-label={compact ? label : undefined}>
+      <svg viewBox="0 0 24 24" width={compact ? 14 : 16} height={compact ? 14 : 16} fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M5 19c0-8 6-14 15-14 0 9-6 15-14 15" /><path d="M5 19l7-7" /></svg>
+      {!compact && label}
+    </span>
+  );
+}
+
 export function Badge({
   tone = "neutral",
   dot,

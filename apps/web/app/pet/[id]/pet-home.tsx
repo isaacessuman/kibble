@@ -9,10 +9,11 @@ import { LinkWallet } from "./link-wallet";
 import { FirstDay } from "./first-day";
 import { Wardrobe } from "./wardrobe";
 import { Pocket } from "./pocket";
+import { SavingsJar } from "./savings-jar";
 import { MicButton, SpeakerToggle, useSpeech } from "./voice";
 import { loadSession } from "@/lib/session";
 import { Badge, Button, ChatBubble, KibbleBar, PetSprite, Strip } from "@/components/kibble";
-import { dailyCapNear, isGhost, kibbleFor, money, moodFor, personalityFor, renderFor, tierFor, yoctoToUsdClient, type Pet } from "@/lib/pets";
+import { dailyCapNear, isGhost, kibbleFor, money, moodFor, nearUsd, personalityFor, renderFor, tierFor, yoctoToUsdClient, type Pet } from "@/lib/pets";
 import { cachedToken, forgetToken, guestOwnerToken, paidToken, walletOwnerToken } from "@/lib/chat-auth";
 import { useWallet } from "@/lib/wallet";
 import { PETS } from "@/lib/guest-sign";
@@ -232,6 +233,7 @@ export function PetHome({ pet: initial, history = [], lastReceipt = null, others
             {access?.kind === "owner" && <FirstDay pet={pet} talked={msgs.some((m) => m.from === "pet")} onFeed={() => setFeeding(true)} challenge={challenge} />}
             {access?.kind === "owner" && <Wardrobe pet={{ ...pet, outfit }} token={access.token} onDressed={(v) => { absorb(v); router.refresh(); }} />}
             <Pocket petId={pet.id} petName={pet.name} token={access?.kind === "owner" ? access.token : undefined} isOwner={access?.kind === "owner"} />
+            <SavingsJar petId={pet.id} petName={pet.name} bowlNear={pet.balanceUsd / nearUsd()} isWalletOwner={isWalletOwner} />
             <div className="card stack" style={{ gap: 8 }}>
               <span className="label muted">The daily letter</span>
               <span className="small muted">{pet.name} writes to its owner every morning: what happened, how it feels, one small ask. Not charged.</span>

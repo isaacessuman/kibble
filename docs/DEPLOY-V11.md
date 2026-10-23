@@ -1,4 +1,4 @@
-# Pets v11: pocket epochs (not deployed yet)
+# Pets v11: pocket epochs and the savings jar (not deployed yet)
 
 The last open item of the 23 Oct audit (`docs/AUDIT-2026-10-22.md`, "Fourth pass"): a Chain Signatures signature an owner asked for through `pocket_sign` before a sale, a link or a shelter adoption could still be broadcast on Base after the pet changed hands. The chain side needs the admin key, which lives only in Isaac's keychain, so the deploy command is his, run with the app's auto mode off. v11 changes storage, so the deploy carries an init call, `migrate_v11`, which runs once.
 
@@ -21,6 +21,20 @@ v11 does the second and keeps `pet-<id>`:
 What this guarantees, and it can be checked by anyone: once the pocket's nonce on Base (`eth_getTransactionCount(pocket, "latest")`) reaches `inherited_below`, nothing an earlier owner asked for can ever be broadcast; once it reaches `next_nonce`, no unspent signature exists at all. What it does not do: a seller who watches the chain can still broadcast a signature they hold in the seconds after a sale, before the buyer's cancels land. So the passport's existing advice stays true for the moment of sale, but it now has an end: a buyer can see on Base before buying whether any signature is outstanding (`next_nonce` against the Base nonce), and after buying can close every inherited one in a few cancels.
 
 Signatures asked for under v10 were bare hashes and cannot be counted. Every pocket starts v11 at epoch 0 with `next_nonce` 0; the first v11 spend (at the Base nonce, at most 64 ahead) catches the count up. Before deploying, it is worth checking that every v10 `pocket_sign` event was followed by its broadcast (every passport stamp has a Base tx), so no v10 signature is still unspent.
+
+## The savings jar (added 24 Oct, same deploy)
+
+A pet's owner can stake part of the bowl with a NEAR validator; the yield comes back into the bowl and pays for thoughts. About 5% a year at today's numbers (2.5% yearly issuance over ~593M NEAR staked, less the validator's 1%), so roughly 5.8 NEAR saved pays for a thought a day for good. Code: `contracts/pets/src/savings.rs` and the "savings jar" section of `src/lib.rs`.
+
+- `save(pet_id, amount)` (owner, 1 yocto, 100 Tgas from the app): bowl to the pool's `deposit_and_stake`. At least 0.1 NEAR; the bowl keeps a little so the pet stays awake. If the pool refuses, the callback puts it back in the bowl.
+- `unsave(pet_id, amount)` (owner, 1 yocto): savings join the next cycle and land back in the bowl when the pool releases them, about two days later.
+- `savings_tick()` (anyone; the app calls it hourly with the relayer key, 200 Tgas): with no cycle running it reads the pool's staked balance, counts everything above principal plus queued withdrawals as yield, splits it over matured principal (a deposit earns from the next count on, so a deposit made just before a count takes nothing it did not earn), and unstakes the yield with the queued withdrawals. Four epochs later the next tick withdraws and pays every pet's bowl. One cycle at a time, because a second `unstake` would restart the pool's timer for everything already unstaked. A busy flag blocks a new deposit or count while the pool is answering; `savings_unstick` (admin, after an hour) clears one whose callback never came back.
+- The money never leaves the pet: bowl, stake, bowl. It sells with the pet (`nft_transfer` keeps the jar; the new owner controls it), and `retire` refuses a pet whose jar is not empty.
+- Accounting: staked NEAR leaves the account balance at the same moment it leaves the bowl, and comes back as liquid NEAR in the callback that credits the bowls, so `owed`, `free_balance` and `withdraw_treasury` need no change. The pool's share rounding (a few yocto) is never asked for: a cycle unstakes at most what the pool reports.
+- Pool: `astro-stakers.poolv1.near` (largest validator, 1% fee, full uptime when chosen). `set_savings_pool` (admin) works only while nothing is staked or on its way back.
+- Views: `savings_of(pet_id)`, `savings_book()`; `get_pet` and every pet view gain `savings` and `savings_earned`.
+- Tests: 13 new (97 in all): deposit and refused deposit, owner-only and limits, the busy flag, yield to matured principal only, proportional split, withdrawals riding the next cycle (and ones asked during a cycle waiting for the one after), a failed unstake retried and a failed withdraw kept, the pool's rounding, a sleeping pet woken by a payout, retire refused and savings following a sale, the pool switch, and the share math at large amounts.
+- Storage: the wasm grew 35 KB, so `pets.kibble.near` needs about 0.35 NEAR more for storage. Its free balance should cover it; the admin page shows the headroom.
 
 ## What changes in the contract
 
@@ -45,12 +59,12 @@ cd "/Users/isaacessuman/Near Hackathon Project/contracts/pets" && cargo near bui
 shasum -a 256 "/Users/isaacessuman/Near Hackathon Project/target/near/kibble_pets/kibble_pets.wasm"
 ```
 
-The build from this branch (commit on `claude/wizardly-cannon-988650`, same toolchain) printed:
+The build of main with the savings jar (24 Oct, same toolchain) printed:
 
 ```
-size        516108 bytes
-sha256 hex  12806ea72577ce1101702adbd51ca9d326090bc22141d12c5baa177befb5abeb
-sha256 bs58 2FDvddZMsgZRKazZHdjRnfxt1snFfTYKGVjS2Pe6pYyQ
+size        550847 bytes
+sha256 hex  420a70b33f0978eaa6016fbe45ec70cccd5849ffec8889d2e9f8c7e7214780f9
+sha256 bs58 5So9CqQsUenyvpp3pGjRABkHav8Utn3bvqVYGiCQ2XRS
 ```
 
 A non-reproducible build can differ across toolchains. If your hash differs, the source is what counts: check `git log -1 -- contracts/pets` is this commit, and record the hash you actually deploy under "Status".
@@ -77,9 +91,15 @@ Expect `{"path":"pet-1","epoch":0,"next_nonce":0,"inherited_below":0}`. Then:
 near contract call-function as-read-only pets.kibble.near pocket_hash json-args '{"tx":{"chain_id":8453,"nonce":3,"max_priority_fee_per_gas":"1000000","max_fee_per_gas":"12000000","gas_limit":"96000","to":"0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913","value":"0","data":"0xa9059cbb000000000000000000000000111111111111111111111111111111111111111100000000000000000000000000000000000000000000000000000000000186a0"}}' network-config mainnet now
 ```
 
-Expect `"0xb0f48506071c806fa8eaadb202e379347fd305bd64ebc7761ac12a2647542fa9"` (viem's hash of the same transaction). Also check `get_pet`, `pets_page`, `treasury_balance`, `owed` and `get_config` answer as before, and spend a few cents of USDC from a pocket on the live site.
+Expect `"0xb0f48506071c806fa8eaadb202e379347fd305bd64ebc7761ac12a2647542fa9"` (viem's hash of the same transaction). And the savings jar:
 
-## App changes (apps/web, not made on this branch)
+```bash
+near contract call-function as-read-only pets.kibble.near savings_book json-args '{}' network-config mainnet now
+```
+
+Expect `"pool":"astro-stakers.poolv1.near"`, zeros and `"cycle":null`. The jar then appears on every pet page; save 0.1 NEAR from a pet's bowl in the owner wallet to try it, and the hourly check starts the first cycle. Also check `get_pet`, `pets_page`, `treasury_balance`, `owed` and `get_config` answer as before, and spend a few cents of USDC from a pocket on the live site.
+
+## App changes (all live on main already)
 
 - `lib/pocket.ts` `prepareUsdcTransfer`: also return the transaction in the contract's shape: `{ chain_id, nonce, max_priority_fee_per_gas, max_fee_per_gas, gas_limit, to, value, data }`, with the fees, gas and value as decimal strings. Read `pocket_of` for the `epoch` (and optionally check `pocket_hash(tx)` equals viem's hash once, as a guard against serializer drift). `broadcast` is unchanged: it serializes the same fields with the returned r, s, v.
 - `app/pet/[id]/pocket.tsx`: call `pocket_sign` with `{ pet_id, epoch, tx }` instead of `{ pet_id, payload }`. A refusal reading "changed hands since this request was built" means prepare again; "Take the pet off the market" means the pet is listed.
@@ -87,8 +107,10 @@ Expect `"0xb0f48506071c806fa8eaadb202e379347fd305bd64ebc7761ac12a2647542fa9"` (v
 - Pocket card and passport: show the pocket's state from `pocket_of` and the Base nonce. If the Base nonce is below `inherited_below`, say that an earlier owner may still hold signatures and offer "Close old signatures": one zero-value self-transfer per nonce from the Base nonce up to `inherited_below - 1`, each through `pocket_sign`. If it is below `next_nonce` only, the outstanding signatures are this owner's own.
 - Market: on a listed pet, show "pocket clear" when the Base nonce has reached `next_nonce`, and otherwise how many signatures are outstanding, so a buyer knows before buying. Listing now freezes the pocket; say so next to "List".
 - Passport copy: the line "buyers should treat pocket contents as the seller's until swept" can become "…until the pocket's nonce on Base reaches the one the contract shows".
-- A switch on whether `pocket_of` answers lets the app ship before the contract, so there is no window where spends fail.
+- A switch on whether `pocket_of` answers lets the app ship before the contract, so there is no window where spends fail. (Done: commit 9062860.)
+- Savings jar: `app/pet/[id]/savings-jar.tsx`, `/api/pet/[id]/savings`, `lib/savings.ts` (reads, rate history, the hourly `savings_tick` with the relayer key), the leaf on my pets, the market, the leaderboard and the pet page. It stays hidden until `savings_of` answers, so it ships before the contract.
+- Not done yet: the pocket card's `pocket_of` state, "Close old signatures" and the market's "pocket clear".
 
 ## Status
 
-Not deployed. Built and tested on branch `claude/wizardly-cannon-988650`. When it is deployed, record the transaction and the code hash here, as in `DEPLOY-V10.md`, and move the audit item to fixed.
+Not deployed. Built and tested on main (pocket epochs from `claude/wizardly-cannon-988650`, savings jar added 24 Oct). When it is deployed, record the transaction and the code hash here, as in `DEPLOY-V10.md`, and move the audit item to fixed.
