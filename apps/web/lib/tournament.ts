@@ -191,6 +191,11 @@ async function finish(run: Run): Promise<Tournament> {
   } else if (prior?.state === "paid") t.paid = true;
   await putDoc(`misc-tournament-${week}`, "misc", t);
   await putDoc("misc-tournament-last", "misc", t);
+  // the looks shop: a Sunday sponsor's NEAR goes to the champion, and pass holders who played
+  // unlock their next reward (lib/shop.ts; both fail quietly before the shop's contract is live)
+  const shop = await import("./shop");
+  if (t.champion) await shop.paySponsor(week, t.champion).catch((e) => console.error("sponsor payout", e instanceof Error ? e.message : e));
+  await shop.grantPassRewards(t.players.map((p) => p.id)).catch(() => undefined);
   // a fresh themed batch of riddles for the week ahead, so the pool keeps growing
   await freshRiddles().catch(() => undefined);
   // every player's diary says how it went

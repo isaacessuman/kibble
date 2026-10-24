@@ -69,6 +69,16 @@ export function useWallet() {
     return out;
   }, []);
 
+  /** Several function calls to one contract in one transaction (one approval). */
+  const callMany = useCallback(async (receiverId: string, calls: Array<{ methodName: string; args: Record<string, unknown>; gas?: string; deposit?: string }>) => {
+    const c = await connector();
+    const w = await c.wallet();
+    const out = await w.signAndSendTransaction({ receiverId, actions: calls.map((x) => ({ type: "FunctionCall" as const, params: { methodName: x.methodName, args: x.args, gas: x.gas ?? "10000000000000", deposit: x.deposit ?? "0" } })) });
+    const failure = txFailure(out);
+    if (failure) throw new Error(failure);
+    return out;
+  }, []);
+
   /** Send NEAR to an account. `yocto` as a string. */
   const transfer = useCallback(async (receiverId: string, yocto: string) => {
     const c = await connector();
@@ -83,7 +93,7 @@ export function useWallet() {
     return w.signMessage({ message: p.message, recipient: p.recipient, nonce: p.nonce });
   }, []);
 
-  return { account: current, connect, disconnect, call, transfer, signMessage };
+  return { account: current, connect, disconnect, call, callMany, transfer, signMessage };
 }
 
 /** Decimal NEAR (number or string) to yoctoNEAR, exactly, up to 24 decimals. Throws on anything that is not a positive amount. */

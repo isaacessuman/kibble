@@ -2,6 +2,7 @@ import seed from "@content/seed.json";
 import personalities from "@content/personalities.json";
 import type { Mood, Species } from "@/components/kibble";
 import type { Form } from "./care-rules";
+import { DYES, SCENES, cutoutFor, outfitSlug, type Worn } from "./looks";
 
 /* Shared shapes and helpers for pets. Live pets come from pets.kibble.near (see live.ts). The
    contract's PetView so swapping in live reads is a one-file change. */
@@ -32,6 +33,8 @@ export type Pet = {
   /** what it wears and what it owns: beanie, scarf, bow, specs */
   outfit?: string[];
   wardrobe?: string[];
+  /** what it wears from the looks shop, by slot: outfits, room, frame, voice, dye */
+  looks?: Worn;
   /** days since anyone fed it or talked to it */
   quietDays?: number;
   /** breeding: parents by id, how many children, the stud fee in yoctoNEAR while listed */
@@ -80,8 +83,9 @@ export function moodFor(kibble: number, daysUnvisited = 0): Mood {
 
 /** Which render to show when content: the dressed render when wearing something, else its
     grown-up form, else its rare trait, else the plain fed render. Otherwise the mood render. */
-export function renderFor(pet: Pick<Pet, "species" | "mood" | "trait"> & { outfit?: string[]; form?: Form }) {
-  const item = pet.mood === "content" ? shownItem(pet.outfit) : null;
+export function renderFor(pet: Pick<Pet, "species" | "mood" | "trait"> & { outfit?: string[]; form?: Form; looks?: Worn }) {
+  // a shop outfit (pumpkin, frost, crown) shows over a classic one, as the NFT's own picture does
+  const item = pet.mood === "content" ? outfitSlug(pet.looks ?? {}, shownItem(pet.outfit)) : null;
   const slug = item ? `fed-${item}` : pet.mood === "content" ? (pet.form ? `form-${pet.form}` : pet.trait ?? "fed") : pet.mood;
   return `/pets/${pet.species}-${slug}.webp`;
 }
@@ -112,3 +116,24 @@ export function personalityFor(id: string) {
 }
 
 export const namePool: string[] = seed.name_pool;
+
+/** How a pet is drawn with its shop looks: over its room, in its dye, inside its frame. A content
+    pet with a room or a dye is drawn from its cut-out art; otherwise exactly as before. */
+export function lookFor(pet: Pick<Pet, "species" | "mood" | "trait"> & { outfit?: string[]; form?: Form; looks?: Worn }) {
+  const w = pet.looks ?? {};
+  const content = pet.mood === "content";
+  const room = content ? w.room : undefined;
+  const dye = content ? w.dye : undefined;
+  const cut = Boolean(room || dye);
+  const src = cut ? cutoutFor(pet.species, outfitSlug(w, shownItem(pet.outfit))) : renderFor(pet);
+  return {
+    src,
+    /** the cut-out has no idle loop: show the still */
+    still: cut,
+    room: room ? SCENES[room] ?? null : null,
+    frame: w.frame ?? null,
+    dye: dye ? DYES[dye] ?? null : null,
+    aurora: dye === "dye-aurora",
+    voice: w.voice ?? null,
+  };
+}

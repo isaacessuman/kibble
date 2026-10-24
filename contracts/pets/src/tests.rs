@@ -1689,3 +1689,171 @@ fn a_market_hold_is_bounded() {
     testing_env!(ctx(brain(), 0, DAY).build());
     c.hold_for_market(id, U64(DAY + 46 * DAY));
 }
+
+// ------------------------------------------------------------------ the looks shop
+
+fn look(kind: &str, slot: Option<&str>, price: u128) -> looks::Look {
+    looks::Look { kind: kind.into(), slot: slot.map(|s| s.into()), price: U128(price), until: None, champions_only: false, reward_of: None, name: kind.into() }
+}
+fn shop(c: &mut Contract) {
+    testing_env!(ctx(admin(), 0, DAY).build());
+    c.set_look("pumpkin".into(), looks::Look { until: Some(U64(3 * DAY)), ..look("outfit", Some("head"), NEAR / 25) });
+    c.set_look("lawn".into(), look("room", Some("room"), NEAR * 3 / 100));
+    c.set_look("crown".into(), looks::Look { champions_only: true, ..look("outfit", Some("head"), NEAR / 20) });
+    c.set_look("rename".into(), look("rename", None, NEAR * 3 / 100));
+    c.set_look("pass-s1".into(), look("pass", None, NEAR / 4));
+    c.set_look("frost-room".into(), looks::Look { reward_of: Some("pass-s1".into()), ..look("reward", Some("room"), 0) });
+}
+
+#[test]
+fn a_look_bought_from_the_bowl_is_worn_and_paid_to_the_treasury() {
+    let mut c = setup();
+    let id = mint_for(&mut c, alice(), NEAR);
+    shop(&mut c);
+    let before = (c.get_pet(id.clone()).unwrap().balance.0, c.treasury);
+    testing_env!(ctx(alice(), 1, DAY + 10).build());
+    let v = c.buy_look(id.clone(), "pumpkin".into(), None);
+    assert_eq!(v.balance.0, before.0 - NEAR / 25);
+    assert_eq!(c.treasury, before.1 + NEAR / 25);
+    let l = c.looks_of(id.clone());
+    assert_eq!(l.owned, vec!["pumpkin".to_string()]);
+    assert_eq!(l.worn, vec![("head".to_string(), "pumpkin".to_string())]);
+    assert_eq!(v.level, c.get_pet(id).unwrap().level, "looks never touch the level");
+}
+
+#[test]
+fn a_look_bought_from_the_wallet_leaves_the_bowl_alone() {
+    let mut c = setup();
+    let id = mint_for(&mut c, alice(), NEAR);
+    shop(&mut c);
+    let bowl = c.get_pet(id.clone()).unwrap().balance.0;
+    testing_env!(ctx(alice(), NEAR * 3 / 100, DAY + 10).build());
+    let v = c.buy_look(id.clone(), "lawn".into(), None);
+    assert_eq!(v.balance.0, bowl);
+    assert_eq!(c.looks_of(id).worn, vec![("room".to_string(), "lawn".to_string())]);
+}
+
+#[test]
+#[should_panic(expected = "Already owned")]
+fn a_look_is_bought_once() {
+    let mut c = setup();
+    let id = mint_for(&mut c, alice(), NEAR);
+    shop(&mut c);
+    testing_env!(ctx(alice(), 1, DAY + 10).build());
+    c.buy_look(id.clone(), "lawn".into(), None);
+    c.buy_look(id, "lawn".into(), None);
+}
+
+#[test]
+#[should_panic(expected = "left the shop")]
+fn a_season_look_leaves_the_shop() {
+    let mut c = setup();
+    let id = mint_for(&mut c, alice(), NEAR);
+    shop(&mut c);
+    testing_env!(ctx(alice(), 1, 4 * DAY).build());
+    c.buy_look(id, "pumpkin".into(), None);
+}
+
+#[test]
+#[should_panic(expected = "Only the owner")]
+fn only_the_owner_shops() {
+    let mut c = setup();
+    let id = mint_for(&mut c, alice(), NEAR);
+    shop(&mut c);
+    testing_env!(ctx(bob(), 1, DAY + 10).build());
+    c.buy_look(id, "lawn".into(), None);
+}
+
+#[test]
+#[should_panic(expected = "Only for Sunday champions")]
+fn the_crown_needs_a_title() {
+    let mut c = setup();
+    let id = mint_for(&mut c, alice(), NEAR);
+    shop(&mut c);
+    testing_env!(ctx(alice(), 1, DAY + 10).build());
+    c.buy_look(id, "crown".into(), None);
+}
+
+#[test]
+fn a_sunday_prize_makes_a_champion() {
+    let mut c = setup();
+    let id = mint_for(&mut c, alice(), NEAR);
+    shop(&mut c);
+    for _ in 0..4 { mint_for(&mut c, bob(), NEAR / 5); }
+    testing_env!(ctx(brain(), 0, DAY + 20).build());
+    c.award(id.clone(), U128(NEAR / 20), "tournament:2026-W44".into());
+    assert_eq!(c.looks_of(id.clone()).titles, 1);
+    testing_env!(ctx(alice(), 1, DAY + 30).build());
+    c.buy_look(id, "crown".into(), None);
+}
+
+#[test]
+fn a_rename_changes_the_name_and_nothing_else() {
+    let mut c = setup();
+    let id = mint_for(&mut c, alice(), NEAR);
+    shop(&mut c);
+    let before = c.get_pet(id.clone()).unwrap();
+    testing_env!(ctx(alice(), 1, DAY + 10).build());
+    let v = c.buy_look(id.clone(), "rename".into(), Some("Sir Biscuit".into()));
+    assert_eq!(v.name, "Sir Biscuit");
+    assert_eq!((v.level, v.xp, v.personality_id.clone()), (before.level, before.xp, before.personality_id));
+    assert!(c.looks_of(id).owned.is_empty());
+}
+
+#[test]
+fn a_classic_item_and_a_shop_outfit_share_a_slot() {
+    let mut c = setup();
+    let id = mint_for(&mut c, alice(), NEAR);
+    shop(&mut c);
+    testing_env!(ctx(alice(), 1, DAY + 10).build());
+    c.set_outfit(id.clone(), vec!["beanie".into()]);
+    testing_env!(ctx(alice(), 1, DAY + 20).build());
+    let v = c.buy_look(id.clone(), "pumpkin".into(), None);
+    assert!(v.outfit.is_empty(), "the pumpkin replaced the beanie");
+    testing_env!(ctx(alice(), 1, DAY + 30).build());
+    c.set_outfit(id.clone(), vec!["beanie".into()]);
+    assert!(c.looks_of(id.clone()).worn.is_empty(), "the beanie took the head back");
+    testing_env!(ctx(alice(), 1, DAY + 40).build());
+    c.equip_look(id.clone(), "head".into(), Some("pumpkin".into()));
+    assert_eq!(c.looks_of(id).worn, vec![("head".to_string(), "pumpkin".to_string())]);
+}
+
+#[test]
+fn pass_rewards_need_the_pass() {
+    let mut c = setup();
+    let id = mint_for(&mut c, alice(), NEAR);
+    shop(&mut c);
+    let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| { let mut c2 = setup(); let id2 = mint_for(&mut c2, alice(), NEAR); shop(&mut c2); testing_env!(ctx(brain(), 0, DAY + 10).build()); c2.grant_look(id2, "frost-room".into()); }));
+    assert!(r.is_err(), "no pass, no reward");
+    testing_env!(ctx(alice(), 1, DAY + 10).build());
+    c.buy_look(id.clone(), "pass-s1".into(), None);
+    testing_env!(ctx(brain(), 0, DAY + 20).build());
+    c.grant_look(id.clone(), "frost-room".into());
+    testing_env!(ctx(alice(), 1, DAY + 30).build());
+    c.equip_look(id.clone(), "room".into(), Some("frost-room".into()));
+    assert!(c.looks_of(id).owned.contains(&"frost-room".to_string()));
+}
+
+#[test]
+fn a_sponsorship_goes_to_the_champion() {
+    let mut c = setup();
+    let id = mint_for(&mut c, alice(), NEAR);
+    let owed = c.owed().0;
+    testing_env!(ctx(bob(), NEAR, DAY).build());
+    c.sponsor_sunday("2026-W44".into(), "NEAR Lagos".into(), U64(2 * DAY));
+    assert_eq!(c.owed().0, owed + NEAR, "the pot is owed, not the treasury's");
+    testing_env!(ctx(brain(), 0, 2 * DAY + 1).build());
+    let v = c.pay_sponsor("2026-W44".into(), id);
+    assert!(v.balance.0 >= NEAR);
+    assert_eq!(c.owed().0, owed + NEAR, "now it's the champion's");
+}
+
+#[test]
+#[should_panic(expected = "Wait a week")]
+fn a_sponsor_waits_a_week_for_a_refund() {
+    let mut c = setup();
+    testing_env!(ctx(bob(), NEAR, DAY).build());
+    c.sponsor_sunday("2026-W44".into(), "NEAR Lagos".into(), U64(2 * DAY));
+    testing_env!(ctx(bob(), 0, 3 * DAY).build());
+    let _ = c.refund_sponsor("2026-W44".into());
+}

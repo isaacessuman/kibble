@@ -32,6 +32,7 @@ pub mod pet;
 pub mod pocket;
 pub mod savings;
 pub mod policy;
+pub mod looks;
 pub use pet::{item_bit, item_slugs, FamilyView, ItemView, Mood, Pet, PetView, Species, StudView, Trait, ITEMS};
 pub use pocket::{PocketState, PocketTx, PocketView};
 pub use savings::{Cycle, Savings, SavingsBook, SavingsBookView, SavingsView};
@@ -94,6 +95,14 @@ enum StorageKey {
     XpDay,
     /// Per pet, when its open Kibble Odds market settles: until then it can't be retired or change hands.
     MarketHold,
+    /// The looks shop (see `looks.rs`): the catalogue, what each pet owns and wears, Sunday
+    /// titles, sponsorships by week and the NEAR held for sponsors.
+    LookCatalogue,
+    LooksOwned,
+    LooksWorn,
+    Titles,
+    Sponsors,
+    SponsorPot,
 }
 
 /// State layout before `feeders` existed (v2).
@@ -824,6 +833,7 @@ impl Contract {
         require!(env::account_balance().as_yoctonear().saturating_sub(storage) >= refund, "The contract cannot pay the refund right now; try again later");
         self.wardrobe.remove(&pet_id);
         self.outfit.remove(&pet_id);
+        looks::clear_looks(&pet_id);
         self.prompt_roots.remove(&pet_id);
         self.studs.remove(&pet_id);
         self.last_bred.remove(&pet_id);
@@ -911,6 +921,10 @@ impl Contract {
         require!(amount.0 <= self.free_balance(), "The treasury ledger is ahead of the account; top the contract up first");
         self.treasury -= amount.0;
         self.awards_today += amount.0;
+        // a Sunday prize makes the pet a champion: the looks shop sells it the champion's crown
+        if reason.starts_with("tournament:") {
+            looks::add_title(&pet_id);
+        }
         let pet = self.pets.get_mut(&pet_id).expect("No such pet");
         pet.balance += amount.0;
         pet.earned += amount.0;
@@ -1323,12 +1337,14 @@ impl Contract {
         };
         let worn = self.outfit.get(pet_id).copied().unwrap_or(0);
         let extra = pet.extra_json(worn);
-        let media = format!(
-            "{}/{}-{}.webp",
-            self.config.base_uri.trim_end_matches('/'),
-            pet.species.slug(),
-            pet.render_slug(worn)
-        );
+        let mut slug = pet.render_slug(worn);
+        // a content pet shows its shop outfit: the head first, then the face, then the neck
+        if !["hungry", "sad", "asleep"].contains(&slug.as_str()) {
+            if let Some(look) = ["head", "face", "neck"].iter().find_map(|s| looks::worn_outfit(pet_id, s)) {
+                slug = format!("fed-{}", look);
+            }
+        }
+        let media = format!("{}/{}-{}.webp", self.config.base_uri.trim_end_matches('/'), pet.species.slug(), slug);
         if let Some(by_id) = self.tokens.token_metadata_by_id.as_mut() {
             if let Some(mut md) = by_id.get(pet_id) {
                 md.extra = Some(extra);
@@ -1544,7 +1560,7 @@ impl Contract {
     /// locked stakes, pantries). The treasury ledger may run ahead of this when storage grows
     /// without a payer, so every payout from the treasury is bounded by it too.
     fn free_balance(&self) -> u128 {
-        let owed: u128 = self.pets.iter().map(|(_, p)| p.balance + p.locked).sum::<u128>() + self.pantry_total;
+        let owed: u128 = self.pets.iter().map(|(_, p)| p.balance + p.locked).sum::<u128>() + self.pantry_total + looks::sponsor_pot();
         let storage = env::storage_byte_cost().as_yoctonear() * env::storage_usage() as u128;
         env::account_balance().as_yoctonear().saturating_sub(storage).saturating_sub(owed)
     }
@@ -1552,7 +1568,7 @@ impl Contract {
     /// Everything the contract owes its pets: bowls, locked stakes and pantries. The admin page
     /// compares this with the account balance minus the storage stake.
     pub fn owed(&self) -> U128 {
-        U128(self.pets.iter().map(|(_, p)| p.balance + p.locked).sum::<u128>() + self.pantry_total + self.treasury)
+        U128(self.pets.iter().map(|(_, p)| p.balance + p.locked).sum::<u128>() + self.pantry_total + self.treasury + looks::sponsor_pot())
     }
 
     /// Pets in token order, a page at a time, without sorting: the town and any crawler read
@@ -1864,6 +1880,8 @@ impl Contract {
             slots.push(slot);
             mask |= bit;
         }
+        // a classic item takes its slot back from any shop outfit
+        looks::clear_worn_slots(pet_id, &slots);
         let owned = self.wardrobe.get(pet_id).copied().unwrap_or(0);
         let buying = mask & !owned;
         let price: u128 = ITEMS.iter().filter(|i| buying & i.2 != 0).map(|i| i.3).sum();
@@ -1933,6 +1951,7 @@ impl Contract {
         v.abandoned = v.abandoned && self.shelterable(pet_id);
         v.outfit = item_slugs(self.outfit.get(pet_id).copied().unwrap_or(0));
         v.wardrobe = item_slugs(self.wardrobe.get(pet_id).copied().unwrap_or(0));
+        v.looks = looks::worn_looks(pet_id);
         v.parents = self.parents.get(pet_id).cloned();
         v.children = self.children.get(pet_id).map(|k| k.len() as u32).unwrap_or(0);
         v.stud_fee = self.studs.get(pet_id).map(|f| U128(*f));

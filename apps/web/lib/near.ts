@@ -71,6 +71,8 @@ export type PetView = {
   /** what the pet wears and owns, as item slugs (v6 contracts) */
   outfit?: string[];
   wardrobe?: string[];
+  /** what it wears from the looks shop, as [slot, look] (v12 contracts) */
+  looks?: Array<[string, string]>;
   /** breeding (v7 contracts): who it was born to, how many it has had, its stud fee while listed */
   parents?: [string, string] | null;
   children?: number;

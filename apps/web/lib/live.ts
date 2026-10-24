@@ -1,4 +1,5 @@
 import "server-only";
+import { wornMap } from "./looks";
 import { PETS, getLeaderboard, getPetView, near, yoctoToUsd, type PetView } from "./near";
 import { moodFor, type Pet } from "./pets";
 import { withForms } from "./care";
@@ -33,6 +34,7 @@ export function fromView(v: PetView, owner = ""): Pet {
     quietDays: Math.max(0, Math.floor((Date.now() - Math.max(v.last_fed_at, v.last_active_at) / 1e6) / 86_400_000)),
     outfit: v.outfit ?? [],
     wardrobe: v.wardrobe ?? [],
+    looks: wornMap(v.looks),
     parents: v.parents ?? null,
     children: v.children ?? 0,
     studFee: v.stud_fee ?? null,

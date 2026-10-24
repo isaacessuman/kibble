@@ -1,5 +1,6 @@
 "use client";
 
+import { LOOKS, onChainLook } from "@/lib/looks";
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Badge, Button, Strip } from "@/components/kibble";
@@ -53,7 +54,7 @@ const ROLES: Record<string, string> = {
   "players.kibble.near": "owns the house pets",
   "guests.kibble.near": "makes guest accounts and pays their first bowl",
 };
-const SECTIONS = [["overview", "Overview"], ["contracts", "Contracts"], ["markets", "Markets"], ["savings", "Savings jar"], ["clock", "Town clock"], ["accounts", "Accounts and keys"], ["settings", "Settings"], ["pets", "Pets"], ["activity", "Activity"]] as const;
+const SECTIONS = [["overview", "Overview"], ["contracts", "Contracts"], ["markets", "Markets"], ["savings", "Savings jar"], ["shop", "Shop"], ["clock", "Town clock"], ["accounts", "Accounts and keys"], ["settings", "Settings"], ["pets", "Pets"], ["activity", "Activity"]] as const;
 
 export function AdminClient(p: Props) {
   const { balances, cfg, headroom, contracts, keys, arena, savings, odds, clock, markets, pets, views, activity, readAt } = p;
@@ -231,6 +232,8 @@ export function AdminClient(p: Props) {
               {act("pool", "Change pool…", <TextAction label="Staking pool account" placeholder="astro-stakers.poolv1.near" verb="Set pool" busy={busy !== null} onGo={(v) => run("setpool", () => wallet.call(PETS, "set_savings_pool", { pool: v }), `Savings pool set to ${v}.`)} note="Only while nothing is staked or queued." />)}
             </div>
           </section>
+
+          <ShopAdmin busy={busy !== null} run={run} wallet={wallet} />
 
           <section id="clock" className="ac-panel">
             <h2 className="ac-h3">Town clock</h2>
@@ -465,4 +468,27 @@ function Review({ changes }: { changes: Array<[string, string, string]> }) {
 }
 function Field({ label, value, onChange }: { label: string; value: string; onChange: (v: string) => void }) {
   return <label className="ac-field"><span className="ac-lbl">{label}</span><input className="ac-input ac-mono" value={value} onChange={(e) => onChange(e.target.value)} /></label>;
+}
+
+/** The looks shop's catalogue: what lib/looks.ts lists against what the contract holds. Publishing
+    sends every missing or changed look in one transaction (set_look is admin only). */
+function ShopAdmin({ busy, run, wallet }: { busy: boolean; run: Run; wallet: WalletLike }) {
+  const [chain, setChain] = useState<Record<string, ReturnType<typeof onChainLook>> | null | undefined>(undefined);
+  const load = () => fetch("/api/shop", { cache: "no-store" }).then((r) => r.json()).then((d) => setChain(d.catalogue ?? null)).catch(() => setChain(null));
+  useEffect(() => { void load(); }, []);
+  const same = (a: ReturnType<typeof onChainLook>, b?: ReturnType<typeof onChainLook>) => !!b && JSON.stringify(a) === JSON.stringify({ ...a, ...Object.fromEntries(Object.keys(a).map((k) => [k, (b as Record<string, unknown>)[k] ?? null])) });
+  const todo = LOOKS.filter((l) => !same(onChainLook(l), chain?.[l.sku] ?? undefined));
+  return (
+    <section id="shop" className="ac-panel">
+      <h2 className="ac-h3">Looks shop</h2>
+      <dl className="ac-dl">
+        <div><dt>Catalogue on chain</dt><dd>{chain === undefined ? "reading…" : chain === null ? "not live (deploy the pets upgrade)" : `${Object.keys(chain).length} looks`}</dd></div>
+        <div><dt>To publish</dt><dd>{todo.length ? todo.map((l) => l.sku).join(", ") : "all in step"}</dd></div>
+      </dl>
+      <div className="ac-row">
+        <button type="button" className="ac-btn ac-btn--pri" disabled={busy || chain === null || !todo.length} onClick={() => run("looks", async () => { for (let i = 0; i < todo.length; i += 25) await wallet.callMany(PETS, todo.slice(i, i + 25).map((l) => ({ methodName: "set_look", args: { sku: l.sku, look: onChainLook(l) }, gas: "11000000000000" }))); await load(); }, `Published ${todo.length} looks.`)}>{todo.length ? `Publish ${todo.length} looks` : "Catalogue published"}</button>
+      </div>
+      <p className="ac-small ac-muted">Prices and dates come from lib/looks.ts. Taking a look off sale leaves it with the pets that own it.</p>
+    </section>
+  );
 }

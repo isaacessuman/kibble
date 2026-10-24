@@ -728,3 +728,15 @@ a.card:hover{translate:0 -4px;box-shadow:0 22px 44px rgba(31,26,46,.14)}
 .kb-jar__where label{display:flex;align-items:center;gap:10px;min-height:44px;padding:0 14px;border-radius:14px;border:2px solid var(--cream-200);font-weight:700;cursor:pointer}
 .kb-jar__where label:has(input:checked){border-color:var(--kibble);background:var(--gold-soft)}
 .kb-jar__where input{accent-color:var(--kibble);width:18px;height:18px}
+
+/* Looks from the shop: a pet over its room, in its dye, inside its frame (lib/pets.ts lookFor). */
+.pl-stage{position:relative;border-radius:var(--radius-lg);background-size:cover;background-position:center 60%;display:flex;align-items:flex-end;justify-content:center;overflow:hidden;isolation:isolate}
+.pl-stage--plain{display:contents}
+.pl-frame-frame-gold{box-shadow:0 0 0 8px #d99a0c,0 0 0 11px #fbefcf,var(--shadow-card)}
+.pl-frame-frame-night{box-shadow:0 0 0 8px #1f1a2e,0 0 0 11px #f5c04a,var(--shadow-card)}
+.pl-frame-frame-holo{box-shadow:0 0 0 8px #c9c2ff,var(--shadow-card)}
+.pl-frame-frame-holo::after,.pl-frame-frame-night::after{content:"";position:absolute;inset:0;z-index:3;pointer-events:none;border-radius:inherit;background:linear-gradient(115deg,transparent 30%,rgba(255,110,200,.22) 42%,rgba(90,200,255,.24) 50%,rgba(255,220,80,.22) 58%,transparent 70%);background-size:300% 100%;animation:plSheen 5s linear infinite}
+.pl-aurora{animation:plAurora 8s linear infinite}
+@keyframes plSheen{0%{background-position:150% 0}100%{background-position:-150% 0}}
+@keyframes plAurora{0%{filter:hue-rotate(0deg) saturate(1.2)}100%{filter:hue-rotate(360deg) saturate(1.2)}}
+@media (prefers-reduced-motion:reduce){.pl-frame-frame-holo::after,.pl-frame-frame-night::after,.pl-aurora{animation:none}}

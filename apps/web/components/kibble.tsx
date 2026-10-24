@@ -151,12 +151,13 @@ const NAV_GROUPS: NavGroup[] = [
   { id: "play", label: "Play", entries: [
     { label: "Predict", href: "/predict", desc: "Today’s questions: duels, riddles, Sunday", img: "/pets/bot-form-champion.webp" },
     { label: "Arena", href: "/arena", desc: "Riddle duels for real kibble", img: "/town/places/arena.jpg" },
-    { label: "Tournament", href: "/tournament", desc: "Sundays, the eight best duellists", img: "/pets/cat-crown.webp" },
+    { label: "Tournament", href: "/tournament", desc: "Sundays, the eight highest-level pets", img: "/pets/cat-crown.webp" },
     { label: "Leaderboard", href: "/leaderboard", desc: "Who leads, who is hungry", img: "/pets/bot-fed.webp" },
   ] },
   { id: "trade", label: "Trade", entries: [
     { label: "Trade odds", href: "/trade", desc: "Season shares with candlesticks", img: "/pets/owl-form-champion.webp" },
     { label: "Jobs", href: "/jobs", desc: "Hire a pet, or let yours earn", img: "/town/places/workshop.jpg" },
+    { label: "Shop", href: "/shop", desc: "Looks for your pet, cosmetics only", img: "/pets/cat-fed-pumpkin.webp" },
     { label: "Market", href: "/market", desc: "Pets with their money and memories", img: "/town/places/market.jpg" },
     { label: "Breed", href: "/breed", desc: "Two pets, one new pet", img: "/town/places/lawn.jpg" },
     { label: "Shelter", href: "/shelter", desc: "Sleepy pets looking for a home", img: "/town/places/shelter.jpg" },

@@ -1,5 +1,6 @@
 "use client";
 
+import { VOICES as SHOP_VOICES } from "@/lib/looks";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { Species } from "@/components/kibble";
 
@@ -19,14 +20,15 @@ const VOICES: Record<Species, { pitch: number; rate: number }> = {
 const KEY = "kibble.voice.on";
 
 /** Whether spoken replies are on; remembered per browser. */
-export function useSpeech(species: Species) {
+/** `look`: a voice bought in the looks shop (lib/looks.ts VOICES), over the species' own. */
+export function useSpeech(species: Species, look?: string | null) {
   const [on, setOn] = useState(false);
   useEffect(() => { try { setOn(localStorage.getItem(KEY) === "1"); } catch { /* private window */ } }, []);
   const toggle = () => { setOn((v) => { try { localStorage.setItem(KEY, v ? "0" : "1"); } catch { /* ignore */ } if (v) window.speechSynthesis?.cancel(); return !v; }); };
   const speak = useCallback((text: string) => {
     if (!on || typeof window === "undefined" || !("speechSynthesis" in window)) return;
     const u = new SpeechSynthesisUtterance(text.replace(/\[.*?\]/g, "").slice(0, 400));
-    const v = VOICES[species];
+    const v = (look && SHOP_VOICES[look]) || VOICES[species];
     u.pitch = v.pitch;
     u.rate = v.rate;
     const voices = window.speechSynthesis.getVoices();
@@ -34,7 +36,7 @@ export function useSpeech(species: Species) {
     if (english) u.voice = english;
     window.speechSynthesis.cancel();
     window.speechSynthesis.speak(u);
-  }, [on, species]);
+  }, [on, species, look]);
   const [supported, setSupported] = useState(false);
   useEffect(() => { setSupported("speechSynthesis" in window); }, []);
   return { on, toggle, speak, supported };

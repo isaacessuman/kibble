@@ -13,7 +13,7 @@ import { SavingsJar } from "./savings-jar";
 import { MicButton, SpeakerToggle, useSpeech } from "./voice";
 import { loadSession } from "@/lib/session";
 import { Badge, Button, ChatBubble, KibbleBar, PetSprite, Strip } from "@/components/kibble";
-import { dailyCapNear, isGhost, kibbleFor, money, moodFor, nearUsd, personalityFor, renderFor, tierFor, yoctoToUsdClient, type Pet } from "@/lib/pets";
+import { dailyCapNear, isGhost, kibbleFor, money, moodFor, nearUsd, personalityFor, lookFor, renderFor, tierFor, yoctoToUsdClient, type Pet } from "@/lib/pets";
 import { cachedToken, forgetToken, guestOwnerToken, paidToken, walletOwnerToken } from "@/lib/chat-auth";
 import { useWallet } from "@/lib/wallet";
 import { PETS } from "@/lib/guest-sign";
@@ -31,7 +31,7 @@ type Challenge = { id: number; from: string; stake: string };
 export function PetHome({ pet: initial, history = [], lastReceipt = null, others = [], challenge = null }: { pet: Pet; live?: boolean; history?: Msg[]; lastReceipt?: Receipt | null; others?: Pet[]; challenge?: Challenge | null }) {
   const persona = personalityFor(initial.personality);
   const [outfit, setOutfit] = useState<string[]>(initial.outfit ?? []);
-  const speech = useSpeech(initial.species);
+  const speech = useSpeech(initial.species, initial.looks?.voice ?? null);
   const [balance, setBalance] = useState(initial.balanceUsd);
   const [level, setLevel] = useState(initial.level);
   const [xp, setXp] = useState({ xp: initial.xp, next: initial.xpToNext });
@@ -191,7 +191,16 @@ export function PetHome({ pet: initial, history = [], lastReceipt = null, others
               {pet.trait && <Badge tone="rare">{pet.trait}</Badge>}
             </div>
             <div style={{ position: "relative", width: "100%", display: "grid", justifyItems: "center" }}>
-              <PetSprite src={renderFor({ ...pet, outfit })} species={pet.species} mood={mood} name={pet.name} level={level} size="min(380px, 100%)" react={reaction} />
+              {(() => {
+                // its shop looks: a room behind it, a dye, a frame (lib/pets.ts lookFor)
+                const look = lookFor({ ...pet, outfit, mood });
+                const staged = Boolean(look.room || look.frame);
+                const sprite = <PetSprite src={look.src} still={look.still} species={pet.species} mood={mood} name={pet.name} level={level} size={staged ? "min(320px, 86%)" : "min(380px, 100%)"} react={reaction} />;
+                const dyed = look.dye || look.aurora ? <div className={look.aurora ? "pl-aurora" : undefined} style={look.dye && !look.aurora ? { filter: look.dye } : undefined}>{sprite}</div> : sprite;
+                return staged ? (
+                  <div className={`pl-stage pl-frame-${look.frame ?? "none"}`} style={{ width: "min(400px, 100%)", aspectRatio: "1 / 1", backgroundImage: look.room ? `url(${look.room})` : undefined, background: look.room ? undefined : "var(--cream-100)" }}>{dyed}</div>
+                ) : dyed;
+              })()}
               {levelUp && (
                 <div className="kb-levelup" aria-live="polite">
                   {Array.from({ length: 18 }).map((_, i) => (
