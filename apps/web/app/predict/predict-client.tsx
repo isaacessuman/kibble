@@ -4,7 +4,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useWallet } from "@/lib/wallet";
 import { yocto } from "@/lib/odds-math";
-import { Activity, NotLive, NotesCard, Positions, ProposalCard, RevealCard, Rules, Ticket, Timeline, stage, left, ms, nearFmt, outArt, outColor, outName, pct, price, sellPrice, subject, title, useHistory, useMarket, useOdds, usePositions, type Market, type PetMeta, type SideRequest } from "../odds/shared";
+import { Activity, NotLive, NotesCard, ToastHost, Positions, ProposalCard, RevealCard, Rules, Ticket, Timeline, stage, left, ms, nearFmt, outArt, outColor, outName, pct, price, sellPrice, subject, title, useHistory, useMarket, useOdds, usePositions, type Market, type PetMeta, type SideRequest } from "../odds/shared";
 import "../odds/odds.css";
 
 /* Predict (the split Isaac chose on 24 Oct): today's quick questions. The home is a grid of every
@@ -154,6 +154,7 @@ export function PredictClient() {
   if (!m || m.kind.kind === "season") {
     return (
       <div className="ko-wrap">
+        <ToastHost />
         <div className="ko-head">
           <div><span className="ko-eyebrow">Kibble Odds · Predict</span><h1>Today’s questions</h1><p>Pick a side and sell any time before the answer. Every right share pays 1 NEAR. Duels, the riddle of the day, and Sunday’s champion; the season is on Trade.</p></div>
           {modes}
@@ -172,6 +173,7 @@ export function PredictClient() {
   const st = stage(m);
   return (
     <div className="ko-wrap">
+      <ToastHost />
       <div className="ko-head">
         <div>
           <button type="button" className="ko-back" onClick={() => open(null)}>‹ All questions</button>

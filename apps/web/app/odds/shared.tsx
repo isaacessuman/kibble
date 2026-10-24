@@ -131,8 +131,127 @@ export function useDecimal(initial: number) {
   return { text, value, onChange, set };
 }
 
+/** Max slippage, after Uniswap and Rhea: Auto (1%) or a preset, remembered on this device. The
+    trade's guard (min_shares / min_near) is the quote less this much; past it nothing trades. */
+export const SLIPPAGES = [0.5, 1, 3] as const;
+export function useSlippage() {
+  const [pick, setPick] = useState<"auto" | number>("auto");
+  useEffect(() => {
+    const read = () => { try { const v = localStorage.getItem("ko-slip"); if (v === "auto") setPick("auto"); else if (v && SLIPPAGES.includes(Number(v) as 0.5)) setPick(Number(v)); } catch { /* private mode */ } };
+    read();
+    window.addEventListener("ko-slip", read);
+    return () => window.removeEventListener("ko-slip", read);
+  }, []);
+  const set = (v: "auto" | number) => { try { localStorage.setItem("ko-slip", String(v)); } catch { /* private mode */ } setPick(v); window.dispatchEvent(new Event("ko-slip")); };
+  return { pick, pct: pick === "auto" ? 1 : pick, set };
+}
+export function SlippagePicker({ className = "ko-slip" }: { className?: string }) {
+  const slip = useSlippage();
+  return (
+    <div className={className} role="group" aria-label="Max slippage">
+      <span>Max slippage</span>
+      <button type="button" aria-pressed={slip.pick === "auto"} className={slip.pick === "auto" ? "is-on" : ""} onClick={() => slip.set("auto")}>Auto 1%</button>
+      {SLIPPAGES.map((v) => <button key={v} type="button" aria-pressed={slip.pick === v} className={slip.pick === v ? "is-on" : ""} onClick={() => slip.set(v)}>{v}%</button>)}
+      {slip.pct > 1 && <em>Higher than Auto: a fast-moving price could fill worse.</em>}
+    </div>
+  );
+}
+
+/** Price impact of a trade: how far its average price is from the price before it, in %.
+    Warn from 5%, ask for a second click from 10% (Uniswap's thresholds). */
+export const impactPct = (before: number, avg: number, side: "buy" | "sell") => (before > 0 && avg > 0 ? Math.max(0, side === "buy" ? (avg - before) / before : (before - avg) / before) * 100 : 0);
+export const impactLevel = (pct: number) => (pct >= 10 ? 2 : pct >= 5 ? 1 : 0);
+export function ImpactNote({ pct, side }: { pct: number; side: "buy" | "sell" }) {
+  if (impactLevel(pct) === 0) return null;
+  return <div className={`ko-note${impactLevel(pct) === 2 ? " is-bad" : ""}`} role="alert">Large price difference ({pct.toFixed(1)}%). This trade is big for this market, so it {side === "buy" ? "pays" : "gets"} {pct.toFixed(1)}% {side === "buy" ? "more" : "less"} per share than the current price.{impactLevel(pct) === 2 ? " Check the numbers, then confirm." : ""}</div>;
+}
+
+/** Shows "Quote updated" for a moment when the market moves under an unchanged order. */
+export function useQuoteFlash(marketKey: string, quote: number) {
+  const [flash, setFlash] = useState(false);
+  const last = useRef<{ k: string; q: number } | null>(null);
+  useEffect(() => {
+    const prev = last.current;
+    last.current = { k: marketKey, q: quote };
+    if (prev && prev.k !== marketKey && Math.abs(prev.q - quote) > 1e-9) { setFlash(true); const t = setTimeout(() => setFlash(false), 2500); return () => clearTimeout(t); }
+  }, [marketKey, quote]);
+  return flash;
+}
+
+/* Transactions, after Uniswap: Review → Confirm in your wallet → Pending → a toast with an
+   explorer link. A rejection is neutral, a tripped guard says nothing traded, and the last few
+   transactions are kept on this device. */
+export type Toast = { id: number; kind: "ok" | "info" | "bad"; text: string; hash?: string };
+let toasts: Toast[] = [];
+const toastListeners = new Set<() => void>();
+export function pushToast(t: Omit<Toast, "id">) {
+  const id = Date.now() + Math.random();
+  toasts = [...toasts.slice(-3), { ...t, id }];
+  toastListeners.forEach((l) => l());
+  setTimeout(() => { toasts = toasts.filter((x) => x.id !== id); toastListeners.forEach((l) => l()); }, t.kind === "bad" ? 9000 : 6000);
+  if (t.kind !== "info") {
+    try { const list = JSON.parse(localStorage.getItem("ko-recent") ?? "[]") as Array<Omit<Toast, "id"> & { at: number }>; localStorage.setItem("ko-recent", JSON.stringify([{ ...t, at: Date.now() }, ...list].slice(0, 8))); window.dispatchEvent(new Event("ko-recent")); } catch { /* private mode */ }
+  }
+}
+export function ToastHost() {
+  const [, tick] = useState(0);
+  useEffect(() => { const l = () => tick((n) => n + 1); toastListeners.add(l); return () => { toastListeners.delete(l); }; }, []);
+  return (
+    <div className="ko-toasts" aria-live="polite">
+      {toasts.map((t) => <div key={t.id} className={`ko-toast is-${t.kind}`}><span>{t.text}</span>{t.hash && <a href={`https://nearblocks.io/txns/${t.hash}`} target="_blank" rel="noreferrer">View on explorer ↗</a>}</div>)}
+    </div>
+  );
+}
+export function RecentTx() {
+  const [list, setList] = useState<Array<Omit<Toast, "id"> & { at: number }>>([]);
+  useEffect(() => { const read = () => { try { setList(JSON.parse(localStorage.getItem("ko-recent") ?? "[]")); } catch { setList([]); } }; read(); window.addEventListener("ko-recent", read); return () => window.removeEventListener("ko-recent", read); }, []);
+  if (!list.length) return null;
+  return (
+    <div className="ko-recent">
+      <span className="ko-lbl">Recent on this device</span>
+      {list.map((t, k) => <div key={k} className={`ko-recent__row is-${t.kind}`}><span>{t.text}</span>{t.hash ? <a href={`https://nearblocks.io/txns/${t.hash}`} target="_blank" rel="noreferrer">tx ↗</a> : <em>{new Date(t.at).toISOString().slice(11, 16)}</em>}</div>)}
+    </div>
+  );
+}
+const txHash = (r: unknown) => { const o = r as { transaction?: { hash?: string }; transaction_outcome?: { id?: string } } | undefined; return o?.transaction?.hash ?? o?.transaction_outcome?.id; };
+/** A trade error in plain words; null means the person cancelled (not an error). */
+export function tradeError(e: unknown): { kind: "info" | "bad"; text: string } {
+  const m = e instanceof Error ? e.message : String(e ?? "");
+  if (/reject|cancel|denied|dismiss|closed the/i.test(m)) return { kind: "info", text: "Transaction cancelled in the wallet. Nothing was sent." };
+  if (/price moved|fewer shares|pays less/i.test(m)) return { kind: "bad", text: "The price moved past your max slippage, so nothing was traded and your NEAR came back. Here is a fresh quote." };
+  if (/paused/i.test(m)) return { kind: "bad", text: "Trading is paused for a few minutes after a clarification. Try again shortly." };
+  if (/closed|can't buy here/i.test(m)) return { kind: "bad", text: "This market has just closed or doesn't take this trade. Nothing was traded." };
+  return { kind: "bad", text: describeTxError(e, "The trade did not go through. Nothing was traded.") };
+}
+/** Run one wallet transaction with its states; returns true when it went through. */
+export async function runTx(setPhase: (p: "idle" | "wallet") => void, send: () => Promise<unknown>, okText: string): Promise<boolean> {
+  setPhase("wallet");
+  try {
+    const r = await send();
+    pushToast({ kind: "ok", text: okText, hash: txHash(r) });
+    return true;
+  } catch (e) {
+    const err = tradeError(e);
+    pushToast(err);
+    return false;
+  } finally { setPhase("idle"); }
+}
+
 type Tok = { assetId: string; symbol: string; label: string; decimals: number; price?: number };
 const STATUS_TEXT: Record<string, string> = { PENDING_DEPOSIT: "Waiting for your deposit", KNOWN_DEPOSIT_TX: "Deposit seen, confirming", PROCESSING: "Swapping into NEAR", SUCCESS: "Done: your shares are in", REFUNDED: "Refunded to you", FAILED: "Failed; refunded to you", INCOMPLETE_DEPOSIT: "Deposit too small; refunded" };
+
+/** NEAR Intents (1Click) progress as a stepper, with the exact status names of its API. */
+function IntentSteps({ st }: { st: string }) {
+  const failed = ["REFUNDED", "FAILED", "INCOMPLETE_DEPOSIT"].includes(st);
+  const steps = [["PENDING_DEPOSIT", "Waiting for your deposit"], ["KNOWN_DEPOSIT_TX", "Deposit seen"], ["PROCESSING", "Swapping into NEAR"], ["SUCCESS", "Shares bought"]];
+  const at = Math.max(0, steps.findIndex(([k]) => k === st));
+  return (
+    <ol className="ko-steps" aria-label="Cross-chain progress">
+      {steps.map(([k, t], n) => <li key={k} className={failed ? "" : n < at || st === "SUCCESS" ? "is-done" : n === at ? "is-now" : ""}>{t}</li>)}
+      {failed && <li className="is-bad">{STATUS_TEXT[st] ?? st}</li>}
+    </ol>
+  );
+}
 
 /** The ticket: buy or sell an outcome, paying from the wallet or from any chain. */
 /** A request from outside the ticket (a row's Buy or Sell): switch to that side and bring the
@@ -177,19 +296,23 @@ export function Ticket({ m, i, pet, pets = {}, holding, fresh, onDone, accent = 
   const what = riddle ? backing(m, i, { ...pets, ...(pet ? { [pet.id]: pet } : {}) }) : backing(m, i, { ...pets, ...(pet ? { [m.outcomes[i]]: pet } : {}) });
   const pv = preview(m, i, side, side === "buy" ? amount : Math.min(amount, holding), holding, fresh);
   const closed = !m.open;
+  const slip = useSlippage();
+  const before = m.prices[i] / 1e6;
+  const impact = impactPct(before, pv.avg, side);
+  const [armed, setArmed] = useState(false);
+  useEffect(() => setArmed(false), [amount, side, i]);
+  const flash = useQuoteFlash(m.shares.join(","), side === "buy" ? pv.shares : pv.near);
+  const least = side === "buy" ? pv.shares * (1 - slip.pct / 100) : pv.near * (1 - slip.pct / 100);
 
   const submit = async () => {
+    if (impactLevel(impact) === 2 && !armed) { setArmed(true); return; }
     setBusy(true); setNote(null);
     try {
-      if (side === "buy") {
-        const min = toYocto(pv.shares * 0.97);
-        await wallet.call(ODDS, "buy", { market_id: m.id, outcome: i, min_shares: min }, toYocto(amount), "100000000000000");
-        setNote({ ok: true, text: `Bought about ${nearFmt(pv.shares)} ${name} shares. Each pays 1 NEAR if ${what.charAt(0).toLowerCase() + what.slice(1)}.` });
-      } else {
-        const sh = Math.min(amount, holding);
-        await wallet.call(ODDS, "sell", { market_id: m.id, outcome: i, shares: toYocto(sh), min_near: toYocto(pv.near * 0.97) }, "0", "60000000000000");
-        setNote({ ok: true, text: `Sold ${nearFmt(sh)} ${name} shares for about ${nearFmt(pv.near)} NEAR.` });
-      }
+      const sh = Math.min(amount, holding);
+      const ok = side === "buy"
+        ? await runTx(() => undefined, () => wallet.call(ODDS, "buy", { market_id: m.id, outcome: i, min_shares: toYocto(least) }, toYocto(amount), "100000000000000"), `Bought about ${nearFmt(pv.shares)} ${name} shares for ${nearFmt(amount)} NEAR.`)
+        : await runTx(() => undefined, () => wallet.call(ODDS, "sell", { market_id: m.id, outcome: i, shares: toYocto(sh), min_near: toYocto(least) }, "0", "60000000000000"), `Sold ${nearFmt(sh)} ${name} shares for about ${nearFmt(pv.near)} NEAR.`);
+      if (ok) setNote({ ok: true, text: side === "buy" ? `Done. Each share pays 1 NEAR if ${what.charAt(0).toLowerCase() + what.slice(1)}.` : "Done. The NEAR is in your wallet." });
       onDone();
     } catch (e) {
       setNote({ ok: false, text: describeTxError(e, "The trade did not go through") });
@@ -208,21 +331,25 @@ export function Ticket({ m, i, pet, pets = {}, holding, fresh, onDone, accent = 
   };
 
   return (
-    <div ref={box} className={`ko-card ko-ticket${compact ? " is-compact" : ""}`} style={{ borderTopColor: accent, scrollMarginTop: 80 }}>
+    <div ref={box} className={`ko-card ko-ticket${compact ? " is-compact" : ""}`} style={{ borderTopColor: accent, scrollMarginTop: 80 }}
+      onKeyDown={(e) => { if (e.key === "Enter" && (e.metaKey || e.ctrlKey) && pay === "near" && wallet.account && !busy && m.open) { e.preventDefault(); void submit(); } }}>
       <div className="ko-ticket__head">{pet && <img src={pet.art} alt="" width={44} height={44} style={{ boxShadow: `0 0 0 3px ${outColor(m, i)}` }} />}<div><b>{what}</b><span>Price {price(m.prices[i])} NEAR a share · {pct(m.prices[i])}% chance</span></div></div>
       {!buyOnly && <div className="ko-seg" role="tablist"><button type="button" role="tab" aria-selected={side === "buy"} className={side === "buy" ? "is-on is-buy" : ""} onClick={() => setSide("buy")}>Buy</button><button type="button" role="tab" aria-selected={side === "sell"} className={side === "sell" ? "is-on is-sell" : ""} onClick={() => { setSide("sell"); setAmount(holding); setPay("near"); }}>Sell</button></div>}
       {pay === "near" && <>
         <label className="ko-amount"><span>{side === "buy" ? "Amount" : "Shares"}</span><input inputMode="decimal" value={amt.text} onChange={(e) => amt.onChange(e.target.value)} aria-label={side === "buy" ? "NEAR to spend" : "Shares to sell"} /><em>{side === "buy" ? "NEAR" : "shares"}</em></label>
         <div className="ko-chips">{(side === "buy" ? [0.1, 1, 5, 25] : [0.25, 0.5, 1]).map((v) => <button key={v} type="button" onClick={() => setAmount(side === "buy" ? +(amount + v).toFixed(2) : +(holding * v).toFixed(4))}>{side === "buy" ? `+${v}` : `${v * 100}%`}</button>)}</div>
         <div className="ko-sum">{side === "buy" ? <>
-          <div><span>Shares</span><b>{nearFmt(pv.shares)}</b></div><div><span>Average price</span><b>{pv.avg.toFixed(3)}</b></div><div><span>Price after your buy</span><b>{pv.priceAfter.toFixed(2)}</b></div><div><span>Fee ({feePct(m.prices[i] / 1e6).toFixed(1)}%, half to the pet){fresh ? " + first-position storage" : ""}</span><b>{nearFmt(pv.fee + (fresh ? POSITION_STORAGE : 0), 3)}</b></div><div className="is-pay"><span>Pays if {riddle ? (i === 0 ? "it cracks it" : "it misses") : `${name} ${m.kind.kind === "season" ? "tops the season" : "wins"}`}</span><b>{nearFmt(pv.pays)} NEAR</b></div>
+          <div><span>You receive (est.)</span><b>{nearFmt(pv.shares)} shares</b></div><div title="If the price moves further than your max slippage before the trade lands, it doesn’t go through and your NEAR stays with you."><span>Receive at least</span><b>{nearFmt(least)} shares</b></div><div><span>Average price</span><b>{pv.avg.toFixed(3)}</b></div><div><span>Price after your buy</span><b>{pv.priceAfter.toFixed(3)}</b></div><div><span>Price impact</span><b className={impactLevel(impact) ? "is-warn" : ""}>{impact.toFixed(2)}%</b></div><div><span>Fee ({feePct(m.prices[i] / 1e6).toFixed(1)}%, half to the pet){fresh ? " + first-position storage" : ""}</span><b>{nearFmt(pv.fee + (fresh ? POSITION_STORAGE : 0), 3)}</b></div><div className="is-pay"><span>Pays if {riddle ? (i === 0 ? "it cracks it" : "it misses") : `${name} ${m.kind.kind === "season" ? "tops the season" : "wins"}`}</span><b>{nearFmt(pv.pays)} NEAR</b></div>
         </> : <>
-          <div><span>You hold</span><b>{nearFmt(holding)} shares</b></div><div><span>Average price</span><b>{pv.avg.toFixed(3)}</b></div><div><span>Fee (half to the pet)</span><b>{nearFmt(pv.fee, 3)}</b></div><div className="is-pay"><span>You get</span><b>{nearFmt(pv.near)} NEAR</b></div>
+          <div><span>You hold</span><b>{nearFmt(holding)} shares</b></div><div><span>Average price</span><b>{pv.avg.toFixed(3)}</b></div><div><span>Price impact</span><b className={impactLevel(impact) ? "is-warn" : ""}>{impact.toFixed(2)}%</b></div><div><span>Fee (half to the pet)</span><b>{nearFmt(pv.fee, 3)}</b></div><div title="If the price moves further than your max slippage before the trade lands, it doesn’t go through and you keep your shares."><span>Receive at least</span><b>{nearFmt(least)} NEAR</b></div><div className="is-pay"><span>You get (est.)</span><b>{nearFmt(pv.near)} NEAR</b></div>
         </>}</div>
+        {flash && <span className="ko-flash" role="status">Quote updated: the market moved.</span>}
+        <ImpactNote pct={impact} side={side} />
+        <SlippagePicker />
       </>}
       {side === "buy" && <div className="ko-paywith"><span className="ko-lbl">Pay with</span><div className="ko-chips"><button type="button" className={pay === "near" ? "is-on" : ""} onClick={() => setPay("near")}>NEAR</button><button type="button" className={pay === "chain" ? "is-on" : ""} onClick={() => setPay("chain")}>Another chain{toks.length ? ` · ${toks.length} tokens` : ""}</button></div></div>}
       {pay === "chain" && side === "buy" && (
-        dep ? <div className="ko-sum"><div><span>Send</span><b>{dep.amountIn} {tok?.symbol}</b></div><div style={{ flexDirection: "column", alignItems: "start", gap: 4 }}><span>To this address ({tok?.label})</span><b style={{ wordBreak: "break-all", fontSize: 13 }}>{dep.address}</b>{dep.memo && <span>Memo: {dep.memo}</span>}</div><div><span>Arrives as</span><b>{dep.out} NEAR of shares</b></div><div className="is-pay"><span>{STATUS_TEXT[st ?? "PENDING_DEPOSIT"] ?? st}</span><b /></div></div>
+        dep ? <div className="ko-sum"><div><span>Send</span><b>{dep.amountIn} {tok?.symbol}</b></div><div style={{ flexDirection: "column", alignItems: "start", gap: 4 }}><span>To this address ({tok?.label})</span><b style={{ wordBreak: "break-all", fontSize: 13 }}>{dep.address}</b>{dep.memo && <span>Memo: {dep.memo}</span>}</div><div><span>Arrives as</span><b>{dep.out} NEAR of shares</b></div><IntentSteps st={st ?? "PENDING_DEPOSIT"} /></div>
         : <div className="ko-chain">
           <select value={tok?.assetId ?? ""} onChange={(e) => setTok(toks.find((t) => t.assetId === e.target.value) ?? null)} aria-label="Token and chain">{toks.map((t) => <option key={t.assetId} value={t.assetId}>{t.label}</option>)}</select>
           <label className="ko-amount"><span>Worth</span><input inputMode="decimal" value={usdBox.text} onChange={(e) => usdBox.onChange(e.target.value)} aria-label="US dollars" /><em>USD</em></label>
@@ -238,7 +365,7 @@ export function Ticket({ m, i, pet, pets = {}, holding, fresh, onDone, accent = 
       {closed ? <div className="ko-note">This market has closed{m.status === "open" ? "; the result is on its way." : "."}</div>
         : !wallet.account ? <button type="button" className="ko-go" style={{ background: accent }} onClick={() => wallet.connect()}>Connect a NEAR wallet</button>
         : pay === "chain" && side === "buy" ? (!dep && <button type="button" className="ko-go" style={{ background: accent }} disabled={busy || !tok || !tok.price || !refundTo || usd <= 0} onClick={chainQuote}>{busy ? "Getting a quote" : `Get a deposit address`}</button>)
-        : <button type="button" className={`ko-go${side === "sell" ? " is-sell" : ""}`} style={side === "buy" ? { background: accent } : undefined} disabled={busy || !!m.paused_until || amount <= 0 || (side === "buy" && amount < 0.01) || (side === "sell" && holding <= 0)} onClick={submit}>{busy ? "Sign in your wallet" : side === "buy" ? `Buy ${name} · ${nearFmt(amount)} NEAR` : `Sell ${nearFmt(Math.min(amount, holding))} ${name} shares`}</button>}
+        : <button type="button" className={`ko-go${side === "sell" ? " is-sell" : ""}`} style={side === "buy" ? { background: accent } : undefined} disabled={busy || !!m.paused_until || amount <= 0 || (side === "buy" && amount < 0.01) || (side === "sell" && holding <= 0)} onClick={submit}>{busy ? "Confirm in your wallet…" : armed ? `Trade anyway (${impact.toFixed(1)}% price difference)` : side === "buy" ? `Buy ${name} · ${nearFmt(amount)} NEAR` : `Sell ${nearFmt(Math.min(amount, holding))} ${name} shares`}</button>}
       <span className="ko-small">{sellUntil(m)} Real NEAR, no limits. 18+, and only where this is legal for you. <a href="/odds/rules">How it works</a></span>
     </div>
   );
@@ -254,7 +381,7 @@ export function Positions({ positions, markets, held = [], pets, onPick, onDone,
   const mine = positions.map((p) => ({ p, m: find(p.market_id) })).filter((r): r is { p: Position; m: Market } => !!r.m && (!only || only(r.m)));
   const claim = async (id: string) => {
     setBusy(id); setErr(null);
-    try { await wallet.call(ODDS, "claim", { market_id: id }, "0", "30000000000000"); onDone(); } catch (e) { setErr(describeTxError(e, "The claim did not go through")); } finally { setBusy(null); }
+    try { if (await runTx(() => undefined, () => wallet.call(ODDS, "claim", { market_id: id }, "0", "30000000000000"), "Claimed. The NEAR is in your wallet.")) onDone(); } catch (e) { setErr(describeTxError(e, "The claim did not go through")); } finally { setBusy(null); }
   };
   const total = mine.reduce((a, { p }) => a + yocto(p.value_now), 0);
   const claimTotal = mine.reduce((a, { p }) => a + (p.claimed ? 0 : yocto(p.claimable)), 0);
@@ -287,6 +414,7 @@ export function Positions({ positions, markets, held = [], pets, onPick, onDone,
         </div>
       ))}
       {err && <div className="ko-note">{err}</div>}
+      <RecentTx />
     </div>
   );
 }
@@ -301,7 +429,7 @@ function PnL({ p, m, out }: { p: Position; m: Market; out: Array<{ i: number; sh
       {one && <span>Avg {(yocto(p.paid_in) / Math.max(one.sh, 1e-9)).toFixed(2)}</span>}
       <span>Paid {nearFmt(net)}</span>
       <span>{m.status === "open" ? "Now" : "Due"} {nearFmt(now)}</span>
-      <b className={pnl >= 0 ? "is-up" : "is-down"}>{pnl >= 0 ? "+" : "−"}{nearFmt(Math.abs(pnl))} NEAR</b>
+      <b className={pnl >= 0 ? "is-up" : "is-down"}>{pnl >= 0 ? "+" : "−"}{nearFmt(Math.abs(pnl))} NEAR{net > 0 ? ` (${pnl >= 0 ? "+" : "−"}${Math.abs((pnl / net) * 100).toFixed(1)}%)` : ""}</b>
     </span>
   );
 }
