@@ -7,7 +7,7 @@
    auto-fit grids), not by the width of the screen. */
 import { chromium } from "@playwright/test";
 const base = process.argv[2] ?? "http://localhost:3000";
-const pages = ["/", "/adopt", "/my", "/town", "/arena", "/tournament", "/jobs", "/market", "/breed", "/leaderboard", "/race", "/shelter", "/guide", "/judges", "/prove?pet=1", "/passport/1", "/pet/1?jar=preview", "/pet/3", "/pet/1/letter", "/admin?preview=1"];
+const pages = ["/", "/adopt", "/my", "/town", "/arena", "/tournament", "/jobs", "/market", "/breed", "/leaderboard", "/race", "/shelter", "/guide", "/judges", "/prove?pet=1", "/passport/1", "/pet/1?jar=preview", "/pet/3", "/pet/1/letter", "/admin?preview=1", "/predict", "/trade"];
 const widths = [1440, 1024, 768, 375];
 const b = await chromium.launch();
 const out = [];

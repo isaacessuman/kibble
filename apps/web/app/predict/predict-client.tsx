@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useWallet } from "@/lib/wallet";
 import { yocto } from "@/lib/odds-math";
@@ -16,17 +16,29 @@ function Chart({ m, pets, hist }: { m: Market; pets: Record<string, PetMeta>; hi
   const span = { "1H": 3.6e6, "6H": 2.16e7, "1D": 8.64e7, All: Infinity }[range];
   const pts = hist.filter((h) => Date.now() - h.at <= span);
   const data = pts.length >= 2 ? pts : hist.slice(-2);
-  const W = 820, H = 300, padR = 120, x0 = data[0]?.at ?? Date.now(), x1 = Math.max(data[data.length - 1]?.at ?? x0 + 1, x0 + 1);
+  // the chart draws at its real width, so its text stays the same size on a phone as on a desktop
+  const box = useRef<HTMLDivElement>(null);
+  const [width, setWidth] = useState(820);
+  useEffect(() => {
+    const el = box.current;
+    if (!el) return;
+    const ro = new ResizeObserver(([e]) => setWidth(Math.max(280, Math.round(e.contentRect.width))));
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+  const W = width, H = width < 520 ? 230 : 300, padR = width < 520 ? 86 : 120, x0 = data[0]?.at ?? Date.now(), x1 = Math.max(data[data.length - 1]?.at ?? x0 + 1, x0 + 1);
   const top = Math.min(1, Math.max(0.6, ...data.flatMap((d) => d.p)) + 0.05);
   const X = (t: number) => 34 + ((W - padR - 34) * (t - x0)) / (x1 - x0);
   const Y = (v: number) => 10 + (H - 40) * (1 - v / top);
   // name the four front-runners at the line ends; the rows below list everyone
   const ends = m.outcomes.map((_, i) => ({ i, y: Y(data[data.length - 1]?.p[i] ?? 0), v: data[data.length - 1]?.p[i] ?? 0 })).sort((a, b) => b.v - a.v || a.i - b.i).slice(0, 4).sort((a, b) => a.y - b.y);
   let last = -99;
-  const labels = ends.map((e) => { const y = Math.max(e.y, last + 30); last = y; return { ...e, y }; });
+  const stacked = ends.map((e) => { const y = Math.max(e.y, last + 30); last = y; return { ...e, y }; });
+  const spill = Math.max(0, (stacked[stacked.length - 1]?.y ?? 0) + 16 - H); // keep the lowest label inside the chart
+  const labels = stacked.map((l) => ({ ...l, y: l.y - spill }));
   const grid = [0, 0.2, 0.4, 0.6, 0.8, 1].filter((g) => g <= top);
   return (
-    <div className="ko-card ko-chart">
+    <div className="ko-card ko-chart" ref={box}>
       <svg viewBox={`0 0 ${W} ${H}`} width="100%" role="img" aria-label="Each pet's chance over time">
         {grid.map((g) => <g key={g}><line x1={34} x2={W - padR + 4} y1={Y(g)} y2={Y(g)} className="ko-grid" /><text x={0} y={Y(g) + 4} className="ko-axis">{Math.round(g * 100)}%</text></g>)}
         {m.outcomes.map((_, i) => <polyline key={i} className="ko-line" points={data.map((d) => `${X(d.at).toFixed(1)},${Y(d.p[i]).toFixed(1)}`).join(" ")} fill="none" stroke={colorOf(i)} strokeWidth={i === 0 ? 3 : 2.2} strokeLinejoin="round" strokeLinecap="round" />)}
