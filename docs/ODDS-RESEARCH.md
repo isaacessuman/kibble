@@ -182,3 +182,61 @@ Failures and manipulation: [The Defiant](https://thedefiant.io/news/defi/polymar
 NEAR: [Callbacks can fail](https://docs.near.org/smart-contracts/security/cross-contract-calls/callback-failures) · [Do not panic in callbacks](https://docs.near.org/smart-contracts/security/cross-contract-calls/callback-panics) · [Reentrancy](https://docs.near.org/smart-contracts/security/reentrancy) · [Security checklist](https://docs.near.org/smart-contracts/security/checklist) · [Sigma Prime on NEAR calls](https://sigmaprime.io/blog/near-sharding-cross-contract-calls/) · [Flux on NEAR (The Block)](https://www.theblock.co/linked/44552/flux-now-enables-users-to-create-their-own-markets-that-bet-on-anything)
 
 Legal: [CNBC, 25 Sep 2026](https://www.cnbc.com/2026/09/25/appeals-court-rules-states-can-regulate-sports-prediction-markets.html) · [DLA Piper](https://www.dlapiper.com/en-us/insights/publications/2026/09/legal-status-at-odds-tracking-developments-in-prediction-markets-and-sports-betting) · [Holland & Knight](https://www.hklaw.com/en/insights/publications/2026/02/prediction-markets-at-a-crossroads-the-continued-jurisdictional-battle) · [Norton Rose Fulbright](https://www.nortonrosefulbright.com/en-us/knowledge/publications/ad8a494a/prediction-markets-at-a-crossroads-preemption-enforcement-and-rulemaking) · [Rotowire timeline](https://www.rotowire.com/prediction-markets/legal-timeline)
+
+## 10. What the leading markets do, and what Kibble adopts (24 Oct)
+
+This section is a study of Polymarket (docs, CTF/neg-risk/UMA adapter code, help centre), Kalshi (API, CFTC filings, help centre), Manifold (source and FAQ), Gnosis FPMM, Reality.eth, Augur v2, Flux on NEAR, Azuro, Drift BET, Limitless and Myriad. Two research passes, sources inline below.
+
+### Already the same as the leaders
+- **One n-outcome LMSR per question.** Prices sum to exactly 1, so it needs none of Polymarket's neg-risk adapter or Manifold's multi-choice arbitrage. Those exist because they price each answer separately ([Polymarket neg-risk](https://docs.polymarket.com/developers/neg-risk/overview), [Manifold arbitrage](https://raw.githubusercontent.com/manifoldmarkets/manifold/main/common/src/calculate-cpmm-arbitrage.ts)).
+- **Duels resolve from a contract record with no human step.** Polymarket's Chainlink markets and Augur Turbo work the same way.
+- **The riddle is committed before the answer.** Its hash is sealed on chain at the bell, which is commit-reveal as used by Reality.eth.
+- **Void refunds the cost basis**, as Manifold's N/A does.
+- **Stale markets void automatically.**
+- **Trading stops at the event.** Polymarket clears sports books at kickoff.
+- **The people who decide the result can't trade**, the same rule as Polymarket's 2026 integrity rules.
+
+### Adopt: app only (no deploy)
+1. **A rules block per market, in the Kalshi/Polymarket format.**
+   - "This market resolves Yes if …"
+   - The resolution source: the arena contract and duel id, or the sealed riddle.
+   - Close time and latest resolution time.
+   - What happens if the source is unavailable (void, with refunds).
+   - The resolver account, linked to the explorer.
+   - "The rules decide, not the title."
+2. **A lifecycle timeline and status chip**: Open → Closed → Settling → Resolved, or Void → Claim. Kalshi shows open/close/expected/latest times, Manifold shows Open/Closed/Resolved.
+3. **A fuller ticket and a position panel.**
+   - Ticket: the fee line, cost, "to win", new probability (Manifold and Kalshi tickets).
+   - Positions: average price, value now and P&L (Polymarket's portfolio).
+4. **Verify the seal**: a button that hashes the revealed riddle in the browser and compares it with the hash on chain.
+5. **Activity and series.**
+   - An activity feed of trades on Predict.
+   - Chart ranges up to 1W and ALL.
+   - A "Riddle of the day" series page with past results (Kalshi's daily series).
+6. **A published integrity page**:
+   - who can't trade;
+   - how results are decided;
+   - void rules;
+   - 18+ and "only where legal";
+   - what the house can lose (b·ln n for each market).
+
+### Adopt: one contract upgrade
+1. **Propose, then finalise, for house-resolved markets** (riddle, Sunday, season). Polymarket uses UMA's 2-hour challenge and Kalshi a determination-to-settlement gap.
+   - The brain *proposes* the outcome, and claims unlock after a 2-hour window.
+   - During the window anyone can *flag* it, with a small bond refunded if the flag is upheld.
+   - A flagged market waits for the admin, as Polymarket's `resolveManually` does after its safety period.
+   - Duel markets keep resolving straight from the arena.
+2. **Fees on the Kalshi/Polymarket curve**: fee per share = rate · p · (1 − p).
+   - It is still split 1% house / 1% pet.
+   - At rate 0.04 it matches today's 2% at even odds; a 90¢ favourite pays 0.4% of the stake, a 10¢ longshot 3.6%.
+   - On any share the fee is at most 1% of what the share pays out.
+3. **An on-chain clarification log** (Polymarket's bulletin board): an append-only note per market, which can never change the question. Trading pauses briefly when a note is added.
+4. **No claim deadline** (Polymarket has none). Today `sweep` can take unclaimed winnings after 90 days. Either remove it or extend it to a year and show the date on every claim.
+
+### Not adopted, and why
+- **An order book with limit orders and order types** (Polymarket, Kalshi, Limitless). Kibble has no counterparties to match. The market maker always quotes, and min-shares or min-NEAR slippage limits do the job of FOK/FAK.
+- **Liquidity rewards and maker rebates.** The house is the only maker.
+- **Neg-risk, split/merge, complete sets.** These solve a problem LMSR doesn't have.
+- **UMA votes, Augur forks, Reality.eth bond escalation.** They take days, need a token or an outside arbitrator, and the UMA vote was attacked in March 2025. A house market's honest equivalent is the propose-then-finalise window above.
+- **Position caps.** Isaac's decision is no limits. The house's risk is bounded by b·ln n per market instead.
+- **LS-LMSR (depth that grows with volume).** A later option if fixed b proves too shallow for busy markets.
