@@ -14,7 +14,8 @@ const CAPTIONS = "/film/kibble-captions.json";
 const CAPTIONS_VTT = "/film/kibble-captions.vtt";
 type Cue = { start: number; end: number; text: string };
 
-export function HeroFilm() {
+/** The landing film by default; other films (Judge's tour on How it works) pass their own files and label. */
+export function HeroFilm({ film = FILM, poster = POSTER, captions = CAPTIONS, captionsVtt = CAPTIONS_VTT, label = "Watch with sound · 2 min", ariaLabel = "Play the Kibble film with sound, two minutes", title = "The Kibble film, narrated" }: { film?: string; poster?: string; captions?: string; captionsVtt?: string; label?: string; ariaLabel?: string; title?: string } = {}) {
   const ref = useRef<HTMLVideoElement>(null);
   const [playing, setPlaying] = useState(false);
   const [cues, setCues] = useState<Cue[]>([]);
@@ -41,8 +42,8 @@ export function HeroFilm() {
   }, []);
 
   useEffect(() => {
-    fetch(CAPTIONS).then((r) => r.json()).then((d: { cues?: Cue[] }) => setCues(d.cues ?? [])).catch(() => undefined);
-  }, []);
+    fetch(captions).then((r) => r.json()).then((d: { cues?: Cue[] }) => setCues(d.cues ?? [])).catch(() => undefined);
+  }, [captions]);
 
   const onTime = () => {
     const t = ref.current?.currentTime ?? 0;
@@ -53,7 +54,7 @@ export function HeroFilm() {
   const play = () => {
     const v = ref.current;
     if (!v) return;
-    if (!v.src) v.src = FILM;
+    if (!v.src) v.src = film;
     v.muted = false;
     v.controls = true;
     setPlaying(true);
@@ -75,22 +76,22 @@ export function HeroFilm() {
       <video
         ref={ref}
         className="kb-film__video"
-        poster={POSTER}
+        poster={poster}
         playsInline
         preload="none"
-        aria-label="The Kibble film, narrated"
+        aria-label={title}
         onEnded={ended}
         onTimeUpdate={onTime}
       >
-        <track kind="captions" src={CAPTIONS_VTT} srcLang="en" label="English" />
+        <track kind="captions" src={captionsVtt} srcLang="en" label="English" />
       </video>
       <span className={`kb-film__caption ${playing && caption ? "kb-film__caption--on" : ""}`} aria-live="off">{caption}</span>
       {!playing && (
-        <button type="button" className="kb-film__big" onClick={play} aria-label="Play the Kibble film with sound, two minutes">
+        <button type="button" className="kb-film__big" onClick={play} aria-label={ariaLabel}>
           <span className="kb-film__disc" aria-hidden="true">
             <svg viewBox="0 0 24 24" width="44" height="44"><path d="M7 4.5l13 7.5-13 7.5z" fill="currentColor" /></svg>
           </span>
-          <span className="kb-film__len">Watch with sound · 2 min</span>
+          <span className="kb-film__len">{label}</span>
         </button>
       )}
     </div>

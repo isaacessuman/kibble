@@ -79,3 +79,7 @@
 .gd-wear{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:12px}
 .gd-wear__item{display:flex;flex-direction:column;align-items:center;gap:8px;background:var(--cream-100);border-radius:var(--radius-lg);padding:14px;box-shadow:var(--shadow-card)}
 .gd-wear__item img{width:100%;max-width:190px;aspect-ratio:1;object-fit:cover;border-radius:var(--radius-md)}
+
+/* Judge's tour rises out of the bottom of the hero art */
+.gd-tour{position:relative;z-index:2;max-width:980px;margin-top:-140px}
+@media (max-width:700px){.gd-tour{margin-top:-56px}}

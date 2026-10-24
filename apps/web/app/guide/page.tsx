@@ -1,3 +1,4 @@
+import { HeroFilm } from "@/components/hero-film";
 import type { Metadata } from "next";
 import { Badge, Button, Nav, PageHero, PetSprite } from "@/components/kibble";
 import { livePets } from "@/lib/live";
@@ -77,6 +78,10 @@ export default async function Guide() {
         <Button href="#levels" variant="secondary">Levels</Button>
         <Button href="#rules" variant="secondary">The rules</Button>
       </PageHero>
+      {/* Judge's tour (option C, Isaac 24 Oct): the player rises out of the bottom of the hero art */}
+      <section className="wrap gd-tour" aria-label="Judge's tour">
+        <HeroFilm film="/film/kibble-tour.mp4" poster="/film/kibble-tour-poster.jpg" captions="/film/kibble-tour-captions.json" captionsVtt="/film/kibble-tour.vtt" label="Watch Judge's tour · 2 min" ariaLabel="Play Judge's tour of Kibble with sound, under two minutes" title="Judge's tour of Kibble, narrated by pet #3" />
+      </section>
       <section className="wrap" style={{ paddingTop: 28 }}>
         <div className="row gd-stats" style={{ justifyContent: "center" }}>
           <Stat n={String(alive)} label="pets alive" />
