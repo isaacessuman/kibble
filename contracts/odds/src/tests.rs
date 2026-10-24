@@ -483,7 +483,7 @@ fn a_flagged_proposal_waits_for_the_admin_and_a_right_flag_gets_its_bond_back() 
 }
 
 #[test]
-fn a_wrong_flag_loses_its_bond_and_a_flag_nobody_settles_voids_with_the_bond_back() {
+fn a_wrong_flag_loses_its_bond_and_a_flag_nobody_settles_lets_the_proposal_stand() {
     let mut c = setup();
     let id = proposed_riddle(&mut c);
     ctx(bob(), NEAR / 10, T0 + 2 * HOUR);
@@ -499,14 +499,20 @@ fn a_wrong_flag_loses_its_bond_and_a_flag_nobody_settles_voids_with_the_bond_bac
     ctx(admin(), 0, T0 + 3 * HOUR);
     r.settle_flagged(U64(id), Some(0));
     assert_eq!(kept, r.book().treasury.0 + NEAR / 10);
-    // a second market: flagged, never settled, voided after the day
+    // a second market: flagged, never settled. A flag only holds the payout up: after three days the
+    // proposal stands and the bond goes to the treasury, so a losing trader can't flag their way to a refund
     let mut c = setup();
     let id = proposed_riddle(&mut c);
     ctx(bob(), NEAR / 10, T0 + 2 * HOUR);
     c.flag(U64(id), "no".into());
-    ctx(alice(), 0, T0 + 30 * HOUR);
+    assert!(panics(&mut c, |c| { ctx(alice(), 0, T0 + 30 * HOUR); c.void_stale(U64(id)); }), "the admin has three days");
+    let before = c.book().treasury.0;
+    ctx(alice(), 0, T0 + 80 * HOUR);
     c.void_stale(U64(id));
-    assert_eq!(c.get_market(U64(id)).unwrap().status, Status::Void);
+    let m = c.get_market(U64(id)).unwrap();
+    assert_eq!(m.status, Status::Resolved);
+    assert_eq!(m.winner, Some(1), "the proposal (No) stands");
+    assert!(c.book().treasury.0 >= before + NEAR / 10, "the bond is kept (the market's fees join it)");
     // an unflagged proposal is finalised, never voided
     let mut c = setup();
     let id = proposed_riddle(&mut c);
@@ -636,4 +642,35 @@ fn a_second_open_market_on_the_same_duel_is_refused() {
     let mut c = setup();
     duel_market(&mut c, NEAR / 4);
     assert!(panics(&mut c, |c| { duel_market(c, NEAR / 4); }));
+}
+
+#[test]
+fn a_duel_market_ends_only_from_the_arena() {
+    let mut c = setup();
+    let id = duel_market(&mut c, NEAR / 4);
+    buy(&mut c, alice(), id, 0, NEAR, T0 + 1);
+    assert!(panics(&mut c, |c| { ctx(bob(), 0, T0 + 40 * HOUR); c.void_stale(U64(id)); }), "a duel settles from the arena");
+    // the arena says the duel is gone (cancelled or expired): void
+    ctx(accounts(0), 0, T0 + 3 * HOUR);
+    assert!(c.settle_from_duel(U64(id), Some(None)).starts_with("void"));
+    assert_eq!(c.get_market(U64(id)).unwrap().status, Status::Void);
+}
+
+#[test]
+fn an_intents_bet_without_a_beneficiary_is_refunded() {
+    let mut c = setup();
+    let id = duel_market(&mut c, NEAR / 4);
+    let msg = format!("{{\"market_id\":\"{}\",\"outcome\":0}}", id);
+    ctx(wrap(), 0, T0 + 1);
+    match c.ft_on_transfer("intents.near".parse().unwrap(), U128(NEAR), msg) { PromiseOrValue::Value(v) => assert_eq!(v.0, NEAR), _ => panic!("took a bet nobody can claim") }
+}
+
+#[test]
+fn a_dust_sell_is_refused_but_a_whole_position_can_always_go() {
+    let mut c = setup();
+    let id = duel_market(&mut c, NEAR / 4);
+    let p = buy(&mut c, alice(), id, 0, NEAR / 10, T0 + 1);
+    assert!(panics(&mut c, |c| { ctx(alice(), 0, T0 + 2); let _ = c.sell(U64(id), 0, U128(1_000_000_000_000_000_000), U128(0)); }), "one micro-share");
+    ctx(alice(), 0, T0 + 3);
+    let _ = c.sell(U64(id), 0, p.shares[0], U128(0));
 }

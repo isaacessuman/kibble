@@ -125,7 +125,7 @@ export async function duel(opponent = JUDGE, stakeNear = 0.01): Promise<{ duelId
   // if the relay is down, the guest pays from its own small balance
   const call = async (method: string, args: Record<string, unknown>) => {
     try {
-      const { payload } = await near.transaction(s.accountId).functionCall(ARENA, method, args, { gas: "80 Tgas" }).delegate();
+      const { payload } = await near.transaction(s.accountId).functionCall(ARENA, method, args, { gas: "100 Tgas" }).delegate();
       const r = await fetch(`${SITE}/api/relay`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ payload }) });
       const d = (await r.json().catch(() => ({}))) as { error?: string };
       if (r.ok) return;
@@ -133,7 +133,7 @@ export async function duel(opponent = JUDGE, stakeNear = 0.01): Promise<{ duelId
     } catch (e) {
       if (e instanceof Error && /refused|panicked|guest may relay|Relayed calls|Too much|relayed calls|Slow down/.test(e.message)) throw e;
     }
-    await near.call(ARENA, method, args, { gas: "80 Tgas" });
+    await near.call(ARENA, method, args, { gas: "100 Tgas" });
   };
   const mine = (await reader().view(ARENA, "duels_for_pet", { pet_id: s.petId, limit: 10 })) as Duel[];
   const pending = mine.find((d) => d.pet_b === s.petId && d.status === "open");

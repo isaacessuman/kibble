@@ -207,7 +207,7 @@ export async function autoAccept(duelId: number): Promise<boolean> {
   const key = process.env.PLAYERS_ACCEPT_KEY;
   if (!key) return false;
   const signer = new Near({ network: NETWORK, keyStore: new InMemoryKeyStore({ [players]: key }), defaultSignerId: players });
-  await signer.call(ARENA, "accept_duel", { duel_id: duelId }, { gas: "60 Tgas" });
+  await signer.call(ARENA, "accept_duel", { duel_id: duelId }, { gas: "120 Tgas" });
   return true;
 }
 

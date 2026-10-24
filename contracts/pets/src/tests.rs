@@ -1143,18 +1143,11 @@ fn every_change_of_hands_starts_a_new_pocket_epoch() {
     testing_env!(ctx(bob(), 1, DAY).build());
     c.link_owner(id.clone(), alice());
     assert_eq!(c.pocket_of(id.clone()).epoch, 2);
-    // shelter adoption
-    testing_env!(ctx(admin(), 0, DAY).build());
-    c.fast_forward(id.clone(), 0, true);
-    skip_days(&mut c, &id, 15);
-    testing_env!(ctx(bob(), NEAR / 5, 20 * DAY).build());
-    c.adopt_abandoned(id.clone());
-    assert_eq!(c.pocket_of(id.clone()).epoch, 3);
     // retire: the record outlives the token
-    testing_env!(ctx(bob(), 1, 20 * DAY).build());
+    testing_env!(ctx(alice(), 1, 20 * DAY).build());
     let _ = c.retire(id.clone());
     let v = c.pocket_of(id.clone());
-    assert_eq!((v.epoch, v.next_nonce, v.inherited_below), (4, 1, 1));
+    assert_eq!((v.epoch, v.next_nonce, v.inherited_below), (3, 1, 1));
     assert!(panics(&mut c, |c| sign(c, bob(), &id, 4, usdc_tx(1))), "nobody signs for a retired pet");
 }
 
@@ -1546,4 +1539,61 @@ fn savings_cannot_be_cashed_out_from_under_a_listing() {
     // back into the bowl is still fine: the money stays with the pet
     testing_env!(ctx(alice(), 1, DAY).build());
     c.unsave(a.clone(), U128(NEAR), None);
+}
+
+#[test]
+#[should_panic(expected = "pocket on Base")]
+fn a_pet_whose_pocket_was_used_never_goes_to_the_shelter() {
+    let mut c = setup();
+    let id = mint_for(&mut c, alice(), NEAR / 5);
+    sign(&mut c, alice(), &id, 0, usdc_tx(0));
+    testing_env!(ctx(admin(), 0, DAY).build());
+    c.fast_forward(id.clone(), 0, true);
+    skip_days(&mut c, &id, 15);
+    testing_env!(ctx(bob(), NEAR / 5, 20 * DAY).build());
+    c.adopt_abandoned(id);
+}
+
+#[test]
+fn a_listed_pet_cannot_stake_or_shop() {
+    let mut c = setup();
+    let id = mint_for(&mut c, alice(), NEAR);
+    testing_env!(ctx(alice(), NEAR / 100, DAY).build());
+    c.nft_approve(id.clone(), arena(), None);
+    testing_env!(ctx(arena(), 0, DAY).build());
+    assert!(!c.lock_stake_for(id.clone(), U128(NEAR / 100), alice()), "no stake from a listed pet");
+    assert!(panics(&mut c, |c| { testing_env!(ctx(alice(), 0, DAY).build()); c.set_outfit(id.clone(), vec!["beanie".into()]); }));
+}
+
+#[test]
+fn a_pet_cannot_be_sent_into_a_contract_that_cannot_hand_it_on() {
+    let mut c = setup();
+    let id = mint_for(&mut c, alice(), NEAR / 5);
+    assert!(panics(&mut c, |c| { testing_env!(ctx(alice(), 1, DAY).build()); c.nft_transfer(arena(), id.clone(), None, None); }));
+    assert!(panics(&mut c, |c| { testing_env!(ctx(alice(), 1, DAY).build()); c.nft_transfer(accounts(0), id.clone(), None, None); }));
+}
+
+#[test]
+fn an_emptied_jar_is_cleared_and_its_earnings_kept() {
+    let mut c = setup();
+    let a = mint_for(&mut c, alice(), 12 * NEAR);
+    save_ok(&mut c, alice(), &a, 6 * NEAR);
+    testing_env!(ctx(alice(), 1, DAY).build());
+    // the first count matures the savings; the second pays a little yield
+    testing_env!(ctx(accounts(0), 0, DAY).build());
+    c.begin_cycle(6 * NEAR);
+    c.savings_book.cycle = None;
+    c.begin_cycle(6 * NEAR + NEAR / 10);
+    c.finish_withdraw(true);
+    // then everything is asked back and paid back: the jar is empty and cleared
+    testing_env!(ctx(alice(), 1, DAY).build());
+    c.unsave(a.clone(), U128(6 * NEAR), None);
+    testing_env!(ctx(accounts(0), 0, DAY).build());
+    c.begin_cycle(6 * NEAR);
+    c.finish_withdraw(true);
+    assert_eq!(c.savings_book().principal_total.0, 0);
+    assert!(c.savings.get(&a).is_none(), "the empty jar is gone");
+    let v = c.savings_of(a.clone());
+    assert_eq!(v.principal.0, 0);
+    assert!(v.earned.0 > 0, "the yield is remembered after the jar is gone");
 }

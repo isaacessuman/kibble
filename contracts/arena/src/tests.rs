@@ -25,6 +25,15 @@ fn ctx(predecessor: AccountId, deposit: u128) -> VMContextBuilder {
     b
 }
 
+/// accept_duel, then the ownership check coming back true, as the caller and time that were set
+fn accept(c: &mut Contract, id: DuelId) {
+    let (who, ts) = (env::predecessor_account_id(), env::block_timestamp());
+    let _ = c.accept_duel(id);
+    testing_env!(ctx(arena_acct(), 0).block_timestamp(ts).build());
+    let _ = c.on_accept_checked(id, who.clone(), Ok(true));
+    testing_env!(ctx(who, 0).block_timestamp(ts).build());
+}
+
 fn setup() -> Contract {
     testing_env!(ctx(admin(), 0).build());
     Contract::new(config())
@@ -47,7 +56,7 @@ fn duel_lifecycle_open_accept_settle() {
     assert_eq!(c.open_duels(None).len(), 1);
     // bob accepts and his stake locks
     testing_env!(ctx(bob(), 0).build());
-    let _ = c.accept_duel(1);
+    accept(&mut c, 1);
     testing_env!(ctx(arena_acct(), 0).signer_account_id(bob()).build());
     assert!(c.on_stake_locked(1, true, bob(), Ok(true)));
     let d = c.get_duel(1).unwrap();
@@ -91,7 +100,7 @@ fn cannot_accept_own_duel() {
     testing_env!(ctx(arena_acct(), 0).build());
     assert!(c.on_stake_locked(1, false, alice(), Ok(true)));
     testing_env!(ctx(alice(), 0).build());
-    let _ = c.accept_duel(1);
+    accept(&mut c, 1);
 }
 
 #[test]
@@ -103,7 +112,7 @@ fn only_brain_settles() {
     testing_env!(ctx(arena_acct(), 0).build());
     c.on_stake_locked(1, false, alice(), Ok(true));
     testing_env!(ctx(bob(), 0).build());
-    let _ = c.accept_duel(1);
+    accept(&mut c, 1);
     testing_env!(ctx(arena_acct(), 0).build());
     c.on_stake_locked(1, true, bob(), Ok(true));
     testing_env!(ctx(alice(), 0).build());
@@ -166,7 +175,7 @@ fn an_accepted_duel_cannot_be_expired() {
     testing_env!(ctx(arena_acct(), 0).build());
     assert!(c.on_stake_locked(1, false, alice(), Ok(true)));
     testing_env!(ctx(bob(), 0).build());
-    let _ = c.accept_duel(1);
+    accept(&mut c, 1);
     testing_env!(ctx(arena_acct(), 0).build());
     assert!(c.on_stake_locked(1, true, bob(), Ok(true)));
     testing_env!(ctx(bob(), 0).block_timestamp(1_000 + 3 * DAY_NS).build());
@@ -338,9 +347,9 @@ fn cannot_accept_twice() {
     let mut c = setup();
     let id = open_duel(&mut c);
     testing_env!(ctx(bob(), 0).build());
-    let _ = c.accept_duel(id);
+    accept(&mut c, id);
     assert_eq!(c.get_duel(id).unwrap().status, DuelStatus::Accepting);
-    let _ = c.accept_duel(id);
+    accept(&mut c, id);
 }
 
 #[test]
@@ -349,7 +358,7 @@ fn cannot_cancel_while_an_accept_is_pending() {
     let mut c = setup();
     let id = open_duel(&mut c);
     testing_env!(ctx(bob(), 0).build());
-    let _ = c.accept_duel(id);
+    accept(&mut c, id);
     testing_env!(ctx(alice(), 0).build());
     let _ = c.cancel_duel(id);
 }
@@ -359,7 +368,7 @@ fn a_failed_accept_reopens_the_duel_without_an_opponent() {
     let mut c = setup();
     let id = open_duel(&mut c);
     testing_env!(ctx(bob(), 0).build());
-    let _ = c.accept_duel(id);
+    accept(&mut c, id);
     testing_env!(ctx(arena_acct(), 0).build());
     assert!(!c.on_stake_locked(id, true, bob(), Ok(false)));
     let d = c.get_duel(id).unwrap();
@@ -373,7 +382,7 @@ fn the_accept_callback_records_the_caller_not_the_signer() {
     let mut c = setup();
     let id = open_duel(&mut c);
     testing_env!(ctx(bob(), 0).build());
-    let _ = c.accept_duel(id);
+    accept(&mut c, id);
     // a relayer signed the transaction; the owner is whoever called accept_duel
     testing_env!(ctx(arena_acct(), 0).signer_account_id(admin()).build());
     assert!(c.on_stake_locked(id, true, bob(), Ok(true)));
@@ -459,7 +468,7 @@ fn either_owner_can_draw_a_duel_the_referee_forgot_after_a_day() {
     let mut c = setup();
     let id = open_duel(&mut c);
     testing_env!(ctx(bob(), 0).build());
-    let _ = c.accept_duel(id);
+    accept(&mut c, id);
     testing_env!(ctx(arena_acct(), 0).build());
     assert!(c.on_stake_locked(id, true, bob(), Ok(true)));
     let early = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
@@ -480,7 +489,7 @@ fn a_stranger_cannot_draw_someone_elses_duel() {
     let mut c = setup();
     let id = open_duel(&mut c);
     testing_env!(ctx(bob(), 0).build());
-    let _ = c.accept_duel(id);
+    accept(&mut c, id);
     testing_env!(ctx(arena_acct(), 0).build());
     assert!(c.on_stake_locked(id, true, bob(), Ok(true)));
     testing_env!(ctx(admin(), 0).block_timestamp(1_000 + 2 * 86_400_000_000_000).build());
@@ -547,7 +556,7 @@ fn open_duels_and_pet_history_come_from_the_indexes() {
     assert_eq!(c.duels_for_pet("2".into(), None).len(), 1);
     assert!(c.duels_for_pet("999".into(), None).is_empty());
     testing_env!(ctx(bob(), 0).build());
-    let _ = c.accept_duel(id);
+    accept(&mut c, id);
     testing_env!(ctx(arena_acct(), 0).build());
     assert!(c.on_stake_locked(id, true, bob(), Ok(true)));
     assert!(c.open_duels(None).is_empty(), "an accepted duel leaves the open index");
@@ -654,7 +663,7 @@ fn the_draw_clock_counts_from_acceptance() {
     assert!(c.on_stake_locked(1, false, alice(), Ok(true)));
     // accepted after 36 hours: a draw 2 days after creation is only 12 hours after acceptance
     testing_env!(ctx(bob(), 0).block_timestamp(1_000 + 36 * 3_600_000_000_000).build());
-    let _ = c.accept_duel(1);
+    accept(&mut c, 1);
     testing_env!(ctx(arena_acct(), 0).block_timestamp(1_000 + 36 * 3_600_000_000_000).build());
     assert!(c.on_stake_locked(1, true, bob(), Ok(true)));
     let early = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
@@ -673,4 +682,24 @@ fn a_bounty_below_the_floor_is_refused() {
     let mut c = _c;
     testing_env!(ctx(alice(), NEAR / 1000).build());
     let _ = c.post_job("naming".into(), "h".into());
+}
+
+#[test]
+fn a_strangers_accept_never_holds_the_duel() {
+    let mut c = setup();
+    testing_env!(ctx(alice(), 0).build());
+    let _ = c.create_duel("1".into(), "2".into(), U128(NEAR / 100));
+    testing_env!(ctx(arena_acct(), 0).build());
+    assert!(c.on_stake_locked(1, false, alice(), Ok(true)));
+    // a stranger accepts: the duel stays open while ownership is checked, and stays open after the "no"
+    testing_env!(ctx(accounts(1), 0).build());
+    let _ = c.accept_duel(1);
+    assert_eq!(c.get_duel(1).unwrap().status, DuelStatus::Open);
+    testing_env!(ctx(arena_acct(), 0).build());
+    assert!(matches!(c.on_accept_checked(1, accounts(1), Ok(false)), PromiseOrValue::Value(false)));
+    assert_eq!(c.get_duel(1).unwrap().status, DuelStatus::Open);
+    assert_eq!(c.get_duel(1).unwrap().owner_b, None);
+    // the real owner gets through
+    assert!(matches!(c.on_accept_checked(1, bob(), Ok(true)), PromiseOrValue::Promise(_)));
+    assert_eq!(c.get_duel(1).unwrap().status, DuelStatus::Accepting);
 }

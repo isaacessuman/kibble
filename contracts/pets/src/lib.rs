@@ -82,6 +82,8 @@ enum StorageKey {
     LastBred,
     Pockets,
     Savings,
+    /// Yield earned by pets whose jar emptied and was removed, so the history outlives the jar.
+    SavingsEarned,
 }
 
 /// State layout before `feeders` existed (v2).
@@ -726,6 +728,8 @@ impl Contract {
         // savings belong to whoever saved them: a pet with anything in its jar never goes to the shelter
         let jar = self.savings.get(&pet_id).cloned().unwrap_or_default();
         require!(jar.principal == 0 && jar.withdrawing == 0, "This pet still has savings; it is not in the shelter");
+        // nor a pet whose Base pocket was ever used: what may be in it belongs to its owner
+        require!(self.pockets.get(&pet_id).map(|p| p.next_nonce == 0).unwrap_or(true), "This pet has a pocket on Base; it is not in the shelter");
         let old_owner = self.owner_of(&pet_id);
         let new_owner = env::predecessor_account_id();
         require!(old_owner != new_owner, "You already own this pet");
@@ -765,12 +769,18 @@ impl Contract {
         log!("EVENT_JSON:{}", serde_json::json!({"standard":"nep171","version":"1.1.0","event":"nft_transfer","data":[{"old_owner_id":from,"new_owner_id":to,"token_ids":[pet_id],"memo":"linked to a wallet"}]}).to_string());
     }
 
+    /// Savings and a used Base pocket keep a pet out of the shelter, however long it sleeps.
+    fn shelterable(&self, id: &TokenId) -> bool {
+        let jar = self.savings.get(id).cloned().unwrap_or_default();
+        jar.principal == 0 && jar.withdrawing == 0 && self.pockets.get(id).map(|p| p.next_nonce == 0).unwrap_or(true)
+    }
+
     /// Pets waiting in the shelter.
     pub fn shelter(&self, limit: Option<u32>) -> Vec<PetView> {
         let now = env::block_timestamp();
         self.pets
             .iter()
-            .filter(|(_, p)| p.is_abandoned(now))
+            .filter(|(id, p)| p.is_abandoned(now) && self.shelterable(id))
             .map(|(id, p)| self.decorate(id, p.view(id, now)))
             .take(limit.unwrap_or(40) as usize)
             .collect()
@@ -811,6 +821,7 @@ impl Contract {
         self.tokens.internal_burn(&pet_id); // see note in `internal_burn` below
         // the record stays, so `pocket_of` still says which nonces were signed before the burn
         self.bump_pocket(&pet_id);
+        log!("EVENT_JSON:{}", serde_json::json!({"standard":"nep171","version":"1.0.0","event":"nft_burn","data":[{"owner_id":owner,"token_ids":[pet_id],"memo":"retired"}]}).to_string());
         log!("EVENT_JSON:{}", serde_json::json!({"standard":"kibble","version":"1.0.0","event":"retire","data":{"pet_id":pet_id,"refund":U128(refund)}}).to_string());
         Promise::new(owner).transfer(NearToken::from_yoctonear(refund))
     }
@@ -926,7 +937,8 @@ impl Contract {
     /// or `owner` does not own it.
     pub fn lock_stake_for(&mut self, pet_id: TokenId, amount: U128, owner: AccountId) -> bool {
         self.assert_arena();
-        if self.owner_of(&pet_id) != owner {
+        // a listed pet is sold with its bowl: its money can't be staked away before the buyer gets it
+        if self.owner_of(&pet_id) != owner || self.is_listed(&pet_id) {
             return false;
         }
         let pet = self.pets.get_mut(&pet_id).expect("No such pet");
@@ -1409,15 +1421,28 @@ impl Contract {
             let cashed = c.cash.iter().find(|(p, _, _)| p == id).map(|(_, to, a)| (to.clone(), a.0));
             let to_wallet = cashed.as_ref().map(|(_, a)| *a).unwrap_or(0);
             if let Some((to, a)) = cashed {
-                // the cash-out asked before this cycle is settled in full (a rounding cut of a few yocto is forgiven)
-                jar.cash_out = 0;
-                jar.cash_to = None;
+                // this cycle paid the cash-out asked before it; a cash-out asked during it is still owed to
+                // the wallet (never more than what is still on its way back), and a rounding cut is forgiven
+                jar.cash_out = jar.cash_out.saturating_sub(a).min(jar.withdrawing);
+                if jar.cash_out == 0 {
+                    jar.cash_to = None;
+                }
                 if a > 0 {
                     Promise::new(to.clone()).transfer(NearToken::from_yoctonear(a)).detach();
                 }
                 log!("EVENT_JSON:{}", serde_json::json!({"standard":"kibble","version":"1.1.0","event":"savings_cashed_out","data":{"pet_id":id,"to":to,"amount":U128(a)}}).to_string());
             }
-            self.savings.insert(id.clone(), jar);
+            if jar.principal == 0 && jar.withdrawing == 0 && jar.cash_out == 0 && jar.fresh == 0 {
+                // an empty jar leaves the pool's books, so the jar limit counts only jars in use; what it
+                // earned is kept for the pet's history
+                let mut archive: LookupMap<TokenId, u128> = LookupMap::new(StorageKey::SavingsEarned);
+                let had = archive.get(id).copied().unwrap_or(0);
+                archive.insert(id.clone(), had + jar.earned);
+                archive.flush();
+                self.savings.remove(id);
+            } else {
+                self.savings.insert(id.clone(), jar);
+            }
             let w = U128(w.0.saturating_sub(to_wallet));
             match self.pets.get_mut(id) {
                 Some(pet) => {
@@ -1695,7 +1720,10 @@ impl Contract {
     }
 
     pub fn savings_of(&self, pet_id: TokenId) -> SavingsView {
-        self.savings.get(&pet_id).cloned().unwrap_or_default().into()
+        let mut jar = self.savings.get(&pet_id).cloned().unwrap_or_default();
+        let archive: LookupMap<TokenId, u128> = LookupMap::new(StorageKey::SavingsEarned);
+        jar.earned += archive.get(&pet_id).copied().unwrap_or(0);
+        jar.into()
     }
 
     pub fn savings_book(&self) -> SavingsBookView {
@@ -1750,6 +1778,7 @@ impl Contract {
 
     fn internal_dress(&mut self, pet_id: &TokenId, worn: &[String], owner: &AccountId) -> PetView {
         require!(&self.owner_of(pet_id) == owner, "Only the owner can dress a pet");
+        require!(!self.is_listed(pet_id), "Take the pet off the market before shopping for it");
         require!(worn.len() <= ITEMS.len(), "Too many things");
         let mut mask: u8 = 0;
         let mut slots: Vec<&str> = vec![];
@@ -1820,6 +1849,8 @@ impl Contract {
     /// A pet's view with the records kept beside it: prompt root, outfit and wardrobe.
     fn decorate(&self, pet_id: &TokenId, mut v: PetView) -> PetView {
         v.prompt_root = self.prompt_roots.get(pet_id).cloned();
+        // a pet kept out of the shelter by its savings or pocket is never shown as adoptable
+        v.abandoned = v.abandoned && self.shelterable(pet_id);
         v.outfit = item_slugs(self.outfit.get(pet_id).copied().unwrap_or(0));
         v.wardrobe = item_slugs(self.wardrobe.get(pet_id).copied().unwrap_or(0));
         v.parents = self.parents.get(pet_id).cloned();
@@ -1892,7 +1923,7 @@ impl NonFungibleTokenCore for Contract {
         approval_id: Option<u64>,
         memo: Option<String>,
     ) {
-        self.assert_transferable(&token_id);
+        self.assert_transferable(&token_id, &receiver_id);
         self.tokens.nft_transfer(receiver_id, token_id.clone(), approval_id, memo);
         self.studs.remove(&token_id);
         self.bump_pocket(&token_id);
@@ -1908,7 +1939,7 @@ impl NonFungibleTokenCore for Contract {
         memo: Option<String>,
         msg: String,
     ) -> PromiseOrValue<bool> {
-        self.assert_transferable(&token_id);
+        self.assert_transferable(&token_id, &receiver_id);
         self.studs.remove(&token_id);
         // bumped even if the receiver hands the pet back: a refused request can be built again
         self.bump_pocket(&token_id);
@@ -1923,7 +1954,9 @@ impl NonFungibleTokenCore for Contract {
 
 impl Contract {
     /// A pet mid-duel or mid-job cannot change hands until the arena releases its lock.
-    fn assert_transferable(&self, token_id: &TokenId) {
+    fn assert_transferable(&self, token_id: &TokenId, receiver: &AccountId) {
+        // neither contract can ever hand a pet on: one sent there would be stuck for good
+        require!(receiver != &env::current_account_id() && receiver != &self.config.arena, "That account cannot own a pet");
         if let Some(pet) = self.pets.get(token_id) {
             require!(pet.locked == 0, "Pet is in a duel or job");
         }

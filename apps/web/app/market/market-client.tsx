@@ -68,9 +68,12 @@ export function MarketClient({ listed, pets }: { listed: ListedPet[]; pets: Pet[
 
   const unlist = async (pet: Pet) => {
     setBusy(`unlist-${pet.id}`);
-    setMsg({ tone: "chain", text: "Confirm in your wallet" });
+    setMsg({ tone: "chain", text: "Confirm twice in your wallet: the listing, then the market's approval" });
     try {
       await wallet.call(ARENA, "unlist", { pet_id: pet.id });
+      // the approval the listing used stays on the pet until it is revoked; while it is there the pet
+      // counts as listed (no Base pocket spending, no cash-out to a wallet, no duels)
+      await wallet.call(PETS, "nft_revoke_all", { token_id: pet.id }, "1");
       done(`${pet.name} is off the market.`);
     } catch (e) {
       fail(e, "Could not unlist");

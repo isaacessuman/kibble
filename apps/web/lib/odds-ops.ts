@@ -73,7 +73,7 @@ async function featured(now: number): Promise<string> {
   // the market opens before the duel is accepted, so there is never an accepted featured duel
   // without one (an accepted duel with no market could be run or peeked early)
   await openDuelMarket(duel.id, petA.id, petB.id, bell, [PLAYERS, FEATURED_OWNER]);
-  await fs.call(ARENA, "accept_duel", { duel_id: duel.id }, { gas: "60 Tgas" });
+  await fs.call(ARENA, "accept_duel", { duel_id: duel.id }, { gas: "120 Tgas" });
   await putDoc(mark, "misc", { at: now, a: petA.id, b: petB.id, duel: duel.id, bell });
   return `featured: ${petA.name} vs ${petB.name}, duel #${duel.id}, bell ${new Date(bell).toISOString().slice(11, 16)} UTC`;
 }
@@ -103,7 +103,8 @@ async function bells(now: number, all: Market[]): Promise<string[]> {
           } else throw e;
         }
       } else if (duel === null && now > ms(m.close_at) + 86_400_000) {
-        await voidStale(m.id);
+        // the arena deletes a cancelled or expired challenge; resolve_duel reads that and voids
+        await resolveDuel(m.id);
         notes.push(`voided market ${m.id}: its duel is gone`);
       } else {
         await resolveDuel(m.id);

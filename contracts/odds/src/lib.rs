@@ -49,7 +49,11 @@ const FLAG_BOND: u128 = 100_000_000_000_000_000_000_000; // 0.1 NEAR
 const NOTE_PAUSE_NS: u64 = 10 * 60_000_000_000;
 const MAX_NOTES: usize = 20;
 const MAX_OUTCOMES: usize = 16;
-const TRADE_LOG: usize = 400;
+const TRADE_LOG: usize = 200;
+/// A flagged result the admin never settles stands after this long: a flag can delay a payout, never void it.
+const FLAG_DEADLINE_NS: u64 = 3 * NS_DAY;
+/// Partial sells smaller than this are refused (each one writes a fill and a trade the contract pays storage for).
+const MIN_SELL: u128 = 1_000_000_000_000_000_000_000; // 0.001 NEAR
 const NS_DAY: u64 = 86_400_000_000_000;
 const GAS_VIEW: Gas = Gas::from_tgas(10);
 const GAS_CALLBACK: Gas = Gas::from_tgas(30);
@@ -111,7 +115,7 @@ pub struct Fill {
     pub near: U128,
     pub fee: U128,
 }
-const MAX_FILLS: usize = 100;
+const MAX_FILLS: usize = 50;
 
 /// The fee on a buy whose market-maker cost is `net` at price `p` (millionths): net × rate × (1 − p),
 /// the same fee buy_fee takes out of a spend.
@@ -370,6 +374,7 @@ impl Contract {
         self.assert_admin();
         require!(amount.0 <= self.pool, "Not that much unreserved in the pool");
         self.pool -= amount.0;
+        self.assert_solvent_after(amount.0);
         Promise::new(self.config.admin.clone()).transfer(NearToken::from_yoctonear(amount.0))
     }
 
@@ -377,6 +382,7 @@ impl Contract {
         self.assert_admin();
         require!(amount.0 <= self.treasury, "Not that much in the treasury");
         self.treasury -= amount.0;
+        self.assert_solvent_after(amount.0);
         Promise::new(self.config.admin.clone()).transfer(NearToken::from_yoctonear(amount.0))
     }
 
@@ -395,8 +401,10 @@ impl Contract {
     pub fn create_tournament_market(&mut self, week: String, pets: Vec<String>, close_at: U64, b: U128) -> U64 {
         self.assert_brain();
         require!(week.len() <= 16, "week too long");
+        let kind = MarketKind::Tournament { week: week.clone() };
+        require!(!self.kind_taken(&kind, true), "That week already has an open market");
         let q = format!("Who wins the Sunday tournament, {}?", week);
-        self.open_market(MarketKind::Tournament { week }, q, pets, close_at.0, b.0, vec![])
+        self.open_market(kind, q, pets, close_at.0, b.0, vec![])
     }
 
     /// Brain: open a Yes/No market on whether `pet` cracks the riddle of `day`. The pet's owner is
@@ -481,6 +489,7 @@ impl Contract {
         let fee = sell_fee(gross, sh as u128 * MICRO);
         let (ft, fp) = (fee / 2, fee - fee / 2);
         let net = gross - fee;
+        require!(gross >= MIN_SELL || sh as u128 == pos.shares[i], "Sell at least 0.001 NEAR worth, or the whole position");
         require!(net >= min_near.0, "The price moved; selling now pays less than you asked for");
         m.q[i] -= sh as u128;
         m.cash -= gross.min(m.cash);
@@ -515,6 +524,11 @@ impl Contract {
             beneficiary: Option<AccountId>,
         }
         let Ok(parsed) = serde_json::from_str::<Msg>(&msg) else { return PromiseOrValue::Value(amount) };
+        // through NEAR Intents the sender is the intents contract, which can never claim: a bet from
+        // there must name whose it is, or it is refunded
+        if parsed.beneficiary.is_none() && sender_id.as_str() == "intents.near" {
+            return PromiseOrValue::Value(amount);
+        }
         let who = parsed.beneficiary.unwrap_or(sender_id);
         if !self.can_buy(parsed.market_id.0, parsed.outcome, amount.0, &who) {
             return PromiseOrValue::Value(amount);
@@ -703,7 +717,15 @@ impl Contract {
         let mut m = self.markets.get(&market_id.0).cloned().expect("No such market");
         m.resolving = false;
         self.markets.insert(market_id.0, m.clone());
-        let Some(Some(d)) = duel else { return "the arena did not answer".into() };
+        let d = match duel {
+            None => return "the arena did not answer".into(),
+            // the arena deletes a challenge that was cancelled or expired: there is no duel to settle
+            Some(None) => {
+                self.end(market_id.0, None);
+                return "void: the duel no longer exists".into();
+            }
+            Some(Some(d)) => d,
+        };
         let status = d["status"].as_str().unwrap_or("");
         let late = env::block_timestamp() > m.close_at + NS_DAY;
         let pets_match = d["pet_a"].as_str() == Some(m.outcomes[0].as_str()) && d["pet_b"].as_str() == Some(m.outcomes[1].as_str());
@@ -849,17 +871,24 @@ impl Contract {
     pub fn void_stale(&mut self, market_id: U64) {
         let m = self.markets.get(&market_id.0).cloned().expect("No such market");
         require!(m.status == Status::Open && !m.resolving, "Already ended or resolving");
-        let wait = match m.kind { MarketKind::Duel { .. } | MarketKind::Riddle { .. } => NS_DAY, MarketKind::Tournament { .. } | MarketKind::Season { .. } => 7 * NS_DAY };
-        require!(env::block_timestamp() > m.close_at + wait, "Not stale yet");
-        // an unflagged proposal is finalised, not voided; a flagged one the admin never settled is
-        // voided, and the flagger gets the bond back
+        // a duel market ends only from the arena's own record (resolve_duel voids a late or missing duel),
+        // so nobody can void a duel that was settled correctly but read late
+        require!(!matches!(m.kind, MarketKind::Duel { .. }), "Duel markets settle from the arena: call resolve_duel");
+        // an unflagged proposal is finalised, not voided. A flagged one the admin has not settled
+        // stands once FLAG_DEADLINE has passed, and the bond goes to the treasury: a flag can hold a
+        // payout up, but a losing trader can never turn it into a refund
         let mut book: LookupMap<u64, Proposal> = LookupMap::new(Key::Proposals);
         if let Some(p) = book.get(&market_id.0).cloned() {
-            let flagger = p.flagged_by.clone().expect("An outcome is proposed: finalize it instead");
+            require!(p.flagged_by.is_some(), "An outcome is proposed: finalize it instead");
+            require!(env::block_timestamp() >= p.at.0 + FLAG_DEADLINE_NS, "The admin has three days to settle a flagged outcome");
             book.remove(&market_id.0);
             book.flush();
-            let _ = Promise::new(flagger).transfer(NearToken::from_yoctonear(p.bond.0));
+            self.treasury += p.bond.0;
+            self.end(market_id.0, p.outcome);
+            return;
         }
+        let wait = match m.kind { MarketKind::Duel { .. } | MarketKind::Riddle { .. } => NS_DAY, MarketKind::Tournament { .. } | MarketKind::Season { .. } => 7 * NS_DAY };
+        require!(env::block_timestamp() > m.close_at + wait, "Not stale yet");
         self.end(market_id.0, None);
     }
 
@@ -970,8 +999,8 @@ impl Contract {
         }
     }
 
-    /// Admin: unwrap wNEAR left here by a failed near_withdraw, so it is NEAR in the books again.
-    /// The NEAR lands in the account; the admin then adds it to the pool with fund() as usual.
+    /// Admin: unwrap wNEAR left here by a failed near_withdraw. The bet it paid for is already in the
+    /// books, so the NEAR it unwraps to only restores the balance behind them.
     pub fn unwrap_wnear(&mut self, amount: U128) -> Promise {
         self.assert_admin();
         Promise::new(self.config.wrap_token.clone()).function_call("near_withdraw".to_string(), serde_json::json!({ "amount": amount }).to_string().into_bytes(), NearToken::from_yoctonear(1), GAS_UNWRAP)
@@ -1081,6 +1110,40 @@ impl Contract {
         let p = lmsr::prices(&after, m.b as i128)[i];
         let avg = if sh > 0 { (micro(gross) * 1_000_000 / sh) as u32 } else { 0 };
         Quote { shares: U128(sh as u128 * MICRO), near: U128(gross - fee), fee: U128(fee), avg_price: avg, price_after: ppm(p) }
+    }
+
+    /// What the account holds beyond everything it owes and the storage it must keep: what a
+    /// withdrawal or a storage-hungry burst of trades can still use. Iterates the markets (a view).
+    pub fn headroom(&self) -> String {
+        let storage = env::storage_byte_cost().as_yoctonear() * env::storage_usage() as u128;
+        let owed = self.pool + self.reserved + self.treasury + self.pet_fees_total + self.held_by_markets();
+        let have = env::account_balance().as_yoctonear();
+        if have >= storage + owed { (have - storage - owed).to_string() } else { format!("-{}", storage + owed - have) }
+    }
+
+    fn held_by_markets(&self) -> u128 {
+        let props: LookupMap<u64, Proposal> = LookupMap::new(Key::Proposals);
+        self.markets
+            .iter()
+            .map(|(id, m)| {
+                let bond = props.get(id).map(|p| p.bond.0).unwrap_or(0);
+                bond + if m.status == Status::Open { m.cash + m.fee_treasury + m.fee_pets.iter().sum::<u128>() } else { m.owed }
+            })
+            .sum()
+    }
+
+    /// Admin: clear a resolve that never came back (its callback failed), so the market can be resolved again.
+    pub fn reset_resolving(&mut self, market_id: U64) {
+        self.assert_admin();
+        let mut m = self.markets.get(&market_id.0).cloned().expect("No such market");
+        m.resolving = false;
+        self.markets.insert(market_id.0, m);
+    }
+
+    fn assert_solvent_after(&self, out: u128) {
+        let storage = env::storage_byte_cost().as_yoctonear() * env::storage_usage() as u128;
+        let owed = self.pool + self.reserved + self.treasury + self.pet_fees_total + self.held_by_markets();
+        require!(env::account_balance().as_yoctonear() >= storage + owed + out, "That would leave too little for storage and what the markets owe");
     }
 
     pub fn book(&self) -> Book {

@@ -61,9 +61,9 @@ export function ArenaClient({ open, pets, showcase, ladder = [] }: { open: Duel[
 
   /** One arena call, signed by whoever owns the pet it is about. */
   const sign = async (petId: string, method: string, args: Record<string, unknown>) => {
-    if (isGuestPet(petId)) return guestCall(ARENA, method, args, "80 Tgas");
+    if (isGuestPet(petId)) return guestCall(ARENA, method, args, "100 Tgas");
     if (!wallet.account) throw new Error("Connect the wallet that owns this pet");
-    await wallet.call(ARENA, method, args, "0", "80000000000000");
+    await wallet.call(ARENA, method, args, "0", "100000000000000");
   };
 
   /** The owner's token for one of my pets, from the cache, the guest key or the wallet. */

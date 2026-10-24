@@ -351,17 +351,37 @@ impl Contract {
     /// The opponent's owner accepts; their stake is locked too.
     pub fn accept_duel(&mut self, duel_id: DuelId) -> Promise {
         let owner = env::predecessor_account_id();
-        let duel = self.duels.get_mut(&duel_id).expect("No such duel");
+        let duel = self.duels.get(&duel_id).expect("No such duel");
         require!(duel.status == DuelStatus::Open, "Duel is not open");
         require!(duel.owner_a != owner, "You cannot accept your own challenge");
+        // ownership first, and only then the duel is held for this accept: a stranger's accept never
+        // touches the duel, so nobody can keep a challenge busy by accepting it over and over
+        ext_pets::ext(self.config.pets.clone())
+            .with_static_gas(GAS_PETS_CALL)
+            .is_owner(duel.pet_b.clone(), owner.clone())
+            .then(Self::ext(env::current_account_id()).with_static_gas(GAS_CALLBACK_CHAIN).on_accept_checked(duel_id, owner))
+    }
+
+    #[private]
+    pub fn on_accept_checked(&mut self, duel_id: DuelId, owner: AccountId, #[callback_result] is_owner: Result<bool, PromiseError>) -> PromiseOrValue<bool> {
+        if !is_owner.unwrap_or(false) {
+            log!("accept of duel {} refused: {} does not own the challenged pet", duel_id, owner);
+            return PromiseOrValue::Value(false);
+        }
+        let Some(duel) = self.duels.get_mut(&duel_id) else { return PromiseOrValue::Value(false) };
+        if duel.status != DuelStatus::Open {
+            return PromiseOrValue::Value(false);
+        }
         // one accept at a time: the status flips here, so a second accept or a cancel waits for the callback
         duel.status = DuelStatus::Accepting;
         duel.owner_b = Some(owner.clone());
         let (pet_b, stake) = (duel.pet_b.clone(), duel.stake);
-        ext_pets::ext(self.config.pets.clone())
-            .with_static_gas(GAS_PETS_CALL)
-            .lock_stake_for(pet_b, stake, owner.clone())
-            .then(Self::ext(env::current_account_id()).with_static_gas(GAS_CALLBACK).on_stake_locked(duel_id, true, owner))
+        PromiseOrValue::Promise(
+            ext_pets::ext(self.config.pets.clone())
+                .with_static_gas(GAS_PETS_CALL)
+                .lock_stake_for(pet_b, stake, owner.clone())
+                .then(Self::ext(env::current_account_id()).with_static_gas(GAS_CALLBACK).on_stake_locked(duel_id, true, owner)),
+        )
     }
 
     #[private]
