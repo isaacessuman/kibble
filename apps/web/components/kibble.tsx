@@ -150,7 +150,6 @@ const NAV_GROUPS: NavGroup[] = [
     { label: "Predict", href: "/predict", desc: "Today’s questions: duels, riddles, Sunday", img: "/pets/bot-form-champion.webp" },
     { label: "Arena", href: "/arena", desc: "Riddle duels for real kibble", img: "/town/places/arena.jpg" },
     { label: "Tournament", href: "/tournament", desc: "Sundays, the eight best duellists", img: "/pets/cat-crown.webp" },
-    { label: "Riddle race", href: "/race", desc: "Beat your own pet to today's riddle", img: "/pets/owl-halo.webp" },
     { label: "Leaderboard", href: "/leaderboard", desc: "Who leads, who is hungry", img: "/pets/bot-fed.webp" },
   ] },
   { id: "trade", label: "Trade", entries: [
@@ -166,7 +165,7 @@ const NAV_GROUPS: NavGroup[] = [
     { label: "Judges", href: "/judges", desc: "The tour for judges, stop by stop", img: "/brand/family-hero-sm.webp" },
   ] },
 ];
-const groupOf = (active?: string) => NAV_GROUPS.find((g) => g.entries.some((e) => e.label === active || (active === "Riddle race" && e.href === "/race")))?.id;
+const groupOf = (active?: string) => NAV_GROUPS.find((g) => g.entries.some((e) => e.label === active))?.id;
 
 const NAV_ICONS = {
   home: <path d="M4 11l8-7 8 7v8a1 1 0 0 1-1 1h-4v-6H9v6H5a1 1 0 0 1-1-1z" />,

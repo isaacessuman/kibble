@@ -9,7 +9,7 @@ export default function Race() {
   const r = todaysRiddle();
   return (
     <>
-      <Nav active="Arena" />
+      <Nav active="My pets" />
       <RaceClient riddle={{ id: r.id, text: r.text, hint: r.hint }} seconds={RACE_SECONDS} />
     </>
   );
