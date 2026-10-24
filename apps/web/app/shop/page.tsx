@@ -2,8 +2,9 @@ import { Suspense } from "react";
 import { Nav } from "@/components/kibble";
 import { ShopClient } from "./shop-client";
 import "./shop.css";
+import "./fitting.css";
 
-export const metadata = { title: "Shop · Kibble", description: "Collect every look: outfits, rooms, dyes, frames, voices, portraits and the Season 1 pass. Cosmetics only: nothing here touches Predict or Trade." };
+export const metadata = { title: "Shop · Kibble", description: "The fitting room: try outfits, rooms, colours, frames and voices on your pet before you buy. Cosmetics only: nothing here touches Predict or Trade." };
 
 export default function Shop() {
   return (

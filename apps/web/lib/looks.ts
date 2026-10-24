@@ -52,10 +52,15 @@ export const SPONSOR_MIN_NEAR = 1;
 
 /** The scene behind a room or portrait. */
 export const SCENES: Record<string, string> = {
-  "room-lawn": "/town/places/lawn.jpg", "room-diner": "/town/places/diner.jpg", "room-workshop": "/town/places/workshop.jpg",
-  "room-market": "/town/places/market.jpg", "room-arena": "/town/places/arena.jpg", "room-frost": "/shop/frost.jpg",
-  "portrait-lawn": "/town/places/lawn.jpg", "portrait-diner": "/town/places/diner.jpg", "portrait-arena": "/town/places/arena.jpg",
-  "portrait-market": "/town/places/market.jpg", "portrait-s1": "/shop/frost.jpg",
+  "room-lawn": "/shop/scenes/lawn.webp", "room-diner": "/shop/scenes/diner.webp", "room-workshop": "/shop/scenes/workshop.webp",
+  "room-market": "/shop/scenes/market.webp", "room-arena": "/shop/scenes/arena.webp", "room-frost": "/shop/scenes/frost.webp",
+  "portrait-lawn": "/shop/scenes/lawn.webp", "portrait-diner": "/shop/scenes/diner.webp", "portrait-arena": "/shop/scenes/arena.webp",
+  "portrait-market": "/shop/scenes/market.webp", "portrait-s1": "/shop/scenes/frost.webp",
+};
+/** The product shot for an outfit (classic wardrobe items included). */
+export const ITEM_ART: Record<string, string> = {
+  beanie: "/shop/items/beanie.webp", scarf: "/shop/items/scarf.webp", bow: "/shop/items/bow.webp", specs: "/shop/items/specs.webp",
+  pumpkin: "/shop/items/pumpkin.webp", frost: "/shop/items/frost.webp", crown: "/shop/items/crown.webp",
 };
 /** A dye is a CSS filter over the pet's cut-out (the aurora one is animated in CSS). */
 export const DYES: Record<string, string> = {

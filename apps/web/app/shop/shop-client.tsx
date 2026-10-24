@@ -1,325 +1,366 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState, type CSSProperties, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent as RPointerEvent } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import Link from "next/link";
 import { useWallet, nearToYocto, describeTxError } from "@/lib/wallet";
 import { loadSession } from "@/lib/session";
 import { cachedToken, guestOwnerToken, walletOwnerToken } from "@/lib/chat-auth";
 import { PETS } from "@/lib/guest-sign";
-import { DYES, LOOKS, SCENES, SEASON_END, SPONSOR_MIN_NEAR, VOICES, cutoutFor, lookBySku, outfitSlug, type LookDef, type Slot, type Worn } from "@/lib/looks";
+import { DYES, ITEM_ART, LOOKS, SCENES, SEASON_END, SPONSOR_MIN_NEAR, VOICES, cutoutFor, lookBySku, outfitSlug, type LookDef, type Worn } from "@/lib/looks";
 import { shownItem, type Pet } from "@/lib/pets";
+import type { Species } from "@/components/kibble";
 
-/* The looks shop, option G: a holo card collection. Every look is a card; Season 1 cards shine and
-   leave the shop on 22 Nov. Try anything on for free; buy from the pet's bowl (signed in as its owner)
-   or from the wallet. Looks only: nothing here touches a riddle, a level or a market. */
+/* The fitting room (the looks shop). Built on how the big avatar editors work (Roblox, Pokémon GO's
+   style shop, Animal Crossing's Able Sisters, ZEPETO): the pet stands centre stage in its room,
+   alive and turnable; a category rail on the left; the items as products on the right; trying on is
+   free and instant; whatever is tried on and not owned sits in one basket that buys for the chosen
+   pet. Any species can be tried on; only your own pets can be bought for. Looks only: nothing here
+   touches a riddle, a level or a market. */
 
 type ChainLook = { price: string; until: string | null };
 type ShopData = { catalogue: Record<string, ChainLook> | null; looks: { owned: string[]; worn: Worn; titles: number } | null; played: number; sunday: { week: string; at: number; sponsor: { name: string; amount: string; paid_to: string | null } | null } };
+/** What the fitting room shows: one outfit piece (the art draws one at a time), a room, a dye, a frame, a voice. */
+type Fit = { outfit: string | null; room: string | null; dye: string | null; frame: string | null; voice: string | null };
+type Cat = "outfit" | "room" | "dye" | "frame" | "voice" | "portrait" | "pass" | "name" | "sponsor";
+type Item = { sku: string; name: string; price: number; kind: string; slot: keyof Fit | null; finish: "holo" | "matte" | "gold"; classic?: boolean; def?: LookDef; note?: string };
 
-const near = (yocto: string) => Number(BigInt(yocto) / 10n ** 18n) / 1e6;
+const CLASSIC: Item[] = [
+  { sku: "beanie", name: "Beanie", price: 0.02, kind: "outfit", slot: "outfit", finish: "matte", classic: true },
+  { sku: "scarf", name: "Scarf", price: 0.02, kind: "outfit", slot: "outfit", finish: "matte", classic: true },
+  { sku: "bow", name: "Bow", price: 0.015, kind: "outfit", slot: "outfit", finish: "matte", classic: true },
+  { sku: "specs", name: "Specs", price: 0.03, kind: "outfit", slot: "outfit", finish: "matte", classic: true },
+];
+const CLASSIC_SKUS = CLASSIC.map((c) => c.sku);
+const SPECIES: Species[] = ["pup", "cat", "bot", "blob", "owl", "frog"];
+const CATS: Array<{ id: Cat; label: string; icon: string }> = [
+  { id: "outfit", label: "Outfits", icon: "M4 14c0-4 4-8 8-8s8 4 8 8v2H4z M3 17h18" },
+  { id: "room", label: "Rooms", icon: "M3 11l9-7 9 7v9H3z M9 20v-6h6v6" },
+  { id: "dye", label: "Colours", icon: "M12 3c4 5 6 8 6 11a6 6 0 0 1-12 0c0-3 2-6 6-11z" },
+  { id: "frame", label: "Frames", icon: "M4 4h16v16H4z M8 8h8v8H8z" },
+  { id: "voice", label: "Voices", icon: "M4 9v6h4l5 4V5L8 9z M17 8a5 5 0 0 1 0 8" },
+  { id: "portrait", label: "Portraits", icon: "M4 5h16v14H4z M4 15l5-5 4 4 3-3 4 4" },
+  { id: "pass", label: "Season pass", icon: "M4 7h16v4a2 2 0 0 0 0 4v4H4v-4a2 2 0 0 0 0-4z" },
+  { id: "name", label: "Name", icon: "M4 7h16M4 12h10M4 17h7" },
+  { id: "sponsor", label: "Sponsor", icon: "M12 3l2.5 5 5.5.8-4 3.9.9 5.6L12 15.7 7.1 18.3l.9-5.6-4-3.9 5.5-.8z" },
+];
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-/** "22 Nov", in UTC, the same on the server and in every browser. */
 const day = (ms: number) => { const d = new Date(ms); return `${d.getUTCDate()} ${MONTHS[d.getUTCMonth()]}`; };
+const near = (yocto: string) => Number(BigInt(yocto) / 10n ** 18n) / 1e6;
 const fmt = (n: number) => (n >= 1 ? n.toFixed(2) : n.toFixed(3)).replace(/0+$/, "").replace(/\.$/, "");
-const SAMPLE: Pet = { id: "", name: "Your pet", species: "pup", palette: "", personality: "", trait: null, balanceUsd: 0, kibble: 8, level: 1, xp: 0, xpToNext: 40, abandoned: false, mood: "content", ageDays: 0, earnedUsd: 0, jobsDone: 0, rating: 0, duelWins: 0, duelLosses: 0, fedBy: 0, owner: "", memory: "" };
-const TRUST = "Looks only. No card changes a riddle answer, a level, a field or a price on Predict and Trade.";
+const EMPTY: Fit = { outfit: null, room: null, dye: null, frame: null, voice: null };
+const sampleOf = (species: Species): Pet => ({ id: "", name: species[0].toUpperCase() + species.slice(1), species, palette: "", personality: "", trait: null, balanceUsd: 0, kibble: 8, level: 1, xp: 0, xpToNext: 40, abandoned: false, mood: "content", ageDays: 0, earnedUsd: 0, jobsDone: 0, rating: 0, duelWins: 0, duelLosses: 0, fedBy: 0, owner: "", memory: "" });
+const slotOfLook = (l: LookDef): keyof Fit | null => (l.slot === "head" || l.slot === "neck" || l.slot === "face" ? "outfit" : l.slot === "room" || l.slot === "dye" || l.slot === "frame" || l.slot === "voice" ? l.slot : null);
 
 export function ShopClient() {
   const wallet = useWallet();
   const router = useRouter();
   const params = useSearchParams();
   const [pets, setPets] = useState<Pet[]>([]);
-  const [petId, setPetId] = useState<string | null>(params.get("pet"));
+  const [who, setWho] = useState<string>(params.get("pet") ?? "");
   const [data, setData] = useState<ShopData | null>(null);
-  const [tryOn, setTryOn] = useState<Worn>({});
-  const [inspect, setInspect] = useState<string>("pumpkin");
+  const [cat, setCat] = useState<Cat>("outfit");
+  const [fit, setFit] = useState<Fit>(EMPTY);
+  const [history, setHistory] = useState<Fit[]>([]);
+  const [extras, setExtras] = useState<string[]>([]);
+  const [newName, setNewName] = useState("");
+  const [compare, setCompare] = useState(false);
+  const [bump, setBump] = useState(0);
   const [pay, setPay] = useState<"bowl" | "wallet">("bowl");
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState<{ tone: "ok" | "bad"; text: string } | null>(null);
-  const [burst, setBurst] = useState<string | null>(null);
-  const [newName, setNewName] = useState("");
+  const [said, setSaid] = useState<string | null>(null);
+  const [sheet, setSheet] = useState(false);
+  const [bagOpen, setBagOpen] = useState(false);
 
-  // whose pets: the guest account on this device and the connected wallet
   const loadPets = useCallback(async () => {
     const owners = [loadSession()?.accountId, wallet.account].filter((x): x is string => !!x);
     const lists = await Promise.all([...new Set(owners)].map((a) => fetch(`/api/pets/of?account=${encodeURIComponent(a)}`, { cache: "no-store" }).then((r) => r.json()).then((d: { pets?: Pet[] }) => d.pets ?? []).catch(() => [] as Pet[])));
     const all = lists.flat();
     setPets(all);
-    setPetId((cur) => (cur && all.some((p) => p.id === cur) ? cur : all[0]?.id ?? null));
+    setWho((cur) => (cur && (all.some((p) => p.id === cur) || SPECIES.includes(cur as Species)) ? cur : all[0]?.id ?? "pup"));
   }, [wallet.account]);
   useEffect(() => { void loadPets(); }, [loadPets]);
 
-  const pet = pets.find((p) => p.id === petId) ?? null;
+  const mine = pets.find((p) => p.id === who) ?? null;
+  const pet: Pet = mine ?? sampleOf((SPECIES.includes(who as Species) ? who : "pup") as Species);
   const loadShop = useCallback(async () => {
-    const d = (await fetch(`/api/shop${petId ? `?pet=${petId}` : ""}`, { cache: "no-store" }).then((r) => r.json()).catch(() => null)) as ShopData | null;
+    const d = (await fetch(`/api/shop${mine ? `?pet=${mine.id}` : ""}`, { cache: "no-store" }).then((r) => r.json()).catch(() => null)) as ShopData | null;
     if (d && "sunday" in d) setData(d);
-  }, [petId]);
-  useEffect(() => { void loadShop(); setTryOn({}); }, [loadShop]);
+  }, [mine]);
+  useEffect(() => { void loadShop(); }, [loadShop]);
 
-  const owned = useMemo(() => new Set(data?.looks?.owned ?? []), [data]);
-  const worn: Worn = { ...(pet?.looks ?? {}), ...(data?.looks?.worn ?? {}) };
-  const view: Pet = pet ?? SAMPLE;
-  const preview: Worn = { ...worn, ...tryOn };
-  const live = data?.catalogue != null;
+  // what the pet wears now, as the fitting room sees it
+  const worn: Worn = useMemo(() => ({ ...(mine?.looks ?? {}), ...(mine ? data?.looks?.worn ?? {} : {}) }), [mine, data]);
+  const equipped: Fit = useMemo(() => (mine ? { outfit: outfitSlug(worn, shownItem(mine.outfit)), room: worn.room ?? null, dye: worn.dye ?? null, frame: worn.frame ?? null, voice: worn.voice ?? null } : EMPTY), [mine, worn]);
+  useEffect(() => { setFit(equipped); setHistory([]); setExtras([]); }, [equipped]);
+  const owned = useMemo(() => new Set([...(mine ? data?.looks?.owned ?? [] : []), ...(mine?.wardrobe ?? [])]), [mine, data]);
+  const titles = mine ? data?.looks?.titles ?? 0 : 0;
+
   const priceOf = (l: LookDef) => (data?.catalogue?.[l.sku] ? near(data.catalogue[l.sku].price) : Number(l.price));
-  const onSale = (l: LookDef) => (!l.until || Date.now() < l.until) && (!data?.catalogue || l.sku in data.catalogue);
-  const isWalletOwner = !!pet && !!wallet.account && pet.owner === wallet.account;
+  const items = (c: Cat): Item[] => {
+    const fromLooks = (pred: (l: LookDef) => boolean) => LOOKS.filter(pred).map((l) => ({ sku: l.sku, name: l.name, price: l.kind === "reward" ? 0 : priceOf(l), kind: l.kind, slot: slotOfLook(l), finish: l.finish, def: l, note: l.kind === "reward" ? `Season pass · Sunday ${l.sundays}` : l.champions ? "Sunday winners only" : l.until ? `Until ${day(l.until)}` : undefined }));
+    if (c === "outfit") return [...CLASSIC, ...fromLooks((l) => l.kind === "outfit")];
+    if (c === "room" || c === "dye" || c === "frame" || c === "voice") return fromLooks((l) => l.slot === c);
+    if (c === "portrait") return fromLooks((l) => l.kind === "portrait" || l.sku === "portrait-s1");
+    if (c === "pass") return fromLooks((l) => l.kind === "pass");
+    if (c === "name") return fromLooks((l) => l.kind === "rename");
+    return [];
+  };
+  const itemBy = (sku: string) => [...CLASSIC, ...(["outfit", "room", "dye", "frame", "voice", "portrait", "pass", "name"] as Cat[]).flatMap(items)].find((x) => x.sku === sku) ?? null;
+  const onSale = (it: Item) => !it.def || ((!it.def.until || Date.now() < it.def.until) && (!data?.catalogue || it.sku in data.catalogue));
+
+  // try something on: one per slot, picking it again takes it off
+  const tryOn = (it: Item) => {
+    setNote(null);
+    if (it.kind === "voice") speak(it.sku, pet.name, setSaid);
+    if (!it.slot) {
+      if (it.kind === "rename") return;
+      if (it.def?.kind !== "reward") setExtras((x) => (x.includes(it.sku) ? x.filter((s) => s !== it.sku) : [...x, it.sku]));
+      return;
+    }
+    setHistory((h) => [...h.slice(-30), fit]);
+    setFit((f) => ({ ...f, [it.slot!]: f[it.slot!] === it.sku ? null : it.sku }));
+    setBump((b) => b + 1);
+  };
+  const undo = () => setHistory((h) => { if (!h.length) return h; setFit(h[h.length - 1]); return h.slice(0, -1); });
+  const reset = () => { setHistory((h) => [...h, fit]); setFit(equipped); setExtras([]); };
+  const randomise = () => {
+    const pick = <T,>(xs: T[]) => xs[Math.floor(Math.random() * xs.length)];
+    const ok = (c: Cat) => items(c).filter((i) => i.price > 0 || owned.has(i.sku)).filter((i) => !(i.def?.champions && !titles)).map((i) => i.sku);
+    setHistory((h) => [...h, fit]);
+    setFit({ outfit: pick([null, ...ok("outfit")]), room: pick([null, ...ok("room")]), dye: Math.random() < 0.4 ? pick(ok("dye")) : null, frame: pick([null, ...ok("frame")]), voice: fit.voice });
+    setBump((b) => b + 1);
+  };
+
+  // the basket: what's tried on and not owned, plus portraits, the pass and a new name
+  const buys: Item[] = [
+    ...(Object.keys(fit) as Array<keyof Fit>).map((k) => fit[k]).filter((s): s is string => !!s && !owned.has(s)).map((s) => itemBy(s)).filter((x): x is Item => !!x && x.def?.kind !== "reward"),
+    ...extras.filter((s) => !owned.has(s)).map((s) => itemBy(s)).filter((x): x is Item => !!x),
+    ...(newName.trim() && newName.trim() !== pet.name ? [itemBy("rename")!] : []),
+  ];
+  const wears = (Object.keys(fit) as Array<keyof Fit>).filter((k) => fit[k] !== equipped[k] && (fit[k] === null || owned.has(fit[k]!)));
+  const total = buys.reduce((n, b) => n + b.price, 0);
+  const isWalletOwner = !!mine && !!wallet.account && mine.owner === wallet.account;
+  const blocked = buys.find((b) => b.def?.champions && !titles) ?? buys.find((b) => !onSale(b));
 
   const token = async (): Promise<string> => {
-    if (!pet) throw new Error("Pick one of your pets first");
-    const c = cachedToken(pet.id);
+    if (!mine) throw new Error("Choose one of your pets to buy for");
+    const c = cachedToken(mine.id);
     if (c?.kind === "owner") return c.token;
-    const g = await guestOwnerToken(pet.id).catch(() => null);
+    const g = await guestOwnerToken(mine.id).catch(() => null);
     if (g) return g;
-    if (isWalletOwner) return walletOwnerToken(pet.id, wallet.signMessage);
-    throw new Error("Sign in as this pet's owner to shop for it");
+    if (isWalletOwner) return walletOwnerToken(mine.id, wallet.signMessage);
+    throw new Error("Sign in as this pet's owner: connect the wallet that owns it");
+  };
+  const post = async (url: string, body: Record<string, unknown>) => {
+    const r = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+    const d = await r.json();
+    if (!r.ok) throw new Error(d.error ?? "That did not go through");
+    return d;
+  };
+  /** Put the fitting room's outfit on for real: one piece shows at a time, so the others come off. */
+  const applyOutfit = async (tok: string, sku: string | null) => {
+    const shopSlots = (["head", "neck", "face"] as const).filter((s) => worn[s] && worn[s] !== sku);
+    for (const s of shopSlots) await post("/api/shop/wear", { pet: mine!.id, slot: s, sku: null, token: tok });
+    if (sku && CLASSIC_SKUS.includes(sku)) await post(`/api/pet/${mine!.id}/outfit`, { token: tok, worn: [sku] });
+    else {
+      if ((mine!.outfit ?? []).length) await post(`/api/pet/${mine!.id}/outfit`, { token: tok, worn: [] });
+      const l = sku ? lookBySku(sku) : null;
+      if (l?.slot && worn[l.slot] !== sku) await post("/api/shop/wear", { pet: mine!.id, slot: l.slot, sku, token: tok });
+    }
   };
 
-  const done = async (text: string, sku?: string) => {
-    setNote({ tone: "ok", text });
-    if (sku) { setBurst(sku); window.setTimeout(() => setBurst(null), 2600); }
-    await Promise.all([loadShop(), loadPets()]);
-    router.refresh();
-  };
-
-  const buy = async (l: LookDef) => {
-    if (!pet) return setNote({ tone: "bad", text: "Adopt or connect a pet to shop for it." });
-    if (l.kind === "rename" && !/^[A-Za-z0-9 '-]{2,24}$/.test(newName.trim())) return setNote({ tone: "bad", text: "A name is 2 to 24 letters, digits, spaces, apostrophes or dashes." });
+  const checkout = async () => {
+    if (!mine) return setNote({ tone: "bad", text: "Pick one of your pets above to buy for it. Trying on is free for everyone." });
+    if (blocked) return setNote({ tone: "bad", text: blocked.def?.champions ? `${blocked.name} is only for Sunday champions.` : `${blocked.name} has left the shop.` });
+    if (newName.trim() && !/^[A-Za-z0-9 '-]{2,24}$/.test(newName.trim())) return setNote({ tone: "bad", text: "A name is 2 to 24 letters, digits, spaces, apostrophes or dashes." });
     setBusy(true); setNote(null);
     try {
-      const arg = l.kind === "rename" ? newName.trim() : undefined;
-      if (pay === "wallet") {
+      const tok = await token();
+      const shopBuys = buys.filter((b) => !b.classic);
+      const classicBuy = buys.find((b) => b.classic);
+      if (pay === "wallet" && shopBuys.length) {
         if (!isWalletOwner) throw new Error("Connect the wallet that owns this pet to pay from it");
-        await wallet.call(PETS, "buy_look", { pet_id: pet.id, sku: l.sku, arg: arg ?? null }, nearToYocto(priceOf(l)), "100000000000000");
+        await wallet.callMany(PETS, shopBuys.map((b) => ({ methodName: "buy_look", args: { pet_id: mine.id, sku: b.sku, arg: b.kind === "rename" ? newName.trim() : null }, deposit: nearToYocto(b.price), gas: "30000000000000" })));
       } else {
-        const r = await fetch("/api/shop/buy", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ pet: pet.id, sku: l.sku, arg, token: await token() }) });
-        const d = await r.json();
-        if (!r.ok) throw new Error(d.error ?? "Could not buy that");
+        for (const b of shopBuys) await post("/api/shop/buy", { pet: mine.id, sku: b.sku, arg: b.kind === "rename" ? newName.trim() : undefined, token: tok });
       }
-      setTryOn((t) => { const n = { ...t }; if (l.slot) delete n[l.slot]; return n; });
-      await done(l.kind === "rename" ? `${pet.name} is now ${arg}.` : `${l.name} is in ${pet.name}'s binder.`, l.sku);
+      // classic pieces always come from the bowl (the classic wardrobe), and putting one on buys it
+      if (classicBuy || wears.includes("outfit")) await applyOutfit(tok, fit.outfit);
+      for (const k of wears.filter((w) => w !== "outfit")) await post("/api/shop/wear", { pet: mine.id, slot: k, sku: fit[k], token: tok });
+      setExtras([]); setNewName("");
+      setNote({ tone: "ok", text: buys.length ? `Done: ${buys.map((b) => b.name).join(", ")} for ${mine.name}.` : `${mine.name} is wearing the new look.` });
+      setBump((b) => b + 1);
+      await Promise.all([loadShop(), loadPets()]);
+      router.refresh();
     } catch (e) {
-      setNote({ tone: "bad", text: describeTxError(e, e instanceof Error ? e.message : "Could not buy that") });
+      setNote({ tone: "bad", text: describeTxError(e, e instanceof Error ? e.message : "That did not go through") });
     } finally { setBusy(false); }
   };
 
-  const wearLook = async (slot: Slot, sku: string | null) => {
-    if (!pet) return;
-    setBusy(true); setNote(null);
-    try {
-      const r = await fetch("/api/shop/wear", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ pet: pet.id, slot, sku, token: await token() }) });
-      const d = await r.json();
-      if (!r.ok) throw new Error(d.error ?? "Could not change that");
-      setTryOn((t) => { const n = { ...t }; delete n[slot]; return n; });
-      await done(sku ? `${pet.name} is wearing ${lookBySku(sku)?.name.toLowerCase()}.` : `Took it off.`);
-    } catch (e) {
-      setNote({ tone: "bad", text: e instanceof Error ? e.message : "Could not change that" });
-    } finally { setBusy(false); }
-  };
-
-  const season = LOOKS.filter((l) => l.until || l.champions || l.kind === "portrait" || l.kind === "pass");
-  const everyday = LOOKS.filter((l) => !season.includes(l) && l.kind !== "reward");
-  const rewards = LOOKS.filter((l) => l.kind === "reward");
-  const ins = lookBySku(inspect) ?? LOOKS[0];
-  const collected = LOOKS.filter((l) => l.kind !== "rename" && owned.has(l.sku)).length;
-  const collectable = LOOKS.filter((l) => l.kind !== "rename").length;
-  const fan = ["frost", "crown", "pumpkin", "portrait-arena", "frame-holo"].map((s) => lookBySku(s)!);
+  const shown = compare ? equipped : fit;
+  const shownName = !compare && newName.trim() ? newName.trim() : pet.name;
+  const list = items(cat);
 
   return (
-    <div className="sh">
-      <section className="sh-hero">
-        <span className="sh-star" style={{ left: "6%", top: "14%" }} aria-hidden="true" /><span className="sh-star" style={{ left: "44%", top: "8%", animationDelay: "-1s" }} aria-hidden="true" /><span className="sh-star" style={{ left: "92%", top: "20%", animationDelay: "-2s" }} aria-hidden="true" /><span className="sh-star" style={{ left: "70%", top: "88%", animationDelay: "-.6s" }} aria-hidden="true" />
-        <div className="sh-hero__copy">
-          <span className="sh-lbl sh-lbl--accent">The Kibble shop · Season 1</span>
-          <h1 className="sh-h1">Collect every look.</h1>
-          <p className="sh-lede">Outfits, rooms, dyes, frames, voices and portraits are cards in your pet&rsquo;s binder. Season 1 cards shine, and leave the shop on {day(SEASON_END)}.</p>
-          <PetPicker pets={pets} petId={petId} onPick={setPetId} wallet={wallet} />
-          <div className="sh-trust"><Shield /><span>{TRUST} No mystery packs: you always pick the card you buy.</span></div>
-        </div>
-        <div className="sh-fan" aria-hidden="true">
-          {fan.map((l, i) => <div key={l.sku} className={`sh-fan__card sh-fan__card--${i}`}><Card look={l} pet={view} price={priceOf(l)} small /></div>)}
-        </div>
-      </section>
+    <div className="ft">
+      <header className="ft-top">
+        <div><span className="ft-lbl ft-lbl--accent">The fitting room · Season 1 until {day(SEASON_END)}</span><h1 className="ft-h1">Dress {mine ? mine.name : "a pet"} up.</h1></div>
+        <p className="ft-trust"><Shield /> Looks only: nothing here changes a riddle answer, a level, a field or a price on Predict and Trade. Try anything on for free.</p>
+      </header>
+      {!data?.catalogue && <div className="ft-banner">Buying opens with the next pets contract upgrade. Everything can be tried on now.</div>}
 
-      {!live && <div className="sh-banner">The shop opens on chain with the next pets contract upgrade. Browse and try things on now.</div>}
-      {note && <div className={`sh-note sh-note--${note.tone}`} role="status">{note.text}</div>}
+      <div className="ft-grid">
+        <nav className="ft-rail" aria-label="Categories">
+          {CATS.map((c) => (
+            <button key={c.id} type="button" className={`ft-cat${cat === c.id ? " is-on" : ""}`} aria-pressed={cat === c.id} onClick={() => { setCat(c.id); setSheet(true); }}>
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={c.icon} /></svg>
+              <span>{c.label}</span>
+            </button>
+          ))}
+        </nav>
 
-      <section className="sh-sec">
-        <div className="sh-sec__head"><div><span className="sh-lbl sh-lbl--accent">The Season 1 set · holo</span><h2 className="sh-h2">Shines until 22 Nov</h2></div></div>
-        <div className="sh-row">
-          {season.map((l) => <Card key={l.sku} look={l} pet={view} price={priceOf(l)} owned={owned.has(l.sku)} wearing={!!l.slot && worn[l.slot] === l.sku} locked={l.champions && !(data?.looks?.titles ?? 0)} gone={!onSale(l) && !owned.has(l.sku)} active={inspect === l.sku} onPick={() => setInspect(l.sku)} />)}
-        </div>
-        <span className="sh-lbl" style={{ marginTop: 18 }}>Everyday · matte</span>
-        <div className="sh-row">
-          {everyday.map((l) => <Card key={l.sku} look={l} pet={view} price={priceOf(l)} owned={owned.has(l.sku)} wearing={!!l.slot && worn[l.slot] === l.sku} active={inspect === l.sku} onPick={() => setInspect(l.sku)} />)}
-        </div>
-        <p className="sh-small">The classic beanie, scarf, bow and specs live in the wardrobe on {pet ? <Link href={`/pet/${pet.id}`}>{pet.name}&rsquo;s page</Link> : "your pet's page"}.</p>
-      </section>
-
-      <section className="sh-inspect" aria-label="Inspect a card">
-        <div className="sh-inspect__card"><div className="sh-spin"><Card look={ins} pet={view} price={priceOf(ins)} big /></div></div>
-        <div className="sh-panel">
-          <span className="sh-lbl sh-lbl--accent">Inspect · {ins.kind === "pass" ? "season pass" : ins.kind}</span>
-          <h2 className="sh-h2">{ins.name}</h2>
-          <p className="sh-body">{ins.blurb}</p>
-          <div className="sh-facts">
-            <div><span className="sh-lbl">Slot</span><b>{ins.slot ?? (ins.kind === "portrait" ? "binder" : ins.kind === "pass" ? "4 rewards" : "name")}</b></div>
-            <div><span className="sh-lbl">Finish</span><b>{ins.finish}</b></div>
-            <div><span className="sh-lbl">On sale</span><b>{ins.until ? `until ${day(ins.until)}` : ins.kind === "reward" ? "with the pass" : "always"}</b></div>
+        <section className="ft-stagecol" aria-label="Your pet">
+          <div className="ft-who" role="radiogroup" aria-label="Try things on">
+            {pets.map((p) => (
+              <button key={p.id} type="button" role="radio" aria-checked={who === p.id} className={`ft-chip${who === p.id ? " is-on" : ""}`} onClick={() => setWho(p.id)}>
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img src={cutoutFor(p.species, outfitSlug(p.looks ?? {}, shownItem(p.outfit)))} alt="" width={28} height={28} />{p.name}
+              </button>
+            ))}
+            <span className="ft-who__sep">{pets.length ? "or try on a" : "Try on a"}</span>
+            {SPECIES.map((s) => (
+              <button key={s} type="button" role="radio" aria-checked={who === s} className={`ft-chip ft-chip--species${who === s ? " is-on" : ""}`} onClick={() => setWho(s)}>
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img src={cutoutFor(s, null)} alt="" width={28} height={28} />{s}
+              </button>
+            ))}
           </div>
-          <div className="sh-change">
-            <div className="sh-change__yes"><span className="sh-lbl">Changes</span><span>How {view.name} looks{ins.kind === "voice" ? " and sounds" : ""} on its page, card and passport</span></div>
-            <div className="sh-change__no"><span className="sh-lbl">Never changes</span><span>Riddle answers, level, fields, prices on Predict and Trade</span></div>
+          <Stage species={pet.species} fit={shown} name={shownName} bump={bump} said={said} />
+          <div className="ft-tools">
+            <button type="button" className="ft-tool" onClick={undo} disabled={!history.length}>Undo</button>
+            <button type="button" className="ft-tool" onClick={reset}>Reset</button>
+            <button type="button" className="ft-tool" onClick={randomise}>Surprise me</button>
+            <button type="button" className="ft-tool" onPointerDown={() => setCompare(true)} onPointerUp={() => setCompare(false)} onPointerLeave={() => setCompare(false)} onKeyDown={(e) => e.key === " " && setCompare(true)} onKeyUp={() => setCompare(false)} disabled={!mine}>Hold to compare</button>
           </div>
-          <div className="sh-stage-wrap"><Stage pet={view} looks={ins.slot ? { ...preview, [ins.slot]: ins.sku } : preview} name={ins.kind === "rename" && newName.trim() ? newName.trim() : view.name} /></div>
-          {ins.kind === "voice" && <button type="button" className="sh-btn sh-btn--sm" onClick={() => speak(ins.sku, view.name)}>Hear it</button>}
-          {ins.kind === "rename" && <label className="sh-field"><span className="sh-lbl">New name</span><input value={newName} onChange={(e) => setNewName(e.target.value)} maxLength={24} placeholder={view.name} /></label>}
-          {(ins.kind === "portrait" || ins.sku === "portrait-s1") && owned.has(ins.sku) && pet && <Link className="sh-btn sh-btn--sm" href={`/portrait/${pet.id}/${ins.sku}`}>Open the portrait</Link>}
-          {ins.kind === "pass" && <PassTrack rewards={rewards} owned={owned} played={data?.played ?? 0} pet={view} />}
-          <Actions look={ins} price={priceOf(ins)} owned={owned.has(ins.sku)} wearing={!!ins.slot && worn[ins.slot] === ins.sku} trying={!!ins.slot && tryOn[ins.slot] === ins.sku} canBuy={!!pet && onSale(ins) && !(ins.champions && !(data?.looks?.titles ?? 0))} busy={busy} pay={pay} setPay={setPay} walletOk={isWalletOwner}
-            onTry={() => ins.slot && setTryOn((t) => (t[ins.slot!] === ins.sku ? (({ [ins.slot!]: _, ...rest }) => rest)(t) : { ...t, [ins.slot!]: ins.sku }))}
-            onBuy={() => void buy(ins)} onWear={() => ins.slot && void wearLook(ins.slot, ins.sku)} onOff={() => ins.slot && void wearLook(ins.slot, null)} />
-          {!pet && <p className="sh-small">Browsing with a sample pup. <Link href="/adopt">Adopt a pet</Link> or connect the wallet that owns one to shop for it.</p>}
-        </div>
-      </section>
+          <p className="ft-hint">Drag {pet.name} to turn it. Pick anything on the right to try it on.</p>
+        </section>
 
-      <section className="sh-grid2">
-        <div className="sh-panel">
-          <div className="sh-sec__head"><div><span className="sh-lbl sh-lbl--accent">{view.name}&rsquo;s binder</span><h2 className="sh-h2">Season 1 · {collected} of {collectable}</h2></div>
-            <div className="sh-ring" style={{ "--p": Math.round((collected / collectable) * 100) } as CSSProperties}><div><b>{collected}</b><span>of {collectable}</span></div></div></div>
-          <div className="sh-binder">
-            {LOOKS.filter((l) => l.kind !== "rename").map((l) => owned.has(l.sku)
-              ? <button key={l.sku} type="button" className="sh-slot sh-slot--on" onClick={() => setInspect(l.sku)} title={l.name}><Art look={l} pet={view} /></button>
-              : <button key={l.sku} type="button" className="sh-slot" onClick={() => setInspect(l.sku)} aria-label={`${l.name}, not collected yet`}>?</button>)}
-          </div>
-        </div>
-        <div className="sh-panel sh-burst-wrap">
-          <span className="sh-lbl sh-lbl--accent">{burst ? "Just added" : "What you'll see"}</span>
-          <div className="sh-burst">
-            {burst && ["#ffb3e6", "#9fe8ff", "#fff3a8", "#c9c2ff", "#ffb3e6"].map((c, i) => <span key={i} className="sh-bit" style={{ background: c, "--x": `${[-120, 130, -100, 120, 0][i]}px`, "--y": `${[-90, -70, 110, 100, -130][i]}px`, animationDelay: `${-i * 0.15}s` } as CSSProperties} aria-hidden="true" />)}
-            <Card look={lookBySku(burst) ?? ins} pet={view} price={priceOf(lookBySku(burst) ?? ins)} />
-          </div>
-          <span className="sh-h3">{burst ? `${lookBySku(burst)?.name} is in the binder.` : "Every card you buy flies into the binder."}</span>
-          {pet && <Link className="sh-btn sh-btn--sm" href={`/pet/${pet.id}`}>See {pet.name}</Link>}
-        </div>
-      </section>
+        <section className={`ft-shelf${sheet ? " is-open" : ""}`} aria-label={CATS.find((c) => c.id === cat)?.label}>
+          <div className="ft-shelf__head"><h2 className="ft-h2">{CATS.find((c) => c.id === cat)?.label}</h2><span className="ft-small">{cat === "outfit" ? "One piece shows at a time." : cat === "pass" ? `${pet.name} has played ${mine ? data?.played ?? 0 : 0} of 4 Sundays.` : ""}</span></div>
+          {cat === "sponsor" ? <Sponsor data={data} wallet={wallet} onDone={(t) => { setNote({ tone: "ok", text: t }); void loadShop(); }} /> : cat === "name" ? (
+            <div className="ft-name">
+              <label className="ft-field"><span className="ft-lbl">New name for {mine ? mine.name : "your pet"}</span><input value={newName} onChange={(e) => setNewName(e.target.value)} maxLength={24} placeholder={pet.name} /></label>
+              <span className="ft-small">{fmt(priceOf(lookBySku("rename")!))} NEAR. Shown everywhere; riddles are answered the same whatever the name.</span>
+            </div>
+          ) : (
+            <div className="ft-items">
+              {list.map((it) => {
+                const has = owned.has(it.sku);
+                const on = it.slot ? fit[it.slot] === it.sku : extras.includes(it.sku);
+                const wearing = it.slot ? equipped[it.slot] === it.sku : false;
+                const locked = it.def?.champions && !titles;
+                return (
+                  <button key={it.sku} type="button" className={`ft-item ft-item--${it.finish}${on ? " is-on" : ""}`} aria-pressed={on} onClick={() => tryOn(it)} disabled={it.def?.kind === "reward" && !has}>
+                    {it.finish !== "matte" && <span className="ft-sheen" aria-hidden="true" />}
+                    <span className="ft-item__art"><Art item={it} species={pet.species} /></span>
+                    <span className="ft-item__name">{it.name}</span>
+                    <span className="ft-item__meta">{wearing ? <b className="ft-tag ft-tag--wear">Wearing</b> : has ? <b className="ft-tag ft-tag--own">Owned</b> : it.def?.kind === "reward" ? <b className="ft-tag">Pass reward</b> : locked ? <b className="ft-tag ft-tag--lock">Winners</b> : <span className="ft-mono">{fmt(it.price)} NEAR</span>}{it.note && !has ? <i>{it.note}</i> : null}</span>
+                  </button>
+                );
+              })}
+            </div>
+          )}
+          {(cat === "portrait" || cat === "pass") && mine && [...owned].filter((s) => s.startsWith("portrait")).length > 0 && (
+            <div className="ft-owned">{[...owned].filter((s) => s.startsWith("portrait")).map((s) => <Link key={s} className="ft-tool" href={`/portrait/${mine.id}/${s}`}>Open {lookBySku(s)?.name.toLowerCase()}</Link>)}</div>
+          )}
+        </section>
 
-      <Sponsor data={data} wallet={wallet} onDone={(t) => void done(t)} />
-
-      <section className="sh-sec sh-rules">
-        <div><span className="sh-lbl sh-lbl--accent">Not in any set</span><span className="sh-h3">Cards are looks. That&rsquo;s all.</span></div>
-        <ul><li>No XP, levels or bigger brains</li><li>No duel wins or seeding</li><li>No personality or species changes</li><li>No riddle hints or whispers</li><li>No bigger caps or stakes</li><li>No mystery packs, ever</li></ul>
-      </section>
+        <aside className={`ft-basket${buys.length || wears.length ? " is-full" : ""}${bagOpen ? " is-open" : ""}`} aria-label="Basket">
+          <button type="button" className="ft-basket__head" aria-expanded={bagOpen} onClick={() => setBagOpen((v) => !v)}><span className="ft-lbl">Basket · {mine ? `for ${mine.name}` : "trying on"}{buys.length ? ` · ${buys.length}` : ""}</span><span className="ft-mono ft-total">{fmt(total)} NEAR</span></button>
+          {buys.length || wears.length ? (
+            <ul className="ft-lines">
+              {buys.map((b) => <li key={b.sku}><span>{b.kind === "rename" ? `New name: ${newName.trim()}` : b.name}</span><span className="ft-mono">{fmt(b.price)}</span><button type="button" aria-label={`Remove ${b.name}`} onClick={() => (b.slot ? setFit((f) => ({ ...f, [b.slot!]: equipped[b.slot!] })) : b.kind === "rename" ? setNewName("") : setExtras((x) => x.filter((s) => s !== b.sku)))}>×</button></li>)}
+              {wears.filter((k) => !buys.some((b) => b.slot === k)).map((k) => <li key={k}><span>{fit[k] ? `Wear ${itemBy(fit[k]!)?.name.toLowerCase()}` : `Take off the ${k}`}</span><span className="ft-mono">free</span><button type="button" aria-label="Undo this change" onClick={() => setFit((f) => ({ ...f, [k]: equipped[k] }))}>×</button></li>)}
+            </ul>
+          ) : <p className="ft-small">Pick things to try on. Anything new you keep on lands here.</p>}
+          {mine ? (
+            <>
+              {buys.length > 0 && <div className="ft-pay" role="radiogroup" aria-label="Pay from"><label><input type="radio" checked={pay === "bowl"} onChange={() => setPay("bowl")} /> {mine.name}&rsquo;s bowl</label><label><input type="radio" checked={pay === "wallet"} onChange={() => setPay("wallet")} disabled={!isWalletOwner} /> My wallet</label></div>}
+              <button type="button" className="ft-btn ft-btn--holo" disabled={busy || (!buys.length && !wears.length) || !data?.catalogue} onClick={() => void checkout()}>{busy ? "One moment…" : buys.length ? `Buy for ${mine.name} · ${fmt(total)} NEAR` : `Save ${mine.name}'s look`}</button>
+              <p className="ft-small">You approve it. From the bowl it counts toward {mine.name}&rsquo;s daily cap; classic pieces always come from the bowl.</p>
+            </>
+          ) : <p className="ft-small">{pets.length ? "Pick one of your pets above to buy for it." : <><Link href="/adopt">Adopt a pet</Link> or <button type="button" className="ft-link" onClick={() => wallet.connect().catch(() => undefined)}>connect your wallet</button> to buy.</>}</p>}
+          {note && <div className={`ft-note ft-note--${note.tone}`} role="status">{note.text}</div>}
+        </aside>
+      </div>
     </div>
   );
 }
 
-function speak(sku: string, name: string) {
+function speak(sku: string, name: string, say: (t: string | null) => void) {
+  const text = `Hi, I'm ${name}. This is how I'll read you my diary.`;
+  say(text);
+  window.setTimeout(() => say(null), 3600);
   if (typeof window === "undefined" || !("speechSynthesis" in window)) return;
   const v = VOICES[sku] ?? VOICES[""];
-  const u = new SpeechSynthesisUtterance(`Hello, I'm ${name}. This is how I'll read you my diary.`);
+  const u = new SpeechSynthesisUtterance(text);
   u.pitch = v.pitch; u.rate = v.rate;
   window.speechSynthesis.cancel(); window.speechSynthesis.speak(u);
 }
 
 function Shield() {
-  return <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z" /><path d="M9 12l2 2 4-4" /></svg>;
+  return <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z" /><path d="M9 12l2 2 4-4" /></svg>;
 }
 
-/** The art on a card: the pet itself wearing, sitting in, tinted by or framed with the look. */
-function Art({ look, pet }: { look: LookDef; pet: Pet }) {
-  const base = outfitSlug(pet.looks ?? {}, shownItem(pet.outfit));
-  const cut = (outfit: string | null) => cutoutFor(pet.species, outfit);
-  // eslint-disable-next-line @next/next/no-img-element
-  const img = (src: string, style?: CSSProperties, cls?: string) => <img className={cls} src={src} alt="" style={style} />;
-  if (look.kind === "outfit") return img(cut(look.sku));
-  if (look.kind === "room" || look.kind === "portrait" || (look.kind === "reward" && SCENES[look.sku])) return <div className="sh-art-scene" style={{ backgroundImage: `url(${SCENES[look.sku]})` }}>{img(cut(base))}</div>;
-  if (look.kind === "dye" || look.sku === "dye-aurora") return img(cut(base), look.sku === "dye-aurora" ? undefined : { filter: DYES[look.sku] }, look.sku === "dye-aurora" ? "pl-aurora" : undefined);
-  if (look.kind === "frame" || look.sku === "frame-night") return <div className={`sh-art-frame sh-art-frame--${look.sku}`}>{img(cut(base))}</div>;
-  if (look.kind === "voice") return <div className="sh-art-voice">{img(cut(base))}<div className="sh-eq" aria-hidden="true">{Array.from({ length: 7 }).map((_, i) => <span key={i} style={{ animationDelay: `${-i * 0.17}s` }} />)}</div></div>;
-  if (look.kind === "pass") return <div className="sh-art-pass">{["room-frost", "frame-night", "dye-aurora", "portrait-s1"].map((s) => <div key={s}><Art look={lookBySku(s)!} pet={pet} /></div>)}</div>;
-  return <div className="sh-art-name"><span>{pet.name}</span></div>;
-}
-
-function Card({ look, pet, price, owned, wearing, locked, gone, active, onPick, small, big }: { look: LookDef; pet: Pet; price: number; owned?: boolean; wearing?: boolean; locked?: boolean; gone?: boolean; active?: boolean; onPick?: () => void; small?: boolean; big?: boolean }) {
-  const body: ReactNode = (
-    <>
-      {look.finish !== "matte" && <span className="sh-sheen" aria-hidden="true" />}
-      {owned ? <span className="sh-tag sh-tag--owned">{wearing ? "Wearing" : "Owned"}</span> : locked ? <span className="sh-tag sh-tag--lock">Winners only</span> : gone ? <span className="sh-tag">Left the shop</span> : null}
-      <div className="sh-card__art"><Art look={look} pet={pet} /></div>
-      <div className="sh-card__foot"><span className="sh-card__name">{look.name}</span><span className="sh-card__meta"><span>{look.kind === "reward" ? "pass reward" : look.slot ?? look.kind}</span><span className="sh-mono">{look.kind === "reward" ? "free" : `${fmt(price)} NEAR`}</span></span></div>
-    </>
-  );
-  const cls = `sh-card sh-card--${look.finish}${small ? " sh-card--small" : ""}${big ? " sh-card--big" : ""}${active ? " is-active" : ""}`;
-  return onPick ? <button type="button" className={cls} onClick={onPick} aria-pressed={active}>{body}</button> : <div className={cls}>{body}</div>;
-}
-
-/** The pet as it will look: its room, dye and frame, and whatever is being tried on. */
-function Stage({ pet, looks, name }: { pet: Pet; looks: Worn; name: string }) {
-  const content = { ...pet, mood: "content" as const, looks };
-  const outfit = outfitSlug(looks, shownItem(pet.outfit));
-  const room = looks.room ? SCENES[looks.room] : null;
-  const dye = looks.dye;
+/** The live pet: it breathes and bobs, turns when dragged (a paper-cutout turn, flipping at the side),
+    hops with a sparkle when something new goes on, and says hello in a new voice. */
+function Stage({ species, fit, name, bump, said }: { species: Species; fit: Fit; name: string; bump: number; said: string | null }) {
+  const [angle, setAngle] = useState(0);
+  const drag = useRef<{ x: number; a: number } | null>(null);
+  const [held, setHeld] = useState(false);
+  const down = (e: RPointerEvent<HTMLDivElement>) => { (e.target as HTMLElement).setPointerCapture?.(e.pointerId); drag.current = { x: e.clientX, a: angle }; setHeld(true); };
+  const move = (e: RPointerEvent<HTMLDivElement>) => { if (drag.current) setAngle(drag.current.a + (e.clientX - drag.current.x) * 0.9); };
+  const up = () => { drag.current = null; setHeld(false); setAngle((a) => Math.round(a / 180) * 180); };
+  const back = Math.cos((angle * Math.PI) / 180) < 0;
+  const room = fit.room ? SCENES[fit.room] : null;
+  const dye = fit.dye && fit.dye !== "dye-aurora" ? DYES[fit.dye] : undefined;
   return (
-    <div className={`pl-stage sh-stage pl-frame-${looks.frame ?? "none"}`} style={room ? { backgroundImage: `url(${room})` } : undefined}>
-      {/* eslint-disable-next-line @next/next/no-img-element */}
-      <img src={cutoutFor(content.species, outfit)} alt={`${name} with this look`} className={dye === "dye-aurora" ? "pl-aurora" : undefined} style={dye && dye !== "dye-aurora" ? { filter: DYES[dye] } : undefined} />
-      <span className="sh-plate">{name}</span>
-    </div>
-  );
-}
-
-function Actions(p: { look: LookDef; price: number; owned: boolean; wearing: boolean; trying: boolean; canBuy: boolean; busy: boolean; pay: "bowl" | "wallet"; setPay: (v: "bowl" | "wallet") => void; walletOk: boolean; onTry: () => void; onBuy: () => void; onWear: () => void; onOff: () => void }) {
-  const { look } = p;
-  if (look.kind === "reward") return <p className="sh-small">Comes with the Season 1 pass after {look.sundays} Sunday{look.sundays === 1 ? "" : "s"} played.</p>;
-  return (
-    <div className="sh-actions">
-      {look.slot && !p.owned && <button type="button" className="sh-btn" onClick={p.onTry}>{p.trying ? "Take it off the preview" : "Try it on"}</button>}
-      {p.owned && look.slot && (p.wearing ? <button type="button" className="sh-btn" disabled={p.busy} onClick={p.onOff}>Take it off</button> : <button type="button" className="sh-btn sh-btn--holo" disabled={p.busy} onClick={p.onWear}>Wear it</button>)}
-      {(!p.owned || look.kind === "rename") && (
-        <>
-          <div className="sh-pay" role="radiogroup" aria-label="Pay from">
-            <label><input type="radio" checked={p.pay === "bowl"} onChange={() => p.setPay("bowl")} /> The bowl</label>
-            <label><input type="radio" checked={p.pay === "wallet"} onChange={() => p.setPay("wallet")} disabled={!p.walletOk} /> My wallet</label>
+    <div className={`ft-stage pl-frame-${fit.frame ?? "none"}`} style={room ? { backgroundImage: `url(${room})` } : undefined}
+      onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up}
+      onKeyDown={(e) => { if (e.key === "ArrowLeft") setAngle((a) => a - 30); if (e.key === "ArrowRight") setAngle((a) => a + 30); }}
+      tabIndex={0} role="img" aria-label={`${name}${fit.outfit ? `, wearing ${itemName(fit.outfit)}` : ""}${fit.room ? `, in ${itemName(fit.room)}` : ""}. Drag or use the arrow keys to turn.`}>
+      {!room && <span className="ft-stage__floor" aria-hidden="true" />}
+      <span className="ft-shadow" aria-hidden="true" />
+      <div className={`ft-turn${held ? " is-held" : ""}`} style={{ transform: `rotateY(${angle}deg)` }}>
+        <div key={bump} className="ft-hop">
+          <div className="ft-idle">
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img src={cutoutFor(species, fit.outfit)} alt="" draggable={false} className={fit.dye === "dye-aurora" ? "pl-aurora" : undefined} style={{ filter: [dye, back ? "brightness(.86) saturate(.9)" : ""].filter(Boolean).join(" ") || undefined, transform: back ? "scaleX(-1)" : undefined }} />
           </div>
-          <button type="button" className="sh-btn sh-btn--holo" disabled={!p.canBuy || p.busy} onClick={p.onBuy}>{p.busy ? "One moment…" : `${look.kind === "rename" ? "Rename" : "Add to the binder"} · ${fmt(p.price)} NEAR`}</button>
-        </>
-      )}
-      <p className="sh-small">You approve every purchase. From the bowl it counts toward the pet&rsquo;s daily cap and leaves less for its thoughts.</p>
-    </div>
-  );
-}
-
-function PassTrack({ rewards, owned, played, pet }: { rewards: LookDef[]; owned: Set<string>; played: number; pet: Pet }) {
-  return (
-    <div className="sh-pass">
-      {rewards.map((r) => (
-        <div key={r.sku} className={`sh-pass__step${owned.has(r.sku) ? " is-on" : played >= (r.sundays ?? 9) ? " is-due" : ""}`}>
-          <div className="sh-pass__art"><Art look={r} pet={pet} /></div>
-          <b>{r.name}</b><span>Sunday {r.sundays}{owned.has(r.sku) ? " · unlocked" : ""}</span>
+          {bump > 0 && <span className="ft-sparkles" aria-hidden="true">{Array.from({ length: 8 }).map((_, i) => <i key={i} style={{ "--a": `${i * 45}deg` } as CSSProperties} />)}</span>}
         </div>
-      ))}
-      <span className="sh-small">{pet.name} has played {played} of 4 Sundays this season.</span>
+      </div>
+      {said && <span className="ft-say">{said}</span>}
+      <span className="ft-plate">{name}</span>
     </div>
   );
 }
+const itemName = (sku: string) => lookBySku(sku)?.name.toLowerCase() ?? sku;
 
-function PetPicker({ pets, petId, onPick, wallet }: { pets: Pet[]; petId: string | null; onPick: (id: string) => void; wallet: ReturnType<typeof useWallet> }) {
-  if (!pets.length) return (
-    <div className="sh-picker">{wallet.account ? <span className="sh-small">{wallet.account} has no pets yet.</span> : <button type="button" className="sh-btn" onClick={() => wallet.connect().catch(() => undefined)}>Connect a wallet</button>}<Link className="sh-btn sh-btn--holo" href="/adopt">Adopt a pet</Link></div>
-  );
-  return (
-    <div className="sh-picker" role="radiogroup" aria-label="Shopping for">
-      <span className="sh-lbl">Shopping for</span>
-      {pets.map((p) => (
-        <button key={p.id} type="button" role="radio" aria-checked={p.id === petId} className={`sh-chip${p.id === petId ? " is-on" : ""}`} onClick={() => onPick(p.id)}>
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img src={cutoutFor(p.species, outfitSlug(p.looks ?? {}, shownItem(p.outfit)))} alt="" width={30} height={30} />{p.name}
-        </button>
-      ))}
-    </div>
-  );
+/** A product as the shop shows it: the item itself, the room, the colour, the frame. */
+function Art({ item, species }: { item: Item; species: Species }) {
+  // eslint-disable-next-line @next/next/no-img-element
+  const img = (src: string, style?: CSSProperties, cls?: string) => <img src={src} alt="" style={style} className={cls} draggable={false} />;
+  if (item.kind === "outfit") return img(ITEM_ART[item.sku] ?? cutoutFor(species, item.sku), undefined, "ft-art-product");
+  if (item.sku === "dye-aurora" || item.kind === "dye") return <span className="ft-art-dye">{img(cutoutFor(species, null), item.sku === "dye-aurora" ? undefined : { filter: DYES[item.sku] }, item.sku === "dye-aurora" ? "pl-aurora" : undefined)}</span>;
+  if (SCENES[item.sku] && (item.kind === "room" || item.sku === "room-frost")) return <span className="ft-art-scene" style={{ backgroundImage: `url(${SCENES[item.sku]})` }} />;
+  if (SCENES[item.sku]) return <span className="ft-art-scene ft-art-scene--portrait" style={{ backgroundImage: `url(${SCENES[item.sku]})` }}>{img(cutoutFor(species, null))}</span>;
+  if (item.kind === "frame" || item.sku === "frame-night") return <span className={`ft-art-frame ft-art-frame--${item.sku}`}>{img(cutoutFor(species, null))}</span>;
+  if (item.kind === "voice") return <span className="ft-art-voice"><span className="ft-eq" aria-hidden="true">{Array.from({ length: 9 }).map((_, i) => <i key={i} style={{ animationDelay: `${-i * 0.13}s` }} />)}</span></span>;
+  if (item.kind === "pass") return <span className="ft-art-pass">{["room-frost", "frame-night", "dye-aurora", "portrait-s1"].map((s) => <span key={s} className="ft-art-pass__cell"><Art item={{ sku: s, name: s, price: 0, kind: lookBySku(s)!.kind === "reward" ? (s.startsWith("room") ? "room" : s.startsWith("frame") ? "frame" : s.startsWith("dye") ? "dye" : "portrait") : "x", slot: null, finish: "holo" }} species={species} /></span>)}</span>;
+  return <span className="ft-art-name">Aa</span>;
 }
 
 function Sponsor({ data, wallet, onDone }: { data: ShopData | null; wallet: ReturnType<typeof useWallet>; onDone: (text: string) => void }) {

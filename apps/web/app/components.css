@@ -730,7 +730,10 @@ a.card:hover{translate:0 -4px;box-shadow:0 22px 44px rgba(31,26,46,.14)}
 .kb-jar__where input{accent-color:var(--kibble);width:18px;height:18px}
 
 /* Looks from the shop: a pet over its room, in its dye, inside its frame (lib/pets.ts lookFor). */
-.pl-stage{position:relative;border-radius:var(--radius-lg);background-size:cover;background-position:center 60%;display:flex;align-items:flex-end;justify-content:center;overflow:hidden;isolation:isolate}
+.pl-stage{position:relative;border-radius:var(--radius-lg);background-size:cover;background-position:center;display:flex;align-items:flex-end;justify-content:center;overflow:hidden;isolation:isolate;padding-bottom:7%}
+/* a soft contact shadow under the pet, so it stands in the room instead of floating over it */
+.pl-stage::before{content:"";position:absolute;left:50%;bottom:8%;width:44%;height:7%;transform:translateX(-50%);border-radius:50%;background:radial-gradient(closest-side,rgba(40,25,10,.38),transparent);z-index:0}
+.pl-stage>*{position:relative;z-index:1}
 .pl-stage--plain{display:contents}
 .pl-frame-frame-gold{box-shadow:0 0 0 8px #d99a0c,0 0 0 11px #fbefcf,var(--shadow-card)}
 .pl-frame-frame-night{box-shadow:0 0 0 8px #1f1a2e,0 0 0 11px #f5c04a,var(--shadow-card)}
