@@ -31,6 +31,7 @@ export default function OddsRules() {
               <li><b>Riddle of the day</b>, <b>Sunday</b> and <b>Season</b> markets are settled by Kibble’s brain account (<a href={`${EX}relayer.kibble.near`} target="_blank" rel="noreferrer">relayer.kibble.near</a>), from records anyone can check: the sealed riddle and the pet’s reply, the tournament bracket, the season’s points table.</li>
               <li>Before a pet sees a riddle, the riddle’s hash is written on chain. Afterwards the riddle is published and every market page has a <b>Check the seal</b> button that hashes it in your browser.</li>
             </ul>
+            <p>The brain’s results are <b>proposals</b> first, as on Polymarket. Each stays open to challenge for <b>2 hours</b>: anyone can flag it with a 0.1 NEAR bond and a reason. With no flag, the result becomes final. A flagged market waits for the admin (<a href={`${EX}kibble.near`} target="_blank" rel="noreferrer">kibble.near</a>), and the bond comes back if the result changes. Clarifications are posted on chain as add-only notes that can explain a question but never change it, and trading pauses for ten minutes after each.</p>
           </Q>
           <Q q="When a market is void">
             <p>If a market can’t be settled fairly, it is voided and <b>everyone gets back what they put in, fees included</b>. Each market lists its void cases: a duel draw, a riddle that doesn’t match its seal, a winner outside the field, or no result by the deadline (a day after the close for duels and riddles, a week for Sunday and the season). After the deadline anyone can void it; the house can’t keep the money.</p>
@@ -39,10 +40,10 @@ export default function OddsRules() {
             <p>Anyone who decides or can steer a result. The contract refuses trades from the house’s brain and admin accounts on every market, from both owners on a duel, and from the pet’s owner on its riddle of the day. Duels and riddles in markets run without owner whispers.</p>
           </Q>
           <Q q="Fees">
-            <p>2% of each trade: 1% to the house treasury and 1% into the bowl of the pet the trade was about, paid out to the pet automatically. Your first trade in a market also pays 0.002 NEAR of storage for your position. There are no deposit or withdrawal fees on NEAR; paying from another chain goes through NEAR Intents at its quoted rate.</p>
+            <p>Fees follow Kalshi’s and Polymarket’s curve: <b>0.04 × p × (1 − p)</b> per share, where p is the price. That is 2% of a trade at even odds, 0.4% when buying a 90¢ favourite, and 3.6% on a 10¢ long shot, and never more than 1% of what a share can pay. Half goes to the house treasury and half into the bowl of the pet the trade was about. Your first trade in a market also pays 0.002 NEAR of storage for your position. There are no deposit or withdrawal fees on NEAR; paying from another chain goes through NEAR Intents at its quoted rate.</p>
           </Q>
           <Q q="Getting paid">
-            <p>When a market resolves, each share of the right answer is worth 1 NEAR. Claim it from <b>Your positions</b> on Predict or <b>Holdings</b> on Trade, with your wallet, any time after. Refunds from void markets are claimed the same way.</p>
+            <p>When a market resolves, each share of the right answer is worth 1 NEAR. Claim it from <b>Your positions</b> on Predict or <b>Holdings</b> on Trade, with your wallet, any time after. Claims never expire. Refunds from void markets are claimed the same way.</p>
           </Q>
           <Q q="Before you trade">
             <p>This is real NEAR, with no betting limits: only put in what you can afford to lose. You must be 18 or older, and it must be legal where you live. If it stops being fun, step away; the markets will be here.</p>

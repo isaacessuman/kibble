@@ -37,6 +37,9 @@ const day = noon.toISOString().slice(0, 10);
 const r1 = build("4", { kind: "riddle", day, pet: "3" }, ["yes", "no"], 1, now - 6 * 36e5, noon.getTime(), 5);
 const r2 = build("5", { kind: "riddle", day, pet: "5" }, ["yes", "no"], 1, now - 6 * 36e5, noon.getTime(), 13);
 const r3 = build("6", { kind: "riddle", day, pet: "7" }, ["yes", "no"], 1, now - 6 * 36e5, noon.getTime(), 17);
+// a riddle market in its challenge window, to see the proposal card
+r3.m.open = false; r3.m.close_at = ns(now - 40 * 6e4); r3.m.sealed = true; r3.m.sealed_hash = "4f1c".padEnd(64, "0");
+r3.m.proposal = { outcome: 0, at: ns(now - 30 * 6e4), flagged_by: null, flag_reason: null, bond: "0" }; r3.m.final_at = ns(now + 90 * 6e4);
 const season = build("7", { kind: "season", season: "S1" }, ["1", "2", "3", "5", "7"], 1, now - 9 * 864e5, now + 19 * 864e5, 23);
 export const PREVIEW_TRADES: Record<string, Trade[]> = { "1": sunday.t, "2": duel.t, "3": duel2.t, "4": r1.t, "5": r2.t, "6": r3.t, "7": season.t };
 export const PREVIEW: Odds = {

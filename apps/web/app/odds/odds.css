@@ -244,3 +244,4 @@
 .ko-doc{max-width:860px}
 .ko-faq{padding:20px 22px;display:flex;flex-direction:column;gap:10px;font-size:15px;line-height:1.6}
 .ko-faq h2{margin:0;font:600 22px "Fredoka",sans-serif}.ko-faq p,.ko-faq ul{margin:0}.ko-faq ul{padding-left:20px;display:flex;flex-direction:column;gap:6px}.ko-faq a{color:#0e7a55;font-weight:700}
+.ko-proposal{border:1.5px solid #f2dc95;background:#fffbea}.ko-flag{display:flex;gap:8px;flex-wrap:wrap}.ko-flag .ko-input{flex:1;min-width:200px}

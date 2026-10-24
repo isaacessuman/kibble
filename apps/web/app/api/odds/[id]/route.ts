@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { market, riddleSeal, trades } from "@/lib/odds";
+import { market, notes, riddleSeal, trades } from "@/lib/odds";
 import { getDoc } from "@/lib/db";
 import { readDuelTranscript } from "@/lib/arena";
 
@@ -14,7 +14,7 @@ export async function GET(_: Request, { params }: { params: Promise<{ id: string
   const { id } = await params;
   if (!/^\d{1,12}$/.test(id)) return NextResponse.json({ error: "Bad market id" }, { status: 400 });
   try {
-    const [m, t] = await Promise.all([market(id), trades(id)]);
+    const [m, t, n] = await Promise.all([market(id), trades(id), notes(id)]);
     if (!m) return NextResponse.json({ error: "No such market" }, { status: 404 });
     let reveal: Reveal | null = null;
     if (m.kind.kind === "riddle") {
@@ -29,7 +29,7 @@ export async function GET(_: Request, { params }: { params: Promise<{ id: string
         verdict: d.referee.reason, hash: riddleSeal(d.riddle),
       };
     }
-    return NextResponse.json({ market: m, trades: t, reveal }, { headers: { "Cache-Control": "no-store" } });
+    return NextResponse.json({ market: m, trades: t, reveal, notes: n }, { headers: { "Cache-Control": "no-store" } });
   } catch (e) {
     return NextResponse.json({ error: e instanceof Error ? e.message.slice(0, 160) : "Odds did not answer" }, { status: 502 });
   }

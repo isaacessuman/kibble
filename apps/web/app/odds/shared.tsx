@@ -9,13 +9,24 @@ import { PET_COLORS, history, prices, sharesFor, proceedsFor, toYocto, yocto, ty
    Intents. The contract decides every price; the numbers drawn here are previews of it. */
 
 export const ODDS = process.env.NEXT_PUBLIC_ODDS_CONTRACT ?? "odds.kibble.near";
-export const FEE = 0.02; // 1% treasury + 1% to the pet
+/** Fees on the Kalshi/Polymarket curve (the contract's buy_fee and sell_fee): per share
+    0.04 × p × (1 − p), half to the treasury and half to the pet. As a share of the money that is
+    0.04 × (1 − p): 2% at even odds, less on favourites, more on long shots. */
+export const FEE_RATE = 0.04;
+/** The fee on a buy that puts `avail` NEAR in at price p (0..1): net × rate × (1 − p), net + fee = avail. */
+export const buyFee = (avail: number, p: number) => { const r = FEE_RATE * (1 - Math.min(1, Math.max(0, p))); return (avail * r) / (1 + r); };
+/** The fee on a sale of `shares` that grosses `gross`: rate × gross × (1 − average price). */
+export const sellFee = (gross: number, shares: number) => (shares > 0 ? FEE_RATE * gross * Math.max(0, 1 - gross / shares) : 0);
+/** The fee as a percentage of a small trade at price p, for labels. */
+export const feePct = (p: number) => FEE_RATE * (1 - p) * 100;
 export const POSITION_STORAGE = 0.002;
 
 export type Kind = { kind: "duel"; duel_id: number } | { kind: "tournament"; week: string } | { kind: "riddle"; day: string; pet: string } | { kind: "season"; season: string };
 /** The riddle a duel or riddle market used, published once the answer is in. */
 export type Reveal = { id: string; text: string; answer: string; replies: Array<{ label: string; text: string; right?: boolean }>; verdict: string; hash: string };
-export type Market = { id: string; kind: Kind; question: string; outcomes: string[]; prices: number[]; shares: string[]; b: string; close_at: string; created_at: string; status: "open" | "resolved" | "void"; open: boolean; winner: number | null; volume: string; trades: string; sealed: boolean; max_house_loss: string };
+export type Proposal = { outcome: number | null; at: string; flagged_by: string | null; flag_reason: string | null; bond: string };
+export type Note = { at: string; text: string };
+export type Market = { sealed_hash?: string | null; barred?: string[]; proposal?: Proposal | null; final_at?: string | null; paused_until?: string | null; notes?: number; id: string; kind: Kind; question: string; outcomes: string[]; prices: number[]; shares: string[]; b: string; close_at: string; created_at: string; status: "open" | "resolved" | "void"; open: boolean; winner: number | null; volume: string; trades: string; sealed: boolean; max_house_loss: string };
 export type Trade = { at: string; outcome: number; buy: boolean; shares: string; near: string; price_after: number };
 export type Position = { market_id: string; shares: string[]; paid_in: string; taken_out: string; claimed: boolean; claimable: string; value_now: string };
 export type PetMeta = { id: string; name: string; species: string; level: number; wins: number; losses: number; art: string };
@@ -65,7 +76,7 @@ export function useOdds(every = 10_000) {
 }
 
 export function useMarket(id: string | null, every = 8_000) {
-  const [data, setData] = useState<{ market: Market; trades: Trade[]; reveal?: Reveal | null } | null>(null);
+  const [data, setData] = useState<{ market: Market; trades: Trade[]; reveal?: Reveal | null; notes?: Note[] } | null>(null);
   const load = useCallback(() => { if (id && previewing()) { import("./preview").then((x) => { const market = x.PREVIEW.markets.find((m) => m.id === id); if (market) setData({ market, trades: x.PREVIEW_TRADES[id] ?? [] }); }); return; } if (id) fetch(`/api/odds/${id}`).then((r) => r.json()).then((d) => { if (d.market) setData(d); }).catch(() => undefined); }, [id]);
   useEffect(() => { setData(null); load(); const t = setInterval(load, every); return () => clearInterval(t); }, [load, every]);
   return { data, reload: load };
@@ -80,7 +91,7 @@ export function usePositions(account: string | null | undefined) {
 }
 
 /** What selling one share fetches now, after the 2% fee (a small sale; big ones move the price). */
-export const sellPrice = (m: Market, i: number) => ((m.prices[i] / 1e6) * (1 - FEE)).toFixed(2);
+export const sellPrice = (m: Market, i: number) => { const p = m.prices[i] / 1e6; return (p * (1 - FEE_RATE * (1 - p))).toFixed(2); };
 
 /** Every outcome's price over the market's logged trades. */
 export function useHistory(m: Market | undefined, trades: Trade[]) {
@@ -97,14 +108,17 @@ export function useHistory(m: Market | undefined, trades: Trade[]) {
 export function preview(m: Market, i: number, side: "buy" | "sell", amount: number, holdingShares: number, fresh: boolean) {
   const q = m.shares.map(yocto), b = yocto(m.b);
   if (side === "buy") {
-    const spend = Math.max(0, amount * (1 - FEE) - (fresh ? POSITION_STORAGE : 0));
+    const avail = Math.max(0, amount - (fresh ? POSITION_STORAGE : 0));
+    const fee = buyFee(avail, m.prices[i] / 1e6);
+    const spend = avail - fee;
     const sh = sharesFor(q, b, i, spend);
     const after = q.slice(); after[i] += sh;
-    return { shares: sh, near: amount, avg: sh ? spend / sh : 0, priceAfter: sh ? prices(after, b)[i] : m.prices[i] / 1e6, pays: sh, fee: amount * FEE };
+    return { shares: sh, near: amount, avg: sh ? spend / sh : 0, priceAfter: sh ? prices(after, b)[i] : m.prices[i] / 1e6, pays: sh, fee };
   }
   const sh = Math.min(amount, holdingShares);
   const gross = proceedsFor(q, b, i, sh);
-  return { shares: sh, near: gross * (1 - FEE), avg: sh ? gross / sh : 0, priceAfter: 0, pays: 0, fee: gross * FEE };
+  const fee = sellFee(gross, sh);
+  return { shares: sh, near: gross - fee, avg: sh ? gross / sh : 0, priceAfter: 0, pays: 0, fee };
 }
 
 /** A number typed into a box: keeps the text as typed ("0.", "0.05") and reads its value, so
@@ -201,9 +215,9 @@ export function Ticket({ m, i, pet, pets = {}, holding, fresh, onDone, accent = 
         <label className="ko-amount"><span>{side === "buy" ? "Amount" : "Shares"}</span><input inputMode="decimal" value={amt.text} onChange={(e) => amt.onChange(e.target.value)} aria-label={side === "buy" ? "NEAR to spend" : "Shares to sell"} /><em>{side === "buy" ? "NEAR" : "shares"}</em></label>
         <div className="ko-chips">{(side === "buy" ? [0.1, 1, 5, 25] : [0.25, 0.5, 1]).map((v) => <button key={v} type="button" onClick={() => setAmount(side === "buy" ? +(amount + v).toFixed(2) : +(holding * v).toFixed(4))}>{side === "buy" ? `+${v}` : `${v * 100}%`}</button>)}</div>
         <div className="ko-sum">{side === "buy" ? <>
-          <div><span>Shares</span><b>{nearFmt(pv.shares)}</b></div><div><span>Average price</span><b>{pv.avg.toFixed(3)}</b></div><div><span>Price after your buy</span><b>{pv.priceAfter.toFixed(2)}</b></div><div><span>Fee (1% house, 1% pet){fresh ? " + first-position storage" : ""}</span><b>{nearFmt(pv.fee + (fresh ? POSITION_STORAGE : 0), 3)}</b></div><div className="is-pay"><span>Pays if {riddle ? (i === 0 ? "it cracks it" : "it misses") : `${name} ${m.kind.kind === "season" ? "tops the season" : "wins"}`}</span><b>{nearFmt(pv.pays)} NEAR</b></div>
+          <div><span>Shares</span><b>{nearFmt(pv.shares)}</b></div><div><span>Average price</span><b>{pv.avg.toFixed(3)}</b></div><div><span>Price after your buy</span><b>{pv.priceAfter.toFixed(2)}</b></div><div><span>Fee ({feePct(m.prices[i] / 1e6).toFixed(1)}%, half to the pet){fresh ? " + first-position storage" : ""}</span><b>{nearFmt(pv.fee + (fresh ? POSITION_STORAGE : 0), 3)}</b></div><div className="is-pay"><span>Pays if {riddle ? (i === 0 ? "it cracks it" : "it misses") : `${name} ${m.kind.kind === "season" ? "tops the season" : "wins"}`}</span><b>{nearFmt(pv.pays)} NEAR</b></div>
         </> : <>
-          <div><span>You hold</span><b>{nearFmt(holding)} shares</b></div><div><span>Average price</span><b>{pv.avg.toFixed(3)}</b></div><div><span>Fee (1% house, 1% pet)</span><b>{nearFmt(pv.fee, 3)}</b></div><div className="is-pay"><span>You get</span><b>{nearFmt(pv.near)} NEAR</b></div>
+          <div><span>You hold</span><b>{nearFmt(holding)} shares</b></div><div><span>Average price</span><b>{pv.avg.toFixed(3)}</b></div><div><span>Fee (half to the pet)</span><b>{nearFmt(pv.fee, 3)}</b></div><div className="is-pay"><span>You get</span><b>{nearFmt(pv.near)} NEAR</b></div>
         </>}</div>
       </>}
       {side === "buy" && <div className="ko-paywith"><span className="ko-lbl">Pay with</span><div className="ko-chips"><button type="button" className={pay === "near" ? "is-on" : ""} onClick={() => setPay("near")}>NEAR</button><button type="button" className={pay === "chain" ? "is-on" : ""} onClick={() => setPay("chain")}>Another chain{toks.length ? ` · ${toks.length} tokens` : ""}</button></div></div>}
@@ -217,13 +231,14 @@ export function Ticket({ m, i, pet, pets = {}, holding, fresh, onDone, accent = 
           <span className="ko-small">The shares are bought for {wallet.account ?? "your NEAR account"} when the deposit lands, at the price then. If the market has closed by then, it is refunded.</span>
         </div>
       )}
+      {m.paused_until && m.open && <div className="ko-note">Trading is paused until {new Date(ms(m.paused_until)).toISOString().slice(11, 16)} UTC while a clarification is read.</div>}
       {side === "sell" && holding <= 0 && <div className="ko-note">You don’t hold any {name} shares here yet. Buy some first; you can sell them back any time before it closes.</div>}
       {side === "buy" && amount > 0 && amount < 0.01 && <div className="ko-note">The smallest trade is 0.01 NEAR.</div>}
       {note && <div className={`ko-note${note.ok ? " is-ok" : ""}`}>{note.text}</div>}
       {closed ? <div className="ko-note">This market has closed{m.status === "open" ? "; the result is on its way." : "."}</div>
         : !wallet.account ? <button type="button" className="ko-go" style={{ background: accent }} onClick={() => wallet.connect()}>Connect a NEAR wallet</button>
         : pay === "chain" && side === "buy" ? (!dep && <button type="button" className="ko-go" style={{ background: accent }} disabled={busy || !tok || !tok.price || !refundTo || usd <= 0} onClick={chainQuote}>{busy ? "Getting a quote" : `Get a deposit address`}</button>)
-        : <button type="button" className={`ko-go${side === "sell" ? " is-sell" : ""}`} style={side === "buy" ? { background: accent } : undefined} disabled={busy || amount <= 0 || (side === "buy" && amount < 0.01) || (side === "sell" && holding <= 0)} onClick={submit}>{busy ? "Sign in your wallet" : side === "buy" ? `Buy ${name} · ${nearFmt(amount)} NEAR` : `Sell ${nearFmt(Math.min(amount, holding))} ${name} shares`}</button>}
+        : <button type="button" className={`ko-go${side === "sell" ? " is-sell" : ""}`} style={side === "buy" ? { background: accent } : undefined} disabled={busy || !!m.paused_until || amount <= 0 || (side === "buy" && amount < 0.01) || (side === "sell" && holding <= 0)} onClick={submit}>{busy ? "Sign in your wallet" : side === "buy" ? `Buy ${name} · ${nearFmt(amount)} NEAR` : `Sell ${nearFmt(Math.min(amount, holding))} ${name} shares`}</button>}
       <span className="ko-small">{sellUntil(m)} Real NEAR, no limits. 18+, and only where this is legal for you. <a href="/odds/rules">How it works</a></span>
     </div>
   );
@@ -294,6 +309,7 @@ function PnL({ p, m, out }: { p: Position; m: Market; out: Array<{ i: number; sh
 const EXPLORER = "https://nearblocks.io/address/";
 const BRAIN = process.env.NEXT_PUBLIC_ODDS_BRAIN ?? "relayer.kibble.near";
 const ARENA_ACCT = process.env.NEXT_PUBLIC_ARENA_CONTRACT ?? "arena.kibble.near";
+const ADMIN = process.env.NEXT_PUBLIC_ODDS_ADMIN ?? "kibble.near";
 /** When a market voids if nobody has settled it (the contract's void_stale). */
 export const latestResolution = (m: Market) => ms(m.close_at) + (m.kind.kind === "duel" || m.kind.kind === "riddle" ? 86_400_000 : 7 * 86_400_000);
 const when = (t: number) => new Date(t).toLocaleString("en-GB", { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", timeZone: "UTC" }) + " UTC";
@@ -302,6 +318,8 @@ const when = (t: number) => new Date(t).toLocaleString("en-GB", { weekday: "shor
 export function stage(m: Market): { key: "open" | "settling" | "resolved" | "void"; label: string } {
   if (m.status === "resolved") return { key: "resolved", label: "Resolved" };
   if (m.status === "void") return { key: "void", label: "Void · refunds" };
+  if (m.proposal) return { key: "settling", label: m.proposal.flagged_by ? "Flagged · admin reviewing" : `Result proposed · final in ${left(m.final_at ?? m.close_at)}` };
+  if (m.open && m.paused_until) return { key: "settling", label: "Paused · clarification" };
   return m.open ? { key: "open", label: "Open" } : { key: "settling", label: "Closed · settling" };
 }
 
@@ -311,7 +329,9 @@ export function Timeline({ m }: { m: Market }) {
   const steps = [
     { t: "Opened", d: when(ms(m.created_at)), on: true },
     { t: m.kind.kind === "duel" ? "The bell: trading stops" : "Trading closes", d: when(ms(m.close_at)), on: st !== "open" },
-    { t: st === "void" ? "Voided" : st === "resolved" ? "Resolved" : "Result due by", d: st === "resolved" || st === "void" ? "done" : when(latestResolution(m)), on: st === "resolved" || st === "void" },
+    m.proposal && st === "settling"
+      ? { t: m.proposal.flagged_by ? "Flagged: admin settles" : "Result proposed", d: m.proposal.flagged_by ? "under review" : `final ${when(ms(m.final_at ?? m.close_at))}`, on: true }
+      : { t: st === "void" ? "Voided" : st === "resolved" ? "Resolved" : "Result due by", d: st === "resolved" || st === "void" ? "done" : when(latestResolution(m)), on: st === "resolved" || st === "void" },
     { t: "Claim", d: "any time after", on: st === "resolved" || st === "void" },
   ];
   return <ol className="ko-timeline" aria-label="Market timeline">{steps.map((x) => <li key={x.t} className={x.on ? "is-on" : ""}><b>{x.t}</b><span>{x.d}</span></li>)}</ol>;
@@ -340,8 +360,10 @@ export function Rules({ m, pets }: { m: Market; pets: Record<string, PetMeta> })
       <dl className="ko-dl">
         <dt>Resolution source</dt><dd>{source}</dd>
         <dt>Void</dt><dd>On {voids}. Everyone is refunded what they put in, fees included.</dd>
-        <dt>Can’t trade it</dt><dd>{barred}; the contract refuses them.</dd>
-        <dt>Pays</dt><dd>1 NEAR for each share of the right answer, claimable any time after.</dd>
+        <dt>Settling</dt><dd>{k.kind === "duel" ? "The odds contract reads the arena’s record; no one types the result in." : <>The brain proposes the result. After 2 hours with no flag it is final. Anyone can flag it within those 2 hours with a 0.1 NEAR bond (returned if the result changes); a flagged market is settled by the admin, {acct(ADMIN)}.</>}</dd>
+        <dt>Can’t trade it</dt><dd>{barred}; the contract refuses them.{m.barred?.length ? ` (${m.barred.join(", ")})` : ""}</dd>
+        <dt>Fees</dt><dd>0.04 × p × (1 − p) per share, half to the house and half to the pet: 2% of a trade at even odds, less on favourites, more on long shots.</dd>
+        <dt>Pays</dt><dd>1 NEAR for each share of the right answer, claimable any time after: claims never expire.</dd>
         <dt>House risk</dt><dd>At most {nearFmt(yocto(m.max_house_loss))} NEAR on this market (b·ln n), set aside when it opened.</dd>
       </dl>
       <span className="ko-small">The rules decide, not the title. <a href="/odds/rules">How Kibble Odds works</a></span>
@@ -350,12 +372,12 @@ export function Rules({ m, pets }: { m: Market; pets: Record<string, PetMeta> })
 }
 
 /** The revealed riddle, with a check anyone can run: hash it here and compare with the seal. */
-export function RevealCard({ r, sealed }: { r: Reveal; sealed: boolean }) {
+export function RevealCard({ r, sealed, onChain }: { r: Reveal; sealed: boolean; onChain?: string | null }) {
   const [check, setCheck] = useState<null | boolean>(null);
   const verify = async () => {
     const buf = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(`riddle:${r.id}:${r.text}`));
     const hex = Array.from(new Uint8Array(buf)).map((x) => x.toString(16).padStart(2, "0")).join("");
-    setCheck(hex === r.hash.toLowerCase());
+    setCheck(hex === (onChain ?? r.hash).toLowerCase());
   };
   return (
     <div className="ko-card ko-rules">
@@ -364,10 +386,50 @@ export function RevealCard({ r, sealed }: { r: Reveal; sealed: boolean }) {
       {r.replies.map((x) => <p key={x.label} className="ko-reply"><b>{x.label}{x.right === undefined ? "" : x.right ? " ✓" : " ✕"}</b> “{x.text}”</p>)}
       <p className="ko-small">{r.verdict}</p>
       <div className="ko-verify">
-        <code>sha256(“riddle:{r.id}:…”) = {r.hash.slice(0, 20)}…</code>
+        <code>sha256(“riddle:{r.id}:…”) {onChain ? "sealed on chain" : "="} {(onChain ?? r.hash).slice(0, 20)}…</code>
         <button type="button" className="ko-mini" onClick={verify}>Check the seal</button>
         {check !== null && <span className={check ? "is-up" : "is-down"}>{check ? `Matches${sealed ? " the hash sealed on chain before the answer" : ""}` : "Does not match"}</span>}
       </div>
+    </div>
+  );
+}
+
+/** A proposed result in its challenge window: the outcome, when it becomes final, and a flag. */
+export function ProposalCard({ m, pets, onDone }: { m: Market; pets: Record<string, PetMeta>; onDone: () => void }) {
+  const wallet = useWallet();
+  const [reason, setReason] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [note, setNote] = useState<string | null>(null);
+  const p = m.proposal;
+  if (!p) return null;
+  const what = p.outcome === null ? "Void (everyone refunded)" : outName(m, p.outcome, pets);
+  const windowOpen = !p.flagged_by && m.final_at && Date.now() < ms(m.final_at);
+  const flag = async () => {
+    setBusy(true); setNote(null);
+    try { await wallet.call(ODDS, "flag", { market_id: m.id, reason: reason.trim().slice(0, 280) }, toYocto(0.1), "30000000000000"); setNote("Flagged. The admin will settle it; your bond comes back if the result changes."); onDone(); }
+    catch (e) { setNote(describeTxError(e, "The flag did not go through")); } finally { setBusy(false); }
+  };
+  return (
+    <div className="ko-card ko-rules ko-proposal">
+      <span className="ko-lbl">{p.flagged_by ? "Flagged result" : "Proposed result"}</span>
+      <p><b>{what}</b>{p.flagged_by ? <> · flagged by {p.flagged_by}{p.flag_reason ? `: “${p.flag_reason}”` : ""}. The admin settles it.</> : m.final_at ? <> · final {when(ms(m.final_at))} unless someone flags it.</> : null}</p>
+      {windowOpen && (wallet.account ? <div className="ko-flag">
+        <input className="ko-input" aria-label="Why the proposed result is wrong" placeholder="Why is it wrong? (shown publicly)" value={reason} maxLength={280} onChange={(e) => setReason(e.target.value)} />
+        <button type="button" className="ko-mini" disabled={busy || reason.trim().length < 4} onClick={flag}>{busy ? "Sign in your wallet" : "Flag · 0.1 NEAR bond"}</button>
+      </div> : <button type="button" className="ko-mini" onClick={() => wallet.connect()}>Connect a wallet to flag it</button>)}
+      {note && <span className="ko-small">{note}</span>}
+    </div>
+  );
+}
+
+/** Clarifications: add-only notes that explain, never change, the question. */
+export function NotesCard({ notes }: { notes: Note[] }) {
+  if (!notes.length) return null;
+  return (
+    <div className="ko-card ko-rules">
+      <span className="ko-lbl">Clarifications</span>
+      {notes.map((n, k) => <p key={k}><span className="ko-small">{when(ms(n.at))}</span><br />{n.text}</p>)}
+      <span className="ko-small">Posted on chain. They can explain the question, never change it; trading pauses for ten minutes after each.</span>
     </div>
   );
 }

@@ -247,10 +247,11 @@ fn a_settled_duel_pays_the_winners_one_near_a_share() {
     let _ = c.claim(U64(id));
     assert!(panics(&mut c, |c| { ctx(alice(), 0, T0 + 5 * HOUR); let _ = c.claim(U64(id)); }), "claim once");
     assert!(panics(&mut c, |c| { ctx(bob(), 0, T0 + 5 * HOUR); let _ = c.claim(U64(id)); }), "the loser has nothing to claim");
-    // fees moved: 1% each, on 2 NEAR of volume
-    assert!(c.book().treasury.0 >= 2 * NEAR / 100);
-    assert_eq!(c.pet_fees_of("1".into()).0, NEAR / 100);
-    assert_eq!(c.pet_fees_of("3".into()).0, NEAR / 100);
+    // fees moved on the p(1-p) curve: about 2% at even odds, half to the pet, half to the treasury
+    let first = buy_fee(NEAR - POSITION_STORAGE, 500_000);
+    assert_eq!(c.pet_fees_of("1".into()).0, first - first / 2);
+    assert!(c.pet_fees_of("3".into()).0 > 0);
+    assert!(c.book().treasury.0 >= first / 2);
     // the house: everything not owed to winners went back to the pool
     let b = c.book();
     assert_eq!(b.reserved.0, 0);
@@ -313,6 +314,10 @@ fn the_tournament_market_resolves_from_the_brain_and_voids_when_stale() {
     assert!(panics(&mut c, |c| { ctx(brain(), 0, T0 + HOUR); c.resolve_tournament(U64(id), "5".into()); }), "before it starts");
     ctx(brain(), 0, T0 + 25 * HOUR);
     c.resolve_tournament(U64(id), "5".into());
+    assert_eq!(c.position(U64(id), alice()).unwrap().claimable.0, 0, "proposed, not final yet");
+    assert!(panics(&mut c, |c| { ctx(bob(), 0, T0 + 26 * HOUR); c.finalize(U64(id)); }), "not inside the window");
+    ctx(bob(), 0, T0 + 27 * HOUR);
+    c.finalize(U64(id));
     assert_eq!(c.position(U64(id), alice()).unwrap().claimable.0, a.shares[4].0);
     // a second market nobody resolves is void a week after it starts
     ctx(brain(), 0, T0);
@@ -332,6 +337,8 @@ fn a_champion_outside_the_field_voids_the_market() {
     buy(&mut c, alice(), id, 0, NEAR, T0 + 1);
     ctx(brain(), 0, T0 + 2 * HOUR);
     c.resolve_tournament(U64(id), "99".into());
+    ctx(bob(), 0, T0 + 4 * HOUR);
+    c.finalize(U64(id));
     assert_eq!(c.get_market(U64(id)).unwrap().status, Status::Void);
 }
 
@@ -343,7 +350,8 @@ fn pet_fees_are_paid_into_the_bowl_by_anyone() {
     sealed(&mut c, id);
     ctx(accounts(0), 0, T0 + 3 * HOUR);
     c.settle_from_duel(U64(id), Some(Some(settled("A", &H[..64]))));
-    assert_eq!(c.pet_fees_of("1".into()).0, NEAR / 100);
+    let f = buy_fee(NEAR - POSITION_STORAGE, 500_000);
+    assert_eq!(c.pet_fees_of("1".into()).0, f - f / 2);
     ctx(bob(), 0, T0 + 4 * HOUR);
     let _ = c.pay_pet("1".into());
     assert_eq!(c.pet_fees_of("1".into()).0, 0);
@@ -384,10 +392,12 @@ fn a_riddle_market_is_yes_no_sealed_then_settled_and_its_fees_go_to_the_pet() {
     assert!(panics(&mut c, |c| { ctx(alice(), 0, T0 + 13 * HOUR); c.resolve_riddle(U64(id), true); }), "brain only");
     ctx(brain(), 0, T0 + 13 * HOUR);
     c.resolve_riddle(U64(id), true);
+    ctx(bob(), 0, T0 + 15 * HOUR);
+    c.finalize(U64(id));
     assert_eq!(c.position(U64(id), alice()).unwrap().claimable.0, a.shares[0].0, "Yes pays 1 NEAR a share");
     assert_eq!(c.position(U64(id), bob()).unwrap().claimable.0, 0);
-    // 1% of 3 NEAR of buys, all to pet 3
-    assert_eq!(c.pet_fees_of("3".into()).0, 3 * NEAR / 100);
+    // every pet-fee share of every trade went to pet 3, none to an outcome called "yes"
+    assert!(c.pet_fees_of("3".into()).0 > NEAR / 100);
     assert_eq!(c.pet_fees_of("yes".into()).0, 0);
 }
 
@@ -413,11 +423,13 @@ fn a_season_market_trades_for_weeks_and_resolves_to_the_top_pet() {
     let a = buy(&mut c, alice(), id, 2, NEAR, T0 + 1);
     // two weeks later alice still trades
     ctx(alice(), 0, T0 + 14 * 24 * HOUR);
-    let half = a.shares[2].0 / 2;
+    let half = a.shares[2].0 / 2 / MICRO * MICRO; // shares trade in whole micro-units
     c.sell(U64(id), 2, U128(half), U128(0));
     assert!(panics(&mut c, |c| { ctx(brain(), 0, T0 + 27 * 24 * HOUR); c.resolve_tournament(U64(id), "3".into()); }), "not before the season ends");
     ctx(brain(), 0, T0 + 28 * 24 * HOUR);
     c.resolve_tournament(U64(id), "3".into());
+    ctx(alice(), 0, T0 + 28 * 24 * HOUR + 2 * HOUR);
+    c.finalize(U64(id));
     assert_eq!(c.position(U64(id), alice()).unwrap().claimable.0, a.shares[2].0 - half);
 }
 
@@ -435,4 +447,102 @@ fn the_markets_view_pages_newest_first_and_unsettled_keeps_closed_markets() {
     assert_eq!(open, vec![5, 4, 3]);
     let unsettled: Vec<u64> = c.unsettled(None).iter().map(|m| m.id.0).collect();
     assert_eq!(unsettled, vec![5, 4, 3, 2, 1], "closed but unresolved markets stay listed");
+}
+
+// ------------------------------------------------------------- propose, flag, finalise; fees; notes
+
+fn proposed_riddle(c: &mut Contract) -> u64 {
+    ctx(brain(), 0, T0);
+    let id = c.create_riddle_market("day".into(), "4".into(), U64(T0 + HOUR), U128(NEAR), vec![]).0;
+    buy(c, alice(), id, 0, NEAR, T0 + 1);
+    ctx(brain(), 0, T0 + HOUR);
+    c.seal(U64(id), "b".repeat(64));
+    c.resolve_riddle(U64(id), false); // proposes No
+    id
+}
+
+#[test]
+fn a_flagged_proposal_waits_for_the_admin_and_a_right_flag_gets_its_bond_back() {
+    let mut c = setup();
+    let id = proposed_riddle(&mut c);
+    let v = c.get_market(U64(id)).unwrap();
+    assert_eq!(v.proposal.as_ref().unwrap().outcome, Some(1));
+    assert_eq!(v.final_at.unwrap().0, T0 + HOUR + 2 * HOUR);
+    assert!(panics(&mut c, |c| { ctx(bob(), NEAR / 100, T0 + 2 * HOUR); c.flag(U64(id), "wrong".into()); }), "needs the bond");
+    assert!(panics(&mut c, |c| { ctx(brain(), NEAR, T0 + 2 * HOUR); c.flag(U64(id), "x".into()); }), "the brain can't flag");
+    ctx(bob(), NEAR / 10, T0 + 2 * HOUR);
+    c.flag(U64(id), "Biscuit's answer was an accepted alternative".into());
+    assert!(c.get_market(U64(id)).unwrap().final_at.is_none());
+    assert!(panics(&mut c, |c| { ctx(bob(), 0, T0 + 10 * HOUR); c.finalize(U64(id)); }), "flagged: no finalise");
+    assert!(panics(&mut c, |c| { ctx(brain(), 0, T0 + 3 * HOUR); c.settle_flagged(U64(id), Some(0)); }), "admin only");
+    ctx(admin(), 0, T0 + 3 * HOUR);
+    c.settle_flagged(U64(id), Some(0)); // the flag was right: Yes
+    let m = c.get_market(U64(id)).unwrap();
+    assert_eq!((m.status, m.winner), (Status::Resolved, Some(0)));
+    assert!(c.position(U64(id), alice()).unwrap().claimable.0 > 0);
+}
+
+#[test]
+fn a_wrong_flag_loses_its_bond_and_a_flag_nobody_settles_voids_with_the_bond_back() {
+    let mut c = setup();
+    let id = proposed_riddle(&mut c);
+    ctx(bob(), NEAR / 10, T0 + 2 * HOUR);
+    c.flag(U64(id), "no".into());
+    ctx(admin(), 0, T0 + 3 * HOUR);
+    c.settle_flagged(U64(id), Some(1)); // the proposal stands: the bond goes to the treasury
+    let kept = c.book().treasury.0;
+    // the same market where the flag was right: the bond goes back, so the treasury has exactly it less
+    let mut r = setup();
+    let id = proposed_riddle(&mut r);
+    ctx(bob(), NEAR / 10, T0 + 2 * HOUR);
+    r.flag(U64(id), "yes".into());
+    ctx(admin(), 0, T0 + 3 * HOUR);
+    r.settle_flagged(U64(id), Some(0));
+    assert_eq!(kept, r.book().treasury.0 + NEAR / 10);
+    // a second market: flagged, never settled, voided after the day
+    let mut c = setup();
+    let id = proposed_riddle(&mut c);
+    ctx(bob(), NEAR / 10, T0 + 2 * HOUR);
+    c.flag(U64(id), "no".into());
+    ctx(alice(), 0, T0 + 30 * HOUR);
+    c.void_stale(U64(id));
+    assert_eq!(c.get_market(U64(id)).unwrap().status, Status::Void);
+    // an unflagged proposal is finalised, never voided
+    let mut c = setup();
+    let id = proposed_riddle(&mut c);
+    assert!(panics(&mut c, |c| { ctx(alice(), 0, T0 + 30 * HOUR); c.void_stale(U64(id)); }), "finalise it instead");
+    assert!(panics(&mut c, |c| { ctx(bob(), NEAR / 10, T0 + 4 * HOUR); c.flag(U64(id), "late".into()); }), "the window has closed");
+}
+
+#[test]
+fn fees_follow_p_times_one_minus_p() {
+    // 2% at even odds, less on a favourite, more (as a share of the stake) on a long shot
+    let even = buy_fee(NEAR, 500_000);
+    assert!(even > NEAR * 196 / 10_000 && even < NEAR * 197 / 10_000);
+    assert!(buy_fee(NEAR, 900_000) < NEAR / 200);
+    assert!(buy_fee(NEAR, 100_000) > NEAR * 3 / 100);
+    // never more than 1% of what the shares can pay: fee per share = 0.04 p(1-p) <= 0.01
+    for p in [10_000u32, 250_000, 500_000, 750_000, 990_000] {
+        let stake = NEAR;
+        let shares = stake * 1_000_000 / p as u128; // what a stake buys at price p, roughly
+        assert!(buy_fee(stake, p) <= shares / 100 + 1, "p = {}", p);
+    }
+    // selling at an average of 0.6 pays 0.04 * 0.4 = 1.6% of the proceeds
+    assert_eq!(sell_fee(6 * NEAR / 10, NEAR), 6 * NEAR / 10 * 160 / 10_000);
+    assert_eq!(sell_fee(0, 0), 0);
+}
+
+#[test]
+fn a_clarification_is_add_only_and_pauses_trading_for_ten_minutes() {
+    let mut c = setup();
+    ctx(brain(), 0, T0);
+    let id = c.create_riddle_market("day".into(), "4".into(), U64(T0 + 10 * HOUR), U128(NEAR), vec![]).0;
+    assert!(panics(&mut c, |c| { ctx(alice(), 0, T0); c.clarify(U64(id), "x".into()); }), "brain or admin only");
+    ctx(brain(), 0, T0 + HOUR);
+    c.clarify(U64(id), "An accepted alternative answer counts as cracking it.".into());
+    assert_eq!(c.notes(U64(id)).len(), 1);
+    assert_eq!(c.get_market(U64(id)).unwrap().paused_until.unwrap().0, T0 + HOUR + 10 * 60_000_000_000);
+    assert!(panics(&mut c, |c| { buy(c, alice(), id, 0, NEAR, T0 + HOUR + 60_000_000_000); }), "paused");
+    buy(&mut c, alice(), id, 0, NEAR, T0 + HOUR + 11 * 60_000_000_000);
+    assert!(c.get_market(U64(id)).unwrap().paused_until.is_none());
 }

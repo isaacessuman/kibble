@@ -32,9 +32,19 @@ const MICRO: u128 = 1_000_000_000_000_000_000;
 const MIN_TRADE: u128 = 10_000_000_000_000_000_000_000; // 0.01 NEAR
 /// Charged once per account per market, for the position's storage.
 const POSITION_STORAGE: u128 = 2_000_000_000_000_000_000_000; // 0.002 NEAR
-const FEE_TREASURY_BPS: u128 = 100;
-const FEE_PET_BPS: u128 = 100;
+/// Fees follow Kalshi and Polymarket: per share, rate × p × (1 − p). As a share of the money that
+/// changes hands that is rate × (1 − p): 2% at even odds, less on favourites, more on long shots,
+/// never more than 1% of what a share can pay. Half to the treasury, half to the pet.
+const FEE_RATE_BPS: u128 = 400;
 const BPS: u128 = 10_000;
+/// House-settled markets (riddle, Sunday, season): the brain proposes, anyone may flag within this
+/// window with a bond, and an unflagged proposal becomes final after it (Polymarket's UMA flow,
+/// without the token vote). Duels settle straight from the arena and skip it.
+const CHALLENGE_NS: u64 = 2 * 3_600_000_000_000;
+const FLAG_BOND: u128 = 100_000_000_000_000_000_000_000; // 0.1 NEAR
+/// Trading pauses this long after a clarification is posted (Polymarket clears its book on one).
+const NOTE_PAUSE_NS: u64 = 10 * 60_000_000_000;
+const MAX_NOTES: usize = 20;
 const MAX_OUTCOMES: usize = 16;
 const TRADE_LOG: usize = 400;
 const NS_DAY: u64 = 86_400_000_000_000;
@@ -51,6 +61,45 @@ enum Key {
     AccountMarkets,
     Trades,
     PetFees,
+    Proposals,
+    Notes,
+}
+
+#[near(serializers = [json, borsh])]
+#[derive(Clone, Debug)]
+pub struct Proposal {
+    /// the proposed winner; None proposes a void
+    pub outcome: Option<u8>,
+    pub at: U64,
+    pub flagged_by: Option<AccountId>,
+    pub flag_reason: Option<String>,
+    pub bond: U128,
+}
+
+#[near(serializers = [json, borsh])]
+#[derive(Clone, Debug)]
+pub struct Note {
+    pub at: U64,
+    pub text: String,
+}
+
+/// The fee on a buy that puts `avail` NEAR in when the outcome's price is `p` (millionths):
+/// fee = net × rate × (1 − p), with net + fee = avail.
+fn buy_fee(avail: u128, p: u32) -> u128 {
+    let r = FEE_RATE_BPS * (1_000_000 - (p.min(1_000_000) as u128));
+    let t = BPS * 1_000_000 + r;
+    (avail / t) * r + (avail % t) * r / t
+}
+
+/// The fee on a sale of `shares` (yocto units) that grosses `gross`: rate × gross × (1 − average price).
+fn sell_fee(gross: u128, shares: u128) -> u128 {
+    if shares == 0 {
+        return 0;
+    }
+    let frac = shares.saturating_sub(gross) * 1_000_000 / shares; // (1 − p̄) in millionths
+    let k = FEE_RATE_BPS * frac;
+    let d = BPS * 1_000_000;
+    (gross / d) * k + (gross % d) * k / d
 }
 
 #[near(serializers = [json, borsh])]
@@ -150,6 +199,14 @@ pub struct MarketView {
     pub trades: U64,
     pub sealed: bool,
     pub max_house_loss: U128,
+    pub sealed_hash: Option<String>,
+    pub barred: Vec<AccountId>,
+    pub proposal: Option<Proposal>,
+    /// when an unflagged proposal becomes final
+    pub final_at: Option<U64>,
+    /// trading is paused until then after a clarification
+    pub paused_until: Option<U64>,
+    pub notes: u32,
 }
 
 #[near(serializers = [json])]
@@ -360,8 +417,10 @@ impl Contract {
         require!(sh > 0 && (sh as u128) <= pos.shares[i], "You don't hold that many shares");
         let q: Vec<i128> = m.q.iter().map(|x| *x as i128).collect();
         let gross = yocto(lmsr::proceeds_for(&q, m.b as i128, i, sh));
-        let (ft, fp) = (gross * FEE_TREASURY_BPS / BPS, gross * FEE_PET_BPS / BPS);
-        let net = gross - ft - fp;
+        require!(!self.paused(market_id.0, now), "Trading is paused for a few minutes after a clarification");
+        let fee = sell_fee(gross, sh as u128 * MICRO);
+        let (ft, fp) = (fee / 2, fee - fee / 2);
+        let net = gross - fee;
         require!(net >= min_near.0, "The price moved; selling now pays less than you asked for");
         m.q[i] -= sh as u128;
         m.cash -= gross.min(m.cash);
@@ -416,19 +475,21 @@ impl Contract {
 
     fn can_buy(&self, market_id: u64, outcome: u8, amount: u128, who: &AccountId) -> bool {
         let Some(m) = self.markets.get(&market_id) else { return false };
-        m.status == Status::Open && !m.resolving && env::block_timestamp() < m.close_at && (outcome as usize) < m.outcomes.len() && amount >= MIN_TRADE && !m.barred.contains(who)
+        let now = env::block_timestamp();
+        m.status == Status::Open && !m.resolving && now < m.close_at && (outcome as usize) < m.outcomes.len() && amount >= MIN_TRADE && !m.barred.contains(who) && !self.paused(market_id, now)
     }
 
     fn internal_buy(&mut self, market_id: u64, outcome: u8, amount: u128, min_shares: u128, who: AccountId) -> PositionView {
-        require!(self.can_buy(market_id, outcome, amount, &who), "You can't buy here: closed, barred, or below 0.01 NEAR");
+        require!(self.can_buy(market_id, outcome, amount, &who), "You can't buy here: closed, paused, barred, or below 0.01 NEAR");
         let mut m = self.markets.get(&market_id).cloned().unwrap();
         let i = outcome as usize;
         let key = (market_id, who.clone());
         let fresh = !self.positions.contains_key(&key);
         let storage = if fresh { POSITION_STORAGE } else { 0 };
-        let (ft, fp) = (amount * FEE_TREASURY_BPS / BPS, amount * FEE_PET_BPS / BPS);
-        let spend = amount - ft - fp - storage;
         let q: Vec<i128> = m.q.iter().map(|x| *x as i128).collect();
+        let fee = buy_fee(amount - storage, ppm(lmsr::prices(&q, m.b as i128)[i]));
+        let (ft, fp) = (fee / 2, fee - fee / 2);
+        let spend = amount - storage - fee;
         let sh = lmsr::shares_for(&q, m.b as i128, i, micro(spend));
         require!(sh > 0 && (sh as u128) * MICRO >= min_shares, "The price moved; this buys fewer shares than you asked for");
         let mut after = q.clone();
@@ -544,7 +605,7 @@ impl Contract {
         require!(m.status == Status::Open, "Already ended");
         require!(env::block_timestamp() >= m.close_at, "The tournament hasn't started");
         let winner = m.outcomes.iter().position(|o| *o == champion).map(|i| i as u8);
-        self.end(market_id.0, winner);
+        self.propose(market_id.0, winner);
     }
 
     /// Brain, after the close: settle a riddle market. The riddle must have been sealed first;
@@ -556,7 +617,96 @@ impl Contract {
         require!(m.status == Status::Open, "Already ended");
         require!(env::block_timestamp() >= m.close_at, "Trading is still open");
         require!(m.sealed_hash.is_some(), "Seal the riddle first");
-        self.end(market_id.0, Some(if cracked { 0 } else { 1 }));
+        self.propose(market_id.0, Some(if cracked { 0 } else { 1 }));
+    }
+
+    fn propose(&mut self, id: u64, outcome: Option<u8>) {
+        let mut book: LookupMap<u64, Proposal> = LookupMap::new(Key::Proposals);
+        require!(!book.contains_key(&id), "An outcome is already proposed");
+        book.insert(id, Proposal { outcome, at: U64(env::block_timestamp()), flagged_by: None, flag_reason: None, bond: U128(0) });
+        book.flush();
+        log!("EVENT_JSON:{}", serde_json::json!({"standard":"kibble-odds","version":"1.0.0","event":"outcome_proposed","data":{"id":U64(id),"outcome":outcome}}));
+    }
+
+    /// Anyone, once the challenge window has passed with no flag: make the proposed outcome final.
+    pub fn finalize(&mut self, market_id: U64) {
+        let mut book: LookupMap<u64, Proposal> = LookupMap::new(Key::Proposals);
+        let p = book.get(&market_id.0).cloned().expect("Nothing proposed for this market");
+        require!(p.flagged_by.is_none(), "This outcome was flagged; the admin settles it");
+        require!(env::block_timestamp() >= p.at.0 + CHALLENGE_NS, "The challenge window is still open");
+        book.remove(&market_id.0);
+        book.flush();
+        self.end(market_id.0, p.outcome);
+    }
+
+    /// Anyone who thinks a proposed outcome is wrong, within the window, with a 0.1 NEAR bond: the
+    /// market waits for the admin. The bond comes back if the admin settles differently.
+    #[payable]
+    pub fn flag(&mut self, market_id: U64, reason: String) {
+        let who = env::predecessor_account_id();
+        let bond = env::attached_deposit().as_yoctonear();
+        require!(bond >= FLAG_BOND, "Flagging takes a 0.1 NEAR bond");
+        require!(who != self.config.brain, "The brain can't flag its own proposal");
+        let mut book: LookupMap<u64, Proposal> = LookupMap::new(Key::Proposals);
+        let mut p = book.get(&market_id.0).cloned().expect("Nothing proposed for this market");
+        require!(p.flagged_by.is_none(), "Already flagged");
+        require!(env::block_timestamp() < p.at.0 + CHALLENGE_NS, "The challenge window has closed");
+        p.flagged_by = Some(who.clone());
+        p.flag_reason = Some(reason.chars().take(280).collect());
+        p.bond = U128(bond);
+        book.insert(market_id.0, p);
+        book.flush();
+        log!("EVENT_JSON:{}", serde_json::json!({"standard":"kibble-odds","version":"1.0.0","event":"outcome_flagged","data":{"id":market_id,"by":who}}));
+    }
+
+    /// Admin: settle a flagged market (None voids it). The flagger's bond is returned if the admin's
+    /// outcome differs from the proposal, and goes to the treasury if it doesn't.
+    pub fn settle_flagged(&mut self, market_id: U64, outcome: Option<u8>) {
+        self.assert_admin();
+        let mut book: LookupMap<u64, Proposal> = LookupMap::new(Key::Proposals);
+        let p = book.get(&market_id.0).cloned().expect("Nothing proposed for this market");
+        let flagger = p.flagged_by.clone().expect("Only a flagged outcome is settled by the admin");
+        let m = self.markets.get(&market_id.0).expect("No such market");
+        require!(outcome.is_none_or(|o| (o as usize) < m.outcomes.len()), "No such outcome");
+        book.remove(&market_id.0);
+        book.flush();
+        self.end(market_id.0, outcome);
+        if outcome != p.outcome {
+            let _ = Promise::new(flagger).transfer(NearToken::from_yoctonear(p.bond.0));
+        } else {
+            self.treasury += p.bond.0;
+        }
+    }
+
+    /// Brain or admin: an add-only clarification on a market. It may explain, never change, the
+    /// question; trading pauses for ten minutes so nobody trades on it first.
+    pub fn clarify(&mut self, market_id: U64, text: String) {
+        let who = env::predecessor_account_id();
+        require!(who == self.config.brain || who == self.config.admin, "Only the brain or admin may clarify");
+        require!(!text.trim().is_empty() && text.len() <= 280, "A note is 1 to 280 characters");
+        require!(self.markets.contains_key(&market_id.0), "No such market");
+        let mut notes: LookupMap<u64, Vec<Note>> = LookupMap::new(Key::Notes);
+        let mut list = notes.get(&market_id.0).cloned().unwrap_or_default();
+        require!(list.len() < MAX_NOTES, "Too many notes on this market");
+        list.push(Note { at: U64(env::block_timestamp()), text });
+        notes.insert(market_id.0, list);
+        notes.flush();
+        log!("EVENT_JSON:{}", serde_json::json!({"standard":"kibble-odds","version":"1.0.0","event":"clarified","data":{"id":market_id}}));
+    }
+
+    pub fn notes(&self, market_id: U64) -> Vec<Note> {
+        let notes: LookupMap<u64, Vec<Note>> = LookupMap::new(Key::Notes);
+        notes.get(&market_id.0).cloned().unwrap_or_default()
+    }
+
+    pub fn proposal(&self, market_id: U64) -> Option<Proposal> {
+        let book: LookupMap<u64, Proposal> = LookupMap::new(Key::Proposals);
+        book.get(&market_id.0).cloned()
+    }
+
+    fn paused(&self, market_id: u64, now: u64) -> bool {
+        let notes: LookupMap<u64, Vec<Note>> = LookupMap::new(Key::Notes);
+        notes.get(&market_id).and_then(|l| l.last().map(|n| n.at.0 + NOTE_PAUSE_NS > now)).unwrap_or(false)
     }
 
     /// Anyone: void a market nobody resolved in time (a day after the bell for a duel, a week
@@ -566,6 +716,15 @@ impl Contract {
         require!(m.status == Status::Open && !m.resolving, "Already ended or resolving");
         let wait = match m.kind { MarketKind::Duel { .. } | MarketKind::Riddle { .. } => NS_DAY, MarketKind::Tournament { .. } | MarketKind::Season { .. } => 7 * NS_DAY };
         require!(env::block_timestamp() > m.close_at + wait, "Not stale yet");
+        // an unflagged proposal is finalised, not voided; a flagged one the admin never settled is
+        // voided, and the flagger gets the bond back
+        let mut book: LookupMap<u64, Proposal> = LookupMap::new(Key::Proposals);
+        if let Some(p) = book.get(&market_id.0).cloned() {
+            let flagger = p.flagged_by.clone().expect("An outcome is proposed: finalize it instead");
+            book.remove(&market_id.0);
+            book.flush();
+            let _ = Promise::new(flagger).transfer(NearToken::from_yoctonear(p.bond.0));
+        }
         self.end(market_id.0, None);
     }
 
@@ -643,16 +802,7 @@ impl Contract {
         Promise::new(self.config.pets.clone()).function_call("feed".to_string(), serde_json::json!({ "pet_id": pet_id }).to_string().into_bytes(), NearToken::from_yoctonear(amount), GAS_FEED)
     }
 
-    /// Admin: once every claim is in (or abandoned after 90 days), sweep what a void market still holds back to the pool.
-    pub fn sweep(&mut self, market_id: U64) {
-        self.assert_admin();
-        let mut m = self.markets.get(&market_id.0).cloned().expect("No such market");
-        require!(m.status != Status::Open, "Still open");
-        require!(env::block_timestamp() > m.close_at + 90 * NS_DAY, "Claims stay open for 90 days");
-        self.pool += m.owed;
-        m.owed = 0;
-        self.markets.insert(market_id.0, m);
-    }
+    // Claims never expire (Polymarket has no redeem deadline): what a market owes stays owed.
 
     // ------------------------------------------------------------------ views
 
@@ -710,9 +860,10 @@ impl Contract {
     pub fn quote_buy(&self, market_id: U64, outcome: u8, near: U128) -> Quote {
         let m = self.markets.get(&market_id.0).expect("No such market");
         let i = outcome as usize;
-        let fee = near.0 * (FEE_TREASURY_BPS + FEE_PET_BPS) / BPS;
-        let spend = near.0 - fee - POSITION_STORAGE.min(near.0 - fee);
         let q: Vec<i128> = m.q.iter().map(|x| *x as i128).collect();
+        let avail = near.0 - POSITION_STORAGE.min(near.0);
+        let fee = buy_fee(avail, ppm(lmsr::prices(&q, m.b as i128)[i]));
+        let spend = avail - fee;
         let sh = lmsr::shares_for(&q, m.b as i128, i, micro(spend));
         let mut after = q.clone();
         after[i] += sh;
@@ -728,7 +879,7 @@ impl Contract {
         let q: Vec<i128> = m.q.iter().map(|x| *x as i128).collect();
         let sh = ((shares.0 / MICRO) as i128).min(q[i]);
         let gross = yocto(lmsr::proceeds_for(&q, m.b as i128, i, sh));
-        let fee = gross * (FEE_TREASURY_BPS + FEE_PET_BPS) / BPS;
+        let fee = sell_fee(gross, sh as u128 * MICRO);
         let mut after = q.clone();
         after[i] -= sh;
         let p = lmsr::prices(&after, m.b as i128)[i];
@@ -754,6 +905,9 @@ impl Contract {
             (Status::Resolved, Some(w)) => (0..m.outcomes.len()).map(|i| if i == w as usize { 1_000_000 } else { 0 }).collect(),
             _ => lmsr::prices(&q, m.b as i128).into_iter().map(ppm).collect(),
         };
+        let proposal = if m.status == Status::Open { LookupMap::<u64, Proposal>::new(Key::Proposals).get(&id).cloned() } else { None };
+        let notes_book: LookupMap<u64, Vec<Note>> = LookupMap::new(Key::Notes);
+        let (notes_n, last_note) = notes_book.get(&id).map(|l| (l.len() as u32, l.last().map(|n| n.at.0))).unwrap_or((0, None));
         MarketView {
             id: U64(id),
             kind: m.kind.clone(),
@@ -771,6 +925,12 @@ impl Contract {
             trades: U64(m.trades),
             sealed: m.sealed_hash.is_some(),
             max_house_loss: U128(m.reserve),
+            sealed_hash: m.sealed_hash.clone(),
+            barred: m.barred.clone(),
+            final_at: proposal.as_ref().filter(|p| p.flagged_by.is_none()).map(|p| U64(p.at.0 + CHALLENGE_NS)),
+            proposal,
+            paused_until: last_note.map(|t| t + NOTE_PAUSE_NS).filter(|t| *t > env::block_timestamp()).map(U64),
+            notes: notes_n,
         }
     }
 
@@ -778,14 +938,15 @@ impl Contract {
         let m = self.markets.get(&id).expect("No such market");
         let value_now = if m.status == Status::Open && env::block_timestamp() < m.close_at {
             let mut q: Vec<i128> = m.q.iter().map(|x| *x as i128).collect();
-            let mut v = 0i128;
+            let mut v = 0u128;
             for (i, s) in p.shares.iter().enumerate() {
                 if *s > 0 {
-                    v += lmsr::proceeds_for(&q, m.b as i128, i, *s as i128);
+                    let g = yocto(lmsr::proceeds_for(&q, m.b as i128, i, *s as i128));
+                    v += g - sell_fee(g, *s * MICRO);
                     q[i] -= *s as i128;
                 }
             }
-            yocto(v) * (BPS - FEE_TREASURY_BPS - FEE_PET_BPS) / BPS
+            v
         } else {
             0
         };

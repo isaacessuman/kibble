@@ -125,3 +125,23 @@ Build: 299,927 bytes, sha256 `4361a64eac02ccc1359e44bb9071010794ba95876657830320
 ```bash
 cd "/Users/isaacessuman/Near Hackathon Project" && near contract deploy odds.kibble.near use-file target/near/kibble_odds/kibble_odds.wasm without-init-call network-config mainnet sign-with-keychain send
 ```
+
+## Upgrade 4 (24 Oct): settle like Polymarket, charge like Kalshi
+
+From the study in docs/ODDS-RESEARCH.md section 10:
+- **Propose, then finalise.** `resolve_riddle` and `resolve_tournament` (Sunday and season) now *propose* the result. Anyone can `flag(market_id, reason)` with a 0.1 NEAR bond within 2 hours. An unflagged proposal becomes final via `finalize` (anyone; the app calls it every hour). A flagged market is settled by the admin with `settle_flagged(market_id, outcome | null)`; the bond goes back to the flagger if the result changes, and to the treasury otherwise. Duels still settle straight from the arena.
+- **Fee curve.** Per share the fee is 0.04 × p × (1 − p), split half house, half pet. On a buy it is priced at the price before the trade; on a sale at its average price.
+- **Clarifications.** `clarify(market_id, text)` (brain or admin) adds an add-only note on chain, and trading pauses for 10 minutes. `notes(market_id)` lists them.
+- **Claims never expire.** `sweep` is gone.
+- **The market view gains** `sealed_hash`, `barred`, `proposal`, `final_at`, `paused_until` and `notes`.
+
+Storage is unchanged: proposals and notes live under new keys, so no migration is needed. 26 tests. Build: 324,007 bytes, sha256 `bf1c9e1c19d3760c7f773975a0da8c9b15e0b45efe4cbbbbdfe7842f733cb6a9`.
+
+```bash
+cd "/Users/isaacessuman/Near Hackathon Project" && near contract deploy odds.kibble.near use-file target/near/kibble_odds/kibble_odds.wasm without-init-call network-config mainnet sign-with-keychain send
+```
+
+To settle a flagged market as the admin (outcome is the index, or null to void):
+```bash
+near contract call-function as-transaction odds.kibble.near settle_flagged json-args '{"market_id":"<id>","outcome":0}' prepaid-gas '60 Tgas' attached-deposit '0 NEAR' sign-as kibble.near network-config mainnet sign-with-keychain send
+```

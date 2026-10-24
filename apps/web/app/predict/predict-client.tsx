@@ -4,7 +4,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useWallet } from "@/lib/wallet";
 import { yocto } from "@/lib/odds-math";
-import { Activity, NotLive, Positions, RevealCard, Rules, Ticket, Timeline, stage, left, ms, nearFmt, outArt, outColor, outName, pct, price, sellPrice, subject, title, useHistory, useMarket, useOdds, usePositions, type Market, type PetMeta, type SideRequest } from "../odds/shared";
+import { Activity, NotLive, NotesCard, Positions, ProposalCard, RevealCard, Rules, Ticket, Timeline, stage, left, ms, nearFmt, outArt, outColor, outName, pct, price, sellPrice, subject, title, useHistory, useMarket, useOdds, usePositions, type Market, type PetMeta, type SideRequest } from "../odds/shared";
 import "../odds/odds.css";
 
 /* Predict (the split Isaac chose on 24 Oct): today's quick questions. The home is a grid of every
@@ -201,7 +201,9 @@ export function PredictClient() {
             })}
           </div>
           <div className="ko-card"><Timeline m={m} /></div>
-          {reveal && <RevealCard r={reveal} sealed={m.sealed} />}
+          <ProposalCard m={m} pets={pets} onDone={done} />
+          <NotesCard notes={md?.notes ?? []} />
+          {reveal && <RevealCard r={reveal} sealed={m.sealed} onChain={m.sealed_hash} />}
           <Rules m={m} pets={pets} />
           {rec.length > 0 && <div className="ko-card ko-rules"><span className="ko-lbl">{s?.name ?? "This pet"}’s riddles of the day</span><span className="ko-rec">{rec.map((r) => <button key={r.id} type="button" className={r.cracked ? "is-ok" : "is-miss"} onClick={() => open(r.id)}>{r.day.slice(5)} · {r.cracked ? "cracked" : "missed"}</button>)}</span></div>}
           <Activity m={m} trades={md?.trades ?? []} pets={pets} />

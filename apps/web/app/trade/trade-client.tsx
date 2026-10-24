@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { useWallet, describeTxError } from "@/lib/wallet";
 import { candles, prices, proceedsFor, sharesFor, toYocto, yocto } from "@/lib/odds-math";
-import { NotLive, ODDS, FEE, Positions, Rules, SEASON_NAMES, Ticket, Timeline, useDecimal, left, ms, nearFmt, title, useHistory, useMarket, useOdds, usePositions, type Market, type PetMeta } from "../odds/shared";
+import { NotLive, NotesCard, ODDS, Positions, ProposalCard, buyFee, sellFee, Rules, SEASON_NAMES, Ticket, Timeline, useDecimal, left, ms, nearFmt, title, useHistory, useMarket, useOdds, usePositions, type Market, type PetMeta } from "../odds/shared";
 import "../odds/odds.css";
 
 /* Trade (Binance daylight, Trade B), after the split Isaac chose on 24 Oct: season shares only.
@@ -72,9 +72,9 @@ function Candles({ series, vols, bucket }: { series: Array<{ at: number; p: numb
 
 function Ladder({ m, o }: { m: Market; o: number }) {
   const q = m.shares.map(yocto), b = yocto(m.b), now = m.prices[o] / 1e6;
-  const asks = [8, 5, 3, 2, 1, 0.5].map((n) => { const sh = sharesFor(q, b, o, n * (1 - FEE)); const a = q.slice(); a[o] += sh; return { price: prices(a, b)[o], size: sh, near: n }; });
+  const asks = [8, 5, 3, 2, 1, 0.5].map((n) => { const sh = sharesFor(q, b, o, n - buyFee(n, now)); const a = q.slice(); a[o] += sh; return { price: prices(a, b)[o], size: sh, near: n }; });
   // sells can only return shares people hold; once the size reaches all of them, stop
-  const bids = [0.5, 1, 2, 3, 5, 8].map((n) => { const sh = Math.min(q[o], n / Math.max(now, 0.01)); const a = q.slice(); a[o] -= sh; return { price: prices(a, b)[o], size: sh, near: proceedsFor(q, b, o, sh) * (1 - FEE) }; })
+  const bids = [0.5, 1, 2, 3, 5, 8].map((n) => { const sh = Math.min(q[o], n / Math.max(now, 0.01)); const a = q.slice(); a[o] -= sh; return { price: prices(a, b)[o], size: sh, near: (() => { const g = proceedsFor(q, b, o, sh); return g - sellFee(g, sh); })() }; })
     .filter((x, i, all) => x.size > 1e-9 && (i === 0 || x.size > all[i - 1].size + 1e-9));
   const maxS = Math.max(...asks.map((a) => a.size), ...bids.map((x) => x.size), 0.0001);
   const row = (r: { price: number; size: number; near: number }, cls: string) => <div key={`${cls}${r.near}`} className="kt-lrow"><i className={cls} style={{ width: `${(r.size / maxS) * 100}%` }} /><span className={cls}>{r.price.toFixed(3)}</span><span>{nearFmt(r.size)}</span><span>{nearFmt(r.near)}</span></div>;
@@ -98,8 +98,10 @@ function OrderForm({ m, o, pet, holding, fresh, onDone }: { m: Market; o: number
   const [note, setNote] = useState<string | null>(null);
   useEffect(() => setSell(holding), [holding]);
   const q = m.shares.map(yocto), b = yocto(m.b);
-  const getSh = sharesFor(q, b, o, Math.max(0, spend * (1 - FEE) - (fresh ? 0.002 : 0)));
-  const getNear = proceedsFor(q, b, o, Math.min(sell, holding)) * (1 - FEE);
+  const avail = Math.max(0, spend - (fresh ? 0.002 : 0));
+  const getSh = sharesFor(q, b, o, avail - buyFee(avail, m.prices[o] / 1e6));
+  const sellGross = proceedsFor(q, b, o, Math.min(sell, holding));
+  const getNear = sellGross - sellFee(sellGross, Math.min(sell, holding));
   const go = async (side: "buy" | "sell") => {
     setBusy(side); setNote(null);
     try {
@@ -122,7 +124,7 @@ function OrderForm({ m, o, pet, holding, fresh, onDone }: { m: Market; o: number
           {!wallet.account ? <button type="button" className="kt-buy" onClick={() => wallet.connect()}>Connect wallet</button> : <button type="button" className="kt-buy" disabled={!m.open || busy !== null || spend < 0.01} onClick={() => go("buy")}>{busy === "buy" ? "Sign in your wallet" : `Buy ${S}`}</button>}
         </div>
         <div className="kt-side">
-          <div className="kt-field"><span>Price</span><span>Market ({((m.prices[o] / 1e6) * (1 - FEE)).toFixed(3)} after fees)</span></div>
+          <div className="kt-field"><span>Price</span><span>Market ({((m.prices[o] / 1e6) * (1 - 0.04 * (1 - m.prices[o] / 1e6))).toFixed(3)} after fees)</span></div>
           <label className="kt-field"><span>Sell</span><input inputMode="decimal" value={sellBox.text} onChange={(e) => sellBox.onChange(e.target.value)} aria-label="Shares to sell" /><em>shares</em></label>
           <div className="kt-pcts">{[0.25, 0.5, 0.75, 1].map((v) => <button key={v} type="button" onClick={() => setSell(+(holding * v).toFixed(4))}>{v * 100}%</button>)}</div>
           <div className="kt-hint"><span>Get ≈ {nearFmt(getNear)} NEAR</span><span>hold {nearFmt(holding)}</span></div>
@@ -282,7 +284,7 @@ export function TradeClient() {
         </div>
       </div>
       {holdings}
-      <div className="kt-rules"><div className="ko-card"><Timeline m={m} /></div><Rules m={m} pets={pets} /></div>
+      <div className="kt-rules"><div className="ko-card"><Timeline m={m} /></div><ProposalCard m={m} pets={pets} onDone={done} /><NotesCard notes={md?.notes ?? []} /><Rules m={m} pets={pets} /></div>
       <p className="kt-foot">Real NEAR, no limits; you can lose what you put in. 18+, and only where this is legal for you. <Link href="/odds/rules">How Kibble Odds works</Link></p>
     </div>
   );

@@ -18,7 +18,11 @@ export type Market = {
   id: string; kind: MarketKind; question: string; outcomes: string[]; prices: number[]; shares: string[]; b: string;
   close_at: string; created_at: string; status: "open" | "resolved" | "void"; open: boolean; winner: number | null;
   volume: string; trades: string; sealed: boolean; max_house_loss: string;
+  /* from the 24 Oct upgrade 4 on; absent before it */
+  sealed_hash?: string | null; barred?: string[]; proposal?: Proposal | null; final_at?: string | null; paused_until?: string | null; notes?: number;
 };
+export type Proposal = { outcome: number | null; at: string; flagged_by: string | null; flag_reason: string | null; bond: string };
+export type Note = { at: string; text: string };
 export type Trade = { at: string; outcome: number; buy: boolean; shares: string; near: string; price_after: number };
 export type Position = { market_id: string; shares: string[]; paid_in: string; taken_out: string; claimed: boolean; claimable: string; value_now: string };
 export type Book = { pool: string; reserved: string; treasury: string; pet_fees_pending: string; markets: string };
@@ -86,6 +90,9 @@ export const resolveRiddle = (marketId: string, cracked: boolean) => call("resol
 export const resolveDuel = (marketId: string) => call("resolve_duel", { market_id: marketId }, "100 Tgas");
 export const payPet = (petId: string) => call("pay_pet", { pet_id: petId }, "60 Tgas");
 export const voidStale = (marketId: string) => call("void_stale", { market_id: marketId }, "60 Tgas");
+export const finalize = (marketId: string) => call("finalize", { market_id: marketId }, "60 Tgas");
+export const clarify = (marketId: string, text: string) => call("clarify", { market_id: marketId, text }, "30 Tgas");
+export const notes = async (marketId: string) => (await view<Note[]>("notes", { market_id: marketId }).catch(() => null)) ?? [];
 
 /** The fingerprint a duel market seals at the bell and the arena records at settlement: the
     riddle alone, so it can be committed before the pets have answered. */

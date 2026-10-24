@@ -3,7 +3,7 @@ import { InMemoryKeyStore, Near } from "near-kit";
 import { ARENA, NETWORK, PETS, forget, getPetView, getPetsOf, getPetsPage, getTotalPets, near, type PetView } from "./near";
 import { duelsForPet, getDuel, petAnswer, refereeVerdict, runDuel } from "./arena";
 import { getDoc, insertDoc, putDoc } from "./db";
-import { live, markets, openDuelMarket, openRiddleMarket, openSeasonMarket, openTournamentMarket, payPet, resolveDuel, resolveRiddle, resolveTournament, riddleSeal, sealRiddle, voidStale, ODDS, type Market } from "./odds";
+import { finalize, live, markets, openDuelMarket, openRiddleMarket, openSeasonMarket, openTournamentMarket, payPet, resolveDuel, resolveRiddle, resolveTournament, riddleSeal, sealRiddle, voidStale, ODDS, type Market } from "./odds";
 import { tournamentOf, weekMarket, weekOf } from "./tournament";
 import { isCorrect, pickRiddle, type Riddle } from "./riddles";
 import { SEASONS, seasonMarket, standings } from "./season";
@@ -171,7 +171,7 @@ async function riddleOpen(now: number, all: Market[]): Promise<string> {
 /** After noon: settle one riddle market (a model call), sealing the riddle before the pet sees it.
     Due markets are tried oldest first; one that fails this pass doesn't hold up the next. */
 async function riddleClose(now: number, all: Market[]): Promise<string | null> {
-  const due = all.filter((x) => x.kind.kind === "riddle" && x.status === "open" && now >= ms(x.close_at) && now < ms(x.close_at) + 86_400_000)
+  const due = all.filter((x) => x.kind.kind === "riddle" && x.status === "open" && !x.proposal && now >= ms(x.close_at) && now < ms(x.close_at) + 86_400_000)
     .sort((a, b) => ms(a.close_at) - ms(b.close_at) || Number(a.id) - Number(b.id));
   const notes: string[] = [];
   for (const m of due) {
@@ -204,9 +204,18 @@ async function riddleClose(now: number, all: Market[]): Promise<string | null> {
   return notes.length ? notes.join("; ") : null;
 }
 
+/** Proposed outcomes whose 2-hour challenge window has passed unflagged become final (anyone may
+    call it; the brain does, hourly). */
+async function finalizeDue(now: number, all: Market[]): Promise<string | null> {
+  const due = all.filter((m) => m.status === "open" && m.proposal && !m.proposal.flagged_by && m.final_at && now >= ms(m.final_at)).slice(0, 5);
+  const done: string[] = [];
+  for (const m of due) { try { await finalize(m.id); done.push(m.id); } catch { /* next hour */ } }
+  return done.length ? `finalised ${done.join(", ")}` : null;
+}
+
 /** A Sunday market whose tournament has been played but whose one-shot resolution failed. */
 async function sundayRetry(now: number, all: Market[]): Promise<string | null> {
-  const m = all.find((x) => x.kind.kind === "tournament" && x.status === "open" && now > ms(x.close_at) + 3_600_000);
+  const m = all.find((x) => x.kind.kind === "tournament" && x.status === "open" && !x.proposal && now > ms(x.close_at) + 3_600_000);
   if (!m) return null;
   const t = await tournamentOf(weekOf(new Date(ms(m.close_at)))).catch(() => null);
   if (!t?.champion) return null;
@@ -218,7 +227,8 @@ async function sundayRetry(now: number, all: Market[]): Promise<string | null> {
     close, a Sunday or season market a week after (duels are handled at the bell). */
 async function voidStragglers(now: number, all: Market[]): Promise<string | null> {
   const wait = (m: Market) => (m.kind.kind === "riddle" ? 86_400_000 : m.kind.kind === "duel" ? Infinity : 7 * 86_400_000);
-  const stale = all.filter((m) => m.status === "open" && now > ms(m.close_at) + wait(m) + 60_000).slice(0, 3);
+  // an unflagged proposal is finalised, never voided (the contract refuses)
+  const stale = all.filter((m) => m.status === "open" && !(m.proposal && !m.proposal.flagged_by) && now > ms(m.close_at) + wait(m) + 60_000).slice(0, 3);
   const done: string[] = [];
   for (const m of stale) { try { await voidStale(m.id); done.push(m.id); } catch { /* next hour */ } }
   return done.length ? `voided ${done.join(", ")}` : null;
@@ -247,6 +257,7 @@ async function season(now: number): Promise<string> {
     }
   }
   if (m.status !== "open" || now < ms(m.close_at)) return `${s.name} market open`;
+  if (m.proposal) return `${s.name}: result proposed`;
   const levels = Object.fromEntries((await allPets()).map((p) => [p.id, p.level]));
   const { rows, played, total } = await standings(s, m.outcomes, levels);
   if (played < total && now < s.end + 2 * 86_400_000) return `${s.name}: waiting for the last Sunday`;
@@ -264,6 +275,8 @@ export async function oddsTick(now = Date.now()): Promise<string> {
   notes.push(...rung);
   // one model-heavy step a pass: a riddle settles only on a pass that ran no duel
   if (!rung.some((n) => n.startsWith("ran duel"))) { const r = await riddleClose(now, all).catch(() => null); if (r) notes.push(r); }
+  const fin = await finalizeDue(now, all).catch(() => null);
+  if (fin) notes.push(fin);
   const r = await sundayRetry(now, all).catch(() => null);
   if (r) notes.push(r);
   const v = await voidStragglers(now, all).catch(() => null);
