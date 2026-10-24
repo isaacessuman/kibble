@@ -240,3 +240,65 @@ This section is a study of Polymarket (docs, CTF/neg-risk/UMA adapter code, help
 - **UMA votes, Augur forks, Reality.eth bond escalation.** They take days, need a token or an outside arbitrator, and the UMA vote was attacked in March 2025. A house market's honest equivalent is the propose-then-finalise window above.
 - **Position caps.** Isaac's decision is no limits. The house's risk is bounded by b·ln n per market instead.
 - **LS-LMSR (depth that grows with volume).** A later option if fixed b proves too shallow for busy markets.
+
+## 11. What the leading trading platforms do, and what Kibble Trade adopts (24 Oct)
+
+Two research passes on primary sources:
+- **Centralised exchanges:** Binance Spot (API docs: filters, klines, 24h ticker, the 2026 Price Range Execution Rule), Coinbase Advanced, Kraken Pro and Robinhood (crypto and event contracts).
+- **On-chain trading:** Uniswap's open-source interface (slippage, price-impact thresholds, error copy, quote polling), Hyperliquid (positions, P&L definitions, data streams), Jupiter, Rhea on NEAR (slippage UI, wallet redirects, its April 2026 slippage-check exploit), and TradingView Lightweight Charts v5.
+
+Our Trade page is one always-quoting LMSR per season with about 12 outcome shares, low volume and wallet-signed trades. So what transfers is market data, the order ticket, safety, charts and portfolio. Order books do not transfer.
+
+### Already in place
+- Binance's layout: ticker, ladder in place of the book, chart, two-sided order form, pairs list, trade tape and holdings.
+- Spend NEAR / sell shares fields, which are Binance's `quoteOrderQty` and `quantity`.
+- Min-shares and min-NEAR guards, which are Robinhood's collar and Uniswap's `amountOutMinimum`. They are single-step, so the Rhea multi-hop bug can't happen here.
+- A p(1−p) fee shape. Robinhood's event contracts use the same.
+- Prices read as probabilities, and a share pays 1 NEAR, as on Robinhood.
+
+### Adopt: app only
+1. **A real chart (TradingView Lightweight Charts v5.2.1, Apache-2.0, about 62 KB gzipped, as Uniswap uses).**
+   - Candles with a volume histogram in the bottom 30%.
+   - A crosshair legend showing O/H/L/C/Vol.
+   - The price scale pinned to 0–1 at three decimals, and a last-price line.
+   - **Season event markers on the bars** ("Won Sunday", "lost in round 2").
+   - With few trades, a step line of the last price with a marker on each trade, because one-trade candles look broken. Candles appear once a timeframe has enough trades.
+   - The live candle marked open, as Kraken's "not committed" candle is.
+   - TradingView attribution, which the licence requires.
+2. **Uniswap's quote block in the order form.**
+   - Rows: You pay, You receive (est.), *Receive at least*, Avg price, Price after, *Price impact*, Fee, *Max slippage*, Pays if it tops the season.
+   - Uniswap's tooltip text for "Receive at least".
+3. **Slippage settings.** Auto (about 0.5–1%) plus 0.5%, 1% and 3% presets, remembered on the device, with a warning above Auto. Rhea defaults to 0.5%; we hard-code 3% today.
+4. **Price-impact safety.**
+   - A "Large price difference" warning from 5%.
+   - At 10% or more, a "Trade anyway" confirm step (Uniswap thresholds; Kraken's fat-finger confirm starts at 3%).
+5. **Uniswap's transaction states and plain-language errors.**
+   - The sequence Review → Confirm in your wallet → Pending → a toast with an explorer link.
+   - A wallet rejection is neutral ("Transaction rejected"), not an error.
+   - "Price moved; nothing was traded, your NEAR stayed with you" when the guard trips, with a fresh quote.
+   - A recent-activity list.
+6. **Quote freshness.** Re-quote locally from the contract's q values every 1–2 seconds at a slightly random interval, and show "Quote updated" when the minimum received changes during review.
+7. **Binance ticker fields.** Last price, 24h change and %, 24h high and low, 24h volume in shares and NEAR, and trade count, labelled "24h rolling". Season change stays alongside.
+8. **Hyperliquid/Binance positions.**
+   - Shares, average entry (fees included, as Coinbase does), current price, value, unrealised P&L and %, realised P&L, "pays if it wins".
+   - One-click "Sell all" with a partial slider.
+9. **Ladder clarity.** Label it "Market-maker quote after buying/selling N NEAR" and add Binance's Amount/Cumulative toggle.
+10. **Professional touches.**
+    - A colour-blind palette toggle (Binance's blue/orange).
+    - Tabular digits throughout.
+    - Cmd/Ctrl+Enter to submit (Kraken).
+    - A favourites star on pairs.
+    - A NEAR Intents status stepper using the 1Click states.
+11. **Price alerts over Telegram** (Binance's alerts): "tell me when Judge crosses 50%". This reuses the hunger-ping bot and the hourly check.
+
+### Adopt: contract (one small upgrade)
+1. **Your fills on chain.** A per-account trade log (time, outcome, side, shares, NEAR, fee) with a `fills_of(account)` view. It feeds the trade history, realised P&L and a CSV export, as Binance's Trade History does. Today the trade log records no trader.
+2. **Buy an exact number of shares** (`buy_shares(market, outcome, shares, max_cost)`, refunding the change). This is Binance's `quantity` order alongside our spend-NEAR order.
+
+### Not adopted, and why
+- **Limit, stop, OCO, post-only, TWAP, TP/SL orders and self-trade prevention.** Nothing rests on a book; the market maker always quotes. A "sell above X" would need a keeper.
+- **Maker/taker tiers and VIP fees.** Every trade is against the house.
+- **Mark or oracle price, funding, leverage.** There are no derivatives; the LMSR price is the only price.
+- **Depth WebSockets, 1-second or 1-minute candles, order-book grouping.** Volume is too thin; 1H, 4H and 1D are right.
+- **Position caps.** Isaac decided on no limits; the house's risk is bounded by b·ln n.
+- **A Lite/Pro split.** The standings table is already the simple view.
