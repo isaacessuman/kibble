@@ -37,6 +37,9 @@ export async function pocketAddress(petId: string): Promise<Hex> {
   return getAddress(`0x${h.slice(-40)}`);
 }
 
+/** How many transactions the pocket has landed on Base: every signature below it is spent. */
+export const baseNonce = (address: Hex) => client().getTransactionCount({ address, blockTag: "latest" });
+
 export type PocketState = { address: Hex; usdc: string; eth: string; path: string; explorer: string };
 
 export async function pocketState(petId: string): Promise<PocketState> {
