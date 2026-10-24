@@ -44,7 +44,8 @@ export type Pet = { id: string; name: string; species: string; palette: string; 
 
 export async function getPet(id: string): Promise<Pet> {
   const { pets } = await api<{ pets: Pet[] }>(`/api/pet/find?q=${encodeURIComponent(id)}`);
-  const p = pets.find((x) => x.id === id) ?? pets[0];
+  // a number must match that exact pet; only a name search may fall back to the closest match
+  const p = pets.find((x) => x.id === id) ?? (/^\d+$/.test(id) ? undefined : pets[0]);
   if (!p) throw new Error(`No pet #${id}`);
   return p;
 }

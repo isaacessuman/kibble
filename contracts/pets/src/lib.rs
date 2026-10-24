@@ -723,6 +723,9 @@ impl Contract {
         let pet = self.pets.get(&pet_id).expect("No such pet");
         require!(pet.is_abandoned(now), "This pet is not in the shelter");
         require!(pet.locked == 0, "Pet is in a duel or job");
+        // savings belong to whoever saved them: a pet with anything in its jar never goes to the shelter
+        let jar = self.savings.get(&pet_id).cloned().unwrap_or_default();
+        require!(jar.principal == 0 && jar.withdrawing == 0, "This pet still has savings; it is not in the shelter");
         let old_owner = self.owner_of(&pet_id);
         let new_owner = env::predecessor_account_id();
         require!(old_owner != new_owner, "You already own this pet");
@@ -743,10 +746,13 @@ impl Contract {
         self.internal_feed(&pet_id, food, &new_owner, "shelter")
     }
 
-    /// A guest links a wallet: the pet moves from the game account to `to`. No deposit, so the
-    /// guest's restricted key can call it; nothing else about the pet changes.
+    /// A guest links a wallet: the pet moves from the game account to `to`; nothing else about the
+    /// pet changes. A guest account's restricted key can call it with no deposit; anyone else must
+    /// attach 1 yoctoNEAR, so a site's function-call key can never move a wallet owner's pet.
+    #[payable]
     pub fn link_owner(&mut self, pet_id: TokenId, to: AccountId) {
         let from = env::predecessor_account_id();
+        require!(is_guest(&from) || env::attached_deposit() == ONE_YOCTO, "Attach exactly 1 yoctoNEAR");
         require!(self.owner_of(&pet_id) == from, "Only the owner can link a pet");
         require!(from != to, "Already owned by that account");
         let pet = self.pets.get(&pet_id).expect("No such pet");
@@ -770,10 +776,13 @@ impl Contract {
             .collect()
     }
 
-    /// Owner only: burn the NFT and send the pet's whole balance back to the owner.
+    /// Owner only: burn the NFT and send the pet's whole balance back to the owner. Needs 1 yoctoNEAR
+    /// (a full-access signature) except from a guest account, whose money stays on that account.
+    #[payable]
     pub fn retire(&mut self, pet_id: TokenId) -> Promise {
         let owner = self.owner_of(&pet_id);
         require!(env::predecessor_account_id() == owner, "Only the owner can retire a pet");
+        require!(is_guest(&owner) || env::attached_deposit() == ONE_YOCTO, "Attach exactly 1 yoctoNEAR");
         let pet = self.pets.remove(&pet_id).expect("No such pet");
         require!(pet.locked == 0, "Pet is in a duel or job");
         let jar = self.savings.get(&pet_id).cloned().unwrap_or_default();
@@ -1347,8 +1356,9 @@ impl Contract {
         let mut short = paid_yield + queued - amount;
         let mut payouts: Vec<(TokenId, U128, U128, U128)> = vec![];
         let mut cash: Vec<(TokenId, AccountId, U128)> = vec![];
+        let by_pet: std::collections::HashMap<&TokenId, u128> = shares.iter().map(|(i, a)| (i, *a)).collect();
         for (id, j) in &jars {
-            let y = shares.iter().find(|(i, _)| i == id).map(|(_, a)| *a).unwrap_or(0);
+            let y = by_pet.get(id).copied().unwrap_or(0);
             let mut w = j.withdrawing;
             let cut = short.min(w);
             w -= cut;
@@ -1564,6 +1574,8 @@ impl Contract {
         require!(env::attached_deposit() == ONE_YOCTO, "Attach exactly 1 yoctoNEAR");
         self.assert_savings_idle();
         require!(amount.0 >= savings::MIN_SAVE, "Save at least 0.1 NEAR");
+        // every jar is paid in one callback, so their number is bounded to keep it inside its gas
+        require!(self.savings.contains_key(&pet_id) || self.savings.len() < savings::MAX_JARS, "The savings pool is full for now; try again after the next payout");
         let pet = self.pets.get_mut(&pet_id).expect("No such pet");
         require!(pet.balance > amount.0 + MIN_FEED, "Leave a little in the bowl, or the pet falls asleep");
         pet.balance -= amount.0;
@@ -1592,6 +1604,8 @@ impl Contract {
         require!(amount.0 > 0 && amount.0 <= jar.principal, "Not that much in the savings jar");
         let to_wallet = to_wallet.unwrap_or(false);
         if to_wallet {
+            // a listed pet is sold with its savings: cashing them out from under a buyer is refused
+            require!(!self.is_listed(&pet_id), "Unlist the pet before cashing its savings out to your wallet");
             require!(jar.cash_to.as_ref().map(|a| a == &owner).unwrap_or(true), "A cash-out to the previous owner is still on its way; try again when it has arrived");
             jar.cash_out += amount.0;
             jar.cash_to = Some(owner.clone());
@@ -1645,7 +1659,7 @@ impl Contract {
                 PromiseOrValue::Promise(
                     Promise::new(pool)
                         .function_call("withdraw".to_string(), args, NearToken::from_yoctonear(0), savings::GAS_POOL)
-                        .then(Self::ext(me).with_static_gas(Gas::from_tgas(40)).on_savings_withdrawn()),
+                        .then(Self::ext(me).with_static_gas(Gas::from_tgas(120)).on_savings_withdrawn()),
                 )
             }
             Some(_) => PromiseOrValue::Value("waiting for the pool".to_string()),
@@ -1975,3 +1989,11 @@ impl NonFungibleTokenMetadataProvider for Contract {
 
 #[cfg(all(test, not(target_arch = "wasm32")))]
 mod tests;
+
+/// Guest accounts are made by the house as `<nick>.guests.<root>` or `<nick>.players.<root>`
+/// (guests.kibble.near on mainnet) and hold only restricted keys, which cannot attach a deposit.
+fn is_guest(a: &AccountId) -> bool {
+    let me = env::current_account_id();
+    let root = me.as_str().split_once('.').map(|(_, r)| r).unwrap_or(me.as_str());
+    [".guests.", ".players."].iter().any(|p| a.as_str().ends_with(&format!("{}{}", p, root)))
+}

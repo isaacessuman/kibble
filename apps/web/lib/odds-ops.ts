@@ -67,9 +67,10 @@ async function featured(now: number): Promise<string> {
   await new Promise((r) => setTimeout(r, 2500));
   const duel = (await duelsForPet(petB.id).catch(() => [])).filter((d) => d.pet_a === petA.id && d.status === "open").sort((x, y) => y.id - x.id)[0];
   if (!duel) return "featured: the duel did not appear";
-  await fs.call(ARENA, "accept_duel", { duel_id: duel.id }, { gas: "60 Tgas" });
-  await new Promise((r) => setTimeout(r, 2500));
+  // the market opens before the duel is accepted, so there is never an accepted featured duel
+  // without one (an accepted duel with no market could be run or peeked early)
   await openDuelMarket(duel.id, petA.id, petB.id, bell, [PLAYERS, FEATURED_OWNER]);
+  await fs.call(ARENA, "accept_duel", { duel_id: duel.id }, { gas: "60 Tgas" });
   await putDoc(mark, "misc", { at: now, a: petA.id, b: petB.id, duel: duel.id, bell });
   return `featured: ${petA.name} vs ${petB.name}, duel #${duel.id}, bell ${new Date(bell).toISOString().slice(11, 16)} UTC`;
 }
@@ -86,9 +87,18 @@ async function bells(now: number, all: Market[]): Promise<string[]> {
     try {
       if (duel?.status === "accepted") {
         if (ran) continue;
-        await runDuel(m.kind.duel_id);
         ran = true;
-        notes.push(`ran duel #${m.kind.duel_id}`);
+        try {
+          await runDuel(m.kind.duel_id);
+          notes.push(`ran duel #${m.kind.duel_id}`);
+        } catch (e) {
+          // a duel that cannot run (a retired pet, a model outage) must not hold the market forever:
+          // a day after the bell the contract voids it and refunds
+          if (now > ms(m.close_at) + 86_400_000) {
+            await resolveDuel(m.id);
+            notes.push(`market ${m.id}: duel would not run, voided`);
+          } else throw e;
+        }
       } else if (duel === null && now > ms(m.close_at) + 86_400_000) {
         await voidStale(m.id);
         notes.push(`voided market ${m.id}: its duel is gone`);
@@ -193,8 +203,15 @@ async function riddleClose(now: number, all: Market[]): Promise<string | null> {
         if (!pet) throw new Error("no such pet");
         const answer = await petAnswer(pet, rec.riddle.text);
         const verdict = await refereeVerdict(rec.riddle, answer, "(no reply)").catch(() => ({ winner: "draw" as const, reason: "" }));
-        rec = { ...rec, answer, cracked: isCorrect(answer, rec.riddle) || verdict.winner === "a", reason: verdict.reason?.slice(0, 200) };
-        await putDoc(key, "misc", rec);
+        const mine = { ...rec, answer, cracked: isCorrect(answer, rec.riddle) || verdict.winner === "a", reason: verdict.reason?.slice(0, 200) };
+        // one verdict per market: if another run got there first, its answer is the one shown and proposed
+        if (await insertDoc(`${key}-verdict`, "misc", { at: now }).catch(() => false)) {
+          await putDoc(key, "misc", mine);
+          rec = mine;
+        } else {
+          rec = await getDoc<RiddleRecord>(key);
+          if (!rec || rec.cracked === undefined) throw new Error("another run is settling this riddle");
+        }
       }
       await resolveRiddle(m.id, Boolean(rec.cracked));
       return [...notes, `riddle market ${m.id}: ${rec.cracked ? "cracked" : "missed"}`].join("; ");

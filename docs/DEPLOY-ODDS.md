@@ -87,7 +87,7 @@ Expect `pool` at 7 NEAR, nothing reserved, no markets. Then:
 - 2% of every buy and sell: 1% to the odds treasury (`withdraw_treasury`, admin), 1% into the bowl of the pet the trade was about (`pay_pet`, anyone).
 - **Worst case for the house:** about 14 NEAR a week (two featured duels a day plus one Sunday market), and usually much less.
 - **Break-even:** roughly 1,000 NEAR of weekly volume.
-- **Winners and refunds:** winners claim 1 NEAR per share. Voids refund everyone in full, fees included.
+- **Winners and refunds:** winners claim 1 NEAR per share. Voids refund what was put in, fees included, less the 0.002 NEAR storage charge, paid from the traders' own money in that market (pro rata if someone sold at a profit first; see docs/AUDIT-2026-10-24.md).
 
 ## Status
 

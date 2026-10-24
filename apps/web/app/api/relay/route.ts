@@ -5,6 +5,7 @@ import { sha256 } from "@noble/hashes/sha2.js";
 import { base58 } from "@scure/base";
 import { ARENA, NETWORK, PETS } from "@/lib/near";
 import { callerIp, rateLimit } from "@/lib/ratelimit";
+import { insertDoc } from "@/lib/db";
 
 export const runtime = "nodejs";
 
@@ -44,16 +45,16 @@ type KeyBytes = { ed25519Key?: { data: number[] | Uint8Array } };
 type SigBytes = { ed25519Signature?: { data: number[] | Uint8Array } };
 type Permission = "FullAccess" | { FunctionCall: { receiver_id: string; method_names: string[] } };
 
-/** The access key as the chain holds it, or null when the sender does not have that key. */
-async function accessKey(accountId: string, publicKey: string): Promise<Permission | null> {
+/** The access key as the chain holds it (permission and nonce), or null when the sender does not have that key. */
+async function accessKey(accountId: string, publicKey: string): Promise<{ permission: Permission; nonce: bigint } | null> {
   const r = await fetch(RPC, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "query", params: { request_type: "view_access_key", finality: "final", account_id: accountId, public_key: publicKey } }),
     signal: AbortSignal.timeout(10_000),
   });
-  const j = (await r.json()) as { result?: { permission?: Permission }; error?: unknown };
-  return j.result?.permission ?? null;
+  const j = (await r.json()) as { result?: { permission?: Permission; nonce?: number | string }; error?: unknown };
+  return j.result?.permission ? { permission: j.result.permission, nonce: BigInt(j.result.nonce ?? 0) } : null;
 }
 
 export async function POST(req: Request) {
@@ -66,7 +67,7 @@ export async function POST(req: Request) {
     return NextResponse.json({ error: "That is not a signed delegate action" }, { status: 400 });
   }
   const delegate = signed.signedDelegate.delegateAction;
-  const d = delegate as unknown as { senderId: string; receiverId: string; actions: Array<Record<string, Call>>; publicKey: KeyBytes };
+  const d = delegate as unknown as { senderId: string; receiverId: string; actions: Array<Record<string, Call>>; publicKey: KeyBytes; nonce?: bigint | number | string };
   if (typeof d.senderId !== "string" || !GUEST_SUFFIXES.some((s) => d.senderId.endsWith(s))) return NextResponse.json({ error: "The relayer pays gas for guest accounts only" }, { status: 403 });
   if (typeof d.receiverId !== "string" || !Object.hasOwn(ALLOWED, d.receiverId)) return NextResponse.json({ error: "The relayer only forwards calls to the Kibble contracts" }, { status: 403 });
   const allowed = ALLOWED[d.receiverId];
@@ -99,8 +100,11 @@ export async function POST(req: Request) {
   }
   if (!valid) return NextResponse.json({ error: "That delegate action is not signed by the sender's key" }, { status: 403 });
   const publicKey = `ed25519:${base58.encode(pubBytes)}`;
-  const permission = await accessKey(d.senderId, publicKey).catch(() => null);
-  if (!permission) return NextResponse.json({ error: "The sender does not hold that key" }, { status: 403 });
+  const key = await accessKey(d.senderId, publicKey).catch(() => null);
+  if (!key) return NextResponse.json({ error: "The sender does not hold that key" }, { status: 403 });
+  const permission = key.permission;
+  // a used or stale nonce would fail on chain after the relayer paid the gas: refuse it here
+  if (BigInt(d.nonce ?? 0) <= key.nonce) return NextResponse.json({ error: "That signed call was already used. Try again." }, { status: 409 });
   if (permission === "FullAccess") return NextResponse.json({ error: "The relayer pays for restricted keys only" }, { status: 403 });
   const fc = permission.FunctionCall;
   if (fc.receiver_id !== d.receiverId || (fc.method_names.length > 0 && !fc.method_names.includes(call.methodName))) {
@@ -113,6 +117,9 @@ export async function POST(req: Request) {
   } catch (e) {
     return NextResponse.json({ error: e instanceof Error ? e.message : "Slow down" }, { status: 429 });
   }
+  // each signed payload is relayed once, even if two requests race past the nonce check
+  const once = Buffer.from(sha256(new TextEncoder().encode(body.payload))).toString("hex");
+  if (!(await insertDoc(`misc-relay-${once}`, "misc", { by: d.senderId, at: Date.now() }))) return NextResponse.json({ error: "That signed call was already sent" }, { status: 409 });
   try {
     const outcome = await signer().transaction(RELAYER).signedDelegateAction(signed).send();
     const status = (outcome as { status?: Record<string, unknown> }).status ?? {};

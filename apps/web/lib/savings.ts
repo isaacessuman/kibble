@@ -72,7 +72,7 @@ export async function tickSavings(): Promise<string> {
   const key = process.env.RELAYER_PRIVATE_KEY;
   if (!key) return "no relayer key";
   const signer = new Near({ network: NETWORK, keyStore: new InMemoryKeyStore({ [account]: key }), defaultSignerId: account });
-  await signer.call(PETS, "savings_tick", {}, { gas: "200 Tgas" });
+  await signer.call(PETS, "savings_tick", {}, { gas: "300 Tgas" });
   const after = await book().catch(() => null);
   if (after) await noteCount(after).catch(() => undefined);
   return "ticked";

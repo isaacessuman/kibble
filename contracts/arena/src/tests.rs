@@ -225,10 +225,10 @@ fn reject_allows_one_revision_then_refunds() {
     c.deliver(1, "v2".into());
     testing_env!(ctx(alice(), 0).build());
     assert!(c.reject(1).is_some(), "second rejection refunds the poster");
-    // the job stays until the transfer is confirmed, then it is cleared
-    assert_eq!(c.get_job(1).unwrap().status, JobStatus::Delivered);
+    // the job is marked refunding at once, then cleared once the transfer is confirmed
+    assert_eq!(c.get_job(1).unwrap().status, JobStatus::Refunded);
     testing_env!(ctx(arena_acct(), 0).build());
-    c.on_refunded(1, Ok(()));
+    c.on_refunded(1, JobStatus::Delivered, Ok(()));
     assert!(c.get_job(1).is_none());
 }
 
@@ -417,9 +417,9 @@ fn an_assigned_job_nobody_delivered_can_be_cancelled_after_three_days() {
     let _ = c.cancel_job(job.id);
     // a failed refund keeps the escrow and the job; a confirmed one clears it
     testing_env!(ctx(arena_acct(), 0).build());
-    c.on_refunded(job.id, Err(PromiseError::Failed));
+    c.on_refunded(job.id, JobStatus::Assigned, Err(PromiseError::Failed));
     assert_eq!(c.get_job(job.id).unwrap().status, JobStatus::Assigned);
-    c.on_refunded(job.id, Ok(()));
+    c.on_refunded(job.id, JobStatus::Assigned, Ok(()));
     assert!(c.get_job(job.id).is_none());
 }
 
@@ -562,4 +562,115 @@ fn overpaying_for_a_pet_is_refused_rather_than_stranded() {
     c.nft_on_approve("1".into(), alice(), 3, "{\"price\":\"1000000000000000000000000\"}".into());
     testing_env!(ctx(bob(), NEAR + 1).build());
     let _ = c.buy("1".into());
+}
+
+#[test]
+fn a_second_cancel_in_the_same_block_is_refused() {
+    let mut c = setup();
+    testing_env!(ctx(alice(), NEAR / 20).build());
+    let job = c.post_job("naming".into(), "h".into());
+    testing_env!(ctx(alice(), 0).build());
+    let _ = c.cancel_job(job.id);
+    assert_eq!(c.get_job(job.id).unwrap().status, JobStatus::Refunded);
+    assert_eq!(c.owed().0, NEAR / 20, "the bounty still counts as owed while the transfer is in flight");
+    let again = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        testing_env!(ctx(alice(), 0).build());
+        let _ = c.cancel_job(job.id);
+    }));
+    assert!(again.is_err(), "a refunding job cannot be refunded twice");
+    // a failed transfer puts it back to open, so the poster can try again
+    testing_env!(ctx(arena_acct(), 0).build());
+    c.on_refunded(job.id, JobStatus::Open, Err(PromiseError::Failed));
+    assert_eq!(c.get_job(job.id).unwrap().status, JobStatus::Open);
+}
+
+#[test]
+fn a_second_refunding_reject_is_refused() {
+    let mut c = setup();
+    let id = delivered_job(&mut c);
+    testing_env!(ctx(alice(), 0).build());
+    assert!(c.reject(id).is_none());
+    testing_env!(ctx(brain(), 0).build());
+    c.deliver(id, "v2".into());
+    testing_env!(ctx(alice(), 0).build());
+    assert!(c.reject(id).is_some());
+    let again = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        testing_env!(ctx(alice(), 0).build());
+        let _ = c.reject(id);
+    }));
+    assert!(again.is_err());
+}
+
+#[test]
+fn the_claim_week_counts_from_delivery_not_posting() {
+    let mut c = setup();
+    testing_env!(ctx(alice(), NEAR / 20).build());
+    let job = c.post_job("naming".into(), "h".into());
+    testing_env!(ctx(bob(), 0).build());
+    let _ = c.apply(job.id, "7".into());
+    testing_env!(ctx(arena_acct(), 0).build());
+    assert!(c.on_apply_checked(job.id, "7".into(), Ok(true)));
+    testing_env!(ctx(alice(), 0).build());
+    c.assign(job.id, "7".into());
+    // delivered on day 6: the poster still gets a full week
+    testing_env!(ctx(brain(), 0).block_timestamp(1_000 + 6 * DAY_NS).build());
+    c.deliver(job.id, "out".into());
+    let early = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        testing_env!(ctx(bob(), 0).block_timestamp(1_000 + 8 * DAY_NS).build());
+        let _ = c.claim_job(job.id);
+    }));
+    assert!(early.is_err(), "two days after delivery is too early");
+    testing_env!(ctx(bob(), 0).block_timestamp(1_000 + 13 * DAY_NS + 1).build());
+    let _ = c.claim_job(job.id);
+}
+
+#[test]
+fn the_stale_assignment_clock_counts_from_assignment() {
+    let mut c = setup();
+    testing_env!(ctx(alice(), NEAR / 20).build());
+    let job = c.post_job("naming".into(), "h".into());
+    testing_env!(ctx(bob(), 0).build());
+    let _ = c.apply(job.id, "7".into());
+    testing_env!(ctx(arena_acct(), 0).build());
+    assert!(c.on_apply_checked(job.id, "7".into(), Ok(true)));
+    // assigned on day 5: cancelling on day 6 would rob a worker who just started
+    testing_env!(ctx(alice(), 0).block_timestamp(1_000 + 5 * DAY_NS).build());
+    c.assign(job.id, "7".into());
+    let early = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        testing_env!(ctx(alice(), 0).block_timestamp(1_000 + 6 * DAY_NS).build());
+        let _ = c.cancel_job(job.id);
+    }));
+    assert!(early.is_err());
+    testing_env!(ctx(alice(), 0).block_timestamp(1_000 + 8 * DAY_NS).build());
+    let _ = c.cancel_job(job.id);
+}
+
+#[test]
+fn the_draw_clock_counts_from_acceptance() {
+    let mut c = setup();
+    testing_env!(ctx(alice(), 0).build());
+    let _ = c.create_duel("1".into(), "2".into(), U128(NEAR / 100));
+    testing_env!(ctx(arena_acct(), 0).build());
+    assert!(c.on_stake_locked(1, false, alice(), Ok(true)));
+    // accepted after 36 hours: a draw 2 days after creation is only 12 hours after acceptance
+    testing_env!(ctx(bob(), 0).block_timestamp(1_000 + 36 * 3_600_000_000_000).build());
+    let _ = c.accept_duel(1);
+    testing_env!(ctx(arena_acct(), 0).block_timestamp(1_000 + 36 * 3_600_000_000_000).build());
+    assert!(c.on_stake_locked(1, true, bob(), Ok(true)));
+    let early = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        testing_env!(ctx(alice(), 0).block_timestamp(1_000 + 2 * DAY_NS).build());
+        let _ = c.cancel_accepted(1);
+    }));
+    assert!(early.is_err());
+    testing_env!(ctx(alice(), 0).block_timestamp(1_000 + 3 * DAY_NS).build());
+    let _ = c.cancel_accepted(1);
+}
+
+#[test]
+#[should_panic(expected = "at least 0.01 NEAR")]
+fn a_bounty_below_the_floor_is_refused() {
+    let _c = setup();
+    let mut c = _c;
+    testing_env!(ctx(alice(), NEAR / 1000).build());
+    let _ = c.post_job("naming".into(), "h".into());
 }

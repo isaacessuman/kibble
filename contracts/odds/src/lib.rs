@@ -12,11 +12,14 @@
 //!   cross-contract call anyone can trigger. The brain seals the duel's riddle hash at the bell;
 //!   the arena must report the same hash, or the market is void.
 //! - A tournament market is resolved by the brain naming the champion, which must be in the field.
-//! - Anything not resolved in time can be voided by anyone, and voids refund in full.
+//! - Anything not resolved in time can be voided by anyone. A void refunds what you put in (less
+//!   the one-off storage charge) out of the money traders put into that market, pro rata if some
+//!   took profit out by selling; the house's own stake is never used, so wash trades gain nothing.
 //! - The accounts that write results (brain, admin) and the owners of a duel's pets cannot trade.
 //!
 //! Fees: 2% of every buy and sell, held in the market until it ends: 1% to the treasury, 1% to the
-//! pet the trade was about, paid into its bowl on pets.kibble.near. A void refunds fees too.
+//! pet the trade was about, paid into its bowl on pets.kibble.near. On a void, what is not refunded
+//! (fees included) goes back to the pool.
 
 use near_sdk::json_types::{U128, U64};
 use near_sdk::serde::Deserialize;
@@ -64,6 +67,34 @@ enum Key {
     Proposals,
     Notes,
     Fills,
+    /// one market id per kind key ("duel:7", "riddle:2026-10-24:5", "season:S1"), so creating a
+    /// market never scans them all
+    KindIndex,
+    /// per market: the sum of every position's void_basis, kept current on each trade
+    VoidBasis,
+    /// per voided market: (pot, basis) fixed at the void, for pro-rata refunds
+    VoidPot,
+}
+
+fn kind_key(k: &MarketKind) -> String {
+    match k {
+        MarketKind::Duel { duel_id } => format!("duel:{}", duel_id),
+        MarketKind::Tournament { week } => format!("tournament:{}", week),
+        MarketKind::Riddle { day, pet } => format!("riddle:{}:{}", day, pet),
+        MarketKind::Season { season } => format!("season:{}", season),
+    }
+}
+
+/// What a void owes a position: what it put in, less the storage charge and what it took out.
+fn void_basis(pos: &Position) -> u128 {
+    pos.paid_in.saturating_sub(POSITION_STORAGE).saturating_sub(pos.taken_out)
+}
+
+fn bump_basis(market_id: u64, before: u128, after: u128) {
+    let mut basis: LookupMap<u64, u128> = LookupMap::new(Key::VoidBasis);
+    let cur = basis.get(&market_id).copied().unwrap_or(0);
+    basis.insert(market_id, (cur + after).saturating_sub(before));
+    basis.flush();
 }
 
 /// One of your trades, kept on chain for your trade history (Binance's Trade History): what, when,
@@ -355,7 +386,7 @@ impl Contract {
     /// (the bell, ns). `barred` are the two owners and any account that must not trade it.
     pub fn create_duel_market(&mut self, duel_id: U64, pet_a: String, pet_b: String, close_at: U64, b: U128, barred: Vec<AccountId>) -> U64 {
         self.assert_brain();
-        require!(!self.markets.values().any(|m| m.kind == MarketKind::Duel { duel_id: duel_id.0 } && m.status == Status::Open), "This duel already has an open market");
+        require!(!self.kind_taken(&MarketKind::Duel { duel_id: duel_id.0 }, true), "This duel already has an open market");
         let q = format!("Who wins duel #{}: {} or {}?", duel_id.0, pet_a, pet_b);
         self.open_market(MarketKind::Duel { duel_id: duel_id.0 }, q, vec![pet_a, pet_b], close_at.0, b.0, barred)
     }
@@ -375,7 +406,7 @@ impl Contract {
         require!(day.len() <= 16, "day too long");
         require!(!pet.is_empty() && pet.len() <= 20 && pet.bytes().all(|c| c.is_ascii_digit()), "Bad pet id");
         let kind = MarketKind::Riddle { day: day.clone(), pet: pet.clone() };
-        require!(!self.markets.values().any(|m| m.kind == kind), "This pet already has a market for that day");
+        require!(!self.kind_taken(&kind, false), "This pet already has a market for that day");
         let q = format!("Will pet {} crack the riddle of {}?", pet, day);
         self.open_market(kind, q, vec!["yes".into(), "no".into()], close_at.0, b.0, barred)
     }
@@ -385,7 +416,7 @@ impl Contract {
         self.assert_brain();
         require!(season.len() <= 16, "season too long");
         let kind = MarketKind::Season { season: season.clone() };
-        require!(!self.markets.values().any(|m| m.kind == kind), "That season already has a market");
+        require!(!self.kind_taken(&kind, false), "That season already has a market");
         let q = format!("Which pet tops {}?", season);
         self.open_market(kind, q, pets, close_at.0, b.0, vec![])
     }
@@ -404,11 +435,15 @@ impl Contract {
         require!(reserve <= self.pool, "The pool cannot fund this market; fund() first");
         self.pool -= reserve;
         self.reserved += reserve;
+        // keep room for the brain and admin, who must always be barred
+        barred.truncate(6);
         barred.push(self.config.brain.clone());
         barred.push(self.config.admin.clone());
-        barred.truncate(8);
         let id = self.next_id;
         self.next_id += 1;
+        let mut index: LookupMap<String, u64> = LookupMap::new(Key::KindIndex);
+        index.insert(kind_key(&kind), id);
+        index.flush();
         let n = outcomes.len();
         self.markets.insert(id, Market {
             kind, question, outcomes, b: b / MICRO, q: vec![0; n], close_at, created_at: env::block_timestamp(), status: Status::Open, winner: None,
@@ -453,8 +488,10 @@ impl Contract {
         m.fee_pets[i] += fp;
         m.volume += gross;
         m.trades += 1;
+        let before = void_basis(&pos);
         pos.shares[i] -= sh as u128;
         pos.taken_out += net;
+        bump_basis(market_id.0, before, void_basis(&pos));
         self.record_fill(&who, Fill { at: U64(now), market_id, outcome, buy: false, shares: U128(sh as u128 * MICRO), near: U128(net), fee: U128(fee) });
         self.log_trade(market_id.0, &m, i, false, sh as u128 * MICRO, gross);
         self.markets.insert(market_id.0, m);
@@ -569,8 +606,10 @@ impl Contract {
         m.volume += paid;
         m.trades += 1;
         let mut pos = self.positions.get(&key).cloned().unwrap_or_else(|| Position { shares: vec![0; m.outcomes.len()], ..Default::default() });
+        let before = if fresh { 0 } else { void_basis(&pos) };
         pos.shares[i] += sh as u128;
         pos.paid_in += paid;
+        bump_basis(market_id, before, void_basis(&pos));
         self.log_trade(market_id, &m, i, true, sh as u128 * MICRO, paid);
         self.record_fill(&who, Fill { at: U64(env::block_timestamp()), market_id: U64(market_id), outcome: i as u8, buy: true, shares: U128(sh as u128 * MICRO), near: U128(paid), fee: U128(fee) });
         if fresh {
@@ -852,8 +891,19 @@ impl Contract {
                 m.winner = Some(w);
             }
             None => {
-                // refunds are worked out per position at claim time; hold everything for them
-                m.owed = held;
+                // refunds come only from what traders put in (the market maker's cash and the fees,
+                // plus a rounding allowance); the house's stake goes back to the pool. If sellers took
+                // profit out, everyone left is refunded pro rata, so a wash trade only moves money
+                // between its own accounts.
+                let basis: LookupMap<u64, u128> = LookupMap::new(Key::VoidBasis);
+                let total = basis.get(&id).copied().unwrap_or(0);
+                let dust = m.reserve.min((m.trades as u128 + 1) * MICRO);
+                let pot = (m.cash + m.fee_treasury + m.fee_pets.iter().sum::<u128>() + dust).min(held);
+                m.owed = pot;
+                self.pool += held - pot;
+                let mut pots: LookupMap<u64, (u128, u128)> = LookupMap::new(Key::VoidPot);
+                pots.insert(id, (pot, total));
+                pots.flush();
                 m.status = Status::Void;
             }
         }
@@ -868,7 +918,7 @@ impl Contract {
         let key = (market_id.0, who.clone());
         let mut pos = self.positions.get(&key).cloned().expect("Nothing to claim here");
         require!(!pos.claimed, "Already claimed");
-        let pay = self.claimable(&m, &pos);
+        let pay = self.claimable(market_id.0, &m, &pos);
         require!(pay > 0, "Nothing to claim");
         let pay = pay.min(m.owed);
         m.owed -= pay;
@@ -878,13 +928,22 @@ impl Contract {
         Promise::new(who).transfer(NearToken::from_yoctonear(pay))
     }
 
-    fn claimable(&self, m: &Market, pos: &Position) -> u128 {
+    fn claimable(&self, id: u64, m: &Market, pos: &Position) -> u128 {
         if pos.claimed {
             return 0;
         }
         match m.status {
             Status::Resolved => pos.shares[m.winner.unwrap() as usize] * MICRO,
-            Status::Void => pos.paid_in.saturating_sub(pos.taken_out),
+            Status::Void => {
+                let net = void_basis(pos);
+                let pots: LookupMap<u64, (u128, u128)> = LookupMap::new(Key::VoidPot);
+                match pots.get(&id) {
+                    Some(&(pot, total)) if total > pot => (net / MICRO) * (pot / MICRO) / (total / MICRO).max(1) * MICRO,
+                    Some(_) => net,
+                    // voided before pro-rata refunds existed
+                    None => pos.paid_in.saturating_sub(pos.taken_out),
+                }
+            }
             Status::Open => 0,
         }
     }
@@ -895,7 +954,48 @@ impl Contract {
         require!(amount >= 1_000_000_000_000_000_000_000, "Less than 0.001 NEAR owed to this pet");
         self.pet_fees.remove(&pet_id);
         self.pet_fees_total -= amount;
-        Promise::new(self.config.pets.clone()).function_call("feed".to_string(), serde_json::json!({ "pet_id": pet_id }).to_string().into_bytes(), NearToken::from_yoctonear(amount), GAS_FEED)
+        Promise::new(self.config.pets.clone())
+            .function_call("feed".to_string(), serde_json::json!({ "pet_id": pet_id }).to_string().into_bytes(), NearToken::from_yoctonear(amount), GAS_FEED)
+            .then(Self::ext(env::current_account_id()).with_static_gas(Gas::from_tgas(5)).on_pet_paid(pet_id, U128(amount)))
+    }
+
+    /// A failed feed sends the NEAR back here: put it back on the pet's tab so it is paid later.
+    #[private]
+    pub fn on_pet_paid(&mut self, pet_id: String, amount: U128, #[callback_result] r: Result<(), PromiseError>) {
+        if r.is_err() {
+            let cur = self.pet_fees.get(&pet_id).copied().unwrap_or(0);
+            self.pet_fees.insert(pet_id, cur + amount.0);
+            self.pet_fees_total += amount.0;
+            log!("feeding the pet failed; its fees stay owed");
+        }
+    }
+
+    /// Admin: unwrap wNEAR left here by a failed near_withdraw, so it is NEAR in the books again.
+    /// The NEAR lands in the account; the admin then adds it to the pool with fund() as usual.
+    pub fn unwrap_wnear(&mut self, amount: U128) -> Promise {
+        self.assert_admin();
+        Promise::new(self.config.wrap_token.clone()).function_call("near_withdraw".to_string(), serde_json::json!({ "amount": amount }).to_string().into_bytes(), NearToken::from_yoctonear(1), GAS_UNWRAP)
+    }
+
+    fn kind_taken(&self, kind: &MarketKind, open_only: bool) -> bool {
+        let index: LookupMap<String, u64> = LookupMap::new(Key::KindIndex);
+        let check = |m: &Market| m.kind == *kind && (!open_only || m.status == Status::Open);
+        if let Some(id) = index.get(&kind_key(kind)) {
+            if self.markets.get(id).is_some_and(check) {
+                return true;
+            }
+        }
+        // markets opened before the index existed: only the newest few can still matter
+        let mut id = self.next_id;
+        let mut seen = 0;
+        while id > 1 && seen < 32 {
+            id -= 1;
+            seen += 1;
+            if self.markets.get(&id).is_some_and(check) {
+                return true;
+            }
+        }
+        false
     }
 
     // Claims never expire (Polymarket has no redeem deadline): what a market owes stays owed.
@@ -1052,7 +1152,7 @@ impl Contract {
             paid_in: U128(p.paid_in),
             taken_out: U128(p.taken_out),
             claimed: p.claimed,
-            claimable: U128(self.claimable(m, p)),
+            claimable: U128(self.claimable(id, m, p)),
             value_now: U128(value_now),
         }
     }

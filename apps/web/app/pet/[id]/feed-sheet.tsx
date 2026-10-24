@@ -2,6 +2,7 @@
 
 import { useEffect, useState, useRef } from "react";
 import { rememberPaid } from "@/lib/chat-auth";
+import { newClaim } from "@/lib/claim-code";
 import { useWallet, describeTxError } from "@/lib/wallet";
 import QRCode from "qrcode";
 import { Badge, Button, Strip } from "@/components/kibble";
@@ -109,6 +110,7 @@ function ChainTab({ petId, petName, onFed }: { petId: string; petName: string; o
   const [usd, setUsd] = useState(2);
   const [refundTo, setRefundTo] = useState("");
   const [quote, setQuote] = useState<Quote | null>(null);
+  const secretRef = useRef<string>("");
   const [qr, setQr] = useState<string | null>(null);
   const [status, setStatus] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -123,7 +125,7 @@ function ChainTab({ petId, petName, onFed }: { petId: string; petName: string; o
     QRCode.toDataURL(quote.depositAddress, { margin: 1, width: 192 }).then(setQr).catch(() => setQr(null));
     const t = setInterval(async () => {
       try {
-        const r = await fetch(`/api/feed/status?depositAddress=${encodeURIComponent(quote.depositAddress)}&pet=${encodeURIComponent(petId)}`);
+        const r = await fetch(`/api/feed/status?depositAddress=${encodeURIComponent(quote.depositAddress)}`, { headers: { "x-claim": secretRef.current } });
         const d = await r.json();
         setStatus(d.status ?? null);
         if (d.status === "SUCCESS") {
@@ -144,7 +146,9 @@ function ChainTab({ petId, petName, onFed }: { petId: string; petName: string; o
     try {
       const units = tok.price ? usd / tok.price : usd;
       const amount = BigInt(Math.round(units * 10 ** Math.min(tok.decimals, 9))) * 10n ** BigInt(Math.max(0, tok.decimals - 9));
-      const r = await fetch("/api/feed/quote", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ petId, originAsset: tok.assetId, amount: amount.toString(), refundTo, dry: false }) });
+      const claim = await newClaim();
+      secretRef.current = claim.secret;
+      const r = await fetch("/api/feed/quote", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ petId, originAsset: tok.assetId, amount: amount.toString(), refundTo, claim: claim.code, dry: false }) });
       const d = await r.json();
       if (!r.ok) throw new Error(d.error ?? "Quote failed");
       setQuote(d);

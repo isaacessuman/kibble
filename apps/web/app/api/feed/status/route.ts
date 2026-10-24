@@ -3,7 +3,8 @@ import { validPetId } from "@/lib/ratelimit";
 import { status } from "@/lib/intents";
 import { getPetView } from "@/lib/near";
 import { addEvent } from "@/lib/store";
-import { getDoc, putDoc } from "@/lib/db";
+import { getDoc, insertDoc, putDoc } from "@/lib/db";
+import { claimMatches } from "@/lib/claim-code";
 import { issueToken, PAID_MESSAGE_YOCTO } from "@/lib/auth";
 
 export const runtime = "nodejs";
@@ -20,10 +21,10 @@ export async function GET(req: Request) {
   const url = new URL(req.url);
   const depositAddress = url.searchParams.get("depositAddress") ?? "";
   if (!depositAddress) return NextResponse.json({ error: "depositAddress is required" }, { status: 400 });
-  // the pet this deposit feeds was fixed when the quote was issued; the query string is only a hint for older quotes
-  const bound = (await getDoc<{ petId: string }>(`intents-quote-${depositAddress}`).catch(() => null))?.petId;
-  const hinted = url.searchParams.get("pet") ?? "";
-  const petId = bound ?? (validPetId(hinted) ? hinted : "");
+  // only deposits for quotes this site issued count, and the pet was fixed when the quote was made:
+  // anyone can read a deposit address off the chain, so nothing here trusts the query string
+  const quoted = await getDoc<{ petId: string; claim?: string }>(`intents-quote-${depositAddress}`).catch(() => null);
+  const petId = quoted?.petId && validPetId(quoted.petId) ? quoted.petId : "";
   try {
     const s = await status(depositAddress);
     if (s.status === "SUCCESS" && petId) {
@@ -34,13 +35,13 @@ export async function GET(req: Request) {
         const out = Number(d.amountOutFormatted ?? 0).toFixed(3).replace(/\.?0+$/, "");
         await addEvent(petId, { kind: "fed", at: Date.now(), text: `Someone fed you ${d.amountInFormatted ?? "some"} ${chainWord(d)} through NEAR Intents: ${out} NEAR of kibble arrived in your bowl.`, ref: `intents-${depositAddress}` }, view);
       }
-      // the feeder may talk to the pet: one message per 0.001 NEAR that arrived, granted once per deposit
+      // the feeder may talk to the pet: one message per 0.001 NEAR that arrived, granted once per deposit,
+      // and only to the browser holding the secret behind the quote's claim code
       const key = `talk-intents-${depositAddress}`;
-      if (!(await getDoc(key))) {
-        const messages = Math.min(50, Number(BigInt(String(d.amountOut ?? "0")) / PAID_MESSAGE_YOCTO));
-        if (messages >= 1) {
+      const messages = Math.min(50, Number(BigInt(String(d.amountOut ?? "0")) / PAID_MESSAGE_YOCTO));
+      if (messages >= 1 && (await claimMatches({ claim: quoted?.claim }, req.headers.get("x-claim"))) && (await insertDoc(key, "talk", { petId, messages, at: Date.now() }))) {
+        {
           const sid = `i${depositAddress.slice(2, 16)}`;
-          await putDoc(key, "talk", { petId, messages, at: Date.now() });
           await putDoc(`talk-${sid}`, "talk", { remaining: messages });
           const token = issueToken({ petId, accountId: `intents:${depositAddress.slice(0, 10)}`, kind: "paid", sid, exp: Date.now() + 7 * 24 * 60 * 60 * 1000 });
           return NextResponse.json({ ...s, talk: { token, messages } });

@@ -276,8 +276,8 @@ fn draws_cancellations_wrong_riddles_and_late_duels_are_void_and_refund() {
         let out = c.settle_from_duel(U64(id), duel);
         assert!(out.starts_with("void"), "{}: {}", case, out);
         assert_eq!(c.get_market(U64(id)).unwrap().status, Status::Void, "{}", case);
-        assert_eq!(c.position(U64(id), alice()).unwrap().claimable.0, NEAR, "{}: refund in full, fees too", case);
-        assert_eq!(c.position(U64(id), bob()).unwrap().claimable.0, NEAR / 2, "{}", case);
+        assert_eq!(c.position(U64(id), alice()).unwrap().claimable.0, NEAR - POSITION_STORAGE, "{}: refund in full, fees too, less storage", case);
+        assert_eq!(c.position(U64(id), bob()).unwrap().claimable.0, NEAR / 2 - POSITION_STORAGE, "{}", case);
     }
 }
 
@@ -326,7 +326,7 @@ fn the_tournament_market_resolves_from_the_brain_and_voids_when_stale() {
     assert!(panics(&mut c, |c| { ctx(bob(), 0, T0 + 2 * HOUR); c.void_stale(U64(id2)); }), "not stale yet");
     ctx(bob(), 0, T0 + 200 * HOUR);
     c.void_stale(U64(id2));
-    assert_eq!(c.position(U64(id2), alice()).unwrap().claimable.0, NEAR);
+    assert_eq!(c.position(U64(id2), alice()).unwrap().claimable.0, NEAR - POSITION_STORAGE);
 }
 
 #[test]
@@ -410,7 +410,7 @@ fn a_riddle_nobody_settles_is_void_a_day_after_the_close() {
     assert!(panics(&mut c, |c| { ctx(bob(), 0, T0 + 10 * HOUR); c.void_stale(U64(id)); }), "not stale yet");
     ctx(bob(), 0, T0 + 26 * HOUR);
     c.void_stale(U64(id));
-    assert_eq!(c.position(U64(id), alice()).unwrap().claimable.0, NEAR);
+    assert_eq!(c.position(U64(id), alice()).unwrap().claimable.0, NEAR - POSITION_STORAGE);
 }
 
 #[test]
@@ -587,4 +587,53 @@ fn buying_exact_shares_costs_the_quote_and_respects_max_cost() {
     assert_eq!((f[0].buy, f[0].near.0, f[0].shares.0), (true, q.near.0, want));
     // the same fee rule as a spend-NEAR buy: rate x (1 - p) on what the market maker takes
     assert_eq!(f[0].fee.0, fee_on_net(q.near.0 - q.fee.0 - POSITION_STORAGE, 500_000));
+}
+
+#[test]
+fn a_wash_trade_into_a_void_cannot_drain_the_house() {
+    let mut c = setup();
+    let pool_before = c.book().pool.0;
+    let id = duel_market(&mut c, NEAR);
+    // alice buys cheap, bob (her other account) pushes the price up, alice sells into it
+    let a = buy(&mut c, alice(), id, 0, NEAR / 2, T0 + 1);
+    buy(&mut c, bob(), id, 0, 5 * NEAR, T0 + 2);
+    ctx(alice(), 0, T0 + 3);
+    let _ = c.sell(U64(id), 0, a.shares[0], U128(0));
+    let alice_out = c.position(U64(id), alice()).unwrap().taken_out.0;
+    assert!(alice_out > NEAR / 2, "alice took a profit");
+    // the duel never happens: void
+    ctx(accounts(0), 0, T0 + 30 * HOUR);
+    assert!(c.settle_from_duel(U64(id), Some(Some(serde_json::json!({ "pet_a": "3", "pet_b": "1", "status": "cancelled" })))).starts_with("void"));
+    let bob_back = c.position(U64(id), bob()).unwrap().claimable.0;
+    assert!(alice_out + bob_back <= NEAR / 2 + 5 * NEAR, "together they get back no more than they put in");
+    assert!(c.book().pool.0 + NEAR / 100_000 >= pool_before, "the house's stake came back whole, less a rounding allowance");
+    ctx(bob(), 0, T0 + 31 * HOUR);
+    let _ = c.claim(U64(id));
+    assert_eq!(c.position(U64(id), bob()).unwrap().claimable.0, 0);
+}
+
+#[test]
+fn the_brain_and_admin_stay_barred_whatever_list_is_passed() {
+    let mut c = setup();
+    ctx(brain(), 0, T0);
+    let many: Vec<AccountId> = (0..10).map(|i| format!("x{}.near", i).parse().unwrap()).collect();
+    let id = c.create_duel_market(U64(77), "3".into(), "1".into(), U64(T0 + 2 * HOUR), U128(NEAR / 4), many).0;
+    let barred = c.get_market(U64(id)).unwrap().barred;
+    assert!(barred.contains(&brain()) && barred.contains(&admin()));
+    assert!(panics(&mut c, |c| { buy(c, admin(), id, 0, NEAR, T0 + 1); }));
+}
+
+#[test]
+fn a_failed_pet_payment_stays_owed() {
+    let mut c = setup();
+    ctx(accounts(0), 0, T0);
+    c.on_pet_paid("3".into(), U128(NEAR / 100), Err(PromiseError::Failed));
+    assert_eq!(c.pet_fees_of("3".into()).0, NEAR / 100);
+}
+
+#[test]
+fn a_second_open_market_on_the_same_duel_is_refused() {
+    let mut c = setup();
+    duel_market(&mut c, NEAR / 4);
+    assert!(panics(&mut c, |c| { duel_market(c, NEAR / 4); }));
 }

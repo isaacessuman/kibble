@@ -6,9 +6,10 @@ import { getPetView } from "@/lib/near";
 
 export const runtime = "nodejs";
 
-/** POST { petId, originAsset, amount (smallest unit), refundTo, dry? } → a 1-Click quote with a deposit address. */
+/** POST { petId, originAsset, amount (smallest unit), refundTo, claim?, dry? } → a 1-Click quote with a deposit address.
+    `claim` is the SHA-256 of a secret the browser keeps; only that secret later unlocks the feeder's paid messages. */
 export async function POST(req: Request) {
-  let body: { petId?: string; originAsset?: string; amount?: string; refundTo?: string; dry?: boolean };
+  let body: { petId?: string; originAsset?: string; amount?: string; refundTo?: string; claim?: string; dry?: boolean };
   try {
     body = await req.json();
   } catch {
@@ -29,7 +30,8 @@ export async function POST(req: Request) {
   }
   try {
     const q = await quote({ petId, originAsset, amount, refundTo, dry: Boolean(body.dry) });
-    if (q.depositAddress) await putDoc(`intents-quote-${q.depositAddress}`, "misc", { petId, at: Date.now() }).catch(() => undefined);
+    const claim = typeof body.claim === "string" && /^[0-9a-f]{64}$/.test(body.claim) ? body.claim : undefined;
+    if (q.depositAddress) await putDoc(`intents-quote-${q.depositAddress}`, "misc", { petId, claim, at: Date.now() }).catch(() => undefined);
     return NextResponse.json(q);
   } catch (e) {
     return NextResponse.json({ error: e instanceof Error ? e.message : "Quote failed" }, { status: 502 });

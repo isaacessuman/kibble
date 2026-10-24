@@ -23,8 +23,16 @@ export function LinkWallet({ petId, petName }: { petId: string; petName: string 
     const g = guestNear(PETS);
     if (!g || !ok) return;
     setBusy(true);
-    setMsg({ tone: "chain", text: `Moving ${petName} to ${target} on NEAR…` });
     try {
+      // a typed account must exist: a typo would hand the pet to an account nobody holds
+      if (!wallet.account) {
+        const exists = await g.near.getBalance(target).then(() => true, () => false);
+        if (!exists) {
+          setMsg({ tone: "warn", text: `There is no NEAR account called ${target}. Check the spelling, or connect the wallet instead.` });
+          return;
+        }
+      }
+      setMsg({ tone: "chain", text: `Moving ${petName} to ${target} on NEAR…` });
       await guestCall(PETS, "link_owner", { pet_id: petId, to: target }, "30 Tgas");
       forgetToken(petId);
       clearSession();

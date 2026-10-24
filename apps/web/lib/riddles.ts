@@ -13,12 +13,18 @@ const THEMES = ["the sea", "kitchens", "weather", "the night sky", "music", "the
 
 const norm = (s: string) => s.toLowerCase().replace(/[^a-z0-9 ]/g, "").replace(/^(a|an|the) /, "").trim();
 /** Whether an answer names the riddle's answer or one of its accepted variants. */
-export function isCorrect(answer: string, riddle: { answer: string; accepted: string[] }) {
+export function isCorrect(answer: string, riddle: { answer: string; accepted: string[] }, opts: { strict?: boolean } = {}) {
   const a = norm(answer);
   if (!a) return false;
+  const words = a.split(/\s+/).length;
   return [riddle.answer, ...riddle.accepted].some((x) => {
     const n = norm(x);
-    return n === a || a.includes(n) || (n.length > 3 && n.includes(a) && a.length >= 3);
+    if (!n) return false;
+    if (n === a || (n.length > 3 && n.includes(a) && a.length >= 3)) return true;
+    // the answer said inside a sentence counts, as whole words; a list of guesses does not: a person
+    // gets a few words around the answer, a pet a short sentence
+    const room = opts.strict ? n.split(/\s+/).length + 3 : 14;
+    return words <= room && ` ${a} `.includes(` ${n} `);
   });
 }
 
@@ -43,7 +49,8 @@ export async function riddlePool(): Promise<Riddle[]> {
 export async function pickRiddle(difficulty: 1 | 2 | 3): Promise<Riddle> {
   const pool = await riddlePool();
   const at = pool.filter((r) => r.difficulty === difficulty);
-  const fresh = at.filter((r) => r.id.startsWith("w"));
+  // the weekly batches are numbered like "2026w43-1"; the bank's own ids are not
+  const fresh = at.filter((r) => /^\d{4}w\d+-\d+$/.test(r.id));
   const from = fresh.length && Math.random() < 0.66 ? fresh : at.length ? at : pool;
   return from[Math.floor(Math.random() * from.length)] ?? (bank.riddles[0] as Riddle);
 }
@@ -54,7 +61,10 @@ export async function freshRiddles(week = weekKey()): Promise<{ week: string; th
   const k = key(week);
   const have = await getDoc<{ theme: string; riddles: Riddle[] }>(k).catch(() => null);
   if (have?.riddles?.length) return { week, theme: have.theme, count: have.riddles.length, written: false };
-  if (!(await insertDoc(k, "misc", { theme: "", riddles: [], at: Date.now() }).catch(() => false))) {
+  // an empty claim older than half an hour is a batch that failed or was cut off: try it again
+  const stale = have && Date.now() - Number((have as { at?: number }).at ?? 0) > 30 * 60_000;
+  if (stale) await putDoc(k, "misc", { theme: "", riddles: [], at: Date.now() }).catch(() => undefined);
+  else if (!(await insertDoc(k, "misc", { theme: "", riddles: [], at: Date.now() }).catch(() => false))) {
     return { week, theme: "", count: 0, written: false };
   }
   const theme = THEMES[Math.floor(Math.random() * THEMES.length)];

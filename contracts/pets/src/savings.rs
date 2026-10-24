@@ -24,6 +24,8 @@ use near_sdk::{near, AccountId, Gas};
 /// The smallest deposit: 0.1 NEAR.
 pub const MIN_SAVE: u128 = 100_000_000_000_000_000_000_000;
 /// A cycle with less than this much to unstake (and nothing queued) waits: 0.001 NEAR.
+/// At most this many jars, so one payout callback pays them all within its gas.
+pub const MAX_JARS: u32 = 60;
 pub const MIN_CYCLE: u128 = 1_000_000_000_000_000_000_000;
 /// The staking pool releases unstaked NEAR after this many epochs.
 pub const UNLOCK_EPOCHS: u64 = 4;

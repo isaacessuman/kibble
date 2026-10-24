@@ -35,6 +35,29 @@ enum StorageKey {
     ListingsV2,
     DuelsByPet,
     OpenIds,
+    /// When a job was assigned / delivered and a duel accepted, in side maps so the stored
+    /// structs keep their layout (no migration). Older records fall back to `created_at`.
+    AssignedAt,
+    DeliveredAt,
+    AcceptedAt,
+}
+
+/// A job may have at most this many applicants, so its record (paid for by the arena) stays small.
+const MAX_APPLICANTS: usize = 20;
+
+fn stamp(key: StorageKey, id: u64) {
+    let mut m: LookupMap<u64, u64> = LookupMap::new(key);
+    m.insert(id, env::block_timestamp());
+}
+fn stamp_of(key: StorageKey, id: u64, fallback: u64) -> u64 {
+    let m: LookupMap<u64, u64> = LookupMap::new(key);
+    m.get(&id).copied().unwrap_or(fallback)
+}
+fn unstamp(id: u64) {
+    for key in [StorageKey::AssignedAt, StorageKey::DeliveredAt] {
+        let mut m: LookupMap<u64, u64> = LookupMap::new(key);
+        m.remove(&id);
+    }
 }
 
 /// State layout before listings became iterable (v1, no listings were ever made).
@@ -126,8 +149,9 @@ fn assert_pet_id(id: &str) {
 fn assert_short(s: &str, max: usize, what: &str) {
     require!(s.len() <= max, format!("{} is too long", what));
 }
-/// The smallest stake or bounty: 0.001 NEAR, so a duel or job is never free storage.
-const MIN_AMOUNT: u128 = 1_000_000_000_000_000_000_000;
+/// The smallest stake or bounty: 0.01 NEAR, more than the storage a duel or job takes, so
+/// spamming them costs the spammer more than it costs the arena.
+const MIN_AMOUNT: u128 = 10_000_000_000_000_000_000_000;
 
 #[near(serializers = [json, borsh])]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -292,7 +316,7 @@ impl Contract {
         assert_pet_id(&pet_a);
         assert_pet_id(&pet_b);
         require!(pet_a != pet_b, "A pet cannot duel itself");
-        require!(stake.0 >= MIN_AMOUNT, "Stake at least 0.001 NEAR");
+        require!(stake.0 >= MIN_AMOUNT, "Stake at least 0.01 NEAR");
         let owner = env::predecessor_account_id();
         let id = self.next_duel;
         self.next_duel += 1;
@@ -355,6 +379,7 @@ impl Contract {
             if ok {
                 duel.status = DuelStatus::Accepted;
                 duel.owner_b = Some(owner);
+                stamp(StorageKey::AcceptedAt, duel_id);
                 self.open_ids.remove(&duel_id);
                 log!("duel {} accepted", duel_id);
             } else {
@@ -430,7 +455,8 @@ impl Contract {
         let duel = self.duels.get_mut(&duel_id).expect("No such duel");
         require!(duel.status == DuelStatus::Accepted, "Duel is not accepted");
         require!(duel.owner_a == caller || duel.owner_b.as_ref() == Some(&caller), "Not your duel");
-        require!(env::block_timestamp().saturating_sub(duel.created_at) >= DAY_NS, "Give the referee a day first");
+        let accepted_at = stamp_of(StorageKey::AcceptedAt, duel_id, duel.created_at);
+        require!(env::block_timestamp().saturating_sub(accepted_at) >= DAY_NS, "Give the referee a day first");
         duel.status = DuelStatus::Settled;
         duel.winner = Some(Winner::Draw);
         duel.reason = Some("No verdict within a day; both stakes returned.".into());
@@ -516,7 +542,7 @@ impl Contract {
     #[payable]
     pub fn post_job(&mut self, kind: String, brief_hash: String) -> Job {
         let bounty = env::attached_deposit().as_yoctonear();
-        require!(bounty >= MIN_AMOUNT, "Attach a bounty of at least 0.001 NEAR");
+        require!(bounty >= MIN_AMOUNT, "Attach a bounty of at least 0.01 NEAR");
         require!(["naming", "summary", "writing"].contains(&kind.as_str()), "Unknown job kind");
         assert_short(&brief_hash, 128, "brief_hash");
         let id = self.next_job;
@@ -545,6 +571,7 @@ impl Contract {
         let job = self.jobs.get(&job_id).expect("No such job");
         require!(job.status == JobStatus::Open, "Job is not open");
         require!(!job.applicants.contains(&pet_id), "Already applied");
+        require!(job.applicants.len() < MAX_APPLICANTS, "This job has enough applicants");
         ext_pets::ext(self.config.pets.clone())
             .with_static_gas(GAS_PETS_CALL)
             .is_owner(pet_id.clone(), env::predecessor_account_id())
@@ -561,7 +588,7 @@ impl Contract {
         let ok = is_owner.unwrap_or(false);
         if ok {
             let job = self.jobs.get_mut(&job_id).expect("No such job");
-            if job.status == JobStatus::Open && !job.applicants.contains(&pet_id) {
+            if job.status == JobStatus::Open && !job.applicants.contains(&pet_id) && job.applicants.len() < MAX_APPLICANTS {
                 job.applicants.push(pet_id);
             }
         }
@@ -576,6 +603,7 @@ impl Contract {
         require!(job.applicants.contains(&pet_id), "That pet did not apply");
         job.assigned = Some(pet_id);
         job.status = JobStatus::Assigned;
+        stamp(StorageKey::AssignedAt, job_id);
     }
 
     /// Brain only: the assigned pet delivered. The text lives off-chain; its hash lives here.
@@ -586,6 +614,7 @@ impl Contract {
         require!(job.status == JobStatus::Assigned, "Job is not assigned");
         job.output_hash = Some(output_hash);
         job.status = JobStatus::Delivered;
+        stamp(StorageKey::DeliveredAt, job_id);
     }
 
     /// Poster accepts and rates. Bounty minus the arena fee is credited to the pet.
@@ -616,26 +645,33 @@ impl Contract {
             job.revisions = 1;
             job.status = JobStatus::Assigned;
             job.output_hash = None;
+            stamp(StorageKey::AssignedAt, job_id);
             None
         } else {
-            let (poster, bounty) = (job.poster.clone(), job.bounty.0);
-            Some(self.refund(job_id, poster, bounty))
+            Some(self.refund(job_id))
         }
     }
 
-    /// Send the bounty back and only then mark the job refunded; a failed transfer leaves it retryable.
-    fn refund(&self, job_id: JobId, poster: AccountId, bounty: u128) -> Promise {
+    /// Mark the job refunded before any NEAR leaves, so a second cancel or reject in the same
+    /// block finds it already refunding and is refused. A failed transfer puts the old status back.
+    fn refund(&mut self, job_id: JobId) -> Promise {
+        let job = self.jobs.get_mut(&job_id).expect("No such job");
+        let was = job.status;
+        job.status = JobStatus::Refunded;
+        let (poster, bounty) = (job.poster.clone(), job.bounty.0);
         Promise::new(poster)
             .transfer(NearToken::from_yoctonear(bounty))
-            .then(Self::ext(env::current_account_id()).with_static_gas(GAS_CALLBACK).on_refunded(job_id))
+            .then(Self::ext(env::current_account_id()).with_static_gas(GAS_CALLBACK).on_refunded(job_id, was))
     }
 
     #[private]
-    pub fn on_refunded(&mut self, job_id: JobId, #[callback_result] sent: Result<(), PromiseError>) {
+    pub fn on_refunded(&mut self, job_id: JobId, was: JobStatus, #[callback_result] sent: Result<(), PromiseError>) {
         if sent.is_ok() {
             self.jobs.remove(&job_id);
+            unstamp(job_id);
             log!("job {} refunded and cleared", job_id);
-        } else {
+        } else if let Some(job) = self.jobs.get_mut(&job_id) {
+            job.status = was;
             log!("job {} refund failed; the bounty stays escrowed, try again", job_id);
         }
     }
@@ -657,17 +693,18 @@ impl Contract {
     pub fn cancel_job(&mut self, job_id: JobId) -> Promise {
         let job = self.jobs.get_mut(&job_id).expect("No such job");
         require!(job.poster == env::predecessor_account_id(), "Not your job");
-        let stale = job.status == JobStatus::Assigned && env::block_timestamp().saturating_sub(job.created_at) >= 3 * 86_400_000_000_000;
-        require!(job.status == JobStatus::Open || stale, "Only open jobs, or assigned jobs older than three days, can be cancelled");
-        let (poster, bounty) = (job.poster.clone(), job.bounty.0);
-        self.refund(job_id, poster, bounty)
+        let assigned_at = stamp_of(StorageKey::AssignedAt, job_id, job.created_at);
+        let stale = job.status == JobStatus::Assigned && env::block_timestamp().saturating_sub(assigned_at) >= 3 * DAY_NS;
+        require!(job.status == JobStatus::Open || stale, "Only open jobs, or jobs assigned three days ago and still not delivered, can be cancelled");
+        self.refund(job_id)
     }
 
     /// The worker's owner may claim a delivered job the poster has ignored for a week: paid, unrated.
     pub fn claim_job(&mut self, job_id: JobId) -> Promise {
         let job = self.jobs.get(&job_id).expect("No such job");
         require!(job.status == JobStatus::Delivered, "Nothing delivered yet");
-        require!(env::block_timestamp().saturating_sub(job.created_at) >= 7 * DAY_NS, "Give the poster a week first");
+        let delivered_at = stamp_of(StorageKey::DeliveredAt, job_id, job.created_at);
+        require!(env::block_timestamp().saturating_sub(delivered_at) >= 7 * DAY_NS, "Give the poster a week after delivery first");
         let pet = job.assigned.clone().expect("No pet assigned");
         ext_pets::ext(self.config.pets.clone())
             .with_static_gas(GAS_PETS_CALL)
@@ -792,7 +829,7 @@ impl Contract {
     /// Everything the arena holds for others: escrowed bounties plus the fees. The admin page
     /// compares this with the account balance minus the storage stake.
     pub fn owed(&self) -> U128 {
-        let escrow: u128 = self.jobs.iter().filter(|(_, j)| matches!(j.status, JobStatus::Open | JobStatus::Assigned | JobStatus::Delivered)).map(|(_, j)| j.bounty.0).sum();
+        let escrow: u128 = self.jobs.iter().filter(|(_, j)| matches!(j.status, JobStatus::Open | JobStatus::Assigned | JobStatus::Delivered | JobStatus::Refunded)).map(|(_, j)| j.bounty.0).sum();
         U128(escrow + self.fees)
     }
 

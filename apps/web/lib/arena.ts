@@ -8,7 +8,7 @@ import { isCorrect, pickRiddle, type Riddle } from "./riddles";
 import personalities from "@content/personalities.json";
 import { ARENA, NETWORK, PETS, brainForArena, getPetView, near, type PetView } from "./near";
 import { modelFor } from "./brain";
-import { getDoc, listDocs, putDoc } from "./db";
+import { getDoc, insertDoc, listDocs, putDoc } from "./db";
 import { addEvent } from "./store";
 import { rateLimit } from "./ratelimit";
 import { jobInstruction, jobLabel, jobMaxTokens } from "./jobs";
@@ -52,15 +52,21 @@ export type DuelTranscript = {
   owner?: { side: "a" | "b"; answer: string; correct: boolean };
 };
 
-/** The riddle for a duel, chosen once and kept, so the owner can read it before the pets answer. */
+/** The riddle for a duel, chosen once and kept, so the owner can read it before the pets answer.
+    Two runs at once agree on one riddle: the first to insert wins and the other reads it back. */
 export async function duelRiddle(duelId: number, level: number): Promise<Riddle> {
   const key = `misc-duel-riddle-${duelId}`;
   const have = await getDoc<Riddle>(key).catch(() => null);
   if (have) return have;
   const riddle = await pickRiddle(level >= 10 ? 3 : level >= 4 ? 2 : 1);
-  await putDoc(key, "misc", riddle).catch(() => undefined);
-  return riddle;
+  if (await insertDoc(key, "misc", riddle).catch(() => false)) return riddle;
+  return (await getDoc<Riddle>(key).catch(() => null)) ?? riddle;
 }
+
+/** The house's own accounts: a duel between two of them is a featured duel, which only the odds
+    bell may run, and whose riddle nobody may peek. */
+const HOUSE = new Set([process.env.PLAYERS_ACCOUNT ?? "players.kibble.near", process.env.FEATURED_OWNER ?? process.env.RELAYER_ACCOUNT ?? "relayer.kibble.near"]);
+export const isHouseDuel = (d: Pick<Duel, "owner_a" | "owner_b">) => HOUSE.has(d.owner_a) && d.owner_b !== null && HOUSE.has(d.owner_b);
 
 export const readDuelTranscript = (id: number) => getDoc<DuelTranscript>(`duel-${id}`);
 /** The newest settled duels with transcripts, for the arena showcase. */
@@ -131,13 +137,14 @@ export async function runDuel(duelId: number, owner?: { pet: string; answer: str
   // is sealed on the odds contract before either pet answers (docs/ODDS-RESEARCH.md, R2)
   const oddsMarket = await marketForDuel(duelId).catch(() => null);
   if (oddsMarket && Date.now() < Number(BigInt(oddsMarket.close_at) / 1_000_000n)) throw new Error("This duel has an Odds market; it runs at the bell");
+  if (!oddsMarket && isHouseDuel(duel)) throw new Error("This is a featured duel; it runs at its bell");
   if (oddsMarket) owner = undefined;
   const riddle = await duelRiddle(duelId, level);
   if (oddsMarket && !oddsMarket.sealed) await sealRiddle(oddsMarket.id, riddleSeal(riddle));
 
   // the owner playing along: their guess is whispered to their pet, and a right guess breaks a tie
   const side: "a" | "b" | null = owner ? (owner.pet === a.id ? "a" : owner.pet === b.id ? "b" : null) : null;
-  const played = owner && side ? { side, answer: owner.answer.trim().slice(0, 80), correct: isCorrect(owner.answer, riddle) } : undefined;
+  const played = owner && side ? { side, answer: owner.answer.trim().slice(0, 80), correct: isCorrect(owner.answer, riddle, { strict: true }) } : undefined;
   const [ansA, ansB] = await Promise.all([petAnswer(a, riddle.text, played?.side === "a" ? played.answer : undefined), petAnswer(b, riddle.text, played?.side === "b" ? played.answer : undefined)]);
   const verdict = await refereeVerdict(riddle, ansA, ansB);
   if (verdict.winner === "draw" && played?.correct) {
@@ -214,6 +221,8 @@ export async function challengeNewcomer(petId: string): Promise<number | null> {
   if (!key || petId === JUDGE) return null;
   const mark = `misc-welcome-duel-${petId}`;
   if (await getDoc(mark).catch(() => null)) return null;
+  // claim the welcome before the challenge, so parallel requests cannot each start one
+  if (!(await insertDoc(`${mark}-claim`, "misc", { at: Date.now() }).catch(() => false))) return null;
   try {
     await rateLimit("welcome-duel", JUDGE, 20, 24 * 60 * 60 * 1000);
   } catch {
@@ -279,10 +288,12 @@ export const readJobText = (jobId: number) => getDoc<JobText>(`job-${jobId}`);
 /** The assigned pet does the job; the brain stores the output and delivers its hash on-chain. */
 export async function deliverJob(jobId: number): Promise<JobText> {
   const existing = await readJobText(jobId);
-  if (existing?.output) return existing;
   const job = await getJob(jobId);
+  // an output stands until the poster asks for a revision, which puts the job back to assigned
+  if (existing?.output && (!job || job.status !== "assigned")) return existing;
   if (!job) throw new Error("No such job");
   if (job.status !== "assigned" || !job.assigned) throw new Error(`Job is ${job.status}, not assigned`);
+  const redo = existing?.output ? ` The client turned down your first try, which was: "${existing.output.slice(0, 400)}". Do it again, differently and better.` : "";
   const brief = await readBrief(job.brief_hash);
   if (!brief) throw new Error("This job's brief is missing on this server. Ask the poster to post it again.");
   const pet = await getPetView(job.assigned);
@@ -292,7 +303,7 @@ export async function deliverJob(jobId: number): Promise<JobText> {
   const r = await ai().chat.completions.create({
     model: modelFor(pet.level),
     messages: [
-      { role: "system", content: `You are ${pet.name}, a ${pet.species} pet doing a paid job for a stranger. Personality: ${p.name}. ${p.prompt} Stay in character but do the work well. ${jobInstruction(kind)} No emoji.` },
+      { role: "system", content: `You are ${pet.name}, a ${pet.species} pet doing a paid job for a stranger. Personality: ${p.name}. ${p.prompt} Stay in character but do the work well. ${jobInstruction(kind)} No emoji.${redo}` },
       { role: "user", content: brief.brief },
     ],
     max_tokens: jobMaxTokens(kind),

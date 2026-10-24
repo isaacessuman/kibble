@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { callerIp, rateLimit, validPetId } from "@/lib/ratelimit";
-import { PETS, brainForPets, getPetView, type PetView } from "@/lib/near";
+import { PETS, brainForPets, getPetView, near, type PetView } from "@/lib/near";
 import { requireOwner } from "@/lib/auth";
 import { foldMemory } from "@/lib/brain";
 
@@ -22,6 +22,9 @@ export async function POST(req: Request) {
     const brain = brainForPets();
     type Outcome = { status?: { SuccessValue?: string } };
     let outcome: Outcome | undefined;
+    // XP feeds levels, tournament seeding and the season table: the demo grant only exists while the
+    // contract's demo tools are on (the other tools are refused by the contract itself then)
+    if (body.tool === "xp" && !((await near().view(PETS, "get_config", {})) as { testnet_tools?: boolean }).testnet_tools) return NextResponse.json({ error: "Demo tools are off" }, { status: 403 });
     if (body.tool === "xp") outcome = await brain.call<Outcome>(PETS, "add_xp", { pet_id: petId, xp: 40 }, { gas: "30 Tgas" });
     else if (body.tool === "days") outcome = await brain.call<Outcome>(PETS, "fast_forward", { pet_id: petId, days: 3, drain: false }, { gas: "30 Tgas" });
     else if (body.tool === "starve") outcome = await brain.call<Outcome>(PETS, "fast_forward", { pet_id: petId, days: 1, drain: true }, { gas: "30 Tgas" });

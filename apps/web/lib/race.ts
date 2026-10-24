@@ -1,6 +1,6 @@
 import "server-only";
 import riddles from "@content/riddles.json";
-import { getDoc, putDoc } from "./db";
+import { getDoc, insertDoc, putDoc } from "./db";
 import { PETS, brainForPets, getPetView } from "./near";
 import { petAnswer } from "./arena";
 import { addEvent } from "./store";
@@ -30,10 +30,12 @@ export async function runRace(petId: string, humanAnswer: string, humanMs: numbe
   const pet = await getPetView(petId);
   if (!pet) throw new Error("No such pet");
   if (pet.mood === "asleep") throw new Error(`${pet.name} is asleep`);
+  // claim today's race before any work, so parallel requests cannot each earn the XP
+  if (!(await insertDoc(`${key}-claim`, "misc", { at: Date.now() }))) throw new Error("You already raced this pet today. Come back tomorrow.");
   const t0 = Date.now();
   const petText = await petAnswer(pet, r.text);
   const petMs = Date.now() - t0;
-  const human = { answer: humanAnswer.slice(0, 80), correct: isCorrect(humanAnswer, r), ms: Math.max(500, Math.min(RACE_SECONDS * 1000, humanMs)) };
+  const human = { answer: humanAnswer.slice(0, 80), correct: isCorrect(humanAnswer, r, { strict: true }), ms: Math.max(500, Math.min(RACE_SECONDS * 1000, humanMs)) };
   const petSide = { answer: petText, correct: isCorrect(petText, r), ms: petMs };
   let winner: RaceResult["winner"] = "nobody";
   if (human.correct && (!petSide.correct || human.ms <= petSide.ms)) winner = "you";

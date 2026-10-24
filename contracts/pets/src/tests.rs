@@ -115,7 +115,7 @@ fn retiring_a_starved_pet_refunds_the_pantry_too() {
     let id = mint_for(&mut c, alice(), NEAR / 5);
     testing_env!(ctx(admin(), 0, DAY).build());
     c.fast_forward(id.clone(), 0, true);
-    testing_env!(ctx(alice(), 0, DAY).build());
+    testing_env!(ctx(alice(), 1, DAY).build());
     let _ = c.retire(id.clone());
     assert!(c.get_pet(id.clone()).is_none());
     assert_eq!(c.pantry_of(id).0, 0);
@@ -128,7 +128,7 @@ fn linking_a_wallet_drops_market_approvals() {
     testing_env!(ctx(alice(), NEAR / 100, DAY).build());
     c.nft_approve(id.clone(), arena(), None);
     assert!(c.nft_is_approved(id.clone(), arena(), None));
-    testing_env!(ctx(alice(), 0, DAY).build());
+    testing_env!(ctx(alice(), 1, DAY).build());
     c.link_owner(id.clone(), bob());
     assert!(!c.nft_is_approved(id.clone(), arena(), None), "a listing must not survive a change of owner");
     assert_eq!(c.nft_token(id).unwrap().owner_id, bob());
@@ -189,7 +189,7 @@ fn paying_a_retired_pet_goes_to_the_treasury_instead_of_failing() {
     let b = mint_for(&mut c, bob(), NEAR / 5);
     testing_env!(ctx(arena(), 0, DAY).build());
     assert!(c.lock_stake_for(a.clone(), U128(NEAR / 50), alice()));
-    testing_env!(ctx(bob(), 0, DAY).build());
+    testing_env!(ctx(bob(), 1, DAY).build());
     let _ = c.retire(b.clone());
     let before = c.treasury_balance().0;
     testing_env!(ctx(arena(), 0, DAY).build());
@@ -365,7 +365,7 @@ fn other_tokens_are_rejected() {
 fn retire_burns_and_refunds() {
     let mut c = setup();
     let id = mint_for(&mut c, alice(), NEAR);
-    testing_env!(ctx(alice(), 0, DAY + 1).build());
+    testing_env!(ctx(alice(), 1, DAY + 1).build());
     let _ = c.retire(id.clone());
     assert!(c.get_pet(id.clone()).is_none());
     assert!(c.nft_token(id).is_none());
@@ -377,7 +377,7 @@ fn retire_burns_and_refunds() {
 fn only_owner_can_retire() {
     let mut c = setup();
     let id = mint_for(&mut c, alice(), NEAR);
-    testing_env!(ctx(bob(), 0, DAY + 1).build());
+    testing_env!(ctx(bob(), 1, DAY + 1).build());
     let _ = c.retire(id);
 }
 
@@ -480,7 +480,7 @@ fn an_abandoned_pet_can_be_adopted_from_the_shelter() {
 fn a_guest_can_link_its_pet_to_a_wallet() {
     let mut c = setup();
     let id = mint_for(&mut c, alice(), NEAR);
-    testing_env!(ctx(alice(), 0, 2).build());
+    testing_env!(ctx(alice(), 1, 2).build());
     c.link_owner(id.clone(), bob());
     assert!(c.is_owner(id.clone(), bob()));
     assert!(!c.is_owner(id, alice()));
@@ -491,7 +491,7 @@ fn a_guest_can_link_its_pet_to_a_wallet() {
 fn only_the_owner_can_link() {
     let mut c = setup();
     let id = mint_for(&mut c, alice(), NEAR);
-    testing_env!(ctx(bob(), 0, 2).build());
+    testing_env!(ctx(bob(), 1, 2).build());
     c.link_owner(id, bob());
 }
 
@@ -526,7 +526,7 @@ fn a_sold_pet_is_not_abandoned_the_moment_it_changes_hands() {
     testing_env!(ctx(admin(), 0, DAY).build());
     c.fast_forward(id.clone(), 0, true);
     skip_days(&mut c, &id, 15);
-    testing_env!(ctx(alice(), 0, 20 * DAY).build());
+    testing_env!(ctx(alice(), 1, 20 * DAY).build());
     assert!(c.get_pet(id.clone()).unwrap().abandoned);
     // the owner hands it to bob (a sale or a link); bob's ownership is fresh activity
     c.link_owner(id.clone(), bob());
@@ -644,7 +644,7 @@ fn the_admin_can_release_a_stranded_lock_only_into_the_pets_own_bowl() {
 fn a_pet_cannot_be_linked_into_the_arena() {
     let mut c = setup();
     let id = mint_for(&mut c, alice(), NEAR / 5);
-    testing_env!(ctx(alice(), 0, DAY).build());
+    testing_env!(ctx(alice(), 1, DAY).build());
     c.link_owner(id, arena());
 }
 
@@ -757,7 +757,7 @@ fn the_brain_dresses_for_a_guest_and_retiring_clears_the_wardrobe() {
     let v = c.dress_for(id.clone(), vec!["beanie".into()], alice());
     assert_eq!(v.outfit, vec!["beanie"]);
     assert_eq!(c.wardrobe_of(id.clone()), vec!["beanie"]);
-    testing_env!(ctx(alice(), 0, DAY).build());
+    testing_env!(ctx(alice(), 1, DAY).build());
     let _ = c.retire(id.clone());
     assert!(c.wardrobe_of(id).is_empty());
 }
@@ -907,7 +907,7 @@ fn a_sale_drops_the_stud_listing() {
     let mut c = setup();
     let (a, _b) = breeders(&mut c, NEAR / 20);
     assert_eq!(c.studs(0, 10).len(), 1);
-    testing_env!(ctx(alice(), 0, DAY).build());
+    testing_env!(ctx(alice(), 1, DAY).build());
     c.link_owner(a.clone(), bob());
     assert!(c.studs(0, 10).is_empty(), "the new owner decides");
     assert_eq!(c.get_pet(a).unwrap().stud_fee, None);
@@ -1140,7 +1140,7 @@ fn every_change_of_hands_starts_a_new_pocket_epoch() {
     assert_eq!(c.pocket_of(id.clone()).epoch, 1);
     assert_eq!(c.pocket_of(id.clone()).inherited_below, 1);
     // link_owner
-    testing_env!(ctx(bob(), 0, DAY).build());
+    testing_env!(ctx(bob(), 1, DAY).build());
     c.link_owner(id.clone(), alice());
     assert_eq!(c.pocket_of(id.clone()).epoch, 2);
     // shelter adoption
@@ -1151,7 +1151,7 @@ fn every_change_of_hands_starts_a_new_pocket_epoch() {
     c.adopt_abandoned(id.clone());
     assert_eq!(c.pocket_of(id.clone()).epoch, 3);
     // retire: the record outlives the token
-    testing_env!(ctx(bob(), 0, 20 * DAY).build());
+    testing_env!(ctx(bob(), 1, 20 * DAY).build());
     let _ = c.retire(id.clone());
     let v = c.pocket_of(id.clone());
     assert_eq!((v.epoch, v.next_nonce, v.inherited_below), (4, 1, 1));
@@ -1209,7 +1209,7 @@ fn retiring_a_child_cleans_its_family_records() {
     let (a, b) = breeders(&mut c, fee);
     testing_env!(ctx(bob(), fee + NEAR / 10 + NEAR / 5, DAY + 1).build());
     let child = c.breed(a.clone(), b.clone(), "Kid".into(), Some(U128(fee)));
-    testing_env!(ctx(bob(), 0, DAY + 2).build());
+    testing_env!(ctx(bob(), 1, DAY + 2).build());
     let _ = c.retire(child.id.clone());
     assert_eq!(c.family_of(a.clone()).children.len(), 0, "the parent's list no longer names the retired child");
     assert_eq!(c.get_pet(a).unwrap().children, 0);
@@ -1433,7 +1433,7 @@ fn a_pet_with_savings_cannot_be_retired_and_savings_sell_with_it() {
     let mut c = setup();
     let a = mint_for(&mut c, alice(), 12 * NEAR);
     save_ok(&mut c, alice(), &a, 6 * NEAR);
-    assert!(panics(&mut c, |c| { testing_env!(ctx(alice(), 0, DAY).build()); let _ = c.retire(a.clone()); }));
+    assert!(panics(&mut c, |c| { testing_env!(ctx(alice(), 1, DAY).build()); let _ = c.retire(a.clone()); }));
     testing_env!(ctx(alice(), 1, DAY).build());
     c.nft_transfer(bob(), a.clone(), None, None);
     assert_eq!(c.savings_of(a.clone()).principal.0, 6 * NEAR);
@@ -1503,4 +1503,47 @@ fn a_previous_owners_cash_out_arrives_before_the_next_owner_can_cash_out() {
     testing_env!(ctx(bob(), 1, DAY).build());
     let v = c.unsave(a.clone(), U128(NEAR), Some(true));
     assert_eq!(v.cash_to, Some(bob()));
+}
+
+#[test]
+fn a_function_call_key_cannot_move_or_retire_a_wallet_owners_pet() {
+    let mut c = setup();
+    let id = mint_for(&mut c, alice(), NEAR / 5);
+    assert!(panics(&mut c, |c| { testing_env!(ctx(alice(), 0, DAY).build()); c.link_owner(id.clone(), bob()); }), "no yocto, no link");
+    assert!(panics(&mut c, |c| { testing_env!(ctx(alice(), 0, DAY).build()); let _ = c.retire(id.clone()); }), "no yocto, no retire");
+}
+
+#[test]
+fn a_guest_account_links_without_a_deposit() {
+    let mut c = setup();
+    let guest: AccountId = "kid.guests.alice".parse().unwrap();
+    let id = mint_for(&mut c, guest.clone(), NEAR / 5);
+    testing_env!(ctx(guest, 0, DAY).build());
+    c.link_owner(id.clone(), bob());
+    assert_eq!(c.nft_token(id).unwrap().owner_id, bob());
+}
+
+#[test]
+fn a_pet_with_savings_never_goes_to_the_shelter() {
+    let mut c = setup();
+    let a = mint_for(&mut c, alice(), 12 * NEAR);
+    save_ok(&mut c, alice(), &a, 6 * NEAR);
+    testing_env!(ctx(admin(), 0, DAY).build());
+    c.fast_forward(a.clone(), 0, true);
+    skip_days(&mut c, &a, 15);
+    assert!(panics(&mut c, |c| { testing_env!(ctx(bob(), NEAR, 20 * DAY).build()); c.adopt_abandoned(a.clone()); }));
+    assert_eq!(c.nft_token(a).unwrap().owner_id, alice());
+}
+
+#[test]
+fn savings_cannot_be_cashed_out_from_under_a_listing() {
+    let mut c = setup();
+    let a = mint_for(&mut c, alice(), 12 * NEAR);
+    save_ok(&mut c, alice(), &a, 6 * NEAR);
+    testing_env!(ctx(alice(), NEAR / 100, DAY).build());
+    c.nft_approve(a.clone(), arena(), None);
+    assert!(panics(&mut c, |c| { testing_env!(ctx(alice(), 1, DAY).build()); c.unsave(a.clone(), U128(NEAR), Some(true)); }));
+    // back into the bowl is still fine: the money stays with the pet
+    testing_env!(ctx(alice(), 1, DAY).build());
+    c.unsave(a.clone(), U128(NEAR), None);
 }
