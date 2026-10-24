@@ -68,7 +68,12 @@ export type Quote = {
   timeEstimate: number;
 };
 
-export async function quote(opts: { petId: string; originAsset: string; amount: string; refundTo: string; dry: boolean }): Promise<Quote> {
+/** Where the wNEAR goes and what the receiving contract is told. Feeding: the pets contract and the
+    pet id. Kibble Odds: the odds contract and the bet (market, outcome, whose shares). */
+export type Delivery = { recipient: string; msg: Record<string, unknown>; feeBps: number };
+
+export async function quote(opts: { petId?: string; originAsset: string; amount: string; refundTo: string; dry: boolean; to?: Delivery }): Promise<Quote> {
+  const to: Delivery = opts.to ?? { recipient: PETS, msg: { pet_id: opts.petId }, feeBps: FEED_FEE_BPS };
   // an hour: long enough for a person to make an exchange withdrawal by hand
   const deadline = new Date(Date.now() + 60 * 60 * 1000).toISOString();
   const body = {
@@ -80,13 +85,13 @@ export async function quote(opts: { petId: string; originAsset: string; amount: 
     depositType: "ORIGIN_CHAIN",
     recipientType: "DESTINATION_CHAIN",
     refundType: "ORIGIN_CHAIN",
-    recipient: PETS,
+    recipient: to.recipient,
     refundTo: opts.refundTo,
-    customRecipientMsg: JSON.stringify({ pet_id: opts.petId }),
+    customRecipientMsg: JSON.stringify(to.msg),
     slippageTolerance: 100,
     deadline,
     referral: "kibble",
-    appFees: [{ recipient: TREASURY, fee: FEED_FEE_BPS }],
+    appFees: to.feeBps > 0 ? [{ recipient: TREASURY, fee: to.feeBps }] : [],
     quoteWaitingTimeMs: 3000,
   };
   const r = await fetch(`${BASE}/quote`, { method: "POST", headers: headers(), body: JSON.stringify(body), signal: AbortSignal.timeout(15_000) });

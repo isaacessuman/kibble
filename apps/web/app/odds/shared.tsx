@@ -1,0 +1,223 @@
+"use client";
+
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { useWallet, describeTxError } from "@/lib/wallet";
+import { PET_COLORS, history, prices, sharesFor, proceedsFor, toYocto, yocto, type Tr } from "@/lib/odds-math";
+
+/* What the Predict and Trade screens share: the data (markets, one market's trades, your positions),
+   and the ticket that buys and sells in your wallet or takes a bet from any chain through NEAR
+   Intents. The contract decides every price; the numbers drawn here are previews of it. */
+
+export const ODDS = process.env.NEXT_PUBLIC_ODDS_CONTRACT ?? "odds.kibble.near";
+export const FEE = 0.02; // 1% treasury + 1% to the pet
+export const POSITION_STORAGE = 0.002;
+
+export type Kind = { kind: "duel"; duel_id: number } | { kind: "tournament"; week: string };
+export type Market = { id: string; kind: Kind; question: string; outcomes: string[]; prices: number[]; shares: string[]; b: string; close_at: string; created_at: string; status: "open" | "resolved" | "void"; open: boolean; winner: number | null; volume: string; trades: string; sealed: boolean; max_house_loss: string };
+export type Trade = { at: string; outcome: number; buy: boolean; shares: string; near: string; price_after: number };
+export type Position = { market_id: string; shares: string[]; paid_in: string; taken_out: string; claimed: boolean; claimable: string; value_now: string };
+export type PetMeta = { id: string; name: string; species: string; level: number; wins: number; losses: number; art: string };
+export type Odds = { live: boolean; contract: string; markets: Market[]; pets: Record<string, PetMeta>; book?: { pool: string; treasury: string } };
+
+export const ms = (ns: string) => Number(BigInt(ns) / 1_000_000n);
+export const pct = (ppm: number) => Math.round(ppm / 10_000);
+export const price = (ppm: number) => (ppm / 1_000_000).toFixed(2);
+export const nearFmt = (n: number, d = 2) => n.toLocaleString("en-US", { minimumFractionDigits: d, maximumFractionDigits: d });
+export const colorOf = (i: number) => PET_COLORS[i % PET_COLORS.length];
+export function left(ns: string) {
+  const s = Math.max(0, Math.floor((ms(ns) - Date.now()) / 1000));
+  const d = Math.floor(s / 86400), h = Math.floor((s % 86400) / 3600), m = Math.floor((s % 3600) / 60);
+  return d ? `${d} d ${h} h` : h ? `${h} h ${m} min` : `${m} min`;
+}
+export const title = (m: Market, pets: Record<string, PetMeta>) =>
+  m.kind.kind === "tournament" ? "Who wins Sunday?" : `${pets[m.outcomes[0]]?.name ?? `#${m.outcomes[0]}`} vs ${pets[m.outcomes[1]]?.name ?? `#${m.outcomes[1]}`}`;
+
+const previewing = () => process.env.NODE_ENV !== "production" && typeof window !== "undefined" && new URLSearchParams(window.location.search).get("preview") === "1";
+
+export function useOdds(every = 10_000) {
+  const [data, setData] = useState<Odds | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const load = useCallback(() => previewing() ? import("./preview").then((x) => setData(x.PREVIEW)) : fetch("/api/odds").then((r) => r.json()).then((d) => { if (d.error) setError(d.error); else { setData(d); setError(null); } }).catch(() => setError("Odds did not answer")), []);
+  useEffect(() => { load(); const t = setInterval(load, every); return () => clearInterval(t); }, [load, every]);
+  return { data, error, reload: load };
+}
+
+export function useMarket(id: string | null, every = 8_000) {
+  const [data, setData] = useState<{ market: Market; trades: Trade[] } | null>(null);
+  const load = useCallback(() => { if (id && previewing()) { import("./preview").then((x) => { const market = x.PREVIEW.markets.find((m) => m.id === id); if (market) setData({ market, trades: x.PREVIEW_TRADES[id] ?? [] }); }); return; } if (id) fetch(`/api/odds/${id}`).then((r) => r.json()).then((d) => { if (d.market) setData(d); }).catch(() => undefined); }, [id]);
+  useEffect(() => { setData(null); load(); const t = setInterval(load, every); return () => clearInterval(t); }, [load, every]);
+  return { data, reload: load };
+}
+
+export function usePositions(account: string | null | undefined) {
+  const [list, setList] = useState<Position[]>([]);
+  const load = useCallback(() => { if (account) fetch(`/api/odds/positions?account=${account}`).then((r) => r.json()).then((d) => setList(d.positions ?? [])).catch(() => undefined); else setList([]); }, [account]);
+  useEffect(() => { load(); const t = setInterval(load, 15_000); return () => clearInterval(t); }, [load]);
+  return { positions: list, reload: load };
+}
+
+/** Every outcome's price over the market's logged trades. */
+export function useHistory(m: Market | undefined, trades: Trade[]) {
+  return useMemo(() => {
+    if (!m) return [];
+    const tr: Tr[] = trades.map((t) => ({ at: ms(t.at), outcome: t.outcome, buy: t.buy, shares: yocto(t.shares), near: yocto(t.near) }));
+    const h = history(m.shares.map(yocto), yocto(m.b), tr);
+    if (h.length && h[0].at > ms(m.created_at)) h.unshift({ at: ms(m.created_at), p: m.outcomes.map(() => 1 / m.outcomes.length) });
+    h.push({ at: Date.now(), p: m.prices.map((x) => x / 1e6) });
+    return h;
+  }, [m, trades]);
+}
+
+export function preview(m: Market, i: number, side: "buy" | "sell", amount: number, holdingShares: number, fresh: boolean) {
+  const q = m.shares.map(yocto), b = yocto(m.b);
+  if (side === "buy") {
+    const spend = Math.max(0, amount * (1 - FEE) - (fresh ? POSITION_STORAGE : 0));
+    const sh = sharesFor(q, b, i, spend);
+    const after = q.slice(); after[i] += sh;
+    return { shares: sh, near: amount, avg: sh ? spend / sh : 0, priceAfter: sh ? prices(after, b)[i] : m.prices[i] / 1e6, pays: sh };
+  }
+  const sh = Math.min(amount, holdingShares);
+  const gross = proceedsFor(q, b, i, sh);
+  return { shares: sh, near: gross * (1 - FEE), avg: sh ? gross / sh : 0, priceAfter: 0, pays: 0 };
+}
+
+type Tok = { assetId: string; symbol: string; label: string; decimals: number; price?: number };
+const STATUS_TEXT: Record<string, string> = { PENDING_DEPOSIT: "Waiting for your deposit", KNOWN_DEPOSIT_TX: "Deposit seen, confirming", PROCESSING: "Swapping into NEAR", SUCCESS: "Done: your shares are in", REFUNDED: "Refunded to you", FAILED: "Failed; refunded to you", INCOMPLETE_DEPOSIT: "Deposit too small; refunded" };
+
+/** The ticket: buy or sell an outcome, paying from the wallet or from any chain. */
+export function Ticket({ m, i, pet, holding, fresh, onDone, accent = "#0e9f6e", compact = false }: { m: Market; i: number; pet?: PetMeta; holding: number; fresh: boolean; onDone: () => void; accent?: string; compact?: boolean }) {
+  const wallet = useWallet();
+  const [side, setSide] = useState<"buy" | "sell">("buy");
+  const [amount, setAmount] = useState(1);
+  const [pay, setPay] = useState<"near" | "chain">("near");
+  const [busy, setBusy] = useState(false);
+  const [note, setNote] = useState<{ ok: boolean; text: string } | null>(null);
+  const [toks, setToks] = useState<Tok[]>([]);
+  const [tok, setTok] = useState<Tok | null>(null);
+  const [refundTo, setRefundTo] = useState("");
+  const [usd, setUsd] = useState(5);
+  const [dep, setDep] = useState<{ address: string; memo: string | null; amountIn: string; out: string } | null>(null);
+  const [st, setSt] = useState<string | null>(null);
+  useEffect(() => { if (pay === "chain" && !toks.length) fetch("/api/feed/tokens").then((r) => r.json()).then((d) => { setToks(d.tokens ?? []); setTok(d.tokens?.[0] ?? null); }).catch(() => undefined); }, [pay, toks.length]);
+  useEffect(() => {
+    if (!dep) return;
+    const t = setInterval(async () => {
+      const d = await fetch(`/api/odds/status?depositAddress=${encodeURIComponent(dep.address)}`).then((r) => r.json()).catch(() => null);
+      if (d?.status) setSt(d.status);
+      if (d?.status && ["SUCCESS", "FAILED", "REFUNDED", "INCOMPLETE_DEPOSIT"].includes(d.status)) { clearInterval(t); onDone(); }
+    }, 5000);
+    return () => clearInterval(t);
+  }, [dep, onDone]);
+  const name = pet?.name ?? `#${m.outcomes[i]}`;
+  const pv = preview(m, i, side, side === "buy" ? amount : Math.min(amount, holding), holding, fresh);
+  const closed = !m.open;
+
+  const submit = async () => {
+    setBusy(true); setNote(null);
+    try {
+      if (side === "buy") {
+        const min = toYocto(pv.shares * 0.97);
+        await wallet.call(ODDS, "buy", { market_id: m.id, outcome: i, min_shares: min }, toYocto(amount), "100000000000000");
+        setNote({ ok: true, text: `Bought about ${nearFmt(pv.shares)} ${name} shares. Each pays 1 NEAR if ${name} wins.` });
+      } else {
+        const sh = Math.min(amount, holding);
+        await wallet.call(ODDS, "sell", { market_id: m.id, outcome: i, shares: toYocto(sh), min_near: toYocto(pv.near * 0.97) }, "0", "60000000000000");
+        setNote({ ok: true, text: `Sold ${nearFmt(sh)} ${name} shares for about ${nearFmt(pv.near)} NEAR.` });
+      }
+      onDone();
+    } catch (e) {
+      setNote({ ok: false, text: describeTxError(e, "The trade did not go through") });
+    } finally { setBusy(false); }
+  };
+  const chainQuote = async () => {
+    if (!tok || !wallet.account) return;
+    setBusy(true); setNote(null);
+    try {
+      const units = BigInt(Math.round((usd / (tok.price || 1)) * 10 ** Math.min(tok.decimals, 12))) * 10n ** BigInt(Math.max(0, tok.decimals - 12));
+      const r = await fetch("/api/odds/quote", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ marketId: m.id, outcome: i, beneficiary: wallet.account, originAsset: tok.assetId, amount: units.toString(), refundTo, dry: false }) });
+      const d = await r.json();
+      if (!r.ok) throw new Error(d.error);
+      setDep({ address: d.depositAddress, memo: d.depositMemo, amountIn: d.amountInFormatted, out: d.amountOutFormatted });
+    } catch (e) { setNote({ ok: false, text: e instanceof Error ? e.message : "No quote" }); } finally { setBusy(false); }
+  };
+
+  return (
+    <div className={`ko-card ko-ticket${compact ? " is-compact" : ""}`} style={{ borderTopColor: accent }}>
+      <div className="ko-ticket__head">{pet && <img src={pet.art} alt="" width={44} height={44} style={{ boxShadow: `0 0 0 3px ${colorOf(i)}` }} />}<div><b>{name} wins{m.kind.kind === "tournament" ? " Sunday" : ""}</b><span>Price {price(m.prices[i])} NEAR a share · {pct(m.prices[i])}% chance</span></div></div>
+      <div className="ko-seg" role="tablist"><button type="button" role="tab" aria-selected={side === "buy"} className={side === "buy" ? "is-on is-buy" : ""} onClick={() => setSide("buy")}>Buy</button><button type="button" role="tab" aria-selected={side === "sell"} className={side === "sell" ? "is-on is-sell" : ""} onClick={() => { setSide("sell"); setAmount(holding); setPay("near"); }} disabled={holding <= 0}>Sell</button></div>
+      {pay === "near" && <>
+        <label className="ko-amount"><span>{side === "buy" ? "Amount" : "Shares"}</span><input inputMode="decimal" value={amount} onChange={(e) => setAmount(Math.max(0, Number(e.target.value) || 0))} aria-label={side === "buy" ? "NEAR to spend" : "Shares to sell"} /><em>{side === "buy" ? "NEAR" : "shares"}</em></label>
+        <div className="ko-chips">{(side === "buy" ? [0.1, 1, 5, 25] : [0.25, 0.5, 1]).map((v) => <button key={v} type="button" onClick={() => setAmount(side === "buy" ? +(amount + v).toFixed(2) : +(holding * v).toFixed(4))}>{side === "buy" ? `+${v}` : `${v * 100}%`}</button>)}</div>
+        <div className="ko-sum">{side === "buy" ? <>
+          <div><span>Shares</span><b>{nearFmt(pv.shares)}</b></div><div><span>Average price</span><b>{pv.avg.toFixed(3)}</b></div><div><span>Price after your buy</span><b>{pv.priceAfter.toFixed(2)}</b></div><div className="is-pay"><span>Pays if {name} wins</span><b>{nearFmt(pv.pays)} NEAR</b></div>
+        </> : <>
+          <div><span>You hold</span><b>{nearFmt(holding)} shares</b></div><div><span>Average price</span><b>{pv.avg.toFixed(3)}</b></div><div className="is-pay"><span>You get</span><b>{nearFmt(pv.near)} NEAR</b></div>
+        </>}</div>
+      </>}
+      {side === "buy" && <div className="ko-paywith"><span className="ko-lbl">Pay with</span><div className="ko-chips"><button type="button" className={pay === "near" ? "is-on" : ""} onClick={() => setPay("near")}>NEAR</button><button type="button" className={pay === "chain" ? "is-on" : ""} onClick={() => setPay("chain")}>Another chain · 205 tokens</button></div></div>}
+      {pay === "chain" && side === "buy" && (
+        dep ? <div className="ko-sum"><div><span>Send</span><b>{dep.amountIn} {tok?.symbol}</b></div><div style={{ flexDirection: "column", alignItems: "start", gap: 4 }}><span>To this address ({tok?.label})</span><b style={{ wordBreak: "break-all", fontSize: 13 }}>{dep.address}</b>{dep.memo && <span>Memo: {dep.memo}</span>}</div><div><span>Arrives as</span><b>{dep.out} NEAR of shares</b></div><div className="is-pay"><span>{STATUS_TEXT[st ?? "PENDING_DEPOSIT"] ?? st}</span><b /></div></div>
+        : <div className="ko-chain">
+          <select value={tok?.assetId ?? ""} onChange={(e) => setTok(toks.find((t) => t.assetId === e.target.value) ?? null)} aria-label="Token and chain">{toks.map((t) => <option key={t.assetId} value={t.assetId}>{t.label}</option>)}</select>
+          <label className="ko-amount"><span>Worth</span><input inputMode="decimal" value={usd} onChange={(e) => setUsd(Number(e.target.value) || 0)} aria-label="US dollars" /><em>USD</em></label>
+          <input className="ko-input" placeholder={`Refund address on ${tok?.label ?? "that chain"}`} value={refundTo} onChange={(e) => setRefundTo(e.target.value.trim())} />
+          <span className="ko-small">The shares are bought for {wallet.account ?? "your NEAR account"} when the deposit lands, at the price then. If the market has closed by then, it is refunded.</span>
+        </div>
+      )}
+      {note && <div className={`ko-note${note.ok ? " is-ok" : ""}`}>{note.text}</div>}
+      {closed ? <div className="ko-note">This market has closed{m.status === "open" ? "; the result is on its way." : "."}</div>
+        : !wallet.account ? <button type="button" className="ko-go" style={{ background: accent }} onClick={() => wallet.connect()}>Connect a NEAR wallet</button>
+        : pay === "chain" && side === "buy" ? (!dep && <button type="button" className="ko-go" style={{ background: accent }} disabled={busy || !tok || !refundTo || usd <= 0} onClick={chainQuote}>{busy ? "Getting a quote" : `Get a deposit address`}</button>)
+        : <button type="button" className={`ko-go${side === "sell" ? " is-sell" : ""}`} style={side === "buy" ? { background: accent } : undefined} disabled={busy || amount <= 0 || (side === "buy" && amount < 0.01) || (side === "sell" && holding <= 0)} onClick={submit}>{busy ? "Sign in your wallet" : side === "buy" ? `Buy ${name} · ${nearFmt(amount)} NEAR` : `Sell ${nearFmt(Math.min(amount, holding))} ${name} shares`}</button>}
+      <span className="ko-small">{m.kind.kind === "duel" ? "Sell any time before the bell." : "Sell any time before Sunday 10:00 UTC."} Real NEAR, no limits. 18+, and only where this is legal for you.</span>
+    </div>
+  );
+}
+
+/** Your positions across markets, with sell shortcuts and claims. */
+export function Positions({ positions, markets, pets, onPick, onDone, accent = "#0e9f6e" }: { positions: Position[]; markets: Market[]; pets: Record<string, PetMeta>; onPick: (marketId: string, outcome: number) => void; onDone: () => void; accent?: string }) {
+  const wallet = useWallet();
+  const [busy, setBusy] = useState<string | null>(null);
+  const [err, setErr] = useState<string | null>(null);
+  const rows = positions.flatMap((p) => {
+    const m = markets.find((x) => x.id === p.market_id);
+    if (!m) return [];
+    return p.shares.map((s, i) => ({ p, m, i, sh: yocto(s) })).filter((r) => r.sh > 0.0001 || (r.i === 0 && BigInt(r.p.claimable) > 0n));
+  });
+  const claim = async (id: string) => {
+    setBusy(id); setErr(null);
+    try { await wallet.call(ODDS, "claim", { market_id: id }, "0", "30000000000000"); onDone(); } catch (e) { setErr(describeTxError(e, "The claim did not go through")); } finally { setBusy(null); }
+  };
+  const total = positions.reduce((a, p) => a + yocto(p.value_now), 0);
+  return (
+    <div className="ko-card ko-pos">
+      <div className="ko-pos__head"><span className="ko-lbl">Your positions</span><b>{nearFmt(total)} NEAR now</b></div>
+      {!wallet.account && <span className="ko-small">Connect a wallet to see your shares.</span>}
+      {wallet.account && !rows.length && <span className="ko-small">No shares yet. Buy a pet you believe in.</span>}
+      {rows.map(({ p, m, i, sh }) => {
+        const pet = pets[m.outcomes[i]];
+        const claimable = yocto(p.claimable);
+        return (
+          <div key={`${m.id}-${i}`} className="ko-pos__row">
+            {pet && <img src={pet.art} alt="" width={34} height={34} style={{ boxShadow: `0 0 0 2px ${colorOf(i)}` }} />}
+            <span className="ko-pos__what"><b>{pet?.name ?? `#${m.outcomes[i]}`} · {nearFmt(sh)} shares</b><span>{title(m, pets)} · now {price(m.prices[i])}</span></span>
+            {claimable > 0 && !p.claimed ? <button type="button" className="ko-mini" style={{ background: accent, color: "#fff" }} disabled={busy === m.id} onClick={() => claim(m.id)}>Claim {nearFmt(claimable)}</button>
+              : m.open ? <button type="button" className="ko-mini" onClick={() => onPick(m.id, i)}>Sell</button>
+              : <span className="ko-small">{m.status === "resolved" ? (m.winner === i ? "won" : "lost") : m.status === "void" ? "refunded" : "waiting"}</span>}
+          </div>
+        );
+      })}
+      {err && <div className="ko-note">{err}</div>}
+    </div>
+  );
+}
+
+export function NotLive() {
+  return (
+    <div className="ko-card" style={{ padding: 28, display: "grid", gap: 10, textAlign: "center", justifyItems: "center" }}>
+      <span className="ko-lbl">Kibble Odds</span>
+      <h2 style={{ margin: 0 }}>Opening soon</h2>
+      <p style={{ margin: 0, maxWidth: "56ch" }}>Share markets on Kibble’s duels and the Sunday tournament, priced by an on-chain market maker and settled from the arena’s own record. The contract goes live once odds.kibble.near is deployed.</p>
+    </div>
+  );
+}

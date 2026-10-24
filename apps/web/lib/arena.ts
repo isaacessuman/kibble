@@ -1,4 +1,5 @@
 import "server-only";
+import { marketForDuel, resolveDuel, riddleSeal, sealRiddle } from "./odds";
 import { createHash } from "node:crypto";
 import OpenAI from "openai";
 import { InMemoryKeyStore, Near } from "near-kit";
@@ -126,7 +127,13 @@ export async function runDuel(duelId: number, owner?: { pet: string; answer: str
   if (!a || !b) throw new Error("One of the pets in this duel has been retired, so it cannot run.");
 
   const level = Math.round((a.level + b.level) / 2);
+  // a duel with a Kibble Odds market runs only after its bell, with whispers off, and its riddle
+  // is sealed on the odds contract before either pet answers (docs/ODDS-RESEARCH.md, R2)
+  const oddsMarket = await marketForDuel(duelId).catch(() => null);
+  if (oddsMarket && Date.now() < Number(BigInt(oddsMarket.close_at) / 1_000_000n)) throw new Error("This duel has an Odds market; it runs at the bell");
+  if (oddsMarket) owner = undefined;
   const riddle = await duelRiddle(duelId, level);
+  if (oddsMarket && !oddsMarket.sealed) await sealRiddle(oddsMarket.id, riddleSeal(riddle));
 
   // the owner playing along: their guess is whispered to their pet, and a right guess breaks a tie
   const side: "a" | "b" | null = owner ? (owner.pet === a.id ? "a" : owner.pet === b.id ? "b" : null) : null;
@@ -138,7 +145,7 @@ export async function runDuel(duelId: number, owner?: { pet: string; answer: str
     verdict.reason = `${verdict.reason} ${played.side === "a" ? a.name : b.name}'s owner whispered the right answer, which broke the tie.`;
   }
 
-  const riddleHash = sha(`${riddle.id}:${ansA}:${ansB}`);
+  const riddleHash = oddsMarket ? riddleSeal(riddle) : sha(`${riddle.id}:${ansA}:${ansB}`);
   const winnerArg = verdict.winner === "a" ? "a" : verdict.winner === "b" ? "b" : "draw";
   const outcome = await brainForArena().call<{ transaction?: { hash?: string } }>(
     ARENA,
@@ -158,6 +165,8 @@ export async function runDuel(duelId: number, owner?: { pet: string; answer: str
     owner: played,
   };
   await putDoc(`duel-${duelId}`, "duel", transcript);
+  // the market settles itself from the arena's record; anyone could trigger it, the server just does it now
+  if (oddsMarket) await resolveDuel(oddsMarket.id).catch(() => undefined);
 
   // Both pets remember the duel; the fresh views move their snapshots past the settlement.
   const stakeNear = (Number(BigInt(duel.stake) / 1_000_000_000_000_000_000n) / 1_000_000).toFixed(3).replace(/\.?0+$/, "");

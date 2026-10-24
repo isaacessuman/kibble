@@ -4,6 +4,7 @@ import { PETS, brainForPets, forget, getPetsPage, getTotalPets, type PetView } f
 import { petAnswer, refereeVerdict } from "./arena";
 import { addEvent } from "./store";
 import { getDoc, putDoc } from "./db";
+import { markets as oddsMarkets, resolveTournament, type Market } from "./odds";
 
 /* The Sunday tournament. The eight pets with the best duel records that are awake step into a
    bracket of riddles. Each round every pair gets one riddle, both answer in character, and the
@@ -29,6 +30,12 @@ export function weekOf(d = new Date()): string {
   return `${t.getUTCFullYear()}-W${String(week).padStart(2, "0")}`;
 }
 
+/** The week's open tournament market on Kibble Odds, if any. */
+export async function weekMarket(week: string): Promise<Market | null> {
+  const short = week.replace(/^\d{4}-/, "");
+  return (await oddsMarkets(false)).find((m) => m.kind.kind === "tournament" && m.kind.week === short && m.status === "open") ?? null;
+}
+
 export const lastTournament = () => getDoc<Tournament>("misc-tournament-last");
 export const tournamentOf = (week: string) => getDoc<Tournament>(`misc-tournament-${week}`);
 
@@ -39,10 +46,15 @@ export async function runTournament(force = false): Promise<Tournament> {
   const total = await getTotalPets().catch(() => 0);
   const pets: PetView[] = [];
   for (let from = 0; from < Math.min(total, 300); from += 100) pets.push(...(await getPetsPage(from, 100).catch(() => [] as PetView[])));
-  const field = pets
-    .filter((p) => p.mood !== "asleep")
-    .sort((a, b) => b.duel_wins - a.duel_wins || b.level - a.level || Number(a.id) - Number(b.id))
-    .slice(0, SIZE);
+  // a week with a Kibble Odds market plays exactly the field the market listed
+  const oddsMarket = await weekMarket(week).catch(() => null);
+  const byIdAll = new Map(pets.map((p) => [p.id, p]));
+  const field = oddsMarket
+    ? oddsMarket.outcomes.map((id) => byIdAll.get(id)).filter((p): p is PetView => !!p)
+    : pets
+        .filter((p) => p.mood !== "asleep")
+        .sort((a, b) => b.duel_wins - a.duel_wins || b.level - a.level || Number(a.id) - Number(b.id))
+        .slice(0, SIZE);
   const t: Tournament = { week, at: Date.now(), players: field.map((p) => ({ id: p.id, name: p.name, species: p.species, level: p.level, wins: p.duel_wins })), matches: [], champion: null, finalist: null, prize: PRIZE, paid: false };
   if (field.length < 2) {
     await putDoc(`misc-tournament-${week}`, "misc", t);
@@ -70,6 +82,7 @@ export async function runTournament(force = false): Promise<Tournament> {
     round += 1;
   }
   t.champion = alive[0];
+  if (oddsMarket && t.champion) await resolveTournament(oddsMarket.id, t.champion).catch(() => undefined);
   const last = t.matches[t.matches.length - 1];
   t.finalist = last ? (last.winner === last.a ? last.b : last.a) : null;
   // the prize and the XP, from the brain's restricted key

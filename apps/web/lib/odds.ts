@@ -1,0 +1,80 @@
+import "server-only";
+import { createHash } from "node:crypto";
+import { InMemoryKeyStore, Near } from "near-kit";
+import { ARENA, NETWORK, near, cached, forget } from "./near";
+
+/* Kibble Odds on the app side (contracts/odds, docs/ODDS-RESEARCH.md). Reads markets, trades and
+   positions from odds.kibble.near; everything that writes a result goes through the odds brain
+   (the relayer's key by default), and only does what the contract lets that account do: open a
+   market, seal a riddle at the bell, name Sunday's champion. Trading happens in the person's own
+   wallet, or through NEAR Intents for other chains. Until the contract is deployed every read
+   returns null and the pages say so. */
+
+export const ODDS = process.env.ODDS_CONTRACT ?? "odds.kibble.near";
+export const ODDS_BRAIN = process.env.ODDS_BRAIN_ACCOUNT ?? process.env.RELAYER_ACCOUNT ?? "relayer.kibble.near";
+
+export type MarketKind = { kind: "duel"; duel_id: number } | { kind: "tournament"; week: string };
+export type Market = {
+  id: string; kind: MarketKind; question: string; outcomes: string[]; prices: number[]; shares: string[]; b: string;
+  close_at: string; created_at: string; status: "open" | "resolved" | "void"; open: boolean; winner: number | null;
+  volume: string; trades: string; sealed: boolean; max_house_loss: string;
+};
+export type Trade = { at: string; outcome: number; buy: boolean; shares: string; near: string; price_after: number };
+export type Position = { market_id: string; shares: string[]; paid_in: string; taken_out: string; claimed: boolean; claimable: string; value_now: string };
+export type Book = { pool: string; reserved: string; treasury: string; pet_fees_pending: string; markets: string };
+
+const missing = (e: unknown) => /does not exist|MethodNotFound|CodeDoesNotExist|AccountDoesNotExist|UNKNOWN_ACCOUNT/i.test(e instanceof Error ? e.message : String(e));
+async function view<T>(method: string, args: Record<string, unknown> = {}): Promise<T | null> {
+  try {
+    return (await near().view(ODDS, method, args)) as T;
+  } catch (e) {
+    if (missing(e)) return null;
+    throw e;
+  }
+}
+
+export const live = async () => (await cached("odds:live", 60_000, async () => ((await view<Book>("book")) ? "yes" : "no"))) === "yes";
+export const book = () => view<Book>("book");
+export const markets = (openOnly = false) => cached(`odds:markets:${openOnly}`, 4_000, async () => (await view<Market[]>("markets", { from_index: 0, limit: 60, open_only: openOnly })) ?? []);
+export const market = (id: string) => view<Market>("get_market", { market_id: id });
+export const trades = (id: string) => cached(`odds:trades:${id}`, 4_000, async () => (await view<Trade[]>("trades", { market_id: id })) ?? []);
+export const positionsOf = async (account: string) => (await view<Position[]>("positions_of", { account_id: account })) ?? [];
+
+function brainSigner(): Near | null {
+  const key = process.env.ODDS_BRAIN_KEY ?? process.env.RELAYER_PRIVATE_KEY;
+  if (!key) return null;
+  return new Near({ network: NETWORK, keyStore: new InMemoryKeyStore({ [ODDS_BRAIN]: key }), defaultSignerId: ODDS_BRAIN });
+}
+async function call(method: string, args: Record<string, unknown>, gas: `${number} Tgas` = "60 Tgas") {
+  const s = brainSigner();
+  if (!s) throw new Error("No key for the odds brain");
+  const out = await s.call(ODDS, method, args, { gas });
+  forget("odds:markets:true");
+  forget("odds:markets:false");
+  return out;
+}
+
+const NEAR = 10n ** 24n;
+export const DUEL_B = (NEAR / 4n).toString(); // 0.25 NEAR: the house risks at most ~0.17 per duel
+export const TOURNAMENT_B = (NEAR / 2n).toString(); // 0.5 NEAR: at most ~1.04 on eight pets
+
+export const openDuelMarket = (duelId: number, petA: string, petB: string, closeAtMs: number, barred: string[]) =>
+  call("create_duel_market", { duel_id: String(duelId), pet_a: petA, pet_b: petB, close_at: String(BigInt(closeAtMs) * 1_000_000n), b: DUEL_B, barred });
+export const openTournamentMarket = (week: string, pets: string[], closeAtMs: number) =>
+  call("create_tournament_market", { week: week.replace(/^\d{4}-/, ""), pets, close_at: String(BigInt(closeAtMs) * 1_000_000n), b: TOURNAMENT_B });
+export const resolveTournament = (marketId: string, champion: string) => call("resolve_tournament", { market_id: marketId, champion });
+export const resolveDuel = (marketId: string) => call("resolve_duel", { market_id: marketId }, "100 Tgas");
+export const payPet = (petId: string) => call("pay_pet", { pet_id: petId }, "60 Tgas");
+
+/** The fingerprint a duel market seals at the bell and the arena records at settlement: the
+    riddle alone, so it can be committed before the pets have answered. */
+export const riddleSeal = (riddle: { id: string; text: string }) => createHash("sha256").update(`riddle:${riddle.id}:${riddle.text}`).digest("hex");
+export const sealRiddle = (marketId: string, hash: string) => call("seal", { market_id: marketId, riddle_hash: hash });
+
+/** The open duel market for a duel, if any (whispers are off and the sealed riddle is used). */
+export async function marketForDuel(duelId: number): Promise<Market | null> {
+  const all = await markets(false).catch(() => [] as Market[]);
+  return all.find((m) => m.kind.kind === "duel" && m.kind.duel_id === duelId && m.status === "open") ?? null;
+}
+
+export const ARENA_ACCOUNT = ARENA;

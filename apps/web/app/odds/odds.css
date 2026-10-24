@@ -1,0 +1,132 @@
+/* Kibble Odds. Predict (ko-): the daylight Exchange layout. Trade (kt-): Binance daylight.
+   Both are daylight by design and set their own ground; layouts follow the space they have. */
+
+.ko-page,.kt-page{--k-ink:#1f1a2e;--k-soft:#6b6480;--k-line:#ebe5d8;--k-card:#fff;--k-up:#0e9f6e;--k-up-soft:#e3f6ee;--k-dn:#d9364f;--k-dn-soft:#fdecef;color:var(--k-ink)}
+.ko-page{background:#f7f5f0;padding:28px max(16px,4vw) 64px;container:ko/inline-size}
+.ko-wrap{max-width:1240px;margin:0 auto;display:flex;flex-direction:column;gap:20px}
+.ko-card{background:var(--k-card);border:1px solid var(--k-line);border-radius:22px;box-shadow:0 1px 2px rgba(31,26,46,.05),0 12px 32px rgba(31,26,46,.07)}
+.ko-head{display:flex;justify-content:space-between;align-items:end;gap:20px;flex-wrap:wrap}
+.ko-head>div{display:flex;flex-direction:column;gap:6px;max-width:62ch}
+.ko-eyebrow{font-size:13px;font-weight:800;letter-spacing:.08em;text-transform:uppercase;color:var(--k-up)}
+.ko-head h1{margin:0;font-family:var(--font-display,"Fredoka"),sans-serif;font-weight:600;font-size:clamp(30px,4vw,44px);line-height:1.05;text-wrap:balance}
+.ko-head p{margin:0;font-size:15px;color:var(--k-soft)}
+.ko-modes{display:flex;gap:8px;flex-wrap:wrap}
+.ko-modes a{display:flex;flex-direction:column;gap:2px;padding:10px 18px;border-radius:16px;background:#fff;border:1px solid var(--k-line);color:var(--k-ink);text-decoration:none;min-height:44px;justify-content:center}
+.ko-modes a span{font-size:12px;color:var(--k-soft)}
+.ko-modes a.is-on{background:var(--k-up-soft);box-shadow:inset 0 0 0 2px var(--k-up)}
+.ko-modes a.is-on b{color:var(--k-up)}
+.ko-markets{display:flex;gap:8px;overflow-x:auto;padding-bottom:4px}
+.ko-markets button{flex:none;display:flex;align-items:center;gap:10px;padding:8px 14px 8px 8px;border-radius:14px;background:#fff;border:1px solid var(--k-line);font:inherit;color:inherit;cursor:pointer;text-align:left;min-height:44px}
+.ko-markets button.is-on{background:var(--k-ink);color:#fff;border-color:var(--k-ink)}
+.ko-markets button em{display:block;font-style:normal;font-size:11px;opacity:.75}
+.ko-faces{display:flex}.ko-faces img{border-radius:999px;object-fit:cover;margin-left:-8px;box-shadow:0 0 0 2px #fff}.ko-faces img:first-child{margin-left:0}
+.ko-grid{display:grid;grid-template-columns:minmax(0,1fr);gap:20px}
+@container ko (min-width:1000px){.ko-grid{grid-template-columns:minmax(0,1.7fr) minmax(0,1fr)}}
+.ko-col{display:flex;flex-direction:column;gap:16px;min-width:0}
+.ko-chart{padding:16px 16px 8px}
+.ko-grid line.ko-grid,.ko-chart .ko-grid{stroke:var(--k-line);stroke-dasharray:2 5}
+.ko-axis{font:500 11px "DM Mono",monospace;fill:var(--k-soft)}
+.ko-endname{font:700 12px "Nunito",sans-serif}.ko-endpct{font:600 16px "Fredoka",sans-serif}
+.ko-line{stroke-dasharray:1600;animation:koDraw 2.2s cubic-bezier(.3,.7,.2,1) both}
+@keyframes koDraw{from{stroke-dashoffset:1600}to{stroke-dashoffset:0}}
+@media (prefers-reduced-motion:reduce){.ko-line{animation:none;stroke-dasharray:none}}
+.ko-chart__foot{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;padding:8px 4px;font-size:13px;color:var(--k-soft)}
+.ko-tabs{display:flex;gap:4px}.ko-tabs button{border:0;background:transparent;border-radius:999px;padding:6px 12px;font:800 12px "Nunito",sans-serif;color:var(--k-soft);cursor:pointer;min-height:32px}
+.ko-tabs button.is-on{background:#efedf3;color:var(--k-ink)}
+.ko-rows{padding:8px;container:korow/inline-size}
+.ko-row{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:10px;align-items:center;padding:12px 14px;border-bottom:1px solid var(--k-line);cursor:pointer;border-radius:16px}
+.ko-row:last-child{border-bottom:0}
+.ko-row.is-on{background:#f2fbf7;box-shadow:inset 0 0 0 1.5px var(--k-up)}
+@container korow (min-width:620px){.ko-row{grid-template-columns:minmax(0,2.3fr) 80px 56px 230px}}
+.ko-row__pet{display:flex;gap:12px;align-items:center;min-width:0}.ko-row__pet img{border-radius:999px;object-fit:cover;flex:none}
+.ko-row__pet b{display:block;font-size:16px}.ko-row__pet em{font-style:normal;font-size:12px;color:var(--k-soft)}
+.ko-row__pct{font:600 24px "Fredoka",sans-serif}
+.ko-row__chg{font:500 13px "DM Mono",monospace;color:var(--k-soft)}.ko-row__chg.is-up{color:var(--k-up)}.ko-row__chg.is-down{color:var(--k-dn)}
+.ko-row__btns{display:flex;gap:6px;grid-column:1/-1}
+@container korow (min-width:620px){.ko-row__btns{grid-column:auto}}
+.ko-buy,.ko-sell{flex:1;min-height:40px;border:0;border-radius:12px;font:800 14px "Nunito",sans-serif;cursor:pointer}
+.ko-buy{background:var(--k-up-soft);color:var(--k-up)}.ko-sell{background:var(--k-dn-soft);color:#c42a43}
+.ko-buy:disabled,.ko-sell:disabled{opacity:.45;cursor:default}
+.ko-rules{padding:16px 18px;display:flex;flex-direction:column;gap:6px;font-size:14px;line-height:1.55}
+.ko-lbl{font-size:12px;font-weight:800;letter-spacing:.08em;text-transform:uppercase;color:var(--k-soft)}
+.ko-ticket{padding:20px;display:flex;flex-direction:column;gap:14px;border-top:6px solid var(--k-up)}
+.ko-ticket__head{display:flex;gap:10px;align-items:center}.ko-ticket__head img{border-radius:999px;object-fit:cover}
+.ko-ticket__head b{display:block;font-size:16px}.ko-ticket__head span{font-size:12px;color:var(--k-soft)}
+.ko-seg{display:grid;grid-template-columns:1fr 1fr;background:#f3efe7;border-radius:14px;padding:4px}
+.ko-seg button{border:0;background:transparent;min-height:40px;border-radius:11px;font:800 15px "Nunito",sans-serif;color:var(--k-soft);cursor:pointer}
+.ko-seg button.is-on.is-buy{background:var(--k-up);color:#fff}.ko-seg button.is-on.is-sell{background:var(--k-dn);color:#fff}
+.ko-seg button:disabled{opacity:.5;cursor:default}
+.ko-amount{display:flex;align-items:baseline;justify-content:space-between;gap:10px}
+.ko-amount span{font-weight:700;color:var(--k-soft)}
+.ko-amount input{flex:1;min-width:0;text-align:right;border:0;background:transparent;font:600 38px "Fredoka",sans-serif;color:var(--k-ink);outline-offset:4px}
+.ko-amount em{font-style:normal;font-weight:800;color:var(--k-soft)}
+.ko-chips{display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end}
+.ko-chips button{border:1.5px solid var(--k-line);background:#f7f5f0;border-radius:999px;padding:6px 12px;font:800 12px "Nunito",sans-serif;color:var(--k-ink);cursor:pointer;min-height:32px}
+.ko-chips button.is-on{border-color:#ff7a1a;background:#fff1e0;color:#c4500a}
+.ko-paywith{display:flex;flex-direction:column;gap:6px}.ko-paywith .ko-chips{justify-content:flex-start}
+.ko-sum{display:flex;flex-direction:column;gap:6px;padding:12px;border-radius:14px;background:var(--k-up-soft);font-size:14px}
+.ko-sum>div{display:flex;justify-content:space-between;gap:10px}.ko-sum b{font:500 14px "DM Mono",monospace}
+.ko-sum .is-pay{color:var(--k-up);font-weight:800}
+.ko-chain{display:flex;flex-direction:column;gap:8px}
+.ko-chain select,.ko-input{min-height:44px;border-radius:12px;border:1.5px solid var(--k-line);padding:0 12px;font:600 14px "Nunito",sans-serif;background:#fff;color:var(--k-ink)}
+.ko-go{min-height:50px;border:0;border-radius:16px;background:var(--k-up);color:#fff;font:800 16px "Nunito",sans-serif;cursor:pointer}
+.ko-go.is-sell{background:var(--k-dn)}.ko-go:disabled{opacity:.5;cursor:default}
+.ko-note{padding:12px 14px;border-radius:14px;background:#fff6d6;border:1px solid #f2dc95;font-size:14px;color:#4a3b00}
+.ko-note.is-ok{background:var(--k-up-soft);border-color:#b8e6cf;color:#0b5c40}
+.ko-small{font-size:12px;color:var(--k-soft);line-height:1.5}
+.ko-pos{padding:18px;display:flex;flex-direction:column;gap:12px}
+.ko-pos__head{display:flex;justify-content:space-between;align-items:baseline}.ko-pos__head b{font:500 14px "DM Mono",monospace;color:var(--k-up)}
+.ko-pos__row{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:10px;align-items:center}
+.ko-pos__row img{border-radius:999px;object-fit:cover}
+.ko-pos__what b{display:block;font-size:14px}.ko-pos__what span{font-size:12px;color:var(--k-soft)}
+.ko-mini{min-height:32px;padding:4px 12px;border-radius:10px;border:0;background:#f3efe7;color:var(--k-ink);font:800 12px "Nunito",sans-serif;cursor:pointer}
+
+/* ---------------- Trade: Binance daylight ---------------- */
+.kt-page{--k-up:#2ebd85;--k-dn:#f6465d;--k-ink:#1e2329;--k-soft:#707a8a;--k-line:#eaecef;background:#f5f5f5;padding:6px max(6px,1vw) 40px;container:kt/inline-size}
+.kt-wrap{display:flex;flex-direction:column;gap:6px;max-width:1600px;margin:0 auto}
+.kt-panel{background:#fff;border-radius:10px;overflow:hidden}
+.kt-ticker{display:flex;gap:26px;align-items:center;padding:12px 16px;flex-wrap:wrap}
+.kt-pair{display:flex;gap:10px;align-items:center}.kt-pair img{border-radius:999px;object-fit:cover}
+.kt-pair b{display:block;font-size:18px}.kt-pair em{font-style:normal;font-size:11px;color:#c99400;font-weight:700}
+.kt-big b{display:block;font:500 20px "DM Mono",monospace}.kt-big em,.kt-stat em{font-style:normal;font-size:11px;color:var(--k-soft)}
+.kt-stat{display:flex;flex-direction:column}.kt-stat b{font:500 13px "DM Mono",monospace}
+.is-up{color:var(--k-up)}.is-dn{color:var(--k-dn)}
+.kt-main{display:grid;grid-template-columns:minmax(0,1fr);gap:6px}
+@container kt (min-width:1150px){.kt-main{grid-template-columns:270px minmax(0,1fr) 300px}}
+.kt-center,.kt-right{display:flex;flex-direction:column;gap:6px;min-width:0}
+.kt-ptitle{padding:10px 12px;font-weight:800;font-size:14px}
+.kt-lrow,.kt-trow,.kt-prow,.kt-hrow{display:grid;grid-template-columns:1fr 1fr 1fr;padding:3px 12px;font:500 12px "DM Mono",monospace;position:relative;align-items:center}
+.kt-lrow i{position:absolute;right:0;top:0;bottom:0}.kt-lrow i.is-dn{background:#f6465d1f}.kt-lrow i.is-up{background:#2ebd851f}
+.kt-lrow span{position:relative}.kt-lrow span:not(:first-of-type),.kt-trow span:not(:first-child){text-align:right}
+.kt-lhead{color:var(--k-soft);font-family:"Nunito",sans-serif;font-size:11px}
+.kt-mid{display:flex;gap:8px;align-items:baseline;padding:8px 12px}.kt-mid b{font:500 20px "DM Mono",monospace;color:var(--k-up)}.kt-mid span{font-size:12px;color:var(--k-soft)}
+.kt-note{padding:8px 12px;margin:0;font-size:12px;color:var(--k-soft);line-height:1.45}
+.kt-ctabs{display:flex;gap:14px;align-items:center;padding:10px 14px;border-bottom:1px solid var(--k-line);font-size:13px;flex-wrap:wrap}
+.kt-ma{display:flex;gap:10px;font:500 11px "DM Mono",monospace}.kt-ma i{font-style:normal}
+.kt-buckets{margin-left:auto;display:flex;gap:4px}.kt-buckets button{border:0;background:transparent;font:700 12px "Nunito",sans-serif;color:var(--k-soft);cursor:pointer;padding:4px 8px;min-height:28px}.kt-buckets button.is-on{color:#c99400}
+.kt-grid{stroke:var(--k-line)}.kt-axis{font:500 10px "DM Mono",monospace;fill:var(--k-soft)}.kt-tag{font:500 11px "DM Mono",monospace;fill:#fff}
+.kt-up line,.kt-up rect{stroke:var(--k-up);fill:var(--k-up)}.kt-dn line,.kt-dn rect{stroke:var(--k-dn);fill:var(--k-dn)}
+.kt-form{padding:14px;display:flex;flex-direction:column;gap:10px;container:ktform/inline-size}
+.kt-ftabs{display:flex;gap:16px;align-items:baseline;font-size:14px;flex-wrap:wrap}.kt-ftabs b{box-shadow:inset 0 -2px 0 #f0b90b;padding-bottom:6px}.kt-ftabs a{color:var(--k-soft);font-weight:700}.kt-fsub{font-size:12px;color:var(--k-soft)}
+.kt-sides{display:grid;grid-template-columns:minmax(0,1fr);gap:18px}
+@container ktform (min-width:560px){.kt-sides{grid-template-columns:1fr 1fr}}
+.kt-side{display:flex;flex-direction:column;gap:8px}
+.kt-field{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:9px 12px;border-radius:8px;background:#f5f5f5;font-size:13px;color:var(--k-soft)}
+.kt-field input{flex:1;min-width:0;border:0;background:transparent;text-align:right;font:500 15px "DM Mono",monospace;color:var(--k-ink)}
+.kt-field em{font-style:normal}
+.kt-pcts{display:grid;grid-template-columns:repeat(4,1fr);gap:6px}.kt-pcts button{border:1px solid var(--k-line);background:#fff;border-radius:6px;font:700 12px "Nunito",sans-serif;min-height:30px;cursor:pointer;color:var(--k-ink)}
+.kt-hint{display:flex;justify-content:space-between;font-size:12px;color:var(--k-soft)}
+.kt-buy,.kt-sell{min-height:44px;border:0;border-radius:8px;color:#fff;font:800 15px "Nunito",sans-serif;cursor:pointer}.kt-buy{background:var(--k-up)}.kt-sell{background:var(--k-dn)}
+.kt-buy:disabled,.kt-sell:disabled{opacity:.5;cursor:default}
+.kt-search{margin:10px;width:calc(100% - 20px);padding:8px 10px;border-radius:8px;border:1px solid var(--k-line);font:600 13px "Nunito",sans-serif;box-sizing:border-box}
+.kt-prow{width:100%;border:0;background:transparent;cursor:pointer;text-align:left;padding:6px 12px;min-height:34px}
+.kt-prow span:first-child{display:flex;gap:6px;align-items:center;font-family:"Nunito",sans-serif}.kt-prow img{border-radius:999px;object-fit:cover}
+.kt-prow span:not(:first-child){text-align:right}.kt-prow.is-on{background:#fef6d8}
+.kt-hold{padding-bottom:6px}
+.kt-htabs{display:flex;gap:22px;padding:10px 14px;font-size:14px;border-bottom:1px solid var(--k-line)}.kt-htabs b{box-shadow:inset 0 -2px 0 #f0b90b;padding-bottom:8px}.kt-htabs a{color:var(--k-soft);font-weight:700}
+.kt-hrow{grid-template-columns:1.4fr 1fr 1fr 1fr 1.4fr;padding:8px 14px;border-top:1px solid var(--k-line);font-size:13px}
+.kt-hrow b{font-family:"Nunito",sans-serif}
+.kt-foot{margin:6px 12px;font-size:12px;color:var(--k-soft)}
+@container kt (max-width:700px){.kt-hrow{grid-template-columns:1.2fr 1fr 1fr}.kt-hrow>:nth-child(4),.kt-hrow>:nth-child(5){display:none}.kt-ticker{gap:14px}}
+.kt-prow span:first-child b{white-space:nowrap;font-size:12px}
+.kt-prow{grid-template-columns:1.5fr .8fr .9fr}
