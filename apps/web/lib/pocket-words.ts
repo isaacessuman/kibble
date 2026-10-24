@@ -16,7 +16,9 @@ export type PocketCount = { epoch: number | null; nextNonce: number | null; inhe
 
 /** What the pocket's count says about signatures that could still be broadcast. Nonces below
     inheritedBelow were signed for an earlier owner; below nextNonce, for anyone. Once the Base
-    nonce reaches them, no such signature can ever land. Null when the contract keeps no count (v10). */
+    nonce reaches them, no such signature can ever land. The count starts at the v11 deploy (24 Oct
+    2026): signatures asked for under v10 were bare hashes and are not in it. Null when the
+    contract keeps no count (v10). */
 export function pocketOutstanding(c: PocketCount): { inherited: number; own: number } | null {
   if (c.nextNonce === null || c.inheritedBelow === null || c.baseNonce === null) return null;
   const inherited = Math.max(0, c.inheritedBelow - c.baseNonce);

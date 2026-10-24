@@ -75,7 +75,7 @@ export function Pocket({ petId, petName, token, isOwner }: { petId: string; petN
             ? `An earlier owner may still hold ${out.inherited} unspent ${out.inherited === 1 ? "signature" : "signatures"} for this pocket; they stop working once its Base nonce reaches ${state.inheritedBelow}.`
             : out.own > 0
               ? `${out.own} signed ${out.own === 1 ? "spend has" : "spends have"} not landed on Base yet; all are this owner's.`
-              : "Pocket clear: every signature ever made for it has landed on Base."}
+              : "Pocket clear: every signature made for it since the v11 contract (24 Oct 2026) has landed on Base. Signatures from before then were not counted."}
           {" "}<span className="num">epoch {state.epoch} · Base nonce {state.baseNonce} · next {state.nextNonce}</span>
         </span>
       )}
