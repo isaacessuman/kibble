@@ -743,3 +743,8 @@ a.card:hover{translate:0 -4px;box-shadow:0 22px 44px rgba(31,26,46,.14)}
 @keyframes plSheen{0%{background-position:150% 0}100%{background-position:-150% 0}}
 @keyframes plAurora{0%{filter:hue-rotate(0deg) saturate(1.2)}100%{filter:hue-rotate(360deg) saturate(1.2)}}
 @media (prefers-reduced-motion:reduce){.pl-frame-frame-holo::after,.pl-frame-frame-night::after,.pl-aurora{animation:none}}
+.lp{position:relative;transform-origin:50% 100%}
+.lp img{display:block;width:100%;height:auto;pointer-events:none}
+.pl-stage .lp{animation:lpBreathe 3.2s ease-in-out infinite}
+@keyframes lpBreathe{0%,100%{translate:0 0;scale:1 1}50%{translate:0 -8px;scale:1.015 .985}}
+@media (prefers-reduced-motion:reduce){.pl-stage .lp{animation:none}}

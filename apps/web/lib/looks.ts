@@ -99,3 +99,23 @@ export function onChainLook(l: LookDef) {
     champions_only: Boolean(l.champions), reward_of: l.rewardOf ?? null, name: l.name,
   };
 }
+
+/* Outfits stack: each piece is a layer cut from the art (public/pets/layer), drawn over the pet's
+   plain cut-out, one per slot. The neck goes first, then the head and the face (the frog's eyes sit
+   on top of its head, so its hat goes over its glasses). */
+export type OutfitSlot = "head" | "neck" | "face";
+export type Outfits = Partial<Record<OutfitSlot, string>>;
+export const OUTFIT_SLOT: Record<string, OutfitSlot> = { beanie: "head", pumpkin: "head", crown: "head", scarf: "neck", frost: "neck", bow: "neck", specs: "face" };
+const LAYER_ORDER: Record<string, OutfitSlot[]> = { frog: ["neck", "face", "head"] };
+/** What a pet wears in each outfit slot: a shop look over a classic item in the same slot. */
+export function outfitsOf(worn: Worn, classic: string[] | undefined): Outfits {
+  const out: Outfits = {};
+  for (const c of classic ?? []) if (OUTFIT_SLOT[c]) out[OUTFIT_SLOT[c]] = c;
+  for (const s of ["head", "neck", "face"] as OutfitSlot[]) if (worn[s]) out[s] = worn[s];
+  return out;
+}
+/** The pet's plain cut-out and its outfit layers, in drawing order. */
+export function layersFor(species: string, outfits: Outfits): string[] {
+  const order = LAYER_ORDER[species] ?? ["neck", "head", "face"];
+  return [`/pets/cut/${species}-fed.webp`, ...order.map((s) => outfits[s]).filter((x): x is string => !!x).map((sku) => `/pets/layer/${species}-${sku}.webp`)];
+}

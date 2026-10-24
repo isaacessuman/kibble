@@ -13,6 +13,7 @@ import { SavingsJar } from "./savings-jar";
 import { MicButton, SpeakerToggle, useSpeech } from "./voice";
 import { loadSession } from "@/lib/session";
 import { Badge, Button, ChatBubble, KibbleBar, PetSprite, Strip } from "@/components/kibble";
+import { LayeredPet } from "@/components/layered-pet";
 import { dailyCapNear, isGhost, kibbleFor, money, moodFor, nearUsd, personalityFor, lookFor, renderFor, tierFor, yoctoToUsdClient, type Pet } from "@/lib/pets";
 import { cachedToken, forgetToken, guestOwnerToken, paidToken, walletOwnerToken } from "@/lib/chat-auth";
 import { useWallet } from "@/lib/wallet";
@@ -195,8 +196,10 @@ export function PetHome({ pet: initial, history = [], lastReceipt = null, others
                 // its shop looks: a room behind it, a dye, a frame (lib/pets.ts lookFor)
                 const look = lookFor({ ...pet, outfit, mood });
                 const staged = Boolean(look.room || look.frame);
-                const sprite = <PetSprite src={look.src} still={look.still} species={pet.species} mood={mood} name={pet.name} level={level} size={staged ? "min(320px, 86%)" : "min(380px, 100%)"} react={reaction} />;
-                const dyed = look.dye || look.aurora ? <div className={look.aurora ? "pl-aurora" : undefined} style={look.dye && !look.aurora ? { filter: look.dye } : undefined}>{sprite}</div> : sprite;
+                // stacked outfits, a room or a dye: drawn from layers; otherwise the live sprite as before
+                const dyed = look.layers
+                  ? <LayeredPet layers={look.layers} dye={look.dye} aurora={look.aurora} alt={pet.name} width={staged ? "min(320px, 80%)" : "min(380px, 100%)"} />
+                  : <PetSprite src={look.src} still={look.still} species={pet.species} mood={mood} name={pet.name} level={level} size={staged ? "min(320px, 86%)" : "min(380px, 100%)"} react={reaction} />;
                 return staged ? (
                   <div className={`pl-stage pl-frame-${look.frame ?? "none"}`} style={{ width: "min(400px, 100%)", aspectRatio: "1 / 1", backgroundImage: look.room ? `url(${look.room})` : undefined, background: look.room ? undefined : "var(--cream-100)" }}>{dyed}</div>
                 ) : dyed;

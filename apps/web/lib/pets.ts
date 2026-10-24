@@ -2,7 +2,7 @@ import seed from "@content/seed.json";
 import personalities from "@content/personalities.json";
 import type { Mood, Species } from "@/components/kibble";
 import type { Form } from "./care-rules";
-import { DYES, SCENES, cutoutFor, outfitSlug, type Worn } from "./looks";
+import { DYES, SCENES, cutoutFor, layersFor, outfitSlug, outfitsOf, type Worn } from "./looks";
 
 /* Shared shapes and helpers for pets. Live pets come from pets.kibble.near (see live.ts). The
    contract's PetView so swapping in live reads is a one-file change. */
@@ -124,12 +124,17 @@ export function lookFor(pet: Pick<Pet, "species" | "mood" | "trait"> & { outfit?
   const content = pet.mood === "content";
   const room = content ? w.room : undefined;
   const dye = content ? w.dye : undefined;
-  const cut = Boolean(room || dye);
+  const outfits = outfitsOf(w, pet.outfit);
+  // two or more pieces can only be drawn as stacked layers over the cut-out
+  const stacked = content && Object.keys(outfits).length > 1;
+  const cut = Boolean(room || dye || stacked);
   const src = cut ? cutoutFor(pet.species, outfitSlug(w, shownItem(pet.outfit))) : renderFor(pet);
   return {
     src,
     /** the cut-out has no idle loop: show the still */
     still: cut,
+    /** drawn as layers (the plain cut-out, then each outfit piece) when on a room, dyed or stacked */
+    layers: cut ? layersFor(pet.species, content ? outfits : {}) : null,
     room: room ? SCENES[room] ?? null : null,
     frame: w.frame ?? null,
     dye: dye ? DYES[dye] ?? null : null,

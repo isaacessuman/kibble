@@ -7,7 +7,8 @@ import { useWallet, nearToYocto, describeTxError } from "@/lib/wallet";
 import { loadSession } from "@/lib/session";
 import { cachedToken, guestOwnerToken, walletOwnerToken } from "@/lib/chat-auth";
 import { PETS } from "@/lib/guest-sign";
-import { DYES, ITEM_ART, LOOKS, SCENES, SEASON_END, SPONSOR_MIN_NEAR, VOICES, cutoutFor, lookBySku, outfitSlug, type LookDef, type Worn } from "@/lib/looks";
+import { DYES, ITEM_ART, LOOKS, OUTFIT_SLOT, SCENES, SEASON_END, SPONSOR_MIN_NEAR, VOICES, cutoutFor, layersFor, lookBySku, outfitSlug, outfitsOf, type LookDef, type Worn } from "@/lib/looks";
+import { LayeredPet } from "@/components/layered-pet";
 import { shownItem, type Pet } from "@/lib/pets";
 import type { Species } from "@/components/kibble";
 
@@ -20,17 +21,19 @@ import type { Species } from "@/components/kibble";
 
 type ChainLook = { price: string; until: string | null };
 type ShopData = { catalogue: Record<string, ChainLook> | null; looks: { owned: string[]; worn: Worn; titles: number } | null; played: number; sunday: { week: string; at: number; sponsor: { name: string; amount: string; paid_to: string | null } | null } };
-/** What the fitting room shows: one outfit piece (the art draws one at a time), a room, a dye, a frame, a voice. */
-type Fit = { outfit: string | null; room: string | null; dye: string | null; frame: string | null; voice: string | null };
+/** What the fitting room shows: a piece for the head, the neck and the face (stacked as layers), a room, a dye, a frame, a voice. */
+type Fit = { head: string | null; neck: string | null; face: string | null; room: string | null; dye: string | null; frame: string | null; voice: string | null };
+const OUTFIT_SLOTS = ["head", "neck", "face"] as const;
 type Cat = "outfit" | "room" | "dye" | "frame" | "voice" | "portrait" | "pass" | "name" | "sponsor";
 type Item = { sku: string; name: string; price: number; kind: string; slot: keyof Fit | null; finish: "holo" | "matte" | "gold"; classic?: boolean; def?: LookDef; note?: string };
 
 const CLASSIC: Item[] = [
-  { sku: "beanie", name: "Beanie", price: 0.02, kind: "outfit", slot: "outfit", finish: "matte", classic: true },
-  { sku: "scarf", name: "Scarf", price: 0.02, kind: "outfit", slot: "outfit", finish: "matte", classic: true },
-  { sku: "bow", name: "Bow", price: 0.015, kind: "outfit", slot: "outfit", finish: "matte", classic: true },
-  { sku: "specs", name: "Specs", price: 0.03, kind: "outfit", slot: "outfit", finish: "matte", classic: true },
+  { sku: "beanie", name: "Beanie", price: 0.02, kind: "outfit", slot: null, finish: "matte", classic: true },
+  { sku: "scarf", name: "Scarf", price: 0.02, kind: "outfit", slot: null, finish: "matte", classic: true },
+  { sku: "bow", name: "Bow", price: 0.015, kind: "outfit", slot: null, finish: "matte", classic: true },
+  { sku: "specs", name: "Specs", price: 0.03, kind: "outfit", slot: null, finish: "matte", classic: true },
 ];
+for (const c of CLASSIC) c.slot = OUTFIT_SLOT[c.sku];
 const CLASSIC_SKUS = CLASSIC.map((c) => c.sku);
 const SPECIES: Species[] = ["pup", "cat", "bot", "blob", "owl", "frog"];
 const CATS: Array<{ id: Cat; label: string; icon: string }> = [
@@ -48,9 +51,9 @@ const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "
 const day = (ms: number) => { const d = new Date(ms); return `${d.getUTCDate()} ${MONTHS[d.getUTCMonth()]}`; };
 const near = (yocto: string) => Number(BigInt(yocto) / 10n ** 18n) / 1e6;
 const fmt = (n: number) => (n >= 1 ? n.toFixed(2) : n.toFixed(3)).replace(/0+$/, "").replace(/\.$/, "");
-const EMPTY: Fit = { outfit: null, room: null, dye: null, frame: null, voice: null };
+const EMPTY: Fit = { head: null, neck: null, face: null, room: null, dye: null, frame: null, voice: null };
 const sampleOf = (species: Species): Pet => ({ id: "", name: species[0].toUpperCase() + species.slice(1), species, palette: "", personality: "", trait: null, balanceUsd: 0, kibble: 8, level: 1, xp: 0, xpToNext: 40, abandoned: false, mood: "content", ageDays: 0, earnedUsd: 0, jobsDone: 0, rating: 0, duelWins: 0, duelLosses: 0, fedBy: 0, owner: "", memory: "" });
-const slotOfLook = (l: LookDef): keyof Fit | null => (l.slot === "head" || l.slot === "neck" || l.slot === "face" ? "outfit" : l.slot === "room" || l.slot === "dye" || l.slot === "frame" || l.slot === "voice" ? l.slot : null);
+const slotOfLook = (l: LookDef): keyof Fit | null => (l.slot ? (l.slot as keyof Fit) : null);
 
 export function ShopClient() {
   const wallet = useWallet();
@@ -92,7 +95,11 @@ export function ShopClient() {
 
   // what the pet wears now, as the fitting room sees it
   const worn: Worn = useMemo(() => ({ ...(mine?.looks ?? {}), ...(mine ? data?.looks?.worn ?? {} : {}) }), [mine, data]);
-  const equipped: Fit = useMemo(() => (mine ? { outfit: outfitSlug(worn, shownItem(mine.outfit)), room: worn.room ?? null, dye: worn.dye ?? null, frame: worn.frame ?? null, voice: worn.voice ?? null } : EMPTY), [mine, worn]);
+  const equipped: Fit = useMemo(() => {
+    if (!mine) return EMPTY;
+    const o = outfitsOf(worn, mine.outfit);
+    return { head: o.head ?? null, neck: o.neck ?? null, face: o.face ?? null, room: worn.room ?? null, dye: worn.dye ?? null, frame: worn.frame ?? null, voice: worn.voice ?? null };
+  }, [mine, worn]);
   useEffect(() => { setFit(equipped); setHistory([]); setExtras([]); }, [equipped]);
   const owned = useMemo(() => new Set([...(mine ? data?.looks?.owned ?? [] : []), ...(mine?.wardrobe ?? [])]), [mine, data]);
   const titles = mine ? data?.looks?.titles ?? 0 : 0;
@@ -129,7 +136,8 @@ export function ShopClient() {
     const pick = <T,>(xs: T[]) => xs[Math.floor(Math.random() * xs.length)];
     const ok = (c: Cat) => items(c).filter((i) => i.price > 0 || owned.has(i.sku)).filter((i) => !(i.def?.champions && !titles)).map((i) => i.sku);
     setHistory((h) => [...h, fit]);
-    setFit({ outfit: pick([null, ...ok("outfit")]), room: pick([null, ...ok("room")]), dye: Math.random() < 0.4 ? pick(ok("dye")) : null, frame: pick([null, ...ok("frame")]), voice: fit.voice });
+    const outfit = (slot: string) => pick([null, null, ...items("outfit").filter((i) => i.slot === slot && ok("outfit").includes(i.sku)).map((i) => i.sku)]);
+    setFit({ head: outfit("head"), neck: outfit("neck"), face: outfit("face"), room: pick([null, ...ok("room")]), dye: Math.random() < 0.4 ? pick(ok("dye")) : null, frame: pick([null, ...ok("frame")]), voice: fit.voice });
     setBump((b) => b + 1);
   };
 
@@ -159,15 +167,16 @@ export function ShopClient() {
     if (!r.ok) throw new Error(d.error ?? "That did not go through");
     return d;
   };
-  /** Put the fitting room's outfit on for real: one piece shows at a time, so the others come off. */
-  const applyOutfit = async (tok: string, sku: string | null) => {
-    const shopSlots = (["head", "neck", "face"] as const).filter((s) => worn[s] && worn[s] !== sku);
-    for (const s of shopSlots) await post("/api/shop/wear", { pet: mine!.id, slot: s, sku: null, token: tok });
-    if (sku && CLASSIC_SKUS.includes(sku)) await post(`/api/pet/${mine!.id}/outfit`, { token: tok, worn: [sku] });
-    else {
-      if ((mine!.outfit ?? []).length) await post(`/api/pet/${mine!.id}/outfit`, { token: tok, worn: [] });
-      const l = sku ? lookBySku(sku) : null;
-      if (l?.slot && worn[l.slot] !== sku) await post("/api/shop/wear", { pet: mine!.id, slot: l.slot, sku, token: tok });
+  /** Put the fitting room's outfit on for real: classic pieces through the classic wardrobe (which
+      buys any it doesn't own, from the bowl), shop pieces slot by slot. */
+  const applyOutfits = async (tok: string) => {
+    const classic = OUTFIT_SLOTS.map((s) => fit[s]).filter((x): x is string => !!x && CLASSIC_SKUS.includes(x));
+    const before = [...(mine!.outfit ?? [])].sort().join(",");
+    if (classic.slice().sort().join(",") !== before) await post(`/api/pet/${mine!.id}/outfit`, { token: tok, worn: classic });
+    for (const s of OUTFIT_SLOTS) {
+      const want = fit[s] && !CLASSIC_SKUS.includes(fit[s]!) ? fit[s] : null;
+      // a classic piece put on just now already took this slot back from any shop look
+      if (want !== (classic.some((c) => OUTFIT_SLOT[c] === s) ? null : worn[s] ?? null)) await post("/api/shop/wear", { pet: mine!.id, slot: s, sku: want, token: tok });
     }
   };
 
@@ -187,8 +196,8 @@ export function ShopClient() {
         for (const b of shopBuys) await post("/api/shop/buy", { pet: mine.id, sku: b.sku, arg: b.kind === "rename" ? newName.trim() : undefined, token: tok });
       }
       // classic pieces always come from the bowl (the classic wardrobe), and putting one on buys it
-      if (classicBuy || wears.includes("outfit")) await applyOutfit(tok, fit.outfit);
-      for (const k of wears.filter((w) => w !== "outfit")) await post("/api/shop/wear", { pet: mine.id, slot: k, sku: fit[k], token: tok });
+      if (classicBuy || wears.some((w) => (OUTFIT_SLOTS as readonly string[]).includes(w))) await applyOutfits(tok);
+      for (const k of wears.filter((w) => !(OUTFIT_SLOTS as readonly string[]).includes(w))) await post("/api/shop/wear", { pet: mine.id, slot: k, sku: fit[k], token: tok });
       setExtras([]); setNewName("");
       setNote({ tone: "ok", text: buys.length ? `Done: ${buys.map((b) => b.name).join(", ")} for ${mine.name}.` : `${mine.name} is wearing the new look.` });
       setBump((b) => b + 1);
@@ -248,7 +257,7 @@ export function ShopClient() {
         </section>
 
         <section className={`ft-shelf${sheet ? " is-open" : ""}`} aria-label={CATS.find((c) => c.id === cat)?.label}>
-          <div className="ft-shelf__head"><h2 className="ft-h2">{CATS.find((c) => c.id === cat)?.label}</h2><span className="ft-small">{cat === "outfit" ? "One piece shows at a time." : cat === "pass" ? `${pet.name} has played ${mine ? data?.played ?? 0 : 0} of 4 Sundays.` : ""}</span></div>
+          <div className="ft-shelf__head"><h2 className="ft-h2">{CATS.find((c) => c.id === cat)?.label}</h2><span className="ft-small">{cat === "outfit" ? "Head, neck and face: one piece each, all worn together." : cat === "pass" ? `${pet.name} has played ${mine ? data?.played ?? 0 : 0} of 4 Sundays.` : ""}</span></div>
           {cat === "sponsor" ? <Sponsor data={data} wallet={wallet} onDone={(t) => { setNote({ tone: "ok", text: t }); void loadShop(); }} /> : cat === "name" ? (
             <div className="ft-name">
               <label className="ft-field"><span className="ft-lbl">New name for {mine ? mine.name : "your pet"}</span><input value={newName} onChange={(e) => setNewName(e.target.value)} maxLength={24} placeholder={pet.name} /></label>
@@ -330,14 +339,13 @@ function Stage({ species, fit, name, bump, said }: { species: Species; fit: Fit;
     <div className={`ft-stage pl-frame-${fit.frame ?? "none"}`} style={room ? { backgroundImage: `url(${room})` } : undefined}
       onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up}
       onKeyDown={(e) => { if (e.key === "ArrowLeft") setAngle((a) => a - 30); if (e.key === "ArrowRight") setAngle((a) => a + 30); }}
-      tabIndex={0} role="img" aria-label={`${name}${fit.outfit ? `, wearing ${itemName(fit.outfit)}` : ""}${fit.room ? `, in ${itemName(fit.room)}` : ""}. Drag or use the arrow keys to turn.`}>
+      tabIndex={0} role="img" aria-label={`${name}${[fit.head, fit.neck, fit.face].some(Boolean) ? `, wearing ${[fit.head, fit.neck, fit.face].filter((x): x is string => !!x).map(itemName).join(", ")}` : ""}${fit.room ? `, in ${itemName(fit.room)}` : ""}. Drag or use the arrow keys to turn.`}>
       {!room && <span className="ft-stage__floor" aria-hidden="true" />}
       <span className="ft-shadow" aria-hidden="true" />
       <div className={`ft-turn${held ? " is-held" : ""}`} style={{ transform: `rotateY(${angle}deg)` }}>
         <div key={bump} className="ft-hop">
           <div className="ft-idle">
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img src={cutoutFor(species, fit.outfit)} alt="" draggable={false} className={fit.dye === "dye-aurora" ? "pl-aurora" : undefined} style={{ filter: [dye, back ? "brightness(.86) saturate(.9)" : ""].filter(Boolean).join(" ") || undefined, transform: back ? "scaleX(-1)" : undefined }} />
+            <LayeredPet layers={layersFor(species, { head: fit.head ?? undefined, neck: fit.neck ?? undefined, face: fit.face ?? undefined })} aurora={fit.dye === "dye-aurora"} dye={[dye, back ? "brightness(.86) saturate(.9)" : ""].filter(Boolean).join(" ") || null} flip={back} alt="" />
           </div>
           {bump > 0 && <span className="ft-sparkles" aria-hidden="true">{Array.from({ length: 8 }).map((_, i) => <i key={i} style={{ "--a": `${i * 45}deg` } as CSSProperties} />)}</span>}
         </div>
@@ -347,7 +355,7 @@ function Stage({ species, fit, name, bump, said }: { species: Species; fit: Fit;
     </div>
   );
 }
-const itemName = (sku: string) => lookBySku(sku)?.name.toLowerCase() ?? sku;
+const itemName = (sku: string) => lookBySku(sku)?.name.toLowerCase() ?? CLASSIC.find((c) => c.sku === sku)?.name.toLowerCase() ?? sku;
 
 /** A product as the shop shows it: the item itself, the room, the colour, the frame. */
 function Art({ item, species }: { item: Item; species: Species }) {
