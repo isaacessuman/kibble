@@ -111,8 +111,8 @@ The research separates **price manipulation** (pushing a market's price) from **
 
 Other protections:
 
-- **Caps.** At most 1 NEAR per account per duel pool, and at most 1 NEAR of net spend per account in the tournament market, at launch. This limits both the harm a manipulator can do and what anyone can lose.
-- **Fake accounts (sybils)** can get past the per-account caps and the owner bar, because NEAR accounts are cheap. That is why the main defence is the market choice above: even an owner with many accounts has no lever on a duel with whispers off.
+- **No caps (Isaac's decision, 24 Oct).** Anyone can put in any amount, in pools and in trading. Mechanically this is safe: a parimutuel pool only moves money between bettors, and LMSR's house loss stays at `b ln n` however big the trades. What it changes: bigger pots make the result-writer (R1–R4) and the brain key more valuable to attack, so R2 (sealed riddle), R3 (barred accounts) and public transcripts matter more, and the brain key stays a function-call key that cannot move money. A very large trade in a thin market moves the price close to 1 and gets a poor average price; that is the trader's cost, not the house's. A minimum of 0.01 NEAR per bet stays, for storage.
+- **Fake accounts (sybils)** can get past the owner bar, because NEAR accounts are cheap. That is why the main defence is the market choice above: even an owner with many accounts has no lever on a duel with whispers off.
 - **Price pushing in LMSR** costs the pusher real money, and the house's loss stays capped at `b ln n` whatever happens.
 
 ---
@@ -139,7 +139,7 @@ From NEAR's own security docs and the Kibble contracts:
 - **Callbacks must be `#[private]`** so no one else can call them ([Security checklist](https://docs.near.org/smart-contracts/security/checklist)).
 - **Winnings are claimed, not pushed.** Each winner calls `claim` (the app does it for them in one tap). One failed transfer can then never block everyone else's, and settlement costs the same gas however many people bet.
 - **No floating point on chain.** It is unclear whether NEAR's runtime guarantees identical float results everywhere (other chains reject floats outright), so LMSR uses integer fixed-point maths: 10^-12 NEAR steps, with `ln` and `exp` by tested series and the "subtract the largest before exponentiating" trick (log-sum-exp) so nothing overflows. The contract tests compare it with a float reference to many decimal places.
-- **Paying from any chain (NEAR Intents).** It works like "feed from any chain" today: Intents delivers wNEAR to the contract with `ft_transfer_call`, the message names the market and the side, and the contract unwraps it to NEAR (the pets contract's `ft_on_transfer` already does this for feeding). A NEP-141 receiver returns any amount it does not use, and the token contract refunds it automatically. So **a bet that arrives after betting closed, or breaks a cap, bounces back by itself**. The message must also name a NEAR account for the winnings, because an Intents payment does not come from the bettor's own NEAR account.
+- **Paying from any chain (NEAR Intents).** It works like "feed from any chain" today: Intents delivers wNEAR to the contract with `ft_transfer_call`, the message names the market and the side, and the contract unwraps it to NEAR (the pets contract's `ft_on_transfer` already does this for feeding). A NEP-141 receiver returns any amount it does not use, and the token contract refunds it automatically. So **a bet that arrives after betting closed bounces back by itself**. The message must also name a NEAR account for the winnings, because an Intents payment does not come from the bettor's own NEAR account.
 - **Every market holds its money separately**, and the contract checks after every trade that it can still pay the worst case. Duel pools always can. The tournament market can because the treasury's `b ln n` subsidy is set aside when the market opens.
 
 **Where it lives:** a new contract, `odds.kibble.near`. Keeping it separate from the pets and arena contracts means a bug in markets cannot touch pets' bowls or duel stakes. It reads results from the arena and has a narrow hook from the arena for "betting closed" (R2) and the whisper switch. That needs a small arena change, so the arena gets redeployed once.
@@ -152,7 +152,7 @@ Real-money prediction markets are contested law. In the US the CFTC is suing nin
 
 What Kibble does about it:
 
-- Small caps (section 4), and pools only on Kibble's own in-game events, not real-world events.
+- Pools only on Kibble's own in-game events, not real-world events. Isaac chose no betting limits (section 4); with no caps, the notice and the practice-mode switch below matter more.
 - A plain notice on the page and before the first bet: real NEAR, you can lose it, 18+, only where this is legal for you.
 - A switch to run markets in **practice mode** (no real money) if the organisers or a judge raise it. The contract supports both.
 - Nothing about Kibble Odds goes public before the hackathon submission.
@@ -161,11 +161,11 @@ What Kibble does about it:
 
 ## 8. The test list (before anything goes to mainnet)
 
-- Parimutuel payouts for every edge case in section 3, including with one bettor, with dust, and with the cap reached.
+- Parimutuel payouts for every edge case in section 3, including with one bettor, with dust, and with very large bets (no overflow at any amount NEAR can hold).
 - LMSR: prices always add to 1; buy then sell returns at most what was paid; a split trade is never cheaper than one trade; the house's loss never exceeds `b ln n` (fuzzed over random trade sequences); fixed-point against float to within 10^-9 NEAR.
 - Resolution: a market cannot settle from anything but a settled arena duel or a recorded champion; a riddle-hash mismatch is refused; voids after the deadline work without Kibble.
 - Barred accounts (R3) refused; whisper refused in a duel with a pool.
-- Intents: a late or over-cap bet bounces back in full.
+- Intents: a late bet bounces back in full.
 - Callbacks: every failure path refunds and never panics; nothing else can start while a call is in flight.
 - Solvency: after every operation, the contract's balance covers every possible payout plus storage.
 
