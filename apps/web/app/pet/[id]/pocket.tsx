@@ -4,13 +4,14 @@ import { useEffect, useState } from "react";
 import { Badge, Button, Strip } from "@/components/kibble";
 import { useWallet, describeTxError } from "@/lib/wallet";
 import { PETS } from "@/lib/guest-sign";
+import { pocketOutstanding, pocketRefusal } from "@/lib/pocket-words";
 
 /* The pocket card: the pet's Base address and USDC, and for a wallet owner, a way to spend from
    it. Each spend is three steps the owner can watch: the app prepares the transfer and its hash,
    the wallet asks pets.kibble.near to have the hash signed by the MPC (pocket_sign), and the app
    puts the signature on the transaction and sends it to Base. A stamp goes in the passport. */
 
-type State = { address: string; usdc: string; eth: string; path: string; explorer: string; stamps: Array<{ at: number; txHash: string; to: string; amount: string; what: string }> };
+type State = { address: string; usdc: string; eth: string; path: string; explorer: string; stamps: Array<{ at: number; txHash: string; to: string; amount: string; what: string }>; epoch?: number | null; nextNonce?: number | null; inheritedBelow?: number | null; baseNonce?: number | null };
 
 export function Pocket({ petId, petName, token, isOwner }: { petId: string; petName: string; token?: string; isOwner: boolean }) {
   const wallet = useWallet();
@@ -45,7 +46,7 @@ export function Pocket({ petId, petName, token, isOwner }: { petId: string; petN
       setOpen(false);
       load();
     } catch (e) {
-      setError(describeTxError(e, "The spend did not go through"));
+      setError(pocketRefusal(e) ?? describeTxError(e, "The spend did not go through"));
     } finally {
       setStep("");
     }
@@ -53,6 +54,7 @@ export function Pocket({ petId, petName, token, isOwner }: { petId: string; petN
 
   if (!state) return null;
   const canSpend = isOwner && !!wallet.account && !!token;
+  const out = pocketOutstanding({ epoch: state.epoch ?? null, nextNonce: state.nextNonce ?? null, inheritedBelow: state.inheritedBelow ?? null, baseNonce: state.baseNonce ?? null });
   return (
     <div className="card stack" style={{ gap: 10 }} aria-label="Pocket">
       <div className="row" style={{ justifyContent: "space-between", alignItems: "baseline", flexWrap: "wrap", gap: 8 }}>
@@ -67,6 +69,16 @@ export function Pocket({ petId, petName, token, isOwner }: { petId: string; petN
         <a href={state.explorer} target="_blank" rel="noreferrer" className="num">{state.address}</a>
       </span>
       <span className="small muted">An address only {petName} has, derived by NEAR Chain Signatures from pets.kibble.near and the path <span className="num">{state.path}</span>. It moves with the token. Send USDC and a little ETH on Base to fill it. {isOwner ? "Only you can spend from it, and every spend is a stamp." : "Only its owner can spend from it."}</span>
+      {out && (
+        <span className="small muted" aria-label="Pocket signatures">
+          {out.inherited > 0
+            ? `An earlier owner may still hold ${out.inherited} unspent ${out.inherited === 1 ? "signature" : "signatures"} for this pocket; they stop working once its Base nonce reaches ${state.inheritedBelow}.`
+            : out.own > 0
+              ? `${out.own} signed ${out.own === 1 ? "spend has" : "spends have"} not landed on Base yet; all are this owner's.`
+              : "Pocket clear: every signature ever made for it has landed on Base."}
+          {" "}<span className="num">epoch {state.epoch} · Base nonce {state.baseNonce} · next {state.nextNonce}</span>
+        </span>
+      )}
       {done && <Strip tone="money">Sent. <a href={done.explorer} target="_blank" rel="noreferrer">See it on Basescan</a>.</Strip>}
       {error && <Strip tone="warn">{error}</Strip>}
       {isOwner && !open && <div className="row"><Button size="sm" variant="secondary" onClick={() => setOpen(true)} disabled={!canSpend}>{canSpend ? "Spend from the pocket" : "Connect the owner wallet to spend"}</Button></div>}

@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { isAddress, type Hex } from "viem";
 import { requireOwner } from "@/lib/auth";
-import { addStamp, broadcast, EXPLORER, pocketOf, pocketState, prepareUsdcTransfer, stampsOf, toRsv, type Unsigned } from "@/lib/pocket";
+import { addStamp, baseNonce, broadcast, EXPLORER, pocketOf, pocketState, prepareUsdcTransfer, stampsOf, toRsv, type Unsigned } from "@/lib/pocket";
 import { getDoc, putDoc } from "@/lib/db";
 import { addEvent } from "@/lib/store";
 import { callerIp, rateLimit, validPetId } from "@/lib/ratelimit";
@@ -19,7 +19,9 @@ export async function GET(_: Request, { params }: { params: Promise<{ id: string
   if (!validPetId(id)) return NextResponse.json({ error: "Bad pet id" }, { status: 400 });
   try {
     const [state, stamps, view] = await Promise.all([pocketState(id), stampsOf(id), pocketOf(id).catch(() => null)]);
-    return NextResponse.json({ ...state, stamps, epoch: view?.epoch ?? null, nextNonce: view?.next_nonce ?? null });
+    // v11's count against Base's: signatures below inheritedBelow were an earlier owner's
+    const nonce = view ? await baseNonce(state.address).catch(() => null) : null;
+    return NextResponse.json({ ...state, stamps, epoch: view?.epoch ?? null, nextNonce: view?.next_nonce ?? null, inheritedBelow: view?.inherited_below ?? null, baseNonce: nonce });
   } catch (e) {
     return NextResponse.json({ error: e instanceof Error ? e.message : "The pocket is out of reach" }, { status: 502 });
   }
