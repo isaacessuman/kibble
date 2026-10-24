@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { useWallet, describeTxError } from "@/lib/wallet";
 import { candles, prices, proceedsFor, sharesFor, toYocto, yocto } from "@/lib/odds-math";
-import { NotLive, ODDS, FEE, SEASON_NAMES, Ticket, left, ms, nearFmt, title, useHistory, useMarket, useOdds, usePositions, type Market, type PetMeta } from "../odds/shared";
+import { NotLive, ODDS, FEE, SEASON_NAMES, Ticket, useDecimal, left, ms, nearFmt, title, useHistory, useMarket, useOdds, usePositions, type Market, type PetMeta } from "../odds/shared";
 import "../odds/odds.css";
 
 /* Trade (Binance daylight, Trade B), after the split Isaac chose on 24 Oct: season shares only.
@@ -82,8 +82,8 @@ function Ladder({ m, o }: { m: Market; o: number }) {
 
 function OrderForm({ m, o, pet, holding, fresh, onDone }: { m: Market; o: number; pet?: PetMeta; holding: number; fresh: boolean; onDone: () => void }) {
   const wallet = useWallet();
-  const [spend, setSpend] = useState(1);
-  const [sell, setSell] = useState(0);
+  const spendBox = useDecimal(1), sellBox = useDecimal(0);
+  const spend = spendBox.value, setSpend = spendBox.set, sell = sellBox.value, setSell = sellBox.set;
   const [busy, setBusy] = useState<"buy" | "sell" | null>(null);
   const [note, setNote] = useState<string | null>(null);
   useEffect(() => setSell(holding), [holding]);
@@ -106,14 +106,14 @@ function OrderForm({ m, o, pet, holding, fresh, onDone }: { m: Market; o: number
       <div className="kt-sides">
         <div className="kt-side">
           <div className="kt-field"><span>Price</span><span>Market ({(m.prices[o] / 1e6).toFixed(3)})</span></div>
-          <label className="kt-field"><span>Spend</span><input inputMode="decimal" value={spend} onChange={(e) => setSpend(Math.max(0, Number(e.target.value) || 0))} aria-label="NEAR to spend" /><em>NEAR</em></label>
-          <div className="kt-pcts">{[1, 2, 5, 10].map((v) => <button key={v} type="button" onClick={() => setSpend(v)}>{v}</button>)}</div>
+          <label className="kt-field"><span>Spend</span><input inputMode="decimal" value={spendBox.text} onChange={(e) => spendBox.onChange(e.target.value)} aria-label="NEAR to spend" /><em>NEAR</em></label>
+          <div className="kt-pcts">{[0.1, 0.5, 1, 5].map((v) => <button key={v} type="button" onClick={() => setSpend(v)}>{v}</button>)}</div>
           <div className="kt-hint"><span>Get ≈ {nearFmt(getSh)} shares</span><span>pays {nearFmt(getSh)} if it tops the season</span></div>
           {!wallet.account ? <button type="button" className="kt-buy" onClick={() => wallet.connect()}>Connect wallet</button> : <button type="button" className="kt-buy" disabled={!m.open || busy !== null || spend < 0.01} onClick={() => go("buy")}>{busy === "buy" ? "Sign in your wallet" : `Buy ${S}`}</button>}
         </div>
         <div className="kt-side">
           <div className="kt-field"><span>Price</span><span>Market ({Math.max(0, m.prices[o] / 1e6 - 0.005).toFixed(3)})</span></div>
-          <label className="kt-field"><span>Sell</span><input inputMode="decimal" value={sell} onChange={(e) => setSell(Math.max(0, Number(e.target.value) || 0))} aria-label="Shares to sell" /><em>shares</em></label>
+          <label className="kt-field"><span>Sell</span><input inputMode="decimal" value={sellBox.text} onChange={(e) => sellBox.onChange(e.target.value)} aria-label="Shares to sell" /><em>shares</em></label>
           <div className="kt-pcts">{[0.25, 0.5, 0.75, 1].map((v) => <button key={v} type="button" onClick={() => setSell(+(holding * v).toFixed(4))}>{v * 100}%</button>)}</div>
           <div className="kt-hint"><span>Get ≈ {nearFmt(getNear)} NEAR</span><span>hold {nearFmt(holding)}</span></div>
           <button type="button" className="kt-sell" disabled={!m.open || busy !== null || holding <= 0 || sell <= 0 || !wallet.account} onClick={() => go("sell")}>{busy === "sell" ? "Sign in your wallet" : `Sell ${S}`}</button>

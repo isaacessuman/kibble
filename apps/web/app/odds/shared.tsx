@@ -102,6 +102,16 @@ export function preview(m: Market, i: number, side: "buy" | "sell", amount: numb
   return { shares: sh, near: gross * (1 - FEE), avg: sh ? gross / sh : 0, priceAfter: 0, pays: 0 };
 }
 
+/** A number typed into a box: keeps the text as typed ("0.", "0.05") and reads its value, so
+    decimals below 1 can be entered. set() replaces both from a number (chips, Max). */
+export function useDecimal(initial: number) {
+  const [text, setText] = useState(String(initial));
+  const value = Math.max(0, Number(text.replace(",", ".")) || 0);
+  const onChange = (raw: string) => { const t = raw.replace(",", ".").replace(/[^0-9.]/g, ""); if (/^\d*\.?\d*$/.test(t)) setText(t); };
+  const set = (v: number) => setText(String(+v.toFixed(6)));
+  return { text, value, onChange, set };
+}
+
 type Tok = { assetId: string; symbol: string; label: string; decimals: number; price?: number };
 const STATUS_TEXT: Record<string, string> = { PENDING_DEPOSIT: "Waiting for your deposit", KNOWN_DEPOSIT_TX: "Deposit seen, confirming", PROCESSING: "Swapping into NEAR", SUCCESS: "Done: your shares are in", REFUNDED: "Refunded to you", FAILED: "Failed; refunded to you", INCOMPLETE_DEPOSIT: "Deposit too small; refunded" };
 
@@ -109,14 +119,16 @@ const STATUS_TEXT: Record<string, string> = { PENDING_DEPOSIT: "Waiting for your
 export function Ticket({ m, i, pet, pets = {}, holding, fresh, onDone, accent = "#0e9f6e", compact = false }: { m: Market; i: number; pet?: PetMeta; pets?: Record<string, PetMeta>; holding: number; fresh: boolean; onDone: () => void; accent?: string; compact?: boolean }) {
   const wallet = useWallet();
   const [side, setSide] = useState<"buy" | "sell">("buy");
-  const [amount, setAmount] = useState(1);
+  const amt = useDecimal(1);
+  const amount = amt.value, setAmount = amt.set;
   const [pay, setPay] = useState<"near" | "chain">("near");
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState<{ ok: boolean; text: string } | null>(null);
   const [toks, setToks] = useState<Tok[]>([]);
   const [tok, setTok] = useState<Tok | null>(null);
   const [refundTo, setRefundTo] = useState("");
-  const [usd, setUsd] = useState(5);
+  const usdBox = useDecimal(5);
+  const usd = usdBox.value;
   const [dep, setDep] = useState<{ address: string; memo: string | null; amountIn: string; out: string } | null>(null);
   const [st, setSt] = useState<string | null>(null);
   useEffect(() => { if (pay === "chain" && !toks.length) fetch("/api/feed/tokens?all=1").then((r) => r.json()).then((d) => { setToks(d.tokens ?? []); setTok(d.tokens?.[0] ?? null); }).catch(() => undefined); }, [pay, toks.length]);
@@ -167,9 +179,9 @@ export function Ticket({ m, i, pet, pets = {}, holding, fresh, onDone, accent = 
   return (
     <div className={`ko-card ko-ticket${compact ? " is-compact" : ""}`} style={{ borderTopColor: accent }}>
       <div className="ko-ticket__head">{pet && <img src={pet.art} alt="" width={44} height={44} style={{ boxShadow: `0 0 0 3px ${outColor(m, i)}` }} />}<div><b>{what}</b><span>Price {price(m.prices[i])} NEAR a share · {pct(m.prices[i])}% chance</span></div></div>
-      <div className="ko-seg" role="tablist"><button type="button" role="tab" aria-selected={side === "buy"} className={side === "buy" ? "is-on is-buy" : ""} onClick={() => setSide("buy")}>Buy</button><button type="button" role="tab" aria-selected={side === "sell"} className={side === "sell" ? "is-on is-sell" : ""} onClick={() => { setSide("sell"); setAmount(holding); setPay("near"); }} disabled={holding <= 0}>Sell</button></div>
+      <div className="ko-seg" role="tablist"><button type="button" role="tab" aria-selected={side === "buy"} className={side === "buy" ? "is-on is-buy" : ""} onClick={() => setSide("buy")}>Buy</button><button type="button" role="tab" aria-selected={side === "sell"} className={side === "sell" ? "is-on is-sell" : ""} onClick={() => { setSide("sell"); setAmount(holding); setPay("near"); }}>Sell</button></div>
       {pay === "near" && <>
-        <label className="ko-amount"><span>{side === "buy" ? "Amount" : "Shares"}</span><input inputMode="decimal" value={amount} onChange={(e) => setAmount(Math.max(0, Number(e.target.value) || 0))} aria-label={side === "buy" ? "NEAR to spend" : "Shares to sell"} /><em>{side === "buy" ? "NEAR" : "shares"}</em></label>
+        <label className="ko-amount"><span>{side === "buy" ? "Amount" : "Shares"}</span><input inputMode="decimal" value={amt.text} onChange={(e) => amt.onChange(e.target.value)} aria-label={side === "buy" ? "NEAR to spend" : "Shares to sell"} /><em>{side === "buy" ? "NEAR" : "shares"}</em></label>
         <div className="ko-chips">{(side === "buy" ? [0.1, 1, 5, 25] : [0.25, 0.5, 1]).map((v) => <button key={v} type="button" onClick={() => setAmount(side === "buy" ? +(amount + v).toFixed(2) : +(holding * v).toFixed(4))}>{side === "buy" ? `+${v}` : `${v * 100}%`}</button>)}</div>
         <div className="ko-sum">{side === "buy" ? <>
           <div><span>Shares</span><b>{nearFmt(pv.shares)}</b></div><div><span>Average price</span><b>{pv.avg.toFixed(3)}</b></div><div><span>Price after your buy</span><b>{pv.priceAfter.toFixed(2)}</b></div><div className="is-pay"><span>Pays if {riddle ? (i === 0 ? "it cracks it" : "it misses") : `${name} ${m.kind.kind === "season" ? "tops the season" : "wins"}`}</span><b>{nearFmt(pv.pays)} NEAR</b></div>
@@ -182,11 +194,13 @@ export function Ticket({ m, i, pet, pets = {}, holding, fresh, onDone, accent = 
         dep ? <div className="ko-sum"><div><span>Send</span><b>{dep.amountIn} {tok?.symbol}</b></div><div style={{ flexDirection: "column", alignItems: "start", gap: 4 }}><span>To this address ({tok?.label})</span><b style={{ wordBreak: "break-all", fontSize: 13 }}>{dep.address}</b>{dep.memo && <span>Memo: {dep.memo}</span>}</div><div><span>Arrives as</span><b>{dep.out} NEAR of shares</b></div><div className="is-pay"><span>{STATUS_TEXT[st ?? "PENDING_DEPOSIT"] ?? st}</span><b /></div></div>
         : <div className="ko-chain">
           <select value={tok?.assetId ?? ""} onChange={(e) => setTok(toks.find((t) => t.assetId === e.target.value) ?? null)} aria-label="Token and chain">{toks.map((t) => <option key={t.assetId} value={t.assetId}>{t.label}</option>)}</select>
-          <label className="ko-amount"><span>Worth</span><input inputMode="decimal" value={usd} onChange={(e) => setUsd(Number(e.target.value) || 0)} aria-label="US dollars" /><em>USD</em></label>
+          <label className="ko-amount"><span>Worth</span><input inputMode="decimal" value={usdBox.text} onChange={(e) => usdBox.onChange(e.target.value)} aria-label="US dollars" /><em>USD</em></label>
           <input className="ko-input" placeholder={`Refund address on ${tok?.label ?? "that chain"}`} value={refundTo} onChange={(e) => setRefundTo(e.target.value.trim())} />
           <span className="ko-small">The shares are bought for {wallet.account ?? "your NEAR account"} when the deposit lands, at the price then. If the market has closed by then, it is refunded.</span>
         </div>
       )}
+      {side === "sell" && holding <= 0 && <div className="ko-note">You don’t hold any {name} shares here yet. Buy some first; you can sell them back any time before it closes.</div>}
+      {side === "buy" && amount > 0 && amount < 0.01 && <div className="ko-note">The smallest trade is 0.01 NEAR.</div>}
       {note && <div className={`ko-note${note.ok ? " is-ok" : ""}`}>{note.text}</div>}
       {closed ? <div className="ko-note">This market has closed{m.status === "open" ? "; the result is on its way." : "."}</div>
         : !wallet.account ? <button type="button" className="ko-go" style={{ background: accent }} onClick={() => wallet.connect()}>Connect a NEAR wallet</button>
