@@ -63,6 +63,31 @@ enum Key {
     PetFees,
     Proposals,
     Notes,
+    Fills,
+}
+
+/// One of your trades, kept on chain for your trade history (Binance's Trade History): what, when,
+/// how much, and the fee. The newest 100 per account.
+#[near(serializers = [json, borsh])]
+#[derive(Clone, Debug)]
+pub struct Fill {
+    pub at: U64,
+    pub market_id: U64,
+    pub outcome: u8,
+    pub buy: bool,
+    pub shares: U128,
+    /// NEAR paid in (a buy, fee and any storage included) or received (a sale, after the fee)
+    pub near: U128,
+    pub fee: U128,
+}
+const MAX_FILLS: usize = 100;
+
+/// The fee on a buy whose market-maker cost is `net` at price `p` (millionths): net × rate × (1 − p),
+/// the same fee buy_fee takes out of a spend.
+fn fee_on_net(net: u128, p: u32) -> u128 {
+    let r = FEE_RATE_BPS * (1_000_000 - (p.min(1_000_000) as u128));
+    let d = BPS * 1_000_000;
+    (net / d) * r + (net % d) * r / d
 }
 
 #[near(serializers = [json, borsh])]
@@ -430,6 +455,7 @@ impl Contract {
         m.trades += 1;
         pos.shares[i] -= sh as u128;
         pos.taken_out += net;
+        self.record_fill(&who, Fill { at: U64(now), market_id, outcome, buy: false, shares: U128(sh as u128 * MICRO), near: U128(net), fee: U128(fee) });
         self.log_trade(market_id.0, &m, i, false, sh as u128 * MICRO, gross);
         self.markets.insert(market_id.0, m);
         self.positions.insert(key, pos);
@@ -481,32 +507,72 @@ impl Contract {
 
     fn internal_buy(&mut self, market_id: u64, outcome: u8, amount: u128, min_shares: u128, who: AccountId) -> PositionView {
         require!(self.can_buy(market_id, outcome, amount, &who), "You can't buy here: closed, paused, barred, or below 0.01 NEAR");
-        let mut m = self.markets.get(&market_id).cloned().unwrap();
+        let m = self.markets.get(&market_id).cloned().unwrap();
         let i = outcome as usize;
-        let key = (market_id, who.clone());
-        let fresh = !self.positions.contains_key(&key);
+        let fresh = !self.positions.contains_key(&(market_id, who.clone()));
         let storage = if fresh { POSITION_STORAGE } else { 0 };
         let q: Vec<i128> = m.q.iter().map(|x| *x as i128).collect();
         let fee = buy_fee(amount - storage, ppm(lmsr::prices(&q, m.b as i128)[i]));
-        let (ft, fp) = (fee / 2, fee - fee / 2);
         let spend = amount - storage - fee;
         let sh = lmsr::shares_for(&q, m.b as i128, i, micro(spend));
         require!(sh > 0 && (sh as u128) * MICRO >= min_shares, "The price moved; this buys fewer shares than you asked for");
         let mut after = q.clone();
         after[i] += sh;
         let cost = yocto(lmsr::cost(&after, m.b as i128) - lmsr::cost(&q, m.b as i128) + 1).min(spend);
-        // what the maths did not use (rounding, at most a micro-NEAR) goes to the treasury
-        self.treasury += spend - cost + storage;
+        self.apply_buy(market_id, i, who, sh, cost, fee, amount)
+    }
+
+    /// Buy exactly `shares` of `outcome` (Binance's quantity order), paying at most `max_cost`
+    /// (fee and any storage included). The attached NEAR beyond the cost comes back.
+    #[payable]
+    pub fn buy_shares(&mut self, market_id: U64, outcome: u8, shares: U128, max_cost: U128) -> PositionView {
+        let who = env::predecessor_account_id();
+        let attached = env::attached_deposit().as_yoctonear();
+        require!(self.can_buy(market_id.0, outcome, attached, &who), "You can't buy here: closed, paused, barred, or below 0.01 NEAR");
+        let sh = (shares.0 / MICRO) as i128;
+        require!(sh > 0, "Buy at least one micro-share");
+        let (total, cost, fee, _) = self.cost_of_shares(market_id.0, outcome as usize, sh, &who);
+        require!(total <= max_cost.0, "The price moved; these shares now cost more than you allowed");
+        require!(total <= attached, "Attach enough NEAR to cover the cost");
+        let view = self.apply_buy(market_id.0, outcome as usize, who.clone(), sh, cost, fee, total);
+        if attached > total {
+            let _ = Promise::new(who).transfer(NearToken::from_yoctonear(attached - total));
+        }
+        view
+    }
+
+    /// (total, market-maker cost, fee, storage) of buying `sh` micro-shares right now.
+    fn cost_of_shares(&self, market_id: u64, i: usize, sh: i128, who: &AccountId) -> (u128, u128, u128, u128) {
+        let m = self.markets.get(&market_id).expect("No such market");
+        let storage = if self.positions.contains_key(&(market_id, who.clone())) { 0 } else { POSITION_STORAGE };
+        let q: Vec<i128> = m.q.iter().map(|x| *x as i128).collect();
+        let mut after = q.clone();
+        after[i] += sh;
+        let cost = yocto(lmsr::cost(&after, m.b as i128) - lmsr::cost(&q, m.b as i128) + 1);
+        let fee = fee_on_net(cost, ppm(lmsr::prices(&q, m.b as i128)[i]));
+        (cost + fee + storage, cost, fee, storage)
+    }
+
+    /// The books for a buy of `sh` micro-shares that cost the market maker `cost`, with `fee` on top,
+    /// out of `paid` in total; whatever is left of `paid` (storage, rounding) goes to the treasury.
+    #[allow(clippy::too_many_arguments)]
+    fn apply_buy(&mut self, market_id: u64, i: usize, who: AccountId, sh: i128, cost: u128, fee: u128, paid: u128) -> PositionView {
+        let mut m = self.markets.get(&market_id).cloned().unwrap();
+        let key = (market_id, who.clone());
+        let fresh = !self.positions.contains_key(&key);
+        let (ft, fp) = (fee / 2, fee - fee / 2);
+        self.treasury += paid - cost - fee;
         m.q[i] += sh as u128;
         m.cash += cost;
         m.fee_treasury += ft;
         m.fee_pets[i] += fp;
-        m.volume += amount;
+        m.volume += paid;
         m.trades += 1;
         let mut pos = self.positions.get(&key).cloned().unwrap_or_else(|| Position { shares: vec![0; m.outcomes.len()], ..Default::default() });
         pos.shares[i] += sh as u128;
-        pos.paid_in += amount;
-        self.log_trade(market_id, &m, i, true, sh as u128 * MICRO, amount);
+        pos.paid_in += paid;
+        self.log_trade(market_id, &m, i, true, sh as u128 * MICRO, paid);
+        self.record_fill(&who, Fill { at: U64(env::block_timestamp()), market_id: U64(market_id), outcome: i as u8, buy: true, shares: U128(sh as u128 * MICRO), near: U128(paid), fee: U128(fee) });
         if fresh {
             let mut list = self.account_markets.get(&who).cloned().unwrap_or_default();
             list.push(market_id);
@@ -518,6 +584,36 @@ impl Contract {
         self.markets.insert(market_id, m);
         self.positions.insert(key, pos.clone());
         self.view_position(market_id, &pos)
+    }
+
+    fn record_fill(&mut self, who: &AccountId, fill: Fill) {
+        let mut book: LookupMap<AccountId, Vec<Fill>> = LookupMap::new(Key::Fills);
+        let mut list = book.get(who).cloned().unwrap_or_default();
+        list.push(fill);
+        if list.len() > MAX_FILLS {
+            list.remove(0);
+        }
+        book.insert(who.clone(), list);
+        book.flush();
+    }
+
+    /// Your trades, newest first.
+    pub fn fills_of(&self, account_id: AccountId, from_index: Option<u32>, limit: Option<u32>) -> Vec<Fill> {
+        let book: LookupMap<AccountId, Vec<Fill>> = LookupMap::new(Key::Fills);
+        book.get(&account_id).map(|l| l.iter().rev().skip(from_index.unwrap_or(0) as usize).take(limit.unwrap_or(50).min(100) as usize).cloned().collect()).unwrap_or_default()
+    }
+
+    /// What buying exactly `shares` costs right now for `account_id` (fee and storage included).
+    pub fn quote_buy_shares(&self, market_id: U64, outcome: u8, shares: U128, account_id: AccountId) -> Quote {
+        let m = self.markets.get(&market_id.0).expect("No such market");
+        let i = outcome as usize;
+        let sh = (shares.0 / MICRO) as i128;
+        let (total, cost, fee, _) = self.cost_of_shares(market_id.0, i, sh, &account_id);
+        let q: Vec<i128> = m.q.iter().map(|x| *x as i128).collect();
+        let mut after = q.clone();
+        after[i] += sh;
+        let avg = if sh > 0 { (micro(cost) * 1_000_000 / sh) as u32 } else { 0 };
+        Quote { shares: U128(sh as u128 * MICRO), near: U128(total), fee: U128(fee), avg_price: avg, price_after: ppm(lmsr::prices(&after, m.b as i128)[i]) }
     }
 
     fn log_trade(&mut self, id: u64, m: &Market, i: usize, buy: bool, shares: u128, near: u128) {

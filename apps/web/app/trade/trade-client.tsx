@@ -4,9 +4,9 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { useWallet, describeTxError } from "@/lib/wallet";
-import { prices, proceedsFor, sharesFor, toYocto, yocto } from "@/lib/odds-math";
+import { cost as lmsrCost, prices, proceedsFor, sharesFor, toYocto, yocto } from "@/lib/odds-math";
 import { TvChart, type ChartEvent, type ChartTrade } from "./tv-chart";
-import { NotLive, NotesCard, ODDS, ToastHost, ImpactNote, SlippagePicker, impactLevel, impactPct, runTx, useQuoteFlash, useSlippage, Positions, ProposalCard, buyFee, sellFee, Rules, SEASON_NAMES, Ticket, Timeline, useDecimal, left, ms, nearFmt, title, useHistory, useMarket, useOdds, usePositions, type Market, type PetMeta } from "../odds/shared";
+import { AlertCard, FillsTable, NotLive, NotesCard, ODDS, useFills, ToastHost, ImpactNote, SlippagePicker, impactLevel, impactPct, runTx, useQuoteFlash, useSlippage, Positions, ProposalCard, buyFee, sellFee, Rules, SEASON_NAMES, Ticket, Timeline, useDecimal, left, ms, nearFmt, title, useHistory, useMarket, useOdds, usePositions, type Market, type PetMeta } from "../odds/shared";
 import "../odds/odds.css";
 
 /* Trade (Binance daylight, Trade B), after the split Isaac chose on 24 Oct: season shares only.
@@ -83,9 +83,12 @@ function Ladder({ m, o }: { m: Market; o: number }) {
   );
 }
 
-function OrderForm({ m, o, pet, holding, fresh, onDone }: { m: Market; o: number; pet?: PetMeta; holding: number; fresh: boolean; onDone: () => void }) {
+function OrderForm({ m, o, pet, holding, fresh, onDone, exact = false }: { m: Market; o: number; pet?: PetMeta; holding: number; fresh: boolean; onDone: () => void; exact?: boolean }) {
   const wallet = useWallet();
-  const spendBox = useDecimal(1), sellBox = useDecimal(0);
+  const spendBox = useDecimal(1), sellBox = useDecimal(0), qtyBox = useDecimal(1);
+  // Binance's two buy inputs: Total (spend NEAR) or Amount (exact shares, contract upgrade 5)
+  const [mode, setMode] = useState<"near" | "shares">("near");
+  const byShares = exact && mode === "shares";
   const spend = spendBox.value, setSpend = spendBox.set, sell = sellBox.value, setSell = sellBox.set;
   const [busy, setBusy] = useState<"buy" | "sell" | null>(null);
   const [armed, setArmed] = useState<"buy" | "sell" | null>(null);
@@ -94,10 +97,17 @@ function OrderForm({ m, o, pet, holding, fresh, onDone }: { m: Market; o: number
   const slip = useSlippage();
   const q = m.shares.map(yocto), b = yocto(m.b), p0 = m.prices[o] / 1e6;
   // buy: the Uniswap quote rows from the market maker's own maths
-  const avail = Math.max(0, spend - (fresh ? 0.002 : 0));
-  const buyFeeAmt = buyFee(avail, p0);
-  const getSh = sharesFor(q, b, o, avail - buyFeeAmt);
+  const storage = fresh ? 0.002 : 0;
+  // spend mode: shares for the NEAR; shares mode: NEAR for the shares (fee = 0.04 (1 - p) on the cost)
+  const wantSh = qtyBox.value;
+  const exactCost = byShares && wantSh > 0 ? (() => { const a = q.slice(); a[o] += wantSh; return lmsrCost(a, b) - lmsrCost(q, b); })() : 0;
+  const exactFee = exactCost * 0.04 * (1 - p0);
+  const exactTotal = exactCost + exactFee + (byShares ? storage : 0);
+  const avail = byShares ? exactCost + exactFee : Math.max(0, spend - storage);
+  const buyFeeAmt = byShares ? exactFee : buyFee(avail, p0);
+  const getSh = byShares ? wantSh : sharesFor(q, b, o, avail - buyFeeAmt);
   const buyAvg = getSh > 0 ? (avail - buyFeeAmt) / getSh : 0;
+  const payNear = byShares ? exactTotal : spend;
   const buyAfter = (() => { const a = q.slice(); a[o] += getSh; return prices(a, b)[o]; })();
   const buyImpact = impactPct(p0, buyAvg, "buy");
   // sell
@@ -113,8 +123,11 @@ function OrderForm({ m, o, pet, holding, fresh, onDone }: { m: Market; o: number
     const lvl = impactLevel(side === "buy" ? buyImpact : sellImpact);
     if (lvl === 2 && armed !== side) { setArmed(side); return; }
     setBusy(side);
+    const cap = exactTotal * (1 + slip.pct / 100);
     const ok = side === "buy"
-      ? await runTx(() => undefined, () => wallet.call(ODDS, "buy", { market_id: m.id, outcome: o, min_shares: toYocto(getSh * (1 - slip.pct / 100)) }, toYocto(spend), "100000000000000"), `Bought ${nearFmt(getSh)} ${S} for ${nearFmt(spend)} NEAR.`)
+      ? byShares
+        ? await runTx(() => undefined, () => wallet.call(ODDS, "buy_shares", { market_id: m.id, outcome: o, shares: toYocto(wantSh), max_cost: toYocto(cap) }, toYocto(cap), "100000000000000"), `Bought ${nearFmt(wantSh)} ${S} for about ${nearFmt(exactTotal)} NEAR (any change comes back).`)
+        : await runTx(() => undefined, () => wallet.call(ODDS, "buy", { market_id: m.id, outcome: o, min_shares: toYocto(getSh * (1 - slip.pct / 100)) }, toYocto(spend), "100000000000000"), `Bought ${nearFmt(getSh)} ${S} for ${nearFmt(spend)} NEAR.`)
       : await runTx(() => undefined, () => wallet.call(ODDS, "sell", { market_id: m.id, outcome: o, shares: toYocto(sh), min_near: toYocto(getNear * (1 - slip.pct / 100)) }, "0", "60000000000000"), `Sold ${nearFmt(sh)} ${S} for about ${nearFmt(getNear)} NEAR.`);
     setBusy(null); setArmed(null);
     if (ok) onDone();
@@ -127,18 +140,29 @@ function OrderForm({ m, o, pet, holding, fresh, onDone }: { m: Market; o: number
       <div className="kt-sides">
         <div className="kt-side" onKeyDown={submitOnKey("buy")}>
           <div className="kt-field"><span>Price</span><span>Market ({p0.toFixed(3)})</span></div>
-          <label className="kt-field"><span>Spend</span><input inputMode="decimal" value={spendBox.text} onChange={(e) => spendBox.onChange(e.target.value)} aria-label="NEAR to spend" /><em>NEAR</em></label>
-          <div className="kt-pcts">{[0.1, 0.5, 1, 5].map((v) => <button key={v} type="button" onClick={() => setSpend(v)}>{v}</button>)}</div>
+          {exact && <div className="kt-seg kt-mode" role="group" aria-label="Buy by"><button type="button" aria-pressed={mode === "near"} className={mode === "near" ? "is-on" : ""} onClick={() => setMode("near")}>Spend NEAR</button><button type="button" aria-pressed={mode === "shares"} className={mode === "shares" ? "is-on" : ""} onClick={() => setMode("shares")}>Shares</button></div>}
+          {byShares ? <>
+            <label className="kt-field"><span>Shares</span><input inputMode="decimal" value={qtyBox.text} onChange={(e) => qtyBox.onChange(e.target.value)} aria-label="Shares to buy" /><em>shares</em></label>
+            <div className="kt-pcts">{[1, 5, 10, 25].map((v) => <button key={v} type="button" onClick={() => qtyBox.set(v)}>{v}</button>)}</div>
+          </> : <>
+            <label className="kt-field"><span>Spend</span><input inputMode="decimal" value={spendBox.text} onChange={(e) => spendBox.onChange(e.target.value)} aria-label="NEAR to spend" /><em>NEAR</em></label>
+            <div className="kt-pcts">{[0.1, 0.5, 1, 5].map((v) => <button key={v} type="button" onClick={() => setSpend(v)}>{v}</button>)}</div>
+          </>}
           <div className="kt-quote">
-            {row("You receive (est.)", `${nearFmt(getSh)} shares`)}
-            {row("Receive at least", `${nearFmt(getSh * (1 - slip.pct / 100))} shares`, "", "If the price moves past your max slippage before the trade lands, it doesn’t go through and your NEAR stays with you.")}
+            {byShares ? <>
+              {row("You pay (est.)", `${nearFmt(exactTotal, 3)} NEAR`)}
+              {row("Pay at most", `${nearFmt(exactTotal * (1 + slip.pct / 100), 3)} NEAR`, "", "You attach this much; what the shares don’t cost comes straight back. If the price moves past it, nothing trades.")}
+            </> : <>
+              {row("You receive (est.)", `${nearFmt(getSh)} shares`)}
+              {row("Receive at least", `${nearFmt(getSh * (1 - slip.pct / 100))} shares`, "", "If the price moves past your max slippage before the trade lands, it doesn’t go through and your NEAR stays with you.")}
+            </>}
             {row("Avg price · after", `${buyAvg.toFixed(3)} · ${buyAfter.toFixed(3)}`)}
             {row("Price impact", `${buyImpact.toFixed(2)}%`, impactLevel(buyImpact) ? "is-warn" : "")}
             {row("Fee", `${nearFmt(buyFeeAmt + (fresh ? 0.002 : 0), 3)} NEAR${fresh ? " incl. storage" : ""}`)}
             {row("Pays if it tops the season", `${nearFmt(getSh)} NEAR`, "is-up")}
           </div>
           {impactLevel(buyImpact) > 0 && <ImpactNote pct={buyImpact} side="buy" />}
-          {!wallet.account ? <button type="button" className="kt-buy" onClick={() => wallet.connect()}>Connect wallet</button> : <button type="button" className="kt-buy" disabled={!m.open || busy !== null || spend < 0.01} onClick={() => go("buy")}>{busy === "buy" ? "Confirm in your wallet…" : armed === "buy" ? `Buy anyway (${buyImpact.toFixed(1)}% price difference)` : `Buy ${S}`}</button>}
+          {!wallet.account ? <button type="button" className="kt-buy" onClick={() => wallet.connect()}>Connect wallet</button> : <button type="button" className="kt-buy" disabled={!m.open || busy !== null || payNear < 0.01} onClick={() => go("buy")}>{busy === "buy" ? "Confirm in your wallet…" : armed === "buy" ? `Buy anyway (${buyImpact.toFixed(1)}% price difference)` : `Buy ${S}`}</button>}
         </div>
         <div className="kt-side" onKeyDown={submitOnKey("sell")}>
           <div className="kt-field"><span>Price</span><span>Market ({(p0 * (1 - 0.04 * (1 - p0))).toFixed(3)} after fees)</span></div>
@@ -159,7 +183,7 @@ function OrderForm({ m, o, pet, holding, fresh, onDone }: { m: Market; o: number
       <SlippagePicker />
       {!m.open ? <p className="kt-note">This market has closed; trading is over.</p>
         : m.paused_until ? <p className="kt-note">Trading is paused for a few minutes while a clarification is read.</p>
-        : spend > 0 && spend < 0.01 ? <p className="kt-note">The smallest buy is 0.01 NEAR.</p>
+        : payNear > 0 && payNear < 0.01 ? <p className="kt-note">The smallest buy is 0.01 NEAR.</p>
         : wallet.account && holding <= 0 ? <p className="kt-note">Sell unlocks once you hold {S} shares.</p> : null}
     </div>
   );
@@ -220,6 +244,7 @@ export function TradeClient() {
   const info = useSeason();
   const wallet = useWallet();
   const { positions, markets: held, reload: reloadPos } = usePositions(wallet.account);
+  const fills = useFills(wallet.account);
   const [o, setO] = useState<number | null>(params.get("o") !== null && params.get("m") ? Number(params.get("o")) || 0 : null);
   const [bucket, setBucket] = useState<Bucket>("4H");
   const [search, setSearch] = useState("");
@@ -261,6 +286,7 @@ export function TradeClient() {
   const holdings = (
     <div className="kt-holdings" id="holdings">
       <Positions positions={positions} markets={data.markets} held={held} pets={pets} only={(x) => x.kind.kind === "season"} onPick={(id, i) => { if (id === m.id) go(i); }} onDone={done} accent="#2ebd85" />
+      {wallet.account && fills.supported && <div className="kt-panel kt-fillbox"><FillsTable fills={fills.fills} markets={[...data.markets, ...held]} pets={pets} only={(x) => x?.kind.kind === "season"} /></div>}
     </div>
   );
 
@@ -310,7 +336,7 @@ export function TradeClient() {
             <div style={{ padding: "6px 8px 8px" }}><TvChart trades={chartTrades} startPrice={series[0]?.p ?? 1 / m.outcomes.length} now={minute} bucketMs={BUCKETS[bucket]} events={chartEvents} palette={palette} /></div>
             <div className="kt-events">{st?.events.length ? st.events.map((e) => <span key={e.week} className={e.points >= 3 ? "is-up" : ""}>{e.week.slice(5)} · {e.text} · +{e.points}</span>) : <span>No Sunday played yet this season. Points arrive every Sunday at 10:00 UTC.</span>}</div>
           </div>
-          <OrderForm m={m} o={o} pet={pet} holding={pos ? yocto(pos.shares[o] ?? "0") : 0} fresh={!pos} onDone={done} />
+          <OrderForm exact={fills.supported} m={m} o={o} pet={pet} holding={pos ? yocto(pos.shares[o] ?? "0") : 0} fresh={!pos} onDone={done} />
           <div className="kt-panel kt-chainbox">
             <button type="button" className="kt-link" onClick={() => setChain(!chain)}>{chain ? "Hide" : "Pay from another chain"} ›</button>
             {chain && <Ticket key={`${m.id}-${o}`} m={m} i={o} pet={pet} pets={pets} holding={0} fresh={!pos} onDone={done} accent="#2ebd85" compact buyOnly />}
@@ -322,6 +348,7 @@ export function TradeClient() {
             <div className="kt-prow kt-lhead"><span>Pair</span><span>Price</span><span>Points</span></div>
             {pairs.map((r) => <button key={r.id} type="button" className={`kt-prow${r.i === o ? " is-on" : ""}`} onClick={() => go(r.i)}><span>{r.p && <img src={r.p.art} alt="" width={18} height={18} />}<b>{sym(r.p, r.id, seasonOf(m))}</b></span><span>{(m.prices[r.i] / 1e6).toFixed(3)}</span><span>{r.pts}</span></button>)}
           </div>
+          <div className="kt-alertbox"><AlertCard m={m} i={o} pets={pets} /></div>
           <div className="kt-panel kt-tape">
             <div className="kt-ptitle">Market trades</div>
             <div className="kt-trow kt-lhead"><span>Price</span><span>NEAR</span><span>Time</span></div>

@@ -145,3 +145,16 @@ To settle a flagged market as the admin (outcome is the index, or null to void):
 ```bash
 near contract call-function as-transaction odds.kibble.near settle_flagged json-args '{"market_id":"<id>","outcome":0}' prepaid-gas '60 Tgas' attached-deposit '0 NEAR' sign-as kibble.near network-config mainnet sign-with-keychain send
 ```
+
+## Upgrade 5 (24 Oct): your fills on chain, buy exact shares
+
+From docs/ODDS-RESEARCH.md section 11 (Binance's Trade History and quantity orders):
+- **Every trade is recorded per account**: time, market, outcome, side, shares, NEAR, fee. `fills_of(account_id, from_index?, limit?)` returns them newest first, and the newest 100 are kept per account. This feeds the trade history and CSV export on Predict and Trade.
+- **`buy_shares(market_id, outcome, shares, max_cost)`** (payable) buys exactly that many shares. The cost includes the same fee rule as `buy` (0.04 × (1 − p) on the market maker's cost) and any first-position storage. It refuses if the cost exceeds `max_cost`, and returns the attached change. `quote_buy_shares(market_id, outcome, shares, account_id)` prices it.
+- Buys now share one booking path, `apply_buy`, and the books are unchanged.
+
+New storage key only, so no migration is needed. 28 tests. Build: 339,339 bytes, sha256 `764d242ae6225b96ec81c227e43ae89a3bd1bfa7ac94753dbba2e61f28a0dc67`.
+
+```bash
+cd "/Users/isaacessuman/Near Hackathon Project" && near contract deploy odds.kibble.near use-file target/near/kibble_odds/kibble_odds.wasm without-init-call network-config mainnet sign-with-keychain send
+```

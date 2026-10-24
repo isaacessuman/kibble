@@ -546,3 +546,45 @@ fn a_clarification_is_add_only_and_pauses_trading_for_ten_minutes() {
     buy(&mut c, alice(), id, 0, NEAR, T0 + HOUR + 11 * 60_000_000_000);
     assert!(c.get_market(U64(id)).unwrap().paused_until.is_none());
 }
+
+// ------------------------------------------------------------- your fills; buying exact shares
+
+#[test]
+fn every_trade_is_kept_in_your_fills_newest_first() {
+    let mut c = setup();
+    let id = duel_market(&mut c, NEAR);
+    let a = buy(&mut c, alice(), id, 0, NEAR, T0 + 1);
+    ctx(alice(), 0, T0 + 2);
+    let half = a.shares[0].0 / 2 / MICRO * MICRO;
+    let _ = c.sell(U64(id), 0, U128(half), U128(0));
+    let f = c.fills_of(alice(), None, None);
+    assert_eq!(f.len(), 2);
+    assert!(!f[0].buy && f[1].buy, "newest first");
+    assert_eq!(f[1].near.0, NEAR, "a buy records what was paid");
+    assert_eq!(f[1].shares.0, a.shares[0].0);
+    assert!(f[0].fee.0 > 0 && f[1].fee.0 > 0);
+    assert_eq!(f[0].shares.0, half);
+    assert!(c.fills_of(bob(), None, None).is_empty());
+    assert_eq!(c.fills_of(alice(), Some(1), Some(5)).len(), 1);
+}
+
+#[test]
+fn buying_exact_shares_costs_the_quote_and_respects_max_cost() {
+    let mut c = setup();
+    let id = duel_market(&mut c, NEAR);
+    let want = 3 * NEAR / 2; // 1.5 shares
+    let q = c.quote_buy_shares(U64(id), 1, U128(want), alice());
+    assert_eq!(q.shares.0, want);
+    assert!(q.near.0 > want / 2, "1.5 shares at about 0.5+ cost more than 0.75 NEAR");
+    assert!(panics(&mut c, |c| { ctx(alice(), 2 * NEAR, T0 + 1); c.buy_shares(U64(id), 1, U128(want), U128(q.near.0 - 1)); }), "max_cost guards the price");
+    assert!(panics(&mut c, |c| { ctx(alice(), q.near.0 - 1, T0 + 1); c.buy_shares(U64(id), 1, U128(want), U128(q.near.0)); }), "must attach enough");
+    assert!(panics(&mut c, |c| { ctx(owner_a(), 2 * NEAR, T0 + 1); c.buy_shares(U64(id), 1, U128(want), U128(2 * NEAR)); }), "barred stays barred");
+    ctx(alice(), 2 * NEAR, T0 + 1);
+    let pos = c.buy_shares(U64(id), 1, U128(want), U128(q.near.0));
+    assert_eq!(pos.shares[1].0, want, "exactly the shares asked for");
+    assert_eq!(pos.paid_in.0, q.near.0, "paid the quote; the rest of the 2 NEAR goes back");
+    let f = c.fills_of(alice(), None, None);
+    assert_eq!((f[0].buy, f[0].near.0, f[0].shares.0), (true, q.near.0, want));
+    // the same fee rule as a spend-NEAR buy: rate x (1 - p) on what the market maker takes
+    assert_eq!(f[0].fee.0, fee_on_net(q.near.0 - q.fee.0 - POSITION_STORAGE, 500_000));
+}

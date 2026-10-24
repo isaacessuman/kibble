@@ -7,6 +7,7 @@ import { finalize, live, markets, openDuelMarket, openRiddleMarket, openSeasonMa
 import { tournamentOf, weekMarket, weekOf } from "./tournament";
 import { isCorrect, pickRiddle, type Riddle } from "./riddles";
 import { SEASONS, seasonMarket, standings } from "./season";
+import { checkAlerts } from "./odds-alerts";
 
 /* Kibble Odds runs itself from the hourly check:
    - Featured duels: two a day, bells at 12:00 and 18:00 UTC. Six hours before each bell a house pet
@@ -285,6 +286,8 @@ export async function oddsTick(now = Date.now()): Promise<string> {
   notes.push(await season(now).catch((e: unknown) => `season failed: ${e instanceof Error ? e.message.slice(0, 80) : "?"}`));
   notes.push(await featured(now).catch((e: unknown) => `featured failed: ${e instanceof Error ? e.message.slice(0, 80) : "?"}`));
   notes.push(await sunday(now).catch((e: unknown) => `sunday failed: ${e instanceof Error ? e.message.slice(0, 80) : "?"}`));
+  const alerted = await checkAlerts(all).catch(() => 0);
+  if (alerted) notes.push(`sent ${alerted} price alerts`);
   const paid = await petFees(all).catch(() => 0);
   if (paid) notes.push(`paid ${paid} pets their fees`);
   return notes.join("; ");

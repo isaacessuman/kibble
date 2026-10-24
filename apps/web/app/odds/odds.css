@@ -288,3 +288,16 @@ html[data-kt-palette="cvd"] .kt-lrow i.is-dn{background:#f2994a1f}html[data-kt-p
 .ko-steps li.is-now{color:var(--k-ink);font-weight:800}.ko-steps li.is-now::before{border-color:var(--k-up);animation:koPulse 1.2s infinite}
 .ko-steps li.is-bad{color:#b3261e;font-weight:800}.ko-steps li.is-bad::before{background:#f6465d;border-color:#f6465d}
 @keyframes koPulse{50%{opacity:.35}}
+.ko-alert__row{display:flex;gap:8px;align-items:center;flex-wrap:wrap;font-size:14px}
+.ko-seg2{display:inline-flex;background:#f3efe7;border-radius:999px;padding:2px}.ko-seg2 button{border:0;background:transparent;border-radius:999px;padding:4px 12px;font:800 13px "Nunito",sans-serif;color:var(--k-soft);cursor:pointer;min-height:30px}.ko-seg2 button.is-on{background:#fff;color:var(--k-ink);box-shadow:0 1px 2px rgba(0,0,0,.08)}
+.ko-alert__pct{display:inline-flex;align-items:center;gap:2px;font-weight:800}.ko-alert__pct input{width:58px;min-height:34px;border:1.5px solid var(--k-line);border-radius:10px;padding:0 8px;font:600 14px "DM Mono",monospace}
+.ko-alert a.ko-mini{align-self:flex-start;text-decoration:none;display:inline-flex;align-items:center;background:#229ed9;color:#fff}
+.kt-alertbox{container:ko/inline-size}.kt-alertbox .ko-card{border-radius:10px;box-shadow:none;border:0}
+.ko-fills{display:flex;flex-direction:column;gap:8px;container:kofill/inline-size}
+.ko-fills__head{display:flex;justify-content:space-between;align-items:center}
+.ko-fills__table{display:flex;flex-direction:column;overflow-x:auto}
+.ko-fill{display:grid;grid-template-columns:92px minmax(90px,1.4fr) 44px 64px 54px 64px 54px;gap:8px;padding:6px 0;border-bottom:1px solid var(--k-line);font:500 12px "DM Mono",monospace;min-width:520px}
+.ko-fill.is-head{font-family:"Nunito",sans-serif;font-weight:800;color:var(--k-soft)}.ko-fill>span:nth-child(2){font-family:"Nunito",sans-serif;font-weight:700;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ko-fill .is-up{color:var(--k-up)}.ko-fill .is-down{color:var(--k-dn)}
+.kt-mode{align-self:flex-start}
+.kt-fillbox{padding:12px 14px}

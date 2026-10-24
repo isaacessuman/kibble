@@ -4,7 +4,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useWallet } from "@/lib/wallet";
 import { yocto } from "@/lib/odds-math";
-import { Activity, NotLive, NotesCard, ToastHost, Positions, ProposalCard, RevealCard, Rules, Ticket, Timeline, stage, left, ms, nearFmt, outArt, outColor, outName, pct, price, sellPrice, subject, title, useHistory, useMarket, useOdds, usePositions, type Market, type PetMeta, type SideRequest } from "../odds/shared";
+import { Activity, AlertCard, FillsTable, NotLive, useFills, NotesCard, ToastHost, Positions, ProposalCard, RevealCard, Rules, Ticket, Timeline, stage, left, ms, nearFmt, outArt, outColor, outName, pct, price, sellPrice, subject, title, useHistory, useMarket, useOdds, usePositions, type Market, type PetMeta, type SideRequest } from "../odds/shared";
 import "../odds/odds.css";
 
 /* Predict (the split Isaac chose on 24 Oct): today's quick questions. The home is a grid of every
@@ -123,6 +123,7 @@ export function PredictClient() {
   const { data, error, reload } = useOdds();
   const wallet = useWallet();
   const { positions, markets: held, reload: reloadPos } = usePositions(wallet.account);
+  const fills = useFills(wallet.account);
   const list = useMemo(() => (data?.markets ?? []).filter((m) => m.kind.kind !== "season" && m.status === "open").sort((a, b) => ms(a.close_at) - ms(b.close_at)), [data]);
   const resolved = useMemo(() => (data?.markets ?? []).filter((m) => m.kind.kind !== "season" && m.status !== "open").slice(0, 12), [data]);
   const [sel, setSel] = useState<string | null>(null);
@@ -149,7 +150,7 @@ export function PredictClient() {
   if (!data.live) return <NotLive />;
 
   const modes = <nav className="ko-modes" aria-label="Kibble Odds"><Link href="/predict" className="is-on" onClick={() => open(null)}><b>Predict</b><span>today’s questions · pick and sell</span></Link><Link href="/trade"><b>Trade</b><span>season shares · candles</span></Link><a href="#positions"><b>Mine</b><span>positions and claims</span></a></nav>;
-  const mine = <div id="positions"><Positions positions={positions} markets={data.markets} held={held} pets={pets} onPick={(id, o, side) => { const x = data.markets.find((y) => y.id === id) ?? held.find((y) => y.id === id); if (x?.kind.kind === "season") window.location.href = `/trade?m=${id}&o=${o}`; else { open(id, o); if (side) setReq((r) => ({ side, n: r.n + 1 })); } }} onDone={done} /></div>;
+  const mine = <div id="positions"><Positions positions={positions} markets={data.markets} held={held} pets={pets} onPick={(id, o, side) => { const x = data.markets.find((y) => y.id === id) ?? held.find((y) => y.id === id); if (x?.kind.kind === "season") window.location.href = `/trade?m=${id}&o=${o}`; else { open(id, o); if (side) setReq((r) => ({ side, n: r.n + 1 })); } }} onDone={done} />{fills.fills.length > 0 && <div className="ko-card ko-pos"><FillsTable fills={fills.fills} markets={[...data.markets, ...held]} pets={pets} only={(x) => x?.kind.kind !== "season"} compact /></div>}</div>;
 
   if (!m || m.kind.kind === "season") {
     return (
@@ -212,6 +213,7 @@ export function PredictClient() {
         </div>
         <div className="ko-col">
           <Ticket key={`${m.id}-${pick}`} m={m} i={pick} pet={m.kind.kind === "riddle" ? s : pets[m.outcomes[pick]]} pets={pets} holding={pos ? yocto(pos.shares[pick] ?? "0") : 0} fresh={!pos} onDone={done} accent={m.kind.kind === "riddle" ? outColor(m, pick) : undefined} request={req} />
+          <AlertCard m={m} i={pick} pets={pets} />
           {list.filter((x) => x.id !== m.id).length > 0 && <div className="ko-card ko-more"><span className="ko-lbl">More questions</span>{list.filter((x) => x.id !== m.id).slice(0, 5).map((x) => <button key={x.id} type="button" onClick={() => open(x.id)}><span>{title(x, pets)}</span><b>{summary(x, pets)}</b></button>)}</div>}
           {mine}
         </div>

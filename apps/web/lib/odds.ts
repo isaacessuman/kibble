@@ -92,6 +92,12 @@ export const payPet = (petId: string) => call("pay_pet", { pet_id: petId }, "60 
 export const voidStale = (marketId: string) => call("void_stale", { market_id: marketId }, "60 Tgas");
 export const finalize = (marketId: string) => call("finalize", { market_id: marketId }, "60 Tgas");
 export const clarify = (marketId: string, text: string) => call("clarify", { market_id: marketId, text }, "30 Tgas");
+export type Fill = { at: string; market_id: string; outcome: number; buy: boolean; shares: string; near: string; fee: string };
+/** An account's trades (upgrade 5); null when the contract doesn't have the view yet. */
+export const fillsOf = async (account: string): Promise<Fill[] | null> => {
+  try { return (await near().view(ODDS, "fills_of", { account_id: account, limit: 100 })) as Fill[]; }
+  catch (e) { if (missing(e)) return null; throw e; }
+};
 export const notes = async (marketId: string) => (await view<Note[]>("notes", { market_id: marketId }).catch(() => null)) ?? [];
 
 /** The fingerprint a duel market seals at the bell and the arena records at settlement: the

@@ -4,6 +4,7 @@ import { getPetView } from "@/lib/near";
 import { dailyLetter, today } from "@/lib/letter";
 import { sendLetter, sendTelegram, subscribe, subscriptions, telegramConfigured, unsubscribe } from "@/lib/telegram";
 import { validPetId } from "@/lib/ratelimit";
+import { addAlert, alertsOf, clearAlerts, parseAlert } from "@/lib/odds-alerts";
 
 export const runtime = "nodejs";
 export const maxDuration = 60;
@@ -23,7 +24,7 @@ const ok = (given: string | null) => {
 
 type Update = { message?: { chat: { id: number; first_name?: string }; text?: string } };
 
-const HELP = `I deliver your Kibble pet's daily letter.\n\n/start <pet number> to subscribe (for example /start 3)\n/letter to get today's letters now\n/pets to see which pets write to you\n/stop to end the letters\n\nFind your pet's number on its page at ${SITE}.`;
+const HELP = `I deliver your Kibble pet's daily letter.\n\n/start <pet number> to subscribe (for example /start 3)\n/letter to get today's letters now\n/pets to see which pets write to you\n/stop to end the letters\n/alerts to see your Kibble Odds price alerts\n\nFind your pet's number on its page at ${SITE}.`;
 
 export async function POST(req: Request) {
   if (!telegramConfigured()) return NextResponse.json({ error: "The bot is not configured" }, { status: 503 });
@@ -35,7 +36,16 @@ export async function POST(req: Request) {
   const [cmd, arg] = msg.text.trim().split(/\s+/, 2);
   const command = cmd.toLowerCase().replace(/@.+$/, "");
   try {
-    if (command === "/start" || command === "/subscribe") {
+    const alert = command === "/start" ? parseAlert(arg ?? "") : null;
+    if (alert) {
+      await sendTelegram(chatId, await addAlert(chatId, alert));
+    } else if (command === "/alerts") {
+      const list = await alertsOf(chatId);
+      await sendTelegram(chatId, list.length ? `Your Kibble Odds alerts:\n${list.map((a) => `market ${a.market}, outcome ${a.outcome}: ${a.dir === "u" ? "above" : "below"} ${a.pct}%`).join("\n")}\n\n/clearalerts to remove them.` : "No alerts. Set one from a pet’s page on Kibble Trade.");
+    } else if (command === "/clearalerts") {
+      await clearAlerts(chatId);
+      await sendTelegram(chatId, "All your Kibble Odds alerts are cleared.");
+    } else if (command === "/start" || command === "/subscribe") {
       if (!validPetId(arg ?? "")) {
         await sendTelegram(chatId, `Which pet? Send /start followed by its number, like /start 3.\n\n${HELP}`);
       } else {

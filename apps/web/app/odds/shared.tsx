@@ -562,6 +562,61 @@ export function NotesCard({ notes }: { notes: Note[] }) {
   );
 }
 
+/** A price alert over Telegram (Binance-style): pick above/below and a percentage, then open the
+    bot, which records it; the hourly check messages you once when it's crossed. */
+export function AlertCard({ m, i, pets }: { m: Market; i: number; pets: Record<string, PetMeta> }) {
+  const bot = process.env.NEXT_PUBLIC_TELEGRAM_BOT;
+  const now = pct(m.prices[i]);
+  const [dir, setDir] = useState<"u" | "d">("u");
+  const [level, setLevel] = useState(Math.min(99, now + 10));
+  useEffect(() => { setLevel(dir === "u" ? Math.min(99, now + 10) : Math.max(1, now - 10)); }, [dir, i]); // a new direction or outcome resets the level
+  if (!bot || !m.open) return null;
+  return (
+    <div className="ko-card ko-rules ko-alert">
+      <span className="ko-lbl">Price alert</span>
+      <div className="ko-alert__row">
+        <span>Tell me on Telegram when {outName(m, i, pets)} goes</span>
+        <span className="ko-seg2" role="group" aria-label="Direction"><button type="button" aria-pressed={dir === "u"} className={dir === "u" ? "is-on" : ""} onClick={() => setDir("u")}>above</button><button type="button" aria-pressed={dir === "d"} className={dir === "d" ? "is-on" : ""} onClick={() => setDir("d")}>below</button></span>
+        <label className="ko-alert__pct"><input type="number" min={1} max={99} value={level} onChange={(e) => setLevel(Math.max(1, Math.min(99, Math.round(Number(e.target.value) || 0))))} aria-label="Percent" />%</label>
+      </div>
+      <a className="ko-mini" href={`https://t.me/${bot}?start=a_${m.id}_${i}_${dir}_${level}`} target="_blank" rel="noreferrer">Set it in Telegram</a>
+      <span className="ko-small">Now {now}%. Checked every hour; sent once. /alerts in the bot lists them.</span>
+    </div>
+  );
+}
+
+export type Fill = { at: string; market_id: string; outcome: number; buy: boolean; shares: string; near: string; fee: string };
+/** Your trades from the contract (upgrade 5): { supported } says whether the contract has them. */
+export function useFills(account: string | null | undefined) {
+  const [state, setState] = useState<{ supported: boolean; fills: Fill[] }>({ supported: false, fills: [] });
+  const load = useCallback(() => { if (account) fetch(`/api/odds/fills?account=${account}`).then((r) => r.json()).then((d) => { if (!d.error) setState({ supported: !!d.supported, fills: d.fills ?? [] }); }).catch(() => undefined); }, [account]);
+  useEffect(() => { load(); const t = setInterval(load, 20_000); return () => clearInterval(t); }, [load]);
+  return { ...state, reload: load };
+}
+
+/** Binance's Trade History: your fills with price and fee, and a CSV export. */
+export function FillsTable({ fills, markets, pets, only, compact = false }: { fills: Fill[]; markets: Market[]; pets: Record<string, PetMeta>; only?: (m: Market | undefined) => boolean; compact?: boolean }) {
+  const rows = fills.filter((f) => !only || only(markets.find((m) => m.id === f.market_id)));
+  const nameOf = (f: Fill) => { const m = markets.find((x) => x.id === f.market_id); return m ? `${outName(m, f.outcome, pets)}${m.kind.kind === "riddle" ? ` (${subject(m, pets)?.name ?? "riddle"})` : ""}` : `market ${f.market_id} · ${f.outcome}`; };
+  const csv = () => {
+    const head = "time_utc,market,outcome,side,shares,near,price,fee_near";
+    const body = rows.map((f) => { const sh = yocto(f.shares), n = yocto(f.near); return [new Date(ms(f.at)).toISOString(), f.market_id, `"${nameOf(f).replace(/"/g, "'")}"`, f.buy ? "buy" : "sell", sh.toFixed(6), n.toFixed(6), sh ? (n / sh).toFixed(4) : "", yocto(f.fee).toFixed(6)].join(","); });
+    const url = URL.createObjectURL(new Blob([[head, ...body].join("\n")], { type: "text/csv" }));
+    const a = document.createElement("a"); a.href = url; a.download = "kibble-odds-trades.csv"; a.click(); URL.revokeObjectURL(url);
+  };
+  return (
+    <div className={`ko-fills${compact ? " is-compact" : ""}`}>
+      <div className="ko-fills__head"><span className="ko-lbl">Trade history</span>{rows.length > 0 && <button type="button" className="ko-mini" onClick={csv}>Export CSV</button>}</div>
+      {rows.length ? <div className="ko-fills__table" role="table" aria-label="Your trades">
+        <div className="ko-fill is-head" role="row"><span>Time (UTC)</span><span>What</span><span>Side</span><span>Shares</span><span>Price</span><span>NEAR</span><span>Fee</span></div>
+        {rows.slice(0, compact ? 8 : 50).map((f, k) => { const sh = yocto(f.shares), n = yocto(f.near); return (
+          <div key={k} className="ko-fill" role="row"><span>{new Date(ms(f.at)).toISOString().slice(5, 16).replace("T", " ")}</span><span>{nameOf(f)}</span><span className={f.buy ? "is-up" : "is-down"}>{f.buy ? "Buy" : "Sell"}</span><span>{nearFmt(sh)}</span><span>{sh ? (n / sh).toFixed(3) : "–"}</span><span>{nearFmt(n)}</span><span>{nearFmt(yocto(f.fee), 3)}</span></div>
+        ); })}
+      </div> : <span className="ko-small">No trades yet.</span>}
+    </div>
+  );
+}
+
 /** The trade log, newest first. */
 export function Activity({ m, trades, pets }: { m: Market; trades: Trade[]; pets: Record<string, PetMeta> }) {
   const list = trades.slice(-12).reverse();
