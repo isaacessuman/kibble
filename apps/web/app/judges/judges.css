@@ -50,12 +50,12 @@
 /* under the hood */
 .jd-hood{display:flex;flex-direction:column;gap:16px;background:var(--sky-soft);padding:26px 28px}
 .jd-hood__text{display:flex;flex-direction:column;gap:8px;max-width:72ch}
-.jd-hood__grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px}
+.jd-hood__grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(200px,100%),1fr));gap:10px}
 .jd-hood__tile{display:flex;flex-direction:column;gap:2px;background:var(--cream-000);border-radius:var(--radius-sm);padding:12px 14px;text-decoration:none;color:var(--ink);min-width:0}
 .jd-hood__tile .jd-tool__name{color:var(--sky);overflow-wrap:anywhere}
 
 @keyframes jd-in{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
-@media (max-width:1100px){.jd-tracks{grid-template-columns:repeat(3,minmax(0,1fr))}.jd-hood__grid{grid-template-columns:repeat(2,minmax(0,1fr))}.jd-tools{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media (max-width:1100px){.jd-tracks{grid-template-columns:repeat(3,minmax(0,1fr))}.jd-tools{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media (max-width:900px){
   .jd .kb-hero{grid-template-columns:1fr}
   .jd-guide{max-width:320px}

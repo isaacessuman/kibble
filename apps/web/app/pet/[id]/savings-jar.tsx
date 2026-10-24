@@ -83,6 +83,7 @@ export function SavingsJar({ petId, petName, bowlNear, isWalletOwner }: { petId:
 
   return (
     <div className="kb-jar">
+      <div className="kb-jar__grid">
       <div className="card kb-jar__card">
         <div className="kb-jar__head">
           <h3 className="display-sm">{petName}&apos;s savings jar</h3>
@@ -151,6 +152,7 @@ export function SavingsJar({ petId, petName, bowlNear, isWalletOwner }: { petId:
           <span className="small muted">{mode === "unsave" && toWallet ? `Only the owner can withdraw. It goes to the wallet that asks, once validators release it, even if ${petName} changes hands meanwhile.` : `Only the owner can stake or withdraw. Savings come back to ${petName}'s bowl, or to the owner's wallet when the owner asks.`}</span>
         </div>
       )}
+      </div>
     </div>
   );
 }

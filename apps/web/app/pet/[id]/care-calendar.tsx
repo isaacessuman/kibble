@@ -25,6 +25,7 @@ export function CareCalendar({ pet, record, form }: { pet: Pet; record: CareReco
   ];
   return (
     <div className="kb-care">
+      <div className="kb-care__cols">
       <div className="card kb-care__cal">
         <div className="kb-care__head">
           <h3 className="display-sm">{pet.name}&apos;s {record.age <= WEEKS * 7 ? `first ${record.age} ${record.age === 1 ? "day" : "days"}` : `last ${WEEKS} weeks`}</h3>
@@ -44,6 +45,7 @@ export function CareCalendar({ pet, record, form }: { pet: Pet; record: CareReco
           {form ? <>Grew up <b style={{ color: FORMS[form].color }}>{FORMS[form].name}</b>. {FORMS[form].rule}</> :
             <>Heading for <b style={{ color: FORMS[heading].color }}>{FORMS[heading].name}</b> at level 5. {heading === "cherished" ? `Stay at ${CHERISHED_MAX_MISSES} or fewer hungry days to keep it (${misses} so far).` : FORMS[heading].rule}</>}
         </p>
+      </div>
       </div>
     </div>
   );

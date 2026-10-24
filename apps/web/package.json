@@ -15,7 +15,8 @@
     "seed:status": "node --env-file=../../.env scripts/seed-world.mjs status",
     "seed:dry": "node --env-file=../../.env scripts/seed-world.mjs seed --dry",
     "seed": "node --env-file=../../.env scripts/seed-world.mjs seed",
-    "seed:wake": "node --env-file=../../.env scripts/seed-world.mjs wake"
+    "seed:wake": "node --env-file=../../.env scripts/seed-world.mjs wake",
+    "check:layout": "node scripts/layout-check.mjs"
   },
   "dependencies": {
     "@hot-labs/near-connect": "0.11.4",

@@ -233,7 +233,6 @@ export function PetHome({ pet: initial, history = [], lastReceipt = null, others
             {access?.kind === "owner" && <FirstDay pet={pet} talked={msgs.some((m) => m.from === "pet")} onFeed={() => setFeeding(true)} challenge={challenge} />}
             {access?.kind === "owner" && <Wardrobe pet={{ ...pet, outfit }} token={access.token} onDressed={(v) => { absorb(v); router.refresh(); }} />}
             <Pocket petId={pet.id} petName={pet.name} token={access?.kind === "owner" ? access.token : undefined} isOwner={access?.kind === "owner"} />
-            <SavingsJar petId={pet.id} petName={pet.name} bowlNear={pet.balanceUsd / nearUsd()} isWalletOwner={isWalletOwner} />
             <div className="card stack" style={{ gap: 8 }}>
               <span className="label muted">The daily letter</span>
               <span className="small muted">{pet.name} writes to its owner every morning: what happened, how it feels, one small ask. Not charged.</span>
@@ -354,7 +353,9 @@ export function PetHome({ pet: initial, history = [], lastReceipt = null, others
           )}
         </div>
       </div>
-    <div style={{ gridColumn: "1 / -1" }}>
+      {/* full width, under both columns: the jar lays itself out by the space it has */}
+      <SavingsJar petId={pet.id} petName={pet.name} bowlNear={pet.balanceUsd / nearUsd()} isWalletOwner={isWalletOwner} />
+      <div style={{ gridColumn: "1 / -1" }}>
         <Play pet={pet} others={others} isOwner={access?.kind === "owner"} onSay={(t) => send(t)} />
       </div>
     </section>
