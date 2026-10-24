@@ -4,7 +4,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useWallet } from "@/lib/wallet";
 import { yocto } from "@/lib/odds-math";
-import { NotLive, Positions, Ticket, left, ms, nearFmt, outArt, outColor, outName, pct, price, subject, title, useHistory, useMarket, useOdds, usePositions, type Market, type PetMeta } from "../odds/shared";
+import { NotLive, Positions, Ticket, left, ms, nearFmt, outArt, outColor, outName, pct, price, sellPrice, subject, title, useHistory, useMarket, useOdds, usePositions, type Market, type PetMeta, type SideRequest } from "../odds/shared";
 import "../odds/odds.css";
 
 /* Predict (the split Isaac chose on 24 Oct): today's quick questions. The home is a grid of every
@@ -16,7 +16,15 @@ import "../odds/odds.css";
 type Filter = "all" | "duel" | "riddle" | "tournament" | "resolved";
 const FILTERS: Array<[Filter, string]> = [["all", "All"], ["duel", "Duels"], ["riddle", "Riddle of the day"], ["tournament", "Sunday"], ["resolved", "Resolved"]];
 const KIND_LABEL: Record<string, [string, string]> = { duel: ["Duel", "#ff6a2a"], riddle: ["Riddle of the day", "#8a6cf0"], tournament: ["Sunday", "#c49000"] };
-const closes = (m: Market) => (m.open ? (m.kind.kind === "duel" ? `bell in ${left(m.close_at)}` : `closes in ${left(m.close_at)}`) : m.status === "open" ? "result on its way" : m.status === "resolved" ? "resolved" : "void, refunded");
+const closes = (m: Market) => (m.open ? (m.kind.kind === "duel" ? `bell in ${left(m.close_at)}` : `closes in ${left(m.close_at)}`) : m.status === "open" ? "result on its way" : m.status === "resolved" ? "resolved" : "void · claim your refund");
+
+/** One line for a question in a list: the leader and its chance, or Yes's chance. */
+function summary(m: Market, pets: Record<string, PetMeta>) {
+  if (m.kind.kind === "riddle") return `Yes ${pct(m.prices[0])}%`;
+  const lead = m.prices.indexOf(Math.max(...m.prices));
+  const tied = m.prices.every((p) => p === m.prices[0]);
+  return tied ? `${m.outcomes.length} at ${pct(m.prices[0])}%` : `${outName(m, lead, pets)} ${pct(m.prices[lead])}%`;
+}
 
 function Chart({ m, pets, hist }: { m: Market; pets: Record<string, PetMeta>; hist: Array<{ at: number; p: number[] }> }) {
   const [range, setRange] = useState<"1H" | "6H" | "1D" | "All">("All");
@@ -54,7 +62,7 @@ function Chart({ m, pets, hist }: { m: Market; pets: Record<string, PetMeta>; hi
         {shown.map((i) => <circle key={i} cx={X(x1)} cy={Y(data[data.length - 1]?.p[i] ?? 0)} r={4.5} fill={outColor(m, i)} />)}
         {labels.map((l) => <g key={l.i}><text x={X(x1) + 12} y={l.y - 2} className="ko-endname" fill={outColor(m, l.i)}>{outName(m, l.i, pets)}</text><text x={X(x1) + 12} y={l.y + 14} className="ko-endpct" fill={outColor(m, l.i)}>{Math.round(l.v * 100)}%</text></g>)}
       </svg>
-      <div className="ko-chart__foot"><span>{nearFmt(yocto(m.volume))} NEAR traded · {m.trades} trades · {m.status === "resolved" ? `${m.kind.kind === "riddle" ? (m.winner === 0 ? "cracked" : "missed") : `won by ${outName(m, m.winner ?? 0, pets)}`}` : closes(m)}</span><span className="ko-tabs">{(["1H", "6H", "1D", "All"] as const).map((r) => <button key={r} type="button" className={range === r ? "is-on" : ""} onClick={() => setRange(r)}>{r}</button>)}</span></div>
+      <div className="ko-chart__foot"><span>{nearFmt(yocto(m.volume))} NEAR traded · {m.trades} trades · {m.status === "resolved" ? `${m.kind.kind === "riddle" ? (m.winner === 0 ? "cracked" : "missed") : `won by ${outName(m, m.winner ?? 0, pets)}`}` : closes(m)}</span><span className="ko-tabs">{(["1H", "6H", "1D", "All"] as const).map((r) => <button key={r} type="button" aria-pressed={range === r} className={range === r ? "is-on" : ""} onClick={() => setRange(r)}>{r}</button>)}</span></div>
     </div>
   );
 }
@@ -65,41 +73,41 @@ function Face({ m, i, pets, size = 30 }: { m: Market; i: number; pets: Record<st
 }
 
 /** One question on the home grid. */
-function Card({ m, pets, onOpen }: { m: Market; pets: Record<string, PetMeta>; onOpen: () => void }) {
+function Card({ m, pets, onOpen }: { m: Market; pets: Record<string, PetMeta>; onOpen: (o?: number) => void }) {
   const [label, color] = KIND_LABEL[m.kind.kind] ?? ["", "#6b6480"];
   const s = subject(m, pets);
   const order = m.kind.kind === "tournament" ? m.outcomes.map((_, i) => i).sort((a, b) => m.prices[b] - m.prices[a]).slice(0, 3) : m.outcomes.map((_, i) => i);
   return (
-    <button type="button" className="ko-card ko-q" onClick={onOpen}>
+    <div className="ko-card ko-q">
       <span className="ko-q__top"><span className="ko-kind" style={{ color, background: `${color}1a` }}>{label}</span><em>{closes(m)}</em></span>
       {m.kind.kind === "riddle" ? <>
-        <span className="ko-q__subject">{s && <img src={s.art} alt="" width={44} height={44} />}<b>{title(m, pets)}</b></span>
+        <span className="ko-q__subject">{s && <img src={s.art} alt="" width={44} height={44} />}<button type="button" className="ko-q__open" onClick={() => onOpen()}>{title(m, pets)}</button></span>
         <span className="ko-q__big"><b>{pct(m.prices[0])}%</b><em>chance</em></span>
-        <span className="ko-q__yn"><span style={{ background: "#27ae60" }}>Yes {pct(m.prices[0])}¢</span><span style={{ background: "#e74c3c" }}>No {pct(m.prices[1])}¢</span></span>
+        <span className="ko-q__yn"><button type="button" style={{ background: "#27ae60" }} onClick={() => onOpen(0)}>Yes {pct(m.prices[0])}¢</button><button type="button" style={{ background: "#e74c3c" }} onClick={() => onOpen(1)}>No {pct(m.prices[1])}¢</button></span>
       </> : <>
-        <b className="ko-q__title">{title(m, pets)}</b>
-        {order.map((i) => <span key={i} className="ko-q__row"><Face m={m} i={i} pets={pets} /><b>{outName(m, i, pets)}</b><strong>{pct(m.prices[i])}%</strong><span style={{ color: outColor(m, i), background: `${outColor(m, i)}1f` }}>{pct(m.prices[i])}¢</span></span>)}
+        <button type="button" className="ko-q__open ko-q__title" onClick={() => onOpen()}>{title(m, pets)}</button>
+        {order.map((i) => <span key={i} className="ko-q__row"><Face m={m} i={i} pets={pets} /><b>{outName(m, i, pets)}</b><strong>{pct(m.prices[i])}%</strong><button type="button" style={{ color: outColor(m, i), background: `${outColor(m, i)}1f` }} onClick={() => onOpen(i)} aria-label={`Buy ${outName(m, i, pets)} at ${pct(m.prices[i])} cents`}>Buy {pct(m.prices[i])}¢</button></span>)}
       </>}
       <span className="ko-q__foot">{nearFmt(yocto(m.volume))} NEAR traded{m.kind.kind === "tournament" ? ` · ${m.outcomes.length} pets` : ""}</span>
-    </button>
+    </div>
   );
 }
 
-function Home({ list, resolved, pets, onOpen }: { list: Market[]; resolved: Market[]; pets: Record<string, PetMeta>; onOpen: (id: string) => void }) {
+function Home({ list, resolved, pets, onOpen }: { list: Market[]; resolved: Market[]; pets: Record<string, PetMeta>; onOpen: (id: string, o?: number) => void }) {
   const [f, setF] = useState<Filter>("all");
   const feat = list.find((m) => m.kind.kind === "duel") ?? list.find((m) => m.kind.kind === "tournament") ?? list[0];
   const shown = f === "resolved" ? resolved : list.filter((m) => (f === "all" ? m !== feat : m.kind.kind === f));
   const featOrder = feat ? (feat.kind.kind === "tournament" ? feat.outcomes.map((_, i) => i).sort((a, b) => feat.prices[b] - feat.prices[a]).slice(0, 3) : feat.outcomes.map((_, i) => i)) : [];
   return (
     <>
-      <div className="ko-filters">{FILTERS.map(([k, t]) => <button key={k} type="button" className={f === k ? "is-on" : ""} onClick={() => setF(k)}>{t}</button>)}</div>
+      <div className="ko-filters" role="group" aria-label="Show">{FILTERS.map(([k, t]) => <button key={k} type="button" aria-pressed={f === k} className={f === k ? "is-on" : ""} onClick={() => setF(k)}>{t}</button>)}</div>
       {f === "all" && feat && (
-        <button type="button" className="ko-card ko-feat" onClick={() => onOpen(feat.id)}>
-          <span className="ko-feat__text"><span className="ko-eyebrow">Featured · {closes(feat)}</span><b>{title(feat, pets)}</b><span>{nearFmt(yocto(feat.volume))} NEAR traded · {feat.trades} trades · sell any time before it closes</span></span>
-          <span className="ko-feat__rows">{featOrder.map((i) => <span key={i} className="ko-q__row is-big"><Face m={feat} i={i} pets={pets} size={44} /><b>{outName(feat, i, pets)}</b><strong>{pct(feat.prices[i])}%</strong><span style={{ background: outColor(feat, i), color: "#fff" }}>Buy {pct(feat.prices[i])}¢</span></span>)}</span>
-        </button>
+        <div className="ko-card ko-feat">
+          <span className="ko-feat__text"><span className="ko-eyebrow">Featured · {closes(feat)}</span><button type="button" className="ko-q__open" onClick={() => onOpen(feat.id)}>{title(feat, pets)}</button><span>{nearFmt(yocto(feat.volume))} NEAR traded · {feat.trades} trades · sell any time before it closes</span></span>
+          <span className="ko-feat__rows">{featOrder.map((i) => <span key={i} className="ko-q__row is-big"><Face m={feat} i={i} pets={pets} size={44} /><b>{outName(feat, i, pets)}</b><strong>{pct(feat.prices[i])}%</strong><button type="button" style={{ background: outColor(feat, i), color: "#fff" }} onClick={() => onOpen(feat.id, i)}>{feat.kind.kind === "riddle" ? outName(feat, i, pets) : "Buy"} {pct(feat.prices[i])}¢</button></span>)}</span>
+        </div>
       )}
-      {shown.length ? <div className="ko-qgrid">{shown.map((m) => <Card key={m.id} m={m} pets={pets} onOpen={() => onOpen(m.id)} />)}</div>
+      {shown.length ? <div className="ko-qgrid">{shown.map((m) => <Card key={m.id} m={m} pets={pets} onOpen={(o) => onOpen(m.id, o)} />)}</div>
         : <div className="ko-card ko-note">{f === "resolved" ? "Nothing resolved yet." : f === "riddle" ? "Today’s riddle markets open at midnight UTC and close at 12:00." : f === "duel" ? "Featured duels open six hours before their bells at 12:00 and 18:00 UTC." : f === "tournament" ? "The Sunday market opens on Monday." : "More questions open through the day."}</div>}
     </>
   );
@@ -114,21 +122,24 @@ function riddleRecord(all: Market[], petId: string) {
 export function PredictClient() {
   const { data, error, reload } = useOdds();
   const wallet = useWallet();
-  const { positions, reload: reloadPos } = usePositions(wallet.account);
+  const { positions, markets: held, reload: reloadPos } = usePositions(wallet.account);
   const list = useMemo(() => (data?.markets ?? []).filter((m) => m.kind.kind !== "season" && m.status === "open").sort((a, b) => ms(a.close_at) - ms(b.close_at)), [data]);
   const resolved = useMemo(() => (data?.markets ?? []).filter((m) => m.kind.kind !== "season" && m.status !== "open").slice(0, 12), [data]);
   const [sel, setSel] = useState<string | null>(null);
-  const [pick, setPick] = useState(0);
+  const [pickRaw, setPick] = useState(0);
+  const [req, setReq] = useState<SideRequest>({ side: "buy", n: 0 });
+  const ask = (i: number, side: "buy" | "sell") => { setPick(i); setReq((r) => ({ side, n: r.n + 1 })); };
   useEffect(() => { const q = new URLSearchParams(window.location.search); if (q.get("m")) { setSel(q.get("m")); setPick(Number(q.get("o")) || 0); } }, []);
   const open = (id: string | null, o = 0) => {
     setSel(id); setPick(o);
     const u = new URL(window.location.href);
     if (id) { u.searchParams.set("m", id); u.searchParams.set("o", String(o)); } else { u.searchParams.delete("m"); u.searchParams.delete("o"); }
     window.history.replaceState(null, "", u);
-    window.scrollTo({ top: 0, behavior: "smooth" });
+    window.scrollTo({ top: 0 });
   };
   const { data: md, reload: reloadM } = useMarket(sel);
   const m = md?.market ?? (data?.markets ?? []).find((x) => x.id === sel);
+  const pick = m && pickRaw < m.outcomes.length ? pickRaw : 0; // a link can name an outcome the market doesn't have
   const hist = useHistory(m, md?.trades ?? []);
   const pets = data?.pets ?? {};
   const done = () => { reload(); reloadM(); reloadPos(); };
@@ -138,7 +149,7 @@ export function PredictClient() {
   if (!data.live) return <NotLive />;
 
   const modes = <nav className="ko-modes" aria-label="Kibble Odds"><Link href="/predict" className="is-on" onClick={() => open(null)}><b>Predict</b><span>today’s questions · pick and sell</span></Link><Link href="/trade"><b>Trade</b><span>season shares · candles</span></Link><a href="#positions"><b>Mine</b><span>positions and claims</span></a></nav>;
-  const mine = <div id="positions"><Positions positions={positions} markets={data.markets} pets={pets} onPick={(id, o) => { const x = data.markets.find((y) => y.id === id); if (x?.kind.kind === "season") window.location.href = `/trade?m=${id}&o=${o}`; else open(id, o); }} onDone={done} /></div>;
+  const mine = <div id="positions"><Positions positions={positions} markets={data.markets} held={held} pets={pets} onPick={(id, o, side) => { const x = data.markets.find((y) => y.id === id) ?? held.find((y) => y.id === id); if (x?.kind.kind === "season") window.location.href = `/trade?m=${id}&o=${o}`; else { open(id, o); if (side) setReq((r) => ({ side, n: r.n + 1 })); } }} onDone={done} /></div>;
 
   if (!m || m.kind.kind === "season") {
     return (
@@ -147,7 +158,7 @@ export function PredictClient() {
           <div><span className="ko-eyebrow">Kibble Odds · Predict</span><h1>Today’s questions</h1><p>Pick a side and sell any time before the answer. Every right share pays 1 NEAR. Duels, the riddle of the day, and Sunday’s champion; the season is on Trade.</p></div>
           {modes}
         </div>
-        <Home list={list} resolved={resolved} pets={pets} onOpen={(id) => open(id)} />
+        <Home list={list} resolved={resolved} pets={pets} onOpen={(id, o) => open(id, o ?? 0)} />
         {mine}
       </div>
     );
@@ -179,11 +190,11 @@ export function PredictClient() {
               const p = pets[o];
               const change = Math.round((m.prices[i] / 1e6 - (first[i] ?? m.prices[i] / 1e6)) * 100);
               return (
-                <div key={o} className={`ko-row${i === pick ? " is-on" : ""}`} onClick={() => setPick(i)}>
+                <div key={o} className={`ko-row${i === pick ? " is-on" : ""}`} role="button" tabIndex={0} aria-pressed={i === pick} aria-label={`Choose ${outName(m, i, pets)}`} onClick={() => setPick(i)} onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); setPick(i); } }}>
                   <span className="ko-row__pet">{m.kind.kind === "riddle" ? <span className="ko-yn" style={{ background: outColor(m, i) }}>{i === 0 ? "✓" : "✕"}</span> : p && <img src={p.art} alt="" width={40} height={40} style={{ boxShadow: `0 0 0 3px ${outColor(m, i)}` }} />}<span><b>{outName(m, i, pets)}</b><em>{m.kind.kind === "riddle" ? (i === 0 ? `${s?.name ?? "It"} cracks it` : `${s?.name ?? "It"} misses`) : `Level ${p?.level ?? "?"} · ${p ? `${p.wins}–${p.losses}` : ""}`}</em></span></span>
                   <span className="ko-row__pct">{pct(m.prices[i])}%</span>
                   <span className={`ko-row__chg${change > 0 ? " is-up" : change < 0 ? " is-down" : ""}`}>{change > 0 ? "▲" : change < 0 ? "▼" : "•"} {Math.abs(change)}</span>
-                  <span className="ko-row__btns"><button type="button" className="ko-buy" disabled={!m.open} onClick={(e) => { e.stopPropagation(); setPick(i); }}>Buy {price(m.prices[i])}</button><button type="button" className="ko-sell" disabled={!m.open} onClick={(e) => { e.stopPropagation(); setPick(i); }}>Sell {Math.max(0, m.prices[i] / 1e6 - 0.01).toFixed(2)}</button></span>
+                  <span className="ko-row__btns"><button type="button" className="ko-buy" disabled={!m.open} onClick={(e) => { e.stopPropagation(); ask(i, "buy"); }}>Buy {price(m.prices[i])}</button><button type="button" className="ko-sell" disabled={!m.open} onClick={(e) => { e.stopPropagation(); ask(i, "sell"); }}>Sell {sellPrice(m, i)}</button></span>
                 </div>
               );
             })}
@@ -198,8 +209,8 @@ export function PredictClient() {
           </div>
         </div>
         <div className="ko-col">
-          <Ticket m={m} i={pick} pet={m.kind.kind === "riddle" ? s : pets[m.outcomes[pick]]} pets={pets} holding={pos ? yocto(pos.shares[pick] ?? "0") : 0} fresh={!pos} onDone={done} accent={m.kind.kind === "riddle" ? outColor(m, pick) : undefined} />
-          {list.filter((x) => x.id !== m.id).length > 0 && <div className="ko-card ko-more"><span className="ko-lbl">More questions</span>{list.filter((x) => x.id !== m.id).slice(0, 5).map((x) => <button key={x.id} type="button" onClick={() => open(x.id)}><span>{title(x, pets)}</span><b>{pct(x.prices[0])}%</b></button>)}</div>}
+          <Ticket key={`${m.id}-${pick}`} m={m} i={pick} pet={m.kind.kind === "riddle" ? s : pets[m.outcomes[pick]]} pets={pets} holding={pos ? yocto(pos.shares[pick] ?? "0") : 0} fresh={!pos} onDone={done} accent={m.kind.kind === "riddle" ? outColor(m, pick) : undefined} request={req} />
+          {list.filter((x) => x.id !== m.id).length > 0 && <div className="ko-card ko-more"><span className="ko-lbl">More questions</span>{list.filter((x) => x.id !== m.id).slice(0, 5).map((x) => <button key={x.id} type="button" onClick={() => open(x.id)}><span>{title(x, pets)}</span><b>{summary(x, pets)}</b></button>)}</div>}
           {mine}
         </div>
       </div>

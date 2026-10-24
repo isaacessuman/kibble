@@ -1,10 +1,10 @@
 import "server-only";
 import { InMemoryKeyStore, Near } from "near-kit";
-import { ARENA, NETWORK, PETS, getPetView, getPetsOf, getPetsPage, getTotalPets, near, type PetView } from "./near";
+import { ARENA, NETWORK, PETS, forget, getPetView, getPetsOf, getPetsPage, getTotalPets, near, type PetView } from "./near";
 import { duelsForPet, getDuel, petAnswer, refereeVerdict, runDuel } from "./arena";
 import { getDoc, insertDoc, putDoc } from "./db";
 import { live, markets, openDuelMarket, openRiddleMarket, openSeasonMarket, openTournamentMarket, payPet, resolveDuel, resolveRiddle, resolveTournament, riddleSeal, sealRiddle, voidStale, ODDS, type Market } from "./odds";
-import { weekMarket, weekOf } from "./tournament";
+import { tournamentOf, weekMarket, weekOf } from "./tournament";
 import { isCorrect, pickRiddle, type Riddle } from "./riddles";
 import { SEASONS, seasonMarket, standings } from "./season";
 
@@ -157,8 +157,9 @@ async function riddleOpen(now: number, all: Market[]): Promise<string> {
   for (const p of pets) {
     if (all.some((m) => m.kind.kind === "riddle" && m.kind.day === day && m.kind.pet === p.id)) continue;
     const owner = await ownerOf(p.id);
+    if (!owner) continue; // the owner must be barred; if we can't tell who it is, skip the pet
     try {
-      await openRiddleMarket(day, p.id, close, owner ? [owner] : []);
+      await openRiddleMarket(day, p.id, close, [owner]);
       opened.push(p.name);
     } catch (e) {
       return `riddle markets: ${opened.length ? `opened ${opened.join(", ")}; ` : ""}${e instanceof Error ? e.message.slice(0, 80) : "failed"}`;
@@ -167,32 +168,60 @@ async function riddleOpen(now: number, all: Market[]): Promise<string> {
   return opened.length ? `riddle markets: ${opened.join(", ")}` : "riddle markets open";
 }
 
-/** After noon: settle one riddle market (a model call), sealing the riddle before the pet sees it. */
+/** After noon: settle one riddle market (a model call), sealing the riddle before the pet sees it.
+    Due markets are tried oldest first; one that fails this pass doesn't hold up the next. */
 async function riddleClose(now: number, all: Market[]): Promise<string | null> {
-  const m = all.find((x) => x.kind.kind === "riddle" && x.status === "open" && now >= ms(x.close_at));
-  if (!m || m.kind.kind !== "riddle") return null;
-  const key = `odds-riddle-${m.id}`;
-  let rec = await getDoc<RiddleRecord>(key).catch(() => null);
-  try {
-    if (!rec) {
-      const riddle = await pickRiddle(2);
-      rec = { riddle, hash: riddleSeal(riddle), at: now };
-      await putDoc(key, "misc", rec);
+  const due = all.filter((x) => x.kind.kind === "riddle" && x.status === "open" && now >= ms(x.close_at) && now < ms(x.close_at) + 86_400_000)
+    .sort((a, b) => ms(a.close_at) - ms(b.close_at) || Number(a.id) - Number(b.id));
+  const notes: string[] = [];
+  for (const m of due) {
+    if (m.kind.kind !== "riddle") continue;
+    const key = `odds-riddle-${m.id}`;
+    try {
+      // the record is created once (insertDoc fails if it exists), then always re-read, so two
+      // runs at once can't seal one riddle and ask another
+      if (!(await getDoc<RiddleRecord>(key).catch(() => null))) {
+        const riddle = await pickRiddle(2);
+        await insertDoc(key, "misc", { riddle, hash: riddleSeal(riddle), at: now } satisfies RiddleRecord).catch(() => false);
+      }
+      let rec = await getDoc<RiddleRecord>(key);
+      if (!rec) throw new Error("no riddle record");
+      if (!m.sealed) await sealRiddle(m.id, rec.hash);
+      if (rec.cracked === undefined) {
+        const pet = await getPetView(m.kind.pet);
+        if (!pet) throw new Error("no such pet");
+        const answer = await petAnswer(pet, rec.riddle.text);
+        const verdict = await refereeVerdict(rec.riddle, answer, "(no reply)").catch(() => ({ winner: "draw" as const, reason: "" }));
+        rec = { ...rec, answer, cracked: isCorrect(answer, rec.riddle) || verdict.winner === "a", reason: verdict.reason?.slice(0, 200) };
+        await putDoc(key, "misc", rec);
+      }
+      await resolveRiddle(m.id, Boolean(rec.cracked));
+      return [...notes, `riddle market ${m.id}: ${rec.cracked ? "cracked" : "missed"}`].join("; ");
+    } catch (e) {
+      notes.push(`riddle market ${m.id}: ${e instanceof Error ? e.message.slice(0, 60) : "failed"}`);
     }
-    if (!m.sealed) await sealRiddle(m.id, rec.hash);
-    if (rec.cracked === undefined) {
-      const pet = await getPetView(m.kind.pet);
-      if (!pet) return `riddle market ${m.id}: no such pet; it voids after a day`;
-      const answer = await petAnswer(pet, rec.riddle.text);
-      const verdict = await refereeVerdict(rec.riddle, answer, "(no reply)").catch(() => ({ winner: "draw" as const, reason: "" }));
-      rec = { ...rec, answer, cracked: isCorrect(answer, rec.riddle) || verdict.winner === "a", reason: verdict.reason?.slice(0, 200) };
-      await putDoc(key, "misc", rec);
-    }
-    await resolveRiddle(m.id, Boolean(rec.cracked));
-    return `riddle market ${m.id}: ${rec.cracked ? "cracked" : "missed"}`;
-  } catch (e) {
-    return `riddle market ${m.id}: ${e instanceof Error ? e.message.slice(0, 80) : "failed"}`;
   }
+  return notes.length ? notes.join("; ") : null;
+}
+
+/** A Sunday market whose tournament has been played but whose one-shot resolution failed. */
+async function sundayRetry(now: number, all: Market[]): Promise<string | null> {
+  const m = all.find((x) => x.kind.kind === "tournament" && x.status === "open" && now > ms(x.close_at) + 3_600_000);
+  if (!m) return null;
+  const t = await tournamentOf(weekOf(new Date(ms(m.close_at)))).catch(() => null);
+  if (!t?.champion) return null;
+  await resolveTournament(m.id, t.champion);
+  return `Sunday market ${m.id} resolved`;
+}
+
+/** Void what nobody settled in time, so everyone can claim a refund: a riddle a day after its
+    close, a Sunday or season market a week after (duels are handled at the bell). */
+async function voidStragglers(now: number, all: Market[]): Promise<string | null> {
+  const wait = (m: Market) => (m.kind.kind === "riddle" ? 86_400_000 : m.kind.kind === "duel" ? Infinity : 7 * 86_400_000);
+  const stale = all.filter((m) => m.status === "open" && now > ms(m.close_at) + wait(m) + 60_000).slice(0, 3);
+  const done: string[] = [];
+  for (const m of stale) { try { await voidStale(m.id); done.push(m.id); } catch { /* next hour */ } }
+  return done.length ? `voided ${done.join(", ")}` : null;
 }
 
 /** Open the current season's market; resolve it once its last Sunday has been played. */
@@ -210,6 +239,8 @@ async function season(now: number): Promise<string> {
     if (field.length < 2) return `${s.name}: not enough pets`;
     try {
       await openSeasonMarket(s.id, field.map((p) => p.id), s.end);
+      forget("odds:markets:false");
+      await seasonMarket(s).catch(() => null); // keeps its id for when newer markets push it down
       return `${s.name} market: ${field.length} pets`;
     } catch (e) {
       return `${s.name}: ${e instanceof Error ? e.message.slice(0, 80) : "failed"}`;
@@ -233,6 +264,10 @@ export async function oddsTick(now = Date.now()): Promise<string> {
   notes.push(...rung);
   // one model-heavy step a pass: a riddle settles only on a pass that ran no duel
   if (!rung.some((n) => n.startsWith("ran duel"))) { const r = await riddleClose(now, all).catch(() => null); if (r) notes.push(r); }
+  const r = await sundayRetry(now, all).catch(() => null);
+  if (r) notes.push(r);
+  const v = await voidStragglers(now, all).catch(() => null);
+  if (v) notes.push(v);
   notes.push(await riddleOpen(now, all).catch((e: unknown) => `riddle markets failed: ${e instanceof Error ? e.message.slice(0, 80) : "?"}`));
   notes.push(await season(now).catch((e: unknown) => `season failed: ${e instanceof Error ? e.message.slice(0, 80) : "?"}`));
   notes.push(await featured(now).catch((e: unknown) => `featured failed: ${e instanceof Error ? e.message.slice(0, 80) : "?"}`));

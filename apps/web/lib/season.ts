@@ -1,6 +1,7 @@
 import "server-only";
 import { tournamentOf, weekOf, type Tournament } from "./tournament";
-import { markets, type Market } from "./odds";
+import { market, markets, type Market } from "./odds";
+import { getDoc, putDoc } from "./db";
 
 /* Kibble Odds seasons (the Trade side of the split). A season market lists every pet when it opens
    and trades until the season's last Sunday tournament. Points come only from the Sunday
@@ -53,6 +54,12 @@ export async function standings(s: Season, field: string[], levels: Record<strin
   return { rows, played, total: days.length };
 }
 
+/** The season's market: by the id kept when it opened (so it is found however many markets came
+    after it), else by looking through the recent and unsettled ones. */
 export async function seasonMarket(s: Season): Promise<Market | null> {
-  return (await markets(false)).find((m) => m.kind.kind === "season" && m.kind.season === s.id) ?? null;
+  const kept = await getDoc<{ id: string }>(`misc-odds-season-market-${s.id}`).catch(() => null);
+  if (kept?.id) { const m = await market(kept.id).catch(() => null); if (m) return m; }
+  const m = (await markets(false)).find((x) => x.kind.kind === "season" && x.kind.season === s.id) ?? null;
+  if (m) await putDoc(`misc-odds-season-market-${s.id}`, "misc", { id: m.id }).catch(() => undefined);
+  return m;
 }

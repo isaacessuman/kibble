@@ -420,3 +420,19 @@ fn a_season_market_trades_for_weeks_and_resolves_to_the_top_pet() {
     c.resolve_tournament(U64(id), "3".into());
     assert_eq!(c.position(U64(id), alice()).unwrap().claimable.0, a.shares[2].0 - half);
 }
+
+#[test]
+fn the_markets_view_pages_newest_first_and_unsettled_keeps_closed_markets() {
+    let mut c = setup();
+    ctx(brain(), 0, T0);
+    for d in 0..5u64 {
+        c.create_riddle_market(format!("day-{}", d), "3".into(), U64(T0 + (d + 1) * HOUR), U128(NEAR / 10), vec![]);
+    }
+    ctx(alice(), 0, T0 + 150 * 60_000_000_000); // 2.5 hours in: markets 1 and 2 have closed
+    let page: Vec<u64> = c.markets(Some(1), Some(2), None).iter().map(|m| m.id.0).collect();
+    assert_eq!(page, vec![4, 3]);
+    let open: Vec<u64> = c.markets(None, None, Some(true)).iter().map(|m| m.id.0).collect();
+    assert_eq!(open, vec![5, 4, 3]);
+    let unsettled: Vec<u64> = c.unsettled(None).iter().map(|m| m.id.0).collect();
+    assert_eq!(unsettled, vec![5, 4, 3, 2, 1], "closed but unresolved markets stay listed");
+}

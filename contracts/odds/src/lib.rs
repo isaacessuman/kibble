@@ -660,16 +660,31 @@ impl Contract {
         self.markets.get(&market_id.0).map(|m| self.view(market_id.0, m))
     }
 
+    /// Newest first. Ids are sequential, so the page is found by walking down from the newest id
+    /// and only the markets on the page are priced: the cost follows `limit`, not the history.
     pub fn markets(&self, from_index: Option<u32>, limit: Option<u32>, open_only: Option<bool>) -> Vec<MarketView> {
         let now = env::block_timestamp();
-        let mut all: Vec<MarketView> = self
-            .markets
-            .iter()
-            .filter(|(_, m)| !open_only.unwrap_or(false) || (m.status == Status::Open && now < m.close_at))
-            .map(|(id, m)| self.view(*id, m))
-            .collect();
-        all.sort_by_key(|m| std::cmp::Reverse(m.id.0));
-        all.into_iter().skip(from_index.unwrap_or(0) as usize).take(limit.unwrap_or(50).min(100) as usize).collect()
+        let open_only = open_only.unwrap_or(false);
+        (1..self.next_id)
+            .rev()
+            .filter_map(|id| self.markets.get(&id).map(|m| (id, m)))
+            .filter(|(_, m)| !open_only || (m.status == Status::Open && now < m.close_at))
+            .skip(from_index.unwrap_or(0) as usize)
+            .take(limit.unwrap_or(50).min(100) as usize)
+            .map(|(id, m)| self.view(id, m))
+            .collect()
+    }
+
+    /// Every market not yet resolved or voided, trading or past its close, newest first: what the
+    /// brain still has to settle, however old.
+    pub fn unsettled(&self, limit: Option<u32>) -> Vec<MarketView> {
+        (1..self.next_id)
+            .rev()
+            .filter_map(|id| self.markets.get(&id).map(|m| (id, m)))
+            .filter(|(_, m)| m.status == Status::Open)
+            .take(limit.unwrap_or(50).min(100) as usize)
+            .map(|(id, m)| self.view(id, m))
+            .collect()
     }
 
     pub fn trades(&self, market_id: U64) -> Vec<Trade> {

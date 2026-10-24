@@ -1,14 +1,18 @@
 import { NextResponse } from "next/server";
-import { positionsOf } from "@/lib/odds";
+import { market, positionsOf, type Market } from "@/lib/odds";
 
 export const runtime = "nodejs";
 
-/** GET ?account=x.near → every position that account holds, with what it's worth and what it can claim. */
+/** GET ?account=x.near → every position that account holds, with what it's worth and what it can
+    claim, and the markets they are in (a winning position can outlive the newest markets list). */
 export async function GET(req: Request) {
   const account = new URL(req.url).searchParams.get("account") ?? "";
   if (!/^[a-z0-9._-]{2,64}$/.test(account)) return NextResponse.json({ error: "Bad account" }, { status: 400 });
   try {
-    return NextResponse.json({ positions: await positionsOf(account) }, { headers: { "Cache-Control": "no-store" } });
+    const positions = await positionsOf(account);
+    const ids = Array.from(new Set(positions.map((p) => p.market_id))).slice(0, 60);
+    const markets = (await Promise.all(ids.map((id) => market(id).catch(() => null)))).filter((m): m is Market => !!m);
+    return NextResponse.json({ positions, markets }, { headers: { "Cache-Control": "no-store" } });
   } catch (e) {
     return NextResponse.json({ error: e instanceof Error ? e.message.slice(0, 160) : "Odds did not answer" }, { status: 502 });
   }

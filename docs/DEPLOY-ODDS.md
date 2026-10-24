@@ -115,3 +115,13 @@ The pool needs more for the new markets to be open at the same time:
 | Two featured duels (b = 1) | 1.39 |
 
 That is about 10.1 NEAR in total, against the 7 funded on 24 Oct, so add 5 NEAR (`fund`, from kibble.near). Until then, the hourly check retries any market the pool cannot fund yet.
+
+## Upgrade 3 (24 Oct): a markets view that stays cheap
+
+`markets` used to price every market ever made before returning a page, so its gas grew with the history until `/api/odds` would fail. Now it walks down from the newest id and prices only the page. The new `unsettled` view lists every market not yet resolved or voided, including ones past their close, so the season market and any late settlement are always found. There is no storage change and no migration. Until this upgrade lands, the app falls back to the old view.
+
+Build: 299,927 bytes, sha256 `4361a64eac02ccc1359e44bb9071010794ba9587665783032038967737e386af`. 22 tests.
+
+```bash
+cd "/Users/isaacessuman/Near Hackathon Project" && near contract deploy odds.kibble.near use-file target/near/kibble_odds/kibble_odds.wasm without-init-call network-config mainnet sign-with-keychain send
+```

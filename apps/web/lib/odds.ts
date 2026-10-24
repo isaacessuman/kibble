@@ -35,13 +35,15 @@ async function view<T>(method: string, args: Record<string, unknown> = {}): Prom
 
 export const live = async () => (await cached("odds:live", 60_000, async () => ((await view<Book>("book")) ? "yes" : "no"))) === "yes";
 export const book = () => view<Book>("book");
-/** The newest markets, plus every open one however old (a season market outlives the newest 60). */
+/** The newest markets, plus every unsettled one however old: a season market outlives the newest
+    60, and a market past its close still has to be settled. (`unsettled` arrived with the contract
+    upgrade of 24 Oct; before it, the trading ones are the best available.) */
 export const markets = (openOnly = false) => cached(`odds:markets:${openOnly}`, 4_000, async () => {
   const recent = (await view<Market[]>("markets", { from_index: 0, limit: 60, open_only: openOnly })) ?? [];
   if (openOnly) return recent;
-  const open = (await view<Market[]>("markets", { from_index: 0, limit: 100, open_only: true })) ?? [];
+  const older = (await view<Market[]>("unsettled", { limit: 100 }).catch(() => null)) ?? (await view<Market[]>("markets", { from_index: 0, limit: 100, open_only: true })) ?? [];
   const seen = new Set(recent.map((m) => m.id));
-  return [...recent, ...open.filter((m) => !seen.has(m.id))].sort((a, b) => Number(b.id) - Number(a.id));
+  return [...recent, ...older.filter((m) => !seen.has(m.id))].sort((a, b) => Number(b.id) - Number(a.id));
 });
 export const market = (id: string) => view<Market>("get_market", { market_id: id });
 export const trades = (id: string) => cached(`odds:trades:${id}`, 4_000, async () => (await view<Trade[]>("trades", { market_id: id })) ?? []);

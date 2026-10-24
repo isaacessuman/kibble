@@ -1,11 +1,11 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { useWallet, describeTxError } from "@/lib/wallet";
 import { candles, prices, proceedsFor, sharesFor, toYocto, yocto } from "@/lib/odds-math";
-import { NotLive, ODDS, FEE, SEASON_NAMES, Ticket, useDecimal, left, ms, nearFmt, title, useHistory, useMarket, useOdds, usePositions, type Market, type PetMeta } from "../odds/shared";
+import { NotLive, ODDS, FEE, Positions, SEASON_NAMES, Ticket, useDecimal, left, ms, nearFmt, title, useHistory, useMarket, useOdds, usePositions, type Market, type PetMeta } from "../odds/shared";
 import "../odds/odds.css";
 
 /* Trade (Binance daylight, Trade B), after the split Isaac chose on 24 Oct: season shares only.
@@ -40,7 +40,17 @@ function Candles({ series, vols, bucket }: { series: Array<{ at: number; p: numb
   const from = Math.max(series[0]?.at ?? to - 86_400_000, to - BUCKETS[bucket] * 48);
   const pts = series.map((s) => ({ at: s.at, p: s.p, v: vols.find((v) => v.at === s.at)?.v ?? 0 }));
   const cs = candles(pts, BUCKETS[bucket], from, to);
-  const W = 820, H = 380, volH = 70, ch = H - volH - 20;
+  // drawn at its real width, so the price labels stay readable on a phone
+  const box = useRef<HTMLDivElement>(null);
+  const [W, setW] = useState(820);
+  useEffect(() => {
+    const el = box.current;
+    if (!el) return;
+    const ro = new ResizeObserver(([e]) => setW(Math.max(280, Math.round(e.contentRect.width))));
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+  const H = W < 520 ? 300 : 380, volH = W < 520 ? 54 : 70, ch = H - volH - 20;
   const lo = Math.max(0, Math.min(...cs.map((c) => c.l)) - 0.02), hi = Math.min(1, Math.max(...cs.map((c) => c.h)) + 0.02);
   const Y = (v: number) => 8 + ch * (1 - (v - lo) / Math.max(hi - lo, 0.01));
   const cw = (W - 64) / Math.max(cs.length, 1);
@@ -48,7 +58,7 @@ function Candles({ series, vols, bucket }: { series: Array<{ at: number; p: numb
   const ma = (per: number) => cs.map((_, i) => { const s = cs.slice(Math.max(0, i - per + 1), i + 1); return s.reduce((a, c) => a + c.c, 0) / s.length; });
   const last = cs[cs.length - 1]?.c ?? 0;
   return (
-    <svg viewBox={`0 0 ${W} ${H}`} width="100%" role="img" aria-label="Price candles with moving averages and volume">
+    <div ref={box}><svg viewBox={`0 0 ${W} ${H}`} width="100%" role="img" aria-label="Price candles with moving averages and volume">
       {[0, 1, 2, 3, 4].map((k) => { const v = lo + ((hi - lo) * k) / 4; return <g key={k}><line x1={0} x2={W - 60} y1={Y(v)} y2={Y(v)} className="kt-grid" /><text x={W - 56} y={Y(v) + 4} className="kt-axis">{v.toFixed(3)}</text></g>; })}
       {cs.map((c, i) => { const x = i * cw + cw / 2; const up = c.c >= c.o; return <g key={i} className={up ? "kt-up" : "kt-dn"}><line x1={x} x2={x} y1={Y(c.h)} y2={Y(c.l)} strokeWidth={1} /><rect x={x - cw * 0.33} y={Y(Math.max(c.o, c.c))} width={cw * 0.66} height={Math.max(1.5, Math.abs(Y(c.o) - Y(c.c)))} /><rect x={x - cw * 0.33} y={H - 8 - (c.v / vmax) * (volH - 10)} width={cw * 0.66} height={(c.v / vmax) * (volH - 10)} opacity={0.5} /></g>; })}
       <polyline points={ma(3).map((v, i) => `${i * cw + cw / 2},${Y(v)}`).join(" ")} fill="none" stroke="#f0b90b" strokeWidth={1.4} />
@@ -56,7 +66,7 @@ function Candles({ series, vols, bucket }: { series: Array<{ at: number; p: numb
       <line x1={0} x2={W - 60} y1={Y(last)} y2={Y(last)} stroke="#2ebd85" strokeDasharray="3 3" />
       <rect x={W - 60} y={Y(last) - 9} width={58} height={18} fill="#2ebd85" rx={2} /><text x={W - 56} y={Y(last) + 4} className="kt-tag">{last.toFixed(3)}</text>
       <line x1={0} x2={W - 60} y1={H - volH - 12} y2={H - volH - 12} className="kt-grid" />
-    </svg>
+    </svg></div>
   );
 }
 
@@ -112,7 +122,7 @@ function OrderForm({ m, o, pet, holding, fresh, onDone }: { m: Market; o: number
           {!wallet.account ? <button type="button" className="kt-buy" onClick={() => wallet.connect()}>Connect wallet</button> : <button type="button" className="kt-buy" disabled={!m.open || busy !== null || spend < 0.01} onClick={() => go("buy")}>{busy === "buy" ? "Sign in your wallet" : `Buy ${S}`}</button>}
         </div>
         <div className="kt-side">
-          <div className="kt-field"><span>Price</span><span>Market ({Math.max(0, m.prices[o] / 1e6 - 0.005).toFixed(3)})</span></div>
+          <div className="kt-field"><span>Price</span><span>Market ({((m.prices[o] / 1e6) * (1 - FEE)).toFixed(3)} after fees)</span></div>
           <label className="kt-field"><span>Sell</span><input inputMode="decimal" value={sellBox.text} onChange={(e) => sellBox.onChange(e.target.value)} aria-label="Shares to sell" /><em>shares</em></label>
           <div className="kt-pcts">{[0.25, 0.5, 0.75, 1].map((v) => <button key={v} type="button" onClick={() => setSell(+(holding * v).toFixed(4))}>{v * 100}%</button>)}</div>
           <div className="kt-hint"><span>Get ≈ {nearFmt(getNear)} NEAR</span><span>hold {nearFmt(holding)}</span></div>
@@ -120,7 +130,9 @@ function OrderForm({ m, o, pet, holding, fresh, onDone }: { m: Market; o: number
         </div>
       </div>
       {note && <p className="kt-note">{note}</p>}
-      {!m.open && <p className="kt-note">This market has closed; trading is over.</p>}
+      {!m.open ? <p className="kt-note">This market has closed; trading is over.</p>
+        : spend > 0 && spend < 0.01 ? <p className="kt-note">The smallest buy is 0.01 NEAR.</p>
+        : wallet.account && holding <= 0 ? <p className="kt-note">Sell unlocks once you hold {S} shares.</p> : null}
     </div>
   );
 }
@@ -130,9 +142,10 @@ function Standings({ m, pets, info, hist, onOpen }: { m: Market; pets: Record<st
   const rows = info?.rows ?? [];
   const byId = new Map(rows.map((r) => [r.id, r]));
   const weekAgo = Date.now() - 7 * 86_400_000;
-  const base = (i: number) => (hist.find((h) => h.at >= weekAgo) ?? hist[0])?.p[i] ?? 1 / m.outcomes.length;
+  const before = [...hist].reverse().find((h) => h.at <= weekAgo) ?? hist[0]; // the price a week ago
+  const base = (i: number) => before?.p[i] ?? 1 / m.outcomes.length;
   const start = (i: number) => hist[0]?.p[i] ?? 1 / m.outcomes.length;
-  const list = m.outcomes.map((id, i) => ({ id, i, p: pets[id], now: m.prices[i] / 1e6, week: (m.prices[i] / 1e6 - base(i)) * 100, season: start(i) ? ((m.prices[i] / 1e6 - start(i)) / start(i)) * 100 : 0, st: byId.get(id), spark: hist.filter((h) => h.at >= weekAgo).map((h) => h.p[i]) }))
+  const list = m.outcomes.map((id, i) => ({ id, i, p: pets[id], now: m.prices[i] / 1e6, week: (m.prices[i] / 1e6 - base(i)) * 100, season: start(i) ? ((m.prices[i] / 1e6 - start(i)) / start(i)) * 100 : 0, st: byId.get(id), spark: [...(before && before.at < weekAgo ? [before] : []), ...hist.filter((h) => h.at >= weekAgo)].map((h) => h.p[i]) }))
     .sort((a, b) => b.now - a.now);
   const shown = tab === "up" ? list.filter((r) => r.week > 0).sort((a, b) => b.week - a.week) : tab === "down" ? list.filter((r) => r.week < 0).sort((a, b) => a.week - b.week) : list;
   const s = info?.season;
@@ -152,10 +165,10 @@ function Standings({ m, pets, info, hist, onOpen }: { m: Market; pets: Record<st
         <div className="kt-panel kt-tile"><em>Days left</em><b>{daysLeft}</b><span>pays {new Date(ms(m.close_at)).toUTCString().slice(0, 11)}</span></div>
       </div>
       <div className="kt-panel kt-table">
-        <div className="kt-htabs">{([["all", "All pets"], ["up", "Climbers"], ["down", "Sliders"]] as const).map(([k, t]) => <button key={k} type="button" className={tab === k ? "is-on" : ""} onClick={() => setTab(k)}>{t}</button>)}</div>
+        <div className="kt-htabs" role="group" aria-label="Show">{([["all", "All pets"], ["up", "Climbers"], ["down", "Sliders"]] as const).map(([k, t]) => <button key={k} type="button" aria-pressed={tab === k} className={tab === k ? "is-on" : ""} onClick={() => setTab(k)}>{t}</button>)}</div>
         <div className="kt-srow kt-lhead"><span>#</span><span>Pet</span><span>Share price</span><span>Since open</span><span>Last 7 days</span><span>Points</span><span>Sundays</span><span /></div>
         {shown.map((r, k) => (
-          <div key={r.id} className="kt-srow" onClick={() => onOpen(r.i)}>
+          <div key={r.id} className="kt-srow" role="button" tabIndex={0} aria-label={`Open ${r.p?.name ?? r.id}`} onClick={() => onOpen(r.i)} onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); onOpen(r.i); } }}>
             <span className="kt-rank">{tab === "all" ? k + 1 : ""}</span>
             <span className="kt-spet">{r.p && <img src={r.p.art} alt="" width={34} height={34} />}<span><b>{r.p?.name ?? `#${r.id}`}</b><em>{sym(r.p, r.id, seasonOf(m))} · level {r.p?.level ?? "?"}</em></span></span>
             <b className="kt-mono">{r.now.toFixed(3)}</b>
@@ -178,7 +191,7 @@ export function TradeClient() {
   const { data, error, reload } = useOdds();
   const info = useSeason();
   const wallet = useWallet();
-  const { positions, reload: reloadPos } = usePositions(wallet.account);
+  const { positions, markets: held, reload: reloadPos } = usePositions(wallet.account);
   const [o, setO] = useState<number | null>(params.get("o") !== null && params.get("m") ? Number(params.get("o")) || 0 : null);
   const [bucket, setBucket] = useState<Bucket>("4H");
   const [search, setSearch] = useState("");
@@ -190,29 +203,25 @@ export function TradeClient() {
   const m = md?.market ?? sm;
   const hist = useHistory(m, md?.trades ?? []);
   const done = () => { reload(); reloadM(); reloadPos(); };
+  useEffect(() => { if (m && o !== null && (o < 0 || o >= m.outcomes.length)) setO(0); }, [m, o]);
   const go = (next: number | null) => {
     setO(next);
     const u = new URL(window.location.href);
     if (next === null) { u.searchParams.delete("m"); u.searchParams.delete("o"); } else { u.searchParams.set("m", m?.id ?? ""); u.searchParams.set("o", String(next)); }
     window.history.replaceState(null, "", u);
-    window.scrollTo({ top: 0, behavior: "smooth" });
+    window.scrollTo({ top: 0 });
   };
 
   if (error) return <div className="kt-panel kt-note">{error}</div>;
   if (!data) return <div className="kt-panel kt-note">Reading the markets…</div>;
   if (!data.live) return <NotLive />;
   if (!m) return (
-    <div className="kt-wrap"><div className="kt-panel kt-empty"><span className="kt-eyebrow">Kibble Odds · Trade</span><h1>{info?.season?.name ?? "Season 1"} opens soon</h1><p>Season shares: one per pet, priced all season by every Sunday result, paying 1 NEAR a share for the pet that tops the season. The market opens on its own within the hour once the house pool can fund it.</p><Link href="/predict">Today’s questions are on Predict ›</Link></div></div>
+    <div className="kt-wrap"><div className="kt-panel kt-empty"><nav className="ko-modes" aria-label="Kibble Odds"><Link href="/predict"><b>Predict</b><span>today’s questions · pick and sell</span></Link><Link href="/trade" className="is-on is-trade"><b>Trade</b><span>season shares · candles</span></Link></nav><span className="kt-eyebrow">Kibble Odds · Trade</span><h1>{info?.season?.name ?? "Season 1"} opens soon</h1><p>Season shares: one per pet, priced all season by every Sunday result, paying 1 NEAR a share for the pet that tops the season. The market opens on its own within the hour once the house pool can fund it.</p><Link href="/predict">Today’s questions are on Predict ›</Link></div></div>
   );
 
-  const holdRows = positions.flatMap((p) => { const x = data.markets.find((y) => y.id === p.market_id); if (!x || x.kind.kind !== "season") return []; return p.shares.map((s, i) => ({ p, x, i, sh: yocto(s) })).filter((r) => r.sh > 0.0001 || (BigInt(r.p.claimable) > 0n && r.i === 0)); });
   const holdings = (
-    <div className="kt-panel kt-hold" id="holdings">
-      <div className="kt-htabs"><b>Holdings</b></div>
-      <div className="kt-hrow kt-lhead"><span>Pair</span><span>Shares</span><span>Value now</span><span>Paid</span><span>Status</span></div>
-      {holdRows.map(({ p, x, i, sh }) => <div key={`${x.id}-${i}`} className="kt-hrow"><b>{sym(pets[x.outcomes[i]], x.outcomes[i], seasonOf(x))}/NEAR</b><span>{nearFmt(sh)}</span><span>{nearFmt(yocto(p.value_now))}</span><span>{nearFmt(yocto(p.paid_in))}</span><span>{x.open ? <button type="button" className="kt-link" onClick={() => go(i)}>trade</button> : x.status === "resolved" ? (x.winner === i ? <Link href="/predict#positions">won · claim</Link> : "lost") : x.status === "void" ? <Link href="/predict#positions">refund · claim</Link> : "waiting for the result"}</span></div>)}
-      {!wallet.account && <p className="kt-note">Connect a wallet to see your holdings.</p>}
-      {wallet.account && !holdRows.length && <p className="kt-note">No season shares yet.</p>}
+    <div className="kt-holdings" id="holdings">
+      <Positions positions={positions} markets={data.markets} held={held} pets={pets} only={(x) => x.kind.kind === "season"} onPick={(id, i) => { if (id === m.id) go(i); }} onDone={done} accent="#2ebd85" />
     </div>
   );
 
@@ -226,6 +235,7 @@ export function TradeClient() {
     );
   }
 
+  if (o >= m.outcomes.length) return null; // a link to an outcome this market doesn't have: reset below
   const pet = pets[m.outcomes[o]];
   const series = hist.map((h) => ({ at: h.at, p: h.p[o] ?? 0 }));
   const vols = (md?.trades ?? []).filter((t) => t.outcome === o).map((t) => ({ at: ms(t.at), v: yocto(t.near) }));
@@ -254,7 +264,7 @@ export function TradeClient() {
           <OrderForm m={m} o={o} pet={pet} holding={pos ? yocto(pos.shares[o] ?? "0") : 0} fresh={!pos} onDone={done} />
           <div className="kt-panel kt-chainbox">
             <button type="button" className="kt-link" onClick={() => setChain(!chain)}>{chain ? "Hide" : "Pay from another chain"} ›</button>
-            {chain && <Ticket m={m} i={o} pet={pet} pets={pets} holding={0} fresh={!pos} onDone={done} accent="#2ebd85" compact />}
+            {chain && <Ticket key={`${m.id}-${o}`} m={m} i={o} pet={pet} pets={pets} holding={0} fresh={!pos} onDone={done} accent="#2ebd85" compact buyOnly />}
           </div>
         </div>
         <div className="kt-right">
