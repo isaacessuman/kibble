@@ -62,11 +62,11 @@ export function HeroFilm() {
       />
       <span className={`kb-film__caption ${playing && caption ? "kb-film__caption--on" : ""}`} aria-live="off">{caption}</span>
       {!playing && (
-        <button type="button" className="kb-film__big" onClick={play} aria-label="Play the Kibble film with sound, one and a half minutes">
+        <button type="button" className="kb-film__big" onClick={play} aria-label="Play the Kibble film with sound, two minutes">
           <span className="kb-film__disc" aria-hidden="true">
             <svg viewBox="0 0 24 24" width="44" height="44"><path d="M7 4.5l13 7.5-13 7.5z" fill="currentColor" /></svg>
           </span>
-          <span className="kb-film__len">Watch with sound · 1½ min</span>
+          <span className="kb-film__len">Watch with sound · 2 min</span>
         </button>
       )}
     </div>
