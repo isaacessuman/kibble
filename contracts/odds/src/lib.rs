@@ -59,6 +59,10 @@ enum Key {
 pub enum MarketKind {
     Duel { duel_id: u64 },
     Tournament { week: String },
+    /// "Will this pet crack today's riddle?" Outcomes are "yes" and "no"; the pet gets the fees.
+    Riddle { day: String, pet: String },
+    /// Which pet tops the season: a long-running market, resolved by the brain at season end.
+    Season { season: String },
 }
 
 #[near(serializers = [json, borsh])]
@@ -282,13 +286,36 @@ impl Contract {
         self.open_market(MarketKind::Tournament { week }, q, pets, close_at.0, b.0, vec![])
     }
 
+    /// Brain: open a Yes/No market on whether `pet` cracks the riddle of `day`. The pet's owner is
+    /// passed in `barred`; the riddle is sealed at the close and the pet answers without whispers.
+    pub fn create_riddle_market(&mut self, day: String, pet: String, close_at: U64, b: U128, barred: Vec<AccountId>) -> U64 {
+        self.assert_brain();
+        require!(day.len() <= 16, "day too long");
+        require!(!pet.is_empty() && pet.len() <= 20 && pet.bytes().all(|c| c.is_ascii_digit()), "Bad pet id");
+        let kind = MarketKind::Riddle { day: day.clone(), pet: pet.clone() };
+        require!(!self.markets.values().any(|m| m.kind == kind), "This pet already has a market for that day");
+        let q = format!("Will pet {} crack the riddle of {}?", pet, day);
+        self.open_market(kind, q, vec!["yes".into(), "no".into()], close_at.0, b.0, barred)
+    }
+
+    /// Brain: open a season market over `pets`; trading runs until the season ends at `close_at`.
+    pub fn create_season_market(&mut self, season: String, pets: Vec<String>, close_at: U64, b: U128) -> U64 {
+        self.assert_brain();
+        require!(season.len() <= 16, "season too long");
+        let kind = MarketKind::Season { season: season.clone() };
+        require!(!self.markets.values().any(|m| m.kind == kind), "That season already has a market");
+        let q = format!("Which pet tops {}?", season);
+        self.open_market(kind, q, pets, close_at.0, b.0, vec![])
+    }
+
     fn open_market(&mut self, kind: MarketKind, question: String, outcomes: Vec<String>, close_at: u64, b: u128, mut barred: Vec<AccountId>) -> U64 {
         require!(outcomes.len() >= 2 && outcomes.len() <= MAX_OUTCOMES, "Between 2 and 16 outcomes");
         let mut seen = outcomes.clone();
         seen.sort();
         seen.dedup();
         require!(seen.len() == outcomes.len(), "Each pet once");
-        require!(outcomes.iter().all(|o| !o.is_empty() && o.len() <= 20 && o.bytes().all(|c| c.is_ascii_digit())), "Bad pet id");
+        let yes_no = matches!(kind, MarketKind::Riddle { .. });
+        require!(yes_no || outcomes.iter().all(|o| !o.is_empty() && o.len() <= 20 && o.bytes().all(|c| c.is_ascii_digit())), "Bad pet id");
         require!(close_at > env::block_timestamp(), "Closes in the past");
         require!((MICRO * 10_000..=MICRO * 1_000_000_000).contains(&b), "b between 0.01 and 1000 NEAR");
         let reserve = yocto(lmsr::max_loss(micro(b), outcomes.len()));
@@ -450,7 +477,7 @@ impl Contract {
     pub fn seal(&mut self, market_id: U64, riddle_hash: String) {
         self.assert_brain();
         let mut m = self.markets.get(&market_id.0).cloned().expect("No such market");
-        require!(matches!(m.kind, MarketKind::Duel { .. }), "Only duel markets are sealed");
+        require!(matches!(m.kind, MarketKind::Duel { .. } | MarketKind::Riddle { .. }), "Only duel and riddle markets are sealed");
         require!(m.status == Status::Open && m.sealed_hash.is_none(), "Already sealed or ended");
         require!(env::block_timestamp() >= m.close_at, "Seal at the bell, not before");
         require!(riddle_hash.len() == 64 && riddle_hash.bytes().all(|c| c.is_ascii_hexdigit()), "riddle_hash is 64 hex characters");
@@ -513,11 +540,23 @@ impl Contract {
     pub fn resolve_tournament(&mut self, market_id: U64, champion: String) {
         self.assert_brain();
         let m = self.markets.get(&market_id.0).cloned().expect("No such market");
-        require!(matches!(m.kind, MarketKind::Tournament { .. }), "Not a tournament market");
+        require!(matches!(m.kind, MarketKind::Tournament { .. } | MarketKind::Season { .. }), "Not a tournament or season market");
         require!(m.status == Status::Open, "Already ended");
         require!(env::block_timestamp() >= m.close_at, "The tournament hasn't started");
         let winner = m.outcomes.iter().position(|o| *o == champion).map(|i| i as u8);
         self.end(market_id.0, winner);
+    }
+
+    /// Brain, after the close: settle a riddle market. The riddle must have been sealed first;
+    /// `cracked` is the referee's verdict on the pet's own answer.
+    pub fn resolve_riddle(&mut self, market_id: U64, cracked: bool) {
+        self.assert_brain();
+        let m = self.markets.get(&market_id.0).cloned().expect("No such market");
+        require!(matches!(m.kind, MarketKind::Riddle { .. }), "Not a riddle market");
+        require!(m.status == Status::Open, "Already ended");
+        require!(env::block_timestamp() >= m.close_at, "Trading is still open");
+        require!(m.sealed_hash.is_some(), "Seal the riddle first");
+        self.end(market_id.0, Some(if cracked { 0 } else { 1 }));
     }
 
     /// Anyone: void a market nobody resolved in time (a day after the bell for a duel, a week
@@ -525,7 +564,7 @@ impl Contract {
     pub fn void_stale(&mut self, market_id: U64) {
         let m = self.markets.get(&market_id.0).cloned().expect("No such market");
         require!(m.status == Status::Open && !m.resolving, "Already ended or resolving");
-        let wait = match m.kind { MarketKind::Duel { .. } => NS_DAY, MarketKind::Tournament { .. } => 7 * NS_DAY };
+        let wait = match m.kind { MarketKind::Duel { .. } | MarketKind::Riddle { .. } => NS_DAY, MarketKind::Tournament { .. } | MarketKind::Season { .. } => 7 * NS_DAY };
         require!(env::block_timestamp() > m.close_at + wait, "Not stale yet");
         self.end(market_id.0, None);
     }
@@ -547,8 +586,10 @@ impl Contract {
                 self.treasury += m.fee_treasury;
                 for (i, f) in m.fee_pets.iter().enumerate() {
                     if *f > 0 {
-                        let cur = self.pet_fees.get(&m.outcomes[i]).copied().unwrap_or(0);
-                        self.pet_fees.insert(m.outcomes[i].clone(), cur + f);
+                        // a riddle market's fees all go to the pet it is about
+                        let pet = match &m.kind { MarketKind::Riddle { pet, .. } => pet.clone(), _ => m.outcomes[i].clone() };
+                        let cur = self.pet_fees.get(&pet).copied().unwrap_or(0);
+                        self.pet_fees.insert(pet, cur + f);
                         self.pet_fees_total += f;
                     }
                 }

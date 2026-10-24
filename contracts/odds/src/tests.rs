@@ -363,3 +363,60 @@ fn quotes_match_what_trades_do() {
     assert_eq!(c.trades(U64(id)).len(), 1);
 }
 
+
+// ------------------------------------------------------------- riddle and season markets
+
+#[test]
+fn a_riddle_market_is_yes_no_sealed_then_settled_and_its_fees_go_to_the_pet() {
+    let mut c = setup();
+    ctx(brain(), 0, T0);
+    let id = c.create_riddle_market("2026-10-24".into(), "3".into(), U64(T0 + 12 * HOUR), U128(NEAR), vec![owner_a()]).0;
+    let m = c.get_market(U64(id)).unwrap();
+    assert_eq!(m.outcomes, vec!["yes".to_string(), "no".to_string()]);
+    assert!(panics(&mut c, |c| { ctx(brain(), 0, T0); c.create_riddle_market("2026-10-24".into(), "3".into(), U64(T0 + 12 * HOUR), U128(NEAR), vec![]); }), "one market per pet per day");
+    assert!(panics(&mut c, |c| { buy(c, owner_a(), id, 0, NEAR, T0 + 1); }), "the pet's owner is barred");
+    let a = buy(&mut c, alice(), id, 0, 2 * NEAR, T0 + 1);
+    buy(&mut c, bob(), id, 1, NEAR, T0 + 2);
+    assert!(panics(&mut c, |c| { ctx(brain(), 0, T0 + HOUR); c.seal(U64(id), "a".repeat(64)); }), "no seal before the close");
+    assert!(panics(&mut c, |c| { ctx(brain(), 0, T0 + 13 * HOUR); c.resolve_riddle(U64(id), true); }), "seal first");
+    ctx(brain(), 0, T0 + 12 * HOUR);
+    c.seal(U64(id), "a".repeat(64));
+    assert!(panics(&mut c, |c| { ctx(alice(), 0, T0 + 13 * HOUR); c.resolve_riddle(U64(id), true); }), "brain only");
+    ctx(brain(), 0, T0 + 13 * HOUR);
+    c.resolve_riddle(U64(id), true);
+    assert_eq!(c.position(U64(id), alice()).unwrap().claimable.0, a.shares[0].0, "Yes pays 1 NEAR a share");
+    assert_eq!(c.position(U64(id), bob()).unwrap().claimable.0, 0);
+    // 1% of 3 NEAR of buys, all to pet 3
+    assert_eq!(c.pet_fees_of("3".into()).0, 3 * NEAR / 100);
+    assert_eq!(c.pet_fees_of("yes".into()).0, 0);
+}
+
+#[test]
+fn a_riddle_nobody_settles_is_void_a_day_after_the_close() {
+    let mut c = setup();
+    ctx(brain(), 0, T0);
+    let id = c.create_riddle_market("2026-10-24".into(), "5".into(), U64(T0 + HOUR), U128(NEAR), vec![]).0;
+    buy(&mut c, alice(), id, 1, NEAR, T0 + 1);
+    assert!(panics(&mut c, |c| { ctx(bob(), 0, T0 + 10 * HOUR); c.void_stale(U64(id)); }), "not stale yet");
+    ctx(bob(), 0, T0 + 26 * HOUR);
+    c.void_stale(U64(id));
+    assert_eq!(c.position(U64(id), alice()).unwrap().claimable.0, NEAR);
+}
+
+#[test]
+fn a_season_market_trades_for_weeks_and_resolves_to_the_top_pet() {
+    let mut c = setup();
+    ctx(brain(), 0, T0);
+    let field: Vec<String> = (1..=12).map(|i| i.to_string()).collect();
+    let id = c.create_season_market("S1".into(), field.clone(), U64(T0 + 28 * 24 * HOUR), U128(NEAR)).0;
+    assert!(panics(&mut c, |c| { ctx(brain(), 0, T0); c.create_season_market("S1".into(), vec!["1".into(), "2".into()], U64(T0 + HOUR), U128(NEAR)); }), "one market per season");
+    let a = buy(&mut c, alice(), id, 2, NEAR, T0 + 1);
+    // two weeks later alice still trades
+    ctx(alice(), 0, T0 + 14 * 24 * HOUR);
+    let half = a.shares[2].0 / 2;
+    c.sell(U64(id), 2, U128(half), U128(0));
+    assert!(panics(&mut c, |c| { ctx(brain(), 0, T0 + 27 * 24 * HOUR); c.resolve_tournament(U64(id), "3".into()); }), "not before the season ends");
+    ctx(brain(), 0, T0 + 28 * 24 * HOUR);
+    c.resolve_tournament(U64(id), "3".into());
+    assert_eq!(c.position(U64(id), alice()).unwrap().claimable.0, a.shares[2].0 - half);
+}

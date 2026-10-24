@@ -1,10 +1,12 @@
 import "server-only";
 import { InMemoryKeyStore, Near } from "near-kit";
-import { ARENA, NETWORK, getPetsOf, getPetsPage, getTotalPets, near, type PetView } from "./near";
-import { duelsForPet, getDuel, runDuel } from "./arena";
+import { ARENA, NETWORK, PETS, getPetView, getPetsOf, getPetsPage, getTotalPets, near, type PetView } from "./near";
+import { duelsForPet, getDuel, petAnswer, refereeVerdict, runDuel } from "./arena";
 import { getDoc, insertDoc, putDoc } from "./db";
-import { live, markets, openDuelMarket, openTournamentMarket, payPet, resolveDuel, voidStale, ODDS, type Market } from "./odds";
+import { live, markets, openDuelMarket, openRiddleMarket, openSeasonMarket, openTournamentMarket, payPet, resolveDuel, resolveRiddle, resolveTournament, riddleSeal, sealRiddle, voidStale, ODDS, type Market } from "./odds";
 import { weekMarket, weekOf } from "./tournament";
+import { isCorrect, pickRiddle, type Riddle } from "./riddles";
+import { SEASONS, seasonMarket, standings } from "./season";
 
 /* Kibble Odds runs itself from the hourly check:
    - Featured duels: two a day, bells at 12:00 and 18:00 UTC. Six hours before each bell a house pet
@@ -14,7 +16,16 @@ import { weekMarket, weekOf } from "./tournament";
    - At the bell: the duel runs (sealed riddle, no whispers) and the market settles from the arena.
    - Stragglers: markets past their bell whose duel already settled are resolved.
    - Monday: the week's Sunday market opens over the tournament's field, closing Sunday 10:00 UTC.
+   - Riddle of the day (Predict): from midnight UTC, a Yes/No market for each of the three highest-level
+     awake pets, "will it crack today's riddle?", closing at 12:00 UTC. Then a riddle is drawn and its
+     hash sealed on chain, the pet answers on its own, and the market settles on the referee's verdict.
+   - Seasons (Trade): a season market over every pet opens with the season and is resolved to the
+     pet with the most Sunday-tournament points once the last Sunday is played (lib/season.ts).
    - Pets' fee shares are paid into their bowls once they reach 0.01 NEAR. */
+
+const RIDDLE_PETS = 3;
+const RIDDLE_CLOSE_HOUR = 12;
+type RiddleRecord = { riddle: Riddle; hash: string; answer?: string; cracked?: boolean; reason?: string; at: number };
 
 const BELLS = [12, 18];
 const OPEN_BEFORE = 6 * 3_600_000;
@@ -110,7 +121,7 @@ async function sunday(now: number): Promise<string> {
 }
 
 async function petFees(all: Market[]): Promise<number> {
-  const ids = new Set(all.filter((m) => m.status === "resolved").flatMap((m) => m.outcomes));
+  const ids = new Set(all.filter((m) => m.status === "resolved").flatMap((m) => (m.kind.kind === "riddle" ? [m.kind.pet] : m.outcomes)));
   let paid = 0;
   for (const id of ids) {
     if (paid >= 3) break;
@@ -123,12 +134,107 @@ async function petFees(all: Market[]): Promise<number> {
   return paid;
 }
 
+const dayKey = (t: number) => new Date(t).toISOString().slice(0, 10);
+const ownerOf = async (petId: string) => ((await near().view(PETS, "nft_token", { token_id: petId }).catch(() => null)) as { owner_id?: string } | null)?.owner_id ?? null;
+async function allPets(): Promise<PetView[]> {
+  const total = await getTotalPets().catch(() => 0);
+  const pets: PetView[] = [];
+  for (let from = 0; from < Math.min(total, 300); from += 100) pets.push(...(await getPetsPage(from, 100).catch(() => [] as PetView[])));
+  return pets;
+}
+
+/** Before noon UTC: open today's riddle markets if they aren't open yet. */
+async function riddleOpen(now: number, all: Market[]): Promise<string> {
+  const d = new Date(now);
+  const close = Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate(), RIDDLE_CLOSE_HOUR);
+  if (now > close - 30 * 60_000) return "riddle markets: opening again at midnight";
+  const day = dayKey(now);
+  const have = all.filter((m) => m.kind.kind === "riddle" && m.kind.day === day).length;
+  if (have >= RIDDLE_PETS) return "riddle markets open";
+  const pets = (await allPets()).filter((p) => p.mood !== "asleep" && !p.abandoned)
+    .sort((a, b) => b.level - a.level || b.duel_wins - a.duel_wins || Number(a.id) - Number(b.id)).slice(0, RIDDLE_PETS);
+  const opened: string[] = [];
+  for (const p of pets) {
+    if (all.some((m) => m.kind.kind === "riddle" && m.kind.day === day && m.kind.pet === p.id)) continue;
+    const owner = await ownerOf(p.id);
+    try {
+      await openRiddleMarket(day, p.id, close, owner ? [owner] : []);
+      opened.push(p.name);
+    } catch (e) {
+      return `riddle markets: ${opened.length ? `opened ${opened.join(", ")}; ` : ""}${e instanceof Error ? e.message.slice(0, 80) : "failed"}`;
+    }
+  }
+  return opened.length ? `riddle markets: ${opened.join(", ")}` : "riddle markets open";
+}
+
+/** After noon: settle one riddle market (a model call), sealing the riddle before the pet sees it. */
+async function riddleClose(now: number, all: Market[]): Promise<string | null> {
+  const m = all.find((x) => x.kind.kind === "riddle" && x.status === "open" && now >= ms(x.close_at));
+  if (!m || m.kind.kind !== "riddle") return null;
+  const key = `odds-riddle-${m.id}`;
+  let rec = await getDoc<RiddleRecord>(key).catch(() => null);
+  try {
+    if (!rec) {
+      const riddle = await pickRiddle(2);
+      rec = { riddle, hash: riddleSeal(riddle), at: now };
+      await putDoc(key, "misc", rec);
+    }
+    if (!m.sealed) await sealRiddle(m.id, rec.hash);
+    if (rec.cracked === undefined) {
+      const pet = await getPetView(m.kind.pet);
+      if (!pet) return `riddle market ${m.id}: no such pet; it voids after a day`;
+      const answer = await petAnswer(pet, rec.riddle.text);
+      const verdict = await refereeVerdict(rec.riddle, answer, "(no reply)").catch(() => ({ winner: "draw" as const, reason: "" }));
+      rec = { ...rec, answer, cracked: isCorrect(answer, rec.riddle) || verdict.winner === "a", reason: verdict.reason?.slice(0, 200) };
+      await putDoc(key, "misc", rec);
+    }
+    await resolveRiddle(m.id, Boolean(rec.cracked));
+    return `riddle market ${m.id}: ${rec.cracked ? "cracked" : "missed"}`;
+  } catch (e) {
+    return `riddle market ${m.id}: ${e instanceof Error ? e.message.slice(0, 80) : "failed"}`;
+  }
+}
+
+/** Open the current season's market; resolve it once its last Sunday has been played. */
+async function season(now: number): Promise<string> {
+  const s = SEASONS.find((x) => now < x.end + 7 * 86_400_000);
+  if (!s) return "no season";
+  const m = await seasonMarket(s).catch(() => null);
+  if (!m) {
+    if (now >= s.end - 7 * 86_400_000) return `${s.name}: too late to open`;
+    // one attempt an hour: a failed open (say the pool is short) is tried again next hour
+    if (!(await insertDoc(`misc-odds-season-${s.id}-${new Date(now).toISOString().slice(0, 13)}`, "misc", { at: now }).catch(() => false))) return `${s.name}: already opening`;
+    const field = (await allPets()).filter((p) => !p.abandoned)
+      .sort((a, b) => b.level - a.level || b.duel_wins - a.duel_wins || Number(a.id) - Number(b.id)).slice(0, 16)
+      .sort((a, b) => Number(a.id) - Number(b.id));
+    if (field.length < 2) return `${s.name}: not enough pets`;
+    try {
+      await openSeasonMarket(s.id, field.map((p) => p.id), s.end);
+      return `${s.name} market: ${field.length} pets`;
+    } catch (e) {
+      return `${s.name}: ${e instanceof Error ? e.message.slice(0, 80) : "failed"}`;
+    }
+  }
+  if (m.status !== "open" || now < ms(m.close_at)) return `${s.name} market open`;
+  const levels = Object.fromEntries((await allPets()).map((p) => [p.id, p.level]));
+  const { rows, played, total } = await standings(s, m.outcomes, levels);
+  if (played < total && now < s.end + 2 * 86_400_000) return `${s.name}: waiting for the last Sunday`;
+  const top = rows[0];
+  await resolveTournament(m.id, top && top.points > 0 ? top.id : "none");
+  return `${s.name} resolved: ${top && top.points > 0 ? `pet ${top.id}` : "void"}`;
+}
+
 /** One pass of Kibble Odds housekeeping; safe to run every hour. */
 export async function oddsTick(now = Date.now()): Promise<string> {
   if (!(await live().catch(() => false))) return "odds not deployed";
   const notes: string[] = [];
   const all = await markets(false).catch(() => [] as Market[]);
-  notes.push(...(await bells(now, all)));
+  const rung = await bells(now, all);
+  notes.push(...rung);
+  // one model-heavy step a pass: a riddle settles only on a pass that ran no duel
+  if (!rung.some((n) => n.startsWith("ran duel"))) { const r = await riddleClose(now, all).catch(() => null); if (r) notes.push(r); }
+  notes.push(await riddleOpen(now, all).catch((e: unknown) => `riddle markets failed: ${e instanceof Error ? e.message.slice(0, 80) : "?"}`));
+  notes.push(await season(now).catch((e: unknown) => `season failed: ${e instanceof Error ? e.message.slice(0, 80) : "?"}`));
   notes.push(await featured(now).catch((e: unknown) => `featured failed: ${e instanceof Error ? e.message.slice(0, 80) : "?"}`));
   notes.push(await sunday(now).catch((e: unknown) => `sunday failed: ${e instanceof Error ? e.message.slice(0, 80) : "?"}`));
   const paid = await petFees(all).catch(() => 0);

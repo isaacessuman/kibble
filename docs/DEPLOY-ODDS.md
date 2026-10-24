@@ -92,3 +92,26 @@ Expect `pool` at 7 NEAR, nothing reserved, no markets. Then:
 ## Status
 
 Not deployed. Contract tests: 18 (odds), 99 (pets), 31 (arena). App: typecheck clean, 20 web tests, screens checked with the development preview.
+
+## Upgrade 2 (24 Oct): the split
+
+Predict now holds today's quick questions (featured duels, the riddle of the day, Sunday); Trade holds season shares. The contract gains two market kinds, with no migration: existing markets are stored unchanged, and the new kinds are appended to the enum.
+- `Riddle { day, pet }`: Yes/No. The brain opens it with the pet's owner barred, seals the riddle at 12:00 UTC (`seal`) and settles it with `resolve_riddle(market_id, cracked)`. All fees go to the pet.
+- `Season { season }`: opened with `create_season_market`, resolved with `resolve_tournament` to the pet with the most Sunday points.
+
+Build: 301,469 bytes, sha256 `285d1d4fb9ae0d18d7ecbe0ef0673dfd3807ae4c3d3fa279074ec67a6e5cd930`. 21 tests.
+
+```bash
+cd "/Users/isaacessuman/Near Hackathon Project" && near contract deploy odds.kibble.near use-file target/near/kibble_odds/kibble_odds.wasm without-init-call network-config mainnet sign-with-keychain send
+```
+
+The pool needs more for the new markets to be open at the same time:
+
+| Market | Reserved |
+|---|---|
+| Sunday (8 pets, b = 2) | 4.16 |
+| Season 1 (about 12 pets, b = 1) | 2.48 |
+| Three riddle markets (b = 1) | 2.08 |
+| Two featured duels (b = 1) | 1.39 |
+
+That is about 10.1 NEAR in total, against the 7 funded on 24 Oct, so add 5 NEAR (`fund`, from kibble.near). Until then, the hourly check retries any market the pool cannot fund yet.

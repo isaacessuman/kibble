@@ -13,7 +13,7 @@ import { ARENA, NETWORK, near, cached, forget } from "./near";
 export const ODDS = process.env.ODDS_CONTRACT ?? "odds.kibble.near";
 export const ODDS_BRAIN = process.env.ODDS_BRAIN_ACCOUNT ?? process.env.RELAYER_ACCOUNT ?? "relayer.kibble.near";
 
-export type MarketKind = { kind: "duel"; duel_id: number } | { kind: "tournament"; week: string };
+export type MarketKind = { kind: "duel"; duel_id: number } | { kind: "tournament"; week: string } | { kind: "riddle"; day: string; pet: string } | { kind: "season"; season: string };
 export type Market = {
   id: string; kind: MarketKind; question: string; outcomes: string[]; prices: number[]; shares: string[]; b: string;
   close_at: string; created_at: string; status: "open" | "resolved" | "void"; open: boolean; winner: number | null;
@@ -35,7 +35,14 @@ async function view<T>(method: string, args: Record<string, unknown> = {}): Prom
 
 export const live = async () => (await cached("odds:live", 60_000, async () => ((await view<Book>("book")) ? "yes" : "no"))) === "yes";
 export const book = () => view<Book>("book");
-export const markets = (openOnly = false) => cached(`odds:markets:${openOnly}`, 4_000, async () => (await view<Market[]>("markets", { from_index: 0, limit: 60, open_only: openOnly })) ?? []);
+/** The newest markets, plus every open one however old (a season market outlives the newest 60). */
+export const markets = (openOnly = false) => cached(`odds:markets:${openOnly}`, 4_000, async () => {
+  const recent = (await view<Market[]>("markets", { from_index: 0, limit: 60, open_only: openOnly })) ?? [];
+  if (openOnly) return recent;
+  const open = (await view<Market[]>("markets", { from_index: 0, limit: 100, open_only: true })) ?? [];
+  const seen = new Set(recent.map((m) => m.id));
+  return [...recent, ...open.filter((m) => !seen.has(m.id))].sort((a, b) => Number(b.id) - Number(a.id));
+});
 export const market = (id: string) => view<Market>("get_market", { market_id: id });
 export const trades = (id: string) => cached(`odds:trades:${id}`, 4_000, async () => (await view<Trade[]>("trades", { market_id: id })) ?? []);
 export const positionsOf = async (account: string) => (await view<Position[]>("positions_of", { account_id: account })) ?? [];
@@ -59,12 +66,21 @@ const NEAR = 10n ** 24n;
    risks at most b·ln n: 0.69 NEAR per duel, 4.16 NEAR on an eight-pet Sunday market. */
 export const DUEL_B = NEAR.toString(); // 1 NEAR
 export const TOURNAMENT_B = (2n * NEAR).toString(); // 2 NEAR
+/* The split (Isaac, 24 Oct): Predict adds a Yes/No riddle market per pet a day, Trade a season
+   market over every pet. Yes/No at b = 1 risks at most 0.69 NEAR; a 12-pet season at b = 1, 2.48. */
+export const RIDDLE_B = NEAR.toString();
+export const SEASON_B = NEAR.toString();
 
 export const openDuelMarket = (duelId: number, petA: string, petB: string, closeAtMs: number, barred: string[]) =>
   call("create_duel_market", { duel_id: String(duelId), pet_a: petA, pet_b: petB, close_at: String(BigInt(closeAtMs) * 1_000_000n), b: DUEL_B, barred });
 export const openTournamentMarket = (week: string, pets: string[], closeAtMs: number) =>
   call("create_tournament_market", { week: week.replace(/^\d{4}-/, ""), pets, close_at: String(BigInt(closeAtMs) * 1_000_000n), b: TOURNAMENT_B });
 export const resolveTournament = (marketId: string, champion: string) => call("resolve_tournament", { market_id: marketId, champion });
+export const openRiddleMarket = (day: string, pet: string, closeAtMs: number, barred: string[]) =>
+  call("create_riddle_market", { day, pet, close_at: String(BigInt(closeAtMs) * 1_000_000n), b: RIDDLE_B, barred });
+export const openSeasonMarket = (season: string, pets: string[], closeAtMs: number) =>
+  call("create_season_market", { season, pets, close_at: String(BigInt(closeAtMs) * 1_000_000n), b: SEASON_B });
+export const resolveRiddle = (marketId: string, cracked: boolean) => call("resolve_riddle", { market_id: marketId, cracked });
 export const resolveDuel = (marketId: string) => call("resolve_duel", { market_id: marketId }, "100 Tgas");
 export const payPet = (petId: string) => call("pay_pet", { pet_id: petId }, "60 Tgas");
 export const voidStale = (marketId: string) => call("void_stale", { market_id: marketId }, "60 Tgas");

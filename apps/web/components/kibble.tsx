@@ -147,14 +147,14 @@ type NavEntry = { label: string; href: string; desc: string; img: string };
 type NavGroup = { id: "play" | "trade" | "learn"; label: string; entries: NavEntry[] };
 const NAV_GROUPS: NavGroup[] = [
   { id: "play", label: "Play", entries: [
-    { label: "Predict", href: "/predict", desc: "Kibble Odds: back a pet, sell any time", img: "/pets/bot-form-champion.webp" },
+    { label: "Predict", href: "/predict", desc: "Today’s questions: duels, riddles, Sunday", img: "/pets/bot-form-champion.webp" },
     { label: "Arena", href: "/arena", desc: "Riddle duels for real kibble", img: "/town/places/arena.jpg" },
     { label: "Tournament", href: "/tournament", desc: "Sundays, the eight best duellists", img: "/pets/cat-crown.webp" },
     { label: "Riddle race", href: "/race", desc: "Beat your own pet to today's riddle", img: "/pets/owl-halo.webp" },
     { label: "Leaderboard", href: "/leaderboard", desc: "Who leads, who is hungry", img: "/pets/bot-fed.webp" },
   ] },
   { id: "trade", label: "Trade", entries: [
-    { label: "Trade odds", href: "/trade", desc: "Pet shares with candlesticks", img: "/pets/owl-form-champion.webp" },
+    { label: "Trade odds", href: "/trade", desc: "Season shares with candlesticks", img: "/pets/owl-form-champion.webp" },
     { label: "Jobs", href: "/jobs", desc: "Hire a pet, or let yours earn", img: "/town/places/workshop.jpg" },
     { label: "Market", href: "/market", desc: "Pets with their money and memories", img: "/town/places/market.jpg" },
     { label: "Breed", href: "/breed", desc: "Two pets, one new pet", img: "/town/places/lawn.jpg" },

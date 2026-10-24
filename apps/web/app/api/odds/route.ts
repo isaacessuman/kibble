@@ -13,7 +13,7 @@ export async function GET() {
   try {
     if (!(await live())) return NextResponse.json({ live: false, contract: ODDS, markets: [], pets: {} });
     const [all, b] = await Promise.all([markets(false), book()]);
-    const ids = Array.from(new Set(all.flatMap((m) => m.outcomes)));
+    const ids = Array.from(new Set(all.flatMap((m) => (m.kind.kind === "riddle" ? [m.kind.pet] : m.outcomes))));
     const views = await Promise.all(ids.map((id) => getPetView(id).catch(() => null)));
     const pets: Record<string, { id: string; name: string; species: string; level: number; wins: number; losses: number; art: string }> = {};
     views.forEach((v) => { if (v) { const p = fromView(v); pets[v.id] = { id: v.id, name: v.name, species: v.species, level: v.level, wins: v.duel_wins, losses: v.duel_losses, art: renderFor(p) }; } });

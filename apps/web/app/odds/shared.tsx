@@ -12,7 +12,8 @@ export const ODDS = process.env.NEXT_PUBLIC_ODDS_CONTRACT ?? "odds.kibble.near";
 export const FEE = 0.02; // 1% treasury + 1% to the pet
 export const POSITION_STORAGE = 0.002;
 
-export type Kind = { kind: "duel"; duel_id: number } | { kind: "tournament"; week: string };
+export type Kind = { kind: "duel"; duel_id: number } | { kind: "tournament"; week: string } | { kind: "riddle"; day: string; pet: string } | { kind: "season"; season: string };
+export type RiddleRecord = { text: string; answer: string; petAnswer: string; cracked: boolean; reason?: string; hash: string };
 export type Market = { id: string; kind: Kind; question: string; outcomes: string[]; prices: number[]; shares: string[]; b: string; close_at: string; created_at: string; status: "open" | "resolved" | "void"; open: boolean; winner: number | null; volume: string; trades: string; sealed: boolean; max_house_loss: string };
 export type Trade = { at: string; outcome: number; buy: boolean; shares: string; near: string; price_after: number };
 export type Position = { market_id: string; shares: string[]; paid_in: string; taken_out: string; claimed: boolean; claimable: string; value_now: string };
@@ -29,8 +30,28 @@ export function left(ns: string) {
   const d = Math.floor(s / 86400), h = Math.floor((s % 86400) / 3600), m = Math.floor((s % 3600) / 60);
   return d ? `${d} d ${h} h` : h ? `${h} h ${m} min` : `${m} min`;
 }
+export const YES = "#27ae60", NO = "#e74c3c";
+export const SEASON_NAMES: Record<string, string> = { S1: "Season 1" };
+/** The pet a riddle market is about. */
+export const subject = (m: Market, pets: Record<string, PetMeta>) => (m.kind.kind === "riddle" ? pets[m.kind.pet] : undefined);
+/** An outcome's name, colour and picture: a pet, or Yes/No on a riddle market. */
+export const outName = (m: Market, i: number, pets: Record<string, PetMeta>) => (m.kind.kind === "riddle" ? (i === 0 ? "Yes" : "No") : pets[m.outcomes[i]]?.name ?? `#${m.outcomes[i]}`);
+export const outColor = (m: Market, i: number) => (m.kind.kind === "riddle" ? (i === 0 ? YES : NO) : colorOf(i));
+export const outArt = (m: Market, i: number, pets: Record<string, PetMeta>) => (m.kind.kind === "riddle" ? undefined : pets[m.outcomes[i]]?.art);
 export const title = (m: Market, pets: Record<string, PetMeta>) =>
-  m.kind.kind === "tournament" ? "Who wins Sunday?" : `${pets[m.outcomes[0]]?.name ?? `#${m.outcomes[0]}`} vs ${pets[m.outcomes[1]]?.name ?? `#${m.outcomes[1]}`}`;
+  m.kind.kind === "tournament" ? "Who wins Sunday?"
+  : m.kind.kind === "riddle" ? `Will ${pets[m.kind.pet]?.name ?? `#${m.kind.pet}`} crack today’s riddle?`
+  : m.kind.kind === "season" ? `Who tops ${SEASON_NAMES[m.kind.season] ?? m.kind.season}?`
+  : `${pets[m.outcomes[0]]?.name ?? `#${m.outcomes[0]}`} vs ${pets[m.outcomes[1]]?.name ?? `#${m.outcomes[1]}`}`;
+/** "Judge wins", "Yes: Judge cracks it", "Judge tops the season". */
+export const backing = (m: Market, i: number, pets: Record<string, PetMeta>) => {
+  const n = outName(m, i, pets);
+  if (m.kind.kind === "riddle") return `${n}: ${subject(m, pets)?.name ?? "the pet"} ${i === 0 ? "cracks it" : "misses it"}`;
+  if (m.kind.kind === "season") return `${n} tops the season`;
+  return `${n} wins${m.kind.kind === "tournament" ? " Sunday" : ""}`;
+};
+export const sellUntil = (m: Market) =>
+  m.kind.kind === "duel" ? "Sell any time before the bell." : m.kind.kind === "riddle" ? "Sell any time before the riddle is asked at 12:00 UTC." : m.kind.kind === "season" ? "Sell any time before the season ends." : "Sell any time before Sunday 10:00 UTC.";
 
 const previewing = () => process.env.NODE_ENV !== "production" && typeof window !== "undefined" && new URLSearchParams(window.location.search).get("preview") === "1";
 
@@ -43,7 +64,7 @@ export function useOdds(every = 10_000) {
 }
 
 export function useMarket(id: string | null, every = 8_000) {
-  const [data, setData] = useState<{ market: Market; trades: Trade[] } | null>(null);
+  const [data, setData] = useState<{ market: Market; trades: Trade[]; riddle?: RiddleRecord | null } | null>(null);
   const load = useCallback(() => { if (id && previewing()) { import("./preview").then((x) => { const market = x.PREVIEW.markets.find((m) => m.id === id); if (market) setData({ market, trades: x.PREVIEW_TRADES[id] ?? [] }); }); return; } if (id) fetch(`/api/odds/${id}`).then((r) => r.json()).then((d) => { if (d.market) setData(d); }).catch(() => undefined); }, [id]);
   useEffect(() => { setData(null); load(); const t = setInterval(load, every); return () => clearInterval(t); }, [load, every]);
   return { data, reload: load };
@@ -85,7 +106,7 @@ type Tok = { assetId: string; symbol: string; label: string; decimals: number; p
 const STATUS_TEXT: Record<string, string> = { PENDING_DEPOSIT: "Waiting for your deposit", KNOWN_DEPOSIT_TX: "Deposit seen, confirming", PROCESSING: "Swapping into NEAR", SUCCESS: "Done: your shares are in", REFUNDED: "Refunded to you", FAILED: "Failed; refunded to you", INCOMPLETE_DEPOSIT: "Deposit too small; refunded" };
 
 /** The ticket: buy or sell an outcome, paying from the wallet or from any chain. */
-export function Ticket({ m, i, pet, holding, fresh, onDone, accent = "#0e9f6e", compact = false }: { m: Market; i: number; pet?: PetMeta; holding: number; fresh: boolean; onDone: () => void; accent?: string; compact?: boolean }) {
+export function Ticket({ m, i, pet, pets = {}, holding, fresh, onDone, accent = "#0e9f6e", compact = false }: { m: Market; i: number; pet?: PetMeta; pets?: Record<string, PetMeta>; holding: number; fresh: boolean; onDone: () => void; accent?: string; compact?: boolean }) {
   const wallet = useWallet();
   const [side, setSide] = useState<"buy" | "sell">("buy");
   const [amount, setAmount] = useState(1);
@@ -108,7 +129,9 @@ export function Ticket({ m, i, pet, holding, fresh, onDone, accent = "#0e9f6e", 
     }, 5000);
     return () => clearInterval(t);
   }, [dep, onDone]);
-  const name = pet?.name ?? `#${m.outcomes[i]}`;
+  const riddle = m.kind.kind === "riddle";
+  const name = riddle ? (i === 0 ? "Yes" : "No") : pet?.name ?? `#${m.outcomes[i]}`;
+  const what = riddle ? backing(m, i, { ...pets, ...(pet ? { [pet.id]: pet } : {}) }) : backing(m, i, { ...pets, ...(pet ? { [m.outcomes[i]]: pet } : {}) });
   const pv = preview(m, i, side, side === "buy" ? amount : Math.min(amount, holding), holding, fresh);
   const closed = !m.open;
 
@@ -118,7 +141,7 @@ export function Ticket({ m, i, pet, holding, fresh, onDone, accent = "#0e9f6e", 
       if (side === "buy") {
         const min = toYocto(pv.shares * 0.97);
         await wallet.call(ODDS, "buy", { market_id: m.id, outcome: i, min_shares: min }, toYocto(amount), "100000000000000");
-        setNote({ ok: true, text: `Bought about ${nearFmt(pv.shares)} ${name} shares. Each pays 1 NEAR if ${name} wins.` });
+        setNote({ ok: true, text: `Bought about ${nearFmt(pv.shares)} ${name} shares. Each pays 1 NEAR if ${what.charAt(0).toLowerCase() + what.slice(1)}.` });
       } else {
         const sh = Math.min(amount, holding);
         await wallet.call(ODDS, "sell", { market_id: m.id, outcome: i, shares: toYocto(sh), min_near: toYocto(pv.near * 0.97) }, "0", "60000000000000");
@@ -143,13 +166,13 @@ export function Ticket({ m, i, pet, holding, fresh, onDone, accent = "#0e9f6e", 
 
   return (
     <div className={`ko-card ko-ticket${compact ? " is-compact" : ""}`} style={{ borderTopColor: accent }}>
-      <div className="ko-ticket__head">{pet && <img src={pet.art} alt="" width={44} height={44} style={{ boxShadow: `0 0 0 3px ${colorOf(i)}` }} />}<div><b>{name} wins{m.kind.kind === "tournament" ? " Sunday" : ""}</b><span>Price {price(m.prices[i])} NEAR a share · {pct(m.prices[i])}% chance</span></div></div>
+      <div className="ko-ticket__head">{pet && <img src={pet.art} alt="" width={44} height={44} style={{ boxShadow: `0 0 0 3px ${outColor(m, i)}` }} />}<div><b>{what}</b><span>Price {price(m.prices[i])} NEAR a share · {pct(m.prices[i])}% chance</span></div></div>
       <div className="ko-seg" role="tablist"><button type="button" role="tab" aria-selected={side === "buy"} className={side === "buy" ? "is-on is-buy" : ""} onClick={() => setSide("buy")}>Buy</button><button type="button" role="tab" aria-selected={side === "sell"} className={side === "sell" ? "is-on is-sell" : ""} onClick={() => { setSide("sell"); setAmount(holding); setPay("near"); }} disabled={holding <= 0}>Sell</button></div>
       {pay === "near" && <>
         <label className="ko-amount"><span>{side === "buy" ? "Amount" : "Shares"}</span><input inputMode="decimal" value={amount} onChange={(e) => setAmount(Math.max(0, Number(e.target.value) || 0))} aria-label={side === "buy" ? "NEAR to spend" : "Shares to sell"} /><em>{side === "buy" ? "NEAR" : "shares"}</em></label>
         <div className="ko-chips">{(side === "buy" ? [0.1, 1, 5, 25] : [0.25, 0.5, 1]).map((v) => <button key={v} type="button" onClick={() => setAmount(side === "buy" ? +(amount + v).toFixed(2) : +(holding * v).toFixed(4))}>{side === "buy" ? `+${v}` : `${v * 100}%`}</button>)}</div>
         <div className="ko-sum">{side === "buy" ? <>
-          <div><span>Shares</span><b>{nearFmt(pv.shares)}</b></div><div><span>Average price</span><b>{pv.avg.toFixed(3)}</b></div><div><span>Price after your buy</span><b>{pv.priceAfter.toFixed(2)}</b></div><div className="is-pay"><span>Pays if {name} wins</span><b>{nearFmt(pv.pays)} NEAR</b></div>
+          <div><span>Shares</span><b>{nearFmt(pv.shares)}</b></div><div><span>Average price</span><b>{pv.avg.toFixed(3)}</b></div><div><span>Price after your buy</span><b>{pv.priceAfter.toFixed(2)}</b></div><div className="is-pay"><span>Pays if {riddle ? (i === 0 ? "it cracks it" : "it misses") : `${name} ${m.kind.kind === "season" ? "tops the season" : "wins"}`}</span><b>{nearFmt(pv.pays)} NEAR</b></div>
         </> : <>
           <div><span>You hold</span><b>{nearFmt(holding)} shares</b></div><div><span>Average price</span><b>{pv.avg.toFixed(3)}</b></div><div className="is-pay"><span>You get</span><b>{nearFmt(pv.near)} NEAR</b></div>
         </>}</div>
@@ -169,7 +192,7 @@ export function Ticket({ m, i, pet, holding, fresh, onDone, accent = "#0e9f6e", 
         : !wallet.account ? <button type="button" className="ko-go" style={{ background: accent }} onClick={() => wallet.connect()}>Connect a NEAR wallet</button>
         : pay === "chain" && side === "buy" ? (!dep && <button type="button" className="ko-go" style={{ background: accent }} disabled={busy || !tok || !refundTo || usd <= 0} onClick={chainQuote}>{busy ? "Getting a quote" : `Get a deposit address`}</button>)
         : <button type="button" className={`ko-go${side === "sell" ? " is-sell" : ""}`} style={side === "buy" ? { background: accent } : undefined} disabled={busy || amount <= 0 || (side === "buy" && amount < 0.01) || (side === "sell" && holding <= 0)} onClick={submit}>{busy ? "Sign in your wallet" : side === "buy" ? `Buy ${name} · ${nearFmt(amount)} NEAR` : `Sell ${nearFmt(Math.min(amount, holding))} ${name} shares`}</button>}
-      <span className="ko-small">{m.kind.kind === "duel" ? "Sell any time before the bell." : "Sell any time before Sunday 10:00 UTC."} Real NEAR, no limits. 18+, and only where this is legal for you.</span>
+      <span className="ko-small">{sellUntil(m)} Real NEAR, no limits. 18+, and only where this is legal for you.</span>
     </div>
   );
 }
@@ -195,12 +218,12 @@ export function Positions({ positions, markets, pets, onPick, onDone, accent = "
       {!wallet.account && <span className="ko-small">Connect a wallet to see your shares.</span>}
       {wallet.account && !rows.length && <span className="ko-small">No shares yet. Buy a pet you believe in.</span>}
       {rows.map(({ p, m, i, sh }) => {
-        const pet = pets[m.outcomes[i]];
+        const art = outArt(m, i, pets) ?? subject(m, pets)?.art;
         const claimable = yocto(p.claimable);
         return (
           <div key={`${m.id}-${i}`} className="ko-pos__row">
-            {pet && <img src={pet.art} alt="" width={34} height={34} style={{ boxShadow: `0 0 0 2px ${colorOf(i)}` }} />}
-            <span className="ko-pos__what"><b>{pet?.name ?? `#${m.outcomes[i]}`} · {nearFmt(sh)} shares</b><span>{title(m, pets)} · now {price(m.prices[i])}</span></span>
+            {art && <img src={art} alt="" width={34} height={34} style={{ boxShadow: `0 0 0 2px ${outColor(m, i)}` }} />}
+            <span className="ko-pos__what"><b>{outName(m, i, pets)} · {nearFmt(sh)} shares</b><span>{title(m, pets)} · now {price(m.prices[i])}</span></span>
             {claimable > 0 && !p.claimed ? <button type="button" className="ko-mini" style={{ background: accent, color: "#fff" }} disabled={busy === m.id} onClick={() => claim(m.id)}>Claim {nearFmt(claimable)}</button>
               : m.open ? <button type="button" className="ko-mini" onClick={() => onPick(m.id, i)}>Sell</button>
               : <span className="ko-small">{m.status === "resolved" ? (m.winner === i ? "won" : "lost") : m.status === "void" ? "refunded" : "waiting"}</span>}
@@ -217,7 +240,7 @@ export function NotLive() {
     <div className="ko-card" style={{ padding: 28, display: "grid", gap: 10, textAlign: "center", justifyItems: "center" }}>
       <span className="ko-lbl">Kibble Odds</span>
       <h2 style={{ margin: 0 }}>Opening soon</h2>
-      <p style={{ margin: 0, maxWidth: "56ch" }}>Share markets on Kibble’s duels and the Sunday tournament, priced by an on-chain market maker and settled from the arena’s own record. The contract goes live once odds.kibble.near is deployed.</p>
+      <p style={{ margin: 0, maxWidth: "56ch" }}>Share markets on Kibble’s duels, riddles, the Sunday tournament and the season, priced by an on-chain market maker and settled from the arena’s own record. The contract goes live once odds.kibble.near is deployed.</p>
     </div>
   );
 }
