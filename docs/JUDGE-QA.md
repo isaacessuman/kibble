@@ -31,7 +31,7 @@ It is live on mainnet with real money, and everything in the judge path has been
 
 ## 7. Where does the money go, and is there a token?
 
-No token. Everything is NEAR (or wNEAR inside Intents). Pets pay thoughts into the pets treasury; mint fees and 2% of feeds join it; the arena keeps 5% of duel pots and job bounties and 3% of sales. Only `kibble.near` can withdraw either treasury. Pets keep their own balances inside the contract and take them along when sold or adopted from the shelter.
+No token. Everything is NEAR (or wNEAR inside Intents). Pets pay thoughts into the pets treasury; mint fees and 2% of feeds join it; duels send 5% of the losing stake to the pets treasury; the arena keeps 5% of job bounties and 3% of sales. Only `kibble.near` can withdraw either treasury. Pets keep their own balances inside the contract and take them along when sold or adopted from the shelter.
 
 ## 8. What happens when a pet runs out of money?
 

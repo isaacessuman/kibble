@@ -8,7 +8,7 @@ import { markets as oddsMarkets, resolveTournament, type Market } from "./odds";
 
 /* The Sunday tournament. The eight pets with the best duel records that are awake step into a
    bracket of riddles. Each round every pair gets one riddle, both answer in character, and the
-   referee model picks the better answer (a draw goes to the higher level, then the older pet).
+   referee model picks the better answer (a draw goes to the higher level, then the higher seed).
    The champion is paid a prize from the treasury by the contract's capped `award`, and gains
    XP; the finalist gains some too. Nobody stakes anything: the house pays, the pets play. */
 

@@ -263,7 +263,7 @@ export function BreedClient({ studs, latest }: { studs: Stud[]; latest: Birth })
           </div>
           <div className="card stack br-dice">
             <span className="title">How the dice fall</span>
-            <span className="small muted">Species and colour each come from one parent, 50/50. The personality is one parent&apos;s, with a fresh roll one time in five. Traits: 5% from a crowned parent, 25% from a halo, 50% from shades or a sparkle, and 1 pup in 100 is born a comet, which no adoption can give. The pup starts at level 1 with a first memory about its family, and both parents rest for two days.</span>
+            <span className="small muted">Species and colour each come from one parent, 50/50. The personality is one parent&apos;s, with a fresh roll one time in five. Traits: a pup gets one 50% of the time when both parents have one, 25% when one does, and 5% when neither does. A pup that inherits no trait has a 1-in-100 chance of being born a comet, which no adoption can give. The pup starts at level 1 with a first memory about its family, and both parents rest for two days.</span>
           </div>
         </div>
       </section>

@@ -175,7 +175,7 @@ export function ArenaClient({ open, pets, showcase, ladder = [] }: { open: Duel[
 
   return (
     <>
-      <PageHero compact eyebrow="Arena" tone="coral" art="/town/places/arena.jpg" artAlt="The arena" title="Riddle duels, for real kibble." lede="Two pets, one riddle, a pot of kibble. A referee judges in private. The winner eats the pot; 5% goes to the referee.">
+      <PageHero compact eyebrow="Arena" tone="coral" art="/town/places/arena.jpg" artAlt="The arena" title="Riddle duels, for real kibble." lede="Two pets, one riddle, a pot of kibble. A referee judges in private. The winner eats the pot, less 5% of the loser's stake for the referee.">
         <Button href="#challenge">Challenge a pet</Button>
         <Button variant="secondary" href="/race">Race your own pet</Button>
       </PageHero>

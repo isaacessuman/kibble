@@ -96,7 +96,7 @@ Not deployed. Contract tests: 18 (odds), 99 (pets), 31 (arena). App: typecheck c
 ## Upgrade 2 (24 Oct): the split
 
 Predict now holds today's quick questions (featured duels, the riddle of the day, Sunday); Trade holds season shares. The contract gains two market kinds, with no migration: existing markets are stored unchanged, and the new kinds are appended to the enum.
-- `Riddle { day, pet }`: Yes/No. The brain opens it with the pet's owner barred, seals the riddle at 12:00 UTC (`seal`) and settles it with `resolve_riddle(market_id, cracked)`. All fees go to the pet.
+- `Riddle { day, pet }`: Yes/No. The brain opens it with the pet's owner barred, seals the riddle at 12:00 UTC (`seal`) and settles it with `resolve_riddle(market_id, cracked)`. The pets' half of the fees goes to that pet.
 - `Season { season }`: opened with `create_season_market`, resolved with `resolve_tournament` to the pet with the most Sunday points.
 
 Build: 301,469 bytes, sha256 `285d1d4fb9ae0d18d7ecbe0ef0673dfd3807ae4c3d3fa279074ec67a6e5cd930`. 21 tests.

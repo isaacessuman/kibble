@@ -3,9 +3,9 @@ import { tournamentOf, weekOf, type Tournament } from "./tournament";
 import { market, markets, type Market } from "./odds";
 import { getDoc, putDoc } from "./db";
 
-/* Kibble Odds seasons (the Trade side of the split). A season market lists every pet when it opens
+/* Kibble Odds seasons (the Trade side of the split). A season market lists the top 16 pets by level when it opens
    and trades until the season's last Sunday tournament. Points come only from the Sunday
-   tournaments, which the house runs with no owner whispers, so nobody can farm them:
+   tournaments, which the house runs with no owner whispers:
    1 for playing, 1 for every riddle won, 1 more for the title (a champion of eight earns 5).
    The pet in the market's field with the most points tops the season; ties go to more titles,
    then more riddles won, then the higher level, then the older pet. */

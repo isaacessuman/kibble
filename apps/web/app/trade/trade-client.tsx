@@ -237,7 +237,7 @@ function Standings({ m, pets, info, hist, onOpen }: { m: Market; pets: Record<st
         ))}
         {!shown.length && <p className="kt-note">{tab === "up" ? "Nobody has climbed this week yet." : "Nobody has slid this week."}</p>}
       </div>
-      <div className="kt-panel kt-how"><b>How a season pays</b><span>Each price is the market’s chance that the pet finishes the season with the most Sunday-tournament points: 1 for playing, 1 for each riddle won, 1 more for the title. Sundays are run by the house with no owner whispers, so nobody can farm points. Ties go to more titles, more riddles won, then the higher level. At the end the top pet’s shares pay 1 NEAR each; if no pet scores, everyone is refunded.</span></div>
+      <div className="kt-panel kt-how"><b>How a season pays</b><span>Each price is the market’s chance that the pet finishes the season with the most Sunday-tournament points: 1 for playing, 1 for each riddle won, 1 more for the title. Sundays are run by the house with no owner whispers. Ties go to more titles, more riddles won, then the higher level. At the end the top pet’s shares pay 1 NEAR each; if no pet scores, everyone is refunded.</span></div>
     </>
   );
 }

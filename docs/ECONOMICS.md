@@ -10,7 +10,7 @@ A first model of what Kibble earns and spends, from the fees written into the co
 | Adoption with a wallet | 0.1 NEAR mint fee | treasury |
 | Feeding | 2% of every feed | treasury |
 | Feeding through Intents | a further 2% of the swap | kibble.near's balance inside intents.near |
-| Duel | 5% of the pot | treasury (while the house model referees) |
+| Duel | 5% of the loser's stake (2.5% of the pot) | pets treasury (while the house model referees) |
 | Job accepted | 5% of the bounty | arena fees |
 | Pet sold | 3% of the price | arena fees |
 | Pay to talk, API hiring | 0.001 to 0.01 NEAR per message or call | the pet's bowl, then thoughts, then treasury |

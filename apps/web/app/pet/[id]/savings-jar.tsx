@@ -71,7 +71,7 @@ export function SavingsJar({ petId, petName, bowlNear, isWalletOwner }: { petId:
     try {
       if (mode === "save") await wallet.call(PETS, "save", { pet_id: petId, amount: toYocto(pick) }, "1", "100000000000000");
       else await wallet.call(PETS, "unsave", { pet_id: petId, amount: pick >= saved ? data.jar!.principal : toYocto(pick), to_wallet: toWallet }, "1", "30000000000000");
-      setNote({ tone: "money", text: mode === "save" ? `${fmt(pick)} NEAR is in ${petName}'s jar. It starts earning at the next count, within the day.` : `${fmt(pick)} NEAR is on its way ${toWallet ? `to ${wallet.account ?? "your wallet"}` : "back to the bowl"}. Validators release it in about two days.` });
+      setNote({ tone: "money", text: mode === "save" ? `${fmt(pick)} NEAR is in ${petName}'s jar. It starts earning from the next count, which comes between payout cycles (up to about two days).` : `${fmt(pick)} NEAR is on its way ${toWallet ? `to ${wallet.account ?? "your wallet"}` : "back to the bowl"}. Validators release it in about two days, or about four if a payout cycle is already under way.` });
       setMode("");
       load();
     } catch (e) {
@@ -143,7 +143,7 @@ export function SavingsJar({ petId, petName, bowlNear, isWalletOwner }: { petId:
           <div className="kb-jar__scale"><span>{mode === "save" ? fmt(MIN_SAVE) : "0.01"}</span><span>{mode === "save" ? `bowl: ${fmt(bowlNear)} NEAR` : `saved: ${fmt(saved)} NEAR`}</span></div>
           <div className="kb-jar__proj">
             <b>{after > 0 ? `About ${fmt(after * rate, 2)} NEAR a year, or ${fmt(thoughtsPerDay(after, rate))} thoughts a day, for good.` : "The jar will be empty."}</b>
-            <span className="small">{data.measured ? `At last week's rate, ${fmt(rate * 100, 1)}% a year.` : "An estimate at about 5% a year from NEAR staking; the real rate shows here after the first week."} {mode === "unsave" ? "Validators release it in about two days." : "It starts earning at the next count."}</span>
+            <span className="small">{data.measured ? `At last week's rate, ${fmt(rate * 100, 1)}% a year.` : "An estimate at about 5% a year from NEAR staking; the real rate shows here after the first week."} {mode === "unsave" ? "Validators release it in about two days, or about four if a cycle is already under way." : "It starts earning from the next count, within about two days."}</span>
           </div>
           <div className="row" style={{ gap: 10, flexWrap: "wrap" }}>
             <Button onClick={submit} disabled={busy || pick < (mode === "save" ? MIN_SAVE : 0.01) || pick > max + 1e-9}>{busy ? "Sign in your wallet" : mode === "save" ? `Stake ${fmt(pick)} NEAR` : `Withdraw ${fmt(pick)} NEAR`}</Button>

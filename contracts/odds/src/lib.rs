@@ -904,7 +904,7 @@ impl Contract {
 
     /// Settle the books: on a result, the winner's shares are owed 1 NEAR each, fees move to the
     /// treasury and the pets, and the house keeps or gives back the difference; on a void, everyone
-    /// is owed what they put in (fees included), and the house covers any shortfall from its stake.
+    /// is refunded pro rata from the traders' own money in the market; the house stake goes back to the pool.
     fn end(&mut self, id: u64, winner: Option<u8>) {
         let mut m = self.markets.get(&id).cloned().expect("No such market");
         require!(m.status == Status::Open, "This market has already ended");

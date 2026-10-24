@@ -41,7 +41,7 @@ On 22 Oct Biscuit (pet 1) was listed at 0.05 NEAR and had one child, pet 12.
 - No new brain key: breeding is signed by the owners, not by the brain. `set_stud_fee` and `breed` check the caller against the NFT's owner.
 - No prompt change: the child's first summary is written off chain by the app from both parents' memories.
 - Guests: new guest accounts get `set_stud_fee` in their pets key, so a guest can lend a pet. Proposing (paying the stud fee plus the mint fee and the first bowl) needs a wallet; existing guests link one first. Guests made before 22 Oct cannot list until they link a wallet either.
-- Config: the stud share (95%), the rest (7 days) and the minimum level (2) are constants in `contracts/pets/src/lib.rs` (`BREED_FEE_BPS`, `BREED_COOLDOWN`, `BREED_MIN_LEVEL`), not config fields, so there is no admin form to fill.
+- Config: the stud share (95%), the rest (2 days) and the minimum level (2) are constants in `contracts/pets/src/lib.rs` (`BREED_FEE_BPS`, `BREED_COOLDOWN`, `BREED_MIN_LEVEL`), not config fields, so there is no admin form to fill.
 
 ## After the deploy
 
