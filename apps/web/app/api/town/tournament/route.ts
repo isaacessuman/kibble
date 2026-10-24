@@ -25,7 +25,7 @@ export async function POST(req: Request) {
     // the background town clock plays it a few matches per request until `done`
     if (url.searchParams.get("step") === "1") {
       const s = await tournamentStep(force);
-      return NextResponse.json({ done: s.done, played: s.played, matches: s.t.matches.length, champion: s.t.champion });
+      return NextResponse.json({ done: s.done, busy: s.busy ?? false, played: s.played, matches: s.t.matches.length, champion: s.t.champion });
     }
     return NextResponse.json(await runTournament(force));
   } catch (e) {

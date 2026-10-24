@@ -1,3 +1,4 @@
+import { callerIp, rateLimit, validPetId } from "@/lib/ratelimit";
 import { ImageResponse } from "next/og";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
@@ -35,6 +36,12 @@ async function font(family: string, weight: number) {
 
 export async function GET(req: Request, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
+  if (!validPetId(id)) return new Response("Bad pet id", { status: 400 });
+  try {
+    await rateLimit("postcard", callerIp(req), 60, 60 * 60 * 1000);
+  } catch {
+    return new Response("Slow down", { status: 429 });
+  }
   const at = new URL(req.url).searchParams.get("at") ?? "lawn";
   const place = PLACES[at] ?? PLACES.lawn;
   const [pet, fredoka, nunito] = await Promise.all([livePet(id).catch(() => null), font("Fredoka", 600), font("Nunito", 700)]);
@@ -68,6 +75,6 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
         </div>
       </div>
     ),
-    { width: 1200, height: 630, fonts },
+    { width: 1200, height: 630, fonts, headers: { "cache-control": "public, max-age=300, s-maxage=300" } },
   );
 }

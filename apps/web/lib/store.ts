@@ -1,6 +1,6 @@
 import "server-only";
 import { memoryPublic as kitMemoryPublic, memoryRootOf as kitMemoryRoot } from "kibble-kit";
-import { getDoc, putDoc } from "./db";
+import { getDoc, putDoc, releaseLease, takeLease } from "./db";
 import type { PetView } from "./near";
 
 /* Message memory and the diary live off-chain; their hash is committed on-chain as memory_root.
@@ -69,6 +69,16 @@ function firstLook(view: PetView, now: number): PetEvent[] {
   return out;
 }
 
+/** Save only the diary events and snapshot, onto the latest stored memory: a chat turn saved meanwhile
+    (whose hash is already on chain) is never overwritten by a diary update read before it. */
+async function saveEventsOnly(petId: string, m: PetMemory): Promise<PetMemory> {
+  const latest = await loadMemory(petId);
+  latest.events = m.events;
+  latest.snapshot = m.snapshot;
+  await saveMemory(petId, latest);
+  return latest;
+}
+
 /** Write one diary entry. With a `view`, the snapshot moves to it so the chain diff will not repeat the news. */
 export async function addEvent(petId: string, event: PetEvent, view?: PetView, owner?: string): Promise<PetMemory> {
   const m = await loadMemory(petId);
@@ -77,8 +87,7 @@ export async function addEvent(petId: string, event: PetEvent, view?: PetView, o
   m.events.push(event);
   if (m.events.length > MAX_EVENTS) m.events = m.events.slice(-MAX_EVENTS);
   if (view) m.snapshot = snapshotOf(view, owner ?? m.snapshot?.owner ?? "");
-  await saveMemory(petId, m);
-  return m;
+  return saveEventsOnly(petId, m);
 }
 
 /** Compare the pet's on-chain counters with the last snapshot and turn the differences into diary entries.
@@ -110,21 +119,32 @@ export async function syncEvents(petId: string, view: PetView, owner: string): P
     m.events.push(...fresh);
     if (m.events.length > MAX_EVENTS) m.events = m.events.slice(-MAX_EVENTS);
     m.snapshot = snapshotOf(view, owner);
-    await saveMemory(petId, m);
+    return saveEventsOnly(petId, m);
   } else if (s.balance !== money(view)) {
     m.snapshot = snapshotOf(view, owner);
-    await saveMemory(petId, m);
+    return saveEventsOnly(petId, m);
   }
   return m;
 }
 
 /** Teach a trick: a name and the phrase the pet performs. Up to eight; a repeated name replaces. */
 export async function teachTrick(petId: string, name: string, phrase: string): Promise<Trick[]> {
-  const m = await loadMemory(petId);
-  m.tricks = [...m.tricks.filter((t) => t.name.toLowerCase() !== name.toLowerCase()), { name, phrase, at: Date.now() }].slice(-8);
-  m.events.push({ kind: "level", at: Date.now(), text: `Your owner taught you a trick called "${name}".` });
-  await saveMemory(petId, m);
-  return m.tricks;
+  // tricks are covered by the memory hash: take the pet's think lock so a thought in flight isn't overwritten
+  const lock = `misc-think-lease-${petId}`;
+  const deadline = Date.now() + 20_000;
+  while (!(await takeLease(lock, 90_000))) {
+    if (Date.now() > deadline) throw new Error("Your pet is busy thinking. Try again in a moment.");
+    await new Promise((r) => setTimeout(r, 700));
+  }
+  try {
+    const m = await loadMemory(petId);
+    m.tricks = [...m.tricks.filter((t) => t.name.toLowerCase() !== name.toLowerCase()), { name, phrase, at: Date.now() }].slice(-8);
+    m.events.push({ kind: "level", at: Date.now(), text: `Your owner taught you a trick called "${name}".` });
+    await saveMemory(petId, m);
+    return m.tricks;
+  } finally {
+    await releaseLease(lock);
+  }
 }
 
 /** The hash the contract holds as memory_root, and what it covers: from kibble-kit, so any

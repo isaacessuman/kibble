@@ -167,7 +167,7 @@ function OrderForm({ m, o, pet, holding, fresh, onDone, exact = false, demo = fa
         <div className="kt-side" onKeyDown={submitOnKey("sell")}>
           <div className="kt-field"><span>Price</span><span>Market ({(p0 * (1 - 0.04 * (1 - p0))).toFixed(3)} after fees)</span></div>
           <label className="kt-field"><span>Sell</span><input inputMode="decimal" value={sellBox.text} onChange={(e) => sellBox.onChange(e.target.value)} aria-label="Shares to sell" /><em>shares</em></label>
-          <div className="kt-pcts">{[0.25, 0.5, 0.75, 1].map((v) => <button key={v} type="button" onClick={() => setSell(+(holding * v).toFixed(4))}>{v === 1 ? "All" : `${v * 100}%`}</button>)}</div>
+          <div className="kt-pcts">{[0.25, 0.5, 0.75, 1].map((v) => <button key={v} type="button" onClick={() => setSell(v === 1 ? holding : +(holding * v).toFixed(6))}>{v === 1 ? "All" : `${v * 100}%`}</button>)}</div>
           <div className="kt-quote">
             {row("You get (est.)", `${nearFmt(getNear)} NEAR`)}
             {row("Receive at least", `${nearFmt(getNear * (1 - slip.pct / 100))} NEAR`, "", "If the price moves past your max slippage before the trade lands, it doesn’t go through and you keep your shares.")}
@@ -177,7 +177,10 @@ function OrderForm({ m, o, pet, holding, fresh, onDone, exact = false, demo = fa
             {row("You hold", `${nearFmt(holding)} shares`)}
           </div>
           {impactLevel(sellImpact) > 0 && <ImpactNote pct={sellImpact} side="sell" />}
-          <button type="button" className="kt-sell" disabled={demo || !m.open || busy !== null || holding <= 0 || sell <= 0 || !wallet.account} onClick={() => go("sell")}>{demo ? "Opens with Season 1" : busy === "sell" ? "Confirm in your wallet…" : armed === "sell" ? `Sell anyway (${sellImpact.toFixed(1)}% price difference)` : `Sell ${S}`}</button>
+          {/* the contract refuses a partial sell under 0.001 NEAR; selling everything is always allowed */}
+          {(() => { const dust = sell > 0 && sell < holding - 1e-9 && getNear < 0.001; return (
+          <button type="button" className="kt-sell" disabled={demo || !m.open || busy !== null || holding <= 0 || sell <= 0 || !wallet.account || dust} onClick={() => go("sell")}>{demo ? "Opens with Season 1" : dust ? "Sell at least 0.001 NEAR worth, or All" : busy === "sell" ? "Confirm in your wallet…" : armed === "sell" ? `Sell anyway (${sellImpact.toFixed(1)}% price difference)` : `Sell ${S}`}</button>
+          ); })()}
         </div>
       </div>
       <SlippagePicker />

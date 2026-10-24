@@ -146,7 +146,7 @@ export function MarketClient({ listed, pets }: { listed: ListedPet[]; pets: Pet[
               </div>
               <div className="row" style={{ justifyContent: "space-between", alignItems: "baseline" }}>
                 <span className="num-lg">{near} NEAR</span>
-                <span className="small muted">≈ {money(near * NEAR_USD())} · incl. {money(p.balanceUsd)} kibble</span>
+                <span className="small muted" suppressHydrationWarning>≈ {money(near * NEAR_USD())} · incl. {money(p.balanceUsd)} kibble</span>
               </div>
               <span className="small muted">Sold by {l.listing.seller}</span>
               {own ? (

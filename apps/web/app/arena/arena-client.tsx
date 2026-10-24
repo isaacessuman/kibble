@@ -104,8 +104,13 @@ export function ArenaClient({ open, pets, showcase, ladder = [] }: { open: Duel[
   const run = async (duelId: number, owner?: { pet: string; answer: string; token: string }) => {
     setBusy(`run-${duelId}`);
     setMsg({ tone: "chain", text: owner?.answer ? `You whispered "${owner.answer}". Both pets are thinking. The referee reads the answers. Settling on NEAR.` : "Both pets are thinking. The referee reads the answers. Settling on NEAR." });
-    const r = await fetch("/api/duel/run", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ duelId, owner }) });
-    const d = await r.json();
+    const r = await fetch("/api/duel/run", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ duelId, owner }) }).catch(() => null);
+    const d = r ? await r.json().catch(() => ({ error: "The duel could not run" })) : { error: "The connection dropped. The duel will still settle; check back in a minute." };
+    if (!r) {
+      setMsg({ tone: "warn", text: d.error });
+      setBusy(null);
+      return;
+    }
     if (!r.ok) {
       setMsg({ tone: "warn", text: d.error ?? "The duel could not run" });
       setBusy(null);
@@ -122,14 +127,15 @@ export function ArenaClient({ open, pets, showcase, ladder = [] }: { open: Duel[
     setBusy("challenge");
     setMsg({ tone: "chain", text: `Locking ${mine.name}'s stake on NEAR…` });
     try {
+      const before = (await latestDuelFor(mine.id))?.id ?? 0;
       await sign(mine.id, "create_duel", { pet_a: mine.id, pet_b: opponent, stake: stake.yocto });
+      const duelId = await newDuelFor(mine.id, before);
       if (!isHouse(opponent)) {
         setMsg({ tone: "money", text: `Challenge posted. ${byId(opponent)?.name ?? "The opponent"}'s owner has to accept it; until then it waits under Open challenges, where you can cancel it and get the stake back.` });
         setBusy(null);
         router.refresh();
         return;
       }
-      const duelId = await latestDuelFor(mine.id);
       setMsg({ tone: "chain", text: "Challenge posted. The house pet accepts right away." });
       await waitAccepted(duelId);
       await offerTurn(duelId, mine.id);
@@ -296,7 +302,7 @@ export function ArenaClient({ open, pets, showcase, ladder = [] }: { open: Duel[
               <div key={d.id} className="row" style={{ justifyContent: "space-between", padding: "14px 0", borderTop: "1px solid var(--cream-200)" }}>
                 <div className="stack" style={{ gap: 0 }}>
                   <span className="title">{a?.name ?? d.pet_a} challenges {b?.name ?? d.pet_b}</span>
-                  <span className="small muted">Stake ${yoctoToUsd(d.stake).toFixed(2)} each · #{d.id}</span>
+                  <span className="small muted" suppressHydrationWarning>Stake ${yoctoToUsd(d.stake).toFixed(2)} each · #{d.id}</span>
                 </div>
                 <div className="row" style={{ gap: 8 }}>
                   <Button size="sm" variant="ghost" href={`/duel/${d.id}`}>Watch</Button>
@@ -313,6 +319,9 @@ export function ArenaClient({ open, pets, showcase, ladder = [] }: { open: Duel[
 }
 
 /** A fresh challenge is "locking" until the pets contract confirms the stake; an acceptance lands a block or two later. */
+/** Why the contract quietly declines to lock a stake: the transaction succeeds, the duel just doesn't happen. */
+const NOT_LOCKED = "The stake wasn't locked, so the duel didn't start. The pet may be up for sale, asleep, short of kibble, or staking more than its level allows.";
+
 async function waitAccepted(duelId: number) {
   for (let i = 0; i < 10; i++) {
     const r = await fetch(`/api/duel/${duelId}`, { cache: "no-store" }).catch(() => null);
@@ -321,12 +330,24 @@ async function waitAccepted(duelId: number) {
     if (status === "accepted" || status === "settled") return;
     await new Promise((res) => setTimeout(res, 1500));
   }
+  throw new Error(NOT_LOCKED);
 }
 
-async function latestDuelFor(petId: string): Promise<number> {
-  const r = await fetch(`/api/duel/latest?pet=${encodeURIComponent(petId)}`, { cache: "no-store" });
-  const d = await r.json();
-  return Number(d.id);
+async function latestDuelFor(petId: string): Promise<{ id: number; status: string } | null> {
+  const r = await fetch(`/api/duel/latest?pet=${encodeURIComponent(petId)}`, { cache: "no-store" }).catch(() => null);
+  if (!r || !r.ok) return null;
+  const d = (await r.json()) as { id?: number; status?: string };
+  return d.id ? { id: Number(d.id), status: String(d.status) } : null;
+}
+
+/** The duel a create_duel just made, once its stake is locked; throws when the contract dropped it. */
+async function newDuelFor(petId: string, before: number): Promise<number> {
+  for (let i = 0; i < 8; i++) {
+    const d = await latestDuelFor(petId);
+    if (d && d.id > before && d.status !== "locking") return d.id;
+    await new Promise((res) => setTimeout(res, 1500));
+  }
+  throw new Error(NOT_LOCKED);
 }
 
 function Fighter({ pet, answer, won, draw, stake }: { pet: DuelTranscript["pets"]["a"]; answer: string; won: boolean; draw: boolean; stake: string }) {

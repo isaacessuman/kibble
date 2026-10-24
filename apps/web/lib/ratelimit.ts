@@ -22,6 +22,8 @@ export async function rateLimit(scope: string, who: string, max: number, windowM
   const bucket = Math.floor(Date.now() / windowMs);
   const key = `misc-rate-${scope}-${createHash("sha256").update(who).digest("hex").slice(0, 20)}-${bucket}`;
   // one atomic increment: a burst of parallel requests cannot all see the old count
-  const n = await bumpDoc(key, "misc", "n", 1, { max }).catch(() => 0);
+  // fails closed: if the store can't count, nothing that costs money or model time goes through unmetered
+  const n = await bumpDoc(key, "misc", "n", 1, { max }).catch(() => undefined);
+  if (n === undefined) throw new Error("Kibble is busy for a moment. Try again shortly.");
   if (n === null) throw new Error(message ?? "Too many requests for now. Give it a few minutes.");
 }

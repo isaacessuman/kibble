@@ -1,4 +1,5 @@
 import type { Config } from "@netlify/functions";
+import { timingSafeEqual } from "node:crypto";
 
 /* The town clock's long jobs, run in the background (up to 15 minutes) instead of inside the
    scheduled knock, which Netlify stops after 30 seconds. It never does the work itself: it calls
@@ -10,7 +11,8 @@ const HOURLY = ["savings", "pets", "pings", "odds", "expire"];
 
 export default async (req: Request) => {
   const secret = Netlify.env.get("DAY_SECRET") ?? "";
-  if (!secret || req.headers.get("x-day-secret") !== secret) {
+  const given = req.headers.get("x-day-secret") ?? "";
+  if (!secret || given.length !== secret.length || !timingSafeEqual(Buffer.from(given), Buffer.from(secret))) {
     console.log("town-background: not the town clock");
     return;
   }
@@ -23,17 +25,25 @@ export default async (req: Request) => {
     console.log(path, r.status, `${Math.round((Date.now() - t) / 1000)}s`, text);
     return { status: r.status, text };
   };
+  const tournament = async (force: boolean) => {
+    // a few matches per request until the champion is crowned (seven matches in all). A step another
+    // runner holds answers busy: wait for its lease rather than give up
+    for (let i = 0; i < 25; i++) {
+      const { status, text } = await knock(`/api/town/tournament?step=1${i === 0 && force ? "&force=1" : ""}`);
+      if (status === 200 && text.includes('"done":true')) return;
+      const busy = status === 200 && text.includes('"busy":true');
+      await new Promise((r) => setTimeout(r, status !== 200 ? 20_000 : busy ? 30_000 : 1_000));
+    }
+  };
   if (body.job === "hourly") {
     for (const step of HOURLY) await knock(`/api/town/hunger?step=${step}`);
+    // on Sunday after the start, pick up a tournament an earlier run left unfinished (done at once if finished)
+    const now = new Date();
+    if (now.getUTCDay() === 0 && now.getUTCHours() >= 10) await tournament(false);
   } else if (body.job === "day") {
     await knock("/api/town/day");
   } else if (body.job === "tournament") {
-    // a handful of matches per request until the champion is crowned (seven matches in all)
-    for (let i = 0; i < 20; i++) {
-      const { status, text } = await knock(`/api/town/tournament?step=1${i === 0 && body.force ? "&force=1" : ""}`);
-      if (status === 200 && text.includes('"done":true')) break;
-      await new Promise((r) => setTimeout(r, status === 200 ? 1_000 : 20_000));
-    }
+    await tournament(Boolean(body.force));
   } else console.log("town-background: unknown job", body.job);
 };
 

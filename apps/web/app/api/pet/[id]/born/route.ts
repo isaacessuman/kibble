@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { familyStory } from "@/lib/brain";
 import { getFamily, getPetView } from "@/lib/near";
 import { addEvent, loadMemory, saveMemory } from "@/lib/store";
-import { getDoc, insertDoc, putDoc } from "@/lib/db";
+import { bumpDoc, getDoc, insertDoc, putDoc } from "@/lib/db";
 import { callerIp, rateLimit, validPetId } from "@/lib/ratelimit";
 
 export const runtime = "nodejs";
@@ -23,6 +23,8 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
   const mark = `misc-born-${id}`;
   const done = await getDoc<{ at: number; story?: boolean }>(mark).catch(() => null);
   if (done?.story) return NextResponse.json({ done: true, again: true });
+  // a story that failed to write may be retried, but only a few times: each try is a model call
+  if (done && (await bumpDoc(mark, "misc", "tries", 1, { max: 3 }).catch(() => null)) === null) return NextResponse.json({ done: true, again: true });
   const [child, fam] = await Promise.all([getPetView(id), getFamily(id)]);
   if (!child) return NextResponse.json({ error: "No such pet" }, { status: 404 });
   if (!fam.parents) return NextResponse.json({ error: "That pet was adopted, not born" }, { status: 409 });

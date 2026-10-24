@@ -5,7 +5,7 @@ import { duelsForPet, isOwner } from "./arena";
 import { maybeDream } from "./brain";
 import { meet } from "./meet";
 import { addEvent } from "./store";
-import { getDoc, putDoc } from "./db";
+import { getDoc, insertDoc, putDoc } from "./db";
 
 /* The daily round. Once a day every pet looks at its situation and decides one thing, then
    writes why in its diary:
@@ -48,7 +48,8 @@ export async function runDay(limit = ACTIONS): Promise<DayReport> {
   for (const p of order) {
     if (actions.length >= limit) break;
     const mark = `misc-day-${p.id}-${day}`;
-    if (await getDoc(mark).catch(() => null)) continue;
+    // claimed before the pet acts, so two rounds at once can't both stake or pay for the same pet
+    if (!(await insertDoc(mark, "misc", { at: Date.now() }).catch(() => false))) continue;
     const act = await decide(p, { awake, owners, players }).catch((e) => ({ pet: p.id, name: p.name, did: "rested" as const, why: `Something went wrong: ${e instanceof Error ? e.message.slice(0, 80) : "unknown"}` }));
     await putDoc(mark, "misc", { did: act.did, at: Date.now() });
     if (act.did !== "rested") actions.push(act);

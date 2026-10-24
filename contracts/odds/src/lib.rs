@@ -398,13 +398,14 @@ impl Contract {
     }
 
     /// Brain: open the week's tournament market over `pets`, closing when the tournament starts.
-    pub fn create_tournament_market(&mut self, week: String, pets: Vec<String>, close_at: U64, b: U128) -> U64 {
+    pub fn create_tournament_market(&mut self, week: String, pets: Vec<String>, close_at: U64, b: U128, barred: Option<Vec<AccountId>>) -> U64 {
         self.assert_brain();
         require!(week.len() <= 16, "week too long");
         let kind = MarketKind::Tournament { week: week.clone() };
         require!(!self.kind_taken(&kind, true), "That week already has an open market");
         let q = format!("Who wins the Sunday tournament, {}?", week);
-        self.open_market(kind, q, pets, close_at.0, b.0, vec![])
+        // the field's owners are passed in barred: an owner could otherwise bet against their own pet and let it lose
+        self.open_market(kind, q, pets, close_at.0, b.0, barred.unwrap_or_default())
     }
 
     /// Brain: open a Yes/No market on whether `pet` cracks the riddle of `day`. The pet's owner is
@@ -420,13 +421,13 @@ impl Contract {
     }
 
     /// Brain: open a season market over `pets`; trading runs until the season ends at `close_at`.
-    pub fn create_season_market(&mut self, season: String, pets: Vec<String>, close_at: U64, b: U128) -> U64 {
+    pub fn create_season_market(&mut self, season: String, pets: Vec<String>, close_at: U64, b: U128, barred: Option<Vec<AccountId>>) -> U64 {
         self.assert_brain();
         require!(season.len() <= 16, "season too long");
         let kind = MarketKind::Season { season: season.clone() };
         require!(!self.kind_taken(&kind, false), "That season already has a market");
         let q = format!("Which pet tops {}?", season);
-        self.open_market(kind, q, pets, close_at.0, b.0, vec![])
+        self.open_market(kind, q, pets, close_at.0, b.0, barred.unwrap_or_default())
     }
 
     fn open_market(&mut self, kind: MarketKind, question: String, outcomes: Vec<String>, close_at: u64, b: u128, mut barred: Vec<AccountId>) -> U64 {
@@ -438,13 +439,15 @@ impl Contract {
         let yes_no = matches!(kind, MarketKind::Riddle { .. });
         require!(yes_no || outcomes.iter().all(|o| !o.is_empty() && o.len() <= 20 && o.bytes().all(|c| c.is_ascii_digit())), "Bad pet id");
         require!(close_at > env::block_timestamp(), "Closes in the past");
+        require!(close_at <= env::block_timestamp() + 400 * NS_DAY, "Closes too far in the future");
         require!((MICRO * 10_000..=MICRO * 1_000_000_000).contains(&b), "b between 0.01 and 1000 NEAR");
         let reserve = yocto(lmsr::max_loss(micro(b), outcomes.len()));
         require!(reserve <= self.pool, "The pool cannot fund this market; fund() first");
         self.pool -= reserve;
         self.reserved += reserve;
         // keep room for the brain and admin, who must always be barred
-        barred.truncate(6);
+        // keep room for the brain and admin, who must always be barred
+        barred.truncate(16);
         barred.push(self.config.brain.clone());
         barred.push(self.config.admin.clone());
         let id = self.next_id;
@@ -583,6 +586,8 @@ impl Contract {
         let sh = (shares.0 / MICRO) as i128;
         require!(sh > 0, "Buy at least one micro-share");
         let (total, cost, fee, _) = self.cost_of_shares(market_id.0, outcome as usize, sh, &who);
+        // the same floor as a buy by amount: each trade writes records the contract pays storage for
+        require!(total >= MIN_TRADE && cost > 0, "Buy at least 0.01 NEAR worth");
         require!(total <= max_cost.0, "The price moved; these shares now cost more than you allowed");
         require!(total <= attached, "Attach enough NEAR to cover the cost");
         let view = self.apply_buy(market_id.0, outcome as usize, who.clone(), sh, cost, fee, total);
@@ -715,6 +720,10 @@ impl Contract {
 
     fn settle_from_duel(&mut self, market_id: U64, duel: Option<Option<Value>>) -> String {
         let mut m = self.markets.get(&market_id.0).cloned().expect("No such market");
+        // a second callback (after an admin reset of a resolve still in flight) must never end it twice
+        if m.status != Status::Open {
+            return "already ended".into();
+        }
         m.resolving = false;
         self.markets.insert(market_id.0, m.clone());
         let d = match duel {
@@ -873,7 +882,8 @@ impl Contract {
         require!(m.status == Status::Open && !m.resolving, "Already ended or resolving");
         // a duel market ends only from the arena's own record (resolve_duel voids a late or missing duel),
         // so nobody can void a duel that was settled correctly but read late
-        require!(!matches!(m.kind, MarketKind::Duel { .. }), "Duel markets settle from the arena: call resolve_duel");
+        // ...unless the arena has not answered for a week, so a duel market can never be stuck for good
+        require!(!matches!(m.kind, MarketKind::Duel { .. }) || env::block_timestamp() > m.close_at + 7 * NS_DAY, "Duel markets settle from the arena: call resolve_duel");
         // an unflagged proposal is finalised, not voided. A flagged one the admin has not settled
         // stands once FLAG_DEADLINE has passed, and the bond goes to the treasury: a flag can hold a
         // payout up, but a losing trader can never turn it into a refund
@@ -897,6 +907,7 @@ impl Contract {
     /// is owed what they put in (fees included), and the house covers any shortfall from its stake.
     fn end(&mut self, id: u64, winner: Option<u8>) {
         let mut m = self.markets.get(&id).cloned().expect("No such market");
+        require!(m.status == Status::Open, "This market has already ended");
         let held = m.cash + m.reserve + m.fee_treasury + m.fee_pets.iter().sum::<u128>();
         self.reserved -= m.reserve;
         match winner {
@@ -947,9 +958,9 @@ impl Contract {
         let key = (market_id.0, who.clone());
         let mut pos = self.positions.get(&key).cloned().expect("Nothing to claim here");
         require!(!pos.claimed, "Already claimed");
-        let pay = self.claimable(market_id.0, &m, &pos);
+        // capped by what the market still holds before the check, so a claim is never marked done for nothing
+        let pay = self.claimable(market_id.0, &m, &pos).min(m.owed);
         require!(pay > 0, "Nothing to claim");
-        let pay = pay.min(m.owed);
         m.owed -= pay;
         pos.claimed = true;
         self.markets.insert(market_id.0, m);
@@ -990,7 +1001,7 @@ impl Contract {
 
     /// A failed feed sends the NEAR back here: put it back on the pet's tab so it is paid later.
     #[private]
-    pub fn on_pet_paid(&mut self, pet_id: String, amount: U128, #[callback_result] r: Result<(), PromiseError>) {
+    pub fn on_pet_paid(&mut self, pet_id: String, amount: U128, #[callback_result] r: Result<Value, PromiseError>) {
         if r.is_err() {
             let cur = self.pet_fees.get(&pet_id).copied().unwrap_or(0);
             self.pet_fees.insert(pet_id, cur + amount.0);

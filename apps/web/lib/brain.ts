@@ -118,7 +118,7 @@ async function completeRaw(body: Record<string, unknown>) {
 export async function think(petId: string, text: string, payer: string = petId): Promise<ThoughtResult> {
   const key = `misc-think-lease-${petId}`;
   const deadline = Date.now() + 20_000;
-  while (!(await takeLease(key, 90_000))) {
+  while (!(await takeLease(key, 130_000))) {
     if (Date.now() > deadline) throw new Error("Your pet is still answering the last message. Try again in a moment.");
     await new Promise((r) => setTimeout(r, 700));
   }
@@ -149,6 +149,15 @@ async function thinkNow(petId: string, text: string, payer: string = petId): Pro
     { role: "user" as const, content: text },
   ];
 
+  // the payer must be able to pay before the model runs: an empty bowl or a spent daily cap would
+  // otherwise get a free reply (the charge comes after the model call and would just fail)
+  const payerView = payer === petId ? pet : await getPetView(payer);
+  if (!payerView || payerView.mood === "asleep" || BigInt(payerView.balance) < THOUGHT_COST_YOCTO) throw new Error(`${payerView?.name ?? "The paying pet"} has no kibble to pay for a thought.`);
+  const today = Math.floor(Date.now() / 86_400_000);
+  const spentToday = Math.floor(payerView.last_active_at / 1e6 / 86_400_000) === today ? BigInt(payerView.daily_spent) : 0n;
+  const cap = BigInt(Math.min(1000, 40 + 20 * Math.max(0, payerView.level - 1))) * 10n ** 21n;
+  if (spentToday + THOUGHT_COST_YOCTO > cap) throw new Error(`Daily cap reached: ${payerView.name} has spent its thinking budget for today.`);
+
   // how much it may say: by level, and hunger makes it brief
   const maxTokens = replyBudget(pet.level, pet.mood);
   const { completion, requestBytes, responseBytes } = await completeRaw({
@@ -164,20 +173,27 @@ async function thinkNow(petId: string, text: string, payer: string = petId): Pro
 
   // Commit memory off-chain and its hash on-chain, then charge the pet. Only the brain key can.
   const tokens = { prompt: completion.usage?.prompt_tokens ?? 0, completion: completion.usage?.completion_tokens ?? 0 };
+  const before = await loadMemory(petId);
   const updated = await appendMessages(petId, [
     { role: "user", content: text, at: Date.now() },
     { role: "assistant", content: reply, at: Date.now(), cost: THOUGHT_COST_YOCTO.toString(), chatId, model, tokens, promptRoot },
   ]);
   const memoryRoot = memoryRootOf(updated);
-  const outcome = await brainForPets().call<{ status?: { SuccessValue?: string } }>(
-    PETS,
-    "charge_inference",
-    // when another pet pays, its own memory root is left as it is (its next thought recommits it)
-    payer === petId
-      ? { pet_id: petId, cost: THOUGHT_COST_YOCTO.toString(), memory_root: memoryRoot, prompt_root: promptRoot }
-      : { pet_id: payer, cost: THOUGHT_COST_YOCTO.toString(), memory_root: null, prompt_root: null },
-    { gas: "30 Tgas" },
-  );
+  const outcome = await brainForPets()
+    .call<{ status?: { SuccessValue?: string } }>(
+      PETS,
+      "charge_inference",
+      // when another pet pays, its own memory root is left as it is (its next thought recommits it)
+      payer === petId
+        ? { pet_id: petId, cost: THOUGHT_COST_YOCTO.toString(), memory_root: memoryRoot, prompt_root: promptRoot }
+        : { pet_id: payer, cost: THOUGHT_COST_YOCTO.toString(), memory_root: null, prompt_root: null },
+      { gas: "30 Tgas" },
+    )
+    .catch(async (e: unknown) => {
+      // not paid, not remembered: the memory goes back to what the chain's hash still covers
+      await saveMemory(petId, before).catch(() => undefined);
+      throw e;
+    });
   // the prover shows the exact words of the last thought beside the hash the chain holds
   if (payer === petId) {
     const m = await loadMemory(petId);

@@ -149,12 +149,15 @@ export async function duel(opponent = JUDGE, stakeNear = 0.01): Promise<{ duelId
     if (!fresh) throw new Error("The challenge went out but the duel has not shown up yet");
     duelId = fresh.id;
   }
-  // the stake locks through a callback; wait for it before asking the arena to run the duel
+  // the stake locks through a callback; wait for it before asking the arena to run the duel. An accept
+  // must reach "accepted" (an "open" duel means the stake wasn't locked); a new challenge must exist
+  let ready = false;
   for (let i = 0; i < 10; i++) {
     const d = (await reader().view(ARENA, "get_duel", { duel_id: duelId })) as Duel | null;
-    if (d && (d.status === "accepted" || d.status === "open" || d.status === "settled")) break;
+    if (d && (d.status === "accepted" || d.status === "settled" || (!pending && d.status === "open"))) { ready = true; break; }
     await new Promise((r) => setTimeout(r, 1500));
   }
+  if (!ready) throw new Error("The stake wasn't locked, so the duel didn't start: the pet may be up for sale, asleep, short of kibble, or staking more than its level allows.");
   // the site accepts on behalf of a house pet if needed, runs the riddle and settles on chain
   const transcript = await api("/api/duel/run", { method: "POST", body: JSON.stringify({ duelId }) });
   return { duelId, transcript };

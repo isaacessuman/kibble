@@ -62,7 +62,11 @@ export function useWallet() {
   const call = useCallback(async (receiverId: string, methodName: string, args: Record<string, unknown>, deposit = "0", gas = "60000000000000") => {
     const c = await connector();
     const w = await c.wallet();
-    return w.signAndSendTransaction({ receiverId, actions: [{ type: "FunctionCall", params: { methodName, args, gas, deposit } }] });
+    const out = await w.signAndSendTransaction({ receiverId, actions: [{ type: "FunctionCall", params: { methodName, args, gas, deposit } }] });
+    // a wallet may hand back a transaction that failed on chain instead of throwing: surface it as an error
+    const failure = txFailure(out);
+    if (failure) throw new Error(failure);
+    return out;
   }, []);
 
   /** Send NEAR to an account. `yocto` as a string. */
@@ -91,10 +95,28 @@ export function nearToYocto(near: number | string): string {
   return (BigInt(whole) * 10n ** 24n + BigInt((frac + "0".repeat(24)).slice(0, 24))).toString();
 }
 
+/** The failure inside a finished transaction, as the contract's own words when there are some. */
+export function txFailure(out: unknown): string | null {
+  const o = out as { status?: Record<string, unknown>; receipts_outcome?: Array<{ outcome?: { status?: Record<string, unknown> } }> } | null | undefined;
+  if (!o || typeof o !== "object") return null;
+  const bad = (o.status && "Failure" in o.status ? o.status : null) ?? (o.receipts_outcome ?? []).map((r) => r.outcome?.status).find((st) => st && "Failure" in st);
+  if (!bad) return null;
+  return contractMessage(JSON.stringify(bad)) ?? "The contract refused that transaction";
+}
+
+/** A contract's own panic text, out of whatever an RPC or wallet wrapped it in. */
+function contractMessage(m: string): string | null {
+  const hit = m.match(/Smart contract panicked: (?:panicked at [^\s:]+:\d+:\d+:\\?n?)?([^"\\]+)/) ?? m.match(/ExecutionError\\?":\\?"([^"\\]+)/);
+  return hit ? hit[1].trim() : null;
+}
+
 /** What a failed wallet transaction means in plain words. */
 export function describeTxError(e: unknown, fallback = "The transaction did not go through"): string {
   const m = e instanceof Error ? e.message : typeof e === "string" ? e : "";
-  if (/reject|cancel|denied|closed|dismiss/i.test(m)) return "You cancelled it in the wallet. Nothing was sent.";
+  // the contract's own words first: "The challenge window has closed" is a refusal, not a cancel
+  const own = contractMessage(m);
+  if (own) return own.length < 200 ? own : fallback;
+  if (/user (rejected|cancel)|rejected by user|cancelled by user|User closed|denied|dismiss|reject/i.test(m)) return "You cancelled it in the wallet. Nothing was sent.";
   if (/insufficient|not enough|NotEnoughBalance|LackBalance/i.test(m)) return "Not enough NEAR in the wallet for that amount plus gas.";
   if (/cannot be converted to a BigInt|Enter an amount|Too many decimals/i.test(m)) return "Enter an amount in NEAR, like 0.25.";
   if (/No wallet|not connected|wallet\(\)/i.test(m)) return "Connect a wallet first.";

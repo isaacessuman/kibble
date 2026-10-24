@@ -306,6 +306,8 @@ export function Ticket({ m, i, pet, pets = {}, holding, fresh, onDone, accent = 
 
   const submit = async () => {
     if (impactLevel(impact) === 2 && !armed) { setArmed(true); return; }
+    // the contract refuses a partial sell under 0.001 NEAR (each trade writes records it pays storage for)
+    if (side === "sell" && Math.min(amount, holding) < holding - 1e-9 && pv.near < 0.001) { setNote({ ok: false, text: "Sell at least 0.001 NEAR worth, or the whole position (100%)." }); return; }
     setBusy(true); setNote(null);
     try {
       const sh = Math.min(amount, holding);
@@ -337,7 +339,7 @@ export function Ticket({ m, i, pet, pets = {}, holding, fresh, onDone, accent = 
       {!buyOnly && <div className="ko-seg" role="tablist"><button type="button" role="tab" aria-selected={side === "buy"} className={side === "buy" ? "is-on is-buy" : ""} onClick={() => setSide("buy")}>Buy</button><button type="button" role="tab" aria-selected={side === "sell"} className={side === "sell" ? "is-on is-sell" : ""} onClick={() => { setSide("sell"); setAmount(holding); setPay("near"); }}>Sell</button></div>}
       {pay === "near" && <>
         <label className="ko-amount"><span>{side === "buy" ? "Amount" : "Shares"}</span><input inputMode="decimal" value={amt.text} onChange={(e) => amt.onChange(e.target.value)} aria-label={side === "buy" ? "NEAR to spend" : "Shares to sell"} /><em>{side === "buy" ? "NEAR" : "shares"}</em></label>
-        <div className="ko-chips">{(side === "buy" ? [0.1, 1, 5, 25] : [0.25, 0.5, 1]).map((v) => <button key={v} type="button" onClick={() => setAmount(side === "buy" ? +(amount + v).toFixed(2) : +(holding * v).toFixed(4))}>{side === "buy" ? `+${v}` : `${v * 100}%`}</button>)}</div>
+        <div className="ko-chips">{(side === "buy" ? [0.1, 1, 5, 25] : [0.25, 0.5, 1]).map((v) => <button key={v} type="button" onClick={() => setAmount(side === "buy" ? +(amount + v).toFixed(2) : v === 1 ? holding : +(holding * v).toFixed(6))}>{side === "buy" ? `+${v}` : `${v * 100}%`}</button>)}</div>
         <div className="ko-sum">{side === "buy" ? <>
           <div><span>You receive (est.)</span><b>{nearFmt(pv.shares)} shares</b></div><div title="If the price moves further than your max slippage before the trade lands, it doesn’t go through and your NEAR stays with you."><span>Receive at least</span><b>{nearFmt(least)} shares</b></div><div><span>Average price</span><b>{pv.avg.toFixed(3)}</b></div><div><span>Price after your buy</span><b>{pv.priceAfter.toFixed(3)}</b></div><div><span>Price impact</span><b className={impactLevel(impact) ? "is-warn" : ""}>{impact.toFixed(2)}%</b></div><div><span>Fee ({feePct(m.prices[i] / 1e6).toFixed(1)}%, half to the pet){fresh ? " + first-position storage" : ""}</span><b>{nearFmt(pv.fee + (fresh ? POSITION_STORAGE : 0), 3)}</b></div><div className="is-pay"><span>Pays if {riddle ? (i === 0 ? "it cracks it" : "it misses") : `${name} ${m.kind.kind === "season" ? "tops the season" : "wins"}`}</span><b>{nearFmt(pv.pays)} NEAR</b></div>
         </> : <>

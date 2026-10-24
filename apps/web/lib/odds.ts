@@ -79,8 +79,9 @@ export const SEASON_B = NEAR.toString();
 
 export const openDuelMarket = (duelId: number, petA: string, petB: string, closeAtMs: number, barred: string[]) =>
   call("create_duel_market", { duel_id: String(duelId), pet_a: petA, pet_b: petB, close_at: String(BigInt(closeAtMs) * 1_000_000n), b: DUEL_B, barred });
-export const openTournamentMarket = (week: string, pets: string[], closeAtMs: number) =>
-  call("create_tournament_market", { week: week.replace(/^\d{4}-/, ""), pets, close_at: String(BigInt(closeAtMs) * 1_000_000n), b: TOURNAMENT_B });
+/** `barred`: the field's owners, so nobody can bet against their own pet and then let it lose. */
+export const openTournamentMarket = (week: string, pets: string[], closeAtMs: number, barred: string[] = []) =>
+  call("create_tournament_market", { week: week.replace(/^\d{4}-/, ""), pets, close_at: String(BigInt(closeAtMs) * 1_000_000n), b: TOURNAMENT_B, barred });
 export const resolveTournament = (marketId: string, champion: string) => call("resolve_tournament", { market_id: marketId, champion });
 /** Opens the market and returns its id. */
 export async function openRiddleMarket(day: string, pet: string, closeAtMs: number, barred: string[]): Promise<string | null> {
@@ -88,8 +89,8 @@ export async function openRiddleMarket(day: string, pet: string, closeAtMs: numb
   const v = out?.status?.SuccessValue;
   try { return v ? String(JSON.parse(Buffer.from(v, "base64").toString("utf8"))) : null; } catch { return null; }
 }
-export const openSeasonMarket = (season: string, pets: string[], closeAtMs: number) =>
-  call("create_season_market", { season, pets, close_at: String(BigInt(closeAtMs) * 1_000_000n), b: SEASON_B });
+export const openSeasonMarket = (season: string, pets: string[], closeAtMs: number, barred: string[] = []) =>
+  call("create_season_market", { season, pets, close_at: String(BigInt(closeAtMs) * 1_000_000n), b: SEASON_B, barred });
 export const resolveRiddle = (marketId: string, cracked: boolean) => call("resolve_riddle", { market_id: marketId, cracked });
 export const resolveDuel = (marketId: string) => call("resolve_duel", { market_id: marketId }, "100 Tgas");
 export const payPet = (petId: string) => call("pay_pet", { pet_id: petId }, "60 Tgas");

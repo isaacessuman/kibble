@@ -26,6 +26,12 @@ export function loadSession(): GuestSession | null {
 
 export function saveSession(s: GuestSession) {
   try {
+    // a second guest pet must never erase the first one's keys: the old session is kept aside, not lost
+    const old = loadSession();
+    if (old && old.accountId !== s.accountId) {
+      const kept = JSON.parse(localStorage.getItem(`${KEY}.archive`) ?? "[]") as GuestSession[];
+      localStorage.setItem(`${KEY}.archive`, JSON.stringify([...kept.filter((k) => k.accountId !== old.accountId), old]));
+    }
     localStorage.setItem(KEY, JSON.stringify(s));
   } catch {
     /* private mode: the session will not survive the tab */

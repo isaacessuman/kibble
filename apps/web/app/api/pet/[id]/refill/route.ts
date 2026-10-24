@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { requireOwner } from "@/lib/auth";
-import { bumpDoc, insertDoc } from "@/lib/db";
+import { bumpDoc, deleteDoc, insertDoc } from "@/lib/db";
 import { SPONSOR, sponsorRefill } from "@/lib/guest";
 import { PETS, forget, getPetView, near } from "@/lib/near";
 import { addEvent } from "@/lib/store";
@@ -35,11 +35,15 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
   const owner = token?.owner_id ?? "";
   if (!owner.endsWith(`.${SPONSOR}`)) return NextResponse.json({ error: "The refill is for guest pets; this one has a wallet behind it, which can feed it." }, { status: 409 });
   if (pet.kibble > LOW_KIBBLE && pet.mood !== "asleep") return NextResponse.json({ error: `${pet.name} still has kibble. Ask again when the bowl is nearly empty.` }, { status: 409 });
-  // one per pet, ever
-  if (!(await insertDoc(`misc-refill-${id}`, "misc", { at: Date.now(), by: owner }).catch(() => false))) return NextResponse.json({ error: `${pet.name} already had its one refill from the shelter.` }, { status: 409 });
-  if ((await bumpDoc("misc-sponsored-refills", "misc", "n", 1, { max: CAP })) === null) return NextResponse.json({ error: "The shelter's refill jar is empty for now." }, { status: 409 });
+  // the sponsor must be able to pay before the pet's one refill is used up
   const balance = Number(await near().getBalance(SPONSOR).catch(() => "0"));
   if (!(balance >= 0.5)) return NextResponse.json({ error: "The shelter is being topped up; try again later." }, { status: 503 });
+  // one per pet, ever
+  if (!(await insertDoc(`misc-refill-${id}`, "misc", { at: Date.now(), by: owner }).catch(() => false))) return NextResponse.json({ error: `${pet.name} already had its one refill from the shelter.` }, { status: 409 });
+  if ((await bumpDoc("misc-sponsored-refills", "misc", "n", 1, { max: CAP })) === null) {
+    await deleteDoc(`misc-refill-${id}`).catch(() => undefined);
+    return NextResponse.json({ error: "The shelter's refill jar is empty for now." }, { status: 409 });
+  }
   try {
     const out = (await sponsorRefill(id)) as { transaction?: { hash?: string } } | undefined;
     forget(`pet:${id}`);
@@ -47,6 +51,9 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     return NextResponse.json({ ok: true, amount: "0.1 NEAR", tx: out?.transaction?.hash ?? null });
   } catch (e) {
     console.error("refill", e instanceof Error ? e.message : e);
+    // nothing was sent: give the pet its one refill back so "try again" really can
+    await deleteDoc(`misc-refill-${id}`).catch(() => undefined);
+    await bumpDoc("misc-sponsored-refills", "misc", "n", -1, { min: 0 }).catch(() => undefined);
     return NextResponse.json({ error: "The refill did not go through. Try again in a minute." }, { status: 502 });
   }
 }

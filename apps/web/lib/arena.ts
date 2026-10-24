@@ -8,7 +8,7 @@ import { isCorrect, pickRiddle, type Riddle } from "./riddles";
 import personalities from "@content/personalities.json";
 import { ARENA, NETWORK, PETS, brainForArena, getPetView, near, type PetView } from "./near";
 import { modelFor } from "./brain";
-import { getDoc, insertDoc, listDocs, putDoc } from "./db";
+import { getDoc, insertDoc, listDocs, putDoc, releaseLease, takeLease } from "./db";
 import { addEvent } from "./store";
 import { rateLimit } from "./ratelimit";
 import { jobInstruction, jobLabel, jobMaxTokens } from "./jobs";
@@ -251,13 +251,18 @@ const CHALLENGE_TTL_MS = 2 * 86_400_000;
 export async function expireStaleChallenges(now = Date.now()): Promise<number> {
   const open = await openDuels().catch(() => [] as Duel[]);
   const stale = open.filter((d) => d.status === "open" && now - d.created_at / 1e6 >= CHALLENGE_TTL_MS);
+  // expire_duel is open to anyone; the brain's key may only settle and deliver, so the relayer signs it
+  const account = process.env.RELAYER_ACCOUNT ?? "relayer.kibble.near";
+  const key = process.env.RELAYER_PRIVATE_KEY;
+  if (!key || !stale.length) return 0;
+  const signer = new Near({ network: NETWORK, keyStore: new InMemoryKeyStore({ [account]: key }), defaultSignerId: account });
   let closed = 0;
   for (const d of stale.slice(0, 5)) {
     try {
-      await brainForArena().call(ARENA, "expire_duel", { duel_id: d.id }, { gas: "60 Tgas" });
+      await signer.call(ARENA, "expire_duel", { duel_id: d.id }, { gas: "60 Tgas" });
       closed++;
-    } catch {
-      break; // the arena before v4 has no expire_duel; try again next hour
+    } catch (e) {
+      console.error("expire_duel", d.id, e instanceof Error ? e.message.slice(0, 160) : e);
     }
   }
   return closed;
@@ -275,7 +280,8 @@ export type JobText = { jobId?: number; brief: string; briefHash: string; kind: 
 export async function storeBrief(kind: string, brief: string): Promise<JobText> {
   const briefHash = sha(brief);
   const rec: JobText = { brief, briefHash, kind };
-  await putDoc(`job-brief-${briefHash}`, "brief", rec);
+  // first writer wins: re-posting the same text can't change the kind (and the prompt) of a job already posted
+  if (!(await insertDoc(`job-brief-${briefHash}`, "brief", rec).catch(() => false))) return (await getDoc<JobText>(`job-brief-${briefHash}`)) ?? rec;
   return rec;
 }
 export const readBrief = (briefHash: string) => getDoc<JobText>(`job-brief-${briefHash}`);
@@ -287,6 +293,17 @@ export const readJobText = (jobId: number) => getDoc<JobText>(`job-${jobId}`);
 
 /** The assigned pet does the job; the brain stores the output and delivers its hash on-chain. */
 export async function deliverJob(jobId: number): Promise<JobText> {
+  // one delivery at a time per job: parallel calls would each run the model and sign a different hash
+  const lock = `misc-deliver-${jobId}`;
+  if (!(await takeLease(lock, 150_000).catch(() => false))) throw new Error("This job is being delivered right now. Try again in a minute.");
+  try {
+    return await deliverJobNow(jobId);
+  } finally {
+    await releaseLease(lock);
+  }
+}
+
+async function deliverJobNow(jobId: number): Promise<JobText> {
   const existing = await readJobText(jobId);
   const job = await getJob(jobId);
   // an output stands until the poster asks for a revision, which puts the job back to assigned

@@ -33,6 +33,8 @@ export async function POST(req: Request) {
   if (audio.size > MAX_BYTES) return NextResponse.json({ error: "Keep it under twenty seconds" }, { status: 413 });
   try {
     await rateLimit("voice", callerIp(req), 60, 60 * 60 * 1000);
+    // per session too: rotating IPs can't turn one paid message into unlimited transcriptions
+    await rateLimit("voice-session", session.sid ?? session.accountId, 20, 60 * 60 * 1000);
   } catch (e) {
     return NextResponse.json({ error: e instanceof Error ? e.message : "Slow down" }, { status: 429 });
   }

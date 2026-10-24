@@ -42,6 +42,8 @@ export function Button({
     );
   }
   if (href) {
+    // an API endpoint is a document to open, not a page to prefetch (a prefetch of a paid endpoint answers 402)
+    if (href.startsWith("/api/")) return <a href={href} className={cls}>{children}</a>;
     return (
       <Link href={href} className={cls}>
         {children}

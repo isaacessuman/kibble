@@ -22,7 +22,7 @@ export async function GET(_: Request, { params }: { params: Promise<{ id: string
       if (r && r.cracked !== undefined && r.answer) {
         // the hash is worked out again here from what is shown, never just read back from the store
         const hash = r.salt ? riddleSeal2(r.riddle, r.salt) : riddleSeal(r.riddle);
-        reveal = { id: r.riddle.id, text: r.riddle.text, answer: r.riddle.answer, replies: [{ label: "The pet", text: r.answer, right: r.cracked }], verdict: r.cracked ? "Cracked it" : "Missed", hash, preimage: r.salt ? riddlePreimage(r.riddle, r.salt) : undefined, recomputed: hash === r.hash };
+        reveal = { id: r.riddle.id, text: r.riddle.text, answer: r.riddle.answer, replies: [{ label: "The pet", text: r.answer, right: r.cracked }], verdict: r.cracked ? "Cracked it" : "Missed", hash, preimage: r.salt ? riddlePreimage(r.riddle, r.salt) : undefined, recomputed: hash === (m.sealed_hash ?? r.hash) };
       }
     } else if (m.kind.kind === "duel" && m.status !== "open") {
       const d = await readDuelTranscript(m.kind.duel_id).catch(() => null);

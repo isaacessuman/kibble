@@ -1,12 +1,12 @@
 import { NO_CLAIM, claimMatches } from "@/lib/claim-code";
 import { NextResponse } from "next/server";
 import { markFeedTx } from "@/lib/auth";
-import { callerIp, rateLimit } from "@/lib/ratelimit";
+import { callerIp, rateLimit, validPetId } from "@/lib/ratelimit";
 import OpenAI from "openai";
 import personalities from "@content/personalities.json";
 import { PETS, getPetView } from "@/lib/near";
 import { modelFor } from "@/lib/brain";
-import { getDoc, putDoc } from "@/lib/db";
+import { getDoc, putDoc, takeLease } from "@/lib/db";
 import { addEvent } from "@/lib/store";
 import { JOB_KINDS, MAX_BRIEF, isJobKind, jobInstruction, jobKindIds, jobLabel, jobMaxTokens } from "@/lib/jobs";
 
@@ -61,6 +61,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
   const kind = String(body.kind ?? "naming");
   const brief = String(body.brief ?? "").trim().slice(0, MAX_BRIEF);
   const txHash = String(body.txHash ?? "");
+  if (!validPetId(id)) return NextResponse.json({ error: "Bad pet id" }, { status: 400 });
   if (!isJobKind(kind)) return NextResponse.json({ error: `kind must be one of ${jobKindIds().join(", ")}` }, { status: 400 });
   if (brief.length < 4) return NextResponse.json({ error: "Send a brief" }, { status: 400 });
   try {
@@ -86,12 +87,17 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
   // one payment buys one job: the claim is atomic, and a job whose model call failed may be
   // retried with the same payment until its output exists (the output itself is returned on replay)
   const outKey = `hire-out-${txHash}`;
+  // a payment recorded under the older per-use keys (talk, wish) can't buy a hire too
+  const legacy = await Promise.all([getDoc(`talk-tx-${txHash}`), getDoc(`wish-tx-${txHash}`)]).catch(() => [null, null]);
+  if (legacy.some(Boolean)) return NextResponse.json({ error: "That payment was already used" }, { status: 409 });
   if (!(await markFeedTx(txHash, "hire", { petId: id, by: tx.transaction.signer_id, kind }))) {
     const done = await getDoc<{ at: number; result: Record<string, unknown> }>(outKey);
     if (done) return NextResponse.json({ ...done.result, replay: true });
     const claim = await getDoc<{ at: number; use: string }>(`feed-tx-${txHash}`);
     if (claim?.use !== "hire") return NextResponse.json({ error: "That payment was already used" }, { status: 409 });
     if (Date.now() - (claim.at ?? 0) < 90_000) return NextResponse.json({ error: "That job is being written right now. Ask again in a minute." }, { status: 409 });
+    // a retry after a failed write: one at a time, so parallel retries don't each run the model
+    if (!(await takeLease(`misc-hire-retry-${txHash}`, 120_000).catch(() => false))) return NextResponse.json({ error: "That job is being written right now. Ask again in a minute." }, { status: 409 });
   }
 
   // the work, in the pet's own voice, inside a private enclave

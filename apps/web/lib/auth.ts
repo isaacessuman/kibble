@@ -53,7 +53,14 @@ export async function ownerSession(petId: string, signed: { accountId: string; p
   if (!ok) {
     // near-kit's chain check may only accept full-access keys; a guest's restricted key is still proof of the account
     const key = await near().getAccessKey(signed.accountId, signed.publicKey).catch(() => null);
-    const sigOk = key ? await verifyNep413Signature(signed, { message: chatMessage(petId), recipient: CHAT_RECIPIENT, nonce }).catch(() => false) : false;
+    // only a key that can act on the pets contract proves the owner: a login key some other site holds
+    // for its own contract must not open a session that spends this pet's bowl
+    const perm = (key as { permission?: unknown } | null)?.permission as
+      | "FullAccess"
+      | { FunctionCall?: { receiver_id?: string }; functionCall?: { receiverId?: string } }
+      | undefined;
+    const forPets = perm === "FullAccess" || (typeof perm === "object" && perm !== null && (perm.FunctionCall?.receiver_id === PETS || perm.functionCall?.receiverId === PETS));
+    const sigOk = key && forPets ? await verifyNep413Signature(signed, { message: chatMessage(petId), recipient: CHAT_RECIPIENT, nonce }).catch(() => false) : false;
     if (!sigOk) throw new Error("That signature did not match the account that owns this pet. Try signing in again.");
   }
   const owns = (await near().view(PETS, "is_owner", { pet_id: petId, account_id: signed.accountId })) as boolean;

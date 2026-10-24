@@ -3,7 +3,7 @@ import { freshRiddles, pickRiddle } from "./riddles";
 import { PETS, brainForPets, forget, getPetView, getPetsPage, getTotalPets, type PetView } from "./near";
 import { petAnswer, refereeVerdict } from "./arena";
 import { addEvent } from "./store";
-import { getDoc, insertDoc, putDoc, releaseLease, takeLease } from "./db";
+import { deleteDoc, getDoc, insertDoc, putDoc, releaseLease, takeLease } from "./db";
 import { markets as oddsMarkets, resolveTournament, type Market } from "./odds";
 
 /* The Sunday tournament. The eight pets with the best duel records that are awake step into a
@@ -46,14 +46,33 @@ const runKey = (week: string) => `misc-tournament-run-${week}`;
 
 /** Play the week's tournament for at most `budgetMs`, saving after each match: `done` once the
     champion is crowned and paid. The background town clock calls it until it is done. */
-export async function tournamentStep(force = false, budgetMs = 40_000): Promise<{ done: boolean; played: number; t: Tournament }> {
+export async function tournamentStep(force = false, budgetMs = 30_000): Promise<{ done: boolean; busy?: boolean; played: number; t: Tournament }> {
   const t0 = Date.now();
   const week = weekOf();
-  const existing = await tournamentOf(week).catch(() => null);
-  if (existing && !force) return { done: true, played: 0, t: existing };
+  const lease = `misc-tournament-lease-${week}`;
+  // a lease long enough for one slow match on top of the budget; renewed after every match
+  const LEASE_MS = budgetMs + 150_000;
+  if (!force) {
+    const existing = await tournamentOf(week).catch(() => null);
+    if (existing) return { done: true, played: 0, t: existing };
+  }
   // one runner at a time; a runner that was cut off loses the lease and the next one carries on
-  if (!(await takeLease(`misc-tournament-lease-${week}`, budgetMs + 30_000).catch(() => false))) {
-    return { done: false, played: 0, t: (await getDoc<Run>(runKey(week)).catch(() => null))?.t ?? ({ week, at: Date.now(), players: [], matches: [], champion: null, finalist: null, prize: PRIZE, paid: false } satisfies Tournament) };
+  if (!(await takeLease(lease, LEASE_MS).catch(() => false))) {
+    return { done: false, busy: true, played: 0, t: (await getDoc<Run>(runKey(week)).catch(() => null))?.t ?? ({ week, at: Date.now(), players: [], matches: [], champion: null, finalist: null, prize: PRIZE, paid: false } satisfies Tournament) };
+  }
+  try {
+    return await playFor(week, force, t0, budgetMs, lease, LEASE_MS);
+  } finally {
+    // released however the step ends, a thrown error included, so the next knock carries on at once
+    await releaseLease(lease);
+  }
+}
+
+async function playFor(week: string, force: boolean, t0: number, budgetMs: number, lease: string, leaseMs: number): Promise<{ done: boolean; played: number; t: Tournament }> {
+  if (force) {
+    // a forced rerun starts over: the finished record would otherwise end it after its first step
+    await deleteDoc(`misc-tournament-${week}`).catch(() => undefined);
+    await deleteDoc(runKey(week)).catch(() => undefined);
   }
   let run = force ? null : await getDoc<Run>(runKey(week)).catch(() => null);
   if (!run) {
@@ -89,15 +108,11 @@ export async function tournamentStep(force = false, budgetMs = 40_000): Promise<
     run.i += 2;
     played++;
     await putDoc(runKey(week), "misc", run);
+    await putDoc(lease, "misc", { until: Date.now() + leaseMs });
   }
   if (run.alive.length > 1 && run.i >= run.alive.length && run.next.length === 1) { run.alive = run.next; run.next = []; }
-  if (run.alive.length > 1) {
-    await releaseLease(`misc-tournament-lease-${week}`);
-    return { done: false, played, t: run.t };
-  }
-  const t = await finish(run);
-  await releaseLease(`misc-tournament-lease-${week}`);
-  return { done: true, played, t };
+  if (run.alive.length > 1) return { done: false, played, t: run.t };
+  return { done: true, played, t: await finish(run) };
 }
 
 /** The whole tournament in one call, for the admin page and old callers. */
@@ -136,18 +151,25 @@ async function finish(run: Run): Promise<Tournament> {
   t.finalist = last ? (last.winner === last.a ? last.b : last.a) : null;
   const oddsMarket = await weekMarket(week).catch(() => null);
   if (oddsMarket && t.champion) await resolveTournament(oddsMarket.id, t.champion).catch(() => undefined);
-  // the prize and the XP, from the brain's restricted key, once
-  if (t.champion && (await insertDoc(`misc-tournament-paid-${week}`, "misc", { at: Date.now(), champion: t.champion }).catch(() => false))) {
+  // the prize and the XP, from the brain's restricted key, once. The claim records how far it got,
+  // so a failed award is tried again by the next run instead of being lost behind the claim
+  const payKey = `misc-tournament-paid-${week}`;
+  type Pay = { state: "paying" | "paid" | "failed"; at: number; champion: string; error?: string };
+  const prior = await getDoc<Pay>(payKey).catch(() => null);
+  const mayPay = prior ? prior.state === "failed" || (prior.state === "paying" && Date.now() - prior.at > 10 * 60_000) : await insertDoc(payKey, "misc", { state: "paying", at: Date.now(), champion: t.champion } satisfies Pay).catch(() => false);
+  if (t.champion && mayPay) {
+    await putDoc(payKey, "misc", { state: "paying", at: Date.now(), champion: t.champion } satisfies Pay);
     try {
       await brainForPets().call(PETS, "award", { pet_id: t.champion, amount: PRIZE, reason: `tournament:${week}` }, { gas: "30 Tgas" });
       t.paid = true;
-      await brainForPets().call(PETS, "add_xp", { pet_id: t.champion, xp: XP_CHAMPION }, { gas: "30 Tgas" });
-      if (t.finalist) await brainForPets().call(PETS, "add_xp", { pet_id: t.finalist, xp: XP_FINALIST }, { gas: "30 Tgas" });
+      await putDoc(payKey, "misc", { state: "paid", at: Date.now(), champion: t.champion } satisfies Pay);
+      await brainForPets().call(PETS, "add_xp", { pet_id: t.champion, xp: XP_CHAMPION }, { gas: "30 Tgas" }).catch(() => undefined);
+      if (t.finalist) await brainForPets().call(PETS, "add_xp", { pet_id: t.finalist, xp: XP_FINALIST }, { gas: "30 Tgas" }).catch(() => undefined);
       forget(`pet:${t.champion}`);
-    } catch {
-      /* recorded as unpaid; the admin can see it */
+    } catch (e) {
+      await putDoc(payKey, "misc", { state: "failed", at: Date.now(), champion: t.champion, error: e instanceof Error ? e.message.slice(0, 200) : "failed" } satisfies Pay).catch(() => undefined);
     }
-  }
+  } else if (prior?.state === "paid") t.paid = true;
   await putDoc(`misc-tournament-${week}`, "misc", t);
   await putDoc("misc-tournament-last", "misc", t);
   // a fresh themed batch of riddles for the week ahead, so the pool keeps growing

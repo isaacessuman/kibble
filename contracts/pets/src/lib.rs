@@ -607,8 +607,10 @@ impl Contract {
     // ------------------------------------------------------------- breeding
 
     /// Owner only: open the pet to breeding for a fee, or close it with `None`.
+    #[payable]
     pub fn set_stud_fee(&mut self, pet_id: TokenId, fee: Option<U128>) -> PetView {
         require!(env::predecessor_account_id() == self.owner_of(&pet_id), "Only the owner can list a pet");
+        require!(is_guest(&env::predecessor_account_id()) || env::attached_deposit() == ONE_YOCTO, "Attach exactly 1 yoctoNEAR");
         let now = env::block_timestamp();
         {
             let pet = self.pets.get(&pet_id).expect("No such pet");
@@ -633,6 +635,8 @@ impl Contract {
     /// the mint fee to the treasury, the rest becomes the child's first bowl.
     #[payable]
     pub fn breed(&mut self, stud_id: TokenId, pet_id: TokenId, name: String, expected_fee: Option<U128>) -> PetView {
+        // required, so a stud owner can't raise the fee under a breeder who attached more than it
+        require!(expected_fee.is_some(), "Say the stud fee you expect (expected_fee)");
         let caller = env::predecessor_account_id();
         let now = env::block_timestamp();
         let name = Self::clean_name(name);
@@ -793,6 +797,8 @@ impl Contract {
         let owner = self.owner_of(&pet_id);
         require!(env::predecessor_account_id() == owner, "Only the owner can retire a pet");
         require!(is_guest(&owner) || env::attached_deposit() == ONE_YOCTO, "Attach exactly 1 yoctoNEAR");
+        // a save still on its way to the pool would land in a jar for a pet that no longer exists
+        self.assert_savings_idle();
         let pet = self.pets.remove(&pet_id).expect("No such pet");
         require!(pet.locked == 0, "Pet is in a duel or job");
         let jar = self.savings.get(&pet_id).cloned().unwrap_or_default();
@@ -873,7 +879,7 @@ impl Contract {
     /// so guests with restricted keys can shop too. The contract still checks `owner` owns the pet.
     pub fn dress_for(&mut self, pet_id: TokenId, worn: Vec<String>, owner: AccountId) -> PetView {
         self.assert_brain();
-        self.internal_dress(&pet_id, &worn, &owner)
+        self.internal_dress(&pet_id, &worn, &owner, true)
     }
 
     /// A prize from the treasury into a pet's bowl (the Sunday tournament). Only the brain may
@@ -1001,12 +1007,8 @@ impl Contract {
         self.assert_arena();
         let amount = env::attached_deposit().as_yoctonear();
         let now = env::block_timestamp();
-        if !self.pets.contains_key(&pet_id) {
-            // a retired pet cannot be paid; keep the money where the admin can see it rather than fail the arena's promise
-            log!("credit: pet {} is gone, {} goes to the treasury", pet_id, amount);
-            self.treasury += amount;
-            return PetView::gone(&pet_id);
-        }
+        // a retired pet can't be paid: fail, so the arena puts the job back and the poster can get the bounty back
+        require!(self.pets.contains_key(&pet_id), "That pet has been retired");
         let pet = self.pets.get_mut(&pet_id).expect("No such pet");
         pet.balance += amount;
         pet.earned += amount;
@@ -1113,6 +1115,9 @@ impl Contract {
 
     pub fn set_config(&mut self, config: Config) {
         self.assert_admin();
+        // the arena can lock and pay out of every bowl, and wNEAR credits bowls: neither can be swapped
+        // for another account by whoever holds the admin key
+        require!(config.arena == self.config.arena && config.wrap_token == self.config.wrap_token, "The arena and wNEAR accounts cannot be changed");
         require!(config.feed_fee_bps <= 2_000, "feed_fee_bps is at most 20%");
         require!(config.min_food.0 > 0 && config.min_food.0 <= 10 * 1_000_000_000_000_000_000_000_000, "min_food must be between 0 and 10 NEAR");
         if let Some(mut md) = self.metadata.get() {
@@ -1538,7 +1543,11 @@ impl Contract {
         require!(!self.is_listed(&pet_id), "Take the pet off the market before spending from its pocket");
         let chain_ok = tx.chain_id == pocket::BASE_CHAIN_ID || (self.config.testnet_tools && tx.chain_id == pocket::BASE_SEPOLIA_CHAIN_ID);
         require!(chain_ok, "The pocket signs Base transactions only");
-        require!(tx.nonce <= state.next_nonce + pocket::MAX_NONCE_AHEAD, "That nonce is too far ahead of the pocket's");
+        // no gaps: a signature is for the next nonce or replaces an earlier one, so a seller can't leave
+        // far-future signatures behind for a buyer to race. The one exception is a pocket's first signature,
+        // which may catch the count up with Base (a pocket used before the contract counted its nonces)
+        let catch_up = state.next_nonce == 0 && tx.nonce <= pocket::MAX_NONCE_AHEAD;
+        require!(tx.nonce <= state.next_nonce || catch_up, "That nonce is ahead of the pocket's; sign the next one");
         let hash = tx.signing_hash();
         let hex = pocket::to_hex(&hash);
         // a nonce below next_nonce replaces or cancels an earlier signature (a fee bump, or a new
@@ -1762,9 +1771,11 @@ impl Contract {
     /// Owner only: choose what the pet wears. Items it does not own yet are bought from its bowl
     /// into the treasury (clothes are not kibble, so the money does not come back as food).
     /// One thing per slot; an empty list undresses it, which is free.
+    #[payable]
     pub fn set_outfit(&mut self, pet_id: TokenId, worn: Vec<String>) -> PetView {
         let owner = env::predecessor_account_id();
-        self.internal_dress(&pet_id, &worn, &owner)
+        require!(is_guest(&owner) || env::attached_deposit() == ONE_YOCTO, "Attach exactly 1 yoctoNEAR");
+        self.internal_dress(&pet_id, &worn, &owner, false)
     }
 
     /// The shop.
@@ -1776,7 +1787,9 @@ impl Contract {
         item_slugs(self.wardrobe.get(&pet_id).copied().unwrap_or(0))
     }
 
-    fn internal_dress(&mut self, pet_id: &TokenId, worn: &[String], owner: &AccountId) -> PetView {
+    /// `by_brain`: bought through the brain's key for a session owner, so it counts toward the pet's
+    /// daily spending cap like a thought does, and a stolen brain key can't empty bowls through the shop.
+    fn internal_dress(&mut self, pet_id: &TokenId, worn: &[String], owner: &AccountId, by_brain: bool) -> PetView {
         require!(&self.owner_of(pet_id) == owner, "Only the owner can dress a pet");
         require!(!self.is_listed(pet_id), "Take the pet off the market before shopping for it");
         require!(worn.len() <= ITEMS.len(), "Too many things");
@@ -1797,6 +1810,11 @@ impl Contract {
         if price > 0 {
             require!(pet.mood != Mood::Asleep && pet.balance > 0, "Pet is asleep");
             require!(pet.balance >= price, "Not enough kibble in the bowl for that");
+            if by_brain {
+                pet.roll_day(now);
+                require!(pet.daily_spent + price <= daily_cap(pet.level), "Daily cap reached");
+                pet.daily_spent += price;
+            }
             pet.balance -= price;
             pet.last_active_at = now;
             if pet.balance == 0 {
@@ -1859,7 +1877,8 @@ impl Contract {
         v.last_bred_at = self.last_bred.get(pet_id).copied().unwrap_or(0);
         let jar = self.savings.get(pet_id).cloned().unwrap_or_default();
         v.savings = U128(jar.principal);
-        v.savings_earned = U128(jar.earned);
+        let archive: LookupMap<TokenId, u128> = LookupMap::new(StorageKey::SavingsEarned);
+        v.savings_earned = U128(jar.earned + archive.get(pet_id).copied().unwrap_or(0));
         v
     }
     fn view_of(&self, pet_id: &TokenId, now: u64) -> PetView {

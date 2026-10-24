@@ -85,12 +85,13 @@ export function BreedClient({ studs, latest }: { studs: Stud[]; latest: Birth })
     setError(null);
     try {
       const args = { pet_id: pet.id, fee: open ? nearToYocto(Number(fee) || 0.05) : null };
-      if (pet.id === guestPet && !wallet.account) {
+      // the guest pet is owned by its guest account, so its key signs even when a wallet is connected
+      if (pet.id === guestPet) {
         const g = guestNear(PETS);
         if (!g) throw new Error("No guest key in this browser");
         await guestCall(PETS, "set_stud_fee", args, "30 Tgas");
       } else {
-        await wallet.call(PETS, "set_stud_fee", args, "0", "30000000000000");
+        await wallet.call(PETS, "set_stud_fee", args, "1", "30000000000000");
       }
       router.refresh();
     } catch (e) {

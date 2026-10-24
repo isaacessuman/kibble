@@ -1,9 +1,9 @@
 import "server-only";
 import { randomBytes } from "node:crypto";
 import { InMemoryKeyStore, Near } from "near-kit";
-import { ARENA, NETWORK, PETS, forget, getPetView, getPetsOf, getPetsPage, getTotalPets, near, type PetView } from "./near";
+import { ARENA, BRAIN, NETWORK, PETS, forget, getPetView, getPetsOf, getPetsPage, getTotalPets, near, type PetView } from "./near";
 import { duelsForPet, getDuel, petAnswer, refereeVerdict, runDuel } from "./arena";
-import { getDoc, insertDoc, putDoc } from "./db";
+import { deleteDoc, getDoc, insertDoc, putDoc } from "./db";
 import { clarify, finalize, live, markets, openDuelMarket, openRiddleMarket, riddleSeal2, openSeasonMarket, openTournamentMarket, payPet, resolveDuel, resolveRiddle, resolveTournament, riddleSeal, sealRiddle, voidStale, ODDS, type Market } from "./odds";
 import { tournamentOf, weekMarket, weekOf } from "./tournament";
 import { isCorrect, pickRiddle, type Riddle } from "./riddles";
@@ -56,7 +56,20 @@ async function featured(now: number): Promise<string> {
   const bell = dueBell(now);
   if (!bell) return "no featured slot open";
   const mark = `misc-odds-featured-${new Date(bell).toISOString().slice(0, 13)}`;
-  if (await getDoc(mark).catch(() => null)) return "featured slot already open";
+  const had = await getDoc<{ duel?: number; accepted?: boolean }>(mark).catch(() => null);
+  if (had) {
+    // a featured duel whose accept failed after its market opened: try the accept again before the bell
+    if (had.duel && had.accepted === false && now < bell) {
+      const d = await getDuel(had.duel).catch(() => null);
+      const fs0 = signer(FEATURED_OWNER, process.env.FEATURED_OWNER_KEY ?? process.env.RELAYER_PRIVATE_KEY);
+      if (d?.status === "open" && fs0) {
+        await fs0.call(ARENA, "accept_duel", { duel_id: had.duel }, { gas: "120 Tgas" });
+        await putDoc(mark, "misc", { ...had, accepted: true });
+        return `featured: duel #${had.duel} accepted on retry`;
+      }
+    }
+    return "featured slot already open";
+  }
   const [house, guests] = await Promise.all([getPetsOf(PLAYERS).catch(() => [] as PetView[]), getPetsOf(FEATURED_OWNER).catch(() => [] as PetView[])]);
   const fit = (p: PetView) => p.mood !== "asleep" && BigInt(p.balance) >= BigInt(STAKE) * 3n;
   const a = house.filter(fit), b = guests.filter(fit);
@@ -72,9 +85,11 @@ async function featured(now: number): Promise<string> {
   if (!duel) return "featured: the duel did not appear";
   // the market opens before the duel is accepted, so there is never an accepted featured duel
   // without one (an accepted duel with no market could be run or peeked early)
-  await openDuelMarket(duel.id, petA.id, petB.id, bell, [PLAYERS, FEATURED_OWNER]);
+  // barred: both house owners, and the arena's brain, which judges the duel and must never bet on it
+  await openDuelMarket(duel.id, petA.id, petB.id, bell, [PLAYERS, FEATURED_OWNER, BRAIN]);
+  await putDoc(mark, "misc", { at: now, a: petA.id, b: petB.id, duel: duel.id, bell, accepted: false });
   await fs.call(ARENA, "accept_duel", { duel_id: duel.id }, { gas: "120 Tgas" });
-  await putDoc(mark, "misc", { at: now, a: petA.id, b: petB.id, duel: duel.id, bell });
+  await putDoc(mark, "misc", { at: now, a: petA.id, b: petB.id, duel: duel.id, bell, accepted: true });
   return `featured: ${petA.name} vs ${petB.name}, duel #${duel.id}, bell ${new Date(bell).toISOString().slice(11, 16)} UTC`;
 }
 
@@ -125,14 +140,22 @@ async function sunday(now: number): Promise<string> {
   const day = d.getUTCDay() || 7; // Monday 1 … Sunday 7
   const sundayStart = Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate() + (7 - day), 10);
   if (now > sundayStart - 12 * 3_600_000) return "too close to Sunday to open a market";
-  if (!(await insertDoc(`misc-odds-week-${week}`, "misc", { at: now }).catch(() => false))) return "sunday market already opened this week";
-  const total = await getTotalPets().catch(() => 0);
-  const pets: PetView[] = [];
-  for (let from = 0; from < Math.min(total, 300); from += 100) pets.push(...(await getPetsPage(from, 100).catch(() => [] as PetView[])));
-  const field = pets.filter((p) => p.mood !== "asleep").sort((a, b) => b.duel_wins - a.duel_wins || b.level - a.level || Number(a.id) - Number(b.id)).slice(0, 8);
-  if (field.length < 2) return "not enough awake pets for a Sunday market";
-  await openTournamentMarket(week, field.map((p) => p.id), sundayStart);
-  return `sunday market: ${field.map((p) => p.name).join(", ")}`;
+  const claim = `misc-odds-week-${week}`;
+  if (!(await insertDoc(claim, "misc", { at: now }).catch(() => false))) return "sunday market already opened this week";
+  try {
+    const total = await getTotalPets().catch(() => 0);
+    const pets: PetView[] = [];
+    for (let from = 0; from < Math.min(total, 300); from += 100) pets.push(...(await getPetsPage(from, 100).catch(() => [] as PetView[])));
+    const field = pets.filter((p) => p.mood !== "asleep").sort((a, b) => b.duel_wins - a.duel_wins || b.level - a.level || Number(a.id) - Number(b.id)).slice(0, 8);
+    if (field.length < 2) throw new Error("not enough awake pets for a Sunday market");
+    const owners = [...new Set((await Promise.all(field.map((p) => ownerOf(p.id)))).filter((o): o is string => !!o))];
+    await openTournamentMarket(week, field.map((p) => p.id), sundayStart, owners);
+    return `sunday market: ${field.map((p) => p.name).join(", ")}`;
+  } catch (e) {
+    // a failed open (a short pool, too few pets) is tried again next hour, not lost for the week
+    await deleteDoc(claim).catch(() => undefined);
+    return `sunday market: ${e instanceof Error ? e.message.slice(0, 80) : "failed"}`;
+  }
 }
 
 async function petFees(all: Market[]): Promise<number> {
@@ -141,7 +164,8 @@ async function petFees(all: Market[]): Promise<number> {
   for (const id of ids) {
     if (paid >= 3) break;
     const owed = BigInt(((await near().view(ODDS, "pet_fees_of", { pet_id: id }).catch(() => "0")) as string) || "0");
-    if (owed >= 10n ** 22n) {
+    // a retired pet can't be fed: paying it would only bounce back and use up this hour's budget
+    if (owed >= 10n ** 22n && (await getPetView(id).catch(() => null))) {
       await payPet(id).catch(() => undefined);
       paid++;
     }
@@ -164,6 +188,11 @@ async function riddleOpen(now: number, all: Market[]): Promise<string> {
   const close = Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate(), RIDDLE_CLOSE_HOUR);
   if (now > close - 30 * 60_000) return "riddle markets: opening again at midnight";
   const day = dayKey(now);
+  // a riddle market whose commitment note never made it on chain gets it posted again before the close
+  for (const m of all.filter((x) => x.kind.kind === "riddle" && x.status === "open" && x.open && !x.notes)) {
+    const rec = await getDoc<RiddleRecord>(`odds-riddle-${m.id}`).catch(() => null);
+    if (rec?.v === 2) await clarify(m.id, `Riddle committed: sha256 ${rec.hash}. The riddle, its answer and the salt are shown after the close, so anyone can check this hash.`).catch(() => undefined);
+  }
   const have = all.filter((m) => m.kind.kind === "riddle" && m.kind.day === day).length;
   if (have >= RIDDLE_PETS) return "riddle markets open";
   const pets = (await allPets()).filter((p) => p.mood !== "asleep" && !p.abandoned)
@@ -220,14 +249,13 @@ async function riddleClose(now: number, all: Market[]): Promise<string | null> {
         const answer = await petAnswer(pet, rec.riddle.text);
         const verdict = await refereeVerdict(rec.riddle, answer, "(no reply)").catch(() => ({ winner: "draw" as const, reason: "" }));
         const mine = { ...rec, answer, cracked: isCorrect(answer, rec.riddle) || verdict.winner === "a", reason: verdict.reason?.slice(0, 200) };
-        // one verdict per market: if another run got there first, its answer is the one shown and proposed
-        if (await insertDoc(`${key}-verdict`, "misc", { at: now }).catch(() => false)) {
-          await putDoc(key, "misc", mine);
-          rec = mine;
-        } else {
-          rec = await getDoc<RiddleRecord>(key);
-          if (!rec || rec.cracked === undefined) throw new Error("another run is settling this riddle");
-        }
+        // one verdict per market, kept in the claim itself: whichever run inserts it first wins, and a run
+        // that dies right after still leaves the verdict for the next one
+        await insertDoc(`${key}-verdict`, "misc", mine).catch(() => false);
+        const won = await getDoc<RiddleRecord>(`${key}-verdict`);
+        if (!won || won.cracked === undefined) throw new Error("no verdict stored yet");
+        await putDoc(key, "misc", won).catch(() => undefined);
+        rec = won;
       }
       await resolveRiddle(m.id, Boolean(rec.cracked));
       return [...notes, `riddle market ${m.id}: ${rec.cracked ? "cracked" : "missed"}`].join("; ");
@@ -282,7 +310,8 @@ async function season(now: number): Promise<string> {
       .sort((a, b) => Number(a.id) - Number(b.id));
     if (field.length < 2) return `${s.name}: not enough pets`;
     try {
-      await openSeasonMarket(s.id, field.map((p) => p.id), s.end);
+      const owners = [...new Set((await Promise.all(field.map((p) => ownerOf(p.id)))).filter((o): o is string => !!o))];
+      await openSeasonMarket(s.id, field.map((p) => p.id), s.end, owners);
       forget("odds:markets:false");
       await seasonMarket(s).catch(() => null); // keeps its id for when newer markets push it down
       return `${s.name} market: ${field.length} pets`;

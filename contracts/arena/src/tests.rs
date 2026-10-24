@@ -210,6 +210,9 @@ fn job_lifecycle_post_apply_assign_deliver_accept() {
     let j = c.get_job(1).unwrap();
     assert_eq!(j.status, JobStatus::Accepted);
     assert_eq!(j.rating, Some(5));
+    // the 5% fee is booked once the pets contract confirms the payment
+    testing_env!(ctx(arena_acct(), 0).build());
+    let _ = c.on_credited(1, U128(NEAR / 4 * 500 / 10_000), Some(5), Ok(near_sdk::serde_json::json!({})));
     assert_eq!(c.fees_balance().0, NEAR / 4 * 500 / 10_000, "5% job fee kept");
     assert_eq!(c.jobs_by_status(JobStatus::Accepted, None).len(), 1);
 }
@@ -517,12 +520,33 @@ fn a_failed_payment_puts_the_job_back_to_delivered_and_returns_the_fee() {
     testing_env!(ctx(alice(), 0).build());
     let _ = c.accept(id, 5);
     assert_eq!(c.get_job(id).unwrap().status, JobStatus::Accepted);
-    let fee = c.fees_balance().0;
-    assert!(fee > 0);
+    // the fee is booked only once the pet is paid
+    assert_eq!(c.fees_balance().0, 0);
+    let fee = NEAR / 20 * 500 / 10_000;
     testing_env!(ctx(arena_acct(), 0).build());
-    c.on_credited(id, U128(fee), Err(PromiseError::Failed));
+    let _ = c.on_credited(id, U128(fee), Some(5), Err(PromiseError::Failed));
     assert_eq!(c.get_job(id).unwrap().status, JobStatus::Delivered);
     assert_eq!(c.fees_balance().0, 0);
+    // accepted again, and this time the payment lands: the fee is booked and the rating recorded
+    testing_env!(ctx(alice(), 0).build());
+    let _ = c.accept(id, 5);
+    testing_env!(ctx(arena_acct(), 0).build());
+    assert!(matches!(c.on_credited(id, U128(fee), Some(5), Ok(near_sdk::serde_json::json!({}))), PromiseOrValue::Promise(_)));
+    assert_eq!(c.fees_balance().0, fee);
+}
+
+#[test]
+fn a_poster_can_drop_an_applicant() {
+    let mut c = setup();
+    testing_env!(ctx(alice(), NEAR / 20).build());
+    let job = c.post_job("naming".into(), "h".into());
+    testing_env!(ctx(bob(), 0).build());
+    let _ = c.apply(job.id, "7".into());
+    testing_env!(ctx(arena_acct(), 0).build());
+    assert!(c.on_apply_checked(job.id, "7".into(), Ok(true)));
+    testing_env!(ctx(alice(), 0).build());
+    c.remove_applicant(job.id, "7".into());
+    assert!(c.get_job(job.id).unwrap().applicants.is_empty());
 }
 
 #[test]
@@ -545,6 +569,7 @@ fn the_worker_can_claim_an_ignored_job_after_a_week() {
     let j = c.get_job(id).unwrap();
     assert_eq!(j.status, JobStatus::Accepted);
     assert_eq!(j.rating, None);
+    let _ = c.on_credited(id, U128(NEAR / 20 * 500 / 10_000), None, Ok(near_sdk::serde_json::json!({})));
     assert!(c.fees_balance().0 > 0);
 }
 

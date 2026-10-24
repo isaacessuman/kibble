@@ -141,7 +141,8 @@ export function PetHome({ pet: initial, history = [], lastReceipt = null, others
   };
   const router = useRouter();
   const kibble = kibbleFor(balance);
-  const mood = moodFor(kibble);
+  // the contract puts a pet to sleep only at an empty bowl: under one piece of kibble it is hungry, not asleep
+  const mood = balance > 0 && moodFor(kibble) === "asleep" ? "hungry" : moodFor(kibble);
   const pet = { ...initial, balanceUsd: balance, kibble, mood, level };
   const tier = tierFor(level);
   const moodLabel = { content: "Content", hungry: "Hungry", sad: "Neglected", asleep: "Asleep" }[mood];

@@ -156,7 +156,7 @@ fn a_market_reserves_its_worst_case_from_the_pool() {
     assert_eq!(c.book().pool.0 + c.book().reserved.0, 20 * NEAR);
     assert!(panics(&mut c, |c| { ctx(alice(), 0, T0); c.create_duel_market(U64(32), "1".into(), "2".into(), U64(T0 + HOUR), U128(NEAR), vec![]); }), "only the brain");
     assert!(panics(&mut c, |c| { ctx(brain(), 0, T0); c.create_duel_market(U64(31), "3".into(), "1".into(), U64(T0 + HOUR), U128(NEAR), vec![]); }), "one open market per duel");
-    assert!(panics(&mut c, |c| { ctx(brain(), 0, T0); c.create_tournament_market("W44".into(), (1..=8).map(|i| i.to_string()).collect(), U64(T0 + HOUR), U128(100 * NEAR)); }), "the pool can't fund it");
+    assert!(panics(&mut c, |c| { ctx(brain(), 0, T0); c.create_tournament_market("W44".into(), (1..=8).map(|i| i.to_string()).collect(), U64(T0 + HOUR), U128(100 * NEAR), None); }), "the pool can't fund it");
 }
 
 #[test]
@@ -307,7 +307,7 @@ fn the_tournament_market_resolves_from_the_brain_and_voids_when_stale() {
     let mut c = setup();
     ctx(brain(), 0, T0);
     let field: Vec<String> = (1..=8).map(|i| i.to_string()).collect();
-    let id = c.create_tournament_market("W44".into(), field, U64(T0 + 24 * HOUR), U128(NEAR / 2)).0;
+    let id = c.create_tournament_market("W44".into(), field, U64(T0 + 24 * HOUR), U128(NEAR / 2), None).0;
     assert_eq!(c.get_market(U64(id)).unwrap().prices, vec![125_000; 8], "8 equal prices");
     let a = buy(&mut c, alice(), id, 4, 2 * NEAR, T0 + 1);
     buy(&mut c, bob(), id, 2, NEAR, T0 + 2);
@@ -321,7 +321,7 @@ fn the_tournament_market_resolves_from_the_brain_and_voids_when_stale() {
     assert_eq!(c.position(U64(id), alice()).unwrap().claimable.0, a.shares[4].0);
     // a second market nobody resolves is void a week after it starts
     ctx(brain(), 0, T0);
-    let id2 = c.create_tournament_market("W45".into(), vec!["1".into(), "2".into()], U64(T0 + HOUR), U128(NEAR / 2)).0;
+    let id2 = c.create_tournament_market("W45".into(), vec!["1".into(), "2".into()], U64(T0 + HOUR), U128(NEAR / 2), None).0;
     buy(&mut c, alice(), id2, 0, NEAR, T0 + 1);
     assert!(panics(&mut c, |c| { ctx(bob(), 0, T0 + 2 * HOUR); c.void_stale(U64(id2)); }), "not stale yet");
     ctx(bob(), 0, T0 + 200 * HOUR);
@@ -333,7 +333,7 @@ fn the_tournament_market_resolves_from_the_brain_and_voids_when_stale() {
 fn a_champion_outside_the_field_voids_the_market() {
     let mut c = setup();
     ctx(brain(), 0, T0);
-    let id = c.create_tournament_market("W44".into(), vec!["1".into(), "2".into(), "3".into()], U64(T0 + HOUR), U128(NEAR / 2)).0;
+    let id = c.create_tournament_market("W44".into(), vec!["1".into(), "2".into(), "3".into()], U64(T0 + HOUR), U128(NEAR / 2), None).0;
     buy(&mut c, alice(), id, 0, NEAR, T0 + 1);
     ctx(brain(), 0, T0 + 2 * HOUR);
     c.resolve_tournament(U64(id), "99".into());
@@ -418,8 +418,8 @@ fn a_season_market_trades_for_weeks_and_resolves_to_the_top_pet() {
     let mut c = setup();
     ctx(brain(), 0, T0);
     let field: Vec<String> = (1..=12).map(|i| i.to_string()).collect();
-    let id = c.create_season_market("S1".into(), field.clone(), U64(T0 + 28 * 24 * HOUR), U128(NEAR)).0;
-    assert!(panics(&mut c, |c| { ctx(brain(), 0, T0); c.create_season_market("S1".into(), vec!["1".into(), "2".into()], U64(T0 + HOUR), U128(NEAR)); }), "one market per season");
+    let id = c.create_season_market("S1".into(), field.clone(), U64(T0 + 28 * 24 * HOUR), U128(NEAR), None).0;
+    assert!(panics(&mut c, |c| { ctx(brain(), 0, T0); c.create_season_market("S1".into(), vec!["1".into(), "2".into()], U64(T0 + HOUR), U128(NEAR), None); }), "one market per season");
     let a = buy(&mut c, alice(), id, 2, NEAR, T0 + 1);
     // two weeks later alice still trades
     ctx(alice(), 0, T0 + 14 * 24 * HOUR);
@@ -673,4 +673,17 @@ fn a_dust_sell_is_refused_but_a_whole_position_can_always_go() {
     assert!(panics(&mut c, |c| { ctx(alice(), 0, T0 + 2); let _ = c.sell(U64(id), 0, U128(1_000_000_000_000_000_000), U128(0)); }), "one micro-share");
     ctx(alice(), 0, T0 + 3);
     let _ = c.sell(U64(id), 0, p.shares[0], U128(0));
+}
+
+#[test]
+fn a_market_can_never_be_settled_twice() {
+    let mut c = setup();
+    let id = duel_market(&mut c, NEAR / 4);
+    buy(&mut c, alice(), id, 0, NEAR, T0 + 1);
+    sealed(&mut c, id);
+    ctx(accounts(0), 0, T0 + 3 * HOUR);
+    assert!(c.settle_from_duel(U64(id), Some(Some(settled("A", &H[..64])))).starts_with("resolved"));
+    let book = c.book();
+    assert_eq!(c.settle_from_duel(U64(id), Some(Some(settled("A", &H[..64])))), "already ended");
+    assert_eq!(c.book().pool.0, book.pool.0, "the pool is not credited twice");
 }

@@ -23,7 +23,7 @@ export async function POST(req: Request) {
   } catch (e) {
     return NextResponse.json({ error: e instanceof Error ? e.message : "Slow down" }, { status: 429 });
   }
-  const turns = Math.min(2, Math.max(1, Number(body.turns ?? 1))); // each turn is two enclave thoughts; two turns fit a serverless call
+  const turns = Math.min(2, Math.max(1, Number(body.turns) || 1)); // each turn is two enclave thoughts; two turns fit a serverless call
   const [va, vb] = await Promise.all([getPetView(a), getPetView(b)]);
   if (!va || !vb) return NextResponse.json({ error: "No such pet" }, { status: 404 });
   if (vb.mood === "asleep") return NextResponse.json({ error: `${vb.name} is asleep` }, { status: 409 });

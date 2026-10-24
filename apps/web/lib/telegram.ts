@@ -48,7 +48,15 @@ async function migrate(): Promise<void> {
     c.alerts = [...(c.alerts ?? []), { market: a.market, outcome: a.outcome, dir: a.dir, pct: a.pct, at: a.at }];
     all.set(a.chat, c);
   }
-  for (const [id, c] of all) await insertDoc(chatKey(id), "misc", c).catch(() => false);
+  // a chat already moved (insert refused) is fine; a store error is not: then the old documents stay
+  // as they are and the move is tried again on the next read, so no subscription is ever lost
+  for (const [id, c] of all) {
+    try {
+      await insertDoc(chatKey(id), "misc", c);
+    } catch {
+      return;
+    }
+  }
   await putDoc(LEGACY_SUBS, "misc", { chats: {}, migrated: Date.now() });
   await putDoc(LEGACY_ALERTS, "misc", { alerts: [], migrated: Date.now() });
 }
@@ -60,7 +68,10 @@ export async function subscriptions(): Promise<Array<[string, Chat]>> {
   return rows.map((r) => [r.key.slice("tgchat-".length), r.data]);
 }
 
-export const chatOf = (chatId: string) => getDoc<Chat>(chatKey(chatId)).catch(() => null);
+export const chatOf = async (chatId: string) => {
+  await migrate().catch(() => undefined);
+  return getDoc<Chat>(chatKey(chatId)).catch(() => null);
+};
 export const saveChat = (chatId: string, chat: Chat) => putDoc(chatKey(chatId), "misc", chat);
 
 /** A new chat may join only while there is room. */

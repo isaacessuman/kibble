@@ -615,6 +615,14 @@ impl Contract {
         ok
     }
 
+    /// Poster drops an applicant, so nobody can block a job by filling its list.
+    pub fn remove_applicant(&mut self, job_id: JobId, pet_id: PetId) {
+        let job = self.jobs.get_mut(&job_id).expect("No such job");
+        require!(job.poster == env::predecessor_account_id(), "Not your job");
+        require!(job.status == JobStatus::Open, "Job is not open");
+        job.applicants.retain(|p| p != &pet_id);
+    }
+
     /// Poster picks an applicant.
     pub fn assign(&mut self, job_id: JobId, pet_id: PetId) {
         let job = self.jobs.get_mut(&job_id).expect("No such job");
@@ -648,12 +656,11 @@ impl Contract {
         let pet = job.assigned.clone().expect("No pet assigned");
         let fee = job.bounty.0 * self.config.job_fee_bps as u128 / BPS;
         let pay = job.bounty.0 - fee;
-        self.fees += fee;
+        // the fee is booked, and the rating recorded, only once the pet has actually been paid
         self.pets()
             .with_attached_deposit(NearToken::from_yoctonear(pay))
-            .credit(pet.clone(), format!("job:{}", job_id))
-            .then(Self::ext(env::current_account_id()).with_static_gas(GAS_CALLBACK).on_credited(job_id, U128(fee)))
-            .then(self.pets().record(pet, "job_rated".into(), Some(rating)))
+            .credit(pet, format!("job:{}", job_id))
+            .then(Self::ext(env::current_account_id()).with_static_gas(GAS_CALLBACK_CHAIN).on_credited(job_id, U128(fee), Some(rating)))
     }
 
     /// Poster rejects. The first rejection asks for one revision; the second refunds.
@@ -697,14 +704,20 @@ impl Contract {
     }
 
     #[private]
-    pub fn on_credited(&mut self, job_id: JobId, fee: U128, #[callback_result] credited: Result<(), PromiseError>) {
+    pub fn on_credited(&mut self, job_id: JobId, fee: U128, rating: Option<u8>, #[callback_result] credited: Result<near_sdk::serde_json::Value, PromiseError>) -> PromiseOrValue<()> {
         if credited.is_err() {
-            // the attached pay came back to this account; put the job back so the poster can accept again
+            // the attached pay came back to this account; put the job back so the poster can accept
+            // again (or, if the pet was retired, reject twice for a refund)
             if let Some(job) = self.jobs.get_mut(&job_id) {
                 job.status = JobStatus::Delivered;
             }
-            self.fees = self.fees.saturating_sub(fee.0);
             log!("job {} payment failed; delivered again, accept to retry", job_id);
+            return PromiseOrValue::Value(());
+        }
+        self.fees += fee.0;
+        match (rating, self.jobs.get(&job_id).and_then(|j| j.assigned.clone())) {
+            (Some(r), Some(pet)) => PromiseOrValue::Promise(self.pets().record(pet, "job_rated".into(), Some(r))),
+            _ => PromiseOrValue::Value(()),
         }
     }
 
@@ -746,12 +759,11 @@ impl Contract {
         let pet = job.assigned.clone().expect("No pet assigned");
         let fee = job.bounty.0 * self.config.job_fee_bps as u128 / BPS;
         let pay = job.bounty.0 - fee;
-        self.fees += fee;
         PromiseOrValue::Promise(
             self.pets()
                 .with_attached_deposit(NearToken::from_yoctonear(pay))
                 .credit(pet, format!("job:{}", job_id))
-                .then(Self::ext(env::current_account_id()).with_static_gas(GAS_CALLBACK).on_credited(job_id, U128(fee))),
+                .then(Self::ext(env::current_account_id()).with_static_gas(GAS_CALLBACK_CHAIN).on_credited(job_id, U128(fee), None)),
         )
     }
 
@@ -760,12 +772,13 @@ impl Contract {
     }
 
     pub fn jobs_by_status(&self, status: JobStatus, limit: Option<u32>) -> Vec<Job> {
+        let limit = limit.unwrap_or(20).min(100);
         self.jobs
             .iter()
             .filter(|(_, j)| j.status == status)
             .map(|(_, j)| j.clone())
             .rev()
-            .take(limit.unwrap_or(20) as usize)
+            .take(limit as usize)
             .collect()
     }
 
@@ -841,7 +854,7 @@ impl Contract {
     }
 
     pub fn listings(&self, limit: Option<u32>) -> Vec<Listing> {
-        self.listings.iter().map(|(_, l)| l.clone()).take(limit.unwrap_or(40) as usize).collect()
+        self.listings.iter().map(|(_, l)| l.clone()).take(limit.unwrap_or(40).min(100) as usize).collect()
     }
 
     // =================================================================== admin
@@ -867,6 +880,8 @@ impl Contract {
     pub fn set_config(&mut self, config: Config) {
         self.assert_admin();
         require!(config.referee_fee_bps <= 5_000 && config.job_fee_bps <= 5_000 && config.sale_fee_bps <= 5_000, "Fees are in basis points, at most 50%");
+        // the pets contract holds every stake and pays every bounty: it can't be swapped for another account
+        require!(config.pets == self.config.pets, "The pets contract cannot be changed");
         self.config = config;
     }
 
