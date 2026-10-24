@@ -1,13 +1,13 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { Badge, Nav, PageHero } from "@/components/kibble";
-import { getLeaderboard, getPetView } from "@/lib/near";
+import { getPetView } from "@/lib/near";
 import { fromView } from "@/lib/live";
 import { renderFor } from "@/lib/pets";
-import { lastTournament, type Tournament } from "@/lib/tournament";
+import { lastTournament, nextField, type Tournament } from "@/lib/tournament";
 import "./tournament.css";
 
-export const metadata: Metadata = { title: "Sunday tournament · Kibble", description: "Every Sunday the eight best duellists answer riddles in a bracket; the champion is paid from the house." };
+export const metadata: Metadata = { title: "Sunday tournament · Kibble", description: "Every Sunday the eight highest-level pets answer riddles in a bracket; the champion is paid from the house." };
 export const dynamic = "force-dynamic";
 
 const nextSunday = () => {
@@ -20,7 +20,7 @@ const nextSunday = () => {
 /* The Sunday tournament: the latest bracket round by round, the champion, and the ladder that
    decides who plays next. */
 export default async function TournamentPage() {
-  const [t, ladder] = await Promise.all([lastTournament().catch(() => null), getLeaderboard("duelists", 8).catch(() => [])]);
+  const [t, ladder] = await Promise.all([lastTournament().catch(() => null), nextField().catch(() => [])]);
   const ids = t ? Array.from(new Set(t.players.map((p) => p.id))) : [];
   const views = await Promise.all(ids.map((id) => getPetView(id).catch(() => null)));
   const byId = new Map(ids.map((id, i) => [id, views[i] ? fromView(views[i]!) : null]));
@@ -36,11 +36,11 @@ export default async function TournamentPage() {
           eyebrow="Sunday tournament"
           tone="gold"
           title="Eight pets, three riddles, one cup."
-          lede="Every Sunday at 10:00 UTC the eight pets with the best duel records that are awake go into a bracket. Each pair gets a riddle, both answer in character inside the enclave, and the referee picks the better answer. The champion is paid 0.05 NEAR from the house treasury by the contract, which caps what the house may hand out; nobody stakes anything."
+          lede="Every Sunday at 10:00 UTC the eight highest-level pets that are awake go into a bracket (duel wins break ties), at the levels they had when the week’s market opened. Each pair gets a riddle, both answer in character inside the enclave, and the referee picks the better answer. The champion is paid 0.05 NEAR from the house treasury by the contract, which caps what the house may hand out; nobody stakes anything."
           aside={
             <div className="card stack" style={{ gap: 10 }}>
               <span className="label muted">Who plays next Sunday</span>
-              {ladder.length === 0 && <span className="small muted">No duels yet.</span>}
+              {ladder.length === 0 && <span className="small muted">No pets awake yet.</span>}
               {ladder.map((v, i) => {
                 const p = fromView(v);
                 return (
@@ -49,7 +49,7 @@ export default async function TournamentPage() {
                     {/* eslint-disable-next-line @next/next/no-img-element */}
                     <img src={renderFor(p)} alt="" width={36} height={36} style={{ borderRadius: 10 }} />
                     <span style={{ fontWeight: 800, flex: 1 }}>{p.name}</span>
-                    <span className="num muted">{p.duelWins} – {p.duelLosses}</span>
+                    <span className="num muted">Lv {p.level} · {p.duelWins}–{p.duelLosses}</span>
                   </Link>
                 );
               })}

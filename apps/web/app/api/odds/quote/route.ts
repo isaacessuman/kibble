@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { callerIp, rateLimit } from "@/lib/ratelimit";
 import { quote } from "@/lib/intents";
 import { market, ODDS } from "@/lib/odds";
+import { sharesFor, toYocto, yocto } from "@/lib/odds-math";
 
 export const runtime = "nodejs";
 
@@ -23,7 +24,16 @@ export async function POST(req: Request) {
   const m = await market(marketId).catch(() => null);
   if (!m || !m.open || outcome >= m.outcomes.length) return NextResponse.json({ error: "That market is closed" }, { status: 409 });
   try {
-    const q = await quote({ originAsset: String(body.originAsset), amount: String(body.amount), refundTo, dry: Boolean(body.dry), to: { recipient: ODDS, msg: { market_id: marketId, outcome, beneficiary }, feeBps: 0 } });
+    const base = { originAsset: String(body.originAsset), amount: String(body.amount), refundTo };
+    const msg: { market_id: string; outcome: number; beneficiary: string; min_shares?: string } = { market_id: marketId, outcome, beneficiary };
+    if (!body.dry) {
+      // the cross-chain leg takes minutes, so the bet carries a floor: 85% of the shares it would buy
+      // at today's price, after the fee (at most 4%). A market that moved further than that refunds it in full.
+      const est = await quote({ ...base, dry: true, to: { recipient: ODDS, msg, feeBps: 0 } });
+      const shares = sharesFor(m.shares.map((x) => yocto(x)), yocto(m.b), outcome, yocto(est.amountOut) * 0.96);
+      msg.min_shares = toYocto(shares * 0.85);
+    }
+    const q = await quote({ ...base, dry: Boolean(body.dry), to: { recipient: ODDS, msg, feeBps: 0 } });
     return NextResponse.json(q);
   } catch (e) {
     return NextResponse.json({ error: e instanceof Error ? e.message : "Quote failed" }, { status: 502 });

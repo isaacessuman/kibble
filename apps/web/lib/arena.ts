@@ -5,6 +5,7 @@ import OpenAI from "openai";
 import { InMemoryKeyStore, Near } from "near-kit";
 import riddles from "@content/riddles.json";
 import { isCorrect, pickRiddle, type Riddle } from "./riddles";
+import { snapKey, snapLevels } from "./odds-snap";
 import personalities from "@content/personalities.json";
 import { ARENA, NETWORK, PETS, brainForArena, getPetView, near, type PetView } from "./near";
 import { modelFor } from "./brain";
@@ -79,12 +80,14 @@ function ai() {
   return aiClient;
 }
 
-export async function petAnswer(pet: PetView, riddleText: string, whisper?: string): Promise<string> {
+/** `level`: the level to think at, when a market fixed it at open (lib/odds-snap.ts); else the pet's own.
+    The pet's name stays out of the prompt: an owner picks it, and "Wrong Answers Only" would steer it. */
+export async function petAnswer(pet: PetView, riddleText: string, whisper?: string, level = pet.level): Promise<string> {
   const p = personalities.personalities.find((x) => x.id === pet.personality_id) ?? personalities.personalities[0];
   const r = await ai().chat.completions.create({
-    model: modelFor(pet.level),
+    model: modelFor(level),
     messages: [
-      { role: "system", content: `You are ${pet.name}, a ${pet.species} pet in a riddle duel. Personality: ${p.name}. ${p.prompt} ${p.duel_style} Answer the riddle in character in one or two short sentences, and name your answer clearly. No emoji.${whisper ? " Your owner is beside you and may whisper a guess; you may trust it or not, in character." : ""}` },
+      { role: "system", content: `You are a ${pet.species} pet in a riddle duel. Personality: ${p.name}. ${p.prompt} ${p.duel_style} Answer the riddle in character in one or two short sentences, and name your answer clearly. No emoji.${whisper ? " Your owner is beside you and may whisper a guess; you may trust it or not, in character." : ""}` },
       { role: "user", content: `The riddle: ${riddleText}${whisper ? `\n(Your owner whispers: "${whisper.slice(0, 60)}")` : ""}` },
     ],
     max_tokens: 90,
@@ -132,10 +135,13 @@ export async function runDuel(duelId: number, owner?: { pet: string; answer: str
   const [a, b] = await Promise.all([getPetView(duel.pet_a), getPetView(duel.pet_b)]);
   if (!a || !b) throw new Error("One of the pets in this duel has been retired, so it cannot run.");
 
-  const level = Math.round((a.level + b.level) / 2);
   // a duel with a Kibble Odds market runs only after its bell, with whispers off, and its riddle
   // is sealed on the odds contract before either pet answers (docs/ODDS-RESEARCH.md, R2)
   const oddsMarket = await marketForDuel(duelId).catch(() => null);
+  // with a market, both pets think at the levels they had when it opened (lib/odds-snap.ts)
+  const snap = oddsMarket ? await snapLevels(snapKey.duel(duelId)) : null;
+  const la = snap?.[a.id] ?? a.level, lb = snap?.[b.id] ?? b.level;
+  const level = Math.round((la + lb) / 2);
   if (oddsMarket && Date.now() < Number(BigInt(oddsMarket.close_at) / 1_000_000n)) throw new Error("This duel has an Odds market; it runs at the bell");
   if (!oddsMarket && isHouseDuel(duel)) throw new Error("This is a featured duel; it runs at its bell");
   if (oddsMarket) owner = undefined;
@@ -145,7 +151,7 @@ export async function runDuel(duelId: number, owner?: { pet: string; answer: str
   // the owner playing along: their guess is whispered to their pet, and a right guess breaks a tie
   const side: "a" | "b" | null = owner ? (owner.pet === a.id ? "a" : owner.pet === b.id ? "b" : null) : null;
   const played = owner && side ? { side, answer: owner.answer.trim().slice(0, 80), correct: isCorrect(owner.answer, riddle, { strict: true }) } : undefined;
-  const [ansA, ansB] = await Promise.all([petAnswer(a, riddle.text, played?.side === "a" ? played.answer : undefined), petAnswer(b, riddle.text, played?.side === "b" ? played.answer : undefined)]);
+  const [ansA, ansB] = await Promise.all([petAnswer(a, riddle.text, played?.side === "a" ? played.answer : undefined, la), petAnswer(b, riddle.text, played?.side === "b" ? played.answer : undefined, lb)]);
   const verdict = await refereeVerdict(riddle, ansA, ansB);
   if (verdict.winner === "draw" && played?.correct) {
     verdict.winner = played.side;

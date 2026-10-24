@@ -57,6 +57,9 @@ export async function pickRiddle(difficulty: 1 | 2 | 3): Promise<Riddle> {
 
 /** Write this week's batch if it is not there yet: twelve riddles on one theme, four per difficulty,
     each with its answer, accepted variants and a hint. Claimed in the store so it is written once. */
+/** Words too common to count as an answer on their own. */
+const VAGUE = new Set(["it", "its", "thing", "something", "anything", "nothing", "everything", "one", "you", "me", "light", "air", "time", "life", "love", "yes", "no", "answer", "riddle", "this", "that", "what"]);
+
 export async function freshRiddles(week = weekKey()): Promise<{ week: string; theme: string; count: number; written: boolean }> {
   const k = key(week);
   const have = await getDoc<{ theme: string; riddles: Riddle[] }>(k).catch(() => null);
@@ -94,7 +97,8 @@ export async function freshRiddles(week = weekKey()): Promise<{ week: string; th
       difficulty: [1, 2, 3].includes(Number(x.difficulty)) ? Number(x.difficulty) : 2,
       text: String(x.text).trim().slice(0, 240),
       answer: String(x.answer).trim().toLowerCase().slice(0, 40),
-      accepted: Array.isArray(x.accepted) ? x.accepted.map((a) => String(a).toLowerCase().trim()).filter(Boolean).slice(0, 6) : [],
+      // a variant like "it" or "light" would match almost any reply, so short or common words are dropped
+      accepted: Array.isArray(x.accepted) ? x.accepted.map((a) => String(a).toLowerCase().trim()).filter((a) => { const n = norm(a); return n.length >= 3 && !VAGUE.has(n); }).slice(0, 6) : [],
       hint: typeof x.hint === "string" ? x.hint.trim().slice(0, 120) : "",
       theme,
     }));

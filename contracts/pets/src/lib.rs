@@ -18,7 +18,7 @@ use near_contract_standards::non_fungible_token::metadata::{
 };
 use near_contract_standards::non_fungible_token::{NonFungibleToken, Token, TokenId};
 use near_sdk::collections::LazyOption;
-use near_sdk::json_types::U128;
+use near_sdk::json_types::{U128, U64};
 use near_sdk::serde::Deserialize;
 use near_sdk::serde_json;
 use near_sdk::store::{IterableMap, LookupMap, LookupSet};
@@ -42,6 +42,12 @@ const NANOS_PER_DAY: u64 = 86_400_000_000_000;
 const MIN_FEED: u128 = 1_000_000_000_000_000_000_000;
 /// A meal that counts for XP and the feeder count: 0.01 NEAR.
 const MEAL: u128 = 10_000_000_000_000_000_000_000;
+/// Meals and duels that earn XP, per pet per UTC day. XP decides a pet's model and its place in the
+/// Odds fields, so it must not be bought or farmed faster than a pet can live it.
+const MEAL_XP_PER_DAY: u8 = 3;
+const DUEL_XP_PER_DAY: u8 = 3;
+/// The longest an Odds market may hold a pet (a season runs four weeks, plus settling).
+const MAX_HOLD: u64 = 45 * NANOS_PER_DAY;
 /// Breeding: the lent pet keeps 95% of its stud fee, the treasury 5%.
 const BREED_FEE_BPS: u128 = 500;
 /// Both parents rest this long after a birth.
@@ -84,6 +90,10 @@ enum StorageKey {
     Savings,
     /// Yield earned by pets whose jar emptied and was removed, so the history outlives the jar.
     SavingsEarned,
+    /// Per pet, the day index and how many meals and duels have earned XP that day (see `xp_slot`).
+    XpDay,
+    /// Per pet, when its open Kibble Odds market settles: until then it can't be retired or change hands.
+    MarketHold,
 }
 
 /// State layout before `feeders` existed (v2).
@@ -763,6 +773,7 @@ impl Contract {
         require!(is_guest(&from) || env::attached_deposit() == ONE_YOCTO, "Attach exactly 1 yoctoNEAR");
         require!(self.owner_of(&pet_id) == from, "Only the owner can link a pet");
         require!(from != to, "Already owned by that account");
+        Self::assert_not_held(&pet_id);
         let pet = self.pets.get(&pet_id).expect("No such pet");
         require!(pet.locked == 0, "Pet is in a duel or job");
         require!(to != env::current_account_id() && to != self.config.arena, "That account cannot own a pet");
@@ -797,6 +808,7 @@ impl Contract {
         let owner = self.owner_of(&pet_id);
         require!(env::predecessor_account_id() == owner, "Only the owner can retire a pet");
         require!(is_guest(&owner) || env::attached_deposit() == ONE_YOCTO, "Attach exactly 1 yoctoNEAR");
+        Self::assert_not_held(&pet_id);
         // a save still on its way to the pool would land in a jar for a pet that no longer exists
         self.assert_savings_idle();
         let pet = self.pets.remove(&pet_id).expect("No such pet");
@@ -912,6 +924,25 @@ impl Contract {
         view
     }
 
+    /// The brain holds a pet while it has an open Kibble Odds market (riddle, Sunday or season), so
+    /// its owner can't retire it or pass it on to throw the result. A hold only ever grows, and lasts
+    /// at most `MAX_HOLD`.
+    pub fn hold_for_market(&mut self, pet_id: TokenId, until: U64) {
+        self.assert_admin_or_brain();
+        require!(self.pets.contains_key(&pet_id), "No such pet");
+        let now = env::block_timestamp();
+        require!(until.0 > now && until.0 <= now + MAX_HOLD, "A hold lasts at most 45 days");
+        let mut holds: LookupMap<TokenId, u64> = LookupMap::new(StorageKey::MarketHold);
+        let keep = holds.get(&pet_id).copied().unwrap_or(0).max(until.0);
+        holds.insert(pet_id, keep);
+    }
+
+    /// When a pet's Odds hold ends (nanoseconds), if it has one.
+    pub fn market_hold_of(&self, pet_id: TokenId) -> Option<U64> {
+        let holds: LookupMap<TokenId, u64> = LookupMap::new(StorageKey::MarketHold);
+        holds.get(&pet_id).copied().filter(|t| *t > env::block_timestamp()).map(U64)
+    }
+
     pub fn add_xp(&mut self, pet_id: TokenId, xp: u32) -> PetView {
         self.assert_brain();
         require!(xp <= 200, "At most 200 XP at a time");
@@ -984,6 +1015,7 @@ impl Contract {
             }
             PayTo::Pet { pet_id, reason } => {
                 let now = env::block_timestamp();
+                let duel_xp = reason == "duel_win" && Self::xp_slot(&pet_id, true, now);
                 let pet = self.pets.get_mut(&pet_id).expect("No such pet");
                 pet.balance += amount.0;
                 pet.earned += amount.0;
@@ -992,7 +1024,9 @@ impl Contract {
                 }
                 if reason == "duel_win" {
                     pet.duel_wins += 1;
-                    Self::grant_xp(&pet_id, pet, 40);
+                    if duel_xp {
+                        Self::grant_xp(&pet_id, pet, 40);
+                    }
                 }
                 let _ = now;
                 self.refresh_extra(&pet_id);
@@ -1009,6 +1043,7 @@ impl Contract {
         let now = env::block_timestamp();
         // a retired pet can't be paid: fail, so the arena puts the job back and the poster can get the bounty back
         require!(self.pets.contains_key(&pet_id), "That pet has been retired");
+        let duel_xp = reason.starts_with("duel_win") && Self::xp_slot(&pet_id, true, now);
         let pet = self.pets.get_mut(&pet_id).expect("No such pet");
         pet.balance += amount;
         pet.earned += amount;
@@ -1020,7 +1055,9 @@ impl Contract {
             Self::grant_xp(&pet_id, pet, 30);
         } else if reason.starts_with("duel_win") {
             pet.duel_wins += 1;
-            Self::grant_xp(&pet_id, pet, 40);
+            if duel_xp {
+                Self::grant_xp(&pet_id, pet, 40);
+            }
         }
         let view = self.view_of(&pet_id, now);
         self.refresh_extra(&pet_id);
@@ -1029,11 +1066,14 @@ impl Contract {
 
     pub fn record(&mut self, pet_id: TokenId, event: String, rating: Option<u8>) {
         self.assert_arena();
+        let duel_xp = event == "duel_loss" && Self::xp_slot(&pet_id, true, env::block_timestamp());
         let pet = self.pets.get_mut(&pet_id).expect("No such pet");
         match event.as_str() {
             "duel_loss" => {
                 pet.duel_losses += 1;
-                Self::grant_xp(&pet_id, pet, 10);
+                if duel_xp {
+                    Self::grant_xp(&pet_id, pet, 10);
+                }
             }
             "job_rated" => {
                 if let Some(r) = rating {
@@ -1251,6 +1291,7 @@ impl Contract {
         let now = env::block_timestamp();
         let meal = amount >= MEAL;
         let first_time = meal && self.feeders.insert(format!("{}:{}", pet_id, from));
+        let meal_xp = meal && Self::xp_slot(pet_id, false, now);
         let aside = self.pantry.remove(pet_id).unwrap_or(0);
         self.pantry_total = self.pantry_total.saturating_sub(aside);
         let pet = self.pets.get_mut(pet_id).expect("No such pet");
@@ -1259,7 +1300,7 @@ impl Contract {
         if first_time {
             pet.fed_by += 1;
         }
-        if meal {
+        if meal_xp {
             Self::grant_xp(pet_id, pet, 8);
         }
         if pet.mood == Mood::Asleep {
@@ -1307,6 +1348,27 @@ impl Contract {
         let gained = pet.add_xp(xp);
         if gained > 0 {
             log!("EVENT_JSON:{}", serde_json::json!({"standard":"kibble","version":"1.0.0","event":"level_up","data":{"pet_id":pet_id,"level":pet.level}}).to_string());
+        }
+    }
+
+    /// Whether one more meal (or duel) may earn this pet XP today, counting it if so.
+    fn xp_slot(pet_id: &TokenId, duel: bool, now: u64) -> bool {
+        let mut days: LookupMap<TokenId, (u64, u8, u8)> = LookupMap::new(StorageKey::XpDay);
+        let today = now / NANOS_PER_DAY;
+        let (day, meals, duels) = days.get(pet_id).copied().filter(|d| d.0 == today).unwrap_or((today, 0, 0));
+        let (meals, duels) = if duel { (meals, duels + 1) } else { (meals + 1, duels) };
+        if (duel && duels > DUEL_XP_PER_DAY) || (!duel && meals > MEAL_XP_PER_DAY) {
+            return false;
+        }
+        days.insert(pet_id.clone(), (day, meals, duels));
+        true
+    }
+
+    /// A pet with an open Odds market can't leave its owner's hands until the market settles.
+    fn assert_not_held(pet_id: &TokenId) {
+        let holds: LookupMap<TokenId, u64> = LookupMap::new(StorageKey::MarketHold);
+        if let Some(until) = holds.get(pet_id) {
+            require!(env::block_timestamp() >= *until, "This pet has an open Kibble Odds market; it can't be retired or change hands until it settles");
         }
     }
 
@@ -1979,6 +2041,7 @@ impl Contract {
         if let Some(pet) = self.pets.get(token_id) {
             require!(pet.locked == 0, "Pet is in a duel or job");
         }
+        Self::assert_not_held(token_id);
     }
 }
 

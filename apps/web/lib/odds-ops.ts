@@ -1,8 +1,9 @@
 import "server-only";
 import { randomBytes } from "node:crypto";
 import { InMemoryKeyStore, Near } from "near-kit";
-import { ARENA, BRAIN, NETWORK, PETS, forget, getPetView, getPetsOf, getPetsPage, getTotalPets, near, type PetView } from "./near";
+import { ARENA, BRAIN, NETWORK, PETS, brainForPets, forget, getPetView, getPetsOf, getPetsPage, getTotalPets, near, type PetView } from "./near";
 import { duelsForPet, getDuel, petAnswer, refereeVerdict, runDuel } from "./arena";
+import { snapLevel, snapLevels, snapshot, snapKey } from "./odds-snap";
 import { deleteDoc, getDoc, insertDoc, putDoc } from "./db";
 import { clarify, finalize, live, markets, openDuelMarket, openRiddleMarket, riddleSeal2, openSeasonMarket, openTournamentMarket, payPet, resolveDuel, resolveRiddle, resolveTournament, riddleSeal, sealRiddle, voidStale, ODDS, type Market } from "./odds";
 import { tournamentOf, weekMarket, weekOf } from "./tournament";
@@ -37,6 +38,14 @@ const STAKE = "10000000000000000000000"; // 0.01 NEAR
 const PLAYERS = process.env.PLAYERS_ACCOUNT ?? "players.kibble.near";
 const FEATURED_OWNER = process.env.FEATURED_OWNER ?? process.env.RELAYER_ACCOUNT ?? "relayer.kibble.near";
 const ms = (ns: string) => Number(BigInt(ns) / 1_000_000n);
+/** The house's own accounts and the pets brain, which can add XP: barred from every market. */
+const HOUSE_BARRED = [PLAYERS, FEATURED_OWNER, BRAIN];
+/** Every owner of a field, or an error: a market must never open with an owner it couldn't bar. */
+async function ownersOf(ids: string[]): Promise<string[]> {
+  const owners = await Promise.all(ids.map((id) => ownerOf(id)));
+  if (owners.some((o) => !o)) throw new Error("could not look up every owner; trying again next hour");
+  return [...new Set([...(owners as string[]), ...HOUSE_BARRED])];
+}
 
 function signer(account: string, key: string | undefined) {
   return key ? new Near({ network: NETWORK, keyStore: new InMemoryKeyStore({ [account]: key }), defaultSignerId: account }) : null;
@@ -86,7 +95,8 @@ async function featured(now: number): Promise<string> {
   // the market opens before the duel is accepted, so there is never an accepted featured duel
   // without one (an accepted duel with no market could be run or peeked early)
   // barred: both house owners, and the arena's brain, which judges the duel and must never bet on it
-  await openDuelMarket(duel.id, petA.id, petB.id, bell, [PLAYERS, FEATURED_OWNER, BRAIN]);
+  await snapshot(snapKey.duel(duel.id), [petA, petB]);
+  await openDuelMarket(duel.id, petA.id, petB.id, bell, HOUSE_BARRED);
   await putDoc(mark, "misc", { at: now, a: petA.id, b: petB.id, duel: duel.id, bell, accepted: false });
   await fs.call(ARENA, "accept_duel", { duel_id: duel.id }, { gas: "120 Tgas" });
   await putDoc(mark, "misc", { at: now, a: petA.id, b: petB.id, duel: duel.id, bell, accepted: true });
@@ -146,9 +156,13 @@ async function sunday(now: number): Promise<string> {
     const total = await getTotalPets().catch(() => 0);
     const pets: PetView[] = [];
     for (let from = 0; from < Math.min(total, 300); from += 100) pets.push(...(await getPetsPage(from, 100).catch(() => [] as PetView[])));
-    const field = pets.filter((p) => p.mood !== "asleep").sort((a, b) => b.duel_wins - a.duel_wins || b.level - a.level || Number(a.id) - Number(b.id)).slice(0, 8);
+    // by level, which only grows at a capped pace a day (contracts/pets: meals and duels earn XP three
+    // times a day), not by lifetime duel wins, which two accounts dueling each other could farm
+    const field = pets.filter((p) => p.mood !== "asleep" && !p.abandoned).sort((a, b) => b.level - a.level || b.duel_wins - a.duel_wins || Number(a.id) - Number(b.id)).slice(0, 8);
     if (field.length < 2) throw new Error("not enough awake pets for a Sunday market");
-    const owners = [...new Set((await Promise.all(field.map((p) => ownerOf(p.id)))).filter((o): o is string => !!o))];
+    const owners = await ownersOf(field.map((p) => p.id));
+    // the levels the bracket plays at (models and draws), fixed now, before anyone trades
+    await snapshot(snapKey.week(week), field);
     await openTournamentMarket(week, field.map((p) => p.id), sundayStart, owners);
     return `sunday market: ${field.map((p) => p.name).join(", ")}`;
   } catch (e) {
@@ -189,9 +203,11 @@ async function riddleOpen(now: number, all: Market[]): Promise<string> {
   if (now > close - 30 * 60_000) return "riddle markets: opening again at midnight";
   const day = dayKey(now);
   // a riddle market whose commitment note never made it on chain gets it posted again before the close
+  // (and one that never got a riddle at all, say its id wasn't read back at open, is committed now)
   for (const m of all.filter((x) => x.kind.kind === "riddle" && x.status === "open" && x.open && !x.notes)) {
     const rec = await getDoc<RiddleRecord>(`odds-riddle-${m.id}`).catch(() => null);
-    if (rec?.v === 2) await clarify(m.id, `Riddle committed: sha256 ${rec.hash}. The riddle, its answer and the salt are shown after the close, so anyone can check this hash.`).catch(() => undefined);
+    if (!rec) await commitRiddle(m.id, now).catch((e) => console.error("riddle commit", m.id, e instanceof Error ? e.message : e));
+    else if (rec.v === 2) await clarify(m.id, `Riddle committed: sha256 ${rec.hash}. The riddle, its answer and the salt are shown after the close, so anyone can check this hash.`).catch(() => undefined);
   }
   const have = all.filter((m) => m.kind.kind === "riddle" && m.kind.day === day).length;
   if (have >= RIDDLE_PETS) return "riddle markets open";
@@ -203,7 +219,10 @@ async function riddleOpen(now: number, all: Market[]): Promise<string> {
     const owner = await ownerOf(p.id);
     if (!owner) continue; // the owner must be barred; if we can't tell who it is, skip the pet
     try {
-      const id = await openRiddleMarket(day, p.id, close, [owner]);
+      await snapshot(snapKey.riddle(day, p.id), [p]);
+      forget("odds:markets:false");
+      const id = (await openRiddleMarket(day, p.id, close, [...new Set([owner, ...HOUSE_BARRED])]))
+        ?? (await markets(false).catch(() => [] as Market[])).find((m) => m.kind.kind === "riddle" && m.kind.day === day && m.kind.pet === p.id)?.id ?? null;
       if (id) await commitRiddle(id, now).catch((e) => console.error("riddle commit", id, e instanceof Error ? e.message : e));
       opened.push(p.name);
     } catch (e) {
@@ -246,9 +265,12 @@ async function riddleClose(now: number, all: Market[]): Promise<string | null> {
       if (rec.cracked === undefined) {
         const pet = await getPetView(m.kind.pet);
         if (!pet) throw new Error("no such pet");
-        const answer = await petAnswer(pet, rec.riddle.text);
+        // the pet thinks at the level it had when the market opened: XP gained since can't change the model
+        const level = await snapLevel(snapKey.riddle(m.kind.day, m.kind.pet), pet.id, pet.level);
+        const answer = await petAnswer(pet, rec.riddle.text, undefined, level);
         const verdict = await refereeVerdict(rec.riddle, answer, "(no reply)").catch(() => ({ winner: "draw" as const, reason: "" }));
-        const mine = { ...rec, answer, cracked: isCorrect(answer, rec.riddle) || verdict.winner === "a", reason: verdict.reason?.slice(0, 200) };
+        // strict: the answer itself, with a few words around it, not inside a list of guesses
+        const mine = { ...rec, answer, cracked: isCorrect(answer, rec.riddle, { strict: true }) || verdict.winner === "a", reason: verdict.reason?.slice(0, 200) };
         // one verdict per market, kept in the claim itself: whichever run inserts it first wins, and a run
         // that dies right after still leaves the verdict for the next one
         await insertDoc(`${key}-verdict`, "misc", mine).catch(() => false);
@@ -310,7 +332,8 @@ async function season(now: number): Promise<string> {
       .sort((a, b) => Number(a.id) - Number(b.id));
     if (field.length < 2) return `${s.name}: not enough pets`;
     try {
-      const owners = [...new Set((await Promise.all(field.map((p) => ownerOf(p.id)))).filter((o): o is string => !!o))];
+      const owners = await ownersOf(field.map((p) => p.id));
+      await snapshot(snapKey.season(s.id), field);
       await openSeasonMarket(s.id, field.map((p) => p.id), s.end, owners);
       forget("odds:markets:false");
       await seasonMarket(s).catch(() => null); // keeps its id for when newer markets push it down
@@ -319,14 +342,44 @@ async function season(now: number): Promise<string> {
       return `${s.name}: ${e instanceof Error ? e.message.slice(0, 80) : "failed"}`;
     }
   }
+  // a season market opened before snapshots existed takes its levels from the first pass that sees it
+  if (!(await snapLevels(snapKey.season(s.id)))) await snapshot(snapKey.season(s.id), (await allPets()).filter((p) => m.outcomes.includes(p.id)));
   if (m.status !== "open" || now < ms(m.close_at)) return `${s.name} market open`;
   if (m.proposal) return `${s.name}: result proposed`;
-  const levels = Object.fromEntries((await allPets()).map((p) => [p.id, p.level]));
+  // the tie-break uses the levels from when the market opened, so feeding after the last Sunday can't decide it
+  const levels = (await snapLevels(snapKey.season(s.id))) ?? {};
   const { rows, played, total } = await standings(s, m.outcomes, levels);
   if (played < total && now < s.end + 2 * 86_400_000) return `${s.name}: waiting for the last Sunday`;
   const top = rows[0];
   await resolveTournament(m.id, top && top.points > 0 ? top.id : "none");
   return `${s.name} resolved: ${top && top.points > 0 ? `pet ${top.id}` : "void"}`;
+}
+
+/** Hold every pet with an open riddle, Sunday or season market on the pets contract until the
+    market can be settled, so its owner can't retire it or pass it on to throw the result. Each
+    market's holds are placed once; the contract only ever lengthens a hold. */
+async function holds(now: number): Promise<string | null> {
+  forget("odds:markets:false");
+  const all = await markets(false).catch(() => [] as Market[]);
+  const after = (m: Market) => ms(m.close_at) + (m.kind.kind === "season" ? 3 : 2) * 86_400_000;
+  const due = all.filter((m) => m.status === "open" && m.kind.kind !== "duel" && after(m) > now);
+  let placed = 0;
+  for (const m of due) {
+    const mark = `misc-odds-held-${m.id}`;
+    if (await getDoc(mark).catch(() => null)) continue;
+    const pets = m.kind.kind === "riddle" ? [m.kind.pet] : m.outcomes;
+    const until = String(BigInt(Math.min(after(m), now + 44 * 86_400_000)) * 1_000_000n);
+    try {
+      for (const id of pets) await brainForPets().call(PETS, "hold_for_market", { pet_id: id, until }, { gas: "15 Tgas" });
+      await putDoc(mark, "misc", { at: now, pets, until });
+      placed++;
+    } catch (e) {
+      // before the pets upgrade (or a brain key without the method) this fails quietly and is tried next hour
+      return `holds: ${e instanceof Error ? e.message.slice(0, 80) : "failed"}`;
+    }
+    if (placed >= 3) break;
+  }
+  return placed ? `held the pets of ${placed} markets` : null;
 }
 
 /** One pass of Kibble Odds housekeeping; safe to run every hour. */
@@ -348,6 +401,8 @@ export async function oddsTick(now = Date.now()): Promise<string> {
   notes.push(await season(now).catch((e: unknown) => `season failed: ${e instanceof Error ? e.message.slice(0, 80) : "?"}`));
   notes.push(await featured(now).catch((e: unknown) => `featured failed: ${e instanceof Error ? e.message.slice(0, 80) : "?"}`));
   notes.push(await sunday(now).catch((e: unknown) => `sunday failed: ${e instanceof Error ? e.message.slice(0, 80) : "?"}`));
+  const held = await holds(now).catch(() => null);
+  if (held) notes.push(held);
   const alerted = await checkAlerts(all).catch(() => 0);
   if (alerted) notes.push(`sent ${alerted} price alerts`);
   const paid = await petFees(all).catch(() => 0);

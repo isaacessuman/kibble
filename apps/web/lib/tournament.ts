@@ -5,9 +5,10 @@ import { petAnswer, refereeVerdict } from "./arena";
 import { addEvent } from "./store";
 import { deleteDoc, getDoc, insertDoc, putDoc, releaseLease, takeLease } from "./db";
 import { markets as oddsMarkets, resolveTournament, type Market } from "./odds";
+import { snapKey, snapLevels } from "./odds-snap";
 
-/* The Sunday tournament. The eight pets with the best duel records that are awake step into a
-   bracket of riddles. Each round every pair gets one riddle, both answer in character, and the
+/* The Sunday tournament. The eight highest-level pets that are awake (duel wins break ties) step
+   into a bracket of riddles. Each round every pair gets one riddle, both answer in character, and the
    referee model picks the better answer (a draw goes to the higher level, then the higher seed).
    The champion is paid a prize from the treasury by the contract's capped `award`, and gains
    XP; the finalist gains some too. Nobody stakes anything: the house pays, the pets play. */
@@ -30,6 +31,12 @@ export function weekOf(d = new Date()): string {
   return `${t.getUTCFullYear()}-W${String(week).padStart(2, "0")}`;
 }
 
+/** 10:00 UTC on the Sunday of `d`'s ISO week (Monday to Sunday). */
+export function sundayOf(d: Date): number {
+  const day = d.getUTCDay() || 7;
+  return Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate() + (7 - day), 10);
+}
+
 /** The week's open tournament market on Kibble Odds, if any. */
 export async function weekMarket(week: string): Promise<Market | null> {
   const short = week.replace(/^\d{4}-/, "");
@@ -49,6 +56,13 @@ const runKey = (week: string) => `misc-tournament-run-${week}`;
 export async function tournamentStep(force = false, budgetMs = 30_000): Promise<{ done: boolean; busy?: boolean; played: number; t: Tournament }> {
   const t0 = Date.now();
   const week = weekOf();
+  // never while people can still trade on it: the bracket plays from Sunday 10:00 UTC (the market's
+  // close), and a rerun is refused once a result has been proposed or settled on chain
+  const short = week.replace(/^\d{4}-/, "");
+  const ofWeek = (await oddsMarkets(false)).filter((m) => m.kind.kind === "tournament" && m.kind.week === short);
+  const opensAt = ofWeek.length ? Number(BigInt(ofWeek[0].close_at) / 1_000_000n) : sundayOf(new Date(t0));
+  if (t0 < opensAt) throw new Error("The Sunday tournament plays from Sunday 10:00 UTC, once its market has closed");
+  if (force && ofWeek.some((m) => m.status !== "open" || m.proposal)) throw new Error("This week's result is already on chain; it can't be rerun");
   const lease = `misc-tournament-lease-${week}`;
   // a lease long enough for one slow match on top of the budget; renewed after every match
   const LEASE_MS = budgetMs + 150_000;
@@ -77,7 +91,9 @@ async function playFor(week: string, force: boolean, t0: number, budgetMs: numbe
   let run = force ? null : await getDoc<Run>(runKey(week)).catch(() => null);
   if (!run) {
     const field = await fieldOf(week);
-    const t: Tournament = { week, at: Date.now(), players: field.map((p) => ({ id: p.id, name: p.name, species: p.species, level: p.level, wins: p.duel_wins })), matches: [], champion: null, finalist: null, prize: PRIZE, paid: false };
+    // the levels the market was priced on (lib/odds-snap.ts): they pick each pet's model and settle draws
+    const snap = (await snapLevels(snapKey.week(week)).catch(() => null)) ?? {};
+    const t: Tournament = { week, at: Date.now(), players: field.map((p) => ({ id: p.id, name: p.name, species: p.species, level: snap[p.id] ?? p.level, wins: p.duel_wins })), matches: [], champion: null, finalist: null, prize: PRIZE, paid: false };
     run = { t, alive: field.map((p) => p.id), next: [], i: 0, round: 1, done: false };
     await putDoc(runKey(week), "misc", run);
   }
@@ -99,9 +115,9 @@ async function playFor(week: string, force: boolean, t0: number, budgetMs: numbe
     }
     const [a, b] = await Promise.all([getPetView(aId), getPetView(bId)]);
     const riddle = await pickRiddle(run.round >= 3 ? 3 : run.round === 2 ? 2 : 1);
-    const [answerA, answerB] = a && b ? await Promise.all([petAnswer(a, riddle.text), petAnswer(b, riddle.text)]) : ["", ""];
-    const verdict = a && b ? await refereeVerdict(riddle, answerA, answerB) : { winner: a ? ("a" as const) : ("b" as const), reason: "The other pet has left the town." };
     const la = byId.get(aId)?.level ?? 0, lb = byId.get(bId)?.level ?? 0;
+    const [answerA, answerB] = a && b ? await Promise.all([petAnswer(a, riddle.text, undefined, la || a.level), petAnswer(b, riddle.text, undefined, lb || b.level)]) : ["", ""];
+    const verdict = a && b ? await refereeVerdict(riddle, answerA, answerB) : { winner: a ? ("a" as const) : ("b" as const), reason: "The other pet has left the town." };
     const winner = verdict.winner === "a" ? aId : verdict.winner === "b" ? bId : la !== lb ? (la > lb ? aId : bId) : aId;
     run.t.matches.push({ round: run.round, a: aId, b: bId, riddle: riddle.text, answerA, answerB, winner, reason: verdict.reason.slice(0, 200) });
     run.next.push(winner);
@@ -122,6 +138,9 @@ export async function runTournament(force = false): Promise<Tournament> {
   return step.t;
 }
 
+/** Who plays this week's bracket: the market's field once it has opened, else the ladder as it stands. */
+export const nextField = () => fieldOf(weekOf());
+
 async function fieldOf(week: string): Promise<PetView[]> {
   const total = await getTotalPets().catch(() => 0);
   const pets: PetView[] = [];
@@ -132,8 +151,8 @@ async function fieldOf(week: string): Promise<PetView[]> {
   return oddsMarket
     ? oddsMarket.outcomes.map((id) => byIdAll.get(id)).filter((p): p is PetView => !!p)
     : pets
-        .filter((p) => p.mood !== "asleep")
-        .sort((a, b) => b.duel_wins - a.duel_wins || b.level - a.level || Number(a.id) - Number(b.id))
+        .filter((p) => p.mood !== "asleep" && !p.abandoned)
+        .sort((a, b) => b.level - a.level || b.duel_wins - a.duel_wins || Number(a.id) - Number(b.id))
         .slice(0, SIZE);
 }
 

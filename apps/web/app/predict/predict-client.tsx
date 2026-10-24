@@ -243,7 +243,7 @@ export function PredictClient() {
           <span className="ko-eyebrow">Kibble Odds · Predict · {KIND_LABEL[m.kind.kind]?.[0]} <span className={`ko-chip is-${st.key}`}>{st.label}</span></span>
           <h1 className={s ? "ko-h1pet" : undefined}>{s && <img src={s.art} alt="" width={56} height={56} />}{title(m, pets)}</h1>
           <p>{m.kind.kind === "tournament" ? "Shares in the tournament champion. Prices are the crowd’s odds and move all week. Sell any time; the champion’s shares pay 1 NEAR each."
-            : m.kind.kind === "riddle" ? `At 12:00 UTC a riddle is drawn and sealed on chain, and ${s?.name ?? "the pet"} answers it on its own: no whispers. Yes pays 1 NEAR a share if it cracks it, No if it misses.`
+            : m.kind.kind === "riddle" ? `A riddle is drawn when the market opens and its salted hash posted on chain before anyone trades. After the 12:00 UTC close ${s?.name ?? "the pet"} answers it on its own, at the level it had when the market opened: no whispers. Yes pays 1 NEAR a share if it cracks it, No if it misses.`
             : "Shares in the winner of this riddle duel. Sell any time before the bell; the winner’s shares pay 1 NEAR each. Whispers are off and the riddle is sealed at the bell."}</p>
         </div>
         {modes}

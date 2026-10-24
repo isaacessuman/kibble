@@ -1605,3 +1605,87 @@ fn an_emptied_jar_is_cleared_and_its_earnings_kept() {
     assert_eq!(v.principal.0, 0);
     assert!(v.earned.0 > 0, "the yield is remembered after the jar is gone");
 }
+
+#[test]
+fn meals_earn_xp_three_times_a_day() {
+    let mut c = setup();
+    let id = mint_for(&mut c, alice(), NEAR / 5);
+    let start = c.get_pet(id.clone()).unwrap().xp;
+    let mut xp = start;
+    for _ in 0..6 {
+        testing_env!(ctx(bob(), NEAR / 100, DAY + 1000).build());
+        xp = c.feed(id.clone()).xp;
+    }
+    assert!(xp - start <= 24, "at most three meals a day earn XP, got {}", xp - start);
+    // the food itself is never refused, and the next day earns again
+    testing_env!(ctx(bob(), NEAR / 100, 2 * DAY + 1000).build());
+    assert_eq!(c.feed(id).xp, xp + 8);
+}
+
+#[test]
+fn duels_earn_xp_three_times_a_day() {
+    let mut c = setup();
+    let id = mint_for(&mut c, alice(), NEAR / 5);
+    let start = c.get_pet(id.clone()).unwrap().xp;
+    for _ in 0..5 {
+        testing_env!(ctx(arena(), 0, DAY + 1000).build());
+        c.record(id.clone(), "duel_loss".into(), None);
+    }
+    let v = c.get_pet(id).unwrap();
+    assert_eq!(v.duel_losses, 5, "every duel still counts on the record");
+    assert_eq!(v.xp, start + 30, "only three duels a day earn XP");
+}
+
+fn held(c: &mut Contract) -> TokenId {
+    let id = mint_for(c, alice(), NEAR / 5);
+    testing_env!(ctx(brain(), 0, DAY).build());
+    c.hold_for_market(id.clone(), U64(DAY + DAY / 2));
+    id
+}
+
+#[test]
+fn a_market_hold_only_grows_and_then_ends() {
+    let mut c = setup();
+    let id = held(&mut c);
+    c.hold_for_market(id.clone(), U64(DAY + DAY / 4));
+    assert_eq!(c.market_hold_of(id.clone()), Some(U64(DAY + DAY / 2)));
+    testing_env!(ctx(alice(), 1, 2 * DAY).build());
+    assert_eq!(c.market_hold_of(id.clone()), None);
+    let _ = c.retire(id);
+}
+
+#[test]
+#[should_panic(expected = "open Kibble Odds market")]
+fn a_held_pet_cannot_be_retired() {
+    let mut c = setup();
+    let id = held(&mut c);
+    testing_env!(ctx(alice(), 1, DAY + 10).build());
+    let _ = c.retire(id);
+}
+
+#[test]
+#[should_panic(expected = "open Kibble Odds market")]
+fn a_held_pet_cannot_change_hands() {
+    let mut c = setup();
+    let id = held(&mut c);
+    testing_env!(ctx(alice(), 1, DAY + 10).build());
+    c.nft_transfer(bob(), id, None, None);
+}
+
+#[test]
+#[should_panic(expected = "Only the admin or the brain")]
+fn only_the_brain_holds_pets() {
+    let mut c = setup();
+    let id = mint_for(&mut c, alice(), NEAR / 5);
+    testing_env!(ctx(alice(), 0, DAY).build());
+    c.hold_for_market(id, U64(2 * DAY));
+}
+
+#[test]
+#[should_panic(expected = "A hold lasts at most 45 days")]
+fn a_market_hold_is_bounded() {
+    let mut c = setup();
+    let id = mint_for(&mut c, alice(), NEAR / 5);
+    testing_env!(ctx(brain(), 0, DAY).build());
+    c.hold_for_market(id, U64(DAY + 46 * DAY));
+}
