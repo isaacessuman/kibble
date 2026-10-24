@@ -1,4 +1,4 @@
-# Pets v11: pocket epochs and the savings jar (not deployed yet)
+# Pets v11: pocket epochs and the savings jar (deployed 24 Oct 2026)
 
 The last open item of the 23 Oct audit (`docs/AUDIT-2026-10-22.md`, "Fourth pass"): a Chain Signatures signature an owner asked for through `pocket_sign` before a sale, a link or a shelter adoption could still be broadcast on Base after the pet changed hands. The chain side needs the admin key, which lives only in Isaac's keychain, so the deploy command is his, run with the app's auto mode off. v11 changes storage, so the deploy carries an init call, `migrate_v11`, which runs once.
 
@@ -113,4 +113,10 @@ Expect `"pool":"astro-stakers.poolv1.near"`, zeros and `"cycle":null`. The jar t
 
 ## Status
 
-Not deployed. Built and tested on main (pocket epochs from `claude/wizardly-cannon-988650`, savings jar added 24 Oct). When it is deployed, record the transaction and the code hash here, as in `DEPLOY-V10.md`, and move the audit item to fixed.
+Deployed 24 Oct 2026 (UTC) by Isaac's keychain key, with `migrate_v11`, in transaction `7T977ck754BodTXjjQB3Tfz8GLb5N5x84duXrtuciPuh` (4.3 Tgas burned). The code hash on `pets.kibble.near` equals the base58 sha256 of the committed build:
+
+```
+GmtPSXszyt7qTNTQGyxsD6D42d3gFHsk4VzLrpGGvUA
+```
+
+Checked right after: `pocket_of` answers `{"path":"pet-1","epoch":0,"next_nonce":0,"inherited_below":0}`; `pocket_hash` of the sample transaction is viem's `0xb0f4…2fa9`; `savings_book` shows `astro-stakers.poolv1.near` with zeros and no cycle; `get_pet`, `nft_total_supply` (12), `owed` (3.1779 NEAR) and `treasury_balance` (0.7196 NEAR) read as before the deploy. The live site switched by itself: pocket spends use the v11 call, the savings jar shows on every pet page, and the hourly check reports "empty" until the first save. Storage is now 579,629 bytes; the account holds 8.949 NEAR, which covers storage and every pet's own money with about 0.7 NEAR to spare (the treasury ledger, 0.72 NEAR, is a little ahead of that, so treasury withdrawals stay bounded by `free_balance` as designed). The audit item "pocket epoch on ownership change" is fixed.
