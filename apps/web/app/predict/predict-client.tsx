@@ -4,7 +4,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useWallet } from "@/lib/wallet";
 import { yocto } from "@/lib/odds-math";
-import { NotLive, Positions, Ticket, left, ms, nearFmt, outArt, outColor, outName, pct, price, sellPrice, subject, title, useHistory, useMarket, useOdds, usePositions, type Market, type PetMeta, type SideRequest } from "../odds/shared";
+import { Activity, NotLive, Positions, RevealCard, Rules, Ticket, Timeline, stage, left, ms, nearFmt, outArt, outColor, outName, pct, price, sellPrice, subject, title, useHistory, useMarket, useOdds, usePositions, type Market, type PetMeta, type SideRequest } from "../odds/shared";
 import "../odds/odds.css";
 
 /* Predict (the split Isaac chose on 24 Oct): today's quick questions. The home is a grid of every
@@ -27,7 +27,7 @@ function summary(m: Market, pets: Record<string, PetMeta>) {
 }
 
 function Chart({ m, pets, hist }: { m: Market; pets: Record<string, PetMeta>; hist: Array<{ at: number; p: number[] }> }) {
-  const [range, setRange] = useState<"1H" | "6H" | "1D" | "All">("All");
+  const [range, setRange] = useState<"1H" | "6H" | "1D" | "1W" | "All">("All");
   // the chart draws at its real width, so its text stays the same size on a phone as on a desktop
   const box = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState(820);
@@ -38,7 +38,7 @@ function Chart({ m, pets, hist }: { m: Market; pets: Record<string, PetMeta>; hi
     ro.observe(el);
     return () => ro.disconnect();
   }, []);
-  const span = { "1H": 3.6e6, "6H": 2.16e7, "1D": 8.64e7, All: Infinity }[range];
+  const span = { "1H": 3.6e6, "6H": 2.16e7, "1D": 8.64e7, "1W": 6.048e8, All: Infinity }[range];
   const pts = hist.filter((h) => Date.now() - h.at <= span);
   const data = pts.length >= 2 ? pts : hist.slice(-2);
   const W = width, H = width < 520 ? 230 : 300, padR = width < 520 ? 86 : 120, x0 = data[0]?.at ?? Date.now(), x1 = Math.max(data[data.length - 1]?.at ?? x0 + 1, x0 + 1);
@@ -62,7 +62,7 @@ function Chart({ m, pets, hist }: { m: Market; pets: Record<string, PetMeta>; hi
         {shown.map((i) => <circle key={i} cx={X(x1)} cy={Y(data[data.length - 1]?.p[i] ?? 0)} r={4.5} fill={outColor(m, i)} />)}
         {labels.map((l) => <g key={l.i}><text x={X(x1) + 12} y={l.y - 2} className="ko-endname" fill={outColor(m, l.i)}>{outName(m, l.i, pets)}</text><text x={X(x1) + 12} y={l.y + 14} className="ko-endpct" fill={outColor(m, l.i)}>{Math.round(l.v * 100)}%</text></g>)}
       </svg>
-      <div className="ko-chart__foot"><span>{nearFmt(yocto(m.volume))} NEAR traded · {m.trades} trades · {m.status === "resolved" ? `${m.kind.kind === "riddle" ? (m.winner === 0 ? "cracked" : "missed") : `won by ${outName(m, m.winner ?? 0, pets)}`}` : closes(m)}</span><span className="ko-tabs">{(["1H", "6H", "1D", "All"] as const).map((r) => <button key={r} type="button" aria-pressed={range === r} className={range === r ? "is-on" : ""} onClick={() => setRange(r)}>{r}</button>)}</span></div>
+      <div className="ko-chart__foot"><span>{nearFmt(yocto(m.volume))} NEAR traded · {m.trades} trades · {m.status === "resolved" ? `${m.kind.kind === "riddle" ? (m.winner === 0 ? "cracked" : "missed") : `won by ${outName(m, m.winner ?? 0, pets)}`}` : closes(m)}</span><span className="ko-tabs">{(["1H", "6H", "1D", "1W", "All"] as const).map((r) => <button key={r} type="button" aria-pressed={range === r} className={range === r ? "is-on" : ""} onClick={() => setRange(r)}>{r}</button>)}</span></div>
     </div>
   );
 }
@@ -116,7 +116,7 @@ function Home({ list, resolved, pets, onOpen }: { list: Market[]; resolved: Mark
 /** The record of a riddle pet's past riddle markets, newest last. */
 function riddleRecord(all: Market[], petId: string) {
   return all.filter((m) => m.kind.kind === "riddle" && m.kind.pet === petId && m.status === "resolved").sort((a, b) => Number(a.id) - Number(b.id)).slice(-6)
-    .map((m) => ({ day: m.kind.kind === "riddle" ? m.kind.day : "", cracked: m.winner === 0 }));
+    .map((m) => ({ id: m.id, day: m.kind.kind === "riddle" ? m.kind.day : "", cracked: m.winner === 0 }));
 }
 
 export function PredictClient() {
@@ -168,13 +168,14 @@ export function PredictClient() {
   const first = hist[0]?.p ?? [];
   const s = subject(m, pets);
   const rec = m.kind.kind === "riddle" ? riddleRecord(data.markets, m.kind.pet) : [];
-  const transcript = md?.riddle;
+  const reveal = md?.reveal;
+  const st = stage(m);
   return (
     <div className="ko-wrap">
       <div className="ko-head">
         <div>
           <button type="button" className="ko-back" onClick={() => open(null)}>‹ All questions</button>
-          <span className="ko-eyebrow">Kibble Odds · Predict · {KIND_LABEL[m.kind.kind]?.[0]}</span>
+          <span className="ko-eyebrow">Kibble Odds · Predict · {KIND_LABEL[m.kind.kind]?.[0]} <span className={`ko-chip is-${st.key}`}>{st.label}</span></span>
           <h1 className={s ? "ko-h1pet" : undefined}>{s && <img src={s.art} alt="" width={56} height={56} />}{title(m, pets)}</h1>
           <p>{m.kind.kind === "tournament" ? "Shares in the tournament champion. Prices are the crowd’s odds and move all week. Sell any time; the champion’s shares pay 1 NEAR each."
             : m.kind.kind === "riddle" ? `At 12:00 UTC a riddle is drawn and sealed on chain, and ${s?.name ?? "the pet"} answers it on its own: no whispers. Yes pays 1 NEAR a share if it cracks it, No if it misses.`
@@ -199,14 +200,11 @@ export function PredictClient() {
               );
             })}
           </div>
-          {transcript && (
-            <div className="ko-card ko-rules"><span className="ko-lbl">The riddle</span><span><b>“{transcript.text}”</b></span><span>{s?.name ?? "The pet"} answered: “{transcript.petAnswer}” The answer was <b>{transcript.answer}</b>, so it {transcript.cracked ? "cracked it" : "missed"}.</span><span className="ko-small">Sealed hash {transcript.hash.slice(0, 16)}…: sha256 of “riddle:id:text”, on chain before the pet answered.</span></div>
-          )}
-          <div className="ko-card ko-rules"><span className="ko-lbl">How it resolves</span><span>{m.kind.kind === "duel" ? "From the arena contract’s own record of this duel, read by the odds contract. The riddle is sealed at the bell; a draw, a different riddle, or no result within a day refunds everyone in full. The owners of the pets in a duel can’t trade it."
-            : m.kind.kind === "riddle" ? `The riddle’s hash goes on chain before ${s?.name ?? "the pet"} sees it; the referee marks the answer. If it isn’t settled within a day, everyone is refunded in full. ${s?.name ?? "The pet"}’s owner can’t trade this question, and the pet gets the 1% pet fee.`
-            : "From the Sunday tournament’s champion. A champion outside this field, or no result within a week, refunds everyone in full."}</span>
-            {rec.length > 0 && <span className="ko-rec">{rec.map((r) => <span key={r.day} className={r.cracked ? "is-ok" : "is-miss"}>{r.day.slice(5)} · {r.cracked ? "cracked" : "missed"}</span>)}</span>}
-          </div>
+          <div className="ko-card"><Timeline m={m} /></div>
+          {reveal && <RevealCard r={reveal} sealed={m.sealed} />}
+          <Rules m={m} pets={pets} />
+          {rec.length > 0 && <div className="ko-card ko-rules"><span className="ko-lbl">{s?.name ?? "This pet"}’s riddles of the day</span><span className="ko-rec">{rec.map((r) => <button key={r.id} type="button" className={r.cracked ? "is-ok" : "is-miss"} onClick={() => open(r.id)}>{r.day.slice(5)} · {r.cracked ? "cracked" : "missed"}</button>)}</span></div>}
+          <Activity m={m} trades={md?.trades ?? []} pets={pets} />
         </div>
         <div className="ko-col">
           <Ticket key={`${m.id}-${pick}`} m={m} i={pick} pet={m.kind.kind === "riddle" ? s : pets[m.outcomes[pick]]} pets={pets} holding={pos ? yocto(pos.shares[pick] ?? "0") : 0} fresh={!pos} onDone={done} accent={m.kind.kind === "riddle" ? outColor(m, pick) : undefined} request={req} />

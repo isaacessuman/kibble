@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { useWallet, describeTxError } from "@/lib/wallet";
 import { candles, prices, proceedsFor, sharesFor, toYocto, yocto } from "@/lib/odds-math";
-import { NotLive, ODDS, FEE, Positions, SEASON_NAMES, Ticket, useDecimal, left, ms, nearFmt, title, useHistory, useMarket, useOdds, usePositions, type Market, type PetMeta } from "../odds/shared";
+import { NotLive, ODDS, FEE, Positions, Rules, SEASON_NAMES, Ticket, Timeline, useDecimal, left, ms, nearFmt, title, useHistory, useMarket, useOdds, usePositions, type Market, type PetMeta } from "../odds/shared";
 import "../odds/odds.css";
 
 /* Trade (Binance daylight, Trade B), after the split Isaac chose on 24 Oct: season shares only.
@@ -230,7 +230,7 @@ export function TradeClient() {
       <div className="kt-wrap">
         <Standings m={m} pets={pets} info={info} hist={hist} onOpen={(i) => go(i)} />
         {holdings}
-        <p className="kt-foot">Real NEAR, no limits; you can lose what you put in. 18+, and only where this is legal for you.</p>
+        <p className="kt-foot">Real NEAR, no limits; you can lose what you put in. 18+, and only where this is legal for you. <Link href="/odds/rules">How Kibble Odds works</Link></p>
       </div>
     );
   }
@@ -282,7 +282,8 @@ export function TradeClient() {
         </div>
       </div>
       {holdings}
-      <p className="kt-foot">Real NEAR, no limits; you can lose what you put in. 18+, and only where this is legal for you.</p>
+      <div className="kt-rules"><div className="ko-card"><Timeline m={m} /></div><Rules m={m} pets={pets} /></div>
+      <p className="kt-foot">Real NEAR, no limits; you can lose what you put in. 18+, and only where this is legal for you. <Link href="/odds/rules">How Kibble Odds works</Link></p>
     </div>
   );
 }

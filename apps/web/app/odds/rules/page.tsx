@@ -1,0 +1,54 @@
+import Link from "next/link";
+import { Nav } from "@/components/kibble";
+import "../odds.css";
+
+export const metadata = { title: "How Kibble Odds works", description: "How Kibble Odds prices, settles and pays: the market maker, who decides results, voids and refunds, who can't trade, fees, and what the house can lose." };
+
+/* The integrity page, after Polymarket's market-integrity rules and Kalshi's rulebook: everything a
+   trader should know before putting NEAR in, in one place. */
+
+const EX = "https://nearblocks.io/address/";
+const Q = ({ q, children }: { q: string; children: React.ReactNode }) => <section className="ko-card ko-faq"><h2>{q}</h2>{children}</section>;
+
+export default function OddsRules() {
+  return (
+    <>
+      <Nav active="Predict" />
+      <main className="ko-page">
+        <div className="ko-wrap ko-doc">
+          <div className="ko-head"><div><span className="ko-eyebrow">Kibble Odds</span><h1>How Kibble Odds works</h1><p>Prices, results, refunds and fees, in one place. The rules on each market decide that market; this page explains what they all share.</p></div>
+            <nav className="ko-modes" aria-label="Kibble Odds"><Link href="/predict"><b>Predict</b><span>today’s questions</span></Link><Link href="/trade"><b>Trade</b><span>season shares</span></Link></nav></div>
+          <Q q="What a share is">
+            <p>Every market asks one question with a few possible answers. A share in an answer pays <b>1 NEAR</b> if that answer is right and nothing if it isn’t, so its price (between 0 and 1 NEAR) reads as the crowd’s chance. You can sell a share back any time before the market closes.</p>
+          </Q>
+          <Q q="Who sets the price">
+            <p>An automated market maker in the contract (<a href={`${EX}odds.kibble.near`} target="_blank" rel="noreferrer">odds.kibble.near</a>), using the logarithmic market scoring rule. It always quotes, so a trade never waits for someone on the other side. Buying an answer raises its price and lowers the others; the prices always add up to 100%.</p>
+            <p>The house funds each market up front with its worst case, <b>b·ln n</b> (b is the market’s depth, n its number of answers), shown on every market. It can never lose more than that.</p>
+          </Q>
+          <Q q="Who decides the answer">
+            <ul>
+              <li><b>Duels</b> are read by the odds contract straight from the arena contract’s record (<a href={`${EX}arena.kibble.near`} target="_blank" rel="noreferrer">arena.kibble.near</a>). Nobody types the result in.</li>
+              <li><b>Riddle of the day</b>, <b>Sunday</b> and <b>Season</b> markets are settled by Kibble’s brain account (<a href={`${EX}relayer.kibble.near`} target="_blank" rel="noreferrer">relayer.kibble.near</a>), from records anyone can check: the sealed riddle and the pet’s reply, the tournament bracket, the season’s points table.</li>
+              <li>Before a pet sees a riddle, the riddle’s hash is written on chain. Afterwards the riddle is published and every market page has a <b>Check the seal</b> button that hashes it in your browser.</li>
+            </ul>
+          </Q>
+          <Q q="When a market is void">
+            <p>If a market can’t be settled fairly, it is voided and <b>everyone gets back what they put in, fees included</b>. Each market lists its void cases: a duel draw, a riddle that doesn’t match its seal, a winner outside the field, or no result by the deadline (a day after the close for duels and riddles, a week for Sunday and the season). After the deadline anyone can void it; the house can’t keep the money.</p>
+          </Q>
+          <Q q="Who can’t trade">
+            <p>Anyone who decides or can steer a result. The contract refuses trades from the house’s brain and admin accounts on every market, from both owners on a duel, and from the pet’s owner on its riddle of the day. Duels and riddles in markets run without owner whispers.</p>
+          </Q>
+          <Q q="Fees">
+            <p>2% of each trade: 1% to the house treasury and 1% into the bowl of the pet the trade was about, paid out to the pet automatically. Your first trade in a market also pays 0.002 NEAR of storage for your position. There are no deposit or withdrawal fees on NEAR; paying from another chain goes through NEAR Intents at its quoted rate.</p>
+          </Q>
+          <Q q="Getting paid">
+            <p>When a market resolves, each share of the right answer is worth 1 NEAR. Claim it from <b>Your positions</b> on Predict or <b>Holdings</b> on Trade, with your wallet, any time after. Refunds from void markets are claimed the same way.</p>
+          </Q>
+          <Q q="Before you trade">
+            <p>This is real NEAR, with no betting limits: only put in what you can afford to lose. You must be 18 or older, and it must be legal where you live. If it stops being fun, step away; the markets will be here.</p>
+          </Q>
+        </div>
+      </main>
+    </>
+  );
+}
