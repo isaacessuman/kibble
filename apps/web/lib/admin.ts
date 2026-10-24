@@ -1,6 +1,6 @@
 import "server-only";
 import { ARENA, PETS, near, type PetView } from "./near";
-import { listDocs } from "./db";
+import { getDoc, listDocs } from "./db";
 import { loadMemory, type PetEvent } from "./store";
 import type { DuelTranscript, JobText } from "./arena";
 
@@ -10,7 +10,7 @@ import type { DuelTranscript, JobText } from "./arena";
 export type PetsConfig = { admin: string; brain: string; arena: string; wrap_token: string; mint_fee: string; min_food: string; feed_fee_bps: number; base_uri: string; testnet_tools: boolean };
 export type ArenaConfig = { admin: string; pets: string; brain: string; referee_fee_bps: number; job_fee_bps: number; sale_fee_bps: number };
 
-export const ACCOUNTS = ["kibble.near", "pets.kibble.near", "arena.kibble.near", "brain.kibble.near", "players.kibble.near", "guests.kibble.near", "relayer.kibble.near"];
+export const ACCOUNTS = ["kibble.near", "pets.kibble.near", "arena.kibble.near", "odds.kibble.near", "brain.kibble.near", "players.kibble.near", "guests.kibble.near", "relayer.kibble.near"];
 const POLYGON_USDC = "nep245:v2_1.omni.hot.tg:137_qiStmoQJDQPTebaPjgx5VBxZv6L";
 
 /** Account balances in yoctoNEAR (near-kit's getBalance returns a decimal NEAR string). */
@@ -29,13 +29,12 @@ export async function balances(): Promise<Record<string, string>> {
 /** How much each contract can still afford to store: balance minus the storage stake minus what it owes others. */
 export type Headroom = { free: string; storageNear: string; owed: string; /** pets only: what withdraw_treasury may pay right now */ withdrawable?: string };
 export async function headroom(): Promise<Record<string, Headroom>> {
-  const rpc = process.env.NEAR_RPC_URL ?? "https://rpc.mainnet.fastnear.com";
   const out: Record<string, Headroom> = {};
   await Promise.all(
     [PETS, ARENA].map(async (account) => {
       try {
-        const r = await fetch(rpc, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "query", params: { request_type: "view_account", finality: "final", account_id: account } }), signal: AbortSignal.timeout(8_000) });
-        const a = ((await r.json()) as { result: { amount: string; storage_usage: number } }).result;
+        const a = await rpcQuery<{ amount: string; storage_usage: number }>({ request_type: "view_account", account_id: account });
+        if (!a) return;
         const owed = BigInt((await near().view(account, "owed", {})) as string);
         const storage = BigInt(a.storage_usage) * 10_000_000_000_000_000_000n; // 1e-5 NEAR per byte
         const free = BigInt(a.amount) - storage - owed;
@@ -80,4 +79,96 @@ export async function activity(pets: PetView[], limit = 20): Promise<Activity[]>
   duels.forEach((d) => items.push({ at: d.data.settledAt, kind: "duel", text: `Duel #${d.data.duelId}: ${d.data.pets.a.name} vs ${d.data.pets.b.name}, ${d.data.referee.winner === "draw" ? "draw" : (d.data.referee.winner === "a" ? d.data.pets.a.name : d.data.pets.b.name) + " won"}`, href: `/duel/${d.data.duelId}` }));
   jobs.forEach((j) => items.push({ at: 0, kind: "job", text: `Job #${j.data.jobId}: ${j.data.kind} delivered by ${j.data.pet ?? "a pet"}`, href: "/jobs" }));
   return items.sort((a, b) => b.at - a.at).slice(0, limit);
+}
+
+// ------------------------------------------------------------------ the control room (24 Oct)
+
+const RPC = () => process.env.NEAR_RPC_URL ?? "https://rpc.mainnet.fastnear.com";
+/** One RPC query, tried up to three times: the control room makes a burst of reads and a public RPC
+    may rate-limit one of them; a missing number is worse than a slower page. */
+async function rpc<T>(params: Record<string, unknown>): Promise<T | null> {
+  for (let i = 0; i < 3; i++) {
+    try {
+      const r = await fetch(RPC(), { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "query", params: { finality: "final", ...params } }), signal: AbortSignal.timeout(8_000) });
+      const j = (await r.json()) as { result?: T };
+      if (j.result) return j.result;
+    } catch {
+      /* try again */
+    }
+    await new Promise((res) => setTimeout(res, 400 * (i + 1)));
+  }
+  return null;
+}
+
+const rpcQuery = <T,>(params: Record<string, unknown>) => rpc<T>(params);
+
+export type ContractState = { account: string; balance: string; storage: string; codeHash: string };
+/** Balance, storage stake and code fingerprint of each contract. */
+export async function contracts(): Promise<Record<string, ContractState>> {
+  const out: Record<string, ContractState> = {};
+  await Promise.all(["pets.kibble.near", "arena.kibble.near", "odds.kibble.near"].map(async (account) => {
+    const a = await rpc<{ amount: string; storage_usage: number; code_hash: string }>({ request_type: "view_account", account_id: account });
+    if (a) out[account] = { account, balance: a.amount, storage: (BigInt(a.storage_usage) * 10_000_000_000_000_000_000n).toString(), codeHash: a.code_hash };
+  }));
+  return out;
+}
+
+export type KeySummary = { full: number; calls: Array<{ receiver: string; methods: string[] }> };
+/** Which keys each account holds: full access, or function calls on which contract and methods. */
+export async function keys(): Promise<Record<string, KeySummary>> {
+  const out: Record<string, KeySummary> = {};
+  await Promise.all(ACCOUNTS.map(async (account) => {
+    const r = await rpc<{ keys: Array<{ access_key: { permission: "FullAccess" | { FunctionCall: { receiver_id: string; method_names: string[] } } } }> }>({ request_type: "view_access_key_list", account_id: account });
+    if (!r) return;
+    const k: KeySummary = { full: 0, calls: [] };
+    for (const key of r.keys) {
+      const p = key.access_key.permission;
+      if (p === "FullAccess") k.full++;
+      else k.calls.push({ receiver: p.FunctionCall.receiver_id, methods: p.FunctionCall.method_names });
+    }
+    out[account] = k;
+  }));
+  return out;
+}
+
+export type ArenaState = { owed: string; openDuels: number; staleDuels: Array<{ id: number; age: number }>; jobs: { open: number; assigned: number; delivered: number }; listings: number };
+export async function arenaState(): Promise<ArenaState | null> {
+  try {
+    const [owed, open, jo, ja, jd, li] = await Promise.all([
+      near().view(ARENA, "owed", {}) as Promise<string>,
+      near().view(ARENA, "open_duels", { limit: 100 }) as Promise<Array<{ id: number; created_at: number; status: string }>>,
+      near().view(ARENA, "jobs_by_status", { status: "open", limit: 100 }) as Promise<unknown[]>,
+      near().view(ARENA, "jobs_by_status", { status: "assigned", limit: 100 }) as Promise<unknown[]>,
+      near().view(ARENA, "jobs_by_status", { status: "delivered", limit: 100 }) as Promise<unknown[]>,
+      near().view(ARENA, "listings", { limit: 100 }) as Promise<unknown[]>,
+    ]);
+    const now = Date.now();
+    const stale = open.filter((d) => d.status === "open" && now - d.created_at / 1e6 >= 2 * 86_400_000).map((d) => ({ id: d.id, age: now - d.created_at / 1e6 }));
+    return { owed, openDuels: open.length, staleDuels: stale, jobs: { open: jo.length, assigned: ja.length, delivered: jd.length }, listings: li.length };
+  } catch {
+    return null;
+  }
+}
+
+export type SavingsBook = { pool: string; principal_total: string; queued: string; earned_total: string; cycle: { amount: string; ready_epoch: number; unstaked: boolean } | null; busy: boolean; last_count_at: number };
+export const savingsBook = () => (near().view(PETS, "savings_book", {}) as Promise<SavingsBook>).catch(() => null);
+
+export type OddsState = { book: { pool: string; reserved: string; treasury: string; pet_fees_pending: string; markets: string } | null; headroom: string | null };
+export async function oddsState(): Promise<OddsState> {
+  const ODDS = process.env.ODDS_CONTRACT ?? "odds.kibble.near";
+  const [book, headroom] = await Promise.all([
+    (near().view(ODDS, "book", {}) as Promise<OddsState["book"]>).catch(() => null),
+    (near().view(ODDS, "headroom", {}) as Promise<string>).catch(() => null),
+  ]);
+  return { book, headroom };
+}
+
+export type ClockRun = { at: number; step: string; ok: boolean; ms: number; note?: string };
+/** The town clock's last runs: each hourly step as the step route recorded it, the daily round's report. */
+export async function clock() {
+  const steps = ["savings", "pets", "pings", "odds", "expire"];
+  const hourly = await Promise.all(steps.map((s) => getDoc<ClockRun>(`misc-clock-${s}`).catch(() => null)));
+  const day = await getDoc<{ at: number; actions: unknown[] }>("misc-day-last").catch(() => null);
+  const last = await getDoc<{ week: string; champion: string | null; paid: boolean; at: number }>("misc-tournament-last").catch(() => null);
+  return { hourly: hourly.filter((x): x is ClockRun => !!x), day: day ? { at: day.at, actions: day.actions.length } : null, tournament: last };
 }

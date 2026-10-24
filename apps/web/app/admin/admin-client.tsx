@@ -2,41 +2,61 @@
 
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
-import { Badge, Button, Strip, PageHero } from "@/components/kibble";
+import { Badge, Button, Strip } from "@/components/kibble";
 import { money, type Pet } from "@/lib/pets";
 import { ARENA, PETS } from "@/lib/guest-sign";
 import { nearToYocto, useWallet, describeTxError } from "@/lib/wallet";
-import type { Activity, ArenaConfig, PetsConfig } from "@/lib/admin";
+import { ADMIN_RECIPIENT, adminMessage } from "@/lib/admin-message";
+import type { Activity, ArenaConfig, ArenaState, ClockRun, ContractState, KeySummary, OddsState, PetsConfig, SavingsBook } from "@/lib/admin";
+import type { Market } from "@/lib/odds";
 
+/* The owner's room as a control room (option A, chosen 24 Oct): a sidebar of sections, what needs
+   doing first, four totals, then one card per contract with its actions, the markets to settle, the
+   savings jar, the town clock, every account with its keys, the settings (reviewed before signing),
+   the pets and the latest activity. Every button is one transaction kibble.near signs; nothing here
+   can move a pet's own balance. */
+
+const ODDS = "odds.kibble.near";
 type Props = {
   balances: Record<string, string>;
   cfg: { pets: PetsConfig; arena: ArenaConfig; treasury: string; fees: string; intents: { wnear: string; polygonUsdc: string } };
+  headroom: Record<string, { free: string; storageNear: string; owed: string; withdrawable?: string }>;
+  contracts: Record<string, ContractState>;
+  keys: Record<string, KeySummary>;
+  arena: ArenaState | null;
+  savings: SavingsBook | null;
+  odds: OddsState;
+  clock: { hourly: ClockRun[]; day: { at: number; actions: number } | null; tournament: { week: string; champion: string | null; paid: boolean; at: number } | null };
+  markets: Market[];
+  telegramChats: number;
   pets: Pet[];
   views: Array<{ id: string; thoughts: number; last_active_at: number; daily_spent: string }>;
   activity: Activity[];
   sponsoredCap: number;
-  headroom: Record<string, { free: string; storageNear: string; owed: string; withdrawable?: string }>;
   readAt: number;
 };
 
-const toNear = (y: string) => Number(BigInt(y) / 1_000_000_000_000_000_000n) / 1_000_000;
-const fmt = (y: string, d = 3) => toNear(y).toFixed(d);
-const ago = (ns: number) => { const m = Math.round((Date.now() - ns / 1e6) / 60_000); return m < 2 ? "just now" : m < 90 ? `${m} m` : m < 36 * 60 ? `${Math.round(m / 60)} h` : `${Math.round(m / 1440)} d`; };
+const Y = 1_000_000_000_000_000_000n;
+const toNear = (y: string | bigint | null | undefined) => Number(BigInt(y ?? 0) / Y) / 1_000_000;
+const fmt = (y: string | bigint | null | undefined, d = 3) => toNear(y).toFixed(d);
+const agoMs = (ms: number) => { const m = Math.round((Date.now() - ms) / 60_000); return m < 2 ? "just now" : m < 90 ? `${m} min ago` : m < 36 * 60 ? `${Math.round(m / 60)} h ago` : `${Math.round(m / 1440)} d ago`; };
+const short = (h: string) => (h.length > 12 ? `${h.slice(0, 6)}…${h.slice(-4)}` : h);
 type Msg = { tone: "warn" | "money" | "chain"; text: string };
 
-/* What the balances buy, measured on chain: a thought costs the brain about 0.00025 NEAR of gas
-   (charge_inference, 25 recent calls, 22 Oct); a guest adoption costs the sponsor 0.4 NEAR (0.1 to
-   fund the account, 0.3 for the mint and first bowl); a relayed call costs about 0.001 NEAR.
-   Each account keeps a 0.1 NEAR reserve for storage. */
-const GAS_PER_THOUGHT = 0.00025;
-const PER_ADOPTION = 0.4;
-const PER_RELAY = 0.001;
+const ROLES: Record<string, string> = {
+  "kibble.near": "you: admin of all three contracts, where withdrawals land",
+  "pets.kibble.near": "pet NFTs, bowls, savings jar, Base pocket",
+  "arena.kibble.near": "duels, jobs and market escrow",
+  "odds.kibble.near": "Predict and Trade markets",
+  "brain.kibble.near": "the referee: charges thoughts, settles duels, delivers jobs",
+  "relayer.kibble.near": "pays guests' gas, the odds brain, savings ticks",
+  "players.kibble.near": "owns the house pets",
+  "guests.kibble.near": "makes guest accounts and pays their first bowl",
+};
+const SECTIONS = [["overview", "Overview"], ["contracts", "Contracts"], ["markets", "Markets"], ["savings", "Savings jar"], ["clock", "Town clock"], ["accounts", "Accounts and keys"], ["settings", "Settings"], ["pets", "Pets"], ["activity", "Activity"]] as const;
 
-export function AdminClient({ balances, cfg, pets, views, activity, sponsoredCap, headroom, readAt }: Props) {
-  const room = headroom[PETS];
-  // without a fresh headroom read, offer nothing rather than an amount the contract will refuse
-  const withdrawable = room?.withdrawable !== undefined ? BigInt(room.withdrawable) : 0n;
-  const treasury = BigInt(cfg.treasury);
+export function AdminClient(p: Props) {
+  const { balances, cfg, headroom, contracts, keys, arena, savings, odds, clock, markets, pets, views, activity, readAt } = p;
   const router = useRouter();
   const wallet = useWallet();
   const [preview, setPreview] = useState(false);
@@ -44,16 +64,15 @@ export function AdminClient({ balances, cfg, pets, views, activity, sponsoredCap
   const isAdmin = (!!wallet.account && wallet.account === cfg.pets.admin) || preview;
   const [msg, setMsg] = useState<Msg | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
-  const [pc, setPc] = useState({ mint_fee: fmt(cfg.pets.mint_fee, 2), min_food: fmt(cfg.pets.min_food, 2), feed_fee_bps: String(cfg.pets.feed_fee_bps), base_uri: cfg.pets.base_uri, testnet_tools: cfg.pets.testnet_tools });
-  const [ac, setAc] = useState({ referee_fee_bps: String(cfg.arena.referee_fee_bps), job_fee_bps: String(cfg.arena.job_fee_bps), sale_fee_bps: String(cfg.arena.sale_fee_bps) });
-  const [topup, setTopup] = useState<Record<string, string>>({ "guests.kibble.near": "4", "pets.kibble.near": "3", "arena.kibble.near": "2", "players.kibble.near": "1", "brain.kibble.near": "1.5", "relayer.kibble.near": "1" });
+  const [open, setOpen] = useState<string | null>(null);
 
-  const run = async (key: string, text: string, fn: () => Promise<unknown>, done: string) => {
+  const run = async (key: string, fn: () => Promise<unknown>, done: string) => {
     setBusy(key);
-    setMsg({ tone: "chain", text });
+    setMsg({ tone: "chain", text: "Confirm in your wallet…" });
     try {
       await fn();
       setMsg({ tone: "money", text: done });
+      setOpen(null);
       setTimeout(() => router.refresh(), 1500);
     } catch (e) {
       setMsg({ tone: "warn", text: describeTxError(e, "That did not go through") });
@@ -61,243 +80,389 @@ export function AdminClient({ balances, cfg, pets, views, activity, sponsoredCap
       setBusy(null);
     }
   };
+  /** A town-clock job, run now: the admin signs a fresh message; the server checks it and starts the job. */
+  const runJob = (job: "hourly" | "day" | "tournament") => run(`job-${job}`, async () => {
+    const at = Date.now();
+    const nonce = crypto.getRandomValues(new Uint8Array(32));
+    const signed = await wallet.signMessage({ message: adminMessage(job, at), recipient: ADMIN_RECIPIENT, nonce });
+    const r = await fetch("/api/admin/run", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ job, at, nonce: btoa(String.fromCharCode(...nonce)), signed }) });
+    const d = (await r.json().catch(() => ({}))) as { error?: string };
+    if (!r.ok) throw new Error(d.error ?? "The job did not start");
+  }, `Started: the ${job === "hourly" ? "hourly check" : job === "day" ? "daily round" : "tournament"} runs in the background (a few minutes).`);
 
+  // ------------------------------------------------------------------ numbers
+  const c = (a: string) => contracts[a];
   const bal = (a: string) => toNear(balances[a] ?? "0");
-  const thoughtsLeft = Math.max(0, Math.floor((bal("brain.kibble.near") - 0.1) / GAS_PER_THOUGHT));
-  const adoptionsFunded = Math.max(0, Math.floor((bal("guests.kibble.near") - 0.1) / PER_ADOPTION));
-  const adoptionsCapped = Math.max(0, sponsoredCap - pets.length);
-  const adoptionsLeft = Math.min(adoptionsFunded, adoptionsCapped);
-  const relaysLeft = Math.max(0, Math.floor((bal("relayer.kibble.near") - 0.1) / PER_RELAY));
-  const byId = new Map(views.map((v) => [v.id, v]));
-  const totals = {
-    thoughts: views.reduce((n, v) => n + v.thoughts, 0),
-    bellies: pets.reduce((n, p) => n + p.balanceUsd, 0),
-    awake: pets.filter((p) => p.mood !== "asleep").length,
-    ghosts: pets.filter((p) => p.mood === "asleep" && (p.quietDays ?? 0) >= 7).length,
-  };
-  const hungry = pets.filter((p) => p.mood === "hungry" || p.mood === "sad");
+  const petsRoom = headroom[PETS];
+  const withdrawable = petsRoom?.withdrawable !== undefined ? BigInt(petsRoom.withdrawable) : 0n;
+  const petsOwed = petsRoom ? BigInt(petsRoom.owed) - BigInt(cfg.treasury) : 0n;
+  const book = odds.book;
+  const oddsHead = odds.headroom !== null ? BigInt(odds.headroom.replace(/^-/, "")) * (odds.headroom.startsWith("-") ? -1n : 1n) : null;
+  const held = ["pets.kibble.near", "arena.kibble.near", "odds.kibble.near"].reduce((n, a) => n + BigInt(c(a)?.balance ?? "0"), 0n);
+  const storage = ["pets.kibble.near", "arena.kibble.near", "odds.kibble.near"].reduce((n, a) => n + BigInt(c(a)?.storage ?? "0"), 0n);
+  const owedOthers = petsOwed + BigInt(arena?.owed ?? "0") - BigInt(cfg.fees) + BigInt(book?.reserved ?? "0");
+  const yours = withdrawable + BigInt(cfg.fees) + BigInt(book?.treasury ?? "0");
+  const flagged = markets.filter((m) => m.proposal?.flagged_by);
+  const due = markets.filter((m) => m.proposal && !m.proposal.flagged_by && m.final_at && Date.now() >= Number(BigInt(m.final_at) / 1_000_000n));
+  const stale = arena?.staleDuels ?? [];
 
-  // what needs doing, each with the transfer that fixes it where one does
-  const attention: Array<{ text: React.ReactNode; fix?: string }> = [];
-  if (adoptionsFunded < 3) attention.push({ text: <>guests.kibble.near can sponsor <b>{adoptionsFunded}</b> more adoption{adoptionsFunded === 1 ? "" : "s"}.</>, fix: "guests.kibble.near" });
-  for (const [a, h] of Object.entries(headroom)) if (toNear(h.free) < 1) attention.push({ text: <>{a} has <b>{fmt(h.free, 2)} NEAR</b> of storage headroom; every new pet, duel or job needs some.</>, fix: a });
-  if (thoughtsLeft < 2000) attention.push({ text: <>brain.kibble.near has gas for about <b>{thoughtsLeft.toLocaleString("en-US")}</b> thoughts.</>, fix: "brain.kibble.near" });
-  if (bal("players.kibble.near") < 0.3) attention.push({ text: <>players.kibble.near is low; the house pets cannot stake duels.</>, fix: "players.kibble.near" });
-  if (relaysLeft < 300) attention.push({ text: <>relayer.kibble.near can pay for about <b>{relaysLeft}</b> more guest calls.</>, fix: "relayer.kibble.near" });
-  if (hungry.length) attention.push({ text: <><b>{hungry.length} pet{hungry.length === 1 ? " is" : "s are"}</b> hungry or neglected: {hungry.slice(0, 6).map((p) => p.name).join(", ")}{hungry.length > 6 ? "…" : ""}.</> });
-  const fixes = attention.filter((a) => a.fix).length;
-  const suggested = (a: string) => topup[a] ?? "1";
-
-  const accountNote: Record<string, { note: string; warn: boolean }> = {
-    "guests.kibble.near": { note: `about ${adoptionsLeft} adoption${adoptionsLeft === 1 ? "" : "s"} left${adoptionsCapped <= adoptionsFunded ? " under the cap" : ""}`, warn: adoptionsFunded < 3 },
-    "brain.kibble.near": { note: `about ${thoughtsLeft.toLocaleString("en-US")} thoughts of gas`, warn: thoughtsLeft < 2000 },
-    "players.kibble.near": { note: "house pets and their stakes", warn: bal("players.kibble.near") < 0.3 },
-    "relayer.kibble.near": { note: `about ${relaysLeft.toLocaleString("en-US")} relayed calls`, warn: relaysLeft < 300 },
-    "kibble.near": { note: "you: admin of both contracts, where fees land", warn: false },
-  };
-  for (const [a, h] of Object.entries(headroom)) accountNote[a] = { note: `headroom ${fmt(h.free, 2)} · owes ${fmt(h.owed, 2)} · stake ${fmt(h.storageNear, 2)}`, warn: toNear(h.free) < 1 };
-  const order = ["guests.kibble.near", "pets.kibble.near", "arena.kibble.near", "brain.kibble.near", "players.kibble.near", "relayer.kibble.near", "kibble.near"];
-  const accounts = order.filter((a) => a in balances).concat(Object.keys(balances).filter((a) => !order.includes(a)));
+  // ------------------------------------------------------------------ what needs you
+  type Alert = { tone: "bad" | "warn"; text: string; action?: { label: string; go: () => void } };
+  const alerts: Alert[] = [];
+  if (cfg.pets.testnet_tools) alerts.push({ tone: "bad", text: "Demo tools are ON on mainnet. A stolen brain key could fake a pet's neglect and send it to the shelter.", action: { label: "Turn demo tools off", go: () => void run("tt", () => wallet.call(PETS, "set_config", { config: { ...cfg.pets, testnet_tools: false } }), "Demo tools are off.") } });
+  if (flagged.length) alerts.push({ tone: "bad", text: `${flagged.length} market result${flagged.length === 1 ? " was" : "s were"} flagged. You settle ${flagged.length === 1 ? "it" : "them"} (within three days, or the proposal stands).`, action: { label: "Open markets", go: () => document.getElementById("markets")?.scrollIntoView() } });
+  if (oddsHead !== null && oddsHead < 10n ** 24n) alerts.push({ tone: "warn", text: `Odds headroom is ${fmt(oddsHead)} NEAR. A plain transfer to odds.kibble.near raises it (fund() raises the pool instead).`, action: { label: "Send 1 NEAR", go: () => void run("t-odds", () => wallet.transfer(ODDS, nearToYocto(1)), "Sent 1 NEAR to odds.kibble.near.") } });
+  if (bal("guests.kibble.near") < 0.5) alerts.push({ tone: "warn", text: `guests.kibble.near has ${bal("guests.kibble.near").toFixed(3)} NEAR; sponsored adoptions pause under 0.5.`, action: { label: "Send 3 NEAR", go: () => void run("t-guests", () => wallet.transfer("guests.kibble.near", nearToYocto(3)), "Sent 3 NEAR to guests.kibble.near.") } });
+  // the pets contract's slack is the admin's own treasury, so only the arena's headroom is checked here
+  for (const [a, h] of Object.entries(headroom)) if (a !== PETS && toNear(h.free) < 0.3) alerts.push({ tone: "warn", text: `${a} has ${fmt(h.free, 2)} NEAR of storage headroom.`, action: { label: "Send 1 NEAR", go: () => void run(`t-${a}`, () => wallet.transfer(a, nearToYocto(1)), `Sent 1 NEAR to ${a}.`) } });
+  if (bal("brain.kibble.near") < 0.5) alerts.push({ tone: "warn", text: `brain.kibble.near is down to ${bal("brain.kibble.near").toFixed(2)} NEAR of gas.` });
+  if (bal("relayer.kibble.near") < 0.5) alerts.push({ tone: "warn", text: `relayer.kibble.near is down to ${bal("relayer.kibble.near").toFixed(2)} NEAR of gas.` });
+  if (savings?.busy) alerts.push({ tone: "warn", text: "The savings jar is marked busy. If a pool call failed and it stays busy, unstick it.", action: { label: "Open savings", go: () => document.getElementById("savings")?.scrollIntoView() } });
+  const badHourly = clock.hourly.filter((r) => !r.ok || Date.now() - r.at > 3 * 3_600_000);
+  if (badHourly.length) alerts.push({ tone: "warn", text: `Town clock: ${badHourly.map((r) => r.step).join(", ")} ${badHourly.length === 1 ? "has" : "have"} not run cleanly in the last 3 hours.`, action: { label: "Run hourly now", go: () => void runJob("hourly") } });
 
   if (!isAdmin) {
     return (
-      <main className="ad">
-        <PageHero compact eyebrow="Owner's room" tone="gold" title="The owner's room." lede="This page is for the operator. Connect the admin wallet to read balances, fees and settings. Nothing here can touch a pet's money either way." >
+      <main className="ac-gate">
+        <div className="ac-gate__card">
+          <span className="ac-lbl">Owner&apos;s room</span>
+          <h1 className="ac-h1">The control room.</h1>
+          <p className="ac-muted">For the operator. Connect the admin wallet ({cfg.pets.admin}) to see the books and act. Nothing here can touch a pet&apos;s own money either way.</p>
           <Button onClick={() => wallet.connect().catch(() => undefined)}>Connect the admin wallet</Button>
-        </PageHero>
+        </div>
       </main>
     );
   }
 
+  const act = (key: string, label: string, body: React.ReactNode, primary = false) => (
+    <div className={`ac-act ${open === key ? "is-open" : ""}`}>
+      <button type="button" className={`ac-btn ${primary ? "ac-btn--pri" : ""}`} aria-expanded={open === key} onClick={() => setOpen(open === key ? null : key)} disabled={busy !== null}>{label}</button>
+      {open === key && <div className="ac-act__body">{body}</div>}
+    </div>
+  );
+
   return (
-    <main className="ad">
-      <PageHero
-        compact
-        eyebrow={`Owner's room · ${wallet.account ?? "preview"}`}
-        tone="gold"
-        title="The owner's room."
-        lede="Every change here is a transaction you sign. No button on this page can move a pet's balance: no key exists that could. Read first, then act on what is red."
-        aside={
-          <div className="kb-tiles ad-tiles">
-            <div className="kb-tile"><span className="kb-tile__v">{pets.length}</span><span className="kb-tile__k">pets</span><span className="kb-tile__n small muted">{totals.awake} awake{totals.ghosts ? ` · ${totals.ghosts} ghost${totals.ghosts === 1 ? "" : "s"}` : ""}</span></div>
-            <div className="kb-tile"><span className="kb-tile__v">{totals.thoughts.toLocaleString("en-US")}</span><span className="kb-tile__k">thoughts</span><span className="kb-tile__n small muted">all paid by pets</span></div>
-            <div className="kb-tile"><span className="kb-tile__v">{money(totals.bellies)}</span><span className="kb-tile__k">in bellies</span><span className="kb-tile__n small muted">the pets&apos; own money</span></div>
-            <div className={`kb-tile ${withdrawable === 0n ? "kb-tile--warn" : ""}`}><span className="kb-tile__v">{fmt(withdrawable.toString(), 2)}</span><span className="kb-tile__k">NEAR to withdraw</span><span className="kb-tile__n small muted">of {fmt(cfg.treasury, 2)} in the treasury{withdrawable < treasury ? " · storage pins the rest" : ""}</span></div>
+    <div className="ac">
+      <aside className="ac-side" aria-label="Admin sections">
+        <div className="ac-brand"><span className="ac-dot" aria-hidden="true" />Kibble · Admin</div>
+        <div className="ac-who"><span className="ac-lbl">Signed in</span><span className="ac-mono">{wallet.account ?? "preview"}</span><span className="ac-pill ac-pill--ok">admin of all 3 contracts</span></div>
+        <nav className="ac-nav">{SECTIONS.map(([id, label]) => <a key={id} href={`#${id}`}>{label}{id === "markets" && flagged.length ? <span className="ac-count">{flagged.length}</span> : null}{id === "overview" && alerts.length ? <span className="ac-count">{alerts.length}</span> : null}</a>)}</nav>
+        <div className="ac-read">Read from mainnet {new Date(readAt).toUTCString().slice(5, 22)} UTC</div>
+      </aside>
+
+      <main className="ac-main">
+        <header id="overview" className="ac-top">
+          <div className="ac-stack"><span className="ac-lbl ac-lbl--kibble">Owner&apos;s room</span><h1 className="ac-h1">Overview</h1></div>
+          <div className="ac-row">
+            <button type="button" className="ac-btn" onClick={() => runJob("hourly")} disabled={busy !== null}>Run hourly check now</button>
+            <button type="button" className="ac-btn ac-btn--ink" onClick={() => router.refresh()}>Refresh</button>
           </div>
-        }
-      >
-        <Badge tone="money">both contracts live</Badge>
-        <Badge tone="chain">pets.kibble.near · arena.kibble.near</Badge>
-        <Badge tone="neutral">read {new Date(readAt).toUTCString().slice(5, 22)} UTC</Badge>
-      </PageHero>
+        </header>
 
-      {attention.length > 0 && (
-        <section>
-          <div className="kb-band kb-band--coral ad-attention">
-            <div className="stack" style={{ gap: 2 }}>
-              <span className="label" style={{ color: "var(--coral)" }}>Needs attention</span>
-              <span className="small muted">{attention.length === 1 ? "One thing" : `${attention.length} things`}{fixes ? `, ${fixes} of them transfer${fixes === 1 ? "" : "s"} you can send from the Top up card` : ""}.</span>
-            </div>
-            <ul className="ad-attention__list">
-              {attention.map((a, i) => (
-                <li key={i}><span className="ad-attention__dot" aria-hidden="true" /><span className="small">{a.text}{a.fix ? <> Send {suggested(a.fix)} NEAR.</> : null}</span></li>
-              ))}
-            </ul>
-          </div>
-        </section>
-      )}
-      {msg && <section><Strip tone={msg.tone} busy={busy !== null && msg.tone === "chain"}>{msg.text}</Strip></section>}
+        {msg && <Strip tone={msg.tone} busy={busy !== null && msg.tone === "chain"}>{msg.text}</Strip>}
 
-      {/* money */}
-      <section className="stack" style={{ gap: 14 }}>
-        <div className="ad-head"><h2 className="display-md">Money</h2><span className="small muted">What is yours, what each account can still do, and the transfers that keep it running.</span></div>
-        <div className="ad-money">
-          <div className="card stack ad-card" style={{ gap: 12 }}>
-            <span className="title">Revenue waiting</span>
-            <div className="stack" style={{ gap: 8 }}>
-              <Row k="Treasury, pets contract" v={`${fmt(cfg.treasury)} NEAR`} />
-              <div className="ad-meter" role="img" aria-label={`${fmt(withdrawable.toString())} of ${fmt(cfg.treasury)} NEAR can leave now`}><span style={{ width: treasury > 0n ? `${Number((withdrawable * 1000n) / treasury) / 10}%` : "0%" }} /></div>
-              <span className="small muted">{withdrawable < treasury ? `${fmt(withdrawable.toString())} NEAR can leave now. The rest is pinned as the storage stake until pets.kibble.near is topped up.` : "All of it can leave now."}</span>
-              <Row k="Arena fees" v={`${fmt(cfg.fees, 4)} NEAR`} />
-              <Row k="Intents fees" v={`${(Number(cfg.intents.polygonUsdc) / 1e6).toFixed(2)} USDC · ${fmt(cfg.intents.wnear)} wNEAR`} />
-            </div>
-            <div className="row" style={{ gap: 8 }}>
-              <Button size="sm" disabled={busy !== null || withdrawable <= 0n} onClick={() => run("wt", "Confirm in your wallet", () => wallet.call(PETS, "withdraw_treasury", { amount: withdrawable.toString() }), "Treasury withdrawn to your wallet")}>{withdrawable > 0n ? `Withdraw ${fmt(withdrawable.toString(), withdrawable < 10_000_000_000_000_000_000_000n ? 4 : 3)} NEAR` : room ? "Nothing free to withdraw" : "Headroom unread, reload"}</Button>
-              <Button size="sm" variant="secondary" disabled={busy !== null || cfg.fees === "0"} onClick={() => run("wf", "Confirm in your wallet", () => wallet.call(ARENA, "withdraw_fees", { amount: cfg.fees }), "Arena fees withdrawn")}>Withdraw arena fees</Button>
-            </div>
-            <span className="small muted">Intents fees are withdrawn from the Intents interface to any chain.</span>
-          </div>
-
-          <div className="card stack ad-card" style={{ gap: 12 }}>
-            <span className="title">Accounts</span>
-            <table className="ad-accounts">
-              <tbody>
-                {accounts.map((a) => {
-                  const n = accountNote[a];
-                  return (
-                    <tr key={a}>
-                      <td><span className="small" style={{ fontWeight: 800 }}>{a}</span><br /><span className="small muted" style={{ color: n?.warn ? "var(--coral)" : undefined }}>{n?.note ?? ""}{n?.warn ? " · low" : ""}</span></td>
-                      <td className="num" style={{ color: n?.warn ? "var(--coral)" : undefined }}>{fmt(balances[a], 2)}</td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-            <span className="small muted">Headroom is what a contract can still spend on storage after what it owes its pets. Below 1 NEAR, top it up. A thought costs the brain about {GAS_PER_THOUGHT} NEAR of gas; a guest adoption costs the sponsor {PER_ADOPTION} NEAR; a relayed call about {PER_RELAY}.</span>
-          </div>
-
-          <div className="card stack ad-card" style={{ gap: 12 }}>
-            <span className="title">Top up</span>
-            <span className="small muted">One transfer each, from your wallet. The suggested amounts cover a week of judging.</span>
-            <div className="stack" style={{ gap: 8 }}>
-              {order.filter((a) => a !== "kibble.near").map((a) => (
-                <TopUp key={a} label={a} value={suggested(a)} onChange={(v) => setTopup({ ...topup, [a]: v })} busy={busy !== null} onSend={() => run(`t-${a}`, "Confirm in your wallet", () => wallet.transfer(a, nearToYocto(suggested(a))), `Sent ${suggested(a)} NEAR to ${a}`)} />
-              ))}
-            </div>
-          </div>
-        </div>
-      </section>
-
-      {/* pets */}
-      <section className="stack" style={{ gap: 14 }}>
-        <div className="ad-head">
-          <h2 className="display-md">Pets · {pets.length}</h2>
-          <Button size="sm" variant="ghost" disabled={busy !== null} onClick={() => run("rm", "Confirm in your wallet", () => wallet.call(PETS, "refresh_media", { pet_ids: pets.map((p) => p.id) }, "0", "100000000000000"), "Media refreshed for every pet")}>Refresh media</Button>
-        </div>
-        <div className="card scroll-x ad-table">
-          <table className="table">
-            <thead><tr><th>#</th><th>Pet</th><th>Owner</th><th>Kibble</th><th>Level</th><th>Thoughts</th><th>Today</th><th>Mood</th><th>Active</th><th></th></tr></thead>
-            <tbody>
-              {pets.map((p) => { const v = byId.get(p.id); return (
-                <tr key={p.id}>
-                  <td className="num muted">{p.id}</td>
-                  <td><b>{p.name}</b> <span className="small muted">{p.species}{p.trait ? ` · ${p.trait}` : ""}{p.outfit?.length ? ` · ${p.outfit.join(", ")}` : ""}{p.parents ? ` · born to ${p.parents[0]} and ${p.parents[1]}` : ""}</span></td>
-                  <td className="num small">{p.owner || "?"}</td>
-                  <td className="num">{money(p.balanceUsd)}</td>
-                  <td className="num">{p.level} <span className="muted">({p.xp}/{p.xpToNext})</span></td>
-                  <td className="num">{v?.thoughts ?? 0}</td>
-                  <td className="num">{v ? fmt(v.daily_spent, 4) : "0"}</td>
-                  <td><Badge tone={p.mood === "content" ? "money" : p.mood === "asleep" ? "neutral" : "warn"}>{p.mood}</Badge></td>
-                  <td className="small muted" style={{ whiteSpace: "nowrap" }}>{v ? ago(v.last_active_at) : ""}</td>
-                  <td className="small" style={{ whiteSpace: "nowrap" }}><a href={`/pet/${p.id}`}>page</a> · <a href={`/api/pet/${p.id}/verify`}>verify</a></td>
-                </tr>
-              ); })}
-            </tbody>
-          </table>
-        </div>
-      </section>
-
-      {/* settings + activity */}
-      <section className="stack" style={{ gap: 14 }}>
-        <div className="ad-head"><h2 className="display-md">Settings and activity</h2><span className="small muted">Each save is one signed call to set_config. The fixed fields are not on this page on purpose.</span></div>
-        <div className="ad-three">
-          <form className="card stack ad-card" style={{ gap: 10 }} onSubmit={(e) => { e.preventDefault(); run("pc", "Confirm in your wallet", () => wallet.call(PETS, "set_config", { config: { ...cfg.pets, mint_fee: nearToYocto(Number(pc.mint_fee)), min_food: nearToYocto(Number(pc.min_food)), feed_fee_bps: Number(pc.feed_fee_bps), base_uri: pc.base_uri, testnet_tools: pc.testnet_tools } }), "Pet contract settings saved"); }}>
-            <span className="title">Pets contract</span>
-            <Field label="Mint fee (NEAR)" value={pc.mint_fee} onChange={(v) => setPc({ ...pc, mint_fee: v })} />
-            <Field label="Minimum first bowl (NEAR)" value={pc.min_food} onChange={(v) => setPc({ ...pc, min_food: v })} />
-            <Field label="Feed fee (basis points, 200 = 2%)" value={pc.feed_fee_bps} onChange={(v) => setPc({ ...pc, feed_fee_bps: v })} />
-            <Field label="Media base URL" value={pc.base_uri} onChange={(v) => setPc({ ...pc, base_uri: v })} />
-            <label className="row small" style={{ gap: 8 }}><input type="checkbox" checked={pc.testnet_tools} onChange={(e) => setPc({ ...pc, testnet_tools: e.target.checked })} /> Demo tools on (XP, skip days, starve)</label>
-            <span className="small muted">Fixed: admin {cfg.pets.admin}, brain {cfg.pets.brain}, arena {cfg.pets.arena}.</span>
-            <div className="row"><Button size="sm" type="submit" disabled={busy !== null}>Save pets settings</Button></div>
-          </form>
-          <form className="card stack ad-card" style={{ gap: 10 }} onSubmit={(e) => { e.preventDefault(); run("ac", "Confirm in your wallet", () => wallet.call(ARENA, "set_config", { config: { ...cfg.arena, referee_fee_bps: Number(ac.referee_fee_bps), job_fee_bps: Number(ac.job_fee_bps), sale_fee_bps: Number(ac.sale_fee_bps) } }), "Arena settings saved"); }}>
-            <span className="title">Arena contract</span>
-            <Field label="Referee share of a duel pot (bps)" value={ac.referee_fee_bps} onChange={(v) => setAc({ ...ac, referee_fee_bps: v })} />
-            <Field label="Job fee (bps)" value={ac.job_fee_bps} onChange={(v) => setAc({ ...ac, job_fee_bps: v })} />
-            <Field label="Sale fee (bps)" value={ac.sale_fee_bps} onChange={(v) => setAc({ ...ac, sale_fee_bps: v })} />
-            <span className="small muted">Not on chain: sponsored adoption cap {sponsoredCap} (MAX_SPONSORED_ADOPTIONS on Netlify), thought price 0.0008 NEAR (lib/brain.ts).</span>
-            <div className="row"><Button size="sm" type="submit" disabled={busy !== null}>Save arena settings</Button></div>
-          </form>
-          <div className="card stack ad-card" style={{ gap: 0 }}>
-            <span className="title" style={{ paddingBottom: 8 }}>Latest activity</span>
-            {activity.length === 0 && <span className="body muted">Nothing yet.</span>}
-            {activity.map((a, i) => (
-              <div key={i} className="ad-act">
-                <Badge>{a.kind}</Badge>
-                <span className="small ad-act__text">{a.href ? <a href={a.href} style={{ color: "inherit" }}>{a.text}</a> : a.text}</span>
-                <span className="small muted" style={{ whiteSpace: "nowrap" }}>{a.at ? ago(a.at * 1e6) : ""}</span>
+        {alerts.length > 0 ? (
+          <div className="ac-alerts" role="region" aria-label="Needs you">
+            {alerts.map((a, i) => (
+              <div key={i} className={`ac-alert ac-alert--${a.tone}`}>
+                <span>{a.text}</span>
+                {a.action && <button type="button" className={`ac-btn ${a.tone === "bad" ? "ac-btn--danger" : ""}`} onClick={a.action.go} disabled={busy !== null}>{a.action.label}</button>}
               </div>
             ))}
           </div>
-        </div>
-      </section>
+        ) : <div className="ac-alert ac-alert--ok"><span>Nothing needs you right now.</span></div>}
 
-      {/* how it works */}
-      <section className="stack" style={{ gap: 14 }}>
-        <div className="ad-head"><h2 className="display-md">How the machine works</h2></div>
-        <div className="card ad-how">
-          <Para title="Accounts">kibble.near is you: the admin of both contracts and where fees collect. pets.kibble.near is the NFT collection and the ledger that holds every pet&apos;s balance. arena.kibble.near runs duels, jobs and sales and may only move pet money through the pets contract&apos;s rules. brain.kibble.near is the AI&apos;s identity: keys limited to charging a thought, adding XP, demo tools, dressing, awards, settling a duel and delivering a job. players.kibble.near owns the house pets; guests.kibble.near makes guest accounts and pays their first bowl; relayer.kibble.near pays guests&apos; gas.</Para>
-          <Para title="A thought">The pet pays 0.0008 NEAR from its own balance into the treasury. The compute runs on a Private TEE model at NEAR AI Cloud and is paid from your NEAR AI credits (about $0.001 to $0.003). The brain pays about {GAS_PER_THOUGHT} NEAR gas. The reply comes back signed by the enclave; the diary&apos;s hash and the prompt&apos;s hash are committed on the pet.</Para>
-          <Para title="Where fees come from">Mint 0.1 NEAR and 2% of every feed go to the treasury, as do wardrobe purchases and 5% of every stud fee. 5% of a duel pot goes to the referee, which is the treasury while the house model referees. 5% of a job bounty and 3% of a sale go to the arena fees. Feeds through NEAR Intents carry a 2% app fee held inside intents.near.</Para>
-          <Para title="What you cannot do">Move a pet&apos;s balance, read its chat, or change who owns it. Retiring a pet refunds its whole balance to its owner. Selling or linking moves the balance with the token. The only money that is yours is the fees above, and the only keys that touch pet money are the contracts&apos; own rules.</Para>
-          <Para title="Where to look">Contracts on NearBlocks: pets.kibble.near and arena.kibble.near. The app on Netlify (site playkibble). The diary in Supabase (project Kibble, table docs). The code at github.com/isaacessuman/kibble; docs/ARCHITECTURE.md and docs/AUDIT-2026-10-22.md explain the rest.</Para>
+        <div className="ac-kpis">
+          <Kpi label="Held across contracts" value={fmt(held, 2)} sub={`pets ${fmt(c("pets.kibble.near")?.balance, 2)} · arena ${fmt(c("arena.kibble.near")?.balance, 2)} · odds ${fmt(c("odds.kibble.near")?.balance, 2)}`} />
+          <Kpi label="Yours to withdraw" value={fmt(yours, 3)} sub="pets treasury, arena fees, odds treasury" tone="mint" />
+          <Kpi label="Owed to pets and traders" value={fmt(owedOthers, 2)} sub={`bowls ${fmt(petsOwed, 2)} · escrow ${fmt(BigInt(arena?.owed ?? "0") - BigInt(cfg.fees), 2)} · markets ${fmt(book?.reserved, 2)}`} />
+          <Kpi label="Storage locked" value={fmt(storage, 2)} sub="code and records, 3 contracts" />
         </div>
-      </section>
-    </main>
+
+        <h2 id="contracts" className="ac-h2">Contracts</h2>
+        <div className="ac-cards">
+          <Card name="pets.kibble.near" role={ROLES["pets.kibble.near"]} state={c("pets.kibble.near")}
+            parts={[["Storage", c("pets.kibble.near")?.storage, "store"], ["Owed to pets", petsOwed, "owed"], ["Treasury", cfg.treasury, "mine"]]}
+            rows={[["Treasury, withdrawable now", `${fmt(withdrawable)} of ${fmt(cfg.treasury)}`], ["Savings staked", `${fmt(savings?.principal_total)} · ${savings?.pool ?? "?"}`], ["Demo tools", cfg.pets.testnet_tools ? <span className="ac-pill ac-pill--bad" key="t">ON</span> : <span className="ac-pill ac-pill--ok" key="t">off</span>], ["Code", short(c("pets.kibble.near")?.codeHash ?? "?")]]}>
+            <button type="button" className="ac-btn ac-btn--pri" disabled={busy !== null || withdrawable <= 0n} onClick={() => run("wt", () => wallet.call(PETS, "withdraw_treasury", { amount: withdrawable.toString() }), "Treasury withdrawn to kibble.near.")}>{withdrawable > 0n ? `Withdraw ${fmt(withdrawable)}` : "Nothing to withdraw"}</button>
+            <button type="button" className="ac-btn" disabled={busy !== null} onClick={() => run("rm", () => wallet.call(PETS, "refresh_media", { pet_ids: pets.map((x) => x.id) }, "0", "100000000000000"), "Media refreshed for every pet.")}>Refresh media</button>
+            {act("release", "Release a stake…", <Release busy={busy !== null} onGo={(pet, amount) => run("rel", () => wallet.call(PETS, "admin_release", { pet_id: pet, amount: nearToYocto(amount) }), `Released ${amount} NEAR back into pet #${pet}'s bowl.`)} />)}
+          </Card>
+          <Card name="arena.kibble.near" role={ROLES["arena.kibble.near"]} state={c("arena.kibble.near")}
+            parts={[["Storage", c("arena.kibble.near")?.storage, "store"], ["Escrow", BigInt(arena?.owed ?? "0") - BigInt(cfg.fees), "owed"], ["Fees", cfg.fees, "mine"]]}
+            rows={[["Fees, withdrawable", fmt(cfg.fees, 4)], ["Open duels · jobs · listings", arena ? `${arena.openDuels} · ${arena.jobs.open + arena.jobs.assigned + arena.jobs.delivered} · ${arena.listings}` : "?"], ["Stale challenges", stale.length ? `${stale.length} past 2 days` : "none"], ["Code", short(c("arena.kibble.near")?.codeHash ?? "?")]]}>
+            <button type="button" className="ac-btn ac-btn--pri" disabled={busy !== null || cfg.fees === "0"} onClick={() => run("wf", () => wallet.call(ARENA, "withdraw_fees", { amount: cfg.fees }), "Arena fees withdrawn.")}>Withdraw fees</button>
+            <button type="button" className="ac-btn" disabled={busy !== null || !stale.length} onClick={() => run("exp", async () => { for (const d of stale.slice(0, 5)) await wallet.call(ARENA, "expire_duel", { duel_id: d.id }, "0", "60000000000000"); }, `Expired ${Math.min(5, stale.length)} stale challenge${stale.length === 1 ? "" : "s"}; the stakes went back to the challengers' bowls.`)}>Expire stale challenges</button>
+          </Card>
+          <Card name="odds.kibble.near" role={ROLES["odds.kibble.near"]} state={c("odds.kibble.near")}
+            parts={[["Storage", c("odds.kibble.near")?.storage, "store"], ["Reserved", book?.reserved, "owed"], ["Pool", book?.pool, "pool"], ["Headroom", oddsHead !== null && oddsHead > 0n ? oddsHead : 0n, "mine"]]}
+            rows={[["House pool, free", fmt(book?.pool)], ["Treasury", fmt(book?.treasury, 4)], ["Headroom", oddsHead !== null ? fmt(oddsHead) : "?"], ["Code", short(c("odds.kibble.near")?.codeHash ?? "?")]]}>
+            {act("fund", "Fund pool…", <Amount verb="Fund" busy={busy !== null} onGo={(a) => run("fund", () => wallet.call(ODDS, "fund", {}, nearToYocto(a)), `Added ${a} NEAR to the house pool.`)} note="fund() adds to the pool that backs new markets. For storage headroom, send a plain transfer instead." />, true)}
+            {act("wpool", "Withdraw pool…", <Amount verb="Withdraw" busy={busy !== null} onGo={(a) => run("wpool", () => wallet.call(ODDS, "withdraw_pool", { amount: nearToYocto(a) }), `Withdrew ${a} NEAR from the pool.`)} note="Only the free pool; the contract refuses anything that would dip into storage or what markets owe." />)}
+            {act("wodds", "Withdraw treasury…", <Amount verb="Withdraw" busy={busy !== null} onGo={(a) => run("wodds", () => wallet.call(ODDS, "withdraw_treasury", { amount: nearToYocto(a) }), `Withdrew ${a} NEAR of odds fees.`)} />)}
+            {act("unwrap", "Unwrap wNEAR…", <Amount verb="Unwrap" busy={busy !== null} onGo={(a) => run("unwrap", () => wallet.call(ODDS, "unwrap_wnear", { amount: nearToYocto(a) }, "0", "60000000000000"), `Unwrapped ${a} wNEAR.`)} note="Only for wNEAR left by a failed unwrap after an Intents bet." />)}
+          </Card>
+        </div>
+
+        <h2 id="markets" className="ac-h2">Markets <span className="ac-pill ac-pill--info">{markets.length} open · {flagged.length} flagged</span></h2>
+        <section className="ac-panel ac-scroll">
+          {markets.length === 0 ? <p className="ac-muted">No open markets.</p> : (
+            <table className="ac-table">
+              <thead><tr><th>Market</th><th>State</th><th>When</th><th className="ac-right">Actions</th></tr></thead>
+              <tbody>{markets.map((m) => <MarketRow key={m.id} m={m} busy={busy !== null} open={open} setOpen={setOpen} run={run} wallet={wallet} />)}</tbody>
+            </table>
+          )}
+        </section>
+
+        <div className="ac-split">
+          <section id="savings" className="ac-panel">
+            <h2 className="ac-h3">Savings jar</h2>
+            <dl className="ac-dl">
+              <div><dt>Pool</dt><dd className="ac-mono">{savings?.pool ?? "?"}</dd></div>
+              <div><dt>Staked</dt><dd className="ac-mono">{fmt(savings?.principal_total)} NEAR</dd></div>
+              <div><dt>Queued to come back</dt><dd className="ac-mono">{fmt(savings?.queued)}</dd></div>
+              <div><dt>Earned so far</dt><dd className="ac-mono">{fmt(savings?.earned_total, 4)}</dd></div>
+              <div><dt>Cycle</dt><dd>{savings?.cycle ? `${fmt(savings.cycle.amount)} NEAR, ${savings.cycle.unstaked ? `unstaked, ready at epoch ${savings.cycle.ready_epoch}` : "unstaking"}` : "none running"}{savings?.busy ? " · busy" : ""}</dd></div>
+              <div><dt>Last count</dt><dd>{savings?.last_count_at ? agoMs(savings.last_count_at / 1e6) : "never"}</dd></div>
+            </dl>
+            <div className="ac-row">
+              <button type="button" className="ac-btn" disabled={busy !== null} onClick={() => run("tick", () => wallet.call(PETS, "savings_tick", {}, "0", "300000000000000"), "Savings tick sent.")}>Savings tick</button>
+              <button type="button" className="ac-btn" disabled={busy !== null || !savings?.busy} onClick={() => run("unstick", () => wallet.call(PETS, "savings_unstick", {}), "Savings jar unstuck.")}>Unstick</button>
+              {act("pool", "Change pool…", <TextAction label="Staking pool account" placeholder="astro-stakers.poolv1.near" verb="Set pool" busy={busy !== null} onGo={(v) => run("setpool", () => wallet.call(PETS, "set_savings_pool", { pool: v }), `Savings pool set to ${v}.`)} note="Only while nothing is staked or queued." />)}
+            </div>
+          </section>
+
+          <section id="clock" className="ac-panel">
+            <h2 className="ac-h3">Town clock</h2>
+            <ul className="ac-clock">
+              {["savings", "pets", "pings", "odds", "expire"].map((s) => { const r = clock.hourly.find((x) => x.step === s); const ok = r && r.ok && Date.now() - r.at < 3 * 3_600_000; return (
+                <li key={s}><span className={`ac-led ${ok ? "is-ok" : r ? "is-warn" : "is-idle"}`} aria-hidden="true" /><span>Hourly · {s}</span><span className="ac-mono ac-muted">{r ? `${agoMs(r.at)} · ${(r.ms / 1000).toFixed(1)} s${r.ok ? "" : " · failed"}` : "no record yet"}</span></li>
+              ); })}
+              <li><span className={`ac-led ${clock.day && Date.now() - clock.day.at < 26 * 3_600_000 ? "is-ok" : "is-warn"}`} aria-hidden="true" /><span>Daily round · 09:00</span><span className="ac-mono ac-muted">{clock.day ? `${agoMs(clock.day.at)} · ${clock.day.actions} actions` : "no record"}</span></li>
+              <li><span className="ac-led is-idle" aria-hidden="true" /><span>Sunday tournament · 10:00</span><span className="ac-mono ac-muted">{clock.tournament ? `${clock.tournament.week} · ${clock.tournament.champion ? `champion #${clock.tournament.champion}` : "no champion"}${clock.tournament.paid ? " · paid" : ""}` : "none yet"}</span></li>
+              <li><span className="ac-led is-ok" aria-hidden="true" /><span>Telegram</span><span className="ac-mono ac-muted">{p.telegramChats} chat{p.telegramChats === 1 ? "" : "s"} of 500</span></li>
+            </ul>
+            <div className="ac-row">
+              <button type="button" className="ac-btn" disabled={busy !== null} onClick={() => runJob("hourly")}>Run hourly</button>
+              <button type="button" className="ac-btn" disabled={busy !== null} onClick={() => runJob("day")}>Run daily round</button>
+              <button type="button" className="ac-btn" disabled={busy !== null} onClick={() => runJob("tournament")}>Resume tournament</button>
+            </div>
+            <span className="ac-small ac-muted">Run buttons ask you to sign a one-time message with kibble.near; the server checks it, then the background clock does the work.</span>
+          </section>
+        </div>
+
+        <h2 id="accounts" className="ac-h2">Accounts and keys</h2>
+        <section className="ac-panel ac-scroll">
+          <table className="ac-table">
+            <thead><tr><th>Account</th><th>Role</th><th className="ac-right">Spendable NEAR</th><th>Keys</th><th className="ac-right">Top up</th></tr></thead>
+            <tbody>{Object.keys(ROLES).map((a) => <AccountRow key={a} account={a} role={ROLES[a]} balance={balances[a]} k={keys[a]} busy={busy !== null} onSend={(v) => run(`t-${a}`, () => wallet.transfer(a, nearToYocto(v)), `Sent ${v} NEAR to ${a}.`)} />)}</tbody>
+          </table>
+        </section>
+
+        <h2 id="settings" className="ac-h2">Settings</h2>
+        <div className="ac-split">
+          <PetsSettings cfg={cfg.pets} busy={busy !== null} onSave={(next) => run("pc", () => wallet.call(PETS, "set_config", { config: next }), "Pets settings saved.")} />
+          <ArenaSettings cfg={cfg.arena} busy={busy !== null} onSave={(next) => run("ac", () => wallet.call(ARENA, "set_config", { config: next }), "Arena settings saved.")} />
+        </div>
+        <p className="ac-small ac-muted">Fixed in code, not settings: odds fees (0.04·p·(1−p)), flag bond 0.1 NEAR and windows, minimum trades; breeding share, rest and level; the pets contract&apos;s arena and wNEAR accounts and the arena&apos;s pets account can&apos;t be changed. Off chain: sponsored adoption cap {p.sponsoredCap} (MAX_SPONSORED_ADOPTIONS on Netlify), thought price 0.0008 NEAR.</p>
+
+        <h2 id="pets" className="ac-h2">Pets · {pets.length}</h2>
+        <section className="ac-panel ac-scroll">
+          <table className="ac-table">
+            <thead><tr><th>#</th><th>Pet</th><th>Owner</th><th className="ac-right">Kibble</th><th className="ac-right">Level</th><th className="ac-right">Thoughts</th><th>Mood</th><th>Active</th></tr></thead>
+            <tbody>{pets.map((x) => { const v = views.find((w) => w.id === x.id); return (
+              <tr key={x.id}><td className="ac-mono ac-muted">{x.id}</td><td><a href={`/pet/${x.id}`}><b>{x.name}</b></a> <span className="ac-small ac-muted">{x.species}{x.trait ? ` · ${x.trait}` : ""}</span></td><td className="ac-mono ac-small">{x.owner || "?"}</td><td className="ac-right ac-mono">{money(x.balanceUsd)}</td><td className="ac-right ac-mono">{x.level}</td><td className="ac-right ac-mono">{v?.thoughts ?? 0}</td><td><Badge tone={x.mood === "content" ? "money" : x.mood === "asleep" ? "neutral" : "warn"}>{x.mood}</Badge></td><td className="ac-small ac-muted">{v ? agoMs(v.last_active_at / 1e6) : ""}</td></tr>
+            ); })}</tbody>
+          </table>
+        </section>
+
+        <h2 id="activity" className="ac-h2">Activity</h2>
+        <section className="ac-panel">
+          {activity.length === 0 && <p className="ac-muted">Nothing yet.</p>}
+          <ol className="ac-feed">{activity.map((a, i) => <li key={i}><span className="ac-pill ac-pill--info">{a.kind}</span><span className="ac-feed__t">{a.href ? <a href={a.href}>{a.text}</a> : a.text}</span><span className="ac-small ac-muted">{a.at ? agoMs(a.at) : ""}</span></li>)}</ol>
+        </section>
+      </main>
+    </div>
   );
 }
 
-function Row({ k, v }: { k: string; v: string }) {
+// ---------------------------------------------------------------------- pieces
+
+function Kpi({ label, value, sub, tone }: { label: string; value: string; sub: string; tone?: "mint" }) {
+  return <div className="ac-kpi"><span className="ac-lbl">{label}</span><span className={`ac-kpi__v ${tone === "mint" ? "is-mint" : ""}`}>{value}</span><span className="ac-small ac-muted">{sub}</span></div>;
+}
+
+function Card({ name, role, state, parts, rows, children }: { name: string; role: string; state?: ContractState; parts: Array<[string, string | bigint | null | undefined, "store" | "owed" | "mine" | "pool"]>; rows: Array<[string, React.ReactNode]>; children: React.ReactNode }) {
+  const vals = parts.map(([, v]) => Math.max(0, toNear(v)));
+  const total = vals.reduce((a, b) => a + b, 0) || 1;
   return (
-    <div className="ad-row">
-      <span className="small muted">{k}</span>
-      <span className="num">{v}</span>
-    </div>
+    <section className="ac-card">
+      <div className="ac-card__head"><div className="ac-stack"><span className="ac-mono ac-card__name">{name}</span><span className="ac-small ac-muted">{role}</span></div><span className="ac-card__bal">{state ? fmt(state.balance, 3) : "?"} <span className="ac-small ac-muted">NEAR</span></span></div>
+      <div className="ac-bar" role="img" aria-label={parts.map(([l], i) => `${l} ${vals[i].toFixed(3)}`).join(", ")}>{parts.map(([l, , k], i) => <span key={l} className={`is-${k}`} style={{ width: `${(vals[i] / total) * 100}%` }} />)}</div>
+      <div className="ac-legend">{parts.map(([l, , k], i) => <span key={l}><span className={`ac-sw is-${k}`} aria-hidden="true" />{l} <b className="ac-mono">{vals[i].toFixed(3)}</b></span>)}</div>
+      <dl className="ac-dl">{rows.map(([k, v]) => <div key={k}><dt>{k}</dt><dd className="ac-mono">{v}</dd></div>)}</dl>
+      <div className="ac-row">{children}</div>
+    </section>
   );
+}
+
+function Amount({ verb, busy, onGo, note }: { verb: string; busy: boolean; onGo: (near: string) => void; note?: string }) {
+  const [v, setV] = useState("");
+  const ok = /^\d+(\.\d+)?$/.test(v.trim()) && Number(v) > 0;
+  return (
+    <form className="ac-form" onSubmit={(e) => { e.preventDefault(); if (ok) onGo(v.trim()); }}>
+      <label className="ac-field"><span className="ac-lbl">NEAR</span><input className="ac-input ac-mono" inputMode="decimal" value={v} onChange={(e) => setV(e.target.value)} placeholder="0.5" /></label>
+      <button type="submit" className="ac-btn ac-btn--ink" disabled={busy || !ok}>{verb}{ok ? ` ${v.trim()}` : ""}</button>
+      {note && <span className="ac-small ac-muted">{note}</span>}
+    </form>
+  );
+}
+
+function TextAction({ label, placeholder, verb, busy, onGo, note }: { label: string; placeholder: string; verb: string; busy: boolean; onGo: (v: string) => void; note?: string }) {
+  const [v, setV] = useState("");
+  return (
+    <form className="ac-form" onSubmit={(e) => { e.preventDefault(); if (v.trim()) onGo(v.trim()); }}>
+      <label className="ac-field"><span className="ac-lbl">{label}</span><input className="ac-input ac-mono" value={v} onChange={(e) => setV(e.target.value)} placeholder={placeholder} /></label>
+      <button type="submit" className="ac-btn ac-btn--ink" disabled={busy || !v.trim()}>{verb}</button>
+      {note && <span className="ac-small ac-muted">{note}</span>}
+    </form>
+  );
+}
+
+function Release({ busy, onGo }: { busy: boolean; onGo: (pet: string, amount: string) => void }) {
+  const [pet, setPet] = useState(""), [amt, setAmt] = useState("");
+  const ok = /^\d{1,10}$/.test(pet) && /^\d+(\.\d+)?$/.test(amt) && Number(amt) > 0;
+  return (
+    <form className="ac-form" onSubmit={(e) => { e.preventDefault(); if (ok) onGo(pet, amt); }}>
+      <label className="ac-field"><span className="ac-lbl">Pet #</span><input className="ac-input ac-mono" value={pet} onChange={(e) => setPet(e.target.value)} placeholder="12" /></label>
+      <label className="ac-field"><span className="ac-lbl">NEAR locked to release</span><input className="ac-input ac-mono" inputMode="decimal" value={amt} onChange={(e) => setAmt(e.target.value)} placeholder="0.01" /></label>
+      <button type="submit" className="ac-btn ac-btn--ink" disabled={busy || !ok}>Release into its bowl</button>
+      <span className="ac-small ac-muted">For a stake a failed settlement left locked. It can only go back into that pet&apos;s own bowl.</span>
+    </form>
+  );
+}
+
+type Run = (key: string, fn: () => Promise<unknown>, done: string) => Promise<void>;
+type WalletLike = ReturnType<typeof useWallet>;
+function MarketRow({ m, busy, open, setOpen, run, wallet }: { m: Market; busy: boolean; open: string | null; setOpen: (k: string | null) => void; run: Run; wallet: WalletLike }) {
+  const p = m.proposal;
+  const finalAt = m.final_at ? Number(BigInt(m.final_at) / 1_000_000n) : null;
+  const closeAt = Number(BigInt(m.close_at) / 1_000_000n);
+  const label = (i: number | null) => (i === null ? "Void" : m.kind.kind === "riddle" ? (i === 0 ? "Yes" : "No") : `#${m.outcomes[i]}`);
+  const state = p ? (p.flagged_by ? <span className="ac-pill ac-pill--bad">Flagged: {label(p.outcome)}</span> : <span className="ac-pill ac-pill--warn">Proposed: {label(p.outcome)}</span>) : m.open ? <span className="ac-pill ac-pill--ok">Trading</span> : <span className="ac-pill ac-pill--info">Closed, settling</span>;
+  const when = p && finalAt ? (Date.now() >= finalAt ? "final now" : `final ${new Date(finalAt).toISOString().slice(11, 16)} UTC`) : m.open ? `closes ${new Date(closeAt).toUTCString().slice(0, 22)}` : `closed ${new Date(closeAt).toISOString().slice(5, 16).replace("T", " ")}`;
+  const k = (s: string) => `${s}-${m.id}`;
+  return (
+    <tr>
+      <td><b>#{m.id}</b> <span className="ac-small">{m.kind.kind === "riddle" ? `Riddle · pet ${m.kind.pet}` : m.kind.kind === "duel" ? `Duel #${m.kind.duel_id}` : m.kind.kind === "tournament" ? `Sunday ${m.kind.week}` : `Season ${m.kind.season}`}</span>{p?.flag_reason ? <div className="ac-small ac-muted">“{p.flag_reason}” — {p.flagged_by}</div> : null}</td>
+      <td>{state}</td>
+      <td className="ac-mono ac-small">{when}</td>
+      <td className="ac-right">
+        <div className="ac-row ac-row--end">
+          {p && !p.flagged_by && finalAt && Date.now() >= finalAt && <button type="button" className="ac-btn ac-btn--pri" disabled={busy} onClick={() => run(k("fin"), () => wallet.call(ODDS, "finalize", { market_id: m.id }, "0", "100000000000000"), `Market #${m.id} is final.`)}>Finalize</button>}
+          {p?.flagged_by && (
+            <span className="ac-act">
+              <button type="button" className="ac-btn ac-btn--danger" aria-expanded={open === k("settle")} onClick={() => setOpen(open === k("settle") ? null : k("settle"))} disabled={busy}>Settle…</button>
+              {open === k("settle") && <div className="ac-act__body ac-act__body--right">
+                <span className="ac-small">Proposed: <b>{label(p.outcome)}</b>. The flagger&apos;s bond comes back if you settle differently.</span>
+                <div className="ac-row">{[...m.outcomes.map((_, i) => i), null].map((o) => <button key={String(o)} type="button" className="ac-btn" disabled={busy} onClick={() => run(k("s"), () => wallet.call(ODDS, "settle_flagged", { market_id: m.id, outcome: o }, "0", "100000000000000"), `Market #${m.id} settled: ${label(o)}.`)}>{label(o)}</button>)}</div>
+              </div>}
+            </span>
+          )}
+          <span className="ac-act">
+            <button type="button" className="ac-btn" aria-expanded={open === k("note")} onClick={() => setOpen(open === k("note") ? null : k("note"))} disabled={busy}>Clarify…</button>
+            {open === k("note") && <div className="ac-act__body ac-act__body--right"><TextAction label="Note (pauses trading 10 min)" placeholder="What the question means…" verb="Post note" busy={busy} onGo={(v) => run(k("c"), () => wallet.call(ODDS, "clarify", { market_id: m.id, text: v.slice(0, 280) }), `Note posted on #${m.id}.`)} /></div>}
+          </span>
+          {!m.open && !p && <button type="button" className="ac-btn" disabled={busy} title="Only if a resolve call never came back" onClick={() => run(k("r"), () => wallet.call(ODDS, "reset_resolving", { market_id: m.id }), `Market #${m.id} can be resolved again.`)}>Reset resolve</button>}
+        </div>
+      </td>
+    </tr>
+  );
+}
+
+function AccountRow({ account, role, balance, k, busy, onSend }: { account: string; role: string; balance?: string; k?: KeySummary; busy: boolean; onSend: (near: string) => void }) {
+  const [v, setV] = useState("");
+  const low = toNear(balance ?? "0") < (account === "guests.kibble.near" ? 0.5 : 0.3);
+  const keyText = !k ? "?" : [k.full ? `${k.full} full-access` : "", ...k.calls.map((c) => `${c.receiver.replace(".kibble.near", "")}: ${c.methods.length ? c.methods.join(", ") : "any method"}`)].filter(Boolean).join(" · ") || "no keys";
+  return (
+    <tr>
+      <td className="ac-mono">{account}</td>
+      <td className="ac-small ac-muted">{role}</td>
+      <td className={`ac-right ac-mono ${low ? "is-low" : ""}`}>{fmt(balance, 3)}{low ? " · low" : ""}</td>
+      <td className="ac-small ac-keys">{keyText}</td>
+      <td className="ac-right">
+        <form className="ac-row ac-row--end ac-nowrap" onSubmit={(e) => { e.preventDefault(); if (Number(v) > 0) onSend(v.trim()); }}>
+          <input className="ac-input ac-input--sm ac-mono" inputMode="decimal" value={v} onChange={(e) => setV(e.target.value)} placeholder="NEAR" aria-label={`NEAR to send to ${account}`} />
+          <button type="submit" className="ac-btn" disabled={busy || !(Number(v) > 0) || !/^\d+(\.\d+)?$/.test(v.trim())}>Send</button>
+        </form>
+      </td>
+    </tr>
+  );
+}
+
+/** Settings are reviewed before signing: each change shown old → new, from exact decimal input (an
+    empty field is refused, never saved as 0, and nothing is rounded on the way back). */
+function PetsSettings({ cfg, busy, onSave }: { cfg: PetsConfig; busy: boolean; onSave: (next: PetsConfig) => void }) {
+  const [f, setF] = useState({ mint_fee: exact(cfg.mint_fee), min_food: exact(cfg.min_food), feed_fee_bps: String(cfg.feed_fee_bps), base_uri: cfg.base_uri, testnet_tools: cfg.testnet_tools });
+  const [review, setReview] = useState(false);
+  let next: PetsConfig | null = null, error: string | null = null;
+  try {
+    const bps = Number(f.feed_fee_bps);
+    if (!Number.isInteger(bps) || bps < 0 || bps > 2000) throw new Error("Feed fee is 0 to 2000 basis points");
+    if (!/^https:\/\//.test(f.base_uri)) throw new Error("Media URL must start with https://");
+    next = { ...cfg, mint_fee: nearToYocto(f.mint_fee), min_food: nearToYocto(f.min_food), feed_fee_bps: bps, base_uri: f.base_uri.trim(), testnet_tools: f.testnet_tools };
+    if (BigInt(next.min_food) === 0n) throw new Error("Minimum first bowl must be above 0");
+  } catch (e) { error = e instanceof Error ? e.message : "Check the values"; next = null; }
+  const changes = next ? diff(cfg, next) : [];
+  return (
+    <form className="ac-panel ac-settings" onSubmit={(e) => { e.preventDefault(); if (next && changes.length) { if (!review) setReview(true); else onSave(next); } }}>
+      <h3 className="ac-h3">Pets contract</h3>
+      <div className="ac-grid2">
+        <Field label="Mint fee (NEAR)" value={f.mint_fee} onChange={(v) => { setF({ ...f, mint_fee: v }); setReview(false); }} />
+        <Field label="Minimum first bowl (NEAR)" value={f.min_food} onChange={(v) => { setF({ ...f, min_food: v }); setReview(false); }} />
+        <Field label="Feed fee (bps, 200 = 2%)" value={f.feed_fee_bps} onChange={(v) => { setF({ ...f, feed_fee_bps: v }); setReview(false); }} />
+        <Field label="Media base URL" value={f.base_uri} onChange={(v) => { setF({ ...f, base_uri: v }); setReview(false); }} />
+      </div>
+      <label className="ac-toggle"><input type="checkbox" checked={f.testnet_tools} onChange={(e) => { setF({ ...f, testnet_tools: e.target.checked }); setReview(false); }} /> Demo tools (XP, skip days, starve) {f.testnet_tools ? <span className="ac-pill ac-pill--bad">ON</span> : <span className="ac-pill ac-pill--ok">off</span>}</label>
+      <span className="ac-small ac-muted">Fixed: admin {cfg.admin}, brain {cfg.brain}, arena {cfg.arena}, wNEAR {cfg.wrap_token}.</span>
+      {error && <span className="ac-small ac-err">{error}</span>}
+      {review && changes.length > 0 && <Review changes={changes} />}
+      <div className="ac-row"><button type="submit" className="ac-btn ac-btn--ink" disabled={busy || !next || changes.length === 0}>{changes.length === 0 ? "No changes" : review ? `Sign ${changes.length} change${changes.length === 1 ? "" : "s"}` : "Review changes"}</button></div>
+    </form>
+  );
+}
+
+function ArenaSettings({ cfg, busy, onSave }: { cfg: ArenaConfig; busy: boolean; onSave: (next: ArenaConfig) => void }) {
+  const [f, setF] = useState({ referee_fee_bps: String(cfg.referee_fee_bps), job_fee_bps: String(cfg.job_fee_bps), sale_fee_bps: String(cfg.sale_fee_bps) });
+  const [review, setReview] = useState(false);
+  let next: ArenaConfig | null = null, error: string | null = null;
+  const n = (v: string) => { const x = Number(v); if (!Number.isInteger(x) || x < 0 || x > 5000) throw new Error("Fees are 0 to 5000 basis points"); return x; };
+  try { next = { ...cfg, referee_fee_bps: n(f.referee_fee_bps), job_fee_bps: n(f.job_fee_bps), sale_fee_bps: n(f.sale_fee_bps) }; } catch (e) { error = e instanceof Error ? e.message : "Check the values"; }
+  const changes = next ? diff(cfg, next) : [];
+  return (
+    <form className="ac-panel ac-settings" onSubmit={(e) => { e.preventDefault(); if (next && changes.length) { if (!review) setReview(true); else onSave(next); } }}>
+      <h3 className="ac-h3">Arena contract</h3>
+      <div className="ac-grid2">
+        <Field label="Referee fee (bps of the losing stake)" value={f.referee_fee_bps} onChange={(v) => { setF({ ...f, referee_fee_bps: v }); setReview(false); }} />
+        <Field label="Job fee (bps)" value={f.job_fee_bps} onChange={(v) => { setF({ ...f, job_fee_bps: v }); setReview(false); }} />
+        <Field label="Sale fee (bps)" value={f.sale_fee_bps} onChange={(v) => { setF({ ...f, sale_fee_bps: v }); setReview(false); }} />
+      </div>
+      <span className="ac-small ac-muted">Fixed: admin {cfg.admin}, pets {cfg.pets}. Brain: {cfg.brain}.</span>
+      {error && <span className="ac-small ac-err">{error}</span>}
+      {review && changes.length > 0 && <Review changes={changes} />}
+      <div className="ac-row"><button type="submit" className="ac-btn ac-btn--ink" disabled={busy || !next || changes.length === 0}>{changes.length === 0 ? "No changes" : review ? `Sign ${changes.length} change${changes.length === 1 ? "" : "s"}` : "Review changes"}</button></div>
+    </form>
+  );
+}
+
+const exact = (y: string) => { const s = BigInt(y); const w = s / 10n ** 24n, f = (s % 10n ** 24n).toString().padStart(24, "0").replace(/0+$/, ""); return f ? `${w}.${f}` : `${w}`; };
+function diff<T extends Record<string, unknown>>(a: T, b: T): Array<[string, string, string]> {
+  const show = (k: string, v: unknown) => (/fee$|food$/.test(k) && typeof v === "string" ? `${exact(v)} NEAR` : String(v));
+  return Object.keys(b).filter((k) => String(a[k]) !== String(b[k])).map((k) => [k, show(k, a[k]), show(k, b[k])]);
+}
+function Review({ changes }: { changes: Array<[string, string, string]> }) {
+  return <div className="ac-review" role="status"><span className="ac-lbl">You are about to change</span>{changes.map(([k, o, n]) => <div key={k} className="ac-review__row"><span className="ac-mono">{k}</span><span className="ac-mono ac-muted">{o}</span><span aria-hidden="true">→</span><span className="ac-mono"><b>{n}</b></span></div>)}</div>;
 }
 function Field({ label, value, onChange }: { label: string; value: string; onChange: (v: string) => void }) {
-  return <label className="stack" style={{ gap: 4 }}><span className="small">{label}</span><input className="input" value={value} onChange={(e) => onChange(e.target.value)} style={{ padding: "8px 12px" }} /></label>;
-}
-function TopUp({ label, value, onChange, onSend, busy }: { label: string; value: string; onChange: (v: string) => void; onSend: () => void; busy: boolean }) {
-  return (
-    <div className="ad-topup">
-      <span className="small" style={{ fontWeight: 800 }}>{label}</span>
-      <input className="input num" value={value} onChange={(e) => onChange(e.target.value)} inputMode="decimal" aria-label={`NEAR to send to ${label}`} />
-      <Button size="sm" variant="secondary" onClick={onSend} disabled={busy || !(Number(value) > 0)}>Send</Button>
-    </div>
-  );
-}
-function Para({ title, children }: { title: string; children: React.ReactNode }) {
-  return <div className="stack" style={{ gap: 4 }}><span className="title">{title}</span><p className="small muted" style={{ margin: 0, lineHeight: 1.55 }}>{children}</p></div>;
+  return <label className="ac-field"><span className="ac-lbl">{label}</span><input className="ac-input ac-mono" value={value} onChange={(e) => onChange(e.target.value)} /></label>;
 }
