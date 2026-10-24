@@ -55,8 +55,10 @@ async function call(method: string, args: Record<string, unknown>, gas: `${numbe
 }
 
 const NEAR = 10n ** 24n;
-export const DUEL_B = (NEAR / 4n).toString(); // 0.25 NEAR: the house risks at most ~0.17 per duel
-export const TOURNAMENT_B = (NEAR / 2n).toString(); // 0.5 NEAR: at most ~1.04 on eight pets
+/* Market depth (Isaac's choice, "medium"): a 1 NEAR bet moves an even duel to about 73%. The house
+   risks at most b·ln n: 0.69 NEAR per duel, 4.16 NEAR on an eight-pet Sunday market. */
+export const DUEL_B = NEAR.toString(); // 1 NEAR
+export const TOURNAMENT_B = (2n * NEAR).toString(); // 2 NEAR
 
 export const openDuelMarket = (duelId: number, petA: string, petB: string, closeAtMs: number, barred: string[]) =>
   call("create_duel_market", { duel_id: String(duelId), pet_a: petA, pet_b: petB, close_at: String(BigInt(closeAtMs) * 1_000_000n), b: DUEL_B, barred });

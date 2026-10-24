@@ -117,6 +117,10 @@ Other protections:
 
 ---
 
+## 4b. Market depth (decided 24 Oct)
+
+LMSR's `b` sets how far one trade moves the price and how much the house can lose. With b = 0.25 NEAR a single 1 NEAR bet moved an even duel to about 88%, too jumpy. Isaac chose **medium**: b = 1 NEAR per duel market (a 1 NEAR bet moves an even duel to about 73%; house risk at most 0.69 NEAR) and b = 2 NEAR for the Sunday market (at most 4.16 NEAR with eight pets). With two featured duels a day that is about 14 NEAR a week at worst, usually much less, since the worst case needs the crowd to be right every time. Fees (1% to the treasury) cover it from roughly 1,000 NEAR of weekly volume. The pool needs about 7 NEAR to keep a day's markets funded; each market's stake returns to the pool when it resolves, less what it lost.
+
 ## 5. Money flows: who earns what
 
 | Who | How they earn | Can they lose? |

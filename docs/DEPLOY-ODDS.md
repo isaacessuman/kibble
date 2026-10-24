@@ -1,0 +1,94 @@
+# Kibble Odds: deploying odds.kibble.near (not deployed yet)
+
+Kibble Odds is the prediction and trading feature: share markets on duels and the Sunday tournament. The research and rules are in `docs/ODDS-RESEARCH.md`, the contract in `contracts/odds`, and the app in `apps/web/app/predict`, `apps/web/app/trade`, `lib/odds.ts` and `lib/odds-ops.ts`. The app is already live and shows "opening soon" until the contract below exists.
+
+Everything here is Isaac's to run, with the app's auto mode off: creating an account and deploying both need the keychain.
+
+## What it needs
+
+| Item | Amount | Why |
+|---|---|---|
+| New account `odds.kibble.near` | 4 NEAR | ~2.9 NEAR of storage for the 290 KB contract, plus room for markets and positions |
+| The house pool (`fund`) | 7 NEAR | Funds each market's worst case up front: 0.69 NEAR per duel, 4.16 NEAR per eight-pet Sunday market. Each market's stake returns to the pool when it resolves, less what it lost |
+| `kibble.near` (admin) | ~11.5 NEAR before you start | It pays for the account and the pool. It has about 0.2 NEAR today |
+
+## 0. Top up kibble.near
+
+Send about 11.5 NEAR to `kibble.near` from your own wallet.
+
+## 1. Build and compare the hash
+
+```bash
+cd "/Users/isaacessuman/Near Hackathon Project/contracts/odds" && cargo near build non-reproducible-wasm
+```
+
+```bash
+shasum -a 256 "/Users/isaacessuman/Near Hackathon Project/target/near/kibble_odds/kibble_odds.wasm"
+```
+
+The build on 24 Oct printed:
+
+```
+size        290124 bytes
+sha256 hex  f605ceaf0a31152e08c1d279781f9a255ba980496dbc06e3c103fdc96b347086
+sha256 bs58 HZNRvXta2Jfc8cNCQHNq2qaH7km33qrxzwp63Pe8Jt3o
+```
+
+## 2. Create the account
+
+```bash
+near account create-account fund-myself odds.kibble.near '4 NEAR' autogenerate-new-keypair save-to-keychain sign-as kibble.near network-config mainnet sign-with-keychain send
+```
+
+## 3. Deploy with its settings
+
+```bash
+cd "/Users/isaacessuman/Near Hackathon Project" && near contract deploy odds.kibble.near use-file target/near/kibble_odds/kibble_odds.wasm with-init-call new json-args '{"config":{"admin":"kibble.near","brain":"relayer.kibble.near","arena":"arena.kibble.near","pets":"pets.kibble.near","wrap_token":"wrap.near"}}' prepaid-gas '30 Tgas' attached-deposit '0 NEAR' network-config mainnet sign-with-keychain send
+```
+
+- `admin` (kibble.near) funds the pool and withdraws the treasury.
+- `brain` (relayer.kibble.near) opens markets, seals riddles at the bell and names Sunday's champion. The server already holds its key. It cannot move anyone's money, and the contract bars it from trading.
+- `arena` is where duel results are read from; `pets` is where the pets' 1% fee share is fed; `wrap_token` is wNEAR, for bets from other chains.
+
+## 4. Fund the pool
+
+```bash
+near contract call-function as-transaction odds.kibble.near fund json-args '{}' prepaid-gas '30 Tgas' attached-deposit '7 NEAR' sign-as kibble.near network-config mainnet sign-with-keychain send
+```
+
+## 5. Give the featured duels a second house owner
+
+The arena refuses an account accepting its own challenge, so a featured duel needs house pets on two accounts. This moves Pudding (#4) from players.kibble.near to relayer.kibble.near; the server holds both keys:
+
+```bash
+near contract call-function as-transaction pets.kibble.near nft_transfer json-args '{"receiver_id":"relayer.kibble.near","token_id":"4"}' prepaid-gas '30 Tgas' attached-deposit '1 yoctoNEAR' sign-as players.kibble.near network-config mainnet sign-with-keychain send
+```
+
+Without this step the Sunday market and any market still run; only the two featured duels a day are skipped.
+
+## 6. Check
+
+```bash
+near contract call-function as-read-only odds.kibble.near book json-args '{}' network-config mainnet now
+```
+
+Expect `pool` at 7 NEAR, nothing reserved, no markets. Then:
+
+- **The site switches by itself:** https://playkibble.netlify.app/predict and /trade read the contract within a minute.
+- **The hourly check (minute :17) runs it all:**
+  - **Featured duels:** six hours before each bell (12:00 and 18:00 UTC) it opens a featured duel and its market.
+  - **The bell:** it runs the duel (sealed riddle, no whispers) and settles the market.
+  - **Monday:** it opens the Sunday market.
+  - **Pets:** it pays each pet its fee share.
+- **To try it now:** run the hourly check by hand from the admin page, or ask Claude to.
+
+## Money, in one place
+
+- 2% of every buy and sell: 1% to the odds treasury (`withdraw_treasury`, admin), 1% into the bowl of the pet the trade was about (`pay_pet`, anyone).
+- **Worst case for the house:** about 14 NEAR a week (two featured duels a day plus one Sunday market), and usually much less.
+- **Break-even:** roughly 1,000 NEAR of weekly volume.
+- **Winners and refunds:** winners claim 1 NEAR per share. Voids refund everyone in full, fees included.
+
+## Status
+
+Not deployed. Contract tests: 18 (odds), 99 (pets), 31 (arena). App: typecheck clean, 20 web tests, screens checked with the development preview.
