@@ -29,7 +29,70 @@ export type Note = { at: string; text: string };
 export type Market = { sealed_hash?: string | null; barred?: string[]; proposal?: Proposal | null; final_at?: string | null; paused_until?: string | null; notes?: number; id: string; kind: Kind; question: string; outcomes: string[]; prices: number[]; shares: string[]; b: string; close_at: string; created_at: string; status: "open" | "resolved" | "void"; open: boolean; winner: number | null; volume: string; trades: string; sealed: boolean; max_house_loss: string };
 export type Trade = { at: string; outcome: number; buy: boolean; shares: string; near: string; price_after: number };
 export type Position = { market_id: string; shares: string[]; paid_in: string; taken_out: string; claimed: boolean; claimable: string; value_now: string };
-export type PetMeta = { id: string; name: string; species: string; level: number; wins: number; losses: number; art: string };
+export type PetMeta = { id: string; name: string; species: string; level: number; wins: number; losses: number; art: string; personality?: string };
+
+/** The model a pet thinks with, by level (lib/brain.ts modelFor): the biggest single edge in a riddle. */
+export function brainOf(level: number) {
+  return level >= 10 ? { tier: "big", size: "397B", rank: 3 } : level >= 5 ? { tier: "medium", size: "35B", rank: 2 } : { tier: "small", size: "27B", rank: 1 };
+}
+export const brainLine = (p?: PetMeta) => (p ? `Level ${p.level} · ${brainOf(p.level).tier} brain` : "");
+
+/** One pet's riddle-of-the-day record, from its past markets. */
+export function riddleTally(all: Market[], petId: string) {
+  const done = all.filter((m) => m.kind.kind === "riddle" && m.kind.pet === petId && m.status === "resolved");
+  return { cracked: done.filter((m) => m.winner === 0).length, played: done.length };
+}
+
+type Side = { p: PetMeta; color: string; riddles: { cracked: number; played: number } };
+/** The tale of the tape (option C, Isaac 24 Oct): two pets side by side, stat by stat, the stronger
+    side's bar longer, and one honest line about what it means. */
+export function TaleOfTape({ a, b }: { a: Side; b: Side }) {
+  const rate = (s: Side) => (s.p.wins + s.p.losses ? s.p.wins / (s.p.wins + s.p.losses) : null);
+  const rr = (s: Side) => (s.riddles.played ? s.riddles.cracked / s.riddles.played : null);
+  const ba = brainOf(a.p.level), bb = brainOf(b.p.level);
+  const rows: Array<{ label: string; va: string; vb: string; na: number | null; nb: number | null }> = [
+    { label: "Brain", va: `${ba.size} · ${ba.tier}`, vb: `${bb.size} · ${bb.tier}`, na: ba.rank, nb: bb.rank },
+    { label: "Level", va: String(a.p.level), vb: String(b.p.level), na: a.p.level, nb: b.p.level },
+    { label: "Duel record", va: `${a.p.wins}–${a.p.losses}`, vb: `${b.p.wins}–${b.p.losses}`, na: a.p.wins, nb: b.p.wins },
+    { label: "Win rate", va: rate(a) === null ? "no duels" : `${Math.round(rate(a)! * 100)}%`, vb: rate(b) === null ? "no duels" : `${Math.round(rate(b)! * 100)}%`, na: rate(a), nb: rate(b) },
+    { label: "Riddles cracked", va: a.riddles.played ? `${a.riddles.cracked} of ${a.riddles.played}` : "none yet", vb: b.riddles.played ? `${b.riddles.cracked} of ${b.riddles.played}` : "none yet", na: rr(a), nb: rr(b) },
+    { label: "Personality", va: a.p.personality ?? "?", vb: b.p.personality ?? "?", na: null, nb: null },
+  ];
+  const bar = (n: number | null, other: number | null) => (n === null ? 0 : Math.max(8, Math.round((n / Math.max(n, other ?? 0, 1e-9)) * 100)));
+  const edge = ba.rank !== bb.rank ? `${ba.rank > bb.rank ? a.p.name : b.p.name} has the bigger brain (${ba.rank > bb.rank ? ba.size : bb.size} against ${ba.rank > bb.rank ? bb.size : ba.size}), the biggest single edge on a riddle.`
+    : a.p.level !== b.p.level ? `Same brain size; ${a.p.level > b.p.level ? a.p.name : b.p.name} is the higher level.` : "Evenly matched on paper.";
+  return (
+    <div className="ko-card ko-tape" aria-label={`Tale of the tape: ${a.p.name} against ${b.p.name}`}>
+      <span className="ko-lbl">Tale of the tape</span>
+      <div className="ko-tape__head">
+        <span className="ko-tape__who is-a"><b>{a.p.name}</b><img src={a.p.art} alt="" width={40} height={40} style={{ boxShadow: `0 0 0 3px ${a.color}` }} /></span>
+        <span />
+        <span className="ko-tape__who"><img src={b.p.art} alt="" width={40} height={40} style={{ boxShadow: `0 0 0 3px ${b.color}` }} /><b>{b.p.name}</b></span>
+      </div>
+      {rows.map((r) => (
+        <div key={r.label} className="ko-tape__row">
+          <span className="ko-tape__side is-a"><span className={`ko-mono${r.na !== null && r.nb !== null && r.na > r.nb ? " is-lead" : ""}`}>{r.va}</span>{r.na !== null && <span className="ko-tape__track is-a"><i style={{ width: `${bar(r.na, r.nb)}%`, background: a.color }} /></span>}</span>
+          <span className="ko-tape__label">{r.label}</span>
+          <span className="ko-tape__side">{r.nb !== null && <span className="ko-tape__track"><i style={{ width: `${bar(r.nb, r.na)}%`, background: b.color }} /></span>}<span className={`ko-mono${r.na !== null && r.nb !== null && r.nb > r.na ? " is-lead" : ""}`}>{r.vb}</span></span>
+        </div>
+      ))}
+      <p className="ko-tape__note">{edge} Favourites usually win, but the riddle is drawn at random and a model referee judges close calls: upsets happen, which is what the price is for.</p>
+    </div>
+  );
+}
+
+/** One pet's sheet, for a riddle-of-the-day market: what it brings to today's riddle. */
+export function PetSheet({ p, riddles }: { p: PetMeta; riddles: { cracked: number; played: number } }) {
+  const b = brainOf(p.level);
+  const rows: Array<[string, string]> = [["Brain", `${b.size} · ${b.tier}`], ["Level", String(p.level)], ["Riddles of the day", riddles.played ? `${riddles.cracked} cracked of ${riddles.played}` : "none yet"], ["Duel record", `${p.wins}–${p.losses}`], ["Personality", p.personality ?? "?"]];
+  return (
+    <div className="ko-card ko-tape" aria-label={`${p.name}'s sheet`}>
+      <span className="ko-lbl">{p.name}&rsquo;s sheet</span>
+      <dl className="ko-sheet">{rows.map(([k, v]) => <div key={k}><dt>{k}</dt><dd className="ko-mono">{v}</dd></div>)}</dl>
+      <p className="ko-tape__note">Today&rsquo;s riddle is a medium one. A bigger brain cracks more of them ({b.tier === "big" ? "this pet has the biggest" : `the biggest brain comes at level 10`}), but riddles are drawn at random and a model referee judges the answer.</p>
+    </div>
+  );
+}
 export type Odds = { live: boolean; contract: string; markets: Market[]; pets: Record<string, PetMeta>; book?: { pool: string; treasury: string } };
 
 export const ms = (ns: string) => Number(BigInt(ns) / 1_000_000n);

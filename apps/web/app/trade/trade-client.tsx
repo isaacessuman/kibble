@@ -6,7 +6,7 @@ import { useSearchParams } from "next/navigation";
 import { useWallet, describeTxError } from "@/lib/wallet";
 import { cost as lmsrCost, prices, proceedsFor, sharesFor, toYocto, yocto } from "@/lib/odds-math";
 import { TvChart, type ChartEvent, type ChartTrade } from "./tv-chart";
-import { AlertCard, FillsTable, NotLive, NotesCard, ODDS, useFills, ToastHost, ImpactNote, SlippagePicker, impactLevel, impactPct, runTx, useQuoteFlash, useSlippage, Positions, ProposalCard, buyFee, sellFee, Rules, SEASON_NAMES, Ticket, Timeline, useDecimal, left, ms, nearFmt, title, useHistory, useMarket, useOdds, usePositions, type Market, type PetMeta, type Trade } from "../odds/shared";
+import { AlertCard, FillsTable, NotLive, NotesCard, ODDS, useFills, ToastHost, ImpactNote, SlippagePicker, impactLevel, impactPct, runTx, useQuoteFlash, useSlippage, Positions, ProposalCard, buyFee, sellFee, Rules, SEASON_NAMES, Ticket, Timeline, useDecimal, left, ms, nearFmt, title, useHistory, useMarket, useOdds, usePositions, type Market, type PetMeta, type Trade , brainOf } from "../odds/shared";
 import "../odds/odds.css";
 
 /* Trade (Binance daylight, Trade B), after the split Isaac chose on 24 Oct: season shares only.
@@ -226,7 +226,7 @@ function Standings({ m, pets, info, hist, onOpen }: { m: Market; pets: Record<st
         {shown.map((r, k) => (
           <div key={r.id} className="kt-srow" role="button" tabIndex={0} aria-label={`Open ${r.p?.name ?? r.id}`} onClick={() => onOpen(r.i)} onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); onOpen(r.i); } }}>
             <span className="kt-rank">{tab === "all" ? k + 1 : ""}</span>
-            <span className="kt-spet">{r.p && <img src={r.p.art} alt="" width={34} height={34} />}<span><b>{r.p?.name ?? `#${r.id}`}</b><em>{sym(r.p, r.id, seasonOf(m))} · level {r.p?.level ?? "?"}</em></span></span>
+            <span className="kt-spet">{r.p && <img src={r.p.art} alt="" width={34} height={34} />}<span><b>{r.p?.name ?? `#${r.id}`}</b><em>{sym(r.p, r.id, seasonOf(m))} · level {r.p?.level ?? "?"} · {r.p ? `${brainOf(r.p.level).tier} brain` : ""}{r.p?.personality ? ` · ${r.p.personality.toLowerCase()}` : ""}</em></span></span>
             <b className="kt-mono">{r.now.toFixed(3)}</b>
             <span className={`kt-mono ${r.season >= 0 ? "is-up" : "is-dn"}`}>{r.season >= 0 ? "+" : ""}{r.season.toFixed(1)}%</span>
             <span className="kt-spark"><Spark pts={r.spark} /></span>

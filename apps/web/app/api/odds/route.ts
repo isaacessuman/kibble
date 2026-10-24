@@ -3,6 +3,7 @@ import { book, live, markets, ODDS } from "@/lib/odds";
 import { getPetView } from "@/lib/near";
 import { fromView } from "@/lib/live";
 import { renderFor } from "@/lib/pets";
+import personalities from "@content/personalities.json";
 
 export const runtime = "nodejs";
 
@@ -15,8 +16,9 @@ export async function GET() {
     const [all, b] = await Promise.all([markets(false), book()]);
     const ids = Array.from(new Set(all.flatMap((m) => (m.kind.kind === "riddle" ? [m.kind.pet] : m.outcomes))));
     const views = await Promise.all(ids.map((id) => getPetView(id).catch(() => null)));
-    const pets: Record<string, { id: string; name: string; species: string; level: number; wins: number; losses: number; art: string }> = {};
-    views.forEach((v) => { if (v) { const p = fromView(v); pets[v.id] = { id: v.id, name: v.name, species: v.species, level: v.level, wins: v.duel_wins, losses: v.duel_losses, art: renderFor(p) }; } });
+    const pets: Record<string, { id: string; name: string; species: string; level: number; wins: number; losses: number; art: string; personality: string }> = {};
+    const personality = (id: string) => personalities.personalities.find((x) => x.id === id)?.name ?? id;
+    views.forEach((v) => { if (v) { const p = fromView(v); pets[v.id] = { id: v.id, name: v.name, species: v.species, level: v.level, wins: v.duel_wins, losses: v.duel_losses, art: renderFor(p), personality: personality(v.personality_id) }; } });
     return NextResponse.json({ live: true, contract: ODDS, markets: all, book: b, pets }, { headers: { "Cache-Control": "no-store" } });
   } catch (e) {
     return NextResponse.json({ error: e instanceof Error ? e.message.slice(0, 160) : "Odds did not answer" }, { status: 502 });

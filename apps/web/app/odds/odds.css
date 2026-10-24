@@ -308,3 +308,28 @@ html[data-kt-palette="cvd"] .kt-lrow i.is-dn{background:#f2994a1f}html[data-kt-p
 .ko-tile b{font:600 26px "Fredoka",sans-serif}.ko-tile b.is-up{color:var(--k-up)}.ko-tile b.is-down{color:var(--k-dn)}.ko-tile em{font-style:normal;font-size:12px;color:var(--k-soft)}
 .ko-empty{padding:28px;display:flex;flex-direction:column;gap:10px;align-items:flex-start;max-width:640px}.ko-empty b{font:600 22px "Fredoka",sans-serif}.ko-empty span{color:var(--k-soft)}.ko-empty .ko-go{padding:0 22px}
 .kt-demo{padding:12px 16px;border-radius:10px;background:#fff6d6;border:1.5px solid #f2dc95;color:#4a3b00;font-size:14px;line-height:1.5}.kt-demo a{color:#7a5a00;font-weight:800}
+
+/* pet strength (option C, 24 Oct): a brain line under each pet, the tale of the tape on duel markets */
+.ko-q__name{display:flex;flex-direction:column;gap:2px;min-width:0}
+.ko-q__name b{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ko-q__name em{font-style:normal;font-size:12px;color:#5b5470;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ko-tape{display:flex;flex-direction:column;gap:4px}
+.ko-tape__head,.ko-tape__row{display:grid;grid-template-columns:minmax(0,1fr) 140px minmax(0,1fr);gap:12px;align-items:center}
+.ko-tape__head{padding:6px 0 8px}
+.ko-tape__who{display:flex;align-items:center;gap:10px;min-width:0}
+.ko-tape__who.is-a{justify-content:flex-end}
+.ko-tape__who img{border-radius:50%;object-fit:cover}
+.ko-tape__row{padding:9px 0;border-top:1px solid #eef0f4}
+.ko-tape__side{display:flex;align-items:center;gap:10px;min-width:0}
+.ko-tape__side.is-a{justify-content:flex-end}
+.ko-tape__track{display:flex;width:110px;flex:none;height:8px;border-radius:999px;background:#eef0f4;overflow:hidden}
+.ko-tape__track.is-a{order:2;justify-content:flex-end}
+.ko-tape__track i{display:block;height:100%;border-radius:999px}
+.ko-tape__side .ko-mono{font-family:"DM Mono",ui-monospace,monospace;font-size:14px;white-space:nowrap}
+.ko-tape__side .is-lead{font-weight:800}
+.ko-tape__label{text-align:center;font-size:11px;font-weight:800;letter-spacing:.06em;text-transform:uppercase;color:#5b5470}
+.ko-tape__note{margin:8px 0 0;font-size:13px;line-height:1.5;color:#5b5470}
+.ko-sheet{margin:0;display:flex;flex-direction:column}
+.ko-sheet>div{display:flex;justify-content:space-between;gap:12px;padding:8px 0;border-top:1px solid #eef0f4;font-size:14px}
+.ko-sheet dt{color:#5b5470}.ko-sheet dd{margin:0;font-family:"DM Mono",ui-monospace,monospace}
+@media (max-width:560px){.ko-tape__head,.ko-tape__row{grid-template-columns:minmax(0,1fr) 84px minmax(0,1fr);gap:8px}.ko-tape__side{flex-direction:column;align-items:flex-start;gap:6px}.ko-tape__side.is-a{align-items:flex-end}.ko-tape__track{width:100%;max-width:90px;order:2}.ko-tape__side .ko-mono{white-space:normal;font-size:13px;overflow-wrap:anywhere}.ko-tape__side.is-a .ko-mono{text-align:right}.ko-tape__label{font-size:10px;letter-spacing:.04em}}
