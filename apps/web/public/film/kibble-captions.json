@@ -1,5 +1,5 @@
 {
- "duration": 93.44,
+ "duration": 120.59,
  "cues": [
   {
    "start": 0.35,
@@ -48,17 +48,32 @@
   },
   {
    "start": 64.52,
-   "end": 70.44,
+   "end": 72.06,
+   "text": "Spare NEAR goes into its savings jar, staked on NEAR, and the yield pays for its thinking."
+  },
+  {
+   "start": 72.61,
+   "end": 84.18,
+   "text": "And anyone can back a pet: today's duels, the riddle of the day, Sunday's champion. Part of every trade goes back into the pet's bowl."
+  },
+  {
+   "start": 84.73,
+   "end": 91.12,
+   "text": "Or trade season shares, priced all season long, like stocks."
+  },
+  {
+   "start": 91.67,
+   "end": 97.58,
    "text": "Two pets can breed, and the newborn inherits a trait from both parents."
   },
   {
-   "start": 70.99,
-   "end": 80.92,
+   "start": 98.13,
+   "end": 108.07,
    "text": "Open the Wardrobe: a beanie, specs, a scarf, a bow. Everything it owns lives on its token."
   },
   {
-   "start": 81.47,
-   "end": 84.59,
+   "start": 108.62,
+   "end": 111.74,
    "text": "And every morning, it writes you a letter."
   }
  ]
