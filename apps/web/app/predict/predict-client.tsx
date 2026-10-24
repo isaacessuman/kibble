@@ -4,7 +4,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useWallet } from "@/lib/wallet";
 import { yocto } from "@/lib/odds-math";
-import { Activity, AlertCard, FillsTable, NotLive, useFills, NotesCard, ToastHost, Positions, ProposalCard, RevealCard, Rules, Ticket, Timeline, stage, left, ms, nearFmt, outArt, outColor, outName, pct, price, sellPrice, subject, title, useHistory, useMarket, useOdds, usePositions, type Market, type PetMeta, type SideRequest } from "../odds/shared";
+import { Activity, AlertCard, FillsTable, NotLive, useFills, type Fill, type Position, NotesCard, ToastHost, Positions, ProposalCard, RevealCard, Rules, Ticket, Timeline, stage, left, ms, nearFmt, outArt, outColor, outName, pct, price, sellPrice, subject, title, useHistory, useMarket, useOdds, usePositions, type Market, type PetMeta, type SideRequest } from "../odds/shared";
 import "../odds/odds.css";
 
 /* Predict (the split Isaac chose on 24 Oct): today's quick questions. The home is a grid of every
@@ -113,6 +113,45 @@ function Home({ list, resolved, pets, onOpen }: { list: Market[]; resolved: Mark
   );
 }
 
+/** Mine: a portfolio page (Polymarket's Portfolio, Binance's Assets): totals, every position with
+    its claim, and the full trade history. */
+function MineView({ account, connect, positions, markets, held, pets, fills, onPick, onDone }: { account: string | null; connect: () => Promise<unknown>; positions: Position[]; markets: Market[]; held: Market[]; pets: Record<string, PetMeta>; fills: Fill[]; onPick: (id: string, o: number, side?: "buy" | "sell") => void; onDone: () => void }) {
+  if (!account) return (
+    <div className="ko-card ko-empty">
+      <b>Connect a NEAR wallet to see your positions.</b>
+      <span>Your shares live in your own account on odds.kibble.near; connecting just lets this page read them.</span>
+      <button type="button" className="ko-go" onClick={() => void connect()}>Connect a NEAR wallet</button>
+    </div>
+  );
+  const all = [...markets, ...held];
+  const find = (id: string) => all.find((x) => x.id === id);
+  const live = positions.filter((p) => find(p.market_id)?.status === "open");
+  const value = live.reduce((a, p) => a + yocto(p.value_now), 0);
+  const toClaim = positions.reduce((a, p) => a + (p.claimed ? 0 : yocto(p.claimable)), 0);
+  const net = positions.reduce((a, p) => a + yocto(p.paid_in) - yocto(p.taken_out), 0);
+  const worth = value + toClaim + positions.reduce((a, p) => a + (p.claimed ? yocto(p.claimable) : 0), 0);
+  const pnl = worth - net;
+  const tiles: Array<[string, string, string]> = [
+    ["Value now", `${nearFmt(value)} NEAR`, `${live.length} open position${live.length === 1 ? "" : "s"}`],
+    ["To claim", `${nearFmt(toClaim)} NEAR`, toClaim > 0 ? "winnings and refunds, below" : "nothing waiting"],
+    ["Total P&L", `${pnl >= 0 ? "+" : "−"}${nearFmt(Math.abs(pnl))} NEAR`, net > 0 ? `${pnl >= 0 ? "+" : "−"}${Math.abs((pnl / net) * 100).toFixed(1)}% on ${nearFmt(net)} NEAR in` : "no trades yet"],
+    ["Trades", String(fills.length), fills.length ? `last ${new Date(Number(BigInt(fills[0].at) / 1_000_000n)).toISOString().slice(5, 16).replace("T", " ")} UTC` : "your fills appear here"],
+  ];
+  return (
+    <>
+      <div className="ko-tiles">{tiles.map(([k, v, d]) => <div key={k} className="ko-card ko-tile"><span>{k}</span><b className={k === "Total P&L" ? (pnl >= 0 ? "is-up" : "is-down") : ""}>{v}</b><em>{d}</em></div>)}</div>
+      <div className="ko-grid">
+        <div className="ko-col">
+          <Positions positions={positions} markets={markets} held={held} pets={pets} onPick={onPick} onDone={onDone} />
+        </div>
+        <div className="ko-col">
+          <div className="ko-card ko-pos"><FillsTable fills={fills} markets={all} pets={pets} /></div>
+        </div>
+      </div>
+    </>
+  );
+}
+
 /** The record of a riddle pet's past riddle markets, newest last. */
 function riddleRecord(all: Market[], petId: string) {
   return all.filter((m) => m.kind.kind === "riddle" && m.kind.pet === petId && m.status === "resolved").sort((a, b) => Number(a.id) - Number(b.id)).slice(-6)
@@ -127,13 +166,15 @@ export function PredictClient() {
   const list = useMemo(() => (data?.markets ?? []).filter((m) => m.kind.kind !== "season" && m.status === "open").sort((a, b) => ms(a.close_at) - ms(b.close_at)), [data]);
   const resolved = useMemo(() => (data?.markets ?? []).filter((m) => m.kind.kind !== "season" && m.status !== "open").slice(0, 12), [data]);
   const [sel, setSel] = useState<string | null>(null);
+  const [view, setView] = useState<"mine" | null>(null);
   const [pickRaw, setPick] = useState(0);
   const [req, setReq] = useState<SideRequest>({ side: "buy", n: 0 });
   const ask = (i: number, side: "buy" | "sell") => { setPick(i); setReq((r) => ({ side, n: r.n + 1 })); };
-  useEffect(() => { const q = new URLSearchParams(window.location.search); if (q.get("m")) { setSel(q.get("m")); setPick(Number(q.get("o")) || 0); } }, []);
+  useEffect(() => { const q = new URLSearchParams(window.location.search); if (q.get("m")) { setSel(q.get("m")); setPick(Number(q.get("o")) || 0); } else if (q.get("view") === "mine") setView("mine"); }, []);
   const open = (id: string | null, o = 0) => {
-    setSel(id); setPick(o);
+    setSel(id); setPick(o); setView(null);
     const u = new URL(window.location.href);
+    u.searchParams.delete("view");
     if (id) { u.searchParams.set("m", id); u.searchParams.set("o", String(o)); } else { u.searchParams.delete("m"); u.searchParams.delete("o"); }
     window.history.replaceState(null, "", u);
     window.scrollTo({ top: 0 });
@@ -149,8 +190,29 @@ export function PredictClient() {
   if (!data) return <div className="ko-card ko-note">Reading the markets…</div>;
   if (!data.live) return <NotLive />;
 
-  const modes = <nav className="ko-modes" aria-label="Kibble Odds"><Link href="/predict" className="is-on" onClick={() => open(null)}><b>Predict</b><span>today’s questions · pick and sell</span></Link><Link href="/trade"><b>Trade</b><span>season shares · candles</span></Link><a href="#positions"><b>Mine</b><span>positions and claims</span></a></nav>;
-  const mine = <div id="positions"><Positions positions={positions} markets={data.markets} held={held} pets={pets} onPick={(id, o, side) => { const x = data.markets.find((y) => y.id === id) ?? held.find((y) => y.id === id); if (x?.kind.kind === "season") window.location.href = `/trade?m=${id}&o=${o}`; else { open(id, o); if (side) setReq((r) => ({ side, n: r.n + 1 })); } }} onDone={done} />{fills.fills.length > 0 && <div className="ko-card ko-pos"><FillsTable fills={fills.fills} markets={[...data.markets, ...held]} pets={pets} only={(x) => x?.kind.kind !== "season"} compact /></div>}</div>;
+  const goMine = () => {
+    setSel(null); setView("mine");
+    const u = new URL(window.location.href);
+    u.searchParams.delete("m"); u.searchParams.delete("o"); u.searchParams.set("view", "mine");
+    window.history.replaceState(null, "", u);
+    window.scrollTo({ top: 0 });
+  };
+  const modes = <nav className="ko-modes" aria-label="Kibble Odds"><Link href="/predict" className={view === "mine" ? "" : "is-on"} aria-current={view === "mine" ? undefined : "page"} onClick={(e) => { e.preventDefault(); open(null); }}><b>Predict</b><span>today’s questions · pick and sell</span></Link><Link href="/trade"><b>Trade</b><span>season shares · candles</span></Link><Link href="/predict?view=mine" className={view === "mine" ? "is-on is-mine" : ""} aria-current={view === "mine" ? "page" : undefined} onClick={(e) => { e.preventDefault(); goMine(); }}><b>Mine</b><span>positions and claims</span></Link></nav>;
+  const pickFromMine = (id: string, o: number, side?: "buy" | "sell") => { const x = data.markets.find((y) => y.id === id) ?? held.find((y) => y.id === id); if (x?.kind.kind === "season") window.location.href = `/trade?m=${id}&o=${o}`; else { open(id, o); if (side) setReq((r) => ({ side, n: r.n + 1 })); } };
+
+  if (view === "mine" && !m) {
+    return (
+      <div className="ko-wrap">
+        <ToastHost />
+        <div className="ko-head">
+          <div><span className="ko-eyebrow">Kibble Odds · Mine</span><h1>Your positions</h1><p>Everything you hold on Predict and Trade, what it’s worth now, what you can claim, and every trade you’ve made.</p></div>
+          {modes}
+        </div>
+        <MineView account={wallet.account} connect={wallet.connect} positions={positions} markets={data.markets} held={held} pets={pets} fills={fills.fills} onPick={pickFromMine} onDone={done} />
+      </div>
+    );
+  }
+  const mine = <div id="positions"><Positions positions={positions} markets={data.markets} held={held} pets={pets} onPick={pickFromMine} onDone={done} />{fills.fills.length > 0 && <div className="ko-card ko-pos"><FillsTable fills={fills.fills} markets={[...data.markets, ...held]} pets={pets} only={(x) => x?.kind.kind !== "season"} compact /></div>}</div>;
 
   if (!m || m.kind.kind === "season") {
     return (

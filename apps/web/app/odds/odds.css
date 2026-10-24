@@ -301,3 +301,9 @@ html[data-kt-palette="cvd"] .kt-lrow i.is-dn{background:#f2994a1f}html[data-kt-p
 .ko-fill .is-up{color:var(--k-up)}.ko-fill .is-down{color:var(--k-dn)}
 .kt-mode{align-self:flex-start}
 .kt-fillbox{padding:12px 14px}
+/* Mine (portfolio) */
+.ko-modes a.is-on.is-mine{background:#efedf3;box-shadow:inset 0 0 0 2px var(--k-ink)}.ko-modes a.is-on.is-mine b{color:var(--k-ink)}
+.ko-tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(200px,100%),1fr));gap:12px}
+.ko-tile{padding:16px 18px;display:flex;flex-direction:column;gap:4px}.ko-tile span{font-size:12px;font-weight:800;letter-spacing:.06em;text-transform:uppercase;color:var(--k-soft)}
+.ko-tile b{font:600 26px "Fredoka",sans-serif}.ko-tile b.is-up{color:var(--k-up)}.ko-tile b.is-down{color:var(--k-dn)}.ko-tile em{font-style:normal;font-size:12px;color:var(--k-soft)}
+.ko-empty{padding:28px;display:flex;flex-direction:column;gap:10px;align-items:flex-start;max-width:640px}.ko-empty b{font:600 22px "Fredoka",sans-serif}.ko-empty span{color:var(--k-soft)}.ko-empty .ko-go{padding:0 22px}

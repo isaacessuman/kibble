@@ -208,7 +208,7 @@ function Standings({ m, pets, info, hist, onOpen }: { m: Market; pets: Record<st
     <>
       <div className="kt-shead">
         <div><span className="kt-eyebrow">Kibble Odds · Trade</span><h1>{s?.name ?? SEASON_NAMES[seasonOf(m)] ?? "Season"} standings</h1><p>{s ? `${new Date(s.start).toUTCString().slice(5, 11)} – ${new Date(s.end).toUTCString().slice(5, 11)} · ${info?.played ?? 0} of ${info?.total ?? 4} Sundays played · ` : ""}the pet that tops the season pays 1 NEAR a share. Sell any time before.</p></div>
-        <nav className="ko-modes" aria-label="Kibble Odds"><Link href="/predict"><b>Predict</b><span>today’s questions · pick and sell</span></Link><Link href="/trade" className="is-on is-trade"><b>Trade</b><span>season shares · candles</span></Link><a href="#holdings"><b>Mine</b><span>holdings</span></a></nav>
+        <nav className="ko-modes" aria-label="Kibble Odds"><Link href="/predict"><b>Predict</b><span>today’s questions · pick and sell</span></Link><Link href="/trade" className="is-on is-trade"><b>Trade</b><span>season shares · candles</span></Link><Link href="/predict?view=mine"><b>Mine</b><span>positions and claims</span></Link></nav>
       </div>
       <div className="kt-tiles">
         <div className="kt-panel kt-tile"><em>Season volume</em><b>{nearFmt(yocto(m.volume))} NEAR</b><span>{m.trades} trades</span></div>
@@ -280,7 +280,7 @@ export function TradeClient() {
   if (!data) return <div className="kt-panel kt-note">Reading the markets…</div>;
   if (!data.live) return <NotLive />;
   if (!m) return (
-    <div className="kt-wrap"><div className="kt-panel kt-empty"><nav className="ko-modes" aria-label="Kibble Odds"><Link href="/predict"><b>Predict</b><span>today’s questions · pick and sell</span></Link><Link href="/trade" className="is-on is-trade"><b>Trade</b><span>season shares · candles</span></Link></nav><span className="kt-eyebrow">Kibble Odds · Trade</span><h1>{info?.season?.name ?? "Season 1"} opens soon</h1><p>Season shares: one per pet, priced all season by every Sunday result, paying 1 NEAR a share for the pet that tops the season. The market opens on its own within the hour once the house pool can fund it.</p><Link href="/predict">Today’s questions are on Predict ›</Link></div></div>
+    <div className="kt-wrap"><div className="kt-panel kt-empty"><nav className="ko-modes" aria-label="Kibble Odds"><Link href="/predict"><b>Predict</b><span>today’s questions · pick and sell</span></Link><Link href="/trade" className="is-on is-trade"><b>Trade</b><span>season shares · candles</span></Link><Link href="/predict?view=mine"><b>Mine</b><span>positions and claims</span></Link></nav><span className="kt-eyebrow">Kibble Odds · Trade</span><h1>{info?.season?.name ?? "Season 1"} opens soon</h1><p>Season shares: one per pet, priced all season by every Sunday result, paying 1 NEAR a share for the pet that tops the season. The market opens on its own within the hour once the house pool can fund it.</p><Link href="/predict">Today’s questions are on Predict ›</Link></div></div>
   );
 
   const holdings = (
