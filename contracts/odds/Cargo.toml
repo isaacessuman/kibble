@@ -1,0 +1,15 @@
+[package]
+name = "kibble-odds"
+version = "0.1.0"
+edition = "2021"
+description = "Kibble Odds: share markets on Kibble duels and the Sunday tournament, priced by an LMSR market maker."
+license = "MIT"
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+near-sdk = { workspace = true }
+
+[dev-dependencies]
+near-sdk = { workspace = true, features = ["unit-testing"] }

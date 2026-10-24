@@ -1,0 +1,756 @@
+//! Kibble Odds: share markets on Kibble's own events, priced by an automated market maker.
+//!
+//! A market is a question with one outcome per pet: "who wins duel #31?" (two pets) or "who wins
+//! Sunday?" (the tournament field). Anyone buys shares in a pet with NEAR (or wNEAR from any chain
+//! through NEAR Intents) and may sell them back until the market closes. When it resolves, each
+//! share of the winner pays 1 NEAR and the rest pay nothing; if it is void, everyone gets back
+//! what they put in. Prices come from the LMSR in `lmsr.rs`, so there is always a price and the
+//! house, which funds each market from its pool, can lose at most b · ln n per market.
+//!
+//! Who decides (docs/ODDS-RESEARCH.md, rules R1–R4):
+//! - A duel market resolves only from the arena contract's own record of that duel, read by a
+//!   cross-contract call anyone can trigger. The brain seals the duel's riddle hash at the bell;
+//!   the arena must report the same hash, or the market is void.
+//! - A tournament market is resolved by the brain naming the champion, which must be in the field.
+//! - Anything not resolved in time can be voided by anyone, and voids refund in full.
+//! - The accounts that write results (brain, admin) and the owners of a duel's pets cannot trade.
+//!
+//! Fees: 2% of every buy and sell, held in the market until it ends: 1% to the treasury, 1% to the
+//! pet the trade was about, paid into its bowl on pets.kibble.near. A void refunds fees too.
+
+use near_sdk::json_types::{U128, U64};
+use near_sdk::serde::Deserialize;
+use near_sdk::serde_json::{self, Value};
+use near_sdk::store::{IterableMap, LookupMap};
+use near_sdk::{env, log, near, require, AccountId, BorshStorageKey, Gas, NearToken, PanicOnDefault, Promise, PromiseError, PromiseOrValue};
+
+pub mod lmsr;
+use lmsr::FP;
+
+/// Shares and NEAR are both counted in yoctoNEAR on the outside and micro-NEAR inside the maths.
+const MICRO: u128 = 1_000_000_000_000_000_000;
+const MIN_TRADE: u128 = 10_000_000_000_000_000_000_000; // 0.01 NEAR
+/// Charged once per account per market, for the position's storage.
+const POSITION_STORAGE: u128 = 2_000_000_000_000_000_000_000; // 0.002 NEAR
+const FEE_TREASURY_BPS: u128 = 100;
+const FEE_PET_BPS: u128 = 100;
+const BPS: u128 = 10_000;
+const MAX_OUTCOMES: usize = 16;
+const TRADE_LOG: usize = 400;
+const NS_DAY: u64 = 86_400_000_000_000;
+const GAS_VIEW: Gas = Gas::from_tgas(10);
+const GAS_CALLBACK: Gas = Gas::from_tgas(30);
+const GAS_FEED: Gas = Gas::from_tgas(30);
+const GAS_UNWRAP: Gas = Gas::from_tgas(10);
+
+#[derive(BorshStorageKey)]
+#[near]
+enum Key {
+    Markets,
+    Positions,
+    AccountMarkets,
+    Trades,
+    PetFees,
+}
+
+#[near(serializers = [json, borsh])]
+#[derive(Clone, Debug, PartialEq)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum MarketKind {
+    Duel { duel_id: u64 },
+    Tournament { week: String },
+}
+
+#[near(serializers = [json, borsh])]
+#[derive(Clone, Copy, Debug, PartialEq)]
+#[serde(rename_all = "snake_case")]
+pub enum Status {
+    Open,
+    Resolved,
+    Void,
+}
+
+#[near(serializers = [borsh])]
+#[derive(Clone, Debug)]
+pub struct Market {
+    pub kind: MarketKind,
+    pub question: String,
+    /// pet ids, one per outcome
+    pub outcomes: Vec<String>,
+    /// liquidity, micro-NEAR
+    pub b: u128,
+    /// shares sold per outcome, micro
+    pub q: Vec<u128>,
+    pub close_at: u64,
+    pub created_at: u64,
+    pub status: Status,
+    pub winner: Option<u8>,
+    /// the house's stake (b ln n), yocto
+    pub reserve: u128,
+    /// money the market maker holds from trades (costs in − proceeds out), yocto
+    pub cash: u128,
+    /// fees held until the market ends: treasury part, and per outcome the pet's part, yocto
+    pub fee_treasury: u128,
+    pub fee_pets: Vec<u128>,
+    /// money still owed to holders after resolution (paid out by claims), yocto
+    pub owed: u128,
+    pub volume: u128,
+    pub trades: u64,
+    pub sealed_hash: Option<String>,
+    pub barred: Vec<AccountId>,
+    /// a resolve call is in flight
+    pub resolving: bool,
+}
+
+#[near(serializers = [borsh])]
+#[derive(Clone, Debug, Default)]
+pub struct Position {
+    /// shares per outcome, micro
+    pub shares: Vec<u128>,
+    /// yocto put in (gross, fees included)
+    pub paid_in: u128,
+    /// yocto taken out by sells (net of fees)
+    pub taken_out: u128,
+    pub claimed: bool,
+}
+
+#[near(serializers = [borsh, json])]
+#[derive(Clone, Debug)]
+pub struct Trade {
+    pub at: U64,
+    pub outcome: u8,
+    pub buy: bool,
+    pub shares: U128,
+    pub near: U128,
+    /// the outcome's price after the trade, in millionths
+    pub price_after: u32,
+}
+
+#[near(serializers = [json])]
+#[derive(Clone, Debug)]
+pub struct MarketView {
+    pub id: U64,
+    pub kind: MarketKind,
+    pub question: String,
+    pub outcomes: Vec<String>,
+    /// prices in millionths, one per outcome
+    pub prices: Vec<u32>,
+    pub shares: Vec<U128>,
+    pub b: U128,
+    pub close_at: U64,
+    pub created_at: U64,
+    pub status: Status,
+    pub open: bool,
+    pub winner: Option<u8>,
+    pub volume: U128,
+    pub trades: U64,
+    pub sealed: bool,
+    pub max_house_loss: U128,
+}
+
+#[near(serializers = [json])]
+#[derive(Clone, Debug)]
+pub struct PositionView {
+    pub market_id: U64,
+    pub shares: Vec<U128>,
+    pub paid_in: U128,
+    pub taken_out: U128,
+    pub claimed: bool,
+    /// what claim would pay right now (0 while open)
+    pub claimable: U128,
+    /// what the shares would sell for right now (0 once closed)
+    pub value_now: U128,
+}
+
+#[near(serializers = [json])]
+#[derive(Clone, Debug)]
+pub struct Quote {
+    pub shares: U128,
+    pub near: U128,
+    pub fee: U128,
+    pub avg_price: u32,
+    pub price_after: u32,
+}
+
+#[near(serializers = [json, borsh])]
+#[derive(Clone, Debug)]
+pub struct Config {
+    pub admin: AccountId,
+    pub brain: AccountId,
+    pub arena: AccountId,
+    pub pets: AccountId,
+    pub wrap_token: AccountId,
+}
+
+#[near(serializers = [json])]
+#[derive(Clone, Debug)]
+pub struct Book {
+    pub pool: U128,
+    pub reserved: U128,
+    pub treasury: U128,
+    pub pet_fees_pending: U128,
+    pub markets: U64,
+}
+
+#[derive(PanicOnDefault)]
+#[near(contract_state)]
+pub struct Contract {
+    config: Config,
+    markets: IterableMap<u64, Market>,
+    next_id: u64,
+    positions: LookupMap<(u64, AccountId), Position>,
+    account_markets: LookupMap<AccountId, Vec<u64>>,
+    trades: LookupMap<u64, Vec<Trade>>,
+    pet_fees: LookupMap<String, u128>,
+    pet_fees_total: u128,
+    /// the house's money for funding markets, not yet reserved
+    pool: u128,
+    reserved: u128,
+    treasury: u128,
+}
+
+fn micro(yocto: u128) -> i128 {
+    (yocto / MICRO) as i128
+}
+fn yocto(micro: i128) -> u128 {
+    (micro.max(0) as u128) * MICRO
+}
+fn ppm(fp: i128) -> u32 {
+    (fp.clamp(0, FP) / 1_000_000_000_000) as u32
+}
+
+#[near]
+impl Contract {
+    #[init]
+    pub fn new(config: Config) -> Self {
+        Self {
+            config,
+            markets: IterableMap::new(Key::Markets),
+            next_id: 1,
+            positions: LookupMap::new(Key::Positions),
+            account_markets: LookupMap::new(Key::AccountMarkets),
+            trades: LookupMap::new(Key::Trades),
+            pet_fees: LookupMap::new(Key::PetFees),
+            pet_fees_total: 0,
+            pool: 0,
+            reserved: 0,
+            treasury: 0,
+        }
+    }
+
+    // ------------------------------------------------------------------ house
+
+    /// Admin: add NEAR to the pool that funds new markets.
+    #[payable]
+    pub fn fund(&mut self) -> U128 {
+        self.assert_admin();
+        self.pool += env::attached_deposit().as_yoctonear();
+        U128(self.pool)
+    }
+
+    /// Admin: take NEAR back out of the unreserved pool.
+    pub fn withdraw_pool(&mut self, amount: U128) -> Promise {
+        self.assert_admin();
+        require!(amount.0 <= self.pool, "Not that much unreserved in the pool");
+        self.pool -= amount.0;
+        Promise::new(self.config.admin.clone()).transfer(NearToken::from_yoctonear(amount.0))
+    }
+
+    pub fn withdraw_treasury(&mut self, amount: U128) -> Promise {
+        self.assert_admin();
+        require!(amount.0 <= self.treasury, "Not that much in the treasury");
+        self.treasury -= amount.0;
+        Promise::new(self.config.admin.clone()).transfer(NearToken::from_yoctonear(amount.0))
+    }
+
+    // ---------------------------------------------------------------- markets
+
+    /// Brain: open a market on duel `duel_id` between `pet_a` and `pet_b`, closing at `close_at`
+    /// (the bell, ns). `barred` are the two owners and any account that must not trade it.
+    pub fn create_duel_market(&mut self, duel_id: U64, pet_a: String, pet_b: String, close_at: U64, b: U128, barred: Vec<AccountId>) -> U64 {
+        self.assert_brain();
+        require!(!self.markets.values().any(|m| m.kind == MarketKind::Duel { duel_id: duel_id.0 } && m.status == Status::Open), "This duel already has an open market");
+        let q = format!("Who wins duel #{}: {} or {}?", duel_id.0, pet_a, pet_b);
+        self.open_market(MarketKind::Duel { duel_id: duel_id.0 }, q, vec![pet_a, pet_b], close_at.0, b.0, barred)
+    }
+
+    /// Brain: open the week's tournament market over `pets`, closing when the tournament starts.
+    pub fn create_tournament_market(&mut self, week: String, pets: Vec<String>, close_at: U64, b: U128) -> U64 {
+        self.assert_brain();
+        require!(week.len() <= 16, "week too long");
+        let q = format!("Who wins the Sunday tournament, {}?", week);
+        self.open_market(MarketKind::Tournament { week }, q, pets, close_at.0, b.0, vec![])
+    }
+
+    fn open_market(&mut self, kind: MarketKind, question: String, outcomes: Vec<String>, close_at: u64, b: u128, mut barred: Vec<AccountId>) -> U64 {
+        require!(outcomes.len() >= 2 && outcomes.len() <= MAX_OUTCOMES, "Between 2 and 16 outcomes");
+        let mut seen = outcomes.clone();
+        seen.sort();
+        seen.dedup();
+        require!(seen.len() == outcomes.len(), "Each pet once");
+        require!(outcomes.iter().all(|o| !o.is_empty() && o.len() <= 20 && o.bytes().all(|c| c.is_ascii_digit())), "Bad pet id");
+        require!(close_at > env::block_timestamp(), "Closes in the past");
+        require!((MICRO * 10_000..=MICRO * 1_000_000_000).contains(&b), "b between 0.01 and 1000 NEAR");
+        let reserve = yocto(lmsr::max_loss(micro(b), outcomes.len()));
+        require!(reserve <= self.pool, "The pool cannot fund this market; fund() first");
+        self.pool -= reserve;
+        self.reserved += reserve;
+        barred.push(self.config.brain.clone());
+        barred.push(self.config.admin.clone());
+        barred.truncate(8);
+        let id = self.next_id;
+        self.next_id += 1;
+        let n = outcomes.len();
+        self.markets.insert(id, Market {
+            kind, question, outcomes, b: b / MICRO, q: vec![0; n], close_at, created_at: env::block_timestamp(), status: Status::Open, winner: None,
+            reserve, cash: 0, fee_treasury: 0, fee_pets: vec![0; n], owed: 0, volume: 0, trades: 0, sealed_hash: None, barred, resolving: false,
+        });
+        log!("EVENT_JSON:{}", serde_json::json!({"standard":"kibble-odds","version":"1.0.0","event":"market_open","data":{"id":U64(id)}}));
+        U64(id)
+    }
+
+    // ---------------------------------------------------------------- trading
+
+    /// Buy shares of `outcome` with the attached NEAR. Refuses if fewer than `min_shares` would come.
+    #[payable]
+    pub fn buy(&mut self, market_id: U64, outcome: u8, min_shares: U128) -> PositionView {
+        let who = env::predecessor_account_id();
+        let amount = env::attached_deposit().as_yoctonear();
+        self.internal_buy(market_id.0, outcome, amount, min_shares.0, who)
+    }
+
+    /// Sell `shares` of `outcome` back to the market. Refuses if it would pay less than `min_near`.
+    pub fn sell(&mut self, market_id: U64, outcome: u8, shares: U128, min_near: U128) -> Promise {
+        let who = env::predecessor_account_id();
+        let now = env::block_timestamp();
+        let mut m = self.markets.get(&market_id.0).cloned().expect("No such market");
+        require!(m.status == Status::Open && now < m.close_at && !m.resolving, "This market is closed");
+        let i = outcome as usize;
+        require!(i < m.outcomes.len(), "No such outcome");
+        let key = (market_id.0, who.clone());
+        let mut pos = self.positions.get(&key).cloned().expect("You hold no shares here");
+        let sh = (shares.0 / MICRO) as i128;
+        require!(sh > 0 && (sh as u128) <= pos.shares[i], "You don't hold that many shares");
+        let q: Vec<i128> = m.q.iter().map(|x| *x as i128).collect();
+        let gross = yocto(lmsr::proceeds_for(&q, m.b as i128, i, sh));
+        let (ft, fp) = (gross * FEE_TREASURY_BPS / BPS, gross * FEE_PET_BPS / BPS);
+        let net = gross - ft - fp;
+        require!(net >= min_near.0, "The price moved; selling now pays less than you asked for");
+        m.q[i] -= sh as u128;
+        m.cash -= gross.min(m.cash);
+        m.fee_treasury += ft;
+        m.fee_pets[i] += fp;
+        m.volume += gross;
+        m.trades += 1;
+        pos.shares[i] -= sh as u128;
+        pos.taken_out += net;
+        self.log_trade(market_id.0, &m, i, false, sh as u128 * MICRO, gross);
+        self.markets.insert(market_id.0, m);
+        self.positions.insert(key, pos);
+        Promise::new(who).transfer(NearToken::from_yoctonear(net))
+    }
+
+    /// NEAR Intents and wNEAR: msg {"market_id":"7","outcome":1,"min_shares":"0","beneficiary":"x.near"}.
+    /// The shares belong to `beneficiary` (default: the sender). A bet that cannot be placed (closed
+    /// market, barred account, below minimum, bad msg) is refunded in full by returning the amount.
+    pub fn ft_on_transfer(&mut self, sender_id: AccountId, amount: U128, msg: String) -> PromiseOrValue<U128> {
+        require!(env::predecessor_account_id() == self.config.wrap_token, "Only wNEAR is accepted");
+        #[derive(Deserialize)]
+        #[serde(crate = "near_sdk::serde")]
+        struct Msg {
+            market_id: U64,
+            outcome: u8,
+            #[serde(default)]
+            min_shares: Option<U128>,
+            #[serde(default)]
+            beneficiary: Option<AccountId>,
+        }
+        let Ok(parsed) = serde_json::from_str::<Msg>(&msg) else { return PromiseOrValue::Value(amount) };
+        let who = parsed.beneficiary.unwrap_or(sender_id);
+        if !self.can_buy(parsed.market_id.0, parsed.outcome, amount.0, &who) {
+            return PromiseOrValue::Value(amount);
+        }
+        self.internal_buy(parsed.market_id.0, parsed.outcome, amount.0, parsed.min_shares.map(|x| x.0).unwrap_or(0), who);
+        // the market's books are in NEAR: unwrap what was kept
+        PromiseOrValue::Promise(
+            Promise::new(self.config.wrap_token.clone())
+                .function_call("near_withdraw".to_string(), serde_json::json!({ "amount": amount }).to_string().into_bytes(), NearToken::from_yoctonear(1), GAS_UNWRAP)
+                .then(Self::ext(env::current_account_id()).with_static_gas(Gas::from_tgas(5)).on_unwrapped()),
+        )
+    }
+
+    #[private]
+    pub fn on_unwrapped(&mut self, #[callback_result] r: Result<(), PromiseError>) -> U128 {
+        if r.is_err() {
+            log!("near_withdraw failed; the wNEAR stays on this account for the admin to unwrap");
+        }
+        U128(0)
+    }
+
+    fn can_buy(&self, market_id: u64, outcome: u8, amount: u128, who: &AccountId) -> bool {
+        let Some(m) = self.markets.get(&market_id) else { return false };
+        m.status == Status::Open && !m.resolving && env::block_timestamp() < m.close_at && (outcome as usize) < m.outcomes.len() && amount >= MIN_TRADE && !m.barred.contains(who)
+    }
+
+    fn internal_buy(&mut self, market_id: u64, outcome: u8, amount: u128, min_shares: u128, who: AccountId) -> PositionView {
+        require!(self.can_buy(market_id, outcome, amount, &who), "You can't buy here: closed, barred, or below 0.01 NEAR");
+        let mut m = self.markets.get(&market_id).cloned().unwrap();
+        let i = outcome as usize;
+        let key = (market_id, who.clone());
+        let fresh = !self.positions.contains_key(&key);
+        let storage = if fresh { POSITION_STORAGE } else { 0 };
+        let (ft, fp) = (amount * FEE_TREASURY_BPS / BPS, amount * FEE_PET_BPS / BPS);
+        let spend = amount - ft - fp - storage;
+        let q: Vec<i128> = m.q.iter().map(|x| *x as i128).collect();
+        let sh = lmsr::shares_for(&q, m.b as i128, i, micro(spend));
+        require!(sh > 0 && (sh as u128) * MICRO >= min_shares, "The price moved; this buys fewer shares than you asked for");
+        let mut after = q.clone();
+        after[i] += sh;
+        let cost = yocto(lmsr::cost(&after, m.b as i128) - lmsr::cost(&q, m.b as i128) + 1).min(spend);
+        // what the maths did not use (rounding, at most a micro-NEAR) goes to the treasury
+        self.treasury += spend - cost + storage;
+        m.q[i] += sh as u128;
+        m.cash += cost;
+        m.fee_treasury += ft;
+        m.fee_pets[i] += fp;
+        m.volume += amount;
+        m.trades += 1;
+        let mut pos = self.positions.get(&key).cloned().unwrap_or_else(|| Position { shares: vec![0; m.outcomes.len()], ..Default::default() });
+        pos.shares[i] += sh as u128;
+        pos.paid_in += amount;
+        self.log_trade(market_id, &m, i, true, sh as u128 * MICRO, amount);
+        if fresh {
+            let mut list = self.account_markets.get(&who).cloned().unwrap_or_default();
+            list.push(market_id);
+            if list.len() > 200 {
+                list.remove(0);
+            }
+            self.account_markets.insert(who.clone(), list);
+        }
+        self.markets.insert(market_id, m);
+        self.positions.insert(key, pos.clone());
+        self.view_position(market_id, &pos)
+    }
+
+    fn log_trade(&mut self, id: u64, m: &Market, i: usize, buy: bool, shares: u128, near: u128) {
+        let q: Vec<i128> = m.q.iter().map(|x| *x as i128).collect();
+        let p = lmsr::prices(&q, m.b as i128)[i];
+        let mut list = self.trades.get(&id).cloned().unwrap_or_default();
+        list.push(Trade { at: U64(env::block_timestamp()), outcome: i as u8, buy, shares: U128(shares), near: U128(near), price_after: ppm(p) });
+        if list.len() > TRADE_LOG {
+            list.remove(0);
+        }
+        self.trades.insert(id, list);
+        log!("EVENT_JSON:{}", serde_json::json!({"standard":"kibble-odds","version":"1.0.0","event":if buy {"buy"} else {"sell"},"data":{"market":U64(id),"outcome":i,"shares":U128(shares),"near":U128(near),"price_after":ppm(p)}}));
+    }
+
+    // ------------------------------------------------------------- resolution
+
+    /// Brain: at the bell, seal the hash of the riddle the duel will use. Once per market.
+    pub fn seal(&mut self, market_id: U64, riddle_hash: String) {
+        self.assert_brain();
+        let mut m = self.markets.get(&market_id.0).cloned().expect("No such market");
+        require!(matches!(m.kind, MarketKind::Duel { .. }), "Only duel markets are sealed");
+        require!(m.status == Status::Open && m.sealed_hash.is_none(), "Already sealed or ended");
+        require!(env::block_timestamp() >= m.close_at, "Seal at the bell, not before");
+        require!(riddle_hash.len() == 64 && riddle_hash.bytes().all(|c| c.is_ascii_hexdigit()), "riddle_hash is 64 hex characters");
+        m.sealed_hash = Some(riddle_hash.to_ascii_lowercase());
+        self.markets.insert(market_id.0, m);
+    }
+
+    /// Anyone, after the bell: read the duel from the arena and settle the market from it.
+    pub fn resolve_duel(&mut self, market_id: U64) -> Promise {
+        let mut m = self.markets.get(&market_id.0).cloned().expect("No such market");
+        let MarketKind::Duel { duel_id } = m.kind else { env::panic_str("Not a duel market") };
+        require!(m.status == Status::Open && !m.resolving, "Already ended or resolving");
+        require!(env::block_timestamp() >= m.close_at, "The bell hasn't rung");
+        m.resolving = true;
+        self.markets.insert(market_id.0, m);
+        Promise::new(self.config.arena.clone())
+            .function_call("get_duel".to_string(), serde_json::json!({ "duel_id": duel_id }).to_string().into_bytes(), NearToken::from_yoctonear(0), GAS_VIEW)
+            .then(Self::ext(env::current_account_id()).with_static_gas(GAS_CALLBACK).on_duel(market_id))
+    }
+
+    #[private]
+    pub fn on_duel(&mut self, market_id: U64, #[callback_result] duel: Result<Option<Value>, PromiseError>) -> String {
+        self.settle_from_duel(market_id, duel.ok())
+    }
+
+    fn settle_from_duel(&mut self, market_id: U64, duel: Option<Option<Value>>) -> String {
+        let mut m = self.markets.get(&market_id.0).cloned().expect("No such market");
+        m.resolving = false;
+        self.markets.insert(market_id.0, m.clone());
+        let Some(Some(d)) = duel else { return "the arena did not answer".into() };
+        let status = d["status"].as_str().unwrap_or("");
+        let late = env::block_timestamp() > m.close_at + NS_DAY;
+        let pets_match = d["pet_a"].as_str() == Some(m.outcomes[0].as_str()) && d["pet_b"].as_str() == Some(m.outcomes[1].as_str());
+        if status == "cancelled" || !pets_match {
+            self.end(market_id.0, None);
+            return "void: the duel was cancelled or is not this market's duel".into();
+        }
+        if status != "settled" {
+            if late {
+                self.end(market_id.0, None);
+                return "void: not settled within a day of the bell".into();
+            }
+            return "not settled yet".into();
+        }
+        let hash = d["riddle_hash"].as_str().map(|h| h.to_ascii_lowercase());
+        if m.sealed_hash.is_none() || hash != m.sealed_hash {
+            self.end(market_id.0, None);
+            return "void: the riddle was not the one sealed at the bell".into();
+        }
+        let winner = match d["winner"].as_str().map(|w| w.to_ascii_lowercase()) {
+            Some(w) if w == "a" => Some(0u8),
+            Some(w) if w == "b" => Some(1u8),
+            _ => None,
+        };
+        self.end(market_id.0, winner);
+        if winner.is_some() { "resolved".into() } else { "void: a draw".into() }
+    }
+
+    /// Brain: name Sunday's champion. A champion outside the field voids the market.
+    pub fn resolve_tournament(&mut self, market_id: U64, champion: String) {
+        self.assert_brain();
+        let m = self.markets.get(&market_id.0).cloned().expect("No such market");
+        require!(matches!(m.kind, MarketKind::Tournament { .. }), "Not a tournament market");
+        require!(m.status == Status::Open, "Already ended");
+        require!(env::block_timestamp() >= m.close_at, "The tournament hasn't started");
+        let winner = m.outcomes.iter().position(|o| *o == champion).map(|i| i as u8);
+        self.end(market_id.0, winner);
+    }
+
+    /// Anyone: void a market nobody resolved in time (a day after the bell for a duel, a week
+    /// after the start for a tournament).
+    pub fn void_stale(&mut self, market_id: U64) {
+        let m = self.markets.get(&market_id.0).cloned().expect("No such market");
+        require!(m.status == Status::Open && !m.resolving, "Already ended or resolving");
+        let wait = match m.kind { MarketKind::Duel { .. } => NS_DAY, MarketKind::Tournament { .. } => 7 * NS_DAY };
+        require!(env::block_timestamp() > m.close_at + wait, "Not stale yet");
+        self.end(market_id.0, None);
+    }
+
+    /// Settle the books: on a result, the winner's shares are owed 1 NEAR each, fees move to the
+    /// treasury and the pets, and the house keeps or gives back the difference; on a void, everyone
+    /// is owed what they put in (fees included), and the house covers any shortfall from its stake.
+    fn end(&mut self, id: u64, winner: Option<u8>) {
+        let mut m = self.markets.get(&id).cloned().expect("No such market");
+        let held = m.cash + m.reserve + m.fee_treasury + m.fee_pets.iter().sum::<u128>();
+        self.reserved -= m.reserve;
+        match winner {
+            Some(w) => {
+                let owed = m.q[w as usize] * MICRO;
+                // the LMSR guarantees cash + reserve covers the winner's shares
+                let covered = owed.min(m.cash + m.reserve);
+                m.owed = covered;
+                self.pool += m.cash + m.reserve - covered;
+                self.treasury += m.fee_treasury;
+                for (i, f) in m.fee_pets.iter().enumerate() {
+                    if *f > 0 {
+                        let cur = self.pet_fees.get(&m.outcomes[i]).copied().unwrap_or(0);
+                        self.pet_fees.insert(m.outcomes[i].clone(), cur + f);
+                        self.pet_fees_total += f;
+                    }
+                }
+                m.status = Status::Resolved;
+                m.winner = Some(w);
+            }
+            None => {
+                // refunds are worked out per position at claim time; hold everything for them
+                m.owed = held;
+                m.status = Status::Void;
+            }
+        }
+        log!("EVENT_JSON:{}", serde_json::json!({"standard":"kibble-odds","version":"1.0.0","event":"market_end","data":{"id":U64(id),"winner":winner,"status":m.status}}));
+        self.markets.insert(id, m);
+    }
+
+    /// Collect what a market owes you: 1 NEAR per winning share, or your money back if it was void.
+    pub fn claim(&mut self, market_id: U64) -> Promise {
+        let who = env::predecessor_account_id();
+        let mut m = self.markets.get(&market_id.0).cloned().expect("No such market");
+        let key = (market_id.0, who.clone());
+        let mut pos = self.positions.get(&key).cloned().expect("Nothing to claim here");
+        require!(!pos.claimed, "Already claimed");
+        let pay = self.claimable(&m, &pos);
+        require!(pay > 0, "Nothing to claim");
+        let pay = pay.min(m.owed);
+        m.owed -= pay;
+        pos.claimed = true;
+        self.markets.insert(market_id.0, m);
+        self.positions.insert(key, pos);
+        Promise::new(who).transfer(NearToken::from_yoctonear(pay))
+    }
+
+    fn claimable(&self, m: &Market, pos: &Position) -> u128 {
+        if pos.claimed {
+            return 0;
+        }
+        match m.status {
+            Status::Resolved => pos.shares[m.winner.unwrap() as usize] * MICRO,
+            Status::Void => pos.paid_in.saturating_sub(pos.taken_out),
+            Status::Open => 0,
+        }
+    }
+
+    /// Anyone: pay a pet's share of the fees into its bowl on the pets contract.
+    pub fn pay_pet(&mut self, pet_id: String) -> Promise {
+        let amount = self.pet_fees.get(&pet_id).copied().unwrap_or(0);
+        require!(amount >= 1_000_000_000_000_000_000_000, "Less than 0.001 NEAR owed to this pet");
+        self.pet_fees.remove(&pet_id);
+        self.pet_fees_total -= amount;
+        Promise::new(self.config.pets.clone()).function_call("feed".to_string(), serde_json::json!({ "pet_id": pet_id }).to_string().into_bytes(), NearToken::from_yoctonear(amount), GAS_FEED)
+    }
+
+    /// Admin: once every claim is in (or abandoned after 90 days), sweep what a void market still holds back to the pool.
+    pub fn sweep(&mut self, market_id: U64) {
+        self.assert_admin();
+        let mut m = self.markets.get(&market_id.0).cloned().expect("No such market");
+        require!(m.status != Status::Open, "Still open");
+        require!(env::block_timestamp() > m.close_at + 90 * NS_DAY, "Claims stay open for 90 days");
+        self.pool += m.owed;
+        m.owed = 0;
+        self.markets.insert(market_id.0, m);
+    }
+
+    // ------------------------------------------------------------------ views
+
+    pub fn get_market(&self, market_id: U64) -> Option<MarketView> {
+        self.markets.get(&market_id.0).map(|m| self.view(market_id.0, m))
+    }
+
+    pub fn markets(&self, from_index: Option<u32>, limit: Option<u32>, open_only: Option<bool>) -> Vec<MarketView> {
+        let now = env::block_timestamp();
+        let mut all: Vec<MarketView> = self
+            .markets
+            .iter()
+            .filter(|(_, m)| !open_only.unwrap_or(false) || (m.status == Status::Open && now < m.close_at))
+            .map(|(id, m)| self.view(*id, m))
+            .collect();
+        all.sort_by_key(|m| std::cmp::Reverse(m.id.0));
+        all.into_iter().skip(from_index.unwrap_or(0) as usize).take(limit.unwrap_or(50).min(100) as usize).collect()
+    }
+
+    pub fn trades(&self, market_id: U64) -> Vec<Trade> {
+        self.trades.get(&market_id.0).cloned().unwrap_or_default()
+    }
+
+    pub fn position(&self, market_id: U64, account_id: AccountId) -> Option<PositionView> {
+        self.positions.get(&(market_id.0, account_id)).map(|p| self.view_position(market_id.0, p))
+    }
+
+    pub fn positions_of(&self, account_id: AccountId) -> Vec<PositionView> {
+        self.account_markets
+            .get(&account_id)
+            .cloned()
+            .unwrap_or_default()
+            .into_iter()
+            .rev()
+            .filter_map(|id| self.positions.get(&(id, account_id.clone())).map(|p| self.view_position(id, p)))
+            .collect()
+    }
+
+    /// What `near` (yocto, fees included) buys of `outcome` right now.
+    pub fn quote_buy(&self, market_id: U64, outcome: u8, near: U128) -> Quote {
+        let m = self.markets.get(&market_id.0).expect("No such market");
+        let i = outcome as usize;
+        let fee = near.0 * (FEE_TREASURY_BPS + FEE_PET_BPS) / BPS;
+        let spend = near.0 - fee - POSITION_STORAGE.min(near.0 - fee);
+        let q: Vec<i128> = m.q.iter().map(|x| *x as i128).collect();
+        let sh = lmsr::shares_for(&q, m.b as i128, i, micro(spend));
+        let mut after = q.clone();
+        after[i] += sh;
+        let p = lmsr::prices(&after, m.b as i128)[i];
+        let avg = if sh > 0 { (micro(spend) * 1_000_000 / sh) as u32 } else { 0 };
+        Quote { shares: U128(sh as u128 * MICRO), near, fee: U128(fee), avg_price: avg, price_after: ppm(p) }
+    }
+
+    /// What selling `shares` of `outcome` pays right now, after fees.
+    pub fn quote_sell(&self, market_id: U64, outcome: u8, shares: U128) -> Quote {
+        let m = self.markets.get(&market_id.0).expect("No such market");
+        let i = outcome as usize;
+        let q: Vec<i128> = m.q.iter().map(|x| *x as i128).collect();
+        let sh = ((shares.0 / MICRO) as i128).min(q[i]);
+        let gross = yocto(lmsr::proceeds_for(&q, m.b as i128, i, sh));
+        let fee = gross * (FEE_TREASURY_BPS + FEE_PET_BPS) / BPS;
+        let mut after = q.clone();
+        after[i] -= sh;
+        let p = lmsr::prices(&after, m.b as i128)[i];
+        let avg = if sh > 0 { (micro(gross) * 1_000_000 / sh) as u32 } else { 0 };
+        Quote { shares: U128(sh as u128 * MICRO), near: U128(gross - fee), fee: U128(fee), avg_price: avg, price_after: ppm(p) }
+    }
+
+    pub fn book(&self) -> Book {
+        Book { pool: U128(self.pool), reserved: U128(self.reserved), treasury: U128(self.treasury), pet_fees_pending: U128(self.pet_fees_total), markets: U64(self.next_id - 1) }
+    }
+
+    pub fn pet_fees_of(&self, pet_id: String) -> U128 {
+        U128(self.pet_fees.get(&pet_id).copied().unwrap_or(0))
+    }
+
+    pub fn get_config(&self) -> Config {
+        self.config.clone()
+    }
+
+    fn view(&self, id: u64, m: &Market) -> MarketView {
+        let q: Vec<i128> = m.q.iter().map(|x| *x as i128).collect();
+        let prices = match (m.status, m.winner) {
+            (Status::Resolved, Some(w)) => (0..m.outcomes.len()).map(|i| if i == w as usize { 1_000_000 } else { 0 }).collect(),
+            _ => lmsr::prices(&q, m.b as i128).into_iter().map(ppm).collect(),
+        };
+        MarketView {
+            id: U64(id),
+            kind: m.kind.clone(),
+            question: m.question.clone(),
+            outcomes: m.outcomes.clone(),
+            prices,
+            shares: m.q.iter().map(|x| U128(x * MICRO)).collect(),
+            b: U128(m.b * MICRO),
+            close_at: U64(m.close_at),
+            created_at: U64(m.created_at),
+            status: m.status,
+            open: m.status == Status::Open && env::block_timestamp() < m.close_at,
+            winner: m.winner,
+            volume: U128(m.volume),
+            trades: U64(m.trades),
+            sealed: m.sealed_hash.is_some(),
+            max_house_loss: U128(m.reserve),
+        }
+    }
+
+    fn view_position(&self, id: u64, p: &Position) -> PositionView {
+        let m = self.markets.get(&id).expect("No such market");
+        let value_now = if m.status == Status::Open && env::block_timestamp() < m.close_at {
+            let mut q: Vec<i128> = m.q.iter().map(|x| *x as i128).collect();
+            let mut v = 0i128;
+            for (i, s) in p.shares.iter().enumerate() {
+                if *s > 0 {
+                    v += lmsr::proceeds_for(&q, m.b as i128, i, *s as i128);
+                    q[i] -= *s as i128;
+                }
+            }
+            yocto(v) * (BPS - FEE_TREASURY_BPS - FEE_PET_BPS) / BPS
+        } else {
+            0
+        };
+        PositionView {
+            market_id: U64(id),
+            shares: p.shares.iter().map(|x| U128(x * MICRO)).collect(),
+            paid_in: U128(p.paid_in),
+            taken_out: U128(p.taken_out),
+            claimed: p.claimed,
+            claimable: U128(self.claimable(m, p)),
+            value_now: U128(value_now),
+        }
+    }
+
+    fn assert_admin(&self) {
+        require!(env::predecessor_account_id() == self.config.admin, "Only the admin may call this");
+    }
+    fn assert_brain(&self) {
+        require!(env::predecessor_account_id() == self.config.brain, "Only the brain may call this");
+    }
+}
+
+#[cfg(test)]
+mod tests;
