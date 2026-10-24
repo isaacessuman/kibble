@@ -3,7 +3,7 @@ import { InMemoryKeyStore, Near } from "near-kit";
 import { ARENA, NETWORK, getPetsOf, getPetsPage, getTotalPets, near, type PetView } from "./near";
 import { duelsForPet, getDuel, runDuel } from "./arena";
 import { getDoc, insertDoc, putDoc } from "./db";
-import { live, markets, openDuelMarket, openTournamentMarket, payPet, resolveDuel, ODDS, type Market } from "./odds";
+import { live, markets, openDuelMarket, openTournamentMarket, payPet, resolveDuel, voidStale, ODDS, type Market } from "./odds";
 import { weekMarket, weekOf } from "./tournament";
 
 /* Kibble Odds runs itself from the hourly check:
@@ -63,21 +63,33 @@ async function featured(now: number): Promise<string> {
 }
 
 async function bells(now: number, all: Market[]): Promise<string[]> {
+  /* At most one duel is run per pass (it calls the model), but a market that can't settle yet
+     never holds up the others: each overdue market gets one step. A challenge that expired or was
+     cancelled is deleted from the arena, so after the day's grace its market is voided and refunded. */
+  const notes: string[] = [];
+  let ran = false;
   for (const m of all) {
     if (m.status !== "open" || m.kind.kind !== "duel" || now < ms(m.close_at)) continue;
-    const duel = await getDuel(m.kind.duel_id).catch(() => null);
+    const duel = await getDuel(m.kind.duel_id).catch(() => undefined);
     try {
       if (duel?.status === "accepted") {
+        if (ran) continue;
         await runDuel(m.kind.duel_id);
-        return [`ran duel #${m.kind.duel_id}`];
+        ran = true;
+        notes.push(`ran duel #${m.kind.duel_id}`);
+      } else if (duel === null && now > ms(m.close_at) + 86_400_000) {
+        await voidStale(m.id);
+        notes.push(`voided market ${m.id}: its duel is gone`);
+      } else {
+        await resolveDuel(m.id);
+        notes.push(`resolved market ${m.id}`);
       }
-      await resolveDuel(m.id);
-      return [`resolved market ${m.id}`];
     } catch (e) {
-      return [`market ${m.id}: ${e instanceof Error ? e.message.slice(0, 80) : "failed"}`];
+      notes.push(`market ${m.id}: ${e instanceof Error ? e.message.slice(0, 80) : "failed"}`);
     }
+    if (notes.length >= 4) break;
   }
-  return [];
+  return notes;
 }
 
 async function sunday(now: number): Promise<string> {

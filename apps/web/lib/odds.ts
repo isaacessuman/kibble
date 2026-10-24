@@ -67,6 +67,7 @@ export const openTournamentMarket = (week: string, pets: string[], closeAtMs: nu
 export const resolveTournament = (marketId: string, champion: string) => call("resolve_tournament", { market_id: marketId, champion });
 export const resolveDuel = (marketId: string) => call("resolve_duel", { market_id: marketId }, "100 Tgas");
 export const payPet = (petId: string) => call("pay_pet", { pet_id: petId }, "60 Tgas");
+export const voidStale = (marketId: string) => call("void_stale", { market_id: marketId }, "60 Tgas");
 
 /** The fingerprint a duel market seals at the bell and the arena records at settlement: the
     riddle alone, so it can be committed before the pets have answered. */
