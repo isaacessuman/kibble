@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { timingSafeEqual } from "node:crypto";
 import { getPetView } from "@/lib/near";
 import { dailyLetter, today } from "@/lib/letter";
-import { sendLetter, sendTelegram, subscribe, subscriptions, telegramConfigured, unsubscribe } from "@/lib/telegram";
+import { chatOf, sendLetter, sendTelegram, subscribe, telegramConfigured, unsubscribe } from "@/lib/telegram";
 import { validPetId } from "@/lib/ratelimit";
 import { addAlert, alertsOf, clearAlerts, parseAlert } from "@/lib/odds-alerts";
 
@@ -50,7 +50,7 @@ export async function POST(req: Request) {
         await sendTelegram(chatId, `Which pet? Send /start followed by its number, like /start 3.\n\n${HELP}`);
       } else {
         const name = await subscribe(chatId, arg, msg.chat.first_name);
-        if (!name) await sendTelegram(chatId, `There is no pet #${arg}. Check the number on its page at ${SITE}.`);
+        if (typeof name !== "string") await sendTelegram(chatId, name.error === "full" ? "The letter list is full right now. Try again another day." : `There is no pet #${arg}. Check the number on its page at ${SITE}.`);
         else {
           await sendTelegram(chatId, `${name} will write to you every morning after the town's daily round (about 09:00 UTC). Here is today's letter:`);
           const letter = await dailyLetter(arg, today());
@@ -60,8 +60,7 @@ export async function POST(req: Request) {
         }
       }
     } else if (command === "/letter" || command === "/today") {
-      const subs = await subscriptions();
-      const pets = subs.chats[chatId]?.pets ?? [];
+      const pets = (await chatOf(chatId))?.pets ?? [];
       if (pets.length === 0) await sendTelegram(chatId, `No pet writes to you yet. ${HELP}`);
       for (const id of pets.slice(0, 5)) {
         const [pet, letter] = await Promise.all([getPetView(id).catch(() => null), dailyLetter(id, today())]);
@@ -69,8 +68,7 @@ export async function POST(req: Request) {
         else if (pet) await sendTelegram(chatId, `${pet.name} is still thinking about what to write. Try again in a minute.`);
       }
     } else if (command === "/pets") {
-      const subs = await subscriptions();
-      const pets = subs.chats[chatId]?.pets ?? [];
+      const pets = (await chatOf(chatId))?.pets ?? [];
       const names = await Promise.all(pets.map(async (id) => `${(await getPetView(id).catch(() => null))?.name ?? "?"} (#${id})`));
       await sendTelegram(chatId, names.length ? `Writing to you: ${names.join(", ")}.` : `No pet writes to you yet. ${HELP}`);
     } else if (command === "/stop" || command === "/unsubscribe") {

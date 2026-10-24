@@ -24,7 +24,7 @@ export async function generateMetadata({ params, searchParams }: Props): Promise
   if (!pet || !quote) return { title: "Kibble" };
   const image = `${SITE}/api/card/${id}${quote.chatId ? `?m=${encodeURIComponent(quote.chatId)}` : ""}`;
   const title = `${pet.name} said: “${quote.text.slice(0, 80)}${quote.text.length > 80 ? "…" : ""}”`;
-  const description = quote.verified ? "A private thought, paid for by the pet and signed inside a TEE on NEAR AI Cloud. Verified." : "A private thought, paid for by the pet, inside a sealed enclave on NEAR AI Cloud.";
+  const description = quote.verified ? "A private thought, paid for by the pet, signed by the enclave key NEAR AI Cloud attests. Signature checked." : "A private thought, paid for by the pet, inside a sealed enclave on NEAR AI Cloud.";
   return { title, description, openGraph: { title, description, images: [{ url: image, width: 1200, height: 630 }] }, twitter: { card: "summary_large_image", title, description, images: [image] } };
 }
 
@@ -45,7 +45,7 @@ export default async function Card({ params, searchParams }: Props) {
           <span className="label" style={{ color: "var(--kibble-deep)" }}>Something {pet.name} said</span>
           <h1 className="display-lg">&ldquo;{quote.text}&rdquo;</h1>
           <div className="row" style={{ gap: 8 }}>
-            <Badge tone={quote.verified ? "private" : "neutral"} dot>{quote.verified ? "Verified in a TEE" : "Private enclave"}</Badge>
+            <Badge tone={quote.verified ? "private" : "neutral"} dot>{quote.verified ? "Signed by an attested key" : "Private enclave"}</Badge>
             {quote.model && <Badge tone="neutral">{quote.model.split("/")[1] ?? quote.model}</Badge>}
             <Badge tone="money">paid by {pet.name}</Badge>
           </div>
@@ -66,8 +66,8 @@ export default async function Card({ params, searchParams }: Props) {
             <span className="small muted">{pet.name} is a Kibble pet, an NFT on NEAR with a bowl of its own money. Every reply is a private thought it pays for, computed inside a sealed enclave on NEAR AI Cloud and signed by it.</span>
           </div>
           <div className="card stack" style={{ gap: 6 }}>
-            <span className="title">{quote.verified ? "Why it says verified" : "Why it says private"}</span>
-            <span className="small muted">{quote.verified ? `The enclave's signature over the exact bytes of this reply was recovered and matched to the signing address in the model's attestation report${quote.signer ? ` (${quote.signer.slice(0, 8)}…)` : ""}.` : "The reply came from the enclave; its signature was not checked at the time, or it predates the verifier. The prover checks the pet's latest reply live."}</span>
+            <span className="title">{quote.verified ? "What was checked" : "Why it says private"}</span>
+            <span className="small muted">{quote.verified ? `The enclave's signature over the exact bytes of this reply was recovered and matched to the signing address in the attestation report NEAR AI Cloud publishes for the model${quote.signer ? ` (${quote.signer.slice(0, 8)}…)` : ""}. The hardware quote in that report is shown on the prover, not checked against Intel's root here.` : "The reply came from the enclave; its signature was not checked at the time, or it predates the verifier. The prover checks the pet's latest reply live."}</span>
           </div>
           <div className="card stack" style={{ gap: 6, alignItems: "flex-start" }}>
             {/* eslint-disable-next-line @next/next/no-img-element */}

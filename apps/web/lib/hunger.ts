@@ -17,41 +17,72 @@ import { expireStaleChallenges } from "./arena";
 const PING_GAP = 12 * 60 * 60 * 1000;
 type Mark = { at: number };
 
-export async function checkHunger(now = Date.now()): Promise<{ looked: number; hungry: number; pinged: number; grew: number; savings: string; odds: string; expired: number }> {
-  // the savings cycle first: a jar that pays out can wake a pet before its hunger is counted
-  const savings = await tickSavings().catch((e) => `tick failed: ${e instanceof Error ? e.message.slice(0, 120) : "unknown"}`);
+export const HOURLY_STEPS = ["savings", "pets", "pings", "odds", "expire"] as const;
+export type HourlyStep = (typeof HOURLY_STEPS)[number];
+
+/** One step of the hourly check. The background town clock calls them one request at a time, so
+    no single request runs long; `checkHunger` runs them all in one go for the admin button. */
+export async function hourlyStep(step: HourlyStep, now = Date.now()): Promise<Record<string, unknown>> {
+  switch (step) {
+    // the savings cycle first: a jar that pays out can wake a pet before its hunger is counted
+    case "savings":
+      return { savings: await tickSavings().catch((e) => `tick failed: ${e instanceof Error ? e.message.slice(0, 120) : "unknown"}`) };
+    case "pets": {
+      const views = await allPets();
+      const grown = await formsIndex().catch(() => ({} as Record<string, string>));
+      let hungry = 0, grew = 0;
+      for (const v of views) {
+        if (v.mood === "hungry" || v.mood === "asleep") {
+          if (v.mood === "hungry") hungry++;
+          await snapshot(v.id, v.mood, now).catch(() => undefined);
+        }
+        if (v.level >= 5 && !grown[v.id] && (await settleForm(fromView(v)).catch(() => null))) grew++;
+      }
+      return { looked: views.length, hungry, grew };
+    }
+    case "pings":
+      return { pinged: await pings(now) };
+    case "odds":
+      return { odds: await oddsTick(now).catch((e: unknown) => `odds failed: ${e instanceof Error ? e.message.slice(0, 120) : "unknown"}`) };
+    case "expire":
+      return { expired: await expireStaleChallenges(now).catch(() => 0) };
+  }
+}
+
+async function allPets(): Promise<PetView[]> {
   const total = await getTotalPets().catch(() => 0);
   const views: PetView[] = [];
   for (let from = 0; from < Math.min(total, 300); from += 100) views.push(...(await getPetsPage(from, 100).catch(() => [] as PetView[])));
+  return views;
+}
+
+/** Hunger pings to Telegram followers, within a time budget so a crowd of chats can't hold up the
+    steps after it; whoever is left waits for the next hour. */
+async function pings(now: number, budgetMs = 40_000): Promise<number> {
+  if (!telegramConfigured()) return 0;
+  const views = await allPets();
   const byId = new Map(views.map((v) => [v.id, v]));
-  const grown = await formsIndex().catch(() => ({} as Record<string, string>));
-  let hungry = 0, grew = 0;
-  for (const v of views) {
-    if (v.mood === "hungry" || v.mood === "asleep") {
-      if (v.mood === "hungry") hungry++;
-      await snapshot(v.id, v.mood, now).catch(() => undefined);
-    }
-    if (v.level >= 5 && !grown[v.id] && (await settleForm(fromView(v)).catch(() => null))) grew++;
-  }
   let pinged = 0;
-  if (telegramConfigured()) {
-    const subs = await subscriptions();
-    for (const [chatId, sub] of Object.entries(subs.chats)) {
-      for (const petId of sub.pets) {
-        const v = byId.get(petId);
-        if (!v || v.mood !== "hungry") continue;
-        const key = `misc-hungerping-${chatId}-${petId}`;
-        const mark = await getDoc<Mark>(key).catch(() => null);
-        // a new hungry spell only: fed since the last ping, and not within the gap
-        if (mark && (now - mark.at < PING_GAP || v.last_fed_at / 1e6 <= mark.at)) continue;
-        if (await sendPing(chatId, v)) {
-          await putDoc(key, "misc", { at: now }).catch(() => undefined);
-          pinged++;
-        }
+  for (const [chatId, sub] of await subscriptions()) {
+    if (Date.now() - now > budgetMs) break;
+    for (const petId of sub.pets) {
+      const v = byId.get(petId);
+      if (!v || v.mood !== "hungry") continue;
+      const key = `misc-hungerping-${chatId}-${petId}`;
+      const mark = await getDoc<Mark>(key).catch(() => null);
+      // a new hungry spell only: fed since the last ping, and not within the gap
+      if (mark && (now - mark.at < PING_GAP || v.last_fed_at / 1e6 <= mark.at)) continue;
+      if (await sendPing(chatId, v)) {
+        await putDoc(key, "misc", { at: now }).catch(() => undefined);
+        pinged++;
       }
     }
   }
-  const odds = await oddsTick(now).catch((e: unknown) => `odds failed: ${e instanceof Error ? e.message.slice(0, 120) : "unknown"}`);
-  const expired = await expireStaleChallenges(now).catch(() => 0);
-  return { looked: views.length, hungry, pinged, grew, savings, odds, expired };
+  return pinged;
+}
+
+export async function checkHunger(now = Date.now()): Promise<Record<string, unknown>> {
+  const out: Record<string, unknown> = {};
+  for (const step of HOURLY_STEPS) Object.assign(out, await hourlyStep(step, now));
+  return out;
 }

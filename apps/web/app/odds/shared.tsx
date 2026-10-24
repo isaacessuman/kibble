@@ -23,7 +23,7 @@ export const POSITION_STORAGE = 0.002;
 
 export type Kind = { kind: "duel"; duel_id: number } | { kind: "tournament"; week: string } | { kind: "riddle"; day: string; pet: string } | { kind: "season"; season: string };
 /** The riddle a duel or riddle market used, published once the answer is in. */
-export type Reveal = { id: string; text: string; answer: string; replies: Array<{ label: string; text: string; right?: boolean }>; verdict: string; hash: string };
+export type Reveal = { id: string; text: string; answer: string; replies: Array<{ label: string; text: string; right?: boolean }>; verdict: string; hash: string; preimage?: string; recomputed?: boolean };
 export type Proposal = { outcome: number | null; at: string; flagged_by: string | null; flag_reason: string | null; bond: string };
 export type Note = { at: string; text: string };
 export type Market = { sealed_hash?: string | null; barred?: string[]; proposal?: Proposal | null; final_at?: string | null; paused_until?: string | null; notes?: number; id: string; kind: Kind; question: string; outcomes: string[]; prices: number[]; shares: string[]; b: string; close_at: string; created_at: string; status: "open" | "resolved" | "void"; open: boolean; winner: number | null; volume: string; trades: string; sealed: boolean; max_house_loss: string };
@@ -503,7 +503,8 @@ export function Rules({ m, pets }: { m: Market; pets: Record<string, PetMeta> })
 export function RevealCard({ r, sealed, onChain }: { r: Reveal; sealed: boolean; onChain?: string | null }) {
   const [check, setCheck] = useState<null | boolean>(null);
   const verify = async () => {
-    const buf = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(`riddle:${r.id}:${r.text}`));
+    // newer riddle markets seal the riddle, its answers and a salt when they open; older ones the riddle alone
+    const buf = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(r.preimage ?? `riddle:${r.id}:${r.text}`));
     const hex = Array.from(new Uint8Array(buf)).map((x) => x.toString(16).padStart(2, "0")).join("");
     setCheck(hex === (onChain ?? r.hash).toLowerCase());
   };
@@ -514,7 +515,7 @@ export function RevealCard({ r, sealed, onChain }: { r: Reveal; sealed: boolean;
       {r.replies.map((x) => <p key={x.label} className="ko-reply"><b>{x.label}{x.right === undefined ? "" : x.right ? " ✓" : " ✕"}</b> “{x.text}”</p>)}
       <p className="ko-small">{r.verdict}</p>
       <div className="ko-verify">
-        <code>sha256(“riddle:{r.id}:…”) {onChain ? "sealed on chain" : "="} {(onChain ?? r.hash).slice(0, 20)}…</code>
+        <code>sha256(“{r.preimage ? `${r.preimage.slice(0, 28)}…` : `riddle:${r.id}:…`}”) {onChain ? "sealed on chain" : "="} {(onChain ?? r.hash).slice(0, 20)}…</code>
         <button type="button" className="ko-mini" onClick={verify}>Check the seal</button>
         {check !== null && <span className={check ? "is-up" : "is-down"}>{check ? `Matches${sealed ? " the hash sealed on chain before the answer" : ""}` : "Does not match"}</span>}
       </div>

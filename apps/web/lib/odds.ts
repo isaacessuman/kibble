@@ -82,8 +82,12 @@ export const openDuelMarket = (duelId: number, petA: string, petB: string, close
 export const openTournamentMarket = (week: string, pets: string[], closeAtMs: number) =>
   call("create_tournament_market", { week: week.replace(/^\d{4}-/, ""), pets, close_at: String(BigInt(closeAtMs) * 1_000_000n), b: TOURNAMENT_B });
 export const resolveTournament = (marketId: string, champion: string) => call("resolve_tournament", { market_id: marketId, champion });
-export const openRiddleMarket = (day: string, pet: string, closeAtMs: number, barred: string[]) =>
-  call("create_riddle_market", { day, pet, close_at: String(BigInt(closeAtMs) * 1_000_000n), b: RIDDLE_B, barred });
+/** Opens the market and returns its id. */
+export async function openRiddleMarket(day: string, pet: string, closeAtMs: number, barred: string[]): Promise<string | null> {
+  const out = (await call("create_riddle_market", { day, pet, close_at: String(BigInt(closeAtMs) * 1_000_000n), b: RIDDLE_B, barred })) as { status?: { SuccessValue?: string } } | undefined;
+  const v = out?.status?.SuccessValue;
+  try { return v ? String(JSON.parse(Buffer.from(v, "base64").toString("utf8"))) : null; } catch { return null; }
+}
 export const openSeasonMarket = (season: string, pets: string[], closeAtMs: number) =>
   call("create_season_market", { season, pets, close_at: String(BigInt(closeAtMs) * 1_000_000n), b: SEASON_B });
 export const resolveRiddle = (marketId: string, cracked: boolean) => call("resolve_riddle", { market_id: marketId, cracked });
@@ -103,6 +107,10 @@ export const notes = async (marketId: string) => (await view<Note[]>("notes", { 
 /** The fingerprint a duel market seals at the bell and the arena records at settlement: the
     riddle alone, so it can be committed before the pets have answered. */
 export const riddleSeal = (riddle: { id: string; text: string }) => createHash("sha256").update(`riddle:${riddle.id}:${riddle.text}`).digest("hex");
+/** The riddle-market seal, committed when the market opens: it binds the riddle, its answer and
+    every accepted variant, with a secret salt so nobody can find the riddle by hashing the bank. */
+export const riddlePreimage = (r: { id: string; text: string; answer: string; accepted: string[] }, salt: string) => `riddle2:${r.id}|${r.text}|${r.answer}|${r.accepted.join(",")}|${salt}`;
+export const riddleSeal2 = (r: { id: string; text: string; answer: string; accepted: string[] }, salt: string) => createHash("sha256").update(riddlePreimage(r, salt)).digest("hex");
 export const sealRiddle = (marketId: string, hash: string) => call("seal", { market_id: marketId, riddle_hash: hash });
 
 /** The open duel market for a duel, if any (whispers are off and the sealed riddle is used). */

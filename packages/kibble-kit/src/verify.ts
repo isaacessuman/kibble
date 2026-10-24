@@ -82,6 +82,11 @@ export type Verdict = {
   reason?: string;
   recovered?: string;
   expectedText?: string;
+  /** "model": the signed text names the model; "gateway": NEAR AI's gateway signed it, which does
+      not bind the model. The kind is reported by the server, so callers wanting the model bound
+      should require "model". Either way the address is checked against the attestation report
+      only; its Intel/NVIDIA quote is not verified here. */
+  signedBy?: "model" | "gateway";
 };
 
 /** Check a signature record against the bytes we sent and received and the model's attestation. */
@@ -103,7 +108,7 @@ export async function verifyReply(c: CloudConfig, opts: { model: string; request
       ? report.gateway_attestation?.signing_address?.toLowerCase() === addr
       : (report.model_attestations ?? []).filter((m) => m.signing_address?.toLowerCase() === addr && (m.signing_algo ?? "ecdsa") === "ecdsa").length === 1;
   if (!ok) return { verified: false, reason: "that address is not in the model's attestation report", recovered, expectedText };
-  return { verified: true, recovered, expectedText };
+  return { verified: true, recovered, expectedText, signedBy: sig.signature_kind === "gateway" ? "gateway" : "model" };
 }
 
 /** Re-check a stored receipt: the signature still recovers to its address, and that address is still attested. */

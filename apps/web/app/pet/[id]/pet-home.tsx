@@ -254,10 +254,10 @@ export function PetHome({ pet: initial, history = [], lastReceipt = null, others
           </div>
           <div className="stack" style={{ gap: 8, background: "var(--lilac-soft)", borderRadius: "var(--radius-md)", padding: "16px 20px" }}>
             <div className="row" style={{ justifyContent: "space-between" }}>
-              <Badge tone="private" dot>{receipt?.verified ? "Verified private" : "Private"}</Badge>
+              <Badge tone="private" dot>{receipt?.verified ? "Signed, attested key" : "Private"}</Badge>
               <a className="small" href={`/prove?pet=${pet.id}`}>Prove it</a>
             </div>
-            <span className="small muted">{receipt?.verified ? "The last reply's signature was checked against the enclave's attested key." : "Every reply is computed inside a sealed enclave and comes back signed by it."}</span>
+            <span className="small muted">{receipt?.verified ? "The last reply's signature was checked against the enclave key NEAR AI Cloud attests." : "Every reply is computed inside a sealed enclave and comes back signed by it."}</span>
           </div>
         </div>
 
@@ -323,7 +323,7 @@ export function PetHome({ pet: initial, history = [], lastReceipt = null, others
             {receipt && (
               <div className="small" style={{ background: "var(--lilac-soft)", borderRadius: "var(--radius-md)", padding: "10px 14px" }}>
                 <div className="row" style={{ justifyContent: "space-between", gap: 12 }}>
-                  <span><Badge tone="private" dot>{receipt.verified ? "Verified" : "Private"}</Badge> <span className="muted" style={{ marginLeft: 8 }}>{receipt.verified ? "Signed by the enclave; the signature checked against its attested key." : receipt.reason ? `Thought inside a sealed enclave. Signature ${receipt.reason}.` : "Thought inside a sealed enclave and signed by it."}</span></span>
+                  <span><Badge tone="private" dot>{receipt.verified ? "Signed" : "Private"}</Badge> <span className="muted" style={{ marginLeft: 8 }}>{receipt.verified ? "Signed by the enclave; the signature checked against the key NEAR AI Cloud attests." : receipt.reason ? `Thought inside a sealed enclave. Signature ${receipt.reason}.` : "Thought inside a sealed enclave and signed by it."}</span></span>
                   <button type="button" className="small" style={{ background: "none", border: 0, cursor: "pointer", textDecoration: "underline", color: "var(--ink)" }} onClick={() => setShowProof((v) => !v)}>{showProof ? "Hide proof" : "Show proof"}</button>
                 </div>
                 {showProof && (

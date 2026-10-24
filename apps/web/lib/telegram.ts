@@ -1,5 +1,5 @@
 import "server-only";
-import { getDoc, putDoc } from "./db";
+import { deleteDoc, getDoc, insertDoc, listPrefix, putDoc } from "./db";
 import { getPetView, type PetView } from "./near";
 import { fromView } from "./live";
 import { IDLE_CLIPS } from "./motion";
@@ -7,16 +7,22 @@ import { dailyLetter, today } from "./letter";
 
 /* The Telegram bot: a thin wrapper that delivers the daily letter. People subscribe by opening
    t.me/<bot>?start=<petId>; the webhook (app/api/telegram) records the chat and the pet, and
-   the town clock sends every subscriber their pets' letters after the daily round. One index
-   document holds every subscription; it is small (a chat id and a few pet ids per person). */
+   the town clock sends every subscriber their pets' letters after the daily round. Each chat is
+   its own record (`tgchat-<id>`: its pets and its price alerts), so two chats writing at once
+   never overwrite each other, and the number of chats is capped so a crowd of groups can't
+   stretch the hourly and daily rounds. */
 
 const TOKEN = process.env.TELEGRAM_BOT_TOKEN;
 const SITE = process.env.NEXT_PUBLIC_SITE_URL ?? process.env.URL ?? "https://playkibble.netlify.app";
-const INDEX = "misc-telegram-subs";
+const LEGACY_SUBS = "misc-telegram-subs";
+const LEGACY_ALERTS = "misc-odds-alerts";
 const MAX_PETS = 5;
+export const MAX_CHATS = 500;
 
 export const telegramConfigured = () => Boolean(TOKEN);
-export type Subs = { chats: Record<string, { pets: string[]; name?: string; since: number }> };
+export type ChatAlert = { market: string; outcome: number; dir: "u" | "d"; pct: number; at: number };
+export type Chat = { pets: string[]; name?: string; since: number; alerts?: ChatAlert[] };
+const chatKey = (chatId: string) => `tgchat-${chatId}`;
 
 export async function sendTelegram(chatId: string | number, text: string, extra: Record<string, unknown> = {}): Promise<boolean> {
   if (!TOKEN) return false;
@@ -29,27 +35,59 @@ export async function sendTelegram(chatId: string | number, text: string, extra:
   return Boolean(r?.ok);
 }
 
-export async function subscriptions(): Promise<Subs> {
-  return (await getDoc<Subs>(INDEX).catch(() => null)) ?? { chats: {} };
+/** Move the old shared documents (one for every subscription, one for every alert) into one record per chat, once. */
+async function migrate(): Promise<void> {
+  const subs = await getDoc<{ chats?: Record<string, { pets: string[]; name?: string; since: number }> }>(LEGACY_SUBS).catch(() => null);
+  const alerts = await getDoc<{ alerts?: Array<ChatAlert & { chat: string }> }>(LEGACY_ALERTS).catch(() => null);
+  const chats = Object.entries(subs?.chats ?? {});
+  const pending = alerts?.alerts ?? [];
+  if (!chats.length && !pending.length) return;
+  const all = new Map<string, Chat>(chats.map(([id, c]) => [id, { ...c }]));
+  for (const a of pending) {
+    const c = all.get(a.chat) ?? { pets: [], since: a.at };
+    c.alerts = [...(c.alerts ?? []), { market: a.market, outcome: a.outcome, dir: a.dir, pct: a.pct, at: a.at }];
+    all.set(a.chat, c);
+  }
+  for (const [id, c] of all) await insertDoc(chatKey(id), "misc", c).catch(() => false);
+  await putDoc(LEGACY_SUBS, "misc", { chats: {}, migrated: Date.now() });
+  await putDoc(LEGACY_ALERTS, "misc", { alerts: [], migrated: Date.now() });
 }
 
-/** Subscribe a chat to a pet's letters; returns the pet's name, or null when there is no such pet. */
-export async function subscribe(chatId: string, petId: string, name?: string): Promise<string | null> {
+/** Every chat the bot writes to, with its record. */
+export async function subscriptions(): Promise<Array<[string, Chat]>> {
+  await migrate().catch(() => undefined);
+  const rows = await listPrefix<Chat>("tgchat-", MAX_CHATS).catch(() => [] as Array<{ key: string; data: Chat }>);
+  return rows.map((r) => [r.key.slice("tgchat-".length), r.data]);
+}
+
+export const chatOf = (chatId: string) => getDoc<Chat>(chatKey(chatId)).catch(() => null);
+export const saveChat = (chatId: string, chat: Chat) => putDoc(chatKey(chatId), "misc", chat);
+
+/** A new chat may join only while there is room. */
+export async function chatOrNew(chatId: string): Promise<Chat | null> {
+  const have = await chatOf(chatId);
+  if (have) return have;
+  if ((await subscriptions()).length >= MAX_CHATS) return null;
+  return { pets: [], since: Date.now() };
+}
+
+/** Subscribe a chat to a pet's letters: the pet's name, "no pet", or "full" when the bot has no room for another chat. */
+export async function subscribe(chatId: string, petId: string, name?: string): Promise<string | { error: "no pet" | "full" }> {
   const pet = await getPetView(petId).catch(() => null);
-  if (!pet) return null;
-  const subs = await subscriptions();
-  const cur = subs.chats[chatId] ?? { pets: [], since: Date.now() };
+  if (!pet) return { error: "no pet" };
+  const cur = await chatOrNew(chatId);
+  if (!cur) return { error: "full" };
   if (!cur.pets.includes(petId)) cur.pets = [...cur.pets, petId].slice(-MAX_PETS);
   if (name) cur.name = name;
-  subs.chats[chatId] = cur;
-  await putDoc(INDEX, "misc", subs);
+  await saveChat(chatId, cur);
   return pet.name;
 }
 
 export async function unsubscribe(chatId: string): Promise<void> {
-  const subs = await subscriptions();
-  delete subs.chats[chatId];
-  await putDoc(INDEX, "misc", subs);
+  const cur = await chatOf(chatId);
+  // price alerts outlive the letters; with neither left, the record goes
+  if (cur?.alerts?.length) await saveChat(chatId, { ...cur, pets: [] });
+  else await deleteDoc(chatKey(chatId));
 }
 
 /** The letter as a Telegram message, with the links a reader wants. */
@@ -113,9 +151,8 @@ export async function sendPing(chatId: string | number, view: PetView): Promise<
 export async function sendLetters(): Promise<{ sent: number; skipped: number }> {
   if (!TOKEN) return { sent: 0, skipped: 0 };
   const day = today();
-  const subs = await subscriptions();
   let sent = 0, skipped = 0;
-  for (const [chatId, sub] of Object.entries(subs.chats)) {
+  for (const [chatId, sub] of await subscriptions()) {
     for (const petId of sub.pets) {
       const mark = `misc-telegram-sent-${chatId}-${petId}-${day}`;
       if (await getDoc(mark).catch(() => null)) { skipped++; continue; }

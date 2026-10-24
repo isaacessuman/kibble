@@ -1,9 +1,9 @@
 import "server-only";
 import { freshRiddles, pickRiddle } from "./riddles";
-import { PETS, brainForPets, forget, getPetsPage, getTotalPets, type PetView } from "./near";
+import { PETS, brainForPets, forget, getPetView, getPetsPage, getTotalPets, type PetView } from "./near";
 import { petAnswer, refereeVerdict } from "./arena";
 import { addEvent } from "./store";
-import { getDoc, putDoc } from "./db";
+import { getDoc, insertDoc, putDoc, releaseLease, takeLease } from "./db";
 import { markets as oddsMarkets, resolveTournament, type Market } from "./odds";
 
 /* The Sunday tournament. The eight pets with the best duel records that are awake step into a
@@ -39,75 +39,128 @@ export async function weekMarket(week: string): Promise<Market | null> {
 export const lastTournament = () => getDoc<Tournament>("misc-tournament-last");
 export const tournamentOf = (week: string) => getDoc<Tournament>(`misc-tournament-${week}`);
 
-export async function runTournament(force = false): Promise<Tournament> {
+/** Where a tournament in progress stands, saved after every match so a run that is cut off
+    picks up where it stopped. */
+type Run = { t: Tournament; alive: string[]; next: string[]; i: number; round: number; done: boolean };
+const runKey = (week: string) => `misc-tournament-run-${week}`;
+
+/** Play the week's tournament for at most `budgetMs`, saving after each match: `done` once the
+    champion is crowned and paid. The background town clock calls it until it is done. */
+export async function tournamentStep(force = false, budgetMs = 40_000): Promise<{ done: boolean; played: number; t: Tournament }> {
+  const t0 = Date.now();
   const week = weekOf();
   const existing = await tournamentOf(week).catch(() => null);
-  if (existing && !force) return existing;
+  if (existing && !force) return { done: true, played: 0, t: existing };
+  // one runner at a time; a runner that was cut off loses the lease and the next one carries on
+  if (!(await takeLease(`misc-tournament-lease-${week}`, budgetMs + 30_000).catch(() => false))) {
+    return { done: false, played: 0, t: (await getDoc<Run>(runKey(week)).catch(() => null))?.t ?? ({ week, at: Date.now(), players: [], matches: [], champion: null, finalist: null, prize: PRIZE, paid: false } satisfies Tournament) };
+  }
+  let run = force ? null : await getDoc<Run>(runKey(week)).catch(() => null);
+  if (!run) {
+    const field = await fieldOf(week);
+    const t: Tournament = { week, at: Date.now(), players: field.map((p) => ({ id: p.id, name: p.name, species: p.species, level: p.level, wins: p.duel_wins })), matches: [], champion: null, finalist: null, prize: PRIZE, paid: false };
+    run = { t, alive: field.map((p) => p.id), next: [], i: 0, round: 1, done: false };
+    await putDoc(runKey(week), "misc", run);
+  }
+  const byId = new Map(run.t.players.map((p) => [p.id, p]));
+  let played = 0;
+  while (run.alive.length > 1 && Date.now() - t0 < budgetMs) {
+    if (run.i >= run.alive.length) {
+      run.alive = run.next;
+      run.next = [];
+      run.i = 0;
+      run.round += 1;
+      continue;
+    }
+    const aId = run.alive[run.i], bId = run.alive[run.i + 1];
+    if (!bId) {
+      run.next.push(aId); // a bye
+      run.i += 2;
+      continue;
+    }
+    const [a, b] = await Promise.all([getPetView(aId), getPetView(bId)]);
+    const riddle = await pickRiddle(run.round >= 3 ? 3 : run.round === 2 ? 2 : 1);
+    const [answerA, answerB] = a && b ? await Promise.all([petAnswer(a, riddle.text), petAnswer(b, riddle.text)]) : ["", ""];
+    const verdict = a && b ? await refereeVerdict(riddle, answerA, answerB) : { winner: a ? ("a" as const) : ("b" as const), reason: "The other pet has left the town." };
+    const la = byId.get(aId)?.level ?? 0, lb = byId.get(bId)?.level ?? 0;
+    const winner = verdict.winner === "a" ? aId : verdict.winner === "b" ? bId : la !== lb ? (la > lb ? aId : bId) : aId;
+    run.t.matches.push({ round: run.round, a: aId, b: bId, riddle: riddle.text, answerA, answerB, winner, reason: verdict.reason.slice(0, 200) });
+    run.next.push(winner);
+    run.i += 2;
+    played++;
+    await putDoc(runKey(week), "misc", run);
+  }
+  if (run.alive.length > 1 && run.i >= run.alive.length && run.next.length === 1) { run.alive = run.next; run.next = []; }
+  if (run.alive.length > 1) {
+    await releaseLease(`misc-tournament-lease-${week}`);
+    return { done: false, played, t: run.t };
+  }
+  const t = await finish(run);
+  await releaseLease(`misc-tournament-lease-${week}`);
+  return { done: true, played, t };
+}
+
+/** The whole tournament in one call, for the admin page and old callers. */
+export async function runTournament(force = false): Promise<Tournament> {
+  let step = await tournamentStep(force);
+  for (let i = 0; i < 20 && !step.done; i++) step = await tournamentStep(false);
+  return step.t;
+}
+
+async function fieldOf(week: string): Promise<PetView[]> {
   const total = await getTotalPets().catch(() => 0);
   const pets: PetView[] = [];
   for (let from = 0; from < Math.min(total, 300); from += 100) pets.push(...(await getPetsPage(from, 100).catch(() => [] as PetView[])));
   // a week with a Kibble Odds market plays exactly the field the market listed
   const oddsMarket = await weekMarket(week).catch(() => null);
   const byIdAll = new Map(pets.map((p) => [p.id, p]));
-  const field = oddsMarket
+  return oddsMarket
     ? oddsMarket.outcomes.map((id) => byIdAll.get(id)).filter((p): p is PetView => !!p)
     : pets
         .filter((p) => p.mood !== "asleep")
         .sort((a, b) => b.duel_wins - a.duel_wins || b.level - a.level || Number(a.id) - Number(b.id))
         .slice(0, SIZE);
-  const t: Tournament = { week, at: Date.now(), players: field.map((p) => ({ id: p.id, name: p.name, species: p.species, level: p.level, wins: p.duel_wins })), matches: [], champion: null, finalist: null, prize: PRIZE, paid: false };
-  if (field.length < 2) {
+}
+
+/** Crown, pay and record a finished tournament. Paying is claimed once per week. */
+async function finish(run: Run): Promise<Tournament> {
+  const t = run.t;
+  const week = t.week;
+  if (t.players.length < 2) {
     await putDoc(`misc-tournament-${week}`, "misc", t);
     await putDoc("misc-tournament-last", "misc", t);
     return t;
   }
-  const byId = new Map(field.map((p) => [p.id, p]));
-  let alive = field.map((p) => p.id);
-  let round = 1;
-  while (alive.length > 1) {
-    const next: string[] = [];
-    for (let i = 0; i < alive.length; i += 2) {
-      const a = byId.get(alive[i])!;
-      const bId = alive[i + 1];
-      if (!bId) { next.push(a.id); continue; } // a bye
-      const b = byId.get(bId)!;
-      const riddle = await pickRiddle(round >= 3 ? 3 : round === 2 ? 2 : 1);
-      const [answerA, answerB] = await Promise.all([petAnswer(a, riddle.text), petAnswer(b, riddle.text)]);
-      const verdict = await refereeVerdict(riddle, answerA, answerB);
-      const winner = verdict.winner === "a" ? a.id : verdict.winner === "b" ? b.id : a.level !== b.level ? (a.level > b.level ? a.id : b.id) : a.id;
-      t.matches.push({ round, a: a.id, b: b.id, riddle: riddle.text, answerA, answerB, winner, reason: verdict.reason.slice(0, 200) });
-      next.push(winner);
-    }
-    alive = next;
-    round += 1;
-  }
-  t.champion = alive[0];
-  if (oddsMarket && t.champion) await resolveTournament(oddsMarket.id, t.champion).catch(() => undefined);
+  t.champion = run.alive[0] ?? null;
   const last = t.matches[t.matches.length - 1];
   t.finalist = last ? (last.winner === last.a ? last.b : last.a) : null;
-  // the prize and the XP, from the brain's restricted key
-  try {
-    await brainForPets().call(PETS, "award", { pet_id: t.champion, amount: PRIZE, reason: `tournament:${week}` }, { gas: "30 Tgas" });
-    t.paid = true;
-    await brainForPets().call(PETS, "add_xp", { pet_id: t.champion, xp: XP_CHAMPION }, { gas: "30 Tgas" });
-    if (t.finalist) await brainForPets().call(PETS, "add_xp", { pet_id: t.finalist, xp: XP_FINALIST }, { gas: "30 Tgas" });
-    forget(`pet:${t.champion}`);
-  } catch {
-    /* recorded as unpaid; the admin can see it */
+  const oddsMarket = await weekMarket(week).catch(() => null);
+  if (oddsMarket && t.champion) await resolveTournament(oddsMarket.id, t.champion).catch(() => undefined);
+  // the prize and the XP, from the brain's restricted key, once
+  if (t.champion && (await insertDoc(`misc-tournament-paid-${week}`, "misc", { at: Date.now(), champion: t.champion }).catch(() => false))) {
+    try {
+      await brainForPets().call(PETS, "award", { pet_id: t.champion, amount: PRIZE, reason: `tournament:${week}` }, { gas: "30 Tgas" });
+      t.paid = true;
+      await brainForPets().call(PETS, "add_xp", { pet_id: t.champion, xp: XP_CHAMPION }, { gas: "30 Tgas" });
+      if (t.finalist) await brainForPets().call(PETS, "add_xp", { pet_id: t.finalist, xp: XP_FINALIST }, { gas: "30 Tgas" });
+      forget(`pet:${t.champion}`);
+    } catch {
+      /* recorded as unpaid; the admin can see it */
+    }
   }
   await putDoc(`misc-tournament-${week}`, "misc", t);
   await putDoc("misc-tournament-last", "misc", t);
   // a fresh themed batch of riddles for the week ahead, so the pool keeps growing
   await freshRiddles().catch(() => undefined);
   // every player's diary says how it went
-  const champ = byId.get(t.champion)!;
+  const champ = t.players.find((p) => p.id === t.champion);
   await Promise.all(
-    field.map((p) => {
+    t.players.map((p) => {
       const mine = t.matches.filter((m) => m.a === p.id || m.b === p.id);
       const won = mine.filter((m) => m.winner === p.id).length;
       const text = p.id === t.champion
         ? `You won the Sunday tournament: ${mine.length} riddles, ${mine.length} wins, and a prize of 0.05 NEAR from the house.`
-        : `You played in the Sunday tournament and won ${won} of ${mine.length} riddles. ${champ.name} took the cup.`;
+        : `You played in the Sunday tournament and won ${won} of ${mine.length} riddles. ${champ?.name ?? "Another pet"} took the cup.`;
       return addEvent(p.id, { kind: "duel", at: Date.now(), text, ref: `tournament-${week}` });
     }),
   );

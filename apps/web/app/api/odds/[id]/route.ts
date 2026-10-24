@@ -1,11 +1,11 @@
 import { NextResponse } from "next/server";
-import { market, notes, riddleSeal, trades } from "@/lib/odds";
+import { market, notes, riddlePreimage, riddleSeal, riddleSeal2, trades } from "@/lib/odds";
 import { getDoc } from "@/lib/db";
 import { readDuelTranscript } from "@/lib/arena";
 
 export const runtime = "nodejs";
 
-type Reveal = { id: string; text: string; answer: string; replies: Array<{ label: string; text: string; right?: boolean }>; verdict: string; hash: string };
+type Reveal = { id: string; text: string; answer: string; replies: Array<{ label: string; text: string; right?: boolean }>; verdict: string; hash: string; preimage?: string; recomputed?: boolean };
 
 /** One market and its trade log (the last 400 trades), for the charts. Once the answer is in, a
     riddle or duel market also carries the riddle it used, so anyone can hash it themselves and
@@ -18,9 +18,12 @@ export async function GET(_: Request, { params }: { params: Promise<{ id: string
     if (!m) return NextResponse.json({ error: "No such market" }, { status: 404 });
     let reveal: Reveal | null = null;
     if (m.kind.kind === "riddle") {
-      const r = await getDoc<{ riddle: { id: string; text: string; answer: string }; hash: string; answer?: string; cracked?: boolean; reason?: string }>(`odds-riddle-${id}`).catch(() => null);
-      if (r && r.cracked !== undefined && r.answer)
-        reveal = { id: r.riddle.id, text: r.riddle.text, answer: r.riddle.answer, replies: [{ label: "The pet", text: r.answer, right: r.cracked }], verdict: r.cracked ? "Cracked it" : "Missed", hash: r.hash };
+      const r = await getDoc<{ riddle: { id: string; text: string; answer: string; accepted: string[] }; hash: string; salt?: string; answer?: string; cracked?: boolean; reason?: string }>(`odds-riddle-${id}`).catch(() => null);
+      if (r && r.cracked !== undefined && r.answer) {
+        // the hash is worked out again here from what is shown, never just read back from the store
+        const hash = r.salt ? riddleSeal2(r.riddle, r.salt) : riddleSeal(r.riddle);
+        reveal = { id: r.riddle.id, text: r.riddle.text, answer: r.riddle.answer, replies: [{ label: "The pet", text: r.answer, right: r.cracked }], verdict: r.cracked ? "Cracked it" : "Missed", hash, preimage: r.salt ? riddlePreimage(r.riddle, r.salt) : undefined, recomputed: hash === r.hash };
+      }
     } else if (m.kind.kind === "duel" && m.status !== "open") {
       const d = await readDuelTranscript(m.kind.duel_id).catch(() => null);
       if (d) reveal = {

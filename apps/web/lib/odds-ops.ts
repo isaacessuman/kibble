@@ -1,9 +1,10 @@
 import "server-only";
+import { randomBytes } from "node:crypto";
 import { InMemoryKeyStore, Near } from "near-kit";
 import { ARENA, NETWORK, PETS, forget, getPetView, getPetsOf, getPetsPage, getTotalPets, near, type PetView } from "./near";
 import { duelsForPet, getDuel, petAnswer, refereeVerdict, runDuel } from "./arena";
 import { getDoc, insertDoc, putDoc } from "./db";
-import { finalize, live, markets, openDuelMarket, openRiddleMarket, openSeasonMarket, openTournamentMarket, payPet, resolveDuel, resolveRiddle, resolveTournament, riddleSeal, sealRiddle, voidStale, ODDS, type Market } from "./odds";
+import { clarify, finalize, live, markets, openDuelMarket, openRiddleMarket, riddleSeal2, openSeasonMarket, openTournamentMarket, payPet, resolveDuel, resolveRiddle, resolveTournament, riddleSeal, sealRiddle, voidStale, ODDS, type Market } from "./odds";
 import { tournamentOf, weekMarket, weekOf } from "./tournament";
 import { isCorrect, pickRiddle, type Riddle } from "./riddles";
 import { SEASONS, seasonMarket, standings } from "./season";
@@ -26,7 +27,9 @@ import { checkAlerts } from "./odds-alerts";
 
 const RIDDLE_PETS = 3;
 const RIDDLE_CLOSE_HOUR = 12;
-type RiddleRecord = { riddle: Riddle; hash: string; answer?: string; cracked?: boolean; reason?: string; at: number };
+/** v2 records are drawn when the market opens, salted, and their hash posted on chain as a note
+    before anyone trades; v1 records (older markets) were drawn at the close. */
+type RiddleRecord = { riddle: Riddle; hash: string; salt?: string; v?: 2; answer?: string; cracked?: boolean; reason?: string; at: number };
 
 const BELLS = [12, 18];
 const OPEN_BEFORE = 6 * 3_600_000;
@@ -170,13 +173,25 @@ async function riddleOpen(now: number, all: Market[]): Promise<string> {
     const owner = await ownerOf(p.id);
     if (!owner) continue; // the owner must be barred; if we can't tell who it is, skip the pet
     try {
-      await openRiddleMarket(day, p.id, close, [owner]);
+      const id = await openRiddleMarket(day, p.id, close, [owner]);
+      if (id) await commitRiddle(id, now).catch((e) => console.error("riddle commit", id, e instanceof Error ? e.message : e));
       opened.push(p.name);
     } catch (e) {
       return `riddle markets: ${opened.length ? `opened ${opened.join(", ")}; ` : ""}${e instanceof Error ? e.message.slice(0, 80) : "failed"}`;
     }
   }
   return opened.length ? `riddle markets: ${opened.join(", ")}` : "riddle markets open";
+}
+
+/** Draw a riddle market's riddle now, salted, and post its hash on chain as the market's first note,
+    so the riddle (and its answer) were fixed before anyone could trade on it. */
+async function commitRiddle(marketId: string, now: number): Promise<void> {
+  const key = `odds-riddle-${marketId}`;
+  const riddle = await pickRiddle(2);
+  const salt = randomBytes(16).toString("hex");
+  const rec: RiddleRecord = { riddle, salt, v: 2, hash: riddleSeal2(riddle, salt), at: now };
+  if (!(await insertDoc(key, "misc", rec).catch(() => false))) return;
+  await clarify(marketId, `Riddle committed: sha256 ${rec.hash}. The riddle, its answer and the salt are shown after the close, so anyone can check this hash.`);
 }
 
 /** After noon: settle one riddle market (a model call), sealing the riddle before the pet sees it.

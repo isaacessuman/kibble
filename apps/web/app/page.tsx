@@ -200,7 +200,7 @@ export default async function Landing() {
         <div className="kb-private kb-rv">
           <div className="stack" style={{ gap: 16 }}>
             <span className="kb-private__lock kb-glow" aria-hidden="true"><Icon name="lock" size={36} /></span>
-            <span className="kb-eyebrow kb-eyebrow--onlilac">Verified private</span>
+            <span className="kb-eyebrow kb-eyebrow--onlilac">Private by design</span>
             <h2 id="private-title" className="display-lg" style={{ margin: 0 }}>What you tell your pet stays between you.</h2>
             <p className="body-lg" style={{ margin: 0, color: "var(--ink-soft)" }}>Every thought runs inside a locked hardware enclave on NEAR AI Cloud. Not the cloud, not the model maker, not us can read it. Each reply carries a signed receipt you can check.</p>
             <a href="/prove" style={{ fontWeight: 800, color: "var(--lilac)" }}>Check a receipt on the Prover</a>

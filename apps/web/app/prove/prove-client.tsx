@@ -11,7 +11,7 @@ const STEPS: Array<{ id: string; label: string; what: string }> = [
   { id: "prompt", label: "2 · Prompt", what: "sha256(system prompt) = prompt_root on chain" },
   { id: "diary", label: "3 · Diary", what: "sha256(diary) = memory_root on chain" },
   { id: "signature", label: "4 · Signature", what: "recover(text, signature) = the enclave's address" },
-  { id: "attestation", label: "5 · Attestation", what: "that address sits inside an Intel TDX quote" },
+  { id: "attestation", label: "5 · Attestation", what: "that address is the one NEAR AI Cloud's attestation report lists; its Intel TDX quote is shown, not checked here" },
 ];
 
 const short = (s: unknown, head = 10, tail = 6) => (typeof s === "string" && s.length > head + tail + 1 ? `${s.slice(0, head)}…${s.slice(-tail)}` : String(s ?? "—"));
@@ -180,7 +180,7 @@ export function ProveClient({ initialId }: { initialId: string }) {
 
       <section className="pv-how">
         {[
-          ["What this proves", "That the reply you read was produced by the attested model inside a TEE from exactly these words, and that the pet's record is the one the contract holds a hash of."],
+          ["What this proves", "That the reply you read was signed, over exactly these words, by the key NEAR AI Cloud attests for that model's enclave, and that the pet's record is the one the contract holds a hash of."],
           ["What it does not", "That the enclave's hardware is what Intel and NVIDIA say it is. The prover shows the quote; verifying it against Intel's root is NEAR AI Cloud's verifier's job."],
           ["Do it yourself", "Every number comes from a public endpoint: the contract's views, /api/pet/ID/prove and /verify. The signature check is forty lines in kibble-kit, on GitHub."],
         ].map(([t, b]) => (

@@ -1,5 +1,5 @@
 import "server-only";
-import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, unlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 /* The diary: every off-chain text the pets produce (chat memory, duel transcripts, job briefs
@@ -139,6 +139,34 @@ export async function takeLease(key: string, ms: number): Promise<boolean> {
 /** Give a lease back early. */
 export async function releaseLease(key: string): Promise<void> {
   await putDoc(key, "misc", { until: 0 }).catch(() => undefined);
+}
+
+/** Remove a document; a missing one is fine. */
+export async function deleteDoc(key: string): Promise<void> {
+  if (usingSupabase) {
+    const r = await fetch(`${URL_}/rest/v1/${TABLE}?key=eq.${encodeURIComponent(key)}`, { method: "DELETE", headers: headers({ Prefer: "return=minimal" }) });
+    if (!r.ok) fail("delete", r.status, await r.text());
+    return;
+  }
+  const f = join(DIR, `${key}.json`);
+  if (existsSync(f)) unlinkSync(f);
+}
+
+/** Documents whose key starts with `prefix` (letters, digits and dashes), most recent first. */
+export async function listPrefix<T>(prefix: string, limit = 10): Promise<Array<{ key: string; data: T }>> {
+  if (!/^[a-z0-9-]+$/.test(prefix)) throw new Error("Bad prefix");
+  if (usingSupabase) {
+    const r = await fetch(`${URL_}/rest/v1/${TABLE}?key=like.${prefix}*&select=key,data&order=updated_at.desc&limit=${limit}`, { headers: headers(), cache: "no-store" });
+    if (!r.ok) fail("list", r.status, await r.text());
+    return (await r.json()) as Array<{ key: string; data: T }>;
+  }
+  if (!existsSync(DIR)) return [];
+  return readdirSync(DIR)
+    .filter((f) => f.startsWith(prefix) && f.endsWith(".json"))
+    .map((f) => ({ key: f.slice(0, -5), at: statSync(join(DIR, f)).mtimeMs }))
+    .sort((a, b) => b.at - a.at)
+    .slice(0, limit)
+    .map(({ key }) => ({ key, data: JSON.parse(readFileSync(join(DIR, `${key}.json`), "utf8")) as T }));
 }
 
 /** Newest documents of a kind, most recent first. */

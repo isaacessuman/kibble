@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { timingSafeEqual } from "node:crypto";
-import { lastTournament, runTournament } from "@/lib/tournament";
+import { lastTournament, runTournament, tournamentStep } from "@/lib/tournament";
 
 export const runtime = "nodejs";
 export const maxDuration = 180;
@@ -19,8 +19,14 @@ export async function GET() {
 
 export async function POST(req: Request) {
   if (!ok(req.headers.get("x-day-secret"))) return NextResponse.json({ error: "Not the town clock" }, { status: 403 });
-  const force = new URL(req.url).searchParams.get("force") === "1";
+  const url = new URL(req.url);
+  const force = url.searchParams.get("force") === "1";
   try {
+    // the background town clock plays it a few matches per request until `done`
+    if (url.searchParams.get("step") === "1") {
+      const s = await tournamentStep(force);
+      return NextResponse.json({ done: s.done, played: s.played, matches: s.t.matches.length, champion: s.t.champion });
+    }
     return NextResponse.json(await runTournament(force));
   } catch (e) {
     return NextResponse.json({ error: e instanceof Error ? e.message : "The tournament did not finish" }, { status: 500 });
