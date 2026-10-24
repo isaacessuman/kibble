@@ -5,11 +5,13 @@ import { useEffect, useRef, useState } from "react";
 /* The Kibble film on the landing page. It waits on its poster with a big play button and never
    starts by itself; a press plays the narrated cut from the start with sound and controls, on the
    same element and inside the click, so browsers allow the sound. Captions are drawn as page text
-   from the film's own cue list while it plays. */
+   from the film's own cue list while it plays. Full screen shows only the video, so there the same
+   cues come from a native caption track, switched on only while the film is full screen. */
 
 const FILM = "/film/kibble-film.mp4";
 const POSTER = "/film/kibble-poster.jpg";
 const CAPTIONS = "/film/kibble-captions.json";
+const CAPTIONS_VTT = "/film/kibble-captions.vtt";
 type Cue = { start: number; end: number; text: string };
 
 export function HeroFilm() {
@@ -17,6 +19,26 @@ export function HeroFilm() {
   const [playing, setPlaying] = useState(false);
   const [cues, setCues] = useState<Cue[]>([]);
   const [caption, setCaption] = useState("");
+
+  // native captions only while the video itself is full screen (desktop browsers, and iPhone's own player)
+  useEffect(() => {
+    const v = ref.current;
+    if (!v) return;
+    const show = (on: boolean) => { const t = v.textTracks[0]; if (t) t.mode = on ? "showing" : "hidden"; };
+    const onChange = () => show(document.fullscreenElement === v || (document as Document & { webkitFullscreenElement?: Element }).webkitFullscreenElement === v);
+    const onBegin = () => show(true), onEnd = () => show(false);
+    show(false);
+    document.addEventListener("fullscreenchange", onChange);
+    document.addEventListener("webkitfullscreenchange", onChange);
+    v.addEventListener("webkitbeginfullscreen", onBegin);
+    v.addEventListener("webkitendfullscreen", onEnd);
+    return () => {
+      document.removeEventListener("fullscreenchange", onChange);
+      document.removeEventListener("webkitfullscreenchange", onChange);
+      v.removeEventListener("webkitbeginfullscreen", onBegin);
+      v.removeEventListener("webkitendfullscreen", onEnd);
+    };
+  }, []);
 
   useEffect(() => {
     fetch(CAPTIONS).then((r) => r.json()).then((d: { cues?: Cue[] }) => setCues(d.cues ?? [])).catch(() => undefined);
@@ -59,7 +81,9 @@ export function HeroFilm() {
         aria-label="The Kibble film, narrated"
         onEnded={ended}
         onTimeUpdate={onTime}
-      />
+      >
+        <track kind="captions" src={CAPTIONS_VTT} srcLang="en" label="English" />
+      </video>
       <span className={`kb-film__caption ${playing && caption ? "kb-film__caption--on" : ""}`} aria-live="off">{caption}</span>
       {!playing && (
         <button type="button" className="kb-film__big" onClick={play} aria-label="Play the Kibble film with sound, two minutes">
