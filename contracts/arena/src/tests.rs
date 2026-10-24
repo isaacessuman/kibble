@@ -132,6 +132,47 @@ fn challenger_can_cancel_an_open_duel() {
     assert_eq!(c.get_duel(1).unwrap().status, DuelStatus::Cancelled);
 }
 
+#[test]
+fn anyone_can_expire_a_challenge_nobody_accepted_in_two_days() {
+    let mut c = setup();
+    testing_env!(ctx(alice(), 0).build());
+    let _ = c.create_duel("1".into(), "2".into(), U128(NEAR / 100));
+    testing_env!(ctx(arena_acct(), 0).build());
+    assert!(c.on_stake_locked(1, false, alice(), Ok(true)));
+    testing_env!(ctx(bob(), 0).block_timestamp(1_000 + 2 * DAY_NS).build());
+    let _ = c.expire_duel(1);
+    assert_eq!(c.get_duel(1).unwrap().status, DuelStatus::Cancelled);
+    assert_eq!(c.open_duels(None).len(), 0);
+}
+
+#[test]
+#[should_panic(expected = "The challenge is still fresh")]
+fn a_fresh_challenge_cannot_be_expired() {
+    let mut c = setup();
+    testing_env!(ctx(alice(), 0).build());
+    let _ = c.create_duel("1".into(), "2".into(), U128(NEAR / 100));
+    testing_env!(ctx(arena_acct(), 0).build());
+    assert!(c.on_stake_locked(1, false, alice(), Ok(true)));
+    testing_env!(ctx(bob(), 0).block_timestamp(1_000 + 2 * DAY_NS - 1).build());
+    let _ = c.expire_duel(1);
+}
+
+#[test]
+#[should_panic(expected = "Duel is not open")]
+fn an_accepted_duel_cannot_be_expired() {
+    let mut c = setup();
+    testing_env!(ctx(alice(), 0).build());
+    let _ = c.create_duel("1".into(), "2".into(), U128(NEAR / 100));
+    testing_env!(ctx(arena_acct(), 0).build());
+    assert!(c.on_stake_locked(1, false, alice(), Ok(true)));
+    testing_env!(ctx(bob(), 0).build());
+    let _ = c.accept_duel(1);
+    testing_env!(ctx(arena_acct(), 0).build());
+    assert!(c.on_stake_locked(1, true, bob(), Ok(true)));
+    testing_env!(ctx(bob(), 0).block_timestamp(1_000 + 3 * DAY_NS).build());
+    let _ = c.expire_duel(1);
+}
+
 // ------------------------------------------------------------------ jobs
 
 #[test]

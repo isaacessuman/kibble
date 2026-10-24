@@ -6,6 +6,7 @@ import { formsIndex, settleForm, snapshot } from "./care";
 import { sendPing, subscriptions, telegramConfigured } from "./telegram";
 import { tickSavings } from "./savings";
 import { oddsTick } from "./odds-ops";
+import { expireStaleChallenges } from "./arena";
 
 /* The hourly check. It moves the savings cycle along (lib/savings.ts), then for every pet it notes a hungry or asleep day in the care log and lets a pet
    that reached level 5 grow up. For pets someone follows on Telegram it sends the hunger ping:
@@ -16,7 +17,7 @@ import { oddsTick } from "./odds-ops";
 const PING_GAP = 12 * 60 * 60 * 1000;
 type Mark = { at: number };
 
-export async function checkHunger(now = Date.now()): Promise<{ looked: number; hungry: number; pinged: number; grew: number; savings: string; odds: string }> {
+export async function checkHunger(now = Date.now()): Promise<{ looked: number; hungry: number; pinged: number; grew: number; savings: string; odds: string; expired: number }> {
   // the savings cycle first: a jar that pays out can wake a pet before its hunger is counted
   const savings = await tickSavings().catch((e) => `tick failed: ${e instanceof Error ? e.message.slice(0, 120) : "unknown"}`);
   const total = await getTotalPets().catch(() => 0);
@@ -51,5 +52,6 @@ export async function checkHunger(now = Date.now()): Promise<{ looked: number; h
     }
   }
   const odds = await oddsTick(now).catch((e: unknown) => `odds failed: ${e instanceof Error ? e.message.slice(0, 120) : "unknown"}`);
-  return { looked: views.length, hungry, pinged, grew, savings, odds };
+  const expired = await expireStaleChallenges(now).catch(() => 0);
+  return { looked: views.length, hungry, pinged, grew, savings, odds, expired };
 }

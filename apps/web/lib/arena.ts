@@ -234,6 +234,26 @@ export async function challengeNewcomer(petId: string): Promise<number | null> {
 }
 
 /** The open welcome duel waiting for a pet, if any. */
+/** Challenges open longer than this expire (the arena contract's own rule, expire_duel). */
+const CHALLENGE_TTL_MS = 2 * 86_400_000;
+
+/** Hourly: close challenges nobody accepted within two days, so their stakes unlock into the
+    challengers' own bowls. Anyone may call expire_duel; the brain does it here. */
+export async function expireStaleChallenges(now = Date.now()): Promise<number> {
+  const open = await openDuels().catch(() => [] as Duel[]);
+  const stale = open.filter((d) => d.status === "open" && now - d.created_at / 1e6 >= CHALLENGE_TTL_MS);
+  let closed = 0;
+  for (const d of stale.slice(0, 5)) {
+    try {
+      await brainForArena().call(ARENA, "expire_duel", { duel_id: d.id }, { gas: "60 Tgas" });
+      closed++;
+    } catch {
+      break; // the arena before v4 has no expire_duel; try again next hour
+    }
+  }
+  return closed;
+}
+
 export async function pendingChallenge(petId: string): Promise<Duel | null> {
   const mine = await duelsForPet(petId).catch(() => [] as Duel[]);
   return mine.find((d) => d.pet_b === petId && d.status === "open") ?? null;

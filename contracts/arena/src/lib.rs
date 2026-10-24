@@ -21,6 +21,8 @@ const GAS_PETS_CALL: Gas = Gas::from_tgas(20);
 const GAS_CALLBACK: Gas = Gas::from_tgas(10);
 const GAS_CALLBACK_CHAIN: Gas = Gas::from_tgas(40);
 const DAY_NS: u64 = 86_400_000_000_000;
+/// An open challenge nobody accepts expires after this long.
+const CHALLENGE_TTL_NS: u64 = 2 * DAY_NS;
 const ONE_YOCTO: NearToken = NearToken::from_yoctonear(1);
 const BPS: u128 = 10_000;
 
@@ -398,6 +400,21 @@ impl Contract {
         let duel = self.duels.get_mut(&duel_id).expect("No such duel");
         require!(duel.status == DuelStatus::Open, "Duel is not open");
         require!(duel.owner_a == env::predecessor_account_id(), "Not your duel");
+        self.close_open(duel_id)
+    }
+
+    /// Anyone may close a challenge nobody accepted within two days; the stake unlocks into the
+    /// challenger pet's own bowl, so no money goes anywhere else. The hourly check calls this.
+    pub fn expire_duel(&mut self, duel_id: DuelId) -> Promise {
+        let duel = self.duels.get(&duel_id).expect("No such duel");
+        require!(duel.status == DuelStatus::Open, "Duel is not open");
+        require!(env::block_timestamp().saturating_sub(duel.created_at) >= CHALLENGE_TTL_NS, "The challenge is still fresh");
+        log!("duel {} expired unaccepted", duel_id);
+        self.close_open(duel_id)
+    }
+
+    fn close_open(&mut self, duel_id: DuelId) -> Promise {
+        let duel = self.duels.get_mut(&duel_id).expect("No such duel");
         duel.status = DuelStatus::Cancelled;
         self.open_ids.remove(&duel_id);
         let (pet_a, stake) = (duel.pet_a.clone(), duel.stake);
