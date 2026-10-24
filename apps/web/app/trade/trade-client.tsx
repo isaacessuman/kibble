@@ -6,7 +6,7 @@ import { useSearchParams } from "next/navigation";
 import { useWallet, describeTxError } from "@/lib/wallet";
 import { cost as lmsrCost, prices, proceedsFor, sharesFor, toYocto, yocto } from "@/lib/odds-math";
 import { TvChart, type ChartEvent, type ChartTrade } from "./tv-chart";
-import { AlertCard, FillsTable, NotLive, NotesCard, ODDS, useFills, ToastHost, ImpactNote, SlippagePicker, impactLevel, impactPct, runTx, useQuoteFlash, useSlippage, Positions, ProposalCard, buyFee, sellFee, Rules, SEASON_NAMES, Ticket, Timeline, useDecimal, left, ms, nearFmt, title, useHistory, useMarket, useOdds, usePositions, type Market, type PetMeta } from "../odds/shared";
+import { AlertCard, FillsTable, NotLive, NotesCard, ODDS, useFills, ToastHost, ImpactNote, SlippagePicker, impactLevel, impactPct, runTx, useQuoteFlash, useSlippage, Positions, ProposalCard, buyFee, sellFee, Rules, SEASON_NAMES, Ticket, Timeline, useDecimal, left, ms, nearFmt, title, useHistory, useMarket, useOdds, usePositions, type Market, type PetMeta, type Trade } from "../odds/shared";
 import "../odds/odds.css";
 
 /* Trade (Binance daylight, Trade B), after the split Isaac chose on 24 Oct: season shares only.
@@ -83,7 +83,7 @@ function Ladder({ m, o }: { m: Market; o: number }) {
   );
 }
 
-function OrderForm({ m, o, pet, holding, fresh, onDone, exact = false }: { m: Market; o: number; pet?: PetMeta; holding: number; fresh: boolean; onDone: () => void; exact?: boolean }) {
+function OrderForm({ m, o, pet, holding, fresh, onDone, exact = false, demo = false }: { m: Market; o: number; pet?: PetMeta; holding: number; fresh: boolean; onDone: () => void; exact?: boolean; demo?: boolean }) {
   const wallet = useWallet();
   const spendBox = useDecimal(1), sellBox = useDecimal(0), qtyBox = useDecimal(1);
   // Binance's two buy inputs: Total (spend NEAR) or Amount (exact shares, contract upgrade 5)
@@ -162,7 +162,7 @@ function OrderForm({ m, o, pet, holding, fresh, onDone, exact = false }: { m: Ma
             {row("Pays if it tops the season", `${nearFmt(getSh)} NEAR`, "is-up")}
           </div>
           {impactLevel(buyImpact) > 0 && <ImpactNote pct={buyImpact} side="buy" />}
-          {!wallet.account ? <button type="button" className="kt-buy" onClick={() => wallet.connect()}>Connect wallet</button> : <button type="button" className="kt-buy" disabled={!m.open || busy !== null || payNear < 0.01} onClick={() => go("buy")}>{busy === "buy" ? "Confirm in your wallet…" : armed === "buy" ? `Buy anyway (${buyImpact.toFixed(1)}% price difference)` : `Buy ${S}`}</button>}
+          {demo ? <button type="button" className="kt-buy" disabled>Opens with Season 1</button> : !wallet.account ? <button type="button" className="kt-buy" onClick={() => wallet.connect()}>Connect wallet</button> : <button type="button" className="kt-buy" disabled={!m.open || busy !== null || payNear < 0.01} onClick={() => go("buy")}>{busy === "buy" ? "Confirm in your wallet…" : armed === "buy" ? `Buy anyway (${buyImpact.toFixed(1)}% price difference)` : `Buy ${S}`}</button>}
         </div>
         <div className="kt-side" onKeyDown={submitOnKey("sell")}>
           <div className="kt-field"><span>Price</span><span>Market ({(p0 * (1 - 0.04 * (1 - p0))).toFixed(3)} after fees)</span></div>
@@ -177,11 +177,12 @@ function OrderForm({ m, o, pet, holding, fresh, onDone, exact = false }: { m: Ma
             {row("You hold", `${nearFmt(holding)} shares`)}
           </div>
           {impactLevel(sellImpact) > 0 && <ImpactNote pct={sellImpact} side="sell" />}
-          <button type="button" className="kt-sell" disabled={!m.open || busy !== null || holding <= 0 || sell <= 0 || !wallet.account} onClick={() => go("sell")}>{busy === "sell" ? "Confirm in your wallet…" : armed === "sell" ? `Sell anyway (${sellImpact.toFixed(1)}% price difference)` : `Sell ${S}`}</button>
+          <button type="button" className="kt-sell" disabled={demo || !m.open || busy !== null || holding <= 0 || sell <= 0 || !wallet.account} onClick={() => go("sell")}>{demo ? "Opens with Season 1" : busy === "sell" ? "Confirm in your wallet…" : armed === "sell" ? `Sell anyway (${sellImpact.toFixed(1)}% price difference)` : `Sell ${S}`}</button>
         </div>
       </div>
       <SlippagePicker />
-      {!m.open ? <p className="kt-note">This market has closed; trading is over.</p>
+      {demo ? <p className="kt-note">Preview: these are sample prices, and nothing here can be traded until Season 1 opens.</p>
+        : !m.open ? <p className="kt-note">This market has closed; trading is over.</p>
         : m.paused_until ? <p className="kt-note">Trading is paused for a few minutes while a clarification is read.</p>
         : payNear > 0 && payNear < 0.01 ? <p className="kt-note">The smallest buy is 0.01 NEAR.</p>
         : wallet.account && holding <= 0 ? <p className="kt-note">Sell unlocks once you hold {S} shares.</p> : null}
@@ -251,8 +252,22 @@ export function TradeClient() {
   const [chain, setChain] = useState(false);
   const pets = data?.pets ?? {};
   const seasons = useMemo(() => (data?.markets ?? []).filter((m) => m.kind.kind === "season"), [data]);
-  const sm = seasons.find((m) => m.id === (params.get("m") ?? info?.marketId)) ?? seasons.find((m) => m.status === "open") ?? seasons[0];
-  const { data: md, reload: reloadM } = useMarket(sm?.id ?? null);
+  const real = seasons.find((m) => m.id === (params.get("m") ?? info?.marketId)) ?? seasons.find((m) => m.status === "open") ?? seasons[0];
+  // Until Season 1 opens (the house pool is being funded), the page shows itself with sample prices,
+  // clearly labelled, and every trade button off. The real market replaces it the moment it exists.
+  const [sample, setSample] = useState<{ market: Market; trades: Trade[]; notes?: never[] } | null>(null);
+  useEffect(() => {
+    if (!data?.live || real || sample) return;
+    import("../odds/preview").then((x) => {
+      const mk = x.PREVIEW.markets.find((k) => k.kind.kind === "season");
+      // the sample ends when Season 1 really does (22 Nov, 10:00 UTC), so the dates on the page agree
+      if (mk) setSample({ market: { ...mk, id: "preview", close_at: (BigInt(Date.UTC(2026, 10, 22, 10)) * 1_000_000n).toString() }, trades: x.PREVIEW_TRADES[mk.id] ?? [] });
+    }).catch(() => undefined);
+  }, [data?.live, real, sample]);
+  const demo = !real && !!sample;
+  const sm = real ?? sample?.market;
+  const { data: realMd, reload: reloadM } = useMarket(real?.id ?? null);
+  const md = demo ? sample : realMd;
   const m = md?.market ?? sm;
   const hist = useHistory(m, md?.trades ?? []);
   const done = () => { reload(); reloadM(); reloadPos(); };
@@ -294,6 +309,7 @@ export function TradeClient() {
     return (
       <div className="kt-wrap">
         <ToastHost />
+        {demo && <div className="kt-demo" role="status"><b>Preview with sample prices.</b> Season 1 opens as soon as the house pool is funded. Until then nothing here can be traded, and the numbers are examples. Today’s real markets are on <Link href="/predict">Predict</Link>.</div>}
         <Standings m={m} pets={pets} info={info} hist={hist} onOpen={(i) => go(i)} />
         {holdings}
         <p className="kt-foot">Real NEAR, no limits; you can lose what you put in. 18+, and only where this is legal for you. <Link href="/odds/rules">How Kibble Odds works</Link></p>
@@ -321,6 +337,7 @@ export function TradeClient() {
   return (
     <div className="kt-wrap">
       <ToastHost />
+      {demo && <div className="kt-demo" role="status"><b>Preview with sample prices.</b> Season 1 opens as soon as the house pool is funded. Until then nothing here can be traded, and the numbers are examples. Today’s real markets are on <Link href="/predict">Predict</Link>.</div>}
       <button type="button" className="kt-back" onClick={() => go(null)}>‹ {info?.season?.name ?? "Season"} standings</button>
       <div className="kt-panel kt-ticker">
         <span className="kt-pair">{pet && <img src={pet.art} alt="" width={30} height={30} />}<span><b>{sym(pet, m.outcomes[o], seasonOf(m))}/NEAR</b><em>{title(m, pets)} · ends {new Date(ms(m.close_at)).toUTCString().slice(5, 11)}</em></span></span>
@@ -336,11 +353,11 @@ export function TradeClient() {
             <div style={{ padding: "6px 8px 8px" }}><TvChart trades={chartTrades} startPrice={series[0]?.p ?? 1 / m.outcomes.length} now={minute} bucketMs={BUCKETS[bucket]} events={chartEvents} palette={palette} /></div>
             <div className="kt-events">{st?.events.length ? st.events.map((e) => <span key={e.week} className={e.points >= 3 ? "is-up" : ""}>{e.week.slice(5)} · {e.text} · +{e.points}</span>) : <span>No Sunday played yet this season. Points arrive every Sunday at 10:00 UTC.</span>}</div>
           </div>
-          <OrderForm exact={fills.supported} m={m} o={o} pet={pet} holding={pos ? yocto(pos.shares[o] ?? "0") : 0} fresh={!pos} onDone={done} />
-          <div className="kt-panel kt-chainbox">
+          <OrderForm demo={demo} exact={fills.supported && !demo} m={m} o={o} pet={pet} holding={pos ? yocto(pos.shares[o] ?? "0") : 0} fresh={!pos} onDone={done} />
+          {!demo && <div className="kt-panel kt-chainbox">
             <button type="button" className="kt-link" onClick={() => setChain(!chain)}>{chain ? "Hide" : "Pay from another chain"} ›</button>
             {chain && <Ticket key={`${m.id}-${o}`} m={m} i={o} pet={pet} pets={pets} holding={0} fresh={!pos} onDone={done} accent="#2ebd85" compact buyOnly />}
-          </div>
+          </div>}
         </div>
         <div className="kt-right">
           <div className="kt-panel kt-pairs">
@@ -348,7 +365,7 @@ export function TradeClient() {
             <div className="kt-prow kt-lhead"><span>Pair</span><span>Price</span><span>Points</span></div>
             {pairs.map((r) => <button key={r.id} type="button" className={`kt-prow${r.i === o ? " is-on" : ""}`} onClick={() => go(r.i)}><span>{r.p && <img src={r.p.art} alt="" width={18} height={18} />}<b>{sym(r.p, r.id, seasonOf(m))}</b></span><span>{(m.prices[r.i] / 1e6).toFixed(3)}</span><span>{r.pts}</span></button>)}
           </div>
-          <div className="kt-alertbox"><AlertCard m={m} i={o} pets={pets} /></div>
+          {!demo && <div className="kt-alertbox"><AlertCard m={m} i={o} pets={pets} /></div>}
           <div className="kt-panel kt-tape">
             <div className="kt-ptitle">Market trades</div>
             <div className="kt-trow kt-lhead"><span>Price</span><span>NEAR</span><span>Time</span></div>
