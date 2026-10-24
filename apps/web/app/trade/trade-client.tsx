@@ -44,7 +44,9 @@ function Candles({ series, vols, bucket }: { series: Array<{ at: number; p: numb
 function Ladder({ m, o }: { m: Market; o: number }) {
   const q = m.shares.map(yocto), b = yocto(m.b), now = m.prices[o] / 1e6;
   const asks = [8, 5, 3, 2, 1, 0.5].map((n) => { const sh = sharesFor(q, b, o, n * (1 - FEE)); const a = q.slice(); a[o] += sh; return { price: prices(a, b)[o], size: sh, near: n }; });
-  const bids = [0.5, 1, 2, 3, 5, 8].map((n) => { const sh = Math.min(q[o], n / Math.max(now, 0.01)); const a = q.slice(); a[o] -= sh; return { price: prices(a, b)[o], size: sh, near: proceedsFor(q, b, o, sh) * (1 - FEE) }; });
+  // sells can only return shares people hold; once the size reaches all of them, stop
+  const bids = [0.5, 1, 2, 3, 5, 8].map((n) => { const sh = Math.min(q[o], n / Math.max(now, 0.01)); const a = q.slice(); a[o] -= sh; return { price: prices(a, b)[o], size: sh, near: proceedsFor(q, b, o, sh) * (1 - FEE) }; })
+    .filter((x, i, all) => x.size > 1e-9 && (i === 0 || x.size > all[i - 1].size + 1e-9));
   const maxS = Math.max(...asks.map((a) => a.size), ...bids.map((x) => x.size), 0.0001);
   const row = (r: { price: number; size: number; near: number }, cls: string) => <div key={`${cls}${r.near}`} className="kt-lrow"><i className={cls} style={{ width: `${(r.size / maxS) * 100}%` }} /><span className={cls}>{r.price.toFixed(3)}</span><span>{nearFmt(r.size)}</span><span>{nearFmt(r.near)}</span></div>;
   return (
@@ -53,7 +55,7 @@ function Ladder({ m, o }: { m: Market; o: number }) {
       <div className="kt-lrow kt-lhead"><span>Price</span><span>Shares</span><span>NEAR</span></div>
       {asks.map((a) => row(a, "is-dn"))}
       <div className="kt-mid"><b>{now.toFixed(3)}</b><span>{Math.round(now * 100)}% chance</span></div>
-      {bids.map((x) => row(x, "is-up"))}
+      {bids.length ? bids.map((x) => row(x, "is-up")) : <p className="kt-note">Nobody holds these shares yet, so there is nothing to sell back.</p>}
       <p className="kt-note">The market maker’s live quotes: the price after buying (red) or selling (green) each size. Always fills, no waiting.</p>
     </div>
   );

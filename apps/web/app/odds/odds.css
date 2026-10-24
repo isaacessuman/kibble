@@ -118,8 +118,8 @@
 .kt-hint{display:flex;justify-content:space-between;font-size:12px;color:var(--k-soft)}
 .kt-buy,.kt-sell{min-height:44px;border:0;border-radius:8px;color:#fff;font:800 15px "Nunito",sans-serif;cursor:pointer}.kt-buy{background:var(--k-up)}.kt-sell{background:var(--k-dn)}
 .kt-buy:disabled,.kt-sell:disabled{opacity:.5;cursor:default}
-.kt-search{margin:10px;width:calc(100% - 20px);padding:8px 10px;border-radius:8px;border:1px solid var(--k-line);font:600 13px "Nunito",sans-serif;box-sizing:border-box}
-.kt-prow{width:100%;border:0;background:transparent;cursor:pointer;text-align:left;padding:6px 12px;min-height:34px}
+.kt-search{background:var(--k-card);color:var(--k-ink);margin:10px;width:calc(100% - 20px);padding:8px 10px;border-radius:8px;border:1px solid var(--k-line);font:600 13px "Nunito",sans-serif;box-sizing:border-box}
+.kt-prow{box-sizing:border-box;width:100%;border:0;background:transparent;color:var(--k-ink);cursor:pointer;text-align:left;padding:6px 12px;min-height:34px}
 .kt-prow span:first-child{display:flex;gap:6px;align-items:center;font-family:"Nunito",sans-serif}.kt-prow img{border-radius:999px;object-fit:cover}
 .kt-prow span:not(:first-child){text-align:right}.kt-prow.is-on{background:#fef6d8}
 .kt-hold{padding-bottom:6px}

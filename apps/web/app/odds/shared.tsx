@@ -98,7 +98,7 @@ export function Ticket({ m, i, pet, holding, fresh, onDone, accent = "#0e9f6e", 
   const [usd, setUsd] = useState(5);
   const [dep, setDep] = useState<{ address: string; memo: string | null; amountIn: string; out: string } | null>(null);
   const [st, setSt] = useState<string | null>(null);
-  useEffect(() => { if (pay === "chain" && !toks.length) fetch("/api/feed/tokens").then((r) => r.json()).then((d) => { setToks(d.tokens ?? []); setTok(d.tokens?.[0] ?? null); }).catch(() => undefined); }, [pay, toks.length]);
+  useEffect(() => { if (pay === "chain" && !toks.length) fetch("/api/feed/tokens?all=1").then((r) => r.json()).then((d) => { setToks(d.tokens ?? []); setTok(d.tokens?.[0] ?? null); }).catch(() => undefined); }, [pay, toks.length]);
   useEffect(() => {
     if (!dep) return;
     const t = setInterval(async () => {
@@ -154,7 +154,7 @@ export function Ticket({ m, i, pet, holding, fresh, onDone, accent = "#0e9f6e", 
           <div><span>You hold</span><b>{nearFmt(holding)} shares</b></div><div><span>Average price</span><b>{pv.avg.toFixed(3)}</b></div><div className="is-pay"><span>You get</span><b>{nearFmt(pv.near)} NEAR</b></div>
         </>}</div>
       </>}
-      {side === "buy" && <div className="ko-paywith"><span className="ko-lbl">Pay with</span><div className="ko-chips"><button type="button" className={pay === "near" ? "is-on" : ""} onClick={() => setPay("near")}>NEAR</button><button type="button" className={pay === "chain" ? "is-on" : ""} onClick={() => setPay("chain")}>Another chain · 205 tokens</button></div></div>}
+      {side === "buy" && <div className="ko-paywith"><span className="ko-lbl">Pay with</span><div className="ko-chips"><button type="button" className={pay === "near" ? "is-on" : ""} onClick={() => setPay("near")}>NEAR</button><button type="button" className={pay === "chain" ? "is-on" : ""} onClick={() => setPay("chain")}>Another chain{toks.length ? ` · ${toks.length} tokens` : ""}</button></div></div>}
       {pay === "chain" && side === "buy" && (
         dep ? <div className="ko-sum"><div><span>Send</span><b>{dep.amountIn} {tok?.symbol}</b></div><div style={{ flexDirection: "column", alignItems: "start", gap: 4 }}><span>To this address ({tok?.label})</span><b style={{ wordBreak: "break-all", fontSize: 13 }}>{dep.address}</b>{dep.memo && <span>Memo: {dep.memo}</span>}</div><div><span>Arrives as</span><b>{dep.out} NEAR of shares</b></div><div className="is-pay"><span>{STATUS_TEXT[st ?? "PENDING_DEPOSIT"] ?? st}</span><b /></div></div>
         : <div className="ko-chain">

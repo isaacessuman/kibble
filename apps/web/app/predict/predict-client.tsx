@@ -20,7 +20,8 @@ function Chart({ m, pets, hist }: { m: Market; pets: Record<string, PetMeta>; hi
   const top = Math.min(1, Math.max(0.6, ...data.flatMap((d) => d.p)) + 0.05);
   const X = (t: number) => 34 + ((W - padR - 34) * (t - x0)) / (x1 - x0);
   const Y = (v: number) => 10 + (H - 40) * (1 - v / top);
-  const ends = m.outcomes.map((_, i) => ({ i, y: Y(data[data.length - 1]?.p[i] ?? 0), v: data[data.length - 1]?.p[i] ?? 0 })).sort((a, b) => a.y - b.y);
+  // name the four front-runners at the line ends; the rows below list everyone
+  const ends = m.outcomes.map((_, i) => ({ i, y: Y(data[data.length - 1]?.p[i] ?? 0), v: data[data.length - 1]?.p[i] ?? 0 })).sort((a, b) => b.v - a.v || a.i - b.i).slice(0, 4).sort((a, b) => a.y - b.y);
   let last = -99;
   const labels = ends.map((e) => { const y = Math.max(e.y, last + 30); last = y; return { ...e, y }; });
   const grid = [0, 0.2, 0.4, 0.6, 0.8, 1].filter((g) => g <= top);

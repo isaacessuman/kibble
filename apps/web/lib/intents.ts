@@ -55,6 +55,26 @@ export async function tokens(): Promise<Array<Token & { label: string }>> {
   return out;
 }
 
+const CHAIN_NAMES: Record<string, string> = {
+  abs: "Abstract", adi: "ADI", aleo: "Aleo", aptos: "Aptos", arb: "Arbitrum", avax: "Avalanche", base: "Base", bch: "Bitcoin Cash",
+  bera: "Berachain", bsc: "BNB Chain", btc: "Bitcoin", cardano: "Cardano", dash: "Dash", doge: "Dogecoin", eth: "Ethereum", fogo: "Fogo",
+  gnosis: "Gnosis", hood: "Robinhood Chain", hypercore: "Hyperliquid", ltc: "Litecoin", monad: "Monad", movement: "Movement", near: "NEAR",
+  op: "Optimism", plasma: "Plasma", pol: "Polygon", qtc: "QTC", scroll: "Scroll", sol: "Solana", starknet: "Starknet", stellar: "Stellar",
+  sui: "Sui", ton: "TON", tron: "TRON", xlayer: "X Layer", xrp: "XRP Ledger", zec: "Zcash",
+};
+
+/** Every token 1-Click accepts (bets take any of them): the curated ones first, then the rest by
+    chain. wNEAR is left out; paying in NEAR is the wallet button. */
+export async function allTokens(): Promise<Array<Token & { label: string }>> {
+  const curated = await tokens();
+  const seen = new Set(curated.map((t) => t.assetId));
+  const rest = (tokenCache?.tokens ?? [])
+    .filter((t) => !seen.has(t.assetId) && t.assetId !== "nep141:wrap.near")
+    .map((t) => ({ ...t, label: `${t.symbol} on ${CHAIN_NAMES[t.blockchain] ?? t.blockchain}` }))
+    .sort((a, b) => a.label.localeCompare(b.label));
+  return [...curated, ...rest];
+}
+
 export type Quote = {
   correlationId: string;
   depositAddress: string;
