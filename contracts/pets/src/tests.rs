@@ -1896,6 +1896,101 @@ fn pass_rewards_need_the_pass() {
     assert!(c.looks_of(id).owned.contains(&"frost-room".to_string()));
 }
 
+fn earned_shop(c: &mut Contract) {
+    testing_env!(ctx(admin(), 0, DAY).build());
+    c.set_look("streak-bandana".into(), look("earned", Some("neck"), 0));
+    c.set_look("circle-pin".into(), look("earned", Some("frame"), 0));
+}
+
+#[test]
+fn an_earned_look_is_granted_once_and_can_be_worn() {
+    let mut c = setup();
+    let id = mint_for(&mut c, alice(), NEAR);
+    earned_shop(&mut c);
+    testing_env!(ctx(brain(), 0, DAY + 10).build());
+    c.grant_earned(id.clone(), "streak-bandana".into(), "streak:7".into());
+    c.grant_earned(id.clone(), "streak-bandana".into(), "streak:7".into());
+    assert_eq!(c.looks_of(id.clone()).owned, vec!["streak-bandana".to_string()], "granting twice is a no-op");
+    assert!(c.looks_of(id.clone()).worn.is_empty(), "granted, not put on");
+    testing_env!(ctx(admin(), 0, DAY + 20).build());
+    c.grant_earned(id.clone(), "circle-pin".into(), "circle:14".into());
+    testing_env!(ctx(alice(), 1, DAY + 30).build());
+    c.equip_look(id.clone(), "neck".into(), Some("streak-bandana".into()));
+    testing_env!(ctx(brain(), 0, DAY + 40).build());
+    c.equip_look_for(id.clone(), "frame".into(), Some("circle-pin".into()), alice());
+    assert_eq!(c.looks_of(id).worn, vec![("neck".to_string(), "streak-bandana".to_string()), ("frame".to_string(), "circle-pin".to_string())]);
+}
+
+#[test]
+#[should_panic(expected = "Only the admin or the brain")]
+fn only_the_admin_or_brain_grants_an_earned_look() {
+    let mut c = setup();
+    let id = mint_for(&mut c, alice(), NEAR);
+    earned_shop(&mut c);
+    testing_env!(ctx(alice(), 0, DAY + 10).build());
+    c.grant_earned(id, "streak-bandana".into(), "streak:7".into());
+}
+
+fn earned_and_minted() -> (Contract, TokenId) {
+    let mut c = setup();
+    let id = mint_for(&mut c, alice(), NEAR);
+    earned_shop(&mut c);
+    (c, id)
+}
+
+#[test]
+#[should_panic(expected = "earned, not sold")]
+fn an_earned_look_cannot_be_bought_from_the_bowl() {
+    let (mut c, id) = earned_and_minted();
+    testing_env!(ctx(alice(), 1, DAY + 10).build());
+    c.buy_look(id, "streak-bandana".into(), None);
+}
+
+#[test]
+#[should_panic(expected = "Attach the price")]
+fn an_earned_look_cannot_be_taken_for_its_zero_price() {
+    let (mut c, id) = earned_and_minted();
+    testing_env!(ctx(alice(), 0, DAY + 10).build());
+    c.buy_look(id, "streak-bandana".into(), None);
+}
+
+#[test]
+#[should_panic(expected = "earned, not sold")]
+fn an_earned_look_cannot_be_bought_by_the_brain() {
+    let (mut c, id) = earned_and_minted();
+    testing_env!(ctx(brain(), 0, DAY + 10).build());
+    c.buy_look_for(id, "streak-bandana".into(), None, alice());
+}
+
+#[test]
+#[should_panic(expected = "Only earned looks")]
+fn grant_earned_refuses_shop_looks() {
+    let mut c = setup();
+    let id = mint_for(&mut c, alice(), NEAR);
+    shop(&mut c);
+    testing_env!(ctx(brain(), 0, DAY + 10).build());
+    c.grant_earned(id, "pumpkin".into(), "streak:7".into());
+}
+
+#[test]
+#[should_panic(expected = "left the shop")]
+fn an_earned_look_out_of_season_is_not_granted() {
+    let mut c = setup();
+    let id = mint_for(&mut c, alice(), NEAR);
+    testing_env!(ctx(admin(), 0, DAY).build());
+    c.set_look("rivalry-ribbon".into(), looks::Look { until: Some(U64(2 * DAY)), ..look("earned", Some("head"), 0) });
+    testing_env!(ctx(brain(), 0, 3 * DAY).build());
+    c.grant_earned(id, "rivalry-ribbon".into(), "rivalry:2026-W44".into());
+}
+
+#[test]
+#[should_panic(expected = "An earned look needs a slot")]
+fn an_earned_look_needs_a_slot() {
+    let mut c = setup();
+    testing_env!(ctx(admin(), 0, DAY).build());
+    c.set_look("streak-collar".into(), look("earned", None, 0));
+}
+
 #[test]
 fn a_sponsorship_goes_to_the_champion() {
     let mut c = setup();

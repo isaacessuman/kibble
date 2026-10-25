@@ -3,7 +3,7 @@ import { requireOwner } from "@/lib/auth";
 import { addEvent } from "@/lib/store";
 import { callerIp, rateLimit, validPetId } from "@/lib/ratelimit";
 import { buyFromBowl, grantPassRewards } from "@/lib/shop";
-import { PASS, lookBySku } from "@/lib/looks";
+import { PASS, lookBySku, notSold } from "@/lib/looks";
 
 export const runtime = "nodejs";
 
@@ -15,7 +15,7 @@ export async function POST(req: Request) {
   try { body = await req.json(); } catch { return NextResponse.json({ error: "Send JSON" }, { status: 400 }); }
   const pet = String(body.pet ?? ""), sku = String(body.sku ?? "");
   const look = lookBySku(sku);
-  if (!validPetId(pet) || !look || look.kind === "reward") return NextResponse.json({ error: "No such look" }, { status: 400 });
+  if (!validPetId(pet) || !look || notSold(look)) return NextResponse.json({ error: "No such look" }, { status: 400 });
   const arg = look.kind === "rename" ? String(body.arg ?? "").trim() : undefined;
   if (look.kind === "rename" && !/^[A-Za-z0-9 '-]{2,24}$/.test(arg ?? "")) return NextResponse.json({ error: "Name must be 2 to 24 letters, digits, spaces, apostrophes or dashes" }, { status: 400 });
   try {

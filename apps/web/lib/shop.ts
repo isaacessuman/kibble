@@ -99,6 +99,16 @@ export async function grantPassRewards(petIds: string[]): Promise<string[]> {
   return granted;
 }
 
+/** Grant an earned look (a streak's bandana, a rivalry's ribbon): no pass needed, never sold, and
+    granting one the pet already owns does nothing. `reason` (up to 64 characters, like "streak:7")
+    goes in the contract's event. The pet wears it through `wear` like any other look. */
+export async function grantEarned(petId: string, sku: string, reason: string): Promise<void> {
+  const look = lookBySku(sku);
+  if (!look || look.kind !== "earned") throw new Error(`${sku} is not an earned look`);
+  await brainForPets().call(PETS, "grant_earned", { pet_id: petId, sku, reason: reason.slice(0, 64) }, { gas: "20 Tgas" });
+  forget(`pet:${petId}`);
+}
+
 /** Pay a week's sponsorship into its champion's bowl, once. */
 export async function paySponsor(week: string, champion: string): Promise<boolean> {
   const sp = await sponsorOf(week).catch(() => null);
