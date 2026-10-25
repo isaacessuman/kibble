@@ -8,7 +8,7 @@ export const maxDuration = 120;
 
 /* The hourly check (care log, growing up, hunger pings, odds). POST with the town clock's secret.
    The background town clock (netlify/functions/town-background.mts) calls it one step at a time
-   (`?step=savings|pets|pings|odds|expire`), so no request runs near the time limit; with no step
+   (`?step=savings|pets|pings|odds|expire|stats`), so no request runs near the time limit; with no step
    it runs them all, for the admin button. */
 
 const ok = (given: string | null) => {

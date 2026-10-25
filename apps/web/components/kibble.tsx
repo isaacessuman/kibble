@@ -166,6 +166,7 @@ const NAV_GROUPS: NavGroup[] = [
     { label: "How it works", href: "/guide", desc: "The whole game on one page", img: "/town/places/diner.jpg" },
     { label: "Prover", href: "/prove", desc: "Check any reply's signature yourself", img: "/pets/frog-fed.webp" },
     { label: "Judges", href: "/judges", desc: "The tour for judges, stop by stop", img: "/brand/family-hero-sm.webp" },
+    { label: "In numbers", href: "/stats", desc: "Live usage and money, read from the chain", img: "/pets/owl-fed.webp" },
   ] },
 ];
 const groupOf = (active?: string) => NAV_GROUPS.find((g) => g.entries.some((e) => e.label === active))?.id;

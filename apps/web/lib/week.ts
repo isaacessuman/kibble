@@ -28,7 +28,7 @@ export type Week = {
 const ownerTurn = (c: string) => !/^\[/.test(c);
 
 /** Days with activity, newest first, as day indexes. */
-function activeDays(m: PetMemory): Set<number> {
+export function activeDays(m: PetMemory): Set<number> {
   const days = new Set<number>();
   for (const x of m.messages) if (x.role === "user" && ownerTurn(x.content)) days.add(dayOf(x.at));
   for (const e of m.events) if (e.kind === "fed" && !isHungerNote(e.text)) days.add(dayOf(e.at));

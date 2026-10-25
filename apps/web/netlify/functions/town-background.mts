@@ -7,7 +7,7 @@ import { timingSafeEqual } from "node:crypto";
    time and one slow step can't take the rest down with it.
    POST {"job":"hourly"}, {"job":"day"} or {"job":"tournament","force":false} with the town clock's secret. */
 
-const HOURLY = ["savings", "pets", "pings", "odds", "expire"];
+const HOURLY = ["savings", "pets", "pings", "odds", "expire", "stats"];
 
 export default async (req: Request) => {
   const secret = Netlify.env.get("DAY_SECRET") ?? "";
