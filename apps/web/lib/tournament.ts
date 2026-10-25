@@ -1,4 +1,5 @@
 import "server-only";
+import { optedOut } from "./compete";
 import { freshRiddles, pickRiddle } from "./riddles";
 import { PETS, brainForPets, forget, getPetView, getPetsPage, getTotalPets, type PetView } from "./near";
 import { petAnswer, refereeVerdict } from "./arena";
@@ -147,11 +148,12 @@ async function fieldOf(week: string): Promise<PetView[]> {
   for (let from = 0; from < Math.min(total, 300); from += 100) pets.push(...(await getPetsPage(from, 100).catch(() => [] as PetView[])));
   // a week with a Kibble Odds market plays exactly the field the market listed
   const oddsMarket = await weekMarket(week).catch(() => null);
+  const out = oddsMarket ? new Set<string>() : await optedOut();
   const byIdAll = new Map(pets.map((p) => [p.id, p]));
   return oddsMarket
     ? oddsMarket.outcomes.map((id) => byIdAll.get(id)).filter((p): p is PetView => !!p)
     : pets
-        .filter((p) => p.mood !== "asleep" && !p.abandoned)
+        .filter((p) => p.mood !== "asleep" && !p.abandoned && !out.has(p.id))
         .sort((a, b) => b.level - a.level || b.duel_wins - a.duel_wins || Number(a.id) - Number(b.id))
         .slice(0, SIZE);
 }

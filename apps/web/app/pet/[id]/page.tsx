@@ -12,6 +12,7 @@ import { CareCalendar } from "./care-calendar";
 import { StreakCard } from "./streak-card";
 import { CircleCard } from "./circle-card";
 import { RivalryCard } from "./rivalry-card";
+import { CompeteCard } from "./compete-card";
 
 export async function generateMetadata({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
@@ -70,6 +71,7 @@ export default async function PetPage({ params }: { params: Promise<{ id: string
             <CircleCard petId={pet.id} petName={pet.name} species={pet.species} />
             <RivalryCard petId={pet.id} />
           </div>
+          <CompeteCard petId={pet.id} petName={pet.name} />
           {record && <CareCalendar pet={pet} record={record} form={form} />}
           <Diary petId={pet.id} petName={pet.name} />
           <Family petId={pet.id} petName={pet.name} />

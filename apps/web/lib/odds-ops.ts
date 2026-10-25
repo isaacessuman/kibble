@@ -1,4 +1,5 @@
 import "server-only";
+import { optedOut } from "./compete";
 import { randomBytes } from "node:crypto";
 import { InMemoryKeyStore, Near } from "near-kit";
 import { ARENA, BRAIN, NETWORK, PETS, brainForPets, forget, getPetView, getPetsOf, getPetsPage, getTotalPets, near, type PetView } from "./near";
@@ -178,7 +179,9 @@ async function sunday(now: number): Promise<string> {
     for (let from = 0; from < Math.min(total, 300); from += 100) pets.push(...(await getPetsPage(from, 100).catch(() => [] as PetView[])));
     // by level, which only grows at a capped pace a day (contracts/pets: meals and duels earn XP three
     // times a day), not by lifetime duel wins, which two accounts dueling each other could farm
-    const field = pets.filter((p) => p.mood !== "asleep" && !p.abandoned).sort((a, b) => b.level - a.level || b.duel_wins - a.duel_wins || Number(a.id) - Number(b.id)).slice(0, 8);
+    // pets whose owners keep them out of competitions are left out (lib/compete.ts)
+    const out = await optedOut();
+    const field = pets.filter((p) => p.mood !== "asleep" && !p.abandoned && !out.has(p.id)).sort((a, b) => b.level - a.level || b.duel_wins - a.duel_wins || Number(a.id) - Number(b.id)).slice(0, 8);
     if (field.length < 2) throw new Error("not enough awake pets for a Sunday market");
     const owners = await ownersOf(field.map((p) => p.id));
     // the levels the bracket plays at (models and draws), fixed now, before anyone trades
@@ -349,7 +352,8 @@ async function season(now: number): Promise<string> {
     if (now >= s.end - 7 * 86_400_000) return `${s.name}: too late to open`;
     // one attempt an hour: a failed open (say the pool is short) is tried again next hour
     if (!(await insertDoc(`misc-odds-season-${s.id}-${new Date(now).toISOString().slice(0, 13)}`, "misc", { at: now }).catch(() => false))) return `${s.name}: already opening`;
-    const field = (await allPets()).filter((p) => !p.abandoned)
+    const out = await optedOut();
+    const field = (await allPets()).filter((p) => !p.abandoned && !out.has(p.id))
       .sort((a, b) => b.level - a.level || b.duel_wins - a.duel_wins || Number(a.id) - Number(b.id)).slice(0, 16)
       .sort((a, b) => Number(a.id) - Number(b.id));
     if (field.length < 2) return `${s.name}: not enough pets`;

@@ -826,3 +826,13 @@ a.card:hover{translate:0 -4px;box-shadow:0 22px 44px rgba(31,26,46,.14)}
 .kb-rival__rules{font-size:12px;color:#b5abc6;line-height:1.5}
 @media (prefers-reduced-motion:reduce){.kb-circle__orbit,.kb-circle__av,.kb-rival__x{animation:none!important}}
 @media (max-width:860px){.kb-social{grid-template-columns:1fr}}
+
+/* Competitions opt-out */
+.kb-compete{display:flex;flex-direction:column;gap:8px;margin-bottom:20px}
+.kb-compete__row{display:flex;justify-content:space-between;align-items:center;gap:16px}
+.kb-compete__msg{color:var(--mint)}
+.kb-switch{flex:none;width:56px;height:32px;border-radius:999px;border:0;background:var(--cream-200);position:relative;cursor:pointer;transition:background .2s}
+.kb-switch i{position:absolute;top:4px;left:4px;width:24px;height:24px;border-radius:50%;background:#fff;box-shadow:0 2px 6px rgba(31,26,46,.2);transition:transform .2s}
+.kb-switch.is-on{background:var(--mint-fill,#1f9f73)}
+.kb-switch.is-on i{transform:translateX(24px)}
+.kb-switch:disabled{opacity:.6}
