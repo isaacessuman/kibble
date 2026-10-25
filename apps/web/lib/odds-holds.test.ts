@@ -11,12 +11,11 @@ const sunday = (pets: string[], close: number): M => ({ kind: { kind: "tournamen
 const season = (pets: string[], close: number): M => ({ kind: { kind: "season", season: "s1" }, outcomes: pets, close_at: ns(close), status: "open" });
 
 describe("Odds holds", () => {
-  it("holds riddle and Sunday pets until two days after the close, and never for a season", () => {
+  it("holds riddle, Sunday and season pets until two days after their market's close", () => {
     const w = wantedHolds([riddle("3", NOW + 3_600_000), sunday(["3", "5"], NOW + DAY), season(["1", "3", "5", "7"], NOW + 31 * DAY)], NOW);
-    expect(w.get("3")).toBe(NOW + 3 * DAY);
-    expect(w.get("5")).toBe(NOW + 3 * DAY);
-    expect(w.has("1")).toBe(false);
-    expect(w.has("7")).toBe(false);
+    expect(w.get("1")).toBe(NOW + 33 * DAY);
+    expect(w.get("3")).toBe(NOW + 33 * DAY);
+    expect(w.get("7")).toBe(NOW + 33 * DAY);
   });
 
   it("skips settled markets and ones long past their close", () => {
@@ -24,7 +23,7 @@ describe("Odds holds", () => {
     expect(w.size).toBe(0);
   });
 
-  it("releases the season holds and shortens the rest", () => {
+  it("releases holds nothing needs and shortens the rest", () => {
     const seasonEnd = NOW + 31 * DAY;
     const fixes = holdFixes({ "1": seasonEnd, "3": seasonEnd, "5": NOW + 2 * DAY, "8": null, "9": NOW - 1 }, new Map([["3", NOW + 2 * DAY], ["5", NOW + 2 * DAY]]), NOW);
     expect(fixes).toEqual([{ pet: "1", until: null }, { pet: "3", until: NOW + 2 * DAY }]);

@@ -81,7 +81,14 @@ export const openDuelMarket = (duelId: number, petA: string, petB: string, close
   call("create_duel_market", { duel_id: String(duelId), pet_a: petA, pet_b: petB, close_at: String(BigInt(closeAtMs) * 1_000_000n), b: DUEL_B, barred });
 /** `barred`: the field's owners, so nobody can bet against their own pet and then let it lose. */
 export const openTournamentMarket = (week: string, pets: string[], closeAtMs: number, barred: string[] = []) =>
-  call("create_tournament_market", { week: week.replace(/^\d{4}-/, ""), pets, close_at: String(BigInt(closeAtMs) * 1_000_000n), b: TOURNAMENT_B, barred });
+  call("create_tournament_market", { week: week.replace(/^\d{4}-/, ""), pets, close_at: String(BigInt(closeAtMs) * 1_000_000n), b: tournamentB(pets.length), barred });
+/** A Sunday market's b: 2 NEAR for eight pets; a bigger field (a whole season) gets a smaller b, so
+    its worst case (b ln n) stays where an eight-pet market's is and inside the pool's caps. */
+export function tournamentB(n: number): string {
+  if (n <= 8) return TOURNAMENT_B;
+  const micro = Math.floor((2 * Math.log(8) / Math.log(n)) * 1e6);
+  return (BigInt(micro) * 10n ** 18n).toString();
+}
 export const resolveTournament = (marketId: string, champion: string) => call("resolve_tournament", { market_id: marketId, champion });
 /** Opens the market and returns its id. */
 export async function openRiddleMarket(day: string, pet: string, closeAtMs: number, barred: string[], riddleHash: string): Promise<string | null> {

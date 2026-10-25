@@ -10,10 +10,11 @@ import { cachedToken, guestOwnerToken, walletOwnerToken } from "@/lib/chat-auth"
 export function CompeteCard({ petId, petName }: { petId: string; petName: string }) {
   const wallet = useWallet();
   const [out, setOut] = useState<boolean | null>(null);
+  const [inSeason, setInSeason] = useState(false);
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
   useEffect(() => {
-    fetch(`/api/pet/${petId}/compete`).then((r) => r.json()).then((d: { out: boolean }) => setOut(d.out)).catch(() => undefined);
+    fetch(`/api/pet/${petId}/compete`).then((r) => r.json()).then((d: { out: boolean; inSeason?: boolean }) => { setOut(d.out); setInSeason(Boolean(d.inSeason)); }).catch(() => undefined);
   }, [petId]);
   if (out === null) return null;
 
@@ -37,7 +38,7 @@ export function CompeteCard({ petId, petName }: { petId: string; petName: string
         <div className="stack" style={{ gap: 2, minWidth: 0 }}>
           <span className="kb-streak__lbl">Competitions</span>
           <b>{out ? `${petName} sits out the Sunday tournament and the season` : `${petName} plays the Sunday tournament and the season`}</b>
-          <span className="small muted">Pets in a Sunday or season field are in its Kibble Odds market, and their owners can&apos;t trade it. Sitting out frees the owner to trade; the pet still plays riddles and duels.</span>
+          <span className="small muted">{inSeason ? <>{petName} is in this season&apos;s field: it plays every Sunday and stays held until the season ends (so nobody can take a pet out mid-season). The switch counts from the next season. </> : null}Pets in a Sunday or season field are in its Kibble Odds market, and their owners can&apos;t trade it. Sitting out frees the owner to trade; the pet still plays riddles and duels.</span>
         </div>
         <button type="button" role="switch" aria-checked={!out} className={`kb-switch${out ? "" : " is-on"}`} disabled={busy} onClick={toggle} aria-label={out ? "Enter competitions" : "Sit out competitions"}><i /></button>
       </div>

@@ -1,5 +1,6 @@
 import "server-only";
 import { optedOut } from "./compete";
+import { seasonFieldAt } from "./season";
 import { freshRiddles, pickRiddle } from "./riddles";
 import { PETS, brainForPets, forget, getPetView, getPetsPage, getTotalPets, type PetView } from "./near";
 import { petAnswer, refereeVerdict } from "./arena";
@@ -152,10 +153,14 @@ async function fieldOf(week: string): Promise<PetView[]> {
   // a week with a Kibble Odds market plays exactly the field the market listed. If the market can't
   // be read, this fails (and the next knock tries again) rather than guess a field from the ladder
   const oddsMarket = await weekMarket(week);
-  const out = oddsMarket ? new Set<string>() : await optedOut();
+  // with no Sunday market, a season week still plays the season's whole field
+  const seasonField = oddsMarket ? null : await seasonFieldAt(sundayOf(new Date()));
+  const out = oddsMarket || seasonField ? new Set<string>() : await optedOut();
   const byIdAll = new Map(pets.map((p) => [p.id, p]));
   return oddsMarket
     ? oddsMarket.outcomes.map((id) => byIdAll.get(id)).filter((p): p is PetView => !!p)
+    : seasonField
+    ? seasonField.map((id) => byIdAll.get(id)).filter((p): p is PetView => !!p)
     : pets
         .filter((p) => p.mood !== "asleep" && !p.abandoned && !out.has(p.id))
         .sort((a, b) => b.level - a.level || b.duel_wins - a.duel_wins || Number(a.id) - Number(b.id))

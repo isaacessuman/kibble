@@ -1,5 +1,6 @@
 import "server-only";
 import { optedOut } from "./compete";
+import { seasonFieldAt } from "./season";
 import { ODDS_UPGRADE7_FROM } from "./odds-upgrade";
 import { randomBytes } from "node:crypto";
 import { InMemoryKeyStore, Near } from "near-kit";
@@ -188,9 +189,14 @@ async function sunday(now: number): Promise<string> {
     for (let from = 0; from < Math.min(total, 300); from += 100) pets.push(...(await getPetsPage(from, 100).catch(() => [] as PetView[])));
     // by level, which only grows at a capped pace a day (contracts/pets: meals and duels earn XP three
     // times a day), not by lifetime duel wins, which two accounts dueling each other could farm
-    // pets whose owners keep them out of competitions are left out (lib/compete.ts)
-    const out = await optedOut();
-    const field = pets.filter((p) => p.mood !== "asleep" && !p.abandoned && !out.has(p.id)).sort((a, b) => b.level - a.level || b.duel_wins - a.duel_wins || Number(a.id) - Number(b.id)).slice(0, 8);
+    // in a season, the field is the season's, fixed when it opened: every season pet plays every Sunday
+    // (no feeding a pet in, no taking one out). Outside a season: the top eight by level, without pets
+    // whose owners keep them out of competitions (lib/compete.ts)
+    const seasonField = await seasonFieldAt(sundayStart).catch(() => { throw new Error("couldn't read the season's field; trying again next hour"); });
+    const out = seasonField ? new Set<string>() : await optedOut();
+    const field = seasonField
+      ? pets.filter((p) => seasonField.includes(p.id)).sort((a, b) => Number(a.id) - Number(b.id))
+      : pets.filter((p) => p.mood !== "asleep" && !p.abandoned && !out.has(p.id)).sort((a, b) => b.level - a.level || b.duel_wins - a.duel_wins || Number(a.id) - Number(b.id)).slice(0, 8);
     if (field.length < 2) throw new Error("not enough awake pets for a Sunday market");
     const owners = await ownersOf(field.map((p) => p.id));
     // the levels the bracket plays at (models and draws), fixed now, before anyone trades

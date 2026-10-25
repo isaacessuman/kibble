@@ -1,9 +1,9 @@
 import type { Market } from "./odds";
 
-/* Which pets Kibble Odds holds on the pets contract, and until when (Isaac 25 Oct): only a pet with
-   an open riddle-of-the-day or Sunday market is held, until that market can be settled, so its owner
-   can't retire it or pass it on to throw the result. Season markets and duels hold nothing: a
-   month-long hold on every pet cost more than the season market was worth. */
+/* Which pets Kibble Odds holds on the pets contract, and until when (Isaac 25 Oct): a pet with an
+   open riddle-of-the-day, Sunday or season market is held until that market can be settled, so its
+   owner can't retire it or pass it on to throw the result. Season pets play every Sunday of their
+   season, so they are held until it ends (the 25 Oct audit, option A). Duels hold nothing. */
 
 const DAY = 86_400_000;
 /** How long after a market closes its pets stay held: time for the result, the 2-hour challenge
@@ -14,7 +14,7 @@ const LONGEST = 44 * DAY;
 
 const ms = (ns: string) => Number(BigInt(ns) / 1_000_000n);
 
-export const holdsPets = (m: Pick<Market, "kind">) => m.kind.kind === "riddle" || m.kind.kind === "tournament";
+export const holdsPets = (m: Pick<Market, "kind">) => m.kind.kind === "riddle" || m.kind.kind === "tournament" || m.kind.kind === "season";
 
 /** When a market's pets may go free (ms), and which pets it holds. */
 export function holdOf(m: Pick<Market, "kind" | "outcomes" | "close_at">, now: number): { pets: string[]; until: number } {

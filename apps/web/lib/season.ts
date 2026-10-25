@@ -63,3 +63,13 @@ export async function seasonMarket(s: Season): Promise<Market | null> {
   if (m) await putDoc(`misc-odds-season-market-${s.id}`, "misc", { id: m.id }).catch(() => undefined);
   return m;
 }
+
+/** The fixed field of the season a Sunday belongs to (the season market's pets), or null when that
+    Sunday is in no season with an open market. While a season runs, every one of its pets plays
+    every Sunday: nobody can feed a pet into the field or take one out mid-season (the 25 Oct audit). */
+export async function seasonFieldAt(sundayMs: number): Promise<string[] | null> {
+  const s = SEASONS.find((x) => sundayMs >= x.start && sundayMs <= x.end);
+  if (!s) return null;
+  const m = await seasonMarket(s);
+  return m && m.status === "open" ? m.outcomes : null;
+}
