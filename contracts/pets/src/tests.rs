@@ -1690,6 +1690,68 @@ fn a_market_hold_is_bounded() {
     c.hold_for_market(id, U64(DAY + 46 * DAY));
 }
 
+#[test]
+fn the_admin_releases_a_hold_and_the_pet_can_change_hands() {
+    let mut c = setup();
+    let id = held(&mut c);
+    testing_env!(ctx(admin(), 0, DAY + 10).build());
+    c.release_hold(id.clone());
+    assert_eq!(c.market_hold_of(id.clone()), None);
+    c.release_hold(id.clone()); // nothing to release: a no-op, not a panic
+    testing_env!(ctx(alice(), 1, DAY + 20).build());
+    c.nft_transfer(bob(), id.clone(), None, None);
+    assert_eq!(c.nft_token(id).unwrap().owner_id, bob());
+}
+
+#[test]
+fn the_admin_can_shorten_a_hold() {
+    let mut c = setup();
+    let id = held(&mut c);
+    testing_env!(ctx(admin(), 0, DAY + 10).build());
+    c.set_hold(id.clone(), Some(U64(DAY + DAY / 8)));
+    assert_eq!(c.market_hold_of(id.clone()), Some(U64(DAY + DAY / 8)));
+    // the brain still only grows it from there
+    testing_env!(ctx(brain(), 0, DAY + 20).build());
+    c.hold_for_market(id.clone(), U64(DAY + DAY / 16));
+    assert_eq!(c.market_hold_of(id.clone()), Some(U64(DAY + DAY / 8)));
+    testing_env!(ctx(alice(), 1, DAY + DAY / 8).build());
+    c.nft_transfer(bob(), id, None, None);
+}
+
+#[test]
+#[should_panic(expected = "Only the admin may call this")]
+fn the_brain_cannot_release_a_hold() {
+    let mut c = setup();
+    let id = held(&mut c);
+    c.release_hold(id);
+}
+
+#[test]
+#[should_panic(expected = "Only the admin may call this")]
+fn the_brain_cannot_shorten_a_hold() {
+    let mut c = setup();
+    let id = held(&mut c);
+    c.set_hold(id, Some(U64(DAY + DAY / 8)));
+}
+
+#[test]
+#[should_panic(expected = "Only the admin may call this")]
+fn an_owner_cannot_release_their_own_hold() {
+    let mut c = setup();
+    let id = held(&mut c);
+    testing_env!(ctx(alice(), 0, DAY + 10).build());
+    c.release_hold(id);
+}
+
+#[test]
+#[should_panic(expected = "A hold lasts at most 45 days")]
+fn a_hold_the_admin_sets_is_bounded_too() {
+    let mut c = setup();
+    let id = held(&mut c);
+    testing_env!(ctx(admin(), 0, DAY + 10).build());
+    c.set_hold(id, Some(U64(DAY + 46 * DAY)));
+}
+
 // ------------------------------------------------------------------ the looks shop
 
 fn look(kind: &str, slot: Option<&str>, price: u128) -> looks::Look {

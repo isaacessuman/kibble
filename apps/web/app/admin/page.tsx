@@ -19,6 +19,8 @@ export default async function Admin() {
   ]);
   const pets = views.map((v) => fromView(v));
   const owners = await Promise.all(views.map((v) => (near().view(PETS, "nft_token", { token_id: v.id }) as Promise<{ owner_id?: string } | null>).then((t) => t?.owner_id ?? "").catch(() => "")));
+  // each pet's Odds hold on chain (ms), so the room can release the holds no open market needs
+  const holdEnds = await Promise.all(views.map((v) => (near().view(PETS, "market_hold_of", { pet_id: v.id }) as Promise<string | null>).then((t) => (t ? Number(BigInt(t) / 1_000_000n) : null)).catch(() => null)));
   const acts = await activity(views, 14);
   const live = mk.filter((m) => m.status === "open");
   return (
@@ -28,6 +30,7 @@ export default async function Admin() {
         balances={bal} cfg={cfg} headroom={room} contracts={cs} keys={ks} arena={arena} savings={savings} odds={odds} clock={clk} markets={live} telegramChats={chats}
         pets={pets.map((p, i) => ({ ...p, owner: owners[i] }))}
         views={views.map((v) => ({ id: v.id, thoughts: v.thoughts, last_active_at: v.last_active_at, daily_spent: v.daily_spent }))}
+        holds={Object.fromEntries(views.map((v, i) => [v.id, holdEnds[i]]))}
         activity={acts} sponsoredCap={Number(process.env.MAX_SPONSORED_ADOPTIONS ?? 40)} readAt={Date.now()}
       />
     </>
