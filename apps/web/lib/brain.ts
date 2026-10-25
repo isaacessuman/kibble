@@ -331,7 +331,8 @@ export async function maybeDream(pet: PetView): Promise<boolean> {
 
 /** The pet's daily letter to its owner: what happened, how it feels, one small ask. Not charged: it is a gift,
     written once a day and kept. */
-export async function writeLetter(pet: PetView, m: PetMemory, owner: string | undefined, day: string): Promise<string | null> {
+/** `friends`: who fed the pet since yesterday, other than its owner; the letter thanks them by name. */
+export async function writeLetter(pet: PetView, m: PetMemory, owner: string | undefined, day: string, friends: string[] = []): Promise<string | null> {
   const p = personalities.personalities.find((x) => x.id === pet.personality_id) ?? personalities.personalities[0];
   const recent = m.events.slice(-8).map((e) => e.text).join(" ");
   const bowl = pet.mood === "asleep" ? "my bowl is empty and I am asleep" : pet.mood === "hungry" || pet.mood === "sad" ? "my bowl is nearly empty" : "my bowl is fine for now";
@@ -339,7 +340,7 @@ export async function writeLetter(pet: PetView, m: PetMemory, owner: string | un
     model: modelFor(1),
     messages: [
       { role: "system", content: `You are ${pet.name}, a ${pet.species} pet in a small game, writing today's short letter to ${owner ? owner : "your owner"}. Personality: ${p.name}. ${p.prompt} Write in your own first-person voice: what happened to you lately (from the notes), how you feel today, and one small thing you would like. Mention your bowl only if it is low. Under 90 words, plain sentences, warm, no lists, no emoji, no preamble, no subject line. Begin with a greeting and end with your name.` },
-      { role: "user", content: `Today is ${day}. Level ${pet.level}, ${pet.thoughts} thoughts so far, ${bowl}. What I remember: ${m.summary || "very little yet"}. Lately: ${recent || "a quiet few days"}.` },
+      { role: "user", content: `Today is ${day}. Level ${pet.level}, ${pet.thoughts} thoughts so far, ${bowl}. What I remember: ${m.summary || "very little yet"}. Lately: ${recent || "a quiet few days"}.${friends.length ? ` Friends who fed me since yesterday: ${friends.join(", ")}. Thank them by name, warmly, in one sentence.` : ""}` },
     ],
     max_tokens: 200,
     temperature: 0.8,

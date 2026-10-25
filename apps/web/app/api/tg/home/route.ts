@@ -4,8 +4,7 @@ import { getPetView, getPetsOf } from "@/lib/near";
 import { fromView } from "@/lib/live";
 import { renderFor, shownItem } from "@/lib/pets";
 import { cutoutFor, outfitSlug } from "@/lib/looks";
-import { loadMemory } from "@/lib/store";
-import { streakOf } from "@/lib/week";
+import { streakOfPet } from "@/lib/streak";
 import { chatOf } from "@/lib/telegram";
 import { checkInitData } from "@/lib/tg-auth";
 import { markets } from "@/lib/odds";
@@ -36,7 +35,7 @@ export async function POST(req: Request) {
         const v = await getPetView(id).catch(() => null);
         if (!v) return null;
         const pet = fromView(v);
-        const [mem, letter] = await Promise.all([loadMemory(id).catch(() => null), getDoc<Letter>(`misc-letter-${id}-${day}`).catch(() => null)]);
+        const [st, letter] = await Promise.all([streakOfPet(id).catch(() => null), getDoc<Letter>(`misc-letter-${id}-${day}`).catch(() => null)]);
         const riddle = open.find((m) => m.kind.kind === "riddle" && m.kind.pet === id && m.kind.day === day);
         // a line from today's letter for the speech bubble: the first real sentence, not the greeting
         const line = letter?.text?.split(/(?<=[.!?])\s+/).find((x) => x.length > 24 && !/^(hi|hello|hey|dear|greetings?)\b/i.test(x))?.slice(0, 96) ?? null;
@@ -52,7 +51,10 @@ export async function POST(req: Request) {
           savingsNear: pet.savingsNear ?? 0,
           // the cut-out (no background) when it is content, so it stands on the stage; its mood render otherwise
           img: pet.mood === "content" ? cutoutFor(pet.species, outfitSlug(pet.looks ?? {}, shownItem(pet.outfit))) : renderFor(pet),
-          streak: mem ? streakOf(mem).streak : 0,
+          streak: st?.streak ?? 0,
+          week: st?.week.map((d) => d.state) ?? [],
+          next: st?.next ? { name: st.next.name, left: st.next.left } : null,
+          friends: st?.friends.feeders.length ?? 0,
           line,
           riddle: riddle ? { id: riddle.id, yes: Math.round((riddle.prices[0] ?? 0) / 1e4) } : null,
         };

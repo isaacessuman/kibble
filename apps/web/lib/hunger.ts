@@ -8,6 +8,7 @@ import { tickSavings } from "./savings";
 import { oddsTick } from "./odds-ops";
 import { expireStaleChallenges } from "./arena";
 import { refreshStats } from "./stats";
+import { grantStreakLooks } from "./streak";
 
 /* The hourly check. It moves the savings cycle along (lib/savings.ts), then for every pet it notes a hungry or asleep day in the care log and lets a pet
    that reached level 5 grow up. For pets someone follows on Telegram it sends the hunger ping:
@@ -31,15 +32,17 @@ export async function hourlyStep(step: HourlyStep, now = Date.now()): Promise<Re
     case "pets": {
       const views = await allPets();
       const grown = await formsIndex().catch(() => ({} as Record<string, string>));
-      let hungry = 0, grew = 0;
+      let hungry = 0, grew = 0, earned = 0;
       for (const v of views) {
         if (v.mood === "hungry" || v.mood === "asleep") {
           if (v.mood === "hungry") hungry++;
           await snapshot(v.id, v.mood, now).catch(() => undefined);
         }
         if (v.level >= 5 && !grown[v.id] && (await settleForm(fromView(v)).catch(() => null))) grew++;
+        // streak looks (7 and 30 days): earned, never sold
+        earned += (await grantStreakLooks(v.id).catch(() => [] as string[])).length;
       }
-      return { looked: views.length, hungry, grew };
+      return { looked: views.length, hungry, grew, earned };
     }
     case "pings":
       return { pinged: await pings(now) };

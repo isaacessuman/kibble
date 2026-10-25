@@ -263,3 +263,11 @@ export async function readStats(): Promise<Stats> {
   await putDoc(STATS, "misc", fresh).catch(() => undefined);
   return fresh;
 }
+
+/** Who fed a pet since `since` (ms), from the chain index: the accounts that called `feed` for it.
+    Lags the chain by up to an hour (the index is read hourly). */
+export async function feedersOf(petId: string, since: number): Promise<{ feeders: string[]; meals: number }> {
+  const idx = await getDoc<Index>(KEY).catch(() => null);
+  const rows = (idx?.rows ?? []).filter((r) => r.ok && r.pet === petId && r.t >= since && (r.m === "feed" || r.m === "ft_on_transfer"));
+  return { feeders: [...new Set(rows.filter((r) => r.m === "feed").map((r) => r.from))], meals: rows.length };
+}
