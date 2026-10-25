@@ -103,6 +103,10 @@ enum StorageKey {
     Titles,
     Sponsors,
     SponsorPot,
+    /// The catalogue as a plain map plus a stored sku list (LookCatalogue's iterable map is retired:
+    /// built per call it lost its length between calls, so listing came back empty).
+    LookShelf,
+    LookIndex,
 }
 
 /// State layout before `feeders` existed (v2).

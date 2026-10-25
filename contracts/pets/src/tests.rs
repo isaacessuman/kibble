@@ -1857,3 +1857,18 @@ fn a_sponsor_waits_a_week_for_a_refund() {
     testing_env!(ctx(bob(), 0, 3 * DAY).build());
     let _ = c.refund_sponsor("2026-W44".into());
 }
+
+#[test]
+fn the_catalogue_lists_across_calls() {
+    let mut c = setup();
+    shop(&mut c);
+    testing_env!(ctx(alice(), 0, DAY + 5).build());
+    let skus: Vec<String> = c.looks().into_iter().map(|(k, _)| k).collect();
+    assert_eq!(skus, vec!["pumpkin", "lawn", "crown", "rename", "pass-s1", "frost-room"]);
+    testing_env!(ctx(admin(), 0, DAY + 6).build());
+    c.set_look("lawn".into(), look("room", Some("room"), NEAR / 50));
+    c.remove_look("crown".into());
+    let after: Vec<(String, looks::Look)> = c.looks();
+    assert_eq!(after.len(), 5, "an update doesn't add a row; a removal takes one away");
+    assert_eq!(after.iter().find(|(k, _)| k == "lawn").unwrap().1.price.0, NEAR / 50);
+}

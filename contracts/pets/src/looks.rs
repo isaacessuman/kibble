@@ -13,7 +13,7 @@
 //! All state lives in side maps keyed by `StorageKey`, so no migration is needed.
 
 use crate::*;
-use near_sdk::store::{IterableMap, LookupMap};
+use near_sdk::store::LookupMap;
 
 const MAX_LOOKS: u32 = 200;
 const MIN_SPONSOR: u128 = 1_000_000_000_000_000_000_000_000; // 1 NEAR
@@ -57,8 +57,19 @@ pub struct LooksView {
     pub titles: u32,
 }
 
-fn catalogue() -> IterableMap<String, Look> {
-    IterableMap::new(StorageKey::LookCatalogue)
+/// The catalogue by sku, and the list of skus for listing it. (Built per call: a plain map and a
+/// stored list, so nothing depends on a collection's in-memory length surviving between calls.)
+fn catalogue() -> LookupMap<String, Look> {
+    LookupMap::new(StorageKey::LookShelf)
+}
+fn sku_index() -> Vec<String> {
+    let m: LookupMap<u8, Vec<String>> = LookupMap::new(StorageKey::LookIndex);
+    m.get(&0).cloned().unwrap_or_default()
+}
+fn set_sku_index(v: Vec<String>) {
+    let mut m: LookupMap<u8, Vec<String>> = LookupMap::new(StorageKey::LookIndex);
+    m.insert(0, v);
+    m.flush();
 }
 fn owned_map() -> LookupMap<TokenId, Vec<String>> {
     LookupMap::new(StorageKey::LooksOwned)
@@ -149,7 +160,12 @@ impl Contract {
         // the classic wardrobe keeps its own names
         require!(item_bit(&sku).is_none(), "That name belongs to the classic wardrobe");
         let mut c = catalogue();
-        require!(c.contains_key(&sku) || c.len() < MAX_LOOKS, "The catalogue is full");
+        let mut index = sku_index();
+        if !index.contains(&sku) {
+            require!((index.len() as u32) < MAX_LOOKS, "The catalogue is full");
+            index.push(sku.clone());
+            set_sku_index(index);
+        }
         c.insert(sku, look);
         c.flush();
     }
@@ -160,10 +176,12 @@ impl Contract {
         let mut c = catalogue();
         c.remove(&sku);
         c.flush();
+        set_sku_index(sku_index().into_iter().filter(|s| s != &sku).collect());
     }
 
     pub fn looks(&self) -> Vec<(String, Look)> {
-        catalogue().iter().map(|(k, v)| (k.clone(), v.clone())).collect()
+        let c = catalogue();
+        sku_index().into_iter().filter_map(|k| c.get(&k).cloned().map(|v| (k, v))).collect()
     }
 
     pub fn looks_of(&self, pet_id: TokenId) -> LooksView {
