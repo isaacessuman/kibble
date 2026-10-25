@@ -186,18 +186,21 @@ export function ShopClient() {
     if (newName.trim() && !/^[A-Za-z0-9 '-]{2,24}$/.test(newName.trim())) return setNote({ tone: "bad", text: "A name is 2 to 24 letters, digits, spaces, apostrophes or dashes." });
     setBusy(true); setNote(null);
     try {
-      const tok = await token();
+      // the owner's sign-in is asked for only when something comes from the bowl or changes what the
+      // pet wears; a wallet payment needs only the wallet's own approval (buy_look wears what it buys)
+      let signedIn: string | null = null;
+      const tk = async () => (signedIn ??= await token());
       const shopBuys = buys.filter((b) => !b.classic);
       const classicBuy = buys.find((b) => b.classic);
       if (pay === "wallet" && shopBuys.length) {
         if (!isWalletOwner) throw new Error("Connect the wallet that owns this pet to pay from it");
         await wallet.callMany(PETS, shopBuys.map((b) => ({ methodName: "buy_look", args: { pet_id: mine.id, sku: b.sku, arg: b.kind === "rename" ? newName.trim() : null }, deposit: nearToYocto(b.price), gas: "30000000000000" })));
       } else {
-        for (const b of shopBuys) await post("/api/shop/buy", { pet: mine.id, sku: b.sku, arg: b.kind === "rename" ? newName.trim() : undefined, token: tok });
+        for (const b of shopBuys) await post("/api/shop/buy", { pet: mine.id, sku: b.sku, arg: b.kind === "rename" ? newName.trim() : undefined, token: await tk() });
       }
       // classic pieces always come from the bowl (the classic wardrobe), and putting one on buys it
-      if (classicBuy || wears.some((w) => (OUTFIT_SLOTS as readonly string[]).includes(w))) await applyOutfits(tok);
-      for (const k of wears.filter((w) => !(OUTFIT_SLOTS as readonly string[]).includes(w))) await post("/api/shop/wear", { pet: mine.id, slot: k, sku: fit[k], token: tok });
+      if (classicBuy || wears.some((w) => (OUTFIT_SLOTS as readonly string[]).includes(w))) await applyOutfits(await tk());
+      for (const k of wears.filter((w) => !(OUTFIT_SLOTS as readonly string[]).includes(w))) await post("/api/shop/wear", { pet: mine.id, slot: k, sku: fit[k], token: await tk() });
       setExtras([]); setNewName("");
       setNote({ tone: "ok", text: buys.length ? `Done: ${buys.map((b) => b.name).join(", ")} for ${mine.name}.` : `${mine.name} is wearing the new look.` });
       setBump((b) => b + 1);
