@@ -8,7 +8,7 @@ import { useWallet } from "@/lib/wallet";
    smart) and three big buttons. Inside Telegram it signs in with Telegram's initData, so the pets this
    person follows with @PlayKibbleBot show up at once; a guest pet or a wallet's pets join them. */
 
-type TgPet = { id: string; name: string; species: string; level: number; xp: number; xpToNext: number; kibble: number; mood: string; savingsNear: number; img: string; streak: number; line: string | null; riddle: { id: string; yes: number } | null };
+type TgPet = { id: string; name: string; species: string; level: number; xp: number; xpToNext: number; kibble: number; mood: string; savingsNear: number; img: string; streak: number; week: string[]; next: { name: string; left: number } | null; friends: number; line: string | null; riddle: { id: string; yes: number } | null };
 type TgWebApp = { initData: string; ready: () => void; expand: () => void; setHeaderColor?: (c: string) => void; setBackgroundColor?: (c: string) => void; BackButton?: { hide: () => void }; HapticFeedback?: { impactOccurred: (s: string) => void } };
 declare global { interface Window { Telegram?: { WebApp?: TgWebApp } } }
 
@@ -111,6 +111,10 @@ export function TgHome() {
               <Ring label="Full" pct={(pet.kibble / 8) * 100} color="#ff7a1a" text={`${Math.round((pet.kibble / 8) * 100)}%`} />
               <Ring label="Happy" pct={HAPPY[pet.mood] ?? 60} color="#1f9f73" text={`${HAPPY[pet.mood] ?? 60}%`} />
               <Ring label="Smart" pct={(pet.xp / Math.max(1, pet.xpToNext)) * 100} color="#5a3fc4" text={`L${pet.level}`} />
+            </section>
+            <section className="tg-streak" aria-label={`${pet.streak}-day streak`}>
+              <div className="tg-streak__row">{pet.week.map((st, i) => <i key={i} className={`is-${st}`}>{st === "cared" ? "🔥" : st === "frozen" ? "🧊" : ""}</i>)}</div>
+              <span>{pet.next ? `${pet.next.left} more ${pet.next.left === 1 ? "day" : "days"} to the ${pet.next.name}` : "Every look earned. Keep the flame going."}{pet.friends ? ` · fed by ${pet.friends} ${pet.friends === 1 ? "friend" : "friends"} this week` : ""}</span>
             </section>
             <section className="tg-actions">
               <a className="tg-big tg-feed" href={`/pet/${pet.id}?feed=1`}><span aria-hidden>🍲</span>Feed</a>

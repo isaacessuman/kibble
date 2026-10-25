@@ -39,3 +39,7 @@
 @keyframes tg-in{from{opacity:0;transform:scale(.7)}}
 @keyframes tg-spin{to{rotate:360deg}}
 @media (prefers-reduced-motion:reduce){.tg *{animation:none!important}}
+.tg-streak{display:flex;flex-direction:column;gap:6px;align-items:center;text-align:center;font-size:13px;font-weight:700;color:#5b5470}
+.tg-streak__row{display:flex;gap:6px}
+.tg-streak__row i{width:30px;height:30px;border-radius:9px;background:#ece3d1;display:grid;place-items:center;font-style:normal;font-size:15px}
+.tg-streak__row i.is-cared{background:#ff7a1a}.tg-streak__row i.is-frozen{background:#dbeefe}.tg-streak__row i.is-todo{background:transparent;border:2px dashed #ff7a1a}

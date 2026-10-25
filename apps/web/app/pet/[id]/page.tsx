@@ -9,6 +9,7 @@ import { Family } from "./family";
 import { loadMemory } from "@/lib/store";
 import { careRecord, settleForm, snapshot } from "@/lib/care";
 import { CareCalendar } from "./care-calendar";
+import { StreakCard } from "./streak-card";
 
 export async function generateMetadata({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
@@ -62,6 +63,7 @@ export default async function PetPage({ params }: { params: Promise<{ id: string
       <PetHome pet={form ? { ...pet, form } : pet} live={live} history={history} lastReceipt={lastReceipt} others={others} challenge={challenge ? { id: challenge.id, from: all.find((p) => p.id === challenge.pet_a)?.name ?? `pet #${challenge.pet_a}`, stake: challenge.stake } : null} />
       {live && (
         <section className="wrap" style={{ paddingBottom: 24 }}>
+          <StreakCard petId={pet.id} petName={pet.name} owner={false} />
           {record && <CareCalendar pet={pet} record={record} form={form} />}
           <Diary petId={pet.id} petName={pet.name} />
           <Family petId={pet.id} petName={pet.name} />

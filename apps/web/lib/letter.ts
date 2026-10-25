@@ -3,6 +3,7 @@ import { PETS, getPetView, near } from "./near";
 import { loadMemory } from "./store";
 import { getDoc, insertDoc, putDoc } from "./db";
 import { writeLetter } from "./brain";
+import { feedersOf } from "./stats";
 
 /* The daily letter: once a day a pet writes to its owner from its diary. Written on the first
    request of the day (the page, the Telegram bot or the town clock), claimed in the store so a
@@ -24,7 +25,14 @@ export async function dailyLetter(petId: string, day = today()): Promise<Letter 
   const [pet, m, token] = await Promise.all([getPetView(petId), loadMemory(petId), (near().view(PETS, "nft_token", { token_id: petId }) as Promise<{ owner_id?: string } | null>).catch(() => null)]);
   if (!pet) return null;
   const owner = m.ownerName ?? (token?.owner_id ? token.owner_id.split(".")[0] : undefined);
-  const text = await writeLetter(pet, m, owner, day).catch(() => null);
+  // friends who fed it since yesterday (not its owner), named in a thank-you line
+  const since = Date.now() - 36 * 60 * 60 * 1000;
+  const ownerId = token?.owner_id ?? "";
+  const friends = (await feedersOf(petId, since).catch(() => ({ feeders: [] as string[] }))).feeders
+    .filter((a) => a !== ownerId && (!/(^|\.)kibble\.near$/.test(a) || /\.(guests|players)\.kibble\.near$/.test(a)))
+    .slice(0, 3)
+    .map((a) => a.split(".")[0]);
+  const text = await writeLetter(pet, m, owner, day, friends).catch(() => null);
   if (!text) {
     await putDoc(k, "misc", { day, at: Date.now() - 100_000, pending: true, text: "" }).catch(() => undefined);
     return null;

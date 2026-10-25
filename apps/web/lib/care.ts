@@ -12,7 +12,9 @@ import type { Pet } from "./pets";
 
 const DAY = 86_400_000;
 const dayKey = (t: number) => new Date(t).toISOString().slice(0, 10);
-type Snap = { days: Record<string, "hungry" | "asleep"> };
+/** hungry / asleep days from the hourly check, and every day with care (a feed or the owner talking),
+    kept here too so the calendar and streak outlive the diary's 40-entry window */
+type Snap = { days: Record<string, "hungry" | "asleep">; cared?: Record<string, "fed" | "talked" | "both"> };
 const snapKey = (id: string) => `misc-care-${id}`;
 const FORMS_DOC = "misc-forms";
 
@@ -41,6 +43,18 @@ export async function careRecord(pet: Pick<Pet, "id" | "ageDays">, memory?: PetM
   }
   for (const x of m.messages) if (x.role === "user" && !/^\[/.test(x.content)) talked.add(dayKey(x.at));
   for (const [k, v] of Object.entries(snap?.days ?? {})) (v === "asleep" ? asleep : hungry).add(k);
+  // care days the diary has rolled past are still in the care log; new ones from the diary are written to it
+  const kept = snap?.cared ?? {};
+  for (const [k, v] of Object.entries(kept)) {
+    if (v !== "talked") fed.add(k);
+    if (v !== "fed") talked.add(k);
+  }
+  const fresh: Record<string, "fed" | "talked" | "both"> = {};
+  for (const k of new Set([...fed, ...talked])) {
+    const v = fed.has(k) && talked.has(k) ? "both" : fed.has(k) ? "fed" : "talked";
+    if (kept[k] !== v) fresh[k] = v;
+  }
+  if (Object.keys(fresh).length) await putDoc(snapKey(pet.id), "misc", { days: snap?.days ?? {}, cared: { ...kept, ...fresh } }).catch(() => undefined);
   const days: CareRecord["days"] = [];
   for (let t = Date.UTC(new Date(born).getUTCFullYear(), new Date(born).getUTCMonth(), new Date(born).getUTCDate()); t <= now; t += DAY) {
     const k = dayKey(t);
