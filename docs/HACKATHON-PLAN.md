@@ -246,6 +246,9 @@ shrink. Provable results, the Mini App and the stats page are the must-haves.
   locked in open markets.
 - Provable results: riddle markets first, Sunday markets after.
 - Telegram first screen: your pet. Care circles: up to 6, invite by link. Rivalries: similar level.
+- Designs picked (canvas, "Hackathon plan" page): stats **C** (newcomer's trail), verify **B**
+  (Locked → Asked → Checked), back the market **A** (the vault), Telegram home **A** (the big pet),
+  circles and rivalries **A** (round table + fight poster), streak **A** (flame calendar).
 
 ## Decisions as first listed
 
