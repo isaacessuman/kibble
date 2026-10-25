@@ -44,6 +44,12 @@ enum StorageKey {
 
 /// A job may have at most this many applicants, so its record (paid for by the arena) stays small.
 const MAX_APPLICANTS: usize = 20;
+/// Open challenges a pet may have out at once, and waiting for it: the arena pays their storage.
+const MAX_OPEN_BY_PET: usize = 3;
+const MAX_OPEN_AT_PET: usize = 10;
+/// Ended duels and jobs can be cleared by anyone after this long, giving their storage back
+/// (their history stays in the events).
+const PRUNE_AFTER_NS: u64 = 30 * 86_400_000_000_000;
 
 fn stamp(key: StorageKey, id: u64) {
     let mut m: LookupMap<u64, u64> = LookupMap::new(key);
@@ -318,13 +324,11 @@ impl Contract {
         require!(pet_a != pet_b, "A pet cannot duel itself");
         require!(stake.0 >= MIN_AMOUNT, "Stake at least 0.01 NEAR");
         let owner = env::predecessor_account_id();
+        let open = |c: &Self, pet: &PetId, as_a: bool| c.duels_by_pet.get(pet).map(|l| l.iter().filter(|d| c.duels.get(d).is_some_and(|x| matches!(x.status, DuelStatus::Open | DuelStatus::Locking | DuelStatus::Accepting) && (if as_a { &x.pet_a == pet } else { &x.pet_b == pet }))).count()).unwrap_or(0);
+        require!(open(self, &pet_a, true) < MAX_OPEN_BY_PET, "This pet already has three open challenges");
+        require!(open(self, &pet_b, false) < MAX_OPEN_AT_PET, "That pet has too many challenges waiting");
         let id = self.next_duel;
         self.next_duel += 1;
-        for pet in [&pet_a, &pet_b] {
-            let mut list = self.duels_by_pet.get(pet).cloned().unwrap_or_default();
-            list.push(id);
-            self.duels_by_pet.insert(pet.clone(), list);
-        }
         self.duels.insert(
             id,
             Duel {
@@ -411,13 +415,18 @@ impl Contract {
             require!(duel.status == DuelStatus::Locking, "Duel is not being created");
             if ok {
                 duel.status = DuelStatus::Open;
+                let (a, b) = (duel.pet_a.clone(), duel.pet_b.clone());
+                // indexed only now the stake is locked: a challenge that fails leaves nothing behind
+                for pet in [a, b] {
+                    let mut list = self.duels_by_pet.get(&pet).cloned().unwrap_or_default();
+                    list.push(duel_id);
+                    self.duels_by_pet.insert(pet, list);
+                }
                 self.open_ids.insert(duel_id);
                 log!("duel {} open", duel_id);
             } else {
                 // nothing was locked and nothing happened: free the storage instead of keeping a dead record
-                let (a, b) = (duel.pet_a.clone(), duel.pet_b.clone());
                 self.duels.remove(&duel_id);
-                self.forget_duel(&a, &b, duel_id);
                 log!("duel {} dropped: challenger stake not locked", duel_id);
             }
         }
@@ -592,6 +601,9 @@ impl Contract {
         require!(job.status == JobStatus::Open, "Job is not open");
         require!(!job.applicants.contains(&pet_id), "Already applied");
         require!(job.applicants.len() < MAX_APPLICANTS, "This job has enough applicants");
+        // the applicant's owner is the caller (checked next): a poster's own pet can't take the job,
+        // or the job board becomes an XP and fee mill
+        require!(job.poster != env::predecessor_account_id(), "You can't hire your own pet");
         ext_pets::ext(self.config.pets.clone())
             .with_static_gas(GAS_PETS_CALL)
             .is_owner(pet_id.clone(), env::predecessor_account_id())
@@ -893,10 +905,36 @@ impl Contract {
         for pet in [a, b] {
             if let Some(mut list) = self.duels_by_pet.get(pet).cloned() {
                 list.retain(|d| *d != duel_id);
-                self.duels_by_pet.insert(pet.clone(), list);
+                // an empty list is deleted, not kept: every byte here is the arena's storage
+                if list.is_empty() {
+                    self.duels_by_pet.remove(pet);
+                } else {
+                    self.duels_by_pet.insert(pet.clone(), list);
+                }
             }
         }
         self.open_ids.remove(&duel_id);
+    }
+
+    /// Anyone: clear a duel that ended (settled or cancelled) more than 30 days ago, giving its storage
+    /// back. Its history stays in the contract's events.
+    pub fn prune_duel(&mut self, duel_id: DuelId) {
+        let duel = self.duels.get(&duel_id).cloned().expect("No such duel");
+        require!(matches!(duel.status, DuelStatus::Settled | DuelStatus::Cancelled), "Only an ended duel can be cleared");
+        require!(env::block_timestamp() > duel.created_at + PRUNE_AFTER_NS, "Ended duels are cleared after 30 days");
+        self.duels.remove(&duel_id);
+        self.forget_duel(&duel.pet_a, &duel.pet_b, duel_id);
+        let mut m: LookupMap<u64, u64> = LookupMap::new(StorageKey::AcceptedAt);
+        m.remove(&duel_id);
+    }
+
+    /// Anyone: clear a job that ended (accepted or refunded) more than 30 days ago.
+    pub fn prune_job(&mut self, job_id: JobId) {
+        let job = self.jobs.get(&job_id).cloned().expect("No such job");
+        require!(matches!(job.status, JobStatus::Accepted | JobStatus::Refunded), "Only an ended job can be cleared");
+        require!(env::block_timestamp() > job.created_at + PRUNE_AFTER_NS, "Ended jobs are cleared after 30 days");
+        self.jobs.remove(&job_id);
+        unstamp(job_id);
     }
 
     /// NEAR forbids returning a joint (`.and`) promise; a trailing callback makes it returnable.

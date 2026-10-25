@@ -728,3 +728,54 @@ fn a_strangers_accept_never_holds_the_duel() {
     assert!(matches!(c.on_accept_checked(1, bob(), Ok(true)), PromiseOrValue::Promise(_)));
     assert_eq!(c.get_duel(1).unwrap().status, DuelStatus::Accepting);
 }
+
+// ------------------------------------------------------------- the 25 Oct audit
+
+#[test]
+fn a_challenge_that_never_locked_leaves_no_index_behind() {
+    let mut c = setup();
+    let before = env::storage_usage();
+    for i in 0..5u64 {
+        testing_env!(ctx(alice(), 0).build());
+        let _ = c.create_duel("99999991".into(), "99999992".into(), U128(NEAR / 100));
+        testing_env!(ctx(arena_acct(), 0).build());
+        assert!(!c.on_stake_locked(i + 1, false, alice(), Ok(false)));
+    }
+    assert!(c.duels_by_pet.get(&"99999991".to_string()).is_none() && c.duels_by_pet.get(&"99999992".to_string()).is_none());
+    c.duels_by_pet.flush();
+    c.duels.flush();
+    assert!(env::storage_usage() <= before + 16, "nothing left behind but the id counter: {} -> {}", before, env::storage_usage());
+}
+
+#[test]
+#[should_panic(expected = "three open challenges")]
+fn a_pet_has_at_most_three_open_challenges() {
+    let mut c = setup();
+    for i in 0..4u64 {
+        testing_env!(ctx(alice(), 0).build());
+        let _ = c.create_duel("1".into(), format!("{}", i + 2), U128(NEAR / 100));
+        testing_env!(ctx(arena_acct(), 0).build());
+        assert!(c.on_stake_locked(i + 1, false, alice(), Ok(true)));
+    }
+}
+
+#[test]
+fn a_cancelled_duel_is_cleared_at_once() {
+    let mut c = setup();
+    let id = open_duel(&mut c);
+    testing_env!(ctx(alice(), 0).build());
+    let _ = c.cancel_duel(id);
+    testing_env!(ctx(arena_acct(), 0).build());
+    c.on_cancel_unlocked(id, Ok(()));
+    // a cancel clears it at once (a settled one can be cleared by anyone after 30 days: prune_duel)
+    assert!(c.get_duel(id).is_none());
+}
+
+#[test]
+#[should_panic(expected = "can't hire your own pet")]
+fn a_poster_cannot_hire_their_own_pet() {
+    let mut c = setup();
+    testing_env!(ctx(alice(), NEAR / 4).build());
+    c.post_job("naming".into(), "briefhash".into());
+    let _ = c.apply(1, "7".into());
+}
