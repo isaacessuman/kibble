@@ -47,20 +47,40 @@ export async function adoptAsGuest(opts: { nick: string; name: string; petsKey: 
   if (!/^ed25519:[1-9A-HJ-NP-Za-km-z]{43,44}$/.test(opts.petsKey) || !/^ed25519:[1-9A-HJ-NP-Za-km-z]{43,44}$/.test(opts.arenaKey)) {
     throw new Error("Bad key format");
   }
+  if (opts.petsKey === opts.arenaKey) throw new Error("The two keys must be different");
+  // the contract's own rule for names, checked before anything is spent or counted
+  const name = opts.name.trim();
+  if (!/^[A-Za-z0-9 '-]{2,24}$/.test(name)) throw new Error("Name must be 2 to 24 letters, digits, spaces, apostrophes or dashes");
   const accountId = `${nick}.${SPONSOR}`;
   if (await near().accountExists(accountId)) throw new Error("That nickname is taken");
 
-  // counted in the store: retiring a pet lowers nft_total_supply, so supply alone could be cycled
-  const minted = (await near().view(PETS, "nft_total_supply", {})) as string;
+  // counted in the store (sponsored adoptions only): the pets' total supply counts wallet mints too,
+  // and drops when a pet retires, so it is no measure of how many sponsored pets were given away
   const soldOut = "All forty sponsored pets have been adopted. Choose 'My wallet' on the adopt page to mint one with your own NEAR.";
-  if (Number(minted) >= MAX_SPONSORED) throw new Error(soldOut);
   // one atomic count: a burst of parallel adoptions cannot all pass the cap
   // today's ceiling (UTC day), one atomic count like the total so a burst cannot slip past it
   const day = new Date().toISOString().slice(0, 10);
   if ((await bumpDoc(`misc-sponsored-day-${day}`, "misc", "n", 1, { max: MAX_SPONSORED_PER_DAY })) === null) {
     throw new Error(`Today's ${MAX_SPONSORED_PER_DAY} sponsored pets have all found homes. Come back tomorrow, or adopt one right now with your own wallet: choose 'My wallet'.`);
   }
-  if ((await bumpDoc("misc-sponsored-adoptions", "misc", "n", 1, { max: MAX_SPONSORED })) === null) throw new Error(soldOut);
+  if ((await bumpDoc("misc-sponsored-adoptions", "misc", "n", 1, { max: MAX_SPONSORED })) === null) {
+    await bumpDoc(`misc-sponsored-day-${day}`, "misc", "n", -1, { min: 0 }).catch(() => null);
+    throw new Error(soldOut);
+  }
+  // the counts are given back if the adoption doesn't happen, so failed attempts can't use up the caps
+  const giveBack = async () => {
+    await bumpDoc(`misc-sponsored-day-${day}`, "misc", "n", -1, { min: 0 }).catch(() => null);
+    await bumpDoc("misc-sponsored-adoptions", "misc", "n", -1, { min: 0 }).catch(() => null);
+  };
+  try {
+    return await sponsorAdoption(accountId, name, opts.petsKey, opts.arenaKey);
+  } catch (e) {
+    await giveBack();
+    throw e;
+  }
+}
+
+async function sponsorAdoption(accountId: string, name: string, petsKey: string, arenaKey: string): Promise<GuestResult> {
   // the sponsor must be able to pay for this one before anything is created
   const sponsorBalance = Number(await near().getBalance(SPONSOR).catch(() => "0"));
   if (!(sponsorBalance >= 0.5)) throw new Error("Sponsored adoptions are paused for a moment while the shelter is topped up. Choose 'My wallet' to mint one with your own NEAR.");
@@ -70,15 +90,15 @@ export async function adoptAsGuest(opts: { nick: string; name: string; petsKey: 
     .transaction(SPONSOR)
     .createAccount(accountId)
     .transfer(accountId, ACCOUNT_FUND)
-    .addKey(opts.petsKey, { type: "functionCall", receiverId: PETS, methodNames: ["link_owner", "retire", "set_outfit", "set_stud_fee"], allowance: "0.25 NEAR" })
-    .addKey(opts.arenaKey, { type: "functionCall", receiverId: ARENA, methodNames: ["create_duel", "accept_duel", "cancel_duel", "apply"], allowance: "0.25 NEAR" })
+    .addKey(petsKey, { type: "functionCall", receiverId: PETS, methodNames: ["link_owner", "retire", "set_outfit", "set_stud_fee"], allowance: "0.25 NEAR" })
+    .addKey(arenaKey, { type: "functionCall", receiverId: ARENA, methodNames: ["create_duel", "accept_duel", "cancel_duel", "apply"], allowance: "0.25 NEAR" })
     .send();
 
   // 2. The pet, minted to the new account with sponsored kibble.
   const mint = await signer().call<{ status?: { SuccessValue?: string }; transaction?: { hash?: string } }>(
     PETS,
     "mint",
-    { name: opts.name, owner_id: accountId },
+    { name, owner_id: accountId },
     { gas: "60 Tgas", attachedDeposit: MINT_DEPOSIT },
   );
   const encoded = mint?.status?.SuccessValue;

@@ -64,6 +64,9 @@ export async function tournamentStep(force = false, budgetMs = 30_000): Promise<
   const opensAt = ofWeek.length ? Number(BigInt(ofWeek[0].close_at) / 1_000_000n) : sundayOf(new Date(t0));
   if (t0 < opensAt) throw new Error("The Sunday tournament plays from Sunday 10:00 UTC, once its market has closed");
   if (force && ofWeek.some((m) => m.status !== "open" || m.proposal)) throw new Error("This week's result is already on chain; it can't be rerun");
+  // a finished week is final even with no market: the season's points are read from it, so a rerun
+  // could pick a result (the 25 Oct audit)
+  if (force && (await tournamentOf(week).catch(() => null))) throw new Error("This week's tournament has finished; its result is final");
   const lease = `misc-tournament-lease-${week}`;
   // a lease long enough for one slow match on top of the budget; renewed after every match
   const LEASE_MS = budgetMs + 150_000;
@@ -146,8 +149,9 @@ async function fieldOf(week: string): Promise<PetView[]> {
   const total = await getTotalPets().catch(() => 0);
   const pets: PetView[] = [];
   for (let from = 0; from < Math.min(total, 300); from += 100) pets.push(...(await getPetsPage(from, 100).catch(() => [] as PetView[])));
-  // a week with a Kibble Odds market plays exactly the field the market listed
-  const oddsMarket = await weekMarket(week).catch(() => null);
+  // a week with a Kibble Odds market plays exactly the field the market listed. If the market can't
+  // be read, this fails (and the next knock tries again) rather than guess a field from the ladder
+  const oddsMarket = await weekMarket(week);
   const out = oddsMarket ? new Set<string>() : await optedOut();
   const byIdAll = new Map(pets.map((p) => [p.id, p]));
   return oddsMarket

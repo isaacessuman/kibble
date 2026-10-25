@@ -196,6 +196,8 @@ async function sunday(now: number): Promise<string> {
     // the levels the bracket plays at (models and draws), fixed now, before anyone trades
     await snapshot(snapKey.week(week), field);
     await openTournamentMarket(week, field.map((p) => p.id), sundayStart, owners);
+    // hold the field at once, not on the next hourly pass, so no owner can move a pet in the gap
+    await holds(now).catch(() => null);
     return `sunday market: ${field.map((p) => p.name).join(", ")}`;
   } catch (e) {
     // a failed open (a short pool, too few pets) is tried again next hour, not lost for the week
@@ -276,6 +278,8 @@ async function riddleOpen(now: number, all: Market[]): Promise<string> {
       return `riddle markets: ${opened.length ? `opened ${opened.join(", ")}; ` : ""}${e instanceof Error ? e.message.slice(0, 80) : "failed"}`;
     }
   }
+  // hold the pets at once, not on the next hourly pass
+  if (opened.length) await holds(now).catch(() => null);
   return opened.length ? `riddle markets: ${opened.join(", ")}` : "riddle markets open";
 }
 
@@ -314,7 +318,16 @@ async function riddleClose(now: number, all: Market[]): Promise<string | null> {
         if (!pet) throw new Error("no such pet");
         // the pet thinks at the level it had when the market opened: XP gained since can't change the model
         const level = await snapLevel(snapKey.riddle(m.kind.day, m.kind.pet), pet.id, pet.level);
-        const answer = await petAnswer(pet, rec.riddle.text, undefined, level);
+        // the pet answers once: its answer is kept before the referee is asked, so a failed
+        // signature or store write next hour reuses it instead of letting the pet try again
+        const answerKey = `${key}-answer`;
+        const kept = await getDoc<{ answer: string }>(answerKey).catch(() => null);
+        let answer = kept?.answer;
+        if (!answer) {
+          const fresh = await petAnswer(pet, rec.riddle.text, undefined, level);
+          await insertDoc(answerKey, "misc", { answer: fresh, at: Date.now() }).catch(() => false);
+          answer = (await getDoc<{ answer: string }>(answerKey).catch(() => null))?.answer ?? fresh;
+        }
         // the referee's verdict alone decides, signed in its enclave; the contract checks the signature
         const v = await signedRiddleVerdict(`${ODDS}:${m.id}`, rec.riddle, answer);
         const mine: RiddleRecord = { ...rec, answer, cracked: v.cracked, reason: v.reason.slice(0, 200), proof: v.proof };

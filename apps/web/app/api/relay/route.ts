@@ -114,6 +114,9 @@ export async function POST(req: Request) {
   try {
     await rateLimit("relay", d.senderId, 60, 60 * 60 * 1000, "That is a lot of relayed calls for one hour.");
     await rateLimit("relay-ip", callerIp(req), 120, 60 * 60 * 1000);
+    // and a day's budget per guest and per network, so nobody can drain the relayer's gas with many guests
+    await rateLimit("relay-day", d.senderId, 200, 24 * 60 * 60 * 1000, "That is this guest's relayed calls for today. Try again tomorrow, or link a wallet.");
+    await rateLimit("relay-ip-day", callerIp(req), 600, 24 * 60 * 60 * 1000);
   } catch (e) {
     return NextResponse.json({ error: e instanceof Error ? e.message : "Slow down" }, { status: 429 });
   }

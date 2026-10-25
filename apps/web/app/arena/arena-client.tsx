@@ -80,7 +80,10 @@ export function ArenaClient({ open, pets, showcase, ladder = [] }: { open: Duel[
     setBusy(`peek-${duelId}`);
     setMsg({ tone: "chain", text: "Reading the riddle…" });
     try {
-      const r = await fetch("/api/duel/run", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ duelId, peek: true }) });
+      // only the owner of a pet in this duel may see its riddle first: prove it with the owner token
+      const token = await ownerToken(petId);
+      if (!token) throw new Error("not the owner");
+      const r = await fetch("/api/duel/run", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ duelId, peek: true, owner: { pet: petId, answer: "", token } }) });
       const d = await r.json();
       if (!r.ok || !d.riddle) throw new Error(d.error ?? "no riddle");
       setGuess("");

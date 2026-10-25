@@ -50,6 +50,8 @@ export async function POST(req: Request) {
       }
     }
     if (body.peek) {
+      // the riddle is the owner's to see early, and only for a pet in this duel
+      if (!owner || !duel || (owner.pet !== duel.pet_a && owner.pet !== duel.pet_b)) return NextResponse.json({ error: "Only the owner of a pet in this duel can see its riddle first" }, { status: 403 });
       if (duel?.status !== "accepted") return NextResponse.json({ error: `Duel is ${duel?.status ?? "missing"}, not accepted` }, { status: 409 });
       // a duel people can bet on keeps its riddle sealed until the bell
       if (isHouseDuel(duel) || (await marketForDuel(duelId).catch(() => "unknown"))) return NextResponse.json({ error: "This duel has an Odds market, so its riddle stays sealed until the bell" }, { status: 409 });

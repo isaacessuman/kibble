@@ -129,6 +129,20 @@ export async function refereeVerdict(riddle: { text: string; answer: string; acc
 export async function runDuel(duelId: number, owner?: { pet: string; answer: string }): Promise<DuelTranscript> {
   const existing = await readDuelTranscript(duelId);
   if (existing) return existing;
+  // one run per duel at a time: a burst of requests can't make the house pay for the same duel's
+  // model calls and settle transaction many times over
+  const lock = `misc-duel-run-${duelId}`;
+  if (!(await takeLease(lock, 180_000).catch(() => false))) throw new Error("This duel is being run right now. Try again in a minute.");
+  try {
+    const again = await readDuelTranscript(duelId);
+    if (again) return again;
+    return await runDuelOnce(duelId, owner);
+  } finally {
+    await releaseLease(lock).catch(() => undefined);
+  }
+}
+
+async function runDuelOnce(duelId: number, owner?: { pet: string; answer: string }): Promise<DuelTranscript> {
   const duel = await getDuel(duelId);
   if (!duel) throw new Error("No such duel");
   if (duel.status !== "accepted") throw new Error(`Duel is ${duel.status}, not accepted`);
@@ -150,7 +164,9 @@ export async function runDuel(duelId: number, owner?: { pet: string; answer: str
 
   // the owner playing along: their guess is whispered to their pet, and a right guess breaks a tie
   const side: "a" | "b" | null = owner ? (owner.pet === a.id ? "a" : owner.pet === b.id ? "b" : null) : null;
-  const played = owner && side ? { side, answer: owner.answer.trim().slice(0, 80), correct: isCorrect(owner.answer, riddle, { strict: true }) } : undefined;
+  // a whisper is a guess, in plain words: no punctuation or length to smuggle instructions to the referee
+  const whisper = owner ? owner.answer.replace(/[^\p{L}\p{N} '-]/gu, " ").replace(/\s+/g, " ").trim().slice(0, 40) : "";
+  const played = owner && side && whisper ? { side, answer: whisper, correct: isCorrect(whisper, riddle, { strict: true }) } : undefined;
   const [ansA, ansB] = await Promise.all([petAnswer(a, riddle.text, played?.side === "a" ? played.answer : undefined, la), petAnswer(b, riddle.text, played?.side === "b" ? played.answer : undefined, lb)]);
   const verdict = await refereeVerdict(riddle, ansA, ansB);
   if (verdict.winner === "draw" && played?.correct) {
@@ -163,7 +179,7 @@ export async function runDuel(duelId: number, owner?: { pet: string; answer: str
   const outcome = await brainForArena().call<{ transaction?: { hash?: string } }>(
     ARENA,
     "settle_duel",
-    { duel_id: duelId, riddle_hash: riddleHash, referee: null, winner: winnerArg, reason: verdict.reason.slice(0, 200) },
+    { duel_id: duelId, riddle_hash: riddleHash, referee: null, winner: winnerArg, reason: byteSlice(verdict.reason, 200) },
     { gas: "120 Tgas" },
   );
 
@@ -340,4 +356,14 @@ async function deliverJobNow(jobId: number): Promise<JobText> {
   await putDoc(`job-${jobId}`, "job", rec);
   await addEvent(job.assigned, { kind: "job", at: Date.now(), text: `You did a "${jobLabel(kind).toLowerCase()}" job for ${job.poster}. The brief: "${brief.brief.slice(0, 120)}". You answered: "${output.slice(0, 160)}". Payment comes if they accept.`, ref: `job-${jobId}` });
   return rec;
+}
+
+/** At most `max` bytes of UTF-8, cut on a character boundary (the arena counts bytes, not characters). */
+function byteSlice(text: string, max: number): string {
+  let out = "";
+  for (const ch of text) {
+    if (Buffer.byteLength(out + ch, "utf8") > max) break;
+    out += ch;
+  }
+  return out;
 }
