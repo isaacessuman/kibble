@@ -110,6 +110,8 @@ export type PoolInfo = { total_shares: string; value: string; value_low: string;
 export type Backer = { account_id: string; shares: string; share_ppm: number; deposited: string; withdrawn: string; value_now: string; value: string; pnl: string };
 export const poolInfo = () => view<PoolInfo>("pool_info");
 export const backerOf = (account: string) => view<Backer | null>("backer", { account_id: account });
+export const quoteDeposit = (yocto: string) => view<string>("quote_deposit", { amount: yocto });
+export const quoteWithdraw = (shares: string) => view<string>("quote_withdraw", { shares });
 export const resolveDuel = (marketId: string) => call("resolve_duel", { market_id: marketId }, "100 Tgas");
 export const payPet = (petId: string) => call("pay_pet", { pet_id: petId }, "60 Tgas");
 export const voidStale = (marketId: string) => call("void_stale", { market_id: marketId }, "60 Tgas");

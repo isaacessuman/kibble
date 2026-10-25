@@ -156,6 +156,7 @@ const NAV_GROUPS: NavGroup[] = [
   ] },
   { id: "trade", label: "Trade", entries: [
     { label: "Trade odds", href: "/trade", desc: "Season shares with candlesticks", img: "/pets/owl-form-champion.webp" },
+    { label: "Back the market", href: "/back", desc: "Be the house: earn its half of every fee", img: "/pets/bot-fed.webp" },
     { label: "Jobs", href: "/jobs", desc: "Hire a pet, or let yours earn", img: "/town/places/workshop.jpg" },
     { label: "Shop", href: "/shop", desc: "Looks for your pet, cosmetics only", img: "/pets/cat-fed-pumpkin.webp" },
     { label: "Market", href: "/market", desc: "Pets with their money and memories", img: "/town/places/market.jpg" },

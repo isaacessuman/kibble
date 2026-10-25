@@ -1,0 +1,47 @@
+/* Back the market (design A, the vault): the pool on the left, the deposit box on the right. */
+.bk{width:min(1200px,100% - 32px);margin-inline:auto;padding:40px 0 80px}
+.bk-grid{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(300px,1fr);gap:24px;align-items:start}
+.bk-left{display:flex;flex-direction:column;gap:16px;min-width:0}
+.bk-head{display:flex;flex-direction:column;gap:8px}
+.bk-head h1{margin:0;font-family:var(--font-display);font-weight:600;font-size:clamp(32px,4.4vw,44px);line-height:1.05;text-wrap:balance}
+.bk-head p{margin:0;font-size:17px;line-height:1.55;color:var(--ink-soft);max-width:62ch}
+.bk-lbl{font-size:11px;font-weight:800;letter-spacing:.12em;text-transform:uppercase;color:var(--ink-soft)}
+.bk-muted{color:var(--ink-soft);font-size:13px}
+.bk-small{font-size:14px}
+.bk-ok{color:var(--mint)}.bk-warn{color:var(--kibble-deep)}.bk-bad{color:var(--coral)}
+.bk-link{font-size:13px;font-weight:700;color:var(--ink-soft)}
+.bk-stats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+.bk-card{background:var(--cream-100);border:1px solid var(--cream-200);border-radius:22px;padding:18px 20px;display:flex;flex-direction:column;gap:10px;min-width:0}
+.bk-stats .bk-card{gap:4px}
+.bk-big{font-family:var(--font-display);font-weight:600;font-size:32px;line-height:1.1;font-variant-numeric:tabular-nums}
+.bk-row{display:flex;justify-content:space-between;align-items:baseline;gap:12px;flex-wrap:wrap}
+.bk-bar{display:flex;height:28px;border-radius:999px;overflow:hidden;background:var(--cream-200)}
+.bk-free{background:var(--mint-fill,#1f9f73);transform-origin:left;animation:bk-grow 1.4s cubic-bezier(.3,.8,.2,1) both}
+.bk-locked{background:color-mix(in srgb,var(--kibble) 55%,var(--cream-000));background-image:repeating-linear-gradient(45deg,transparent 0 8px,rgba(255,255,255,.35) 8px 16px)}
+.bk-mine{border-color:color-mix(in srgb,var(--mint) 40%,transparent)}
+.bk-minegrid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}
+.bk-minegrid div{display:flex;flex-direction:column;gap:2px}
+.bk-minegrid b{font-family:var(--font-display);font-weight:600;font-size:22px;font-variant-numeric:tabular-nums}
+.bk-how{margin:0;padding-left:18px;display:flex;flex-direction:column;gap:8px;font-size:15px;line-height:1.5;color:var(--ink-soft)}
+.bk-how b{color:var(--ink)}
+.bk-box{position:sticky;top:88px;background:var(--cream-000);border:1px solid var(--cream-200);border-radius:26px;padding:24px;display:flex;flex-direction:column;gap:14px;box-shadow:0 18px 40px rgba(31,26,46,.10);min-width:0}
+.bk-tabs{display:flex;background:var(--cream-100);border-radius:999px;padding:4px}
+.bk-tabs button{flex:1;border:0;background:transparent;border-radius:999px;padding:10px;font:800 14px var(--font-body);color:var(--ink-soft);cursor:pointer;min-height:42px}
+.bk-tabs button.on{background:var(--ink);color:var(--cream-000)}
+.bk-input{display:flex;align-items:center;gap:10px;border:2px solid var(--cream-200);border-radius:16px;padding:10px 16px;background:var(--cream-000)}
+.bk-input:focus-within{border-color:var(--kibble)}
+.bk-input input{flex:1;min-width:0;border:0;outline:0;background:transparent;font:600 28px var(--font-display);color:var(--ink)}
+.bk-input span{font-weight:800;color:var(--ink-soft)}
+.bk-max{border:1px solid var(--cream-200);background:var(--cream-100);border-radius:999px;padding:6px 12px;font-weight:800;cursor:pointer;color:var(--ink)}
+.bk-dl{margin:0;display:flex;flex-direction:column;gap:8px;font-size:15px}
+.bk-dl div{display:flex;justify-content:space-between;gap:12px}
+.bk-dl dt{color:var(--ink-soft)}.bk-dl dd{margin:0;font-weight:800;text-align:right}
+.bk-go{min-height:52px;border:0;border-radius:999px;background:var(--kibble);color:var(--on-kibble,#1f1a2e);font:800 16px var(--font-body);cursor:pointer;padding:0 18px}
+.bk-go:disabled{opacity:.5;cursor:not-allowed}
+.bk-note{margin:0;font-size:14px;font-weight:700;line-height:1.45}
+.bk-risk{margin:0;font-size:13px;line-height:1.5;color:var(--ink-soft)}
+.bk-risk a{color:inherit}
+@keyframes bk-grow{from{transform:scaleX(0)}}
+@media (prefers-reduced-motion:reduce){.bk *{animation:none!important}}
+@media (max-width:900px){.bk-grid{grid-template-columns:1fr}.bk-box{position:static}.bk-minegrid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media (max-width:560px){.bk{padding-top:24px}.bk-stats{grid-template-columns:1fr}}
