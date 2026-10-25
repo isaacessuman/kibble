@@ -158,3 +158,50 @@ New storage key only, so no migration is needed. 28 tests. Build: 339,339 bytes,
 ```bash
 cd "/Users/isaacessuman/Near Hackathon Project" && near contract deploy odds.kibble.near use-file target/near/kibble_odds/kibble_odds.wasm without-init-call network-config mainnet sign-with-keychain send
 ```
+
+## Upgrade 6 (hackathon Phase 1): provable riddle results + back the market
+
+Built 25 Oct on branch `claude/unruffled-noether-a57514` (docs/HACKATHON-PLAN.md, Phase 1). One deploy, with a `migrate` init call.
+
+**1a. Provable riddle results.**
+- The referee is `z-ai/glm-5.3-flash` (unchanged). Checked live on 25 Oct: NEAR AI Cloud signs its replies inside the enclave (`signature_kind: provider_tee`), EIP-191 secp256k1 over `"<model>:<sha256 request>:<sha256 response>"`, from `0x3b753b4406613c5e70ae640508632b600424fa0c`, which is the model's address in its attestation report (the same on every call).
+- `commit_riddle(market_id, riddle_hash)` (brain): the riddle's salted hash, on chain before anyone trades. Markets opened before the upgrade use their first "Riddle committed: sha256 …" note, if it was posted before the close.
+- `set_referee_key(address, model, prompt_sha256)` (admin): the enclave key from the attestation report, the model, and the hash of the riddle-market referee prompt (`content/riddles.json` → `market_referee_prompt`). Binding the prompt stops a server from telling the referee what to say.
+- `resolve_riddle_signed(market_id, riddle, request_text, response_text, signature, cracked)` (brain, after the close): the contract hashes both texts, recovers the signer with `ecrecover` + `keccak256`, and refuses unless it is the registered key, the request used the registered model and prompt, named this market (`odds.kibble.near:<id>`), and asked exactly the committed riddle (text, answer, accepted list; the reveal must hash to the commitment), and the reply's `"cracked"` matches. Then it proposes as before (2 h challenge window, flags still work). `verdict_of(market_id)` keeps what was checked.
+- `resolve_riddle` now refuses. Duel, Sunday and season markets settle as before.
+- A riddle market with no commitment can't settle; it voids a day after the close.
+- New referee prompt for riddle markets: one reply, `{"cracked":"yes"|"no"}`. The old duel-style call (pet vs "(no reply)") let the referee hand a wrong answer the win "by default"; the app counted that as cracked.
+- What still needs trust, said openly: the admin registers the key after checking the attestation report (anyone can re-check it), and the pet's own answer is not yet proven on chain (the next step: the pet's reply is signed by its own model's enclave too).
+
+**1b. Back the market.**
+- `deposit()` (payable, at least 1 NEAR) mints pool shares; `withdraw(shares)` burns them and pays only from the free part of the pool. Backers get the house's half of every fee (it now goes to the pool instead of the treasury); pets keep theirs.
+- Pricing is fair to whoever stays: while markets are open a deposit is priced at the pool's best case and a withdrawal at its worst case; with nothing open they are the same. A market with an unflagged proposal is valued at that result, so nobody can deposit ahead of a known gain or withdraw ahead of a known loss during the challenge window.
+- Views: `pool_info()` (value, value_low, value_high, free, reserved, max_loss_open, open_markets), `backer(account_id)` (shares, share_ppm, deposited, withdrawn, value_now, value, pnl), `quote_deposit(amount)`, `quote_withdraw(shares)`, `open_market_ids()`.
+- `fund()` and `withdraw_pool(amount)` still work for the admin and go through the admin's shares.
+- `migrate` turns the house's money (free pool + stakes in open markets, about 10.5 NEAR on 25 Oct) into kibble.near's shares, one per yocto, and indexes the open markets. The main state is untouched; the new state lives under new storage keys. Running it twice changes nothing.
+
+51 tests (38 earlier + 13 new; the riddle tests use two real signed verdicts from the enclave in `contracts/odds/src/fixtures/`). Build: 424,930 bytes, sha256 hex `c0d27da5746fe9ab864a376b12ac9686ccf603802532bf5c98f88bcb3d94128f`, bs58 `DyhSMRchdf82R5fpmT5fJVqhyBJ8peRcSqdxJB37DaQv`. Before the deploy the live code was `AxW8J4qww9u6pTfu2Biw8WW94jeeFnjCajKU3Je8erYM`, which is exactly this branch's parent commit built here. The new code is 66.5 KB bigger: about 0.67 NEAR more locked for storage, leaving roughly 0.67 NEAR of headroom.
+
+Order: deploy, then register the referee, then put the app live (merge the branch). Until the app is live the old app's `resolve_riddle` is refused, so riddle markets wait (and void after a day if it takes that long).
+
+```bash
+cd "/Users/isaacessuman/Near Hackathon Project/.claude/worktrees/unruffled-noether-a57514" && shasum -a 256 target/near/kibble_odds/kibble_odds.wasm
+```
+
+```bash
+cd "/Users/isaacessuman/Near Hackathon Project/.claude/worktrees/unruffled-noether-a57514" && near contract deploy odds.kibble.near use-file target/near/kibble_odds/kibble_odds.wasm with-init-call migrate json-args '{}' prepaid-gas '100 Tgas' attached-deposit '0 NEAR' network-config mainnet sign-with-keychain send
+```
+
+```bash
+near contract call-function as-transaction odds.kibble.near set_referee_key json-args '{"address":"0x3b753b4406613c5e70ae640508632b600424fa0c","model":"z-ai/glm-5.3-flash","prompt_sha256":"322648fbb694e43137bc7b9c690bb943419fbb4a70fa0a97caee1e354c5802c3"}' prepaid-gas '30 Tgas' attached-deposit '0 NEAR' sign-as kibble.near network-config mainnet sign-with-keychain send
+```
+
+Check afterwards (read-only):
+```bash
+near contract call-function as-read-only odds.kibble.near pool_info json-args '{}' network-config mainnet now
+```
+```bash
+near contract call-function as-read-only odds.kibble.near referee json-args '{}' network-config mainnet now
+```
+
+If NEAR AI Cloud restarts the enclave, its key changes: re-check the attestation report and call `set_referee_key` again with the new address.

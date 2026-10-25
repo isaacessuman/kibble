@@ -9,7 +9,8 @@ license = "MIT"
 crate-type = ["cdylib", "rlib"]
 
 [dependencies]
-near-sdk = { workspace = true }
+# "unstable" exposes env::ecrecover (a stable host function) for the signed referee verdicts
+near-sdk = { workspace = true, features = ["unstable"] }
 
 [dev-dependencies]
-near-sdk = { workspace = true, features = ["unit-testing"] }
+near-sdk = { workspace = true, features = ["unit-testing", "unstable"] }
