@@ -1,0 +1,41 @@
+/* The Telegram Mini App, design A (the big pet). Built for one hand: pet on top, rings, three big
+   buttons, a tab bar at the bottom clear of the home indicator. */
+.tg{min-height:100dvh;background:linear-gradient(180deg,#fff4e6,#fbf7ef 60%);color:#1f1a2e;font-family:var(--font-body);display:flex;flex-direction:column}
+.tg-main{flex:1;display:flex;flex-direction:column;gap:14px;padding:max(14px,env(safe-area-inset-top)) max(16px,env(safe-area-inset-right)) 96px max(16px,env(safe-area-inset-left));max-width:520px;width:100%;margin:0 auto;box-sizing:border-box}
+.tg-chips{display:flex;gap:8px;overflow-x:auto;scrollbar-width:none;margin:0 -4px;padding:0 4px}
+.tg-chips button{display:inline-flex;align-items:center;gap:6px;border:1px solid #e6dac3;background:#fff;border-radius:999px;padding:4px 12px 4px 4px;font:800 14px var(--font-body);color:#1f1a2e;white-space:nowrap;cursor:pointer}
+.tg-chips button.on{background:#1f1a2e;color:#fbf7ef;border-color:#1f1a2e}
+.tg-chips img{border-radius:50%;background:#fbf0de}
+.tg-head{display:flex;justify-content:space-between;align-items:flex-start;gap:10px}
+.tg-head h1{margin:0;font-family:var(--font-display);font-weight:600;font-size:32px;line-height:1.05}
+.tg-head span{font-size:14px;font-weight:700;color:#5b5470;text-transform:none}
+.tg-head>div>span::first-letter{text-transform:uppercase}
+.tg-jar{background:#d9f3e7;color:#0f5a40;border-radius:999px;padding:5px 11px;font-size:13px!important;font-weight:800!important;white-space:nowrap}
+.tg-stage{position:relative;display:grid;place-items:center;min-height:min(46dvh,340px)}
+.tg-pet{width:min(78vw,300px);height:auto;aspect-ratio:1;object-fit:contain;position:relative;z-index:1}
+.tg-shadow{position:absolute;bottom:6%;width:min(52vw,210px);height:22px;border-radius:50%;background:rgba(31,26,46,.12);filter:blur(2px)}
+.tg-bubble{position:absolute;top:0;left:0;max-width:62%;margin:0;background:#fff;border:2px solid #1f1a2e;border-radius:18px 18px 18px 4px;padding:9px 13px;font-weight:800;font-size:14px;line-height:1.35;z-index:2;animation:tg-in .5s cubic-bezier(.3,1.5,.5,1) both .3s}
+.tg-rings{display:flex;justify-content:space-around}
+.tg-ring{display:flex;flex-direction:column;align-items:center;gap:4px;font-size:13px}
+.tg-ring__dial{width:66px;height:66px;border-radius:50%;background:conic-gradient(var(--c) calc(var(--p)*1%),#ece3d1 0);display:grid;place-items:center;animation:tg-in .6s both}
+.tg-ring__dial span{width:52px;height:52px;border-radius:50%;background:#fbf7ef;display:grid;place-items:center;font-weight:800;font-size:13px}
+.tg-actions{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}
+.tg-big{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;min-height:84px;border-radius:22px;font-weight:800;font-size:15px;color:#1f1a2e;text-decoration:none;text-align:center;padding:8px;-webkit-tap-highlight-color:transparent;transition:transform .12s}
+.tg-big:active{transform:scale(.96)}
+.tg-big span{font-size:26px}
+.tg-feed{background:#ff7a1a}.tg-talk{background:#ebe5fb}.tg-riddle{background:#d9f3e7}
+.tg-tabs{position:fixed;left:0;right:0;bottom:0;display:flex;justify-content:space-around;background:#fff;border-top:1px solid #eee;padding:8px max(8px,env(safe-area-inset-right)) max(10px,env(safe-area-inset-bottom)) max(8px,env(safe-area-inset-left));z-index:10}
+.tg-tabs a{display:flex;flex-direction:column;align-items:center;gap:2px;font-size:11px;font-weight:800;color:#5b5470;text-decoration:none;min-width:64px}
+.tg-tabs a span{font-size:20px}
+.tg-tabs a.on{color:#9c3f00}
+.tg-empty{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;text-align:center;padding-top:20px}
+.tg-empty h1{margin:0;font-family:var(--font-display);font-weight:600;font-size:28px;line-height:1.1}
+.tg-empty p{margin:0;color:#5b5470;line-height:1.5;max-width:34ch}
+.tg-cta{background:#ff7a1a;color:#1f1a2e;border-radius:999px;padding:14px 28px;font-weight:800;text-decoration:none;min-height:24px}
+.tg-link{color:#5b5470;font-weight:700;font-size:14px}
+.tg-spin{width:40px;height:40px;border-radius:50%;border:4px solid #ece3d1;border-top-color:#ff7a1a;animation:tg-spin 1s linear infinite}
+.tg-bob{animation:tg-bob 4.5s ease-in-out infinite}
+@keyframes tg-bob{0%,100%{translate:0 0}50%{translate:0 -10px}}
+@keyframes tg-in{from{opacity:0;transform:scale(.7)}}
+@keyframes tg-spin{to{rotate:360deg}}
+@media (prefers-reduced-motion:reduce){.tg *{animation:none!important}}
