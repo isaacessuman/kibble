@@ -9,6 +9,7 @@ import { oddsTick } from "./odds-ops";
 import { expireStaleChallenges } from "./arena";
 import { refreshStats } from "./stats";
 import { grantStreakLooks } from "./streak";
+import { rivalryTick } from "./rivalry";
 
 /* The hourly check. It moves the savings cycle along (lib/savings.ts), then for every pet it notes a hungry or asleep day in the care log and lets a pet
    that reached level 5 grow up. For pets someone follows on Telegram it sends the hunger ping:
@@ -19,7 +20,7 @@ import { grantStreakLooks } from "./streak";
 const PING_GAP = 12 * 60 * 60 * 1000;
 type Mark = { at: number };
 
-export const HOURLY_STEPS = ["savings", "pets", "pings", "odds", "expire", "stats"] as const;
+export const HOURLY_STEPS = ["savings", "pets", "pings", "odds", "expire", "rivals", "stats"] as const;
 export type HourlyStep = (typeof HOURLY_STEPS)[number];
 
 /** One step of the hourly check. The background town clock calls them one request at a time, so
@@ -50,6 +51,8 @@ export async function hourlyStep(step: HourlyStep, now = Date.now()): Promise<Re
       return { odds: await oddsTick(now).catch((e: unknown) => `odds failed: ${e instanceof Error ? e.message.slice(0, 120) : "unknown"}`) };
     case "expire":
       return { expired: await expireStaleChallenges(now).catch(() => 0) };
+    case "rivals":
+      return { rivals: await rivalryTick(now).catch((e: unknown) => `rivalries failed: ${e instanceof Error ? e.message.slice(0, 120) : "unknown"}`) };
     // last: read more of the chain's history for the public stats page (nearblocks, a few pages an hour)
     case "stats":
       return { stats: await refreshStats(now).catch((e: unknown) => `stats failed: ${e instanceof Error ? e.message.slice(0, 120) : "unknown"}`) };

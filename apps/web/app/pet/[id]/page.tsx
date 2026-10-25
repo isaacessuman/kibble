@@ -10,6 +10,8 @@ import { loadMemory } from "@/lib/store";
 import { careRecord, settleForm, snapshot } from "@/lib/care";
 import { CareCalendar } from "./care-calendar";
 import { StreakCard } from "./streak-card";
+import { CircleCard } from "./circle-card";
+import { RivalryCard } from "./rivalry-card";
 
 export async function generateMetadata({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
@@ -64,6 +66,10 @@ export default async function PetPage({ params }: { params: Promise<{ id: string
       {live && (
         <section className="wrap" style={{ paddingBottom: 24 }}>
           <StreakCard petId={pet.id} petName={pet.name} owner={false} />
+          <div className="kb-social">
+            <CircleCard petId={pet.id} petName={pet.name} species={pet.species} />
+            <RivalryCard petId={pet.id} />
+          </div>
           {record && <CareCalendar pet={pet} record={record} form={form} />}
           <Diary petId={pet.id} petName={pet.name} />
           <Family petId={pet.id} petName={pet.name} />
