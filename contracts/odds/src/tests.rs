@@ -687,3 +687,66 @@ fn a_market_can_never_be_settled_twice() {
     assert_eq!(c.settle_from_duel(U64(id), Some(Some(settled("A", &H[..64])))), "already ended");
     assert_eq!(c.book().pool.0, book.pool.0, "the pool is not credited twice");
 }
+
+fn carol() -> AccountId { "carol.near".parse().unwrap() }
+
+#[test]
+fn a_full_season_round_trip_pays_the_winner_and_balances_the_books() {
+    let mut c = setup();
+    let pool0 = c.book().pool.0;
+    ctx(brain(), 0, T0);
+    let field: Vec<String> = (1..=12).map(|i| i.to_string()).collect();
+    let id = c.create_season_market("S1".into(), field, U64(T0 + 28 * 24 * HOUR), U128(NEAR), None).0;
+    let reserve = c.get_market(U64(id)).unwrap().max_house_loss.0;
+    assert_eq!(c.book().reserved.0, reserve, "the worst case is set aside");
+    // three traders: alice and carol back pet 3, bob backs pet 5, carol sells out before the end
+    let a = buy(&mut c, alice(), id, 2, NEAR, T0 + 1);
+    let b = buy(&mut c, bob(), id, 4, NEAR, T0 + 2);
+    let k = buy(&mut c, carol(), id, 2, NEAR / 2, T0 + 3);
+    ctx(carol(), 0, T0 + 4);
+    c.sell(U64(id), 2, k.shares[2], U128(0));
+    assert!(panics(&mut c, |c| { buy(c, alice(), id, 2, NEAR, T0 + 28 * 24 * HOUR); }), "no trading after the close");
+    ctx(brain(), 0, T0 + 28 * 24 * HOUR);
+    c.resolve_tournament(U64(id), "3".into());
+    assert!(panics(&mut c, |c| { ctx(alice(), 0, T0 + 28 * 24 * HOUR + 10); c.claim(U64(id)); }), "nothing to claim during the flag window");
+    ctx(bob(), 0, T0 + 28 * 24 * HOUR + 2 * HOUR);
+    c.finalize(U64(id));
+    // the winner is owed one NEAR a share; the loser and the trader who sold out are owed nothing
+    let owed = c.position(U64(id), alice()).unwrap().claimable.0;
+    assert_eq!(owed, a.shares[2].0);
+    assert_eq!(c.position(U64(id), bob()).unwrap().claimable.0, 0);
+    assert_eq!(c.position(U64(id), carol()).unwrap().claimable.0, 0);
+    ctx(alice(), 0, T0 + 29 * 24 * HOUR);
+    let _ = c.claim(U64(id));
+    assert!(c.position(U64(id), alice()).unwrap().claimed);
+    assert!(panics(&mut c, |c| { ctx(alice(), 0, T0 + 29 * 24 * HOUR + 1); c.claim(U64(id)); }), "a claim is paid once");
+    // the books: the reserve is released, and the house lost no more than its worst case
+    let bk = c.book();
+    assert_eq!(bk.reserved.0, 0, "the reserve came back");
+    let paid_in = a.paid_in.0 + b.paid_in.0 + k.paid_in.0;
+    let paid_out = owed + c.position(U64(id), carol()).unwrap().taken_out.0;
+    assert!(paid_out <= paid_in + reserve, "out {} <= in {} + reserve {}", paid_out, paid_in, reserve);
+    assert!(bk.pool.0 + reserve >= pool0, "the pool lost no more than b·ln n");
+}
+
+#[test]
+fn void_refunds_never_pay_out_more_than_went_in() {
+    let mut c = setup();
+    let pool0 = c.book().pool.0;
+    ctx(brain(), 0, T0);
+    let id = c.create_tournament_market("W50".into(), (1..=8).map(|i| i.to_string()).collect(), U64(T0 + HOUR), U128(2 * NEAR), None).0;
+    let a = buy(&mut c, alice(), id, 0, NEAR / 2, T0 + 1);
+    let b = buy(&mut c, bob(), id, 0, 3 * NEAR, T0 + 2);
+    let k = buy(&mut c, carol(), id, 3, NEAR, T0 + 3);
+    // alice sells into bob's buying at a profit; then nobody settles and the market is void
+    ctx(alice(), 0, T0 + 4);
+    c.sell(U64(id), 0, a.shares[0], U128(0));
+    ctx(bob(), 0, T0 + 200 * HOUR);
+    c.void_stale(U64(id));
+    let back: u128 = [bob(), carol()].iter().map(|w| c.position(U64(id), w.clone()).unwrap().claimable.0).sum();
+    let alice_out = c.position(U64(id), alice()).unwrap().taken_out.0;
+    assert!(alice_out + back <= a.paid_in.0 + b.paid_in.0 + k.paid_in.0, "refunds and profits together never exceed what was paid in");
+    for w in [bob(), carol()] { ctx(w.clone(), 0, T0 + 201 * HOUR); let _ = c.claim(U64(id)); assert!(c.position(U64(id), w).unwrap().claimed); }
+    assert_eq!(c.book().reserved.0, 0);
+    assert!(c.book().pool.0 + NEAR / 100_000 >= pool0, "the house's stake came back whole, less a rounding allowance");
+}
