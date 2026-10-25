@@ -82,3 +82,20 @@ Each finding below was checked against the code before it went on this list.
 - **KLP:** deposits at best case and withdrawals at worst case is more conservative than GMX GLP or
   Hyperliquid HLP; missing their cooldowns/lockups and Azuro's per-market exposure caps (O5, O6).
 - **Savings jar:** a per-pet ledger rather than shares (Lido/stNEAR/LiNEAR); P5 closes the fairness gap.
+
+## Status (25 Oct, end of day)
+
+Deployed and verified on chain by code hash:
+- **odds.kibble.near** upgrade 7 `5X78vKgK…Ue51` (migrate_v7 ran; new rules from market #10): O1–O8.
+- **pets.kibble.near** `6KCVyA5m…X67E`: P1, P2 (100 XP/day), P3 (sponsored food + guest retire), P6, P7.
+- **arena.kibble.near** `5bU1zr2k…9Fd`: A1 (no leak, open-challenge caps, pruning), A2.
+- **App:** S3 (relay day budget), S4 (fail-closed field, final weeks, immediate holds), S5, S6, S7
+  (duel lock, plain whispers, owner-only peek, byte-safe reasons), S8 (opt-out records), riddle
+  answers kept before judging.
+
+Still open:
+- **S1 Season integrity** needs a product decision (see below).
+- **S2 Split the relayer** needs two new accounts (Isaac): an odds brain and a featured-duel owner.
+- **N1 arena top-up**, **N2 brain full-access key**, **N3 old keys in Netlify**: Isaac's actions.
+- **P4 storage charging, P5 savings fairness, A3 settlement callbacks**: lower risk, documented.
+- **Pet answers are not enclave-signed yet**: the referee's verdict is, the pet's reply is the server's.
