@@ -955,6 +955,34 @@ impl Contract {
         holds.insert(pet_id, keep);
     }
 
+    /// Admin: end a pet's Odds hold now, or shorten it to `until`, when the market it was placed for
+    /// no longer needs it (Isaac 25 Oct: pets are held only for riddle and Sunday markets, not a whole
+    /// season). The brain can't do this, so a brain key can only ever hold, never free, a pet.
+    /// Releasing a pet with no hold does nothing, so a batch can sweep every pet.
+    pub fn set_hold(&mut self, pet_id: TokenId, until: Option<U64>) {
+        self.assert_admin();
+        let now = env::block_timestamp();
+        let mut holds: LookupMap<TokenId, u64> = LookupMap::new(StorageKey::MarketHold);
+        match until {
+            Some(t) => {
+                require!(self.pets.contains_key(&pet_id), "No such pet");
+                require!(t.0 > now && t.0 <= now + MAX_HOLD, "A hold lasts at most 45 days");
+                holds.insert(pet_id.clone(), t.0);
+            }
+            None => {
+                if holds.remove(&pet_id).is_none() {
+                    return;
+                }
+            }
+        }
+        log!("EVENT_JSON:{}", serde_json::json!({"standard":"kibble","version":"1.0.0","event":"market_hold","data":{"pet_id":pet_id,"until":until}}).to_string());
+    }
+
+    /// Admin: end a pet's Odds hold now (`set_hold` with no end).
+    pub fn release_hold(&mut self, pet_id: TokenId) {
+        self.set_hold(pet_id, None);
+    }
+
     /// When a pet's Odds hold ends (nanoseconds), if it has one.
     pub fn market_hold_of(&self, pet_id: TokenId) -> Option<U64> {
         let holds: LookupMap<TokenId, u64> = LookupMap::new(StorageKey::MarketHold);

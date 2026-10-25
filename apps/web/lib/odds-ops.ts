@@ -11,6 +11,7 @@ import { tournamentOf, weekMarket, weekOf } from "./tournament";
 import { pickRiddle, type Riddle } from "./riddles";
 import { SEASONS, seasonMarket, standings } from "./season";
 import { checkAlerts } from "./odds-alerts";
+import { holdOf, holdingMarkets } from "./odds-holds";
 
 /* Kibble Odds runs itself from the hourly check:
    - Featured duels: two a day, bells at 12:00 and 18:00 UTC. Six hours before each bell a house pet
@@ -24,7 +25,8 @@ import { checkAlerts } from "./odds-alerts";
      awake pets, "will it crack today's riddle?", closing at 12:00 UTC. Then a riddle is drawn and its
      hash sealed on chain, the pet answers on its own, and the market settles on the referee's verdict.
    - Seasons (Trade): a season market over every pet opens with the season and is resolved to the
-     pet with the most Sunday-tournament points once the last Sunday is played (lib/season.ts).
+     pet with the most Sunday-tournament points once the last Sunday is played (lib/season.ts). It
+     holds no pets: only riddle and Sunday markets do (lib/odds-holds.ts).
    - Pets' fee shares are paid into their bowls once they reach 0.01 NEAR. */
 
 const RIDDLE_PETS = 3;
@@ -375,20 +377,19 @@ async function season(now: number): Promise<string> {
   return `${s.name} resolved: ${top && top.points > 0 ? `pet ${top.id}` : "void"}`;
 }
 
-/** Hold every pet with an open riddle, Sunday or season market on the pets contract until the
-    market can be settled, so its owner can't retire it or pass it on to throw the result. Each
-    market's holds are placed once; the contract only ever lengthens a hold. */
+/** Hold every pet with an open riddle or Sunday market on the pets contract until the market can be
+    settled, so its owner can't retire it or pass it on to throw the result (lib/odds-holds.ts). Season
+    markets hold nothing (Isaac 25 Oct). Each market's holds are placed once; the brain can only ever
+    lengthen a hold, and only the admin can shorten or release one (the admin page). */
 async function holds(now: number): Promise<string | null> {
   forget("odds:markets:false");
   const all = await markets(false).catch(() => [] as Market[]);
-  const after = (m: Market) => ms(m.close_at) + (m.kind.kind === "season" ? 3 : 2) * 86_400_000;
-  const due = all.filter((m) => m.status === "open" && m.kind.kind !== "duel" && after(m) > now);
   let placed = 0;
-  for (const m of due) {
+  for (const m of holdingMarkets(all, now)) {
     const mark = `misc-odds-held-${m.id}`;
     if (await getDoc(mark).catch(() => null)) continue;
-    const pets = m.kind.kind === "riddle" ? [m.kind.pet] : m.outcomes;
-    const until = String(BigInt(Math.min(after(m), now + 44 * 86_400_000)) * 1_000_000n);
+    const { pets, until: end } = holdOf(m, now);
+    const until = String(BigInt(end) * 1_000_000n);
     // one pet that can't be held (retired, say) doesn't stop the rest, or the markets after it
     const failed: string[] = [];
     for (const id of pets) {

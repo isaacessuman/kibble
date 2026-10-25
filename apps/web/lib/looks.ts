@@ -3,7 +3,7 @@
    this file holds what the app needs to draw them: names, blurbs, art, colours and voices.
    Nothing here touches a level, a model, a riddle or a market. */
 
-export type LookKind = "outfit" | "room" | "frame" | "voice" | "dye" | "portrait" | "pass" | "reward" | "rename";
+export type LookKind = "outfit" | "room" | "frame" | "voice" | "dye" | "portrait" | "pass" | "reward" | "rename" | "earned";
 export type Slot = "head" | "neck" | "face" | "room" | "frame" | "voice" | "dye";
 export type LookDef = {
   sku: string; kind: LookKind; slot?: Slot; price: string; name: string; blurb: string;
@@ -11,6 +11,8 @@ export type LookDef = {
   until?: number; champions?: boolean; rewardOf?: string; finish: "holo" | "matte" | "gold";
   /** a pass reward: unlocked after this many Sundays played */
   sundays?: number;
+  /** an earned look: what earns it (granted by the brain, never sold) */
+  earnedBy?: string;
 };
 
 export const SEASON_END = Date.UTC(2026, 10, 22, 10);
@@ -44,9 +46,14 @@ export const LOOKS: LookDef[] = [
   { sku: "frame-night", kind: "reward", slot: "frame", price: "0", name: "Season 1 night frame", blurb: "Season 1 pass · after 2 Sundays played.", rewardOf: PASS, sundays: 2, finish: "holo" },
   { sku: "dye-aurora", kind: "reward", slot: "dye", price: "0", name: "Aurora dye", blurb: "Season 1 pass · after 3 Sundays played. It shifts.", rewardOf: PASS, sundays: 3, finish: "holo" },
   { sku: "portrait-s1", kind: "reward", price: "0", name: "Season 1 portrait", blurb: "Season 1 pass · after 4 Sundays played.", rewardOf: PASS, sundays: 4, finish: "holo" },
+  // earned looks; rivalry-ribbon (head) and circle-pin (frame) join when their art is done
+  { sku: "streak-bandana", kind: "earned", slot: "neck", price: "0", name: "Streak bandana", blurb: "Earned with a 7-day care streak. Never sold.", earnedBy: "7-day streak", finish: "matte" },
+  { sku: "streak-collar", kind: "earned", slot: "neck", price: "0", name: "Streak collar", blurb: "Earned with a 30-day care streak. Never sold.", earnedBy: "30-day streak", finish: "gold" },
   { sku: "rename", kind: "rename", price: "0.03", name: "New name", blurb: "Shown everywhere. Riddles are answered the same whatever the name.", finish: "matte" },
 ];
 
+/** Pass rewards and earned looks are granted, never bought. */
+export const notSold = (l: Pick<LookDef, "kind"> | null | undefined) => l?.kind === "reward" || l?.kind === "earned";
 export const lookBySku = (sku: string | null | undefined) => LOOKS.find((l) => l.sku === sku) ?? null;
 export const SPONSOR_MIN_NEAR = 1;
 
@@ -61,6 +68,7 @@ export const SCENES: Record<string, string> = {
 export const ITEM_ART: Record<string, string> = {
   beanie: "/shop/items/beanie.webp", scarf: "/shop/items/scarf.webp", bow: "/shop/items/bow.webp", specs: "/shop/items/specs.webp",
   pumpkin: "/shop/items/pumpkin.webp", frost: "/shop/items/frost.webp", crown: "/shop/items/crown.webp",
+  "streak-bandana": "/shop/items/streak-bandana.webp", "streak-collar": "/shop/items/streak-collar.webp",
 };
 /** A dye is a CSS filter over the pet's cut-out (the aurora one is animated in CSS). */
 export const DYES: Record<string, string> = {

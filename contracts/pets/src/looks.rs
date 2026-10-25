@@ -7,6 +7,8 @@
 //!   yoctoNEAR; a guest attaches nothing). The brain can buy from the bowl for a signed-in owner,
 //!   counted toward the pet's daily cap like a thought, so a stolen brain key can't empty bowls.
 //! - Season pass rewards are granted by the brain, only to pets that hold that pass.
+//! - Earned looks (a care streak, a rivalry won) are granted by the brain, no pass needed, and are
+//!   never sold.
 //! - Sunday sponsors put NEAR on a week's prize. It sits apart from the treasury until the brain
 //!   pays it to that Sunday's champion, or the sponsor takes it back a week after an unpaid Sunday.
 //!
@@ -19,7 +21,7 @@ const MAX_LOOKS: u32 = 200;
 const MIN_SPONSOR: u128 = 1_000_000_000_000_000_000_000_000; // 1 NEAR
 const SPONSOR_WINDOW: u64 = 60 * NANOS_PER_DAY;
 const SPONSOR_REFUND_AFTER: u64 = 7 * NANOS_PER_DAY;
-pub const LOOK_KINDS: [&str; 9] = ["outfit", "room", "frame", "voice", "dye", "portrait", "pass", "reward", "rename"];
+pub const LOOK_KINDS: [&str; 10] = ["outfit", "room", "frame", "voice", "dye", "portrait", "pass", "reward", "rename", "earned"];
 pub const LOOK_SLOTS: [&str; 7] = ["head", "neck", "face", "room", "frame", "voice", "dye"];
 
 #[near(serializers = [borsh, json])]
@@ -153,6 +155,10 @@ impl Contract {
                 require!(slot == look.kind, "Rooms, frames, voices and dyes go in their own slot");
             }
         }
+        if look.kind == "earned" {
+            let slot = look.slot.as_deref().unwrap_or("");
+            require!(LOOK_SLOTS.contains(&slot), "An earned look needs a slot");
+        }
         if look.kind == "reward" {
             let pass = look.reward_of.clone().expect("A reward names its pass");
             require!(catalogue().get(&pass).map(|p| p.kind == "pass").unwrap_or(false), "No such pass");
@@ -243,6 +249,29 @@ impl Contract {
         }
     }
 
+    /// An earned look (a 7-day streak's bandana, a rivalry's ribbon), granted by the brain when the
+    /// pet earns it; no pass needed, and never sold. Granting one the pet already owns does nothing.
+    /// It is worn through `equip_look` like any other.
+    pub fn grant_earned(&mut self, pet_id: TokenId, sku: String, reason: String) {
+        self.assert_admin_or_brain();
+        require!(self.pets.contains_key(&pet_id), "No such pet");
+        require!(reason.len() <= 64, "Reason is too long");
+        let look = catalogue().get(&sku).cloned().expect("No such look");
+        require!(look.kind == "earned", "Only earned looks are granted this way");
+        if let Some(until) = look.until {
+            require!(env::block_timestamp() < until.0, "That look has left the shop");
+        }
+        let mut owned = owned_looks(&pet_id);
+        if owned.contains(&sku) {
+            return;
+        }
+        owned.push(sku.clone());
+        let mut o = owned_map();
+        o.insert(pet_id.clone(), owned);
+        o.flush();
+        log!("EVENT_JSON:{}", serde_json::json!({"standard":"kibble","version":"1.0.0","event":"look_earned","data":{"pet_id":pet_id,"sku":sku,"reason":reason}}).to_string());
+    }
+
     // ------------------------------------------------------------ Sunday sponsors
 
     /// Put at least 1 NEAR on a Sunday's prize. One sponsor a week; the money waits apart from the
@@ -314,6 +343,7 @@ impl Contract {
         require!(!self.is_listed(pet_id), "Take the pet off the market before shopping for it");
         let look = catalogue().get(sku).cloned().expect("No such look");
         require!(look.kind != "reward", "Rewards come with the season pass");
+        require!(look.kind != "earned", "That look is earned, not sold");
         let now = env::block_timestamp();
         if let Some(until) = look.until {
             require!(now < until.0, "That look has left the shop");

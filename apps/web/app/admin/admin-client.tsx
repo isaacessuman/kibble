@@ -10,6 +10,7 @@ import { nearToYocto, useWallet, describeTxError } from "@/lib/wallet";
 import { ADMIN_RECIPIENT, adminMessage } from "@/lib/admin-message";
 import type { Activity, ArenaConfig, ArenaState, ClockRun, ContractState, KeySummary, OddsState, PetsConfig, SavingsBook } from "@/lib/admin";
 import type { Market } from "@/lib/odds";
+import { holdFixes, wantedHolds } from "@/lib/odds-holds";
 
 /* The owner's room as a control room (option A, chosen 24 Oct): a sidebar of sections, what needs
    doing first, four totals, then one card per contract with its actions, the markets to settle, the
@@ -33,6 +34,8 @@ type Props = {
   pets: Pet[];
   views: Array<{ id: string; thoughts: number; last_active_at: number; daily_spent: string }>;
   activity: Activity[];
+  /** each pet's Odds hold end on the pets contract (ms), or null */
+  holds: Record<string, number | null>;
   sponsoredCap: number;
   readAt: number;
 };
@@ -57,7 +60,7 @@ const ROLES: Record<string, string> = {
 const SECTIONS = [["overview", "Overview"], ["contracts", "Contracts"], ["markets", "Markets"], ["savings", "Savings jar"], ["shop", "Shop"], ["clock", "Town clock"], ["accounts", "Accounts and keys"], ["settings", "Settings"], ["pets", "Pets"], ["activity", "Activity"]] as const;
 
 export function AdminClient(p: Props) {
-  const { balances, cfg, headroom, contracts, keys, arena, savings, odds, clock, markets, pets, views, activity, readAt } = p;
+  const { balances, cfg, headroom, contracts, keys, arena, savings, odds, clock, markets, pets, views, activity, holds, readAt } = p;
   const router = useRouter();
   const wallet = useWallet();
   const [preview, setPreview] = useState(false);
@@ -106,6 +109,13 @@ export function AdminClient(p: Props) {
   const flagged = markets.filter((m) => m.proposal?.flagged_by);
   const due = markets.filter((m) => m.proposal && !m.proposal.flagged_by && m.final_at && Date.now() >= Number(BigInt(m.final_at) / 1_000_000n));
   const stale = arena?.staleDuels ?? [];
+  // pets held longer than their open riddle and Sunday markets need (the season holds of 24 Oct)
+  const holdFix = holdFixes(holds, wantedHolds(markets, readAt), readAt);
+  const fixHolds = () => run("holds", async () => {
+    for (let i = 0; i < holdFix.length; i += 20) await wallet.callMany(PETS, holdFix.slice(i, i + 20).map((f) => f.until === null
+      ? { methodName: "release_hold", args: { pet_id: f.pet }, gas: "10000000000000" }
+      : { methodName: "set_hold", args: { pet_id: f.pet, until: String(BigInt(f.until) * 1_000_000n) }, gas: "10000000000000" }));
+  }, `Fixed the holds of ${holdFix.length} pet${holdFix.length === 1 ? "" : "s"}: ${holdFix.filter((f) => f.until === null).length} released, ${holdFix.filter((f) => f.until !== null).length} shortened.`);
 
   // ------------------------------------------------------------------ what needs you
   type Alert = { tone: "bad" | "warn"; text: string; action?: { label: string; go: () => void } };
@@ -116,6 +126,7 @@ export function AdminClient(p: Props) {
   if (bal("guests.kibble.near") < 0.5) alerts.push({ tone: "warn", text: `guests.kibble.near has ${bal("guests.kibble.near").toFixed(3)} NEAR; sponsored adoptions pause under 0.5.`, action: { label: "Send 3 NEAR", go: () => void run("t-guests", () => wallet.transfer("guests.kibble.near", nearToYocto(3)), "Sent 3 NEAR to guests.kibble.near.") } });
   // the pets contract's slack is the admin's own treasury, so only the arena's headroom is checked here
   for (const [a, h] of Object.entries(headroom)) if (a !== PETS && toNear(h.free) < 0.3) alerts.push({ tone: "warn", text: `${a} has ${fmt(h.free, 2)} NEAR of storage headroom.`, action: { label: "Send 1 NEAR", go: () => void run(`t-${a}`, () => wallet.transfer(a, nearToYocto(1)), `Sent 1 NEAR to ${a}.`) } });
+  if (holdFix.length) alerts.push({ tone: "warn", text: `${holdFix.length} pet${holdFix.length === 1 ? " is" : "s are"} held longer than ${holdFix.length === 1 ? "its" : "their"} open riddle and Sunday markets need (pets ${holdFix.map((f) => `#${f.pet}`).join(", ")}). Their owners can't retire or pass them on until then.`, action: { label: "Release holds", go: () => void fixHolds() } });
   if (bal("brain.kibble.near") < 0.5) alerts.push({ tone: "warn", text: `brain.kibble.near is down to ${bal("brain.kibble.near").toFixed(2)} NEAR of gas.` });
   if (bal("relayer.kibble.near") < 0.5) alerts.push({ tone: "warn", text: `relayer.kibble.near is down to ${bal("relayer.kibble.near").toFixed(2)} NEAR of gas.` });
   if (savings?.busy) alerts.push({ tone: "warn", text: "The savings jar is marked busy. If a pool call failed and it stays busy, unstick it.", action: { label: "Open savings", go: () => document.getElementById("savings")?.scrollIntoView() } });
@@ -187,6 +198,7 @@ export function AdminClient(p: Props) {
             rows={[["Treasury, withdrawable now", `${fmt(withdrawable)} of ${fmt(cfg.treasury)}`], ["Savings staked", `${fmt(savings?.principal_total)} · ${savings?.pool ?? "?"}`], ["Demo tools", cfg.pets.testnet_tools ? <span className="ac-pill ac-pill--bad" key="t">ON</span> : <span className="ac-pill ac-pill--ok" key="t">off</span>], ["Code", short(c("pets.kibble.near")?.codeHash ?? "?")]]}>
             <button type="button" className="ac-btn ac-btn--pri" disabled={busy !== null || withdrawable <= 0n} onClick={() => run("wt", () => wallet.call(PETS, "withdraw_treasury", { amount: withdrawable.toString() }), "Treasury withdrawn to kibble.near.")}>{withdrawable > 0n ? `Withdraw ${fmt(withdrawable)}` : "Nothing to withdraw"}</button>
             <button type="button" className="ac-btn" disabled={busy !== null} onClick={() => run("rm", () => wallet.call(PETS, "refresh_media", { pet_ids: pets.map((x) => x.id) }, "0", "100000000000000"), "Media refreshed for every pet.")}>Refresh media</button>
+            <button type="button" className="ac-btn" disabled={busy !== null || !holdFix.length} title="Release Odds holds no open riddle or Sunday market needs, and shorten the rest to what their markets need" onClick={() => void fixHolds()}>{holdFix.length ? `Release ${holdFix.length} hold${holdFix.length === 1 ? "" : "s"}` : "Holds are right"}</button>
             {act("release", "Release a stake…", <Release busy={busy !== null} onGo={(pet, amount) => run("rel", () => wallet.call(PETS, "admin_release", { pet_id: pet, amount: nearToYocto(amount) }), `Released ${amount} NEAR back into pet #${pet}'s bowl.`)} />)}
           </Card>
           <Card name="arena.kibble.near" role={ROLES["arena.kibble.near"]} state={c("arena.kibble.near")}
