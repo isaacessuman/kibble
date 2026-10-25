@@ -6,10 +6,10 @@
 //!
 //! Pricing is fair to whoever stays. While markets are open, nobody knows what they are worth yet,
 //! so a deposit is priced at the best case for the pool and a withdrawal at the worst case. With no
-//! market open both prices are the same. A market whose result is proposed and unflagged is valued
-//! at that result, so nobody can deposit ahead of a known gain or withdraw ahead of a known loss in
-//! the challenge window. Withdrawals come only from the free part of the pool: what is reserved for
-//! open markets unlocks when they end.
+//! market open both prices are the same. A market stays at its full range until it ends, even with a
+//! result proposed (that result can still be overturned). Withdrawals come only from the free part of
+//! the pool: what is reserved for open markets unlocks when they end. Deposits and withdrawals carry
+//! slippage limits, and wait a few minutes after the account's own trade.
 //!
 //! The pool's state lives in its own storage keys, so the main contract state is unchanged.
 
@@ -17,9 +17,21 @@ use near_sdk::json_types::{I128, U128, U64};
 use near_sdk::store::LookupMap;
 use near_sdk::{env, log, near, require, serde_json, AccountId, NearToken, Promise};
 
-use crate::{Contract, ContractExt, Key, Market, Proposal, Status, MICRO};
+use crate::{Contract, ContractExt, Key, Market, Status, MICRO};
 
 pub const MIN_DEPOSIT: u128 = 1_000_000_000_000_000_000_000_000; // 1 NEAR
+/// A pool deposit or withdrawal waits this long after the account's own trade, so nobody can move a
+/// market's bounds with a trade and price their pool action off it in the same breath.
+pub const TRADE_COOLDOWN_NS: u64 = 10 * 60_000_000_000;
+/// A backer withdraws no sooner than this after depositing (GMX's GLP cooldown is 15 minutes).
+pub const DEPOSIT_LOCK_NS: u64 = 60 * 60_000_000_000;
+
+fn lp_times() -> LookupMap<AccountId, u64> {
+    LookupMap::new(Key::LpTimes)
+}
+fn assert_no_recent_trade(who: &AccountId) {
+    require!(env::block_timestamp() >= crate::last_trade(who) + TRADE_COOLDOWN_NS, "Wait ten minutes after your own trade before moving money in or out of the pool");
+}
 
 #[near(serializers = [borsh])]
 #[derive(Clone, Debug, Default)]
@@ -147,15 +159,11 @@ fn returned(m: &Market, winner: Option<u8>) -> u128 {
     }
 }
 
-/// The least and most an open market can still give back to the pool.
-fn bounds(id: u64, m: &Market) -> (u128, u128) {
-    let props: LookupMap<u64, Proposal> = LookupMap::new(Key::Proposals);
-    if let Some(p) = props.get(&id) {
-        if p.flagged_by.is_none() {
-            let v = returned(m, p.outcome);
-            return (v, v);
-        }
-    }
+/// The least and most an open market can still give back to the pool. Always the full range until
+/// the market ends: a proposed result can still be flagged and overturned, so valuing the pool at it
+/// would let a backer leave at a wrong value and then flag it (the 25 Oct audit). The full range is
+/// enough on its own to stop anyone depositing ahead of a known gain or withdrawing ahead of a loss.
+fn bounds(_id: u64, m: &Market) -> (u128, u128) {
     let void = returned(m, None);
     let all: Vec<u128> = (0..m.outcomes.len()).map(|w| returned(m, Some(w as u8))).collect();
     let lo = all.iter().copied().min().unwrap_or(0).min(void);
@@ -186,13 +194,19 @@ impl Contract {
         state().get(&0).map(|s| s.total_shares).unwrap_or(0)
     }
 
-    /// Back the market: put NEAR (at least 1) into the pool for pool shares.
+    /// Provide liquidity: put NEAR (at least 1) into the pool for KLP shares, refusing if fewer than
+    /// `min_shares` would come (the price can move between the quote and the transaction).
     #[payable]
-    pub fn deposit(&mut self) -> BackerView {
+    pub fn deposit(&mut self, min_shares: Option<U128>) -> BackerView {
         let who = env::predecessor_account_id();
         let amount = env::attached_deposit().as_yoctonear();
-        require!(amount >= MIN_DEPOSIT, "Back the market with at least 1 NEAR");
-        self.internal_deposit(who.clone(), amount);
+        require!(amount >= MIN_DEPOSIT, "The minimum deposit is 1 NEAR");
+        assert_no_recent_trade(&who);
+        let got = self.internal_deposit(who.clone(), amount);
+        require!(got >= min_shares.map(|x| x.0).unwrap_or(0), "The price moved; this deposit gets fewer shares than you asked for");
+        let mut t = lp_times();
+        t.insert(who.clone(), env::block_timestamp());
+        t.flush();
         self.backer(who).unwrap()
     }
 
@@ -220,10 +234,16 @@ impl Contract {
         shares
     }
 
-    /// Take NEAR out of the pool by burning `shares`, at the pool's worst-case value, from its free part.
-    pub fn withdraw(&mut self, shares: U128) -> Promise {
+    /// Take NEAR out of the pool by burning `shares`, at the pool's worst-case value, from its free
+    /// part, refusing if it would pay less than `min_near`. Not within an hour of your last deposit,
+    /// nor within ten minutes of your own trade.
+    pub fn withdraw(&mut self, shares: U128, min_near: Option<U128>) -> Promise {
         let who = env::predecessor_account_id();
+        assert_no_recent_trade(&who);
+        let since = lp_times().get(&who).copied().unwrap_or(0);
+        require!(env::block_timestamp() >= since + DEPOSIT_LOCK_NS, "Withdrawals open an hour after your last deposit");
         let amount = self.internal_withdraw(&who, shares.0);
+        require!(amount >= min_near.map(|x| x.0).unwrap_or(0), "The price moved; this withdrawal pays less than you asked for");
         Promise::new(who).transfer(NearToken::from_yoctonear(amount))
     }
 

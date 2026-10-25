@@ -1,12 +1,13 @@
 import "server-only";
 import { optedOut } from "./compete";
+import { ODDS_UPGRADE7_FROM } from "./odds-upgrade";
 import { randomBytes } from "node:crypto";
 import { InMemoryKeyStore, Near } from "near-kit";
 import { ARENA, BRAIN, NETWORK, PETS, brainForPets, forget, getPetView, getPetsOf, getPetsPage, getTotalPets, near, type PetView } from "./near";
 import { duelsForPet, getDuel, petAnswer, runDuel } from "./arena";
 import { snapLevel, snapLevels, snapshot, snapKey } from "./odds-snap";
 import { deleteDoc, getDoc, insertDoc, putDoc } from "./db";
-import { DUEL_B, RIDDLE_B, book, clarify, finalize, live, markets, openDuelMarket, openRiddleMarket, riddleSeal2, openSeasonMarket, openTournamentMarket, payPet, resolveDuel, resolveRiddleSigned, resolveTournament, commitRiddle as commitOnChain, sealRiddle, voidStale, ODDS, type Market } from "./odds";
+import { DUEL_B, RIDDLE_B, book, clarify, finalize, live, markets, openDuelMarket, openRiddleMarket, riddleSeal2, riddleSeal3, openSeasonMarket, openTournamentMarket, payPet, resolveDuel, resolveRiddleSigned, resolveTournament, commitRiddle as commitOnChain, sealRiddle, voidStale, ODDS, type Market } from "./odds";
 import { signedRiddleVerdict, type RiddleProof } from "./referee";
 import { tournamentOf, weekMarket, weekOf } from "./tournament";
 import { pickRiddle, type Riddle } from "./riddles";
@@ -36,7 +37,7 @@ const RIDDLE_CLOSE_HOUR = 12;
     anyone trades (commit_riddle, and a note for people); v1 records (older markets) were drawn at the
     close and can no longer settle. `proof` is the referee's signed verdict the market settled on,
     kept so anyone can check it again (app/api/odds/[id] shows it once the market is settled). */
-type RiddleRecord = { riddle: Riddle; hash: string; salt?: string; v?: 2; answer?: string; cracked?: boolean; reason?: string; proof?: RiddleProof; at: number };
+type RiddleRecord = { riddle: Riddle; hash: string; salt?: string; v?: 2 | 3; answer?: string; cracked?: boolean; reason?: string; proof?: RiddleProof; at: number };
 
 const BELLS = [12, 18];
 const OPEN_BEFORE = 6 * 3_600_000;
@@ -58,11 +59,17 @@ async function ownersOf(ids: string[]): Promise<string[]> {
 }
 
 /** Whether the house pool can set aside a new market's worst case (b·ln n). */
+/** The first market id opened under odds upgrade 7 (set after the deploy; older riddle markets keep their old commit path). */
+const UPGRADE7_FROM = ODDS_UPGRADE7_FROM;
+
 async function canFund(outcomes: number, b: string): Promise<boolean> {
   const bk = await book().catch(() => null);
   if (!bk) return true; // let the contract decide
   const need = (Number(BigInt(b) / 10n ** 18n) / 1e6) * Math.log(outcomes);
-  return Number(BigInt(bk.pool) / 10n ** 18n) / 1e6 >= need;
+  const pool = Number(BigInt(bk.pool) / 10n ** 18n) / 1e6, reserved = Number(BigInt(bk.reserved) / 10n ** 18n) / 1e6;
+  // the contract's exposure caps (upgrade 7): one market at most 40% of the pool, all at most 90%
+  const value = pool + reserved;
+  return pool >= need && need <= 0.4 * value && reserved + need <= 0.9 * value;
 }
 
 function signer(account: string, key: string | undefined) {
@@ -132,6 +139,8 @@ async function bells(now: number, all: Market[]): Promise<string[]> {
   let ran = false;
   for (const m of all) {
     if (m.status !== "open" || m.kind.kind !== "duel" || now < ms(m.close_at)) continue;
+    // from upgrade 7 a duel's result is proposed and waits out the dispute window (finalizeDue ends it)
+    if (m.proposal) continue;
     const duel = await getDuel(m.kind.duel_id).catch(() => undefined);
     try {
       if (duel?.status === "accepted") {
@@ -227,7 +236,14 @@ async function riddleOpen(now: number, all: Market[]): Promise<string> {
   const day = dayKey(now);
   // a riddle market whose commitment note never made it on chain gets it posted again before the close
   // (and one that never got a riddle at all, say its id wasn't read back at open, is committed now)
-  for (const m of all.filter((x) => x.kind.kind === "riddle" && x.status === "open" && x.open && !x.notes)) {
+  // (from upgrade 7 a market opened with its commitment; one whose record wasn't saved gets it from the pending draft)
+  for (const m of all.filter((x) => x.kind.kind === "riddle" && x.status === "open" && x.open)) {
+    if (m.kind.kind !== "riddle") continue;
+    if (await getDoc<RiddleRecord>(`odds-riddle-${m.id}`).catch(() => null)) continue;
+    const pending = await getDoc<RiddleRecord>(`odds-riddle-pending-${m.kind.day}-${m.kind.pet}`).catch(() => null);
+    if (pending) await insertDoc(`odds-riddle-${m.id}`, "misc", pending).catch(() => false);
+  }
+  for (const m of all.filter((x) => x.kind.kind === "riddle" && x.status === "open" && x.open && !x.notes && Number(x.id) < UPGRADE7_FROM)) {
     const rec = await getDoc<RiddleRecord>(`odds-riddle-${m.id}`).catch(() => null);
     if (!rec) await commitRiddle(m.id, now).catch((e) => console.error("riddle commit", m.id, e instanceof Error ? e.message : e));
     else if (rec.v === 2) await clarify(m.id, `Riddle committed: sha256 ${rec.hash}. The riddle, its answer and the salt are shown after the close, so anyone can check this hash.`).catch(() => undefined);
@@ -245,9 +261,16 @@ async function riddleOpen(now: number, all: Market[]): Promise<string> {
     try {
       await snapshot(snapKey.riddle(day, p.id), [p]);
       forget("odds:markets:false");
-      const id = (await openRiddleMarket(day, p.id, close, [...new Set([owner, ...HOUSE_BARRED])]))
+      // the riddle is drawn, salted and fixed first (one per pet per day, even if two runs race), and
+      // its commitment goes into the very call that opens the market, so no trade can come before it
+      const pendingKey = `odds-riddle-pending-${day}-${p.id}`;
+      const draft: RiddleRecord = { riddle: await pickRiddle(2), salt: randomBytes(16).toString("hex"), v: 3, hash: "", at: now };
+      draft.hash = riddleSeal3(draft.riddle, draft.salt!);
+      await insertDoc(pendingKey, "misc", draft).catch(() => false);
+      const rec = (await getDoc<RiddleRecord>(pendingKey)) ?? draft;
+      const id = (await openRiddleMarket(day, p.id, close, [...new Set([owner, ...HOUSE_BARRED])], rec.hash))
         ?? (await markets(false).catch(() => [] as Market[])).find((m) => m.kind.kind === "riddle" && m.kind.day === day && m.kind.pet === p.id)?.id ?? null;
-      if (id) await commitRiddle(id, now).catch((e) => console.error("riddle commit", id, e instanceof Error ? e.message : e));
+      if (id) await insertDoc(`odds-riddle-${id}`, "misc", rec).catch(() => false);
       opened.push(p.name);
     } catch (e) {
       return `riddle markets: ${opened.length ? `opened ${opened.join(", ")}; ` : ""}${e instanceof Error ? e.message.slice(0, 80) : "failed"}`;
@@ -284,7 +307,7 @@ async function riddleClose(now: number, all: Market[]): Promise<string | null> {
     try {
       let rec = await getDoc<RiddleRecord>(key).catch(() => null);
       // only a riddle committed (salted) when the market opened can be proven; anything else voids
-      if (!rec?.salt || rec.v !== 2) { notes.push(`riddle market ${m.id}: never committed, it voids a day after the close`); continue; }
+      if (!rec?.salt || (rec.v !== 2 && rec.v !== 3)) { notes.push(`riddle market ${m.id}: never committed, it voids a day after the close`); continue; }
       if (!m.sealed) await sealRiddle(m.id, rec.hash);
       if (rec.cracked === undefined || !rec.proof) {
         const pet = await getPetView(m.kind.pet);

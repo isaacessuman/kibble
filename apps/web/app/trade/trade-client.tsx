@@ -7,6 +7,7 @@ import { useWallet, describeTxError } from "@/lib/wallet";
 import { cost as lmsrCost, prices, proceedsFor, sharesFor, toYocto, yocto } from "@/lib/odds-math";
 import { TvChart, type ChartEvent, type ChartTrade } from "./tv-chart";
 import { AlertCard, FillsTable, NotLive, NotesCard, ODDS, useFills, ToastHost, ImpactNote, SlippagePicker, impactLevel, impactPct, runTx, useQuoteFlash, useSlippage, Positions, ProposalCard, buyFee, sellFee, Rules, SEASON_NAMES, Ticket, Timeline, useDecimal, left, ms, nearFmt, title, useHistory, useMarket, useOdds, usePositions, type Market, type PetMeta, type Trade , brainOf } from "../odds/shared";
+import { positionStorage } from "@/lib/odds-upgrade";
 import "../odds/odds.css";
 
 /* Trade (Binance daylight, Trade B), after the split Isaac chose on 24 Oct: season shares only.
@@ -100,7 +101,7 @@ function OrderForm({ m, o, pet, holding, fresh, onDone, exact = false, demo = fa
   const slip = useSlippage();
   const q = m.shares.map(yocto), b = yocto(m.b), p0 = m.prices[o] / 1e6;
   // buy: the Uniswap quote rows from the market maker's own maths
-  const storage = fresh ? 0.002 : 0;
+  const storage = fresh ? positionStorage(m.id) : 0;
   // spend mode: shares for the NEAR; shares mode: NEAR for the shares (fee = 0.04 (1 - p) on the cost)
   const wantSh = qtyBox.value;
   const exactCost = byShares && wantSh > 0 ? (() => { const a = q.slice(); a[o] += wantSh; return lmsrCost(a, b) - lmsrCost(q, b); })() : 0;
@@ -161,7 +162,7 @@ function OrderForm({ m, o, pet, holding, fresh, onDone, exact = false, demo = fa
             </>}
             {row("Avg price · after", `${buyAvg.toFixed(3)} · ${buyAfter.toFixed(3)}`)}
             {row("Price impact", `${buyImpact.toFixed(2)}%`, impactLevel(buyImpact) ? "is-warn" : "")}
-            {row("Fee", `${nearFmt(buyFeeAmt + (fresh ? 0.002 : 0), 3)} NEAR${fresh ? " incl. storage" : ""}`)}
+            {row("Fee", `${nearFmt(buyFeeAmt + storage, 3)} NEAR${fresh ? " incl. storage" : ""}`)}
             {row("Pays if it tops the season", `${nearFmt(getSh)} NEAR`, "is-up")}
           </div>
           {impactLevel(buyImpact) > 0 && <ImpactNote pct={buyImpact} side="buy" />}

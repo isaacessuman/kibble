@@ -19,7 +19,8 @@ export const buyFee = (avail: number, p: number) => { const r = FEE_RATE * (1 - 
 export const sellFee = (gross: number, shares: number) => (shares > 0 ? FEE_RATE * gross * Math.max(0, 1 - gross / shares) : 0);
 /** The fee as a percentage of a small trade at price p, for labels. */
 export const feePct = (p: number) => FEE_RATE * (1 - p) * 100;
-export const POSITION_STORAGE = 0.002;
+export { positionStorage } from "@/lib/odds-upgrade";
+import { positionStorage } from "@/lib/odds-upgrade";
 
 export type Kind = { kind: "duel"; duel_id: number } | { kind: "tournament"; week: string } | { kind: "riddle"; day: string; pet: string } | { kind: "season"; season: string };
 /** The riddle a duel or riddle market used, published once the answer is in. */
@@ -171,7 +172,7 @@ export function useHistory(m: Market | undefined, trades: Trade[]) {
 export function preview(m: Market, i: number, side: "buy" | "sell", amount: number, holdingShares: number, fresh: boolean) {
   const q = m.shares.map(yocto), b = yocto(m.b);
   if (side === "buy") {
-    const avail = Math.max(0, amount - (fresh ? POSITION_STORAGE : 0));
+    const avail = Math.max(0, amount - (fresh ? positionStorage(m.id) : 0));
     const fee = buyFee(avail, m.prices[i] / 1e6);
     const spend = avail - fee;
     const sh = sharesFor(q, b, i, spend);
@@ -409,7 +410,7 @@ export function Ticket({ m, i, pet, pets = {}, holding, fresh, onDone, accent = 
         <label className="ko-amount"><span>{side === "buy" ? "Amount" : "Shares"}</span><input inputMode="decimal" value={amt.text} onChange={(e) => amt.onChange(e.target.value)} aria-label={side === "buy" ? "NEAR to spend" : "Shares to sell"} /><em>{side === "buy" ? "NEAR" : "shares"}</em></label>
         <div className="ko-chips">{(side === "buy" ? [0.1, 1, 5, 25] : [0.25, 0.5, 1]).map((v) => <button key={v} type="button" onClick={() => setAmount(side === "buy" ? +(amount + v).toFixed(2) : v === 1 ? holding : +(holding * v).toFixed(6))}>{side === "buy" ? `+${v}` : `${v * 100}%`}</button>)}</div>
         <div className="ko-sum">{side === "buy" ? <>
-          <div><span>You receive (est.)</span><b>{nearFmt(pv.shares)} shares</b></div><div title="If the price moves further than your max slippage before the trade lands, it doesn’t go through and your NEAR stays with you."><span>Receive at least</span><b>{nearFmt(least)} shares</b></div><div><span>Average price</span><b>{pv.avg.toFixed(3)}</b></div><div><span>Price after your buy</span><b>{pv.priceAfter.toFixed(3)}</b></div><div><span>Price impact</span><b className={impactLevel(impact) ? "is-warn" : ""}>{impact.toFixed(2)}%</b></div><div><span>Fee ({feePct(m.prices[i] / 1e6).toFixed(1)}%, half to the pet){fresh ? " + first-position storage" : ""}</span><b>{nearFmt(pv.fee + (fresh ? POSITION_STORAGE : 0), 3)}</b></div><div className="is-pay"><span>Pays if {riddle ? (i === 0 ? "it cracks it" : "it misses") : `${name} ${m.kind.kind === "season" ? "tops the season" : "wins"}`}</span><b>{nearFmt(pv.pays)} NEAR</b></div>
+          <div><span>You receive (est.)</span><b>{nearFmt(pv.shares)} shares</b></div><div title="If the price moves further than your max slippage before the trade lands, it doesn’t go through and your NEAR stays with you."><span>Receive at least</span><b>{nearFmt(least)} shares</b></div><div><span>Average price</span><b>{pv.avg.toFixed(3)}</b></div><div><span>Price after your buy</span><b>{pv.priceAfter.toFixed(3)}</b></div><div><span>Price impact</span><b className={impactLevel(impact) ? "is-warn" : ""}>{impact.toFixed(2)}%</b></div><div><span>Fee ({feePct(m.prices[i] / 1e6).toFixed(1)}%, half to the pet){fresh ? " + first-position storage" : ""}</span><b>{nearFmt(pv.fee + (fresh ? positionStorage(m.id) : 0), 3)}</b></div><div className="is-pay"><span>Pays if {riddle ? (i === 0 ? "it cracks it" : "it misses") : `${name} ${m.kind.kind === "season" ? "tops the season" : "wins"}`}</span><b>{nearFmt(pv.pays)} NEAR</b></div>
         </> : <>
           <div><span>You hold</span><b>{nearFmt(holding)} shares</b></div><div><span>Average price</span><b>{pv.avg.toFixed(3)}</b></div><div><span>Price impact</span><b className={impactLevel(impact) ? "is-warn" : ""}>{impact.toFixed(2)}%</b></div><div><span>Fee (half to the pet)</span><b>{nearFmt(pv.fee, 3)}</b></div><div title="If the price moves further than your max slippage before the trade lands, it doesn’t go through and you keep your shares."><span>Receive at least</span><b>{nearFmt(least)} NEAR</b></div><div className="is-pay"><span>You get (est.)</span><b>{nearFmt(pv.near)} NEAR</b></div>
         </>}</div>
@@ -562,8 +563,8 @@ export function Rules({ m, pets }: { m: Market; pets: Record<string, PetMeta> })
       <p>{resolves}</p>
       <dl className="ko-dl">
         <dt>Resolution source</dt><dd>{source}</dd>
-        <dt>Void</dt><dd>On {voids}. Everyone gets back what they put in, fees included, less the 0.002 NEAR storage of a first position; if some traders already sold at a profit, refunds are shared pro rata from what is left.</dd>
-        <dt>Settling</dt><dd>{k.kind === "duel" ? "The odds contract reads the arena’s record; no one types the result in." : <>The brain posts a proposed resolution. After a 2-hour dispute period with no dispute it is final. Anyone can dispute it in those 2 hours with a 0.1 NEAR bond (returned if the result changes); a disputed market is settled by the admin, {acct(ADMIN)}.</>}</dd>
+        <dt>Void</dt><dd>On {voids}. Everyone gets back what they put in, fees included, less the one-off storage charge of a first position (0.002 NEAR, 0.006 on markets from 25 Oct); if some traders already sold at a profit, refunds are shared pro rata from what is left.</dd>
+        <dt>Settling</dt><dd>{k.kind === "duel" ? "The odds contract reads the arena’s record; no one types the result in. The result is proposed and can be disputed for 2 hours, like every market." : <>The brain posts a proposed resolution. After a 2-hour dispute period with no dispute it is final. Anyone can dispute it in those 2 hours with a bond of 0.1 NEAR or a tenth of the house stake, whichever is more (returned if the result changes); a disputed market is settled by the admin, {acct(ADMIN)}.</>}</dd>
         <dt>Can’t trade it</dt><dd>{barred}; the contract refuses them.{m.barred?.length ? ` (${m.barred.join(", ")})` : ""}</dd>
         <dt>Fees</dt><dd>0.04 × p × (1 − p) per share, half to the house and half to the pet: 2% of a trade at even odds, less on favourites, more on long shots.</dd>
         <dt>Pays</dt><dd>1 NEAR for each share of the right answer, claimable any time after: claims never expire.</dd>
@@ -608,9 +609,12 @@ export function ProposalCard({ m, pets, onDone }: { m: Market; pets: Record<stri
   if (!p) return null;
   const what = p.outcome === null ? "Void (everyone refunded)" : outName(m, p.outcome, pets);
   const windowOpen = !p.flagged_by && m.final_at && Date.now() < ms(m.final_at);
+  // the contract's bond: 0.1 NEAR, or a tenth of the market's house stake if that is more
+  const bond = Math.max(0.1, yocto(m.max_house_loss) / 10);
+  const bondTxt = bond.toFixed(bond < 1 ? 2 : 1).replace(/0$/, "");
   const flag = async () => {
     setBusy(true); setNote(null);
-    try { await wallet.call(ODDS, "flag", { market_id: m.id, reason: reason.trim().slice(0, 280) }, toYocto(0.1), "30000000000000"); setNote("Disputed. The admin will settle it; your bond comes back if the result changes."); onDone(); }
+    try { await wallet.call(ODDS, "flag", { market_id: m.id, reason: reason.trim().slice(0, 280) }, toYocto(Math.ceil(bond * 1000) / 1000), "30000000000000"); setNote("Disputed. The admin will settle it; your bond comes back if the result changes."); onDone(); }
     catch (e) { setNote(describeTxError(e, "The dispute did not go through")); } finally { setBusy(false); }
   };
   return (
@@ -619,7 +623,7 @@ export function ProposalCard({ m, pets, onDone }: { m: Market; pets: Record<stri
       <p><b>{what}</b>{p.flagged_by ? <> · disputed by {p.flagged_by}{p.flag_reason ? `: “${p.flag_reason}”` : ""}. The admin settles it.</> : m.final_at ? <> · final {when(ms(m.final_at))} unless someone disputes it (dispute period).</> : null}</p>
       {windowOpen && (wallet.account ? <div className="ko-flag">
         <input className="ko-input" aria-label="Why the proposed resolution is wrong" placeholder="Why is it wrong? (shown publicly)" value={reason} maxLength={280} onChange={(e) => setReason(e.target.value)} />
-        <button type="button" className="ko-mini" disabled={busy || reason.trim().length < 4} onClick={flag}>{busy ? "Sign in your wallet" : "Dispute · 0.1 NEAR bond"}</button>
+        <button type="button" className="ko-mini" disabled={busy || reason.trim().length < 4} onClick={flag}>{busy ? "Sign in your wallet" : `Dispute · ${bondTxt} NEAR bond`}</button>
       </div> : <button type="button" className="ko-mini" onClick={() => wallet.connect()}>Connect a wallet to dispute it</button>)}
       {note && <span className="ko-small">{note}</span>}
     </div>

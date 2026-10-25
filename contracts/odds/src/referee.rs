@@ -29,6 +29,20 @@ pub fn preimage(r: &RiddleReveal) -> String {
     format!("riddle2:{}|{}|{}|{}|{}", r.id, r.text, r.answer, r.accepted.join(","), r.salt)
 }
 
+/// The commitment's preimage from upgrade 7 on: every field length-prefixed, so no two different
+/// reveals can hash the same ("candle,candles" is not ["candle","candles"]).
+/// "riddle3:" + for id, text, answer: "<bytes>:<field>"; then "<count>:" and each accepted
+/// variant as "<bytes>:<variant>"; then "<bytes>:<salt>".
+pub fn preimage_v3(r: &RiddleReveal) -> String {
+    let f = |x: &str| format!("{}:{}", x.len(), x);
+    let mut s = format!("riddle3:{}{}{}{}:", f(&r.id), f(&r.text), f(&r.answer), r.accepted.len());
+    for a in &r.accepted {
+        s.push_str(&f(a));
+    }
+    s.push_str(&f(&r.salt));
+    s
+}
+
 #[near(serializers = [json, borsh])]
 #[derive(Clone, Debug)]
 pub struct Referee {
@@ -114,6 +128,19 @@ pub fn check(referee: &Referee, market: &str, riddle: &RiddleReveal, request_tex
     if req["model"].as_str() != Some(referee.model.as_str()) {
         return Err("The request did not ask the registered referee model".into());
     }
+    // the request is exactly the canonical one: these keys and values, nothing else (no logit bias,
+    // no sampling of several answers, no hidden extras), and deterministic decoding
+    let obj = req.as_object().ok_or("The request is not an object")?;
+    let allowed = ["model", "messages", "max_tokens", "temperature", "chat_template_kwargs", "response_format"];
+    if obj.keys().any(|k| !allowed.contains(&k.as_str())) {
+        return Err("The request carries settings beyond the canonical referee call".into());
+    }
+    if req["temperature"].as_f64() != Some(0.0) || req["max_tokens"].as_u64().is_none_or(|t| t > 400) {
+        return Err("The referee must be asked at temperature 0 with a short reply".into());
+    }
+    if req["response_format"] != serde_json::json!({"type":"json_object"}) || req["chat_template_kwargs"] != serde_json::json!({"enable_thinking":false}) {
+        return Err("The referee call's format settings are not the canonical ones".into());
+    }
     let msgs = req["messages"].as_array().ok_or("The request has no messages")?;
     if msgs.len() != 2 || msgs[0]["role"] != "system" || msgs[1]["role"] != "user" {
         return Err("The request must be the referee prompt and one question".into());
@@ -135,6 +162,14 @@ pub fn check(referee: &Referee, market: &str, riddle: &RiddleReveal, request_tex
     }
     if !q["reply"].is_string() {
         return Err("The question has no reply to judge".into());
+    }
+    // the question is exactly market, riddle, answer, accepted and reply: nothing else for the referee to read
+    let qo = q.as_object().ok_or("The question is not an object")?;
+    if qo.len() != 5 || !["market", "riddle", "answer", "accepted", "reply"].iter().all(|k| qo.contains_key(*k)) {
+        return Err("The question must hold only the market, the riddle, its answers and the reply".into());
+    }
+    if q["reply"].as_str().is_some_and(|r| r.len() > 2_000) {
+        return Err("The reply is too long".into());
     }
 
     let res: Value = serde_json::from_str(response_text).map_err(|_| "The reply is not JSON")?;

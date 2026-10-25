@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { market, notes, riddlePreimage, riddleSeal, riddleSeal2, trades } from "@/lib/odds";
+import { market, notes, riddlePreimage, riddlePreimage3, riddleSeal, riddleSeal2, riddleSeal3, trades } from "@/lib/odds";
 import { getDoc } from "@/lib/db";
 import { readDuelTranscript } from "@/lib/arena";
 import type { RiddleProof } from "@/lib/referee";
@@ -22,8 +22,9 @@ export async function GET(_: Request, { params }: { params: Promise<{ id: string
       const r = await getDoc<{ riddle: { id: string; text: string; answer: string; accepted: string[] }; hash: string; salt?: string; answer?: string; cracked?: boolean; reason?: string; proof?: RiddleProof }>(`odds-riddle-${id}`).catch(() => null);
       if (r && r.cracked !== undefined && r.answer) {
         // the hash is worked out again here from what is shown, never just read back from the store
-        const hash = r.salt ? riddleSeal2(r.riddle, r.salt) : riddleSeal(r.riddle);
-        reveal = { id: r.riddle.id, text: r.riddle.text, answer: r.riddle.answer, replies: [{ label: "The pet", text: r.answer, right: r.cracked }], verdict: r.cracked ? "Cracked it" : "Missed", hash, preimage: r.salt ? riddlePreimage(r.riddle, r.salt) : undefined, recomputed: hash === (m.sealed_hash ?? r.hash),
+        const v3 = (r as { v?: number }).v === 3;
+        const hash = r.salt ? (v3 ? riddleSeal3(r.riddle, r.salt) : riddleSeal2(r.riddle, r.salt)) : riddleSeal(r.riddle);
+        reveal = { id: r.riddle.id, text: r.riddle.text, answer: r.riddle.answer, replies: [{ label: "The pet", text: r.answer, right: r.cracked }], verdict: r.cracked ? "Cracked it" : "Missed", hash, preimage: r.salt ? (v3 ? riddlePreimage3(r.riddle, r.salt) : riddlePreimage(r.riddle, r.salt)) : undefined, recomputed: hash === (m.sealed_hash ?? r.hash),
           // the referee's signed verdict, so the Resolution panel can check it in the browser:
           // sha256 both texts, recover the EIP-191 signer of signed_text, compare with the key on chain
           proof: r.proof ? { ...r.proof, salt: r.salt } : undefined };

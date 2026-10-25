@@ -84,8 +84,9 @@ export const openTournamentMarket = (week: string, pets: string[], closeAtMs: nu
   call("create_tournament_market", { week: week.replace(/^\d{4}-/, ""), pets, close_at: String(BigInt(closeAtMs) * 1_000_000n), b: TOURNAMENT_B, barred });
 export const resolveTournament = (marketId: string, champion: string) => call("resolve_tournament", { market_id: marketId, champion });
 /** Opens the market and returns its id. */
-export async function openRiddleMarket(day: string, pet: string, closeAtMs: number, barred: string[]): Promise<string | null> {
-  const out = (await call("create_riddle_market", { day, pet, close_at: String(BigInt(closeAtMs) * 1_000_000n), b: RIDDLE_B, barred })) as { status?: { SuccessValue?: string } } | undefined;
+export async function openRiddleMarket(day: string, pet: string, closeAtMs: number, barred: string[], riddleHash: string): Promise<string | null> {
+  // from upgrade 7 the riddle's commitment is fixed in the same call that opens the market
+  const out = (await call("create_riddle_market", { day, pet, close_at: String(BigInt(closeAtMs) * 1_000_000n), b: RIDDLE_B, barred, riddle_hash: riddleHash })) as { status?: { SuccessValue?: string } } | undefined;
   const v = out?.status?.SuccessValue;
   try { return v ? String(JSON.parse(Buffer.from(v, "base64").toString("utf8"))) : null; } catch { return null; }
 }
@@ -132,6 +133,12 @@ export const riddleSeal = (riddle: { id: string; text: string }) => createHash("
     every accepted variant, with a secret salt so nobody can find the riddle by hashing the bank. */
 export const riddlePreimage = (r: { id: string; text: string; answer: string; accepted: string[] }, salt: string) => `riddle2:${r.id}|${r.text}|${r.answer}|${r.accepted.join(",")}|${salt}`;
 export const riddleSeal2 = (r: { id: string; text: string; answer: string; accepted: string[] }, salt: string) => createHash("sha256").update(riddlePreimage(r, salt)).digest("hex");
+/** Upgrade 7's commitment: every field length-prefixed (bytes), so no two reveals hash the same.
+    Must match `preimage_v3` in contracts/odds/src/referee.rs. */
+const lp = (x: string) => `${Buffer.byteLength(x, "utf8")}:${x}`;
+export const riddlePreimage3 = (r: { id: string; text: string; answer: string; accepted: string[] }, salt: string) =>
+  `riddle3:${lp(r.id)}${lp(r.text)}${lp(r.answer)}${r.accepted.length}:${r.accepted.map(lp).join("")}${lp(salt)}`;
+export const riddleSeal3 = (r: { id: string; text: string; answer: string; accepted: string[] }, salt: string) => createHash("sha256").update(riddlePreimage3(r, salt)).digest("hex");
 export const sealRiddle = (marketId: string, hash: string) => call("seal", { market_id: marketId, riddle_hash: hash });
 
 /** The open duel market for a duel, if any (whispers are off and the sealed riddle is used). */

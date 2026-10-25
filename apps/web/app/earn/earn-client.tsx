@@ -79,11 +79,14 @@ export function EarnClient() {
       setBusy(true);
       if (tab === "deposit") {
         if (!(amountNum >= MIN)) throw new Error("The minimum deposit is 1 NEAR");
-        await wallet.call(ODDS, "deposit", {}, amountYocto, "30000000000000");
+        // 1% slippage limit: the pool's price can move between the quote and the transaction
+        const minShares = newShares > 0n ? ((newShares * 99n) / 100n).toString() : undefined;
+        await wallet.call(ODDS, "deposit", minShares ? { min_shares: minShares } : {}, amountYocto, "30000000000000");
         setDone(`You added ${amountNum} NEAR of liquidity to KLP.`);
       } else {
         if (!sharesYocto) throw new Error("How many KLP shares?");
-        await wallet.call(ODDS, "withdraw", { shares: sharesYocto }, "0", "50000000000000");
+        const minNear = payout > 0n ? ((payout * 99n) / 100n).toString() : undefined;
+        await wallet.call(ODDS, "withdraw", minNear ? { shares: sharesYocto, min_near: minNear } : { shares: sharesYocto }, "0", "50000000000000");
         setDone(`You withdrew ${fmt(payout, 4)} NEAR from KLP.`);
         setSharesIn("");
       }
@@ -155,6 +158,7 @@ export function EarnClient() {
               <div><dt>You receive</dt><dd>{newShares > 0n ? `${fmt(newShares, 4)} KLP` : "–"}</dd></div>
               <div><dt>Pool share after</dt><dd>{newShares > 0n ? pct(shareAfter) : "–"}</dd></div>
               <div><dt>Share of house fees</dt><dd>{newShares > 0n ? pct(shareAfter) : "–"}</dd></div>
+              <div><dt>Worth if withdrawn right away</dt><dd>{newShares > 0n && pool && BigInt(pool.total_shares) > 0n ? `${fmt((newShares * BigInt(pool.value_low)) / (BigInt(pool.total_shares) + newShares), 4)} NEAR` : "–"}</dd></div>
               <div><dt>Withdraw</dt><dd>any time, from available liquidity</dd></div>
             </dl>
             <button className="bk-go" disabled={busy || !(amountNum >= MIN)} onClick={submit}>{busy ? "Waiting for your wallet…" : !account ? "Connect wallet to deposit" : `Deposit ${amountNum >= MIN ? amountNum : 1} NEAR`}</button>
@@ -176,7 +180,7 @@ export function EarnClient() {
         )}
         {done && <p className="bk-note bk-ok" role="status">{done}</p>}
         {error && <p className="bk-note bk-bad" role="alert">{error}</p>}
-        <p className="bk-risk">You can lose part of what you put in if markets go against the house. Pets never move your money. <Link href="/odds/rules">How the markets work</Link></p>
+        <p className="bk-risk">While markets are open, deposits are priced at the pool&apos;s best case and withdrawals at its worst, so withdrawing straight away returns a little less than you put in. Withdrawals open an hour after a deposit, and ten minutes after your own trade. You can lose part of what you put in if markets go against the house. Pets never move your money. <Link href="/odds/rules">How the markets work</Link></p>
       </aside>
     </div>
   );
