@@ -5,8 +5,9 @@ Goal: answer the two questions a judge will ask, in plain sight.
 - **Impact**: who keeps playing after week two, and why does it matter for NEAR?
 - **Sustainability**: can anyone trust the results, and who carries the money risk?
 
-Everything below is **new work inside the official window (1–14 Nov)**. That also fixes our
-biggest risk: every commit so far is dated before 1 Nov. Before 1 Nov we only decide and design.
+**Update 25 Oct:** Isaac confirmed in the official channels that only submissions open on 1 Nov;
+building is allowed now, so we build as soon as each design is picked. Dates below are targets.
+The README still says plainly what was built when.
 
 ---
 
@@ -237,7 +238,16 @@ shrink. Provable results, the Mini App and the stats page are the must-haves.
 
 ---
 
-## Decisions for you (Phase 0)
+## Decisions (Isaac, 25 Oct: all recommendations accepted)
+
+- Season holds: hold pets only for riddle and Sunday markets. The pets contract gets an admin
+  "release hold" so the season-long holds placed on 24 Oct can be lifted (next pets deploy).
+- Back the market: backers get the house's half of fees; 1 NEAR minimum; no wait beyond money
+  locked in open markets.
+- Provable results: riddle markets first, Sunday markets after.
+- Telegram first screen: your pet. Care circles: up to 6, invite by link. Rivalries: similar level.
+
+## Decisions as first listed
 
 Product, no design needed:
 
