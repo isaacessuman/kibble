@@ -46,6 +46,13 @@ const MEAL: u128 = 10_000_000_000_000_000_000_000;
 /// Meals and duels that earn XP, per pet per UTC day. XP decides a pet's model and its place in the
 /// Odds fields, so it must not be bought or farmed faster than a pet can live it.
 const MEAL_XP_PER_DAY: u8 = 3;
+/// The most XP the brain's key can grant one pet in a day (streak bonuses and race wins are far below
+/// it), so a stolen key can't push a pet to a level whose spending cap empties its bowl.
+const BRAIN_XP_PER_DAY: u32 = 100;
+/// Jobs that earn XP per pet per day, like meals and duels.
+const JOB_XP_PER_DAY: u8 = 3;
+/// Food a sponsor put into a free guest pet stays with the pet this long: it can be eaten, never cashed out.
+const SPONSORED_LOCK_NS: u64 = 30 * NANOS_PER_DAY;
 const DUEL_XP_PER_DAY: u8 = 3;
 /// The longest an Odds market may hold a pet (a season runs four weeks, plus settling).
 const MAX_HOLD: u64 = 45 * NANOS_PER_DAY;
@@ -107,6 +114,12 @@ enum StorageKey {
     /// built per call it lost its length between calls, so listing came back empty).
     LookShelf,
     LookIndex,
+    /// food a sponsor paid into a guest pet: (amount, until when it can't be cashed out)
+    Sponsored,
+    /// XP the brain granted a pet today: (day, xp)
+    BrainXp,
+    /// jobs that earned a pet XP today: (day, count)
+    JobXpDay,
 }
 
 /// State layout before `feeders` existed (v2).
@@ -569,8 +582,14 @@ impl Contract {
         let owner = owner_id.unwrap_or_else(env::predecessor_account_id);
         require!(owner != env::current_account_id() && owner != self.config.arena, "That account cannot own a pet");
         self.treasury += fee;
+        let sponsored = env::predecessor_account_id() != owner && is_guest(&owner);
         let pet = Pet::roll(name, &env::random_seed(), deposit - fee, env::block_timestamp());
         let view = self.internal_mint(owner, pet);
+        if sponsored {
+            let mut s: LookupMap<TokenId, (u128, u64)> = LookupMap::new(StorageKey::Sponsored);
+            s.insert(view.id.clone(), (deposit - fee, env::block_timestamp() + SPONSORED_LOCK_NS));
+            s.flush();
+        }
         log!("EVENT_JSON:{}", serde_json::json!({"standard":"kibble","version":"1.0.0","event":"mint","data":view}).to_string());
         view
     }
@@ -749,6 +768,7 @@ impl Contract {
         let food = env::attached_deposit().as_yoctonear();
         require!(food >= self.config.min_food.0, "Bring at least the minimum food");
         let now = env::block_timestamp();
+        Self::assert_not_held(&pet_id);
         let pet = self.pets.get(&pet_id).expect("No such pet");
         require!(pet.is_abandoned(now), "This pet is not in the shelter");
         require!(pet.locked == 0, "Pet is in a duel or job");
@@ -820,7 +840,10 @@ impl Contract {
     pub fn retire(&mut self, pet_id: TokenId) -> Promise {
         let owner = self.owner_of(&pet_id);
         require!(env::predecessor_account_id() == owner, "Only the owner can retire a pet");
-        require!(is_guest(&owner) || env::attached_deposit() == ONE_YOCTO, "Attach exactly 1 yoctoNEAR");
+        // a guest account can't send NEAR anywhere (its keys only call this contract): its pet's money
+        // would be stranded, so a guest links a wallet first
+        require!(!is_guest(&owner), "Link a wallet to this pet before retiring it");
+        require!(env::attached_deposit() == ONE_YOCTO, "Attach exactly 1 yoctoNEAR");
         Self::assert_not_held(&pet_id);
         // a save still on its way to the pool would land in a jar for a pet that no longer exists
         self.assert_savings_idle();
@@ -831,7 +854,15 @@ impl Contract {
         self.savings.remove(&pet_id);
         let aside = self.pantry.remove(&pet_id).unwrap_or(0);
         self.pantry_total = self.pantry_total.saturating_sub(aside);
-        let refund = pet.balance + aside;
+        // a sponsor's free food can be eaten but not cashed out: within its lock it goes to the treasury
+        let mut sp: LookupMap<TokenId, (u128, u64)> = LookupMap::new(StorageKey::Sponsored);
+        let held_back = match sp.remove(&pet_id) {
+            Some((amount, until)) if env::block_timestamp() < until => amount.min(pet.balance),
+            _ => 0,
+        };
+        sp.flush();
+        self.treasury += held_back;
+        let refund = pet.balance - held_back + aside;
         // never burn the pet if the transfer that follows could fail: a failed transfer does not roll back the burn
         let storage = env::storage_byte_cost().as_yoctonear() * env::storage_usage() as u128;
         require!(env::account_balance().as_yoctonear().saturating_sub(storage) >= refund, "The contract cannot pay the refund right now; try again later");
@@ -993,6 +1024,12 @@ impl Contract {
         self.assert_brain();
         require!(xp <= 200, "At most 200 XP at a time");
         let now = env::block_timestamp();
+        let today = now / NANOS_PER_DAY;
+        let mut book: LookupMap<TokenId, (u64, u32)> = LookupMap::new(StorageKey::BrainXp);
+        let used = book.get(&pet_id).copied().filter(|d| d.0 == today).map(|d| d.1).unwrap_or(0);
+        require!(used + xp <= BRAIN_XP_PER_DAY, "The brain can grant a pet at most 100 XP a day");
+        book.insert(pet_id.clone(), (today, used + xp));
+        book.flush();
         let pet = self.pets.get_mut(&pet_id).expect("No such pet");
         pet.add_xp(xp);
         let view = self.view_of(&pet_id, now);
@@ -1025,7 +1062,8 @@ impl Contract {
             return false;
         }
         let pet = self.pets.get_mut(&pet_id).expect("No such pet");
-        if pet.mood == Mood::Asleep || amount.0 > pet.balance || amount.0 > stake_cap(pet.level) {
+        // the level's cap holds for everything locked at once, not per stake
+        if pet.mood == Mood::Asleep || amount.0 > pet.balance || pet.locked + amount.0 > stake_cap(pet.level) {
             return false;
         }
         pet.balance -= amount.0;
@@ -1090,6 +1128,7 @@ impl Contract {
         // a retired pet can't be paid: fail, so the arena puts the job back and the poster can get the bounty back
         require!(self.pets.contains_key(&pet_id), "That pet has been retired");
         let duel_xp = reason.starts_with("duel_win") && Self::xp_slot(&pet_id, true, now);
+        let job_xp = reason.starts_with("job") && Self::job_slot(&pet_id, now);
         let pet = self.pets.get_mut(&pet_id).expect("No such pet");
         pet.balance += amount;
         pet.earned += amount;
@@ -1098,7 +1137,9 @@ impl Contract {
         }
         if reason.starts_with("job") {
             pet.jobs_done += 1;
-            Self::grant_xp(&pet_id, pet, 30);
+            if job_xp {
+                Self::grant_xp(&pet_id, pet, 30);
+            }
         } else if reason.starts_with("duel_win") {
             pet.duel_wins += 1;
             if duel_xp {
@@ -1409,6 +1450,18 @@ impl Contract {
             return false;
         }
         days.insert(pet_id.clone(), (day, meals, duels));
+        true
+    }
+
+    /// Whether one more job may earn this pet XP today (three a day), counting it if so.
+    fn job_slot(pet_id: &TokenId, now: u64) -> bool {
+        let mut days: LookupMap<TokenId, (u64, u8)> = LookupMap::new(StorageKey::JobXpDay);
+        let today = now / NANOS_PER_DAY;
+        let n = days.get(pet_id).copied().filter(|d| d.0 == today).map(|d| d.1).unwrap_or(0);
+        if n >= JOB_XP_PER_DAY {
+            return false;
+        }
+        days.insert(pet_id.clone(), (today, n + 1));
         true
     }
 
@@ -1748,6 +1801,8 @@ impl Contract {
         require!(amount.0 > 0 && amount.0 <= jar.principal, "Not that much in the savings jar");
         let to_wallet = to_wallet.unwrap_or(false);
         if to_wallet {
+            let sp: LookupMap<TokenId, (u128, u64)> = LookupMap::new(StorageKey::Sponsored);
+            require!(sp.get(&pet_id).is_none_or(|(_, until)| env::block_timestamp() >= *until), "A free guest pet's savings go back to its bowl for its first 30 days");
             // a listed pet is sold with its savings: cashing them out from under a buyer is refused
             require!(!self.is_listed(&pet_id), "Unlist the pet before cashing its savings out to your wallet");
             require!(jar.cash_to.as_ref().map(|a| a == &owner).unwrap_or(true), "A cash-out to the previous owner is still on its way; try again when it has arrived");

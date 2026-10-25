@@ -3,7 +3,7 @@ import { PETS, brainForPets, forget, getPetView, near, type PetView } from "./ne
 import { LOOKS, PASS, lookBySku, wornMap, type Worn } from "./looks";
 import { SEASONS, sundays } from "./season";
 import { tournamentOf, weekOf } from "./tournament";
-import { getDoc, putDoc } from "./db";
+import { getDoc, listPrefix, putDoc } from "./db";
 
 /* The looks shop on the server (contracts/pets/src/looks.rs): the catalogue as the contract holds
    it, a pet's looks, buying and wearing from the bowl for a signed-in owner, the season pass rewards
@@ -109,11 +109,22 @@ export async function grantEarned(petId: string, sku: string, reason: string): P
   forget(`pet:${petId}`);
 }
 
-/** Pay a week's sponsorship into its champion's bowl, once. */
+/** A week's sponsorship is due to its champion. Paying it is the admin's (the pets contract no longer
+    lets the server's brain key move a sponsor's money): this notes it for the admin page's button. */
 export async function paySponsor(week: string, champion: string): Promise<boolean> {
   const sp = await sponsorOf(week).catch(() => null);
   if (!sp || sp.paid_to || sp.refunded) return false;
-  await brainForPets().call(PETS, "pay_sponsor", { week, pet_id: champion }, { gas: "30 Tgas" });
-  forget(`pet:${champion}`);
+  await putDoc(`misc-sponsor-due-${week}`, "misc", { week, champion, amount: sp.amount, at: Date.now() });
   return true;
+}
+
+/** Sponsorships waiting for the admin to pay them. */
+export async function sponsorsDue(): Promise<Array<{ week: string; champion: string; amount: string }>> {
+  const rows = await listPrefix<{ week: string; champion: string; amount: string }>("misc-sponsor-due-", 20).catch(() => []);
+  const out: Array<{ week: string; champion: string; amount: string }> = [];
+  for (const r of rows) {
+    const sp = await sponsorOf(r.data.week).catch(() => null);
+    if (sp && !sp.paid_to && !sp.refunded) out.push(r.data);
+  }
+  return out;
 }

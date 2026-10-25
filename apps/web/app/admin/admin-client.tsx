@@ -36,6 +36,8 @@ type Props = {
   activity: Activity[];
   /** each pet's Odds hold end on the pets contract (ms), or null */
   holds: Record<string, number | null>;
+  /** Sunday sponsorships waiting for the admin to pay their champion (the brain key can't) */
+  sponsorsDue: Array<{ week: string; champion: string; amount: string }>;
   sponsoredCap: number;
   readAt: number;
 };
@@ -126,6 +128,9 @@ export function AdminClient(p: Props) {
   if (bal("guests.kibble.near") < 0.5) alerts.push({ tone: "warn", text: `guests.kibble.near has ${bal("guests.kibble.near").toFixed(3)} NEAR; sponsored adoptions pause under 0.5.`, action: { label: "Send 3 NEAR", go: () => void run("t-guests", () => wallet.transfer("guests.kibble.near", nearToYocto(3)), "Sent 3 NEAR to guests.kibble.near.") } });
   // the pets contract's slack is the admin's own treasury, so only the arena's headroom is checked here
   for (const [a, h] of Object.entries(headroom)) if (a !== PETS && toNear(h.free) < 0.3) alerts.push({ tone: "warn", text: `${a} has ${fmt(h.free, 2)} NEAR of storage headroom.`, action: { label: "Send 1 NEAR", go: () => void run(`t-${a}`, () => wallet.transfer(a, nearToYocto(1)), `Sent 1 NEAR to ${a}.`) } });
+  for (const s of p.sponsorsDue ?? []) {
+    alerts.push({ tone: "warn", text: `The ${s.week} sponsorship (${(Number(BigInt(s.amount) / 10n ** 21n) / 1000).toFixed(2)} NEAR) is due to its champion, pet #${s.champion}. Only the admin can pay it.`, action: { label: "Pay it", go: () => void run(`sponsor-${s.week}`, async () => { await wallet.call(PETS, "pay_sponsor", { week: s.week, pet_id: s.champion }, "0", "30000000000000"); }, `Paid the ${s.week} sponsorship to pet #${s.champion}.`) } });
+  }
   if (holdFix.length) alerts.push({ tone: "warn", text: `${holdFix.length} pet${holdFix.length === 1 ? " is" : "s are"} held longer than ${holdFix.length === 1 ? "its" : "their"} open riddle and Sunday markets need (pets ${holdFix.map((f) => `#${f.pet}`).join(", ")}). Their owners can't retire or pass them on until then.`, action: { label: "Release holds", go: () => void fixHolds() } });
   if (bal("brain.kibble.near") < 0.5) alerts.push({ tone: "warn", text: `brain.kibble.near is down to ${bal("brain.kibble.near").toFixed(2)} NEAR of gas.` });
   if (bal("relayer.kibble.near") < 0.5) alerts.push({ tone: "warn", text: `relayer.kibble.near is down to ${bal("relayer.kibble.near").toFixed(2)} NEAR of gas.` });

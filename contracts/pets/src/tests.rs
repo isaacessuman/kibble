@@ -56,12 +56,14 @@ fn skip_days(c: &mut Contract, id: &TokenId, days: u32) {
     let mut left = days;
     while left > 0 { let d = left.min(3); c.fast_forward(id.clone(), d, false); left -= d; }
 }
-/// Pile on XP in bounded calls.
+/// Pile on XP in bounded calls: the brain grants at most 100 a day (60 per call here), so this moves a day forward per
+/// 60, and leaves the clock on a fresh day.
 fn grant(c: &mut Contract, id: &TokenId, total: u32) {
     let mut left = total;
     // each call is its own transaction, so the mocked gas meter starts fresh every time
-    let (who, ts) = (env::predecessor_account_id(), env::block_timestamp());
-    while left > 0 { let x = left.min(200); testing_env!(ctx(who.clone(), 0, ts).build()); c.add_xp(id.clone(), x); left -= x; }
+    let (who, mut ts) = (env::predecessor_account_id(), env::block_timestamp());
+    while left > 0 { let x = left.min(60); testing_env!(ctx(who.clone(), 0, ts).build()); c.add_xp(id.clone(), x); left -= x; ts += DAY; }
+    testing_env!(ctx(who, 0, ts).build());
 }
 
 fn mint_for(c: &mut Contract, who: AccountId, food: u128) -> TokenId {
@@ -1678,7 +1680,7 @@ fn only_the_brain_holds_pets() {
     let mut c = setup();
     let id = mint_for(&mut c, alice(), NEAR / 5);
     testing_env!(ctx(alice(), 0, DAY).build());
-    c.hold_for_market(id, U64(2 * DAY));
+    c.hold_for_market(id, U64(3 * DAY + 10 * 3_600_000_000_000));
 }
 
 #[test]
@@ -1997,9 +1999,9 @@ fn a_sponsorship_goes_to_the_champion() {
     let id = mint_for(&mut c, alice(), NEAR);
     let owed = c.owed().0;
     testing_env!(ctx(bob(), NEAR, DAY).build());
-    c.sponsor_sunday("2026-W44".into(), "NEAR Lagos".into(), U64(2 * DAY));
+    c.sponsor_sunday("2026-W44".into(), "NEAR Lagos".into(), U64(3 * DAY + 10 * 3_600_000_000_000));
     assert_eq!(c.owed().0, owed + NEAR, "the pot is owed, not the treasury's");
-    testing_env!(ctx(brain(), 0, 2 * DAY + 1).build());
+    testing_env!(ctx(admin(), 0, 3 * DAY + 10 * 3_600_000_000_000 + 1).build());
     let v = c.pay_sponsor("2026-W44".into(), id);
     assert!(v.balance.0 >= NEAR);
     assert_eq!(c.owed().0, owed + NEAR, "now it's the champion's");
@@ -2010,7 +2012,7 @@ fn a_sponsorship_goes_to_the_champion() {
 fn a_sponsor_waits_a_week_for_a_refund() {
     let mut c = setup();
     testing_env!(ctx(bob(), NEAR, DAY).build());
-    c.sponsor_sunday("2026-W44".into(), "NEAR Lagos".into(), U64(2 * DAY));
+    c.sponsor_sunday("2026-W44".into(), "NEAR Lagos".into(), U64(3 * DAY + 10 * 3_600_000_000_000));
     testing_env!(ctx(bob(), 0, 3 * DAY).build());
     let _ = c.refund_sponsor("2026-W44".into());
 }
@@ -2028,4 +2030,108 @@ fn the_catalogue_lists_across_calls() {
     let after: Vec<(String, looks::Look)> = c.looks();
     assert_eq!(after.len(), 5, "an update doesn't add a row; a removal takes one away");
     assert_eq!(after.iter().find(|(k, _)| k == "lawn").unwrap().1.price.0, NEAR / 50);
+}
+
+// ------------------------------------------------------------ the 25 Oct audit
+
+/// A guest account under the same root as the contract (as on mainnet: x.guests.kibble.near for pets.kibble.near).
+fn root() -> String {
+    let me = env::current_account_id();
+    me.as_str().split_once('.').map(|(_, r)| r.to_string()).unwrap_or(me.to_string())
+}
+fn guest() -> AccountId { format!("ama.guests.{}", root()).parse().unwrap() }
+fn sponsor() -> AccountId { format!("guests.{}", root()).parse().unwrap() }
+fn sponsored_pet(c: &mut Contract) -> TokenId {
+    testing_env!(ctx(sponsor(), NEAR / 10 + NEAR / 5, DAY).build());
+    c.mint("Pip".into(), Some(guest())).id
+}
+
+#[test]
+#[should_panic(expected = "at most 100 XP a day")]
+fn the_brain_grants_at_most_100_xp_a_pet_a_day() {
+    let mut c = setup();
+    let id = mint_for(&mut c, alice(), NEAR);
+    testing_env!(ctx(brain(), 0, DAY + 1).build());
+    c.add_xp(id.clone(), 80);
+    c.add_xp(id, 21);
+}
+
+#[test]
+#[should_panic(expected = "Link a wallet")]
+fn a_guest_links_a_wallet_before_retiring() {
+    let mut c = setup();
+    let id = sponsored_pet(&mut c);
+    testing_env!(ctx(guest(), 0, DAY + 1).build());
+    let _ = c.retire(id);
+}
+
+#[test]
+fn a_sponsors_free_food_is_not_cashed_out_by_link_then_retire() {
+    let mut c = setup();
+    let id = sponsored_pet(&mut c);
+    let treasury = c.treasury_balance().0;
+    testing_env!(ctx(guest(), 0, DAY + 1).build());
+    c.link_owner(id.clone(), alice());
+    testing_env!(ctx(alice(), 1, DAY + 2).build());
+    let _ = c.retire(id);
+    assert_eq!(c.treasury_balance().0, treasury + NEAR / 5, "the 0.2 NEAR of free food went back to the house");
+}
+
+#[test]
+fn after_30_days_the_food_is_the_owners() {
+    let mut c = setup();
+    let id = sponsored_pet(&mut c);
+    testing_env!(ctx(guest(), 0, DAY + 1).build());
+    c.link_owner(id.clone(), alice());
+    let treasury = c.treasury_balance().0;
+    testing_env!(ctx(alice(), 1, DAY + 31 * DAY).build());
+    let _ = c.retire(id);
+    assert_eq!(c.treasury_balance().0, treasury, "nothing held back after the lock");
+}
+
+#[test]
+#[should_panic(expected = "Only the admin")]
+fn the_brain_cannot_pay_a_sponsorship() {
+    let mut c = setup();
+    let id = mint_for(&mut c, alice(), NEAR);
+    testing_env!(ctx(bob(), NEAR, DAY).build());
+    c.sponsor_sunday("2026-W44".into(), "NEAR Lagos".into(), U64(3 * DAY + 10 * 3_600_000_000_000));
+    testing_env!(ctx(brain(), 0, 4 * DAY).build());
+    c.pay_sponsor("2026-W44".into(), id);
+}
+
+#[test]
+#[should_panic(expected = "sunday_at must be a Sunday")]
+fn a_sponsorship_is_for_a_real_sunday() {
+    let mut c = setup();
+    testing_env!(ctx(bob(), NEAR, DAY).build());
+    c.sponsor_sunday("squat".into(), "Squatter".into(), U64(2 * DAY));
+}
+
+#[test]
+fn the_stake_cap_counts_everything_locked() {
+    let mut c = setup();
+    let id = mint_for(&mut c, alice(), 5 * NEAR);
+    let cap = stake_cap(1);
+    testing_env!(ctx(arena(), 0, DAY + 1).build());
+    assert!(c.lock_stake_for(id.clone(), U128(cap), alice()));
+    assert!(!c.lock_stake_for(id, U128(cap / 10), alice()), "a second stake can't go over the cap");
+}
+
+#[test]
+fn jobs_earn_xp_three_times_a_day() {
+    let mut c = setup();
+    let id = mint_for(&mut c, alice(), NEAR);
+    for i in 0..4 {
+        testing_env!(ctx(arena(), NEAR / 100, DAY + 1 + i).build());
+        c.credit(id.clone(), "job".into());
+    }
+    let v = c.get_pet(id).unwrap();
+    assert_eq!(v.jobs_done, 4);
+    assert_eq!(v.level * 0 + total_xp(&v), 90, "three jobs of 30 XP, the fourth earns none");
+}
+
+fn total_xp(v: &PetView) -> u32 {
+    // levels 1..n need 40, 60, 80, ...; xp is what is left towards the next
+    (1..v.level).map(|l| 40 + 20 * (l - 1)).sum::<u32>() + v.xp
 }

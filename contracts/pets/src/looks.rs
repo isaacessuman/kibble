@@ -284,8 +284,12 @@ impl Contract {
         require!((2..=32).contains(&name.len()) && name.chars().all(|c| c.is_ascii_alphanumeric() || " '-.&".contains(c)), "Name: 2 to 32 letters, digits, spaces and ' - . &");
         let now = env::block_timestamp();
         require!(sunday_at.0 > now && sunday_at.0 <= now + SPONSOR_WINDOW, "That Sunday is in the past or too far ahead");
+        // a real Sunday at 10:00 UTC (the tournament's start), so nobody can park a sponsorship on a made-up date
+        let secs = sunday_at.0 / 1_000_000_000;
+        require!(secs % 86_400 == 36_000 && (secs / 86_400 + 4) % 7 == 0, "sunday_at must be a Sunday at 10:00 UTC");
         let mut s = sponsors_map();
-        require!(!s.contains_key(&week), "That Sunday already has a sponsor");
+        // a week whose sponsor took the money back can be sponsored again
+        require!(s.get(&week).is_none_or(|x| x.refunded), "That Sunday already has a sponsor");
         let sponsor = Sponsor { account: env::predecessor_account_id(), name, amount: U128(amount), sunday_at, paid_to: None, refunded: false };
         s.insert(week.clone(), sponsor.clone());
         s.flush();
@@ -298,9 +302,10 @@ impl Contract {
         sponsors_map().get(&week).cloned()
     }
 
-    /// The brain pays a week's sponsorship into its champion's bowl, after that Sunday.
+    /// The admin pays a week's sponsorship into its champion's bowl, after that Sunday. Admin only
+    /// (not the server's brain key): a sponsor's money is too much to leave to a hot key.
     pub fn pay_sponsor(&mut self, week: String, pet_id: TokenId) -> PetView {
-        self.assert_admin_or_brain();
+        self.assert_admin();
         let mut s = sponsors_map();
         let mut sp = s.get(&week).cloned().expect("No sponsor that week");
         require!(sp.paid_to.is_none() && !sp.refunded, "Already settled");
