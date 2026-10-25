@@ -5,6 +5,7 @@ import { dailyLetter, today } from "@/lib/letter";
 import { chatOf, sendLetter, sendTelegram, subscribe, telegramConfigured, unsubscribe } from "@/lib/telegram";
 import { validPetId } from "@/lib/ratelimit";
 import { addAlert, alertsOf, clearAlerts, parseAlert } from "@/lib/odds-alerts";
+import { FOOD_PACKS, PAYSUPPORT, answerPreCheckout, newOrder, onPaid, sendInvoice, supportRequest } from "@/lib/stars";
 
 export const runtime = "nodejs";
 export const maxDuration = 60;
@@ -22,14 +23,30 @@ const ok = (given: string | null) => {
   return timingSafeEqual(Buffer.from(given), Buffer.from(want));
 };
 
-type Update = { message?: { chat: { id: number; first_name?: string }; text?: string } };
+type Paid = { currency: string; total_amount: number; invoice_payload: string; telegram_payment_charge_id: string };
+type Update = {
+  message?: { chat: { id: number; first_name?: string }; from?: { id: number }; text?: string; successful_payment?: Paid };
+  pre_checkout_query?: { id: string; from: { id: number }; currency: string; total_amount: number; invoice_payload: string };
+};
 
-const HELP = `I'm Kibble on Telegram: your pet's daily letter, hunger pings and Kibble Odds alerts.\n\n/start <pet number> to subscribe (for example /start 3)\n/letter to get today's letters now\n/pets to see which pets write to you\n/stop to end the letters\n/alerts to see your Kibble Odds price alerts\n\nFind your pet's number on its page at ${SITE}.`;
+const HELP = `I'm Kibble on Telegram: your pet's daily letter, hunger pings and Kibble Odds alerts.\n\n/start <pet number> to subscribe (for example /start 3)\n/letter to get today's letters now\n/pets to see which pets write to you\n/stop to end the letters\n/alerts to see your Kibble Odds price alerts\n/feed <pet number> to fill a bowl with Telegram Stars (add snack, meal or feast)\n/paysupport for help with a Stars purchase\n\nFind your pet's number on its page at ${SITE}.`;
 
 export async function POST(req: Request) {
   if (!telegramConfigured()) return NextResponse.json({ error: "The bot is not configured" }, { status: 503 });
   if (!ok(req.headers.get("x-telegram-bot-api-secret-token"))) return NextResponse.json({ error: "Not Telegram" }, { status: 403 });
   const update = (await req.json().catch(() => ({}))) as Update;
+  // Telegram Stars: approve the payment before Telegram takes the Stars, then deliver once they're taken
+  if (update.pre_checkout_query) {
+    await answerPreCheckout(update.pre_checkout_query).catch((e) => console.error("stars pre-checkout", e instanceof Error ? e.message : e));
+    return NextResponse.json({ ok: true });
+  }
+  const paid = update.message?.successful_payment;
+  if (paid && update.message?.from) {
+    const chat = update.message.chat.id;
+    const { text } = await onPaid(update.message.from.id, paid);
+    if (text) await sendTelegram(chat, text).catch(() => undefined);
+    return NextResponse.json({ ok: true });
+  }
   const msg = update.message;
   if (!msg?.text) return NextResponse.json({ ok: true });
   const chatId = String(msg.chat.id);
@@ -39,6 +56,24 @@ export async function POST(req: Request) {
     const alert = command === "/start" ? parseAlert(arg ?? "") : null;
     if (alert) {
       await sendTelegram(chatId, await addAlert(chatId, alert));
+    } else if (command === "/paysupport" || command === "/terms") {
+      const note = msg.text.trim().slice(cmd.length).trim();
+      if (command === "/paysupport" && note && msg.from) {
+        await supportRequest(msg.from.id, chatId, note);
+        await sendTelegram(chatId, "Thanks, the team has your message and will answer here.");
+      } else await sendTelegram(chatId, command === "/terms" ? `Kibble's Stars purchases are game items for your pet: food for its bowl and looks. They have no cash value and can't be withdrawn. Prediction markets are never paid with Stars. ${PAYSUPPORT}` : PAYSUPPORT);
+    } else if (command === "/feed") {
+      const [, petArg, sizeArg] = msg.text.trim().split(/\s+/, 3);
+      const pack = FOOD_PACKS.find((p) => p.title.toLowerCase() === (sizeArg ?? "meal").toLowerCase()) ?? FOOD_PACKS[1];
+      if (!validPetId(petArg ?? "") || !msg.from) await sendTelegram(chatId, "Which pet? Send /feed and its number, like /feed 3 (or /feed 3 snack, /feed 3 feast).");
+      else if (!(await getPetView(petArg).catch(() => null))) await sendTelegram(chatId, `There is no pet #${petArg}.`);
+      else {
+        try {
+          await sendInvoice(chatId, await newOrder(msg.from.id, pack.id, { pet: petArg }));
+        } catch (e) {
+          await sendTelegram(chatId, e instanceof Error ? e.message : "Couldn't make that invoice.");
+        }
+      }
     } else if (command === "/alerts") {
       const list = await alertsOf(chatId);
       await sendTelegram(chatId, list.length ? `Your Kibble Odds alerts:\n${list.map((a) => `market ${a.market}, outcome ${a.outcome}: ${a.dir === "u" ? "above" : "below"} ${a.pct}%`).join("\n")}\n\n/clearalerts to remove them.` : "No alerts. Set one from a pet’s page on Kibble Trade.");

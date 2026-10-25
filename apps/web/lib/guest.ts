@@ -22,7 +22,8 @@ const MAX_SPONSORED = Number(process.env.MAX_SPONSORED_ADOPTIONS ?? 40);
 const MAX_SPONSORED_PER_DAY = Number(process.env.MAX_SPONSORED_PER_DAY ?? 5);
 
 let players: Near | undefined;
-function signer(): Near {
+/** The shelter's signer (a full key on guests.kibble.near, which holds only a few NEAR). */
+export function signer(): Near {
   const key = process.env.SPONSOR_PRIVATE_KEY;
   if (!key) throw new Error("SPONSOR_PRIVATE_KEY is not set in .env");
   if (!players) players = new Near({ network: NETWORK, keyStore: new InMemoryKeyStore({ [SPONSOR]: key }), defaultSignerId: SPONSOR });
@@ -80,7 +81,7 @@ export async function adoptAsGuest(opts: { nick: string; name: string; petsKey: 
   }
 }
 
-async function sponsorAdoption(accountId: string, name: string, petsKey: string, arenaKey: string): Promise<GuestResult> {
+export async function sponsorAdoption(accountId: string, name: string, petsKey: string, arenaKey: string): Promise<GuestResult> {
   // the sponsor must be able to pay for this one before anything is created
   const sponsorBalance = Number(await near().getBalance(SPONSOR).catch(() => "0"));
   if (!(sponsorBalance >= 0.5)) throw new Error("Sponsored adoptions are paused for a moment while the shelter is topped up. Choose 'My wallet' to mint one with your own NEAR.");

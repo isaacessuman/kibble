@@ -38,6 +38,8 @@ type Props = {
   holds: Record<string, number | null>;
   /** Sunday sponsorships waiting for the admin to pay their champion (the brain key can't) */
   sponsorsDue: Array<{ week: string; champion: string; amount: string }>;
+  /** /paysupport messages from the last week (Telegram Stars buyers) */
+  starsHelp?: Array<{ user: number; text: string; at: number }>;
   sponsoredCap: number;
   readAt: number;
 };
@@ -131,6 +133,7 @@ export function AdminClient(p: Props) {
   for (const s of p.sponsorsDue ?? []) {
     alerts.push({ tone: "warn", text: `The ${s.week} sponsorship (${(Number(BigInt(s.amount) / 10n ** 21n) / 1000).toFixed(2)} NEAR) is due to its champion, pet #${s.champion}. Only the admin can pay it.`, action: { label: "Pay it", go: () => void run(`sponsor-${s.week}`, async () => { await wallet.call(PETS, "pay_sponsor", { week: s.week, pet_id: s.champion }, "0", "30000000000000"); }, `Paid the ${s.week} sponsorship to pet #${s.champion}.`) } });
   }
+  for (const h of p.starsHelp ?? []) alerts.push({ tone: "warn", text: `Stars help (Telegram user ${h.user}, ${agoMs(h.at)}): “${h.text}”. Ask Claude to reply through the bot or refund the order.` });
   if (holdFix.length) alerts.push({ tone: "warn", text: `${holdFix.length} pet${holdFix.length === 1 ? " is" : "s are"} held longer than ${holdFix.length === 1 ? "its" : "their"} open riddle and Sunday markets need (pets ${holdFix.map((f) => `#${f.pet}`).join(", ")}). Their owners can't retire or pass them on until then.`, action: { label: "Release holds", go: () => void fixHolds() } });
   if (bal("brain.kibble.near") < 0.5) alerts.push({ tone: "warn", text: `brain.kibble.near is down to ${bal("brain.kibble.near").toFixed(2)} NEAR of gas.` });
   if (bal("relayer.kibble.near") < 0.5) alerts.push({ tone: "warn", text: `relayer.kibble.near is down to ${bal("relayer.kibble.near").toFixed(2)} NEAR of gas.` });

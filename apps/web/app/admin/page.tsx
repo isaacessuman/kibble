@@ -1,4 +1,5 @@
 import { sponsorsDue } from "@/lib/shop";
+import { supportRequests } from "@/lib/stars";
 import { Nav } from "@/components/kibble";
 import { PETS, getLeaderboard, near } from "@/lib/near";
 import { fromView } from "@/lib/live";
@@ -24,6 +25,7 @@ export default async function Admin() {
   const holdEnds = await Promise.all(views.map((v) => (near().view(PETS, "market_hold_of", { pet_id: v.id }) as Promise<string | null>).then((t) => (t ? Number(BigInt(t) / 1_000_000n) : null)).catch(() => null)));
   const acts = await activity(views, 14);
   const due = await sponsorsDue().catch(() => []);
+  const help = await supportRequests().catch(() => []);
   const live = mk.filter((m) => m.status === "open");
   return (
     <>
@@ -34,6 +36,7 @@ export default async function Admin() {
         views={views.map((v) => ({ id: v.id, thoughts: v.thoughts, last_active_at: v.last_active_at, daily_spent: v.daily_spent }))}
         holds={Object.fromEntries(views.map((v, i) => [v.id, holdEnds[i]]))}
         sponsorsDue={due}
+        starsHelp={help.map((h) => ({ user: h.user, text: h.text, at: h.at }))}
         activity={acts} sponsoredCap={Number(process.env.MAX_SPONSORED_ADOPTIONS ?? 40)} readAt={Date.now()}
       />
     </>

@@ -218,6 +218,17 @@ impl Contract {
         self.internal_buy_look(&pet_id, &sku, arg, &owner, true, true)
     }
 
+    /// A look bought with Telegram Stars: the shelter (guests.<root>) attaches the exact price after
+    /// the app has checked the buyer owns the pet. Paid from the shelter, so no bowl and no daily cap.
+    #[payable]
+    pub fn gift_look(&mut self, pet_id: TokenId, sku: String, arg: Option<String>) -> PetView {
+        require!(env::predecessor_account_id() == shelter_account(), "Only the shelter gives looks this way");
+        let price = catalogue().get(&sku).map(|l| l.price.0).expect("No such look");
+        require!(price > 0 && env::attached_deposit().as_yoctonear() == price, "Attach exactly the look's price");
+        let owner = self.owner_of(&pet_id);
+        self.internal_buy_look(&pet_id, &sku, arg, &owner, false, false)
+    }
+
     /// Wear an owned look in its slot, or take the slot off with `sku: None`. Free.
     #[payable]
     pub fn equip_look(&mut self, pet_id: TokenId, slot: String, sku: Option<String>) -> PetView {

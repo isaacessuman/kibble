@@ -2135,3 +2135,63 @@ fn total_xp(v: &PetView) -> u32 {
     // levels 1..n need 40, 60, 80, ...; xp is what is left towards the next
     (1..v.level).map(|l| 40 + 20 * (l - 1)).sum::<u32>() + v.xp
 }
+
+// ------------------------------------------------------------ Telegram Stars (the shelter delivers)
+
+#[test]
+fn stars_food_is_eaten_but_never_cashed_out() {
+    let mut c = setup();
+    let id = mint_for(&mut c, alice(), NEAR);
+    let fee_bps = c.get_config().feed_fee_bps as u128;
+    testing_env!(ctx(sponsor(), NEAR / 4, DAY + 1).build());
+    c.gift_food(id.clone());
+    let treasury = c.treasury_balance().0;
+    testing_env!(ctx(alice(), 1, DAY + 2).build());
+    let _ = c.retire(id);
+    let food = NEAR / 4 - NEAR / 4 * fee_bps / 10_000;
+    assert_eq!(c.treasury_balance().0, treasury + food, "the Stars food stayed with the house");
+}
+
+#[test]
+#[should_panic(expected = "Only the shelter")]
+fn only_the_shelter_gives_stars_food() {
+    let mut c = setup();
+    let id = mint_for(&mut c, alice(), NEAR);
+    testing_env!(ctx(alice(), NEAR / 4, DAY + 1).build());
+    c.gift_food(id);
+}
+
+#[test]
+fn a_stars_look_skips_the_bowl_and_the_daily_cap() {
+    let mut c = setup();
+    shop(&mut c);
+    let id = mint_for(&mut c, alice(), NEAR);
+    let before = c.get_pet(id.clone()).unwrap().balance.0;
+    let treasury = c.treasury_balance().0;
+    // the pass costs more than a level 1 pet's whole daily cap
+    testing_env!(ctx(sponsor(), NEAR / 4, DAY + 1).build());
+    c.gift_look(id.clone(), "pass-s1".into(), None);
+    assert!(c.looks_of(id.clone()).owned.contains(&"pass-s1".to_string()));
+    assert_eq!(c.get_pet(id).unwrap().balance.0, before, "the bowl is untouched");
+    assert_eq!(c.treasury_balance().0, treasury + NEAR / 4);
+}
+
+#[test]
+#[should_panic(expected = "exactly the look's price")]
+fn a_stars_look_needs_the_exact_price() {
+    let mut c = setup();
+    shop(&mut c);
+    let id = mint_for(&mut c, alice(), NEAR);
+    testing_env!(ctx(sponsor(), NEAR / 5, DAY + 1).build());
+    c.gift_look(id, "pass-s1".into(), None);
+}
+
+#[test]
+#[should_panic(expected = "Only the shelter")]
+fn only_the_shelter_gives_stars_looks() {
+    let mut c = setup();
+    shop(&mut c);
+    let id = mint_for(&mut c, alice(), NEAR);
+    testing_env!(ctx(alice(), NEAR / 4, DAY + 1).build());
+    c.gift_look(id, "pass-s1".into(), None);
+}

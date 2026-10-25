@@ -1,0 +1,229 @@
+import "server-only";
+import { randomBytes } from "node:crypto";
+import { bumpDoc, getDoc, insertDoc, listPrefix, putDoc } from "./db";
+import { PETS, forget, near, refreshNearPrice } from "./near";
+import { LOOKS, notSold, type LookDef } from "./looks";
+import { SPONSOR, signer, sponsorAdoption, validNick } from "./guest";
+import { subscribe, tgApi } from "./telegram";
+import { addEvent } from "./store";
+
+/* Telegram Stars: players without crypto pay in Stars and the shelter (guests.kibble.near) delivers on
+   chain with its own NEAR. What Stars buy: a guest pet, food for any pet's bowl, and looks for a pet you
+   own. Never a bet, a market share or the liquidity pool, and never XP or levels: the shop stays
+   cosmetics only. Food bought with Stars is locked in the bowl for 30 days (pets.gift_food), so Stars
+   never turn into withdrawable NEAR.
+
+   An order (`stars-order-<id>`) is made when the invoice is: the product, the price in Stars fixed
+   then, and the Telegram user who may pay it. Telegram asks before taking the Stars (pre_checkout_query,
+   answered from the order) and tells us once they are taken (successful_payment); delivery happens
+   then, once per payment, and a delivery that fails is refunded in full. */
+
+/** What the bot receives per Star, in USD (Telegram's developer rate), and our margin over the NEAR it costs. */
+const STAR_USD = Number(process.env.STAR_USD ?? 0.013);
+const MARGIN = Number(process.env.STARS_MARGIN ?? 1.15);
+/** a Telegram user's Stars spending per UTC day */
+const DAY_STARS = Number(process.env.STARS_PER_DAY ?? 2500);
+/** the shelter keeps this much back for gas and the free guest pets */
+const RESERVE_NEAR = 0.5;
+const ORDER_TTL = 60 * 60 * 1000;
+/** the shelter's cost of a guest pet: the account's storage and gas (0.1) and the mint with starting food (0.3) */
+const ADOPT_NEAR = 0.4;
+
+export const FOOD_PACKS = [
+  { id: "food-snack", near: 0.05, title: "Snack", emoji: "🥣" },
+  { id: "food-meal", near: 0.1, title: "Meal", emoji: "🍲" },
+  { id: "food-feast", near: 0.25, title: "Feast", emoji: "🍱" },
+] as const;
+
+export type StarsKind = "adopt" | "food" | "look";
+export type StarsProduct = { id: string; kind: StarsKind; near: number; title: string; description: string; sku?: string };
+
+const onSale = (l: LookDef) => !notSold(l) && Number(l.price) > 0 && (!l.until || Date.now() < l.until);
+
+export function productOf(id: string): StarsProduct | null {
+  if (id === "adopt") return { id, kind: "adopt", near: ADOPT_NEAR, title: "Adopt a Kibble pet", description: "A pet of your own on NEAR, with a full bowl. It writes to you here every morning." };
+  const pack = FOOD_PACKS.find((p) => p.id === id);
+  if (pack) return { id, kind: "food", near: pack.near, title: `${pack.title}: ${pack.near} NEAR of food`, description: "Into your pet's bowl. It eats, thinks and plays with it; food bought with Stars stays in the bowl." };
+  const look = id.startsWith("look-") ? LOOKS.find((l) => `look-${l.sku}` === id) : null;
+  if (look && onSale(look)) return { id, kind: "look", near: Number(look.price), title: look.name, description: look.blurb, sku: look.sku };
+  return null;
+}
+
+export function starsFor(nearAmount: number, usd: number): number {
+  return Math.max(1, Math.ceil(((nearAmount * usd) / STAR_USD) * MARGIN));
+}
+
+/** Every product with its price in Stars right now. */
+export async function catalogue(): Promise<Array<StarsProduct & { stars: number }>> {
+  const usd = await refreshNearPrice();
+  const ids = ["adopt", ...FOOD_PACKS.map((p) => p.id), ...LOOKS.filter(onSale).map((l) => `look-${l.sku}`)];
+  return ids.map((id) => productOf(id)!).map((p) => ({ ...p, stars: starsFor(p.near, usd) }));
+}
+
+export type Order = {
+  id: string;
+  user: number;
+  product: string;
+  stars: number;
+  near: number;
+  pet?: string;
+  arg?: string;
+  adopt?: { nick: string; name: string; petsKey: string; arenaKey: string };
+  status: "open" | "paid" | "delivered" | "refunded" | "failed";
+  at: number;
+  charge?: string;
+  result?: { pet?: string; accountId?: string; tx?: string };
+  error?: string;
+};
+const orderKey = (id: string) => `stars-order-${id}`;
+export const orderOf = (id: string) => (/^[a-f0-9]{24}$/.test(id) ? getDoc<Order>(orderKey(id)) : Promise.resolve(null));
+const day = () => new Date().toISOString().slice(0, 10);
+const spentKey = (user: number) => `misc-stars-day-${day()}-${user}`;
+
+async function shelterCanPay(nearAmount: number): Promise<boolean> {
+  const bal = Number(await near().getBalance(SPONSOR).catch(() => "0"));
+  return bal >= nearAmount + RESERVE_NEAR;
+}
+
+const giftsLive = () => process.env.STARS_GIFTS === "1";
+
+/** Check a purchase and write its order. The caller has already proved who `user` is and, for looks, that they own the pet. */
+export async function newOrder(user: number, productId: string, opts: { pet?: string; arg?: string; adopt?: Order["adopt"] }): Promise<Order> {
+  const p = productOf(productId);
+  if (!p) throw new Error("That isn't for sale");
+  if (p.kind !== "adopt" && !giftsLive()) throw new Error("Paying with Stars for food and looks opens soon. Adopting with Stars works now.");
+  if (p.kind !== "adopt" && !opts.pet) throw new Error("Which pet?");
+  if (p.kind === "adopt") {
+    const a = opts.adopt;
+    if (!a || !validNick(a.nick) || !/^[A-Za-z0-9 '-]{2,24}$/.test(a.name.trim())) throw new Error("Pick a name for your pet (2 to 24 letters)");
+    if (!/^ed25519:[1-9A-HJ-NP-Za-km-z]{43,44}$/.test(a.petsKey) || !/^ed25519:[1-9A-HJ-NP-Za-km-z]{43,44}$/.test(a.arenaKey) || a.petsKey === a.arenaKey) throw new Error("Bad key format");
+    if (await near().accountExists(`${a.nick}.${SPONSOR}`)) throw new Error("That nickname is taken");
+  }
+  if (p.kind === "look" && p.sku === "rename" && !/^[A-Za-z0-9 '-]{2,24}$/.test(opts.arg?.trim() ?? "")) throw new Error("Name must be 2 to 24 letters, digits, spaces, apostrophes or dashes");
+  const stars = starsFor(p.near, await refreshNearPrice());
+  const spent = (await getDoc<{ n: number }>(spentKey(user)).catch(() => null))?.n ?? 0;
+  if (spent + stars > DAY_STARS) throw new Error(`That's over today's ${DAY_STARS} Stars. Come back tomorrow.`);
+  if (!(await shelterCanPay(p.near))) throw new Error("Stars purchases are paused for a moment while the shelter is topped up. Try again later.");
+  const order: Order = {
+    id: randomBytes(12).toString("hex"),
+    user,
+    product: p.id,
+    stars,
+    near: p.near,
+    pet: opts.pet,
+    arg: p.sku === "rename" ? opts.arg?.trim() : undefined,
+    adopt: opts.adopt ? { ...opts.adopt, nick: opts.adopt.nick.toLowerCase(), name: opts.adopt.name.trim() } : undefined,
+    status: "open",
+    at: Date.now(),
+  };
+  await putDoc(orderKey(order.id), "misc", order);
+  return order;
+}
+
+function invoiceOf(o: Order) {
+  const p = productOf(o.product)!;
+  const forPet = o.pet ? ` for pet #${o.pet}` : "";
+  return {
+    title: p.title.slice(0, 32),
+    description: `${p.description}${forPet}`.slice(0, 255),
+    payload: o.id,
+    currency: "XTR",
+    prices: [{ label: p.title.slice(0, 32), amount: o.stars }],
+  };
+}
+
+/** A link the Mini App opens with Telegram.WebApp.openInvoice. */
+export const invoiceLink = (o: Order) => tgApi<string>("createInvoiceLink", invoiceOf(o));
+/** An invoice message in the chat, for the bot's own commands. */
+export const sendInvoice = (chatId: number | string, o: Order) => tgApi("sendInvoice", { chat_id: chatId, ...invoiceOf(o) });
+
+type PreCheckout = { id: string; from: { id: number }; currency: string; total_amount: number; invoice_payload: string };
+
+/** Telegram asks before taking the Stars: yes only for an open, fresh order of this user at this price, that we can still deliver. */
+export async function answerPreCheckout(q: PreCheckout): Promise<void> {
+  let error: string | null = null;
+  const o = await orderOf(q.invoice_payload).catch(() => null);
+  if (!o || o.status !== "open" || o.user !== q.from.id || q.currency !== "XTR" || o.stars !== q.total_amount) error = "This order isn't open any more. Start again from Kibble.";
+  else if (Date.now() - o.at > ORDER_TTL) error = "This price has expired. Start again from Kibble for today's price.";
+  else if (!(await shelterCanPay(o.near))) error = "Stars purchases are paused for a moment. Nothing was charged; try again later.";
+  else if (o.adopt && (await near().accountExists(`${o.adopt.nick}.${SPONSOR}`).catch(() => true))) error = "That nickname was just taken. Nothing was charged; pick another.";
+  await tgApi("answerPreCheckoutQuery", error ? { pre_checkout_query_id: q.id, ok: false, error_message: error } : { pre_checkout_query_id: q.id, ok: true });
+}
+
+type Paid = { currency: string; total_amount: number; invoice_payload: string; telegram_payment_charge_id: string };
+type Outcome = { transaction?: { hash?: string } };
+
+async function deliver(o: Order): Promise<Order["result"]> {
+  const p = productOf(o.product);
+  if (!p) throw new Error("The product left the shop");
+  if (p.kind === "adopt") {
+    const a = o.adopt!;
+    const r = await sponsorAdoption(`${a.nick}.${SPONSOR}`, a.name, a.petsKey, a.arenaKey);
+    await subscribe(String(o.user), r.pet.id).catch(() => undefined);
+    return { pet: r.pet.id, accountId: r.accountId, tx: r.mintTx };
+  }
+  const deposit = `${p.near} NEAR` as `${number} NEAR`;
+  const out = p.kind === "food"
+    ? await signer().call<Outcome>(PETS, "gift_food", { pet_id: o.pet }, { attachedDeposit: deposit, gas: "30 Tgas" })
+    : await signer().call<Outcome>(PETS, "gift_look", { pet_id: o.pet, sku: p.sku, arg: o.arg ?? null }, { attachedDeposit: deposit, gas: "40 Tgas" });
+  forget(`pet:${o.pet}`);
+  await addEvent(o.pet!, { kind: "level", at: Date.now(), text: p.kind === "food" ? `Someone filled your bowl with ${p.near} NEAR of food, paid in Telegram Stars.` : p.sku === "rename" ? `Your owner gave you a new name: ${o.arg}.` : `Your owner bought you ${p.title.toLowerCase()} with Telegram Stars.` }).catch(() => undefined);
+  return { pet: o.pet, tx: out?.transaction?.hash };
+}
+
+/** The Stars are taken: deliver once (Telegram may send the update twice), refund in full if delivery fails. */
+export async function onPaid(userId: number, paid: Paid): Promise<{ order: Order | null; text: string }> {
+  const o = await orderOf(paid.invoice_payload).catch(() => null);
+  const charge = paid.telegram_payment_charge_id;
+  if (!(await insertDoc(`stars-paid-${charge}`, "misc", { order: paid.invoice_payload, user: userId, stars: paid.total_amount, at: Date.now() }))) return { order: o, text: "" };
+  const refund = async (why: string) => {
+    await tgApi("refundStarPayment", { user_id: userId, telegram_payment_charge_id: charge }).catch((e) => console.error("stars refund", e instanceof Error ? e.message : e));
+    if (o) await putDoc(orderKey(o.id), "misc", { ...o, status: "refunded", charge, error: why } satisfies Order);
+    return { order: o, text: `Sorry, that didn't work (${why}). Your ${paid.total_amount} Stars are refunded.` };
+  };
+  if (!o || o.user !== userId || o.stars !== paid.total_amount) return refund("the order didn't match");
+  await putDoc(orderKey(o.id), "misc", { ...o, status: "paid", charge } satisfies Order);
+  await bumpDoc(spentKey(userId), "misc", "n", paid.total_amount).catch(() => null);
+  try {
+    const result = await deliver(o);
+    const done: Order = { ...o, status: "delivered", charge, result };
+    await putDoc(orderKey(o.id), "misc", done);
+    const p = productOf(o.product)!;
+    const site = process.env.NEXT_PUBLIC_SITE_URL ?? "https://playkibble.netlify.app";
+    const text = p.kind === "adopt"
+      ? `Welcome home! Pet #${result?.pet} is yours, and it will write to you here every morning. Open Kibble to meet it: ${site}/tg`
+      : p.kind === "food"
+        ? `Done: ${p.near} NEAR of food is in pet #${o.pet}'s bowl. ${site}/pet/${o.pet}`
+        : `Done: ${p.title} is pet #${o.pet}'s now. ${site}/pet/${o.pet}`;
+    return { order: done, text };
+  } catch (e) {
+    const msg = (e instanceof Error ? e.message : String(e)).replace(/^.*Smart contract panicked: /, "").slice(0, 160);
+    console.error("stars deliver", o.id, msg);
+    // an adoption whose account and pet both landed before the error is delivered, not refunded
+    if (o.adopt) {
+      const acct = `${o.adopt.nick}.${SPONSOR}`;
+      const pets = (await near().view(PETS, "pets_of", { account_id: acct }).catch(() => [])) as Array<{ id: string }>;
+      if (pets.length) {
+        const done: Order = { ...o, status: "delivered", charge, result: { pet: pets[0].id, accountId: acct } };
+        await putDoc(orderKey(o.id), "misc", done);
+        return { order: done, text: `Welcome home! Pet #${pets[0].id} is yours.` };
+      }
+    }
+    return refund(msg);
+  }
+}
+
+export const PAYSUPPORT = "Help with a Stars purchase: send /paysupport followed by what went wrong (for example: /paysupport my feast for pet 3 didn't arrive) and the team will answer you here. A purchase that couldn't be delivered is refunded automatically. Food and looks bought with Stars are game items: they can't be cashed out.";
+
+export type SupportRequest = { user: number; chat: string; text: string; at: number };
+
+/** A /paysupport message, kept for the control room. */
+export async function supportRequest(user: number, chat: string, text: string): Promise<void> {
+  await putDoc(`misc-paysupport-${Date.now()}-${user}`, "misc", { user, chat, text: text.slice(0, 500), at: Date.now() } satisfies SupportRequest);
+}
+
+/** The last week's support requests, newest first. */
+export async function supportRequests(): Promise<SupportRequest[]> {
+  const rows = await listPrefix<SupportRequest>("misc-paysupport-", 20).catch(() => []);
+  return rows.map((r) => r.data).filter((r) => Date.now() - r.at < 7 * 86_400_000).sort((a, b) => b.at - a.at);
+}

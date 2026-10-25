@@ -760,6 +760,28 @@ impl Contract {
         self.internal_feed(&pet_id, amount, &from, "near")
     }
 
+    /// Food bought with Telegram Stars, paid into the bowl by the shelter (guests.<root>). It is
+    /// eaten like any food but locked like a sponsored pet's for 30 days: on retire it stays behind,
+    /// and the savings jar can't cash it out to a wallet. So Stars never become withdrawable NEAR.
+    #[payable]
+    pub fn gift_food(&mut self, pet_id: TokenId) -> PetView {
+        let from = env::predecessor_account_id();
+        require!(from == shelter_account(), "Only the shelter gives food this way");
+        let amount = env::attached_deposit().as_yoctonear();
+        require!(amount >= MIN_FEED, "Feed at least 0.001 NEAR");
+        let food = amount - amount * self.config.feed_fee_bps as u128 / 10_000;
+        let view = self.internal_feed(&pet_id, amount, &from, "stars");
+        let now = env::block_timestamp();
+        let mut s: LookupMap<TokenId, (u128, u64)> = LookupMap::new(StorageKey::Sponsored);
+        let locked = match s.get(&pet_id) {
+            Some((a, until)) if now < *until => *a,
+            _ => 0,
+        };
+        s.insert(pet_id, (locked + food, now + SPONSORED_LOCK_NS));
+        s.flush();
+        view
+    }
+
     /// The shelter: a pet asleep and untouched for two weeks may be adopted by anyone who
     /// brings at least `min_food` of NEAR, which goes straight into its bowl. The NFT moves,
     /// the memory and record stay with the pet.
@@ -2213,6 +2235,13 @@ mod tests;
 
 /// Guest accounts are made by the house as `<nick>.guests.<root>` or `<nick>.players.<root>`
 /// (guests.kibble.near on mainnet) and hold only restricted keys, which cannot attach a deposit.
+/// The shelter: guests.<root>, the account that pays for guest pets and Telegram Stars purchases.
+fn shelter_account() -> AccountId {
+    let me = env::current_account_id();
+    let root = me.as_str().split_once('.').map(|(_, r)| r).unwrap_or(me.as_str());
+    format!("guests.{}", root).parse().expect("shelter account")
+}
+
 fn is_guest(a: &AccountId) -> bool {
     let me = env::current_account_id();
     let root = me.as_str().split_once('.').map(|(_, r)| r).unwrap_or(me.as_str());

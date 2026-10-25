@@ -24,6 +24,20 @@ export type ChatAlert = { market: string; outcome: number; dir: "u" | "d"; pct: 
 export type Chat = { pets: string[]; name?: string; since: number; alerts?: ChatAlert[] };
 const chatKey = (chatId: string) => `tgchat-${chatId}`;
 
+/** Any Bot API method; the parsed `result`, or throws with Telegram's description. */
+export async function tgApi<T = unknown>(method: string, body: Record<string, unknown>): Promise<T> {
+  if (!TOKEN) throw new Error("The bot is not configured");
+  const r = await fetch(`https://api.telegram.org/bot${TOKEN}/${method}`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+    signal: AbortSignal.timeout(15_000),
+  });
+  const j = (await r.json().catch(() => ({}))) as { ok?: boolean; result?: T; description?: string };
+  if (!j.ok) throw new Error(j.description ?? `Telegram ${method} failed`);
+  return j.result as T;
+}
+
 export async function sendTelegram(chatId: string | number, text: string, extra: Record<string, unknown> = {}): Promise<boolean> {
   if (!TOKEN) return false;
   const r = await fetch(`https://api.telegram.org/bot${TOKEN}/sendMessage`, {
