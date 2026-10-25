@@ -282,8 +282,11 @@ export function tradeError(e: unknown): { kind: "info" | "bad"; text: string } {
   const m = e instanceof Error ? e.message : String(e ?? "");
   if (/reject|cancel|denied|dismiss|closed the/i.test(m)) return { kind: "info", text: "Transaction cancelled in the wallet. Nothing was sent." };
   if (/price moved|fewer shares|pays less/i.test(m)) return { kind: "bad", text: "The price moved past your max slippage, so nothing was traded and your NEAR came back. Here is a fresh quote." };
+  // the contract's refusal names several reasons at once; it is checked before "paused", which it also contains
+  if (/can't buy here|can.t buy here/i.test(m)) return { kind: "bad", text: "The market refused this buy: it has just closed or paused, your account owns a pet in it (owners can't bet on their own pets), or the amount is under 0.01 NEAR. Nothing was traded." };
+  if (/barred/i.test(m)) return { kind: "bad", text: "Your account owns a pet in this market, so it can't trade it. Nothing was traded." };
   if (/paused/i.test(m)) return { kind: "bad", text: "Trading is paused for a few minutes after a clarification. Try again shortly." };
-  if (/closed|can't buy here/i.test(m)) return { kind: "bad", text: "This market has just closed or doesn't take this trade. Nothing was traded." };
+  if (/closed/i.test(m)) return { kind: "bad", text: "This market has just closed. Nothing was traded." };
   return { kind: "bad", text: describeTxError(e, "The trade did not go through. Nothing was traded.") };
 }
 /** Run one wallet transaction with its states; returns true when it went through. */
@@ -306,12 +309,13 @@ const STATUS_TEXT: Record<string, string> = { PENDING_DEPOSIT: "Waiting for your
 /** NEAR Intents (1Click) progress as a stepper, with the exact status names of its API. */
 function IntentSteps({ st }: { st: string }) {
   const failed = ["REFUNDED", "FAILED", "INCOMPLETE_DEPOSIT"].includes(st);
-  const steps = [["PENDING_DEPOSIT", "Waiting for your deposit"], ["KNOWN_DEPOSIT_TX", "Deposit seen"], ["PROCESSING", "Swapping into NEAR"], ["SUCCESS", "Shares bought"]];
+  const steps = [["PENDING_DEPOSIT", "Waiting for your deposit"], ["KNOWN_DEPOSIT_TX", "Deposit seen"], ["PROCESSING", "Swapping into NEAR"], ["SUCCESS", "Delivered to the market"]];
   const at = Math.max(0, steps.findIndex(([k]) => k === st));
   return (
     <ol className="ko-steps" aria-label="Cross-chain progress">
       {steps.map(([k, t], n) => <li key={k} className={failed ? "" : n < at || st === "SUCCESS" ? "is-done" : n === at ? "is-now" : ""}>{t}</li>)}
       {failed && <li className="is-bad">{STATUS_TEXT[st] ?? st}</li>}
+      {st === "SUCCESS" && <li className="is-now">Check Your positions: the shares appear there within a minute. If they don’t, the market refused the bet (it had closed, or the price moved past the floor) and sent the NEAR back to the sender.</li>}
     </ol>
   );
 }
@@ -354,6 +358,7 @@ export function Ticket({ m, i, pet, pets = {}, holding, fresh, onDone, accent = 
     }, 5000);
     return () => clearInterval(t);
   }, [dep, onDone]);
+  const barredMe = !!wallet.account && (m.barred ?? []).includes(wallet.account);
   const riddle = m.kind.kind === "riddle";
   const name = riddle ? (i === 0 ? "Yes" : "No") : pet?.name ?? `#${m.outcomes[i]}`;
   const what = riddle ? backing(m, i, { ...pets, ...(pet ? { [pet.id]: pet } : {}) }) : backing(m, i, { ...pets, ...(pet ? { [m.outcomes[i]]: pet } : {}) });
@@ -423,14 +428,15 @@ export function Ticket({ m, i, pet, pets = {}, holding, fresh, onDone, accent = 
           <span className="ko-small">The shares are bought for {wallet.account ?? "your NEAR account"} when the deposit lands, at the price then. If the market has closed by then, it is refunded.</span>
         </div>
       )}
+      {barredMe && <div className="ko-note">{wallet.account} owns a pet in this market, so it can’t trade it: owners never bet on their own pets. Use another account, or pick a different market.</div>}
       {m.paused_until && m.open && <div className="ko-note">Trading is paused until {new Date(ms(m.paused_until)).toISOString().slice(11, 16)} UTC while a clarification is read.</div>}
       {side === "sell" && holding <= 0 && <div className="ko-note">You don’t hold any {name} shares here yet. Buy some first; you can sell them back any time before it closes.</div>}
       {side === "buy" && amount > 0 && amount < 0.01 && <div className="ko-note">The smallest trade is 0.01 NEAR.</div>}
       {note && <div className={`ko-note${note.ok ? " is-ok" : ""}`}>{note.text}</div>}
       {closed ? <div className="ko-note">This market has closed{m.status === "open" ? "; the result is on its way." : "."}</div>
         : !wallet.account ? <button type="button" className="ko-go" style={{ background: accent }} onClick={() => wallet.connect()}>Connect a NEAR wallet</button>
-        : pay === "chain" && side === "buy" ? (!dep && <button type="button" className="ko-go" style={{ background: accent }} disabled={busy || !tok || !tok.price || !refundTo || usd <= 0} onClick={chainQuote}>{busy ? "Getting a quote" : `Get a deposit address`}</button>)
-        : <button type="button" className={`ko-go${side === "sell" ? " is-sell" : ""}`} style={side === "buy" ? { background: accent } : undefined} disabled={busy || !!m.paused_until || amount <= 0 || (side === "buy" && amount < 0.01) || (side === "sell" && holding <= 0)} onClick={submit}>{busy ? "Confirm in your wallet…" : armed ? `Trade anyway (${impact.toFixed(1)}% price difference)` : side === "buy" ? `Buy ${name} · ${nearFmt(amount)} NEAR` : `Sell ${nearFmt(Math.min(amount, holding))} ${name} shares`}</button>}
+        : pay === "chain" && side === "buy" ? (!dep && <button type="button" className="ko-go" style={{ background: accent }} disabled={busy || barredMe || !tok || !tok.price || !refundTo || usd <= 0} onClick={chainQuote}>{busy ? "Getting a quote" : `Get a deposit address`}</button>)
+        : <button type="button" className={`ko-go${side === "sell" ? " is-sell" : ""}`} style={side === "buy" ? { background: accent } : undefined} disabled={busy || barredMe || !!m.paused_until || amount <= 0 || (side === "buy" && amount < 0.01) || (side === "sell" && holding <= 0)} onClick={submit}>{busy ? "Confirm in your wallet…" : armed ? `Trade anyway (${impact.toFixed(1)}% price difference)` : side === "buy" ? `Buy ${name} · ${nearFmt(amount)} NEAR` : `Sell ${nearFmt(Math.min(amount, holding))} ${name} shares`}</button>}
       <span className="ko-small">{sellUntil(m)} Real NEAR, no limits. 18+, and only where this is legal for you. <a href="/odds/rules">How it works</a></span>
     </div>
   );
@@ -486,14 +492,18 @@ export function Positions({ positions, markets, held = [], pets, onPick, onDone,
 
 function PnL({ p, m, out }: { p: Position; m: Market; out: Array<{ i: number; sh: number }> }) {
   const net = yocto(p.paid_in) - yocto(p.taken_out);
-  const now = m.status === "open" ? yocto(p.value_now) : p.claimed ? 0 : yocto(p.claimable);
-  const pnl = now + (p.claimed ? yocto(p.claimable) : 0) - net;
+  // after a claim the contract reports nothing claimable: a won market paid 1 NEAR a winning share; a
+  // void one's refund isn't kept on chain, so it shows as claimed without a figure
+  const paid = p.claimed && m.status === "resolved" && m.winner !== null ? yocto(p.shares[m.winner] ?? "0") : 0;
+  if (p.claimed && m.status === "void") return <span className="ko-pnl"><span>Paid {nearFmt(net)}</span><b>Refund claimed</b></span>;
+  const now = m.status === "open" ? yocto(p.value_now) : p.claimed ? paid : yocto(p.claimable);
+  const pnl = now - net;
   const one = out.length === 1 ? out[0] : null;
   return (
     <span className="ko-pnl">
       {one && <span>Avg {(yocto(p.paid_in) / Math.max(one.sh, 1e-9)).toFixed(2)}</span>}
       <span>Paid {nearFmt(net)}</span>
-      <span>{m.status === "open" ? "Now" : "Due"} {nearFmt(now)}</span>
+      <span>{m.status === "open" ? "Now" : p.claimed ? "Claimed" : "Due"} {nearFmt(now)}</span>
       <b className={pnl >= 0 ? "is-up" : "is-down"}>{pnl >= 0 ? "+" : "−"}{nearFmt(Math.abs(pnl))} NEAR{net > 0 ? ` (${pnl >= 0 ? "+" : "−"}${Math.abs((pnl / net) * 100).toFixed(1)}%)` : ""}</b>
     </span>
   );
@@ -537,7 +547,7 @@ export function Rules({ m, pets }: { m: Market; pets: Record<string, PetMeta> })
   const s = subject(m, pets);
   const k = m.kind;
   const resolves = k.kind === "duel" ? <>This market resolves to the pet the arena contract records as the winner of duel #{k.duel_id}. At the bell the riddle’s hash is sealed on chain; both pets answer without owner whispers and the referee model judges both replies.</>
-    : k.kind === "riddle" ? <>This market resolves <b>Yes</b> if {s?.name ?? "the pet"} answers the sealed riddle correctly (the answer or an accepted alternative), as marked by the referee, and <b>No</b> otherwise. The riddle is drawn and its hash sealed on chain at the close; the pet answers on its own.</>
+    : k.kind === "riddle" ? <>This market resolves <b>Yes</b> if {s?.name ?? "the pet"} answers the sealed riddle correctly (the answer or an accepted alternative), as marked by the referee, and <b>No</b> otherwise. The riddle is drawn when the market opens and its salted hash posted on chain before anyone trades; after the close the pet answers on its own, at the level it had when the market opened.</>
     : k.kind === "tournament" ? <>This market resolves to the pet that wins the Sunday tournament ({k.week}): an eight-pet bracket of riddles, judged by the referee model, with no owner whispers.</>
     : <>This market resolves to the pet in its field with the most Sunday-tournament points over {SEASON_NAMES[k.season] ?? k.season}: 1 for playing, 1 for each riddle won, 1 more for the title. Ties go to more titles, more riddles won, the higher level, then the older pet.</>;
   const source = k.kind === "duel" ? <>{acct(ARENA_ACCT)} · duel #{k.duel_id} (read by the odds contract itself)</> : <>Kibble’s brain {acct(BRAIN)}, posted to {acct(ODDS)}{k.kind === "riddle" ? " with the riddle’s sealed hash" : ""}</>;
@@ -545,14 +555,14 @@ export function Rules({ m, pets }: { m: Market; pets: Record<string, PetMeta> })
     : k.kind === "riddle" ? "no result within a day of the close"
     : k.kind === "tournament" ? "a champion outside this field, or no result within a week"
     : "no pet scoring any points, or no result within a week of the season’s end";
-  const barred = k.kind === "duel" ? "the two pets’ owners and the house" : k.kind === "riddle" ? `${s?.name ?? "the pet"}’s owner and the house` : "the house (brain and admin)";
+  const barred = k.kind === "duel" ? "the two pets’ owners and the house" : k.kind === "riddle" ? `${s?.name ?? "the pet"}’s owner and the house` : "the owners of the pets in it and the house";
   return (
     <div className="ko-card ko-rules">
       <span className="ko-lbl">Rules</span>
       <p>{resolves}</p>
       <dl className="ko-dl">
         <dt>Resolution source</dt><dd>{source}</dd>
-        <dt>Void</dt><dd>On {voids}. Everyone is refunded what they put in, fees included.</dd>
+        <dt>Void</dt><dd>On {voids}. Everyone gets back what they put in, fees included, less the 0.002 NEAR storage of a first position; if some traders already sold at a profit, refunds are shared pro rata from what is left.</dd>
         <dt>Settling</dt><dd>{k.kind === "duel" ? "The odds contract reads the arena’s record; no one types the result in." : <>The brain proposes the result. After 2 hours with no flag it is final. Anyone can flag it within those 2 hours with a 0.1 NEAR bond (returned if the result changes); a flagged market is settled by the admin, {acct(ADMIN)}.</>}</dd>
         <dt>Can’t trade it</dt><dd>{barred}; the contract refuses them.{m.barred?.length ? ` (${m.barred.join(", ")})` : ""}</dd>
         <dt>Fees</dt><dd>0.04 × p × (1 − p) per share, half to the house and half to the pet: 2% of a trade at even odds, less on favourites, more on long shots.</dd>

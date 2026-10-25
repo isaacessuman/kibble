@@ -10,7 +10,9 @@ export async function GET(req: Request) {
   if (!/^[a-z0-9._-]{2,64}$/.test(account)) return NextResponse.json({ error: "Bad account" }, { status: 400 });
   try {
     const positions = await positionsOf(account);
-    const ids = Array.from(new Set(positions.map((p) => p.market_id))).slice(0, 60);
+    // anything still to claim always comes first, so an old win never drops off the list
+    const owed = positions.filter((p) => !p.claimed && BigInt(p.claimable || "0") > 0n).map((p) => p.market_id);
+    const ids = Array.from(new Set([...owed, ...positions.map((p) => p.market_id)])).slice(0, 80);
     const markets = (await Promise.all(ids.map((id) => market(id).catch(() => null)))).filter((m): m is Market => !!m);
     return NextResponse.json({ positions, markets }, { headers: { "Cache-Control": "no-store" } });
   } catch (e) {

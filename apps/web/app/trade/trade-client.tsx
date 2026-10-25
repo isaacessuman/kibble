@@ -85,6 +85,9 @@ function Ladder({ m, o }: { m: Market; o: number }) {
 
 function OrderForm({ m, o, pet, holding, fresh, onDone, exact = false, demo = false }: { m: Market; o: number; pet?: PetMeta; holding: number; fresh: boolean; onDone: () => void; exact?: boolean; demo?: boolean }) {
   const wallet = useWallet();
+  // the contract refuses a barred owner and any trade while paused: say so before the wallet opens
+  const barredMe = !!wallet.account && (m.barred ?? []).includes(wallet.account);
+  const blocked = barredMe || (!!m.paused_until && Number(BigInt(m.paused_until) / 1_000_000n) > Date.now());
   const spendBox = useDecimal(1), sellBox = useDecimal(0), qtyBox = useDecimal(1);
   // Binance's two buy inputs: Total (spend NEAR) or Amount (exact shares, contract upgrade 5)
   const [mode, setMode] = useState<"near" | "shares">("near");
@@ -162,7 +165,7 @@ function OrderForm({ m, o, pet, holding, fresh, onDone, exact = false, demo = fa
             {row("Pays if it tops the season", `${nearFmt(getSh)} NEAR`, "is-up")}
           </div>
           {impactLevel(buyImpact) > 0 && <ImpactNote pct={buyImpact} side="buy" />}
-          {demo ? <button type="button" className="kt-buy" disabled>Opens with Season 1</button> : !wallet.account ? <button type="button" className="kt-buy" onClick={() => wallet.connect()}>Connect wallet</button> : <button type="button" className="kt-buy" disabled={!m.open || busy !== null || payNear < 0.01} onClick={() => go("buy")}>{busy === "buy" ? "Confirm in your wallet…" : armed === "buy" ? `Buy anyway (${buyImpact.toFixed(1)}% price difference)` : `Buy ${S}`}</button>}
+          {demo ? <button type="button" className="kt-buy" disabled>Opens with Season 1</button> : !wallet.account ? <button type="button" className="kt-buy" onClick={() => wallet.connect()}>Connect wallet</button> : <button type="button" className="kt-buy" disabled={!m.open || blocked || busy !== null || payNear < 0.01} onClick={() => go("buy")}>{busy === "buy" ? "Confirm in your wallet…" : armed === "buy" ? `Buy anyway (${buyImpact.toFixed(1)}% price difference)` : `Buy ${S}`}</button>}
         </div>
         <div className="kt-side" onKeyDown={submitOnKey("sell")}>
           <div className="kt-field"><span>Price</span><span>Market ({(p0 * (1 - 0.04 * (1 - p0))).toFixed(3)} after fees)</span></div>
@@ -179,13 +182,14 @@ function OrderForm({ m, o, pet, holding, fresh, onDone, exact = false, demo = fa
           {impactLevel(sellImpact) > 0 && <ImpactNote pct={sellImpact} side="sell" />}
           {/* the contract refuses a partial sell under 0.001 NEAR; selling everything is always allowed */}
           {(() => { const dust = sell > 0 && sell < holding - 1e-9 && getNear < 0.001; return (
-          <button type="button" className="kt-sell" disabled={demo || !m.open || busy !== null || holding <= 0 || sell <= 0 || !wallet.account || dust} onClick={() => go("sell")}>{demo ? "Opens with Season 1" : dust ? "Sell at least 0.001 NEAR worth, or All" : busy === "sell" ? "Confirm in your wallet…" : armed === "sell" ? `Sell anyway (${sellImpact.toFixed(1)}% price difference)` : `Sell ${S}`}</button>
+          <button type="button" className="kt-sell" disabled={demo || !m.open || blocked || busy !== null || holding <= 0 || sell <= 0 || !wallet.account || dust} onClick={() => go("sell")}>{demo ? "Opens with Season 1" : dust ? "Sell at least 0.001 NEAR worth, or All" : busy === "sell" ? "Confirm in your wallet…" : armed === "sell" ? `Sell anyway (${sellImpact.toFixed(1)}% price difference)` : `Sell ${S}`}</button>
           ); })()}
         </div>
       </div>
       <SlippagePicker />
       {demo ? <p className="kt-note">Preview: these are sample prices, and nothing here can be traded until Season 1 opens.</p>
         : !m.open ? <p className="kt-note">This market has closed; trading is over.</p>
+        : barredMe ? <p className="kt-note">{wallet.account} owns a pet in this season, so it can’t trade it: owners never bet on their own pets.</p>
         : m.paused_until ? <p className="kt-note">Trading is paused for a few minutes while a clarification is read.</p>
         : payNear > 0 && payNear < 0.01 ? <p className="kt-note">The smallest buy is 0.01 NEAR.</p>
         : wallet.account && holding <= 0 ? <p className="kt-note">Sell unlocks once you hold {S} shares.</p> : null}

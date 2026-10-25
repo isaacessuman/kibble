@@ -1,5 +1,5 @@
 import "server-only";
-import { getDoc, putDoc } from "./db";
+import { getDoc, insertDoc } from "./db";
 
 /* What a market's pets were when it opened. Level picks the model a pet answers with and settles
    Sunday draws and season ties, so it is fixed when trading starts: XP a pet gains after that, fed
@@ -15,10 +15,10 @@ export const snapKey = {
   duel: (duelId: number) => `misc-odds-snap-duel-${duelId}`,
 };
 
-/** Record the field's levels now. Written before the market opens; a retry rewrites it, which is
-    fine, because nobody can have traded yet. */
+/** Record the field's levels, once: written just before the market opens, and never overwritten,
+    so a retry or a failed read later can't move the levels after people have traded. */
 export async function snapshot(key: string, pets: Array<{ id: string; level: number }>): Promise<void> {
-  await putDoc(key, "misc", { at: Date.now(), levels: Object.fromEntries(pets.map((p) => [p.id, p.level])) } satisfies Snap);
+  await insertDoc(key, "misc", { at: Date.now(), levels: Object.fromEntries(pets.map((p) => [p.id, p.level])) } satisfies Snap).catch(() => false);
 }
 
 export async function snapLevels(key: string): Promise<Record<string, number> | null> {
