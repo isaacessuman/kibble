@@ -15,10 +15,10 @@ type Streak = {
 };
 
 const REWARDS = [
-  { sku: "streak-bandana", name: "Streak bandana", at: "7 days", emoji: "🧣", tint: "#d4433f" },
-  { sku: "streak-collar", name: "Golden collar", at: "30 days", emoji: "🏅", tint: "#e0a800" },
-  { sku: "rivalry-ribbon", name: "Rivalry ribbon", at: "win a rivalry", emoji: "🎀", tint: "#ff7a1a" },
-  { sku: "circle-pin", name: "Circle pin", at: "circle, 14 days", emoji: "📌", tint: "#5a3fc4" },
+  { sku: "streak-bandana", name: "Streak bandana", at: "7 days", emoji: "🧣", tint: "#d4433f", img: "/shop/items/streak-bandana.webp" },
+  { sku: "streak-collar", name: "Golden collar", at: "30 days", emoji: "🏅", tint: "#e0a800", img: "/shop/items/streak-collar.webp" },
+  { sku: "rivalry-ribbon", name: "Rivalry ribbon", at: "win a rivalry", emoji: "🎀", tint: "#ff7a1a", img: null as string | null },
+  { sku: "circle-pin", name: "Circle pin", at: "circle, 14 days", emoji: "📌", tint: "#5a3fc4", img: null as string | null },
 ];
 const DOW = ["S", "M", "T", "W", "T", "F", "S"];
 const dow = (day: string) => DOW[new Date(`${day}T00:00:00Z`).getUTCDay()];
@@ -72,7 +72,7 @@ export function StreakCard({ petId, petName, owner }: { petId: string; petName: 
             const got = s.earned.includes(r.sku);
             return (
               <div key={r.sku} className={`kb-streak__reward${got ? " is-got" : ""}`}>
-                <div className="kb-streak__badge" style={{ ["--t" as string]: r.tint }}><span aria-hidden>{r.emoji}</span></div>
+                <div className="kb-streak__badge" style={{ ["--t" as string]: r.tint }}>{r.img ? <img src={r.img} alt="" width={64} height={64} /> : <span aria-hidden>{r.emoji}</span>}</div>
                 <b>{r.name}</b>
                 <span className="small muted">{got ? "earned" : r.at}</span>
               </div>

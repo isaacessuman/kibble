@@ -781,3 +781,4 @@ a.card:hover{translate:0 -4px;box-shadow:0 22px 44px rgba(31,26,46,.14)}
 @keyframes kb-shine{from{background-position:150% 0}to{background-position:-150% 0}}
 @media (prefers-reduced-motion:reduce){.kb-flame,.kb-streak__badge::after{animation:none!important}}
 @media (max-width:820px){.kb-streak{grid-template-columns:1fr}}
+.kb-streak__badge img{width:84%;height:84%;object-fit:contain}
