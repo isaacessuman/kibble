@@ -1,0 +1,160 @@
+//! Checking a riddle verdict signed by the AI referee inside its enclave on NEAR AI Cloud.
+//!
+//! NEAR AI Cloud signs every chat completion inside the TEE. The signed text is
+//! "<model>:<sha256 of the request bytes>:<sha256 of the response bytes>", signed with the
+//! enclave's secp256k1 key the Ethereum way (EIP-191); the model's attestation report carries that
+//! key's address inside a TDX quote. The admin registers the address (after checking the report),
+//! the model and the hash of the referee's system prompt. A verdict then counts only when:
+//! 1. the signature recovers to the registered address, over the hashes of the exact bytes given;
+//! 2. the request asked the registered model, with the registered prompt, about this market and
+//!    the riddle committed when it opened (riddle, answer and accepted variants);
+//! 3. the referee's reply says "cracked": "yes" or "no".
+
+use near_sdk::serde_json::{self, Value};
+use near_sdk::{env, near};
+
+/// The riddle behind a commitment, revealed at settlement. The commitment is
+/// sha256("riddle2:<id>|<text>|<answer>|<accepted joined by ,>|<salt>").
+#[near(serializers = [json])]
+#[derive(Clone, Debug)]
+pub struct RiddleReveal {
+    pub id: String,
+    pub text: String,
+    pub answer: String,
+    pub accepted: Vec<String>,
+    pub salt: String,
+}
+
+pub fn preimage(r: &RiddleReveal) -> String {
+    format!("riddle2:{}|{}|{}|{}|{}", r.id, r.text, r.answer, r.accepted.join(","), r.salt)
+}
+
+#[near(serializers = [json, borsh])]
+#[derive(Clone, Debug)]
+pub struct Referee {
+    /// lowercase 0x address of the enclave's signing key, from the attestation report
+    pub address: String,
+    pub model: String,
+    /// sha256 (hex) of the referee's system prompt for riddle markets
+    pub prompt_sha256: String,
+}
+
+/// What was checked, kept per market for the "verify this result" panel.
+#[near(serializers = [json, borsh])]
+#[derive(Clone, Debug)]
+pub struct SignedVerdict {
+    pub cracked: bool,
+    pub model: String,
+    pub signer: String,
+    pub signature: String,
+    pub request_sha256: String,
+    pub response_sha256: String,
+    pub riddle_id: String,
+    pub at: near_sdk::json_types::U64,
+}
+
+pub fn hex(bytes: &[u8]) -> String {
+    const H: &[u8; 16] = b"0123456789abcdef";
+    let mut s = String::with_capacity(bytes.len() * 2);
+    for b in bytes {
+        s.push(H[(b >> 4) as usize] as char);
+        s.push(H[(b & 15) as usize] as char);
+    }
+    s
+}
+
+fn unhex(s: &str) -> Option<Vec<u8>> {
+    let s = s.strip_prefix("0x").unwrap_or(s);
+    if !s.len().is_multiple_of(2) {
+        return None;
+    }
+    let d = |c: u8| match c {
+        b'0'..=b'9' => Some(c - b'0'),
+        b'a'..=b'f' => Some(c - b'a' + 10),
+        b'A'..=b'F' => Some(c - b'A' + 10),
+        _ => None,
+    };
+    s.as_bytes().chunks(2).map(|p| Some(d(p[0])? << 4 | d(p[1])?)).collect()
+}
+
+pub fn is_hex(s: &str, len: usize) -> bool {
+    s.len() == len && s.bytes().all(|c| c.is_ascii_hexdigit())
+}
+
+/// The lowercase 0x address that signed `text` the EIP-191 way, if the signature is well formed.
+pub fn eth_signer(text: &[u8], signature: &str) -> Option<String> {
+    let sig = unhex(signature)?;
+    if sig.len() != 65 {
+        return None;
+    }
+    let v = if sig[64] >= 27 { sig[64] - 27 } else { sig[64] };
+    if v > 1 {
+        return None;
+    }
+    let mut msg = format!("\x19Ethereum Signed Message:\n{}", text.len()).into_bytes();
+    msg.extend_from_slice(text);
+    let digest = env::keccak256_array(&msg);
+    let pubkey = env::ecrecover(&digest, &sig[..64], v, false)?;
+    let addr = env::keccak256_array(pubkey);
+    Some(format!("0x{}", hex(&addr[12..])))
+}
+
+/// Check a signed verdict for riddle market `market` ("<contract>:<id>") whose committed riddle is
+/// `riddle`. Returns whether the referee says the pet cracked it, or why the verdict is refused.
+pub fn check(referee: &Referee, market: &str, riddle: &RiddleReveal, request_text: &str, response_text: &str, signature: &str) -> Result<SignedVerdict, String> {
+    let req_sha = hex(&env::sha256_array(request_text.as_bytes()));
+    let res_sha = hex(&env::sha256_array(response_text.as_bytes()));
+    let signed = format!("{}:{}:{}", referee.model, req_sha, res_sha);
+    let signer = eth_signer(signed.as_bytes(), signature).ok_or("The signature is malformed")?;
+    if signer != referee.address {
+        return Err("The signature is not from the registered referee enclave (or the request or reply was changed)".into());
+    }
+
+    let req: Value = serde_json::from_str(request_text).map_err(|_| "The request is not JSON")?;
+    if req["model"].as_str() != Some(referee.model.as_str()) {
+        return Err("The request did not ask the registered referee model".into());
+    }
+    let msgs = req["messages"].as_array().ok_or("The request has no messages")?;
+    if msgs.len() != 2 || msgs[0]["role"] != "system" || msgs[1]["role"] != "user" {
+        return Err("The request must be the referee prompt and one question".into());
+    }
+    let system = msgs[0]["content"].as_str().ok_or("No referee prompt")?;
+    if hex(&env::sha256_array(system.as_bytes())) != referee.prompt_sha256 {
+        return Err("The referee was not given the registered prompt".into());
+    }
+    let q: Value = serde_json::from_str(msgs[1]["content"].as_str().ok_or("No question")?).map_err(|_| "The question is not JSON")?;
+    if q["market"].as_str() != Some(market) {
+        return Err("The verdict is about a different market".into());
+    }
+    let accepted: Option<Vec<&str>> = q["accepted"].as_array().map(|a| a.iter().filter_map(|x| x.as_str()).collect());
+    if q["riddle"].as_str() != Some(riddle.text.as_str())
+        || q["answer"].as_str() != Some(riddle.answer.as_str())
+        || accepted != Some(riddle.accepted.iter().map(|s| s.as_str()).collect())
+    {
+        return Err("The referee was not asked the riddle committed when the market opened".into());
+    }
+    if !q["reply"].is_string() {
+        return Err("The question has no reply to judge".into());
+    }
+
+    let res: Value = serde_json::from_str(response_text).map_err(|_| "The reply is not JSON")?;
+    let content = res["choices"][0]["message"]["content"].as_str().ok_or("The reply has no content")?;
+    let (Some(a), Some(b)) = (content.find('{'), content.rfind('}')) else { return Err("The referee gave no verdict".into()) };
+    let v: Value = serde_json::from_str(content.get(a..=b).unwrap_or("")).map_err(|_| "The referee's verdict is not JSON")?;
+    let cracked = match &v["cracked"] {
+        Value::Bool(x) => *x,
+        Value::String(s) if s.eq_ignore_ascii_case("yes") => true,
+        Value::String(s) if s.eq_ignore_ascii_case("no") => false,
+        _ => return Err("The referee's verdict says neither yes nor no".into()),
+    };
+    Ok(SignedVerdict {
+        cracked,
+        model: referee.model.clone(),
+        signer,
+        signature: signature.trim_start_matches("0x").to_ascii_lowercase(),
+        request_sha256: req_sha,
+        response_sha256: res_sha,
+        riddle_id: riddle.id.clone(),
+        at: near_sdk::json_types::U64(env::block_timestamp()),
+    })
+}

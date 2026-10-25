@@ -91,7 +91,25 @@ export async function openRiddleMarket(day: string, pet: string, closeAtMs: numb
 }
 export const openSeasonMarket = (season: string, pets: string[], closeAtMs: number, barred: string[] = []) =>
   call("create_season_market", { season, pets, close_at: String(BigInt(closeAtMs) * 1_000_000n), b: SEASON_B, barred });
-export const resolveRiddle = (marketId: string, cracked: boolean) => call("resolve_riddle", { market_id: marketId, cracked });
+/** The riddle behind a market's commitment, revealed at settlement (see riddlePreimage). */
+export type RiddleReveal = { id: string; text: string; answer: string; accepted: string[]; salt: string };
+/** Commit a riddle market to its riddle on chain, before anyone trades (upgrade 6). */
+export const commitRiddle = (marketId: string, hash: string) => call("commit_riddle", { market_id: marketId, riddle_hash: hash }, "30 Tgas");
+/** Settle a riddle market on the referee's signed verdict (upgrade 6): the contract recomputes the
+    hashes, recovers the enclave's key, and checks the riddle and the market before it proposes. */
+export const resolveRiddleSigned = (marketId: string, riddle: RiddleReveal, proof: { request_text: string; response_text: string; signature: string }, cracked: boolean) =>
+  call("resolve_riddle_signed", { market_id: marketId, riddle, request_text: proof.request_text, response_text: proof.response_text, signature: proof.signature, cracked }, "100 Tgas");
+export type ChainVerdict = { cracked: boolean; model: string; signer: string; signature: string; request_sha256: string; response_sha256: string; riddle_id: string; at: string };
+export const verdictOf = (marketId: string) => view<ChainVerdict>("verdict_of", { market_id: marketId });
+export const riddleCommitment = (marketId: string) => view<string>("riddle_commitment", { market_id: marketId });
+export const refereeOnChain = () => view<{ address: string; model: string; prompt_sha256: string }>("referee");
+
+/* Back the market (upgrade 6): the house pool in shares. Deposits are priced at the pool's best case
+   while markets are open, withdrawals at its worst case, and only the free part can leave. */
+export type PoolInfo = { total_shares: string; value: string; value_low: string; value_high: string; free: string; reserved: string; max_loss_open: string; open_markets: number };
+export type Backer = { account_id: string; shares: string; share_ppm: number; deposited: string; withdrawn: string; value_now: string; value: string; pnl: string };
+export const poolInfo = () => view<PoolInfo>("pool_info");
+export const backerOf = (account: string) => view<Backer | null>("backer", { account_id: account });
 export const resolveDuel = (marketId: string) => call("resolve_duel", { market_id: marketId }, "100 Tgas");
 export const payPet = (petId: string) => call("pay_pet", { pet_id: petId }, "60 Tgas");
 export const voidStale = (marketId: string) => call("void_stale", { market_id: marketId }, "60 Tgas");

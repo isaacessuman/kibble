@@ -2,12 +2,13 @@ import "server-only";
 import { randomBytes } from "node:crypto";
 import { InMemoryKeyStore, Near } from "near-kit";
 import { ARENA, BRAIN, NETWORK, PETS, brainForPets, forget, getPetView, getPetsOf, getPetsPage, getTotalPets, near, type PetView } from "./near";
-import { duelsForPet, getDuel, petAnswer, refereeVerdict, runDuel } from "./arena";
+import { duelsForPet, getDuel, petAnswer, runDuel } from "./arena";
 import { snapLevel, snapLevels, snapshot, snapKey } from "./odds-snap";
 import { deleteDoc, getDoc, insertDoc, putDoc } from "./db";
-import { DUEL_B, RIDDLE_B, book, clarify, finalize, live, markets, openDuelMarket, openRiddleMarket, riddleSeal2, openSeasonMarket, openTournamentMarket, payPet, resolveDuel, resolveRiddle, resolveTournament, riddleSeal, sealRiddle, voidStale, ODDS, type Market } from "./odds";
+import { DUEL_B, RIDDLE_B, book, clarify, finalize, live, markets, openDuelMarket, openRiddleMarket, riddleSeal2, openSeasonMarket, openTournamentMarket, payPet, resolveDuel, resolveRiddleSigned, resolveTournament, commitRiddle as commitOnChain, sealRiddle, voidStale, ODDS, type Market } from "./odds";
+import { signedRiddleVerdict, type RiddleProof } from "./referee";
 import { tournamentOf, weekMarket, weekOf } from "./tournament";
-import { isCorrect, pickRiddle, type Riddle } from "./riddles";
+import { pickRiddle, type Riddle } from "./riddles";
 import { SEASONS, seasonMarket, standings } from "./season";
 import { checkAlerts } from "./odds-alerts";
 
@@ -28,9 +29,11 @@ import { checkAlerts } from "./odds-alerts";
 
 const RIDDLE_PETS = 3;
 const RIDDLE_CLOSE_HOUR = 12;
-/** v2 records are drawn when the market opens, salted, and their hash posted on chain as a note
-    before anyone trades; v1 records (older markets) were drawn at the close. */
-type RiddleRecord = { riddle: Riddle; hash: string; salt?: string; v?: 2; answer?: string; cracked?: boolean; reason?: string; at: number };
+/** v2 records are drawn when the market opens, salted, and their hash committed on chain before
+    anyone trades (commit_riddle, and a note for people); v1 records (older markets) were drawn at the
+    close and can no longer settle. `proof` is the referee's signed verdict the market settled on,
+    kept so anyone can check it again (app/api/odds/[id] shows it once the market is settled). */
+type RiddleRecord = { riddle: Riddle; hash: string; salt?: string; v?: 2; answer?: string; cracked?: boolean; reason?: string; proof?: RiddleProof; at: number };
 
 const BELLS = [12, 18];
 const OPEN_BEFORE = 6 * 3_600_000;
@@ -256,11 +259,16 @@ async function commitRiddle(marketId: string, now: number): Promise<void> {
   const salt = randomBytes(16).toString("hex");
   const rec: RiddleRecord = { riddle, salt, v: 2, hash: riddleSeal2(riddle, salt), at: now };
   if (!(await insertDoc(key, "misc", rec).catch(() => false))) return;
+  // the commitment the contract checks at settlement; the note below is the same hash for people
+  await commitOnChain(marketId, rec.hash).catch((e) => console.error("commit_riddle", marketId, e instanceof Error ? e.message : e));
   await clarify(marketId, `Riddle committed: sha256 ${rec.hash}. The riddle, its answer and the salt are shown after the close, so anyone can check this hash.`);
 }
 
 /** After noon: settle one riddle market (a model call), sealing the riddle before the pet sees it.
-    Due markets are tried oldest first; one that fails this pass doesn't hold up the next. */
+    The pet answers, the referee judges with a signed verdict, and the contract settles only if
+    that signature and the committed riddle check out. Due markets are tried oldest first; one that
+    fails this pass doesn't hold up the next. A market that was never committed can't settle and
+    voids a day after its close. */
 async function riddleClose(now: number, all: Market[]): Promise<string | null> {
   const due = all.filter((x) => x.kind.kind === "riddle" && x.status === "open" && !x.proposal && now >= ms(x.close_at) && now < ms(x.close_at) + 86_400_000)
     .sort((a, b) => ms(a.close_at) - ms(b.close_at) || Number(a.id) - Number(b.id));
@@ -269,33 +277,29 @@ async function riddleClose(now: number, all: Market[]): Promise<string | null> {
     if (m.kind.kind !== "riddle") continue;
     const key = `odds-riddle-${m.id}`;
     try {
-      // the record is created once (insertDoc fails if it exists), then always re-read, so two
-      // runs at once can't seal one riddle and ask another
-      if (!(await getDoc<RiddleRecord>(key).catch(() => null))) {
-        const riddle = await pickRiddle(2);
-        await insertDoc(key, "misc", { riddle, hash: riddleSeal(riddle), at: now } satisfies RiddleRecord).catch(() => false);
-      }
-      let rec = await getDoc<RiddleRecord>(key);
-      if (!rec) throw new Error("no riddle record");
+      let rec = await getDoc<RiddleRecord>(key).catch(() => null);
+      // only a riddle committed (salted) when the market opened can be proven; anything else voids
+      if (!rec?.salt || rec.v !== 2) { notes.push(`riddle market ${m.id}: never committed, it voids a day after the close`); continue; }
       if (!m.sealed) await sealRiddle(m.id, rec.hash);
-      if (rec.cracked === undefined) {
+      if (rec.cracked === undefined || !rec.proof) {
         const pet = await getPetView(m.kind.pet);
         if (!pet) throw new Error("no such pet");
         // the pet thinks at the level it had when the market opened: XP gained since can't change the model
         const level = await snapLevel(snapKey.riddle(m.kind.day, m.kind.pet), pet.id, pet.level);
         const answer = await petAnswer(pet, rec.riddle.text, undefined, level);
-        const verdict = await refereeVerdict(rec.riddle, answer, "(no reply)").catch(() => ({ winner: "draw" as const, reason: "" }));
-        // strict: the answer itself, with a few words around it, not inside a list of guesses
-        const mine = { ...rec, answer, cracked: isCorrect(answer, rec.riddle, { strict: true }) || verdict.winner === "a", reason: verdict.reason?.slice(0, 200) };
-        // one verdict per market, kept in the claim itself: whichever run inserts it first wins, and a run
-        // that dies right after still leaves the verdict for the next one
-        await insertDoc(`${key}-verdict`, "misc", mine).catch(() => false);
-        const won = await getDoc<RiddleRecord>(`${key}-verdict`);
-        if (!won || won.cracked === undefined) throw new Error("no verdict stored yet");
+        // the referee's verdict alone decides, signed in its enclave; the contract checks the signature
+        const v = await signedRiddleVerdict(`${ODDS}:${m.id}`, rec.riddle, answer);
+        const mine: RiddleRecord = { ...rec, answer, cracked: v.cracked, reason: v.reason.slice(0, 200), proof: v.proof };
+        // one signed verdict per market, kept in the claim itself: whichever run inserts it first wins,
+        // and a run that dies right after still leaves the verdict for the next one
+        await insertDoc(`${key}-signed`, "misc", mine).catch(() => false);
+        const won = await getDoc<RiddleRecord>(`${key}-signed`);
+        if (!won?.proof || won.cracked === undefined) throw new Error("no verdict stored yet");
         await putDoc(key, "misc", won).catch(() => undefined);
         rec = won;
       }
-      await resolveRiddle(m.id, Boolean(rec.cracked));
+      if (!rec.proof || !rec.salt) throw new Error("no signed verdict");
+      await resolveRiddleSigned(m.id, { id: rec.riddle.id, text: rec.riddle.text, answer: rec.riddle.answer, accepted: rec.riddle.accepted, salt: rec.salt }, rec.proof, Boolean(rec.cracked));
       return [...notes, `riddle market ${m.id}: ${rec.cracked ? "cracked" : "missed"}`].join("; ");
     } catch (e) {
       notes.push(`riddle market ${m.id}: ${e instanceof Error ? e.message.slice(0, 60) : "failed"}`);

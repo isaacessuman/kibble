@@ -17,9 +17,12 @@
 //!   took profit out by selling; the house's own stake is never used, so wash trades gain nothing.
 //! - The accounts that write results (brain, admin) and the owners of a duel's pets cannot trade.
 //!
-//! Fees: 2% of every buy and sell, held in the market until it ends: 1% to the treasury, 1% to the
-//! pet the trade was about, paid into its bowl on pets.kibble.near. On a void, what is not refunded
-//! (fees included) goes back to the pool.
+//! Fees: 2% of every buy and sell, held in the market until it ends: 1% to the house pool, which is
+//! its backers' (`pool.rs`), 1% to the pet the trade was about, paid into its bowl on
+//! pets.kibble.near. On a void, what is not refunded (fees included) goes back to the pool.
+//!
+//! A riddle market settles only on the AI referee's verdict, signed inside its enclave on NEAR AI
+//! Cloud and checked here against the riddle committed when the market opened (`referee.rs`).
 
 use near_sdk::json_types::{U128, U64};
 use near_sdk::serde::Deserialize;
@@ -28,7 +31,10 @@ use near_sdk::store::{IterableMap, LookupMap};
 use near_sdk::{env, log, near, require, AccountId, BorshStorageKey, Gas, NearToken, PanicOnDefault, Promise, PromiseError, PromiseOrValue};
 
 pub mod lmsr;
+pub mod pool;
+pub mod referee;
 use lmsr::FP;
+use referee::{Referee, RiddleReveal, SignedVerdict};
 
 /// Shares and NEAR are both counted in yoctoNEAR on the outside and micro-NEAR inside the maths.
 const MICRO: u128 = 1_000_000_000_000_000_000;
@@ -78,6 +84,17 @@ enum Key {
     VoidBasis,
     /// per voided market: (pot, basis) fixed at the void, for pro-rata refunds
     VoidPot,
+    /// per riddle market: the riddle's commitment, written before any trade
+    Commits,
+    /// per riddle market: the signed verdict it settled on
+    Verdicts,
+    /// the registered referee enclave (one entry)
+    Referee,
+    /// the backers' pool: total shares (one entry)
+    Lp,
+    Backers,
+    /// the ids of the markets still open (one entry)
+    OpenIds,
 }
 
 fn kind_key(k: &MarketKind) -> String {
@@ -202,7 +219,8 @@ pub struct Market {
     pub reserve: u128,
     /// money the market maker holds from trades (costs in − proceeds out), yocto
     pub cash: u128,
-    /// fees held until the market ends: treasury part, and per outcome the pet's part, yocto
+    /// fees held until the market ends: the house's part (to the pool's backers; the field keeps its
+    /// old name), and per outcome the pet's part, yocto
     pub fee_treasury: u128,
     pub fee_pets: Vec<u128>,
     /// money still owed to holders after resolution (paid out by claims), yocto
@@ -344,7 +362,7 @@ fn ppm(fp: i128) -> u32 {
 impl Contract {
     #[init]
     pub fn new(config: Config) -> Self {
-        Self {
+        let c = Self {
             config,
             markets: IterableMap::new(Key::Markets),
             next_id: 1,
@@ -356,26 +374,48 @@ impl Contract {
             pool: 0,
             reserved: 0,
             treasury: 0,
+        };
+        pool::init_lp(&c.config.admin, 0);
+        pool::set_open_ids(vec![]);
+        c
+    }
+
+    /// The upgrade that adds backers and signed riddle verdicts. The main state is unchanged; the
+    /// house's money (free pool and stakes in open markets) becomes the admin's pool shares, one per
+    /// yocto, and the open markets are indexed. Running it again changes nothing.
+    #[private]
+    #[init(ignore_state)]
+    pub fn migrate() -> Self {
+        let c: Contract = env::state_read().expect("No state to migrate");
+        if !pool::lp_ready() {
+            pool::init_lp(&c.config.admin, c.pool + c.reserved);
+            let open: Vec<u64> = c.markets.iter().filter(|(_, m)| m.status == Status::Open).map(|(id, _)| *id).collect();
+            pool::set_open_ids(open);
         }
+        c
     }
 
     // ------------------------------------------------------------------ house
 
-    /// Admin: add NEAR to the pool that funds new markets.
+    /// Admin: add NEAR to the pool that funds new markets, as the admin's pool shares (any amount).
     #[payable]
     pub fn fund(&mut self) -> U128 {
         self.assert_admin();
-        self.pool += env::attached_deposit().as_yoctonear();
+        self.internal_deposit(self.config.admin.clone(), env::attached_deposit().as_yoctonear());
         U128(self.pool)
     }
 
-    /// Admin: take NEAR back out of the unreserved pool.
+    /// Admin: take about `amount` back out of the free pool, burning the admin's shares for it at
+    /// the price every backer withdraws at.
     pub fn withdraw_pool(&mut self, amount: U128) -> Promise {
         self.assert_admin();
-        require!(amount.0 <= self.pool, "Not that much unreserved in the pool");
-        self.pool -= amount.0;
-        self.assert_solvent_after(amount.0);
-        Promise::new(self.config.admin.clone()).transfer(NearToken::from_yoctonear(amount.0))
+        let admin = self.config.admin.clone();
+        let info = self.pool_info();
+        require!(info.value_low.0 > 0, "The pool is empty");
+        // round the shares up, so the admin never takes more than the shares are worth
+        let shares = pool::mul_div(amount.0, info.total_shares.0, info.value_low.0) + 1;
+        let out = self.internal_withdraw(&admin, shares);
+        Promise::new(admin).transfer(NearToken::from_yoctonear(out))
     }
 
     pub fn withdraw_treasury(&mut self, amount: U128) -> Promise {
@@ -456,6 +496,9 @@ impl Contract {
         index.insert(kind_key(&kind), id);
         index.flush();
         let n = outcomes.len();
+        let mut open = pool::open_ids();
+        open.push(id);
+        pool::set_open_ids(open);
         self.markets.insert(id, Market {
             kind, question, outcomes, b: b / MICRO, q: vec![0; n], close_at, created_at: env::block_timestamp(), status: Status::Open, winner: None,
             reserve, cash: 0, fee_treasury: 0, fee_pets: vec![0; n], owed: 0, volume: 0, trades: 0, sealed_hash: None, barred, resolving: false,
@@ -774,16 +817,88 @@ impl Contract {
         self.propose(market_id.0, winner);
     }
 
-    /// Brain, after the close: settle a riddle market. The riddle must have been sealed first;
-    /// `cracked` is the referee's verdict on the pet's own answer.
+    /// Riddle markets no longer settle on the brain's word: see `resolve_riddle_signed`.
     pub fn resolve_riddle(&mut self, market_id: U64, cracked: bool) {
+        let _ = (market_id, cracked);
+        env::panic_str("A riddle market settles only with the referee's signed verdict: call resolve_riddle_signed");
+    }
+
+    /// Brain, before anyone trades: commit a riddle market to its riddle, as
+    /// sha256("riddle2:<id>|<text>|<answer>|<accepted joined by ,>|<salt>"). The salt keeps the
+    /// riddle secret until the close; the hash fixes it, so it can't be swapped once the odds move.
+    pub fn commit_riddle(&mut self, market_id: U64, riddle_hash: String) {
+        self.assert_brain();
+        let m = self.markets.get(&market_id.0).expect("No such market");
+        require!(matches!(m.kind, MarketKind::Riddle { .. }), "Not a riddle market");
+        require!(m.status == Status::Open && env::block_timestamp() < m.close_at, "This market is closed");
+        require!(m.trades == 0, "Commit the riddle before anyone trades");
+        require!(referee::is_hex(&riddle_hash, 64), "riddle_hash is 64 hex characters");
+        let mut commits: LookupMap<u64, String> = LookupMap::new(Key::Commits);
+        require!(!commits.contains_key(&market_id.0), "This market's riddle is already committed");
+        commits.insert(market_id.0, riddle_hash.to_ascii_lowercase());
+        commits.flush();
+        log!("EVENT_JSON:{}", serde_json::json!({"standard":"kibble-odds","version":"1.0.0","event":"riddle_committed","data":{"id":market_id,"hash":riddle_hash.to_ascii_lowercase()}}));
+    }
+
+    /// The riddle a market is committed to: from `commit_riddle`, or, for a market opened before it
+    /// existed, the first "Riddle committed: sha256 <hash>" note, posted before the close.
+    pub fn riddle_commitment(&self, market_id: U64) -> Option<String> {
+        let commits: LookupMap<u64, String> = LookupMap::new(Key::Commits);
+        if let Some(h) = commits.get(&market_id.0) {
+            return Some(h.clone());
+        }
+        let m = self.markets.get(&market_id.0)?;
+        let notes: LookupMap<u64, Vec<Note>> = LookupMap::new(Key::Notes);
+        let first = notes.get(&market_id.0)?.iter().find(|n| n.text.starts_with("Riddle committed: sha256 "))?.clone();
+        let h = first.text.get(25..89)?;
+        (first.at.0 < m.close_at && referee::is_hex(h, 64)).then(|| h.to_ascii_lowercase())
+    }
+
+    /// Admin: register the referee enclave, after checking NEAR AI Cloud's attestation report for
+    /// `model`: its signing `address` (0x…), and the sha256 of the riddle-market referee prompt.
+    pub fn set_referee_key(&mut self, address: String, model: String, prompt_sha256: String) {
+        self.assert_admin();
+        let address = address.to_ascii_lowercase();
+        require!(address.starts_with("0x") && referee::is_hex(&address[2..], 40), "address is 0x and 40 hex characters");
+        require!(!model.is_empty() && model.len() <= 100, "Bad model name");
+        require!(referee::is_hex(&prompt_sha256, 64), "prompt_sha256 is 64 hex characters");
+        let mut book: LookupMap<u8, Referee> = LookupMap::new(Key::Referee);
+        book.insert(0, Referee { address: address.clone(), model, prompt_sha256: prompt_sha256.to_ascii_lowercase() });
+        book.flush();
+        log!("EVENT_JSON:{}", serde_json::json!({"standard":"kibble-odds","version":"1.0.0","event":"referee_set","data":{"address":address}}));
+    }
+
+    pub fn referee(&self) -> Option<Referee> {
+        LookupMap::<u8, Referee>::new(Key::Referee).get(&0).cloned()
+    }
+
+    /// Brain, after the close: settle a riddle market on the referee's signed verdict. `riddle` is the
+    /// committed riddle revealed; `request_text` and `response_text` are the exact bytes sent to and
+    /// received from NEAR AI Cloud; `signature` is the enclave's. Any failed check refuses; the
+    /// verdict, if it stands, is proposed like any house-settled result (and can be flagged).
+    pub fn resolve_riddle_signed(&mut self, market_id: U64, riddle: RiddleReveal, request_text: String, response_text: String, signature: String, cracked: bool) -> SignedVerdict {
         self.assert_brain();
         let m = self.markets.get(&market_id.0).cloned().expect("No such market");
         require!(matches!(m.kind, MarketKind::Riddle { .. }), "Not a riddle market");
         require!(m.status == Status::Open, "Already ended");
         require!(env::block_timestamp() >= m.close_at, "Trading is still open");
-        require!(m.sealed_hash.is_some(), "Seal the riddle first");
+        let committed = self.riddle_commitment(market_id).expect("This market was never committed to a riddle");
+        let revealed = referee::hex(&env::sha256_array(referee::preimage(&riddle).as_bytes()));
+        require!(revealed == committed, "That is not the riddle committed when the market opened");
+        let r = self.referee().expect("No referee enclave is registered");
+        let market = format!("{}:{}", env::current_account_id(), market_id.0);
+        let verdict = referee::check(&r, &market, &riddle, &request_text, &response_text, &signature).unwrap_or_else(|e| env::panic_str(&e));
+        require!(verdict.cracked == cracked, "The referee's signed verdict says otherwise");
+        let mut book: LookupMap<u64, SignedVerdict> = LookupMap::new(Key::Verdicts);
+        book.insert(market_id.0, verdict.clone());
+        book.flush();
         self.propose(market_id.0, Some(if cracked { 0 } else { 1 }));
+        verdict
+    }
+
+    /// The signed verdict a riddle market settled on, for anyone to re-check.
+    pub fn verdict_of(&self, market_id: U64) -> Option<SignedVerdict> {
+        LookupMap::<u64, SignedVerdict>::new(Key::Verdicts).get(&market_id.0).cloned()
     }
 
     fn propose(&mut self, id: u64, outcome: Option<u8>) {
@@ -910,14 +1025,17 @@ impl Contract {
         require!(m.status == Status::Open, "This market has already ended");
         let held = m.cash + m.reserve + m.fee_treasury + m.fee_pets.iter().sum::<u128>();
         self.reserved -= m.reserve;
+        let mut open = pool::open_ids();
+        open.retain(|x| *x != id);
+        pool::set_open_ids(open);
         match winner {
             Some(w) => {
                 let owed = m.q[w as usize] * MICRO;
                 // the LMSR guarantees cash + reserve covers the winner's shares
                 let covered = owed.min(m.cash + m.reserve);
                 m.owed = covered;
-                self.pool += m.cash + m.reserve - covered;
-                self.treasury += m.fee_treasury;
+                // the house's half of the fees goes to the pool's backers
+                self.pool += m.cash + m.reserve - covered + m.fee_treasury;
                 for (i, f) in m.fee_pets.iter().enumerate() {
                     if *f > 0 {
                         // a riddle market's fees all go to the pet it is about

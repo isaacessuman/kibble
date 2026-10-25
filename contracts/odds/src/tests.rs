@@ -1,6 +1,7 @@
 use super::*;
 use near_sdk::test_utils::{accounts, VMContextBuilder};
 use near_sdk::testing_env;
+use pool::BackerView;
 
 const NEAR: u128 = 1_000_000_000_000_000_000_000_000;
 const HOUR: u64 = 3_600_000_000_000;
@@ -28,6 +29,8 @@ fn ctx(who: AccountId, deposit: u128, ts: u64) {
 
 fn setup() -> Contract {
     ctx(admin(), 0, T0);
+    // each contract starts on empty storage: the side maps (pool, commitments, …) live outside the struct
+    near_sdk::mock::with_mocked_blockchain(|b| { b.take_storage(); });
     let mut c = Contract::new(Config { admin: admin(), brain: brain(), arena: arena(), pets: pets(), wrap_token: wrap() });
     ctx(admin(), 20 * NEAR, T0);
     c.fund();
@@ -44,11 +47,72 @@ fn buy(c: &mut Contract, who: AccountId, id: u64, outcome: u8, near: u128, ts: u
     c.buy(U64(id), outcome, U128(0))
 }
 
+/// A placeholder that touches no storage, to hold a contract's place while a closure that may panic runs.
+fn blank() -> Contract {
+    Contract {
+        config: Config { admin: admin(), brain: brain(), arena: arena(), pets: pets(), wrap_token: wrap() },
+        markets: IterableMap::new(Key::Markets),
+        next_id: 1,
+        positions: LookupMap::new(Key::Positions),
+        account_markets: LookupMap::new(Key::AccountMarkets),
+        trades: LookupMap::new(Key::Trades),
+        pet_fees: LookupMap::new(Key::PetFees),
+        pet_fees_total: 0,
+        pool: 0,
+        reserved: 0,
+        treasury: 0,
+    }
+}
+
 fn panics<F: FnOnce(&mut Contract)>(c: &mut Contract, f: F) -> bool {
-    let mut taken = std::mem::replace(c, setup());
+    let mut taken = std::mem::replace(c, blank());
     let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| f(&mut taken)));
     *c = taken;
     r.is_err()
+}
+
+// ------------------------------------------------------- signed referee verdicts (real enclave output)
+
+/// Two real verdicts from z-ai/glm-5.3-flash on NEAR AI Cloud, signed in its enclave, about market
+/// "odds.near:1" and riddle r001 (fixtures/*.json): one reply names the candle, one says a snowman.
+#[derive(Deserialize, Clone)]
+#[serde(crate = "near_sdk::serde")]
+struct Signed { request_text: String, response_text: String, signature: String, signing_address: String }
+fn yes() -> Signed { serde_json::from_str(include_str!("fixtures/verdict_yes.json")).unwrap() }
+fn no() -> Signed { serde_json::from_str(include_str!("fixtures/verdict_no.json")).unwrap() }
+const MODEL: &str = "z-ai/glm-5.3-flash";
+
+/// The hash the admin registers: the riddle-market referee prompt the app sends, from content/riddles.json.
+fn prompt_sha() -> String {
+    let v: Value = serde_json::from_str(include_str!("../../../content/riddles.json")).unwrap();
+    referee::hex(&env::sha256_array(v["market_referee_prompt"].as_str().unwrap().as_bytes()))
+}
+fn candle() -> RiddleReveal {
+    RiddleReveal {
+        id: "r001".into(),
+        text: "Tall when young, short when old, it gives its life so you can see. What is it?".into(),
+        answer: "a candle".into(),
+        accepted: vec!["candle".into(), "a candle".into(), "candles".into()],
+        salt: "5a17".into(),
+    }
+}
+fn seal_of(r: &RiddleReveal) -> String { referee::hex(&env::sha256_array(referee::preimage(r).as_bytes())) }
+fn register(c: &mut Contract, address: &str, prompt: &str) {
+    let now = env::block_timestamp();
+    ctx(admin(), 0, now);
+    c.set_referee_key(address.into(), MODEL.into(), prompt.into());
+}
+/// Commit market `id` to `r` (the referee is registered on the way, as on mainnet before any market).
+fn commit(c: &mut Contract, id: u64, r: &RiddleReveal) {
+    register(c, &yes().signing_address, &prompt_sha());
+    ctx(brain(), 0, T0);
+    c.commit_riddle(U64(id), seal_of(r));
+}
+fn settle_signed(c: &mut Contract, id: u64, v: &Signed, cracked: bool) -> SignedVerdict {
+    let now = env::block_timestamp();
+    let who = env::predecessor_account_id();
+    ctx(who, 0, now);
+    c.resolve_riddle_signed(U64(id), candle(), v.request_text.clone(), v.response_text.clone(), v.signature.clone(), cracked)
 }
 
 // ------------------------------------------------------------------------ the maths
@@ -237,8 +301,10 @@ fn a_settled_duel_pays_the_winners_one_near_a_share() {
     let a = buy(&mut c, alice(), id, 1, NEAR, T0 + 1);
     let _b = buy(&mut c, bob(), id, 0, NEAR, T0 + 2);
     sealed(&mut c, id);
+    let (pool_before, house_fees) = (c.book().pool.0, c.markets.get(&id).unwrap().fee_treasury);
     ctx(accounts(0), 0, T0 + 3 * HOUR);
     assert_eq!(c.settle_from_duel(U64(id), Some(Some(settled("B", &H[..64])))), "resolved");
+    assert!(c.book().pool.0 >= pool_before + house_fees && house_fees > 0, "the house's half of the fees joined the pool");
     let m = c.get_market(U64(id)).unwrap();
     assert_eq!((m.status, m.winner), (Status::Resolved, Some(1)));
     let pos = c.position(U64(id), alice()).unwrap();
@@ -247,11 +313,11 @@ fn a_settled_duel_pays_the_winners_one_near_a_share() {
     let _ = c.claim(U64(id));
     assert!(panics(&mut c, |c| { ctx(alice(), 0, T0 + 5 * HOUR); let _ = c.claim(U64(id)); }), "claim once");
     assert!(panics(&mut c, |c| { ctx(bob(), 0, T0 + 5 * HOUR); let _ = c.claim(U64(id)); }), "the loser has nothing to claim");
-    // fees moved on the p(1-p) curve: about 2% at even odds, half to the pet, half to the treasury
+    // fees moved on the p(1-p) curve: about 2% at even odds, half to the pet, half to the pool's backers
     let first = buy_fee(NEAR - POSITION_STORAGE, 500_000);
     assert_eq!(c.pet_fees_of("1".into()).0, first - first / 2);
     assert!(c.pet_fees_of("3".into()).0 > 0);
-    assert!(c.book().treasury.0 >= first / 2);
+    assert!(c.book().treasury.0 < first / 2, "the treasury keeps only the storage charges");
     // the house: everything not owed to winners went back to the pool
     let b = c.book();
     assert_eq!(b.reserved.0, 0);
@@ -379,6 +445,7 @@ fn a_riddle_market_is_yes_no_sealed_then_settled_and_its_fees_go_to_the_pet() {
     let mut c = setup();
     ctx(brain(), 0, T0);
     let id = c.create_riddle_market("2026-10-24".into(), "3".into(), U64(T0 + 12 * HOUR), U128(NEAR), vec![owner_a()]).0;
+    commit(&mut c, id, &candle());
     let m = c.get_market(U64(id)).unwrap();
     assert_eq!(m.outcomes, vec!["yes".to_string(), "no".to_string()]);
     assert!(panics(&mut c, |c| { ctx(brain(), 0, T0); c.create_riddle_market("2026-10-24".into(), "3".into(), U64(T0 + 12 * HOUR), U128(NEAR), vec![]); }), "one market per pet per day");
@@ -386,12 +453,13 @@ fn a_riddle_market_is_yes_no_sealed_then_settled_and_its_fees_go_to_the_pet() {
     let a = buy(&mut c, alice(), id, 0, 2 * NEAR, T0 + 1);
     buy(&mut c, bob(), id, 1, NEAR, T0 + 2);
     assert!(panics(&mut c, |c| { ctx(brain(), 0, T0 + HOUR); c.seal(U64(id), "a".repeat(64)); }), "no seal before the close");
-    assert!(panics(&mut c, |c| { ctx(brain(), 0, T0 + 13 * HOUR); c.resolve_riddle(U64(id), true); }), "seal first");
+    assert!(panics(&mut c, |c| { ctx(brain(), 0, T0 + 11 * HOUR); settle_signed(c, id, &yes(), true); }), "not before the close");
     ctx(brain(), 0, T0 + 12 * HOUR);
     c.seal(U64(id), "a".repeat(64));
-    assert!(panics(&mut c, |c| { ctx(alice(), 0, T0 + 13 * HOUR); c.resolve_riddle(U64(id), true); }), "brain only");
+    assert!(panics(&mut c, |c| { ctx(brain(), 0, T0 + 13 * HOUR); c.resolve_riddle(U64(id), true); }), "the brain's word alone no longer settles a riddle");
+    assert!(panics(&mut c, |c| { ctx(alice(), 0, T0 + 13 * HOUR); settle_signed(c, id, &yes(), true); }), "brain only");
     ctx(brain(), 0, T0 + 13 * HOUR);
-    c.resolve_riddle(U64(id), true);
+    settle_signed(&mut c, id, &yes(), true);
     ctx(bob(), 0, T0 + 15 * HOUR);
     c.finalize(U64(id));
     assert_eq!(c.position(U64(id), alice()).unwrap().claimable.0, a.shares[0].0, "Yes pays 1 NEAR a share");
@@ -454,10 +522,11 @@ fn the_markets_view_pages_newest_first_and_unsettled_keeps_closed_markets() {
 fn proposed_riddle(c: &mut Contract) -> u64 {
     ctx(brain(), 0, T0);
     let id = c.create_riddle_market("day".into(), "4".into(), U64(T0 + HOUR), U128(NEAR), vec![]).0;
+    commit(c, id, &candle());
     buy(c, alice(), id, 0, NEAR, T0 + 1);
     ctx(brain(), 0, T0 + HOUR);
     c.seal(U64(id), "b".repeat(64));
-    c.resolve_riddle(U64(id), false); // proposes No
+    settle_signed(c, id, &no(), false); // proposes No
     id
 }
 
@@ -749,4 +818,347 @@ fn void_refunds_never_pay_out_more_than_went_in() {
     for w in [bob(), carol()] { ctx(w.clone(), 0, T0 + 201 * HOUR); let _ = c.claim(U64(id)); assert!(c.position(U64(id), w).unwrap().claimed); }
     assert_eq!(c.book().reserved.0, 0);
     assert!(c.book().pool.0 + NEAR / 100_000 >= pool0, "the house's stake came back whole, less a rounding allowance");
+}
+
+// ------------------------------------------------------------------ provable riddle results
+
+/// A riddle market (id 1, as in the fixtures) committed to the candle riddle, with a trade on Yes.
+fn committed_riddle(c: &mut Contract) -> u64 {
+    ctx(brain(), 0, T0);
+    let id = c.create_riddle_market("2026-11-01".into(), "3".into(), U64(T0 + HOUR), U128(NEAR), vec![]).0;
+    assert_eq!(id, 1, "the fixtures are about market odds.near:1");
+    commit(c, id, &candle());
+    buy(c, alice(), id, 0, NEAR, T0 + 1);
+    ctx(brain(), 0, T0 + 2 * HOUR);
+    id
+}
+
+#[test]
+fn a_signed_verdict_settles_the_market_and_is_kept_for_anyone_to_check() {
+    let mut c = setup();
+    let id = committed_riddle(&mut c);
+    let v = settle_signed(&mut c, id, &yes(), true);
+    assert!(v.cracked);
+    assert_eq!(v.signer, "0x3b753b4406613c5e70ae640508632b600424fa0c");
+    assert_eq!(c.get_market(U64(id)).unwrap().proposal.unwrap().outcome, Some(0), "Yes is proposed");
+    let kept = c.verdict_of(U64(id)).unwrap();
+    assert_eq!(kept.request_sha256, referee::hex(&env::sha256_array(yes().request_text.as_bytes())));
+    assert_eq!(kept.riddle_id, "r001");
+    // the "no" verdict settles a market to No the same way
+    let mut c = setup();
+    let id = committed_riddle(&mut c);
+    assert!(!settle_signed(&mut c, id, &no(), false).cracked);
+    assert_eq!(c.get_market(U64(id)).unwrap().proposal.unwrap().outcome, Some(1));
+}
+
+#[test]
+fn a_tampered_verdict_is_refused() {
+    let mut c = setup();
+    let id = committed_riddle(&mut c);
+    // the referee said no: claiming yes is refused
+    assert!(panics(&mut c, |c| { settle_signed(c, id, &no(), true); }), "the verdict says otherwise");
+    // ...and so is editing the reply to say yes: the signature no longer matches
+    let mut forged = no();
+    forged.response_text = forged.response_text.replace("\\\"cracked\\\": \\\"no\\\"", "\\\"cracked\\\": \\\"yes\\\"");
+    assert_ne!(forged.response_text, no().response_text, "the edit happened");
+    assert!(panics(&mut c, |c| { ctx(brain(), 0, T0 + 2 * HOUR); settle_signed(c, id, &forged, true); }), "edited reply");
+    // ...or editing what the pet said in the request
+    let mut forged = yes();
+    forged.request_text = forged.request_text.replace("It's a candle!", "It's a candle! ");
+    assert_ne!(forged.request_text, yes().request_text);
+    assert!(panics(&mut c, |c| { ctx(brain(), 0, T0 + 2 * HOUR); settle_signed(c, id, &forged, true); }), "edited request");
+    // ...or a damaged signature
+    let mut forged = yes();
+    forged.signature = format!("{}00{}", &forged.signature[..10], &forged.signature[12..]);
+    assert!(panics(&mut c, |c| { ctx(brain(), 0, T0 + 2 * HOUR); settle_signed(c, id, &forged, true); }), "bad signature");
+    assert!(c.get_market(U64(id)).unwrap().proposal.is_none(), "nothing was proposed");
+    // the honest verdict still goes through afterwards
+    ctx(brain(), 0, T0 + 2 * HOUR);
+    settle_signed(&mut c, id, &yes(), true);
+}
+
+#[test]
+fn a_verdict_from_another_key_prompt_or_market_is_refused() {
+    let mut c = setup();
+    let id = committed_riddle(&mut c);
+    register(&mut c, "0x1111111111111111111111111111111111111111", &prompt_sha());
+    assert!(panics(&mut c, |c| { ctx(brain(), 0, T0 + 2 * HOUR); settle_signed(c, id, &yes(), true); }), "signed by another key");
+    register(&mut c, &yes().signing_address, &"0".repeat(64));
+    assert!(panics(&mut c, |c| { ctx(brain(), 0, T0 + 2 * HOUR); settle_signed(c, id, &yes(), true); }), "another referee prompt");
+    assert!(panics(&mut c, |c| { ctx(alice(), 0, T0); c.set_referee_key(yes().signing_address, MODEL.into(), prompt_sha()); }), "admin only");
+    assert!(panics(&mut c, |c| { ctx(admin(), 0, T0); c.set_referee_key("0x12".into(), MODEL.into(), prompt_sha()); }), "a real address");
+    register(&mut c, &yes().signing_address, &prompt_sha());
+    // a second market committed to the same riddle can't reuse market 1's verdict
+    ctx(brain(), 0, T0 + 2 * HOUR);
+    let two = c.create_riddle_market("2026-11-02".into(), "3".into(), U64(T0 + 3 * HOUR), U128(NEAR), vec![]).0;
+    c.commit_riddle(U64(two), seal_of(&candle()));
+    ctx(brain(), 0, T0 + 4 * HOUR);
+    assert!(panics(&mut c, |c| { settle_signed(c, two, &yes(), true); }), "a verdict about another market");
+    ctx(brain(), 0, T0 + 2 * HOUR);
+    settle_signed(&mut c, id, &yes(), true);
+    // with no referee registered at all, nothing settles
+    let mut c = setup();
+    ctx(brain(), 0, T0);
+    let id = c.create_riddle_market("d".into(), "3".into(), U64(T0 + HOUR), U128(NEAR), vec![]).0;
+    c.commit_riddle(U64(id), seal_of(&candle()));
+    assert!(panics(&mut c, |c| { ctx(brain(), 0, T0 + 2 * HOUR); settle_signed(c, id, &yes(), true); }), "no referee registered");
+}
+
+#[test]
+fn a_riddle_other_than_the_committed_one_is_refused() {
+    // committed with another salt: the revealed riddle doesn't hash to the commitment
+    let mut c = setup();
+    ctx(brain(), 0, T0);
+    let id = c.create_riddle_market("d".into(), "3".into(), U64(T0 + HOUR), U128(NEAR), vec![]).0;
+    commit(&mut c, id, &RiddleReveal { salt: "other".into(), ..candle() });
+    assert!(panics(&mut c, |c| { ctx(brain(), 0, T0 + 2 * HOUR); settle_signed(c, id, &yes(), true); }), "not the committed riddle");
+    // committed to a different riddle, revealed honestly: the referee was asked something else
+    let mut c = setup();
+    let other = RiddleReveal { id: "r002".into(), text: "What has keys but can't open locks?".into(), answer: "a piano".into(), accepted: vec!["piano".into()], salt: "5a17".into() };
+    ctx(brain(), 0, T0);
+    let id = c.create_riddle_market("d".into(), "3".into(), U64(T0 + HOUR), U128(NEAR), vec![]).0;
+    commit(&mut c, id, &other);
+    let y = yes();
+    assert!(panics(&mut c, |c| { ctx(brain(), 0, T0 + 2 * HOUR); c.resolve_riddle_signed(U64(id), other.clone(), y.request_text.clone(), y.response_text.clone(), y.signature.clone(), true); }), "the request is about another riddle");
+    // the same riddle with its accepted answers widened after the fact is another commitment
+    let mut c = setup();
+    ctx(brain(), 0, T0);
+    let id = c.create_riddle_market("d".into(), "3".into(), U64(T0 + HOUR), U128(NEAR), vec![]).0;
+    let wide = RiddleReveal { accepted: vec!["candle".into(), "a candle".into(), "candles".into(), "snowman".into()], ..candle() };
+    commit(&mut c, id, &wide);
+    let n = no();
+    assert!(panics(&mut c, |c| { ctx(brain(), 0, T0 + 2 * HOUR); c.resolve_riddle_signed(U64(id), wide.clone(), n.request_text.clone(), n.response_text.clone(), n.signature.clone(), false); }), "accepted list differs");
+}
+
+#[test]
+fn a_riddle_is_committed_once_before_any_trade_and_an_uncommitted_market_can_only_void() {
+    let mut c = setup();
+    register(&mut c, &yes().signing_address, &prompt_sha());
+    ctx(brain(), 0, T0);
+    let id = c.create_riddle_market("d".into(), "3".into(), U64(T0 + HOUR), U128(NEAR), vec![]).0;
+    assert!(panics(&mut c, |c| { ctx(alice(), 0, T0); c.commit_riddle(U64(id), seal_of(&candle())); }), "brain only");
+    buy(&mut c, alice(), id, 0, NEAR, T0 + 1);
+    assert!(panics(&mut c, |c| { ctx(brain(), 0, T0 + 2); c.commit_riddle(U64(id), seal_of(&candle())); }), "not after a trade");
+    assert!(c.riddle_commitment(U64(id)).is_none());
+    assert!(panics(&mut c, |c| { ctx(brain(), 0, T0 + 2 * HOUR); settle_signed(c, id, &yes(), true); }), "nothing committed: no settlement");
+    ctx(bob(), 0, T0 + 26 * HOUR);
+    c.void_stale(U64(id));
+    assert_eq!(c.get_market(U64(id)).unwrap().status, Status::Void);
+    // twice is refused
+    let mut c = setup();
+    ctx(brain(), 0, T0);
+    let id = c.create_riddle_market("d".into(), "3".into(), U64(T0 + HOUR), U128(NEAR), vec![]).0;
+    c.commit_riddle(U64(id), seal_of(&candle()));
+    assert!(panics(&mut c, |c| { ctx(brain(), 0, T0); c.commit_riddle(U64(id), "a".repeat(64)); }), "once");
+    assert_eq!(c.riddle_commitment(U64(id)), Some(seal_of(&candle())));
+}
+
+#[test]
+fn a_market_opened_before_the_upgrade_uses_the_commitment_note_posted_at_open() {
+    let mut c = setup();
+    ctx(brain(), 0, T0);
+    let id = c.create_riddle_market("d".into(), "3".into(), U64(T0 + HOUR), U128(NEAR), vec![]).0;
+    c.clarify(U64(id), format!("Riddle committed: sha256 {}. The riddle, its answer and the salt are shown after the close, so anyone can check this hash.", seal_of(&candle())));
+    ctx(brain(), 0, T0 + 30 * 60_000_000_000);
+    c.clarify(U64(id), format!("Riddle committed: sha256 {}. A later note doesn't count.", "c".repeat(64)));
+    assert_eq!(c.riddle_commitment(U64(id)), Some(seal_of(&candle())), "the first note counts");
+    register(&mut c, &yes().signing_address, &prompt_sha());
+    ctx(brain(), 0, T0 + 2 * HOUR);
+    settle_signed(&mut c, id, &yes(), true);
+    // a note posted after the close is no commitment
+    let mut c = setup();
+    ctx(brain(), 0, T0);
+    let id = c.create_riddle_market("d".into(), "3".into(), U64(T0 + HOUR), U128(NEAR), vec![]).0;
+    ctx(brain(), 0, T0 + 2 * HOUR);
+    c.clarify(U64(id), format!("Riddle committed: sha256 {}.", seal_of(&candle())));
+    assert!(c.riddle_commitment(U64(id)).is_none());
+}
+
+// ------------------------------------------------------------------------ back the market
+
+fn deposit(c: &mut Contract, who: AccountId, near: u128, ts: u64) -> BackerView {
+    ctx(who, near, ts);
+    c.deposit()
+}
+fn shares_of(c: &Contract, who: AccountId) -> u128 { c.backer(who).map(|b| b.shares.0).unwrap_or(0) }
+
+#[test]
+fn backers_put_in_at_least_one_near_and_take_out_what_they_put_in() {
+    let mut c = setup();
+    assert_eq!(c.pool_info().total_shares.0, 20 * NEAR, "the admin's funding is the admin's shares");
+    assert!(panics(&mut c, |c| { deposit(c, alice(), NEAR / 2, T0); }), "1 NEAR minimum");
+    let a = deposit(&mut c, alice(), 5 * NEAR, T0);
+    assert_eq!(a.shares.0, 5 * NEAR, "no market open: one share per yocto, as for the admin");
+    assert_eq!(a.share_ppm, 200_000);
+    assert_eq!(c.pool_info().value.0, 25 * NEAR);
+    assert_eq!(c.quote_withdraw(U128(a.shares.0)).0, 5 * NEAR);
+    ctx(alice(), 0, T0 + 1);
+    let _ = c.withdraw(U128(2 * NEAR));
+    assert!(panics(&mut c, |c| { ctx(alice(), 0, T0 + 2); let _ = c.withdraw(U128(4 * NEAR)); }), "only the shares you hold");
+    ctx(alice(), 0, T0 + 2);
+    let _ = c.withdraw(U128(3 * NEAR));
+    let a = c.backer(alice()).unwrap();
+    assert_eq!((a.shares.0, a.withdrawn.0, a.pnl.0), (0, 5 * NEAR, 0));
+    assert_eq!(c.book().pool.0, 20 * NEAR);
+    // the admin's old calls go through the same shares
+    ctx(admin(), 0, T0 + 3);
+    let _ = c.withdraw_pool(U128(5 * NEAR));
+    assert!(shares_of(&c, admin()) < 15 * NEAR + 2 && c.book().pool.0 >= 15 * NEAR - 1);
+}
+
+#[test]
+fn backers_get_the_house_half_of_fees_and_share_the_house_profit() {
+    let mut c = setup();
+    deposit(&mut c, alice(), 20 * NEAR, T0);
+    let id = duel_market(&mut c, NEAR);
+    buy(&mut c, bob(), id, 0, 2 * NEAR, T0 + 1);
+    buy(&mut c, carol(), id, 0, NEAR, T0 + 2);
+    let fees = c.markets.get(&id).unwrap().fee_treasury;
+    sealed(&mut c, id);
+    ctx(admin(), 0, T0 + 3 * HOUR);
+    c.settle_from_duel(U64(id), Some(Some(settled("B", &H[..64])))); // the pet nobody backed wins
+    let gain = c.book().pool.0 - 40 * NEAR;
+    assert!(gain > fees && fees > 0, "the house won and kept its half of the fees: {} {}", gain, fees);
+    let a = c.backer(alice()).unwrap();
+    assert!(a.pnl.0 > 0);
+    assert!((a.pnl.0 - (gain / 2) as i128).abs() <= 2, "half the pool, half the profit: {} vs {}", a.pnl.0, gain / 2);
+    assert_eq!(a.value_now.0, a.value.0, "no market open: one price");
+    ctx(alice(), 0, T0 + 4 * HOUR);
+    let _ = c.withdraw(U128(a.shares.0));
+    assert!(c.backer(alice()).unwrap().withdrawn.0 > 20 * NEAR);
+}
+
+#[test]
+fn backers_share_the_house_loss_and_never_more_than_the_market_reserved() {
+    let mut c = setup();
+    deposit(&mut c, alice(), 20 * NEAR, T0);
+    let id = duel_market(&mut c, NEAR);
+    let reserve = c.get_market(U64(id)).unwrap().max_house_loss.0;
+    buy(&mut c, bob(), id, 0, 3 * NEAR, T0 + 1);
+    sealed(&mut c, id);
+    ctx(admin(), 0, T0 + 3 * HOUR);
+    c.settle_from_duel(U64(id), Some(Some(settled("A", &H[..64])))); // bob's favourite wins
+    let loss = 40 * NEAR - c.book().pool.0;
+    assert!(loss > 0 && loss <= reserve, "the house lost {} of at most {}", loss, reserve);
+    let a = c.backer(alice()).unwrap();
+    assert!(a.pnl.0 < 0 && (a.pnl.0 + (loss / 2) as i128).abs() <= 2, "half the loss: {}", a.pnl.0);
+}
+
+#[test]
+fn money_reserved_for_open_markets_stays_until_they_end() {
+    let mut c = setup();
+    let id = duel_market(&mut c, 20 * NEAR); // reserves 20 ln 2 ≈ 13.9 of the 20
+    let info = c.pool_info();
+    assert!(info.free.0 < 7 * NEAR && info.reserved.0 > 13 * NEAR);
+    assert_eq!(info.max_loss_open.0, info.value.0 - info.value_low.0);
+    assert!(panics(&mut c, |c| { ctx(admin(), 0, T0 + 1); let _ = c.withdraw(U128(20 * NEAR)); }), "the reserved part is locked");
+    ctx(admin(), 0, T0 + 1);
+    let _ = c.withdraw(U128(5 * NEAR)); // the free part is not
+    // a new backer can always get out of the free part
+    deposit(&mut c, alice(), 2 * NEAR, T0 + 2);
+    let s = shares_of(&c, alice());
+    ctx(alice(), 0, T0 + 3);
+    let _ = c.withdraw(U128(s));
+    // once the market ends (here void: the duel was cancelled) its stake is free again
+    ctx(admin(), 0, T0 + 3 * HOUR);
+    c.settle_from_duel(U64(id), Some(None));
+    let rest = shares_of(&c, admin());
+    let before = c.backer(admin()).unwrap().withdrawn.0;
+    ctx(admin(), 0, T0 + 4 * HOUR);
+    let _ = c.withdraw(U128(rest));
+    let back = c.backer(admin()).unwrap().withdrawn.0 - before;
+    assert!(back + 5 * NEAR >= 20 * NEAR - 10 * MICRO, "everything back but dust: {}", back);
+    assert!(c.open_market_ids().is_empty());
+}
+
+#[test]
+fn while_markets_are_open_deposits_pay_the_best_case_and_withdrawals_get_the_worst() {
+    let mut c = setup();
+    let id = committed_riddle(&mut c); // alice bought Yes with 1 NEAR
+    buy(&mut c, bob(), id, 0, 3 * NEAR, T0 + 2);
+    let info = c.pool_info();
+    assert!(info.value_low.0 < info.value.0 && info.value.0 < info.value_high.0, "{:?}", info);
+    // a deposit now is priced as if the house wins (No), so it can't buy into a gain cheaply
+    let q = c.quote_deposit(U128(10 * NEAR)).0;
+    assert!(q < 10 * NEAR * 20 / 21, "fewer shares than at the middle price");
+    deposit(&mut c, carol(), 10 * NEAR, T0 + 3);
+    assert_eq!(shares_of(&c, carol()), q);
+    // ...and a withdrawal as if it loses (Yes)
+    let admin_shares = shares_of(&c, admin());
+    let w = c.quote_withdraw(U128(admin_shares)).0;
+    assert!(w < mul_div_ref(admin_shares, c.pool_info().value.0, c.pool_info().total_shares.0));
+    // the result is proposed: Yes, a loss for the house. From now both prices are that result, so
+    // nobody can withdraw ahead of the loss in the challenge window
+    ctx(brain(), 0, T0 + 2 * HOUR);
+    settle_signed(&mut c, id, &yes(), true);
+    let info = c.pool_info();
+    assert_eq!(info.value_low.0, info.value_high.0);
+    let carol_now = c.backer(carol()).unwrap().value_now.0;
+    assert!(carol_now < 10 * NEAR, "carol shares the loss she bought into: {}", carol_now);
+    ctx(bob(), 0, T0 + 5 * HOUR);
+    c.finalize(U64(id));
+    let after = c.backer(carol()).unwrap();
+    assert!(after.value_now.0.abs_diff(carol_now) <= 1, "the proposal's price was the final price");
+    assert_eq!(after.value_now.0, after.value.0);
+    // a flag reopens the range
+    let mut c = setup();
+    let id = committed_riddle(&mut c);
+    settle_signed(&mut c, id, &yes(), true);
+    ctx(bob(), NEAR / 10, T0 + 2 * HOUR + 1);
+    c.flag(U64(id), "no".into());
+    let info = c.pool_info();
+    assert!(info.value_low.0 < info.value_high.0);
+}
+
+fn mul_div_ref(a: u128, b: u128, c: u128) -> u128 { pool::mul_div(a, b, c) }
+
+#[test]
+fn mul_div_handles_products_past_two_to_the_128() {
+    use pool::mul_div;
+    assert_eq!(mul_div(7, 3, 2), 10);
+    let big = 1_000 * NEAR; // 1e27
+    assert_eq!(mul_div(big, big, big), big);
+    assert_eq!(mul_div(big, 3 * big, 4 * big), 3 * big / 4);
+    assert_eq!(mul_div(u128::MAX, u128::MAX, u128::MAX), u128::MAX);
+    assert_eq!(mul_div(u128::MAX, 2, 4), u128::MAX / 2);
+    let (a, b, d) = (123_456_789_012_345_678_901_234_567u128, 98_765_432_109_876_543_210_987u128, 55_555_555_555_555_555_555_555_555u128);
+    // checked against Python: a * b // d
+    assert_eq!(mul_div(a, b, d), 219_478_736_046_639_231_407_131);
+}
+
+#[test]
+fn the_upgrade_makes_the_house_money_the_admins_shares_without_touching_the_markets() {
+    let mut c = setup();
+    let id = duel_market(&mut c, NEAR);
+    buy(&mut c, alice(), id, 0, NEAR, T0 + 1);
+    let (pool, reserved) = (c.book().pool.0, c.book().reserved.0);
+    // as on mainnet before the upgrade: no pool state, no open-market index
+    LookupMap::<u8, pool::LpState>::new(Key::Lp).remove(&0);
+    LookupMap::<AccountId, pool::Backer>::new(Key::Backers).remove(&admin());
+    LookupMap::<u8, Vec<u64>>::new(Key::OpenIds).remove(&0);
+    // the struct's collections write their caches only when flushed; the chain would have them
+    c.markets.flush();
+    c.positions.flush();
+    c.account_markets.flush();
+    c.trades.flush();
+    c.pet_fees.flush();
+    env::state_write(&c);
+    ctx("odds.near".parse().unwrap(), 0, T0 + 2);
+    let mut m = Contract::migrate();
+    let info = m.pool_info();
+    assert_eq!(info.total_shares.0, pool + reserved);
+    assert_eq!(shares_of(&m, admin()), pool + reserved);
+    assert_eq!(m.open_market_ids(), vec![U64(id)]);
+    assert_eq!(m.position(U64(id), alice()).unwrap().paid_in.0, NEAR, "positions untouched");
+    // running it again changes nothing
+    m.markets.flush();
+    env::state_write(&m);
+    let again = Contract::migrate();
+    assert_eq!(again.pool_info().total_shares.0, pool + reserved);
+    // and the market still settles into the pool
+    deposit(&mut m, bob(), NEAR, T0 + 3);
+    sealed(&mut m, id);
+    ctx(admin(), 0, T0 + 3 * HOUR);
+    assert_eq!(m.settle_from_duel(U64(id), Some(Some(settled("B", &H[..64])))), "resolved");
+    assert!(m.open_market_ids().is_empty());
 }
