@@ -24,7 +24,7 @@ const ok = (given: string | null) => {
 
 type Update = { message?: { chat: { id: number; first_name?: string }; text?: string } };
 
-const HELP = `I deliver your Kibble pet's daily letter.\n\n/start <pet number> to subscribe (for example /start 3)\n/letter to get today's letters now\n/pets to see which pets write to you\n/stop to end the letters\n/alerts to see your Kibble Odds price alerts\n\nFind your pet's number on its page at ${SITE}.`;
+const HELP = `I'm Kibble on Telegram: your pet's daily letter, hunger pings and Kibble Odds alerts.\n\n/start <pet number> to subscribe (for example /start 3)\n/letter to get today's letters now\n/pets to see which pets write to you\n/stop to end the letters\n/alerts to see your Kibble Odds price alerts\n\nFind your pet's number on its page at ${SITE}.`;
 
 export async function POST(req: Request) {
   if (!telegramConfigured()) return NextResponse.json({ error: "The bot is not configured" }, { status: 503 });

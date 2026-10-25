@@ -152,7 +152,7 @@ The stats page shows this as a funnel, for example "38% of guests linked a walle
 
 ## Phase 3: Kibble inside Telegram (6–10 Nov)
 
-**In one line:** open @KibbleLettersBot and play the whole game without leaving Telegram.
+**In one line:** open @PlayKibbleBot and play the whole game without leaving Telegram.
 
 What it is:
 
@@ -245,6 +245,8 @@ shrink. Provable results, the Mini App and the stats page are the must-haves.
 - Back the market: backers get the house's half of fees; 1 NEAR minimum; no wait beyond money
   locked in open markets.
 - Provable results: riddle markets first, Sunday markets after.
+- Telegram bot renamed: the game lives at @PlayKibbleBot (25 Oct); @KibbleLettersBot replies with a
+  "Kibble has moved" button.
 - Telegram first screen: your pet. Care circles: up to 6, invite by link. Rivalries: similar level.
 - Designs picked (canvas, "Hackathon plan" page): stats **C** (newcomer's trail), verify **B**
   (Locked → Asked → Checked), back the market **A** (the vault), Telegram home **A** (the big pet),
