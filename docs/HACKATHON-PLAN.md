@@ -83,7 +83,7 @@ is exactly what NEAR AI Cloud is for, and Illia and Mert will notice.
 **Done when:** a real riddle market settles with a signed verdict on mainnet. A tampered verdict,
 sent on purpose from a test script, is refused by the contract.
 
-### 1b. Community-backed markets ("back the market")
+### 1b. Community-backed markets: Earn, the Kibble Liquidity Pool (KLP)
 
 **In one line:** anyone can put NEAR into the pool that backs the markets and earn a share of the
 trading fees, instead of you alone carrying all the risk.
@@ -248,6 +248,10 @@ shrink. Provable results, the Mini App and the stats page are the must-haves.
 - Telegram bot renamed: the game lives at @PlayKibbleBot (25 Oct); @KibbleLettersBot replies with a
   "Kibble has moved" button.
 - Telegram first screen: your pet. Care circles: up to 6, invite by link. Rivalries: similar level.
+- Names (25 Oct): the DeFi words people know. "Back the market" is now **Earn** (page: Kibble
+  Liquidity Pool, KLP, at /earn; TVL, KLP price, available / in use, max exposure, PnL). "Verify this
+  result" is the **Resolution** panel (Committed → Judged → Verified). Flag is **Dispute**, the
+  challenge window is the **dispute period**, "Kibble in numbers" is **Stats**.
 - Designs picked (canvas, "Hackathon plan" page): stats **C** (newcomer's trail), verify **B**
   (Locked → Asked → Checked), back the market **A** (the vault), Telegram home **A** (the big pet),
   circles and rivalries **A** (round table + fight poster), streak **A** (flame calendar).

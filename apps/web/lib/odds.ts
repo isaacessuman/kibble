@@ -104,7 +104,7 @@ export const verdictOf = (marketId: string) => view<ChainVerdict>("verdict_of", 
 export const riddleCommitment = (marketId: string) => view<string>("riddle_commitment", { market_id: marketId });
 export const refereeOnChain = () => view<{ address: string; model: string; prompt_sha256: string }>("referee");
 
-/* Back the market (upgrade 6): the house pool in shares. Deposits are priced at the pool's best case
+/* Earn / KLP (upgrade 6): the house pool in shares. Deposits are priced at the pool's best case
    while markets are open, withdrawals at its worst case, and only the free part can leave. */
 export type PoolInfo = { total_shares: string; value: string; value_low: string; value_high: string; free: string; reserved: string; max_loss_open: string; open_markets: number };
 export type Backer = { account_id: string; shares: string; share_ppm: number; deposited: string; withdrawn: string; value_now: string; value: string; pnl: string };

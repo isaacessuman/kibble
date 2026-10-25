@@ -24,7 +24,7 @@ export async function GET(_: Request, { params }: { params: Promise<{ id: string
         // the hash is worked out again here from what is shown, never just read back from the store
         const hash = r.salt ? riddleSeal2(r.riddle, r.salt) : riddleSeal(r.riddle);
         reveal = { id: r.riddle.id, text: r.riddle.text, answer: r.riddle.answer, replies: [{ label: "The pet", text: r.answer, right: r.cracked }], verdict: r.cracked ? "Cracked it" : "Missed", hash, preimage: r.salt ? riddlePreimage(r.riddle, r.salt) : undefined, recomputed: hash === (m.sealed_hash ?? r.hash),
-          // the referee's signed verdict, so a "verify this result" panel can check it in the browser:
+          // the referee's signed verdict, so the Resolution panel can check it in the browser:
           // sha256 both texts, recover the EIP-191 signer of signed_text, compare with the key on chain
           proof: r.proof ? { ...r.proof, salt: r.salt } : undefined };
       }

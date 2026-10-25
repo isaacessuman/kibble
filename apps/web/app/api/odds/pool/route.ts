@@ -6,7 +6,7 @@ export const runtime = "nodejs";
 const ACCOUNT = /^[a-z0-9._-]{2,64}$/;
 const YOCTO = /^\d{1,40}$/;
 
-/** The pool that backs every market, for the Back the market page: its value, what is free and what is
+/** The pool that backs every market, for the Earn page (KLP): its value, what is free and what is
     locked, one backer's position, and quotes for a deposit (NEAR in yocto) or a withdrawal (shares). */
 export async function GET(req: Request) {
   const q = new URL(req.url).searchParams;

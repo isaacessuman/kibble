@@ -521,7 +521,7 @@ const when = (t: number) => new Date(t).toLocaleString("en-GB", { weekday: "shor
 export function stage(m: Market): { key: "open" | "settling" | "resolved" | "void"; label: string } {
   if (m.status === "resolved") return { key: "resolved", label: "Resolved" };
   if (m.status === "void") return { key: "void", label: "Void · refunds" };
-  if (m.proposal) return { key: "settling", label: m.proposal.flagged_by ? "Flagged · admin reviewing" : `Result proposed · final in ${left(m.final_at ?? m.close_at)}` };
+  if (m.proposal) return { key: "settling", label: m.proposal.flagged_by ? "Disputed · admin reviewing" : `Resolution proposed · final in ${left(m.final_at ?? m.close_at)}` };
   if (m.open && m.paused_until) return { key: "settling", label: "Paused · clarification" };
   return m.open ? { key: "open", label: "Open" } : { key: "settling", label: "Closed · settling" };
 }
@@ -533,7 +533,7 @@ export function Timeline({ m }: { m: Market }) {
     { t: "Opened", d: when(ms(m.created_at)), on: true },
     { t: m.kind.kind === "duel" ? "The bell: trading stops" : "Trading closes", d: when(ms(m.close_at)), on: st !== "open" },
     m.proposal && st === "settling"
-      ? { t: m.proposal.flagged_by ? "Flagged: admin settles" : "Result proposed", d: m.proposal.flagged_by ? "under review" : `final ${when(ms(m.final_at ?? m.close_at))}`, on: true }
+      ? { t: m.proposal.flagged_by ? "Disputed: admin settles" : "Resolution proposed", d: m.proposal.flagged_by ? "under review" : `final ${when(ms(m.final_at ?? m.close_at))}`, on: true }
       : { t: st === "void" ? "Voided" : st === "resolved" ? "Resolved" : "Result due by", d: st === "resolved" || st === "void" ? "done" : when(latestResolution(m)), on: st === "resolved" || st === "void" },
     { t: "Claim", d: "any time after", on: st === "resolved" || st === "void" },
   ];
@@ -563,7 +563,7 @@ export function Rules({ m, pets }: { m: Market; pets: Record<string, PetMeta> })
       <dl className="ko-dl">
         <dt>Resolution source</dt><dd>{source}</dd>
         <dt>Void</dt><dd>On {voids}. Everyone gets back what they put in, fees included, less the 0.002 NEAR storage of a first position; if some traders already sold at a profit, refunds are shared pro rata from what is left.</dd>
-        <dt>Settling</dt><dd>{k.kind === "duel" ? "The odds contract reads the arena’s record; no one types the result in." : <>The brain proposes the result. After 2 hours with no flag it is final. Anyone can flag it within those 2 hours with a 0.1 NEAR bond (returned if the result changes); a flagged market is settled by the admin, {acct(ADMIN)}.</>}</dd>
+        <dt>Settling</dt><dd>{k.kind === "duel" ? "The odds contract reads the arena’s record; no one types the result in." : <>The brain posts a proposed resolution. After a 2-hour dispute period with no dispute it is final. Anyone can dispute it in those 2 hours with a 0.1 NEAR bond (returned if the result changes); a disputed market is settled by the admin, {acct(ADMIN)}.</>}</dd>
         <dt>Can’t trade it</dt><dd>{barred}; the contract refuses them.{m.barred?.length ? ` (${m.barred.join(", ")})` : ""}</dd>
         <dt>Fees</dt><dd>0.04 × p × (1 − p) per share, half to the house and half to the pet: 2% of a trade at even odds, less on favourites, more on long shots.</dd>
         <dt>Pays</dt><dd>1 NEAR for each share of the right answer, claimable any time after: claims never expire.</dd>
@@ -610,17 +610,17 @@ export function ProposalCard({ m, pets, onDone }: { m: Market; pets: Record<stri
   const windowOpen = !p.flagged_by && m.final_at && Date.now() < ms(m.final_at);
   const flag = async () => {
     setBusy(true); setNote(null);
-    try { await wallet.call(ODDS, "flag", { market_id: m.id, reason: reason.trim().slice(0, 280) }, toYocto(0.1), "30000000000000"); setNote("Flagged. The admin will settle it; your bond comes back if the result changes."); onDone(); }
-    catch (e) { setNote(describeTxError(e, "The flag did not go through")); } finally { setBusy(false); }
+    try { await wallet.call(ODDS, "flag", { market_id: m.id, reason: reason.trim().slice(0, 280) }, toYocto(0.1), "30000000000000"); setNote("Disputed. The admin will settle it; your bond comes back if the result changes."); onDone(); }
+    catch (e) { setNote(describeTxError(e, "The dispute did not go through")); } finally { setBusy(false); }
   };
   return (
     <div className="ko-card ko-rules ko-proposal">
-      <span className="ko-lbl">{p.flagged_by ? "Flagged result" : "Proposed result"}</span>
-      <p><b>{what}</b>{p.flagged_by ? <> · flagged by {p.flagged_by}{p.flag_reason ? `: “${p.flag_reason}”` : ""}. The admin settles it.</> : m.final_at ? <> · final {when(ms(m.final_at))} unless someone flags it.</> : null}</p>
+      <span className="ko-lbl">{p.flagged_by ? "Disputed resolution" : "Proposed resolution"}</span>
+      <p><b>{what}</b>{p.flagged_by ? <> · disputed by {p.flagged_by}{p.flag_reason ? `: “${p.flag_reason}”` : ""}. The admin settles it.</> : m.final_at ? <> · final {when(ms(m.final_at))} unless someone disputes it (dispute period).</> : null}</p>
       {windowOpen && (wallet.account ? <div className="ko-flag">
-        <input className="ko-input" aria-label="Why the proposed result is wrong" placeholder="Why is it wrong? (shown publicly)" value={reason} maxLength={280} onChange={(e) => setReason(e.target.value)} />
-        <button type="button" className="ko-mini" disabled={busy || reason.trim().length < 4} onClick={flag}>{busy ? "Sign in your wallet" : "Flag · 0.1 NEAR bond"}</button>
-      </div> : <button type="button" className="ko-mini" onClick={() => wallet.connect()}>Connect a wallet to flag it</button>)}
+        <input className="ko-input" aria-label="Why the proposed resolution is wrong" placeholder="Why is it wrong? (shown publicly)" value={reason} maxLength={280} onChange={(e) => setReason(e.target.value)} />
+        <button type="button" className="ko-mini" disabled={busy || reason.trim().length < 4} onClick={flag}>{busy ? "Sign in your wallet" : "Dispute · 0.1 NEAR bond"}</button>
+      </div> : <button type="button" className="ko-mini" onClick={() => wallet.connect()}>Connect a wallet to dispute it</button>)}
       {note && <span className="ko-small">{note}</span>}
     </div>
   );

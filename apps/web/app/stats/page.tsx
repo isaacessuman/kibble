@@ -4,21 +4,21 @@ import { Nav } from "@/components/kibble";
 import { readStats, type Stats } from "@/lib/stats";
 import "./stats.css";
 
-export const metadata: Metadata = { title: "Kibble in numbers", description: "Live usage and money for Kibble, read from NEAR mainnet: pets, the newcomer's path from no wallet to a wallet, and how Kibble pays for itself." };
+export const metadata: Metadata = { title: "Stats · Kibble", description: "Live usage and money for Kibble, read from NEAR mainnet: pets, the newcomer's path from no wallet to a wallet, and how Kibble pays for itself." };
 export const dynamic = "force-dynamic";
 
 const NB = "https://nearblocks.io/address/pets.kibble.near";
 const pct = (n: number, of: number) => (of > 0 ? Math.round((n / of) * 100) : 0);
 const near = (n: number, digits = 2) => `${n.toFixed(digits)} NEAR`;
 
-/* Kibble in numbers (design C, "the newcomer's trail"): the pets walk the path a newcomer takes, from a
+/* Stats (design C, "the newcomer's trail"): the pets walk the path a newcomer takes, from a
    sponsored pet with no wallet to a linked wallet, every step counted on chain; then a jar that pays
    for its own thinking, and the money in and out. Numbers come from the hourly index (lib/stats.ts). */
 export default async function StatsPage() {
   const s = await readStats().catch(() => null);
   return (
     <>
-      <Nav active="In numbers" />
+      <Nav active="Stats" />
       <main className="st">{s ? <Body s={s} /> : <p className="st-empty">The numbers are being counted. Try again in a minute.</p>}</main>
     </>
   );
@@ -39,7 +39,7 @@ function Body({ s }: { s: Stats }) {
     ["Shop (looks)", s.money.shop],
     ["Adoption fees", s.money.adoption],
     ["Breeding", s.money.breeding],
-    ["Market fees, house half", s.money.markets],
+    ["Market fees, house treasury", s.money.markets],
   ];
   const costs: Array<[string, number]> = [["Sponsored guest pets", s.money.sponsored]];
   const inTotal = income.reduce((n, [, v]) => n + v, 0);
@@ -52,14 +52,14 @@ function Body({ s }: { s: Stats }) {
     [String(s.pets.alive), "pets alive", `${s.pets.active7d} active this week`],
     [s.thoughts.toLocaleString("en-US"), "thoughts paid for", "each one a signed AI reply"],
     [String(s.feeds.total), "meals", `${s.feeds.crossChain} from other chains`],
-    [String(s.bets.trades), "trades on pets", `${s.bets.volume.toFixed(2)} NEAR volume`],
+    [`${s.bets.volume.toFixed(2)} Ⓝ`, "volume", `${s.bets.trades} trades on pets`],
     [String(s.shop.sales), "looks sold", near(s.shop.near)],
     [String(s.pets.born), "pets born", "by breeding, traits on chain"],
   ];
   return (
     <>
       <header className="st-head">
-        <span className="st-lbl">Kibble in numbers · live from NEAR mainnet</span>
+        <span className="st-lbl">Kibble stats · live from NEAR mainnet</span>
         <h1>From &ldquo;what&apos;s NEAR?&rdquo; to a wallet.</h1>
         <p>Follow everyone who adopted a pet with no wallet. Every step is counted on chain.</p>
       </header>
@@ -97,10 +97,10 @@ function Body({ s }: { s: Stats }) {
             <span>{s.jar.saved.toFixed(2)} Ⓝ</span>
           </div>
           <div className="st-col">
-            <span className="st-lbl">Pets that pay for themselves</span>
+            <span className="st-lbl">Staking · pets that pay for themselves</span>
             <h2>{jars} {near(s.jar.saved)}, staked.</h2>
             <p className="st-muted">
-              The staking yield goes back into the pets&apos; bowls ({near(s.jar.earned, 4)} so far). At about 5% a year that buys roughly{" "}
+              The staking yield goes back into the pets&apos; bowls ({near(s.jar.earned, 4)} so far). At about 5% APR that buys roughly{" "}
               <b>{pace}</b> without touching the savings. {s.jar.selfFunding} {s.jar.selfFunding === 1 ? "pet thinks" : "pets think"} for free this way.
             </p>
           </div>

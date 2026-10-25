@@ -4,7 +4,7 @@ import { useState } from "react";
 import { recoverMessageAddress, sha256, toBytes } from "viem";
 import type { Market, Note, Reveal } from "./shared";
 
-/* "How we know this result is real" (design B: Locked → Asked → Checked). Everything is re-checked
+/* Resolution (design B: Committed → Judged → Verified). Everything is re-checked
    here, in the visitor's browser, against odds.kibble.near itself (read straight from a public RPC,
    not from our server): the riddle against the hash locked before trading, the referee's request and
    reply against the hashes the contract stored, and the signature against the enclave key the
@@ -65,16 +65,16 @@ export function VerifyCard({ m, r, notes }: { m: Market; r: Reveal & { proof?: P
   };
 
   const items = [
-    { n: 1, t: "Locked", when: lockedNote ? `${at(lockedNote.at)} · before any bet` : "before any bet", tone: "peach", body: "The riddle's fingerprint (a hash) went on chain when the market opened. Nobody, us included, can swap it now.", code: `sha256 ${short(m.sealed_hash ?? r.hash)}` },
-    { n: 2, t: "Asked", when: `${at(Date.parse(m.close_at) * 1e6 || 0)} · market closed`, tone: "lilac", body: `The pet answered on its own. The referee AI, sealed inside NEAR AI Cloud (${proof.model}), judged the answer and signed its verdict.`, code: `sig ${short(proof.signature)}` },
-    { n: 3, t: "Checked", when: "on chain", tone: "mint", body: "The contract matched the riddle to its fingerprint and the signature to the enclave's key before it would settle.", code: `signer ${short(proof.signing_address)}` },
+    { n: 1, t: "Committed", when: lockedNote ? `${at(lockedNote.at)} · before any bet` : "before any bet", tone: "peach", body: "The riddle's fingerprint (a hash) went on chain when the market opened. Nobody, us included, can swap it now.", code: `sha256 ${short(m.sealed_hash ?? r.hash)}` },
+    { n: 2, t: "Judged", when: `${at(Date.parse(m.close_at) * 1e6 || 0)} · market closed`, tone: "lilac", body: `The pet answered on its own. The referee AI, sealed inside NEAR AI Cloud (${proof.model}), judged the answer and signed its verdict.`, code: `sig ${short(proof.signature)}` },
+    { n: 3, t: "Verified", when: "on chain", tone: "mint", body: "The contract matched the riddle to its fingerprint and the signature to the enclave's key before it would settle.", code: `signer ${short(proof.signing_address)}` },
   ];
   return (
     <div className="ko-card kv">
       <div className="kv-head">
         <div>
-          <span className="ko-lbl">{r.verdict} · settled from a signed verdict</span>
-          <h3>How we know this result is real</h3>
+          <span className="ko-lbl">Resolution · {r.verdict} · from a signed verdict</span>
+          <h3>Verify the resolution</h3>
         </div>
         <button type="button" className="kv-btn" onClick={run} disabled={busy}>{busy ? "Checking…" : steps ? "Check again" : "Re-check all three ✓"}</button>
       </div>

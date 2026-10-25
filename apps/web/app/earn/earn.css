@@ -1,4 +1,4 @@
-/* Back the market (design A, the vault): the pool on the left, the deposit box on the right. */
+/* Earn: the Kibble Liquidity Pool (design A, the vault): the pool on the left, the deposit box on the right. */
 .bk{width:min(1200px,100% - 32px);margin-inline:auto;padding:40px 0 80px}
 .bk-grid{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(300px,1fr);gap:24px;align-items:start}
 .bk-left{display:flex;flex-direction:column;gap:16px;min-width:0}
