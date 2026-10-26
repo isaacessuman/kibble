@@ -156,12 +156,15 @@ async function thinkNow(petId: string, text: string, payer: string = petId, from
   // the payer must be able to pay before the model runs: an empty bowl or a spent daily cap would
   // otherwise get a free reply (the charge comes after the model call and would just fail)
   const payerView = payer === petId ? pet : await getPetView(payer);
-  const THOUGHT_COST_YOCTO = thoughtCostYocto(payerView?.level ?? 1);
+  // priced by the thinker's brain (its level picks the model), paid and capped on the payer (round-4 audit)
+  const THOUGHT_COST_YOCTO = thoughtCostYocto(pet.level);
   if (!payerView || payerView.mood === "asleep" || BigInt(payerView.balance) < THOUGHT_COST_YOCTO) throw new Error(`${payerView?.name ?? "The paying pet"} has no kibble to pay for a thought.`);
   const today = Math.floor(Date.now() / 86_400_000);
   const spentToday = Math.floor(payerView.last_active_at / 1e6 / 86_400_000) === today ? BigInt(payerView.daily_spent) : 0n;
   const cap = BigInt(Math.min(1000, 40 + 20 * Math.max(0, payerView.level - 1))) * 10n ** 21n;
   if (spentToday + THOUGHT_COST_YOCTO > cap) throw new Error(`Daily cap reached: ${payerView.name} has spent its thinking budget for today.`);
+  // paying visitors may use at most half of the day's budget, so the owner can always still talk to it
+  if (from === "visitor" && spentToday + THOUGHT_COST_YOCTO > cap / 2n) throw new Error(`Daily cap reached for visitors: ${payerView.name} has talked to visitors enough for today. Come back tomorrow.`);
 
   // how much it may say: by level, and hunger makes it brief
   const maxTokens = replyBudget(pet.level, pet.mood);

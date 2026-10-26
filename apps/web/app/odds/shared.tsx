@@ -13,16 +13,16 @@ export const ODDS = process.env.NEXT_PUBLIC_ODDS_CONTRACT ?? "odds.kibble.near";
 /** Fees on the Kalshi/Polymarket curve (the contract's buy_fee and sell_fee): per share
     FEE_RATE × p × (1 − p), half to the pet and half to the house. As a share of the money that is
     FEE_RATE × (1 − p): 3% at even odds at 0.06, less on favourites, more on long shots. */
-/** The odds contract's fee rate (FEE_RATE_BPS): 0.04 before upgrade 11, 0.06 after (set on Netlify when it deploys). */
-export const FEE_RATE = Number(process.env.NEXT_PUBLIC_ODDS_FEE_RATE ?? 0.04);
+/** The odds contract's fee rate (FEE_RATE_BPS 600 since 26 Oct; NEXT_PUBLIC_ODDS_FEE_RATE on Netlify). */
+export const FEE_RATE = Number(process.env.NEXT_PUBLIC_ODDS_FEE_RATE ?? 0.06);
 /** The fee on a buy that puts `avail` NEAR in at price p (0..1): net × rate × (1 − p), net + fee = avail. */
 export const buyFee = (avail: number, p: number) => { const r = FEE_RATE * (1 - Math.min(1, Math.max(0, p))); return (avail * r) / (1 + r); };
 /** The fee on a sale of `shares` that grosses `gross`: rate × gross × (1 − average price). */
 export const sellFee = (gross: number, shares: number) => (shares > 0 ? FEE_RATE * gross * Math.max(0, 1 - gross / shares) : 0);
 /** The fee as a percentage of a small trade at price p, for labels. */
 export const feePct = (p: number) => FEE_RATE * (1 - p) * 100;
-export { positionStorage } from "@/lib/odds-upgrade";
-import { positionStorage } from "@/lib/odds-upgrade";
+export { ACCOUNT_CHARGE, positionStorage } from "@/lib/odds-upgrade";
+import { ACCOUNT_CHARGE, positionStorage } from "@/lib/odds-upgrade";
 
 export type Kind = { kind: "duel"; duel_id: number } | { kind: "tournament"; week: string } | { kind: "riddle"; day: string; pet: string } | { kind: "season"; season: string };
 /** The riddle a duel or riddle market used, published once the answer is in. */
@@ -156,7 +156,7 @@ export function usePositions(account: string | null | undefined) {
   return { positions: list, markets: held, reload: load };
 }
 
-/** What selling one share fetches now, after the 2% fee (a small sale; big ones move the price). */
+/** What selling one share fetches now, after the fee (a small sale; big ones move the price). */
 export const sellPrice = (m: Market, i: number) => { const p = m.prices[i] / 1e6; return (p * (1 - FEE_RATE * (1 - p))).toFixed(2); };
 
 /** Every outcome's price over the market's logged trades. */
@@ -171,10 +171,21 @@ export function useHistory(m: Market | undefined, trades: Trade[]) {
   }, [m, trades]);
 }
 
-export function preview(m: Market, i: number, side: "buy" | "sell", amount: number, holdingShares: number, fresh: boolean) {
+/** What a buy pays for storage before any shares (the contract's storage_due): a first position in the
+    market, plus the one-off account charge on an account's very first trade. */
+export const storageDue = (id: string | number, fresh: boolean, firstTrade: boolean) => (fresh ? positionStorage(id) : 0) + (firstTrade ? ACCOUNT_CHARGE : 0);
+
+/** Whether the connected account has never traded on Kibble Odds (true until its history says otherwise). */
+export function useFirstTrade(): boolean {
+  const wallet = useWallet();
+  const { fills } = useFills(wallet.account);
+  return fills.length === 0;
+}
+
+export function preview(m: Market, i: number, side: "buy" | "sell", amount: number, holdingShares: number, fresh: boolean, firstTrade = false) {
   const q = m.shares.map(yocto), b = yocto(m.b);
   if (side === "buy") {
-    const avail = Math.max(0, amount - (fresh ? positionStorage(m.id) : 0));
+    const avail = Math.max(0, amount - storageDue(m.id, fresh, firstTrade));
     const fee = buyFee(avail, m.prices[i] / 1e6);
     const spend = avail - fee;
     const sh = sharesFor(q, b, i, spend);
@@ -365,7 +376,9 @@ export function Ticket({ m, i, pet, pets = {}, holding, fresh, onDone, accent = 
   const riddle = m.kind.kind === "riddle";
   const name = riddle ? (i === 0 ? "Yes" : "No") : pet?.name ?? `#${m.outcomes[i]}`;
   const what = riddle ? backing(m, i, { ...pets, ...(pet ? { [pet.id]: pet } : {}) }) : backing(m, i, { ...pets, ...(pet ? { [m.outcomes[i]]: pet } : {}) });
-  const pv = preview(m, i, side, side === "buy" ? amount : Math.min(amount, holding), holding, fresh);
+  const firstTrade = useFirstTrade();
+  const minBuy = Math.max(0.01, storageDue(m.id, fresh, firstTrade) + 0.002);
+  const pv = preview(m, i, side, side === "buy" ? amount : Math.min(amount, holding), holding, fresh, firstTrade);
   const closed = !m.open;
   const slip = useSlippage();
   const before = m.prices[i] / 1e6;
@@ -412,7 +425,7 @@ export function Ticket({ m, i, pet, pets = {}, holding, fresh, onDone, accent = 
         <label className="ko-amount"><span>{side === "buy" ? "Amount" : "Shares"}</span><input inputMode="decimal" value={amt.text} onChange={(e) => amt.onChange(e.target.value)} aria-label={side === "buy" ? "NEAR to spend" : "Shares to sell"} /><em>{side === "buy" ? "NEAR" : "shares"}</em></label>
         <div className="ko-chips">{(side === "buy" ? [0.1, 1, 5, 25] : [0.25, 0.5, 1]).map((v) => <button key={v} type="button" onClick={() => setAmount(side === "buy" ? +(amount + v).toFixed(2) : v === 1 ? holding : +(holding * v).toFixed(6))}>{side === "buy" ? `+${v}` : `${v * 100}%`}</button>)}</div>
         <div className="ko-sum">{side === "buy" ? <>
-          <div><span>You receive (est.)</span><b>{nearFmt(pv.shares)} shares</b></div><div title="If the price moves further than your max slippage before the trade lands, it doesn’t go through and your NEAR stays with you."><span>Receive at least</span><b>{nearFmt(least)} shares</b></div><div><span>Average price</span><b>{pv.avg.toFixed(3)}</b></div><div><span>Price after your buy</span><b>{pv.priceAfter.toFixed(3)}</b></div><div><span>Price impact</span><b className={impactLevel(impact) ? "is-warn" : ""}>{impact.toFixed(2)}%</b></div><div><span>Fee ({feePct(m.prices[i] / 1e6).toFixed(1)}%, half to the pet){fresh ? " + first-position storage" : ""}</span><b>{nearFmt(pv.fee + (fresh ? positionStorage(m.id) : 0), 3)}</b></div><div className="is-pay"><span>Pays if {riddle ? (i === 0 ? "it cracks it" : "it misses") : `${name} ${m.kind.kind === "season" ? "tops the season" : "wins"}`}</span><b>{nearFmt(pv.pays)} NEAR</b></div>
+          <div><span>You receive (est.)</span><b>{nearFmt(pv.shares)} shares</b></div><div title="If the price moves further than your max slippage before the trade lands, it doesn’t go through and your NEAR stays with you."><span>Receive at least</span><b>{nearFmt(least)} shares</b></div><div><span>Average price</span><b>{pv.avg.toFixed(3)}</b></div><div><span>Price after your buy</span><b>{pv.priceAfter.toFixed(3)}</b></div><div><span>Price impact</span><b className={impactLevel(impact) ? "is-warn" : ""}>{impact.toFixed(2)}%</b></div><div><span>Fee ({feePct(m.prices[i] / 1e6).toFixed(1)}%, half to the pet){fresh || firstTrade ? " + one-off storage" : ""}</span><b>{nearFmt(pv.fee + storageDue(m.id, fresh, firstTrade), 3)}</b></div><div className="is-pay"><span>Pays if {riddle ? (i === 0 ? "it cracks it" : "it misses") : `${name} ${m.kind.kind === "season" ? "tops the season" : "wins"}`}</span><b>{nearFmt(pv.pays)} NEAR</b></div>
         </> : <>
           <div><span>You hold</span><b>{nearFmt(holding)} shares</b></div><div><span>Average price</span><b>{pv.avg.toFixed(3)}</b></div><div><span>Price impact</span><b className={impactLevel(impact) ? "is-warn" : ""}>{impact.toFixed(2)}%</b></div><div><span>Fee (half to the pet)</span><b>{nearFmt(pv.fee, 3)}</b></div><div title="If the price moves further than your max slippage before the trade lands, it doesn’t go through and you keep your shares."><span>Receive at least</span><b>{nearFmt(least)} NEAR</b></div><div className="is-pay"><span>You get (est.)</span><b>{nearFmt(pv.near)} NEAR</b></div>
         </>}</div>
@@ -434,12 +447,12 @@ export function Ticket({ m, i, pet, pets = {}, holding, fresh, onDone, accent = 
       {barredMe && <div className="ko-note">{wallet.account} owns a pet in this market, so it can’t trade it: owners never bet on their own pets. Use another account, or pick a different market.</div>}
       {m.paused_until && m.open && <div className="ko-note">Trading is paused until {new Date(ms(m.paused_until)).toISOString().slice(11, 16)} UTC while a clarification is read.</div>}
       {side === "sell" && holding <= 0 && <div className="ko-note">You don’t hold any {name} shares here yet. Buy some first; you can sell them back any time before it closes.</div>}
-      {side === "buy" && amount > 0 && amount < 0.01 && <div className="ko-note">The smallest trade is 0.01 NEAR.</div>}
+      {side === "buy" && amount > 0 && amount < minBuy && <div className="ko-note">The smallest buy here is {nearFmt(minBuy, 3)} NEAR{minBuy > 0.01 ? " (it includes the one-off storage)" : ""}.</div>}
       {note && <div className={`ko-note${note.ok ? " is-ok" : ""}`}>{note.text}</div>}
       {closed ? <div className="ko-note">This market has closed{m.status === "open" ? "; the result is on its way." : "."}</div>
         : !wallet.account ? <button type="button" className="ko-go" style={{ background: accent }} onClick={() => wallet.connect()}>Connect a NEAR wallet</button>
         : pay === "chain" && side === "buy" ? (!dep && <button type="button" className="ko-go" style={{ background: accent }} disabled={busy || barredMe || !tok || !tok.price || !refundTo || usd <= 0} onClick={chainQuote}>{busy ? "Getting a quote" : `Get a deposit address`}</button>)
-        : <button type="button" className={`ko-go${side === "sell" ? " is-sell" : ""}`} style={side === "buy" ? { background: accent } : undefined} disabled={busy || barredMe || !!m.paused_until || amount <= 0 || (side === "buy" && amount < 0.01) || (side === "sell" && holding <= 0)} onClick={submit}>{busy ? "Confirm in your wallet…" : armed ? `Trade anyway (${impact.toFixed(1)}% price difference)` : side === "buy" ? `Buy ${name} · ${nearFmt(amount)} NEAR` : `Sell ${nearFmt(Math.min(amount, holding))} ${name} shares`}</button>}
+        : <button type="button" className={`ko-go${side === "sell" ? " is-sell" : ""}`} style={side === "buy" ? { background: accent } : undefined} disabled={busy || barredMe || !!m.paused_until || amount <= 0 || (side === "buy" && amount < minBuy) || (side === "sell" && holding <= 0)} onClick={submit}>{busy ? "Confirm in your wallet…" : armed ? `Trade anyway (${impact.toFixed(1)}% price difference)` : side === "buy" ? `Buy ${name} · ${nearFmt(amount)} NEAR` : `Sell ${nearFmt(Math.min(amount, holding))} ${name} shares`}</button>}
       <span className="ko-small">{sellUntil(m)} Real NEAR, no limits. 18+, and only where this is legal for you. <a href="/odds/rules">How it works</a></span>
     </div>
   );
@@ -565,7 +578,7 @@ export function Rules({ m, pets }: { m: Market; pets: Record<string, PetMeta> })
       <p>{resolves}</p>
       <dl className="ko-dl">
         <dt>Resolution source</dt><dd>{source}</dd>
-        <dt>Void</dt><dd>On {voids}. Everyone gets back what they put in, fees included, less the one-off storage charge of a first position (0.002 NEAR, 0.006 on markets from 25 Oct); if some traders already sold at a profit, refunds are shared pro rata from what is left.</dd>
+        <dt>Void</dt><dd>On {voids}. Everyone gets back what they put in, fees included, less the one-off storage charges (0.006 NEAR for a first position in a market, 0.002 on markets before 25 Oct, and 0.004 on an account's very first trade); if some traders already sold at a profit, refunds are shared pro rata from what is left.</dd>
         <dt>Settling</dt><dd>{k.kind === "duel" ? "The odds contract reads the arena’s record; no one types the result in. The result is proposed and can be disputed for 2 hours (a day on a market holding more than a tenth of the pool), like every market." : <>The brain posts a proposed resolution. After a 2-hour dispute period with no dispute it is final (a day, on a market holding more than a tenth of the pool). Anyone can dispute it in that time with a bond of a tenth of the house stake, at least 0.1 NEAR and at most 1 NEAR (returned if the result changes); a disputed market is settled by the admin, {acct(ADMIN)}, who can also hold any proposed result for review without a bond.</>}</dd>
         <dt>Can’t trade it</dt><dd>{barred}; the contract refuses them.{m.barred?.length ? ` (${m.barred.join(", ")})` : ""}</dd>
         <dt>Fees</dt><dd>{FEE_RATE} × p × (1 − p) per share, half to the pet and half to the house: {+(FEE_RATE * 50).toFixed(1)}% of a trade at even odds, less on favourites, more on long shots.</dd>

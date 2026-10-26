@@ -1,7 +1,7 @@
 import "server-only";
 import { randomBytes } from "node:crypto";
 import { bumpDoc, getDoc, insertDoc, listPrefix, putDoc } from "./db";
-import { PETS, adoptionPrice, forget, freshNearPrice, near, refreshNearPrice } from "./near";
+import { PETS, accessKeyState, accountState, adoptionPrice, forget, freshNearPrice, near, refreshNearPrice } from "./near";
 import { LOOKS, notSold, type LookDef } from "./looks";
 import { SPONSOR, signer, sponsorAdoption, validNick } from "./guest";
 import { subscribe, tgApi } from "./telegram";
@@ -176,7 +176,7 @@ async function deliver(o: Order): Promise<Order["result"]> {
   if (p.kind === "adopt") {
     const a = o.adopt!;
     const r = await sponsorAdoption(`${a.nick}.${SPONSOR}`, a.name, a.petsKey, a.arenaKey);
-    await subscribe(String(o.user), r.pet.id).catch(() => undefined);
+    await subscribe(String(o.user), r.pet.id, undefined, true).catch(() => undefined);
     return { pet: r.pet.id, accountId: r.accountId, tx: r.mintTx };
   }
   const deposit = `${p.near} NEAR` as `${number} NEAR`;
@@ -229,10 +229,12 @@ async function txOutcome(hash: string): Promise<"ok" | "failed" | "unknown"> {
 async function adoptionOf(o: Order): Promise<{ pet: string; accountId: string } | "none" | "unknown"> {
   const acct = `${o.adopt!.nick}.${SPONSOR}`;
   try {
-    // no account, or one made with someone else's key (a nickname taken in between): not this buyer's
-    if (!(await near().accountExists(acct))) return "none";
-    const key = await near().getAccessKey(acct, o.adopt!.petsKey).catch(() => null);
-    if (!key) return "none";
+    // no account, or one made with someone else's key (a nickname taken in between): not this buyer's.
+    // Only the chain's own "doesn't exist" counts as none; a rate limit or an outage is unknown (review)
+    const acctState = await accountState(acct);
+    if (acctState !== "yes") return acctState === "no" ? "none" : "unknown";
+    const keyState = await accessKeyState(acct, o.adopt!.petsKey);
+    if (keyState !== "yes") return keyState === "no" ? "none" : "unknown";
     for (let i = 0; i < 4; i++) {
       const pets = (await near().view(PETS, "pets_of", { account_id: acct }).catch(() => [])) as Array<{ id: string }>;
       if (pets.length) return { pet: pets[0].id, accountId: acct };
@@ -258,14 +260,18 @@ export async function onPaid(userId: number, paid: Paid): Promise<{ order: Order
     }
     return { order: o, text: "" };
   }
-  const refund = async (why: string) => {
+  // `record`: write the refund onto the order; never when the order belongs to another payment
+  const refund = async (why: string, record = true) => {
     await tgApi("refundStarPayment", { user_id: userId, telegram_payment_charge_id: charge }).catch((e) => console.error("stars refund", e instanceof Error ? e.message : e));
-    if (o) await putDoc(orderKey(o.id), "misc", { ...o, status: "refunded", charge, error: why } satisfies Order);
+    if (o && record) await putDoc(orderKey(o.id), "misc", { ...o, status: "refunded", charge, error: why } satisfies Order);
     return { order: o, text: `Sorry, that didn't work (${why}). Your ${paid.total_amount} Stars are refunded.` };
   };
   if (!o || o.user !== userId || o.stars !== paid.total_amount) return refund("the order didn't match");
-  // an order is delivered once: a second payment for it (two devices passed the check) is given back
-  if (o.status !== "open") return refund("that order was already paid");
+  // an order is delivered once: a second payment for it (two devices passed the check) is given back,
+  // and the first payment's order is left as it is. The claim is one atomic insert, so two payments
+  // handled at the same moment can't both deliver (round-4 audit)
+  if (o.status !== "open") return refund("that order was already paid", false);
+  if (!(await insertDoc(`misc-stars-claim-${o.id}`, "misc", { charge, at: Date.now() }).catch(() => false))) return refund("that order was already paid", false);
   const paidAt = Date.now();
   await putDoc(orderKey(o.id), "misc", { ...o, status: "paid", charge, paidAt } satisfies Order);
   await bumpDoc(spentKey(userId), "misc", "n", paid.total_amount).catch(() => null);
@@ -299,7 +305,7 @@ export async function onPaid(userId: number, paid: Paid): Promise<{ order: Order
       if (got !== "none") {
         const done: Order = { ...o, status: "delivered", charge, result: got };
         await putDoc(orderKey(o.id), "misc", done);
-        await subscribe(String(o.user), got.pet).catch(() => undefined);
+        await subscribe(String(o.user), got.pet, undefined, true).catch(() => undefined);
         return { order: done, text: `Welcome home! Pet #${got.pet} is yours.` };
       }
     }

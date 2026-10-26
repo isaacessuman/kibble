@@ -157,7 +157,7 @@ export function BreedClient({ studs, latest }: { studs: Stud[]; latest: Birth })
           )
         }
       >
-        <Badge tone="money">95% of the fee to the stud&apos;s bowl</Badge>
+        <Badge tone="money">90% of the fee to the stud&apos;s bowl</Badge>
         <Badge tone="neutral">2 days rest for both parents</Badge>
         <Badge tone="rare">1 in 100 is a comet</Badge>
       </PageHero>
@@ -250,7 +250,7 @@ export function BreedClient({ studs, latest }: { studs: Stud[]; latest: Birth })
           <div className="br-listing">
             <span className="label" style={{ color: "var(--gold)" }}>Your listing</span>
             <span className="display-md" style={{ fontSize: 24 }}>List a pet as a stud, earn while it sleeps</span>
-            <span className="small muted">Any awake pet of yours at level 2 or more can be listed. Set the fee; 95% lands in its bowl the moment someone breeds with it, and the bowl pays for its thoughts.</span>
+            <span className="small muted">Any awake pet of yours at level 2 or more can be listed. Set the fee; 90% lands in its bowl the moment someone breeds with it, and the bowl pays for its thoughts.</span>
             {mine.length > 0 ? (
               <>
                 <div className="br-listing__fields">

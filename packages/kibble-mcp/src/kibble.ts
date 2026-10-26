@@ -115,6 +115,16 @@ function arenaSigner(s: Session) {
   return new Near({ network: "mainnet", keyStore: new InMemoryKeyStore({ [s.accountId]: s.arenaKey }), defaultSignerId: s.accountId });
 }
 const reader = () => new Near({ network: "mainnet" });
+/** A key's nonce as the chain holds it now, or null when the RPC can't say. */
+async function keyNonce(accountId: string, secretKey: string): Promise<bigint | null> {
+  try {
+    const r = await fetch("https://rpc.mainnet.fastnear.com", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "query", params: { request_type: "view_access_key", finality: "optimistic", account_id: accountId, public_key: String(parseKey(secretKey).publicKey) } }) });
+    const j = (await r.json()) as { result?: { nonce?: number | string } };
+    return j.result?.nonce === undefined ? null : BigInt(j.result.nonce);
+  } catch {
+    return null;
+  }
+}
 
 /** Accept a pending challenge if there is one, or challenge Judge; then have the arena run it. */
 export async function duel(opponent = JUDGE, stakeNear = 0.01): Promise<{ duelId: number; transcript: unknown }> {
@@ -124,15 +134,24 @@ export async function duel(opponent = JUDGE, stakeNear = 0.01): Promise<{ duelId
   // the guest key signs a delegate action and the site's relayer pays the gas (NEP-366);
   // if the relay is down, the guest pays from its own small balance
   const call = async (method: string, args: Record<string, unknown>) => {
+    const signed = await near.transaction(s.accountId).functionCall(ARENA, method, args, { gas: "100 Tgas" }).delegate();
+    let r: Response | null = null;
+    let d: { error?: string } = {};
     try {
-      const { payload } = await near.transaction(s.accountId).functionCall(ARENA, method, args, { gas: "100 Tgas" }).delegate();
-      const r = await fetch(`${SITE}/api/relay`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ payload }) });
-      const d = (await r.json().catch(() => ({}))) as { error?: string };
-      if (r.ok) return;
-      if ([403, 409, 429].includes(r.status)) throw new Error(d.error ?? "The call was refused");
-    } catch (e) {
-      if (e instanceof Error && /refused|panicked|guest may relay|Relayed calls|Too much|relayed calls|Slow down/.test(e.message)) throw e;
+      r = await fetch(`${SITE}/api/relay`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ payload: signed.payload }) });
+      d = (await r.json().catch(() => ({}))) as { error?: string };
+    } catch {
+      /* network error: the relayer may or may not have sent it, checked below */
     }
+    if (r?.ok) return;
+    // any 4xx is final; never retried around it
+    if (r && r.status >= 400 && r.status < 500) throw new Error(d.error ?? "The call was refused");
+    // a 5xx or a dropped connection can come after the relayer broadcast the call: pay our own gas only
+    // if the key's nonce shows the delegate action was never used, or the call would run twice (as in the web app)
+    await new Promise((res) => setTimeout(res, 2000));
+    const now = await keyNonce(s.accountId, s.arenaKey);
+    if (now === null) throw new Error("Couldn't tell whether the call went through. Check again in a minute before retrying.");
+    if (now >= BigInt(signed.signedDelegateAction.signedDelegate.delegateAction.nonce)) return;
     await near.call(ARENA, method, args, { gas: "100 Tgas" });
   };
   const mine = (await reader().view(ARENA, "duels_for_pet", { pet_id: s.petId, limit: 10 })) as Duel[];

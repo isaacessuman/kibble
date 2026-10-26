@@ -17,7 +17,10 @@ const SITE = process.env.NEXT_PUBLIC_SITE_URL ?? process.env.URL ?? "https://pla
 const LEGACY_SUBS = "misc-telegram-subs";
 const LEGACY_ALERTS = "misc-odds-alerts";
 const MAX_PETS = 5;
-export const MAX_CHATS = 500;
+export const MAX_CHATS = 5000;
+/** Group chats (negative ids) are capped on their own: anyone can make many groups, but each private
+    chat is a real Telegram account, and a paying buyer always gets in (round-4 audit). */
+const MAX_GROUPS = 100;
 
 export const telegramConfigured = () => Boolean(TOKEN);
 export type ChatAlert = { market: string; outcome: number; dir: "u" | "d"; pct: number; at: number };
@@ -88,19 +91,22 @@ export const chatOf = async (chatId: string) => {
 };
 export const saveChat = (chatId: string, chat: Chat) => putDoc(chatKey(chatId), "misc", chat);
 
-/** A new chat may join only while there is room. */
-export async function chatOrNew(chatId: string): Promise<Chat | null> {
+/** A new chat may join only while there is room (a paying buyer always may). */
+export async function chatOrNew(chatId: string, paid = false): Promise<Chat | null> {
   const have = await chatOf(chatId);
   if (have) return have;
-  if ((await subscriptions()).length >= MAX_CHATS) return null;
+  if (!paid) {
+    const all = await subscriptions();
+    if (chatId.startsWith("-") ? all.filter(([id]) => id.startsWith("-")).length >= MAX_GROUPS : all.length >= MAX_CHATS) return null;
+  }
   return { pets: [], since: Date.now() };
 }
 
 /** Subscribe a chat to a pet's letters: the pet's name, "no pet", or "full" when the bot has no room for another chat. */
-export async function subscribe(chatId: string, petId: string, name?: string): Promise<string | { error: "no pet" | "full" }> {
+export async function subscribe(chatId: string, petId: string, name?: string, paid = false): Promise<string | { error: "no pet" | "full" }> {
   const pet = await getPetView(petId).catch(() => null);
   if (!pet) return { error: "no pet" };
-  const cur = await chatOrNew(chatId);
+  const cur = await chatOrNew(chatId, paid);
   if (!cur) return { error: "full" };
   if (!cur.pets.includes(petId)) cur.pets = [...cur.pets, petId].slice(-MAX_PETS);
   if (name) cur.name = name;

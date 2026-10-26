@@ -2,7 +2,8 @@ import { NO_CLAIM, claimMatches } from "./claim-code";
 import "server-only";
 import { createHash, createHmac, timingSafeEqual } from "node:crypto";
 import { verifyNep413Signature } from "near-kit";
-import { PETS, near, cached } from "./near";
+import { PETS, getPetView, near, cached } from "./near";
+import { visitorMessageNear } from "./pets";
 import { bumpDoc, getDoc, insertDoc, putDoc } from "./db";
 
 /* Who may talk to a pet. Owners prove it once by signing a NEP-413 message with the key of
@@ -11,7 +12,8 @@ import { bumpDoc, getDoc, insertDoc, putDoc } from "./db";
    message, verified on chain, becomes a session with that many messages. */
 
 export const CHAT_RECIPIENT = "playkibble.netlify.app";
-export const PAID_MESSAGE_YOCTO = 1_000_000_000_000_000_000_000n; // 0.001 NEAR
+/** The price of one paid message to a pet at `level`, in yocto (lib/pets.ts VISITOR_TIERS). */
+export const paidMessageYocto = (level: number) => BigInt(Math.round(visitorMessageNear(level) * 1e6)) * 10n ** 18n;
 const MAX_PAID = 50;
 const OWNER_TTL = 24 * 60 * 60 * 1000;
 
@@ -79,7 +81,7 @@ export async function ownerSession(petId: string, signed: { accountId: string; p
 
 type RpcTx = { transaction: { signer_id: string; receiver_id: string; actions: Array<{ FunctionCall?: { method_name: string; args: string; deposit: string } }> }; status: Record<string, unknown> };
 
-/** A stranger's `feed` transaction → a session with one message per 0.001 NEAR, once. */
+/** A stranger's `feed` transaction → a session with one message per visitor price (by the pet's level), once. */
 export async function paidSession(petId: string, txHash: string, claimSecret?: string): Promise<{ token: string; messages: number }> {
   if (!/^[1-9A-HJ-NP-Za-km-z]{40,50}$/.test(txHash)) throw new Error("Bad transaction hash");
   if (await feedTxUsed(txHash)) throw new Error("That payment was already used");
@@ -95,8 +97,10 @@ export async function paidSession(petId: string, txHash: string, claimSecret?: s
   const args = JSON.parse(Buffer.from(call.args, "base64").toString()) as { pet_id?: string; claim?: string };
   if (args.pet_id !== petId) throw new Error("That payment fed a different pet");
   if (!(await claimMatches(args, claimSecret))) throw new Error(NO_CLAIM);
-  const messages = Math.min(MAX_PAID, Number(BigInt(call.deposit) / PAID_MESSAGE_YOCTO));
-  if (messages < 1) throw new Error("Feed at least 0.001 NEAR per message");
+  const view = await getPetView(petId);
+  const price = paidMessageYocto(view?.level ?? 1);
+  const messages = Math.min(MAX_PAID, Number(BigInt(call.deposit) / price));
+  if (messages < 1) throw new Error(`Feed at least ${visitorMessageNear(view?.level ?? 1)} NEAR per message`);
   const sid = txHash.slice(0, 16);
   if (!(await markFeedTx(txHash, "talk", { petId, by: tx.transaction.signer_id, messages }))) throw new Error("That payment was already used");
   await putDoc(`talk-${sid}`, "talk", { remaining: messages });

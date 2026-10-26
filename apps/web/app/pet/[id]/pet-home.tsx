@@ -14,7 +14,7 @@ import { MicButton, SpeakerToggle, useSpeech } from "./voice";
 import { loadSession } from "@/lib/session";
 import { Badge, Button, ChatBubble, KibbleBar, PetSprite, Strip } from "@/components/kibble";
 import { LayeredPet } from "@/components/layered-pet";
-import { dailyCapNear, isGhost, kibbleFor, money, moodFor, nearUsd, personalityFor, lookFor, renderFor, tierFor, yoctoToUsdClient, type Pet } from "@/lib/pets";
+import { dailyCapNear, isGhost, visitorMessageNear, kibbleFor, money, moodFor, nearUsd, personalityFor, lookFor, renderFor, tierFor, yoctoToUsdClient, type Pet } from "@/lib/pets";
 import { cachedToken, forgetToken, guestOwnerToken, paidToken, walletOwnerToken } from "@/lib/chat-auth";
 import { useWallet } from "@/lib/wallet";
 import { PETS } from "@/lib/guest-sign";
@@ -328,10 +328,10 @@ export function PetHome({ pet: initial, history = [], lastReceipt = null, others
                   </>
                 ) : wallet.account ? (
                   <>
-                    <span className="body">{pet.name} belongs to {pet.owner}. Visitors can talk to it by paying it: 0.001 NEAR per message goes straight into its bowl.</span>
+                    <span className="body">{pet.name} belongs to {pet.owner}. Visitors can talk to it by paying it: {visitorMessageNear(pet.level)} NEAR per message goes straight into its bowl.</span>
                     <div className="row" style={{ gap: 8 }}>
-                      <Button size="sm" onClick={() => payToTalk(0.01)} disabled={accessBusy}>{accessBusy ? "Confirm in your wallet" : "10 messages for 0.01 NEAR"}</Button>
-                      <Button size="sm" variant="secondary" onClick={() => payToTalk(0.05)} disabled={accessBusy}>50 for 0.05 NEAR</Button>
+                      <Button size="sm" onClick={() => payToTalk(+(visitorMessageNear(pet.level) * 10).toFixed(4))} disabled={accessBusy}>{accessBusy ? "Confirm in your wallet" : `10 messages for ${+(visitorMessageNear(pet.level) * 10).toFixed(4)} NEAR`}</Button>
+                      <Button size="sm" variant="secondary" onClick={() => payToTalk(+(visitorMessageNear(pet.level) * 50).toFixed(4))} disabled={accessBusy}>{`50 for ${+(visitorMessageNear(pet.level) * 50).toFixed(4)} NEAR`}</Button>
                     </div>
                   </>
                 ) : guestOwns ? (

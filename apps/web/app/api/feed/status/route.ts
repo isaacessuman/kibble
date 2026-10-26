@@ -5,7 +5,7 @@ import { getPetView } from "@/lib/near";
 import { addEvent } from "@/lib/store";
 import { getDoc, insertDoc, putDoc } from "@/lib/db";
 import { claimMatches } from "@/lib/claim-code";
-import { issueToken, PAID_MESSAGE_YOCTO } from "@/lib/auth";
+import { issueToken, paidMessageYocto } from "@/lib/auth";
 
 export const runtime = "nodejs";
 
@@ -43,10 +43,10 @@ export async function GET(req: Request) {
         const out = Number(d.amountOutFormatted ?? 0).toFixed(3).replace(/\.?0+$/, "");
         await addEvent(petId, { kind: "fed", at: Date.now(), text: `Someone fed you ${d.amountInFormatted ?? "some"} ${chainWord(d)} through NEAR Intents: ${out} NEAR of kibble arrived in your bowl.`, ref: `intents-${depositAddress}` }, view);
       }
-      // the feeder may talk to the pet: one message per 0.001 NEAR that arrived, granted once per deposit,
+      // the feeder may talk to the pet: one message per visitor price (by its level) that arrived, granted once per deposit,
       // and only to the browser holding the secret behind the quote's claim code
       const key = `talk-intents-${depositAddress}`;
-      const messages = Math.min(50, Number(BigInt(String(d.amountOut ?? "0")) / PAID_MESSAGE_YOCTO));
+      const messages = Math.min(50, Number(BigInt(String(d.amountOut ?? "0")) / paidMessageYocto(view?.level ?? 1)));
       if (messages >= 1 && (await claimMatches({ claim: quoted?.claim }, req.headers.get("x-claim"))) && (await insertDoc(key, "talk", { petId, messages, at: Date.now() }))) {
         {
           const sid = `i${depositAddress.slice(2, 16)}`;

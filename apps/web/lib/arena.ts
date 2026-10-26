@@ -57,13 +57,17 @@ export type DuelTranscript = {
 
 /** The riddle for a duel, chosen once and kept, so the owner can read it before the pets answer.
     Two runs at once agree on one riddle: the first to insert wins and the other reads it back. */
-export async function duelRiddle(duelId: number, level: number): Promise<Riddle> {
+export async function duelRiddle(duelId: number, level: number, strict = false): Promise<Riddle> {
   const key = `misc-duel-riddle-${duelId}`;
-  const have = await getDoc<Riddle>(key).catch(() => null);
+  // strict (a duel with a market): a store that doesn't answer is an error, never "no riddle yet", or a
+  // fresh riddle could replace the one committed before trading
+  const have = strict ? await getDoc<Riddle>(key) : await getDoc<Riddle>(key).catch(() => null);
   if (have) return have;
   const riddle = await pickRiddle(level >= 10 ? 3 : level >= 4 ? 2 : 1);
   if (await insertDoc(key, "misc", riddle).catch(() => false)) return riddle;
-  return (await getDoc<Riddle>(key).catch(() => null)) ?? riddle;
+  const again = strict ? await getDoc<Riddle>(key) : await getDoc<Riddle>(key).catch(() => null);
+  if (strict && !again) throw new Error(`duel #${duelId}: couldn't store its riddle`);
+  return again ?? riddle;
 }
 
 /** A featured duel's riddle, fixed when its market opens: drawn now, salted, and its hash posted on the
@@ -73,10 +77,18 @@ export async function duelRiddle(duelId: number, level: number): Promise<Riddle>
 type DuelCommit = { salt: string; hash: string; at: number };
 const commitKey = (duelId: number) => `misc-duel-commit-${duelId}`;
 export const duelCommit = (duelId: number) => getDoc<DuelCommit>(commitKey(duelId)).catch(() => null);
+/** The commitment as the store holds it, throwing when the store doesn't answer (used before sealing). */
+const duelCommitStrict = (duelId: number) => getDoc<DuelCommit>(commitKey(duelId));
+/** Whether a duel's commitment note is on its market (the public proof, not just the store's record). */
+export async function commitPosted(duelId: number, marketId: string): Promise<boolean> {
+  const c = await duelCommit(duelId);
+  if (!c) return false;
+  return (await notes(marketId)).some((n) => n.text.startsWith(`Riddle committed: sha256 ${c.hash}`));
+}
 /** The full riddle a duel used (with its accepted answers), as drawn: what a commitment hashes. */
 export const storedDuelRiddle = (duelId: number) => getDoc<Riddle>(`misc-duel-riddle-${duelId}`).catch(() => null);
 export async function commitDuelRiddle(duelId: number, marketId: string, level: number): Promise<string> {
-  const riddle = await duelRiddle(duelId, level);
+  const riddle = await duelRiddle(duelId, level, true);
   let c = await duelCommit(duelId);
   if (!c) {
     const salt = randomBytes(16).toString("hex");
@@ -203,9 +215,11 @@ async function runDuelOnce(duelId: number, owner?: { pet: string; answer: string
     if (oddsMarket && Date.now() < Number(BigInt(oddsMarket.close_at) / 1_000_000n)) throw new Error("This duel has an Odds market; it runs at the bell");
     if (!oddsMarket && isHouseDuel(duel)) throw new Error("This is a featured duel; it runs at its bell");
     if (oddsMarket || hasHousePet(duel)) owner = undefined;
-    const riddle = await duelRiddle(duelId, level);
-    // a featured duel committed its salted hash when the market opened; older duel markets seal the plain one
-    const committed = oddsMarket ? await duelCommit(duelId) : null;
+    const riddle = await duelRiddle(duelId, level, !!oddsMarket);
+    // a featured duel committed its salted hash when the market opened; older duel markets seal the plain one.
+    // Read strictly, and the riddle must be the committed one, or nothing is sealed
+    const committed = oddsMarket ? await duelCommitStrict(duelId) : null;
+    if (committed && riddleSeal3(riddle, committed.salt) !== committed.hash) throw new Error(`duel #${duelId}: its riddle doesn't match the commitment; not sealing`);
     const seal = committed ? committed.hash : riddleSeal(riddle);
     if (oddsMarket && !oddsMarket.sealed) await sealRiddle(oddsMarket.id, seal);
 

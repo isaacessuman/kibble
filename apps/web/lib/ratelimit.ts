@@ -1,6 +1,7 @@
 import "server-only";
 import { createHash } from "node:crypto";
 import { bumpDoc } from "./db";
+import { ipGroup } from "./guard-rules";
 
 /* One rate limiter for every route, kept in the store so every server instance agrees.
    `scope` is what is being limited (a route), `who` is the caller (an IP, an account, a pet). */
@@ -18,6 +19,9 @@ export const validPetId = (id: unknown) => typeof id === "string" && /^\d{1,10}$
 
 /** Throws a friendly error when `who` has done `scope` more than `max` times in the window. */
 export async function rateLimit(scope: string, who: string, max: number, windowMs: number, message?: string) {
+  // an IPv6 address counts by its /64 (one home or one server gets a whole /64), so rotating the low bits
+  // of an address doesn't buy fresh buckets (round-4 audit); accounts and pet ids pass through unchanged
+  who = /^[0-9a-f:.[\]%]+$/i.test(who) && who.includes(":") ? ipGroup(who) : who;
   if (who === "local" && process.env.NODE_ENV !== "production") return;
   const bucket = Math.floor(Date.now() / windowMs);
   const key = `misc-rate-${scope}-${createHash("sha256").update(who).digest("hex").slice(0, 20)}-${bucket}`;

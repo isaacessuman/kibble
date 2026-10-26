@@ -64,7 +64,9 @@ export const activeBrain = () => cached("odds:brain", 60_000, async () => {
   return config?.brain ?? ODDS_BRAIN;
 });
 async function brainSigner(): Promise<Near | null> {
-  const brain = await activeBrain().catch(() => ODDS_BRAIN);
+  // when the chain can't say which brain is in force, sign nothing (a wrong key only burns gas): next pass retries
+  const brain = await activeBrain().catch(() => null);
+  if (!brain) return null;
   const key = brain === ODDS_BRAIN && process.env.ODDS_BRAIN_KEY ? process.env.ODDS_BRAIN_KEY : brain === RELAYER ? process.env.RELAYER_PRIVATE_KEY : undefined;
   if (!key) return null;
   return new Near({ network: NETWORK, keyStore: new InMemoryKeyStore({ [brain]: key }), defaultSignerId: brain });

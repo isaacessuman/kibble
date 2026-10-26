@@ -21,8 +21,13 @@ let seeded = false;
 async function seedFromEnv() {
   if (seeded) return;
   const env = (process.env.ADOPT_CODES ?? "").split(",").map(normCode).filter(validShape);
-  for (const code of env) await insertDoc(key(code), "misc", { code, created: Date.now(), batch: "first 15" } satisfies AdoptCode).catch(() => false);
-  seeded = true;
+  let ok = true;
+  for (const code of env) {
+    // an insert that loses to an existing record is fine; a store error leaves seeding for next time
+    const done = await insertDoc(key(code), "misc", { code, created: Date.now(), batch: "first 15" } satisfies AdoptCode).then(() => true, () => false);
+    if (!done) ok = false;
+  }
+  seeded = ok;
 }
 
 export async function listCodes(): Promise<AdoptCode[]> {
@@ -38,10 +43,12 @@ export async function issueCodes(count: number, note?: string): Promise<AdoptCod
   const n = Math.max(1, Math.min(200, Math.floor(count)));
   const batch = `${new Date().toISOString().slice(0, 16).replace("T", " ")} · ${n}`;
   const made: AdoptCode[] = [];
-  while (made.length < n) {
+  // a store that keeps failing stops the batch instead of looping until the function is killed
+  for (let tries = 0; made.length < n && tries < n * 3; tries++) {
     const c: AdoptCode = { code: newCode(), created: Date.now(), batch, ...(note ? { note: note.slice(0, 80) } : {}) };
     if (await insertDoc(key(c.code), "misc", c).catch(() => false)) made.push(c);
   }
+  if (made.length < n && !made.length) throw new Error("The store didn't take any new codes; try again");
   return made;
 }
 

@@ -105,7 +105,7 @@ export function EarnClient() {
         <div className="bk-head">
           <span className="bk-lbl">Earn · Kibble Liquidity Pool (KLP)</span>
           <h1>Provide liquidity. Earn the house&apos;s fees.</h1>
-          <p>KLP is the counterparty to every Kibble market. Deposit NEAR and you get KLP shares. When markets make money the KLP price goes up; when they lose, it goes down. Liquidity providers earn the house&apos;s half of every trading fee; pets keep theirs.</p>
+          <p>KLP is the counterparty to every Kibble market. Deposit NEAR and you get KLP shares. When markets make money the KLP price goes up; when they lose, it goes down. Liquidity providers earn the house&apos;s half of every trading fee, less Kibble&apos;s 20%; pets keep theirs.</p>
         </div>
 
         <div className="bk-stats">
@@ -160,7 +160,7 @@ export function EarnClient() {
               <div><dt>Pool share after</dt><dd>{newShares > 0n ? pct(shareAfter) : "–"}</dd></div>
               <div><dt>Share of house fees</dt><dd>{newShares > 0n ? pct(shareAfter) : "–"}</dd></div>
               <div><dt>Worth if withdrawn right away</dt><dd>{newShares > 0n && pool && BigInt(pool.total_shares) > 0n ? `${fmt((newShares * BigInt(pool.value_low)) / (BigInt(pool.total_shares) + newShares), 4)} NEAR` : "–"}</dd></div>
-              <div><dt>Withdraw</dt><dd>any time, from available liquidity</dd></div>
+              <div><dt>Withdraw</dt><dd>an hour after your last deposit, from available liquidity</dd></div>
             </dl>
             <button className="bk-go" disabled={busy || !(amountNum >= MIN)} onClick={submit}>{busy ? "Waiting for your wallet…" : !account ? "Connect wallet to deposit" : `Deposit ${amountNum >= MIN ? amountNum : 1} NEAR`}</button>
           </>

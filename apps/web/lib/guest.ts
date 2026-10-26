@@ -2,7 +2,7 @@ import "server-only";
 import { InMemoryKeyStore, Near } from "near-kit";
 import { bumpDoc, getDoc, putDoc } from "./db";
 import { claimCode } from "./codes";
-import { NETWORK, PETS, ARENA, adoptionPrice, near, yoctoToNearString, type PetView } from "./near";
+import { NETWORK, PETS, ARENA, accountState, adoptionPrice, near, yoctoToNearString, type PetView } from "./near";
 
 /* Guest adoption. A visitor's browser makes two keypairs; we create
    <nick>.players.kibble.near with those keys restricted to the pets and arena contracts,
@@ -57,21 +57,34 @@ export async function adoptAsGuest(opts: { nick: string; name: string; petsKey: 
   const name = opts.name.trim();
   if (!/^[A-Za-z0-9 '-]{2,24}$/.test(name)) throw new Error("Name must be 2 to 24 letters, digits, spaces, apostrophes or dashes");
   const accountId = `${nick}.${SPONSOR}`;
-  if (await near().accountExists(accountId)) throw new Error("That nickname is taken");
+  const free = await accountState(accountId);
+  if (free === "yes") throw new Error("That nickname is taken");
+  if (free === "unknown") throw new Error("NEAR didn't answer just now. Try again in a moment.");
 
   // the code is the limit (the admin issues them, lib/codes.ts): spent in one atomic insert before
   // anything is created, given back if the adoption fails. The count is kept for the stats.
   const claim = await claimCode(opts.code);
-  const giveBack = async () => { await claim.release(); };
-  try {
-    const result = await sponsorAdoption(accountId, name, opts.petsKey, opts.arenaKey);
+  const finish = async (result: GuestResult) => {
     await putDoc(codePetKey(result.pet.id), "misc", { at: Date.now() }).catch(() => undefined);
     await claim.done(result.pet.id, result.accountId);
     await bumpDoc("misc-sponsored-adoptions", "misc", "n", 1).catch(() => null);
     return result;
+  };
+  try {
+    return await finish(await sponsorAdoption(accountId, name, opts.petsKey, opts.arenaKey));
   } catch (e) {
-    await giveBack();
-    throw e;
+    // a step may have landed even though its call errored (a timeout after broadcast): the code goes
+    // back only when the chain says the account was never made. A made account with a pet is a
+    // finished adoption (the player holds its keys); one without a pet is kept for review.
+    const state = await accountState(accountId);
+    if (state === "no") {
+      await claim.release();
+      throw e;
+    }
+    const pets = state === "yes" ? ((await near().view(PETS, "pets_of", { account_id: accountId }).catch(() => [])) as PetView[]) : [];
+    if (pets.length) return finish({ accountId, pet: pets[0], createTx: "", mintTx: "" });
+    await putDoc(`misc-codereview-${accountId}`, "misc", { at: Date.now(), accountId, state, error: e instanceof Error ? e.message.slice(0, 200) : String(e) }).catch(() => undefined);
+    throw new Error("Your pet's account was made but the pet hasn't shown up yet. Your code stays used; we'll check it. Ask in @PlayKibbleBot if it doesn't appear.");
   }
 }
 
@@ -79,6 +92,10 @@ export async function sponsorAdoption(accountId: string, name: string, petsKey: 
   // the sponsor must be able to pay for this one before anything is created
   const sponsorBalance = Number(await near().getBalance(SPONSOR).catch(() => "0"));
   if (!(sponsorBalance >= 0.5)) throw new Error("Sponsored adoptions are paused for a moment while the shelter is topped up. Choose 'My wallet' to mint one with your own NEAR.");
+
+  // the mint's price is read first, so a failed read can't leave an account without its pet
+  const price = await adoptionPrice();
+  const mintDeposit = yoctoToNearString(price.mintFee + price.minFood);
 
   // 1. The account, paid by the sponsor, with two restricted keys and no full key.
   const create = await signer()
@@ -94,7 +111,7 @@ export async function sponsorAdoption(accountId: string, name: string, petsKey: 
     PETS,
     "mint",
     { name, owner_id: accountId },
-    { gas: "60 Tgas", attachedDeposit: await (async () => { const a = await adoptionPrice(); return yoctoToNearString(a.mintFee + a.minFood); })() },
+    { gas: "60 Tgas", attachedDeposit: mintDeposit },
   );
   const encoded = mint?.status?.SuccessValue;
   if (!encoded) throw new Error("Mint did not return a pet");

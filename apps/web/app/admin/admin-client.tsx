@@ -122,7 +122,7 @@ export function AdminClient(p: Props) {
   const holdFix = holdFixes(holds, wantedHolds(markets, readAt), readAt);
   const fixHolds = () => run("holds", async () => {
     for (let i = 0; i < holdFix.length; i += 20) await wallet.callMany(PETS, holdFix.slice(i, i + 20).map((f) => f.until === null
-      ? { methodName: "release_hold", args: { pet_id: f.pet }, gas: "10000000000000" }
+      ? { methodName: "set_hold", args: { pet_id: f.pet, until: null }, gas: "10000000000000", deposit: "1" }
       : { methodName: "set_hold", args: { pet_id: f.pet, until: String(BigInt(f.until) * 1_000_000n) }, gas: "10000000000000", deposit: "1" }));
   }, `Fixed the holds of ${holdFix.length} pet${holdFix.length === 1 ? "" : "s"}: ${holdFix.filter((f) => f.until === null).length} released, ${holdFix.filter((f) => f.until !== null).length} shortened.`);
 
@@ -294,7 +294,7 @@ export function AdminClient(p: Props) {
         <h2 id="settings" className="ac-h2">Settings</h2>
         <div className="ac-split">
           <PetsSettings cfg={cfg.pets} busy={busy !== null} onSave={(next) => run("pc", () => wallet.call(PETS, "set_config", { config: next }, "1"), "Pets settings saved.")} />
-          <ArenaSettings cfg={cfg.arena} busy={busy !== null} onSave={(next) => run("ac", () => wallet.call(ARENA, "set_config", { config: next }), "Arena settings saved.")} />
+          <ArenaSettings cfg={cfg.arena} busy={busy !== null} onSave={(next) => run("ac", () => wallet.call(ARENA, "set_config", { config: next }, "1"), "Arena settings saved.")} />
         </div>
         <p className="ac-small ac-muted">Fixed in code, not settings: odds fees (0.06·p·(1−p), 20% of the house half to the treasury), flag bond 0.1 NEAR and windows, minimum trades; breeding share (10%), savings fee (10% of yield), sponsorship fee (5%), rest and level; the pets contract&apos;s arena and wNEAR accounts and the arena&apos;s pets account can&apos;t be changed. Off chain: free adoption only with an adoption code (Adoption codes below), thought price 0.0012 / 0.0018 / 0.003 NEAR by level (lib/pets.ts THOUGHT_TIERS).</p>
 
@@ -572,7 +572,7 @@ function SafetyStrip({ s, markets, busy, run, wallet }: {
       {s.stuck.length > 0 && (
         <div className="ac-safety__row">
           {s.stuck.map((d) => (
-            <button key={d.id} type="button" className="ac-btn" disabled={busy} title={`${d.status} for ${Math.round(d.age / 86_400_000)} days`} onClick={() => void run(`unstick-${d.id}`, () => wallet.call(ARENA, "unstick_duel", { duel_id: d.id }, "0", "100000000000000"), `Duel ${d.id} unstuck.`)}>Unstick duel {d.id}</button>
+            <button key={d.id} type="button" className="ac-btn" disabled={busy} title={`${d.status} for ${Math.round(d.age / 86_400_000)} days`} onClick={() => void run(`unstick-${d.id}`, () => wallet.call(ARENA, "unstick_duel", { duel_id: d.id }, "1", "100000000000000"), `Duel ${d.id} unstuck.`)}>Unstick duel {d.id}</button>
           ))}
         </div>
       )}

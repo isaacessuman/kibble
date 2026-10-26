@@ -23,7 +23,8 @@ export type JobKind = {
   maxTokens: number;
 };
 
-export const JOB_FEE_PERCENT = 5;
+/** The arena's job fee (arena.kibble.near job_fee_bps, 1000 since 26 Oct). */
+export const JOB_FEE_PERCENT = 10;
 export const ON_CHAIN_KINDS: JobFamily[] = ["naming", "summary", "writing"];
 export const MIN_BRIEF = 8;
 export const MAX_BRIEF = 2000;

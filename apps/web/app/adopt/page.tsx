@@ -24,14 +24,18 @@ type Rolled = { id: string; name: string; species: "cat" | "pup" | "frog" | "owl
 export default function Adopt() {
   const router = useRouter();
   const [MINT_FEE, setMintFee] = useState(MINT_FEE_DEFAULT);
+  // exact yocto from the contract (the deposit is summed in yocto, never in floats), and its least food
+  const [mintYocto, setMintYocto] = useState<bigint>(BigInt(Math.round(MINT_FEE_DEFAULT * 1e6)) * 10n ** 18n);
+  const [minFood, setMinFood] = useState(0.2);
   useEffect(() => {
     const args = btoa(JSON.stringify({}));
     fetch("https://rpc.mainnet.fastnear.com", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "query", params: { request_type: "call_function", finality: "final", account_id: PETS, method_name: "get_config", args_base64: args } }) })
       .then((r) => r.json())
       .then((j: { result?: { result?: number[] } }) => {
         if (!j.result?.result) return;
-        const c = JSON.parse(new TextDecoder().decode(new Uint8Array(j.result.result))) as { mint_fee?: string };
-        if (c.mint_fee) setMintFee(Number(BigInt(c.mint_fee) / 10n ** 18n) / 1e6);
+        const c = JSON.parse(new TextDecoder().decode(new Uint8Array(j.result.result))) as { mint_fee?: string; min_food?: string };
+        if (c.mint_fee) { setMintFee(Number(BigInt(c.mint_fee) / 10n ** 18n) / 1e6); setMintYocto(BigInt(c.mint_fee)); }
+        if (c.min_food) setMinFood(Number(BigInt(c.min_food) / 10n ** 18n) / 1e6);
       })
       .catch(() => undefined);
   }, []);
@@ -49,7 +53,11 @@ export default function Adopt() {
     const c = new URLSearchParams(window.location.search).get("code");
     if (c) { setCode(c.toUpperCase()); setMode("code"); }
   }, []);
-  const [food, setFood] = useState<number>(WALLET_FOOD[0]);
+  const [foodPick, setFood] = useState<number>(WALLET_FOOD[0]);
+  // never below the contract's least starting food
+  const food = Math.max(foodPick, minFood);
+  // the contract's rule for names (ASCII letters, digits, spaces, apostrophes, dashes; 2 to 24)
+  const nameOk = /^[A-Za-z0-9 '-]{2,24}$/.test(name.trim());
 
   const adoptWithWallet = async () => {
     setBusy(true);
@@ -58,7 +66,7 @@ export default function Adopt() {
       const account = wallet.account ?? (await wallet.connect());
       if (!account) throw new Error("Connect a wallet first");
       const before = ((await (await fetch(`/api/pets/of?account=${encodeURIComponent(account)}`)).json()) as { pets?: Array<{ id: string }> }).pets ?? [];
-      const outcome = (await wallet.call(PETS, "mint", { name: name.trim() }, nearToYocto(MINT_FEE + food), "60000000000000")) as { transaction?: { hash?: string } } | undefined;
+      const outcome = (await wallet.call(PETS, "mint", { name: name.trim() }, (mintYocto + BigInt(nearToYocto(food))).toString(), "60000000000000")) as { transaction?: { hash?: string } } | undefined;
       // the new pet is the one that was not there before
       let mine: Array<Rolled & { id: string }> = [];
       for (let i = 0; i < 6 && !mine.some((p) => !before.some((b) => b.id === p.id)); i++) {
@@ -143,6 +151,7 @@ export default function Adopt() {
                 <input className="input" id="petname" value={name} onChange={(e) => setName(e.target.value)} maxLength={24} style={{ flex: 1 }} disabled={busy} placeholder="Give your pet a name" autoComplete="off" />
                 <Button variant="secondary" size="sm" onClick={() => setName(namePool[Math.floor(Math.random() * namePool.length)])}>Random</Button>
               </div>
+              {name.trim().length > 0 && !nameOk && <span className="small muted">Use 2 to 24 plain letters, digits, spaces, apostrophes or dashes.</span>}
             </div>
             <div className="stack" style={{ gap: 8 }}>
               <span className="small">How you adopt</span>
@@ -173,11 +182,11 @@ export default function Adopt() {
               <div className="stack" style={{ gap: 8 }}>
                 <span className="small">Starting kibble</span>
                 <div className="row" style={{ gap: 8, flexWrap: "wrap" }} role="radiogroup" aria-label="Starting kibble">
-                  {WALLET_FOOD.map((f) => (
+                  {WALLET_FOOD.filter((f) => f >= minFood).map((f) => (
                     <button key={f} type="button" role="radio" aria-checked={food === f} className={`chip ${food === f ? "chip--on" : ""}`} onClick={() => setFood(f)} disabled={busy}>{f} NEAR · about {Math.round(f / THOUGHT_NEAR)} thoughts</button>
                   ))}
                 </div>
-                <span className="small muted">The pet is minted to <span className="num">{wallet.account ?? "your wallet"}</span>. One transaction: {MINT_FEE} NEAR mint fee plus {food} NEAR into the bowl, {(MINT_FEE + food).toFixed(1)} NEAR in all. The bowl is the pet&apos;s own money; retire it and the kibble comes back.</span>
+                <span className="small muted">The pet is minted to <span className="num">{wallet.account ?? "your wallet"}</span>. One transaction: {MINT_FEE} NEAR mint fee plus {food} NEAR into the bowl, {+(MINT_FEE + food).toFixed(4)} NEAR in all. The bowl is the pet&apos;s own money; retire it and the kibble comes back.</span>
               </div>
             )}
             {error && <Strip tone="warn">{error}</Strip>}
@@ -186,7 +195,7 @@ export default function Adopt() {
               {mode === "telegram" ? (
                 <Button size="lg" href={`https://t.me/${TG_BOT}`}>Open @{TG_BOT}</Button>
               ) : (
-                <Button size="lg" type="submit" disabled={busy || name.trim().length < 2 || (mode === "code" && code.trim().length < 6)}>{busy ? (mode === "wallet" ? "Confirm in your wallet" : "Rolling your pet") : mode === "code" ? `Adopt ${name.trim() || "your pet"} with the code` : `Adopt ${name.trim() || "your pet"}`}</Button>
+                <Button size="lg" type="submit" disabled={busy || !nameOk || (mode === "code" && code.trim().length < 6)}>{busy ? (mode === "wallet" ? "Confirm in your wallet" : "Rolling your pet") : mode === "code" ? `Adopt ${name.trim() || "your pet"} with the code` : `Adopt ${name.trim() || "your pet"}`}</Button>
               )}
             </div>
             <button type="button" className="kb-adopt-codelink" aria-expanded={mode === "code"} onClick={() => setMode(mode === "code" ? "wallet" : "code")} disabled={busy}>

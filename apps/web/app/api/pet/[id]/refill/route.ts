@@ -52,10 +52,16 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     await addEvent(id, { kind: "fed", at: Date.now(), text: "The shelter dropped 0.1 NEAR of kibble into your bowl, its one refill, because your owner asked. Next time it is on them." }).catch(() => undefined);
     return NextResponse.json({ ok: true, amount: "0.1 NEAR", tx: out?.transaction?.hash ?? null });
   } catch (e) {
-    console.error("refill", e instanceof Error ? e.message : e);
-    // nothing was sent: give the pet its one refill back so "try again" really can
-    await deleteDoc(`misc-refill-${id}`).catch(() => undefined);
-    await bumpDoc("misc-sponsored-refills", "misc", "n", -1, { min: 0 }).catch(() => undefined);
-    return NextResponse.json({ error: "The refill did not go through. Try again in a minute." }, { status: 502 });
+    const message = e instanceof Error ? e.message : String(e);
+    console.error("refill", message);
+    // the send may have landed even though the call errored (a timeout after broadcast), so the one
+    // refill stays used unless the error says the transaction was never valid to send
+    if (/InvalidTransaction|NotEnoughBalance|InvalidNonce|signer|key/i.test(message)) {
+      await deleteDoc(`misc-refill-${id}`).catch(() => undefined);
+      await bumpDoc("misc-sponsored-refills", "misc", "n", -1, { min: 0 }).catch(() => undefined);
+      return NextResponse.json({ error: "The refill did not go through. Try again in a minute." }, { status: 502 });
+    }
+    forget(`pet:${id}`);
+    return NextResponse.json({ error: "The refill may still be on its way. Check the bowl in a minute; if nothing arrived, ask in @PlayKibbleBot." }, { status: 202 });
   }
 }

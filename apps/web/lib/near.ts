@@ -65,6 +65,27 @@ export function brainForArena(): Near {
   return brainArena;
 }
 
+/** Whether an account (or one of its keys) exists, as "yes", "no" or "unknown". near-kit's accountExists
+    answers false on any error, including a rate limit, which must never read as "it isn't there" when
+    money depends on it (a Stars refund, a code given back). Only the RPC's own "does not exist" is "no". */
+async function rpcQuery(params: Record<string, unknown>): Promise<"yes" | "no" | "unknown"> {
+  for (const url of READ_RPCS.length ? READ_RPCS : ["https://rpc.mainnet.fastnear.com"]) {
+    try {
+      const r = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "query", params: { finality: "final", ...params } }) });
+      if (!r.ok) continue;
+      const j = (await r.json()) as { result?: { error?: string }; error?: { cause?: { name?: string }; data?: string; message?: string } };
+      const err = `${j.error?.cause?.name ?? ""} ${j.error?.data ?? ""} ${j.result?.error ?? ""}`;
+      if (/UNKNOWN_ACCOUNT|does not exist|UNKNOWN_ACCESS_KEY|AccessKeyDoesNotExist/i.test(err)) return "no";
+      if (j.result && !j.result.error) return "yes";
+    } catch {
+      /* the next endpoint */
+    }
+  }
+  return "unknown";
+}
+export const accountState = (accountId: string) => rpcQuery({ request_type: "view_account", account_id: accountId });
+export const accessKeyState = (accountId: string, publicKey: string) => rpcQuery({ request_type: "view_access_key", account_id: accountId, public_key: publicKey });
+
 /** What adopting costs on the pets contract: its mint fee and the least starting food, in yocto
     (from get_config, cached a minute), so prices follow the admin's setting with no redeploy. */
 export const adoptionPrice = () => cached("pets:adopt-price", 60_000, async () => {
@@ -194,7 +215,9 @@ export async function refreshNearPrice(): Promise<number> {
     const tokens = (await r.json()) as Array<{ assetId: string; price?: number }>;
     const w = tokens.find((t) => t.assetId === "nep141:wrap.near");
     // a reading more than 3x away from the last good one is a feed glitch, not the market: keep the old one
-    if (w?.price && w.price > 0 && (priceAt === 0 || (w.price < nearUsd * 3 && w.price > nearUsd / 3))) {
+    // the first reading after a cold start has no previous price to compare with: a wide absolute range
+    // keeps a broken feed from setting Stars prices (round-4 audit)
+    if (w?.price && w.price > 0.2 && w.price < 200 && (priceAt === 0 || (w.price < nearUsd * 3 && w.price > nearUsd / 3))) {
       nearUsd = w.price;
       priceAt = Date.now();
     }

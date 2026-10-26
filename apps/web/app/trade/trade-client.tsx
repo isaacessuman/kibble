@@ -7,7 +7,7 @@ import { useWallet, describeTxError } from "@/lib/wallet";
 import { cost as lmsrCost, prices, proceedsFor, sharesFor, toYocto, yocto } from "@/lib/odds-math";
 import { TvChart, type ChartEvent, type ChartTrade } from "./tv-chart";
 import { AlertCard, FEE_RATE, FillsTable, NotLive, NotesCard, ODDS, useFills, ToastHost, ImpactNote, SlippagePicker, impactLevel, impactPct, runTx, useQuoteFlash, useSlippage, Positions, ProposalCard, buyFee, sellFee, Rules, SEASON_NAMES, Ticket, Timeline, useDecimal, left, ms, nearFmt, title, useHistory, useMarket, useOdds, usePositions, type Market, type PetMeta, type Trade , brainOf } from "../odds/shared";
-import { positionStorage } from "@/lib/odds-upgrade";
+import { storageDue, useFirstTrade } from "../odds/shared";
 import "../odds/odds.css";
 
 /* Trade (Binance daylight, Trade B), after the split Isaac chose on 24 Oct: season shares only.
@@ -101,7 +101,10 @@ function OrderForm({ m, o, pet, holding, fresh, onDone, exact = false, demo = fa
   const slip = useSlippage();
   const q = m.shares.map(yocto), b = yocto(m.b), p0 = m.prices[o] / 1e6;
   // buy: the Uniswap quote rows from the market maker's own maths
-  const storage = fresh ? positionStorage(m.id) : 0;
+  const firstTrade = useFirstTrade();
+  const storage = storageDue(m.id, fresh, firstTrade);
+  // the contract needs at least 0.01 NEAR, and more than the storage it takes first
+  const minBuy = Math.max(0.01, storage + 0.002);
   // spend mode: shares for the NEAR; shares mode: NEAR for the shares (fee = FEE_RATE (1 - p) on the cost)
   const wantSh = qtyBox.value;
   const exactCost = byShares && wantSh > 0 ? (() => { const a = q.slice(); a[o] += wantSh; return lmsrCost(a, b) - lmsrCost(q, b); })() : 0;
@@ -166,7 +169,7 @@ function OrderForm({ m, o, pet, holding, fresh, onDone, exact = false, demo = fa
             {row("Pays if it tops the season", `${nearFmt(getSh)} NEAR`, "is-up")}
           </div>
           {impactLevel(buyImpact) > 0 && <ImpactNote pct={buyImpact} side="buy" />}
-          {demo ? <button type="button" className="kt-buy" disabled>Opens with Season 1</button> : !wallet.account ? <button type="button" className="kt-buy" onClick={() => wallet.connect()}>Connect wallet</button> : <button type="button" className="kt-buy" disabled={!m.open || blocked || busy !== null || payNear < 0.01} onClick={() => go("buy")}>{busy === "buy" ? "Confirm in your wallet…" : armed === "buy" ? `Buy anyway (${buyImpact.toFixed(1)}% price difference)` : `Buy ${S}`}</button>}
+          {demo ? <button type="button" className="kt-buy" disabled>Opens with Season 1</button> : !wallet.account ? <button type="button" className="kt-buy" onClick={() => wallet.connect()}>Connect wallet</button> : <button type="button" className="kt-buy" disabled={!m.open || blocked || busy !== null || payNear < minBuy} onClick={() => go("buy")}>{busy === "buy" ? "Confirm in your wallet…" : armed === "buy" ? `Buy anyway (${buyImpact.toFixed(1)}% price difference)` : `Buy ${S}`}</button>}
         </div>
         <div className="kt-side" onKeyDown={submitOnKey("sell")}>
           <div className="kt-field"><span>Price</span><span>Market ({(p0 * (1 - FEE_RATE * (1 - p0))).toFixed(3)} after fees)</span></div>
@@ -192,7 +195,7 @@ function OrderForm({ m, o, pet, holding, fresh, onDone, exact = false, demo = fa
         : !m.open ? <p className="kt-note">This market has closed; trading is over.</p>
         : barredMe ? <p className="kt-note">{wallet.account} owns a pet in this season, so it can’t trade it: owners never bet on their own pets.</p>
         : m.paused_until ? <p className="kt-note">Trading is paused for a few minutes while a clarification is read.</p>
-        : payNear > 0 && payNear < 0.01 ? <p className="kt-note">The smallest buy is 0.01 NEAR.</p>
+        : payNear > 0 && payNear < minBuy ? <p className="kt-note">The smallest buy here is {nearFmt(minBuy, 3)} NEAR{storage ? " (it includes the one-off storage)" : ""}.</p>
         : wallet.account && holding <= 0 ? <p className="kt-note">Sell unlocks once you hold {S} shares.</p> : null}
     </div>
   );

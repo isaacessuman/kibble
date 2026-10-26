@@ -5,7 +5,7 @@ import { ODDS_UPGRADE7_FROM } from "./odds-upgrade";
 import { randomBytes } from "node:crypto";
 import { InMemoryKeyStore, Near } from "near-kit";
 import { ARENA, BRAIN, NETWORK, PETS, brainForPets, forget, getPetView, getPetsOf, getPetsPage, getTotalPets, near, type PetView } from "./near";
-import { commitDuelRiddle, duelCommit, duelsForPet, getDuel, petAnswer, runDuel } from "./arena";
+import { commitDuelRiddle, commitPosted, duelsForPet, getDuel, petAnswer, runDuel } from "./arena";
 import { snapLevel, snapLevels, snapshot, snapKey } from "./odds-snap";
 import { duelIdFromOutcome } from "./guard-rules";
 import { deleteDoc, getDoc, insertDoc, putDoc } from "./db";
@@ -123,7 +123,8 @@ async function featured(now: number): Promise<string> {
     }
     if (had.bell) {
       // a commitment a run missed is added on a later pass, as long as the bell hasn't rung
-      if (had.duel && now < bell && !(await duelCommit(had.duel))) {
+      const fm = had.duel && now < bell ? await marketForDuel(had.duel).catch(() => null) : null;
+      if (had.duel && fm && !(await commitPosted(had.duel, fm.id))) {
         const [pa, pb] = await Promise.all([getPetView(had.a), getPetView(had.b)]);
         if (pa && pb && (await commitFeatured(had.duel, pa, pb).catch(() => false))) return `featured: duel #${had.duel}'s riddle committed`;
       }
@@ -194,7 +195,6 @@ async function resumeFeatured(mark: string, had: Slot, bell: number, now: number
     after the market opens it may not be visible yet: `wait` polls for it. A pass that still finds no
     market leaves it to the next one (featured() checks again until the bell). */
 async function commitFeatured(duelId: number, petA: PetView, petB: PetView, wait = false): Promise<boolean> {
-  if (await duelCommit(duelId)) return true;
   let m: Market | null = null;
   for (let i = 0; i < (wait ? 6 : 1) && !m; i++) {
     if (i) await new Promise((r) => setTimeout(r, 2000));
@@ -202,7 +202,10 @@ async function commitFeatured(duelId: number, petA: PetView, petB: PetView, wait
     m = await marketForDuel(duelId).catch(() => null);
   }
   if (!m) return false;
+  // done only when the note is on the market (a store record alone isn't the public proof)
+  if (await commitPosted(duelId, m.id)) return true;
   const snap = await snapLevels(snapKey.duel(duelId)).catch(() => null);
+  // commitDuelRiddle posts the note (clarify) unless it is already there, and throws if the post fails
   await commitDuelRiddle(duelId, m.id, Math.round(((snap?.[petA.id] ?? petA.level) + (snap?.[petB.id] ?? petB.level)) / 2));
   return true;
 }
@@ -220,7 +223,8 @@ async function openFeatured(mark: string, s: Slot, duelId: number, bell: number,
     await openDuelMarket(duelId, petA.id, petB.id, bell, HOUSE_BARRED);
   }
   // the riddle is fixed now, before the duel is accepted (lib/arena.ts commitDuelRiddle)
-  if (!accepted) await commitFeatured(duelId, petA, petB, true);
+  // the duel is accepted only once its commitment note is on the market; otherwise the next pass retries
+  if (!accepted && !(await commitFeatured(duelId, petA, petB, true).catch(() => false))) return `featured: duel #${duelId}'s riddle isn't committed yet; trying again next pass`;
   await putDoc(mark, "misc", { ...s, duel: duelId, bell, accepted } satisfies Slot);
   if (!accepted) await fs.call(ARENA, "accept_duel", { duel_id: duelId }, { gas: "120 Tgas" });
   await putDoc(mark, "misc", { ...s, duel: duelId, bell, accepted: true } satisfies Slot);

@@ -100,6 +100,10 @@ export const THOUGHT_TIERS = [
   { from: 10, near: 0.003, brain: "large" },
 ] as const;
 export const thoughtNear = (level: number) => [...THOUGHT_TIERS].reverse().find((t) => level >= t.from)!.near;
+/** What a paying visitor pays per message, by the pet's brain: above the pet's own thought price (and the
+    2% feed fee), so a visitor's chat always leaves the pet better off (round-4 audit, 26 Oct). */
+export const VISITOR_TIERS = [0.002, 0.003, 0.005] as const;
+export const visitorMessageNear = (level: number) => VISITOR_TIERS[level >= 10 ? 2 : level >= 5 ? 1 : 0];
 /** The cheapest thought (levels 1–4): what savings-jar estimates count against. */
 export const THOUGHT_NEAR = THOUGHT_TIERS[0].near;
 /** about 5% from the validator, less Kibble's 10% of the yield */

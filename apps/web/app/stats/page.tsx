@@ -100,7 +100,7 @@ function Body({ s }: { s: Stats }) {
             <span className="st-lbl">Staking · pets that pay for themselves</span>
             <h2>{jars} {near(s.jar.saved)}, staked.</h2>
             <p className="st-muted">
-              The staking yield goes back into the pets&apos; bowls ({near(s.jar.earned, 4)} so far). At about 5% APR that buys roughly{" "}
+              The staking yield goes back into the pets&apos; bowls ({near(s.jar.earned, 4)} so far). At about 4.5% APR (after Kibble's 10% of the yield) that buys roughly{" "}
               <b>{pace}</b> without touching the savings. {s.jar.selfFunding} {s.jar.selfFunding === 1 ? "pet thinks" : "pets think"} for free this way.
             </p>
           </div>

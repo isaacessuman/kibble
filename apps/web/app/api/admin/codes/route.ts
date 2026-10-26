@@ -20,7 +20,7 @@ const sign = (exp: number) => createHmac("sha256", secret()).update(`admin-codes
 const tokenFor = (exp: number) => `${exp}.${sign(exp)}`;
 function tokenOk(token: unknown): boolean {
   // the local development server alone takes "dev", so the section can be looked at without a wallet
-  if (process.env.NODE_ENV === "development" && token === "dev") return true;
+  if (process.env.NODE_ENV === "development" && !process.env.NETLIFY && token === "dev") return true;
   if (typeof token !== "string" || !secret()) return false;
   const [exp, mac] = token.split(".");
   const n = Number(exp);

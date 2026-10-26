@@ -4,6 +4,8 @@ import { challengeNewcomer } from "@/lib/arena";
 import { callerIp, rateLimit } from "@/lib/ratelimit";
 
 export const runtime = "nodejs";
+// account + mint + the welcome challenge can take a while; a timeout mid-way is handled by the code check in lib/guest.ts
+export const maxDuration = 60;
 
 /* A free sponsored pet needs a single-use adoption code (lib/guest.ts adoptCodes). The code is the
    limit, so people on one network (or AI agents in one cloud) aren't blocked by an address rule;
