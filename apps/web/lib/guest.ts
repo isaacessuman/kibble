@@ -1,7 +1,7 @@
 import "server-only";
 import { InMemoryKeyStore, Near } from "near-kit";
-import { createHash } from "node:crypto";
-import { bumpDoc, deleteDoc, getDoc, insertDoc, putDoc } from "./db";
+import { bumpDoc, getDoc, putDoc } from "./db";
+import { claimCode } from "./codes";
 import { NETWORK, PETS, ARENA, adoptionPrice, near, yoctoToNearString, type PetView } from "./near";
 
 /* Guest adoption. A visitor's browser makes two keypairs; we create
@@ -17,10 +17,6 @@ export const SPONSOR = process.env.SPONSOR_ACCOUNT ?? "guests.kibble.near";
 const ACCOUNT_FUND = "0.1 NEAR";
 /** Sponsored adoption: mint fee + starting food, matching the contract's minimums. */
 /* the mint deposit is the contract's mint fee plus its least starting food (lib/near.ts adoptionPrice) */
-/** Hard stop on sponsored adoptions so the players account cannot be drained. */
-const MAX_SPONSORED = Number(process.env.MAX_SPONSORED_ADOPTIONS ?? 40);
-/** a daily ceiling across everyone, on top of one per person per month (checked in /api/guest) */
-const MAX_SPONSORED_PER_DAY = Number(process.env.MAX_SPONSORED_PER_DAY ?? 5);
 
 let players: Near | undefined;
 /** The shelter's signer (a full key on guests.kibble.near, which holds only a few NEAR). */
@@ -37,11 +33,8 @@ export function validNick(nick: string) {
 
 export type GuestResult = { accountId: string; pet: PetView; createTx: string; mintTx: string };
 
-/* A free sponsored pet needs an adoption code (Isaac, 26 Oct): each single-use code in ADOPT_CODES
-   (Netlify env, comma-separated) adopts one pet with no wallet. Anyone with a code can use it, judges
-   included. Everyone else pays: a wallet mint or Telegram Stars. */
-export const adoptCodes = () => (process.env.ADOPT_CODES ?? "").split(",").map((c) => c.trim().toUpperCase()).filter(Boolean);
-const codeKey = (code: string) => `misc-adoptcode-${createHash("sha256").update(code.toUpperCase()).digest("hex").slice(0, 24)}`;
+/* A free sponsored pet needs a single-use adoption code (lib/codes.ts). Everyone else pays: a wallet
+   mint or Telegram Stars. */
 /** A pet adopted with a code: the only kind the shelter's one refill is for. */
 export const codePetKey = (petId: string) => `misc-codepet-${petId}`;
 
@@ -53,8 +46,7 @@ export async function sponsorRefill(petId: string, near_: string = "0.1 NEAR") {
 }
 
 export async function adoptAsGuest(opts: { nick: string; name: string; petsKey: string; arenaKey: string; code: string }): Promise<GuestResult> {
-  const code = opts.code.trim().toUpperCase();
-  if (!code || !adoptCodes().includes(code)) throw new Error("A free pet needs an adoption code. Adopt with your own wallet, or with Telegram Stars in the Kibble Mini App.");
+  if (!opts.code.trim()) throw new Error("A free pet needs an adoption code. Adopt with your own wallet, or with Telegram Stars in the Kibble Mini App.");
   const nick = opts.nick.toLowerCase();
   if (!validNick(nick)) throw new Error("Nickname must be 2 to 24 lowercase letters, digits or dashes");
   if (!/^ed25519:[1-9A-HJ-NP-Za-km-z]{43,44}$/.test(opts.petsKey) || !/^ed25519:[1-9A-HJ-NP-Za-km-z]{43,44}$/.test(opts.arenaKey)) {
@@ -67,34 +59,15 @@ export async function adoptAsGuest(opts: { nick: string; name: string; petsKey: 
   const accountId = `${nick}.${SPONSOR}`;
   if (await near().accountExists(accountId)) throw new Error("That nickname is taken");
 
-  // counted in the store (sponsored adoptions only): the pets' total supply counts wallet mints too,
-  // and drops when a pet retires, so it is no measure of how many sponsored pets were given away
-  const soldOut = "All forty sponsored pets have been adopted. Choose 'My wallet' on the adopt page to mint one with your own NEAR.";
-  // one atomic count: a burst of parallel adoptions cannot all pass the cap
-  // today's ceiling (UTC day), one atomic count like the total so a burst cannot slip past it
-  const day = new Date().toISOString().slice(0, 10);
-  if ((await bumpDoc(`misc-sponsored-day-${day}`, "misc", "n", 1, { max: MAX_SPONSORED_PER_DAY })) === null) {
-    throw new Error(`Today's ${MAX_SPONSORED_PER_DAY} sponsored pets have all found homes. Come back tomorrow, or adopt one right now with your own wallet: choose 'My wallet'.`);
-  }
-  if ((await bumpDoc("misc-sponsored-adoptions", "misc", "n", 1, { max: MAX_SPONSORED })) === null) {
-    await bumpDoc(`misc-sponsored-day-${day}`, "misc", "n", -1, { min: 0 }).catch(() => null);
-    throw new Error(soldOut);
-  }
-  // the code is spent in one atomic insert before anything is created; given back if the adoption fails
-  if (!(await insertDoc(codeKey(code), "misc", { at: Date.now() }).catch(() => false))) {
-    await bumpDoc(`misc-sponsored-day-${day}`, "misc", "n", -1, { min: 0 }).catch(() => null);
-    await bumpDoc("misc-sponsored-adoptions", "misc", "n", -1, { min: 0 }).catch(() => null);
-    throw new Error("That adoption code has already been used.");
-  }
-  // the counts are given back if the adoption doesn't happen, so failed attempts can't use up the caps
-  const giveBack = async () => {
-    await deleteDoc(codeKey(code)).catch(() => undefined);
-    await bumpDoc(`misc-sponsored-day-${day}`, "misc", "n", -1, { min: 0 }).catch(() => null);
-    await bumpDoc("misc-sponsored-adoptions", "misc", "n", -1, { min: 0 }).catch(() => null);
-  };
+  // the code is the limit (the admin issues them, lib/codes.ts): spent in one atomic insert before
+  // anything is created, given back if the adoption fails. The count is kept for the stats.
+  const claim = await claimCode(opts.code);
+  const giveBack = async () => { await claim.release(); };
   try {
     const result = await sponsorAdoption(accountId, name, opts.petsKey, opts.arenaKey);
     await putDoc(codePetKey(result.pet.id), "misc", { at: Date.now() }).catch(() => undefined);
+    await claim.done(result.pet.id, result.accountId);
+    await bumpDoc("misc-sponsored-adoptions", "misc", "n", 1).catch(() => null);
     return result;
   } catch (e) {
     await giveBack();

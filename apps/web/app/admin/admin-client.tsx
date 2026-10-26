@@ -295,7 +295,7 @@ export function AdminClient(p: Props) {
           <PetsSettings cfg={cfg.pets} busy={busy !== null} onSave={(next) => run("pc", () => wallet.call(PETS, "set_config", { config: next }, "1"), "Pets settings saved.")} />
           <ArenaSettings cfg={cfg.arena} busy={busy !== null} onSave={(next) => run("ac", () => wallet.call(ARENA, "set_config", { config: next }), "Arena settings saved.")} />
         </div>
-        <p className="ac-small ac-muted">Fixed in code, not settings: odds fees (0.06·p·(1−p), 20% of the house half to the treasury), flag bond 0.1 NEAR and windows, minimum trades; breeding share (10%), savings fee (10% of yield), sponsorship fee (5%), rest and level; the pets contract&apos;s arena and wNEAR accounts and the arena&apos;s pets account can&apos;t be changed. Off chain: sponsored adoption cap {p.sponsoredCap} (MAX_SPONSORED_ADOPTIONS on Netlify), thought price 0.0012 / 0.0018 / 0.003 NEAR by level (lib/pets.ts THOUGHT_TIERS).</p>
+        <p className="ac-small ac-muted">Fixed in code, not settings: odds fees (0.06·p·(1−p), 20% of the house half to the treasury), flag bond 0.1 NEAR and windows, minimum trades; breeding share (10%), savings fee (10% of yield), sponsorship fee (5%), rest and level; the pets contract&apos;s arena and wNEAR accounts and the arena&apos;s pets account can&apos;t be changed. Off chain: free adoption only with an adoption code (Adoption codes below), thought price 0.0012 / 0.0018 / 0.003 NEAR by level (lib/pets.ts THOUGHT_TIERS).</p>
 
         <h2 id="pets" className="ac-h2">Pets · {pets.length}</h2>
         <section className="ac-panel ac-scroll">

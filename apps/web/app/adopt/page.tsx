@@ -5,13 +5,14 @@ import { useRouter } from "next/navigation";
 import { generateKey } from "near-kit";
 import { Badge, Button, Nav, PageHero, PetSprite, Strip } from "@/components/kibble";
 import { THOUGHT_NEAR, namePool } from "@/lib/pets";
-import { loadSession, saveSession } from "@/lib/session";
+import { saveSession } from "@/lib/session";
 import { describeTxError, nearToYocto, useWallet } from "@/lib/wallet";
 import { PETS } from "@/lib/guest-sign";
 
-/* Three ways in: a sponsored guest account (no wallet, during the hackathon), a connected wallet
-   that pays the mint fee and the first bowl itself (the contract's mint fee + the food), or Telegram, where
-   Stars pay for the same guest account and pet (app/tg). */
+/* Three ways in: a connected wallet that pays the mint fee and the first bowl itself (the contract's
+   mint fee + the food), Telegram Stars in the Mini App (the shelter makes a NEAR account and mints),
+   or a single-use adoption code, which makes a sponsored guest account with no wallet (option C:
+   a quiet "Have an adoption code?" link; a ?code= link opens it filled in). */
 const TG_BOT = process.env.NEXT_PUBLIC_TELEGRAM_BOT ?? "PlayKibbleBot";
 /** The contract's mint fee, read when the page opens (get_config), so the price follows the admin's
     setting; 0.3 NEAR until then. Anything above the fee goes into the bowl, so a stale value never loses money. */
@@ -40,13 +41,13 @@ export default function Adopt() {
   const [error, setError] = useState<string | null>(null);
   const [rolled, setRolled] = useState<{ pet: Rolled; accountId: string; mintTx: string } | null>(null);
   const wallet = useWallet();
-  const [mode, setMode] = useState<"sponsored" | "wallet" | "telegram">("sponsored");
-  // one sponsored pet per person each month: a browser that adopted one recently starts on "My wallet"
-  const [sponsoredUntil, setSponsoredUntil] = useState<number | null>(null);
+  // wallet or Telegram Stars; a free pet only with an adoption code (option C, Isaac 26 Oct): a quiet
+  // "Have an adoption code?" link opens the code field, and a ?code= link opens it filled in
+  const [mode, setMode] = useState<"wallet" | "telegram" | "code">("wallet");
+  const [code, setCode] = useState("");
   useEffect(() => {
-    const s = loadSession();
-    const until = s?.accountId.endsWith(".guests.kibble.near") && s.createdAt ? s.createdAt + 30 * 24 * 60 * 60 * 1000 : 0;
-    if (until > Date.now()) { setSponsoredUntil(until); setMode("wallet"); }
+    const c = new URLSearchParams(window.location.search).get("code");
+    if (c) { setCode(c.toUpperCase()); setMode("code"); }
   }, []);
   const [food, setFood] = useState<number>(WALLET_FOOD[0]);
 
@@ -85,13 +86,10 @@ export default function Adopt() {
       const r = await fetch("/api/guest", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ nick: slug, name, petsKey: String(petsPair.publicKey), arenaKey: String(arenaPair.publicKey) }),
+        body: JSON.stringify({ nick: slug, name, petsKey: String(petsPair.publicKey), arenaKey: String(arenaPair.publicKey), code: code.trim() }),
       });
       const d = await r.json();
-      if (!r.ok) {
-        if (d.limited) { setSponsoredUntil(Date.now() + 30 * 24 * 60 * 60 * 1000); setMode("wallet"); }
-        throw new Error(d.error ?? "Something went wrong");
-      }
+      if (!r.ok) throw new Error(d.error ?? "Something went wrong");
       saveSession({ accountId: d.accountId, petId: d.pet.id, petName: d.pet.name, petsKey: petsPair.secretKey, arenaKey: arenaPair.secretKey, createdAt: Date.now() });
       setRolled({ pet: d.pet, accountId: d.accountId, mintTx: d.mintTx });
     } catch (e) {
@@ -134,7 +132,7 @@ export default function Adopt() {
   return (
     <>
       <Nav />
-      <PageHero eyebrow="Adopt a pet" tone="gold" art="/town/places/lawn.jpg" title="Name it, and it is yours." lede="No wallet, no sign-up. We make a game account for your pet on NEAR and put the first kibble in its bowl. You can link a real wallet later." />
+      <PageHero eyebrow="Adopt a pet" tone="gold" art="/town/places/lawn.jpg" title="Name it, and it is yours." lede="Mint it with your NEAR wallet, or pay with Telegram Stars and we make a NEAR account for it. Have an adoption code? Your pet and its first bowl are on us." />
       <section className="wrap grid cols-2" style={{ alignItems: "start", gap: 32, paddingTop: 24, paddingBottom: 72 }}>
         <div className="stack" style={{ gap: 24 }}>
 
@@ -147,26 +145,24 @@ export default function Adopt() {
               </div>
             </div>
             <div className="stack" style={{ gap: 8 }}>
-              <span className="small">Who pays the first bowl</span>
+              <span className="small">How you adopt</span>
               <div className="row" style={{ gap: 8, flexWrap: "wrap" }} role="radiogroup" aria-label="How to adopt">
-                <button type="button" role="radio" aria-checked={mode === "sponsored"} className={`chip ${mode === "sponsored" ? "chip--on" : ""}`} onClick={() => setMode("sponsored")} disabled={busy || sponsoredUntil !== null}>Sponsored · no wallet</button>
                 <button type="button" role="radio" aria-checked={mode === "wallet"} className={`chip ${mode === "wallet" ? "chip--on" : ""}`} onClick={() => setMode("wallet")} disabled={busy}>My wallet</button>
                 <button type="button" role="radio" aria-checked={mode === "telegram"} className={`chip kb-chip-tg ${mode === "telegram" ? "chip--on" : ""}`} onClick={() => setMode("telegram")} disabled={busy}>✈ In Telegram · Stars</button>
               </div>
-              <span className="small muted">
-                {sponsoredUntil
-                  ? `You have had your sponsored pet this month. Adopt with your wallet now, or come back on ${new Date(sponsoredUntil).toLocaleDateString("en-GB", { day: "numeric", month: "long" })} for another.`
-                  : "One sponsored pet per person each month, and five a day for everyone. After that, adopt with your own wallet."}
-              </span>
             </div>
-            {mode === "sponsored" ? (
+            {mode === "code" ? (
               <>
+                <div className="stack" style={{ gap: 8 }}>
+                  <label className="small" htmlFor="code">Adoption code</label>
+                  <input className="input num" id="code" value={code} onChange={(e) => setCode(e.target.value.toUpperCase())} maxLength={40} placeholder="KIBBLE-XXXX-XXXX" disabled={busy} autoComplete="off" spellCheck={false} />
+                </div>
                 <div className="stack" style={{ gap: 8 }}>
                   <label className="small" htmlFor="nick">Account nickname <span className="muted">(optional)</span></label>
                   <input className="input" id="nick" value={nick} onChange={(e) => setNick(e.target.value)} maxLength={24} placeholder={slug} disabled={busy} />
                   <span className="small muted">Your pet&apos;s account will be <span className="num">{slug}.guests.kibble.near</span></span>
                 </div>
-                <span className="small muted">The first bowl is on us: 0.2 NEAR, about 250 conversations. One sponsored pet per person each month, while the shelter&apos;s budget lasts.</span>
+                <span className="small muted">With a code, the pet and its first bowl are on us: no wallet needed. Each code adopts one pet.</span>
               </>
             ) : mode === "telegram" ? (
               <div className="stack" style={{ gap: 8 }}>
@@ -186,13 +182,16 @@ export default function Adopt() {
             )}
             {error && <Strip tone="warn">{error}</Strip>}
             <div className="row" style={{ justifyContent: "space-between", paddingTop: 8, borderTop: "1px solid var(--cream-200)" }}>
-              <span className="small muted">{mode === "sponsored" ? "Takes about five seconds. Two transactions on NEAR." : mode === "telegram" ? "Opens Telegram. The pet is minted on NEAR once the Stars are paid." : wallet.account ? "One transaction, signed in your wallet." : "Your wallet opens to connect, then to sign."}</span>
+              <span className="small muted">{mode === "code" ? "Takes about five seconds. Two transactions on NEAR." : mode === "telegram" ? "Opens Telegram. The pet is minted on NEAR once the Stars are paid." : wallet.account ? "One transaction, signed in your wallet." : "Your wallet opens to connect, then to sign."}</span>
               {mode === "telegram" ? (
                 <Button size="lg" href={`https://t.me/${TG_BOT}`}>Open @{TG_BOT}</Button>
               ) : (
-                <Button size="lg" type="submit" disabled={busy || name.trim().length < 2}>{busy ? (mode === "wallet" ? "Confirm in your wallet" : "Rolling your pet") : `Adopt ${name.trim() || "your pet"}`}</Button>
+                <Button size="lg" type="submit" disabled={busy || name.trim().length < 2 || (mode === "code" && code.trim().length < 6)}>{busy ? (mode === "wallet" ? "Confirm in your wallet" : "Rolling your pet") : mode === "code" ? `Adopt ${name.trim() || "your pet"} with the code` : `Adopt ${name.trim() || "your pet"}`}</Button>
               )}
             </div>
+            <button type="button" className="kb-adopt-codelink" aria-expanded={mode === "code"} onClick={() => setMode(mode === "code" ? "wallet" : "code")} disabled={busy}>
+              {mode === "code" ? "Adopt with my wallet instead" : "Have an adoption code?"}
+            </button>
           </form>
         </div>
 
