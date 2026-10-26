@@ -9,8 +9,10 @@ import { loadSession, saveSession } from "@/lib/session";
 import { describeTxError, nearToYocto, useWallet } from "@/lib/wallet";
 import { PETS } from "@/lib/guest-sign";
 
-/* Two ways in: a sponsored guest account (no wallet, during the hackathon), or a connected
-   wallet that pays the mint fee and the first bowl itself (0.1 NEAR fee + the food). */
+/* Three ways in: a sponsored guest account (no wallet, during the hackathon), a connected wallet
+   that pays the mint fee and the first bowl itself (0.1 NEAR fee + the food), or Telegram, where
+   Stars pay for the same guest account and pet (app/tg). */
+const TG_BOT = process.env.NEXT_PUBLIC_TELEGRAM_BOT ?? "PlayKibbleBot";
 const MINT_FEE = 0.1;
 const WALLET_FOOD = [0.2, 0.5, 1] as const;
 
@@ -24,7 +26,7 @@ export default function Adopt() {
   const [error, setError] = useState<string | null>(null);
   const [rolled, setRolled] = useState<{ pet: Rolled; accountId: string; mintTx: string } | null>(null);
   const wallet = useWallet();
-  const [mode, setMode] = useState<"sponsored" | "wallet">("sponsored");
+  const [mode, setMode] = useState<"sponsored" | "wallet" | "telegram">("sponsored");
   // one sponsored pet per person each month: a browser that adopted one recently starts on "My wallet"
   const [sponsoredUntil, setSponsoredUntil] = useState<number | null>(null);
   useEffect(() => {
@@ -135,6 +137,7 @@ export default function Adopt() {
               <div className="row" style={{ gap: 8, flexWrap: "wrap" }} role="radiogroup" aria-label="How to adopt">
                 <button type="button" role="radio" aria-checked={mode === "sponsored"} className={`chip ${mode === "sponsored" ? "chip--on" : ""}`} onClick={() => setMode("sponsored")} disabled={busy || sponsoredUntil !== null}>Sponsored · no wallet</button>
                 <button type="button" role="radio" aria-checked={mode === "wallet"} className={`chip ${mode === "wallet" ? "chip--on" : ""}`} onClick={() => setMode("wallet")} disabled={busy}>My wallet</button>
+                <button type="button" role="radio" aria-checked={mode === "telegram"} className={`chip kb-chip-tg ${mode === "telegram" ? "chip--on" : ""}`} onClick={() => setMode("telegram")} disabled={busy}>✈ In Telegram · Stars</button>
               </div>
               <span className="small muted">
                 {sponsoredUntil
@@ -151,6 +154,11 @@ export default function Adopt() {
                 </div>
                 <span className="small muted">The first bowl is on us: 0.2 NEAR, about 250 conversations. One sponsored pet per person each month, while the shelter&apos;s budget lasts.</span>
               </>
+            ) : mode === "telegram" ? (
+              <div className="stack" style={{ gap: 8 }}>
+                <span className="small">Adopt inside Telegram, paid with Telegram Stars</span>
+                <span className="small muted">Open @{TG_BOT}, tap Play, and adopt there. Your Stars pay for the same thing as here: we create a NEAR account for your pet (<span className="num">yourname.guests.kibble.near</span>), mint it on NEAR and fill its first bowl. The keys to that account are made on your phone and stay there; you can link your own NEAR wallet later.</span>
+              </div>
             ) : (
               <div className="stack" style={{ gap: 8 }}>
                 <span className="small">Starting kibble</span>
@@ -164,8 +172,12 @@ export default function Adopt() {
             )}
             {error && <Strip tone="warn">{error}</Strip>}
             <div className="row" style={{ justifyContent: "space-between", paddingTop: 8, borderTop: "1px solid var(--cream-200)" }}>
-              <span className="small muted">{mode === "sponsored" ? "Takes about five seconds. Two transactions on NEAR." : wallet.account ? "One transaction, signed in your wallet." : "Your wallet opens to connect, then to sign."}</span>
-              <Button size="lg" type="submit" disabled={busy || name.trim().length < 2}>{busy ? (mode === "wallet" ? "Confirm in your wallet" : "Rolling your pet") : `Adopt ${name.trim() || "your pet"}`}</Button>
+              <span className="small muted">{mode === "sponsored" ? "Takes about five seconds. Two transactions on NEAR." : mode === "telegram" ? "Opens Telegram. The pet is minted on NEAR once the Stars are paid." : wallet.account ? "One transaction, signed in your wallet." : "Your wallet opens to connect, then to sign."}</span>
+              {mode === "telegram" ? (
+                <Button size="lg" href={`https://t.me/${TG_BOT}`}>Open @{TG_BOT}</Button>
+              ) : (
+                <Button size="lg" type="submit" disabled={busy || name.trim().length < 2}>{busy ? (mode === "wallet" ? "Confirm in your wallet" : "Rolling your pet") : `Adopt ${name.trim() || "your pet"}`}</Button>
+              )}
             </div>
           </form>
         </div>

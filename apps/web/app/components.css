@@ -836,3 +836,10 @@ a.card:hover{translate:0 -4px;box-shadow:0 22px 44px rgba(31,26,46,.14)}
 .kb-switch.is-on{background:var(--mint-fill,#1f9f73)}
 .kb-switch.is-on i{transform:translateX(24px)}
 .kb-switch:disabled{opacity:.6}
+
+/* Telegram, the second way in (landing hero, adopt page, footer) */
+.kb-btn-tg{background:#fff;color:#0f5f94;border:2px solid #2aabee;gap:8px}
+.kb-btn-tg:hover{background:#eaf5fd}
+.kb-btn-tg__mark{width:22px;height:22px;border-radius:50%;background:#2aabee;color:#fff;display:inline-grid;place-items:center;font-size:12px}
+.kb-home-hero__ways{margin:0;text-align:center;max-width:52ch}
+.chip.kb-chip-tg{border-color:#2aabee}

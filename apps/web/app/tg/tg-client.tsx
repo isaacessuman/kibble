@@ -94,7 +94,7 @@ export function TgHome() {
           <div className="tg-empty">
             <img src="/pets/cut/pup-fed.webp" alt="" width={200} height={200} className="tg-bob" />
             <h1>{who ? `Hi ${who}!` : "Hi!"} Adopt your first pet.</h1>
-            <p>Free, no wallet needed. It lives on NEAR, thinks with private AI, and writes to you here every morning.</p>
+            <p>It lives on NEAR in its own account, which we make for you: no wallet to set up. It thinks with private AI and writes to you here every morning.</p>
             {inTelegram ? (
               <>
                 <button className="tg-cta tg-cta--stars" onClick={() => setSheet("adopt")}>Adopt with Telegram Stars ⭐</button>

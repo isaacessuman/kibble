@@ -10,8 +10,9 @@ import { addEvent } from "./store";
 /* Telegram Stars: players without crypto pay in Stars and the shelter (guests.kibble.near) delivers on
    chain with its own NEAR. What Stars buy: a guest pet, food for any pet's bowl, and looks for a pet you
    own. Never a bet, a market share or the liquidity pool, and never XP or levels: the shop stays
-   cosmetics only. Food bought with Stars is locked in the bowl for 30 days (pets.gift_food), so Stars
-   never turn into withdrawable NEAR.
+   cosmetics only. Food bought with Stars is locked in the bowl for 30 days (pets.gift_food): it is
+   eaten first, and can't be staked, saved or withdrawn while locked, so Stars can't be flipped
+   straight into NEAR.
 
    An order (`stars-order-<id>`) is made when the invoice is: the product, the price in Stars fixed
    then, and the Telegram user who may pay it. Telegram asks before taking the Stars (pre_checkout_query,
@@ -286,7 +287,7 @@ export async function onPaid(userId: number, paid: Paid): Promise<{ order: Order
   }
 }
 
-export const PAYSUPPORT = "Help with a Stars purchase: send /paysupport followed by what went wrong (for example: /paysupport my feast for pet 3 didn't arrive) and the team will answer you here. A purchase that couldn't be delivered is refunded automatically. Food and looks bought with Stars are game items: they can't be cashed out.";
+export const PAYSUPPORT = "Help with a Stars purchase: send /paysupport followed by what went wrong (for example: /paysupport my feast for pet 3 didn't arrive) and the team will answer you here. A purchase that couldn't be delivered is refunded automatically. Food bought with Stars is locked in the pet's bowl for 30 days (eaten, never withdrawn in that time); looks stay with the pet.";
 
 export type SupportRequest = { user: number; chat: string; text: string; at: number };
 

@@ -65,7 +65,7 @@ function StarsNote() {
   return (
     <div className="tgs-note">
       <span className="tgs-note__logo" aria-hidden>✈</span>
-      <span><b>Telegram Stars</b> are Telegram&apos;s own in-app currency. No crypto or wallet needed. Short on Stars? Telegram lets you buy them in the same step.</span>
+      <span><b>Telegram Stars</b> are Telegram&apos;s own in-app currency. You pay in Stars; we pay the NEAR on chain. A new pet gets its own NEAR account, made for you, with the keys on your phone. Short on Stars? Telegram sells them in the same step.</span>
     </div>
   );
 }
@@ -209,7 +209,7 @@ export function StarsSheet(props: {
                 <button className="tgs-pay" disabled={!chosen || Boolean(busy)} onClick={payStars}>
                   {busy ?? (chosen ? `Pay ${chosen.stars} Telegram Stars ⭐` : "Loading the price…")}
                 </button>
-                <p className="tgs-fine">Food bought with Stars stays in the bowl. It can&apos;t be cashed out.</p>
+                <p className="tgs-fine">Food bought with Stars is locked in the bowl for 30 days: your pet eats it, nobody can withdraw it.</p>
               </>
             ) : (
               <a className="tgs-pay tgs-pay--near" href={`/pet/${pet?.id}?feed=1`}>Feed with NEAR</a>

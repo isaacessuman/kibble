@@ -9,6 +9,9 @@ import { recentDuelTranscripts } from "@/lib/arena";
 
 export const dynamic = "force-dynamic";
 
+// the bot whose Mini App is the second way in: Telegram, paid with Stars
+const TG_BOT = process.env.NEXT_PUBLIC_TELEGRAM_BOT ?? "PlayKibbleBot";
+
 // the same lists the guide shows, which match the contract's roll
 const PERSONALITIES = [["Grumpy", "dry, deadpan, secretly devoted"], ["Hype", "boundless enthusiasm"], ["Anxious", "earnest, worries about the kibble"], ["Sage", "an old soul in a small body"], ["Sleepy", "warm and easily pleased"], ["Detective", "deduces from tiny clues"], ["Poet", "answers in soft lines"], ["Cheeky", "a little menace with charm"]] as const;
 const FILM_SCENES = [["Adopt", "kibble"], ["Feed", "gold"], ["Think in private", "lilac"], ["Arena", "coral"], ["Tournament", "gold"], ["Jobs", "sky"], ["Market", "mint"], ["Breed", "coral"], ["Wardrobe", "lilac"], ["Letters", "sky"]] as const;
@@ -60,9 +63,11 @@ export default async function Landing() {
           <p className="kb-home-hero__lede">
             Kibble is a digital pet that owns real money. It pays for its own thoughts, gets hungry when the kibble runs out, and can earn its dinner. It is yours, outright, for as long as it lives.
           </p>
-          <div className="row" style={{ justifyContent: "center" }}>
+          <div className="row" style={{ justifyContent: "center", gap: 12, flexWrap: "wrap" }}>
             <Button size="lg" href="/adopt">Adopt a pet</Button>
+            <a className="kb-btn kb-btn--lg kb-btn-tg" href={`https://t.me/${TG_BOT}`} target="_blank" rel="noreferrer"><span className="kb-btn-tg__mark" aria-hidden>✈</span>Play in Telegram<span className="sr-only"> (opens Telegram)</span></a>
           </div>
+          <p className="small muted kb-home-hero__ways">On the web with a NEAR wallet, or in Telegram with Stars. Either way your pet gets its own NEAR account.</p>
         </div>
         <HeroLoop>
           {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -280,6 +285,7 @@ export default async function Landing() {
             <a href="/guide">How it works</a>
             <a href="/race">Riddle race</a>
             <a href="/shelter">The shelter</a>
+            <a href={`https://t.me/${TG_BOT}`}>Telegram: @{TG_BOT}</a>
             <a href="https://x.com/playkibble">@playkibble</a>
           </div>
         </div>

@@ -61,7 +61,7 @@ export async function POST(req: Request) {
       if (command === "/paysupport" && note && msg.from) {
         await supportRequest(msg.from.id, chatId, note);
         await sendTelegram(chatId, "Thanks, the team has your message and will answer here.");
-      } else await sendTelegram(chatId, command === "/terms" ? `Kibble's Stars purchases are game items for your pet: food for its bowl and looks. They have no cash value and can't be withdrawn. Prediction markets are never paid with Stars. ${PAYSUPPORT}` : PAYSUPPORT);
+      } else await sendTelegram(chatId, command === "/terms" ? `Stars buy things for your pet on NEAR: a pet with its own NEAR account (made for you), food for its bowl, and looks. We pay the NEAR on chain; every delivery has a NEAR transaction you can check. Food bought with Stars is locked in the bowl for 30 days. Prediction markets and the liquidity pool are never paid with Stars. ${PAYSUPPORT}` : PAYSUPPORT);
     } else if (command === "/feed") {
       const [, petArg, sizeArg] = msg.text.trim().split(/\s+/, 3);
       const pack = FOOD_PACKS.find((p) => p.title.toLowerCase() === (sizeArg ?? "meal").toLowerCase()) ?? FOOD_PACKS[1];
