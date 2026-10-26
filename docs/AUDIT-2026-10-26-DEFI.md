@@ -107,7 +107,7 @@ Nothing in the repo or on chain was changed by the audit.
 - **odds.kibble.near** built (commit 23e47a7), `APhWpAJM…Sv3m`, 76 tests: O9 (min lifetime, bond 0.1–1,
   guardian_flag, 24 h window on big markets), O11 (hour-window pricing), O12 (seal within 2 h of the
   bell), O13, O14 (LP storage, empty backers removed, prune_market), O15 (1 yocto), O16, O17. Not fixed:
-  O10 (needs an enclave-signed pet answer). Awaiting deploy.
+  O10 (needs an enclave-signed pet answer). Deployed and verified 26 Oct (pool value unchanged, 2.956 NEAR).
 - **arena.kibble.near** built (commit 04aaeca), `9zRPidxd…Ern4`, 70 tests: A3 (checked legs, retry_leg,
   withdraw_owed), A5, A6, A7, A8, A9 (unstick_duel, decline_duel), solvency guard, hourly pruning.
   Needs ~1 NEAR top-up first (bigger code). Awaiting deploy.
