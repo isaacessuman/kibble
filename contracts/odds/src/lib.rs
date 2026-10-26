@@ -1029,12 +1029,28 @@ impl Contract {
         if parsed.beneficiary.is_none() && sender_id.as_str() == "intents.near" {
             return PromiseOrValue::Value(amount);
         }
+        // through NEAR Intents the sender is a solver's account inside intents.near, not the bettor: a bet
+        // refused there would be credited back to that account. So a refused Intents bet is paid to the
+        // beneficiary it names instead, in NEAR, and a slippage miss is refused here rather than by a panic
+        let intents_refund = if sender_id.as_str() == "intents.near" { parsed.beneficiary.clone() } else { None };
         let who = parsed.beneficiary.unwrap_or(sender_id.clone());
         // a barred sender (the pet's owner, the brain, the admin) can't bet by naming someone else
         let sender_barred = self.markets.get(&parsed.market_id.0).is_some_and(|m| m.barred.contains(&sender_id))
             || sender_id == self.active_brain() || sender_id == self.config.admin;
-        if sender_barred || !self.can_buy(parsed.market_id.0, parsed.outcome, amount.0, &who) {
-            return PromiseOrValue::Value(amount);
+        let refused = sender_barred || !self.can_buy(parsed.market_id.0, parsed.outcome, amount.0, &who)
+            || (intents_refund.is_some() && self.quote_buy(parsed.market_id, parsed.outcome, amount, Some(who.clone())).shares.0 < parsed.min_shares.map(|x| x.0).unwrap_or(0).max(1));
+        if refused {
+            return match intents_refund {
+                Some(to) => {
+                    log!("EVENT_JSON:{}", serde_json::json!({"standard":"kibble-odds","version":"1.0.0","event":"intents_refund","data":{"to":to,"amount":amount}}));
+                    PromiseOrValue::Promise(
+                        Promise::new(self.config.wrap_token.clone())
+                            .function_call("near_withdraw".to_string(), serde_json::json!({ "amount": amount }).to_string().into_bytes(), NearToken::from_yoctonear(1), GAS_UNWRAP)
+                            .then(Self::ext(env::current_account_id()).with_static_gas(Gas::from_tgas(10)).on_refund_unwrapped(to, amount)),
+                    )
+                }
+                None => PromiseOrValue::Value(amount),
+            };
         }
         // the pool cooldown falls on the sender, who made the trade, not on whoever it names (O13)
         self.internal_buy(parsed.market_id.0, parsed.outcome, amount.0, parsed.min_shares.map(|x| x.0).unwrap_or(0), who, &sender_id);
@@ -1044,6 +1060,19 @@ impl Contract {
                 .function_call("near_withdraw".to_string(), serde_json::json!({ "amount": amount }).to_string().into_bytes(), NearToken::from_yoctonear(1), GAS_UNWRAP)
                 .then(Self::ext(env::current_account_id()).with_static_gas(Gas::from_tgas(5)).on_unwrapped()),
         )
+    }
+
+    /// A refused Intents bet, unwrapped: the NEAR goes to the bettor it named. The wNEAR is kept either way
+    /// (returns 0), so it never goes back to the solver's account; if the unwrap failed it stays here as
+    /// wNEAR for the admin to send on, and the event says to whom.
+    #[private]
+    pub fn on_refund_unwrapped(&mut self, to: AccountId, amount: U128, #[callback_result] r: Result<(), PromiseError>) -> U128 {
+        if r.is_ok() {
+            let _ = Promise::new(to).transfer(NearToken::from_yoctonear(amount.0));
+        } else {
+            log!("EVENT_JSON:{}", serde_json::json!({"standard":"kibble-odds","version":"1.0.0","event":"intents_refund_stuck","data":{"to":to,"amount":amount}}));
+        }
+        U128(0)
     }
 
     #[private]
@@ -1603,6 +1632,39 @@ impl Contract {
         // void week voids the season
         let winner = standings.first().filter(|r| r.points > 0 && void_week.is_none()).map(|r| r.pet.clone());
         Some(SeasonView { book, counted, settled, standings, winner, void_week })
+    }
+
+    /// Admin: move a market that has not been settled onto the signers in force now (each of which went
+    /// through its own time lock when it was registered). For an enclave that restarted with a new key, so
+    /// its markets can still settle instead of voiding. Never an arbitrary key: only the active ones.
+    #[payable]
+    pub fn repin_signers(&mut self, market_id: U64) {
+        assert_one_yocto();
+        self.assert_admin();
+        let m = self.markets.get(&market_id.0).cloned().expect("No such market");
+        require!(m.status == Status::Open && !m.resolving, "Already ended or resolving");
+        require!(!LookupMap::<u64, Proposal>::new(Key::Proposals).contains_key(&market_id.0), "A result is already proposed");
+        let mut changed = vec![];
+        let mut ref_at: LookupMap<u64, Referee> = LookupMap::new(Key::RefereeAt);
+        if let (Some(old), Some(now)) = (ref_at.get(&market_id.0).cloned(), self.active_referee()) {
+            if old.address != now.address || old.model != now.model || old.prompt_sha256 != now.prompt_sha256 {
+                ref_at.insert(market_id.0, now);
+                changed.push("referee");
+            }
+        }
+        ref_at.flush();
+        let mut at: LookupMap<(u64, u8), Referee> = LookupMap::new(Key::SignersAt);
+        for (role, name) in [(ROLE_PET, "pet_answer"), (ROLE_MATCH, "match_referee")] {
+            if let (Some(old), Some(now)) = (at.get(&(market_id.0, role)).cloned(), self.active_signer(role)) {
+                if old.address != now.address || old.model != now.model || old.prompt_sha256 != now.prompt_sha256 {
+                    at.insert((market_id.0, role), now);
+                    changed.push(name);
+                }
+            }
+        }
+        at.flush();
+        require!(!changed.is_empty(), "This market's signers are already the ones in force");
+        log!("EVENT_JSON:{}", serde_json::json!({"standard":"kibble-odds","version":"1.0.0","event":"signers_repinned","data":{"id":market_id,"roles":changed}}));
     }
 
     fn active_signer(&self, role: u8) -> Option<Referee> {

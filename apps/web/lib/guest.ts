@@ -2,7 +2,7 @@ import "server-only";
 import { InMemoryKeyStore, Near } from "near-kit";
 import { bumpDoc, getDoc, putDoc } from "./db";
 import { claimCode } from "./codes";
-import { NETWORK, PETS, ARENA, accountState, adoptionPrice, near, yoctoToNearString, type PetView } from "./near";
+import { NETWORK, PETS, ARENA, NAME_TAKEN, accountState, adoptionPrice, nameFree, near, yoctoToNearString, type PetView } from "./near";
 
 /* Guest adoption. A visitor's browser makes two keypairs; we create
    <nick>.players.kibble.near with those keys restricted to the pets and arena contracts,
@@ -56,6 +56,7 @@ export async function adoptAsGuest(opts: { nick: string; name: string; petsKey: 
   // the contract's own rule for names, checked before anything is spent or counted
   const name = opts.name.trim();
   if (!/^[A-Za-z0-9 '-]{2,24}$/.test(name)) throw new Error("Name must be 2 to 24 letters, digits, spaces, apostrophes or dashes");
+  if ((await nameFree(name)) === false) throw new Error(NAME_TAKEN);
   const accountId = `${nick}.${SPONSOR}`;
   const free = await accountState(accountId);
   if (free === "yes") throw new Error("That nickname is taken");

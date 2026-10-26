@@ -401,6 +401,10 @@ impl Contract {
                 (2..=24).contains(&name.len()) && name.chars().all(|c| c.is_ascii_alphanumeric() || c == ' ' || c == '\'' || c == '-'),
                 "Name must be 2 to 24 letters, digits, spaces, apostrophes or dashes"
             );
+            // unique like a new pet's name; a pet may change only the case or dashes of its own
+            let key = Self::name_key(&name);
+            let held = LookupMap::<String, TokenId>::new(StorageKey::Names).get(&key).cloned();
+            require!(held.is_none() || held.as_deref() == Some(pet_id.as_str()), "Another pet already has that name: pick a different one");
             Some(name)
         } else {
             None
@@ -420,6 +424,13 @@ impl Contract {
                 spend_lock(pet_id, price);
             }
             if let Some(name) = new_name {
+                let mut names: LookupMap<String, TokenId> = LookupMap::new(StorageKey::Names);
+                let old = Self::name_key(&pet.name);
+                if names.get(&old).map(|id| id == pet_id).unwrap_or(false) {
+                    names.remove(&old);
+                }
+                names.insert(Self::name_key(&name), pet_id.clone());
+                names.flush();
                 pet.name = name;
             }
         }

@@ -1,5 +1,6 @@
 "use client";
 
+import { useNameFree } from "@/lib/use-name-free";
 import { useEffect, useState } from "react";
 import { generateKey } from "near-kit";
 import { saveSession, type GuestSession } from "@/lib/session";
@@ -122,7 +123,8 @@ export function StarsSheet(props: {
   }, [busy, onClose]);
 
   const chosen = mode === "adopt" ? price("adopt") : price(pack);
-  const nameOk = /^[A-Za-z0-9 '-]{2,24}$/.test(name.trim());
+  const nameFree = useNameFree(mode === "adopt" ? name : "");
+  const nameOk = /^[A-Za-z0-9 '-]{2,24}$/.test(name.trim()) && nameFree !== false;
 
   const payStars = async () => {
     const invoice = openInvoice();
@@ -204,8 +206,9 @@ export function StarsSheet(props: {
             <p className="tgs-soft">Yours on NEAR, with a full bowl. It writes to you here every morning.</p>
             <label className="tgs-field">
               <span>Name</span>
-              <input value={name} maxLength={24} placeholder="Maame" onChange={(e) => setName(e.target.value)} autoFocus />
+              <input value={name} maxLength={24} placeholder="Give it a name" onChange={(e) => setName(e.target.value)} autoFocus />
             </label>
+            {nameFree === false && <p className="tgs-soft">Another pet already has that name: pick a different one.</p>}
             <div className="tgs-switch" role="radiogroup" aria-label="Pay with">
               <button role="radio" aria-checked={pay === "stars"} className={pay === "stars" ? "on" : ""} onClick={() => setPay("stars")}>⭐ Telegram Stars</button>
               <button role="radio" aria-checked={pay === "other"} className={pay === "other" ? "on" : ""} onClick={() => setPay("other")}>Free (one a month)</button>

@@ -46,6 +46,12 @@ fn assert_no_recent_trade(who: &AccountId) {
     require!(env::block_timestamp() >= crate::last_trade(who) + TRADE_COOLDOWN_NS, "Wait ten minutes after your own trade before moving money in or out of the pool");
 }
 
+#[near(serializers = [json])]
+pub struct LpUnlock {
+    pub deposit_at: U64,
+    pub withdraw_at: U64,
+}
+
 #[near(serializers = [borsh])]
 #[derive(Clone, Debug, Default)]
 pub struct LpState {
@@ -357,8 +363,22 @@ impl Contract {
             b.insert(who.clone(), me);
         }
         b.flush();
+        // the last backer out is paid at the worst case, so value can stay behind with no shares against it:
+        // that goes to the house (the admin's shares, one per yocto, as at the migration), never as a
+        // windfall to whoever deposits next
+        let mut left_shares = total - shares;
+        if left_shares == 0 && self.pool + self.reserved > 0 {
+            let rest = self.pool + self.reserved;
+            let admin = self.config.admin.clone();
+            let mut house = b.get(&admin).cloned().unwrap_or_default();
+            house.shares += rest;
+            b.insert(admin, house);
+            b.flush();
+            left_shares = rest;
+            log!("EVENT_JSON:{}", serde_json::json!({"standard":"kibble-odds","version":"1.0.0","event":"pool_rest_to_house","data":{"near":U128(rest)}}));
+        }
         let mut s = state();
-        s.insert(0, LpState { total_shares: total - shares });
+        s.insert(0, LpState { total_shares: left_shares });
         s.flush();
         self.assert_solvent_after(amount);
         log!("EVENT_JSON:{}", serde_json::json!({"standard":"kibble-odds","version":"1.0.0","event":"pool_withdraw","data":{"by":who,"near":U128(amount),"shares":U128(shares)}}));
@@ -399,6 +419,15 @@ impl Contract {
             value: U128(value),
             pnl: I128(value as i128 + me.withdrawn as i128 - me.deposited as i128),
         })
+    }
+
+    /// When `account_id` may next deposit or withdraw (ns): an hour after its last deposit for a withdrawal,
+    /// ten minutes after its own last trade for either. Null for an account that holds no pool shares.
+    pub fn lp_unlock_at(&self, account_id: AccountId) -> Option<LpUnlock> {
+        let held = backers().get(&account_id).is_some_and(|b| b.shares > 0);
+        let trade = crate::last_trade(&account_id).saturating_add(TRADE_COOLDOWN_NS);
+        let deposit = lp_times().get(&account_id).copied().unwrap_or(0).saturating_add(DEPOSIT_LOCK_NS);
+        Some(LpUnlock { deposit_at: U64(trade), withdraw_at: if held { U64(trade.max(deposit)) } else { U64(0) } })
     }
 
     /// How many shares `amount` would buy right now; with `account_id`, less the storage kept from that

@@ -227,3 +227,18 @@ New odds-brain server key (the old one's 3 NEAR allowance runs out around 8–12
 ```bash
 near account add-key oddsbrain.kibble.near grant-function-call-access --allowance '10 NEAR' --contract-account-id odds.kibble.near --function-names 'clarify,commit_match,commit_riddle,create_duel_market,create_riddle_market,create_season_market,create_tournament_market,finalize,pay_pet,release_bond,resolve_duel,resolve_riddle_signed,resolve_tournament,seal,void_stale' use-manually-provided-public-key ed25519:84CryRHQcwmBP35dPLGZdVB34RPU3nCjzhcPk7d2ZiTn network-config mainnet sign-with-keychain send
 ```
+
+## Upgrade 12b (27 Oct): Intents refunds, LP unlock time, signer re-pin
+
+No new storage keys, no migration. 130 tests.
+
+- A refused NEAR Intents bet (closed or paused market, barred beneficiary, price moved past `min_shares`) is unwrapped and paid in NEAR to the beneficiary it names. Before, it went back to the sender inside intents.near, which for a 1Click deposit is the solver's account, not the bettor (intents.near's `ft_resolve_withdraw` credits a refund to whoever withdrew). A slippage miss on that path is now refused without a panic, for the same reason.
+- `lp_unlock_at(account_id)`: when the account may next deposit and withdraw. The Earn page shows it.
+- The last backer out: any value left with no shares against it becomes the house's shares (one per yocto). In practice a backer can't strand value while markets are open (only the free part can be withdrawn), so this guards rounding only.
+- `repin_signers(market_id)` (admin, 1 yocto): moves an unsettled market onto the referee and signers in force now, each of which went through its own day-long time lock. For an enclave that restarted with a new key, so its markets can settle instead of voiding. Never an arbitrary key.
+
+Build: 591,382 bytes, sha256 hex `07530aff58daac338991e84e2ef035e28cbb10700cecb986db3d8e923a89cd24`, bs58 `VbJFnSZtbcLV9u8ARFM23qwKCttmZr4gWYGoywBTtCB`. Live before: `DefnyDk92QWQ5skcvsmtpkJj8Zs6Z4PdBp4bT2CKuFCC`.
+
+```bash
+cd "/Users/isaacessuman/Near Hackathon Project" && near contract deploy odds.kibble.near use-file target/near/kibble_odds/kibble_odds.wasm without-init-call network-config mainnet sign-with-keychain send
+```

@@ -167,6 +167,14 @@ export function forget(key: string) {
   for (const k of Array.from(cache.keys())) if (k.includes(key)) cache.delete(k);
 }
 
+/** Whether no pet has this name yet (names are unique on chain, ignoring case, spaces and dashes).
+    Null when the chain can't say (or before the pets upgrade that added it): the contract still refuses
+    a taken name, so callers that can only warn treat null as free. */
+export async function nameFree(name: string): Promise<boolean | null> {
+  try { return Boolean(await near().view(PETS, "name_free", { name: name.trim() })); } catch { return null; }
+}
+export const NAME_TAKEN = "Another pet already has that name: pick a different one";
+
 export async function getPetView(id: string): Promise<PetView | null> {
   await refreshNearPrice();
   return cached(`pet:${id}`, 2500, () => getPetViewLive(id));

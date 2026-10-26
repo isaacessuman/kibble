@@ -1,5 +1,6 @@
 "use client";
 
+import { useNameFree } from "@/lib/use-name-free";
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { generateKey } from "near-kit";
@@ -57,7 +58,8 @@ export default function Adopt() {
   // never below the contract's least starting food
   const food = Math.max(foodPick, minFood);
   // the contract's rule for names (ASCII letters, digits, spaces, apostrophes, dashes; 2 to 24)
-  const nameOk = /^[A-Za-z0-9 '-]{2,24}$/.test(name.trim());
+  const nameFree = useNameFree(name);
+  const nameOk = /^[A-Za-z0-9 '-]{2,24}$/.test(name.trim()) && nameFree !== false;
 
   const adoptWithWallet = async () => {
     setBusy(true);
@@ -151,7 +153,7 @@ export default function Adopt() {
                 <input className="input" id="petname" value={name} onChange={(e) => setName(e.target.value)} maxLength={24} style={{ flex: 1 }} disabled={busy} placeholder="Give your pet a name" autoComplete="off" />
                 <Button variant="secondary" size="sm" onClick={() => setName(namePool[Math.floor(Math.random() * namePool.length)])}>Random</Button>
               </div>
-              {name.trim().length > 0 && !nameOk && <span className="small muted">Use 2 to 24 plain letters, digits, spaces, apostrophes or dashes.</span>}
+              {name.trim().length > 0 && !nameOk && <span className="small muted">{nameFree === false ? "Another pet already has that name. Every pet's name is its own, so pick a different one." : "Use 2 to 24 plain letters, digits, spaces, apostrophes or dashes."}</span>}
             </div>
             <div className="stack" style={{ gap: 8 }}>
               <span className="small">How you adopt</span>

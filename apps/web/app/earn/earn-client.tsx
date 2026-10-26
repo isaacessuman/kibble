@@ -13,7 +13,7 @@ const ODDS = "odds.kibble.near";
 const MIN = 1;
 type Pool = { total_shares: string; value: string; value_low: string; value_high: string; free: string; reserved: string; max_loss_open: string; open_markets: number };
 type Backer = { shares: string; share_ppm: number; deposited: string; withdrawn: string; value_now: string; value: string; pnl: string };
-type Data = { pool: Pool | null; backer: Backer | null; depositShares: string | null; withdrawNear: string | null; apr?: { apr: number; since: string } | null };
+type Data = { pool: Pool | null; backer: Backer | null; depositShares: string | null; withdrawNear: string | null; apr?: { apr: number; since: string } | null; unlock?: { deposit_at: string; withdraw_at: string } | null };
 
 const fmt = (y: string | bigint | null | undefined, d = 3) => (y == null ? "–" : yocto(y).toLocaleString("en-US", { minimumFractionDigits: d, maximumFractionDigits: d }));
 /** Rounded down, for amounts a person may type back (shares they hold): never shows more than there is. */
@@ -79,6 +79,12 @@ export function EarnClient() {
   const shareAfter = totalAfter > 0n ? Number((mineAfter * 1_000_000n) / totalAfter) : 0;
   const payout = data?.withdrawNear ? BigInt(data.withdrawNear) : 0n;
   const tooMuch = tab === "withdraw" && payout > free;
+  // the contract's own clock for this account: withdrawals an hour after the last deposit, either way
+  // ten minutes after the account's own trade (lp_unlock_at)
+  const nsMs = (ns?: string) => (ns ? Number(BigInt(ns) / 1_000_000n) : 0);
+  const waitUntil = tab === "withdraw" ? nsMs(data?.unlock?.withdraw_at) : nsMs(data?.unlock?.deposit_at);
+  const waiting = Boolean(account) && waitUntil > Date.now();
+  const hhmm = (t: number) => new Date(t).toISOString().slice(11, 16);
   const overHeld = tab === "withdraw" && backer && sharesYocto ? BigInt(sharesYocto) > BigInt(backer.shares) : false;
   // what a deposit is worth if withdrawn at once: the new shares' slice of the worst-case value, the
   // deposit included (less the first deposit's storage), and how much less that is than the deposit
@@ -193,7 +199,8 @@ export function EarnClient() {
             {haircut > 0.02 && <p className="bk-note bk-warn">Right now a deposit withdrawn at once would come back about {(haircut * 100).toFixed(1)}% smaller: {pool?.open_markets ?? 0} open markets are still undecided, so deposits are priced at the pool&apos;s best case and withdrawals at its worst. The gap closes as they end.</p>}
             {firstDeposit && account && <p className="bk-note">Your first deposit keeps {LP_STORAGE} NEAR for your records&apos; storage; it isn&apos;t refunded.</p>}
             {noPrice && <p className="bk-note bk-warn">The pool can&apos;t price a deposit right now (its best case is zero). Try again after open markets settle.</p>}
-            <button className="bk-go" disabled={busy || (account ? !(amountNum >= MIN) || noPrice : false)} onClick={submit}>{busy ? "Waiting for your wallet…" : !account ? "Connect wallet" : amountNum >= MIN ? `Deposit ${amountNum} NEAR` : "Deposit at least 1 NEAR"}</button>
+            {waiting && <p className="bk-note">You can deposit again from {hhmm(waitUntil)} UTC, ten minutes after your own last trade.</p>}
+            <button className="bk-go" disabled={busy || (account ? !(amountNum >= MIN) || noPrice || waiting : false)} onClick={submit}>{busy ? "Waiting for your wallet…" : !account ? "Connect wallet" : amountNum >= MIN ? `Deposit ${amountNum} NEAR` : "Deposit at least 1 NEAR"}</button>
           </>
         ) : (
           <>
@@ -209,7 +216,8 @@ export function EarnClient() {
             {tooMuch && <p className="bk-note bk-warn">Only {fmt(free, 3)} NEAR of liquidity is available right now; the rest frees up as open markets end. Try less KLP.</p>}
             {overHeld && <p className="bk-note bk-bad">You don&apos;t hold that much KLP.</p>}
             {noPrice && <p className="bk-note bk-warn">At the pool&apos;s worst case your shares are worth nothing right now; withdrawing would pay 0. Wait for open markets to settle.</p>}
-            <button className="bk-go" disabled={busy || (account ? !sharesYocto || tooMuch || Boolean(overHeld) || noPrice : false)} onClick={submit}>{busy ? "Waiting for your wallet…" : !account ? "Connect wallet" : "Withdraw"}</button>
+            {waiting && <p className="bk-note">Withdrawals open for you at {hhmm(waitUntil)} UTC ({new Date(waitUntil).toDateString() === new Date().toDateString() ? "today" : new Date(waitUntil).toUTCString().slice(0, 11)}): an hour after your last deposit, and ten minutes after your own last trade.</p>}
+            <button className="bk-go" disabled={busy || (account ? !sharesYocto || tooMuch || Boolean(overHeld) || noPrice || waiting : false)} onClick={submit}>{busy ? "Waiting for your wallet…" : !account ? "Connect wallet" : "Withdraw"}</button>
           </>
         )}
         {done && <p className="bk-note bk-ok" role="status">{done}</p>}

@@ -1,5 +1,6 @@
 "use client";
 
+import { useNameFree } from "@/lib/use-name-free";
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Badge, Button, Strip, PageHero } from "@/components/kibble";
@@ -35,6 +36,7 @@ export function BreedClient({ studs, latest }: { studs: Stud[]; latest: Birth })
   const [picked, setPicked] = useState<Stud | null>(null);
   const [withPet, setWithPet] = useState<string>("");
   const [name, setName] = useState("");
+  const nameFree = useNameFree(name);
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [listPet, setListPet] = useState<string>("");
@@ -235,9 +237,10 @@ export function BreedClient({ studs, latest }: { studs: Stud[]; latest: Birth })
           <label className="stack" style={{ gap: 6 }}>
             <span className="label muted">Name the pup</span>
             <input className="input" value={name} onChange={(e) => setName(e.target.value)} maxLength={24} />
+            {nameFree === false && <span className="small muted">Another pet already has that name: pick a different one.</span>}
           </label>
           <div className="br-go">
-            <Button onClick={breed} disabled={busy !== null || !picked || !withPet || name.trim().length < 2}>{busy === "breed" ? "Confirm in your wallet" : picked ? (canPay ? `Breed for ${fmt(total)} NEAR` : "Connect a wallet and breed") : "Pick a stud first"}</Button>
+            <Button onClick={breed} disabled={busy !== null || !picked || !withPet || name.trim().length < 2 || nameFree === false}>{busy === "breed" ? "Confirm in your wallet" : picked ? (canPay ? `Breed for ${fmt(total)} NEAR` : "Connect a wallet and breed") : "Pick a stud first"}</Button>
             <span className="small muted">
               {picked
                 ? <>{fmt(near(picked.fee) * 0.9)} NEAR into {picked.pet.name}&apos;s bowl, {fmt(near(picked.fee) * 0.1)} to Kibble, {fmt(mintFee)} mint fee and {fmt(firstBowl)} into the pup&apos;s first bowl. One wallet signature; the pup is minted to you and appears on My pets.</>

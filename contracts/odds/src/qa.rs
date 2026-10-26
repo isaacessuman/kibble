@@ -846,3 +846,76 @@ fn qa10b_quote_views_refuse_a_bad_outcome_with_a_message() {
         assert!(!m.contains("index out of bounds"), "{} with outcome 2 of 2: {}", name, m);
     }
 }
+
+// ===================================================================== upgrade 12b
+
+#[test]
+fn qa11_a_refused_intents_bet_is_paid_to_its_beneficiary_not_the_solver() {
+    let mut c = setup();
+    upgrade7(&mut c);
+    let id = market(&mut c, 2, NEAR);
+    let intents = acct("intents.near");
+    let ben = acct("bettor.near");
+    let m = |extra: Value| { let mut v = serde_json::json!({ "market_id": U64(id), "outcome": 0, "beneficiary": ben }); if let Value::Object(e) = extra { for (k, x) in e { v[k] = x; } } v.to_string() };
+    // slippage: no panic (which would send it back to the solver), the bettor is paid instead
+    assert_eq!(ft(&mut c, intents.clone(), NEAR, m(serde_json::json!({ "min_shares": U128(1000 * NEAR) })), T0 + 1), Ok(None));
+    assert!(c.position(U64(id), ben.clone()).is_none(), "no shares bought");
+    // a barred beneficiary, and a bet after the close: the same
+    assert_eq!(ft(&mut c, intents.clone(), NEAR, serde_json::json!({ "market_id": U64(id), "outcome": 0, "beneficiary": owner_a() }).to_string(), T0 + 2), Ok(None));
+    assert!(c.position(U64(id), owner_a()).is_none());
+    assert_eq!(ft(&mut c, intents.clone(), NEAR, m(Value::Null), T0 + 3 * HOUR), Ok(None));
+    assert!(c.position(U64(id), ben.clone()).is_none());
+    // the callback pays the bettor in NEAR and keeps the wNEAR (returns 0)
+    ctx(acct("odds.near"), 0, T0 + 3 * HOUR);
+    testing_env!(VMContextBuilder::new().current_account_id("odds.near".parse().unwrap()).predecessor_account_id("odds.near".parse().unwrap()).build(), near_sdk::test_vm_config(), near_sdk::RuntimeFeesConfig::test(), Default::default(), vec![near_sdk::PromiseResult::Successful(vec![])]);
+    assert_eq!(c.on_refund_unwrapped(ben.clone(), U128(NEAR), Ok(())).0, 0);
+    assert_eq!(sent_to(&ben), NEAR, "the bettor gets the full amount back");
+    // a wallet's own wNEAR bet is still returned to the wallet as before
+    assert_eq!(ft(&mut c, alice(), NEAR, serde_json::json!({ "market_id": U64(id), "outcome": 0 }).to_string(), T0 + 3 * HOUR), Ok(Some(NEAR)));
+}
+
+#[test]
+fn qa12_the_last_backer_out_leaves_the_rest_to_the_house_and_unlock_times_show() {
+    let mut c = setup();
+    let a = deposit(&mut c, alice(), 5 * NEAR, T0);
+    let lock = c.lp_unlock_at(alice()).unwrap();
+    assert_eq!(lock.withdraw_at.0, T0 + 60 * 60_000_000_000, "an hour after the deposit");
+    assert_eq!(c.lp_unlock_at(bob()).unwrap().withdraw_at.0, 0, "no shares, nothing to withdraw");
+    // the admin leaves first, with no market open
+    ctx(admin(), 1, T0 + 2 * HOUR);
+    let _ = c.withdraw(U128(shares_of(&c, admin())), None);
+    assert_eq!(c.pool_info().total_shares.0, a.shares.0);
+    // with a market open, the last backer can take only the free part, so nothing is stranded behind her
+    let id = market(&mut c, 2, NEAR);
+    assert!(panics(&mut c, |c| { ctx(alice(), 0, T0 + 3 * HOUR); let _ = c.withdraw(U128(a.shares.0), None); }), "not all while a market is open");
+    // once it ends she takes everything, and no value is left with no shares against it
+    guardian_void_now(&mut c, id, T0 + 3 * HOUR);
+    ctx(alice(), 0, T0 + 4 * HOUR);
+    let _ = c.withdraw(U128(a.shares.0), None);
+    let info = c.pool_info();
+    assert_eq!(info.free.0 + info.reserved.0, info.total_shares.0, "any rest is the house's shares, one per yocto");
+    assert_eq!(shares_of(&c, admin()), info.total_shares.0);
+    // the next depositor buys in at the pool's value, with no windfall
+    let b = deposit(&mut c, bob(), 2 * NEAR, T0 + 5 * HOUR);
+    assert!(c.quote_withdraw(b.shares).0 <= 2 * NEAR);
+}
+
+#[test]
+fn qa13_the_admin_can_move_an_unsettled_market_only_onto_the_signers_in_force() {
+    let mut c = setup();
+    upgrade7(&mut c);
+    ctx(admin(), 1, T0);
+    c.set_referee_key(yes().signing_address, MODEL.into(), prompt_sha());
+    let r = candle();
+    let h = referee::hex(&env::sha256_array(referee::preimage_v3(&r).as_bytes()));
+    ctx(brain(), 0, T0);
+    let id = c.create_riddle_market("d".into(), "3".into(), U64(T0 + HOUR), U128(NEAR), vec![], Some(h)).0;
+    assert!(panics(&mut c, |c| { ctx(admin(), 1, T0 + 1); c.repin_signers(U64(id)); }), "nothing to move");
+    ctx(admin(), 1, T0 + 2);
+    c.set_referee_key("0x1111111111111111111111111111111111111111".into(), MODEL.into(), prompt_sha());
+    assert!(panics(&mut c, |c| { ctx(admin(), 1, T0 + 3); c.repin_signers(U64(id)); }), "the new key is still time-locked: nothing in force has changed");
+    assert!(panics(&mut c, |c| { ctx(alice(), 1, T0 + 2 + NS_DAY); c.repin_signers(U64(id)); }), "admin only");
+    ctx(admin(), 1, T0 + 2 + NS_DAY);
+    c.repin_signers(U64(id));
+    assert_eq!(c.referee_of(U64(id)).unwrap().address, "0x1111111111111111111111111111111111111111");
+}

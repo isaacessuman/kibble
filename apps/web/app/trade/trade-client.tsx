@@ -295,6 +295,13 @@ export function TradeClient() {
   const chartEvents = useMemo<ChartEvent[]>(() => (rowEvents ?? []).map((e) => ({ at: sundayOf(e.week), text: e.text, good: e.points >= 3 })), [rowEvents]);
   const palette = usePalette();
   useEffect(() => { if (m && o !== null && (o < 0 || o >= m.outcomes.length)) setO(0); }, [m, o]);
+  // /trade?pet=ID opens that pet's season shares (links from a pet's page and the markets' pet sheets)
+  const petParam = params.get("pet");
+  useEffect(() => {
+    if (!m || !petParam || o !== null) return;
+    const k = m.outcomes.indexOf(petParam);
+    if (k >= 0) setO(k);
+  }, [m, petParam, o]);
   const go = (next: number | null) => {
     setO(next);
     const u = new URL(window.location.href);

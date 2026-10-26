@@ -160,6 +160,8 @@ export const refereeOf = (marketId: string) => view<{ address: string; model: st
 export type PoolInfo = { total_shares: string; value: string; value_low: string; value_high: string; free: string; reserved: string; max_loss_open: string; open_markets: number };
 export type Backer = { account_id: string; shares: string; share_ppm: number; deposited: string; withdrawn: string; value_now: string; value: string; pnl: string };
 export const poolInfo = () => view<PoolInfo>("pool_info");
+/** When an account may next deposit or withdraw (ns as strings; withdraw_at "0" with no shares). Upgrade 12b. */
+export const lpUnlockAt = (account: string) => view<{ deposit_at: string; withdraw_at: string } | null>("lp_unlock_at", { account_id: account });
 export const backerOf = (account: string) => view<Backer | null>("backer", { account_id: account });
 /** Shares `yocto` buys now; with `account`, less the 0.003 NEAR kept from that account's first deposit
     (the contract before 26 Oct ignores the extra argument). */

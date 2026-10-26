@@ -1,7 +1,7 @@
 import "server-only";
 import { randomBytes } from "node:crypto";
 import { bumpDoc, getDoc, insertDoc, listPrefix, putDoc } from "./db";
-import { PETS, accessKeyState, accountState, adoptionPrice, forget, freshNearPrice, near, refreshNearPrice } from "./near";
+import { NAME_TAKEN, PETS, accessKeyState, accountState, adoptionPrice, forget, freshNearPrice, nameFree, near, refreshNearPrice } from "./near";
 import { LOOKS, notSold, type LookDef } from "./looks";
 import { SPONSOR, signer, sponsorAdoption, validNick } from "./guest";
 import { subscribe, tgApi } from "./telegram";
@@ -113,8 +113,11 @@ export async function newOrder(user: number, productId: string, opts: { pet?: st
     if (!a || !validNick(a.nick) || !/^[A-Za-z0-9 '-]{2,24}$/.test(a.name.trim())) throw new Error("Pick a name for your pet (2 to 24 letters)");
     if (!/^ed25519:[1-9A-HJ-NP-Za-km-z]{43,44}$/.test(a.petsKey) || !/^ed25519:[1-9A-HJ-NP-Za-km-z]{43,44}$/.test(a.arenaKey) || a.petsKey === a.arenaKey) throw new Error("Bad key format");
     if (await near().accountExists(`${a.nick}.${SPONSOR}`)) throw new Error("That nickname is taken");
+    // checked before the invoice: a name taken after payment would leave a paid adoption the chain refuses
+    if ((await nameFree(a.name)) === false) throw new Error(NAME_TAKEN);
   }
   if (p.kind === "look" && p.sku === "rename" && !/^[A-Za-z0-9 '-]{2,24}$/.test(opts.arg?.trim() ?? "")) throw new Error("Name must be 2 to 24 letters, digits, spaces, apostrophes or dashes");
+  if (p.kind === "look" && p.sku === "rename" && (await nameFree(opts.arg ?? "")) === false) throw new Error(NAME_TAKEN);
   const usd = await freshNearPrice();
   if (!usd) throw new Error("Stars prices are paused for a moment while the NEAR price is checked. Try again in a few minutes.");
   const stars = starsFor(p.near, usd);

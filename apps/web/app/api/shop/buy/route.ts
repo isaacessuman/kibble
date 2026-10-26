@@ -4,7 +4,7 @@ import { addEvent } from "@/lib/store";
 import { callerIp, rateLimit, validPetId } from "@/lib/ratelimit";
 import { buyFromBowl, chainCatalogue, grantPassRewards, looksOf } from "@/lib/shop";
 import { buyProblem } from "@/lib/guard-rules";
-import { forget, getPetView } from "@/lib/near";
+import { NAME_TAKEN, forget, getPetView, nameFree } from "@/lib/near";
 import { PASS, lookBySku, notSold } from "@/lib/looks";
 
 export const runtime = "nodejs";
@@ -23,6 +23,7 @@ export async function POST(req: Request) {
   if (!validPetId(pet) || !look || notSold(look)) return NextResponse.json({ error: "No such look" }, { status: 400 });
   const arg = look.kind === "rename" ? String(body.arg ?? "").trim() : undefined;
   if (look.kind === "rename" && !/^[A-Za-z0-9 '-]{2,24}$/.test(arg ?? "")) return NextResponse.json({ error: "Name must be 2 to 24 letters, digits, spaces, apostrophes or dashes" }, { status: 400 });
+  if (look.kind === "rename" && (await nameFree(arg ?? "")) === false) return NextResponse.json({ error: NAME_TAKEN }, { status: 409 });
   try {
     await rateLimit("shop", callerIp(req), 40, 60 * 60 * 1000);
     const session = await requireOwner(body.token, pet);

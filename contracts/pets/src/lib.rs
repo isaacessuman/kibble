@@ -140,6 +140,9 @@ enum StorageKey {
     /// Savings asked back since the last count that had matured: it stayed staked and earned
     /// until the next count, so it still takes its share there (see `unsave`). Round-4 audit P4.
     UnsavedMatured,
+    /// Every pet's name, folded (see `name_key`), to its token: two pets never share a name, so a
+    /// market, a duel or a leaderboard can't confuse them.
+    Names,
 }
 
 /// State layout before `feeders` existed (v2).
@@ -599,6 +602,7 @@ impl Contract {
             "Attach at least mint_fee + min_food"
         );
         let name = Self::clean_name(name);
+        Self::assert_name_free(&name);
         let owner = owner_id.unwrap_or_else(env::predecessor_account_id);
         require!(owner != env::current_account_id() && owner != self.config.arena, "That account cannot own a pet");
         self.treasury += fee;
@@ -612,6 +616,36 @@ impl Contract {
         }
         log!("EVENT_JSON:{}", serde_json::json!({"standard":"kibble","version":"1.0.0","event":"mint","data":view}).to_string());
         view
+    }
+
+    /// A name as compared for uniqueness: lower case, with runs of spaces, dashes and apostrophes
+    /// ignored, so "Mochi", "mochi" and "Mo-chi" are the same name.
+    pub(crate) fn name_key(name: &str) -> String {
+        name.chars().filter(|c| c.is_ascii_alphanumeric()).map(|c| c.to_ascii_lowercase()).collect()
+    }
+    fn assert_name_free(name: &str) {
+        require!(!LookupMap::<String, TokenId>::new(StorageKey::Names).contains_key(&Self::name_key(name)), "Another pet already has that name: pick a different one");
+    }
+    /// Whether a name is still free (for the adopt form, before anyone pays).
+    pub fn name_free(&self, name: String) -> bool {
+        let key = Self::name_key(name.trim());
+        key.len() >= 2 && !LookupMap::<String, TokenId>::new(StorageKey::Names).contains_key(&key)
+    }
+    /// Admin: index the names of pets minted before names were unique, `limit` pets from `from_index`.
+    /// A name two older pets already share stays with the first; both keep their names.
+    pub fn index_names(&mut self, from_index: u64, limit: u64) -> u64 {
+        self.assert_admin();
+        let mut names: LookupMap<String, TokenId> = LookupMap::new(StorageKey::Names);
+        let mut done = 0;
+        for (id, pet) in self.pets.iter().skip(from_index as usize).take(limit.min(200) as usize) {
+            let k = Self::name_key(&pet.name);
+            if !names.contains_key(&k) {
+                names.insert(k, id.clone());
+            }
+            done += 1;
+        }
+        names.flush();
+        done
     }
 
     fn clean_name(name: String) -> String {
@@ -629,6 +663,9 @@ impl Contract {
         let token_id = self.next_id.to_string();
         self.next_id += 1;
         let storage_before = env::storage_usage();
+        let mut names: LookupMap<String, TokenId> = LookupMap::new(StorageKey::Names);
+        names.insert(Self::name_key(&pet.name), token_id.clone());
+        names.flush();
         let media = format!(
             "{}/{}-fed.webp",
             self.config.base_uri.trim_end_matches('/'),
@@ -705,6 +742,7 @@ impl Contract {
         let caller = env::predecessor_account_id();
         let now = env::block_timestamp();
         let name = Self::clean_name(name);
+        Self::assert_name_free(&name);
         require!(stud_id != pet_id, "A pet cannot breed with itself");
         require!(caller == self.owner_of(&pet_id), "Only the owner of the proposing pet can breed it");
         require!(self.owner_of(&stud_id) != caller, "The two pets must have different owners");
