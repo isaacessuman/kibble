@@ -13,7 +13,7 @@ const ODDS = "odds.kibble.near";
 const MIN = 1;
 type Pool = { total_shares: string; value: string; value_low: string; value_high: string; free: string; reserved: string; max_loss_open: string; open_markets: number };
 type Backer = { shares: string; share_ppm: number; deposited: string; withdrawn: string; value_now: string; value: string; pnl: string };
-type Data = { pool: Pool | null; backer: Backer | null; depositShares: string | null; withdrawNear: string | null };
+type Data = { pool: Pool | null; backer: Backer | null; depositShares: string | null; withdrawNear: string | null; apr?: { apr: number; since: string } | null };
 
 const fmt = (y: string | bigint | null | undefined, d = 3) => (y == null ? "–" : yocto(y).toLocaleString("en-US", { minimumFractionDigits: d, maximumFractionDigits: d }));
 const pct = (ppm: number) => `${(ppm / 10_000).toFixed(ppm < 10_000 ? 2 : 1)}%`;
@@ -110,7 +110,7 @@ export function EarnClient() {
 
         <div className="bk-stats">
           <div className="bk-card"><span className="bk-lbl">TVL</span><b className="bk-big">{fmt(pool?.value, 2)} Ⓝ</b><span className="bk-muted">total value locked, from the contract</span></div>
-          <div className="bk-card"><span className="bk-lbl">KLP price</span><b className="bk-big">{sharePrice.toFixed(4)} Ⓝ</b><span className="bk-muted">started at 1.0000</span></div>
+          <div className="bk-card"><span className="bk-lbl">KLP price</span><b className="bk-big">{sharePrice.toFixed(4)} Ⓝ</b><span className="bk-muted">{data?.apr ? `7-day APR ${data.apr.apr >= 0 ? "+" : "−"}${Math.abs(data.apr.apr * 100).toFixed(1)}% · past fees, not a promise` : "APR shows after 7 days of price history · started at 1.0000"}</span></div>
           <div className="bk-card"><span className="bk-lbl">Max exposure</span><b className="bk-big">{fmt(pool?.max_loss_open, 3)} Ⓝ</b><span className="bk-muted">the most {pool?.open_markets ?? 0} open markets can still lose</span></div>
         </div>
 

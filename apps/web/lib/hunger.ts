@@ -12,6 +12,7 @@ import { refreshStats } from "./stats";
 import { grantStreakLooks } from "./streak";
 import { rivalryTick } from "./rivalry";
 import { grantCirclePins } from "./circle";
+import { recordKlpPrice } from "./klp-history";
 import { retryPrizes } from "./tournament";
 
 /* The hourly check. It moves the savings cycle along (lib/savings.ts), then for every pet it notes a hungry or asleep day in the care log and lets a pet
@@ -71,7 +72,11 @@ export async function hourlyStep(step: HourlyStep, now = Date.now()): Promise<Re
       };
     // last: read more of the chain's history for the public stats page (nearblocks, a few pages an hour)
     case "stats":
-      return { stats: await refreshStats(now).catch((e: unknown) => `stats failed: ${e instanceof Error ? e.message.slice(0, 120) : "unknown"}`) };
+      return {
+        stats: await refreshStats(now).catch((e: unknown) => `stats failed: ${e instanceof Error ? e.message.slice(0, 120) : "unknown"}`),
+        // one KLP price reading a day, for the Earn page's 7-day APR
+        klp: await recordKlpPrice(now).catch((e: unknown) => `klp failed: ${e instanceof Error ? e.message.slice(0, 120) : "unknown"}`),
+      };
   }
 }
 

@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { backerOf, poolInfo, quoteDeposit, quoteWithdraw } from "@/lib/odds";
+import { klpApr7d } from "@/lib/klp-history";
 
 export const runtime = "nodejs";
 
@@ -22,7 +23,8 @@ export async function GET(req: Request) {
       YOCTO.test(amount) && amount !== "0" ? (ACCOUNT.test(account) ? quoteDeposit(amount, account).catch(() => quoteDeposit(amount)) : quoteDeposit(amount)) : Promise.resolve(null),
       YOCTO.test(shares) && shares !== "0" ? quoteWithdraw(shares) : Promise.resolve(null),
     ]);
-    return NextResponse.json({ pool, backer, depositShares, withdrawNear }, { headers: { "Cache-Control": "no-store" } });
+    const apr = await klpApr7d(Date.now(), pool).catch(() => null);
+    return NextResponse.json({ pool, backer, depositShares, withdrawNear, apr }, { headers: { "Cache-Control": "no-store" } });
   } catch (e) {
     return NextResponse.json({ error: e instanceof Error ? e.message.slice(0, 160) : "The pool did not answer" }, { status: 502 });
   }
