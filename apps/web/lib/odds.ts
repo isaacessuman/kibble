@@ -5,13 +5,16 @@ import { ARENA, NETWORK, near, cached, forget } from "./near";
 
 /* Kibble Odds on the app side (contracts/odds, docs/ODDS-RESEARCH.md). Reads markets, trades and
    positions from odds.kibble.near; everything that writes a result goes through the odds brain
-   (the relayer's key by default), and only does what the contract lets that account do: open a
+   (oddsbrain.kibble.near, or the relayer until the contract hands over), and only does what the contract lets that account do: open a
    market, seal a riddle at the bell, name Sunday's champion. Trading happens in the person's own
    wallet, or through NEAR Intents for other chains. Until the contract is deployed every read
    returns null and the pages say so. */
 
 export const ODDS = process.env.ODDS_CONTRACT ?? "odds.kibble.near";
-export const ODDS_BRAIN = process.env.ODDS_BRAIN_ACCOUNT ?? process.env.RELAYER_ACCOUNT ?? "relayer.kibble.near";
+const RELAYER = process.env.RELAYER_ACCOUNT ?? "relayer.kibble.near";
+/** The odds brain's own account (relayer split, 26 Oct): it holds only a function-call key for this
+    contract's brain methods, so a leak of the relayer's key (guests' gas) can't settle markets. */
+const ODDS_BRAIN = process.env.ODDS_BRAIN_ACCOUNT ?? RELAYER;
 
 export type MarketKind = { kind: "duel"; duel_id: number } | { kind: "tournament"; week: string } | { kind: "riddle"; day: string; pet: string } | { kind: "season"; season: string };
 export type Market = {
@@ -53,14 +56,22 @@ export const market = (id: string) => view<Market>("get_market", { market_id: id
 export const trades = (id: string) => cached(`odds:trades:${id}`, 4_000, async () => (await view<Trade[]>("trades", { market_id: id })) ?? []);
 export const positionsOf = async (account: string) => (await view<Position[]>("positions_of", { account_id: account })) ?? [];
 
-function brainSigner(): Near | null {
-  const key = process.env.ODDS_BRAIN_KEY ?? process.env.RELAYER_PRIVATE_KEY;
+/** The brain the contract has in force now. A set_brain change waits a day on chain; reading it here
+    lets the job switch keys at that moment instead of on a redeploy. */
+export const activeBrain = () => cached("odds:brain", 60_000, async () => {
+  const [config, pending] = await Promise.all([view<{ brain: string }>("get_config"), view<[string, string] | null>("brain_pending")]);
+  if (pending && Date.now() * 1e6 >= Number(pending[1])) return pending[0];
+  return config?.brain ?? ODDS_BRAIN;
+});
+async function brainSigner(): Promise<Near | null> {
+  const brain = await activeBrain().catch(() => ODDS_BRAIN);
+  const key = brain === ODDS_BRAIN && process.env.ODDS_BRAIN_KEY ? process.env.ODDS_BRAIN_KEY : brain === RELAYER ? process.env.RELAYER_PRIVATE_KEY : undefined;
   if (!key) return null;
-  return new Near({ network: NETWORK, keyStore: new InMemoryKeyStore({ [ODDS_BRAIN]: key }), defaultSignerId: ODDS_BRAIN });
+  return new Near({ network: NETWORK, keyStore: new InMemoryKeyStore({ [brain]: key }), defaultSignerId: brain });
 }
 async function call(method: string, args: Record<string, unknown>, gas: `${number} Tgas` = "60 Tgas") {
-  const s = brainSigner();
-  if (!s) throw new Error("No key for the odds brain");
+  const s = await brainSigner();
+  if (!s) throw new Error("No key for the odds brain in force");
   const out = await s.call(ODDS, method, args, { gas });
   forget("odds:markets:true");
   forget("odds:markets:false");

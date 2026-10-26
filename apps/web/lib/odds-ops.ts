@@ -56,8 +56,10 @@ const STAKE = "10000000000000000000000"; // 0.01 NEAR
 const PLAYERS = process.env.PLAYERS_ACCOUNT ?? "players.kibble.near";
 const FEATURED_OWNER = process.env.FEATURED_OWNER ?? process.env.RELAYER_ACCOUNT ?? "relayer.kibble.near";
 const ms = (ns: string) => Number(BigInt(ns) / 1_000_000n);
-/** The house's own accounts and the pets brain, which can add XP: barred from every market. */
-const HOUSE_BARRED = [PLAYERS, FEATURED_OWNER, BRAIN];
+/** The house's own accounts and the pets brain, which can add XP: barred from every market. The relayer
+    stays on the list after the odds brain moved to its own account (the contract bars only the brain
+    in force and the admin). */
+const HOUSE_BARRED = [...new Set([PLAYERS, FEATURED_OWNER, BRAIN, process.env.RELAYER_ACCOUNT ?? "relayer.kibble.near"])];
 /** Every owner of a field, or an error: a market must never open with an owner it couldn't bar.
     The contract keeps at most 16 barred accounts and silently drops the rest, so a longer list is
     refused here rather than opening with owners free to bet on their own pets. */

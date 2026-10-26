@@ -8,6 +8,7 @@ export const metadata = { title: "How Kibble Odds works", description: "How Kibb
    trader should know before putting NEAR in, in one place. */
 
 const EX = "https://nearblocks.io/address/";
+const BRAIN = process.env.NEXT_PUBLIC_ODDS_BRAIN ?? "relayer.kibble.near";
 const Q = ({ q, children }: { q: string; children: React.ReactNode }) => <section className="ko-card ko-faq"><h2>{q}</h2>{children}</section>;
 
 export default function OddsRules() {
@@ -28,7 +29,7 @@ export default function OddsRules() {
           <Q q="Who decides the answer">
             <ul>
               <li><b>Duels</b> are read by the odds contract straight from the arena contract’s record (<a href={`${EX}arena.kibble.near`} target="_blank" rel="noreferrer">arena.kibble.near</a>). Nobody types the result in.</li>
-              <li><b>Riddle of the day</b>, <b>Sunday</b> and <b>Season</b> markets are settled by Kibble’s brain account (<a href={`${EX}relayer.kibble.near`} target="_blank" rel="noreferrer">relayer.kibble.near</a>), from records anyone can check: the sealed riddle and the pet’s reply, the tournament bracket, the season’s points table.</li>
+              <li><b>Riddle of the day</b>, <b>Sunday</b> and <b>Season</b> markets are settled by Kibble’s brain account (<a href={`${EX}${BRAIN}`} target="_blank" rel="noreferrer">{BRAIN}</a>), from records anyone can check: the sealed riddle and the pet’s reply, the tournament bracket, the season’s points table.</li>
               <li>Before a pet sees a riddle, the riddle’s hash is written on chain. Afterwards the riddle is published and every market page has a <b>Check the seal</b> button, and riddle markets show a <b>Resolution</b> panel that re-checks the AI referee’s signed verdict in your browser that hashes it in your browser.</li>
             </ul>
             <p>The brain’s results are <b>proposed resolutions</b> first, as on Polymarket (UMA). Each has a <b>2-hour dispute period</b> (a day when the market holds more than a tenth of the pool): anyone can dispute it with a bond of a tenth of the house stake, between 0.1 and 1 NEAR, and a reason. The admin can also hold any proposed result for review, without a bond. With no dispute, the resolution becomes final. A disputed market waits for the admin (<a href={`${EX}kibble.near`} target="_blank" rel="noreferrer">kibble.near</a>), and the bond comes back if the result changes. Clarifications are posted on chain as add-only notes that can explain a question but never change it, and trading pauses for ten minutes after each.</p>

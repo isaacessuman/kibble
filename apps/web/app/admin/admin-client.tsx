@@ -60,7 +60,8 @@ const ROLES: Record<string, string> = {
   "arena.kibble.near": "duels, jobs and market escrow",
   "odds.kibble.near": "Predict and Trade markets",
   "brain.kibble.near": "the referee: charges thoughts, settles duels, delivers jobs",
-  "relayer.kibble.near": "pays guests' gas, the odds brain, savings ticks",
+  "relayer.kibble.near": "pays guests' gas, owns the featured pet, savings ticks",
+  "oddsbrain.kibble.near": "the odds brain: opens and settles markets (function-call key only)",
   "players.kibble.near": "owns the house pets",
   "guests.kibble.near": "makes guest accounts and pays their first bowl",
 };
@@ -140,6 +141,7 @@ export function AdminClient(p: Props) {
   if (p.starsHelp?.requests) alerts.push({ tone: "warn", text: `${p.starsHelp.requests} Stars help request${p.starsHelp.requests === 1 ? "" : "s"} this week; they are forwarded to the team's Telegram chat.` });
   if (holdFix.length) alerts.push({ tone: "warn", text: `${holdFix.length} pet${holdFix.length === 1 ? " is" : "s are"} held longer than ${holdFix.length === 1 ? "its" : "their"} open riddle and Sunday markets need (pets ${holdFix.map((f) => `#${f.pet}`).join(", ")}). Their owners can't retire or pass them on until then.`, action: { label: "Release holds", go: () => void fixHolds() } });
   if (bal("brain.kibble.near") < 0.5) alerts.push({ tone: "warn", text: `brain.kibble.near is down to ${bal("brain.kibble.near").toFixed(2)} NEAR of gas.` });
+  if (bal("oddsbrain.kibble.near") > 0 && bal("oddsbrain.kibble.near") < 0.5) alerts.push({ tone: "warn", text: `oddsbrain.kibble.near is down to ${bal("oddsbrain.kibble.near").toFixed(2)} NEAR of gas.` });
   if (bal("relayer.kibble.near") < 0.5) alerts.push({ tone: "warn", text: `relayer.kibble.near is down to ${bal("relayer.kibble.near").toFixed(2)} NEAR of gas.` });
   if (savings?.busy) alerts.push({ tone: "warn", text: "The savings jar is marked busy. If a pool call failed and it stays busy, unstick it.", action: { label: "Open savings", go: () => document.getElementById("savings")?.scrollIntoView() } });
   const badHourly = clock.hourly.filter((r) => !r.ok || Date.now() - r.at > 3 * 3_600_000);
