@@ -7,7 +7,8 @@ import { Badge, Button, Strip } from "@/components/kibble";
 import { money, type Pet } from "@/lib/pets";
 import { ARENA, PETS } from "@/lib/guest-sign";
 import { nearToYocto, useWallet, describeTxError } from "@/lib/wallet";
-import { ADMIN_RECIPIENT, adminMessage } from "@/lib/admin-message";
+import { ADMIN_RECIPIENT, adminMessage, codesMessage } from "@/lib/admin-message";
+import type { AdoptCode } from "@/lib/codes";
 import type { Activity, ArenaConfig, ArenaState, ClockRun, ContractState, KeySummary, OddsState, PetsConfig, SavingsBook } from "@/lib/admin";
 import type { Market } from "@/lib/odds";
 import type { SafetyState } from "@/lib/admin";
@@ -65,7 +66,7 @@ const ROLES: Record<string, string> = {
   "players.kibble.near": "owns the house pets",
   "guests.kibble.near": "makes guest accounts and pays their first bowl",
 };
-const SECTIONS = [["overview", "Overview"], ["contracts", "Contracts"], ["markets", "Markets"], ["savings", "Savings jar"], ["shop", "Shop"], ["clock", "Town clock"], ["accounts", "Accounts and keys"], ["settings", "Settings"], ["pets", "Pets"], ["activity", "Activity"]] as const;
+const SECTIONS = [["overview", "Overview"], ["contracts", "Contracts"], ["markets", "Markets"], ["savings", "Savings jar"], ["shop", "Shop"], ["clock", "Town clock"], ["accounts", "Accounts and keys"], ["settings", "Settings"], ["codes", "Adoption codes"], ["pets", "Pets"], ["activity", "Activity"]] as const;
 
 export function AdminClient(p: Props) {
   const { balances, cfg, headroom, contracts, keys, arena, savings, odds, clock, markets, pets, views, activity, holds, readAt } = p;
@@ -296,6 +297,9 @@ export function AdminClient(p: Props) {
           <ArenaSettings cfg={cfg.arena} busy={busy !== null} onSave={(next) => run("ac", () => wallet.call(ARENA, "set_config", { config: next }), "Arena settings saved.")} />
         </div>
         <p className="ac-small ac-muted">Fixed in code, not settings: odds fees (0.06·p·(1−p), 20% of the house half to the treasury), flag bond 0.1 NEAR and windows, minimum trades; breeding share (10%), savings fee (10% of yield), sponsorship fee (5%), rest and level; the pets contract&apos;s arena and wNEAR accounts and the arena&apos;s pets account can&apos;t be changed. Off chain: free adoption only with an adoption code (Adoption codes below), thought price 0.0012 / 0.0018 / 0.003 NEAR by level (lib/pets.ts THOUGHT_TIERS).</p>
+
+        <h2 id="codes" className="ac-h2">Adoption codes</h2>
+        <CodesAdmin wallet={wallet} />
 
         <h2 id="pets" className="ac-h2">Pets · {pets.length}</h2>
         <section className="ac-panel ac-scroll">
@@ -573,5 +577,125 @@ function SafetyStrip({ s, markets, busy, run, wallet }: {
         </div>
       )}
     </section>
+  );
+}
+
+/** Adoption codes (option B, Isaac 26 Oct): issue on the left, the list on the right. Codes are
+    secrets, so nothing is in the page until the admin signs once with kibble.near; the server answers
+    with the codes and a 30-minute token for issuing and revoking (app/api/admin/codes). */
+function CodesAdmin({ wallet }: { wallet: WalletLike }) {
+  const [token, setToken] = useState<string | null>(null);
+  const [codes, setCodes] = useState<AdoptCode[]>([]);
+  // development only: ?preview=1&codesToken=… opens the section without a wallet (the token is checked as usual)
+  useEffect(() => {
+    if (process.env.NODE_ENV !== "development") return;
+    const t = new URLSearchParams(window.location.search).get("codesToken");
+    if (t) fetch("/api/admin/codes", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ op: "list", token: t }) }).then((r) => r.json()).then((d) => { if (d.codes) { setCodes(d.codes); setToken(t); } }).catch(() => undefined);
+  }, []);
+  const [fresh, setFresh] = useState<string[]>([]);
+  const [count, setCount] = useState(10);
+  const [note, setNote] = useState("");
+  const [tab, setTab] = useState<"all" | "unused" | "used" | "revoked">("all");
+  const [q, setQ] = useState("");
+  const [busy, setBusy] = useState<string | null>(null);
+  const [msg, setMsg] = useState<{ tone: "ok" | "bad"; text: string } | null>(null);
+  const site = typeof window !== "undefined" ? window.location.origin : "";
+  const link = (c: string) => `${site}/adopt?code=${c}`;
+  const post = async (body: Record<string, unknown>) => {
+    const r = await fetch("/api/admin/codes", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ...body, token }) });
+    const d = (await r.json().catch(() => ({}))) as { error?: string; expired?: boolean; codes?: AdoptCode[]; made?: AdoptCode[]; token?: string };
+    if (d.expired) setToken(null);
+    if (!r.ok) throw new Error(d.error ?? "That did not work");
+    if (d.codes) setCodes(d.codes);
+    return d;
+  };
+  const go = async (key: string, fn: () => Promise<void>) => {
+    setBusy(key); setMsg(null);
+    try { await fn(); } catch (e) { setMsg({ tone: "bad", text: e instanceof Error ? e.message : "That did not work" }); } finally { setBusy(null); }
+  };
+  const openCodes = () => go("open", async () => {
+    const at = Date.now();
+    const nonce = crypto.getRandomValues(new Uint8Array(32));
+    const signed = await wallet.signMessage({ message: codesMessage(at), recipient: ADMIN_RECIPIENT, nonce });
+    const d = await post({ op: "open", at, nonce: btoa(String.fromCharCode(...nonce)), signed });
+    if (d.token) setToken(d.token);
+  });
+  const issue = () => go("issue", async () => {
+    const d = await post({ op: "issue", count, note: note.trim() || undefined });
+    setFresh((d.made ?? []).map((c) => c.code));
+    const n = d.made?.length ?? 0;
+    setMsg({ tone: "ok", text: `Issued ${n} ${n === 1 ? "code" : "codes"}.` });
+  });
+  const revoke = (code: string) => go(`r-${code}`, async () => { await post({ op: "revoke", code }); setMsg({ tone: "ok", text: `${code} revoked.` }); });
+  const copy = (text: string, what: string) => navigator.clipboard.writeText(text).then(() => setMsg({ tone: "ok", text: `Copied ${what}.` })).catch(() => setMsg({ tone: "bad", text: "Copy was blocked by the browser." }));
+  const statusOf = (c: AdoptCode) => (c.used ? "used" : c.revoked ? "revoked" : "unused");
+  const counts = { all: codes.length, unused: codes.filter((c) => statusOf(c) === "unused").length, used: codes.filter((c) => statusOf(c) === "used").length, revoked: codes.filter((c) => statusOf(c) === "revoked").length };
+  const shown = codes.filter((c) => (tab === "all" || statusOf(c) === tab) && (!q.trim() || `${c.code} ${c.note ?? ""} ${c.batch ?? ""}`.toLowerCase().includes(q.trim().toLowerCase())));
+
+  if (!token) {
+    return (
+      <section className="ac-panel ac-codes-lock">
+        <p className="ac-muted">Codes are secrets, so they are never in this page. Sign once with {"kibble.near"} to see, issue and revoke them for 30 minutes.</p>
+        <div className="ac-row"><button type="button" className="ac-btn ac-btn--ink" onClick={openCodes} disabled={busy !== null}>{busy === "open" ? "Confirm in your wallet…" : "Open adoption codes"}</button></div>
+        {msg && <p className={msg.tone === "bad" ? "ac-small ac-err" : "ac-small"}>{msg.text}</p>}
+      </section>
+    );
+  }
+  return (
+    <div className="ac-codes">
+      <section className="ac-panel ac-codes__issue">
+        <h3 className="ac-h3">Issue codes</h3>
+        <div className="ac-row" role="radiogroup" aria-label="How many">
+          {[1, 5, 10, 25].map((n) => <button key={n} type="button" role="radio" aria-checked={count === n} className={`ac-btn ${count === n ? "ac-btn--ink" : ""}`} onClick={() => setCount(n)}>{n}</button>)}
+          <label className="ac-codes__num"><span className="ac-lbl">Other</span><input className="ac-input ac-mono" type="number" min={1} max={200} value={count} onChange={(e) => setCount(Math.max(1, Math.min(200, Number(e.target.value) || 1)))} /></label>
+        </div>
+        <label className="ac-stack"><span className="ac-lbl">Note (who they are for)</span><input className="ac-input" value={note} maxLength={80} onChange={(e) => setNote(e.target.value)} placeholder="judges, Lagos meetup, X giveaway" /></label>
+        <button type="button" className="ac-btn ac-btn--pri ac-codes__go" onClick={issue} disabled={busy !== null}>{busy === "issue" ? "Issuing…" : `Issue ${count} ${count === 1 ? "code" : "codes"}`}</button>
+        {fresh.length > 0 && (
+          <div className="ac-stack" style={{ gap: 8 }}>
+            <span className="ac-lbl">Just issued</span>
+            <div className="ac-codes__chips">{fresh.map((c) => <span key={c} className="ac-codes__chip ac-mono">{c}</span>)}</div>
+            <div className="ac-row">
+              <button type="button" className="ac-btn" onClick={() => copy(fresh.join("\n"), `${fresh.length} codes`)}>Copy all {fresh.length}</button>
+              <button type="button" className="ac-btn" onClick={() => copy(fresh.map(link).join("\n"), `${fresh.length} links`)}>Copy as links</button>
+            </div>
+          </div>
+        )}
+        {msg && <p className={msg.tone === "bad" ? "ac-small ac-err" : "ac-small"} role="status">{msg.text}</p>}
+        <p className="ac-small ac-muted">Each code adopts one pet with no wallet: the shelter pays the account, the mint and the first bowl. A link opens the adopt page with the code filled in.</p>
+      </section>
+      <section className="ac-panel ac-codes__list">
+        <div className="ac-row" style={{ justifyContent: "space-between" }}>
+          <h3 className="ac-h3">All codes · {counts.unused} of {counts.all} unused</h3>
+          <button type="button" className="ac-btn" onClick={() => go("list", async () => { await post({ op: "list" }); })} disabled={busy !== null}>Refresh</button>
+        </div>
+        <div className="ac-row" style={{ justifyContent: "space-between" }}>
+          <div className="ac-tabs" role="tablist" aria-label="Filter codes">
+            {(["all", "unused", "used", "revoked"] as const).map((t) => <button key={t} type="button" role="tab" aria-selected={tab === t} className={`ac-tab ${tab === t ? "is-on" : ""}`} onClick={() => setTab(t)}>{t[0].toUpperCase() + t.slice(1)} {counts[t]}</button>)}
+          </div>
+          <input className="ac-input" style={{ width: 220 }} value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search code or note" aria-label="Search codes" />
+        </div>
+        <div className="ac-scroll">
+          <table className="ac-table">
+            <thead><tr><th>Code</th><th>Status</th><th>Note · batch</th><th>Used by</th><th className="ac-right" /></tr></thead>
+            <tbody>
+              {shown.map((c) => {
+                const st = statusOf(c);
+                return (
+                  <tr key={c.code}>
+                    <td className="ac-mono">{c.code}</td>
+                    <td><span className={`ac-pill ${st === "unused" ? "ac-pill--ok" : st === "used" ? "ac-pill--info" : "ac-pill--bad"}`}>{st[0].toUpperCase() + st.slice(1)}</span></td>
+                    <td className="ac-small">{[c.note, c.batch].filter(Boolean).join(" · ") || "—"}</td>
+                    <td className="ac-small">{c.used ? <><a href={`/pet/${c.used.pet}`}>Pet #{c.used.pet}</a> · {new Date(c.used.at).toLocaleDateString("en-GB", { day: "numeric", month: "short" })}</> : "—"}</td>
+                    <td className="ac-right">{st === "unused" && <div className="ac-row ac-row--end"><button type="button" className="ac-btn" onClick={() => copy(link(c.code), "the link")}>Copy link</button><button type="button" className="ac-btn ac-btn--danger" onClick={() => revoke(c.code)} disabled={busy !== null}>{busy === `r-${c.code}` ? "…" : "Revoke"}</button></div>}</td>
+                  </tr>
+                );
+              })}
+              {!shown.length && <tr><td colSpan={5} className="ac-muted ac-small">No codes here.</td></tr>}
+            </tbody>
+          </table>
+        </div>
+      </section>
+    </div>
   );
 }

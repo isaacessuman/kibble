@@ -134,3 +134,20 @@
 .ac-safety__row .ac-input{flex:1 1 220px}
 .ac-safety__stats{display:flex;flex-wrap:wrap;gap:6px 22px;font-size:13px;color:var(--ink-500,#5b5470)}
 .ac-safety__stats b{color:var(--ink)}
+
+/* adoption codes (option B): issue on the left, the list on the right */
+.ac-codes{display:grid;grid-template-columns:minmax(0,380px) minmax(0,1fr);gap:16px;align-items:start}
+.ac-codes__issue{gap:14px}
+.ac-codes__num{display:flex;align-items:center;gap:6px}
+.ac-codes__num .ac-input{width:84px}
+.ac-codes__go{align-self:stretch;justify-content:center;min-height:44px;font-size:14px}
+.ac-codes__chips{display:flex;flex-wrap:wrap;gap:6px;max-height:180px;overflow:auto}
+.ac-codes__chip{font-size:13px;background:var(--cream-000);border:1px solid var(--cream-200);border-radius:10px;padding:6px 10px}
+.ac-codes__list{gap:14px;min-width:0}
+.ac-tabs{display:flex;gap:4px;background:var(--cream-200);border-radius:999px;padding:4px;flex-wrap:wrap}
+.ac-tab{border:0;background:none;font:800 13px var(--font-body);color:var(--ink);padding:7px 14px;border-radius:999px;cursor:pointer;min-height:34px}
+.ac-tab.is-on{background:var(--cream-000);box-shadow:0 1px 4px rgba(31,26,46,.12)}
+.ac-codes-lock{gap:12px}
+@media (max-width:1100px){.ac-codes{grid-template-columns:1fr}}
+.ac-codes__list td.ac-mono{white-space:nowrap}
+.ac-codes__list .ac-row--end{flex-wrap:nowrap}
