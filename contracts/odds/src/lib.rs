@@ -82,6 +82,26 @@ const MIN_SELL: u128 = 1_000_000_000_000_000_000_000; // 0.001 NEAR
 const NS_DAY: u64 = 86_400_000_000_000;
 /// A change of referee key takes effect this long after the admin makes it.
 const REFEREE_LOCK_NS: u64 = NS_DAY;
+/// A change of brain account takes effect this long after the admin makes it (the 26 Oct audit, O18):
+/// a stolen brain key can be replaced on chain, and nobody can slip a new brain in unseen.
+const BRAIN_LOCK_NS: u64 = NS_DAY;
+/// At most this many markets open per UTC day, and new markets' stakes in a UTC day add up to at most
+/// four times the pool's value (O18). Most markets end the day they open, so a normal day stakes more
+/// than the pool holds at any one time (about 1.2x today, 2.6x on a Sunday); the cap stops endless
+/// churn, while the day-long window over all pending results (and the guardian) is what stops a drain
+/// spread over many markets.
+const MAX_MARKETS_PER_DAY: u32 = 30;
+const MAX_DAY_RESERVE_BPS: u128 = 40_000;
+/// At most this many markets open at once (O21): the pool's pricing walks every open market, so too
+/// many tiny ones could push a backer's withdrawal past the gas limit.
+const MAX_OPEN_MARKETS: usize = 100;
+/// A market's house stake (b ln n) is at least this (O21), so opening markets costs real reserve.
+const MIN_RESERVE: u128 = 50_000_000_000_000_000_000_000; // 0.05 NEAR
+/// Charged once per account, on its first trade in any market, beyond the per-market charge (O23):
+/// the storage of its trade history (up to MAX_FILLS fills of 66 bytes), its last-trade time and its
+/// market index, about 1 KB with the per-market charge. Kept like the per-market charge: never
+/// treasury, never part of a void refund. Small, so a newcomer's first bet can still be a small one.
+const ACCOUNT_STORAGE: u128 = 4_000_000_000_000_000_000_000; // 0.004 NEAR
 const GAS_VIEW: Gas = Gas::from_tgas(10);
 const GAS_CALLBACK: Gas = Gas::from_tgas(30);
 const GAS_FEED: Gas = Gas::from_tgas(30);
@@ -134,6 +154,17 @@ enum Key {
     ProposalEnds,
     /// per riddle market: the referee in force when it opened, which its verdict must come from
     RefereeAt,
+    /// the house stake of every proposal still pending, summed (one entry): the dispute window follows
+    /// the total, not one market's stake (the 26 Oct audit, O18)
+    PendingStake,
+    /// per pending proposal: the stake it added to PendingStake (proposals from before have none)
+    ProposalStakes,
+    /// (UTC day, markets opened, reserve put into them) for the current day (one entry, O18)
+    DayOpened,
+    /// per market the admin has paused as guardian: trading stops and any result waits for the admin
+    Guarded,
+    /// a brain change waiting out its time lock (one entry, O18)
+    BrainNext,
 }
 
 fn kind_key(k: &MarketKind) -> String {
@@ -185,6 +216,25 @@ fn bump_basis(market_id: u64, before: u128, after: u128) {
     basis.flush();
 }
 
+fn pending_stake() -> u128 {
+    LookupMap::<u8, u128>::new(Key::PendingStake).get(&0).copied().unwrap_or(0)
+}
+fn set_pending_stake(v: u128) {
+    let mut m: LookupMap<u8, u128> = LookupMap::new(Key::PendingStake);
+    m.insert(0, v);
+    m.flush();
+}
+
+/// Whether the admin has paused market `id` as guardian.
+fn guarded(id: u64) -> bool {
+    LookupMap::<u64, bool>::new(Key::Guarded).contains_key(&id)
+}
+
+/// The one-off account charge `who` owes on its next trade: due until it has a trade history.
+fn account_charge(who: &AccountId) -> u128 {
+    if LookupMap::<AccountId, Vec<Fill>>::new(Key::Fills).contains_key(who) { 0 } else { ACCOUNT_STORAGE }
+}
+
 /// One of your trades, kept on chain for your trade history (Binance's Trade History): what, when,
 /// how much, and the fee. The newest 100 per account.
 #[near(serializers = [json, borsh])]
@@ -199,7 +249,7 @@ pub struct Fill {
     pub near: U128,
     pub fee: U128,
 }
-const MAX_FILLS: usize = 25;
+const MAX_FILLS: usize = 10;
 
 /// The fee on a buy whose market-maker cost is `net` at price `p` (millionths): net × rate × (1 − p),
 /// the same fee buy_fee takes out of a spend.
@@ -352,6 +402,8 @@ pub struct MarketView {
     /// trading is paused until then after a clarification
     pub paused_until: Option<U64>,
     pub notes: u32,
+    /// the admin paused it as guardian: no trading, and any result waits for the admin (O18)
+    pub guardian_paused: bool,
 }
 
 #[near(serializers = [json])]
@@ -521,8 +573,37 @@ impl Contract {
 
     /// Brain: open a market on duel `duel_id` between `pet_a` and `pet_b`, closing at `close_at`
     /// (the bell, ns). `barred` are the two owners and any account that must not trade it.
-    pub fn create_duel_market(&mut self, duel_id: U64, pet_a: String, pet_b: String, close_at: U64, b: U128, barred: Vec<AccountId>) -> U64 {
+    /// The duel is read from the arena first (the same `get_duel` that settles it), and the market
+    /// opens in the callback only if the duel is these two pets and still to be fought (O20): a market
+    /// on a duel the arena has already settled would let the brain buy a winner it knows. The market's
+    /// id is the callback's return, so the call still returns it. Give it 60 Tgas or more.
+    pub fn create_duel_market(&mut self, duel_id: U64, pet_a: String, pet_b: String, close_at: U64, b: U128, barred: Vec<AccountId>) -> Promise {
         self.assert_brain();
+        require!(!self.kind_taken(&MarketKind::Duel { duel_id: duel_id.0 }, true), "This duel already has an open market");
+        Promise::new(self.config.arena.clone())
+            .function_call("get_duel".to_string(), serde_json::json!({ "duel_id": duel_id.0 }).to_string().into_bytes(), NearToken::from_yoctonear(0), GAS_VIEW)
+            .then(Self::ext(env::current_account_id()).with_static_gas(GAS_CALLBACK).on_duel_checked(duel_id, pet_a, pet_b, close_at, b, barred))
+    }
+
+    #[private]
+    pub fn on_duel_checked(&mut self, duel_id: U64, pet_a: String, pet_b: String, close_at: U64, b: U128, barred: Vec<AccountId>, #[callback_result] duel: Result<Option<Value>, PromiseError>) -> U64 {
+        self.open_duel_market(duel_id, pet_a, pet_b, close_at, b, barred, duel.ok())
+    }
+
+    /// Open the duel market once the arena's record of the duel is in: refused (nothing opens, nothing
+    /// is reserved) unless the arena answered, the duel exists, it is between these two pets in this
+    /// order, and it is open or accepted, not settled or cancelled.
+    #[allow(clippy::too_many_arguments)]
+    fn open_duel_market(&mut self, duel_id: U64, pet_a: String, pet_b: String, close_at: U64, b: U128, barred: Vec<AccountId>, duel: Option<Option<Value>>) -> U64 {
+        let d = match duel {
+            None => env::panic_str("The arena did not answer; try again"),
+            Some(None) => env::panic_str("The arena has no such duel"),
+            Some(Some(d)) => d,
+        };
+        require!(d["pet_a"].as_str() == Some(pet_a.as_str()) && d["pet_b"].as_str() == Some(pet_b.as_str()), "The arena's duel is between other pets");
+        let status = d["status"].as_str().unwrap_or("");
+        require!(matches!(status, "open" | "accepted" | "locking" | "accepting"), "The arena has already settled or cancelled this duel");
+        // checked again here: another call may have opened one while the arena was being read
         require!(!self.kind_taken(&MarketKind::Duel { duel_id: duel_id.0 }, true), "This duel already has an open market");
         let q = format!("Who wins duel #{}: {} or {}?", duel_id.0, pet_a, pet_b);
         self.open_market(MarketKind::Duel { duel_id: duel_id.0 }, q, vec![pet_a, pet_b], close_at.0, b.0, barred)
@@ -594,17 +675,32 @@ impl Contract {
         require!(close_at <= env::block_timestamp() + 120 * NS_DAY, "Closes too far in the future (120 days at most)");
         require!((MICRO * 10_000..=MICRO * 1_000_000_000).contains(&b), "b between 0.01 and 1000 NEAR");
         let reserve = yocto(lmsr::max_loss(micro(b), outcomes.len()));
+        // a real stake per market, and a cap on how many are open at once (O21)
+        require!(reserve >= MIN_RESERVE, "b too small: a market must put at least 0.05 NEAR at stake (b ln n)");
+        let mut open = pool::open_ids();
+        require!(open.len() < MAX_OPEN_MARKETS, "Too many markets open (100 at most); settle some first");
         require!(reserve <= self.pool, "The pool cannot fund this market; fund() first");
         // Azuro-style exposure caps: one market may take at most 40% of the pool's value, all markets
         // together at most 90%, so some of the backers' money is always free to withdraw
         let value = self.pool + self.reserved;
         require!(reserve * 10 <= value * 4, "One market may reserve at most 40% of the pool");
         require!((self.reserved + reserve) * 10 <= value * 9, "Open markets may reserve at most 90% of the pool");
+        // a day's new markets: at most 30, and their stakes at most a quarter of the pool's value (O18)
+        let day = env::block_timestamp() / NS_DAY;
+        let mut days: LookupMap<u8, (u64, u32, u128)> = LookupMap::new(Key::DayOpened);
+        let (n_today, r_today) = match days.get(&0) {
+            Some(&(d, n, r)) if d == day => (n, r),
+            _ => (0, 0),
+        };
+        require!(n_today < MAX_MARKETS_PER_DAY, "No more markets today (30 a day at most)");
+        require!((r_today + reserve) * BPS <= value * MAX_DAY_RESERVE_BPS, "Today's new markets may stake at most four times the pool's value");
+        days.insert(0, (day, n_today + 1, r_today + reserve));
+        days.flush();
         self.pool -= reserve;
         self.reserved += reserve;
         // keep room for the brain and admin, who must always be barred
         barred.truncate(16);
-        barred.push(self.config.brain.clone());
+        barred.push(self.active_brain());
         barred.push(self.config.admin.clone());
         let id = self.next_id;
         self.next_id += 1;
@@ -612,7 +708,6 @@ impl Contract {
         index.insert(kind_key(&kind), id);
         index.flush();
         let n = outcomes.len();
-        let mut open = pool::open_ids();
         open.push(id);
         pool::set_open_ids(open);
         self.markets.insert(id, Market {
@@ -648,6 +743,7 @@ impl Contract {
         let q: Vec<i128> = m.q.iter().map(|x| *x as i128).collect();
         let gross = yocto(lmsr::proceeds_for(&q, m.b as i128, i, sh));
         require!(!self.paused(market_id.0, now), "Trading is paused for a few minutes after a clarification");
+        require!(!guarded(market_id.0), "The guardian has paused this market");
         let fee = sell_fee(gross, sh as u128 * MICRO);
         let (ft, fp) = (fee / 2, fee - fee / 2);
         let net = gross - fee;
@@ -720,15 +816,24 @@ impl Contract {
     fn can_buy(&self, market_id: u64, outcome: u8, amount: u128, who: &AccountId) -> bool {
         let Some(m) = self.markets.get(&market_id) else { return false };
         let now = env::block_timestamp();
-        m.status == Status::Open && !m.resolving && now < m.close_at && (outcome as usize) < m.outcomes.len() && amount >= MIN_TRADE && !m.barred.contains(who) && !self.paused(market_id, now)
+        // the brain and admin in force now are barred too: a brain changed by set_brain isn't on the
+        // lists of markets opened before (O18). A first trade must also cover its storage charges (O23).
+        m.status == Status::Open && !m.resolving && now < m.close_at && (outcome as usize) < m.outcomes.len() && amount >= MIN_TRADE && amount > self.storage_due(market_id, who)
+            && !m.barred.contains(who) && *who != self.active_brain() && *who != self.config.admin && !self.paused(market_id, now) && !guarded(market_id)
+    }
+
+    /// What `who`'s next trade in market `market_id` pays for storage: the per-market charge on a first
+    /// position there, and the one-off account charge on a first trade anywhere (O23).
+    fn storage_due(&self, market_id: u64, who: &AccountId) -> u128 {
+        let fresh = !self.positions.contains_key(&(market_id, who.clone()));
+        (if fresh { storage_charge(market_id) } else { 0 }) + account_charge(who)
     }
 
     fn internal_buy(&mut self, market_id: u64, outcome: u8, amount: u128, min_shares: u128, who: AccountId, sender: &AccountId) -> PositionView {
         require!(self.can_buy(market_id, outcome, amount, &who), "You can't buy here: closed, paused, barred, or below 0.01 NEAR");
         let m = self.markets.get(&market_id).cloned().unwrap();
         let i = outcome as usize;
-        let fresh = !self.positions.contains_key(&(market_id, who.clone()));
-        let storage = if fresh { storage_charge(market_id) } else { 0 };
+        let storage = self.storage_due(market_id, &who);
         let q: Vec<i128> = m.q.iter().map(|x| *x as i128).collect();
         let fee = buy_fee(amount - storage, ppm(lmsr::prices(&q, m.b as i128)[i]));
         let spend = amount - storage - fee;
@@ -764,7 +869,7 @@ impl Contract {
     /// (total, market-maker cost, fee, storage) of buying `sh` micro-shares right now.
     fn cost_of_shares(&self, market_id: u64, i: usize, sh: i128, who: &AccountId) -> (u128, u128, u128, u128) {
         let m = self.markets.get(&market_id).expect("No such market");
-        let storage = if self.positions.contains_key(&(market_id, who.clone())) { 0 } else { storage_charge(market_id) };
+        let storage = self.storage_due(market_id, who);
         let q: Vec<i128> = m.q.iter().map(|x| *x as i128).collect();
         let mut after = q.clone();
         after[i] += sh;
@@ -784,8 +889,9 @@ impl Contract {
         let key = (market_id, who.clone());
         let fresh = !self.positions.contains_key(&key);
         let (ft, fp) = (fee / 2, fee - fee / 2);
-        // the storage charge stays on the account behind the storage it pays for; rounding goes to the treasury
-        let storage = if fresh { storage_charge(market_id) } else { 0 };
+        // the storage charges stay on the account behind the storage they pay for; rounding goes to the treasury
+        let acct = account_charge(&who);
+        let storage = if fresh { storage_charge(market_id) } else { 0 } + acct;
         self.treasury += (paid - cost - fee).saturating_sub(storage);
         m.q[i] += sh as u128;
         m.cash += cost;
@@ -797,7 +903,8 @@ impl Contract {
         let sc = storage_charge(market_id);
         let before = if fresh { 0 } else { void_basis(&pos, sc) };
         pos.shares[i] += sh as u128;
-        pos.paid_in += paid;
+        // the account charge is not this market's money: it stays out of what a void refunds (O23)
+        pos.paid_in += paid - acct;
         bump_basis(market_id, before, void_basis(&pos, sc));
         note_trade(sender);
         pool::note_range(market_id, &m);
@@ -904,7 +1011,8 @@ impl Contract {
         self.markets.insert(market_id.0, m.clone());
         // markets from upgrade 7 on settle like every other market: the arena's result is proposed and
         // can be disputed for two hours; older markets keep settling at once
-        let windowed = market_id.0 >= upgrade7_from();
+        // (a market the guardian paused is always proposed, so its result waits for the admin)
+        let windowed = market_id.0 >= upgrade7_from() || guarded(market_id.0);
         let settle = |c: &mut Self, w: Option<u8>| if windowed { c.propose(market_id.0, w) } else { c.end(market_id.0, w) };
         let d = match duel {
             None => return "the arena did not answer".into(),
@@ -933,6 +1041,14 @@ impl Contract {
         // and void a correct result); only a seal missing a day after the bell voids
         if m.sealed_hash.is_none() && !late {
             return "not sealed yet".into();
+        }
+        // a duel the arena settled before the market closed was traded with its result known (O20).
+        // create_duel_market refuses a duel already settled; this catches the rest, from an arena
+        // that reports when it settled (`settled_at`, ns): without that field nothing changes here
+        let settled_at = d["settled_at"].as_u64().or_else(|| d["settled_at"].as_str().and_then(|t| t.parse().ok()));
+        if settled_at.is_some_and(|t| t < m.close_at) {
+            settle(self, None);
+            return "void: the duel was settled before the market closed".into();
         }
         let hash = d["riddle_hash"].as_str().map(|h| h.to_ascii_lowercase());
         if m.sealed_hash.is_none() || hash != m.sealed_hash {
@@ -1092,12 +1208,24 @@ impl Contract {
         let mut book: LookupMap<u64, Proposal> = LookupMap::new(Key::Proposals);
         require!(!book.contains_key(&id), "An outcome is already proposed");
         let now = env::block_timestamp();
-        book.insert(id, Proposal { outcome, at: U64(now), flagged_by: None, flag_reason: None, bond: U128(0) });
+        // a market the guardian paused gets its result held for the admin from the start, as if the
+        // admin had flagged it: only settle_flagged or guardian_void end it (or, after three days, a void)
+        let held = guarded(id).then(|| self.config.admin.clone());
+        let reason = held.as_ref().map(|_| "Held by the guardian".to_string());
+        book.insert(id, Proposal { outcome, at: U64(now), flagged_by: held, flag_reason: reason, bond: U128(0) });
         book.flush();
-        // a market holding more than a tenth of the pool's value waits a day, not two hours, before its
-        // result is final (O9): the Proposal struct is stored as it was, so the longer end is a side entry
+        // results waiting on more than a tenth of the pool's value, counting every pending proposal's
+        // house stake and this one's, wait a day, not two hours, before they are final (O9, O18): split
+        // over many markets, a large result still gets time for the admin and backers to look at it. The
+        // Proposal struct is stored as it was, so the stake and the longer end are side entries
+        let stake = self.markets.get(&id).map(|m| m.reserve).unwrap_or(0);
+        let total = pending_stake() + stake;
+        set_pending_stake(total);
+        let mut stakes: LookupMap<u64, u128> = LookupMap::new(Key::ProposalStakes);
+        stakes.insert(id, stake);
+        stakes.flush();
         let value = self.pool + self.reserved;
-        if self.markets.get(&id).is_some_and(|m| m.reserve * 10 > value) {
+        if total * 10 > value {
             let mut ends: LookupMap<u64, u64> = LookupMap::new(Key::ProposalEnds);
             ends.insert(id, now + CHALLENGE_LONG_NS);
             ends.flush();
@@ -1110,7 +1238,8 @@ impl Contract {
         LookupMap::<u64, u64>::new(Key::ProposalEnds).get(&id).copied().unwrap_or(p.at.0 + CHALLENGE_NS)
     }
 
-    /// A proposal is gone (final or settled): drop its window entry with it.
+    /// A proposal is gone (final, settled or void): drop its window entry with it, and take its stake
+    /// off the pending total.
     fn drop_proposal(book: &mut LookupMap<u64, Proposal>, id: u64) {
         book.remove(&id);
         book.flush();
@@ -1118,13 +1247,18 @@ impl Contract {
         if ends.remove(&id).is_some() {
             ends.flush();
         }
+        let mut stakes: LookupMap<u64, u128> = LookupMap::new(Key::ProposalStakes);
+        if let Some(s) = stakes.remove(&id) {
+            stakes.flush();
+            set_pending_stake(pending_stake().saturating_sub(s));
+        }
     }
 
     /// Anyone, once the challenge window has passed with no flag: make the proposed outcome final.
     pub fn finalize(&mut self, market_id: U64) {
         let mut book: LookupMap<u64, Proposal> = LookupMap::new(Key::Proposals);
         let p = book.get(&market_id.0).cloned().expect("Nothing proposed for this market");
-        require!(p.flagged_by.is_none(), "This outcome was flagged; the admin settles it");
+        require!(p.flagged_by.is_none() && !guarded(market_id.0), "This outcome was flagged; the admin settles it");
         require!(env::block_timestamp() >= Self::window_end(market_id.0, &p), "The challenge window is still open");
         Self::drop_proposal(&mut book, market_id.0);
         self.end(market_id.0, p.outcome);
@@ -1142,7 +1276,7 @@ impl Contract {
     pub fn flag(&mut self, market_id: U64, reason: String) {
         let who = env::predecessor_account_id();
         let bond = env::attached_deposit().as_yoctonear();
-        require!(who != self.config.brain && who != self.config.admin, "The brain and the admin can't dispute (the admin settles disputes)");
+        require!(who != self.active_brain() && who != self.config.admin, "The brain and the admin can't dispute (the admin settles disputes)");
         // the bond grows with what is at stake, a tenth of the market's house stake, but stays between
         // 0.1 and 1 NEAR: a bond nobody can afford would let a wrong result through (O9)
         let need = self.flag_bond(market_id.0);
@@ -1185,6 +1319,75 @@ impl Contract {
         U128(self.flag_bond(market_id.0))
     }
 
+    /// Admin, as guardian, at any time before the market ends, close or no close (O18): stop trading
+    /// on it and hold any result for the admin. A result already proposed is held as by guardian_flag
+    /// (one a trader flagged stays theirs, bond and all); one proposed later is held from the start.
+    /// The market then ends only through `settle_flagged` (once a result is proposed), `guardian_void`,
+    /// or, three days after a held proposal with no settlement, a void (`void_stale`). 1 yoctoNEAR.
+    #[payable]
+    pub fn guardian_pause(&mut self, market_id: U64, reason: String) {
+        assert_one_yocto();
+        self.assert_admin();
+        let m = self.markets.get(&market_id.0).expect("No such market");
+        require!(m.status == Status::Open, "This market has already ended");
+        let mut g: LookupMap<u64, bool> = LookupMap::new(Key::Guarded);
+        g.insert(market_id.0, true);
+        g.flush();
+        let mut book: LookupMap<u64, Proposal> = LookupMap::new(Key::Proposals);
+        if let Some(mut p) = book.get(&market_id.0).cloned() {
+            if p.flagged_by.is_none() {
+                p.flagged_by = Some(self.config.admin.clone());
+                p.flag_reason = Some(reason.chars().take(280).collect());
+                book.insert(market_id.0, p);
+                book.flush();
+            }
+        }
+        log!("EVENT_JSON:{}", serde_json::json!({"standard":"kibble-odds","version":"1.0.0","event":"guardian_pause","data":{"id":market_id}}));
+    }
+
+    /// Admin, as guardian: void a market paused with `guardian_pause`, whether or not a result is
+    /// proposed. Everyone is refunded as in any void; a trader's dispute bond comes back if the
+    /// proposal was a result (a void is a different outcome), and goes to the treasury if it proposed a
+    /// void itself. 1 yoctoNEAR attached.
+    #[payable]
+    pub fn guardian_void(&mut self, market_id: U64) {
+        assert_one_yocto();
+        self.assert_admin();
+        let m = self.markets.get(&market_id.0).expect("No such market");
+        require!(m.status == Status::Open, "This market has already ended");
+        require!(guarded(market_id.0), "Pause the market with guardian_pause first");
+        let mut book: LookupMap<u64, Proposal> = LookupMap::new(Key::Proposals);
+        if let Some(p) = book.get(&market_id.0).cloned() {
+            Self::drop_proposal(&mut book, market_id.0);
+            self.end(market_id.0, None);
+            self.settle_bond(&p, None);
+        } else {
+            self.end(market_id.0, None);
+        }
+    }
+
+    /// A flagger's bond once the admin has settled on `outcome`: back to them if it differs from the
+    /// proposal, to the treasury if not (a guardian's flag has none).
+    fn settle_bond(&mut self, p: &Proposal, outcome: Option<u8>) {
+        match (&p.flagged_by, outcome != p.outcome && p.bond.0 > 0) {
+            (Some(f), true) => {
+                let _ = Promise::new(f.clone()).transfer(NearToken::from_yoctonear(p.bond.0));
+            }
+            _ => self.treasury += p.bond.0,
+        }
+    }
+
+    /// The house stake of every result still waiting to become final, summed: above a tenth of the
+    /// pool's value, a new proposal waits a day (O18).
+    pub fn pending_house_stake(&self) -> U128 {
+        U128(pending_stake())
+    }
+
+    /// Whether the guardian has paused this market.
+    pub fn guardian_paused(&self, market_id: U64) -> bool {
+        guarded(market_id.0)
+    }
+
     /// Admin: settle a flagged market (None voids it). The flagger's bond is returned if the admin's
     /// outcome differs from the proposal, and goes to the treasury if it doesn't (a guardian flag has
     /// none). 1 yoctoNEAR attached (O15).
@@ -1194,23 +1397,19 @@ impl Contract {
         self.assert_admin();
         let mut book: LookupMap<u64, Proposal> = LookupMap::new(Key::Proposals);
         let p = book.get(&market_id.0).cloned().expect("Nothing proposed for this market");
-        let flagger = p.flagged_by.clone().expect("Only a flagged outcome is settled by the admin");
+        require!(p.flagged_by.is_some(), "Only a flagged outcome is settled by the admin");
         let m = self.markets.get(&market_id.0).expect("No such market");
         require!(outcome.is_none_or(|o| (o as usize) < m.outcomes.len()), "No such outcome");
         Self::drop_proposal(&mut book, market_id.0);
         self.end(market_id.0, outcome);
-        if outcome != p.outcome && p.bond.0 > 0 {
-            let _ = Promise::new(flagger).transfer(NearToken::from_yoctonear(p.bond.0));
-        } else {
-            self.treasury += p.bond.0;
-        }
+        self.settle_bond(&p, outcome);
     }
 
     /// Brain or admin: an add-only clarification on a market. It may explain, never change, the
     /// question; trading pauses for ten minutes so nobody trades on it first.
     pub fn clarify(&mut self, market_id: U64, text: String) {
         let who = env::predecessor_account_id();
-        require!(who == self.config.brain || who == self.config.admin, "Only the brain or admin may clarify");
+        require!(who == self.active_brain() || who == self.config.admin, "Only the brain or admin may clarify");
         require!(!text.trim().is_empty() && text.len() <= 280, "A note is 1 to 280 characters");
         require!(self.markets.contains_key(&market_id.0), "No such market");
         let mut notes: LookupMap<u64, Vec<Note>> = LookupMap::new(Key::Notes);
@@ -1242,22 +1441,25 @@ impl Contract {
     pub fn void_stale(&mut self, market_id: U64) {
         let m = self.markets.get(&market_id.0).cloned().expect("No such market");
         require!(m.status == Status::Open && !m.resolving, "Already ended or resolving");
-        // a duel market ends only from the arena's own record (resolve_duel voids a late or missing duel),
-        // so nobody can void a duel that was settled correctly but read late
-        // ...unless the arena has not answered for a week, so a duel market can never be stuck for good
-        require!(!matches!(m.kind, MarketKind::Duel { .. }) || env::block_timestamp() > m.close_at + 7 * NS_DAY, "Duel markets settle from the arena: call resolve_duel");
-        // an unflagged proposal is finalised, not voided. A flagged one the admin has not settled
-        // stands once FLAG_DEADLINE has passed, and the bond goes to the treasury: a flag can hold a
-        // payout up, but a losing trader can never turn it into a refund
+        // an unflagged proposal is finalised, not voided. A flagged one (by a trader or the guardian) the
+        // admin has not settled within FLAG_DEADLINE is voided, not let stand (the 26 Oct audit, O19):
+        // a guardian's hold that lapsed must never turn into the result it held, and a disputed result
+        // nobody looked at is not trusted. Everyone gets their money back, and so does a bonded flagger
         let mut book: LookupMap<u64, Proposal> = LookupMap::new(Key::Proposals);
         if let Some(p) = book.get(&market_id.0).cloned() {
             require!(p.flagged_by.is_some(), "An outcome is proposed: finalize it instead");
             require!(env::block_timestamp() >= p.at.0 + FLAG_DEADLINE_NS, "The admin has three days to settle a flagged outcome");
             Self::drop_proposal(&mut book, market_id.0);
-            self.treasury += p.bond.0;
-            self.end(market_id.0, p.outcome);
+            self.end(market_id.0, None);
+            if p.bond.0 > 0 {
+                let _ = Promise::new(p.flagged_by.clone().unwrap()).transfer(NearToken::from_yoctonear(p.bond.0));
+            }
             return;
         }
+        // with nothing proposed, a duel market ends only from the arena's own record (resolve_duel voids
+        // a late or missing duel), so nobody can void a duel that was settled correctly but read late
+        // ...unless the arena has not answered for a week, so a duel market can never be stuck for good
+        require!(!matches!(m.kind, MarketKind::Duel { .. }) || env::block_timestamp() > m.close_at + 7 * NS_DAY, "Duel markets settle from the arena: call resolve_duel");
         let wait = match m.kind { MarketKind::Duel { .. } | MarketKind::Riddle { .. } => NS_DAY, MarketKind::Tournament { .. } | MarketKind::Season { .. } => 7 * NS_DAY };
         require!(env::block_timestamp() > m.close_at + wait, "Not stale yet");
         self.end(market_id.0, None);
@@ -1275,6 +1477,10 @@ impl Contract {
         open.retain(|x| *x != id);
         pool::set_open_ids(open);
         pool::forget_range(id);
+        let mut g: LookupMap<u64, bool> = LookupMap::new(Key::Guarded);
+        if g.remove(&id).is_some() {
+            g.flush();
+        }
         match winner {
             Some(w) => {
                 let owed = m.q[w as usize] * MICRO;
@@ -1490,12 +1696,15 @@ impl Contract {
             .collect()
     }
 
-    /// What `near` (yocto, fees included) buys of `outcome` right now.
-    pub fn quote_buy(&self, market_id: U64, outcome: u8, near: U128) -> Quote {
+    /// What `near` (yocto, fees included) buys of `outcome` right now. With `account_id`, less exactly
+    /// the storage that account's trade would pay; without, as for a first position by an account that
+    /// has traded before.
+    pub fn quote_buy(&self, market_id: U64, outcome: u8, near: U128, account_id: Option<AccountId>) -> Quote {
         let m = self.markets.get(&market_id.0).expect("No such market");
         let i = outcome as usize;
         let q: Vec<i128> = m.q.iter().map(|x| *x as i128).collect();
-        let avail = near.0 - storage_charge(market_id.0).min(near.0);
+        let storage = account_id.map(|a| self.storage_due(market_id.0, &a)).unwrap_or(storage_charge(market_id.0));
+        let avail = near.0 - storage.min(near.0);
         let fee = buy_fee(avail, ppm(lmsr::prices(&q, m.b as i128)[i]));
         let spend = avail - fee;
         let sh = lmsr::shares_for(&q, m.b as i128, i, micro(spend));
@@ -1576,8 +1785,43 @@ impl Contract {
         U128(self.pet_fees.get(&pet_id).copied().unwrap_or(0))
     }
 
+    /// The configuration, with the brain in force now (a change by set_brain counts once its day is up).
     pub fn get_config(&self) -> Config {
-        self.config.clone()
+        Config { brain: self.active_brain(), ..self.config.clone() }
+    }
+
+    /// Admin: hand the brain's role to `account_id` (O18). The change takes effect a day later, in the
+    /// open, like a referee change: a stolen brain key can be replaced on chain (with guardian_pause on
+    /// any market it touched meanwhile), and a stolen admin key can't swap the brain unseen. Calling it
+    /// again replaces the waiting change; naming the current brain cancels it. 1 yoctoNEAR attached.
+    #[payable]
+    pub fn set_brain(&mut self, account_id: AccountId) {
+        assert_one_yocto();
+        self.assert_admin();
+        require!(account_id != self.config.admin, "The brain and the admin are different accounts");
+        // a change whose day is already up is in force: make it the brain before the next one waits
+        self.config.brain = self.active_brain();
+        let at = env::block_timestamp() + BRAIN_LOCK_NS;
+        let mut pending: LookupMap<u8, (AccountId, u64)> = LookupMap::new(Key::BrainNext);
+        pending.insert(0, (account_id.clone(), at));
+        pending.flush();
+        log!("EVENT_JSON:{}", serde_json::json!({"standard":"kibble-odds","version":"1.0.0","event":"brain_pending","data":{"account_id":account_id,"active_at":U64(at)}}));
+    }
+
+    /// A brain change waiting out its time lock, and when it takes effect (it stays listed after that,
+    /// in force, until the next change).
+    pub fn brain_pending(&self) -> Option<(AccountId, U64)> {
+        LookupMap::<u8, (AccountId, u64)>::new(Key::BrainNext).get(&0).cloned().map(|(a, t)| (a, U64(t)))
+    }
+
+    /// The brain in force: a pending change takes over once its day has passed.
+    fn active_brain(&self) -> AccountId {
+        if let Some((a, at)) = LookupMap::<u8, (AccountId, u64)>::new(Key::BrainNext).get(&0) {
+            if env::block_timestamp() >= *at {
+                return a.clone();
+            }
+        }
+        self.config.brain.clone()
     }
 
     fn view(&self, id: u64, m: &Market) -> MarketView {
@@ -1608,10 +1852,11 @@ impl Contract {
             max_house_loss: U128(m.reserve),
             sealed_hash: m.sealed_hash.clone(),
             barred: m.barred.clone(),
-            final_at: proposal.as_ref().filter(|p| p.flagged_by.is_none()).map(|p| U64(Self::window_end(id, p))),
+            final_at: proposal.as_ref().filter(|p| p.flagged_by.is_none() && !guarded(id)).map(|p| U64(Self::window_end(id, p))),
             proposal,
             paused_until: last_note.map(|t| t + NOTE_PAUSE_NS).filter(|t| *t > env::block_timestamp()).map(U64),
             notes: notes_n,
+            guardian_paused: guarded(id),
         }
     }
 
@@ -1646,7 +1891,7 @@ impl Contract {
         require!(env::predecessor_account_id() == self.config.admin, "Only the admin may call this");
     }
     fn assert_brain(&self) {
-        require!(env::predecessor_account_id() == self.config.brain, "Only the brain may call this");
+        require!(env::predecessor_account_id() == self.active_brain(), "Only the brain may call this");
     }
 }
 

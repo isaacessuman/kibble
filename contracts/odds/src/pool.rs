@@ -312,9 +312,18 @@ impl Contract {
 
     /// Take NEAR out of the pool by burning `shares`, at the pool's worst-case value, from its free
     /// part, refusing if it would pay less than `min_near`. Not within an hour of your last deposit,
-    /// nor within ten minutes of your own trade.
+    /// nor within ten minutes of your own trade. The admin attaches exactly 1 yoctoNEAR, as for
+    /// withdraw_pool, so only a full-access key moves the admin's shares (the 26 Oct audit, O22); anyone
+    /// else attaches nothing (or 1 yoctoNEAR, which stays with the contract).
+    #[payable]
     pub fn withdraw(&mut self, shares: U128, min_near: Option<U128>) -> Promise {
         let who = env::predecessor_account_id();
+        let attached = env::attached_deposit().as_yoctonear();
+        if who == self.config.admin {
+            require!(attached == 1, "Requires attached deposit of exactly 1 yoctoNEAR");
+        } else {
+            require!(attached <= 1, "withdraw takes no deposit");
+        }
         assert_no_recent_trade(&who);
         let since = lp_times().get(&who).copied().unwrap_or(0);
         require!(env::block_timestamp() >= since + DEPOSIT_LOCK_NS, "Withdrawals open an hour after your last deposit");

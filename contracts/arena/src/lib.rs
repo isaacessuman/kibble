@@ -18,6 +18,7 @@ pub type DuelId = u64;
 pub type JobId = u64;
 
 const GAS_PETS_CALL: Gas = Gas::from_tgas(20);
+const GAS_PETS_VIEW: Gas = Gas::from_tgas(10);
 /// Callbacks that only write state. A callback that schedules more promises needs GAS_CALLBACK_CHAIN.
 const GAS_CALLBACK: Gas = Gas::from_tgas(10);
 const GAS_CALLBACK_CHAIN: Gas = Gas::from_tgas(40);
@@ -63,18 +64,35 @@ enum StorageKey {
     JobEndedAt,
     /// When a duel went into Locking or Accepting, so a stuck one can be found.
     BusySince,
+    // the audit of 26 Oct, round 3: appended too
+    /// Open challenges from one pet to one other pet, by "challenger>challenged".
+    OpenPair,
 }
 
 /// Totals keys: NEAR owed to accounts, the next owed-leg id, the first duel the open counters count.
 const T_OWED: u8 = 0;
 const T_NEXT_LEG: u8 = 1;
 const T_COUNTED_FROM: u8 = 2;
+/// The first duel the arena-wide and per-pair open counters count, and the arena-wide count.
+const T_PAIRS_FROM: u8 = 3;
+const T_OPEN_ALL: u8 = 4;
+/// Bounties held for jobs (open, assigned, delivered or refunding). Absent until the first job
+/// write after the upgrade, which starts it from one scan of the jobs.
+const T_ESCROW: u8 = 5;
 
 /// A job may have at most this many applicants, so its record (paid for by the arena) stays small.
 const MAX_APPLICANTS: usize = 20;
 /// Open challenges a pet may have out at once, and waiting for it: the arena pays their storage.
 const MAX_OPEN_BY_PET: usize = 3;
 const MAX_OPEN_AT_PET: usize = 10;
+/// Open challenges from one pet at one pet, so a few pets can't fill another's waiting slots alone.
+const MAX_OPEN_PAIR: u32 = 2;
+/// Open challenges in the whole arena.
+const MAX_OPEN_ALL: u128 = 200;
+/// What must be left over after storage and everything owed before the arena takes on more
+/// storage (a duel, job, applicant or listing): 0.05 NEAR. Growth stops here, long before the
+/// storage could eat escrow and block payouts.
+const STORAGE_MARGIN: u128 = 50_000_000_000_000_000_000_000;
 /// Ended duels and jobs can be cleared by anyone after this long, giving their storage back
 /// (their history stays in the events).
 const PRUNE_AFTER_NS: u64 = 30 * 86_400_000_000_000;
@@ -116,18 +134,22 @@ fn set_total(t: u8, v: u128) {
 fn in_flight(key: StorageKey, id: u64) -> bool {
     env::storage_has_key(&side_key(key, &id))
 }
-/// A per-pet open-challenge counter moved by one; a zero is deleted, not kept.
-fn bump(key: StorageKey, pet: &PetId, up: bool) {
-    let n: u32 = side_get(key, pet).unwrap_or(0);
+/// A per-pet (or per-pair, see `pair`) open-challenge counter moved by one; a zero is deleted, not kept.
+fn bump(key: StorageKey, k: &PetId, up: bool) {
+    let n: u32 = side_get(key, k).unwrap_or(0);
     let n = if up { n + 1 } else { n.saturating_sub(1) };
     if n == 0 {
-        side_del(key, pet);
+        side_del(key, k);
     } else {
-        side_set(key, pet.clone(), n);
+        side_set(key, k, n);
     }
 }
-fn open_count(key: StorageKey, pet: &PetId) -> u32 {
-    side_get(key, pet).unwrap_or(0)
+fn open_count(key: StorageKey, k: &PetId) -> u32 {
+    side_get(key, k).unwrap_or(0)
+}
+/// The per-pair counters' key: challenger and challenged pet ids (digits only) joined.
+fn pair(a: &PetId, b: &PetId) -> PetId {
+    format!("{}>{}", a, b)
 }
 /// A job's fee (the rate it was posted under; jobs from before the snapshot use today's) and pay.
 fn job_split(job_id: JobId, bounty: u128, current_bps: u16) -> (u128, u128) {
@@ -148,6 +170,11 @@ fn uncount(duel_id: DuelId, pet_a: &PetId, pet_b: &PetId) {
     if from != 0 && duel_id as u128 >= from {
         bump(StorageKey::OpenByPet, pet_a, false);
         bump(StorageKey::OpenAtPet, pet_b, false);
+    }
+    let from = total(T_PAIRS_FROM);
+    if from != 0 && duel_id as u128 >= from {
+        bump(StorageKey::OpenPair, &pair(pet_a, pet_b), false);
+        set_total(T_OPEN_ALL, total(T_OPEN_ALL).saturating_sub(1));
     }
 }
 
@@ -421,7 +448,8 @@ impl Contract {
     // ================================================================== duels
 
     /// Challenge another pet. The caller must own `pet_a`; the pets contract checks that
-    /// when it locks the stake.
+    /// when it locks the stake. The challenged pet must exist: that is checked first, and
+    /// only then is the challenger's stake locked.
     pub fn create_duel(&mut self, pet_a: PetId, pet_b: PetId, stake: U128) -> Promise {
         assert_pet_id(&pet_a);
         assert_pet_id(&pet_b);
@@ -432,21 +460,28 @@ impl Contract {
         // counted too. Challenges made before the counters existed expire within two days.
         require!(open_count(StorageKey::OpenByPet, &pet_a) < MAX_OPEN_BY_PET as u32, "This pet already has three open challenges");
         require!(open_count(StorageKey::OpenAtPet, &pet_b) < MAX_OPEN_AT_PET as u32, "That pet has too many challenges waiting");
+        require!(open_count(StorageKey::OpenPair, &pair(&pet_a, &pet_b)) < MAX_OPEN_PAIR, "This pet already has two challenges waiting for that pet");
+        require!(total(T_OPEN_ALL) < MAX_OPEN_ALL, "The arena has too many open challenges; try later");
         let id = self.next_duel;
         self.next_duel += 1;
         if total(T_COUNTED_FROM) == 0 {
             set_total(T_COUNTED_FROM, id as u128);
         }
+        if total(T_PAIRS_FROM) == 0 {
+            set_total(T_PAIRS_FROM, id as u128);
+        }
         bump(StorageKey::OpenByPet, &pet_a, true);
         bump(StorageKey::OpenAtPet, &pet_b, true);
+        bump(StorageKey::OpenPair, &pair(&pet_a, &pet_b), true);
+        set_total(T_OPEN_ALL, total(T_OPEN_ALL) + 1);
         side_set(StorageKey::DuelFee, id, self.config.referee_fee_bps);
         stamp(StorageKey::BusySince, id);
         self.duels.insert(
             id,
             Duel {
                 id,
-                pet_a: pet_a.clone(),
-                pet_b,
+                pet_a,
+                pet_b: pet_b.clone(),
                 owner_a: owner.clone(),
                 owner_b: None,
                 stake,
@@ -458,10 +493,40 @@ impl Contract {
                 reason: None,
             },
         );
-        ext_pets::ext(self.config.pets.clone())
-            .with_static_gas(GAS_PETS_CALL)
-            .lock_stake_for(pet_a, stake, owner.clone())
-            .then(Self::ext(env::current_account_id()).with_static_gas(GAS_CALLBACK).on_stake_locked(id, false, owner))
+        self.assert_room();
+        // its token, read raw by the callback ("null" when there is no such pet)
+        self.pets_view("nft_token", format!("{{\"token_id\":\"{}\"}}", pet_b))
+            .then(Self::ext(env::current_account_id()).with_static_gas(GAS_CALLBACK_CHAIN).on_target_checked(id, owner))
+    }
+
+    /// The challenged pet exists: lock the challenger's stake. It doesn't (or the check failed):
+    /// drop the challenge, as when a lock fails. Nothing was locked yet, so nothing is unlocked.
+    #[private]
+    pub fn on_target_checked(&mut self, #[serializer(borsh)] duel_id: DuelId, #[serializer(borsh)] owner: AccountId) -> PromiseOrValue<bool> {
+        // read raw and bounded: a pet's token is long, a missing one is "null"
+        let exists = match env::promise_result_checked(0, 8) {
+            Ok(b) => b != b"null",
+            Err(PromiseError::TooLong(_)) => true,
+            Err(_) => false,
+        };
+        let Some(duel) = self.duels.get(&duel_id) else { return PromiseOrValue::Value(false) };
+        if duel.status != DuelStatus::Locking {
+            return PromiseOrValue::Value(false);
+        }
+        let (a, b, stake) = (duel.pet_a.clone(), duel.pet_b.clone(), duel.stake);
+        if !exists {
+            self.duels.remove(&duel_id);
+            uncount(duel_id, &a, &b);
+            clear_duel_sides(duel_id);
+            log!("duel {} dropped: pet {} does not exist", duel_id, b);
+            return PromiseOrValue::Value(false);
+        }
+        PromiseOrValue::Promise(
+            ext_pets::ext(self.config.pets.clone())
+                .with_static_gas(GAS_PETS_CALL)
+                .lock_stake_for(a, stake, owner.clone())
+                .then(Self::ext(env::current_account_id()).with_static_gas(GAS_CALLBACK).on_stake_locked(duel_id, false, owner)),
+        )
     }
 
     /// The opponent's owner accepts; their stake is locked too.
@@ -853,8 +918,10 @@ impl Contract {
             rating: None,
             created_at: env::block_timestamp(),
         };
+        self.shift_escrow(bounty, 0);
         self.jobs.insert(id, job.clone());
         side_set(StorageKey::JobFee, id, self.config.job_fee_bps);
+        self.assert_room();
         job
     }
 
@@ -886,6 +953,7 @@ impl Contract {
             let job = self.jobs.get_mut(&job_id).expect("No such job");
             if job.status == JobStatus::Open && !job.applicants.contains(&pet_id) && job.applicants.len() < MAX_APPLICANTS {
                 job.applicants.push(pet_id);
+                self.assert_room();
             }
         }
         ok
@@ -924,9 +992,12 @@ impl Contract {
     /// Poster accepts and rates. Bounty minus the arena fee is credited to the pet.
     pub fn accept(&mut self, job_id: JobId, rating: u8) -> Promise {
         require!((1..=5).contains(&rating), "Rating is 1 to 5");
-        let job = self.jobs.get_mut(&job_id).expect("No such job");
+        let job = self.jobs.get(&job_id).expect("No such job");
         require!(job.poster == env::predecessor_account_id(), "Not your job");
         require!(job.status == JobStatus::Delivered, "Nothing delivered yet");
+        // the bounty leaves escrow as it leaves with the credit; a failed credit puts it back
+        self.shift_escrow(0, job.bounty.0);
+        let job = self.jobs.get_mut(&job_id).expect("No such job");
         job.status = JobStatus::Accepted;
         job.rating = Some(rating);
         let pet = job.assigned.clone().expect("No pet assigned");
@@ -975,6 +1046,9 @@ impl Contract {
     pub fn on_refunded(&mut self, job_id: JobId, was: JobStatus, #[callback_result] sent: Result<(), PromiseError>) {
         side_del(StorageKey::JobsInFlight, &job_id);
         if sent.is_ok() {
+            if let Some(job) = self.jobs.get(&job_id) {
+                self.shift_escrow(0, job.bounty.0);
+            }
             self.jobs.remove(&job_id);
             unstamp(job_id);
             log!("job {} refunded and cleared", job_id);
@@ -990,8 +1064,9 @@ impl Contract {
         if credited.is_err() {
             // the attached pay came back to this account; put the job back so the poster can accept
             // again (or, if the pet was retired, reject twice for a refund)
-            if let Some(job) = self.jobs.get_mut(&job_id) {
-                job.status = JobStatus::Delivered;
+            if let Some(bounty) = self.jobs.get(&job_id).map(|j| j.bounty.0) {
+                self.shift_escrow(bounty, 0);
+                self.jobs.get_mut(&job_id).expect("No such job").status = JobStatus::Delivered;
             }
             log!("job {} payment failed; delivered again, accept to retry", job_id);
             return PromiseOrValue::Value(());
@@ -1039,11 +1114,15 @@ impl Contract {
             return PromiseOrValue::Value(false);
         }
         let pet = job.assigned.clone().expect("No pet assigned");
-        let (fee, pay) = job_split(job_id, job.bounty.0, self.config.job_fee_bps);
-        if !self.solvent(pay, 0) {
+        let bounty = job.bounty.0;
+        let (fee, pay) = job_split(job_id, bounty, self.config.job_fee_bps);
+        // the job is still delivered here, so its bounty is still in what is owed: this payment
+        // pays it off (as in accept, where the status changes first)
+        if !self.solvent(pay, bounty) {
             log!("claim of job {} refused: the arena would not cover what it owes", job_id);
             return PromiseOrValue::Value(false);
         }
+        self.shift_escrow(0, bounty);
         let job = self.jobs.get_mut(&job_id).expect("No such job");
         job.status = JobStatus::Accepted;
         side_set(StorageKey::JobsInFlight, job_id, true);
@@ -1089,13 +1168,38 @@ impl Contract {
                 listed_at: env::block_timestamp(),
             },
         );
+        self.assert_room();
     }
 
-    pub fn unlist(&mut self, pet_id: PetId) {
+    /// The seller takes a listing down. Anyone else may ask for it to be dropped when the pets
+    /// contract no longer backs it: a transfer clears the pet's approvals, and a revoke or a newer
+    /// approval changes them, so one check covers a seller who no longer owns the pet and an
+    /// approval that is gone. (One method for both keeps the contract small.)
+    pub fn unlist(&mut self, pet_id: PetId) -> Option<Promise> {
         let listing = self.listings.get(&pet_id).expect("Not listed");
-        require!(listing.seller == env::predecessor_account_id(), "Not your listing");
+        if listing.seller == env::predecessor_account_id() {
+            self.listings.remove(&pet_id);
+            side_del(StorageKey::ListingFee, &pet_id);
+            return None;
+        }
+        let approval_id = listing.approval_id;
+        Some(
+            self.pets_view("nft_is_approved", format!("{{\"token_id\":\"{}\",\"approved_account_id\":\"{}\",\"approval_id\":{}}}", pet_id, env::current_account_id(), approval_id))
+                .then(Self::ext(env::current_account_id()).with_static_gas(GAS_CALLBACK).on_delist_checked(pet_id, approval_id)),
+        )
+    }
+
+    #[private]
+    pub fn on_delist_checked(&mut self, #[serializer(borsh)] pet_id: PetId, #[serializer(borsh)] approval_id: u64) -> bool {
+        // only a clear "no" removes it, and only the listing that was checked (not one made since);
+        // borsh arguments and a raw read, here and in on_target_checked, keep the contract small
+        if env::promise_result_checked(0, 8) != Ok(b"false".to_vec()) || self.listings.get(&pet_id).map(|l| l.approval_id) != Some(approval_id) {
+            return false;
+        }
         self.listings.remove(&pet_id);
         side_del(StorageKey::ListingFee, &pet_id);
+        log!("listing of {} dropped: the arena's approval is gone", pet_id);
+        true
     }
 
     /// Buy a listed pet. Attach the price. The NFT moves first; the seller is paid only
@@ -1209,8 +1313,31 @@ impl Contract {
 
     /// Escrowed bounties, fees and NEAR owed to accounts.
     fn owed_now(&self) -> u128 {
-        let escrow: u128 = self.jobs.iter().filter(|(_, j)| matches!(j.status, JobStatus::Open | JobStatus::Assigned | JobStatus::Delivered | JobStatus::Refunded)).map(|(_, j)| j.bounty.0).sum();
-        escrow + self.fees + total(T_OWED)
+        self.escrow() + self.fees + total(T_OWED)
+    }
+
+    /// Bounties held for open, assigned, delivered and refunding jobs: the running total, or before
+    /// its first write, one scan of the jobs (`shift_escrow` writes it, so that scan happens once).
+    fn escrow(&self) -> u128 {
+        side_get(StorageKey::Totals, &T_ESCROW).unwrap_or_else(|| {
+            self.jobs.iter().filter(|(_, j)| matches!(j.status, JobStatus::Open | JobStatus::Assigned | JobStatus::Delivered | JobStatus::Refunded)).map(|(_, j)| j.bounty.0).sum()
+        })
+    }
+
+    /// Called before the job's status changes, so a first scan sees the jobs as they were.
+    fn shift_escrow(&self, up: u128, down: u128) {
+        set_total(T_ESCROW, (self.escrow() + up).saturating_sub(down));
+    }
+
+    /// Refuse an action that grows storage unless the balance still covers the storage (measured
+    /// after the write), everything owed and the margin. The panic undoes the write.
+    fn assert_room(&mut self) {
+        self.duels.flush();
+        self.jobs.flush();
+        self.listings.flush();
+        let storage = env::storage_usage() as u128 * env::storage_byte_cost().as_yoctonear();
+        let need = storage.saturating_add(self.owed_now()).saturating_add(STORAGE_MARGIN);
+        require!(env::account_balance().as_yoctonear() >= need, "The arena is out of storage room; try later");
     }
 
     /// Would the balance after sending `amount` still cover the storage stake and everything owed?
@@ -1233,7 +1360,9 @@ impl Contract {
         U128(self.fees)
     }
 
+    #[payable]
     pub fn withdraw_fees(&mut self, amount: U128) -> Promise {
+        near_sdk::assert_one_yocto();
         self.assert_admin();
         require!(amount.0 <= self.fees, "Not that much in fees");
         self.fees -= amount.0;
@@ -1310,6 +1439,10 @@ impl Contract {
         if let Some(why) = self.job_unprunable(job_id, &job) {
             env::panic_str(why);
         }
+        // a refunding job's bounty counts as held; an old one whose refund never came back goes with it
+        if job.status == JobStatus::Refunded {
+            self.shift_escrow(0, job.bounty.0);
+        }
         self.jobs.remove(&job_id);
         unstamp(job_id);
     }
@@ -1331,6 +1464,12 @@ impl Contract {
     /// Kept for callbacks scheduled before the upgrade (settlements used to end here).
     #[private]
     pub fn on_done(&mut self) {}
+
+    /// A view on the pets contract with its JSON written by hand (pet ids are digits and account ids
+    /// never hold a quote), which saves a serializer per call in the contract.
+    fn pets_view(&self, method: &'static str, args: String) -> Promise {
+        Promise::new(self.config.pets.clone()).function_call(method, args.into_bytes(), NearToken::from_yoctonear(0), GAS_PETS_VIEW)
+    }
 
     fn pets(&self) -> ext_pets::PetsExt {
         ext_pets::ext(self.config.pets.clone()).with_static_gas(GAS_PETS_CALL)

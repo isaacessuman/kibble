@@ -140,8 +140,10 @@ impl Contract {
     // ------------------------------------------------------------ catalogue
 
     /// Admin only: add or change a look. Prices are in yoctoNEAR.
+    #[payable]
     pub fn set_look(&mut self, sku: String, look: Look) {
         self.assert_admin();
+        assert_one_yocto();
         require!((2..=32).contains(&sku.len()) && sku.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-'), "sku: 2 to 32 lowercase letters, digits or dashes");
         require!(LOOK_KINDS.contains(&look.kind.as_str()), "Unknown kind");
         require!(look.name.len() <= 48, "Name is too long");
@@ -177,8 +179,10 @@ impl Contract {
     }
 
     /// Admin only: take a look off sale. Pets that own it keep it.
+    #[payable]
     pub fn remove_look(&mut self, sku: String) {
         self.assert_admin();
+        assert_one_yocto();
         let mut c = catalogue();
         c.remove(&sku);
         c.flush();
@@ -317,8 +321,10 @@ impl Contract {
 
     /// The admin pays a week's sponsorship into its champion's bowl, after that Sunday. Admin only
     /// (not the server's brain key): a sponsor's money is too much to leave to a hot key.
+    #[payable]
     pub fn pay_sponsor(&mut self, week: String, pet_id: TokenId) -> PetView {
         self.assert_admin();
+        assert_one_yocto();
         let mut s = sponsors_map();
         let mut sp = s.get(&week).cloned().expect("No sponsor that week");
         require!(sp.paid_to.is_none() && !sp.refunded, "Already settled");
@@ -396,6 +402,7 @@ impl Contract {
                     pet.daily_spent += price;
                 }
                 pet.balance -= price;
+                spend_lock(pet_id, price);
             }
             if let Some(name) = new_name {
                 pet.name = name;

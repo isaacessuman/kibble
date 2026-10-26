@@ -23,7 +23,7 @@ use near_sdk::serde::Deserialize;
 use near_sdk::serde_json;
 use near_sdk::store::{IterableMap, LookupMap, LookupSet};
 use near_sdk::{
-    env, log, near, require, AccountId, BorshStorageKey, Gas, NearToken, PanicOnDefault, Promise,
+    assert_one_yocto, env, log, near, require, AccountId, BorshStorageKey, Gas, NearToken, PanicOnDefault, Promise,
     PromiseError, PromiseOrValue,
 };
 use std::collections::HashMap;
@@ -124,6 +124,10 @@ enum StorageKey {
     BrainXp,
     /// jobs that earned a pet XP today: (day, count)
     JobXpDay,
+    /// each Telegram Stars gift's own lock: [(amount, until)]
+    Gifts,
+    /// ratings that earned a pet XP today: (day, count)
+    RatedXpDay,
 }
 
 /// State layout before `feeders` existed (v2).
@@ -641,7 +645,9 @@ impl Contract {
         // internal_mint refunds unused storage deposit to the predecessor; we pay storage from the
         // treasury instead, so use the no-refund variant.
         self.tokens
-            .internal_mint_with_refund(token_id.clone(), owner, Some(token_metadata), None);
+            .internal_mint_with_refund(token_id.clone(), owner.clone(), Some(token_metadata), None);
+        // the standard NEP-171 mint event, so wallets and indexers see the new pet (the 26 Oct round-3 audit)
+        near_contract_standards::non_fungible_token::events::NftMint { owner_id: &owner, token_ids: &[&token_id], memo: None }.emit();
         let view = pet.view(&token_id, env::block_timestamp());
         self.pets.insert(token_id.clone(), pet);
         let storage_cost = env::storage_byte_cost().as_yoctonear() * env::storage_usage().saturating_sub(storage_before) as u128;
@@ -779,19 +785,8 @@ impl Contract {
         let view = self.internal_feed(&pet_id, amount, &from, "stars");
         // what actually landed in the bowl (after the fee and a first feeder record's storage)
         let food = self.pets.get(&pet_id).expect("No such pet").balance - before;
-        let now = env::block_timestamp();
-        let mut s: LookupMap<TokenId, (u128, u64)> = LookupMap::new(StorageKey::Sponsored);
-        let (old, old_until) = match s.get(&pet_id) {
-            Some((a, until)) if now < *until => (*a, *until),
-            _ => (0, now),
-        };
-        // the new food is locked for 30 days; the old keeps its own date, so the two are averaged by
-        // amount (a small gift barely moves a big lock, and nothing rolls on for ever)
-        let new_until = now + SPONSORED_LOCK_NS;
-        let share_ppm = food * 1_000_000 / (old + food);
-        let until = old_until + ((new_until - old_until) as u128 * share_ppm / 1_000_000) as u64;
-        s.insert(pet_id, (old + food, until));
-        s.flush();
+        // this food's own 30 days, whatever else is locked (the 26 Oct round-3 audit)
+        add_gift_lock(&pet_id, food);
         view
     }
 
@@ -816,9 +811,7 @@ impl Contract {
         let new_owner = env::predecessor_account_id();
         require!(old_owner != new_owner, "You already own this pet");
         // the adopter's food is theirs: a lock from the previous owner's sponsor doesn't follow the pet
-        let mut sp: LookupMap<TokenId, (u128, u64)> = LookupMap::new(StorageKey::Sponsored);
-        sp.remove(&pet_id);
-        sp.flush();
+        clear_locks(&pet_id);
         self.tokens.internal_transfer_unguarded(&pet_id, &old_owner, &new_owner);
         self.clear_approvals(&pet_id);
         self.bump_pocket(&pet_id);
@@ -894,12 +887,10 @@ impl Contract {
         let aside = self.pantry.remove(&pet_id).unwrap_or(0);
         self.pantry_total = self.pantry_total.saturating_sub(aside);
         // a sponsor's free food can be eaten but not cashed out: within its lock it goes to the treasury
-        let mut sp: LookupMap<TokenId, (u128, u64)> = LookupMap::new(StorageKey::Sponsored);
-        let held_back = match sp.remove(&pet_id) {
-            Some((amount, until)) if env::block_timestamp() < until => amount.min(pet.balance),
-            _ => 0,
-        };
-        sp.flush();
+        let held_back = locked_food(&pet_id, pet.balance);
+        clear_locks(&pet_id);
+        // the pet's day counters and hold go with it: storage nobody would pay for otherwise
+        Self::forget_days(&pet_id);
         self.treasury += held_back;
         let refund = pet.balance - held_back + aside;
         // never burn the pet if the transfer that follows could fail: a failed transfer does not roll back the burn
@@ -950,11 +941,13 @@ impl Contract {
         require!(pet.daily_spent + cost.0 <= cap, "Daily cap reached");
         let charged = cost.0.min(pet.balance);
         pet.balance -= charged;
+        spend_lock(&pet_id, charged);
         pet.daily_spent += charged;
         pet.last_active_at = now;
         pet.thoughts += 1;
-        // XP only for a thought that was paid for: a free charge can't farm levels
-        if charged >= MIN_THOUGHT_XP {
+        // XP only for a thought that was paid for, inside the brain's 100 XP a day: a free or cheap
+        // charge can't farm levels
+        if charged >= MIN_THOUGHT_XP && brain_xp_room(&pet_id, 3) {
             Self::grant_xp(&pet_id, pet, 3);
         }
         if let Some(root) = memory_root {
@@ -1033,8 +1026,10 @@ impl Contract {
     /// no longer needs it (Isaac 25 Oct: pets are held only for riddle and Sunday markets, not a whole
     /// season). The brain can't do this, so a brain key can only ever hold, never free, a pet.
     /// Releasing a pet with no hold does nothing, so a batch can sweep every pet.
+    #[payable]
     pub fn set_hold(&mut self, pet_id: TokenId, until: Option<U64>) {
         self.assert_admin();
+        assert_one_yocto();
         let now = env::block_timestamp();
         let mut holds: LookupMap<TokenId, u64> = LookupMap::new(StorageKey::MarketHold);
         match until {
@@ -1067,12 +1062,7 @@ impl Contract {
         self.assert_brain();
         require!(xp <= 200, "At most 200 XP at a time");
         let now = env::block_timestamp();
-        let today = now / NANOS_PER_DAY;
-        let mut book: LookupMap<TokenId, (u64, u32)> = LookupMap::new(StorageKey::BrainXp);
-        let used = book.get(&pet_id).copied().filter(|d| d.0 == today).map(|d| d.1).unwrap_or(0);
-        require!(used + xp <= BRAIN_XP_PER_DAY, "The brain can grant a pet at most 100 XP a day");
-        book.insert(pet_id.clone(), (today, used + xp));
-        book.flush();
+        require!(brain_xp_room(&pet_id, xp), "The brain can grant a pet at most 100 XP a day");
         let pet = self.pets.get_mut(&pet_id).expect("No such pet");
         pet.add_xp(xp);
         let view = self.view_of(&pet_id, now);
@@ -1203,7 +1193,7 @@ impl Contract {
         self.assert_arena();
         let duel_xp = event == "duel_loss" && Self::xp_slot(&pet_id, true, env::block_timestamp());
         // a rating's XP counts toward the pet's three jobs a day, like the payment's
-        let job_xp = event == "job_rated" && rating.is_some() && Self::job_slot(&pet_id, env::block_timestamp());
+        let job_xp = event == "job_rated" && rating.is_some() && Self::rated_slot(&pet_id, env::block_timestamp());
         let pet = self.pets.get_mut(&pet_id).expect("No such pet");
         match event.as_str() {
             "duel_loss" => {
@@ -1280,8 +1270,10 @@ impl Contract {
     }
 
     /// Admin: unwrap wNEAR this contract holds (after a failed unwrap on an Intents feed).
+    #[payable]
     pub fn unwrap_wnear(&mut self, amount: U128) -> Promise {
         self.assert_admin();
+        assert_one_yocto();
         Promise::new(self.config.wrap_token.clone()).function_call(
             "near_withdraw".to_string(),
             serde_json::json!({ "amount": amount }).to_string().into_bytes(),
@@ -1292,8 +1284,10 @@ impl Contract {
 
     // ------------------------------------------------------- admin and testnet
 
+    #[payable]
     pub fn set_config(&mut self, config: Config) {
         self.assert_admin();
+        assert_one_yocto();
         // the arena can lock and pay out of every bowl, and wNEAR credits bowls: neither can be swapped
         // for another account by whoever holds the admin key
         require!(config.arena == self.config.arena && config.wrap_token == self.config.wrap_token, "The arena and wNEAR accounts cannot be changed");
@@ -1308,8 +1302,10 @@ impl Contract {
 
     /// Admin: release funds the arena left locked after a failed settlement leg. The money goes back
     /// into the pet's own bowl; it cannot go anywhere else.
+    #[payable]
     pub fn admin_release(&mut self, pet_id: TokenId, amount: U128) {
         self.assert_admin();
+        assert_one_yocto();
         let pet = self.pets.get_mut(&pet_id).expect("No such pet");
         require!(pet.locked >= amount.0, "Not that much locked");
         pet.locked -= amount.0;
@@ -1329,8 +1325,10 @@ impl Contract {
         }
     }
 
+    #[payable]
     pub fn withdraw_treasury(&mut self, amount: U128) -> Promise {
         self.assert_admin();
+        assert_one_yocto();
         require!(amount.0 <= self.treasury, "Not that much in the treasury");
         require!(amount.0 <= self.free_balance(), "That would dip into money the pets own or the storage stake");
         self.treasury -= amount.0;
@@ -1479,6 +1477,8 @@ impl Contract {
             if let Some(mut md) = by_id.get(pet_id) {
                 md.extra = Some(extra);
                 md.media = Some(media);
+                // a rename shows in wallets too
+                md.title = Some(pet.name.clone());
                 md.updated_at = Some(env::block_timestamp_ms().to_string());
                 by_id.insert(pet_id, &md);
             }
@@ -1507,6 +1507,36 @@ impl Contract {
             return false;
         }
         days.insert(pet_id.clone(), (day, meals, duels));
+        true
+    }
+
+    /// A retired pet's per-day counters and market hold.
+    fn forget_days(pet_id: &TokenId) {
+        let mut xp: LookupMap<TokenId, (u64, u8, u8)> = LookupMap::new(StorageKey::XpDay);
+        xp.remove(pet_id);
+        xp.flush();
+        let mut brain: LookupMap<TokenId, (u64, u32)> = LookupMap::new(StorageKey::BrainXp);
+        brain.remove(pet_id);
+        brain.flush();
+        for key in [StorageKey::JobXpDay, StorageKey::RatedXpDay] {
+            let mut d: LookupMap<TokenId, (u64, u8)> = LookupMap::new(key);
+            d.remove(pet_id);
+            d.flush();
+        }
+        let mut holds: LookupMap<TokenId, u64> = LookupMap::new(StorageKey::MarketHold);
+        holds.remove(pet_id);
+        holds.flush();
+    }
+
+    /// Whether one more rating may earn this pet XP today (three a day, apart from the jobs' payments).
+    fn rated_slot(pet_id: &TokenId, now: u64) -> bool {
+        let mut days: LookupMap<TokenId, (u64, u8)> = LookupMap::new(StorageKey::RatedXpDay);
+        let today = now / NANOS_PER_DAY;
+        let n = days.get(pet_id).copied().filter(|d| d.0 == today).map(|d| d.1).unwrap_or(0);
+        if n >= JOB_XP_PER_DAY {
+            return false;
+        }
+        days.insert(pet_id.clone(), (today, n + 1));
         true
     }
 
@@ -1976,16 +2006,20 @@ impl Contract {
     }
 
     /// Admin only: choose the staking pool, while nothing is staked or on its way back.
+    #[payable]
     pub fn set_savings_pool(&mut self, pool: AccountId) {
         self.assert_admin();
+        assert_one_yocto();
         let b = &self.savings_book;
         require!(b.principal_total == 0 && b.queued == 0 && b.cycle.is_none() && b.busy_since.is_none(), "Savings are staked with the current pool");
         self.savings_book.pool = pool;
     }
 
     /// Admin only: clear a busy flag whose callback never came back (after an hour).
+    #[payable]
     pub fn savings_unstick(&mut self) {
         self.assert_admin();
+        assert_one_yocto();
         let since = self.savings_book.busy_since.expect("Not busy");
         require!(env::block_timestamp() >= since + savings::STUCK_NANOS, "Give it an hour first");
         self.savings_book.busy_since = None;
@@ -2043,6 +2077,7 @@ impl Contract {
                 pet.daily_spent += price;
             }
             pet.balance -= price;
+            spend_lock(pet_id, price);
             pet.last_active_at = now;
             if pet.balance == 0 {
                 pet.mood = Mood::Asleep;
@@ -2271,31 +2306,108 @@ impl NonFungibleTokenMetadataProvider for Contract {
 #[cfg(all(test, not(target_arch = "wasm32")))]
 mod tests;
 
-/// Guest accounts are made by the house as `<nick>.guests.<root>` or `<nick>.players.<root>`
-/// (guests.kibble.near on mainnet) and hold only restricted keys, which cannot attach a deposit.
-/// What is still locked of the food a sponsor or Telegram Stars put in a pet's bowl: that food is
-/// eaten first, so no more than the bowl holds, and nothing once its 30 days are over.
-fn locked_food(pet_id: &TokenId, balance: u128) -> u128 {
+/// Each Telegram Stars gift's own lock (gift_food): (amount, until), at most GIFT_LOCKS of them. The
+/// sponsor's food at mint keeps its single entry in `Sponsored`.
+fn gift_locks() -> LookupMap<TokenId, Vec<(u128, u64)>> {
+    LookupMap::new(StorageKey::Gifts)
+}
+const GIFT_LOCKS: usize = 8;
+
+/// Every live lock on a pet's food, soonest to unlock first: (amount, until, is the sponsor's).
+fn live_locks(pet_id: &TokenId) -> Vec<(u128, u64, bool)> {
+    let now = env::block_timestamp();
     let s: LookupMap<TokenId, (u128, u64)> = LookupMap::new(StorageKey::Sponsored);
-    match s.get(pet_id) {
-        Some((a, until)) if env::block_timestamp() < *until => (*a).min(balance),
-        _ => 0,
+    let mut all: Vec<(u128, u64, bool)> = s.get(pet_id).map(|(a, u)| (*a, *u, true)).into_iter().collect();
+    all.extend(gift_locks().get(pet_id).cloned().unwrap_or_default().into_iter().map(|(a, u)| (a, u, false)));
+    all.retain(|(a, u, _)| *a > 0 && now < *u);
+    all.sort_by_key(|(_, u, _)| *u);
+    all
+}
+
+/// Write the locks back, dropping the spent and the expired.
+fn store_locks(pet_id: &TokenId, locks: &[(u128, u64, bool)]) {
+    let mut s: LookupMap<TokenId, (u128, u64)> = LookupMap::new(StorageKey::Sponsored);
+    match locks.iter().find(|(a, _, sp)| *sp && *a > 0) {
+        Some((a, u, _)) => s.insert(pet_id.clone(), (*a, *u)),
+        None => s.remove(pet_id),
+    };
+    s.flush();
+    let gifts: Vec<(u128, u64)> = locks.iter().filter(|(a, _, sp)| !*sp && *a > 0).map(|(a, u, _)| (*a, *u)).collect();
+    let mut g = gift_locks();
+    if gifts.is_empty() {
+        g.remove(pet_id);
+    } else {
+        g.insert(pet_id.clone(), gifts);
     }
+    g.flush();
+}
+
+/// What is still locked of the food a sponsor or Telegram Stars put in a pet's bowl: never more than
+/// the bowl holds, and nothing once its 30 days are over.
+fn locked_food(pet_id: &TokenId, balance: u128) -> u128 {
+    live_locks(pet_id).iter().map(|(a, _, _)| *a).sum::<u128>().min(balance)
+}
+
+/// Locked food is eaten first: take `amount` off the locks, the soonest to unlock first.
+fn spend_lock(pet_id: &TokenId, mut amount: u128) {
+    let mut locks = live_locks(pet_id);
+    if locks.is_empty() {
+        return;
+    }
+    for l in locks.iter_mut() {
+        let t = l.0.min(amount);
+        l.0 -= t;
+        amount -= t;
+    }
+    store_locks(pet_id, &locks);
 }
 
 /// Call before anything that is not locked food lands in a bowl (the owner's food, winnings, a
-/// refund): the lock shrinks to what is left of the locked food, so the owner's own NEAR is never
-/// held back, and the record goes once that food is eaten or its 30 days are over.
+/// refund): the locks shrink to what the bowl still holds, so the owner's own NEAR is never held
+/// back, and expired or eaten locks go.
 fn settle_lock(pet_id: &TokenId, balance: u128) {
-    let mut s: LookupMap<TokenId, (u128, u64)> = LookupMap::new(StorageKey::Sponsored);
-    if let Some((a, until)) = s.get(pet_id).copied() {
-        if env::block_timestamp() >= until || a.min(balance) == 0 {
-            s.remove(pet_id);
-        } else if a > balance {
-            s.insert(pet_id.clone(), (balance, until));
-        }
-        s.flush();
+    let locks = live_locks(pet_id);
+    let total: u128 = locks.iter().map(|(a, _, _)| *a).sum();
+    if total > balance {
+        spend_lock(pet_id, total - balance);
+    } else {
+        store_locks(pet_id, &locks);
     }
+}
+
+/// A new gift's lock: 30 days from now for this food alone. Past GIFT_LOCKS gifts the two soonest
+/// merge into one that unlocks with the later of them.
+fn add_gift_lock(pet_id: &TokenId, food: u128) {
+    let mut locks = live_locks(pet_id);
+    locks.push((food, env::block_timestamp() + SPONSORED_LOCK_NS, false));
+    let gifts = locks.iter().filter(|(_, _, sp)| !*sp).count();
+    if gifts > GIFT_LOCKS {
+        let i = locks.iter().position(|(_, _, sp)| !*sp).unwrap();
+        let j = locks.iter().skip(i + 1).position(|(_, _, sp)| !*sp).unwrap() + i + 1;
+        let (a, u, _) = locks.remove(i);
+        locks[j - 1].0 += a;
+        locks[j - 1].1 = locks[j - 1].1.max(u);
+    }
+    store_locks(pet_id, &locks);
+}
+
+/// Every lock goes (the pet retired, or a new owner adopted it from the shelter).
+fn clear_locks(pet_id: &TokenId) {
+    store_locks(pet_id, &[]);
+}
+
+/// The brain grants a pet at most BRAIN_XP_PER_DAY XP a day, whatever the route (add_xp or paid
+/// thoughts). Whether `xp` more fits today, counting it if so.
+fn brain_xp_room(pet_id: &TokenId, xp: u32) -> bool {
+    let today = env::block_timestamp() / NANOS_PER_DAY;
+    let mut book: LookupMap<TokenId, (u64, u32)> = LookupMap::new(StorageKey::BrainXp);
+    let used = book.get(pet_id).copied().filter(|d| d.0 == today).map(|d| d.1).unwrap_or(0);
+    if used + xp > BRAIN_XP_PER_DAY {
+        return false;
+    }
+    book.insert(pet_id.clone(), (today, used + xp));
+    book.flush();
+    true
 }
 
 /// The ISO week (like 2026-W44) a Sunday at `secs` belongs to, as the app names its tournaments.
@@ -2336,6 +2448,8 @@ fn shelter_account() -> AccountId {
     format!("guests.{}", root).parse().expect("shelter account")
 }
 
+/// Guest accounts are made by the house as `<nick>.guests.<root>` or `<nick>.players.<root>`
+/// (guests.kibble.near on mainnet) and hold only restricted keys, which cannot attach a deposit.
 fn is_guest(a: &AccountId) -> bool {
     let me = env::current_account_id();
     let root = me.as_str().split_once('.').map(|(_, r)| r).unwrap_or(me.as_str());

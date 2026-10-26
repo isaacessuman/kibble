@@ -43,7 +43,7 @@ fn stud_fee(c: &Contract, stud: &TokenId) -> Option<U128> {
 }
 
 fn setup() -> Contract {
-    testing_env!(ctx(admin(), 0, DAY).build());
+    testing_env!(ctx(admin(), 1, DAY).build());
     Contract::new(config())
 }
 
@@ -100,7 +100,7 @@ fn feed_takes_fee_and_wakes_a_sleeping_pet() {
     let mut c = setup();
     let id = mint_for(&mut c, alice(), NEAR / 5);
     // drain it to sleep
-    testing_env!(ctx(admin(), 0, DAY).build());
+    testing_env!(ctx(admin(), 1, DAY).build());
     c.fast_forward(id.clone(), 0, true);
     assert_eq!(c.get_pet(id.clone()).unwrap().mood, Mood::Asleep);
     // the demo tool set the money aside, it did not take it
@@ -122,7 +122,7 @@ fn feed_takes_fee_and_wakes_a_sleeping_pet() {
 fn retiring_a_starved_pet_refunds_the_pantry_too() {
     let mut c = setup();
     let id = mint_for(&mut c, alice(), NEAR / 5);
-    testing_env!(ctx(admin(), 0, DAY).build());
+    testing_env!(ctx(admin(), 1, DAY).build());
     c.fast_forward(id.clone(), 0, true);
     testing_env!(ctx(alice(), 1, DAY).build());
     let _ = c.retire(id.clone());
@@ -150,7 +150,7 @@ fn adopting_from_the_shelter_drops_market_approvals() {
     testing_env!(ctx(alice(), NEAR / 100, DAY).build());
     c.nft_approve(id.clone(), arena(), None);
     // the pet is drained and forgotten for two weeks
-    testing_env!(ctx(admin(), 0, DAY).build());
+    testing_env!(ctx(admin(), 1, DAY).build());
     c.fast_forward(id.clone(), 0, true);
     skip_days(&mut c, &id, 15);
     testing_env!(ctx(bob(), NEAR / 5, 20 * DAY).build());
@@ -210,7 +210,7 @@ fn paying_a_retired_pet_goes_to_the_treasury_instead_of_failing() {
 #[should_panic(expected = "feed_fee_bps")]
 fn config_fees_are_bounded() {
     let mut c = setup();
-    testing_env!(ctx(admin(), 0, DAY).build());
+    testing_env!(ctx(admin(), 1, DAY).build());
     c.set_config(Config { feed_fee_bps: 9_000, ..config() });
 }
 
@@ -286,7 +286,7 @@ fn pet_sleeps_when_charged_to_zero() {
 fn asleep_pets_cannot_be_charged() {
     let mut c = setup();
     let id = mint_for(&mut c, alice(), NEAR / 5);
-    testing_env!(ctx(admin(), 0, DAY).build());
+    testing_env!(ctx(admin(), 1, DAY).build());
     c.fast_forward(id.clone(), 0, true);
     testing_env!(ctx(brain(), 0, DAY + 1).build());
     c.charge_inference(id, U128(1), None, None);
@@ -395,7 +395,7 @@ fn neglect_makes_a_pet_sad_and_fast_forward_shows_it() {
     let mut c = setup();
     testing_env!(ctx(alice(), NEAR / 10 + NEAR, DAY * 10).build());
     let id = c.mint("Biscuit".into(), None).id;
-    testing_env!(ctx(admin(), 0, DAY * 10 + 1).build());
+    testing_env!(ctx(admin(), 1, DAY * 10 + 1).build());
     let v = c.fast_forward(id.clone(), 3, false);
     assert_eq!(v.mood, Mood::Sad);
     let md = c.nft_token(id).unwrap().metadata.unwrap();
@@ -532,7 +532,7 @@ fn a_sold_pet_is_not_abandoned_the_moment_it_changes_hands() {
     let mut c = setup();
     let id = mint_for(&mut c, alice(), NEAR / 5);
     // neglected for two weeks with an empty bowl, so it would be adoptable
-    testing_env!(ctx(admin(), 0, DAY).build());
+    testing_env!(ctx(admin(), 1, DAY).build());
     c.fast_forward(id.clone(), 0, true);
     skip_days(&mut c, &id, 15);
     testing_env!(ctx(alice(), 1, 20 * DAY).build());
@@ -641,7 +641,7 @@ fn the_admin_can_release_a_stranded_lock_only_into_the_pets_own_bowl() {
     let id = mint_for(&mut c, alice(), NEAR / 5);
     testing_env!(ctx(arena(), 0, DAY).build());
     assert!(c.lock_stake_for(id.clone(), U128(NEAR / 50), alice()));
-    testing_env!(ctx(admin(), 0, DAY).build());
+    testing_env!(ctx(admin(), 1, DAY).build());
     c.admin_release(id.clone(), U128(NEAR / 50));
     let v = c.get_pet(id).unwrap();
     assert_eq!(v.locked.0, 0);
@@ -679,7 +679,7 @@ fn pets_are_readable_a_page_at_a_time_and_by_name() {
 #[test]
 fn admin_writes_prompts_and_anyone_reads_them() {
     let mut c = setup();
-    testing_env!(ctx(admin(), 0, DAY).build());
+    testing_env!(ctx(admin(), 1, DAY).build());
     c.set_prompts(vec![("shared".into(), "Be kind.".into()), ("grumpy".into(), "Personality: grumpy.".into())]);
     assert_eq!(c.get_prompt("grumpy".into()).as_deref(), Some("Personality: grumpy."));
     assert_eq!(c.prompts().len(), 2);
@@ -742,7 +742,7 @@ fn one_thing_round_the_neck() {
 #[test]
 #[should_panic(expected = "Not enough kibble")]
 fn clothes_need_kibble() {
-    testing_env!(ctx(admin(), 0, DAY).build());
+    testing_env!(ctx(admin(), 1, DAY).build());
     let mut c = Contract::new(Config { min_food: U128(NEAR / 100), ..config() });
     let id = mint_for(&mut c, alice(), NEAR / 100);
     testing_env!(ctx(alice(), 1, DAY).build());
@@ -777,7 +777,7 @@ fn hungry_pets_keep_their_clothes_but_show_the_mood() {
     let id = mint_for(&mut c, alice(), NEAR);
     testing_env!(ctx(alice(), 1, DAY).build());
     c.set_outfit(id.clone(), vec!["beanie".into()]);
-    testing_env!(ctx(admin(), 0, DAY).build());
+    testing_env!(ctx(admin(), 1, DAY).build());
     c.fast_forward(id.clone(), 0, true);
     let md = c.nft_token(id.clone()).unwrap().metadata.unwrap();
     assert!(md.media.unwrap().ends_with("-asleep.webp"));
@@ -905,7 +905,7 @@ fn breeding_starts_at_level_two() {
 fn a_sleeping_stud_refuses() {
     let mut c = setup();
     let (a, b) = breeders(&mut c, NEAR / 20);
-    testing_env!(ctx(admin(), 0, DAY).build());
+    testing_env!(ctx(admin(), 1, DAY).build());
     c.fast_forward(a.clone(), 0, true);
     testing_env!(ctx(bob(), NEAR, DAY).build());
     { let f = stud_fee(&c, &a); c.breed(a, b, "Kid".into(), f) };
@@ -1449,11 +1449,11 @@ fn a_pet_with_savings_cannot_be_retired_and_savings_sell_with_it() {
 fn the_pool_can_change_only_while_nothing_is_staked() {
     let mut c = setup();
     let a = mint_for(&mut c, alice(), 12 * NEAR);
-    testing_env!(ctx(admin(), 0, DAY).build());
+    testing_env!(ctx(admin(), 1, DAY).build());
     c.set_savings_pool("other.poolv1.near".parse().unwrap());
     assert_eq!(c.savings_book().pool.as_str(), "other.poolv1.near");
     save_ok(&mut c, alice(), &a, NEAR);
-    assert!(panics(&mut c, |c| { testing_env!(ctx(admin(), 0, DAY).build()); c.set_savings_pool("x.poolv1.near".parse().unwrap()); }));
+    assert!(panics(&mut c, |c| { testing_env!(ctx(admin(), 1, DAY).build()); c.set_savings_pool("x.poolv1.near".parse().unwrap()); }));
 }
 
 #[test]
@@ -1531,7 +1531,7 @@ fn a_pet_with_savings_never_goes_to_the_shelter() {
     let mut c = setup();
     let a = mint_for(&mut c, alice(), 12 * NEAR);
     save_ok(&mut c, alice(), &a, 6 * NEAR);
-    testing_env!(ctx(admin(), 0, DAY).build());
+    testing_env!(ctx(admin(), 1, DAY).build());
     c.fast_forward(a.clone(), 0, true);
     skip_days(&mut c, &a, 15);
     assert!(panics(&mut c, |c| { testing_env!(ctx(bob(), NEAR, 20 * DAY).build()); c.adopt_abandoned(a.clone()); }));
@@ -1557,7 +1557,7 @@ fn a_pet_whose_pocket_was_used_never_goes_to_the_shelter() {
     let mut c = setup();
     let id = mint_for(&mut c, alice(), NEAR / 5);
     sign(&mut c, alice(), &id, 0, usdc_tx(0));
-    testing_env!(ctx(admin(), 0, DAY).build());
+    testing_env!(ctx(admin(), 1, DAY).build());
     c.fast_forward(id.clone(), 0, true);
     skip_days(&mut c, &id, 15);
     testing_env!(ctx(bob(), NEAR / 5, 20 * DAY).build());
@@ -1696,7 +1696,7 @@ fn a_market_hold_is_bounded() {
 fn the_admin_releases_a_hold_and_the_pet_can_change_hands() {
     let mut c = setup();
     let id = held(&mut c);
-    testing_env!(ctx(admin(), 0, DAY + 10).build());
+    testing_env!(ctx(admin(), 1, DAY + 10).build());
     c.release_hold(id.clone());
     assert_eq!(c.market_hold_of(id.clone()), None);
     c.release_hold(id.clone()); // nothing to release: a no-op, not a panic
@@ -1709,7 +1709,7 @@ fn the_admin_releases_a_hold_and_the_pet_can_change_hands() {
 fn the_admin_can_shorten_a_hold() {
     let mut c = setup();
     let id = held(&mut c);
-    testing_env!(ctx(admin(), 0, DAY + 10).build());
+    testing_env!(ctx(admin(), 1, DAY + 10).build());
     c.set_hold(id.clone(), Some(U64(DAY + DAY / 8)));
     assert_eq!(c.market_hold_of(id.clone()), Some(U64(DAY + DAY / 8)));
     // the brain still only grows it from there
@@ -1750,7 +1750,7 @@ fn an_owner_cannot_release_their_own_hold() {
 fn a_hold_the_admin_sets_is_bounded_too() {
     let mut c = setup();
     let id = held(&mut c);
-    testing_env!(ctx(admin(), 0, DAY + 10).build());
+    testing_env!(ctx(admin(), 1, DAY + 10).build());
     c.set_hold(id, Some(U64(DAY + 46 * DAY)));
 }
 
@@ -1760,7 +1760,7 @@ fn look(kind: &str, slot: Option<&str>, price: u128) -> looks::Look {
     looks::Look { kind: kind.into(), slot: slot.map(|s| s.into()), price: U128(price), until: None, champions_only: false, reward_of: None, name: kind.into() }
 }
 fn shop(c: &mut Contract) {
-    testing_env!(ctx(admin(), 0, DAY).build());
+    testing_env!(ctx(admin(), 1, DAY).build());
     c.set_look("pumpkin".into(), looks::Look { until: Some(U64(3 * DAY)), ..look("outfit", Some("head"), NEAR / 25) });
     c.set_look("lawn".into(), look("room", Some("room"), NEAR * 3 / 100));
     c.set_look("crown".into(), looks::Look { champions_only: true, ..look("outfit", Some("head"), NEAR / 20) });
@@ -1899,7 +1899,7 @@ fn pass_rewards_need_the_pass() {
 }
 
 fn earned_shop(c: &mut Contract) {
-    testing_env!(ctx(admin(), 0, DAY).build());
+    testing_env!(ctx(admin(), 1, DAY).build());
     c.set_look("streak-bandana".into(), look("earned", Some("neck"), 0));
     c.set_look("circle-pin".into(), look("earned", Some("frame"), 0));
 }
@@ -1914,7 +1914,7 @@ fn an_earned_look_is_granted_once_and_can_be_worn() {
     c.grant_earned(id.clone(), "streak-bandana".into(), "streak:7".into());
     assert_eq!(c.looks_of(id.clone()).owned, vec!["streak-bandana".to_string()], "granting twice is a no-op");
     assert!(c.looks_of(id.clone()).worn.is_empty(), "granted, not put on");
-    testing_env!(ctx(admin(), 0, DAY + 20).build());
+    testing_env!(ctx(admin(), 1, DAY + 20).build());
     c.grant_earned(id.clone(), "circle-pin".into(), "circle:14".into());
     testing_env!(ctx(alice(), 1, DAY + 30).build());
     c.equip_look(id.clone(), "neck".into(), Some("streak-bandana".into()));
@@ -1979,7 +1979,7 @@ fn grant_earned_refuses_shop_looks() {
 fn an_earned_look_out_of_season_is_not_granted() {
     let mut c = setup();
     let id = mint_for(&mut c, alice(), NEAR);
-    testing_env!(ctx(admin(), 0, DAY).build());
+    testing_env!(ctx(admin(), 1, DAY).build());
     c.set_look("rivalry-ribbon".into(), looks::Look { until: Some(U64(2 * DAY)), ..look("earned", Some("head"), 0) });
     testing_env!(ctx(brain(), 0, 3 * DAY).build());
     c.grant_earned(id, "rivalry-ribbon".into(), "rivalry:2026-W44".into());
@@ -1989,7 +1989,7 @@ fn an_earned_look_out_of_season_is_not_granted() {
 #[should_panic(expected = "An earned look needs a slot")]
 fn an_earned_look_needs_a_slot() {
     let mut c = setup();
-    testing_env!(ctx(admin(), 0, DAY).build());
+    testing_env!(ctx(admin(), 1, DAY).build());
     c.set_look("streak-collar".into(), look("earned", None, 0));
 }
 
@@ -2001,7 +2001,7 @@ fn a_sponsorship_goes_to_the_champion() {
     testing_env!(ctx(bob(), NEAR, DAY).build());
     c.sponsor_sunday("1970-W01".into(), "NEAR Lagos".into(), U64(3 * DAY + 10 * 3_600_000_000_000));
     assert_eq!(c.owed().0, owed + NEAR, "the pot is owed, not the treasury's");
-    testing_env!(ctx(admin(), 0, 3 * DAY + 10 * 3_600_000_000_000 + 1).build());
+    testing_env!(ctx(admin(), 1, 3 * DAY + 10 * 3_600_000_000_000 + 1).build());
     let v = c.pay_sponsor("1970-W01".into(), id);
     assert!(v.balance.0 >= NEAR);
     assert_eq!(c.owed().0, owed + NEAR, "now it's the champion's");
@@ -2024,7 +2024,7 @@ fn the_catalogue_lists_across_calls() {
     testing_env!(ctx(alice(), 0, DAY + 5).build());
     let skus: Vec<String> = c.looks().into_iter().map(|(k, _)| k).collect();
     assert_eq!(skus, vec!["pumpkin", "lawn", "crown", "rename", "pass-s1", "frost-room"]);
-    testing_env!(ctx(admin(), 0, DAY + 6).build());
+    testing_env!(ctx(admin(), 1, DAY + 6).build());
     c.set_look("lawn".into(), look("room", Some("room"), NEAR / 50));
     c.remove_look("crown".into());
     let after: Vec<(String, looks::Look)> = c.looks();
@@ -2238,7 +2238,8 @@ fn a_tiny_gift_barely_moves_an_older_lock() {
     let treasury = c.treasury_balance().0;
     testing_env!(ctx(alice(), 1, 32 * DAY).build());
     let _ = c.retire(id);
-    assert_eq!(c.treasury_balance().0, treasury, "the 0.001 gift did not re-lock the sponsor food");
+    // only the gift's own 0.001 (less the fee) is still locked; the sponsor's 0.2 unlocked on day 31
+    assert!(c.treasury_balance().0 - treasury <= NEAR / 1000, "the 0.001 gift did not re-lock the sponsor food");
 }
 
 #[test]
@@ -2294,4 +2295,93 @@ fn iso_weeks_match_the_app() {
     // Sunday 1 Nov 2026 10:00 UTC is in 2026-W44; Sunday 3 Jan 2027 is in 2026-W53
     assert_eq!(iso_week_of(1_793_527_200), "2026-W44");
     assert_eq!(iso_week_of(1_798_970_400), "2026-W53");
+}
+
+// ------------------------------------------------------------ the 26 Oct audit (round 3)
+
+#[test]
+fn paid_thoughts_stay_inside_the_brains_100_xp_a_day() {
+    let mut c = setup();
+    let id = mint_for(&mut c, alice(), NEAR);
+    let before = total_xp(&c.get_pet(id.clone()).unwrap());
+    for i in 0..60u64 {
+        testing_env!(ctx(brain(), 0, 2 * DAY + 1 + i).build());
+        let lvl = c.get_pet(id.clone()).unwrap().level;
+        if c.get_policy(id.clone()).unwrap().daily_spent.0 + MIN_THOUGHT_XP > daily_cap(lvl) {
+            break;
+        }
+        c.charge_inference(id.clone(), U128(MIN_THOUGHT_XP), None, None);
+    }
+    assert!(total_xp(&c.get_pet(id).unwrap()) - before <= BRAIN_XP_PER_DAY);
+}
+
+#[test]
+fn locked_food_is_eaten_before_the_owners_own() {
+    let mut c = setup();
+    let id = mint_for(&mut c, alice(), NEAR / 5);
+    testing_env!(ctx(sponsor(), NEAR / 4, DAY + 1).build());
+    c.gift_food(id.clone());
+    let stars = c.get_pet(id.clone()).unwrap().balance.0 - NEAR / 5;
+    testing_env!(ctx(brain(), 0, DAY + 2).build());
+    c.charge_inference(id.clone(), U128(NEAR / 25), None, None);
+    let treasury = c.treasury_balance().0;
+    testing_env!(ctx(alice(), 1, DAY + 3).build());
+    let _ = c.retire(id);
+    assert_eq!(c.treasury_balance().0 - treasury, stars - NEAR / 25, "only the Stars food not yet eaten is held back");
+}
+
+#[test]
+fn each_gift_keeps_its_own_30_days() {
+    let mut c = setup();
+    let id = mint_for(&mut c, alice(), NEAR / 5);
+    testing_env!(ctx(sponsor(), NEAR, DAY).build());
+    c.gift_food(id.clone());
+    let t_b = 30 * DAY;
+    testing_env!(ctx(sponsor(), NEAR, t_b).build());
+    c.gift_food(id.clone());
+    let treasury = c.treasury_balance().0;
+    // 16 days after B: A is free, B is still locked
+    testing_env!(ctx(alice(), 1, t_b + 16 * DAY).build());
+    let _ = c.retire(id);
+    let held = c.treasury_balance().0 - treasury;
+    assert!(held > NEAR * 9 / 10 && held < NEAR, "B's food stays locked for its own 30 days, A's doesn't: {}", held);
+}
+
+#[test]
+fn a_mint_emits_the_nep171_event() {
+    let mut c = setup();
+    let _ = mint_for(&mut c, alice(), NEAR);
+    assert!(near_sdk::test_utils::get_logs().iter().any(|l| l.contains("\"nep171\"") && l.contains("nft_mint")));
+}
+
+#[test]
+fn a_rename_shows_in_the_token_title() {
+    let mut c = setup();
+    shop(&mut c);
+    let id = mint_for(&mut c, alice(), NEAR);
+    testing_env!(ctx(alice(), 1, DAY + 1).build());
+    c.buy_look(id.clone(), "rename".into(), Some("Mochi".into()));
+    assert_eq!(c.nft_token(id).unwrap().metadata.unwrap().title.as_deref(), Some("Mochi"));
+}
+
+#[test]
+fn ratings_have_their_own_three_a_day() {
+    let mut c = setup();
+    let id = mint_for(&mut c, alice(), NEAR);
+    let before = total_xp(&c.get_pet(id.clone()).unwrap());
+    for i in 0..3u64 {
+        testing_env!(ctx(arena(), NEAR / 100, DAY + 10 + i * 2).build());
+        c.credit(id.clone(), "job".into());
+        testing_env!(ctx(arena(), 0, DAY + 11 + i * 2).build());
+        c.record(id.clone(), "job_rated".into(), Some(5));
+    }
+    assert_eq!(total_xp(&c.get_pet(id).unwrap()) - before, 120, "3 paid and rated jobs: 3 x (30 + 10)");
+}
+
+#[test]
+#[should_panic(expected = "Requires attached deposit of exactly 1 yoctoNEAR")]
+fn the_admin_withdraws_the_treasury_with_one_yocto() {
+    let mut c = setup();
+    testing_env!(ctx(admin(), 0, DAY).build());
+    let _ = c.withdraw_treasury(U128(1));
 }

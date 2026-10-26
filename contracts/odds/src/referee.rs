@@ -10,6 +10,7 @@
 //!    the riddle committed when it opened (riddle, answer and accepted variants);
 //! 3. the referee's reply says "cracked": "yes" or "no".
 
+use near_sdk::serde::Deserialize;
 use near_sdk::serde_json::{self, Value};
 use near_sdk::{env, near};
 
@@ -149,28 +150,7 @@ pub fn check(referee: &Referee, market: &str, riddle: &RiddleReveal, request_tex
     if hex(&env::sha256_array(system.as_bytes())) != referee.prompt_sha256 {
         return Err("The referee was not given the registered prompt".into());
     }
-    let q: Value = serde_json::from_str(msgs[1]["content"].as_str().ok_or("No question")?).map_err(|_| "The question is not JSON")?;
-    if q["market"].as_str() != Some(market) {
-        return Err("The verdict is about a different market".into());
-    }
-    let accepted: Option<Vec<&str>> = q["accepted"].as_array().map(|a| a.iter().filter_map(|x| x.as_str()).collect());
-    if q["riddle"].as_str() != Some(riddle.text.as_str())
-        || q["answer"].as_str() != Some(riddle.answer.as_str())
-        || accepted != Some(riddle.accepted.iter().map(|s| s.as_str()).collect())
-    {
-        return Err("The referee was not asked the riddle committed when the market opened".into());
-    }
-    if !q["reply"].is_string() {
-        return Err("The question has no reply to judge".into());
-    }
-    // the question is exactly market, riddle, answer, accepted and reply: nothing else for the referee to read
-    let qo = q.as_object().ok_or("The question is not an object")?;
-    if qo.len() != 5 || !["market", "riddle", "answer", "accepted", "reply"].iter().all(|k| qo.contains_key(*k)) {
-        return Err("The question must hold only the market, the riddle, its answers and the reply".into());
-    }
-    if q["reply"].as_str().is_some_and(|r| r.len() > 2_000) {
-        return Err("The reply is too long".into());
-    }
+    check_question(msgs[1]["content"].as_str().ok_or("No question")?, market, riddle)?;
 
     let res: Value = serde_json::from_str(response_text).map_err(|_| "The reply is not JSON")?;
     let content = res["choices"][0]["message"]["content"].as_str().ok_or("The reply has no content")?;
@@ -192,4 +172,46 @@ pub fn check(referee: &Referee, market: &str, riddle: &RiddleReveal, request_tex
         riddle_id: riddle.id.clone(),
         at: near_sdk::json_types::U64(env::block_timestamp()),
     })
+}
+
+/// The question the referee was asked (the user message): about market `market` and the committed
+/// riddle, holding exactly the market, the riddle, its answers and one reply to judge.
+pub fn check_question(content: &str, market: &str, riddle: &RiddleReveal) -> Result<(), String> {
+    let q: Value = serde_json::from_str(content).map_err(|_| "The question is not JSON")?;
+    if q["market"].as_str() != Some(market) {
+        return Err("The verdict is about a different market".into());
+    }
+    let accepted: Option<Vec<&str>> = q["accepted"].as_array().map(|a| a.iter().filter_map(|x| x.as_str()).collect());
+    if q["riddle"].as_str() != Some(riddle.text.as_str())
+        || q["answer"].as_str() != Some(riddle.answer.as_str())
+        || accepted != Some(riddle.accepted.iter().map(|s| s.as_str()).collect())
+    {
+        return Err("The referee was not asked the riddle committed when the market opened".into());
+    }
+    if !q["reply"].is_string() {
+        return Err("The question has no reply to judge".into());
+    }
+    // the question is exactly market, riddle, answer, accepted and reply: nothing else for the referee to read
+    let qo = q.as_object().ok_or("The question is not an object")?;
+    if qo.len() != 5 || !["market", "riddle", "answer", "accepted", "reply"].iter().all(|k| qo.contains_key(*k)) {
+        return Err("The question must hold only the market, the riddle, its answers and the reply".into());
+    }
+    if q["reply"].as_str().is_some_and(|r| r.len() > 2_000) {
+        return Err("The reply is too long".into());
+    }
+    // each key exactly once (the 26 Oct audit, O24): serde_json keeps the last of two equal keys, while
+    // the referee model reads them all, so {"reply":"a candle", ..., "reply":"a snowman"} would be
+    // judged on one reply and checked here against the other. A struct refuses a duplicate field.
+    #[derive(Deserialize)]
+    #[serde(crate = "near_sdk::serde", deny_unknown_fields)]
+    #[allow(dead_code)]
+    struct Fields {
+        market: Value,
+        riddle: Value,
+        answer: Value,
+        accepted: Value,
+        reply: Value,
+    }
+    serde_json::from_str::<Fields>(content).map_err(|_| "The question must hold each of the market, the riddle, its answers and the reply exactly once")?;
+    Ok(())
 }

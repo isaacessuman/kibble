@@ -841,8 +841,9 @@ mod audit_fixes {
     fn batched_creates_are_refused_past_the_cap() {
         let mut c = setup();
         testing_env!(ctx(alice(), 0).build());
-        for _ in 0..3 {
-            let _ = c.create_duel("1".into(), "2".into(), U128(NEAR / 100));
+        // three different targets: two at the same pet is the per-pair cap (round 3, A13)
+        for t in ["2", "4", "5"] {
+            let _ = c.create_duel("1".into(), t.into(), U128(NEAR / 100));
         }
         let fourth = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
             let _ = c.create_duel("1".into(), "2".into(), U128(NEAR / 100));
@@ -1187,7 +1188,7 @@ mod audit_fixes {
         testing_env!(ctx(arena_acct(), 0).build());
         let _ = c.on_sold("1".into(), alice(), bob(), U128(NEAR), U128(NEAR), Some(300), Ok(()));
         let fee = NEAR * 300 / 10_000;
-        testing_env!(ctx(admin(), 0).build());
+        testing_env!(ctx(admin(), 1).build());
         let _ = c.withdraw_fees(U128(fee));
         assert_eq!(c.fees_balance().0, 0);
         testing_env!(ctx(arena_acct(), 0).build());
@@ -1205,7 +1206,7 @@ mod audit_fixes {
         let _ = c.on_sold("1".into(), alice(), bob(), U128(NEAR), U128(NEAR), Some(300), Ok(()));
         // the balance only just covers the storage stake
         let storage = env::storage_usage() as u128 * env::storage_byte_cost().as_yoctonear();
-        testing_env!(ctx(admin(), 0).account_balance(NearToken::from_yoctonear(storage + NEAR / 1000)).build());
+        testing_env!(ctx(admin(), 1).account_balance(NearToken::from_yoctonear(storage + NEAR / 1000)).build());
         let _ = c.withdraw_fees(U128(NEAR * 300 / 10_000));
     }
 
@@ -1316,5 +1317,379 @@ mod audit_fixes {
         c.on_cancel_unlocked(id, Ok(()));
         assert!(c.get_duel(id).is_none());
         assert!(c.open_duels(None).is_empty());
+    }
+}
+
+// ------------------------------------------------------------- the 26 Oct audit, round 3 (A10-A13, A15)
+// The round-3 proofs, turned round: each now shows the fix holds.
+
+mod r3 {
+    use super::*;
+    use near_sdk::mock::MockAction;
+    use near_sdk::test_utils::get_created_receipts;
+    use near_sdk::{PromiseResult, RuntimeFeesConfig};
+
+    // live numbers read from RPC (arena.kibble.near, block 221624878)
+    const LIVE_BALANCE: u128 = 3_503_872_505_836_507_799_999_999;
+    const LIVE_STORAGE: u64 = 347_250;
+    const BYTE: u128 = 10_000_000_000_000_000_000;
+
+    fn live(pred: AccountId, ts: u64, storage: u64) -> VMContextBuilder {
+        let mut b = ctx(pred, 0);
+        b.block_timestamp(ts).account_balance(NearToken::from_yoctonear(LIVE_BALANCE)).storage_usage(storage);
+        b
+    }
+    /// The methods this receipt called on other contracts.
+    fn methods() -> Vec<(String, String)> {
+        get_created_receipts()
+            .into_iter()
+            .flat_map(|r| {
+                let args = r.actions.iter().filter_map(|a| match a {
+                    MockAction::FunctionCallWeight { method_name, args, .. } => Some((String::from_utf8(method_name.clone()).unwrap(), String::from_utf8_lossy(args).into_owned())),
+                    _ => None,
+                });
+                args.collect::<Vec<_>>()
+            })
+            .collect()
+    }
+    fn called(name: &str) -> bool {
+        methods().iter().any(|m| m.0 == name)
+    }
+    /// The arena running a callback that sees this one promise result.
+    fn callback_with(result: PromiseResult) {
+        testing_env!(ctx(arena_acct(), 0).build(), near_sdk::test_vm_config(), RuntimeFeesConfig::test(), Default::default(), vec![result]);
+    }
+    fn counts(a: &str, b: &str) -> (u32, u32, u32, u128) {
+        let (a, b) = (a.to_string(), b.to_string());
+        (open_count(StorageKey::OpenByPet, &a), open_count(StorageKey::OpenAtPet, &b), open_count(StorageKey::OpenPair, &pair(&a, &b)), total(T_OPEN_ALL))
+    }
+    /// The bounties owed by status, the way owed() used to add them up.
+    fn scan(c: &Contract) -> u128 {
+        c.jobs.iter().filter(|(_, j)| matches!(j.status, JobStatus::Open | JobStatus::Assigned | JobStatus::Delivered | JobStatus::Refunded)).map(|(_, j)| j.bounty.0).sum()
+    }
+
+    // ---- A11: claim_job no longer counts the bounty twice
+
+    /// Live job 2: 0.02 NEAR, delivered. The worker's claim now goes through, as the poster's accept does.
+    #[test]
+    fn r3_claim_job_pays_on_live_numbers() {
+        let mut c = setup();
+        testing_env!(ctx(alice(), 2 * NEAR / 100).build());
+        let job = c.post_job("naming".into(), "h".into());
+        testing_env!(ctx(arena_acct(), 0).build());
+        assert!(c.on_apply_checked(job.id, "7".into(), Ok(true)));
+        testing_env!(ctx(alice(), 0).build());
+        c.assign(job.id, "7".into());
+        testing_env!(ctx(brain(), 0).build());
+        c.deliver(job.id, "out".into());
+        let ts = 1_000 + 8 * DAY_NS;
+        assert_eq!(c.owed().0, 2 * NEAR / 100);
+        assert!(LIVE_BALANCE > LIVE_STORAGE as u128 * BYTE + c.owed().0, "the arena is solvent");
+        testing_env!(live(arena_acct(), ts, LIVE_STORAGE).build());
+        assert!(matches!(c.on_claim_checked(job.id, Ok(true)), PromiseOrValue::Promise(_)), "claim pays");
+        assert_eq!(c.get_job(job.id).unwrap().status, JobStatus::Accepted);
+        assert_eq!(c.owed().0, 0, "the bounty left escrow with the credit");
+    }
+
+    // ---- A10 (a): a challenge at a pet that does not exist is dropped before any stake locks
+
+    #[test]
+    fn r3_a_challenge_at_a_pet_that_does_not_exist_leaves_nothing() {
+        let mut c = setup();
+        testing_env!(ctx(alice(), 0).build());
+        let _ = c.create_duel("1".into(), "99999999999".into(), U128(NEAR / 100));
+        assert!(called("nft_token") && !called("lock_stake_for"), "the target is checked first, nothing is locked yet");
+        assert_eq!(counts("1", "99999999999"), (1, 1, 1, 1));
+        callback_with(PromiseResult::Successful(b"null".to_vec()));
+        assert!(matches!(c.on_target_checked(1, alice()), PromiseOrValue::Value(false)));
+        assert!(!called("lock_stake_for"));
+        assert!(c.get_duel(1).is_none());
+        assert_eq!(counts("1", "99999999999"), (0, 0, 0, 0));
+        assert!(c.duels_by_pet.get(&"99999999999".to_string()).is_none());
+        assert!(!in_flight(StorageKey::DuelFee, 1) && !in_flight(StorageKey::BusySince, 1), "no side record left behind");
+        // a failed check drops it too
+        testing_env!(ctx(alice(), 0).build());
+        let _ = c.create_duel("1".into(), "99999999999".into(), U128(NEAR / 100));
+        callback_with(PromiseResult::Failed);
+        assert!(matches!(c.on_target_checked(2, alice()), PromiseOrValue::Value(false)));
+        assert!(c.get_duel(2).is_none());
+        // a real pet: the challenger's stake is locked next, and the duel opens as before
+        testing_env!(ctx(alice(), 0).build());
+        let _ = c.create_duel("1".into(), "2".into(), U128(NEAR / 100));
+        callback_with(PromiseResult::Successful(br#"{"token_id":"2","owner_id":"bob.near","metadata":{}}"#.to_vec()));
+        assert!(matches!(c.on_target_checked(3, alice()), PromiseOrValue::Promise(_)));
+        let lock = methods().into_iter().find(|m| m.0 == "lock_stake_for").expect("lock");
+        assert!(lock.1.contains("\"pet_id\":\"1\""), "{}", lock.1);
+        assert_eq!(c.get_duel(3).unwrap().status, DuelStatus::Locking);
+        assert!(c.on_stake_locked(3, false, alice(), Ok(true)));
+        assert_eq!(c.get_duel(3).unwrap().status, DuelStatus::Open);
+        // a late check for a duel that was unstuck meanwhile does nothing
+        callback_with(PromiseResult::Successful(b"null".to_vec()));
+        assert!(matches!(c.on_target_checked(3, alice()), PromiseOrValue::Value(false)));
+        assert_eq!(c.get_duel(3).unwrap().status, DuelStatus::Open);
+    }
+
+    // ---- A10 (b): the whole arena has at most 200 open challenges
+
+    #[test]
+    fn r3_open_challenges_are_capped_arena_wide() {
+        let mut c = setup();
+        let _ = open_duel(&mut c);
+        assert_eq!(total(T_OPEN_ALL), 1);
+        set_total(T_OPEN_ALL, MAX_OPEN_ALL);
+        let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            testing_env!(ctx(bob(), 0).build());
+            let _ = c.create_duel("8".into(), "9".into(), U128(NEAR / 100));
+        }));
+        assert!(r.is_err(), "the 201st is refused");
+        // a challenge ending gives the slot back
+        testing_env!(ctx(alice(), 0).build());
+        let _ = c.cancel_duel(1);
+        testing_env!(ctx(arena_acct(), 0).build());
+        c.on_cancel_unlocked(1, Ok(()));
+        assert_eq!(total(T_OPEN_ALL), MAX_OPEN_ALL - 1);
+        testing_env!(ctx(bob(), 0).build());
+        let _ = c.create_duel("8".into(), "9".into(), U128(NEAR / 100));
+    }
+
+    // ---- A10 (c): growth stops at the storage reserve, so payouts never freeze
+
+    /// On the live numbers (0.011 NEAR spare, under the 0.05 NEAR margin) nothing can grow the arena's
+    /// storage any more, and the delivered job is still paid.
+    #[test]
+    fn r3_live_numbers_refuse_growth_and_still_pay() {
+        let mut c = setup();
+        testing_env!(ctx(alice(), 2 * NEAR / 100).build());
+        let job = c.post_job("naming".into(), "h".into());
+        testing_env!(ctx(arena_acct(), 0).build());
+        assert!(c.on_apply_checked(job.id, "7".into(), Ok(true)));
+        testing_env!(ctx(alice(), 0).build());
+        c.assign(job.id, "7".into());
+        testing_env!(ctx(brain(), 0).build());
+        c.deliver(job.id, "out".into());
+        let refused = |r: std::thread::Result<()>| r.err().and_then(|e| e.downcast_ref::<String>().cloned()).unwrap_or_default().contains("out of storage room");
+        assert!(refused(std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            testing_env!(live(arena_acct(), 1_000, LIVE_STORAGE).build());
+            let _ = c.create_duel("50".into(), "51".into(), U128(NEAR / 100));
+        }))), "a challenge is refused");
+        assert!(refused(std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            testing_env!(live(bob(), 1_000, LIVE_STORAGE).attached_deposit(NearToken::from_yoctonear(NEAR / 100)).build());
+            let _ = c.post_job("naming".into(), "h".into());
+        }))), "a job is refused");
+        assert!(refused(std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            testing_env!(live(pets(), 1_000, LIVE_STORAGE).build());
+            c.nft_on_approve("4".into(), alice(), 2, "{\"price\":\"1500000000000000000000000\"}".into());
+        }))), "a listing is refused");
+        // the chain reverts each refused write; the poster's accept of the delivered job still pays
+        testing_env!(live(alice(), 1_000, LIVE_STORAGE).build());
+        let _ = c.accept(job.id, 5);
+        assert_eq!(c.get_job(job.id).unwrap().status, JobStatus::Accepted);
+        // an applicant is refused too (a fresh contract: the mock keeps a refused write)
+        let mut c = setup();
+        testing_env!(ctx(alice(), 2 * NEAR / 100).build());
+        let open = c.post_job("naming".into(), "h".into());
+        assert!(refused(std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            testing_env!(live(arena_acct(), 1_000, LIVE_STORAGE).build());
+            c.on_apply_checked(open.id, "7".into(), Ok(true));
+        }))), "an applicant is refused");
+    }
+
+    /// With some room, challenges are taken until the margin is reached and then refused; at that
+    /// point the job payout and a refund still go through.
+    #[test]
+    fn r3_growth_stops_at_the_margin_before_payouts_are_blocked() {
+        let mut c = setup();
+        testing_env!(ctx(alice(), 2 * NEAR / 100).build());
+        let job = c.post_job("naming".into(), "h".into());
+        testing_env!(ctx(arena_acct(), 0).build());
+        assert!(c.on_apply_checked(job.id, "7".into(), Ok(true)));
+        testing_env!(ctx(alice(), 0).build());
+        c.assign(job.id, "7".into());
+        testing_env!(ctx(brain(), 0).build());
+        c.deliver(job.id, "out".into());
+        testing_env!(ctx(alice(), NEAR / 100).build());
+        let refundable = c.post_job("summary".into(), "h".into());
+        c.jobs.flush();
+        // 3,000 bytes of room above storage, what is owed and the margin
+        let balance = LIVE_STORAGE as u128 * BYTE + c.owed().0 + STORAGE_MARGIN + 3_000 * BYTE;
+        testing_env!(ctx(arena_acct(), 0).account_balance(NearToken::from_yoctonear(balance)).storage_usage(LIVE_STORAGE).build());
+        let (mut made, mut last_good) = (0, env::storage_usage());
+        for i in 0..50u64 {
+            let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                let _ = c.create_duel(format!("{}", 100 + i), format!("{}", 200 + i), U128(NEAR / 100));
+                assert!(c.on_stake_locked(c.next_duel - 1, false, arena_acct(), Ok(true)));
+                c.duels.flush();
+                c.open_ids.flush();
+                c.duels_by_pet.flush();
+            }));
+            if r.is_err() {
+                break;
+            }
+            made += 1;
+            last_good = env::storage_usage();
+        }
+        println!("{} challenges fit in 3,000 bytes of room; then refused", made);
+        assert!(made >= 1 && made < 50, "growth stops");
+        let spare = balance as i128 - last_good as i128 * BYTE as i128 - c.owed().0 as i128;
+        assert!(spare > 0, "storage never ate into what is owed");
+        // the chain reverts the refused create: payouts run on the storage before it
+        testing_env!(ctx(alice(), 0).account_balance(NearToken::from_yoctonear(balance)).storage_usage(last_good).build());
+        let _ = c.accept(job.id, 5);
+        assert_eq!(c.get_job(job.id).unwrap().status, JobStatus::Accepted);
+        let _ = c.cancel_job(refundable.id);
+        assert_eq!(c.get_job(refundable.id).unwrap().status, JobStatus::Refunded);
+    }
+
+    // ---- A12: owed() keeps a running total instead of reading every job
+
+    #[test]
+    fn r3_owed_gas_is_flat_in_the_number_of_jobs() {
+        let mut c = setup();
+        let mut gas = vec![];
+        for n in [10u64, 400] {
+            while c.next_job <= n {
+                testing_env!(ctx(alice(), NEAR / 100).build());
+                c.post_job("naming".into(), "8535d15ad3349bd734951cee104bba9750365330059ef8a5a1d57275abc16461".into());
+            }
+            c.jobs.flush();
+            env::state_write(&c);
+            testing_env!(ctx(alice(), 0).prepaid_gas(Gas::from_tgas(300)).build());
+            let fresh: Contract = env::state_read().unwrap();
+            let g0 = env::used_gas().as_gas();
+            assert_eq!(fresh.owed().0, n as u128 * NEAR / 100);
+            gas.push(env::used_gas().as_gas() - g0);
+            println!("{} jobs: owed() host gas {:.3} TGas", n, gas.last().unwrap().clone() as f64 / 1e12);
+        }
+        assert!(gas[1] <= gas[0] + 100_000_000_000, "400 jobs cost what 10 do");
+    }
+
+    /// The live contract has no running total yet: the first job write starts it from one scan,
+    /// and from then on it follows every move a status-by-status scan would see.
+    #[test]
+    fn r3_escrow_starts_from_one_scan_and_follows_every_move() {
+        let mut c = setup();
+        let id = delivered_job(&mut c); // 0.05
+        testing_env!(ctx(alice(), NEAR / 10).build());
+        let open = c.post_job("writing".into(), "h".into()).id;
+        // as on the live contract before the upgrade: no total stored
+        env::storage_remove(&side_key(StorageKey::Totals, &T_ESCROW));
+        assert_eq!(c.owed().0, scan(&c), "read from a scan until the first write");
+        let check = |c: &Contract| {
+            assert!(side_get::<u8, u128>(StorageKey::Totals, &T_ESCROW).is_some(), "stored after the first write");
+            assert_eq!(c.escrow(), scan(c));
+        };
+        testing_env!(ctx(alice(), 0).build());
+        let _ = c.accept(id, 5);
+        check(&c);
+        testing_env!(ctx(arena_acct(), 0).build());
+        let _ = c.on_credited(id, U128(0), Some(5), Err(PromiseError::Failed));
+        check(&c);
+        testing_env!(ctx(alice(), 0).build());
+        let _ = c.accept(id, 5);
+        testing_env!(ctx(arena_acct(), 0).build());
+        let _ = c.on_credited(id, U128(NEAR / 20 * 500 / 10_000), Some(5), Ok(near_sdk::serde_json::json!({})));
+        check(&c);
+        testing_env!(ctx(alice(), 0).build());
+        let _ = c.cancel_job(open);
+        check(&c);
+        testing_env!(ctx(arena_acct(), 0).build());
+        c.on_refunded(open, JobStatus::Open, Err(PromiseError::Failed));
+        check(&c);
+        testing_env!(ctx(alice(), 0).build());
+        let _ = c.cancel_job(open);
+        testing_env!(ctx(arena_acct(), 0).build());
+        c.on_refunded(open, JobStatus::Open, Ok(()));
+        check(&c);
+        assert_eq!(c.escrow(), 0);
+        assert_eq!(c.owed().0, c.fees_balance().0);
+    }
+
+    // ---- A13: one pet can hold at most two of another pet's waiting slots
+
+    #[test]
+    fn r3_two_open_challenges_per_pair() {
+        let mut c = setup();
+        testing_env!(ctx(alice(), 0).build());
+        let _ = c.create_duel("1".into(), "2".into(), U128(NEAR / 100));
+        let _ = c.create_duel("1".into(), "2".into(), U128(NEAR / 100));
+        assert_eq!(counts("1", "2"), (2, 2, 2, 2));
+        let third = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            testing_env!(ctx(alice(), 0).build());
+            let _ = c.create_duel("1".into(), "2".into(), U128(NEAR / 100));
+        }));
+        assert!(third.is_err(), "a third at the same pet is refused");
+        // another target is fine; a dropped challenge gives the pair slot back
+        testing_env!(ctx(alice(), 0).build());
+        let _ = c.create_duel("1".into(), "4".into(), U128(NEAR / 100));
+        testing_env!(ctx(arena_acct(), 0).build());
+        assert!(!c.on_stake_locked(1, false, alice(), Ok(false)));
+        assert_eq!(counts("1", "2"), (2, 1, 1, 2));
+        testing_env!(ctx(alice(), 0).build());
+        let _ = c.create_duel("1".into(), "2".into(), U128(NEAR / 100));
+    }
+
+    // ---- A15: stale listings, and the fee withdrawal's yocto
+
+    #[test]
+    fn r3_anyone_can_drop_a_listing_the_pets_contract_no_longer_backs() {
+        let mut c = setup();
+        testing_env!(ctx(pets(), 0).build());
+        c.nft_on_approve("1".into(), alice(), 3, "{\"price\":\"1000000000000000000000000\"}".into());
+        testing_env!(ctx(bob(), 0).build());
+        assert!(c.unlist("1".into()).is_some(), "a stranger's unlist asks the pets contract");
+        let check = methods().into_iter().find(|m| m.0 == "nft_is_approved").expect("checked on the pets contract");
+        assert!(check.1.contains("\"approval_id\":3"), "{}", check.1);
+        assert!(c.get_listing("1".into()).is_some(), "nothing changes until it answers");
+        callback_with(PromiseResult::Successful(b"true".to_vec()));
+        assert!(!c.on_delist_checked("1".into(), 3), "still approved: kept");
+        callback_with(PromiseResult::Failed);
+        assert!(!c.on_delist_checked("1".into(), 3), "no answer: kept");
+        assert!(c.get_listing("1".into()).is_some());
+        // relisted meanwhile under a new approval: a stale "no" for the old one leaves it
+        testing_env!(ctx(pets(), 0).build());
+        c.nft_on_approve("1".into(), alice(), 4, "{\"price\":\"1000000000000000000000000\"}".into());
+        callback_with(PromiseResult::Successful(b"false".to_vec()));
+        assert!(!c.on_delist_checked("1".into(), 3));
+        assert!(c.get_listing("1".into()).is_some());
+        // the pet was transferred (approvals cleared): gone, with its fee snapshot
+        assert!(c.on_delist_checked("1".into(), 4));
+        assert!(c.get_listing("1".into()).is_none());
+        assert!(side_get::<PetId, u16>(StorageKey::ListingFee, &"1".to_string()).is_none());
+        // the seller's own unlist is immediate, as before
+        testing_env!(ctx(pets(), 0).build());
+        c.nft_on_approve("1".into(), alice(), 5, "{\"price\":\"1000000000000000000000000\"}".into());
+        testing_env!(ctx(alice(), 0).build());
+        assert!(c.unlist("1".into()).is_none());
+        assert!(c.get_listing("1".into()).is_none());
+    }
+
+    #[test]
+    #[should_panic(expected = "exactly 1 yoctoNEAR")]
+    fn r3_withdraw_fees_needs_one_yocto() {
+        let mut c = setup();
+        testing_env!(ctx(arena_acct(), 0).build());
+        let _ = c.on_sold("1".into(), alice(), bob(), U128(NEAR), U128(NEAR), Some(300), Ok(()));
+        testing_env!(ctx(admin(), 0).build());
+        let _ = c.withdraw_fees(U128(NEAR * 300 / 10_000));
+    }
+
+    /// For the record: what one ordinary duel keeps for 30 days after it settles.
+    #[test]
+    fn r3_storage_of_a_settled_duel() {
+        let mut c = setup();
+        testing_env!(ctx(arena_acct(), 0).build());
+        let s0 = env::storage_usage();
+        let _ = c.create_duel("1".into(), "2".into(), U128(NEAR / 100));
+        assert!(c.on_stake_locked(1, false, arena_acct(), Ok(true)));
+        let _ = c.on_accept_checked(1, bob(), Ok(true));
+        assert!(c.on_stake_locked(1, true, bob(), Ok(true)));
+        c.config.brain = arena_acct();
+        let _ = c.settle_duel(1, "a".repeat(64), None, Winner::A, "x".repeat(180));
+        c.on_legs(1, vec![]);
+        c.duels.flush();
+        c.open_ids.flush();
+        c.duels_by_pet.flush();
+        let s1 = env::storage_usage();
+        println!("settled duel kept for 30 days: {} bytes = {:.5} NEAR", s1 - s0, (s1 - s0) as f64 / 1e5);
     }
 }
