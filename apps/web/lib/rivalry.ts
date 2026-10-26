@@ -4,6 +4,7 @@ import { getPetView, getPetsPage, getTotalPets, type PetView } from "./near";
 import { loadMemory } from "./store";
 import { markets } from "./odds";
 import { mondayOf, pairByLevel, tally, type Tally } from "./rivalry-rules";
+import { grantEarned } from "./shop";
 
 /* Weekly rivalries, read from what already happened: meals from the chain index (lib/stats.ts),
    chats from the diary, riddles from the odds contract. The pairs are fixed once per week (Monday,
@@ -95,6 +96,20 @@ export async function rivalryTick(now = Date.now()): Promise<string> {
       settled++;
     }
     await putDoc(key(lastMonday), "misc", { ...last, result });
+  }
+  // the prize: each winner of last week's rivalries gets the rivalry ribbon (once per pet and week;
+  // a failed grant is retried by the next hourly run)
+  const done = (await getDoc<Week>(key(lastMonday)).catch(() => null))?.result ?? {};
+  for (const winner of Object.values(done)) {
+    if (!winner) continue;
+    const mark = `misc-ribbon-${lastMonday}-${winner}`;
+    if (await getDoc<{ ok: boolean }>(mark).catch(() => null)) continue;
+    try {
+      await grantEarned(winner, "rivalry-ribbon", `rivalry:${lastMonday}`);
+      await putDoc(mark, "misc", { ok: true, at: Date.now() });
+    } catch (e) {
+      console.error("rivalry ribbon", winner, e instanceof Error ? e.message.slice(0, 120) : e);
+    }
   }
   const w = await weekPairs(now);
   return `rivalries: ${w.pairs.length} pairs this week${settled ? `, ${settled} settled from last week` : ""}`;

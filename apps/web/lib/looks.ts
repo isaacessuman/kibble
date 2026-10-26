@@ -46,9 +46,11 @@ export const LOOKS: LookDef[] = [
   { sku: "frame-night", kind: "reward", slot: "frame", price: "0", name: "Season 1 night frame", blurb: "Season 1 pass · after 2 Sundays played.", rewardOf: PASS, sundays: 2, finish: "holo" },
   { sku: "dye-aurora", kind: "reward", slot: "dye", price: "0", name: "Aurora dye", blurb: "Season 1 pass · after 3 Sundays played. It shifts.", rewardOf: PASS, sundays: 3, finish: "holo" },
   { sku: "portrait-s1", kind: "reward", price: "0", name: "Season 1 portrait", blurb: "Season 1 pass · after 4 Sundays played.", rewardOf: PASS, sundays: 4, finish: "holo" },
-  // earned looks; rivalry-ribbon (head) and circle-pin (frame) join when their art is done
+  // earned looks: granted by the brain when the pet earns them, never sold
   { sku: "streak-bandana", kind: "earned", slot: "neck", price: "0", name: "Streak bandana", blurb: "Earned with a 7-day care streak. Never sold.", earnedBy: "7-day streak", finish: "matte" },
   { sku: "streak-collar", kind: "earned", slot: "neck", price: "0", name: "Streak collar", blurb: "Earned with a 30-day care streak. Never sold.", earnedBy: "30-day streak", finish: "gold" },
+  { sku: "rivalry-ribbon", kind: "earned", slot: "head", price: "0", name: "Rivalry ribbon", blurb: "Earned by winning a weekly rivalry. Never sold.", earnedBy: "a weekly rivalry win", finish: "holo" },
+  { sku: "circle-pin", kind: "earned", slot: "frame", price: "0", name: "Circle pin frame", blurb: "Earned when three friends in a pet's care circle feed it in the same week. Never sold.", earnedBy: "a care circle week", finish: "matte" },
   { sku: "rename", kind: "rename", price: "0.03", name: "New name", blurb: "Shown everywhere. Riddles are answered the same whatever the name.", finish: "matte" },
 ];
 
@@ -69,6 +71,7 @@ export const ITEM_ART: Record<string, string> = {
   beanie: "/shop/items/beanie.webp", scarf: "/shop/items/scarf.webp", bow: "/shop/items/bow.webp", specs: "/shop/items/specs.webp",
   pumpkin: "/shop/items/pumpkin.webp", frost: "/shop/items/frost.webp", crown: "/shop/items/crown.webp",
   "streak-bandana": "/shop/items/streak-bandana.webp", "streak-collar": "/shop/items/streak-collar.webp",
+  "rivalry-ribbon": "/shop/items/rivalry-ribbon.webp",
 };
 /** A dye is a CSS filter over the pet's cut-out (the aurora one is animated in CSS). */
 export const DYES: Record<string, string> = {

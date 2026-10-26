@@ -1,6 +1,7 @@
 import "server-only";
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
-import { getDoc, putDoc } from "./db";
+import { getDoc, listPrefix, putDoc } from "./db";
+import { grantEarned } from "./shop";
 import { PETS, near } from "./near";
 import { feedersOf } from "./stats";
 
@@ -75,4 +76,25 @@ export async function leaveCircle(petId: string, memberId: string, proof: { secr
   if (!ok) throw new Error("Only that member or the owner can do that");
   c.members = c.members.filter((x) => x.id !== memberId);
   await putDoc(key(petId), "misc", c);
+}
+
+/** The circle pin frame: earned once by a pet whose care circle has three friends feeding it in the
+    same week. Checked hourly with the rivalries; a failed grant is retried next time. */
+export async function grantCirclePins(): Promise<string[]> {
+  const rows = await listPrefix<Circle>("circle-", 100).catch(() => []);
+  const out: string[] = [];
+  for (const { data } of rows) {
+    const mark = `misc-circle-pin-${data.petId}`;
+    if (await getDoc<{ ok: boolean }>(mark).catch(() => null)) continue;
+    const view = await circleOf(data.petId).catch(() => null);
+    if (!view || view.members.filter((m) => m.fedThisWeek).length < 3) continue;
+    try {
+      await grantEarned(data.petId, "circle-pin", "circle:3-feeders");
+      await putDoc(mark, "misc", { ok: true, at: Date.now() });
+      out.push(data.petId);
+    } catch (e) {
+      console.error("circle pin", data.petId, e instanceof Error ? e.message.slice(0, 120) : e);
+    }
+  }
+  return out;
 }

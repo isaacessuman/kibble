@@ -11,6 +11,7 @@ import { pruneArena, retryOwedLegs } from "./arena-prune";
 import { refreshStats } from "./stats";
 import { grantStreakLooks } from "./streak";
 import { rivalryTick } from "./rivalry";
+import { grantCirclePins } from "./circle";
 import { retryPrizes } from "./tournament";
 
 /* The hourly check. It moves the savings cycle along (lib/savings.ts), then for every pet it notes a hungry or asleep day in the care log and lets a pet
@@ -63,7 +64,11 @@ export async function hourlyStep(step: HourlyStep, now = Date.now()): Promise<Re
         legs: await retryOwedLegs().catch((e: unknown) => `leg retry failed: ${e instanceof Error ? e.message.slice(0, 120) : "unknown"}`),
       };
     case "rivals":
-      return { rivals: await rivalryTick(now).catch((e: unknown) => `rivalries failed: ${e instanceof Error ? e.message.slice(0, 120) : "unknown"}`) };
+      return {
+        rivals: await rivalryTick(now).catch((e: unknown) => `rivalries failed: ${e instanceof Error ? e.message.slice(0, 120) : "unknown"}`),
+        // care circles with three friends feeding this week earn their pet the circle pin frame
+        pins: await grantCirclePins().catch((e: unknown) => `circle pins failed: ${e instanceof Error ? e.message.slice(0, 120) : "unknown"}`),
+      };
     // last: read more of the chain's history for the public stats page (nearblocks, a few pages an hour)
     case "stats":
       return { stats: await refreshStats(now).catch((e: unknown) => `stats failed: ${e instanceof Error ? e.message.slice(0, 120) : "unknown"}`) };
