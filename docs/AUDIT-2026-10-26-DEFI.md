@@ -110,5 +110,5 @@ Nothing in the repo or on chain was changed by the audit.
   O10 (needs an enclave-signed pet answer). Deployed and verified 26 Oct (pool value unchanged, 2.956 NEAR).
 - **arena.kibble.near** built (commit 04aaeca), `9zRPidxd…Ern4`, 70 tests: A3 (checked legs, retry_leg,
   withdraw_owed), A5, A6, A7, A8, A9 (unstick_duel, decline_duel), solvency guard, hourly pruning.
-  Needs ~1 NEAR top-up first (bigger code). Awaiting deploy.
+  Deployed and verified 26 Oct; spare after storage and owed only 0.011 NEAR until topped up.
 - After the arena deploy: use `retry_leg` (not pets `admin_release`) for a failed leg.
