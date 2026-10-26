@@ -98,3 +98,10 @@ Nothing in the repo or on chain was changed by the audit.
 - The brain proposes results. Until O9/O10 ship, a stolen brain key plus a second account could take
   part of the pool before anyone disputes.
 - Barring pet owners from their own markets is a rule, not a guarantee.
+
+## Status
+
+- **pets.kibble.near** deployed 26 Oct, `9LcXPEos…ubRh` (commit 1ab69bf), verified on chain:
+  P4 (feeder storage), P8–P14. Topped up 1.5 NEAR; spare after storage and owed: 1.845 NEAR.
+- **App** (commit 6c12dc5, live): S9–S16, frame-ancestors for Telegram Web.
+- Odds and arena: in progress.
