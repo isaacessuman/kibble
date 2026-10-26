@@ -43,6 +43,16 @@ const subscribe = (l: () => void) => { listeners.add(l); if (typeof window !== "
 const getSnapshot = () => account;
 const getServerSnapshot = () => null;
 
+/** The connected wallet's name ("HOT Wallet", "Meteor Wallet"…), for the account menu. */
+export async function connectedWalletName(): Promise<string | null> {
+  try {
+    const w = await (await connector()).wallet();
+    return (w as { manifest?: { name?: string } }).manifest?.name ?? null;
+  } catch {
+    return null;
+  }
+}
+
 export function useWallet() {
   const current = useSyncExternalStore(subscribe, getSnapshot, getServerSnapshot);
 

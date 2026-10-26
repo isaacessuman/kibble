@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useEffect, useRef, useState, type MouseEvent, type ReactNode } from "react";
 import { loadSession } from "@/lib/session";
 import { idleClipFor, placeClipFor, reactionClipFor, type Reaction } from "@/lib/motion";
-import { useWallet } from "@/lib/wallet";
+import { connectedWalletName, useWallet } from "@/lib/wallet";
 
 /* TSX ports of the Kibble design system components (see design-system/project/components).
    Styles come from app/components.css; tokens from app/tokens.css. */
@@ -322,15 +322,74 @@ function ThemeSwitch() {
   );
 }
 
-/** The wallet, on every page: guests never need it, owners find their pets through it. */
+/** The wallet, on every page: guests never need it, owners find their pets through it. Connected, the
+    account name opens a menu (a sheet on phones) with My pets, the address and Disconnect. */
 function WalletChip({ wallet }: { wallet: ReturnType<typeof useWallet> }) {
   const [err, setErr] = useState<string | null>(null);
-  if (wallet.account) {
+  const [open, setOpen] = useState(false);
+  const [info, setInfo] = useState<{ name: string | null; near: string | null }>({ name: null, near: null });
+  const [copied, setCopied] = useState(false);
+  const ref = useRef<HTMLDivElement>(null);
+  const account = wallet.account;
+  // close on a click elsewhere or on Escape
+  useEffect(() => {
+    if (!open) return;
+    const away = (e: PointerEvent) => { if (!ref.current?.contains(e.target as Node)) setOpen(false); };
+    const esc = (e: KeyboardEvent) => { if (e.key === "Escape") setOpen(false); };
+    document.addEventListener("pointerdown", away);
+    document.addEventListener("keydown", esc);
+    return () => { document.removeEventListener("pointerdown", away); document.removeEventListener("keydown", esc); };
+  }, [open]);
+  // which wallet and how much NEAR, read when the menu opens
+  useEffect(() => {
+    if (!open || !account) return;
+    let live = true;
+    void connectedWalletName().then((name) => live && setInfo((i) => ({ ...i, name })));
+    void fetch("https://rpc.mainnet.fastnear.com", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "query", params: { request_type: "view_account", finality: "final", account_id: account } }) })
+      .then((r) => r.json())
+      .then((j: { result?: { amount?: string } }) => { if (live && j.result?.amount) setInfo((i) => ({ ...i, near: (Number(BigInt(j.result!.amount!) / 10n ** 20n) / 1e4).toFixed(2) })); })
+      .catch(() => undefined);
+    return () => { live = false; };
+  }, [open, account]);
+  if (account) {
+    const copy = () => {
+      navigator.clipboard.writeText(account).then(() => { setCopied(true); setTimeout(() => setCopied(false), 1500); }).catch(() => undefined);
+    };
     return (
-      <Link href="/my" className="kb-nav__wallet kb-nav__wallet--on" title="Your pets">
-        <span className="kb-nav__dot" />
-        {wallet.account}
-      </Link>
+      <div className="kb-acct" ref={ref}>
+        <button type="button" className={cx("kb-nav__wallet kb-nav__wallet--on", open && "kb-nav__wallet--open")} aria-expanded={open} aria-controls="kb-acct-menu" onClick={() => setOpen(!open)}>
+          <span className="kb-nav__dot" />
+          <span className="kb-acct__name">{account}</span>
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M7 10l5 5 5-5" /></svg>
+        </button>
+        {open && (
+          <>
+            <div className="kb-acct__scrim" aria-hidden="true" />
+            <div id="kb-acct-menu" className="kb-acct__panel" role="menu" aria-label="Your wallet">
+              <span className="kb-tabbar__grip kb-acct__grip" aria-hidden="true" />
+              <div className="kb-acct__head">
+                <span className="kb-acct__label">{info.name ? `Connected with ${info.name}` : "Connected"}</span>
+                <span className="kb-acct__id">{account}</span>
+                {info.near && <span className="kb-acct__bal">{info.near} NEAR</span>}
+              </div>
+              <hr className="kb-acct__hr" />
+              <Link role="menuitem" className="kb-acct__item" href="/my" onClick={() => setOpen(false)}>
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true"><circle cx="12" cy="8" r="4" /><path d="M4 21c1.5-4 4.5-6 8-6s6.5 2 8 6" /></svg>My pets
+              </Link>
+              <button role="menuitem" type="button" className="kb-acct__item" onClick={copy}>
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2" /><path d="M5 15V5a1 1 0 0 1 1-1h10" /></svg>{copied ? "Copied" : "Copy address"}
+              </button>
+              <a role="menuitem" className="kb-acct__item" href={`https://nearblocks.io/address/${account}`} target="_blank" rel="noreferrer" onClick={() => setOpen(false)}>
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true"><path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5" /></svg>View on NearBlocks
+              </a>
+              <hr className="kb-acct__hr" />
+              <button role="menuitem" type="button" className="kb-acct__item kb-acct__item--out" onClick={() => { setOpen(false); void wallet.disconnect(); }}>
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true"><path d="M15 4h4a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1h-4M10 16l-4-4 4-4M6 12h10" /></svg>Disconnect
+              </button>
+            </div>
+          </>
+        )}
+      </div>
     );
   }
   return (

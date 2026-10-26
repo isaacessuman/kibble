@@ -578,7 +578,32 @@
   .kb-tabbar__grip{display:block;width:40px;height:5px;border-radius:9px;background:var(--cream-200);margin:2px auto 8px}
   .kb-tabbar__scrim{display:block;position:fixed;inset:0;z-index:65;background:rgba(31,26,46,.28)}
 }
-@media (prefers-reduced-motion:reduce){.kb-menu__panel,.kb-tabbar__sheet{animation:none}.kb-nav__drop svg{transition:none}}
+/* the account menu: under the wallet chip on desktop, a bottom sheet on phones */
+@keyframes kb-acct-in{from{opacity:0;transform:translateY(-6px)}to{opacity:1;transform:none}}
+.kb-acct{position:relative}
+.kb-acct .kb-nav__wallet{font:inherit;font-weight:700;font-size:14px}
+.kb-acct__name{overflow:hidden;text-overflow:ellipsis;min-width:0}
+.kb-acct .kb-nav__wallet svg{flex:none;transition:transform .2s ease}
+.kb-nav__wallet--open{border-color:var(--kibble)}
+.kb-nav__wallet--open svg{transform:rotate(180deg)}
+.kb-acct__panel{position:absolute;top:calc(100% + 12px);right:0;z-index:60;width:290px;padding:8px;display:flex;flex-direction:column;gap:2px;background:var(--cream-000);border:1px solid var(--cream-200);border-radius:20px;box-shadow:0 30px 60px rgba(31,26,46,.18);animation:kb-acct-in .18s ease-out}
+.kb-acct__head{display:flex;flex-direction:column;gap:2px;padding:10px 12px}
+.kb-acct__label{font-size:11px;font-weight:800;letter-spacing:.12em;text-transform:uppercase;color:var(--ink-soft)}
+.kb-acct__id{font-family:var(--font-mono,ui-monospace,monospace);font-size:14px;color:var(--ink);overflow-wrap:anywhere}
+.kb-acct__bal{font-size:13px;color:var(--ink-soft)}
+.kb-acct__hr{border:0;height:1px;background:var(--cream-200);margin:4px 6px}
+.kb-acct__item{display:flex;align-items:center;gap:10px;min-height:44px;padding:10px 12px;border:0;border-radius:12px;background:none;font:inherit;font-weight:700;font-size:15px;color:var(--ink);text-decoration:none;text-align:left;cursor:pointer}
+.kb-acct__item svg{width:18px;height:18px;flex:none}
+.kb-acct__item:hover,.kb-acct__item:focus-visible{background:var(--cream-100)}
+.kb-acct__item--out{color:var(--coral)}
+.kb-acct__grip,.kb-acct__scrim{display:none}
+@media (max-width:900px){
+  .kb-acct .kb-nav__wallet{max-width:170px}
+  .kb-acct__scrim{display:block;position:fixed;inset:0;z-index:75;background:rgba(31,26,46,.28)}
+  .kb-acct__panel{position:fixed;top:auto;left:0;right:0;bottom:0;width:auto;z-index:80;border-radius:26px 26px 0 0;padding:8px max(14px,env(safe-area-inset-right,0px)) calc(16px + env(safe-area-inset-bottom,0px)) max(14px,env(safe-area-inset-left,0px));box-shadow:0 -10px 40px rgba(31,26,46,.18);animation:kb-sheet-in .2s ease-out}
+  .kb-acct__grip{display:block}
+}
+@media (prefers-reduced-motion:reduce){.kb-menu__panel,.kb-tabbar__sheet,.kb-acct__panel{animation:none}.kb-nav__drop svg,.kb-acct .kb-nav__wallet svg{transition:none}}
 
 /* ===================== page headers: the Sky header (direction A) ===================== */
 .kb-sky{
