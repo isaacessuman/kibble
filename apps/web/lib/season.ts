@@ -1,6 +1,6 @@
 import "server-only";
 import { tournamentOf, weekOf, type Tournament } from "./tournament";
-import { market, markets, type Market } from "./odds";
+import { market, markets, upgrade10, type ChainSeason, type Market } from "./odds";
 import { getDoc, putDoc } from "./db";
 
 /* Kibble Odds seasons (the Trade side of the split). A season market lists the top 16 pets by level when it opens
@@ -8,7 +8,14 @@ import { getDoc, putDoc } from "./db";
    tournaments, which the house runs with no owner whispers:
    1 for playing, 1 for every riddle won, 1 more for the title (a champion of eight earns 5).
    The pet in the market's field with the most points tops the season; ties go to more titles,
-   then more riddles won, then the higher level, then the older pet. */
+   then more riddles won, then the higher level, then the older pet.
+
+   Odds upgrade 10: a season market opened with both signers registered is settled by the contract's
+   own table (contracts/odds/src/signed.rs `standings`, the same points and tie-breaks): it counts a
+   Sunday only if that Sunday's market was linked to the season when it opened (an upgrade-10 market
+   over the season's whole field, in its order), resolved, with a complete committed bracket whose
+   champion is the market's winner; the level tie-break uses the levels put on chain at the season's
+   open. For such a season `standings` shows that table, so the page and the result agree. */
 
 export type Season = { id: string; name: string; start: number; end: number };
 export const SEASONS: Season[] = [{ id: "S1", name: "Season 1", start: Date.UTC(2026, 9, 26), end: Date.UTC(2026, 10, 22, 10) }];
@@ -39,8 +46,12 @@ export function pointsFrom(t: Tournament, table: Map<string, Standing>) {
   }
 }
 
-/** Points so far for a season's field, best first, and how many of its Sundays have been played. */
+/** Points so far for a season's field, best first, and how many of its Sundays have been played.
+    For an upgrade-10 season market, the chain's table (see above). */
 export async function standings(s: Season, field: string[], levels: Record<string, number> = {}) {
+  const m = await seasonMarket(s).catch(() => null);
+  const chain = m ? (await upgrade10(m.id).catch(() => null))?.market?.season : null;
+  if (m && chain) return chainStandings(s, chain);
   const table = new Map<string, Standing>(field.map((id) => [id, { id, points: 0, titles: 0, won: 0, played: 0, events: [] }]));
   const days = sundays(s);
   let played = 0;
@@ -72,4 +83,23 @@ export async function seasonFieldAt(sundayMs: number): Promise<string[] | null> 
   if (!s) return null;
   const m = await seasonMarket(s);
   return m && m.status === "open" ? m.outcomes : null;
+}
+
+/** An upgrade-10 season's table as the contract keeps it, with each pet's Sunday lines from the
+    tournaments it counted (a Sunday it didn't count adds nothing, here as on chain). */
+async function chainStandings(s: Season, chain: ChainSeason) {
+  const counted = new Set<string>();
+  for (const id of chain.counted) {
+    const k = (await market(id).catch(() => null))?.kind;
+    if (k?.kind === "tournament") counted.add(k.week);
+  }
+  const lines = new Map<string, Standing>();
+  for (const day of sundays(s)) {
+    const week = weekOf(new Date(day));
+    if (!counted.has(week.replace(/^\d{4}-/, ""))) continue;
+    const t = await tournamentOf(week).catch(() => null);
+    if (t?.champion) pointsFrom(t, lines);
+  }
+  const rows: Standing[] = chain.standings.map((r) => ({ id: r.pet, points: r.points, titles: r.titles, won: r.won, played: r.played, events: lines.get(r.pet)?.events ?? [] }));
+  return { rows, played: chain.counted.length, total: sundays(s).length };
 }

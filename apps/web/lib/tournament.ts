@@ -7,21 +7,33 @@ import { petAnswer, refereeVerdict } from "./arena";
 import { addEvent } from "./store";
 import { deleteDoc, getDoc, insertDoc, listPrefix, putDoc, releaseLease, renewLease, takeLease } from "./db";
 import { prizeAction, type PrizeClaim } from "./guard-rules";
-import { markets as oddsMarkets, resolveTournament, type Market } from "./odds";
+import { ODDS, commitMatch, markets as oddsMarkets, resolveTournament, riddleSeal3, upgrade10, type Market, type RiddleReveal, type Signer } from "./odds";
 import { snapKey, snapLevels } from "./odds-snap";
+import { signedMatchVerdict, signedPetAnswer, type AnswerProof, type MatchProof } from "./referee";
+import { drawWinner, riddlesCommitment, slotName, slotPlan } from "./signed-rules";
+import type { Riddle } from "./riddles";
+import { randomBytes } from "node:crypto";
 
 /* The Sunday tournament. The eight highest-level pets that are awake (duel wins break ties) step
    into a bracket of riddles. Each round every pair gets one riddle, both answer in character, and the
    referee model picks the better answer (a draw goes to the higher level, then the higher seed).
    The champion is paid a prize from the treasury by the contract's capped `award`, and gains
-   XP; the finalist gains some too. Nobody stakes anything: the house pays, the pets play. */
+   XP; the finalist gains some too. Nobody stakes anything: the house pays, the pets play.
+
+   Odds upgrade 10: a week whose Sunday market opened with a bracket on chain plays it exactly as the
+   contract builds it (the market's outcomes paired as listed, byes to the end of the next round,
+   lib/signed-rules.ts), on the riddles committed when the market opened, one per match. Each pet
+   answers in a call signed by the pet-answer enclave, the match referee judges those answers in a
+   signed call, a draw goes to the higher level at the open (then pet A), and every match is committed
+   on chain in order (commit_match). The market then settles only on the committed final's winner. */
 
 export const PRIZE = "50000000000000000000000"; // 0.05 NEAR, the contract's cap per award
 const XP_CHAMPION = 40;
 const XP_FINALIST = 15;
 const SIZE = 8;
 
-export type Match = { round: number; a: string; b: string; riddle: string; answerA: string; answerB: string; winner: string; reason: string };
+/** `proof` (upgrade 10): what commit_match takes for this match, kept so it can be sent again and checked by anyone. */
+export type Match = { round: number; a: string; b: string; riddle: string; answerA: string; answerB: string; winner: string; reason: string; proof?: { slot: string; index: number; riddle: RiddleReveal; verdict: MatchProof; a: AnswerProof; b: AnswerProof } };
 export type Tournament = { week: string; at: number; players: Array<{ id: string; name: string; species: string; level: number; wins: number }>; matches: Match[]; champion: string | null; finalist: string | null; prize: string; paid: boolean };
 
 /** ISO week key, e.g. 2026-W43. */
@@ -50,8 +62,50 @@ export const lastTournament = () => getDoc<Tournament>("misc-tournament-last");
 export const tournamentOf = (week: string) => getDoc<Tournament>(`misc-tournament-${week}`);
 
 /** Where a tournament in progress stands, saved after every match so a run that is cut off
-    picks up where it stopped. */
-type Run = { t: Tournament; alive: string[]; next: string[]; i: number; round: number; done: boolean };
+    picks up where it stopped. `signed`: an upgrade-10 bracket's market and the enclaves pinned for it. */
+type Run = { t: Tournament; alive: string[]; next: string[]; i: number; round: number; done: boolean; signed?: { marketId: string; pet: Signer; referee: Signer } };
+
+/** An upgrade-10 Sunday's riddles, drawn and salted when its market opens: one per match, in commit
+    order, harder by round as before. Their seals' commitment goes on chain with the market. */
+type BracketRiddles = { at: number; n: number; riddles: RiddleReveal[]; seals: string[]; hash: string };
+const riddlesKey = (week: string) => `misc-tournament-riddles-${week}`;
+
+/** Draw (once: the first draft written stands) the riddles of a bracket of `n` pets for `week`. */
+export async function drawBracketRiddles(week: string, n: number): Promise<BracketRiddles> {
+  const have = await getDoc<BracketRiddles>(riddlesKey(week)).catch(() => null);
+  if (have && have.n === n) return have;
+  if (have) await deleteDoc(riddlesKey(week)).catch(() => undefined); // a draft for another field size never went on chain
+  const riddles: RiddleReveal[] = [];
+  for (const { round } of slotPlan(n)) {
+    const r: Riddle = await pickRiddle(round >= 3 ? 3 : round === 2 ? 2 : 1);
+    riddles.push({ id: r.id, text: r.text, answer: r.answer, accepted: r.accepted, salt: randomBytes(16).toString("hex") });
+  }
+  const seals = riddles.map((r) => riddleSeal3(r, r.salt));
+  const draft: BracketRiddles = { at: Date.now(), n, riddles, seals, hash: riddlesCommitment(seals) };
+  await insertDoc(riddlesKey(week), "misc", draft).catch(() => false);
+  return (await getDoc<BracketRiddles>(riddlesKey(week)).catch(() => null)) ?? draft;
+}
+/** A draft whose market never opened goes, so the next try draws for the field as it is then. */
+export const dropBracketRiddles = (week: string) => deleteDoc(riddlesKey(week));
+
+/** Send the week's played matches the chain doesn't have yet, in order. Returns the champion once the
+    chain's bracket is complete, else null. A commit the contract refuses stops the rest (they would
+    be out of order) and is reported by the hourly pass. */
+export async function commitPending(week: string, marketId: string): Promise<string | null> {
+  const [run, done] = await Promise.all([getDoc<Run>(runKey(week)).catch(() => null), tournamentOf(week).catch(() => null)]);
+  const matches = (done ?? run?.t)?.matches ?? [];
+  const draft = await getDoc<BracketRiddles>(riddlesKey(week)).catch(() => null);
+  let b = (await upgrade10(marketId))?.market?.bracket ?? null;
+  if (!b || !draft) return null;
+  for (const m of matches.slice(b.bracket.winners.length)) {
+    if (!m.proof || b.champion) break;
+    const [round, index] = b.next ?? [0, 0];
+    if (m.proof.index !== b.bracket.winners.length || round !== m.round) throw new Error(`match ${m.proof.slot} is not the chain's next slot`);
+    await commitMatch(marketId, round, index, m.proof.riddle, draft.seals, m.proof.verdict, m.proof.a, m.proof.b);
+    b = (await upgrade10(marketId))?.market?.bracket ?? b;
+  }
+  return b.champion;
+}
 const runKey = (week: string) => `misc-tournament-run-${week}`;
 
 /** Play the week's tournament for at most `budgetMs`, saving after each match: `done` once the
@@ -111,11 +165,20 @@ async function playFor(week: string, force: boolean, t0: number, budgetMs: numbe
   }
   let run = force ? null : await getDoc<Run>(runKey(week)).catch(() => null);
   if (!run) {
+    // upgrade 10: a market with a bracket on chain is played exactly as listed there, every pet of it
+    const oddsMarket = await weekMarket(week);
+    const chain = oddsMarket ? await upgrade10(oddsMarket.id) : null;
+    const pinned = chain?.market?.bracket && chain.market.pet_answer && chain.market.match_referee ? { marketId: oddsMarket!.id, pet: chain.market.pet_answer, referee: chain.market.match_referee } : undefined;
     const field = await fieldOf(week, sundayOf(dateInWeek(week, t0)));
     // the levels the market was priced on (lib/odds-snap.ts): they pick each pet's model and settle draws
-    const snap = (await snapLevels(snapKey.week(week)).catch(() => null)) ?? {};
-    const t: Tournament = { week, at: Date.now(), players: field.map((p) => ({ id: p.id, name: p.name, species: p.species, level: snap[p.id] ?? p.level, wins: p.duel_wins })), matches: [], champion: null, finalist: null, prize: PRIZE, paid: false };
-    run = { t, alive: field.map((p) => p.id), next: [], i: 0, round: 1, done: false };
+    // (upgrade 10: the levels the contract holds, which settle draws on chain)
+    const snap = pinned ? Object.fromEntries(oddsMarket!.outcomes.map((id, i) => [id, chain!.market!.bracket!.bracket.levels[i]])) : (await snapLevels(snapKey.week(week)).catch(() => null)) ?? {};
+    const byField = new Map(field.map((p) => [p.id, p]));
+    const players = pinned
+      ? oddsMarket!.outcomes.map((id) => { const p = byField.get(id); return { id, name: p?.name ?? `Pet #${id}`, species: p?.species ?? "pet", level: snap[id] ?? 0, wins: p?.duel_wins ?? 0 }; })
+      : field.map((p) => ({ id: p.id, name: p.name, species: p.species, level: snap[p.id] ?? p.level, wins: p.duel_wins }));
+    const t: Tournament = { week, at: Date.now(), players, matches: [], champion: null, finalist: null, prize: PRIZE, paid: false };
+    run = { t, alive: players.map((p) => p.id), next: [], i: 0, round: 1, done: false, signed: pinned };
     await putDoc(runKey(week), "misc", run);
   }
   const byId = new Map(run.t.players.map((p) => [p.id, p]));
@@ -134,9 +197,30 @@ async function playFor(week: string, force: boolean, t0: number, budgetMs: numbe
       run.i += 2;
       continue;
     }
+    const la = byId.get(aId)?.level ?? 0, lb = byId.get(bId)?.level ?? 0;
+    if (run.signed) {
+      // upgrade 10: the committed riddle for this slot, both pets' signed answers, the signed verdict
+      const s = run.signed;
+      const index = run.t.matches.length;
+      const draft = await getDoc<BracketRiddles>(riddlesKey(week));
+      const riddle = draft?.riddles[index];
+      if (!riddle) throw new Error("this week's committed riddles are missing; the bracket can't be played");
+      const slot = slotName(ODDS, s.marketId, run.round, run.i / 2);
+      const [pa, pb] = await Promise.all([signedPetAnswer(s.pet, slot, aId, riddle.text), signedPetAnswer(s.pet, slot, bId, riddle.text)]);
+      const v = await signedMatchVerdict(s.referee, slot, aId, bId, riddle, pa.answer, pb.answer);
+      const winner = (v.winner === "draw" ? drawWinner(la, lb) : v.winner) === "a" ? aId : bId;
+      run.t.matches.push({ round: run.round, a: aId, b: bId, riddle: riddle.text, answerA: pa.answer, answerB: pb.answer, winner, reason: v.reason.slice(0, 200), proof: { slot, index, riddle, verdict: v.proof, a: pa, b: pb } });
+      run.next.push(winner);
+      run.i += 2;
+      played++;
+      await putDoc(runKey(week), "misc", run);
+      // on chain at once; one that fails is sent again by the next step, or the hourly pass
+      await commitPending(week, s.marketId).catch((e) => console.error("commit_match", slot, e instanceof Error ? e.message.slice(0, 160) : e));
+      if (!(await renewLease(lease, holder, leaseMs).catch(() => false))) return { done: false, played, t: run.t };
+      continue;
+    }
     const [a, b] = await Promise.all([getPetView(aId), getPetView(bId)]);
     const riddle = await pickRiddle(run.round >= 3 ? 3 : run.round === 2 ? 2 : 1);
-    const la = byId.get(aId)?.level ?? 0, lb = byId.get(bId)?.level ?? 0;
     const [answerA, answerB] = a && b ? await Promise.all([petAnswer(a, riddle.text, undefined, la || a.level), petAnswer(b, riddle.text, undefined, lb || b.level)]) : ["", ""];
     const verdict = a && b ? await refereeVerdict(riddle, answerA, answerB) : { winner: a ? ("a" as const) : ("b" as const), reason: "The other pet has left the town." };
     const winner = verdict.winner === "a" ? aId : verdict.winner === "b" ? bId : la !== lb ? (la > lb ? aId : bId) : aId;
@@ -264,7 +348,12 @@ async function finish(run: Run): Promise<Tournament> {
   const last = t.matches[t.matches.length - 1];
   t.finalist = last ? (last.winner === last.a ? last.b : last.a) : null;
   const oddsMarket = await weekMarket(week).catch(() => null);
-  if (oddsMarket && t.champion) await resolveTournament(oddsMarket.id, t.champion).catch(() => undefined);
+  // upgrade 10: every match goes on chain first; the market settles on the chain's champion (the same
+  // pet, unless a commit failed, in which case the hourly pass commits the rest and settles it)
+  if (oddsMarket && run.signed) {
+    const champ = await commitPending(week, oddsMarket.id).catch(() => null);
+    if (champ) await resolveTournament(oddsMarket.id, champ).catch(() => undefined);
+  } else if (oddsMarket && t.champion) await resolveTournament(oddsMarket.id, t.champion).catch(() => undefined);
   // the prize and the XP, from the brain's restricted key, once. The claim records how far it got, so a
   // failed award is tried again (hourly, retryPrizes) instead of being lost behind the claim
   if (t.champion) {

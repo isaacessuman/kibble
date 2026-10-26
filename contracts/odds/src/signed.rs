@@ -1,0 +1,365 @@
+//! Upgrade 10: results that rest on enclave-signed model calls from end to end (the 26 Oct audit, O10).
+//!
+//! Before it, a riddle verdict proved the referee judged a reply, but the reply itself came from the
+//! brain, and a Sunday champion was the brain's word. From upgrade 10 the pet's answer is a model call
+//! signed in its enclave too, so the brain only carries signed bytes from one enclave to the other:
+//! - A pet answers with a canonical call: the registered pet-answer model and prompt, temperature 0,
+//!   exactly PET_MAX_TOKENS, and one question {market, pet, riddle} naming the market (or match) and
+//!   the pet. Its answer is the reply's content, byte for byte, and the referee's question must
+//!   carry exactly that reply.
+//! - A Sunday match is judged by the match referee with the same kind of call, about one slot of the
+//!   bracket: {match, pet_A, pet_B, riddle, answer, accepted, reply_A, reply_B}. The bracket is built
+//!   on chain from the market's outcomes in their listed order (the order the app plays them), the
+//!   riddles were committed when the market opened, and each reply is that pet's own signed answer.
+//! - A season adds up the points of its committed Sundays with the app's table (`lib/season.ts`).
+//!
+//! Every request and question is parsed refusing repeated keys (`strict_json`, the 26 Oct audit, O24):
+//! serde keeps the last of two equal keys, while the gateway or the model may read the first; and
+//! each must hold exactly its canonical keys.
+
+use crate::referee::{self, Referee, RiddleReveal};
+use near_sdk::serde_json::{self, Value};
+use near_sdk::{env, near};
+
+/// The pet-answer model's signer (registered with `set_signer_key("pet_answer", …)`).
+pub const ROLE_PET: u8 = 1;
+/// The Sunday match referee's signer (`set_signer_key("match_referee", …)`).
+pub const ROLE_MATCH: u8 = 2;
+
+pub fn role_of(name: &str) -> Option<u8> {
+    match name {
+        "pet_answer" => Some(ROLE_PET),
+        "match_referee" => Some(ROLE_MATCH),
+        _ => None,
+    }
+}
+
+/// A pet's answer is asked for with exactly this many tokens: a smaller cap could cut an answer off
+/// before it names anything, and the brain would choose the cut.
+pub const PET_MAX_TOKENS: u64 = 120;
+/// The match referee's reply is short JSON; a reply cut short is not JSON and is refused anyway.
+pub const MATCH_MAX_TOKENS: u64 = 400;
+/// The longest answer a referee question may carry (the same bound `check_question` puts on a reply).
+pub const MAX_ANSWER: usize = 2_000;
+
+/// One signed model call: the exact bytes sent to and received from NEAR AI Cloud, and the enclave's
+/// EIP-191 signature over "<model>:<sha256 of request>:<sha256 of response>".
+#[near(serializers = [json])]
+#[derive(Clone, Debug)]
+pub struct SignedCall {
+    pub request_text: String,
+    pub response_text: String,
+    pub signature: String,
+}
+
+/// What a checked call proved, for the event log (the full texts are in the transaction's arguments).
+#[derive(Clone, Debug)]
+pub struct Checked {
+    pub signer: String,
+    pub request_sha256: String,
+    pub response_sha256: String,
+    /// the user message, the question
+    user: String,
+    /// the reply's content
+    content: String,
+}
+
+impl Checked {
+    pub fn log(&self) -> Value {
+        serde_json::json!({ "signer": self.signer, "request_sha256": self.request_sha256, "response_sha256": self.response_sha256 })
+    }
+}
+
+/// Parse JSON refusing any object that repeats a key, at any depth (one visitor for every check, so
+/// the wasm carries one parser instead of one derived struct per shape).
+pub fn strict_json(text: &str) -> Option<Value> {
+    use near_sdk::serde::de::{self, Deserializer, MapAccess, SeqAccess, Visitor};
+    struct Strict;
+    impl<'de> Visitor<'de> for Strict {
+        type Value = Value;
+        fn expecting(&self, f: &mut core::fmt::Formatter) -> core::fmt::Result {
+            f.write_str("JSON")
+        }
+        fn visit_bool<E>(self, v: bool) -> Result<Value, E> {
+            Ok(Value::Bool(v))
+        }
+        fn visit_i64<E>(self, v: i64) -> Result<Value, E> {
+            Ok(Value::from(v))
+        }
+        fn visit_u64<E>(self, v: u64) -> Result<Value, E> {
+            Ok(Value::from(v))
+        }
+        fn visit_f64<E>(self, v: f64) -> Result<Value, E> {
+            Ok(Value::from(v))
+        }
+        fn visit_str<E>(self, v: &str) -> Result<Value, E> {
+            Ok(Value::String(v.to_string()))
+        }
+        fn visit_string<E>(self, v: String) -> Result<Value, E> {
+            Ok(Value::String(v))
+        }
+        fn visit_unit<E>(self) -> Result<Value, E> {
+            Ok(Value::Null)
+        }
+        fn visit_seq<A: SeqAccess<'de>>(self, mut a: A) -> Result<Value, A::Error> {
+            let mut v = vec![];
+            while let Some(x) = a.next_element_seed(Seed)? {
+                v.push(x);
+            }
+            Ok(Value::Array(v))
+        }
+        fn visit_map<A: MapAccess<'de>>(self, mut a: A) -> Result<Value, A::Error> {
+            let mut m = serde_json::Map::new();
+            while let Some(k) = a.next_key::<String>()? {
+                let v = a.next_value_seed(Seed)?;
+                if m.insert(k, v).is_some() {
+                    return Err(de::Error::custom("a repeated key"));
+                }
+            }
+            Ok(Value::Object(m))
+        }
+    }
+    struct Seed;
+    impl<'de> de::DeserializeSeed<'de> for Seed {
+        type Value = Value;
+        fn deserialize<D: Deserializer<'de>>(self, d: D) -> Result<Value, D::Error> {
+            d.deserialize_any(Strict)
+        }
+    }
+    let mut d = serde_json::Deserializer::from_str(text);
+    let v = d.deserialize_any(Strict).ok()?;
+    d.end().ok()?;
+    Some(v)
+}
+
+/// Whether `v` is an object with exactly the keys `keys`.
+fn keys_are(v: &Value, keys: &[&str]) -> bool {
+    v.as_object().is_some_and(|o| o.len() == keys.len() && keys.iter().all(|k| o.contains_key(*k)))
+}
+
+/// A string field of a checked object (keys_are said it is there; a non-string is refused).
+fn text<'a>(v: &'a Value, k: &str) -> Result<&'a str, String> {
+    v[k].as_str().ok_or_else(|| format!("{} is not text", k))
+}
+
+/// Check the signature and the shape every upgrade-10 call shares; `json_reply` is the referee's
+/// JSON mode (a pet answers in plain words, without it). Returns the question and the reply's content.
+fn envelope(who: &Referee, call: &SignedCall, json_reply: bool) -> Result<Checked, String> {
+    let request_sha256 = referee::hex(&env::sha256_array(call.request_text.as_bytes()));
+    let response_sha256 = referee::hex(&env::sha256_array(call.response_text.as_bytes()));
+    let signed = format!("{}:{}:{}", who.model, request_sha256, response_sha256);
+    let signer = referee::eth_signer(signed.as_bytes(), &call.signature).ok_or("The signature is malformed")?;
+    if signer != who.address {
+        return Err("The signature is not from the enclave registered for this market (or the request or reply was changed)".into());
+    }
+    let req = strict_json(&call.request_text).ok_or("The request is not JSON, or repeats a key")?;
+    let keys: &[&str] = if json_reply { &["model", "messages", "max_tokens", "temperature", "chat_template_kwargs", "response_format"] } else { &["model", "messages", "max_tokens", "temperature", "chat_template_kwargs"] };
+    if !keys_are(&req, keys) {
+        return Err("The request is not the canonical call: its keys are model, messages, max_tokens, temperature and the format settings, nothing else".into());
+    }
+    if req["model"].as_str() != Some(who.model.as_str()) {
+        return Err("The request did not ask the registered model".into());
+    }
+    if req["temperature"].as_f64() != Some(0.0) {
+        return Err("The model must be asked at temperature 0".into());
+    }
+    if req["chat_template_kwargs"] != serde_json::json!({"enable_thinking": false}) || (json_reply && req["response_format"] != serde_json::json!({"type": "json_object"})) {
+        return Err("The call's format settings are not the canonical ones".into());
+    }
+    let tokens = req["max_tokens"].as_u64().unwrap_or(0);
+    if !(if json_reply { tokens > 0 && tokens <= MATCH_MAX_TOKENS } else { tokens == PET_MAX_TOKENS }) {
+        return Err("The call asked for a reply length other than the canonical one".into());
+    }
+    let msgs = req["messages"].as_array().ok_or("The request has no messages")?;
+    let shaped = |m: &Value, role: &str| keys_are(m, &["role", "content"]) && m["role"] == role && m["content"].is_string();
+    if msgs.len() != 2 || !shaped(&msgs[0], "system") || !shaped(&msgs[1], "user") {
+        return Err("The request must be the registered prompt and one question".into());
+    }
+    if referee::hex(&env::sha256_array(text(&msgs[0], "content")?.as_bytes())) != who.prompt_sha256 {
+        return Err("The model was not given the registered prompt".into());
+    }
+    let res: Value = serde_json::from_str(&call.response_text).map_err(|_| "The reply is not JSON")?;
+    let content = res["choices"][0]["message"]["content"].as_str().ok_or("The reply has no content")?.to_string();
+    let user = text(&msgs[1], "content")?.to_string();
+    Ok(Checked { signer, request_sha256, response_sha256, user, content })
+}
+
+/// Check a pet's signed answer to `riddle_text`, asked about `market` (a riddle market, or one match
+/// of a Sunday bracket) for pet `pet`. Returns the answer: the reply's content, exactly as signed.
+pub fn check_answer(who: &Referee, call: &SignedCall, market: &str, pet: &str, riddle_text: &str) -> Result<(String, Checked), String> {
+    let c = envelope(who, call, false)?;
+    let q = strict_json(&c.user).filter(|q| keys_are(q, &["market", "pet", "riddle"])).ok_or("The pet's question must hold only the market, the pet and the riddle, each once")?;
+    if text(&q, "market")? != market {
+        return Err("The pet's answer is about a different market or match".into());
+    }
+    if text(&q, "pet")? != pet {
+        return Err("The answer is not from this pet".into());
+    }
+    if text(&q, "riddle")? != riddle_text {
+        return Err("The pet was not asked the committed riddle".into());
+    }
+    if c.content.trim().is_empty() || c.content.len() > MAX_ANSWER {
+        return Err("The pet's answer is empty or too long".into());
+    }
+    let answer = c.content.clone();
+    Ok((answer, c))
+}
+
+/// The match referee's pick.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Pick {
+    A,
+    B,
+    Draw,
+}
+
+/// Check the match referee's signed verdict on slot `slot` ("<contract>:<market>:<round>:<index>"),
+/// between `pet_a` and `pet_b`, on the committed `riddle`, judging exactly `reply_a` and `reply_b`.
+#[allow(clippy::too_many_arguments)]
+pub fn check_match(who: &Referee, call: &SignedCall, slot: &str, pet_a: &str, pet_b: &str, riddle: &RiddleReveal, reply_a: &str, reply_b: &str) -> Result<(Pick, Checked), String> {
+    let c = envelope(who, call, true)?;
+    let q = strict_json(&c.user).filter(|q| keys_are(q, &["match", "pet_A", "pet_B", "riddle", "answer", "accepted", "reply_A", "reply_B"]))
+        .ok_or("The match question must hold only the match, both pets, the riddle, its answers and both replies, each once")?;
+    if text(&q, "match")? != slot {
+        return Err("The verdict is about a different match".into());
+    }
+    if text(&q, "pet_A")? != pet_a || text(&q, "pet_B")? != pet_b {
+        return Err("The verdict is about other pets than this slot of the bracket".into());
+    }
+    let accepted: Option<Vec<&str>> = q["accepted"].as_array().and_then(|a| a.iter().map(|x| x.as_str()).collect());
+    if text(&q, "riddle")? != riddle.text || text(&q, "answer")? != riddle.answer || accepted != Some(riddle.accepted.iter().map(|s| s.as_str()).collect()) {
+        return Err("The referee was not asked the riddle committed for this match".into());
+    }
+    if text(&q, "reply_A")? != reply_a || text(&q, "reply_B")? != reply_b {
+        return Err("The referee did not judge the pets' own signed answers".into());
+    }
+    let content = c.content.as_str();
+    let (Some(a), Some(b)) = (content.find('{'), content.rfind('}')) else { return Err("The referee gave no verdict".into()) };
+    let v: Value = serde_json::from_str(content.get(a..=b).unwrap_or("")).map_err(|_| "The referee's verdict is not JSON")?;
+    let pick = match v["winner"].as_str().map(|w| w.to_ascii_lowercase()) {
+        Some(w) if w == "a" => Pick::A,
+        Some(w) if w == "b" => Pick::B,
+        Some(w) if w == "draw" => Pick::Draw,
+        _ => return Err("The referee's verdict names neither A, B nor a draw".into()),
+    };
+    Ok((pick, c))
+}
+
+/// What a question's "reply" says, in a riddle referee request already checked by `referee::check`.
+pub fn question_reply(request_text: &str) -> Option<String> {
+    let req: Value = serde_json::from_str(request_text).ok()?;
+    let q: Value = serde_json::from_str(req["messages"][1]["content"].as_str()?).ok()?;
+    q["reply"].as_str().map(|s| s.to_string())
+}
+
+/// The riddle referee's request for an upgrade-10 market must also be free of repeated keys.
+pub fn strict_referee_request(request_text: &str) -> Result<(), String> {
+    strict_json(request_text).map(|_| ()).ok_or_else(|| "The referee request repeats a key".into())
+}
+
+// ---------------------------------------------------------------------------------------- bracket
+
+/// The match to commit next in a bracket of `n` pets, given the winners committed so far (outcome
+/// indexes, in commit order): (round from 1, index in the round from 0, pet a, pet b), or None once
+/// the final is in. It is the app's bracket (`lib/tournament.ts`): round 1 pairs the outcomes as listed,
+/// (0,1), (2,3)…; an odd pet out gets a bye to the end of the next round; each next round pairs the
+/// winners in the order they won. n pets play n − 1 matches.
+pub fn next_slot(n: usize, winners: &[u8]) -> Option<(u32, u32, u8, u8)> {
+    let mut alive: Vec<u8> = (0..n as u8).collect();
+    let mut k = 0;
+    let mut round = 1;
+    while alive.len() > 1 {
+        let mut next = Vec::with_capacity(alive.len() / 2 + 1);
+        for j in 0..alive.len() / 2 {
+            let (a, b) = (alive[2 * j], alive[2 * j + 1]);
+            match winners.get(k) {
+                None => return Some((round, j as u32, a, b)),
+                Some(w) => next.push(*w),
+            }
+            k += 1;
+        }
+        if alive.len() % 2 == 1 {
+            next.push(alive[alive.len() - 1]);
+        }
+        alive = next;
+        round += 1;
+    }
+    None
+}
+
+/// The champion of a complete bracket: the winner of its last match.
+pub fn champion(n: usize, winners: &[u8]) -> Option<u8> {
+    if n < 2 || next_slot(n, winners).is_some() {
+        return None;
+    }
+    winners.last().copied()
+}
+
+/// Check that `riddle` is the one committed for slot `slot` (0-based, in commit order) of a bracket
+/// of `n` pets. The market opened with `riddles_hash` = sha256 of the n − 1 riddle seals (each
+/// sha256 of the riddle's v3 preimage, 64 lowercase hex), joined with nothing between them; the brain
+/// passes the seals back to reveal one.
+pub fn check_riddle_slot(riddles_hash: &str, seals: &[String], n: usize, slot: usize, riddle: &RiddleReveal) -> Result<(), String> {
+    if seals.len() + 1 != n || !seals.iter().all(|s| referee::is_hex(s, 64)) {
+        return Err("Pass one 64-hex riddle seal per match of the bracket".into());
+    }
+    let joined: String = seals.iter().map(|s| s.to_ascii_lowercase()).collect();
+    if referee::hex(&env::sha256_array(joined.as_bytes())) != riddles_hash {
+        return Err("Those are not the riddles committed when the market opened".into());
+    }
+    let seal = referee::hex(&env::sha256_array(referee::preimage_v3(riddle).as_bytes()));
+    if seals.get(slot).map(|s| s.to_ascii_lowercase()) != Some(seal) {
+        return Err("That is not the riddle committed for this match".into());
+    }
+    Ok(())
+}
+
+// ----------------------------------------------------------------------------------------- season
+
+/// One pet's season so far, by the points table of `lib/season.ts`: each counted Sunday gives 1 for
+/// playing, 1 for every match won and 1 more for the title.
+#[near(serializers = [json])]
+#[derive(Clone, Debug, PartialEq)]
+pub struct Standing {
+    pub pet: String,
+    pub points: u32,
+    pub titles: u32,
+    pub won: u32,
+    pub played: u32,
+    /// the level fixed when the season market opened (a tie-break)
+    pub level: u32,
+}
+
+/// The table for a season over `outcomes` (levels as fixed at the open), from the winners of each
+/// counted Sunday (that Sunday's field is the season's, in the same order). Best first: points, then
+/// titles, then matches won, then the level at the open, then the lower pet id.
+pub fn standings(outcomes: &[String], levels: &[u32], weeks: &[Vec<u8>]) -> Vec<Standing> {
+    let mut rows: Vec<Standing> = outcomes.iter().enumerate().map(|(i, p)| Standing { pet: p.clone(), points: 0, titles: 0, won: 0, played: 0, level: levels.get(i).copied().unwrap_or(0) }).collect();
+    for w in weeks {
+        for r in rows.iter_mut() {
+            r.played += 1;
+        }
+        for i in w {
+            if let Some(r) = rows.get_mut(*i as usize) {
+                r.won += 1;
+            }
+        }
+        if let Some(r) = w.last().and_then(|c| rows.get_mut(*c as usize)) {
+            r.titles += 1;
+        }
+    }
+    for r in rows.iter_mut() {
+        r.points = r.played + r.won + r.titles;
+    }
+    // best first: more points, titles, wins, a higher level, then the lower id (an insertion sort: at
+    // most 16 rows, and far less code in the wasm than the library's sort)
+    let key = |r: &Standing| (u32::MAX - r.points, u32::MAX - r.titles, u32::MAX - r.won, u32::MAX - r.level, r.pet.parse::<u128>().unwrap_or(u128::MAX));
+    for i in 1..rows.len() {
+        let mut j = i;
+        while j > 0 && key(&rows[j]) < key(&rows[j - 1]) {
+            rows.swap(j, j - 1);
+            j -= 1;
+        }
+    }
+    rows
+}

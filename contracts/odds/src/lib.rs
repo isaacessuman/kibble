@@ -23,6 +23,11 @@
 //!
 //! A riddle market settles only on the AI referee's verdict, signed inside its enclave on NEAR AI
 //! Cloud and checked here against the riddle committed when the market opened (`referee.rs`).
+//!
+//! Upgrade 10 (`signed.rs`): once the pet-answer and match-referee enclaves are registered, a riddle
+//! market's reply must be the pet's own enclave-signed answer, a Sunday market settles only on the
+//! champion of a bracket committed match by match from signed verdicts, and a season market only on
+//! the points of its committed Sundays. Markets opened before that keep their old rules.
 
 use near_sdk::json_types::{U128, U64};
 use near_sdk::serde::Deserialize;
@@ -33,8 +38,10 @@ use near_sdk::{assert_one_yocto, env, log, near, require, AccountId, BorshStorag
 pub mod lmsr;
 pub mod pool;
 pub mod referee;
+pub mod signed;
 use lmsr::FP;
 use referee::{Referee, RiddleReveal, SignedVerdict};
+use signed::{SignedCall, ROLE_MATCH, ROLE_PET};
 
 /// Shares and NEAR are both counted in yoctoNEAR on the outside and micro-NEAR inside the maths.
 const MICRO: u128 = 1_000_000_000_000_000_000;
@@ -82,6 +89,8 @@ const MIN_SELL: u128 = 1_000_000_000_000_000_000_000; // 0.001 NEAR
 const NS_DAY: u64 = 86_400_000_000_000;
 /// A change of referee key takes effect this long after the admin makes it.
 const REFEREE_LOCK_NS: u64 = NS_DAY;
+/// A season holds at most this many Sunday markets (120 days at most: 18 Sundays).
+const MAX_SEASON_WEEKS: usize = 20;
 /// A change of brain account takes effect this long after the admin makes it (the 26 Oct audit, O18):
 /// a stolen brain key can be replaced on chain, and nobody can slip a new brain in unseen.
 const BRAIN_LOCK_NS: u64 = NS_DAY;
@@ -165,6 +174,17 @@ enum Key {
     Guarded,
     /// a brain change waiting out its time lock (one entry, O18)
     BrainNext,
+    /// upgrade 10, per signer role (1 pet answerer, 2 match referee): the enclave registered for it
+    Signers,
+    /// per role: a signer change waiting out its time lock
+    SignersNext,
+    /// per (market, role): the signer in force when the market opened. Its presence is what puts a
+    /// market under upgrade 10's rules; markets without it keep their old ones
+    SignersAt,
+    /// per upgrade-10 Sunday market: its committed riddles, levels, season and match winners
+    Brackets,
+    /// per upgrade-10 season market: its levels and its Sunday markets
+    Seasons,
 }
 
 fn kind_key(k: &MarketKind) -> String {
@@ -450,6 +470,72 @@ pub struct Book {
     pub markets: U64,
 }
 
+/// An upgrade-10 Sunday market's bracket (side state, `Key::Brackets`).
+#[near(serializers = [json, borsh])]
+#[derive(Clone, Debug)]
+pub struct Bracket {
+    /// sha256 of the n − 1 match riddles' seals, joined (`signed::check_riddle_slot`)
+    pub riddles_hash: String,
+    /// each outcome's level when the market opened: a drawn match goes to the higher one, then to pet A
+    pub levels: Vec<u32>,
+    /// the season market this Sunday counts for, if one was open over the same field
+    pub season: Option<U64>,
+    /// the winner (outcome index) of each match committed so far, in bracket order
+    pub winners: Vec<u8>,
+}
+
+/// An upgrade-10 season market's side state (`Key::Seasons`).
+#[near(serializers = [json, borsh])]
+#[derive(Clone, Debug)]
+pub struct SeasonBook {
+    /// each outcome's level when the market opened, the fourth tie-break
+    pub levels: Vec<u32>,
+    /// its Sunday markets, linked as they open
+    pub weeks: Vec<U64>,
+}
+
+#[near(serializers = [json])]
+#[derive(Clone, Debug)]
+pub struct BracketView {
+    pub bracket: Bracket,
+    /// the match to commit next: (round, index, pet A, pet B)
+    pub next: Option<(u32, u32, String, String)>,
+    pub champion: Option<String>,
+}
+
+#[near(serializers = [json])]
+#[derive(Clone, Debug)]
+pub struct MarketSigners {
+    pub pet_answer: Option<Referee>,
+    pub match_referee: Option<Referee>,
+    pub bracket: Option<BracketView>,
+    pub season: Option<SeasonView>,
+}
+
+#[near(serializers = [json])]
+#[derive(Clone, Debug)]
+pub struct Upgrade10View {
+    pub pet_answer: Option<Referee>,
+    pub match_referee: Option<Referee>,
+    /// a change waiting out its day, and when it takes effect
+    pub pet_answer_pending: Option<(Referee, U64)>,
+    pub match_referee_pending: Option<(Referee, U64)>,
+    pub market: Option<MarketSigners>,
+}
+
+#[near(serializers = [json])]
+#[derive(Clone, Debug)]
+pub struct SeasonView {
+    pub book: SeasonBook,
+    /// the Sundays that count: resolved, with a complete bracket whose champion is the market's winner
+    pub counted: Vec<U64>,
+    /// every linked Sunday market has ended (resolved or void)
+    pub settled: bool,
+    pub standings: Vec<signed::Standing>,
+    /// the season's winner by those standings (None: no Sunday counted, the market voids)
+    pub winner: Option<String>,
+}
+
 #[derive(PanicOnDefault)]
 #[near(contract_state)]
 pub struct Contract {
@@ -610,14 +696,69 @@ impl Contract {
     }
 
     /// Brain: open the week's tournament market over `pets`, closing when the tournament starts.
-    pub fn create_tournament_market(&mut self, week: String, pets: Vec<String>, close_at: U64, b: U128, barred: Option<Vec<AccountId>>) -> U64 {
+    /// From upgrade 10 (both signers registered) the bracket is committed match by match on chain:
+    /// `riddles_hash` fixes the n − 1 match riddles now (`signed::check_riddle_slot`), `levels` the
+    /// field's levels (one per pet, in order) that settle a drawn match, and a season market open over
+    /// the same field, in the same order, gets this Sunday linked to it.
+    #[allow(clippy::too_many_arguments)]
+    pub fn create_tournament_market(&mut self, week: String, pets: Vec<String>, close_at: U64, b: U128, barred: Option<Vec<AccountId>>, riddles_hash: Option<String>, levels: Option<Vec<u32>>) -> U64 {
         self.assert_brain();
         require!(week.len() <= 16, "week too long");
         let kind = MarketKind::Tournament { week: week.clone() };
         require!(!self.kind_taken(&kind, true), "That week already has an open market");
+        let signers = self.signed_mode();
+        if signers.is_some() {
+            require!(riddles_hash.as_deref().is_some_and(|h| referee::is_hex(h, 64)), "Pass the commitment of the bracket's riddles (64 hex characters)");
+            require!(levels.as_ref().is_some_and(|l| l.len() == pets.len()), "Pass one level per pet of the field");
+        }
+        // the season this Sunday counts for: an upgrade-10 season market still open past this Sunday's start
+        let season = signers.as_ref().and_then(|_| self.season_for(close_at.0));
+        if let Some((sid, ref outcomes)) = season {
+            require!(*outcomes == pets, "A Sunday in a season plays the season's whole field, in the season market's order");
+            let book = LookupMap::<u64, SeasonBook>::new(Key::Seasons).get(&sid).cloned().unwrap();
+            require!(book.weeks.len() < MAX_SEASON_WEEKS, "This season has all its Sundays");
+        }
         let q = format!("Who wins the Sunday tournament, {}?", week);
         // the field's owners are passed in barred: an owner could otherwise bet against their own pet and let it lose
-        self.open_market(kind, q, pets, close_at.0, b.0, barred.unwrap_or_default())
+        let id = self.open_market(kind, q, pets, close_at.0, b.0, barred.unwrap_or_default());
+        if let Some((pet, mref)) = signers {
+            self.pin_signers(id.0, &[(ROLE_PET, pet), (ROLE_MATCH, mref)]);
+            let season_id = season.map(|(sid, _)| {
+                let mut seasons: LookupMap<u64, SeasonBook> = LookupMap::new(Key::Seasons);
+                let mut book = seasons.get(&sid).cloned().unwrap();
+                book.weeks.push(id);
+                seasons.insert(sid, book);
+                seasons.flush();
+                U64(sid)
+            });
+            let mut brackets: LookupMap<u64, Bracket> = LookupMap::new(Key::Brackets);
+            brackets.insert(id.0, Bracket { riddles_hash: riddles_hash.unwrap().to_ascii_lowercase(), levels: levels.unwrap(), season: season_id, winners: vec![] });
+            brackets.flush();
+            log!("EVENT_JSON:{}", serde_json::json!({"standard":"kibble-odds","version":"1.0.0","event":"bracket_open","data":{"id":id,"season":season_id}}));
+        }
+        id
+    }
+
+    /// The open upgrade-10 season market a Sunday starting at `start` counts for, and its outcomes.
+    fn season_for(&self, start: u64) -> Option<(u64, Vec<String>)> {
+        let seasons: LookupMap<u64, SeasonBook> = LookupMap::new(Key::Seasons);
+        // the oldest such market, if two were ever open at once
+        let sid = pool::open_ids().into_iter().filter(|sid| seasons.contains_key(sid) && self.markets.get(sid).is_some_and(|m| m.status == Status::Open && start <= m.close_at)).min()?;
+        Some((sid, self.markets.get(&sid)?.outcomes.clone()))
+    }
+
+    /// Both upgrade-10 signers in force now (pet answerer, match referee), if both are registered.
+    fn signed_mode(&self) -> Option<(Referee, Referee)> {
+        Some((self.active_signer(ROLE_PET)?, self.active_signer(ROLE_MATCH)?))
+    }
+
+    /// Record the signers a market's results must come from, as they are at its open (like RefereeAt).
+    fn pin_signers(&mut self, id: u64, list: &[(u8, Referee)]) {
+        let mut at: LookupMap<(u64, u8), Referee> = LookupMap::new(Key::SignersAt);
+        for (role, r) in list {
+            at.insert((id, *role), r.clone());
+        }
+        at.flush();
     }
 
     /// Brain: open a Yes/No market on whether `pet` cracks the riddle of `day`. The pet's owner is
@@ -642,6 +783,11 @@ impl Contract {
             at.insert(id.0, r);
             at.flush();
         }
+        // upgrade 10: with a pet-answer enclave registered, the reply judged must be the pet's own signed
+        // answer (O10), from the enclave in force now
+        if let Some(r) = self.active_signer(ROLE_PET) {
+            self.pin_signers(id.0, &[(ROLE_PET, r)]);
+        }
         if let Some(h) = riddle_hash {
             let mut commits: LookupMap<u64, String> = LookupMap::new(Key::Commits);
             commits.insert(id.0, h.to_ascii_lowercase());
@@ -652,13 +798,25 @@ impl Contract {
     }
 
     /// Brain: open a season market over `pets`; trading runs until the season ends at `close_at`.
-    pub fn create_season_market(&mut self, season: String, pets: Vec<String>, close_at: U64, b: U128, barred: Option<Vec<AccountId>>) -> U64 {
+    /// From upgrade 10 (both signers registered) it settles only on the points of its Sundays as
+    /// committed on chain, and `levels` (one per pet, in order) fixes the last tie-break but one.
+    pub fn create_season_market(&mut self, season: String, pets: Vec<String>, close_at: U64, b: U128, barred: Option<Vec<AccountId>>, levels: Option<Vec<u32>>) -> U64 {
         self.assert_brain();
         require!(season.len() <= 16, "season too long");
         let kind = MarketKind::Season { season: season.clone() };
         require!(!self.kind_taken(&kind, false), "That season already has a market");
+        let v10 = self.signed_mode().is_some();
+        if v10 {
+            require!(levels.as_ref().is_some_and(|l| l.len() == pets.len()), "Pass one level per pet of the field");
+        }
         let q = format!("Which pet tops {}?", season);
-        self.open_market(kind, q, pets, close_at.0, b.0, barred.unwrap_or_default())
+        let id = self.open_market(kind, q, pets, close_at.0, b.0, barred.unwrap_or_default());
+        if v10 {
+            let mut seasons: LookupMap<u64, SeasonBook> = LookupMap::new(Key::Seasons);
+            seasons.insert(id.0, SeasonBook { levels: levels.unwrap(), weeks: vec![] });
+            seasons.flush();
+        }
+        id
     }
 
     fn open_market(&mut self, kind: MarketKind, question: String, outcomes: Vec<String>, close_at: u64, b: u128, mut barred: Vec<AccountId>) -> U64 {
@@ -1065,6 +1223,8 @@ impl Contract {
     }
 
     /// Brain: name Sunday's champion. A champion outside the field voids the market.
+    /// Upgrade 10: a Sunday market with a bracket takes only the winner of its committed final, and a
+    /// season market with a book only the top of its committed Sundays' table (None: a void).
     pub fn resolve_tournament(&mut self, market_id: U64, champion: String) {
         self.assert_brain();
         let m = self.markets.get(&market_id.0).cloned().expect("No such market");
@@ -1072,7 +1232,60 @@ impl Contract {
         require!(m.status == Status::Open, "Already ended");
         require!(env::block_timestamp() >= m.close_at, "The tournament hasn't started");
         let winner = m.outcomes.iter().position(|o| *o == champion).map(|i| i as u8);
+        if let Some(b) = LookupMap::<u64, Bracket>::new(Key::Brackets).get(&market_id.0) {
+            let c = signed::champion(m.outcomes.len(), &b.winners);
+            require!(c.is_some(), "Commit every match of the bracket first");
+            require!(winner == c, "The champion must be the winner of the committed final");
+        }
+        if let Some(v) = self.season_view(market_id.0) {
+            require!(v.settled, "A Sunday of this season has not ended yet");
+            require!(winner.map(|i| m.outcomes[i as usize].clone()) == v.winner, "The season's winner must top the table of its committed Sundays");
+        }
         self.propose(market_id.0, winner);
+    }
+
+    /// Brain, after a Sunday market's close: commit one match of its bracket (upgrade 10). The slot is
+    /// the next one in bracket order (`signed::next_slot`: the market's outcomes paired as listed, byes
+    /// to the end of the next round); `riddle` is that match's riddle revealed, with `riddle_seals` the
+    /// seals of all n − 1 committed at the open; `answer_a` and `answer_b` are each pet's signed answer
+    /// to it, and `verdict` the match referee's signed judgment of exactly those answers. A draw goes to
+    /// the pet with the higher level at the open, then to pet A. Returns the winner. Give it 100 Tgas.
+    #[allow(clippy::too_many_arguments)]
+    pub fn commit_match(&mut self, market_id: U64, round: u32, index: u32, riddle: RiddleReveal, riddle_seals: Vec<String>, verdict: SignedCall, answer_a: SignedCall, answer_b: SignedCall) -> String {
+        self.assert_brain();
+        let id = market_id.0;
+        let m = self.markets.get(&id).cloned().expect("No such market");
+        let mut brackets: LookupMap<u64, Bracket> = LookupMap::new(Key::Brackets);
+        let mut b = brackets.get(&id).cloned().expect("Only a Sunday market opened under upgrade 10 commits matches");
+        require!(m.status == Status::Open, "Already ended");
+        require!(env::block_timestamp() >= m.close_at, "The tournament hasn't started");
+        require!(!LookupMap::<u64, Proposal>::new(Key::Proposals).contains_key(&id), "A result is already proposed");
+        let n = m.outcomes.len();
+        let (r, i, a, z) = signed::next_slot(n, &b.winners).expect("Every match of this bracket is committed");
+        require!((round, index) == (r, i), format!("Matches are committed in bracket order: next is round {} match {}", r, i));
+        signed::check_riddle_slot(&b.riddles_hash, &riddle_seals, n, b.winners.len(), &riddle).unwrap_or_else(|e| env::panic_str(&e));
+        let at: LookupMap<(u64, u8), Referee> = LookupMap::new(Key::SignersAt);
+        let pet = at.get(&(id, ROLE_PET)).cloned().unwrap();
+        let mref = at.get(&(id, ROLE_MATCH)).cloned().unwrap();
+        let slot = format!("{}:{}:{}:{}", env::current_account_id(), id, r, i);
+        let (pa, pz) = (&m.outcomes[a as usize], &m.outcomes[z as usize]);
+        let (ans_a, ca) = signed::check_answer(&pet, &answer_a, &slot, pa, &riddle.text).unwrap_or_else(|e| env::panic_str(&format!("Pet A: {}", e)));
+        let (ans_z, cz) = signed::check_answer(&pet, &answer_b, &slot, pz, &riddle.text).unwrap_or_else(|e| env::panic_str(&format!("Pet B: {}", e)));
+        let (pick, cv) = signed::check_match(&mref, &verdict, &slot, pa, pz, &riddle, &ans_a, &ans_z).unwrap_or_else(|e| env::panic_str(&e));
+        let (la, lz) = (b.levels[a as usize], b.levels[z as usize]);
+        let w = match pick {
+            signed::Pick::A => a,
+            signed::Pick::B => z,
+            signed::Pick::Draw if lz > la => z,
+            signed::Pick::Draw => a,
+        };
+        b.winners.push(w);
+        brackets.insert(id, b);
+        brackets.flush();
+        log!("EVENT_JSON:{}", serde_json::json!({"standard":"kibble-odds","version":"1.0.0","event":"match_committed","data":{
+            "id":market_id,"round":r,"index":i,"pet_a":pa,"pet_b":pz,"winner":m.outcomes[w as usize],"draw":pick == signed::Pick::Draw,
+            "riddle_id":riddle.id,"verdict":cv.log(),"answer_a":ca.log(),"answer_b":cz.log()}}));
+        m.outcomes[w as usize].clone()
     }
 
     /// Riddle markets no longer settle on the brain's word: see `resolve_riddle_signed`.
@@ -1160,6 +1373,99 @@ impl Contract {
         LookupMap::<u8, (Referee, u64)>::new(Key::RefereeNext).get(&0).cloned().map(|(r, t)| (r, U64(t)))
     }
 
+    /// Admin, upgrade 10: register the enclave for `role` ("pet_answer": the model pets answer riddles
+    /// with; "match_referee": the Sunday match referee), after checking its attestation report: its
+    /// signing `address`, the `model`, and the sha256 of its fixed prompt. As with the referee, the
+    /// first registration counts at once and a change waits a day; a market keeps the signers in force
+    /// when it opened. 1 yoctoNEAR attached.
+    #[payable]
+    pub fn set_signer_key(&mut self, role: String, address: String, model: String, prompt_sha256: String) {
+        assert_one_yocto();
+        self.assert_admin();
+        let r = signed::role_of(&role).unwrap_or_else(|| env::panic_str("role is pet_answer or match_referee"));
+        let address = address.to_ascii_lowercase();
+        require!(address.starts_with("0x") && referee::is_hex(&address[2..], 40), "address is 0x and 40 hex characters");
+        require!(!model.is_empty() && model.len() <= 100, "Bad model name");
+        require!(referee::is_hex(&prompt_sha256, 64), "prompt_sha256 is 64 hex characters");
+        let next = Referee { address: address.clone(), model, prompt_sha256: prompt_sha256.to_ascii_lowercase() };
+        let mut book: LookupMap<u8, Referee> = LookupMap::new(Key::Signers);
+        if !book.contains_key(&r) {
+            book.insert(r, next);
+            book.flush();
+            log!("EVENT_JSON:{}", serde_json::json!({"standard":"kibble-odds","version":"1.0.0","event":"signer_set","data":{"role":role,"address":address}}));
+            return;
+        }
+        // a change in force (its day is up) becomes the registered one before the next one waits
+        if let Some(cur) = self.active_signer(r) {
+            book.insert(r, cur);
+            book.flush();
+        }
+        let at = env::block_timestamp() + REFEREE_LOCK_NS;
+        let mut pending: LookupMap<u8, (Referee, u64)> = LookupMap::new(Key::SignersNext);
+        pending.insert(r, (next, at));
+        pending.flush();
+        log!("EVENT_JSON:{}", serde_json::json!({"standard":"kibble-odds","version":"1.0.0","event":"signer_pending","data":{"role":role,"address":address,"active_at":U64(at)}}));
+    }
+
+    /// Upgrade 10 at a glance: the pet-answer and match-referee enclaves in force and any change waiting
+    /// out its day; with `market_id`, the enclaves that market's results must come from (the ones in
+    /// force when it opened: none means it keeps the rules from before), its bracket if it is a Sunday
+    /// market and its table if it is a season market.
+    pub fn upgrade_10(&self, market_id: Option<U64>) -> Upgrade10View {
+        let pending = |r: u8| LookupMap::<u8, (Referee, u64)>::new(Key::SignersNext).get(&r).cloned().filter(|(_, t)| *t > env::block_timestamp()).map(|(x, t)| (x, U64(t)));
+        let market = market_id.map(|id| {
+            let at: LookupMap<(u64, u8), Referee> = LookupMap::new(Key::SignersAt);
+            let bracket = LookupMap::<u64, Bracket>::new(Key::Brackets).get(&id.0).cloned().and_then(|b| {
+                let m = self.markets.get(&id.0)?;
+                let n = m.outcomes.len();
+                let next = signed::next_slot(n, &b.winners).map(|(r, i, a, z)| (r, i, m.outcomes[a as usize].clone(), m.outcomes[z as usize].clone()));
+                let champion = signed::champion(n, &b.winners).map(|c| m.outcomes[c as usize].clone());
+                Some(BracketView { bracket: b, next, champion })
+            });
+            MarketSigners { pet_answer: at.get(&(id.0, ROLE_PET)).cloned(), match_referee: at.get(&(id.0, ROLE_MATCH)).cloned(), bracket, season: self.season_view(id.0) }
+        });
+        Upgrade10View {
+            pet_answer: self.active_signer(ROLE_PET),
+            match_referee: self.active_signer(ROLE_MATCH),
+            pet_answer_pending: pending(ROLE_PET),
+            match_referee_pending: pending(ROLE_MATCH),
+            market,
+        }
+    }
+
+    /// The season table: a linked Sunday counts once its market is resolved, its bracket complete and
+    /// its winner that bracket's champion (one the admin settled otherwise, or a void, counts for no one).
+    fn season_view(&self, id: u64) -> Option<SeasonView> {
+        let book = LookupMap::<u64, SeasonBook>::new(Key::Seasons).get(&id).cloned()?;
+        let m = self.markets.get(&id)?;
+        let brackets: LookupMap<u64, Bracket> = LookupMap::new(Key::Brackets);
+        let mut counted = vec![];
+        let mut weeks = vec![];
+        let mut settled = true;
+        for w in &book.weeks {
+            let Some(t) = self.markets.get(&w.0) else { continue };
+            settled &= t.status != Status::Open;
+            let Some(b) = brackets.get(&w.0) else { continue };
+            let champ = signed::champion(t.outcomes.len(), &b.winners);
+            if t.status == Status::Resolved && champ.is_some() && t.winner == champ && t.outcomes == m.outcomes {
+                counted.push(*w);
+                weeks.push(b.winners.clone());
+            }
+        }
+        let standings = signed::standings(&m.outcomes, &book.levels, &weeks);
+        let winner = standings.first().filter(|r| r.points > 0).map(|r| r.pet.clone());
+        Some(SeasonView { book, counted, settled, standings, winner })
+    }
+
+    fn active_signer(&self, role: u8) -> Option<Referee> {
+        if let Some((r, at)) = LookupMap::<u8, (Referee, u64)>::new(Key::SignersNext).get(&role) {
+            if env::block_timestamp() >= *at {
+                return Some(r.clone());
+            }
+        }
+        LookupMap::<u8, Referee>::new(Key::Signers).get(&role).cloned()
+    }
+
     fn active_referee(&self) -> Option<Referee> {
         if let Some((r, at)) = LookupMap::<u8, (Referee, u64)>::new(Key::RefereeNext).get(&0) {
             if env::block_timestamp() >= *at {
@@ -1173,7 +1479,10 @@ impl Contract {
     /// committed riddle revealed; `request_text` and `response_text` are the exact bytes sent to and
     /// received from NEAR AI Cloud; `signature` is the enclave's. Any failed check refuses; the
     /// verdict, if it stands, is proposed like any house-settled result (and can be flagged).
-    pub fn resolve_riddle_signed(&mut self, market_id: U64, riddle: RiddleReveal, request_text: String, response_text: String, signature: String, cracked: bool) -> SignedVerdict {
+    /// Upgrade 10: a market opened with a pet-answer enclave registered also takes `pet_answer`, the
+    /// pet's signed answer to the committed riddle, and the referee's question must carry exactly it.
+    #[allow(clippy::too_many_arguments)]
+    pub fn resolve_riddle_signed(&mut self, market_id: U64, riddle: RiddleReveal, request_text: String, response_text: String, signature: String, cracked: bool, pet_answer: Option<SignedCall>) -> SignedVerdict {
         self.assert_brain();
         let m = self.markets.get(&market_id.0).cloned().expect("No such market");
         require!(matches!(m.kind, MarketKind::Riddle { .. }), "Not a riddle market");
@@ -1186,12 +1495,20 @@ impl Contract {
         // the referee recorded when the market opened (O16); markets from before that record, the one in force
         let r = self.referee_of(market_id).expect("No referee enclave is registered");
         let market = format!("{}:{}", env::current_account_id(), market_id.0);
-        // Trust note (O10, not fixed here): the signature proves the referee judged this request, but the
-        // pet's reply inside it comes from the brain. Until the reply is committed on chain by a key the
-        // brain doesn't hold, the brain could ask about a reply the pet never gave; the guardian flag and
-        // the dispute window are the check on that.
+        // Trust note (O10): the signature proves the referee judged this request, but on a market opened
+        // before upgrade 10 the pet's reply inside it comes from the brain, which could ask about a reply
+        // the pet never gave; the guardian flag and the dispute window are the check on those. From
+        // upgrade 10 the reply must be the pet's own answer, signed in the pet-answer enclave.
         let verdict = referee::check(&r, &market, &riddle, &request_text, &response_text, &signature).unwrap_or_else(|e| env::panic_str(&e));
         require!(verdict.cracked == cracked, "The referee's signed verdict says otherwise");
+        if let Some(pet) = LookupMap::<(u64, u8), Referee>::new(Key::SignersAt).get(&(market_id.0, ROLE_PET)).cloned() {
+            let MarketKind::Riddle { pet: pet_id, .. } = &m.kind else { env::panic_str("Not a riddle market") };
+            let call = pet_answer.expect("This market settles only with the pet's signed answer");
+            let (answer, c) = signed::check_answer(&pet, &call, &market, pet_id, &riddle.text).unwrap_or_else(|e| env::panic_str(&e));
+            signed::strict_referee_request(&request_text).unwrap_or_else(|e| env::panic_str(&e));
+            require!(signed::question_reply(&request_text).as_deref() == Some(answer.as_str()), "The referee did not judge the pet's own signed answer");
+            log!("EVENT_JSON:{}", serde_json::json!({"standard":"kibble-odds","version":"1.0.0","event":"pet_answer","data":{"id":market_id,"answer":c.log()}}));
+        }
         let mut book: LookupMap<u64, SignedVerdict> = LookupMap::new(Key::Verdicts);
         book.insert(market_id.0, verdict.clone());
         book.flush();
@@ -1897,3 +2214,5 @@ impl Contract {
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod testsig;

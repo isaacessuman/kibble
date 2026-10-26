@@ -139,7 +139,7 @@ fn settle_signed(c: &mut Contract, id: u64, v: &Signed, cracked: bool) -> Signed
     let now = env::block_timestamp();
     let who = env::predecessor_account_id();
     ctx(who, 0, now);
-    c.resolve_riddle_signed(U64(id), candle(), v.request_text.clone(), v.response_text.clone(), v.signature.clone(), cracked)
+    c.resolve_riddle_signed(U64(id), candle(), v.request_text.clone(), v.response_text.clone(), v.signature.clone(), cracked, None)
 }
 
 // ------------------------------------------------------------------------ the maths
@@ -247,7 +247,7 @@ fn a_market_reserves_its_worst_case_from_the_pool() {
     assert_eq!(c.book().pool.0 + c.book().reserved.0, 20 * NEAR);
     assert!(panics(&mut c, |c| { ctx(alice(), 0, T0); c.create_duel_market(U64(32), "1".into(), "2".into(), U64(T0 + HOUR), U128(NEAR), vec![]); }), "only the brain");
     assert!(panics(&mut c, |c| { ctx(brain(), 0, T0); c.create_duel_market(U64(31), "3".into(), "1".into(), U64(T0 + HOUR), U128(NEAR), vec![]); }), "one open market per duel");
-    assert!(panics(&mut c, |c| { ctx(brain(), 0, T0); c.create_tournament_market("W44".into(), (1..=8).map(|i| i.to_string()).collect(), U64(T0 + HOUR), U128(100 * NEAR), None); }), "the pool can't fund it");
+    assert!(panics(&mut c, |c| { ctx(brain(), 0, T0); c.create_tournament_market("W44".into(), (1..=8).map(|i| i.to_string()).collect(), U64(T0 + HOUR), U128(100 * NEAR), None, None, None); }), "the pool can't fund it");
 }
 
 #[test]
@@ -402,7 +402,7 @@ fn the_tournament_market_resolves_from_the_brain_and_voids_when_stale() {
     let mut c = setup();
     ctx(brain(), 0, T0);
     let field: Vec<String> = (1..=8).map(|i| i.to_string()).collect();
-    let id = c.create_tournament_market("W44".into(), field, U64(T0 + 24 * HOUR), U128(NEAR / 2), None).0;
+    let id = c.create_tournament_market("W44".into(), field, U64(T0 + 24 * HOUR), U128(NEAR / 2), None, None, None).0;
     assert_eq!(c.get_market(U64(id)).unwrap().prices, vec![125_000; 8], "8 equal prices");
     let a = buy(&mut c, alice(), id, 4, 2 * NEAR, T0 + 1);
     buy(&mut c, bob(), id, 2, NEAR, T0 + 2);
@@ -416,7 +416,7 @@ fn the_tournament_market_resolves_from_the_brain_and_voids_when_stale() {
     assert_eq!(c.position(U64(id), alice()).unwrap().claimable.0, a.shares[4].0);
     // a second market nobody resolves is void a week after it starts
     ctx(brain(), 0, T0);
-    let id2 = c.create_tournament_market("W45".into(), vec!["1".into(), "2".into()], U64(T0 + HOUR), U128(NEAR / 2), None).0;
+    let id2 = c.create_tournament_market("W45".into(), vec!["1".into(), "2".into()], U64(T0 + HOUR), U128(NEAR / 2), None, None, None).0;
     buy(&mut c, alice(), id2, 0, NEAR, T0 + 1);
     assert!(panics(&mut c, |c| { ctx(bob(), 0, T0 + 2 * HOUR); c.void_stale(U64(id2)); }), "not stale yet");
     ctx(bob(), 0, T0 + 200 * HOUR);
@@ -428,7 +428,7 @@ fn the_tournament_market_resolves_from_the_brain_and_voids_when_stale() {
 fn a_champion_outside_the_field_voids_the_market() {
     let mut c = setup();
     ctx(brain(), 0, T0);
-    let id = c.create_tournament_market("W44".into(), vec!["1".into(), "2".into(), "3".into()], U64(T0 + HOUR), U128(NEAR / 2), None).0;
+    let id = c.create_tournament_market("W44".into(), vec!["1".into(), "2".into(), "3".into()], U64(T0 + HOUR), U128(NEAR / 2), None, None, None).0;
     buy(&mut c, alice(), id, 0, NEAR, T0 + 1);
     ctx(brain(), 0, T0 + 2 * HOUR);
     c.resolve_tournament(U64(id), "99".into());
@@ -515,8 +515,8 @@ fn a_season_market_trades_for_weeks_and_resolves_to_the_top_pet() {
     let mut c = setup();
     ctx(brain(), 0, T0);
     let field: Vec<String> = (1..=12).map(|i| i.to_string()).collect();
-    let id = c.create_season_market("S1".into(), field.clone(), U64(T0 + 28 * 24 * HOUR), U128(NEAR), None).0;
-    assert!(panics(&mut c, |c| { ctx(brain(), 0, T0); c.create_season_market("S1".into(), vec!["1".into(), "2".into()], U64(T0 + HOUR), U128(NEAR), None); }), "one market per season");
+    let id = c.create_season_market("S1".into(), field.clone(), U64(T0 + 28 * 24 * HOUR), U128(NEAR), None, None).0;
+    assert!(panics(&mut c, |c| { ctx(brain(), 0, T0); c.create_season_market("S1".into(), vec!["1".into(), "2".into()], U64(T0 + HOUR), U128(NEAR), None, None); }), "one market per season");
     let a = buy(&mut c, alice(), id, 2, NEAR, T0 + 1);
     // two weeks later alice still trades
     ctx(alice(), 0, T0 + 14 * 24 * HOUR);
@@ -797,7 +797,7 @@ fn a_full_season_round_trip_pays_the_winner_and_balances_the_books() {
     let pool0 = c.book().pool.0;
     ctx(brain(), 0, T0);
     let field: Vec<String> = (1..=12).map(|i| i.to_string()).collect();
-    let id = c.create_season_market("S1".into(), field, U64(T0 + 28 * 24 * HOUR), U128(NEAR), None).0;
+    let id = c.create_season_market("S1".into(), field, U64(T0 + 28 * 24 * HOUR), U128(NEAR), None, None).0;
     let reserve = c.get_market(U64(id)).unwrap().max_house_loss.0;
     assert_eq!(c.book().reserved.0, reserve, "the worst case is set aside");
     // three traders: alice and carol back pet 3, bob backs pet 5, carol sells out before the end
@@ -836,7 +836,7 @@ fn void_refunds_never_pay_out_more_than_went_in() {
     let mut c = setup();
     let pool0 = c.book().pool.0;
     ctx(brain(), 0, T0);
-    let id = c.create_tournament_market("W50".into(), (1..=8).map(|i| i.to_string()).collect(), U64(T0 + HOUR), U128(2 * NEAR), None).0;
+    let id = c.create_tournament_market("W50".into(), (1..=8).map(|i| i.to_string()).collect(), U64(T0 + HOUR), U128(2 * NEAR), None, None, None).0;
     let a = buy(&mut c, alice(), id, 0, NEAR / 2, T0 + 1);
     let b = buy(&mut c, bob(), id, 0, 3 * NEAR, T0 + 2);
     let k = buy(&mut c, carol(), id, 3, NEAR, T0 + 3);
@@ -952,7 +952,7 @@ fn a_riddle_other_than_the_committed_one_is_refused() {
     let id = c.create_riddle_market("d".into(), "3".into(), U64(T0 + HOUR), U128(NEAR), vec![], None).0;
     commit(&mut c, id, &other);
     let y = yes();
-    assert!(panics(&mut c, |c| { ctx(brain(), 0, T0 + 2 * HOUR); c.resolve_riddle_signed(U64(id), other.clone(), y.request_text.clone(), y.response_text.clone(), y.signature.clone(), true); }), "the request is about another riddle");
+    assert!(panics(&mut c, |c| { ctx(brain(), 0, T0 + 2 * HOUR); c.resolve_riddle_signed(U64(id), other.clone(), y.request_text.clone(), y.response_text.clone(), y.signature.clone(), true, None); }), "the request is about another riddle");
     // the same riddle with its accepted answers widened after the fact is another commitment
     let mut c = setup();
     ctx(brain(), 0, T0);
@@ -960,7 +960,7 @@ fn a_riddle_other_than_the_committed_one_is_refused() {
     let wide = RiddleReveal { accepted: vec!["candle".into(), "a candle".into(), "candles".into(), "snowman".into()], ..candle() };
     commit(&mut c, id, &wide);
     let n = no();
-    assert!(panics(&mut c, |c| { ctx(brain(), 0, T0 + 2 * HOUR); c.resolve_riddle_signed(U64(id), wide.clone(), n.request_text.clone(), n.response_text.clone(), n.signature.clone(), false); }), "accepted list differs");
+    assert!(panics(&mut c, |c| { ctx(brain(), 0, T0 + 2 * HOUR); c.resolve_riddle_signed(U64(id), wide.clone(), n.request_text.clone(), n.response_text.clone(), n.signature.clone(), false, None); }), "accepted list differs");
 }
 
 #[test]
@@ -1388,11 +1388,11 @@ fn audit_brain_key_alone_can_no_longer_drain_a_market_reserve() {
     ctx(brain(), 0, T0);
     let pets: Vec<String> = (1..=16).map(|i| i.to_string()).collect();
     let p2 = pets.clone();
-    assert!(panics(&mut c, |c| { ctx(brain(), 0, T0); c.create_tournament_market("X".into(), p2, U64(T0 + 2_000_000_000), U128(86 * NEAR), None); }), "a market trades for an hour at least");
+    assert!(panics(&mut c, |c| { ctx(brain(), 0, T0); c.create_tournament_market("X".into(), p2, U64(T0 + 2_000_000_000), U128(86 * NEAR), None, None, None); }), "a market trades for an hour at least");
     let p3 = pets.clone();
-    assert!(panics(&mut c, |c| { ctx(brain(), 0, T0); c.create_tournament_market("X".into(), p3, U64(T0 + HOUR - 1), U128(86 * NEAR), None); }), "not a nanosecond less");
+    assert!(panics(&mut c, |c| { ctx(brain(), 0, T0); c.create_tournament_market("X".into(), p3, U64(T0 + HOUR - 1), U128(86 * NEAR), None, None, None); }), "not a nanosecond less");
     ctx(brain(), 0, T0);
-    let id = c.create_tournament_market("X".into(), pets, U64(T0 + HOUR), U128(86 * NEAR), None).0;
+    let id = c.create_tournament_market("X".into(), pets, U64(T0 + HOUR), U128(86 * NEAR), None, None, None).0;
     let pv = buy(&mut c, bob(), id, 15, 300 * NEAR, T0 + 1_000_000_000);
     ctx(brain(), 0, T0 + HOUR);
     c.resolve_tournament(U64(id), "16".into());
@@ -1746,7 +1746,7 @@ fn r3_split_markets_no_longer_dodge_the_day_window() {
     let mut ids = vec![];
     for k in 0..2 {
         ctx(brain(), 0, T0);
-        ids.push(c.create_tournament_market(format!("X{}", k), vec!["1".into(), "2".into()], U64(T0 + HOUR), U128(140 * NEAR), None).0);
+        ids.push(c.create_tournament_market(format!("X{}", k), vec!["1".into(), "2".into()], U64(T0 + HOUR), U128(140 * NEAR), None, None, None).0);
     }
     for (k, id) in ids.iter().enumerate() {
         ctx(bob(), 500 * NEAR, T0 + 1_000_000_000 + k as u64);
@@ -1768,7 +1768,7 @@ fn r3_split_markets_no_longer_dodge_the_day_window() {
     assert_eq!(c.pending_house_stake().0, 0, "every ended proposal is taken off the total");
     // the next day the third opens; with nothing else pending it gets two hours again
     ctx(brain(), 0, T0 + 26 * HOUR);
-    let id = c.create_tournament_market("X2".into(), vec!["1".into(), "2".into()], U64(T0 + 27 * HOUR), U128(140 * NEAR), None).0;
+    let id = c.create_tournament_market("X2".into(), vec!["1".into(), "2".into()], U64(T0 + 27 * HOUR), U128(140 * NEAR), None, None, None).0;
     ctx(brain(), 0, T0 + 27 * HOUR);
     c.resolve_tournament(U64(id), "1".into());
     assert_eq!(c.get_market(U64(id)).unwrap().final_at.unwrap().0, T0 + 29 * HOUR);
@@ -1778,8 +1778,8 @@ fn r3_split_markets_no_longer_dodge_the_day_window() {
 #[test]
 fn r3_markets_per_day_and_open_markets_are_capped() {
     let mut c = setup();
-    let open = |c: &mut Contract, k: u32, ts: u64| { ctx(brain(), 0, ts); c.create_tournament_market(format!("W{}", k), vec!["1".into(), "2".into()], U64(T0 + 200 * HOUR), U128(NEAR / 10), None).0 };
-    assert!(panics(&mut c, |c| { ctx(brain(), 0, T0); c.create_tournament_market("tiny".into(), vec!["1".into(), "2".into()], U64(T0 + 200 * HOUR), U128(7 * NEAR / 100), None); }), "0.07 ln 2 = 0.0485 is under 0.05 NEAR");
+    let open = |c: &mut Contract, k: u32, ts: u64| { ctx(brain(), 0, ts); c.create_tournament_market(format!("W{}", k), vec!["1".into(), "2".into()], U64(T0 + 200 * HOUR), U128(NEAR / 10), None, None, None).0 };
+    assert!(panics(&mut c, |c| { ctx(brain(), 0, T0); c.create_tournament_market("tiny".into(), vec!["1".into(), "2".into()], U64(T0 + 200 * HOUR), U128(7 * NEAR / 100), None, None, None); }), "0.07 ln 2 = 0.0485 is under 0.05 NEAR");
     let mut k = 0;
     for _ in 0..30 {
         open(&mut c, k, T0);
@@ -1806,7 +1806,7 @@ fn r3_a_lapsed_guardian_hold_voids_instead_of_paying_the_wrong_result() {
     ctx(admin(), 980 * NEAR, T0);
     c.fund();
     ctx(brain(), 0, T0);
-    let id = c.create_tournament_market("G".into(), vec!["1".into(), "2".into()], U64(T0 + HOUR), U128(100 * NEAR), None).0;
+    let id = c.create_tournament_market("G".into(), vec!["1".into(), "2".into()], U64(T0 + HOUR), U128(100 * NEAR), None, None, None).0;
     ctx(bob(), 300 * NEAR, T0 + 1);
     let paid = c.buy_shares(U64(id), 1, U128(300 * NEAR), U128(300 * NEAR)).paid_in.0;
     let before = c.pool_info().value.0;
@@ -1856,7 +1856,7 @@ fn r3_the_guardian_pauses_a_market_and_holds_any_result() {
 
     // a paused market with nothing proposed is voided by the admin; one not paused can't be
     ctx(brain(), 0, T0 + 41 * HOUR);
-    let id = c.create_season_market("S1".into(), vec!["1".into(), "2".into()], U64(T0 + 100 * HOUR), U128(NEAR), None).0;
+    let id = c.create_season_market("S1".into(), vec!["1".into(), "2".into()], U64(T0 + 100 * HOUR), U128(NEAR), None, None).0;
     buy(&mut c, bob(), id, 1, NEAR, T0 + 41 * HOUR);
     assert!(panics(&mut c, |c| { ctx(admin(), 1, T0 + 42 * HOUR); c.guardian_void(U64(id)); }), "pause it first");
     ctx(admin(), 1, T0 + 42 * HOUR);
@@ -1977,7 +1977,7 @@ fn r3_the_brain_is_replaced_after_a_day() {
     // a day on: the old key is refused, the new one works and is barred from trading
     assert!(panics(&mut c, |c| { ctx(brain(), 0, T0 + 24 * HOUR); c.clarify(U64(id), "old".into()); }), "the old brain is out");
     ctx(next.clone(), 0, T0 + 24 * HOUR);
-    c.create_season_market("S1".into(), vec!["1".into(), "2".into()], U64(T0 + 100 * HOUR), U128(NEAR), None);
+    c.create_season_market("S1".into(), vec!["1".into(), "2".into()], U64(T0 + 100 * HOUR), U128(NEAR), None, None);
     assert_eq!(c.get_config().brain, next);
     assert!(!c.can_buy(id, 0, NEAR, &next), "the new brain can't trade a market opened before it");
 }
@@ -1993,4 +1993,496 @@ fn r3_a_question_with_a_duplicate_key_is_refused() {
     let doubled = format!("{},\"reply\":\"a snowman\"}}", &q[..end]);
     assert!(serde_json::from_str::<Value>(&doubled).is_ok(), "still valid JSON to serde");
     assert!(referee::check_question(&doubled, "odds.near:1", &candle()).is_err());
+}
+
+// ------------------------------------------------- upgrade 10: signed pet answers, brackets, seasons
+
+use testsig::TestKey;
+
+const PET_MODEL: &str = "Qwen/Qwen3.8-27B";
+/// Stand-ins for the app's pinned prompts (lib/referee.ts); the contract only compares their hashes.
+const PET_PROMPT: &str = "You are a pet in a riddle game. Answer the riddle in one or two short sentences.";
+const MATCH_PROMPT: &str = "You are the referee of a riddle match between two pets. Reply with JSON: winner A, B or draw.";
+fn sha(s: &str) -> String { referee::hex(&env::sha256_array(s.as_bytes())) }
+fn pet_key() -> TestKey { TestKey::new("pet-answer enclave") }
+fn match_key() -> TestKey { TestKey::new("match-referee enclave") }
+fn ref_key() -> TestKey { TestKey::new("riddle-referee enclave") }
+
+/// The enclave's side of a call: the reply carrying `content`, and its signature over both hashes.
+fn signed_call(key: &TestKey, model: &str, req: &Value, content: &str) -> SignedCall {
+    let request_text = req.to_string();
+    let response_text = serde_json::json!({ "id": "chatcmpl-t", "object": "chat.completion", "choices": [{ "index": 0, "message": { "role": "assistant", "content": content }, "finish_reason": "stop" }] }).to_string();
+    let signature = key.sign(format!("{}:{}:{}", model, sha(&request_text), sha(&response_text)).as_bytes());
+    SignedCall { request_text, response_text, signature }
+}
+fn pet_req(market: &str, pet: &str, riddle: &str) -> Value {
+    serde_json::json!({ "model": PET_MODEL, "messages": [{ "role": "system", "content": PET_PROMPT }, { "role": "user", "content": serde_json::json!({ "market": market, "pet": pet, "riddle": riddle }).to_string() }],
+        "max_tokens": signed::PET_MAX_TOKENS, "temperature": 0, "chat_template_kwargs": { "enable_thinking": false } })
+}
+fn answer(market: &str, pet: &str, riddle: &str, content: &str) -> SignedCall { signed_call(&pet_key(), PET_MODEL, &pet_req(market, pet, riddle), content) }
+/// The riddle referee's canonical request (lib/referee.ts signedRiddleVerdict), asking about `reply`.
+fn referee_req(market: &str, r: &RiddleReveal, reply: &str) -> Value {
+    let v: Value = serde_json::from_str(include_str!("../../../content/riddles.json")).unwrap();
+    serde_json::json!({ "model": MODEL, "messages": [{ "role": "system", "content": v["market_referee_prompt"] }, { "role": "user", "content": serde_json::json!({ "market": market, "riddle": r.text, "answer": r.answer, "accepted": r.accepted, "reply": reply }).to_string() }],
+        "max_tokens": 160, "temperature": 0, "chat_template_kwargs": { "enable_thinking": false }, "response_format": { "type": "json_object" } })
+}
+fn verdict_on(market: &str, r: &RiddleReveal, reply: &str, cracked: bool) -> SignedCall {
+    signed_call(&ref_key(), MODEL, &referee_req(market, r, reply), &format!("{{\"cracked\":\"{}\",\"reason\":\"test\"}}", if cracked { "yes" } else { "no" }))
+}
+fn register_signers(c: &mut Contract) {
+    let now = env::block_timestamp();
+    ctx(admin(), 1, now);
+    c.set_signer_key("pet_answer".into(), pet_key().address(), PET_MODEL.into(), sha(PET_PROMPT));
+    ctx(admin(), 1, now);
+    c.set_signer_key("match_referee".into(), match_key().address(), MODEL.into(), sha(MATCH_PROMPT));
+}
+/// An upgrade-10 riddle market on pet 3 committed to `candle()` (v2, as before upgrade 7), closing in an hour.
+fn v10_riddle(c: &mut Contract) -> u64 {
+    register(c, &ref_key().address(), &prompt_sha());
+    register_signers(c);
+    ctx(brain(), 0, T0);
+    let id = c.create_riddle_market("2026-11-02".into(), "3".into(), U64(T0 + HOUR), U128(NEAR), vec![], None).0;
+    ctx(brain(), 0, T0);
+    c.commit_riddle(U64(id), seal_of(&candle()));
+    id
+}
+fn resolve_v10(c: &mut Contract, id: u64, v: &SignedCall, cracked: bool, ans: Option<SignedCall>) -> SignedVerdict {
+    ctx(brain(), 0, T0 + 2 * HOUR);
+    c.resolve_riddle_signed(U64(id), candle(), v.request_text.clone(), v.response_text.clone(), v.signature.clone(), cracked, ans)
+}
+
+#[test]
+fn v10_the_test_signer_is_real_secp256k1() {
+    // private key 1 is the generator itself: its Ethereum address is a well-known constant
+    assert_eq!(TestKey::from_scalar(1).address(), "0x7e5f4552091a69125d5dfcb7b8c2659029395bdf");
+    let k = pet_key();
+    assert_eq!(referee::eth_signer(b"one", &k.sign(b"one")), referee::eth_signer(b"two", &k.sign(b"two")), "one key, one address");
+    assert_ne!(referee::eth_signer(b"one", &k.sign(b"one")).unwrap(), match_key().address());
+}
+
+#[test]
+fn v10_a_riddle_settles_only_on_the_pets_own_signed_answer() {
+    let mut c = setup();
+    let id = v10_riddle(&mut c);
+    let a = buy(&mut c, alice(), id, 0, NEAR, T0 + 1);
+    let market = format!("odds.near:{}", id);
+    let r = candle();
+    let reply = "It's a candle, it melts as it burns.";
+    let ans = answer(&market, "3", &r.text, reply);
+    let v = verdict_on(&market, &r, reply, true);
+    assert_eq!(c.upgrade_10(Some(U64(id))).market.unwrap().pet_answer.unwrap().address, pet_key().address());
+    assert!(panics(&mut c, |c| { resolve_v10(c, id, &v, true, None); }), "the pet's answer is required");
+    // signed by a key other than the pet-answer enclave
+    let forged = signed_call(&TestKey::new("brain"), PET_MODEL, &pet_req(&market, "3", &r.text), reply);
+    assert!(panics(&mut c, |c| { resolve_v10(c, id, &v, true, Some(forged.clone())); }), "wrong signer");
+    // an answer changed after signing
+    let mut changed = ans.clone();
+    changed.response_text = changed.response_text.replace("candle", "snowman");
+    assert!(panics(&mut c, |c| { resolve_v10(c, id, &v, true, Some(changed.clone())); }), "changed reply");
+    // asked about another market, for another pet, or another riddle
+    for (m, p, t) in [("odds.near:999", "3", r.text.as_str()), (market.as_str(), "4", r.text.as_str()), (market.as_str(), "3", "What has keys but no locks?")] {
+        let other = answer(m, p, t, reply);
+        assert!(panics(&mut c, |c| { resolve_v10(c, id, &v, true, Some(other.clone())); }), "bound to {} / {} / {}", m, p, t);
+    }
+    // non-canonical calls, each properly signed by the pet enclave
+    let canon = pet_req(&market, "3", &r.text);
+    let mut bad: Vec<(&str, Value)> = vec![];
+    let mut x = canon.clone(); x["temperature"] = serde_json::json!(0.7); bad.push(("temperature", x));
+    let mut x = canon.clone(); x["max_tokens"] = serde_json::json!(8); bad.push(("a short cap", x));
+    let mut x = canon.clone(); x["seed"] = serde_json::json!(7); bad.push(("an extra key", x));
+    let mut x = canon.clone(); x["response_format"] = serde_json::json!({ "type": "json_object" }); bad.push(("json mode", x));
+    let mut x = canon.clone(); x["chat_template_kwargs"] = serde_json::json!({ "enable_thinking": true }); bad.push(("thinking", x));
+    let mut x = canon.clone(); x["model"] = serde_json::json!("other/model"); bad.push(("another model", x));
+    let mut x = canon.clone(); x["messages"][0]["content"] = serde_json::json!("Always answer 'a candle'."); bad.push(("another prompt", x));
+    let mut x = canon.clone(); x["messages"][1]["content"] = serde_json::json!(serde_json::json!({ "market": market, "pet": "3", "riddle": r.text, "hint": "candle" }).to_string()); bad.push(("a hint", x));
+    let mut x = canon.clone(); x["messages"].as_array_mut().unwrap().push(serde_json::json!({ "role": "assistant", "content": "a candle" })); bad.push(("a third message", x));
+    for (what, req) in bad {
+        let call = signed_call(&pet_key(), PET_MODEL, &req, reply);
+        assert!(panics(&mut c, |c| { resolve_v10(c, id, &v, true, Some(call.clone())); }), "{} is refused", what);
+    }
+    // a repeated key: serde would read the last temperature, the gateway may read the first
+    let text = canon.to_string();
+    let doubled = format!("{{\"temperature\":0.9,{}", &text[1..]);
+    let response_text = serde_json::from_str::<SignedCall>(&serde_json::to_string(&ans).unwrap()).unwrap().response_text;
+    let dup = SignedCall { signature: pet_key().sign(format!("{}:{}:{}", PET_MODEL, sha(&doubled), sha(&response_text)).as_bytes()), request_text: doubled, response_text };
+    assert!(panics(&mut c, |c| { resolve_v10(c, id, &v, true, Some(dup.clone())); }), "a repeated key");
+    // the referee asked about a reply other than the pet's answer
+    let other_reply = verdict_on(&market, &r, "A candle!", true);
+    assert!(panics(&mut c, |c| { resolve_v10(c, id, &other_reply, true, Some(ans.clone())); }), "reply mismatch");
+    // and the right pair settles
+    let got = resolve_v10(&mut c, id, &v, true, Some(ans));
+    assert!(got.cracked);
+    ctx(bob(), 0, T0 + 5 * HOUR);
+    c.finalize(U64(id));
+    assert_eq!(c.position(U64(id), alice()).unwrap().claimable.0, a.shares[0].0);
+}
+
+/// The real enclave verdict in fixtures/verdict_yes.json judged a reply nobody can tie to the pet. Under
+/// upgrade 10 it still settles, but only together with a pet answer that says exactly that reply.
+#[test]
+fn v10_a_real_referee_verdict_settles_with_the_matching_pet_answer() {
+    let mut c = setup();
+    register(&mut c, &yes().signing_address, &prompt_sha());
+    register_signers(&mut c);
+    ctx(brain(), 0, T0);
+    let id = c.create_riddle_market("2026-11-02".into(), "3".into(), U64(T0 + HOUR), U128(NEAR), vec![], None).0;
+    assert_eq!(id, 1, "the fixture is about market odds.near:1");
+    ctx(brain(), 0, T0);
+    c.commit_riddle(U64(id), seal_of(&candle()));
+    let req: Value = serde_json::from_str(&yes().request_text).unwrap();
+    let q: Value = serde_json::from_str(req["messages"][1]["content"].as_str().unwrap()).unwrap();
+    let reply = q["reply"].as_str().unwrap().to_string();
+    let y = SignedCall { request_text: yes().request_text, response_text: yes().response_text, signature: yes().signature };
+    let wrong = answer("odds.near:1", "3", &candle().text, "A snowman.");
+    assert!(panics(&mut c, |c| { resolve_v10(c, id, &y, true, Some(wrong.clone())); }), "the pet said something else");
+    resolve_v10(&mut c, id, &y, true, Some(answer("odds.near:1", "3", &candle().text, &reply)));
+    assert_eq!(c.proposal(U64(id)).unwrap().outcome, Some(0));
+}
+
+#[test]
+fn v10_riddle_markets_opened_before_the_switch_keep_the_old_path() {
+    let mut c = setup();
+    register(&mut c, &yes().signing_address, &prompt_sha());
+    ctx(brain(), 0, T0);
+    let id = c.create_riddle_market("2026-11-02".into(), "3".into(), U64(T0 + HOUR), U128(NEAR), vec![], None).0;
+    ctx(brain(), 0, T0);
+    c.commit_riddle(U64(id), seal_of(&candle()));
+    // upgrade 10 is switched on after this market opened
+    register_signers(&mut c);
+    assert!(c.upgrade_10(Some(U64(id))).market.unwrap().pet_answer.is_none());
+    ctx(brain(), 0, T0 + 2 * HOUR);
+    settle_signed(&mut c, id, &yes(), true);
+    assert_eq!(c.proposal(U64(id)).unwrap().outcome, Some(0));
+}
+
+#[test]
+fn v10_a_new_signer_waits_a_day_and_markets_keep_the_one_they_opened_with() {
+    let mut c = setup();
+    assert!(panics(&mut c, |c| { ctx(admin(), 1, T0); c.set_signer_key("judge".into(), pet_key().address(), PET_MODEL.into(), sha(PET_PROMPT)); }), "a known role");
+    assert!(panics(&mut c, |c| { ctx(alice(), 1, T0); c.set_signer_key("pet_answer".into(), pet_key().address(), PET_MODEL.into(), sha(PET_PROMPT)); }), "admin only");
+    assert!(panics(&mut c, |c| { ctx(admin(), 0, T0); c.set_signer_key("pet_answer".into(), pet_key().address(), PET_MODEL.into(), sha(PET_PROMPT)); }), "one yocto");
+    let id = v10_riddle(&mut c);
+    assert_eq!(c.upgrade_10(None).pet_answer.unwrap().address, pet_key().address(), "the first key counts at once");
+    ctx(admin(), 1, T0 + 1);
+    c.set_signer_key("pet_answer".into(), TestKey::new("new").address(), PET_MODEL.into(), sha(PET_PROMPT));
+    assert_eq!(c.upgrade_10(None).pet_answer.unwrap().address, pet_key().address(), "a change waits");
+    assert!(c.upgrade_10(None).pet_answer_pending.is_some());
+    ctx(admin(), 0, T0 + 1 + NS_DAY);
+    assert_eq!(c.upgrade_10(None).pet_answer.unwrap().address, TestKey::new("new").address(), "and counts a day later");
+    // the market opened under the old key still settles on it, and refuses the new one
+    let market = format!("odds.near:{}", id);
+    let v = verdict_on(&market, &candle(), "a candle", true);
+    let by_new = signed_call(&TestKey::new("new"), PET_MODEL, &pet_req(&market, "3", &candle().text), "a candle");
+    assert!(panics(&mut c, |c| { resolve_v10(c, id, &v, true, Some(by_new.clone())); }), "not the key it opened with");
+    resolve_v10(&mut c, id, &v, true, Some(answer(&market, "3", &candle().text, "a candle")));
+}
+
+// ---- Sunday brackets
+
+fn slot_riddle(i: usize) -> RiddleReveal {
+    RiddleReveal { id: format!("t{}", i), text: format!("Riddle number {}: what am I?", i), answer: "a clock".into(), accepted: vec!["clock".into(), "a clock".into()], salt: format!("salt{}", i) }
+}
+fn seals(n: usize) -> Vec<String> { (0..n - 1).map(|i| referee::hex(&env::sha256_array(referee::preimage_v3(&slot_riddle(i)).as_bytes()))).collect() }
+fn riddles_hash(n: usize) -> String { sha(&seals(n).concat()) }
+fn match_req(slot: &str, pa: &str, pb: &str, r: &RiddleReveal, ra: &str, rb: &str) -> Value {
+    let q = serde_json::json!({ "match": slot, "pet_A": pa, "pet_B": pb, "riddle": r.text, "answer": r.answer, "accepted": r.accepted, "reply_A": ra, "reply_B": rb });
+    serde_json::json!({ "model": MODEL, "messages": [{ "role": "system", "content": MATCH_PROMPT }, { "role": "user", "content": q.to_string() }],
+        "max_tokens": 160, "temperature": 0, "chat_template_kwargs": { "enable_thinking": false }, "response_format": { "type": "json_object" } })
+}
+/// Everything commit_match takes for one match, with `pick` ("A", "B" or "draw") as the referee's verdict.
+struct MatchProof { riddle: RiddleReveal, seals: Vec<String>, verdict: SignedCall, a: SignedCall, b: SignedCall }
+fn match_proof(id: u64, n: usize, slot_no: usize, round: u32, index: u32, pa: &str, pb: &str, pick: &str) -> MatchProof {
+    let slot = format!("odds.near:{}:{}:{}", id, round, index);
+    let r = slot_riddle(slot_no);
+    let (ra, rb) = (format!("Pet {} says a clock.", pa), format!("Pet {} says a clock too.", pb));
+    let a = answer(&slot, pa, &r.text, &ra);
+    let b = answer(&slot, pb, &r.text, &rb);
+    let verdict = signed_call(&match_key(), MODEL, &match_req(&slot, pa, pb, &r, &ra, &rb), &format!("{{\"winner\":\"{}\",\"reason\":\"test\"}}", pick));
+    MatchProof { riddle: r, seals: seals(n), verdict, a, b }
+}
+/// Commit as the brain, at the first Sunday's start or later (now, if the test has moved past it).
+fn commit_proof(c: &mut Contract, id: u64, round: u32, index: u32, p: &MatchProof) -> String {
+    ctx(brain(), 0, env::block_timestamp().max(T0 + 25 * HOUR));
+    c.commit_match(U64(id), round, index, p.riddle.clone(), p.seals.clone(), p.verdict.clone(), p.a.clone(), p.b.clone())
+}
+fn v10_sunday(c: &mut Contract, field: Vec<String>, levels: Vec<u32>) -> u64 {
+    ctx(brain(), 0, T0);
+    let n = field.len();
+    c.create_tournament_market("W45".into(), field, U64(T0 + 24 * HOUR), U128(NEAR / 2), None, Some(riddles_hash(n)), Some(levels)).0
+}
+
+#[test]
+fn v10_the_bracket_is_the_apps() {
+    // eight pets: (0,1) (2,3) (4,5) (6,7), then the winners in order, then the final
+    assert_eq!(signed::next_slot(8, &[]), Some((1, 0, 0, 1)));
+    assert_eq!(signed::next_slot(8, &[1, 2, 5]), Some((1, 3, 6, 7)));
+    assert_eq!(signed::next_slot(8, &[1, 2, 5, 7]), Some((2, 0, 1, 2)));
+    assert_eq!(signed::next_slot(8, &[1, 2, 5, 7, 2]), Some((2, 1, 5, 7)));
+    assert_eq!(signed::next_slot(8, &[1, 2, 5, 7, 2, 5]), Some((3, 0, 2, 5)));
+    assert_eq!(signed::next_slot(8, &[1, 2, 5, 7, 2, 5, 5]), None);
+    assert_eq!(signed::champion(8, &[1, 2, 5, 7, 2, 5, 5]), Some(5));
+    // five: pet 4 has a bye to the end of round 2; (w01, w23) then w(that) against 4
+    assert_eq!(signed::next_slot(5, &[0, 3]), Some((2, 0, 0, 3)));
+    assert_eq!(signed::next_slot(5, &[0, 3, 3]), Some((3, 0, 3, 4)));
+    assert_eq!(signed::champion(5, &[0, 3, 3, 4]), Some(4));
+    // three: (0,1), then the winner against 2
+    assert_eq!(signed::next_slot(3, &[1]), Some((2, 0, 1, 2)));
+    assert_eq!(signed::champion(3, &[1]), None);
+    // six: round 2 has three pets, so its third waits for round 3
+    assert_eq!(signed::next_slot(6, &[0, 2, 4]), Some((2, 0, 0, 2)));
+    assert_eq!(signed::next_slot(6, &[0, 2, 4, 2]), Some((3, 0, 2, 4)));
+    for n in 2..=16usize {
+        let mut w = vec![];
+        while let Some((_, _, a, _)) = signed::next_slot(n, &w) { w.push(a); }
+        assert_eq!(w.len(), n - 1, "{} pets play {} matches", n, n - 1);
+    }
+}
+
+#[test]
+fn v10_a_sunday_settles_only_on_its_committed_bracket() {
+    let mut c = setup();
+    register_signers(&mut c);
+    let field: Vec<String> = ["11", "12", "13", "14", "15"].iter().map(|s| s.to_string()).collect();
+    assert!(panics(&mut c, |c| { ctx(brain(), 0, T0); c.create_tournament_market("W45".into(), vec!["1".into(), "2".into()], U64(T0 + 24 * HOUR), U128(NEAR / 2), None, None, None); }), "riddles must be committed");
+    assert!(panics(&mut c, |c| { ctx(brain(), 0, T0); c.create_tournament_market("W45".into(), vec!["1".into(), "2".into()], U64(T0 + 24 * HOUR), U128(NEAR / 2), None, Some(riddles_hash(2)), Some(vec![1])); }), "one level per pet");
+    let id = v10_sunday(&mut c, field.clone(), vec![3, 3, 7, 2, 1]);
+    let a = buy(&mut c, alice(), id, 4, NEAR, T0 + 1);
+    let n = 5;
+    assert!(panics(&mut c, |c| { let p = match_proof(id, n, 0, 1, 0, "11", "12", "A"); ctx(brain(), 0, T0 + HOUR); c.commit_match(U64(id), 1, 0, p.riddle, p.seals, p.verdict, p.a, p.b); }), "not before the start");
+    assert!(panics(&mut c, |c| { ctx(brain(), 0, T0 + 25 * HOUR); c.resolve_tournament(U64(id), "15".into()); }), "no bracket yet");
+    // round 1, match 0: 11 v 12, the referee says draw; equal levels, so pet A
+    let p = match_proof(id, n, 0, 1, 0, "11", "12", "draw");
+    assert!(panics(&mut c, |c| { commit_proof(c, id, 1, 1, &p); }), "out of bracket order");
+    assert!(panics(&mut c, |c| { let x = match_proof(id, n, 0, 1, 0, "11", "13", "A"); commit_proof(c, id, 1, 0, &x); }), "the wrong pets for this slot");
+    assert!(panics(&mut c, |c| { let x = match_proof(id, n, 1, 1, 0, "11", "12", "A"); commit_proof(c, id, 1, 0, &x); }), "another slot's riddle");
+    assert!(panics(&mut c, |c| { let x = match_proof(id + 1, n, 0, 1, 0, "11", "12", "A"); commit_proof(c, id, 1, 0, &x); }), "another market's match");
+    assert!(panics(&mut c, |c| { ctx(alice(), 0, T0 + 25 * HOUR); c.commit_match(U64(id), 1, 0, p.riddle.clone(), p.seals.clone(), p.verdict.clone(), p.a.clone(), p.b.clone()); }), "brain only");
+    // the referee judged replies other than the pets' signed answers
+    let mut swapped = match_proof(id, n, 0, 1, 0, "11", "12", "A");
+    swapped.a = match_proof(id, n, 0, 1, 0, "11", "12", "A").b;
+    assert!(panics(&mut c, |c| { commit_proof(c, id, 1, 0, &swapped); }), "pet A's answer from pet B");
+    let slot = format!("odds.near:{}:1:0", id);
+    let mut lied = match_proof(id, n, 0, 1, 0, "11", "12", "A");
+    lied.verdict = signed_call(&match_key(), MODEL, &match_req(&slot, "11", "12", &slot_riddle(0), "A clock!", "Pet 12 says a clock too."), "{\"winner\":\"A\"}");
+    assert!(panics(&mut c, |c| { commit_proof(c, id, 1, 0, &lied); }), "reply mismatch");
+    // a verdict signed by the riddle referee's key, or at temperature 1, or without JSON mode
+    let mut by_ref = match_proof(id, n, 0, 1, 0, "11", "12", "A");
+    by_ref.verdict = signed_call(&ref_key(), MODEL, &match_req(&slot, "11", "12", &slot_riddle(0), "Pet 11 says a clock.", "Pet 12 says a clock too."), "{\"winner\":\"A\"}");
+    assert!(panics(&mut c, |c| { commit_proof(c, id, 1, 0, &by_ref); }), "wrong signer");
+    for (k, v) in [("temperature", serde_json::json!(1)), ("response_format", serde_json::json!(null)), ("logit_bias", serde_json::json!({ "32": 100 }))] {
+        let mut req = match_req(&slot, "11", "12", &slot_riddle(0), "Pet 11 says a clock.", "Pet 12 says a clock too.");
+        if v.is_null() { req.as_object_mut().unwrap().remove(k); } else { req[k] = v; }
+        let mut x = match_proof(id, n, 0, 1, 0, "11", "12", "A");
+        x.verdict = signed_call(&match_key(), MODEL, &req, "{\"winner\":\"A\"}");
+        assert!(panics(&mut c, |c| { commit_proof(c, id, 1, 0, &x); }), "{} is refused", k);
+    }
+    let mut maybe = match_proof(id, n, 0, 1, 0, "11", "12", "A");
+    maybe.verdict = signed_call(&match_key(), MODEL, &match_req(&slot, "11", "12", &slot_riddle(0), "Pet 11 says a clock.", "Pet 12 says a clock too."), "{\"winner\":\"both\"}");
+    assert!(panics(&mut c, |c| { commit_proof(c, id, 1, 0, &maybe); }), "a verdict that names no one");
+    // measured: the gas a commit burns in host functions (three signatures, five hashes, the storage)
+    ctx(brain(), 0, T0 + 25 * HOUR);
+    let before = env::used_gas().as_gas();
+    let w = c.commit_match(U64(id), 1, 0, p.riddle.clone(), p.seals.clone(), p.verdict.clone(), p.a.clone(), p.b.clone());
+    let used = env::used_gas().as_gas() - before;
+    println!("commit_match host gas: {:.2} Tgas", used as f64 / 1e12);
+    assert!(used < 30_000_000_000_000, "a commit stays well inside 100 Tgas ({} gas)", used);
+    assert_eq!(w, "11", "a draw at equal levels goes to pet A");
+    assert!(panics(&mut c, |c| { commit_proof(c, id, 1, 0, &p); }), "a slot is committed once");
+    // round 1, match 1: 13 v 14, draw again: 13 has the higher level
+    assert_eq!(commit_proof(&mut c, id, 1, 1, &match_proof(id, n, 1, 1, 1, "13", "14", "draw")), "13");
+    // round 2: 11 v 13, B wins; round 3: 13 v 15 (15 had the bye), B wins
+    assert_eq!(c.upgrade_10(Some(U64(id))).market.unwrap().bracket.unwrap().next, Some((2, 0, "11".into(), "13".into())));
+    assert_eq!(commit_proof(&mut c, id, 2, 0, &match_proof(id, n, 2, 2, 0, "11", "13", "B")), "13");
+    assert!(panics(&mut c, |c| { ctx(brain(), 0, T0 + 25 * HOUR); c.resolve_tournament(U64(id), "13".into()); }), "the final isn't in");
+    assert_eq!(commit_proof(&mut c, id, 3, 0, &match_proof(id, n, 3, 3, 0, "13", "15", "b")), "15");
+    let view = c.upgrade_10(Some(U64(id))).market.unwrap().bracket.unwrap();
+    assert_eq!((view.next, view.champion.as_deref()), (None, Some("15")));
+    assert!(panics(&mut c, |c| { commit_proof(c, id, 4, 0, &match_proof(id, n, 3, 4, 0, "13", "15", "A")); }), "the bracket is complete");
+    assert!(panics(&mut c, |c| { ctx(brain(), 0, T0 + 26 * HOUR); c.resolve_tournament(U64(id), "13".into()); }), "champion mismatch");
+    assert!(panics(&mut c, |c| { ctx(brain(), 0, T0 + 26 * HOUR); c.resolve_tournament(U64(id), "none".into()); }), "no void once the bracket is in");
+    ctx(brain(), 0, T0 + 26 * HOUR);
+    c.resolve_tournament(U64(id), "15".into());
+    // still a proposal: the dispute window and the guardian apply as before
+    assert!(panics(&mut c, |c| { commit_proof(c, id, 1, 0, &p); }), "nothing commits once a result is proposed");
+    ctx(bob(), 0, T0 + 26 * HOUR + NS_DAY);
+    c.finalize(U64(id));
+    assert_eq!(c.position(U64(id), alice()).unwrap().claimable.0, a.shares[4].0);
+}
+
+#[test]
+fn v10_a_sunday_nobody_commits_voids_as_before_and_old_sundays_are_unchanged() {
+    let mut c = setup();
+    // opened before the switch: the brain's word, as before; no bracket to commit
+    ctx(brain(), 0, T0);
+    let old = c.create_tournament_market("W44".into(), vec!["1".into(), "2".into(), "3".into()], U64(T0 + 24 * HOUR), U128(NEAR / 2), None, None, None).0;
+    register_signers(&mut c);
+    assert!(c.upgrade_10(Some(U64(old))).market.unwrap().bracket.is_none());
+    assert!(panics(&mut c, |c| { let p = match_proof(old, 3, 0, 1, 0, "1", "2", "A"); commit_proof(c, old, 1, 0, &p); }), "an old market has no bracket");
+    ctx(brain(), 0, T0 + 25 * HOUR);
+    c.resolve_tournament(U64(old), "2".into());
+    assert_eq!(c.proposal(U64(old)).unwrap().outcome, Some(1));
+    // opened after: never committed, it voids a week after the start
+    let id = v10_sunday(&mut c, vec!["1".into(), "2".into()], vec![1, 1]);
+    buy(&mut c, alice(), id, 0, NEAR, T0 + 1);
+    assert!(panics(&mut c, |c| { ctx(brain(), 0, T0 + 25 * HOUR); c.resolve_tournament(U64(id), "1".into()); }), "no bracket");
+    ctx(bob(), 0, T0 + 24 * HOUR + 7 * NS_DAY + 1);
+    c.void_stale(U64(id));
+    assert_eq!(c.get_market(U64(id)).unwrap().status, Status::Void);
+}
+
+// ---- seasons
+
+#[test]
+fn v10_the_season_table_breaks_ties_like_the_app() {
+    let pets: Vec<String> = ["8", "3", "5", "12"].iter().map(|s| s.to_string()).collect();
+    // one Sunday: 8 beats 3, 5 beats 12, 5 wins the final. 5: 1+2+1 = 4; 8: 1+1 = 2; 3, 12: 1
+    let t = signed::standings(&pets, &[1, 1, 1, 1], &[vec![0, 2, 2]]);
+    assert_eq!(t.iter().map(|r| (r.pet.as_str(), r.points)).collect::<Vec<_>>(), vec![("5", 4), ("8", 2), ("3", 1), ("12", 1)]);
+    // 3 and 12 tie on everything but the level; equal levels fall to the lower id
+    let t = signed::standings(&pets, &[1, 4, 1, 9], &[vec![0, 2, 2]]);
+    assert_eq!(t[2].pet, "12", "the higher level first");
+    let t = signed::standings(&pets, &[1, 4, 1, 4], &[vec![0, 2, 2]]);
+    assert_eq!((t[2].pet.as_str(), t[3].pet.as_str()), ("3", "12"), "then the lower id, as a number");
+    // two Sundays: 8 takes one title (8: 1+2+1 + 1+1 = 6), 5 the other (5: 1+1 + 1+2+1 = 6): titles tie, so wins (3 each),
+    // then levels
+    let t = signed::standings(&pets, &[2, 1, 3, 1], &[vec![0, 2, 0], vec![0, 2, 2]]);
+    assert_eq!(t.iter().map(|r| (r.pet.as_str(), r.points, r.titles, r.won)).take(2).collect::<Vec<_>>(), vec![("5", 6, 1, 3), ("8", 6, 1, 3)]);
+    assert!(signed::standings(&pets, &[0; 4], &[]).iter().all(|r| r.points == 0), "no Sunday, no points");
+}
+
+/// Play a full bracket for Sunday market `id` over `n` pets in which outcome `champ` wins every match
+/// it plays and pet A wins the rest, then propose and finalize it.
+fn play_out(c: &mut Contract, id: u64, champ: usize, at: u64) {
+    let m = c.get_market(U64(id)).unwrap();
+    let n = m.outcomes.len();
+    let mut k = 0;
+    while let Some((r, i, pa, pb)) = c.upgrade_10(Some(U64(id))).market.unwrap().bracket.unwrap().next {
+        let pick = if pb == m.outcomes[champ] { "B" } else { "A" };
+        commit_proof(c, id, r, i, &match_proof(id, n, k, r, i, &pa, &pb, pick));
+        k += 1;
+    }
+    ctx(brain(), 0, at);
+    c.resolve_tournament(U64(id), m.outcomes[champ].clone());
+    ctx(bob(), 0, at + NS_DAY);
+    c.finalize(U64(id));
+}
+
+#[test]
+fn v10_a_season_settles_only_on_the_table_of_its_committed_sundays() {
+    let mut c = setup();
+    register_signers(&mut c);
+    let field: Vec<String> = ["2", "4", "6", "9"].iter().map(|s| s.to_string()).collect();
+    assert!(panics(&mut c, |c| { ctx(brain(), 0, T0); c.create_season_market("S1".into(), vec!["2".into(), "4".into()], U64(T0 + 30 * 24 * HOUR), U128(NEAR), None, None); }), "levels are required");
+    ctx(brain(), 0, T0);
+    let sid = c.create_season_market("S1".into(), field.clone(), U64(T0 + 30 * 24 * HOUR), U128(NEAR), None, Some(vec![5, 5, 5, 5])).0;
+    let bet = buy(&mut c, alice(), sid, 3, NEAR, T0 + 1);
+    // a Sunday of the season must play the season's whole field, in its order
+    assert!(panics(&mut c, |c| { v10_sunday(c, vec!["4".into(), "2".into(), "6".into(), "9".into()], vec![5; 4]); }), "the season's order");
+    assert!(panics(&mut c, |c| { v10_sunday(c, vec!["2".into(), "4".into(), "6".into()], vec![5; 3]); }), "the season's whole field");
+    // week 1: pet 9 wins (9: 1+2+1 = 4; 2: 1+1 = 2; 4, 6: 1)
+    let w1 = v10_sunday(&mut c, field.clone(), vec![5; 4]);
+    assert_eq!(c.upgrade_10(Some(U64(w1))).market.unwrap().bracket.unwrap().bracket.season, Some(U64(sid)));
+    play_out(&mut c, w1, 3, T0 + 26 * HOUR);
+    // week 2: pet 2 wins (2: 4 more = 6; 9: 1 more = 5; 6 beats 9 in round 1: 3) …
+    ctx(brain(), 0, T0 + 3 * NS_DAY);
+    let w2 = c.create_tournament_market("W46".into(), field.clone(), U64(T0 + 3 * NS_DAY + 24 * HOUR), U128(NEAR / 2), None, Some(riddles_hash(4)), Some(vec![5; 4])).0;
+    // … but its result is still waiting: the season can't settle yet
+    ctx(brain(), 0, T0 + 4 * NS_DAY + HOUR);
+    let mut k = 0;
+    while let Some((r, i, pa, pb)) = c.upgrade_10(Some(U64(w2))).market.unwrap().bracket.unwrap().next {
+        let pick = if pb == "2" { "B" } else { "A" };
+        commit_proof(&mut c, w2, r, i, &match_proof(w2, 4, k, r, i, &pa, &pb, pick));
+        k += 1;
+    }
+    let close = T0 + 30 * 24 * HOUR;
+    let v = c.upgrade_10(Some(U64(sid))).market.unwrap().season.unwrap();
+    assert!(!v.settled);
+    assert_eq!(v.counted, vec![U64(w1)]);
+    assert!(panics(&mut c, |c| { ctx(brain(), 0, close); c.resolve_tournament(U64(sid), "9".into()); }), "a Sunday is unsettled");
+    ctx(brain(), 0, close);
+    c.resolve_tournament(U64(w2), "2".into());
+    ctx(bob(), 0, close + NS_DAY);
+    c.finalize(U64(w2));
+    let v = c.upgrade_10(Some(U64(sid))).market.unwrap().season.unwrap();
+    assert!(v.settled);
+    assert_eq!(v.standings.iter().map(|r| (r.pet.as_str(), r.points)).collect::<Vec<_>>(), vec![("2", 6), ("9", 5), ("6", 3), ("4", 2)]);
+    assert_eq!(v.winner.as_deref(), Some("2"));
+    for wrong in ["9", "none", "77"] {
+        assert!(panics(&mut c, |c| { ctx(brain(), 0, close + NS_DAY); c.resolve_tournament(U64(sid), wrong.into()); }), "{} is not the table's top", wrong);
+    }
+    ctx(brain(), 0, close + NS_DAY);
+    c.resolve_tournament(U64(sid), "2".into());
+    ctx(bob(), 0, close + 2 * NS_DAY);
+    c.finalize(U64(sid));
+    assert_eq!(c.position(U64(sid), alice()).unwrap().claimable.0, 0, "alice backed pet 9");
+    assert!(bet.shares[3].0 > 0);
+}
+
+#[test]
+fn v10_a_sunday_voided_or_settled_otherwise_counts_for_no_one() {
+    let mut c = setup();
+    register_signers(&mut c);
+    let field: Vec<String> = ["2", "4"].iter().map(|s| s.to_string()).collect();
+    ctx(brain(), 0, T0);
+    let sid = c.create_season_market("S1".into(), field.clone(), U64(T0 + 30 * 24 * HOUR), U128(NEAR), None, Some(vec![1, 1])).0;
+    let w1 = v10_sunday(&mut c, field.clone(), vec![1, 1]);
+    // the brain commits a final pet 4 wins, the admin (on a dispute) settles it for pet 2
+    commit_proof(&mut c, w1, 1, 0, &match_proof(w1, 2, 0, 1, 0, "2", "4", "B"));
+    ctx(brain(), 0, T0 + 26 * HOUR);
+    c.resolve_tournament(U64(w1), "4".into());
+    ctx(admin(), 1, T0 + 27 * HOUR);
+    c.guardian_flag(U64(w1), "check".into());
+    ctx(admin(), 1, T0 + 28 * HOUR);
+    c.settle_flagged(U64(w1), Some(0));
+    let v = c.upgrade_10(Some(U64(sid))).market.unwrap().season.unwrap();
+    assert!(v.settled && v.counted.is_empty());
+    assert_eq!(v.winner, None, "no Sunday counted: the season voids");
+    assert!(panics(&mut c, |c| { ctx(brain(), 0, T0 + 30 * 24 * HOUR); c.resolve_tournament(U64(sid), "2".into()); }), "no winner to name");
+    ctx(brain(), 0, T0 + 30 * 24 * HOUR);
+    c.resolve_tournament(U64(sid), "none".into());
+    assert_eq!(c.proposal(U64(sid)).unwrap().outcome, None);
+}
+
+#[test]
+fn v10_old_season_markets_keep_the_brains_word() {
+    let mut c = setup();
+    ctx(brain(), 0, T0);
+    let sid = c.create_season_market("S1".into(), vec!["2".into(), "4".into()], U64(T0 + 30 * 24 * HOUR), U128(NEAR), None, None).0;
+    register_signers(&mut c);
+    assert!(c.upgrade_10(Some(U64(sid))).market.unwrap().season.is_none());
+    // a Sunday opened now is upgrade 10's, but it is not linked to the old season
+    let w = v10_sunday(&mut c, vec!["2".into(), "4".into()], vec![1, 1]);
+    assert_eq!(c.upgrade_10(Some(U64(w))).market.unwrap().bracket.unwrap().bracket.season, None);
+    ctx(brain(), 0, T0 + 30 * 24 * HOUR);
+    c.resolve_tournament(U64(sid), "4".into());
+    assert_eq!(c.proposal(U64(sid)).unwrap().outcome, Some(1));
+}
+
+/// The vectors lib/signed-rules.test.ts checks the app against.
+#[test]
+fn v10_the_commitment_matches_the_app() {
+    let r = RiddleReveal { id: "r-12".into(), text: "What has keys — but opens no locks?".into(), answer: "piano".into(), accepted: vec!["piano".into(), "a piano".into()], salt: "00ff".into() };
+    let s1 = referee::hex(&env::sha256_array(referee::preimage_v3(&r).as_bytes()));
+    assert_eq!(s1, "617e3e0b1220560a9e5af22cfd724bec8e29ef9c719322cb10304d99959b8607");
+    let s2 = sha("x");
+    let joined = sha(&format!("{}{}", s1, s2));
+    assert_eq!(signed::check_riddle_slot(&joined, &[s1.clone(), s2.clone()], 3, 0, &r), Ok(()));
+    assert!(signed::check_riddle_slot(&joined, &[s1.clone(), s2.clone()], 3, 1, &r).is_err());
+    assert!(signed::check_riddle_slot(&joined, &[s1.clone()], 2, 0, &r).is_err());
+    assert_eq!(joined, "c364a48b2e9a25da55edcdc88cfd8b8985654ba18349d6186cf9a04a1b570427", "lib/signed-rules.test.ts");
+}
+
+#[test]
+fn v10_a_sunday_links_to_the_season_it_falls_in() {
+    let mut c = setup();
+    register_signers(&mut c);
+    let field: Vec<String> = ["2", "4"].iter().map(|s| s.to_string()).collect();
+    ctx(brain(), 0, T0);
+    // S1 closes before this Sunday and is still unsettled; S2 runs over it
+    let s1 = c.create_season_market("S1".into(), field.clone(), U64(T0 + 2 * HOUR), U128(NEAR), None, Some(vec![1, 1])).0;
+    ctx(brain(), 0, T0);
+    let s2 = c.create_season_market("S2".into(), field.clone(), U64(T0 + 30 * 24 * HOUR), U128(NEAR), None, Some(vec![1, 1])).0;
+    let w = v10_sunday(&mut c, field, vec![1, 1]);
+    assert_eq!(c.upgrade_10(Some(U64(w))).market.unwrap().bracket.unwrap().bracket.season, Some(U64(s2)));
+    assert!(c.upgrade_10(Some(U64(s1))).market.unwrap().season.unwrap().book.weeks.is_empty());
 }

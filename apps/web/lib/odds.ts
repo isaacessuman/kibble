@@ -80,9 +80,11 @@ export const SEASON_B = NEAR.toString();
 export const openDuelMarket = (duelId: number, petA: string, petB: string, closeAtMs: number, barred: string[]) =>
   // the contract checks the duel with the arena first (round-3 audit O20), so this call needs more gas
   call("create_duel_market", { duel_id: String(duelId), pet_a: petA, pet_b: petB, close_at: String(BigInt(closeAtMs) * 1_000_000n), b: DUEL_B, barred }, "100 Tgas");
-/** `barred`: the field's owners, so nobody can bet against their own pet and then let it lose. */
-export const openTournamentMarket = (week: string, pets: string[], closeAtMs: number, barred: string[] = []) =>
-  call("create_tournament_market", { week: week.replace(/^\d{4}-/, ""), pets, close_at: String(BigInt(closeAtMs) * 1_000_000n), b: tournamentB(pets.length), barred });
+/** `barred`: the field's owners, so nobody can bet against their own pet and then let it lose.
+    `signed` (upgrade 10, once both signers are registered): the commitment of the bracket's riddles
+    and the field's levels at the open, one per pet in order. */
+export const openTournamentMarket = (week: string, pets: string[], closeAtMs: number, barred: string[] = [], signed?: { riddlesHash: string; levels: number[] }) =>
+  call("create_tournament_market", { week: week.replace(/^\d{4}-/, ""), pets, close_at: String(BigInt(closeAtMs) * 1_000_000n), b: tournamentB(pets.length), barred, ...(signed ? { riddles_hash: signed.riddlesHash, levels: signed.levels } : {}) });
 /** A Sunday market's b: 2 NEAR for eight pets; a bigger field (a whole season) gets a smaller b, so
     its worst case (b ln n) stays where an eight-pet market's is and inside the pool's caps. */
 export function tournamentB(n: number): string {
@@ -98,16 +100,37 @@ export async function openRiddleMarket(day: string, pet: string, closeAtMs: numb
   const v = out?.status?.SuccessValue;
   try { return v ? String(JSON.parse(Buffer.from(v, "base64").toString("utf8"))) : null; } catch { return null; }
 }
-export const openSeasonMarket = (season: string, pets: string[], closeAtMs: number, barred: string[] = []) =>
-  call("create_season_market", { season, pets, close_at: String(BigInt(closeAtMs) * 1_000_000n), b: SEASON_B, barred });
+/** `levels` (upgrade 10): the field's levels at the open, one per pet in order (a season tie-break). */
+export const openSeasonMarket = (season: string, pets: string[], closeAtMs: number, barred: string[] = [], levels?: number[]) =>
+  call("create_season_market", { season, pets, close_at: String(BigInt(closeAtMs) * 1_000_000n), b: SEASON_B, barred, ...(levels ? { levels } : {}) });
 /** The riddle behind a market's commitment, revealed at settlement (see riddlePreimage). */
 export type RiddleReveal = { id: string; text: string; answer: string; accepted: string[]; salt: string };
 /** Commit a riddle market to its riddle on chain, before anyone trades (upgrade 6). */
 export const commitRiddle = (marketId: string, hash: string) => call("commit_riddle", { market_id: marketId, riddle_hash: hash }, "30 Tgas");
 /** Settle a riddle market on the referee's signed verdict (upgrade 6): the contract recomputes the
     hashes, recovers the enclave's key, and checks the riddle and the market before it proposes. */
-export const resolveRiddleSigned = (marketId: string, riddle: RiddleReveal, proof: { request_text: string; response_text: string; signature: string }, cracked: boolean) =>
-  call("resolve_riddle_signed", { market_id: marketId, riddle, request_text: proof.request_text, response_text: proof.response_text, signature: proof.signature, cracked }, "100 Tgas");
+/** `petAnswer` (upgrade 10): the pet's own signed answer, which the referee's question must carry. */
+export const resolveRiddleSigned = (marketId: string, riddle: RiddleReveal, proof: { request_text: string; response_text: string; signature: string }, cracked: boolean, petAnswer?: SignedCall) =>
+  call("resolve_riddle_signed", { market_id: marketId, riddle, request_text: proof.request_text, response_text: proof.response_text, signature: proof.signature, cracked, ...(petAnswer ? { pet_answer: signedCall(petAnswer) } : {}) }, "100 Tgas");
+
+/* Upgrade 10 (contracts/odds/src/signed.rs, lib/signed-rules.ts): enclave-signed pet answers, Sunday
+   brackets committed match by match, seasons from the committed Sundays. */
+export type SignedCall = { request_text: string; response_text: string; signature: string };
+const signedCall = (c: SignedCall): SignedCall => ({ request_text: c.request_text, response_text: c.response_text, signature: c.signature });
+export type Signer = { address: string; model: string; prompt_sha256: string };
+export type ChainBracket = { bracket: { riddles_hash: string; levels: number[]; season: string | null; winners: number[] }; next: [number, number, string, string] | null; champion: string | null };
+export type ChainSeason = { book: { levels: number[]; weeks: string[] }; counted: string[]; settled: boolean; standings: Array<{ pet: string; points: number; titles: number; won: number; played: number; level: number }>; winner: string | null };
+export type Upgrade10 = {
+  pet_answer: Signer | null; match_referee: Signer | null; pet_answer_pending: [Signer, string] | null; match_referee_pending: [Signer, string] | null;
+  market: { pet_answer: Signer | null; match_referee: Signer | null; bracket: ChainBracket | null; season: ChainSeason | null } | null;
+};
+/** Upgrade 10's state, with a market's pinned signers, bracket and season table; null before the upgrade. */
+export const upgrade10 = (marketId?: string) => view<Upgrade10>("upgrade_10", marketId ? { market_id: marketId } : {});
+/** Whether new Sunday and season markets open under upgrade 10 (both signers registered). */
+export const signedMode = async () => { const u = await upgrade10().catch(() => null); return Boolean(u?.pet_answer && u?.match_referee); };
+/** Commit one match of an upgrade-10 Sunday bracket, in bracket order (the contract checks every proof). */
+export const commitMatch = (marketId: string, round: number, index: number, riddle: RiddleReveal, seals: string[], verdict: SignedCall, a: SignedCall, b: SignedCall) =>
+  call("commit_match", { market_id: marketId, round, index, riddle, riddle_seals: seals, verdict: signedCall(verdict), answer_a: signedCall(a), answer_b: signedCall(b) }, "100 Tgas");
 export type ChainVerdict = { cracked: boolean; model: string; signer: string; signature: string; request_sha256: string; response_sha256: string; riddle_id: string; at: string };
 export const verdictOf = (marketId: string) => view<ChainVerdict>("verdict_of", { market_id: marketId });
 export const riddleCommitment = (marketId: string) => view<string>("riddle_commitment", { market_id: marketId });

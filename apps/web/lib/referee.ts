@@ -2,6 +2,7 @@ import "server-only";
 import riddles from "@content/riddles.json";
 import { fetchSignature, sha256hex, verifyReply } from "./verify";
 import type { Riddle } from "./riddles";
+import { MATCH_REFEREE_PROMPT, PET_ANSWER_PROMPT, matchRequest, petAnswerRequest, readContent, readWinner } from "./signed-rules";
 
 /* The referee for riddle markets, with proof. The odds contract settles a riddle market only on a
    verdict the referee model signed inside its enclave on NEAR AI Cloud (contracts/odds/src/referee.rs),
@@ -11,7 +12,11 @@ import type { Riddle } from "./riddles";
 
    The request shape is part of the contract's checks: two messages, the registered prompt
    (content/riddles.json `market_referee_prompt`) and one JSON question
-   {market, riddle, answer, accepted, reply}. Change it only together with the contract. */
+   {market, riddle, answer, accepted, reply}. Change it only together with the contract.
+
+   Upgrade 10 (lib/signed-rules.ts): the reply is the pet's own answer, itself a signed call to the
+   pet-answer model, and a Sunday match is judged the same way by the match referee. The model and the
+   prompt hash each market must use are the ones pinned on chain when it opened (`upgrade_10`). */
 
 export const REFEREE_MODEL = "z-ai/glm-5.3-flash";
 export const MARKET_REFEREE_PROMPT: string = riddles.market_referee_prompt;
@@ -19,10 +24,8 @@ export const MARKET_REFEREE_PROMPT: string = riddles.market_referee_prompt;
 export const marketRefereePromptSha = () => sha256hex(MARKET_REFEREE_PROMPT);
 const BASE_URL = process.env.NEAR_AI_BASE_URL ?? "https://cloud-api.near.ai/v1";
 
-/** Everything needed to check the verdict again, on chain or in a browser. */
-export type RiddleProof = {
-  /** "<odds contract>:<market id>", as the referee was told */
-  market: string;
+/** One signed model call, everything needed to check it again, on chain or in a browser. */
+export type CallProof = {
   model: string;
   request_text: string;
   response_text: string;
@@ -31,7 +34,20 @@ export type RiddleProof = {
   /** "<model>:<sha256 of request_text>:<sha256 of response_text>", what the enclave signed */
   signed_text: string;
 };
+/** A pet's signed answer (upgrade 10): `answer` is the reply's content exactly, the referee's "reply". */
+export type AnswerProof = CallProof & { market: string; pet: string; answer: string };
+/** Everything needed to check the verdict again, on chain or in a browser. */
+export type RiddleProof = CallProof & {
+  /** "<odds contract>:<market id>", as the referee was told */
+  market: string;
+  /** upgrade 10: the pet's own signed answer that the referee judged */
+  answer_proof?: AnswerProof;
+};
 export type SignedRiddleVerdict = { cracked: boolean; reason: string; proof: RiddleProof };
+/** A Sunday match's signed verdict (upgrade 10). */
+export type MatchProof = CallProof & { slot: string };
+/** The enclave a market's calls must come from, as pinned on chain (`upgrade_10`). */
+export type PinnedSigner = { address: string; model: string; prompt_sha256: string };
 
 /** Read the verdict the way the contract does: the JSON object in the reply's content, "cracked": yes/no. */
 export function readCracked(responseText: string): { cracked?: boolean; reason: string } {
@@ -46,22 +62,13 @@ export function readCracked(responseText: string): { cracked?: boolean; reason: 
   }
 }
 
-/** Ask the referee whether `reply` cracks `riddle`, for market `market`, and return its verdict with
-    the enclave's signature, already checked against the model's attestation. Throws when no signed
-    yes/no comes back (the market then waits for the next pass, or voids a day after its close). */
-export async function signedRiddleVerdict(market: string, riddle: Pick<Riddle, "text" | "answer" | "accepted">, reply: string): Promise<SignedRiddleVerdict> {
+/** Send `body` as exact bytes, fetch the enclave's signature and check it against the model's
+    attestation. `accept` reads the reply; an unreadable one is asked again once. Throws when no
+    checked, signed reply comes back. */
+async function signedCall<T>(body: { model: string }, accept: (responseText: string) => T | undefined, what: string): Promise<{ value: T; proof: CallProof }> {
   const apiKey = process.env.NEAR_AI_API_KEY;
   if (!apiKey) throw new Error("NEAR_AI_API_KEY is not set");
-  const question = JSON.stringify({ market, riddle: riddle.text, answer: riddle.answer, accepted: riddle.accepted, reply: reply.slice(0, 600) });
-  const body = {
-    model: REFEREE_MODEL,
-    messages: [{ role: "system", content: MARKET_REFEREE_PROMPT }, { role: "user", content: question }],
-    max_tokens: 160,
-    temperature: 0,
-    chat_template_kwargs: { enable_thinking: false },
-    response_format: { type: "json_object" },
-  };
-  let last = "the referee gave no yes or no";
+  let last = `${what} gave no usable reply`;
   for (let attempt = 0; attempt < 2; attempt++) {
     const requestBytes = Buffer.from(JSON.stringify(body), "utf8");
     const r = await fetch(`${BASE_URL}/chat/completions`, {
@@ -72,20 +79,60 @@ export async function signedRiddleVerdict(market: string, riddle: Pick<Riddle, "
     });
     const responseBytes = new Uint8Array(await r.arrayBuffer());
     const responseText = Buffer.from(responseBytes).toString("utf8");
-    if (!r.ok) throw new Error(`the referee did not answer (${r.status})`);
-    const { cracked, reason } = readCracked(responseText);
-    if (cracked === undefined) continue;
+    if (!r.ok) throw new Error(`${what} did not answer (${r.status})`);
+    const value = accept(responseText);
+    if (value === undefined) continue;
     const id = (JSON.parse(responseText) as { id?: string }).id;
-    if (!id) throw new Error("the referee's reply has no id to fetch its signature by");
-    const sig = await fetchSignature(id, REFEREE_MODEL, 8);
+    if (!id) throw new Error(`${what}'s reply has no id to fetch its signature by`);
+    const sig = await fetchSignature(id, body.model, 8);
     if (!sig?.signature || !sig.signing_address || !sig.text) { last = "no signature from the enclave"; continue; }
-    const check = await verifyReply({ model: REFEREE_MODEL, requestBytes, responseBytes, sig });
+    const check = await verifyReply({ model: body.model, requestBytes, responseBytes, sig });
     if (!check.verified || check.signedBy !== "model") { last = `the signature did not check out: ${check.reason ?? "signed by the gateway, not the model"}`; continue; }
-    return {
-      cracked,
-      reason,
-      proof: { market, model: REFEREE_MODEL, request_text: requestBytes.toString("utf8"), response_text: responseText, signature: sig.signature, signing_address: sig.signing_address.toLowerCase(), signed_text: sig.text },
-    };
+    return { value, proof: { model: body.model, request_text: requestBytes.toString("utf8"), response_text: responseText, signature: sig.signature, signing_address: sig.signing_address.toLowerCase(), signed_text: sig.text } };
   }
   throw new Error(last);
+}
+
+/** The pinned signer must be the enclave this app's prompt was registered for: otherwise the contract
+    would refuse the call, so it isn't made. */
+function checkPinned(signer: PinnedSigner, prompt: string, what: string) {
+  if (sha256hex(prompt) !== signer.prompt_sha256) throw new Error(`the ${what} prompt registered on chain is not this app's (re-register it or update the app)`);
+}
+
+/** Upgrade 10: the pet answers `riddle` for `market` (a riddle market, or one match slot), in a call
+    signed by the pet-answer enclave the market opened with. The answer is the reply's content as signed. */
+export async function signedPetAnswer(signer: PinnedSigner, market: string, pet: string, riddle: string): Promise<AnswerProof> {
+  checkPinned(signer, PET_ANSWER_PROMPT, "pet-answer");
+  const { value, proof } = await signedCall(petAnswerRequest(signer.model, market, pet, riddle), readContent, "the pet");
+  if (proof.signing_address !== signer.address.toLowerCase()) throw new Error("the pet's answer was signed by another enclave than the one pinned for this market");
+  return { ...proof, market, pet, answer: value };
+}
+
+/** Upgrade 10: the match referee judges two pets' signed answers for one slot of a Sunday bracket. */
+export async function signedMatchVerdict(signer: PinnedSigner, slot: string, petA: string, petB: string, riddle: Pick<Riddle, "text" | "answer" | "accepted">, replyA: string, replyB: string): Promise<{ winner: "a" | "b" | "draw"; reason: string; proof: MatchProof }> {
+  checkPinned(signer, MATCH_REFEREE_PROMPT, "match-referee");
+  let reason = "";
+  const { value, proof } = await signedCall(matchRequest(signer.model, slot, petA, petB, riddle, replyA, replyB), (t) => { const v = readWinner(t); reason = v.reason; return v.winner; }, "the match referee");
+  if (proof.signing_address !== signer.address.toLowerCase()) throw new Error("the match verdict was signed by another enclave than the one pinned for this market");
+  return { winner: value, reason, proof: { ...proof, slot } };
+}
+
+/** Ask the referee whether `reply` cracks `riddle`, for market `market`, and return its verdict with
+    the enclave's signature, already checked against the model's attestation. Throws when no signed
+    yes/no comes back (the market then waits for the next pass, or voids a day after its close).
+    `exact`: the reply goes in byte for byte (upgrade 10: it must equal the pet's signed answer);
+    otherwise it is cut to 600 characters as before. */
+export async function signedRiddleVerdict(market: string, riddle: Pick<Riddle, "text" | "answer" | "accepted">, reply: string, exact = false): Promise<SignedRiddleVerdict> {
+  const question = JSON.stringify({ market, riddle: riddle.text, answer: riddle.answer, accepted: riddle.accepted, reply: exact ? reply : reply.slice(0, 600) });
+  const body = {
+    model: REFEREE_MODEL,
+    messages: [{ role: "system", content: MARKET_REFEREE_PROMPT }, { role: "user", content: question }],
+    max_tokens: 160,
+    temperature: 0,
+    chat_template_kwargs: { enable_thinking: false },
+    response_format: { type: "json_object" },
+  };
+  let reason = "";
+  const { value, proof } = await signedCall(body, (t) => { const v = readCracked(t); reason = v.reason; return v.cracked; }, "the referee");
+  return { cracked: value, reason, proof: { ...proof, market } };
 }

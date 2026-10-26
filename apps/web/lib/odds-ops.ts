@@ -9,9 +9,9 @@ import { duelsForPet, getDuel, petAnswer, runDuel } from "./arena";
 import { snapLevel, snapLevels, snapshot, snapKey } from "./odds-snap";
 import { duelIdFromOutcome } from "./guard-rules";
 import { deleteDoc, getDoc, insertDoc, putDoc } from "./db";
-import { DUEL_B, RIDDLE_B, tournamentB, book, clarify, marketForDuel, finalize, live, markets, openDuelMarket, openRiddleMarket, riddleSeal2, riddleSeal3, openSeasonMarket, openTournamentMarket, payPet, resolveDuel, resolveRiddleSigned, resolveTournament, commitRiddle as commitOnChain, sealRiddle, voidStale, ODDS, type Market } from "./odds";
-import { signedRiddleVerdict, type RiddleProof } from "./referee";
-import { tournamentOf, weekMarket, weekOf } from "./tournament";
+import { DUEL_B, RIDDLE_B, tournamentB, book, clarify, marketForDuel, finalize, live, markets, openDuelMarket, openRiddleMarket, riddleSeal2, riddleSeal3, openSeasonMarket, openTournamentMarket, payPet, resolveDuel, resolveRiddleSigned, resolveTournament, commitRiddle as commitOnChain, sealRiddle, signedMode, upgrade10, voidStale, ODDS, type Market } from "./odds";
+import { signedPetAnswer, signedRiddleVerdict, type AnswerProof, type RiddleProof } from "./referee";
+import { commitPending, drawBracketRiddles, dropBracketRiddles, tournamentOf, weekMarket, weekOf } from "./tournament";
 import { pickRiddle, type Riddle } from "./riddles";
 import { SEASONS, seasonMarket, standings } from "./season";
 import { checkAlerts } from "./odds-alerts";
@@ -33,7 +33,11 @@ import { holdOf, holdingMarkets } from "./odds-holds";
      pets are held like those of riddle and Sunday markets, until its close plus two days (Isaac,
      25 Oct; lib/odds-holds.ts). Duel markets hold nothing. A held pet can't be linked to a wallet
      either (link_owner checks the hold), so a guest's Season 1 pet stays a guest pet until 24 Nov.
-   - Pets' fee shares are paid into their bowls once they reach 0.01 NEAR. */
+   - Pets' fee shares are paid into their bowls once they reach 0.01 NEAR.
+   - Upgrade 10 (lib/signed-rules.ts), once both signers are registered on chain: a riddle market's
+     pet answers in a signed call and the referee judges exactly that answer; a Sunday market commits
+     its riddles when it opens and its bracket match by match (lib/tournament.ts); a season market
+     resolves to the top of the table the contract keeps from its committed Sundays. */
 
 const RIDDLE_PETS = 3;
 const RIDDLE_CLOSE_HOUR = 12;
@@ -266,14 +270,22 @@ async function sunday(now: number): Promise<string> {
     if (!(await canFund(field.length, tournamentB(field.length)))) throw new Error("the house pool can't fund a Sunday market (fund the pool)");
     // the levels the bracket plays at (models and draws), fixed now, before anyone trades
     await snapshot(snapKey.week(week), field);
-    await openTournamentMarket(week, field.map((p) => p.id), sundayStart, owners);
+    // upgrade 10: the bracket's riddles are drawn and committed now, and the levels go on chain too
+    // (read back from the snapshot, so a retry passes the levels first written)
+    const v10 = await signedMode();
+    const levels = v10 ? (await snapLevels(snapKey.week(week))) ?? {} : {};
+    const signed = v10 ? { riddlesHash: (await drawBracketRiddles(week, field.length)).hash, levels: field.map((p) => levels[p.id] ?? p.level) } : undefined;
+    await openTournamentMarket(week, field.map((p) => p.id), sundayStart, owners, signed);
     // hold the field at once, not on the next hourly pass, so no owner can move a pet in the gap
     await holds(now).catch(() => null);
     return `sunday market: ${field.map((p) => p.name).join(", ")}`;
   } catch (e) {
     // a failed open (a short pool, too few pets) is tried again next hour, not lost for the week; its
     // level snapshot goes too, so the next try fixes the levels as they are then (unless the market did open)
-    if ((await weekMarket(week).catch(() => "unknown")) === null) await deleteDoc(snapKey.week(week)).catch(() => undefined);
+    if ((await weekMarket(week).catch(() => "unknown")) === null) {
+      await deleteDoc(snapKey.week(week)).catch(() => undefined);
+      await dropBracketRiddles(week).catch(() => undefined);
+    }
     await deleteDoc(claim).catch(() => undefined);
     return `sunday market: ${e instanceof Error ? e.message.slice(0, 80) : "failed"}`;
   }
@@ -393,17 +405,25 @@ async function riddleClose(now: number, all: Market[]): Promise<string | null> {
         const level = await snapLevel(snapKey.riddle(m.kind.day, m.kind.pet), pet.id, pet.level);
         // the pet answers once: its answer is kept before the referee is asked, so a failed
         // signature or store write next hour reuses it instead of letting the pet try again
-        const answerKey = `${key}-answer`;
-        const kept = await getDoc<{ answer: string }>(answerKey).catch(() => null);
+        // (upgrade 10: the answer is a signed call to the enclave pinned when the market opened, kept
+        // under its own key with its proof, and the referee is asked about it byte for byte)
+        const pinned = (await upgrade10(m.id).catch(() => null))?.market?.pet_answer ?? null;
+        const answerKey = pinned ? `${key}-signed-answer` : `${key}-answer`;
+        const kept = await getDoc<{ answer: string; proof?: AnswerProof }>(answerKey).catch(() => null);
         let answer = kept?.answer;
-        if (!answer) {
-          const fresh = await petAnswer(pet, rec.riddle.text, undefined, level);
-          await insertDoc(answerKey, "misc", { answer: fresh, at: Date.now() }).catch(() => false);
-          answer = (await getDoc<{ answer: string }>(answerKey).catch(() => null))?.answer ?? fresh;
+        let answerProof = kept?.proof;
+        if (!answer || (pinned && !answerProof)) {
+          const fresh = pinned ? await signedPetAnswer(pinned, `${ODDS}:${m.id}`, m.kind.pet, rec.riddle.text) : null;
+          const text = fresh?.answer ?? (await petAnswer(pet, rec.riddle.text, undefined, level));
+          await insertDoc(answerKey, "misc", { answer: text, ...(fresh ? { proof: fresh } : {}), at: Date.now() }).catch(() => false);
+          const won = await getDoc<{ answer: string; proof?: AnswerProof }>(answerKey).catch(() => null);
+          answer = won?.answer ?? text;
+          answerProof = won?.proof ?? fresh ?? undefined;
         }
         // the referee's verdict alone decides, signed in its enclave; the contract checks the signature
-        const v = await signedRiddleVerdict(`${ODDS}:${m.id}`, rec.riddle, answer);
-        const mine: RiddleRecord = { ...rec, answer, cracked: v.cracked, reason: v.reason.slice(0, 200), proof: v.proof };
+        const v = await signedRiddleVerdict(`${ODDS}:${m.id}`, rec.riddle, answer, Boolean(pinned));
+        const proof: RiddleProof = answerProof ? { ...v.proof, answer_proof: answerProof } : v.proof;
+        const mine: RiddleRecord = { ...rec, answer, cracked: v.cracked, reason: v.reason.slice(0, 200), proof };
         // one signed verdict per market, kept in the claim itself: whichever run inserts it first wins,
         // and a run that dies right after still leaves the verdict for the next one
         await insertDoc(`${key}-signed`, "misc", mine).catch(() => false);
@@ -413,7 +433,7 @@ async function riddleClose(now: number, all: Market[]): Promise<string | null> {
         rec = won;
       }
       if (!rec.proof || !rec.salt) throw new Error("no signed verdict");
-      await resolveRiddleSigned(m.id, { id: rec.riddle.id, text: rec.riddle.text, answer: rec.riddle.answer, accepted: rec.riddle.accepted, salt: rec.salt }, rec.proof, Boolean(rec.cracked));
+      await resolveRiddleSigned(m.id, { id: rec.riddle.id, text: rec.riddle.text, answer: rec.riddle.answer, accepted: rec.riddle.accepted, salt: rec.salt }, rec.proof, Boolean(rec.cracked), rec.proof.answer_proof);
       return [...notes, `riddle market ${m.id}: ${rec.cracked ? "cracked" : "missed"}`].join("; ");
     } catch (e) {
       notes.push(`riddle market ${m.id}: ${e instanceof Error ? e.message.slice(0, 60) : "failed"}`);
@@ -431,11 +451,20 @@ async function finalizeDue(now: number, all: Market[]): Promise<string | null> {
   return done.length ? `finalised ${done.join(", ")}` : null;
 }
 
-/** A Sunday market whose tournament has been played but whose one-shot resolution failed. */
+/** A Sunday market whose tournament has been played but whose one-shot resolution failed. Under
+    upgrade 10 its matches still to be committed go first, and the champion is the chain's. */
 async function sundayRetry(now: number, all: Market[]): Promise<string | null> {
   const m = all.find((x) => x.kind.kind === "tournament" && x.status === "open" && !x.proposal && now > ms(x.close_at) + 3_600_000);
   if (!m) return null;
-  const t = await tournamentOf(weekOf(new Date(ms(m.close_at)))).catch(() => null);
+  const week = weekOf(new Date(ms(m.close_at)));
+  const bracket = (await upgrade10(m.id).catch(() => null))?.market?.bracket;
+  if (bracket) {
+    const champion = bracket.champion ?? (await commitPending(week, m.id));
+    if (!champion) return `Sunday market ${m.id}: bracket not complete on chain yet`;
+    await resolveTournament(m.id, champion);
+    return `Sunday market ${m.id} resolved from its committed bracket`;
+  }
+  const t = await tournamentOf(week).catch(() => null);
   if (!t?.champion) return null;
   await resolveTournament(m.id, t.champion);
   return `Sunday market ${m.id} resolved`;
@@ -469,7 +498,9 @@ async function season(now: number): Promise<string> {
     try {
       const owners = await ownersOf(field.map((p) => p.id));
       await snapshot(snapKey.season(s.id), field);
-      await openSeasonMarket(s.id, field.map((p) => p.id), s.end, owners);
+      // upgrade 10: the levels the table's tie-break uses go on chain with the market
+      const levels = (await signedMode()) ? (await snapLevels(snapKey.season(s.id))) ?? {} : null;
+      await openSeasonMarket(s.id, field.map((p) => p.id), s.end, owners, levels ? field.map((p) => levels[p.id] ?? p.level) : undefined);
       forget("odds:markets:false");
       await seasonMarket(s).catch(() => null); // keeps its id for when newer markets push it down
       return `${s.name} market: ${field.length} pets`;
@@ -481,6 +512,13 @@ async function season(now: number): Promise<string> {
   if (!(await snapLevels(snapKey.season(s.id)))) await snapshot(snapKey.season(s.id), (await allPets()).filter((p) => m.outcomes.includes(p.id)));
   if (m.status !== "open" || now < ms(m.close_at)) return `${s.name} market open`;
   if (m.proposal) return `${s.name}: result proposed`;
+  // upgrade 10: the contract keeps the table from the committed Sundays and takes only its top
+  const chain = (await upgrade10(m.id).catch(() => null))?.market?.season;
+  if (chain) {
+    if (!chain.settled) return `${s.name}: waiting for its Sundays to settle on chain`;
+    await resolveTournament(m.id, chain.winner ?? "none");
+    return `${s.name} resolved: ${chain.winner ? `pet ${chain.winner}` : "void"}`;
+  }
   // the tie-break uses the levels from when the market opened, so feeding after the last Sunday can't decide it
   const levels = (await snapLevels(snapKey.season(s.id))) ?? {};
   const { rows, played, total } = await standings(s, m.outcomes, levels);
