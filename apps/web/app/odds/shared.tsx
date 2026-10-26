@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Near } from "near-kit";
 import { useWallet, describeTxError } from "@/lib/wallet";
 import { PET_COLORS, history, prices, sharesFor, proceedsFor, toYocto, yocto, type Tr } from "@/lib/odds-math";
@@ -32,7 +32,7 @@ export type Note = { at: string; text: string };
 export type Market = { sealed_hash?: string | null; barred?: string[]; proposal?: Proposal | null; final_at?: string | null; paused_until?: string | null; guardian_paused?: boolean; notes?: number; id: string; kind: Kind; question: string; outcomes: string[]; prices: number[]; shares: string[]; b: string; close_at: string; created_at: string; status: "open" | "resolved" | "void"; open: boolean; winner: number | null; volume: string; trades: string; sealed: boolean; max_house_loss: string };
 export type Trade = { at: string; outcome: number; buy: boolean; shares: string; near: string; price_after: number };
 export type Position = { market_id: string; shares: string[]; paid_in: string; taken_out: string; claimed: boolean; claimable: string; value_now: string };
-export type PetMeta = { id: string; name: string; species: string; level: number; wins: number; losses: number; art: string; personality?: string };
+export type PetMeta = { id: string; name: string; species: string; level: number; wins: number; losses: number; art: string; personality?: string; style?: string; age?: number; form?: string };
 
 /** The model a pet thinks with, by level (lib/brain.ts modelFor): the biggest single edge in a riddle. */
 export function brainOf(level: number) {
@@ -68,9 +68,9 @@ export function TaleOfTape({ a, b }: { a: Side; b: Side }) {
     <div className="ko-card ko-tape" aria-label={`Tale of the tape: ${a.p.name} against ${b.p.name}`}>
       <span className="ko-lbl">Tale of the tape</span>
       <div className="ko-tape__head">
-        <span className="ko-tape__who is-a"><b>{a.p.name}</b><img src={a.p.art} alt="" width={40} height={40} style={{ boxShadow: `0 0 0 3px ${a.color}` }} /></span>
+        <span className="ko-tape__who is-a"><b><PetLink id={a.p.id} pets={{ [a.p.id]: a.p }} /></b><img src={a.p.art} alt="" width={40} height={40} style={{ boxShadow: `0 0 0 3px ${a.color}` }} /></span>
         <span />
-        <span className="ko-tape__who"><img src={b.p.art} alt="" width={40} height={40} style={{ boxShadow: `0 0 0 3px ${b.color}` }} /><b>{b.p.name}</b></span>
+        <span className="ko-tape__who"><img src={b.p.art} alt="" width={40} height={40} style={{ boxShadow: `0 0 0 3px ${b.color}` }} /><b><PetLink id={b.p.id} pets={{ [b.p.id]: b.p }} /></b></span>
       </div>
       {rows.map((r) => (
         <div key={r.label} className="ko-tape__row">
@@ -90,12 +90,117 @@ export function PetSheet({ p, riddles }: { p: PetMeta; riddles: { cracked: numbe
   const rows: Array<[string, string]> = [["Brain", `${b.size} · ${b.tier}`], ["Level", String(p.level)], ["Riddles of the day", riddles.played ? `${riddles.cracked} cracked of ${riddles.played}` : "none yet"], ["Duel record", `${p.wins}–${p.losses}`], ["Personality", p.personality ?? "?"]];
   return (
     <div className="ko-card ko-tape" aria-label={`${p.name}'s sheet`}>
-      <span className="ko-lbl">{p.name}&rsquo;s sheet</span>
+      <span className="ko-lbl"><PetLink id={p.id} pets={{ [p.id]: p }}>{p.name}&rsquo;s sheet</PetLink></span>
       <dl className="ko-sheet">{rows.map(([k, v]) => <div key={k}><dt>{k}</dt><dd className="ko-mono">{v}</dd></div>)}</dl>
       <p className="ko-tape__note">Today&rsquo;s riddle is a medium one. A bigger brain cracks more of them ({b.tier === "big" ? "this pet has the biggest" : `the biggest brain comes at level 10`}), but riddles are drawn at random and a model referee judges the answer.</p>
     </div>
   );
 }
+/* Option A (Isaac, 27 Oct): every pet name in a market opens the pet's profile beside it (a bottom
+   sheet on a phone): who it is, how it stacks up against this market's field on the things that decide
+   a riddle, honest reasons it could win or lose, and what doesn't count. */
+type ProfileOpen = (petId: string, m?: Market) => void;
+const ProfileCtx = createContext<ProfileOpen | null>(null);
+
+/** A pet's name as a link to its profile (plain text outside a profile host). */
+export function PetLink({ id, pets, m, children }: { id: string; pets: Record<string, PetMeta>; m?: Market; children?: ReactNode }) {
+  const open = useContext(ProfileCtx);
+  const name = children ?? pets[id]?.name ?? `#${id}`;
+  if (!open || !pets[id]) return <>{name}</>;
+  return <button type="button" className="ko-petlink" aria-label={`About ${pets[id].name}`} onClick={(e) => { e.stopPropagation(); open(id, m); }}>{name}</button>;
+}
+
+const rankOf = (vals: number[], v: number) => vals.filter((x) => x > v).length;
+function profileLines(p: PetMeta, field: PetMeta[], m: Market | undefined, riddles: { cracked: number; played: number }) {
+  const b = brainOf(p.level);
+  const others = field.filter((x) => x.id !== p.id);
+  const brainAbove = others.filter((x) => brainOf(x.level).rank > b.rank).length;
+  const brainSame = others.filter((x) => brainOf(x.level).rank === b.rank).length;
+  const levelAbove = rankOf(others.map((x) => x.level), p.level);
+  const bestWins = Math.max(0, ...others.map((x) => x.wins));
+  const win: string[] = [], lose: string[] = [];
+  if (others.length) {
+    if (!brainAbove) win.push(brainSame ? `Biggest brain here (${b.tier}, shared with ${brainSame} other${brainSame > 1 ? "s" : ""}).` : `The only ${b.tier} brain here: the biggest edge on a riddle.`);
+    else lose.push(`${brainAbove} pet${brainAbove > 1 ? "s have" : " has"} a bigger brain.`);
+    if (!levelAbove && m?.kind.kind === "tournament") win.push(`Highest level${others.some((x) => x.level === p.level) ? " (tied)" : ""}, so it takes a drawn match.`);
+    else if (!levelAbove) win.push(`Highest level${others.some((x) => x.level === p.level) ? " (tied)" : ""}.`);
+    if (p.wins > 0 && p.wins >= bestWins && p.wins > p.losses) win.push(`Best duel record here (${p.wins}–${p.losses}).`);
+  } else if (b.rank < 3) lose.push(`A ${b.tier} brain: the big brain comes at level 10.`);
+  if (riddles.played && riddles.cracked === riddles.played) win.push(`Cracked every riddle of the day so far (${riddles.cracked} of ${riddles.played}).`);
+  if (p.losses > p.wins && p.losses >= 3) lose.push(`Loses more duels than it wins (${p.wins}–${p.losses}).`);
+  if (p.wins + p.losses < 3) lose.push("Hardly any duels yet, so its record says little.");
+  lose.push(m?.kind.kind === "tournament" ? "It must win every match of the bracket, each on one random riddle judged by a model." : m?.kind.kind === "duel" ? "One random riddle decides it, judged by a model: favourites lose some." : m?.kind.kind === "season" ? "The season counts every Sunday: one bad week can cost the table." : "Today's riddle is drawn at random and judged by a model.");
+  return { win, lose };
+}
+
+function PetProfile({ p, m, field, markets, onBuy, onClose }: { p: PetMeta; m?: Market; field: PetMeta[]; markets: Market[]; onBuy?: (marketId: string, outcome: number) => void; onClose: () => void }) {
+  const b = brainOf(p.level);
+  const tallies = Object.fromEntries(field.map((x) => [x.id, riddleTally(markets, x.id)]));
+  const mine = tallies[p.id] ?? riddleTally(markets, p.id);
+  const { win, lose } = profileLines(p, field, m, mine);
+  const max = (f: (x: PetMeta) => number) => Math.max(1e-9, ...field.map(f));
+  const rr = (x: PetMeta) => { const t = tallies[x.id]; return t && t.played ? t.cracked / t.played : 0; };
+  const rows: Array<[string, number, string]> = [
+    ["Brain", b.rank / max((x) => brainOf(x.level).rank), `${b.tier} · ${b.size}`],
+    ["Level", p.level / max((x) => x.level), String(p.level)],
+    ["Duel wins", p.wins / max((x) => x.wins), `${p.wins}–${p.losses}`],
+    ["Riddles cracked", rr(p) / max(rr), mine.played ? `${mine.cracked} of ${mine.played}` : "none yet"],
+  ];
+  const i = m ? (m.kind.kind === "riddle" ? (m.kind.pet === p.id ? 0 : -1) : m.outcomes.indexOf(p.id)) : -1;
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    ref.current?.focus();
+    const esc = (e: KeyboardEvent) => { if (e.key === "Escape") onClose(); };
+    window.addEventListener("keydown", esc);
+    return () => window.removeEventListener("keydown", esc);
+  }, [onClose]);
+  return (
+    <div className="ko-prof__scrim" onClick={onClose}>
+      <div className="ko-prof" role="dialog" aria-modal="true" aria-label={`${p.name}'s profile`} tabIndex={-1} ref={ref} onClick={(e) => e.stopPropagation()}>
+        <div className="ko-prof__top"><span className="ko-lbl">Pet profile</span><button type="button" className="ko-mini" onClick={onClose}>Close</button></div>
+        <div className="ko-prof__who">
+          <img src={p.art} alt={`${p.name}, a ${p.species}`} width={96} height={96} />
+          <div>
+            <h3>{p.name} <span>#{p.id}</span></h3>
+            <p>A {p.species}{p.personality ? ` · ${p.personality}` : ""}{p.age !== undefined ? ` · ${p.age} day${p.age === 1 ? "" : "s"} old` : ""}{p.form ? ` · grew up ${p.form}` : ""}</p>
+            <span className="ko-prof__badges"><span className={`ko-prof__badge is-${b.tier}`}>{b.tier[0].toUpperCase() + b.tier.slice(1)} brain · {b.size}</span><span className="ko-prof__badge">Level {p.level}</span></span>
+          </div>
+        </div>
+        <div className="ko-prof__bars">
+          <span className="ko-lbl">{field.length > 1 ? "In a riddle, against this field" : "What it brings to a riddle"}</span>
+          {rows.map(([k, v, t]) => <div key={k} className="ko-prof__bar"><span>{k}</span><span className="ko-prof__track"><i style={{ width: `${Math.max(4, Math.round(v * 100))}%` }} /></span><b>{t}</b></div>)}
+        </div>
+        <div className="ko-prof__why">
+          {win.length > 0 && <div className="is-win"><b>Why it could win</b><ul>{win.map((x) => <li key={x}>{x}</li>)}</ul></div>}
+          <div className="is-lose"><b>Why it could lose</b><ul>{lose.map((x) => <li key={x}>{x}</li>)}</ul></div>
+        </div>
+        <p className="ko-prof__note">{p.style ? `${p.personality} in a riddle: ${p.style} ` : ""}Personality sets how it answers, not how clever it is. Mood, hunger, name and outfit don’t count.</p>
+        <div className="ko-prof__acts">
+          {m && i >= 0 && tradable(m) && onBuy && <button type="button" className="ko-go" onClick={() => { onBuy(m.id, i); onClose(); }}>{m.kind.kind === "riddle" ? `Buy “cracks it” ${pct(m.prices[0])}¢` : `Buy ${p.name} ${pct(m.prices[i])}¢`}</button>}
+          <a className="ko-mini" href={`/pet/${p.id}`}>Full pet page</a>
+          {m?.kind.kind !== "season" && <a className="ko-mini" href={`/trade?pet=${p.id}`}>{p.name}’s season shares</a>}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/** Wraps a Predict or Trade page so any PetLink in it opens that pet's profile. */
+export function PetProfileHost({ pets, markets, onBuy, children }: { pets: Record<string, PetMeta>; markets: Market[]; onBuy?: (marketId: string, outcome: number) => void; children: ReactNode }) {
+  const [at, setAt] = useState<{ id: string; m?: Market } | null>(null);
+  const open = useCallback<ProfileOpen>((id, m) => setAt({ id, m }), []);
+  const close = useCallback(() => setAt(null), []);
+  const p = at ? pets[at.id] : undefined;
+  const m = at?.m ? markets.find((x) => x.id === at.m!.id) ?? at.m : undefined;
+  const field = p ? (m && m.kind.kind !== "riddle" ? m.outcomes.map((o) => pets[o]).filter(Boolean) : [p]) : [];
+  return (
+    <ProfileCtx.Provider value={open}>
+      {children}
+      {p && <PetProfile p={p} m={m} field={field} markets={markets} onBuy={onBuy} onClose={close} />}
+    </ProfileCtx.Provider>
+  );
+}
+
 export type Odds = { live: boolean; contract: string; markets: Market[]; pets: Record<string, PetMeta>; book?: { pool: string; treasury: string } };
 
 export const ms = (ns: string) => Number(BigInt(ns) / 1_000_000n);

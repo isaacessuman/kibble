@@ -7,7 +7,7 @@ import { useWallet, describeTxError } from "@/lib/wallet";
 import { cost as lmsrCost, prices, proceedsFor, sharesFor, toYocto, yocto } from "@/lib/odds-math";
 import { TvChart, type ChartEvent, type ChartTrade } from "./tv-chart";
 import { AlertCard, FEE_RATE, tradable, FillsTable, NotLive, NotesCard, ODDS, useFills, ToastHost, ImpactNote, SlippagePicker, impactLevel, impactPct, runTx, useQuoteFlash, useSlippage, Positions, ProposalCard, buyFee, sellFee, Rules, SEASON_NAMES, Ticket, Timeline, useDecimal, left, ms, nearFmt, title, useHistory, useMarket, useOdds, usePositions, type Market, type PetMeta, type Trade , brainOf } from "../odds/shared";
-import { storageDue, useFirstTrade } from "../odds/shared";
+import { PetLink, PetProfileHost, storageDue, useFirstTrade } from "../odds/shared";
 import "../odds/odds.css";
 
 /* Trade (Binance daylight, Trade B), after the split Isaac chose on 24 Oct: season shares only.
@@ -235,7 +235,7 @@ function Standings({ m, pets, info, hist, onOpen }: { m: Market; pets: Record<st
         {shown.map((r, k) => (
           <div key={r.id} className="kt-srow" role="button" tabIndex={0} aria-label={`Open ${r.p?.name ?? r.id}`} onClick={() => onOpen(r.i)} onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); onOpen(r.i); } }}>
             <span className="kt-rank">{tab === "all" ? k + 1 : ""}</span>
-            <span className="kt-spet">{r.p && <img src={r.p.art} alt="" width={34} height={34} />}<span><b>{r.p?.name ?? `#${r.id}`}</b><em>{sym(r.p, r.id, seasonOf(m))} · level {r.p?.level ?? "?"} · {r.p ? `${brainOf(r.p.level).tier} brain` : ""}{r.p?.personality ? ` · ${r.p.personality.toLowerCase()}` : ""}</em></span></span>
+            <span className="kt-spet">{r.p && <img src={r.p.art} alt="" width={34} height={34} />}<span><b><PetLink id={r.id} pets={pets} m={m} /></b><em>{sym(r.p, r.id, seasonOf(m))} · level {r.p?.level ?? "?"} · {r.p ? `${brainOf(r.p.level).tier} brain` : ""}{r.p?.personality ? ` · ${r.p.personality.toLowerCase()}` : ""}</em></span></span>
             <b className="kt-mono">{r.now.toFixed(3)}</b>
             <span className={`kt-mono ${r.season >= 0 ? "is-up" : "is-dn"}`}>{r.season >= 0 ? "+" : ""}{r.season.toFixed(1)}%</span>
             <span className="kt-spark"><Spark pts={r.spark} /></span>
@@ -325,8 +325,10 @@ export function TradeClient() {
     </div>
   );
 
+  // any pet name opens its profile; its Buy opens this page's order form on that pet
+  const host = (node: React.ReactNode) => <PetProfileHost pets={pets} markets={data?.markets ?? []} onBuy={(_, i) => go(i)}>{node}</PetProfileHost>;
   if (o === null) {
-    return (
+    return host(
       <div className="kt-wrap">
         <ToastHost />
         {demo && <div className="kt-demo" role="status"><b>Preview with sample prices.</b> Season 1 opens as soon as the house pool is funded. Until then nothing here can be traded, and the numbers are examples. Today’s real markets are on <Link href="/predict">Predict</Link>.</div>}
@@ -354,13 +356,13 @@ export function TradeClient() {
   const st = info?.rows?.find((r) => r.id === m.outcomes[o]);
   const pairs = m.outcomes.map((id, i) => ({ i, id, p: pets[id], pts: info?.rows?.find((r) => r.id === id)?.points ?? 0 })).filter((r) => !search || (r.p?.name ?? r.id).toLowerCase().includes(search.toLowerCase())).sort((a, b) => m.prices[b.i] - m.prices[a.i]);
   const chg = (now - start) * 100;
-  return (
+  return host(
     <div className="kt-wrap">
       <ToastHost />
       {demo && <div className="kt-demo" role="status"><b>Preview with sample prices.</b> Season 1 opens as soon as the house pool is funded. Until then nothing here can be traded, and the numbers are examples. Today’s real markets are on <Link href="/predict">Predict</Link>.</div>}
       <button type="button" className="kt-back" onClick={() => go(null)}>‹ {info?.season?.name ?? "Season"} standings</button>
       <div className="kt-panel kt-ticker">
-        <span className="kt-pair">{pet && <img src={pet.art} alt="" width={30} height={30} />}<span><b>{sym(pet, m.outcomes[o], seasonOf(m))}/NEAR</b><em>{title(m, pets)} · ends {new Date(ms(m.close_at)).toUTCString().slice(5, 11)}</em></span></span>
+        <span className="kt-pair">{pet && <img src={pet.art} alt="" width={30} height={30} />}<span><b>{sym(pet, m.outcomes[o], seasonOf(m))}/NEAR</b><em>{title(m, pets)} · ends {new Date(ms(m.close_at)).toUTCString().slice(5, 11)}{pet ? <> · <PetLink id={m.outcomes[o]} pets={pets} m={m}>About {pet.name}</PetLink></> : null}</em></span></span>
         <span className="kt-big"><b className={chg >= 0 ? "is-up" : "is-dn"}>{now.toFixed(3)}</b><em>{Math.round(now * 100)}% chance to top the season</em></span>
         {[["24h change", `${ch24 >= 0 ? "+" : ""}${ch24.toFixed(1)} pts · ${ch24pct >= 0 ? "+" : ""}${ch24pct.toFixed(1)}%`, ch24 >= 0 ? "is-up" : "is-dn"], ["24h high", hi24.toFixed(3), ""], ["24h low", lo24.toFixed(3), ""], ["24h vol (shares · NEAR)", `${nearFmt(sh24)} · ${nearFmt(vol24)}`, ""], ["24h trades", String(own24.length), ""], ["Season change", `${chg >= 0 ? "+" : ""}${chg.toFixed(1)} pts`, chg >= 0 ? "is-up" : "is-dn"], ["Season high · low", `${hi.toFixed(3)} · ${lo.toFixed(3)}`, ""], ["Points", String(st?.points ?? 0), ""], ["Closes", m.open ? `in ${left(m.close_at)}` : "closed", ""]].map(([k, v, c]) => <span key={k} className="kt-stat"><em>{k}</em><b className={c}>{v}</b></span>)}
         <span className="kt-stat kt-rolling"><em>24h is rolling, times UTC</em><button type="button" className="kt-link" onClick={() => setPalette(palette.up === "#2ebd85" ? "cvd" : "classic")}>{palette.up === "#2ebd85" ? "Colour-blind colours" : "Green/red colours"}</button></span>
