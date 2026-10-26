@@ -2018,7 +2018,8 @@ fn a_sponsor_waits_a_week_for_a_refund() {
     let mut c = setup();
     testing_env!(ctx(bob(), NEAR, DAY).build());
     c.sponsor_sunday("1970-W01".into(), "NEAR Lagos".into(), U64(3 * DAY + 10 * 3_600_000_000_000));
-    testing_env!(ctx(bob(), 0, 3 * DAY).build());
+    // refund_sponsor needs 1 yoctoNEAR since the round-4 audit (P8), so the refusal is the week's
+    testing_env!(ctx(bob(), 1, 3 * DAY).build());
     let _ = c.refund_sponsor("1970-W01".into());
 }
 
@@ -2389,4 +2390,602 @@ fn the_admin_withdraws_the_treasury_with_one_yocto() {
     let mut c = setup();
     testing_env!(ctx(admin(), 0, DAY).build());
     let _ = c.withdraw_treasury(U128(1));
+}
+
+// ------------------------------------------------------- audit of 26 Oct, round 4
+
+/// Every pet's balance + locked, the old way.
+fn loop_owed(c: &Contract) -> u128 {
+    c.pets.iter().map(|(_, p)| p.balance + p.locked).sum()
+}
+/// The same, for the pets `init_owed_total` has reached.
+fn loop_owed_below(c: &Contract, cursor: u64) -> u128 {
+    c.pets.iter().filter(|(id, _)| id.parse::<u64>().unwrap() < cursor).map(|(_, p)| p.balance + p.locked).sum()
+}
+fn at(who: AccountId, deposit: u128, ts: u64) {
+    let mut b = ctx(who, deposit, ts);
+    b.account_balance(NearToken::from_near(100_000)).epoch_height(ts / DAY * 10);
+    testing_env!(b.build());
+}
+/// The running total is right: all of it once counted, the counted pets' part while counting.
+fn assert_owed_book(c: &Contract, step: usize) {
+    let b = c.owed_book();
+    if b.ready {
+        assert_eq!(b.total.0, loop_owed(c), "step {}: the running total drifted from the pets", step);
+    } else {
+        assert_eq!(b.total.0, loop_owed_below(c, b.cursor), "step {}: the partial count drifted (cursor {})", step, b.cursor);
+    }
+}
+
+/// A small deterministic generator, so a failure replays.
+struct Rng(u64);
+impl Rng {
+    fn next(&mut self) -> u64 {
+        self.0 ^= self.0 << 13;
+        self.0 ^= self.0 >> 7;
+        self.0 ^= self.0 << 17;
+        self.0
+    }
+    fn below(&mut self, n: u64) -> u64 {
+        self.next() % n.max(1)
+    }
+}
+
+/// Round-4 P1: the running total of bowls and locks equals the loop over every pet after many random
+/// operations of every kind that moves a pet's money, counted in pages while the pets live meanwhile.
+#[test]
+fn the_running_owed_total_matches_the_loop_after_random_operations() {
+    random_owed_run(0x9E37_79B9_7F4A_7C15);
+}
+#[test]
+fn the_running_owed_total_matches_the_loop_with_another_seed() {
+    random_owed_run(0xDEAD_BEEF_1234_5678);
+}
+#[test]
+fn the_running_owed_total_matches_the_loop_with_a_third_seed() {
+    random_owed_run(42);
+}
+
+fn random_owed_run(seed: u64) {
+    let mut rng = Rng(seed);
+    let mut ts = DAY;
+    at(admin(), 1, ts);
+    let mut c = Contract::new(config());
+    at(admin(), 1, ts);
+    c.set_look("tophat".into(), look("outfit", Some("head"), NEAR / 100));
+    let owners = [alice(), bob()];
+    // pets that lived before the running total did: their changes stay out of it until counted
+    let mut ids: Vec<TokenId> = vec![];
+    for i in 0..8 {
+        at(owners[i % 2].clone(), NEAR / 10 + NEAR / 5 + rng.below(3 * NEAR as u64 / 1_000_000) as u128 * 1_000_000, ts);
+        ids.push(c.mint("Biscuit".into(), None).id);
+    }
+    let owner_of = |c: &Contract, id: &TokenId| c.tokens.owner_by_id.get(id).unwrap();
+    let mut counting = true;
+    let mut ran = [0u32; 17];
+    for step in 0..900 {
+        ts += 3_600_000_000_000; // an hour a step, so days and awards roll over
+        // count a few token ids every so often, while everything else goes on
+        if counting && step % 7 == 3 {
+            at(admin(), 1, ts);
+            let v = c.init_owed_total(2, None);
+            counting = !v.ready;
+            assert_owed_book(&c, step);
+            continue;
+        }
+        if ids.is_empty() {
+            at(alice(), NEAR, ts);
+            ids.push(c.mint("Biscuit".into(), None).id);
+            continue;
+        }
+        let id = ids[rng.below(ids.len() as u64) as usize].clone();
+        let pet = c.pets.get(&id).unwrap().clone();
+        let owner = owner_of(&c, &id);
+        match rng.below(17) {
+            0 => {
+                at(owners[rng.below(2) as usize].clone(), NEAR / 10 + NEAR / 5 + rng.below(1000) as u128 * NEAR / 1000, ts);
+                ids.push(c.mint("Biscuit".into(), None).id);
+                ran[0] += 1;
+            }
+            1 => {
+                at(bob(), MIN_FEED + rng.below(2000) as u128 * NEAR / 1000, ts);
+                c.feed(id.clone()); ran[1] += 1;
+            }
+            2 => {
+                let cost = MIN_FEED / 2;
+                if pet.mood != Mood::Asleep && pet.balance > 0 && pet.daily_spent + cost <= daily_cap(pet.level) {
+                    at(brain(), 0, ts);
+                    c.charge_inference(id.clone(), U128(cost), None, None); ran[2] += 1;
+                }
+            }
+            3 => {
+                let amount = NEAR / 100;
+                let today = ts / DAY;
+                let spent = if c.awards_day == today { c.awards_today } else { 0 };
+                if spent + amount <= MAX_AWARDS_PER_DAY && amount <= c.treasury {
+                    at(brain(), 0, ts);
+                    c.award(id.clone(), U128(amount), "race".into()); ran[3] += 1;
+                }
+            }
+            4 => {
+                at(arena(), 0, ts);
+                c.lock_stake_for(id.clone(), U128(rng.below(20) as u128 * NEAR / 1000), owner.clone()); ran[4] += 1;
+            }
+            5 => {
+                if pet.locked > 0 {
+                    at(arena(), 0, ts);
+                    c.unlock(id.clone(), U128(pet.locked / 2 + 1)); ran[5] += 1;
+                }
+            }
+            6 => {
+                if pet.locked > 0 {
+                    at(arena(), 0, ts);
+                    let to = if rng.below(3) == 0 { PayTo::Treasury } else { PayTo::Pet { pet_id: ids[rng.below(ids.len() as u64) as usize].clone(), reason: "duel_win".into() } };
+                    c.pay_from_locked(id.clone(), U128(pet.locked), to); ran[6] += 1;
+                }
+            }
+            7 => {
+                at(arena(), rng.below(50) as u128 * NEAR / 1000, ts);
+                c.credit(id.clone(), if rng.below(2) == 0 { "job".into() } else { "duel_win".into() }); ran[7] += 1;
+            }
+            8 => {
+                if pet.locked > 0 {
+                    at(admin(), 1, ts);
+                    c.admin_release(id.clone(), U128(pet.locked)); ran[8] += 1;
+                }
+            }
+            9 => {
+                at(admin(), 1, ts);
+                c.fast_forward(id.clone(), 0, true); ran[9] += 1;
+            }
+            10 => {
+                let amount = NEAR + rng.below(1000) as u128 * NEAR / 1000;
+                let room = c.savings.contains_key(&id) || c.savings.len() < savings::MAX_JARS;
+                if c.savings_book.busy_since.is_none() && room && pet.balance > amount + MIN_FEED {
+                    at(owner.clone(), 1, ts);
+                    let _ = c.save(id.clone(), U128(amount));
+                    c.finish_save(&id, amount, rng.below(4) != 0); ran[10] += 1;
+                }
+            }
+            11 => {
+                let jar = c.savings.get(&id).cloned().unwrap_or_default();
+                if jar.principal > 0 {
+                    let amount = if rng.below(2) == 0 || jar.principal < 2 * NEAR { jar.principal } else { jar.principal - NEAR };
+                    at(owner.clone(), 1, ts);
+                    c.unsave(id.clone(), U128(amount), None); ran[11] += 1;
+                }
+            }
+            12 => {
+                if c.savings_book.cycle.is_none() && c.savings_book.busy_since.is_none() {
+                    let staked = c.savings_book.principal_total + c.savings_book.queued + rng.below(100) as u128 * NEAR / 1000;
+                    at(alice(), 0, ts);
+                    if c.begin_cycle(staked).is_some() {
+                        c.finish_unstake(true);
+                        c.finish_withdraw(true); ran[12] += 1;
+                    }
+                }
+            }
+            13 => {
+                let jar = c.savings.get(&id).cloned().unwrap_or_default();
+                if pet.locked == 0 && jar.principal == 0 && jar.withdrawing == 0 && c.savings_book.busy_since.is_none() {
+                    at(owner.clone(), 1, ts);
+                    let _ = c.retire(id.clone());
+                    ids.retain(|x| x != &id); ran[13] += 1;
+                }
+            }
+            14 => {
+                let item = ITEMS[rng.below(ITEMS.len() as u64) as usize];
+                if pet.mood != Mood::Asleep && pet.balance >= item.3 && c.approvals_empty(&id) {
+                    at(owner.clone(), 1, ts);
+                    c.set_outfit(id.clone(), vec![item.0.to_string()]); ran[14] += 1;
+                }
+            }
+            15 => {
+                if pet.mood != Mood::Asleep && pet.balance >= NEAR / 100 && !looks::owned_looks(&id).contains(&"tophat".to_string()) {
+                    at(owner.clone(), 1, ts);
+                    c.buy_look(id.clone(), "tophat".into(), None); ran[15] += 1;
+                }
+            }
+            _ => {
+                // a stranger's wNEAR through Intents
+                at(wrap(), 0, ts);
+                let _ = c.ft_on_transfer(bob(), U128(MIN_FEED * 3), format!("{{\"pet_id\":\"{}\"}}", id)); ran[16] += 1;
+            }
+        }
+        assert_owed_book(&c, step);
+    }
+    // finish counting, then the total is the whole loop
+    while !c.owed_book().ready {
+        at(admin(), 1, ts);
+        c.init_owed_total(3, None);
+    }
+    assert_eq!(c.owed_book().total.0, loop_owed(&c));
+    assert!(c.owed_book().total.0 > 0);
+    assert!(ran.iter().all(|n| *n > 0), "every kind of change ran: {:?}", ran);
+}
+
+impl Contract {
+    fn approvals_empty(&self, id: &TokenId) -> bool {
+        !self.is_listed(id)
+    }
+}
+
+/// Round-4 P1: breeding, a sponsorship and a shelter adoption keep the running total too.
+#[test]
+fn breeding_sponsors_and_the_shelter_keep_the_running_total() {
+    let mut c = setup();
+    testing_env!(ctx(admin(), 1, DAY).build());
+    assert!(c.init_owed_total(10, None).ready, "nothing to count yet");
+    let fee = NEAR / 20;
+    let (a, b) = breeders(&mut c, fee);
+    testing_env!(ctx(bob(), fee + NEAR / 10 + NEAR / 5, DAY + 1).build());
+    c.breed(a.clone(), b.clone(), "Crumpet".into(), stud_fee(&c, &a));
+    assert_eq!(c.owed_book().total.0, loop_owed(&c));
+    testing_env!(ctx(bob(), NEAR, DAY).build());
+    c.sponsor_sunday("1970-W01".into(), "NEAR Lagos".into(), U64(3 * DAY + 10 * 3_600_000_000_000));
+    testing_env!(ctx(admin(), 1, 3 * DAY + 10 * 3_600_000_000_000 + 1).build());
+    c.pay_sponsor("1970-W01".into(), b.clone());
+    assert_eq!(c.owed_book().total.0, loop_owed(&c));
+    // a pet left asleep for two weeks goes to the shelter with its pantry
+    let lonely = mint_for(&mut c, alice(), NEAR / 5);
+    testing_env!(ctx(admin(), 1, DAY).build());
+    c.fast_forward(lonely.clone(), 0, true);
+    c.pets.get_mut(&lonely).unwrap().last_active_at = 0;
+    c.pets.get_mut(&lonely).unwrap().last_fed_at = 0;
+    testing_env!(ctx(bob(), NEAR / 5, 30 * DAY).build());
+    c.adopt_abandoned(lonely);
+    assert_eq!(c.owed_book().total.0, loop_owed(&c));
+}
+
+/// Round-4 P1: once counted, `owed` and the treasury guard read the running total, not the pets.
+#[test]
+fn owed_reads_the_running_total_once_counted() {
+    let mut c = setup();
+    let a = mint_for(&mut c, alice(), NEAR);
+    let b = mint_for(&mut c, bob(), 2 * NEAR);
+    let before = c.owed().0;
+    assert!(!c.owed_book().ready);
+    testing_env!(ctx(admin(), 1, DAY).build());
+    let v = c.init_owed_total(1, None);
+    assert_eq!((v.cursor, v.ready, v.total.0), (1, false, 0), "token id 0 was never minted");
+    let v = c.init_owed_total(1, None);
+    assert_eq!((v.cursor, v.ready, v.total.0), (2, false, NEAR));
+    // a change to an uncounted pet stays out; it is read when the count gets there
+    testing_env!(ctx(alice(), NEAR, DAY).build());
+    c.feed(b.clone());
+    testing_env!(ctx(admin(), 1, DAY).build());
+    let v = c.init_owed_total(500, None);
+    assert!(v.ready);
+    assert_eq!(v.total.0, loop_owed(&c));
+    assert_eq!(c.owed().0, before + NEAR * 98 / 100 - FEEDER_STORAGE + NEAR * 2 / 100, "the feed's fee went to the treasury");
+    // proof that the loop is no longer read: a change that skips the books shows in the loop only
+    c.pets.get_mut(&a).unwrap().balance += 7;
+    assert_eq!(c.owed().0 + 7, loop_owed(&c) + c.pantry_total + c.treasury + looks::sponsor_pot());
+    // counting again does nothing; a restart counts from scratch
+    assert_eq!(c.init_owed_total(500, None).total.0, v.total.0);
+    let r = c.init_owed_total(500, Some(true));
+    assert!(r.ready);
+    assert_eq!(r.total.0, loop_owed(&c));
+    assert_eq!(c.owed_sum_page(0, 100).0, loop_owed(&c));
+}
+
+#[test]
+fn only_the_admin_counts_the_owed_total_with_one_yocto() {
+    let mut c = setup();
+    mint_for(&mut c, alice(), NEAR);
+    assert!(panics(&mut c, |c| { testing_env!(ctx(alice(), 1, DAY).build()); c.init_owed_total(10, None); }));
+    assert!(panics(&mut c, |c| { testing_env!(ctx(admin(), 0, DAY).build()); c.init_owed_total(10, None); }));
+    testing_env!(ctx(admin(), 1, DAY).build());
+    assert!(c.init_owed_total(10, None).ready);
+}
+
+/// A cycle that the pool has released, ready for its withdraw.
+fn released_cycle(c: &mut Contract) -> (TokenId, u128) {
+    let a = mint_for(c, alice(), 12 * NEAR);
+    save_ok(c, alice(), &a, 6 * NEAR);
+    testing_env!(ctx(alice(), 1, DAY).build());
+    c.unsave(a.clone(), U128(2 * NEAR), None);
+    testing_env!(ctx(alice(), 0, DAY).epoch_height(10).build());
+    let amount = c.begin_cycle(6 * NEAR).unwrap();
+    c.finish_unstake(true);
+    (a, amount)
+}
+
+/// Round-4 P2: the payout callback failed after the pool paid. The admin's finish asks the pool,
+/// sees our unstaked balance is gone, and pays the cycle, once.
+#[test]
+fn the_admin_finishes_a_cycle_whose_payout_callback_failed() {
+    let mut c = setup();
+    let (a, amount) = released_cycle(&mut c);
+    // the withdraw went through, its callback ran out of gas: busy stays set, the cycle stays
+    c.savings_book.busy_since = Some(DAY);
+    let bowl = c.get_pet(a.clone()).unwrap().balance.0;
+    // too early for the admin: the callback may still come
+    assert!(panics(&mut c, |c| { let mut b = ctx(admin(), 1, DAY + 10); b.epoch_height(20); testing_env!(b.build()); let _ = c.savings_finish_cycle(); }));
+    let mut b = ctx(admin(), 1, DAY + savings::STUCK_NANOS);
+    b.epoch_height(20).account_balance(NearToken::from_near(1_000));
+    testing_env!(b.build());
+    let _ = c.savings_finish_cycle();
+    assert!(c.savings_book().busy);
+    assert_eq!(c.on_savings_checked(U128(amount), Ok(U128(3))), "finished");
+    assert!(c.savings_book().cycle.is_none());
+    assert!(!c.savings_book().busy);
+    assert_eq!(c.get_pet(a.clone()).unwrap().balance.0, bowl + 2 * NEAR);
+    assert_eq!(c.savings_of(a).withdrawing.0, 0);
+    // nothing left to finish: it can't pay twice
+    assert!(panics(&mut c, |c| { let mut b = ctx(admin(), 1, DAY + savings::STUCK_NANOS); b.epoch_height(20); testing_env!(b.build()); let _ = c.savings_finish_cycle(); }));
+}
+
+/// Round-4 P2: if the pool still holds the cycle unstaked, the finish does nothing and the tick withdraws it.
+#[test]
+fn the_admin_finish_does_nothing_while_the_pool_still_holds_the_cycle() {
+    let mut c = setup();
+    let (a, amount) = released_cycle(&mut c);
+    let bowl = c.get_pet(a.clone()).unwrap().balance.0;
+    let mut b = ctx(admin(), 1, DAY);
+    b.epoch_height(20);
+    testing_env!(b.build());
+    let _ = c.savings_finish_cycle();
+    assert!(c.on_savings_checked(U128(amount), Ok(U128(amount))).contains("still unstaked"));
+    assert!(c.savings_book().cycle.is_some());
+    assert!(!c.savings_book().busy);
+    assert_eq!(c.get_pet(a.clone()).unwrap().balance.0, bowl);
+    // the pool did not answer: nothing either
+    let _ = c.savings_finish_cycle();
+    assert!(c.on_savings_checked(U128(amount), Err(PromiseError::Failed)).contains("did not answer"));
+    assert!(c.savings_book().cycle.is_some());
+    // the regular tick still works from here
+    assert!(matches!(c.savings_tick(), PromiseOrValue::Promise(_)));
+}
+
+#[test]
+fn the_admin_finish_waits_for_the_pool_and_is_admin_only() {
+    let mut c = setup();
+    let (_, _) = released_cycle(&mut c);
+    // the pool has not released it yet
+    assert!(panics(&mut c, |c| { let mut b = ctx(admin(), 1, DAY); b.epoch_height(11); testing_env!(b.build()); let _ = c.savings_finish_cycle(); }));
+    assert!(panics(&mut c, |c| { let mut b = ctx(alice(), 1, DAY); b.epoch_height(20); testing_env!(b.build()); let _ = c.savings_finish_cycle(); }));
+    assert!(panics(&mut c, |c| { let mut b = ctx(admin(), 0, DAY); b.epoch_height(20); testing_env!(b.build()); let _ = c.savings_finish_cycle(); }));
+}
+
+/// Round-4 P3: a new jar starts at 1 NEAR; a jar is emptied all the way or keeps 1 NEAR.
+#[test]
+fn a_new_jar_starts_at_one_near() {
+    let mut c = setup();
+    let id = mint_for(&mut c, alice(), 5 * NEAR);
+    assert!(panics(&mut c, |c| { testing_env!(ctx(alice(), 1, DAY).build()); let _ = c.save(id.clone(), U128(NEAR / 2)); }), "half a NEAR can't open a jar");
+    save_ok(&mut c, alice(), &id, NEAR);
+    // a jar in use takes top-ups from 0.1 NEAR
+    save_ok(&mut c, alice(), &id, NEAR / 10);
+    assert_eq!(c.savings_of(id.clone()).principal.0, NEAR + NEAR / 10);
+    assert!(panics(&mut c, |c| { testing_env!(ctx(alice(), 1, DAY).build()); c.unsave(id.clone(), U128(NEAR / 2), None); }), "0.6 NEAR left is a dust jar");
+    testing_env!(ctx(alice(), 1, DAY).build());
+    c.unsave(id.clone(), U128(NEAR / 10), None);
+    c.unsave(id.clone(), U128(NEAR), None);
+    assert_eq!(c.savings_of(id).principal.0, 0);
+}
+
+#[test]
+fn a_jar_opened_under_the_old_minimum_keeps_working() {
+    let mut c = setup();
+    let id = mint_for(&mut c, alice(), 5 * NEAR);
+    // a 0.3 NEAR jar from before the round-4 minimum
+    c.savings.insert(id.clone(), Savings { principal: 3 * NEAR / 10, ..Default::default() });
+    c.savings_book.principal_total = 3 * NEAR / 10;
+    save_ok(&mut c, alice(), &id, NEAR / 10);
+    testing_env!(ctx(alice(), 1, DAY).build());
+    c.unsave(id.clone(), U128(NEAR / 10), None);
+    c.unsave(id.clone(), U128(3 * NEAR / 10), None);
+    assert_eq!(c.savings_of(id).principal.0, 0);
+}
+
+/// Round-4 P4: savings asked back keep their share of the yield they earned before the next count.
+#[test]
+fn unsaving_keeps_the_yield_earned_so_far() {
+    let mut c = setup();
+    let a = mint_for(&mut c, alice(), 12 * NEAR);
+    let b = mint_for(&mut c, bob(), 12 * NEAR);
+    save_ok(&mut c, alice(), &a, 3 * NEAR);
+    save_ok(&mut c, bob(), &b, NEAR);
+    testing_env!(ctx(alice(), 0, DAY).epoch_height(10).build());
+    assert_eq!(c.begin_cycle(4 * NEAR), None, "both mature");
+    // alice takes everything back before the next count: it stayed staked and earned until then
+    testing_env!(ctx(alice(), 1, DAY).build());
+    c.unsave(a.clone(), U128(3 * NEAR), None);
+    let gain = 4 * NEAR / 1000;
+    testing_env!(ctx(alice(), 0, DAY).epoch_height(12).build());
+    let amount = c.begin_cycle(4 * NEAR + gain).unwrap();
+    assert_eq!(amount, 3 * NEAR + gain);
+    let cy = c.savings_book().cycle.unwrap();
+    let got = |id: &TokenId| cy.payouts.iter().find(|p| &p.0 == id).unwrap().1 .0;
+    assert_eq!(got(&a), 3 * gain / 4, "alice's share stays hers");
+    assert_eq!(got(&b), gain / 4);
+    assert_eq!(c.savings_book().last_matured.0, 4 * NEAR);
+    c.finish_unstake(true);
+    let bowl = c.get_pet(a.clone()).unwrap().balance.0;
+    c.finish_withdraw(true);
+    let y = 3 * gain / 4;
+    assert_eq!(c.get_pet(a.clone()).unwrap().balance.0, bowl + 3 * NEAR + y - y * SAVINGS_FEE_BPS / 10_000);
+    // the weight is used once: the next count splits over principal only
+    let m: LookupMap<TokenId, u128> = LookupMap::new(StorageKey::UnsavedMatured);
+    assert!(m.get(&a).is_none());
+}
+
+#[test]
+fn fresh_savings_asked_back_take_no_yield() {
+    let mut c = setup();
+    let a = mint_for(&mut c, alice(), 12 * NEAR);
+    let b = mint_for(&mut c, bob(), 12 * NEAR);
+    save_ok(&mut c, bob(), &b, NEAR);
+    testing_env!(ctx(alice(), 0, DAY).epoch_height(10).build());
+    c.begin_cycle(NEAR);
+    save_ok(&mut c, alice(), &a, 2 * NEAR);
+    testing_env!(ctx(alice(), 1, DAY).build());
+    c.unsave(a.clone(), U128(2 * NEAR), None);
+    testing_env!(ctx(alice(), 0, DAY).epoch_height(12).build());
+    let gain = NEAR / 1000;
+    c.begin_cycle(3 * NEAR + gain).unwrap();
+    let cy = c.savings_book().cycle.unwrap();
+    assert_eq!(cy.payouts.iter().find(|p| p.0 == a).unwrap().1 .0, 0, "fresh savings had not started earning");
+    assert_eq!(cy.payouts.iter().find(|p| p.0 == b).unwrap().1 .0, gain);
+}
+
+/// The pet comes back from `nft_transfer_call`: the receiver's resolution says "give it back".
+fn resolve_returned(c: &mut Contract, id: &TokenId, returned: bool) -> bool {
+    let b = ctx(accounts(0), 0, DAY + 20);
+    testing_env!(
+        b.build(),
+        near_sdk::test_vm_config(),
+        near_sdk::RuntimeFeesConfig::test(),
+        Default::default(),
+        vec![near_sdk::PromiseResult::Successful(if returned { b"true".to_vec() } else { b"false".to_vec() })]
+    );
+    c.nft_resolve_transfer(alice(), bob(), id.clone(), None)
+}
+
+/// Round-4 P5: a pet handed back after nft_transfer_call starts a new pocket epoch and loses any stud
+/// listing the receiver made.
+#[test]
+fn a_pet_handed_back_after_transfer_call_starts_a_new_pocket_epoch() {
+    let mut c = setup();
+    let id = mint_for(&mut c, alice(), NEAR);
+    testing_env!(ctx(alice(), 1, DAY + 10).build());
+    let _ = c.nft_transfer_call(bob(), id.clone(), None, None, "".into());
+    let epoch = c.pocket_of(id.clone()).epoch;
+    // while it held the pet, the receiver listed it at stud
+    c.studs.insert(id.clone(), NEAR / 10);
+    assert!(!resolve_returned(&mut c, &id, true));
+    assert_eq!(c.nft_token(id.clone()).unwrap().owner_id, alice());
+    assert_eq!(c.pocket_of(id.clone()).epoch, epoch + 1);
+    assert!(c.get_pet(id).unwrap().stud_fee.is_none());
+}
+
+#[test]
+fn a_pet_kept_after_transfer_call_keeps_its_epoch() {
+    let mut c = setup();
+    let id = mint_for(&mut c, alice(), NEAR);
+    testing_env!(ctx(alice(), 1, DAY + 10).build());
+    let _ = c.nft_transfer_call(bob(), id.clone(), None, None, "".into());
+    let epoch = c.pocket_of(id.clone()).epoch;
+    assert!(resolve_returned(&mut c, &id, false));
+    assert_eq!(c.nft_token(id.clone()).unwrap().owner_id, bob());
+    assert_eq!(c.pocket_of(id).epoch, epoch);
+}
+
+/// Round-4 P6: `release_hold` needs the 1 yoctoNEAR `set_hold` asks for (it is #[payable] now; a unit
+/// test can't see the attribute, the ABI can).
+#[test]
+#[should_panic(expected = "Requires attached deposit of exactly 1 yoctoNEAR")]
+fn releasing_a_hold_needs_one_yocto() {
+    let mut c = setup();
+    let id = held(&mut c);
+    testing_env!(ctx(admin(), 0, DAY + 10).build());
+    c.release_hold(id);
+}
+
+/// Round-4 P7: holds back to back count as one stretch of at most 45 days; a longer ask is cut.
+#[test]
+fn the_brain_cannot_hold_a_pet_past_45_days_in_a_row() {
+    let mut c = setup();
+    let id = mint_for(&mut c, alice(), NEAR / 5);
+    let start = DAY;
+    testing_env!(ctx(brain(), 0, start).build());
+    c.hold_for_market(id.clone(), U64(start + 30 * DAY));
+    // 29 days on, the brain asks for 30 more: cut to 45 days from the start
+    testing_env!(ctx(brain(), 0, start + 29 * DAY).build());
+    c.hold_for_market(id.clone(), U64(start + 59 * DAY));
+    assert_eq!(c.market_hold_of(id.clone()), Some(U64(start + 45 * DAY)));
+    // the hold ends; asked again within the day's rest, it is the same stretch: nothing is placed
+    testing_env!(ctx(brain(), 0, start + 45 * DAY + 10).build());
+    c.hold_for_market(id.clone(), U64(start + 50 * DAY));
+    assert_eq!(c.market_hold_of(id.clone()), None);
+    testing_env!(ctx(alice(), 1, start + 45 * DAY + 20).build());
+    c.nft_transfer(bob(), id.clone(), None, None);
+    // after a day free, a new stretch may start
+    testing_env!(ctx(brain(), 0, start + 46 * DAY + 20).build());
+    c.hold_for_market(id.clone(), U64(start + 50 * DAY));
+    assert_eq!(c.market_hold_of(id.clone()), Some(U64(start + 50 * DAY)));
+}
+
+#[test]
+fn short_holds_back_to_back_are_one_stretch() {
+    let mut c = setup();
+    let id = mint_for(&mut c, alice(), NEAR / 5);
+    let hour = 3_600_000_000_000;
+    let mut t = DAY;
+    // a two-day riddle hold, then the next one an hour after it ends: one stretch, cut at 45 days
+    while t < DAY + 45 * DAY {
+        testing_env!(ctx(brain(), 0, t).build());
+        c.hold_for_market(id.clone(), U64(t + 2 * DAY));
+        assert!(c.market_hold_of(id.clone()).unwrap().0 <= DAY + 45 * DAY);
+        t += 2 * DAY + hour;
+    }
+    // the stretch is over: an hour later the pet is free, and a new ask within the day's rest is not placed
+    testing_env!(ctx(brain(), 0, DAY + 45 * DAY + hour).build());
+    assert_eq!(c.market_hold_of(id.clone()), None);
+    c.hold_for_market(id.clone(), U64(DAY + 47 * DAY));
+    assert_eq!(c.market_hold_of(id.clone()), None, "it rests a day first");
+    testing_env!(ctx(alice(), 1, DAY + 45 * DAY + 2 * hour).build());
+    c.nft_transfer(bob(), id.clone(), None, None);
+    // rested: a new stretch
+    testing_env!(ctx(brain(), 0, DAY + 46 * DAY + 2 * hour).build());
+    c.hold_for_market(id.clone(), U64(DAY + 48 * DAY));
+    assert_eq!(c.market_hold_of(id), Some(U64(DAY + 48 * DAY)));
+}
+
+#[test]
+fn the_admins_hold_starts_a_new_stretch() {
+    let mut c = setup();
+    let id = mint_for(&mut c, alice(), NEAR / 5);
+    testing_env!(ctx(brain(), 0, DAY).build());
+    c.hold_for_market(id.clone(), U64(DAY + 40 * DAY));
+    testing_env!(ctx(admin(), 1, DAY + 39 * DAY).build());
+    c.set_hold(id.clone(), Some(U64(DAY + 41 * DAY)));
+    testing_env!(ctx(brain(), 0, DAY + 40 * DAY).build());
+    c.hold_for_market(id.clone(), U64(DAY + 60 * DAY));
+    assert_eq!(c.market_hold_of(id), Some(U64(DAY + 60 * DAY)), "45 days from the admin's word");
+}
+
+/// Round-4 P8: admin calls need 1 yoctoNEAR; the brain's key still calls with nothing.
+#[test]
+fn admin_calls_need_one_yocto_and_the_brain_needs_none() {
+    let mut c = setup();
+    let id = mint_for(&mut c, alice(), NEAR);
+    earned_shop(&mut c);
+    assert!(panics(&mut c, |c| { testing_env!(ctx(admin(), 0, DAY).build()); c.set_prompts(vec![("shared".into(), "x".into())]); }), "set_prompts");
+    assert!(panics(&mut c, |c| { testing_env!(ctx(admin(), 0, DAY).build()); c.refresh_media(vec![id.clone()]); }), "refresh_media");
+    assert!(panics(&mut c, |c| { testing_env!(ctx(admin(), 0, DAY).build()); c.hold_for_market(id.clone(), U64(2 * DAY)); }), "hold_for_market");
+    assert!(panics(&mut c, |c| { testing_env!(ctx(admin(), 0, DAY).build()); c.grant_earned(id.clone(), "streak-bandana".into(), "streak:7".into()); }), "grant_earned");
+    assert!(panics(&mut c, |c| { testing_env!(ctx(admin(), 0, DAY).build()); c.grant_look(id.clone(), "streak-bandana".into()); }), "grant_look");
+    testing_env!(ctx(admin(), 1, DAY).build());
+    c.set_prompts(vec![("shared".into(), "x".into())]);
+    c.refresh_media(vec![id.clone()]);
+    c.hold_for_market(id.clone(), U64(2 * DAY));
+    c.grant_earned(id.clone(), "streak-bandana".into(), "streak:7".into());
+    testing_env!(ctx(brain(), 0, DAY + 1).build());
+    c.hold_for_market(id.clone(), U64(3 * DAY));
+    c.grant_earned(id.clone(), "circle-pin".into(), "circle:14".into());
+    assert_eq!(c.market_hold_of(id.clone()), Some(U64(3 * DAY)));
+    assert_eq!(c.looks_of(id).owned.len(), 2);
+}
+
+#[test]
+#[should_panic(expected = "Requires attached deposit of exactly 1 yoctoNEAR")]
+fn a_sponsor_refund_needs_one_yocto() {
+    let mut c = setup();
+    testing_env!(ctx(bob(), NEAR, DAY).build());
+    c.sponsor_sunday("1970-W01".into(), "NEAR Lagos".into(), U64(3 * DAY + 10 * 3_600_000_000_000));
+    testing_env!(ctx(bob(), 0, 30 * DAY).build());
+    let _ = c.refund_sponsor("1970-W01".into());
+}
+
+#[test]
+fn a_sponsor_takes_an_unpaid_sunday_back_with_one_yocto() {
+    let mut c = setup();
+    testing_env!(ctx(bob(), NEAR, DAY).build());
+    c.sponsor_sunday("1970-W01".into(), "NEAR Lagos".into(), U64(3 * DAY + 10 * 3_600_000_000_000));
+    let owed = c.owed().0;
+    testing_env!(ctx(bob(), 1, 30 * DAY).build());
+    let _ = c.refund_sponsor("1970-W01".into());
+    assert_eq!(c.owed().0, owed - NEAR);
 }

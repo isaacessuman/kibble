@@ -250,8 +250,11 @@ impl Contract {
 
     /// A season pass reward, granted by the brain once the pet has played the Sundays it needs.
     /// Only ever a reward of a pass the pet holds.
+    /// The brain's key attaches nothing; the admin attaches 1 yoctoNEAR.
+    #[payable]
     pub fn grant_look(&mut self, pet_id: TokenId, sku: String) {
         self.assert_admin_or_brain();
+        self.assert_admin_yocto();
         require!(self.pets.contains_key(&pet_id), "No such pet");
         let look = catalogue().get(&sku).cloned().expect("No such look");
         require!(look.kind == "reward", "Only pass rewards are granted");
@@ -269,8 +272,11 @@ impl Contract {
     /// An earned look (a 7-day streak's bandana, a rivalry's ribbon), granted by the brain when the
     /// pet earns it; no pass needed, and never sold. Granting one the pet already owns does nothing.
     /// It is worn through `equip_look` like any other.
+    /// The brain's key attaches nothing; the admin attaches 1 yoctoNEAR.
+    #[payable]
     pub fn grant_earned(&mut self, pet_id: TokenId, sku: String, reason: String) {
         self.assert_admin_or_brain();
+        self.assert_admin_yocto();
         require!(self.pets.contains_key(&pet_id), "No such pet");
         require!(reason.len() <= 64, "Reason is too long");
         let look = catalogue().get(&sku).cloned().expect("No such look");
@@ -337,6 +343,7 @@ impl Contract {
             let pet = self.pets.get_mut(&pet_id).expect("No such pet");
             settle_lock(&pet_id, pet.balance);
             pet.balance += sp.amount.0 - fee;
+            owed_shift(&pet_id, sp.amount.0 - fee, 0);
             pet.earned += sp.amount.0 - fee;
             if pet.mood == Mood::Asleep && pet.balance > 0 {
                 pet.mood = Mood::Hungry;
@@ -351,7 +358,10 @@ impl Contract {
     }
 
     /// The sponsor takes the money back if nobody was paid within a week after that Sunday.
+    /// Attach 1 yoctoNEAR (a full-access signature), so a site's function-call key can't call it.
+    #[payable]
     pub fn refund_sponsor(&mut self, week: String) -> Promise {
+        assert_one_yocto();
         let mut s = sponsors_map();
         let mut sp = s.get(&week).cloned().expect("No sponsor that week");
         require!(env::predecessor_account_id() == sp.account, "Only the sponsor");
@@ -406,6 +416,7 @@ impl Contract {
                     pet.daily_spent += price;
                 }
                 pet.balance -= price;
+                owed_shift(pet_id, 0, price);
                 spend_lock(pet_id, price);
             }
             if let Some(name) = new_name {

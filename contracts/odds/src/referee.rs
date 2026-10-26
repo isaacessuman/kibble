@@ -116,7 +116,47 @@ pub fn eth_signer(text: &[u8], signature: &str) -> Option<String> {
 
 /// Check a signed verdict for riddle market `market` ("<contract>:<id>") whose committed riddle is
 /// `riddle`. Returns whether the referee says the pet cracked it, or why the verdict is refused.
-pub fn check(referee: &Referee, market: &str, riddle: &RiddleReveal, request_text: &str, response_text: &str, signature: &str) -> Result<SignedVerdict, String> {
+/// A string as JavaScript's JSON.stringify writes it (the app builds every request with it): quotes and
+/// backslashes escaped, \b \t \n \f \r, other control characters as lowercase \u00xx, everything else
+/// as is. serde_json writes strings exactly that way (and a Rust string holds no lone surrogate).
+pub fn js(s: &str) -> String {
+    serde_json::to_string(s).unwrap_or_default()
+}
+
+/// A list of strings as JSON.stringify writes it: no spaces.
+pub fn js_list(v: &[String]) -> String {
+    format!("[{}]", v.iter().map(|x| js(x)).collect::<Vec<_>>().join(","))
+}
+
+/// The tail every referee call shares (lib/referee.ts, lib/signed-rules.ts), after the messages.
+pub fn tail(max_tokens: u64, json_reply: bool) -> String {
+    format!(
+        "\"max_tokens\":{},\"temperature\":0,\"chat_template_kwargs\":{{\"enable_thinking\":false}}{}}}",
+        max_tokens,
+        if json_reply { ",\"response_format\":{\"type\":\"json_object\"}" } else { "" }
+    )
+}
+
+/// The head every call shares: the model and the two messages, the system prompt and one question.
+pub fn head(model: &str, system: &str, question: &str) -> String {
+    format!("{{\"model\":{},\"messages\":[{{\"role\":\"system\",\"content\":{}}},{{\"role\":\"user\",\"content\":{}}}],", js(model), js(system), js(question))
+}
+
+/// The riddle referee's reply length, as the app asks for it (lib/referee.ts signedRiddleVerdict).
+pub const REFEREE_MAX_TOKENS: u64 = 160;
+
+/// The exact bytes of the riddle referee's request (upgrade 11, the 26 Oct round-4 audit A1): what
+/// lib/referee.ts `signedRiddleVerdict` sends, JSON.stringify of objects in this key order. The system
+/// prompt is the one in the request, already checked against the registered hash.
+pub fn referee_request(model: &str, system: &str, market: &str, riddle: &RiddleReveal, reply: &str) -> String {
+    let q = format!("{{\"market\":{},\"riddle\":{},\"answer\":{},\"accepted\":{},\"reply\":{}}}", js(market), js(&riddle.text), js(&riddle.answer), js_list(&riddle.accepted), js(reply));
+    format!("{}{}", head(model, system, &q), tail(REFEREE_MAX_TOKENS, true))
+}
+
+/// `strict` (markets opened from upgrade 11 on): the request must be exactly `referee_request`, byte
+/// for byte. Before it, requests were checked by what they mean, so the bytes the model read could
+/// differ from what the contract compared (escapes, key order): the 26 Oct round-4 audit, A1.
+pub fn check(referee: &Referee, market: &str, riddle: &RiddleReveal, request_text: &str, response_text: &str, signature: &str, strict: bool) -> Result<SignedVerdict, String> {
     let req_sha = hex(&env::sha256_array(request_text.as_bytes()));
     let res_sha = hex(&env::sha256_array(response_text.as_bytes()));
     let signed = format!("{}:{}:{}", referee.model, req_sha, res_sha);
@@ -143,14 +183,24 @@ pub fn check(referee: &Referee, market: &str, riddle: &RiddleReveal, request_tex
         return Err("The referee call's format settings are not the canonical ones".into());
     }
     let msgs = req["messages"].as_array().ok_or("The request has no messages")?;
-    if msgs.len() != 2 || msgs[0]["role"] != "system" || msgs[1]["role"] != "user" {
-        return Err("The request must be the referee prompt and one question".into());
+    // each message is exactly a role and its content (round-4 audit A1): a "name" or any other field
+    // would reach the gateway's chat template unchecked
+    let only = |m: &Value| m.as_object().is_some_and(|o| o.len() == 2 && o.contains_key("role") && o.contains_key("content"));
+    if msgs.len() != 2 || msgs[0]["role"] != "system" || msgs[1]["role"] != "user" || !msgs.iter().all(only) {
+        return Err("The request must be the referee prompt and one question, each message only a role and its content".into());
     }
     let system = msgs[0]["content"].as_str().ok_or("No referee prompt")?;
     if hex(&env::sha256_array(system.as_bytes())) != referee.prompt_sha256 {
         return Err("The referee was not given the registered prompt".into());
     }
-    check_question(msgs[1]["content"].as_str().ok_or("No question")?, market, riddle)?;
+    let question = msgs[1]["content"].as_str().ok_or("No question")?;
+    check_question(question, market, riddle)?;
+    if strict {
+        let reply = serde_json::from_str::<Value>(question).ok().and_then(|q| q["reply"].as_str().map(|s| s.to_string())).unwrap_or_default();
+        if request_text != referee_request(&referee.model, system, market, riddle, &reply) {
+            return Err("The referee request is not the canonical one byte for byte (lib/referee.ts)".into());
+        }
+    }
 
     let res: Value = serde_json::from_str(response_text).map_err(|_| "The reply is not JSON")?;
     let content = res["choices"][0]["message"]["content"].as_str().ok_or("The reply has no content")?;

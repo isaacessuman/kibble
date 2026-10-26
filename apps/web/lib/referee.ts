@@ -2,7 +2,7 @@ import "server-only";
 import riddles from "@content/riddles.json";
 import { fetchSignature, sha256hex, verifyReply } from "./verify";
 import type { Riddle } from "./riddles";
-import { MATCH_REFEREE_PROMPT, PET_ANSWER_PROMPT, matchRequest, petAnswerRequest, readContent, readWinner } from "./signed-rules";
+import { MATCH_REFEREE_PROMPT, PET_ANSWER_PROMPT, matchRequest, petAnswerRequest, readContent, readWinner, riddleRefereeRequest } from "./signed-rules";
 
 /* The referee for riddle markets, with proof. The odds contract settles a riddle market only on a
    verdict the referee model signed inside its enclave on NEAR AI Cloud (contracts/odds/src/referee.rs),
@@ -12,7 +12,9 @@ import { MATCH_REFEREE_PROMPT, PET_ANSWER_PROMPT, matchRequest, petAnswerRequest
 
    The request shape is part of the contract's checks: two messages, the registered prompt
    (content/riddles.json `market_referee_prompt`) and one JSON question
-   {market, riddle, answer, accepted, reply}. Change it only together with the contract.
+   {market, riddle, answer, accepted, reply}. Change it only together with the contract: from odds
+   upgrade 11 (round-4 audit A1) the contract rebuilds the request byte for byte
+   (`referee::referee_request`), key order and max_tokens included.
 
    Upgrade 10 (lib/signed-rules.ts): the reply is the pet's own answer, itself a signed call to the
    pet-answer model, and a Sunday match is judged the same way by the match referee. The model and the
@@ -123,15 +125,7 @@ export async function signedMatchVerdict(signer: PinnedSigner, slot: string, pet
     `exact`: the reply goes in byte for byte (upgrade 10: it must equal the pet's signed answer);
     otherwise it is cut to 600 characters as before. */
 export async function signedRiddleVerdict(market: string, riddle: Pick<Riddle, "text" | "answer" | "accepted">, reply: string, exact = false): Promise<SignedRiddleVerdict> {
-  const question = JSON.stringify({ market, riddle: riddle.text, answer: riddle.answer, accepted: riddle.accepted, reply: exact ? reply : reply.slice(0, 600) });
-  const body = {
-    model: REFEREE_MODEL,
-    messages: [{ role: "system", content: MARKET_REFEREE_PROMPT }, { role: "user", content: question }],
-    max_tokens: 160,
-    temperature: 0,
-    chat_template_kwargs: { enable_thinking: false },
-    response_format: { type: "json_object" },
-  };
+  const body = riddleRefereeRequest(REFEREE_MODEL, MARKET_REFEREE_PROMPT, market, riddle, exact ? reply : reply.slice(0, 600));
   let reason = "";
   const { value, proof } = await signedCall(body, (t) => { const v = readCracked(t); reason = v.reason; return v.cracked; }, "the referee");
   return { cracked: value, reason, proof: { ...proof, market } };

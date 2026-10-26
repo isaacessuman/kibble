@@ -5,7 +5,7 @@
 //! by people, so that NEAR is escrowed here and forwarded on settlement.
 
 use near_sdk::borsh::{BorshDeserialize, BorshSerialize};
-use near_sdk::json_types::U128;
+use near_sdk::json_types::{U128, U64};
 use near_sdk::serde::Deserialize;
 use near_sdk::store::{IterableMap, IterableSet, LookupMap};
 use near_sdk::{
@@ -67,6 +67,9 @@ enum StorageKey {
     // the audit of 26 Oct, round 3: appended too
     /// Open challenges from one pet to one other pet, by "challenger>challenged".
     OpenPair,
+    // the audit of 26 Oct, round 4: appended too
+    /// When a duel ended (settled, drawn or cancelled), shown as `settled_at` by `get_duel`.
+    SettledAt,
 }
 
 /// Totals keys: NEAR owed to accounts, the next owed-leg id, the first duel the open counters count.
@@ -79,6 +82,17 @@ const T_OPEN_ALL: u8 = 4;
 /// Bounties held for jobs (open, assigned, delivered or refunding). Absent until the first job
 /// write after the upgrade, which starts it from one scan of the jobs.
 const T_ESCROW: u8 = 5;
+/// Bytes kept free for the storage that open duels and jobs will still add after their room check
+/// (indexes, accept, settlement text, stamps, failed legs), so that growth can never eat escrow.
+const T_RESERVED: u8 = 6;
+/// The first duel and the first job that hold a reservation (and the first duel the accepted
+/// counter counts). Records made before the upgrade never reserved, so they never release.
+const T_RESERVE_FROM: u8 = 7;
+const T_JOB_RESERVE_FROM: u8 = 8;
+/// Accepted duels waiting for a verdict (from T_RESERVE_FROM on).
+const T_ACCEPTED: u8 = 9;
+/// Sale prices attached to `buy` whose `on_sold` has not landed: owed to the seller or the buyer.
+const T_SALES: u8 = 10;
 
 /// A job may have at most this many applicants, so its record (paid for by the arena) stays small.
 const MAX_APPLICANTS: usize = 20;
@@ -89,6 +103,24 @@ const MAX_OPEN_AT_PET: usize = 10;
 const MAX_OPEN_PAIR: u32 = 2;
 /// Open challenges in the whole arena.
 const MAX_OPEN_ALL: u128 = 200;
+/// Accepted duels waiting for a verdict in the whole arena: each one holds a storage reservation.
+const MAX_ACCEPTED: u128 = 200;
+/// The most storage one duel adds after `create_duel`'s room check, on the worst path: both pets'
+/// index entries made fresh, the open-set entry, a 64-character opponent account, the accept and
+/// end stamps, a 64-byte riddle hash, a referee and a 200-byte reason, and all three legs failing
+/// into owed legs. Measured at 1,182 bytes by `r4_fixes::duel_reserve_covers_the_worst_path`
+/// (741 of them by the settlement, 441 by the three owed legs); rounded up for slack.
+const DUEL_RESERVE: u128 = 1_300;
+/// The same for a job after `post_job`: the assign, delivery and end stamps, a 128-byte output
+/// hash and the in-flight marker (measured at 328 bytes). Applicants are checked by `apply` itself.
+const JOB_RESERVE: u128 = 400;
+/// An open job nobody was assigned to can be closed by anyone after this long: the bounty goes
+/// back to the poster and the arena stops paying for the record.
+const OPEN_JOB_TTL_NS: u64 = 14 * DAY_NS;
+/// Fees for records made before the per-record snapshots (the rates in force until 26 Oct).
+const OLD_REFEREE_BPS: u16 = 500;
+const OLD_JOB_BPS: u16 = 500;
+const OLD_SALE_BPS: u16 = 300;
 /// What must be left over after storage and everything owed before the arena takes on more
 /// storage (a duel, job, applicant or listing): 0.05 NEAR. Growth stops here, long before the
 /// storage could eat escrow and block payouts.
@@ -151,18 +183,37 @@ fn open_count(key: StorageKey, k: &PetId) -> u32 {
 fn pair(a: &PetId, b: &PetId) -> PetId {
     format!("{}>{}", a, b)
 }
-/// A job's fee (the rate it was posted under; jobs from before the snapshot use today's) and pay.
-fn job_split(job_id: JobId, bounty: u128, current_bps: u16) -> (u128, u128) {
-    let bps = side_get::<u64, u16>(StorageKey::JobFee, &job_id).unwrap_or(current_bps);
+/// A job's fee (the rate it was posted under; jobs from before the snapshot were posted at 5%) and pay.
+fn job_split(job_id: JobId, bounty: u128) -> (u128, u128) {
+    let bps = side_get::<u64, u16>(StorageKey::JobFee, &job_id).unwrap_or(OLD_JOB_BPS);
     let fee = bounty * bps as u128 / BPS;
     (fee, bounty - fee)
 }
 /// Everything a duel keeps beside its record, dropped with it.
 fn clear_duel_sides(duel_id: DuelId) {
-    for key in [StorageKey::AcceptedAt, StorageKey::DuelEndedAt, StorageKey::BusySince, StorageKey::DuelFee] {
+    for key in [StorageKey::AcceptedAt, StorageKey::DuelEndedAt, StorageKey::BusySince, StorageKey::DuelFee, StorageKey::SettledAt] {
         side_del(key, &duel_id);
     }
 }
+/// Does this duel (job) hold a storage reservation? Only those made after the upgrade do.
+fn reserves(from: u8, id: u64) -> bool {
+    let f = total(from);
+    f != 0 && id as u128 >= f
+}
+/// The reservation of a duel or job that can grow no more (ended, or dropped) is given back, once.
+fn release(from: u8, id: u64, bytes: u128) {
+    if reserves(from, id) {
+        set_total(T_RESERVED, total(T_RESERVED).saturating_sub(bytes));
+    }
+}
+/// The accepted-duel counter moved by one, for duels it counts.
+fn count_accepted(duel_id: DuelId, up: bool) {
+    if reserves(T_RESERVE_FROM, duel_id) {
+        let n = total(T_ACCEPTED);
+        set_total(T_ACCEPTED, if up { n + 1 } else { n.saturating_sub(1) });
+    }
+}
+
 /// A challenge stopped being open (locked failed, accepted, cancelled, expired, declined): both
 /// counters go down, once. Duels from before the counters existed were never counted.
 fn uncount(duel_id: DuelId, pet_a: &PetId, pet_b: &PetId) {
@@ -295,6 +346,22 @@ pub struct Duel {
     pub referee: Option<PetId>,
     pub winner: Option<Winner>,
     pub reason: Option<String>,
+}
+
+/// A duel as `get_duel` shows it: the stored record plus when it ended (duels ended after the
+/// round-4 upgrade; null before that and while it is still live).
+#[near(serializers = [json])]
+#[derive(Clone, Debug)]
+pub struct DuelView {
+    #[serde(flatten)]
+    pub duel: Duel,
+    pub settled_at: Option<U64>,
+}
+impl std::ops::Deref for DuelView {
+    type Target = Duel;
+    fn deref(&self) -> &Duel {
+        &self.duel
+    }
 }
 
 #[near(serializers = [json, borsh])]
@@ -470,6 +537,11 @@ impl Contract {
         if total(T_PAIRS_FROM) == 0 {
             set_total(T_PAIRS_FROM, id as u128);
         }
+        if total(T_RESERVE_FROM) == 0 {
+            set_total(T_RESERVE_FROM, id as u128);
+        }
+        // room for everything this duel will still add, checked now with the record itself
+        set_total(T_RESERVED, total(T_RESERVED) + DUEL_RESERVE);
         bump(StorageKey::OpenByPet, &pet_a, true);
         bump(StorageKey::OpenAtPet, &pet_b, true);
         bump(StorageKey::OpenPair, &pair(&pet_a, &pet_b), true);
@@ -518,6 +590,7 @@ impl Contract {
             self.duels.remove(&duel_id);
             uncount(duel_id, &a, &b);
             clear_duel_sides(duel_id);
+            release(T_RESERVE_FROM, duel_id, DUEL_RESERVE);
             log!("duel {} dropped: pet {} does not exist", duel_id, b);
             return PromiseOrValue::Value(false);
         }
@@ -537,6 +610,7 @@ impl Contract {
         require!(duel.owner_a != owner, "You cannot accept your own challenge");
         // a challenge past its two days is expired even if nobody has called expire_duel yet
         require!(env::block_timestamp().saturating_sub(duel.created_at) < CHALLENGE_TTL_NS, "This challenge has expired");
+        require!(total(T_ACCEPTED) < MAX_ACCEPTED, "The arena has too many duels waiting for a verdict; try later");
         // ownership first, and only then the duel is held for this accept: a stranger's accept never
         // touches the duel, so nobody can keep a challenge busy by accepting it over and over
         ext_pets::ext(self.config.pets.clone())
@@ -555,6 +629,12 @@ impl Contract {
         if duel.status != DuelStatus::Open {
             return PromiseOrValue::Value(false);
         }
+        if total(T_ACCEPTED) >= MAX_ACCEPTED {
+            log!("accept of duel {} refused: too many duels waiting for a verdict", duel_id);
+            return PromiseOrValue::Value(false);
+        }
+        // counted from here (as the open counters are at create), so accepts in one block all count
+        count_accepted(duel_id, true);
         // one accept at a time: the status flips here, so a second accept or a cancel waits for the callback
         duel.status = DuelStatus::Accepting;
         duel.owner_b = Some(owner.clone());
@@ -592,6 +672,7 @@ impl Contract {
                 // still open, so it still counts against both pets' caps
                 duel.status = DuelStatus::Open;
                 duel.owner_b = None;
+                count_accepted(duel_id, false);
                 log!("duel {} accept failed: stake not locked", duel_id);
             }
         } else {
@@ -613,6 +694,7 @@ impl Contract {
                 uncount(duel_id, &duel.pet_a, &duel.pet_b);
                 self.duels.remove(&duel_id);
                 side_del(StorageKey::DuelFee, &duel_id);
+                release(T_RESERVE_FROM, duel_id, DUEL_RESERVE);
                 log!("duel {} dropped: challenger stake not locked", duel_id);
             }
         }
@@ -629,10 +711,12 @@ impl Contract {
             self.forget_duel(&a, &b, duel_id);
             uncount(duel_id, &a, &b);
             clear_duel_sides(duel_id);
+            release(T_RESERVE_FROM, duel_id, DUEL_RESERVE);
             log!("duel {} cancelled and cleared", duel_id);
         } else {
             // the stake is still locked, so the challenge is still live (and still counted)
             duel.status = DuelStatus::Open;
+            side_del(StorageKey::SettledAt, &duel_id);
             self.open_ids.insert(duel_id);
             log!("duel {} cancel failed: stake still locked, duel stays open", duel_id);
         }
@@ -688,7 +772,9 @@ impl Contract {
     /// The pets contract keeps one locked total per pet, so unlocking a stake it never locked here
     /// would free another duel's. The status gate (Locking/Accepting only, and it leaves them at
     /// once) means a duel is unstuck at most once, and a late callback finds the wrong status.
+    #[payable]
     pub fn unstick_duel(&mut self, duel_id: DuelId) -> PromiseOrValue<bool> {
+        near_sdk::assert_one_yocto();
         self.assert_admin();
         let duel = self.duels.get_mut(&duel_id).expect("No such duel");
         require!(matches!(duel.status, DuelStatus::Locking | DuelStatus::Accepting), "Duel is not stuck");
@@ -701,10 +787,12 @@ impl Contract {
             self.duels.remove(&duel_id);
             uncount(duel_id, &a, &b);
             clear_duel_sides(duel_id);
+            release(T_RESERVE_FROM, duel_id, DUEL_RESERVE);
             log!("duel {} unstuck from locking: dropped, nothing unlocked", duel_id);
             return PromiseOrValue::Value(false);
         }
         duel.owner_b = None;
+        count_accepted(duel_id, false);
         log!("duel {} unstuck from accepting: the challenger's stake unlocks", duel_id);
         PromiseOrValue::Promise(self.close_open(duel_id))
     }
@@ -715,6 +803,7 @@ impl Contract {
         self.open_ids.remove(&duel_id);
         let (pet_a, stake) = (duel.pet_a.clone(), duel.stake);
         side_set(StorageKey::DuelsInFlight, duel_id, true);
+        stamp(StorageKey::SettledAt, duel_id);
         ext_pets::ext(self.config.pets.clone())
             .with_static_gas(GAS_PETS_CALL)
             .unlock(pet_a, stake)
@@ -764,8 +853,8 @@ impl Contract {
         duel.winner = Some(winner);
         duel.reason = Some(reason);
         let (a, b, stake) = (duel.pet_a.clone(), duel.pet_b.clone(), duel.stake.0);
-        // the fee the duel was made under; duels from before the snapshot use today's
-        let bps = side_get::<u64, u16>(StorageKey::DuelFee, &duel_id).unwrap_or(self.config.referee_fee_bps);
+        // the fee the duel was made under; duels from before the snapshot were made at 5%
+        let bps = side_get::<u64, u16>(StorageKey::DuelFee, &duel_id).unwrap_or(OLD_REFEREE_BPS);
         let fee_each = stake * bps as u128 / BPS;
         let referee_target = match &referee {
             Some(r) => PayTo::Pet { pet_id: r.clone(), reason: "referee".into() },
@@ -803,6 +892,9 @@ impl Contract {
     fn pay_legs(&mut self, duel_id: DuelId, legs: Vec<Leg>, extra: Option<Promise>) -> Promise {
         side_set(StorageKey::DuelsInFlight, duel_id, true);
         stamp(StorageKey::DuelEndedAt, duel_id);
+        stamp(StorageKey::SettledAt, duel_id);
+        // settle_duel and cancel_accepted both come here, once, as the duel leaves Accepted
+        count_accepted(duel_id, false);
         let mut p = self.leg(&legs[0]);
         for l in &legs[1..] {
             p = p.and(self.leg(l));
@@ -831,6 +923,8 @@ impl Contract {
                 self.owe_leg(None, l);
             }
         }
+        // the duel can grow no more (its failed legs are written above): its reservation goes
+        release(T_RESERVE_FROM, duel_id, DUEL_RESERVE);
     }
 
     fn owe_leg(&mut self, id: Option<u64>, l: Leg) {
@@ -873,8 +967,14 @@ impl Contract {
         (from..to).filter_map(|id| side_get(StorageKey::OwedLegs, &id).map(|l| (id, l))).collect()
     }
 
-    pub fn get_duel(&self, duel_id: DuelId) -> Option<Duel> {
-        self.duels.get(&duel_id).cloned()
+    pub fn get_duel(&self, duel_id: DuelId) -> Option<DuelView> {
+        self.duels.get(&duel_id).map(|d| DuelView { duel: d.clone(), settled_at: side_get::<u64, u64>(StorageKey::SettledAt, &duel_id).map(U64) })
+    }
+
+    /// Bytes held back for open duels and jobs, accepted duels waiting for a verdict, and sale
+    /// prices in flight (for the admin page).
+    pub fn get_reserves(&self) -> (U64, U64, U128) {
+        (U64(total(T_RESERVED) as u64), U64(total(T_ACCEPTED) as u64), U128(total(T_SALES)))
     }
 
     pub fn open_duels(&self, limit: Option<u32>) -> Vec<Duel> {
@@ -921,6 +1021,10 @@ impl Contract {
         self.shift_escrow(bounty, 0);
         self.jobs.insert(id, job.clone());
         side_set(StorageKey::JobFee, id, self.config.job_fee_bps);
+        if total(T_JOB_RESERVE_FROM) == 0 {
+            set_total(T_JOB_RESERVE_FROM, id as u128);
+        }
+        set_total(T_RESERVED, total(T_RESERVED) + JOB_RESERVE);
         self.assert_room();
         job
     }
@@ -1001,7 +1105,7 @@ impl Contract {
         job.status = JobStatus::Accepted;
         job.rating = Some(rating);
         let pet = job.assigned.clone().expect("No pet assigned");
-        let (fee, pay) = job_split(job_id, job.bounty.0, self.config.job_fee_bps);
+        let (fee, pay) = job_split(job_id, job.bounty.0);
         require!(self.solvent(pay, 0), "The arena would not cover what it owes after this payment");
         side_set(StorageKey::JobsInFlight, job_id, true);
         // the fee is booked, and the rating recorded, only once the pet has actually been paid
@@ -1051,6 +1155,7 @@ impl Contract {
             }
             self.jobs.remove(&job_id);
             unstamp(job_id);
+            release(T_JOB_RESERVE_FROM, job_id, JOB_RESERVE);
             log!("job {} refunded and cleared", job_id);
         } else if let Some(job) = self.jobs.get_mut(&job_id) {
             job.status = was;
@@ -1073,6 +1178,8 @@ impl Contract {
         }
         self.fees += fee.0;
         stamp(StorageKey::JobEndedAt, job_id);
+        // paid: an accepted job is final and grows no more
+        release(T_JOB_RESERVE_FROM, job_id, JOB_RESERVE);
         match (rating, self.jobs.get(&job_id).and_then(|j| j.assigned.clone())) {
             (Some(r), Some(pet)) => PromiseOrValue::Promise(self.pets().record(pet, "job_rated".into(), Some(r))),
             _ => PromiseOrValue::Value(()),
@@ -1080,10 +1187,16 @@ impl Contract {
     }
 
     /// Poster cancels an open job and gets the bounty back. An assigned job that nobody delivered
-    /// for three days can be cancelled too, so a bounty is never stuck.
+    /// for three days can be cancelled too, so a bounty is never stuck. Anyone may close an open
+    /// job (no worker assigned) after 14 days: the bounty goes back to the poster all the same.
     pub fn cancel_job(&mut self, job_id: JobId) -> Promise {
         let job = self.jobs.get_mut(&job_id).expect("No such job");
-        require!(job.poster == env::predecessor_account_id(), "Not your job");
+        if job.poster != env::predecessor_account_id() {
+            let stale = job.status == JobStatus::Open && env::block_timestamp().saturating_sub(job.created_at) >= OPEN_JOB_TTL_NS;
+            require!(stale, "Not your job (anyone may close an open job after 14 days)");
+            log!("job {} closed after 14 days open; the bounty goes back to the poster", job_id);
+            return self.refund(job_id);
+        }
         let assigned_at = stamp_of(StorageKey::AssignedAt, job_id, job.created_at);
         let stale = job.status == JobStatus::Assigned && env::block_timestamp().saturating_sub(assigned_at) >= 3 * DAY_NS;
         require!(job.status == JobStatus::Open || stale, "Only open jobs, or jobs assigned three days ago and still not delivered, can be cancelled");
@@ -1115,7 +1228,7 @@ impl Contract {
         }
         let pet = job.assigned.clone().expect("No pet assigned");
         let bounty = job.bounty.0;
-        let (fee, pay) = job_split(job_id, bounty, self.config.job_fee_bps);
+        let (fee, pay) = job_split(job_id, bounty);
         // the job is still delivered here, so its bounty is still in what is owed: this payment
         // pays it off (as in accept, where the status changes first)
         if !self.solvent(pay, bounty) {
@@ -1191,9 +1304,15 @@ impl Contract {
 
     #[private]
     pub fn on_delist_checked(&mut self, #[serializer(borsh)] pet_id: PetId, #[serializer(borsh)] approval_id: u64) -> bool {
-        // only a clear "no" removes it, and only the listing that was checked (not one made since);
-        // borsh arguments and a raw read, here and in on_target_checked, keep the contract small
-        if env::promise_result_checked(0, 8) != Ok(b"false".to_vec()) || self.listings.get(&pet_id).map(|l| l.approval_id) != Some(approval_id) {
+        // a clear "no", or a view that failed (the pets contract panics on a pet that was retired or
+        // burned), removes it, and only the listing that was checked (not one made since). A listing
+        // dropped by mistake costs nothing: the NFT never left the seller, who can list it again.
+        // Borsh arguments and a raw read, here and in on_target_checked, keep the contract small.
+        let gone = match env::promise_result_checked(0, 8) {
+            Ok(b) => b == b"false",
+            Err(e) => matches!(e, PromiseError::Failed),
+        };
+        if !gone || self.listings.get(&pet_id).map(|l| l.approval_id) != Some(approval_id) {
             return false;
         }
         self.listings.remove(&pet_id);
@@ -1212,9 +1331,11 @@ impl Contract {
         let buyer = env::predecessor_account_id();
         require!(buyer != listing.seller, "You already own it");
         self.listings.remove(&pet_id);
-        // the fee the pet was listed under rides along with the sale; older listings use today's
+        // the fee the pet was listed under rides along with the sale; older listings pay 3%
         let fee_bps = side_get::<PetId, u16>(StorageKey::ListingFee, &pet_id);
         side_del(StorageKey::ListingFee, &pet_id);
+        // the price is owed (to the seller, or back to the buyer) until on_sold lands
+        set_total(T_SALES, total(T_SALES) + paid);
         ext_pets::ext(self.config.pets.clone())
             .with_static_gas(GAS_PETS_CALL)
             .with_attached_deposit(ONE_YOCTO)
@@ -1222,7 +1343,7 @@ impl Contract {
             .then(
                 Self::ext(env::current_account_id())
                     .with_static_gas(GAS_CALLBACK_CHAIN)
-                    .on_sold(pet_id, listing.seller, buyer, U128(paid), listing.price, fee_bps),
+                    .on_sold(pet_id, listing.seller, buyer, U128(paid), listing.price, fee_bps, Some(true)),
             )
     }
 
@@ -1237,13 +1358,18 @@ impl Contract {
         paid: U128,
         price: U128,
         fee_bps: Option<u16>,
+        // set by buy from the round-4 upgrade on: the price was added to the sales in flight
+        counted: Option<bool>,
         #[callback_result] transferred: Result<(), PromiseError>,
     ) -> PromiseOrValue<()> {
+        if counted == Some(true) {
+            set_total(T_SALES, total(T_SALES).saturating_sub(paid.0));
+        }
         if transferred.is_err() {
             log!("sale of {} failed, refunding {}", pet_id, buyer);
             return self.send(buyer, paid.0);
         }
-        let fee = price.0 * fee_bps.unwrap_or(self.config.sale_fee_bps) as u128 / BPS;
+        let fee = price.0 * fee_bps.unwrap_or(OLD_SALE_BPS) as u128 / BPS;
         self.fees += fee;
         log!("sold {} to {} for {} (paid {})", pet_id, buyer, price.0, paid.0);
         self.send(seller, price.0 - fee)
@@ -1311,9 +1437,9 @@ impl Contract {
         U128(side_get(StorageKey::OwedTo, &account_id).unwrap_or(0))
     }
 
-    /// Escrowed bounties, fees and NEAR owed to accounts.
+    /// Escrowed bounties, fees, NEAR owed to accounts and sale prices in flight.
     fn owed_now(&self) -> u128 {
-        self.escrow() + self.fees + total(T_OWED)
+        self.escrow() + self.fees + total(T_OWED) + total(T_SALES)
     }
 
     /// Bounties held for open, assigned, delivered and refunding jobs: the running total, or before
@@ -1330,12 +1456,13 @@ impl Contract {
     }
 
     /// Refuse an action that grows storage unless the balance still covers the storage (measured
-    /// after the write), everything owed and the margin. The panic undoes the write.
+    /// after the write), the storage open duels and jobs may still add, everything owed and the
+    /// margin. The panic undoes the write.
     fn assert_room(&mut self) {
         self.duels.flush();
         self.jobs.flush();
         self.listings.flush();
-        let storage = env::storage_usage() as u128 * env::storage_byte_cost().as_yoctonear();
+        let storage = (env::storage_usage() as u128 + total(T_RESERVED)) * env::storage_byte_cost().as_yoctonear();
         let need = storage.saturating_add(self.owed_now()).saturating_add(STORAGE_MARGIN);
         require!(env::account_balance().as_yoctonear() >= need, "The arena is out of storage room; try later");
     }
@@ -1370,7 +1497,9 @@ impl Contract {
         self.transfer(self.config.admin.clone(), amount.0)
     }
 
+    #[payable]
     pub fn set_config(&mut self, config: Config) {
+        near_sdk::assert_one_yocto();
         self.assert_admin();
         require!(config.referee_fee_bps <= 5_000 && config.job_fee_bps <= 5_000 && config.sale_fee_bps <= 5_000, "Fees are in basis points, at most 50%");
         // the pets contract holds every stake and pays every bounty: it can't be swapped for another account

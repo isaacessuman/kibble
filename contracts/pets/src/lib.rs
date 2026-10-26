@@ -60,6 +60,8 @@ const SPONSORED_LOCK_NS: u64 = 30 * NANOS_PER_DAY;
 const DUEL_XP_PER_DAY: u8 = 3;
 /// The longest an Odds market may hold a pet (a season runs four weeks, plus settling).
 const MAX_HOLD: u64 = 45 * NANOS_PER_DAY;
+/// Holds less than this apart count as one stretch, for MAX_HOLD (round-4 audit P7).
+const HOLD_REST: u64 = NANOS_PER_DAY;
 /// Breeding: the lent pet keeps 90% of its stud fee, the treasury 10% (Isaac, 26 Oct revenue review).
 const BREED_FEE_BPS: u128 = 1_000;
 /// The savings jar: Kibble keeps 10% of the staking yield it earns for a pet, as Lido does (26 Oct).
@@ -130,6 +132,14 @@ enum StorageKey {
     Gifts,
     /// ratings that earned a pet XP today: (day, count)
     RatedXpDay,
+    /// The running total of every pet's bowl and lock (see `owed_shift`): one entry under key 0,
+    /// (total, cursor, ready). Round-4 audit P1.
+    OwedTotal,
+    /// When a pet's current stretch of Odds holds began (see `hold_for_market`). Round-4 audit P7.
+    HoldSince,
+    /// Savings asked back since the last count that had matured: it stayed staked and earned
+    /// until the next count, so it still takes its share there (see `unsave`). Round-4 audit P4.
+    UnsavedMatured,
 }
 
 /// State layout before `feeders` existed (v2).
@@ -651,6 +661,7 @@ impl Contract {
         // the standard NEP-171 mint event, so wallets and indexers see the new pet (the 26 Oct round-3 audit)
         near_contract_standards::non_fungible_token::events::NftMint { owner_id: &owner, token_ids: &[&token_id], memo: None }.emit();
         let view = pet.view(&token_id, env::block_timestamp());
+        owed_shift(&token_id, pet.balance + pet.locked, 0);
         self.pets.insert(token_id.clone(), pet);
         let storage_cost = env::storage_byte_cost().as_yoctonear() * env::storage_usage().saturating_sub(storage_before) as u128;
         self.treasury = self.treasury.saturating_sub(storage_cost);
@@ -685,7 +696,7 @@ impl Contract {
     }
 
     /// The owner of `pet_id` breeds it with a listed stud and keeps the child. Attach the stud
-    /// fee plus mint_fee + min_food: the fee goes into the stud's bowl (5% to the treasury),
+    /// fee plus mint_fee + min_food: the fee goes into the stud's bowl (10% of it to the treasury, BREED_FEE_BPS),
     /// the mint fee to the treasury, the rest becomes the child's first bowl.
     #[payable]
     pub fn breed(&mut self, stud_id: TokenId, pet_id: TokenId, name: String, expected_fee: Option<U128>) -> PetView {
@@ -726,6 +737,7 @@ impl Contract {
             let stud = self.pets.get_mut(&stud_id).expect("No such pet");
             settle_lock(&stud_id, stud.balance);
             stud.balance += fee - treasury_cut;
+            owed_shift(&stud_id, fee - treasury_cut, 0);
             stud.earned += fee - treasury_cut;
             stud.last_active_at = now;
             Self::grant_xp(&stud_id, stud, XP_BREED);
@@ -883,6 +895,7 @@ impl Contract {
         self.assert_savings_idle();
         let pet = self.pets.remove(&pet_id).expect("No such pet");
         require!(pet.locked == 0, "Pet is in a duel or job");
+        owed_shift(&pet_id, 0, pet.balance + pet.locked);
         let jar = self.savings.get(&pet_id).cloned().unwrap_or_default();
         require!(jar.principal == 0 && jar.withdrawing == 0, "Take the savings back into the bowl before retiring the pet");
         self.savings.remove(&pet_id);
@@ -943,6 +956,7 @@ impl Contract {
         require!(pet.daily_spent + cost.0 <= cap, "Daily cap reached");
         let charged = cost.0.min(pet.balance);
         pet.balance -= charged;
+        owed_shift(&pet_id, 0, charged);
         spend_lock(&pet_id, charged);
         pet.daily_spent += charged;
         pet.last_active_at = now;
@@ -1000,6 +1014,7 @@ impl Contract {
         let pet = self.pets.get_mut(&pet_id).expect("No such pet");
         settle_lock(&pet_id, pet.balance);
         pet.balance += amount.0;
+        owed_shift(&pet_id, amount.0, 0);
         pet.earned += amount.0;
         pet.last_active_at = now;
         if pet.mood == Mood::Asleep && pet.balance > 0 {
@@ -1013,15 +1028,35 @@ impl Contract {
 
     /// The brain holds a pet while it has an open Kibble Odds market (riddle, Sunday or season), so
     /// its owner can't retire it or pass it on to throw the result. A hold only ever grows, and lasts
-    /// at most `MAX_HOLD`.
+    /// at most `MAX_HOLD`. Holds one after another count as one stretch: the brain can't hold a pet
+    /// past `MAX_HOLD` from the start of the stretch until the pet has been free for `HOLD_REST`, so
+    /// a stolen brain key can't keep a pet held for ever (round-4 audit P7); a longer ask is cut
+    /// to that limit, not refused. The brain's key attaches nothing; the admin attaches 1 yoctoNEAR.
+    #[payable]
     pub fn hold_for_market(&mut self, pet_id: TokenId, until: U64) {
         self.assert_admin_or_brain();
+        self.assert_admin_yocto();
         require!(self.pets.contains_key(&pet_id), "No such pet");
         let now = env::block_timestamp();
         require!(until.0 > now && until.0 <= now + MAX_HOLD, "A hold lasts at most 45 days");
         let mut holds: LookupMap<TokenId, u64> = LookupMap::new(StorageKey::MarketHold);
-        let keep = holds.get(&pet_id).copied().unwrap_or(0).max(until.0);
-        holds.insert(pet_id, keep);
+        let mut since: LookupMap<TokenId, u64> = LookupMap::new(StorageKey::HoldSince);
+        let current = holds.get(&pet_id).copied().unwrap_or(0);
+        // the stretch goes on while the pet is held, or was freed less than HOLD_REST ago; a hold placed
+        // before stretches were counted starts its stretch now
+        let start = if now < current.saturating_add(HOLD_REST) { since.get(&pet_id).copied().unwrap_or(now) } else { now };
+        let keep = current.max(until.0.min(start + MAX_HOLD));
+        if keep <= now {
+            log!("hold_for_market: pet {} has been held {} days in a row; it rests first", pet_id, MAX_HOLD / NANOS_PER_DAY);
+            return;
+        }
+        if keep < until.0 {
+            log!("hold_for_market: pet {}'s hold is cut to {} (at most {} days in a row)", pet_id, keep, MAX_HOLD / NANOS_PER_DAY);
+        }
+        holds.insert(pet_id.clone(), keep);
+        since.insert(pet_id, start);
+        holds.flush();
+        since.flush();
     }
 
     /// Admin: end a pet's Odds hold now, or shorten it to `until`, when the market it was placed for
@@ -1039,8 +1074,15 @@ impl Contract {
                 require!(self.pets.contains_key(&pet_id), "No such pet");
                 require!(t.0 > now && t.0 <= now + MAX_HOLD, "A hold lasts at most 45 days");
                 holds.insert(pet_id.clone(), t.0);
+                // the admin's word starts the brain's count again from now
+                let mut since: LookupMap<TokenId, u64> = LookupMap::new(StorageKey::HoldSince);
+                since.insert(pet_id.clone(), now);
+                since.flush();
             }
             None => {
+                let mut since: LookupMap<TokenId, u64> = LookupMap::new(StorageKey::HoldSince);
+                since.remove(&pet_id);
+                since.flush();
                 if holds.remove(&pet_id).is_none() {
                     return;
                 }
@@ -1049,7 +1091,8 @@ impl Contract {
         log!("EVENT_JSON:{}", serde_json::json!({"standard":"kibble","version":"1.0.0","event":"market_hold","data":{"pet_id":pet_id,"until":until}}).to_string());
     }
 
-    /// Admin: end a pet's Odds hold now (`set_hold` with no end).
+    /// Admin: end a pet's Odds hold now (`set_hold` with no end). Attach 1 yoctoNEAR.
+    #[payable]
     pub fn release_hold(&mut self, pet_id: TokenId) {
         self.set_hold(pet_id, None);
     }
@@ -1103,6 +1146,7 @@ impl Contract {
         if pet.mood == Mood::Asleep || amount.0 > free || pet.locked + amount.0 > stake_cap(pet.level) {
             return false;
         }
+        // bowl to lock: what the pet is owed (balance + locked) does not change
         pet.balance -= amount.0;
         pet.locked += amount.0;
         true
@@ -1130,6 +1174,7 @@ impl Contract {
             require!(from.locked >= amount.0, "Not that much locked");
             from.locked -= amount.0;
         }
+        owed_shift(&from_pet, 0, amount.0);
         match to {
             PayTo::Pet { pet_id, .. } if !self.pets.contains_key(&pet_id) => {
                 log!("pay_from_locked: pet {} is gone, {} goes to the treasury", pet_id, amount.0);
@@ -1141,6 +1186,7 @@ impl Contract {
                 let pet = self.pets.get_mut(&pet_id).expect("No such pet");
                 settle_lock(&pet_id, pet.balance);
                 pet.balance += amount.0;
+                owed_shift(&pet_id, amount.0, 0);
                 pet.earned += amount.0;
                 if pet.mood == Mood::Asleep && pet.balance > 0 {
                     pet.mood = Mood::Hungry;
@@ -1171,6 +1217,7 @@ impl Contract {
         let pet = self.pets.get_mut(&pet_id).expect("No such pet");
         settle_lock(&pet_id, pet.balance);
         pet.balance += amount;
+        owed_shift(&pet_id, amount, 0);
         pet.earned += amount;
         if pet.mood == Mood::Asleep && pet.balance > 0 {
             pet.mood = Mood::Hungry;
@@ -1320,8 +1367,10 @@ impl Contract {
     }
 
     /// Admin: rewrite a pet's NEP-177 media and extra from its current state (after a base URL change).
+    #[payable]
     pub fn refresh_media(&mut self, pet_ids: Vec<TokenId>) {
         self.assert_admin();
+        assert_one_yocto();
         for id in pet_ids {
             self.refresh_extra(&id);
         }
@@ -1355,6 +1404,8 @@ impl Contract {
             // Draining counts as activity, so a drained pet never looks abandoned.
             let aside = pet.balance;
             pet.balance = 0;
+            // the bowl moves to the pantry, which `pantry_total` counts
+            owed_shift(&pet_id, 0, aside);
             pet.mood = Mood::Asleep;
             pet.last_active_at = now;
             if aside > 0 {
@@ -1440,6 +1491,7 @@ impl Contract {
         let pet = self.pets.get_mut(pet_id).expect("No such pet");
         settle_lock(pet_id, pet.balance);
         pet.balance += food + aside;
+        owed_shift(pet_id, food + aside, 0);
         pet.last_fed_at = now;
         if first_time {
             pet.fed_by += 1;
@@ -1528,6 +1580,9 @@ impl Contract {
         let mut holds: LookupMap<TokenId, u64> = LookupMap::new(StorageKey::MarketHold);
         holds.remove(pet_id);
         holds.flush();
+        let mut since: LookupMap<TokenId, u64> = LookupMap::new(StorageKey::HoldSince);
+        since.remove(pet_id);
+        since.flush();
     }
 
     /// Whether one more rating may earn this pet XP today (three a day, apart from the jobs' payments).
@@ -1594,6 +1649,7 @@ impl Contract {
         } else if let Some(pet) = self.pets.get_mut(pet_id) {
             settle_lock(pet_id, pet.balance);
             pet.balance += amount;
+            owed_shift(pet_id, amount, 0);
         } else {
             self.treasury += amount;
         }
@@ -1608,7 +1664,18 @@ impl Contract {
         let owed = book.principal_total + book.queued;
         let gain = staked.saturating_sub(owed);
         let jars: Vec<(TokenId, Savings)> = self.savings.iter().map(|(id, j)| (id.clone(), j.clone())).collect();
-        let matured: Vec<(TokenId, u128)> = jars.iter().map(|(id, j)| (id.clone(), j.principal - j.fresh)).collect();
+        // matured principal, plus matured savings asked back since the last count: they were in the
+        // pool, earning, all along (they are in `queued`, unstaked by this cycle)
+        let mut pending = unsaved_matured();
+        let mut matured: Vec<(TokenId, u128)> = Vec::with_capacity(jars.len());
+        for (id, j) in &jars {
+            let p = pending.get(id).copied().unwrap_or(0);
+            if p > 0 {
+                pending.remove(id);
+            }
+            matured.push((id.clone(), j.principal - j.fresh + p));
+        }
+        pending.flush();
         let shares = savings::split(gain, &matured);
         let paid_yield: u128 = shares.iter().map(|(_, a)| *a).sum();
         let queued = book.queued;
@@ -1709,6 +1776,7 @@ impl Contract {
                     settle_lock(id, pet.balance);
                     self.treasury += fee;
                     pet.balance += y.0 - fee + w.0;
+                    owed_shift(id, y.0 - fee + w.0, 0);
                     if pet.mood == Mood::Asleep && pet.balance > 0 {
                         pet.mood = Mood::Content;
                         pet.woke_at = Some(now);
@@ -1739,7 +1807,7 @@ impl Contract {
     /// locked stakes, pantries). The treasury ledger may run ahead of this when storage grows
     /// without a payer, so every payout from the treasury is bounded by it too.
     fn free_balance(&self) -> u128 {
-        let owed: u128 = self.pets.iter().map(|(_, p)| p.balance + p.locked).sum::<u128>() + self.pantry_total + looks::sponsor_pot();
+        let owed: u128 = self.pets_owed() + self.pantry_total + looks::sponsor_pot();
         let storage = env::storage_byte_cost().as_yoctonear() * env::storage_usage() as u128;
         env::account_balance().as_yoctonear().saturating_sub(storage).saturating_sub(owed)
     }
@@ -1747,7 +1815,57 @@ impl Contract {
     /// Everything the contract owes its pets: bowls, locked stakes and pantries. The admin page
     /// compares this with the account balance minus the storage stake.
     pub fn owed(&self) -> U128 {
-        U128(self.pets.iter().map(|(_, p)| p.balance + p.locked).sum::<u128>() + self.pantry_total + self.treasury + looks::sponsor_pot())
+        U128(self.pets_owed() + self.pantry_total + self.treasury + looks::sponsor_pot())
+    }
+
+    /// Every pet's bowl and lock. O(1) once `init_owed_total` has counted the pets that existed
+    /// before the running total did (round-4 audit P1); until then, the old loop over every pet.
+    fn pets_owed(&self) -> u128 {
+        let (total, _, ready) = read_owed();
+        if ready {
+            total
+        } else {
+            self.pets.iter().map(|(_, p)| p.balance + p.locked).sum()
+        }
+    }
+
+    /// Admin: count the pets that existed before the running total of bowls and locks, `limit`
+    /// token ids per call (at most 500), carrying on where the last call stopped. Call it until
+    /// `ready` is true; after that it does nothing. `restart` throws the count away and starts over.
+    /// Token ids are counted in number order, and a pet whose id the count has not reached yet keeps
+    /// its changes out of the total (they are read with it later), so pets may live meanwhile.
+    #[payable]
+    pub fn init_owed_total(&mut self, limit: u64, restart: Option<bool>) -> OwedBookView {
+        self.assert_admin();
+        assert_one_yocto();
+        let (mut total, mut cursor, mut ready) = read_owed();
+        if restart.unwrap_or(false) {
+            (total, cursor, ready) = (0, 0, false);
+        }
+        if !ready {
+            let end = cursor.saturating_add(limit.clamp(1, MAX_OWED_PAGE)).min(self.next_id);
+            for n in cursor..end {
+                if let Some(p) = self.pets.get(&n.to_string()) {
+                    total += p.balance + p.locked;
+                }
+            }
+            cursor = end;
+            ready = cursor >= self.next_id;
+        }
+        write_owed(total, cursor, ready);
+        self.owed_book()
+    }
+
+    /// The running total of bowls and locks and how far `init_owed_total` has counted.
+    pub fn owed_book(&self) -> OwedBookView {
+        let (total, cursor, ready) = read_owed();
+        OwedBookView { total: U128(total), cursor, next_id: self.next_id, ready }
+    }
+
+    /// Bowls and locks of the pets `from_index..from_index + limit` (in the pets map's order), so the
+    /// running total can be checked against the pets themselves a page at a time.
+    pub fn owed_sum_page(&self, from_index: u64, limit: u64) -> U128 {
+        U128(self.pets.iter().skip(from_index as usize).take(limit.min(500) as usize).map(|(_, p)| p.balance + p.locked).sum())
     }
 
     /// Pets in token order, a page at a time, without sorting: the town and any crawler read
@@ -1865,12 +1983,16 @@ impl Contract {
         require!(env::attached_deposit() == ONE_YOCTO, "Attach exactly 1 yoctoNEAR");
         self.assert_savings_idle();
         require!(amount.0 >= savings::MIN_SAVE, "Save at least 0.1 NEAR");
+        // a new jar starts at 1 NEAR, so dust jars can't fill the pool (round-4 audit P3)
+        let principal = self.savings.get(&pet_id).map(|j| j.principal).unwrap_or(0);
+        require!(principal > 0 || amount.0 >= savings::MIN_JAR, "A new savings jar starts with at least 1 NEAR");
         // every jar is paid in one callback, so their number is bounded to keep it inside its gas
         require!(self.savings.contains_key(&pet_id) || self.savings.len() < savings::MAX_JARS, "The savings pool is full for now; try again after the next payout");
         let pet = self.pets.get_mut(&pet_id).expect("No such pet");
         require!(pet.balance > amount.0 + MIN_FEED, "Leave a little in the bowl, or the pet falls asleep");
         require!(pet.balance - amount.0 >= locked_food(&pet_id, pet.balance), "Food from a sponsor or Telegram Stars stays in the bowl for 30 days; save the rest");
         pet.balance -= amount.0;
+        owed_shift(&pet_id, 0, amount.0);
         self.savings_book.busy_since = Some(env::block_timestamp());
         log!("EVENT_JSON:{}", serde_json::json!({"standard":"kibble","version":"1.1.0","event":"save","data":{"pet_id":pet_id,"amount":amount}}).to_string());
         Promise::new(self.savings_book.pool.clone())
@@ -1904,8 +2026,20 @@ impl Contract {
             jar.cash_out += amount.0;
             jar.cash_to = Some(owner.clone());
         }
+        // a jar emptied part way keeps at least 1 NEAR, unless it was already smaller (an older jar)
+        let left = jar.principal - amount.0;
+        require!(left == 0 || left >= savings::MIN_JAR || jar.principal < savings::MIN_JAR, "Leave at least 1 NEAR in the jar, or take it all");
         let from_fresh = amount.0.min(jar.fresh);
         jar.fresh -= from_fresh;
+        // matured savings asked back stay staked, and earning, until the next count: they take their
+        // share there instead of leaving it to the other jars (round-4 audit P4)
+        let matured = amount.0 - from_fresh;
+        if matured > 0 {
+            let mut m = unsaved_matured();
+            let had = m.get(&pet_id).copied().unwrap_or(0);
+            m.insert(pet_id.clone(), had + matured);
+            m.flush();
+        }
         jar.principal -= amount.0;
         jar.withdrawing += amount.0;
         self.savings_book.principal_total -= amount.0;
@@ -1934,7 +2068,7 @@ impl Contract {
                 PromiseOrValue::Promise(
                     Promise::new(pool)
                         .function_call("get_account_staked_balance".to_string(), args, NearToken::from_yoctonear(0), savings::GAS_POOL_VIEW)
-                        .then(Self::ext(me).with_static_gas(Gas::from_tgas(90)).on_savings_counted()),
+                        .then(Self::ext(me).with_static_gas(Gas::from_tgas(150)).on_savings_counted()),
                 )
             }
             Some(c) if !c.unstaked => {
@@ -1953,7 +2087,7 @@ impl Contract {
                 PromiseOrValue::Promise(
                     Promise::new(pool)
                         .function_call("withdraw".to_string(), args, NearToken::from_yoctonear(0), savings::GAS_POOL)
-                        .then(Self::ext(me).with_static_gas(Gas::from_tgas(120)).on_savings_withdrawn()),
+                        .then(Self::ext(me).with_static_gas(savings::GAS_PAYOUT_CALLBACK).on_savings_withdrawn()),
                 )
             }
             Some(_) => PromiseOrValue::Value("waiting for the pool".to_string()),
@@ -2020,6 +2154,51 @@ impl Contract {
         self.savings_book.pool = pool;
     }
 
+    /// Admin only: finish a cycle whose payout callback failed after the pool had already paid us
+    /// (say it ran out of gas). Without this, every later `withdraw` would fail for want of
+    /// unstaked NEAR and savings would stay frozen. It asks the pool first: only if our unstaked
+    /// balance there is below the cycle's amount (so the withdraw did happen) does it pay the
+    /// cycle; otherwise the NEAR is still in the pool and `savings_tick` withdraws it as usual.
+    /// So a cycle is never paid twice. Round-4 audit P2. Attach 1 yoctoNEAR and 300 Tgas.
+    #[payable]
+    pub fn savings_finish_cycle(&mut self) -> Promise {
+        self.assert_admin();
+        assert_one_yocto();
+        let c = self.savings_book.cycle.clone().expect("No cycle to finish");
+        require!(c.unstaked && env::epoch_height() >= c.ready_epoch, "The pool has not released this cycle yet");
+        if let Some(since) = self.savings_book.busy_since {
+            require!(env::block_timestamp() >= since + savings::STUCK_NANOS, "The savings jar is busy with the pool; give it an hour first");
+        }
+        self.savings_book.busy_since = Some(env::block_timestamp());
+        let me = env::current_account_id();
+        let args = serde_json::json!({ "account_id": me }).to_string().into_bytes();
+        Promise::new(self.savings_book.pool.clone())
+            .function_call("get_account_unstaked_balance".to_string(), args, NearToken::from_yoctonear(0), savings::GAS_POOL_VIEW)
+            .then(Self::ext(me).with_static_gas(savings::GAS_PAYOUT_CALLBACK).on_savings_checked(c.amount))
+    }
+
+    /// The pool's unstaked balance for us, read by `savings_finish_cycle`. Never panics, so the
+    /// busy flag always clears.
+    #[private]
+    pub fn on_savings_checked(&mut self, amount: U128, #[callback_result] unstaked: Result<U128, PromiseError>) -> String {
+        self.savings_book.busy_since = None;
+        let Ok(unstaked) = unstaked else { return "the pool did not answer; nothing done".to_string() };
+        match &self.savings_book.cycle {
+            Some(c) if c.unstaked && c.amount == amount => {}
+            _ => return "the cycle changed meanwhile; nothing done".to_string(),
+        }
+        if unstaked.0 >= amount.0 {
+            return "the cycle is still unstaked in the pool; savings_tick withdraws it".to_string();
+        }
+        // the withdraw happened, so its NEAR sits in this account outside every ledger
+        if self.free_balance() < amount.0 {
+            return "the pool has paid, but the account does not hold the cycle's NEAR; nothing done".to_string();
+        }
+        self.finish_withdraw(true);
+        log!("savings: a cycle of {} finished by the admin after its payout callback failed", amount.0);
+        "finished".to_string()
+    }
+
     /// Admin only: clear a busy flag whose callback never came back (after an hour).
     #[payable]
     pub fn savings_unstick(&mut self) {
@@ -2082,6 +2261,7 @@ impl Contract {
                 pet.daily_spent += price;
             }
             pet.balance -= price;
+            owed_shift(pet_id, 0, price);
             spend_lock(pet_id, price);
             pet.last_active_at = now;
             if pet.balance == 0 {
@@ -2105,8 +2285,10 @@ impl Contract {
 
     /// Admin only: write the words the pets think with. Keys are "shared", "mood:<mood>" and a
     /// personality id; the brain assembles them and commits the hash of the result with every thought.
+    #[payable]
     pub fn set_prompts(&mut self, entries: Vec<(String, String)>) {
         self.assert_admin();
+        assert_one_yocto();
         for (key, text) in entries {
             require!(!key.is_empty() && key.len() <= 32, "Bad prompt key");
             require!(text.len() <= 4000, "A prompt block is at most 4000 bytes");
@@ -2166,6 +2348,14 @@ impl Contract {
     }
     fn assert_admin(&self) {
         require!(env::predecessor_account_id() == self.config.admin, "Only the admin may call this");
+    }
+    /// For calls both the admin and the brain make: the admin attaches 1 yoctoNEAR (a full-access
+    /// signature); the brain's function-call key can't attach anything, so it attaches nothing.
+    pub(crate) fn assert_admin_yocto(&self) {
+        let p = env::predecessor_account_id();
+        if p == self.config.admin && p != self.config.brain {
+            assert_one_yocto();
+        }
     }
 }
 
@@ -2261,8 +2451,16 @@ impl NonFungibleTokenResolver for Contract {
         token_id: TokenId,
         approved_account_ids: Option<HashMap<AccountId, u64>>,
     ) -> bool {
-        self.tokens
-            .nft_resolve_transfer(previous_owner_id, receiver_id, token_id, approved_account_ids)
+        let kept = self.tokens.nft_resolve_transfer(previous_owner_id, receiver_id, token_id.clone(), approved_account_ids);
+        if !kept && self.tokens.owner_by_id.get(&token_id).is_some() {
+            // the pet came back to its previous owner: whatever the receiver did with it meanwhile
+            // (signed from its pocket, listed it at stud) is the receiver's, so start a new pocket
+            // epoch and drop the stud listing, as any other change of hands does (round-4 audit P5)
+            self.studs.remove(&token_id);
+            self.bump_pocket(&token_id);
+            self.touch(&token_id, env::block_timestamp());
+        }
+        kept
     }
 }
 
@@ -2459,4 +2657,63 @@ fn is_guest(a: &AccountId) -> bool {
     let me = env::current_account_id();
     let root = me.as_str().split_once('.').map(|(_, r)| r).unwrap_or(me.as_str());
     [".guests.", ".players."].iter().any(|p| a.as_str().ends_with(&format!("{}{}", p, root)))
+}
+
+/// Per pet, matured savings asked back since the last count (see `unsave` and `begin_cycle`).
+fn unsaved_matured() -> LookupMap<TokenId, u128> {
+    LookupMap::new(StorageKey::UnsavedMatured)
+}
+
+/// At most this many token ids per `init_owed_total` call.
+const MAX_OWED_PAGE: u64 = 500;
+
+/// The running total of bowls and locks, as `owed_book` shows it.
+#[near(serializers = [json])]
+#[derive(Clone, Debug, PartialEq)]
+pub struct OwedBookView {
+    /// Every counted pet's balance + locked.
+    pub total: U128,
+    /// `init_owed_total` has counted token ids below this.
+    pub cursor: u64,
+    pub next_id: u64,
+    /// true once every pet is counted: `owed` and the treasury guard use `total` from then on.
+    pub ready: bool,
+}
+
+fn owed_map() -> LookupMap<u8, (u128, u64, bool)> {
+    LookupMap::new(StorageKey::OwedTotal)
+}
+
+/// (total, cursor, ready). Absent means nothing counted yet: (0, 0, false).
+fn read_owed() -> (u128, u64, bool) {
+    owed_map().get(&0).copied().unwrap_or((0, 0, false))
+}
+
+fn write_owed(total: u128, cursor: u64, ready: bool) {
+    let mut m = owed_map();
+    m.insert(0, (total, cursor, ready));
+    m.flush();
+}
+
+/// Every change to a pet's `balance + locked` goes through here: `add` came in, `sub` went out.
+/// Until `init_owed_total` is done, a pet whose token id it has not reached is left out: the
+/// count reads that pet whole when it gets there.
+fn owed_shift(pet_id: &TokenId, add: u128, sub: u128) {
+    if add == sub {
+        return;
+    }
+    let (total, cursor, ready) = read_owed();
+    let counted = ready || pet_id.parse::<u64>().map(|n| n < cursor).unwrap_or(true);
+    if !counted {
+        return;
+    }
+    match (total + add).checked_sub(sub) {
+        Some(after) => write_owed(after, cursor, ready),
+        None => {
+            // never happens while every change comes through here; if it ever did, fall back to the
+            // loop (always right, only slower) until the admin counts again
+            log!("owed_shift: the running total went below zero; back to the loop until init_owed_total runs again");
+            write_owed(0, 0, false);
+        }
+    }
 }

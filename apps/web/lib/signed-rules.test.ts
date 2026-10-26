@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { drawWinner, matchRefereePromptSha, matchRequest, nextSlot, petAnswerPromptSha, petAnswerRequest, readContent, readWinner, riddlesCommitment, seasonTable, slotName, slotPlan } from "./signed-rules";
+import { createHash } from "node:crypto";
+import { drawWinner, matchRefereePromptSha, matchRequest, nextSlot, petAnswerPromptSha, petAnswerRequest, readContent, readWinner, riddleRefereeRequest, riddlesCommitment, seasonTable, slotName, slotPlan } from "./signed-rules";
 
 /* Upgrade 10's rules against the contract's own vectors (contracts/odds/src/tests.rs, the v10_* tests). */
 
@@ -33,6 +34,23 @@ describe("the canonical calls", () => {
     expect(readWinner(res('{"winner":"B","reason":"r"}')).winner).toBe("b");
     expect(readWinner(res('{"winner":"Draw"}')).winner).toBe("draw");
     expect(readWinner(res('{"winner":"both"}')).winner).toBeUndefined();
+  });
+});
+
+describe("the exact bytes (odds upgrade 11)", () => {
+  // contracts/odds/src/tests.rs r4_a1_the_canonical_bytes_are_the_apps: the contract rebuilds each request
+  // and compares bytes, so JSON.stringify of these bodies must hash to the contract's vectors
+  const sha = (s: string) => createHash("sha256").update(s, "utf8").digest("hex");
+  const tricky = "Say \"hi\" \\ then\nnew\tline \u0001\u001f\u007f é 🐶 \u2028 </script>";
+  const r = { text: tricky, answer: "a \"clock\"", accepted: ["clock", "a clock\n"] };
+  it("are the contract's for a pet answer, a match and a riddle verdict", () => {
+    const pet = petAnswerRequest("m/x", "odds.kibble.near:7", "3", tricky);
+    pet.messages[0].content = `P ${tricky}`; // the contract takes the prompt from the request (hash checked)
+    expect(sha(JSON.stringify(pet))).toBe("f3b1cf2e463b23cfc4bb29f1a8a70e649d163640379d97fdba7e6dbf273b5114");
+    const match = matchRequest("m/x", "odds.kibble.near:9:2:1", "4", "8", r, tricky, "B");
+    match.messages[0].content = "M";
+    expect(sha(JSON.stringify(match))).toBe("376a0e63f33870758a3e924bd70b3f54f0e07c71d71a2942a33b6d5e20fe4246");
+    expect(sha(JSON.stringify(riddleRefereeRequest("m/x", "R", "odds.kibble.near:7", r, tricky)))).toBe("85c4f2e2bb762dae1b03b5713eb01f32e5632f181803bcbd647defa44afd140d");
   });
 });
 

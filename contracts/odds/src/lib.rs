@@ -86,8 +86,18 @@ const NOTE_PAUSE_NS: u64 = 10 * 60_000_000_000;
 const MAX_NOTES: usize = 20;
 const MAX_OUTCOMES: usize = 16;
 const TRADE_LOG: usize = 60;
-/// A flagged result the admin never settles stands after this long: a flag can delay a payout, never void it.
+/// A flagged result the admin never settles is voided after this long (O19).
 const FLAG_DEADLINE_NS: u64 = 3 * NS_DAY;
+/// The bond of a flag voided that way waits this long for the admin's ruling, then goes back to the
+/// flagger (round-4 audit, A6): a losing trader's flag is not a free option on an absent admin, and an
+/// honest flagger's bond is never locked for good.
+const BOND_RELEASE_NS: u64 = 14 * NS_DAY;
+/// A voided market's rounding dust can go to the treasury once every position has claimed, or this long
+/// after its close (round-4 audit, A5).
+const DUST_GRACE_NS: u64 = 180 * NS_DAY;
+/// Trades smaller than this are not kept in the market's recent-trades log (round-4 audit, A5): the log
+/// is storage nobody pays for, so a dust trade can't fill it (its fill and event are still written).
+const LOG_MIN: u128 = MIN_TRADE;
 /// Partial sells smaller than this are refused (each one writes a fill and a trade the contract pays storage for).
 const MIN_SELL: u128 = 1_000_000_000_000_000_000_000; // 0.001 NEAR
 const NS_DAY: u64 = 86_400_000_000_000;
@@ -189,6 +199,21 @@ enum Key {
     Brackets,
     /// per upgrade-10 season market: its levels and its Sunday markets
     Seasons,
+    /// the first market id opened under upgrade 11 (one entry), written by the first market the new
+    /// code opens: from it, signed requests are checked byte for byte (the 26 Oct round-4 audit, A1)
+    Upgrade11,
+    /// (market, when, house loss) of every result proposed or made final in the last day (one entry):
+    /// the day-long dispute window follows it, so results proposed one after another can't each get
+    /// two hours (round-4 audit, A2)
+    RecentLosses,
+    /// per voided market: the void basis of the positions that have claimed so far, so the rounding
+    /// dust left once everyone has can be pruned (round-4 audit, A5)
+    ClaimedBasis,
+    /// per market voided with a trader's flag the admin never ruled on: (flagger, bond, voided at). The
+    /// bond waits for the admin's ruling, or comes back after BOND_RELEASE_NS (round-4 audit, A6)
+    HeldBonds,
+    /// the bonds in HeldBonds, summed (one entry), counted in what the contract owes
+    BondsHeld,
 }
 
 fn kind_key(k: &MarketKind) -> String {
@@ -208,6 +233,48 @@ fn void_basis(pos: &Position, storage: u128) -> u128 {
 /// The first id opened under upgrade 7's rules (u64::MAX before the upgrade ran).
 fn upgrade7_from() -> u64 {
     LookupMap::<u8, u64>::new(Key::Upgrade7).get(&0).copied().unwrap_or(u64::MAX)
+}
+
+/// The first id opened under upgrade 11's rules (u64::MAX until the new code opens its first market).
+fn upgrade11_from() -> u64 {
+    LookupMap::<u8, u64>::new(Key::Upgrade11).get(&0).copied().unwrap_or(u64::MAX)
+}
+
+/// Whether market `id`'s signed requests are checked byte for byte (opened from upgrade 11 on).
+fn strict_bytes(id: u64) -> bool {
+    id >= upgrade11_from()
+}
+
+fn bonds_held() -> u128 {
+    LookupMap::<u8, u128>::new(Key::BondsHeld).get(&0).copied().unwrap_or(0)
+}
+fn set_bonds_held(v: u128) {
+    let mut m: LookupMap<u8, u128> = LookupMap::new(Key::BondsHeld);
+    m.insert(0, v);
+    m.flush();
+}
+
+/// What the pool loses if market `m` ends as `outcome` (round-4 audit, A2): the winning shares beyond
+/// the traders' cash, at most the stake; a void loses only its rounding allowance. Fees are left out.
+fn house_loss(m: &Market, outcome: Option<u8>) -> u128 {
+    match outcome {
+        Some(w) => m.q.get(w as usize).map(|q| q * MICRO).unwrap_or(0).saturating_sub(m.cash).min(m.reserve),
+        None => m.reserve.min((m.trades as u128 + 1) * MICRO),
+    }
+}
+
+/// Record market `id`'s house loss as proposed or made final now, drop entries older than a day, and
+/// return the day's total (this one included).
+fn note_loss(id: u64, loss: u128) -> u128 {
+    let now = env::block_timestamp();
+    let mut book: LookupMap<u8, Vec<(u64, u64, u128)>> = LookupMap::new(Key::RecentLosses);
+    let mut list: Vec<(u64, u64, u128)> = book.get(&0).cloned().unwrap_or_default();
+    list.retain(|(m, at, _)| *m != id && at + NS_DAY > now);
+    list.push((id, now, loss));
+    let total = list.iter().map(|(_, _, l)| *l).sum();
+    book.insert(0, list);
+    book.flush();
+    total
 }
 
 /// The storage charge for a first position in market `id`.
@@ -536,8 +603,10 @@ pub struct SeasonView {
     /// every linked Sunday market has ended (resolved or void)
     pub settled: bool,
     pub standings: Vec<signed::Standing>,
-    /// the season's winner by those standings (None: no Sunday counted, the market voids)
+    /// the season's winner by those standings (None: no Sunday counted, or one voided: the market voids)
     pub winner: Option<String>,
+    /// a linked Sunday that ended void (round-4 audit, A4): the season voids with it
+    pub void_week: Option<U64>,
 }
 
 #[derive(PanicOnDefault)]
@@ -847,7 +916,7 @@ impl Contract {
         let value = self.pool + self.reserved;
         require!(reserve * 10 <= value * 4, "One market may reserve at most 40% of the pool");
         require!((self.reserved + reserve) * 10 <= value * 9, "Open markets may reserve at most 90% of the pool");
-        // a day's new markets: at most 30, and their stakes at most a quarter of the pool's value (O18)
+        // a day's new markets: at most 30, and their stakes at most four times the pool's value (O18)
         let day = env::block_timestamp() / NS_DAY;
         let mut days: LookupMap<u8, (u64, u32, u128)> = LookupMap::new(Key::DayOpened);
         let (n_today, r_today) = match days.get(&0) {
@@ -866,6 +935,13 @@ impl Contract {
         barred.push(self.config.admin.clone());
         let id = self.next_id;
         self.next_id += 1;
+        // upgrade 11 starts with the first market the new code opens: every market from it on has its
+        // signed requests checked byte for byte; markets opened before keep the checks they opened with
+        if upgrade11_from() == u64::MAX {
+            let mut u: LookupMap<u8, u64> = LookupMap::new(Key::Upgrade11);
+            u.insert(0, id);
+            u.flush();
+        }
         let mut index: LookupMap<String, u64> = LookupMap::new(Key::KindIndex);
         index.insert(kind_key(&kind), id);
         index.flush();
@@ -1118,21 +1194,28 @@ impl Contract {
     fn log_trade(&mut self, id: u64, m: &Market, i: usize, buy: bool, shares: u128, near: u128) {
         let q: Vec<i128> = m.q.iter().map(|x| *x as i128).collect();
         let p = lmsr::prices(&q, m.b as i128)[i];
-        let mut list = self.trades.get(&id).cloned().unwrap_or_default();
-        list.push(Trade { at: U64(env::block_timestamp()), outcome: i as u8, buy, shares: U128(shares), near: U128(near), price_after: ppm(p) });
-        if list.len() > TRADE_LOG {
-            list.remove(0);
+        // only trades of 0.01 NEAR or more go in the log (A5): the event below records every trade
+        if near >= LOG_MIN {
+            let mut list = self.trades.get(&id).cloned().unwrap_or_default();
+            list.push(Trade { at: U64(env::block_timestamp()), outcome: i as u8, buy, shares: U128(shares), near: U128(near), price_after: ppm(p) });
+            if list.len() > TRADE_LOG {
+                list.remove(0);
+            }
+            self.trades.insert(id, list);
         }
-        self.trades.insert(id, list);
         log!("EVENT_JSON:{}", serde_json::json!({"standard":"kibble-odds","version":"1.0.0","event":if buy {"buy"} else {"sell"},"data":{"market":U64(id),"outcome":i,"shares":U128(shares),"near":U128(near),"price_after":ppm(p)}}));
     }
 
     // ------------------------------------------------------------- resolution
 
     /// Brain: at the bell, seal the hash of the riddle the duel will use. Once per market.
-    pub fn seal(&mut self, market_id: U64, riddle_hash: String) {
+    /// A duel market's seal reads the duel from the arena first (round-4 audit, A3): the app seals before
+    /// the duel runs, so a duel the arena already reports settled was settled before the seal, possibly
+    /// before the close, with its result known to traders. That market is voided instead of sealed,
+    /// whether or not the arena reports when it settled. Give it 100 Tgas. A riddle market seals at once.
+    pub fn seal(&mut self, market_id: U64, riddle_hash: String) -> PromiseOrValue<String> {
         self.assert_brain();
-        let mut m = self.markets.get(&market_id.0).cloned().expect("No such market");
+        let m = self.markets.get(&market_id.0).cloned().expect("No such market");
         require!(matches!(m.kind, MarketKind::Duel { .. } | MarketKind::Riddle { .. }), "Only duel and riddle markets are sealed");
         require!(m.status == Status::Open && m.sealed_hash.is_none(), "Already sealed or ended");
         require!(env::block_timestamp() >= m.close_at, "Seal at the bell, not before");
@@ -1140,8 +1223,44 @@ impl Contract {
         // that knows the result could seal the right riddle or a wrong one (a void) as suits it
         require!(!matches!(m.kind, MarketKind::Duel { .. }) || env::block_timestamp() <= m.close_at + SEAL_WINDOW_NS, "Too late to seal: a duel is sealed within two hours of the bell");
         require!(riddle_hash.len() == 64 && riddle_hash.bytes().all(|c| c.is_ascii_hexdigit()), "riddle_hash is 64 hex characters");
+        if let MarketKind::Duel { duel_id } = m.kind {
+            return PromiseOrValue::Promise(
+                Promise::new(self.config.arena.clone())
+                    .function_call("get_duel".to_string(), serde_json::json!({ "duel_id": duel_id }).to_string().into_bytes(), NearToken::from_yoctonear(0), GAS_VIEW)
+                    .then(Self::ext(env::current_account_id()).with_static_gas(GAS_CALLBACK).on_seal_checked(market_id, riddle_hash)),
+            );
+        }
+        let mut m = m;
         m.sealed_hash = Some(riddle_hash.to_ascii_lowercase());
         self.markets.insert(market_id.0, m);
+        PromiseOrValue::Value("sealed".into())
+    }
+
+    #[private]
+    pub fn on_seal_checked(&mut self, market_id: U64, riddle_hash: String, #[callback_result] duel: Result<Option<Value>, PromiseError>) -> String {
+        self.seal_from_duel(market_id, riddle_hash, duel.ok())
+    }
+
+    /// Seal a duel market once the arena's record is in: void it if the arena already reports the duel
+    /// settled (A3), refuse nothing otherwise (a cancelled or missing duel voids at resolution as before).
+    fn seal_from_duel(&mut self, market_id: U64, riddle_hash: String, duel: Option<Option<Value>>) -> String {
+        let Some(mut m) = self.markets.get(&market_id.0).cloned() else { return "no such market".into() };
+        if m.status != Status::Open || m.sealed_hash.is_some() {
+            return "already sealed or ended".into();
+        }
+        let Some(record) = duel else { return "the arena did not answer; seal again".into() };
+        let settled = record.as_ref().is_some_and(|d| d["status"].as_str() == Some("settled"));
+        if settled {
+            if LookupMap::<u64, Proposal>::new(Key::Proposals).contains_key(&market_id.0) {
+                return "a result is already proposed".into();
+            }
+            if market_id.0 >= upgrade7_from() || guarded(market_id.0) { self.propose(market_id.0, None) } else { self.end(market_id.0, None) }
+            log!("EVENT_JSON:{}", serde_json::json!({"standard":"kibble-odds","version":"1.0.0","event":"void_at_seal","data":{"id":market_id}}));
+            return "void: the arena had settled the duel before the seal".into();
+        }
+        m.sealed_hash = Some(riddle_hash.to_ascii_lowercase());
+        self.markets.insert(market_id.0, m);
+        "sealed".into()
     }
 
     /// Anyone, after the bell: read the duel from the arena and settle the market from it.
@@ -1229,21 +1348,29 @@ impl Contract {
     /// Brain: name Sunday's champion. A champion outside the field voids the market.
     /// Upgrade 10: a Sunday market with a bracket takes only the winner of its committed final, and a
     /// season market with a book only the top of its committed Sundays' table (None: a void).
+    /// Round-4 audit A4: once the result is fixed on chain (every match of the bracket committed, or
+    /// every Sunday of the season ended) anyone may call it, so a brain that dislikes a committed result
+    /// can't hold it back until the market voids. `champion` must still be that result ("" for none).
     pub fn resolve_tournament(&mut self, market_id: U64, champion: String) {
-        self.assert_brain();
         let m = self.markets.get(&market_id.0).cloned().expect("No such market");
         require!(matches!(m.kind, MarketKind::Tournament { .. } | MarketKind::Season { .. }), "Not a tournament or season market");
         require!(m.status == Status::Open, "Already ended");
         require!(env::block_timestamp() >= m.close_at, "The tournament hasn't started");
         let winner = m.outcomes.iter().position(|o| *o == champion).map(|i| i as u8);
+        let mut fixed = false;
         if let Some(b) = LookupMap::<u64, Bracket>::new(Key::Brackets).get(&market_id.0) {
             let c = signed::champion(m.outcomes.len(), &b.winners);
             require!(c.is_some(), "Commit every match of the bracket first");
             require!(winner == c, "The champion must be the winner of the committed final");
+            fixed = true;
         }
         if let Some(v) = self.season_view(market_id.0) {
             require!(v.settled, "A Sunday of this season has not ended yet");
             require!(winner.map(|i| m.outcomes[i as usize].clone()) == v.winner, "The season's winner must top the table of its committed Sundays");
+            fixed = true;
+        }
+        if !fixed {
+            self.assert_brain();
         }
         self.propose(market_id.0, winner);
     }
@@ -1273,9 +1400,10 @@ impl Contract {
         let mref = at.get(&(id, ROLE_MATCH)).cloned().unwrap();
         let slot = format!("{}:{}:{}:{}", env::current_account_id(), id, r, i);
         let (pa, pz) = (&m.outcomes[a as usize], &m.outcomes[z as usize]);
-        let (ans_a, ca) = signed::check_answer(&pet, &answer_a, &slot, pa, &riddle.text).unwrap_or_else(|e| env::panic_str(&format!("Pet A: {}", e)));
-        let (ans_z, cz) = signed::check_answer(&pet, &answer_b, &slot, pz, &riddle.text).unwrap_or_else(|e| env::panic_str(&format!("Pet B: {}", e)));
-        let (pick, cv) = signed::check_match(&mref, &verdict, &slot, pa, pz, &riddle, &ans_a, &ans_z).unwrap_or_else(|e| env::panic_str(&e));
+        let strict = strict_bytes(id);
+        let (ans_a, ca) = signed::check_answer(&pet, &answer_a, &slot, pa, &riddle.text, strict).unwrap_or_else(|e| env::panic_str(&format!("Pet A: {}", e)));
+        let (ans_z, cz) = signed::check_answer(&pet, &answer_b, &slot, pz, &riddle.text, strict).unwrap_or_else(|e| env::panic_str(&format!("Pet B: {}", e)));
+        let (pick, cv) = signed::check_match(&mref, &verdict, &slot, pa, pz, &riddle, &ans_a, &ans_z, strict).unwrap_or_else(|e| env::panic_str(&e));
         let (la, lz) = (b.levels[a as usize], b.levels[z as usize]);
         let w = match pick {
             signed::Pick::A => a,
@@ -1446,9 +1574,13 @@ impl Contract {
         let mut counted = vec![];
         let mut weeks = vec![];
         let mut settled = true;
+        let mut void_week = None;
         for w in &book.weeks {
             let Some(t) = self.markets.get(&w.0) else { continue };
             settled &= t.status != Status::Open;
+            if t.status == Status::Void && void_week.is_none() {
+                void_week = Some(*w);
+            }
             let Some(b) = brackets.get(&w.0) else { continue };
             let champ = signed::champion(t.outcomes.len(), &b.winners);
             if t.status == Status::Resolved && champ.is_some() && t.winner == champ && t.outcomes == m.outcomes {
@@ -1457,8 +1589,10 @@ impl Contract {
             }
         }
         let standings = signed::standings(&m.outcomes, &book.levels, &weeks);
-        let winner = standings.first().filter(|r| r.points > 0).map(|r| r.pet.clone());
-        Some(SeasonView { book, counted, settled, standings, winner })
+        // a Sunday that voided counts for no one, so letting a Sunday void could shape the table (A4): any
+        // void week voids the season
+        let winner = standings.first().filter(|r| r.points > 0 && void_week.is_none()).map(|r| r.pet.clone());
+        Some(SeasonView { book, counted, settled, standings, winner, void_week })
     }
 
     fn active_signer(&self, role: u8) -> Option<Referee> {
@@ -1503,12 +1637,13 @@ impl Contract {
         // before upgrade 10 the pet's reply inside it comes from the brain, which could ask about a reply
         // the pet never gave; the guardian flag and the dispute window are the check on those. From
         // upgrade 10 the reply must be the pet's own answer, signed in the pet-answer enclave.
-        let verdict = referee::check(&r, &market, &riddle, &request_text, &response_text, &signature).unwrap_or_else(|e| env::panic_str(&e));
+        let strict = strict_bytes(market_id.0);
+        let verdict = referee::check(&r, &market, &riddle, &request_text, &response_text, &signature, strict).unwrap_or_else(|e| env::panic_str(&e));
         require!(verdict.cracked == cracked, "The referee's signed verdict says otherwise");
         if let Some(pet) = LookupMap::<(u64, u8), Referee>::new(Key::SignersAt).get(&(market_id.0, ROLE_PET)).cloned() {
             let MarketKind::Riddle { pet: pet_id, .. } = &m.kind else { env::panic_str("Not a riddle market") };
             let call = pet_answer.expect("This market settles only with the pet's signed answer");
-            let (answer, c) = signed::check_answer(&pet, &call, &market, pet_id, &riddle.text).unwrap_or_else(|e| env::panic_str(&e));
+            let (answer, c) = signed::check_answer(&pet, &call, &market, pet_id, &riddle.text, strict).unwrap_or_else(|e| env::panic_str(&e));
             signed::strict_referee_request(&request_text).unwrap_or_else(|e| env::panic_str(&e));
             require!(signed::question_reply(&request_text).as_deref() == Some(answer.as_str()), "The referee did not judge the pet's own signed answer");
             log!("EVENT_JSON:{}", serde_json::json!({"standard":"kibble-odds","version":"1.0.0","event":"pet_answer","data":{"id":market_id,"answer":c.log()}}));
@@ -1539,14 +1674,18 @@ impl Contract {
         // house stake and this one's, wait a day, not two hours, before they are final (O9, O18): split
         // over many markets, a large result still gets time for the admin and backers to look at it. The
         // Proposal struct is stored as it was, so the stake and the longer end are side entries
-        let stake = self.markets.get(&id).map(|m| m.reserve).unwrap_or(0);
+        let (stake, loss) = self.markets.get(&id).map(|m| (m.reserve, house_loss(m, outcome))).unwrap_or((0, 0));
         let total = pending_stake() + stake;
         set_pending_stake(total);
         let mut stakes: LookupMap<u64, u128> = LookupMap::new(Key::ProposalStakes);
         stakes.insert(id, stake);
         stakes.flush();
+        // ...and results proposed one after another can't each get two hours (round-4 audit, A2): what
+        // the pool loses on every result proposed or made final in the last day, this one's included,
+        // counts too, so a second large loss within a day waits a day whatever is still pending
+        let day_losses = note_loss(id, loss);
         let value = self.pool + self.reserved;
-        if total * 10 > value {
+        if total * 10 > value || day_losses * 10 > value {
             let mut ends: LookupMap<u64, u64> = LookupMap::new(Key::ProposalEnds);
             ends.insert(id, now + CHALLENGE_LONG_NS);
             ends.flush();
@@ -1582,6 +1721,10 @@ impl Contract {
         require!(p.flagged_by.is_none() && !guarded(market_id.0), "This outcome was flagged; the admin settles it");
         require!(env::block_timestamp() >= Self::window_end(market_id.0, &p), "The challenge window is still open");
         Self::drop_proposal(&mut book, market_id.0);
+        // a result made final counts in the day's losses from now (A2), even one proposed over a day ago
+        if let Some(m) = self.markets.get(&market_id.0) {
+            note_loss(market_id.0, house_loss(m, p.outcome));
+        }
         self.end(market_id.0, p.outcome);
     }
 
@@ -1592,7 +1735,8 @@ impl Contract {
 
     /// Anyone who thinks a proposed outcome is wrong, within the window, with a bond (a tenth of the
     /// house stake, 0.1 to 1 NEAR): the market waits for the admin. The bond comes back if the admin
-    /// settles differently.
+    /// settles differently. If the admin never settles, the market voids after three days and the bond
+    /// waits for the admin's ruling (`rule_bond`), or 14 days (`release_bond`).
     #[payable]
     pub fn flag(&mut self, market_id: U64, reason: String) {
         let who = env::predecessor_account_id();
@@ -1765,7 +1909,10 @@ impl Contract {
         // an unflagged proposal is finalised, not voided. A flagged one (by a trader or the guardian) the
         // admin has not settled within FLAG_DEADLINE is voided, not let stand (the 26 Oct audit, O19):
         // a guardian's hold that lapsed must never turn into the result it held, and a disputed result
-        // nobody looked at is not trusted. Everyone gets their money back, and so does a bonded flagger
+        // nobody looked at is not trusted. Everyone gets their money back. A trader's bond is held for the
+        // admin's ruling (round-4 audit, A6): back to the flagger if the flag was right, to the treasury if
+        // not, and back to the flagger anyway after BOND_RELEASE_NS, so a losing trader can't flag for free
+        // and wait for an absent admin, and an honest flagger's bond is never locked for good
         let mut book: LookupMap<u64, Proposal> = LookupMap::new(Key::Proposals);
         if let Some(p) = book.get(&market_id.0).cloned() {
             require!(p.flagged_by.is_some(), "An outcome is proposed: finalize it instead");
@@ -1773,7 +1920,11 @@ impl Contract {
             Self::drop_proposal(&mut book, market_id.0);
             self.end(market_id.0, None);
             if p.bond.0 > 0 {
-                let _ = Promise::new(p.flagged_by.clone().unwrap()).transfer(NearToken::from_yoctonear(p.bond.0));
+                let mut held: LookupMap<u64, (AccountId, u128, u64)> = LookupMap::new(Key::HeldBonds);
+                held.insert(market_id.0, (p.flagged_by.clone().unwrap(), p.bond.0, env::block_timestamp()));
+                held.flush();
+                set_bonds_held(bonds_held() + p.bond.0);
+                log!("EVENT_JSON:{}", serde_json::json!({"standard":"kibble-odds","version":"1.0.0","event":"bond_held","data":{"id":market_id,"flagger":p.flagged_by,"bond":p.bond}}));
             }
             return;
         }
@@ -1784,6 +1935,43 @@ impl Contract {
         let wait = match m.kind { MarketKind::Duel { .. } | MarketKind::Riddle { .. } => NS_DAY, MarketKind::Tournament { .. } | MarketKind::Season { .. } => 7 * NS_DAY };
         require!(env::block_timestamp() > m.close_at + wait, "Not stale yet");
         self.end(market_id.0, None);
+    }
+
+    /// Admin: rule on the bond of a flag whose market voided because the admin never settled it (A6):
+    /// `upheld` sends it back to the flagger (the proposal was wrong), otherwise it goes to the treasury.
+    /// 1 yoctoNEAR attached.
+    #[payable]
+    pub fn rule_bond(&mut self, market_id: U64, upheld: bool) {
+        assert_one_yocto();
+        self.assert_admin();
+        let (who, bond) = self.take_held_bond(market_id.0);
+        if upheld {
+            let _ = Promise::new(who).transfer(NearToken::from_yoctonear(bond));
+        } else {
+            self.treasury += bond;
+        }
+    }
+
+    /// Anyone: a held bond the admin has not ruled on within 14 days of the void goes back to its flagger (A6).
+    pub fn release_bond(&mut self, market_id: U64) -> Promise {
+        let held: LookupMap<u64, (AccountId, u128, u64)> = LookupMap::new(Key::HeldBonds);
+        let at = held.get(&market_id.0).map(|h| h.2).expect("No bond is held for this market");
+        require!(env::block_timestamp() >= at + BOND_RELEASE_NS, "The admin has 14 days to rule on a held bond");
+        let (who, bond) = self.take_held_bond(market_id.0);
+        Promise::new(who).transfer(NearToken::from_yoctonear(bond))
+    }
+
+    /// The bond held for the admin's ruling on market `market_id`: (flagger, bond, voided at).
+    pub fn held_bond(&self, market_id: U64) -> Option<(AccountId, U128, U64)> {
+        LookupMap::<u64, (AccountId, u128, u64)>::new(Key::HeldBonds).get(&market_id.0).map(|(a, b, t)| (a.clone(), U128(*b), U64(*t)))
+    }
+
+    fn take_held_bond(&mut self, id: u64) -> (AccountId, u128) {
+        let mut held: LookupMap<u64, (AccountId, u128, u64)> = LookupMap::new(Key::HeldBonds);
+        let (who, bond, _) = held.remove(&id).expect("No bond is held for this market");
+        held.flush();
+        set_bonds_held(bonds_held().saturating_sub(bond));
+        (who, bond)
     }
 
     /// Settle the books: on a result, the winner's shares are owed 1 NEAR each, fees move to the
@@ -1843,7 +2031,20 @@ impl Contract {
         }
         log!("EVENT_JSON:{}", serde_json::json!({"standard":"kibble-odds","version":"1.0.0","event":"market_end","data":{"id":U64(id),"winner":winner,"status":m.status}}));
         set_closed_owed(closed_owed() + m.owed);
+        let void = m.status == Status::Void;
         self.markets.insert(id, m);
+        // a linked Sunday that voids voids its season at once (round-4 audit, A4): the season could only
+        // void at its end anyway (season_view), and its prices would mean nothing until then. A season
+        // with a result already proposed is left to that proposal (it is a void too, by season_view)
+        if void {
+            if let Some(sid) = LookupMap::<u64, Bracket>::new(Key::Brackets).get(&id).and_then(|b| b.season) {
+                let open = self.markets.get(&sid.0).is_some_and(|s| s.status == Status::Open);
+                if open && !LookupMap::<u64, Proposal>::new(Key::Proposals).contains_key(&sid.0) {
+                    log!("EVENT_JSON:{}", serde_json::json!({"standard":"kibble-odds","version":"1.0.0","event":"season_void","data":{"id":sid,"week":U64(id)}}));
+                    self.end(sid.0, None);
+                }
+            }
+        }
     }
 
     /// Collect what a market owes you: 1 NEAR per winning share, or your money back if it was void.
@@ -1858,6 +2059,13 @@ impl Contract {
         require!(pay > 0, "Nothing to claim");
         m.owed -= pay;
         set_closed_owed(closed_owed().saturating_sub(pay));
+        if m.status == Status::Void {
+            // what has claimed so far, so prune_market knows when only rounding dust is left (A5)
+            let mut done: LookupMap<u64, u128> = LookupMap::new(Key::ClaimedBasis);
+            let cur = done.get(&market_id.0).copied().unwrap_or(0);
+            done.insert(market_id.0, cur + void_basis(&pos, storage_charge(market_id.0)));
+            done.flush();
+        }
         pos.claimed = true;
         self.markets.insert(market_id.0, m);
         self.positions.insert(key, pos);
@@ -1943,14 +2151,34 @@ impl Contract {
     /// the running void basis (read only while the market is open and at its end) go. Everything a
     /// claim or a check reads stays: the market, every position (with its claimed mark), the void pot,
     /// the riddle commitment, the verdict and its referee, the notes and the kind index.
+    /// A voided market whose pro-rata refunds leave rounding dust (round-4 audit, A5) counts as owing
+    /// nothing once every position with a refund has claimed it, or 180 days after its close: the dust,
+    /// at most a few micro-NEAR per trade, goes to the treasury.
     /// Returns whether anything was removed.
     pub fn prune_market(&mut self, market_id: U64) -> bool {
         let id = market_id.0;
-        let m = self.markets.get(&id).expect("No such market");
+        let mut m = self.markets.get(&id).cloned().expect("No such market");
         require!(m.status != Status::Open, "This market hasn't ended");
         require!(env::block_timestamp() > m.close_at + PRUNE_AFTER_NS, "A market's records are kept for 30 days after its close");
+        if m.owed > 0 && m.status == Status::Void {
+            // rounding: the dust allowance, and under a micro-NEAR twice per claim, at most one claim a trade
+            let dust = 3 * (m.trades as u128 + 1) * MICRO;
+            let all_claimed = LookupMap::<u64, (u128, u128)>::new(Key::VoidPot).get(&id).is_some_and(|(_, total)| LookupMap::<u64, u128>::new(Key::ClaimedBasis).get(&id).copied().unwrap_or(0) >= *total);
+            if m.owed <= dust && (all_claimed || env::block_timestamp() > m.close_at + DUST_GRACE_NS) {
+                self.treasury += m.owed;
+                set_closed_owed(closed_owed().saturating_sub(m.owed));
+                log!("EVENT_JSON:{}", serde_json::json!({"standard":"kibble-odds","version":"1.0.0","event":"void_dust","data":{"id":market_id,"dust":U128(m.owed)}}));
+                m.owed = 0;
+                self.markets.insert(id, m.clone());
+            }
+        }
         require!(m.owed == 0, "This market still owes some of its holders");
         let mut freed = self.trades.remove(&id).is_some();
+        let mut claimed: LookupMap<u64, u128> = LookupMap::new(Key::ClaimedBasis);
+        if claimed.remove(&id).is_some() {
+            claimed.flush();
+            freed = true;
+        }
         let mut basis: LookupMap<u64, u128> = LookupMap::new(Key::VoidBasis);
         if basis.remove(&id).is_some() {
             basis.flush();
@@ -2073,7 +2301,7 @@ impl Contract {
             .filter(|(_, m)| m.status == Status::Open)
             .map(|(id, m)| props.get(&id).map(|p| p.bond.0).unwrap_or(0) + m.cash + m.fee_treasury + m.fee_pets.iter().sum::<u128>())
             .sum();
-        open + closed_owed()
+        open + closed_owed() + bonds_held()
     }
 
     /// Admin: clear a resolve that never came back (its callback failed), so the market can be resolved
@@ -2097,6 +2325,13 @@ impl Contract {
     /// storage charge, duels with a dispute window), once the upgrade has run.
     pub fn upgrade_7_from(&self) -> Option<U64> {
         let v = upgrade7_from();
+        (v != u64::MAX).then_some(U64(v))
+    }
+
+    /// The first market opened under upgrade 11's rules (signed requests checked byte for byte), once
+    /// the new code has opened one.
+    pub fn upgrade_11_from(&self) -> Option<U64> {
+        let v = upgrade11_from();
         (v != u64::MAX).then_some(U64(v))
     }
 

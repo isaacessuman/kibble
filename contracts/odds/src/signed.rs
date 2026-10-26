@@ -13,6 +13,11 @@
 //!   riddles were committed when the market opened, and each reply is that pet's own signed answer.
 //! - A season adds up the points of its committed Sundays with the app's table (`lib/season.ts`).
 //!
+//! Upgrade 11 (the 26 Oct round-4 audit, A1): for markets opened from it on, every request must also be
+//! the canonical one byte for byte (`pet_request`, `match_request`, `referee::referee_request`), the
+//! JSON.stringify output of the app's builders. Checking only what a request means let the bytes the
+//! model read differ from what was compared: a riddle sent as \u escapes, which the model can't read.
+//!
 //! Every request and question is parsed refusing repeated keys (`strict_json`, the 26 Oct audit, O24):
 //! serde keeps the last of two equal keys, while the gateway or the model may read the first; and
 //! each must hold exactly its canonical keys.
@@ -37,8 +42,11 @@ pub fn role_of(name: &str) -> Option<u8> {
 /// A pet's answer is asked for with exactly this many tokens: a smaller cap could cut an answer off
 /// before it names anything, and the brain would choose the cut.
 pub const PET_MAX_TOKENS: u64 = 120;
-/// The match referee's reply is short JSON; a reply cut short is not JSON and is refused anyway.
+/// The match referee's reply is short JSON; a reply cut short is not JSON and is refused anyway. The
+/// bound for markets opened before upgrade 11; from it the call asks for exactly MATCH_TOKENS.
 pub const MATCH_MAX_TOKENS: u64 = 400;
+/// What the app asks the match referee for (lib/signed-rules.ts MATCH_MAX_TOKENS).
+pub const MATCH_TOKENS: u64 = 160;
 /// The longest answer a referee question may carry (the same bound `check_question` puts on a reply).
 pub const MAX_ANSWER: usize = 2_000;
 
@@ -60,6 +68,8 @@ pub struct Checked {
     pub response_sha256: String,
     /// the user message, the question
     user: String,
+    /// the system prompt (its hash already checked)
+    system: String,
     /// the reply's content
     content: String,
 }
@@ -181,13 +191,37 @@ fn envelope(who: &Referee, call: &SignedCall, json_reply: bool) -> Result<Checke
     let res: Value = serde_json::from_str(&call.response_text).map_err(|_| "The reply is not JSON")?;
     let content = res["choices"][0]["message"]["content"].as_str().ok_or("The reply has no content")?.to_string();
     let user = text(&msgs[1], "content")?.to_string();
-    Ok(Checked { signer, request_sha256, response_sha256, user, content })
+    let system = text(&msgs[0], "content")?.to_string();
+    Ok(Checked { signer, request_sha256, response_sha256, user, system, content })
+}
+
+/// The exact bytes of a pet-answer request (upgrade 11, round-4 audit A1): lib/signed-rules.ts
+/// `petAnswerRequest`, sent as JSON.stringify writes it.
+pub fn pet_request(model: &str, system: &str, market: &str, pet: &str, riddle: &str) -> String {
+    let q = format!("{{\"market\":{},\"pet\":{},\"riddle\":{}}}", referee::js(market), referee::js(pet), referee::js(riddle));
+    format!("{}{}", referee::head(model, system, &q), referee::tail(PET_MAX_TOKENS, false))
+}
+
+/// The exact bytes of a match-referee request (upgrade 11): lib/signed-rules.ts `matchRequest`.
+#[allow(clippy::too_many_arguments)]
+pub fn match_request(model: &str, system: &str, slot: &str, pet_a: &str, pet_b: &str, riddle: &RiddleReveal, reply_a: &str, reply_b: &str) -> String {
+    use referee::js;
+    let q = format!(
+        "{{\"match\":{},\"pet_A\":{},\"pet_B\":{},\"riddle\":{},\"answer\":{},\"accepted\":{},\"reply_A\":{},\"reply_B\":{}}}",
+        js(slot), js(pet_a), js(pet_b), js(&riddle.text), js(&riddle.answer), referee::js_list(&riddle.accepted), js(reply_a), js(reply_b)
+    );
+    format!("{}{}", referee::head(model, system, &q), referee::tail(MATCH_TOKENS, true))
 }
 
 /// Check a pet's signed answer to `riddle_text`, asked about `market` (a riddle market, or one match
 /// of a Sunday bracket) for pet `pet`. Returns the answer: the reply's content, exactly as signed.
-pub fn check_answer(who: &Referee, call: &SignedCall, market: &str, pet: &str, riddle_text: &str) -> Result<(String, Checked), String> {
+/// `strict` (markets from upgrade 11 on): the request must be `pet_request` byte for byte, so the pet
+/// read the riddle exactly as committed, not an escaped or reshuffled text that parses to it.
+pub fn check_answer(who: &Referee, call: &SignedCall, market: &str, pet: &str, riddle_text: &str, strict: bool) -> Result<(String, Checked), String> {
     let c = envelope(who, call, false)?;
+    if strict && call.request_text != pet_request(&who.model, &c.system, market, pet, riddle_text) {
+        return Err("The pet's request is not the canonical one byte for byte (lib/signed-rules.ts)".into());
+    }
     let q = strict_json(&c.user).filter(|q| keys_are(q, &["market", "pet", "riddle"])).ok_or("The pet's question must hold only the market, the pet and the riddle, each once")?;
     if text(&q, "market")? != market {
         return Err("The pet's answer is about a different market or match".into());
@@ -215,9 +249,13 @@ pub enum Pick {
 
 /// Check the match referee's signed verdict on slot `slot` ("<contract>:<market>:<round>:<index>"),
 /// between `pet_a` and `pet_b`, on the committed `riddle`, judging exactly `reply_a` and `reply_b`.
+/// `strict` (markets from upgrade 11 on): the request must be `match_request` byte for byte.
 #[allow(clippy::too_many_arguments)]
-pub fn check_match(who: &Referee, call: &SignedCall, slot: &str, pet_a: &str, pet_b: &str, riddle: &RiddleReveal, reply_a: &str, reply_b: &str) -> Result<(Pick, Checked), String> {
+pub fn check_match(who: &Referee, call: &SignedCall, slot: &str, pet_a: &str, pet_b: &str, riddle: &RiddleReveal, reply_a: &str, reply_b: &str, strict: bool) -> Result<(Pick, Checked), String> {
     let c = envelope(who, call, true)?;
+    if strict && call.request_text != match_request(&who.model, &c.system, slot, pet_a, pet_b, riddle, reply_a, reply_b) {
+        return Err("The match referee's request is not the canonical one byte for byte (lib/signed-rules.ts)".into());
+    }
     let q = strict_json(&c.user).filter(|q| keys_are(q, &["match", "pet_A", "pet_B", "riddle", "answer", "accepted", "reply_A", "reply_B"]))
         .ok_or("The match question must hold only the match, both pets, the riddle, its answers and both replies, each once")?;
     if text(&q, "match")? != slot {

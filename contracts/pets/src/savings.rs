@@ -21,8 +21,12 @@ use near_contract_standards::non_fungible_token::TokenId;
 use near_sdk::json_types::U128;
 use near_sdk::{near, AccountId, Gas};
 
-/// The smallest deposit: 0.1 NEAR.
+/// The smallest deposit into a jar that already holds savings: 0.1 NEAR.
 pub const MIN_SAVE: u128 = 100_000_000_000_000_000_000_000;
+/// The smallest jar: a new jar opens with at least 1 NEAR, and a jar emptied part way keeps at least
+/// this much (or nothing), so 60 dust jars can't fill the pool for everyone (round-4 audit P3). Jars
+/// opened under the old 0.1 NEAR minimum keep working as they were.
+pub const MIN_JAR: u128 = 1_000_000_000_000_000_000_000_000;
 /// A cycle with less than this much to unstake (and nothing queued) waits: 0.001 NEAR.
 /// At most this many jars, so one payout callback pays them all within its gas.
 pub const MAX_JARS: u32 = 60;
@@ -35,6 +39,9 @@ pub const DEFAULT_POOL: &str = "astro-stakers.poolv1.near";
 pub const GAS_POOL: Gas = Gas::from_tgas(35);
 pub const GAS_POOL_VIEW: Gas = Gas::from_tgas(10);
 pub const GAS_SAVINGS_CALLBACK: Gas = Gas::from_tgas(25);
+/// The payout callback pays every jar in one go: 200 Tgas leaves room for all MAX_JARS of them
+/// (savings_tick is called with 300 Tgas: 35 for the pool, 200 here). Round-4 audit P2.
+pub const GAS_PAYOUT_CALLBACK: Gas = Gas::from_tgas(200);
 
 /// One pet's savings.
 #[near(serializers = [borsh])]

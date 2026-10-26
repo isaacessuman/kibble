@@ -1,7 +1,8 @@
 import { createHash } from "node:crypto";
 
 /* Odds upgrade 10 (contracts/odds/src/signed.rs): the shapes of the enclave-signed calls the contract
-   accepts, and the bracket and season rules it applies, kept pure so the tests can hold them against
+   accepts (from upgrade 11, byte for byte: JSON.stringify of these objects in this key order), and the
+   bracket and season rules it applies, kept pure so the tests can hold them against
    the contract's own vectors (lib/signed-rules.test.ts). Change a request shape or a prompt only
    together with the contract and a new set_signer_key registration.
 
@@ -31,7 +32,9 @@ export const matchRefereePromptSha = () => sha(MATCH_REFEREE_PROMPT);
 
 type RiddleText = { text: string; answer: string; accepted: string[] };
 
-/** The canonical pet-answer request body (key order as sent; the contract reads keys, not order). */
+/** The canonical pet-answer request body. Sent as JSON.stringify writes it, and from odds upgrade 11
+    (round-4 audit A1) the contract rebuilds those exact bytes (`signed::pet_request`) and refuses any
+    other: keep the key order and the values as they are. */
 export function petAnswerRequest(model: string, market: string, pet: string, riddle: string) {
   return {
     model,
@@ -42,13 +45,26 @@ export function petAnswerRequest(model: string, market: string, pet: string, rid
   };
 }
 
-/** The canonical match-referee request body. */
+/** The canonical match-referee request body (byte for byte `signed::match_request` from upgrade 11). */
 export function matchRequest(model: string, slot: string, petA: string, petB: string, r: RiddleText, replyA: string, replyB: string) {
   const question = { match: slot, pet_A: petA, pet_B: petB, riddle: r.text, answer: r.answer, accepted: r.accepted, reply_A: replyA, reply_B: replyB };
   return {
     model,
     messages: [{ role: "system", content: MATCH_REFEREE_PROMPT }, { role: "user", content: JSON.stringify(question) }],
     max_tokens: MATCH_MAX_TOKENS,
+    temperature: 0,
+    chat_template_kwargs: { enable_thinking: false },
+    response_format: { type: "json_object" },
+  };
+}
+
+/** The riddle referee's canonical request body (lib/referee.ts signedRiddleVerdict; byte for byte
+    `referee::referee_request` from upgrade 11). */
+export function riddleRefereeRequest(model: string, prompt: string, market: string, r: RiddleText, reply: string) {
+  return {
+    model,
+    messages: [{ role: "system", content: prompt }, { role: "user", content: JSON.stringify({ market, riddle: r.text, answer: r.answer, accepted: r.accepted, reply }) }],
+    max_tokens: 160,
     temperature: 0,
     chat_template_kwargs: { enable_thinking: false },
     response_format: { type: "json_object" },

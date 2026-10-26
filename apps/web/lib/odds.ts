@@ -132,7 +132,7 @@ export type SignedCall = { request_text: string; response_text: string; signatur
 const signedCall = (c: SignedCall): SignedCall => ({ request_text: c.request_text, response_text: c.response_text, signature: c.signature });
 export type Signer = { address: string; model: string; prompt_sha256: string };
 export type ChainBracket = { bracket: { riddles_hash: string; levels: number[]; season: string | null; winners: number[] }; next: [number, number, string, string] | null; champion: string | null };
-export type ChainSeason = { book: { levels: number[]; weeks: string[] }; counted: string[]; settled: boolean; standings: Array<{ pet: string; points: number; titles: number; won: number; played: number; level: number }>; winner: string | null };
+export type ChainSeason = { book: { levels: number[]; weeks: string[] }; counted: string[]; settled: boolean; standings: Array<{ pet: string; points: number; titles: number; won: number; played: number; level: number }>; winner: string | null; /** upgrade 11: a linked Sunday that voided (the season voids with it) */ void_week?: string | null };
 export type Upgrade10 = {
   pet_answer: Signer | null; match_referee: Signer | null; pet_answer_pending: [Signer, string] | null; match_referee_pending: [Signer, string] | null;
   market: { pet_answer: Signer | null; match_referee: Signer | null; bracket: ChainBracket | null; season: ChainSeason | null } | null;
@@ -185,7 +185,9 @@ const lp = (x: string) => `${Buffer.byteLength(x, "utf8")}:${x}`;
 export const riddlePreimage3 = (r: { id: string; text: string; answer: string; accepted: string[] }, salt: string) =>
   `riddle3:${lp(r.id)}${lp(r.text)}${lp(r.answer)}${r.accepted.length}:${r.accepted.map(lp).join("")}${lp(salt)}`;
 export const riddleSeal3 = (r: { id: string; text: string; answer: string; accepted: string[] }, salt: string) => createHash("sha256").update(riddlePreimage3(r, salt)).digest("hex");
-export const sealRiddle = (marketId: string, hash: string) => call("seal", { market_id: marketId, riddle_hash: hash });
+/** From odds upgrade 11 a duel market's seal reads the duel from the arena first (round-4 audit A3), and
+    voids the market instead if the arena already reports the duel settled: it needs more gas. */
+export const sealRiddle = (marketId: string, hash: string) => call("seal", { market_id: marketId, riddle_hash: hash }, "100 Tgas");
 
 /** The open duel market for a duel, if any (whispers are off and the sealed riddle is used). */
 export async function marketForDuel(duelId: number): Promise<Market | null> {

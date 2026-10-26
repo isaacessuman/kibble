@@ -279,7 +279,7 @@ fn listing_via_approval_then_buy_pays_seller_minus_fee() {
     let _ = c.buy("1".into());
     assert!(c.get_listing("1".into()).is_none(), "listing is consumed on buy");
     testing_env!(ctx(arena_acct(), 0).build());
-    let _ = c.on_sold("1".into(), alice(), bob(), U128(2 * NEAR), U128(2 * NEAR), Some(300), Ok(()));
+    let _ = c.on_sold("1".into(), alice(), bob(), U128(2 * NEAR), U128(2 * NEAR), Some(300), Some(true), Ok(()));
     assert_eq!(c.fees_balance().0, 2 * NEAR * 300 / 10_000, "3% sale fee kept");
 }
 
@@ -291,7 +291,7 @@ fn failed_transfer_refunds_the_buyer_and_keeps_no_fee() {
     testing_env!(ctx(bob(), NEAR).build());
     let _ = c.buy("1".into());
     testing_env!(ctx(arena_acct(), 0).build());
-    let _ = c.on_sold("1".into(), alice(), bob(), U128(NEAR), U128(NEAR), None, Err(PromiseError::Failed));
+    let _ = c.on_sold("1".into(), alice(), bob(), U128(NEAR), U128(NEAR), None, Some(true), Err(PromiseError::Failed));
     assert_eq!(c.fees_balance().0, 0);
 }
 
@@ -439,7 +439,7 @@ fn an_assigned_job_nobody_delivered_can_be_cancelled_after_three_days() {
 #[should_panic(expected = "basis points")]
 fn fees_are_bounded() {
     let mut c = setup();
-    testing_env!(ctx(admin(), 0).build());
+    testing_env!(ctx(admin(), 1).build());
     c.set_config(Config { referee_fee_bps: 20_000, ..config() });
 }
 
@@ -1050,7 +1050,7 @@ mod audit_fixes {
     fn a_job_pays_the_fee_it_was_posted_under() {
         let mut c = setup();
         let id = delivered_job(&mut c); // 0.05 NEAR at 5%
-        testing_env!(ctx(admin(), 0).build());
+        testing_env!(ctx(admin(), 1).build());
         c.set_config(Config { job_fee_bps: 5_000, ..config() });
         testing_env!(ctx(alice(), 0).build());
         let _ = c.accept(id, 5);
@@ -1063,7 +1063,7 @@ mod audit_fixes {
     fn a_duel_pays_the_fee_it_was_made_under() {
         let mut c = setup();
         let id = accepted_duel(&mut c, 1_000);
-        testing_env!(ctx(admin(), 0).build());
+        testing_env!(ctx(admin(), 1).build());
         c.set_config(Config { referee_fee_bps: 5_000, ..config() });
         let legs = settle_a_wins(&mut c, id, 1_000);
         let fee = NEAR / 100 * 500 / 10_000;
@@ -1076,14 +1076,14 @@ mod audit_fixes {
         let mut c = setup();
         testing_env!(ctx(pets(), 0).build());
         c.nft_on_approve("1".into(), alice(), 3, "{\"price\":\"1000000000000000000000000\"}".into());
-        testing_env!(ctx(admin(), 0).build());
+        testing_env!(ctx(admin(), 1).build());
         c.set_config(Config { sale_fee_bps: 5_000, ..config() });
         testing_env!(ctx(bob(), NEAR).build());
         let _ = c.buy("1".into());
         let cb = method("on_sold");
         assert!(cb[0].2.contains("\"fee_bps\":300"), "the 3% listed under rides with the sale: {}", cb[0].2);
         testing_env!(ctx(arena_acct(), 0).build());
-        let _ = c.on_sold("1".into(), alice(), bob(), U128(NEAR), U128(NEAR), Some(300), Ok(()));
+        let _ = c.on_sold("1".into(), alice(), bob(), U128(NEAR), U128(NEAR), Some(300), Some(true), Ok(()));
         assert_eq!(c.fees_balance().0, NEAR * 300 / 10_000);
         assert_eq!(method("transfer")[0].3, NEAR - NEAR * 300 / 10_000);
     }
@@ -1154,7 +1154,7 @@ mod audit_fixes {
         testing_env!(ctx(bob(), NEAR).build());
         let _ = c.buy("1".into());
         testing_env!(ctx(arena_acct(), 0).build());
-        let _ = c.on_sold("1".into(), alice(), bob(), U128(NEAR), U128(NEAR), Some(300), Ok(()));
+        let _ = c.on_sold("1".into(), alice(), bob(), U128(NEAR), U128(NEAR), Some(300), Some(true), Ok(()));
         assert_eq!(method("on_paid").len(), 1, "the seller's pay is checked");
         let pay = NEAR - NEAR * 300 / 10_000;
         assert!(!c.on_paid(alice(), U128(pay), Err(PromiseError::Failed)));
@@ -1176,7 +1176,7 @@ mod audit_fixes {
     fn a_failed_buyer_refund_is_owed() {
         let mut c = setup();
         testing_env!(ctx(arena_acct(), 0).build());
-        let _ = c.on_sold("1".into(), alice(), bob(), U128(NEAR), U128(NEAR), None, Err(PromiseError::Failed));
+        let _ = c.on_sold("1".into(), alice(), bob(), U128(NEAR), U128(NEAR), None, Some(true), Err(PromiseError::Failed));
         assert_eq!(method("transfer")[0].3, NEAR);
         assert!(!c.on_paid(bob(), U128(NEAR), Err(PromiseError::Failed)));
         assert_eq!(c.owed_to(bob()).0, NEAR);
@@ -1186,7 +1186,7 @@ mod audit_fixes {
     fn a_failed_fee_withdrawal_is_owed_to_the_admin() {
         let mut c = setup();
         testing_env!(ctx(arena_acct(), 0).build());
-        let _ = c.on_sold("1".into(), alice(), bob(), U128(NEAR), U128(NEAR), Some(300), Ok(()));
+        let _ = c.on_sold("1".into(), alice(), bob(), U128(NEAR), U128(NEAR), Some(300), Some(true), Ok(()));
         let fee = NEAR * 300 / 10_000;
         testing_env!(ctx(admin(), 1).build());
         let _ = c.withdraw_fees(U128(fee));
@@ -1203,7 +1203,7 @@ mod audit_fixes {
     fn a_fee_withdrawal_that_would_leave_the_arena_short_is_refused() {
         let mut c = setup();
         testing_env!(ctx(arena_acct(), 0).build());
-        let _ = c.on_sold("1".into(), alice(), bob(), U128(NEAR), U128(NEAR), Some(300), Ok(()));
+        let _ = c.on_sold("1".into(), alice(), bob(), U128(NEAR), U128(NEAR), Some(300), Some(true), Ok(()));
         // the balance only just covers the storage stake
         let storage = env::storage_usage() as u128 * env::storage_byte_cost().as_yoctonear();
         testing_env!(ctx(admin(), 1).account_balance(NearToken::from_yoctonear(storage + NEAR / 1000)).build());
@@ -1214,7 +1214,7 @@ mod audit_fixes {
     fn a_payout_the_arena_cannot_cover_is_held_as_owed_not_lost() {
         let mut c = setup();
         testing_env!(ctx(arena_acct(), 0).account_balance(NearToken::from_yoctonear(1)).build());
-        let _ = c.on_sold("1".into(), alice(), bob(), U128(NEAR), U128(NEAR), Some(300), Ok(()));
+        let _ = c.on_sold("1".into(), alice(), bob(), U128(NEAR), U128(NEAR), Some(300), Some(true), Ok(()));
         assert!(method("transfer").is_empty(), "no transfer when the arena is short");
         assert_eq!(c.owed_to(alice()).0, NEAR - NEAR * 300 / 10_000);
     }
@@ -1237,16 +1237,16 @@ mod audit_fixes {
         testing_env!(ctx(alice(), 0).build());
         let _ = c.create_duel("1".into(), "2".into(), U128(NEAR / 100));
         let early = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-            testing_env!(ctx(admin(), 0).block_timestamp(1_000 + DAY_NS - 1).build());
+            testing_env!(ctx(admin(), 1).block_timestamp(1_000 + DAY_NS - 1).build());
             let _ = c.unstick_duel(1);
         }));
         assert!(early.is_err(), "give the callback a day");
         let stranger = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-            testing_env!(ctx(bob(), 0).block_timestamp(1_000 + DAY_NS).build());
+            testing_env!(ctx(bob(), 1).block_timestamp(1_000 + DAY_NS).build());
             let _ = c.unstick_duel(1);
         }));
         assert!(stranger.is_err(), "admin only");
-        testing_env!(ctx(admin(), 0).block_timestamp(1_000 + DAY_NS).build());
+        testing_env!(ctx(admin(), 1).block_timestamp(1_000 + DAY_NS).build());
         assert!(matches!(c.unstick_duel(1), PromiseOrValue::Value(false)));
         assert!(method("unlock").is_empty(), "the challenger's lock never reported, so nothing is unlocked");
         assert!(c.get_duel(1).is_none());
@@ -1262,11 +1262,11 @@ mod audit_fixes {
         assert_eq!(c.get_duel(id).unwrap().status, DuelStatus::Accepting);
         // the day counts from the accept, not from the challenge
         let early = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-            testing_env!(ctx(admin(), 0).block_timestamp(1_000 + 2 * DAY_NS - 1).build());
+            testing_env!(ctx(admin(), 1).block_timestamp(1_000 + 2 * DAY_NS - 1).build());
             let _ = c.unstick_duel(id);
         }));
         assert!(early.is_err());
-        testing_env!(ctx(admin(), 0).block_timestamp(1_000 + 2 * DAY_NS).build());
+        testing_env!(ctx(admin(), 1).block_timestamp(1_000 + 2 * DAY_NS).build());
         let _ = c.unstick_duel(id);
         let unlocks = method("unlock");
         assert_eq!(unlocks.len(), 1);
@@ -1276,7 +1276,7 @@ mod audit_fixes {
         assert_eq!(d.owner_b, None);
         // a second unstick, a late accept callback or a cancel all find the wrong status
         let again = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-            testing_env!(ctx(admin(), 0).block_timestamp(1_000 + 2 * DAY_NS).build());
+            testing_env!(ctx(admin(), 1).block_timestamp(1_000 + 2 * DAY_NS).build());
             let _ = c.unstick_duel(id);
         }));
         assert!(again.is_err());
@@ -1295,7 +1295,7 @@ mod audit_fixes {
     fn an_open_duel_is_not_stuck() {
         let mut c = setup();
         let id = open_duel(&mut c);
-        testing_env!(ctx(admin(), 0).block_timestamp(1_000 + 5 * DAY_NS).build());
+        testing_env!(ctx(admin(), 1).block_timestamp(1_000 + 5 * DAY_NS).build());
         let _ = c.unstick_duel(id);
     }
 
@@ -1642,8 +1642,7 @@ mod r3 {
         assert!(c.get_listing("1".into()).is_some(), "nothing changes until it answers");
         callback_with(PromiseResult::Successful(b"true".to_vec()));
         assert!(!c.on_delist_checked("1".into(), 3), "still approved: kept");
-        callback_with(PromiseResult::Failed);
-        assert!(!c.on_delist_checked("1".into(), 3), "no answer: kept");
+        // (a failed view now drops it: see r4_fixes::a_listing_of_a_retired_pet_can_be_dropped_by_anyone)
         assert!(c.get_listing("1".into()).is_some());
         // relisted meanwhile under a new approval: a stale "no" for the old one leaves it
         testing_env!(ctx(pets(), 0).build());
@@ -1668,7 +1667,7 @@ mod r3 {
     fn r3_withdraw_fees_needs_one_yocto() {
         let mut c = setup();
         testing_env!(ctx(arena_acct(), 0).build());
-        let _ = c.on_sold("1".into(), alice(), bob(), U128(NEAR), U128(NEAR), Some(300), Ok(()));
+        let _ = c.on_sold("1".into(), alice(), bob(), U128(NEAR), U128(NEAR), Some(300), Some(true), Ok(()));
         testing_env!(ctx(admin(), 0).build());
         let _ = c.withdraw_fees(U128(NEAR * 300 / 10_000));
     }
@@ -1691,5 +1690,528 @@ mod r3 {
         c.duels_by_pet.flush();
         let s1 = env::storage_usage();
         println!("settled duel kept for 30 days: {} bytes = {:.5} NEAR", s1 - s0, (s1 - s0) as f64 / 1e5);
+    }
+}
+
+// ============================================ audit round 4 fixes (F1a–F5a, F7a, A3 support)
+mod r4_fixes {
+    use super::*;
+    use near_sdk::mock::MockAction;
+    use near_sdk::test_utils::get_created_receipts;
+    use near_sdk::{PromiseResult, RuntimeFeesConfig};
+
+    const BYTE: u128 = 10_000_000_000_000_000_000;
+
+    fn today() -> Config {
+        Config { referee_fee_bps: 1000, job_fee_bps: 1000, sale_fee_bps: 500, ..config() }
+    }
+    /// A context that keeps the storage counter and balance (testing_env! resets them otherwise).
+    fn at(pred: AccountId, deposit: u128, ts: u64, balance: u128, su: u64) -> near_sdk::VMContext {
+        ctx(pred, deposit).block_timestamp(ts).account_balance(NearToken::from_yoctonear(balance)).storage_usage(su).build()
+    }
+    fn flush(c: &mut Contract) -> u64 {
+        c.duels.flush();
+        c.jobs.flush();
+        c.listings.flush();
+        c.open_ids.flush();
+        c.duels_by_pet.flush();
+        env::storage_usage()
+    }
+    fn calls(name: &str) -> Vec<(u128, Vec<u8>, String)> {
+        get_created_receipts()
+            .into_iter()
+            .flat_map(|r| r.actions.into_iter())
+            .filter_map(|a| match a {
+                MockAction::FunctionCallWeight { method_name, args, attached_deposit, .. } if method_name == name.as_bytes() => {
+                    Some((attached_deposit.as_yoctonear(), args.clone(), String::from_utf8_lossy(&args).into_owned()))
+                }
+                MockAction::Transfer { deposit, .. } if name == "transfer" => Some((deposit.as_yoctonear(), vec![], String::new())),
+                _ => None,
+            })
+            .collect()
+    }
+    /// The arena running a callback that sees these promise results, keeping storage and balance.
+    fn callback(ts: u64, balance: u128, su: u64, results: Vec<PromiseResult>) {
+        testing_env!(at(arena_acct(), 0, ts, balance, su), near_sdk::test_vm_config(), RuntimeFeesConfig::test(), Default::default(), results);
+    }
+    fn delivered(c: &mut Contract, poster: AccountId, bounty: u128, pet: &str) -> JobId {
+        testing_env!(ctx(poster.clone(), bounty).build());
+        let job = c.post_job("naming".into(), "h".into());
+        testing_env!(ctx(arena_acct(), 0).build());
+        assert!(c.on_apply_checked(job.id, pet.into(), Ok(true)));
+        testing_env!(ctx(poster, 0).build());
+        c.assign(job.id, pet.into());
+        testing_env!(ctx(brain(), 0).build());
+        c.deliver(job.id, "out".into());
+        job.id
+    }
+    fn accepted(c: &mut Contract, a: &str, b: &str, ts: u64) -> DuelId {
+        testing_env!(ctx(alice(), 0).block_timestamp(ts).build());
+        let _ = c.create_duel(a.into(), b.into(), U128(NEAR / 100));
+        let id = c.next_duel - 1;
+        testing_env!(ctx(arena_acct(), 0).block_timestamp(ts).build());
+        assert!(c.on_stake_locked(id, false, alice(), Ok(true)));
+        let _ = c.on_accept_checked(id, bob(), Ok(true));
+        assert!(c.on_stake_locked(id, true, bob(), Ok(true)));
+        id
+    }
+    /// An open challenge from `a` (alice's) at `b`, with its real id.
+    fn open_one(c: &mut Contract, a: &str, b: &str) -> DuelId {
+        testing_env!(ctx(alice(), 0).build());
+        let _ = c.create_duel(a.into(), b.into(), U128(NEAR / 100));
+        let id = c.next_duel - 1;
+        testing_env!(ctx(arena_acct(), 0).build());
+        assert!(c.on_stake_locked(id, false, alice(), Ok(true)));
+        id
+    }
+    fn spare(c: &Contract, balance: u128, su: u64) -> i128 {
+        balance as i128 - (su as u128 * BYTE) as i128 - c.owed().0 as i128
+    }
+
+    // ---- F1a: the reservation covers the worst path a duel can take after create's room check
+    #[test]
+    fn duel_reserve_covers_the_worst_path() {
+        let mut c = setup();
+        let (a, b) = ("1".repeat(20), "2".repeat(20));
+        let big: AccountId = "a".repeat(64).parse().unwrap();
+        let bal = 1_000 * NEAR;
+        // other challenges still locking keep every open counter alive (so none shrinks), and are
+        // not indexed yet (so this duel's index entries are made fresh)
+        let mut su = flush(&mut c);
+        for (x, y) in [(a.as_str(), "3"), ("4", b.as_str()), (a.as_str(), b.as_str())] {
+            testing_env!(at(alice(), 0, 1_000, bal, su));
+            let _ = c.create_duel(x.into(), y.into(), U128(NEAR / 100));
+            su = flush(&mut c);
+        }
+        testing_env!(at(alice(), 0, 1_000, bal, su));
+        let _ = c.create_duel(a.clone(), b.clone(), U128(NEAR / 100));
+        let id = c.next_duel - 1;
+        let s0 = flush(&mut c);
+        let mut peak = 0u64;
+        let mut step = |c: &mut Contract, su: &mut u64| {
+            *su = flush(c);
+            peak = peak.max(su.saturating_sub(s0));
+            println!("  after step: +{} bytes", *su as i64 - s0 as i64);
+        };
+        su = s0;
+        testing_env!(at(arena_acct(), 0, 1_000, bal, su));
+        assert!(c.on_stake_locked(id, false, alice(), Ok(true)));
+        step(&mut c, &mut su);
+        testing_env!(at(arena_acct(), 0, 1_000, bal, su));
+        let _ = c.on_accept_checked(id, big.clone(), Ok(true));
+        step(&mut c, &mut su);
+        testing_env!(at(arena_acct(), 0, 1_000, bal, su));
+        assert!(c.on_stake_locked(id, true, big.clone(), Ok(true)));
+        step(&mut c, &mut su);
+        testing_env!(at(brain(), 0, 2_000, bal, su));
+        let _ = c.settle_duel(id, "f".repeat(64), Some("9".repeat(20)), Winner::B, "x".repeat(200));
+        step(&mut c, &mut su);
+        let (_, legs): (DuelId, Vec<Leg>) = near_sdk::borsh::from_slice(&calls("on_legs")[0].1).unwrap();
+        callback(2_000, bal, su, vec![PromiseResult::Failed, PromiseResult::Failed, PromiseResult::Failed, PromiseResult::Failed]);
+        c.on_legs(id, legs);
+        step(&mut c, &mut su);
+        println!("F1a: worst-case growth of one duel after create = {} bytes (reserve {})", peak, DUEL_RESERVE);
+        assert!(peak as u128 <= DUEL_RESERVE);
+        assert_eq!(c.owed_legs(None, None).len(), 3, "all three legs failed and were kept");
+    }
+
+    #[test]
+    fn job_reserve_covers_the_worst_path() {
+        let mut c = setup();
+        let bal = 1_000 * NEAR;
+        let mut su = flush(&mut c);
+        testing_env!(at(alice(), NEAR / 100, 1_000, bal, su));
+        let job = c.post_job("writing".into(), "b".repeat(128)).id;
+        let s0 = flush(&mut c);
+        su = s0;
+        // the applicant is checked by apply's own room check: measure from after it
+        testing_env!(at(arena_acct(), 0, 1_000, bal, su));
+        assert!(c.on_apply_checked(job, "7".repeat(20), Ok(true)));
+        let s0 = flush(&mut c);
+        su = s0;
+        let mut peak = 0u64;
+        let mut step = |c: &mut Contract, su: &mut u64| {
+            *su = flush(c);
+            peak = peak.max(su.saturating_sub(s0));
+        };
+        testing_env!(at(alice(), 0, 1_000, bal, su));
+        c.assign(job, "7".repeat(20));
+        step(&mut c, &mut su);
+        for round in 0..2 {
+            testing_env!(at(brain(), 0, 2_000, bal, su));
+            c.deliver(job, "o".repeat(128));
+            step(&mut c, &mut su);
+            if round == 0 {
+                testing_env!(at(alice(), 0, 2_000, bal, su));
+                assert!(c.reject(job).is_none());
+                step(&mut c, &mut su);
+            }
+        }
+        testing_env!(at(alice(), 0, 3_000, bal, su));
+        let _ = c.accept(job, 5);
+        step(&mut c, &mut su);
+        callback(3_000, bal, su, vec![PromiseResult::Successful(vec![])]);
+        let _ = c.on_credited(job, U128(0), Some(5), Ok(near_sdk::serde_json::Value::Null));
+        step(&mut c, &mut su);
+        println!("F1a: worst-case growth of one job after post_job/apply = {} bytes (reserve {})", peak, JOB_RESERVE);
+        assert!(peak as u128 <= JOB_RESERVE);
+    }
+
+    // ---- F1a (r4 proof, inverted): settlements no longer push storage past what is owed. Creates
+    // stop earlier (each reserves its worst case), and after every duel settles the refund still goes.
+    #[test]
+    fn r4_settlements_stay_inside_the_reservation_and_refunds_go_out() {
+        let mut c = setup();
+        c.config = today();
+        let job = delivered(&mut c, alice(), 5 * NEAR / 100, "7");
+        let s0 = flush(&mut c);
+        // 30,000 bytes (0.3 NEAR) of room above storage, the reservations, what is owed and the margin
+        let balance = (s0 as u128 + total(T_RESERVED)) * BYTE + c.owed().0 + STORAGE_MARGIN + 30_000 * BYTE;
+        let mut su = s0;
+        let mut made = vec![];
+        for i in 0..200u64 {
+            testing_env!(at(alice(), 0, 1_000, balance, su));
+            let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                let _ = c.create_duel(format!("{}", 100 + i), format!("{}", 400 + i), U128(NEAR / 100));
+            }));
+            if r.is_err() {
+                // on chain the refused create is rolled back; the mock keeps its writes, so undo the
+                // reservation it made (its dead record and counters stay, which only costs room)
+                set_total(T_RESERVED, total(T_RESERVED) - DUEL_RESERVE);
+                break;
+            }
+            let id = c.next_duel - 1;
+            su = flush(&mut c);
+            testing_env!(at(arena_acct(), 0, 1_000, balance, su));
+            assert!(c.on_stake_locked(id, false, alice(), Ok(true)));
+            let _ = c.on_accept_checked(id, bob(), Ok(true));
+            assert!(c.on_stake_locked(id, true, bob(), Ok(true)));
+            su = flush(&mut c);
+            made.push(id);
+        }
+        println!("F1a fixed: {} duels accepted before create was refused (69 without the reservation)", made.len());
+        assert!(!made.is_empty() && made.len() < 30);
+        assert_eq!(total(T_ACCEPTED), made.len() as u128);
+        for id in &made {
+            testing_env!(at(brain(), 0, 2_000, balance, su));
+            let _ = c.settle_duel(*id, "a".repeat(64), Some("3".into()), Winner::A, "x".repeat(180));
+            su = flush(&mut c);
+            testing_env!(at(arena_acct(), 0, 2_000, balance, su));
+            c.on_legs(*id, vec![]);
+            su = flush(&mut c);
+        }
+        let spare_after = spare(&c, balance, su);
+        println!("F1a fixed: spare after settling them all = {} bytes (margin is {} bytes)", spare_after / BYTE as i128, STORAGE_MARGIN / BYTE);
+        assert!(spare_after >= STORAGE_MARGIN as i128, "storage stayed out of the escrowed bounty and the margin");
+        assert_eq!(total(T_ACCEPTED), 0, "every settled duel left the accepted count");
+        assert_eq!(total(T_RESERVED), JOB_RESERVE, "only the open job still holds a reservation");
+        // the poster's refund (reject twice) goes out
+        testing_env!(at(alice(), 0, 3_000, balance, su));
+        assert!(c.reject(job).is_none());
+        testing_env!(at(brain(), 0, 3_000, balance, su));
+        c.deliver(job, "out2".into());
+        testing_env!(at(alice(), 0, 3_000, balance, su));
+        assert!(c.reject(job).is_some(), "the refund is covered");
+        assert_eq!(calls("transfer")[0].0, 5 * NEAR / 100);
+    }
+
+    // ---- F1a: every way a duel ends gives its reservation back, once; duels from before the
+    // upgrade never reserved, so they give nothing back
+    #[test]
+    fn reservations_come_back_on_every_ending() {
+        let mut c = setup();
+        // a duel from before the upgrade: open, with no reservation
+        let old = open_duel(&mut c);
+        set_total(T_RESERVED, 0);
+        set_total(T_RESERVE_FROM, c.next_duel as u128);
+        // dropped: the challenged pet doesn't exist
+        testing_env!(ctx(alice(), 0).build());
+        let _ = c.create_duel("1".into(), "5".into(), U128(NEAR / 100));
+        assert_eq!(total(T_RESERVED), DUEL_RESERVE);
+        callback(1_000, 100 * NEAR, env::storage_usage(), vec![PromiseResult::Successful(b"null".to_vec())]);
+        assert!(matches!(c.on_target_checked(c.next_duel - 1, alice()), PromiseOrValue::Value(false)));
+        assert_eq!(total(T_RESERVED), 0);
+        // dropped: the challenger's lock failed
+        testing_env!(ctx(alice(), 0).build());
+        let _ = c.create_duel("1".into(), "5".into(), U128(NEAR / 100));
+        testing_env!(ctx(arena_acct(), 0).build());
+        assert!(!c.on_stake_locked(c.next_duel - 1, false, alice(), Ok(false)));
+        assert_eq!(total(T_RESERVED), 0);
+        // cancelled: a failed unlock keeps it (the duel is open again), a good one gives it back
+        let id = open_one(&mut c, "10", "11");
+        testing_env!(ctx(alice(), 0).build());
+        let _ = c.cancel_duel(id);
+        testing_env!(ctx(arena_acct(), 0).build());
+        c.on_cancel_unlocked(id, Err(PromiseError::Failed));
+        assert_eq!(total(T_RESERVED), DUEL_RESERVE);
+        testing_env!(ctx(alice(), 0).build());
+        let _ = c.cancel_duel(id);
+        testing_env!(ctx(arena_acct(), 0).build());
+        c.on_cancel_unlocked(id, Ok(()));
+        assert_eq!(total(T_RESERVED), 0);
+        // drawn by an owner after a day: counted accepted until then, released when the legs land
+        let id = accepted(&mut c, "1", "2", 1_000);
+        assert_eq!((total(T_RESERVED), total(T_ACCEPTED)), (DUEL_RESERVE, 1));
+        testing_env!(ctx(alice(), 0).block_timestamp(1_000 + DAY_NS).build());
+        let _ = c.cancel_accepted(id);
+        assert_eq!(total(T_ACCEPTED), 0);
+        testing_env!(ctx(arena_acct(), 0).build());
+        c.on_legs(id, vec![]);
+        assert_eq!(total(T_RESERVED), 0);
+        // an accept whose lock failed leaves the accepted count
+        let id = open_one(&mut c, "12", "13");
+        testing_env!(ctx(arena_acct(), 0).build());
+        let _ = c.on_accept_checked(id, bob(), Ok(true));
+        assert_eq!(total(T_ACCEPTED), 1);
+        assert!(!c.on_stake_locked(id, true, bob(), Ok(false)));
+        assert_eq!(total(T_ACCEPTED), 0);
+        // unstuck from accepting: out of the accepted count, released when the unlock lands
+        let _ = c.on_accept_checked(id, bob(), Ok(true));
+        testing_env!(ctx(admin(), 1).block_timestamp(1_000 + DAY_NS).build());
+        let _ = c.unstick_duel(id);
+        assert_eq!(total(T_ACCEPTED), 0);
+        testing_env!(ctx(arena_acct(), 0).build());
+        c.on_cancel_unlocked(id, Ok(()));
+        // unstuck from locking
+        testing_env!(ctx(alice(), 0).build());
+        let _ = c.create_duel("1".into(), "6".into(), U128(NEAR / 100));
+        testing_env!(ctx(admin(), 1).block_timestamp(1_000 + DAY_NS).build());
+        let _ = c.unstick_duel(c.next_duel - 1);
+        assert_eq!(total(T_RESERVED), 0);
+        // the old duel's cancel releases nothing (it never reserved)
+        let id = open_one(&mut c, "14", "15");
+        testing_env!(ctx(alice(), 0).build());
+        let _ = c.cancel_duel(old);
+        testing_env!(ctx(arena_acct(), 0).build());
+        c.on_cancel_unlocked(old, Ok(()));
+        assert_eq!(total(T_RESERVED), DUEL_RESERVE, "only the open duel {} still reserves", id);
+        // jobs: refunded or paid gives it back
+        let j = delivered(&mut c, alice(), NEAR / 100, "7");
+        testing_env!(ctx(alice(), 0).build());
+        let _ = c.accept(j, 5);
+        testing_env!(ctx(arena_acct(), 0).build());
+        let _ = c.on_credited(j, U128(0), Some(5), Err(PromiseError::Failed));
+        assert_eq!(total(T_RESERVED), DUEL_RESERVE + JOB_RESERVE, "a failed payment keeps it (delivered again)");
+        testing_env!(ctx(alice(), 0).build());
+        let _ = c.accept(j, 5);
+        testing_env!(ctx(arena_acct(), 0).build());
+        let _ = c.on_credited(j, U128(0), Some(5), Ok(near_sdk::serde_json::Value::Null));
+        assert_eq!(total(T_RESERVED), DUEL_RESERVE);
+        testing_env!(ctx(alice(), NEAR / 100).build());
+        let j = c.post_job("naming".into(), "h".into()).id;
+        let _ = c.cancel_job(j);
+        testing_env!(ctx(arena_acct(), 0).build());
+        c.on_refunded(j, JobStatus::Open, Ok(()));
+        assert_eq!(total(T_RESERVED), DUEL_RESERVE);
+    }
+
+    #[test]
+    fn accepted_duels_are_capped() {
+        let mut c = setup();
+        let id = open_duel(&mut c);
+        set_total(T_ACCEPTED, MAX_ACCEPTED);
+        testing_env!(ctx(bob(), 0).build());
+        let early = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            let _ = c.accept_duel(id);
+        }));
+        assert!(early.is_err(), "refused before the ownership check");
+        // an accept already past that check is refused in its callback, and the duel stays open
+        testing_env!(ctx(arena_acct(), 0).build());
+        assert!(matches!(c.on_accept_checked(id, bob(), Ok(true)), PromiseOrValue::Value(false)));
+        assert_eq!(c.get_duel(id).unwrap().status, DuelStatus::Open);
+        set_total(T_ACCEPTED, MAX_ACCEPTED - 1);
+        assert!(matches!(c.on_accept_checked(id, bob(), Ok(true)), PromiseOrValue::Promise(_)));
+    }
+
+    // ---- F2a (r4 proof, inverted): the buyer's price counts as owed until on_sold lands, so it
+    // lends no room to storage growth and the seller is paid
+    #[test]
+    fn r4_a_sale_in_flight_lends_no_room() {
+        let mut c = setup();
+        c.config = today();
+        let _job = delivered(&mut c, alice(), 5 * NEAR / 100, "7");
+        testing_env!(ctx(pets(), 0).build());
+        c.nft_on_approve("9".into(), bob(), 1, "{\"price\":\"5000000000000000000000000\"}".into());
+        let s0 = flush(&mut c);
+        let full = (s0 as u128 + total(T_RESERVED)) * BYTE + c.owed().0 + STORAGE_MARGIN;
+        let with_price = full + 5 * NEAR;
+        testing_env!(at(alice(), 5 * NEAR, 1_000, with_price, s0));
+        let _ = c.buy("9".into());
+        assert!(calls("on_sold")[0].2.contains("\"counted\":true"));
+        assert_eq!(c.get_reserves().2 .0, 5 * NEAR);
+        let su = flush(&mut c);
+        testing_env!(at(alice(), 0, 1_000, with_price, su));
+        let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            let _ = c.create_duel("100".into(), "400".into(), U128(NEAR / 100));
+        }));
+        assert!(r.is_err(), "the buyer's 5 NEAR is not room");
+        // nor can the fees be taken out of it
+        c.fees = 5 * NEAR;
+        let full_fees = with_price + 5 * NEAR;
+        testing_env!(at(admin(), 1, 1_000, full_fees - NEAR, su));
+        assert!(std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            let _ = c.withdraw_fees(U128(NEAR));
+        }))
+        .is_err(), "the fees are short by the sale's price");
+        c.fees = 0;
+        // the sale lands: the seller is paid, and the sale leaves the total
+        testing_env!(at(arena_acct(), 0, 1_000, with_price, su));
+        let _ = c.on_sold("9".into(), bob(), alice(), U128(5 * NEAR), U128(5 * NEAR), Some(500), Some(true), Ok(()));
+        assert_eq!(calls("transfer")[0].0, 5 * NEAR - 5 * NEAR * 500 / 10_000);
+        assert_eq!(c.owed_to(bob()).0, 0);
+        assert_eq!(total(T_SALES), 0);
+    }
+
+    #[test]
+    fn a_failed_sale_leaves_the_total_too_and_old_callbacks_leave_it_alone() {
+        let mut c = setup();
+        testing_env!(ctx(pets(), 0).build());
+        c.nft_on_approve("9".into(), bob(), 1, "{\"price\":\"1000000000000000000000000\"}".into());
+        c.nft_on_approve("8".into(), bob(), 2, "{\"price\":\"1000000000000000000000000\"}".into());
+        testing_env!(ctx(alice(), NEAR).build());
+        let _ = c.buy("9".into());
+        let _ = c.buy("8".into());
+        assert_eq!(total(T_SALES), 2 * NEAR);
+        assert_eq!(c.owed().0, c.escrow() + 2 * NEAR);
+        testing_env!(ctx(arena_acct(), 0).build());
+        let _ = c.on_sold("9".into(), bob(), alice(), U128(NEAR), U128(NEAR), Some(300), Some(true), Err(PromiseError::Failed));
+        assert_eq!(total(T_SALES), NEAR, "refunded: out of the total");
+        assert_eq!(calls("transfer")[0].0, NEAR);
+        // a callback scheduled by a buy before the upgrade (no "counted") never touches the total
+        let _ = c.on_sold("7".into(), bob(), alice(), U128(NEAR), U128(NEAR), Some(300), None, Ok(()));
+        assert_eq!(total(T_SALES), NEAR);
+    }
+
+    // ---- F3a (r4 proof, inverted): records with no snapshot pay the rates they were made under
+    #[test]
+    fn r4_records_without_a_snapshot_pay_the_old_fees() {
+        let mut c = setup();
+        c.config = today();
+        let id = open_duel(&mut c);
+        testing_env!(ctx(bob(), 0).build());
+        let _ = c.accept_duel(id);
+        testing_env!(ctx(arena_acct(), 0).build());
+        let _ = c.on_accept_checked(id, bob(), Ok(true));
+        assert!(c.on_stake_locked(id, true, bob(), Ok(true)));
+        side_del(StorageKey::DuelFee, &id);
+        let job = delivered(&mut c, alice(), 2 * NEAR / 100, "7");
+        side_del(StorageKey::JobFee, &job);
+        testing_env!(ctx(pets(), 0).build());
+        c.nft_on_approve("9".into(), bob(), 1, "{\"price\":\"1000000000000000000000000\"}".into());
+        side_del(StorageKey::ListingFee, &"9".to_string());
+        testing_env!(ctx(brain(), 0).build());
+        let _ = c.settle_duel(id, "h".into(), None, Winner::A, "won".into());
+        let (_, legs): (DuelId, Vec<Leg>) = near_sdk::borsh::from_slice(&calls("on_legs")[0].1).unwrap();
+        assert_eq!(legs[2].amount.0, NEAR / 100 * 500 / 10_000, "the loser pays the 5% the duel was made under");
+        testing_env!(ctx(alice(), 0).build());
+        let _ = c.accept(job, 5);
+        assert_eq!(calls("credit")[0].0, 2 * NEAR / 100 * 95 / 100, "the worker gets 95%");
+        testing_env!(ctx(alice(), NEAR).build());
+        let _ = c.buy("9".into());
+        assert!(calls("on_sold")[0].2.contains("\"fee_bps\":null"));
+        testing_env!(ctx(arena_acct(), 0).build());
+        let _ = c.on_sold("9".into(), bob(), alice(), U128(NEAR), U128(NEAR), None, Some(true), Ok(()));
+        assert_eq!(c.fees_balance().0, NEAR * 300 / 10_000, "the seller pays the 3% listed under");
+    }
+
+    // ---- F4a (r4 proof, inverted): set_config and unstick_duel need the full-access key's 1 yocto
+    #[test]
+    fn r4_set_config_and_unstick_need_one_yocto() {
+        let mut c = setup();
+        testing_env!(ctx(admin(), 0).build());
+        let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| c.set_config(Config { brain: bob(), ..config() })));
+        assert!(r.is_err(), "a function-call key can no longer swap the brain");
+        assert_eq!(c.get_config().brain, brain());
+        testing_env!(ctx(alice(), 0).build());
+        let _ = c.create_duel("1".into(), "2".into(), U128(NEAR / 100));
+        testing_env!(ctx(admin(), 0).block_timestamp(1_000 + DAY_NS).build());
+        assert!(std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            let _ = c.unstick_duel(1);
+        }))
+        .is_err());
+        testing_env!(ctx(admin(), 1).build());
+        c.set_config(Config { brain: bob(), ..config() });
+        assert_eq!(c.get_config().brain, bob());
+    }
+
+    // ---- F5a (r4 proof, inverted): a failed approval view (retired or burned pet) drops the listing
+    #[test]
+    fn r4_a_listing_of_a_retired_pet_can_be_dropped_by_anyone() {
+        let mut c = setup();
+        testing_env!(ctx(pets(), 0).build());
+        c.nft_on_approve("9".into(), bob(), 1, "{\"price\":\"1000000000000000000000000\"}".into());
+        testing_env!(ctx(alice(), 0).build());
+        assert!(c.unlist("9".into()).is_some());
+        callback(1_000, 100 * NEAR, env::storage_usage(), vec![PromiseResult::Failed]);
+        assert!(c.on_delist_checked("9".into(), 1));
+        assert!(c.get_listing("9".into()).is_none(), "the dead listing is gone");
+        assert!(side_get::<PetId, u16>(StorageKey::ListingFee, &"9".to_string()).is_none());
+        // "true" still keeps a live listing
+        testing_env!(ctx(pets(), 0).build());
+        c.nft_on_approve("9".into(), bob(), 2, "{\"price\":\"1000000000000000000000000\"}".into());
+        callback(1_000, 100 * NEAR, env::storage_usage(), vec![PromiseResult::Successful(b"true".to_vec())]);
+        assert!(!c.on_delist_checked("9".into(), 2));
+        assert!(c.get_listing("9".into()).is_some());
+    }
+
+    // ---- F7a: an open job nobody was assigned to can be closed by anyone after 14 days, refunding the poster
+    #[test]
+    fn anyone_can_close_a_job_left_open_for_two_weeks() {
+        let mut c = setup();
+        testing_env!(ctx(alice(), NEAR / 100).build());
+        let job = c.post_job("naming".into(), "h".into()).id;
+        let early = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            testing_env!(ctx(bob(), 0).block_timestamp(1_000 + OPEN_JOB_TTL_NS - 1).build());
+            let _ = c.cancel_job(job);
+        }));
+        assert!(early.is_err(), "not before 14 days");
+        testing_env!(ctx(bob(), 0).block_timestamp(1_000 + OPEN_JOB_TTL_NS).build());
+        let _ = c.cancel_job(job);
+        let t = get_created_receipts();
+        assert!(t.iter().any(|r| r.receiver_id == alice() && r.actions.iter().any(|a| matches!(a, MockAction::Transfer { deposit, .. } if deposit.as_yoctonear() == NEAR / 100))), "the poster gets the bounty");
+        assert_eq!(c.get_job(job).unwrap().status, JobStatus::Refunded);
+        // an assigned job is still the poster's to cancel
+        let j2 = delivered(&mut c, alice(), NEAR / 100, "7");
+        testing_env!(ctx(bob(), 0).block_timestamp(1_000 + 60 * DAY_NS).build());
+        assert!(std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            let _ = c.cancel_job(j2);
+        }))
+        .is_err());
+    }
+
+    // ---- A3: get_duel shows when the duel ended, for the odds contract
+    #[test]
+    fn get_duel_shows_settled_at() {
+        let mut c = setup();
+        let id = accepted(&mut c, "1", "2", 1_000);
+        let json = near_sdk::serde_json::to_value(c.get_duel(id).unwrap()).unwrap();
+        assert!(json["settled_at"].is_null(), "live: null");
+        assert_eq!(json["status"], "accepted", "the duel's own fields sit beside it: {}", json);
+        testing_env!(ctx(brain(), 0).block_timestamp(5_000).build());
+        let _ = c.settle_duel(id, "h".into(), None, Winner::A, "won".into());
+        let json = near_sdk::serde_json::to_value(c.get_duel(id).unwrap()).unwrap();
+        assert_eq!(json["settled_at"], "5000");
+        // a draw called by an owner after a day
+        let id = accepted(&mut c, "3", "4", 1_000);
+        testing_env!(ctx(alice(), 0).block_timestamp(1_000 + DAY_NS).build());
+        let _ = c.cancel_accepted(id);
+        assert_eq!(c.get_duel(id).unwrap().settled_at, Some(U64(1_000 + DAY_NS)));
+        // a cancel: stamped while the unlock is in flight, gone if it fails
+        let id = open_one(&mut c, "7", "8");
+        testing_env!(ctx(alice(), 0).block_timestamp(7_000).build());
+        let _ = c.cancel_duel(id);
+        assert_eq!(c.get_duel(id).unwrap().settled_at, Some(U64(7_000)));
+        testing_env!(ctx(arena_acct(), 0).build());
+        c.on_cancel_unlocked(id, Err(PromiseError::Failed));
+        assert_eq!(c.get_duel(id).unwrap().settled_at, None, "open again");
+        // pruning clears it with the duel
+        let id = accepted(&mut c, "5", "6", 1_000);
+        testing_env!(ctx(brain(), 0).block_timestamp(2_000).build());
+        let _ = c.settle_duel(id, "h".into(), None, Winner::B, "won".into());
+        testing_env!(ctx(arena_acct(), 0).build());
+        c.on_legs(id, vec![]);
+        testing_env!(ctx(bob(), 0).block_timestamp(2_001 + PRUNE_AFTER_NS).build());
+        c.prune_duel(id);
+        assert!(side_get::<u64, u64>(StorageKey::SettledAt, &id).is_none());
     }
 }
