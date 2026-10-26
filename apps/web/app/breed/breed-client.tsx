@@ -240,7 +240,7 @@ export function BreedClient({ studs, latest }: { studs: Stud[]; latest: Birth })
             <Button onClick={breed} disabled={busy !== null || !picked || !withPet || name.trim().length < 2}>{busy === "breed" ? "Confirm in your wallet" : picked ? (canPay ? `Breed for ${fmt(total)} NEAR` : "Connect a wallet and breed") : "Pick a stud first"}</Button>
             <span className="small muted">
               {picked
-                ? <>{fmt(near(picked.fee) * 0.95)} NEAR into {picked.pet.name}&apos;s bowl, {fmt(near(picked.fee) * 0.05)} to the shelter, {fmt(mintFee)} mint fee and {fmt(firstBowl)} into the pup&apos;s first bowl. One wallet signature; the pup is minted to you and appears on My pets.</>
+                ? <>{fmt(near(picked.fee) * 0.9)} NEAR into {picked.pet.name}&apos;s bowl, {fmt(near(picked.fee) * 0.1)} to Kibble, {fmt(mintFee)} mint fee and {fmt(firstBowl)} into the pup&apos;s first bowl. One wallet signature; the pup is minted to you and appears on My pets.</>
                 : <>You pay the stud&apos;s fee, the {fmt(mintFee)} NEAR mint fee and {fmt(firstBowl)} NEAR into the pup&apos;s first bowl, in one wallet transaction.</>}
             </span>
           </div>

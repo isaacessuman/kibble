@@ -5,9 +5,9 @@ import { callerIp, rateLimit } from "@/lib/ratelimit";
 
 export const runtime = "nodejs";
 
-/* Free adoption is for judges: one sponsored pet per single-use judge code (lib/guest.ts judgeCodes).
-   The code is the limit, so judges on one network (or AI judges in one cloud) aren't blocked by an
-   address rule; everyone else adopts with their own wallet or with Telegram Stars. */
+/* A free sponsored pet needs a single-use adoption code (lib/guest.ts adoptCodes). The code is the
+   limit, so people on one network (or AI agents in one cloud) aren't blocked by an address rule;
+   everyone else adopts with their own wallet or with Telegram Stars. */
 
 /** POST { nick, name, petsKey, arenaKey, code } → { accountId, pet, createTx, mintTx } */
 export async function POST(req: Request) {
@@ -33,7 +33,7 @@ export async function POST(req: Request) {
     return NextResponse.json({ ...result, challenge });
   } catch (e) {
     const message = e instanceof Error ? e.message : "Something went wrong";
-    const status = /judge code/.test(message) ? 403 : /sponsored pets have|Slow down|Too many/.test(message) ? 429 : /taken|Nickname|format|paused|Name/.test(message) ? 400 : 500;
+    const status = /adoption code/.test(message) ? 403 : /sponsored pets have|Slow down|Too many/.test(message) ? 429 : /taken|Nickname|format|paused|Name/.test(message) ? 400 : 500;
     return NextResponse.json({ error: message }, { status });
   }
 }

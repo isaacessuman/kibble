@@ -102,7 +102,8 @@ export const THOUGHT_TIERS = [
 export const thoughtNear = (level: number) => [...THOUGHT_TIERS].reverse().find((t) => level >= t.from)!.near;
 /** The cheapest thought (levels 1–4): what savings-jar estimates count against. */
 export const THOUGHT_NEAR = THOUGHT_TIERS[0].near;
-export const SAVINGS_RATE_ESTIMATE = 0.05;
+/** about 5% from the validator, less Kibble's 10% of the yield */
+export const SAVINGS_RATE_ESTIMATE = 0.045;
 /** Thoughts a day a jar pays for at a yearly rate. */
 export const thoughtsPerDay = (savingsNear: number, rate = SAVINGS_RATE_ESTIMATE) => (savingsNear * rate) / 365 / THOUGHT_NEAR;
 /** A pet whose savings pay for at least one thought a day feeds itself: it wears the leaf. */

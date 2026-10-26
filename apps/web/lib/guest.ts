@@ -37,12 +37,13 @@ export function validNick(nick: string) {
 
 export type GuestResult = { accountId: string; pet: PetView; createTx: string; mintTx: string };
 
-/* Free adoption is for judges only (Isaac, 26 Oct): each single-use code in JUDGE_CODES (Netlify env,
-   comma-separated) adopts one sponsored pet. Everyone else pays: a wallet mint or Telegram Stars. */
-export const judgeCodes = () => (process.env.JUDGE_CODES ?? "").split(",").map((c) => c.trim().toUpperCase()).filter(Boolean);
-const codeKey = (code: string) => `misc-judgecode-${createHash("sha256").update(code.toUpperCase()).digest("hex").slice(0, 24)}`;
-/** A pet adopted with a judge code: the only kind the shelter's one refill is for. */
-export const judgePetKey = (petId: string) => `misc-judgepet-${petId}`;
+/* A free sponsored pet needs an adoption code (Isaac, 26 Oct): each single-use code in ADOPT_CODES
+   (Netlify env, comma-separated) adopts one pet with no wallet. Anyone with a code can use it, judges
+   included. Everyone else pays: a wallet mint or Telegram Stars. */
+export const adoptCodes = () => (process.env.ADOPT_CODES ?? "").split(",").map((c) => c.trim().toUpperCase()).filter(Boolean);
+const codeKey = (code: string) => `misc-adoptcode-${createHash("sha256").update(code.toUpperCase()).digest("hex").slice(0, 24)}`;
+/** A pet adopted with a code: the only kind the shelter's one refill is for. */
+export const codePetKey = (petId: string) => `misc-codepet-${petId}`;
 
 /** The shelter's one refill: 0.1 NEAR into a guest pet's bowl from the sponsor, once per pet. The route checks
     ownership, the guest suffix and the counts; this only pays. Given as locked food (gift_food), so it
@@ -53,7 +54,7 @@ export async function sponsorRefill(petId: string, near_: string = "0.1 NEAR") {
 
 export async function adoptAsGuest(opts: { nick: string; name: string; petsKey: string; arenaKey: string; code: string }): Promise<GuestResult> {
   const code = opts.code.trim().toUpperCase();
-  if (!code || !judgeCodes().includes(code)) throw new Error("Free adoption needs a judge code. Adopt with your own wallet, or with Telegram Stars in the Kibble Mini App.");
+  if (!code || !adoptCodes().includes(code)) throw new Error("A free pet needs an adoption code. Adopt with your own wallet, or with Telegram Stars in the Kibble Mini App.");
   const nick = opts.nick.toLowerCase();
   if (!validNick(nick)) throw new Error("Nickname must be 2 to 24 lowercase letters, digits or dashes");
   if (!/^ed25519:[1-9A-HJ-NP-Za-km-z]{43,44}$/.test(opts.petsKey) || !/^ed25519:[1-9A-HJ-NP-Za-km-z]{43,44}$/.test(opts.arenaKey)) {
@@ -83,7 +84,7 @@ export async function adoptAsGuest(opts: { nick: string; name: string; petsKey: 
   if (!(await insertDoc(codeKey(code), "misc", { at: Date.now() }).catch(() => false))) {
     await bumpDoc(`misc-sponsored-day-${day}`, "misc", "n", -1, { min: 0 }).catch(() => null);
     await bumpDoc("misc-sponsored-adoptions", "misc", "n", -1, { min: 0 }).catch(() => null);
-    throw new Error("That judge code has already been used.");
+    throw new Error("That adoption code has already been used.");
   }
   // the counts are given back if the adoption doesn't happen, so failed attempts can't use up the caps
   const giveBack = async () => {
@@ -93,7 +94,7 @@ export async function adoptAsGuest(opts: { nick: string; name: string; petsKey: 
   };
   try {
     const result = await sponsorAdoption(accountId, name, opts.petsKey, opts.arenaKey);
-    await putDoc(judgePetKey(result.pet.id), "misc", { at: Date.now() }).catch(() => undefined);
+    await putDoc(codePetKey(result.pet.id), "misc", { at: Date.now() }).catch(() => undefined);
     return result;
   } catch (e) {
     await giveBack();

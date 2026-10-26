@@ -6,7 +6,7 @@ import { useSearchParams } from "next/navigation";
 import { useWallet, describeTxError } from "@/lib/wallet";
 import { cost as lmsrCost, prices, proceedsFor, sharesFor, toYocto, yocto } from "@/lib/odds-math";
 import { TvChart, type ChartEvent, type ChartTrade } from "./tv-chart";
-import { AlertCard, FillsTable, NotLive, NotesCard, ODDS, useFills, ToastHost, ImpactNote, SlippagePicker, impactLevel, impactPct, runTx, useQuoteFlash, useSlippage, Positions, ProposalCard, buyFee, sellFee, Rules, SEASON_NAMES, Ticket, Timeline, useDecimal, left, ms, nearFmt, title, useHistory, useMarket, useOdds, usePositions, type Market, type PetMeta, type Trade , brainOf } from "../odds/shared";
+import { AlertCard, FEE_RATE, FillsTable, NotLive, NotesCard, ODDS, useFills, ToastHost, ImpactNote, SlippagePicker, impactLevel, impactPct, runTx, useQuoteFlash, useSlippage, Positions, ProposalCard, buyFee, sellFee, Rules, SEASON_NAMES, Ticket, Timeline, useDecimal, left, ms, nearFmt, title, useHistory, useMarket, useOdds, usePositions, type Market, type PetMeta, type Trade , brainOf } from "../odds/shared";
 import { positionStorage } from "@/lib/odds-upgrade";
 import "../odds/odds.css";
 
@@ -102,10 +102,10 @@ function OrderForm({ m, o, pet, holding, fresh, onDone, exact = false, demo = fa
   const q = m.shares.map(yocto), b = yocto(m.b), p0 = m.prices[o] / 1e6;
   // buy: the Uniswap quote rows from the market maker's own maths
   const storage = fresh ? positionStorage(m.id) : 0;
-  // spend mode: shares for the NEAR; shares mode: NEAR for the shares (fee = 0.04 (1 - p) on the cost)
+  // spend mode: shares for the NEAR; shares mode: NEAR for the shares (fee = FEE_RATE (1 - p) on the cost)
   const wantSh = qtyBox.value;
   const exactCost = byShares && wantSh > 0 ? (() => { const a = q.slice(); a[o] += wantSh; return lmsrCost(a, b) - lmsrCost(q, b); })() : 0;
-  const exactFee = exactCost * 0.04 * (1 - p0);
+  const exactFee = exactCost * FEE_RATE * (1 - p0);
   const exactTotal = exactCost + exactFee + (byShares ? storage : 0);
   const avail = byShares ? exactCost + exactFee : Math.max(0, spend - storage);
   const buyFeeAmt = byShares ? exactFee : buyFee(avail, p0);
@@ -169,7 +169,7 @@ function OrderForm({ m, o, pet, holding, fresh, onDone, exact = false, demo = fa
           {demo ? <button type="button" className="kt-buy" disabled>Opens with Season 1</button> : !wallet.account ? <button type="button" className="kt-buy" onClick={() => wallet.connect()}>Connect wallet</button> : <button type="button" className="kt-buy" disabled={!m.open || blocked || busy !== null || payNear < 0.01} onClick={() => go("buy")}>{busy === "buy" ? "Confirm in your wallet…" : armed === "buy" ? `Buy anyway (${buyImpact.toFixed(1)}% price difference)` : `Buy ${S}`}</button>}
         </div>
         <div className="kt-side" onKeyDown={submitOnKey("sell")}>
-          <div className="kt-field"><span>Price</span><span>Market ({(p0 * (1 - 0.04 * (1 - p0))).toFixed(3)} after fees)</span></div>
+          <div className="kt-field"><span>Price</span><span>Market ({(p0 * (1 - FEE_RATE * (1 - p0))).toFixed(3)} after fees)</span></div>
           <label className="kt-field"><span>Sell</span><input inputMode="decimal" value={sellBox.text} onChange={(e) => sellBox.onChange(e.target.value)} aria-label="Shares to sell" /><em>shares</em></label>
           <div className="kt-pcts">{[0.25, 0.5, 0.75, 1].map((v) => <button key={v} type="button" onClick={() => setSell(v === 1 ? holding : +(holding * v).toFixed(6))}>{v === 1 ? "All" : `${v * 100}%`}</button>)}</div>
           <div className="kt-quote">

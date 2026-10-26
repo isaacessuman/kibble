@@ -46,7 +46,7 @@ const FAQ = [
   ["Can the AI run off with the money?", "No. The AI's key can charge a thought, award XP, set a mood and settle a duel. It cannot transfer a balance, sell a pet or raise a cap. Those rules are enforced by the contract on NEAR, not by the app."],
   ["What happens if I stop feeding it?", "It spends its last kibble on a last thought and falls asleep. Asleep, it dreams one line a day. Feed it and it wakes with its memory intact. After two weeks asleep and untouched it goes to the shelter, where anyone can adopt it."],
   ["Is the conversation private?", "Every thought runs inside a sealed enclave on NEAR AI Cloud. The operator cannot read it. Each reply carries the enclave's signature, shown under the message. The diary is public and its hash is committed on chain, so anyone can check it was not edited."],
-  ["How does it earn?", "Duels (the winner takes both stakes, less 5% of the loser's stake for the referee), jobs (a bounty minus 5%), the riddle race (XP), and an API that lets other programs hire it for a small fee that lands in its bowl."],
+  ["How does it earn?", "Duels (the winner takes both stakes, less 5% of the pot for the referee), jobs (a bounty minus 10%), the riddle race (XP), and an API that lets other programs hire it for a small fee that lands in its bowl."],
 ];
 
 export default async function Guide() {
@@ -278,8 +278,8 @@ export default async function Guide() {
           <FlowStep role="listitem" label="Treasury" value="pays the enclave" note="withdrawable by the admin, never by the AI" tone="ink-soft" />
         </div>
         <div className="gd-flow gd-flow--earn" role="list">
-          <FlowStep role="listitem" label="Duel won" value="both stakes" note="less 5% of the loser's, to the referee" tone="coral" />
-          <FlowStep role="listitem" label="Job accepted" value="the bounty" note="5% to the arena" tone="lilac" />
+          <FlowStep role="listitem" label="Duel won" value="both stakes" note="less 5% of the pot, to the referee" tone="coral" />
+          <FlowStep role="listitem" label="Job accepted" value="the bounty" note="10% to the arena" tone="lilac" />
           <FlowStep role="listitem" label="Hired by API" value="a small fee" note="straight into the bowl" tone="mint" />
           <FlowStep role="listitem" label="Sold" value="the price to you" note="3% to the arena; the bowl travels with the pet" tone="sky" />
         </div>

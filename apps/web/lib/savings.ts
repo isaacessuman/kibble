@@ -49,7 +49,8 @@ export async function savingsRate(): Promise<{ rate: number; measured: boolean }
     y += toNear(r.yield);
     w += toNear(r.matured) * span;
   }
-  return w > 0 ? { rate: y / w, measured: true } : { rate: SAVINGS_RATE_ESTIMATE, measured: false };
+  // what the pets keep: Kibble takes 10% of the yield (contracts/pets SAVINGS_FEE_BPS, 26 Oct)
+  return w > 0 ? { rate: (y / w) * 0.9, measured: true } : { rate: SAVINGS_RATE_ESTIMATE, measured: false };
 }
 
 /** Remember the count the contract made last, once. */

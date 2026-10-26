@@ -11,8 +11,8 @@ import { PET_COLORS, history, prices, sharesFor, proceedsFor, toYocto, yocto, ty
 
 export const ODDS = process.env.NEXT_PUBLIC_ODDS_CONTRACT ?? "odds.kibble.near";
 /** Fees on the Kalshi/Polymarket curve (the contract's buy_fee and sell_fee): per share
-    0.04 × p × (1 − p), half to the treasury and half to the pet. As a share of the money that is
-    0.04 × (1 − p): 2% at even odds, less on favourites, more on long shots. */
+    FEE_RATE × p × (1 − p), half to the pet and half to the house. As a share of the money that is
+    FEE_RATE × (1 − p): 3% at even odds at 0.06, less on favourites, more on long shots. */
 /** The odds contract's fee rate (FEE_RATE_BPS): 0.04 before upgrade 11, 0.06 after (set on Netlify when it deploys). */
 export const FEE_RATE = Number(process.env.NEXT_PUBLIC_ODDS_FEE_RATE ?? 0.04);
 /** The fee on a buy that puts `avail` NEAR in at price p (0..1): net × rate × (1 − p), net + fee = avail. */
@@ -568,7 +568,7 @@ export function Rules({ m, pets }: { m: Market; pets: Record<string, PetMeta> })
         <dt>Void</dt><dd>On {voids}. Everyone gets back what they put in, fees included, less the one-off storage charge of a first position (0.002 NEAR, 0.006 on markets from 25 Oct); if some traders already sold at a profit, refunds are shared pro rata from what is left.</dd>
         <dt>Settling</dt><dd>{k.kind === "duel" ? "The odds contract reads the arena’s record; no one types the result in. The result is proposed and can be disputed for 2 hours (a day on a market holding more than a tenth of the pool), like every market." : <>The brain posts a proposed resolution. After a 2-hour dispute period with no dispute it is final (a day, on a market holding more than a tenth of the pool). Anyone can dispute it in that time with a bond of a tenth of the house stake, at least 0.1 NEAR and at most 1 NEAR (returned if the result changes); a disputed market is settled by the admin, {acct(ADMIN)}, who can also hold any proposed result for review without a bond.</>}</dd>
         <dt>Can’t trade it</dt><dd>{barred}; the contract refuses them.{m.barred?.length ? ` (${m.barred.join(", ")})` : ""}</dd>
-        <dt>Fees</dt><dd>0.04 × p × (1 − p) per share, half to the house and half to the pet: 2% of a trade at even odds, less on favourites, more on long shots.</dd>
+        <dt>Fees</dt><dd>{FEE_RATE} × p × (1 − p) per share, half to the pet and half to the house: {+(FEE_RATE * 50).toFixed(1)}% of a trade at even odds, less on favourites, more on long shots.</dd>
         <dt>Pays</dt><dd>1 NEAR for each share of the right answer, claimable any time after: claims never expire.</dd>
         <dt>House risk</dt><dd>At most {nearFmt(yocto(m.max_house_loss))} NEAR on this market (b·ln n), set aside when it opened.</dd>
       </dl>

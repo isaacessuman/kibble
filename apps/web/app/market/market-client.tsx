@@ -145,7 +145,7 @@ export function MarketClient({ listed, pets }: { listed: ListedPet[]; pets: Pet[
                   </div>
                   <Button onClick={list} disabled={!sellId || !(Number(price) > 0) || busy !== null}>{busy === "list" ? "Listing" : `List for ${price} NEAR`}</Button>
                 </div>
-                <span className="small muted">Memory, record and kibble travel with the pet. 3% of the price goes to the kibble jar.</span>
+                <span className="small muted">Memory, record and kibble travel with the pet. 5% of the price goes to Kibble.</span>
               </>
             )}
           </div>

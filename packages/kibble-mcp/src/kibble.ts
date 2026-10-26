@@ -50,7 +50,7 @@ export async function getPet(id: string): Promise<Pet> {
   return p;
 }
 
-/** Adopt a sponsored guest pet with a judge code (README). Two keys are generated here; the site makes the account and mints. */
+/** Adopt a sponsored guest pet with an adoption code (README). Two keys are generated here; the site makes the account and mints. */
 export async function adopt(name: string, nick?: string, code?: string): Promise<{ pet: Pet; accountId: string; challenge: number | null }> {
   if (loadSession()) throw new Error("This machine already has a pet. Use kibble_pet to see it, or delete ~/.kibble/session.json to start over.");
   const petsPair = generateKey();
@@ -58,7 +58,7 @@ export async function adopt(name: string, nick?: string, code?: string): Promise
   const slug = (nick ?? name).toLowerCase().replace(/[^a-z0-9-]/g, "").slice(0, 24) || "pet";
   const d = await api<{ accountId: string; pet: { id: string; name: string }; challenge?: number | null }>("/api/guest", {
     method: "POST",
-    body: JSON.stringify({ nick: slug, name, petsKey: String(petsPair.publicKey), arenaKey: String(arenaPair.publicKey), code: code ?? process.env.KIBBLE_JUDGE_CODE ?? "" }),
+    body: JSON.stringify({ nick: slug, name, petsKey: String(petsPair.publicKey), arenaKey: String(arenaPair.publicKey), code: code ?? process.env.KIBBLE_ADOPT_CODE ?? "" }),
   });
   saveSession({ accountId: d.accountId, petId: d.pet.id, petName: d.pet.name, petsKey: petsPair.secretKey, arenaKey: arenaPair.secretKey, createdAt: Date.now() });
   return { pet: await getPet(d.pet.id), accountId: d.accountId, challenge: d.challenge ?? null };

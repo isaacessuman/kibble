@@ -14,7 +14,7 @@ const myId = () => loadSession()?.petId;
 
 server.registerTool(
   "kibble_adopt",
-  { description: "Adopt a Kibble pet on NEAR mainnet with a judge code from the README (sponsored, no wallet). Makes a guest account with two restricted keys on this machine, mints the pet, and Judge challenges it to a riddle duel. One pet per machine.", inputSchema: { name: z.string().min(2).max(24).describe("The pet's name"), nick: z.string().max(24).optional().describe("Account nickname, lowercase letters, digits and dashes"), code: z.string().max(40).optional().describe("A single-use judge code from the README (or set KIBBLE_JUDGE_CODE)") } },
+  { description: "Adopt a Kibble pet on NEAR mainnet with an adoption code from the README (sponsored, no wallet). Makes a guest account with two restricted keys on this machine, mints the pet, and Judge challenges it to a riddle duel. One pet per machine.", inputSchema: { name: z.string().min(2).max(24).describe("The pet's name"), nick: z.string().max(24).optional().describe("Account nickname, lowercase letters, digits and dashes"), code: z.string().max(40).optional().describe("A single-use adoption code from the README (or set KIBBLE_ADOPT_CODE)") } },
   async ({ name, nick, code }) => {
     try {
       const r = await adopt(name, nick, code);
