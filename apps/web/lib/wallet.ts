@@ -18,7 +18,9 @@ const setAccount = (a: string | null) => { account = a; emit(); };
 
 async function connector(): Promise<Connector> {
   if (!connectorPromise) {
-    connectorPromise = import("@hot-labs/near-connect").then(({ NearConnector }) => new NearConnector({ network: "mainnet" }));
+    // wallets run as inline scripts in a sandboxed frame that inherits the page's CSP: they need the page's nonce
+    const cspNonce = document.querySelector<HTMLScriptElement>("script[nonce]")?.nonce || undefined;
+    connectorPromise = import("@hot-labs/near-connect").then(({ NearConnector }) => new NearConnector({ network: "mainnet", cspNonce }));
   }
   return connectorPromise;
 }

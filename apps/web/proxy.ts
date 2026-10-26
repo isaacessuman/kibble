@@ -1,0 +1,109 @@
+import { NextResponse, type NextRequest } from "next/server";
+
+/* Script-blocking Content Security Policy (audit W19). Guest players' function-call keys live in
+   localStorage (lib/session.ts), so any script that gets into the page could take their pets. Every
+   request gets a fresh nonce: Next.js reads it from the request's CSP header and stamps it on its own
+   scripts and inline bootstrap, app/layout.tsx stamps it on the theme script, and 'strict-dynamic' lets
+   those trusted scripts load what they load (code-split chunks, the Telegram SDK at /tg).
+
+   The wallet connector (@hot-labs/near-connect) runs each wallet (HOT, Meteor, MyNearWallet, Intear, ...)
+   in a sandboxed srcdoc iframe. A srcdoc frame inherits THIS policy, so its inline scripts only run when
+   the connector is built with `cspNonce` (lib/wallet.ts). Until that lands and the wallet flows are
+   tested, the script policy ships as Report-Only; next.config.ts keeps enforcing the parts that cannot
+   break anything (frame-ancestors, object-src, base-uri, form-action). Flip ENFORCE once wallets pass. */
+const ENFORCE = true;
+
+const dev = process.env.NODE_ENV === "development";
+
+/* Hosts a browser talks to directly. Supabase, NEAR AI Cloud, the Telegram Bot API, 1Click and
+   nearblocks' API are only called from the server, so they are not here. */
+const RPC = [
+  "https://rpc.mainnet.fastnear.com", // lib/guest-sign.ts, app/odds/verify-card.tsx
+  "https://free.rpc.fastnear.com", // near-kit's mainnet default (new Near() in client code)
+  "https://rpc.mainnet.near.org",
+  "https://archival-rpc.mainnet.near.org",
+];
+/* near-connect: the wallet list and each wallet's executor code are fetched by the page; the executors
+   then run in the srcdoc frame under this policy, so their own API calls count here too. */
+const WALLET_CONNECT = [
+  "https://raw.githubusercontent.com", // manifest + HOT, Meteor, MyNearWallet, Ledger, OKX, Nightly executors
+  "https://cdn.jsdelivr.net", // fallback manifest
+  "https://wallet.intear.tech",
+  "wss://logout-bridge-service.intear.tech",
+  "https://near-mobile-production.aws.peersyst.tech",
+  "https://trezu.app",
+  "https://evm-on-near.dev",
+  "https://h4n.app", // HOT
+  "https://api0.herewallet.app", // HOT
+  "https://my.herewallet.app", // HOT, MyNearWallet
+  "https://mc.meteorwallet.app", // Meteor connect backend
+  "wss://mc.meteorwallet.app",
+  "https://helper.mainnet.near.org", // Meteor, MyNearWallet
+  "https://c1.rpc.fastnear.com", // MyNearWallet RPC failover
+  "https://c2.rpc.fastnear.com",
+  "https://nearrpc.aurora.dev",
+  "https://relmn.aurora.dev",
+];
+/* wallet icons shown by the picker (near-connect renders them in the page) */
+const WALLET_IMG = [
+  "https://app.hot-labs.org",
+  "https://hot-labs.org", // HOT draws its logo and QR frame from here onto a canvas
+  "https://meteorwallet.app",
+
+  "https://raw.githubusercontent.com",
+  "https://storage.herewallet.app",
+  "https://www.mynearwallet.com",
+  "https://res.cloudinary.com",
+  "https://evm-on-near.dev",
+];
+/* wallet executor UIs pull these stylesheets/fonts inside their frame */
+const WALLET_FONT_CSS = ["https://rsms.me", "https://fonts.cdnfonts.com"];
+/* "open the native app" deep links: near-connect loads them in a hidden iframe */
+const WALLET_APP_SCHEMES = ["hotwallet:", "meteorwallet:", "intear:", "near-mobile-wallet:", "intent:"];
+
+function policy(nonce: string): string {
+  return [
+    "default-src 'self'",
+    // 'self' and telegram.org only matter to CSP2 browsers; CSP3 browsers use the nonce + strict-dynamic
+    `script-src 'self' 'nonce-${nonce}' 'strict-dynamic' https://telegram.org${dev ? " 'unsafe-eval'" : ""}`,
+    `style-src 'self' 'unsafe-inline' https://fonts.googleapis.com ${WALLET_FONT_CSS.join(" ")}`,
+    `font-src 'self' data: https://fonts.gstatic.com ${WALLET_FONT_CSS.join(" ")}`,
+    `img-src 'self' data: blob: ${WALLET_IMG.join(" ")}`,
+    "media-src 'self' blob:",
+    `connect-src 'self' ${[...RPC, ...WALLET_CONNECT].join(" ")}`,
+    `frame-src 'self' ${WALLET_APP_SCHEMES.join(" ")}`,
+    "worker-src 'self' blob:",
+    "object-src 'none'",
+    "base-uri 'self'",
+    "form-action 'self'",
+    "frame-ancestors 'self' https://web.telegram.org",
+    ...(dev ? [] : ["upgrade-insecure-requests"]),
+  ].join("; ");
+}
+
+export function proxy(request: NextRequest) {
+  const nonce = btoa(crypto.randomUUID());
+  const csp = policy(nonce);
+
+  // Next.js takes the nonce from the request's CSP header; the layout reads x-nonce for the theme script
+  const requestHeaders = new Headers(request.headers);
+  requestHeaders.set("x-nonce", nonce);
+  requestHeaders.set("content-security-policy", csp);
+
+  const response = NextResponse.next({ request: { headers: requestHeaders } });
+  response.headers.set(ENFORCE ? "Content-Security-Policy" : "Content-Security-Policy-Report-Only", csp);
+  return response;
+}
+
+export const config = {
+  matcher: [
+    {
+      // pages only: not API routes, build assets, image optimisation or files from public/
+      source: "/((?!api/|_next/static|_next/image|favicon\\.ico|.*\\.(?:png|jpe?g|gif|webp|avif|svg|ico|mp4|webm|vtt|json|txt|xml|woff2?|css|js|map)$).*)",
+      missing: [
+        { type: "header", key: "next-router-prefetch" },
+        { type: "header", key: "purpose", value: "prefetch" },
+      ],
+    },
+  ],
+};

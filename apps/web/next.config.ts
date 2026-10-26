@@ -12,12 +12,14 @@ const nextConfig: NextConfig = {
   // frame. frame-ancestors replaces X-Frame-Options in every current browser, so that header is gone.
   // Telegram stays allowed on every path for now: the Mini App at /tg links to /pet, /shop, /predict and /earn
   // inside the same frame, so a /tg-only rule would break it on Telegram Web (audit W19, pending).
-  // A script-src CSP is pending too (W19): it needs testing against the wallet connectors first.
+  // The script-src CSP (W19) needs a per-request nonce, so it lives in proxy.ts (Report-Only until the
+  // wallet connectors are tested with it). The directives here cannot break anything and stay enforced
+  // everywhere, including API routes and static files the proxy skips.
   async headers() {
     return [{
       source: "/:path*",
       headers: [
-        { key: "Content-Security-Policy", value: "frame-ancestors 'self' https://web.telegram.org" },
+        { key: "Content-Security-Policy", value: "frame-ancestors 'self' https://web.telegram.org; object-src 'none'; base-uri 'self'; form-action 'self'" },
         { key: "X-Content-Type-Options", value: "nosniff" },
         { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
       ],
