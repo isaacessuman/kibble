@@ -15,7 +15,7 @@ import { createHash } from "node:crypto";
 
 /** The model pets answer market riddles with. The contract checks the model of the enclave registered
     with set_signer_key("pet_answer", …); the app asks whichever model the market's pinned signer names. */
-export const PET_ANSWER_MODEL = "Qwen/Qwen3.8-27B";
+export const PET_ANSWER_MODEL = "z-ai/glm-5.3-flash"; // the referee's enclave too (Isaac, 26 Oct)
 export const PET_MAX_TOKENS = 120;
 export const MATCH_MAX_TOKENS = 160;
 
