@@ -1030,7 +1030,10 @@ impl Contract {
             return PromiseOrValue::Value(amount);
         }
         let who = parsed.beneficiary.unwrap_or(sender_id.clone());
-        if !self.can_buy(parsed.market_id.0, parsed.outcome, amount.0, &who) {
+        // a barred sender (the pet's owner, the brain, the admin) can't bet by naming someone else
+        let sender_barred = self.markets.get(&parsed.market_id.0).is_some_and(|m| m.barred.contains(&sender_id))
+            || sender_id == self.active_brain() || sender_id == self.config.admin;
+        if sender_barred || !self.can_buy(parsed.market_id.0, parsed.outcome, amount.0, &who) {
             return PromiseOrValue::Value(amount);
         }
         // the pool cooldown falls on the sender, who made the trade, not on whoever it names (O13)
@@ -1152,7 +1155,13 @@ impl Contract {
             let mut list = self.account_markets.get(&who).cloned().unwrap_or_default();
             list.push(market_id);
             if list.len() > 200 {
-                list.remove(0);
+                // drop the oldest entry that is done with (its market ended and nothing is left to claim),
+                // so a position still waiting to be claimed never falls off the list (oldest only if none)
+                let done = list.iter().take(50).position(|id| {
+                    let ended = self.markets.get(id).map_or(true, |x| x.status != Status::Open);
+                    ended && self.positions.get(&(*id, who.clone())).map_or(true, |p| self.view_position(*id, p).claimable.0 == 0)
+                });
+                list.remove(done.unwrap_or(0));
             }
             self.account_markets.insert(who.clone(), list);
         }
@@ -1181,6 +1190,7 @@ impl Contract {
     /// What buying exactly `shares` costs right now for `account_id` (fee and storage included).
     pub fn quote_buy_shares(&self, market_id: U64, outcome: u8, shares: U128, account_id: AccountId) -> Quote {
         let m = self.markets.get(&market_id.0).expect("No such market");
+        require!((outcome as usize) < m.outcomes.len(), "No such outcome");
         let i = outcome as usize;
         let sh = (shares.0 / MICRO) as i128;
         let (total, cost, fee, _) = self.cost_of_shares(market_id.0, i, sh, &account_id);
@@ -1876,7 +1886,11 @@ impl Contract {
         let who = env::predecessor_account_id();
         require!(who == self.active_brain() || who == self.config.admin, "Only the brain or admin may clarify");
         require!(!text.trim().is_empty() && text.len() <= 280, "A note is 1 to 280 characters");
-        require!(self.markets.contains_key(&market_id.0), "No such market");
+        let close_at = self.markets.get(&market_id.0).map(|m| m.close_at).expect("No such market");
+        // a note pauses trading for ten minutes: in the last ten before the close that would leave holders
+        // unable to sell before the bell, so a note then waits for the close (qa, 26 Oct)
+        let now = env::block_timestamp();
+        require!(now >= close_at || now + NOTE_PAUSE_NS <= close_at, "No notes in the last ten minutes of trading: post it after the close");
         let mut notes: LookupMap<u64, Vec<Note>> = LookupMap::new(Key::Notes);
         let mut list = notes.get(&market_id.0).cloned().unwrap_or_default();
         require!(list.len() < MAX_NOTES, "Too many notes on this market");
@@ -1905,7 +1919,9 @@ impl Contract {
     /// after the start for a tournament).
     pub fn void_stale(&mut self, market_id: U64) {
         let m = self.markets.get(&market_id.0).cloned().expect("No such market");
-        require!(m.status == Status::Open && !m.resolving, "Already ended or resolving");
+        // a resolution whose callback never came back (resolving left set) no longer holds the market a
+        // week after its bell: with no admin to reset it, holders could otherwise never get out (qa, 26 Oct)
+        require!(m.status == Status::Open && (!m.resolving || env::block_timestamp() > m.close_at + 7 * NS_DAY), "Already ended or resolving");
         // an unflagged proposal is finalised, not voided. A flagged one (by a trader or the guardian) the
         // admin has not settled within FLAG_DEADLINE is voided, not let stand (the 26 Oct audit, O19):
         // a guardian's hold that lapsed must never turn into the result it held, and a disputed result
@@ -2252,6 +2268,7 @@ impl Contract {
     /// has traded before.
     pub fn quote_buy(&self, market_id: U64, outcome: u8, near: U128, account_id: Option<AccountId>) -> Quote {
         let m = self.markets.get(&market_id.0).expect("No such market");
+        require!((outcome as usize) < m.outcomes.len(), "No such outcome");
         let i = outcome as usize;
         let q: Vec<i128> = m.q.iter().map(|x| *x as i128).collect();
         let storage = account_id.map(|a| self.storage_due(market_id.0, &a)).unwrap_or(storage_charge(market_id.0));
@@ -2269,6 +2286,7 @@ impl Contract {
     /// What selling `shares` of `outcome` pays right now, after fees.
     pub fn quote_sell(&self, market_id: U64, outcome: u8, shares: U128) -> Quote {
         let m = self.markets.get(&market_id.0).expect("No such market");
+        require!((outcome as usize) < m.outcomes.len(), "No such outcome");
         let i = outcome as usize;
         let q: Vec<i128> = m.q.iter().map(|x| *x as i128).collect();
         let sh = ((shares.0 / MICRO) as i128).min(q[i]);

@@ -205,3 +205,25 @@ near contract call-function as-read-only odds.kibble.near referee json-args '{}'
 ```
 
 If NEAR AI Cloud restarts the enclave, its key changes: re-check the attestation report and call `set_referee_key` again with the new address.
+
+## Upgrade 12 (26 Oct): participant safety from the markets review
+
+No new storage, no migration. 127 tests (112 earlier + 15 participant scenarios in `src/qa.rs`: buy and sell back, dust exits, buy exact shares, first-trade charges, claims and voids, extreme prices, wNEAR bets, barred and paused accounts, disputes, very large amounts).
+
+- wNEAR / Intents bets: a barred sender (the pet's owner, the brain, the admin) can no longer bet by naming another account as beneficiary; the amount is returned.
+- `quote_buy`, `quote_sell`, `quote_buy_shares`: a bad outcome number gives "No such outcome" instead of an index panic.
+- `clarify`: refused in the last ten minutes of trading (a note pauses trading for ten minutes, which would leave holders unable to sell before the bell). Notes after the close are fine.
+- `void_stale`: a market left `resolving` by a lost callback can be voided a week after its bell without the admin.
+- `positions_of`: when an account passes 200 markets, the oldest finished-and-claimed entry is dropped, never a position still waiting to be claimed.
+
+Build: 580,401 bytes, sha256 hex `bbf298908a9ce4187b12c2683b9300c465a4a850510978870080eb202325b6e1`, bs58 `DefnyDk92QWQ5skcvsmtpkJj8Zs6Z4PdBp4bT2CKuFCC`. Live before: `EyCPFMme8vDE1pnkHJ99gUq2881bxqYDxv1ver2QEL51`.
+
+```bash
+cd "/Users/isaacessuman/Near Hackathon Project" && near contract deploy odds.kibble.near use-file target/near/kibble_odds/kibble_odds.wasm without-init-call network-config mainnet sign-with-keychain send
+```
+
+New odds-brain server key (the old one's 3 NEAR allowance runs out around 8–12 Nov; this one adds `release_bond`, so held flag bonds go back to flaggers after 14 days). The private half is in `.env` as `ODDS_BRAIN_KEY_V2` (never printed):
+
+```bash
+near account add-key oddsbrain.kibble.near grant-function-call-access --allowance '10 NEAR' --contract-account-id odds.kibble.near --function-names 'clarify,commit_match,commit_riddle,create_duel_market,create_riddle_market,create_season_market,create_tournament_market,finalize,pay_pet,release_bond,resolve_duel,resolve_riddle_signed,resolve_tournament,seal,void_stale' use-manually-provided-public-key ed25519:84CryRHQcwmBP35dPLGZdVB34RPU3nCjzhcPk7d2ZiTn network-config mainnet sign-with-keychain send
+```

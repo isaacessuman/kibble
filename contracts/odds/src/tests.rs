@@ -3046,3 +3046,6 @@ fn r4_a6_a_lapsed_flag_holds_its_bond_for_the_admin() {
     let _ = c.release_bond(U64(id));
     assert!(c.held_bond(U64(id)).is_none() && bonds_held() == 0);
 }
+
+#[path = "qa.rs"]
+mod qa;
