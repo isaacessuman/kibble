@@ -2486,3 +2486,164 @@ fn v10_a_sunday_links_to_the_season_it_falls_in() {
     assert_eq!(c.upgrade_10(Some(U64(w))).market.unwrap().bracket.unwrap().bracket.season, Some(U64(s2)));
     assert!(c.upgrade_10(Some(U64(s1))).market.unwrap().season.unwrap().book.weeks.is_empty());
 }
+
+// ------------------------------------------------------- solvency under random play (27 Oct money check)
+
+/// Thousands of random actions on the real contract code: backers deposit and withdraw, traders buy and
+/// sell across duel and tournament markets of 2 to 12 outcomes, markets end with a winner or void, and
+/// everyone claims. A model of the account balance (what came in minus what went out) must always cover
+/// everything the contract owes (pool, reserves, open markets' cash and fees, unclaimed payouts,
+/// treasury, pet fees), every claim must be paid in full, and a backer's deposit or withdrawal must
+/// never lower the value of anyone else's share.
+#[test]
+fn random_play_never_leaves_the_contract_owing_more_than_it_holds() {
+    for seed0 in [1u64, 7, 42, 2026, 99_991] {
+        let mut c = setup();
+        let mut seed = seed0;
+        let mut rnd = move |n: u64| { seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407); (seed >> 33) % n };
+        // the model balance: setup funded the pool with 20 NEAR
+        let mut bal: i128 = 20 * NEAR as i128;
+        let traders = [alice(), bob(), carol(), victim()];
+        let backers = [lp(), carol()];
+        let mut open: Vec<(u64, usize)> = vec![];
+        let mut ended: Vec<u64> = vec![];
+        let mut now = T0;
+        let mut next_duel = 100u64;
+        let mut week = 0u32;
+        let owed = |c: &Contract| -> i128 { (c.pool + c.reserved + c.treasury + c.pet_fees_total + c.held_by_markets()) as i128 };
+        let share_low = |c: &Contract| -> (u128, u128) { let i = c.pool_info(); (i.value_low.0, i.total_shares.0) };
+        for step in 0..1500 {
+            now += 60_000_000_000; // a minute a step
+            match rnd(100) {
+                // open a market
+                0..=5 if open.len() < 6 => {
+                    ctx(brain(), 0, now);
+                    if rnd(2) == 0 {
+                        next_duel += 1;
+                        let b = (rnd(4) + 1) as u128 * NEAR / 4;
+                        let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| open_duel(&mut c, U64(next_duel), "3".into(), "1".into(), U64(now + 400 * HOUR), U128(b), vec![])));
+                        if let Ok(id) = r { open.push((id, 2)); }
+                    } else {
+                        week += 1;
+                        let n = (rnd(11) + 2) as usize;
+                        let pets: Vec<String> = (1..=n).map(|i| i.to_string()).collect();
+                        let b = NEAR / 4 + (rnd(4) as u128) * NEAR / 8;
+                        let wk = format!("W{week}");
+                        let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| c.create_tournament_market(wk, pets, U64(now + 400 * HOUR), U128(b), None, None, None)));
+                        if let Ok(id) = r { open.push((id.0, n)); }
+                    }
+                }
+                // buy
+                6..=55 if !open.is_empty() => {
+                    let (id, n) = open[rnd(open.len() as u64) as usize];
+                    let who = traders[rnd(4) as usize].clone();
+                    let amt = NEAR / 100 + (rnd(300) as u128) * NEAR / 100; // 0.01 to 3 NEAR
+                    let o = rnd(n as u64) as u8;
+                    ctx(who, amt, now);
+                    if std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| { c.buy(U64(id), o, U128(0)); })).is_ok() { bal += amt as i128; }
+                }
+                // sell part or all of a holding
+                56..=75 if !open.is_empty() => {
+                    let (id, n) = open[rnd(open.len() as u64) as usize];
+                    let who = traders[rnd(4) as usize].clone();
+                    if let Some(pos) = c.positions.get(&(id, who.clone())).cloned() {
+                        let o = rnd(n as u64) as usize;
+                        let held = pos.shares[o];
+                        if held > 0 {
+                            // positions count micro-shares; sell takes yocto
+                            let sh = if rnd(2) == 0 { held * MICRO } else { (held / 2).max(1) * MICRO };
+                            let before = pos.taken_out;
+                            ctx(who.clone(), 0, now);
+                            let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| { c.sell(U64(id), o as u8, U128(sh), U128(0)); }));
+                            if r.is_ok() {
+                                let after = c.positions.get(&(id, who)).unwrap().taken_out;
+                                bal -= (after - before) as i128;
+                            }
+                        }
+                    }
+                }
+                // a backer deposits: nobody else's share may lose value
+                76..=82 => {
+                    let who = backers[rnd(2) as usize].clone();
+                    let amt = NEAR + (rnd(10) as u128) * NEAR;
+                    let (lo0, t0) = share_low(&c);
+                    ctx(who.clone(), amt, now);
+                    c.internal_deposit_net(who, amt, 0);
+                    bal += amt as i128;
+                    let (lo1, t1) = share_low(&c);
+                    // value per share may not fall: lo1/t1 >= lo0/t0, to a yocto of rounding
+                    if t0 > 0 { assert!(pool::mul_div(lo1, t0, t1) + 1 >= lo0, "step {step}: a deposit diluted the other backers"); }
+                }
+                // a backer withdraws: nobody else's share may lose value
+                83..=88 => {
+                    let who = backers[rnd(2) as usize].clone();
+                    let mine = c.backer(who.clone()).map(|b| b.shares.0).unwrap_or(0);
+                    if mine > 0 {
+                        let sh = if rnd(2) == 0 { mine } else { mine / 2 };
+                        let (lo0, t0) = share_low(&c);
+                        ctx(who.clone(), 0, now);
+                        if let Ok(out) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| c.internal_withdraw(&who, sh))) {
+                            bal -= out as i128;
+                            let (lo1, t1) = share_low(&c);
+                            if t1 > 0 {
+                                assert!(pool::mul_div(lo1, t0, t1) + 1 >= lo0, "step {step}: a withdrawal took more than its share");
+                            }
+                        }
+                    }
+                }
+                // a market ends: a winner, or void
+                89..=95 if !open.is_empty() => {
+                    let k = rnd(open.len() as u64) as usize;
+                    let (id, n) = open.remove(k);
+                    let w = if rnd(6) == 0 { None } else { Some(rnd(n as u64) as u8) };
+                    c.end(id, w);
+                    ended.push(id);
+                }
+                // someone claims
+                _ if !ended.is_empty() => {
+                    let id = ended[rnd(ended.len() as u64) as usize];
+                    let who = traders[rnd(4) as usize].clone();
+                    if let Some(pos) = c.positions.get(&(id, who.clone())).cloned() {
+                        let m = c.markets.get(&id).cloned().unwrap();
+                        let due = c.claimable(id, &m, &pos);
+                        if due > 0 {
+                            assert!(due <= m.owed, "step {step}: market {id} owes {due} to {who} but holds only {}", m.owed);
+                            ctx(who, 0, now);
+                            c.claim(U64(id));
+                            bal -= due as i128;
+                        }
+                    }
+                }
+                _ => {}
+            }
+            assert!(bal >= owed(&c), "seed {seed0} step {step}: holds {bal} but owes {}", owed(&c));
+        }
+        // the end: every market ends, everyone claims, every backer leaves
+        for (id, n) in open.drain(..) { c.end(id, Some((n - 1) as u8)); ended.push(id); }
+        for id in ended.clone() {
+            for who in traders.iter() {
+                if let Some(pos) = c.positions.get(&(id, who.clone())).cloned() {
+                    let m = c.markets.get(&id).cloned().unwrap();
+                    let due = c.claimable(id, &m, &pos);
+                    if due > 0 {
+                        assert!(due <= m.owed, "seed {seed0}: market {id} can't pay {who} in full");
+                        ctx(who.clone(), 0, now);
+                        c.claim(U64(id));
+                        bal -= due as i128;
+                    }
+                }
+            }
+        }
+        for who in [admin(), lp(), carol()] {
+            let mine = c.backer(who.clone()).map(|b| b.shares.0).unwrap_or(0);
+            if mine > 0 {
+                ctx(who.clone(), 1, now);
+                bal -= c.internal_withdraw(&who, mine) as i128;
+            }
+        }
+        assert_eq!(c.pool_info().value_low.0, c.pool, "nothing open");
+        assert!(bal >= owed(&c), "seed {seed0}: after everyone left it holds {bal} but owes {}", owed(&c));
+        // what is left over belongs to the house (treasury, rounding), never a hole
+        assert!(bal >= 0, "seed {seed0}: negative balance {bal}");
+    }
+}
