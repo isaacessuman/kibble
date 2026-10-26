@@ -11,6 +11,11 @@
 //! the pool: what is reserved for open markets unlocks when they end. Deposits and withdrawals carry
 //! slippage limits, and wait a few minutes after the account's own trade.
 //!
+//! A trade from a second account still moves a market's best and worst case, so the bounds are not
+//! read as they stand: each market keeps the lowest worst case and the highest best case seen over
+//! the last hour (the 26 Oct audit, O11). A deposit is priced at the highest of these and a
+//! withdrawal at the lowest, so pushing a market for a moment and undoing it gains nothing.
+//!
 //! The pool's state lives in its own storage keys, so the main contract state is unchanged.
 
 use near_sdk::json_types::{I128, U128, U64};
@@ -25,6 +30,14 @@ pub const MIN_DEPOSIT: u128 = 1_000_000_000_000_000_000_000_000; // 1 NEAR
 pub const TRADE_COOLDOWN_NS: u64 = 10 * 60_000_000_000;
 /// A backer withdraws no sooner than this after depositing (GMX's GLP cooldown is 15 minutes).
 pub const DEPOSIT_LOCK_NS: u64 = 60 * 60_000_000_000;
+/// How far back the pool's bounds look (O11).
+pub const RANGE_NS: u64 = 60 * 60_000_000_000;
+/// Kept from an account's first deposit for the storage its records take (O14). It is neither pool
+/// money nor owed: it stays on the contract behind that storage.
+pub const LP_STORAGE: u128 = 3_000_000_000_000_000_000_000; // 0.003 NEAR
+/// The pool's shares are either none or at least this many (O17): with a dust remainder, rounding on
+/// the next deposit or withdrawal could move value between backers.
+pub const MIN_LIVE_SHARES: u128 = 1_000_000_000_000_000_000_000;
 
 fn lp_times() -> LookupMap<AccountId, u64> {
     LookupMap::new(Key::LpTimes)
@@ -54,9 +67,10 @@ pub struct PoolView {
     pub total_shares: U128,
     /// free pool + every open market's stake, as if each returned its stake
     pub value: U128,
-    /// the pool's value if every open market ends as badly for it as it still can: withdrawals pay this
+    /// the pool's value if every open market ends as badly for it as it still can (the worst seen over
+    /// the last hour): withdrawals pay this
     pub value_low: U128,
-    /// ...and as well as it still can: deposits are priced at this
+    /// ...and as well as it still can (the best seen over the last hour): deposits are priced at this
     pub value_high: U128,
     /// not reserved for open markets: the most that can be withdrawn right now
     pub free: U128,
@@ -159,11 +173,62 @@ fn returned(m: &Market, winner: Option<u8>) -> u128 {
     }
 }
 
+/// Per open market, the bounds seen recently: (start of this window, time of the last trade, lowest
+/// low and highest high in this window, lowest low and highest high in the window before). Two
+/// windows, so whatever stood at any moment of the last hour is always counted: a state that ended
+/// in this window is in it, and is counted while the last trade is under an hour old; one that ended
+/// in the window before ended by this window's start, and is counted while that is under an hour old.
+type Range = (u64, u64, u128, u128, u128, u128);
+fn ranges() -> LookupMap<u64, Range> {
+    LookupMap::new(Key::Ranges)
+}
+
+/// Fold market `id`'s bounds as they stand into its recent range. Called before and after every trade
+/// on it, so the state a trade leaves and the one it replaced are both on record.
+pub(crate) fn note_range(id: u64, m: &Market) {
+    let (lo, hi) = bounds(id, m);
+    let now = env::block_timestamp();
+    let mut r = ranges();
+    let next = match r.get(&id).copied() {
+        Some((start, _, l, h, pl, ph)) if now < start + RANGE_NS => (start, now, l.min(lo), h.max(hi), pl, ph),
+        // an hour on: this window becomes the one before, and a new one starts at the state now
+        Some((_, _, l, h, _, _)) => (now, now, lo, hi, l, h),
+        None => (now, now, lo, hi, lo, hi),
+    };
+    r.insert(id, next);
+    r.flush();
+}
+
+/// An ended market's range is no longer needed.
+pub(crate) fn forget_range(id: u64) {
+    let mut r = ranges();
+    if r.remove(&id).is_some() {
+        r.flush();
+    }
+}
+
+/// The lowest low and highest high market `id` has had over the last hour, now included.
+fn recent_bounds(id: u64, m: &Market) -> (u128, u128) {
+    let (mut lo, mut hi) = bounds(id, m);
+    let now = env::block_timestamp();
+    if let Some((start, last, l, h, pl, ph)) = ranges().get(&id).copied() {
+        if now < last + RANGE_NS {
+            lo = lo.min(l);
+            hi = hi.max(h);
+        }
+        if now < start + RANGE_NS {
+            lo = lo.min(pl);
+            hi = hi.max(ph);
+        }
+    }
+    (lo, hi)
+}
+
 /// The least and most an open market can still give back to the pool. Always the full range until
 /// the market ends: a proposed result can still be flagged and overturned, so valuing the pool at it
 /// would let a backer leave at a wrong value and then flag it (the 25 Oct audit). The full range is
 /// enough on its own to stop anyone depositing ahead of a known gain or withdrawing ahead of a loss.
-fn bounds(_id: u64, m: &Market) -> (u128, u128) {
+pub(crate) fn bounds(_id: u64, m: &Market) -> (u128, u128) {
     let void = returned(m, None);
     let all: Vec<u128> = (0..m.outcomes.len()).map(|w| returned(m, Some(w as u8))).collect();
     let lo = all.iter().copied().min().unwrap_or(0).min(void);
@@ -173,13 +238,14 @@ fn bounds(_id: u64, m: &Market) -> (u128, u128) {
 
 #[near]
 impl Contract {
-    /// (low, high, number of open markets) of the pool's value.
+    /// (low, high, number of open markets) of the pool's value, each market at the worst and best it
+    /// has stood over the last hour (O11).
     fn pool_bounds(&self) -> (u128, u128, u32) {
         let (mut lo, mut hi, mut n) = (self.pool, self.pool, 0u32);
         for id in open_ids() {
             if let Some(m) = self.markets.get(&id) {
                 if m.status == Status::Open {
-                    let (a, b) = bounds(id, m);
+                    let (a, b) = recent_bounds(id, m);
                     lo += a;
                     hi += b;
                     n += 1;
@@ -195,14 +261,16 @@ impl Contract {
     }
 
     /// Provide liquidity: put NEAR (at least 1) into the pool for KLP shares, refusing if fewer than
-    /// `min_shares` would come (the price can move between the quote and the transaction).
+    /// `min_shares` would come (the price can move between the quote and the transaction). An
+    /// account's first deposit keeps 0.003 NEAR of it for the storage its records take.
     #[payable]
     pub fn deposit(&mut self, min_shares: Option<U128>) -> BackerView {
         let who = env::predecessor_account_id();
         let amount = env::attached_deposit().as_yoctonear();
         require!(amount >= MIN_DEPOSIT, "The minimum deposit is 1 NEAR");
         assert_no_recent_trade(&who);
-        let got = self.internal_deposit(who.clone(), amount);
+        let storage = if backers().contains_key(&who) { 0 } else { LP_STORAGE };
+        let got = self.internal_deposit_net(who.clone(), amount, storage);
         require!(got >= min_shares.map(|x| x.0).unwrap_or(0), "The price moved; this deposit gets fewer shares than you asked for");
         let mut t = lp_times();
         t.insert(who.clone(), env::block_timestamp());
@@ -211,6 +279,14 @@ impl Contract {
     }
 
     pub(crate) fn internal_deposit(&mut self, who: AccountId, amount: u128) -> u128 {
+        self.internal_deposit_net(who, amount, 0)
+    }
+
+    /// A deposit of `gross`, of which `storage` stays behind the storage it pays for and the rest
+    /// goes into the pool. The backer's `deposited` counts the whole of it, so their profit and loss
+    /// shows the storage as the cost it is.
+    pub(crate) fn internal_deposit_net(&mut self, who: AccountId, gross: u128, storage: u128) -> u128 {
+        let amount = gross - storage;
         let total = self.total_shares();
         let (_, high, _) = self.pool_bounds();
         let shares = if total == 0 {
@@ -227,7 +303,7 @@ impl Contract {
         let mut b = backers();
         let mut me = b.get(&who).cloned().unwrap_or_default();
         me.shares += shares;
-        me.deposited += amount;
+        me.deposited += gross;
         b.insert(who.clone(), me);
         b.flush();
         log!("EVENT_JSON:{}", serde_json::json!({"standard":"kibble-odds","version":"1.0.0","event":"pool_deposit","data":{"by":who,"near":U128(amount),"shares":U128(shares)}}));
@@ -256,10 +332,21 @@ impl Contract {
         let amount = mul_div(shares, low, total);
         require!(amount > 0, "Those shares are worth nothing right now");
         require!(amount <= self.pool, "Only the free part of the pool can be withdrawn now; the rest unlocks as open markets end");
+        let left = total - shares;
+        require!(left == 0 || left >= MIN_LIVE_SHARES, "That would leave the pool a dust of shares: take them all, or leave at least 0.001 NEAR worth");
         self.pool -= amount;
         me.shares -= shares;
         me.withdrawn += amount;
-        b.insert(who.clone(), me);
+        if me.shares == 0 {
+            // an empty backer's records go, so they don't hold storage nobody pays for (O14)
+            b.remove(who);
+            let mut t = lp_times();
+            if t.remove(who).is_some() {
+                t.flush();
+            }
+        } else {
+            b.insert(who.clone(), me);
+        }
         b.flush();
         let mut s = state();
         s.insert(0, LpState { total_shares: total - shares });
@@ -305,11 +392,14 @@ impl Contract {
         })
     }
 
-    /// How many shares `amount` would buy right now.
-    pub fn quote_deposit(&self, amount: U128) -> U128 {
+    /// How many shares `amount` would buy right now; with `account_id`, less the storage kept from that
+    /// account's first deposit.
+    pub fn quote_deposit(&self, amount: U128, account_id: Option<AccountId>) -> U128 {
         let total = self.total_shares();
         let (_, high, _) = self.pool_bounds();
-        U128(if total == 0 { amount.0 } else if high == 0 { 0 } else { mul_div(amount.0, total, high) })
+        let first = account_id.is_some_and(|a| !backers().contains_key(&a));
+        let net = if first { amount.0.saturating_sub(LP_STORAGE) } else { amount.0 };
+        U128(if total == 0 { net } else if high == 0 { 0 } else { mul_div(net, total, high) })
     }
 
     /// What burning `shares` would pay right now (it may be more than the free pool allows).

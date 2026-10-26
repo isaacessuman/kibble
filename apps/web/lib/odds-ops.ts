@@ -42,6 +42,9 @@ type RiddleRecord = { riddle: Riddle; hash: string; salt?: string; v?: 2 | 3; an
 
 const BELLS = [12, 18];
 const OPEN_BEFORE = 6 * 3_600_000;
+/* The odds contract opens no market that closes within an hour (audit O9); five minutes' margin for
+   the transaction and clock skew. */
+const MIN_MARKET_LIFE = 65 * 60_000;
 const STAKE = "10000000000000000000000"; // 0.01 NEAR
 const PLAYERS = process.env.PLAYERS_ACCOUNT ?? "players.kibble.near";
 const FEATURED_OWNER = process.env.FEATURED_OWNER ?? process.env.RELAYER_ACCOUNT ?? "relayer.kibble.near";
@@ -82,7 +85,9 @@ function dueBell(now: number): number | null {
   const d = new Date(now);
   for (const h of BELLS) {
     const bell = Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate(), h);
-    if (now >= bell - OPEN_BEFORE && now < bell - 30 * 60_000) return bell;
+    // the contract refuses a market that trades for less than an hour (audit O9): stop opening a
+    // little before that, so the transaction lands in time
+    if (now >= bell - OPEN_BEFORE && now < bell - MIN_MARKET_LIFE) return bell;
   }
   return null;
 }
@@ -240,7 +245,7 @@ async function allPets(): Promise<PetView[]> {
 async function riddleOpen(now: number, all: Market[]): Promise<string> {
   const d = new Date(now);
   const close = Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate(), RIDDLE_CLOSE_HOUR);
-  if (now > close - 30 * 60_000) return "riddle markets: opening again at midnight";
+  if (now > close - MIN_MARKET_LIFE) return "riddle markets: opening again at midnight";
   const day = dayKey(now);
   // a riddle market whose commitment note never made it on chain gets it posted again before the close
   // (and one that never got a riddle at all, say its id wasn't read back at open, is committed now)

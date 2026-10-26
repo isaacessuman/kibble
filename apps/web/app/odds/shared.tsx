@@ -564,7 +564,7 @@ export function Rules({ m, pets }: { m: Market; pets: Record<string, PetMeta> })
       <dl className="ko-dl">
         <dt>Resolution source</dt><dd>{source}</dd>
         <dt>Void</dt><dd>On {voids}. Everyone gets back what they put in, fees included, less the one-off storage charge of a first position (0.002 NEAR, 0.006 on markets from 25 Oct); if some traders already sold at a profit, refunds are shared pro rata from what is left.</dd>
-        <dt>Settling</dt><dd>{k.kind === "duel" ? "The odds contract reads the arena’s record; no one types the result in. The result is proposed and can be disputed for 2 hours, like every market." : <>The brain posts a proposed resolution. After a 2-hour dispute period with no dispute it is final. Anyone can dispute it in those 2 hours with a bond of 0.1 NEAR or a tenth of the house stake, whichever is more (returned if the result changes); a disputed market is settled by the admin, {acct(ADMIN)}.</>}</dd>
+        <dt>Settling</dt><dd>{k.kind === "duel" ? "The odds contract reads the arena’s record; no one types the result in. The result is proposed and can be disputed for 2 hours (a day on a market holding more than a tenth of the pool), like every market." : <>The brain posts a proposed resolution. After a 2-hour dispute period with no dispute it is final (a day, on a market holding more than a tenth of the pool). Anyone can dispute it in that time with a bond of a tenth of the house stake, at least 0.1 NEAR and at most 1 NEAR (returned if the result changes); a disputed market is settled by the admin, {acct(ADMIN)}, who can also hold any proposed result for review without a bond.</>}</dd>
         <dt>Can’t trade it</dt><dd>{barred}; the contract refuses them.{m.barred?.length ? ` (${m.barred.join(", ")})` : ""}</dd>
         <dt>Fees</dt><dd>0.04 × p × (1 − p) per share, half to the house and half to the pet: 2% of a trade at even odds, less on favourites, more on long shots.</dd>
         <dt>Pays</dt><dd>1 NEAR for each share of the right answer, claimable any time after: claims never expire.</dd>
@@ -609,8 +609,8 @@ export function ProposalCard({ m, pets, onDone }: { m: Market; pets: Record<stri
   if (!p) return null;
   const what = p.outcome === null ? "Void (everyone refunded)" : outName(m, p.outcome, pets);
   const windowOpen = !p.flagged_by && m.final_at && Date.now() < ms(m.final_at);
-  // the contract's bond: 0.1 NEAR, or a tenth of the market's house stake if that is more
-  const bond = Math.max(0.1, yocto(m.max_house_loss) / 10);
+  // the contract's bond: a tenth of the market's house stake, never under 0.1 NEAR nor over 1 NEAR
+  const bond = Math.min(1, Math.max(0.1, yocto(m.max_house_loss) / 10));
   const bondTxt = bond.toFixed(bond < 1 ? 2 : 1).replace(/0$/, "");
   const flag = async () => {
     setBusy(true); setNote(null);

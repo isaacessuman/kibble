@@ -28,7 +28,7 @@ use near_sdk::json_types::{U128, U64};
 use near_sdk::serde::Deserialize;
 use near_sdk::serde_json::{self, Value};
 use near_sdk::store::{IterableMap, LookupMap};
-use near_sdk::{env, log, near, require, AccountId, BorshStorageKey, Gas, NearToken, PanicOnDefault, Promise, PromiseError, PromiseOrValue};
+use near_sdk::{assert_one_yocto, env, log, near, require, AccountId, BorshStorageKey, Gas, NearToken, PanicOnDefault, Promise, PromiseError, PromiseOrValue};
 
 pub mod lmsr;
 pub mod pool;
@@ -53,7 +53,23 @@ const BPS: u128 = 10_000;
 /// window with a bond, and an unflagged proposal becomes final after it (Polymarket's UMA flow,
 /// without the token vote). Duels settle straight from the arena and skip it.
 const CHALLENGE_NS: u64 = 2 * 3_600_000_000_000;
+/// A proposal on a market whose house stake is more than a tenth of the pool's value waits a day
+/// instead (the 26 Oct audit, O9): a large result gets time for the admin and backers to look at it.
+const CHALLENGE_LONG_NS: u64 = NS_DAY;
+/// The dispute bond: a tenth of the market's house stake, never less than 0.1 NEAR and never more
+/// than 1 NEAR, so a big market can always be disputed for a sum a trader has (O9).
 const FLAG_BOND: u128 = 100_000_000_000_000_000_000_000; // 0.1 NEAR
+const FLAG_BOND_MAX: u128 = 1_000_000_000_000_000_000_000_000; // 1 NEAR
+/// Every market trades for at least an hour (O9): a market that closes seconds after it opens can't be
+/// bought and proposed by one stolen key before anyone sees it.
+const MIN_LIFETIME_NS: u64 = 3_600_000_000_000;
+/// A duel's riddle is sealed at the bell, within this long after it (O12): later, the brain could
+/// already know how the duel went and seal right or wrong on purpose. No seal means a void. Two hours,
+/// because duels run on the town clock's hourly tick (at :17) with one retry; a stolen brain key can
+/// still choose within that window, which the dispute window and the guardian are there to catch.
+const SEAL_WINDOW_NS: u64 = 2 * 3_600_000_000_000;
+/// Ended markets' trade logs can be pruned by anyone this long after the close (O14).
+const PRUNE_AFTER_NS: u64 = 30 * NS_DAY;
 /// Trading pauses this long after a clarification is posted (Polymarket clears its book on one).
 const NOTE_PAUSE_NS: u64 = 10 * 60_000_000_000;
 const MAX_NOTES: usize = 20;
@@ -111,6 +127,13 @@ enum Key {
     LastTrade,
     /// when each backer last deposited (ns)
     LpTimes,
+    /// per open market: the lowest and highest pool bounds seen in the last hour, which price
+    /// deposits and withdrawals (`pool.rs`, the 26 Oct audit O11)
+    Ranges,
+    /// per proposal on a big market: when its dispute window ends, if longer than CHALLENGE_NS
+    ProposalEnds,
+    /// per riddle market: the referee in force when it opened, which its verdict must come from
+    RefereeAt,
 }
 
 fn kind_key(k: &MarketKind) -> String {
@@ -469,7 +492,10 @@ impl Contract {
 
     /// Admin: take about `amount` back out of the free pool, burning the admin's shares for it at
     /// the price every backer withdraws at.
+    /// Takes exactly 1 yoctoNEAR, so only a full-access key (a wallet confirmation) can call it (O15).
+    #[payable]
     pub fn withdraw_pool(&mut self, amount: U128) -> Promise {
+        assert_one_yocto();
         self.assert_admin();
         let admin = self.config.admin.clone();
         let info = self.pool_info();
@@ -480,7 +506,10 @@ impl Contract {
         Promise::new(admin).transfer(NearToken::from_yoctonear(out))
     }
 
+    /// Admin: take fees out of the treasury. 1 yoctoNEAR attached (O15).
+    #[payable]
     pub fn withdraw_treasury(&mut self, amount: U128) -> Promise {
+        assert_one_yocto();
         self.assert_admin();
         require!(amount.0 <= self.treasury, "Not that much in the treasury");
         self.treasury -= amount.0;
@@ -525,6 +554,13 @@ impl Contract {
         require!(!self.kind_taken(&kind, false), "This pet already has a market for that day");
         let q = format!("Will pet {} crack the riddle of {}?", pet, day);
         let id = self.open_market(kind, q, vec!["yes".into(), "no".into()], close_at.0, b.0, barred);
+        // the referee in force now is the one this market's verdict must come from (O16): a key change
+        // after the open, time-locked or not, can't pick the judge of a market already trading
+        if let Some(r) = self.active_referee() {
+            let mut at: LookupMap<u64, Referee> = LookupMap::new(Key::RefereeAt);
+            at.insert(id.0, r);
+            at.flush();
+        }
         if let Some(h) = riddle_hash {
             let mut commits: LookupMap<u64, String> = LookupMap::new(Key::Commits);
             commits.insert(id.0, h.to_ascii_lowercase());
@@ -553,6 +589,8 @@ impl Contract {
         let yes_no = matches!(kind, MarketKind::Riddle { .. });
         require!(yes_no || outcomes.iter().all(|o| !o.is_empty() && o.len() <= 20 && o.bytes().all(|c| c.is_ascii_digit())), "Bad pet id");
         require!(close_at > env::block_timestamp(), "Closes in the past");
+        // an hour at least, so a market can't open, take a stolen key's bet and close before anyone looks (O9)
+        require!(close_at >= env::block_timestamp() + MIN_LIFETIME_NS, "A market trades for an hour at least");
         require!(close_at <= env::block_timestamp() + 120 * NS_DAY, "Closes too far in the future (120 days at most)");
         require!((MICRO * 10_000..=MICRO * 1_000_000_000).contains(&b), "b between 0.01 and 1000 NEAR");
         let reserve = yocto(lmsr::max_loss(micro(b), outcomes.len()));
@@ -564,7 +602,6 @@ impl Contract {
         require!((self.reserved + reserve) * 10 <= value * 9, "Open markets may reserve at most 90% of the pool");
         self.pool -= reserve;
         self.reserved += reserve;
-        // keep room for the brain and admin, who must always be barred
         // keep room for the brain and admin, who must always be barred
         barred.truncate(16);
         barred.push(self.config.brain.clone());
@@ -593,7 +630,7 @@ impl Contract {
     pub fn buy(&mut self, market_id: U64, outcome: u8, min_shares: U128) -> PositionView {
         let who = env::predecessor_account_id();
         let amount = env::attached_deposit().as_yoctonear();
-        self.internal_buy(market_id.0, outcome, amount, min_shares.0, who)
+        self.internal_buy(market_id.0, outcome, amount, min_shares.0, who.clone(), &who)
     }
 
     /// Sell `shares` of `outcome` back to the market. Refuses if it would pay less than `min_near`.
@@ -616,6 +653,7 @@ impl Contract {
         let net = gross - fee;
         require!(gross >= MIN_SELL || sh as u128 == pos.shares[i], "Sell at least 0.001 NEAR worth, or the whole position");
         require!(net >= min_near.0, "The price moved; selling now pays less than you asked for");
+        pool::note_range(market_id.0, &m);
         m.q[i] -= sh as u128;
         m.cash -= gross.min(m.cash);
         m.fee_treasury += ft;
@@ -628,6 +666,7 @@ impl Contract {
         pos.taken_out += net;
         bump_basis(market_id.0, before, void_basis(&pos, sc));
         note_trade(&who);
+        pool::note_range(market_id.0, &m);
         self.record_fill(&who, Fill { at: U64(now), market_id, outcome, buy: false, shares: U128(sh as u128 * MICRO), near: U128(net), fee: U128(fee) });
         self.log_trade(market_id.0, &m, i, false, sh as u128 * MICRO, gross);
         self.markets.insert(market_id.0, m);
@@ -656,11 +695,12 @@ impl Contract {
         if parsed.beneficiary.is_none() && sender_id.as_str() == "intents.near" {
             return PromiseOrValue::Value(amount);
         }
-        let who = parsed.beneficiary.unwrap_or(sender_id);
+        let who = parsed.beneficiary.unwrap_or(sender_id.clone());
         if !self.can_buy(parsed.market_id.0, parsed.outcome, amount.0, &who) {
             return PromiseOrValue::Value(amount);
         }
-        self.internal_buy(parsed.market_id.0, parsed.outcome, amount.0, parsed.min_shares.map(|x| x.0).unwrap_or(0), who);
+        // the pool cooldown falls on the sender, who made the trade, not on whoever it names (O13)
+        self.internal_buy(parsed.market_id.0, parsed.outcome, amount.0, parsed.min_shares.map(|x| x.0).unwrap_or(0), who, &sender_id);
         // the market's books are in NEAR: unwrap what was kept
         PromiseOrValue::Promise(
             Promise::new(self.config.wrap_token.clone())
@@ -683,7 +723,7 @@ impl Contract {
         m.status == Status::Open && !m.resolving && now < m.close_at && (outcome as usize) < m.outcomes.len() && amount >= MIN_TRADE && !m.barred.contains(who) && !self.paused(market_id, now)
     }
 
-    fn internal_buy(&mut self, market_id: u64, outcome: u8, amount: u128, min_shares: u128, who: AccountId) -> PositionView {
+    fn internal_buy(&mut self, market_id: u64, outcome: u8, amount: u128, min_shares: u128, who: AccountId, sender: &AccountId) -> PositionView {
         require!(self.can_buy(market_id, outcome, amount, &who), "You can't buy here: closed, paused, barred, or below 0.01 NEAR");
         let m = self.markets.get(&market_id).cloned().unwrap();
         let i = outcome as usize;
@@ -697,7 +737,7 @@ impl Contract {
         let mut after = q.clone();
         after[i] += sh;
         let cost = yocto(lmsr::cost(&after, m.b as i128) - lmsr::cost(&q, m.b as i128) + 1).min(spend);
-        self.apply_buy(market_id, i, who, sh, cost, fee, amount)
+        self.apply_buy(market_id, i, who, sender, sh, cost, fee, amount)
     }
 
     /// Buy exactly `shares` of `outcome` (Binance's quantity order), paying at most `max_cost`
@@ -714,7 +754,7 @@ impl Contract {
         require!(total >= MIN_TRADE && cost > 0, "Buy at least 0.01 NEAR worth");
         require!(total <= max_cost.0, "The price moved; these shares now cost more than you allowed");
         require!(total <= attached, "Attach enough NEAR to cover the cost");
-        let view = self.apply_buy(market_id.0, outcome as usize, who.clone(), sh, cost, fee, total);
+        let view = self.apply_buy(market_id.0, outcome as usize, who.clone(), &who, sh, cost, fee, total);
         if attached > total {
             let _ = Promise::new(who).transfer(NearToken::from_yoctonear(attached - total));
         }
@@ -735,9 +775,12 @@ impl Contract {
 
     /// The books for a buy of `sh` micro-shares that cost the market maker `cost`, with `fee` on top,
     /// out of `paid` in total; whatever is left of `paid` (storage, rounding) goes to the treasury.
+    /// The shares are `who`'s; `sender` made the trade and waits out the pool cooldown.
     #[allow(clippy::too_many_arguments)]
-    fn apply_buy(&mut self, market_id: u64, i: usize, who: AccountId, sh: i128, cost: u128, fee: u128, paid: u128) -> PositionView {
+    fn apply_buy(&mut self, market_id: u64, i: usize, who: AccountId, sender: &AccountId, sh: i128, cost: u128, fee: u128, paid: u128) -> PositionView {
         let mut m = self.markets.get(&market_id).cloned().unwrap();
+        // the pool prices off the range seen over the last hour: the state before this trade goes in it
+        pool::note_range(market_id, &m);
         let key = (market_id, who.clone());
         let fresh = !self.positions.contains_key(&key);
         let (ft, fp) = (fee / 2, fee - fee / 2);
@@ -756,7 +799,8 @@ impl Contract {
         pos.shares[i] += sh as u128;
         pos.paid_in += paid;
         bump_basis(market_id, before, void_basis(&pos, sc));
-        note_trade(&who);
+        note_trade(sender);
+        pool::note_range(market_id, &m);
         self.log_trade(market_id, &m, i, true, sh as u128 * MICRO, paid);
         self.record_fill(&who, Fill { at: U64(env::block_timestamp()), market_id: U64(market_id), outcome: i as u8, buy: true, shares: U128(sh as u128 * MICRO), near: U128(paid), fee: U128(fee) });
         if fresh {
@@ -823,6 +867,9 @@ impl Contract {
         require!(matches!(m.kind, MarketKind::Duel { .. } | MarketKind::Riddle { .. }), "Only duel and riddle markets are sealed");
         require!(m.status == Status::Open && m.sealed_hash.is_none(), "Already sealed or ended");
         require!(env::block_timestamp() >= m.close_at, "Seal at the bell, not before");
+        // a duel's seal is taken only just after the bell (O12): by later the duel may have run, and a brain
+        // that knows the result could seal the right riddle or a wrong one (a void) as suits it
+        require!(!matches!(m.kind, MarketKind::Duel { .. }) || env::block_timestamp() <= m.close_at + SEAL_WINDOW_NS, "Too late to seal: a duel is sealed within two hours of the bell");
         require!(riddle_hash.len() == 64 && riddle_hash.bytes().all(|c| c.is_ascii_hexdigit()), "riddle_hash is 64 hex characters");
         m.sealed_hash = Some(riddle_hash.to_ascii_lowercase());
         self.markets.insert(market_id.0, m);
@@ -955,7 +1002,10 @@ impl Contract {
 
     /// Admin: register the referee enclave, after checking NEAR AI Cloud's attestation report for
     /// `model`: its signing `address` (0x…), and the sha256 of the riddle-market referee prompt.
+    /// 1 yoctoNEAR attached (O15).
+    #[payable]
     pub fn set_referee_key(&mut self, address: String, model: String, prompt_sha256: String) {
+        assert_one_yocto();
         self.assert_admin();
         let address = address.to_ascii_lowercase();
         require!(address.starts_with("0x") && referee::is_hex(&address[2..], 40), "address is 0x and 40 hex characters");
@@ -981,6 +1031,12 @@ impl Contract {
     /// The referee in force: a pending change takes over once its day has passed.
     pub fn referee(&self) -> Option<Referee> {
         self.active_referee()
+    }
+
+    /// The referee a riddle market's verdict must come from: the one in force when it opened, or, for a
+    /// market opened before that was recorded, the one in force now.
+    pub fn referee_of(&self, market_id: U64) -> Option<Referee> {
+        LookupMap::<u64, Referee>::new(Key::RefereeAt).get(&market_id.0).cloned().or_else(|| self.active_referee())
     }
 
     /// A referee change waiting out its time lock, and when it takes effect.
@@ -1011,8 +1067,13 @@ impl Contract {
         let pre = if market_id.0 >= upgrade7_from() { referee::preimage_v3(&riddle) } else { referee::preimage(&riddle) };
         let revealed = referee::hex(&env::sha256_array(pre.as_bytes()));
         require!(revealed == committed, "That is not the riddle committed when the market opened");
-        let r = self.active_referee().expect("No referee enclave is registered");
+        // the referee recorded when the market opened (O16); markets from before that record, the one in force
+        let r = self.referee_of(market_id).expect("No referee enclave is registered");
         let market = format!("{}:{}", env::current_account_id(), market_id.0);
+        // Trust note (O10, not fixed here): the signature proves the referee judged this request, but the
+        // pet's reply inside it comes from the brain. Until the reply is committed on chain by a key the
+        // brain doesn't hold, the brain could ask about a reply the pet never gave; the guardian flag and
+        // the dispute window are the check on that.
         let verdict = referee::check(&r, &market, &riddle, &request_text, &response_text, &signature).unwrap_or_else(|e| env::panic_str(&e));
         require!(verdict.cracked == cracked, "The referee's signed verdict says otherwise");
         let mut book: LookupMap<u64, SignedVerdict> = LookupMap::new(Key::Verdicts);
@@ -1030,9 +1091,33 @@ impl Contract {
     fn propose(&mut self, id: u64, outcome: Option<u8>) {
         let mut book: LookupMap<u64, Proposal> = LookupMap::new(Key::Proposals);
         require!(!book.contains_key(&id), "An outcome is already proposed");
-        book.insert(id, Proposal { outcome, at: U64(env::block_timestamp()), flagged_by: None, flag_reason: None, bond: U128(0) });
+        let now = env::block_timestamp();
+        book.insert(id, Proposal { outcome, at: U64(now), flagged_by: None, flag_reason: None, bond: U128(0) });
         book.flush();
+        // a market holding more than a tenth of the pool's value waits a day, not two hours, before its
+        // result is final (O9): the Proposal struct is stored as it was, so the longer end is a side entry
+        let value = self.pool + self.reserved;
+        if self.markets.get(&id).is_some_and(|m| m.reserve * 10 > value) {
+            let mut ends: LookupMap<u64, u64> = LookupMap::new(Key::ProposalEnds);
+            ends.insert(id, now + CHALLENGE_LONG_NS);
+            ends.flush();
+        }
         log!("EVENT_JSON:{}", serde_json::json!({"standard":"kibble-odds","version":"1.0.0","event":"outcome_proposed","data":{"id":U64(id),"outcome":outcome}}));
+    }
+
+    /// When the dispute window of market `id`'s proposal `p` ends: two hours, or a day for a big market.
+    fn window_end(id: u64, p: &Proposal) -> u64 {
+        LookupMap::<u64, u64>::new(Key::ProposalEnds).get(&id).copied().unwrap_or(p.at.0 + CHALLENGE_NS)
+    }
+
+    /// A proposal is gone (final or settled): drop its window entry with it.
+    fn drop_proposal(book: &mut LookupMap<u64, Proposal>, id: u64) {
+        book.remove(&id);
+        book.flush();
+        let mut ends: LookupMap<u64, u64> = LookupMap::new(Key::ProposalEnds);
+        if ends.remove(&id).is_some() {
+            ends.flush();
+        }
     }
 
     /// Anyone, once the challenge window has passed with no flag: make the proposed outcome final.
@@ -1040,26 +1125,32 @@ impl Contract {
         let mut book: LookupMap<u64, Proposal> = LookupMap::new(Key::Proposals);
         let p = book.get(&market_id.0).cloned().expect("Nothing proposed for this market");
         require!(p.flagged_by.is_none(), "This outcome was flagged; the admin settles it");
-        require!(env::block_timestamp() >= p.at.0 + CHALLENGE_NS, "The challenge window is still open");
-        book.remove(&market_id.0);
-        book.flush();
+        require!(env::block_timestamp() >= Self::window_end(market_id.0, &p), "The challenge window is still open");
+        Self::drop_proposal(&mut book, market_id.0);
         self.end(market_id.0, p.outcome);
     }
 
-    /// Anyone who thinks a proposed outcome is wrong, within the window, with a 0.1 NEAR bond: the
-    /// market waits for the admin. The bond comes back if the admin settles differently.
+    /// The bond `flag` asks for on market `id`: a tenth of its house stake, between 0.1 and 1 NEAR.
+    fn flag_bond(&self, id: u64) -> u128 {
+        self.markets.get(&id).map(|m| m.reserve / 10).unwrap_or(0).clamp(FLAG_BOND, FLAG_BOND_MAX)
+    }
+
+    /// Anyone who thinks a proposed outcome is wrong, within the window, with a bond (a tenth of the
+    /// house stake, 0.1 to 1 NEAR): the market waits for the admin. The bond comes back if the admin
+    /// settles differently.
     #[payable]
     pub fn flag(&mut self, market_id: U64, reason: String) {
         let who = env::predecessor_account_id();
         let bond = env::attached_deposit().as_yoctonear();
         require!(who != self.config.brain && who != self.config.admin, "The brain and the admin can't dispute (the admin settles disputes)");
-        // the bond grows with what is at stake: 0.1 NEAR, or a tenth of the market's house stake if more
-        let need = FLAG_BOND.max(self.markets.get(&market_id.0).map(|m| m.reserve / 10).unwrap_or(0));
+        // the bond grows with what is at stake, a tenth of the market's house stake, but stays between
+        // 0.1 and 1 NEAR: a bond nobody can afford would let a wrong result through (O9)
+        let need = self.flag_bond(market_id.0);
         require!(bond >= need, format!("Disputing this market takes a bond of {} yoctoNEAR", need));
         let mut book: LookupMap<u64, Proposal> = LookupMap::new(Key::Proposals);
         let mut p = book.get(&market_id.0).cloned().expect("Nothing proposed for this market");
         require!(p.flagged_by.is_none(), "Already flagged");
-        require!(env::block_timestamp() < p.at.0 + CHALLENGE_NS, "The challenge window has closed");
+        require!(env::block_timestamp() < Self::window_end(market_id.0, &p), "The challenge window has closed");
         p.flagged_by = Some(who.clone());
         p.flag_reason = Some(reason.chars().take(280).collect());
         p.bond = U128(bond);
@@ -1068,19 +1159,47 @@ impl Contract {
         log!("EVENT_JSON:{}", serde_json::json!({"standard":"kibble-odds","version":"1.0.0","event":"outcome_flagged","data":{"id":market_id,"by":who}}));
     }
 
+    /// Admin, as guardian: hold any proposed result for the admin's own settlement, within its dispute
+    /// window, without a bond (O9). A stolen brain key can propose a wrong result on a market a second
+    /// account bought into; this stops it without anyone having to put up money. The market then
+    /// settles through `settle_flagged` like any disputed one. 1 yoctoNEAR attached.
+    #[payable]
+    pub fn guardian_flag(&mut self, market_id: U64, reason: String) {
+        assert_one_yocto();
+        self.assert_admin();
+        let who = env::predecessor_account_id();
+        let mut book: LookupMap<u64, Proposal> = LookupMap::new(Key::Proposals);
+        let mut p = book.get(&market_id.0).cloned().expect("Nothing proposed for this market");
+        require!(p.flagged_by.is_none(), "Already flagged");
+        require!(env::block_timestamp() < Self::window_end(market_id.0, &p), "The challenge window has closed");
+        p.flagged_by = Some(who.clone());
+        p.flag_reason = Some(reason.chars().take(280).collect());
+        p.bond = U128(0);
+        book.insert(market_id.0, p);
+        book.flush();
+        log!("EVENT_JSON:{}", serde_json::json!({"standard":"kibble-odds","version":"1.0.0","event":"outcome_flagged","data":{"id":market_id,"by":who,"guardian":true}}));
+    }
+
+    /// The bond a dispute of this market takes right now (yoctoNEAR).
+    pub fn dispute_bond(&self, market_id: U64) -> U128 {
+        U128(self.flag_bond(market_id.0))
+    }
+
     /// Admin: settle a flagged market (None voids it). The flagger's bond is returned if the admin's
-    /// outcome differs from the proposal, and goes to the treasury if it doesn't.
+    /// outcome differs from the proposal, and goes to the treasury if it doesn't (a guardian flag has
+    /// none). 1 yoctoNEAR attached (O15).
+    #[payable]
     pub fn settle_flagged(&mut self, market_id: U64, outcome: Option<u8>) {
+        assert_one_yocto();
         self.assert_admin();
         let mut book: LookupMap<u64, Proposal> = LookupMap::new(Key::Proposals);
         let p = book.get(&market_id.0).cloned().expect("Nothing proposed for this market");
         let flagger = p.flagged_by.clone().expect("Only a flagged outcome is settled by the admin");
         let m = self.markets.get(&market_id.0).expect("No such market");
         require!(outcome.is_none_or(|o| (o as usize) < m.outcomes.len()), "No such outcome");
-        book.remove(&market_id.0);
-        book.flush();
+        Self::drop_proposal(&mut book, market_id.0);
         self.end(market_id.0, outcome);
-        if outcome != p.outcome {
+        if outcome != p.outcome && p.bond.0 > 0 {
             let _ = Promise::new(flagger).transfer(NearToken::from_yoctonear(p.bond.0));
         } else {
             self.treasury += p.bond.0;
@@ -1134,8 +1253,7 @@ impl Contract {
         if let Some(p) = book.get(&market_id.0).cloned() {
             require!(p.flagged_by.is_some(), "An outcome is proposed: finalize it instead");
             require!(env::block_timestamp() >= p.at.0 + FLAG_DEADLINE_NS, "The admin has three days to settle a flagged outcome");
-            book.remove(&market_id.0);
-            book.flush();
+            Self::drop_proposal(&mut book, market_id.0);
             self.treasury += p.bond.0;
             self.end(market_id.0, p.outcome);
             return;
@@ -1156,6 +1274,7 @@ impl Contract {
         let mut open = pool::open_ids();
         open.retain(|x| *x != id);
         pool::set_open_ids(open);
+        pool::forget_range(id);
         match winner {
             Some(w) => {
                 let owed = m.q[w as usize] * MICRO;
@@ -1259,8 +1378,10 @@ impl Contract {
     }
 
     /// Admin: unwrap wNEAR left here by a failed near_withdraw. The bet it paid for is already in the
-    /// books, so the NEAR it unwraps to only restores the balance behind them.
+    /// books, so the NEAR it unwraps to only restores the balance behind them. 1 yoctoNEAR attached (O15).
+    #[payable]
     pub fn unwrap_wnear(&mut self, amount: U128) -> Promise {
+        assert_one_yocto();
         self.assert_admin();
         Promise::new(self.config.wrap_token.clone()).function_call("near_withdraw".to_string(), serde_json::json!({ "amount": amount }).to_string().into_bytes(), NearToken::from_yoctonear(1), GAS_UNWRAP)
     }
@@ -1287,6 +1408,27 @@ impl Contract {
     }
 
     // Claims never expire (Polymarket has no redeem deadline): what a market owes stays owed.
+
+    /// Anyone: free the storage of an ended market's bookkeeping nobody needs any more (O14), once it
+    /// closed more than 30 days ago and owes nothing. Only the recent-trades log (up to 60 trades) and
+    /// the running void basis (read only while the market is open and at its end) go. Everything a
+    /// claim or a check reads stays: the market, every position (with its claimed mark), the void pot,
+    /// the riddle commitment, the verdict and its referee, the notes and the kind index.
+    /// Returns whether anything was removed.
+    pub fn prune_market(&mut self, market_id: U64) -> bool {
+        let id = market_id.0;
+        let m = self.markets.get(&id).expect("No such market");
+        require!(m.status != Status::Open, "This market hasn't ended");
+        require!(env::block_timestamp() > m.close_at + PRUNE_AFTER_NS, "A market's records are kept for 30 days after its close");
+        require!(m.owed == 0, "This market still owes some of its holders");
+        let mut freed = self.trades.remove(&id).is_some();
+        let mut basis: LookupMap<u64, u128> = LookupMap::new(Key::VoidBasis);
+        if basis.remove(&id).is_some() {
+            basis.flush();
+            freed = true;
+        }
+        freed
+    }
 
     // ------------------------------------------------------------------ views
 
@@ -1402,8 +1544,11 @@ impl Contract {
         open + closed_owed()
     }
 
-    /// Admin: clear a resolve that never came back (its callback failed), so the market can be resolved again.
+    /// Admin: clear a resolve that never came back (its callback failed), so the market can be resolved
+    /// again. 1 yoctoNEAR attached (O15).
+    #[payable]
     pub fn reset_resolving(&mut self, market_id: U64) {
+        assert_one_yocto();
         self.assert_admin();
         let mut m = self.markets.get(&market_id.0).cloned().expect("No such market");
         m.resolving = false;
@@ -1463,7 +1608,7 @@ impl Contract {
             max_house_loss: U128(m.reserve),
             sealed_hash: m.sealed_hash.clone(),
             barred: m.barred.clone(),
-            final_at: proposal.as_ref().filter(|p| p.flagged_by.is_none()).map(|p| U64(p.at.0 + CHALLENGE_NS)),
+            final_at: proposal.as_ref().filter(|p| p.flagged_by.is_none()).map(|p| U64(Self::window_end(id, p))),
             proposal,
             paused_until: last_note.map(|t| t + NOTE_PAUSE_NS).filter(|t| *t > env::block_timestamp()).map(U64),
             notes: notes_n,

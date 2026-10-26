@@ -118,7 +118,9 @@ export type PoolInfo = { total_shares: string; value: string; value_low: string;
 export type Backer = { account_id: string; shares: string; share_ppm: number; deposited: string; withdrawn: string; value_now: string; value: string; pnl: string };
 export const poolInfo = () => view<PoolInfo>("pool_info");
 export const backerOf = (account: string) => view<Backer | null>("backer", { account_id: account });
-export const quoteDeposit = (yocto: string) => view<string>("quote_deposit", { amount: yocto });
+/** Shares `yocto` buys now; with `account`, less the 0.003 NEAR kept from that account's first deposit
+    (the contract before 26 Oct ignores the extra argument). */
+export const quoteDeposit = (yocto: string, account?: string) => view<string>("quote_deposit", account ? { amount: yocto, account_id: account } : { amount: yocto });
 export const quoteWithdraw = (shares: string) => view<string>("quote_withdraw", { shares });
 export const resolveDuel = (marketId: string) => call("resolve_duel", { market_id: marketId }, "100 Tgas");
 export const payPet = (petId: string) => call("pay_pet", { pet_id: petId }, "60 Tgas");

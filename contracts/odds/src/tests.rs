@@ -7,6 +7,8 @@ use pool::BackerView;
 const NEAR: u128 = 1_000_000_000_000_000_000_000_000;
 const HOUR: u64 = 3_600_000_000_000;
 const T0: u64 = 1_000 * HOUR;
+/// kept from an account's first pool deposit for its storage (O14)
+const LPS: u128 = pool::LP_STORAGE;
 
 fn admin() -> AccountId { accounts(0) }
 fn brain() -> AccountId { accounts(1) }
@@ -100,7 +102,7 @@ fn candle() -> RiddleReveal {
 fn seal_of(r: &RiddleReveal) -> String { referee::hex(&env::sha256_array(referee::preimage(r).as_bytes())) }
 fn register(c: &mut Contract, address: &str, prompt: &str) {
     let now = env::block_timestamp();
-    ctx(admin(), 0, now);
+    ctx(admin(), 1, now);
     c.set_referee_key(address.into(), MODEL.into(), prompt.into());
     // tests swap keys freely: put the change in force at once (the day's time lock has its own test)
     if let Some((r, _)) = LookupMap::<u8, (Referee, u64)>::new(Key::RefereeNext).get(&0).cloned() {
@@ -508,7 +510,9 @@ fn a_season_market_trades_for_weeks_and_resolves_to_the_top_pet() {
     assert!(panics(&mut c, |c| { ctx(brain(), 0, T0 + 27 * 24 * HOUR); c.resolve_tournament(U64(id), "3".into()); }), "not before the season ends");
     ctx(brain(), 0, T0 + 28 * 24 * HOUR);
     c.resolve_tournament(U64(id), "3".into());
-    ctx(alice(), 0, T0 + 28 * 24 * HOUR + 2 * HOUR);
+    // the market's stake (2.48 NEAR) is over a tenth of the 20 NEAR pool: its window is a day (O9)
+    assert!(panics(&mut c, |c| { ctx(alice(), 0, T0 + 28 * 24 * HOUR + 2 * HOUR); c.finalize(U64(id)); }), "a big market waits a day");
+    ctx(alice(), 0, T0 + 29 * 24 * HOUR);
     c.finalize(U64(id));
     assert_eq!(c.position(U64(id), alice()).unwrap().claimable.0, a.shares[2].0 - half);
 }
@@ -556,7 +560,7 @@ fn a_flagged_proposal_waits_for_the_admin_and_a_right_flag_gets_its_bond_back() 
     assert!(c.get_market(U64(id)).unwrap().final_at.is_none());
     assert!(panics(&mut c, |c| { ctx(bob(), 0, T0 + 10 * HOUR); c.finalize(U64(id)); }), "flagged: no finalise");
     assert!(panics(&mut c, |c| { ctx(brain(), 0, T0 + 3 * HOUR); c.settle_flagged(U64(id), Some(0)); }), "admin only");
-    ctx(admin(), 0, T0 + 3 * HOUR);
+    ctx(admin(), 1, T0 + 3 * HOUR);
     c.settle_flagged(U64(id), Some(0)); // the flag was right: Yes
     let m = c.get_market(U64(id)).unwrap();
     assert_eq!((m.status, m.winner), (Status::Resolved, Some(0)));
@@ -569,7 +573,7 @@ fn a_wrong_flag_loses_its_bond_and_a_flag_nobody_settles_lets_the_proposal_stand
     let id = proposed_riddle(&mut c);
     ctx(bob(), NEAR / 10, T0 + 2 * HOUR);
     c.flag(U64(id), "no".into());
-    ctx(admin(), 0, T0 + 3 * HOUR);
+    ctx(admin(), 1, T0 + 3 * HOUR);
     c.settle_flagged(U64(id), Some(1)); // the proposal stands: the bond goes to the treasury
     let kept = c.book().treasury.0;
     // the same market where the flag was right: the bond goes back, so the treasury has exactly it less
@@ -577,7 +581,7 @@ fn a_wrong_flag_loses_its_bond_and_a_flag_nobody_settles_lets_the_proposal_stand
     let id = proposed_riddle(&mut r);
     ctx(bob(), NEAR / 10, T0 + 2 * HOUR);
     r.flag(U64(id), "yes".into());
-    ctx(admin(), 0, T0 + 3 * HOUR);
+    ctx(admin(), 1, T0 + 3 * HOUR);
     r.settle_flagged(U64(id), Some(0));
     assert_eq!(kept, r.book().treasury.0 + NEAR / 10);
     // a second market: flagged, never settled. A flag only holds the payout up: after three days the
@@ -790,7 +794,8 @@ fn a_full_season_round_trip_pays_the_winner_and_balances_the_books() {
     ctx(brain(), 0, T0 + 28 * 24 * HOUR);
     c.resolve_tournament(U64(id), "3".into());
     assert!(panics(&mut c, |c| { ctx(alice(), 0, T0 + 28 * 24 * HOUR + 10); c.claim(U64(id)); }), "nothing to claim during the flag window");
-    ctx(bob(), 0, T0 + 28 * 24 * HOUR + 2 * HOUR);
+    // a day's window: the market's stake is over a tenth of the pool (O9)
+    ctx(bob(), 0, T0 + 29 * 24 * HOUR);
     c.finalize(U64(id));
     // the winner is owed one NEAR a share; the loser and the trader who sold out are owed nothing
     let owed = c.position(U64(id), alice()).unwrap().claimable.0;
@@ -898,7 +903,7 @@ fn a_verdict_from_another_key_prompt_or_market_is_refused() {
     register(&mut c, &yes().signing_address, &"0".repeat(64));
     assert!(panics(&mut c, |c| { ctx(brain(), 0, T0 + 2 * HOUR); settle_signed(c, id, &yes(), true); }), "another referee prompt");
     assert!(panics(&mut c, |c| { ctx(alice(), 0, T0); c.set_referee_key(yes().signing_address, MODEL.into(), prompt_sha()); }), "admin only");
-    assert!(panics(&mut c, |c| { ctx(admin(), 0, T0); c.set_referee_key("0x12".into(), MODEL.into(), prompt_sha()); }), "a real address");
+    assert!(panics(&mut c, |c| { ctx(admin(), 1, T0); c.set_referee_key("0x12".into(), MODEL.into(), prompt_sha()); }), "a real address");
     register(&mut c, &yes().signing_address, &prompt_sha());
     // a second market committed to the same riddle can't reuse market 1's verdict
     ctx(brain(), 0, T0 + 2 * HOUR);
@@ -999,22 +1004,29 @@ fn backers_put_in_at_least_one_near_and_take_out_what_they_put_in() {
     let mut c = setup();
     assert_eq!(c.pool_info().total_shares.0, 20 * NEAR, "the admin's funding is the admin's shares");
     assert!(panics(&mut c, |c| { deposit(c, alice(), NEAR / 2, T0); }), "1 NEAR minimum");
+    // a first deposit keeps 0.003 NEAR behind the storage it takes (O14): 4.997 NEAR goes in
     let a = deposit(&mut c, alice(), 5 * NEAR, T0);
-    assert_eq!(a.shares.0, 5 * NEAR, "no market open: one share per yocto, as for the admin");
-    assert_eq!(a.share_ppm, 200_000);
-    assert_eq!(c.pool_info().value.0, 25 * NEAR);
-    assert_eq!(c.quote_withdraw(U128(a.shares.0)).0, 5 * NEAR);
+    assert_eq!(a.shares.0, 5 * NEAR - LPS, "no market open: one share per yocto, as for the admin");
+    assert_eq!((a.deposited.0, a.pnl.0), (5 * NEAR, -(LPS as i128)), "the storage shows as the cost it is");
+    assert_eq!(a.share_ppm, 199_903);
+    assert_eq!(c.pool_info().value.0, 25 * NEAR - LPS);
+    assert_eq!(c.quote_withdraw(U128(a.shares.0)).0, 5 * NEAR - LPS);
     assert!(panics(&mut c, |c| { ctx(alice(), 0, T0 + 1); let _ = c.withdraw(U128(2 * NEAR), None); }), "not within an hour of depositing");
     ctx(alice(), 0, T0 + HOUR + 1);
     let _ = c.withdraw(U128(2 * NEAR), None);
-    assert!(panics(&mut c, |c| { ctx(alice(), 0, T0 + HOUR + 2); let _ = c.withdraw(U128(4 * NEAR), None); }), "only the shares you hold");
-    ctx(alice(), 0, T0 + HOUR + 2);
-    let _ = c.withdraw(U128(3 * NEAR), None);
-    let a = c.backer(alice()).unwrap();
-    assert_eq!((a.shares.0, a.withdrawn.0, a.pnl.0), (0, 5 * NEAR, 0));
+    // a second deposit pays no storage again
+    let before = shares_of(&c, alice());
+    deposit(&mut c, alice(), NEAR, T0 + HOUR + 2);
+    assert_eq!(shares_of(&c, alice()), before + NEAR);
+    assert!(panics(&mut c, |c| { ctx(alice(), 0, T0 + 3 * HOUR); let _ = c.withdraw(U128(4 * NEAR), None); }), "only the shares you hold");
+    ctx(alice(), 0, T0 + 3 * HOUR);
+    let _ = c.withdraw(U128(before + NEAR), None);
+    // every share gone: the backer's records go too, so they hold no storage
+    assert!(c.backer(alice()).is_none());
+    assert!(!LookupMap::<AccountId, u64>::new(Key::LpTimes).contains_key(&alice()));
     assert_eq!(c.book().pool.0, 20 * NEAR);
     // the admin's old calls go through the same shares
-    ctx(admin(), 0, T0 + HOUR + 3);
+    ctx(admin(), 1, T0 + HOUR + 3);
     let _ = c.withdraw_pool(U128(5 * NEAR));
     assert!(shares_of(&c, admin()) < 15 * NEAR + 2 && c.book().pool.0 >= 15 * NEAR - 1);
 }
@@ -1030,15 +1042,17 @@ fn backers_get_the_house_half_of_fees_and_share_the_house_profit() {
     sealed(&mut c, id);
     ctx(admin(), 0, T0 + 3 * HOUR);
     c.settle_from_duel(U64(id), Some(Some(settled("B", &H[..64])))); // the pet nobody backed wins
-    let gain = c.book().pool.0 - 40 * NEAR;
+    // alice put 20 NEAR in, 0.003 of it kept for storage
+    let gain = c.book().pool.0 - (40 * NEAR - LPS);
     assert!(gain > fees && fees > 0, "the house won and kept its half of the fees: {} {}", gain, fees);
     let a = c.backer(alice()).unwrap();
     assert!(a.pnl.0 > 0);
-    assert!((a.pnl.0 - (gain / 2) as i128).abs() <= 2, "half the pool, half the profit: {} vs {}", a.pnl.0, gain / 2);
+    let half = mul_div_ref(gain, a.shares.0, c.pool_info().total_shares.0) as i128;
+    assert!((a.pnl.0 + LPS as i128 - half).abs() <= 2, "half the pool, half the profit: {} vs {}", a.pnl.0, half);
     assert_eq!(a.value_now.0, a.value.0, "no market open: one price");
     ctx(alice(), 0, T0 + 4 * HOUR);
+    assert!(c.quote_withdraw(U128(a.shares.0)).0 > 20 * NEAR);
     let _ = c.withdraw(U128(a.shares.0), None);
-    assert!(c.backer(alice()).unwrap().withdrawn.0 > 20 * NEAR);
 }
 
 #[test]
@@ -1051,10 +1065,11 @@ fn backers_share_the_house_loss_and_never_more_than_the_market_reserved() {
     sealed(&mut c, id);
     ctx(admin(), 0, T0 + 3 * HOUR);
     c.settle_from_duel(U64(id), Some(Some(settled("A", &H[..64])))); // bob's favourite wins
-    let loss = 40 * NEAR - c.book().pool.0;
+    let loss = (40 * NEAR - LPS) - c.book().pool.0;
     assert!(loss > 0 && loss <= reserve, "the house lost {} of at most {}", loss, reserve);
     let a = c.backer(alice()).unwrap();
-    assert!(a.pnl.0 < 0 && (a.pnl.0 + (loss / 2) as i128).abs() <= 2, "half the loss: {}", a.pnl.0);
+    let half = mul_div_ref(loss, a.shares.0, c.pool_info().total_shares.0) as i128;
+    assert!(a.pnl.0 < 0 && (a.pnl.0 + LPS as i128 + half).abs() <= 2, "half the loss: {}", a.pnl.0);
 }
 
 #[test]
@@ -1076,10 +1091,10 @@ fn money_reserved_for_open_markets_stays_until_they_end() {
     ctx(admin(), 0, T0 + 3 * HOUR);
     c.settle_from_duel(U64(id), Some(None));
     let rest = shares_of(&c, admin());
-    let before = c.backer(admin()).unwrap().withdrawn.0;
     ctx(admin(), 0, T0 + 4 * HOUR);
+    let back = c.quote_withdraw(U128(rest)).0;
     let _ = c.withdraw(U128(rest), None);
-    let back = c.backer(admin()).unwrap().withdrawn.0 - before;
+    assert!(c.backer(admin()).is_none(), "an emptied backer's record goes");
     assert!(back + 5 * NEAR >= 20 * NEAR - 10 * MICRO - 2 * NEAR / 1000, "everything back but dust: {}", back);
     assert!(c.open_market_ids().is_empty());
 }
@@ -1092,7 +1107,7 @@ fn while_markets_are_open_deposits_pay_the_best_case_and_withdrawals_get_the_wor
     let info = c.pool_info();
     assert!(info.value_low.0 < info.value.0 && info.value.0 < info.value_high.0, "{:?}", info);
     // a deposit now is priced as if the house wins (No), so it can't buy into a gain cheaply
-    let q = c.quote_deposit(U128(10 * NEAR)).0;
+    let q = c.quote_deposit(U128(10 * NEAR), Some(carol())).0;
     assert!(q < 10 * NEAR * 20 / 21, "fewer shares than at the middle price");
     deposit(&mut c, carol(), 10 * NEAR, T0 + 3);
     assert_eq!(shares_of(&c, carol()), q);
@@ -1246,12 +1261,17 @@ fn the_pool_waits_ten_minutes_after_your_own_trade() {
 #[test]
 fn deposits_and_withdrawals_carry_slippage_limits() {
     let mut c = setup();
-    assert!(panics(&mut c, |c| { ctx(alice(), 2 * NEAR, T0); c.deposit(Some(U128(3 * NEAR))); }), "fewer shares than asked");
+    // the quote for a first deposit, given the account, counts the storage kept from it
+    assert_eq!(c.quote_deposit(U128(2 * NEAR), Some(alice())).0, 2 * NEAR - LPS);
+    assert!(panics(&mut c, |c| { ctx(bob(), 2 * NEAR, T0); c.deposit(Some(U128(2 * NEAR))); }), "storage comes off a first deposit");
     ctx(alice(), 2 * NEAR, T0);
-    c.deposit(Some(U128(2 * NEAR)));
-    assert!(panics(&mut c, |c| { ctx(alice(), 0, T0 + 2 * HOUR); let _ = c.withdraw(U128(2 * NEAR), Some(U128(3 * NEAR))); }), "pays less than asked");
+    c.deposit(Some(U128(2 * NEAR - LPS)));
+    let s = NEAR;
     ctx(alice(), 0, T0 + 2 * HOUR);
-    let _ = c.withdraw(U128(2 * NEAR), Some(U128(2 * NEAR)));
+    let _ = c.withdraw(U128(s), Some(U128(s)));
+    // (refusals last: a refused call's writes are not rolled back in unit tests)
+    assert!(panics(&mut c, |c| { ctx(alice(), 0, T0 + 2 * HOUR); let _ = c.withdraw(U128(NEAR - LPS), Some(U128(NEAR))); }), "pays less than asked");
+    assert!(panics(&mut c, |c| { ctx(alice(), 2 * NEAR, T0 + 3 * HOUR); c.deposit(Some(U128(3 * NEAR))); }), "fewer shares than asked");
 }
 
 #[test]
@@ -1264,10 +1284,10 @@ fn one_market_may_reserve_at_most_40_percent_of_the_pool() {
 #[test]
 fn a_new_referee_key_waits_a_day() {
     let mut c = setup();
-    ctx(admin(), 0, T0);
+    ctx(admin(), 1, T0);
     c.set_referee_key(yes().signing_address, MODEL.into(), prompt_sha());
     assert_eq!(c.referee().unwrap().address, yes().signing_address.to_ascii_lowercase(), "the first key counts at once");
-    ctx(admin(), 0, T0 + 1);
+    ctx(admin(), 1, T0 + 1);
     c.set_referee_key("0x1111111111111111111111111111111111111111".into(), MODEL.into(), prompt_sha());
     ctx(admin(), 0, T0 + 2);
     assert_eq!(c.referee().unwrap().address, yes().signing_address.to_ascii_lowercase(), "a change waits");
@@ -1331,3 +1351,364 @@ fn the_v3_commitment_matches_the_app() {
     assert_eq!(referee::hex(&env::sha256_array(referee::preimage_v3(&r).as_bytes())), V3_VECTOR);
 }
 const V3_VECTOR: &str = "617e3e0b1220560a9e5af22cfd724bec8e29ef9c719322cb10304d99959b8607";
+
+// ============================================================ the 26 Oct audit (O9–O17), each fix proved
+
+fn lp() -> AccountId { "lp-whale.near".parse().unwrap() }
+fn victim() -> AccountId { "victim.near".parse().unwrap() }
+
+/// O9: the brain key alone (plus any second account) used to open a market closing two seconds later,
+/// buy the long shot from the other account and propose it: 300 NEAR became 669. Now the market must
+/// trade for an hour, a big market's proposal waits a day, the bond is at most 1 NEAR, and the
+/// guardian can hold it without one.
+#[test]
+fn audit_brain_key_alone_can_no_longer_drain_a_market_reserve() {
+    let mut c = setup();
+    ctx(admin(), 980 * NEAR, T0);
+    c.fund();
+    let before = c.pool_info().value.0;
+    ctx(brain(), 0, T0);
+    let pets: Vec<String> = (1..=16).map(|i| i.to_string()).collect();
+    let p2 = pets.clone();
+    assert!(panics(&mut c, |c| { ctx(brain(), 0, T0); c.create_tournament_market("X".into(), p2, U64(T0 + 2_000_000_000), U128(144 * NEAR), None); }), "a market trades for an hour at least");
+    let p3 = pets.clone();
+    assert!(panics(&mut c, |c| { ctx(brain(), 0, T0); c.create_tournament_market("X".into(), p3, U64(T0 + HOUR - 1), U128(144 * NEAR), None); }), "not a nanosecond less");
+    ctx(brain(), 0, T0);
+    let id = c.create_tournament_market("X".into(), pets, U64(T0 + HOUR), U128(144 * NEAR), None).0;
+    let pv = buy(&mut c, bob(), id, 15, 300 * NEAR, T0 + 1_000_000_000);
+    ctx(brain(), 0, T0 + HOUR);
+    c.resolve_tournament(U64(id), "16".into());
+    // the market holds ~40% of the pool: its window is a day, not two hours
+    let m = c.get_market(U64(id)).unwrap();
+    assert_eq!(m.final_at.unwrap().0, T0 + HOUR + 24 * HOUR);
+    assert!(panics(&mut c, |c| { ctx(bob(), 0, T0 + 3 * HOUR); c.finalize(U64(id)); }), "two hours are not enough on a big market");
+    // anyone can dispute it for 1 NEAR (a tenth of the stake would be 39.9)
+    assert_eq!(c.dispute_bond(U64(id)).0, NEAR);
+    // the guardian holds it without a bond, with 1 yoctoNEAR (a wallet confirmation)
+    assert!(panics(&mut c, |c| { ctx(admin(), 0, T0 + 2 * HOUR); c.guardian_flag(U64(id), "brain key alert".into()); }), "1 yoctoNEAR attached");
+    assert!(panics(&mut c, |c| { ctx(alice(), 1, T0 + 2 * HOUR); c.guardian_flag(U64(id), "x".into()); }), "the admin only");
+    ctx(admin(), 1, T0 + 2 * HOUR);
+    c.guardian_flag(U64(id), "brain key alert".into());
+    let p = c.proposal(U64(id)).unwrap();
+    assert_eq!((p.flagged_by, p.bond.0), (Some(admin()), 0));
+    assert!(panics(&mut c, |c| { ctx(bob(), 0, T0 + 30 * HOUR); c.finalize(U64(id)); }), "a held result is not finalised");
+    // the admin voids it: bob gets his money back at most, and the pool loses nothing
+    ctx(admin(), 1, T0 + 3 * HOUR);
+    c.settle_flagged(U64(id), None);
+    let claim = c.position(U64(id), bob()).unwrap().claimable.0;
+    assert!(claim <= pv.paid_in.0, "bob gets back no more than he put in: {}", claim);
+    assert!(c.pool_info().value.0 + 10 * MICRO >= before, "the pool lost nothing but the void's rounding allowance");
+}
+
+/// O9: the guardian flag needs a proposal, and works only inside its window; bonded disputes stay
+/// for everyone but the brain and admin, and the bond is capped at 1 NEAR.
+#[test]
+fn the_guardian_flags_only_a_live_proposal_and_the_bond_is_capped() {
+    let mut c = setup();
+    let id = committed_riddle(&mut c);
+    assert!(panics(&mut c, |c| { ctx(admin(), 1, T0 + 2 * HOUR); c.guardian_flag(U64(id), "x".into()); }), "nothing proposed yet");
+    ctx(brain(), 0, T0 + 2 * HOUR);
+    settle_signed(&mut c, id, &yes(), true);
+    // a 0.69 NEAR stake is over a tenth of the 20 NEAR pool: a day's window
+    assert!(panics(&mut c, |c| { ctx(admin(), 1, T0 + 26 * HOUR + 1); c.guardian_flag(U64(id), "late".into()); }), "the window has closed");
+    assert!(panics(&mut c, |c| { ctx(admin(), NEAR, T0 + 2 * HOUR + 1); c.flag(U64(id), "no".into()); }), "the admin's way is the guardian flag, not a bond");
+    assert_eq!(c.dispute_bond(U64(id)).0, NEAR / 10, "never under 0.1 NEAR");
+    ctx(admin(), 1, T0 + 3 * HOUR);
+    c.guardian_flag(U64(id), "check the reply".into());
+    assert!(panics(&mut c, |c| { ctx(bob(), NEAR / 10, T0 + 3 * HOUR); c.flag(U64(id), "no".into()); }), "already held");
+    // settled differently: a guardian flag has no bond to return, and nothing is sent
+    let t = c.book().treasury.0;
+    ctx(admin(), 1, T0 + 4 * HOUR);
+    c.settle_flagged(U64(id), Some(1));
+    assert_eq!(c.book().treasury.0, t);
+    assert!(LookupMap::<u64, u64>::new(Key::ProposalEnds).get(&id).is_none(), "the window entry goes with the proposal");
+}
+
+/// O9: a small market (under a tenth of the pool) keeps the two-hour window.
+#[test]
+fn a_small_market_keeps_the_two_hour_window() {
+    let mut c = setup();
+    ctx(admin(), 80 * NEAR, T0);
+    c.fund(); // 100 NEAR: a 0.69 NEAR stake is under a tenth
+    let id = committed_riddle(&mut c);
+    settle_signed(&mut c, id, &yes(), true);
+    assert_eq!(c.get_market(U64(id)).unwrap().final_at.unwrap().0, T0 + 4 * HOUR);
+    ctx(bob(), 0, T0 + 4 * HOUR);
+    c.finalize(U64(id));
+}
+
+/// O11, withdrawal side: a second account buys the long shot so the worst case rises, the backer
+/// withdraws, the trade is undone. The withdrawal is now priced at the worst seen over the last hour,
+/// so it pays no more than with no trade at all, and the pair loses the round trip's fees.
+#[test]
+fn audit_lp_withdraw_is_no_longer_priced_off_a_moment_another_account_made() {
+    let mut outs = vec![];
+    let mut nets = vec![];
+    for manipulate in [false, true] {
+        let mut c = setup();
+        ctx(admin(), 980 * NEAR, T0);
+        c.fund();
+        deposit(&mut c, lp(), 1000 * NEAR, T0);
+        ctx(brain(), 0, T0);
+        let id = c.create_duel_market(U64(77), "3".into(), "1".into(), U64(T0 + 10 * HOUR), U128(100 * NEAR), vec![]).0;
+        buy(&mut c, alice(), id, 0, 150 * NEAR, T0 + 1);
+        let t = T0 + 2 * HOUR;
+        let lp_shares = shares_of(&c, lp());
+        let mut net: i128 = 0;
+        if manipulate {
+            let pv = buy(&mut c, bob(), id, 1, 60 * NEAR, t);
+            net -= 60 * NEAR as i128;
+            ctx(lp(), 0, t + 1);
+            let out = c.quote_withdraw(U128(lp_shares)).0;
+            let _ = c.withdraw(U128(lp_shares), None);
+            outs.push(out);
+            net += out as i128;
+            ctx(bob(), 0, t + 2);
+            let q = c.quote_sell(U64(id), 1, pv.shares[1]);
+            let _ = c.sell(U64(id), 1, pv.shares[1], U128(0));
+            net += q.near.0 as i128;
+        } else {
+            ctx(lp(), 0, t + 1);
+            let out = c.quote_withdraw(U128(lp_shares)).0;
+            let _ = c.withdraw(U128(lp_shares), None);
+            outs.push(out);
+            net += out as i128;
+        }
+        nets.push(net);
+    }
+    assert!(outs[1] <= outs[0], "the manipulated withdrawal pays no more: {} vs {}", outs[1], outs[0]);
+    assert!(nets[1] < nets[0], "the pair ends poorer than the plain withdrawal: {} vs {}", nets[1], nets[0]);
+}
+
+/// O11, deposit side: a second account sells the favourite so the best case drops, the backer
+/// deposits, the favourite is bought back. Deposits are now priced at the best seen over the last
+/// hour, so the deposit gets no more shares than with no trade at all.
+#[test]
+fn audit_lp_deposit_is_no_longer_priced_off_a_moment_another_account_made() {
+    let mut got = vec![];
+    for manipulate in [false, true] {
+        let mut c = setup();
+        ctx(admin(), 980 * NEAR, T0);
+        c.fund();
+        ctx(brain(), 0, T0);
+        let id = c.create_duel_market(U64(77), "3".into(), "1".into(), U64(T0 + 10 * HOUR), U128(100 * NEAR), vec![]).0;
+        let pv = buy(&mut c, bob(), id, 0, 150 * NEAR, T0 + 1);
+        let t = T0 + 2 * HOUR;
+        if manipulate {
+            ctx(bob(), 0, t);
+            let _ = c.sell(U64(id), 0, pv.shares[0], U128(0));
+        }
+        deposit(&mut c, lp(), 1000 * NEAR, t + 1);
+        got.push(shares_of(&c, lp()));
+        if manipulate {
+            ctx(bob(), 150 * NEAR, t + 2);
+            let _ = c.buy(U64(id), 0, U128(0));
+        }
+    }
+    assert!(got[1] <= got[0], "the manipulated deposit gets no more shares: {} vs {}", got[1], got[0]);
+}
+
+/// O11, the full cycle with the market left as found: deposit at a lowered best case, withdraw two
+/// hours later at a raised worst case, a second account moving the market each time and putting it
+/// back. The whale now leaves with no more than it would have with nobody moving anything.
+#[test]
+fn audit_lp_round_trip_no_longer_extracts_from_other_backers() {
+    let mut outs = vec![];
+    for manipulate in [false, true] {
+        let mut c = setup();
+        ctx(admin(), 980 * NEAR, T0);
+        c.fund();
+        ctx(brain(), 0, T0);
+        let id = c.create_duel_market(U64(77), "3".into(), "1".into(), U64(T0 + 10 * HOUR), U128(100 * NEAR), vec![]).0;
+        let pv = buy(&mut c, bob(), id, 0, 150 * NEAR, T0 + 1);
+        let t = T0 + 2 * HOUR;
+        if manipulate {
+            ctx(bob(), 0, t);
+            let _ = c.sell(U64(id), 0, pv.shares[0], U128(0));
+        }
+        deposit(&mut c, lp(), 1000 * NEAR, t + 1);
+        if manipulate {
+            ctx(bob(), 150 * NEAR, t + 2);
+            let _ = c.buy(U64(id), 0, U128(0));
+        }
+        let t2 = t + 2 * HOUR;
+        let pv1 = if manipulate { Some(buy(&mut c, bob(), id, 1, 60 * NEAR, t2)) } else { None };
+        let sh = shares_of(&c, lp());
+        ctx(lp(), 0, t2 + 1);
+        outs.push(c.quote_withdraw(U128(sh)).0);
+        let _ = c.withdraw(U128(sh), None);
+        if let Some(pv1) = pv1 {
+            ctx(bob(), 0, t2 + 2);
+            let _ = c.sell(U64(id), 1, pv1.shares[1], U128(0));
+        }
+    }
+    // (before the fix: 998.9 NEAR out with the moves, against 905 without)
+    assert!(outs[1] <= outs[0], "the moves gain the whale nothing: {} vs {}", outs[1], outs[0]);
+}
+
+/// O11: the recent range covers the last hour and no more; an ended market's range goes.
+#[test]
+fn the_pool_prices_off_the_last_hour_and_forgets_older_moves() {
+    let mut c = setup();
+    let id = duel_market(&mut c, NEAR);
+    let before = c.pool_info();
+    // a buy moves the best and worst case; for the next hour both old and new count
+    buy(&mut c, bob(), id, 0, 3 * NEAR, T0 + 1);
+    let (lo_now, hi_now) = pool::bounds(id, c.markets.get(&id).unwrap());
+    let during = c.pool_info();
+    assert!(during.value_high.0 >= before.value_high.0.max(c.pool + hi_now) && during.value_low.0 <= before.value_low.0.min(c.pool + lo_now));
+    // an hour after the last trade, only the market as it stands
+    ctx(bob(), 0, T0 + HOUR + 2);
+    let after = c.pool_info();
+    assert_eq!((after.value_low.0, after.value_high.0), (c.pool + lo_now, c.pool + hi_now));
+    sealed(&mut c, id);
+    c.settle_from_duel(U64(id), Some(Some(settled("A", &H[..64]))));
+    assert!(LookupMap::<u64, (u64, u64, u128, u128, u128, u128)>::new(Key::Ranges).get(&id).is_none());
+}
+
+/// O12: a duel is sealed within two hours of its bell, never later.
+#[test]
+fn a_duel_is_sealed_within_two_hours_of_the_bell() {
+    let mut c = setup();
+    let id = duel_market(&mut c, NEAR); // bell at T0 + 2h
+    assert!(panics(&mut c, |c| { ctx(brain(), 0, T0 + 2 * HOUR + 2 * HOUR + 1); c.seal(U64(id), H[..64].to_string()); }), "too late");
+    ctx(brain(), 0, T0 + 2 * HOUR + 2 * HOUR);
+    c.seal(U64(id), H[..64].to_string());
+    // a duel never sealed in time follows the void path a day after the bell
+    let mut c = setup();
+    let id = duel_market(&mut c, NEAR);
+    ctx(arena(), 0, T0 + 2 * HOUR + NS_DAY + 1);
+    assert_eq!(c.settle_from_duel(U64(id), Some(Some(settled("A", &H[..64])))), "void: the riddle was not the one sealed at the bell");
+}
+
+/// O13: a wNEAR bet naming someone else as `beneficiary` no longer starts their pool cooldown.
+#[test]
+fn audit_nobody_can_reset_a_backers_cooldown_any_more() {
+    let mut c = setup();
+    deposit(&mut c, victim(), 5 * NEAR, T0);
+    let id = duel_market(&mut c, NEAR);
+    let t = T0 + 2 * HOUR - 10;
+    ctx(wrap(), 0, t);
+    let msg = format!("{{\"market_id\":\"{}\",\"outcome\":0,\"beneficiary\":\"victim.near\"}}", id);
+    let _ = c.ft_on_transfer(bob(), U128(NEAR / 100), msg);
+    assert!(c.position(U64(id), victim()).is_some(), "the shares are still the victim's");
+    // the sender waits, the victim doesn't
+    assert!(panics(&mut c, |c| { deposit(c, bob(), NEAR, t + 1); }), "the sender waits ten minutes");
+    let s = shares_of(&c, victim());
+    ctx(victim(), 0, t + 1);
+    let _ = c.withdraw(U128(s), None);
+}
+
+/// O14: a deposit and withdrawal with no market open used to leave two records nobody paid for.
+/// Now the first deposit keeps 0.003 NEAR for them, and both go when the shares reach zero.
+#[test]
+fn audit_pool_entries_are_paid_for_and_removed() {
+    let mut c = setup();
+    let who: AccountId = format!("{:064x}", 1).parse().unwrap();
+    deposit(&mut c, who.clone(), NEAR, T0);
+    let s = shares_of(&c, who.clone());
+    assert_eq!(s, NEAR - LPS);
+    ctx(who.clone(), 0, T0 + 2 * HOUR);
+    let out = c.quote_withdraw(U128(s)).0;
+    let _ = c.withdraw(U128(s), None);
+    assert_eq!(out, NEAR - LPS, "the deposit comes back, less the storage it used");
+    assert!(c.backer(who.clone()).is_none(), "no backer record left");
+    assert!(!LookupMap::<AccountId, u64>::new(Key::LpTimes).contains_key(&who), "no deposit time left");
+    // the 0.003 NEAR is neither pool nor owed: it is spare balance behind the storage
+    assert_eq!(c.book().pool.0, 20 * NEAR);
+}
+
+/// O14: an ended market's trade log can be pruned by anyone 30 days after its close, once it owes
+/// nothing; what claims and checks read stays.
+#[test]
+fn an_ended_market_that_owes_nothing_can_be_pruned_after_30_days() {
+    let mut c = setup();
+    let id = duel_market(&mut c, NEAR);
+    buy(&mut c, alice(), id, 0, NEAR, T0 + 1);
+    buy(&mut c, bob(), id, 1, NEAR, T0 + 2);
+    sealed(&mut c, id);
+    c.settle_from_duel(U64(id), Some(Some(settled("A", &H[..64]))));
+    assert!(!c.trades(U64(id)).is_empty());
+    let late = T0 + 2 * HOUR + 30 * NS_DAY + 1;
+    assert!(panics(&mut c, |c| { ctx(carol(), 0, T0 + 3 * HOUR + 29 * NS_DAY); c.prune_market(U64(id)); }), "kept for 30 days");
+    assert!(panics(&mut c, |c| { ctx(carol(), 0, late); c.prune_market(U64(id)); }), "alice hasn't claimed yet");
+    ctx(alice(), 0, late);
+    let _ = c.claim(U64(id));
+    assert_eq!(c.markets.get(&id).unwrap().owed, 0);
+    ctx(carol(), 0, late);
+    assert!(c.prune_market(U64(id)));
+    assert!(c.trades(U64(id)).is_empty());
+    // the market and the claimed position stay: no second claim, the views still answer
+    assert!(c.get_market(U64(id)).is_some());
+    assert!(c.position(U64(id), alice()).unwrap().claimed);
+    assert!(panics(&mut c, |c| { ctx(alice(), 0, late + 1); c.claim(U64(id)); }), "still claimed once");
+    ctx(carol(), 0, late + 2);
+    assert!(!c.prune_market(U64(id)), "nothing left to prune");
+    // an open market is never pruned
+    let mut c = setup();
+    let id = duel_market(&mut c, NEAR);
+    assert!(panics(&mut c, |c| { ctx(carol(), 0, T0 + 40 * NS_DAY); c.prune_market(U64(id)); }), "still open");
+}
+
+/// O15: every admin call that moves money or changes settlement or keys takes exactly 1 yoctoNEAR.
+#[test]
+fn admin_money_and_settlement_calls_take_one_yocto() {
+    let mut c = setup();
+    let id = proposed_riddle(&mut c);
+    let t = T0 + 2 * HOUR;
+    assert!(panics(&mut c, |c| { ctx(admin(), 0, t); let _ = c.withdraw_pool(U128(NEAR)); }), "withdraw_pool");
+    assert!(panics(&mut c, |c| { ctx(admin(), 0, t); let _ = c.withdraw_treasury(U128(0)); }), "withdraw_treasury");
+    assert!(panics(&mut c, |c| { ctx(admin(), 0, t); let _ = c.unwrap_wnear(U128(NEAR)); }), "unwrap_wnear");
+    assert!(panics(&mut c, |c| { ctx(admin(), 0, t); c.reset_resolving(U64(id)); }), "reset_resolving");
+    assert!(panics(&mut c, |c| { ctx(admin(), 0, t); c.set_referee_key(yes().signing_address, MODEL.into(), prompt_sha()); }), "set_referee_key");
+    assert!(panics(&mut c, |c| { ctx(admin(), 0, t); c.guardian_flag(U64(id), "x".into()); }), "guardian_flag");
+    assert!(panics(&mut c, |c| { ctx(admin(), 2, t); c.guardian_flag(U64(id), "x".into()); }), "exactly one");
+    ctx(admin(), 1, t);
+    c.guardian_flag(U64(id), "x".into());
+    assert!(panics(&mut c, |c| { ctx(admin(), 0, t + 1); c.settle_flagged(U64(id), Some(1)); }), "settle_flagged");
+    ctx(admin(), 1, t + 1);
+    let _ = c.withdraw_treasury(U128(0));
+    ctx(admin(), 1, t + 1);
+    c.reset_resolving(U64(id));
+    ctx(admin(), 1, t + 1);
+    c.settle_flagged(U64(id), Some(1));
+}
+
+/// O16: a riddle market's verdict must come from the referee in force when it opened. A key changed
+/// afterwards neither settles it nor blocks it.
+#[test]
+fn a_riddle_market_keeps_the_referee_it_opened_with() {
+    let other = "0x1111111111111111111111111111111111111111";
+    // opened under the fixture's key, which is then swapped out: the verdict from it still settles
+    let mut c = setup();
+    register(&mut c, &yes().signing_address, &prompt_sha());
+    ctx(brain(), 0, T0);
+    let id = c.create_riddle_market("2026-11-01".into(), "3".into(), U64(T0 + HOUR), U128(NEAR), vec![], None).0;
+    ctx(brain(), 0, T0);
+    c.commit_riddle(U64(id), seal_of(&candle()));
+    register(&mut c, other, &prompt_sha());
+    assert_eq!(c.referee().unwrap().address, other);
+    assert_eq!(c.referee_of(U64(id)).unwrap().address, yes().signing_address.to_ascii_lowercase());
+    ctx(brain(), 0, T0 + 2 * HOUR);
+    settle_signed(&mut c, id, &yes(), true);
+    // opened under another key: a verdict from a key registered later is refused
+    let mut c = setup();
+    register(&mut c, other, &prompt_sha());
+    ctx(brain(), 0, T0);
+    let id = c.create_riddle_market("2026-11-01".into(), "3".into(), U64(T0 + HOUR), U128(NEAR), vec![], None).0;
+    commit(&mut c, id, &candle()); // registers the fixture's key, in force at once
+    assert!(panics(&mut c, |c| { ctx(brain(), 0, T0 + 2 * HOUR); settle_signed(c, id, &yes(), true); }), "not the referee the market opened with");
+}
+
+/// O17: the pool's shares are none or at least 0.001 NEAR worth: no withdrawal leaves dust.
+#[test]
+fn a_withdrawal_never_leaves_the_pool_a_dust_of_shares() {
+    let mut c = setup(); // the admin holds all 20 NEAR of shares
+    let dust = MICRO / 10;
+    assert!(panics(&mut c, |c| { ctx(admin(), 0, T0 + 1); let _ = c.withdraw(U128(20 * NEAR - dust), None); }), "would leave 1e17 shares");
+    ctx(admin(), 0, T0 + 1);
+    let _ = c.withdraw(U128(20 * NEAR - pool::MIN_LIVE_SHARES), None);
+    ctx(admin(), 0, T0 + 2);
+    let _ = c.withdraw(U128(pool::MIN_LIVE_SHARES), None);
+    assert_eq!(c.pool_info().total_shares.0, 0, "all of them is fine");
+}

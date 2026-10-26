@@ -80,13 +80,14 @@ export function EarnClient() {
       if (tab === "deposit") {
         if (!(amountNum >= MIN)) throw new Error("The minimum deposit is 1 NEAR");
         // 1% slippage limit: the pool's price can move between the quote and the transaction
-        const minShares = newShares > 0n ? ((newShares * 99n) / 100n).toString() : undefined;
-        await wallet.call(ODDS, "deposit", minShares ? { min_shares: minShares } : {}, amountYocto, "30000000000000");
+        // never sent without a quote: no quote, no slippage limit
+        if (!(newShares > 0n)) throw new Error("Waiting for the pool's price. Try again in a moment.");
+        await wallet.call(ODDS, "deposit", { min_shares: ((newShares * 99n) / 100n).toString() }, amountYocto, "30000000000000");
         setDone(`You added ${amountNum} NEAR of liquidity to KLP.`);
       } else {
         if (!sharesYocto) throw new Error("How many KLP shares?");
-        const minNear = payout > 0n ? ((payout * 99n) / 100n).toString() : undefined;
-        await wallet.call(ODDS, "withdraw", minNear ? { shares: sharesYocto, min_near: minNear } : { shares: sharesYocto }, "0", "50000000000000");
+        if (!(payout > 0n)) throw new Error("Waiting for the pool's price. Try again in a moment.");
+        await wallet.call(ODDS, "withdraw", { shares: sharesYocto, min_near: ((payout * 99n) / 100n).toString() }, "0", "50000000000000");
         setDone(`You withdrew ${fmt(payout, 4)} NEAR from KLP.`);
         setSharesIn("");
       }

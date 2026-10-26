@@ -220,9 +220,9 @@ export function AdminClient(p: Props) {
             parts={[["Storage", c("odds.kibble.near")?.storage, "store"], ["Reserved", book?.reserved, "owed"], ["Pool", book?.pool, "pool"], ["Headroom", oddsHead !== null && oddsHead > 0n ? oddsHead : 0n, "mine"]]}
             rows={[["House pool, free", fmt(book?.pool)], ["Treasury", fmt(book?.treasury, 4)], ["Headroom", oddsHead !== null ? fmt(oddsHead) : "?"], ["Code", short(c("odds.kibble.near")?.codeHash ?? "?")]]}>
             {act("fund", "Fund pool…", <Amount verb="Fund" busy={busy !== null} onGo={(a) => run("fund", () => wallet.call(ODDS, "fund", {}, nearToYocto(a)), `Added ${a} NEAR to the house pool.`)} note="fund() adds to the pool that backs new markets. For storage headroom, send a plain transfer instead." />, true)}
-            {act("wpool", "Withdraw pool…", <Amount verb="Withdraw" busy={busy !== null} onGo={(a) => run("wpool", () => wallet.call(ODDS, "withdraw_pool", { amount: nearToYocto(a) }), `Withdrew ${a} NEAR from the pool.`)} note="Only the free pool; the contract refuses anything that would dip into storage or what markets owe." />)}
-            {act("wodds", "Withdraw treasury…", <Amount verb="Withdraw" busy={busy !== null} onGo={(a) => run("wodds", () => wallet.call(ODDS, "withdraw_treasury", { amount: nearToYocto(a) }), `Withdrew ${a} NEAR of odds fees.`)} />)}
-            {act("unwrap", "Unwrap wNEAR…", <Amount verb="Unwrap" busy={busy !== null} onGo={(a) => run("unwrap", () => wallet.call(ODDS, "unwrap_wnear", { amount: nearToYocto(a) }, "0", "60000000000000"), `Unwrapped ${a} wNEAR.`)} note="Only for wNEAR left by a failed unwrap after an Intents bet." />)}
+            {act("wpool", "Withdraw pool…", <Amount verb="Withdraw" busy={busy !== null} onGo={(a) => run("wpool", () => wallet.call(ODDS, "withdraw_pool", { amount: nearToYocto(a) }, "1"), `Withdrew ${a} NEAR from the pool.`)} note="Only the free pool; the contract refuses anything that would dip into storage or what markets owe." />)}
+            {act("wodds", "Withdraw treasury…", <Amount verb="Withdraw" busy={busy !== null} onGo={(a) => run("wodds", () => wallet.call(ODDS, "withdraw_treasury", { amount: nearToYocto(a) }, "1"), `Withdrew ${a} NEAR of odds fees.`)} />)}
+            {act("unwrap", "Unwrap wNEAR…", <Amount verb="Unwrap" busy={busy !== null} onGo={(a) => run("unwrap", () => wallet.call(ODDS, "unwrap_wnear", { amount: nearToYocto(a) }, "1", "60000000000000"), `Unwrapped ${a} wNEAR.`)} note="Only for wNEAR left by a failed unwrap after an Intents bet." />)}
           </Card>
         </div>
 
@@ -383,13 +383,15 @@ function MarketRow({ m, busy, open, setOpen, run, wallet }: { m: Market; busy: b
       <td className="ac-mono ac-small">{when}</td>
       <td className="ac-right">
         <div className="ac-row ac-row--end">
+          {/* the guardian: hold a proposed result for your own settlement, no bond (a stolen brain key's wrong result stops here) */}
+          {p && !p.flagged_by && finalAt && Date.now() < finalAt && <button type="button" className="ac-btn ac-btn--danger" disabled={busy} title="Hold this proposed result for your own settlement, without a bond" onClick={() => run(k("g"), () => wallet.call(ODDS, "guardian_flag", { market_id: m.id, reason: "Held by the guardian for review" }, "1", "30000000000000"), `Market #${m.id} is held for your settlement.`)}>Hold for review</button>}
           {p && !p.flagged_by && finalAt && Date.now() >= finalAt && <button type="button" className="ac-btn ac-btn--pri" disabled={busy} onClick={() => run(k("fin"), () => wallet.call(ODDS, "finalize", { market_id: m.id }, "0", "100000000000000"), `Market #${m.id} is final.`)}>Finalize</button>}
           {p?.flagged_by && (
             <span className="ac-act">
               <button type="button" className="ac-btn ac-btn--danger" aria-expanded={open === k("settle")} onClick={() => setOpen(open === k("settle") ? null : k("settle"))} disabled={busy}>Settle…</button>
               {open === k("settle") && <div className="ac-act__body ac-act__body--right">
                 <span className="ac-small">Proposed: <b>{label(p.outcome)}</b>. The flagger&apos;s bond comes back if you settle differently.</span>
-                <div className="ac-row">{[...m.outcomes.map((_, i) => i), null].map((o) => <button key={String(o)} type="button" className="ac-btn" disabled={busy} onClick={() => run(k("s"), () => wallet.call(ODDS, "settle_flagged", { market_id: m.id, outcome: o }, "0", "100000000000000"), `Market #${m.id} settled: ${label(o)}.`)}>{label(o)}</button>)}</div>
+                <div className="ac-row">{[...m.outcomes.map((_, i) => i), null].map((o) => <button key={String(o)} type="button" className="ac-btn" disabled={busy} onClick={() => run(k("s"), () => wallet.call(ODDS, "settle_flagged", { market_id: m.id, outcome: o }, "1", "100000000000000"), `Market #${m.id} settled: ${label(o)}.`)}>{label(o)}</button>)}</div>
               </div>}
             </span>
           )}
@@ -397,7 +399,7 @@ function MarketRow({ m, busy, open, setOpen, run, wallet }: { m: Market; busy: b
             <button type="button" className="ac-btn" aria-expanded={open === k("note")} onClick={() => setOpen(open === k("note") ? null : k("note"))} disabled={busy}>Clarify…</button>
             {open === k("note") && <div className="ac-act__body ac-act__body--right"><TextAction label="Note (pauses trading 10 min)" placeholder="What the question means…" verb="Post note" busy={busy} onGo={(v) => run(k("c"), () => wallet.call(ODDS, "clarify", { market_id: m.id, text: v.slice(0, 280) }), `Note posted on #${m.id}.`)} /></div>}
           </span>
-          {!m.open && !p && <button type="button" className="ac-btn" disabled={busy} title="Only if a resolve call never came back" onClick={() => run(k("r"), () => wallet.call(ODDS, "reset_resolving", { market_id: m.id }), `Market #${m.id} can be resolved again.`)}>Reset resolve</button>}
+          {!m.open && !p && <button type="button" className="ac-btn" disabled={busy} title="Only if a resolve call never came back" onClick={() => run(k("r"), () => wallet.call(ODDS, "reset_resolving", { market_id: m.id }, "1"), `Market #${m.id} can be resolved again.`)}>Reset resolve</button>}
         </div>
       </td>
     </tr>
