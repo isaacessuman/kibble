@@ -43,13 +43,18 @@ export function readToken(token: string | undefined): Session | null {
   }
 }
 
-export const chatMessage = (petId: string) => `Talk to pet #${petId} on Kibble`;
+/** What an owner signs to sign in. It carries the time it was asked for, and a signature is only taken
+    within ten minutes of that, so a signature phished or found later opens nothing. */
+export const chatMessage = (petId: string, at: number) => `Talk to pet #${petId} on Kibble (sign-in ${at})`;
+const SIGN_IN_WINDOW_MS = 10 * 60 * 1000;
 
 /** An owner's signed NEP-413 message → a 24h session, if the signing account owns the pet. */
-export async function ownerSession(petId: string, signed: { accountId: string; publicKey: string; signature: string }, nonceB64: string): Promise<string> {
+export async function ownerSession(petId: string, signed: { accountId: string; publicKey: string; signature: string }, nonceB64: string, at: number): Promise<string> {
   const nonce = Buffer.from(nonceB64, "base64");
   if (nonce.length !== 32) throw new Error("Bad nonce");
-  const ok = await verifyNep413Signature(signed, { message: chatMessage(petId), recipient: CHAT_RECIPIENT, nonce }, { near: near() }).catch(() => false);
+  if (!Number.isFinite(at) || Math.abs(Date.now() - at) > SIGN_IN_WINDOW_MS) throw new Error("That sign-in has expired. Sign in again.");
+  const message = chatMessage(petId, at);
+  const ok = await verifyNep413Signature(signed, { message, recipient: CHAT_RECIPIENT, nonce }, { near: near() }).catch(() => false);
   if (!ok) {
     // near-kit's chain check may only accept full-access keys; a guest's restricted key is still proof of the account
     const key = await near().getAccessKey(signed.accountId, signed.publicKey).catch(() => null);
@@ -60,7 +65,7 @@ export async function ownerSession(petId: string, signed: { accountId: string; p
       | { FunctionCall?: { receiver_id?: string }; functionCall?: { receiverId?: string } }
       | undefined;
     const forPets = perm === "FullAccess" || (typeof perm === "object" && perm !== null && (perm.FunctionCall?.receiver_id === PETS || perm.functionCall?.receiverId === PETS));
-    const sigOk = key && forPets ? await verifyNep413Signature(signed, { message: chatMessage(petId), recipient: CHAT_RECIPIENT, nonce }).catch(() => false) : false;
+    const sigOk = key && forPets ? await verifyNep413Signature(signed, { message, recipient: CHAT_RECIPIENT, nonce }).catch(() => false) : false;
     if (!sigOk) throw new Error("That signature did not match the account that owns this pet. Try signing in again.");
   }
   const owns = (await near().view(PETS, "is_owner", { pet_id: petId, account_id: signed.accountId })) as boolean;

@@ -68,6 +68,9 @@ export async function duelRiddle(duelId: number, level: number): Promise<Riddle>
     bell may run, and whose riddle nobody may peek. */
 const HOUSE = new Set([process.env.PLAYERS_ACCOUNT ?? "players.kibble.near", process.env.FEATURED_OWNER ?? process.env.RELAYER_ACCOUNT ?? "relayer.kibble.near"]);
 export const isHouseDuel = (d: Pick<Duel, "owner_a" | "owner_b">) => HOUSE.has(d.owner_a) && d.owner_b !== null && HOUSE.has(d.owner_b);
+/** A duel with a house pet on either side: the house never plays along, so the other side doesn't either
+    (no early peek, no whispered answer). Otherwise a told answer beats the house pet nearly every time. */
+export const hasHousePet = (d: Pick<Duel, "owner_a" | "owner_b">) => HOUSE.has(d.owner_a) || (d.owner_b !== null && HOUSE.has(d.owner_b));
 
 export const readDuelTranscript = (id: number) => getDoc<DuelTranscript>(`duel-${id}`);
 /** The newest settled duels with transcripts, for the arena showcase. */
@@ -158,7 +161,7 @@ async function runDuelOnce(duelId: number, owner?: { pet: string; answer: string
   const level = Math.round((la + lb) / 2);
   if (oddsMarket && Date.now() < Number(BigInt(oddsMarket.close_at) / 1_000_000n)) throw new Error("This duel has an Odds market; it runs at the bell");
   if (!oddsMarket && isHouseDuel(duel)) throw new Error("This is a featured duel; it runs at its bell");
-  if (oddsMarket) owner = undefined;
+  if (oddsMarket || hasHousePet(duel)) owner = undefined;
   const riddle = await duelRiddle(duelId, level);
   if (oddsMarket && !oddsMarket.sealed) await sealRiddle(oddsMarket.id, riddleSeal(riddle));
 

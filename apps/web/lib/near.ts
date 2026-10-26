@@ -148,18 +148,29 @@ export const YOCTO = 1_000_000_000_000_000_000_000_000n;
    (wrap.near's USD price), cached for ten minutes, with a fallback so pages never break. */
 let nearUsd = Number(process.env.NEAR_USD ?? 5);
 let priceAt = 0;
+let triedAt = 0;
 export async function refreshNearPrice(): Promise<number> {
-  if (Date.now() - priceAt < 10 * 60 * 1000) return nearUsd;
+  if (Date.now() - Math.max(priceAt, triedAt) < 10 * 60 * 1000) return nearUsd;
+  triedAt = Date.now();
   try {
     const r = await fetch("https://1click.chaindefuser.com/v0/tokens", { next: { revalidate: 600 }, signal: AbortSignal.timeout(6_000) });
     const tokens = (await r.json()) as Array<{ assetId: string; price?: number }>;
     const w = tokens.find((t) => t.assetId === "nep141:wrap.near");
-    if (w?.price && w.price > 0) nearUsd = w.price;
-    priceAt = Date.now();
+    // a reading more than 3x away from the last good one is a feed glitch, not the market: keep the old one
+    if (w?.price && w.price > 0 && (priceAt === 0 || (w.price < nearUsd * 3 && w.price > nearUsd / 3))) {
+      nearUsd = w.price;
+      priceAt = Date.now();
+    }
   } catch {
     /* keep the last known rate */
   }
   return nearUsd;
 }
 export const NEAR_USD = () => nearUsd;
+/** The NEAR price only if it was read in the last 30 minutes from the price feed (not the fallback), for
+    anything that sells NEAR-backed goods: a stale or made-up price must never set what they cost. */
+export async function freshNearPrice(): Promise<number | null> {
+  const usd = await refreshNearPrice();
+  return priceAt > 0 && Date.now() - priceAt < 30 * 60 * 1000 && usd > 0 ? usd : null;
+}
 export const yoctoToUsd = (y: string) => (Number(BigInt(y) / 1_000_000_000_000_000_000n) / 1_000_000) * nearUsd;

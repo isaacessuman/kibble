@@ -7,11 +7,12 @@ export const runtime = "nodejs";
 /** GET ?pet=ID → what to sign. POST {petId, signed, nonce} or {petId, txHash} → a chat session token. */
 export async function GET(req: Request) {
   const petId = new URL(req.url).searchParams.get("pet") ?? "";
-  return NextResponse.json({ message: chatMessage(petId), recipient: CHAT_RECIPIENT });
+  const at = Date.now();
+  return NextResponse.json({ message: chatMessage(petId, at), recipient: CHAT_RECIPIENT, at }, { headers: { "Cache-Control": "no-store" } });
 }
 
 export async function POST(req: Request) {
-  const body = (await req.json().catch(() => ({}))) as { petId?: string; signed?: { accountId: string; publicKey: string; signature: string }; nonce?: string; txHash?: string; claimSecret?: string };
+  const body = (await req.json().catch(() => ({}))) as { petId?: string; signed?: { accountId: string; publicKey: string; signature: string }; nonce?: string; at?: number; txHash?: string; claimSecret?: string };
   const petId = String(body.petId ?? "");
   if (!validPetId(petId)) return NextResponse.json({ error: "petId is required" }, { status: 400 });
   try {
@@ -25,7 +26,7 @@ export async function POST(req: Request) {
       return NextResponse.json({ token, kind: "paid", messages });
     }
     if (body.signed && body.nonce) {
-      const token = await ownerSession(petId, body.signed, String(body.nonce));
+      const token = await ownerSession(petId, body.signed, String(body.nonce), Number(body.at));
       return NextResponse.json({ token, kind: "owner" });
     }
     return NextResponse.json({ error: "Send a signed message or a payment transaction" }, { status: 400 });

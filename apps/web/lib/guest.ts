@@ -37,9 +37,10 @@ export function validNick(nick: string) {
 export type GuestResult = { accountId: string; pet: PetView; createTx: string; mintTx: string };
 
 /** The shelter's one refill: 0.1 NEAR into a guest pet's bowl from the sponsor, once per pet. The route checks
-    ownership, the guest suffix and the counts; this only pays. */
+    ownership, the guest suffix and the counts; this only pays. Given as locked food (gift_food), so it
+    is eaten, never cashed out. */
 export async function sponsorRefill(petId: string, near_: string = "0.1 NEAR") {
-  return signer().transaction(SPONSOR).functionCall(PETS, "feed", { pet_id: petId }, { attachedDeposit: near_ as `${number} NEAR`, gas: "30 Tgas" }).send();
+  return signer().transaction(SPONSOR).functionCall(PETS, "gift_food", { pet_id: petId }, { attachedDeposit: near_ as `${number} NEAR`, gas: "30 Tgas" }).send();
 }
 
 export async function adoptAsGuest(opts: { nick: string; name: string; petsKey: string; arenaKey: string }): Promise<GuestResult> {

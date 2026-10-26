@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { validPetId } from "@/lib/ratelimit";
-import { readToken } from "@/lib/auth";
+import { requireOwner } from "@/lib/auth";
 import { circleOf, joinCircle, leaveCircle, openCircle } from "@/lib/circle";
 
 export const runtime = "nodejs";
@@ -10,9 +10,10 @@ export const runtime = "nodejs";
    - "join" {code, name, account?} → the member id and a secret for leaving;
    - "leave" {member, secret} or with the owner token. */
 
-const ownerOf = (req: Request, petId: string) => {
-  const s = readToken(req.headers.get("authorization")?.replace(/^Bearer\s+/i, ""));
-  return s && s.kind === "owner" && s.petId === petId ? s.accountId : null;
+/** The signed-in owner's account, checked against the chain (a sold pet's old token opens nothing). */
+const ownerOf = async (req: Request, petId: string) => {
+  const s = await requireOwner(req.headers.get("authorization")?.replace(/^Bearer\s+/i, ""), petId).catch(() => null);
+  return s?.accountId ?? null;
 };
 
 export async function GET(_: Request, { params }: { params: Promise<{ id: string }> }) {
@@ -27,13 +28,13 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
   const b = (await req.json().catch(() => ({}))) as { action?: string; code?: string; name?: string; account?: string; member?: string; secret?: string };
   try {
     if (b.action === "open") {
-      const owner = ownerOf(req, id);
+      const owner = await ownerOf(req, id);
       if (!owner) return NextResponse.json({ error: "Sign in as the owner first" }, { status: 401 });
       return NextResponse.json(await openCircle(id, owner));
     }
     if (b.action === "join") return NextResponse.json(await joinCircle(id, b.code ?? "", b.name, b.account));
     if (b.action === "leave" && b.member) {
-      await leaveCircle(id, b.member, { secret: b.secret, owner: ownerOf(req, id) ?? undefined });
+      await leaveCircle(id, b.member, { secret: b.secret, owner: (await ownerOf(req, id)) ?? undefined });
       return NextResponse.json({ ok: true });
     }
     return NextResponse.json({ error: "Unknown action" }, { status: 400 });

@@ -7,14 +7,14 @@ const nextConfig: NextConfig = {
   // pnpm workspace: trace from the repo root, and keep the big static assets and the local
   // file-store fallback out of the server bundle (Supabase is the store in production).
   outputFileTracingRoot: join(__dirname, "../.."),
-  // no other site may frame Kibble: guest keys sign in the page without a wallet prompt, so a
-  // framed page could be clickjacked into a duel or a link
+  // no other site may frame Kibble (guest keys sign in the page without a wallet prompt, so a framed
+  // page could be clickjacked into a duel or a link) except Telegram Web, which shows the Mini App in a
+  // frame. frame-ancestors replaces X-Frame-Options in every current browser, so that header is gone.
   async headers() {
     return [{
       source: "/:path*",
       headers: [
-        { key: "Content-Security-Policy", value: "frame-ancestors 'self'" },
-        { key: "X-Frame-Options", value: "SAMEORIGIN" },
+        { key: "Content-Security-Policy", value: "frame-ancestors 'self' https://web.telegram.org" },
         { key: "X-Content-Type-Options", value: "nosniff" },
         { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
       ],

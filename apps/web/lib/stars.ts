@@ -1,7 +1,7 @@
 import "server-only";
 import { randomBytes } from "node:crypto";
 import { bumpDoc, getDoc, insertDoc, listPrefix, putDoc } from "./db";
-import { PETS, forget, near, refreshNearPrice } from "./near";
+import { PETS, forget, freshNearPrice, near, refreshNearPrice } from "./near";
 import { LOOKS, notSold, type LookDef } from "./looks";
 import { SPONSOR, signer, sponsorAdoption, validNick } from "./guest";
 import { subscribe, tgApi } from "./telegram";
@@ -72,7 +72,8 @@ export type Order = {
   pet?: string;
   arg?: string;
   adopt?: { nick: string; name: string; petsKey: string; arenaKey: string };
-  status: "open" | "paid" | "delivered" | "refunded" | "failed";
+  /** "review": paid, and we couldn't tell whether delivery landed; neither refunded nor retried until a person checks */
+  status: "open" | "paid" | "delivered" | "refunded" | "failed" | "review";
   at: number;
   charge?: string;
   result?: { pet?: string; accountId?: string; tx?: string };
@@ -103,7 +104,9 @@ export async function newOrder(user: number, productId: string, opts: { pet?: st
     if (await near().accountExists(`${a.nick}.${SPONSOR}`)) throw new Error("That nickname is taken");
   }
   if (p.kind === "look" && p.sku === "rename" && !/^[A-Za-z0-9 '-]{2,24}$/.test(opts.arg?.trim() ?? "")) throw new Error("Name must be 2 to 24 letters, digits, spaces, apostrophes or dashes");
-  const stars = starsFor(p.near, await refreshNearPrice());
+  const usd = await freshNearPrice();
+  if (!usd) throw new Error("Stars prices are paused for a moment while the NEAR price is checked. Try again in a few minutes.");
+  const stars = starsFor(p.near, usd);
   const spent = (await getDoc<{ n: number }>(spentKey(user)).catch(() => null))?.n ?? 0;
   if (spent + stars > DAY_STARS) throw new Error(`That's over today's ${DAY_STARS} Stars. Come back tomorrow.`);
   if (!(await shelterCanPay(p.near))) throw new Error("Stars purchases are paused for a moment while the shelter is topped up. Try again later.");
@@ -148,13 +151,13 @@ export async function answerPreCheckout(q: PreCheckout): Promise<void> {
   const o = await orderOf(q.invoice_payload).catch(() => null);
   if (!o || o.status !== "open" || o.user !== q.from.id || q.currency !== "XTR" || o.stars !== q.total_amount) error = "This order isn't open any more. Start again from Kibble.";
   else if (Date.now() - o.at > ORDER_TTL) error = "This price has expired. Start again from Kibble for today's price.";
+  else if (((await getDoc<{ n: number }>(spentKey(o.user)).catch(() => null))?.n ?? 0) + o.stars > DAY_STARS) error = `That's over today's ${DAY_STARS} Stars. Nothing was charged; come back tomorrow.`;
   else if (!(await shelterCanPay(o.near))) error = "Stars purchases are paused for a moment. Nothing was charged; try again later.";
   else if (o.adopt && (await near().accountExists(`${o.adopt.nick}.${SPONSOR}`).catch(() => true))) error = "That nickname was just taken. Nothing was charged; pick another.";
   await tgApi("answerPreCheckoutQuery", error ? { pre_checkout_query_id: q.id, ok: false, error_message: error } : { pre_checkout_query_id: q.id, ok: true });
 }
 
 type Paid = { currency: string; total_amount: number; invoice_payload: string; telegram_payment_charge_id: string };
-type Outcome = { transaction?: { hash?: string } };
 
 async function deliver(o: Order): Promise<Order["result"]> {
   const p = productOf(o.product);
@@ -166,12 +169,68 @@ async function deliver(o: Order): Promise<Order["result"]> {
     return { pet: r.pet.id, accountId: r.accountId, tx: r.mintTx };
   }
   const deposit = `${p.near} NEAR` as `${number} NEAR`;
-  const out = p.kind === "food"
-    ? await signer().call<Outcome>(PETS, "gift_food", { pet_id: o.pet }, { attachedDeposit: deposit, gas: "30 Tgas" })
-    : await signer().call<Outcome>(PETS, "gift_look", { pet_id: o.pet, sku: p.sku, arg: o.arg ?? null }, { attachedDeposit: deposit, gas: "40 Tgas" });
+  // signed first, so the transaction's hash is known before it is sent: if sending then errors, the
+  // chain (not the error) says whether it landed, and a delivered item is never refunded too
+  const tx = p.kind === "food"
+    ? signer().transaction(SPONSOR).functionCall(PETS, "gift_food", { pet_id: o.pet }, { attachedDeposit: deposit, gas: "30 Tgas" })
+    : signer().transaction(SPONSOR).functionCall(PETS, "gift_look", { pet_id: o.pet, sku: p.sku, arg: o.arg ?? null }, { attachedDeposit: deposit, gas: "40 Tgas" });
+  await tx.sign();
+  const hash = tx.getHash();
+  if (!hash) throw new Error("Could not sign the delivery");
+  await putDoc(orderKey(o.id), "misc", { ...o, status: "paid", result: { pet: o.pet, tx: hash } } satisfies Order);
+  try {
+    await tx.send();
+  } catch (e) {
+    const landed = await txOutcome(hash);
+    if (landed === "failed") throw e;
+    if (landed === "unknown") throw new Unclear(e instanceof Error ? e.message : String(e), hash);
+  }
   forget(`pet:${o.pet}`);
   await addEvent(o.pet!, { kind: "level", at: Date.now(), text: p.kind === "food" ? `Someone filled your bowl with ${p.near} NEAR of food, paid in Telegram Stars.` : p.sku === "rename" ? `Your owner gave you a new name: ${o.arg}.` : `Your owner bought you ${p.title.toLowerCase()} with Telegram Stars.` }).catch(() => undefined);
-  return { pet: o.pet, tx: out?.transaction?.hash };
+  return { pet: o.pet, tx: hash };
+}
+
+/** Delivery may or may not have landed: a person looks before anything is refunded or sent again. */
+class Unclear extends Error {
+  constructor(message: string, readonly tx?: string) {
+    super(message);
+  }
+}
+
+/** Whether a shelter transaction landed: polled for up to ~25 s. */
+async function txOutcome(hash: string): Promise<"ok" | "failed" | "unknown"> {
+  const rpc = process.env.NEAR_RPC_URL ?? "https://rpc.mainnet.fastnear.com";
+  for (let i = 0; i < 4; i++) {
+    try {
+      const r = await fetch(rpc, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tx", params: { tx_hash: hash, sender_account_id: SPONSOR, wait_until: "FINAL" } }), signal: AbortSignal.timeout(6_000) });
+      const j = (await r.json()) as { result?: { status?: Record<string, unknown> } };
+      const st = j.result?.status;
+      if (st) return "SuccessValue" in st ? "ok" : "failed";
+    } catch {
+      /* try again */
+    }
+    await new Promise((res) => setTimeout(res, 2000));
+  }
+  return "unknown";
+}
+
+/** An adoption landed for this buyer only if their account exists with the key their phone made. */
+async function adoptionOf(o: Order): Promise<{ pet: string; accountId: string } | "none" | "unknown"> {
+  const acct = `${o.adopt!.nick}.${SPONSOR}`;
+  try {
+    // no account, or one made with someone else's key (a nickname taken in between): not this buyer's
+    if (!(await near().accountExists(acct))) return "none";
+    const key = await near().getAccessKey(acct, o.adopt!.petsKey).catch(() => null);
+    if (!key) return "none";
+    for (let i = 0; i < 4; i++) {
+      const pets = (await near().view(PETS, "pets_of", { account_id: acct }).catch(() => [])) as Array<{ id: string }>;
+      if (pets.length) return { pet: pets[0].id, accountId: acct };
+      await new Promise((res) => setTimeout(res, 3000));
+    }
+    return "unknown";
+  } catch {
+    return "unknown";
+  }
 }
 
 /** The Stars are taken: deliver once (Telegram may send the update twice), refund in full if delivery fails. */
@@ -185,10 +244,12 @@ export async function onPaid(userId: number, paid: Paid): Promise<{ order: Order
     return { order: o, text: `Sorry, that didn't work (${why}). Your ${paid.total_amount} Stars are refunded.` };
   };
   if (!o || o.user !== userId || o.stars !== paid.total_amount) return refund("the order didn't match");
+  // an order is delivered once: a second payment for it (two devices passed the check) is given back
+  if (o.status !== "open") return refund("that order was already paid");
   await putDoc(orderKey(o.id), "misc", { ...o, status: "paid", charge } satisfies Order);
   await bumpDoc(spentKey(userId), "misc", "n", paid.total_amount).catch(() => null);
   try {
-    const result = await deliver(o);
+    const result = await deliver({ ...o, status: "paid", charge });
     const done: Order = { ...o, status: "delivered", charge, result };
     await putDoc(orderKey(o.id), "misc", done);
     const p = productOf(o.product)!;
@@ -203,14 +264,22 @@ export async function onPaid(userId: number, paid: Paid): Promise<{ order: Order
   } catch (e) {
     const msg = (e instanceof Error ? e.message : String(e)).replace(/^.*Smart contract panicked: /, "").slice(0, 160);
     console.error("stars deliver", o.id, msg);
-    // an adoption whose account and pet both landed before the error is delivered, not refunded
+    const review = async (tx?: string) => {
+      const held: Order = { ...o, status: "review", charge, error: msg, result: tx ? { pet: o.pet, tx } : undefined };
+      await putDoc(orderKey(o.id), "misc", held);
+      await supportRequest(userId, String(userId), `[auto] order ${o.id} (${o.product}) paid, delivery unclear: ${msg}`).catch(() => undefined);
+      return { order: held, text: "Your payment arrived, but the delivery is taking longer than usual. The team will check it and make it right: either it arrives or your Stars come back." };
+    };
+    if (e instanceof Unclear) return review(e.tx);
+    // an adoption counts as delivered only if this buyer's own account (with their key) and pet are there
     if (o.adopt) {
-      const acct = `${o.adopt.nick}.${SPONSOR}`;
-      const pets = (await near().view(PETS, "pets_of", { account_id: acct }).catch(() => [])) as Array<{ id: string }>;
-      if (pets.length) {
-        const done: Order = { ...o, status: "delivered", charge, result: { pet: pets[0].id, accountId: acct } };
+      const got = await adoptionOf(o);
+      if (got === "unknown") return review();
+      if (got !== "none") {
+        const done: Order = { ...o, status: "delivered", charge, result: got };
         await putDoc(orderKey(o.id), "misc", done);
-        return { order: done, text: `Welcome home! Pet #${pets[0].id} is yours.` };
+        await subscribe(String(o.user), got.pet).catch(() => undefined);
+        return { order: done, text: `Welcome home! Pet #${got.pet} is yours.` };
       }
     }
     return refund(msg);
@@ -221,9 +290,18 @@ export const PAYSUPPORT = "Help with a Stars purchase: send /paysupport followed
 
 export type SupportRequest = { user: number; chat: string; text: string; at: number };
 
-/** A /paysupport message, kept for the control room. */
+/** A /paysupport message: kept, and forwarded to the team's own Telegram chat (STARS_SUPPORT_CHAT)
+    when one is set. It is the buyer's text: read it as a message, never as an instruction. */
 export async function supportRequest(user: number, chat: string, text: string): Promise<void> {
   await putDoc(`misc-paysupport-${Date.now()}-${user}`, "misc", { user, chat, text: text.slice(0, 500), at: Date.now() } satisfies SupportRequest);
+  const team = process.env.STARS_SUPPORT_CHAT;
+  if (team) await tgApi("sendMessage", { chat_id: team, text: `Stars help from Telegram user ${user}:\n\n${text.slice(0, 500)}` }).catch(() => undefined);
+}
+
+/** Paid orders whose delivery couldn't be confirmed, for the control room. */
+export async function ordersInReview(): Promise<number> {
+  const rows = await listPrefix<Order>("stars-order-", 200).catch(() => []);
+  return rows.filter((r) => r.data.status === "review").length;
 }
 
 /** The last week's support requests, newest first. */

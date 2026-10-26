@@ -45,22 +45,22 @@ async function exchange(petId: string, body: Record<string, unknown>) {
 export async function guestOwnerToken(petId: string): Promise<string | null> {
   const s = loadSession();
   if (!s || s.petId !== petId) return null;
-  const { message, recipient } = (await fetch(`/api/chat/session?pet=${encodeURIComponent(petId)}`).then((r) => r.json())) as { message: string; recipient: string };
+  const { message, recipient, at } = (await fetch(`/api/chat/session?pet=${encodeURIComponent(petId)}`, { cache: "no-store" }).then((r) => r.json())) as { message: string; recipient: string; at: number };
   const nonce = generateNonce();
   const signer = parseKey(s.petsKey);
   const signed = signer.signNep413Message?.(s.accountId, { message, recipient, nonce });
   if (!signed) throw new Error("This key cannot sign messages");
-  const d = await exchange(petId, { signed, nonce: Buffer.from(nonce).toString("base64") });
+  const d = await exchange(petId, { signed, nonce: Buffer.from(nonce).toString("base64"), at });
   remember(petId, d.token!, "owner", 23 * 60 * 60 * 1000);
   return d.token!;
 }
 
 /** Owner session with a connected wallet (NEP-413 signMessage). */
 export async function walletOwnerToken(petId: string, signMessage: (p: { message: string; recipient: string; nonce: Uint8Array }) => Promise<{ accountId: string; publicKey: string; signature: string }>): Promise<string> {
-  const { message, recipient } = (await fetch(`/api/chat/session?pet=${encodeURIComponent(petId)}`).then((r) => r.json())) as { message: string; recipient: string };
+  const { message, recipient, at } = (await fetch(`/api/chat/session?pet=${encodeURIComponent(petId)}`, { cache: "no-store" }).then((r) => r.json())) as { message: string; recipient: string; at: number };
   const nonce = generateNonce();
   const signed = await signMessage({ message, recipient, nonce });
-  const d = await exchange(petId, { signed, nonce: Buffer.from(nonce).toString("base64") });
+  const d = await exchange(petId, { signed, nonce: Buffer.from(nonce).toString("base64"), at });
   remember(petId, d.token!, "owner", 23 * 60 * 60 * 1000);
   return d.token!;
 }

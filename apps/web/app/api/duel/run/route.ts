@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { callerIp, rateLimit } from "@/lib/ratelimit";
-import { autoAccept, duelRiddle, getDuel, isHouseDuel, runDuel } from "@/lib/arena";
+import { autoAccept, duelRiddle, getDuel, hasHousePet, runDuel } from "@/lib/arena";
 import { marketForDuel } from "@/lib/odds";
 import { getPetView } from "@/lib/near";
 import { requireOwner } from "@/lib/auth";
@@ -54,7 +54,8 @@ export async function POST(req: Request) {
       if (!owner || !duel || (owner.pet !== duel.pet_a && owner.pet !== duel.pet_b)) return NextResponse.json({ error: "Only the owner of a pet in this duel can see its riddle first" }, { status: 403 });
       if (duel?.status !== "accepted") return NextResponse.json({ error: `Duel is ${duel?.status ?? "missing"}, not accepted` }, { status: 409 });
       // a duel people can bet on keeps its riddle sealed until the bell
-      if (isHouseDuel(duel) || (await marketForDuel(duelId).catch(() => "unknown"))) return NextResponse.json({ error: "This duel has an Odds market, so its riddle stays sealed until the bell" }, { status: 409 });
+      if (hasHousePet(duel)) return NextResponse.json({ error: "Against a house pet the riddle stays sealed until the bell, and nobody whispers" }, { status: 409 });
+      if (await marketForDuel(duelId).catch(() => "unknown")) return NextResponse.json({ error: "This duel has an Odds market, so its riddle stays sealed until the bell" }, { status: 409 });
       const [a, b] = await Promise.all([getPetView(duel.pet_a), getPetView(duel.pet_b)]);
       const riddle = await duelRiddle(duelId, Math.round(((a?.level ?? 1) + (b?.level ?? 1)) / 2));
       return NextResponse.json({ duelId, riddle: { text: riddle.text, hint: riddle.hint }, seconds: OWNER_SECONDS });
