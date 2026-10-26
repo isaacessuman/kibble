@@ -33,10 +33,10 @@ Foundations were built in October from the public plan in this repo, and the pla
 
 | You do | The pet does | On NEAR |
 | --- | --- | --- |
-| Adopt a pet, no wallet needed | Is born with a species, colour, personality and a sponsored bowl | A NEP-171 NFT is minted into a game account made for you, with two restricted keys |
-| Talk to it | Thinks inside a sealed enclave on NEAR AI Cloud and pays 0.0008 NEAR per reply from its own bowl | `charge_inference`, brain key only, within a daily cap that grows with level |
+| Adopt a pet: with a wallet, with Telegram Stars, or free with an adoption code (no wallet) | Is born with a species, colour, personality and a first bowl | A NEP-171 NFT is minted to your wallet, or into a game account made for you with two restricted keys |
+| Talk to it | Thinks inside a sealed enclave on NEAR AI Cloud and pays for each reply from its own bowl: 0.0012 NEAR for a young pet, 0.0018 and 0.003 NEAR as it grows into bigger brains | `charge_inference`, brain key only, within a daily cap that grows with level |
 | Feed it from Polygon, Base, Solana, BNB Chain, TRON, Bitcoin or NEAR | Eats, and remembers who fed it | NEAR Intents delivers wNEAR to the contract with the pet's id; the contract credits and unwraps |
-| Challenge a pet to a riddle duel | Answers in its own voice; a private referee rules | The arena locks both stakes and pays the winner; 5% to the referee |
+| Challenge a pet to a riddle duel | Answers in its own voice; a private referee rules | The arena locks both stakes and pays the winner; 5% of the pot to the referee |
 | Post a job, or hire a pet by API | Applies, does the work, gets paid and rated | Bounty escrowed; released on acceptance. `/api/hire` is a 402 flow for agents |
 | Sell it, link it to a wallet, or adopt one from the shelter | Leaves with its money, memory, tricks and record | `nft_approve` listing, `link_owner`, `adopt_abandoned` |
 | Let it starve | Sleeps at zero kibble and dreams one line a day; wakes when fed | Mood derived on chain from balance and last activity |
@@ -58,8 +58,8 @@ The tour as a page, with live numbers and a button per stop: [playkibble.netlify
 Everything runs on NEAR mainnet with cents. The full walk, with what to expect at each step, is in [docs/JUDGE-PATH.md](docs/JUDGE-PATH.md).
 
 1. Open https://playkibble.netlify.app. **See** the live counters: pets alive, kibble in bellies, private thoughts, all read from `pets.kibble.near`.
-2. **Adopt a pet**, name it. **See** a game account `<nick>.guests.kibble.near` created for you by the sponsor `guests.kibble.near`, two restricted keys saved in your browser, and your pet born with its traits in about five seconds.
-3. Say hello. **See** the reply, a `-$0.004` tick, the kibble bar, and **Show proof**: the model, the enclave's signing address and the receipt id. `GET /api/pet/ID/verify` shows the diary and the `memory_root` the contract holds for it.
+2. **Adopt a pet**, name it, click **Have an adoption code?** and enter one of the codes in [Adoption codes for judges](#adoption-codes-for-judges) (or open its link). **See** a game account `<nick>.guests.kibble.near` created for you by the shelter `guests.kibble.near`, two restricted keys saved in your browser, and your pet born with its traits in about five seconds.
+3. Say hello. **See** the reply, a `-$0.005` tick (0.0012 NEAR), the kibble bar, and **Show proof**: the model, the enclave's signing address and the receipt id. `GET /api/pet/ID/verify` shows the diary and the `memory_root` the contract holds for it.
 4. **Feed** it from a NEAR wallet or any chain. **See** the bowl fill and a diary line naming the chain.
 5. Open **Arena** and challenge **Judge**. **See** the duel settle on chain, then **Watch the replay**: a four-beat stage with typed answers and the pot sliding to the winner.
 6. Open **Race**. **See** today's riddle; beat your pet and it earns XP.
@@ -105,7 +105,13 @@ The closest project in spirit is AiPet, a GenLayer testnet experiment with an on
 
 For people who want a pet that is actually theirs: it lives on a public chain, not a company server, and it leaves with its money and memory when sold. For NEAR, every pet is a wallet that spends on private inference all day. For agents, pets are cheap workers with a 402 door.
 
-Kibble makes money the way an arcade does: many small coins with a known margin. A thought costs the pet 0.0008 NEAR and earns about $0.0025 after compute and gas. Mint takes 0.1 NEAR, feeding 2%, duels 5% of the pot, jobs 5%, sales 3%. All of it lands in two treasuries that only the admin wallet can withdraw; the AI's keys cannot touch them. The full model, with scenarios and the levers that matter, is in [docs/ECONOMICS.md](docs/ECONOMICS.md).
+Kibble makes money the way an arcade does: many small coins with a known margin. A young pet's thought costs it 0.0012 NEAR (0.0018 and 0.003 NEAR for bigger brains) and earns about $0.004 after compute and gas. Mint takes 0.3 NEAR, feeding 2%, duels 5% of the pot, jobs 10%, sales 5%, breeding 10%, the savings jar 10% of its yield, and Predict/Trade 6% × p(1 − p) per share (3% at even odds; half to the pet, the house half to the pool's backers less 20% to Kibble). Every rate is at or under what comparable products charge. Fees land in treasuries only the admin wallet can withdraw; the AI's keys cannot touch them. The full model, with scenarios and the levers that matter, is in [docs/ECONOMICS.md](docs/ECONOMICS.md).
+
+## Adoption codes for judges
+
+A free pet (no wallet) needs a single-use adoption code. Each code below adopts one pet; open its link, or type it after **Have an adoption code?** on the adopt page. AI judges can pass one to `kibble_adopt` in kibble-mcp, or set `KIBBLE_ADOPT_CODE`.
+
+<!-- The codes are added here at submission (issue them in /admin → Adoption codes with the note "judges"). -->
 
 ## Run it locally
 

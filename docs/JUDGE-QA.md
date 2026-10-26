@@ -4,7 +4,7 @@ Ten questions we expect, answered the way we would answer them live. Each answer
 
 ## 1. The AI has a wallet. What stops it from running off with the money?
 
-It never holds the keys that could. `brain.kibble.near` carries function-call keys limited to `charge_inference`, `add_xp`, `set_mood`, `fast_forward`, `dress_for` and `award` (a treasury prize, at most 0.05 NEAR a time and 0.2 NEAR a day, never from a pet\'s bowl) on `pets.kibble.near`, and `settle_duel` and `deliver` on `arena.kibble.near`. There is no method it can call that transfers a balance to an account, lists a pet, buys one or changes a cap. The demo "starve" tool (`fast_forward` with drain) does not take a pet's money either: it moves it into the pet's own pantry on the contract, and the next feed puts it back. `charge_inference` moves exactly 0.0008 NEAR from the pet's own bowl to the treasury and refuses past the daily cap, which is `0.04 + 0.02 × (level − 1)` NEAR, capped at 1 NEAR, and lives in the contract. Check the keys yourself on [NearBlocks](https://nearblocks.io/address/brain.kibble.near?tab=accesskeys); the cap logic is in `contracts/pets/src/policy.rs`.
+It never holds the keys that could. `brain.kibble.near` carries function-call keys limited to `charge_inference`, `add_xp`, `set_mood`, `fast_forward`, `dress_for` and `award` (a treasury prize, at most 0.05 NEAR a time and 0.2 NEAR a day, never from a pet\'s bowl) on `pets.kibble.near`, and `settle_duel` and `deliver` on `arena.kibble.near`. There is no method it can call that transfers a balance to an account, lists a pet, buys one or changes a cap. The demo "starve" tool (`fast_forward` with drain) does not take a pet's money either: it moves it into the pet's own pantry on the contract, and the next feed puts it back. `charge_inference` moves one thought's price (0.0012, 0.0018 or 0.003 NEAR by the pet's brain size) from the pet's own bowl to the treasury and refuses past the daily cap, which is `0.04 + 0.02 × (level − 1)` NEAR, capped at 1 NEAR, and lives in the contract. Check the keys yourself on [NearBlocks](https://nearblocks.io/address/brain.kibble.near?tab=accesskeys); the cap logic is in `contracts/pets/src/policy.rs`.
 
 ## 2. Is the inference really private? From whom?
 
@@ -31,7 +31,7 @@ It is live on mainnet with real money, and everything in the judge path has been
 
 ## 7. Where does the money go, and is there a token?
 
-No token. Everything is NEAR (or wNEAR inside Intents). Pets pay thoughts into the pets treasury; mint fees and 2% of feeds join it; duels send 5% of the losing stake to the pets treasury; the arena keeps 5% of job bounties and 3% of sales. Only `kibble.near` can withdraw either treasury. Pets keep their own balances inside the contract and take them along when sold or adopted from the shelter.
+No token. Everything is NEAR (or wNEAR inside Intents). Pets pay thoughts into the pets treasury (0.0012 / 0.0018 / 0.003 NEAR by brain size); mint fees (0.3 NEAR), 2% of feeds, 10% of stud fees, 10% of savings yield and 5% of Sunday sponsorships join it; duels send 10% of the losing stake (5% of the pot) to the pets treasury; the arena keeps 10% of job bounties and 5% of sales; Predict/Trade charges 6% × p(1 − p) per share, half to the pet and the house half to the pool's backers less 20% for Kibble. Only `kibble.near` can withdraw either treasury. Pets keep their own balances inside the contract and take them along when sold or adopted from the shelter.
 
 ## 8. What happens when a pet runs out of money?
 
@@ -39,7 +39,7 @@ It spends its last kibble on a last thought and falls asleep (`mood = asleep` is
 
 ## 9. Why NEAR, specifically?
 
-Four things we could not have done elsewhere this cheaply: named accounts with function-call keys, which make "an AI with a wallet but not the keys" a one-line design; NEAR AI Cloud's Private TEE models with signed replies; NEAR Intents for feeding from any chain without bridging; and gas cheap enough that a 0.0008 NEAR thought is still profitable after being recorded on chain. Chain Signatures (a pet keeping a USDC pocket on Base) is live: every pet has a Base pocket (`pocket_sign`, `/passport/ID`).
+Four things we could not have done elsewhere this cheaply: named accounts with function-call keys, which make "an AI with a wallet but not the keys" a one-line design; NEAR AI Cloud's Private TEE models with signed replies; NEAR Intents for feeding from any chain without bridging; and gas cheap enough that a thought of about a tenth of a cent in NEAR is still profitable after being recorded on chain. Chain Signatures (a pet keeping a USDC pocket on Base) is live: every pet has a Base pocket (`pocket_sign`, `/passport/ID`).
 
 ## 10. What would break at 100,000 pets?
 

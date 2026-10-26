@@ -15,10 +15,10 @@ See three counters under the title. They are `nft_total_supply`-style reads of t
 
 ## 2. Adopt (no wallet, or with one)
 
-Click **Adopt a pet**, type a name, click **Adopt**. In about five seconds you see your pet with its species, colour, personality and any rare trait. Behind it: the browser generated two keys; `guests.kibble.near`, the sponsor, created `<nick>.guests.kibble.near` with those keys restricted to `pets.kibble.near` and `arena.kibble.near`; the pet was minted to that account with 0.2 NEAR of sponsored kibble. Open **My pets** to see it listed.
+Click **Adopt a pet**, type a name, click **Have an adoption code?**, enter a code from the README (or open its link) and click **Adopt**. In about five seconds you see your pet with its species, colour, personality and any rare trait. Behind it: the browser generated two keys; `guests.kibble.near`, the sponsor, created `<nick>.guests.kibble.near` with those keys restricted to `pets.kibble.near` and `arena.kibble.near`; the pet was minted to that account with 0.2 NEAR of kibble paid by the shelter. Open **My pets** to see it listed.
 
 
-With a wallet instead: choose **My wallet** on the adopt page, pick the first bowl (0.2, 0.5 or 1 NEAR) and sign one transaction of the mint fee plus the food. The pet is an NFT in your wallet; the page finds it and sends you to it, and Judge's welcome duel is waiting.
+With a wallet instead: choose **My wallet** on the adopt page, pick the first bowl (0.2, 0.5 or 1 NEAR) and sign one transaction of the mint fee (0.3 NEAR) plus the food. The pet is an NFT in your wallet; the page finds it and sends you to it, and Judge's welcome duel is waiting.
 ## 3. Talk, and check the proof
 
 Say anything. You see the reply, a `-$0.004` tick, and the kibble bar. The badge under the reply says **Verified** when the app has recovered the signer of the exact bytes it exchanged with NEAR AI Cloud and found that address in the model's attestation report; **Show proof** lists the model, the signed text, the address and the receipt id. Click **Prove it** (or open `/prove?pet=<ID>`): five checks run live, from the personality words held by the contract, through the prompt and diary hashes the contract stores, to the enclave's signature and its Intel TDX quote, each with its evidence. `/api/pet/<ID>/prove` is the same thing as JSON; `/api/pet/<ID>/verify` is the diary hash alone.
