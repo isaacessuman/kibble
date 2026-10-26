@@ -12,7 +12,7 @@ import { saveSession, type GuestSession } from "@/lib/session";
 
 export type StarsItem = { id: string; kind: "adopt" | "food" | "look"; near: number; title: string; stars: number };
 type Invoice = (link: string, done: (status: "paid" | "cancelled" | "failed" | "pending") => void) => void;
-type Order = { status: "open" | "paid" | "delivered" | "refunded" | "failed"; result: { pet?: string; accountId?: string } | null; error: string | null };
+type Order = { status: "open" | "paid" | "delivered" | "refunded" | "failed"; result: { pet?: string; accountId?: string; tx?: string } | null; error: string | null };
 
 const PENDING = "kibble.stars.adopt";
 type Pending = { order: string; name: string; petsKey: string; arenaKey: string; at: number };
@@ -87,6 +87,7 @@ export function StarsSheet(props: {
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState<string | null>(null);
+  const [tx, setTx] = useState<string | null>(null);
 
   useEffect(() => {
     const esc = (e: KeyboardEvent) => e.key === "Escape" && !busy && onClose();
@@ -126,6 +127,7 @@ export function StarsSheet(props: {
       setBusy(mode === "adopt" ? "Paid! Your pet is being born on NEAR…" : `Paid! Filling ${pet?.name}'s bowl…`);
       const o = await waitFor(j.order);
       if (o.status === "delivered") {
+        setTx(o.result?.tx ?? null);
         if (mode === "adopt" && pending) {
           const s = session({ ...pending, order: j.order }, o);
           if (s) { saveSession(s); keep(null); props.onAdopted?.(s); }
@@ -156,6 +158,7 @@ export function StarsSheet(props: {
           <>
             <h2>{mode === "adopt" ? "🎉 It's a pet!" : "🍲 Fed!"}</h2>
             <p className="tgs-soft">{done}</p>
+            {tx && <a className="tgs-proof" href={`https://nearblocks.io/txns/${tx}`} target="_blank" rel="noreferrer">Delivered on NEAR · view transaction ↗</a>}
             <button className="tgs-pay" onClick={onClose}>{mode === "adopt" ? "Meet your pet" : "Done"}</button>
           </>
         ) : mode === "adopt" ? (

@@ -49,6 +49,9 @@ export function productOf(id: string): StarsProduct | null {
   return null;
 }
 
+/** The NEAR explorer page of a delivery's transaction: every Stars purchase lands on chain. */
+export const txLink = (hash: string) => `https://nearblocks.io/txns/${hash}`;
+
 export function starsFor(nearAmount: number, usd: number): number {
   return Math.max(1, Math.ceil(((nearAmount * usd) / STAR_USD) * MARGIN));
 }
@@ -190,11 +193,12 @@ export async function onPaid(userId: number, paid: Paid): Promise<{ order: Order
     await putDoc(orderKey(o.id), "misc", done);
     const p = productOf(o.product)!;
     const site = process.env.NEXT_PUBLIC_SITE_URL ?? "https://playkibble.netlify.app";
-    const text = p.kind === "adopt"
+    const proof = result?.tx ? `\n\nDelivered on NEAR: ${txLink(result.tx)}` : "";
+    const text = (p.kind === "adopt"
       ? `Welcome home! Pet #${result?.pet} is yours, and it will write to you here every morning. Open Kibble to meet it: ${site}/tg`
       : p.kind === "food"
         ? `Done: ${p.near} NEAR of food is in pet #${o.pet}'s bowl. ${site}/pet/${o.pet}`
-        : `Done: ${p.title} is pet #${o.pet}'s now. ${site}/pet/${o.pet}`;
+        : `Done: ${p.title} is pet #${o.pet}'s now. ${site}/pet/${o.pet}`) + proof;
     return { order: done, text };
   } catch (e) {
     const msg = (e instanceof Error ? e.message : String(e)).replace(/^.*Smart contract panicked: /, "").slice(0, 160);
