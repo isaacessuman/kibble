@@ -7,7 +7,7 @@ import { petAnswer, refereeVerdict } from "./arena";
 import { addEvent } from "./store";
 import { deleteDoc, getDoc, insertDoc, listPrefix, putDoc, releaseLease, renewLease, takeLease } from "./db";
 import { prizeAction, type PrizeClaim } from "./guard-rules";
-import { ODDS, commitMatch, markets as oddsMarkets, resolveTournament, riddleSeal3, upgrade10, type Market, type RiddleReveal, type Signer } from "./odds";
+import { ODDS, bracketOrderOf, commitMatch, markets as oddsMarkets, resolveTournament, riddleSeal3, upgrade10, type Market, type RiddleReveal, type Signer } from "./odds";
 import { snapKey, snapLevels } from "./odds-snap";
 import { signedMatchVerdict, signedPetAnswer, type AnswerProof, type MatchProof } from "./referee";
 import { drawWinner, riddlesCommitment, slotName, slotPlan } from "./signed-rules";
@@ -178,7 +178,11 @@ async function playFor(week: string, force: boolean, t0: number, budgetMs: numbe
       ? oddsMarket!.outcomes.map((id) => { const p = byField.get(id); return { id, name: p?.name ?? `Pet #${id}`, species: p?.species ?? "pet", level: snap[id] ?? 0, wins: p?.duel_wins ?? 0 }; })
       : field.map((p) => ({ id: p.id, name: p.name, species: p.species, level: snap[p.id] ?? p.level, wins: p.duel_wins }));
     const t: Tournament = { week, at: Date.now(), players, matches: [], champion: null, finalist: null, prize: PRIZE, paid: false };
-    run = { t, alive: players.map((p) => p.id), next: [], i: 0, round: 1, done: false, signed: pinned };
+    // upgrade 13: a seeded bracket's first round is paired in the order the contract holds, so the
+    // matches played here are the ones it expects (signed::next_slot_in)
+    const order = pinned ? await bracketOrderOf(pinned.marketId) : null;
+    const alive = order && order.length === players.length ? order.map((k) => players[k].id) : players.map((p) => p.id);
+    run = { t, alive, next: [], i: 0, round: 1, done: false, signed: pinned };
     await putDoc(runKey(week), "misc", run);
   }
   const byId = new Map(run.t.players.map((p) => [p.id, p]));

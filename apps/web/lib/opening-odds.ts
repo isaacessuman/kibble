@@ -1,0 +1,161 @@
+/* Opening odds (Isaac, 27 Oct): every market opens at the odds the brains were measured at, not at even
+   odds, so knowing a pet's level gives no free edge (it is already in the price) and the house pool isn't
+   handing the first trader a bargain. The rates come from content/brain-odds.json (scripts/calib): how
+   often each brain cracks a riddle of each difficulty, judged by the market referee.
+
+   The contract (upgrade 13) opens a market at these prices with a pricing-only tilt and reserves its true
+   worst case, b·ln(1/p_min). To keep each market's stake near what it was, b shrinks as the odds spread
+   (at most 1.5× the even-odds stake). */
+import brainOdds from "@content/brain-odds.json";
+import duelOdds from "@content/duel-odds.json";
+
+/** The riddle difficulty that matches a pet's brain (lib/brain.ts modelFor): easy for a small brain,
+    medium for a medium one, hard for a big one, so each pet's riddle of the day is a real question
+    rather than a foregone result (Isaac, 27 Oct). */
+export const difficultyFor = (level: number): 1 | 2 | 3 => (level >= 10 ? 3 : level >= 5 ? 2 : 1);
+
+type Rates = Record<string, Record<string, { rate: number; tried: number }>>;
+const tierOf = (level: number) => (level >= 10 ? "big" : level >= 5 ? "medium" : "small");
+/** Used only until a brain/difficulty has been measured: a cautious guess, never the price of record. */
+const FALLBACK: Record<string, number[]> = { small: [0.6, 0.4, 0.25], medium: [0.75, 0.6, 0.4], big: [0.85, 0.75, 0.6] };
+
+/** How often a pet at `level` cracks a riddle of `difficulty` (1–3). */
+export function crackRate(level: number, difficulty: 1 | 2 | 3): number {
+  const t = tierOf(level);
+  const m = (brainOdds as unknown as { rates?: Rates }).rates?.[t]?.[String(difficulty)];
+  const r = m && m.tried >= 10 ? m.rate : FALLBACK[t][difficulty - 1];
+  return Math.min(0.97, Math.max(0.03, r));
+}
+
+/** How often the bigger brain wins a riddle match, measured head to head with the duel referee
+    (content/duel-odds.json, scripts/calib/duels.calib.ts): every pairing of different brains pooled,
+    draws left out. 27 Oct: 81 of 148, 55%. The brain matters, but much less than its size suggests. */
+function biggerBrainWins(): number {
+  const pairs = (duelOdds as unknown as { pairs?: Record<string, { first: number; second: number }> }).pairs ?? {};
+  let won = 0, played = 0;
+  for (const [key, v] of Object.entries(pairs)) {
+    const [x, y] = key.split("-");
+    if (x === y) continue;
+    const bigger = TIER_RANK[y] > TIER_RANK[x] ? v.second : v.first;
+    won += bigger;
+    played += v.first + v.second;
+  }
+  return played >= 60 ? won / played : 0.55;
+}
+const TIER_RANK: Record<string, number> = { small: 1, medium: 2, big: 3 };
+
+/** One riddle match (a duel, a Sunday match): the bigger brain wins at the measured rate; between the
+    same brain it is close to a coin flip, the higher level a little ahead (it takes a drawn Sunday match,
+    and about one match in sixteen is a draw). */
+export function matchWin(la: number, lb: number, _difficulty: 1 | 2 | 3 = 2): number {
+  const ta = TIER_RANK[tierOf(la)], tb = TIER_RANK[tierOf(lb)];
+  if (ta !== tb) { const p = biggerBrainWins(); return ta > tb ? p : 1 - p; }
+  return la === lb ? 0.5 : la > lb ? 0.53 : 0.47;
+}
+
+/** Prices in ppm for the contract: at least `floor` each, adding up to exactly 1,000,000. */
+export function toPpm(p: number[], floor = 0.02): number[] {
+  const f = Math.max(0.02, floor);
+  let x = p.map((v) => Math.max(v, 1e-9));
+  const s0 = x.reduce((a, b) => a + b, 0);
+  x = x.map((v) => v / s0);
+  // lift anything under the floor, taking the difference from the rest in proportion
+  for (let k = 0; k < 5; k++) {
+    const low = x.map((v) => v < f);
+    const need = x.reduce((a, v, i) => a + (low[i] ? f - v : 0), 0);
+    const rest = x.reduce((a, v, i) => a + (low[i] ? 0 : v), 0);
+    if (need <= 1e-12) break;
+    x = x.map((v, i) => (low[i] ? f : v - (v / rest) * need));
+  }
+  const ppm = x.map((v) => Math.max(Math.ceil(f * 1e6), Math.round(v * 1e6)));
+  const diff = 1_000_000 - ppm.reduce((a, b) => a + b, 0);
+  const top = ppm.indexOf(Math.max(...ppm));
+  ppm[top] += diff;
+  return ppm;
+}
+
+/** b for a tilted market: its stake b·ln(1/p_min) at most 1.5× the even-odds stake b·ln n. */
+export function tiltedB(b: bigint, ppm: number[]): bigint {
+  const pmin = Math.min(...ppm) / 1e6;
+  const scale = Math.min(1, (1.5 * Math.log(ppm.length)) / Math.log(1 / pmin));
+  return (b * BigInt(Math.floor(scale * 1e6))) / 1_000_000n;
+}
+
+/** Riddle of the day: Yes = the pet cracks a riddle matched to its brain. */
+export const riddleOpening = (level: number) => {
+  const p = crackRate(level, difficultyFor(level));
+  return toPpm([p, 1 - p], 0.05);
+};
+
+/** A duel: the riddle's difficulty follows the two pets' average level (lib/arena.ts duelRiddle). */
+export const duelOpening = (la: number, lb: number) => {
+  const avg = Math.round((la + lb) / 2);
+  const d: 1 | 2 | 3 = avg >= 10 ? 3 : avg >= 4 ? 2 : 1;
+  const p = matchWin(la, lb, d);
+  return toPpm([p, 1 - p], 0.05);
+};
+
+/** The seeding of a bracket of `n`: round-1 positions holding seed indexes (0 = strongest), built back
+    from the final so seed 1 and 2 can only meet in it, with the contract's pairing (adjacent pairs, an odd
+    pet out passing to the end of the next round). */
+export function seedOrder(n: number): number[] {
+  const sizes: number[] = [];
+  for (let m = n; m > 1; m = Math.floor(m / 2) + (m % 2)) sizes.push(m);
+  let list = [0];
+  for (let r = sizes.length - 1; r >= 0; r--) {
+    const m = sizes[r], pairs = Math.floor(m / 2);
+    let next = list;
+    // an odd round's bye goes to the last of the next round's list: make that the best seed left, by
+    // moving its pair to the end and putting it second (pairs and their order are free to swap)
+    if (m % 2 === 1 && next.length % 2 === 0 && next.length >= 2) {
+      const best = Math.min(...next), k = Math.floor(next.indexOf(best) / 2) * 2;
+      const pair = next.slice(k, k + 2).sort((a, b) => b - a);
+      next = [...next.slice(0, k), ...next.slice(k + 2), ...pair];
+    }
+    const winners = next.slice(0, pairs);
+    const bye = m % 2 === 1 ? next[next.length - 1] : null;
+    const opp = new Map<number, number>();
+    const ranked = [...winners].sort((a, b) => a - b);
+    let o = m - 1;
+    for (const w of ranked) opp.set(w, o--);
+    list = winners.flatMap((w) => [w, opp.get(w)!]);
+    if (bye !== null) list.push(bye);
+  }
+  return list;
+}
+
+/** The difficulty of a Sunday round (lib/tournament.ts): easy, medium, then hard from round 3. */
+const roundDifficulty = (round: number): 1 | 2 | 3 => (round >= 3 ? 3 : round === 2 ? 2 : 1);
+
+/** Each pet's chance to win a bracket, played in `order` (outcome indexes), from the pets' levels. */
+export function bracketChances(levels: number[], order: number[]): number[] {
+  // exact: the distribution of who comes out of each slot, round by round
+  let slots: Array<Map<number, number>> = order.map((i) => new Map([[i, 1]]));
+  for (let round = 1; slots.length > 1; round++) {
+    const d = roundDifficulty(round), next: Array<Map<number, number>> = [];
+    for (let j = 0; j + 1 < slots.length; j += 2) {
+      const out = new Map<number, number>();
+      for (const [a, pa] of slots[j]) for (const [b, pb] of slots[j + 1]) {
+        const w = matchWin(levels[a], levels[b], d);
+        out.set(a, (out.get(a) ?? 0) + pa * pb * w);
+        out.set(b, (out.get(b) ?? 0) + pa * pb * (1 - w));
+      }
+      next.push(out);
+    }
+    if (slots.length % 2 === 1) next.push(slots[slots.length - 1]);
+    slots = next;
+  }
+  const res = new Array(levels.length).fill(0);
+  for (const [i, p] of slots[0]) res[i] = p;
+  return res;
+}
+
+/** A Sunday market's seeding and opening prices: pets ranked by brain, then level, then duel wins. */
+export function sundayOpening(pets: Array<{ level: number; wins: number; id: string }>): { order: number[]; ppm: number[] } {
+  const rank = pets.map((_, i) => i).sort((a, b) => pets[b].level - pets[a].level || pets[b].wins - pets[a].wins || Number(pets[a].id) - Number(pets[b].id));
+  const order = seedOrder(pets.length).map((seed) => rank[seed]);
+  return { order, ppm: toPpm(bracketChances(pets.map((p) => p.level), order)) };
+}
+
+/** A season: priced like one Sunday of its whole field (the table rewards the same strength every week). */
+export const seasonOpening = (pets: Array<{ level: number; wins: number; id: string }>) => sundayOpening(pets).ppm;

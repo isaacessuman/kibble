@@ -51,7 +51,7 @@ fn market(c: &mut Contract, n: usize, b: u128) -> u64 {
         return open_duel(c, U64(d), "3".into(), "1".into(), U64(T0 + 2 * HOUR), U128(b), vec![owner_a()]);
     }
     let week = format!("Q{}", c.next_id);
-    c.create_tournament_market(week, (1..=n).map(|i| i.to_string()).collect(), U64(T0 + 2 * HOUR), U128(b), Some(vec![owner_a()]), None, None).0
+    c.create_tournament_market(week, (1..=n).map(|i| i.to_string()).collect(), U64(T0 + 2 * HOUR), U128(b), Some(vec![owner_a()]), None, None, None, None).0
 }
 
 /// The smallest b (yocto, whole micro) a 16-outcome market may have: b ln 16 >= MIN_RESERVE.
@@ -909,7 +909,7 @@ fn qa13_the_admin_can_move_an_unsettled_market_only_onto_the_signers_in_force() 
     let r = candle();
     let h = referee::hex(&env::sha256_array(referee::preimage_v3(&r).as_bytes()));
     ctx(brain(), 0, T0);
-    let id = c.create_riddle_market("d".into(), "3".into(), U64(T0 + HOUR), U128(NEAR), vec![], Some(h)).0;
+    let id = c.create_riddle_market("d".into(), "3".into(), U64(T0 + HOUR), U128(NEAR), vec![], Some(h), None).0;
     assert!(panics(&mut c, |c| { ctx(admin(), 1, T0 + 1); c.repin_signers(U64(id)); }), "nothing to move");
     ctx(admin(), 1, T0 + 2);
     c.set_referee_key("0x1111111111111111111111111111111111111111".into(), MODEL.into(), prompt_sha());
@@ -918,4 +918,99 @@ fn qa13_the_admin_can_move_an_unsettled_market_only_onto_the_signers_in_force() 
     ctx(admin(), 1, T0 + 2 + NS_DAY);
     c.repin_signers(U64(id));
     assert_eq!(c.referee_of(U64(id)).unwrap().address, "0x1111111111111111111111111111111111111111");
+}
+
+// ===================================================================== upgrade 13: opening odds, seeded brackets
+
+fn tilted(c: &mut Contract, prices: Vec<u32>, b: u128) -> u64 {
+    ctx(brain(), 0, T0);
+    let week = format!("T{}", c.next_id);
+    let n = prices.len();
+    c.create_tournament_market(week, (1..=n).map(|i| i.to_string()).collect(), U64(T0 + 2 * HOUR), U128(b), Some(vec![owner_a()]), None, None, Some(prices), None).0
+}
+
+#[test]
+fn qa14_a_market_opens_at_its_measured_odds_and_reserves_the_true_worst_case() {
+    let mut c = setup();
+    upgrade7(&mut c);
+    let id = tilted(&mut c, vec![600_000, 300_000, 100_000], NEAR);
+    let m = c.get_market(U64(id)).unwrap();
+    let p: Vec<u32> = m.prices.clone();
+    assert!((p[0] as i64 - 600_000).abs() < 2_000 && (p[1] as i64 - 300_000).abs() < 2_000 && (p[2] as i64 - 100_000).abs() < 2_000, "{:?}", p);
+    // the stake is b·ln(1/0.1) = 2.303 NEAR, not b·ln 3 = 1.099
+    let reserve = c.markets.get(&id).unwrap().reserve;
+    assert!(reserve > 2_302 * NEAR / 1000 && reserve < 2_304 * NEAR / 1000, "{}", reserve);
+    assert!(m.shares.iter().all(|s| s.0 == 0), "nobody holds the tilt");
+    // a whale buys the long shot and it wins: the house loses no more than the stake, and every share pays
+    let before = c.pool_info().value.0;
+    let w = buy(&mut c, bob(), id, 2, 40 * NEAR, T0 + 1);
+    buy(&mut c, alice(), id, 0, 3 * NEAR, T0 + 2);
+    ctx(brain(), 0, T0 + 2 * HOUR);
+    c.resolve_tournament(U64(id), "3".into());
+    let end = c.get_market(U64(id)).unwrap().final_at.unwrap().0;
+    ctx(carol(), 0, end);
+    c.finalize(U64(id));
+    assert_eq!(try_claim(&mut c, id, &bob(), end + 1), Ok(w.shares[2].0));
+    assert!(try_claim(&mut c, id, &alice(), end + 1).is_err());
+    let after = c.pool_info().value.0;
+    assert!(after + reserve >= before, "the pool lost {} with a stake of {}", before - after, reserve);
+}
+
+#[test]
+fn qa15_a_tilted_market_pays_everyone_whichever_pet_wins() {
+    for winner in 0..3u8 {
+        for seed in 1..6u64 {
+            let mut c = setup();
+            upgrade7(&mut c);
+            let id = tilted(&mut c, vec![700_000, 250_000, 50_000], NEAR);
+            let mut r = Rng(seed * 7919 + winner as u64);
+            let who = [alice(), bob(), carol()];
+            for k in 0..12 {
+                let t = &who[r.below(3) as usize];
+                let o = r.below(3) as u8;
+                if r.below(3) == 0 && pos_opt(&c, id, t).is_some_and(|p| p.shares[o as usize].0 > 0) {
+                    let _ = sell_all(&mut c, id, t, o, T0 + 10 + k);
+                } else {
+                    buy(&mut c, t.clone(), id, o, (1 + r.below(30) as u128) * NEAR / 10, T0 + 10 + k);
+                }
+            }
+            ctx(brain(), 0, T0 + 2 * HOUR);
+            c.resolve_tournament(U64(id), (winner + 1).to_string());
+            let end = c.get_market(U64(id)).unwrap().final_at.unwrap().0;
+            ctx(carol(), 0, end);
+            c.finalize(U64(id));
+            for t in who.iter() {
+                if let Some(p) = pos_opt(&c, id, t) {
+                    let owed = p.shares[winner as usize].0;
+                    if owed > 0 { assert_eq!(try_claim(&mut c, id, t, end + 1), Ok(owed), "seed {} winner {}", seed, winner); }
+                }
+            }
+            assert_eq!(c.markets.get(&id).unwrap().owed, 0);
+        }
+    }
+}
+
+fn pos_opt(c: &Contract, id: u64, who: &AccountId) -> Option<PositionView> { c.position(U64(id), who.clone()) }
+
+#[test]
+fn qa16_opening_prices_are_checked_and_brackets_follow_their_seeding() {
+    let mut c = setup();
+    upgrade7(&mut c);
+    // under 2%, not adding up to 100%, a zero price: refused
+    for bad in [vec![990_000, 10_000], vec![500_000, 300_000, 100_000], vec![500_000, 500_000, 0]] {
+        assert!(panic_msg(&mut c, |c| { let _ = tilted(c, bad.clone(), NEAR); }).is_some(), "{:?} should be refused", bad);
+    }
+    let _ = tilted(&mut c, vec![600_000, 400_000, 0].into_iter().take(2).collect(), NEAR);
+    // a seeded bracket pairs as ordered: 1 v 4 and 2 v 3, then the winners in the order they won
+    let order = [0u8, 3, 1, 2];
+    assert_eq!(signed::next_slot_in(&order, &[]), Some((1, 0, 0, 3)));
+    assert_eq!(signed::next_slot_in(&order, &[0]), Some((1, 1, 1, 2)));
+    assert_eq!(signed::next_slot_in(&order, &[0, 1]), Some((2, 0, 0, 1)));
+    assert_eq!(signed::champion_in(&order, &[0, 1, 0]), Some(0));
+    // twelve pets, seeds 1–12 placed so the top two can only meet in the final
+    let twelve = [0u8, 11, 5, 6, 2, 9, 3, 8, 1, 10, 4, 7];
+    let mut winners: Vec<u8> = vec![];
+    while let Some((_, _, a, b)) = signed::next_slot_in(&twelve, &winners) { winners.push(a.min(b)); }
+    assert_eq!(signed::champion_in(&twelve, &winners), Some(0));
+    assert_eq!(signed::next_slot_in(&twelve, &winners[..winners.len() - 1]).map(|(_, _, a, b)| (a.min(b), a.max(b))), Some((0, 1)), "seed 1 meets seed 2 in the final");
 }

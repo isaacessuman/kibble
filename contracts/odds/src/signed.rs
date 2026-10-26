@@ -303,7 +303,13 @@ pub fn strict_referee_request(request_text: &str) -> Result<(), String> {
 /// (0,1), (2,3)…; an odd pet out gets a bye to the end of the next round; each next round pairs the
 /// winners in the order they won. n pets play n − 1 matches.
 pub fn next_slot(n: usize, winners: &[u8]) -> Option<(u32, u32, u8, u8)> {
-    let mut alive: Vec<u8> = (0..n as u8).collect();
+    next_slot_in(&(0..n as u8).collect::<Vec<u8>>(), winners)
+}
+
+/// `next_slot` for a seeded bracket: round 1 pairs the outcomes in `order` (a permutation of the
+/// outcome indexes), (order[0], order[1]), …, so the strongest pets can be kept apart until late.
+pub fn next_slot_in(order: &[u8], winners: &[u8]) -> Option<(u32, u32, u8, u8)> {
+    let mut alive: Vec<u8> = order.to_vec();
     let mut k = 0;
     let mut round = 1;
     while alive.len() > 1 {
@@ -328,6 +334,14 @@ pub fn next_slot(n: usize, winners: &[u8]) -> Option<(u32, u32, u8, u8)> {
 /// The champion of a complete bracket: the winner of its last match.
 pub fn champion(n: usize, winners: &[u8]) -> Option<u8> {
     if n < 2 || next_slot(n, winners).is_some() {
+        return None;
+    }
+    winners.last().copied()
+}
+
+/// `champion` for a seeded bracket.
+pub fn champion_in(order: &[u8], winners: &[u8]) -> Option<u8> {
+    if order.len() < 2 || next_slot_in(order, winners).is_some() {
         return None;
     }
     winners.last().copied()

@@ -242,3 +242,18 @@ Build: 591,382 bytes, sha256 hex `07530aff58daac338991e84e2ef035e28cbb10700cecb9
 ```bash
 cd "/Users/isaacessuman/Near Hackathon Project" && near contract deploy odds.kibble.near use-file target/near/kibble_odds/kibble_odds.wasm without-init-call network-config mainnet sign-with-keychain send
 ```
+
+## Upgrade 13 (27 Oct): fair opening odds and seeded Sunday brackets
+
+Isaac's question: if everyone knows the strongest pet will win, the market is predictable and the first trader gets the favourite cheap (paid for by the house pool). Two halves:
+
+- **Fair contests (app only):** the riddle of the day matches the pet's brain (easy for small, medium for medium, hard for big); featured duels pair pets with the same brain, closest level first; the Sunday bracket is seeded so the strongest meet late.
+- **Fair prices (this upgrade):** every `create_*_market` takes optional `prices` (ppm per outcome, each at least 2%, adding up to 100%). The market opens at those odds through a pricing-only tilt (`Key::Tilt`: micro-shares added to `q` when pricing, never held by anyone and never paid), and reserves its true worst case, `b·ln(1/p_min)`. Liabilities, settlement and refunds still use the traders' shares alone. The app (lib/opening-odds.ts) computes the prices from `content/brain-odds.json`, measured by `scripts/calib/brains.calib.ts` with the market referee, and shrinks `b` so a market's stake stays within 1.5× its even-odds stake.
+- `create_tournament_market` also takes `order` (a permutation of the field) for a bracket played on chain: round 1 pairs in that order (`signed::next_slot_in`), and the season table is unaffected (it counts wins). Views: `tilt_of(market_id)`, `bracket_order_of(market_id)`.
+- No new state layout: two new storage keys. Markets already open are unchanged. The app passes prices only once `tilt_of` answers, so it is safe before and after the deploy.
+
+133 tests (new: opening odds, true worst case, every share paid on any outcome of a tilted market over random trading, bad prices refused, seeded bracket order). Build: 606,537 bytes, sha256 hex `266c6666c5e63248c76488937272564828699aec57f74bed2909199bd70968d1`, bs58 `3azMzsJC14Gdsxn52yyHZmDYfQQdkLzNWRg42tJwpXTW`. Live before: `VbJFnSZtbcLV9u8ARFM23qwKCttmZr4gWYGoywBTtCB`.
+
+```bash
+cd "/Users/isaacessuman/Near Hackathon Project" && near contract deploy odds.kibble.near use-file target/near/kibble_odds/kibble_odds.wasm without-init-call network-config mainnet sign-with-keychain send
+```

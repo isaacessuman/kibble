@@ -9,10 +9,11 @@ import { commitDuelRiddle, commitPosted, duelsForPet, getDuel, petAnswer, runDue
 import { snapLevel, snapLevels, snapshot, snapKey } from "./odds-snap";
 import { duelIdFromOutcome } from "./guard-rules";
 import { deleteDoc, getDoc, insertDoc, putDoc } from "./db";
-import { DUEL_B, RIDDLE_B, tournamentB, book, clarify, marketForDuel, finalize, live, markets, openDuelMarket, openRiddleMarket, riddleSeal2, riddleSeal3, openSeasonMarket, openTournamentMarket, payPet, resolveDuel, refereeOf, heldBond, releaseBond, resolveRiddleSigned, resolveTournament, commitRiddle as commitOnChain, sealHeld, sealRiddle, signedMode, upgrade10, voidStale, ODDS, type Market } from "./odds";
+import { DUEL_B, RIDDLE_B, SEASON_B, takesOpening, type Opening, tournamentB, book, clarify, marketForDuel, finalize, live, markets, openDuelMarket, openRiddleMarket, riddleSeal2, riddleSeal3, openSeasonMarket, openTournamentMarket, payPet, resolveDuel, refereeOf, heldBond, releaseBond, resolveRiddleSigned, resolveTournament, commitRiddle as commitOnChain, sealHeld, sealRiddle, signedMode, upgrade10, voidStale, ODDS, type Market } from "./odds";
 import { signedPetAnswer, signedRiddleVerdict, type AnswerProof, type RiddleProof } from "./referee";
 import { commitPending, drawBracketRiddles, dropBracketRiddles, tournamentOf, weekMarket, weekOf } from "./tournament";
 import { pickRiddle, type Riddle } from "./riddles";
+import { difficultyFor, duelOpening, riddleOpening, seasonOpening, sundayOpening, tiltedB } from "./opening-odds";
 import { SEASONS, seasonMarket, standings } from "./season";
 import { checkAlerts } from "./odds-alerts";
 import { holdOf, holdingMarkets } from "./odds-holds";
@@ -139,7 +140,15 @@ async function featured(now: number): Promise<string> {
   const a = house.filter(fit), b = guests.filter(fit);
   if (!a.length || !b.length) return `featured skipped: needs an awake pet on ${PLAYERS} and on ${FEATURED_OWNER}`;
   const slot = Math.floor(bell / 3_600_000);
-  const petA = a[slot % a.length], petB = b[slot % b.length];
+  // a fair fight (Isaac, 27 Oct): the pairs with the same brain come first, then the closest levels,
+  // and the bells take turns among those, so a level 8 isn't put up against a level 1 when it needn't be
+  const tier = (l: number) => (l >= 10 ? 3 : l >= 5 ? 2 : 1);
+  const pairs = a.flatMap((x) => b.filter((y) => y.id !== x.id).map((y) => ({ x, y, gap: Math.abs(tier(x.level) - tier(y.level)) * 100 + Math.abs(x.level - y.level) })));
+  if (!pairs.length) return "featured skipped: no pair of different pets";
+  const best = Math.min(...pairs.map((q) => Math.floor(q.gap / 100)));
+  const fair = pairs.filter((q) => Math.floor(q.gap / 100) === best).sort((q, r) => q.gap - r.gap || Number(q.x.id) - Number(r.x.id) || Number(q.y.id) - Number(r.y.id));
+  const close = fair.filter((q) => q.gap - fair[0].gap <= 2);
+  const { x: petA, y: petB } = close[slot % close.length];
   if (!ps || !fs) return "featured skipped: missing keys";
   // the market must be fundable before the duel exists: the house key can't cancel a duel it made,
   // so a market that then fails to open would strand the duel and its stake until it expires
@@ -220,7 +229,10 @@ async function openFeatured(mark: string, s: Slot, duelId: number, bell: number,
   if (!(await marketForDuel(duelId).catch(() => null))) {
     if (now >= bell - MIN_MARKET_LIFE) return `featured: too close to the bell to open duel #${duelId}'s market`;
     await snapshot(snapKey.duel(duelId), [petA, petB]);
-    await openDuelMarket(duelId, petA.id, petB.id, bell, HOUSE_BARRED);
+    // upgrade 13: the market opens at the measured odds of these two brains, not at 50/50
+    const prices = duelOpening(petA.level, petB.level);
+    const o: Opening | undefined = (await takesOpening()) ? { prices, b: tiltedB(BigInt(DUEL_B), prices).toString() } : undefined;
+    await openDuelMarket(duelId, petA.id, petB.id, bell, HOUSE_BARRED, o);
   }
   // the riddle is fixed now, before the duel is accepted (lib/arena.ts commitDuelRiddle)
   // the duel is accepted only once its commitment note is on the market; otherwise the next pass retries
@@ -307,7 +319,12 @@ async function sunday(now: number): Promise<string> {
     const v10 = await signedMode();
     const levels = v10 ? (await snapLevels(snapKey.week(week))) ?? {} : {};
     const signed = v10 ? { riddlesHash: (await drawBracketRiddles(week, field.length)).hash, levels: field.map((p) => levels[p.id] ?? p.level) } : undefined;
-    await openTournamentMarket(week, field.map((p) => p.id), sundayStart, owners, signed);
+    // upgrade 13: seeded so the strongest meet late (a bracket played on chain), and priced at the
+    // chances that bracket gives each pet, from the levels it plays at
+    const atLevels = field.map((p) => ({ id: p.id, level: levels[p.id] ?? p.level, wins: p.duel_wins }));
+    const seeded = sundayOpening(atLevels);
+    const o: Opening | undefined = (await takesOpening()) ? { prices: seeded.ppm, b: tiltedB(BigInt(tournamentB(field.length)), seeded.ppm).toString(), ...(signed ? { order: seeded.order } : {}) } : undefined;
+    await openTournamentMarket(week, field.map((p) => p.id), sundayStart, owners, signed, o);
     // hold the field at once, not on the next hourly pass, so no owner can move a pet in the gap
     await holds(now).catch(() => null);
     return `sunday market: ${field.map((p) => p.name).join(", ")}`;
@@ -383,11 +400,15 @@ async function riddleOpen(now: number, all: Market[]): Promise<string> {
       // the riddle is drawn, salted and fixed first (one per pet per day, even if two runs race), and
       // its commitment goes into the very call that opens the market, so no trade can come before it
       const pendingKey = `odds-riddle-pending-${day}-${p.id}`;
-      const draft: RiddleRecord = { riddle: await pickRiddle(2), salt: randomBytes(16).toString("hex"), v: 3, hash: "", at: now };
+      // the riddle matches the pet's brain at the open (easy, medium or hard), so the question is open
+      const draft: RiddleRecord = { riddle: await pickRiddle(difficultyFor(p.level)), salt: randomBytes(16).toString("hex"), v: 3, hash: "", at: now };
       draft.hash = riddleSeal3(draft.riddle, draft.salt!);
       await insertDoc(pendingKey, "misc", draft).catch(() => false);
       const rec = (await getDoc<RiddleRecord>(pendingKey)) ?? draft;
-      const id = (await openRiddleMarket(day, p.id, close, [...new Set([owner, ...HOUSE_BARRED])], rec.hash))
+      // upgrade 13: Yes opens at how often this brain cracks a riddle of its difficulty
+      const prices = riddleOpening(p.level);
+      const o: Opening | undefined = (await takesOpening()) ? { prices, b: tiltedB(BigInt(RIDDLE_B), prices).toString() } : undefined;
+      const id = (await openRiddleMarket(day, p.id, close, [...new Set([owner, ...HOUSE_BARRED])], rec.hash, o))
         ?? (await markets(false).catch(() => [] as Market[])).find((m) => m.kind.kind === "riddle" && m.kind.day === day && m.kind.pet === p.id)?.id ?? null;
       if (id) await insertDoc(`odds-riddle-${id}`, "misc", rec).catch(() => false);
       opened.push(p.name);
@@ -589,7 +610,10 @@ async function season(now: number): Promise<string> {
       await snapshot(snapKey.season(s.id), field);
       // upgrade 10: the levels the table's tie-break uses go on chain with the market
       const levels = (await signedMode()) ? (await snapLevels(snapKey.season(s.id))) ?? {} : null;
-      await openSeasonMarket(s.id, field.map((p) => p.id), s.end, owners, levels ? field.map((p) => levels[p.id] ?? p.level) : undefined);
+      const lv = field.map((p) => ({ id: p.id, level: levels?.[p.id] ?? p.level, wins: p.duel_wins }));
+      const prices = seasonOpening(lv);
+      const o: Opening | undefined = (await takesOpening()) ? { prices, b: tiltedB(BigInt(SEASON_B), prices).toString() } : undefined;
+      await openSeasonMarket(s.id, field.map((p) => p.id), s.end, owners, levels ? field.map((p) => levels[p.id] ?? p.level) : undefined, o);
       forget("odds:markets:false");
       await seasonMarket(s).catch(() => null); // keeps its id for when newer markets push it down
       return `${s.name} market: ${field.length} pets`;

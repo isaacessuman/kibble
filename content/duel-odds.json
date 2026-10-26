@@ -1,0 +1,31 @@
+{
+  "measured_at": "2026-10-26T22:40:49.975Z",
+  "riddles": 52,
+  "note": "first = the first brain named in the pair; sides alternate to cancel position bias",
+  "pairs": {
+    "small-small": {
+      "first": 32,
+      "second": 16,
+      "draws": 4,
+      "failed": 0
+    },
+    "small-medium": {
+      "first": 16,
+      "second": 34,
+      "draws": 2,
+      "failed": 0
+    },
+    "medium-big": {
+      "first": 27,
+      "second": 21,
+      "draws": 4,
+      "failed": 0
+    },
+    "small-big": {
+      "first": 24,
+      "second": 26,
+      "draws": 2,
+      "failed": 0
+    }
+  }
+}

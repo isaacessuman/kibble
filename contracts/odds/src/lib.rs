@@ -214,6 +214,12 @@ enum Key {
     HeldBonds,
     /// the bonds in HeldBonds, summed (one entry), counted in what the contract owes
     BondsHeld,
+    /// a market's opening tilt (upgrade 13): fixed micro-shares added to `q` for pricing only, so it opens
+    /// at the odds the brain measured instead of even ones. Nobody holds them and they never pay.
+    Tilt,
+    /// a Sunday bracket's round-1 order (upgrade 13): a permutation of the outcome indexes, seeded so
+    /// the strongest pets meet late. Absent: the outcomes as listed.
+    BracketOrder,
 }
 
 fn kind_key(k: &MarketKind) -> String {
@@ -253,6 +259,22 @@ fn set_bonds_held(v: u128) {
     m.insert(0, v);
     m.flush();
 }
+
+/// The share totals a market is priced on: what traders hold plus its opening tilt (upgrade 13).
+/// Liabilities (what winners are paid) always use `m.q` alone.
+fn priced_q(id: u64, m: &Market) -> Vec<i128> {
+    let tilt = LookupMap::<u64, Vec<u128>>::new(Key::Tilt).get(&id).cloned();
+    m.q.iter().enumerate().map(|(i, x)| (*x + tilt.as_ref().and_then(|t| t.get(i).copied()).unwrap_or(0)) as i128).collect()
+}
+
+/// A bracket's round-1 order (upgrade 13), or the outcomes as listed.
+pub(crate) fn bracket_order(id: u64, n: usize) -> Vec<u8> {
+    LookupMap::<u64, Vec<u8>>::new(Key::BracketOrder).get(&id).cloned().filter(|o| o.len() == n).unwrap_or_else(|| (0..n as u8).collect())
+}
+
+/// The smallest opening price a market may start any outcome at (2%): it bounds the house's worst case
+/// at b·ln(50), and keeps every pet a real price to back.
+const MIN_OPEN_PPM: u32 = 20_000;
 
 /// What the pool loses if market `m` ends as `outcome` (round-4 audit, A2): the winning shares beyond
 /// the traders' cash, at most the stake; a void loses only its rounding allowance. Fees are left out.
@@ -736,24 +758,24 @@ impl Contract {
     /// opens in the callback only if the duel is these two pets and still to be fought (O20): a market
     /// on a duel the arena has already settled would let the brain buy a winner it knows. The market's
     /// id is the callback's return, so the call still returns it. Give it 60 Tgas or more.
-    pub fn create_duel_market(&mut self, duel_id: U64, pet_a: String, pet_b: String, close_at: U64, b: U128, barred: Vec<AccountId>) -> Promise {
+    pub fn create_duel_market(&mut self, duel_id: U64, pet_a: String, pet_b: String, close_at: U64, b: U128, barred: Vec<AccountId>, prices: Option<Vec<u32>>) -> Promise {
         self.assert_brain();
         require!(!self.kind_taken(&MarketKind::Duel { duel_id: duel_id.0 }, true), "This duel already has an open market");
         Promise::new(self.config.arena.clone())
             .function_call("get_duel".to_string(), serde_json::json!({ "duel_id": duel_id.0 }).to_string().into_bytes(), NearToken::from_yoctonear(0), GAS_VIEW)
-            .then(Self::ext(env::current_account_id()).with_static_gas(GAS_CALLBACK).on_duel_checked(duel_id, pet_a, pet_b, close_at, b, barred))
+            .then(Self::ext(env::current_account_id()).with_static_gas(GAS_CALLBACK).on_duel_checked(duel_id, pet_a, pet_b, close_at, b, barred, prices))
     }
 
     #[private]
-    pub fn on_duel_checked(&mut self, duel_id: U64, pet_a: String, pet_b: String, close_at: U64, b: U128, barred: Vec<AccountId>, #[callback_result] duel: Result<Option<Value>, PromiseError>) -> U64 {
-        self.open_duel_market(duel_id, pet_a, pet_b, close_at, b, barred, duel.ok())
+    pub fn on_duel_checked(&mut self, duel_id: U64, pet_a: String, pet_b: String, close_at: U64, b: U128, barred: Vec<AccountId>, prices: Option<Vec<u32>>, #[callback_result] duel: Result<Option<Value>, PromiseError>) -> U64 {
+        self.open_duel_market(duel_id, pet_a, pet_b, close_at, b, barred, prices, duel.ok())
     }
 
     /// Open the duel market once the arena's record of the duel is in: refused (nothing opens, nothing
     /// is reserved) unless the arena answered, the duel exists, it is between these two pets in this
     /// order, and it is open or accepted, not settled or cancelled.
     #[allow(clippy::too_many_arguments)]
-    fn open_duel_market(&mut self, duel_id: U64, pet_a: String, pet_b: String, close_at: U64, b: U128, barred: Vec<AccountId>, duel: Option<Option<Value>>) -> U64 {
+    fn open_duel_market(&mut self, duel_id: U64, pet_a: String, pet_b: String, close_at: U64, b: U128, barred: Vec<AccountId>, prices: Option<Vec<u32>>, duel: Option<Option<Value>>) -> U64 {
         let d = match duel {
             None => env::panic_str("The arena did not answer; try again"),
             Some(None) => env::panic_str("The arena has no such duel"),
@@ -765,7 +787,7 @@ impl Contract {
         // checked again here: another call may have opened one while the arena was being read
         require!(!self.kind_taken(&MarketKind::Duel { duel_id: duel_id.0 }, true), "This duel already has an open market");
         let q = format!("Who wins duel #{}: {} or {}?", duel_id.0, pet_a, pet_b);
-        self.open_market(MarketKind::Duel { duel_id: duel_id.0 }, q, vec![pet_a, pet_b], close_at.0, b.0, barred)
+        self.open_market(MarketKind::Duel { duel_id: duel_id.0 }, q, vec![pet_a, pet_b], close_at.0, b.0, barred, prices)
     }
 
     /// Brain: open the week's tournament market over `pets`, closing when the tournament starts.
@@ -774,7 +796,7 @@ impl Contract {
     /// field's levels (one per pet, in order) that settle a drawn match, and a season market open over
     /// the same field, in the same order, gets this Sunday linked to it.
     #[allow(clippy::too_many_arguments)]
-    pub fn create_tournament_market(&mut self, week: String, pets: Vec<String>, close_at: U64, b: U128, barred: Option<Vec<AccountId>>, riddles_hash: Option<String>, levels: Option<Vec<u32>>) -> U64 {
+    pub fn create_tournament_market(&mut self, week: String, pets: Vec<String>, close_at: U64, b: U128, barred: Option<Vec<AccountId>>, riddles_hash: Option<String>, levels: Option<Vec<u32>>, prices: Option<Vec<u32>>, order: Option<Vec<u8>>) -> U64 {
         self.assert_brain();
         require!(week.len() <= 16, "week too long");
         let kind = MarketKind::Tournament { week: week.clone() };
@@ -793,7 +815,18 @@ impl Contract {
         }
         let q = format!("Who wins the Sunday tournament, {}?", week);
         // the field's owners are passed in barred: an owner could otherwise bet against their own pet and let it lose
-        let id = self.open_market(kind, q, pets, close_at.0, b.0, barred.unwrap_or_default());
+        // upgrade 13: a seeded bracket (round 1 in this order); only a bracket played on chain uses it
+        if let Some(o) = order.as_ref() {
+            let mut seen = o.clone();
+            seen.sort();
+            require!(signers.is_some() && seen == (0..pets.len() as u8).collect::<Vec<u8>>(), "The bracket order must list every pet of the field once");
+        }
+        let id = self.open_market(kind, q, pets, close_at.0, b.0, barred.unwrap_or_default(), prices);
+        if let Some(o) = order {
+            let mut orders: LookupMap<u64, Vec<u8>> = LookupMap::new(Key::BracketOrder);
+            orders.insert(id.0, o);
+            orders.flush();
+        }
         if let Some((pet, mref)) = signers {
             self.pin_signers(id.0, &[(ROLE_PET, pet), (ROLE_MATCH, mref)]);
             let season_id = season.map(|(sid, _)| {
@@ -838,7 +871,7 @@ impl Contract {
     /// passed in `barred`; the riddle is sealed at the close and the pet answers without whispers.
     /// From upgrade 7 the riddle's commitment (`riddle_hash`, v3 encoding) is fixed in the same call,
     /// so no trade can come before it.
-    pub fn create_riddle_market(&mut self, day: String, pet: String, close_at: U64, b: U128, barred: Vec<AccountId>, riddle_hash: Option<String>) -> U64 {
+    pub fn create_riddle_market(&mut self, day: String, pet: String, close_at: U64, b: U128, barred: Vec<AccountId>, riddle_hash: Option<String>, prices: Option<Vec<u32>>) -> U64 {
         self.assert_brain();
         if upgrade7_from() != u64::MAX {
             require!(riddle_hash.as_deref().is_some_and(|h| referee::is_hex(h, 64)), "Pass the riddle's commitment (64 hex characters) when opening the market");
@@ -848,7 +881,7 @@ impl Contract {
         let kind = MarketKind::Riddle { day: day.clone(), pet: pet.clone() };
         require!(!self.kind_taken(&kind, false), "This pet already has a market for that day");
         let q = format!("Will pet {} crack the riddle of {}?", pet, day);
-        let id = self.open_market(kind, q, vec!["yes".into(), "no".into()], close_at.0, b.0, barred);
+        let id = self.open_market(kind, q, vec!["yes".into(), "no".into()], close_at.0, b.0, barred, prices);
         // the referee in force now is the one this market's verdict must come from (O16): a key change
         // after the open, time-locked or not, can't pick the judge of a market already trading
         if let Some(r) = self.active_referee() {
@@ -873,7 +906,7 @@ impl Contract {
     /// Brain: open a season market over `pets`; trading runs until the season ends at `close_at`.
     /// From upgrade 10 (both signers registered) it settles only on the points of its Sundays as
     /// committed on chain, and `levels` (one per pet, in order) fixes the last tie-break but one.
-    pub fn create_season_market(&mut self, season: String, pets: Vec<String>, close_at: U64, b: U128, barred: Option<Vec<AccountId>>, levels: Option<Vec<u32>>) -> U64 {
+    pub fn create_season_market(&mut self, season: String, pets: Vec<String>, close_at: U64, b: U128, barred: Option<Vec<AccountId>>, levels: Option<Vec<u32>>, prices: Option<Vec<u32>>) -> U64 {
         self.assert_brain();
         require!(season.len() <= 16, "season too long");
         let kind = MarketKind::Season { season: season.clone() };
@@ -883,7 +916,7 @@ impl Contract {
             require!(levels.as_ref().is_some_and(|l| l.len() == pets.len()), "Pass one level per pet of the field");
         }
         let q = format!("Which pet tops {}?", season);
-        let id = self.open_market(kind, q, pets, close_at.0, b.0, barred.unwrap_or_default());
+        let id = self.open_market(kind, q, pets, close_at.0, b.0, barred.unwrap_or_default(), prices);
         if v10 {
             let mut seasons: LookupMap<u64, SeasonBook> = LookupMap::new(Key::Seasons);
             seasons.insert(id.0, SeasonBook { levels: levels.unwrap(), weeks: vec![] });
@@ -892,7 +925,7 @@ impl Contract {
         id
     }
 
-    fn open_market(&mut self, kind: MarketKind, question: String, outcomes: Vec<String>, close_at: u64, b: u128, mut barred: Vec<AccountId>) -> U64 {
+    fn open_market(&mut self, kind: MarketKind, question: String, outcomes: Vec<String>, close_at: u64, b: u128, mut barred: Vec<AccountId>, prices: Option<Vec<u32>>) -> U64 {
         require!(outcomes.len() >= 2 && outcomes.len() <= MAX_OUTCOMES, "Between 2 and 16 outcomes");
         let mut seen = outcomes.clone();
         seen.sort();
@@ -905,7 +938,22 @@ impl Contract {
         require!(close_at >= env::block_timestamp() + MIN_LIFETIME_NS, "A market trades for an hour at least");
         require!(close_at <= env::block_timestamp() + 120 * NS_DAY, "Closes too far in the future (120 days at most)");
         require!((MICRO * 10_000..=MICRO * 1_000_000_000).contains(&b), "b between 0.01 and 1000 NEAR");
-        let reserve = yocto(lmsr::max_loss(micro(b), outcomes.len()));
+        // upgrade 13: a market may open at measured odds instead of even ones. Its tilt is fixed micro-shares
+        // for pricing only (priced_q), and its stake is the house's true worst case from there: the
+        // cheapest outcome winning, C(tilt) − 0 = b·ln(1/p_min), which is at most b·ln 50
+        let tilt: Option<Vec<u128>> = prices.map(|p| {
+            require!(p.len() == outcomes.len(), "One opening price per outcome");
+            require!(p.iter().all(|x| *x >= MIN_OPEN_PPM && *x <= 1_000_000), "Opening prices are between 2% and 100%");
+            let sum: u64 = p.iter().map(|x| *x as u64).sum();
+            require!((990_000..=1_010_000).contains(&sum), "Opening prices add up to 100%");
+            let min = *p.iter().min().unwrap() as i128;
+            let bm = micro(b);
+            p.iter().map(|x| (bm * lmsr::ln_fp(*x as i128 * FP / min) / FP) as u128).collect()
+        });
+        let reserve = match tilt.as_ref() {
+            Some(t) => yocto(lmsr::cost(&t.iter().map(|x| *x as i128).collect::<Vec<i128>>(), micro(b)) + 1),
+            None => yocto(lmsr::max_loss(micro(b), outcomes.len())),
+        };
         // a real stake per market, and a cap on how many are open at once (O21)
         require!(reserve >= MIN_RESERVE, "b too small: a market must put at least 0.05 NEAR at stake (b ln n)");
         let mut open = pool::open_ids();
@@ -952,6 +1000,11 @@ impl Contract {
             kind, question, outcomes, b: b / MICRO, q: vec![0; n], close_at, created_at: env::block_timestamp(), status: Status::Open, winner: None,
             reserve, cash: 0, fee_treasury: 0, fee_pets: vec![0; n], owed: 0, volume: 0, trades: 0, sealed_hash: None, barred, resolving: false,
         });
+        if let Some(t) = tilt.filter(|t| t.iter().any(|x| *x > 0)) {
+            let mut tilts: LookupMap<u64, Vec<u128>> = LookupMap::new(Key::Tilt);
+            tilts.insert(id, t);
+            tilts.flush();
+        }
         log!("EVENT_JSON:{}", serde_json::json!({"standard":"kibble-odds","version":"1.0.0","event":"market_open","data":{"id":U64(id)}}));
         U64(id)
     }
@@ -978,7 +1031,7 @@ impl Contract {
         let mut pos = self.positions.get(&key).cloned().expect("You hold no shares here");
         let sh = (shares.0 / MICRO) as i128;
         require!(sh > 0 && (sh as u128) <= pos.shares[i], "You don't hold that many shares");
-        let q: Vec<i128> = m.q.iter().map(|x| *x as i128).collect();
+        let q: Vec<i128> = priced_q(market_id.0, &m);
         let gross = yocto(lmsr::proceeds_for(&q, m.b as i128, i, sh));
         require!(!self.paused(market_id.0, now), "Trading is paused for a few minutes after a clarification");
         require!(!guarded(market_id.0), "The guardian has paused this market");
@@ -1104,7 +1157,7 @@ impl Contract {
         let m = self.markets.get(&market_id).cloned().unwrap();
         let i = outcome as usize;
         let storage = self.storage_due(market_id, &who);
-        let q: Vec<i128> = m.q.iter().map(|x| *x as i128).collect();
+        let q: Vec<i128> = priced_q(market_id, &m);
         let fee = buy_fee(amount - storage, ppm(lmsr::prices(&q, m.b as i128)[i]));
         let spend = amount - storage - fee;
         let sh = lmsr::shares_for(&q, m.b as i128, i, micro(spend));
@@ -1140,7 +1193,7 @@ impl Contract {
     fn cost_of_shares(&self, market_id: u64, i: usize, sh: i128, who: &AccountId) -> (u128, u128, u128, u128) {
         let m = self.markets.get(&market_id).expect("No such market");
         let storage = self.storage_due(market_id, who);
-        let q: Vec<i128> = m.q.iter().map(|x| *x as i128).collect();
+        let q: Vec<i128> = priced_q(market_id, &m);
         let mut after = q.clone();
         after[i] += sh;
         let cost = yocto(lmsr::cost(&after, m.b as i128) - lmsr::cost(&q, m.b as i128) + 1);
@@ -1223,7 +1276,7 @@ impl Contract {
         let i = outcome as usize;
         let sh = (shares.0 / MICRO) as i128;
         let (total, cost, fee, _) = self.cost_of_shares(market_id.0, i, sh, &account_id);
-        let q: Vec<i128> = m.q.iter().map(|x| *x as i128).collect();
+        let q: Vec<i128> = priced_q(market_id.0, &m);
         let mut after = q.clone();
         after[i] += sh;
         let avg = if sh > 0 { (micro(cost) * 1_000_000 / sh) as u32 } else { 0 };
@@ -1231,7 +1284,7 @@ impl Contract {
     }
 
     fn log_trade(&mut self, id: u64, m: &Market, i: usize, buy: bool, shares: u128, near: u128) {
-        let q: Vec<i128> = m.q.iter().map(|x| *x as i128).collect();
+        let q: Vec<i128> = priced_q(id, &m);
         let p = lmsr::prices(&q, m.b as i128)[i];
         // only trades of 0.01 NEAR or more go in the log (A5): the event below records every trade
         if near >= LOG_MIN {
@@ -1398,7 +1451,7 @@ impl Contract {
         let winner = m.outcomes.iter().position(|o| *o == champion).map(|i| i as u8);
         let mut fixed = false;
         if let Some(b) = LookupMap::<u64, Bracket>::new(Key::Brackets).get(&market_id.0) {
-            let c = signed::champion(m.outcomes.len(), &b.winners);
+            let c = signed::champion_in(&bracket_order(market_id.0, m.outcomes.len()), &b.winners);
             require!(c.is_some(), "Commit every match of the bracket first");
             require!(winner == c, "The champion must be the winner of the committed final");
             fixed = true;
@@ -1431,7 +1484,7 @@ impl Contract {
         require!(env::block_timestamp() >= m.close_at, "The tournament hasn't started");
         require!(!LookupMap::<u64, Proposal>::new(Key::Proposals).contains_key(&id), "A result is already proposed");
         let n = m.outcomes.len();
-        let (r, i, a, z) = signed::next_slot(n, &b.winners).expect("Every match of this bracket is committed");
+        let (r, i, a, z) = signed::next_slot_in(&bracket_order(id, n), &b.winners).expect("Every match of this bracket is committed");
         require!((round, index) == (r, i), format!("Matches are committed in bracket order: next is round {} match {}", r, i));
         signed::check_riddle_slot(&b.riddles_hash, &riddle_seals, n, b.winners.len(), &riddle).unwrap_or_else(|e| env::panic_str(&e));
         let at: LookupMap<(u64, u8), Referee> = LookupMap::new(Key::SignersAt);
@@ -1535,6 +1588,18 @@ impl Contract {
 
     /// The referee a riddle market's verdict must come from: the one in force when it opened, or, for a
     /// market opened before that was recorded, the one in force now.
+    /// Upgrade 13: a market's opening tilt (micro-shares, pricing only), or null for one that opened at
+    /// even odds. Its existence also tells the app this contract takes opening prices.
+    pub fn tilt_of(&self, market_id: U64) -> Option<Vec<U128>> {
+        LookupMap::<u64, Vec<u128>>::new(Key::Tilt).get(&market_id.0).map(|t| t.iter().map(|x| U128(*x)).collect())
+    }
+
+    /// Upgrade 13: the order a Sunday bracket's first round is paired in (outcome indexes).
+    pub fn bracket_order_of(&self, market_id: U64) -> Vec<u8> {
+        let n = self.markets.get(&market_id.0).map(|m| m.outcomes.len()).unwrap_or(0);
+        bracket_order(market_id.0, n)
+    }
+
     pub fn referee_of(&self, market_id: U64) -> Option<Referee> {
         LookupMap::<u64, Referee>::new(Key::RefereeAt).get(&market_id.0).cloned().or_else(|| self.active_referee())
     }
@@ -1589,8 +1654,9 @@ impl Contract {
             let bracket = LookupMap::<u64, Bracket>::new(Key::Brackets).get(&id.0).cloned().and_then(|b| {
                 let m = self.markets.get(&id.0)?;
                 let n = m.outcomes.len();
-                let next = signed::next_slot(n, &b.winners).map(|(r, i, a, z)| (r, i, m.outcomes[a as usize].clone(), m.outcomes[z as usize].clone()));
-                let champion = signed::champion(n, &b.winners).map(|c| m.outcomes[c as usize].clone());
+                let order = bracket_order(id.0, n);
+                let next = signed::next_slot_in(&order, &b.winners).map(|(r, i, a, z)| (r, i, m.outcomes[a as usize].clone(), m.outcomes[z as usize].clone()));
+                let champion = signed::champion_in(&order, &b.winners).map(|c| m.outcomes[c as usize].clone());
                 Some(BracketView { bracket: b, next, champion })
             });
             MarketSigners { pet_answer: at.get(&(id.0, ROLE_PET)).cloned(), match_referee: at.get(&(id.0, ROLE_MATCH)).cloned(), bracket, season: self.season_view(id.0) }
@@ -1621,7 +1687,7 @@ impl Contract {
                 void_week = Some(*w);
             }
             let Some(b) = brackets.get(&w.0) else { continue };
-            let champ = signed::champion(t.outcomes.len(), &b.winners);
+            let champ = signed::champion_in(&bracket_order(w.0, t.outcomes.len()), &b.winners);
             if t.status == Status::Resolved && champ.is_some() && t.winner == champ && t.outcomes == m.outcomes {
                 counted.push(*w);
                 weeks.push(b.winners.clone());
@@ -2332,7 +2398,7 @@ impl Contract {
         let m = self.markets.get(&market_id.0).expect("No such market");
         require!((outcome as usize) < m.outcomes.len(), "No such outcome");
         let i = outcome as usize;
-        let q: Vec<i128> = m.q.iter().map(|x| *x as i128).collect();
+        let q: Vec<i128> = priced_q(market_id.0, &m);
         let storage = account_id.map(|a| self.storage_due(market_id.0, &a)).unwrap_or(storage_charge(market_id.0));
         let avail = near.0 - storage.min(near.0);
         let fee = buy_fee(avail, ppm(lmsr::prices(&q, m.b as i128)[i]));
@@ -2350,8 +2416,8 @@ impl Contract {
         let m = self.markets.get(&market_id.0).expect("No such market");
         require!((outcome as usize) < m.outcomes.len(), "No such outcome");
         let i = outcome as usize;
-        let q: Vec<i128> = m.q.iter().map(|x| *x as i128).collect();
-        let sh = ((shares.0 / MICRO) as i128).min(q[i]);
+        let q: Vec<i128> = priced_q(market_id.0, &m);
+        let sh = ((shares.0 / MICRO) as i128).min(m.q[i] as i128);
         let gross = yocto(lmsr::proceeds_for(&q, m.b as i128, i, sh));
         let fee = sell_fee(gross, sh as u128 * MICRO);
         let mut after = q.clone();
@@ -2463,7 +2529,7 @@ impl Contract {
     }
 
     fn view(&self, id: u64, m: &Market) -> MarketView {
-        let q: Vec<i128> = m.q.iter().map(|x| *x as i128).collect();
+        let q: Vec<i128> = priced_q(id, &m);
         let prices = match (m.status, m.winner) {
             (Status::Resolved, Some(w)) => (0..m.outcomes.len()).map(|i| if i == w as usize { 1_000_000 } else { 0 }).collect(),
             _ => lmsr::prices(&q, m.b as i128).into_iter().map(ppm).collect(),
@@ -2501,7 +2567,7 @@ impl Contract {
     fn view_position(&self, id: u64, p: &Position) -> PositionView {
         let m = self.markets.get(&id).expect("No such market");
         let value_now = if m.status == Status::Open && env::block_timestamp() < m.close_at {
-            let mut q: Vec<i128> = m.q.iter().map(|x| *x as i128).collect();
+            let mut q: Vec<i128> = priced_q(id, &m);
             let mut v = 0u128;
             for (i, s) in p.shares.iter().enumerate() {
                 if *s > 0 {

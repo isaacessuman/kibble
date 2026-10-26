@@ -90,14 +90,20 @@ export const TOURNAMENT_B = (2n * NEAR).toString(); // 2 NEAR
 export const RIDDLE_B = NEAR.toString();
 export const SEASON_B = NEAR.toString();
 
-export const openDuelMarket = (duelId: number, petA: string, petB: string, closeAtMs: number, barred: string[]) =>
+/** Upgrade 13: whether the contract opens markets at given prices (lib/opening-odds.ts). */
+export const takesOpening = () => cached("odds:tilt", 600_000, () => near().view(ODDS, "tilt_of", { market_id: "0" }).then(() => true).catch(() => false));
+/** A market's opening prices (ppm), b scaled to keep its stake (tiltedB), and a Sunday's seeding. */
+export type Opening = { prices: number[]; b: string; order?: number[] };
+const opening = (o?: Opening) => (o ? { prices: o.prices, ...(o.order ? { order: o.order } : {}) } : {});
+
+export const openDuelMarket = (duelId: number, petA: string, petB: string, closeAtMs: number, barred: string[], o?: Opening) =>
   // the contract checks the duel with the arena first (round-3 audit O20), so this call needs more gas
-  call("create_duel_market", { duel_id: String(duelId), pet_a: petA, pet_b: petB, close_at: String(BigInt(closeAtMs) * 1_000_000n), b: DUEL_B, barred }, "100 Tgas");
+  call("create_duel_market", { duel_id: String(duelId), pet_a: petA, pet_b: petB, close_at: String(BigInt(closeAtMs) * 1_000_000n), b: o?.b ?? DUEL_B, barred, ...opening(o) }, "100 Tgas");
 /** `barred`: the field's owners, so nobody can bet against their own pet and then let it lose.
     `signed` (upgrade 10, once both signers are registered): the commitment of the bracket's riddles
     and the field's levels at the open, one per pet in order. */
-export const openTournamentMarket = (week: string, pets: string[], closeAtMs: number, barred: string[] = [], signed?: { riddlesHash: string; levels: number[] }) =>
-  call("create_tournament_market", { week: week.replace(/^\d{4}-/, ""), pets, close_at: String(BigInt(closeAtMs) * 1_000_000n), b: tournamentB(pets.length), barred, ...(signed ? { riddles_hash: signed.riddlesHash, levels: signed.levels } : {}) });
+export const openTournamentMarket = (week: string, pets: string[], closeAtMs: number, barred: string[] = [], signed?: { riddlesHash: string; levels: number[] }, o?: Opening) =>
+  call("create_tournament_market", { week: week.replace(/^\d{4}-/, ""), pets, close_at: String(BigInt(closeAtMs) * 1_000_000n), b: o?.b ?? tournamentB(pets.length), barred, ...(signed ? { riddles_hash: signed.riddlesHash, levels: signed.levels } : {}), ...opening(signed ? o : o && { ...o, order: undefined }) });
 /** A Sunday market's b: 2 NEAR for eight pets; a bigger field (a whole season) gets a smaller b, so
     its worst case (b ln n) stays where an eight-pet market's is and inside the pool's caps. */
 export function tournamentB(n: number): string {
@@ -111,15 +117,17 @@ export const heldBond = (marketId: string) => view<[string, string, string] | nu
 export const releaseBond = (marketId: string) => call("release_bond", { market_id: marketId }, "30 Tgas");
 export const resolveTournament = (marketId: string, champion: string) => call("resolve_tournament", { market_id: marketId, champion });
 /** Opens the market and returns its id. */
-export async function openRiddleMarket(day: string, pet: string, closeAtMs: number, barred: string[], riddleHash: string): Promise<string | null> {
+export async function openRiddleMarket(day: string, pet: string, closeAtMs: number, barred: string[], riddleHash: string, o?: Opening): Promise<string | null> {
   // from upgrade 7 the riddle's commitment is fixed in the same call that opens the market
-  const out = (await call("create_riddle_market", { day, pet, close_at: String(BigInt(closeAtMs) * 1_000_000n), b: RIDDLE_B, barred, riddle_hash: riddleHash })) as { status?: { SuccessValue?: string } } | undefined;
+  const out = (await call("create_riddle_market", { day, pet, close_at: String(BigInt(closeAtMs) * 1_000_000n), b: o?.b ?? RIDDLE_B, barred, riddle_hash: riddleHash, ...opening(o) })) as { status?: { SuccessValue?: string } } | undefined;
   const v = out?.status?.SuccessValue;
   try { return v ? String(JSON.parse(Buffer.from(v, "base64").toString("utf8"))) : null; } catch { return null; }
 }
 /** `levels` (upgrade 10): the field's levels at the open, one per pet in order (a season tie-break). */
-export const openSeasonMarket = (season: string, pets: string[], closeAtMs: number, barred: string[] = [], levels?: number[]) =>
-  call("create_season_market", { season, pets, close_at: String(BigInt(closeAtMs) * 1_000_000n), b: SEASON_B, barred, ...(levels ? { levels } : {}) });
+export const openSeasonMarket = (season: string, pets: string[], closeAtMs: number, barred: string[] = [], levels?: number[], o?: Opening) =>
+  call("create_season_market", { season, pets, close_at: String(BigInt(closeAtMs) * 1_000_000n), b: o?.b ?? SEASON_B, barred, ...(levels ? { levels } : {}), ...opening(o) });
+/** Upgrade 13: the order a Sunday bracket's first round is paired in (outcome indexes). */
+export const bracketOrderOf = (marketId: string) => view<number[]>("bracket_order_of", { market_id: marketId }).catch(() => null);
 /** The riddle behind a market's commitment, revealed at settlement (see riddlePreimage). */
 export type RiddleReveal = { id: string; text: string; answer: string; accepted: string[]; salt: string };
 /** Commit a riddle market to its riddle on chain, before anyone trades (upgrade 6). */

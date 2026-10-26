@@ -1,0 +1,70 @@
+{
+  "measured_at": "2026-10-26T22:25:46.964Z",
+  "runs_per_riddle": 2,
+  "riddles": 52,
+  "referee": "market referee (signed)",
+  "rates": {
+    "small": {
+      "1": {
+        "rate": 0.889,
+        "cracked": 32,
+        "tried": 36
+      },
+      "2": {
+        "rate": 0.881,
+        "cracked": 37,
+        "tried": 42
+      },
+      "3": {
+        "rate": 0.654,
+        "cracked": 17,
+        "tried": 26
+      }
+    },
+    "medium": {
+      "1": {
+        "rate": 0.944,
+        "cracked": 34,
+        "tried": 36
+      },
+      "2": {
+        "rate": 0.929,
+        "cracked": 39,
+        "tried": 42
+      },
+      "3": {
+        "rate": 0.731,
+        "cracked": 19,
+        "tried": 26
+      }
+    },
+    "big": {
+      "1": {
+        "rate": 0.944,
+        "cracked": 34,
+        "tried": 36
+      },
+      "2": {
+        "rate": 0.976,
+        "cracked": 41,
+        "tried": 42
+      },
+      "3": {
+        "rate": 0.846,
+        "cracked": 22,
+        "tried": 26
+      }
+    }
+  },
+  "failed": {
+    "small:1": 0,
+    "small:2": 0,
+    "small:3": 0,
+    "medium:1": 0,
+    "medium:2": 0,
+    "medium:3": 0,
+    "big:1": 0,
+    "big:2": 0,
+    "big:3": 0
+  }
+}
