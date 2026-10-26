@@ -279,7 +279,7 @@ fn listing_via_approval_then_buy_pays_seller_minus_fee() {
     let _ = c.buy("1".into());
     assert!(c.get_listing("1".into()).is_none(), "listing is consumed on buy");
     testing_env!(ctx(arena_acct(), 0).build());
-    let _ = c.on_sold("1".into(), alice(), bob(), U128(2 * NEAR), U128(2 * NEAR), Ok(()));
+    let _ = c.on_sold("1".into(), alice(), bob(), U128(2 * NEAR), U128(2 * NEAR), Some(300), Ok(()));
     assert_eq!(c.fees_balance().0, 2 * NEAR * 300 / 10_000, "3% sale fee kept");
 }
 
@@ -291,7 +291,7 @@ fn failed_transfer_refunds_the_buyer_and_keeps_no_fee() {
     testing_env!(ctx(bob(), NEAR).build());
     let _ = c.buy("1".into());
     testing_env!(ctx(arena_acct(), 0).build());
-    let _ = c.on_sold("1".into(), alice(), bob(), U128(NEAR), U128(NEAR), Err(PromiseError::Failed));
+    let _ = c.on_sold("1".into(), alice(), bob(), U128(NEAR), U128(NEAR), None, Err(PromiseError::Failed));
     assert_eq!(c.fees_balance().0, 0);
 }
 
@@ -778,4 +778,543 @@ fn a_poster_cannot_hire_their_own_pet() {
     testing_env!(ctx(alice(), NEAR / 4).build());
     c.post_job("naming".into(), "briefhash".into());
     let _ = c.apply(1, "7".into());
+}
+
+// ------------------------------------------------------------- the 26 Oct audit (A3, A5-A9)
+// The proofs of the findings, turned round: each now shows the fix holds.
+
+mod audit_fixes {
+    use super::*;
+    use near_sdk::mock::MockAction;
+    use near_sdk::test_utils::get_created_receipts;
+    use near_sdk::{PromiseResult, RuntimeFeesConfig};
+
+    /// The calls this receipt made: (receiver, method, args as text, deposit, raw args).
+    fn calls() -> Vec<(String, String, String, u128, Vec<u8>)> {
+        get_created_receipts()
+            .into_iter()
+            .flat_map(|r| {
+                let to = r.receiver_id.to_string();
+                r.actions.into_iter().filter_map(move |a| match a {
+                    MockAction::FunctionCallWeight { method_name, args, attached_deposit, .. } => {
+                        Some((to.clone(), String::from_utf8(method_name).unwrap(), String::from_utf8_lossy(&args).into_owned(), attached_deposit.as_yoctonear(), args))
+                    }
+                    MockAction::Transfer { deposit, .. } => Some((to.clone(), "transfer".into(), String::new(), deposit.as_yoctonear(), vec![])),
+                    _ => None,
+                })
+            })
+            .collect()
+    }
+    fn method(name: &str) -> Vec<(String, String, String, u128, Vec<u8>)> {
+        calls().into_iter().filter(|c| c.1 == name).collect()
+    }
+    /// The arena running a callback that sees these promise results.
+    fn callback(ts: u64, results: Vec<PromiseResult>) {
+        testing_env!(ctx(arena_acct(), 0).block_timestamp(ts).build(), near_sdk::test_vm_config(), RuntimeFeesConfig::test(), Default::default(), results);
+    }
+    fn ok() -> PromiseResult {
+        PromiseResult::Successful(vec![])
+    }
+
+    /// An accepted duel between pets 1 (alice) and 2 (bob), accepted at `ts`.
+    fn accepted_duel(c: &mut Contract, ts: u64) -> DuelId {
+        let id = open_duel(c);
+        testing_env!(ctx(bob(), 0).block_timestamp(ts).build());
+        accept(c, id);
+        testing_env!(ctx(arena_acct(), 0).block_timestamp(ts).build());
+        assert!(c.on_stake_locked(id, true, bob(), Ok(true)));
+        id
+    }
+
+    fn settle_a_wins(c: &mut Contract, id: DuelId, ts: u64) -> Vec<Leg> {
+        testing_env!(ctx(brain(), 0).block_timestamp(ts).build());
+        let _ = c.settle_duel(id, "h".into(), None, Winner::A, "won".into());
+        let cb = method("on_legs");
+        assert_eq!(cb.len(), 1, "one callback reads every leg");
+        let (_, legs): (DuelId, Vec<Leg>) = near_sdk::borsh::from_slice(&cb[0].4).unwrap();
+        legs
+    }
+
+    // ---- A6: open-challenge caps hold for creates that land before their callbacks
+
+    #[test]
+    fn batched_creates_are_refused_past_the_cap() {
+        let mut c = setup();
+        testing_env!(ctx(alice(), 0).build());
+        for _ in 0..3 {
+            let _ = c.create_duel("1".into(), "2".into(), U128(NEAR / 100));
+        }
+        let fourth = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            let _ = c.create_duel("1".into(), "2".into(), U128(NEAR / 100));
+        }));
+        assert!(fourth.is_err(), "the fourth create in the same block is refused, before any lock landed");
+        // ten challengers at one pet, then the eleventh is refused
+        for i in 0..10 {
+            let _ = c.create_duel(format!("{}", 100 + i), "3".into(), U128(NEAR / 100));
+        }
+        let eleventh = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            let _ = c.create_duel("200".into(), "3".into(), U128(NEAR / 100));
+        }));
+        assert!(eleventh.is_err(), "pet 3 has ten challenges waiting");
+    }
+
+    #[test]
+    fn every_way_a_challenge_ends_gives_its_slot_back() {
+        let mut c = setup();
+        let count = || (open_count(StorageKey::OpenByPet, &"1".to_string()), open_count(StorageKey::OpenAtPet, &"2".to_string()));
+        // lock failure
+        testing_env!(ctx(alice(), 0).build());
+        let _ = c.create_duel("1".into(), "2".into(), U128(NEAR / 100));
+        assert_eq!(count(), (1, 1), "counted from create_duel, while still locking");
+        testing_env!(ctx(arena_acct(), 0).build());
+        assert!(!c.on_stake_locked(1, false, alice(), Ok(false)));
+        assert_eq!(count(), (0, 0));
+        // cancel: the slot comes back only once the stake is unlocked
+        testing_env!(ctx(alice(), 0).build());
+        let _ = c.create_duel("1".into(), "2".into(), U128(NEAR / 100));
+        testing_env!(ctx(arena_acct(), 0).build());
+        assert!(c.on_stake_locked(2, false, alice(), Ok(true)));
+        testing_env!(ctx(alice(), 0).build());
+        let _ = c.cancel_duel(2);
+        assert_eq!(count(), (1, 1));
+        testing_env!(ctx(arena_acct(), 0).build());
+        c.on_cancel_unlocked(2, Err(PromiseError::Failed));
+        assert_eq!(count(), (1, 1), "a failed unlock leaves it open, still counted");
+        testing_env!(ctx(alice(), 0).build());
+        let _ = c.cancel_duel(2);
+        testing_env!(ctx(arena_acct(), 0).build());
+        c.on_cancel_unlocked(2, Ok(()));
+        assert_eq!(count(), (0, 0));
+        // accept (a failed accept keeps it counted)
+        testing_env!(ctx(alice(), 0).build());
+        let _ = c.create_duel("1".into(), "2".into(), U128(NEAR / 100));
+        testing_env!(ctx(arena_acct(), 0).build());
+        assert!(c.on_stake_locked(3, false, alice(), Ok(true)));
+        testing_env!(ctx(bob(), 0).build());
+        accept(&mut c, 3);
+        testing_env!(ctx(arena_acct(), 0).build());
+        assert!(!c.on_stake_locked(3, true, bob(), Ok(false)));
+        assert_eq!(count(), (1, 1));
+        testing_env!(ctx(bob(), 0).build());
+        accept(&mut c, 3);
+        testing_env!(ctx(arena_acct(), 0).build());
+        assert!(c.on_stake_locked(3, true, bob(), Ok(true)));
+        assert_eq!(count(), (0, 0));
+        // expire
+        testing_env!(ctx(alice(), 0).build());
+        let _ = c.create_duel("1".into(), "2".into(), U128(NEAR / 100));
+        testing_env!(ctx(arena_acct(), 0).build());
+        assert!(c.on_stake_locked(4, false, alice(), Ok(true)));
+        testing_env!(ctx(bob(), 0).block_timestamp(1_000 + 2 * DAY_NS).build());
+        let _ = c.expire_duel(4);
+        testing_env!(ctx(arena_acct(), 0).build());
+        c.on_cancel_unlocked(4, Ok(()));
+        assert_eq!(count(), (0, 0));
+        // decline
+        testing_env!(ctx(alice(), 0).build());
+        let _ = c.create_duel("1".into(), "2".into(), U128(NEAR / 100));
+        testing_env!(ctx(arena_acct(), 0).build());
+        assert!(c.on_stake_locked(5, false, alice(), Ok(true)));
+        assert!(matches!(c.on_decline_checked(5, bob(), Ok(true)), PromiseOrValue::Promise(_)));
+        c.on_cancel_unlocked(5, Ok(()));
+        assert_eq!(count(), (0, 0));
+        assert!(c.duels_by_pet.get(&"1".to_string()).map(|l| l.len()).unwrap_or(0) == 1, "only the accepted duel stays in the history");
+    }
+
+    // ---- A5: nothing is pruned while its money is moving
+
+    #[test]
+    fn prune_waits_for_an_inflight_credit() {
+        let mut c = setup();
+        let id = delivered_job(&mut c);
+        let t = 1_000 + 31 * DAY_NS;
+        testing_env!(ctx(alice(), 0).block_timestamp(t).build());
+        let _ = c.accept(id, 5);
+        let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            testing_env!(ctx(bob(), 0).block_timestamp(t).build());
+            c.prune_job(id);
+        }));
+        assert!(r.is_err(), "the credit is still in flight");
+        assert!(c.prunable_jobs(None, None).ids.is_empty());
+        // the credit fails (the worker retired): the job is back to delivered, bounty owed again
+        testing_env!(ctx(arena_acct(), 0).block_timestamp(t).build());
+        let _ = c.on_credited(id, U128(NEAR / 20 * 500 / 10_000), Some(5), Err(PromiseError::Failed));
+        assert_eq!(c.get_job(id).unwrap().status, JobStatus::Delivered);
+        assert_eq!(c.owed().0, NEAR / 20);
+    }
+
+    #[test]
+    fn prune_waits_for_an_inflight_refund() {
+        let mut c = setup();
+        testing_env!(ctx(alice(), NEAR / 20).build());
+        let job = c.post_job("naming".into(), "h".into());
+        let t = 1_000 + 31 * DAY_NS;
+        testing_env!(ctx(alice(), 0).block_timestamp(t).build());
+        let _ = c.cancel_job(job.id);
+        let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            testing_env!(ctx(bob(), 0).block_timestamp(t).build());
+            c.prune_job(job.id);
+        }));
+        assert!(r.is_err());
+        testing_env!(ctx(arena_acct(), 0).block_timestamp(t).build());
+        c.on_refunded(job.id, JobStatus::Open, Err(PromiseError::Failed));
+        assert_eq!(c.get_job(job.id).unwrap().status, JobStatus::Open, "the failed refund can be tried again");
+    }
+
+    #[test]
+    fn prune_waits_for_an_inflight_cancel() {
+        let mut c = setup();
+        let id = open_duel(&mut c);
+        // a pre-upgrade cancelled record would be prunable by age; while its unlock is moving it is not
+        testing_env!(ctx(alice(), 0).block_timestamp(1_000 + 31 * DAY_NS).build());
+        let _ = c.cancel_duel(id);
+        let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            testing_env!(ctx(bob(), 0).block_timestamp(1_000 + 31 * DAY_NS).build());
+            c.prune_duel(id);
+        }));
+        assert!(r.is_err());
+        testing_env!(ctx(arena_acct(), 0).build());
+        c.on_cancel_unlocked(id, Err(PromiseError::Failed));
+        assert_eq!(c.get_duel(id).unwrap().status, DuelStatus::Open);
+    }
+
+    // ---- A8: late accepts, and the prune clock
+
+    #[test]
+    #[should_panic(expected = "This challenge has expired")]
+    fn an_expired_challenge_cannot_be_accepted() {
+        let mut c = setup();
+        let id = open_duel(&mut c);
+        testing_env!(ctx(bob(), 0).block_timestamp(1_000 + 2 * DAY_NS).build());
+        let _ = c.accept_duel(id);
+    }
+
+    #[test]
+    fn a_settled_duel_is_kept_30_days_after_it_settles() {
+        let mut c = setup();
+        // accepted (within its two days) and settled on day 31 of its life
+        let id = accepted_duel(&mut c, 1_000 + DAY_NS);
+        let t = 1_000 + 31 * DAY_NS;
+        let _ = settle_a_wins(&mut c, id, t);
+        let early = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            testing_env!(ctx(bob(), 0).block_timestamp(t + 1).build());
+            c.prune_duel(id);
+        }));
+        assert!(early.is_err(), "in flight");
+        callback(t, vec![ok(), ok(), ok(), ok()]);
+        c.on_legs(id, vec![]);
+        let early = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            testing_env!(ctx(bob(), 0).block_timestamp(t + 29 * DAY_NS).build());
+            c.prune_duel(id);
+        }));
+        assert!(early.is_err(), "29 days after settling is too early, however old the duel");
+        testing_env!(ctx(bob(), 0).block_timestamp(t + 30 * DAY_NS + 1).build());
+        assert_eq!(c.prunable_duels(None, None).ids, vec![id]);
+        c.prune_duel(id);
+        assert!(c.get_duel(id).is_none());
+        assert!(c.prunable_duels(None, None).ids.is_empty());
+    }
+
+    #[test]
+    fn a_job_is_kept_30_days_after_it_is_paid() {
+        let mut c = setup();
+        let id = delivered_job(&mut c);
+        let t = 1_000 + 40 * DAY_NS;
+        testing_env!(ctx(alice(), 0).block_timestamp(t).build());
+        let _ = c.accept(id, 4);
+        testing_env!(ctx(arena_acct(), 0).block_timestamp(t).build());
+        let _ = c.on_credited(id, U128(NEAR / 20 * 500 / 10_000), Some(4), Ok(near_sdk::serde_json::json!({})));
+        testing_env!(ctx(bob(), 0).block_timestamp(t + DAY_NS).build());
+        assert!(c.prunable_jobs(None, None).ids.is_empty(), "paid a day ago");
+        testing_env!(ctx(bob(), 0).block_timestamp(t + 30 * DAY_NS + 1).build());
+        assert_eq!(c.prunable_jobs(None, None).ids, vec![id]);
+        c.prune_job(id);
+        assert!(c.get_job(id).is_none());
+    }
+
+    #[test]
+    #[should_panic(expected = "Duel is not accepted")]
+    fn no_double_settlement_after_cancel_accepted() {
+        let mut c = setup();
+        let id = accepted_duel(&mut c, 1_000);
+        testing_env!(ctx(alice(), 0).block_timestamp(1_000 + DAY_NS).build());
+        let _ = c.cancel_accepted(id);
+        testing_env!(ctx(brain(), 0).block_timestamp(1_000 + DAY_NS).build());
+        let _ = c.settle_duel(id, "h".into(), None, Winner::B, "late".into());
+    }
+
+    // ---- A7: fees fixed at creation
+
+    #[test]
+    fn a_job_pays_the_fee_it_was_posted_under() {
+        let mut c = setup();
+        let id = delivered_job(&mut c); // 0.05 NEAR at 5%
+        testing_env!(ctx(admin(), 0).build());
+        c.set_config(Config { job_fee_bps: 5_000, ..config() });
+        testing_env!(ctx(alice(), 0).build());
+        let _ = c.accept(id, 5);
+        let credit = method("credit");
+        assert_eq!(credit.len(), 1);
+        assert_eq!(credit[0].3, NEAR / 20 - NEAR / 20 * 500 / 10_000, "95% of the bounty, not 50%");
+    }
+
+    #[test]
+    fn a_duel_pays_the_fee_it_was_made_under() {
+        let mut c = setup();
+        let id = accepted_duel(&mut c, 1_000);
+        testing_env!(ctx(admin(), 0).build());
+        c.set_config(Config { referee_fee_bps: 5_000, ..config() });
+        let legs = settle_a_wins(&mut c, id, 1_000);
+        let fee = NEAR / 100 * 500 / 10_000;
+        assert_eq!(legs[1].amount.0, NEAR / 100 - fee);
+        assert_eq!(legs[2].amount.0, fee);
+    }
+
+    #[test]
+    fn a_sale_pays_the_fee_it_was_listed_under() {
+        let mut c = setup();
+        testing_env!(ctx(pets(), 0).build());
+        c.nft_on_approve("1".into(), alice(), 3, "{\"price\":\"1000000000000000000000000\"}".into());
+        testing_env!(ctx(admin(), 0).build());
+        c.set_config(Config { sale_fee_bps: 5_000, ..config() });
+        testing_env!(ctx(bob(), NEAR).build());
+        let _ = c.buy("1".into());
+        let cb = method("on_sold");
+        assert!(cb[0].2.contains("\"fee_bps\":300"), "the 3% listed under rides with the sale: {}", cb[0].2);
+        testing_env!(ctx(arena_acct(), 0).build());
+        let _ = c.on_sold("1".into(), alice(), bob(), U128(NEAR), U128(NEAR), Some(300), Ok(()));
+        assert_eq!(c.fees_balance().0, NEAR * 300 / 10_000);
+        assert_eq!(method("transfer")[0].3, NEAR - NEAR * 300 / 10_000);
+    }
+
+    // ---- A3: failed payout legs are kept and can be retried, once
+
+    #[test]
+    fn a_failed_settlement_leg_is_owed_and_retried_at_most_once() {
+        let mut c = setup();
+        let id = accepted_duel(&mut c, 1_000);
+        let legs = settle_a_wins(&mut c, id, 1_000);
+        assert_eq!(legs.len(), 3);
+        // the winner's prize leg fails on the pets contract; the rest land
+        callback(1_000, vec![ok(), PromiseResult::Failed, ok(), ok()]);
+        c.on_legs(id, legs.clone());
+        let owed = c.owed_legs(None, None);
+        assert_eq!(owed.len(), 1);
+        let (leg_id, leg) = owed[0].clone();
+        assert_eq!(leg.duel_id, id);
+        assert_eq!(leg.from_pet, "2");
+        assert_eq!(leg.amount.0, NEAR / 100 - NEAR / 100 * 500 / 10_000);
+        assert!(matches!(&leg.to, Some(PayTo::Pet { pet_id, .. }) if pet_id == "1"));
+        // anyone retries it: the leg leaves the list while it is sent, so a second retry is refused
+        testing_env!(ctx(accounts(1), 0).build());
+        let _ = c.retry_leg(leg_id);
+        assert_eq!(method("pay_from_locked").len(), 1);
+        assert!(c.owed_leg(leg_id).is_none());
+        let twice = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            testing_env!(ctx(bob(), 0).build());
+            let _ = c.retry_leg(leg_id);
+        }));
+        assert!(twice.is_err(), "No such owed leg");
+        // it fails again: back on the list; then it lands and is gone for good
+        testing_env!(ctx(arena_acct(), 0).build());
+        assert!(!c.on_leg_retried(leg_id, leg.clone(), Err(PromiseError::Failed)));
+        assert!(c.owed_leg(leg_id).is_some());
+        testing_env!(ctx(bob(), 0).build());
+        let _ = c.retry_leg(leg_id);
+        testing_env!(ctx(arena_acct(), 0).build());
+        assert!(c.on_leg_retried(leg_id, leg, Ok(())));
+        assert!(c.owed_legs(None, None).is_empty());
+    }
+
+    #[test]
+    fn a_failed_draw_leg_is_owed_too() {
+        let mut c = setup();
+        let id = accepted_duel(&mut c, 1_000);
+        testing_env!(ctx(alice(), 0).block_timestamp(1_000 + DAY_NS).build());
+        let _ = c.cancel_accepted(id);
+        assert_eq!(method("unlock").len(), 2);
+        let legs: Vec<Leg> = vec![
+            Leg { duel_id: id, what: "draw: stake back".into(), from_pet: "1".into(), amount: U128(NEAR / 100), to: None },
+            Leg { duel_id: id, what: "draw: stake back".into(), from_pet: "2".into(), amount: U128(NEAR / 100), to: None },
+        ];
+        callback(1_000 + DAY_NS, vec![PromiseResult::Failed, ok()]);
+        c.on_legs(id, legs);
+        let owed = c.owed_legs(None, None);
+        assert_eq!(owed.len(), 1);
+        assert_eq!(owed[0].1.from_pet, "1");
+        assert!(owed[0].1.to.is_none(), "an unlock back into pet 1's own bowl");
+    }
+
+    #[test]
+    fn a_failed_seller_payment_is_owed_and_withdrawable() {
+        let mut c = setup();
+        testing_env!(ctx(pets(), 0).build());
+        c.nft_on_approve("1".into(), alice(), 3, "{\"price\":\"1000000000000000000000000\"}".into());
+        testing_env!(ctx(bob(), NEAR).build());
+        let _ = c.buy("1".into());
+        testing_env!(ctx(arena_acct(), 0).build());
+        let _ = c.on_sold("1".into(), alice(), bob(), U128(NEAR), U128(NEAR), Some(300), Ok(()));
+        assert_eq!(method("on_paid").len(), 1, "the seller's pay is checked");
+        let pay = NEAR - NEAR * 300 / 10_000;
+        assert!(!c.on_paid(alice(), U128(pay), Err(PromiseError::Failed)));
+        assert_eq!(c.owed_to(alice()).0, pay);
+        assert_eq!(c.owed().0, pay + NEAR * 300 / 10_000, "owed() counts it, with the fee");
+        testing_env!(ctx(alice(), 0).build());
+        let _ = c.withdraw_owed();
+        assert_eq!(method("transfer")[0].3, pay);
+        assert_eq!(c.owed_to(alice()).0, 0);
+        assert_eq!(c.owed().0, NEAR * 300 / 10_000);
+        let again = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            testing_env!(ctx(alice(), 0).build());
+            let _ = c.withdraw_owed();
+        }));
+        assert!(again.is_err(), "nothing is owed any more");
+    }
+
+    #[test]
+    fn a_failed_buyer_refund_is_owed() {
+        let mut c = setup();
+        testing_env!(ctx(arena_acct(), 0).build());
+        let _ = c.on_sold("1".into(), alice(), bob(), U128(NEAR), U128(NEAR), None, Err(PromiseError::Failed));
+        assert_eq!(method("transfer")[0].3, NEAR);
+        assert!(!c.on_paid(bob(), U128(NEAR), Err(PromiseError::Failed)));
+        assert_eq!(c.owed_to(bob()).0, NEAR);
+    }
+
+    #[test]
+    fn a_failed_fee_withdrawal_is_owed_to_the_admin() {
+        let mut c = setup();
+        testing_env!(ctx(arena_acct(), 0).build());
+        let _ = c.on_sold("1".into(), alice(), bob(), U128(NEAR), U128(NEAR), Some(300), Ok(()));
+        let fee = NEAR * 300 / 10_000;
+        testing_env!(ctx(admin(), 0).build());
+        let _ = c.withdraw_fees(U128(fee));
+        assert_eq!(c.fees_balance().0, 0);
+        testing_env!(ctx(arena_acct(), 0).build());
+        c.on_paid(admin(), U128(fee), Err(PromiseError::Failed));
+        assert_eq!(c.owed_to(admin()).0, fee);
+    }
+
+    // ---- solvency: no transfer leaves the arena short of its storage and what it owes
+
+    #[test]
+    #[should_panic(expected = "would not cover what it owes")]
+    fn a_fee_withdrawal_that_would_leave_the_arena_short_is_refused() {
+        let mut c = setup();
+        testing_env!(ctx(arena_acct(), 0).build());
+        let _ = c.on_sold("1".into(), alice(), bob(), U128(NEAR), U128(NEAR), Some(300), Ok(()));
+        // the balance only just covers the storage stake
+        let storage = env::storage_usage() as u128 * env::storage_byte_cost().as_yoctonear();
+        testing_env!(ctx(admin(), 0).account_balance(NearToken::from_yoctonear(storage + NEAR / 1000)).build());
+        let _ = c.withdraw_fees(U128(NEAR * 300 / 10_000));
+    }
+
+    #[test]
+    fn a_payout_the_arena_cannot_cover_is_held_as_owed_not_lost() {
+        let mut c = setup();
+        testing_env!(ctx(arena_acct(), 0).account_balance(NearToken::from_yoctonear(1)).build());
+        let _ = c.on_sold("1".into(), alice(), bob(), U128(NEAR), U128(NEAR), Some(300), Ok(()));
+        assert!(method("transfer").is_empty(), "no transfer when the arena is short");
+        assert_eq!(c.owed_to(alice()).0, NEAR - NEAR * 300 / 10_000);
+    }
+
+    #[test]
+    #[should_panic(expected = "would not cover what it owes")]
+    fn a_refund_that_would_leave_the_arena_short_is_refused() {
+        let mut c = setup();
+        testing_env!(ctx(alice(), NEAR / 20).build());
+        let job = c.post_job("naming".into(), "h".into());
+        testing_env!(ctx(alice(), 0).account_balance(NearToken::from_yoctonear(NEAR / 20)).build());
+        let _ = c.cancel_job(job.id);
+    }
+
+    // ---- A9: stuck duels and declines
+
+    #[test]
+    fn a_duel_stuck_locking_is_dropped_without_unlocking_anything() {
+        let mut c = setup();
+        testing_env!(ctx(alice(), 0).build());
+        let _ = c.create_duel("1".into(), "2".into(), U128(NEAR / 100));
+        let early = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            testing_env!(ctx(admin(), 0).block_timestamp(1_000 + DAY_NS - 1).build());
+            let _ = c.unstick_duel(1);
+        }));
+        assert!(early.is_err(), "give the callback a day");
+        let stranger = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            testing_env!(ctx(bob(), 0).block_timestamp(1_000 + DAY_NS).build());
+            let _ = c.unstick_duel(1);
+        }));
+        assert!(stranger.is_err(), "admin only");
+        testing_env!(ctx(admin(), 0).block_timestamp(1_000 + DAY_NS).build());
+        assert!(matches!(c.unstick_duel(1), PromiseOrValue::Value(false)));
+        assert!(method("unlock").is_empty(), "the challenger's lock never reported, so nothing is unlocked");
+        assert!(c.get_duel(1).is_none());
+        assert_eq!(open_count(StorageKey::OpenByPet, &"1".to_string()), 0);
+    }
+
+    #[test]
+    fn a_duel_stuck_accepting_unlocks_only_the_challengers_stake() {
+        let mut c = setup();
+        let id = open_duel(&mut c);
+        testing_env!(ctx(bob(), 0).block_timestamp(1_000 + DAY_NS).build());
+        accept(&mut c, id);
+        assert_eq!(c.get_duel(id).unwrap().status, DuelStatus::Accepting);
+        // the day counts from the accept, not from the challenge
+        let early = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            testing_env!(ctx(admin(), 0).block_timestamp(1_000 + 2 * DAY_NS - 1).build());
+            let _ = c.unstick_duel(id);
+        }));
+        assert!(early.is_err());
+        testing_env!(ctx(admin(), 0).block_timestamp(1_000 + 2 * DAY_NS).build());
+        let _ = c.unstick_duel(id);
+        let unlocks = method("unlock");
+        assert_eq!(unlocks.len(), 1);
+        assert!(unlocks[0].2.contains("\"pet_id\":\"1\""), "pet 1's stake only: {}", unlocks[0].2);
+        let d = c.get_duel(id).unwrap();
+        assert_eq!(d.status, DuelStatus::Cancelled);
+        assert_eq!(d.owner_b, None);
+        // a second unstick, a late accept callback or a cancel all find the wrong status
+        let again = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            testing_env!(ctx(admin(), 0).block_timestamp(1_000 + 2 * DAY_NS).build());
+            let _ = c.unstick_duel(id);
+        }));
+        assert!(again.is_err());
+        let late = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            testing_env!(ctx(arena_acct(), 0).build());
+            c.on_stake_locked(id, true, bob(), Ok(true));
+        }));
+        assert!(late.is_err());
+        testing_env!(ctx(arena_acct(), 0).build());
+        c.on_cancel_unlocked(id, Ok(()));
+        assert!(c.get_duel(id).is_none());
+    }
+
+    #[test]
+    #[should_panic(expected = "Duel is not stuck")]
+    fn an_open_duel_is_not_stuck() {
+        let mut c = setup();
+        let id = open_duel(&mut c);
+        testing_env!(ctx(admin(), 0).block_timestamp(1_000 + 5 * DAY_NS).build());
+        let _ = c.unstick_duel(id);
+    }
+
+    #[test]
+    fn the_challenged_owner_can_decline() {
+        let mut c = setup();
+        let id = open_duel(&mut c);
+        testing_env!(ctx(bob(), 0).build());
+        let _ = c.decline_duel(id);
+        assert_eq!(method("is_owner").len(), 1, "ownership is checked on the pets contract");
+        assert_eq!(c.get_duel(id).unwrap().status, DuelStatus::Open, "nothing changes until it answers");
+        testing_env!(ctx(arena_acct(), 0).build());
+        assert!(matches!(c.on_decline_checked(id, accounts(1), Ok(false)), PromiseOrValue::Value(false)));
+        assert_eq!(c.get_duel(id).unwrap().status, DuelStatus::Open, "a stranger can't decline");
+        testing_env!(ctx(arena_acct(), 0).build());
+        assert!(matches!(c.on_decline_checked(id, bob(), Ok(true)), PromiseOrValue::Promise(_)));
+        assert_eq!(c.get_duel(id).unwrap().status, DuelStatus::Cancelled);
+        assert!(method("unlock")[0].2.contains("\"pet_id\":\"1\""));
+        c.on_cancel_unlocked(id, Ok(()));
+        assert!(c.get_duel(id).is_none());
+        assert!(c.open_duels(None).is_empty());
+    }
 }
