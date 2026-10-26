@@ -162,6 +162,21 @@ export function ArenaClient({ open, pets, showcase, ladder = [] }: { open: Duel[
   };
 
   /** Take back an unanswered challenge: the stake unlocks into the pet's bowl. */
+  /** Turn down a challenge at my pet: the challenger's stake goes back to their bowl. */
+  const decline = async (duel: Duel) => {
+    setBusy(`decline-${duel.id}`);
+    setMsg({ tone: "chain", text: "Declining on NEAR…" });
+    try {
+      await sign(duel.pet_b, "decline_duel", { duel_id: duel.id });
+      setMsg({ tone: "money", text: "Challenge declined; the challenger's stake is back in their bowl." });
+      setBusy(null);
+      router.refresh();
+    } catch (e) {
+      setMsg({ tone: "warn", text: describeTxError(e, "Could not decline") });
+      setBusy(null);
+    }
+  };
+
   const cancel = async (duel: Duel) => {
     setBusy(`cancel-${duel.id}`);
     setMsg({ tone: "chain", text: "Unlocking the stake on NEAR…" });
@@ -309,7 +324,7 @@ export function ArenaClient({ open, pets, showcase, ladder = [] }: { open: Duel[
                 </div>
                 <div className="row" style={{ gap: 8 }}>
                   <Button size="sm" variant="ghost" href={`/duel/${d.id}`}>Watch</Button>
-                  {forMe ? <Button size="sm" onClick={() => accept(d)} disabled={busy !== null}>Accept</Button> : byMe ? <Button size="sm" variant="secondary" onClick={() => cancel(d)} disabled={busy !== null}>{busy === `cancel-${d.id}` ? "Cancelling" : "Cancel"}</Button> : <Badge>waiting</Badge>}
+                  {forMe ? <><Button size="sm" onClick={() => accept(d)} disabled={busy !== null}>Accept</Button><Button size="sm" variant="secondary" onClick={() => decline(d)} disabled={busy !== null}>{busy === `decline-${d.id}` ? "Declining" : "Decline"}</Button></> : byMe ? <Button size="sm" variant="secondary" onClick={() => cancel(d)} disabled={busy !== null}>{busy === `cancel-${d.id}` ? "Cancelling" : "Cancel"}</Button> : <Badge>waiting</Badge>}
                 </div>
               </div>
             );

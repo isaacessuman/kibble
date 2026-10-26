@@ -10,6 +10,7 @@ import { nearToYocto, useWallet, describeTxError } from "@/lib/wallet";
 import { ADMIN_RECIPIENT, adminMessage } from "@/lib/admin-message";
 import type { Activity, ArenaConfig, ArenaState, ClockRun, ContractState, KeySummary, OddsState, PetsConfig, SavingsBook } from "@/lib/admin";
 import type { Market } from "@/lib/odds";
+import type { SafetyState } from "@/lib/admin";
 import { holdFixes, wantedHolds } from "@/lib/odds-holds";
 
 /* The owner's room as a control room (option A, chosen 24 Oct): a sidebar of sections, what needs
@@ -40,6 +41,8 @@ type Props = {
   sponsorsDue: Array<{ week: string; champion: string; amount: string }>;
   /** Telegram Stars: /paysupport messages this week and paid orders whose delivery needs a look (counts only) */
   starsHelp?: { requests: number; review: number };
+  /** the round-3 safety controls' state (design A, light): paused markets, brain change, results waiting, owed payouts, stuck duels */
+  safety?: SafetyState;
   sponsoredCap: number;
   readAt: number;
 };
@@ -181,6 +184,8 @@ export function AdminClient(p: Props) {
         </header>
 
         {msg && <Strip tone={msg.tone} busy={busy !== null && msg.tone === "chain"}>{msg.text}</Strip>}
+
+        {p.safety && <SafetyStrip s={p.safety} markets={p.markets} busy={busy !== null} run={run} wallet={wallet} />}
 
         {alerts.length > 0 ? (
           <div className="ac-alerts" role="region" aria-label="Needs you">
@@ -512,6 +517,59 @@ function ShopAdmin({ busy, run, wallet }: { busy: boolean; run: Run; wallet: Wal
         <button type="button" className="ac-btn ac-btn--pri" disabled={busy || chain === null || !todo.length} onClick={() => run("looks", async () => { for (let i = 0; i < todo.length; i += 25) await wallet.callMany(PETS, todo.slice(i, i + 25).map((l) => ({ methodName: "set_look", args: { sku: l.sku, look: onChainLook(l) }, gas: "11000000000000", deposit: "1" }))); await load(); }, `Published ${todo.length} looks.`)}>{todo.length ? `Publish ${todo.length} looks` : "Catalogue published"}</button>
       </div>
       <p className="ac-small ac-muted">Prices and dates come from lib/looks.ts. Taking a look off sale leaves it with the pets that own it.</p>
+    </section>
+  );
+}
+
+/** The safety strip (design A, Isaac 26 Oct, light mode): pause or void a market, rotate the odds brain
+    (it takes effect a day later), and the four numbers that say whether anything needs a look. Every
+    button is one admin wallet confirmation with 1 yoctoNEAR attached where the contract asks for it. */
+function SafetyStrip({ s, markets, busy, run, wallet }: {
+  s: SafetyState;
+  markets: Market[];
+  busy: boolean;
+  run: (key: string, fn: () => Promise<unknown>, done: string) => Promise<void> | void;
+  wallet: { call: (receiver: string, method: string, args: Record<string, unknown>, deposit?: string, gas?: string) => Promise<unknown> };
+}) {
+  const [market, setMarket] = useState<string>(markets[0] ? String(markets[0].id) : "");
+  const [brain, setBrain] = useState("");
+  const value = Number(BigInt(s.poolValue ?? "0") / 10n ** 18n) / 1e6;
+  const waiting = Number(BigInt(s.pendingStake ?? "0") / 10n ** 18n) / 1e6;
+  const waitingPct = value > 0 ? (waiting / value) * 100 : 0;
+  const isPaused = market !== "" && s.paused.includes(Number(market));
+  const clear = !s.paused.length && waitingPct <= 10 && !s.owedLegs && !s.stuck.length && !(s.brainPending && s.brainPending.at > Date.now());
+  const name = (m: Market) => `#${m.id} · ${m.kind.kind === "riddle" ? `Riddle, pet ${m.kind.pet}` : m.kind.kind === "duel" ? `Duel ${m.kind.duel_id}` : m.kind.kind === "tournament" ? `Sunday ${m.kind.week}` : `Season ${m.kind.season}`}`;
+  return (
+    <section className="ac-safety" aria-label="Safety">
+      <div className="ac-row" style={{ justifyContent: "space-between" }}>
+        <h2 className="ac-safety__title">🛡 Safety</h2>
+        <span className={`ac-pill ${clear ? "ac-pill--ok" : "ac-pill--warn"}`}>{clear ? "all clear" : "needs a look"}</span>
+      </div>
+      <div className="ac-safety__row">
+        <select className="ac-input" value={market} onChange={(e) => setMarket(e.target.value)} disabled={busy || !markets.length} aria-label="Market">
+          {markets.length ? markets.map((m) => <option key={m.id} value={String(m.id)}>{name(m)}{s.paused.includes(Number(m.id)) ? " · paused" : ""}</option>) : <option value="">No open markets</option>}
+        </select>
+        <button type="button" className="ac-btn ac-btn--danger" disabled={busy || !market || isPaused} onClick={() => void run(`pause-${market}`, () => wallet.call(ODDS, "guardian_pause", { market_id: market, reason: "Paused by the guardian" }, "1", "30000000000000"), `Market #${market} is paused: no trading, and no result becomes final until you settle or void it.`)}>Pause</button>
+        <button type="button" className="ac-btn" disabled={busy || !isPaused} title="Refunds everyone in that market" onClick={() => void run(`void-${market}`, () => wallet.call(ODDS, "guardian_void", { market_id: market }, "1", "100000000000000"), `Market #${market} is void; everyone can claim back what they put in.`)}>Void paused</button>
+      </div>
+      <form className="ac-safety__row" onSubmit={(e) => { e.preventDefault(); const a = brain.trim(); if (a) void run("brain", () => wallet.call(ODDS, "set_brain", { account_id: a }, "1", "30000000000000"), `The odds brain becomes ${a} in 24 hours.`); }}>
+        <input className="ac-input ac-mono" value={brain} onChange={(e) => setBrain(e.target.value)} placeholder="New odds brain account…" aria-label="New odds brain account" />
+        <button type="submit" className="ac-btn" disabled={busy || !brain.trim()}>Rotate brain</button>
+        <span className="ac-small ac-muted">takes effect 24 h later</span>
+      </form>
+      <div className="ac-safety__stats">
+        <span>Results waiting: <b>{waitingPct.toFixed(0)}%</b> of pool{waitingPct > 10 ? " · new results wait a day" : ""}</span>
+        <span>Brain change: <b>{s.brainPending ? (s.brainPending.at > Date.now() ? `${s.brainPending.account} in ${Math.ceil((s.brainPending.at - Date.now()) / 3_600_000)} h` : `${s.brainPending.account} (in force)`) : "none"}</b></span>
+        <span>Owed payouts: <b>{s.owedLegs}</b>{s.owedLegs ? " · retried hourly" : ""}</span>
+        <span>Stuck duels: <b>{s.stuck.length}</b></span>
+      </div>
+      {s.stuck.length > 0 && (
+        <div className="ac-safety__row">
+          {s.stuck.map((d) => (
+            <button key={d.id} type="button" className="ac-btn" disabled={busy} title={`${d.status} for ${Math.round(d.age / 86_400_000)} days`} onClick={() => void run(`unstick-${d.id}`, () => wallet.call(ARENA, "unstick_duel", { duel_id: d.id }, "0", "100000000000000"), `Duel ${d.id} unstuck.`)}>Unstick duel {d.id}</button>
+          ))}
+        </div>
+      )}
     </section>
   );
 }

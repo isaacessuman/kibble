@@ -18,6 +18,29 @@ export function MarketClient({ listed, pets }: { listed: ListedPet[]; pets: Pet[
   const wallet = useWallet();
   const [msg, setMsg] = useState<Msg | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
+  // a sale payout that bounced is kept for the seller on the arena (round-3 audit A3): they take it here
+  const [owed, setOwed] = useState<bigint>(0n);
+  useEffect(() => {
+    if (!wallet.account) return setOwed(0n);
+    const args = btoa(JSON.stringify({ account_id: wallet.account }));
+    fetch("https://rpc.mainnet.fastnear.com", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "query", params: { request_type: "call_function", finality: "final", account_id: ARENA, method_name: "owed_to", args_base64: args } }) })
+      .then((r) => r.json())
+      .then((j: { result?: { result?: number[] } }) => setOwed(j.result?.result ? BigInt(JSON.parse(String.fromCharCode(...j.result.result))) : 0n))
+      .catch(() => setOwed(0n));
+  }, [wallet.account]);
+  const withdrawOwed = async () => {
+    setBusy("owed");
+    setMsg({ tone: "chain", text: "Sending what you're owed to your wallet…" });
+    try {
+      await wallet.call(ARENA, "withdraw_owed", {}, "0", "50000000000000");
+      setMsg({ tone: "money", text: `${yoctoToNear(owed.toString())} NEAR is on its way to your wallet.` });
+      setOwed(0n);
+    } catch (e) {
+      setMsg({ tone: "warn", text: describeTxError(e, "Could not withdraw") });
+    } finally {
+      setBusy(null);
+    }
+  };
   const [selling, setSelling] = useState(false);
   const [sellId, setSellId] = useState("");
   const [price, setPrice] = useState("0.5");
@@ -92,6 +115,15 @@ export function MarketClient({ listed, pets }: { listed: ListedPet[]; pets: Pet[
         )}
         <Badge tone="rare">{listed.length === 0 ? "nothing for sale right now" : `${listed.length} for sale`}</Badge>
       </PageHero>
+
+      {owed > 0n && (
+        <section className="wrap" style={{ paddingBottom: 16 }}>
+          <div className="card row" style={{ justifyContent: "space-between", gap: 12, flexWrap: "wrap", background: "var(--kibble-soft, #fff4e6)" }}>
+            <span><b>{yoctoToNear(owed.toString())} NEAR from your sale is waiting.</b> <span className="small muted">The payout bounced; it was kept safe for you.</span></span>
+            <Button size="sm" onClick={withdrawOwed} disabled={busy !== null}>{busy === "owed" ? "Withdrawing" : `Withdraw ${yoctoToNear(owed.toString())} Ⓝ`}</Button>
+          </div>
+        </section>
+      )}
 
       {msg && <section className="wrap" style={{ paddingBottom: 16 }}><Strip tone={msg.tone} busy={busy !== null && msg.tone === "chain"}>{msg.text}</Strip></section>}
 

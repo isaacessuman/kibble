@@ -3,7 +3,7 @@ import { ordersInReview, supportRequests } from "@/lib/stars";
 import { Nav } from "@/components/kibble";
 import { PETS, getLeaderboard, near } from "@/lib/near";
 import { fromView } from "@/lib/live";
-import { activity, arenaState, balances, clock, configs, contracts, headroom, keys, oddsState, savingsBook } from "@/lib/admin";
+import { activity, arenaState, balances, clock, configs, contracts, headroom, keys, oddsState, safetyState, savingsBook } from "@/lib/admin";
 import { markets } from "@/lib/odds";
 import { subscriptions } from "@/lib/telegram";
 import { AdminClient } from "./admin-client";
@@ -29,6 +29,7 @@ export default async function Admin() {
   const help = (await supportRequests().catch(() => [])).length;
   const review = await ordersInReview().catch(() => 0);
   const live = mk.filter((m) => m.status === "open");
+  const safety = await safetyState(live.map((m) => Number(m.id)));
   return (
     <>
       <Nav active="Admin" />
@@ -39,6 +40,7 @@ export default async function Admin() {
         holds={Object.fromEntries(views.map((v, i) => [v.id, holdEnds[i]]))}
         sponsorsDue={due}
         starsHelp={{ requests: help, review }}
+        safety={safety}
         activity={acts} sponsoredCap={Number(process.env.MAX_SPONSORED_ADOPTIONS ?? 40)} readAt={Date.now()}
       />
     </>

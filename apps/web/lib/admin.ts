@@ -172,3 +172,52 @@ export async function clock() {
   const last = await getDoc<{ week: string; champion: string | null; paid: boolean; at: number }>("misc-tournament-last").catch(() => null);
   return { hourly: hourly.filter((x): x is ClockRun => !!x), day: day ? { at: day.at, actions: day.actions.length } : null, tournament: last };
 }
+
+export type SafetyState = {
+  /** house stake of results proposed and not yet final, and the pool's value (yocto) */
+  pendingStake: string | null;
+  poolValue: string | null;
+  /** a brain change waiting out its day (or in force since), with when it takes effect (ms) */
+  brainPending: { account: string; at: number } | null;
+  /** markets the guardian has paused */
+  paused: number[];
+  /** duel payout legs that failed and wait for the hourly retry */
+  owedLegs: number;
+  /** duels stuck locking or accepting for over a day (admin can unstick) */
+  stuck: Array<{ id: number; status: string; age: number }>;
+};
+
+/** What the control room's safety strip shows (round-3 audit controls, design A in light mode). */
+export async function safetyState(marketIds: number[]): Promise<SafetyState> {
+  const ODDS = process.env.ODDS_CONTRACT ?? "odds.kibble.near";
+  const [pendingStake, pool, brain, owedLegs, paused, stuck] = await Promise.all([
+    (near().view(ODDS, "pending_house_stake", {}) as Promise<string>).catch(() => null),
+    (near().view(ODDS, "pool_info", {}) as Promise<{ value: string }>).catch(() => null),
+    (near().view(ODDS, "brain_pending", {}) as Promise<[string, string] | null>).catch(() => null),
+    (near().view(ARENA, "owed_legs", { limit: 50 }) as Promise<unknown[]>).then((l) => l.length).catch(() => 0),
+    Promise.all(marketIds.slice(0, 40).map((id) => (near().view(ODDS, "guardian_paused", { market_id: String(id) }) as Promise<boolean>).then((p) => (p ? id : null)).catch(() => null))).then((l) => l.filter((x): x is number => x !== null)),
+    stuckDuels(),
+  ]);
+  return { pendingStake, poolValue: pool?.value ?? null, brainPending: brain ? { account: brain[0], at: Number(BigInt(brain[1]) / 1_000_000n) } : null, paused, owedLegs, stuck };
+}
+
+/** Duels stuck in Locking or Accepting for over a day, among the newest 40 (the arena has no list of
+    them, so the newest id is found by probing get_duel). */
+async function stuckDuels(): Promise<SafetyState["stuck"]> {
+  type D = { id: number; status: string; created_at: number } | null;
+  const get = (id: number) => (near().view(ARENA, "get_duel", { duel_id: id }) as Promise<D>).catch(() => null);
+  try {
+    let hi = 1;
+    while (hi < 1 << 20 && (await get(hi))) hi *= 2;
+    let lo = Math.floor(hi / 2);
+    while (lo + 1 < hi) { const mid = Math.floor((lo + hi) / 2); if (await get(mid)) lo = mid; else hi = mid; }
+    const ids = Array.from({ length: Math.min(40, lo) }, (_, i) => lo - i);
+    const now = Date.now();
+    const duels = await Promise.all(ids.map(get));
+    return duels
+      .filter((d): d is NonNullable<D> => !!d && /locking|accepting/i.test(d.status) && now - d.created_at / 1e6 > 86_400_000)
+      .map((d) => ({ id: d.id, status: d.status, age: now - d.created_at / 1e6 }));
+  } catch {
+    return [];
+  }
+}

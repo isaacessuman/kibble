@@ -127,3 +127,10 @@
 @media (max-width:520px){.ac-kpis{grid-template-columns:1fr}}
 .ac-nowrap{flex-wrap:nowrap}
 @media (max-width:520px){.ac-clock li{grid-template-columns:auto minmax(0,1fr)}.ac-clock li>span:last-child{grid-column:2}}
+/* the safety strip (design A, light): one red-edged panel above "Needs you" */
+.ac-safety{display:flex;flex-direction:column;gap:12px;background:var(--cream-000);border:1px solid #f2b8ad;border-left:4px solid #c43b2b;border-radius:16px;padding:16px 18px}
+.ac-safety__title{margin:0;font-family:var(--font-display);font-weight:600;font-size:20px}
+.ac-safety__row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.ac-safety__row .ac-input{flex:1 1 220px}
+.ac-safety__stats{display:flex;flex-wrap:wrap;gap:6px 22px;font-size:13px;color:var(--ink-500,#5b5470)}
+.ac-safety__stats b{color:var(--ink)}
