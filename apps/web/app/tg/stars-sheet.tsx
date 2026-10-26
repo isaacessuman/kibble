@@ -1,0 +1,220 @@
+"use client";
+
+import { useEffect, useState } from "react";
+import { generateKey } from "near-kit";
+import { saveSession, type GuestSession } from "@/lib/session";
+
+/* Telegram Stars, design A (the sheet), made explicit: every Stars price and button says "Telegram
+   Stars", and a Telegram-blue note says what Stars are. The sheet makes the invoice, Telegram's own
+   payment sheet takes the Stars, then we wait for the shelter to deliver (the bot's webhook does it).
+   An adoption's keys are made here and kept in this browser before paying, so a closed app can pick
+   the new pet up next time it opens. */
+
+export type StarsItem = { id: string; kind: "adopt" | "food" | "look"; near: number; title: string; stars: number };
+type Invoice = (link: string, done: (status: "paid" | "cancelled" | "failed" | "pending") => void) => void;
+type Order = { status: "open" | "paid" | "delivered" | "refunded" | "failed"; result: { pet?: string; accountId?: string } | null; error: string | null };
+
+const PENDING = "kibble.stars.adopt";
+type Pending = { order: string; name: string; petsKey: string; arenaKey: string; at: number };
+
+const PACKS = [
+  { id: "food-snack", title: "Snack", emoji: "🥣" },
+  { id: "food-meal", title: "Meal", emoji: "🍲" },
+  { id: "food-feast", title: "Feast", emoji: "🍱" },
+];
+
+const initData = () => window.Telegram?.WebApp?.initData ?? "";
+const openInvoice = (): Invoice | null => (window.Telegram?.WebApp as unknown as { openInvoice?: Invoice } | undefined)?.openInvoice ?? null;
+
+async function waitFor(order: string, ms = 90_000): Promise<Order> {
+  const end = Date.now() + ms;
+  for (;;) {
+    const o = (await (await fetch(`/api/stars/order?id=${order}`, { cache: "no-store" })).json().catch(() => null)) as Order | null;
+    if (o && (o.status === "delivered" || o.status === "refunded" || o.status === "failed")) return o;
+    if (Date.now() > end) return o ?? { status: "paid", result: null, error: null };
+    await new Promise((r) => setTimeout(r, 2000));
+  }
+}
+
+function keep(p: Pending | null) {
+  try {
+    if (p) localStorage.setItem(PENDING, JSON.stringify(p));
+    else localStorage.removeItem(PENDING);
+  } catch { /* private mode: the keys live only as long as this screen */ }
+}
+
+function session(p: Pending, o: Order): GuestSession | null {
+  if (!o.result?.pet || !o.result.accountId) return null;
+  return { accountId: o.result.accountId, petId: o.result.pet, petName: p.name, petsKey: p.petsKey, arenaKey: p.arenaKey, createdAt: Date.now() };
+}
+
+/** A Stars adoption paid while the app was closed: finish it now. */
+export async function resumeAdoption(): Promise<GuestSession | null> {
+  let p: Pending | null = null;
+  try { p = JSON.parse(localStorage.getItem(PENDING) ?? "null") as Pending | null; } catch { return null; }
+  if (!p) return null;
+  const o = await waitFor(p.order, 1);
+  if (o.status === "open" && Date.now() - p.at > 2 * 3_600_000) { keep(null); return null; }
+  if (o.status === "refunded" || o.status === "failed") { keep(null); return null; }
+  const s = o.status === "delivered" ? session(p, o) : null;
+  if (s) { saveSession(s); keep(null); }
+  return s;
+}
+
+function StarsNote() {
+  return (
+    <div className="tgs-note">
+      <span className="tgs-note__logo" aria-hidden>✈</span>
+      <span><b>Telegram Stars</b> are Telegram&apos;s own in-app currency. No crypto or wallet needed. Short on Stars? Telegram lets you buy them in the same step.</span>
+    </div>
+  );
+}
+
+export function StarsSheet(props: {
+  mode: "feed" | "adopt";
+  pet?: { id: string; name: string };
+  items: StarsItem[];
+  gifts: boolean;
+  onClose: () => void;
+  onAdopted?: (s: GuestSession) => void;
+  onFed?: () => void;
+}) {
+  const { mode, pet, items, gifts, onClose } = props;
+  const price = (id: string) => items.find((i) => i.id === id);
+  const [pack, setPack] = useState("food-meal");
+  const [pay, setPay] = useState<"stars" | "other">(mode === "feed" && !gifts ? "other" : "stars");
+  const [name, setName] = useState("");
+  const [busy, setBusy] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [done, setDone] = useState<string | null>(null);
+
+  useEffect(() => {
+    const esc = (e: KeyboardEvent) => e.key === "Escape" && !busy && onClose();
+    window.addEventListener("keydown", esc);
+    return () => window.removeEventListener("keydown", esc);
+  }, [busy, onClose]);
+
+  const chosen = mode === "adopt" ? price("adopt") : price(pack);
+  const nameOk = /^[A-Za-z0-9 '-]{2,24}$/.test(name.trim());
+
+  const payStars = async () => {
+    const invoice = openInvoice();
+    if (!invoice) { setError("Open Kibble from @PlayKibbleBot in Telegram to pay with Telegram Stars."); return; }
+    setError(null);
+    setBusy("Opening Telegram's payment sheet…");
+    try {
+      let body: Record<string, unknown> = { initData: initData(), product: chosen?.id, pet: pet?.id };
+      let pending: Pending | null = null;
+      if (mode === "adopt") {
+        const petsPair = generateKey();
+        const arenaPair = generateKey();
+        const nick = `${name.trim().toLowerCase().replace(/[^a-z0-9]/g, "").slice(0, 14) || "pet"}-${Math.random().toString(36).slice(2, 7)}`;
+        body = { ...body, nick, name: name.trim(), petsKey: String(petsPair.publicKey), arenaKey: String(arenaPair.publicKey) };
+        pending = { order: "", name: name.trim(), petsKey: petsPair.secretKey, arenaKey: arenaPair.secretKey, at: Date.now() };
+      }
+      const r = await fetch("/api/stars/invoice", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+      const j = (await r.json().catch(() => ({}))) as { order?: string; link?: string; error?: string };
+      if (!r.ok || !j.order || !j.link) throw new Error(j.error ?? "Couldn't start the payment");
+      if (pending) keep({ ...pending, order: j.order });
+      const status = await new Promise<string>((res) => invoice(j.link!, res));
+      if (status !== "paid") {
+        if (pending) keep(null);
+        setBusy(null);
+        if (status === "failed") setError("Telegram couldn't take the payment. Nothing was charged.");
+        return;
+      }
+      setBusy(mode === "adopt" ? "Paid! Your pet is being born on NEAR…" : `Paid! Filling ${pet?.name}'s bowl…`);
+      const o = await waitFor(j.order);
+      if (o.status === "delivered") {
+        if (mode === "adopt" && pending) {
+          const s = session({ ...pending, order: j.order }, o);
+          if (s) { saveSession(s); keep(null); props.onAdopted?.(s); }
+          setDone(`Welcome home, ${pending.name}! Pet #${o.result?.pet} is yours.`);
+        } else {
+          props.onFed?.();
+          setDone(`${pet?.name}'s bowl is full. Thank you!`);
+        }
+      } else if (o.status === "refunded" || o.status === "failed") {
+        if (pending) keep(null);
+        setError(`That didn't work${o.error ? ` (${o.error})` : ""}. Your Telegram Stars were refunded.`);
+      } else {
+        setDone(mode === "adopt" ? "Paid. Your pet is still on its way: the bot will message you when it arrives, and it appears here when you reopen Kibble." : "Paid. The food is on its way; the bot will message you when it lands.");
+      }
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Something went wrong");
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  return (
+    <div className="tgs" role="dialog" aria-modal="true" aria-label={mode === "adopt" ? "Adopt a pet" : `Feed ${pet?.name}`}>
+      <button className="tgs-dim" aria-label="Close" onClick={() => !busy && onClose()} />
+      <div className="tgs-sheet">
+        <span className="tgs-grab" aria-hidden />
+        {done ? (
+          <>
+            <h2>{mode === "adopt" ? "🎉 It's a pet!" : "🍲 Fed!"}</h2>
+            <p className="tgs-soft">{done}</p>
+            <button className="tgs-pay" onClick={onClose}>{mode === "adopt" ? "Meet your pet" : "Done"}</button>
+          </>
+        ) : mode === "adopt" ? (
+          <>
+            <h2>Adopt a pet</h2>
+            <p className="tgs-soft">Yours on NEAR, with a full bowl. It writes to you here every morning.</p>
+            <label className="tgs-field">
+              <span>Name</span>
+              <input value={name} maxLength={24} placeholder="Maame" onChange={(e) => setName(e.target.value)} autoFocus />
+            </label>
+            <div className="tgs-switch" role="radiogroup" aria-label="Pay with">
+              <button role="radio" aria-checked={pay === "stars"} className={pay === "stars" ? "on" : ""} onClick={() => setPay("stars")}>⭐ Telegram Stars</button>
+              <button role="radio" aria-checked={pay === "other"} className={pay === "other" ? "on" : ""} onClick={() => setPay("other")}>Free (one a month)</button>
+            </div>
+            {pay === "stars" ? (
+              <>
+                <StarsNote />
+                <button className="tgs-pay" disabled={!nameOk || !chosen || Boolean(busy)} onClick={payStars}>
+                  {busy ?? (chosen ? `Adopt for ${chosen.stars} Telegram Stars ⭐` : "Loading the price…")}
+                </button>
+              </>
+            ) : (
+              <a className="tgs-pay tgs-pay--free" href="/adopt">Adopt free on the adopt page</a>
+            )}
+          </>
+        ) : (
+          <>
+            <h2>Feed {pet?.name}</h2>
+            <div className="tgs-packs" role="radiogroup" aria-label="How much food">
+              {PACKS.map((p) => {
+                const it = price(p.id);
+                return (
+                  <button key={p.id} role="radio" aria-checked={pack === p.id} className={pack === p.id ? "on" : ""} onClick={() => setPack(p.id)}>
+                    <span aria-hidden>{p.emoji}</span><b>{p.title}</b>
+                    <small>{it ? `${it.near} Ⓝ` : ""}</small>
+                    {gifts && it && <em>{it.stars} ⭐</em>}
+                  </button>
+                );
+              })}
+            </div>
+            <div className="tgs-switch" role="radiogroup" aria-label="Pay with">
+              <button role="radio" aria-checked={pay === "stars"} className={pay === "stars" ? "on" : ""} disabled={!gifts} onClick={() => setPay("stars")}>⭐ Telegram Stars{gifts ? "" : " · soon"}</button>
+              <button role="radio" aria-checked={pay === "other"} className={pay === "other" ? "on" : ""} onClick={() => setPay("other")}>Ⓝ NEAR wallet</button>
+            </div>
+            {pay === "stars" ? (
+              <>
+                <StarsNote />
+                <button className="tgs-pay" disabled={!chosen || Boolean(busy)} onClick={payStars}>
+                  {busy ?? (chosen ? `Pay ${chosen.stars} Telegram Stars ⭐` : "Loading the price…")}
+                </button>
+                <p className="tgs-fine">Food bought with Stars stays in the bowl. It can&apos;t be cashed out.</p>
+              </>
+            ) : (
+              <a className="tgs-pay tgs-pay--near" href={`/pet/${pet?.id}?feed=1`}>Feed with NEAR</a>
+            )}
+          </>
+        )}
+        {error && <p className="tgs-error" role="alert">{error}</p>}
+      </div>
+    </div>
+  );
+}

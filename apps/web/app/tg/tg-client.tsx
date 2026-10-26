@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { loadSession } from "@/lib/session";
+import { StarsSheet, resumeAdoption, type StarsItem } from "./stars-sheet";
 import { useWallet } from "@/lib/wallet";
 
 /* The big pet (design A): the pet fills the screen with a speech bubble, three rings (full, happy,
@@ -43,6 +44,13 @@ export function TgHome() {
   const [who, setWho] = useState<string | null>(null);
   const [pick, setPick] = useState<string | null>(null);
   const [inTelegram, setInTelegram] = useState(false);
+  const [stars, setStars] = useState<{ items: StarsItem[]; gifts: boolean }>({ items: [], gifts: false });
+  const [sheet, setSheet] = useState<"feed" | "adopt" | null>(null);
+  const [reload, setReload] = useState(0);
+
+  useEffect(() => {
+    fetch("/api/stars/catalogue").then((r) => r.json()).then((j: { items: StarsItem[]; gifts: boolean }) => setStars(j)).catch(() => undefined);
+  }, []);
 
   useEffect(() => {
     let off = false;
@@ -57,6 +65,8 @@ export function TgHome() {
         wa.setBackgroundColor?.("#fbf7ef");
         wa.BackButton?.hide();
       }
+      // a Stars adoption paid while the app was closed lands here first
+      if (wa && initData) await resumeAdoption().catch(() => null);
       const guest = loadSession()?.petId;
       try { setPick(localStorage.getItem(PICK)); } catch { /* private mode */ }
       const r = await fetch("/api/tg/home", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ initData, ids: guest ? [guest] : [], account: wallet.account ?? undefined }) });
@@ -66,7 +76,7 @@ export function TgHome() {
       setPets(j.pets ?? []);
     })();
     return () => { off = true; };
-  }, [wallet.account]);
+  }, [wallet.account, reload]);
 
   const pet = pets?.find((p) => p.id === pick) ?? pets?.[0] ?? null;
   const choose = (id: string) => {
@@ -85,7 +95,14 @@ export function TgHome() {
             <img src="/pets/cut/pup-fed.webp" alt="" width={200} height={200} className="tg-bob" />
             <h1>{who ? `Hi ${who}!` : "Hi!"} Adopt your first pet.</h1>
             <p>Free, no wallet needed. It lives on NEAR, thinks with private AI, and writes to you here every morning.</p>
-            <a className="tg-cta" href="/adopt">Adopt a pet</a>
+            {inTelegram ? (
+              <>
+                <button className="tg-cta tg-cta--stars" onClick={() => setSheet("adopt")}>Adopt with Telegram Stars ⭐</button>
+                <a className="tg-link" href="/adopt">or adopt free (one a month)</a>
+              </>
+            ) : (
+              <a className="tg-cta" href="/adopt">Adopt a pet</a>
+            )}
             <a className="tg-link" href="/leaderboard">or meet the town&apos;s pets</a>
           </div>
         ) : (
@@ -117,13 +134,28 @@ export function TgHome() {
               <span>{pet.next ? `${pet.next.left} more ${pet.next.left === 1 ? "day" : "days"} to the ${pet.next.name}` : "Every look earned. Keep the flame going."}{pet.friends ? ` · fed by ${pet.friends} ${pet.friends === 1 ? "friend" : "friends"} this week` : ""}</span>
             </section>
             <section className="tg-actions">
-              <a className="tg-big tg-feed" href={`/pet/${pet.id}?feed=1`}><span aria-hidden>🍲</span>Feed</a>
+              {inTelegram ? (
+                <button className="tg-big tg-feed" onClick={() => setSheet("feed")}><span aria-hidden>🍲</span>Feed</button>
+              ) : (
+                <a className="tg-big tg-feed" href={`/pet/${pet.id}?feed=1`}><span aria-hidden>🍲</span>Feed</a>
+              )}
               <a className="tg-big tg-talk" href={`/pet/${pet.id}#say`}><span aria-hidden>💬</span>Talk</a>
               <a className="tg-big tg-riddle" href={pet.riddle ? `/predict?m=${pet.riddle.id}` : "/race"}><span aria-hidden>❓</span>{pet.riddle ? `Riddle · ${pet.riddle.yes}%` : "Riddle"}</a>
             </section>
           </>
         )}
       </main>
+      {sheet && (
+        <StarsSheet
+          mode={sheet}
+          pet={sheet === "feed" && pet ? { id: pet.id, name: pet.name } : undefined}
+          items={stars.items}
+          gifts={stars.gifts}
+          onClose={() => setSheet(null)}
+          onAdopted={(s) => { choose(s.petId); setReload((n) => n + 1); }}
+          onFed={() => setReload((n) => n + 1)}
+        />
+      )}
       <nav className="tg-tabs" aria-label="Kibble">
         <a className="on" href="/tg"><span aria-hidden>🐾</span>Pet</a>
         <a href="/predict"><span aria-hidden>❓</span>Predict</a>
