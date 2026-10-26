@@ -5,7 +5,7 @@ import { ODDS_UPGRADE7_FROM } from "./odds-upgrade";
 import { randomBytes } from "node:crypto";
 import { InMemoryKeyStore, Near } from "near-kit";
 import { ARENA, BRAIN, NETWORK, PETS, brainForPets, forget, getPetView, getPetsOf, getPetsPage, getTotalPets, near, type PetView } from "./near";
-import { duelsForPet, getDuel, petAnswer, runDuel } from "./arena";
+import { commitDuelRiddle, duelsForPet, getDuel, petAnswer, runDuel } from "./arena";
 import { snapLevel, snapLevels, snapshot, snapKey } from "./odds-snap";
 import { duelIdFromOutcome } from "./guard-rules";
 import { deleteDoc, getDoc, insertDoc, putDoc } from "./db";
@@ -194,6 +194,12 @@ async function openFeatured(mark: string, s: Slot, duelId: number, bell: number,
     if (now >= bell - MIN_MARKET_LIFE) return `featured: too close to the bell to open duel #${duelId}'s market`;
     await snapshot(snapKey.duel(duelId), [petA, petB]);
     await openDuelMarket(duelId, petA.id, petB.id, bell, HOUSE_BARRED);
+  }
+  // the riddle is fixed now, before anyone trades or the duel is accepted (lib/arena.ts commitDuelRiddle)
+  if (!accepted) {
+    const m = await marketForDuel(duelId).catch(() => null);
+    const snap = await snapLevels(snapKey.duel(duelId)).catch(() => null);
+    if (m) await commitDuelRiddle(duelId, m.id, Math.round(((snap?.[petA.id] ?? petA.level) + (snap?.[petB.id] ?? petB.level)) / 2));
   }
   await putDoc(mark, "misc", { ...s, duel: duelId, bell, accepted } satisfies Slot);
   if (!accepted) await fs.call(ARENA, "accept_duel", { duel_id: duelId }, { gas: "120 Tgas" });

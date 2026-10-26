@@ -1,5 +1,6 @@
 import "server-only";
-import { marketForDuel, resolveDuel, riddleSeal, sealRiddle } from "./odds";
+import { clarify, marketForDuel, notes, resolveDuel, riddleSeal, riddleSeal3, sealRiddle } from "./odds";
+import { randomBytes } from "node:crypto";
 import { createHash } from "node:crypto";
 import OpenAI from "openai";
 import { InMemoryKeyStore, Near } from "near-kit";
@@ -63,6 +64,29 @@ export async function duelRiddle(duelId: number, level: number): Promise<Riddle>
   const riddle = await pickRiddle(level >= 10 ? 3 : level >= 4 ? 2 : 1);
   if (await insertDoc(key, "misc", riddle).catch(() => false)) return riddle;
   return (await getDoc<Riddle>(key).catch(() => null)) ?? riddle;
+}
+
+/** A featured duel's riddle, fixed when its market opens: drawn now, salted, and its hash posted on the
+    market as a note ("Riddle committed: sha256 …") before anyone can trade. At the bell the same hash
+    is sealed and recorded by the arena, so anyone can check that the riddle wasn't chosen after the
+    bets were in. The salt stays secret until the duel has run (nobody can hash the bank to find it). */
+type DuelCommit = { salt: string; hash: string; at: number };
+const commitKey = (duelId: number) => `misc-duel-commit-${duelId}`;
+export const duelCommit = (duelId: number) => getDoc<DuelCommit>(commitKey(duelId)).catch(() => null);
+/** The full riddle a duel used (with its accepted answers), as drawn: what a commitment hashes. */
+export const storedDuelRiddle = (duelId: number) => getDoc<Riddle>(`misc-duel-riddle-${duelId}`).catch(() => null);
+export async function commitDuelRiddle(duelId: number, marketId: string, level: number): Promise<string> {
+  const riddle = await duelRiddle(duelId, level);
+  let c = await duelCommit(duelId);
+  if (!c) {
+    const salt = randomBytes(16).toString("hex");
+    const fresh = { salt, hash: riddleSeal3(riddle, salt), at: Date.now() };
+    c = (await insertDoc(commitKey(duelId), "misc", fresh).catch(() => false)) ? fresh : ((await duelCommit(duelId)) ?? fresh);
+  }
+  // posted once: a retry finds its own note
+  const posted = (await notes(marketId)).some((n) => n.text.startsWith(`Riddle committed: sha256 ${c.hash}`));
+  if (!posted) await clarify(marketId, `Riddle committed: sha256 ${c.hash} (salted; the riddle and salt are revealed after the duel)`);
+  return c.hash;
 }
 
 /** The house's own accounts: a duel between two of them is a featured duel, which only the odds
@@ -180,7 +204,10 @@ async function runDuelOnce(duelId: number, owner?: { pet: string; answer: string
     if (!oddsMarket && isHouseDuel(duel)) throw new Error("This is a featured duel; it runs at its bell");
     if (oddsMarket || hasHousePet(duel)) owner = undefined;
     const riddle = await duelRiddle(duelId, level);
-    if (oddsMarket && !oddsMarket.sealed) await sealRiddle(oddsMarket.id, riddleSeal(riddle));
+    // a featured duel committed its salted hash when the market opened; older duel markets seal the plain one
+    const committed = oddsMarket ? await duelCommit(duelId) : null;
+    const seal = committed ? committed.hash : riddleSeal(riddle);
+    if (oddsMarket && !oddsMarket.sealed) await sealRiddle(oddsMarket.id, seal);
 
     // the owner playing along: their guess is whispered to their pet, and a right guess breaks a tie
     const side: "a" | "b" | null = owner ? (owner.pet === a.id ? "a" : owner.pet === b.id ? "b" : null) : null;
@@ -194,7 +221,7 @@ async function runDuelOnce(duelId: number, owner?: { pet: string; answer: string
       verdict.reason = `${verdict.reason} ${played.side === "a" ? a.name : b.name}'s owner whispered the right answer, which broke the tie.`;
     }
     const draft: PendingSettle = {
-      riddle, answers: { a: ansA, b: ansB }, verdict, riddleHash: oddsMarket ? riddleSeal(riddle) : sha(`${riddle.id}:${ansA}:${ansB}`),
+      riddle, answers: { a: ansA, b: ansB }, verdict, riddleHash: oddsMarket ? seal : sha(`${riddle.id}:${ansA}:${ansB}`),
       pets: { a, b }, played, market: oddsMarket?.id ?? null, attempts: 0, lastAt: 0,
     };
     // kept before anything is sent: the first saved result is the duel's result, however many runs follow

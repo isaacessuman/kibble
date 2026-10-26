@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { market, notes, riddlePreimage, riddlePreimage3, riddleSeal, riddleSeal2, riddleSeal3, trades } from "@/lib/odds";
 import { getDoc } from "@/lib/db";
-import { readDuelTranscript } from "@/lib/arena";
+import { duelCommit, readDuelTranscript, storedDuelRiddle } from "@/lib/arena";
 import type { RiddleProof } from "@/lib/referee";
 
 export const runtime = "nodejs";
@@ -30,11 +30,14 @@ export async function GET(_: Request, { params }: { params: Promise<{ id: string
           proof: r.proof ? { ...r.proof, salt: r.salt } : undefined };
       }
     } else if (m.kind.kind === "duel" && m.status !== "open") {
-      const d = await readDuelTranscript(m.kind.duel_id).catch(() => null);
+      const [d, c, full] = await Promise.all([readDuelTranscript(m.kind.duel_id).catch(() => null), duelCommit(m.kind.duel_id), storedDuelRiddle(m.kind.duel_id)]);
+      // a featured duel committed a salted hash when its market opened (lib/arena.ts commitDuelRiddle): reveal the salt
+      const salted = c && full ? { r: full, salt: c.salt } : null;
+      const hash = d ? (salted ? riddleSeal3(salted.r, salted.salt) : riddleSeal(d.riddle)) : "";
       if (d) reveal = {
         id: d.riddle.id, text: d.riddle.text, answer: d.riddle.answer,
         replies: [{ label: d.pets.a.name, text: d.answers.a, right: d.referee.winner === "a" }, { label: d.pets.b.name, text: d.answers.b, right: d.referee.winner === "b" }],
-        verdict: d.referee.reason, hash: riddleSeal(d.riddle),
+        verdict: d.referee.reason, hash, preimage: salted ? riddlePreimage3(salted.r, salted.salt) : undefined, recomputed: hash === m.sealed_hash,
       };
     }
     return NextResponse.json({ market: m, trades: t, reveal, notes: n }, { headers: { "Cache-Control": "no-store" } });

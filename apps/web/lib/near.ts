@@ -9,9 +9,37 @@ export const PETS = process.env.PETS_CONTRACT ?? "pets.kibble.near";
 export const ARENA = process.env.ARENA_CONTRACT ?? "arena.kibble.near";
 export const BRAIN = process.env.BRAIN_ACCOUNT ?? "brain.kibble.near";
 
+/* Reads go to FastNEAR's free endpoint first, which rate-limits (429) under load; a rate limit or a
+   network error is retried on the next endpoint, so a busy minute doesn't turn a pet page into
+   "not found". A contract error (a panic, a missing method) is final and not retried. */
+const READ_RPCS = NETWORK === "mainnet"
+  ? [process.env.NEAR_RPC_URL, "https://free.rpc.fastnear.com", "https://rpc.mainnet.near.org", "https://rpc.mainnet.fastnear.com"].filter((u, i, a): u is string => Boolean(u) && a.indexOf(u) === i)
+  : [];
+const retryable = (e: unknown) => /\b(429|5\d\d)\b|too many|rate.?limit|fetch failed|network|ECONN|ETIMEDOUT|EAI_AGAIN|socket|timed? ?out|bad gateway|unavailable/i.test(e instanceof Error ? `${e.name} ${e.message}` : String(e));
 let reader: Near | undefined;
 export function near(): Near {
-  if (!reader) reader = new Near({ network: NETWORK });
+  if (reader) return reader;
+  if (READ_RPCS.length < 2) return (reader = new Near({ network: NETWORK }));
+  // each endpoint gives up fast and hands over to the next; the last one keeps a little patience
+  const all = READ_RPCS.map((rpcUrl, i) => new Near({ network: { networkId: "mainnet", rpcUrl }, retryConfig: i < READ_RPCS.length - 1 ? { maxRetries: 1, initialDelayMs: 250 } : { maxRetries: 2, initialDelayMs: 500 } }));
+  reader = new Proxy(all[0], {
+    get(target, prop, receiver) {
+      const first = Reflect.get(target, prop, receiver);
+      if (typeof first !== "function") return first;
+      return async (...args: unknown[]) => {
+        let last: unknown;
+        for (const n of all) {
+          try {
+            return await (Reflect.get(n, prop) as (...a: unknown[]) => unknown).apply(n, args);
+          } catch (e) {
+            if (!retryable(e)) throw e;
+            last = e;
+          }
+        }
+        throw last;
+      };
+    },
+  });
   return reader;
 }
 
