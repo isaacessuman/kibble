@@ -92,7 +92,16 @@ export function renderFor(pet: Pick<Pet, "species" | "mood" | "trait"> & { outfi
 
 /** What a thought costs, in NEAR, and the yield a savings jar earns, a year (an estimate until
     the jar has a week of its own history; see lib/savings.ts). */
-export const THOUGHT_NEAR = 0.0008;
+/** What a thought costs the pet, by the brain its level runs (lib/brain.ts modelFor): a bigger model
+    costs more, like model tiers anywhere. Under every level's daily cap (contracts/pets policy.rs). */
+export const THOUGHT_TIERS = [
+  { from: 1, near: 0.0012, brain: "small" },
+  { from: 5, near: 0.0018, brain: "medium" },
+  { from: 10, near: 0.003, brain: "large" },
+] as const;
+export const thoughtNear = (level: number) => [...THOUGHT_TIERS].reverse().find((t) => level >= t.from)!.near;
+/** The cheapest thought (levels 1–4): what savings-jar estimates count against. */
+export const THOUGHT_NEAR = THOUGHT_TIERS[0].near;
 export const SAVINGS_RATE_ESTIMATE = 0.05;
 /** Thoughts a day a jar pays for at a yearly rate. */
 export const thoughtsPerDay = (savingsNear: number, rate = SAVINGS_RATE_ESTIMATE) => (savingsNear * rate) / 365 / THOUGHT_NEAR;

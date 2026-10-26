@@ -1,7 +1,7 @@
 import "server-only";
 import { randomBytes } from "node:crypto";
 import { bumpDoc, getDoc, insertDoc, listPrefix, putDoc } from "./db";
-import { PETS, forget, freshNearPrice, near, refreshNearPrice } from "./near";
+import { PETS, adoptionPrice, forget, freshNearPrice, near, refreshNearPrice } from "./near";
 import { LOOKS, notSold, type LookDef } from "./looks";
 import { SPONSOR, signer, sponsorAdoption, validNick } from "./guest";
 import { subscribe, tgApi } from "./telegram";
@@ -22,14 +22,20 @@ import { STALE_PAID_MS, orderNeedsReview } from "./guard-rules";
 
 /** What the bot receives per Star, in USD (Telegram's developer rate), and our margin over the NEAR it costs. */
 const STAR_USD = Number(process.env.STAR_USD ?? 0.013);
-const MARGIN = Number(process.env.STARS_MARGIN ?? 1.15);
+const MARGIN = Number(process.env.STARS_MARGIN ?? 1.25);
 /** a Telegram user's Stars spending per UTC day */
 const DAY_STARS = Number(process.env.STARS_PER_DAY ?? 2500);
 /** the shelter keeps this much back for gas and the free guest pets */
 const RESERVE_NEAR = 0.5;
 const ORDER_TTL = 60 * 60 * 1000;
-/** the shelter's cost of a guest pet: the account's storage and gas (0.1) and the mint with starting food (0.3) */
-const ADOPT_NEAR = 0.4;
+/** the shelter's cost of a guest pet: the account's storage and gas (0.1) and the mint with its least starting
+    food, read from the pets contract (refreshAdoptCost); 0.6 until the first read (mint 0.3 + food 0.2 + 0.1) */
+let ADOPT_NEAR = 0.6;
+export async function refreshAdoptCost(): Promise<number> {
+  const a = await adoptionPrice().catch(() => null);
+  if (a) ADOPT_NEAR = 0.1 + Number((a.mintFee + a.minFood) / 10n ** 18n) / 1e6;
+  return ADOPT_NEAR;
+}
 
 export const FOOD_PACKS = [
   { id: "food-snack", near: 0.05, title: "Snack", emoji: "🥣" },
@@ -60,6 +66,7 @@ export function starsFor(nearAmount: number, usd: number): number {
 
 /** Every product with its price in Stars right now. */
 export async function catalogue(): Promise<Array<StarsProduct & { stars: number }>> {
+  await refreshAdoptCost();
   const usd = await refreshNearPrice();
   const ids = ["adopt", ...FOOD_PACKS.map((p) => p.id), ...LOOKS.filter(onSale).map((l) => `look-${l.sku}`)];
   return ids.map((id) => productOf(id)!).map((p) => ({ ...p, stars: starsFor(p.near, usd) }));

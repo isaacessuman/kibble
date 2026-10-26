@@ -1,6 +1,6 @@
 import { notFound } from "next/navigation";
 import { Badge, Button, Nav, PageHero, StatTile, LeafBadge } from "@/components/kibble";
-import { money, renderFor, selfSustaining } from "@/lib/pets";
+import { money, renderFor, selfSustaining, thoughtNear } from "@/lib/pets";
 import { livePet, livePets } from "@/lib/live";
 import { pendingChallenge } from "@/lib/arena";
 import { PetHome } from "./pet-home";
@@ -97,7 +97,7 @@ export default async function PetPage({ params }: { params: Promise<{ id: string
             <span className="muted">Model</span><span className="num">Qwen/Qwen3.8-27B</span>
             <span className="muted">Tier</span><span className="num">Private TEE on NEAR AI Cloud</span>
             <span className="muted">Enclave</span><span className="num">Intel TDX + NVIDIA confidential GPU</span>
-            <span className="muted">Per reply</span><span className="num">-0.0008 NEAR, charged by brain.kibble.near</span>
+            <span className="muted">Per reply</span><span className="num">-{thoughtNear(pet.level)} NEAR, charged by brain.kibble.near</span>
             <span className="muted">Contract</span><span className="num">pets.kibble.near</span>
           </div>
         </div>

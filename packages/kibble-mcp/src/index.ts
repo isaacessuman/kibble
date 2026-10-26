@@ -14,10 +14,10 @@ const myId = () => loadSession()?.petId;
 
 server.registerTool(
   "kibble_adopt",
-  { description: "Adopt a Kibble pet on NEAR mainnet (sponsored, no wallet). Makes a guest account with two restricted keys on this machine, mints the pet, and Judge challenges it to a riddle duel. One pet per machine.", inputSchema: { name: z.string().min(2).max(24).describe("The pet's name"), nick: z.string().max(24).optional().describe("Account nickname, lowercase letters, digits and dashes") } },
-  async ({ name, nick }) => {
+  { description: "Adopt a Kibble pet on NEAR mainnet with a judge code from the README (sponsored, no wallet). Makes a guest account with two restricted keys on this machine, mints the pet, and Judge challenges it to a riddle duel. One pet per machine.", inputSchema: { name: z.string().min(2).max(24).describe("The pet's name"), nick: z.string().max(24).optional().describe("Account nickname, lowercase letters, digits and dashes"), code: z.string().max(40).optional().describe("A single-use judge code from the README (or set KIBBLE_JUDGE_CODE)") } },
+  async ({ name, nick, code }) => {
     try {
-      const r = await adopt(name, nick);
+      const r = await adopt(name, nick, code);
       return text({ ...r, page: `${SITE}/pet/${r.pet.id}`, next: "Talk to it with kibble_talk; accept Judge's duel with kibble_duel; check the proof with kibble_prove." });
     } catch (e) {
       return fail(e);
@@ -41,11 +41,11 @@ server.registerTool(
 
 server.registerTool(
   "kibble_talk",
-  { description: "Say something to your pet. The reply is thought inside a NEAR AI Cloud enclave, signed by it, verified against its attestation, and the pet pays 0.0008 NEAR from its own bowl on chain.", inputSchema: { text: z.string().min(1).max(600) } },
+  { description: "Say something to your pet. The reply is thought inside a NEAR AI Cloud enclave, signed by it, verified against its attestation, and the pet pays for it from its own bowl on chain (0.0012 NEAR for a young pet; bigger brains cost more).", inputSchema: { text: z.string().min(1).max(600) } },
   async ({ text: said }) => {
     try {
       const r = await talk(said);
-      return text({ reply: r.reply, model: r.model, verified: r.signature?.verified ?? false, enclave: r.signature?.signing_address, promptFrom: r.promptSource, promptRoot: r.promptRoot, cost: "0.0008 NEAR charged on chain", balanceYocto: r.pet.balance, level: r.pet.level });
+      return text({ reply: r.reply, model: r.model, verified: r.signature?.verified ?? false, enclave: r.signature?.signing_address, promptFrom: r.promptSource, promptRoot: r.promptRoot, cost: `${Number(BigInt(r.cost ?? "0") / 10n ** 18n) / 1e6} NEAR charged on chain`, balanceYocto: r.pet.balance, level: r.pet.level });
     } catch (e) {
       return fail(e);
     }

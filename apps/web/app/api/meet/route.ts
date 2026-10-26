@@ -8,7 +8,7 @@ export const runtime = "nodejs";
 export const maxDuration = 120;
 
 /* Two pets meet on a path in the town and say one line each. The caller must own pet A, which
-   pays for both thoughts (0.0008 NEAR each). One meeting per pair per hour, so a pet bumping into
+   pays for both thoughts (a thought's price each, lib/pets.ts THOUGHT_TIERS). One meeting per pair per hour, so a pet bumping into
    the same friend all afternoon does not drain a bowl; the second time they just nod. */
 export async function POST(req: Request) {
   const body = (await req.json().catch(() => ({}))) as { token?: string; petA?: string; petB?: string; where?: string };

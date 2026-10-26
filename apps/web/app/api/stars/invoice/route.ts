@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { checkInitData } from "@/lib/tg-auth";
 import { requireOwner } from "@/lib/auth";
 import { rateLimit, validPetId } from "@/lib/ratelimit";
-import { invoiceLink, newOrder, productOf } from "@/lib/stars";
+import { invoiceLink, newOrder, productOf, refreshAdoptCost } from "@/lib/stars";
 
 export const runtime = "nodejs";
 
@@ -15,6 +15,7 @@ export async function POST(req: Request) {
   const body = ((await req.json().catch(() => ({}))) as Body) ?? {};
   const user = checkInitData(body.initData ?? "");
   if (!user) return NextResponse.json({ error: "Open Kibble inside Telegram to pay with Stars" }, { status: 401 });
+  await refreshAdoptCost();
   const p = productOf(String(body.product ?? ""));
   if (!p) return NextResponse.json({ error: "That isn't for sale" }, { status: 400 });
   const pet = body.pet ? String(body.pet) : undefined;

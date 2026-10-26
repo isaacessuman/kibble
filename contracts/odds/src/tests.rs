@@ -623,19 +623,20 @@ fn a_wrong_flag_loses_its_bond_and_a_flag_nobody_settles_voids_the_market() {
 
 #[test]
 fn fees_follow_p_times_one_minus_p() {
-    // 2% at even odds, less on a favourite, more (as a share of the stake) on a long shot
+    // 3% at even odds (2.9% of the money attached, the fee taken on top), less on a favourite, more
+    // (as a share of the stake) on a long shot
     let even = buy_fee(NEAR, 500_000);
-    assert!(even > NEAR * 196 / 10_000 && even < NEAR * 197 / 10_000);
-    assert!(buy_fee(NEAR, 900_000) < NEAR / 200);
-    assert!(buy_fee(NEAR, 100_000) > NEAR * 3 / 100);
-    // never more than 1% of what the shares can pay: fee per share = 0.04 p(1-p) <= 0.01
+    assert!(even > NEAR * 291 / 10_000 && even < NEAR * 292 / 10_000);
+    assert!(buy_fee(NEAR, 900_000) < NEAR / 150);
+    assert!(buy_fee(NEAR, 100_000) > NEAR * 5 / 100);
+    // never more than 1.5% of what the shares can pay: fee per share = 0.06 p(1-p) <= 0.015
     for p in [10_000u32, 250_000, 500_000, 750_000, 990_000] {
         let stake = NEAR;
         let shares = stake * 1_000_000 / p as u128; // what a stake buys at price p, roughly
-        assert!(buy_fee(stake, p) <= shares / 100 + 1, "p = {}", p);
+        assert!(buy_fee(stake, p) <= shares * 15 / 1_000 + 1, "p = {}", p);
     }
-    // selling at an average of 0.6 pays 0.04 * 0.4 = 1.6% of the proceeds
-    assert_eq!(sell_fee(6 * NEAR / 10, NEAR), 6 * NEAR / 10 * 160 / 10_000);
+    // selling at an average of 0.6 pays 0.06 * 0.4 = 2.4% of the proceeds
+    assert_eq!(sell_fee(6 * NEAR / 10, NEAR), 6 * NEAR / 10 * 240 / 10_000);
     assert_eq!(sell_fee(0, 0), 0);
 }
 
@@ -1436,9 +1437,10 @@ fn the_guardian_flags_only_a_live_proposal_and_the_bond_is_capped() {
     assert!(panics(&mut c, |c| { ctx(bob(), NEAR / 10, T0 + 3 * HOUR); c.flag(U64(id), "no".into()); }), "already held");
     // settled differently: a guardian flag has no bond to return, and nothing is sent
     let t = c.book().treasury.0;
+    let cut = c.markets.get(&id).unwrap().fee_treasury * PROTOCOL_CUT_BPS / BPS;
     ctx(admin(), 1, T0 + 4 * HOUR);
     c.settle_flagged(U64(id), Some(1));
-    assert_eq!(c.book().treasury.0, t);
+    assert_eq!(c.book().treasury.0, t + cut, "no bond to keep: only Kibble's cut of the fees reaches the treasury");
     assert!(LookupMap::<u64, u64>::new(Key::ProposalEnds).get(&id).is_none(), "the window entry goes with the proposal");
 }
 

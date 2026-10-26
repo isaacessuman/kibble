@@ -21,6 +21,8 @@ const MAX_LOOKS: u32 = 200;
 const MIN_SPONSOR: u128 = 1_000_000_000_000_000_000_000_000; // 1 NEAR
 const SPONSOR_WINDOW: u64 = 60 * NANOS_PER_DAY;
 const SPONSOR_REFUND_AFTER: u64 = 7 * NANOS_PER_DAY;
+/// Kibble keeps 5% of a sponsorship when it is paid to the champion (26 Oct); a refund is whole.
+const SPONSOR_FEE_BPS: u128 = 500;
 pub const LOOK_KINDS: [&str; 10] = ["outfit", "room", "frame", "voice", "dye", "portrait", "pass", "reward", "rename", "earned"];
 pub const LOOK_SLOTS: [&str; 7] = ["head", "neck", "face", "room", "frame", "voice", "dye"];
 
@@ -330,15 +332,17 @@ impl Contract {
         require!(sp.paid_to.is_none() && !sp.refunded, "Already settled");
         require!(env::block_timestamp() >= sp.sunday_at.0, "Not Sunday yet");
         let now = env::block_timestamp();
+        let fee = sp.amount.0 * SPONSOR_FEE_BPS / 10_000;
         {
             let pet = self.pets.get_mut(&pet_id).expect("No such pet");
             settle_lock(&pet_id, pet.balance);
-            pet.balance += sp.amount.0;
-            pet.earned += sp.amount.0;
+            pet.balance += sp.amount.0 - fee;
+            pet.earned += sp.amount.0 - fee;
             if pet.mood == Mood::Asleep && pet.balance > 0 {
                 pet.mood = Mood::Hungry;
             }
         }
+        self.treasury += fee;
         set_pot(sponsor_pot().saturating_sub(sp.amount.0));
         sp.paid_to = Some(pet_id.clone());
         s.insert(week, sp);

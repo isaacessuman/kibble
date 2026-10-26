@@ -13,7 +13,8 @@ export const ODDS = process.env.NEXT_PUBLIC_ODDS_CONTRACT ?? "odds.kibble.near";
 /** Fees on the Kalshi/Polymarket curve (the contract's buy_fee and sell_fee): per share
     0.04 × p × (1 − p), half to the treasury and half to the pet. As a share of the money that is
     0.04 × (1 − p): 2% at even odds, less on favourites, more on long shots. */
-export const FEE_RATE = 0.04;
+/** The odds contract's fee rate (FEE_RATE_BPS): 0.04 before upgrade 11, 0.06 after (set on Netlify when it deploys). */
+export const FEE_RATE = Number(process.env.NEXT_PUBLIC_ODDS_FEE_RATE ?? 0.04);
 /** The fee on a buy that puts `avail` NEAR in at price p (0..1): net × rate × (1 − p), net + fee = avail. */
 export const buyFee = (avail: number, p: number) => { const r = FEE_RATE * (1 - Math.min(1, Math.max(0, p))); return (avail * r) / (1 + r); };
 /** The fee on a sale of `shares` that grosses `gross`: rate × gross × (1 − average price). */

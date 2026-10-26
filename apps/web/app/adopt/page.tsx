@@ -4,22 +4,36 @@ import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { generateKey } from "near-kit";
 import { Badge, Button, Nav, PageHero, PetSprite, Strip } from "@/components/kibble";
-import { namePool } from "@/lib/pets";
+import { THOUGHT_NEAR, namePool } from "@/lib/pets";
 import { loadSession, saveSession } from "@/lib/session";
 import { describeTxError, nearToYocto, useWallet } from "@/lib/wallet";
 import { PETS } from "@/lib/guest-sign";
 
 /* Three ways in: a sponsored guest account (no wallet, during the hackathon), a connected wallet
-   that pays the mint fee and the first bowl itself (0.1 NEAR fee + the food), or Telegram, where
+   that pays the mint fee and the first bowl itself (the contract's mint fee + the food), or Telegram, where
    Stars pay for the same guest account and pet (app/tg). */
 const TG_BOT = process.env.NEXT_PUBLIC_TELEGRAM_BOT ?? "PlayKibbleBot";
-const MINT_FEE = 0.1;
+/** The contract's mint fee, read when the page opens (get_config), so the price follows the admin's
+    setting; 0.3 NEAR until then. Anything above the fee goes into the bowl, so a stale value never loses money. */
+const MINT_FEE_DEFAULT = 0.3;
 const WALLET_FOOD = [0.2, 0.5, 1] as const;
 
 type Rolled = { id: string; name: string; species: "cat" | "pup" | "frog" | "owl" | "bot" | "blob"; palette: string; personality_id: string; rare_trait: string; kibble: number };
 
 export default function Adopt() {
   const router = useRouter();
+  const [MINT_FEE, setMintFee] = useState(MINT_FEE_DEFAULT);
+  useEffect(() => {
+    const args = btoa(JSON.stringify({}));
+    fetch("https://rpc.mainnet.fastnear.com", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "query", params: { request_type: "call_function", finality: "final", account_id: PETS, method_name: "get_config", args_base64: args } }) })
+      .then((r) => r.json())
+      .then((j: { result?: { result?: number[] } }) => {
+        if (!j.result?.result) return;
+        const c = JSON.parse(new TextDecoder().decode(new Uint8Array(j.result.result))) as { mint_fee?: string };
+        if (c.mint_fee) setMintFee(Number(BigInt(c.mint_fee) / 10n ** 18n) / 1e6);
+      })
+      .catch(() => undefined);
+  }, []);
   const [name, setName] = useState("");
   const [nick, setNick] = useState("");
   const [busy, setBusy] = useState(false);
@@ -164,7 +178,7 @@ export default function Adopt() {
                 <span className="small">Starting kibble</span>
                 <div className="row" style={{ gap: 8, flexWrap: "wrap" }} role="radiogroup" aria-label="Starting kibble">
                   {WALLET_FOOD.map((f) => (
-                    <button key={f} type="button" role="radio" aria-checked={food === f} className={`chip ${food === f ? "chip--on" : ""}`} onClick={() => setFood(f)} disabled={busy}>{f} NEAR · about {Math.round(f / 0.0008)} thoughts</button>
+                    <button key={f} type="button" role="radio" aria-checked={food === f} className={`chip ${food === f ? "chip--on" : ""}`} onClick={() => setFood(f)} disabled={busy}>{f} NEAR · about {Math.round(f / THOUGHT_NEAR)} thoughts</button>
                   ))}
                 </div>
                 <span className="small muted">The pet is minted to <span className="num">{wallet.account ?? "your wallet"}</span>. One transaction: {MINT_FEE} NEAR mint fee plus {food} NEAR into the bowl, {(MINT_FEE + food).toFixed(1)} NEAR in all. The bowl is the pet&apos;s own money; retire it and the kibble comes back.</span>

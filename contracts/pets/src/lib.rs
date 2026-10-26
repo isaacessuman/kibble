@@ -60,8 +60,10 @@ const SPONSORED_LOCK_NS: u64 = 30 * NANOS_PER_DAY;
 const DUEL_XP_PER_DAY: u8 = 3;
 /// The longest an Odds market may hold a pet (a season runs four weeks, plus settling).
 const MAX_HOLD: u64 = 45 * NANOS_PER_DAY;
-/// Breeding: the lent pet keeps 95% of its stud fee, the treasury 5%.
-const BREED_FEE_BPS: u128 = 500;
+/// Breeding: the lent pet keeps 90% of its stud fee, the treasury 10% (Isaac, 26 Oct revenue review).
+const BREED_FEE_BPS: u128 = 1_000;
+/// The savings jar: Kibble keeps 10% of the staking yield it earns for a pet, as Lido does (26 Oct).
+pub(crate) const SAVINGS_FEE_BPS: u128 = 1_000;
 /// Both parents rest this long after a birth.
 const BREED_COOLDOWN: u64 = 2 * NANOS_PER_DAY;
 const BREED_MIN_LEVEL: u32 = 2;
@@ -1670,7 +1672,9 @@ impl Contract {
         let now = env::block_timestamp();
         for (id, y, w, asked) in &c.payouts {
             let mut jar = self.savings.get(id).cloned().unwrap_or_default();
-            jar.earned += y.0;
+            // the jar's fee comes out of the yield only, never out of returned savings (SAVINGS_FEE_BPS)
+            let fee = y.0 * SAVINGS_FEE_BPS / 10_000;
+            jar.earned += y.0 - fee;
             // what was asked back for this cycle leaves `withdrawing`; anything asked since waits for the next
             jar.withdrawing = jar.withdrawing.saturating_sub(asked.0);
             // the wallet's part goes to the wallet that asked for it; the rest to the bowl
@@ -1703,7 +1707,8 @@ impl Contract {
             match self.pets.get_mut(id) {
                 Some(pet) => {
                     settle_lock(id, pet.balance);
-                    pet.balance += y.0 + w.0;
+                    self.treasury += fee;
+                    pet.balance += y.0 - fee + w.0;
                     if pet.mood == Mood::Asleep && pet.balance > 0 {
                         pet.mood = Mood::Content;
                         pet.woke_at = Some(now);
@@ -1711,7 +1716,7 @@ impl Contract {
                 }
                 None => self.treasury += y.0 + w.0,
             }
-            self.savings_book.earned_total += y.0;
+            self.savings_book.earned_total += y.0 - fee;
         }
         log!("EVENT_JSON:{}", serde_json::json!({"standard":"kibble","version":"1.1.0","event":"savings_paid","data":{"amount":c.amount,"pets":c.payouts.len()}}).to_string());
         true

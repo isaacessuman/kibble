@@ -813,8 +813,8 @@ fn breeding_mints_a_child_and_pays_the_stud() {
     assert_eq!(child.parents, Some((a.clone(), b.clone())));
     assert_eq!(c.nft_token(child.id.clone()).unwrap().owner_id, bob(), "the proposer keeps the child");
     let stud = c.get_pet(a.clone()).unwrap();
-    assert_eq!(stud.balance.0, NEAR + fee * 95 / 100, "the stud keeps 95% of the fee in its bowl");
-    assert_eq!(stud.earned.0, fee * 95 / 100);
+    assert_eq!(stud.balance.0, NEAR + fee * 90 / 100, "the stud keeps 90% of the fee in its bowl");
+    assert_eq!(stud.earned.0, fee * 90 / 100);
     assert_eq!(stud.children, 1);
     assert_eq!(stud.last_bred_at, DAY + 1);
     assert_eq!(c.get_pet(b.clone()).unwrap().children, 1);
@@ -1327,10 +1327,12 @@ fn yield_goes_to_matured_principal_only() {
     // the pool pays out: alice's bowl gets the yield, bob's does not
     let before = c.get_pet(a.clone()).unwrap().balance.0;
     assert!(c.finish_withdraw(true));
-    assert_eq!(c.get_pet(a.clone()).unwrap().balance.0, before + gain);
-    assert_eq!(c.savings_of(a.clone()).earned.0, gain);
+    // Kibble keeps 10% of the yield (SAVINGS_FEE_BPS); the pet gets the rest
+    let fee = gain * SAVINGS_FEE_BPS / 10_000;
+    assert_eq!(c.get_pet(a.clone()).unwrap().balance.0, before + gain - fee);
+    assert_eq!(c.savings_of(a.clone()).earned.0, gain - fee);
     assert_eq!(c.savings_of(b.clone()).earned.0, 0);
-    assert_eq!(c.savings_book().earned_total.0, gain);
+    assert_eq!(c.savings_book().earned_total.0, gain - fee, "pets earned the yield less the jar's 10%");
     assert!(c.savings_book().cycle.is_none());
 }
 
@@ -1427,7 +1429,7 @@ fn a_sleeping_pet_wakes_when_its_savings_pay_out() {
     }
     c.finish_withdraw(true);
     let p = c.get_pet(a).unwrap();
-    assert_eq!(p.balance.0, NEAR / 100);
+    assert_eq!(p.balance.0, NEAR / 100 - NEAR / 100 * SAVINGS_FEE_BPS / 10_000, "the yield, less the jar's 10%");
     assert_ne!(p.mood, Mood::Asleep);
 }
 
@@ -2002,8 +2004,11 @@ fn a_sponsorship_goes_to_the_champion() {
     c.sponsor_sunday("1970-W01".into(), "NEAR Lagos".into(), U64(3 * DAY + 10 * 3_600_000_000_000));
     assert_eq!(c.owed().0, owed + NEAR, "the pot is owed, not the treasury's");
     testing_env!(ctx(admin(), 1, 3 * DAY + 10 * 3_600_000_000_000 + 1).build());
+    let treasury = c.treasury_balance().0;
+    let before = c.get_pet(id.clone()).unwrap().balance.0;
     let v = c.pay_sponsor("1970-W01".into(), id);
-    assert!(v.balance.0 >= NEAR);
+    assert_eq!(v.balance.0, before + NEAR * 95 / 100, "the champion gets 95%");
+    assert_eq!(c.treasury_balance().0, treasury + NEAR * 5 / 100, "Kibble keeps 5%");
     assert_eq!(c.owed().0, owed + NEAR, "now it's the champion's");
 }
 

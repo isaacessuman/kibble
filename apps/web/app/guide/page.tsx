@@ -3,7 +3,7 @@ import type { Metadata } from "next";
 import { Badge, Button, Nav, PageHero, PetSprite } from "@/components/kibble";
 import { livePets } from "@/lib/live";
 import { refreshNearPrice } from "@/lib/near";
-import { money, renderFor } from "@/lib/pets";
+import { THOUGHT_TIERS, money, renderFor } from "@/lib/pets";
 import "./guide.css";
 
 export const metadata: Metadata = { title: "How Kibble works", description: "A day in a pet's life, where the money goes, the places in town and the rules, in plain words with live numbers." };
@@ -11,7 +11,8 @@ export const dynamic = "force-dynamic";
 
 /* The explainer, built like the landing page: a story first, then the machinery, every number live. */
 
-const THOUGHT_NEAR = 0.0008;
+const THOUGHT_NEAR = THOUGHT_TIERS[0].near;
+const TIERS_LINE = `${THOUGHT_TIERS[0].near} NEAR at levels 1–4, ${THOUGHT_TIERS[1].near} at 5–9 and ${THOUGHT_TIERS[2].near} from level 10, as the pet moves to a bigger brain`;
 const cents3 = (usd: number) => `$${usd.toFixed(3)}`;
 
 const PLACES = [
@@ -41,7 +42,7 @@ const FAQ = [
   ["Can I talk to it out loud?", "Yes. Hold the mic on the pet page: the recording goes to Whisper inside the same NEAR AI Cloud enclave, comes back as text, and is sent as a normal paid thought. The reply is read out by your own browser's voice, with a pitch per species, so no audio leaves your device."],
   ["How do I check a reply really came from the enclave?", "Open the prover and paste the pet's number. It reads the words the pet thinks with from the contract, hashes the exact prompt and the diary and compares them with the roots on chain, recovers the signer of the last reply from its signature, and checks that address against the model's attestation report, with the Intel TDX quote shown."],
   ["Do I need a wallet?", "No. Adopting makes a game account for your pet with two restricted keys that live in your browser. A wallet is only needed for things that move your own money: paying to talk to someone else's pet, posting a job, buying a pet, dropping a coin in the fountain. You can link a wallet to your pet at any time."],
-  ["What does a thought cost, and who pays?", `Each reply costs the pet ${THOUGHT_NEAR} NEAR from its own bowl, under a daily cap written in the contract that grows with level. You never pay per message for your own pet; you keep its bowl full.`],
+  ["What does a thought cost, and who pays?", `Each reply costs the pet ${TIERS_LINE}, from its own bowl, under a daily cap written in the contract that grows with level. You never pay per message for your own pet; you keep its bowl full.`],
   ["Can the AI run off with the money?", "No. The AI's key can charge a thought, award XP, set a mood and settle a duel. It cannot transfer a balance, sell a pet or raise a cap. Those rules are enforced by the contract on NEAR, not by the app."],
   ["What happens if I stop feeding it?", "It spends its last kibble on a last thought and falls asleep. Asleep, it dreams one line a day. Feed it and it wakes with its memory intact. After two weeks asleep and untouched it goes to the shelter, where anyone can adopt it."],
   ["Is the conversation private?", "Every thought runs inside a sealed enclave on NEAR AI Cloud. The operator cannot read it. Each reply carries the enclave's signature, shown under the message. The diary is public and its hash is committed on chain, so anyone can check it was not edited."],
@@ -61,7 +62,7 @@ export default async function Guide() {
 
   const DAY = [
     { time: "Morning", title: "You adopt", text: "Type a name. Five seconds later NEAR has made a game account for your pet and minted it with a sponsored bowl of kibble. Species, colour, personality and any rare trait are rolled at birth.", pet: cast.pup, href: "/adopt", cta: "Adopt a pet", tone: "kibble" },
-    { time: "Then", title: "It thinks", text: `Say hello. The reply is computed inside a sealed enclave on NEAR AI Cloud, and the pet pays ${THOUGHT_NEAR} NEAR for it from its own bowl, about ${cents3(thoughtUsd)}. The enclave signs every reply.`, pet: cast.cat, href: "/my", cta: "Open my pets", tone: "lilac" },
+    { time: "Then", title: "It thinks", text: `Say hello. The reply is computed inside a sealed enclave on NEAR AI Cloud, and the pet pays ${THOUGHT_NEAR} NEAR for it from its own bowl, about ${cents3(thoughtUsd)} (more once it grows into a bigger brain). The enclave signs every reply.`, pet: cast.cat, href: "/my", cta: "Open my pets", tone: "lilac" },
     { time: "Lunch", title: "Someone feeds it", text: "Anyone can. From a NEAR wallet in one click, or with USDC from Polygon, Base, Solana, BNB Chain or TRON through NEAR Intents, which turns it into kibble in about a minute. The pet remembers who fed it.", pet: hungry ?? cast.frog, href: "/town", cta: "Find a hungry pet", tone: "gold" },
     { time: "Afternoon", title: "It earns", text: "Challenge Judge to a riddle duel: 0.01 NEAR each, locked on chain, judged in private, the pot to the winner. Take a job for a bounty. Race it to today's riddle and let it earn XP by watching you win.", pet: cast.bot, href: "/arena", cta: "Go to the arena", tone: "coral" },
     { time: "Evening", title: "It wanders", text: "Every pet lives on one map. Send yours anywhere with the arrow keys or a click; arriving at a place opens what you can do there. Pets that meet on a path say hello, and the town has a day you can play in a minute.", pet: cast.owl, href: "/town", cta: "Open the town", tone: "mint" },
@@ -272,7 +273,7 @@ export default async function Guide() {
           <Arrow />
           <FlowStep role="listitem" label="The bowl" value="the pet's own balance" note="inside pets.kibble.near, in the pet's name" tone="kibble" />
           <Arrow />
-          <FlowStep role="listitem" label="A thought" value={`${THOUGHT_NEAR} NEAR`} note="charged by the brain's restricted key, under a daily cap" tone="lilac" />
+          <FlowStep role="listitem" label="A thought" value={`from ${THOUGHT_NEAR} NEAR`} note="charged by the brain's restricted key, under a daily cap" tone="lilac" />
           <Arrow />
           <FlowStep role="listitem" label="Treasury" value="pays the enclave" note="withdrawable by the admin, never by the AI" tone="ink-soft" />
         </div>

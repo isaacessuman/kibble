@@ -1,7 +1,7 @@
 import { HeroFilm } from "@/components/hero-film";
 import { HeroLoop } from "@/components/hero-loop";
 import { Button, KibbleBar, Nav, PetSprite } from "@/components/kibble";
-import { money, renderFor } from "@/lib/pets";
+import { money, renderFor, thoughtNear } from "@/lib/pets";
 import { getLeaderboard, yoctoToUsd } from "@/lib/near";
 import { fromView } from "@/lib/live";
 import { loadMemory } from "@/lib/store";
@@ -218,7 +218,7 @@ export default async function Landing() {
             <ReceiptRow k="Model" v={lastReply?.model ?? "Qwen/Qwen3.8-27B"} />
             <ReceiptRow k="Enclave" v="Intel TDX + NVIDIA TEE" />
             <ReceiptRow k="Signature" good v={lastReply?.verified && lastReply.signing_address ? `verified · ${lastReply.signing_address.slice(0, 6)}…${lastReply.signing_address.slice(-4)}` : lastReply?.signing_address ? `signed · ${lastReply.signing_address.slice(0, 6)}…` : "signed by the enclave"} />
-            <ReceiptRow k="Cost" v={`-0.0008 NEAR${hero ? ` · ${hero.name}'s last reply` : ""}`} />
+            <ReceiptRow k="Cost" v={`-${thoughtNear(hero?.level ?? 1)} NEAR${hero ? ` · ${hero.name}'s last reply` : ""}`} />
           </div>
         </div>
       </section>

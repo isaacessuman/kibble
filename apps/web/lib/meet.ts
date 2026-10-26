@@ -5,7 +5,7 @@ import { addEvent } from "./store";
 import { getDoc, putDoc } from "./db";
 
 /* Two pets meet somewhere in the town and say one line each. Pet A pays for both thoughts
-   (0.0008 NEAR each). One meeting per pair per hour; the second time they just nod. Used by the
+   (a thought's price each, lib/pets.ts THOUGHT_TIERS). One meeting per pair per hour; the second time they just nod. Used by the
    town (an owner walking a pet into another) and by the daily round (a lonely pet going visiting). */
 
 export type Line = { pet: string; name: string; text: string };

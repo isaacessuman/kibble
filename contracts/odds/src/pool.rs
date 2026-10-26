@@ -168,7 +168,7 @@ pub fn init_lp(owner: &AccountId, value: u128) {
 /// What a market ending as `winner` gives back to the pool (None: a void).
 fn returned(m: &Market, winner: Option<u8>) -> u128 {
     match winner {
-        Some(w) => (m.cash + m.reserve).saturating_sub(m.q[w as usize] * MICRO) + m.fee_treasury,
+        Some(w) => (m.cash + m.reserve).saturating_sub(m.q[w as usize] * MICRO) + m.fee_treasury - m.fee_treasury * crate::PROTOCOL_CUT_BPS / crate::BPS,
         None => m.reserve - m.reserve.min((m.trades as u128 + 1) * MICRO),
     }
 }

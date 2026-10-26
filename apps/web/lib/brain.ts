@@ -6,6 +6,7 @@ import { PETS, brainForPets, cached, forget, getPetView, near, yoctoToUsd, type 
 import { FOLD_AT, FOLD_COUNT, addEvent, ago, appendMessages, loadMemory, memoryLease, memoryRootOf, saveMemory, syncEvents, withMemoryLease, type PetMemory, type Speaker, type StoredMessage } from "./store";
 import { assemblePrompt } from "kibble-kit";
 import { formsIndex } from "./care";
+import { thoughtNear } from "./pets";
 import { FORMS, type Form } from "./care-rules";
 import { fetchSignature, sha256hex, verifyReply } from "./verify";
 
@@ -43,8 +44,8 @@ export function modelFor(level: number) {
   return "Qwen/Qwen3.8-27B";
 }
 
-/** What a thought costs the pet: 0.0008 NEAR (about $0.004). Flat per reply, like a kibble piece. */
-export const THOUGHT_COST_YOCTO = 800_000_000_000_000_000_000n;
+/** What a thought costs the paying pet, in yocto, by its level's brain (lib/pets.ts THOUGHT_TIERS). */
+export const thoughtCostYocto = (level: number) => BigInt(Math.round(thoughtNear(level) * 1e6)) * 10n ** 18n;
 
 let client: OpenAI | undefined;
 function ai() {
@@ -155,6 +156,7 @@ async function thinkNow(petId: string, text: string, payer: string = petId, from
   // the payer must be able to pay before the model runs: an empty bowl or a spent daily cap would
   // otherwise get a free reply (the charge comes after the model call and would just fail)
   const payerView = payer === petId ? pet : await getPetView(payer);
+  const THOUGHT_COST_YOCTO = thoughtCostYocto(payerView?.level ?? 1);
   if (!payerView || payerView.mood === "asleep" || BigInt(payerView.balance) < THOUGHT_COST_YOCTO) throw new Error(`${payerView?.name ?? "The paying pet"} has no kibble to pay for a thought.`);
   const today = Math.floor(Date.now() / 86_400_000);
   const spentToday = Math.floor(payerView.last_active_at / 1e6 / 86_400_000) === today ? BigInt(payerView.daily_spent) : 0n;

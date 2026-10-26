@@ -65,6 +65,15 @@ export function brainForArena(): Near {
   return brainArena;
 }
 
+/** What adopting costs on the pets contract: its mint fee and the least starting food, in yocto
+    (from get_config, cached a minute), so prices follow the admin's setting with no redeploy. */
+export const adoptionPrice = () => cached("pets:adopt-price", 60_000, async () => {
+  const c = (await near().view(PETS, "get_config", {})) as { mint_fee: string; min_food: string };
+  return { mintFee: BigInt(c.mint_fee), minFood: BigInt(c.min_food) };
+});
+/** yocto as a "x NEAR" string near-kit takes, rounded up to the micro-NEAR so a deposit never falls short. */
+export const yoctoToNearString = (y: bigint) => `${Number((y + 10n ** 18n - 1n) / 10n ** 18n) / 1e6} NEAR` as `${number} NEAR`;
+
 /** PetView as the contract returns it. Amounts are yoctoNEAR strings. */
 export type PetView = {
   id: string;

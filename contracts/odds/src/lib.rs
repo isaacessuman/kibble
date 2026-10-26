@@ -52,9 +52,13 @@ const MIN_TRADE: u128 = 10_000_000_000_000_000_000_000; // 0.01 NEAR
 const POSITION_STORAGE: u128 = 2_000_000_000_000_000_000_000; // 0.002 NEAR (before upgrade 7)
 const POSITION_STORAGE_V7: u128 = 6_000_000_000_000_000_000_000; // 0.006 NEAR
 /// Fees follow Kalshi and Polymarket: per share, rate × p × (1 − p). As a share of the money that
-/// changes hands that is rate × (1 − p): 2% at even odds, less on favourites, more on long shots,
-/// never more than 1% of what a share can pay. Half to the treasury, half to the pet.
-const FEE_RATE_BPS: u128 = 400;
+/// changes hands that is rate × (1 − p): 3% at even odds (Kalshi charges about 3.5%), less on
+/// favourites, more on long shots, never more than 1.5% of what a share can pay. Half to the pet,
+/// half to the house (the pool's backers, less PROTOCOL_CUT_BPS for the treasury).
+const FEE_RATE_BPS: u128 = 600;
+/// Of the house's half of a resolved market's fees, Kibble keeps this share for its treasury and the
+/// pool's backers get the rest (26 Oct revenue review; GMX sends 30% of fees to its own stakers).
+pub(crate) const PROTOCOL_CUT_BPS: u128 = 2_000;
 const BPS: u128 = 10_000;
 /// House-settled markets (riddle, Sunday, season): the brain proposes, anyone may flag within this
 /// window with a bond, and an unflagged proposal becomes final after it (Polymarket's UMA flow,
@@ -1804,8 +1808,10 @@ impl Contract {
                 // the LMSR guarantees cash + reserve covers the winner's shares
                 let covered = owed.min(m.cash + m.reserve);
                 m.owed = covered;
-                // the house's half of the fees goes to the pool's backers
-                self.pool += m.cash + m.reserve - covered + m.fee_treasury;
+                // the house's half of the fees goes to the pool's backers, less Kibble's cut
+                let cut = m.fee_treasury * PROTOCOL_CUT_BPS / BPS;
+                self.treasury += cut;
+                self.pool += m.cash + m.reserve - covered + m.fee_treasury - cut;
                 for (i, f) in m.fee_pets.iter().enumerate() {
                     if *f > 0 {
                         // a riddle market's fees all go to the pet it is about

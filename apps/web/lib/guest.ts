@@ -1,7 +1,8 @@
 import "server-only";
 import { InMemoryKeyStore, Near } from "near-kit";
-import { bumpDoc, getDoc, putDoc } from "./db";
-import { NETWORK, PETS, ARENA, near, type PetView } from "./near";
+import { createHash } from "node:crypto";
+import { bumpDoc, deleteDoc, getDoc, insertDoc, putDoc } from "./db";
+import { NETWORK, PETS, ARENA, adoptionPrice, near, yoctoToNearString, type PetView } from "./near";
 
 /* Guest adoption. A visitor's browser makes two keypairs; we create
    <nick>.players.kibble.near with those keys restricted to the pets and arena contracts,
@@ -15,7 +16,7 @@ export const SPONSOR = process.env.SPONSOR_ACCOUNT ?? "guests.kibble.near";
 /** Storage and gas for a fresh guest account. */
 const ACCOUNT_FUND = "0.1 NEAR";
 /** Sponsored adoption: mint fee + starting food, matching the contract's minimums. */
-const MINT_DEPOSIT = "0.3 NEAR";
+/* the mint deposit is the contract's mint fee plus its least starting food (lib/near.ts adoptionPrice) */
 /** Hard stop on sponsored adoptions so the players account cannot be drained. */
 const MAX_SPONSORED = Number(process.env.MAX_SPONSORED_ADOPTIONS ?? 40);
 /** a daily ceiling across everyone, on top of one per person per month (checked in /api/guest) */
@@ -36,6 +37,13 @@ export function validNick(nick: string) {
 
 export type GuestResult = { accountId: string; pet: PetView; createTx: string; mintTx: string };
 
+/* Free adoption is for judges only (Isaac, 26 Oct): each single-use code in JUDGE_CODES (Netlify env,
+   comma-separated) adopts one sponsored pet. Everyone else pays: a wallet mint or Telegram Stars. */
+export const judgeCodes = () => (process.env.JUDGE_CODES ?? "").split(",").map((c) => c.trim().toUpperCase()).filter(Boolean);
+const codeKey = (code: string) => `misc-judgecode-${createHash("sha256").update(code.toUpperCase()).digest("hex").slice(0, 24)}`;
+/** A pet adopted with a judge code: the only kind the shelter's one refill is for. */
+export const judgePetKey = (petId: string) => `misc-judgepet-${petId}`;
+
 /** The shelter's one refill: 0.1 NEAR into a guest pet's bowl from the sponsor, once per pet. The route checks
     ownership, the guest suffix and the counts; this only pays. Given as locked food (gift_food), so it
     is eaten, never cashed out. */
@@ -43,7 +51,9 @@ export async function sponsorRefill(petId: string, near_: string = "0.1 NEAR") {
   return signer().transaction(SPONSOR).functionCall(PETS, "gift_food", { pet_id: petId }, { attachedDeposit: near_ as `${number} NEAR`, gas: "30 Tgas" }).send();
 }
 
-export async function adoptAsGuest(opts: { nick: string; name: string; petsKey: string; arenaKey: string }): Promise<GuestResult> {
+export async function adoptAsGuest(opts: { nick: string; name: string; petsKey: string; arenaKey: string; code: string }): Promise<GuestResult> {
+  const code = opts.code.trim().toUpperCase();
+  if (!code || !judgeCodes().includes(code)) throw new Error("Free adoption needs a judge code. Adopt with your own wallet, or with Telegram Stars in the Kibble Mini App.");
   const nick = opts.nick.toLowerCase();
   if (!validNick(nick)) throw new Error("Nickname must be 2 to 24 lowercase letters, digits or dashes");
   if (!/^ed25519:[1-9A-HJ-NP-Za-km-z]{43,44}$/.test(opts.petsKey) || !/^ed25519:[1-9A-HJ-NP-Za-km-z]{43,44}$/.test(opts.arenaKey)) {
@@ -69,13 +79,22 @@ export async function adoptAsGuest(opts: { nick: string; name: string; petsKey: 
     await bumpDoc(`misc-sponsored-day-${day}`, "misc", "n", -1, { min: 0 }).catch(() => null);
     throw new Error(soldOut);
   }
+  // the code is spent in one atomic insert before anything is created; given back if the adoption fails
+  if (!(await insertDoc(codeKey(code), "misc", { at: Date.now() }).catch(() => false))) {
+    await bumpDoc(`misc-sponsored-day-${day}`, "misc", "n", -1, { min: 0 }).catch(() => null);
+    await bumpDoc("misc-sponsored-adoptions", "misc", "n", -1, { min: 0 }).catch(() => null);
+    throw new Error("That judge code has already been used.");
+  }
   // the counts are given back if the adoption doesn't happen, so failed attempts can't use up the caps
   const giveBack = async () => {
+    await deleteDoc(codeKey(code)).catch(() => undefined);
     await bumpDoc(`misc-sponsored-day-${day}`, "misc", "n", -1, { min: 0 }).catch(() => null);
     await bumpDoc("misc-sponsored-adoptions", "misc", "n", -1, { min: 0 }).catch(() => null);
   };
   try {
-    return await sponsorAdoption(accountId, name, opts.petsKey, opts.arenaKey);
+    const result = await sponsorAdoption(accountId, name, opts.petsKey, opts.arenaKey);
+    await putDoc(judgePetKey(result.pet.id), "misc", { at: Date.now() }).catch(() => undefined);
+    return result;
   } catch (e) {
     await giveBack();
     throw e;
@@ -101,7 +120,7 @@ export async function sponsorAdoption(accountId: string, name: string, petsKey: 
     PETS,
     "mint",
     { name, owner_id: accountId },
-    { gas: "60 Tgas", attachedDeposit: MINT_DEPOSIT },
+    { gas: "60 Tgas", attachedDeposit: await (async () => { const a = await adoptionPrice(); return yoctoToNearString(a.mintFee + a.minFood); })() },
   );
   const encoded = mint?.status?.SuccessValue;
   if (!encoded) throw new Error("Mint did not return a pet");

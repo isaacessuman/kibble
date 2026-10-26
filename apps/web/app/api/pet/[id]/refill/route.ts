@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { requireOwner } from "@/lib/auth";
-import { bumpDoc, deleteDoc, insertDoc } from "@/lib/db";
-import { SPONSOR, sponsorRefill } from "@/lib/guest";
+import { bumpDoc, deleteDoc, getDoc, insertDoc } from "@/lib/db";
+import { SPONSOR, judgePetKey, sponsorRefill } from "@/lib/guest";
 import { PETS, forget, getPetView, near } from "@/lib/near";
 import { addEvent } from "@/lib/store";
 import { callerIp, rateLimit, validPetId } from "@/lib/ratelimit";
@@ -34,6 +34,8 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
   if (!pet) return NextResponse.json({ error: "No such pet" }, { status: 404 });
   const owner = token?.owner_id ?? "";
   if (!owner.endsWith(`.${SPONSOR}`)) return NextResponse.json({ error: "The refill is for guest pets; this one has a wallet behind it, which can feed it." }, { status: 409 });
+  // the refill is part of the judges' free adoption: other pets are fed by their owners
+  if (!(await getDoc(judgePetKey(id)).catch(() => null))) return NextResponse.json({ error: "The shelter's refill is for pets adopted with a judge code." }, { status: 409 });
   if (pet.kibble > LOW_KIBBLE && pet.mood !== "asleep") return NextResponse.json({ error: `${pet.name} still has kibble. Ask again when the bowl is nearly empty.` }, { status: 409 });
   // the sponsor must be able to pay before the pet's one refill is used up
   const balance = Number(await near().getBalance(SPONSOR).catch(() => "0"));
