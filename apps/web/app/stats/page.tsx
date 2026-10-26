@@ -125,7 +125,7 @@ function Body({ s }: { s: Stats }) {
       <p className="st-foot st-muted">
         Counted from every transaction to <a href={NB} target="_blank" rel="noreferrer">pets.kibble.near</a>
         {s.indexedTo ? `, up to ${new Date(s.indexedTo).toUTCString().slice(5, 22)} UTC` : ""}, plus a live read of the pets and the{" "}
-        <Link href="/odds">odds book</Link>. Updated {new Date(s.at).toUTCString().slice(17, 22)} UTC.
+        <Link href="/predict">odds book</Link>. Updated {new Date(s.at).toUTCString().slice(17, 22)} UTC.
       </p>
     </>
   );

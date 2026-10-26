@@ -78,7 +78,8 @@ export const RIDDLE_B = NEAR.toString();
 export const SEASON_B = NEAR.toString();
 
 export const openDuelMarket = (duelId: number, petA: string, petB: string, closeAtMs: number, barred: string[]) =>
-  call("create_duel_market", { duel_id: String(duelId), pet_a: petA, pet_b: petB, close_at: String(BigInt(closeAtMs) * 1_000_000n), b: DUEL_B, barred });
+  // the contract checks the duel with the arena first (round-3 audit O20), so this call needs more gas
+  call("create_duel_market", { duel_id: String(duelId), pet_a: petA, pet_b: petB, close_at: String(BigInt(closeAtMs) * 1_000_000n), b: DUEL_B, barred }, "100 Tgas");
 /** `barred`: the field's owners, so nobody can bet against their own pet and then let it lose. */
 export const openTournamentMarket = (week: string, pets: string[], closeAtMs: number, barred: string[] = []) =>
   call("create_tournament_market", { week: week.replace(/^\d{4}-/, ""), pets, close_at: String(BigInt(closeAtMs) * 1_000_000n), b: tournamentB(pets.length), barred });

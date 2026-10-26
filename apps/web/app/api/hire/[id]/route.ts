@@ -46,6 +46,7 @@ function requirements(petId: string, kind: string) {
 
 export async function GET(req: Request, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
+  if (!validPetId(id)) return NextResponse.json({ error: "Bad pet id" }, { status: 400 });
   const kind = new URL(req.url).searchParams.get("kind") ?? "naming";
   if (!isJobKind(kind)) return NextResponse.json({ error: `kind must be one of ${jobKindIds().join(", ")}`, kinds: jobKindIds() }, { status: 400 });
   const pet = await getPetView(id);
@@ -78,6 +79,8 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
   const rpc = process.env.NEAR_RPC_URL ?? "https://rpc.mainnet.fastnear.com";
   const r = await fetch(rpc, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tx", params: { tx_hash: txHash, sender_account_id: PETS, wait_until: "FINAL" } }), signal: AbortSignal.timeout(15_000) });
   const tx = ((await r.json()) as { result?: RpcTx }).result;
+  // a fresh payment may not be final yet: ask again shortly, rather than pay again
+  if (!tx) return NextResponse.json({ error: "That transaction is not final yet. Wait a few seconds and try again." }, { status: 409 });
   const call = tx?.transaction.actions.find((a) => a.FunctionCall?.method_name === "feed")?.FunctionCall;
   const args = call ? (JSON.parse(Buffer.from(call.args, "base64").toString()) as { pet_id?: string; claim?: string }) : null;
   if (!tx || tx.transaction.receiver_id !== PETS || !("SuccessValue" in tx.status) || !call || args?.pet_id !== id || BigInt(call.deposit) < PRICE_YOCTO) {

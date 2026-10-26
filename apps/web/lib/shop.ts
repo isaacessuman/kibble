@@ -54,13 +54,16 @@ const viewFrom = (o: Outcome | undefined): PetView | null => {
 /** Buy from the bowl for the signed-in owner (the contract checks the owner and the daily cap). */
 export async function buyFromBowl(petId: string, sku: string, owner: string, arg?: string): Promise<PetView | null> {
   if (!lookBySku(sku)) throw new Error("No such look");
-  const out = await brainForPets().call<Outcome>(PETS, "buy_look_for", { pet_id: petId, sku, arg: arg ?? null, owner }, { gas: "40 Tgas" });
+  // a buy burns about 5 Tgas on mainnet (Oct 2026); 20 leaves a wide margin, and a smaller prepaid amount spends less
+  // of the brain key's allowance (it is charged for the whole prepaid gas)
+  const out = await brainForPets().call<Outcome>(PETS, "buy_look_for", { pet_id: petId, sku, arg: arg ?? null, owner }, { gas: "20 Tgas" });
   forget(`pet:${petId}`);
   return viewFrom(out) ?? (await getPetView(petId));
 }
 
 export async function wear(petId: string, slot: string, sku: string | null, owner: string): Promise<PetView | null> {
-  const out = await brainForPets().call<Outcome>(PETS, "equip_look_for", { pet_id: petId, slot, sku, owner }, { gas: "30 Tgas" });
+  // equip does less than a buy, and dress_for (which does more) burns about 4.5 Tgas: 15 is plenty
+  const out = await brainForPets().call<Outcome>(PETS, "equip_look_for", { pet_id: petId, slot, sku, owner }, { gas: "15 Tgas" });
   forget(`pet:${petId}`);
   return viewFrom(out) ?? (await getPetView(petId));
 }

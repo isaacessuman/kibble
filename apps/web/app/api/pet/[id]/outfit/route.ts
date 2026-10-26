@@ -3,12 +3,17 @@ import { requireOwner } from "@/lib/auth";
 import { PETS, brainForPets, forget, getPetView, near, type PetView } from "@/lib/near";
 import { addEvent } from "@/lib/store";
 import { callerIp, rateLimit, validPetId } from "@/lib/ratelimit";
+import { NO_CHANGE, dressProblem } from "@/lib/guard-rules";
 
 export const runtime = "nodejs";
 
 /* The wardrobe. GET → the shop and what this pet owns and wears. POST { token, worn } → the
    owner dresses the pet: things it does not own yet are bought from its bowl by the contract,
-   which checks the owner itself. The brain signs so guests with restricted keys can shop. */
+   which checks the owner itself. The brain signs so guests with restricted keys can shop; its key pays
+   the gas from its allowance, so changes are capped per pet and per account each day, and an outfit
+   the contract would refuse (or that is already on) is never sent. */
+
+const DAY = 24 * 60 * 60 * 1000;
 
 export type Item = { slug: string; slot: string; price: string };
 
@@ -40,7 +45,23 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
   try {
     await rateLimit("outfit", callerIp(req), 30, 60 * 60 * 1000);
     const session = await requireOwner(body.token, id);
-    const outcome = await brainForPets().call<{ status?: { SuccessValue?: string; Failure?: unknown } }>(PETS, "dress_for", { pet_id: id, worn, owner: session.accountId }, { gas: "30 Tgas" });
+    const check = async () => {
+      const [items, now] = await Promise.all([near().view(PETS, "items", {}) as Promise<Item[]>, getPetView(id)]);
+      return now ? { problem: dressProblem(worn, items, now), now } : { problem: "No such pet", now };
+    };
+    // read once more before refusing: a feed a moment ago may not show in the view yet
+    let seen = await check();
+    if (seen.problem && seen.problem !== NO_CHANGE) seen = await new Promise((r) => setTimeout(r, 1500)).then(() => forget(`pet:${id}`)).then(check);
+    if (seen.problem === NO_CHANGE) return NextResponse.json({ pet: seen.now });
+    if (seen.problem) return NextResponse.json({ error: seen.problem }, { status: seen.problem === "No such pet" ? 404 : 409 });
+    try {
+      await rateLimit("outfit-pet", id, 20, DAY, "That's a lot of changing for one day. Try again tomorrow.");
+      await rateLimit("outfit-account", session.accountId, 40, DAY, "That's a lot of changing for one day. Try again tomorrow.");
+    } catch (e) {
+      return NextResponse.json({ error: e instanceof Error ? e.message : "Slow down" }, { status: 429 });
+    }
+    // dress_for burns about 4.5 Tgas on mainnet (Oct 2026): 15 leaves a wide margin and spends less of the brain's allowance
+    const outcome = await brainForPets().call<{ status?: { SuccessValue?: string; Failure?: unknown } }>(PETS, "dress_for", { pet_id: id, worn, owner: session.accountId }, { gas: "15 Tgas" });
     forget(`pet:${id}`);
     const encoded = outcome?.status?.SuccessValue;
     const pet: PetView | null = encoded ? (JSON.parse(Buffer.from(encoded, "base64").toString("utf8")) as PetView) : await getPetView(id);

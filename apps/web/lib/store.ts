@@ -14,7 +14,11 @@ export type StoredMessage = {
   text?: string; verified?: boolean; reason?: string;
   /** sha256 of the system prompt this reply was thought with */
   promptRoot?: string;
+  /** who said a user turn: the owner, a paying visitor, another pet, or the town setting a scene.
+      Kept as data, so the memory fold never has to guess it from the words (outside the memory hash). */
+  from?: Speaker;
 };
+export type Speaker = "owner" | "visitor" | "pet" | "town";
 export type EventKind = "born" | "fed" | "duel" | "job" | "paid" | "level" | "adopted" | "sold" | "dream";
 export type PetEvent = { kind: EventKind; at: number; text: string; ref?: string };
 /** The on-chain counters as last seen, so changes made outside the app can be noticed. */
@@ -79,20 +83,61 @@ async function saveEventsOnly(petId: string, m: PetMemory): Promise<PetMemory> {
   return latest;
 }
 
-/** Write one diary entry. With a `view`, the snapshot moves to it so the chain diff will not repeat the news. */
+/** The pet's memory lease: the one a thought holds (lib/brain.ts think). Every read-modify-write of the
+    memory takes it, so a diary line, a fold or a trick can't be lost to a thought saved at the same time. */
+export const memoryLease = (petId: string) => `misc-think-lease-${petId}`;
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+/** Run `fn` holding the pet's memory lease, waiting up to `waitMs` for it; `busy` runs instead when it
+    can't be had in time (a thought can hold it for a minute or two). */
+export async function withMemoryLease<T>(petId: string, waitMs: number, fn: () => Promise<T>, busy: () => Promise<T>): Promise<T> {
+  const key = memoryLease(petId);
+  const deadline = Date.now() + waitMs;
+  let held: string | false = false;
+  for (;;) {
+    held = await takeLease(key, 60_000).catch(() => false as const);
+    if (held || Date.now() > deadline) break;
+    await sleep(700);
+  }
+  if (!held) return busy();
+  try {
+    return await fn();
+  } finally {
+    await releaseLease(key, held);
+  }
+}
+
+/** Write one diary entry. With a `view`, the snapshot moves to it so the chain diff will not repeat the news.
+    Under the memory lease; if a long thought keeps it past the wait, the line is still written (as before
+    the lease) rather than dropped. */
 export async function addEvent(petId: string, event: PetEvent, view?: PetView, owner?: string): Promise<PetMemory> {
-  const m = await loadMemory(petId);
-  if (event.ref && m.events.some((e) => e.ref === event.ref)) return m;
-  if (!m.snapshot && view) m.events.push(...firstLook(view, Date.now()));
-  m.events.push(event);
-  if (m.events.length > MAX_EVENTS) m.events = m.events.slice(-MAX_EVENTS);
-  if (view) m.snapshot = snapshotOf(view, owner ?? m.snapshot?.owner ?? "");
-  return saveEventsOnly(petId, m);
+  const write = async () => {
+    const m = await loadMemory(petId);
+    if (event.ref && m.events.some((e) => e.ref === event.ref)) return m;
+    if (!m.snapshot && view) m.events.push(...firstLook(view, Date.now()));
+    m.events.push(event);
+    if (m.events.length > MAX_EVENTS) m.events = m.events.slice(-MAX_EVENTS);
+    if (view) m.snapshot = snapshotOf(view, owner ?? m.snapshot?.owner ?? "");
+    return saveEventsOnly(petId, m);
+  };
+  return withMemoryLease(petId, 25_000, write, write);
 }
 
 /** Compare the pet's on-chain counters with the last snapshot and turn the differences into diary entries.
     This is how wallet feeds, job payouts, level-ups and sales reach the pet without the app seeing them. */
-export async function syncEvents(petId: string, view: PetView, owner: string): Promise<PetMemory> {
+/** `held`: the caller already holds the memory lease (a thought). Otherwise it is taken briefly, and when a
+    thought is busy the diary is only read: the snapshot isn't moved, so the next look notices the same news. */
+export async function syncEvents(petId: string, view: PetView, owner: string, held = false): Promise<PetMemory> {
+  if (held) return syncNow(petId, view, owner);
+  // most looks find nothing new: those only read, without touching the lease
+  const peek = await loadMemory(petId);
+  const s = peek.snapshot;
+  const moved = !s || view.jobs_done > s.jobs_done || view.duel_wins > s.duel_wins || view.duel_losses > s.duel_losses || view.level > s.level || (owner && s.owner && owner !== s.owner) || s.balance !== money(view);
+  if (!moved) return peek;
+  return withMemoryLease(petId, 3_000, () => syncNow(petId, view, owner), async () => peek);
+}
+
+async function syncNow(petId: string, view: PetView, owner: string): Promise<PetMemory> {
   const m = await loadMemory(petId);
   const now = Date.now();
   const s = m.snapshot;
@@ -130,21 +175,18 @@ export async function syncEvents(petId: string, view: PetView, owner: string): P
 /** Teach a trick: a name and the phrase the pet performs. Up to eight; a repeated name replaces. */
 export async function teachTrick(petId: string, name: string, phrase: string): Promise<Trick[]> {
   // tricks are covered by the memory hash: take the pet's think lock so a thought in flight isn't overwritten
-  const lock = `misc-think-lease-${petId}`;
-  const deadline = Date.now() + 20_000;
-  while (!(await takeLease(lock, 90_000))) {
-    if (Date.now() > deadline) throw new Error("Your pet is busy thinking. Try again in a moment.");
-    await new Promise((r) => setTimeout(r, 700));
-  }
-  try {
-    const m = await loadMemory(petId);
-    m.tricks = [...m.tricks.filter((t) => t.name.toLowerCase() !== name.toLowerCase()), { name, phrase, at: Date.now() }].slice(-8);
-    m.events.push({ kind: "level", at: Date.now(), text: `Your owner taught you a trick called "${name}".` });
-    await saveMemory(petId, m);
-    return m.tricks;
-  } finally {
-    await releaseLease(lock);
-  }
+  return withMemoryLease(
+    petId,
+    20_000,
+    async () => {
+      const m = await loadMemory(petId);
+      m.tricks = [...m.tricks.filter((t) => t.name.toLowerCase() !== name.toLowerCase()), { name, phrase, at: Date.now() }].slice(-8);
+      m.events.push({ kind: "level", at: Date.now(), text: `Your owner taught you a trick called "${name}".` });
+      await saveMemory(petId, m);
+      return m.tricks;
+    },
+    () => Promise.reject(new Error("Your pet is busy thinking. Try again in a moment.")),
+  );
 }
 
 /** The hash the contract holds as memory_root, and what it covers: from kibble-kit, so any

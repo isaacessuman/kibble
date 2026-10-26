@@ -194,7 +194,18 @@ export function ShopClient() {
       const classicBuy = buys.find((b) => b.classic);
       if (pay === "wallet" && shopBuys.length) {
         if (!isWalletOwner) throw new Error("Connect the wallet that owns this pet to pay from it");
-        await wallet.callMany(PETS, shopBuys.map((b) => ({ methodName: "buy_look", args: { pet_id: mine.id, sku: b.sku, arg: b.kind === "rename" ? newName.trim() : null }, deposit: nearToYocto(b.price), gas: "30000000000000" })));
+        // a transaction carries at most 300 Tgas: nine 30 Tgas buys per transaction, sent one after another,
+        // each at the chain catalogue's exact yocto price (a float round-trip can come out a yocto short)
+        const calls = shopBuys.map((b) => ({ methodName: "buy_look", args: { pet_id: mine.id, sku: b.sku, arg: b.kind === "rename" ? newName.trim() : null }, deposit: data?.catalogue?.[b.sku]?.price ?? nearToYocto(b.price), gas: "30000000000000" }));
+        for (let i = 0; i < calls.length; i += 9) {
+          try {
+            await wallet.callMany(PETS, calls.slice(i, i + 9));
+          } catch (e) {
+            if (i === 0) throw e;
+            await loadShop().catch(() => undefined);
+            throw new Error(`${shopBuys.slice(0, i).map((b) => b.name).join(", ")} went through; the rest did not: ${describeTxError(e)}`);
+          }
+        }
       } else {
         for (const b of shopBuys) await post("/api/shop/buy", { pet: mine.id, sku: b.sku, arg: b.kind === "rename" ? newName.trim() : undefined, token: await tk() });
       }

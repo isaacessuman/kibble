@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Near } from "near-kit";
 import { useWallet, describeTxError } from "@/lib/wallet";
 import { PET_COLORS, history, prices, sharesFor, proceedsFor, toYocto, yocto, type Tr } from "@/lib/odds-math";
 
@@ -605,17 +606,25 @@ export function ProposalCard({ m, pets, onDone }: { m: Market; pets: Record<stri
   const [reason, setReason] = useState("");
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState<string | null>(null);
+  // the exact bond, as the contract will check it; the formula below only stands in if the view fails
+  const [chainBond, setChainBond] = useState<string | null>(null);
+  const readBond = useCallback(() => (new Near({ network: "mainnet" }).view(ODDS, "dispute_bond", { market_id: m.id }) as Promise<string>).catch(() => null), [m.id]);
+  useEffect(() => { readBond().then(setChainBond); }, [readBond]);
   const p = m.proposal;
   if (!p) return null;
   const what = p.outcome === null ? "Void (everyone refunded)" : outName(m, p.outcome, pets);
   const windowOpen = !p.flagged_by && m.final_at && Date.now() < ms(m.final_at);
   // the contract's bond: a tenth of the market's house stake, never under 0.1 NEAR nor over 1 NEAR
-  const bond = Math.min(1, Math.max(0.1, yocto(m.max_house_loss) / 10));
+  const bond = chainBond ? yocto(chainBond) : Math.min(1, Math.max(0.1, yocto(m.max_house_loss) / 10));
   const bondTxt = bond.toFixed(bond < 1 ? 2 : 1).replace(/0$/, "");
   const flag = async () => {
     setBusy(true); setNote(null);
-    try { await wallet.call(ODDS, "flag", { market_id: m.id, reason: reason.trim().slice(0, 280) }, toYocto(Math.ceil(bond * 1000) / 1000), "30000000000000"); setNote("Disputed. The admin will settle it; your bond comes back if the result changes."); onDone(); }
-    catch (e) { setNote(describeTxError(e, "The dispute did not go through")); } finally { setBusy(false); }
+    try {
+      const exact = (await readBond()) ?? chainBond ?? toYocto(Math.ceil(bond * 1000) / 1000);
+      await wallet.call(ODDS, "flag", { market_id: m.id, reason: reason.trim().slice(0, 280) }, exact, "30000000000000");
+      setNote("Disputed. The admin will settle it; your bond comes back if the result changes.");
+      onDone();
+    } catch (e) { setNote(describeTxError(e, "The dispute did not go through")); } finally { setBusy(false); }
   };
   return (
     <div className="ko-card ko-rules ko-proposal">

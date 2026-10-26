@@ -1,11 +1,12 @@
 import { NextResponse } from "next/server";
 import { callerIp, rateLimit, validPetId } from "@/lib/ratelimit";
 import { requireOwner, type Session } from "@/lib/auth";
-import { RACE_SECONDS, raceResult, runRace, todaysRiddle } from "@/lib/race";
+import { RACE_SECONDS, raceResult, runRace, startRace, todaysRiddle } from "@/lib/race";
 
 export const runtime = "nodejs";
 
-/** GET ?pet=ID → today's riddle and whether this pet raced already. POST {petId, token, answer, ms} → the result. */
+/** GET ?pet=ID → today's riddle and whether this pet raced already. POST {petId, token, start: true} starts
+    the clock on the server; POST {petId, token, answer} → the result, timed from that start. */
 export async function GET(req: Request) {
   const petId = new URL(req.url).searchParams.get("pet") ?? "";
   if (petId && !validPetId(petId)) return NextResponse.json({ error: "Bad pet id" }, { status: 400 });
@@ -14,7 +15,7 @@ export async function GET(req: Request) {
 }
 
 export async function POST(req: Request) {
-  const body = (await req.json().catch(() => ({}))) as { petId?: string; token?: string; answer?: string; ms?: number };
+  const body = (await req.json().catch(() => ({}))) as { petId?: string; token?: string; answer?: string; start?: boolean };
   const petId = String(body.petId ?? "");
   if (!validPetId(petId)) return NextResponse.json({ error: "Bad pet id" }, { status: 400 });
   let s: Session;
@@ -25,7 +26,12 @@ export async function POST(req: Request) {
     return NextResponse.json({ error: e instanceof Error ? e.message : "Slow down" }, { status: 429 });
   }
   try {
-    return NextResponse.json(await runRace(petId, String(body.answer ?? ""), Number(body.ms ?? 0)));
+    if (body.start === true) {
+      // a clock started earlier (a reload) keeps running: the countdown picks up where it is
+      const startedAt = await startRace(petId);
+      return NextResponse.json({ startedAt, elapsed: Math.max(0, Date.now() - startedAt) });
+    }
+    return NextResponse.json(await runRace(petId, String(body.answer ?? "")));
   } catch (e) {
     return NextResponse.json({ error: e instanceof Error ? e.message : "The race failed" }, { status: 409 });
   }

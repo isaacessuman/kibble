@@ -1,6 +1,7 @@
 import "server-only";
 import { InMemoryKeyStore, Near } from "near-kit";
 import { ARENA, NETWORK, near } from "./near";
+import { bumpDoc } from "./db";
 
 /* Hourly: clear duels and jobs that ended more than 30 days ago, giving their storage back to the
    arena (their history stays in the contract's events). The arena lists what it would clear now
@@ -50,6 +51,49 @@ export async function pruneArena(): Promise<{ duels: number; jobs: number; faile
         out.failed++;
         console.error(method, id, e instanceof Error ? e.message.slice(0, 160) : e);
       }
+    }
+  }
+  return out;
+}
+
+/* Hourly too: a duel's money leg (an unlock or a payout from a locked stake) that failed on the pets
+   contract is kept by the arena as an owed leg, and retry_leg re-issues it. Anyone may call it, so
+   the relayer signs. Legs are kept by id from 1; a few pages cover every leg the arena has made. A
+   leg that keeps failing (say its pet retired) is left for the admin after a handful of tries. */
+type OwedLeg = { duel_id: number; what: string; from_pet: string; amount: string };
+const LEG_PAGES = 5;
+const LEG_PAGE = 200;
+const LEGS_PER_RUN = 5;
+const LEG_TRIES = 6;
+
+/** Never throws, like pruneArena. */
+export async function retryOwedLegs(): Promise<{ retried: number; failed: number; left: number } | string> {
+  const account = process.env.RELAYER_ACCOUNT ?? "relayer.kibble.near";
+  const key = process.env.RELAYER_PRIVATE_KEY;
+  if (!key) return "no relayer key";
+  const owed: Array<[number, OwedLeg]> = [];
+  try {
+    for (let page = 0; page < LEG_PAGES; page++) {
+      owed.push(...((await near().view(ARENA, "owed_legs", { from_id: 1 + page * LEG_PAGE, limit: LEG_PAGE })) as Array<[number, OwedLeg]>));
+    }
+  } catch (e) {
+    // an arena from before owed legs answers with an error: nothing to retry
+    console.error("owed legs: listing failed", e instanceof Error ? e.message.slice(0, 160) : e);
+    return "listing failed";
+  }
+  if (!owed.length) return { retried: 0, failed: 0, left: 0 };
+  const signer = new Near({ network: NETWORK, keyStore: new InMemoryKeyStore({ [account]: key }), defaultSignerId: account });
+  const out = { retried: 0, failed: 0, left: owed.length };
+  for (const [id] of owed) {
+    if (out.retried + out.failed >= LEGS_PER_RUN) break;
+    // counted before the call: a leg that fails every hour stops costing gas after LEG_TRIES
+    if ((await bumpDoc(`misc-leg-try-${id}`, "misc", "n", 1, { max: LEG_TRIES }).catch(() => null)) === null) continue;
+    try {
+      await signer.call(ARENA, "retry_leg", { leg_id: id }, { gas: "60 Tgas" });
+      out.retried++;
+    } catch (e) {
+      out.failed++;
+      console.error("retry_leg", id, e instanceof Error ? e.message.slice(0, 160) : e);
     }
   }
   return out;

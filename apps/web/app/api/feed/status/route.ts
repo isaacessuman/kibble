@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { validPetId } from "@/lib/ratelimit";
+import { callerIp, rateLimit, validPetId } from "@/lib/ratelimit";
 import { status } from "@/lib/intents";
 import { getPetView } from "@/lib/near";
 import { addEvent } from "@/lib/store";
@@ -17,10 +17,18 @@ function chainWord(d: Record<string, string>) {
   return `${sym ? sym + " " : ""}from ${chain}`.trim();
 }
 
+const NO_STORE = { "Cache-Control": "no-store" };
+
 export async function GET(req: Request) {
   const url = new URL(req.url);
   const depositAddress = url.searchParams.get("depositAddress") ?? "";
-  if (!depositAddress) return NextResponse.json({ error: "depositAddress is required" }, { status: 400 });
+  if (!depositAddress || depositAddress.length > 120) return NextResponse.json({ error: "depositAddress is required" }, { status: 400 });
+  // each look asks 1-Click: the feed sheet polls every few seconds while a swap runs, so the limit is generous
+  try {
+    await rateLimit("feed-status", callerIp(req), 600, 60 * 60 * 1000);
+  } catch (e) {
+    return NextResponse.json({ error: e instanceof Error ? e.message : "Slow down" }, { status: 429 });
+  }
   // only deposits for quotes this site issued count, and the pet was fixed when the quote was made:
   // anyone can read a deposit address off the chain, so nothing here trusts the query string
   const quoted = await getDoc<{ petId: string; claim?: string }>(`intents-quote-${depositAddress}`).catch(() => null);
@@ -44,11 +52,12 @@ export async function GET(req: Request) {
           const sid = `i${depositAddress.slice(2, 16)}`;
           await putDoc(`talk-${sid}`, "talk", { remaining: messages });
           const token = issueToken({ petId, accountId: `intents:${depositAddress.slice(0, 10)}`, kind: "paid", sid, exp: Date.now() + 7 * 24 * 60 * 60 * 1000 });
-          return NextResponse.json({ ...s, talk: { token, messages } });
+          // carries a chat token: never stored by a browser or proxy cache
+          return NextResponse.json({ ...s, talk: { token, messages } }, { headers: NO_STORE });
         }
       }
     }
-    return NextResponse.json(s);
+    return NextResponse.json(s, { headers: NO_STORE });
   } catch (e) {
     return NextResponse.json({ error: e instanceof Error ? e.message : "Status failed" }, { status: 502 });
   }

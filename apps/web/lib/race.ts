@@ -20,11 +20,30 @@ export { isCorrect } from "./riddles";
 
 export type RaceResult = { day: number; petId: string; human: { answer: string; correct: boolean; ms: number }; pet: { answer: string; correct: boolean; ms: number }; winner: "you" | "pet" | "nobody"; xp: number };
 
+/* The clock runs on the server: the owner's start is recorded here, and the human's time is from that
+   start to the answer arriving, never a number the browser sends. A few seconds' grace past the minute
+   covers the round trip. */
+const startKey = (petId: string) => `race-start-${dayIndex()}-${petId}`;
+const GRACE_MS = 5_000;
+
+/** Start today's race clock for a pet, once: a second start keeps the first time. */
+export async function startRace(petId: string): Promise<number> {
+  if (await getDoc<RaceResult>(`race-${dayIndex()}-${petId}`)) throw new Error("You already raced this pet today. Come back tomorrow.");
+  const at = Date.now();
+  if (await insertDoc(startKey(petId), "misc", { at })) return at;
+  return (await getDoc<{ at: number }>(startKey(petId)))?.at ?? at;
+}
+
 /** Run today's race for a pet. Once per pet per day. */
-export async function runRace(petId: string, humanAnswer: string, humanMs: number): Promise<RaceResult> {
+export async function runRace(petId: string, humanAnswer: string): Promise<RaceResult> {
   const key = `race-${dayIndex()}-${petId}`;
   const done = await getDoc<RaceResult>(key);
   if (done) throw new Error("You already raced this pet today. Come back tomorrow.");
+  const started = (await getDoc<{ at: number }>(startKey(petId)))?.at;
+  if (!started) throw new Error("Start the race first.");
+  const humanMs = Date.now() - started;
+  // past the minute (and its grace), the answer came too late to count
+  const late = humanMs > RACE_SECONDS * 1000 + GRACE_MS;
   const list = riddles.riddles;
   const r = list[dayIndex() % list.length];
   const pet = await getPetView(petId);
@@ -35,7 +54,7 @@ export async function runRace(petId: string, humanAnswer: string, humanMs: numbe
   const t0 = Date.now();
   const petText = await petAnswer(pet, r.text);
   const petMs = Date.now() - t0;
-  const human = { answer: humanAnswer.slice(0, 80), correct: isCorrect(humanAnswer, r, { strict: true }), ms: Math.max(500, Math.min(RACE_SECONDS * 1000, humanMs)) };
+  const human = { answer: humanAnswer.slice(0, 80), correct: !late && isCorrect(humanAnswer, r, { strict: true }), ms: Math.max(500, Math.min(RACE_SECONDS * 1000, humanMs)) };
   const petSide = { answer: petText, correct: isCorrect(petText, r), ms: petMs };
   let winner: RaceResult["winner"] = "nobody";
   if (human.correct && (!petSide.correct || human.ms <= petSide.ms)) winner = "you";

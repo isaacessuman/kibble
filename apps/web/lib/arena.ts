@@ -9,7 +9,8 @@ import { snapKey, snapLevels } from "./odds-snap";
 import personalities from "@content/personalities.json";
 import { ARENA, NETWORK, PETS, brainForArena, getPetView, near, type PetView } from "./near";
 import { modelFor } from "./brain";
-import { getDoc, insertDoc, listDocs, putDoc, releaseLease, takeLease } from "./db";
+import { deleteDoc, getDoc, insertDoc, listDocs, putDoc, releaseLease, takeLease } from "./db";
+import { duelIdFromOutcome, retryGate } from "./guard-rules";
 import { addEvent } from "./store";
 import { rateLimit } from "./ratelimit";
 import { jobInstruction, jobLabel, jobMaxTokens } from "./jobs";
@@ -135,70 +136,109 @@ export async function runDuel(duelId: number, owner?: { pet: string; answer: str
   // one run per duel at a time: a burst of requests can't make the house pay for the same duel's
   // model calls and settle transaction many times over
   const lock = `misc-duel-run-${duelId}`;
-  if (!(await takeLease(lock, 180_000).catch(() => false))) throw new Error("This duel is being run right now. Try again in a minute.");
+  const held = await takeLease(lock, 180_000).catch(() => false as const);
+  if (!held) throw new Error("This duel is being run right now. Try again in a minute.");
   try {
     const again = await readDuelTranscript(duelId);
     if (again) return again;
     return await runDuelOnce(duelId, owner);
   } finally {
-    await releaseLease(lock).catch(() => undefined);
+    await releaseLease(lock, held);
   }
 }
+
+/** A duel's answers and verdict, saved before settle_duel is sent: a settle that fails is sent again
+    from these (no new model calls, the same result), at most SETTLE_TRIES times with a backoff. */
+type PendingSettle = {
+  riddle: Riddle; answers: { a: string; b: string }; verdict: { model: string; winner: "a" | "b" | "draw"; reason: string };
+  riddleHash: string; pets: { a: PetView; b: PetView }; played?: DuelTranscript["owner"]; market: string | null;
+  attempts: number; lastAt: number; error?: string;
+};
+const SETTLE_TRIES = 3;
+const pendingKey = (duelId: number) => `misc-duel-settle-${duelId}`;
 
 async function runDuelOnce(duelId: number, owner?: { pet: string; answer: string }): Promise<DuelTranscript> {
   const duel = await getDuel(duelId);
   if (!duel) throw new Error("No such duel");
+  let pending = await getDoc<PendingSettle>(pendingKey(duelId)).catch(() => null);
+  // a settle sent earlier may have landed although its call errored: write the transcript from what was sent
+  if (duel.status === "settled" && pending) return finishDuel(duel, pending, undefined);
   if (duel.status !== "accepted") throw new Error(`Duel is ${duel.status}, not accepted`);
-  const [a, b] = await Promise.all([getPetView(duel.pet_a), getPetView(duel.pet_b)]);
-  if (!a || !b) throw new Error("One of the pets in this duel has been retired, so it cannot run.");
 
-  // a duel with a Kibble Odds market runs only after its bell, with whispers off, and its riddle
-  // is sealed on the odds contract before either pet answers (docs/ODDS-RESEARCH.md, R2)
-  const oddsMarket = await marketForDuel(duelId).catch(() => null);
-  // with a market, both pets think at the levels they had when it opened (lib/odds-snap.ts)
-  const snap = oddsMarket ? await snapLevels(snapKey.duel(duelId)) : null;
-  const la = snap?.[a.id] ?? a.level, lb = snap?.[b.id] ?? b.level;
-  const level = Math.round((la + lb) / 2);
-  if (oddsMarket && Date.now() < Number(BigInt(oddsMarket.close_at) / 1_000_000n)) throw new Error("This duel has an Odds market; it runs at the bell");
-  if (!oddsMarket && isHouseDuel(duel)) throw new Error("This is a featured duel; it runs at its bell");
-  if (oddsMarket || hasHousePet(duel)) owner = undefined;
-  const riddle = await duelRiddle(duelId, level);
-  if (oddsMarket && !oddsMarket.sealed) await sealRiddle(oddsMarket.id, riddleSeal(riddle));
+  if (!pending) {
+    const [a, b] = await Promise.all([getPetView(duel.pet_a), getPetView(duel.pet_b)]);
+    if (!a || !b) throw new Error("One of the pets in this duel has been retired, so it cannot run.");
 
-  // the owner playing along: their guess is whispered to their pet, and a right guess breaks a tie
-  const side: "a" | "b" | null = owner ? (owner.pet === a.id ? "a" : owner.pet === b.id ? "b" : null) : null;
-  // a whisper is a guess, in plain words: no punctuation or length to smuggle instructions to the referee
-  const whisper = owner ? owner.answer.replace(/[^\p{L}\p{N} '-]/gu, " ").replace(/\s+/g, " ").trim().slice(0, 40) : "";
-  const played = owner && side && whisper ? { side, answer: whisper, correct: isCorrect(whisper, riddle, { strict: true }) } : undefined;
-  const [ansA, ansB] = await Promise.all([petAnswer(a, riddle.text, played?.side === "a" ? played.answer : undefined, la), petAnswer(b, riddle.text, played?.side === "b" ? played.answer : undefined, lb)]);
-  const verdict = await refereeVerdict(riddle, ansA, ansB);
-  if (verdict.winner === "draw" && played?.correct) {
-    verdict.winner = played.side;
-    verdict.reason = `${verdict.reason} ${played.side === "a" ? a.name : b.name}'s owner whispered the right answer, which broke the tie.`;
+    // a duel with a Kibble Odds market runs only after its bell, with whispers off, and its riddle
+    // is sealed on the odds contract before either pet answers (docs/ODDS-RESEARCH.md, R2)
+    const oddsMarket = await marketForDuel(duelId).catch(() => null);
+    // with a market, both pets think at the levels they had when it opened (lib/odds-snap.ts)
+    const snap = oddsMarket ? await snapLevels(snapKey.duel(duelId)) : null;
+    const la = snap?.[a.id] ?? a.level, lb = snap?.[b.id] ?? b.level;
+    const level = Math.round((la + lb) / 2);
+    if (oddsMarket && Date.now() < Number(BigInt(oddsMarket.close_at) / 1_000_000n)) throw new Error("This duel has an Odds market; it runs at the bell");
+    if (!oddsMarket && isHouseDuel(duel)) throw new Error("This is a featured duel; it runs at its bell");
+    if (oddsMarket || hasHousePet(duel)) owner = undefined;
+    const riddle = await duelRiddle(duelId, level);
+    if (oddsMarket && !oddsMarket.sealed) await sealRiddle(oddsMarket.id, riddleSeal(riddle));
+
+    // the owner playing along: their guess is whispered to their pet, and a right guess breaks a tie
+    const side: "a" | "b" | null = owner ? (owner.pet === a.id ? "a" : owner.pet === b.id ? "b" : null) : null;
+    // a whisper is a guess, in plain words: no punctuation or length to smuggle instructions to the referee
+    const whisper = owner ? owner.answer.replace(/[^\p{L}\p{N} '-]/gu, " ").replace(/\s+/g, " ").trim().slice(0, 40) : "";
+    const played = owner && side && whisper ? { side, answer: whisper, correct: isCorrect(whisper, riddle, { strict: true }) } : undefined;
+    const [ansA, ansB] = await Promise.all([petAnswer(a, riddle.text, played?.side === "a" ? played.answer : undefined, la), petAnswer(b, riddle.text, played?.side === "b" ? played.answer : undefined, lb)]);
+    const verdict = await refereeVerdict(riddle, ansA, ansB);
+    if (verdict.winner === "draw" && played?.correct) {
+      verdict.winner = played.side;
+      verdict.reason = `${verdict.reason} ${played.side === "a" ? a.name : b.name}'s owner whispered the right answer, which broke the tie.`;
+    }
+    const draft: PendingSettle = {
+      riddle, answers: { a: ansA, b: ansB }, verdict, riddleHash: oddsMarket ? riddleSeal(riddle) : sha(`${riddle.id}:${ansA}:${ansB}`),
+      pets: { a, b }, played, market: oddsMarket?.id ?? null, attempts: 0, lastAt: 0,
+    };
+    // kept before anything is sent: the first saved result is the duel's result, however many runs follow
+    await insertDoc(pendingKey(duelId), "misc", draft).catch(() => false);
+    pending = (await getDoc<PendingSettle>(pendingKey(duelId)).catch(() => null)) ?? draft;
   }
 
-  const riddleHash = oddsMarket ? riddleSeal(riddle) : sha(`${riddle.id}:${ansA}:${ansB}`);
-  const winnerArg = verdict.winner === "a" ? "a" : verdict.winner === "b" ? "b" : "draw";
-  const outcome = await brainForArena().call<{ transaction?: { hash?: string } }>(
-    ARENA,
-    "settle_duel",
-    { duel_id: duelId, riddle_hash: riddleHash, referee: null, winner: winnerArg, reason: byteSlice(verdict.reason, 200) },
-    { gas: "120 Tgas" },
-  );
+  const gate = retryGate(pending.attempts, pending.lastAt, Date.now(), SETTLE_TRIES);
+  if (gate.spent) throw new Error(`Settling this duel failed ${SETTLE_TRIES} times (${pending.error ?? "unknown"}); it waits for the admin.`);
+  if (!gate.ok) throw new Error(`Settling this duel failed; it is tried again in ${Math.ceil(gate.waitMs / 60_000)} minutes.`);
+  const winnerArg = pending.verdict.winner === "a" ? "a" : pending.verdict.winner === "b" ? "b" : "draw";
+  let outcome: { transaction?: { hash?: string } } | undefined;
+  try {
+    outcome = await brainForArena().call<{ transaction?: { hash?: string } }>(
+      ARENA,
+      "settle_duel",
+      { duel_id: duelId, riddle_hash: pending.riddleHash, referee: null, winner: winnerArg, reason: byteSlice(pending.verdict.reason, 200) },
+      { gas: "120 Tgas" },
+    );
+  } catch (e) {
+    await putDoc(pendingKey(duelId), "misc", { ...pending, attempts: pending.attempts + 1, lastAt: Date.now(), error: e instanceof Error ? e.message.slice(0, 160) : "failed" } satisfies PendingSettle).catch(() => undefined);
+    throw e;
+  }
+  return finishDuel(duel, pending, outcome?.transaction?.hash);
+}
 
+/** A settled duel: its transcript, the market's settlement and both pets' diaries. */
+async function finishDuel(duel: Duel, p: PendingSettle, tx: string | undefined): Promise<DuelTranscript> {
+  const duelId = duel.id;
+  const { riddle, verdict, pets: { a, b } } = p;
   const transcript: DuelTranscript = {
     duelId,
     riddle: { id: riddle.id, text: riddle.text, answer: riddle.answer, hint: riddle.hint },
-    answers: { a: ansA, b: ansB },
+    answers: p.answers,
     referee: { pet: null, model: verdict.model, winner: verdict.winner, reason: verdict.reason },
     pets: { a, b },
     settledAt: Date.now(),
-    tx: outcome?.transaction?.hash,
-    owner: played,
+    tx,
+    owner: p.played,
   };
   await putDoc(`duel-${duelId}`, "duel", transcript);
+  await deleteDoc(pendingKey(duelId)).catch(() => undefined);
   // the market settles itself from the arena's record; anyone could trigger it, the server just does it now
-  if (oddsMarket) await resolveDuel(oddsMarket.id).catch(() => undefined);
+  if (p.market) await resolveDuel(p.market).catch(() => undefined);
 
   // Both pets remember the duel; the fresh views move their snapshots past the settlement.
   const stakeNear = (Number(BigInt(duel.stake) / 1_000_000_000_000_000_000n) / 1_000_000).toFixed(3).replace(/\.?0+$/, "");
@@ -246,25 +286,28 @@ export async function challengeNewcomer(petId: string): Promise<number | null> {
   if (!key || petId === JUDGE) return null;
   const mark = `misc-welcome-duel-${petId}`;
   if (await getDoc(mark).catch(() => null)) return null;
-  // claim the welcome before the challenge, so parallel requests cannot each start one
-  if (!(await insertDoc(`${mark}-claim`, "misc", { at: Date.now() }).catch(() => false))) return null;
-  try {
-    await rateLimit("welcome-duel", JUDGE, 20, 24 * 60 * 60 * 1000);
-  } catch {
-    return null;
-  }
+  // the checks first, so a welcome that can't be sent right now (Judge asleep or short) isn't used up
   const judge = await getPetView(JUDGE);
   if (!judge || judge.mood === "asleep" || BigInt(judge.balance) < BigInt(WELCOME_STAKE) * 2n) return null;
   if (!(await isOwner(JUDGE, players))) return null;
+  // then the claim, before the challenge, so parallel requests cannot each start one
+  const claim = `${mark}-claim`;
+  if (!(await insertDoc(claim, "misc", { at: Date.now() }).catch(() => false))) return null;
+  try {
+    await rateLimit("welcome-duel", JUDGE, 20, 24 * 60 * 60 * 1000);
+  } catch {
+    await deleteDoc(claim).catch(() => undefined);
+    return null;
+  }
   const signer = new Near({ network: NETWORK, keyStore: new InMemoryKeyStore({ [players]: key }), defaultSignerId: players });
-  const outcome = await signer.call<{ status?: { SuccessValue?: string } }>(ARENA, "create_duel", { pet_a: JUDGE, pet_b: petId, stake: WELCOME_STAKE }, { gas: "80 Tgas" });
-  // the duel id is the contract's next_duel before the call; read it back from the pet's duels
-  const mine = await duelsForPet(petId).catch(() => [] as Duel[]);
-  const duel = mine.find((d) => d.pet_a === JUDGE && d.pet_b === petId && (d.status === "open" || d.status === "locking"));
-  void outcome;
-  await putDoc(mark, "misc", { duelId: duel?.id ?? null, at: Date.now() });
-  if (duel) await addEvent(petId, { kind: "duel", at: Date.now(), text: `Judge, the house champion, challenged you to a riddle duel for 0.01 NEAR the day you arrived.`, ref: `welcome-${duel.id}` });
-  return duel?.id ?? null;
+  const outcome = await signer.call(ARENA, "create_duel", { pet_a: JUDGE, pet_b: petId, stake: WELCOME_STAKE }, { gas: "80 Tgas" });
+  // the duel id from the arena's own log in this transaction; else read it back from the pet's duels
+  const made = duelIdFromOutcome(outcome);
+  const mine = made.id === null && !made.dropped ? await duelsForPet(petId).catch(() => [] as Duel[]) : [];
+  const duelId = made.id ?? mine.find((d) => d.pet_a === JUDGE && d.pet_b === petId && (d.status === "open" || d.status === "locking"))?.id ?? null;
+  await putDoc(mark, "misc", { duelId, at: Date.now() });
+  if (duelId !== null) await addEvent(petId, { kind: "duel", at: Date.now(), text: `Judge, the house champion, challenged you to a riddle duel for 0.01 NEAR the day you arrived.`, ref: `welcome-${duelId}` });
+  return duelId;
 }
 
 /** The open welcome duel waiting for a pet, if any. */
@@ -320,44 +363,75 @@ export const readJobText = (jobId: number) => getDoc<JobText>(`job-${jobId}`);
 export async function deliverJob(jobId: number): Promise<JobText> {
   // one delivery at a time per job: parallel calls would each run the model and sign a different hash
   const lock = `misc-deliver-${jobId}`;
-  if (!(await takeLease(lock, 150_000).catch(() => false))) throw new Error("This job is being delivered right now. Try again in a minute.");
+  const held = await takeLease(lock, 150_000).catch(() => false as const);
+  if (!held) throw new Error("This job is being delivered right now. Try again in a minute.");
   try {
     return await deliverJobNow(jobId);
   } finally {
-    await releaseLease(lock);
+    await releaseLease(lock, held);
   }
 }
+
+/** A job's output, saved before deliver is sent: a delivery that fails is sent again with the same
+    output (no new model call), at most DELIVER_TRIES times with a backoff. `revisions` ties it to the
+    try it was written for: a revision asked for since needs a new output. */
+type PendingDelivery = { output: string; outputHash: string; revisions: number; pet: string; kind: string; attempts: number; lastAt: number; error?: string };
+const DELIVER_TRIES = 3;
+const deliveryKey = (jobId: number) => `misc-deliver-pending-${jobId}`;
 
 async function deliverJobNow(jobId: number): Promise<JobText> {
   const existing = await readJobText(jobId);
   const job = await getJob(jobId);
+  const pendingNow = await getDoc<PendingDelivery>(deliveryKey(jobId)).catch(() => null);
+  // a delivery sent earlier may have landed although its call errored: record it from what was sent
+  if (job && job.status === "delivered" && pendingNow && job.output_hash === pendingNow.outputHash) return finishDelivery(job, pendingNow);
   // an output stands until the poster asks for a revision, which puts the job back to assigned
   if (existing?.output && (!job || job.status !== "assigned")) return existing;
   if (!job) throw new Error("No such job");
   if (job.status !== "assigned" || !job.assigned) throw new Error(`Job is ${job.status}, not assigned`);
-  const redo = existing?.output ? ` The client turned down your first try, which was: "${existing.output.slice(0, 400)}". Do it again, differently and better.` : "";
   const brief = await readBrief(job.brief_hash);
   if (!brief) throw new Error("This job's brief is missing on this server. Ask the poster to post it again.");
-  const pet = await getPetView(job.assigned);
-  if (!pet) throw new Error("The assigned pet no longer exists");
-  const p = personalities.personalities.find((x) => x.id === pet.personality_id) ?? personalities.personalities[0];
-  const kind = brief.kind || job.kind;
-  const r = await ai().chat.completions.create({
-    model: modelFor(pet.level),
-    messages: [
-      { role: "system", content: `You are ${pet.name}, a ${pet.species} pet doing a paid job for a stranger. Personality: ${p.name}. ${p.prompt} Stay in character but do the work well. ${jobInstruction(kind)} No emoji.${redo}` },
-      { role: "user", content: brief.brief },
-    ],
-    max_tokens: jobMaxTokens(kind),
-    temperature: 0.8,
-    ...({ chat_template_kwargs: { enable_thinking: false } } as object),
-  });
-  const output = r.choices[0]?.message?.content?.trim() || "...";
-  const outputHash = sha(output);
-  await brainForArena().call(ARENA, "deliver", { job_id: jobId, output_hash: outputHash }, { gas: "30 Tgas" });
-  const rec: JobText = { ...brief, jobId, output, outputHash, pet: pet.name };
-  await putDoc(`job-${jobId}`, "job", rec);
-  await addEvent(job.assigned, { kind: "job", at: Date.now(), text: `You did a "${jobLabel(kind).toLowerCase()}" job for ${job.poster}. The brief: "${brief.brief.slice(0, 120)}". You answered: "${output.slice(0, 160)}". Payment comes if they accept.`, ref: `job-${jobId}` });
+  let pending = pendingNow && pendingNow.revisions === job.revisions ? pendingNow : null;
+  if (!pending) {
+    const redo = existing?.output ? ` The client turned down your first try, which was: "${existing.output.slice(0, 400)}". Do it again, differently and better.` : "";
+    const pet = await getPetView(job.assigned);
+    if (!pet) throw new Error("The assigned pet no longer exists");
+    const p = personalities.personalities.find((x) => x.id === pet.personality_id) ?? personalities.personalities[0];
+    const kind = brief.kind || job.kind;
+    const r = await ai().chat.completions.create({
+      model: modelFor(pet.level),
+      messages: [
+        { role: "system", content: `You are ${pet.name}, a ${pet.species} pet doing a paid job for a stranger. Personality: ${p.name}. ${p.prompt} Stay in character but do the work well. ${jobInstruction(kind)} No emoji.${redo}` },
+        { role: "user", content: brief.brief },
+      ],
+      max_tokens: jobMaxTokens(kind),
+      temperature: 0.8,
+      ...({ chat_template_kwargs: { enable_thinking: false } } as object),
+    });
+    const output = r.choices[0]?.message?.content?.trim() || "...";
+    pending = { output, outputHash: sha(output), revisions: job.revisions, pet: pet.name, kind, attempts: 0, lastAt: 0 };
+    await putDoc(deliveryKey(jobId), "misc", pending);
+  }
+  const gate = retryGate(pending.attempts, pending.lastAt, Date.now(), DELIVER_TRIES);
+  if (gate.spent) throw new Error(`Delivering this job failed ${DELIVER_TRIES} times (${pending.error ?? "unknown"}); it waits for the admin.`);
+  if (!gate.ok) throw new Error(`Delivering this job failed; it is tried again in ${Math.ceil(gate.waitMs / 60_000)} minutes.`);
+  try {
+    await brainForArena().call(ARENA, "deliver", { job_id: jobId, output_hash: pending.outputHash }, { gas: "30 Tgas" });
+  } catch (e) {
+    await putDoc(deliveryKey(jobId), "misc", { ...pending, attempts: pending.attempts + 1, lastAt: Date.now(), error: e instanceof Error ? e.message.slice(0, 160) : "failed" } satisfies PendingDelivery).catch(() => undefined);
+    throw e;
+  }
+  return finishDelivery(job, pending);
+}
+
+/** A delivered job: its text record and the pet's diary line. */
+async function finishDelivery(job: Job, p: PendingDelivery): Promise<JobText> {
+  const brief = await readBrief(job.brief_hash);
+  if (!brief) throw new Error("This job's brief is missing on this server. Ask the poster to post it again.");
+  const rec: JobText = { ...brief, jobId: job.id, output: p.output, outputHash: p.outputHash, pet: p.pet };
+  await putDoc(`job-${job.id}`, "job", rec);
+  await deleteDoc(deliveryKey(job.id)).catch(() => undefined);
+  if (job.assigned) await addEvent(job.assigned, { kind: "job", at: Date.now(), text: `You did a "${jobLabel(p.kind).toLowerCase()}" job for ${job.poster}. The brief: "${brief.brief.slice(0, 120)}". You answered: "${p.output.slice(0, 160)}". Payment comes if they accept.`, ref: `job-${job.id}` });
   return rec;
 }
 

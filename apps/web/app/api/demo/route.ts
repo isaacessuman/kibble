@@ -12,9 +12,16 @@ export async function POST(req: Request) {
   const body = (await req.json().catch(() => ({}))) as { petId?: string; token?: string; tool?: string };
   const petId = String(body.petId ?? "");
   if (!validPetId(petId)) return NextResponse.json({ error: "Bad pet id" }, { status: 400 });
-  try { await requireOwner(body.token, petId); } catch (e) { return NextResponse.json({ error: e instanceof Error ? e.message : "Only the owner can use demo tools" }, { status: 403 }); }
+  let accountId: string;
+  try { accountId = (await requireOwner(body.token, petId)).accountId; } catch (e) { return NextResponse.json({ error: e instanceof Error ? e.message : "Only the owner can use demo tools" }, { status: 403 }); }
+  if (!["xp", "days", "starve", "fold"].includes(String(body.tool))) return NextResponse.json({ error: "Unknown tool" }, { status: 400 });
+  // every tool only while the contract's demo tools are on: the contract would refuse days and starve
+  // anyway, and a refused call still spends the brain key's allowance (the fold is a model call)
+  const on = await (near().view(PETS, "get_config", {}) as Promise<{ testnet_tools?: boolean }>).then((c) => c.testnet_tools === true).catch(() => false);
+  if (!on) return NextResponse.json({ error: "Demo tools are off" }, { status: 403 });
   try {
     await rateLimit("demo", petId, 8, 24 * 60 * 60 * 1000, "Demo tools are limited to eight uses a day per pet.");
+    await rateLimit("demo-account", accountId, 16, 24 * 60 * 60 * 1000, "Demo tools are limited to sixteen uses a day per owner.");
   } catch (e) {
     return NextResponse.json({ error: e instanceof Error ? e.message : "Slow down" }, { status: 429 });
   }
@@ -22,9 +29,8 @@ export async function POST(req: Request) {
     const brain = brainForPets();
     type Outcome = { status?: { SuccessValue?: string } };
     let outcome: Outcome | undefined;
-    // XP feeds levels, tournament seeding and the season table: the demo grant only exists while the
-    // contract's demo tools are on (the other tools are refused by the contract itself then)
-    if (body.tool === "xp" && !((await near().view(PETS, "get_config", {})) as { testnet_tools?: boolean }).testnet_tools) return NextResponse.json({ error: "Demo tools are off" }, { status: 403 });
+    // XP feeds levels, tournament seeding and the season table: the demo grant exists only while the
+    // contract's demo tools are on (checked above, before any tool)
     if (body.tool === "xp") outcome = await brain.call<Outcome>(PETS, "add_xp", { pet_id: petId, xp: 40 }, { gas: "30 Tgas" });
     else if (body.tool === "days") outcome = await brain.call<Outcome>(PETS, "fast_forward", { pet_id: petId, days: 3, drain: false }, { gas: "30 Tgas" });
     else if (body.tool === "starve") outcome = await brain.call<Outcome>(PETS, "fast_forward", { pet_id: petId, days: 1, drain: true }, { gas: "30 Tgas" });

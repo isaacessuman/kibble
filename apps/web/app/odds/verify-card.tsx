@@ -43,7 +43,8 @@ export function VerifyCard({ m, r, notes }: { m: Market; r: Reveal & { proof?: P
       const [commitment, verdict, referee] = await Promise.all([
         view<string | null>("riddle_commitment", { market_id: m.id }),
         view<ChainVerdict | null>("verdict_of", { market_id: m.id }),
-        view<Referee | null>("referee", {}),
+        // the referee this market was judged by, not whoever is registered today (a key rotation would fail old markets)
+        view<Referee | null>("referee_of", { market_id: m.id }),
       ]);
       if (!verdict || !referee) throw new Error("The contract has no signed verdict for this market yet.");
       const lock = (commitment ?? m.sealed_hash ?? "").toLowerCase();

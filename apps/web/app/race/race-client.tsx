@@ -41,7 +41,22 @@ export function RaceClient({ riddle, seconds }: { riddle: { id: string; text: st
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [phase]);
 
-  const start = () => { started.current = Date.now(); setLeft(seconds); setPhase("open"); };
+  // the clock starts on the server (it times the answer); the countdown here only shows it
+  const start = async () => {
+    if (!petId) return;
+    setError(null);
+    try {
+      const token = cachedToken(petId)?.token ?? (await guestOwnerToken(petId));
+      const r = await fetch("/api/race", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ petId, token, start: true }) });
+      const d = (await r.json()) as { error?: string; elapsed?: number };
+      if (!r.ok) throw new Error(d.error);
+      started.current = Date.now() - (d.elapsed ?? 0);
+      setLeft(seconds);
+      setPhase("open");
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "The race could not start");
+    }
+  };
 
   const submit = async (answer: string) => {
     if (!petId) return;
@@ -49,7 +64,7 @@ export function RaceClient({ riddle, seconds }: { riddle: { id: string; text: st
     setError(null);
     try {
       const token = cachedToken(petId)?.token ?? (await guestOwnerToken(petId));
-      const r = await fetch("/api/race", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ petId, token, answer, ms: Date.now() - started.current }) });
+      const r = await fetch("/api/race", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ petId, token, answer }) });
       const d = await r.json();
       if (!r.ok) throw new Error(d.error);
       setResult(d);

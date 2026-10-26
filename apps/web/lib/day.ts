@@ -1,6 +1,6 @@
 import "server-only";
 import { InMemoryKeyStore, Near } from "near-kit";
-import { ARENA, NETWORK, PETS, getPetsPage, getTotalPets, near, type PetView } from "./near";
+import { ARENA, NETWORK, getPetsOf, getPetsPage, getTotalPets, type PetView } from "./near";
 import { duelsForPet, isOwner } from "./arena";
 import { maybeDream } from "./brain";
 import { meet } from "./meet";
@@ -24,6 +24,7 @@ const ACTIONS = 12;
 const DAY = 86_400_000;
 const STAKE = "10000000000000000000000"; // 0.01 NEAR
 const THOUGHT = 800_000_000_000_000_000_000n;
+// each is one of lib/meet.ts MEET_PLACES
 const PLACES = ["the fountain", "the lawn", "the market", "the gate", "the arena steps", "the workshop"];
 
 export type DayAction = { pet: string; name: string; did: "dreamed" | "visited" | "challenged" | "asked" | "rested"; why: string; with?: string };
@@ -38,9 +39,14 @@ export async function runDay(limit = ACTIONS): Promise<DayReport> {
   const total = await getTotalPets().catch(() => 0);
   const pets: PetView[] = [];
   for (let from = 0; from < Math.min(total, 300); from += 100) pets.push(...(await getPetsPage(from, 100).catch(() => [] as PetView[])));
-  // owners once, so house pets can be told apart
-  const owners = new Map<string, string>();
-  await Promise.all(pets.map(async (p) => owners.set(p.id, ((await (near().view(PETS, "nft_token", { token_id: p.id }) as Promise<{ owner_id?: string } | null>).catch(() => null))?.owner_id ?? ""))));
+  // the house's pets, from two views rather than one owner read per pet: players.kibble.near's (which may
+  // pick fights) and the featured owner's (the relayer's pets play only the featured duels, so they are
+  // never challenged here)
+  const relayer = process.env.FEATURED_OWNER ?? process.env.RELAYER_ACCOUNT ?? "relayer.kibble.near";
+  const [mine, featured] = await Promise.all([getPetsOf(players).catch(() => [] as PetView[]), getPetsOf(relayer).catch(() => null)]);
+  const houseIds = new Set(mine.map((p) => p.id));
+  // unknown (the view failed): nobody picks a fight today rather than risk challenging one of them
+  const featuredIds = featured ? new Set(featured.map((p) => p.id)) : null;
   const awake = pets.filter((p) => p.mood !== "asleep");
   const actions: DayAction[] = [];
   // shuffle so the same pets are not always first when the budget runs out
@@ -50,7 +56,7 @@ export async function runDay(limit = ACTIONS): Promise<DayReport> {
     const mark = `misc-day-${p.id}-${day}`;
     // claimed before the pet acts, so two rounds at once can't both stake or pay for the same pet
     if (!(await insertDoc(mark, "misc", { at: Date.now() }).catch(() => false))) continue;
-    const act = await decide(p, { awake, owners, players }).catch((e) => ({ pet: p.id, name: p.name, did: "rested" as const, why: `Something went wrong: ${e instanceof Error ? e.message.slice(0, 80) : "unknown"}` }));
+    const act = await decide(p, { awake, houseIds, featuredIds, players }).catch((e) => ({ pet: p.id, name: p.name, did: "rested" as const, why: `Something went wrong: ${e instanceof Error ? e.message.slice(0, 80) : "unknown"}` }));
     await putDoc(mark, "misc", { did: act.did, at: Date.now() });
     if (act.did !== "rested") actions.push(act);
   }
@@ -59,11 +65,11 @@ export async function runDay(limit = ACTIONS): Promise<DayReport> {
   return report;
 }
 
-async function decide(p: PetView, ctx: { awake: PetView[]; owners: Map<string, string>; players: string }): Promise<DayAction> {
+async function decide(p: PetView, ctx: { awake: PetView[]; houseIds: Set<string>; featuredIds: Set<string> | null; players: string }): Promise<DayAction> {
   const now = Date.now();
   const sinceActive = now - p.last_active_at / 1e6;
   const balance = BigInt(p.balance);
-  const house = ctx.owners.get(p.id) === ctx.players;
+  const house = ctx.houseIds.has(p.id);
 
   if (p.mood === "asleep") {
     const dreamed = await maybeDream(p);
@@ -71,10 +77,10 @@ async function decide(p: PetView, ctx: { awake: PetView[]; owners: Map<string, s
   }
 
   // a house pet with money to spare picks a fight
-  if (house && balance >= BigInt(STAKE) * 5n) {
+  if (house && ctx.featuredIds && balance >= BigInt(STAKE) * 5n) {
     const mine = await duelsForPet(p.id).catch(() => []);
     if (!mine.some((d) => d.status === "open" || d.status === "accepted" || d.status === "locking" || d.status === "accepting")) {
-      const others = ctx.awake.filter((o) => o.id !== p.id && ctx.owners.get(o.id) !== ctx.players && o.level >= 1 && BigInt(o.balance) >= BigInt(STAKE) * 2n);
+      const others = ctx.awake.filter((o) => o.id !== p.id && !ctx.houseIds.has(o.id) && !ctx.featuredIds?.has(o.id) && o.level >= 1 && BigInt(o.balance) >= BigInt(STAKE) * 2n);
       const key = process.env.PLAYERS_ACCEPT_KEY;
       if (others.length && key && (await isOwner(p.id, ctx.players))) {
         const o = pick(others);

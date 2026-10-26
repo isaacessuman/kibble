@@ -6,6 +6,7 @@ import { LOOKS, notSold, type LookDef } from "./looks";
 import { SPONSOR, signer, sponsorAdoption, validNick } from "./guest";
 import { subscribe, tgApi } from "./telegram";
 import { addEvent } from "./store";
+import { STALE_PAID_MS, orderNeedsReview } from "./guard-rules";
 
 /* Telegram Stars: players without crypto pay in Stars and the shelter (guests.kibble.near) delivers on
    chain with its own NEAR. What Stars buy: a guest pet, food for any pet's bowl, and looks for a pet you
@@ -76,6 +77,8 @@ export type Order = {
   /** "review": paid, and we couldn't tell whether delivery landed; neither refunded nor retried until a person checks */
   status: "open" | "paid" | "delivered" | "refunded" | "failed" | "review";
   at: number;
+  /** when the Stars were taken: an order still "paid" well after this never finished delivering */
+  paidAt?: number;
   charge?: string;
   result?: { pet?: string; accountId?: string; tx?: string };
   error?: string;
@@ -238,7 +241,16 @@ async function adoptionOf(o: Order): Promise<{ pet: string; accountId: string } 
 export async function onPaid(userId: number, paid: Paid): Promise<{ order: Order | null; text: string }> {
   const o = await orderOf(paid.invoice_payload).catch(() => null);
   const charge = paid.telegram_payment_charge_id;
-  if (!(await insertDoc(`stars-paid-${charge}`, "misc", { order: paid.invoice_payload, user: userId, stars: paid.total_amount, at: Date.now() }))) return { order: o, text: "" };
+  if (!(await insertDoc(`stars-paid-${charge}`, "misc", { order: paid.invoice_payload, user: userId, stars: paid.total_amount, at: Date.now() }))) {
+    // Telegram sent this payment again. If its order is still "paid" long after, the run delivering it
+    // died part way: hand it to a person (never deliver or refund it blind)
+    if (o && o.status === "paid" && o.charge === charge && Date.now() - (o.paidAt ?? o.at) > STALE_PAID_MS) {
+      await putDoc(orderKey(o.id), "misc", { ...o, status: "review", error: "delivery never finished" } satisfies Order);
+      await supportRequest(userId, String(userId), `[auto] order ${o.id} (${o.product}) paid, delivery never finished`).catch(() => undefined);
+      return { order: { ...o, status: "review" }, text: "Your payment arrived, but the delivery is taking longer than usual. The team will check it and make it right: either it arrives or your Stars come back." };
+    }
+    return { order: o, text: "" };
+  }
   const refund = async (why: string) => {
     await tgApi("refundStarPayment", { user_id: userId, telegram_payment_charge_id: charge }).catch((e) => console.error("stars refund", e instanceof Error ? e.message : e));
     if (o) await putDoc(orderKey(o.id), "misc", { ...o, status: "refunded", charge, error: why } satisfies Order);
@@ -247,10 +259,11 @@ export async function onPaid(userId: number, paid: Paid): Promise<{ order: Order
   if (!o || o.user !== userId || o.stars !== paid.total_amount) return refund("the order didn't match");
   // an order is delivered once: a second payment for it (two devices passed the check) is given back
   if (o.status !== "open") return refund("that order was already paid");
-  await putDoc(orderKey(o.id), "misc", { ...o, status: "paid", charge } satisfies Order);
+  const paidAt = Date.now();
+  await putDoc(orderKey(o.id), "misc", { ...o, status: "paid", charge, paidAt } satisfies Order);
   await bumpDoc(spentKey(userId), "misc", "n", paid.total_amount).catch(() => null);
   try {
-    const result = await deliver({ ...o, status: "paid", charge });
+    const result = await deliver({ ...o, status: "paid", charge, paidAt });
     const done: Order = { ...o, status: "delivered", charge, result };
     await putDoc(orderKey(o.id), "misc", done);
     const p = productOf(o.product)!;
@@ -299,10 +312,12 @@ export async function supportRequest(user: number, chat: string, text: string): 
   if (team) await tgApi("sendMessage", { chat_id: team, text: `Stars help from Telegram user ${user}:\n\n${text.slice(0, 500)}` }).catch(() => undefined);
 }
 
-/** Paid orders whose delivery couldn't be confirmed, for the control room. */
+/** Paid orders whose delivery couldn't be confirmed, for the control room: marked for review, or still
+    "paid" more than five minutes after the Stars were taken (the delivery never finished). */
 export async function ordersInReview(): Promise<number> {
   const rows = await listPrefix<Order>("stars-order-", 200).catch(() => []);
-  return rows.filter((r) => r.data.status === "review").length;
+  const now = Date.now();
+  return rows.filter((r) => orderNeedsReview(r.data, now)).length;
 }
 
 /** The last week's support requests, newest first. */

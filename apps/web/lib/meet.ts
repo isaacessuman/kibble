@@ -10,7 +10,14 @@ import { getDoc, putDoc } from "./db";
 
 export type Line = { pet: string; name: string; text: string };
 
-export async function meet(a: string, b: string, where: string): Promise<{ lines: Line[]; repeat: boolean; a: string; b: string }> {
+/** Where two pets can meet: the town's places (app/town PLACES, as the town names them) and the daily
+    round's spots (lib/day.ts). Anything else becomes "the path": a caller's free text never reaches a
+    pet's memory. */
+export const MEET_PLACES = ["the diner", "the arena", "the workshop", "the market", "the shelter", "the lawn", "the path", "the fountain", "the gate", "the arena steps"] as const;
+export const meetPlace = (where: unknown) => (MEET_PLACES as readonly string[]).find((p) => p === String(where ?? "").trim().toLowerCase()) ?? "the path";
+
+export async function meet(a: string, b: string, place: string): Promise<{ lines: Line[]; repeat: boolean; a: string; b: string }> {
+  const where = meetPlace(place);
   const pair = [a, b].sort().join("-");
   const key = `meet-${pair}`;
   const last = await getDoc<{ at: number; lines: Line[] }>(key).catch(() => null);
@@ -20,10 +27,10 @@ export async function meet(a: string, b: string, where: string): Promise<{ lines
   if (va.mood === "asleep") throw new Error(`${va.name} is asleep`);
   const lines: Line[] = [];
   try {
-    const first = await think(a, `[You bump into ${vb.name} the ${vb.species} at ${where}${vb.mood === "asleep" ? ", who is fast asleep" : vb.mood === "hungry" ? ", who looks hungry" : ""}.] Say one short thing to ${vb.name}, in character. One sentence.`, a);
+    const first = await think(a, `[You bump into ${vb.name} the ${vb.species} at ${where}${vb.mood === "asleep" ? ", who is fast asleep" : vb.mood === "hungry" ? ", who looks hungry" : ""}.] Say one short thing to ${vb.name}, in character. One sentence.`, a, "town");
     lines.push({ pet: a, name: va.name, text: first.reply });
     if (vb.mood !== "asleep") {
-      const second = await think(b, `[${va.name} says, bumping into you at ${where}] ${first.reply} (Answer in one short sentence.)`, a);
+      const second = await think(b, `[${va.name} says, bumping into you at ${where}] ${first.reply} (Answer in one short sentence.)`, a, "pet");
       lines.push({ pet: b, name: vb.name, text: second.reply });
     }
   } catch (e) {

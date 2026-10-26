@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { livePet } from "@/lib/live";
 import { quoteFor } from "@/lib/card";
 import { renderFor } from "@/lib/pets";
-import { validPetId } from "@/lib/ratelimit";
+import { callerIp, rateLimit, validPetId } from "@/lib/ratelimit";
 
 /* A quote card: one thing the pet said, with its picture, and whether the enclave's signature
    on it was verified. GET /api/card/ID?m=<chatId> → 1200×630 PNG; without `m`, the last reply.
@@ -30,6 +30,12 @@ async function font(family: string, weight: number) {
 export async function GET(req: Request, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   if (!validPetId(id)) return new Response("Bad pet id", { status: 400 });
+  // each card fetches fonts and art and renders an image: a generous limit per IP, as for postcards
+  try {
+    await rateLimit("card", callerIp(req), 120, 60 * 60 * 1000);
+  } catch {
+    return new Response("Slow down", { status: 429 });
+  }
   const chatId = new URL(req.url).searchParams.get("m");
   const [pet, quote, fredoka, nunito] = await Promise.all([livePet(id).catch(() => null), quoteFor(id, chatId), font("Fredoka", 600), font("Nunito", 700)]);
   if (!pet) return new Response("No such pet", { status: 404 });

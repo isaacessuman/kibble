@@ -21,7 +21,9 @@ const RELAYER = process.env.RELAYER_ACCOUNT ?? "relayer.kibble.near";
 const MAX_GAS = 100_000_000_000_000n;
 const ALLOWED: Record<string, Set<string>> = {
   [PETS]: new Set(["link_owner", "retire", "set_outfit", "set_stud_fee"]),
-  [ARENA]: new Set(["create_duel", "accept_duel", "cancel_duel", "apply"]),
+  // decline_duel and cancel_accepted: a guest can turn a challenge down, and end a duel stuck accepted
+  // for a day (both are on the arena keys of guests made since 26 Oct; older keys are refused on chain)
+  [ARENA]: new Set(["create_duel", "accept_duel", "cancel_duel", "apply", "decline_duel", "cancel_accepted"]),
 };
 const GUEST_SUFFIXES = [".guests.kibble.near", ".players.kibble.near"];
 const RPC = process.env.NEAR_RPC_URL ?? "https://rpc.mainnet.fastnear.com";

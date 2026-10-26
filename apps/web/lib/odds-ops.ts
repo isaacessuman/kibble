@@ -7,8 +7,9 @@ import { InMemoryKeyStore, Near } from "near-kit";
 import { ARENA, BRAIN, NETWORK, PETS, brainForPets, forget, getPetView, getPetsOf, getPetsPage, getTotalPets, near, type PetView } from "./near";
 import { duelsForPet, getDuel, petAnswer, runDuel } from "./arena";
 import { snapLevel, snapLevels, snapshot, snapKey } from "./odds-snap";
+import { duelIdFromOutcome } from "./guard-rules";
 import { deleteDoc, getDoc, insertDoc, putDoc } from "./db";
-import { DUEL_B, RIDDLE_B, book, clarify, finalize, live, markets, openDuelMarket, openRiddleMarket, riddleSeal2, riddleSeal3, openSeasonMarket, openTournamentMarket, payPet, resolveDuel, resolveRiddleSigned, resolveTournament, commitRiddle as commitOnChain, sealRiddle, voidStale, ODDS, type Market } from "./odds";
+import { DUEL_B, RIDDLE_B, tournamentB, book, clarify, marketForDuel, finalize, live, markets, openDuelMarket, openRiddleMarket, riddleSeal2, riddleSeal3, openSeasonMarket, openTournamentMarket, payPet, resolveDuel, resolveRiddleSigned, resolveTournament, commitRiddle as commitOnChain, sealRiddle, voidStale, ODDS, type Market } from "./odds";
 import { signedRiddleVerdict, type RiddleProof } from "./referee";
 import { tournamentOf, weekMarket, weekOf } from "./tournament";
 import { pickRiddle, type Riddle } from "./riddles";
@@ -28,8 +29,10 @@ import { holdOf, holdingMarkets } from "./odds-holds";
      awake pets, "will it crack today's riddle?", closing at 12:00 UTC. Then a riddle is drawn and its
      hash sealed on chain, the pet answers on its own, and the market settles on the referee's verdict.
    - Seasons (Trade): a season market over every pet opens with the season and is resolved to the
-     pet with the most Sunday-tournament points once the last Sunday is played (lib/season.ts). It
-     holds no pets: only riddle and Sunday markets do (lib/odds-holds.ts).
+     pet with the most Sunday-tournament points once the last Sunday is played (lib/season.ts). Its
+     pets are held like those of riddle and Sunday markets, until its close plus two days (Isaac,
+     25 Oct; lib/odds-holds.ts). Duel markets hold nothing. A held pet can't be linked to a wallet
+     either (link_owner checks the hold), so a guest's Season 1 pet stays a guest pet until 24 Nov.
    - Pets' fee shares are paid into their bowls once they reach 0.01 NEAR. */
 
 const RIDDLE_PETS = 3;
@@ -92,23 +95,30 @@ function dueBell(now: number): number | null {
   return null;
 }
 
+/** A featured slot's claim and how far it got: "creating" (claimed, create_duel sent), then the duel's
+    id once known, then `bell` once its market is open, then `accepted`. */
+type Slot = { at: number; a: string; b: string; duel?: number; bell?: number; accepted?: boolean };
+
 async function featured(now: number): Promise<string> {
   const bell = dueBell(now);
   if (!bell) return "no featured slot open";
   const mark = `misc-odds-featured-${new Date(bell).toISOString().slice(0, 13)}`;
-  const had = await getDoc<{ duel?: number; accepted?: boolean }>(mark).catch(() => null);
+  const had = await getDoc<Slot>(mark).catch(() => null);
+  const ps = signer(PLAYERS, process.env.PLAYERS_ACCEPT_KEY), fs = signer(FEATURED_OWNER, process.env.FEATURED_OWNER_KEY ?? process.env.RELAYER_PRIVATE_KEY);
   if (had) {
     // a featured duel whose accept failed after its market opened: try the accept again before the bell
-    if (had.duel && had.accepted === false && now < bell) {
+    if (had.duel && had.bell && had.accepted === false && now < bell) {
       const d = await getDuel(had.duel).catch(() => null);
-      const fs0 = signer(FEATURED_OWNER, process.env.FEATURED_OWNER_KEY ?? process.env.RELAYER_PRIVATE_KEY);
-      if (d?.status === "open" && fs0) {
-        await fs0.call(ARENA, "accept_duel", { duel_id: had.duel }, { gas: "120 Tgas" });
+      if (d?.status === "open" && fs) {
+        await fs.call(ARENA, "accept_duel", { duel_id: had.duel }, { gas: "120 Tgas" });
         await putDoc(mark, "misc", { ...had, accepted: true });
         return `featured: duel #${had.duel} accepted on retry`;
       }
     }
-    return "featured slot already open";
+    if (had.bell) return "featured slot already open";
+    // a run that died part way (after create_duel, before the market): carry on from where it stopped
+    if (!fs) return "featured: missing keys to resume";
+    return resumeFeatured(mark, had, bell, now, fs);
   }
   const [house, guests] = await Promise.all([getPetsOf(PLAYERS).catch(() => [] as PetView[]), getPetsOf(FEATURED_OWNER).catch(() => [] as PetView[])]);
   const fit = (p: PetView) => p.mood !== "asleep" && BigInt(p.balance) >= BigInt(STAKE) * 3n;
@@ -116,25 +126,73 @@ async function featured(now: number): Promise<string> {
   if (!a.length || !b.length) return `featured skipped: needs an awake pet on ${PLAYERS} and on ${FEATURED_OWNER}`;
   const slot = Math.floor(bell / 3_600_000);
   const petA = a[slot % a.length], petB = b[slot % b.length];
-  const ps = signer(PLAYERS, process.env.PLAYERS_ACCEPT_KEY), fs = signer(FEATURED_OWNER, process.env.FEATURED_OWNER_KEY ?? process.env.RELAYER_PRIVATE_KEY);
   if (!ps || !fs) return "featured skipped: missing keys";
   // the market must be fundable before the duel exists: the house key can't cancel a duel it made,
   // so a market that then fails to open would strand the duel and its stake until it expires
   if (!(await canFund(2, DUEL_B))) return "featured skipped: the house pool can't fund a duel market (fund the pool)";
-  if (!(await insertDoc(mark, "misc", { at: now, a: petA.id, b: petB.id }).catch(() => false))) return "featured slot taken by another run";
-  await ps.call(ARENA, "create_duel", { pet_a: petA.id, pet_b: petB.id, stake: STAKE }, { gas: "80 Tgas" });
-  await new Promise((r) => setTimeout(r, 2500));
-  const duel = (await duelsForPet(petB.id).catch(() => [])).filter((d) => d.pet_a === petA.id && d.status === "open").sort((x, y) => y.id - x.id)[0];
-  if (!duel) return "featured: the duel did not appear";
-  // the market opens before the duel is accepted, so there is never an accepted featured duel
-  // without one (an accepted duel with no market could be run or peeked early)
-  // barred: both house owners, and the arena's brain, which judges the duel and must never bet on it
-  await snapshot(snapKey.duel(duel.id), [petA, petB]);
-  await openDuelMarket(duel.id, petA.id, petB.id, bell, HOUSE_BARRED);
-  await putDoc(mark, "misc", { at: now, a: petA.id, b: petB.id, duel: duel.id, bell, accepted: false });
-  await fs.call(ARENA, "accept_duel", { duel_id: duel.id }, { gas: "120 Tgas" });
-  await putDoc(mark, "misc", { at: now, a: petA.id, b: petB.id, duel: duel.id, bell, accepted: true });
-  return `featured: ${petA.name} vs ${petB.name}, duel #${duel.id}, bell ${new Date(bell).toISOString().slice(11, 16)} UTC`;
+  if (!(await insertDoc(mark, "misc", { at: now, a: petA.id, b: petB.id } satisfies Slot).catch(() => false))) return "featured slot taken by another run";
+  let outcome: unknown;
+  try {
+    outcome = await ps.call(ARENA, "create_duel", { pet_a: petA.id, pet_b: petB.id, stake: STAKE }, { gas: "80 Tgas" });
+  } catch (e) {
+    // nothing was made unless the chain says so: look for it, and free the slot if it isn't there
+    return resumeFeatured(mark, { at: now, a: petA.id, b: petB.id }, bell, now, fs, e);
+  }
+  // create_duel returns only whether the stake locked; the id is in the arena's log ("duel N open")
+  const made = duelIdFromOutcome(outcome);
+  if (made.dropped) {
+    await deleteDoc(mark).catch(() => undefined);
+    return "featured: the challenger's stake didn't lock; the slot is free for the next pass";
+  }
+  if (made.id === null) return resumeFeatured(mark, { at: now, a: petA.id, b: petB.id }, bell, now, fs);
+  const s: Slot = { at: now, a: petA.id, b: petB.id, duel: made.id };
+  await putDoc(mark, "misc", s);
+  return openFeatured(mark, s, made.id, bell, now, fs);
+}
+
+/** Find a slot's duel when its id wasn't kept, then open its market and accept it. A duel still being
+    created ("locking") counts as found and waits a pass; no duel after ten minutes frees the slot. */
+async function resumeFeatured(mark: string, had: Slot, bell: number, now: number, fs: Near, cause?: unknown): Promise<string> {
+  let id = had.duel ?? null;
+  if (id === null) {
+    await new Promise((r) => setTimeout(r, 2500));
+    const mine = (await duelsForPet(had.b).catch(() => [])).filter((d) => d.pet_a === had.a && (d.status === "open" || d.status === "locking") && d.created_at / 1e6 >= had.at - 60_000).sort((x, y) => y.id - x.id);
+    id = mine[0]?.id ?? null;
+    if (id === null) {
+      // a create that errored may still land: wait the same ten minutes before freeing the slot
+      if (now - had.at < 10 * 60_000) return `featured: waiting for the duel to appear${cause instanceof Error ? ` (${cause.message.slice(0, 60)})` : ""}`;
+      await deleteDoc(mark).catch(() => undefined);
+      return `featured: no duel was made${cause instanceof Error ? ` (${cause.message.slice(0, 60)})` : ""}; the slot is free for the next pass`;
+    }
+    had = { ...had, duel: id };
+    await putDoc(mark, "misc", had);
+  }
+  const d = await getDuel(id).catch(() => undefined);
+  if (d?.status === "locking") return `featured: duel #${id} is still locking its stake`;
+  if (d === null || (d && d.status !== "open" && d.status !== "accepted")) {
+    // gone (its stake never locked) or ended before a market opened: the slot is free again
+    if (!(await marketForDuel(id).catch(() => null))) await deleteDoc(mark).catch(() => undefined);
+    return `featured: duel #${id} is ${d?.status ?? "gone"}`;
+  }
+  return openFeatured(mark, had, id, bell, now, fs, d?.status === "accepted");
+}
+
+/** The market opens before the duel is accepted, so there is never an accepted featured duel without
+    one (an accepted duel with no market could be run or peeked early). Barred: both house owners, and
+    the arena's brain, which judges the duel and must never bet on it. */
+async function openFeatured(mark: string, s: Slot, duelId: number, bell: number, now: number, fs: Near, accepted = false): Promise<string> {
+  const [petA, petB] = await Promise.all([getPetView(s.a), getPetView(s.b)]);
+  if (!petA || !petB) return `featured: a pet of duel #${duelId} is gone`;
+  forget("odds:markets:false"); // a fresh list: a market opened by a run that died must not be opened twice
+  if (!(await marketForDuel(duelId).catch(() => null))) {
+    if (now >= bell - MIN_MARKET_LIFE) return `featured: too close to the bell to open duel #${duelId}'s market`;
+    await snapshot(snapKey.duel(duelId), [petA, petB]);
+    await openDuelMarket(duelId, petA.id, petB.id, bell, HOUSE_BARRED);
+  }
+  await putDoc(mark, "misc", { ...s, duel: duelId, bell, accepted } satisfies Slot);
+  if (!accepted) await fs.call(ARENA, "accept_duel", { duel_id: duelId }, { gas: "120 Tgas" });
+  await putDoc(mark, "misc", { ...s, duel: duelId, bell, accepted: true } satisfies Slot);
+  return `featured: ${petA.name} vs ${petB.name}, duel #${duelId}, bell ${new Date(bell).toISOString().slice(11, 16)} UTC`;
 }
 
 async function bells(now: number, all: Market[]): Promise<string[]> {
@@ -204,6 +262,8 @@ async function sunday(now: number): Promise<string> {
       : pets.filter((p) => p.mood !== "asleep" && !p.abandoned && !out.has(p.id)).sort((a, b) => b.level - a.level || b.duel_wins - a.duel_wins || Number(a.id) - Number(b.id)).slice(0, 8);
     if (field.length < 2) throw new Error("not enough awake pets for a Sunday market");
     const owners = await ownersOf(field.map((p) => p.id));
+    // the pool must cover the market's worst case first; a short pool tries again next hour
+    if (!(await canFund(field.length, tournamentB(field.length)))) throw new Error("the house pool can't fund a Sunday market (fund the pool)");
     // the levels the bracket plays at (models and draws), fixed now, before anyone trades
     await snapshot(snapKey.week(week), field);
     await openTournamentMarket(week, field.map((p) => p.id), sundayStart, owners);
@@ -211,7 +271,9 @@ async function sunday(now: number): Promise<string> {
     await holds(now).catch(() => null);
     return `sunday market: ${field.map((p) => p.name).join(", ")}`;
   } catch (e) {
-    // a failed open (a short pool, too few pets) is tried again next hour, not lost for the week
+    // a failed open (a short pool, too few pets) is tried again next hour, not lost for the week; its
+    // level snapshot goes too, so the next try fixes the levels as they are then (unless the market did open)
+    if ((await weekMarket(week).catch(() => "unknown")) === null) await deleteDoc(snapKey.week(week)).catch(() => undefined);
     await deleteDoc(claim).catch(() => undefined);
     return `sunday market: ${e instanceof Error ? e.message.slice(0, 80) : "failed"}`;
   }
@@ -428,10 +490,10 @@ async function season(now: number): Promise<string> {
   return `${s.name} resolved: ${top && top.points > 0 ? `pet ${top.id}` : "void"}`;
 }
 
-/** Hold every pet with an open riddle or Sunday market on the pets contract until the market can be
-    settled, so its owner can't retire it or pass it on to throw the result (lib/odds-holds.ts). Season
-    markets hold nothing (Isaac 25 Oct). Each market's holds are placed once; the brain can only ever
-    lengthen a hold, and only the admin can shorten or release one (the admin page). */
+/** Hold every pet with an open riddle, Sunday or season market on the pets contract until the market can
+    be settled (its close plus two days), so its owner can't retire it or pass it on to throw the result
+    (lib/odds-holds.ts; season pets too, Isaac 25 Oct). Each market's holds are placed once; the brain
+    can only ever lengthen a hold, and only the admin can shorten or release one (the admin page). */
 async function holds(now: number): Promise<string | null> {
   forget("odds:markets:false");
   const all = await markets(false).catch(() => [] as Market[]);

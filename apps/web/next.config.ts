@@ -10,6 +10,9 @@ const nextConfig: NextConfig = {
   // no other site may frame Kibble (guest keys sign in the page without a wallet prompt, so a framed
   // page could be clickjacked into a duel or a link) except Telegram Web, which shows the Mini App in a
   // frame. frame-ancestors replaces X-Frame-Options in every current browser, so that header is gone.
+  // Telegram stays allowed on every path for now: the Mini App at /tg links to /pet, /shop, /predict and /earn
+  // inside the same frame, so a /tg-only rule would break it on Telegram Web (audit W19, pending).
+  // A script-src CSP is pending too (W19): it needs testing against the wallet connectors first.
   async headers() {
     return [{
       source: "/:path*",

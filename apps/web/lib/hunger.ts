@@ -7,10 +7,11 @@ import { sendPing, subscriptions, telegramConfigured } from "./telegram";
 import { tickSavings } from "./savings";
 import { oddsTick } from "./odds-ops";
 import { expireStaleChallenges } from "./arena";
-import { pruneArena } from "./arena-prune";
+import { pruneArena, retryOwedLegs } from "./arena-prune";
 import { refreshStats } from "./stats";
 import { grantStreakLooks } from "./streak";
 import { rivalryTick } from "./rivalry";
+import { retryPrizes } from "./tournament";
 
 /* The hourly check. It moves the savings cycle along (lib/savings.ts), then for every pet it notes a hungry or asleep day in the care log and lets a pet
    that reached level 5 grow up. For pets someone follows on Telegram it sends the hunger ping:
@@ -44,7 +45,9 @@ export async function hourlyStep(step: HourlyStep, now = Date.now()): Promise<Re
         // streak looks (7 and 30 days): earned, never sold
         earned += (await grantStreakLooks(v.id).catch(() => [] as string[])).length;
       }
-      return { looked: views.length, hungry, grew, earned };
+      // a Sunday prize that failed is sent again once the chain shows it never landed (lib/tournament.ts)
+      const prize = await retryPrizes(now).catch((e: unknown) => `prize retry failed: ${e instanceof Error ? e.message.slice(0, 120) : "unknown"}`);
+      return { looked: views.length, hungry, grew, earned, ...(prize ? { prize } : {}) };
     }
     case "pings":
       return { pinged: await pings(now) };
@@ -52,9 +55,13 @@ export async function hourlyStep(step: HourlyStep, now = Date.now()): Promise<Re
       return { odds: await oddsTick(now).catch((e: unknown) => `odds failed: ${e instanceof Error ? e.message.slice(0, 120) : "unknown"}`) };
     case "expire":
       return { expired: await expireStaleChallenges(now).catch(() => 0) };
-    // ended duels and jobs past their 30 days, cleared so the arena gets its storage back
+    // ended duels and jobs past their 30 days, cleared so the arena gets its storage back; and any
+    // duel money leg that failed on the pets contract, sent again (retry_leg)
     case "prune":
-      return { pruned: await pruneArena().catch((e: unknown) => `prune failed: ${e instanceof Error ? e.message.slice(0, 120) : "unknown"}`) };
+      return {
+        pruned: await pruneArena().catch((e: unknown) => `prune failed: ${e instanceof Error ? e.message.slice(0, 120) : "unknown"}`),
+        legs: await retryOwedLegs().catch((e: unknown) => `leg retry failed: ${e instanceof Error ? e.message.slice(0, 120) : "unknown"}`),
+      };
     case "rivals":
       return { rivals: await rivalryTick(now).catch((e: unknown) => `rivalries failed: ${e instanceof Error ? e.message.slice(0, 120) : "unknown"}`) };
     // last: read more of the chain's history for the public stats page (nearblocks, a few pages an hour)

@@ -3,7 +3,7 @@ import { timingSafeEqual } from "node:crypto";
 import { getPetView } from "@/lib/near";
 import { dailyLetter, today } from "@/lib/letter";
 import { chatOf, sendLetter, sendTelegram, subscribe, telegramConfigured, unsubscribe } from "@/lib/telegram";
-import { validPetId } from "@/lib/ratelimit";
+import { rateLimit, validPetId } from "@/lib/ratelimit";
 import { addAlert, alertsOf, clearAlerts, parseAlert } from "@/lib/odds-alerts";
 import { FOOD_PACKS, PAYSUPPORT, answerPreCheckout, newOrder, onPaid, sendInvoice, supportRequest } from "@/lib/stars";
 
@@ -58,7 +58,11 @@ export async function POST(req: Request) {
       await sendTelegram(chatId, await addAlert(chatId, alert));
     } else if (command === "/paysupport" || command === "/terms") {
       const note = msg.text.trim().slice(cmd.length).trim();
-      if (command === "/paysupport" && note && msg.from) {
+      // a few help messages an hour per Telegram user: each is stored and forwarded to the team
+      const room = command === "/paysupport" && note && msg.from ? await rateLimit("paysupport", String(msg.from.id), 5, 60 * 60 * 1000).then(() => true, () => false) : false;
+      if (command === "/paysupport" && note && msg.from && !room) {
+        await sendTelegram(chatId, "The team already has your messages from this hour and will answer here. Send more in an hour if you need to.");
+      } else if (command === "/paysupport" && note && msg.from) {
         await supportRequest(msg.from.id, chatId, note);
         await sendTelegram(chatId, "Thanks, the team has your message and will answer here.");
       } else await sendTelegram(chatId, command === "/terms" ? `Stars buy things for your pet on NEAR: a pet with its own NEAR account (made for you), food for its bowl, and looks. We pay the NEAR on chain; every delivery has a NEAR transaction you can check. Food bought with Stars is locked in the bowl for 30 days. Prediction markets and the liquidity pool are never paid with Stars. ${PAYSUPPORT}` : PAYSUPPORT);

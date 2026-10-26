@@ -140,3 +140,10 @@ export async function spendMessage(petId: string, token: string | undefined): Pr
   if (left === null) throw new Error("Your paid messages are used up. Feed the pet again to keep talking.");
   return { session: s, left };
 }
+
+/** Give back a paid message whose thought failed (the pet never answered, so nothing was charged on
+    chain for it). Owners spend nothing, so there is nothing to give back. */
+export async function refundMessage(session: Session): Promise<void> {
+  if (session.kind !== "paid" || !session.sid) return;
+  await bumpDoc(`talk-${session.sid}`, "talk", "remaining", 1, { max: MAX_PAID }).catch(() => null);
+}

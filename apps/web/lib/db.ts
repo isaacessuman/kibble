@@ -1,6 +1,7 @@
 import "server-only";
 import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, unlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { randomUUID } from "node:crypto";
 
 /* The diary: every off-chain text the pets produce (chat memory, duel transcripts, job briefs
    and outputs). Each document is one JSON row keyed by name; its hash is what the contracts
@@ -108,14 +109,16 @@ export async function bumpDoc(key: string, kind: DocKind, field: string, by: num
   throw new Error("The store is busy. Try again in a moment.");
 }
 
-/** A short exclusive lease on a key: true when this caller now holds it until `ms` from now. A lease
-    that ran out (a crashed holder) can be taken over; the takeover is a compare-and-set on its end time. */
-export async function takeLease(key: string, ms: number): Promise<boolean> {
+/** A short exclusive lease on a key: this caller's holder id while it holds it until `ms` from now, else
+    false. A lease that ran out (a crashed holder) can be taken over; the takeover is a compare-and-set
+    on its end time. Pass the id back to releaseLease, so only the holder can give it back. */
+export async function takeLease(key: string, ms: number): Promise<string | false> {
+  const owner = randomUUID();
   for (let attempt = 0; attempt < 4; attempt++) {
     const now = Date.now();
     const cur = await getDoc<{ until?: number }>(key);
     if (cur === null) {
-      if (await insertDoc(key, "misc", { until: now + ms })) return true;
+      if (await insertDoc(key, "misc", { until: now + ms, owner })) return owner;
       continue;
     }
     const old = Number(cur.until ?? 0);
@@ -124,21 +127,54 @@ export async function takeLease(key: string, ms: number): Promise<boolean> {
       const r = await fetch(`${URL_}/rest/v1/${TABLE}?key=eq.${encodeURIComponent(key)}&data->>until=eq.${old}`, {
         method: "PATCH",
         headers: headers({ Prefer: "return=representation" }),
-        body: JSON.stringify({ data: { until: now + ms }, updated_at: new Date().toISOString() }),
+        body: JSON.stringify({ data: { until: now + ms, owner }, updated_at: new Date().toISOString() }),
       });
       if (!r.ok) fail("lease", r.status, await r.text());
-      if (((await r.json()) as unknown[]).length === 1) return true;
+      if (((await r.json()) as unknown[]).length === 1) return owner;
       continue;
     }
-    writeFileSync(join(DIR, `${key}.json`), JSON.stringify({ until: now + ms }, null, 2));
-    return true;
+    writeFileSync(join(DIR, `${key}.json`), JSON.stringify({ until: now + ms, owner }, null, 2));
+    return owner;
   }
   return false;
 }
 
-/** Give a lease back early. */
-export async function releaseLease(key: string): Promise<void> {
-  await putDoc(key, "misc", { until: 0 }).catch(() => undefined);
+/** Give a lease back early, only if `owner` still holds it: a holder that ran past its time must not
+    free a lease someone else has taken over since. */
+export async function releaseLease(key: string, owner: string | false): Promise<void> {
+  if (!owner) return;
+  try {
+    if (usingSupabase) {
+      const r = await fetch(`${URL_}/rest/v1/${TABLE}?key=eq.${encodeURIComponent(key)}&data->>owner=eq.${encodeURIComponent(owner)}`, {
+        method: "PATCH",
+        headers: headers({ Prefer: "return=minimal" }),
+        body: JSON.stringify({ data: { until: 0 }, updated_at: new Date().toISOString() }),
+      });
+      if (!r.ok) fail("release", r.status, await r.text());
+      return;
+    }
+    const cur = await getDoc<{ owner?: string }>(key);
+    if (cur?.owner === owner) writeFileSync(join(DIR, `${key}.json`), JSON.stringify({ until: 0 }, null, 2));
+  } catch {
+    /* it runs out by itself */
+  }
+}
+
+/** Keep a lease you hold a while longer (a long job renewing between steps); false if it is no longer yours. */
+export async function renewLease(key: string, owner: string, ms: number): Promise<boolean> {
+  if (usingSupabase) {
+    const r = await fetch(`${URL_}/rest/v1/${TABLE}?key=eq.${encodeURIComponent(key)}&data->>owner=eq.${encodeURIComponent(owner)}`, {
+      method: "PATCH",
+      headers: headers({ Prefer: "return=representation" }),
+      body: JSON.stringify({ data: { until: Date.now() + ms, owner }, updated_at: new Date().toISOString() }),
+    });
+    if (!r.ok) fail("renew", r.status, await r.text());
+    return ((await r.json()) as unknown[]).length === 1;
+  }
+  const cur = await getDoc<{ owner?: string }>(key);
+  if (cur?.owner !== owner) return false;
+  writeFileSync(join(DIR, `${key}.json`), JSON.stringify({ until: Date.now() + ms, owner }, null, 2));
+  return true;
 }
 
 /** Remove a document; a missing one is fine. */

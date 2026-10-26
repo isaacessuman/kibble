@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { requireOwner, type Session } from "@/lib/auth";
-import { meet } from "@/lib/meet";
+import { meet, meetPlace } from "@/lib/meet";
 import { callerIp, rateLimit, validPetId } from "@/lib/ratelimit";
 
 export const runtime = "nodejs";
@@ -13,7 +13,8 @@ export const maxDuration = 120;
 export async function POST(req: Request) {
   const body = (await req.json().catch(() => ({}))) as { token?: string; petA?: string; petB?: string; where?: string };
   const a = String(body.petA ?? ""), b = String(body.petB ?? "");
-  const where = String(body.where ?? "the lawn").slice(0, 40);
+  // one of the town's places, never free text: it is written into both pets' memories
+  const where = body.where === undefined ? "the lawn" : meetPlace(body.where);
   if (!validPetId(a) || !validPetId(b)) return NextResponse.json({ error: "Bad pet id" }, { status: 400 });
   let s: Session;
   try { s = await requireOwner(body.token, a); } catch (e) { return NextResponse.json({ error: e instanceof Error ? e.message : "Only the owner of a pet can start a meeting" }, { status: 403 }); }

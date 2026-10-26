@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { Badge, Button, Strip, PageHero } from "@/components/kibble";
 import { renderFor, namePool, type Pet } from "@/lib/pets";
 import { describeTxError, nearToYocto, useWallet } from "@/lib/wallet";
+import { Near } from "near-kit";
 import { guestNear, PETS, guestCall } from "@/lib/guest-sign";
 import { loadSession } from "@/lib/session";
 
@@ -14,8 +15,12 @@ import { loadSession } from "@/lib/session";
 
 export type Stud = { pet: Pet; fee: string };
 export type Birth = { child: Pet; a: Pet | null; b: Pet | null } | null;
+type Fees = { mint_fee: string; min_food: string };
+// shown only until the contract's own numbers arrive; the deposit always comes from get_config
 const MINT_FEE = 0.1;
 const FIRST_BOWL = 0.2;
+const MIN_STUD_FEE = 1_000_000_000_000_000_000_000n; // the contract asks at least 0.001 NEAR
+const fees = () => new Near({ network: "mainnet" }).view(PETS, "get_config", {}) as Promise<Fees>;
 const REST_MS = 2 * 24 * 3_600_000;
 const near = (yocto: string) => Number(BigInt(yocto) / 1_000_000_000_000_000_000n) / 1_000_000;
 const fmt = (n: number) => n.toFixed(3).replace(/0+$/, "").replace(/\.$/, "");
@@ -34,6 +39,9 @@ export function BreedClient({ studs, latest }: { studs: Stud[]; latest: Birth })
   const [error, setError] = useState<string | null>(null);
   const [listPet, setListPet] = useState<string>("");
   const [fee, setFee] = useState("0.05");
+  const [cfg, setCfg] = useState<Fees | null>(null);
+
+  useEffect(() => { fees().then(setCfg).catch(() => undefined); }, []);
 
   // a random name from the pool, picked after mount so the server and the client render the same input
   useEffect(() => { setName((n) => n || namePool[Math.floor(Math.random() * namePool.length)]); }, []);
@@ -53,7 +61,9 @@ export function BreedClient({ studs, latest }: { studs: Stud[]; latest: Birth })
   const ready = mine.filter((p) => p.level >= 2 && p.mood !== "asleep" && restDays(p) === 0);
   const canPay = !!wallet.account;
   const listed = mine.find((p) => p.id === listPet);
-  const total = picked ? near(picked.fee) + MINT_FEE + FIRST_BOWL : 0;
+  const mintFee = cfg ? near(cfg.mint_fee) : MINT_FEE;
+  const firstBowl = cfg ? near(cfg.min_food) : FIRST_BOWL;
+  const total = picked ? near(picked.fee) + mintFee + firstBowl : 0;
 
   const breed = async () => {
     if (!picked || !withPet) return;
@@ -63,7 +73,10 @@ export function BreedClient({ studs, latest }: { studs: Stud[]; latest: Birth })
       const account = wallet.account ?? (await wallet.connect());
       if (!account) throw new Error("Connect a wallet to pay the fee and the child's first bowl");
       const before = ((await (await fetch(`/api/pets/of?account=${encodeURIComponent(account)}`)).json()).pets ?? []) as Pet[];
-      await wallet.call(PETS, "breed", { stud_id: picked.pet.id, pet_id: withPet, name: name.trim(), expected_fee: picked.fee }, nearToYocto(total), "80000000000000");
+      // added in yocto: float NEAR sums (0.7 + 0.1 + 0.2) come out a hair short and the contract refuses them
+      const c = cfg ?? (await fees());
+      const deposit = (BigInt(picked.fee) + BigInt(c.mint_fee) + BigInt(c.min_food)).toString();
+      await wallet.call(PETS, "breed", { stud_id: picked.pet.id, pet_id: withPet, name: name.trim(), expected_fee: picked.fee }, deposit, "80000000000000");
       let child: Pet | undefined;
       for (let i = 0; i < 6 && !child; i++) {
         await new Promise((r) => setTimeout(r, 1500));
@@ -84,7 +97,10 @@ export function BreedClient({ studs, latest }: { studs: Stud[]; latest: Birth })
     setBusy(`list-${pet.id}`);
     setError(null);
     try {
-      const args = { pet_id: pet.id, fee: open ? nearToYocto(Number(fee) || 0.05) : null };
+      // the fee as typed, exactly: a "0" or a typo is an error, never quietly swapped for 0.05
+      const yocto = open ? nearToYocto(fee) : null;
+      if (yocto !== null && BigInt(yocto) < MIN_STUD_FEE) throw new Error("Ask at least 0.001 NEAR");
+      const args = { pet_id: pet.id, fee: yocto };
       // the guest pet is owned by its guest account, so its key signs even when a wallet is connected
       if (pet.id === guestPet) {
         const g = guestNear(PETS);
@@ -224,8 +240,8 @@ export function BreedClient({ studs, latest }: { studs: Stud[]; latest: Birth })
             <Button onClick={breed} disabled={busy !== null || !picked || !withPet || name.trim().length < 2}>{busy === "breed" ? "Confirm in your wallet" : picked ? (canPay ? `Breed for ${fmt(total)} NEAR` : "Connect a wallet and breed") : "Pick a stud first"}</Button>
             <span className="small muted">
               {picked
-                ? <>{fmt(near(picked.fee) * 0.95)} NEAR into {picked.pet.name}&apos;s bowl, {fmt(near(picked.fee) * 0.05)} to the shelter, {MINT_FEE} mint fee and {FIRST_BOWL} into the pup&apos;s first bowl. One wallet signature; the pup is minted to you and appears on My pets.</>
-                : <>You pay the stud&apos;s fee, the {MINT_FEE} NEAR mint fee and {FIRST_BOWL} NEAR into the pup&apos;s first bowl, in one wallet transaction.</>}
+                ? <>{fmt(near(picked.fee) * 0.95)} NEAR into {picked.pet.name}&apos;s bowl, {fmt(near(picked.fee) * 0.05)} to the shelter, {fmt(mintFee)} mint fee and {fmt(firstBowl)} into the pup&apos;s first bowl. One wallet signature; the pup is minted to you and appears on My pets.</>
+                : <>You pay the stud&apos;s fee, the {fmt(mintFee)} NEAR mint fee and {fmt(firstBowl)} NEAR into the pup&apos;s first bowl, in one wallet transaction.</>}
             </span>
           </div>
         </div>

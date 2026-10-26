@@ -93,7 +93,7 @@ export async function sponsorAdoption(accountId: string, name: string, petsKey: 
     .createAccount(accountId)
     .transfer(accountId, ACCOUNT_FUND)
     .addKey(petsKey, { type: "functionCall", receiverId: PETS, methodNames: ["link_owner", "retire", "set_outfit", "set_stud_fee"], allowance: "0.25 NEAR" })
-    .addKey(arenaKey, { type: "functionCall", receiverId: ARENA, methodNames: ["create_duel", "accept_duel", "cancel_duel", "apply"], allowance: "0.25 NEAR" })
+    .addKey(arenaKey, { type: "functionCall", receiverId: ARENA, methodNames: ["create_duel", "accept_duel", "cancel_duel", "apply", "decline_duel", "cancel_accepted"], allowance: "0.25 NEAR" })
     .send();
 
   // 2. The pet, minted to the new account with sponsored kibble.

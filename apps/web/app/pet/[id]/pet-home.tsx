@@ -29,6 +29,31 @@ type Receipt = { model: string; chatId: string; signing_address?: string; signat
 
 type Challenge = { id: number; from: string; stake: string };
 
+// a paid feed not yet turned into a chat session: kept in this browser until it is, so a failed
+// exchange (a slow RPC, a dropped connection, a closed tab) never loses the payment
+const UNCLAIMED = "kibble.talk.unclaimed";
+type Unclaimed = { txHash: string; claimSecret: string; petId: string; at: number };
+const unclaimed = (): Unclaimed[] => { try { return JSON.parse(localStorage.getItem(UNCLAIMED) ?? "[]") as Unclaimed[]; } catch { return []; } };
+const storeUnclaimed = (list: Unclaimed[]) => { try { if (list.length) localStorage.setItem(UNCLAIMED, JSON.stringify(list)); else localStorage.removeItem(UNCLAIMED); } catch { /* private mode */ } };
+// refusals no retry will change (used, failed, wrong pet, no claim code): the entry goes and the error shows
+const FINAL_REFUSAL = /already used|did not succeed|did not feed|different pet|Bad transaction|no claim code|at least/i;
+
+/** Exchange a paid feed for a session, retrying with backoff; the stored entry goes once it's settled either way. */
+async function claimPaid(u: Unclaimed): Promise<{ token: string; messages: number }> {
+  const done = () => storeUnclaimed(unclaimed().filter((x) => x.txHash !== u.txHash));
+  for (let i = 0; ; i++) {
+    try {
+      const out = await paidToken(u.petId, u.txHash, u.claimSecret);
+      done();
+      return out;
+    } catch (e) {
+      if (e instanceof Error && FINAL_REFUSAL.test(e.message)) { done(); throw e; }
+      if (i >= 3) throw new Error("Paid, but the chat didn't open yet. Reload this page in a minute: the payment is kept in this browser.");
+      await new Promise((r) => setTimeout(r, 2000 * 2 ** i));
+    }
+  }
+}
+
 export function PetHome({ pet: initial, history = [], lastReceipt = null, others = [], challenge = null }: { pet: Pet; live?: boolean; history?: Msg[]; lastReceipt?: Receipt | null; others?: Pet[]; challenge?: Challenge | null }) {
   const persona = personalityFor(initial.personality);
   const [outfit, setOutfit] = useState<string[]>(initial.outfit ?? []);
@@ -82,6 +107,16 @@ export function PetHome({ pet: initial, history = [], lastReceipt = null, others
     }
     guestOwnerToken(initial.id).then((tok) => tok && setAccess({ token: tok, kind: "owner" })).catch(() => undefined);
   }, [initial.id]);
+  // a payment for this pet that never became a session (tab closed, exchange failed): finish it now
+  useEffect(() => {
+    const u = unclaimed().find((x) => x.petId === initial.id);
+    if (!u) return;
+    setAccessBusy(true);
+    claimPaid(u)
+      .then(({ token, messages }) => setAccess((a) => (a?.kind === "owner" ? a : { token, kind: "paid", left: messages })))
+      .catch((e) => setError(e instanceof Error ? e.message : "Could not open the paid chat"))
+      .finally(() => setAccessBusy(false));
+  }, [initial.id]);
   const isWalletOwner = !!wallet.account && wallet.account === initial.owner;
   const [guestOwns, setGuestOwns] = useState(false);
   useEffect(() => setGuestOwns(loadSession()?.petId === initial.id), [initial.id]);
@@ -108,7 +143,9 @@ export function PetHome({ pet: initial, history = [], lastReceipt = null, others
       const outcome = (await wallet.call(PETS, "feed", { pet_id: initial.id, claim: claim.code }, yocto, "30000000000000")) as { transaction?: { hash?: string } } | undefined;
       const hash = outcome?.transaction?.hash;
       if (!hash) throw new Error("The wallet did not return a transaction hash");
-      const { token, messages } = await paidToken(initial.id, hash, claim.secret);
+      const u = { txHash: hash, claimSecret: claim.secret, petId: initial.id, at: Date.now() };
+      storeUnclaimed([...unclaimed().filter((x) => x.txHash !== hash), u]);
+      const { token, messages } = await claimPaid(u);
       setAccess({ token, kind: "paid", left: messages });
       setBalance((b) => b + near * 0.98 * (Number(document.documentElement.dataset.nearUsd) || 5));
     } catch (e) {

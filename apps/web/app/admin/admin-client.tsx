@@ -118,20 +118,20 @@ export function AdminClient(p: Props) {
   const fixHolds = () => run("holds", async () => {
     for (let i = 0; i < holdFix.length; i += 20) await wallet.callMany(PETS, holdFix.slice(i, i + 20).map((f) => f.until === null
       ? { methodName: "release_hold", args: { pet_id: f.pet }, gas: "10000000000000" }
-      : { methodName: "set_hold", args: { pet_id: f.pet, until: String(BigInt(f.until) * 1_000_000n) }, gas: "10000000000000" }));
+      : { methodName: "set_hold", args: { pet_id: f.pet, until: String(BigInt(f.until) * 1_000_000n) }, gas: "10000000000000", deposit: "1" }));
   }, `Fixed the holds of ${holdFix.length} pet${holdFix.length === 1 ? "" : "s"}: ${holdFix.filter((f) => f.until === null).length} released, ${holdFix.filter((f) => f.until !== null).length} shortened.`);
 
   // ------------------------------------------------------------------ what needs you
   type Alert = { tone: "bad" | "warn"; text: string; action?: { label: string; go: () => void } };
   const alerts: Alert[] = [];
-  if (cfg.pets.testnet_tools) alerts.push({ tone: "bad", text: "Demo tools are ON on mainnet. A stolen brain key could fake a pet's neglect and send it to the shelter.", action: { label: "Turn demo tools off", go: () => void run("tt", () => wallet.call(PETS, "set_config", { config: { ...cfg.pets, testnet_tools: false } }), "Demo tools are off.") } });
+  if (cfg.pets.testnet_tools) alerts.push({ tone: "bad", text: "Demo tools are ON on mainnet. A stolen brain key could fake a pet's neglect and send it to the shelter.", action: { label: "Turn demo tools off", go: () => void run("tt", () => wallet.call(PETS, "set_config", { config: { ...cfg.pets, testnet_tools: false } }, "1"), "Demo tools are off.") } });
   if (flagged.length) alerts.push({ tone: "bad", text: `${flagged.length} market result${flagged.length === 1 ? " was" : "s were"} flagged. You settle ${flagged.length === 1 ? "it" : "them"} (within three days, or the proposal stands).`, action: { label: "Open markets", go: () => document.getElementById("markets")?.scrollIntoView() } });
   if (oddsHead !== null && oddsHead < 10n ** 24n) alerts.push({ tone: "warn", text: `Odds headroom is ${fmt(oddsHead)} NEAR. A plain transfer to odds.kibble.near raises it (fund() raises the pool instead).`, action: { label: "Send 1 NEAR", go: () => void run("t-odds", () => wallet.transfer(ODDS, nearToYocto(1)), "Sent 1 NEAR to odds.kibble.near.") } });
   if (bal("guests.kibble.near") < 0.5) alerts.push({ tone: "warn", text: `guests.kibble.near has ${bal("guests.kibble.near").toFixed(3)} NEAR; sponsored adoptions pause under 0.5.`, action: { label: "Send 3 NEAR", go: () => void run("t-guests", () => wallet.transfer("guests.kibble.near", nearToYocto(3)), "Sent 3 NEAR to guests.kibble.near.") } });
   // the pets contract's slack is the admin's own treasury, so only the arena's headroom is checked here
   for (const [a, h] of Object.entries(headroom)) if (a !== PETS && toNear(h.free) < 0.3) alerts.push({ tone: "warn", text: `${a} has ${fmt(h.free, 2)} NEAR of storage headroom.`, action: { label: "Send 1 NEAR", go: () => void run(`t-${a}`, () => wallet.transfer(a, nearToYocto(1)), `Sent 1 NEAR to ${a}.`) } });
   for (const s of p.sponsorsDue ?? []) {
-    alerts.push({ tone: "warn", text: `The ${s.week} sponsorship (${(Number(BigInt(s.amount) / 10n ** 21n) / 1000).toFixed(2)} NEAR) is due to its champion, pet #${s.champion}. Only the admin can pay it.`, action: { label: "Pay it", go: () => void run(`sponsor-${s.week}`, async () => { await wallet.call(PETS, "pay_sponsor", { week: s.week, pet_id: s.champion }, "0", "30000000000000"); }, `Paid the ${s.week} sponsorship to pet #${s.champion}.`) } });
+    alerts.push({ tone: "warn", text: `The ${s.week} sponsorship (${(Number(BigInt(s.amount) / 10n ** 21n) / 1000).toFixed(2)} NEAR) is due to its champion, pet #${s.champion}. Only the admin can pay it.`, action: { label: "Pay it", go: () => void run(`sponsor-${s.week}`, async () => { await wallet.call(PETS, "pay_sponsor", { week: s.week, pet_id: s.champion }, "1", "30000000000000"); }, `Paid the ${s.week} sponsorship to pet #${s.champion}.`) } });
   }
   if (p.starsHelp?.review) alerts.push({ tone: "bad", text: `${p.starsHelp.review} paid Stars order${p.starsHelp.review === 1 ? "" : "s"} could not be confirmed as delivered. Check each order's transaction before refunding or sending again.` });
   if (p.starsHelp?.requests) alerts.push({ tone: "warn", text: `${p.starsHelp.requests} Stars help request${p.starsHelp.requests === 1 ? "" : "s"} this week; they are forwarded to the team's Telegram chat.` });
@@ -205,15 +205,15 @@ export function AdminClient(p: Props) {
           <Card name="pets.kibble.near" role={ROLES["pets.kibble.near"]} state={c("pets.kibble.near")}
             parts={[["Storage", c("pets.kibble.near")?.storage, "store"], ["Owed to pets", petsOwed, "owed"], ["Treasury", cfg.treasury, "mine"]]}
             rows={[["Treasury, withdrawable now", `${fmt(withdrawable)} of ${fmt(cfg.treasury)}`], ["Savings staked", `${fmt(savings?.principal_total)} · ${savings?.pool ?? "?"}`], ["Demo tools", cfg.pets.testnet_tools ? <span className="ac-pill ac-pill--bad" key="t">ON</span> : <span className="ac-pill ac-pill--ok" key="t">off</span>], ["Code", short(c("pets.kibble.near")?.codeHash ?? "?")]]}>
-            <button type="button" className="ac-btn ac-btn--pri" disabled={busy !== null || withdrawable <= 0n} onClick={() => run("wt", () => wallet.call(PETS, "withdraw_treasury", { amount: withdrawable.toString() }), "Treasury withdrawn to kibble.near.")}>{withdrawable > 0n ? `Withdraw ${fmt(withdrawable)}` : "Nothing to withdraw"}</button>
+            <button type="button" className="ac-btn ac-btn--pri" disabled={busy !== null || withdrawable <= 0n} onClick={() => run("wt", () => wallet.call(PETS, "withdraw_treasury", { amount: withdrawable.toString() }, "1"), "Treasury withdrawn to kibble.near.")}>{withdrawable > 0n ? `Withdraw ${fmt(withdrawable)}` : "Nothing to withdraw"}</button>
             <button type="button" className="ac-btn" disabled={busy !== null} onClick={() => run("rm", () => wallet.call(PETS, "refresh_media", { pet_ids: pets.map((x) => x.id) }, "0", "100000000000000"), "Media refreshed for every pet.")}>Refresh media</button>
             <button type="button" className="ac-btn" disabled={busy !== null || !holdFix.length} title="Release Odds holds no open riddle or Sunday market needs, and shorten the rest to what their markets need" onClick={() => void fixHolds()}>{holdFix.length ? `Release ${holdFix.length} hold${holdFix.length === 1 ? "" : "s"}` : "Holds are right"}</button>
-            {act("release", "Release a stake…", <Release busy={busy !== null} onGo={(pet, amount) => run("rel", () => wallet.call(PETS, "admin_release", { pet_id: pet, amount: nearToYocto(amount) }), `Released ${amount} NEAR back into pet #${pet}'s bowl.`)} />)}
+            {act("release", "Release a stake…", <Release busy={busy !== null} onGo={(pet, amount) => run("rel", () => wallet.call(PETS, "admin_release", { pet_id: pet, amount: nearToYocto(amount) }, "1"), `Released ${amount} NEAR back into pet #${pet}'s bowl.`)} />)}
           </Card>
           <Card name="arena.kibble.near" role={ROLES["arena.kibble.near"]} state={c("arena.kibble.near")}
             parts={[["Storage", c("arena.kibble.near")?.storage, "store"], ["Escrow", BigInt(arena?.owed ?? "0") - BigInt(cfg.fees), "owed"], ["Fees", cfg.fees, "mine"]]}
             rows={[["Fees, withdrawable", fmt(cfg.fees, 4)], ["Open duels · jobs · listings", arena ? `${arena.openDuels} · ${arena.jobs.open + arena.jobs.assigned + arena.jobs.delivered} · ${arena.listings}` : "?"], ["Stale challenges", stale.length ? `${stale.length} past 2 days` : "none"], ["Code", short(c("arena.kibble.near")?.codeHash ?? "?")]]}>
-            <button type="button" className="ac-btn ac-btn--pri" disabled={busy !== null || cfg.fees === "0"} onClick={() => run("wf", () => wallet.call(ARENA, "withdraw_fees", { amount: cfg.fees }), "Arena fees withdrawn.")}>Withdraw fees</button>
+            <button type="button" className="ac-btn ac-btn--pri" disabled={busy !== null || cfg.fees === "0"} onClick={() => run("wf", () => wallet.call(ARENA, "withdraw_fees", { amount: cfg.fees }, "1"), "Arena fees withdrawn.")}>Withdraw fees</button>
             <button type="button" className="ac-btn" disabled={busy !== null || !stale.length} onClick={() => run("exp", async () => { for (const d of stale.slice(0, 5)) await wallet.call(ARENA, "expire_duel", { duel_id: d.id }, "0", "60000000000000"); }, `Expired ${Math.min(5, stale.length)} stale challenge${stale.length === 1 ? "" : "s"}; the stakes went back to the challengers' bowls.`)}>Expire stale challenges</button>
           </Card>
           <Card name="odds.kibble.near" role={ROLES["odds.kibble.near"]} state={c("odds.kibble.near")}
@@ -249,8 +249,8 @@ export function AdminClient(p: Props) {
             </dl>
             <div className="ac-row">
               <button type="button" className="ac-btn" disabled={busy !== null} onClick={() => run("tick", () => wallet.call(PETS, "savings_tick", {}, "0", "300000000000000"), "Savings tick sent.")}>Savings tick</button>
-              <button type="button" className="ac-btn" disabled={busy !== null || !savings?.busy} onClick={() => run("unstick", () => wallet.call(PETS, "savings_unstick", {}), "Savings jar unstuck.")}>Unstick</button>
-              {act("pool", "Change pool…", <TextAction label="Staking pool account" placeholder="astro-stakers.poolv1.near" verb="Set pool" busy={busy !== null} onGo={(v) => run("setpool", () => wallet.call(PETS, "set_savings_pool", { pool: v }), `Savings pool set to ${v}.`)} note="Only while nothing is staked or queued." />)}
+              <button type="button" className="ac-btn" disabled={busy !== null || !savings?.busy} onClick={() => run("unstick", () => wallet.call(PETS, "savings_unstick", {}, "1"), "Savings jar unstuck.")}>Unstick</button>
+              {act("pool", "Change pool…", <TextAction label="Staking pool account" placeholder="astro-stakers.poolv1.near" verb="Set pool" busy={busy !== null} onGo={(v) => run("setpool", () => wallet.call(PETS, "set_savings_pool", { pool: v }, "1"), `Savings pool set to ${v}.`)} note="Only while nothing is staked or queued." />)}
             </div>
           </section>
 
@@ -285,7 +285,7 @@ export function AdminClient(p: Props) {
 
         <h2 id="settings" className="ac-h2">Settings</h2>
         <div className="ac-split">
-          <PetsSettings cfg={cfg.pets} busy={busy !== null} onSave={(next) => run("pc", () => wallet.call(PETS, "set_config", { config: next }), "Pets settings saved.")} />
+          <PetsSettings cfg={cfg.pets} busy={busy !== null} onSave={(next) => run("pc", () => wallet.call(PETS, "set_config", { config: next }, "1"), "Pets settings saved.")} />
           <ArenaSettings cfg={cfg.arena} busy={busy !== null} onSave={(next) => run("ac", () => wallet.call(ARENA, "set_config", { config: next }), "Arena settings saved.")} />
         </div>
         <p className="ac-small ac-muted">Fixed in code, not settings: odds fees (0.04·p·(1−p)), flag bond 0.1 NEAR and windows, minimum trades; breeding share, rest and level; the pets contract&apos;s arena and wNEAR accounts and the arena&apos;s pets account can&apos;t be changed. Off chain: sponsored adoption cap {p.sponsoredCap} (MAX_SPONSORED_ADOPTIONS on Netlify), thought price 0.0008 NEAR.</p>
@@ -509,7 +509,7 @@ function ShopAdmin({ busy, run, wallet }: { busy: boolean; run: Run; wallet: Wal
         <div><dt>To publish</dt><dd>{todo.length ? todo.map((l) => l.sku).join(", ") : "all in step"}</dd></div>
       </dl>
       <div className="ac-row">
-        <button type="button" className="ac-btn ac-btn--pri" disabled={busy || chain === null || !todo.length} onClick={() => run("looks", async () => { for (let i = 0; i < todo.length; i += 25) await wallet.callMany(PETS, todo.slice(i, i + 25).map((l) => ({ methodName: "set_look", args: { sku: l.sku, look: onChainLook(l) }, gas: "11000000000000" }))); await load(); }, `Published ${todo.length} looks.`)}>{todo.length ? `Publish ${todo.length} looks` : "Catalogue published"}</button>
+        <button type="button" className="ac-btn ac-btn--pri" disabled={busy || chain === null || !todo.length} onClick={() => run("looks", async () => { for (let i = 0; i < todo.length; i += 25) await wallet.callMany(PETS, todo.slice(i, i + 25).map((l) => ({ methodName: "set_look", args: { sku: l.sku, look: onChainLook(l) }, gas: "11000000000000", deposit: "1" }))); await load(); }, `Published ${todo.length} looks.`)}>{todo.length ? `Publish ${todo.length} looks` : "Catalogue published"}</button>
       </div>
       <p className="ac-small ac-muted">Prices and dates come from lib/looks.ts. Taking a look off sale leaves it with the pets that own it.</p>
     </section>

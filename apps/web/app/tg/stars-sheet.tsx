@@ -16,6 +16,8 @@ type Order = { status: "open" | "paid" | "delivered" | "refunded" | "failed"; re
 
 const PENDING = "kibble.stars.adopt";
 type Pending = { order: string; name: string; petsKey: string; arenaKey: string; at: number };
+// one entry per order: a second adoption must never overwrite the first one's keys
+type Pendings = Record<string, Pending>;
 
 const PACKS = [
   { id: "food-snack", title: "Snack", emoji: "🥣" },
@@ -26,39 +28,63 @@ const PACKS = [
 const initData = () => window.Telegram?.WebApp?.initData ?? "";
 const openInvoice = (): Invoice | null => (window.Telegram?.WebApp as unknown as { openInvoice?: Invoice } | undefined)?.openInvoice ?? null;
 
+/** One look at the order; null when the shelter can't be reached (so nothing gets decided on it). */
+async function check(order: string): Promise<Order | null> {
+  try {
+    const r = await fetch(`/api/stars/order?id=${encodeURIComponent(order)}`, { cache: "no-store" });
+    return r.ok ? ((await r.json().catch(() => null)) as Order | null) : null;
+  } catch { return null; }
+}
+
 async function waitFor(order: string, ms = 90_000): Promise<Order> {
   const end = Date.now() + ms;
   for (;;) {
-    const o = (await (await fetch(`/api/stars/order?id=${order}`, { cache: "no-store" })).json().catch(() => null)) as Order | null;
+    const o = await check(order);
     if (o && (o.status === "delivered" || o.status === "refunded" || o.status === "failed")) return o;
     if (Date.now() > end) return o ?? { status: "paid", result: null, error: null };
     await new Promise((r) => setTimeout(r, 2000));
   }
 }
 
-function keep(p: Pending | null) {
+function pendings(): Pendings {
   try {
-    if (p) localStorage.setItem(PENDING, JSON.stringify(p));
+    const raw = JSON.parse(localStorage.getItem(PENDING) ?? "null") as Pending | Pendings | null;
+    if (!raw || typeof raw !== "object") return {};
+    // older builds kept a single adoption here: lift it into the map
+    const one = raw as Pending;
+    if (typeof one.order === "string" && typeof one.petsKey === "string") return one.order ? { [one.order]: one } : {};
+    return raw as Pendings;
+  } catch { return {}; }
+}
+
+function store(all: Pendings) {
+  try {
+    if (Object.keys(all).length) localStorage.setItem(PENDING, JSON.stringify(all));
     else localStorage.removeItem(PENDING);
   } catch { /* private mode: the keys live only as long as this screen */ }
 }
+
+const keep = (p: Pending) => store({ ...pendings(), [p.order]: p });
+const drop = (order: string) => { const all = pendings(); delete all[order]; store(all); };
 
 function session(p: Pending, o: Order): GuestSession | null {
   if (!o.result?.pet || !o.result.accountId) return null;
   return { accountId: o.result.accountId, petId: o.result.pet, petName: p.name, petsKey: p.petsKey, arenaKey: p.arenaKey, createdAt: Date.now() };
 }
 
-/** A Stars adoption paid while the app was closed: finish it now. */
+/** Stars adoptions paid while the app was closed: finish every one now (the last one delivered becomes the active pet;
+    saveSession keeps the earlier ones in the archive). */
 export async function resumeAdoption(): Promise<GuestSession | null> {
-  let p: Pending | null = null;
-  try { p = JSON.parse(localStorage.getItem(PENDING) ?? "null") as Pending | null; } catch { return null; }
-  if (!p) return null;
-  const o = await waitFor(p.order, 1);
-  if (o.status === "open" && Date.now() - p.at > 2 * 3_600_000) { keep(null); return null; }
-  if (o.status === "refunded" || o.status === "failed") { keep(null); return null; }
-  const s = o.status === "delivered" ? session(p, o) : null;
-  if (s) { saveSession(s); keep(null); }
-  return s;
+  let last: GuestSession | null = null;
+  for (const p of Object.values(pendings())) {
+    const o = await check(p.order);
+    if (!o) continue; // shelter unreachable: try again next time
+    if (o.status === "open" && Date.now() - p.at > 2 * 3_600_000) { drop(p.order); continue; }
+    if (o.status === "refunded" || o.status === "failed") { drop(p.order); continue; }
+    const s = o.status === "delivered" ? session(p, o) : null;
+    if (s) { saveSession(s); drop(p.order); last = s; }
+  }
+  return last;
 }
 
 function StarsNote() {
@@ -118,26 +144,37 @@ export function StarsSheet(props: {
       if (!r.ok || !j.order || !j.link) throw new Error(j.error ?? "Couldn't start the payment");
       if (pending) keep({ ...pending, order: j.order });
       const status = await new Promise<string>((res) => invoice(j.link!, res));
-      if (status !== "paid") {
-        if (pending) keep(null);
-        setBusy(null);
-        if (status === "failed") setError("Telegram couldn't take the payment. Nothing was charged.");
+      // "pending" means Telegram is still taking the Stars, and a "cancelled" can race a payment that went
+      // through: the keys stay until we know the order really is unpaid, or the pet would be born without them
+      if (status === "failed") {
+        if (pending) drop(j.order);
+        setError("Telegram couldn't take the payment. Nothing was charged.");
         return;
+      }
+      if (status === "cancelled") {
+        const o = await check(j.order);
+        if (o?.status === "open") {
+          if (pending) drop(j.order);
+          return;
+        }
+        if (!o) return; // can't tell yet: resumeAdoption settles it next time the app opens
       }
       setBusy(mode === "adopt" ? "Paid! Your pet is being born on NEAR…" : `Paid! Filling ${pet?.name}'s bowl…`);
       const o = await waitFor(j.order);
-      if (o.status === "delivered") {
+      if (o.status === "open") {
+        setDone(mode === "adopt" ? "Telegram is still confirming the payment. If it goes through, your pet appears here when you reopen Kibble." : "Telegram is still confirming the payment. If it goes through, the bot will message you when the food lands.");
+      } else if (o.status === "delivered") {
         setTx(o.result?.tx ?? null);
         if (mode === "adopt" && pending) {
           const s = session({ ...pending, order: j.order }, o);
-          if (s) { saveSession(s); keep(null); props.onAdopted?.(s); }
+          if (s) { saveSession(s); drop(j.order); props.onAdopted?.(s); }
           setDone(`Welcome home, ${pending.name}! Pet #${o.result?.pet} is yours.`);
         } else {
           props.onFed?.();
           setDone(`${pet?.name}'s bowl is full. Thank you!`);
         }
       } else if (o.status === "refunded" || o.status === "failed") {
-        if (pending) keep(null);
+        if (pending) drop(j.order);
         setError(`That didn't work${o.error ? ` (${o.error})` : ""}. Your Telegram Stars were refunded.`);
       } else {
         setDone(mode === "adopt" ? "Paid. Your pet is still on its way: the bot will message you when it arrives, and it appears here when you reopen Kibble." : "Paid. The food is on its way; the bot will message you when it lands.");

@@ -31,6 +31,8 @@ export async function POST(req: Request) {
     }
     return NextResponse.json({ error: "Send a signed message or a payment transaction" }, { status: 400 });
   } catch (e) {
-    return NextResponse.json({ error: e instanceof Error ? e.message : "Could not start a session" }, { status: 403 });
+    const message = e instanceof Error ? e.message : "Could not start a session";
+    // a payment that isn't final yet is worth asking about again in a moment; anything else is refused
+    return NextResponse.json({ error: message }, { status: /not final yet/i.test(message) ? 409 : 403 });
   }
 }

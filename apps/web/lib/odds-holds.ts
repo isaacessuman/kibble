@@ -27,7 +27,7 @@ export function holdingMarkets<M extends Pick<Market, "kind" | "outcomes" | "clo
   return all.filter((m) => m.status === "open" && holdsPets(m) && ms(m.close_at) + HOLD_AFTER_CLOSE > now);
 }
 
-/** Each pet's rightful hold end (ms) from the open riddle and Sunday markets; pets not listed should be free. */
+/** Each pet's rightful hold end (ms) from the open riddle, Sunday and season markets; pets not listed should be free. */
 export function wantedHolds(all: Array<Pick<Market, "kind" | "outcomes" | "close_at" | "status">>, now: number): Map<string, number> {
   const out = new Map<string, number>();
   for (const m of holdingMarkets(all, now)) {

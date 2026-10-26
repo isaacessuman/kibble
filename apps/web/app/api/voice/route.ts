@@ -1,16 +1,18 @@
 import { NextResponse } from "next/server";
-import { readToken, requireOwner } from "@/lib/auth";
-import { getDoc } from "@/lib/db";
+import { readToken, refundMessage, spendMessage } from "@/lib/auth";
 import { callerIp, rateLimit, validPetId } from "@/lib/ratelimit";
 
 export const runtime = "nodejs";
 
 /* Voice in: a short recording from the browser goes to Whisper inside NEAR AI Cloud's enclave
    and comes back as text. The text is then sent as an ordinary paid thought by the client.
-   Only someone with a chat session for the pet (its owner or a paying visitor) may transcribe. */
+   Only someone with a chat session for the pet (its owner or a paying visitor) may transcribe.
+   Listening is enclave work too: a visitor spends one paid message on it (given back if it fails),
+   and an owner has a daily cap per pet. */
 
 const BASE_URL = process.env.NEAR_AI_BASE_URL ?? "https://cloud-api.near.ai/v1";
 const MAX_BYTES = 1_500_000; // about 20 seconds of opus
+const OWNER_PER_DAY = 60;
 
 export async function POST(req: Request) {
   const form = await req.formData().catch(() => null);
@@ -21,13 +23,6 @@ export async function POST(req: Request) {
   if (!validPetId(petId)) return NextResponse.json({ error: "Bad pet id" }, { status: 400 });
   const session = readToken(token);
   if (!session || session.petId !== petId) return NextResponse.json({ error: "Sign in or pay to talk before using the mic" }, { status: 403 });
-  // the mic costs the enclave work: owners must still own the pet, visitors must still have a message to spend it on
-  if (session.kind === "owner") {
-    try { await requireOwner(token, petId); } catch (e) { return NextResponse.json({ error: e instanceof Error ? e.message : "Sign in again" }, { status: 403 }); }
-  } else {
-    const credit = (await getDoc<{ remaining: number }>(`talk-${session.sid}`).catch(() => null))?.remaining ?? 0;
-    if (credit < 1) return NextResponse.json({ error: "Your paid messages are used up. Feed the pet again to keep talking." }, { status: 403 });
-  }
   if (!(audio instanceof Blob) || !/^audio\/(webm|ogg|mp4|mpeg|wav|x-m4a)|^video\/(webm|mp4)/.test(audio.type)) return NextResponse.json({ error: "Send a short audio recording" }, { status: 400 });
   if (!(audio instanceof Blob) || audio.size < 1_000) return NextResponse.json({ error: "That recording was too short" }, { status: 400 });
   if (audio.size > MAX_BYTES) return NextResponse.json({ error: "Keep it under twenty seconds" }, { status: 413 });
@@ -38,8 +33,19 @@ export async function POST(req: Request) {
   } catch (e) {
     return NextResponse.json({ error: e instanceof Error ? e.message : "Slow down" }, { status: 429 });
   }
+  // owners must still own the pet and stay under the pet's daily cap; visitors spend a message
+  try {
+    await spendMessage(petId, token);
+    if (session.kind === "owner") await rateLimit("voice-pet", petId, OWNER_PER_DAY, 24 * 60 * 60 * 1000, "That's a lot of listening for one day. Type to your pet, or try the mic again tomorrow.");
+  } catch (e) {
+    const message = e instanceof Error ? e.message : "Sign in again";
+    return NextResponse.json({ error: message }, { status: /a lot of|busy/i.test(message) ? 429 : 403 });
+  }
   const apiKey = process.env.NEAR_AI_API_KEY;
-  if (!apiKey) return NextResponse.json({ error: "The brain is not configured" }, { status: 500 });
+  if (!apiKey) {
+    await refundMessage(session);
+    return NextResponse.json({ error: "The brain is not configured" }, { status: 500 });
+  }
   const out = new FormData();
   out.append("model", "openai/whisper-large-v3");
   out.append("file", audio, audio.type.includes("mp4") ? "say.mp4" : "say.webm");
@@ -47,11 +53,15 @@ export async function POST(req: Request) {
   try {
     const r = await fetch(`${BASE_URL}/audio/transcriptions`, { method: "POST", headers: { Authorization: `Bearer ${apiKey}` }, body: out, signal: AbortSignal.timeout(30_000) });
     const j = (await r.json().catch(() => ({}))) as { text?: string; error?: unknown };
-    if (!r.ok || typeof j.text !== "string") return NextResponse.json({ error: "The enclave could not hear that. Try again." }, { status: 502 });
+    if (!r.ok || typeof j.text !== "string") {
+      await refundMessage(session);
+      return NextResponse.json({ error: "The enclave could not hear that. Try again." }, { status: 502 });
+    }
     const text = j.text.trim().slice(0, 600);
     if (!text) return NextResponse.json({ error: "Nothing was said" }, { status: 400 });
     return NextResponse.json({ text, model: "openai/whisper-large-v3" });
   } catch {
+    await refundMessage(session);
     return NextResponse.json({ error: "The enclave took too long to listen" }, { status: 504 });
   }
 }

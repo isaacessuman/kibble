@@ -70,14 +70,13 @@ export type PocketView = { path: string; epoch: number; next_nonce: number; inhe
 /** The transaction as v11's pocket_sign takes it: numbers as decimal strings, hex as 0x. */
 export type ContractTx = { chain_id: number; nonce: number; max_priority_fee_per_gas: string; max_fee_per_gas: string; gas_limit: string; to: string; value: string; data: string };
 
-/** v11's pocket_of, or null on v10 (MethodNotFound). Any other failure is thrown, so a busy RPC
-    never sends a v11 contract the v10 call. */
-export async function pocketOf(petId: string): Promise<PocketView | null> {
+/** v11's pocket_of. v11 is what's deployed, so any failure (MethodNotFound included) is an error:
+    guessing v10 from a failed read would send the contract a call it would refuse. */
+export async function pocketOf(petId: string): Promise<PocketView> {
   try {
     return (await near().view(PETS, "pocket_of", { pet_id: petId })) as PocketView;
   } catch (e) {
-    if (/MethodNotFound/.test(e instanceof Error ? e.message : String(e))) return null;
-    throw e;
+    throw new Error(`Couldn't read this pet's pocket from the chain: ${e instanceof Error ? e.message : String(e)}`);
   }
 }
 
@@ -123,7 +122,6 @@ export async function prepareUsdcTransfer(petId: string, to: Hex, amountUsdc: st
   const serialized = serializeTransaction(tx);
   const hash = keccak256(serialized);
   const unsigned: Unsigned = { to: tx.to, data: tx.data, value: "0", nonce: tx.nonce, gas: tx.gas.toString(), maxFeePerGas: tx.maxFeePerGas.toString(), maxPriorityFeePerGas: tx.maxPriorityFeePerGas.toString(), chainId: tx.chainId };
-  if (!view) return { tx: unsigned, hash, serialized, version: 10 };
   const contractTx = toContractTx(unsigned);
   const theirs = String(await near().view(PETS, "pocket_hash", { tx: contractTx })).replace(/^0x/, "").toLowerCase();
   if (theirs !== hash.slice(2)) throw new Error("The contract and the app hash this transaction differently; not signing it");
