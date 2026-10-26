@@ -41,6 +41,10 @@ pub use policy::{daily_cap, stake_cap, PolicyView};
 const NANOS_PER_DAY: u64 = 86_400_000_000_000;
 /// The smallest feed: 0.001 NEAR. Dust feeds would be a free way to farm XP and storage.
 const MIN_FEED: u128 = 1_000_000_000_000_000_000_000;
+/// Storage of one feeder record ("pet:account" in a set, ~100 bytes at 1e19 yocto a byte)
+const FEEDER_STORAGE: u128 = 1_000_000_000_000_000_000_000;
+/// A thought earns XP only if it cost at least this (a thought costs 0.0008 NEAR)
+const MIN_THOUGHT_XP: u128 = 500_000_000_000_000_000_000;
 /// A meal that counts for XP and the feeder count: 0.01 NEAR.
 const MEAL: u128 = 10_000_000_000_000_000_000_000;
 /// Meals and duels that earn XP, per pet per UTC day. XP decides a pet's model and its place in the
@@ -712,6 +716,7 @@ impl Contract {
         drop(seed);
         {
             let stud = self.pets.get_mut(&stud_id).expect("No such pet");
+            settle_lock(&stud_id, stud.balance);
             stud.balance += fee - treasury_cut;
             stud.earned += fee - treasury_cut;
             stud.last_active_at = now;
@@ -769,15 +774,23 @@ impl Contract {
         require!(from == shelter_account(), "Only the shelter gives food this way");
         let amount = env::attached_deposit().as_yoctonear();
         require!(amount >= MIN_FEED, "Feed at least 0.001 NEAR");
-        let food = amount - amount * self.config.feed_fee_bps as u128 / 10_000;
+        let before = self.pets.get(&pet_id).expect("No such pet").balance;
+        // internal_feed has already shrunk the old lock to what is left of the old locked food
         let view = self.internal_feed(&pet_id, amount, &from, "stars");
+        // what actually landed in the bowl (after the fee and a first feeder record's storage)
+        let food = self.pets.get(&pet_id).expect("No such pet").balance - before;
         let now = env::block_timestamp();
         let mut s: LookupMap<TokenId, (u128, u64)> = LookupMap::new(StorageKey::Sponsored);
-        let locked = match s.get(&pet_id) {
-            Some((a, until)) if now < *until => *a,
-            _ => 0,
+        let (old, old_until) = match s.get(&pet_id) {
+            Some((a, until)) if now < *until => (*a, *until),
+            _ => (0, now),
         };
-        s.insert(pet_id, (locked + food, now + SPONSORED_LOCK_NS));
+        // the new food is locked for 30 days; the old keeps its own date, so the two are averaged by
+        // amount (a small gift barely moves a big lock, and nothing rolls on for ever)
+        let new_until = now + SPONSORED_LOCK_NS;
+        let share_ppm = food * 1_000_000 / (old + food);
+        let until = old_until + ((new_until - old_until) as u128 * share_ppm / 1_000_000) as u64;
+        s.insert(pet_id, (old + food, until));
         s.flush();
         view
     }
@@ -802,6 +815,10 @@ impl Contract {
         let old_owner = self.owner_of(&pet_id);
         let new_owner = env::predecessor_account_id();
         require!(old_owner != new_owner, "You already own this pet");
+        // the adopter's food is theirs: a lock from the previous owner's sponsor doesn't follow the pet
+        let mut sp: LookupMap<TokenId, (u128, u64)> = LookupMap::new(StorageKey::Sponsored);
+        sp.remove(&pet_id);
+        sp.flush();
         self.tokens.internal_transfer_unguarded(&pet_id, &old_owner, &new_owner);
         self.clear_approvals(&pet_id);
         self.bump_pocket(&pet_id);
@@ -936,7 +953,10 @@ impl Contract {
         pet.daily_spent += charged;
         pet.last_active_at = now;
         pet.thoughts += 1;
-        Self::grant_xp(&pet_id, pet, 3);
+        // XP only for a thought that was paid for: a free charge can't farm levels
+        if charged >= MIN_THOUGHT_XP {
+            Self::grant_xp(&pet_id, pet, 3);
+        }
         if let Some(root) = memory_root {
             require!(root.len() <= 64, "memory_root is too long");
             pet.memory_root = Some(root);
@@ -983,6 +1003,7 @@ impl Contract {
             looks::add_title(&pet_id);
         }
         let pet = self.pets.get_mut(&pet_id).expect("No such pet");
+        settle_lock(&pet_id, pet.balance);
         pet.balance += amount.0;
         pet.earned += amount.0;
         pet.last_active_at = now;
@@ -1084,8 +1105,10 @@ impl Contract {
             return false;
         }
         let pet = self.pets.get_mut(&pet_id).expect("No such pet");
+        // food a sponsor or Telegram Stars gave is for eating, not for staking
+        let free = pet.balance - locked_food(&pet_id, pet.balance);
         // the level's cap holds for everything locked at once, not per stake
-        if pet.mood == Mood::Asleep || amount.0 > pet.balance || pet.locked + amount.0 > stake_cap(pet.level) {
+        if pet.mood == Mood::Asleep || amount.0 > free || pet.locked + amount.0 > stake_cap(pet.level) {
             return false;
         }
         pet.balance -= amount.0;
@@ -1099,6 +1122,7 @@ impl Contract {
         let pet = self.pets.get_mut(&pet_id).expect("No such pet");
         require!(pet.locked >= amount.0, "Not that much locked");
         pet.locked -= amount.0;
+        settle_lock(&pet_id, pet.balance);
         pet.balance += amount.0;
         if pet.mood == Mood::Asleep && pet.balance > 0 {
             pet.mood = Mood::Hungry;
@@ -1123,6 +1147,7 @@ impl Contract {
                 let now = env::block_timestamp();
                 let duel_xp = reason == "duel_win" && Self::xp_slot(&pet_id, true, now);
                 let pet = self.pets.get_mut(&pet_id).expect("No such pet");
+                settle_lock(&pet_id, pet.balance);
                 pet.balance += amount.0;
                 pet.earned += amount.0;
                 if pet.mood == Mood::Asleep && pet.balance > 0 {
@@ -1152,6 +1177,7 @@ impl Contract {
         let duel_xp = reason.starts_with("duel_win") && Self::xp_slot(&pet_id, true, now);
         let job_xp = reason.starts_with("job") && Self::job_slot(&pet_id, now);
         let pet = self.pets.get_mut(&pet_id).expect("No such pet");
+        settle_lock(&pet_id, pet.balance);
         pet.balance += amount;
         pet.earned += amount;
         if pet.mood == Mood::Asleep && pet.balance > 0 {
@@ -1176,6 +1202,8 @@ impl Contract {
     pub fn record(&mut self, pet_id: TokenId, event: String, rating: Option<u8>) {
         self.assert_arena();
         let duel_xp = event == "duel_loss" && Self::xp_slot(&pet_id, true, env::block_timestamp());
+        // a rating's XP counts toward the pet's three jobs a day, like the payment's
+        let job_xp = event == "job_rated" && rating.is_some() && Self::job_slot(&pet_id, env::block_timestamp());
         let pet = self.pets.get_mut(&pet_id).expect("No such pet");
         match event.as_str() {
             "duel_loss" => {
@@ -1188,7 +1216,9 @@ impl Contract {
                 if let Some(r) = rating {
                     pet.rating_sum += r as u32;
                     pet.ratings += 1;
-                    Self::grant_xp(&pet_id, pet, 2 * r as u32);
+                    if job_xp {
+                        Self::grant_xp(&pet_id, pet, 2 * r as u32);
+                    }
                 }
             }
             _ => {}
@@ -1283,6 +1313,7 @@ impl Contract {
         let pet = self.pets.get_mut(&pet_id).expect("No such pet");
         require!(pet.locked >= amount.0, "Not that much locked");
         pet.locked -= amount.0;
+        settle_lock(&pet_id, pet.balance);
         pet.balance += amount.0;
         if pet.mood == Mood::Asleep && pet.balance > 0 {
             pet.mood = Mood::Hungry;
@@ -1395,15 +1426,19 @@ impl Contract {
 
     fn internal_feed(&mut self, pet_id: &TokenId, amount: u128, from: &AccountId, via: &str) -> PetView {
         let fee = amount * self.config.feed_fee_bps as u128 / 10_000;
-        let food = amount - fee;
         self.treasury += fee;
         let now = env::block_timestamp();
         let meal = amount >= MEAL;
         let first_time = meal && self.feeders.insert(format!("{}:{}", pet_id, from));
+        // a new feeder's record is paid out of their first meal (kept by the contract for its storage,
+        // owed to nobody), so a crowd of feeders can't eat the contract's storage room
+        let storage = if first_time { FEEDER_STORAGE } else { 0 };
+        let food = amount - fee - storage;
         let meal_xp = meal && Self::xp_slot(pet_id, false, now);
         let aside = self.pantry.remove(pet_id).unwrap_or(0);
         self.pantry_total = self.pantry_total.saturating_sub(aside);
         let pet = self.pets.get_mut(pet_id).expect("No such pet");
+        settle_lock(pet_id, pet.balance);
         pet.balance += food + aside;
         pet.last_fed_at = now;
         if first_time {
@@ -1525,6 +1560,7 @@ impl Contract {
             self.savings.insert(pet_id.clone(), jar);
             self.savings_book.principal_total += amount;
         } else if let Some(pet) = self.pets.get_mut(pet_id) {
+            settle_lock(pet_id, pet.balance);
             pet.balance += amount;
         } else {
             self.treasury += amount;
@@ -1636,6 +1672,7 @@ impl Contract {
             let w = U128(w.0.saturating_sub(to_wallet));
             match self.pets.get_mut(id) {
                 Some(pet) => {
+                    settle_lock(id, pet.balance);
                     pet.balance += y.0 + w.0;
                     if pet.mood == Mood::Asleep && pet.balance > 0 {
                         pet.mood = Mood::Content;
@@ -1797,6 +1834,7 @@ impl Contract {
         require!(self.savings.contains_key(&pet_id) || self.savings.len() < savings::MAX_JARS, "The savings pool is full for now; try again after the next payout");
         let pet = self.pets.get_mut(&pet_id).expect("No such pet");
         require!(pet.balance > amount.0 + MIN_FEED, "Leave a little in the bowl, or the pet falls asleep");
+        require!(pet.balance - amount.0 >= locked_food(&pet_id, pet.balance), "Food from a sponsor or Telegram Stars stays in the bowl for 30 days; save the rest");
         pet.balance -= amount.0;
         self.savings_book.busy_since = Some(env::block_timestamp());
         log!("EVENT_JSON:{}", serde_json::json!({"standard":"kibble","version":"1.1.0","event":"save","data":{"pet_id":pet_id,"amount":amount}}).to_string());
@@ -1823,8 +1861,8 @@ impl Contract {
         require!(amount.0 > 0 && amount.0 <= jar.principal, "Not that much in the savings jar");
         let to_wallet = to_wallet.unwrap_or(false);
         if to_wallet {
-            let sp: LookupMap<TokenId, (u128, u64)> = LookupMap::new(StorageKey::Sponsored);
-            require!(sp.get(&pet_id).is_none_or(|(_, until)| env::block_timestamp() >= *until), "A free guest pet's savings go back to its bowl for its first 30 days");
+            let balance = self.pets.get(&pet_id).map(|p| p.balance).unwrap_or(0);
+            require!(locked_food(&pet_id, balance) == 0, "While food from a sponsor or Telegram Stars is still locked in the bowl, savings go back to the bowl");
             // a listed pet is sold with its savings: cashing them out from under a buyer is refused
             require!(!self.is_listed(&pet_id), "Unlist the pet before cashing its savings out to your wallet");
             require!(jar.cash_to.as_ref().map(|a| a == &owner).unwrap_or(true), "A cash-out to the previous owner is still on its way; try again when it has arrived");
@@ -2235,6 +2273,62 @@ mod tests;
 
 /// Guest accounts are made by the house as `<nick>.guests.<root>` or `<nick>.players.<root>`
 /// (guests.kibble.near on mainnet) and hold only restricted keys, which cannot attach a deposit.
+/// What is still locked of the food a sponsor or Telegram Stars put in a pet's bowl: that food is
+/// eaten first, so no more than the bowl holds, and nothing once its 30 days are over.
+fn locked_food(pet_id: &TokenId, balance: u128) -> u128 {
+    let s: LookupMap<TokenId, (u128, u64)> = LookupMap::new(StorageKey::Sponsored);
+    match s.get(pet_id) {
+        Some((a, until)) if env::block_timestamp() < *until => (*a).min(balance),
+        _ => 0,
+    }
+}
+
+/// Call before anything that is not locked food lands in a bowl (the owner's food, winnings, a
+/// refund): the lock shrinks to what is left of the locked food, so the owner's own NEAR is never
+/// held back, and the record goes once that food is eaten or its 30 days are over.
+fn settle_lock(pet_id: &TokenId, balance: u128) {
+    let mut s: LookupMap<TokenId, (u128, u64)> = LookupMap::new(StorageKey::Sponsored);
+    if let Some((a, until)) = s.get(pet_id).copied() {
+        if env::block_timestamp() >= until || a.min(balance) == 0 {
+            s.remove(pet_id);
+        } else if a > balance {
+            s.insert(pet_id.clone(), (balance, until));
+        }
+        s.flush();
+    }
+}
+
+/// The ISO week (like 2026-W44) a Sunday at `secs` belongs to, as the app names its tournaments.
+fn iso_week_of(secs: u64) -> String {
+    // the Thursday of that week decides its year (ISO 8601); 1 Jan 1970 was a Thursday
+    let thursday = (secs / 86_400) as i64 - 3;
+    let (y, _, _) = civil_from_days(thursday);
+    let jan1 = days_from_civil(y, 1, 1);
+    format!("{}-W{:02}", y, (thursday - jan1) / 7 + 1)
+}
+
+fn civil_from_days(z: i64) -> (i64, u32, u32) {
+    let z = z + 719_468;
+    let era = z.div_euclid(146_097);
+    let doe = z - era * 146_097;
+    let yoe = (doe - doe / 1_460 + doe / 36_524 - doe / 146_096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = (doy - (153 * mp + 2) / 5 + 1) as u32;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 } as u32;
+    (yoe + era * 400 + if m <= 2 { 1 } else { 0 }, m, d)
+}
+
+fn days_from_civil(y: i64, m: u32, d: u32) -> i64 {
+    let y = if m <= 2 { y - 1 } else { y };
+    let era = y.div_euclid(400);
+    let yoe = y - era * 400;
+    let mp = if m > 2 { m - 3 } else { m + 9 } as i64;
+    let doy = (153 * mp + 2) / 5 + d as i64 - 1;
+    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+    era * 146_097 + doe - 719_468
+}
+
 /// The shelter: guests.<root>, the account that pays for guest pets and Telegram Stars purchases.
 fn shelter_account() -> AccountId {
     let me = env::current_account_id();

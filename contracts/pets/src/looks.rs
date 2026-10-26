@@ -298,6 +298,8 @@ impl Contract {
         // a real Sunday at 10:00 UTC (the tournament's start), so nobody can park a sponsorship on a made-up date
         let secs = sunday_at.0 / 1_000_000_000;
         require!(secs % 86_400 == 36_000 && (secs / 86_400 + 4) % 7 == 0, "sunday_at must be a Sunday at 10:00 UTC");
+        // the week's name is that Sunday's, so nobody can hold another week's name with a nearer Sunday
+        require!(week == iso_week_of(secs), "The week must be the one that Sunday is in");
         let mut s = sponsors_map();
         // a week whose sponsor took the money back can be sponsored again
         require!(s.get(&week).is_none_or(|x| x.refunded), "That Sunday already has a sponsor");
@@ -324,6 +326,7 @@ impl Contract {
         let now = env::block_timestamp();
         {
             let pet = self.pets.get_mut(&pet_id).expect("No such pet");
+            settle_lock(&pet_id, pet.balance);
             pet.balance += sp.amount.0;
             pet.earned += sp.amount.0;
             if pet.mood == Mood::Asleep && pet.balance > 0 {

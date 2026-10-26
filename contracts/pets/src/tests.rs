@@ -109,7 +109,7 @@ fn feed_takes_fee_and_wakes_a_sleeping_pet() {
     // a stranger feeds 1 NEAR: the pantry comes back with it
     testing_env!(ctx(bob(), NEAR, DAY + 10).build());
     let v = c.feed(id.clone());
-    assert_eq!(v.balance.0, NEAR * 98 / 100 + NEAR / 5);
+    assert_eq!(v.balance.0, NEAR * 98 / 100 - FEEDER_STORAGE + NEAR / 5);
     assert_eq!(v.mood, Mood::Content);
     assert_eq!(v.fed_by, 1);
     assert_eq!(c.pantry_of(id.clone()).0, 0);
@@ -158,7 +158,7 @@ fn adopting_from_the_shelter_drops_market_approvals() {
     assert_eq!(c.nft_token(id.clone()).unwrap().owner_id, bob());
     assert!(!c.nft_is_approved(id.clone(), arena(), None));
     // the adopter's food is the bowl; the pantry went back to the previous owner, not to the adopter
-    assert_eq!(v.balance.0, NEAR / 5 * 98 / 100);
+    assert_eq!(v.balance.0, NEAR / 5 * 98 / 100 - FEEDER_STORAGE);
     assert_eq!(c.pantry_of(id).0, 0);
 }
 
@@ -358,7 +358,7 @@ fn intents_deposit_credits_the_named_pet() {
     let r = c.ft_on_transfer(bob(), U128(NEAR), format!("{{\"pet_id\":\"{}\"}}", id));
     assert!(matches!(r, PromiseOrValue::Promise(_)), "unwraps the wNEAR, then keeps everything");
     let v = c.get_pet(id).unwrap();
-    assert_eq!(v.balance.0, NEAR / 5 + NEAR * 98 / 100);
+    assert_eq!(v.balance.0, NEAR / 5 + NEAR * 98 / 100 - FEEDER_STORAGE);
 }
 
 #[test]
@@ -1999,10 +1999,10 @@ fn a_sponsorship_goes_to_the_champion() {
     let id = mint_for(&mut c, alice(), NEAR);
     let owed = c.owed().0;
     testing_env!(ctx(bob(), NEAR, DAY).build());
-    c.sponsor_sunday("2026-W44".into(), "NEAR Lagos".into(), U64(3 * DAY + 10 * 3_600_000_000_000));
+    c.sponsor_sunday("1970-W01".into(), "NEAR Lagos".into(), U64(3 * DAY + 10 * 3_600_000_000_000));
     assert_eq!(c.owed().0, owed + NEAR, "the pot is owed, not the treasury's");
     testing_env!(ctx(admin(), 0, 3 * DAY + 10 * 3_600_000_000_000 + 1).build());
-    let v = c.pay_sponsor("2026-W44".into(), id);
+    let v = c.pay_sponsor("1970-W01".into(), id);
     assert!(v.balance.0 >= NEAR);
     assert_eq!(c.owed().0, owed + NEAR, "now it's the champion's");
 }
@@ -2012,9 +2012,9 @@ fn a_sponsorship_goes_to_the_champion() {
 fn a_sponsor_waits_a_week_for_a_refund() {
     let mut c = setup();
     testing_env!(ctx(bob(), NEAR, DAY).build());
-    c.sponsor_sunday("2026-W44".into(), "NEAR Lagos".into(), U64(3 * DAY + 10 * 3_600_000_000_000));
+    c.sponsor_sunday("1970-W01".into(), "NEAR Lagos".into(), U64(3 * DAY + 10 * 3_600_000_000_000));
     testing_env!(ctx(bob(), 0, 3 * DAY).build());
-    let _ = c.refund_sponsor("2026-W44".into());
+    let _ = c.refund_sponsor("1970-W01".into());
 }
 
 #[test]
@@ -2095,9 +2095,9 @@ fn the_brain_cannot_pay_a_sponsorship() {
     let mut c = setup();
     let id = mint_for(&mut c, alice(), NEAR);
     testing_env!(ctx(bob(), NEAR, DAY).build());
-    c.sponsor_sunday("2026-W44".into(), "NEAR Lagos".into(), U64(3 * DAY + 10 * 3_600_000_000_000));
+    c.sponsor_sunday("1970-W01".into(), "NEAR Lagos".into(), U64(3 * DAY + 10 * 3_600_000_000_000));
     testing_env!(ctx(brain(), 0, 4 * DAY).build());
-    c.pay_sponsor("2026-W44".into(), id);
+    c.pay_sponsor("1970-W01".into(), id);
 }
 
 #[test]
@@ -2148,7 +2148,7 @@ fn stars_food_is_eaten_but_never_cashed_out() {
     let treasury = c.treasury_balance().0;
     testing_env!(ctx(alice(), 1, DAY + 2).build());
     let _ = c.retire(id);
-    let food = NEAR / 4 - NEAR / 4 * fee_bps / 10_000;
+    let food = NEAR / 4 - NEAR / 4 * fee_bps / 10_000 - FEEDER_STORAGE;
     assert_eq!(c.treasury_balance().0, treasury + food, "the Stars food stayed with the house");
 }
 
@@ -2194,4 +2194,104 @@ fn only_the_shelter_gives_stars_looks() {
     let id = mint_for(&mut c, alice(), NEAR);
     testing_env!(ctx(alice(), NEAR / 4, DAY + 1).build());
     c.gift_look(id, "pass-s1".into(), None);
+}
+
+// ------------------------------------------------------------ the 26 Oct audit (round 2)
+
+fn eat_all(c: &mut Contract, id: &TokenId, start: u64) -> u64 {
+    let mut ts = start;
+    loop {
+        let bal = c.get_pet(id.clone()).unwrap().balance.0;
+        if bal == 0 {
+            return ts;
+        }
+        testing_env!(ctx(brain(), 0, ts).build());
+        let lvl = c.get_pet(id.clone()).unwrap().level;
+        c.charge_inference(id.clone(), U128(daily_cap(lvl).min(bal)), None, None);
+        ts += DAY;
+    }
+}
+
+#[test]
+fn an_owners_own_food_is_never_held_back_once_the_gift_is_eaten() {
+    let mut c = setup();
+    let id = mint_for(&mut c, alice(), NEAR / 5);
+    testing_env!(ctx(sponsor(), NEAR / 20, DAY + 1).build());
+    c.gift_food(id.clone());
+    let ts = eat_all(&mut c, &id, DAY + 2);
+    testing_env!(ctx(alice(), NEAR, ts).build());
+    c.feed(id.clone());
+    let treasury = c.treasury_balance().0;
+    testing_env!(ctx(alice(), 1, ts + 1).build());
+    let _ = c.retire(id);
+    assert_eq!(c.treasury_balance().0, treasury, "nothing of alice's own food was held back");
+}
+
+#[test]
+fn a_tiny_gift_barely_moves_an_older_lock() {
+    let mut c = setup();
+    let id = sponsored_pet(&mut c); // 0.2 NEAR locked until day 31
+    testing_env!(ctx(guest(), 0, DAY + 1).build());
+    c.link_owner(id.clone(), alice());
+    testing_env!(ctx(sponsor(), NEAR / 1000, 30 * DAY).build());
+    c.gift_food(id.clone());
+    let treasury = c.treasury_balance().0;
+    testing_env!(ctx(alice(), 1, 32 * DAY).build());
+    let _ = c.retire(id);
+    assert_eq!(c.treasury_balance().0, treasury, "the 0.001 gift did not re-lock the sponsor food");
+}
+
+#[test]
+fn an_adopter_keeps_their_own_food() {
+    let mut c = setup();
+    let id = sponsored_pet(&mut c);
+    let ts = eat_all(&mut c, &id, DAY + 1);
+    let t = ts + 14 * DAY;
+    testing_env!(ctx(bob(), NEAR / 5, t).build());
+    c.adopt_abandoned(id.clone());
+    let treasury = c.treasury_balance().0;
+    testing_env!(ctx(bob(), 1, t + 1).build());
+    let _ = c.retire(id);
+    assert_eq!(c.treasury_balance().0, treasury, "the previous owner's lock didn't take the adopter's food");
+}
+
+#[test]
+fn locked_food_cannot_be_staked_away() {
+    let mut c = setup();
+    let a = mint_for(&mut c, alice(), NEAR / 5);
+    testing_env!(ctx(sponsor(), NEAR / 2, DAY + 1).build());
+    c.gift_food(a.clone());
+    // alice's own 0.2 NEAR (after the fee) can be staked, the Stars food cannot
+    let own = c.get_pet(a.clone()).unwrap().balance.0 - locked_food(&a, c.get_pet(a.clone()).unwrap().balance.0);
+    assert!(own > 0 && own <= NEAR / 5, "only the owner's own food is free");
+    testing_env!(ctx(arena(), 0, DAY + 2).build());
+    assert!(!c.lock_stake_for(a.clone(), U128(own + 1), alice()), "a stake reaching into the locked food is refused");
+    assert!(c.lock_stake_for(a, U128(stake_cap(1).min(own)), alice()));
+}
+
+#[test]
+fn a_free_charge_earns_no_xp() {
+    let mut c = setup();
+    let id = mint_for(&mut c, alice(), NEAR);
+    let xp = c.get_pet(id.clone()).unwrap().xp;
+    for i in 0..50 {
+        testing_env!(ctx(brain(), 0, DAY + 1 + i).build());
+        c.charge_inference(id.clone(), U128(0), None, None);
+    }
+    assert_eq!(c.get_pet(id).unwrap().xp, xp);
+}
+
+#[test]
+#[should_panic(expected = "The week must be the one that Sunday is in")]
+fn a_sponsorship_cannot_squat_another_weeks_name() {
+    let mut c = setup();
+    testing_env!(ctx(alice(), NEAR, DAY).build());
+    c.sponsor_sunday("1970-W09".into(), "Squatter".into(), U64(3 * DAY + 10 * 3_600_000_000_000));
+}
+
+#[test]
+fn iso_weeks_match_the_app() {
+    // Sunday 1 Nov 2026 10:00 UTC is in 2026-W44; Sunday 3 Jan 2027 is in 2026-W53
+    assert_eq!(iso_week_of(1_793_527_200), "2026-W44");
+    assert_eq!(iso_week_of(1_798_970_400), "2026-W53");
 }
