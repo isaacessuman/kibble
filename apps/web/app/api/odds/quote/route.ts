@@ -23,14 +23,23 @@ export async function POST(req: Request) {
   }
   const m = await market(marketId).catch(() => null);
   if (!m || !m.open || outcome >= m.outcomes.length) return NextResponse.json({ error: "That market is closed" }, { status: 409 });
+  // a refused arrival would go back through NEAR Intents, not to the person: only quote a bet the market
+  // will surely take when the swap lands (up to an hour), never one into a pause or past the close
+  const closeMs = Number(BigInt(m.close_at) / 1_000_000n);
+  const pausedUntil = (m as { paused_until?: string | null }).paused_until;
+  if ((m as { guardian_paused?: boolean }).guardian_paused || (pausedUntil && Number(BigInt(pausedUntil) / 1_000_000n) > Date.now())) return NextResponse.json({ error: "That market is paused right now. Pay with NEAR, or try again later." }, { status: 409 });
+  if (closeMs - Date.now() < 60 * 60_000) return NextResponse.json({ error: "Paying from another chain closes an hour before the market does. Pay with NEAR instead." }, { status: 409 });
+  if ((m.barred ?? []).includes(beneficiary)) return NextResponse.json({ error: "That account owns a pet in this market, so it can't trade it." }, { status: 409 });
   try {
     const base = { originAsset: String(body.originAsset), amount: String(body.amount), refundTo };
     const msg: { market_id: string; outcome: number; beneficiary: string; min_shares?: string } = { market_id: marketId, outcome, beneficiary };
     if (!body.dry) {
       // the cross-chain leg takes minutes, so the bet carries a floor: 85% of the shares it would buy
-      // at today's price, after the fee (at most 4%). A market that moved further than that refunds it in full.
+      // at today's price, after the fee (at most 6%) and a first trade's storage (0.01). A market that
+      // moved further than that refunds it in full.
       const est = await quote({ ...base, dry: true, to: { recipient: ODDS, msg, feeBps: 0 } });
-      const shares = sharesFor(m.shares.map((x) => yocto(x)), yocto(m.b), outcome, yocto(est.amountOut) * 0.96);
+      if (yocto(est.amountOut) < 0.03) return NextResponse.json({ error: "That's too small to bet from another chain: it should bring at least 0.03 NEAR." }, { status: 400 });
+      const shares = sharesFor(m.shares.map((x) => yocto(x)), yocto(m.b), outcome, Math.max(0, yocto(est.amountOut) - 0.01) * 0.94);
       msg.min_shares = toYocto(shares * 0.85);
     }
     const q = await quote({ ...base, dry: Boolean(body.dry), to: { recipient: ODDS, msg, feeBps: 0 } });

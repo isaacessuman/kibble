@@ -9,7 +9,7 @@ import { commitDuelRiddle, commitPosted, duelsForPet, getDuel, petAnswer, runDue
 import { snapLevel, snapLevels, snapshot, snapKey } from "./odds-snap";
 import { duelIdFromOutcome } from "./guard-rules";
 import { deleteDoc, getDoc, insertDoc, putDoc } from "./db";
-import { DUEL_B, RIDDLE_B, tournamentB, book, clarify, marketForDuel, finalize, live, markets, openDuelMarket, openRiddleMarket, riddleSeal2, riddleSeal3, openSeasonMarket, openTournamentMarket, payPet, resolveDuel, resolveRiddleSigned, resolveTournament, commitRiddle as commitOnChain, sealRiddle, signedMode, upgrade10, voidStale, ODDS, type Market } from "./odds";
+import { DUEL_B, RIDDLE_B, tournamentB, book, clarify, marketForDuel, finalize, live, markets, openDuelMarket, openRiddleMarket, riddleSeal2, riddleSeal3, openSeasonMarket, openTournamentMarket, payPet, resolveDuel, refereeOf, heldBond, releaseBond, resolveRiddleSigned, resolveTournament, commitRiddle as commitOnChain, sealHeld, sealRiddle, signedMode, upgrade10, voidStale, ODDS, type Market } from "./odds";
 import { signedPetAnswer, signedRiddleVerdict, type AnswerProof, type RiddleProof } from "./referee";
 import { commitPending, drawBracketRiddles, dropBracketRiddles, tournamentOf, weekMarket, weekOf } from "./tournament";
 import { pickRiddle, type Riddle } from "./riddles";
@@ -429,7 +429,7 @@ async function riddleClose(now: number, all: Market[]): Promise<string | null> {
       let rec = await getDoc<RiddleRecord>(key).catch(() => null);
       // only a riddle committed (salted) when the market opened can be proven; anything else voids
       if (!rec?.salt || (rec.v !== 2 && rec.v !== 3)) { notes.push(`riddle market ${m.id}: never committed, it voids a day after the close`); continue; }
-      if (!m.sealed) await sealRiddle(m.id, rec.hash);
+      if (!m.sealed) { const said = await sealRiddle(m.id, rec.hash); if (!sealHeld(said)) throw new Error(`not sealed (${said || "no reply"})`); }
       if (rec.cracked === undefined || !rec.proof) {
         const pet = await getPetView(m.kind.pet);
         if (!pet) throw new Error("no such pet");
@@ -439,7 +439,10 @@ async function riddleClose(now: number, all: Market[]): Promise<string | null> {
         // signature or store write next hour reuses it instead of letting the pet try again
         // (upgrade 10: the answer is a signed call to the enclave pinned when the market opened, kept
         // under its own key with its proof, and the referee is asked about it byte for byte)
-        const pinned = (await upgrade10(m.id).catch(() => null))?.market?.pet_answer ?? null;
+        // a failed read must not pass for "no pinned signer": the market waits for the next pass instead
+        const u10 = await upgrade10(m.id);
+        if (!u10) throw new Error("upgrade 10 state unreadable");
+        const pinned = u10.market?.pet_answer ?? null;
         const answerKey = pinned ? `${key}-signed-answer` : `${key}-answer`;
         const kept = await getDoc<{ answer: string; proof?: AnswerProof }>(answerKey).catch(() => null);
         let answer = kept?.answer;
@@ -454,6 +457,9 @@ async function riddleClose(now: number, all: Market[]): Promise<string | null> {
         }
         // the referee's verdict alone decides, signed in its enclave; the contract checks the signature
         const v = await signedRiddleVerdict(`${ODDS}:${m.id}`, rec.riddle, answer, Boolean(pinned));
+        // only a verdict from the enclave this market must settle with is worth keeping
+        const ref = await refereeOf(m.id);
+        if (!ref || v.proof.signing_address !== ref.address.toLowerCase()) throw new Error("the verdict was signed by another enclave than this market's referee");
         const proof: RiddleProof = answerProof ? { ...v.proof, answer_proof: answerProof } : v.proof;
         const mine: RiddleRecord = { ...rec, answer, cracked: v.cracked, reason: v.reason.slice(0, 200), proof };
         // one signed verdict per market, kept in the claim itself: whichever run inserts it first wins,
@@ -465,7 +471,22 @@ async function riddleClose(now: number, all: Market[]): Promise<string | null> {
         rec = won;
       }
       if (!rec.proof || !rec.salt) throw new Error("no signed verdict");
-      await resolveRiddleSigned(m.id, { id: rec.riddle.id, text: rec.riddle.text, answer: rec.riddle.answer, accepted: rec.riddle.accepted, salt: rec.salt }, rec.proof, Boolean(rec.cracked), rec.proof.answer_proof);
+      try {
+        await resolveRiddleSigned(m.id, { id: rec.riddle.id, text: rec.riddle.text, answer: rec.riddle.answer, accepted: rec.riddle.accepted, salt: rec.salt }, rec.proof, Boolean(rec.cracked), rec.proof.answer_proof);
+      } catch (e) {
+        // a kept verdict the contract refuses for its proof would be refused every hour until the market
+        // voids: drop it so the next pass asks the referee again (the pet's own answer is kept, unless
+        // that is what the contract refused, so the pet still answers only once per proof)
+        const why = e instanceof Error ? e.message : String(e);
+        if (/signature|signed|referee|request|canonical|temperature|format|The pet|this pet|answer is empty/i.test(why) && !/already|still open|No such market|never committed|not the riddle committed/i.test(why)) {
+          const answerRefused = /The pet's|this pet|The pet was|answer is empty/.test(why);
+          await deleteDoc(`${key}-signed`).catch(() => undefined);
+          if (answerRefused) { await deleteDoc(`${key}-signed-answer`).catch(() => undefined); await deleteDoc(`${key}-answer`).catch(() => undefined); }
+          const { cracked: _c, proof: _p, reason: _r, answer: _a, ...clean } = rec;
+          await putDoc(key, "misc", clean).catch(() => undefined);
+        }
+        throw e;
+      }
       return [...notes, `riddle market ${m.id}: ${rec.cracked ? "cracked" : "missed"}`].join("; ");
     } catch (e) {
       notes.push(`riddle market ${m.id}: ${e instanceof Error ? e.message.slice(0, 60) : "failed"}`);
@@ -502,15 +523,51 @@ async function sundayRetry(now: number, all: Market[]): Promise<string | null> {
   return `Sunday market ${m.id} resolved`;
 }
 
-/** Void what nobody settled in time, so everyone can claim a refund: a riddle a day after its
-    close, a Sunday or season market a week after (duels are handled at the bell). */
+/** Void what nobody settled in time, so everyone can claim a refund: a riddle or a duel the arena never
+    answered a day (a week) after its close, a Sunday or season market a week after, and any flagged
+    outcome the admin hasn't settled three days after it was proposed (the contract's rules, void_stale).
+    A trader's bond on a voided flag is held on chain; it is noted here so it is released after 14 days. */
+const DAY = 86_400_000;
+function voidableAt(m: Market): number {
+  if (m.proposal) return m.proposal.flagged_by ? ms(m.proposal.at) + 3 * DAY : Infinity; // unflagged: finalised, never voided
+  if (m.kind.kind === "duel") return ms(m.close_at) + 7 * DAY;
+  return ms(m.close_at) + (m.kind.kind === "riddle" ? DAY : 7 * DAY);
+}
+const HELD_BONDS = "misc-odds-held-bonds";
 async function voidStragglers(now: number, all: Market[]): Promise<string | null> {
-  const wait = (m: Market) => (m.kind.kind === "riddle" ? 86_400_000 : m.kind.kind === "duel" ? Infinity : 7 * 86_400_000);
-  // an unflagged proposal is finalised, never voided (the contract refuses)
-  const stale = all.filter((m) => m.status === "open" && !(m.proposal && !m.proposal.flagged_by) && now > ms(m.close_at) + wait(m) + 60_000).slice(0, 3);
+  const stale = all.filter((m) => m.status === "open" && now > voidableAt(m) + 60_000);
   const done: string[] = [];
-  for (const m of stale) { try { await voidStale(m.id); done.push(m.id); } catch { /* next hour */ } }
+  // a market that can't be voided this pass doesn't take the place of the ones after it
+  for (const m of stale) {
+    if (done.length >= 3) break;
+    try {
+      await voidStale(m.id);
+      done.push(m.id);
+      if (m.proposal?.flagged_by && BigInt(m.proposal.bond || "0") > 0n) {
+        const held = (await getDoc<{ ids: string[] }>(HELD_BONDS).catch(() => null))?.ids ?? [];
+        if (!held.includes(m.id)) await putDoc(HELD_BONDS, "misc", { ids: [...held, m.id] }).catch(() => undefined);
+      }
+    } catch { /* next hour */ }
+  }
   return done.length ? `voided ${done.join(", ")}` : null;
+}
+
+/** Bonds held on voided flags go back to their flagger once the admin has had 14 days to rule
+    (release_bond, callable by anyone). A bond the admin ruled on is gone from the chain and dropped. */
+async function releaseBonds(now: number): Promise<string | null> {
+  const ids = (await getDoc<{ ids: string[] }>(HELD_BONDS).catch(() => null))?.ids ?? [];
+  if (!ids.length) return null;
+  const keep: string[] = [];
+  const done: string[] = [];
+  for (const id of ids) {
+    const h = await heldBond(id).catch(() => undefined);
+    if (h === undefined) { keep.push(id); continue; } // unreadable: try next hour
+    if (!h) continue;
+    if (now < Number(BigInt(h[2]) / 1_000_000n) + 14 * DAY + 60_000) { keep.push(id); continue; }
+    try { await releaseBond(id); done.push(id); } catch { keep.push(id); }
+  }
+  if (keep.length !== ids.length) await putDoc(HELD_BONDS, "misc", { ids: keep }).catch(() => undefined);
+  return done.length ? `released the bonds of ${done.join(", ")}` : keep.length ? `${keep.length} flag bonds held for the admin's ruling` : null;
 }
 
 /** Open the current season's market; resolve it once its last Sunday has been played. */
@@ -600,10 +657,12 @@ export async function oddsTick(now = Date.now()): Promise<string> {
   if (!rung.some((n) => n.startsWith("ran duel"))) { const r = await riddleClose(now, all).catch(() => null); if (r) notes.push(r); }
   const fin = await finalizeDue(now, all).catch(() => null);
   if (fin) notes.push(fin);
-  const r = await sundayRetry(now, all).catch(() => null);
+  const r = await sundayRetry(now, all).catch((e: unknown) => `Sunday retry failed: ${e instanceof Error ? e.message.slice(0, 80) : "?"}`);
   if (r) notes.push(r);
   const v = await voidStragglers(now, all).catch(() => null);
   if (v) notes.push(v);
+  const bonds = await releaseBonds(now).catch(() => null);
+  if (bonds) notes.push(bonds);
   notes.push(await riddleOpen(now, all).catch((e: unknown) => `riddle markets failed: ${e instanceof Error ? e.message.slice(0, 80) : "?"}`));
   notes.push(await season(now).catch((e: unknown) => `season failed: ${e instanceof Error ? e.message.slice(0, 80) : "?"}`));
   notes.push(await featured(now).catch((e: unknown) => `featured failed: ${e instanceof Error ? e.message.slice(0, 80) : "?"}`));

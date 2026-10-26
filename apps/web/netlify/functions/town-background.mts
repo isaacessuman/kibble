@@ -31,15 +31,18 @@ export default async (req: Request) => {
     for (let i = 0; i < 25; i++) {
       const { status, text } = await knock(`/api/town/tournament?step=1${i === 0 && force ? "&force=1" : ""}`);
       if (status === 200 && text.includes('"done":true')) return;
+      // nothing to play yet (no unfinished bracket, Sunday not come): stop rather than knock 25 times
+      if (text.includes("plays from Sunday")) return;
       const busy = status === 200 && text.includes('"busy":true');
       await new Promise((r) => setTimeout(r, status !== 200 ? 20_000 : busy ? 30_000 : 1_000));
     }
   };
   if (body.job === "hourly") {
     for (const step of HOURLY) await knock(`/api/town/hunger?step=${step}`);
-    // on Sunday after the start, pick up a tournament an earlier run left unfinished (done at once if finished)
+    // on Sunday after the start, and through Monday, pick up a tournament an earlier run left
+    // unfinished (done at once if finished; a bracket past midnight keeps the week it started in)
     const now = new Date();
-    if (now.getUTCDay() === 0 && now.getUTCHours() >= 10) await tournament(false);
+    if ((now.getUTCDay() === 0 && now.getUTCHours() >= 10) || now.getUTCDay() === 1) await tournament(false);
   } else if (body.job === "day") {
     await knock("/api/town/day");
   } else if (body.job === "tournament") {

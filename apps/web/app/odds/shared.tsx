@@ -29,7 +29,7 @@ export type Kind = { kind: "duel"; duel_id: number } | { kind: "tournament"; wee
 export type Reveal = { id: string; text: string; answer: string; replies: Array<{ label: string; text: string; right?: boolean }>; verdict: string; hash: string; preimage?: string; recomputed?: boolean; proof?: { market: string; model: string; request_text: string; response_text: string; signature: string; signing_address: string; signed_text: string; salt?: string } };
 export type Proposal = { outcome: number | null; at: string; flagged_by: string | null; flag_reason: string | null; bond: string };
 export type Note = { at: string; text: string };
-export type Market = { sealed_hash?: string | null; barred?: string[]; proposal?: Proposal | null; final_at?: string | null; paused_until?: string | null; notes?: number; id: string; kind: Kind; question: string; outcomes: string[]; prices: number[]; shares: string[]; b: string; close_at: string; created_at: string; status: "open" | "resolved" | "void"; open: boolean; winner: number | null; volume: string; trades: string; sealed: boolean; max_house_loss: string };
+export type Market = { sealed_hash?: string | null; barred?: string[]; proposal?: Proposal | null; final_at?: string | null; paused_until?: string | null; guardian_paused?: boolean; notes?: number; id: string; kind: Kind; question: string; outcomes: string[]; prices: number[]; shares: string[]; b: string; close_at: string; created_at: string; status: "open" | "resolved" | "void"; open: boolean; winner: number | null; volume: string; trades: string; sealed: boolean; max_house_loss: string };
 export type Trade = { at: string; outcome: number; buy: boolean; shares: string; near: string; price_after: number };
 export type Position = { market_id: string; shares: string[]; paid_in: string; taken_out: string; claimed: boolean; claimable: string; value_now: string };
 export type PetMeta = { id: string; name: string; species: string; level: number; wins: number; losses: number; art: string; personality?: string };
@@ -151,7 +151,7 @@ export function useMarket(id: string | null, every = 8_000) {
 export function usePositions(account: string | null | undefined) {
   const [list, setList] = useState<Position[]>([]);
   const [held, setHeld] = useState<Market[]>([]);
-  const load = useCallback(() => { if (account) fetch(`/api/odds/positions?account=${account}`).then((r) => r.json()).then((d) => { setList(d.positions ?? []); setHeld(d.markets ?? []); }).catch(() => undefined); else { setList([]); setHeld([]); } }, [account]);
+  const load = useCallback(() => { if (account) fetch(`/api/odds/positions?account=${account}`).then((r) => r.json().then((d) => ({ ok: r.ok, d }))).then(({ ok, d }) => { if (!ok || d.error || !Array.isArray(d.positions)) return; /* a failed read keeps the last list: claims never vanish on a hiccup */ setList(d.positions); setHeld(d.markets ?? []); }).catch(() => undefined); else { setList([]); setHeld([]); } }, [account]);
   useEffect(() => { load(); const t = setInterval(load, 15_000); return () => clearInterval(t); }, [load]);
   return { positions: list, markets: held, reload: load };
 }
@@ -299,6 +299,7 @@ export function tradeError(e: unknown): { kind: "info" | "bad"; text: string } {
   // the contract's refusal names several reasons at once; it is checked before "paused", which it also contains
   if (/can't buy here|can.t buy here/i.test(m)) return { kind: "bad", text: "The market refused this buy: it has just closed or paused, your account owns a pet in it (owners can't bet on their own pets), or the amount is under 0.01 NEAR. Nothing was traded." };
   if (/barred/i.test(m)) return { kind: "bad", text: "Your account owns a pet in this market, so it can't trade it. Nothing was traded." };
+  if (/guardian/i.test(m)) return { kind: "bad", text: "The guardian has paused this market while its result is reviewed. Nothing was traded; trading resumes, or the market is voided and refunded." };
   if (/paused/i.test(m)) return { kind: "bad", text: "Trading is paused for a few minutes after a clarification. Try again shortly." };
   if (/closed/i.test(m)) return { kind: "bad", text: "This market has just closed. Nothing was traded." };
   return { kind: "bad", text: describeTxError(e, "The trade did not go through. Nothing was traded.") };
@@ -373,13 +374,17 @@ export function Ticket({ m, i, pet, pets = {}, holding, fresh, onDone, accent = 
     return () => clearInterval(t);
   }, [dep, onDone]);
   const barredMe = !!wallet.account && (m.barred ?? []).includes(wallet.account);
+  // a bet from another chain lands after a swap (up to an hour): offered only while the market will
+  // surely still take it, so a late or paused arrival never has to be sent back through NEAR Intents
+  const chainOk = tradable(m) && ms(m.close_at) - Date.now() > 60 * 60_000;
+  useEffect(() => { if (!chainOk && pay === "chain") setPay("near"); }, [chainOk, pay]);
   const riddle = m.kind.kind === "riddle";
   const name = riddle ? (i === 0 ? "Yes" : "No") : pet?.name ?? `#${m.outcomes[i]}`;
   const what = riddle ? backing(m, i, { ...pets, ...(pet ? { [pet.id]: pet } : {}) }) : backing(m, i, { ...pets, ...(pet ? { [m.outcomes[i]]: pet } : {}) });
   const firstTrade = useFirstTrade();
   const minBuy = Math.max(0.01, storageDue(m.id, fresh, firstTrade) + 0.002);
   const pv = preview(m, i, side, side === "buy" ? amount : Math.min(amount, holding), holding, fresh, firstTrade);
-  const closed = !m.open;
+  const closed = !tradable(m);
   const slip = useSlippage();
   const before = m.prices[i] / 1e6;
   const impact = impactPct(before, pv.avg, side);
@@ -418,7 +423,7 @@ export function Ticket({ m, i, pet, pets = {}, holding, fresh, onDone, accent = 
 
   return (
     <div ref={box} className={`ko-card ko-ticket${compact ? " is-compact" : ""}`} style={{ borderTopColor: accent, scrollMarginTop: 80 }}
-      onKeyDown={(e) => { if (e.key === "Enter" && (e.metaKey || e.ctrlKey) && pay === "near" && wallet.account && !busy && m.open) { e.preventDefault(); void submit(); } }}>
+      onKeyDown={(e) => { if (e.key === "Enter" && (e.metaKey || e.ctrlKey) && pay === "near" && wallet.account && !busy && tradable(m)) { e.preventDefault(); void submit(); } }}>
       <div className="ko-ticket__head">{pet && <img src={pet.art} alt="" width={44} height={44} style={{ boxShadow: `0 0 0 3px ${outColor(m, i)}` }} />}<div><b>{what}</b><span>Price {price(m.prices[i])} NEAR a share · {pct(m.prices[i])}% chance</span></div></div>
       {!buyOnly && <div className="ko-seg" role="tablist"><button type="button" role="tab" aria-selected={side === "buy"} className={side === "buy" ? "is-on is-buy" : ""} onClick={() => setSide("buy")}>Buy</button><button type="button" role="tab" aria-selected={side === "sell"} className={side === "sell" ? "is-on is-sell" : ""} onClick={() => { setSide("sell"); setAmount(holding); setPay("near"); }}>Sell</button></div>}
       {pay === "near" && <>
@@ -433,7 +438,7 @@ export function Ticket({ m, i, pet, pets = {}, holding, fresh, onDone, accent = 
         <ImpactNote pct={impact} side={side} />
         <SlippagePicker />
       </>}
-      {side === "buy" && <div className="ko-paywith"><span className="ko-lbl">Pay with</span><div className="ko-chips"><button type="button" className={pay === "near" ? "is-on" : ""} onClick={() => setPay("near")}>NEAR</button><button type="button" className={pay === "chain" ? "is-on" : ""} onClick={() => setPay("chain")}>Another chain{toks.length ? ` · ${toks.length} tokens` : ""}</button></div></div>}
+      {side === "buy" && <div className="ko-paywith"><span className="ko-lbl">Pay with</span><div className="ko-chips"><button type="button" className={pay === "near" ? "is-on" : ""} onClick={() => setPay("near")}>NEAR</button><button type="button" className={pay === "chain" ? "is-on" : ""} disabled={!chainOk} title={chainOk ? undefined : "Paying from another chain closes an hour before the market does, or while it is paused"} onClick={() => setPay("chain")}>Another chain{toks.length ? ` · ${toks.length} tokens` : ""}</button></div></div>}
       {pay === "chain" && side === "buy" && (
         dep ? <div className="ko-sum"><div><span>Send</span><b>{dep.amountIn} {tok?.symbol}</b></div><div style={{ flexDirection: "column", alignItems: "start", gap: 4 }}><span>To this address ({tok?.label})</span><b style={{ wordBreak: "break-all", fontSize: 13 }}>{dep.address}</b>{dep.memo && <span>Memo: {dep.memo}</span>}</div><div><span>Arrives as</span><b>{dep.out} NEAR of shares</b></div><IntentSteps st={st ?? "PENDING_DEPOSIT"} /></div>
         : <div className="ko-chain">
@@ -447,12 +452,13 @@ export function Ticket({ m, i, pet, pets = {}, holding, fresh, onDone, accent = 
       {barredMe && <div className="ko-note">{wallet.account} owns a pet in this market, so it can’t trade it: owners never bet on their own pets. Use another account, or pick a different market.</div>}
       {m.paused_until && m.open && <div className="ko-note">Trading is paused until {new Date(ms(m.paused_until)).toISOString().slice(11, 16)} UTC while a clarification is read.</div>}
       {side === "sell" && holding <= 0 && <div className="ko-note">You don’t hold any {name} shares here yet. Buy some first; you can sell them back any time before it closes.</div>}
+      {side === "buy" && amount >= minBuy && storageDue(m.id, fresh, firstTrade) > 0 && <div className="ko-note">Includes {nearFmt(storageDue(m.id, fresh, firstTrade), 3)} NEAR one-off storage for {firstTrade ? "your account and " : ""}this position. It pays for the chain records and isn’t refunded, even if the market is voided.</div>}
       {side === "buy" && amount > 0 && amount < minBuy && <div className="ko-note">The smallest buy here is {nearFmt(minBuy, 3)} NEAR{minBuy > 0.01 ? " (it includes the one-off storage)" : ""}.</div>}
       {note && <div className={`ko-note${note.ok ? " is-ok" : ""}`}>{note.text}</div>}
-      {closed ? <div className="ko-note">This market has closed{m.status === "open" ? "; the result is on its way." : "."}</div>
+      {closed ? <div className="ko-note">{m.guardian_paused ? "The guardian has paused this market while its result is reviewed. No trading for now: it resumes, or the market is voided and everyone refunded." : m.paused_until && ms(m.paused_until) > Date.now() && Date.now() < ms(m.close_at) ? "Trading resumes when the clarification pause ends." : `This market has closed${m.status === "open" ? "; the result is on its way." : "."}`}</div>
         : !wallet.account ? <button type="button" className="ko-go" style={{ background: accent }} onClick={() => wallet.connect()}>Connect a NEAR wallet</button>
         : pay === "chain" && side === "buy" ? (!dep && <button type="button" className="ko-go" style={{ background: accent }} disabled={busy || barredMe || !tok || !tok.price || !refundTo || usd <= 0} onClick={chainQuote}>{busy ? "Getting a quote" : `Get a deposit address`}</button>)
-        : <button type="button" className={`ko-go${side === "sell" ? " is-sell" : ""}`} style={side === "buy" ? { background: accent } : undefined} disabled={busy || barredMe || !!m.paused_until || amount <= 0 || (side === "buy" && amount < minBuy) || (side === "sell" && holding <= 0)} onClick={submit}>{busy ? "Confirm in your wallet…" : armed ? `Trade anyway (${impact.toFixed(1)}% price difference)` : side === "buy" ? `Buy ${name} · ${nearFmt(amount)} NEAR` : `Sell ${nearFmt(Math.min(amount, holding))} ${name} shares`}</button>}
+        : <button type="button" className={`ko-go${side === "sell" ? " is-sell" : ""}`} style={side === "buy" ? { background: accent } : undefined} disabled={busy || barredMe || !tradable(m) || amount <= 0 || (side === "buy" && amount < minBuy) || (side === "sell" && holding <= 0)} onClick={submit}>{busy ? "Confirm in your wallet…" : armed ? `Trade anyway (${impact.toFixed(1)}% price difference)` : side === "buy" ? `Buy ${name} · ${nearFmt(amount)} NEAR` : `Sell ${nearFmt(Math.min(amount, holding))} ${name} shares`}</button>}
       <span className="ko-small">{sellUntil(m)} Real NEAR, no limits. 18+, and only where this is legal for you. <a href="/odds/rules">How it works</a></span>
     </div>
   );
@@ -492,8 +498,8 @@ export function Positions({ positions, markets, held = [], pets, onPick, onDone,
             return (
               <div key={i} className="ko-pos__row">
                 {art ? <img src={art} alt="" width={34} height={34} style={{ boxShadow: `0 0 0 2px ${outColor(m, i)}` }} /> : <span className="ko-yn is-sm" style={{ background: outColor(m, i) }}>{i === 0 ? "✓" : "✕"}</span>}
-                <span className="ko-pos__what"><b>{outName(m, i, pets)} · {nearFmt(sh)} shares</b><span>{m.open ? `now ${price(m.prices[i])} a share` : m.status === "resolved" ? (m.winner === i ? "won: 1 NEAR a share" : "lost") : m.status === "void" ? "void" : "closed, result on its way"}</span></span>
-                {m.open && <button type="button" className="ko-mini" onClick={() => onPick(m.id, i, "sell")}>Sell</button>}
+                <span className="ko-pos__what"><b>{outName(m, i, pets)} · {nearFmt(sh)} shares</b><span>{tradable(m) ? `now ${price(m.prices[i])} a share` : m.status === "resolved" ? (m.winner === i ? "won: 1 NEAR a share" : "lost") : m.status === "void" ? "void" : "closed, result on its way"}</span></span>
+                {tradable(m) && <button type="button" className="ko-mini" onClick={() => onPick(m.id, i, "sell")}>Sell</button>}
               </div>
             );
           })}
@@ -533,13 +539,18 @@ const ADMIN = process.env.NEXT_PUBLIC_ODDS_ADMIN ?? "kibble.near";
 export const latestResolution = (m: Market) => ms(m.close_at) + (m.kind.kind === "duel" || m.kind.kind === "riddle" ? 86_400_000 : 7 * 86_400_000);
 const when = (t: number) => new Date(t).toLocaleString("en-GB", { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", timeZone: "UTC" }) + " UTC";
 
+/** Whether a market takes trades right now, as the contract decides: open, not paused by the guardian or a
+    clarification, and not at its close (10 s early, for the time a wallet takes). One rule for every button. */
+export const tradable = (m: Market) => m.open && !m.guardian_paused && !(m.paused_until && ms(m.paused_until) > Date.now()) && Date.now() < ms(m.close_at) - 10_000;
+
 /** Where a market is in its life: Open → Closed (settling) → Resolved or Void. */
 export function stage(m: Market): { key: "open" | "settling" | "resolved" | "void"; label: string } {
   if (m.status === "resolved") return { key: "resolved", label: "Resolved" };
   if (m.status === "void") return { key: "void", label: "Void · refunds" };
   if (m.proposal) return { key: "settling", label: m.proposal.flagged_by ? "Disputed · admin reviewing" : `Resolution proposed · final in ${left(m.final_at ?? m.close_at)}` };
-  if (m.open && m.paused_until) return { key: "settling", label: "Paused · clarification" };
-  return m.open ? { key: "open", label: "Open" } : { key: "settling", label: "Closed · settling" };
+  if (m.guardian_paused) return { key: "settling", label: "Paused by the guardian · under review" };
+  if (m.open && m.paused_until && ms(m.paused_until) > Date.now()) return { key: "settling", label: "Paused · clarification" };
+  return m.open && Date.now() < ms(m.close_at) ? { key: "open", label: "Open" } : { key: "settling", label: "Closed · settling" };
 }
 
 /** Kalshi-style timeline: opened, trading closes, result by, claim. */
@@ -579,7 +590,7 @@ export function Rules({ m, pets }: { m: Market; pets: Record<string, PetMeta> })
       <dl className="ko-dl">
         <dt>Resolution source</dt><dd>{source}</dd>
         <dt>Void</dt><dd>On {voids}. Everyone gets back what they put in, fees included, less the one-off storage charges (0.006 NEAR for a first position in a market, 0.002 on markets before 25 Oct, and 0.004 on an account's very first trade); if some traders already sold at a profit, refunds are shared pro rata from what is left.</dd>
-        <dt>Settling</dt><dd>{k.kind === "duel" ? "The odds contract reads the arena’s record; no one types the result in. The result is proposed and can be disputed for 2 hours (a day on a market holding more than a tenth of the pool), like every market." : <>The brain posts a proposed resolution. After a 2-hour dispute period with no dispute it is final (a day, on a market holding more than a tenth of the pool). Anyone can dispute it in that time with a bond of a tenth of the house stake, at least 0.1 NEAR and at most 1 NEAR (returned if the result changes); a disputed market is settled by the admin, {acct(ADMIN)}, who can also hold any proposed result for review without a bond.</>}</dd>
+        <dt>Settling</dt><dd>{k.kind === "duel" ? "The odds contract reads the arena’s record; no one types the result in. The result is proposed and can be disputed for 2 hours (a day when results proposed or made final over the last day would cost the pool more than a tenth of its value; the exact time is shown above), like every market." : <>The brain posts a proposed resolution. After a 2-hour dispute period with no dispute it is final (a day, on a market holding more than a tenth of the pool). Anyone can dispute it in that time with a bond of a tenth of the house stake, at least 0.1 NEAR and at most 1 NEAR (returned if the result changes); a disputed market is settled by the admin, {acct(ADMIN)}, who can also hold any proposed result for review without a bond.</>}</dd>
         <dt>Can’t trade it</dt><dd>{barred}; the contract refuses them.{m.barred?.length ? ` (${m.barred.join(", ")})` : ""}</dd>
         <dt>Fees</dt><dd>{FEE_RATE} × p × (1 − p) per share, half to the pet and half to the house: {+(FEE_RATE * 50).toFixed(1)}% of a trade at even odds, less on favourites, more on long shots.</dd>
         <dt>Pays</dt><dd>1 NEAR for each share of the right answer, claimable any time after: claims never expire.</dd>
@@ -648,6 +659,9 @@ export function ProposalCard({ m, pets, onDone }: { m: Market; pets: Record<stri
         <input className="ko-input" aria-label="Why the proposed resolution is wrong" placeholder="Why is it wrong? (shown publicly)" value={reason} maxLength={280} onChange={(e) => setReason(e.target.value)} />
         <button type="button" className="ko-mini" disabled={busy || reason.trim().length < 4} onClick={flag}>{busy ? "Sign in your wallet" : `Dispute · ${bondTxt} NEAR bond`}</button>
       </div> : <button type="button" className="ko-mini" onClick={() => wallet.connect()}>Connect a wallet to dispute it</button>)}
+      {!p.flagged_by && m.final_at && Date.now() >= ms(m.final_at) && (wallet.account
+        ? <button type="button" className="ko-mini" disabled={busy} onClick={async () => { setBusy(true); setNote(null); try { await wallet.call(ODDS, "finalize", { market_id: m.id }, "0", "50000000000000"); setNote("Final. Winners can claim now."); onDone(); } catch (e) { setNote(describeTxError(e, "It couldn't be made final yet")); } finally { setBusy(false); } }}>{busy ? "Sign in your wallet" : "The dispute period is over: make it final now"}</button>
+        : <span className="ko-small">The dispute period is over; it becomes final within the hour.</span>)}
       {note && <span className="ko-small">{note}</span>}
     </div>
   );

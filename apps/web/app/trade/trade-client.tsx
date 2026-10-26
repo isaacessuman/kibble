@@ -6,7 +6,7 @@ import { useSearchParams } from "next/navigation";
 import { useWallet, describeTxError } from "@/lib/wallet";
 import { cost as lmsrCost, prices, proceedsFor, sharesFor, toYocto, yocto } from "@/lib/odds-math";
 import { TvChart, type ChartEvent, type ChartTrade } from "./tv-chart";
-import { AlertCard, FEE_RATE, FillsTable, NotLive, NotesCard, ODDS, useFills, ToastHost, ImpactNote, SlippagePicker, impactLevel, impactPct, runTx, useQuoteFlash, useSlippage, Positions, ProposalCard, buyFee, sellFee, Rules, SEASON_NAMES, Ticket, Timeline, useDecimal, left, ms, nearFmt, title, useHistory, useMarket, useOdds, usePositions, type Market, type PetMeta, type Trade , brainOf } from "../odds/shared";
+import { AlertCard, FEE_RATE, tradable, FillsTable, NotLive, NotesCard, ODDS, useFills, ToastHost, ImpactNote, SlippagePicker, impactLevel, impactPct, runTx, useQuoteFlash, useSlippage, Positions, ProposalCard, buyFee, sellFee, Rules, SEASON_NAMES, Ticket, Timeline, useDecimal, left, ms, nearFmt, title, useHistory, useMarket, useOdds, usePositions, type Market, type PetMeta, type Trade , brainOf } from "../odds/shared";
 import { storageDue, useFirstTrade } from "../odds/shared";
 import "../odds/odds.css";
 
@@ -88,7 +88,7 @@ function OrderForm({ m, o, pet, holding, fresh, onDone, exact = false, demo = fa
   const wallet = useWallet();
   // the contract refuses a barred owner and any trade while paused: say so before the wallet opens
   const barredMe = !!wallet.account && (m.barred ?? []).includes(wallet.account);
-  const blocked = barredMe || (!!m.paused_until && Number(BigInt(m.paused_until) / 1_000_000n) > Date.now());
+  const blocked = barredMe || !tradable(m);
   const spendBox = useDecimal(1), sellBox = useDecimal(0), qtyBox = useDecimal(1);
   // Binance's two buy inputs: Total (spend NEAR) or Amount (exact shares, contract upgrade 5)
   const [mode, setMode] = useState<"near" | "shares">("near");
@@ -139,7 +139,7 @@ function OrderForm({ m, o, pet, holding, fresh, onDone, exact = false, demo = fa
     setBusy(null); setArmed(null);
     if (ok) onDone();
   };
-  const submitOnKey = (side: "buy" | "sell") => (e: React.KeyboardEvent) => { if (e.key === "Enter" && (e.metaKey || e.ctrlKey) && wallet.account && m.open && !busy) { e.preventDefault(); void go(side); } };
+  const submitOnKey = (side: "buy" | "sell") => (e: React.KeyboardEvent) => { if (e.key === "Enter" && (e.metaKey || e.ctrlKey) && wallet.account && tradable(m) && !busy) { e.preventDefault(); void go(side); } };
   const row = (k: string, v: string, cls = "", tip?: string) => <div className="kt-qrow" title={tip}><span>{k}</span><b className={cls}>{v}</b></div>;
   return (
     <div className="kt-panel kt-form">
@@ -186,13 +186,14 @@ function OrderForm({ m, o, pet, holding, fresh, onDone, exact = false, demo = fa
           {impactLevel(sellImpact) > 0 && <ImpactNote pct={sellImpact} side="sell" />}
           {/* the contract refuses a partial sell under 0.001 NEAR; selling everything is always allowed */}
           {(() => { const dust = sell > 0 && sell < holding - 1e-9 && getNear < 0.001; return (
-          <button type="button" className="kt-sell" disabled={demo || !m.open || blocked || busy !== null || holding <= 0 || sell <= 0 || !wallet.account || dust} onClick={() => go("sell")}>{demo ? "Opens with Season 1" : dust ? "Sell at least 0.001 NEAR worth, or All" : busy === "sell" ? "Confirm in your wallet…" : armed === "sell" ? `Sell anyway (${sellImpact.toFixed(1)}% price difference)` : `Sell ${S}`}</button>
+          <button type="button" className="kt-sell" disabled={demo || blocked || busy !== null || holding <= 0 || sell <= 0 || !wallet.account || dust} onClick={() => go("sell")}>{demo ? "Opens with Season 1" : dust ? "Sell at least 0.001 NEAR worth, or All" : busy === "sell" ? "Confirm in your wallet…" : armed === "sell" ? `Sell anyway (${sellImpact.toFixed(1)}% price difference)` : `Sell ${S}`}</button>
           ); })()}
         </div>
       </div>
       <SlippagePicker />
       {demo ? <p className="kt-note">Preview: these are sample prices, and nothing here can be traded until Season 1 opens.</p>
-        : !m.open ? <p className="kt-note">This market has closed; trading is over.</p>
+        : m.guardian_paused ? <p className="kt-note">The guardian has paused this market while its result is reviewed: no trading for now. It resumes, or the market is voided and everyone refunded.</p>
+        : !tradable(m) && !(m.paused_until && Number(BigInt(m.paused_until) / 1_000_000n) > Date.now()) ? <p className="kt-note">This market has closed; trading is over.</p>
         : barredMe ? <p className="kt-note">{wallet.account} owns a pet in this season, so it can’t trade it: owners never bet on their own pets.</p>
         : m.paused_until ? <p className="kt-note">Trading is paused for a few minutes while a clarification is read.</p>
         : payNear > 0 && payNear < minBuy ? <p className="kt-note">The smallest buy here is {nearFmt(minBuy, 3)} NEAR{storage ? " (it includes the one-off storage)" : ""}.</p>
@@ -302,7 +303,8 @@ export function TradeClient() {
     window.scrollTo({ top: 0 });
   };
 
-  if (error) return <div className="kt-panel kt-note">{error}</div>;
+  // a failed refresh keeps what is on screen; only a first load that fails replaces the page
+  if (error && !data) return <div className="kt-panel kt-note">{error}</div>;
   if (!data) return <div className="kt-panel kt-note">Reading the markets…</div>;
   if (!data.live) return <NotLive />;
   if (!m) return (

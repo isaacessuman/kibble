@@ -4,7 +4,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useWallet } from "@/lib/wallet";
 import { yocto } from "@/lib/odds-math";
-import { PetSheet, TaleOfTape, brainLine, riddleTally, Activity, AlertCard, FillsTable, NotLive, useFills, type Fill, type Position, NotesCard, ToastHost, Positions, ProposalCard, RevealCard, Rules, Ticket, Timeline, stage, left, ms, nearFmt, outArt, outColor, outName, pct, price, sellPrice, subject, title, useHistory, useMarket, useOdds, usePositions, type Market, type PetMeta, type SideRequest } from "../odds/shared";
+import { ODDS, runTx, tradable, PetSheet, TaleOfTape, brainLine, riddleTally, Activity, AlertCard, FillsTable, NotLive, useFills, type Fill, type Position, NotesCard, ToastHost, Positions, ProposalCard, RevealCard, Rules, Ticket, Timeline, stage, left, ms, nearFmt, outArt, outColor, outName, pct, price, sellPrice, subject, title, useHistory, useMarket, useOdds, usePositions, type Market, type PetMeta, type SideRequest } from "../odds/shared";
 import { VerifyCard } from "../odds/verify-card";
 import "../odds/odds.css";
 
@@ -17,7 +17,11 @@ import "../odds/odds.css";
 type Filter = "all" | "duel" | "riddle" | "tournament" | "resolved";
 const FILTERS: Array<[Filter, string]> = [["all", "All"], ["duel", "Duels"], ["riddle", "Riddle of the day"], ["tournament", "Sunday"], ["resolved", "Resolved"]];
 const KIND_LABEL: Record<string, [string, string]> = { duel: ["Duel", "#ff6a2a"], riddle: ["Riddle of the day", "#8a6cf0"], tournament: ["Sunday", "#c49000"] };
-const closes = (m: Market) => (m.open ? (m.kind.kind === "duel" ? `bell in ${left(m.close_at)}` : `closes in ${left(m.close_at)}`) : m.status === "open" ? "result on its way" : m.status === "resolved" ? "resolved" : "void · claim your refund");
+const closes = (m: Market) => (tradable(m) ? (m.kind.kind === "duel" ? `bell in ${left(m.close_at)}` : `closes in ${left(m.close_at)}`)
+  : m.status === "open" ? (m.guardian_paused ? "paused by the guardian" : m.proposal ? (m.proposal.flagged_by ? "result disputed · under review" : `result proposed · final in ${left(m.final_at ?? m.close_at)}`) : m.open && Date.now() < ms(m.close_at) ? "paused for a clarification" : "closed · result on its way")
+  : m.status === "resolved" ? "resolved" : "void · claim your refund");
+/** The proposed answer of a closed market, in words, or null. */
+const proposedName = (m: Market, pets: Record<string, PetMeta>) => (m.status === "open" && m.proposal && m.proposal.outcome !== null ? (m.kind.kind === "riddle" ? (m.proposal.outcome === 0 ? "cracked it" : "missed") : outName(m, m.proposal.outcome, pets)) : null);
 
 /** One line for a question in a list: the leader and its chance, or Yes's chance. */
 function summary(m: Market, pets: Record<string, PetMeta>) {
@@ -84,10 +88,11 @@ function Card({ m, pets, all, onOpen }: { m: Market; pets: Record<string, PetMet
       {m.kind.kind === "riddle" ? <>
         <span className="ko-q__subject">{s && <img src={s.art} alt="" width={44} height={44} />}<span className="ko-q__name"><button type="button" className="ko-q__open" onClick={() => onOpen()}>{title(m, pets)}</button>{s && <em>{brainLine(s)}{s.personality ? ` · ${s.personality.toLowerCase()}` : ""}{(() => { const t = riddleTally(all, s.id); return t.played ? ` · cracked ${t.cracked} of ${t.played}` : ""; })()}</em>}</span></span>
         <span className="ko-q__big"><b>{pct(m.prices[0])}%</b><em>chance</em></span>
-        <span className="ko-q__yn"><button type="button" style={{ background: "#27ae60" }} onClick={() => onOpen(0)}>Yes {pct(m.prices[0])}¢</button><button type="button" style={{ background: "#e74c3c" }} onClick={() => onOpen(1)}>No {pct(m.prices[1])}¢</button></span>
+        {tradable(m) ? <span className="ko-q__yn"><button type="button" style={{ background: "#27ae60" }} onClick={() => onOpen(0)}>Yes {pct(m.prices[0])}¢</button><button type="button" style={{ background: "#e74c3c" }} onClick={() => onOpen(1)}>No {pct(m.prices[1])}¢</button></span>
+          : <span className="ko-q__yn"><button type="button" className="ko-q__view" onClick={() => onOpen()}>{proposedName(m, pets) ? `Proposed: ${proposedName(m, pets)} · view` : "View the result"}</button></span>}
       </> : <>
         <button type="button" className="ko-q__open ko-q__title" onClick={() => onOpen()}>{title(m, pets)}</button>
-        {order.map((i) => <span key={i} className="ko-q__row"><Face m={m} i={i} pets={pets} /><span className="ko-q__name"><b>{outName(m, i, pets)}</b><em>{brainLine(pets[m.outcomes[i]])}</em></span><strong>{pct(m.prices[i])}%</strong><button type="button" style={{ color: outColor(m, i), background: `${outColor(m, i)}1f` }} onClick={() => onOpen(i)} aria-label={`Buy ${outName(m, i, pets)} at ${pct(m.prices[i])} cents`}>Buy {pct(m.prices[i])}¢</button></span>)}
+        {order.map((i) => <span key={i} className="ko-q__row"><Face m={m} i={i} pets={pets} /><span className="ko-q__name"><b>{outName(m, i, pets)}</b><em>{brainLine(pets[m.outcomes[i]])}</em></span><strong>{pct(m.prices[i])}%</strong><button type="button" style={{ color: outColor(m, i), background: `${outColor(m, i)}1f` }} onClick={() => onOpen(i)} aria-label={tradable(m) ? `Buy ${outName(m, i, pets)} at ${pct(m.prices[i])} cents` : `View ${outName(m, i, pets)}`}>{tradable(m) ? `Buy ${pct(m.prices[i])}¢` : proposedName(m, pets) === outName(m, i, pets) ? "Proposed" : "View"}</button></span>)}
       </>}
       <span className="ko-q__foot">{nearFmt(yocto(m.volume))} NEAR traded{m.kind.kind === "tournament" ? ` · ${m.outcomes.length} pets` : ""}</span>
     </div>
@@ -104,8 +109,8 @@ function Home({ list, resolved, all, pets, onOpen }: { list: Market[]; resolved:
       <div className="ko-filters" role="group" aria-label="Show">{FILTERS.map(([k, t]) => <button key={k} type="button" aria-pressed={f === k} className={f === k ? "is-on" : ""} onClick={() => setF(k)}>{t}</button>)}</div>
       {f === "all" && feat && (
         <div className="ko-card ko-feat">
-          <span className="ko-feat__text"><span className="ko-eyebrow">Featured · {closes(feat)}</span><button type="button" className="ko-q__open" onClick={() => onOpen(feat.id)}>{title(feat, pets)}</button><span>{nearFmt(yocto(feat.volume))} NEAR traded · {feat.trades} trades · sell any time before it closes</span></span>
-          <span className="ko-feat__rows">{featOrder.map((i) => <span key={i} className="ko-q__row is-big"><Face m={feat} i={i} pets={pets} size={44} /><span className="ko-q__name"><b>{outName(feat, i, pets)}</b>{feat.kind.kind !== "riddle" && <em>{brainLine(pets[feat.outcomes[i]])}</em>}</span><strong>{pct(feat.prices[i])}%</strong><button type="button" style={{ background: outColor(feat, i), color: "#fff" }} onClick={() => onOpen(feat.id, i)}>{feat.kind.kind === "riddle" ? outName(feat, i, pets) : "Buy"} {pct(feat.prices[i])}¢</button></span>)}</span>
+          <span className="ko-feat__text"><span className="ko-eyebrow">Featured · {closes(feat)}</span><button type="button" className="ko-q__open" onClick={() => onOpen(feat.id)}>{title(feat, pets)}</button><span>{nearFmt(yocto(feat.volume))} NEAR traded · {feat.trades} trades · {tradable(feat) ? "sell any time before it closes" : proposedName(feat, pets) ? `proposed winner: ${proposedName(feat, pets)}` : "trading is over"}</span></span>
+          <span className="ko-feat__rows">{featOrder.map((i) => <span key={i} className="ko-q__row is-big"><Face m={feat} i={i} pets={pets} size={44} /><span className="ko-q__name"><b>{outName(feat, i, pets)}</b>{feat.kind.kind !== "riddle" && <em>{brainLine(pets[feat.outcomes[i]])}</em>}</span><strong>{pct(feat.prices[i])}%</strong><button type="button" style={{ background: outColor(feat, i), color: "#fff" }} onClick={() => onOpen(feat.id, i)}>{tradable(feat) ? `${feat.kind.kind === "riddle" ? outName(feat, i, pets) : "Buy"} ${pct(feat.prices[i])}¢` : proposedName(feat, pets) === outName(feat, i, pets) ? "Proposed winner" : "View"}</button></span>)}</span>
         </div>
       )}
       {shown.length ? <div className="ko-qgrid">{shown.map((m) => <Card key={m.id} m={m} pets={pets} all={all} onOpen={(o) => onOpen(m.id, o)} />)}</div>
@@ -130,13 +135,22 @@ function MineView({ account, connect, positions, markets, held, pets, fills, onP
   const value = live.reduce((a, p) => a + yocto(p.value_now), 0);
   const toClaim = positions.reduce((a, p) => a + (p.claimed ? 0 : yocto(p.claimable)), 0);
   const net = positions.reduce((a, p) => a + yocto(p.paid_in) - yocto(p.taken_out), 0);
-  const worth = value + toClaim + positions.reduce((a, p) => a + (p.claimed ? yocto(p.claimable) : 0), 0);
+  // a claimed win paid 1 NEAR a share of the winner (the contract reports 0 claimable once claimed); a
+  // claimed void is counted at what it paid in, less what was taken out (its refund, roughly)
+  const claimedWorth = positions.reduce((a, p) => {
+    if (!p.claimed) return a;
+    const mk = find(p.market_id);
+    if (mk?.status === "resolved" && mk.winner !== null) return a + yocto(p.shares[mk.winner] ?? "0");
+    return a + Math.max(0, yocto(p.paid_in) - yocto(p.taken_out));
+  }, 0);
+  // (positions in closed markets still waiting for their result are in `value`, at the last price)
+  const worth = value + toClaim + claimedWorth;
   const pnl = worth - net;
   const tiles: Array<[string, string, string]> = [
     ["Value now", `${nearFmt(value)} NEAR`, `${live.length} open position${live.length === 1 ? "" : "s"}`],
     ["To claim", `${nearFmt(toClaim)} NEAR`, toClaim > 0 ? "winnings and refunds, below" : "nothing waiting"],
     ["Total P&L", `${pnl >= 0 ? "+" : "−"}${nearFmt(Math.abs(pnl))} NEAR`, net > 0 ? `${pnl >= 0 ? "+" : "−"}${Math.abs((pnl / net) * 100).toFixed(1)}% on ${nearFmt(net)} NEAR in` : "no trades yet"],
-    ["Trades", String(fills.length), fills.length ? `last ${new Date(Number(BigInt(fills[0].at) / 1_000_000n)).toISOString().slice(5, 16).replace("T", " ")} UTC` : "your fills appear here"],
+    [fills.length >= 10 ? "Last 10 trades" : "Trades", String(fills.length), fills.length ? `last ${new Date(Number(BigInt(fills[0].at) / 1_000_000n)).toISOString().slice(5, 16).replace("T", " ")} UTC` : "your fills appear here"],
   ];
   return (
     <>
@@ -187,8 +201,8 @@ export function PredictClient() {
   const pets = data?.pets ?? {};
   const done = () => { reload(); reloadM(); reloadPos(); };
 
-  if (error) return <div className="ko-card ko-note">{error}</div>;
-  if (!data) return <div className="ko-card ko-note">Reading the markets…</div>;
+  // a failed refresh keeps what is on screen (an open ticket, a deposit address); only a first load can fail the page
+  if (!data) return <div className="ko-card ko-note">{error ?? "Reading the markets…"}</div>;
   if (!data.live) return <NotLive />;
 
   const goMine = () => {
@@ -261,7 +275,7 @@ export function PredictClient() {
                   <span className="ko-row__pet">{m.kind.kind === "riddle" ? <span className="ko-yn" style={{ background: outColor(m, i) }}>{i === 0 ? "✓" : "✕"}</span> : p && <img src={p.art} alt="" width={40} height={40} style={{ boxShadow: `0 0 0 3px ${outColor(m, i)}` }} />}<span><b>{outName(m, i, pets)}</b><em>{m.kind.kind === "riddle" ? (i === 0 ? `${s?.name ?? "It"} cracks it` : `${s?.name ?? "It"} misses`) : `${brainLine(p)}${p?.personality ? ` · ${p.personality.toLowerCase()}` : ""} · ${p ? `${p.wins}–${p.losses}` : ""}`}</em></span></span>
                   <span className="ko-row__pct">{pct(m.prices[i])}%</span>
                   <span className={`ko-row__chg${change > 0 ? " is-up" : change < 0 ? " is-down" : ""}`}>{change > 0 ? "▲" : change < 0 ? "▼" : "•"} {Math.abs(change)}</span>
-                  <span className="ko-row__btns"><button type="button" className="ko-buy" disabled={!m.open} onClick={(e) => { e.stopPropagation(); ask(i, "buy"); }}>Buy {price(m.prices[i])}</button><button type="button" className="ko-sell" disabled={!m.open} onClick={(e) => { e.stopPropagation(); ask(i, "sell"); }}>Sell {sellPrice(m, i)}</button></span>
+                  <span className="ko-row__btns"><button type="button" className="ko-buy" disabled={!tradable(m)} onClick={(e) => { e.stopPropagation(); ask(i, "buy"); }}>Buy {price(m.prices[i])}</button><button type="button" className="ko-sell" disabled={!tradable(m)} onClick={(e) => { e.stopPropagation(); ask(i, "sell"); }}>Sell {sellPrice(m, i)}</button></span>
                 </div>
               );
             })}
@@ -280,12 +294,26 @@ export function PredictClient() {
           <Activity m={m} trades={md?.trades ?? []} pets={pets} />
         </div>
         <div className="ko-col">
+          {pos && !pos.claimed && BigInt(pos.claimable || "0") > 0n && <ClaimBanner id={m.id} amount={yocto(pos.claimable)} isVoid={m.status === "void"} onDone={done} />}
           <Ticket key={`${m.id}-${pick}`} m={m} i={pick} pet={m.kind.kind === "riddle" ? s : pets[m.outcomes[pick]]} pets={pets} holding={pos ? yocto(pos.shares[pick] ?? "0") : 0} fresh={!pos} onDone={done} accent={m.kind.kind === "riddle" ? outColor(m, pick) : undefined} request={req} />
           <AlertCard m={m} i={pick} pets={pets} />
           {list.filter((x) => x.id !== m.id).length > 0 && <div className="ko-card ko-more"><span className="ko-lbl">More questions</span>{list.filter((x) => x.id !== m.id).slice(0, 5).map((x) => <button key={x.id} type="button" onClick={() => open(x.id)}><span>{title(x, pets)}</span><b>{summary(x, pets)}</b></button>)}</div>}
           {mine}
         </div>
       </div>
+    </div>
+  );
+}
+
+/** On a settled market where the connected account is owed something: the claim, first thing on the page
+    (on a phone the positions list is far below). */
+function ClaimBanner({ id, amount, isVoid, onDone }: { id: string; amount: number; isVoid: boolean; onDone: () => void }) {
+  const wallet = useWallet();
+  const [busy, setBusy] = useState(false);
+  return (
+    <div className="ko-card ko-note is-ok" role="status">
+      <b>{isVoid ? `This market was voided: ${nearFmt(amount)} NEAR comes back to you.` : `You won ${nearFmt(amount)} NEAR here.`}</b>
+      <button type="button" className="ko-go" disabled={busy} onClick={async () => { setBusy(true); try { if (await runTx(() => undefined, () => wallet.call(ODDS, "claim", { market_id: id }, "0", "30000000000000"), "Claimed. The NEAR is in your wallet.")) onDone(); } finally { setBusy(false); } }}>{busy ? "Confirm in your wallet…" : isVoid ? "Claim the refund" : "Claim winnings"}</button>
     </div>
   );
 }

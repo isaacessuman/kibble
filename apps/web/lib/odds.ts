@@ -105,6 +105,10 @@ export function tournamentB(n: number): string {
   const micro = Math.floor((2 * Math.log(8) / Math.log(n)) * 1e6);
   return (BigInt(micro) * 10n ** 18n).toString();
 }
+/** A trader's bond held on a voided flag: [flagger, yocto, held at (ns)], or null. */
+export const heldBond = (marketId: string) => view<[string, string, string] | null>("held_bond", { market_id: marketId });
+/** Return a held bond to its flagger once the admin's 14 days to rule are over (anyone may call). */
+export const releaseBond = (marketId: string) => call("release_bond", { market_id: marketId }, "30 Tgas");
 export const resolveTournament = (marketId: string, champion: string) => call("resolve_tournament", { market_id: marketId, champion });
 /** Opens the market and returns its id. */
 export async function openRiddleMarket(day: string, pet: string, closeAtMs: number, barred: string[], riddleHash: string): Promise<string | null> {
@@ -148,6 +152,8 @@ export type ChainVerdict = { cracked: boolean; model: string; signer: string; si
 export const verdictOf = (marketId: string) => view<ChainVerdict>("verdict_of", { market_id: marketId });
 export const riddleCommitment = (marketId: string) => view<string>("riddle_commitment", { market_id: marketId });
 export const refereeOnChain = () => view<{ address: string; model: string; prompt_sha256: string }>("referee");
+/** The referee a riddle market's verdict must come from (the one in force when it opened). */
+export const refereeOf = (marketId: string) => view<{ address: string; model: string; prompt_sha256: string } | null>("referee_of", { market_id: marketId });
 
 /* Earn / KLP (upgrade 6): the house pool in shares. Deposits are priced at the pool's best case
    while markets are open, withdrawals at its worst case, and only the free part can leave. */
@@ -171,6 +177,8 @@ export const fillsOf = async (account: string): Promise<Fill[] | null> => {
   catch (e) { if (missing(e)) return null; throw e; }
 };
 export const notes = async (marketId: string) => (await view<Note[]>("notes", { market_id: marketId }).catch(() => null)) ?? [];
+/** The notes, throwing when the chain doesn't answer (before posting one: a duplicate pauses trading again). */
+export const notesStrict = async (marketId: string) => (await view<Note[]>("notes", { market_id: marketId })) ?? [];
 
 /** The fingerprint a duel market seals at the bell and the arena records at settlement: the
     riddle alone, so it can be committed before the pets have answered. */
@@ -187,7 +195,15 @@ export const riddlePreimage3 = (r: { id: string; text: string; answer: string; a
 export const riddleSeal3 = (r: { id: string; text: string; answer: string; accepted: string[] }, salt: string) => createHash("sha256").update(riddlePreimage3(r, salt)).digest("hex");
 /** From odds upgrade 11 a duel market's seal reads the duel from the arena first (round-4 audit A3), and
     voids the market instead if the arena already reports the duel settled: it needs more gas. */
-export const sealRiddle = (marketId: string, hash: string) => call("seal", { market_id: marketId, riddle_hash: hash }, "100 Tgas");
+/** Seal a market at its bell. Returns what the contract said: "sealed", "already sealed or ended",
+    "void: …" (the arena had settled the duel), or "the arena did not answer; seal again". */
+export async function sealRiddle(marketId: string, hash: string): Promise<string> {
+  const out = (await call("seal", { market_id: marketId, riddle_hash: hash }, "100 Tgas")) as { status?: { SuccessValue?: string } } | undefined;
+  const v = out?.status?.SuccessValue;
+  try { return v ? String(JSON.parse(Buffer.from(v, "base64").toString("utf8"))) : ""; } catch { return ""; }
+}
+/** A seal that leaves the market sealed (or ended, so nothing more can be traded on it). */
+export const sealHeld = (said: string) => said === "sealed" || said === "already sealed or ended" || said.startsWith("void");
 
 /** The open duel market for a duel, if any (whispers are off and the sealed riddle is used). */
 export async function marketForDuel(duelId: number): Promise<Market | null> {

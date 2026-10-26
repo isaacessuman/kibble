@@ -16,6 +16,10 @@ type Backer = { shares: string; share_ppm: number; deposited: string; withdrawn:
 type Data = { pool: Pool | null; backer: Backer | null; depositShares: string | null; withdrawNear: string | null; apr?: { apr: number; since: string } | null };
 
 const fmt = (y: string | bigint | null | undefined, d = 3) => (y == null ? "–" : yocto(y).toLocaleString("en-US", { minimumFractionDigits: d, maximumFractionDigits: d }));
+/** Rounded down, for amounts a person may type back (shares they hold): never shows more than there is. */
+const fmtDown = (y: string | bigint, d = 4) => (Math.floor(yocto(y) * 10 ** d) / 10 ** d).toLocaleString("en-US", { minimumFractionDigits: d, maximumFractionDigits: d });
+/** Kept from an account's first deposit for its records' storage (contracts/odds pool.rs LP_STORAGE). */
+const LP_STORAGE = 0.003;
 const pct = (ppm: number) => `${(ppm / 10_000).toFixed(ppm < 10_000 ? 2 : 1)}%`;
 const signed = (y: string) => {
   const n = BigInt(y);
@@ -32,13 +36,16 @@ export function EarnClient() {
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [done, setDone] = useState<string | null>(null);
+  // Max sends the exact share count (yocto), never a rounded copy of it, so no dust is left behind
+  const [maxExact, setMaxExact] = useState<string | null>(null);
 
   const amountNum = Number(amount);
   const amountYocto = Number.isFinite(amountNum) && amountNum > 0 ? toYocto(amountNum) : "";
   const sharesNum = Number(sharesIn);
-  const sharesYocto = Number.isFinite(sharesNum) && sharesNum > 0 ? toYocto(sharesNum) : "";
+  const sharesYocto = maxExact ?? (Number.isFinite(sharesNum) && sharesNum > 0 ? toYocto(sharesNum) : "");
 
-  const load = useCallback(async () => {
+  /** One quote for exactly these inputs (also used right before signing, so it can't be stale). */
+  const quote = useCallback(async (): Promise<Data> => {
     const q = new URLSearchParams();
     if (account) q.set("account", account);
     if (tab === "deposit" && amountYocto) q.set("amount", amountYocto);
@@ -46,13 +53,17 @@ export function EarnClient() {
     const r = await fetch(`/api/odds/pool?${q}`, { cache: "no-store" });
     const j = (await r.json()) as Data & { error?: string };
     if (!r.ok) throw new Error(j.error ?? "The pool did not answer");
-    setData(j);
+    return j;
   }, [account, tab, amountYocto, sharesYocto]);
+  const load = useCallback(async () => { const j = await quote(); setData(j); setError(null); }, [quote]);
 
   useEffect(() => {
-    const t = setTimeout(() => load().catch((e) => setError(e instanceof Error ? e.message : "The pool did not answer")), 250);
-    return () => clearTimeout(t);
-  }, [load]);
+    // a newer input or a refresh replaces an older answer that arrives late
+    let live = true;
+    const t = setTimeout(() => quote().then((j) => { if (live) { setData(j); setError(null); } }).catch((e) => live && setError(e instanceof Error ? e.message : "The pool did not answer")), 250);
+    const every = setInterval(() => quote().then((j) => live && setData(j)).catch(() => undefined), 30_000);
+    return () => { live = false; clearTimeout(t); clearInterval(every); };
+  }, [quote]);
 
   const pool = data?.pool;
   const backer = data?.backer;
@@ -69,27 +80,43 @@ export function EarnClient() {
   const payout = data?.withdrawNear ? BigInt(data.withdrawNear) : 0n;
   const tooMuch = tab === "withdraw" && payout > free;
   const overHeld = tab === "withdraw" && backer && sharesYocto ? BigInt(sharesYocto) > BigInt(backer.shares) : false;
+  // what a deposit is worth if withdrawn at once: the new shares' slice of the worst-case value, the
+  // deposit included (less the first deposit's storage), and how much less that is than the deposit
+  const firstDeposit = !backer || BigInt(backer.shares) === 0n;
+  const net = amountYocto ? BigInt(amountYocto) - (firstDeposit ? BigInt(toYocto(LP_STORAGE)) : 0n) : 0n;
+  const worthNow = pool && newShares > 0n ? (newShares * (BigInt(pool.value_low) + net)) / (BigInt(pool.total_shares) + newShares) : 0n;
+  const haircut = amountYocto && worthNow > 0n ? 1 - Number((worthNow * 1_000_000n) / BigInt(amountYocto)) / 1_000_000 : 0;
+  // the most KLP that today's free liquidity can pay for at the worst-case price
+  const maxNow = pool && backer && BigInt(pool.value_low) > 0n ? (() => { const fit = (free * BigInt(pool.total_shares)) / BigInt(pool.value_low); const mine = BigInt(backer.shares); return fit < mine ? fit : mine; })() : 0n;
+  const noPrice = !!pool && (tab === "deposit" ? BigInt(pool.value_high) === 0n : BigInt(pool.value_low) === 0n) && BigInt(pool.total_shares) > 0n;
 
   async function submit() {
     setError(null);
     setDone(null);
     try {
-      const who = account ?? (await wallet.connect());
-      if (!who) return;
+      // connecting is its own step: the figures re-quote for the account (its first deposit keeps
+      // storage) and the person confirms them with a second click
+      if (!account) { await wallet.connect(); return; }
       setBusy(true);
+      // a fresh quote for exactly what is being signed, never one from a moment ago
+      const fresh = await quote();
+      setData(fresh);
       if (tab === "deposit") {
         if (!(amountNum >= MIN)) throw new Error("The minimum deposit is 1 NEAR");
-        // 1% slippage limit: the pool's price can move between the quote and the transaction
-        // never sent without a quote: no quote, no slippage limit
-        if (!(newShares > 0n)) throw new Error("Waiting for the pool's price. Try again in a moment.");
-        await wallet.call(ODDS, "deposit", { min_shares: ((newShares * 99n) / 100n).toString() }, amountYocto, "30000000000000");
-        setDone(`You added ${amountNum} NEAR of liquidity to KLP.`);
+        const shares = fresh.depositShares ? BigInt(fresh.depositShares) : 0n;
+        if (!(shares > 0n)) throw new Error("The pool can't price a deposit right now.");
+        // 1% slippage limit: the pool's price can move between this quote and the transaction
+        await wallet.call(ODDS, "deposit", { min_shares: ((shares * 99n) / 100n).toString() }, amountYocto, "100000000000000");
+        setDone(`You added ${amountNum} NEAR of liquidity to KLP${firstDeposit ? ` (${LP_STORAGE} NEAR of it kept for your records' storage)` : ""}.`);
       } else {
         if (!sharesYocto) throw new Error("How many KLP shares?");
-        if (!(payout > 0n)) throw new Error("Waiting for the pool's price. Try again in a moment.");
-        await wallet.call(ODDS, "withdraw", { shares: sharesYocto, min_near: ((payout * 99n) / 100n).toString() }, "0", "50000000000000");
-        setDone(`You withdrew ${fmt(payout, 4)} NEAR from KLP.`);
+        const out = fresh.withdrawNear ? BigInt(fresh.withdrawNear) : 0n;
+        if (!(out > 0n)) throw new Error("Those shares are worth nothing at the pool's worst case right now.");
+        // 1 yoctoNEAR: the contract requires exactly that from the admin and accepts it from everyone
+        await wallet.call(ODDS, "withdraw", { shares: sharesYocto, min_near: ((out * 99n) / 100n).toString() }, "1", "100000000000000");
+        setDone(`You withdrew ${fmt(out, 4)} NEAR from KLP.`);
         setSharesIn("");
+        setMaxExact(null);
       }
       await load();
     } catch (e) {
@@ -110,7 +137,7 @@ export function EarnClient() {
 
         <div className="bk-stats">
           <div className="bk-card"><span className="bk-lbl">TVL</span><b className="bk-big">{fmt(pool?.value, 2)} Ⓝ</b><span className="bk-muted">total value locked, from the contract</span></div>
-          <div className="bk-card"><span className="bk-lbl">KLP price</span><b className="bk-big">{sharePrice.toFixed(4)} Ⓝ</b><span className="bk-muted">{data?.apr ? `7-day APR ${data.apr.apr >= 0 ? "+" : "−"}${Math.abs(data.apr.apr * 100).toFixed(1)}% · past fees, not a promise` : "APR shows after 7 days of price history · started at 1.0000"}</span></div>
+          <div className="bk-card"><span className="bk-lbl">KLP price</span><b className="bk-big">{sharePrice.toFixed(4)} Ⓝ</b><span className="bk-muted">{data?.apr ? `7-day return, annualized ${data.apr.apr >= 0 ? "+" : "−"}${Math.abs(data.apr.apr * 100).toFixed(1)}% · fees and market results, past, not a promise` : "Return shows after 7 days of price history · started at 1.0000"}</span></div>
           <div className="bk-card"><span className="bk-lbl">Max exposure</span><b className="bk-big">{fmt(pool?.max_loss_open, 3)} Ⓝ</b><span className="bk-muted">the most {pool?.open_markets ?? 0} open markets can still lose</span></div>
         </div>
 
@@ -131,9 +158,10 @@ export function EarnClient() {
             <span className="bk-lbl">Your LP position · {account}</span>
             <div className="bk-minegrid">
               <div><span className="bk-muted">Pool share</span><b>{pct(backer.share_ppm)}</b></div>
-              <div><span className="bk-muted">Position value</span><b>{fmt(backer.value, 4)} Ⓝ</b></div>
+              <div><span className="bk-muted">Position value (mid)</span><b>{fmt(backer.value, 4)} Ⓝ</b></div>
+              <div><span className="bk-muted">Withdrawable now</span><b>{fmt(backer.value_now, 4)} Ⓝ</b></div>
               <div><span className="bk-muted">Deposited</span><b>{fmt(backer.deposited, 4)} Ⓝ</b></div>
-              <div><span className="bk-muted">PnL</span><b className={BigInt(backer.pnl) >= 0n ? "bk-ok" : "bk-bad"}>{signed(backer.pnl)} Ⓝ</b></div>
+              <div><span className="bk-muted">PnL (at mid value)</span><b className={BigInt(backer.pnl) >= 0n ? "bk-ok" : "bk-bad"}>{signed(backer.pnl)} Ⓝ</b></div>
             </div>
           </div>
         )}
@@ -158,30 +186,35 @@ export function EarnClient() {
             <dl className="bk-dl">
               <div><dt>You receive</dt><dd>{newShares > 0n ? `${fmt(newShares, 4)} KLP` : "–"}</dd></div>
               <div><dt>Pool share after</dt><dd>{newShares > 0n ? pct(shareAfter) : "–"}</dd></div>
-              <div><dt>Share of house fees</dt><dd>{newShares > 0n ? pct(shareAfter) : "–"}</dd></div>
-              <div><dt>Worth if withdrawn right away</dt><dd>{newShares > 0n && pool && BigInt(pool.total_shares) > 0n ? `${fmt((newShares * BigInt(pool.value_low)) / (BigInt(pool.total_shares) + newShares), 4)} NEAR` : "–"}</dd></div>
-              <div><dt>Withdraw</dt><dd>an hour after your last deposit, from available liquidity</dd></div>
+              <div><dt>Share of LP fee income</dt><dd>{newShares > 0n ? pct(shareAfter) : "–"}</dd></div>
+              <div><dt>Worth if withdrawn right away</dt><dd>{worthNow > 0n ? `${fmt(worthNow, 4)} NEAR${haircut > 0.001 ? ` (−${(haircut * 100).toFixed(1)}%)` : ""}` : "–"}</dd></div>
+              <div><dt>Withdraw</dt><dd>an hour after your last deposit (any top-up restarts it), from available liquidity</dd></div>
             </dl>
-            <button className="bk-go" disabled={busy || !(amountNum >= MIN)} onClick={submit}>{busy ? "Waiting for your wallet…" : !account ? "Connect wallet to deposit" : `Deposit ${amountNum >= MIN ? amountNum : 1} NEAR`}</button>
+            {haircut > 0.02 && <p className="bk-note bk-warn">Right now a deposit withdrawn at once would come back about {(haircut * 100).toFixed(1)}% smaller: {pool?.open_markets ?? 0} open markets are still undecided, so deposits are priced at the pool&apos;s best case and withdrawals at its worst. The gap closes as they end.</p>}
+            {firstDeposit && account && <p className="bk-note">Your first deposit keeps {LP_STORAGE} NEAR for your records&apos; storage; it isn&apos;t refunded.</p>}
+            {noPrice && <p className="bk-note bk-warn">The pool can&apos;t price a deposit right now (its best case is zero). Try again after open markets settle.</p>}
+            <button className="bk-go" disabled={busy || (account ? !(amountNum >= MIN) || noPrice : false)} onClick={submit}>{busy ? "Waiting for your wallet…" : !account ? "Connect wallet" : amountNum >= MIN ? `Deposit ${amountNum} NEAR` : "Deposit at least 1 NEAR"}</button>
           </>
         ) : (
           <>
             <label className="bk-lbl" htmlFor="bk-shares">KLP to withdraw</label>
-            <div className="bk-input"><input id="bk-shares" inputMode="decimal" value={sharesIn} placeholder="0" onChange={(e) => setSharesIn(e.target.value.replace(/[^\d.]/g, ""))} />
-              {backer && <button type="button" className="bk-max" onClick={() => setSharesIn(String(yocto(backer.shares)))}>Max</button>}</div>
+            <div className="bk-input"><input id="bk-shares" inputMode="decimal" value={sharesIn} placeholder="0" onChange={(e) => { setMaxExact(null); setSharesIn(e.target.value.replace(/[^\d.]/g, "")); }} />
+              {backer && <button type="button" className="bk-max" onClick={() => { setMaxExact(backer.shares); setSharesIn(fmtDown(backer.shares, 6)); }}>Max</button>}
+              {backer && maxNow > 0n && maxNow < BigInt(backer.shares) && <button type="button" className="bk-max" title="The most today's free liquidity can pay" onClick={() => { setMaxExact(maxNow.toString()); setSharesIn(fmtDown(maxNow, 6)); }}>Max now</button>}</div>
             <dl className="bk-dl">
-              <div><dt>Your KLP</dt><dd>{backer ? `${fmt(backer.shares, 4)} KLP` : account ? "none yet" : "connect to see"}</dd></div>
+              <div><dt>Your KLP</dt><dd>{backer ? `${fmtDown(backer.shares, 4)} KLP` : account ? "none yet" : "connect to see"}</dd></div>
               <div><dt>You receive</dt><dd>{payout > 0n ? `${fmt(payout, 4)} NEAR` : "–"}</dd></div>
               <div><dt>Available liquidity</dt><dd>{fmt(free, 3)} NEAR</dd></div>
             </dl>
             {tooMuch && <p className="bk-note bk-warn">Only {fmt(free, 3)} NEAR of liquidity is available right now; the rest frees up as open markets end. Try less KLP.</p>}
             {overHeld && <p className="bk-note bk-bad">You don&apos;t hold that much KLP.</p>}
-            <button className="bk-go" disabled={busy || !sharesYocto || tooMuch || Boolean(overHeld)} onClick={submit}>{busy ? "Waiting for your wallet…" : !account ? "Connect wallet" : "Withdraw"}</button>
+            {noPrice && <p className="bk-note bk-warn">At the pool&apos;s worst case your shares are worth nothing right now; withdrawing would pay 0. Wait for open markets to settle.</p>}
+            <button className="bk-go" disabled={busy || (account ? !sharesYocto || tooMuch || Boolean(overHeld) || noPrice : false)} onClick={submit}>{busy ? "Waiting for your wallet…" : !account ? "Connect wallet" : "Withdraw"}</button>
           </>
         )}
         {done && <p className="bk-note bk-ok" role="status">{done}</p>}
         {error && <p className="bk-note bk-bad" role="alert">{error}</p>}
-        <p className="bk-risk">While markets are open, deposits are priced at the pool&apos;s best case and withdrawals at its worst, so withdrawing straight away returns a little less than you put in. Withdrawals open an hour after a deposit, and ten minutes after your own trade. You can lose part of what you put in if markets go against the house. Pets never move your money. <Link href="/odds/rules">How the markets work</Link></p>
+        <p className="bk-risk">While markets are open, deposits are priced at the pool&apos;s best case and withdrawals at its worst, so withdrawing straight away returns less than you put in (shown above; more while many markets are open). A withdrawal is fixed at that worst case: if open markets later end well, the shares you kept get the gain, not the ones you sold. Withdrawals open an hour after your last deposit; deposits and withdrawals both wait ten minutes after your own trade. A first deposit keeps 0.003 NEAR for storage. You can lose part of what you put in if markets go against the house. Pets never move your money. <Link href="/odds/rules">How the markets work</Link></p>
       </aside>
     </div>
   );

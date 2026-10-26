@@ -1,5 +1,5 @@
 import "server-only";
-import { clarify, marketForDuel, notes, resolveDuel, riddleSeal, riddleSeal3, sealRiddle } from "./odds";
+import { clarify, marketForDuel, notes, notesStrict, resolveDuel, riddleSeal, riddleSeal3, sealHeld, sealRiddle } from "./odds";
 import { randomBytes } from "node:crypto";
 import { createHash } from "node:crypto";
 import OpenAI from "openai";
@@ -96,7 +96,7 @@ export async function commitDuelRiddle(duelId: number, marketId: string, level: 
     c = (await insertDoc(commitKey(duelId), "misc", fresh).catch(() => false)) ? fresh : ((await duelCommit(duelId)) ?? fresh);
   }
   // posted once: a retry finds its own note
-  const posted = (await notes(marketId)).some((n) => n.text.startsWith(`Riddle committed: sha256 ${c.hash}`));
+  const posted = (await notesStrict(marketId)).some((n) => n.text.startsWith(`Riddle committed: sha256 ${c.hash}`));
   if (!posted) await clarify(marketId, `Riddle committed: sha256 ${c.hash} (salted; the riddle and salt are revealed after the duel)`);
   return c.hash;
 }
@@ -221,7 +221,11 @@ async function runDuelOnce(duelId: number, owner?: { pet: string; answer: string
     const committed = oddsMarket ? await duelCommitStrict(duelId) : null;
     if (committed && riddleSeal3(riddle, committed.salt) !== committed.hash) throw new Error(`duel #${duelId}: its riddle doesn't match the commitment; not sealing`);
     const seal = committed ? committed.hash : riddleSeal(riddle);
-    if (oddsMarket && !oddsMarket.sealed) await sealRiddle(oddsMarket.id, seal);
+    // the pets answer only once the market is sealed: an arena that didn't answer means seal again next pass
+    if (oddsMarket && !oddsMarket.sealed) {
+      const said = await sealRiddle(oddsMarket.id, seal);
+      if (!sealHeld(said) && !(await marketForDuel(duelId).then((x) => !x || x.sealed).catch(() => false))) throw new Error(`duel #${duelId}: not sealed (${said || "no reply"}); trying again next pass`);
+    }
 
     // the owner playing along: their guess is whispered to their pet, and a right guess breaks a tie
     const side: "a" | "b" | null = owner ? (owner.pet === a.id ? "a" : owner.pet === b.id ? "b" : null) : null;
