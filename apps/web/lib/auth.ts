@@ -57,7 +57,8 @@ export async function ownerSession(petId: string, signed: { accountId: string; p
   if (!Number.isFinite(at) || Math.abs(Date.now() - at) > SIGN_IN_WINDOW_MS) throw new Error("That sign-in has expired. Sign in again.");
   const message = chatMessage(petId, at);
   signed = normalSigned(signed); // a key reported without "ed25519:" (lib/nep413.ts)
-  const ok = await nep413Ok(signed, { message, recipient: CHAT_RECIPIENT, nonce }, { near: near() });
+  // a slow approval (a phone wallet, a Ledger) has the whole sign-in window, not near-kit's default 5 minutes
+  const ok = await nep413Ok(signed, { message, recipient: CHAT_RECIPIENT, nonce }, { near: near(), maxAge: SIGN_IN_WINDOW_MS });
   if (!ok) {
     // near-kit's chain check may only accept full-access keys; a guest's restricted key is still proof of the account
     const key = await near().getAccessKey(signed.accountId, signed.publicKey).catch(() => null);
@@ -68,7 +69,7 @@ export async function ownerSession(petId: string, signed: { accountId: string; p
       | { FunctionCall?: { receiver_id?: string }; functionCall?: { receiverId?: string } }
       | undefined;
     const forPets = perm === "FullAccess" || (typeof perm === "object" && perm !== null && (perm.FunctionCall?.receiver_id === PETS || perm.functionCall?.receiverId === PETS));
-    const sigOk = key && forPets ? await nep413Ok(signed, { message, recipient: CHAT_RECIPIENT, nonce }) : false;
+    const sigOk = key && forPets ? await nep413Ok(signed, { message, recipient: CHAT_RECIPIENT, nonce }, { maxAge: SIGN_IN_WINDOW_MS }) : false;
     if (!sigOk) throw new Error("That signature did not match the account that owns this pet. Try signing in again.");
   }
   const owns = (await near().view(PETS, "is_owner", { pet_id: petId, account_id: signed.accountId })) as boolean;
