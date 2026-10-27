@@ -249,7 +249,7 @@ export function PetHome({ pet: initial, history = [], lastReceipt = null, others
                 const worn = outfitsOf(pet.looks ?? {}, outfit);
                 return (
                   <div className={look.room || look.frame ? `pl-stage pl-frame-${look.frame ?? "none"}` : undefined} style={{ width: "min(400px, 100%)", aspectRatio: "1 / 1", backgroundImage: look.room ? `url(${look.room})` : undefined, backgroundSize: "cover", position: "relative" }}>
-                    <Pet3D ref={pet3d} species={pet.species} wear={[worn.head, worn.neck, worn.face].filter((x): x is string => !!x)} dye={mood === "content" ? pet.looks?.dye ?? null : null} mood={mood} className="pet-3d" label={`${pet.name} in 3D: drag to turn, tap to make it hop`} />
+                    <Pet3D ref={pet3d} species={pet.species} wear={[worn.head, worn.neck, worn.face, pet.form && `form-${pet.form}`, pet.trait && `trait-${pet.trait}`].filter((x): x is string => !!x)} dye={mood === "content" ? pet.looks?.dye ?? null : null} mood={mood} className="pet-3d" label={`${pet.name} in 3D: drag to turn, tap to make it hop`} />
                   </div>
                 );
               })() : (() => {
@@ -283,7 +283,7 @@ export function PetHome({ pet: initial, history = [], lastReceipt = null, others
                   <button type="button" aria-pressed={view3d} className={view3d ? "is-on" : ""} onClick={() => setView3d(true)}>3D</button>
                   <button type="button" aria-pressed={!view3d} className={!view3d ? "is-on" : ""} onClick={() => setView3d(false)}>Picture</button>
                 </div>
-                {(() => { const worn = outfitsOf(pet.looks ?? {}, outfit); return <ArButton species={pet.species} wear={[worn.head, worn.neck, worn.face].filter((x): x is string => !!x)} dye={mood === "content" && pet.looks?.dye && pet.looks.dye !== "dye-aurora" ? pet.looks.dye : null} name={pet.name} className="pet-arbtn" />; })()}
+                {(() => { const worn = outfitsOf(pet.looks ?? {}, outfit); return <ArButton species={pet.species} wear={[worn.head, worn.neck, worn.face, pet.form && `form-${pet.form}`, pet.trait && `trait-${pet.trait}`].filter((x): x is string => !!x)} dye={mood === "content" && pet.looks?.dye && pet.looks.dye !== "dye-aurora" ? pet.looks.dye : null} name={pet.name} className="pet-arbtn" />; })()}
               </div>
             )}
             <h1 className="display-lg">{pet.name}</h1>

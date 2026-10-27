@@ -2,10 +2,11 @@
 import { useState } from "react";
 import { Pet3D } from "@/components/pet3d/pet3d";
 
-const ITEMS = ["beanie", "pumpkin", "crown", "rivalry-ribbon", "specs", "scarf", "frost", "bow", "streak-bandana", "streak-collar"];
+const ITEMS = ["beanie", "pumpkin", "crown", "rivalry-ribbon", "specs", "scarf", "frost", "bow", "streak-bandana", "streak-collar", "form-champion", "form-social", "form-cherished", "form-scrappy", "trait-halo", "trait-shades", "trait-sparkle", "trait-crown", "trait-comet"];
 const DYES = [null, "dye-rose", "dye-mint", "dye-sky", "dye-lilac", "dye-ink", "dye-aurora"];
-export function Lab() {
-  const q = typeof window === "undefined" ? null : new URLSearchParams(window.location.search);
+export function Lab({ q: params }: { q: Record<string, string | undefined> }) {
+  // read on the server too, so the first render matches (no hydration mismatch)
+  const q = { get: (k: string) => params[k] ?? null };
   const [wear, setWear] = useState<string[]>(q?.get("w")?.split(",").filter(Boolean) ?? []);
   const [dye, setDye] = useState<string | null>(null);
   const [mood, setMood] = useState("content");

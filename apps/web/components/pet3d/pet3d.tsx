@@ -55,7 +55,7 @@ export const Pet3D = forwardRef<Pet3DHandle, Props>(function Pet3D({ species, we
     renderer.toneMapping = THREE.NeutralToneMapping;
     renderer.toneMappingExposure = 1.08;
     renderer.shadowMap.enabled = true;
-    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    renderer.shadowMap.type = THREE.PCFShadowMap; // soft edges come from the light's shadow radius
     // the canvas fills the box and never sizes it (or each resize would grow the box, and the canvas)
     Object.assign(renderer.domElement.style, { position: "absolute", inset: "0", width: "100%", height: "100%", display: "block" });
     el.appendChild(renderer.domElement);
@@ -160,9 +160,9 @@ export const Pet3D = forwardRef<Pet3DHandle, Props>(function Pet3D({ species, we
       outfit.clear();
       // each piece is built for this pet's shape (lib/pet3d-items.ts), so it is ready at once
       for (const sku of list) { const item = buildItem(species, sku); if (item) outfit.add(item); }
-      if (added) live.current.show = clock.getElapsedTime();
+      if (added) live.current.show = clock.getElapsed();
     };
-    const hop = () => { live.current.hop = clock.getElapsedTime(); };
+    const hop = () => { live.current.hop = clock.getElapsed(); };
     api.current = { setWear, hop };
 
     // a tap (not a drag) makes it hop and spin
@@ -187,10 +187,11 @@ export const Pet3D = forwardRef<Pet3DHandle, Props>(function Pet3D({ species, we
     resize();
 
     const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    const clock = new THREE.Clock();
+    const clock = new THREE.Timer();
     let raf = 0;
     const tick = () => {
-      const t = clock.getElapsedTime();
+      clock.update();
+      const t = clock.getElapsed();
       const L = live.current;
       const asleep = L.mood === "asleep", low = L.mood === "hungry" || L.mood === "sad";
       if (!reduce) {
@@ -209,6 +210,16 @@ export const Pet3D = forwardRef<Pet3DHandle, Props>(function Pet3D({ species, we
         const st = t - L.show;
         if (L.show > 0 && st < 1.4 && !hopping) pet.rotation.y = Math.sin((st / 1.4) * Math.PI) * 0.9;
       }
+      // a halo bobs, sparkles twinkle, hearts float (lib/pet3d-items.ts marks them)
+      if (!reduce) outfit.traverse((o) => {
+        const a = o.userData.anim as { kind: string; phase: number } | undefined;
+        if (!a) return;
+        o.userData.base ??= { p: o.position.clone(), s: o.scale.clone() };
+        const b = o.userData.base as { p: THREE.Vector3; s: THREE.Vector3 };
+        if (a.kind === "bob") { o.position.y = b.p.y + Math.sin(t * 1.6 + a.phase) * 0.012; o.rotation.z = Math.sin(t * 0.9) * 0.06; }
+        if (a.kind === "float") { o.position.y = b.p.y + Math.sin(t * 1.3 + a.phase) * 0.025; o.rotation.y = Math.sin(t * 0.8 + a.phase) * 0.5; }
+        if (a.kind === "twinkle") { const k = 0.7 + 0.4 * Math.abs(Math.sin(t * 1.8 + a.phase)); o.scale.copy(b.s).multiplyScalar(k); o.rotation.z = t * 0.6 + a.phase; }
+      });
       const d = L.dye && L.dye !== "dye-aurora" ? DYE3D[L.dye] : null;
       uHue.value = L.dye === "dye-aurora" ? (t * 0.6) % (Math.PI * 2) : d ? (d[0] * Math.PI) / 180 : 0;
       uSat.value = d ? d[1] : L.dye === "dye-aurora" ? 1.15 : 1;

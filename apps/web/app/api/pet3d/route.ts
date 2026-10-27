@@ -12,7 +12,7 @@ export async function GET(req: Request) {
   const u = new URL(req.url);
   const species = u.searchParams.get("species") ?? "";
   if (!has3d(species)) return NextResponse.json({ error: "no 3D model for that pet" }, { status: 404 });
-  const wear = (u.searchParams.get("wear") ?? "").split(",").filter(has3dItem).slice(0, 4);
+  const wear = (u.searchParams.get("wear") ?? "").split(",").filter(has3dItem).slice(0, 5);
   const dye = u.searchParams.get("dye");
   try {
     const glb = await composePet(u.origin, species, wear, dye && DYES.has(dye) ? dye : null);

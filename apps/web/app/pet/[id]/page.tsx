@@ -1,3 +1,5 @@
+import { preload } from "react-dom";
+import { has3d } from "@/lib/pet3d";
 import { notFound } from "next/navigation";
 import { Badge, Button, Nav, PageHero, StatTile, LeafBadge } from "@/components/kibble";
 import { money, renderFor, selfSustaining, thoughtNear } from "@/lib/pets";
@@ -27,6 +29,8 @@ export default async function PetPage({ params }: { params: Promise<{ id: string
   const { id } = await params;
   const pet = await livePet(id);
   if (!pet) notFound();
+  // its 3D model, fetched while the page is still starting up (components/pet3d)
+  if (has3d(pet.species)) preload(`/pets/3d/${pet.species}.glb`, { as: "fetch", crossOrigin: "anonymous" });
   const live = true;
   // the pet remembers the conversation; show the recent part so coming back feels like coming back
   const [memory, all, challenge] = await Promise.all([loadMemory(pet.id), livePets("oldest"), pendingChallenge(pet.id)]);

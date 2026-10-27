@@ -25,7 +25,9 @@ const SPECIES: Record<string, Spec> = {
   frog: { head: { y: 0.86, rx: 0.33, rz: 0.27, z: -0.03, tilt: -0.3, crownY: 0.9, crownR: 0.19 }, neckY: 0.46, face: { y: 0.84, w: 0.52, z: 0.33 } },
 };
 
-export const ITEMS3D = ["beanie", "pumpkin", "crown", "rivalry-ribbon", "specs", "scarf", "frost", "streak-bandana", "streak-collar", "bow"] as const;
+export const ITEMS3D = ["beanie", "pumpkin", "crown", "rivalry-ribbon", "specs", "scarf", "frost", "streak-bandana", "streak-collar", "bow",
+  // what a pet is, not what it wears: its grown-up form (level 5) and its rare birth trait
+  "form-champion", "form-social", "form-cherished", "form-scrappy", "trait-halo", "trait-shades", "trait-sparkle", "trait-crown", "trait-comet"] as const;
 export const has3dItem = (sku: string) => (ITEMS3D as readonly string[]).includes(sku);
 
 /* ---------- materials ---------- */
@@ -252,9 +254,11 @@ function rosette() {
 /* ---------- face ---------- */
 
 /** Round lilac glasses, one unit wide, lenses facing +z, arms running back to the ears. */
-function specs(armLen: number) {
-  const g = new THREE.Group(), frame = plastic(C.specs, 0.42);
-  const lens = new THREE.MeshPhysicalMaterial({ color: 0xffffff, roughness: 0.04, metalness: 0, transparent: true, opacity: 0.16, clearcoat: 1, clearcoatRoughness: 0.03, depthWrite: false });
+function specs(armLen: number, dark = false) {
+  const g = new THREE.Group(), frame = dark ? plastic(0x1d1b22, 0.3) : plastic(C.specs, 0.42);
+  const lens = dark
+    ? new THREE.MeshPhysicalMaterial({ color: 0x15131a, roughness: 0.05, metalness: 0.2, transparent: true, opacity: 0.88, clearcoat: 1, clearcoatRoughness: 0.02 })
+    : new THREE.MeshPhysicalMaterial({ color: 0xffffff, roughness: 0.04, metalness: 0, transparent: true, opacity: 0.16, clearcoat: 1, clearcoatRoughness: 0.03, depthWrite: false });
   for (const side of [-1, 1]) {
     const eye = new THREE.Group();
     eye.add(mesh(new THREE.TorusGeometry(0.2, 0.046, 20, 72), frame));
@@ -482,6 +486,121 @@ function bow() {
   return g;
 }
 
+
+/* ---------- grown-up forms and rare traits ---------- */
+
+const starShape = (points: number, inner: number) => {
+  const s = new THREE.Shape();
+  for (let i = 0; i <= points * 2; i++) { const a = (i / (points * 2)) * Math.PI * 2 + Math.PI / 2, r = i % 2 ? inner : 1; const x = Math.cos(a) * r, y = Math.sin(a) * r; if (i) s.lineTo(x, y); else s.moveTo(x, y); }
+  return s;
+};
+const heartShape = () => {
+  const s = new THREE.Shape();
+  s.moveTo(0, -0.9); s.bezierCurveTo(-0.2, -0.65, -1, -0.25, -1, 0.25); s.bezierCurveTo(-1, 0.75, -0.4, 1, 0, 0.55); s.bezierCurveTo(0.4, 1, 1, 0.75, 1, 0.25); s.bezierCurveTo(1, -0.25, 0.2, -0.65, 0, -0.9);
+  return s;
+};
+const puffy = (shape: THREE.Shape, depth: number) => smooth(new THREE.ExtrudeGeometry(shape, { depth, bevelEnabled: true, bevelThickness: depth * 0.8, bevelSize: 0.12, bevelSegments: 4, curveSegments: 14 }));
+const glow = (color: number, intensity = 0.55) => new THREE.MeshStandardMaterial({ color, emissive: color, emissiveIntensity: intensity, roughness: 0.35, metalness: 0.3 });
+
+/** A gold laurel wreath round the head: two sprays of leaves meeting at the front (Champion). */
+function laurel() {
+  const g = new THREE.Group(), au = gold(0.35), leaf = new THREE.SphereGeometry(1, 18, 12);
+  const stem = new THREE.TorusGeometry(1, 0.025, 8, 64, Math.PI * 0.86);
+  for (const side of [-1, 1]) {
+    // a thin gold stem from the back round to the front, leaves in pairs along it
+    const st = mesh(stem, au);
+    st.rotation.set(Math.PI / 2, 0, side > 0 ? Math.PI * 0.07 : Math.PI * 1.07);
+    g.add(st);
+    for (let i = 0; i < 12; i++) {
+      const t = 0.08 + i * 0.072, a = side * t * Math.PI;
+      for (const up of [1, -1]) {
+        const m = mesh(leaf, au);
+        m.scale.set(0.17, 0.075, 0.035);
+        m.position.set(Math.sin(a) * 1.0, up * 0.07, Math.cos(a) * 1.0);
+        m.rotation.set(0, a + Math.PI / 2, up * side * 0.55);
+        g.add(m);
+      }
+    }
+  }
+  return g;
+}
+
+/** A garland of little flowers round the neck (Social). */
+function garland(f: Fit, s: Spec) {
+  const g = new THREE.Group(), n = neckOf(f, s), petalGeo = new THREE.SphereGeometry(1, 12, 8);
+  const cols = [0xf27b9b, 0xffcf4a, 0xffffff, 0xf59a5c, 0xc79cf2];
+  const centre = plastic(0xf5c542, 0.4), leafM = plastic(0x6fae55, 0.5);
+  const count = 14;
+  for (let i = 0; i < count; i++) {
+    const th = -1.7 + (i / (count - 1)) * 3.4, p = around(f, n.y - 0.01 - 0.02 * Math.cos(th), th, 0.03, n);
+    const fl = new THREE.Group(), petal = plastic(cols[i % cols.length], 0.45), r = 0.018 + n.rx * 0.02;
+    for (let k = 0; k < 5; k++) { const a = (k / 5) * Math.PI * 2, m = mesh(petalGeo, petal); m.scale.set(r, r * 0.65, r * 0.45); m.position.set(Math.cos(a) * r * 0.95, Math.sin(a) * r * 0.95, 0); m.rotation.z = a; fl.add(m); }
+    const c = mesh(petalGeo, centre); c.scale.setScalar(r * 0.55); c.position.z = r * 0.25; fl.add(c);
+    if (i % 2) { const l = mesh(petalGeo, leafM); l.scale.set(r * 1.2, r * 0.45, r * 0.3); l.position.set(r * 1.6, -r * 0.6, -r * 0.2); l.rotation.z = -0.6; fl.add(l); }
+    fl.position.copy(p);
+    fl.lookAt(p.clone().add(new THREE.Vector3(Math.sin(th), 0.15, Math.cos(th))));
+    g.add(fl);
+  }
+  return g;
+}
+
+/** Floating pink hearts and a soft glow (Cherished). */
+function hearts(f: Fit, s: Spec) {
+  const g = new THREE.Group(), geo = puffy(heartShape(), 0.25), m = glow(0xff7aa8, 0.45), H = s.head;
+  [[-0.42, 0.18, 0.9], [0.45, 0.05, 1.1], [0.3, 0.32, 0.7], [-0.3, -0.12, 0.8]].forEach(([x, y, sc], i) => {
+    const h = mesh(geo, m);
+    h.scale.setScalar(0.03 * sc);
+    h.position.set(x * (H.rx + 0.25) * 1.6, H.y + y * 0.6, H.z + 0.12);
+    h.userData.anim = { kind: "float", phase: i * 1.7 };
+    g.add(h);
+  });
+  return g;
+}
+
+/** A plaster on the cheek (Scrappy). */
+function plaster(s: Spec) {
+  const g = new THREE.Group(), F = s.face;
+  const band = mesh(new THREE.BoxGeometry(0.11, 0.035, 0.008), plastic(0xf3d2b0, 0.6));
+  const pad = mesh(new THREE.BoxGeometry(0.035, 0.03, 0.01), plastic(0xfbeee0, 0.6));
+  pad.position.z = 0.002;
+  g.add(band, pad);
+  g.position.set(F.w * 0.36, F.y - 0.08, F.z - 0.02);
+  g.rotation.set(0, 0.55, -0.5);
+  return g;
+}
+
+/** A golden halo floating above the head. */
+function halo(s: Spec) {
+  const H = s.head, r = H.rx * 0.78;
+  const m = mesh(new THREE.TorusGeometry(r, 0.016, 16, 80), glow(0xffd36b, 0.8));
+  m.rotation.x = Math.PI / 2 - 0.25;
+  m.position.set(0, H.crownY + 0.12, H.z);
+  m.userData.anim = { kind: "bob", phase: 0 };
+  return m;
+}
+
+/** Four-point sparkles twinkling round the head. */
+function sparkles(s: Spec) {
+  const g = new THREE.Group(), geo = puffy(starShape(4, 0.32), 0.12), H = s.head;
+  [[-1, 0.12, 1], [1.05, 0.02, 0.8], [0.7, 0.28, 0.6], [-0.75, -0.18, 0.55]].forEach(([x, y, sc], i) => {
+    const st = mesh(geo, glow(i % 2 ? 0xfff2c4 : 0xffd36b, 0.9));
+    st.scale.setScalar(0.035 * sc);
+    st.position.set(x * (H.rx + 0.12), H.y + y, H.z + 0.1);
+    st.userData.anim = { kind: "twinkle", phase: i * 1.3 };
+    g.add(st);
+  });
+  return g;
+}
+
+/** A small golden star on the cheek (Comet). */
+function comet(s: Spec) {
+  const F = s.face, st = mesh(puffy(starShape(5, 0.45), 0.2), glow(0xffc94a, 0.5));
+  st.scale.setScalar(0.026);
+  st.position.set(F.w * 0.34, F.y - 0.06, F.z - 0.045);
+  st.rotation.set(0, 0.45, 0.2);
+  return st;
+}
+
 /* ---------- putting it on ---------- */
 
 /** The piece built and fitted on a pet of this species, in the pet's own space; null if either has no 3D. */
@@ -525,7 +644,30 @@ export function buildItem(species: string, sku: string, opt: Partial<Opt> = {}):
     b.position.set(0, n.y - 0.005, n.cz + n.rz + 0.045);
     b.rotation.x = -0.12;
     out.add(b);
-  } else return null;
+  } else if (sku === "form-champion") {
+    const w = laurel();
+    w.scale.set(H.rx * 0.98, H.rx * 0.9, H.rz * 0.98);
+    w.position.set(0, H.y + 0.05, H.z);
+    w.rotation.x = H.tilt;
+    out.add(w);
+  } else if (sku === "form-social") out.add(garland(f, s));
+  else if (sku === "form-cherished") out.add(hearts(f, s));
+  else if (sku === "form-scrappy") out.add(plaster(s));
+  else if (sku === "trait-halo") out.add(halo(s));
+  else if (sku === "trait-shades") {
+    const g = specs(0.32, true);
+    g.scale.setScalar(s.face.w);
+    g.position.set(0, s.face.y, s.face.z + 0.02);
+    out.add(g);
+  } else if (sku === "trait-sparkle") out.add(sparkles(s));
+  else if (sku === "trait-crown") {
+    const c = crown();
+    c.scale.set(H.crownR * 0.75, H.crownR * 0.6, H.crownR * 0.7);
+    c.position.set(0, H.crownY - H.crownR * 0.05, H.z);
+    c.rotation.x = H.tilt * 0.6;
+    out.add(c);
+  } else if (sku === "trait-comet") out.add(comet(s));
+  else return null;
   out.traverse((x) => { if ((x as THREE.Mesh).isMesh) { (x as THREE.Mesh).castShadow = true; (x as THREE.Mesh).receiveShadow = true; } });
   return out;
 }

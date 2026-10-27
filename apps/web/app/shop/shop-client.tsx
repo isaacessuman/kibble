@@ -235,7 +235,7 @@ export function ShopClient() {
         <div><span className="ft-lbl ft-lbl--accent">The fitting room · Season 1 until {day(SEASON_END)}</span><h1 className="ft-h1">Dress {mine ? mine.name : "a pet"} up.</h1></div>
         <p className="ft-trust"><Shield /> Looks only: nothing here changes a riddle answer, a level, a field or a price on Predict and Trade. Try anything on for free.</p>
       </header>
-      {!data?.catalogue && <div className="ft-banner">Buying opens with the next pets contract upgrade. Everything can be tried on now.</div>}
+      {data && !data.catalogue && <div className="ft-banner">Buying opens with the next pets contract upgrade. Everything can be tried on now.</div>}
 
       <div className="ft-grid">
         <nav className="ft-rail" aria-label="Categories">
