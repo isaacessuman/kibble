@@ -3,6 +3,8 @@ import { join } from "node:path";
 
 const nextConfig: NextConfig = {
   reactStrictMode: true,
+  // dev only: 127.0.0.1 stands in for the old address when testing the move (lib/move.ts)
+  allowedDevOrigins: ["127.0.0.1"],
   images: { formats: ["image/webp"] },
   // pnpm workspace: trace from the repo root, and keep the big static assets and the local
   // file-store fallback out of the server bundle (Supabase is the store in production).

@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
+import { atOld } from "@/lib/move";
 
 /* "Install Kibble" (Isaac, 27 Oct): on a phone, a gentle offer to put Kibble on the home screen, where
    it opens full screen from its own icon, no store needed. Android installs it in one tap (the browser's
@@ -26,6 +27,7 @@ export function InstallPrompt() {
   const [chrome, setChrome] = useState(false);
 
   useEffect(() => {
+    if (atOld()) return; // the old address shows the moving bar instead
     const q = new URLSearchParams(location.search).get("install");
     const forced = q !== null;
     const standalone = matchMedia("(display-mode: standalone)").matches || (navigator as Navigator & { standalone?: boolean }).standalone === true;

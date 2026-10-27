@@ -5,6 +5,7 @@ import "./tokens.css";
 import "./components.css";
 import "./globals.css";
 import { InstallPrompt } from "@/components/install-prompt";
+import { MoveBar } from "@/components/move-bar";
 
 export const metadata: Metadata = {
   title: "Kibble",
@@ -36,7 +37,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
           href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600&family=Nunito:wght@500;600;700;800&family=DM+Mono:wght@500&display=swap"
         />
       </head>
-      <body>{children}<InstallPrompt /></body>
+      <body>{children}<InstallPrompt /><MoveBar /></body>
     </html>
   );
 }

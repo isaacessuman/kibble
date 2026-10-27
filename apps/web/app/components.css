@@ -895,3 +895,5 @@ a.card:hover{translate:0 -4px;box-shadow:0 22px 44px rgba(31,26,46,.14)}
 .kb-inst__sheet p{margin:0;font-size:13px;color:var(--ink-soft)}
 .kb-inst__sheet .kb-inst__go{width:100%;padding:14px}
 @media (min-width:900px){.kb-inst{display:none}}
+/* the moving bar (components/move-bar.tsx) shows on every screen, not just phones */
+@media (min-width:900px){.kb-inst.kb-move{display:flex;left:50%;right:auto;transform:translateX(-50%);width:min(760px,calc(100vw - 32px));border-radius:0 0 18px 18px}}

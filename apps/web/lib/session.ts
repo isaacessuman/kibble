@@ -45,3 +45,37 @@ export function clearSession() {
     /* ignore */
   }
 }
+
+/** Every guest pet kept in this browser: the current one first, then any earlier ones. */
+export function allSessions(): GuestSession[] {
+  const cur = loadSession();
+  let kept: GuestSession[] = [];
+  try { kept = JSON.parse(localStorage.getItem(`${KEY}.archive`) ?? "[]") as GuestSession[]; } catch { /* none */ }
+  return [...(cur ? [cur] : []), ...kept.filter((k) => k.accountId !== cur?.accountId)];
+}
+
+const isSession = (s: unknown): s is GuestSession => {
+  const x = s as GuestSession;
+  return !!x && typeof x.accountId === "string" && /^[a-z0-9._-]+\.guests\.kibble\.near$|^[a-z0-9._-]+\.players\.kibble\.near$/.test(x.accountId) && typeof x.petId === "string" && typeof x.petsKey === "string" && x.petsKey.startsWith("ed25519:") && typeof x.arenaKey === "string" && x.arenaKey.startsWith("ed25519:");
+};
+
+/** Guest pets brought from another address (lib/move.ts): added beside the ones already here, never
+    replacing them; the pet in use here stays in use. Returns the pets that are new here. */
+export function importSessions(list: unknown[]): GuestSession[] {
+  const incoming = list.filter(isSession);
+  const have = allSessions();
+  const fresh = incoming.filter((s) => !have.some((h) => h.accountId === s.accountId));
+  if (!fresh.length) return [];
+  try {
+    const cur = loadSession();
+    if (!cur) {
+      localStorage.setItem(KEY, JSON.stringify(fresh[0]));
+      const kept = JSON.parse(localStorage.getItem(`${KEY}.archive`) ?? "[]") as GuestSession[];
+      localStorage.setItem(`${KEY}.archive`, JSON.stringify([...kept, ...fresh.slice(1)]));
+    } else {
+      const kept = JSON.parse(localStorage.getItem(`${KEY}.archive`) ?? "[]") as GuestSession[];
+      localStorage.setItem(`${KEY}.archive`, JSON.stringify([...kept, ...fresh]));
+    }
+  } catch { return []; }
+  return fresh;
+}

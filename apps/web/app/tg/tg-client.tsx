@@ -4,13 +4,14 @@ import { useEffect, useState } from "react";
 import { loadSession } from "@/lib/session";
 import { StarsSheet, resumeAdoption, type StarsItem } from "./stars-sheet";
 import { useWallet } from "@/lib/wallet";
+import { telegramCarry } from "@/lib/move";
 
 /* The big pet (design A): the pet fills the screen with a speech bubble, three rings (full, happy,
    smart) and three big buttons. Inside Telegram it signs in with Telegram's initData, so the pets this
    person follows with @PlayKibbleBot show up at once; a guest pet or a wallet's pets join them. */
 
 type TgPet = { id: string; name: string; species: string; level: number; xp: number; xpToNext: number; kibble: number; mood: string; savingsNear: number; img: string; streak: number; week: string[]; next: { name: string; left: number } | null; friends: number; line: string | null; riddle: { id: string; yes: number } | null };
-type TgWebApp = { initData: string; ready: () => void; expand: () => void; setHeaderColor?: (c: string) => void; setBackgroundColor?: (c: string) => void; BackButton?: { hide: () => void }; HapticFeedback?: { impactOccurred: (s: string) => void } };
+type TgWebApp = { initData: string; CloudStorage?: Parameters<typeof telegramCarry>[0]; ready: () => void; expand: () => void; setHeaderColor?: (c: string) => void; setBackgroundColor?: (c: string) => void; BackButton?: { hide: () => void }; HapticFeedback?: { impactOccurred: (s: string) => void } };
 declare global { interface Window { Telegram?: { WebApp?: TgWebApp } } }
 
 const SDK = "https://telegram.org/js/telegram-web-app.js";
@@ -65,6 +66,8 @@ export function TgHome() {
         wa.setBackgroundColor?.("#fbf7ef");
         wa.BackButton?.hide();
       }
+      // pets carried over from the old address through Telegram's storage (lib/move.ts)
+      if (wa && initData) await telegramCarry(wa.CloudStorage).catch(() => []);
       // a Stars adoption paid while the app was closed lands here first
       if (wa && initData) await resumeAdoption().catch(() => null);
       const guest = loadSession()?.petId;
