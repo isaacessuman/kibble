@@ -1,5 +1,5 @@
 // Moves Crumb (pet #9) from relayer.kibble.near to crumb.kibble.near (Isaac, 27 Oct). Run from apps/web:
-//   node ../../scripts/move-crumb.mjs
+//   node scripts/move-crumb.mjs
 // It reads the relayer's key from .env (never printed), checks Crumb's owner and hold first, then
 // signs one nft_transfer (1 yoctoNEAR) and prints the transaction.
 import { readFileSync } from "node:fs";
