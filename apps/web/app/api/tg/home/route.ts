@@ -10,6 +10,7 @@ import { checkInitData } from "@/lib/tg-auth";
 import { markets } from "@/lib/odds";
 import { today, type Letter } from "@/lib/letter";
 import { validPetId } from "@/lib/ratelimit";
+import { tinted } from "@/lib/palette";
 
 export const runtime = "nodejs";
 
@@ -50,7 +51,7 @@ export async function POST(req: Request) {
           mood: pet.mood,
           savingsNear: pet.savingsNear ?? 0,
           // the cut-out (no background) when it is content, so it stands on the stage; its mood render otherwise
-          img: pet.mood === "content" ? cutoutFor(pet.species, outfitSlug(pet.looks ?? {}, shownItem(pet.outfit))) : renderFor(pet),
+          img: pet.mood === "content" ? (pet.looks?.dye ? cutoutFor(pet.species, outfitSlug(pet.looks ?? {}, shownItem(pet.outfit))) : tinted(cutoutFor(pet.species, outfitSlug(pet.looks ?? {}, shownItem(pet.outfit))), pet.species, pet.palette)) : renderFor(pet),
           streak: st?.streak ?? 0,
           week: st?.week.map((d) => d.state) ?? [],
           next: st?.next ? { name: st.next.name, left: st.next.left } : null,

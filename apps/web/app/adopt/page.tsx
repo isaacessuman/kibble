@@ -9,6 +9,7 @@ import { THOUGHT_NEAR, namePool } from "@/lib/pets";
 import { saveSession } from "@/lib/session";
 import { describeTxError, nearToYocto, useWallet } from "@/lib/wallet";
 import { PETS } from "@/lib/guest-sign";
+import { tinted } from "@/lib/palette";
 
 /* Three ways in: a connected wallet that pays the mint fee and the first bowl itself (the contract's
    mint fee + the food), Telegram Stars in the Mini App (the shelter makes a NEAR account and mints),
@@ -117,7 +118,7 @@ export default function Adopt() {
         <Nav />
         <section className="wrap section stack" style={{ alignItems: "center", textAlign: "center", gap: 20 }}>
           <span className="label" style={{ color: "var(--kibble-deep)" }}>Born just now on NEAR</span>
-          <PetSprite src={`/pets/${p.species}-${trait ?? "fed"}.webp`} species={p.species} name={p.name} size="min(380px, 100%)" onClick={() => {}} />
+          <PetSprite src={tinted(`/pets/${p.species}-${trait ?? "fed"}.webp`, p.species, p.palette)} species={p.species} name={p.name} size="min(380px, 100%)" onClick={() => {}} />
           <h1 className="display-xl">{p.name}</h1>
           <p className="body-lg muted" style={{ maxWidth: "40ch" }}>
             A {p.palette} {p.species} with the {cap(p.personality_id)} personality{trait ? ` and a rare ${trait}` : ""}. It belongs to <span className="num">{rolled.accountId}</span> and starts with {p.kibble} of 8 kibble.

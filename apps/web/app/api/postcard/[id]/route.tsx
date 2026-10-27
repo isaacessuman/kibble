@@ -1,3 +1,4 @@
+import { recolour, splitTint } from "@/lib/palette-server";
 import { callerIp, rateLimit, validPetId } from "@/lib/ratelimit";
 import { ImageResponse } from "next/og";
 import { readFile } from "node:fs/promises";
@@ -49,7 +50,7 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
   const mark = await bytesOf("brand/mark-og.png").then((b) => `data:image/png;base64,${b.toString("base64")}`).catch(() => null);
   const [backdrop, picture] = await Promise.all([
     dataUrl(`town/places/${PLACES[at] ? at : "lawn"}.jpg`).catch(() => null),
-    dataUrl(`pets/og/${renderFor(pet).replace("/pets/", "").replace(".webp", ".jpg")}`).catch(() => null),
+    bytesOf(`pets/og/${splitTint(renderFor(pet)).base.replace("/pets/", "").replace(".webp", ".jpg")}`).then(async (b) => `data:image/jpeg;base64,${(await recolour(b, pet.species, pet.palette, "jpeg")).toString("base64")}`).catch(() => null),
   ]);
   const fonts = [fredoka && { name: "Fredoka", data: fredoka, weight: 600 as const }, nunito && { name: "Nunito", data: nunito, weight: 700 as const }].filter(Boolean) as Array<{ name: string; data: ArrayBuffer; weight: 600 | 700 }>;
   const date = new Date().toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" });

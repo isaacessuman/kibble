@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { Badge, Button, Strip } from "@/components/kibble";
 import { ITEM_NAMES, ITEM_SLOTS, shownItem, type Pet } from "@/lib/pets";
+import { tinted } from "@/lib/palette";
 
 /* The wardrobe: four things on a rack, one per slot. Pick what the pet wears; anything it does
    not own yet is bought from its bowl in one call, and the NFT's picture changes on chain. */
@@ -55,7 +56,7 @@ export function Wardrobe({ pet, token, onDressed }: { pet: Pet; token: string; o
         <>
           <div className="row" style={{ gap: 14, alignItems: "center", flexWrap: "wrap" }}>
             {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img src={preview ? `/pets/${pet.species}-fed-${preview}.webp` : `/pets/${pet.species}-${pet.trait ?? "fed"}.webp`} alt={`${pet.name} ${preview ? `wearing ${ITEM_NAMES[preview]}` : "as is"}`} width={120} height={120} style={{ borderRadius: "var(--radius-md)", background: "var(--cream-100)", flex: "none" }} />
+            <img src={tinted(preview ? `/pets/${pet.species}-fed-${preview}.webp` : `/pets/${pet.species}-${pet.trait ?? "fed"}.webp`, pet.species, pet.palette)} alt={`${pet.name} ${preview ? `wearing ${ITEM_NAMES[preview]}` : "as is"}`} width={120} height={120} style={{ borderRadius: "var(--radius-md)", background: "var(--cream-100)", flex: "none" }} />
             <div className="row" style={{ gap: 8, flexWrap: "wrap", flex: 1, minWidth: 200 }} role="group" aria-label="Things to wear">
               {(items.length ? items : (["beanie", "scarf", "bow", "specs"] as const).map((slug) => ({ slug, slot: ITEM_SLOTS[slug], price: "0" }))).map((it) => {
                 const on = picked.includes(it.slug);

@@ -1,4 +1,5 @@
 import seed from "@content/seed.json";
+import { paletteTint, tinted } from "./palette";
 import personalities from "@content/personalities.json";
 import type { Mood, Species } from "@/components/kibble";
 import type { Form } from "./care-rules";
@@ -83,11 +84,12 @@ export function moodFor(kibble: number, daysUnvisited = 0): Mood {
 
 /** Which render to show when content: the dressed render when wearing something, else its
     grown-up form, else its rare trait, else the plain fed render. Otherwise the mood render. */
-export function renderFor(pet: Pick<Pet, "species" | "mood" | "trait"> & { outfit?: string[]; form?: Form; looks?: Worn }) {
+export function renderFor(pet: Pick<Pet, "species" | "mood" | "trait"> & { outfit?: string[]; form?: Form; looks?: Worn; palette?: string }) {
   // a shop outfit (pumpkin, frost, crown) shows over a classic one, as the NFT's own picture does
   const item = pet.mood === "content" ? outfitSlug(pet.looks ?? {}, shownItem(pet.outfit)) : null;
   const slug = item ? `fed-${item}` : pet.mood === "content" ? (pet.form ? `form-${pet.form}` : pet.trait ?? "fed") : pet.mood;
-  return `/pets/${pet.species}-${slug}.webp`;
+  // in the pet's birth colour (lib/palette.ts), unless a dye repaints it
+  return pet.looks?.dye ? `/pets/${pet.species}-${slug}.webp` : tinted(`/pets/${pet.species}-${slug}.webp`, pet.species, pet.palette);
 }
 
 /** What a thought costs, in NEAR, and the yield a savings jar earns, a year (an estimate until
@@ -133,7 +135,7 @@ export const namePool: string[] = seed.name_pool;
 
 /** How a pet is drawn with its shop looks: over its room, in its dye, inside its frame. A content
     pet with a room or a dye is drawn from its cut-out art; otherwise exactly as before. */
-export function lookFor(pet: Pick<Pet, "species" | "mood" | "trait"> & { outfit?: string[]; form?: Form; looks?: Worn }) {
+export function lookFor(pet: Pick<Pet, "species" | "mood" | "trait"> & { outfit?: string[]; form?: Form; looks?: Worn; palette?: string }) {
   const w = pet.looks ?? {};
   const content = pet.mood === "content";
   const room = content ? w.room : undefined;
@@ -141,14 +143,18 @@ export function lookFor(pet: Pick<Pet, "species" | "mood" | "trait"> & { outfit?
   const outfits = outfitsOf(w, pet.outfit);
   // two or more pieces can only be drawn as stacked layers over the cut-out
   const stacked = content && Object.keys(outfits).length > 1;
-  const cut = Boolean(room || dye || stacked);
-  const src = cut ? cutoutFor(pet.species, outfitSlug(w, shownItem(pet.outfit))) : renderFor(pet);
+  // a birth colour with an outfit on: the tinted cut-out under the outfit's own layer, so the outfit
+  // keeps its colours (a dye replaces the birth colour while it is worn)
+  const tint = !dye && content && !!paletteTint(pet.species, pet.palette) && Object.keys(outfits).length > 0;
+  const cut = Boolean(room || dye || stacked || tint);
+  const paint = (u: string) => (dye ? u : tinted(u, pet.species, pet.palette));
+  const src = cut ? paint(cutoutFor(pet.species, outfitSlug(w, shownItem(pet.outfit)))) : renderFor(pet);
   return {
     src,
     /** the cut-out has no idle loop: show the still */
     still: cut,
     /** drawn as layers (the plain cut-out, then each outfit piece) when on a room, dyed or stacked */
-    layers: cut ? layersFor(pet.species, content ? outfits : {}) : null,
+    layers: cut ? layersFor(pet.species, content ? outfits : {}).map((u, i) => (i === 0 ? paint(u) : u)) : null,
     room: room ? SCENES[room] ?? null : null,
     frame: w.frame ?? null,
     dye: dye ? DYES[dye] ?? null : null,

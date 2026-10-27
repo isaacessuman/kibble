@@ -107,5 +107,5 @@ export async function GET(_: Request, { params }: { params: Promise<{ id: string
     data: { model, signing_address: entry?.signing_address ?? null, tdx_quote_bytes: entry?.intel_quote ? entry.intel_quote.length / 2 : 0, nvidia: !!entry?.nvidia_payload, request_nonce: entry?.request_nonce ?? null, gateway: report?.gateway_attestation?.signing_address ?? null },
   });
 
-  return NextResponse.json({ pet: { id: pet.id, name: pet.name, species: pet.species, personality_id: pet.personality_id, thoughts: pet.thoughts, level: pet.level }, checks, checked_at: Date.now() });
+  return NextResponse.json({ pet: { id: pet.id, name: pet.name, species: pet.species, palette: pet.palette, personality_id: pet.personality_id, thoughts: pet.thoughts, level: pet.level }, checks, checked_at: Date.now() });
 }

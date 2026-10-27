@@ -1,3 +1,4 @@
+import { paletteTint } from "@/lib/palette";
 import { NextResponse } from "next/server";
 import { composePet } from "@/lib/pet3d-compose";
 import { has3d } from "@/lib/pet3d";
@@ -14,8 +15,10 @@ export async function GET(req: Request) {
   if (!has3d(species)) return NextResponse.json({ error: "no 3D model for that pet" }, { status: 404 });
   const wear = (u.searchParams.get("wear") ?? "").split(",").filter(has3dItem).slice(0, 5);
   const dye = u.searchParams.get("dye");
+  const pal = u.searchParams.get("palette");
+  const palette = pal && paletteTint(species, pal) ? pal : null;
   try {
-    const glb = await composePet(u.origin, species, wear, dye && DYES.has(dye) ? dye : null);
+    const glb = await composePet(u.origin, species, wear, dye && DYES.has(dye) ? dye : null, palette);
     return new NextResponse(Buffer.from(glb), { headers: { "Content-Type": "model/gltf-binary", "Cache-Control": "public, max-age=86400, immutable", "Netlify-Vary": "query", "Access-Control-Allow-Origin": "*" } });
   } catch (e) {
     return NextResponse.json({ error: e instanceof Error ? e.message.slice(0, 120) : "could not build the model" }, { status: 502 });

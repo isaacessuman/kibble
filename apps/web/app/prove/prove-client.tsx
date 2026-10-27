@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { Badge, Button, PageHero } from "@/components/kibble";
+import { tinted } from "@/lib/palette";
 
 type Check = { id: string; title: string; ok: boolean | null; detail: string; data?: Record<string, unknown> };
 type Result = { pet: { id: string; name: string; species: string; personality_id: string; thoughts: number; level: number }; checks: Check[]; checked_at: number };
@@ -138,7 +139,7 @@ export function ProveClient({ initialId }: { initialId: string }) {
         <section className="stack" style={{ gap: 14 }}>
           <div className={`pv-subject ${allIn && passed === result.checks.length ? "pv-subject--sealed" : ""}`}>
             {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img src={`/pets/${result.pet.species}-fed.webp`} alt="" width={112} height={112} className="pv-subject__img" />
+            <img src={tinted(`/pets/${result.pet.species}-fed.webp`, result.pet.species, (result.pet as { palette?: string }).palette)} alt="" width={112} height={112} className="pv-subject__img" />
             <div className="stack" style={{ gap: 4, minWidth: 0 }}>
               <span className="label muted">Pet #{result.pet.id} · {result.pet.personality_id} · level {result.pet.level} · {result.pet.species}</span>
               <h2 className="display-md">{result.pet.name}, {result.pet.thoughts} {result.pet.thoughts === 1 ? "thought" : "thoughts"} so far</h2>

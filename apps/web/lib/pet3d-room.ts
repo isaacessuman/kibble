@@ -13,7 +13,7 @@ import { composePet } from "./pet3d-compose";
    USDZ and keeps it in public file storage (Supabase Storage, bucket "ar"), named by what it shows.
    Every iPhone browser, Safari included, opens this hosted file. */
 
-const VERSION = "1";
+const VERSION = "2";
 const BUCKET = "ar";
 const base = () => process.env.SUPABASE_URL?.replace(/\/$/, "");
 const key = () => process.env.SUPABASE_SERVICE_KEY ?? "";
@@ -100,17 +100,17 @@ async function toThree(glb: Uint8Array): Promise<THREE.Scene> {
 }
 
 /** The public address of this look's USDZ, built and stored the first time it is asked for. */
-export async function roomUsdzUrl(origin: string, species: string, wear: string[], dye: string | null): Promise<string> {
+export async function roomUsdzUrl(origin: string, species: string, wear: string[], dye: string | null, palette: string | null = null): Promise<string> {
   const B = base();
   if (!B || !key()) throw new Error("file storage is not configured");
   const items = wear.slice().sort();
-  const name = `${species}-${createHash("sha256").update(`${VERSION}|${species}|${items.join(",")}|${dye ?? ""}`).digest("hex").slice(0, 16)}.usdz`;
+  const name = `${species}-${createHash("sha256").update(`${VERSION}|${species}|${items.join(",")}|${dye ?? ""}${palette ? `|${palette}` : ""}`).digest("hex").slice(0, 16)}.usdz`;
   const url = `${B}/storage/v1/object/public/${BUCKET}/${name}`;
   if ((await fetch(url, { method: "HEAD", cache: "no-store" })).ok) return url;
   const auth = { apikey: key(), Authorization: `Bearer ${key()}` };
   // the bucket, made public once (an "already exists" answer is fine)
   await fetch(`${B}/storage/v1/bucket`, { method: "POST", headers: { ...auth, "Content-Type": "application/json" }, body: JSON.stringify({ id: BUCKET, name: BUCKET, public: true }) }).catch(() => undefined);
-  const usdz = await exportUsdz(await toThree(await composePet(origin, species, items, dye)));
+  const usdz = await exportUsdz(await toThree(await composePet(origin, species, items, dye, palette)));
   const up = await fetch(`${B}/storage/v1/object/${BUCKET}/${name}`, { method: "POST", headers: { ...auth, "Content-Type": "model/vnd.usdz+zip", "x-upsert": "true", "cache-control": "31536000" }, body: Buffer.from(usdz) });
   if (!up.ok) throw new Error(`storage ${up.status}`);
   return url;

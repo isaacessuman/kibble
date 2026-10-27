@@ -375,7 +375,7 @@ async function newDuelFor(petId: string, before: number): Promise<number> {
 }
 
 function Fighter({ pet, answer, won, draw, stake }: { pet: DuelTranscript["pets"]["a"]; answer: string; won: boolean; draw: boolean; stake: string }) {
-  const lite = { species: pet.species, mood: pet.mood, trait: pet.rare_trait === "none" ? null : pet.rare_trait } as const;
+  const lite = { species: pet.species, mood: pet.mood, trait: pet.rare_trait === "none" ? null : pet.rare_trait, palette: pet.palette } as const;
   return (
     <div className="stack" style={{ alignItems: "center", textAlign: "center", gap: 12 }}>
       <div style={{ borderRadius: "var(--radius-md)", boxShadow: won ? "0 0 0 6px var(--gold-fill)" : undefined }}>

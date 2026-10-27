@@ -14,13 +14,13 @@ import { createPortal } from "react-dom";
 
 type Mode = "android" | "ios" | "other";
 
-export function ArButton({ species, wear = [], dye = null, name, className }: { species: string; wear?: string[]; dye?: string | null; name: string; className?: string }) {
+export function ArButton({ species, wear = [], dye = null, palette = null, name, className }: { species: string; wear?: string[]; dye?: string | null; palette?: string | null; name: string; className?: string }) {
   const [mode, setMode] = useState<Mode | null>(null);
   const [note, setNote] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const hosted = useRef<{ key: string; url: string } | null>(null);
   const items = wear.slice().sort().join(",");
-  const query = `species=${encodeURIComponent(species)}${items ? `&wear=${encodeURIComponent(items)}` : ""}${dye ? `&dye=${encodeURIComponent(dye)}` : ""}`;
+  const query = `species=${encodeURIComponent(species)}${items ? `&wear=${encodeURIComponent(items)}` : ""}${dye ? `&dye=${encodeURIComponent(dye)}` : ""}${palette && !dye ? `&palette=${encodeURIComponent(palette.toLowerCase())}` : ""}`;
 
   useEffect(() => {
     // any iPhone or iPad browser (Chrome there doesn't always say it supports AR links, but opens them)

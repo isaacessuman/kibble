@@ -7,6 +7,7 @@ import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
 import { buildItem } from "@/lib/pet3d-items";
 import { DYE3D } from "@/lib/pet3d";
+import { BASE_HUE_3D, paletteTint } from "@/lib/palette";
 
 /* A pet in real 3D (Isaac, 27 Oct): its own model (public/pets/3d/<species>.glb, made from the pet's
    art), lit like a studio with a soft contact shadow, turned by dragging, zoomed by pinch or wheel.
@@ -15,7 +16,7 @@ import { DYE3D } from "@/lib/pet3d";
    shift its colours like the shop's 2D dyes. Movement stops for anyone who turned motion off. */
 
 export type Pet3DHandle = { hop: () => void };
-type Props = { species: string; wear?: string[]; dye?: string | null; mood?: string; autoRotate?: boolean; className?: string; label?: string; onTap?: () => void; src?: string };
+type Props = { species: string; wear?: string[]; dye?: string | null; palette?: string | null; mood?: string; autoRotate?: boolean; className?: string; label?: string; onTap?: () => void; src?: string };
 
 
 const loader = (() => {
@@ -36,11 +37,11 @@ export const loadModel = (url: string) => {
   return cache.get(url)!.then((g) => g.clone(true));
 };
 
-export const Pet3D = forwardRef<Pet3DHandle, Props>(function Pet3D({ species, wear = [], dye = null, mood = "content", autoRotate = true, className, label, onTap, src }, ref) {
+export const Pet3D = forwardRef<Pet3DHandle, Props>(function Pet3D({ species, wear = [], dye = null, palette = null, mood = "content", autoRotate = true, className, label, onTap, src }, ref) {
   const box = useRef<HTMLDivElement>(null);
   const [state, setState] = useState<"loading" | "ready" | "failed">("loading");
-  const live = useRef({ wear, dye, mood, hop: 0, show: 0, onTap });
-  live.current.dye = dye; live.current.mood = mood; live.current.onTap = onTap;
+  const live = useRef({ wear, dye, palette, mood, hop: 0, show: 0, onTap });
+  live.current.dye = dye; live.current.palette = palette; live.current.mood = mood; live.current.onTap = onTap;
   const api = useRef<{ setWear: (w: string[]) => void; hop: () => void } | null>(null);
   useImperativeHandle(ref, () => ({ hop: () => api.current?.hop() }), []);
 
@@ -110,18 +111,31 @@ export const Pet3D = forwardRef<Pet3DHandle, Props>(function Pet3D({ species, we
     pet.add(body);
     scene.add(pet);
 
-    // dyes: a hue turn, saturation and brightness on the pet's own colours (not its outfit's)
-    const uHue = { value: 0 }, uSat = { value: 1 }, uBri = { value: 1 };
+    // dyes and birth colours: a hue turn, saturation and brightness on the pet's own colours (not its
+    // outfit's). A dye repaints the whole pet; a birth colour (lib/palette.ts) turns only the body's
+    // own colour, leaving the belly, cheeks and eyes as made
+    const uHue = { value: 0 }, uSat = { value: 1 }, uBri = { value: 1 }, uMask = { value: 0 }, uBase = { value: BASE_HUE_3D[species] ?? 0 };
     const tintable = (m: THREE.Material) => {
       m.onBeforeCompile = (sh) => {
-        sh.uniforms.uHue = uHue; sh.uniforms.uSat = uSat; sh.uniforms.uBri = uBri;
-        sh.fragmentShader = "uniform float uHue; uniform float uSat; uniform float uBri;\n" + sh.fragmentShader.replace("#include <map_fragment>", `#include <map_fragment>
+        Object.assign(sh.uniforms, { uHue, uSat, uBri, uMask, uBase });
+        sh.fragmentShader = "uniform float uHue; uniform float uSat; uniform float uBri; uniform float uMask; uniform float uBase;\n" + sh.fragmentShader.replace("#include <map_fragment>", `#include <map_fragment>
           { vec3 c = diffuseColor.rgb; float a = uHue; float co = cos(a), si = sin(a);
             mat3 h = mat3(0.213+0.787*co-0.213*si, 0.213-0.213*co+0.143*si, 0.213-0.213*co-0.787*si,
                           0.715-0.715*co-0.715*si, 0.715+0.285*co+0.140*si, 0.715-0.715*co+0.715*si,
                           0.072-0.072*co+0.928*si, 0.072-0.072*co-0.283*si, 0.072+0.928*co+0.072*si);
-            c = h * c; float l = dot(c, vec3(0.2126, 0.7152, 0.0722)); c = mix(vec3(l), c, uSat) * uBri;
-            diffuseColor.rgb = clamp(c, 0.0, 1.0); }`);
+            float w = 1.0;
+            if (uMask > 0.5) {
+              vec3 s = pow(max(c, vec3(0.0)), vec3(1.0 / 2.2));
+              float mx = max(s.r, max(s.g, s.b)), mn = min(s.r, min(s.g, s.b)), d = mx - mn;
+              float sat = mx > 0.0 ? d / mx : 0.0, hh = 0.0;
+              if (d > 0.0) { if (mx == s.r) hh = mod((s.g - s.b) / d, 6.0); else if (mx == s.g) hh = (s.b - s.r) / d + 2.0; else hh = (s.r - s.g) / d + 4.0; hh *= 60.0; }
+              float dist = abs(hh - uBase); dist = min(dist, 360.0 - dist);
+              float nearH = 1.0 - clamp((dist - 30.0) / 30.0, 0.0, 1.0);
+              float lo = uBase < 60.0 ? 0.14 : 0.03, span = uBase < 60.0 ? 0.18 : 0.1; // as lib/palette.ts bodyWeight
+              w = nearH * clamp((sat - lo) / span, 0.0, 1.0);
+            }
+            vec3 t = h * c; float l = dot(t, vec3(0.2126, 0.7152, 0.0722)); t = mix(vec3(l), t, uSat) * uBri;
+            diffuseColor.rgb = mix(c, clamp(t, 0.0, 1.0), w); }`);
       };
       m.needsUpdate = true;
     };
@@ -221,9 +235,11 @@ export const Pet3D = forwardRef<Pet3DHandle, Props>(function Pet3D({ species, we
         if (a.kind === "twinkle") { const k = 0.7 + 0.4 * Math.abs(Math.sin(t * 1.8 + a.phase)); o.scale.copy(b.s).multiplyScalar(k); o.rotation.z = t * 0.6 + a.phase; }
       });
       const d = L.dye && L.dye !== "dye-aurora" ? DYE3D[L.dye] : null;
-      uHue.value = L.dye === "dye-aurora" ? (t * 0.6) % (Math.PI * 2) : d ? (d[0] * Math.PI) / 180 : 0;
-      uSat.value = d ? d[1] : L.dye === "dye-aurora" ? 1.15 : 1;
-      uBri.value = d ? d[2] : 1;
+      const birth = !L.dye ? paletteTint(species, L.palette, "model") : null;
+      uMask.value = birth ? 1 : 0;
+      uHue.value = L.dye === "dye-aurora" ? (t * 0.6) % (Math.PI * 2) : d ? (d[0] * Math.PI) / 180 : birth ? (birth.hue * Math.PI) / 180 : 0;
+      uSat.value = d ? d[1] : L.dye === "dye-aurora" ? 1.15 : birth ? birth.sat : 1;
+      uBri.value = d ? d[2] : birth ? birth.bri : 1;
       controls.update();
       renderer.render(scene, camera);
       raf = requestAnimationFrame(tick);

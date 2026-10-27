@@ -14,6 +14,7 @@ import { ArButton } from "@/components/pet3d/ar-button";
 import { has3d } from "@/lib/pet3d";
 import { shownItem, type Pet } from "@/lib/pets";
 import type { Species } from "@/components/kibble";
+import { tinted } from "@/lib/palette";
 
 /* The fitting room (the looks shop). Built on how the big avatar editors work (Roblox, Pokémon GO's
    style shop, Animal Crossing's Able Sisters, ZEPETO): the pet stands centre stage in its room,
@@ -252,7 +253,7 @@ export function ShopClient() {
             {pets.map((p) => (
               <button key={p.id} type="button" role="radio" aria-checked={who === p.id} className={`ft-chip${who === p.id ? " is-on" : ""}`} onClick={() => setWho(p.id)}>
                 {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img src={cutoutFor(p.species, outfitSlug(p.looks ?? {}, shownItem(p.outfit)))} alt="" width={28} height={28} />{p.name}
+                <img src={tinted(cutoutFor(p.species, outfitSlug(p.looks ?? {}, shownItem(p.outfit))), p.species, p.palette)} alt="" width={28} height={28} />{p.name}
               </button>
             ))}
             <span className="ft-who__sep">{pets.length ? "or try on a" : "Try on a"}</span>
@@ -263,9 +264,9 @@ export function ShopClient() {
               </button>
             ))}
           </div>
-          <Stage species={pet.species} fit={shown} name={shownName} bump={bump} said={said} />
+          <Stage species={pet.species} palette={pet.palette} fit={shown} name={shownName} bump={bump} said={said} />
           <div className="ft-tools">
-            {has3d(pet.species) && <ArButton species={pet.species} wear={[shown.head, shown.neck, shown.face].filter((x): x is string => !!x)} dye={shown.dye && shown.dye !== "dye-aurora" ? shown.dye : null} name={shownName} className="ft-tool ft-tool--ar" />}
+            {has3d(pet.species) && <ArButton species={pet.species} palette={pet.palette} wear={[shown.head, shown.neck, shown.face].filter((x): x is string => !!x)} dye={shown.dye && shown.dye !== "dye-aurora" ? shown.dye : null} name={shownName} className="ft-tool ft-tool--ar" />}
             <button type="button" className="ft-tool" onClick={undo} disabled={!history.length}>Undo</button>
             <button type="button" className="ft-tool" onClick={reset}>Reset</button>
             <button type="button" className="ft-tool" onClick={randomise}>Surprise me</button>
@@ -343,7 +344,7 @@ function Shield() {
 
 /** The live pet: it breathes and bobs, turns when dragged (a paper-cutout turn, flipping at the side),
     hops with a sparkle when something new goes on, and says hello in a new voice. */
-function Stage({ species, fit, name, bump, said }: { species: Species; fit: Fit; name: string; bump: number; said: string | null }) {
+function Stage({ species, palette, fit, name, bump, said }: { species: Species; palette?: string; fit: Fit; name: string; bump: number; said: string | null }) {
   const [angle, setAngle] = useState(0);
   const drag = useRef<{ x: number; a: number } | null>(null);
   const [held, setHeld] = useState(false);
@@ -362,7 +363,7 @@ function Stage({ species, fit, name, bump, said }: { species: Species; fit: Fit;
       {!room && <span className="ft-stage__floor" aria-hidden="true" />}
       {has3d(species) ? (
         // the pet in real 3D (Isaac, 27 Oct): drag to turn it all the way round, pinch to zoom, tap to hop
-        <Pet3D species={species} wear={[fit.head, fit.neck, fit.face].filter((x): x is string => !!x)} dye={fit.dye ?? null} autoRotate={false} className="ft-3d" label={`${name} in 3D${[fit.head, fit.neck, fit.face].some(Boolean) ? `, wearing ${[fit.head, fit.neck, fit.face].filter((x): x is string => !!x).map(itemName).join(", ")}` : ""}: drag to turn, tap to make it hop`} />
+        <Pet3D species={species} palette={palette} wear={[fit.head, fit.neck, fit.face].filter((x): x is string => !!x)} dye={fit.dye ?? null} autoRotate={false} className="ft-3d" label={`${name} in 3D${[fit.head, fit.neck, fit.face].some(Boolean) ? `, wearing ${[fit.head, fit.neck, fit.face].filter((x): x is string => !!x).map(itemName).join(", ")}` : ""}: drag to turn, tap to make it hop`} />
       ) : (<>
       <div className={`ft-turn${held ? " is-held" : ""}`} style={{ transform: `rotateY(${angle}deg)` }}>
         <div key={bump} className="ft-hop">

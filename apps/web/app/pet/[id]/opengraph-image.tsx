@@ -1,3 +1,4 @@
+import { recolour, splitTint } from "@/lib/palette-server";
 import { ImageResponse } from "next/og";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
@@ -16,7 +17,9 @@ const SITE = process.env.NEXT_PUBLIC_SITE_URL ?? process.env.URL ?? "https://pla
 
 /** The pet render as a data URL. The renderer cannot decode webp or fetch localhost, so small JPEG
     copies live in public/pets/og: read from disk in development, fetched from the site in production. */
-async function renderData(path: string) {
+async function renderData(tintedPath: string, species: string) {
+  // the share picture in the pet's birth colour (lib/palette.ts): the plain one, recoloured here
+  const { base: path, palette } = splitTint(tintedPath);
   const file = path.replace("/pets/", "").replace(".webp", ".jpg");
   let bytes: Buffer;
   if (process.env.NODE_ENV === "development") {
@@ -26,6 +29,7 @@ async function renderData(path: string) {
     if (!r.ok) throw new Error(`render ${r.status}`);
     bytes = Buffer.from(await r.arrayBuffer());
   }
+  if (palette) bytes = await recolour(bytes, species, palette, "jpeg");
   return `data:image/jpeg;base64,${bytes.toString("base64")}`;
 }
 
@@ -50,7 +54,7 @@ async function font(family: string, weight: number) {
 export default async function Image({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   const [pet, memory, fredoka, nunito] = await Promise.all([livePet(id).catch(() => null), loadMemory(id).catch(() => null), font("Fredoka", 600), font("Nunito", 700)]);
-  const picture = pet ? await renderData(renderFor(pet)).catch(() => null) : null;
+  const picture = pet ? await renderData(renderFor(pet), pet.species).catch(() => null) : null;
   const mark = await markData().catch(() => null);
   const lately = memory?.events.slice(-2).map((e) => e.text).join(" ") ?? "";
   const fonts = [fredoka && { name: "Fredoka", data: fredoka, weight: 600 as const }, nunito && { name: "Nunito", data: nunito, weight: 700 as const }].filter(Boolean) as Array<{ name: string; data: ArrayBuffer; weight: 600 | 700 }>;

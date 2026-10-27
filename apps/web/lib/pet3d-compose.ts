@@ -6,6 +6,7 @@ import sharp from "sharp";
 import * as THREE from "three";
 import { buildItem, has3dItem } from "./pet3d-items";
 import { DYE3D } from "./pet3d";
+import { recolour } from "./palette-server";
 
 /* One complete model of a pet as it looks: its 3D body, its outfit (the same hand-made pieces as on
    screen, lib/pet3d-items.ts), and its dye baked into its colours. "See it in my room" on Android hands
@@ -22,10 +23,13 @@ async function read(io: WebIO, url: string): Promise<Document> {
 }
 
 /** The colour texture as JPEG (with the dye baked in, if any): phones' AR viewers don't read WebP. */
-async function asJpeg(tex: Texture, dye: [number, number, number] | null) {
+async function asJpeg(tex: Texture, dye: [number, number, number] | null, species: string, palette: string | null) {
   const img = tex.getImage();
   if (!img) return;
-  let im = sharp(Buffer.from(img));
+  // a dye repaints the whole pet; otherwise its birth colour turns the body's own colour (lib/palette.ts)
+  let buf: Buffer = Buffer.from(img);
+  if (!dye && palette) buf = await recolour(buf, species, palette, "jpeg", "model");
+  let im = sharp(buf);
   if (dye) im = im.modulate({ hue: dye[0], saturation: dye[1], brightness: dye[2] });
   tex.setImage(new Uint8Array(await im.jpeg({ quality: 90 }).toBuffer())).setMimeType("image/jpeg").setURI(`${tex.getName() || "colour"}.jpg`);
 }
@@ -63,16 +67,16 @@ function addPiece(doc: Document, parent: ReturnType<Document["createNode"]>, pie
   });
 }
 
-export async function composePet(origin: string, species: string, wear: string[], dye: string | null): Promise<Uint8Array> {
+export async function composePet(origin: string, species: string, wear: string[], dye: string | null, palette: string | null = null): Promise<Uint8Array> {
   const items = wear.filter(has3dItem).sort();
-  const key = `${species}|${items.join(",")}|${dye ?? ""}`;
+  const key = `${species}|${items.join(",")}|${dye ?? ""}|${palette ?? ""}`;
   const hit = cache.get(key);
   if (hit) return hit;
   const io = new WebIO().registerExtensions(ALL_EXTENSIONS);
   const doc = await read(io, `${origin}/pets/3d/${species}.glb`);
   const d = dye ? DYE3D[dye] : null;
   // the dye goes on the pet's own colours only (its outfit keeps its own)
-  for (const t of doc.getRoot().listTextures()) await asJpeg(t, d);
+  for (const t of doc.getRoot().listTextures()) await asJpeg(t, d, species, palette);
   for (const e of doc.getRoot().listExtensionsUsed()) if (e.extensionName === "EXT_texture_webp") e.dispose();
   const scene = doc.getRoot().getDefaultScene() ?? doc.getRoot().listScenes()[0];
   const root = doc.createNode("pet").setScale([ROOM_SIZE, ROOM_SIZE, ROOM_SIZE]);

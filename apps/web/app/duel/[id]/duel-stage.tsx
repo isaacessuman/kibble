@@ -128,7 +128,7 @@ export function DuelStage({ duel: initialDuel, transcript: initialTranscript, na
 }
 
 function Fighter({ pet, text, typing, state }: { pet: DuelTranscript["pets"]["a"]; text: string; typing: boolean; state: "" | "winner" | "loser" | "draw" }) {
-  const lite = { species: pet.species, mood: pet.mood, trait: pet.rare_trait === "none" ? null : pet.rare_trait } as const;
+  const lite = { species: pet.species, mood: pet.mood, trait: pet.rare_trait === "none" ? null : pet.rare_trait, palette: pet.palette } as const;
   return (
     <div className={`kb-fighter kb-fighter--${state || "none"}`}>
       <PetSprite src={renderFor(lite)} species={pet.species} name={pet.name} level={pet.level} size="min(260px, 100%)" react={state === "winner" ? { kind: "cheer", key: 1 } : null} />
