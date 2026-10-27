@@ -397,3 +397,7 @@ html[data-kt-palette="cvd"] .kt-lrow i.is-dn{background:#f2994a1f}html[data-kt-p
 }
 @keyframes koProfUp{from{transform:translateY(24px);opacity:0}to{transform:none;opacity:1}}
 @media (prefers-reduced-motion:reduce){.ko-prof{animation:none}}
+
+/* A buy that can only lose (27 Oct): said plainly before the wallet opens. */
+.ko-note.is-warn{background:#fff4e5;border:1px solid #f5c27a;color:#7a3e00}
+.kt-warn{margin:6px 0 0;font-size:12px;line-height:1.45;color:#b45309}

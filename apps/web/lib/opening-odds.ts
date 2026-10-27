@@ -160,3 +160,17 @@ export function sundayOpening(pets: Array<{ level: number; wins: number; id: str
 
 /** A season: priced like one Sunday of its whole field (the table rewards the same strength every week). */
 export const seasonOpening = (pets: Array<{ level: number; wins: number; id: string }>) => sundayOpening(pets).ppm;
+
+/** Market depth that follows the pool (Isaac, 27 Oct): each kind of market puts a set share of the pool's
+    value at stake (its worst case, b·ln n at even odds), so when people deposit on Earn new markets get
+    deeper by themselves. The shares match today's depth on a pool of about 12 NEAR: a duel or riddle ~6%
+    (b ≈ 1 NEAR), a Sunday ~30%, a season ~20%. The contract still caps one market at 40% of the pool and
+    all of them at 90%. Returns b in yocto, whole micro-NEAR. */
+export const DEPTH_SHARE = { duel: 0.06, riddle: 0.06, tournament: 0.3, season: 0.2 } as const;
+export function depthB(kind: keyof typeof DEPTH_SHARE, outcomes: number, poolValueNear: number): bigint {
+  const stake = Math.max(0.06, DEPTH_SHARE[kind] * poolValueNear);
+  const b = stake / Math.log(Math.max(2, outcomes));
+  return BigInt(Math.floor(b * 1e6)) * 10n ** 18n;
+}
+/** What a market puts at stake (NEAR): b·ln(1/p_min) opened at prices, b·ln n at even odds. */
+export const stakeOf = (b: bigint, outcomes: number, ppm?: number[]) => (Number(b / 10n ** 18n) / 1e6) * (ppm ? Math.log(1e6 / Math.min(...ppm)) : Math.log(outcomes));

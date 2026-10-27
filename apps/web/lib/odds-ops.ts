@@ -13,7 +13,7 @@ import { DUEL_B, RIDDLE_B, SEASON_B, takesOpening, type Opening, tournamentB, bo
 import { signedPetAnswer, signedRiddleVerdict, type AnswerProof, type RiddleProof } from "./referee";
 import { commitPending, drawBracketRiddles, dropBracketRiddles, tournamentOf, weekMarket, weekOf } from "./tournament";
 import { pickRiddle, type Riddle } from "./riddles";
-import { RIDDLE_DAY_DIFFICULTY, duelOpening, riddleOpening, seasonOpening, sundayOpening, tiltedB } from "./opening-odds";
+import { RIDDLE_DAY_DIFFICULTY, depthB, duelOpening, riddleOpening, seasonOpening, stakeOf, sundayOpening, tiltedB } from "./opening-odds";
 import { SEASONS, seasonMarket, standings } from "./season";
 import { checkAlerts } from "./odds-alerts";
 import { holdOf, holdingMarkets } from "./odds-holds";
@@ -76,10 +76,25 @@ async function ownersOf(ids: string[]): Promise<string[]> {
 /** The first market id opened under odds upgrade 7 (set after the deploy; older riddle markets keep their old commit path). */
 const UPGRADE7_FROM = ODDS_UPGRADE7_FROM;
 
-async function canFund(outcomes: number, b: string): Promise<boolean> {
+/** The pool's value (free + reserved), NEAR; null when the chain doesn't answer. */
+async function poolValue(): Promise<number | null> {
+  const bk = await book().catch(() => null);
+  return bk ? (Number(BigInt(bk.pool) / 10n ** 18n) + Number(BigInt(bk.reserved) / 10n ** 18n)) / 1e6 : null;
+}
+/** A new market's depth and opening: b from the pool's size (depthB), shrunk to keep its stake when it
+    opens at measured odds (tiltedB), and the stake it will take. */
+async function sizing(kind: "duel" | "riddle" | "tournament" | "season", n: number, ppm: number[], fallbackB: string, order?: number[]): Promise<{ o: Opening | undefined; stake: number }> {
+  const v = await poolValue();
+  const b0 = v ? depthB(kind, n, v) : BigInt(fallbackB);
+  if (!(await takesOpening())) return { o: undefined, stake: stakeOf(BigInt(fallbackB), n) };
+  const b = tiltedB(b0, ppm);
+  return { o: { prices: ppm, b: b.toString(), ...(order ? { order } : {}) }, stake: stakeOf(b, n, ppm) };
+}
+
+async function canFund(stake: number): Promise<boolean> {
   const bk = await book().catch(() => null);
   if (!bk) return true; // let the contract decide
-  const need = (Number(BigInt(b) / 10n ** 18n) / 1e6) * Math.log(outcomes);
+  const need = stake;
   const pool = Number(BigInt(bk.pool) / 10n ** 18n) / 1e6, reserved = Number(BigInt(bk.reserved) / 10n ** 18n) / 1e6;
   // the contract's exposure caps (upgrade 7): one market at most 40% of the pool, all at most 90%
   const value = pool + reserved;
@@ -152,7 +167,7 @@ async function featured(now: number): Promise<string> {
   if (!ps || !fs) return "featured skipped: missing keys";
   // the market must be fundable before the duel exists: the house key can't cancel a duel it made,
   // so a market that then fails to open would strand the duel and its stake until it expires
-  if (!(await canFund(2, DUEL_B))) return "featured skipped: the house pool can't fund a duel market (fund the pool)";
+  if (!(await canFund((await sizing("duel", 2, duelOpening(petA.level, petB.level), DUEL_B)).stake))) return "featured skipped: the house pool can't fund a duel market (fund the pool)";
   if (!(await insertDoc(mark, "misc", { at: now, a: petA.id, b: petB.id } satisfies Slot).catch(() => false))) return "featured slot taken by another run";
   let outcome: unknown;
   try {
@@ -231,7 +246,7 @@ async function openFeatured(mark: string, s: Slot, duelId: number, bell: number,
     await snapshot(snapKey.duel(duelId), [petA, petB]);
     // upgrade 13: the market opens at the measured odds of these two brains, not at 50/50
     const prices = duelOpening(petA.level, petB.level);
-    const o: Opening | undefined = (await takesOpening()) ? { prices, b: tiltedB(BigInt(DUEL_B), prices).toString() } : undefined;
+    const { o } = await sizing("duel", 2, prices, DUEL_B);
     await openDuelMarket(duelId, petA.id, petB.id, bell, HOUSE_BARRED, o);
   }
   // the riddle is fixed now, before the duel is accepted (lib/arena.ts commitDuelRiddle)
@@ -311,7 +326,7 @@ async function sunday(now: number): Promise<string> {
     if (field.length < 2) throw new Error("not enough awake pets for a Sunday market");
     const owners = await ownersOf(field.map((p) => p.id));
     // the pool must cover the market's worst case first; a short pool tries again next hour
-    if (!(await canFund(field.length, tournamentB(field.length)))) throw new Error("the house pool can't fund a Sunday market (fund the pool)");
+    if (!(await canFund((await sizing("tournament", field.length, sundayOpening(field.map((p) => ({ id: p.id, level: p.level, wins: p.duel_wins }))).ppm, tournamentB(field.length))).stake))) throw new Error("the house pool can't fund a Sunday market (fund the pool)");
     // the levels the bracket plays at (models and draws), fixed now, before anyone trades
     await snapshot(snapKey.week(week), field);
     // upgrade 10: the bracket's riddles are drawn and committed now, and the levels go on chain too
@@ -323,7 +338,7 @@ async function sunday(now: number): Promise<string> {
     // chances that bracket gives each pet, from the levels it plays at
     const atLevels = field.map((p) => ({ id: p.id, level: levels[p.id] ?? p.level, wins: p.duel_wins }));
     const seeded = sundayOpening(atLevels);
-    const o: Opening | undefined = (await takesOpening()) ? { prices: seeded.ppm, b: tiltedB(BigInt(tournamentB(field.length)), seeded.ppm).toString(), ...(signed ? { order: seeded.order } : {}) } : undefined;
+    const { o } = await sizing("tournament", field.length, seeded.ppm, tournamentB(field.length), signed ? seeded.order : undefined);
     await openTournamentMarket(week, field.map((p) => p.id), sundayStart, owners, signed, o);
     // hold the field at once, not on the next hourly pass, so no owner can move a pet in the gap
     await holds(now).catch(() => null);
@@ -386,7 +401,8 @@ async function riddleOpen(now: number, all: Market[]): Promise<string> {
   }
   const have = all.filter((m) => m.kind.kind === "riddle" && m.kind.day === day).length;
   if (have >= RIDDLE_PETS) return "riddle markets open";
-  if (!(await canFund(2, RIDDLE_B))) return "riddle markets: the house pool can't fund one (fund the pool)";
+  // sized for the most lopsided opening (a big brain's), so a market that passes here can always open
+  if (!(await canFund((await sizing("riddle", 2, riddleOpening(12), RIDDLE_B)).stake))) return "riddle markets: the house pool can't fund one (fund the pool)";
   const pets = (await allPets()).filter((p) => p.mood !== "asleep" && !p.abandoned)
     .sort((a, b) => b.level - a.level || b.duel_wins - a.duel_wins || Number(a.id) - Number(b.id)).slice(0, RIDDLE_PETS);
   const opened: string[] = [];
@@ -407,7 +423,7 @@ async function riddleOpen(now: number, all: Market[]): Promise<string> {
       const rec = (await getDoc<RiddleRecord>(pendingKey)) ?? draft;
       // upgrade 13: Yes opens at how often this brain cracks a riddle of its difficulty
       const prices = riddleOpening(p.level);
-      const o: Opening | undefined = (await takesOpening()) ? { prices, b: tiltedB(BigInt(RIDDLE_B), prices).toString() } : undefined;
+      const { o } = await sizing("riddle", 2, prices, RIDDLE_B);
       const id = (await openRiddleMarket(day, p.id, close, [...new Set([owner, ...HOUSE_BARRED])], rec.hash, o))
         ?? (await markets(false).catch(() => [] as Market[])).find((m) => m.kind.kind === "riddle" && m.kind.day === day && m.kind.pet === p.id)?.id ?? null;
       if (id) await insertDoc(`odds-riddle-${id}`, "misc", rec).catch(() => false);
@@ -612,7 +628,7 @@ async function season(now: number): Promise<string> {
       const levels = (await signedMode()) ? (await snapLevels(snapKey.season(s.id))) ?? {} : null;
       const lv = field.map((p) => ({ id: p.id, level: levels?.[p.id] ?? p.level, wins: p.duel_wins }));
       const prices = seasonOpening(lv);
-      const o: Opening | undefined = (await takesOpening()) ? { prices, b: tiltedB(BigInt(SEASON_B), prices).toString() } : undefined;
+      const { o } = await sizing("season", field.length, prices, SEASON_B);
       await openSeasonMarket(s.id, field.map((p) => p.id), s.end, owners, levels ? field.map((p) => levels[p.id] ?? p.level) : undefined, o);
       forget("odds:markets:false");
       await seasonMarket(s).catch(() => null); // keeps its id for when newer markets push it down

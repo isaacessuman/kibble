@@ -17,7 +17,7 @@ const RELAYER = process.env.RELAYER_ACCOUNT ?? "relayer.kibble.near";
 const ODDS_BRAIN = process.env.ODDS_BRAIN_ACCOUNT ?? RELAYER;
 
 export type MarketKind = { kind: "duel"; duel_id: number } | { kind: "tournament"; week: string } | { kind: "riddle"; day: string; pet: string } | { kind: "season"; season: string };
-export type Market = {
+export type Market = { tilt?: string[];
   id: string; kind: MarketKind; question: string; outcomes: string[]; prices: number[]; shares: string[]; b: string;
   close_at: string; created_at: string; status: "open" | "resolved" | "void"; open: boolean; winner: number | null;
   volume: string; trades: string; sealed: boolean; max_house_loss: string;
@@ -45,14 +45,24 @@ export const book = () => view<Book>("book");
 /** The newest markets, plus every unsettled one however old: a season market outlives the newest
     60, and a market past its close still has to be settled. (`unsettled` arrived with the contract
     upgrade of 24 Oct; before it, the trading ones are the best available.) */
+/* Upgrade 13: a market opened at measured odds is priced on its shares plus a fixed tilt. The tilt
+   never changes, so it is read once per market and kept; pages add it before any price maths. */
+const tilts = new Map<string, string[] | null>();
+async function withTilt(list: Market[]): Promise<Market[]> {
+  const need = list.filter((m) => m.status === "open" && !tilts.has(m.id));
+  if (need.length && (await takesOpening())) {
+    await Promise.all(need.map((m) => near().view(ODDS, "tilt_of", { market_id: m.id }).then((t) => { tilts.set(m.id, (t as string[] | null) ?? null); }).catch(() => undefined)));
+  }
+  return list.map((m) => { const t = tilts.get(m.id); return t ? { ...m, tilt: t } : m; });
+}
 export const markets = (openOnly = false) => cached(`odds:markets:${openOnly}`, 4_000, async () => {
-  const recent = (await view<Market[]>("markets", { from_index: 0, limit: 60, open_only: openOnly })) ?? [];
+  const recent = await withTilt((await view<Market[]>("markets", { from_index: 0, limit: 60, open_only: openOnly })) ?? []);
   if (openOnly) return recent;
   const older = (await view<Market[]>("unsettled", { limit: 100 }).catch(() => null)) ?? (await view<Market[]>("markets", { from_index: 0, limit: 100, open_only: true })) ?? [];
   const seen = new Set(recent.map((m) => m.id));
-  return [...recent, ...older.filter((m) => !seen.has(m.id))].sort((a, b) => Number(b.id) - Number(a.id));
+  return [...recent, ...(await withTilt(older.filter((m) => !seen.has(m.id))))].sort((a, b) => Number(b.id) - Number(a.id));
 });
-export const market = (id: string) => view<Market>("get_market", { market_id: id });
+export const market = async (id: string) => { const m = await view<Market>("get_market", { market_id: id }); return m ? (await withTilt([m]))[0] : m; };
 export const trades = (id: string) => cached(`odds:trades:${id}`, 4_000, async () => (await view<Trade[]>("trades", { market_id: id })) ?? []);
 export const positionsOf = async (account: string) => (await view<Position[]>("positions_of", { account_id: account })) ?? [];
 

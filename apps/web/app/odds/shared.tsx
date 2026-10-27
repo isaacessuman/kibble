@@ -29,7 +29,7 @@ export type Kind = { kind: "duel"; duel_id: number } | { kind: "tournament"; wee
 export type Reveal = { id: string; text: string; answer: string; replies: Array<{ label: string; text: string; right?: boolean }>; verdict: string; hash: string; preimage?: string; recomputed?: boolean; proof?: { market: string; model: string; request_text: string; response_text: string; signature: string; signing_address: string; signed_text: string; salt?: string } };
 export type Proposal = { outcome: number | null; at: string; flagged_by: string | null; flag_reason: string | null; bond: string };
 export type Note = { at: string; text: string };
-export type Market = { sealed_hash?: string | null; barred?: string[]; proposal?: Proposal | null; final_at?: string | null; paused_until?: string | null; guardian_paused?: boolean; notes?: number; id: string; kind: Kind; question: string; outcomes: string[]; prices: number[]; shares: string[]; b: string; close_at: string; created_at: string; status: "open" | "resolved" | "void"; open: boolean; winner: number | null; volume: string; trades: string; sealed: boolean; max_house_loss: string };
+export type Market = { tilt?: string[]; sealed_hash?: string | null; barred?: string[]; proposal?: Proposal | null; final_at?: string | null; paused_until?: string | null; guardian_paused?: boolean; notes?: number; id: string; kind: Kind; question: string; outcomes: string[]; prices: number[]; shares: string[]; b: string; close_at: string; created_at: string; status: "open" | "resolved" | "void"; open: boolean; winner: number | null; volume: string; trades: string; sealed: boolean; max_house_loss: string };
 export type Trade = { at: string; outcome: number; buy: boolean; shares: string; near: string; price_after: number };
 export type Position = { market_id: string; shares: string[]; paid_in: string; taken_out: string; claimed: boolean; claimable: string; value_now: string };
 export type PetMeta = { id: string; name: string; species: string; level: number; wins: number; losses: number; art: string; personality?: string; style?: string; age?: number; form?: string };
@@ -262,6 +262,8 @@ export function usePositions(account: string | null | undefined) {
 }
 
 /** What selling one share fetches now, after the fee (a small sale; big ones move the price). */
+/** The share totals a market is priced on: its shares plus its opening tilt (upgrade 13, pricing only). */
+export const pricedQ = (m: Market) => m.shares.map((s, i) => yocto(s) + (m.tilt?.[i] ? yocto(m.tilt[i]) : 0));
 export const sellPrice = (m: Market, i: number) => { const p = m.prices[i] / 1e6; return (p * (1 - FEE_RATE * (1 - p))).toFixed(2); };
 
 /** Every outcome's price over the market's logged trades. */
@@ -269,8 +271,10 @@ export function useHistory(m: Market | undefined, trades: Trade[]) {
   return useMemo(() => {
     if (!m) return [];
     const tr: Tr[] = trades.map((t) => ({ at: ms(t.at), outcome: t.outcome, buy: t.buy, shares: yocto(t.shares), near: yocto(t.near) }));
-    const h = history(m.shares.map(yocto), yocto(m.b), tr);
-    if (h.length && h[0].at > ms(m.created_at)) h.unshift({ at: ms(m.created_at), p: m.outcomes.map(() => 1 / m.outcomes.length) });
+    const h = history(pricedQ(m), yocto(m.b), tr);
+    // the opening price: even odds, or the measured odds a tilted market opened at
+    const open = m.tilt ? prices(m.tilt.map(yocto), yocto(m.b)) : m.outcomes.map(() => 1 / m.outcomes.length);
+    if (h.length && h[0].at > ms(m.created_at)) h.unshift({ at: ms(m.created_at), p: open });
     h.push({ at: Date.now(), p: m.prices.map((x) => x / 1e6) });
     return h;
   }, [m, trades]);
@@ -288,7 +292,7 @@ export function useFirstTrade(): boolean {
 }
 
 export function preview(m: Market, i: number, side: "buy" | "sell", amount: number, holdingShares: number, fresh: boolean, firstTrade = false) {
-  const q = m.shares.map(yocto), b = yocto(m.b);
+  const q = pricedQ(m), b = yocto(m.b);
   if (side === "buy") {
     const avail = Math.max(0, amount - storageDue(m.id, fresh, firstTrade));
     const fee = buyFee(avail, m.prices[i] / 1e6);
@@ -301,6 +305,30 @@ export function preview(m: Market, i: number, side: "buy" | "sell", amount: numb
   const gross = proceedsFor(q, b, i, sh);
   const fee = sellFee(gross, sh);
   return { shares: sh, near: gross - fee, avg: sh ? gross / sh : 0, priceAfter: 0, pays: 0, fee };
+}
+
+/** The largest buy (NEAR) that still pays more than it costs if the pick wins: past it the price is
+    pushed so close to 1 NEAR a share that, with fees and storage, a win returns less than was paid.
+    0 when no buy can profit (the price is already about 1 NEAR a share, after fees). */
+export function maxProfitableBuy(m: Market, i: number, fresh: boolean, firstTrade = false): number {
+  const gain = (a: number) => preview(m, i, "buy", a, 0, fresh, firstTrade).pays - a;
+  let good = 0, bad = 0;
+  for (let a = 0.01; a < 100_000; a *= 1.25) {
+    if (gain(a) > 0) good = a;
+    else if (good > 0) { bad = a; break; }
+  }
+  if (!good) return 0;
+  if (!bad) return good;
+  for (let k = 0; k < 40; k++) { const mid = (good + bad) / 2; if (gain(mid) > 0) good = mid; else bad = mid; }
+  return Math.floor(good * 100) / 100;
+}
+
+/** Quick amounts sized to a market's depth (b): a tenth, a quarter and a half of it, so the buttons
+    suggest buys that move the price sensibly rather than past the point of profit. */
+export function quickAmounts(m: Market): number[] {
+  const b = yocto(m.b);
+  const nice = (x: number) => { const p = Math.pow(10, Math.floor(Math.log10(x))); const d = x / p; return (d < 1.5 ? 1 : d < 3.5 ? 2.5 : d < 7.5 ? 5 : 10) * p; };
+  return [...new Set([0.1, 0.25, 0.5].map((f) => +nice(b * f).toFixed(3)))];
 }
 
 /** A number typed into a box: keeps the text as typed ("0.", "0.05") and reads its value, so
@@ -489,6 +517,9 @@ export function Ticket({ m, i, pet, pets = {}, holding, fresh, onDone, accent = 
   const firstTrade = useFirstTrade();
   const minBuy = Math.max(0.01, storageDue(m.id, fresh, firstTrade) + 0.002);
   const pv = preview(m, i, side, side === "buy" ? amount : Math.min(amount, holding), holding, fresh, firstTrade);
+  // a buy that would pay less than it costs even if the pick wins is refused, with the largest that can profit
+  const maxWin = useMemo(() => maxProfitableBuy(m, i, fresh, firstTrade), [m, i, fresh, firstTrade]);
+  const losing = side === "buy" && amount >= minBuy && pv.pays <= amount;
   const closed = !tradable(m);
   const slip = useSlippage();
   const before = m.prices[i] / 1e6;
@@ -499,6 +530,7 @@ export function Ticket({ m, i, pet, pets = {}, holding, fresh, onDone, accent = 
   const least = side === "buy" ? pv.shares * (1 - slip.pct / 100) : pv.near * (1 - slip.pct / 100);
 
   const submit = async () => {
+    if (losing) { setNote({ ok: false, text: maxWin > 0 ? `Buy ${nearFmt(maxWin)} NEAR or less: more than that pays less than it costs, even if ${riddle ? "your side is right" : `${name} wins`}.` : "No buy here can profit: the price is already about 1 NEAR a share after fees." }); return; }
     if (impactLevel(impact) === 2 && !armed) { setArmed(true); return; }
     // the contract refuses a partial sell under 0.001 NEAR (each trade writes records it pays storage for)
     if (side === "sell" && Math.min(amount, holding) < holding - 1e-9 && pv.near < 0.001) { setNote({ ok: false, text: "Sell at least 0.001 NEAR worth, or the whole position (100%)." }); return; }
@@ -533,7 +565,7 @@ export function Ticket({ m, i, pet, pets = {}, holding, fresh, onDone, accent = 
       {!buyOnly && <div className="ko-seg" role="tablist"><button type="button" role="tab" aria-selected={side === "buy"} className={side === "buy" ? "is-on is-buy" : ""} onClick={() => setSide("buy")}>Buy</button><button type="button" role="tab" aria-selected={side === "sell"} className={side === "sell" ? "is-on is-sell" : ""} onClick={() => { setSide("sell"); setAmount(holding); setPay("near"); }}>Sell</button></div>}
       {pay === "near" && <>
         <label className="ko-amount"><span>{side === "buy" ? "Amount" : "Shares"}</span><input inputMode="decimal" value={amt.text} onChange={(e) => amt.onChange(e.target.value)} aria-label={side === "buy" ? "NEAR to spend" : "Shares to sell"} /><em>{side === "buy" ? "NEAR" : "shares"}</em></label>
-        <div className="ko-chips">{(side === "buy" ? [0.1, 1, 5, 25] : [0.25, 0.5, 1]).map((v) => <button key={v} type="button" onClick={() => setAmount(side === "buy" ? +(amount + v).toFixed(2) : v === 1 ? holding : +(holding * v).toFixed(6))}>{side === "buy" ? `+${v}` : `${v * 100}%`}</button>)}</div>
+        <div className="ko-chips">{(side === "buy" ? quickAmounts(m) : [0.25, 0.5, 1]).map((v) => <button key={v} type="button" onClick={() => setAmount(side === "buy" ? +(amount + v).toFixed(3) : v === 1 ? holding : +(holding * v).toFixed(6))}>{side === "buy" ? `+${v}` : `${v * 100}%`}</button>)}{side === "buy" && maxWin > 0 && <button type="button" title="The largest buy that still pays more than it costs if your pick wins" onClick={() => setAmount(maxWin)}>Max profit {nearFmt(maxWin)}</button>}</div>
         <div className="ko-sum">{side === "buy" ? <>
           <div><span>You receive (est.)</span><b>{nearFmt(pv.shares)} shares</b></div><div title="If the price moves further than your max slippage before the trade lands, it doesn’t go through and your NEAR stays with you."><span>Receive at least</span><b>{nearFmt(least)} shares</b></div><div><span>Average price</span><b>{pv.avg.toFixed(3)}</b></div><div><span>Price after your buy</span><b>{pv.priceAfter.toFixed(3)}</b></div><div><span>Price impact</span><b className={impactLevel(impact) ? "is-warn" : ""}>{impact.toFixed(2)}%</b></div><div><span>Fee ({feePct(m.prices[i] / 1e6).toFixed(1)}%, half to the pet){fresh || firstTrade ? " + one-off storage" : ""}</span><b>{nearFmt(pv.fee + storageDue(m.id, fresh, firstTrade), 3)}</b></div><div className="is-pay"><span>Pays if {riddle ? (i === 0 ? "it cracks it" : "it misses") : `${name} ${m.kind.kind === "season" ? "tops the season" : "wins"}`}</span><b>{nearFmt(pv.pays)} NEAR</b></div>
         </> : <>
@@ -558,12 +590,13 @@ export function Ticket({ m, i, pet, pets = {}, holding, fresh, onDone, accent = 
       {m.paused_until && m.open && <div className="ko-note">Trading is paused until {new Date(ms(m.paused_until)).toISOString().slice(11, 16)} UTC while a clarification is read.</div>}
       {side === "sell" && holding <= 0 && <div className="ko-note">You don’t hold any {name} shares here yet. Buy some first; you can sell them back any time before it closes.</div>}
       {side === "buy" && amount >= minBuy && storageDue(m.id, fresh, firstTrade) > 0 && <div className="ko-note">Includes {nearFmt(storageDue(m.id, fresh, firstTrade), 3)} NEAR one-off storage for {firstTrade ? "your account and " : ""}this position. It pays for the chain records and isn’t refunded, even if the market is voided.</div>}
+      {losing && <div className="ko-note is-warn" role="alert">This buy pays {nearFmt(pv.pays)} NEAR if {riddle ? (i === 0 ? "it cracks it" : "it misses") : `${name} wins`}: less than the {nearFmt(amount)} NEAR it costs. The market isn&rsquo;t deep enough for a buy this big: each extra NEAR now buys shares at nearly 1 NEAR each. {maxWin > 0 ? `Buy ${nearFmt(maxWin)} NEAR or less.` : "No buy here can profit right now."}</div>}
       {side === "buy" && amount > 0 && amount < minBuy && <div className="ko-note">The smallest buy here is {nearFmt(minBuy, 3)} NEAR{minBuy > 0.01 ? " (it includes the one-off storage)" : ""}.</div>}
       {note && <div className={`ko-note${note.ok ? " is-ok" : ""}`}>{note.text}</div>}
       {closed ? <div className="ko-note">{m.guardian_paused ? "The guardian has paused this market while its result is reviewed. No trading for now: it resumes, or the market is voided and everyone refunded." : m.paused_until && ms(m.paused_until) > Date.now() && Date.now() < ms(m.close_at) ? "Trading resumes when the clarification pause ends." : `This market has closed${m.status === "open" ? "; the result is on its way." : "."}`}</div>
         : !wallet.account ? <button type="button" className="ko-go" style={{ background: accent }} onClick={() => wallet.connect()}>Connect a NEAR wallet</button>
         : pay === "chain" && side === "buy" ? (!dep && <button type="button" className="ko-go" style={{ background: accent }} disabled={busy || barredMe || !tok || !tok.price || !refundTo || usd <= 0} onClick={chainQuote}>{busy ? "Getting a quote" : `Get a deposit address`}</button>)
-        : <button type="button" className={`ko-go${side === "sell" ? " is-sell" : ""}`} style={side === "buy" ? { background: accent } : undefined} disabled={busy || barredMe || !tradable(m) || amount <= 0 || (side === "buy" && amount < minBuy) || (side === "sell" && holding <= 0)} onClick={submit}>{busy ? "Confirm in your wallet…" : armed ? `Trade anyway (${impact.toFixed(1)}% price difference)` : side === "buy" ? `Buy ${name} · ${nearFmt(amount)} NEAR` : `Sell ${nearFmt(Math.min(amount, holding))} ${name} shares`}</button>}
+        : <button type="button" className={`ko-go${side === "sell" ? " is-sell" : ""}`} style={side === "buy" ? { background: accent } : undefined} disabled={busy || barredMe || !tradable(m) || amount <= 0 || (side === "buy" && amount < minBuy) || losing || (side === "sell" && holding <= 0)} onClick={submit}>{busy ? "Confirm in your wallet…" : armed ? `Trade anyway (${impact.toFixed(1)}% price difference)` : side === "buy" ? `Buy ${name} · ${nearFmt(amount)} NEAR` : `Sell ${nearFmt(Math.min(amount, holding))} ${name} shares`}</button>}
       <span className="ko-small">{sellUntil(m)} Real NEAR, no limits. 18+, and only where this is legal for you. <a href="/odds/rules">How it works</a></span>
     </div>
   );
@@ -591,7 +624,8 @@ export function Positions({ positions, markets, held = [], pets, onPick, onDone,
   });
   return (
     <div className="ko-card ko-pos">
-      <div className="ko-pos__head"><span className="ko-lbl">Your positions</span><b>{claimTotal > 0 ? `${nearFmt(claimTotal)} NEAR to claim` : `${nearFmt(total)} NEAR now`}</b></div>
+      <div className="ko-pos__head"><span className="ko-lbl">Your positions</span><b>{claimTotal > 0 ? `${nearFmt(claimTotal)} NEAR to claim` : `${nearFmt(total)} NEAR if sold now`}</b></div>
+      {rows.some(({ m }) => m.status === "open") && <span className="ko-small">&ldquo;If sold now&rdquo; is what selling would pay this minute, after fees; it starts below what you paid, because your own buy moved the price. What counts is what your shares pay if your pick wins: 1 NEAR each.</span>}
       {!wallet.account && <span className="ko-small">Connect a wallet to see your shares.</span>}
       {wallet.account && !rows.length && <span className="ko-small">No shares yet. Pick a side you believe in.</span>}
       {rows.map(({ p, m, out, claimable }) => (
@@ -603,7 +637,7 @@ export function Positions({ positions, markets, held = [], pets, onPick, onDone,
             return (
               <div key={i} className="ko-pos__row">
                 {art ? <img src={art} alt="" width={34} height={34} style={{ boxShadow: `0 0 0 2px ${outColor(m, i)}` }} /> : <span className="ko-yn is-sm" style={{ background: outColor(m, i) }}>{i === 0 ? "✓" : "✕"}</span>}
-                <span className="ko-pos__what"><b>{outName(m, i, pets)} · {nearFmt(sh)} shares</b><span>{tradable(m) ? `now ${price(m.prices[i])} a share` : m.status === "resolved" ? (m.winner === i ? "won: 1 NEAR a share" : "lost") : m.status === "void" ? "void" : "closed, result on its way"}</span></span>
+                <span className="ko-pos__what"><b>{outName(m, i, pets)} · {nearFmt(sh)} shares</b><span>{m.status === "open" ? `pays ${nearFmt(sh)} NEAR if ${m.kind.kind === "riddle" ? (i === 0 ? "it cracks it" : "it misses") : "it wins"}${tradable(m) ? ` · now ${price(m.prices[i])} a share` : " · result on its way"}` : m.status === "resolved" ? (m.winner === i ? "won: 1 NEAR a share" : "lost") : "void"}</span></span>
                 {tradable(m) && <button type="button" className="ko-mini" onClick={() => onPick(m.id, i, "sell")}>Sell</button>}
               </div>
             );
@@ -630,7 +664,7 @@ function PnL({ p, m, out }: { p: Position; m: Market; out: Array<{ i: number; sh
     <span className="ko-pnl">
       {one && <span>Avg {(yocto(p.paid_in) / Math.max(one.sh, 1e-9)).toFixed(2)}</span>}
       <span>Paid {nearFmt(net)}</span>
-      <span>{m.status === "open" ? "Now" : p.claimed ? "Claimed" : "Due"} {nearFmt(now)}</span>
+      <span title={m.status === "open" ? "What selling everything right now would pay, after fees: below what you paid just after buying, since your own buy moved the price" : undefined}>{m.status === "open" ? "If sold now" : p.claimed ? "Claimed" : "Due"} {nearFmt(now)}</span>
       <b className={pnl >= 0 ? "is-up" : "is-down"}>{pnl >= 0 ? "+" : "−"}{nearFmt(Math.abs(pnl))} NEAR{net > 0 ? ` (${pnl >= 0 ? "+" : "−"}${Math.abs((pnl / net) * 100).toFixed(1)}%)` : ""}</b>
     </span>
   );

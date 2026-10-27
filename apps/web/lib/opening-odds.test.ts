@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { bracketChances, duelOpening, seedOrder, sundayOpening, tiltedB, toPpm } from "./opening-odds";
+import { bracketChances, depthB, duelOpening, seedOrder, stakeOf, sundayOpening, tiltedB, toPpm } from "./opening-odds";
 
 describe("opening odds", () => {
   it("seeds a bracket so the top two meet only in the final", () => {
@@ -32,5 +32,13 @@ describe("opening odds", () => {
     expect(tiltedB(b, [500_000, 500_000])).toBe(b);
     const t = tiltedB(b, [900_000, 100_000]);
     expect(Number(t) / 1e24 * Math.log(10)).toBeLessThanOrEqual(1.5 * Math.log(2) + 1e-6);
+  });
+  it("sizes markets from the pool, deeper as it grows", () => {
+    const at12 = depthB("duel", 2, 12), at100 = depthB("duel", 2, 100);
+    expect(Number(at12) / 1e24).toBeGreaterThan(0.95);
+    expect(Number(at12) / 1e24).toBeLessThan(1.1);
+    expect(Number(at100) / Number(at12)).toBeCloseTo(100 / 12, 1);
+    expect(stakeOf(at12, 2)).toBeCloseTo(0.72, 2);
+    expect(stakeOf(depthB("tournament", 12, 12), 12)).toBeCloseTo(3.6, 1);
   });
 });

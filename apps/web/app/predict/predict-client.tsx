@@ -145,16 +145,18 @@ function MineView({ account, connect, positions, markets, held, pets, fills, onP
   }, 0);
   // (positions in closed markets still waiting for their result are in `value`, at the last price)
   const worth = value + toClaim + claimedWorth;
+  // the best case of the open positions: in each market only one outcome wins, so its biggest holding
+  const best = live.reduce((a, p) => a + Math.max(0, ...p.shares.map(yocto)), 0);
   const pnl = worth - net;
   const tiles: Array<[string, string, string]> = [
-    ["Value now", `${nearFmt(value)} NEAR`, `${live.length} open position${live.length === 1 ? "" : "s"}`],
+    ["If sold now", `${nearFmt(value)} NEAR`, live.length ? `pays up to ${nearFmt(best)} NEAR if your picks win` : "no open positions"],
     ["To claim", `${nearFmt(toClaim)} NEAR`, toClaim > 0 ? "winnings and refunds, below" : "nothing waiting"],
-    ["Total P&L", `${pnl >= 0 ? "+" : "−"}${nearFmt(Math.abs(pnl))} NEAR`, net > 0 ? `${pnl >= 0 ? "+" : "−"}${Math.abs((pnl / net) * 100).toFixed(1)}% on ${nearFmt(net)} NEAR in` : "no trades yet"],
+    ["P&L if sold now", `${pnl >= 0 ? "+" : "−"}${nearFmt(Math.abs(pnl))} NEAR`, net > 0 ? `${pnl >= 0 ? "+" : "−"}${Math.abs((pnl / net) * 100).toFixed(1)}% on ${nearFmt(net)} NEAR in` : "no trades yet"],
     [fills.length >= 10 ? "Last 10 trades" : "Trades", String(fills.length), fills.length ? `last ${new Date(Number(BigInt(fills[0].at) / 1_000_000n)).toISOString().slice(5, 16).replace("T", " ")} UTC` : "your fills appear here"],
   ];
   return (
     <>
-      <div className="ko-tiles">{tiles.map(([k, v, d]) => <div key={k} className="ko-card ko-tile"><span>{k}</span><b className={k === "Total P&L" ? (pnl >= 0 ? "is-up" : "is-down") : ""}>{v}</b><em>{d}</em></div>)}</div>
+      <div className="ko-tiles">{tiles.map(([k, v, d]) => <div key={k} className="ko-card ko-tile"><span>{k}</span><b className={k === "P&L if sold now" ? (pnl >= 0 ? "is-up" : "is-down") : ""}>{v}</b><em>{d}</em></div>)}</div>
       <div className="ko-grid">
         <div className="ko-col">
           <Positions positions={positions} markets={markets} held={held} pets={pets} onPick={onPick} onDone={onDone} />

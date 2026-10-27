@@ -7,7 +7,7 @@ import { useWallet, describeTxError } from "@/lib/wallet";
 import { cost as lmsrCost, prices, proceedsFor, sharesFor, toYocto, yocto } from "@/lib/odds-math";
 import { TvChart, type ChartEvent, type ChartTrade } from "./tv-chart";
 import { AlertCard, FEE_RATE, tradable, FillsTable, NotLive, NotesCard, ODDS, useFills, ToastHost, ImpactNote, SlippagePicker, impactLevel, impactPct, runTx, useQuoteFlash, useSlippage, Positions, ProposalCard, buyFee, sellFee, Rules, SEASON_NAMES, Ticket, Timeline, useDecimal, left, ms, nearFmt, title, useHistory, useMarket, useOdds, usePositions, type Market, type PetMeta, type Trade , brainOf } from "../odds/shared";
-import { PetLink, PetProfileHost, storageDue, useFirstTrade } from "../odds/shared";
+import { PetLink, PetProfileHost, maxProfitableBuy, pricedQ, quickAmounts, storageDue, useFirstTrade } from "../odds/shared";
 import "../odds/odds.css";
 
 /* Trade (Binance daylight, Trade B), after the split Isaac chose on 24 Oct: season shares only.
@@ -64,7 +64,7 @@ function Spark({ pts, w = 120, h = 34 }: { pts: number[]; w?: number; h?: number
 }
 
 function Ladder({ m, o }: { m: Market; o: number }) {
-  const q = m.shares.map(yocto), b = yocto(m.b), now = m.prices[o] / 1e6;
+  const q = pricedQ(m), b = yocto(m.b), now = m.prices[o] / 1e6;
   const asks = [8, 5, 3, 2, 1, 0.5].map((n) => { const sh = sharesFor(q, b, o, n - buyFee(n, now)); const a = q.slice(); a[o] += sh; return { price: prices(a, b)[o], size: sh, near: n }; });
   // sells can only return shares people hold; once the size reaches all of them, stop
   const bids = [0.5, 1, 2, 3, 5, 8].map((n) => { const sh = Math.min(q[o], n / Math.max(now, 0.01)); const a = q.slice(); a[o] -= sh; return { price: prices(a, b)[o], size: sh, near: (() => { const g = proceedsFor(q, b, o, sh); return g - sellFee(g, sh); })() }; })
@@ -99,7 +99,7 @@ function OrderForm({ m, o, pet, holding, fresh, onDone, exact = false, demo = fa
   useEffect(() => setSell(holding), [holding]);
   useEffect(() => setArmed(null), [spend, sell, o]);
   const slip = useSlippage();
-  const q = m.shares.map(yocto), b = yocto(m.b), p0 = m.prices[o] / 1e6;
+  const q = pricedQ(m), b = yocto(m.b), p0 = m.prices[o] / 1e6;
   // buy: the Uniswap quote rows from the market maker's own maths
   const firstTrade = useFirstTrade();
   const storage = storageDue(m.id, fresh, firstTrade);
@@ -117,6 +117,9 @@ function OrderForm({ m, o, pet, holding, fresh, onDone, exact = false, demo = fa
   const payNear = byShares ? exactTotal : spend;
   const buyAfter = (() => { const a = q.slice(); a[o] += getSh; return prices(a, b)[o]; })();
   const buyImpact = impactPct(p0, buyAvg, "buy");
+  // a buy that would pay less than it costs even if this pet tops the season is refused
+  const maxWin = useMemo(() => maxProfitableBuy(m, o, fresh, firstTrade), [m, o, fresh, firstTrade]);
+  const losing = payNear >= minBuy && getSh <= payNear;
   // sell
   const sh = Math.min(sell, holding);
   const sellGross = proceedsFor(q, b, o, sh);
@@ -127,6 +130,7 @@ function OrderForm({ m, o, pet, holding, fresh, onDone, exact = false, demo = fa
   const flash = useQuoteFlash(m.shares.join(","), getSh + getNear);
   const S = sym(pet, m.outcomes[o], seasonOf(m));
   const go = async (side: "buy" | "sell") => {
+    if (side === "buy" && losing) return;
     const lvl = impactLevel(side === "buy" ? buyImpact : sellImpact);
     if (lvl === 2 && armed !== side) { setArmed(side); return; }
     setBusy(side);
@@ -153,7 +157,8 @@ function OrderForm({ m, o, pet, holding, fresh, onDone, exact = false, demo = fa
             <div className="kt-pcts">{[1, 5, 10, 25].map((v) => <button key={v} type="button" onClick={() => qtyBox.set(v)}>{v}</button>)}</div>
           </> : <>
             <label className="kt-field"><span>Spend</span><input inputMode="decimal" value={spendBox.text} onChange={(e) => spendBox.onChange(e.target.value)} aria-label="NEAR to spend" /><em>NEAR</em></label>
-            <div className="kt-pcts">{[0.1, 0.5, 1, 5].map((v) => <button key={v} type="button" onClick={() => setSpend(v)}>{v}</button>)}</div>
+            <div className="kt-pcts">{quickAmounts(m).map((v) => <button key={v} type="button" onClick={() => setSpend(v)}>{v}</button>)}{maxWin > 0 && <button type="button" title="The largest buy that still pays more than it costs if this pet tops the season" onClick={() => setSpend(maxWin)}>Max profit {nearFmt(maxWin)}</button>}</div>
+            {losing && <p className="kt-warn" role="alert">This pays {nearFmt(getSh)} NEAR if {S.split("/")[0]} tops the season: less than the {nearFmt(payNear)} NEAR it costs. The market isn&rsquo;t deep enough for a buy this big. {maxWin > 0 ? `Buy ${nearFmt(maxWin)} NEAR or less.` : "No buy here can profit right now."}</p>}
           </>}
           <div className="kt-quote">
             {byShares ? <>
@@ -169,7 +174,7 @@ function OrderForm({ m, o, pet, holding, fresh, onDone, exact = false, demo = fa
             {row("Pays if it tops the season", `${nearFmt(getSh)} NEAR`, "is-up")}
           </div>
           {impactLevel(buyImpact) > 0 && <ImpactNote pct={buyImpact} side="buy" />}
-          {demo ? <button type="button" className="kt-buy" disabled>Opens with Season 1</button> : !wallet.account ? <button type="button" className="kt-buy" onClick={() => wallet.connect()}>Connect wallet</button> : <button type="button" className="kt-buy" disabled={!m.open || blocked || busy !== null || payNear < minBuy} onClick={() => go("buy")}>{busy === "buy" ? "Confirm in your wallet…" : armed === "buy" ? `Buy anyway (${buyImpact.toFixed(1)}% price difference)` : `Buy ${S}`}</button>}
+          {demo ? <button type="button" className="kt-buy" disabled>Opens with Season 1</button> : !wallet.account ? <button type="button" className="kt-buy" onClick={() => wallet.connect()}>Connect wallet</button> : <button type="button" className="kt-buy" disabled={!m.open || blocked || busy !== null || payNear < minBuy || losing} onClick={() => go("buy")}>{busy === "buy" ? "Confirm in your wallet…" : armed === "buy" ? `Buy anyway (${buyImpact.toFixed(1)}% price difference)` : `Buy ${S}`}</button>}
         </div>
         <div className="kt-side" onKeyDown={submitOnKey("sell")}>
           <div className="kt-field"><span>Price</span><span>Market ({(p0 * (1 - FEE_RATE * (1 - p0))).toFixed(3)} after fees)</span></div>
