@@ -362,7 +362,7 @@ function Stage({ species, fit, name, bump, said }: { species: Species; fit: Fit;
       {!room && <span className="ft-stage__floor" aria-hidden="true" />}
       {has3d(species) ? (
         // the pet in real 3D (Isaac, 27 Oct): drag to turn it all the way round, pinch to zoom, tap to hop
-        <Pet3D species={species} wear={[fit.head, fit.neck, fit.face].filter((x): x is string => !!x)} dye={fit.dye ?? null} className="ft-3d" label={`${name} in 3D${[fit.head, fit.neck, fit.face].some(Boolean) ? `, wearing ${[fit.head, fit.neck, fit.face].filter((x): x is string => !!x).map(itemName).join(", ")}` : ""}: drag to turn, tap to make it hop`} />
+        <Pet3D species={species} wear={[fit.head, fit.neck, fit.face].filter((x): x is string => !!x)} dye={fit.dye ?? null} autoRotate={false} className="ft-3d" label={`${name} in 3D${[fit.head, fit.neck, fit.face].some(Boolean) ? `, wearing ${[fit.head, fit.neck, fit.face].filter((x): x is string => !!x).map(itemName).join(", ")}` : ""}: drag to turn, tap to make it hop`} />
       ) : (<>
       <div className={`ft-turn${held ? " is-held" : ""}`} style={{ transform: `rotateY(${angle}deg)` }}>
         <div key={bump} className="ft-hop">
