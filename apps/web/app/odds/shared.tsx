@@ -34,7 +34,7 @@ export type Trade = { at: string; outcome: number; buy: boolean; shares: string;
 export type Position = { market_id: string; shares: string[]; paid_in: string; taken_out: string; claimed: boolean; claimable: string; value_now: string };
 export type PetMeta = { id: string; name: string; species: string; level: number; wins: number; losses: number; art: string; personality?: string; style?: string; age?: number; form?: string };
 
-/** The model a pet thinks with, by level (lib/brain.ts modelFor): the biggest single edge in a riddle. */
+/** The model a pet thinks with, by level (lib/brain.ts modelFor). Measured 27 Oct: a real but modest edge (content/brain-odds.json, duel-odds.json). */
 export function brainOf(level: number) {
   return level >= 10 ? { tier: "big", size: "397B", rank: 3 } : level >= 5 ? { tier: "medium", size: "35B", rank: 2 } : { tier: "small", size: "27B", rank: 1 };
 }
@@ -62,7 +62,7 @@ export function TaleOfTape({ a, b }: { a: Side; b: Side }) {
     { label: "Personality", va: a.p.personality ?? "?", vb: b.p.personality ?? "?", na: null, nb: null },
   ];
   const bar = (n: number | null, other: number | null) => (n === null ? 0 : Math.max(8, Math.round((n / Math.max(n, other ?? 0, 1e-9)) * 100)));
-  const edge = ba.rank !== bb.rank ? `${ba.rank > bb.rank ? a.p.name : b.p.name} has the bigger brain (${ba.rank > bb.rank ? ba.size : bb.size} against ${ba.rank > bb.rank ? bb.size : ba.size}), the biggest single edge on a riddle.`
+  const edge = ba.rank !== bb.rank ? `${ba.rank > bb.rank ? a.p.name : b.p.name} has the bigger brain (${ba.rank > bb.rank ? ba.size : bb.size} against ${ba.rank > bb.rank ? bb.size : ba.size}): measured, the bigger brain wins about 55% of duels, an edge, not a sure thing.`
     : a.p.level !== b.p.level ? `Same brain size; ${a.p.level > b.p.level ? a.p.name : b.p.name} is the higher level.` : "Evenly matched on paper.";
   return (
     <div className="ko-card ko-tape" aria-label={`Tale of the tape: ${a.p.name} against ${b.p.name}`}>
@@ -120,7 +120,7 @@ function profileLines(p: PetMeta, field: PetMeta[], m: Market | undefined, riddl
   const bestWins = Math.max(0, ...others.map((x) => x.wins));
   const win: string[] = [], lose: string[] = [];
   if (others.length) {
-    if (!brainAbove) win.push(brainSame ? `Biggest brain here (${b.tier}, shared with ${brainSame} other${brainSame > 1 ? "s" : ""}).` : `The only ${b.tier} brain here: the biggest edge on a riddle.`);
+    if (!brainAbove) win.push(brainSame ? `Biggest brain here (${b.tier}, shared with ${brainSame} other${brainSame > 1 ? "s" : ""}).` : `The only ${b.tier} brain here: a bigger brain wins about 55% of duels.`);
     else lose.push(`${brainAbove} pet${brainAbove > 1 ? "s have" : " has"} a bigger brain.`);
     if (!levelAbove && m?.kind.kind === "tournament") win.push(`Highest level${others.some((x) => x.level === p.level) ? " (tied)" : ""}, so it takes a drawn match.`);
     else if (!levelAbove) win.push(`Highest level${others.some((x) => x.level === p.level) ? " (tied)" : ""}.`);
