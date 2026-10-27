@@ -1,7 +1,7 @@
 "use client";
 
 import { newClaim } from "@/lib/claim-code";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { FeedSheet } from "./feed-sheet";
 import { Play } from "./play";
@@ -14,6 +14,10 @@ import { MicButton, SpeakerToggle, useSpeech } from "./voice";
 import { loadSession } from "@/lib/session";
 import { Badge, Button, ChatBubble, KibbleBar, PetSprite, Strip } from "@/components/kibble";
 import { LayeredPet } from "@/components/layered-pet";
+import { Pet3D, type Pet3DHandle } from "@/components/pet3d/pet3d";
+import { ArButton } from "@/components/pet3d/ar-button";
+import { has3d } from "@/lib/pet3d";
+import { outfitsOf } from "@/lib/looks";
 import { dailyCapNear, isGhost, visitorMessageNear, kibbleFor, money, moodFor, nearUsd, personalityFor, lookFor, renderFor, tierFor, yoctoToUsdClient, type Pet } from "@/lib/pets";
 import { cachedToken, forgetToken, guestOwnerToken, paidToken, walletOwnerToken } from "@/lib/chat-auth";
 import { useWallet } from "@/lib/wallet";
@@ -57,6 +61,10 @@ async function claimPaid(u: Unclaimed): Promise<{ token: string; messages: numbe
 export function PetHome({ pet: initial, history = [], lastReceipt = null, others = [], challenge = null }: { pet: Pet; live?: boolean; history?: Msg[]; lastReceipt?: Receipt | null; others?: Pet[]; challenge?: Challenge | null }) {
   const persona = personalityFor(initial.personality);
   const [outfit, setOutfit] = useState<string[]>(initial.outfit ?? []);
+  // the pet in real 3D (Isaac, 27 Oct), unless it has none yet or is a ghost; a switch back to its picture
+  const can3d = has3d(initial.species) && !isGhost(initial);
+  const [view3d, setView3d] = useState(can3d);
+  const pet3d = useRef<Pet3DHandle>(null);
   const speech = useSpeech(initial.species, initial.looks?.voice ?? null);
   const [balance, setBalance] = useState(initial.balanceUsd);
   const [level, setLevel] = useState(initial.level);
@@ -160,6 +168,8 @@ export function PetHome({ pet: initial, history = [], lastReceipt = null, others
   useEffect(() => { if (new URLSearchParams(window.location.search).get("feed") === "1") setFeeding(true); }, []);
   // a one-shot reaction on the big sprite: it eats when fed
   const [reaction, setReaction] = useState<{ kind: "eat" | "cheer"; key: number } | null>(null);
+  // fed, petted, a new trick: the 3D pet hops too
+  useEffect(() => { if (reaction) pet3d.current?.hop(); }, [reaction]);
   const [refill, setRefill] = useState<"idle" | "busy" | "done">("idle");
   const askRefill = async () => {
     if (!access || access.kind !== "owner") return;
@@ -220,7 +230,12 @@ export function PetHome({ pet: initial, history = [], lastReceipt = null, others
   return (
     <section className="wrap grid" style={{ gridTemplateColumns: "1fr", gap: 32, paddingTop: 32, paddingBottom: 32, alignItems: "start" }}>
       {feeding && <FeedSheet petId={pet.id} petName={pet.name} onClose={() => setFeeding(false)} onFed={() => { setFeeding(false); setReaction({ kind: "eat", key: Date.now() }); wake(); const t = cachedToken(initial.id); if (t && !access) setAccess({ token: t.token, kind: t.kind }); router.refresh(); }} />}
-      <style>{`@media (min-width: 980px){ .pet-cols { grid-template-columns: 420px 1fr !important; } }`}</style>
+      <style>{`@media (min-width: 980px){ .pet-cols { grid-template-columns: 420px 1fr !important; } }
+        .pet-3d{position:absolute!important;inset:0}
+        .pet-viewseg{display:inline-flex;border:1px solid var(--cream-200);border-radius:999px;padding:3px;background:var(--surface,#fff)}
+        .pet-viewseg button{border:0;background:none;border-radius:999px;padding:6px 14px;font:inherit;font-weight:800;font-size:13px;cursor:pointer;color:inherit;min-height:36px}
+        .pet-viewseg button.is-on{background:var(--ink,#2a2135);color:#fff}
+        .pet-arbtn{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--cream-200);border-radius:999px;padding:6px 14px;background:var(--surface,#fff);font:inherit;font-weight:800;font-size:13px;cursor:pointer;color:inherit;min-height:40px}`}</style>
       <div className="pet-cols grid" style={{ gridTemplateColumns: "1fr", gap: 32, alignItems: "start" }}>
         <div className="stack" style={{ gap: 16 }}>
           <div className="card stack" style={{ alignItems: "center", gap: 16, padding: 24 }}>
@@ -229,7 +244,15 @@ export function PetHome({ pet: initial, history = [], lastReceipt = null, others
               {pet.trait && <Badge tone="rare">{pet.trait}</Badge>}
             </div>
             <div style={{ position: "relative", width: "100%", display: "grid", justifyItems: "center" }}>
-              {(() => {
+              {view3d && can3d ? (() => {
+                const look = lookFor({ ...pet, outfit, mood });
+                const worn = outfitsOf(pet.looks ?? {}, outfit);
+                return (
+                  <div className={look.room || look.frame ? `pl-stage pl-frame-${look.frame ?? "none"}` : undefined} style={{ width: "min(400px, 100%)", aspectRatio: "1 / 1", backgroundImage: look.room ? `url(${look.room})` : undefined, backgroundSize: "cover", position: "relative" }}>
+                    <Pet3D ref={pet3d} species={pet.species} wear={[worn.head, worn.neck, worn.face].filter((x): x is string => !!x)} dye={mood === "content" ? pet.looks?.dye ?? null : null} mood={mood} className="pet-3d" label={`${pet.name} in 3D: drag to turn, tap to make it hop`} />
+                  </div>
+                );
+              })() : (() => {
                 // its shop looks: a room behind it, a dye, a frame (lib/pets.ts lookFor)
                 const look = lookFor({ ...pet, outfit, mood });
                 const staged = Boolean(look.room || look.frame);
@@ -254,6 +277,15 @@ export function PetHome({ pet: initial, history = [], lastReceipt = null, others
                 </div>
               )}
             </div>
+            {can3d && (
+              <div className="row" style={{ gap: 8, flexWrap: "wrap", justifyContent: "center" }}>
+                <div className="pet-viewseg" role="group" aria-label="How to show the pet">
+                  <button type="button" aria-pressed={view3d} className={view3d ? "is-on" : ""} onClick={() => setView3d(true)}>3D</button>
+                  <button type="button" aria-pressed={!view3d} className={!view3d ? "is-on" : ""} onClick={() => setView3d(false)}>Picture</button>
+                </div>
+                {(() => { const worn = outfitsOf(pet.looks ?? {}, outfit); return <ArButton species={pet.species} wear={[worn.head, worn.neck, worn.face].filter((x): x is string => !!x)} dye={mood === "content" && pet.looks?.dye && pet.looks.dye !== "dye-aurora" ? pet.looks.dye : null} name={pet.name} className="pet-arbtn" />; })()}
+              </div>
+            )}
             <h1 className="display-lg">{pet.name}</h1>
             <KibbleBar filled={kibble} amount={money(balance)} name={pet.name} size="lg" />
             <div className="row small muted" style={{ justifyContent: "center", gap: 16 }}>

@@ -139,3 +139,8 @@
   .ft-tools{gap:6px}.ft-tool{min-height:36px;padding:6px 12px;font-size:12px}
 }
 @media (max-width:560px){.ft-items{grid-template-columns:repeat(2,minmax(0,1fr))}.ft-stage{height:min(34vh,300px)}.ft-turn{width:min(62%,calc(min(34vh,300px) * .74))}.ft-top{gap:10px}.ft-trust{font-size:12px}}
+
+/* The pet in real 3D (27 Oct): the canvas fills the stage over its room, under the name plate. */
+.ft-3d{position:absolute!important;inset:0;z-index:1}
+.ft-stage .ft-say,.ft-stage .ft-plate{z-index:2}
+.ft-tool--ar{display:inline-flex;align-items:center;gap:6px}

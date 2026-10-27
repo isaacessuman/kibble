@@ -9,6 +9,9 @@ import { cachedToken, guestOwnerToken, walletOwnerToken } from "@/lib/chat-auth"
 import { PETS } from "@/lib/guest-sign";
 import { DYES, ITEM_ART, LOOKS, OUTFIT_SLOT, SCENES, SEASON_END, SPONSOR_MIN_NEAR, VOICES, cutoutFor, layersFor, lookBySku, notSold, outfitSlug, outfitsOf, type LookDef, type Worn } from "@/lib/looks";
 import { LayeredPet } from "@/components/layered-pet";
+import { Pet3D } from "@/components/pet3d/pet3d";
+import { ArButton } from "@/components/pet3d/ar-button";
+import { has3d } from "@/lib/pet3d";
 import { shownItem, type Pet } from "@/lib/pets";
 import type { Species } from "@/components/kibble";
 
@@ -262,12 +265,13 @@ export function ShopClient() {
           </div>
           <Stage species={pet.species} fit={shown} name={shownName} bump={bump} said={said} />
           <div className="ft-tools">
+            {has3d(pet.species) && <ArButton species={pet.species} wear={[shown.head, shown.neck, shown.face].filter((x): x is string => !!x)} dye={shown.dye && shown.dye !== "dye-aurora" ? shown.dye : null} name={shownName} className="ft-tool ft-tool--ar" />}
             <button type="button" className="ft-tool" onClick={undo} disabled={!history.length}>Undo</button>
             <button type="button" className="ft-tool" onClick={reset}>Reset</button>
             <button type="button" className="ft-tool" onClick={randomise}>Surprise me</button>
             <button type="button" className="ft-tool" onPointerDown={() => setCompare(true)} onPointerUp={() => setCompare(false)} onPointerLeave={() => setCompare(false)} onKeyDown={(e) => e.key === " " && setCompare(true)} onKeyUp={() => setCompare(false)} disabled={!mine}>Hold to compare</button>
           </div>
-          <p className="ft-hint">Drag {pet.name} to turn it. Pick anything on the right to try it on.</p>
+          <p className="ft-hint">{has3d(pet.species) ? `Drag ${pet.name} to turn it all the way round, pinch to zoom, tap it to make it hop.` : `Drag ${pet.name} to turn it.`} Pick anything on the right to try it on.</p>
         </section>
 
         <section className={`ft-shelf${sheet ? " is-open" : ""}`} aria-label={CATS.find((c) => c.id === cat)?.label}>
@@ -349,13 +353,17 @@ function Stage({ species, fit, name, bump, said }: { species: Species; fit: Fit;
   const back = Math.cos((angle * Math.PI) / 180) < 0;
   const room = fit.room ? SCENES[fit.room] : null;
   const dye = fit.dye && fit.dye !== "dye-aurora" ? DYES[fit.dye] : undefined;
+  const flat = !has3d(species); // the paper-cutout turn, for a species with no 3D model yet
   return (
     <div className={`ft-stage pl-frame-${fit.frame ?? "none"}`} style={room ? { backgroundImage: `url(${room})` } : undefined}
-      onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up}
-      onKeyDown={(e) => { if (e.key === "ArrowLeft") setAngle((a) => a - 30); if (e.key === "ArrowRight") setAngle((a) => a + 30); }}
+      onPointerDown={flat ? down : undefined} onPointerMove={flat ? move : undefined} onPointerUp={flat ? up : undefined} onPointerCancel={flat ? up : undefined}
+      onKeyDown={(e) => { if (!flat) return; if (e.key === "ArrowLeft") setAngle((a) => a - 30); if (e.key === "ArrowRight") setAngle((a) => a + 30); }}
       tabIndex={0} role="img" aria-label={`${name}${[fit.head, fit.neck, fit.face].some(Boolean) ? `, wearing ${[fit.head, fit.neck, fit.face].filter((x): x is string => !!x).map(itemName).join(", ")}` : ""}${fit.room ? `, in ${itemName(fit.room)}` : ""}. Drag or use the arrow keys to turn.`}>
       {!room && <span className="ft-stage__floor" aria-hidden="true" />}
-      <span className="ft-shadow" aria-hidden="true" />
+      {has3d(species) ? (
+        // the pet in real 3D (Isaac, 27 Oct): drag to turn it all the way round, pinch to zoom, tap to hop
+        <Pet3D species={species} wear={[fit.head, fit.neck, fit.face].filter((x): x is string => !!x)} dye={fit.dye ?? null} className="ft-3d" label={`${name} in 3D${[fit.head, fit.neck, fit.face].some(Boolean) ? `, wearing ${[fit.head, fit.neck, fit.face].filter((x): x is string => !!x).map(itemName).join(", ")}` : ""}: drag to turn, tap to make it hop`} />
+      ) : (<>
       <div className={`ft-turn${held ? " is-held" : ""}`} style={{ transform: `rotateY(${angle}deg)` }}>
         <div key={bump} className="ft-hop">
           <div className="ft-idle">
@@ -364,6 +372,7 @@ function Stage({ species, fit, name, bump, said }: { species: Species; fit: Fit;
           {bump > 0 && <span className="ft-sparkles" aria-hidden="true">{Array.from({ length: 8 }).map((_, i) => <i key={i} style={{ "--a": `${i * 45}deg` } as CSSProperties} />)}</span>}
         </div>
       </div>
+      </>)}
       {said && <span className="ft-say">{said}</span>}
       <span className="ft-plate">{name}</span>
     </div>
