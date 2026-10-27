@@ -13,6 +13,7 @@ import type { Activity, ArenaConfig, ArenaState, ClockRun, ContractState, KeySum
 import type { Market } from "@/lib/odds";
 import type { SafetyState } from "@/lib/admin";
 import { holdFixes, wantedHolds } from "@/lib/odds-holds";
+import { generateNonce } from "near-kit";
 
 /* The owner's room as a control room (option A, chosen 24 Oct): a sidebar of sections, what needs
    doing first, four totals, then one card per contract with its actions, the markets to settle, the
@@ -96,7 +97,7 @@ export function AdminClient(p: Props) {
   /** A town-clock job, run now: the admin signs a fresh message; the server checks it and starts the job. */
   const runJob = (job: "hourly" | "day" | "tournament") => run(`job-${job}`, async () => {
     const at = Date.now();
-    const nonce = crypto.getRandomValues(new Uint8Array(32));
+    const nonce = generateNonce(); // starts with the time, as the server's signature check (near-kit) requires
     const signed = await wallet.signMessage({ message: adminMessage(job, at), recipient: ADMIN_RECIPIENT, nonce });
     const r = await fetch("/api/admin/run", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ job, at, nonce: btoa(String.fromCharCode(...nonce)), signed }) });
     const d = (await r.json().catch(() => ({}))) as { error?: string };
@@ -650,7 +651,7 @@ function CodesAdmin({ wallet }: { wallet: WalletLike }) {
   };
   const openCodes = () => go("open", async () => {
     const at = Date.now();
-    const nonce = crypto.getRandomValues(new Uint8Array(32));
+    const nonce = generateNonce(); // starts with the time, as the server's signature check (near-kit) requires
     const signed = await wallet.signMessage({ message: codesMessage(at), recipient: ADMIN_RECIPIENT, nonce });
     const d = await post({ op: "open", at, nonce: btoa(String.fromCharCode(...nonce)), signed });
     if (d.token) setToken(d.token);
