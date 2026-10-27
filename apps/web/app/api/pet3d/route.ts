@@ -16,7 +16,7 @@ export async function GET(req: Request) {
   const dye = u.searchParams.get("dye");
   try {
     const glb = await composePet(u.origin, species, wear, dye && DYES.has(dye) ? dye : null);
-    return new NextResponse(Buffer.from(glb), { headers: { "Content-Type": "model/gltf-binary", "Cache-Control": "public, max-age=86400, immutable", "Access-Control-Allow-Origin": "*" } });
+    return new NextResponse(Buffer.from(glb), { headers: { "Content-Type": "model/gltf-binary", "Cache-Control": "public, max-age=86400, immutable", "Netlify-Vary": "query", "Access-Control-Allow-Origin": "*" } });
   } catch (e) {
     return NextResponse.json({ error: e instanceof Error ? e.message.slice(0, 120) : "could not build the model" }, { status: 502 });
   }

@@ -16,7 +16,7 @@ export async function GET(req: Request) {
   const dye = u.searchParams.get("dye");
   try {
     const url = await roomUsdzUrl(u.origin, species, wear, dye && DYE3D[dye] ? dye : null);
-    return NextResponse.json({ url }, { headers: { "Cache-Control": "public, max-age=3600" } });
+    return NextResponse.json({ url }, { headers: { "Cache-Control": "public, max-age=3600", "Netlify-Vary": "query" } });
   } catch (e) {
     return NextResponse.json({ error: e instanceof Error ? e.message.slice(0, 120) : "could not build the model" }, { status: 502 });
   }
