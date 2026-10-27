@@ -5,21 +5,18 @@ import * as THREE from "three";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
-import { placeItem } from "@/lib/pet3d";
+import { buildItem } from "@/lib/pet3d-items";
+import { DYE3D } from "@/lib/pet3d";
 
 /* A pet in real 3D (Isaac, 27 Oct): its own model (public/pets/3d/<species>.glb, made from the pet's
    art), lit like a studio with a soft contact shadow, turned by dragging, zoomed by pinch or wheel.
    It is alive: it breathes and looks about when idle, hops and spins when tapped, turns to show off
-   anything new put on it, and naps when asleep. Outfits are 3D pieces fitted by lib/pet3d.ts; dyes
+   anything new put on it, and naps when asleep. Outfits are 3D pieces made and fitted by lib/pet3d-items.ts; dyes
    shift its colours like the shop's 2D dyes. Movement stops for anyone who turned motion off. */
 
 export type Pet3DHandle = { hop: () => void };
 type Props = { species: string; wear?: string[]; dye?: string | null; mood?: string; autoRotate?: boolean; className?: string; label?: string; onTap?: () => void; src?: string };
 
-// the shop's dyes (lib/looks.ts DYES) as a hue turn (degrees), saturation and brightness
-const DYE: Record<string, [number, number, number]> = {
-  "dye-rose": [-28, 1.25, 1], "dye-mint": [115, 1.05, 1], "dye-sky": [185, 1.1, 1], "dye-lilac": [245, 1.05, 1], "dye-ink": [0, 0.35, 0.78],
-};
 
 const loader = (() => {
   let l: GLTFLoader | null = null;
@@ -33,7 +30,8 @@ const loader = (() => {
   };
 })();
 const cache = new Map<string, Promise<THREE.Group>>();
-const load = (url: string) => {
+/** A model from this site, decoded once and handed out as copies. */
+export const loadModel = (url: string) => {
   if (!cache.has(url)) cache.set(url, loader().loadAsync(url).then((g) => g.scene));
   return cache.get(url)!.then((g) => g.clone(true));
 };
@@ -55,6 +53,7 @@ export const Pet3D = forwardRef<Pet3DHandle, Props>(function Pet3D({ species, we
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     // neutral tone mapping keeps the art's own colours (filmic washes the pastels out)
     renderer.toneMapping = THREE.NeutralToneMapping;
+    renderer.toneMappingExposure = 1.08;
     renderer.shadowMap.enabled = true;
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     // the canvas fills the box and never sizes it (or each resize would grow the box, and the canvas)
@@ -64,15 +63,20 @@ export const Pet3D = forwardRef<Pet3DHandle, Props>(function Pet3D({ species, we
     const scene = new THREE.Scene();
     const pmrem = new THREE.PMREMGenerator(renderer);
     scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
-    scene.environmentIntensity = 0.75;
-    const camera = new THREE.PerspectiveCamera(32, 1, 0.01, 100);
-    camera.position.set(0, 0.45, 3.1);
-    const key = new THREE.DirectionalLight(0xfff4e8, 1.6);
-    key.position.set(0.9, 3, 1.8);
+    scene.environmentIntensity = 0.9;
+    const camera = new THREE.PerspectiveCamera(28, 1, 0.01, 100);
+    // a studio set like the art's: a soft warm key from the front right, a cool fill, a rim from behind
+    const key = new THREE.DirectionalLight(0xfff1e3, 1.35);
+    key.position.set(1.8, 3.4, 3);
     key.castShadow = true;
-    key.shadow.mapSize.set(1024, 1024);
-    key.shadow.radius = 6;
-    scene.add(key, new THREE.HemisphereLight(0xfff8ef, 0xe9dccb, 0.6));
+    key.shadow.mapSize.set(2048, 2048);
+    key.shadow.radius = 8;
+    key.shadow.bias = -0.0004;
+    const fill = new THREE.DirectionalLight(0xe8f0ff, 0.45);
+    fill.position.set(-3, 1.4, 2);
+    const rim = new THREE.DirectionalLight(0xffffff, 0.6);
+    rim.position.set(0, 2.2, -3.2);
+    scene.add(key, fill, rim, new THREE.HemisphereLight(0xfffaf2, 0xeadfce, 0.55));
     const floor = new THREE.Mesh(new THREE.CircleGeometry(1.4, 48), new THREE.ShadowMaterial({ opacity: 0.18 }));
     floor.rotation.x = -Math.PI / 2;
     floor.receiveShadow = true;
@@ -81,13 +85,24 @@ export const Pet3D = forwardRef<Pet3DHandle, Props>(function Pet3D({ species, we
     const controls = new OrbitControls(camera, renderer.domElement);
     controls.enableDamping = true;
     controls.enablePan = false;
-    controls.minDistance = 1.6;
-    controls.maxDistance = 5;
+    controls.minDistance = 1.4;
+    controls.maxDistance = 6;
     controls.minPolarAngle = Math.PI * 0.18;
     controls.maxPolarAngle = Math.PI * 0.52;
     controls.autoRotate = autoRotate;
     controls.autoRotateSpeed = 1.1;
-    controls.target.set(0, 0.48, 0);
+    // framed to fit the whole pet and anything it wears, from the front three-quarters, at any box shape
+    const frame = () => {
+      const box3 = new THREE.Box3().setFromObject(body);
+      if (box3.isEmpty()) box3.set(new THREE.Vector3(-0.5, 0, -0.5), new THREE.Vector3(0.5, 1, 0.5));
+      const size = box3.getSize(new THREE.Vector3()), mid = box3.getCenter(new THREE.Vector3());
+      const vfov = (camera.fov * Math.PI) / 180, hfov = 2 * Math.atan(Math.tan(vfov / 2) * camera.aspect);
+      const dist = 1.18 * Math.max((size.y / 2) / Math.tan(vfov / 2), (Math.max(size.x, size.z) / 2) / Math.tan(hfov / 2)) + size.z / 2;
+      controls.target.set(0, mid.y, 0);
+      const az = (22 * Math.PI) / 180, pol = (78 * Math.PI) / 180;
+      camera.position.set(Math.sin(pol) * Math.sin(az) * dist, mid.y + Math.cos(pol) * dist, Math.sin(pol) * Math.cos(az) * dist);
+      controls.update();
+    };
     controls.addEventListener("start", () => { controls.autoRotate = false; });
 
     const pet = new THREE.Group(), body = new THREE.Group(), outfit = new THREE.Group();
@@ -112,15 +127,21 @@ export const Pet3D = forwardRef<Pet3DHandle, Props>(function Pet3D({ species, we
     };
     const shadowed = (o: THREE.Object3D) => o.traverse((x) => { if ((x as THREE.Mesh).isMesh) (x as THREE.Mesh).castShadow = true; });
 
-    load(src ?? `/pets/3d/${species}.glb`).then((model) => {
+    loadModel(src ?? `/pets/3d/${species}.glb`).then((model) => {
       if (!alive) return;
       model.traverse((o) => {
         const m = o as THREE.Mesh;
         if (!m.isMesh) return;
-        for (const mat of Array.isArray(m.material) ? m.material : [m.material]) tintable(mat);
+        // a glossy vinyl toy, as in the art: smooth, soft sheen, a light clear coat that catches the eyes
+        const old = m.material as THREE.MeshStandardMaterial;
+        const mat = new THREE.MeshPhysicalMaterial({ map: old.map, color: 0xffffff, roughness: 0.46, metalness: 0, clearcoat: 0.32, clearcoatRoughness: 0.28, sheen: 0.25, sheenRoughness: 0.7, sheenColor: new THREE.Color(0xffffff) });
+        if (mat.map) { mat.map.colorSpace = THREE.SRGBColorSpace; mat.map.anisotropy = 8; }
+        m.material = mat;
+        tintable(mat);
       });
       shadowed(model);
       body.add(model);
+      frame();
       setState("ready");
     }).catch(() => alive && setState("failed"));
 
@@ -130,20 +151,15 @@ export const Pet3D = forwardRef<Pet3DHandle, Props>(function Pet3D({ species, we
       if (keyNow === wearing) return;
       const added = list.some((s) => !wearing.split(",").includes(s));
       wearing = keyNow;
+      outfit.traverse((x) => {
+        const m = x as THREE.Mesh;
+        if (!m.isMesh) return;
+        m.geometry.dispose();
+        for (const mt of ([] as THREE.Material[]).concat(m.material)) mt.dispose();
+      });
       outfit.clear();
-      for (const sku of list) {
-        const at = placeItem(species, sku);
-        if (!at) continue;
-        load(`/pets/3d/items/${sku}.glb`).then((item) => {
-          if (!alive || !wearing.split(",").includes(sku)) return;
-          item.scale.set(...at.scale);
-          item.position.set(...at.pos);
-          item.rotation.set(...at.rot);
-          item.userData.sku = sku;
-          shadowed(item);
-          outfit.add(item);
-        }).catch(() => undefined);
-      }
+      // each piece is built for this pet's shape (lib/pet3d-items.ts), so it is ready at once
+      for (const sku of list) { const item = buildItem(species, sku); if (item) outfit.add(item); }
       if (added) live.current.show = clock.getElapsedTime();
     };
     const hop = () => { live.current.hop = clock.getElapsedTime(); };
@@ -164,6 +180,7 @@ export const Pet3D = forwardRef<Pet3DHandle, Props>(function Pet3D({ species, we
       renderer.setSize(w, h, false);
       camera.aspect = w / h;
       camera.updateProjectionMatrix();
+      frame();
     };
     const ro = new ResizeObserver(resize);
     ro.observe(el);
@@ -192,7 +209,7 @@ export const Pet3D = forwardRef<Pet3DHandle, Props>(function Pet3D({ species, we
         const st = t - L.show;
         if (L.show > 0 && st < 1.4 && !hopping) pet.rotation.y = Math.sin((st / 1.4) * Math.PI) * 0.9;
       }
-      const d = L.dye && L.dye !== "dye-aurora" ? DYE[L.dye] : null;
+      const d = L.dye && L.dye !== "dye-aurora" ? DYE3D[L.dye] : null;
       uHue.value = L.dye === "dye-aurora" ? (t * 0.6) % (Math.PI * 2) : d ? (d[0] * Math.PI) / 180 : 0;
       uSat.value = d ? d[1] : L.dye === "dye-aurora" ? 1.15 : 1;
       uBri.value = d ? d[2] : 1;

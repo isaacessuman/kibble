@@ -2,7 +2,6 @@
    design-system/project/assets/3d-raw (made from Kibble's own art; kept out of git), and for each:
    - pets: scales to one unit tall, stands it at the origin, shrinks textures to 1024 px, and measures
      where things go on it (top of the head, face, neck, widths), written to content/pet3d-fit.json;
-   - items: centres and scales to one unit wide, shrinks textures to 512 px.
    The fit is measured from the model itself, so a new species needs only its raw model. */
 import { NodeIO } from "@gltf-transform/core";
 import { ALL_EXTENSIONS } from "@gltf-transform/extensions";
@@ -72,7 +71,7 @@ async function shrink(doc, px) {
   await doc.transform(dedup(), weld(), textureCompress({ encoder: sharp, targetFormat: "webp", quality: 88, resize: [px, px] }), prune());
 }
 
-const fit = { pets: {}, items: {} };
+const fit = { pets: {} };
 for (const sp of SPECIES) {
   let doc;
   try { doc = await io.read(`${RAW}/${sp}.glb`); } catch { console.log(`${sp}: no raw model yet`); continue; }
@@ -81,25 +80,15 @@ for (const sp of SPECIES) {
   const s = 1 / (b.max[1] - b.min[1]);
   const scene = place(doc, s, [-(b.min[0] + b.max[0]) / 2 * s, -b.min[1] * s, -(b.min[2] + b.max[2]) / 2 * s]);
   fit.pets[sp] = measure(points(scene));
-  await shrink(doc, 1024);
+  // the art is a smooth vinyl toy: the generated bump (normal) map reads as lumpy clay, so it goes; the
+  // colour texture keeps full resolution, as WebP
+  for (const m of doc.getRoot().listMaterials()) { m.setNormalTexture(null); m.setMetallicRoughnessTexture(null); m.setMetallicFactor(0); m.setRoughnessFactor(0.5); }
+  await shrink(doc, 2048);
   await io.write(`${OUT}/${sp}.glb`, doc);
   console.log(sp, JSON.stringify(fit.pets[sp]));
 }
-for (const f of readdirSync(RAW).filter((x) => x.endsWith(".glb") && !SPECIES.includes(x.replace(".glb", "")))) {
-  const sku = f.replace(".glb", "");
-  const doc = await io.read(`${RAW}/${f}`);
-  const scene0 = doc.getRoot().listScenes()[0];
-  const b = getBounds(scene0);
-  const w = Math.max(b.max[0] - b.min[0], b.max[2] - b.min[2]);
-  const s = 1 / w;
-  place(doc, s, [-(b.min[0] + b.max[0]) / 2 * s, -(b.min[1] + b.max[1]) / 2 * s, -(b.min[2] + b.max[2]) / 2 * s]);
-  const r = (x) => Math.round(x * 1000) / 1000;
-  fit.items[sku] = { height: r((b.max[1] - b.min[1]) * s), depth: r((b.max[2] - b.min[2]) * s), width: r((b.max[0] - b.min[0]) * s) };
-  await shrink(doc, 512);
-  await io.write(`${OUT}/items/${sku}.glb`, doc);
-  console.log(sku, JSON.stringify(fit.items[sku]));
-}
+// wearables are made by hand in code now (lib/pet3d-items.ts), not from generated models
 const path = `${web}../../content/pet3d-fit.json`;
 let old = {};
 try { old = JSON.parse(readFileSync(path, "utf8")); } catch {}
-writeFileSync(path, JSON.stringify({ ...old, pets: { ...(old.pets ?? {}), ...fit.pets }, items: { ...(old.items ?? {}), ...fit.items } }, null, 2) + "\n");
+writeFileSync(path, JSON.stringify({ ...old, pets: { ...(old.pets ?? {}), ...fit.pets } }, null, 2) + "\n");

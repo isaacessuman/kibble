@@ -1830,57 +1830,5 @@
         ]
       ]
     }
-  },
-  "items": {
-    "beanie": {
-      "height": 0.839,
-      "depth": 0.997,
-      "width": 1
-    },
-    "bow": {
-      "height": 0.627,
-      "depth": 0.321,
-      "width": 1
-    },
-    "crown": {
-      "height": 0.529,
-      "depth": 0.998,
-      "width": 1
-    },
-    "frost": {
-      "height": 0.272,
-      "depth": 1,
-      "width": 0.851
-    },
-    "pumpkin": {
-      "height": 0.799,
-      "depth": 0.933,
-      "width": 1
-    },
-    "rivalry-ribbon": {
-      "height": 1.481,
-      "depth": 0.097,
-      "width": 1
-    },
-    "scarf": {
-      "height": 0.229,
-      "depth": 1,
-      "width": 0.86
-    },
-    "specs": {
-      "height": 0.366,
-      "depth": 0.866,
-      "width": 1
-    },
-    "streak-bandana": {
-      "height": 0.177,
-      "depth": 0.426,
-      "width": 1
-    },
-    "streak-collar": {
-      "height": 0.304,
-      "depth": 0.927,
-      "width": 1
-    }
   }
 }

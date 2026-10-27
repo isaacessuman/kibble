@@ -1,19 +1,18 @@
 import "server-only";
 import { WebIO, type Document, type Texture } from "@gltf-transform/core";
 import { ALL_EXTENSIONS } from "@gltf-transform/extensions";
-import { mergeDocuments, unpartition } from "@gltf-transform/functions";
+import { unpartition } from "@gltf-transform/functions";
 import sharp from "sharp";
-import { ITEM3D, placeItem } from "./pet3d";
+import * as THREE from "three";
+import { buildItem, has3dItem } from "./pet3d-items";
+import { DYE3D } from "./pet3d";
 
-/* One complete model of a pet as it looks: its 3D body, its outfit fitted by lib/pet3d.ts, and its dye
-   baked into its colours. "See it in my room" hands this to the phone's own viewer (Android Scene
-   Viewer, iPhone Quick Look), which can only open a single file. The parts are this site's own public
-   files; the result is cached by what it shows. */
+/* One complete model of a pet as it looks: its 3D body, its outfit (the same hand-made pieces as on
+   screen, lib/pet3d-items.ts), and its dye baked into its colours. "See it in my room" on Android hands
+   this to the phone's own viewer (Scene Viewer), which opens a single file. It is toy-sized in the room:
+   30 cm tall. The result is cached by what it shows. */
 
-// the shop's dyes (lib/looks.ts DYES) as hue (degrees), saturation and brightness
-const DYE: Record<string, [number, number, number]> = {
-  "dye-rose": [-28, 1.25, 1], "dye-mint": [115, 1.05, 1], "dye-sky": [185, 1.1, 1], "dye-lilac": [245, 1.05, 1], "dye-ink": [0, 0.35, 0.78],
-};
+const ROOM_SIZE = 0.3; // metres tall
 const cache = new Map<string, Uint8Array>();
 
 async function read(io: WebIO, url: string): Promise<Document> {
@@ -29,38 +28,59 @@ async function dyeTexture(tex: Texture, dye: [number, number, number]) {
   tex.setImage(new Uint8Array(out));
 }
 
+/** A three.js piece written into the glTF document: its meshes with their colours, shine and roughness. */
+function addPiece(doc: Document, parent: ReturnType<Document["createNode"]>, piece: THREE.Object3D) {
+  piece.updateMatrixWorld(true);
+  const buffer = doc.getRoot().listBuffers()[0] ?? doc.createBuffer();
+  const mats = new Map<THREE.Material, ReturnType<Document["createMaterial"]>>();
+  const nm = new THREE.Matrix3();
+  piece.traverse((o) => {
+    const m = o as THREE.Mesh;
+    if (!m.isMesh) return;
+    const g = m.geometry;
+    const pos = g.attributes.position.clone().applyMatrix4(m.matrixWorld);
+    const nrm = g.attributes.normal.clone().applyNormalMatrix(nm.getNormalMatrix(m.matrixWorld));
+    for (let i = 0; i < nrm.count; i++) { const v = new THREE.Vector3().fromBufferAttribute(nrm, i).normalize(); nrm.setXYZ(i, v.x, v.y, v.z); }
+    const tm = m.material as THREE.MeshPhysicalMaterial;
+    let mat = mats.get(tm);
+    if (!mat) {
+      mat = doc.createMaterial(o.name || "part")
+        .setBaseColorFactor([tm.color.r, tm.color.g, tm.color.b, tm.transparent ? tm.opacity : 1])
+        .setMetallicFactor(tm.metalness ?? 0).setRoughnessFactor(tm.roughness ?? 0.6)
+        .setDoubleSided(tm.side === THREE.DoubleSide).setAlphaMode(tm.transparent ? "BLEND" : "OPAQUE");
+      mats.set(tm, mat);
+    }
+    const prim = doc.createPrimitive().setMaterial(mat)
+      .setAttribute("POSITION", doc.createAccessor().setType("VEC3").setArray(new Float32Array(pos.array)).setBuffer(buffer))
+      .setAttribute("NORMAL", doc.createAccessor().setType("VEC3").setArray(new Float32Array(nrm.array)).setBuffer(buffer));
+    if (g.attributes.color) prim.setAttribute("COLOR_0", doc.createAccessor().setType("VEC3").setArray(new Float32Array(g.attributes.color.array)).setBuffer(buffer));
+    const idx = g.index ? new Uint32Array(g.index.array) : Uint32Array.from({ length: pos.count }, (_, i) => i);
+    prim.setIndices(doc.createAccessor().setType("SCALAR").setArray(idx).setBuffer(buffer));
+    parent.addChild(doc.createNode().setMesh(doc.createMesh().addPrimitive(prim)));
+  });
+}
+
 export async function composePet(origin: string, species: string, wear: string[], dye: string | null): Promise<Uint8Array> {
-  const items = wear.filter((s) => ITEM3D[s]).sort();
+  const items = wear.filter(has3dItem).sort();
   const key = `${species}|${items.join(",")}|${dye ?? ""}`;
   const hit = cache.get(key);
   if (hit) return hit;
   const io = new WebIO().registerExtensions(ALL_EXTENSIONS);
   const doc = await read(io, `${origin}/pets/3d/${species}.glb`);
-  const d = dye ? DYE[dye] : null;
+  const d = dye ? DYE3D[dye] : null;
   // the dye goes on the pet's own colours only (its outfit keeps its own)
   if (d) for (const m of doc.getRoot().listMaterials()) { const t = m.getBaseColorTexture(); if (t) await dyeTexture(t, d); }
   const scene = doc.getRoot().getDefaultScene() ?? doc.getRoot().listScenes()[0];
+  const root = doc.createNode("pet").setScale([ROOM_SIZE, ROOM_SIZE, ROOM_SIZE]);
+  for (const n of scene.listChildren()) { scene.removeChild(n); root.addChild(n); }
+  scene.addChild(root);
   for (const sku of items) {
-    const at = placeItem(species, sku);
-    if (!at) continue;
-    const part = await read(io, `${origin}/pets/3d/items/${sku}.glb`);
-    const map = mergeDocuments(doc, part);
-    const partScene = part.getRoot().listScenes()[0];
-    const holder = doc.createNode(sku).setTranslation(at.pos).setScale(at.scale)
-      .setRotation(quat(at.rot));
-    for (const n of partScene.listChildren()) holder.addChild(map.get(n) as never);
-    scene.addChild(holder);
-    for (const s of doc.getRoot().listScenes()) if (s !== scene) s.dispose();
+    const piece = buildItem(species, sku, { detail: false });
+    if (piece) addPiece(doc, root, piece);
   }
   await doc.transform(unpartition());
   const glb = await io.writeBinary(doc);
   if (cache.size > 60) cache.delete(cache.keys().next().value as string);
   cache.set(key, glb);
   return glb;
-}
-
-/** Euler (x, y, z, radians, XYZ order as three.js) to a quaternion [x, y, z, w]. */
-function quat([x, y, z]: [number, number, number]): [number, number, number, number] {
-  const c1 = Math.cos(x / 2), c2 = Math.cos(y / 2), c3 = Math.cos(z / 2), s1 = Math.sin(x / 2), s2 = Math.sin(y / 2), s3 = Math.sin(z / 2);
-  return [s1 * c2 * c3 + c1 * s2 * s3, c1 * s2 * c3 - s1 * c2 * s3, c1 * c2 * s3 + s1 * s2 * c3, c1 * c2 * c3 - s1 * s2 * s3];
 }
