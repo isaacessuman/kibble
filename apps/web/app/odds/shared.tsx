@@ -92,7 +92,7 @@ export function PetSheet({ p, riddles }: { p: PetMeta; riddles: { cracked: numbe
     <div className="ko-card ko-tape" aria-label={`${p.name}'s sheet`}>
       <span className="ko-lbl"><PetLink id={p.id} pets={{ [p.id]: p }}>{p.name}&rsquo;s sheet</PetLink></span>
       <dl className="ko-sheet">{rows.map(([k, v]) => <div key={k}><dt>{k}</dt><dd className="ko-mono">{v}</dd></div>)}</dl>
-      <p className="ko-tape__note">Each pet&rsquo;s riddle matches its brain: easy for a small brain, medium for a medium one, hard for a big one, so a strong pet doesn&rsquo;t crack it just for being strong. {p.name} gets a{b.tier === "small" ? "n easy" : b.tier === "medium" ? " medium" : " hard"} one. Riddles are drawn at random and a model referee judges the answer.</p>
+      <p className="ko-tape__note">Every pet gets a hard riddle of the day. Measured, a small brain cracks about 65% of them, a medium one 73% and a big one 85%, so {p.name}&rsquo;s {b.tier} brain is an edge or a handicap, never a sure thing. Riddles are drawn at random and a model referee judges the answer.</p>
     </div>
   );
 }
@@ -679,7 +679,7 @@ export function Rules({ m, pets }: { m: Market; pets: Record<string, PetMeta> })
   const s = subject(m, pets);
   const k = m.kind;
   const resolves = k.kind === "duel" ? <>This market resolves to the pet the arena contract records as the winner of duel #{k.duel_id}. At the bell the riddle’s hash is sealed on chain; both pets answer without owner whispers and the referee model judges both replies.</>
-    : k.kind === "riddle" ? <>This market resolves <b>Yes</b> if {s?.name ?? "the pet"} answers the sealed riddle correctly (the answer or an accepted alternative), as marked by the referee, and <b>No</b> otherwise. The riddle is drawn when the market opens, at the difficulty that matches the pet’s brain then (easy, medium or hard), and its salted hash posted on chain before anyone trades; after the close the pet answers on its own, at the level it had when the market opened.</>
+    : k.kind === "riddle" ? <>This market resolves <b>Yes</b> if {s?.name ?? "the pet"} answers the sealed riddle correctly (the answer or an accepted alternative), as marked by the referee, and <b>No</b> otherwise. The riddle is drawn when the market opens, from the hard riddles, and its salted hash posted on chain before anyone trades; after the close the pet answers on its own, at the level it had when the market opened.</>
     : k.kind === "tournament" ? <>This market resolves to the pet that wins the Sunday tournament ({k.week}): a {m.outcomes.length}-pet bracket of riddles (with an odd number in a round, one pet gets a bye), judged by the referee model, with no owner whispers.</>
     : <>This market resolves to the pet in its field with the most Sunday-tournament points over {SEASON_NAMES[k.season] ?? k.season}: 1 for playing, 1 for each riddle won, 1 more for the title. Ties go to more titles, more riddles won, the higher level, then the older pet.</>;
   const source = k.kind === "duel" ? <>{acct(ARENA_ACCT)} · duel #{k.duel_id} (read by the odds contract itself)</> : <>Kibble’s brain {acct(BRAIN)}, posted to {acct(ODDS)}{k.kind === "riddle" ? " with the riddle’s sealed hash" : ""}</>;

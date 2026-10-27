@@ -9,10 +9,11 @@
 import brainOdds from "@content/brain-odds.json";
 import duelOdds from "@content/duel-odds.json";
 
-/** The riddle difficulty that matches a pet's brain (lib/brain.ts modelFor): easy for a small brain,
-    medium for a medium one, hard for a big one, so each pet's riddle of the day is a real question
-    rather than a foregone result (Isaac, 27 Oct). */
-export const difficultyFor = (level: number): 1 | 2 | 3 => (level >= 10 ? 3 : level >= 5 ? 2 : 1);
+/** The riddle of the day is a hard one for every pet (Isaac, 27 Oct): measured, every brain cracks an
+    easy or medium riddle about nine times in ten, so "Yes" would be near certain and there'd be little to
+    trade. On a hard riddle a small brain cracks about 65%, a medium 73% and a big 85%: a real question,
+    real upsets, and a bigger brain still counts. */
+export const RIDDLE_DAY_DIFFICULTY = 3 as const;
 
 type Rates = Record<string, Record<string, { rate: number; tried: number }>>;
 const tierOf = (level: number) => (level >= 10 ? "big" : level >= 5 ? "medium" : "small");
@@ -81,9 +82,9 @@ export function tiltedB(b: bigint, ppm: number[]): bigint {
   return (b * BigInt(Math.floor(scale * 1e6))) / 1_000_000n;
 }
 
-/** Riddle of the day: Yes = the pet cracks a riddle matched to its brain. */
+/** Riddle of the day: Yes = the pet cracks a hard riddle. */
 export const riddleOpening = (level: number) => {
-  const p = crackRate(level, difficultyFor(level));
+  const p = crackRate(level, RIDDLE_DAY_DIFFICULTY);
   return toPpm([p, 1 - p], 0.05);
 };
 

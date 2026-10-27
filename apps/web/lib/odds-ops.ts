@@ -13,7 +13,7 @@ import { DUEL_B, RIDDLE_B, SEASON_B, takesOpening, type Opening, tournamentB, bo
 import { signedPetAnswer, signedRiddleVerdict, type AnswerProof, type RiddleProof } from "./referee";
 import { commitPending, drawBracketRiddles, dropBracketRiddles, tournamentOf, weekMarket, weekOf } from "./tournament";
 import { pickRiddle, type Riddle } from "./riddles";
-import { difficultyFor, duelOpening, riddleOpening, seasonOpening, sundayOpening, tiltedB } from "./opening-odds";
+import { RIDDLE_DAY_DIFFICULTY, duelOpening, riddleOpening, seasonOpening, sundayOpening, tiltedB } from "./opening-odds";
 import { SEASONS, seasonMarket, standings } from "./season";
 import { checkAlerts } from "./odds-alerts";
 import { holdOf, holdingMarkets } from "./odds-holds";
@@ -400,8 +400,8 @@ async function riddleOpen(now: number, all: Market[]): Promise<string> {
       // the riddle is drawn, salted and fixed first (one per pet per day, even if two runs race), and
       // its commitment goes into the very call that opens the market, so no trade can come before it
       const pendingKey = `odds-riddle-pending-${day}-${p.id}`;
-      // the riddle matches the pet's brain at the open (easy, medium or hard), so the question is open
-      const draft: RiddleRecord = { riddle: await pickRiddle(difficultyFor(p.level)), salt: randomBytes(16).toString("hex"), v: 3, hash: "", at: now };
+      // a hard riddle for every pet, so the question is open whatever its brain (lib/opening-odds.ts)
+      const draft: RiddleRecord = { riddle: await pickRiddle(RIDDLE_DAY_DIFFICULTY), salt: randomBytes(16).toString("hex"), v: 3, hash: "", at: now };
       draft.hash = riddleSeal3(draft.riddle, draft.salt!);
       await insertDoc(pendingKey, "misc", draft).catch(() => false);
       const rec = (await getDoc<RiddleRecord>(pendingKey)) ?? draft;
