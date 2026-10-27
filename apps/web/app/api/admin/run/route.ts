@@ -1,6 +1,6 @@
-import { adminKeyProblem, normalKey } from "@/lib/admin-key";
+import { adminKeyProblem } from "@/lib/admin-key";
 import { NextResponse } from "next/server";
-import { verifyNep413Signature } from "near-kit";
+import { nep413Ok } from "@/lib/nep413";
 import { insertDoc } from "@/lib/db";
 import { near } from "@/lib/near";
 import { ADMIN_RECIPIENT, adminMessage } from "@/lib/admin-message";
@@ -25,7 +25,7 @@ export async function POST(req: Request) {
   if (nonce.length !== 32) return NextResponse.json({ error: "Bad nonce" }, { status: 400 });
   const problem = await adminKeyProblem(signed.accountId, signed.publicKey);
   if (problem) return NextResponse.json({ error: problem }, { status: 403 });
-  const ok = await verifyNep413Signature({ ...signed, publicKey: normalKey(signed.publicKey) }, { message: adminMessage(job, at), recipient: ADMIN_RECIPIENT, nonce }).catch(() => false);
+  const ok = await nep413Ok(signed, { message: adminMessage(job, at), recipient: ADMIN_RECIPIENT, nonce });
   if (!ok) return NextResponse.json({ error: "The signature does not match" }, { status: 403 });
   if (!(await insertDoc(`misc-admin-run-${nonce.toString("hex")}`, "misc", { job, at }).catch(() => false))) return NextResponse.json({ error: "That signature was already used" }, { status: 409 });
   const site = process.env.URL ?? "https://playkibble.com";

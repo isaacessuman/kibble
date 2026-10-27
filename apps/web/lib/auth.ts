@@ -1,7 +1,7 @@
 import { NO_CLAIM, claimMatches } from "./claim-code";
 import "server-only";
 import { createHash, createHmac, timingSafeEqual } from "node:crypto";
-import { verifyNep413Signature } from "near-kit";
+import { nep413Ok, normalSigned } from "./nep413";
 import { PETS, getPetView, near, cached } from "./near";
 import { visitorMessageNear } from "./pets";
 import { bumpDoc, getDoc, insertDoc, putDoc } from "./db";
@@ -56,7 +56,8 @@ export async function ownerSession(petId: string, signed: { accountId: string; p
   if (nonce.length !== 32) throw new Error("Bad nonce");
   if (!Number.isFinite(at) || Math.abs(Date.now() - at) > SIGN_IN_WINDOW_MS) throw new Error("That sign-in has expired. Sign in again.");
   const message = chatMessage(petId, at);
-  const ok = await verifyNep413Signature(signed, { message, recipient: CHAT_RECIPIENT, nonce }, { near: near() }).catch(() => false);
+  signed = normalSigned(signed); // a key reported without "ed25519:" (lib/nep413.ts)
+  const ok = await nep413Ok(signed, { message, recipient: CHAT_RECIPIENT, nonce }, { near: near() });
   if (!ok) {
     // near-kit's chain check may only accept full-access keys; a guest's restricted key is still proof of the account
     const key = await near().getAccessKey(signed.accountId, signed.publicKey).catch(() => null);
@@ -67,7 +68,7 @@ export async function ownerSession(petId: string, signed: { accountId: string; p
       | { FunctionCall?: { receiver_id?: string }; functionCall?: { receiverId?: string } }
       | undefined;
     const forPets = perm === "FullAccess" || (typeof perm === "object" && perm !== null && (perm.FunctionCall?.receiver_id === PETS || perm.functionCall?.receiverId === PETS));
-    const sigOk = key && forPets ? await verifyNep413Signature(signed, { message, recipient: CHAT_RECIPIENT, nonce }).catch(() => false) : false;
+    const sigOk = key && forPets ? await nep413Ok(signed, { message, recipient: CHAT_RECIPIENT, nonce }) : false;
     if (!sigOk) throw new Error("That signature did not match the account that owns this pet. Try signing in again.");
   }
   const owns = (await near().view(PETS, "is_owner", { pet_id: petId, account_id: signed.accountId })) as boolean;

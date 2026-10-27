@@ -1,11 +1,12 @@
 import "server-only";
 import { near } from "./near";
+import { normalKey } from "./nep413";
 
 /* The admin signs a message (NEP-413) with a full-access key of its account. Wallets don't all report
    the key the same way (some leave off "ed25519:"), so the key is normalised before it is looked up,
    and a refusal says which key the wallet used, so a wrong one is easy to spot. */
 export async function adminKeyProblem(accountId: string, publicKey: string): Promise<string | null> {
-  const pk = publicKey.includes(":") ? publicKey : `ed25519:${publicKey}`;
+  const pk = normalKey(publicKey);
   const short = `${pk.slice(0, 16)}…`;
   let key: { permission?: unknown } | null = null;
   try { key = (await near().getAccessKey(accountId, pk)) as { permission?: unknown }; }
@@ -18,4 +19,3 @@ export async function adminKeyProblem(accountId: string, publicKey: string): Pro
   if (key.permission !== "FullAccess") return `Your wallet signed with key ${short}, a limited key; sign with a full-access key of ${accountId}.`;
   return null;
 }
-export const normalKey = (publicKey: string) => (publicKey.includes(":") ? publicKey : `ed25519:${publicKey}`);
