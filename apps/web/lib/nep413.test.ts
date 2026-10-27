@@ -22,6 +22,15 @@ describe("signed messages (NEP-413)", () => {
     const nonce = generateNonce();
     expect(await nep413Ok({ accountId: "a.near", publicKey: pub.replace("ed25519:", ""), signature: sign("hi", nonce, "playkibble.com") }, { message: "hi", recipient: "playkibble.com", nonce })).toBe(true);
   });
+  it("accepts a signature sent as plain base58, however it reads", async () => {
+    const A = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz";
+    const b58 = (buf: Buffer) => { let n = BigInt("0x" + buf.toString("hex")), out = ""; while (n > 0n) { out = A[Number(n % 58n)] + out; n /= 58n; } return out; };
+    for (let i = 0; i < 25; i++) {
+      const nonce = generateNonce();
+      const sig = b58(Buffer.from(sign("hi", nonce, "playkibble.com"), "base64"));
+      expect(await nep413Ok({ accountId: "a.near", publicKey: pub, signature: sig }, { message: "hi", recipient: "playkibble.com", nonce })).toBe(true);
+    }
+  });
   it("refuses a plain random nonce (signers must use generateNonce)", async () => {
     const nonce = new Uint8Array(randomBytes(32));
     expect(await nep413Ok({ accountId: "a.near", publicKey: pub, signature: sign("hi", nonce, "playkibble.com") }, { message: "hi", recipient: "playkibble.com", nonce })).toBe(false);

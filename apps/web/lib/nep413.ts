@@ -12,5 +12,12 @@ export const normalSigned = (s: Signed): Signed => ({ ...s, publicKey: normalKey
 
 type Params = Parameters<typeof verifyNep413Signature>[1];
 type Options = Parameters<typeof verifyNep413Signature>[2];
-/** True when `signed` is a valid signature of this message, recipient and (timestamped) nonce. */
-export const nep413Ok = (signed: Signed, params: Params, options?: Options) => verifyNep413Signature(normalSigned(signed), params, options).catch(() => false);
+/** True when `signed` is a valid signature of this message, recipient and (timestamped) nonce.
+    A wallet may send the signature as plain base58; some such strings are also valid base64 and get
+    read the wrong way, so a refused base58-looking signature is tried once more as base58. */
+export async function nep413Ok(signed: Signed, params: Params, options?: Options): Promise<boolean> {
+  const s = normalSigned(signed);
+  if (await verifyNep413Signature(s, params, options).catch(() => false)) return true;
+  if (/^[1-9A-HJ-NP-Za-km-z]{80,90}$/.test(s.signature)) return verifyNep413Signature({ ...s, signature: `ed25519:${s.signature}` }, params, options).catch(() => false);
+  return false;
+}
