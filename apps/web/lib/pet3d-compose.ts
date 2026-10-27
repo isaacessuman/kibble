@@ -42,7 +42,8 @@ function addPiece(doc: Document, parent: ReturnType<Document["createNode"]>, pie
     const g = m.geometry;
     const pos = g.attributes.position.clone().applyMatrix4(m.matrixWorld);
     const nrm = g.attributes.normal.clone().applyNormalMatrix(nm.getNormalMatrix(m.matrixWorld));
-    for (let i = 0; i < nrm.count; i++) { const v = new THREE.Vector3().fromBufferAttribute(nrm, i).normalize(); nrm.setXYZ(i, v.x, v.y, v.z); }
+    // unit normals everywhere (a pinched point, like the tip of a bow loop, has none: point it up)
+    for (let i = 0; i < nrm.count; i++) { const v = new THREE.Vector3().fromBufferAttribute(nrm, i); if (v.lengthSq() < 1e-12) v.set(0, 1, 0); v.normalize(); nrm.setXYZ(i, v.x, v.y, v.z); }
     const tm = m.material as THREE.MeshPhysicalMaterial;
     let mat = mats.get(tm);
     if (!mat) {
