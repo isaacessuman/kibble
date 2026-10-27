@@ -97,8 +97,8 @@ export const Pet3D = forwardRef<Pet3DHandle, Props>(function Pet3D({ species, we
       if (box3.isEmpty()) box3.set(new THREE.Vector3(-0.5, 0, -0.5), new THREE.Vector3(0.5, 1, 0.5));
       const size = box3.getSize(new THREE.Vector3()), mid = box3.getCenter(new THREE.Vector3());
       const vfov = (camera.fov * Math.PI) / 180, hfov = 2 * Math.atan(Math.tan(vfov / 2) * camera.aspect);
-      const dist = 1.18 * Math.max((size.y / 2) / Math.tan(vfov / 2), (Math.max(size.x, size.z) / 2) / Math.tan(hfov / 2)) + size.z / 2;
-      controls.target.set(0, mid.y, 0);
+      const dist = 1.5 * Math.max((size.y / 2) / Math.tan(vfov / 2), (Math.max(size.x, size.z) / 2) / Math.tan(hfov / 2)) + size.z / 2;
+      controls.target.set(0, mid.y - size.y * 0.04, 0);
       const az = (22 * Math.PI) / 180, pol = (78 * Math.PI) / 180;
       camera.position.set(Math.sin(pol) * Math.sin(az) * dist, mid.y + Math.cos(pol) * dist, Math.sin(pol) * Math.cos(az) * dist);
       controls.update();
