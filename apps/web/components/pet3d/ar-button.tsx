@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 
 /* "See it in my room" (Isaac, 27 Oct): on a phone, the camera opens and the pet sits on a real table
    or floor, toy-sized (30 cm), wearing what it wears. It uses the phone's own AR viewer, nothing to
@@ -22,8 +23,11 @@ export function ArButton({ species, wear = [], dye = null, name, className }: { 
   const query = `species=${encodeURIComponent(species)}${items ? `&wear=${encodeURIComponent(items)}` : ""}${dye ? `&dye=${encodeURIComponent(dye)}` : ""}`;
 
   useEffect(() => {
-    const ql = document.createElement("a").relList?.supports?.("ar") ?? false;
-    setMode(ql ? "ios" : /Android/i.test(navigator.userAgent) ? "android" : "other");
+    // any iPhone or iPad browser (Chrome there doesn't always say it supports AR links, but opens them)
+    const ua = navigator.userAgent;
+    const apple = /iPhone|iPad|iPod/.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1);
+    const ql = apple || (document.createElement("a").relList?.supports?.("ar") ?? false);
+    setMode(ql ? "ios" : /Android/i.test(ua) ? "android" : "other");
     // back from an Android phone without Google's AR viewer
     const u = new URL(location.href);
     if (u.searchParams.get("ar") === "unavailable") {
@@ -94,10 +98,12 @@ export function ArButton({ species, wear = [], dye = null, name, className }: { 
         <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M12 2l8 4.5v9L12 20l-8-4.5v-9z" /><path d="M12 11l8-4.5M12 11v9M12 11L4 6.5" /></svg>
         {busy ? "Getting ready…" : "See it in my room"}
       </button>
-      {note && (
-        <span role="status" style={{ position: "fixed", left: "50%", bottom: "calc(96px + env(safe-area-inset-bottom, 0px))", transform: "translateX(-50%)", zIndex: 1000, width: "min(420px, calc(100vw - 32px))", padding: "12px 16px", borderRadius: 16, background: "var(--ink, #1f1a2e)", color: "var(--cream-000, #fff)", fontSize: 14, lineHeight: 1.45, boxShadow: "0 8px 28px rgba(31,26,46,.25)", textAlign: "center" }} onClick={() => setNote(null)}>
+      {/* drawn on the page itself, at the top of the screen, so no bar or panel of the page can cover it */}
+      {note && createPortal(
+        <span role="status" style={{ position: "fixed", left: "50%", top: "calc(14px + env(safe-area-inset-top, 0px))", transform: "translateX(-50%)", zIndex: 2147483000, width: "min(420px, calc(100vw - 32px))", padding: "12px 16px", borderRadius: 16, background: "var(--ink, #1f1a2e)", color: "var(--cream-000, #fff)", fontSize: 14, lineHeight: 1.45, boxShadow: "0 8px 28px rgba(31,26,46,.25)", textAlign: "center" }} onClick={() => setNote(null)}>
           {note}
-        </span>
+        </span>,
+        document.body,
       )}
     </>
   );
