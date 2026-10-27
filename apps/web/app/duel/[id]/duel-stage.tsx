@@ -120,7 +120,7 @@ export function DuelStage({ duel: initialDuel, transcript: initialTranscript, na
       <section className="wrap row" style={{ justifyContent: "space-between", gap: 16, paddingBottom: 72 }}>
         <span className="small muted">Settled on NEAR by arena.kibble.near · 5% of the loser's stake to the referee{t.tx ? ` · tx ${t.tx.slice(0, 10)}…` : ""}</span>
         <div className="row" style={{ gap: 8 }}>
-          <Button size="sm" variant="secondary" href={`https://x.com/intent/post?text=${encodeURIComponent(`${t.pets.a.name} vs ${t.pets.b.name} in a Kibble riddle duel on @NEARProtocol:`)}&url=${encodeURIComponent(`https://playkibble.netlify.app/duel/${t.duelId}`)}`}>Share this duel</Button>
+          <Button size="sm" variant="secondary" href={`https://x.com/intent/post?text=${encodeURIComponent(`${t.pets.a.name} vs ${t.pets.b.name} in a Kibble riddle duel on @NEARProtocol:`)}&url=${encodeURIComponent(`https://playkibble.com/duel/${t.duelId}`)}`}>Share this duel</Button>
         </div>
       </section>
     </>

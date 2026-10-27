@@ -303,7 +303,7 @@ export function PetHome({ pet: initial, history = [], lastReceipt = null, others
             </div>
             <div className="row" style={{ width: "100%" }}>
               <Button onClick={() => setFeeding(true)} className="grow">Feed {pet.name}</Button>
-              <Button variant="secondary" href={`https://x.com/intent/post?text=${encodeURIComponent(`Meet ${pet.name}, my Kibble pet. It pays for its own thoughts on @NEARProtocol. Feed it from any chain:`)}&url=${encodeURIComponent(`https://playkibble.netlify.app/pet/${pet.id}`)}`}>Share</Button>
+              <Button variant="secondary" href={`https://x.com/intent/post?text=${encodeURIComponent(`Meet ${pet.name}, my Kibble pet. It pays for its own thoughts on @NEARProtocol. Feed it from any chain:`)}&url=${encodeURIComponent(`https://playkibble.com/pet/${pet.id}`)}`}>Share</Button>
             </div>
             <span className="small muted">Share {pet.name}&apos;s link and anyone can feed it from any chain.</span>
             {access?.kind === "owner" && pet.owner?.endsWith(".guests.kibble.near") && kibble <= 2 && refill !== "done" && (

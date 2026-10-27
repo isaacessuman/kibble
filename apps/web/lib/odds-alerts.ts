@@ -8,7 +8,7 @@ import type { Market } from "./odds";
    sent once, then removed. At most ten per chat, kept on the chat's own record. */
 
 export type Alert = ChatAlert & { chat: string };
-const SITE = process.env.NEXT_PUBLIC_SITE_URL ?? process.env.URL ?? "https://playkibble.netlify.app";
+const SITE = process.env.NEXT_PUBLIC_SITE_URL ?? process.env.URL ?? "https://playkibble.com";
 
 /** Parse a deep-link payload like a_7_3_u_50. */
 export function parseAlert(arg: string): Omit<ChatAlert, "at"> | null {

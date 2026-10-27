@@ -16,7 +16,7 @@ const PETS = process.env.PETS_CONTRACT ?? "pets.kibble.near";
 const ARENA = process.env.ARENA_CONTRACT ?? "arena.kibble.near";
 const BRAIN = process.env.BRAIN_ACCOUNT ?? "brain.kibble.near";
 const PLAYERS = process.env.PLAYERS_ACCOUNT ?? "players.kibble.near";
-const SITE = process.env.SEED_SITE ?? "https://playkibble.netlify.app";
+const SITE = process.env.SEED_SITE ?? "https://playkibble.com";
 
 const [mode = "status", ...flags] = process.argv.slice(2);
 const DRY = flags.includes("--dry");

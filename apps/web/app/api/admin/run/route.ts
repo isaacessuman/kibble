@@ -27,7 +27,7 @@ export async function POST(req: Request) {
   const ok = await verifyNep413Signature(signed, { message: adminMessage(job, at), recipient: ADMIN_RECIPIENT, nonce }).catch(() => false);
   if (!ok) return NextResponse.json({ error: "The signature does not match" }, { status: 403 });
   if (!(await insertDoc(`misc-admin-run-${nonce.toString("hex")}`, "misc", { job, at }).catch(() => false))) return NextResponse.json({ error: "That signature was already used" }, { status: 409 });
-  const site = process.env.URL ?? "https://playkibble.netlify.app";
+  const site = process.env.URL ?? "https://playkibble.com";
   const r = await fetch(`${site}/.netlify/functions/town-background`, { method: "POST", headers: { "x-day-secret": process.env.DAY_SECRET ?? "", "Content-Type": "application/json" }, body: JSON.stringify({ job }) }).catch(() => null);
   if (!r || r.status !== 202) return NextResponse.json({ error: "The town clock did not take the job" }, { status: 502 });
   return NextResponse.json({ ok: true, job });

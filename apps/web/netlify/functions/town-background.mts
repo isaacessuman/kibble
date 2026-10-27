@@ -16,7 +16,7 @@ export default async (req: Request) => {
     console.log("town-background: not the town clock");
     return;
   }
-  const site = Netlify.env.get("URL") ?? "https://playkibble.netlify.app";
+  const site = Netlify.env.get("URL") ?? "https://playkibble.com";
   const body = (await req.json().catch(() => ({}))) as { job?: string; force?: boolean };
   const knock = async (path: string) => {
     const t = Date.now();

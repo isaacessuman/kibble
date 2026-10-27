@@ -10,7 +10,7 @@
     "test": "vitest run",
     "db:migrate": "node --env-file=../../.env scripts/migrate-store.mjs",
     "test:judge": "playwright test tests/judge-path.spec.ts",
-    "test:judge:live": "BASE_URL=https://playkibble.netlify.app playwright test tests/judge-path.spec.ts",
+    "test:judge:live": "BASE_URL=https://playkibble.com playwright test tests/judge-path.spec.ts",
     "test:quality": "playwright test tests/quality.spec.ts",
     "seed:status": "node --env-file=../../.env scripts/seed-world.mjs status",
     "seed:dry": "node --env-file=../../.env scripts/seed-world.mjs seed --dry",

@@ -10,7 +10,7 @@ import { money, renderFor } from "@/lib/pets";
 
 export const runtime = "nodejs";
 
-const SITE = process.env.NEXT_PUBLIC_SITE_URL ?? process.env.URL ?? "https://playkibble.netlify.app";
+const SITE = process.env.NEXT_PUBLIC_SITE_URL ?? process.env.URL ?? "https://playkibble.com";
 const PLACES: Record<string, { name: string; line: string }> = {
   diner: { name: "the Diner", line: "Fed from any chain." },
   arena: { name: "the Arena", line: "Riddle duels, settled on chain." },
@@ -71,7 +71,7 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
         <div style={{ position: "absolute", right: 60, top: 44, display: "flex", alignItems: "center", gap: 12, background: "#fbf7ef", borderRadius: 999, padding: "10px 18px", boxShadow: "0 8px 24px rgba(31,26,46,.12)" }}>
           {mark && <img src={mark} width={34} height={34} style={{ borderRadius: 9 }} alt="" />}
           <span style={{ fontFamily: "Fredoka", fontSize: 24 }}>Kibble</span>
-          <span style={{ fontSize: 14, color: "#5b5470" }}>{`playkibble.netlify.app/pet/${pet.id}`}</span>
+          <span style={{ fontSize: 14, color: "#5b5470" }}>{`playkibble.com/pet/${pet.id}`}</span>
         </div>
       </div>
     ),

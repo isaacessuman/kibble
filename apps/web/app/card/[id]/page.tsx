@@ -10,7 +10,7 @@ import "./card.css";
 
 export const dynamic = "force-dynamic";
 
-const SITE = process.env.NEXT_PUBLIC_SITE_URL ?? process.env.URL ?? "https://playkibble.netlify.app";
+const SITE = process.env.NEXT_PUBLIC_SITE_URL ?? process.env.URL ?? "https://playkibble.com";
 
 type Props = { params: Promise<{ id: string }>; searchParams: Promise<{ m?: string }> };
 

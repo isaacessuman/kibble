@@ -11,7 +11,7 @@ import { bumpDoc, getDoc, insertDoc, putDoc } from "./db";
    24-hour session. Strangers buy messages: a `feed` transaction of at least 0.001 NEAR per
    message, verified on chain, becomes a session with that many messages. */
 
-export const CHAT_RECIPIENT = "playkibble.netlify.app";
+export const CHAT_RECIPIENT = "playkibble.com";
 /** The price of one paid message to a pet at `level`, in yocto (lib/pets.ts VISITOR_TIERS). */
 export const paidMessageYocto = (level: number) => BigInt(Math.round(visitorMessageNear(level) * 1e6)) * 10n ** 18n;
 const MAX_PAID = 50;

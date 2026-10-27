@@ -13,7 +13,7 @@ import { dailyLetter, today } from "./letter";
    stretch the hourly and daily rounds. */
 
 const TOKEN = process.env.TELEGRAM_BOT_TOKEN;
-const SITE = process.env.NEXT_PUBLIC_SITE_URL ?? process.env.URL ?? "https://playkibble.netlify.app";
+const SITE = process.env.NEXT_PUBLIC_SITE_URL ?? process.env.URL ?? "https://playkibble.com";
 const LEGACY_SUBS = "misc-telegram-subs";
 const LEGACY_ALERTS = "misc-odds-alerts";
 const MAX_PETS = 5;

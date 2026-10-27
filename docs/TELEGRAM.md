@@ -34,7 +34,7 @@ stop - end the letters
 Any long random string works as the secret; put it in `.env` and on Netlify as `TELEGRAM_WEBHOOK_SECRET`. Then register the webhook once (replace the two values; the command reads them from `.env` so nothing is typed in the open):
 
 ```bash
-cd "/Users/isaacessuman/Near Hackathon Project" && set -a && . ./.env && set +a && curl -s "https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/setWebhook" -d "url=https://playkibble.netlify.app/api/telegram" -d "secret_token=${TELEGRAM_WEBHOOK_SECRET}" -d "allowed_updates=[\"message\"]" | sed 's/[0-9]\{6,\}:[A-Za-z0-9_-]\{20,\}/<token>/g'
+cd "/Users/isaacessuman/Near Hackathon Project" && set -a && . ./.env && set +a && curl -s "https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/setWebhook" -d "url=https://playkibble.com/api/telegram" -d "secret_token=${TELEGRAM_WEBHOOK_SECRET}" -d "allowed_updates=[\"message\"]" | sed 's/[0-9]\{6,\}:[A-Za-z0-9_-]\{20,\}/<token>/g'
 ```
 
 Telegram answers `{"ok":true,"result":true,"description":"Webhook was set"}`.

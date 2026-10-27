@@ -283,7 +283,7 @@ export async function onPaid(userId: number, paid: Paid): Promise<{ order: Order
     const done: Order = { ...o, status: "delivered", charge, result };
     await putDoc(orderKey(o.id), "misc", done);
     const p = productOf(o.product)!;
-    const site = process.env.NEXT_PUBLIC_SITE_URL ?? "https://playkibble.netlify.app";
+    const site = process.env.NEXT_PUBLIC_SITE_URL ?? "https://playkibble.com";
     const proof = result?.tx ? `\n\nDelivered on NEAR: ${txLink(result.tx)}` : "";
     const text = (p.kind === "adopt"
       ? `Welcome home! Pet #${result?.pet} is yours, and it will write to you here every morning. Open Kibble to meet it: ${site}/tg`

@@ -15,7 +15,7 @@ export const maxDuration = 60;
    pet's daily letter, /letter sends today's letters now, /pets lists the subscriptions,
    /stop ends them. Anything else gets the short help. */
 
-const SITE = process.env.NEXT_PUBLIC_SITE_URL ?? process.env.URL ?? "https://playkibble.netlify.app";
+const SITE = process.env.NEXT_PUBLIC_SITE_URL ?? process.env.URL ?? "https://playkibble.com";
 
 const ok = (given: string | null) => {
   const want = process.env.TELEGRAM_WEBHOOK_SECRET ?? "";

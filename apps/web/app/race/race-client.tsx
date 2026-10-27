@@ -120,7 +120,7 @@ export function RaceClient({ riddle, seconds }: { riddle: { id: string; text: st
                 </div>
                 <div className="row" style={{ gap: 8 }}>
                   {result.winner === "pet" && pet && <Button href={`/pet/${pet.id}`}>Pay up: feed {pet.name}</Button>}
-                  <Button variant="secondary" href={`https://x.com/intent/post?text=${encodeURIComponent(won ? `I beat my Kibble pet ${pet?.name ?? ""} to today's riddle.` : `My Kibble pet ${pet?.name ?? ""} beat me to today's riddle.`)}&url=${encodeURIComponent("https://playkibble.netlify.app/race")}`}>Share</Button>
+                  <Button variant="secondary" href={`https://x.com/intent/post?text=${encodeURIComponent(won ? `I beat my Kibble pet ${pet?.name ?? ""} to today's riddle.` : `My Kibble pet ${pet?.name ?? ""} beat me to today's riddle.`)}&url=${encodeURIComponent("https://playkibble.com/race")}`}>Share</Button>
                 </div>
               </>
             )}

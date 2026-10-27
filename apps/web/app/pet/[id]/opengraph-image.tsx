@@ -12,7 +12,7 @@ export const alt = "A Kibble pet";
 export const size = { width: 1200, height: 630 };
 export const contentType = "image/png";
 
-const SITE = process.env.NEXT_PUBLIC_SITE_URL ?? process.env.URL ?? "https://playkibble.netlify.app";
+const SITE = process.env.NEXT_PUBLIC_SITE_URL ?? process.env.URL ?? "https://playkibble.com";
 
 /** The pet render as a data URL. The renderer cannot decode webp or fetch localhost, so small JPEG
     copies live in public/pets/og: read from disk in development, fetched from the site in production. */
@@ -75,7 +75,7 @@ export default async function Image({ params }: { params: Promise<{ id: string }
           <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
             {mark && <img src={mark} width={34} height={34} style={{ borderRadius: 9 }} alt="" />}
             <span style={{ fontFamily: "Fredoka", fontSize: 26 }}>Kibble</span>
-            <span style={{ marginLeft: "auto", fontSize: 14, letterSpacing: 1, textTransform: "uppercase", color: "#5b5470" }}>{`playkibble.netlify.app/pet/${pet.id}`}</span>
+            <span style={{ marginLeft: "auto", fontSize: 14, letterSpacing: 1, textTransform: "uppercase", color: "#5b5470" }}>{`playkibble.com/pet/${pet.id}`}</span>
           </div>
           <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
             <span style={{ fontFamily: "Fredoka", fontSize: 72, lineHeight: 1 }}>{pet.name}</span>

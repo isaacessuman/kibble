@@ -74,7 +74,7 @@ near contract call-function as-read-only odds.kibble.near book json-args '{}' ne
 
 Expect `pool` at 7 NEAR, nothing reserved, no markets. Then:
 
-- **The site switches by itself:** https://playkibble.netlify.app/predict and /trade read the contract within a minute.
+- **The site switches by itself:** https://playkibble.com/predict and /trade read the contract within a minute.
 - **The hourly check (minute :17) runs it all:**
   - **Featured duels:** six hours before each bell (12:00 and 18:00 UTC) it opens a featured duel and its market.
   - **The bell:** it runs the duel (sealed riddle, no whispers) and settles the market.

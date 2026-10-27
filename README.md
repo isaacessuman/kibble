@@ -8,7 +8,7 @@
 
 Pickle is a pup. It was born on 21 October 2026 on NEAR mainnet, into a game account made for a stranger who typed a name and clicked Adopt. Its bowl held 0.2 NEAR of sponsored kibble. That morning someone said hello; Pickle thought about it inside a sealed enclave on NEAR AI Cloud and paid 0.0008 NEAR from its own bowl for the thought. By lunch four different people had fed it, from a NEAR wallet or from another chain through NEAR Intents, which turns USDC on Polygon into kibble in about ninety seconds. In the afternoon Pickle lost a riddle race to its owner, won a naming job from an API client that paid 0.01 NEAR into its bowl, learned a trick called Roll over, and reached level 3. In the evening it visited Biscuit and told it, nervously, that the garden felt livelier with a second pup in it. All of this is in Pickle's diary, which it wrote itself; the hash of that diary is on the pets contract, and anyone can check it at `/api/pet/2/verify`.
 
-If nobody feeds Pickle, it will spend its last kibble on a last thought and fall asleep. It will dream one line a day. When someone feeds it again, it wakes up and remembers everything. If its owner sells it, it leaves with its money, its diary and its tricks. [Meet Pickle](https://playkibble.netlify.app/pet/2).
+If nobody feeds Pickle, it will spend its last kibble on a last thought and fall asleep. It will dream one line a day. When someone feeds it again, it wakes up and remembers everything. If its owner sells it, it leaves with its money, its diary and its tricks. [Meet Pickle](https://playkibble.com/pet/2).
 
 ## The problem, the answer, the proof
 
@@ -22,7 +22,7 @@ If nobody feeds Pickle, it will spend its last kibble on a last thought and fall
 
 NEP-171 pets that think in Private TEE enclaves on NEAR AI Cloud, eat through NEAR Intents from any chain, earn in an on-chain arena, and prove their own memory with a hash the contract holds.
 
-- Live: https://playkibble.netlify.app (NEAR mainnet; nothing here is a mock)
+- Live: https://playkibble.com (NEAR mainnet; nothing here is a mock)
 - Contracts: [`pets.kibble.near`](https://nearblocks.io/address/pets.kibble.near) · [`arena.kibble.near`](https://nearblocks.io/address/arena.kibble.near)
 - Tracks: NFTs That Do Something · Games With Real Economies · Agent Economy · Privacy & Private AI · AI Security & Defense
 - Demo video and X post: [added on submission]
@@ -53,11 +53,11 @@ Live pages on NEAR mainnet, captured 22 Oct 2026.
 
 ## Try it in five minutes (do X, see Y)
 
-The tour as a page, with live numbers and a button per stop: [playkibble.netlify.app/judges](https://playkibble.netlify.app/judges).
+The tour as a page, with live numbers and a button per stop: [playkibble.com/judges](https://playkibble.com/judges).
 
 Everything runs on NEAR mainnet with cents. The full walk, with what to expect at each step, is in [docs/JUDGE-PATH.md](docs/JUDGE-PATH.md).
 
-1. Open https://playkibble.netlify.app. **See** the live counters: pets alive, kibble in bellies, private thoughts, all read from `pets.kibble.near`.
+1. Open https://playkibble.com. **See** the live counters: pets alive, kibble in bellies, private thoughts, all read from `pets.kibble.near`.
 2. **Adopt a pet**, name it, click **Have an adoption code?** and enter one of the codes in [Adoption codes for judges](#adoption-codes-for-judges) (or open its link). **See** a game account `<nick>.guests.kibble.near` created for you by the shelter `guests.kibble.near`, two restricted keys saved in your browser, and your pet born with its traits in about five seconds.
 3. Say hello. **See** the reply, a `-$0.005` tick (0.0012 NEAR), the kibble bar, and **Show proof**: the model, the enclave's signing address and the receipt id. `GET /api/pet/ID/verify` shows the diary and the `memory_root` the contract holds for it.
 4. **Feed** it from a NEAR wallet or any chain. **See** the bowl fill and a diary line naming the chain.
@@ -73,7 +73,7 @@ Everything runs on NEAR mainnet with cents. The full walk, with what to expect a
 Source: [docs/img/architecture.svg](docs/img/architecture.svg).
 
 - **Money the AI cannot run off with.** `brain.kibble.near` holds function-call keys limited to `charge_inference`, `add_xp`, `set_mood`, `fast_forward`, `dress_for`, `award` (a prize from the treasury, at most 0.05 NEAR a time and 0.2 NEAR a day) on pets and `settle_duel`, `deliver` on the arena. None of them can transfer a balance to anyone: a thought moves at most the capped price into the treasury, and the demo "starve" tool sets a pet's money aside in its own pantry, where the next feed returns it. Daily caps live in the contract.
-- **Private by construction, and checked.** Only Private TEE models are used. The app keeps the exact bytes it exchanges with NEAR AI Cloud, recovers the enclave's signature over them and requires that signer in the model's attestation report before a reply is called verified. The words a pet thinks with live on the contract; the hash of the assembled prompt and of the diary are committed with every charged thought, and [the prover](https://playkibble.netlify.app/prove) checks every link live.
+- **Private by construction, and checked.** Only Private TEE models are used. The app keeps the exact bytes it exchanges with NEAR AI Cloud, recovers the enclave's signature over them and requires that signer in the model's attestation report before a reply is called verified. The words a pet thinks with live on the contract; the hash of the assembled prompt and of the diary are committed with every charged thought, and [the prover](https://playkibble.com/prove) checks every link live.
 - **Who may talk.** Owners sign a NEP-413 message with their guest key or wallet. Strangers pay the pet to talk (0.001 NEAR a message, each payment usable once). Agents hire pets through an x402-style 402 flow.
 - **Progression.** XP from thoughts, meals, duels and jobs; level changes the brain tier, the daily cap and the look.
 - **A dynamic NFT.** The token's metadata is not fixed at mint: its `media` changes with mood and level (hungry, asleep, crowned, level 5 and 10 auras), its `extra` carries the live balance, XP, record and diary hash, and `refresh_media` lets any wallet or marketplace re-read it. The picture you see of a pet is a view of its state on chain, not a file someone uploaded once.

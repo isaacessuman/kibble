@@ -692,7 +692,7 @@ export function TownClient({ pets: cast, total: census }: { pets: Pet[]; total: 
               {arrived === curPlace.id && sel && (
                 <div className="row" style={{ gap: 8 }}>
                   <a className="kb-btn kb-btn--sm kb-btn--secondary grow" href={`/api/postcard/${sel.id}?at=${curPlace.id}`} target="_blank" rel="noreferrer">Postcard from here</a>
-                  <a className="kb-btn kb-btn--sm kb-btn--secondary grow" href={`https://x.com/intent/post?text=${encodeURIComponent(`${sel.name} at ${curPlace.name} in Kibble Town`)}&url=${encodeURIComponent(`${typeof window !== "undefined" ? window.location.origin : "https://playkibble.netlify.app"}/api/postcard/${sel.id}?at=${curPlace.id}`)}`} target="_blank" rel="noreferrer">Share on X</a>
+                  <a className="kb-btn kb-btn--sm kb-btn--secondary grow" href={`https://x.com/intent/post?text=${encodeURIComponent(`${sel.name} at ${curPlace.name} in Kibble Town`)}&url=${encodeURIComponent(`${typeof window !== "undefined" ? window.location.origin : "https://playkibble.com"}/api/postcard/${sel.id}?at=${curPlace.id}`)}`} target="_blank" rel="noreferrer">Share on X</a>
                 </div>
               )}
               <div className="row" style={{ gap: 8 }}>

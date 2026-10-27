@@ -8,13 +8,13 @@
 #   1. reads the bot's username from Telegram (getMe),
 #   2. creates TELEGRAM_WEBHOOK_SECRET in .env if there is none,
 #   3. sets TELEGRAM_BOT_TOKEN, TELEGRAM_WEBHOOK_SECRET and NEXT_PUBLIC_TELEGRAM_BOT on Netlify,
-#   4. points the bot's webhook at https://playkibble.netlify.app/api/telegram and sets its commands,
+#   4. points the bot's webhook at https://playkibble.com/api/telegram and sets its commands,
 #   5. starts a Netlify rebuild so the site picks the variables up.
 set -euo pipefail
 
 ROOT="/Users/isaacessuman/Near Hackathon Project"
 ENV="$ROOT/.env"
-SITE_URL="https://playkibble.netlify.app"
+SITE_URL="https://playkibble.com"
 SITE_ID="cf2db67c-6a03-41a0-8168-c08ac2b8a126"
 
 [ -f "$ENV" ] || { echo "No .env at $ENV"; exit 1; }

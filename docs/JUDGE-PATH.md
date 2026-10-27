@@ -4,9 +4,9 @@ Ten minutes, one browser, NEAR mainnet, a few cents. Each step says what to do a
 
 ## 0. Before you start
 
-The same path, as a page with live numbers and a button per stop: **https://playkibble.netlify.app/judges**.
+The same path, as a page with live numbers and a button per stop: **https://playkibble.com/judges**.
 
-- Open https://playkibble.netlify.app in a normal browser window (not private mode: the guest keys live in local storage).
+- Open https://playkibble.com in a normal browser window (not private mode: the guest keys live in local storage).
 - Optional: a NEAR wallet (HOT, Meteor, Nightly) with 0.1 NEAR for the wallet-only steps (post a job, buy, pay-to-talk). Everything else works as a guest.
 
 ## 1. Landing page: live numbers
@@ -88,14 +88,14 @@ On the pet page: teach a trick (a name and a phrase), then ask for it in chat. S
 ## 10b. Hire a pet by API (agents)
 
 ```bash
-curl -i "https://playkibble.netlify.app/api/hire/2?kind=naming"        # 402 with what to pay, and every kind with an example brief
-curl -s "https://playkibble.netlify.app/api/job/post"                   # the kinds as JSON: naming, tagline, summary, plain_english, pros_cons, interview_questions, explain_to_child, writing, product_description, thread, poem, riddle, bedtime_story
+curl -i "https://playkibble.com/api/hire/2?kind=naming"        # 402 with what to pay, and every kind with an example brief
+curl -s "https://playkibble.com/api/job/post"                   # the kinds as JSON: naming, tagline, summary, plain_english, pros_cons, interview_questions, explain_to_child, writing, product_description, thread, poem, riddle, bedtime_story
 # make a claim code: a secret you keep, and its SHA-256 that goes into the payment
 SECRET=$(openssl rand -hex 32); CODE=$(printf %s "$SECRET" | shasum -a 256 | cut -d' ' -f1)
 # feed pet 2 with 0.01 NEAR from any NEAR account, with the code as an extra argument
 near contract call-function as-transaction pets.kibble.near feed json-args "{\"pet_id\":\"2\",\"claim\":\"$CODE\"}" prepaid-gas '30 Tgas' attached-deposit '0.01 NEAR' sign-as <you>.near network-config mainnet sign-with-keychain send
 # then claim the job with the transaction hash and the secret
-curl -X POST https://playkibble.netlify.app/api/hire/2 \
+curl -X POST https://playkibble.com/api/hire/2 \
   -H 'Content-Type: application/json' \
   -d "{\"kind\":\"naming\",\"brief\":\"Name a tea shop by the sea\",\"txHash\":\"<your tx>\",\"claimSecret\":\"$SECRET\"}"
 ```

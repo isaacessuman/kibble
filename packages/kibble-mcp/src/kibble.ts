@@ -7,7 +7,7 @@ import { InMemoryKeyStore, Near, generateKey, generateNonce, parseKey } from "ne
    The agent's pet lives in a guest account made by the site; its two restricted keys are kept in
    ~/.kibble/session.json on this machine, never sent anywhere but NEAR. */
 
-export const SITE = process.env.KIBBLE_SITE ?? "https://playkibble.netlify.app";
+export const SITE = process.env.KIBBLE_SITE ?? "https://playkibble.com";
 const PETS = "pets.kibble.near";
 const ARENA = "arena.kibble.near";
 const JUDGE = "3";
