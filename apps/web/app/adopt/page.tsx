@@ -121,7 +121,7 @@ export default function Adopt() {
           <PetSprite src={tinted(`/pets/${p.species}-${trait ?? "fed"}.webp`, p.species, p.palette)} species={p.species} name={p.name} size="min(380px, 100%)" onClick={() => {}} />
           <h1 className="display-xl">{p.name}</h1>
           <p className="body-lg muted" style={{ maxWidth: "40ch" }}>
-            A {p.palette} {p.species} with the {cap(p.personality_id)} personality{trait ? ` and a rare ${trait}` : ""}. It belongs to <span className="num">{rolled.accountId}</span> and starts with {p.kibble} of 8 kibble.
+            A {p.species} with the {cap(p.personality_id)} personality{trait ? ` and a rare ${trait}` : ""}. It belongs to <span className="num">{rolled.accountId}</span> and starts with {p.kibble} of 8 kibble.
           </p>
           <div className="row" style={{ justifyContent: "center", gap: 8 }}>
             {trait && <Badge tone="rare">{cap(trait)}</Badge>}

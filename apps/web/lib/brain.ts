@@ -309,7 +309,7 @@ export async function familyStory(child: PetView, a: PetView, b: PetView): Promi
     model: modelFor(1),
     messages: [
       { role: "system", content: "You are a newborn pet in a small game, writing your first memory in your own first-person voice: what you were told about your two parents, one thing from each parent's life you will carry, and how you feel on your first day. Pets have no mothers or fathers: call them your parents, by name. Under 110 words, plain sentences, warm, no lists, no emoji, no preamble. Begin with 'I'." },
-      { role: "user", content: `I am ${child.name}, a ${child.palette} ${child.species} with the ${child.personality_id} personality, just born to ${a.name} and ${b.name}.\n${tell(a, ma)}\n${tell(b, mb)}` },
+      { role: "user", content: `I am ${child.name}, a ${child.species} with the ${child.personality_id} personality, just born to ${a.name} and ${b.name}.\n${tell(a, ma)}\n${tell(b, mb)}` },
     ],
     max_tokens: 220,
     temperature: 0.8,

@@ -21,7 +21,7 @@ export async function generateMetadata({ params }: { params: Promise<{ id: strin
   const pet = await livePet(id);
   if (!pet) return { title: "Kibble" };
   const title = `${pet.name} on Kibble`;
-  const description = `A ${pet.palette} ${pet.species}, level ${pet.level}, with ${money(pet.balanceUsd)} of kibble. It pays for its own thoughts. Feed it from any chain.`;
+  const description = `A ${pet.species}, level ${pet.level}, with ${money(pet.balanceUsd)} of kibble. It pays for its own thoughts. Feed it from any chain.`;
   return { title, description, openGraph: { title, description, type: "website" }, twitter: { card: "summary_large_image", title, description, site: "@playkibble" } };
 }
 
@@ -59,7 +59,7 @@ export default async function PetPage({ params }: { params: Promise<{ id: string
         art={renderFor({ ...pet, form: form ?? undefined })}
         artAlt={`${pet.name} the ${pet.species}`}
         title={`${pet.name} is ${({ content: "happy and well fed.", hungry: "a little hungry.", sad: "missing you.", asleep: "fast asleep." } as Record<string, string>)[pet.mood] ?? "doing fine."}`}
-        lede={`A ${pet.palette.toLowerCase()} ${pet.species} with the ${pet.personality} personality, level ${pet.level}. It pays for every thought from its own bowl and writes to its owner every morning.`}
+        lede={`A ${pet.species} with the ${pet.personality} personality, level ${pet.level}. It pays for every thought from its own bowl and writes to its owner every morning.`}
       >
         <Badge tone="money">{money(pet.balanceUsd)} in the bowl</Badge>
         {selfSustaining(pet) && <LeafBadge />}

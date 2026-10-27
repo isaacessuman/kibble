@@ -5,6 +5,10 @@
    colour is drawn as it is. The same turn tints the 3D model and the AR files. A dye from the shop
    replaces the birth colour while it is worn. */
 
+/** Off (Isaac, 27 Oct): every pet shows its species' own colour again. The machinery stays, so
+    birth colours can come back (or become an owner's choice) by flipping this. */
+export const BIRTH_COLOURS = false;
+
 export const PALETTES = ["butterscotch", "mint", "lilac", "coral", "sky", "ink"] as const;
 /** Each species' colour in its own art. */
 export const NATIVE: Record<string, string> = { pup: "coral", cat: "butterscotch", bot: "sky", blob: "butterscotch", owl: "lilac", frog: "mint" };
@@ -20,7 +24,7 @@ export type Tint = { hue: number; sat: number; bri: number };
 /** The turn from a species' own colour to a palette; null when there is nothing to change. */
 export function paletteTint(species: string, palette?: string | null, kind: Kind = "art"): Tint | null {
   const p = palette?.toLowerCase();
-  if (!p || !(species in BASE_HUE) || NATIVE[species] === p) return null;
+  if (!BIRTH_COLOURS || !p || !(species in BASE_HUE) || NATIVE[species] === p) return null;
   if (p === "ink") return { hue: 0, sat: 0.35, bri: 0.78 };
   if (!(p in TARGET)) return null;
   let hue = TARGET[p] - baseOf(species, kind);
