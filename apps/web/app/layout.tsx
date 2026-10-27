@@ -1,13 +1,19 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import { headers } from "next/headers";
 import { refreshNearPrice } from "@/lib/near";
 import "./tokens.css";
 import "./components.css";
 import "./globals.css";
+import { InstallPrompt } from "@/components/install-prompt";
 
 export const metadata: Metadata = {
   title: "Kibble",
   description: "A digital pet that is alive because it pays its own bills. Built on NEAR.",
+  // added to an iPhone's home screen it opens full screen, named Kibble
+  appleWebApp: { capable: true, title: "Kibble", statusBarStyle: "default" },
+};
+export const viewport: Viewport = {
+  themeColor: [{ media: "(prefers-color-scheme: light)", color: "#fbf7ef" }, { media: "(prefers-color-scheme: dark)", color: "#1f1a2e" }],
 };
 
 export default async function RootLayout({ children }: { children: React.ReactNode }) {
@@ -30,7 +36,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
           href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600&family=Nunito:wght@500;600;700;800&family=DM+Mono:wght@500&display=swap"
         />
       </head>
-      <body>{children}</body>
+      <body>{children}<InstallPrompt /></body>
     </html>
   );
 }
