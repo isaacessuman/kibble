@@ -172,7 +172,13 @@ export function ArenaClient({ open, pets, showcase, ladder = [] }: { open: Duel[
       setBusy(null);
       router.refresh();
     } catch (e) {
-      setMsg({ tone: "warn", text: describeTxError(e, "Could not decline") });
+      // guest accounts made before declining existed hold a key that can't call it (and no key that could
+      // add one): say so, and when the challenge closes by itself instead
+      const raw = e instanceof Error ? e.message : String(e);
+      if (/MethodNameMismatch|method.*not allowed|does not have permission/i.test(raw)) {
+        const at = Number(BigInt(String(duel.created_at ?? "0")) / 1_000_000n) + 2 * 86_400_000;
+        setMsg({ tone: "warn", text: `This account was made before declining existed, so its key can't decline. You can simply ignore the challenge: it closes by itself${at > Date.now() ? ` on ${new Date(at).toUTCString().slice(5, 22)} UTC` : " within the hour"}, and the challenger's stake goes back to their pet.` });
+      } else setMsg({ tone: "warn", text: describeTxError(e, "Could not decline") });
       setBusy(null);
     }
   };

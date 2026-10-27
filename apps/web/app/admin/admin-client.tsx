@@ -243,6 +243,7 @@ export function AdminClient(p: Props) {
             </table>
           )}
         </section>
+        <HeldBonds busy={busy !== null} run={run} wallet={wallet} />
 
         <div className="ac-split">
           <section id="savings" className="ac-panel">
@@ -506,6 +507,40 @@ function Field({ label, value, onChange }: { label: string; value: string; onCha
 
 /** The looks shop's catalogue: what lib/looks.ts lists against what the contract holds. Publishing
     sends every missing or changed look in one transaction (set_look is admin only). */
+/** Flag bonds the contract holds for a ruling: a trader flagged a result, the admin didn't settle it in
+    three days, so the market voided. Rule within 14 days: the flag was right (the bond goes back to the
+    flagger) or wrong (it goes to the treasury). Left alone, the hourly job hands it back after 14 days. */
+type HeldRow = { id: string; flagger: string; bond: string; heldAt: number; releaseAt: number; question: string; reason: string; disputed: number | null; outcomes: string[] };
+function HeldBonds({ busy, run, wallet }: { busy: boolean; run: Run; wallet: WalletLike }) {
+  const [rows, setRows] = useState<HeldRow[] | null>(null);
+  const load = () => fetch("/api/odds/held-bonds", { cache: "no-store" }).then((r) => r.json()).then((d) => setRows(d.bonds ?? [])).catch(() => setRows([]));
+  useEffect(() => { void load(); }, []);
+  const near = (y: string) => (Number(BigInt(y) / 10n ** 21n) / 1000).toFixed(3);
+  const rule = (id: string, upheld: boolean) => run(`bond-${id}`, async () => { await wallet.call(ODDS, "rule_bond", { market_id: id, upheld }, "1"); await load(); }, upheld ? "Bond returned to the flagger." : "Bond sent to the treasury.");
+  return (
+    <section id="bonds" className="ac-panel">
+      <h2 className="ac-h3">Held flag bonds <span className="ac-pill ac-pill--info">{rows === null ? "…" : rows.length}</span></h2>
+      {rows === null ? <p className="ac-muted">Reading…</p> : !rows.length ? <p className="ac-muted">None held. When a flagged result isn&rsquo;t settled in three days, the market voids and the flagger&rsquo;s bond waits here for your ruling.</p> : (
+        <table className="ac-table">
+          <thead><tr><th>Market</th><th>Flag</th><th>Bond</th><th>Decide by</th><th className="ac-right">Ruling</th></tr></thead>
+          <tbody>{rows.map((b) => (
+            <tr key={b.id}>
+              <td><b>#{b.id}</b> {b.question}</td>
+              <td>{b.flagger}{b.reason ? <><br /><span className="ac-small ac-muted">&ldquo;{b.reason}&rdquo;</span></> : null}</td>
+              <td>{near(b.bond)} NEAR</td>
+              <td>{new Date(b.releaseAt).toUTCString().slice(5, 22)} UTC<br /><span className="ac-small ac-muted">then it goes back by itself</span></td>
+              <td className="ac-right"><div className="ac-row" style={{ justifyContent: "flex-end" }}>
+                <button type="button" className="ac-btn ac-btn--pri" disabled={busy} onClick={() => void rule(b.id, true)}>Flag was right · return</button>
+                <button type="button" className="ac-btn" disabled={busy} onClick={() => void rule(b.id, false)}>Flag was wrong · keep</button>
+              </div></td>
+            </tr>
+          ))}</tbody>
+        </table>
+      )}
+    </section>
+  );
+}
+
 function ShopAdmin({ busy, run, wallet }: { busy: boolean; run: Run; wallet: WalletLike }) {
   const [chain, setChain] = useState<Record<string, ReturnType<typeof onChainLook>> | null | undefined>(undefined);
   const load = () => fetch("/api/shop", { cache: "no-store" }).then((r) => r.json()).then((d) => setChain(d.catalogue ?? null)).catch(() => setChain(null));

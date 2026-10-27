@@ -570,7 +570,7 @@ function voidableAt(m: Market): number {
   if (m.kind.kind === "duel") return ms(m.close_at) + 7 * DAY;
   return ms(m.close_at) + (m.kind.kind === "riddle" ? DAY : 7 * DAY);
 }
-const HELD_BONDS = "misc-odds-held-bonds";
+export const HELD_BONDS = "misc-odds-held-bonds";
 async function voidStragglers(now: number, all: Market[]): Promise<string | null> {
   const stale = all.filter((m) => m.status === "open" && now > voidableAt(m) + 60_000);
   const done: string[] = [];
@@ -581,6 +581,8 @@ async function voidStragglers(now: number, all: Market[]): Promise<string | null
       await voidStale(m.id);
       done.push(m.id);
       if (m.proposal?.flagged_by && BigInt(m.proposal.bond || "0") > 0n) {
+        // what the admin needs to rule on it later: the flag's reason and the outcome it disputed
+        await putDoc(`misc-odds-bond-${m.id}`, "misc", { reason: m.proposal.flag_reason ?? "", outcome: m.proposal.outcome, question: m.question, at: now }).catch(() => undefined);
         const held = (await getDoc<{ ids: string[] }>(HELD_BONDS).catch(() => null))?.ids ?? [];
         if (!held.includes(m.id)) await putDoc(HELD_BONDS, "misc", { ids: [...held, m.id] }).catch(() => undefined);
       }
@@ -652,6 +654,12 @@ async function season(now: number): Promise<string> {
   const levels = (await snapLevels(snapKey.season(s.id))) ?? {};
   const { rows, played, total } = await standings(s, m.outcomes, levels);
   if (played < total && now < s.end + 2 * 86_400_000) return `${s.name}: waiting for the last Sunday`;
+  // a Sunday that never got played can't be left out quietly: whoever could stop one could shape the
+  // table. Like an upgrade-10 season with a void Sunday, the season voids and everyone is refunded (S1)
+  if (played < total) {
+    await resolveTournament(m.id, "none");
+    return `${s.name}: void, ${total - played} of its ${total} Sundays never played`;
+  }
   const top = rows[0];
   await resolveTournament(m.id, top && top.points > 0 ? top.id : "none");
   return `${s.name} resolved: ${top && top.points > 0 ? `pet ${top.id}` : "void"}`;

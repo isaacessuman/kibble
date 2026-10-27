@@ -715,12 +715,12 @@ export function Rules({ m, pets }: { m: Market; pets: Record<string, PetMeta> })
   const resolves = k.kind === "duel" ? <>This market resolves to the pet the arena contract records as the winner of duel #{k.duel_id}. At the bell the riddle’s hash is sealed on chain; both pets answer without owner whispers and the referee model judges both replies.</>
     : k.kind === "riddle" ? <>This market resolves <b>Yes</b> if {s?.name ?? "the pet"} answers the sealed riddle correctly (the answer or an accepted alternative), as marked by the referee, and <b>No</b> otherwise. The riddle is drawn when the market opens, from the hard riddles, and its salted hash posted on chain before anyone trades; after the close the pet answers on its own, at the level it had when the market opened.</>
     : k.kind === "tournament" ? <>This market resolves to the pet that wins the Sunday tournament ({k.week}): a {m.outcomes.length}-pet bracket of riddles (with an odd number in a round, one pet gets a bye), judged by the referee model, with no owner whispers.</>
-    : <>This market resolves to the pet in its field with the most Sunday-tournament points over {SEASON_NAMES[k.season] ?? k.season}: 1 for playing, 1 for each riddle won, 1 more for the title. Ties go to more titles, more riddles won, the higher level, then the older pet.</>;
+    : <>This market resolves to the pet in its field with the most Sunday-tournament points over {SEASON_NAMES[k.season] ?? k.season}: 1 for playing, 1 for each riddle won, 1 more for the title. Ties go to more titles, more riddles won, the higher level, then the older pet. A Sunday played as a signed bracket counts from its result on chain.</>;
   const source = k.kind === "duel" ? <>{acct(ARENA_ACCT)} · duel #{k.duel_id} (read by the odds contract itself)</> : <>Kibble’s brain {acct(BRAIN)}, posted to {acct(ODDS)}{k.kind === "riddle" ? " with the riddle’s sealed hash" : ""}</>;
   const voids = k.kind === "duel" ? "a draw, a riddle that doesn’t match the seal, or no result within a day of the bell"
     : k.kind === "riddle" ? "no result within a day of the close"
     : k.kind === "tournament" ? "a champion outside this field, or no result within a week"
-    : "no pet scoring any points, or no result within a week of the season’s end";
+    : "any of its Sundays never played, no pet scoring any points, or no result within a week of the season’s end";
   const barred = k.kind === "duel" ? "the two pets’ owners and the house" : k.kind === "riddle" ? `${s?.name ?? "the pet"}’s owner and the house` : "the owners of the pets in it and the house";
   return (
     <div className="ko-card ko-rules">

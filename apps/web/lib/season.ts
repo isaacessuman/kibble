@@ -57,12 +57,42 @@ export async function standings(s: Season, field: string[], levels: Record<strin
   let played = 0;
   for (const day of days) {
     if (day > Date.now()) break;
-    const t = await tournamentOf(weekOf(new Date(day))).catch(() => null);
+    const week = weekOf(new Date(day));
+    // a Sunday played as a signed bracket counts from the chain's record, which anyone can check;
+    // only a Sunday with no bracket on chain falls back to the house's own record (the 25 Oct audit, S1)
+    const onChain = await chainSunday(week).catch(() => null);
+    if (onChain) { played++; pointsFromChain(onChain, table); continue; }
+    const t = await tournamentOf(week).catch(() => null);
     if (t?.champion) { played++; pointsFrom(t, table); }
   }
   const rows = [...table.values()].filter((r) => field.includes(r.id))
     .sort((a, b) => b.points - a.points || b.titles - a.titles || b.won - a.won || (levels[b.id] ?? 0) - (levels[a.id] ?? 0) || Number(a.id) - Number(b.id));
   return { rows, played, total: days.length };
+}
+
+/** A Sunday's result as committed on chain (upgrade 10): the market's pets and every match winner in
+    commit order, once its bracket is complete and the market is settled on its champion. */
+async function chainSunday(week: string): Promise<{ week: string; pets: string[]; winners: number[]; champion: number } | null> {
+  const short = week.replace(/^\d{4}-/, "");
+  const m = (await markets(false)).find((x) => x.kind.kind === "tournament" && x.kind.week === short);
+  if (!m || m.status !== "resolved" || m.winner === null) return null;
+  const b = (await upgrade10(m.id))?.market?.bracket;
+  if (!b?.champion) return null;
+  const champion = m.outcomes.indexOf(b.champion);
+  if (champion !== m.winner) return null;
+  return { week, pets: m.outcomes, winners: b.bracket.winners, champion };
+}
+/** The same points as `pointsFrom` (and the contract's season table): 1 for playing, 1 a match won, 1 the title. */
+function pointsFromChain(c: { week: string; pets: string[]; winners: number[]; champion: number }, table: Map<string, Standing>) {
+  c.pets.forEach((id, i) => {
+    const won = c.winners.filter((w) => w === i).length;
+    const title = c.champion === i ? 1 : 0;
+    const pts = 1 + won + title;
+    const row = table.get(id) ?? { id, points: 0, titles: 0, won: 0, played: 0, events: [] };
+    row.points += pts; row.titles += title; row.won += won; row.played += 1;
+    row.events.push({ week: c.week, points: pts, text: title ? "Sunday champion" : won ? `won ${won} on Sunday` : "played Sunday" });
+    table.set(id, row);
+  });
 }
 
 /** The season's market: by the id kept when it opened (so it is found however many markets came
