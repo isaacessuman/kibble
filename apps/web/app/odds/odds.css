@@ -401,3 +401,16 @@ html[data-kt-palette="cvd"] .kt-lrow i.is-dn{background:#f2994a1f}html[data-kt-p
 /* A buy that can only lose (27 Oct): said plainly before the wallet opens. */
 .ko-note.is-warn{background:#fff4e5;border:1px solid #f5c27a;color:#7a3e00}
 .kt-warn{margin:6px 0 0;font-size:12px;line-height:1.45;color:#b45309}
+
+/* The Trade chart full screen (27 Oct): a layer of its own over the page (the page's container
+   query would otherwise trap a fixed element), the chart filling what the header and events leave. */
+.kt-chartbox{padding:6px 8px 8px}
+.kt-maxbtn{margin-left:auto;display:inline-grid;place-items:center;min-width:36px;min-height:32px;border:1px solid var(--k-line);border-radius:8px;background:#fff;color:var(--k-ink);cursor:pointer}
+.kt-maxbtn:hover{background:#f5f5f5}
+.kt-maxbtn:focus-visible{outline:2px solid var(--k-up);outline-offset:2px}
+.kt-page.kt-maxwrap{position:fixed;inset:0;z-index:95;margin:0;background:#fff;display:flex;padding:env(safe-area-inset-top,0px) env(safe-area-inset-right,0px) env(safe-area-inset-bottom,0px) env(safe-area-inset-left,0px)}
+.kt-maxwrap .kt-max{flex:1;min-width:0;display:flex;flex-direction:column;border-radius:0}
+.kt-max .kt-chartbox{flex:1;min-height:0;display:flex}
+.kt-max .kt-tv{flex:1;min-height:0;min-width:0}
+.kt-max .kt-tv__chart{flex:1;height:auto;min-height:0}
+.kt-maxghost{padding:14px;font-size:13px;color:var(--k-soft)}

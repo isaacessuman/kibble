@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
+import { createPortal } from "react-dom";
 import { useWallet, describeTxError } from "@/lib/wallet";
 import { cost as lmsrCost, prices, proceedsFor, sharesFor, toYocto, yocto } from "@/lib/odds-math";
 import { TvChart, type ChartEvent, type ChartTrade } from "./tv-chart";
@@ -265,6 +266,16 @@ export function TradeClient() {
   const fills = useFills(wallet.account);
   const [o, setO] = useState<number | null>(params.get("o") !== null && params.get("m") ? Number(params.get("o")) || 0 : null);
   const [bucket, setBucket] = useState<Bucket>("4H");
+  // the chart full screen (Isaac, 27 Oct): its own layer over the page, closed with Esc or the button
+  const [big, setBig] = useState(false);
+  useEffect(() => {
+    if (!big) return;
+    const esc = (e: KeyboardEvent) => { if (e.key === "Escape") setBig(false); };
+    const was = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    window.addEventListener("keydown", esc);
+    return () => { window.removeEventListener("keydown", esc); document.body.style.overflow = was; };
+  }, [big]);
   const [search, setSearch] = useState("");
   const [chain, setChain] = useState(false);
   const pets = data?.pets ?? {};
@@ -375,11 +386,21 @@ export function TradeClient() {
       <div className="kt-main">
         <Ladder m={m} o={o} />
         <div className="kt-center">
-          <div className="kt-panel">
-            <div className="kt-ctabs"><b>Chart</b><span className="kt-ma"><i style={{ color: "#f0b90b" }}>MA(3)</i><i style={{ color: "#c46cf0" }}>MA(7)</i></span><span className="kt-buckets">{(Object.keys(BUCKETS) as Bucket[]).map((k) => <button key={k} type="button" className={bucket === k ? "is-on" : ""} onClick={() => setBucket(k)}>{k}</button>)}</span></div>
-            <div style={{ padding: "6px 8px 8px" }}><TvChart trades={chartTrades} startPrice={series[0]?.p ?? 1 / m.outcomes.length} now={minute} bucketMs={BUCKETS[bucket]} events={chartEvents} palette={palette} /></div>
+          {(() => {
+            const chartPanel = (
+          <div className={`kt-panel${big ? " kt-max" : ""}`} role={big ? "dialog" : undefined} aria-modal={big || undefined} aria-label={big ? `${sym(pet, m.outcomes[o], seasonOf(m))} chart, full screen` : undefined}>
+            <div className="kt-ctabs"><b>Chart</b><span className="kt-ma"><i style={{ color: "#f0b90b" }}>MA(3)</i><i style={{ color: "#c46cf0" }}>MA(7)</i></span><span className="kt-buckets">{(Object.keys(BUCKETS) as Bucket[]).map((k) => <button key={k} type="button" className={bucket === k ? "is-on" : ""} onClick={() => setBucket(k)}>{k}</button>)}</span><button type="button" className="kt-maxbtn" onClick={() => setBig(!big)} aria-label={big ? "Close the full-screen chart" : "Open the chart full screen"} title={big ? "Close full screen (Esc)" : "Full screen"}>{big
+              ? <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5" /></svg>
+              : <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5" /></svg>}</button></div>
+            <div className="kt-chartbox"><TvChart trades={chartTrades} startPrice={series[0]?.p ?? 1 / m.outcomes.length} now={minute} bucketMs={BUCKETS[bucket]} events={chartEvents} palette={palette} /></div>
             <div className="kt-events">{st?.events.length ? st.events.map((e) => <span key={e.week} className={e.points >= 3 ? "is-up" : ""}>{e.week.slice(5)} · {e.text} · +{e.points}</span>) : <span>No Sunday played yet this season. Points arrive every Sunday at 10:00 UTC.</span>}</div>
           </div>
+            );
+            return big ? <>
+              <div className="kt-panel kt-maxghost">The chart is open full screen. <button type="button" className="kt-link" onClick={() => setBig(false)}>Close it</button></div>
+              {createPortal(<div className="kt-page kt-maxwrap">{chartPanel}</div>, document.body)}
+            </> : chartPanel;
+          })()}
           <OrderForm demo={demo} exact={fills.supported && !demo} m={m} o={o} pet={pet} holding={pos ? yocto(pos.shares[o] ?? "0") : 0} fresh={!pos} onDone={done} />
           {!demo && <div className="kt-panel kt-chainbox">
             <button type="button" className="kt-link" onClick={() => setChain(!chain)}>{chain ? "Hide" : "Pay from another chain"} ›</button>
