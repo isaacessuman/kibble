@@ -23,6 +23,7 @@ export const sellFee = (gross: number, shares: number) => (shares > 0 ? FEE_RATE
 export const feePct = (p: number) => FEE_RATE * (1 - p) * 100;
 export { ACCOUNT_CHARGE, positionStorage } from "@/lib/odds-upgrade";
 import { ACCOUNT_CHARGE, positionStorage } from "@/lib/odds-upgrade";
+import brainOdds from "@content/brain-odds.json";
 
 export type Kind = { kind: "duel"; duel_id: number } | { kind: "tournament"; week: string } | { kind: "riddle"; day: string; pet: string } | { kind: "season"; season: string };
 /** The riddle a duel or riddle market used, published once the answer is in. */
@@ -129,6 +130,14 @@ function profileLines(p: PetMeta, field: PetMeta[], m: Market | undefined, riddl
   if (riddles.played && riddles.cracked === riddles.played) win.push(`Cracked every riddle of the day so far (${riddles.cracked} of ${riddles.played}).`);
   if (p.losses > p.wins && p.losses >= 3) lose.push(`Loses more duels than it wins (${p.wins}–${p.losses}).`);
   if (p.wins + p.losses < 3) lose.push("Hardly any duels yet, so its record says little.");
+  // every pet gets honest reasons on both sides (Isaac, 27 Oct): an underdog's real chances too, from
+  // its own record and the measured rates (content/brain-odds.json: today's riddles are the hard ones)
+  const hard = (brainOdds as { rates: Record<string, Record<string, { rate: number }>> }).rates[b.tier]?.["3"]?.rate;
+  if (m?.kind.kind === "riddle" && hard) win.push(`A ${b.tier} brain cracks about ${Math.round(hard * 100)}% of hard riddles like today's (measured).`);
+  if (riddles.played && riddles.cracked > 0 && riddles.cracked < riddles.played) win.push(`Cracked ${riddles.cracked} of ${riddles.played} riddles of the day so far.`);
+  if (p.wins > 0 && !win.some((x) => x.startsWith("Best duel record"))) win.push(`Has won ${p.wins} duel${p.wins > 1 ? "s" : ""}.`);
+  if (brainAbove && m?.kind.kind !== "riddle") win.push("Each match is one random riddle: a smaller brain still beats a bigger one about 45% of the time on average (measured).");
+  if (!win.length) win.push(m?.kind.kind === "season" ? "A season is long: every Sunday is a fresh chance to climb." : "One random riddle decides it, so anyone in the field can take it.");
   lose.push(m?.kind.kind === "tournament" ? "It must win every match of the bracket, each on one random riddle judged by a model." : m?.kind.kind === "duel" ? "One random riddle decides it, judged by a model: favourites lose some." : m?.kind.kind === "season" ? "The season counts every Sunday: one bad week can cost the table." : "Today's riddle is drawn at random and judged by a model.");
   return { win, lose };
 }
@@ -171,7 +180,7 @@ function PetProfile({ p, m, field, markets, onBuy, onClose }: { p: PetMeta; m?: 
           {rows.map(([k, v, t]) => <div key={k} className="ko-prof__bar"><span>{k}</span><span className="ko-prof__track"><i style={{ width: `${Math.max(4, Math.round(v * 100))}%` }} /></span><b>{t}</b></div>)}
         </div>
         <div className="ko-prof__why">
-          {win.length > 0 && <div className="is-win"><b>Why it could win</b><ul>{win.map((x) => <li key={x}>{x}</li>)}</ul></div>}
+          {<div className="is-win"><b>Why it could win</b><ul>{win.map((x) => <li key={x}>{x}</li>)}</ul></div>}
           <div className="is-lose"><b>Why it could lose</b><ul>{lose.map((x) => <li key={x}>{x}</li>)}</ul></div>
         </div>
         <p className="ko-prof__note">{p.style ? `${p.personality} in a riddle: ${p.style} ` : ""}Personality sets how it answers, not how clever it is. Mood, hunger, name and outfit don’t count.</p>
@@ -800,8 +809,9 @@ export function ProposalCard({ m, pets, onDone }: { m: Market; pets: Record<stri
         <button type="button" className="ko-mini" disabled={busy || reason.trim().length < 4} onClick={flag}>{busy ? "Sign in your wallet" : `Dispute · ${bondTxt} NEAR bond`}</button>
       </div> : <button type="button" className="ko-mini" onClick={() => wallet.connect()}>Connect a wallet to dispute it</button>)}
       {!p.flagged_by && m.final_at && Date.now() >= ms(m.final_at) && (wallet.account
-        ? <button type="button" className="ko-mini" disabled={busy} onClick={async () => { setBusy(true); setNote(null); try { await wallet.call(ODDS, "finalize", { market_id: m.id }, "0", "50000000000000"); setNote("Final. Winners can claim now."); onDone(); } catch (e) { setNote(describeTxError(e, "It couldn't be made final yet")); } finally { setBusy(false); } }}>{busy ? "Sign in your wallet" : "The dispute period is over: make it final now"}</button>
-        : <span className="ko-small">The dispute period is over; it becomes final within the hour.</span>)}
+        ? <button type="button" className="ko-mini" disabled={busy} onClick={async () => { setBusy(true); setNote(null); try { await wallet.call(ODDS, "finalize", { market_id: m.id }, "0", "50000000000000"); setNote("Final. Winners can claim now."); onDone(); } catch (e) { setNote(describeTxError(e, "It couldn't be made final yet")); } finally { setBusy(false); } }}>{busy ? "Sign in your wallet" : "Settle it now (optional)"}</button>
+        : null)}
+      {!p.flagged_by && m.final_at && Date.now() >= ms(m.final_at) && <span className="ko-small">The dispute period is over. It settles by itself within minutes; nobody needs to do anything.</span>}
       {note && <span className="ko-small">{note}</span>}
     </div>
   );

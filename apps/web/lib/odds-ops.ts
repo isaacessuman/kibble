@@ -532,10 +532,15 @@ async function riddleClose(now: number, all: Market[]): Promise<string | null> {
   return notes.length ? notes.join("; ") : null;
 }
 
-/** Proposed outcomes whose 2-hour challenge window has passed unflagged become final (anyone may
-    call it; the brain does, hourly). */
+/** Proposed outcomes whose challenge window has passed unflagged become final (anyone may call it;
+    the brain does, hourly, so nobody has to). Results are proposed at this same minute, so a window
+    often closes seconds after the pass checks it: a window closing within the next three minutes is
+    waited out (this runs as a background job), rather than left for another hour. */
 async function finalizeDue(now: number, all: Market[]): Promise<string | null> {
-  const due = all.filter((m) => m.status === "open" && m.proposal && !m.proposal.flagged_by && m.final_at && now >= ms(m.final_at)).slice(0, 5);
+  const SOON = 3 * 60_000;
+  const due = all.filter((m) => m.status === "open" && m.proposal && !m.proposal.flagged_by && m.final_at && now + SOON >= ms(m.final_at)).slice(0, 5);
+  const last = Math.max(0, ...due.map((m) => ms(m.final_at!)));
+  if (last > Date.now()) await new Promise((r) => setTimeout(r, Math.min(SOON, last - Date.now()) + 8_000)); // the chain's clock, plus a margin
   const done: string[] = [];
   for (const m of due) { try { await finalize(m.id); done.push(m.id); } catch { /* next hour */ } }
   return done.length ? `finalised ${done.join(", ")}` : null;
