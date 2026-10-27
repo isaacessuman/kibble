@@ -1,14 +1,14 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { CandlestickSeries, ColorType, CrosshairMode, HistogramSeries, LineSeries, LineType, createChart, createSeriesMarkers, type IChartApi, type ISeriesApi, type SeriesMarker, type Time, type UTCTimestamp } from "lightweight-charts";
+import { CandlestickSeries, ColorType, CrosshairMode, HistogramSeries, LineSeries, createChart, createSeriesMarkers, type IChartApi, type ISeriesApi, type SeriesMarker, type Time, type UTCTimestamp } from "lightweight-charts";
 import { candles } from "@/lib/odds-math";
 
 /* The Trade chart on TradingView Lightweight Charts (v5, Apache-2.0; the attribution logo stays on,
    as the licence asks). Candles with volume in the bottom 30%, a crosshair readout of
-   open/high/low/close/volume, and the season's Sunday results as markers on their bars. With
-   only a few trades in view, one-trade candles look broken, so it draws a step line of the price
-   with a marker on every trade instead, as Uniswap and Hyperliquid do for thin markets. */
+   open/high/low/close/volume, and the season's Sunday results as markers on their bars. Always
+   candles (Isaac, 27 Oct), however few trades: quiet buckets carry the close forward as flat bars,
+   and every trade in this pet's shares is an arrow on its candle. */
 
 /** A point on this pet's price: after any trade in the market (others' trades move it too). `own`
     marks trades in this pet's shares, which carry the volume and the buy/sell arrows. */
@@ -24,8 +24,6 @@ export function TvChart({ trades, startPrice, now, bucketMs, events, palette }: 
   const chartRef = useRef<IChartApi | null>(null);
   const [read, setRead] = useState<Readout>(null);
   const from = Math.max(trades[0]?.at ?? now - bucketMs * 24, now - bucketMs * 60);
-  const inView = trades.filter((t) => t.own && t.at >= from).length;
-  const sparse = inView < 8; // fewer trades than this: a step line reads better than candles
   const up = palette.up || UP, dn = palette.dn || DN;
 
   useEffect(() => {
@@ -49,15 +47,7 @@ export function TvChart({ trades, startPrice, now, bucketMs, events, palette }: 
     const fmt = { type: "price" as const, precision: 3, minMove: 0.001 };
     let main: ISeriesApi<"Candlestick"> | ISeriesApi<"Line">;
     const history: Array<{ at: number; p: number; v: number }> = [{ at: Math.min(from, trades[0]?.at ?? from) - 1, p: startPrice, v: 0 }, ...trades.map((t) => ({ at: t.at, p: t.p, v: t.v }))];
-    if (sparse) {
-      const line = chart.addSeries(LineSeries, { color: "#1e2329", lineWidth: 2, lineType: LineType.WithSteps, priceFormat: fmt, autoscaleInfoProvider: clamp, lastValueVisible: true, priceLineVisible: true, priceLineColor: up });
-      const pts = new Map<number, number>();
-      pts.set(sec(from), trades.filter((t) => t.at < from).at(-1)?.p ?? startPrice);
-      for (const t of trades) if (t.at >= from) pts.set(sec(t.at), t.p);
-      pts.set(sec(now), trades.at(-1)?.p ?? startPrice);
-      line.setData([...pts.entries()].sort((a, b) => a[0] - b[0]).map(([time, value]) => ({ time: time as UTCTimestamp, value })));
-      main = line;
-    } else {
+    {
       const cs = candles(history, bucketMs, Math.floor(from / bucketMs) * bucketMs, now + 1);
       const series = chart.addSeries(CandlestickSeries, { upColor: up, downColor: dn, borderUpColor: up, borderDownColor: dn, wickUpColor: up, wickDownColor: dn, priceFormat: fmt, autoscaleInfoProvider: clamp });
       series.setData(cs.map((c) => ({ time: sec(c.t), open: c.o, high: c.h, low: c.l, close: c.c })));
@@ -72,10 +62,10 @@ export function TvChart({ trades, startPrice, now, bucketMs, events, palette }: 
       }
       main = series;
     }
-    const bucket = (ms: number) => (sparse ? sec(ms) : sec(Math.floor(ms / bucketMs) * bucketMs));
+    const bucket = (ms: number) => sec(Math.floor(ms / bucketMs) * bucketMs);
     const markers: SeriesMarker<Time>[] = [
       ...events.filter((e) => e.at >= from && e.at <= now).map((e) => ({ time: bucket(e.at), position: "aboveBar" as const, shape: "circle" as const, color: e.good ? up : dn, text: e.text })),
-      ...(sparse ? trades.filter((t) => t.own && t.at >= from).map((t) => ({ time: sec(t.at), position: t.buy ? ("belowBar" as const) : ("aboveBar" as const), shape: t.buy ? ("arrowUp" as const) : ("arrowDown" as const), color: t.buy ? up : dn, size: 0.6 })) : []),
+      ...trades.filter((t) => t.own && t.at >= from).map((t) => ({ time: bucket(t.at), position: t.buy ? ("belowBar" as const) : ("aboveBar" as const), shape: t.buy ? ("arrowUp" as const) : ("arrowDown" as const), color: t.buy ? up : dn, size: 0.6 })),
     ].sort((a, b) => (a.time as number) - (b.time as number));
     createSeriesMarkers(main, markers);
     chart.timeScale().fitContent();
@@ -89,13 +79,13 @@ export function TvChart({ trades, startPrice, now, bucketMs, events, palette }: 
       } else setRead({ p: d.value ?? 0, t });
     });
     return () => { chart.remove(); chartRef.current = null; };
-  }, [trades, startPrice, now, bucketMs, events, sparse, from, up, dn]);
+  }, [trades, startPrice, now, bucketMs, events, from, up, dn]);
 
   const last = trades.at(-1)?.p ?? startPrice;
   return (
     <div className="kt-tv">
       <div className="kt-tv__legend" aria-live="off">
-        {read === null ? <span>{sparse ? "Price (step) · arrows mark trades" : "Candles · volume below"} · last <b>{last.toFixed(3)}</b></span>
+        {read === null ? <span>Candles · volume below · arrows mark trades · last <b>{last.toFixed(3)}</b></span>
           : "o" in read ? <span>{new Date(read.t).toISOString().slice(5, 16).replace("T", " ")} UTC · O <b>{read.o.toFixed(3)}</b> H <b>{read.h.toFixed(3)}</b> L <b>{read.l.toFixed(3)}</b> C <b className={read.c >= read.o ? "is-up" : "is-dn"}>{read.c.toFixed(3)}</b> Vol <b>{read.v.toFixed(2)}</b></span>
           : <span>{new Date(read.t).toISOString().slice(5, 16).replace("T", " ")} UTC · <b>{read.p.toFixed(3)}</b></span>}
       </div>
