@@ -9,7 +9,7 @@ import { DYE3D } from "./pet3d";
 
 /* One complete model of a pet as it looks: its 3D body, its outfit (the same hand-made pieces as on
    screen, lib/pet3d-items.ts), and its dye baked into its colours. "See it in my room" on Android hands
-   this to the phone's own viewer (Scene Viewer), which opens a single file. It is toy-sized in the room:
+   this to the phone's own viewer (Scene Viewer), which opens a single file with plain JPEG colours. It is toy-sized in the room:
    30 cm tall. The result is cached by what it shows. */
 
 const ROOM_SIZE = 0.3; // metres tall
@@ -21,11 +21,13 @@ async function read(io: WebIO, url: string): Promise<Document> {
   return io.readBinary(new Uint8Array(await r.arrayBuffer()));
 }
 
-async function dyeTexture(tex: Texture, dye: [number, number, number]) {
+/** The colour texture as JPEG (with the dye baked in, if any): phones' AR viewers don't read WebP. */
+async function asJpeg(tex: Texture, dye: [number, number, number] | null) {
   const img = tex.getImage();
   if (!img) return;
-  const out = await sharp(Buffer.from(img)).modulate({ hue: dye[0], saturation: dye[1], brightness: dye[2] }).toFormat(tex.getMimeType() === "image/png" ? "png" : "webp", { quality: 88 }).toBuffer();
-  tex.setImage(new Uint8Array(out));
+  let im = sharp(Buffer.from(img));
+  if (dye) im = im.modulate({ hue: dye[0], saturation: dye[1], brightness: dye[2] });
+  tex.setImage(new Uint8Array(await im.jpeg({ quality: 90 }).toBuffer())).setMimeType("image/jpeg").setURI(`${tex.getName() || "colour"}.jpg`);
 }
 
 /** A three.js piece written into the glTF document: its meshes with their colours, shine and roughness. */
@@ -69,7 +71,8 @@ export async function composePet(origin: string, species: string, wear: string[]
   const doc = await read(io, `${origin}/pets/3d/${species}.glb`);
   const d = dye ? DYE3D[dye] : null;
   // the dye goes on the pet's own colours only (its outfit keeps its own)
-  if (d) for (const m of doc.getRoot().listMaterials()) { const t = m.getBaseColorTexture(); if (t) await dyeTexture(t, d); }
+  for (const t of doc.getRoot().listTextures()) await asJpeg(t, d);
+  for (const e of doc.getRoot().listExtensionsUsed()) if (e.extensionName === "EXT_texture_webp") e.dispose();
   const scene = doc.getRoot().getDefaultScene() ?? doc.getRoot().listScenes()[0];
   const root = doc.createNode("pet").setScale([ROOM_SIZE, ROOM_SIZE, ROOM_SIZE]);
   for (const n of scene.listChildren()) { scene.removeChild(n); root.addChild(n); }

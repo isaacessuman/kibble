@@ -52,12 +52,20 @@ export function ArButton({ species, wear = [], dye = null, name, className }: { 
     return () => { live = false; clearTimeout(t); };
   }, [mode, path, species, items, dye]);
 
+  // Quick Look opens from a link marked rel="ar" with an image inside; a file built in the page needs
+  // a download name too, and the link must be in the page when it is clicked
   const quickLook = (url: string) => {
     const a = document.createElement("a");
     a.rel = "ar";
+    a.href = `${url}#allowsContentScaling=1`;
+    a.download = `${name}.usdz`;
+    a.style.cssText = "position:fixed;width:1px;height:1px;opacity:0;pointer-events:none";
     a.appendChild(document.createElement("img"));
-    a.href = url;
+    document.body.appendChild(a);
     a.click();
+    setTimeout(() => a.remove(), 4000);
+    // still on the page after a few seconds: Quick Look did not open
+    setTimeout(() => { if (document.visibilityState === "visible" && document.hasFocus()) setNote(`If ${name} didn't open, check Safari isn't in a private window and that Settings › Screen Time allows AR Quick Look.`); }, 3500);
   };
 
   const open = () => {
@@ -66,6 +74,8 @@ export function ArButton({ species, wear = [], dye = null, name, className }: { 
       const file = new URL(path, location.href).href;
       const back = new URL(location.href);
       back.searchParams.set("ar", "unavailable");
+      // still here after a few seconds: Google's viewer did not take over
+      setTimeout(() => { if (document.visibilityState === "visible") setNote(`Google's AR viewer didn't open. It needs the Google app (and Google Play Services for AR for the camera view), both free on the Play Store.`); }, 3500);
       location.href = `intent://arvr.google.com/scene-viewer/1.0?file=${encodeURIComponent(file)}&mode=ar_preferred&resizable=true&title=${encodeURIComponent(name)}#Intent;scheme=https;package=com.google.android.googlequicksearchbox;action=android.intent.action.VIEW;S.browser_fallback_url=${encodeURIComponent(back.href)};end;`;
       setNote(`Opening your camera… point it at the floor or a table to place ${name}.`);
       return;
@@ -91,7 +101,7 @@ export function ArButton({ species, wear = [], dye = null, name, className }: { 
         {busy ? "Getting ready…" : "See it in my room"}
       </button>
       {note && (
-        <span role="status" style={{ position: "fixed", left: "50%", bottom: "calc(24px + env(safe-area-inset-bottom, 0px))", transform: "translateX(-50%)", zIndex: 80, width: "min(420px, calc(100vw - 32px))", padding: "12px 16px", borderRadius: 16, background: "var(--ink, #1f1a2e)", color: "var(--cream-000, #fff)", fontSize: 14, lineHeight: 1.45, boxShadow: "0 8px 28px rgba(31,26,46,.25)", textAlign: "center" }} onClick={() => setNote(null)}>
+        <span role="status" style={{ position: "fixed", left: "50%", bottom: "calc(96px + env(safe-area-inset-bottom, 0px))", transform: "translateX(-50%)", zIndex: 1000, width: "min(420px, calc(100vw - 32px))", padding: "12px 16px", borderRadius: 16, background: "var(--ink, #1f1a2e)", color: "var(--cream-000, #fff)", fontSize: 14, lineHeight: 1.45, boxShadow: "0 8px 28px rgba(31,26,46,.25)", textAlign: "center" }} onClick={() => setNote(null)}>
           {note}
         </span>
       )}
