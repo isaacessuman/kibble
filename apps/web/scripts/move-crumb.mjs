@@ -16,5 +16,6 @@ const hold = await near.view(PETS, "market_hold_of", { pet_id: ID });
 if (hold && Number(hold) / 1e6 > Date.now()) { console.log(`Crumb is still held until ${new Date(Number(hold) / 1e6).toISOString()}: run the release_hold command first.`); process.exit(1); }
 const out = await near.call(PETS, "nft_transfer", { receiver_id: TO, token_id: ID, memo: "Crumb gets its own account" }, { attachedDeposit: "1 yocto", gas: "60 Tgas" });
 console.log("Moved. Transaction:", out?.transaction?.hash ?? out?.transaction_outcome?.id ?? "(see NearBlocks)");
+await new Promise((r) => setTimeout(r, 4000)); // the move is final a few seconds after it lands
 const after = await near.view(PETS, "nft_token", { token_id: ID });
 console.log("Crumb's owner now:", after?.owner_id);
