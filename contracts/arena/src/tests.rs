@@ -276,7 +276,7 @@ fn listing_via_approval_then_buy_pays_seller_minus_fee() {
     assert_eq!(l.price.0, 2 * NEAR);
     assert_eq!(l.approval_id, 3);
     testing_env!(ctx(bob(), 2 * NEAR).build());
-    let _ = c.buy("1".into());
+    let _ = { let a = c.listings(None).iter().find(|l| l.pet_id == "1").map(|l| l.approval_id); c.buy("1".into(), a) };
     assert!(c.get_listing("1".into()).is_none(), "listing is consumed on buy");
     testing_env!(ctx(arena_acct(), 0).build());
     let _ = c.on_sold("1".into(), alice(), bob(), U128(2 * NEAR), U128(2 * NEAR), Some(300), Some(true), Ok(()));
@@ -289,7 +289,7 @@ fn failed_transfer_refunds_the_buyer_and_keeps_no_fee() {
     testing_env!(ctx(pets(), 0).build());
     c.nft_on_approve("1".into(), alice(), 3, "{\"price\":\"1000000000000000000000000\"}".into());
     testing_env!(ctx(bob(), NEAR).build());
-    let _ = c.buy("1".into());
+    let _ = { let a = c.listings(None).iter().find(|l| l.pet_id == "1").map(|l| l.approval_id); c.buy("1".into(), a) };
     testing_env!(ctx(arena_acct(), 0).build());
     let _ = c.on_sold("1".into(), alice(), bob(), U128(NEAR), U128(NEAR), None, Some(true), Err(PromiseError::Failed));
     assert_eq!(c.fees_balance().0, 0);
@@ -310,7 +310,30 @@ fn buy_needs_the_price() {
     testing_env!(ctx(pets(), 0).build());
     c.nft_on_approve("1".into(), alice(), 3, "{\"price\":\"1000000000000000000000000\"}".into());
     testing_env!(ctx(bob(), NEAR / 2).build());
-    let _ = c.buy("1".into());
+    let _ = { let a = c.listings(None).iter().find(|l| l.pet_id == "1").map(|l| l.approval_id); c.buy("1".into(), a) };
+}
+
+#[test]
+#[should_panic(expected = "The listing changed since you looked")]
+fn a_buy_for_a_listing_made_again_since_is_refused() {
+    // audit 27 Oct: the seller revokes, empties the pet, and lists it again at the same price while
+    // the buyer's purchase is in flight; the buy names the listing it saw and is refused
+    let mut c = setup();
+    testing_env!(ctx(pets(), 0).build());
+    c.nft_on_approve("1".into(), alice(), 3, "{\"price\":\"1000000000000000000000000\"}".into());
+    c.nft_on_approve("1".into(), alice(), 4, "{\"price\":\"1000000000000000000000000\"}".into());
+    testing_env!(ctx(bob(), NEAR).build());
+    let _ = c.buy("1".into(), Some(3));
+}
+
+#[test]
+#[should_panic(expected = "The listing changed since you looked")]
+fn a_buy_must_name_the_listing() {
+    let mut c = setup();
+    testing_env!(ctx(pets(), 0).build());
+    c.nft_on_approve("1".into(), alice(), 3, "{\"price\":\"1000000000000000000000000\"}".into());
+    testing_env!(ctx(bob(), NEAR).build());
+    let _ = c.buy("1".into(), None);
 }
 
 #[test]
@@ -595,7 +618,7 @@ fn overpaying_for_a_pet_is_refused_rather_than_stranded() {
     testing_env!(ctx(pets(), 0).build());
     c.nft_on_approve("1".into(), alice(), 3, "{\"price\":\"1000000000000000000000000\"}".into());
     testing_env!(ctx(bob(), NEAR + 1).build());
-    let _ = c.buy("1".into());
+    let _ = { let a = c.listings(None).iter().find(|l| l.pet_id == "1").map(|l| l.approval_id); c.buy("1".into(), a) };
 }
 
 #[test]
@@ -1079,7 +1102,7 @@ mod audit_fixes {
         testing_env!(ctx(admin(), 1).build());
         c.set_config(Config { sale_fee_bps: 5_000, ..config() });
         testing_env!(ctx(bob(), NEAR).build());
-        let _ = c.buy("1".into());
+        let _ = { let a = c.listings(None).iter().find(|l| l.pet_id == "1").map(|l| l.approval_id); c.buy("1".into(), a) };
         let cb = method("on_sold");
         assert!(cb[0].2.contains("\"fee_bps\":300"), "the 3% listed under rides with the sale: {}", cb[0].2);
         testing_env!(ctx(arena_acct(), 0).build());
@@ -1152,7 +1175,7 @@ mod audit_fixes {
         testing_env!(ctx(pets(), 0).build());
         c.nft_on_approve("1".into(), alice(), 3, "{\"price\":\"1000000000000000000000000\"}".into());
         testing_env!(ctx(bob(), NEAR).build());
-        let _ = c.buy("1".into());
+        let _ = { let a = c.listings(None).iter().find(|l| l.pet_id == "1").map(|l| l.approval_id); c.buy("1".into(), a) };
         testing_env!(ctx(arena_acct(), 0).build());
         let _ = c.on_sold("1".into(), alice(), bob(), U128(NEAR), U128(NEAR), Some(300), Some(true), Ok(()));
         assert_eq!(method("on_paid").len(), 1, "the seller's pay is checked");
@@ -2036,7 +2059,7 @@ mod r4_fixes {
         let full = (s0 as u128 + total(T_RESERVED)) * BYTE + c.owed().0 + STORAGE_MARGIN;
         let with_price = full + 5 * NEAR;
         testing_env!(at(alice(), 5 * NEAR, 1_000, with_price, s0));
-        let _ = c.buy("9".into());
+        let _ = { let a = c.listings(None).iter().find(|l| l.pet_id == "9").map(|l| l.approval_id); c.buy("9".into(), a) };
         assert!(calls("on_sold")[0].2.contains("\"counted\":true"));
         assert_eq!(c.get_reserves().2 .0, 5 * NEAR);
         let su = flush(&mut c);
@@ -2069,8 +2092,8 @@ mod r4_fixes {
         c.nft_on_approve("9".into(), bob(), 1, "{\"price\":\"1000000000000000000000000\"}".into());
         c.nft_on_approve("8".into(), bob(), 2, "{\"price\":\"1000000000000000000000000\"}".into());
         testing_env!(ctx(alice(), NEAR).build());
-        let _ = c.buy("9".into());
-        let _ = c.buy("8".into());
+        let _ = { let a = c.listings(None).iter().find(|l| l.pet_id == "9").map(|l| l.approval_id); c.buy("9".into(), a) };
+        let _ = { let a = c.listings(None).iter().find(|l| l.pet_id == "8").map(|l| l.approval_id); c.buy("8".into(), a) };
         assert_eq!(total(T_SALES), 2 * NEAR);
         assert_eq!(c.owed().0, c.escrow() + 2 * NEAR);
         testing_env!(ctx(arena_acct(), 0).build());
@@ -2107,7 +2130,7 @@ mod r4_fixes {
         let _ = c.accept(job, 5);
         assert_eq!(calls("credit")[0].0, 2 * NEAR / 100 * 95 / 100, "the worker gets 95%");
         testing_env!(ctx(alice(), NEAR).build());
-        let _ = c.buy("9".into());
+        let _ = { let a = c.listings(None).iter().find(|l| l.pet_id == "9").map(|l| l.approval_id); c.buy("9".into(), a) };
         assert!(calls("on_sold")[0].2.contains("\"fee_bps\":null"));
         testing_env!(ctx(arena_acct(), 0).build());
         let _ = c.on_sold("9".into(), bob(), alice(), U128(NEAR), U128(NEAR), None, Some(true), Ok(()));

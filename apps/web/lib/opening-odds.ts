@@ -8,6 +8,39 @@
    (at most 1.5× the even-odds stake). */
 import brainOdds from "@content/brain-odds.json";
 import duelOdds from "@content/duel-odds.json";
+import signedOdds from "@content/signed-odds.json";
+
+/* The signed path (odds upgrade 10, live since 26 Oct): in riddle-of-the-day and Sunday markets every pet
+   answers with the same pinned model at temperature 0, whatever its level, so the brain-tier rates above
+   don't apply there (audit 27 Oct). content/signed-odds.json (scripts/calib/signed.calib.ts) measures
+   that path: one crack rate for hard riddles, and how often a match is drawn per difficulty (a drawn
+   match goes to the higher level on chain, or to the first pet of the pair on equal levels). */
+type SignedOdds = { riddle?: { rate: number | null; tried: number }; match_by_difficulty?: Record<string, { a: number; b: number; draw: number }> };
+const SIGNED = signedOdds as unknown as SignedOdds;
+const clamp = (r: number) => Math.min(0.97, Math.max(0.03, r));
+/** The signed model's crack rate on a hard riddle, the same for every pet; null until measured. */
+export function signedCrackRate(): number | null {
+  const r = SIGNED.riddle;
+  return r && r.rate !== null && r.tried >= 20 ? clamp(r.rate) : null;
+}
+/** How often a signed match on a riddle of `difficulty` is a draw (pooled when that round is thin). */
+/** A signed match's measured split at difficulty `d`: A wins, B wins, draw. Pooled over every difficulty
+    when one has fewer than 8 matches measured. A and B are the pair's first and second pet: the same
+    pinned model answers for both, so the measured split is about the order, not the pets. */
+function signedSplit(d: 1 | 2 | 3): { a: number; b: number; draw: number } {
+  const by = SIGNED.match_by_difficulty ?? {};
+  const one = by[String(d)], n = one ? one.a + one.b + one.draw : 0;
+  const pick = one && n >= 8 ? one : Object.values(by).reduce((x, v) => ({ a: x.a + v.a, b: x.b + v.b, draw: x.draw + v.draw }), { a: 0, b: 0, draw: 0 });
+  const t = pick.a + pick.b + pick.draw;
+  // a light prior of one each, so a split that never saw a B win still prices one
+  return t >= 10 ? { a: (pick.a + 1) / (t + 3), b: (pick.b + 1) / (t + 3), draw: (pick.draw + 1) / (t + 3) } : { a: 0.3, b: 0.3, draw: 0.4 };
+}
+/** P(pet A wins) in a signed match: A's measured wins, plus the draws, which go to the higher level, or to
+    A (the pair's first pet) on equal levels. */
+export function signedMatchWin(la: number, lb: number, d: 1 | 2 | 3): number {
+  const s = signedSplit(d);
+  return la >= lb ? s.a + s.draw : s.a;
+}
 
 /** The riddle of the day is a hard one for every pet (Isaac, 27 Oct): measured, every brain cracks an
     easy or medium riddle about nine times in ten, so "Yes" would be near certain and there'd be little to
@@ -83,8 +116,9 @@ export function tiltedB(b: bigint, ppm: number[]): bigint {
 }
 
 /** Riddle of the day: Yes = the pet cracks a hard riddle. */
-export const riddleOpening = (level: number) => {
-  const p = crackRate(level, RIDDLE_DAY_DIFFICULTY);
+export const riddleOpening = (level: number, signed = false) => {
+  // signed: the same pinned model answers for every pet, so every riddle market opens at its one rate
+  const p = (signed ? signedCrackRate() : null) ?? crackRate(level, RIDDLE_DAY_DIFFICULTY);
   return toPpm([p, 1 - p], 0.05);
 };
 
@@ -129,7 +163,7 @@ export function seedOrder(n: number): number[] {
 const roundDifficulty = (round: number): 1 | 2 | 3 => (round >= 3 ? 3 : round === 2 ? 2 : 1);
 
 /** Each pet's chance to win a bracket, played in `order` (outcome indexes), from the pets' levels. */
-export function bracketChances(levels: number[], order: number[]): number[] {
+export function bracketChances(levels: number[], order: number[], signed = false): number[] {
   // exact: the distribution of who comes out of each slot, round by round
   let slots: Array<Map<number, number>> = order.map((i) => new Map([[i, 1]]));
   for (let round = 1; slots.length > 1; round++) {
@@ -137,7 +171,7 @@ export function bracketChances(levels: number[], order: number[]): number[] {
     for (let j = 0; j + 1 < slots.length; j += 2) {
       const out = new Map<number, number>();
       for (const [a, pa] of slots[j]) for (const [b, pb] of slots[j + 1]) {
-        const w = matchWin(levels[a], levels[b], d);
+        const w = signed ? signedMatchWin(levels[a], levels[b], d) : matchWin(levels[a], levels[b], d);
         out.set(a, (out.get(a) ?? 0) + pa * pb * w);
         out.set(b, (out.get(b) ?? 0) + pa * pb * (1 - w));
       }
@@ -152,14 +186,14 @@ export function bracketChances(levels: number[], order: number[]): number[] {
 }
 
 /** A Sunday market's seeding and opening prices: pets ranked by brain, then level, then duel wins. */
-export function sundayOpening(pets: Array<{ level: number; wins: number; id: string }>): { order: number[]; ppm: number[] } {
+export function sundayOpening(pets: Array<{ level: number; wins: number; id: string }>, signed = false): { order: number[]; ppm: number[] } {
   const rank = pets.map((_, i) => i).sort((a, b) => pets[b].level - pets[a].level || pets[b].wins - pets[a].wins || Number(pets[a].id) - Number(pets[b].id));
   const order = seedOrder(pets.length).map((seed) => rank[seed]);
-  return { order, ppm: toPpm(bracketChances(pets.map((p) => p.level), order)) };
+  return { order, ppm: toPpm(bracketChances(pets.map((p) => p.level), order, signed)) };
 }
 
 /** A season: priced like one Sunday of its whole field (the table rewards the same strength every week). */
-export const seasonOpening = (pets: Array<{ level: number; wins: number; id: string }>) => sundayOpening(pets).ppm;
+export const seasonOpening = (pets: Array<{ level: number; wins: number; id: string }>, signed = false) => sundayOpening(pets, signed).ppm;
 
 /** Market depth that follows the pool (Isaac, 27 Oct): each kind of market puts a set share of the pool's
     value at stake (its worst case, b·ln n at even odds), so when people deposit on Earn new markets get

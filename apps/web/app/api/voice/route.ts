@@ -34,8 +34,10 @@ export async function POST(req: Request) {
     return NextResponse.json({ error: e instanceof Error ? e.message : "Slow down" }, { status: 429 });
   }
   // owners must still own the pet and stay under the pet's daily cap; visitors spend a message
+  let cost = 1;
   try {
-    await spendMessage(petId, token);
+    const spent = await spendMessage(petId, token);
+    cost = spent.cost ?? 1;
     if (session.kind === "owner") await rateLimit("voice-pet", petId, OWNER_PER_DAY, 24 * 60 * 60 * 1000, "That's a lot of listening for one day. Type to your pet, or try the mic again tomorrow.");
   } catch (e) {
     const message = e instanceof Error ? e.message : "Sign in again";
@@ -43,7 +45,7 @@ export async function POST(req: Request) {
   }
   const apiKey = process.env.NEAR_AI_API_KEY;
   if (!apiKey) {
-    await refundMessage(session);
+    await refundMessage(session, cost);
     return NextResponse.json({ error: "The brain is not configured" }, { status: 500 });
   }
   const out = new FormData();
@@ -54,14 +56,14 @@ export async function POST(req: Request) {
     const r = await fetch(`${BASE_URL}/audio/transcriptions`, { method: "POST", headers: { Authorization: `Bearer ${apiKey}` }, body: out, signal: AbortSignal.timeout(30_000) });
     const j = (await r.json().catch(() => ({}))) as { text?: string; error?: unknown };
     if (!r.ok || typeof j.text !== "string") {
-      await refundMessage(session);
+      await refundMessage(session, cost);
       return NextResponse.json({ error: "The enclave could not hear that. Try again." }, { status: 502 });
     }
     const text = j.text.trim().slice(0, 600);
     if (!text) return NextResponse.json({ error: "Nothing was said" }, { status: 400 });
     return NextResponse.json({ text, model: "openai/whisper-large-v3" });
   } catch {
-    await refundMessage(session);
+    await refundMessage(session, cost);
     return NextResponse.json({ error: "The enclave took too long to listen" }, { status: 504 });
   }
 }

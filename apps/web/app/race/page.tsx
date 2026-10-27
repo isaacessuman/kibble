@@ -10,7 +10,7 @@ export default function Race() {
   return (
     <>
       <Nav active="My pets" />
-      <RaceClient riddle={{ id: r.id, text: r.text, hint: r.hint }} seconds={RACE_SECONDS} />
+      <RaceClient riddle={{ id: r.id }} seconds={RACE_SECONDS} />
     </>
   );
 }

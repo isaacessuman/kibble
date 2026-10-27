@@ -10,7 +10,10 @@ import { cachedToken, guestOwnerToken } from "@/lib/chat-auth";
 
 type Result = { human: { answer: string; correct: boolean; ms: number }; pet: { answer: string; correct: boolean; ms: number }; winner: "you" | "pet" | "nobody"; xp: number };
 
-export function RaceClient({ riddle, seconds }: { riddle: { id: string; text: string; hint: string }; seconds: number }) {
+export function RaceClient({ riddle: today, seconds }: { riddle: { id: string }; seconds: number }) {
+  // the riddle's words arrive with the started clock (api/race), not with the page
+  const [shown, setShown] = useState<{ text: string; hint: string } | null>(null);
+  const riddle = { id: today.id, text: shown?.text ?? "", hint: shown?.hint ?? "" };
   const [pet, setPet] = useState<Pet | null>(null);
   const [petId, setPetId] = useState<string | null>(null);
   const [left, setLeft] = useState(seconds);
@@ -48,8 +51,9 @@ export function RaceClient({ riddle, seconds }: { riddle: { id: string; text: st
     try {
       const token = cachedToken(petId)?.token ?? (await guestOwnerToken(petId));
       const r = await fetch("/api/race", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ petId, token, start: true }) });
-      const d = (await r.json()) as { error?: string; elapsed?: number };
+      const d = (await r.json()) as { error?: string; elapsed?: number; riddle?: { text: string; hint: string } };
       if (!r.ok) throw new Error(d.error);
+      if (d.riddle) setShown({ text: d.riddle.text, hint: d.riddle.hint });
       started.current = Date.now() - (d.elapsed ?? 0);
       setLeft(seconds);
       setPhase("open");

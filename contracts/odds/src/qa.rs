@@ -1014,3 +1014,47 @@ fn qa16_opening_prices_are_checked_and_brackets_follow_their_seeding() {
     assert_eq!(signed::champion_in(&twelve, &winners), Some(0));
     assert_eq!(signed::next_slot_in(&twelve, &winners[..winners.len() - 1]).map(|(_, _, a, b)| (a.min(b), a.max(b))), Some((0, 1)), "seed 1 meets seed 2 in the final");
 }
+
+// ===================================================================== audit, 27 Oct 2026
+
+#[test]
+fn audit_a_two_way_market_opens_between_5_and_95_percent() {
+    let mut c = setup();
+    upgrade7(&mut c);
+    assert!(panics(&mut c, |c| { tilted(c, vec![30_000, 970_000], NEAR); }), "2/98 on a two-way market is refused");
+    assert!(panics(&mut c, |c| { tilted(c, vec![49_999, 950_001], NEAR); }), "just under 5% is refused");
+    tilted(&mut c, vec![50_000, 950_000], NEAR);
+    // a wider field keeps the 2% floor: a long shot in a bracket is a real price
+    tilted(&mut c, vec![20_000, 480_000, 500_000], NEAR);
+}
+
+#[test]
+fn audit_a_new_referee_change_keeps_the_one_in_force() {
+    let mut c = setup();
+    let k2 = "0x1111111111111111111111111111111111111111";
+    let k3 = "0x2222222222222222222222222222222222222222";
+    ctx(admin(), 1, T0);
+    c.set_referee_key(yes().signing_address, MODEL.into(), prompt_sha());
+    ctx(admin(), 1, T0 + 1);
+    c.set_referee_key(k2.into(), MODEL.into(), prompt_sha());
+    ctx(admin(), 0, T0 + 1 + NS_DAY);
+    assert_eq!(c.referee().unwrap().address, k2, "k2 is in force after its day");
+    ctx(admin(), 1, T0 + 2 + NS_DAY);
+    c.set_referee_key(k3.into(), MODEL.into(), prompt_sha());
+    ctx(admin(), 0, T0 + 3 + NS_DAY);
+    assert_eq!(c.referee().unwrap().address, k2, "a new change doesn't put the first key back in force");
+    ctx(admin(), 0, T0 + 2 + 2 * NS_DAY);
+    assert_eq!(c.referee().unwrap().address, k3, "and k3 counts a day later");
+}
+
+#[test]
+fn audit_a_bet_through_intents_starts_the_beneficiarys_cooldown() {
+    let mut c = setup();
+    upgrade7(&mut c);
+    let id = market(&mut c, 2, NEAR);
+    let ben = acct("bettor.near");
+    let msg = serde_json::json!({ "market_id": U64(id), "outcome": 0, "beneficiary": ben }).to_string();
+    assert_eq!(ft(&mut c, acct("intents.near"), NEAR, msg, T0 + 5), Ok(None));
+    assert!(pos(&c, id, &ben).shares[0].0 > 0);
+    assert_eq!(crate::last_trade(&ben), T0 + 5, "the trader behind an Intents bet is cooled down too");
+}

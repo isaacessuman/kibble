@@ -7,11 +7,29 @@ import { money, nearUsd, renderFor, type Pet, selfSustaining } from "@/lib/pets"
 import { ARENA, PETS } from "@/lib/guest-sign";
 import { nearToYocto, useWallet, describeTxError } from "@/lib/wallet";
 import type { Listing } from "@/lib/arena";
+import { pocketOutstanding } from "@/lib/pocket-words";
 
 export type ListedPet = { listing: Listing; pet: Pet };
 const NEAR_USD = () => nearUsd();
 const yoctoToNear = (y: string) => Number(BigInt(y) / 1_000_000_000_000_000_000n) / 1_000_000;
 type Msg = { tone: "warn" | "money" | "chain"; text: string };
+type Pocket = { usdc: string; epoch: number | null; nextNonce: number | null; inheritedBelow: number | null; baseNonce: number | null };
+
+/** What a buyer should know about a listed pet's Base pocket: what's in it, and any signed spend that
+    hasn't landed on Base yet, which its signer could still broadcast after the sale (audit A-M2). */
+function PocketNote({ id, name }: { id: string; name: string }) {
+  const [p, setP] = useState<Pocket | null>(null);
+  useEffect(() => {
+    fetch(`/api/pet/${id}/pocket`).then((r) => (r.ok ? r.json() : null)).then(setP).catch(() => setP(null));
+  }, [id]);
+  if (!p) return null;
+  const usdc = Number(p.usdc);
+  const out = pocketOutstanding(p);
+  const open = out ? out.inherited + out.own : 0;
+  if (open > 0) return <Strip tone="warn">{name}'s pocket on Base has {open} signed {open === 1 ? "spend" : "spends"} that {open === 1 ? "hasn't" : "haven't"} landed yet. Whoever holds {open === 1 ? "it" : "them"} could still move USDC out after you buy.</Strip>;
+  if (usdc > 0) return <span className="small">Pocket on Base: <b>{usdc.toFixed(2)} USDC</b>, clear of unspent signatures. It sells with {name}.</span>;
+  return null;
+}
 
 export function MarketClient({ listed, pets }: { listed: ListedPet[]; pets: Pet[] }) {
   const router = useRouter();
@@ -68,7 +86,9 @@ export function MarketClient({ listed, pets }: { listed: ListedPet[]; pets: Pet[
     setBusy(`buy-${pet.id}`);
     setMsg({ tone: "chain", text: `Confirm ${yoctoToNear(listing.price)} NEAR in your wallet. ${pet.name} comes with its kibble${(pet.savingsNear ?? 0) > 0 ? ", its savings jar" : ""} and its memory.` });
     try {
-      await wallet.call(ARENA, "buy", { pet_id: pet.id }, listing.price, "120000000000000");
+      // the listing the buyer saw, by its approval: a listing re-made since (the seller emptying the pet in
+      // between) is refused by the arena (audit 27 Oct; older arenas ignore the extra field)
+      await wallet.call(ARENA, "buy", { pet_id: pet.id, approval_id: listing.approval_id }, listing.price, "120000000000000");
       done(`${pet.name} is yours. Its memory, record and ${money(pet.balanceUsd)} of kibble came along.`);
     } catch (e) {
       fail(e, "The purchase did not go through");
@@ -169,6 +189,7 @@ export function MarketClient({ listed, pets }: { listed: ListedPet[]; pets: Pet[
                 <span className="display-md">{p.name}</span><span className="label muted">{cap(p.species)}</span>
               </div>
               <KibbleBar filled={p.kibble} amount={money(p.balanceUsd)} name={p.name} />
+              <PocketNote id={p.id} name={p.name} />
               {(p.savingsNear ?? 0) > 0 && <span className="small">Savings jar: <b>{(p.savingsNear ?? 0).toFixed(2)} NEAR</b>, staked and earning. It sells with {p.name}.</span>}
               <div className="row" style={{ gap: 6, flexWrap: "wrap" }}>
                 {selfSustaining(p) && <LeafBadge />}

@@ -58,7 +58,40 @@ pub struct PocketTx {
     pub data: String,
 }
 
+/// USDC on Base and on Base Sepolia, lowercase.
+pub const USDC_BASE: &str = "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913";
+pub const USDC_BASE_SEPOLIA: &str = "0x036cbd53842c5426634e7929541ec2318f3dcf7e";
+/// transfer(address,uint256) and approve(address,uint256).
+const TRANSFER: [u8; 4] = [0xa9, 0x05, 0x9c, 0xbb];
+const APPROVE: [u8; 4] = [0x09, 0x5e, 0xa7, 0xb3];
+
 impl PocketTx {
+    /// What a pocket may sign (audit P-H1). A signed approval outlives a sale: its nonce is spent, so
+    /// the pocket shows clear, yet the spender it named can pull the pocket's tokens whenever it likes.
+    /// So the pocket signs only what leaves nothing behind:
+    /// - a plain ETH send (no calldata);
+    /// - a USDC `transfer` (to the chain's USDC, 68 bytes of calldata, no ETH);
+    /// - an `approve(spender, 0)` on any token, so a new owner can cancel an allowance made before this rule.
+    pub fn check_shape(&self) {
+        let data = hex_bytes(&self.data, "data");
+        if data.is_empty() {
+            return;
+        }
+        require!(self.value.0 == 0, "A token call from the pocket carries no ETH");
+        require!(data.len() == 68, "The pocket signs a USDC transfer, a plain ETH send, or an approval of zero");
+        let to = self.to.to_ascii_lowercase();
+        if data[..4] == TRANSFER {
+            let usdc = if self.chain_id == BASE_CHAIN_ID { USDC_BASE } else { USDC_BASE_SEPOLIA };
+            require!(to == usdc, "The pocket transfers USDC only");
+            return;
+        }
+        if data[..4] == APPROVE {
+            require!(data[36..].iter().all(|b| *b == 0), "The pocket approves nothing but zero: it can cancel an allowance, never grant one");
+            return;
+        }
+        env::panic_str("The pocket signs a USDC transfer, a plain ETH send, or an approval of zero");
+    }
+
     /// keccak256(0x02 || rlp([chain_id, nonce, max_priority_fee, max_fee, gas, to, value, data, []])),
     /// the hash an EIP-1559 signature covers.
     pub fn signing_hash(&self) -> [u8; 32] {

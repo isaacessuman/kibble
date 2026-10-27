@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { timingSafeEqual } from "node:crypto";
+import { safeEqual } from "@/lib/safe-equal";
 
 export const runtime = "nodejs";
 
@@ -13,7 +13,7 @@ const NEW = process.env.NEXT_PUBLIC_TELEGRAM_BOT ?? "PlayKibbleBot";
 const ok = (given: string | null) => {
   const want = process.env.TELEGRAM_WEBHOOK_SECRET ?? "";
   if (!want || !given || given.length !== want.length) return false;
-  return timingSafeEqual(Buffer.from(given), Buffer.from(want));
+  return safeEqual(given, want);
 };
 
 type Update = { message?: { chat: { id: number }; text?: string } };

@@ -1,7 +1,8 @@
 import { paletteTint } from "@/lib/palette";
 import { NextResponse } from "next/server";
 import { has3d, DYE3D } from "@/lib/pet3d";
-import { has3dItem } from "@/lib/pet3d-items";
+import { cleanWear } from "@/lib/pet3d-items";
+import { callerIp, rateLimit } from "@/lib/ratelimit";
 import { roomUsdzUrl } from "@/lib/pet3d-room";
 
 export const runtime = "nodejs";
@@ -11,9 +12,11 @@ export const maxDuration = 26;
    for iPhone browsers that open Quick Look only from a web address. Only known species, items, dyes. */
 export async function GET(req: Request) {
   const u = new URL(req.url);
+  try { await rateLimit("pet3d-room", callerIp(req), 40, 60 * 60 * 1000); }
+  catch (e) { return NextResponse.json({ error: e instanceof Error ? e.message : "Slow down" }, { status: 429 }); }
   const species = u.searchParams.get("species") ?? "";
   if (!has3d(species)) return NextResponse.json({ error: "no 3D model for that pet" }, { status: 404 });
-  const wear = (u.searchParams.get("wear") ?? "").split(",").filter(has3dItem).slice(0, 5);
+  const wear = cleanWear((u.searchParams.get("wear") ?? "").split(","));
   const dye = u.searchParams.get("dye");
   const pal = u.searchParams.get("palette");
   const palette = pal && paletteTint(species, pal) ? pal : null;

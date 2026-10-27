@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { timingSafeEqual } from "node:crypto";
+import { safeEqual } from "@/lib/safe-equal";
 import { lastDay, runDay } from "@/lib/day";
 import { sendLetters } from "@/lib/telegram";
 
@@ -12,7 +12,7 @@ export const maxDuration = 120;
 const ok = (given: string | null) => {
   const want = process.env.DAY_SECRET ?? "";
   if (!want || !given || given.length !== want.length) return false;
-  return timingSafeEqual(Buffer.from(given), Buffer.from(want));
+  return safeEqual(given, want);
 };
 
 export async function GET() {

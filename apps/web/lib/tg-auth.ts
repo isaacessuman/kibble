@@ -1,5 +1,6 @@
 import "server-only";
-import { createHmac, timingSafeEqual } from "node:crypto";
+import { createHmac } from "node:crypto";
+import { safeEqual } from "./safe-equal";
 
 /* Telegram Mini App sign-in. Telegram hands the app `initData`, a query string signed with a key
    derived from the bot's token: secret = HMAC_SHA256("WebAppData", token), hash = HMAC_SHA256(secret,
@@ -17,7 +18,7 @@ export function checkInitData(initData: string, token = process.env.TELEGRAM_BOT
   const check = [...params.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([k, v]) => `${k}=${v}`).join("\n");
   const secret = createHmac("sha256", "WebAppData").update(token).digest();
   const want = createHmac("sha256", secret).update(check).digest("hex");
-  if (hash.length !== want.length || !timingSafeEqual(Buffer.from(hash), Buffer.from(want))) return null;
+  if (!safeEqual(hash, want)) return null;
   const authDate = Number(params.get("auth_date") ?? 0);
   if (!authDate || now / 1000 - authDate > MAX_AGE_S) return null;
   try {

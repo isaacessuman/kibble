@@ -921,7 +921,7 @@ impl Contract {
     /// Owner only: burn the NFT and send the pet's whole balance back to the owner. Needs 1 yoctoNEAR
     /// (a full-access signature) except from a guest account, whose money stays on that account.
     #[payable]
-    pub fn retire(&mut self, pet_id: TokenId) -> Promise {
+    pub fn retire(&mut self, pet_id: TokenId, give_up_pocket: Option<bool>) -> Promise {
         let owner = self.owner_of(&pet_id);
         require!(env::predecessor_account_id() == owner, "Only the owner can retire a pet");
         // a guest account can't send NEAR anywhere (its keys only call this contract): its pet's money
@@ -936,6 +936,12 @@ impl Contract {
         owed_shift(&pet_id, 0, pet.balance + pet.locked);
         let jar = self.savings.get(&pet_id).cloned().unwrap_or_default();
         require!(jar.principal == 0 && jar.withdrawing == 0, "Take the savings back into the bowl before retiring the pet");
+        // a used Base pocket can't sign again once the pet is gone: whatever is in it is lost, so the
+        // owner says so in as many words (audit P-L1)
+        require!(
+            give_up_pocket == Some(true) || self.pockets.get(&pet_id).map(|p| p.next_nonce == 0).unwrap_or(true),
+            "This pet has a pocket on Base: empty it first, then retire with give_up_pocket: true"
+        );
         self.savings.remove(&pet_id);
         let aside = self.pantry.remove(&pet_id).unwrap_or(0);
         self.pantry_total = self.pantry_total.saturating_sub(aside);
@@ -1962,6 +1968,7 @@ impl Contract {
         let catch_up = state.next_nonce == 0 && tx.nonce <= pocket::MAX_NONCE_AHEAD;
         require!(tx.nonce <= state.next_nonce || catch_up, "That nonce is ahead of the pocket's; sign the next one");
         let hash = tx.signing_hash();
+        tx.check_shape();
         let hex = pocket::to_hex(&hash);
         // a nonce below next_nonce replaces or cancels an earlier signature (a fee bump, or a new
         // owner spending the nonces an earlier owner signed); it never moves the count back
@@ -2020,6 +2027,8 @@ impl Contract {
         require!(env::predecessor_account_id() == self.owner_of(&pet_id), "Only the owner can fill the savings jar");
         require!(env::attached_deposit() == ONE_YOCTO, "Attach exactly 1 yoctoNEAR");
         self.assert_savings_idle();
+        // a pet with an open market can't be benched by emptying its bowl into the jar (audit P5-3)
+        Self::assert_not_held(&pet_id);
         require!(amount.0 >= savings::MIN_SAVE, "Save at least 0.1 NEAR");
         // a new jar starts at 1 NEAR, so dust jars can't fill the pool (round-4 audit P3)
         let principal = self.savings.get(&pet_id).map(|j| j.principal).unwrap_or(0);
@@ -2056,8 +2065,9 @@ impl Contract {
         require!(amount.0 > 0 && amount.0 <= jar.principal, "Not that much in the savings jar");
         let to_wallet = to_wallet.unwrap_or(false);
         if to_wallet {
-            let balance = self.pets.get(&pet_id).map(|p| p.balance).unwrap_or(0);
-            require!(locked_food(&pet_id, balance) == 0, "While food from a sponsor or Telegram Stars is still locked in the bowl, savings go back to the bowl");
+            Self::assert_not_held(&pet_id);
+            // no lock check here: `save` never takes locked food, so a jar never holds a sponsor's or Telegram
+            // Stars' gift, and a stranger's 0.05 NEAR snack can't keep the owner's savings from them (audit P-L3)
             // a listed pet is sold with its savings: cashing them out from under a buyer is refused
             require!(!self.is_listed(&pet_id), "Unlist the pet before cashing its savings out to your wallet");
             require!(jar.cash_to.as_ref().map(|a| a == &owner).unwrap_or(true), "A cash-out to the previous owner is still on its way; try again when it has arrived");
@@ -2189,6 +2199,9 @@ impl Contract {
         assert_one_yocto();
         let b = &self.savings_book;
         require!(b.principal_total == 0 && b.queued == 0 && b.cycle.is_none() && b.busy_since.is_none(), "Savings are staked with the current pool");
+        // only a staking pool from NEAR's pool factory: the contract believes what the pool reports, so a pool
+        // of the admin's own making could report yield that never existed and pay it out of other bowls (audit P5-1)
+        require!(pool.as_str().ends_with(".poolv1.near") || pool.as_str().ends_with(".pool.near") || self.config.testnet_tools, "Savings go to a staking pool made by NEAR's pool factory (*.poolv1.near or *.pool.near)");
         self.savings_book.pool = pool;
     }
 

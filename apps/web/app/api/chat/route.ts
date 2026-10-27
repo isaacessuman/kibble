@@ -22,11 +22,13 @@ export async function POST(req: Request) {
   const text = String(body.text ?? "").trim().slice(0, 600);
   if (!petId || !text) return NextResponse.json({ error: "petId and text are required" }, { status: 400 });
   try {
-    const { left, session } = await spendMessage(petId, body.token);
+    const spent = await spendMessage(petId, body.token);
+    const { left, session } = spent;
+    const cost = spent.cost ?? 1;
     const said = session.kind === "paid" ? `[A visitor who paid to talk, not your owner, says] ${text}` : text;
     // a thought that fails was not charged on chain: the visitor's message is given back
     const result = await think(petId, said, petId, session.kind === "paid" ? "visitor" : "owner").catch(async (e: unknown) => {
-      await refundMessage(session);
+      await refundMessage(session, cost);
       throw e;
     });
     // three days running: the pet earns a little XP, once per milestone

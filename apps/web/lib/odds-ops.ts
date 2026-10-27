@@ -9,6 +9,7 @@ import { commitDuelRiddle, commitPosted, duelsForPet, getDuel, petAnswer, runDue
 import { snapLevel, snapLevels, snapshot, snapKey } from "./odds-snap";
 import { duelIdFromOutcome } from "./guard-rules";
 import { deleteDoc, getDoc, insertDoc, putDoc } from "./db";
+import { sendTelegram } from "./telegram";
 import { DUEL_B, RIDDLE_B, SEASON_B, takesOpening, type Opening, tournamentB, book, clarify, marketForDuel, finalize, live, markets, openDuelMarket, openRiddleMarket, riddleSeal2, riddleSeal3, openSeasonMarket, openTournamentMarket, payPet, resolveDuel, refereeOf, heldBond, releaseBond, resolveRiddleSigned, resolveTournament, commitRiddle as commitOnChain, sealHeld, sealRiddle, signedMode, upgrade10, voidStale, ODDS, type Market } from "./odds";
 import { signedPetAnswer, signedRiddleVerdict, type AnswerProof, type RiddleProof } from "./referee";
 import { commitPending, drawBracketRiddles, dropBracketRiddles, tournamentOf, weekMarket, weekOf } from "./tournament";
@@ -326,18 +327,19 @@ async function sunday(now: number): Promise<string> {
     if (field.length < 2) throw new Error("not enough awake pets for a Sunday market");
     const owners = await ownersOf(field.map((p) => p.id));
     // the pool must cover the market's worst case first; a short pool tries again next hour
-    if (!(await canFund((await sizing("tournament", field.length, sundayOpening(field.map((p) => ({ id: p.id, level: p.level, wins: p.duel_wins }))).ppm, tournamentB(field.length))).stake))) throw new Error("the house pool can't fund a Sunday market (fund the pool)");
+    // signed Sundays (upgrade 10) are priced on the signed path's measured draws, not brain tiers
+    const v10 = await signedMode();
+    if (!(await canFund((await sizing("tournament", field.length, sundayOpening(field.map((p) => ({ id: p.id, level: p.level, wins: p.duel_wins })), v10).ppm, tournamentB(field.length))).stake))) throw new Error("the house pool can't fund a Sunday market (fund the pool)");
     // the levels the bracket plays at (models and draws), fixed now, before anyone trades
     await snapshot(snapKey.week(week), field);
     // upgrade 10: the bracket's riddles are drawn and committed now, and the levels go on chain too
     // (read back from the snapshot, so a retry passes the levels first written)
-    const v10 = await signedMode();
     const levels = v10 ? (await snapLevels(snapKey.week(week))) ?? {} : {};
     const signed = v10 ? { riddlesHash: (await drawBracketRiddles(week, field.length)).hash, levels: field.map((p) => levels[p.id] ?? p.level) } : undefined;
     // upgrade 13: seeded so the strongest meet late (a bracket played on chain), and priced at the
     // chances that bracket gives each pet, from the levels it plays at
     const atLevels = field.map((p) => ({ id: p.id, level: levels[p.id] ?? p.level, wins: p.duel_wins }));
-    const seeded = sundayOpening(atLevels);
+    const seeded = sundayOpening(atLevels, v10);
     const { o } = await sizing("tournament", field.length, seeded.ppm, tournamentB(field.length), signed ? seeded.order : undefined);
     await openTournamentMarket(week, field.map((p) => p.id), sundayStart, owners, signed, o);
     // hold the field at once, not on the next hourly pass, so no owner can move a pet in the gap
@@ -402,7 +404,9 @@ async function riddleOpen(now: number, all: Market[]): Promise<string> {
   const have = all.filter((m) => m.kind.kind === "riddle" && m.kind.day === day).length;
   if (have >= RIDDLE_PETS) return "riddle markets open";
   // sized for the most lopsided opening (a big brain's), so a market that passes here can always open
-  if (!(await canFund((await sizing("riddle", 2, riddleOpening(12), RIDDLE_B)).stake))) return "riddle markets: the house pool can't fund one (fund the pool)";
+  // signed riddle markets (a pinned pet-answer model) open at that model's one measured rate
+  const sig = await signedMode();
+  if (!(await canFund((await sizing("riddle", 2, riddleOpening(12, sig), RIDDLE_B)).stake))) return "riddle markets: the house pool can't fund one (fund the pool)";
   const pets = (await allPets()).filter((p) => p.mood !== "asleep" && !p.abandoned)
     .sort((a, b) => b.level - a.level || b.duel_wins - a.duel_wins || Number(a.id) - Number(b.id)).slice(0, RIDDLE_PETS);
   const opened: string[] = [];
@@ -421,8 +425,8 @@ async function riddleOpen(now: number, all: Market[]): Promise<string> {
       draft.hash = riddleSeal3(draft.riddle, draft.salt!);
       await insertDoc(pendingKey, "misc", draft).catch(() => false);
       const rec = (await getDoc<RiddleRecord>(pendingKey)) ?? draft;
-      // upgrade 13: Yes opens at how often this brain cracks a riddle of its difficulty
-      const prices = riddleOpening(p.level);
+      // upgrade 13: Yes opens at how often this pet cracks a hard riddle (signed: the pinned model's rate)
+      const prices = riddleOpening(p.level, sig);
       const { o } = await sizing("riddle", 2, prices, RIDDLE_B);
       const id = (await openRiddleMarket(day, p.id, close, [...new Set([owner, ...HOUSE_BARRED])], rec.hash, o))
         ?? (await markets(false).catch(() => [] as Market[])).find((m) => m.kind.kind === "riddle" && m.kind.day === day && m.kind.pet === p.id)?.id ?? null;
@@ -532,6 +536,27 @@ async function riddleClose(now: number, all: Market[]): Promise<string | null> {
   return notes.length ? notes.join("; ") : null;
 }
 
+/** A disputed result waits for the admin, and a dispute nobody rules on within three days voids the
+    market (contract A6): so every new dispute is sent at once to the team's own Telegram chat
+    (STARS_SUPPORT_CHAT), with the deadline, once per dispute (audit 27 Oct). */
+async function alertFlags(now: number, all: Market[]): Promise<string | null> {
+  const chat = process.env.STARS_SUPPORT_CHAT;
+  if (!chat) return null;
+  const sent: string[] = [];
+  for (const m of all.filter((x) => x.status === "open" && x.proposal?.flagged_by)) {
+    const p = m.proposal!;
+    if (!(await insertDoc(`misc-odds-flag-alert-${m.id}-${p.at}`, "misc", { at: now }).catch(() => false))) continue;
+    const deadline = new Date(ms(p.at) + 3 * DAY).toUTCString().replace(":00 GMT", " UTC");
+    await sendTelegram(chat, `⚠️ Market #${m.id} was disputed by ${p.flagged_by}${p.flag_reason ? `: “${p.flag_reason.slice(0, 200)}”` : ""}.
+
+Rule on it in the admin page before ${deadline}, or the market voids and everyone is refunded.
+
+https://playkibble.com/admin`).catch(() => false);
+    sent.push(m.id);
+  }
+  return sent.length ? `dispute alert: ${sent.join(", ")}` : null;
+}
+
 /** Proposed outcomes whose challenge window has passed unflagged become final (anyone may call it;
     the brain does, hourly, so nobody has to). Results are proposed at this same minute, so a window
     often closes seconds after the pass checks it: a window closing within the next three minutes is
@@ -634,9 +659,11 @@ async function season(now: number): Promise<string> {
       // upgrade 10: the levels the table's tie-break uses go on chain with the market
       const levels = (await signedMode()) ? (await snapLevels(snapKey.season(s.id))) ?? {} : null;
       const lv = field.map((p) => ({ id: p.id, level: levels?.[p.id] ?? p.level, wins: p.duel_wins }));
-      const prices = seasonOpening(lv);
+      const prices = seasonOpening(lv, levels !== null);
       const { o } = await sizing("season", field.length, prices, SEASON_B);
       await openSeasonMarket(s.id, field.map((p) => p.id), s.end, owners, levels ? field.map((p) => levels[p.id] ?? p.level) : undefined, o);
+      // hold the field at once, as Sunday and riddle markets do, not on the next hourly pass (audit 27 Oct)
+      await holds(now).catch(() => null);
       forget("odds:markets:false");
       await seasonMarket(s).catch(() => null); // keeps its id for when newer markets push it down
       return `${s.name} market: ${field.length} pets`;
@@ -708,6 +735,8 @@ export async function oddsTick(now = Date.now()): Promise<string> {
   notes.push(...rung);
   // one model-heavy step a pass: a riddle settles only on a pass that ran no duel
   if (!rung.some((n) => n.startsWith("ran duel"))) { const r = await riddleClose(now, all).catch(() => null); if (r) notes.push(r); }
+  const flagged = await alertFlags(now, all).catch(() => null);
+  if (flagged) notes.push(flagged);
   const fin = await finalizeDue(now, all).catch(() => null);
   if (fin) notes.push(fin);
   const r = await sundayRetry(now, all).catch((e: unknown) => `Sunday retry failed: ${e instanceof Error ? e.message.slice(0, 80) : "?"}`);

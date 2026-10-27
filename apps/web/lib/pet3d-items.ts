@@ -30,6 +30,16 @@ export const ITEMS3D = ["beanie", "pumpkin", "crown", "rivalry-ribbon", "specs",
   "form-champion", "form-social", "form-cherished", "form-scrappy", "trait-halo", "trait-shades", "trait-sparkle", "trait-crown", "trait-comet"] as const;
 export const has3dItem = (sku: string) => (ITEMS3D as readonly string[]).includes(sku);
 
+// what a pet can wear at once: one per slot, one grown-up form, one rare trait
+const SLOT3D = (sku: string) => sku.startsWith("form-") ? "form" : sku.startsWith("trait-") ? "trait" : sku === "specs" ? "face" : ["scarf", "frost", "bow", "streak-bandana", "streak-collar"].includes(sku) ? "neck" : "head";
+/** A requested outfit cut down to one a pet could really wear (known pieces, one per slot, sorted):
+    every look a server route builds or stores is one of a small, bounded set (audit 27 Oct). */
+export function cleanWear(list: string[]): string[] {
+  const bySlot = new Map<string, string>();
+  for (const sku of list) if (has3dItem(sku) && !bySlot.has(SLOT3D(sku))) bySlot.set(SLOT3D(sku), sku);
+  return [...bySlot.values()].sort();
+}
+
 /* ---------- materials ---------- */
 
 const C = {

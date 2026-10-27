@@ -1,5 +1,6 @@
 import "server-only";
-import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
+import { safeEqual } from "./safe-equal";
 import { getDoc, listPrefix, putDoc } from "./db";
 import { grantEarned } from "./shop";
 import { PETS, near } from "./near";
@@ -53,7 +54,7 @@ export async function openCircle(petId: string, owner: string): Promise<{ code: 
 /** Join with the invite code. Returns the member's id and a secret only this browser keeps, to leave later. */
 export async function joinCircle(petId: string, code: string, name: unknown, account: unknown): Promise<{ id: string; secret: string }> {
   const c = await getDoc<Circle>(key(petId)).catch(() => null);
-  if (!c || typeof code !== "string" || code.length !== c.code.length || !timingSafeEqual(Buffer.from(code), Buffer.from(c.code))) throw new Error("That invite link isn't valid any more");
+  if (!c || typeof code !== "string" || !safeEqual(code, c.code)) throw new Error("That invite link isn't valid any more");
   const n = cleanName(name);
   if (n.length < 2) throw new Error("Pick a name of at least two letters");
   const acct = cleanAccount(account);

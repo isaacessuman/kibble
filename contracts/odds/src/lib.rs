@@ -275,6 +275,7 @@ pub(crate) fn bracket_order(id: u64, n: usize) -> Vec<u8> {
 /// The smallest opening price a market may start any outcome at (2%): it bounds the house's worst case
 /// at b·ln(50), and keeps every pet a real price to back.
 const MIN_OPEN_PPM: u32 = 20_000;
+const MIN_OPEN_PPM_TWO: u32 = 50_000;
 
 /// What the pool loses if market `m` ends as `outcome` (round-4 audit, A2): the winning shares beyond
 /// the traders' cash, at most the stake; a void loses only its rounding allowance. Fees are left out.
@@ -944,6 +945,9 @@ impl Contract {
         let tilt: Option<Vec<u128>> = prices.map(|p| {
             require!(p.len() == outcomes.len(), "One opening price per outcome");
             require!(p.iter().all(|x| *x >= MIN_OPEN_PPM && *x <= 1_000_000), "Opening prices are between 2% and 100%");
+            // a two-way market opens between 5% and 95%: a stolen brain key can't open one at 2/98 and
+            // buy the cheap side, which is the house's largest loss per market (audit O-M2)
+            require!(p.len() != 2 || p.iter().all(|x| *x >= MIN_OPEN_PPM_TWO), "A two-way market opens between 5% and 95%");
             let sum: u64 = p.iter().map(|x| *x as u64).sum();
             require!((990_000..=1_010_000).contains(&sum), "Opening prices add up to 100%");
             let min = *p.iter().min().unwrap() as i128;
@@ -1106,6 +1110,12 @@ impl Contract {
             };
         }
         // the pool cooldown falls on the sender, who made the trade, not on whoever it names (O13)
+        // …except through NEAR Intents, where the sender is the shared intents contract and the trader is
+        // the beneficiary: the cooldown falls on the beneficiary as well, so a bet through Intents can't be
+        // followed at once by a pool move from the same account (audit O-L3)
+        if intents_refund.is_some() {
+            note_trade(&who);
+        }
         self.internal_buy(parsed.market_id.0, parsed.outcome, amount.0, parsed.min_shares.map(|x| x.0).unwrap_or(0), who, &sender_id);
         // the market's books are in NEAR: unwrap what was kept
         PromiseOrValue::Promise(
@@ -1572,6 +1582,12 @@ impl Contract {
             book.flush();
             log!("EVENT_JSON:{}", serde_json::json!({"standard":"kibble-odds","version":"1.0.0","event":"referee_set","data":{"address":address}}));
             return;
+        }
+        // a pending change whose day has passed is the referee in force: write it down first, or this new
+        // change would put the one before it back in force at once (audit O-M1)
+        if let Some(cur) = self.active_referee() {
+            book.insert(0, cur);
+            book.flush();
         }
         // a change waits a day in the open, so nobody can swap the judge just before a settlement
         let at = env::block_timestamp() + REFEREE_LOCK_NS;

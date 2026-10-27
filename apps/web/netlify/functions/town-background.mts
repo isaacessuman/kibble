@@ -12,7 +12,7 @@ const HOURLY = ["savings", "pets", "pings", "odds", "expire", "prune", "rivals",
 export default async (req: Request) => {
   const secret = Netlify.env.get("DAY_SECRET") ?? "";
   const given = req.headers.get("x-day-secret") ?? "";
-  if (!secret || given.length !== secret.length || !timingSafeEqual(Buffer.from(given), Buffer.from(secret))) {
+  if (!secret || Buffer.byteLength(given) !== Buffer.byteLength(secret) || !timingSafeEqual(Buffer.from(given), Buffer.from(secret))) {
     console.log("town-background: not the town clock");
     return;
   }

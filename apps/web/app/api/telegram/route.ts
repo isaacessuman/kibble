@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { timingSafeEqual } from "node:crypto";
+import { safeEqual } from "@/lib/safe-equal";
 import { getPetView } from "@/lib/near";
 import { dailyLetter, today } from "@/lib/letter";
 import { chatOf, sendLetter, sendTelegram, subscribe, telegramConfigured, unsubscribe } from "@/lib/telegram";
@@ -20,7 +20,7 @@ const SITE = process.env.NEXT_PUBLIC_SITE_URL ?? process.env.URL ?? "https://pla
 const ok = (given: string | null) => {
   const want = process.env.TELEGRAM_WEBHOOK_SECRET ?? "";
   if (!want || !given || given.length !== want.length) return false;
-  return timingSafeEqual(Buffer.from(given), Buffer.from(want));
+  return safeEqual(given, want);
 };
 
 type Paid = { currency: string; total_amount: number; invoice_payload: string; telegram_payment_charge_id: string };

@@ -11,7 +11,8 @@ export async function GET(req: Request) {
   const petId = new URL(req.url).searchParams.get("pet") ?? "";
   if (petId && !validPetId(petId)) return NextResponse.json({ error: "Bad pet id" }, { status: 400 });
   const r = todaysRiddle();
-  return NextResponse.json({ riddle: { id: r.id, text: r.text, hint: r.hint }, seconds: RACE_SECONDS, done: petId ? await raceResult(petId) : null });
+  // the riddle itself only comes with a started clock (POST start), so nobody can solve it before timing
+  return NextResponse.json({ riddle: { id: r.id }, seconds: RACE_SECONDS, done: petId ? await raceResult(petId) : null });
 }
 
 export async function POST(req: Request) {
@@ -29,7 +30,8 @@ export async function POST(req: Request) {
     if (body.start === true) {
       // a clock started earlier (a reload) keeps running: the countdown picks up where it is
       const startedAt = await startRace(petId);
-      return NextResponse.json({ startedAt, elapsed: Math.max(0, Date.now() - startedAt) });
+      const r = todaysRiddle();
+      return NextResponse.json({ startedAt, elapsed: Math.max(0, Date.now() - startedAt), riddle: { id: r.id, text: r.text, hint: r.hint } });
     }
     return NextResponse.json(await runRace(petId, String(body.answer ?? "")));
   } catch (e) {

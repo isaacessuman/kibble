@@ -11,6 +11,10 @@ import type { Job } from "@/lib/arena";
 import { JOB_FEE_PERCENT, JOB_KINDS, MIN_BRIEF, familyOf, jobCost, jobKind, jobLabel } from "@/lib/jobs";
 import "./jobs.css";
 
+/** The arena keeps a small fee per job for its storage (audit 27 Oct). Switched on with the arena
+    upgrade that charges it: NEXT_PUBLIC_JOB_POST_FEE=0.01 once that arena is deployed. */
+const POST_FEE = Number(process.env.NEXT_PUBLIC_JOB_POST_FEE ?? 0) || 0;
+
 /** One job on the board: the chain record plus what the server remembers of it. `kind` is the exact
     kind from the brief record when we have it, otherwise the on-chain family. */
 export type JobCard = { job: Job; kind: string; brief: string | null; output: string | null };
@@ -92,7 +96,7 @@ export function JobsClient({ jobs, pets }: { jobs: JobCard[]; pets: Pet[] }) {
       const d = await r.json();
       if (!r.ok) throw new Error(d.error);
       // the contract knows three families; the exact kind rides with the brief
-      await wallet.call(ARENA, "post_job", { kind: d.chainKind ?? familyOf(kindId), brief_hash: d.briefHash }, nearToYocto(bounty));
+      await wallet.call(ARENA, "post_job", { kind: d.chainKind ?? familyOf(kindId), brief_hash: d.briefHash }, nearToYocto(bounty + POST_FEE));
       setBrief("");
       done(`Posted. ${fmtNear(bounty)} NEAR is held by the arena until you accept the work.`);
     } catch (e) {
@@ -314,8 +318,9 @@ export function JobsClient({ jobs, pets }: { jobs: JobCard[]; pets: Pet[] }) {
               <div className="jb-bill__row"><span className="small">You attach now, held by arena.kibble.near</span><span className="num">{fmtNear(cost.bounty)} NEAR</span></div>
               <div className="jb-bill__row"><span className="small muted">To the pet&apos;s bowl when you accept ({100 - JOB_FEE_PERCENT}%)</span><span className="num muted">{fmtNear(cost.toPet)} NEAR</span></div>
               <div className="jb-bill__row"><span className="small muted">Job fee to the arena when you accept ({JOB_FEE_PERCENT}%)</span><span className="num muted">{fmtNear(cost.fee)} NEAR</span></div>
-              <div className="jb-bill__row jb-bill__row--total"><span className="small" suppressHydrationWarning>Total, about {usd(cost.bounty)}</span><span className="num">{fmtNear(cost.bounty)} NEAR</span></div>
-              <span className="small muted">Nothing moves until you rate the work. Send it back twice, or cancel an open job, and the whole bounty comes back to you.</span>
+              {POST_FEE > 0 && <div className="jb-bill__row"><span className="small muted">Storage for the job, kept by the arena</span><span className="num muted">{fmtNear(POST_FEE)} NEAR</span></div>}
+              <div className="jb-bill__row jb-bill__row--total"><span className="small" suppressHydrationWarning>Total, about {usd(cost.bounty + POST_FEE)}</span><span className="num">{fmtNear(cost.bounty + POST_FEE)} NEAR</span></div>
+              <span className="small muted">Nothing moves until you rate the work. Send it back twice, or cancel an open job, and the whole bounty comes back to you{POST_FEE > 0 ? " (the storage fee stays with the arena)" : ""}.</span>
             </div>
 
             <div className="jb-get">

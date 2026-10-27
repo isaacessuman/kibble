@@ -23,7 +23,7 @@ export const sellFee = (gross: number, shares: number) => (shares > 0 ? FEE_RATE
 export const feePct = (p: number) => FEE_RATE * (1 - p) * 100;
 export { ACCOUNT_CHARGE, positionStorage } from "@/lib/odds-upgrade";
 import { ACCOUNT_CHARGE, positionStorage } from "@/lib/odds-upgrade";
-import brainOdds from "@content/brain-odds.json";
+import signedOdds from "@content/signed-odds.json";
 
 export type Kind = { kind: "duel"; duel_id: number } | { kind: "tournament"; week: string } | { kind: "riddle"; day: string; pet: string } | { kind: "season"; season: string };
 /** The riddle a duel or riddle market used, published once the answer is in. */
@@ -120,23 +120,30 @@ function profileLines(p: PetMeta, field: PetMeta[], m: Market | undefined, riddl
   const levelAbove = rankOf(others.map((x) => x.level), p.level);
   const bestWins = Math.max(0, ...others.map((x) => x.wins));
   const win: string[] = [], lose: string[] = [];
-  if (others.length) {
+  // riddle-of-the-day and Sunday markets are answered on the signed path: one pinned model for every
+  // pet, whatever its level (odds upgrade 10, audit 27 Oct). There the brain doesn't decide; on a
+  // Sunday a pet's level breaks a drawn match. Only duels still run on each pet's own brain.
+  const kind = m?.kind.kind;
+  const signedPath = kind === "riddle" || kind === "tournament" || kind === "season";
+  const signedRate = (signedOdds as { riddle?: { rate?: number | null } }).riddle?.rate ?? null;
+  if (others.length && !signedPath) {
     if (!brainAbove) win.push(brainSame ? `Biggest brain here (${b.tier}, shared with ${brainSame} other${brainSame > 1 ? "s" : ""}).` : `The only ${b.tier} brain here: a bigger brain wins about 55% of duels.`);
     else lose.push(`${brainAbove} pet${brainAbove > 1 ? "s have" : " has"} a bigger brain.`);
-    if (!levelAbove && m?.kind.kind === "tournament") win.push(`Highest level${others.some((x) => x.level === p.level) ? " (tied)" : ""}, so it takes a drawn match.`);
-    else if (!levelAbove) win.push(`Highest level${others.some((x) => x.level === p.level) ? " (tied)" : ""}.`);
-    if (p.wins > 0 && p.wins >= bestWins && p.wins > p.losses) win.push(`Best duel record here (${p.wins}–${p.losses}).`);
-  } else if (b.rank < 3) lose.push(`A ${b.tier} brain: the big brain comes at level 10.`);
+    if (!levelAbove) win.push(`Highest level${others.some((x) => x.level === p.level) ? " (tied)" : ""}.`);
+  } else if (others.length) {
+    if (!levelAbove) win.push(`Highest level${others.some((x) => x.level === p.level) ? " (tied)" : ""}: every pet answers with the same model, and a drawn match goes to the higher level.`);
+    else lose.push(`${levelAbove} pet${levelAbove > 1 ? "s are" : " is"} a higher level and would take a drawn match.`);
+  }
+  if (others.length && p.wins > 0 && p.wins >= bestWins && p.wins > p.losses) win.push(`Best duel record here (${p.wins}–${p.losses}).`);
+  if (!others.length && !signedPath && b.rank < 3) lose.push(`A ${b.tier} brain: the big brain comes at level 10.`);
   if (riddles.played && riddles.cracked === riddles.played) win.push(`Cracked every riddle of the day so far (${riddles.cracked} of ${riddles.played}).`);
   if (p.losses > p.wins && p.losses >= 3) lose.push(`Loses more duels than it wins (${p.wins}–${p.losses}).`);
   if (p.wins + p.losses < 3) lose.push("Hardly any duels yet, so its record says little.");
-  // every pet gets honest reasons on both sides (Isaac, 27 Oct): an underdog's real chances too, from
-  // its own record and the measured rates (content/brain-odds.json: today's riddles are the hard ones)
-  const hard = (brainOdds as { rates: Record<string, Record<string, { rate: number }>> }).rates[b.tier]?.["3"]?.rate;
-  if (m?.kind.kind === "riddle" && hard) win.push(`A ${b.tier} brain cracks about ${Math.round(hard * 100)}% of hard riddles like today's (measured).`);
+  // every pet gets honest reasons on both sides (Isaac, 27 Oct): an underdog's real chances too
+  if (kind === "riddle" && signedRate) win.push(`Every pet answers today's riddle with the same signed model, which cracks about ${Math.round(signedRate * 100)}% of hard riddles (measured).`);
   if (riddles.played && riddles.cracked > 0 && riddles.cracked < riddles.played) win.push(`Cracked ${riddles.cracked} of ${riddles.played} riddles of the day so far.`);
   if (p.wins > 0 && !win.some((x) => x.startsWith("Best duel record"))) win.push(`Has won ${p.wins} duel${p.wins > 1 ? "s" : ""}.`);
-  if (brainAbove && m?.kind.kind !== "riddle") win.push("Each match is one random riddle: a smaller brain still beats a bigger one about 45% of the time on average (measured).");
+  if (brainAbove && kind === "duel") win.push("Each duel is one random riddle: a smaller brain still beats a bigger one about 45% of the time on average (measured).");
   if (!win.length) win.push(m?.kind.kind === "season" ? "A season is long: every Sunday is a fresh chance to climb." : "One random riddle decides it, so anyone in the field can take it.");
   lose.push(m?.kind.kind === "tournament" ? "It must win every match of the bracket, each on one random riddle judged by a model." : m?.kind.kind === "duel" ? "One random riddle decides it, judged by a model: favourites lose some." : m?.kind.kind === "season" ? "The season counts every Sunday: one bad week can cost the table." : "Today's riddle is drawn at random and judged by a model.");
   return { win, lose };
@@ -330,6 +337,21 @@ export function maxProfitableBuy(m: Market, i: number, fresh: boolean, firstTrad
   if (!bad) return good;
   for (let k = 0; k < 40; k++) { const mid = (good + bad) / 2; if (gain(mid) > 0) good = mid; else bad = mid; }
   return Math.floor(good * 100) / 100;
+}
+
+/** The buy (NEAR) that earns the most if the pick wins (audit 27 Oct): the "Max profit" chip. Profit
+    if it wins rises, peaks and falls back to nothing at maxProfitableBuy, so the peak is searched between
+    0 and there. 0 when no buy can profit. */
+export function bestProfitBuy(m: Market, i: number, fresh: boolean, firstTrade = false): number {
+  const top = maxProfitableBuy(m, i, fresh, firstTrade);
+  if (!top) return 0;
+  const gain = (a: number) => preview(m, i, "buy", a, 0, fresh, firstTrade).pays - a;
+  let lo = 0.01, hi = top;
+  for (let k = 0; k < 60; k++) {
+    const a = lo + (hi - lo) / 3, c = hi - (hi - lo) / 3;
+    if (gain(a) < gain(c)) lo = a; else hi = c;
+  }
+  return Math.max(0.01, Math.floor(((lo + hi) / 2) * 100) / 100);
 }
 
 /** Quick amounts sized to a market's depth (b): a tenth, a quarter and a half of it, so the buttons
@@ -528,6 +550,7 @@ export function Ticket({ m, i, pet, pets = {}, holding, fresh, onDone, accent = 
   const pv = preview(m, i, side, side === "buy" ? amount : Math.min(amount, holding), holding, fresh, firstTrade);
   // a buy that would pay less than it costs even if the pick wins is refused, with the largest that can profit
   const maxWin = useMemo(() => maxProfitableBuy(m, i, fresh, firstTrade), [m, i, fresh, firstTrade]);
+  const bestWin = useMemo(() => bestProfitBuy(m, i, fresh, firstTrade), [m, i, fresh, firstTrade]);
   const losing = side === "buy" && amount >= minBuy && pv.pays <= amount;
   const closed = !tradable(m);
   const slip = useSlippage();
@@ -574,7 +597,7 @@ export function Ticket({ m, i, pet, pets = {}, holding, fresh, onDone, accent = 
       {!buyOnly && <div className="ko-seg" role="tablist"><button type="button" role="tab" aria-selected={side === "buy"} className={side === "buy" ? "is-on is-buy" : ""} onClick={() => setSide("buy")}>Buy</button><button type="button" role="tab" aria-selected={side === "sell"} className={side === "sell" ? "is-on is-sell" : ""} onClick={() => { setSide("sell"); setAmount(holding); setPay("near"); }}>Sell</button></div>}
       {pay === "near" && <>
         <label className="ko-amount"><span>{side === "buy" ? "Amount" : "Shares"}</span><input inputMode="decimal" value={amt.text} onChange={(e) => amt.onChange(e.target.value)} aria-label={side === "buy" ? "NEAR to spend" : "Shares to sell"} /><em>{side === "buy" ? "NEAR" : "shares"}</em></label>
-        <div className="ko-chips">{(side === "buy" ? quickAmounts(m) : [0.25, 0.5, 1]).map((v) => <button key={v} type="button" onClick={() => setAmount(side === "buy" ? +(amount + v).toFixed(3) : v === 1 ? holding : +(holding * v).toFixed(6))}>{side === "buy" ? `+${v}` : `${v * 100}%`}</button>)}{side === "buy" && maxWin > 0 && <button type="button" title="The largest buy that still pays more than it costs if your pick wins" onClick={() => setAmount(maxWin)}>Max profit {nearFmt(maxWin)}</button>}</div>
+        <div className="ko-chips">{(side === "buy" ? quickAmounts(m) : [0.25, 0.5, 1]).map((v) => <button key={v} type="button" onClick={() => setAmount(side === "buy" ? +(amount + v).toFixed(3) : v === 1 ? holding : +(holding * v).toFixed(6))}>{side === "buy" ? `+${v}` : `${v * 100}%`}</button>)}{side === "buy" && bestWin > 0 && <button type="button" title="The buy that earns the most if your pick wins" onClick={() => setAmount(bestWin)}>Max profit {nearFmt(bestWin)}</button>}</div>
         <div className="ko-sum">{side === "buy" ? <>
           <div><span>You receive (est.)</span><b>{nearFmt(pv.shares)} shares</b></div><div title="If the price moves further than your max slippage before the trade lands, it doesn’t go through and your NEAR stays with you."><span>Receive at least</span><b>{nearFmt(least)} shares</b></div><div><span>Average price</span><b>{pv.avg.toFixed(3)}</b></div><div><span>Price after your buy</span><b>{pv.priceAfter.toFixed(3)}</b></div><div><span>Price impact</span><b className={impactLevel(impact) ? "is-warn" : ""}>{impact.toFixed(2)}%</b></div><div><span>Fee ({feePct(m.prices[i] / 1e6).toFixed(1)}%, half to the pet){fresh || firstTrade ? " + one-off storage" : ""}</span><b>{nearFmt(pv.fee + storageDue(m.id, fresh, firstTrade), 3)}</b></div><div className="is-pay"><span>Pays if {riddle ? (i === 0 ? "it cracks it" : "it misses") : `${name} ${m.kind.kind === "season" ? "tops the season" : "wins"}`}</span><b>{nearFmt(pv.pays)} NEAR</b></div>
         </> : <>

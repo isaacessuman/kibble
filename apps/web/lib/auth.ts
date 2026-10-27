@@ -1,6 +1,7 @@
 import { NO_CLAIM, claimMatches } from "./claim-code";
 import "server-only";
-import { createHash, createHmac, timingSafeEqual } from "node:crypto";
+import { createHash, createHmac } from "node:crypto";
+import { safeEqual } from "./safe-equal";
 import { nep413Ok, normalSigned } from "./nep413";
 import { PETS, getPetView, near, cached } from "./near";
 import { visitorMessageNear } from "./pets";
@@ -36,7 +37,7 @@ export function readToken(token: string | undefined): Session | null {
   if (!token || !token.includes(".")) return null;
   const [body, sig] = token.split(".");
   const want = createHmac("sha256", secret()).update(body).digest("base64url");
-  if (sig.length !== want.length || !timingSafeEqual(Buffer.from(sig), Buffer.from(want))) return null;
+  if (!safeEqual(sig, want)) return null;
   try {
     const s = JSON.parse(Buffer.from(body, "base64url").toString()) as Session;
     return s.v === 1 && s.exp > Date.now() ? s : null;
@@ -105,7 +106,8 @@ export async function paidSession(petId: string, txHash: string, claimSecret?: s
   if (messages < 1) throw new Error(`Feed at least ${visitorMessageNear(view?.level ?? 1)} NEAR per message`);
   const sid = txHash.slice(0, 16);
   if (!(await markFeedTx(txHash, "talk", { petId, by: tx.transaction.signer_id, messages }))) throw new Error("That payment was already used");
-  await putDoc(`talk-${sid}`, "talk", { remaining: messages });
+  // the price paid per message is kept, so a pet that grows a bigger brain later is never out of pocket
+  await putDoc(`talk-${sid}`, "talk", { remaining: messages, paid: visitorMessageNear(view?.level ?? 1) });
   return { token: issueToken({ petId, accountId: tx.transaction.signer_id, kind: "paid", sid, exp: Date.now() + 7 * 24 * 60 * 60 * 1000 }), messages };
 }
 
@@ -129,7 +131,7 @@ export async function requireOwner(token: string | undefined, petId: string): Pr
 }
 
 /** Check a session for one message; paid sessions are decremented. Returns messages left (-1 = unlimited). */
-export async function spendMessage(petId: string, token: string | undefined): Promise<{ session: Session; left: number }> {
+export async function spendMessage(petId: string, token: string | undefined): Promise<{ session: Session; left: number; cost?: number }> {
   const s = readToken(token);
   if (!s || s.petId !== petId) throw new Error("You need permission to talk to this pet. Owners sign in; visitors can pay the pet to talk.");
   void petId;
@@ -141,15 +143,27 @@ export async function spendMessage(petId: string, token: string | undefined): Pr
     await requireOwner(token, petId);
     return { session: s, left: -1 };
   }
+  // a message costs as many credits as the pet's price now needs: a pet that grew a bigger brain since
+  // the visitor paid costs more per thought, and the pet must never pay the difference (audit 27 Oct)
+  const cost = await creditsPerMessage(s.sid!, petId);
   // one atomic decrement: parallel messages cannot all spend the same last credit
-  const left = await bumpDoc(`talk-${s.sid}`, "talk", "remaining", -1, { min: 0 });
-  if (left === null) throw new Error("Your paid messages are used up. Feed the pet again to keep talking.");
-  return { session: s, left };
+  const left = await bumpDoc(`talk-${s.sid}`, "talk", "remaining", -cost, { min: 0 });
+  if (left === null) throw new Error(cost > 1 ? `This pet has grown a bigger brain since you paid: a message now takes ${cost} of your credits, and you don't have enough left. Feed it again to keep talking.` : "Your paid messages are used up. Feed the pet again to keep talking.");
+  return { session: s, left, cost };
+}
+
+/** Credits one message takes now: 1 at the price the visitor paid, more if the pet's price has risen. */
+async function creditsPerMessage(sid: string, petId: string): Promise<number> {
+  const rec = await getDoc<{ paid?: number }>(`talk-${sid}`).catch(() => null);
+  if (!rec?.paid) return 1;
+  const view = await getPetView(petId).catch(() => null);
+  const now = visitorMessageNear(view?.level ?? 1);
+  return Math.max(1, Math.ceil(now / rec.paid - 1e-9));
 }
 
 /** Give back a paid message whose thought failed (the pet never answered, so nothing was charged on
     chain for it). Owners spend nothing, so there is nothing to give back. */
-export async function refundMessage(session: Session): Promise<void> {
+export async function refundMessage(session: Session, cost = 1): Promise<void> {
   if (session.kind !== "paid" || !session.sid) return;
-  await bumpDoc(`talk-${session.sid}`, "talk", "remaining", 1, { max: MAX_PAID }).catch(() => null);
+  await bumpDoc(`talk-${session.sid}`, "talk", "remaining", cost, { max: MAX_PAID }).catch(() => null);
 }

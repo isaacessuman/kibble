@@ -2,7 +2,8 @@ import { paletteTint } from "@/lib/palette";
 import { NextResponse } from "next/server";
 import { composePet } from "@/lib/pet3d-compose";
 import { has3d } from "@/lib/pet3d";
-import { has3dItem } from "@/lib/pet3d-items";
+import { cleanWear } from "@/lib/pet3d-items";
+import { callerIp, rateLimit } from "@/lib/ratelimit";
 
 export const runtime = "nodejs";
 
@@ -11,9 +12,11 @@ export const runtime = "nodejs";
 const DYES = new Set(["dye-rose", "dye-mint", "dye-sky", "dye-lilac", "dye-ink"]);
 export async function GET(req: Request) {
   const u = new URL(req.url);
+  try { await rateLimit("pet3d", callerIp(req), 120, 60 * 60 * 1000); }
+  catch (e) { return NextResponse.json({ error: e instanceof Error ? e.message : "Slow down" }, { status: 429 }); }
   const species = u.searchParams.get("species") ?? "";
   if (!has3d(species)) return NextResponse.json({ error: "no 3D model for that pet" }, { status: 404 });
-  const wear = (u.searchParams.get("wear") ?? "").split(",").filter(has3dItem).slice(0, 5);
+  const wear = cleanWear((u.searchParams.get("wear") ?? "").split(","));
   const dye = u.searchParams.get("dye");
   const pal = u.searchParams.get("palette");
   const palette = pal && paletteTint(species, pal) ? pal : null;

@@ -321,6 +321,12 @@ fn assert_short(s: &str, max: usize, what: &str) {
 /// The smallest stake or bounty: 0.01 NEAR, more than the storage a duel or job takes, so
 /// spamming them costs the spammer more than it costs the arena.
 const MIN_AMOUNT: u128 = 10_000_000_000_000_000_000_000;
+/// Kept from every job posted, for its storage: about 1 KB a job, 0.01 NEAR covers it (audit 27 Oct).
+/// The unit tests were written around bounties alone, so they run with no fee.
+#[cfg(not(test))]
+const JOB_POST_FEE: u128 = 10_000_000_000_000_000_000_000;
+#[cfg(test)]
+const JOB_POST_FEE: u128 = 0;
 
 #[near(serializers = [json, borsh])]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -996,10 +1002,14 @@ impl Contract {
     // =================================================================== jobs
 
     /// Post a job with the bounty attached. Escrowed here until accepted or refunded.
+    /// Attach the bounty plus `JOB_POST_FEE`: the fee stays with the arena to pay for the job's own
+    /// storage, so posting (even posting and cancelling) can never fill the arena's room for duels,
+    /// jobs and listings; the bounty itself still comes back in full on a refund (audit 27 Oct).
     #[payable]
     pub fn post_job(&mut self, kind: String, brief_hash: String) -> Job {
-        let bounty = env::attached_deposit().as_yoctonear();
-        require!(bounty >= MIN_AMOUNT, "Attach a bounty of at least 0.01 NEAR");
+        let attached = env::attached_deposit().as_yoctonear();
+        require!(attached >= MIN_AMOUNT + JOB_POST_FEE, "Attach a bounty of at least 0.01 NEAR, plus 0.01 NEAR for the job's storage");
+        let bounty = attached - JOB_POST_FEE;
         require!(["naming", "summary", "writing"].contains(&kind.as_str()), "Unknown job kind");
         assert_short(&brief_hash, 128, "brief_hash");
         let id = self.next_job;
@@ -1323,9 +1333,12 @@ impl Contract {
 
     /// Buy a listed pet. Attach the price. The NFT moves first; the seller is paid only
     /// when the transfer succeeds, otherwise the buyer is refunded.
+    /// `approval_id` is the listing the buyer saw (audit 27 Oct): a listing re-made since, at the same
+    /// price, after the seller emptied the pet's jar or pocket in between, is refused.
     #[payable]
-    pub fn buy(&mut self, pet_id: PetId) -> Promise {
+    pub fn buy(&mut self, pet_id: PetId, approval_id: Option<u64>) -> Promise {
         let listing = self.listings.get(&pet_id).expect("Not listed").clone();
+        require!(approval_id == Some(listing.approval_id), "The listing changed since you looked: check it and buy again");
         let paid = env::attached_deposit().as_yoctonear();
         require!(paid == listing.price.0, "Attach exactly the price");
         let buyer = env::predecessor_account_id();

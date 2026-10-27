@@ -42,7 +42,7 @@ export function FeedSheet({ petId, petName, onClose, onFed }: { petId: string; p
           <button type="button" className={`tab ${tab === "chain" ? "tab--on" : ""}`} onClick={() => setTab("chain")}>Another chain</button>
         </div>
         {tab === "wallet" ? <WalletTab petId={petId} petName={petName} onFed={onFed} /> : <ChainTab petId={petId} petName={petName} onFed={onFed} />}
-        <span className="small muted">2% of every feed goes to the kibble jar that pays for storage and sponsored adoptions.</span>
+        <span className="small muted">{tab === "wallet" ? "2% of every feed goes to the kibble jar that pays for storage and sponsored adoptions." : "From another chain, 2% goes to the swap and 2% to the kibble jar (storage and sponsored adoptions): about 4% in all."}</span>
       </div>
     </div>
   );
@@ -71,7 +71,8 @@ function WalletTab({ petId, petName, onFed }: { petId: string; petName: string; 
     try {
       const yocto = (BigInt(Math.round(Number(amt) * 1e6)) * 10n ** 18n).toString();
       await wallet.call(PETS, "feed", { pet_id: petId }, yocto, "30000000000000");
-      setMsg({ tone: "money", text: `${amt} NEAR of kibble arrived. ${petName} is eating.` });
+      // what lands in the bowl: the feed less its 2% (and a tiny one-off storage charge on a first feed)
+      setMsg({ tone: "money", text: `About ${(Number(amt) * 0.98).toFixed(3)} NEAR of kibble arrived (2% went to the kibble jar). ${petName} is eating.` });
       onFed();
     } catch (e) {
       setMsg({ tone: "warn", text: describeTxError(e, "The feed did not go through") });
@@ -83,7 +84,7 @@ function WalletTab({ petId, petName, onFed }: { petId: string; petName: string; 
   return (
     <div className="stack" style={{ gap: 16 }}>
       <div className="row" style={{ gap: 10, alignItems: "center", background: "var(--mint-soft)", borderRadius: "var(--radius-md)", padding: "12px 14px" }}>
-        <span className="small" style={{ flex: 1, minWidth: 160 }}><b>One tap:</b> 0.05 NEAR is about sixty thoughts.</span>
+        <span className="small" style={{ flex: 1, minWidth: 160 }}><b>One tap:</b> 0.05 NEAR is about forty thoughts for a young pet.</span>
         {account ? <Button size="sm" onClick={() => feed("0.05")} disabled={busy}>Feed 0.05 NEAR</Button> : <Button size="sm" onClick={connect}>Connect and feed 0.05</Button>}
       </div>
       <p className="body muted">Or pick an amount. Works with HOT, Meteor, Nightly and any WalletConnect wallet.</p>
@@ -123,6 +124,7 @@ function ChainTab({ petId, petName, onFed }: { petId: string; petName: string; o
   useEffect(() => {
     if (!quote) return;
     QRCode.toDataURL(quote.depositAddress, { margin: 1, width: 192 }).then(setQr).catch(() => setQr(null));
+    let unknown = 0;
     const t = setInterval(async () => {
       try {
         const r = await fetch(`/api/feed/status?depositAddress=${encodeURIComponent(quote.depositAddress)}`, { headers: { "x-claim": secretRef.current } });
@@ -133,9 +135,9 @@ function ChainTab({ petId, petName, onFed }: { petId: string; petName: string; o
           if (d.talk?.token) rememberPaid(petId, d.talk.token); // the feeder may now talk to the pet
           onFed();
         }
-        if (["FAILED", "REFUNDED", "INCOMPLETE_DEPOSIT"].includes(d.status)) clearInterval(t);
+        if (["FAILED", "REFUNDED", "INCOMPLETE_DEPOSIT", "EXPIRED"].includes(d.status) || (d.status === undefined && r.status !== 429 && ++unknown > 6)) clearInterval(t);
       } catch { /* keep polling */ }
-    }, 5000);
+    }, 15000); // every 15 s: a slow chain (Bitcoin) can take an hour, inside the status route's rate limit
     return () => clearInterval(t);
   }, [quote, onFed]);
 
@@ -144,7 +146,9 @@ function ChainTab({ petId, petName, onFed }: { petId: string; petName: string; o
     setBusy(true);
     setError(null);
     try {
-      const units = tok.price ? usd / tok.price : usd;
+      // never guess: without a price there is no way to turn dollars into this token
+      if (!tok.price) throw new Error(`No price for ${tok.symbol ?? "that token"} right now. Pick another, or try again shortly.`);
+      const units = usd / tok.price;
       const amount = BigInt(Math.round(units * 10 ** Math.min(tok.decimals, 9))) * 10n ** BigInt(Math.max(0, tok.decimals - 9));
       const claim = await newClaim();
       secretRef.current = claim.secret;
@@ -185,7 +189,7 @@ function ChainTab({ petId, petName, onFed }: { petId: string; petName: string; o
           <button type="button" className="tab" onClick={() => navigator.clipboard?.writeText(quote.depositAddress).catch(() => {})}>Copy</button>
         </div>
         <div className="row small" style={{ justifyContent: "space-between" }}>
-          <span className="muted">{petName} gets about <span className="num" style={{ color: "var(--mint)" }}>{Number(quote.amountOutFormatted).toFixed(3)} NEAR</span> (${Number(quote.amountOutUsd).toFixed(2)}) of kibble</span>
+          <span className="muted">{petName} gets about <span className="num" style={{ color: "var(--mint)" }}>{(Number(quote.amountOutFormatted) * 0.98).toFixed(3)} NEAR</span> (${(Number(quote.amountOutUsd) * 0.98).toFixed(2)}) of kibble</span>
           <Badge tone="chain">NEAR Intents</Badge>
         </div>
         <Strip tone={status === "SUCCESS" ? "money" : status && /FAIL|REFUND|INCOMPLETE/.test(status) ? "warn" : "chain"} busy={!!status && !/SUCCESS|FAIL|REFUND|INCOMPLETE/.test(status)}>

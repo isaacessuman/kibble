@@ -8,7 +8,7 @@ import { useWallet, describeTxError } from "@/lib/wallet";
 import { cost as lmsrCost, prices, proceedsFor, sharesFor, toYocto, yocto } from "@/lib/odds-math";
 import { TvChart, type ChartEvent, type ChartTrade } from "./tv-chart";
 import { AlertCard, FEE_RATE, tradable, FillsTable, NotLive, NotesCard, ODDS, useFills, ToastHost, ImpactNote, SlippagePicker, impactLevel, impactPct, runTx, useQuoteFlash, useSlippage, Positions, ProposalCard, buyFee, sellFee, Rules, SEASON_NAMES, Ticket, Timeline, useDecimal, left, ms, nearFmt, title, useHistory, useMarket, useOdds, usePositions, type Market, type PetMeta, type Trade , brainOf } from "../odds/shared";
-import { PetLink, PetProfileHost, maxProfitableBuy, pricedQ, quickAmounts, storageDue, useFirstTrade } from "../odds/shared";
+import { PetLink, PetProfileHost, bestProfitBuy, maxProfitableBuy, pricedQ, quickAmounts, storageDue, useFirstTrade } from "../odds/shared";
 import "../odds/odds.css";
 
 /* Trade (Binance daylight, Trade B), after the split Isaac chose on 24 Oct: season shares only.
@@ -120,6 +120,7 @@ function OrderForm({ m, o, pet, holding, fresh, onDone, exact = false, demo = fa
   const buyImpact = impactPct(p0, buyAvg, "buy");
   // a buy that would pay less than it costs even if this pet tops the season is refused
   const maxWin = useMemo(() => maxProfitableBuy(m, o, fresh, firstTrade), [m, o, fresh, firstTrade]);
+  const bestWin = useMemo(() => bestProfitBuy(m, o, fresh, firstTrade), [m, o, fresh, firstTrade]);
   const losing = payNear >= minBuy && getSh <= payNear;
   // sell
   const sh = Math.min(sell, holding);
@@ -158,7 +159,7 @@ function OrderForm({ m, o, pet, holding, fresh, onDone, exact = false, demo = fa
             <div className="kt-pcts">{[1, 5, 10, 25].map((v) => <button key={v} type="button" onClick={() => qtyBox.set(v)}>{v}</button>)}</div>
           </> : <>
             <label className="kt-field"><span>Spend</span><input inputMode="decimal" value={spendBox.text} onChange={(e) => spendBox.onChange(e.target.value)} aria-label="NEAR to spend" /><em>NEAR</em></label>
-            <div className="kt-pcts">{quickAmounts(m).map((v) => <button key={v} type="button" onClick={() => setSpend(v)}>{v}</button>)}{maxWin > 0 && <button type="button" title="The largest buy that still pays more than it costs if this pet tops the season" onClick={() => setSpend(maxWin)}>Max profit {nearFmt(maxWin)}</button>}</div>
+            <div className="kt-pcts">{quickAmounts(m).map((v) => <button key={v} type="button" onClick={() => setSpend(v)}>{v}</button>)}{bestWin > 0 && <button type="button" title="The buy that earns the most if this pet tops the season" onClick={() => setSpend(bestWin)}>Max profit {nearFmt(bestWin)}</button>}</div>
             {losing && <p className="kt-warn" role="alert">This pays {nearFmt(getSh)} NEAR if {S.split("/")[0]} tops the season: less than the {nearFmt(payNear)} NEAR it costs. The market isn&rsquo;t deep enough for a buy this big. {maxWin > 0 ? `Buy ${nearFmt(maxWin)} NEAR or less.` : "No buy here can profit right now."}</p>}
           </>}
           <div className="kt-quote">
