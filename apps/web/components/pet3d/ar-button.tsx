@@ -3,11 +3,12 @@
 import { useEffect, useRef, useState } from "react";
 
 /* "See it in my room" (Isaac, 27 Oct): on a phone, the camera opens and the pet sits on a real table
-   or floor, toy-sized, wearing what it wears. It uses the phone's own AR viewer, nothing to install:
+   or floor, toy-sized (30 cm), wearing what it wears. It uses the phone's own AR viewer, nothing to
+   install:
    - Android: Google's Scene Viewer, opened straight from the tap with the pet as one model built by
      /api/pet3d (a viewer can't be opened later, after the tap, so nothing waits in between);
-   - iPhone and iPad: Quick Look, with the pet built in the browser (components/pet3d/usdz.ts) ahead of
-     the tap.
+   - iPhone and iPad, in any browser: Quick Look, from a .usdz file the server builds and hosts
+     (/api/pet3d/room), fetched in the background so the tap opens it at once.
    Anything else gets a clear note saying where it works. Every outcome shows a message, never nothing. */
 
 type Mode = "android" | "ios" | "other";
@@ -16,9 +17,9 @@ export function ArButton({ species, wear = [], dye = null, name, className }: { 
   const [mode, setMode] = useState<Mode | null>(null);
   const [note, setNote] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const usdz = useRef<{ key: string; url: string } | null>(null);
+  const hosted = useRef<{ key: string; url: string } | null>(null);
   const items = wear.slice().sort().join(",");
-  const path = `/api/pet3d?species=${encodeURIComponent(species)}${items ? `&wear=${encodeURIComponent(items)}` : ""}${dye ? `&dye=${encodeURIComponent(dye)}` : ""}`;
+  const query = `species=${encodeURIComponent(species)}${items ? `&wear=${encodeURIComponent(items)}` : ""}${dye ? `&dye=${encodeURIComponent(dye)}` : ""}`;
 
   useEffect(() => {
     const ql = document.createElement("a").relList?.supports?.("ar") ?? false;
@@ -38,40 +39,33 @@ export function ArButton({ species, wear = [], dye = null, name, className }: { 
     return () => clearTimeout(t);
   }, [note]);
 
-  // iPhone: build the AR file in the background, so the tap opens it at once
+  const fetchHosted = () => fetch(`/api/pet3d/room?${query}`).then((r) => r.json()).then((j: { url?: string }) => {
+    if (!j.url) throw new Error("no file");
+    hosted.current = { key: query, url: j.url };
+    return j.url;
+  });
+  // iPhone: get the AR file ready in the background, so the tap opens it at once
   useEffect(() => {
     if (mode !== "ios") return;
-    let live = true;
-    const t = setTimeout(() => {
-      import("./usdz").then((m) => m.buildUsdz(species, items ? items.split(",") : [], dye)).then((url) => {
-        if (!live) { URL.revokeObjectURL(url); return; }
-        if (usdz.current) URL.revokeObjectURL(usdz.current.url);
-        usdz.current = { key: path, url };
-      }).catch(() => undefined);
-    }, 600);
-    return () => { live = false; clearTimeout(t); };
-  }, [mode, path, species, items, dye]);
+    const t = setTimeout(() => { fetchHosted().catch(() => undefined); }, 400);
+    return () => clearTimeout(t);
+  }, [mode, query]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // Quick Look opens from a link marked rel="ar" with an image inside; a file built in the page needs
-  // a download name too, and the link must be in the page when it is clicked
+  // Quick Look opens from a link marked rel="ar" with an image inside
   const quickLook = (url: string) => {
     const a = document.createElement("a");
     a.rel = "ar";
     a.href = `${url}#allowsContentScaling=1`;
-    a.download = `${name}.usdz`;
-    a.style.cssText = "position:fixed;width:1px;height:1px;opacity:0;pointer-events:none";
     a.appendChild(document.createElement("img"));
     document.body.appendChild(a);
     a.click();
     setTimeout(() => a.remove(), 4000);
-    // still on the page after a few seconds: Quick Look did not open
-    setTimeout(() => { if (document.visibilityState === "visible" && document.hasFocus()) setNote(`If ${name} didn't open, check Safari isn't in a private window and that Settings › Screen Time allows AR Quick Look.`); }, 3500);
   };
 
   const open = () => {
     setNote(null);
     if (mode === "android") {
-      const file = new URL(path, location.href).href;
+      const file = new URL(`/api/pet3d?${query}`, location.href).href;
       const back = new URL(location.href);
       back.searchParams.set("ar", "unavailable");
       // still here after a few seconds: Google's viewer did not take over
@@ -81,17 +75,17 @@ export function ArButton({ species, wear = [], dye = null, name, className }: { 
       return;
     }
     if (mode === "ios") {
-      if (usdz.current?.key === path) { quickLook(usdz.current.url); return; }
+      if (hosted.current?.key === query) { quickLook(hosted.current.url); return; }
       setBusy(true);
       setNote(`Getting ${name} ready…`);
-      import("./usdz").then((m) => m.buildUsdz(species, items ? items.split(",") : [], dye)).then((url) => {
-        usdz.current = { key: path, url };
-        setNote(null);
-        quickLook(url);
-      }).catch(() => setNote("Your phone couldn't build the AR view. Try again in a moment.")).finally(() => setBusy(false));
+      // ready within the moment: open it; slower: ask for a second tap (a late open can be refused)
+      const t0 = Date.now();
+      fetchHosted().then((url) => {
+        if (Date.now() - t0 < 900) { setNote(null); quickLook(url); } else setNote(`${name} is ready: tap See it in my room.`);
+      }).catch(() => setNote("Your phone couldn't get the AR view. Try again in a moment.")).finally(() => setBusy(false));
       return;
     }
-    setNote(`Open this page on your phone to put ${name} in your room: Chrome on Android, or Safari on iPhone.`);
+    setNote(`Open this page on your phone to put ${name} in your room: Chrome on Android, or Safari or Chrome on iPhone.`);
   };
 
   return (
