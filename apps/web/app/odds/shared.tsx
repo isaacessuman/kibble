@@ -3,7 +3,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Near } from "near-kit";
 import { useWallet, describeTxError } from "@/lib/wallet";
-import { PET_COLORS, history, prices, sharesFor, proceedsFor, toYocto, yocto, type Tr } from "@/lib/odds-math";
+import { PET_COLORS, history, microShares, prices, sharesFor, proceedsFor, toYocto, yocto, type Tr } from "@/lib/odds-math";
 
 /* What the Predict and Trade screens share: the data (markets, one market's trades, your positions),
    and the ticket that buys and sells in your wallet or takes a bet from any chain through NEAR
@@ -292,7 +292,7 @@ export function usePositions(account: string | null | undefined) {
 
 /** What selling one share fetches now, after the fee (a small sale; big ones move the price). */
 /** The share totals a market is priced on: its shares plus its opening tilt (upgrade 13, pricing only). */
-export const pricedQ = (m: Market) => m.shares.map((s, i) => yocto(s) + (m.tilt?.[i] ? yocto(m.tilt[i]) : 0));
+export const pricedQ = (m: Market) => m.shares.map((s, i) => yocto(s) + (m.tilt?.[i] ? microShares(m.tilt[i]) : 0));
 export const sellPrice = (m: Market, i: number) => { const p = m.prices[i] / 1e6; return (p * (1 - FEE_RATE * (1 - p))).toFixed(2); };
 
 /** Every outcome's price over the market's logged trades. */
@@ -302,7 +302,7 @@ export function useHistory(m: Market | undefined, trades: Trade[]) {
     const tr: Tr[] = trades.map((t) => ({ at: ms(t.at), outcome: t.outcome, buy: t.buy, shares: yocto(t.shares), near: yocto(t.near) }));
     const h = history(pricedQ(m), yocto(m.b), tr);
     // the opening price: even odds, or the measured odds a tilted market opened at
-    const open = m.tilt ? prices(m.tilt.map(yocto), yocto(m.b)) : m.outcomes.map(() => 1 / m.outcomes.length);
+    const open = m.tilt ? prices(m.tilt.map(microShares), yocto(m.b)) : m.outcomes.map(() => 1 / m.outcomes.length);
     if (h.length && h[0].at > ms(m.created_at)) h.unshift({ at: ms(m.created_at), p: open });
     h.push({ at: Date.now(), p: m.prices.map((x) => x / 1e6) });
     return h;

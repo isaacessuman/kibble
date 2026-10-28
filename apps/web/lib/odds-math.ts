@@ -60,4 +60,8 @@ export function candles(points: Array<{ at: number; p: number; v: number }>, buc
 
 export const PET_COLORS = ["#3b8cf0", "#8a6cf0", "#f08a24", "#2fb37a", "#e8566c", "#d08bd8", "#e0a24a", "#4fb6c8"];
 export const yocto = (s: string | bigint) => Number(BigInt(s) / 10n ** 18n) / 1e6;
+/** A market's opening tilt (upgrade 13) is stored in micro-shares, not yocto: tilt_of returns e.g.
+    "4820542" for 4.82 shares. Read with yocto() it was 10^18 too small (28 Oct: every preview on a tilted
+    market priced as if the odds were even). */
+export const microShares = (s: string | bigint) => Number(BigInt(s)) / 1e6;
 export const toYocto = (n: number) => ((BigInt(Math.round(n * 1e6)) * 10n ** 24n) / 1_000_000n).toString();

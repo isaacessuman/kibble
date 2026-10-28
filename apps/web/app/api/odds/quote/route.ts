@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { callerIp, rateLimit } from "@/lib/ratelimit";
 import { quote } from "@/lib/intents";
 import { market, ODDS } from "@/lib/odds";
-import { sharesFor, toYocto, yocto } from "@/lib/odds-math";
+import { microShares, sharesFor, toYocto, yocto } from "@/lib/odds-math";
 
 export const runtime = "nodejs";
 
@@ -39,7 +39,7 @@ export async function POST(req: Request) {
       // moved further than that refunds it in full.
       const est = await quote({ ...base, dry: true, to: { recipient: ODDS, msg, feeBps: 0 } });
       if (yocto(est.amountOut) < 0.03) return NextResponse.json({ error: "That's too small to bet from another chain: it should bring at least 0.03 NEAR." }, { status: 400 });
-      const shares = sharesFor(m.shares.map((x, k) => yocto(x) + (m.tilt?.[k] ? yocto(m.tilt[k]) : 0)), yocto(m.b), outcome, Math.max(0, yocto(est.amountOut) - 0.01) * 0.94);
+      const shares = sharesFor(m.shares.map((x, k) => yocto(x) + (m.tilt?.[k] ? microShares(m.tilt[k]) : 0)), yocto(m.b), outcome, Math.max(0, yocto(est.amountOut) - 0.01) * 0.94);
       // 5% leeway (audit 28 Oct; it was 15%): a bet that would fill worse than that is refunded in NEAR
       msg.min_shares = toYocto(shares * 0.95);
     }
