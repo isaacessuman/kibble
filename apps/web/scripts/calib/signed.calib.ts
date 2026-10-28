@@ -44,7 +44,7 @@ test("calibrate the signed path", async () => {
   const match = { a: 0, b: 0, draw: 0, failed: 0 };
   // Sunday rounds use difficulty 1, 2, then 3: kept apart
   const byD: Record<string, { a: number; b: number; draw: number }> = {};
-  const sample = process.env.CALIB_MATCH_ALL ? all : all.filter((_, i) => i % 2 === 0);
+  const sample = process.env.CALIB_RIDDLE_ONLY ? [] : process.env.CALIB_MATCH_ALL ? all : all.filter((_, i) => i % 2 === 0);
   const N = Number(process.env.CALIB_PAR ?? 4);
   for (let i = 0; i < sample.length; i += N) await Promise.all(sample.slice(i, i + N).map(async (r, k) => {
     try {
@@ -64,6 +64,6 @@ test("calibrate the signed path", async () => {
     match_by_difficulty: byD,
     match: { ...match, p_a: decided ? match.a / decided : null, p_b: decided ? match.b / decided : null, p_draw: decided ? match.draw / decided : null },
   };
-  writeFileSync(`${root}content/${process.env.CALIB_MATCH_ONLY ? "signed-odds-match.json" : "signed-odds.json"}`, JSON.stringify(out, null, 2) + "\n");
+  writeFileSync(`${root}content/${process.env.CALIB_MATCH_ONLY ? "signed-odds-match.json" : process.env.CALIB_RIDDLE_ONLY ? "signed-odds-riddle.json" : "signed-odds.json"}`, JSON.stringify(out, null, 2) + "\n");
   console.log(JSON.stringify(out));
 });

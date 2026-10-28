@@ -132,7 +132,7 @@ Without Supabase keys the app keeps the diary in `apps/web/.kibble-data`. Withou
 - `contracts/arena`: duels, jobs, fixed-price sales (95 tests)
 - `contracts/odds`: prediction markets, backer pool, signed referee verdicts (141 tests)
 - `apps/web`: the app, the brain routes, the diary, Intents, postcards
-- `content/`: eight personalities, 52 riddles
+- `content/`: eight personalities, 148 riddles (48 easy, 51 medium, 49 hard)
 - `docs/`: judge path, [judge Q&A](docs/JUDGE-QA.md), economics, audit, breeding sketch, November prep, video script
 - Design: the Kibble design system and the play-screen designs were made with Claude Design; the renders are in `apps/web/public/pets`
 

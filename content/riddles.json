@@ -647,6 +647,1263 @@
         "a memory"
       ],
       "hint": "The enclave keeps it."
+    },
+    {
+      "id": "r053",
+      "difficulty": 1,
+      "text": "I have four legs but cannot walk, and I hold your dinner every night. What am I?",
+      "answer": "a table",
+      "accepted": [
+        "table",
+        "a table",
+        "dining table",
+        "a dining table"
+      ],
+      "hint": "You eat at it."
+    },
+    {
+      "id": "r054",
+      "difficulty": 1,
+      "text": "What has a head and a foot but no body?",
+      "answer": "a bed",
+      "accepted": [
+        "bed",
+        "a bed"
+      ],
+      "hint": "You sleep in it."
+    },
+    {
+      "id": "r055",
+      "difficulty": 1,
+      "text": "What is full of holes but still holds water?",
+      "answer": "a sponge",
+      "accepted": [
+        "sponge",
+        "a sponge"
+      ],
+      "hint": "It lives by the sink."
+    },
+    {
+      "id": "r056",
+      "difficulty": 1,
+      "text": "What kind of room has no doors and no windows?",
+      "answer": "a mushroom",
+      "accepted": [
+        "mushroom",
+        "a mushroom",
+        "mushrooms"
+      ],
+      "hint": "It grows in the woods."
+    },
+    {
+      "id": "r057",
+      "difficulty": 1,
+      "text": "What goes up and down but never moves?",
+      "answer": "stairs",
+      "accepted": [
+        "stairs",
+        "a staircase",
+        "staircase",
+        "steps",
+        "a stair"
+      ],
+      "hint": "You climb them."
+    },
+    {
+      "id": "r058",
+      "difficulty": 1,
+      "text": "What has needles but cannot sew?",
+      "answer": "a pine tree",
+      "accepted": [
+        "pine tree",
+        "a pine tree",
+        "pine",
+        "fir tree",
+        "a fir tree",
+        "christmas tree",
+        "a christmas tree",
+        "cactus",
+        "a cactus",
+        "porcupine",
+        "a porcupine"
+      ],
+      "hint": "It stays green in winter."
+    },
+    {
+      "id": "r059",
+      "difficulty": 1,
+      "text": "What has ears but cannot hear?",
+      "answer": "corn",
+      "accepted": [
+        "corn",
+        "an ear of corn",
+        "corn on the cob",
+        "maize",
+        "a cornfield"
+      ],
+      "hint": "It grows tall in a field."
+    },
+    {
+      "id": "r060",
+      "difficulty": 1,
+      "text": "What has a tongue but cannot taste?",
+      "answer": "a shoe",
+      "accepted": [
+        "shoe",
+        "a shoe",
+        "shoes",
+        "boot",
+        "a boot",
+        "sneaker",
+        "a sneaker"
+      ],
+      "hint": "You wear it on your foot."
+    },
+    {
+      "id": "r061",
+      "difficulty": 1,
+      "text": "Some months have 31 days and some have 30. How many months have 28 days?",
+      "answer": "all of them",
+      "accepted": [
+        "all of them",
+        "all",
+        "all twelve",
+        "twelve",
+        "12",
+        "every month",
+        "all months",
+        "all 12"
+      ],
+      "hint": "Read the question again."
+    },
+    {
+      "id": "r062",
+      "difficulty": 1,
+      "text": "What starts with T, ends with T and has T in it?",
+      "answer": "a teapot",
+      "accepted": [
+        "teapot",
+        "a teapot",
+        "tea pot"
+      ],
+      "hint": "It pours something hot."
+    },
+    {
+      "id": "r063",
+      "difficulty": 1,
+      "text": "What has a neck but no head and two arms but no hands?",
+      "answer": "a shirt",
+      "accepted": [
+        "shirt",
+        "a shirt",
+        "t-shirt",
+        "a t-shirt",
+        "sweater",
+        "a sweater",
+        "jumper",
+        "a jumper",
+        "jacket"
+      ],
+      "hint": "You wear it."
+    },
+    {
+      "id": "r064",
+      "difficulty": 1,
+      "text": "What is white, falls from the sky in winter and melts in your hand?",
+      "answer": "snow",
+      "accepted": [
+        "snow",
+        "snowflake",
+        "snowflakes",
+        "a snowflake"
+      ],
+      "hint": "Children build men from it."
+    },
+    {
+      "id": "r065",
+      "difficulty": 1,
+      "text": "What goes into the pot dark and comes out bright red?",
+      "answer": "a lobster",
+      "accepted": [
+        "lobster",
+        "a lobster",
+        "crab",
+        "a crab",
+        "shrimp",
+        "prawn"
+      ],
+      "hint": "It lives in the sea and has claws."
+    },
+    {
+      "id": "r066",
+      "difficulty": 1,
+      "text": "What kind of tree can you carry in your hand?",
+      "answer": "a palm",
+      "accepted": [
+        "palm",
+        "a palm",
+        "palm tree",
+        "your palm",
+        "the palm of your hand"
+      ],
+      "hint": "Look at your hand."
+    },
+    {
+      "id": "r067",
+      "difficulty": 1,
+      "text": "What has eyes but cannot see and grows under the ground?",
+      "answer": "a potato",
+      "accepted": [
+        "potato",
+        "a potato",
+        "potatoes"
+      ],
+      "hint": "It can be mashed."
+    },
+    {
+      "id": "r068",
+      "difficulty": 1,
+      "text": "What has rings but no fingers, and bark but no bite?",
+      "answer": "a tree",
+      "accepted": [
+        "tree",
+        "a tree",
+        "trees"
+      ],
+      "hint": "It grows in a forest."
+    },
+    {
+      "id": "r069",
+      "difficulty": 1,
+      "text": "What vegetable has a heart that never beats?",
+      "answer": "an artichoke",
+      "accepted": [
+        "artichoke",
+        "an artichoke",
+        "lettuce",
+        "a lettuce",
+        "celery",
+        "cabbage"
+      ],
+      "hint": "It is green and has leaves."
+    },
+    {
+      "id": "r070",
+      "difficulty": 1,
+      "text": "What can you serve but never eat?",
+      "answer": "a ball",
+      "accepted": [
+        "ball",
+        "a ball",
+        "tennis ball",
+        "a tennis ball",
+        "volleyball",
+        "a volleyball"
+      ],
+      "hint": "Think of a game with a net."
+    },
+    {
+      "id": "r071",
+      "difficulty": 1,
+      "text": "It has a head like a cat, feet like a cat and a tail like a cat, but it is not a cat. What is it?",
+      "answer": "a kitten",
+      "accepted": [
+        "kitten",
+        "a kitten",
+        "kittens"
+      ],
+      "hint": "It will grow into one."
+    },
+    {
+      "id": "r072",
+      "difficulty": 1,
+      "text": "What do you answer even though it never asks you a question?",
+      "answer": "a telephone",
+      "accepted": [
+        "telephone",
+        "a telephone",
+        "phone",
+        "a phone",
+        "the phone",
+        "doorbell",
+        "a doorbell",
+        "the door"
+      ],
+      "hint": "It rings."
+    },
+    {
+      "id": "r073",
+      "difficulty": 1,
+      "text": "What comes down but never goes up?",
+      "answer": "rain",
+      "accepted": [
+        "rain",
+        "raindrops",
+        "rainfall",
+        "snow",
+        "hail"
+      ],
+      "hint": "It falls from clouds."
+    },
+    {
+      "id": "r074",
+      "difficulty": 1,
+      "text": "What do you buy to eat with but never eat?",
+      "answer": "a fork",
+      "accepted": [
+        "fork",
+        "a fork",
+        "knife",
+        "a knife",
+        "spoon",
+        "a spoon",
+        "cutlery",
+        "plate",
+        "a plate",
+        "chopsticks"
+      ],
+      "hint": "It sits on the table at dinner."
+    },
+    {
+      "id": "r075",
+      "difficulty": 1,
+      "text": "What follows you all day but disappears in the dark?",
+      "answer": "your shadow",
+      "accepted": [
+        "shadow",
+        "your shadow",
+        "a shadow",
+        "my shadow"
+      ],
+      "hint": "The sun makes it."
+    },
+    {
+      "id": "r076",
+      "difficulty": 1,
+      "text": "What gets smaller every time it takes a bath?",
+      "answer": "soap",
+      "accepted": [
+        "soap",
+        "a bar of soap",
+        "a soap",
+        "soap bar"
+      ],
+      "hint": "It makes bubbles."
+    },
+    {
+      "id": "r077",
+      "difficulty": 1,
+      "text": "What is black and white and read all over?",
+      "answer": "a newspaper",
+      "accepted": [
+        "newspaper",
+        "a newspaper",
+        "a paper",
+        "newspapers"
+      ],
+      "hint": "Read, not red."
+    },
+    {
+      "id": "r078",
+      "difficulty": 1,
+      "text": "What kind of band never plays any music?",
+      "answer": "a rubber band",
+      "accepted": [
+        "rubber band",
+        "a rubber band",
+        "elastic band",
+        "an elastic band",
+        "hair band",
+        "a hairband",
+        "headband",
+        "wristband"
+      ],
+      "hint": "It stretches."
+    },
+    {
+      "id": "r079",
+      "difficulty": 1,
+      "text": "What kind of cup can you eat but never drink from?",
+      "answer": "a cupcake",
+      "accepted": [
+        "cupcake",
+        "a cupcake",
+        "cupcakes"
+      ],
+      "hint": "It has icing on top."
+    },
+    {
+      "id": "r080",
+      "difficulty": 1,
+      "text": "What kind of key opens a banana?",
+      "answer": "a monkey",
+      "accepted": [
+        "monkey",
+        "a monkey"
+      ],
+      "hint": "It lives in the trees."
+    },
+    {
+      "id": "r081",
+      "difficulty": 1,
+      "text": "What has a spout and a handle and whistles when it gets hot?",
+      "answer": "a kettle",
+      "accepted": [
+        "kettle",
+        "a kettle",
+        "teakettle",
+        "a teakettle"
+      ],
+      "hint": "It boils water."
+    },
+    {
+      "id": "r082",
+      "difficulty": 1,
+      "text": "What has a slot on its back and eats coins until you break it?",
+      "answer": "a piggy bank",
+      "accepted": [
+        "piggy bank",
+        "a piggy bank",
+        "money box",
+        "a money box",
+        "coin bank"
+      ],
+      "hint": "It is shaped like a farm animal."
+    },
+    {
+      "id": "r083",
+      "difficulty": 2,
+      "text": "It is black when you buy it, red when you use it and grey when you throw it away. What is it?",
+      "answer": "charcoal",
+      "accepted": [
+        "charcoal",
+        "coal",
+        "a coal",
+        "embers"
+      ],
+      "hint": "It goes on a barbecue."
+    },
+    {
+      "id": "r084",
+      "difficulty": 2,
+      "text": "What two things can you never eat for breakfast?",
+      "answer": "lunch and dinner",
+      "accepted": [
+        "lunch and dinner",
+        "lunch and supper",
+        "dinner and lunch",
+        "supper and lunch"
+      ],
+      "hint": "Think about the time of day."
+    },
+    {
+      "id": "r085",
+      "difficulty": 2,
+      "text": "What is easy to get into but hard to get out of?",
+      "answer": "trouble",
+      "accepted": [
+        "trouble",
+        "debt"
+      ],
+      "hint": "Parents warn you to stay out of it."
+    },
+    {
+      "id": "r086",
+      "difficulty": 2,
+      "text": "I am lighter than a feather, yet the strongest person cannot hold me for ten minutes. What am I?",
+      "answer": "your breath",
+      "accepted": [
+        "breath",
+        "your breath",
+        "a breath",
+        "my breath"
+      ],
+      "hint": "You take it in and let it out."
+    },
+    {
+      "id": "r087",
+      "difficulty": 2,
+      "text": "What goes all around the house and into the house but never touches the house?",
+      "answer": "sunlight",
+      "accepted": [
+        "sunlight",
+        "the sun",
+        "sun",
+        "sunshine",
+        "sunbeams"
+      ],
+      "hint": "It comes through the windows."
+    },
+    {
+      "id": "r088",
+      "difficulty": 2,
+      "text": "What has no beginning, no end and no middle?",
+      "answer": "a circle",
+      "accepted": [
+        "circle",
+        "a circle",
+        "ring",
+        "a ring",
+        "doughnut",
+        "a doughnut",
+        "donut"
+      ],
+      "hint": "Draw one without lifting your pen."
+    },
+    {
+      "id": "r089",
+      "difficulty": 2,
+      "text": "I go round and round yet always move straight ahead. What am I?",
+      "answer": "a wheel",
+      "accepted": [
+        "wheel",
+        "a wheel",
+        "wheels",
+        "tire",
+        "tyre",
+        "a tire",
+        "a tyre"
+      ],
+      "hint": "A bicycle has two."
+    },
+    {
+      "id": "r090",
+      "difficulty": 2,
+      "text": "What has thirteen hearts but no other organs?",
+      "answer": "a deck of cards",
+      "accepted": [
+        "deck of cards",
+        "a deck of cards",
+        "cards",
+        "playing cards",
+        "a pack of cards",
+        "pack of cards"
+      ],
+      "hint": "You shuffle it."
+    },
+    {
+      "id": "r091",
+      "difficulty": 2,
+      "text": "I am an odd number. Take away one letter and I become even. What number am I?",
+      "answer": "seven",
+      "accepted": [
+        "seven",
+        "7",
+        "the number seven"
+      ],
+      "hint": "Look at the letters of the word."
+    },
+    {
+      "id": "r092",
+      "difficulty": 2,
+      "text": "What word contains all twenty-six letters but has only three syllables?",
+      "answer": "alphabet",
+      "accepted": [
+        "alphabet",
+        "the alphabet"
+      ],
+      "hint": "Children sing it."
+    },
+    {
+      "id": "r093",
+      "difficulty": 2,
+      "text": "What is the end of everything?",
+      "answer": "the letter g",
+      "accepted": [
+        "g",
+        "the letter g",
+        "letter g"
+      ],
+      "hint": "Look at the last letter."
+    },
+    {
+      "id": "r094",
+      "difficulty": 2,
+      "text": "What starts with P, ends with E and has thousands of letters?",
+      "answer": "the post office",
+      "accepted": [
+        "post office",
+        "the post office",
+        "a post office"
+      ],
+      "hint": "Letters as in mail."
+    },
+    {
+      "id": "r095",
+      "difficulty": 2,
+      "text": "What do you throw out when you want to use it, but take in when you don't?",
+      "answer": "an anchor",
+      "accepted": [
+        "anchor",
+        "an anchor"
+      ],
+      "hint": "Ships carry one."
+    },
+    {
+      "id": "r096",
+      "difficulty": 2,
+      "text": "What starts with an E, ends with an E and contains only one letter?",
+      "answer": "an envelope",
+      "accepted": [
+        "envelope",
+        "an envelope"
+      ],
+      "hint": "A letter goes inside."
+    },
+    {
+      "id": "r097",
+      "difficulty": 2,
+      "text": "What lives in winter, dies in summer and grows with its point facing down?",
+      "answer": "an icicle",
+      "accepted": [
+        "icicle",
+        "an icicle",
+        "icicles"
+      ],
+      "hint": "It hangs from the roof."
+    },
+    {
+      "id": "r098",
+      "difficulty": 2,
+      "text": "What is bought by the yard and worn by the foot?",
+      "answer": "a carpet",
+      "accepted": [
+        "carpet",
+        "a carpet",
+        "rug",
+        "a rug"
+      ],
+      "hint": "It covers the floor."
+    },
+    {
+      "id": "r099",
+      "difficulty": 2,
+      "text": "Which weighs more, a ton of bricks or a ton of feathers?",
+      "answer": "neither",
+      "accepted": [
+        "neither",
+        "the same",
+        "they weigh the same",
+        "both weigh the same",
+        "equal",
+        "they are the same"
+      ],
+      "hint": "A ton is a ton."
+    },
+    {
+      "id": "r100",
+      "difficulty": 2,
+      "text": "Take off my skin and I won't cry, but you will. What am I?",
+      "answer": "an onion",
+      "accepted": [
+        "onion",
+        "an onion",
+        "onions"
+      ],
+      "hint": "It is used in cooking."
+    },
+    {
+      "id": "r101",
+      "difficulty": 2,
+      "text": "What has a pupil but never goes to school?",
+      "answer": "an eye",
+      "accepted": [
+        "eye",
+        "an eye",
+        "your eye",
+        "eyes",
+        "the eye"
+      ],
+      "hint": "You see with it."
+    },
+    {
+      "id": "r102",
+      "difficulty": 2,
+      "text": "I shave every day, yet my beard stays the same length. Who am I?",
+      "answer": "a barber",
+      "accepted": [
+        "barber",
+        "a barber"
+      ],
+      "hint": "I shave other people."
+    },
+    {
+      "id": "r103",
+      "difficulty": 2,
+      "text": "If two is company and three is a crowd, what are four and five?",
+      "answer": "nine",
+      "accepted": [
+        "nine",
+        "9"
+      ],
+      "hint": "Add them."
+    },
+    {
+      "id": "r104",
+      "difficulty": 2,
+      "text": "Where does today come before yesterday?",
+      "answer": "in the dictionary",
+      "accepted": [
+        "dictionary",
+        "the dictionary",
+        "a dictionary",
+        "in the dictionary"
+      ],
+      "hint": "Think alphabetical order."
+    },
+    {
+      "id": "r105",
+      "difficulty": 2,
+      "text": "What is something you will never see again?",
+      "answer": "yesterday",
+      "accepted": [
+        "yesterday",
+        "the past"
+      ],
+      "hint": "It is already over."
+    },
+    {
+      "id": "r106",
+      "difficulty": 2,
+      "text": "I have a hundred bristles and one long leg, and I sweep but never dance. What am I?",
+      "answer": "a broom",
+      "accepted": [
+        "broom",
+        "a broom",
+        "brush",
+        "a brush"
+      ],
+      "hint": "It cleans the floor."
+    },
+    {
+      "id": "r107",
+      "difficulty": 2,
+      "text": "What flies all day on a pole but never goes anywhere?",
+      "answer": "a flag",
+      "accepted": [
+        "flag",
+        "a flag"
+      ],
+      "hint": "Countries have one."
+    },
+    {
+      "id": "r108",
+      "difficulty": 2,
+      "text": "Which letter of the alphabet holds the most water?",
+      "answer": "the letter c",
+      "accepted": [
+        "c",
+        "the letter c",
+        "letter c"
+      ],
+      "hint": "Say it out loud."
+    },
+    {
+      "id": "r109",
+      "difficulty": 2,
+      "text": "What is at the end of a rainbow?",
+      "answer": "the letter w",
+      "accepted": [
+        "w",
+        "the letter w",
+        "letter w"
+      ],
+      "hint": "Spell rainbow."
+    },
+    {
+      "id": "r110",
+      "difficulty": 2,
+      "text": "Mary's father has five daughters: Nana, Nene, Nini and Nono. What is the fifth daughter's name?",
+      "answer": "mary",
+      "accepted": [
+        "mary"
+      ],
+      "hint": "Read the first word."
+    },
+    {
+      "id": "r111",
+      "difficulty": 2,
+      "text": "What occurs twice in a week, once in a year but never in a day?",
+      "answer": "the letter e",
+      "accepted": [
+        "e",
+        "the letter e",
+        "letter e"
+      ],
+      "hint": "Look at the spelling."
+    },
+    {
+      "id": "r112",
+      "difficulty": 2,
+      "text": "What has a foot on each side and one in the middle?",
+      "answer": "a yardstick",
+      "accepted": [
+        "yardstick",
+        "a yardstick",
+        "a ruler",
+        "ruler",
+        "meter stick",
+        "a meter stick"
+      ],
+      "hint": "It measures three feet."
+    },
+    {
+      "id": "r113",
+      "difficulty": 3,
+      "text": "Thirty white horses on a red hill: first they champ, then they stamp, then they stand still. What are they?",
+      "answer": "teeth",
+      "accepted": [
+        "teeth",
+        "your teeth",
+        "my teeth",
+        "tooth"
+      ],
+      "hint": "They live in your mouth."
+    },
+    {
+      "id": "r114",
+      "difficulty": 3,
+      "text": "What can be swallowed, yet can also swallow you?",
+      "answer": "pride",
+      "accepted": [
+        "pride",
+        "your pride"
+      ],
+      "hint": "It comes before a fall."
+    },
+    {
+      "id": "r115",
+      "difficulty": 3,
+      "text": "When does nine plus five make two?",
+      "answer": "on a clock",
+      "accepted": [
+        "on a clock",
+        "a clock",
+        "clock",
+        "when telling time",
+        "in time",
+        "on a watch",
+        "telling the time"
+      ],
+      "hint": "Think of hours."
+    },
+    {
+      "id": "r116",
+      "difficulty": 3,
+      "text": "What English word has three double letters in a row?",
+      "answer": "bookkeeper",
+      "accepted": [
+        "bookkeeper",
+        "bookkeeping",
+        "bookkeepers"
+      ],
+      "hint": "Someone who keeps accounts."
+    },
+    {
+      "id": "r117",
+      "difficulty": 3,
+      "text": "What seven-letter word becomes longer when you take away its third letter?",
+      "answer": "lounger",
+      "accepted": [
+        "lounger"
+      ],
+      "hint": "Someone who relaxes."
+    },
+    {
+      "id": "r118",
+      "difficulty": 3,
+      "text": "If you have me, you want to share me. If you share me, you no longer have me. What am I?",
+      "answer": "a secret",
+      "accepted": [
+        "secret",
+        "a secret",
+        "secrets"
+      ],
+      "hint": "Whisper it."
+    },
+    {
+      "id": "r119",
+      "difficulty": 3,
+      "text": "Always old, sometimes new; never sad, sometimes blue; never empty, sometimes full; never pushes, always pulls. What am I?",
+      "answer": "the moon",
+      "accepted": [
+        "moon",
+        "the moon"
+      ],
+      "hint": "It moves the tides."
+    },
+    {
+      "id": "r120",
+      "difficulty": 3,
+      "text": "Poor people have it, rich people need it, and if you eat it you die. What is it?",
+      "answer": "nothing",
+      "accepted": [
+        "nothing"
+      ],
+      "hint": "Take each line literally."
+    },
+    {
+      "id": "r121",
+      "difficulty": 3,
+      "text": "A man walked in the rain for an hour with no umbrella and no hat, yet not one hair on his head got wet. Why?",
+      "answer": "he was bald",
+      "accepted": [
+        "bald",
+        "he was bald",
+        "he is bald",
+        "no hair",
+        "he had no hair"
+      ],
+      "hint": "Look at his head."
+    },
+    {
+      "id": "r122",
+      "difficulty": 3,
+      "text": "How can a person go eight days without sleep?",
+      "answer": "they sleep at night",
+      "accepted": [
+        "sleep at night",
+        "sleeps at night",
+        "they sleep at night",
+        "by sleeping at night",
+        "at night",
+        "they sleep at night instead"
+      ],
+      "hint": "Days and nights are different."
+    },
+    {
+      "id": "r123",
+      "difficulty": 3,
+      "text": "A rooster lays an egg on the very top of a barn roof. Which way does the egg roll?",
+      "answer": "roosters don't lay eggs",
+      "accepted": [
+        "roosters don't lay eggs",
+        "roosters do not lay eggs",
+        "it doesn't",
+        "there is no egg",
+        "no egg",
+        "roosters can't lay eggs",
+        "neither way"
+      ],
+      "hint": "Think about roosters."
+    },
+    {
+      "id": "r124",
+      "difficulty": 3,
+      "text": "What tastes better than it smells?",
+      "answer": "your tongue",
+      "accepted": [
+        "tongue",
+        "a tongue",
+        "your tongue"
+      ],
+      "hint": "It does the tasting."
+    },
+    {
+      "id": "r125",
+      "difficulty": 3,
+      "text": "A word I know, six letters it contains; take away one letter and twelve remains. What is the word?",
+      "answer": "dozens",
+      "accepted": [
+        "dozens"
+      ],
+      "hint": "Twelve has another name."
+    },
+    {
+      "id": "r126",
+      "difficulty": 3,
+      "text": "Two fathers and two sons go fishing. Each catches exactly one fish, yet they bring home only three. How?",
+      "answer": "there were three of them",
+      "accepted": [
+        "three people",
+        "there were three",
+        "there were three of them",
+        "grandfather father and son",
+        "a grandfather a father and a son",
+        "three generations",
+        "grandfather"
+      ],
+      "hint": "Count the people."
+    },
+    {
+      "id": "r127",
+      "difficulty": 3,
+      "text": "What can you put between a 7 and an 8 so the result is more than 7 but less than 8?",
+      "answer": "a decimal point",
+      "accepted": [
+        "decimal point",
+        "a decimal point",
+        "a point",
+        "a dot",
+        "a decimal"
+      ],
+      "hint": "Think of 7.8."
+    },
+    {
+      "id": "r128",
+      "difficulty": 3,
+      "text": "What four-letter word, written in capitals, reads the same forwards, backwards and upside down?",
+      "answer": "noon",
+      "accepted": [
+        "noon"
+      ],
+      "hint": "It is the middle of the day."
+    },
+    {
+      "id": "r129",
+      "difficulty": 3,
+      "text": "I am a word of three letters; add two letters and fewer there will be. What word am I?",
+      "answer": "few",
+      "accepted": [
+        "few",
+        "the word few"
+      ],
+      "hint": "Add two letters to me."
+    },
+    {
+      "id": "r130",
+      "difficulty": 3,
+      "text": "What kind of ship has two mates but no captain?",
+      "answer": "a relationship",
+      "accepted": [
+        "relationship",
+        "a relationship",
+        "friendship",
+        "courtship",
+        "partnership"
+      ],
+      "hint": "It is not on the water."
+    },
+    {
+      "id": "r131",
+      "difficulty": 3,
+      "text": "What can you hold in your left hand but never in your right?",
+      "answer": "your right elbow",
+      "accepted": [
+        "right elbow",
+        "your right elbow",
+        "my right elbow",
+        "the right elbow"
+      ],
+      "hint": "Try it."
+    },
+    {
+      "id": "r132",
+      "difficulty": 3,
+      "text": "A cowboy rode into town on Friday, stayed three days, and rode out on Friday. How?",
+      "answer": "his horse was named friday",
+      "accepted": [
+        "his horse is named friday",
+        "his horse was named friday",
+        "the horse is called friday",
+        "horse named friday",
+        "friday is his horse",
+        "the horse's name was friday",
+        "his horse's name is friday"
+      ],
+      "hint": "What did he ride?"
+    },
+    {
+      "id": "r133",
+      "difficulty": 3,
+      "text": "A woman fell off a twenty-foot ladder and wasn't hurt at all. How?",
+      "answer": "she fell from the bottom step",
+      "accepted": [
+        "she fell from the bottom step",
+        "bottom step",
+        "the bottom step",
+        "bottom rung",
+        "the bottom rung",
+        "the first step",
+        "the lowest rung",
+        "she was on the bottom step",
+        "she fell off the bottom rung"
+      ],
+      "hint": "How high was she?"
+    },
+    {
+      "id": "r134",
+      "difficulty": 3,
+      "text": "Turn me on my side and I am everything; cut me in half and I am nothing. What am I?",
+      "answer": "the number 8",
+      "accepted": [
+        "8",
+        "eight",
+        "the number eight",
+        "number 8",
+        "the number 8"
+      ],
+      "hint": "Infinity and zero."
+    },
+    {
+      "id": "r135",
+      "difficulty": 3,
+      "text": "What word sounds the same even after you remove four of its five letters?",
+      "answer": "queue",
+      "accepted": [
+        "queue"
+      ],
+      "hint": "You stand in one."
+    },
+    {
+      "id": "r136",
+      "difficulty": 3,
+      "text": "What is it that, given one, you will have either two or none?",
+      "answer": "a choice",
+      "accepted": [
+        "choice",
+        "a choice"
+      ],
+      "hint": "You make it."
+    },
+    {
+      "id": "r137",
+      "difficulty": 3,
+      "text": "What gets broken without being touched or held?",
+      "answer": "a promise",
+      "accepted": [
+        "promise",
+        "a promise",
+        "your word"
+      ],
+      "hint": "Keep it."
+    },
+    {
+      "id": "r138",
+      "difficulty": 3,
+      "text": "I have no life, but I can die. What am I?",
+      "answer": "a battery",
+      "accepted": [
+        "battery",
+        "a battery",
+        "batteries"
+      ],
+      "hint": "It powers your phone."
+    },
+    {
+      "id": "r139",
+      "difficulty": 3,
+      "text": "Before Mount Everest was discovered, what was the highest mountain in the world?",
+      "answer": "mount everest",
+      "accepted": [
+        "mount everest",
+        "everest",
+        "still mount everest",
+        "it was everest",
+        "mt everest"
+      ],
+      "hint": "Discovery doesn't change height."
+    },
+    {
+      "id": "r140",
+      "difficulty": 3,
+      "text": "What is the longest word in the dictionary?",
+      "answer": "smiles",
+      "accepted": [
+        "smiles"
+      ],
+      "hint": "Look between the first and last letters."
+    },
+    {
+      "id": "r141",
+      "difficulty": 3,
+      "text": "I can be heard but never seen or touched, even though you carry me everywhere. What am I?",
+      "answer": "your voice",
+      "accepted": [
+        "voice",
+        "your voice",
+        "a voice",
+        "my voice"
+      ],
+      "hint": "You use it to talk."
+    },
+    {
+      "id": "r142",
+      "difficulty": 3,
+      "text": "What comes next in this sequence: J, F, M, A, M, J, J, A?",
+      "answer": "s",
+      "accepted": [
+        "s",
+        "the letter s",
+        "september"
+      ],
+      "hint": "Think of the months."
+    },
+    {
+      "id": "r143",
+      "difficulty": 3,
+      "text": "What comes next in this sequence: O, T, T, F, F, S, S, E?",
+      "answer": "n",
+      "accepted": [
+        "n",
+        "the letter n",
+        "nine"
+      ],
+      "hint": "Count from one."
+    },
+    {
+      "id": "r144",
+      "difficulty": 3,
+      "text": "The blue house is made of blue bricks and the red house of red bricks. Who lives in the White House?",
+      "answer": "the president",
+      "accepted": [
+        "the president",
+        "president",
+        "the us president",
+        "the american president",
+        "the president of the united states"
+      ],
+      "hint": "It is a famous house."
+    },
+    {
+      "id": "r145",
+      "difficulty": 3,
+      "text": "A five-letter word: the first two letters name a man, the first three a woman, the first four a great man, and the whole a great woman. What is it?",
+      "answer": "heroine",
+      "accepted": [
+        "heroine"
+      ],
+      "hint": "He, her, hero."
+    },
+    {
+      "id": "r146",
+      "difficulty": 3,
+      "text": "Which is correct: the yolk of the egg is white, or the yolk of the egg are white?",
+      "answer": "neither",
+      "accepted": [
+        "neither",
+        "the yolk is yellow",
+        "yolks are yellow",
+        "yellow",
+        "egg yolks are yellow"
+      ],
+      "hint": "What colour is a yolk?"
+    },
+    {
+      "id": "r147",
+      "difficulty": 3,
+      "text": "Brothers and sisters I have none, but that man's father is my father's son. Who is that man?",
+      "answer": "my son",
+      "accepted": [
+        "my son",
+        "his son",
+        "the speaker's son",
+        "son",
+        "the speakers son"
+      ],
+      "hint": "My father's son is me."
+    },
+    {
+      "id": "r148",
+      "difficulty": 3,
+      "text": "I am a seed with three letters in my name. Take away the last two and I still sound the same. What am I?",
+      "answer": "a pea",
+      "accepted": [
+        "pea",
+        "a pea",
+        "peas"
+      ],
+      "hint": "It grows in a pod."
     }
   ],
   "referee_prompt": "You are the referee of a riddle duel between two pets. You are given the riddle, the canonical answer and accepted variants, and each pet's reply. First decide whether each reply names the correct answer, allowing synonyms and the accepted variants. If exactly one is correct, that pet wins. If neither is correct, declare a draw. If both are correct you must still pick a winner: prefer the reply that states the answer plainly and early, with less rambling and no hedging; if one adds a short, correct reason and the other does not, the reasoned one wins. Declare a draw between two correct replies only when they are practically identical. Reply with JSON: {\"winner\": \"A\" | \"B\" | \"draw\", \"reason\": one sentence in plain words a child could follow}.",
