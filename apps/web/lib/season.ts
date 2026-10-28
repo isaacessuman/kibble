@@ -74,7 +74,15 @@ export async function standings(s: Season, field: string[], levels: Record<strin
     commit order, once its bracket is complete and the market is settled on its champion. */
 async function chainSunday(week: string): Promise<{ week: string; pets: string[]; winners: number[]; champion: number } | null> {
   const short = week.replace(/^\d{4}-/, "");
-  const m = (await markets(false)).find((x) => x.kind.kind === "tournament" && x.kind.week === short);
+  // the market list covers the newest 60 and the unsettled, so an early Sunday drops out of it by the
+  // season's end: its id is remembered the first time it is seen and read directly after (audit 28 Oct)
+  const idKey = `misc-sunday-market-${short}`;
+  let m: Market | null = (await markets(false)).find((x) => x.kind.kind === "tournament" && x.kind.week === short) ?? null;
+  if (m) await putDoc(idKey, "misc", { id: m.id }).catch(() => undefined);
+  else {
+    const kept = await getDoc<{ id: string }>(idKey).catch(() => null);
+    if (kept?.id) m = await market(kept.id).catch(() => null);
+  }
   if (!m || m.status !== "resolved" || m.winner === null) return null;
   const b = (await upgrade10(m.id))?.market?.bracket;
   if (!b?.champion) return null;

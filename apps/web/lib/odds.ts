@@ -62,7 +62,7 @@ export const markets = (openOnly = false) => cached(`odds:markets:${openOnly}`, 
   const seen = new Set(recent.map((m) => m.id));
   return [...recent, ...(await withTilt(older.filter((m) => !seen.has(m.id))))].sort((a, b) => Number(b.id) - Number(a.id));
 });
-export const market = async (id: string) => { const m = await view<Market>("get_market", { market_id: id }); return m ? (await withTilt([m]))[0] : m; };
+export const market = async (id: string) => cached(`odds:market:${id}`, 4_000, async () => { const m = await view<Market>("get_market", { market_id: id }); return m ? (await withTilt([m]))[0] : m; }); // cached with trades() so the two agree (audit 28 Oct)
 export const trades = (id: string) => cached(`odds:trades:${id}`, 4_000, async () => (await view<Trade[]>("trades", { market_id: id })) ?? []);
 export const positionsOf = async (account: string) => (await view<Position[]>("positions_of", { account_id: account })) ?? [];
 

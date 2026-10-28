@@ -473,9 +473,9 @@ async function riddleClose(now: number, all: Market[]): Promise<string | null> {
       if (!m.sealed) { const said = await sealRiddle(m.id, rec.hash); if (!sealHeld(said)) throw new Error(`not sealed (${said || "no reply"})`); }
       if (rec.cracked === undefined || !rec.proof) {
         const pet = await getPetView(m.kind.pet);
-        if (!pet) throw new Error("no such pet");
         // the pet thinks at the level it had when the market opened: XP gained since can't change the model
-        const level = await snapLevel(snapKey.riddle(m.kind.day, m.kind.pet), pet.id, pet.level);
+        // (a pet retired since the open is fine on the signed path below, where the pinned model answers)
+        const level = pet ? await snapLevel(snapKey.riddle(m.kind.day, m.kind.pet), pet.id, pet.level) : 1;
         // the pet answers once: its answer is kept before the referee is asked, so a failed
         // signature or store write next hour reuses it instead of letting the pet try again
         // (upgrade 10: the answer is a signed call to the enclave pinned when the market opened, kept
@@ -490,7 +490,8 @@ async function riddleClose(now: number, all: Market[]): Promise<string | null> {
         let answerProof = kept?.proof;
         if (!answer || (pinned && !answerProof)) {
           const fresh = pinned ? await signedPetAnswer(pinned, `${ODDS}:${m.id}`, m.kind.pet, rec.riddle.text) : null;
-          const text = fresh?.answer ?? (await petAnswer(pet, rec.riddle.text, undefined, level));
+          if (!fresh && !pet) throw new Error("no such pet");
+          const text = fresh?.answer ?? (await petAnswer(pet!, rec.riddle.text, undefined, level));
           await insertDoc(answerKey, "misc", { answer: text, ...(fresh ? { proof: fresh } : {}), at: Date.now() }).catch(() => false);
           const won = await getDoc<{ answer: string; proof?: AnswerProof }>(answerKey).catch(() => null);
           answer = won?.answer ?? text;
@@ -707,16 +708,29 @@ async function holds(now: number): Promise<string | null> {
   let placed = 0;
   for (const m of holdingMarkets(all, now)) {
     const mark = `misc-odds-held-${m.id}`;
-    if (await getDoc(mark).catch(() => null)) continue;
+    const done = await getDoc<{ checkedAt?: number; at?: number }>(mark).catch(() => null);
     const { pets, until: end } = holdOf(m, now);
     const until = String(BigInt(end) * 1_000_000n);
+    // a hold placed once can be released later (the admin moving a house pet, say): every six hours the
+    // field is read back and any pet whose hold is missing or short is held again (audit 28 Oct, pet 9)
+    let todo = pets;
+    if (done) {
+      if (now - (done.checkedAt ?? done.at ?? 0) < 6 * 3_600_000) continue;
+      const short: string[] = [];
+      for (const id of pets) {
+        const h = await near().view<string | null>(PETS, "market_hold_of", { pet_id: id }).catch(() => "unknown");
+        if (h !== "unknown" && (h == null || BigInt(h) < BigInt(until))) short.push(id);
+      }
+      todo = short;
+      if (!todo.length) { await putDoc(mark, "misc", { ...done, checkedAt: now }); continue; }
+    }
     // one pet that can't be held (retired, say) doesn't stop the rest, or the markets after it
     const failed: string[] = [];
-    for (const id of pets) {
+    for (const id of todo) {
       try { await brainForPets().call(PETS, "hold_for_market", { pet_id: id, until }, { gas: "15 Tgas" }); }
       catch (e) { if (!/No such pet/i.test(e instanceof Error ? e.message : String(e))) failed.push(id); }
     }
-    if (!failed.length) { await putDoc(mark, "misc", { at: now, pets, until }); placed++; }
+    if (!failed.length) { await putDoc(mark, "misc", { at: done?.at ?? now, checkedAt: now, pets, until }); placed++; }
     if (placed >= 3) break;
   }
   return placed ? `held the pets of ${placed} markets` : null;

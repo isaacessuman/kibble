@@ -93,7 +93,7 @@ export function PetSheet({ p, riddles }: { p: PetMeta; riddles: { cracked: numbe
     <div className="ko-card ko-tape" aria-label={`${p.name}'s sheet`}>
       <span className="ko-lbl"><PetLink id={p.id} pets={{ [p.id]: p }}>{p.name}&rsquo;s sheet</PetLink></span>
       <dl className="ko-sheet">{rows.map(([k, v]) => <div key={k}><dt>{k}</dt><dd className="ko-mono">{v}</dd></div>)}</dl>
-      <p className="ko-tape__note">Every pet gets a hard riddle of the day. Measured, a small brain cracks about 65% of them, a medium one 73% and a big one 85%, so {p.name}&rsquo;s {b.tier} brain is an edge or a handicap, never a sure thing. Riddles are drawn at random and a model referee judges the answer.</p>
+      <p className="ko-tape__note">Every pet gets a hard riddle of the day and answers it with the same pinned model, signed in a NEAR AI Cloud enclave, so a pet&rsquo;s brain size and level don&rsquo;t change its chance here: measured, that model cracks about {Math.round(((signedOdds as { riddle?: { rate?: number | null } }).riddle?.rate ?? 0.85) * 100)}% of hard riddles. A model referee judges the answer and signs its verdict.</p>
     </div>
   );
 }
@@ -352,20 +352,9 @@ export function maxProfitableBuy(m: Market, i: number, fresh: boolean, firstTrad
   return Math.floor(good * 100) / 100;
 }
 
-/** The buy (NEAR) that earns the most if the pick wins (audit 27 Oct): the "Max profit" chip. Profit
-    if it wins rises, peaks and falls back to nothing at maxProfitableBuy, so the peak is searched between
-    0 and there. 0 when no buy can profit. */
-export function bestProfitBuy(m: Market, i: number, fresh: boolean, firstTrade = false): number {
-  const top = maxProfitableBuy(m, i, fresh, firstTrade);
-  if (!top) return 0;
-  const gain = (a: number) => preview(m, i, "buy", a, 0, fresh, firstTrade).pays - a;
-  let lo = 0.01, hi = top;
-  for (let k = 0; k < 60; k++) {
-    const a = lo + (hi - lo) / 3, c = hi - (hi - lo) / 3;
-    if (gain(a) < gain(c)) lo = a; else hi = c;
-  }
-  return Math.max(0.01, Math.floor(((lo + hi) / 2) * 100) / 100);
-}
+/* No "Max profit" chip (audit 28 Oct): the buy that earns most if the pick wins pushes the price to
+   about 95%, so at the market's own odds it loses most of the stake. A button that reads as the smart
+   buy must not suggest that. The quick amounts below keep buys to a sensible share of the depth. */
 
 /** Quick amounts sized to a market's depth (b): a tenth, a quarter and a half of it, so the buttons
     suggest buys that move the price sensibly rather than past the point of profit. */
@@ -507,7 +496,7 @@ function IntentSteps({ st }: { st: string }) {
     <ol className="ko-steps" aria-label="Cross-chain progress">
       {steps.map(([k, t], n) => <li key={k} className={failed ? "" : n < at || st === "SUCCESS" ? "is-done" : n === at ? "is-now" : ""}>{t}</li>)}
       {failed && <li className="is-bad">{STATUS_TEXT[st] ?? st}</li>}
-      {st === "SUCCESS" && <li className="is-now">Check Your positions: the shares appear there within a minute. If they don’t, the market refused the bet (it had closed, or the price moved past the floor) and sent the NEAR back to the sender.</li>}
+      {st === "SUCCESS" && <li className="is-now">Check Your positions: the shares appear there within a minute. If they don’t, the market refused the bet (it had closed, or the price moved past the floor) and paid the NEAR to your NEAR account instead.</li>}
     </ol>
   );
 }
@@ -563,7 +552,6 @@ export function Ticket({ m, i, pet, pets = {}, holding, fresh, onDone, accent = 
   const pv = preview(m, i, side, side === "buy" ? amount : Math.min(amount, holding), holding, fresh, firstTrade);
   // a buy that would pay less than it costs even if the pick wins is refused, with the largest that can profit
   const maxWin = useMemo(() => maxProfitableBuy(m, i, fresh, firstTrade), [m, i, fresh, firstTrade]);
-  const bestWin = useMemo(() => bestProfitBuy(m, i, fresh, firstTrade), [m, i, fresh, firstTrade]);
   const losing = side === "buy" && amount >= minBuy && pv.pays <= amount;
   const closed = !tradable(m);
   const slip = useSlippage();
@@ -610,7 +598,7 @@ export function Ticket({ m, i, pet, pets = {}, holding, fresh, onDone, accent = 
       {!buyOnly && <div className="ko-seg" role="tablist"><button type="button" role="tab" aria-selected={side === "buy"} className={side === "buy" ? "is-on is-buy" : ""} onClick={() => setSide("buy")}>Buy</button><button type="button" role="tab" aria-selected={side === "sell"} className={side === "sell" ? "is-on is-sell" : ""} onClick={() => { setSide("sell"); setAmount(holding); setPay("near"); }}>Sell</button></div>}
       {pay === "near" && <>
         <label className="ko-amount"><span>{side === "buy" ? "Amount" : "Shares"}</span><input inputMode="decimal" value={amt.text} onChange={(e) => amt.onChange(e.target.value)} aria-label={side === "buy" ? "NEAR to spend" : "Shares to sell"} /><em>{side === "buy" ? "NEAR" : "shares"}</em></label>
-        <div className="ko-chips">{(side === "buy" ? quickAmounts(m) : [0.25, 0.5, 1]).map((v) => <button key={v} type="button" onClick={() => setAmount(side === "buy" ? +(amount + v).toFixed(3) : v === 1 ? holding : +(holding * v).toFixed(6))}>{side === "buy" ? `+${v}` : `${v * 100}%`}</button>)}{side === "buy" && bestWin > 0 && <button type="button" title="The buy that earns the most if your pick wins" onClick={() => setAmount(bestWin)}>Max profit {nearFmt(bestWin)}</button>}</div>
+        <div className="ko-chips">{(side === "buy" ? quickAmounts(m) : [0.25, 0.5, 1]).map((v) => <button key={v} type="button" onClick={() => setAmount(side === "buy" ? +(amount + v).toFixed(3) : v === 1 ? holding : +(holding * v).toFixed(6))}>{side === "buy" ? `+${v}` : `${v * 100}%`}</button>)}</div>
         <div className="ko-sum">{side === "buy" ? <>
           <div><span>You receive (est.)</span><b>{nearFmt(pv.shares)} shares</b></div><div title="If the price moves further than your max slippage before the trade lands, it doesn’t go through and your NEAR stays with you."><span>Receive at least</span><b>{nearFmt(least)} shares</b></div><div><span>Average price</span><b>{pv.avg.toFixed(3)}</b></div><div><span>Price after your buy</span><b>{pv.priceAfter.toFixed(3)}</b></div><div><span>Price impact</span><b className={impactLevel(impact) ? "is-warn" : ""}>{impact.toFixed(2)}%</b></div><div><span>Fee ({feePct(m.prices[i] / 1e6).toFixed(1)}%, half to the pet){fresh || firstTrade ? " + one-off storage" : ""}</span><b>{nearFmt(pv.fee + storageDue(m.id, fresh, firstTrade), 3)}</b></div><div className="is-pay"><span>Pays if {riddle ? (i === 0 ? "it cracks it" : "it misses") : `${name} ${m.kind.kind === "season" ? "tops the season" : "wins"}`}</span><b>{nearFmt(pv.pays)} NEAR</b></div>
         </> : <>
@@ -707,7 +695,7 @@ function PnL({ p, m, out }: { p: Position; m: Market; out: Array<{ i: number; sh
   const one = out.length === 1 ? out[0] : null;
   return (
     <span className="ko-pnl">
-      {one && <span>Avg {(yocto(p.paid_in) / Math.max(one.sh, 1e-9)).toFixed(2)}</span>}
+      {one && <span title="What you put in, less what you took out, per share you hold (fees and storage included)">Net cost a share {(Math.max(0, net) / Math.max(one.sh, 1e-9)).toFixed(2)}</span>}
       <span>Paid {nearFmt(net)}</span>
       <span title={m.status === "open" ? "What selling everything right now would pay, after fees: below what you paid just after buying, since your own buy moved the price" : undefined}>{m.status === "open" ? "If sold now" : p.claimed ? "Claimed" : "Due"} {nearFmt(now)}</span>
       <b className={pnl >= 0 ? "is-up" : "is-down"}>{pnl >= 0 ? "+" : "−"}{nearFmt(Math.abs(pnl))} NEAR{net > 0 ? ` (${pnl >= 0 ? "+" : "−"}${Math.abs((pnl / net) * 100).toFixed(1)}%)` : ""}</b>
@@ -758,10 +746,10 @@ export function Rules({ m, pets }: { m: Market; pets: Record<string, PetMeta> })
   const s = subject(m, pets);
   const k = m.kind;
   const resolves = k.kind === "duel" ? <>This market resolves to the pet the arena contract records as the winner of duel #{k.duel_id}. At the bell the riddle’s hash is sealed on chain; both pets answer without owner whispers and the referee model judges both replies.</>
-    : k.kind === "riddle" ? <>This market resolves <b>Yes</b> if {s?.name ?? "the pet"} answers the sealed riddle correctly (the answer or an accepted alternative), as marked by the referee, and <b>No</b> otherwise. The riddle is drawn when the market opens, from the hard riddles, and its salted hash posted on chain before anyone trades; after the close the pet answers on its own, at the level it had when the market opened.</>
-    : k.kind === "tournament" ? <>This market resolves to the pet that wins the Sunday tournament ({k.week}): a {m.outcomes.length}-pet bracket of riddles (with an odd number in a round, one pet gets a bye), judged by the referee model, with no owner whispers.</>
+    : k.kind === "riddle" ? <>This market resolves <b>Yes</b> if {s?.name ?? "the pet"} answers the sealed riddle correctly (the answer or an accepted alternative), as marked by the referee, and <b>No</b> otherwise. The riddle is drawn when the market opens, from the hard riddles, and its salted hash posted on chain before anyone trades; after the close the pet answers on its own, with the same pinned, signed model every pet uses (so its level doesn&rsquo;t change the odds), and a signed referee verdict settles it.</>
+    : k.kind === "tournament" ? <>This market resolves to the pet that wins the Sunday tournament ({k.week}): a {m.outcomes.length}-pet bracket of riddles (with an odd number in a round, one pet gets a bye), judged by the referee model, with no owner whispers. Pairs are as listed in this market (1st v 2nd, 3rd v 4th…). Every pet answers with the same pinned model, so many matches are drawn (about half, measured): a drawn match goes to the higher-level pet, and on equal levels to the first of the pair. That makes level and draw position count for a lot.</>
     : <>This market resolves to the pet in its field with the most Sunday-tournament points over {SEASON_NAMES[k.season] ?? k.season}: 1 for playing, 1 for each riddle won, 1 more for the title. Ties go to more titles, more riddles won, the higher level, then the older pet. A Sunday played as a signed bracket counts from its result on chain.</>;
-  const source = k.kind === "duel" ? <>{acct(ARENA_ACCT)} · duel #{k.duel_id} (read by the odds contract itself)</> : <>Kibble’s brain {acct(BRAIN)}, posted to {acct(ODDS)}{k.kind === "riddle" ? " with the riddle’s sealed hash" : ""}</>;
+  const source = k.kind === "duel" ? <>{acct(ARENA_ACCT)} · duel #{k.duel_id} (winner written by Kibble’s brain, read by the odds contract itself)</> : <>Kibble’s brain {acct(BRAIN)}, posted to {acct(ODDS)}{k.kind === "riddle" ? " with the riddle’s sealed hash" : ""}</>;
   const voids = k.kind === "duel" ? "a draw, a riddle that doesn’t match the seal, or no result within a day of the bell"
     : k.kind === "riddle" ? "no result within a day of the close"
     : k.kind === "tournament" ? "a champion outside this field, or no result within a week"
@@ -774,12 +762,12 @@ export function Rules({ m, pets }: { m: Market; pets: Record<string, PetMeta> })
       <dl className="ko-dl">
         <dt>Resolution source</dt><dd>{source}</dd>
         <dt>Void</dt><dd>On {voids}. Everyone gets back what they put in, fees included, less the one-off storage charges (0.006 NEAR for a first position in a market, 0.002 on markets before 25 Oct, and 0.004 on an account's very first trade); if some traders already sold at a profit, refunds are shared pro rata from what is left.</dd>
-        <dt>Settling</dt><dd>{k.kind === "duel" ? "The odds contract reads the arena’s record; no one types the result in. The result is proposed and can be disputed for 2 hours (a day when results proposed or made final over the last day would cost the pool more than a tenth of its value; the exact time is shown above), like every market." : <>The brain posts a proposed resolution. After a 2-hour dispute period with no dispute it is final (a day when results proposed or made final over the last day would cost the pool more than a tenth of its value; the exact time is shown above). Anyone can dispute it in that time with a bond of a tenth of the house stake, at least 0.1 NEAR and at most 1 NEAR (returned if the result changes); a disputed market is settled by the admin, {acct(ADMIN)}, who can also hold any proposed result for review without a bond.</>}</dd>
+        <dt>Settling</dt><dd>{k.kind === "duel" ? "Kibble’s brain writes the duel’s winner to the arena contract after a model referee judges the two answers, and the odds contract reads that record itself. Unlike riddle and Sunday verdicts, a duel verdict isn’t signed by an enclave. The result is proposed and can be disputed for 2 hours (a day when results proposed or made final over the last day would cost the pool more than a tenth of its value; the exact time is shown above), like every market." : <>The brain posts a proposed resolution. After a 2-hour dispute period with no dispute it is final (a day when results proposed or made final over the last day would cost the pool more than a tenth of its value; the exact time is shown above). Anyone can dispute it in that time with a bond of a tenth of the house stake, at least 0.1 NEAR and at most 1 NEAR (returned if the result changes; kept by Kibble if it stands); a disputed market is settled by the admin, {acct(ADMIN)}, who can also hold any proposed result for review without a bond. If the admin hasn&rsquo;t ruled 3 days after a dispute, the market is void and everyone is refunded.</>}</dd>
         <dt>Can’t trade it</dt><dd>{barred}; the contract refuses them.{m.barred?.length ? ` (${m.barred.join(", ")})` : ""}</dd>
-        <dt>Opening odds</dt><dd>New markets start at the odds measured for each brain (how often it cracks a riddle of each difficulty, judged by the same referee), so a pet&rsquo;s level is already in the price; older markets opened at even odds. Every pet starts at 2% at least.</dd>
+        <dt>Opening odds</dt><dd>New markets open at measured odds: for riddles and Sundays, how often the pinned model cracks a riddle and how its matches split (draws included), judged by the same referee; for duels, each brain&rsquo;s measured rate. Older markets opened at even odds. Every outcome starts at 2% at least, 5% in a two-way market.</dd>
         <dt>Fees</dt><dd>{FEE_RATE} × p × (1 − p) per share, half to the pet and half to the house: {+(FEE_RATE * 50).toFixed(1)}% of a trade at even odds, less on favourites, more on long shots.</dd>
         <dt>Pays</dt><dd>1 NEAR for each share of the right answer, claimable any time after: claims never expire.</dd>
-        <dt>House risk</dt><dd>At most {nearFmt(yocto(m.max_house_loss))} NEAR on this market (b·ln n), set aside when it opened.</dd>
+        <dt>House risk</dt><dd>At most {nearFmt(yocto(m.max_house_loss))} NEAR on this market (b·ln n at even odds, b·ln(1/p) from the cheapest opening price otherwise), set aside when it opened.</dd>
       </dl>
       <span className="ko-small">The rules decide, not the title. <a href="/odds/rules">How Kibble Odds works</a></span>
     </div>
@@ -902,7 +890,7 @@ export function FillsTable({ fills, markets, pets, only, compact = false }: { fi
   const rows = fills.filter((f) => !only || only(markets.find((m) => m.id === f.market_id)));
   const nameOf = (f: Fill) => { const m = markets.find((x) => x.id === f.market_id); return m ? `${outName(m, f.outcome, pets)}${m.kind.kind === "riddle" ? ` (${subject(m, pets)?.name ?? "riddle"})` : ""}` : `market ${f.market_id} · ${f.outcome}`; };
   const csv = () => {
-    const head = "time_utc,market,outcome,side,shares,near,price,fee_near";
+    const head = "time_utc,market,outcome,side,shares,near,near_per_share_all_in,fee_near";
     const body = rows.map((f) => { const sh = yocto(f.shares), n = yocto(f.near); return [new Date(ms(f.at)).toISOString(), f.market_id, `"${nameOf(f).replace(/"/g, "'")}"`, f.buy ? "buy" : "sell", sh.toFixed(6), n.toFixed(6), sh ? (n / sh).toFixed(4) : "", yocto(f.fee).toFixed(6)].join(","); });
     const url = URL.createObjectURL(new Blob([[head, ...body].join("\n")], { type: "text/csv" }));
     const a = document.createElement("a"); a.href = url; a.download = "kibble-odds-trades.csv"; a.click(); URL.revokeObjectURL(url);
@@ -911,7 +899,7 @@ export function FillsTable({ fills, markets, pets, only, compact = false }: { fi
     <div className={`ko-fills${compact ? " is-compact" : ""}`}>
       <div className="ko-fills__head"><span className="ko-lbl">Trade history</span>{rows.length > 0 && <button type="button" className="ko-mini" onClick={csv}>Export CSV</button>}</div>
       {rows.length ? <div className="ko-fills__table" role="table" aria-label="Your trades">
-        <div className="ko-fill is-head" role="row"><span>Time (UTC)</span><span>What</span><span>Side</span><span>Shares</span><span>Price</span><span>NEAR</span><span>Fee</span></div>
+        <div className="ko-fill is-head" role="row"><span>Time (UTC)</span><span>What</span><span>Side</span><span>Shares</span><span title="NEAR per share including fee and any storage charge, not the market price">Per share, all in</span><span>NEAR</span><span>Fee</span></div>
         {rows.slice(0, compact ? 8 : 50).map((f, k) => { const sh = yocto(f.shares), n = yocto(f.near); return (
           <div key={k} className="ko-fill" role="row"><span>{new Date(ms(f.at)).toISOString().slice(5, 16).replace("T", " ")}</span><span>{nameOf(f)}</span><span className={f.buy ? "is-up" : "is-down"}>{f.buy ? "Buy" : "Sell"}</span><span>{nearFmt(sh)}</span><span>{sh ? (n / sh).toFixed(3) : "–"}</span><span>{nearFmt(n)}</span><span>{nearFmt(yocto(f.fee), 3)}</span></div>
         ); })}

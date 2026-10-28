@@ -143,8 +143,8 @@ export function EarnClient() {
 
         <div className="bk-stats">
           <div className="bk-card"><span className="bk-lbl">TVL</span><b className="bk-big">{fmt(pool?.value, 2)} Ⓝ</b><span className="bk-muted">total value locked, from the contract</span></div>
-          <div className="bk-card"><span className="bk-lbl">KLP price</span><b className="bk-big">{sharePrice.toFixed(4)} Ⓝ</b><span className="bk-muted">{data?.apr ? `7-day return, annualized ${data.apr.apr >= 0 ? "+" : "−"}${Math.abs(data.apr.apr * 100).toFixed(1)}% · fees and market results, past, not a promise` : "Return shows after 7 days of price history · started at 1.0000"}</span></div>
-          <div className="bk-card"><span className="bk-lbl">Max exposure</span><b className="bk-big">{fmt(pool?.max_loss_open, 3)} Ⓝ</b><span className="bk-muted">the most {pool?.open_markets ?? 0} open markets can still lose</span></div>
+          <div className="bk-card"><span className="bk-lbl">Value per share</span><b className="bk-big">{sharePrice.toFixed(4)} Ⓝ</b><span className="bk-muted">Not a return figure: deposits and withdrawals move it as well as fees and market results (audit 28 Oct)</span></div>
+          <div className="bk-card"><span className="bk-lbl">At risk</span><b className="bk-big">{fmt(pool?.max_loss_open, 3)} Ⓝ</b><span className="bk-muted">the most the bets placed so far on {pool?.open_markets ?? 0} open markets can cost. New bets can raise it up to the {fmt(pool?.reserved, 3)} Ⓝ reserved; one market may reserve at most 40% of the pool, all of them 90%</span></div>
         </div>
 
         <div className="bk-card">
@@ -222,7 +222,7 @@ export function EarnClient() {
         )}
         {done && <p className="bk-note bk-ok" role="status">{done}</p>}
         {error && <p className="bk-note bk-bad" role="alert">{error}</p>}
-        <p className="bk-risk">While markets are open, deposits are priced at the pool&apos;s best case and withdrawals at its worst, so withdrawing straight away returns less than you put in (shown above; more while many markets are open). A withdrawal is fixed at that worst case: if open markets later end well, the shares you kept get the gain, not the ones you sold. Withdrawals open an hour after your last deposit; deposits and withdrawals both wait ten minutes after your own trade. A first deposit keeps 0.003 NEAR for storage. You can lose part of what you put in if markets go against the house. Pets never move your money. <Link href="/odds/rules">How the markets work</Link></p>
+        <p className="bk-risk">While markets are open, deposits are priced at the pool&apos;s best case and withdrawals at its worst, so withdrawing straight away returns less than you put in (shown above; more while many markets are open). A withdrawal is fixed at that worst case: if open markets later end well, the shares you kept get the gain, not the ones you sold. Withdrawals open an hour after your last deposit; deposits and withdrawals both wait ten minutes after your own trade. A first deposit keeps 0.003 NEAR for storage. You can lose part of what you put in if markets go against the house: as much as the reserved part, up to 90% of the pool. Reserved money frees as each market ends, which for a season is its last Sunday plus up to a day for disputes. Who runs it: kibble.near is the admin. It can pause a market, rule on a disputed result, void a paused market, and it holds the contract's upgrade key. Pets never move your money. <Link href="/odds/rules">How the markets work</Link></p>
       </aside>
     </div>
   );

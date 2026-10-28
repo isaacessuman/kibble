@@ -8,7 +8,7 @@ import { useWallet, describeTxError } from "@/lib/wallet";
 import { cost as lmsrCost, prices, proceedsFor, sharesFor, toYocto, yocto } from "@/lib/odds-math";
 import { TvChart, type ChartEvent, type ChartTrade } from "./tv-chart";
 import { AlertCard, FEE_RATE, tradable, FillsTable, NotLive, NotesCard, ODDS, useFills, ToastHost, ImpactNote, SlippagePicker, impactLevel, impactPct, runTx, useQuoteFlash, useSlippage, Positions, ProposalCard, buyFee, sellFee, Rules, SEASON_NAMES, Ticket, Timeline, useDecimal, left, ms, nearFmt, title, useHistory, useMarket, useOdds, usePositions, type Market, type PetMeta, type Trade , brainOf } from "../odds/shared";
-import { PetLink, PetProfileHost, bestProfitBuy, maxProfitableBuy, pricedQ, quickAmounts, storageDue, useFirstTrade } from "../odds/shared";
+import { PetLink, PetProfileHost, maxProfitableBuy, pricedQ, quickAmounts, storageDue, useFirstTrade } from "../odds/shared";
 import "../odds/odds.css";
 
 /* Trade (Binance daylight, Trade B), after the split Isaac chose on 24 Oct: season shares only.
@@ -68,7 +68,7 @@ function Ladder({ m, o }: { m: Market; o: number }) {
   const q = pricedQ(m), b = yocto(m.b), now = m.prices[o] / 1e6;
   const asks = [8, 5, 3, 2, 1, 0.5].map((n) => { const sh = sharesFor(q, b, o, n - buyFee(n, now)); const a = q.slice(); a[o] += sh; return { price: prices(a, b)[o], size: sh, near: n }; });
   // sells can only return shares people hold; once the size reaches all of them, stop
-  const bids = [0.5, 1, 2, 3, 5, 8].map((n) => { const sh = Math.min(q[o], n / Math.max(now, 0.01)); const a = q.slice(); a[o] -= sh; return { price: prices(a, b)[o], size: sh, near: (() => { const g = proceedsFor(q, b, o, sh); return g - sellFee(g, sh); })() }; })
+  const bids = [0.5, 1, 2, 3, 5, 8].map((n) => { const sh = Math.min(yocto(m.shares[o]), n / Math.max(now, 0.01)); const a = q.slice(); a[o] -= sh; return { price: prices(a, b)[o], size: sh, near: (() => { const g = proceedsFor(q, b, o, sh); return g - sellFee(g, sh); })() }; })
     .filter((x, i, all) => x.size > 1e-9 && (i === 0 || x.size > all[i - 1].size + 1e-9));
   const [cum, setCum] = useState(false);
   const maxS = Math.max(...asks.map((a) => a.size), ...bids.map((x) => x.size), 0.0001);
@@ -120,7 +120,6 @@ function OrderForm({ m, o, pet, holding, fresh, onDone, exact = false, demo = fa
   const buyImpact = impactPct(p0, buyAvg, "buy");
   // a buy that would pay less than it costs even if this pet tops the season is refused
   const maxWin = useMemo(() => maxProfitableBuy(m, o, fresh, firstTrade), [m, o, fresh, firstTrade]);
-  const bestWin = useMemo(() => bestProfitBuy(m, o, fresh, firstTrade), [m, o, fresh, firstTrade]);
   const losing = payNear >= minBuy && getSh <= payNear;
   // sell
   const sh = Math.min(sell, holding);
@@ -159,7 +158,7 @@ function OrderForm({ m, o, pet, holding, fresh, onDone, exact = false, demo = fa
             <div className="kt-pcts">{[1, 5, 10, 25].map((v) => <button key={v} type="button" onClick={() => qtyBox.set(v)}>{v}</button>)}</div>
           </> : <>
             <label className="kt-field"><span>Spend</span><input inputMode="decimal" value={spendBox.text} onChange={(e) => spendBox.onChange(e.target.value)} aria-label="NEAR to spend" /><em>NEAR</em></label>
-            <div className="kt-pcts">{quickAmounts(m).map((v) => <button key={v} type="button" onClick={() => setSpend(v)}>{v}</button>)}{bestWin > 0 && <button type="button" title="The buy that earns the most if this pet tops the season" onClick={() => setSpend(bestWin)}>Max profit {nearFmt(bestWin)}</button>}</div>
+            <div className="kt-pcts">{quickAmounts(m).map((v) => <button key={v} type="button" onClick={() => setSpend(v)}>{v}</button>)}</div>
             {losing && <p className="kt-warn" role="alert">This pays {nearFmt(getSh)} NEAR if {S.split("/")[0]} tops the season: less than the {nearFmt(payNear)} NEAR it costs. The market isn&rsquo;t deep enough for a buy this big. {maxWin > 0 ? `Buy ${nearFmt(maxWin)} NEAR or less.` : "No buy here can profit right now."}</p>}
           </>}
           <div className="kt-quote">
@@ -369,6 +368,11 @@ export function TradeClient() {
   const hi24 = Math.max(now, ...day.map((s) => s.p)), lo24 = Math.min(now, ...day.map((s) => s.p));
   const own24 = (md?.trades ?? []).filter((t) => t.outcome === o && ms(t.at) >= dayAgo);
   const vol24 = own24.reduce((a, t) => a + yocto(t.near), 0), sh24 = own24.reduce((a, t) => a + yocto(t.shares), 0);
+  // the contract keeps the last 60 trades of a market: once full, a log that starts inside the last day
+  // can't say what the price was 24 h ago, so the 24 h figures are hidden instead of guessed (audit 28 Oct)
+  const log = md?.trades ?? [];
+  const cut = log.length >= 60 && log.length > 0 && ms(log[0].at) > dayAgo;
+  const na = "not enough history";
   const pos = positions.find((p) => p.market_id === m.id);
   const st = info?.rows?.find((r) => r.id === m.outcomes[o]);
   const pairs = m.outcomes.map((id, i) => ({ i, id, p: pets[id], pts: info?.rows?.find((r) => r.id === id)?.points ?? 0 })).filter((r) => !search || (r.p?.name ?? r.id).toLowerCase().includes(search.toLowerCase())).sort((a, b) => m.prices[b.i] - m.prices[a.i]);
@@ -381,7 +385,7 @@ export function TradeClient() {
       <div className="kt-panel kt-ticker">
         <span className="kt-pair">{pet && <img src={pet.art} alt="" width={30} height={30} />}<span><b>{sym(pet, m.outcomes[o], seasonOf(m))}/NEAR</b><em>{title(m, pets)} · ends {new Date(ms(m.close_at)).toUTCString().slice(5, 11)}{pet ? <> · <PetLink id={m.outcomes[o]} pets={pets} m={m}>About {pet.name}</PetLink></> : null}</em></span></span>
         <span className="kt-big"><b className={chg >= 0 ? "is-up" : "is-dn"}>{now.toFixed(3)}</b><em>{Math.round(now * 100)}% chance to top the season</em></span>
-        {[["24h change", `${ch24 >= 0 ? "+" : ""}${ch24.toFixed(1)} pts · ${ch24pct >= 0 ? "+" : ""}${ch24pct.toFixed(1)}%`, ch24 >= 0 ? "is-up" : "is-dn"], ["24h high", hi24.toFixed(3), ""], ["24h low", lo24.toFixed(3), ""], ["24h vol (shares · NEAR)", `${nearFmt(sh24)} · ${nearFmt(vol24)}`, ""], ["24h trades", String(own24.length), ""], ["Season change", `${chg >= 0 ? "+" : ""}${chg.toFixed(1)} pts`, chg >= 0 ? "is-up" : "is-dn"], ["Season high · low", `${hi.toFixed(3)} · ${lo.toFixed(3)}`, ""], ["Points", String(st?.points ?? 0), ""], ["Closes", m.open ? `in ${left(m.close_at)}` : "closed", ""]].map(([k, v, c]) => <span key={k} className="kt-stat"><em>{k}</em><b className={c}>{v}</b></span>)}
+        {[["24h change", cut ? na : `${ch24 >= 0 ? "+" : ""}${ch24.toFixed(1)} pts · ${ch24pct >= 0 ? "+" : ""}${ch24pct.toFixed(1)}%`, cut ? "" : ch24 >= 0 ? "is-up" : "is-dn"], ["24h high", cut ? na : hi24.toFixed(3), ""], ["24h low", cut ? na : lo24.toFixed(3), ""], ["24h vol (shares · NEAR)", cut ? na : `${nearFmt(sh24)} · ${nearFmt(vol24)}`, ""], ["24h trades", cut ? na : String(own24.length), ""], ["Season change", `${chg >= 0 ? "+" : ""}${chg.toFixed(1)} pts`, chg >= 0 ? "is-up" : "is-dn"], ["Season high · low", `${hi.toFixed(3)} · ${lo.toFixed(3)}`, ""], ["Points", String(st?.points ?? 0), ""], ["Closes", m.open ? `in ${left(m.close_at)}` : "closed", ""]].map(([k, v, c]) => <span key={k} className="kt-stat"><em>{k}</em><b className={c}>{v}</b></span>)}
         <span className="kt-stat kt-rolling"><em>24h is rolling, times UTC</em><button type="button" className="kt-link" onClick={() => setPalette(palette.up === "#2ebd85" ? "cvd" : "classic")}>{palette.up === "#2ebd85" ? "Colour-blind colours" : "Green/red colours"}</button></span>
       </div>
       <div className="kt-main">

@@ -55,7 +55,7 @@ export function VerifyCard({ m, r, notes }: { m: Market; r: Reveal & { proof?: P
       const winner = m.winner === null ? null : m.winner === 0;
       setSteps([
         { ok: Boolean(lock) && riddleHash === lock, detail: `sha256 of the riddle, its answers and salt = ${short(riddleHash)}; locked on chain: ${short(lock)}` },
-        { ok: reqHash === verdict.request_sha256 && proof.request_text.includes(r.text) && proof.request_text.includes(referee.model), detail: `the question asked ${referee.model} about this riddle; its sha256 ${short(reqHash)} is the one the contract stored` },
+        { ok: reqHash === verdict.request_sha256 && (proof.request_text.includes(r.text) || proof.request_text.includes(JSON.stringify(r.text).slice(1, -1))) && proof.request_text.includes(referee.model), detail: `the question asked ${referee.model} about this riddle; its sha256 ${short(reqHash)} is the one the contract stored` },
         { ok: resHash === verdict.response_sha256 && proof.signed_text === `${referee.model}:${reqHash}:${resHash}` && signer === referee.address.toLowerCase() && (winner === null || winner === verdict.cracked), detail: `signature recovers to ${short(signer)}, the enclave key the contract trusts (${short(referee.address.toLowerCase())}); verdict: ${verdict.cracked ? "cracked" : "missed"}` },
       ]);
     } catch (e) {
@@ -67,7 +67,7 @@ export function VerifyCard({ m, r, notes }: { m: Market; r: Reveal & { proof?: P
 
   const items = [
     { n: 1, t: "Committed", when: lockedNote ? `${at(lockedNote.at)} · before any bet` : "before any bet", tone: "peach", body: "The riddle's fingerprint (a hash) went on chain when the market opened. Nobody, us included, can swap it now.", code: `sha256 ${short(m.sealed_hash ?? r.hash)}` },
-    { n: 2, t: "Judged", when: `${at(Date.parse(m.close_at) * 1e6 || 0)} · market closed`, tone: "lilac", body: `The pet answered on its own. The referee AI, sealed inside NEAR AI Cloud (${proof.model}), judged the answer and signed its verdict.`, code: `sig ${short(proof.signature)}` },
+    { n: 2, t: "Judged", when: `${at(m.close_at)} · market closed`, tone: "lilac", body: `The pet answered on its own. The referee AI, sealed inside NEAR AI Cloud (${proof.model}), judged the answer and signed its verdict.`, code: `sig ${short(proof.signature)}` },
     { n: 3, t: "Verified", when: "on chain", tone: "mint", body: "The contract matched the riddle to its fingerprint and the signature to the enclave's key before it would settle.", code: `signer ${short(proof.signing_address)}` },
   ];
   return (
