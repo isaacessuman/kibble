@@ -90,7 +90,11 @@ async function sizing(kind: "duel" | "riddle" | "tournament" | "season", n: numb
   const v = await poolValue();
   const b0 = v ? depthB(kind, n, v) : BigInt(fallbackB);
   if (!(await takesOpening())) return { o: undefined, stake: stakeOf(BigInt(fallbackB), n) };
-  const b = tiltedB(b0, ppm);
+  let b = tiltedB(b0, ppm);
+  // a tilted market's worst case (b·ln(1/p_min)) can pass the contract's cap of 40% of the pool for one
+  // market (28 Oct: W44 at measured odds needed 7.6 of a 6.8 NEAR cap): its depth shrinks to fit, at 38%
+  const stake = stakeOf(b, n, ppm);
+  if (v && stake > 0.38 * v) b = (b * BigInt(Math.floor(((0.38 * v) / stake) * 1e6))) / 1_000_000n;
   return { o: { prices: ppm, b: b.toString(), ...(order ? { order } : {}) }, stake: stakeOf(b, n, ppm) };
 }
 
