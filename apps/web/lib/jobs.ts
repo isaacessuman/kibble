@@ -25,6 +25,8 @@ export type JobKind = {
 
 /** The arena's job fee (arena.kibble.near job_fee_bps, 1000 since 26 Oct). */
 export const JOB_FEE_PERCENT = 10;
+/** The open kind: any writing job, described in the poster's own words. */
+export const OPEN_KIND = "anything";
 export const ON_CHAIN_KINDS: JobFamily[] = ["naming", "summary", "writing"];
 export const MIN_BRIEF = 8;
 export const MAX_BRIEF = 2000;
@@ -159,6 +161,19 @@ export const JOB_KINDS: JobKind[] = [
     bounty: 0.15,
     instruction: "Write a gentle bedtime story in under 180 words with the child's name in it, a small kind turn in the middle, and a sleepy ending. Simple sentences, nothing scary.",
     maxTokens: 380,
+  },
+  {
+    // the open job (Isaac, 28 Oct): any writing a pet can do, in the poster's own words. Its brief is
+    // checked before it is posted (lib/brief-check.ts), and the pet still turns down what it can't write
+    id: OPEN_KIND,
+    family: "writing",
+    label: "Something else",
+    blurb: "Any writing job, in your own words. Up to about 300 words back.",
+    example: "Write a short, warm message for my team's group chat: we shipped the app today after three months, thank everyone, and say lunch is on me Friday.",
+    bounty: 0.1,
+    instruction:
+      "Do exactly what the brief asks, in plain text, under 300 words. If it asks for something that can't be done in writing (running code, sending money, files, links, real-world errands), or anything harmful, hateful, sexual or illegal, say kindly in one sentence that you can't take that job, and nothing else.",
+    maxTokens: 600,
   },
 ];
 

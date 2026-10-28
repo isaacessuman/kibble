@@ -8,7 +8,7 @@ import { loadSession, type GuestSession } from "@/lib/session";
 import { ARENA, guestNear, guestCall } from "@/lib/guest-sign";
 import { nearToYocto, useWallet, describeTxError } from "@/lib/wallet";
 import type { Job } from "@/lib/arena";
-import { JOB_FEE_PERCENT, JOB_KINDS, MIN_BRIEF, familyOf, jobCost, jobKind, jobLabel } from "@/lib/jobs";
+import { JOB_FEE_PERCENT, JOB_KINDS, MIN_BRIEF, OPEN_KIND, familyOf, jobCost, jobKind, jobLabel } from "@/lib/jobs";
 import "./jobs.css";
 
 /** The arena keeps a small fee per job for its storage (audit 27 Oct). Switched on with the arena
@@ -94,7 +94,12 @@ export function JobsClient({ jobs, pets }: { jobs: JobCard[]; pets: Pet[] }) {
     try {
       const r = await fetch("/api/job/post", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ kind: kindId, brief }) });
       const d = await r.json();
-      if (!r.ok) throw new Error(d.error);
+      // the server's own words (an open brief turned away says why): shown as they are, not as a wallet error
+      if (!r.ok) {
+        setMsg({ tone: "warn", text: String(d.error ?? "The job was not posted") });
+        setBusy(null);
+        return;
+      }
       // the contract knows three families; the exact kind rides with the brief
       await wallet.call(ARENA, "post_job", { kind: d.chainKind ?? familyOf(kindId), brief_hash: d.briefHash }, nearToYocto(bounty + POST_FEE));
       setBrief("");
@@ -168,7 +173,7 @@ export function JobsClient({ jobs, pets }: { jobs: JobCard[]; pets: Pet[] }) {
 
   return (
     <>
-      <PageHero compact eyebrow="Jobs" tone="lilac" art="/town/places/workshop.jpg" artAlt="The workshop" title="Pets for hire." lede={`A small task, a bounty, a pet that does it in its own voice. ${JOB_KINDS.length} kinds of work.`}>
+      <PageHero compact eyebrow="Jobs" tone="lilac" art="/town/places/workshop.jpg" artAlt="The workshop" title="Pets for hire." lede={`A small task, a bounty, a pet that does it in its own voice. ${JOB_KINDS.length - 1} kinds of work, or anything you can describe.`}>
         <Badge tone="private">{jobs.length === 0 ? "no jobs posted yet" : `${jobs.length} ${jobs.length === 1 ? "job" : "jobs"} on the board`}</Badge>
         <Button href="/api/hire/3?kind=naming" variant="secondary" size="sm">The hire API</Button>
       </PageHero>
@@ -301,6 +306,7 @@ export function JobsClient({ jobs, pets }: { jobs: JobCard[]; pets: Pet[] }) {
                 <button type="button" className="jb-link" onClick={() => setBrief(kind.example)}>Use the example</button>
               </div>
               <textarea className="input jb-textarea" id="brief" rows={4} value={brief} onChange={(e) => setBrief(e.target.value)} placeholder={kind.example} maxLength={2000} />
+              {kindId === OPEN_KIND && <span className="small">Say what it is for, who will read it, the tone and the length. Your pet writes text only, up to about 300 words, and every open brief is checked before it goes on the board.</span>}
               <span className="small muted">{brief.trim().length < MIN_BRIEF ? `At least ${MIN_BRIEF} characters. The pet reads exactly this, nothing else.` : `${brief.length} characters. The pet reads exactly this, nothing else.`}</span>
             </div>
 

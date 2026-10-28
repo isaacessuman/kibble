@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { storeBrief } from "@/lib/arena";
-import { JOB_KINDS, MAX_BRIEF, MIN_BRIEF, familyOf, isJobKind } from "@/lib/jobs";
+import { JOB_KINDS, MAX_BRIEF, MIN_BRIEF, OPEN_KIND, familyOf, isJobKind } from "@/lib/jobs";
+import { checkBrief } from "@/lib/brief-check";
 import { callerIp, rateLimit } from "@/lib/ratelimit";
 
 export const runtime = "nodejs";
@@ -24,6 +25,11 @@ export async function POST(req: Request) {
     await rateLimit("job-post", callerIp(req), 30, 60 * 60 * 1000);
   } catch (e) {
     return NextResponse.json({ error: e instanceof Error ? e.message : "Slow down" }, { status: 429 });
+  }
+  // an open job is read first: the board is public and the pet does what the brief says
+  if (kind === OPEN_KIND) {
+    const v = await checkBrief(brief);
+    if (!v.ok) return NextResponse.json({ error: v.reason }, { status: 422 });
   }
   const stored = await storeBrief(kind, brief);
   return NextResponse.json({ ...stored, chainKind: familyOf(kind) });
