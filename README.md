@@ -128,11 +128,33 @@ Without Supabase keys the app keeps the diary in `apps/web/.kibble-data`. Withou
 
 ## Repository
 
-- `contracts/pets`: NFT, ledger, feeding, inference charging, XP, shelter, Intents receiver (76 tests)
-- `contracts/arena`: duels, jobs, fixed-price sales (31 tests)
+- `contracts/pets`: NFT, ledger, feeding, inference charging, XP, shelter, savings jar, Base pocket, Intents receiver (195 tests)
+- `contracts/arena`: duels, jobs, fixed-price sales (95 tests)
+- `contracts/odds`: prediction markets, backer pool, signed referee verdicts (141 tests)
 - `apps/web`: the app, the brain routes, the diary, Intents, postcards
 - `content/`: eight personalities, 52 riddles
 - `docs/`: judge path, [judge Q&A](docs/JUDGE-QA.md), economics, audit, breeding sketch, November prep, video script
 - Design: the Kibble design system and the play-screen designs were made with Claude Design; the renders are in `apps/web/public/pets`
 
-Built by Isaac Essuman with Claude Code. Rules: https://nearhackathon.com/HACKATHON.md
+## How it was built
+
+- **When:** 21 Oct to 14 Nov 2026, inside the NEAR HACKATHON window (it opened with the announcement on 19 Oct). There is no code from before the hackathon.
+- **Team:** Isaac Essuman, solo.
+- **AI-written code:** almost all the code was written by Claude Code (Anthropic), working with Isaac. That covers the three contracts (`contracts/pets`, `contracts/arena`, `contracts/odds`), the web app (`apps/web`) and the libraries (`packages/kibble-kit`, `packages/kibble-mcp`).
+- **What Isaac did:**
+  - came up with the product and decided what was built;
+  - reviewed the code and every change before it shipped;
+  - chose every design;
+  - set the rules for money and safety;
+  - tested the flows on mainnet;
+  - ran every mainnet deploy and every payment himself.
+- **Reviews:** six rounds of security and fairness review, AI-assisted and checked by Isaac. Every finding was verified with tests or live reads, and every fix is listed in `docs/AUDIT-*.md` and `docs/ODDS-REVIEW-2026-10-28.md`.
+- **Design and media:** the design system and screen designs were made with Claude Design; the hero film was made with Higgsfield.
+- **Main open-source libraries:**
+  - Contracts: `near-sdk`, `near-contract-standards` (Rust).
+  - App: Next.js, React, `near-kit`, `@hot-labs/near-connect`, `viem`, `three`, `@gltf-transform`, `lightweight-charts`, `@noble/curves`, `@noble/hashes`, `@scure/base`, `openai` (the client used for NEAR AI Cloud), `sharp`, `qrcode`.
+  - MCP server: `@modelcontextprotocol/sdk`, `zod`.
+  - Tests: Vitest, Playwright, axe-core.
+- **Services:** NEAR AI Cloud (private inference), NEAR Intents, NEAR Chain Signatures, Supabase (the off-chain diary), Netlify (hosting).
+
+Rules: https://nearhackathon.com/HACKATHON.md
