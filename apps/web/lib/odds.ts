@@ -73,18 +73,29 @@ export const activeBrain = () => cached("odds:brain", 60_000, async () => {
   if (pending && Date.now() * 1e6 >= Number(pending[1])) return pending[0];
   return config?.brain ?? ODDS_BRAIN;
 });
-async function brainSigner(): Promise<Near | null> {
+async function brainSigner(previous = false): Promise<Near | null> {
   // when the chain can't say which brain is in force, sign nothing (a wrong key only burns gas): next pass retries
   const brain = await activeBrain().catch(() => null);
   if (!brain) return null;
-  const key = brain === ODDS_BRAIN && process.env.ODDS_BRAIN_KEY ? process.env.ODDS_BRAIN_KEY : brain === RELAYER ? process.env.RELAYER_PRIVATE_KEY : undefined;
+  const own = previous ? process.env.ODDS_BRAIN_KEY_PREV : process.env.ODDS_BRAIN_KEY;
+  const key = brain === ODDS_BRAIN && own ? own : brain === RELAYER && !previous ? process.env.RELAYER_PRIVATE_KEY : undefined;
   if (!key) return null;
   return new Near({ network: NETWORK, keyStore: new InMemoryKeyStore({ [brain]: key }), defaultSignerId: brain });
 }
+/** The odds brain's key, or (while a key is being rotated, 28 Oct) the one before it if the chain doesn't
+    know the first: a key removed or not yet added on chain then doesn't stop the markets. */
+const missingKey = (e: unknown) => /access key|AccessKeyDoesNotExist|InvalidAccessKey|does not exist while viewing/i.test(e instanceof Error ? e.message : String(e));
 async function call(method: string, args: Record<string, unknown>, gas: `${number} Tgas` = "60 Tgas") {
   const s = await brainSigner();
   if (!s) throw new Error("No key for the odds brain in force");
-  const out = await s.call(ODDS, method, args, { gas });
+  let out: unknown;
+  try {
+    out = await s.call(ODDS, method, args, { gas });
+  } catch (e) {
+    const prev = missingKey(e) ? await brainSigner(true) : null;
+    if (!prev) throw e;
+    out = await prev.call(ODDS, method, args, { gas });
+  }
   forget("odds:markets:true");
   forget("odds:markets:false");
   return out;
