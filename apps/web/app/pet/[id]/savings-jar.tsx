@@ -19,6 +19,8 @@ const toNear = (y: string) => Number(BigInt(y) / 10n ** 18n) / 1e6;
 const toYocto = (n: number) => ((BigInt(Math.round(n * 1e6)) * YOCTO) / 1_000_000n).toString();
 const fmt = (n: number, d = 2) => n.toLocaleString("en-US", { minimumFractionDigits: d, maximumFractionDigits: d });
 const MIN_SAVE = 0.1;
+// contracts/pets/src/savings.rs MIN_JAR: a new jar starts at 1 NEAR, and a jar emptied part way keeps 1 NEAR
+const MIN_JAR = 1;
 const KEEP = 0.002;
 
 export const Leaf = ({ size = 18 }: { size?: number }) => (
@@ -58,12 +60,15 @@ export function SavingsJar({ petId, petName, bowlNear, isWalletOwner }: { petId:
   const max = mode === "save" ? Math.max(0, Math.floor((bowlNear - KEEP) * 100) / 100) : saved;
   const pick = mode === "save" ? Math.min(amount, max) : Math.min(amount, saved);
   const after = mode === "save" ? saved + pick : saved - pick;
+  // the smallest save: 1 NEAR into an empty jar, 0.1 NEAR on top of one (audit 28 Oct)
+  const minSave = saved > 0 ? MIN_SAVE : MIN_JAR;
+  const leavesTooLittle = mode === "unsave" && saved >= MIN_JAR && after > 1e-9 && after < MIN_JAR;
 
   const open = (m: "save" | "unsave") => {
     setNote(null);
     setMode(m);
     setToWallet(false);
-    setAmount(m === "save" ? Math.min(Math.max(MIN_SAVE, Math.round(line * 10) / 10), Math.max(0, Math.floor((bowlNear - KEEP) * 100) / 100)) : saved);
+    setAmount(m === "save" ? Math.min(Math.max(saved > 0 ? MIN_SAVE : MIN_JAR, Math.round(line * 10) / 10), Math.max(0, Math.floor((bowlNear - KEEP) * 100) / 100)) : saved);
   };
   const submit = async () => {
     setBusy(true);
@@ -119,7 +124,7 @@ export function SavingsJar({ petId, petName, bowlNear, isWalletOwner }: { petId:
           <div className="row" style={{ gap: 10, flexWrap: "wrap" }}>
             {isWalletOwner || previewing ? (
               <>
-                <Button onClick={() => open("save")} disabled={bowlNear - KEEP < MIN_SAVE}>Add to savings</Button>
+                <Button onClick={() => open("save")} disabled={bowlNear - KEEP < (saved > 0 ? MIN_SAVE : MIN_JAR)}>Add to savings</Button>
                 {saved > 0 && <Button variant="secondary" onClick={() => open("unsave")}>Withdraw</Button>}
               </>
             ) : (
@@ -139,14 +144,16 @@ export function SavingsJar({ petId, petName, bowlNear, isWalletOwner }: { petId:
             </fieldset>
           )}
           <label htmlFor="kb-jar-amt" className="kb-jar__amt"><span>{mode === "save" ? "How much to stake from the bowl" : "How much to take back"}</span><b>{fmt(pick)} NEAR</b></label>
-          <input id="kb-jar-amt" type="range" className="kb-jar__slider" min={mode === "save" ? MIN_SAVE : 0.01} max={Math.max(max, MIN_SAVE)} step={0.01} value={pick} onChange={(e) => setAmount(Number(e.target.value))} style={{ ["--p" as string]: `${(pick / Math.max(max, 0.01)) * 100}%` }} />
-          <div className="kb-jar__scale"><span>{mode === "save" ? fmt(MIN_SAVE) : "0.01"}</span><span>{mode === "save" ? `bowl: ${fmt(bowlNear)} NEAR` : `saved: ${fmt(saved)} NEAR`}</span></div>
+          <input id="kb-jar-amt" type="range" className="kb-jar__slider" min={mode === "save" ? minSave : 0.01} max={Math.max(max, minSave)} step={0.01} value={pick} onChange={(e) => setAmount(Number(e.target.value))} style={{ ["--p" as string]: `${(pick / Math.max(max, 0.01)) * 100}%` }} />
+          <div className="kb-jar__scale"><span>{mode === "save" ? fmt(minSave) : "0.01"}</span><span>{mode === "save" ? `bowl: ${fmt(bowlNear)} NEAR` : `saved: ${fmt(saved)} NEAR`}</span></div>
           <div className="kb-jar__proj">
             <b>{after > 0 ? `About ${fmt(after * rate, 2)} NEAR a year, or ${fmt(thoughtsPerDay(after, rate))} thoughts a day, for good.` : "The jar will be empty."}</b>
             <span className="small">{data.measured ? `At last week's rate, ${fmt(rate * 100, 1)}% a year.` : "An estimate at about 4.5% a year: NEAR staking's 5%, less Kibble's 10% of the yield. The real rate shows here after the first week."} {mode === "unsave" ? "Validators release it in about two days, or about four if a cycle is already under way." : "It starts earning from the next count, within about two days."}</span>
           </div>
+          {leavesTooLittle && <span className="small">A jar keeps at least 1 NEAR: take back {fmt(Math.max(0, saved - MIN_JAR))} NEAR or less, or all {fmt(saved)}.</span>}
+          {mode === "save" && saved === 0 && <span className="small muted">A new jar starts at 1 NEAR.</span>}
           <div className="row" style={{ gap: 10, flexWrap: "wrap" }}>
-            <Button onClick={submit} disabled={busy || pick < (mode === "save" ? MIN_SAVE : 0.01) || pick > max + 1e-9}>{busy ? "Sign in your wallet" : mode === "save" ? `Stake ${fmt(pick)} NEAR` : `Withdraw ${fmt(pick)} NEAR`}</Button>
+            <Button onClick={submit} disabled={busy || leavesTooLittle || pick < (mode === "save" ? minSave : 0.01) || pick > max + 1e-9}>{busy ? "Sign in your wallet" : mode === "save" ? `Stake ${fmt(pick)} NEAR` : `Withdraw ${fmt(pick)} NEAR`}</Button>
             <Button variant="secondary" onClick={() => setMode("")} disabled={busy}>Cancel</Button>
           </div>
           <span className="small muted">{mode === "unsave" && toWallet ? `Only the owner can withdraw. It goes to the wallet that asks, once validators release it, even if ${petName} changes hands meanwhile.` : `Only the owner can stake or withdraw. Savings come back to ${petName}'s bowl, or to the owner's wallet when the owner asks.`}</span>

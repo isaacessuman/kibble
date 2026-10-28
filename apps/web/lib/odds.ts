@@ -49,9 +49,13 @@ export const book = () => view<Book>("book");
    never changes, so it is read once per market and kept; pages add it before any price maths. */
 const tilts = new Map<string, string[] | null>();
 async function withTilt(list: Market[]): Promise<Market[]> {
-  const need = list.filter((m) => m.status === "open" && !tilts.has(m.id));
+  // every market, open or not: a closed one's chart opens at its tilt too, and a tilt never changes,
+  // so it is read once (in small batches, for the rate-limited RPC) and kept (audit 28 Oct)
+  const need = list.filter((m) => !tilts.has(m.id));
   if (need.length && (await takesOpening())) {
-    await Promise.all(need.map((m) => near().view(ODDS, "tilt_of", { market_id: m.id }).then((t) => { tilts.set(m.id, (t as string[] | null) ?? null); }).catch(() => undefined)));
+    for (let i = 0; i < need.length; i += 8) {
+      await Promise.all(need.slice(i, i + 8).map((m) => near().view(ODDS, "tilt_of", { market_id: m.id }).then((t) => { tilts.set(m.id, (t as string[] | null) ?? null); }).catch(() => undefined)));
+    }
   }
   return list.map((m) => { const t = tilts.get(m.id); return t ? { ...m, tilt: t } : m; });
 }

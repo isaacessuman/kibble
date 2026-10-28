@@ -160,7 +160,10 @@ async function thinkNow(petId: string, text: string, payer: string = petId, from
   const THOUGHT_COST_YOCTO = thoughtCostYocto(pet.level);
   if (!payerView || payerView.mood === "asleep" || BigInt(payerView.balance) < THOUGHT_COST_YOCTO) throw new Error(`${payerView?.name ?? "The paying pet"} has no kibble to pay for a thought.`);
   const today = Math.floor(Date.now() / 86_400_000);
-  const spentToday = Math.floor(payerView.last_active_at / 1e6 / 86_400_000) === today ? BigInt(payerView.daily_spent) : 0n;
+  // last_active_at moves for awards, breeding and transfers too, so it can't say whether daily_spent is
+  // today's: the contract's own policy view does (it resets the day by day_index), audit 28 Oct
+  const policy = await near().view(PETS, "get_policy", { pet_id: payer }).catch(() => null) as { daily_spent?: string } | null;
+  const spentToday = policy?.daily_spent !== undefined ? BigInt(policy.daily_spent) : Math.floor(payerView.last_active_at / 1e6 / 86_400_000) === today ? BigInt(payerView.daily_spent) : 0n;
   const cap = BigInt(Math.min(1000, 40 + 20 * Math.max(0, payerView.level - 1))) * 10n ** 21n;
   if (spentToday + THOUGHT_COST_YOCTO > cap) throw new Error(`Daily cap reached: ${payerView.name} has spent its thinking budget for today.`);
   // paying visitors may use at most half of the day's budget, so the owner can always still talk to it

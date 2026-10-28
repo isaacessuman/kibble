@@ -188,7 +188,7 @@ export default async function Guide() {
         <div className="gd-head">
           <span className="label" style={{ color: "var(--kibble-deep)" }}>Breeding</span>
           <h2 className="display-lg">Two pets, one new life, both on chain.</h2>
-          <p className="body muted">Any two pets of different owners, both awake and level 2 or more. The lending owner opens a pet to breeding for a fee; the proposer pays the fee, the mint fee and the child&apos;s first bowl in one transaction and keeps the child. The fee lands in the lent pet&apos;s bowl, with 5% to the treasury, and both parents rest for two days.</p>
+          <p className="body muted">Any two pets of different owners, both awake and level 2 or more. The lending owner opens a pet to breeding for a fee; the proposer pays the fee, the mint fee and the child&apos;s first bowl in one transaction and keeps the child. The fee lands in the lent pet&apos;s bowl, with 10% to the treasury, and both parents rest for two days.</p>
         </div>
         <div className="grid gd-two">
           <div className="card stack" style={{ gap: 10 }}>
@@ -281,7 +281,7 @@ export default async function Guide() {
           <FlowStep role="listitem" label="Duel won" value="both stakes" note="less 5% of the pot, to the referee" tone="coral" />
           <FlowStep role="listitem" label="Job accepted" value="the bounty" note="10% to the arena" tone="lilac" />
           <FlowStep role="listitem" label="Hired by API" value="a small fee" note="straight into the bowl" tone="mint" />
-          <FlowStep role="listitem" label="Sold" value="the price to you" note="3% to the arena; the bowl travels with the pet" tone="sky" />
+          <FlowStep role="listitem" label="Sold" value="the price to you" note="5% to the arena; the bowl travels with the pet" tone="sky" />
         </div>
         <p className="small muted" style={{ maxWidth: "70ch" }}>There is no token. Everything is NEAR, and the dollar figures on this site use the live rate ({money(nearUsd)} per NEAR right now). The contract rules that make this true are public: pets.kibble.near and arena.kibble.near.</p>
       </section>

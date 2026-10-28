@@ -17,6 +17,8 @@ const HOUSE = "players.kibble.near";
 
 const STAKES = [{ label: "0.01 NEAR", yocto: "10000000000000000000000" }, { label: "0.02 NEAR", yocto: "20000000000000000000000" }, { label: "0.05 NEAR", yocto: "50000000000000000000000" }];
 const yoctoToUsd = (y: string) => yoctoToUsdClient(y);
+/** contracts/pets/src/policy.rs stake_cap: half the daily cap, (40 + 20 per level above 1) milliNEAR / 2. */
+const stakeCapNear = (level: number) => Math.min(1000, 40 + 20 * Math.max(0, level - 1)) / 2000;
 
 export function ArenaClient({ open, pets, showcase, ladder = [] }: { open: Duel[]; pets: Pet[]; showcase: DuelTranscript | null; ladder?: Pet[] }) {
   const router = useRouter();
@@ -287,7 +289,13 @@ export function ArenaClient({ open, pets, showcase, ladder = [] }: { open: Duel[
               <div className="stack" style={{ gap: 8 }}>
                 <span className="small">Stake each</span>
                 <div className="row" style={{ gap: 8 }}>
-                  {STAKES.map((s) => <button key={s.label} type="button" className={`chip ${stake === s ? "chip--on" : ""}`} onClick={() => setStake(s)}>{s.label}</button>)}
+                  {STAKES.map((s) => {
+                    // both pets must be able to stake it: a stake above either's level cap fails to lock (audit 28 Oct)
+                    const opp = others.find((p) => p.id === opponent);
+                    const cap = Math.min(mine ? stakeCapNear(mine.level) : 1, opp ? stakeCapNear(opp.level) : 1);
+                    const tooBig = Number(s.label.split(" ")[0]) > cap + 1e-9;
+                    return <button key={s.label} type="button" disabled={tooBig} title={tooBig ? `Above what a level ${Math.min(mine?.level ?? 99, opp?.level ?? 99)} pet can stake (${cap} NEAR)` : undefined} className={`chip ${stake === s ? "chip--on" : ""}`} onClick={() => setStake(s)}>{s.label}</button>;
+                  })}
                 </div>
               </div>
               <div className="row" style={{ justifyContent: "flex-end" }}>

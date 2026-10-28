@@ -18,7 +18,7 @@ const PAGES_PER_RUN = 8;
 const GUEST = /\.(guests|players)\.kibble\.near$/;
 const SPONSORS = new Set(["guests.kibble.near", "players.kibble.near"]);
 const DAY = 86_400_000;
-const BREED_FEE_BPS = 500n; // contracts/pets/src/lib.rs: 5% of a stud fee goes to the treasury
+const BREED_FEE_BPS = 1_000n; // contracts/pets/src/lib.rs BREED_FEE_BPS: 10% of a stud fee goes to the treasury
 
 /** One call, compact: when, who signed, what, which pet, how much. */
 export type Tx = { t: number; from: string; m: string; ok: boolean; d: string; pet?: string; owner?: string; to?: string; sku?: string; fee?: string; hash: string };

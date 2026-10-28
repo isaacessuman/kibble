@@ -99,14 +99,14 @@ export async function prove(id: string): Promise<{ pet: { name: string; thoughts
 
 export async function race(answer?: string): Promise<unknown> {
   const { token, s } = await ownerToken();
-  const today = await api<{ riddle: { id: string; text: string; hint: string }; seconds: number; done: unknown }>(`/api/race?pet=${s.petId}`);
   if (!answer) {
-    // the clock starts when the riddle is read; it is kept in the session so the next call can read it
-    saveSession({ ...s, raceStartedAt: Date.now(), raceRiddle: today.riddle.id });
-    return { riddle: today.riddle, seconds: today.seconds, alreadyRaced: today.done, how: "Call kibble_race again with your answer. Your time counts from now." };
+    // the riddle only comes with a started clock (the race route times from its own start, not ours)
+    const started = await api<{ startedAt: number; riddle: { id: string; text: string; hint: string } }>("/api/race", { method: "POST", body: JSON.stringify({ petId: s.petId, token, start: true }) });
+    const today = await api<{ seconds: number; done: unknown }>(`/api/race?pet=${s.petId}`);
+    saveSession({ ...s, raceStartedAt: started.startedAt, raceRiddle: started.riddle.id });
+    return { riddle: started.riddle, seconds: today.seconds, alreadyRaced: today.done, how: "Call kibble_race again with your answer. Your time counts from now." };
   }
-  const started = s.raceRiddle === today.riddle.id && s.raceStartedAt ? s.raceStartedAt : Date.now() - today.seconds * 1000;
-  return api("/api/race", { method: "POST", body: JSON.stringify({ petId: s.petId, token, answer, ms: Math.max(1500, Date.now() - started) }) });
+  return api("/api/race", { method: "POST", body: JSON.stringify({ petId: s.petId, token, answer }) });
 }
 
 type Duel = { id: number; pet_a: string; pet_b: string; status: string; stake: string; winner?: string | null };

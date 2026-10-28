@@ -8,7 +8,7 @@ import riddles from "@content/riddles.json";
 import { isCorrect, pickRiddle, type Riddle } from "./riddles";
 import { snapKey, snapLevels } from "./odds-snap";
 import personalities from "@content/personalities.json";
-import { ARENA, NETWORK, PETS, brainForArena, getPetView, near, type PetView } from "./near";
+import { ARENA, NETWORK, PETS, brainForArena, cached, getPetView, near, type PetView } from "./near";
 import { modelFor } from "./brain";
 import { deleteDoc, getDoc, insertDoc, listDocs, putDoc, releaseLease, takeLease } from "./db";
 import { duelIdFromOutcome, retryGate } from "./guard-rules";
@@ -286,12 +286,16 @@ async function finishDuel(duel: Duel, p: PendingSettle, tx: string | undefined):
   if (p.market) await resolveDuel(p.market).catch(() => undefined);
 
   // Both pets remember the duel; the fresh views move their snapshots past the settlement.
-  const stakeNear = (Number(BigInt(duel.stake) / 1_000_000_000_000_000_000n) / 1_000_000).toFixed(3).replace(/\.?0+$/, "");
+  const nearStr = (y: bigint) => (Number(y / 1_000_000_000_000_000_000n) / 1_000_000).toFixed(4).replace(/\.?0+$/, "");
+  const stakeNear = nearStr(BigInt(duel.stake));
+  // the pot is both stakes; the winner's gain is the loser's stake less the referee's fee (arena referee_fee_bps)
+  const feeBps = BigInt(await getArenaFeeBps().catch(() => 1000));
+  const potNear = nearStr(2n * BigInt(duel.stake)), netNear = nearStr(BigInt(duel.stake) - (BigInt(duel.stake) * feeBps) / 10_000n);
   await new Promise((r) => setTimeout(r, 2500)); // the settlement's cross-contract callbacks land a block or two later
   const [fa, fb] = await Promise.all([getPetView(duel.pet_a), getPetView(duel.pet_b)]);
   const line = (me: PetView, other: PetView, mine: "a" | "b") => {
     const won = verdict.winner === mine; const draw = verdict.winner === "draw";
-    return `${draw ? `You drew a riddle duel with ${other.name}` : won ? `You beat ${other.name} in a riddle duel and ate the pot of ${stakeNear} NEAR` : `You lost a riddle duel to ${other.name} and your ${stakeNear} NEAR stake went to them`}. The riddle was "${riddle.text}" (answer: ${riddle.answer}). The referee said: ${verdict.reason}`;
+    return `${draw ? `You drew a riddle duel with ${other.name}` : won ? `You beat ${other.name} in a riddle duel and won a pot of ${potNear} NEAR (${netNear} NEAR more than you staked, after the referee's fee)` : `You lost a riddle duel to ${other.name}: your ${stakeNear} NEAR stake went to them, less the referee's fee`}. The riddle was "${riddle.text}" (answer: ${riddle.answer}). The referee said: ${verdict.reason}`;
   };
   await Promise.all([
     addEvent(duel.pet_a, { kind: "duel", at: Date.now(), text: line(a, b, "a"), ref: `duel-${duelId}` }, fa ?? undefined, duel.owner_a),
@@ -422,6 +426,9 @@ export async function deliverJob(jobId: number): Promise<JobText> {
     try it was written for: a revision asked for since needs a new output. */
 type PendingDelivery = { output: string; outputHash: string; revisions: number; pet: string; kind: string; attempts: number; lastAt: number; error?: string };
 const DELIVER_TRIES = 3;
+/** The arena's referee fee in bps (referee_fee_bps, 1000 = 10% of the loser's stake), read once a day. */
+const getArenaFeeBps = () => cached("arena:referee-bps", 86_400_000, async () => Number(((await near().view(ARENA, "get_config", {})) as { referee_fee_bps?: number } | null)?.referee_fee_bps ?? 1000));
+
 const deliveryKey = (jobId: number) => `misc-deliver-pending-${jobId}`;
 
 async function deliverJobNow(jobId: number): Promise<JobText> {
