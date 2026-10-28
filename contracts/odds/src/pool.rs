@@ -191,9 +191,41 @@ fn ranges() -> LookupMap<u64, Range> {
 
 /// Fold market `id`'s bounds as they stand into its recent range. Called before and after every trade
 /// on it, so the state a trade leaves and the one it replaced are both on record.
+/// Per open market, its bounds averaged over time (28 Oct): (time of the last note, the low and high
+/// that stood since then, and the averages up to then). The average follows an hour's time constant,
+/// so a state that stood a moment barely moves it and one that stood an hour moves it almost fully.
+type Twap = (u64, u128, u128, u128, u128);
+fn twaps() -> LookupMap<u64, Twap> {
+    LookupMap::new(Key::Twaps)
+}
+
+/// `avg` moved toward `x`, which stood for `dt` ns: by dt/RANGE_NS of the gap, all of it after an hour.
+fn ema(avg: u128, x: u128, dt: u64) -> u128 {
+    let w = (dt.min(RANGE_NS) as u128) * 1_000_000 / RANGE_NS as u128;
+    if x >= avg { avg + (x - avg) / 1_000_000 * w + (x - avg) % 1_000_000 * w / 1_000_000 } else { avg - ((avg - x) / 1_000_000 * w + (avg - x) % 1_000_000 * w / 1_000_000) }
+}
+
+#[cfg(test)]
+pub(crate) fn ema_for_test(avg: u128, x: u128, dt: u64) -> u128 {
+    ema(avg, x, dt)
+}
+
+/// The averaged (low, high) of a market's bounds now, or None before its first note under this rule.
+fn averaged(id: u64, now: u64) -> Option<(u128, u128)> {
+    twaps().get(&id).copied().map(|(at, lo, hi, alo, ahi)| {
+        let dt = now.saturating_sub(at);
+        (ema(alo, lo, dt), ema(ahi, hi, dt))
+    })
+}
+
 pub(crate) fn note_range(id: u64, m: &Market) {
     let (lo, hi) = bounds(id, m);
     let now = env::block_timestamp();
+    // the average first: the state that stood since the last note counts for the time it stood
+    let (alo, ahi) = averaged(id, now).unwrap_or((lo, hi));
+    let mut t = twaps();
+    t.insert(id, (now, lo, hi, alo, ahi));
+    t.flush();
     let mut r = ranges();
     let next = match r.get(&id).copied() {
         Some((start, _, l, h, pl, ph)) if now < start + RANGE_NS => (start, now, l.min(lo), h.max(hi), pl, ph),
@@ -211,12 +243,23 @@ pub(crate) fn forget_range(id: u64) {
     if r.remove(&id).is_some() {
         r.flush();
     }
+    let mut t = twaps();
+    if t.remove(&id).is_some() {
+        t.flush();
+    }
 }
 
-/// The lowest low and highest high market `id` has had over the last hour, now included.
+/// The bounds a deposit or withdrawal is priced at: the worse for the backer of now and the hour's
+/// average (28 Oct). Withdrawals take the lower low, deposits the higher high. Moving a market's bounds
+/// for a moment (a trade and its reverse) then changes almost nothing, whichever way it is pushed: it
+/// can't tax someone else's withdrawal, and it can't get the pusher a better price (O11 stays closed).
+/// A market with no average yet (open before this rule) keeps the hour's extremes, as before.
 fn recent_bounds(id: u64, m: &Market) -> (u128, u128) {
     let (mut lo, mut hi) = bounds(id, m);
     let now = env::block_timestamp();
+    if let Some((alo, ahi)) = averaged(id, now) {
+        return (lo.min(alo), hi.max(ahi));
+    }
     if let Some((start, last, l, h, pl, ph)) = ranges().get(&id).copied() {
         if now < last + RANGE_NS {
             lo = lo.min(l);

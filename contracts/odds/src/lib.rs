@@ -226,6 +226,9 @@ pub(crate) enum Key {
     Checked,
     /// upgrade 14, per market opened on riddle pools: the pools, and once drawn the seed and picks
     RiddleDraws,
+    /// per open market: its bounds averaged over about an hour (pool.rs `Twap`), which price deposits and
+    /// withdrawals from 28 Oct instead of the hour's extremes
+    Twaps,
 }
 
 fn kind_key(k: &MarketKind) -> String {

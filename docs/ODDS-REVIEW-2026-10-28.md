@@ -73,7 +73,7 @@ The problems were about presentation, fairness and trust: numbers or rules that 
 
 1. **W44 (#14, Sunday 1 Nov) opened at an even 8% each.** By Kibble's own measured model Judge is about 41% and four pets are under 1%. It has 0 trades, so voiding it costs nobody anything; the server then reopens it at measured odds. Admin action.
 2. **The operator can know signed results early.** Riddles are drawn and stored by Kibble's server, and the model answers at temperature 0. This is disclosed on the Rules page. A full fix commits a riddle list before the open and picks with on-chain randomness after the close.
-3. **Backer-pool pricing can be pushed for an hour.** A backer with a second account can push the hour's worst case to tax another backer's withdrawal (−4.9% in a test). It needs time-averaged pricing. It can't happen today, because kibble.near is the only backer; fix it before opening Earn to others.
+3. **Backer-pool pricing can be pushed for an hour.** Fixed 28 Oct (evening): deposits and withdrawals now price at the worse of now and the bounds averaged over about an hour, so a momentary push costs a withdrawing backer almost nothing (test: −4.7% before, under 0.2% after). Needs the odds deploy.
 4. **No withdrawal queue or rounds** (Overtime/Azuro style).
 5. **Duels aren't enclave-signed** like riddles. Disclosed.
 6. **Admin powers** (pause, void, settle disputes, upgrade key). Kept by decision and disclosed.

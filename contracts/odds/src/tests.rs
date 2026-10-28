@@ -1577,15 +1577,21 @@ fn audit_lp_round_trip_no_longer_extracts_from_other_backers() {
         let pv1 = if manipulate { Some(buy(&mut c, bob(), id, 1, 60 * NEAR, t2)) } else { None };
         let sh = shares_of(&c, lp());
         ctx(lp(), 0, t2 + 1);
-        outs.push(c.quote_withdraw(U128(sh)).0);
+        let out = c.quote_withdraw(U128(sh)).0;
         let _ = c.withdraw(U128(sh), None);
         if let Some(pv1) = pv1 {
             ctx(bob(), 0, t2 + 2);
             let _ = c.sell(U64(id), 1, pv1.shares[1], U128(0));
         }
+        // the whale and the backer as one: what the backer takes out, plus what the whale's position is
+        // worth and has taken out, less what the whale put in (its trading fees are a cost of the moves)
+        ctx(bob(), 0, t2 + 3);
+        let p = c.position(U64(id), bob()).unwrap();
+        outs.push(out as i128 + p.value_now.0 as i128 + p.taken_out.0 as i128 - p.paid_in.0 as i128);
     }
-    // (before the fix: 998.9 NEAR out with the moves, against 905 without)
-    assert!(outs[1] <= outs[0], "the moves gain the whale nothing: {} vs {}", outs[1], outs[0]);
+    // (before the 26 Oct fix: 998.9 NEAR out with the moves, against 905 without; since 28 Oct the
+    // backer's side shares the fees the whale's moves paid, which the whale loses more than)
+    assert!(outs[1] <= outs[0], "the moves gain the whale and its backer nothing: {} vs {}", outs[1], outs[0]);
 }
 
 /// O11: the recent range covers the last hour and no more; an ended market's range goes.
@@ -3196,4 +3202,37 @@ fn u14_vector_for_the_app() {
     let leaves = pool_leaves(&rs);
     println!("U14VEC root {} proof3 {:?}", referee::hex(&draw::root(&leaves)), merkle_proof(&leaves, 3));
     println!("U14VEC picks {:?}", draw::picks(&[7u8; 32], &draw::RiddlePools { roots: vec!["a".repeat(64), "b".repeat(64)], sizes: vec![5, 13], plan: vec![0, 0, 1, 1, 0] }));
+}
+
+#[test]
+fn twap_a_momentary_push_cant_tax_another_backers_withdrawal() {
+    let mut outs = vec![];
+    for grief in [false, true] {
+        let mut c = setup();
+        ctx(admin(), 480 * NEAR, T0);
+        c.fund();
+        deposit(&mut c, lp(), 500 * NEAR, T0);
+        ctx(brain(), 0, T0);
+        let id = open_duel(&mut c, U64(77), "3".into(), "1".into(), U64(T0 + 10 * HOUR), U128(100 * NEAR), vec![]);
+        let t = T0 + 3 * HOUR;
+        let pushed = if grief { Some(buy(&mut c, carol(), id, 0, 100 * NEAR, t)) } else { None };
+        if let Some(p) = pushed {
+            ctx(carol(), 0, t + 1);
+            let _ = c.sell(U64(id), 0, p.shares[0], U128(0));
+        }
+        ctx(lp(), 0, t + 2);
+        outs.push(c.quote_withdraw(U128(shares_of(&c, lp()))).0);
+    }
+    // (before 28 Oct the hour's lowest moment priced the withdrawal: the review measured −4.9%)
+    assert!(outs[1] * 1000 >= outs[0] * 998, "a push that stood a moment costs the victim almost nothing: {} vs {}", outs[1], outs[0]);
+}
+
+#[test]
+fn twap_the_average_moves_with_how_long_a_state_stood() {
+    assert_eq!(pool::ema_for_test(100, 200, 0), 100);
+    assert_eq!(pool::ema_for_test(100, 200, pool::RANGE_NS / 2), 150);
+    assert_eq!(pool::ema_for_test(100, 200, pool::RANGE_NS * 5), 200);
+    assert_eq!(pool::ema_for_test(200, 100, pool::RANGE_NS / 4), 175);
+    let big = 1_000_000 * NEAR;
+    assert_eq!(pool::ema_for_test(0, big, pool::RANGE_NS), big, "no overflow at a million NEAR");
 }
