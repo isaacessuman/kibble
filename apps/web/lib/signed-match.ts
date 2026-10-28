@@ -1,0 +1,78 @@
+import type { AnswerProof, MatchProof, PinnedSigner } from "./referee";
+import type { RiddleReveal } from "./riddle-pool-math";
+
+/* One match of a signed Sunday bracket (upgrade 10), played so a flaky enclave can't cost it: each signed
+   call is tried again a few times with backoff (34 of 74 signed match calls failed in the 28 Oct
+   calibration, nearly all HTTP and signature errors that pass on a second try), and every signed answer
+   and verdict is kept the moment it comes back, first write wins (insertDoc), like a riddle market's
+   answer. A run cut off between calls, or one that gives up for now, leaves what it got for the next
+   one: a pet answers each slot once, and the referee judges exactly those answers.
+   No server-only imports, so the tests can drive it with a fake signer and an in-memory store. */
+
+export type Keep = { get<T>(key: string): Promise<T | null>; insert(key: string, data: unknown): Promise<boolean> };
+export type Verdict = { winner: "a" | "b" | "draw"; reason: string; proof: MatchProof };
+export type Signers = {
+  answer(signer: PinnedSigner, slot: string, pet: string, riddle: string): Promise<AnswerProof>;
+  verdict(signer: PinnedSigner, slot: string, petA: string, petB: string, riddle: RiddleReveal, replyA: string, replyB: string): Promise<Verdict>;
+};
+export type RetryOpts = { tries?: number; baseMs?: number; until?: number; sleep?: (ms: number) => Promise<void> };
+
+/** Errors another try can't fix: the prompt or enclave pinned on chain isn't this app's, no API key, or
+    a request the cloud refuses as such (4xx other than timeouts and rate limits). */
+export function permanent(e: unknown): boolean {
+  const m = e instanceof Error ? e.message : String(e);
+  if (/registered on chain is not this app's|signed by another enclave|NEAR_AI_API_KEY/.test(m)) return true;
+  const status = /did not answer \((\d{3})\)/.exec(m)?.[1];
+  return !!status && status.startsWith("4") && status !== "408" && status !== "429";
+}
+
+/** `fn`, tried up to `tries` times, waiting baseMs, 3×baseMs, … between, never starting a wait that
+    would end after `until`. The last error is thrown. */
+export async function withRetry<T>(fn: () => Promise<T>, o: RetryOpts = {}): Promise<T> {
+  const tries = o.tries ?? 3, base = o.baseMs ?? 2_000, sleep = o.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)));
+  for (let k = 0; ; k++) {
+    try {
+      return await fn();
+    } catch (e) {
+      const wait = base * 3 ** k;
+      if (k + 1 >= tries || permanent(e) || (o.until !== undefined && Date.now() + wait > o.until)) throw e;
+      await sleep(wait);
+    }
+  }
+}
+
+const slotKey = (week: string, slot: string) => `misc-tournament-signed-${week}-${slot.replace(/[^A-Za-z0-9]+/g, "-")}`;
+export const answerKey = (week: string, slot: string, pet: string) => `${slotKey(week, slot)}-pet-${pet}`;
+export const verdictKey = (week: string, slot: string) => `${slotKey(week, slot)}-verdict`;
+
+/** Whatever was stored first under `key`, else `make()`'s value stored there (and that, if a parallel run
+    stored first). A kept value `ok` refuses (another slot's, half written) is made again but never replaces it. */
+async function once<T>(keep: Keep, key: string, ok: (v: T) => boolean, make: () => Promise<T>): Promise<T> {
+  const have = await keep.get<T>(key).catch(() => null);
+  if (have && ok(have)) return have;
+  const fresh = await make();
+  if (have) return fresh;
+  await keep.insert(key, fresh).catch(() => false);
+  const won = await keep.get<T>(key).catch(() => null);
+  return won && ok(won) ? won : fresh;
+}
+
+/** Play one signed match: both answers (in parallel, each kept on its own), then the verdict on them. */
+export async function playSignedMatch(
+  deps: { keep: Keep; sign: Signers; retry?: RetryOpts },
+  m: { week: string; slot: string; pet: PinnedSigner; referee: PinnedSigner; a: string; b: string; riddle: RiddleReveal },
+): Promise<{ pa: AnswerProof; pb: AnswerProof; v: Verdict }> {
+  const { keep, sign, retry } = deps;
+  const answer = (pet: string) =>
+    once<AnswerProof>(keep, answerKey(m.week, m.slot, pet), (p) => p.pet === pet && p.market === m.slot && typeof p.answer === "string" && !!p.signature, () => withRetry(() => sign.answer(m.pet, m.slot, pet, m.riddle.text), retry));
+  // both answers are asked even when one fails, so the one that came back is kept for the next run
+  const [ra, rb] = await Promise.allSettled([answer(m.a), answer(m.b)]);
+  if (ra.status === "rejected") throw ra.reason;
+  if (rb.status === "rejected") throw rb.reason;
+  const pa = ra.value, pb = rb.value;
+  // a kept verdict counts only for these very answers: it notes the signatures of the two it judged
+  const on: [string, string] = [pa.signature, pb.signature];
+  const judged = (v: Verdict & { on?: string[] }) => v.proof?.slot === m.slot && !!v.proof.signature && v.on?.[0] === on[0] && v.on?.[1] === on[1];
+  const v = await once<Verdict & { on?: string[] }>(keep, verdictKey(m.week, m.slot), judged, async () => ({ ...(await withRetry(() => sign.verdict(m.referee, m.slot, m.a, m.b, m.riddle, pa.answer, pb.answer), retry)), on }));
+  return { pa, pb, v };
+}

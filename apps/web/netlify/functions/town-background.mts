@@ -39,10 +39,12 @@ export default async (req: Request) => {
   };
   if (body.job === "hourly") {
     for (const step of HOURLY) await knock(`/api/town/hunger?step=${step}`);
-    // on Sunday after the start, and through Monday, pick up a tournament an earlier run left
-    // unfinished (done at once if finished; a bracket past midnight keeps the week it started in)
+    // from Sunday's start until Tuesday 10:00 UTC (the two days lib/tournament.ts activeWeek keeps a week
+    // open), pick up a tournament an earlier run left unfinished (done at once if finished; a bracket
+    // past midnight keeps the week it started in)
     const now = new Date();
-    if ((now.getUTCDay() === 0 && now.getUTCHours() >= 10) || now.getUTCDay() === 1) await tournament(false);
+    const d = now.getUTCDay(), h = now.getUTCHours();
+    if ((d === 0 && h >= 10) || d === 1 || (d === 2 && h < 10)) await tournament(false);
   } else if (body.job === "day") {
     await knock("/api/town/day");
   } else if (body.job === "tournament") {

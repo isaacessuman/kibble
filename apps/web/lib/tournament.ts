@@ -14,6 +14,7 @@ import { drawWinner, riddlesCommitment, slotName, slotPlan } from "./signed-rule
 import type { Riddle } from "./riddles";
 import { randomBytes } from "node:crypto";
 import { buildPools, drawnRiddle, reveal, type PoolSet } from "./riddle-pool";
+import { playSignedMatch, type Keep } from "./signed-match";
 
 /* The Sunday tournament. The eight highest-level pets that are awake (duel wins break ties) step
    into a bracket of riddles. Each round every pair gets one riddle, both answer in character, and the
@@ -136,6 +137,8 @@ export async function commitPending(week: string, marketId: string): Promise<str
   return b.champion;
 }
 const runKey = (week: string) => `misc-tournament-run-${week}`;
+/** Where the signed path keeps each answer and verdict once given (lib/signed-match.ts). */
+const keep: Keep = { get: (key) => getDoc(key), insert: (key, data) => insertDoc(key, "misc", data) };
 
 /** Play the week's tournament for at most `budgetMs`, saving after each match: `done` once the
     champion is crowned and paid. The background town clock calls it until it is done. */
@@ -239,8 +242,12 @@ async function playFor(week: string, force: boolean, t0: number, budgetMs: numbe
       const riddle = draft?.riddles[index];
       if (!riddle) throw new Error("this week's committed riddles are missing; the bracket can't be played");
       const slot = slotName(ODDS, s.marketId, run.round, run.i / 2);
-      const [pa, pb] = await Promise.all([signedPetAnswer(s.pet, slot, aId, riddle.text), signedPetAnswer(s.pet, slot, bId, riddle.text)]);
-      const v = await signedMatchVerdict(s.referee, slot, aId, bId, riddle, pa.answer, pb.answer);
+      // each signed call is tried again a few times (backoff, within the request's time), and each answer
+      // and verdict is kept as it comes back: a step that still fails leaves them for the next knock
+      const { pa, pb, v } = await playSignedMatch(
+        { keep, sign: { answer: signedPetAnswer, verdict: signedMatchVerdict }, retry: { tries: 3, baseMs: 3_000, until: t0 + budgetMs + 60_000 } },
+        { week, slot, pet: s.pet, referee: s.referee, a: aId, b: bId, riddle },
+      );
       const winner = (v.winner === "draw" ? drawWinner(la, lb) : v.winner) === "a" ? aId : bId;
       run.t.matches.push({ round: run.round, a: aId, b: bId, riddle: riddle.text, answerA: pa.answer, answerB: pb.answer, winner, reason: v.reason.slice(0, 200), proof: { slot, index, riddle, verdict: v.proof, a: pa, b: pb } });
       run.next.push(winner);
