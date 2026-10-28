@@ -795,7 +795,13 @@ export async function oddsTick(now = Date.now()): Promise<string> {
   if (bonds) notes.push(bonds);
   notes.push(await riddleOpen(now, all).catch((e: unknown) => `riddle markets failed: ${e instanceof Error ? e.message.slice(0, 80) : "?"}`));
   notes.push(await season(now).catch((e: unknown) => `season failed: ${e instanceof Error ? e.message.slice(0, 80) : "?"}`));
-  notes.push(await featured(now).catch((e: unknown) => `featured failed: ${e instanceof Error ? e.message.slice(0, 80) : "?"}`));
+  const fnote = await featured(now).catch((e: unknown) => `featured failed: ${e instanceof Error ? e.message.slice(0, 160) : "?"}`);
+  notes.push(fnote);
+  // every pass inside a featured window is kept (the last 40), so a slot that never opens says why (28 Oct)
+  if (fnote !== "no featured slot open") {
+    const log = (await getDoc<{ rows: Array<{ at: number; note: string }> }>("misc-odds-featured-log").catch(() => null))?.rows ?? [];
+    await putDoc("misc-odds-featured-log", "misc", { rows: [{ at: now, note: fnote.slice(0, 300) }, ...log].slice(0, 40) }).catch(() => undefined);
+  }
   notes.push(await sunday(now).catch((e: unknown) => `sunday failed: ${e instanceof Error ? e.message.slice(0, 80) : "?"}`));
   if (!left()) return [...notes, "out of time: holds, alerts and pet fees next hour"].join("; ");
   const held = await holds(now).catch(() => null);
