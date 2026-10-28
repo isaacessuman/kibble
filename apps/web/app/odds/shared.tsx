@@ -112,6 +112,16 @@ export function PetLink({ id, pets, m, children }: { id: string; pets: Record<st
 }
 
 const rankOf = (vals: number[], v: number) => vals.filter((x) => x > v).length;
+/* Exactly two reasons a side, the two that matter most (Isaac, 28 Oct): a lopsided list read as the
+   house's tip, and the count of reasons is not a chance of winning. The price says who's favoured;
+   these are facts, ranked by weight, topped up with honest general lines when a pet has fewer. */
+type Reason = { w: number; text: string };
+const REASONS = 2;
+function topReasons(rs: Reason[], fillers: string[]): string[] {
+  const out = [...rs].sort((a, b) => b.w - a.w).map((r) => r.text).filter((t, i, a) => a.indexOf(t) === i).slice(0, REASONS);
+  for (const f of fillers) if (out.length < REASONS && !out.includes(f)) out.push(f);
+  return out;
+}
 function profileLines(p: PetMeta, field: PetMeta[], m: Market | undefined, riddles: { cracked: number; played: number }) {
   const b = brainOf(p.level);
   const others = field.filter((x) => x.id !== p.id);
@@ -119,7 +129,7 @@ function profileLines(p: PetMeta, field: PetMeta[], m: Market | undefined, riddl
   const brainSame = others.filter((x) => brainOf(x.level).rank === b.rank).length;
   const levelAbove = rankOf(others.map((x) => x.level), p.level);
   const bestWins = Math.max(0, ...others.map((x) => x.wins));
-  const win: string[] = [], lose: string[] = [];
+  const win: Reason[] = [], lose: Reason[] = [];
   // riddle-of-the-day and Sunday markets are answered on the signed path: one pinned model for every
   // pet, whatever its level (odds upgrade 10, audit 27 Oct). There the brain doesn't decide; on a
   // Sunday a pet's level breaks a drawn match. Only duels still run on each pet's own brain.
@@ -127,26 +137,29 @@ function profileLines(p: PetMeta, field: PetMeta[], m: Market | undefined, riddl
   const signedPath = kind === "riddle" || kind === "tournament" || kind === "season";
   const signedRate = (signedOdds as { riddle?: { rate?: number | null } }).riddle?.rate ?? null;
   if (others.length && !signedPath) {
-    if (!brainAbove) win.push(brainSame ? `Biggest brain here (${b.tier}, shared with ${brainSame} other${brainSame > 1 ? "s" : ""}).` : `The only ${b.tier} brain here: a bigger brain wins about 55% of duels.`);
-    else lose.push(`${brainAbove} pet${brainAbove > 1 ? "s have" : " has"} a bigger brain.`);
-    if (!levelAbove) win.push(`Highest level${others.some((x) => x.level === p.level) ? " (tied)" : ""}.`);
+    if (!brainAbove) win.push({ w: 5, text: brainSame ? `Biggest brain here (${b.tier}, shared with ${brainSame} other${brainSame > 1 ? "s" : ""}).` : `The only ${b.tier} brain here: a bigger brain wins about 55% of duels.` });
+    else lose.push({ w: 5, text: `${brainAbove} pet${brainAbove > 1 ? "s have" : " has"} a bigger brain.` });
+    if (!levelAbove) win.push({ w: 4, text: `Highest level${others.some((x) => x.level === p.level) ? " (tied)" : ""}.` });
   } else if (others.length) {
-    if (!levelAbove) win.push(`Highest level${others.some((x) => x.level === p.level) ? " (tied)" : ""}: every pet answers with the same model, and a drawn match goes to the higher level.`);
-    else lose.push(`${levelAbove} pet${levelAbove > 1 ? "s are" : " is"} a higher level and would take a drawn match.`);
+    if (!levelAbove) win.push({ w: 5, text: `Highest level${others.some((x) => x.level === p.level) ? " (tied)" : ""}: every pet answers with the same model, and a drawn match goes to the higher level.` });
+    else lose.push({ w: 5, text: `${levelAbove} pet${levelAbove > 1 ? "s are" : " is"} a higher level and would take a drawn match.` });
   }
-  if (others.length && p.wins > 0 && p.wins >= bestWins && p.wins > p.losses) win.push(`Best duel record here (${p.wins}–${p.losses}).`);
-  if (!others.length && !signedPath && b.rank < 3) lose.push(`A ${b.tier} brain: the big brain comes at level 10.`);
-  if (riddles.played && riddles.cracked === riddles.played) win.push(`Cracked every riddle of the day so far (${riddles.cracked} of ${riddles.played}).`);
-  if (p.losses > p.wins && p.losses >= 3) lose.push(`Loses more duels than it wins (${p.wins}–${p.losses}).`);
-  if (p.wins + p.losses < 3) lose.push("Hardly any duels yet, so its record says little.");
-  // every pet gets honest reasons on both sides (Isaac, 27 Oct): an underdog's real chances too
-  if (kind === "riddle" && signedRate) win.push(`Every pet answers today's riddle with the same signed model, which cracks about ${Math.round(signedRate * 100)}% of hard riddles (measured).`);
-  if (riddles.played && riddles.cracked > 0 && riddles.cracked < riddles.played) win.push(`Cracked ${riddles.cracked} of ${riddles.played} riddles of the day so far.`);
-  if (p.wins > 0 && !win.some((x) => x.startsWith("Best duel record"))) win.push(`Has won ${p.wins} duel${p.wins > 1 ? "s" : ""}.`);
-  if (brainAbove && kind === "duel") win.push("Each duel is one random riddle: a smaller brain still beats a bigger one about 45% of the time on average (measured).");
-  if (!win.length) win.push(m?.kind.kind === "season" ? "A season is long: every Sunday is a fresh chance to climb." : "One random riddle decides it, so anyone in the field can take it.");
-  lose.push(m?.kind.kind === "tournament" ? "It must win every match of the bracket, each on one random riddle judged by a model." : m?.kind.kind === "duel" ? "One random riddle decides it, judged by a model: favourites lose some." : m?.kind.kind === "season" ? "The season counts every Sunday: one bad week can cost the table." : "Today's riddle is drawn at random and judged by a model.");
-  return { win, lose };
+  if (others.length && p.wins > 0 && p.wins >= bestWins && p.wins > p.losses) win.push({ w: 3, text: `Best duel record here (${p.wins}–${p.losses}).` });
+  else if (p.wins > 0) win.push({ w: 1, text: `Has won ${p.wins} duel${p.wins > 1 ? "s" : ""}.` });
+  if (!others.length && !signedPath && b.rank < 3) lose.push({ w: 3, text: `A ${b.tier} brain: the big brain comes at level 10.` });
+  if (riddles.played && riddles.cracked === riddles.played) win.push({ w: 4, text: `Cracked every riddle of the day so far (${riddles.cracked} of ${riddles.played}).` });
+  else if (riddles.played && riddles.cracked > 0) win.push({ w: 2, text: `Cracked ${riddles.cracked} of ${riddles.played} riddles of the day so far.` });
+  if (riddles.played >= 2 && riddles.cracked * 2 < riddles.played) lose.push({ w: 3, text: `Missed ${riddles.played - riddles.cracked} of ${riddles.played} riddles of the day so far.` });
+  if (p.losses > p.wins && p.losses >= 3) lose.push({ w: 3, text: `Loses more duels than it wins (${p.wins}–${p.losses}).` });
+  if (p.wins + p.losses < 3) lose.push({ w: 1, text: "Hardly any duels yet, so its record says little." });
+  if (kind === "riddle" && signedRate) win.push({ w: 3, text: `Every pet answers today's riddle with the same signed model, which cracks about ${Math.round(signedRate * 100)}% of hard riddles (measured).` });
+  if (brainAbove && kind === "duel") win.push({ w: 2, text: "Each duel is one random riddle: a smaller brain still beats a bigger one about 45% of the time on average (measured)." });
+  const chance = kind === "season" ? "A season is long: every Sunday is a fresh chance to climb." : "One random riddle decides it, so anyone in the field can take it.";
+  const risk = kind === "tournament" ? "It must win every match of the bracket, each on one random riddle judged by a model." : kind === "duel" ? "One random riddle decides it, judged by a model: favourites lose some." : kind === "season" ? "The season counts every Sunday: one bad week can cost the table." : "Today's riddle is drawn at random and judged by a model.";
+  return {
+    win: topReasons(win, [chance, "A model referee judges every answer the same way, whoever gives it."]),
+    lose: topReasons(lose, [risk, "A good answer can still be judged wrong: the referee is a model, not a person."]),
+  };
 }
 
 function PetProfile({ p, m, field, markets, onBuy, onClose }: { p: PetMeta; m?: Market; field: PetMeta[]; markets: Market[]; onBuy?: (marketId: string, outcome: number) => void; onClose: () => void }) {
@@ -190,7 +203,7 @@ function PetProfile({ p, m, field, markets, onBuy, onClose }: { p: PetMeta; m?: 
           {<div className="is-win"><b>Why it could win</b><ul>{win.map((x) => <li key={x}>{x}</li>)}</ul></div>}
           <div className="is-lose"><b>Why it could lose</b><ul>{lose.map((x) => <li key={x}>{x}</li>)}</ul></div>
         </div>
-        <p className="ko-prof__note">{p.style ? `${p.personality} in a riddle: ${p.style} ` : ""}Personality sets how it answers, not how clever it is. Mood, hunger, name and outfit don’t count.</p>
+        <p className="ko-prof__note">Facts, not a prediction: the price shows what traders think. {p.style ? `${p.personality} in a riddle: ${p.style} ` : ""}Personality sets how it answers, not how clever it is. Mood, hunger, name and outfit don’t count.</p>
         <div className="ko-prof__acts">
           {m && i >= 0 && tradable(m) && onBuy && <button type="button" className="ko-go" onClick={() => { onBuy(m.id, i); onClose(); }}>{m.kind.kind === "riddle" ? `Buy “cracks it” ${pct(m.prices[0])}¢` : `Buy ${p.name} ${pct(m.prices[i])}¢`}</button>}
           <a className="ko-mini" href={`/pet/${p.id}`}>Full pet page</a>
