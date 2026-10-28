@@ -51,7 +51,7 @@ fn market(c: &mut Contract, n: usize, b: u128) -> u64 {
         return open_duel(c, U64(d), "3".into(), "1".into(), U64(T0 + 2 * HOUR), U128(b), vec![owner_a()]);
     }
     let week = format!("Q{}", c.next_id);
-    c.create_tournament_market(week, (1..=n).map(|i| i.to_string()).collect(), U64(T0 + 2 * HOUR), U128(b), Some(vec![owner_a()]), None, None, None, None).0
+    c.create_tournament_market(week, (1..=n).map(|i| i.to_string()).collect(), U64(T0 + 2 * HOUR), U128(b), Some(vec![owner_a()]), None, None, None, None, None).0
 }
 
 /// The smallest b (yocto, whole micro) a 16-outcome market may have: b ln 16 >= MIN_RESERVE.
@@ -909,7 +909,7 @@ fn qa13_the_admin_can_move_an_unsettled_market_only_onto_the_signers_in_force() 
     let r = candle();
     let h = referee::hex(&env::sha256_array(referee::preimage_v3(&r).as_bytes()));
     ctx(brain(), 0, T0);
-    let id = c.create_riddle_market("d".into(), "3".into(), U64(T0 + HOUR), U128(NEAR), vec![], Some(h), None).0;
+    let id = c.create_riddle_market("d".into(), "3".into(), U64(T0 + HOUR), U128(NEAR), vec![], Some(h), None, None).0;
     assert!(panics(&mut c, |c| { ctx(admin(), 1, T0 + 1); c.repin_signers(U64(id)); }), "nothing to move");
     ctx(admin(), 1, T0 + 2);
     c.set_referee_key("0x1111111111111111111111111111111111111111".into(), MODEL.into(), prompt_sha());
@@ -926,7 +926,7 @@ fn tilted(c: &mut Contract, prices: Vec<u32>, b: u128) -> u64 {
     ctx(brain(), 0, T0);
     let week = format!("T{}", c.next_id);
     let n = prices.len();
-    c.create_tournament_market(week, (1..=n).map(|i| i.to_string()).collect(), U64(T0 + 2 * HOUR), U128(b), Some(vec![owner_a()]), None, None, Some(prices), None).0
+    c.create_tournament_market(week, (1..=n).map(|i| i.to_string()).collect(), U64(T0 + 2 * HOUR), U128(b), Some(vec![owner_a()]), None, None, Some(prices), None, None).0
 }
 
 #[test]

@@ -35,6 +35,7 @@ use near_sdk::serde_json::{self, Value};
 use near_sdk::store::{IterableMap, LookupMap};
 use near_sdk::{assert_one_yocto, env, log, near, require, AccountId, BorshStorageKey, Gas, NearToken, PanicOnDefault, Promise, PromiseError, PromiseOrValue};
 
+pub mod draw;
 pub mod lmsr;
 pub mod pool;
 pub mod referee;
@@ -132,7 +133,7 @@ const GAS_UNWRAP: Gas = Gas::from_tgas(10);
 
 #[derive(BorshStorageKey)]
 #[near]
-enum Key {
+pub(crate) enum Key {
     Markets,
     Positions,
     AccountMarkets,
@@ -223,6 +224,8 @@ enum Key {
     /// per market whose proposed result the contract itself checked (a signed riddle verdict, a champion
     /// from committed signed matches or a season table): a dispute the admin never rules on lets it stand
     Checked,
+    /// upgrade 14, per market opened on riddle pools: the pools, and once drawn the seed and picks
+    RiddleDraws,
 }
 
 fn kind_key(k: &MarketKind) -> String {
@@ -818,14 +821,21 @@ impl Contract {
     /// field's levels (one per pet, in order) that settle a drawn match, and a season market open over
     /// the same field, in the same order, gets this Sunday linked to it.
     #[allow(clippy::too_many_arguments)]
-    pub fn create_tournament_market(&mut self, week: String, pets: Vec<String>, close_at: U64, b: U128, barred: Option<Vec<AccountId>>, riddles_hash: Option<String>, levels: Option<Vec<u32>>, prices: Option<Vec<u32>>, order: Option<Vec<u8>>) -> U64 {
+    pub fn create_tournament_market(&mut self, week: String, pets: Vec<String>, close_at: U64, b: U128, barred: Option<Vec<AccountId>>, riddles_hash: Option<String>, levels: Option<Vec<u32>>, prices: Option<Vec<u32>>, order: Option<Vec<u8>>, riddle_pools: Option<draw::RiddlePools>) -> U64 {
         self.assert_brain();
         require!(week.len() <= 16, "week too long");
         let kind = MarketKind::Tournament { week: week.clone() };
         require!(!self.kind_taken(&kind, true), "That week already has an open market");
         let signers = self.signed_mode();
         if signers.is_some() {
-            require!(riddles_hash.as_deref().is_some_and(|h| referee::is_hex(h, 64)), "Pass the commitment of the bracket's riddles (64 hex characters)");
+            // upgrade 14: riddle pools, one slot per match, drawn after the close; or the old fixed riddles
+            match riddle_pools.as_ref() {
+                Some(p) => {
+                    draw::check_pools(p, pets.len().saturating_sub(1)).unwrap_or_else(|e| env::panic_str(&e));
+                    require!(riddles_hash.is_none(), "Pass riddle pools or the bracket's riddles, not both");
+                }
+                None => require!(riddles_hash.as_deref().is_some_and(|h| referee::is_hex(h, 64)), "Pass the commitment of the bracket's riddles (64 hex characters)"),
+            }
             require!(levels.as_ref().is_some_and(|l| l.len() == pets.len()), "Pass one level per pet of the field");
         }
         // the season this Sunday counts for: an upgrade-10 season market still open past this Sunday's start
@@ -860,7 +870,15 @@ impl Contract {
                 U64(sid)
             });
             let mut brackets: LookupMap<u64, Bracket> = LookupMap::new(Key::Brackets);
-            brackets.insert(id.0, Bracket { riddles_hash: riddles_hash.unwrap().to_ascii_lowercase(), levels: levels.unwrap(), season: season_id, winners: vec![] });
+            // a pool bracket keeps a fingerprint of its roots here; its riddles are checked against the draw
+            let hash = match riddle_pools.as_ref() {
+                Some(p) => referee::hex(&env::sha256_array(p.roots.concat().as_bytes())),
+                None => riddles_hash.unwrap().to_ascii_lowercase(),
+            };
+            if let Some(p) = riddle_pools {
+                draw::set_draw(id.0, draw::RiddleDraw { pools: p, seed: None, picks: vec![], drawn_at: None });
+            }
+            brackets.insert(id.0, Bracket { riddles_hash: hash, levels: levels.unwrap(), season: season_id, winners: vec![] });
             brackets.flush();
             log!("EVENT_JSON:{}", serde_json::json!({"standard":"kibble-odds","version":"1.0.0","event":"bracket_open","data":{"id":id,"season":season_id}}));
         }
@@ -893,9 +911,14 @@ impl Contract {
     /// passed in `barred`; the riddle is sealed at the close and the pet answers without whispers.
     /// From upgrade 7 the riddle's commitment (`riddle_hash`, v3 encoding) is fixed in the same call,
     /// so no trade can come before it.
-    pub fn create_riddle_market(&mut self, day: String, pet: String, close_at: U64, b: U128, barred: Vec<AccountId>, riddle_hash: Option<String>, prices: Option<Vec<u32>>) -> U64 {
+    #[allow(clippy::too_many_arguments)]
+    pub fn create_riddle_market(&mut self, day: String, pet: String, close_at: U64, b: U128, barred: Vec<AccountId>, riddle_hash: Option<String>, prices: Option<Vec<u32>>, riddle_pools: Option<draw::RiddlePools>) -> U64 {
         self.assert_brain();
-        if upgrade7_from() != u64::MAX {
+        // upgrade 14: a market opened on riddle pools draws its riddle after the close instead
+        if let Some(p) = riddle_pools.as_ref() {
+            draw::check_pools(p, 1).unwrap_or_else(|e| env::panic_str(&e));
+            require!(riddle_hash.is_none(), "Pass riddle pools or one riddle's commitment, not both");
+        } else if upgrade7_from() != u64::MAX {
             require!(riddle_hash.as_deref().is_some_and(|h| referee::is_hex(h, 64)), "Pass the riddle's commitment (64 hex characters) when opening the market");
         }
         require!(day.len() <= 16, "day too long");
@@ -915,6 +938,10 @@ impl Contract {
         // answer (O10), from the enclave in force now
         if let Some(r) = self.active_signer(ROLE_PET) {
             self.pin_signers(id.0, &[(ROLE_PET, r)]);
+        }
+        if let Some(p) = riddle_pools {
+            draw::set_draw(id.0, draw::RiddleDraw { pools: p.clone(), seed: None, picks: vec![], drawn_at: None });
+            log!("EVENT_JSON:{}", serde_json::json!({"standard":"kibble-odds","version":"1.0.0","event":"riddle_pools","data":{"id":id,"roots":p.roots,"sizes":p.sizes,"plan":p.plan}}));
         }
         if let Some(h) = riddle_hash {
             let mut commits: LookupMap<u64, String> = LookupMap::new(Key::Commits);
@@ -1514,7 +1541,7 @@ impl Contract {
     /// to it, and `verdict` the match referee's signed judgment of exactly those answers. A draw goes to
     /// the pet with the higher level at the open, then to pet A. Returns the winner. Give it 100 Tgas.
     #[allow(clippy::too_many_arguments)]
-    pub fn commit_match(&mut self, market_id: U64, round: u32, index: u32, riddle: RiddleReveal, riddle_seals: Vec<String>, verdict: SignedCall, answer_a: SignedCall, answer_b: SignedCall) -> String {
+    pub fn commit_match(&mut self, market_id: U64, round: u32, index: u32, riddle: RiddleReveal, riddle_seals: Vec<String>, verdict: SignedCall, answer_a: SignedCall, answer_b: SignedCall, riddle_proof: Option<Vec<String>>) -> String {
         self.assert_brain();
         let id = market_id.0;
         let m = self.markets.get(&id).cloned().expect("No such market");
@@ -1526,7 +1553,11 @@ impl Contract {
         let n = m.outcomes.len();
         let (r, i, a, z) = signed::next_slot_in(&bracket_order(id, n), &b.winners).expect("Every match of this bracket is committed");
         require!((round, index) == (r, i), format!("Matches are committed in bracket order: next is round {} match {}", r, i));
-        signed::check_riddle_slot(&b.riddles_hash, &riddle_seals, n, b.winners.len(), &riddle).unwrap_or_else(|e| env::panic_str(&e));
+        if draw::draw_of(id).is_some() {
+            draw::check_drawn(id, b.winners.len(), &riddle, &riddle_proof.unwrap_or_default()).unwrap_or_else(|e| env::panic_str(&e));
+        } else {
+            signed::check_riddle_slot(&b.riddles_hash, &riddle_seals, n, b.winners.len(), &riddle).unwrap_or_else(|e| env::panic_str(&e));
+        }
         let at: LookupMap<(u64, u8), Referee> = LookupMap::new(Key::SignersAt);
         let pet = at.get(&(id, ROLE_PET)).cloned().unwrap();
         let mref = at.get(&(id, ROLE_MATCH)).cloned().unwrap();
@@ -1804,16 +1835,21 @@ impl Contract {
     /// Upgrade 10: a market opened with a pet-answer enclave registered also takes `pet_answer`, the
     /// pet's signed answer to the committed riddle, and the referee's question must carry exactly it.
     #[allow(clippy::too_many_arguments)]
-    pub fn resolve_riddle_signed(&mut self, market_id: U64, riddle: RiddleReveal, request_text: String, response_text: String, signature: String, cracked: bool, pet_answer: Option<SignedCall>) -> SignedVerdict {
+    pub fn resolve_riddle_signed(&mut self, market_id: U64, riddle: RiddleReveal, request_text: String, response_text: String, signature: String, cracked: bool, pet_answer: Option<SignedCall>, riddle_proof: Option<Vec<String>>) -> SignedVerdict {
         self.assert_brain();
         let m = self.markets.get(&market_id.0).cloned().expect("No such market");
         require!(matches!(m.kind, MarketKind::Riddle { .. }), "Not a riddle market");
         require!(m.status == Status::Open, "Already ended");
         require!(env::block_timestamp() >= m.close_at, "Trading is still open");
-        let committed = self.riddle_commitment(market_id).expect("This market was never committed to a riddle");
-        let pre = if market_id.0 >= upgrade7_from() { referee::preimage_v3(&riddle) } else { referee::preimage(&riddle) };
-        let revealed = referee::hex(&env::sha256_array(pre.as_bytes()));
-        require!(revealed == committed, "That is not the riddle committed when the market opened");
+        if draw::draw_of(market_id.0).is_some() {
+            // upgrade 14: the riddle drawn after the close from the pool committed at the open
+            draw::check_drawn(market_id.0, 0, &riddle, &riddle_proof.unwrap_or_default()).unwrap_or_else(|e| env::panic_str(&e));
+        } else {
+            let committed = self.riddle_commitment(market_id).expect("This market was never committed to a riddle");
+            let pre = if market_id.0 >= upgrade7_from() { referee::preimage_v3(&riddle) } else { referee::preimage(&riddle) };
+            let revealed = referee::hex(&env::sha256_array(pre.as_bytes()));
+            require!(revealed == committed, "That is not the riddle committed when the market opened");
+        }
         // the referee recorded when the market opened (O16); markets from before that record, the one in force
         let r = self.referee_of(market_id).expect("No referee enclave is registered");
         let market = format!("{}:{}", env::current_account_id(), market_id.0);

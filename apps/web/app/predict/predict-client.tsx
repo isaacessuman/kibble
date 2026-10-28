@@ -262,7 +262,7 @@ export function PredictClient() {
           <span className="ko-eyebrow">Kibble Odds · Predict · {KIND_LABEL[m.kind.kind]?.[0]} <span className={`ko-chip is-${st.key}`}>{st.label}</span></span>
           <h1 className={s ? "ko-h1pet" : undefined}>{s && <PetLink id={s.id} pets={pets} m={m}><img src={s.art} alt="" width={56} height={56} /></PetLink>}{title(m, pets)}</h1>
           <p>{m.kind.kind === "tournament" ? "Shares in the tournament champion. Prices are the crowd’s odds and move all week. Sell any time; the champion’s shares pay 1 NEAR each."
-            : m.kind.kind === "riddle" ? `A riddle is drawn when the market opens and its salted hash posted on chain before anyone trades. After the 12:00 UTC close ${s?.name ?? "the pet"} answers it on its own with the same pinned, signed model every pet uses: no whispers, and level doesn’t change the odds. Yes pays 1 NEAR a share if it cracks it, No if it misses.`
+            : m.kind.kind === "riddle" ? `The market commits to the whole pool of hard riddles when it opens; after the close the contract draws one with on-chain randomness, so nobody can know it while trading is open. After the 12:00 UTC close ${s?.name ?? "the pet"} answers it on its own with the same pinned, signed model every pet uses: no whispers, and level doesn’t change the odds. Yes pays 1 NEAR a share if it cracks it, No if it misses.`
             : "Shares in the winner of this riddle duel. Sell any time before the bell; the winner’s shares pay 1 NEAR each. Whispers are off and the riddle is sealed at the bell."}</p>
         </div>
         {modes}
@@ -292,7 +292,7 @@ export function PredictClient() {
           <ProposalCard m={m} pets={pets} onDone={done} />
           <NotesCard notes={md?.notes ?? []} />
           {reveal?.proof && <VerifyCard m={m} r={reveal} notes={md?.notes ?? []} />}
-          {reveal && <RevealCard r={reveal} sealed={m.sealed} onChain={m.sealed_hash} />}
+          {reveal && <RevealCard r={reveal} sealed={m.sealed} onChain={m.sealed_hash} marketId={m.id} />}
           <Rules m={m} pets={pets} />
           {rec.length > 0 && <div className="ko-card ko-rules"><span className="ko-lbl">{s?.name ?? "This pet"}’s riddles of the day</span><span className="ko-rec">{rec.map((r) => <button key={r.id} type="button" className={r.cracked ? "is-ok" : "is-miss"} onClick={() => open(r.id)}>{r.day.slice(5)} · {r.cracked ? "cracked" : "missed"}</button>)}</span></div>}
           <Activity m={m} trades={md?.trades ?? []} pets={pets} />

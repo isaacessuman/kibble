@@ -1,12 +1,12 @@
 import { NextResponse } from "next/server";
-import { market, notes, riddlePreimage, riddlePreimage3, riddleSeal, riddleSeal2, riddleSeal3, trades } from "@/lib/odds";
+import { market, notes, riddlePreimage, riddlePreimage3, riddleSeal, riddleSeal2, riddleSeal3, riddleDrawOf, trades } from "@/lib/odds";
 import { getDoc } from "@/lib/db";
 import { duelCommit, readDuelTranscript, storedDuelRiddle } from "@/lib/arena";
 import type { RiddleProof } from "@/lib/referee";
 
 export const runtime = "nodejs";
 
-type Reveal = { id: string; text: string; answer: string; replies: Array<{ label: string; text: string; right?: boolean }>; verdict: string; hash: string; preimage?: string; recomputed?: boolean; proof?: RiddleProof & { salt?: string } };
+type Reveal = { draw?: { seed: string; index: number; size: number; root: string }; id: string; text: string; answer: string; replies: Array<{ label: string; text: string; right?: boolean }>; verdict: string; hash: string; preimage?: string; recomputed?: boolean; proof?: RiddleProof & { salt?: string } };
 
 /** One market and its trade log (the last 400 trades), for the charts. Once the answer is in, a
     riddle or duel market also carries the riddle it used, so anyone can hash it themselves and
@@ -22,9 +22,14 @@ export async function GET(_: Request, { params }: { params: Promise<{ id: string
       const r = await getDoc<{ riddle: { id: string; text: string; answer: string; accepted: string[] }; hash: string; salt?: string; answer?: string; cracked?: boolean; reason?: string; proof?: RiddleProof }>(`odds-riddle-${id}`).catch(() => null);
       if (r && r.cracked !== undefined && r.answer) {
         // the hash is worked out again here from what is shown, never just read back from the store
-        const v3 = (r as { v?: number }).v === 3;
-        const hash = r.salt ? (v3 ? riddleSeal3(r.riddle, r.salt) : riddleSeal2(r.riddle, r.salt)) : riddleSeal(r.riddle);
-        reveal = { id: r.riddle.id, text: r.riddle.text, answer: r.riddle.answer, replies: [{ label: "The pet", text: r.answer, right: r.cracked }], verdict: r.cracked ? "Cracked it" : "Missed", hash, preimage: r.salt ? (v3 ? riddlePreimage3(r.riddle, r.salt) : riddlePreimage(r.riddle, r.salt)) : undefined, recomputed: hash === (m.sealed_hash ?? r.hash),
+        const ver = (r as { v?: number }).v;
+        // v4 (upgrade 14): drawn from the market's pool, unsalted; its draw is shown with it
+        const v3 = ver === 3 || ver === 4;
+        const salt = ver === 4 ? "" : r.salt;
+        const hash = ver === 4 || r.salt ? (v3 ? riddleSeal3(r.riddle, salt ?? "") : riddleSeal2(r.riddle, salt ?? "")) : riddleSeal(r.riddle);
+        const d = ver === 4 ? await riddleDrawOf(id).catch(() => null) : null;
+        reveal = { id: r.riddle.id, text: r.riddle.text, answer: r.riddle.answer, replies: [{ label: "The pet", text: r.answer, right: r.cracked }], verdict: r.cracked ? "Cracked it" : "Missed", hash, preimage: ver === 4 || r.salt ? (v3 ? riddlePreimage3(r.riddle, salt ?? "") : riddlePreimage(r.riddle, salt ?? "")) : undefined, recomputed: hash === (m.sealed_hash ?? r.hash),
+          draw: d?.seed ? { seed: d.seed, index: d.picks[0], size: d.pools.sizes[d.pools.plan[0]], root: d.pools.roots[d.pools.plan[0]] } : undefined,
           // the referee's signed verdict, so the Resolution panel can check it in the browser:
           // sha256 both texts, recover the EIP-191 signer of signed_text, compare with the key on chain
           proof: r.proof ? { ...r.proof, salt: r.salt } : undefined };

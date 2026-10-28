@@ -27,7 +27,7 @@ import signedOdds from "@content/signed-odds.json";
 
 export type Kind = { kind: "duel"; duel_id: number } | { kind: "tournament"; week: string } | { kind: "riddle"; day: string; pet: string } | { kind: "season"; season: string };
 /** The riddle a duel or riddle market used, published once the answer is in. */
-export type Reveal = { id: string; text: string; answer: string; replies: Array<{ label: string; text: string; right?: boolean }>; verdict: string; hash: string; preimage?: string; recomputed?: boolean; proof?: { market: string; model: string; request_text: string; response_text: string; signature: string; signing_address: string; signed_text: string; salt?: string } };
+export type Reveal = { draw?: { seed: string; index: number; size: number; root: string }; id: string; text: string; answer: string; replies: Array<{ label: string; text: string; right?: boolean }>; verdict: string; hash: string; preimage?: string; recomputed?: boolean; proof?: { market: string; model: string; request_text: string; response_text: string; signature: string; signing_address: string; signed_text: string; salt?: string } };
 export type Proposal = { outcome: number | null; at: string; flagged_by: string | null; flag_reason: string | null; bond: string };
 export type Note = { at: string; text: string };
 export type Market = { tilt?: string[]; sealed_hash?: string | null; barred?: string[]; proposal?: Proposal | null; final_at?: string | null; paused_until?: string | null; guardian_paused?: boolean; notes?: number; id: string; kind: Kind; question: string; outcomes: string[]; prices: number[]; shares: string[]; b: string; close_at: string; created_at: string; status: "open" | "resolved" | "void"; open: boolean; winner: number | null; volume: string; trades: string; sealed: boolean; max_house_loss: string };
@@ -748,7 +748,7 @@ export function Rules({ m, pets }: { m: Market; pets: Record<string, PetMeta> })
   const s = subject(m, pets);
   const k = m.kind;
   const resolves = k.kind === "duel" ? <>This market resolves to the pet the arena contract records as the winner of duel #{k.duel_id}. At the bell the riddle’s hash is sealed on chain; both pets answer without owner whispers and the referee model judges both replies.</>
-    : k.kind === "riddle" ? <>This market resolves <b>Yes</b> if {s?.name ?? "the pet"} answers the sealed riddle correctly (the answer or an accepted alternative), as marked by the referee, and <b>No</b> otherwise. The riddle is drawn when the market opens, from the hard riddles, and its salted hash posted on chain before anyone trades; after the close the pet answers on its own, with the same pinned, signed model every pet uses (so its level doesn&rsquo;t change the odds), and a signed referee verdict settles it.</>
+    : k.kind === "riddle" ? <>This market resolves <b>Yes</b> if {s?.name ?? "the pet"} answers the sealed riddle correctly (the answer or an accepted alternative), as marked by the referee, and <b>No</b> otherwise. The riddle is fixed so nobody can know it while trading is open: the market commits to the whole pool of hard riddles when it opens, and after the close the contract draws one with NEAR&rsquo;s on-chain randomness (markets before 28 Oct committed one salted riddle at the open instead); after the close the pet answers on its own, with the same pinned, signed model every pet uses (so its level doesn&rsquo;t change the odds), and a signed referee verdict settles it.</>
     : k.kind === "tournament" ? <>This market resolves to the pet that wins the Sunday tournament ({k.week}): a {m.outcomes.length}-pet bracket of riddles (with an odd number in a round, one pet gets a bye), judged by the referee model, with no owner whispers. Pairs are as listed in this market (1st v 2nd, 3rd v 4th…). Every pet answers with the same pinned model, so many matches are drawn (about half, measured): a drawn match goes to the higher-level pet, and on equal levels to the first of the pair. That makes level and draw position count for a lot.</>
     : <>This market resolves to the pet in its field with the most Sunday-tournament points over {SEASON_NAMES[k.season] ?? k.season}: 1 for playing, 1 for each riddle won, 1 more for the title. Ties go to more titles, more riddles won, the higher level, then the older pet. A Sunday played as a signed bracket counts from its result on chain.</>;
   const source = k.kind === "duel" ? <>{acct(ARENA_ACCT)} · duel #{k.duel_id} (winner written by Kibble’s brain, read by the odds contract itself)</> : <>Kibble’s brain {acct(BRAIN)}, posted to {acct(ODDS)}{k.kind === "riddle" ? " with the riddle’s sealed hash" : ""}</>;
@@ -777,7 +777,7 @@ export function Rules({ m, pets }: { m: Market; pets: Record<string, PetMeta> })
 }
 
 /** The revealed riddle, with a check anyone can run: hash it here and compare with the seal. */
-export function RevealCard({ r, sealed, onChain }: { r: Reveal; sealed: boolean; onChain?: string | null }) {
+export function RevealCard({ r, sealed, onChain, marketId }: { r: Reveal; sealed: boolean; onChain?: string | null; marketId?: string }) {
   const [check, setCheck] = useState<null | boolean>(null);
   const verify = async () => {
     // newer riddle markets seal the riddle, its answers and a salt when they open; older ones the riddle alone
@@ -789,6 +789,7 @@ export function RevealCard({ r, sealed, onChain }: { r: Reveal; sealed: boolean;
     <div className="ko-card ko-rules">
       <span className="ko-lbl">The riddle</span>
       <p><b>“{r.text}”</b> The answer: <b>{r.answer}</b>.</p>
+      {r.draw && <p className="ko-small">Drawn on chain after trading closed, from NEAR&rsquo;s block randomness (seed {r.draw.seed.slice(0, 10)}…): riddle {r.draw.index + 1} of the {r.draw.size} in the pool fingerprinted when the market opened (root {r.draw.root.slice(0, 10)}…). Nobody, Kibble included, could know it while trading was open.{marketId ? <> <a href={`/api/odds/riddle-pool/${marketId}`} target="_blank" rel="noreferrer">See the whole pool</a></> : null}</p>}
       {r.replies.map((x) => <p key={x.label} className="ko-reply"><b>{x.label}{x.right === undefined ? "" : x.right ? " ✓" : " ✕"}</b> “{x.text}”</p>)}
       <p className="ko-small">{r.verdict}</p>
       <div className="ko-verify">

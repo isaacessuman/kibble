@@ -112,8 +112,8 @@ export const openDuelMarket = (duelId: number, petA: string, petB: string, close
 /** `barred`: the field's owners, so nobody can bet against their own pet and then let it lose.
     `signed` (upgrade 10, once both signers are registered): the commitment of the bracket's riddles
     and the field's levels at the open, one per pet in order. */
-export const openTournamentMarket = (week: string, pets: string[], closeAtMs: number, barred: string[] = [], signed?: { riddlesHash: string; levels: number[] }, o?: Opening) =>
-  call("create_tournament_market", { week: week.replace(/^\d{4}-/, ""), pets, close_at: String(BigInt(closeAtMs) * 1_000_000n), b: o?.b ?? tournamentB(pets.length), barred, ...(signed ? { riddles_hash: signed.riddlesHash, levels: signed.levels } : {}), ...opening(signed ? o : o && { ...o, order: undefined }) });
+export const openTournamentMarket = (week: string, pets: string[], closeAtMs: number, barred: string[] = [], signed?: { riddlesHash?: string; pools?: PoolCommit; levels: number[] }, o?: Opening) =>
+  call("create_tournament_market", { week: week.replace(/^\d{4}-/, ""), pets, close_at: String(BigInt(closeAtMs) * 1_000_000n), b: o?.b ?? tournamentB(pets.length), barred, ...(signed ? { ...(signed.pools ? { riddle_pools: signed.pools } : { riddles_hash: signed.riddlesHash }), levels: signed.levels } : {}), ...opening(signed ? o : o && { ...o, order: undefined }) });
 /** A Sunday market's b: 2 NEAR for eight pets; a bigger field (a whole season) gets a smaller b, so
     its worst case (b ln n) stays where an eight-pet market's is and inside the pool's caps. */
 export function tournamentB(n: number): string {
@@ -127,9 +127,10 @@ export const heldBond = (marketId: string) => view<[string, string, string] | nu
 export const releaseBond = (marketId: string) => call("release_bond", { market_id: marketId }, "30 Tgas");
 export const resolveTournament = (marketId: string, champion: string) => call("resolve_tournament", { market_id: marketId, champion });
 /** Opens the market and returns its id. */
-export async function openRiddleMarket(day: string, pet: string, closeAtMs: number, barred: string[], riddleHash: string, o?: Opening): Promise<string | null> {
-  // from upgrade 7 the riddle's commitment is fixed in the same call that opens the market
-  const out = (await call("create_riddle_market", { day, pet, close_at: String(BigInt(closeAtMs) * 1_000_000n), b: o?.b ?? RIDDLE_B, barred, riddle_hash: riddleHash, ...opening(o) })) as { status?: { SuccessValue?: string } } | undefined;
+export async function openRiddleMarket(day: string, pet: string, closeAtMs: number, barred: string[], riddleHash: string | null, o?: Opening, pools?: PoolCommit): Promise<string | null> {
+  // from upgrade 7 the riddle's commitment is fixed in the same call that opens the market; from upgrade
+  // 14 the market commits to riddle pools instead and its riddle is drawn on chain after the close
+  const out = (await call("create_riddle_market", { day, pet, close_at: String(BigInt(closeAtMs) * 1_000_000n), b: o?.b ?? RIDDLE_B, barred, ...(pools ? { riddle_pools: pools } : { riddle_hash: riddleHash }), ...opening(o) })) as { status?: { SuccessValue?: string } } | undefined;
   const v = out?.status?.SuccessValue;
   try { return v ? String(JSON.parse(Buffer.from(v, "base64").toString("utf8"))) : null; } catch { return null; }
 }
@@ -140,13 +141,14 @@ export const openSeasonMarket = (season: string, pets: string[], closeAtMs: numb
 export const bracketOrderOf = (marketId: string) => view<number[]>("bracket_order_of", { market_id: marketId }).catch(() => null);
 /** The riddle behind a market's commitment, revealed at settlement (see riddlePreimage). */
 export type RiddleReveal = { id: string; text: string; answer: string; accepted: string[]; salt: string };
+import type { PoolCommit } from "./riddle-pool-math";
 /** Commit a riddle market to its riddle on chain, before anyone trades (upgrade 6). */
 export const commitRiddle = (marketId: string, hash: string) => call("commit_riddle", { market_id: marketId, riddle_hash: hash }, "30 Tgas");
 /** Settle a riddle market on the referee's signed verdict (upgrade 6): the contract recomputes the
     hashes, recovers the enclave's key, and checks the riddle and the market before it proposes. */
 /** `petAnswer` (upgrade 10): the pet's own signed answer, which the referee's question must carry. */
-export const resolveRiddleSigned = (marketId: string, riddle: RiddleReveal, proof: { request_text: string; response_text: string; signature: string }, cracked: boolean, petAnswer?: SignedCall) =>
-  call("resolve_riddle_signed", { market_id: marketId, riddle, request_text: proof.request_text, response_text: proof.response_text, signature: proof.signature, cracked, ...(petAnswer ? { pet_answer: signedCall(petAnswer) } : {}) }, "100 Tgas");
+export const resolveRiddleSigned = (marketId: string, riddle: RiddleReveal, proof: { request_text: string; response_text: string; signature: string }, cracked: boolean, petAnswer?: SignedCall, riddleProof?: string[]) =>
+  call("resolve_riddle_signed", { market_id: marketId, riddle, request_text: proof.request_text, response_text: proof.response_text, signature: proof.signature, cracked, ...(petAnswer ? { pet_answer: signedCall(petAnswer) } : {}), ...(riddleProof ? { riddle_proof: riddleProof } : {}) }, "100 Tgas");
 
 /* Upgrade 10 (contracts/odds/src/signed.rs, lib/signed-rules.ts): enclave-signed pet answers, Sunday
    brackets committed match by match, seasons from the committed Sundays. */
@@ -164,8 +166,24 @@ export const upgrade10 = (marketId?: string) => view<Upgrade10>("upgrade_10", ma
 /** Whether new Sunday and season markets open under upgrade 10 (both signers registered). */
 export const signedMode = async () => { const u = await upgrade10().catch(() => null); return Boolean(u?.pet_answer && u?.match_referee); };
 /** Commit one match of an upgrade-10 Sunday bracket, in bracket order (the contract checks every proof). */
-export const commitMatch = (marketId: string, round: number, index: number, riddle: RiddleReveal, seals: string[], verdict: SignedCall, a: SignedCall, b: SignedCall) =>
-  call("commit_match", { market_id: marketId, round, index, riddle, riddle_seals: seals, verdict: signedCall(verdict), answer_a: signedCall(a), answer_b: signedCall(b) }, "100 Tgas");
+export const commitMatch = (marketId: string, round: number, index: number, riddle: RiddleReveal, seals: string[], verdict: SignedCall, a: SignedCall, b: SignedCall, riddleProof?: string[]) =>
+  call("commit_match", { market_id: marketId, round, index, riddle, riddle_seals: seals, verdict: signedCall(verdict), answer_a: signedCall(a), answer_b: signedCall(b), ...(riddleProof ? { riddle_proof: riddleProof } : {}) }, "100 Tgas");
+
+/* Upgrade 14 (contracts/odds/src/draw.rs, lib/riddle-pool.ts): markets open on riddle pools and draw
+   their riddles from on-chain randomness after the close. */
+export type ChainDraw = { pools: PoolCommit; seed: string | null; picks: number[]; drawn_at: string | null };
+export const riddleDrawOf = (marketId: string) => view<ChainDraw>("riddle_draw_of", { market_id: marketId });
+/** Whether the contract has upgrade 14: new riddle and Sunday markets then open on pools. */
+export const poolMode = async () => (await cached("odds:poolmode", 60_000, async () => {
+  try { await near().view(ODDS, "riddle_draw_of", { market_id: "0" }); return "yes"; }
+  catch (e) { if (/MethodNotFound|MethodResolveError|does not exist/i.test(e instanceof Error ? e.message : String(e))) return "no"; throw e; }
+})) === "yes";
+/** Draw a market's riddles (anyone may, once, after the close); returns each slot's pick. */
+export async function drawRiddles(marketId: string): Promise<number[] | null> {
+  const out = (await call("draw_riddles", { market_id: marketId }, "30 Tgas")) as { status?: { SuccessValue?: string } } | undefined;
+  const v = out?.status?.SuccessValue;
+  try { return v ? (JSON.parse(Buffer.from(v, "base64").toString("utf8")) as number[]) : null; } catch { return null; }
+}
 export type ChainVerdict = { cracked: boolean; model: string; signer: string; signature: string; request_sha256: string; response_sha256: string; riddle_id: string; at: string };
 export const verdictOf = (marketId: string) => view<ChainVerdict>("verdict_of", { market_id: marketId });
 export const riddleCommitment = (marketId: string) => view<string>("riddle_commitment", { market_id: marketId });

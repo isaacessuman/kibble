@@ -139,7 +139,7 @@ fn settle_signed(c: &mut Contract, id: u64, v: &Signed, cracked: bool) -> Signed
     let now = env::block_timestamp();
     let who = env::predecessor_account_id();
     ctx(who, 0, now);
-    c.resolve_riddle_signed(U64(id), candle(), v.request_text.clone(), v.response_text.clone(), v.signature.clone(), cracked, None)
+    c.resolve_riddle_signed(U64(id), candle(), v.request_text.clone(), v.response_text.clone(), v.signature.clone(), cracked, None, None)
 }
 
 // ------------------------------------------------------------------------ the maths
@@ -247,7 +247,7 @@ fn a_market_reserves_its_worst_case_from_the_pool() {
     assert_eq!(c.book().pool.0 + c.book().reserved.0, 20 * NEAR);
     assert!(panics(&mut c, |c| { ctx(alice(), 0, T0); c.create_duel_market(U64(32), "1".into(), "2".into(), U64(T0 + HOUR), U128(NEAR), vec![], None); }), "only the brain");
     assert!(panics(&mut c, |c| { ctx(brain(), 0, T0); c.create_duel_market(U64(31), "3".into(), "1".into(), U64(T0 + HOUR), U128(NEAR), vec![], None); }), "one open market per duel");
-    assert!(panics(&mut c, |c| { ctx(brain(), 0, T0); c.create_tournament_market("W44".into(), (1..=8).map(|i| i.to_string()).collect(), U64(T0 + HOUR), U128(100 * NEAR), None, None, None, None, None); }), "the pool can't fund it");
+    assert!(panics(&mut c, |c| { ctx(brain(), 0, T0); c.create_tournament_market("W44".into(), (1..=8).map(|i| i.to_string()).collect(), U64(T0 + HOUR), U128(100 * NEAR), None, None, None, None, None, None); }), "the pool can't fund it");
 }
 
 #[test]
@@ -409,7 +409,7 @@ fn the_tournament_market_resolves_from_the_brain_and_voids_when_stale() {
     let mut c = setup();
     ctx(brain(), 0, T0);
     let field: Vec<String> = (1..=8).map(|i| i.to_string()).collect();
-    let id = c.create_tournament_market("W44".into(), field, U64(T0 + 24 * HOUR), U128(NEAR / 2), None, None, None, None, None).0;
+    let id = c.create_tournament_market("W44".into(), field, U64(T0 + 24 * HOUR), U128(NEAR / 2), None, None, None, None, None, None).0;
     assert_eq!(c.get_market(U64(id)).unwrap().prices, vec![125_000; 8], "8 equal prices");
     let a = buy(&mut c, alice(), id, 4, 2 * NEAR, T0 + 1);
     buy(&mut c, bob(), id, 2, NEAR, T0 + 2);
@@ -423,7 +423,7 @@ fn the_tournament_market_resolves_from_the_brain_and_voids_when_stale() {
     assert_eq!(c.position(U64(id), alice()).unwrap().claimable.0, a.shares[4].0);
     // a second market nobody resolves is void a week after it starts
     ctx(brain(), 0, T0);
-    let id2 = c.create_tournament_market("W45".into(), vec!["1".into(), "2".into()], U64(T0 + HOUR), U128(NEAR / 2), None, None, None, None, None).0;
+    let id2 = c.create_tournament_market("W45".into(), vec!["1".into(), "2".into()], U64(T0 + HOUR), U128(NEAR / 2), None, None, None, None, None, None).0;
     buy(&mut c, alice(), id2, 0, NEAR, T0 + 1);
     assert!(panics(&mut c, |c| { ctx(bob(), 0, T0 + 2 * HOUR); c.void_stale(U64(id2)); }), "not stale yet");
     ctx(bob(), 0, T0 + 200 * HOUR);
@@ -435,7 +435,7 @@ fn the_tournament_market_resolves_from_the_brain_and_voids_when_stale() {
 fn a_champion_outside_the_field_voids_the_market() {
     let mut c = setup();
     ctx(brain(), 0, T0);
-    let id = c.create_tournament_market("W44".into(), vec!["1".into(), "2".into(), "3".into()], U64(T0 + HOUR), U128(NEAR / 2), None, None, None, None, None).0;
+    let id = c.create_tournament_market("W44".into(), vec!["1".into(), "2".into(), "3".into()], U64(T0 + HOUR), U128(NEAR / 2), None, None, None, None, None, None).0;
     buy(&mut c, alice(), id, 0, NEAR, T0 + 1);
     ctx(brain(), 0, T0 + 2 * HOUR);
     c.resolve_tournament(U64(id), "99".into());
@@ -480,11 +480,11 @@ fn quotes_match_what_trades_do() {
 fn a_riddle_market_is_yes_no_sealed_then_settled_and_its_fees_go_to_the_pet() {
     let mut c = setup();
     ctx(brain(), 0, T0);
-    let id = c.create_riddle_market("2026-10-24".into(), "3".into(), U64(T0 + 12 * HOUR), U128(NEAR), vec![owner_a()], None, None).0;
+    let id = c.create_riddle_market("2026-10-24".into(), "3".into(), U64(T0 + 12 * HOUR), U128(NEAR), vec![owner_a()], None, None, None).0;
     commit(&mut c, id, &candle());
     let m = c.get_market(U64(id)).unwrap();
     assert_eq!(m.outcomes, vec!["yes".to_string(), "no".to_string()]);
-    assert!(panics(&mut c, |c| { ctx(brain(), 0, T0); c.create_riddle_market("2026-10-24".into(), "3".into(), U64(T0 + 12 * HOUR), U128(NEAR), vec![], None, None); }), "one market per pet per day");
+    assert!(panics(&mut c, |c| { ctx(brain(), 0, T0); c.create_riddle_market("2026-10-24".into(), "3".into(), U64(T0 + 12 * HOUR), U128(NEAR), vec![], None, None, None); }), "one market per pet per day");
     assert!(panics(&mut c, |c| { buy(c, owner_a(), id, 0, NEAR, T0 + 1); }), "the pet's owner is barred");
     let a = buy(&mut c, alice(), id, 0, 2 * NEAR, T0 + 1);
     buy(&mut c, bob(), id, 1, NEAR, T0 + 2);
@@ -509,7 +509,7 @@ fn a_riddle_market_is_yes_no_sealed_then_settled_and_its_fees_go_to_the_pet() {
 fn a_riddle_nobody_settles_is_void_a_day_after_the_close() {
     let mut c = setup();
     ctx(brain(), 0, T0);
-    let id = c.create_riddle_market("2026-10-24".into(), "5".into(), U64(T0 + HOUR), U128(NEAR), vec![], None, None).0;
+    let id = c.create_riddle_market("2026-10-24".into(), "5".into(), U64(T0 + HOUR), U128(NEAR), vec![], None, None, None).0;
     buy(&mut c, alice(), id, 1, NEAR, T0 + 1);
     assert!(panics(&mut c, |c| { ctx(bob(), 0, T0 + 10 * HOUR); c.void_stale(U64(id)); }), "not stale yet");
     ctx(bob(), 0, T0 + 26 * HOUR);
@@ -544,7 +544,7 @@ fn the_markets_view_pages_newest_first_and_unsettled_keeps_closed_markets() {
     let mut c = setup();
     ctx(brain(), 0, T0);
     for d in 0..5u64 {
-        c.create_riddle_market(format!("day-{}", d), "3".into(), U64(T0 + (d + 1) * HOUR), U128(NEAR / 10), vec![], None, None);
+        c.create_riddle_market(format!("day-{}", d), "3".into(), U64(T0 + (d + 1) * HOUR), U128(NEAR / 10), vec![], None, None, None);
     }
     ctx(alice(), 0, T0 + 150 * 60_000_000_000); // 2.5 hours in: markets 1 and 2 have closed
     let page: Vec<u64> = c.markets(Some(1), Some(2), None).iter().map(|m| m.id.0).collect();
@@ -561,7 +561,7 @@ fn the_markets_view_pages_newest_first_and_unsettled_keeps_closed_markets() {
 /// result is not one the contract checked: a dispute the admin never rules on voids it.
 fn proposed_unchecked(c: &mut Contract) -> u64 {
     ctx(brain(), 0, T0);
-    let id = c.create_tournament_market("W1".into(), vec!["1".into(), "2".into()], U64(T0 + HOUR), U128(NEAR), None, None, None, None, None).0;
+    let id = c.create_tournament_market("W1".into(), vec!["1".into(), "2".into()], U64(T0 + HOUR), U128(NEAR), None, None, None, None, None, None).0;
     buy(c, alice(), id, 0, NEAR, T0 + 1);
     ctx(brain(), 0, T0 + HOUR);
     c.resolve_tournament(U64(id), "2".into());
@@ -570,7 +570,7 @@ fn proposed_unchecked(c: &mut Contract) -> u64 {
 
 fn proposed_riddle(c: &mut Contract) -> u64 {
     ctx(brain(), 0, T0);
-    let id = c.create_riddle_market("day".into(), "4".into(), U64(T0 + HOUR), U128(NEAR), vec![], None, None).0;
+    let id = c.create_riddle_market("day".into(), "4".into(), U64(T0 + HOUR), U128(NEAR), vec![], None, None, None).0;
     commit(c, id, &candle());
     buy(c, alice(), id, 0, NEAR, T0 + 1);
     ctx(brain(), 0, T0 + HOUR);
@@ -666,7 +666,7 @@ fn fees_follow_p_times_one_minus_p() {
 fn a_clarification_is_add_only_and_pauses_trading_for_ten_minutes() {
     let mut c = setup();
     ctx(brain(), 0, T0);
-    let id = c.create_riddle_market("day".into(), "4".into(), U64(T0 + 10 * HOUR), U128(NEAR), vec![], None, None).0;
+    let id = c.create_riddle_market("day".into(), "4".into(), U64(T0 + 10 * HOUR), U128(NEAR), vec![], None, None, None).0;
     assert!(panics(&mut c, |c| { ctx(alice(), 0, T0); c.clarify(U64(id), "x".into()); }), "brain or admin only");
     ctx(brain(), 0, T0 + HOUR);
     c.clarify(U64(id), "An accepted alternative answer counts as cracking it.".into());
@@ -859,7 +859,7 @@ fn void_refunds_never_pay_out_more_than_went_in() {
     let mut c = setup();
     let pool0 = c.book().pool.0;
     ctx(brain(), 0, T0);
-    let id = c.create_tournament_market("W50".into(), (1..=8).map(|i| i.to_string()).collect(), U64(T0 + HOUR), U128(2 * NEAR), None, None, None, None, None).0;
+    let id = c.create_tournament_market("W50".into(), (1..=8).map(|i| i.to_string()).collect(), U64(T0 + HOUR), U128(2 * NEAR), None, None, None, None, None, None).0;
     let a = buy(&mut c, alice(), id, 0, NEAR / 2, T0 + 1);
     let b = buy(&mut c, bob(), id, 0, 3 * NEAR, T0 + 2);
     let k = buy(&mut c, carol(), id, 3, NEAR, T0 + 3);
@@ -881,7 +881,7 @@ fn void_refunds_never_pay_out_more_than_went_in() {
 /// A riddle market (id 1, as in the fixtures) committed to the candle riddle, with a trade on Yes.
 fn committed_riddle(c: &mut Contract) -> u64 {
     ctx(brain(), 0, T0);
-    let id = c.create_riddle_market("2026-11-01".into(), "3".into(), U64(T0 + HOUR), U128(NEAR), vec![], None, None).0;
+    let id = c.create_riddle_market("2026-11-01".into(), "3".into(), U64(T0 + HOUR), U128(NEAR), vec![], None, None, None).0;
     assert_eq!(id, 1, "the fixtures are about market odds.near:1");
     commit(c, id, &candle());
     buy(c, alice(), id, 0, NEAR, T0 + 1);
@@ -946,7 +946,7 @@ fn a_verdict_from_another_key_prompt_or_market_is_refused() {
     register(&mut c, &yes().signing_address, &prompt_sha());
     // a second market committed to the same riddle can't reuse market 1's verdict
     ctx(brain(), 0, T0 + 2 * HOUR);
-    let two = c.create_riddle_market("2026-11-02".into(), "3".into(), U64(T0 + 3 * HOUR), U128(NEAR), vec![], None, None).0;
+    let two = c.create_riddle_market("2026-11-02".into(), "3".into(), U64(T0 + 3 * HOUR), U128(NEAR), vec![], None, None, None).0;
     c.commit_riddle(U64(two), seal_of(&candle()));
     ctx(brain(), 0, T0 + 4 * HOUR);
     assert!(panics(&mut c, |c| { settle_signed(c, two, &yes(), true); }), "a verdict about another market");
@@ -955,7 +955,7 @@ fn a_verdict_from_another_key_prompt_or_market_is_refused() {
     // with no referee registered at all, nothing settles
     let mut c = setup();
     ctx(brain(), 0, T0);
-    let id = c.create_riddle_market("d".into(), "3".into(), U64(T0 + HOUR), U128(NEAR), vec![], None, None).0;
+    let id = c.create_riddle_market("d".into(), "3".into(), U64(T0 + HOUR), U128(NEAR), vec![], None, None, None).0;
     c.commit_riddle(U64(id), seal_of(&candle()));
     assert!(panics(&mut c, |c| { ctx(brain(), 0, T0 + 2 * HOUR); settle_signed(c, id, &yes(), true); }), "no referee registered");
 }
@@ -965,25 +965,25 @@ fn a_riddle_other_than_the_committed_one_is_refused() {
     // committed with another salt: the revealed riddle doesn't hash to the commitment
     let mut c = setup();
     ctx(brain(), 0, T0);
-    let id = c.create_riddle_market("d".into(), "3".into(), U64(T0 + HOUR), U128(NEAR), vec![], None, None).0;
+    let id = c.create_riddle_market("d".into(), "3".into(), U64(T0 + HOUR), U128(NEAR), vec![], None, None, None).0;
     commit(&mut c, id, &RiddleReveal { salt: "other".into(), ..candle() });
     assert!(panics(&mut c, |c| { ctx(brain(), 0, T0 + 2 * HOUR); settle_signed(c, id, &yes(), true); }), "not the committed riddle");
     // committed to a different riddle, revealed honestly: the referee was asked something else
     let mut c = setup();
     let other = RiddleReveal { id: "r002".into(), text: "What has keys but can't open locks?".into(), answer: "a piano".into(), accepted: vec!["piano".into()], salt: "5a17".into() };
     ctx(brain(), 0, T0);
-    let id = c.create_riddle_market("d".into(), "3".into(), U64(T0 + HOUR), U128(NEAR), vec![], None, None).0;
+    let id = c.create_riddle_market("d".into(), "3".into(), U64(T0 + HOUR), U128(NEAR), vec![], None, None, None).0;
     commit(&mut c, id, &other);
     let y = yes();
-    assert!(panics(&mut c, |c| { ctx(brain(), 0, T0 + 2 * HOUR); c.resolve_riddle_signed(U64(id), other.clone(), y.request_text.clone(), y.response_text.clone(), y.signature.clone(), true, None); }), "the request is about another riddle");
+    assert!(panics(&mut c, |c| { ctx(brain(), 0, T0 + 2 * HOUR); c.resolve_riddle_signed(U64(id), other.clone(), y.request_text.clone(), y.response_text.clone(), y.signature.clone(), true, None, None); }), "the request is about another riddle");
     // the same riddle with its accepted answers widened after the fact is another commitment
     let mut c = setup();
     ctx(brain(), 0, T0);
-    let id = c.create_riddle_market("d".into(), "3".into(), U64(T0 + HOUR), U128(NEAR), vec![], None, None).0;
+    let id = c.create_riddle_market("d".into(), "3".into(), U64(T0 + HOUR), U128(NEAR), vec![], None, None, None).0;
     let wide = RiddleReveal { accepted: vec!["candle".into(), "a candle".into(), "candles".into(), "snowman".into()], ..candle() };
     commit(&mut c, id, &wide);
     let n = no();
-    assert!(panics(&mut c, |c| { ctx(brain(), 0, T0 + 2 * HOUR); c.resolve_riddle_signed(U64(id), wide.clone(), n.request_text.clone(), n.response_text.clone(), n.signature.clone(), false, None); }), "accepted list differs");
+    assert!(panics(&mut c, |c| { ctx(brain(), 0, T0 + 2 * HOUR); c.resolve_riddle_signed(U64(id), wide.clone(), n.request_text.clone(), n.response_text.clone(), n.signature.clone(), false, None, None); }), "accepted list differs");
 }
 
 #[test]
@@ -991,7 +991,7 @@ fn a_riddle_is_committed_once_before_any_trade_and_an_uncommitted_market_can_onl
     let mut c = setup();
     register(&mut c, &yes().signing_address, &prompt_sha());
     ctx(brain(), 0, T0);
-    let id = c.create_riddle_market("d".into(), "3".into(), U64(T0 + HOUR), U128(NEAR), vec![], None, None).0;
+    let id = c.create_riddle_market("d".into(), "3".into(), U64(T0 + HOUR), U128(NEAR), vec![], None, None, None).0;
     assert!(panics(&mut c, |c| { ctx(alice(), 0, T0); c.commit_riddle(U64(id), seal_of(&candle())); }), "brain only");
     buy(&mut c, alice(), id, 0, NEAR, T0 + 1);
     assert!(panics(&mut c, |c| { ctx(brain(), 0, T0 + 2); c.commit_riddle(U64(id), seal_of(&candle())); }), "not after a trade");
@@ -1003,7 +1003,7 @@ fn a_riddle_is_committed_once_before_any_trade_and_an_uncommitted_market_can_onl
     // twice is refused
     let mut c = setup();
     ctx(brain(), 0, T0);
-    let id = c.create_riddle_market("d".into(), "3".into(), U64(T0 + HOUR), U128(NEAR), vec![], None, None).0;
+    let id = c.create_riddle_market("d".into(), "3".into(), U64(T0 + HOUR), U128(NEAR), vec![], None, None, None).0;
     c.commit_riddle(U64(id), seal_of(&candle()));
     assert!(panics(&mut c, |c| { ctx(brain(), 0, T0); c.commit_riddle(U64(id), "a".repeat(64)); }), "once");
     assert_eq!(c.riddle_commitment(U64(id)), Some(seal_of(&candle())));
@@ -1013,7 +1013,7 @@ fn a_riddle_is_committed_once_before_any_trade_and_an_uncommitted_market_can_onl
 fn a_market_opened_before_the_upgrade_uses_the_commitment_note_posted_at_open() {
     let mut c = setup();
     ctx(brain(), 0, T0);
-    let id = c.create_riddle_market("d".into(), "3".into(), U64(T0 + HOUR), U128(NEAR), vec![], None, None).0;
+    let id = c.create_riddle_market("d".into(), "3".into(), U64(T0 + HOUR), U128(NEAR), vec![], None, None, None).0;
     c.clarify(U64(id), format!("Riddle committed: sha256 {}. The riddle, its answer and the salt are shown after the close, so anyone can check this hash.", seal_of(&candle())));
     ctx(brain(), 0, T0 + 30 * 60_000_000_000);
     c.clarify(U64(id), format!("Riddle committed: sha256 {}. A later note doesn't count.", "c".repeat(64)));
@@ -1024,7 +1024,7 @@ fn a_market_opened_before_the_upgrade_uses_the_commitment_note_posted_at_open() 
     // a note posted after the close is no commitment
     let mut c = setup();
     ctx(brain(), 0, T0);
-    let id = c.create_riddle_market("d".into(), "3".into(), U64(T0 + HOUR), U128(NEAR), vec![], None, None).0;
+    let id = c.create_riddle_market("d".into(), "3".into(), U64(T0 + HOUR), U128(NEAR), vec![], None, None, None).0;
     ctx(brain(), 0, T0 + 2 * HOUR);
     c.clarify(U64(id), format!("Riddle committed: sha256 {}.", seal_of(&candle())));
     assert!(c.riddle_commitment(U64(id)).is_none());
@@ -1341,11 +1341,11 @@ fn a_new_referee_key_waits_a_day() {
 fn from_upgrade_7_a_riddle_is_committed_when_its_market_opens() {
     let mut c = setup();
     upgrade7(&mut c);
-    assert!(panics(&mut c, |c| { ctx(brain(), 0, T0); c.create_riddle_market("d".into(), "3".into(), U64(T0 + HOUR), U128(NEAR), vec![], None, None); }), "a commitment is required");
+    assert!(panics(&mut c, |c| { ctx(brain(), 0, T0); c.create_riddle_market("d".into(), "3".into(), U64(T0 + HOUR), U128(NEAR), vec![], None, None, None); }), "a commitment is required");
     let r = candle();
     let h = referee::hex(&env::sha256_array(referee::preimage_v3(&r).as_bytes()));
     ctx(brain(), 0, T0);
-    let id = c.create_riddle_market("d".into(), "3".into(), U64(T0 + HOUR), U128(NEAR), vec![], Some(h.clone()), None).0;
+    let id = c.create_riddle_market("d".into(), "3".into(), U64(T0 + HOUR), U128(NEAR), vec![], Some(h.clone()), None, None).0;
     assert_eq!(c.riddle_commitment(U64(id)), Some(h));
     // a late note can never stand in for the commitment
     ctx(brain(), 0, T0 + 1);
@@ -1411,11 +1411,11 @@ fn audit_brain_key_alone_can_no_longer_drain_a_market_reserve() {
     ctx(brain(), 0, T0);
     let pets: Vec<String> = (1..=16).map(|i| i.to_string()).collect();
     let p2 = pets.clone();
-    assert!(panics(&mut c, |c| { ctx(brain(), 0, T0); c.create_tournament_market("X".into(), p2, U64(T0 + 2_000_000_000), U128(86 * NEAR), None, None, None, None, None); }), "a market trades for an hour at least");
+    assert!(panics(&mut c, |c| { ctx(brain(), 0, T0); c.create_tournament_market("X".into(), p2, U64(T0 + 2_000_000_000), U128(86 * NEAR), None, None, None, None, None, None); }), "a market trades for an hour at least");
     let p3 = pets.clone();
-    assert!(panics(&mut c, |c| { ctx(brain(), 0, T0); c.create_tournament_market("X".into(), p3, U64(T0 + HOUR - 1), U128(86 * NEAR), None, None, None, None, None); }), "not a nanosecond less");
+    assert!(panics(&mut c, |c| { ctx(brain(), 0, T0); c.create_tournament_market("X".into(), p3, U64(T0 + HOUR - 1), U128(86 * NEAR), None, None, None, None, None, None); }), "not a nanosecond less");
     ctx(brain(), 0, T0);
-    let id = c.create_tournament_market("X".into(), pets, U64(T0 + HOUR), U128(86 * NEAR), None, None, None, None, None).0;
+    let id = c.create_tournament_market("X".into(), pets, U64(T0 + HOUR), U128(86 * NEAR), None, None, None, None, None, None).0;
     let pv = buy(&mut c, bob(), id, 15, 300 * NEAR, T0 + 1_000_000_000);
     ctx(brain(), 0, T0 + HOUR);
     c.resolve_tournament(U64(id), "16".into());
@@ -1725,7 +1725,7 @@ fn a_riddle_market_keeps_the_referee_it_opened_with() {
     let mut c = setup();
     register(&mut c, &yes().signing_address, &prompt_sha());
     ctx(brain(), 0, T0);
-    let id = c.create_riddle_market("2026-11-01".into(), "3".into(), U64(T0 + HOUR), U128(NEAR), vec![], None, None).0;
+    let id = c.create_riddle_market("2026-11-01".into(), "3".into(), U64(T0 + HOUR), U128(NEAR), vec![], None, None, None).0;
     ctx(brain(), 0, T0);
     c.commit_riddle(U64(id), seal_of(&candle()));
     register(&mut c, other, &prompt_sha());
@@ -1737,7 +1737,7 @@ fn a_riddle_market_keeps_the_referee_it_opened_with() {
     let mut c = setup();
     register(&mut c, other, &prompt_sha());
     ctx(brain(), 0, T0);
-    let id = c.create_riddle_market("2026-11-01".into(), "3".into(), U64(T0 + HOUR), U128(NEAR), vec![], None, None).0;
+    let id = c.create_riddle_market("2026-11-01".into(), "3".into(), U64(T0 + HOUR), U128(NEAR), vec![], None, None, None).0;
     commit(&mut c, id, &candle()); // registers the fixture's key, in force at once
     assert!(panics(&mut c, |c| { ctx(brain(), 0, T0 + 2 * HOUR); settle_signed(c, id, &yes(), true); }), "not the referee the market opened with");
 }
@@ -1770,7 +1770,7 @@ fn r3_split_markets_no_longer_dodge_the_day_window() {
     let mut ids = vec![];
     for k in 0..2 {
         ctx(brain(), 0, T0);
-        ids.push(c.create_tournament_market(format!("X{}", k), vec!["1".into(), "2".into()], U64(T0 + HOUR), U128(140 * NEAR), None, None, None, None, None).0);
+        ids.push(c.create_tournament_market(format!("X{}", k), vec!["1".into(), "2".into()], U64(T0 + HOUR), U128(140 * NEAR), None, None, None, None, None, None).0);
     }
     for (k, id) in ids.iter().enumerate() {
         ctx(bob(), 500 * NEAR, T0 + 1_000_000_000 + k as u64);
@@ -1792,7 +1792,7 @@ fn r3_split_markets_no_longer_dodge_the_day_window() {
     assert_eq!(c.pending_house_stake().0, 0, "every ended proposal is taken off the total");
     // the next day the third opens; with nothing else pending it gets two hours again
     ctx(brain(), 0, T0 + 26 * HOUR);
-    let id = c.create_tournament_market("X2".into(), vec!["1".into(), "2".into()], U64(T0 + 27 * HOUR), U128(140 * NEAR), None, None, None, None, None).0;
+    let id = c.create_tournament_market("X2".into(), vec!["1".into(), "2".into()], U64(T0 + 27 * HOUR), U128(140 * NEAR), None, None, None, None, None, None).0;
     ctx(brain(), 0, T0 + 27 * HOUR);
     c.resolve_tournament(U64(id), "1".into());
     assert_eq!(c.get_market(U64(id)).unwrap().final_at.unwrap().0, T0 + 29 * HOUR);
@@ -1802,8 +1802,8 @@ fn r3_split_markets_no_longer_dodge_the_day_window() {
 #[test]
 fn r3_markets_per_day_and_open_markets_are_capped() {
     let mut c = setup();
-    let open = |c: &mut Contract, k: u32, ts: u64| { ctx(brain(), 0, ts); c.create_tournament_market(format!("W{}", k), vec!["1".into(), "2".into()], U64(T0 + 200 * HOUR), U128(NEAR / 10), None, None, None, None, None).0 };
-    assert!(panics(&mut c, |c| { ctx(brain(), 0, T0); c.create_tournament_market("tiny".into(), vec!["1".into(), "2".into()], U64(T0 + 200 * HOUR), U128(7 * NEAR / 100), None, None, None, None, None); }), "0.07 ln 2 = 0.0485 is under 0.05 NEAR");
+    let open = |c: &mut Contract, k: u32, ts: u64| { ctx(brain(), 0, ts); c.create_tournament_market(format!("W{}", k), vec!["1".into(), "2".into()], U64(T0 + 200 * HOUR), U128(NEAR / 10), None, None, None, None, None, None).0 };
+    assert!(panics(&mut c, |c| { ctx(brain(), 0, T0); c.create_tournament_market("tiny".into(), vec!["1".into(), "2".into()], U64(T0 + 200 * HOUR), U128(7 * NEAR / 100), None, None, None, None, None, None); }), "0.07 ln 2 = 0.0485 is under 0.05 NEAR");
     let mut k = 0;
     for _ in 0..30 {
         open(&mut c, k, T0);
@@ -1830,7 +1830,7 @@ fn r3_a_lapsed_guardian_hold_voids_instead_of_paying_the_wrong_result() {
     ctx(admin(), 980 * NEAR, T0);
     c.fund();
     ctx(brain(), 0, T0);
-    let id = c.create_tournament_market("G".into(), vec!["1".into(), "2".into()], U64(T0 + HOUR), U128(100 * NEAR), None, None, None, None, None).0;
+    let id = c.create_tournament_market("G".into(), vec!["1".into(), "2".into()], U64(T0 + HOUR), U128(100 * NEAR), None, None, None, None, None, None).0;
     ctx(bob(), 300 * NEAR, T0 + 1);
     let paid = c.buy_shares(U64(id), 1, U128(300 * NEAR), U128(300 * NEAR)).paid_in.0;
     let before = c.pool_info().value.0;
@@ -2065,14 +2065,14 @@ fn v10_riddle(c: &mut Contract) -> u64 {
     register(c, &ref_key().address(), &prompt_sha());
     register_signers(c);
     ctx(brain(), 0, T0);
-    let id = c.create_riddle_market("2026-11-02".into(), "3".into(), U64(T0 + HOUR), U128(NEAR), vec![], None, None).0;
+    let id = c.create_riddle_market("2026-11-02".into(), "3".into(), U64(T0 + HOUR), U128(NEAR), vec![], None, None, None).0;
     ctx(brain(), 0, T0);
     c.commit_riddle(U64(id), seal_of(&candle()));
     id
 }
 fn resolve_v10(c: &mut Contract, id: u64, v: &SignedCall, cracked: bool, ans: Option<SignedCall>) -> SignedVerdict {
     ctx(brain(), 0, T0 + 2 * HOUR);
-    c.resolve_riddle_signed(U64(id), candle(), v.request_text.clone(), v.response_text.clone(), v.signature.clone(), cracked, ans)
+    c.resolve_riddle_signed(U64(id), candle(), v.request_text.clone(), v.response_text.clone(), v.signature.clone(), cracked, ans, None)
 }
 
 #[test]
@@ -2149,7 +2149,7 @@ fn v10_a_real_referee_verdict_settles_with_the_matching_pet_answer() {
     register(&mut c, &yes().signing_address, &prompt_sha());
     register_signers(&mut c);
     ctx(brain(), 0, T0);
-    let id = c.create_riddle_market("2026-11-02".into(), "3".into(), U64(T0 + HOUR), U128(NEAR), vec![], None, None).0;
+    let id = c.create_riddle_market("2026-11-02".into(), "3".into(), U64(T0 + HOUR), U128(NEAR), vec![], None, None, None).0;
     assert_eq!(id, 1, "the fixture is about market odds.near:1");
     ctx(brain(), 0, T0);
     c.commit_riddle(U64(id), seal_of(&candle()));
@@ -2168,7 +2168,7 @@ fn v10_riddle_markets_opened_before_the_switch_keep_the_old_path() {
     let mut c = setup();
     register(&mut c, &yes().signing_address, &prompt_sha());
     ctx(brain(), 0, T0);
-    let id = c.create_riddle_market("2026-11-02".into(), "3".into(), U64(T0 + HOUR), U128(NEAR), vec![], None, None).0;
+    let id = c.create_riddle_market("2026-11-02".into(), "3".into(), U64(T0 + HOUR), U128(NEAR), vec![], None, None, None).0;
     ctx(brain(), 0, T0);
     c.commit_riddle(U64(id), seal_of(&candle()));
     // upgrade 10 is switched on after this market opened
@@ -2227,12 +2227,12 @@ fn match_proof(id: u64, n: usize, slot_no: usize, round: u32, index: u32, pa: &s
 /// Commit as the brain, at the first Sunday's start or later (now, if the test has moved past it).
 fn commit_proof(c: &mut Contract, id: u64, round: u32, index: u32, p: &MatchProof) -> String {
     ctx(brain(), 0, env::block_timestamp().max(T0 + 25 * HOUR));
-    c.commit_match(U64(id), round, index, p.riddle.clone(), p.seals.clone(), p.verdict.clone(), p.a.clone(), p.b.clone())
+    c.commit_match(U64(id), round, index, p.riddle.clone(), p.seals.clone(), p.verdict.clone(), p.a.clone(), p.b.clone(), None)
 }
 fn v10_sunday(c: &mut Contract, field: Vec<String>, levels: Vec<u32>) -> u64 {
     ctx(brain(), 0, T0);
     let n = field.len();
-    c.create_tournament_market("W45".into(), field, U64(T0 + 24 * HOUR), U128(NEAR / 2), None, Some(riddles_hash(n)), Some(levels), None, None).0
+    c.create_tournament_market("W45".into(), field, U64(T0 + 24 * HOUR), U128(NEAR / 2), None, Some(riddles_hash(n)), Some(levels), None, None, None).0
 }
 
 #[test]
@@ -2267,12 +2267,12 @@ fn v10_a_sunday_settles_only_on_its_committed_bracket() {
     let mut c = setup();
     register_signers(&mut c);
     let field: Vec<String> = ["11", "12", "13", "14", "15"].iter().map(|s| s.to_string()).collect();
-    assert!(panics(&mut c, |c| { ctx(brain(), 0, T0); c.create_tournament_market("W45".into(), vec!["1".into(), "2".into()], U64(T0 + 24 * HOUR), U128(NEAR / 2), None, None, None, None, None); }), "riddles must be committed");
-    assert!(panics(&mut c, |c| { ctx(brain(), 0, T0); c.create_tournament_market("W45".into(), vec!["1".into(), "2".into()], U64(T0 + 24 * HOUR), U128(NEAR / 2), None, Some(riddles_hash(2)), Some(vec![1]), None, None); }), "one level per pet");
+    assert!(panics(&mut c, |c| { ctx(brain(), 0, T0); c.create_tournament_market("W45".into(), vec!["1".into(), "2".into()], U64(T0 + 24 * HOUR), U128(NEAR / 2), None, None, None, None, None, None); }), "riddles must be committed");
+    assert!(panics(&mut c, |c| { ctx(brain(), 0, T0); c.create_tournament_market("W45".into(), vec!["1".into(), "2".into()], U64(T0 + 24 * HOUR), U128(NEAR / 2), None, Some(riddles_hash(2)), Some(vec![1]), None, None, None); }), "one level per pet");
     let id = v10_sunday(&mut c, field.clone(), vec![3, 3, 7, 2, 1]);
     let a = buy(&mut c, alice(), id, 4, NEAR, T0 + 1);
     let n = 5;
-    assert!(panics(&mut c, |c| { let p = match_proof(id, n, 0, 1, 0, "11", "12", "A"); ctx(brain(), 0, T0 + HOUR); c.commit_match(U64(id), 1, 0, p.riddle, p.seals, p.verdict, p.a, p.b); }), "not before the start");
+    assert!(panics(&mut c, |c| { let p = match_proof(id, n, 0, 1, 0, "11", "12", "A"); ctx(brain(), 0, T0 + HOUR); c.commit_match(U64(id), 1, 0, p.riddle, p.seals, p.verdict, p.a, p.b, None); }), "not before the start");
     assert!(panics(&mut c, |c| { ctx(brain(), 0, T0 + 25 * HOUR); c.resolve_tournament(U64(id), "15".into()); }), "no bracket yet");
     // round 1, match 0: 11 v 12, the referee says draw; equal levels, so pet A
     let p = match_proof(id, n, 0, 1, 0, "11", "12", "draw");
@@ -2280,7 +2280,7 @@ fn v10_a_sunday_settles_only_on_its_committed_bracket() {
     assert!(panics(&mut c, |c| { let x = match_proof(id, n, 0, 1, 0, "11", "13", "A"); commit_proof(c, id, 1, 0, &x); }), "the wrong pets for this slot");
     assert!(panics(&mut c, |c| { let x = match_proof(id, n, 1, 1, 0, "11", "12", "A"); commit_proof(c, id, 1, 0, &x); }), "another slot's riddle");
     assert!(panics(&mut c, |c| { let x = match_proof(id + 1, n, 0, 1, 0, "11", "12", "A"); commit_proof(c, id, 1, 0, &x); }), "another market's match");
-    assert!(panics(&mut c, |c| { ctx(alice(), 0, T0 + 25 * HOUR); c.commit_match(U64(id), 1, 0, p.riddle.clone(), p.seals.clone(), p.verdict.clone(), p.a.clone(), p.b.clone()); }), "brain only");
+    assert!(panics(&mut c, |c| { ctx(alice(), 0, T0 + 25 * HOUR); c.commit_match(U64(id), 1, 0, p.riddle.clone(), p.seals.clone(), p.verdict.clone(), p.a.clone(), p.b.clone(), None); }), "brain only");
     // the referee judged replies other than the pets' signed answers
     let mut swapped = match_proof(id, n, 0, 1, 0, "11", "12", "A");
     swapped.a = match_proof(id, n, 0, 1, 0, "11", "12", "A").b;
@@ -2306,7 +2306,7 @@ fn v10_a_sunday_settles_only_on_its_committed_bracket() {
     // measured: the gas a commit burns in host functions (three signatures, five hashes, the storage)
     ctx(brain(), 0, T0 + 25 * HOUR);
     let before = env::used_gas().as_gas();
-    let w = c.commit_match(U64(id), 1, 0, p.riddle.clone(), p.seals.clone(), p.verdict.clone(), p.a.clone(), p.b.clone());
+    let w = c.commit_match(U64(id), 1, 0, p.riddle.clone(), p.seals.clone(), p.verdict.clone(), p.a.clone(), p.b.clone(), None);
     let used = env::used_gas().as_gas() - before;
     println!("commit_match host gas: {:.2} Tgas", used as f64 / 1e12);
     assert!(used < 30_000_000_000_000, "a commit stays well inside 100 Tgas ({} gas)", used);
@@ -2338,7 +2338,7 @@ fn v10_a_sunday_nobody_commits_voids_as_before_and_old_sundays_are_unchanged() {
     let mut c = setup();
     // opened before the switch: the brain's word, as before; no bracket to commit
     ctx(brain(), 0, T0);
-    let old = c.create_tournament_market("W44".into(), vec!["1".into(), "2".into(), "3".into()], U64(T0 + 24 * HOUR), U128(NEAR / 2), None, None, None, None, None).0;
+    let old = c.create_tournament_market("W44".into(), vec!["1".into(), "2".into(), "3".into()], U64(T0 + 24 * HOUR), U128(NEAR / 2), None, None, None, None, None, None).0;
     register_signers(&mut c);
     assert!(c.upgrade_10(Some(U64(old))).market.unwrap().bracket.is_none());
     assert!(panics(&mut c, |c| { let p = match_proof(old, 3, 0, 1, 0, "1", "2", "A"); commit_proof(c, old, 1, 0, &p); }), "an old market has no bracket");
@@ -2409,7 +2409,7 @@ fn v10_a_season_settles_only_on_the_table_of_its_committed_sundays() {
     play_out(&mut c, w1, 3, T0 + 26 * HOUR);
     // week 2: pet 2 wins (2: 4 more = 6; 9: 1 more = 5; 6 beats 9 in round 1: 3) …
     ctx(brain(), 0, T0 + 3 * NS_DAY);
-    let w2 = c.create_tournament_market("W46".into(), field.clone(), U64(T0 + 3 * NS_DAY + 24 * HOUR), U128(NEAR / 2), None, Some(riddles_hash(4)), Some(vec![5; 4]), None, None).0;
+    let w2 = c.create_tournament_market("W46".into(), field.clone(), U64(T0 + 3 * NS_DAY + 24 * HOUR), U128(NEAR / 2), None, Some(riddles_hash(4)), Some(vec![5; 4]), None, None, None).0;
     // … but its result is still waiting: the season can't settle yet
     ctx(brain(), 0, T0 + 4 * NS_DAY + HOUR);
     let mut k = 0;
@@ -2556,7 +2556,7 @@ fn random_play_never_leaves_the_contract_owing_more_than_it_holds() {
                         let pets: Vec<String> = (1..=n).map(|i| i.to_string()).collect();
                         let b = NEAR / 4 + (rnd(4) as u128) * NEAR / 8;
                         let wk = format!("W{week}");
-                        let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| c.create_tournament_market(wk, pets, U64(now + 400 * HOUR), U128(b), None, None, None, None, None)));
+                        let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| c.create_tournament_market(wk, pets, U64(now + 400 * HOUR), U128(b), None, None, None, None, None, None)));
                         if let Ok(id) = r { open.push((id.0, n)); }
                     }
                 }
@@ -2752,15 +2752,15 @@ fn r4_a1_a_match_question_must_be_the_canonical_bytes() {
         "max_tokens": 160, "temperature": 0, "chat_template_kwargs": { "enable_thinking": false }, "response_format": { "type": "json_object" } });
     let verdict = signed_call(&match_key(), MODEL, &req, "{\"winner\":\"B\",\"reason\":\"A's reply is unreadable\"}");
     ctx(brain(), 0, T0 + 25 * HOUR);
-    assert!(panics(&mut c, |c| { c.commit_match(U64(id), 1, 0, r.clone(), seals(2), verdict.clone(), a.clone(), b.clone()); }), "an escaped reply is refused");
+    assert!(panics(&mut c, |c| { c.commit_match(U64(id), 1, 0, r.clone(), seals(2), verdict.clone(), a.clone(), b.clone(), None); }), "an escaped reply is refused");
     // a canonical question that asks for a longer reply than the app's 160 tokens is refused too
     let mut long = match_req(&slot, "2", "4", &r, &ra, &rb);
     long["max_tokens"] = serde_json::json!(400);
     let v400 = signed_call(&match_key(), MODEL, &long, "{\"winner\":\"A\",\"reason\":\"x\"}");
-    assert!(panics(&mut c, |c| { c.commit_match(U64(id), 1, 0, r.clone(), seals(2), v400.clone(), a.clone(), b.clone()); }), "max_tokens is the app's");
+    assert!(panics(&mut c, |c| { c.commit_match(U64(id), 1, 0, r.clone(), seals(2), v400.clone(), a.clone(), b.clone(), None); }), "max_tokens is the app's");
     let honest = signed_call(&match_key(), MODEL, &match_req(&slot, "2", "4", &r, &ra, &rb), "{\"winner\":\"draw\",\"reason\":\"same\"}");
     assert_eq!(honest.request_text, signed::match_request(MODEL, MATCH_PROMPT, &slot, "2", "4", &r, &ra, &rb));
-    assert_eq!(c.commit_match(U64(id), 1, 0, r, seals(2), honest, a, b), "2", "a draw at equal levels goes to pet A");
+    assert_eq!(c.commit_match(U64(id), 1, 0, r, seals(2), honest, a, b, None), "2", "a draw at equal levels goes to pet A");
 }
 
 /// A1b: the riddle referee's messages carry only a role and content (every market), and from upgrade 11
@@ -2808,7 +2808,7 @@ fn r4_a1_markets_opened_before_upgrade_11_keep_their_checks() {
     assert!(!resolve_v10(&mut c, id, &v, false, Some(ans)).cracked, "an old market verifies as before");
     // and a market the new code opens now is strict
     ctx(brain(), 0, T0);
-    let id2 = c.create_riddle_market("2026-11-03".into(), "3".into(), U64(T0 + HOUR), U128(NEAR), vec![], None, None).0;
+    let id2 = c.create_riddle_market("2026-11-03".into(), "3".into(), U64(T0 + HOUR), U128(NEAR), vec![], None, None, None).0;
     assert!(id2 > id && c.upgrade_11_from() == Some(U64(id + 1)), "the start is written once");
 }
 
@@ -2848,7 +2848,7 @@ fn r4_a2_results_proposed_one_after_another_no_longer_drain_the_pool() {
         let v = c.pool + c.reserved;
         let b = (v / 10) * 1000 / 694 / MICRO * MICRO;
         ctx(brain(), 0, t);
-        let id = c.create_tournament_market(format!("A{}", k), vec!["1".into(), "2".into()], U64(t + HOUR), U128(b), None, None, None, None, None).0;
+        let id = c.create_tournament_market(format!("A{}", k), vec!["1".into(), "2".into()], U64(t + HOUR), U128(b), None, None, None, None, None, None).0;
         for s in 0..16u64 {
             let sh = b / 2;
             let (total, _, _, _) = c.cost_of_shares(id, 1, (sh / MICRO) as i128, &bob());
@@ -2875,7 +2875,7 @@ fn r4_a2_results_proposed_one_after_another_no_longer_drain_the_pool() {
     // keeps two hours, since nothing was lost in the day before it
     let mut c = setup();
     ctx(brain(), 0, T0);
-    let id = c.create_tournament_market("S".into(), vec!["1".into(), "2".into()], U64(T0 + HOUR), U128(NEAR / 10), None, None, None, None, None).0;
+    let id = c.create_tournament_market("S".into(), vec!["1".into(), "2".into()], U64(T0 + HOUR), U128(NEAR / 10), None, None, None, None, None, None).0;
     ctx(brain(), 0, T0 + HOUR);
     c.resolve_tournament(U64(id), "1".into());
     assert_eq!(c.get_market(U64(id)).unwrap().final_at.unwrap().0, T0 + 3 * HOUR, "nothing lost: two hours");
@@ -2942,7 +2942,7 @@ fn r4_a4_a_sunday_that_voids_voids_its_season() {
     let w1 = v10_sunday(&mut c, field.clone(), vec![1, 5]);
     play_out(&mut c, w1, 0, T0 + 26 * HOUR);
     ctx(brain(), 0, T0 + 3 * NS_DAY);
-    let w2 = c.create_tournament_market("W46".into(), field.clone(), U64(T0 + 4 * NS_DAY), U128(NEAR / 2), None, Some(riddles_hash(2)), Some(vec![1, 5]), None, None).0;
+    let w2 = c.create_tournament_market("W46".into(), field.clone(), U64(T0 + 4 * NS_DAY), U128(NEAR / 2), None, Some(riddles_hash(2)), Some(vec![1, 5]), None, None, None).0;
     let _honest = match_proof(w2, 2, 0, 1, 0, "2", "4", "B");
     ctx(alice(), 0, T0 + 11 * NS_DAY + 1);
     c.void_stale(U64(w2));
@@ -2972,7 +2972,7 @@ fn r4_a4_anyone_resolves_a_committed_bracket() {
     // an old-style Sunday (no bracket) still takes only the brain's word
     let mut c = setup();
     ctx(brain(), 0, T0);
-    let id = c.create_tournament_market("W1".into(), vec!["1".into(), "2".into()], U64(T0 + HOUR), U128(NEAR / 2), None, None, None, None, None).0;
+    let id = c.create_tournament_market("W1".into(), vec!["1".into(), "2".into()], U64(T0 + HOUR), U128(NEAR / 2), None, None, None, None, None, None).0;
     assert!(panics(&mut c, |c| { ctx(alice(), 0, T0 + 2 * HOUR); c.resolve_tournament(U64(id), "1".into()); }), "brain only without a bracket");
 }
 
@@ -2982,7 +2982,7 @@ fn r4_a4_anyone_resolves_a_committed_bracket() {
 fn r4_a5_dust_trades_are_not_logged_and_void_dust_can_be_pruned() {
     let mut c = setup();
     ctx(brain(), 0, T0);
-    let id = c.create_tournament_market("W1".into(), vec!["1".into(), "2".into(), "3".into()], U64(T0 + HOUR), U128(NEAR), None, None, None, None, None).0;
+    let id = c.create_tournament_market("W1".into(), vec!["1".into(), "2".into(), "3".into()], U64(T0 + HOUR), U128(NEAR), None, None, None, None, None, None).0;
     let p = buy(&mut c, alice(), id, 0, NEAR / 100, T0 + 1);
     buy(&mut c, bob(), id, 1, NEAR, T0 + 2);
     buy(&mut c, carol(), id, 2, NEAR / 2, T0 + 3);
@@ -3064,3 +3064,136 @@ fn r4_a6_a_lapsed_flag_holds_its_bond_for_the_admin() {
 
 #[path = "qa.rs"]
 mod qa;
+
+// ------------------------------------------------------------------ upgrade 14: drawn riddles
+
+fn pool_leaves(rs: &[RiddleReveal]) -> Vec<[u8; 32]> { rs.iter().map(draw::leaf).collect() }
+/// The Merkle proof the app sends: siblings bottom-up, none where a level's last node stands alone.
+fn merkle_proof(leaves: &[[u8; 32]], index: usize) -> Vec<String> {
+    let (mut level, mut i, mut out) = (leaves.to_vec(), index, vec![]);
+    while level.len() > 1 {
+        if !(i == level.len() - 1 && level.len() % 2 == 1) { out.push(referee::hex(&level[i ^ 1])); }
+        level = level.chunks(2).map(|c| if c.len() == 2 { let mut b = vec![1u8]; b.extend_from_slice(&c[0]); b.extend_from_slice(&c[1]); env::sha256_array(&b) } else { c[0] }).collect();
+        i /= 2;
+    }
+    out
+}
+fn pools_of(rs: &[RiddleReveal], plan: Vec<u8>) -> draw::RiddlePools {
+    draw::RiddlePools { roots: vec![referee::hex(&draw::root(&pool_leaves(rs)))], sizes: vec![rs.len() as u32], plan }
+}
+
+#[test]
+fn u14_every_riddle_of_a_pool_proves_and_nothing_else_does() {
+    for n in 1..=13usize {
+        let rs: Vec<RiddleReveal> = (0..n).map(slot_riddle).collect();
+        let leaves = pool_leaves(&rs);
+        let root = referee::hex(&draw::root(&leaves));
+        for i in 0..n {
+            let p = merkle_proof(&leaves, i);
+            assert!(draw::verify(leaves[i], i as u32, n as u32, &p, &root), "n {} i {}", n, i);
+            assert!(!draw::verify(leaves[i], ((i + 1) % n) as u32, n as u32, &p, &root) || n == 1, "the wrong index fails");
+            let mut longer = p.clone();
+            longer.push(referee::hex(&leaves[0]));
+            assert!(!draw::verify(leaves[i], i as u32, n as u32, &longer, &root), "an extra hash fails");
+            if n > 1 { assert!(!draw::verify(leaves[(i + 1) % n], i as u32, n as u32, &p, &root), "another riddle fails"); }
+        }
+        assert!(!draw::verify(leaves[0], n as u32, n as u32, &[], &root), "an index past the pool fails");
+    }
+}
+
+#[test]
+fn u14_a_draw_gives_every_slot_its_own_riddle_while_the_pool_lasts() {
+    let p = draw::RiddlePools { roots: vec!["a".repeat(64), "b".repeat(64)], sizes: vec![13, 3], plan: vec![0, 0, 0, 0, 1, 1, 1, 1, 0, 0, 0] };
+    for s in 0u8..20 {
+        let picks = draw::picks(&[s; 32], &p);
+        assert_eq!(picks.len(), 11);
+        let pool0: Vec<u32> = p.plan.iter().zip(&picks).filter(|(k, _)| **k == 0).map(|(_, x)| *x).collect();
+        let mut d = pool0.clone(); d.sort(); d.dedup();
+        assert_eq!(d.len(), pool0.len(), "no riddle twice from a pool that has enough");
+        assert!(picks.iter().zip(&p.plan).all(|(x, k)| *x < p.sizes[*k as usize]));
+        let pool1: Vec<u32> = p.plan.iter().zip(&picks).filter(|(k, _)| **k == 1).map(|(_, x)| *x).collect();
+        let mut d1 = pool1[..3].to_vec(); d1.sort(); d1.dedup();
+        assert_eq!(d1.len(), 3, "a small pool gives all three before any repeats");
+    }
+    assert_ne!(draw::picks(&[1; 32], &p), draw::picks(&[2; 32], &p), "the seed decides");
+}
+
+#[test]
+fn u14_a_riddle_market_draws_its_riddle_after_the_close_and_settles_on_it() {
+    let mut c = setup();
+    register(&mut c, &yes().signing_address, &prompt_sha());
+    // the draw's seed in this test context, so the candle can sit where it will be drawn
+    ctx(alice(), 0, T0 + 2 * HOUR);
+    let seed = env::random_seed();
+    let mut rs: Vec<RiddleReveal> = (0..3).map(slot_riddle).collect();
+    let probe = pools_of(&rs, vec![0]);
+    let at = draw::picks(&seed, &probe)[0] as usize;
+    rs[at] = candle();
+    let pools = pools_of(&rs, vec![0]);
+    assert!(panics(&mut c, |c| { ctx(brain(), 0, T0); c.create_riddle_market("2026-11-01".into(), "3".into(), U64(T0 + HOUR), U128(NEAR), vec![], Some("a".repeat(64)), None, Some(pools.clone())); }), "pools or a commitment, not both");
+    assert!(panics(&mut c, |c| { ctx(brain(), 0, T0); c.create_riddle_market("2026-11-01".into(), "3".into(), U64(T0 + HOUR), U128(NEAR), vec![], None, None, Some(draw::RiddlePools { plan: vec![0, 0], ..pools.clone() })); }), "one slot");
+    ctx(brain(), 0, T0);
+    let id = c.create_riddle_market("2026-11-01".into(), "3".into(), U64(T0 + HOUR), U128(NEAR), vec![], None, None, Some(pools.clone())).0;
+    assert_eq!(id, 1);
+    buy(&mut c, alice(), id, 0, NEAR, T0 + 1);
+    assert!(panics(&mut c, |c| { ctx(carol(), 0, T0 + HOUR - 1); c.draw_riddles(U64(id)); }), "not while trading is open");
+    let leaves = pool_leaves(&rs);
+    let settle = |c: &mut Contract, r: RiddleReveal, proof: Vec<String>| {
+        let v = yes();
+        ctx(brain(), 0, T0 + 2 * HOUR);
+        c.resolve_riddle_signed(U64(id), r, v.request_text.clone(), v.response_text.clone(), v.signature.clone(), true, None, Some(proof));
+    };
+    assert!(panics(&mut c, |c| settle(c, candle(), merkle_proof(&leaves, at))), "not before the draw");
+    ctx(carol(), 0, T0 + 2 * HOUR);
+    let picks = c.draw_riddles(U64(id));
+    assert_eq!(picks, vec![at as u32]);
+    assert!(panics(&mut c, |c| { ctx(carol(), 0, T0 + 2 * HOUR); c.draw_riddles(U64(id)); }), "once");
+    let d = c.riddle_draw_of(U64(id)).unwrap();
+    assert_eq!((d.seed.unwrap(), d.picks), (referee::hex(&seed), vec![at as u32]));
+    let other = (at + 1) % 3;
+    assert!(panics(&mut c, |c| settle(c, rs[other].clone(), merkle_proof(&leaves, other))), "a riddle the draw didn't give");
+    assert!(panics(&mut c, |c| settle(c, candle(), vec![])), "a missing proof");
+    settle(&mut c, candle(), merkle_proof(&leaves, at));
+    assert_eq!(c.get_market(U64(id)).unwrap().proposal.unwrap().outcome, Some(0));
+}
+
+#[test]
+fn u14_a_sunday_on_pools_plays_the_riddles_the_draw_gave_each_match() {
+    let mut c = setup();
+    register_signers(&mut c);
+    let field: Vec<String> = ["2", "4", "6", "9"].iter().map(|s| s.to_string()).collect();
+    let rs: Vec<RiddleReveal> = (0..13).map(slot_riddle).collect();
+    let leaves = pool_leaves(&rs);
+    let pools = pools_of(&rs, vec![0, 0, 0]);
+    ctx(brain(), 0, T0);
+    assert!(panics(&mut c, |c| { ctx(brain(), 0, T0); c.create_tournament_market("W45".into(), field.clone(), U64(T0 + 24 * HOUR), U128(NEAR / 2), None, None, Some(vec![5; 4]), None, None, Some(draw::RiddlePools { plan: vec![0, 0], ..pools.clone() })); }), "one slot per match");
+    let id = c.create_tournament_market("W45".into(), field.clone(), U64(T0 + 24 * HOUR), U128(NEAR / 2), None, None, Some(vec![5; 4]), None, None, Some(pools)).0;
+    let (r, i, pa, pb) = c.upgrade_10(Some(U64(id))).market.unwrap().bracket.unwrap().next.unwrap();
+    let early = match_proof(id, 4, 0, r, i, &pa, &pb, "A");
+    assert!(panics(&mut c, |c| { commit_proof(c, id, r, i, &early); }), "nothing to play before the draw");
+    ctx(carol(), 0, T0 + 24 * HOUR);
+    let picks = c.draw_riddles(U64(id));
+    let mut k = 0;
+    while let Some((r, i, pa, pb)) = c.upgrade_10(Some(U64(id))).market.unwrap().bracket.unwrap().next {
+        let at = picks[k] as usize;
+        let wrong = match_proof(id, 4, (at + 1) % 13, r, i, &pa, &pb, "A");
+        assert!(panics(&mut c, |c| { ctx(brain(), 0, T0 + 25 * HOUR); c.commit_match(U64(id), r, i, wrong.riddle.clone(), vec![], wrong.verdict.clone(), wrong.a.clone(), wrong.b.clone(), Some(merkle_proof(&leaves, (at + 1) % 13))); }), "the drawn riddle only");
+        let p = match_proof(id, 4, at, r, i, &pa, &pb, "A");
+        ctx(brain(), 0, T0 + 25 * HOUR);
+        c.commit_match(U64(id), r, i, p.riddle.clone(), vec![], p.verdict.clone(), p.a.clone(), p.b.clone(), Some(merkle_proof(&leaves, at)));
+        k += 1;
+    }
+    assert_eq!(k, 3);
+    ctx(brain(), 0, T0 + 26 * HOUR);
+    c.resolve_tournament(U64(id), "2".into());
+    assert!(c.get_market(U64(id)).unwrap().proposal.is_some());
+}
+
+#[test]
+fn u14_vector_for_the_app() {
+    // lib/riddle-pool.test.ts checks the app builds the same root and proof
+    let rs: Vec<RiddleReveal> = (0..5).map(|i| RiddleReveal { salt: String::new(), ..slot_riddle(i) }).collect();
+    let leaves = pool_leaves(&rs);
+    println!("U14VEC root {} proof3 {:?}", referee::hex(&draw::root(&leaves)), merkle_proof(&leaves, 3));
+    println!("U14VEC picks {:?}", draw::picks(&[7u8; 32], &draw::RiddlePools { roots: vec!["a".repeat(64), "b".repeat(64)], sizes: vec![5, 13], plan: vec![0, 0, 1, 1, 0] }));
+}

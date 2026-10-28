@@ -1,0 +1,187 @@
+//! Upgrade 14: drawn riddles. A market no longer opens on one riddle the brain picked and kept secret
+//! (which let whoever runs the brain ask the pinned model early and know the result). It opens on a
+//! fingerprint of whole riddle pools, public in advance: a Merkle root per pool (`roots`, with each
+//! pool's `sizes`) and, per slot (one for a riddle of the day, n − 1 matches for a Sunday), the pool it
+//! draws from (`plan`). After trading closes anyone calls `draw_riddles`, which takes NEAR's on-chain
+//! randomness from that block and fixes which riddle each slot gets. Nobody, the brain included, can
+//! know a slot's riddle while trading is open. Settling then reveals each riddle with its Merkle proof.
+//!
+//! Leaves are sha256(0x00 ‖ riddle3 preimage) and nodes sha256(0x01 ‖ left ‖ right), so a node can
+//! never pass for a leaf. A level with an odd count carries its last node up unpaired.
+
+use crate::referee::{self, RiddleReveal};
+use crate::{Contract, ContractExt, Key, MarketKind, Status};
+use near_sdk::json_types::U64;
+use near_sdk::store::LookupMap;
+use near_sdk::{env, log, near, require};
+
+/// At most three pools (easy, medium, hard) and 256 riddles a pool.
+pub const MAX_POOLS: usize = 3;
+pub const MAX_POOL: u32 = 256;
+
+/// What a market commits to when it opens.
+#[near(serializers = [json, borsh])]
+#[derive(Clone, Debug, PartialEq)]
+pub struct RiddlePools {
+    /// one Merkle root per pool, 64 lowercase hex
+    pub roots: Vec<String>,
+    /// how many riddles each pool holds
+    pub sizes: Vec<u32>,
+    /// per slot, the pool (index into `roots`) its riddle is drawn from
+    pub plan: Vec<u8>,
+}
+
+/// A market's pools and, once drawn, the seed and each slot's riddle (its index in its pool).
+#[near(serializers = [json, borsh])]
+#[derive(Clone, Debug, PartialEq)]
+pub struct RiddleDraw {
+    pub pools: RiddlePools,
+    /// the block's random seed at the draw, 64 hex
+    pub seed: Option<String>,
+    pub picks: Vec<u32>,
+    pub drawn_at: Option<U64>,
+}
+
+pub fn check_pools(p: &RiddlePools, slots: usize) -> Result<(), String> {
+    if p.roots.is_empty() || p.roots.len() > MAX_POOLS || p.roots.len() != p.sizes.len() {
+        return Err("Pass one root and one size per riddle pool, three pools at most".into());
+    }
+    if !p.roots.iter().all(|r| referee::is_hex(r, 64) && *r == r.to_ascii_lowercase()) {
+        return Err("Each pool root is 64 lowercase hex characters".into());
+    }
+    if !p.sizes.iter().all(|s| *s >= 1 && *s <= MAX_POOL) {
+        return Err("Each pool holds between 1 and 256 riddles".into());
+    }
+    if p.plan.len() != slots || !p.plan.iter().all(|k| (*k as usize) < p.roots.len()) {
+        return Err(format!("Pass one pool per slot ({} here)", slots));
+    }
+    Ok(())
+}
+
+pub fn leaf(r: &RiddleReveal) -> [u8; 32] {
+    let mut b = vec![0u8];
+    b.extend_from_slice(referee::preimage_v3(r).as_bytes());
+    env::sha256_array(&b)
+}
+
+fn node(l: &[u8; 32], r: &[u8; 32]) -> [u8; 32] {
+    let mut b = Vec::with_capacity(65);
+    b.push(1u8);
+    b.extend_from_slice(l);
+    b.extend_from_slice(r);
+    env::sha256_array(&b)
+}
+
+fn unhex(s: &str) -> Option<[u8; 32]> {
+    if !referee::is_hex(s, 64) {
+        return None;
+    }
+    let mut out = [0u8; 32];
+    for i in 0..32 {
+        out[i] = u8::from_str_radix(&s[2 * i..2 * i + 2], 16).ok()?;
+    }
+    Some(out)
+}
+
+/// The root of `leaves` (the same tree the app builds, lib/riddle-pool.ts).
+pub fn root(leaves: &[[u8; 32]]) -> [u8; 32] {
+    let mut level = leaves.to_vec();
+    while level.len() > 1 {
+        level = level.chunks(2).map(|c| if c.len() == 2 { node(&c[0], &c[1]) } else { c[0] }).collect();
+    }
+    level.first().copied().unwrap_or([0u8; 32])
+}
+
+/// Does `proof` (siblings bottom-up, 64 hex each) put `leaf` at `index` of a pool of `size` under `root`?
+/// Every sibling must be used: a proof with extra or missing hashes fails.
+pub fn verify(leaf: [u8; 32], index: u32, size: u32, proof: &[String], root_hex: &str) -> bool {
+    if index >= size {
+        return false;
+    }
+    let (mut h, mut i, mut n, mut k) = (leaf, index as u64, size as u64, 0usize);
+    while n > 1 {
+        let last_alone = i == n - 1 && n % 2 == 1;
+        if !last_alone {
+            let Some(s) = proof.get(k).and_then(|x| unhex(x)) else { return false };
+            k += 1;
+            h = if i % 2 == 0 { node(&h, &s) } else { node(&s, &h) };
+        }
+        i /= 2;
+        n = n.div_ceil(2);
+    }
+    k == proof.len() && referee::hex(&h) == root_hex
+}
+
+/// Each slot's riddle from the seed: for slot k, hash (seed ‖ k ‖ j) for j = 0, 1, … until the index is
+/// one its pool hasn't given an earlier slot (repeats only once a pool is used up).
+pub fn picks(seed: &[u8], pools: &RiddlePools) -> Vec<u32> {
+    let mut out: Vec<u32> = Vec::with_capacity(pools.plan.len());
+    for (k, pool) in pools.plan.iter().enumerate() {
+        let size = pools.sizes[*pool as usize];
+        let used: Vec<u32> = pools.plan.iter().zip(out.iter()).filter(|(p, _)| *p == pool).map(|(_, x)| *x).collect();
+        let mut j: u32 = 0;
+        loop {
+            let mut b = seed.to_vec();
+            b.extend_from_slice(&(k as u32).to_be_bytes());
+            b.extend_from_slice(&j.to_be_bytes());
+            let h = env::sha256_array(&b);
+            let cand = (u64::from_be_bytes(h[..8].try_into().unwrap()) % size as u64) as u32;
+            if !used.contains(&cand) || used.len() as u32 >= size {
+                out.push(cand);
+                break;
+            }
+            j += 1;
+        }
+    }
+    out
+}
+
+pub(crate) fn draw_of(id: u64) -> Option<RiddleDraw> {
+    LookupMap::<u64, RiddleDraw>::new(Key::RiddleDraws).get(&id).cloned()
+}
+
+pub(crate) fn set_draw(id: u64, d: RiddleDraw) {
+    let mut m: LookupMap<u64, RiddleDraw> = LookupMap::new(Key::RiddleDraws);
+    m.insert(id, d);
+    m.flush();
+}
+
+/// The riddle revealed for `slot` of market `id` is the one the draw gave it, from the committed pool.
+pub(crate) fn check_drawn(id: u64, slot: usize, riddle: &RiddleReveal, proof: &[String]) -> Result<(), String> {
+    let d = draw_of(id).ok_or("This market wasn't opened on a riddle pool")?;
+    if d.seed.is_none() {
+        return Err("The riddles haven't been drawn yet: call draw_riddles after the close".into());
+    }
+    let pool = *d.pools.plan.get(slot).ok_or("No such slot")? as usize;
+    let index = d.picks[slot];
+    if !verify(leaf(riddle), index, d.pools.sizes[pool], proof, &d.pools.roots[pool]) {
+        return Err(format!("That is not riddle {} of the committed pool for this slot", index));
+    }
+    Ok(())
+}
+
+#[near]
+impl Contract {
+    /// Anyone, once trading has closed: draw the riddles of a market opened on riddle pools (upgrade
+    /// 14), from this block's on-chain randomness. Once per market. Returns each slot's pick.
+    pub fn draw_riddles(&mut self, market_id: U64) -> Vec<u32> {
+        let m = self.markets.get(&market_id.0).expect("No such market");
+        require!(m.status == Status::Open, "Already ended");
+        require!(env::block_timestamp() >= m.close_at, "The riddles are drawn only after trading closes");
+        require!(matches!(m.kind, MarketKind::Riddle { .. } | MarketKind::Tournament { .. }), "Only riddle and Sunday markets draw riddles");
+        let mut d = draw_of(market_id.0).expect("This market wasn't opened on a riddle pool");
+        require!(d.seed.is_none(), "Already drawn");
+        let seed = env::random_seed();
+        d.picks = picks(&seed, &d.pools);
+        d.seed = Some(referee::hex(&seed));
+        d.drawn_at = Some(U64(env::block_timestamp()));
+        set_draw(market_id.0, d.clone());
+        log!("EVENT_JSON:{}", near_sdk::serde_json::json!({"standard":"kibble-odds","version":"1.0.0","event":"riddles_drawn","data":{"id":market_id,"seed":d.seed,"picks":d.picks}}));
+        d.picks
+    }
+
+    /// A market's riddle pools, and once drawn its seed and picks (upgrade 14).
+    pub fn riddle_draw_of(&self, market_id: U64) -> Option<RiddleDraw> {
+        draw_of(market_id.0)
+    }
+}

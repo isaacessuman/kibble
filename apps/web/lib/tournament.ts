@@ -13,6 +13,7 @@ import { signedMatchVerdict, signedPetAnswer, type AnswerProof, type MatchProof 
 import { drawWinner, riddlesCommitment, slotName, slotPlan } from "./signed-rules";
 import type { Riddle } from "./riddles";
 import { randomBytes } from "node:crypto";
+import { buildPools, drawnRiddle, reveal, type PoolSet } from "./riddle-pool";
 
 /* The Sunday tournament. The eight highest-level pets that are awake (duel wins break ties) step
    into a bracket of riddles. Each round every pair gets one riddle, both answer in character, and the
@@ -67,7 +68,7 @@ type Run = { t: Tournament; alive: string[]; next: string[]; i: number; round: n
 
 /** An upgrade-10 Sunday's riddles, drawn and salted when its market opens: one per match, in commit
     order, harder by round as before. Their seals' commitment goes on chain with the market. */
-type BracketRiddles = { at: number; n: number; riddles: RiddleReveal[]; seals: string[]; hash: string };
+type BracketRiddles = { at: number; n: number; riddles: RiddleReveal[]; seals: string[]; hash: string; proofs?: string[][] };
 const riddlesKey = (week: string) => `misc-tournament-riddles-${week}`;
 
 /** Draw (once: the first draft written stands) the riddles of a bracket of `n` pets for `week`. */
@@ -88,6 +89,34 @@ export async function drawBracketRiddles(week: string, n: number): Promise<Brack
 /** A draft whose market never opened goes, so the next try draws for the field as it is then. */
 export const dropBracketRiddles = (week: string) => deleteDoc(riddlesKey(week));
 
+/* Upgrade 14: a bracket opened on riddle pools. The pools are fixed at the open (once: the first stored
+   stands); after the close the chain draws each match's riddle, and the draft below is built from that
+   draw, with each riddle's Merkle proof, so the rest of the run plays it like a committed bracket. */
+const poolsKey = (week: string) => `misc-tournament-pools-${week}`;
+export async function bracketPools(week: string, n: number): Promise<PoolSet> {
+  const have = await getDoc<PoolSet>(poolsKey(week)).catch(() => null);
+  if (have && have.commit.plan.length === n - 1) return have;
+  if (have) await deleteDoc(poolsKey(week)).catch(() => undefined);
+  const set = await buildPools(slotPlan(n).map(({ round }) => (round >= 3 ? 3 : round === 2 ? 2 : 1)));
+  await insertDoc(poolsKey(week), "misc", set).catch(() => false);
+  return (await getDoc<PoolSet>(poolsKey(week)).catch(() => null)) ?? set;
+}
+export const dropBracketPools = (week: string) => deleteDoc(poolsKey(week));
+/** The bracket's riddles as drawn on chain (drawing them first if nobody has), stored as its draft. */
+async function drawnBracket(week: string, marketId: string): Promise<BracketRiddles | null> {
+  const set = await getDoc<PoolSet>(poolsKey(week)).catch(() => null);
+  if (!set) return null;
+  const riddles: RiddleReveal[] = [], proofs: string[][] = [];
+  for (let k = 0; k < set.commit.plan.length; k++) {
+    const { riddle, proof } = await drawnRiddle(marketId, set, k);
+    riddles.push(reveal(riddle));
+    proofs.push(proof);
+  }
+  const draft: BracketRiddles = { at: Date.now(), n: set.commit.plan.length + 1, riddles, seals: [], hash: set.commit.roots.join(""), proofs };
+  await insertDoc(riddlesKey(week), "misc", draft).catch(() => false);
+  return (await getDoc<BracketRiddles>(riddlesKey(week)).catch(() => null)) ?? draft;
+}
+
 /** Send the week's played matches the chain doesn't have yet, in order. Returns the champion once the
     chain's bracket is complete, else null. A commit the contract refuses stops the rest (they would
     be out of order) and is reported by the hourly pass. */
@@ -101,7 +130,7 @@ export async function commitPending(week: string, marketId: string): Promise<str
     if (!m.proof || b.champion) break;
     const [round, index] = b.next ?? [0, 0];
     if (m.proof.index !== b.bracket.winners.length || round !== m.round) throw new Error(`match ${m.proof.slot} is not the chain's next slot`);
-    await commitMatch(marketId, round, index, m.proof.riddle, draft.seals, m.proof.verdict, m.proof.a, m.proof.b);
+    await commitMatch(marketId, round, index, m.proof.riddle, draft.seals, m.proof.verdict, m.proof.a, m.proof.b, draft.proofs?.[m.proof.index]);
     b = (await upgrade10(marketId))?.market?.bracket ?? b;
   }
   return b.champion;
@@ -206,7 +235,7 @@ async function playFor(week: string, force: boolean, t0: number, budgetMs: numbe
       // upgrade 10: the committed riddle for this slot, both pets' signed answers, the signed verdict
       const s = run.signed;
       const index = run.t.matches.length;
-      const draft = await getDoc<BracketRiddles>(riddlesKey(week));
+      const draft = (await getDoc<BracketRiddles>(riddlesKey(week))) ?? (await drawnBracket(week, s.marketId));
       const riddle = draft?.riddles[index];
       if (!riddle) throw new Error("this week's committed riddles are missing; the bracket can't be played");
       const slot = slotName(ODDS, s.marketId, run.round, run.i / 2);

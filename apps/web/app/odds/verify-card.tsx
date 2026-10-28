@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { recoverMessageAddress, sha256, toBytes } from "viem";
+import { drawPicks, poolRoot, type PoolRiddle } from "@/lib/riddle-pool-browser";
 import type { Market, Note, Reveal } from "./shared";
 
 /* Resolution (design B: Committed → Judged → Verified). Everything is re-checked
@@ -29,6 +30,10 @@ const hex = (s: string) => sha256(toBytes(s)).slice(2);
 const short = (s: string, n = 10) => (s.length > n * 2 + 1 ? `${s.slice(0, n)}…${s.slice(-6)}` : s);
 const at = (ns: string | number) => new Date(Number(ns) / 1e6).toUTCString().slice(17, 22) + " UTC";
 
+/* Upgrade 14, checked here in the browser: rebuild the market's pool root from the published pool
+   (leaf sha256(0x00 ‖ riddle3 preimage), node sha256(0x01 ‖ l ‖ r), an odd last node carried up),
+   recompute the draw from the chain's seed (contracts/odds/src/draw.rs `picks`), and find the revealed
+   riddle at the drawn place. */
 export function VerifyCard({ m, r, notes }: { m: Market; r: Reveal & { proof?: Proof }; notes: Note[] }) {
   const proof = r.proof!;
   const [steps, setSteps] = useState<[Step, Step, Step] | null>(null);
@@ -53,8 +58,19 @@ export function VerifyCard({ m, r, notes }: { m: Market; r: Reveal & { proof?: P
       const resHash = hex(proof.response_text);
       const signer = (await recoverMessageAddress({ message: proof.signed_text, signature: proof.signature as `0x${string}` })).toLowerCase();
       const winner = m.winner === null ? null : m.winner === 0;
+      // a market opened on a pool (upgrade 14): its first check is the draw, rebuilt here
+      let first = { ok: Boolean(lock) && riddleHash === lock, detail: `sha256 of the riddle, its answers and salt = ${short(riddleHash)}; locked on chain: ${short(lock)}` };
+      if (r.draw) {
+        const pool = (await fetch(`/api/odds/riddle-pool/${m.id}`).then((x) => x.json())) as { chain?: { pools: { roots: string[]; sizes: number[]; plan: number[] }; seed: string | null; picks: number[] }; pools?: PoolRiddle[][] | null };
+        const d = await view<{ pools: { roots: string[]; sizes: number[]; plan: number[] }; seed: string | null; picks: number[] } | null>("riddle_draw_of", { market_id: m.id });
+        const list = d && pool.pools ? pool.pools[d.pools.plan[0]] : null;
+        const root = list ? await poolRoot(list) : "";
+        const picks = d?.seed ? await drawPicks(d.seed, d.pools.sizes, d.pools.plan) : [];
+        const got = list?.[picks[0]];
+        first = { ok: Boolean(d && list && root === d.pools.roots[d.pools.plan[0]] && picks[0] === d.picks[0] && got?.text === r.text), detail: `the pool of ${list?.length ?? 0} rebuilds to root ${short(root)} (on chain ${short(d?.pools.roots[d.pools.plan[0]] ?? "")}); the seed draws riddle ${picks[0] + 1}, and that is this riddle` };
+      }
       setSteps([
-        { ok: Boolean(lock) && riddleHash === lock, detail: `sha256 of the riddle, its answers and salt = ${short(riddleHash)}; locked on chain: ${short(lock)}` },
+        first,
         { ok: reqHash === verdict.request_sha256 && (proof.request_text.includes(r.text) || proof.request_text.includes(JSON.stringify(r.text).slice(1, -1))) && proof.request_text.includes(referee.model), detail: `the question asked ${referee.model} about this riddle; its sha256 ${short(reqHash)} is the one the contract stored` },
         { ok: resHash === verdict.response_sha256 && proof.signed_text === `${referee.model}:${reqHash}:${resHash}` && signer === referee.address.toLowerCase() && (winner === null || winner === verdict.cracked), detail: `signature recovers to ${short(signer)}, the enclave key the contract trusts (${short(referee.address.toLowerCase())}); verdict: ${verdict.cracked ? "cracked" : "missed"}` },
       ]);
@@ -66,9 +82,9 @@ export function VerifyCard({ m, r, notes }: { m: Market; r: Reveal & { proof?: P
   };
 
   const items = [
-    { n: 1, t: "Committed", when: lockedNote ? `${at(lockedNote.at)} · before any bet` : "before any bet", tone: "peach", body: "The riddle's fingerprint (a hash) went on chain when the market opened. Nobody, us included, can swap it now.", code: `sha256 ${short(m.sealed_hash ?? r.hash)}` },
+    { n: 1, t: "Committed", when: lockedNote ? `${at(lockedNote.at)} · before any bet` : "before any bet", tone: "peach", body: r.draw ? `The fingerprint of the whole pool of ${r.draw.size} hard riddles went on chain when the market opened. After the close the contract drew riddle ${r.draw.index + 1} with on-chain randomness: nobody, us included, could know it while trading was open.` : "The riddle's fingerprint (a hash) went on chain when the market opened. Nobody, us included, can swap it now.", code: `sha256 ${short(m.sealed_hash ?? r.hash)}` },
     { n: 2, t: "Judged", when: `${at(m.close_at)} · market closed`, tone: "lilac", body: `The pet answered on its own. The referee AI, sealed inside NEAR AI Cloud (${proof.model}), judged the answer and signed its verdict.`, code: `sig ${short(proof.signature)}` },
-    { n: 3, t: "Verified", when: "on chain", tone: "mint", body: "The contract matched the riddle to its fingerprint and the signature to the enclave's key before it would settle.", code: `signer ${short(proof.signing_address)}` },
+    { n: 3, t: "Verified", when: "on chain", tone: "mint", body: r.draw ? "The contract checked the riddle against the drawn place in the pool (a Merkle proof) and the signature against the enclave's key before it would settle." : "The contract matched the riddle to its fingerprint and the signature to the enclave's key before it would settle.", code: `signer ${short(proof.signing_address)}` },
   ];
   return (
     <div className="ko-card kv">
