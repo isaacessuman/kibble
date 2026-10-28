@@ -1,3 +1,4 @@
+import { RefCapture } from "@/components/ref-capture";
 import type { Metadata, Viewport } from "next";
 import { headers } from "next/headers";
 import { refreshNearPrice } from "@/lib/near";
@@ -37,7 +38,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
           href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600&family=Nunito:wght@500;600;700;800&family=DM+Mono:wght@500&display=swap"
         />
       </head>
-      <body>{children}<InstallPrompt /><MoveBar /></body>
+      <body>{children}<InstallPrompt /><MoveBar /><RefCapture /></body>
     </html>
   );
 }

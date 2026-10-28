@@ -21,7 +21,7 @@ export async function GET(req: Request) {
       // with the account, the quote counts the 0.003 NEAR kept from a first deposit; an older contract
       // that doesn't know the argument gets the plain quote
       YOCTO.test(amount) && amount !== "0" ? (ACCOUNT.test(account) ? quoteDeposit(amount, account).catch(() => quoteDeposit(amount)) : quoteDeposit(amount)) : Promise.resolve(null),
-      YOCTO.test(shares) && shares !== "0" ? quoteWithdraw(shares) : Promise.resolve(null),
+      YOCTO.test(shares) && shares !== "0" ? quoteWithdraw(shares, ACCOUNT.test(account) ? account : undefined) : Promise.resolve(null),
       // before the contract has the view, the page falls back to its general wording
       ACCOUNT.test(account) ? lpUnlockAt(account).catch(() => null) : Promise.resolve(null),
     ]);

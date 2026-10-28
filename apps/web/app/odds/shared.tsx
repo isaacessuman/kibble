@@ -24,6 +24,7 @@ export const feePct = (p: number) => FEE_RATE * (1 - p) * 100;
 export { ACCOUNT_CHARGE, positionStorage } from "@/lib/odds-upgrade";
 import { ACCOUNT_CHARGE, positionStorage } from "@/lib/odds-upgrade";
 import signedOdds from "@content/signed-odds.json";
+import { refFor } from "@/lib/referral-client";
 
 export type Kind = { kind: "duel"; duel_id: number } | { kind: "tournament"; week: string } | { kind: "riddle"; day: string; pet: string } | { kind: "season"; season: string };
 /** The riddle a duel or riddle market used, published once the answer is in. */
@@ -571,7 +572,7 @@ export function Ticket({ m, i, pet, pets = {}, holding, fresh, onDone, accent = 
     try {
       const sh = Math.min(amount, holding);
       const ok = side === "buy"
-        ? await runTx(() => undefined, () => wallet.call(ODDS, "buy", { market_id: m.id, outcome: i, min_shares: toYocto(least) }, toYocto(amount), "100000000000000"), `Bought about ${nearFmt(pv.shares)} ${name} shares for ${nearFmt(amount)} NEAR.`)
+        ? await runTx(() => undefined, () => wallet.call(ODDS, "buy", { market_id: m.id, outcome: i, min_shares: toYocto(least), ...(refFor(wallet.account) ? { referrer: refFor(wallet.account) } : {}) }, toYocto(amount), "100000000000000"), `Bought about ${nearFmt(pv.shares)} ${name} shares for ${nearFmt(amount)} NEAR.`)
         : await runTx(() => undefined, () => wallet.call(ODDS, "sell", { market_id: m.id, outcome: i, shares: toYocto(sh), min_near: toYocto(least) }, "0", "60000000000000"), `Sold ${nearFmt(sh)} ${name} shares for about ${nearFmt(pv.near)} NEAR.`);
       if (ok) setNote({ ok: true, text: side === "buy" ? `Done. Each share pays 1 NEAR if ${what.charAt(0).toLowerCase() + what.slice(1)}.` : "Done. The NEAR is in your wallet." });
       onDone();
@@ -584,7 +585,7 @@ export function Ticket({ m, i, pet, pets = {}, holding, fresh, onDone, accent = 
     setBusy(true); setNote(null);
     try {
       const units = BigInt(Math.round((usd / (tok.price || 1)) * 10 ** Math.min(tok.decimals, 12))) * 10n ** BigInt(Math.max(0, tok.decimals - 12));
-      const r = await fetch("/api/odds/quote", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ marketId: m.id, outcome: i, beneficiary: wallet.account, originAsset: tok.assetId, amount: units.toString(), refundTo, dry: false }) });
+      const r = await fetch("/api/odds/quote", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ marketId: m.id, outcome: i, beneficiary: wallet.account, originAsset: tok.assetId, amount: units.toString(), refundTo, dry: false, referrer: refFor(wallet.account) }) });
       const d = await r.json();
       if (!r.ok) throw new Error(d.error);
       setDep({ address: d.depositAddress, memo: d.depositMemo, amountIn: d.amountInFormatted, out: d.amountOutFormatted });
@@ -930,6 +931,50 @@ export function NotLive() {
       <span className="ko-lbl">Kibble Odds</span>
       <h2 style={{ margin: 0 }}>Opening soon</h2>
       <p style={{ margin: 0, maxWidth: "56ch" }}>Share markets on Kibble’s duels, riddles, the Sunday tournament and the season, priced by an on-chain market maker and settled from the arena’s own record. The contract goes live once odds.kibble.near is deployed.</p>
+    </div>
+  );
+}
+
+/** Refer and earn (odds contract, 28 Oct): your link, and what your referrals' trades have earned you.
+    A referrer gets a quarter of Kibble's cut of the fees of everyone whose first trade came through the
+    link, for six months, paid as each market ends with a result. */
+export function ReferCard() {
+  const wallet = useWallet();
+  const [claimable, setClaimable] = useState<bigint>(0n);
+  const [copied, setCopied] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState<string | null>(null);
+  const load = useCallback(() => {
+    if (!wallet.account) return;
+    const args = btoa(JSON.stringify({ account_id: wallet.account }));
+    fetch("https://rpc.mainnet.fastnear.com", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "query", params: { request_type: "call_function", finality: "final", account_id: ODDS, method_name: "referral_of", args_base64: args } }) })
+      .then((r) => r.json())
+      .then((j: { result?: { result?: number[] } }) => { const v = j.result?.result ? JSON.parse(String.fromCharCode(...j.result.result)) as { claimable?: string } : null; setClaimable(BigInt(v?.claimable ?? "0")); })
+      .catch(() => setClaimable(0n));
+  }, [wallet.account]);
+  useEffect(() => { load(); }, [load]);
+  if (!wallet.account) return null;
+  const link = `https://playkibble.com/?ref=${wallet.account}`;
+  const copy = async () => { try { await navigator.clipboard.writeText(link); setCopied(true); setTimeout(() => setCopied(false), 1500); } catch { setCopied(false); } };
+  const claim = async () => {
+    setBusy(true); setMsg(null);
+    try { await wallet.call(ODDS, "claim_referral", {}, "0", "50000000000000"); setMsg("Sent to your wallet."); setClaimable(0n); }
+    catch (e) { setMsg(describeTxError(e, "Could not claim")); }
+    finally { setBusy(false); }
+  };
+  return (
+    <div className="ko-card ko-pos" aria-label="Refer and earn">
+      <span className="ko-lbl">Refer and earn</span>
+      <p className="ko-small" style={{ margin: 0 }}>Share your link. For six months after someone&rsquo;s first trade through it, you earn a quarter of Kibble&rsquo;s cut of their trading fees, paid as each market ends with a result. It costs them nothing extra.</p>
+      <div className="row" style={{ gap: 8, flexWrap: "wrap", alignItems: "center" }}>
+        <code className="ko-mono" style={{ wordBreak: "break-all", fontSize: 13 }}>{link}</code>
+        <button type="button" className="ko-mini" onClick={copy}>{copied ? "Copied" : "Copy link"}</button>
+      </div>
+      <div className="row" style={{ gap: 8, alignItems: "center", flexWrap: "wrap" }}>
+        <span className="ko-small">Earned: <b>{nearFmt(yocto(claimable.toString()), 4)} NEAR</b></span>
+        {claimable > 0n && <button type="button" className="ko-mini" onClick={claim} disabled={busy}>{busy ? "Claiming" : "Claim"}</button>}
+      </div>
+      {msg && <span className="ko-small">{msg}</span>}
     </div>
   );
 }

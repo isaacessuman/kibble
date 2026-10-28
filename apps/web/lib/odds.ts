@@ -217,7 +217,8 @@ export const backerOf = (account: string) => view<Backer | null>("backer", { acc
 /** Shares `yocto` buys now; with `account`, less the 0.003 NEAR kept from that account's first deposit
     (the contract before 26 Oct ignores the extra argument). */
 export const quoteDeposit = (yocto: string, account?: string) => view<string>("quote_deposit", account ? { amount: yocto, account_id: account } : { amount: yocto });
-export const quoteWithdraw = (shares: string) => view<string>("quote_withdraw", { shares });
+/** With `account`, after that backer's performance fee (15% of a gain, 28 Oct); an older contract ignores it. */
+export const quoteWithdraw = (shares: string, account?: string) => view<string>("quote_withdraw", { shares, ...(account ? { account_id: account } : {}) });
 export const resolveDuel = (marketId: string) => call("resolve_duel", { market_id: marketId }, "100 Tgas");
 export const payPet = (petId: string) => call("pay_pet", { pet_id: petId }, "60 Tgas");
 export const voidStale = (marketId: string) => call("void_stale", { market_id: marketId }, "60 Tgas");

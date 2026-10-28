@@ -4,7 +4,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useWallet } from "@/lib/wallet";
 import { yocto } from "@/lib/odds-math";
-import { ODDS, runTx, tradable, PetLink, PetProfileHost, PetSheet, TaleOfTape, brainLine, riddleTally, Activity, AlertCard, FillsTable, NotLive, useFills, type Fill, type Position, NotesCard, ToastHost, Positions, ProposalCard, RevealCard, Rules, Ticket, Timeline, stage, left, ms, nearFmt, outArt, outColor, outName, pct, price, sellPrice, subject, title, useHistory, useMarket, useOdds, usePositions, type Market, type PetMeta, type SideRequest } from "../odds/shared";
+import { ReferCard, ODDS, runTx, tradable, PetLink, PetProfileHost, PetSheet, TaleOfTape, brainLine, riddleTally, Activity, AlertCard, FillsTable, NotLive, useFills, type Fill, type Position, NotesCard, ToastHost, Positions, ProposalCard, RevealCard, Rules, Ticket, Timeline, stage, left, ms, nearFmt, outArt, outColor, outName, pct, price, sellPrice, subject, title, useHistory, useMarket, useOdds, usePositions, type Market, type PetMeta, type SideRequest } from "../odds/shared";
 import { VerifyCard } from "../odds/verify-card";
 import "../odds/odds.css";
 
@@ -163,6 +163,7 @@ function MineView({ account, connect, positions, markets, held, pets, fills, onP
         </div>
         <div className="ko-col">
           <div className="ko-card ko-pos"><FillsTable fills={fills} markets={all} pets={pets} /></div>
+          <ReferCard />
         </div>
       </div>
     </>

@@ -8,6 +8,7 @@ import { useWallet, describeTxError } from "@/lib/wallet";
 import { cost as lmsrCost, prices, proceedsFor, sharesFor, toYocto, yocto } from "@/lib/odds-math";
 import { TvChart, type ChartEvent, type ChartTrade } from "./tv-chart";
 import { AlertCard, FEE_RATE, tradable, FillsTable, NotLive, NotesCard, ODDS, useFills, ToastHost, ImpactNote, SlippagePicker, impactLevel, impactPct, runTx, useQuoteFlash, useSlippage, Positions, ProposalCard, buyFee, sellFee, Rules, SEASON_NAMES, Ticket, Timeline, useDecimal, left, ms, nearFmt, title, useHistory, useMarket, useOdds, usePositions, type Market, type PetMeta, type Trade , brainOf } from "../odds/shared";
+import { refFor } from "@/lib/referral-client";
 import { PetLink, PetProfileHost, maxProfitableBuy, pauseWhy, pricedQ, quickAmounts, storageDue, useFirstTrade } from "../odds/shared";
 import "../odds/odds.css";
 
@@ -138,8 +139,8 @@ function OrderForm({ m, o, pet, holding, fresh, onDone, exact = false, demo = fa
     const cap = exactTotal * (1 + slip.pct / 100);
     const ok = side === "buy"
       ? byShares
-        ? await runTx(() => undefined, () => wallet.call(ODDS, "buy_shares", { market_id: m.id, outcome: o, shares: toYocto(wantSh), max_cost: toYocto(cap) }, toYocto(cap), "100000000000000"), `Bought ${nearFmt(wantSh)} ${S} for about ${nearFmt(exactTotal)} NEAR (any change comes back).`)
-        : await runTx(() => undefined, () => wallet.call(ODDS, "buy", { market_id: m.id, outcome: o, min_shares: toYocto(getSh * (1 - slip.pct / 100)) }, toYocto(spend), "100000000000000"), `Bought ${nearFmt(getSh)} ${S} for ${nearFmt(spend)} NEAR.`)
+        ? await runTx(() => undefined, () => wallet.call(ODDS, "buy_shares", { market_id: m.id, outcome: o, shares: toYocto(wantSh), max_cost: toYocto(cap), ...(refFor(wallet.account) ? { referrer: refFor(wallet.account) } : {}) }, toYocto(cap), "100000000000000"), `Bought ${nearFmt(wantSh)} ${S} for about ${nearFmt(exactTotal)} NEAR (any change comes back).`)
+        : await runTx(() => undefined, () => wallet.call(ODDS, "buy", { market_id: m.id, outcome: o, min_shares: toYocto(getSh * (1 - slip.pct / 100)), ...(refFor(wallet.account) ? { referrer: refFor(wallet.account) } : {}) }, toYocto(spend), "100000000000000"), `Bought ${nearFmt(getSh)} ${S} for ${nearFmt(spend)} NEAR.`)
       : await runTx(() => undefined, () => wallet.call(ODDS, "sell", { market_id: m.id, outcome: o, shares: toYocto(sh), min_near: toYocto(getNear * (1 - slip.pct / 100)) }, "0", "60000000000000"), `Sold ${nearFmt(sh)} ${S} for about ${nearFmt(getNear)} NEAR.`);
     setBusy(null); setArmed(null);
     if (ok) onDone();

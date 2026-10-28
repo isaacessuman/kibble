@@ -138,7 +138,7 @@ export function EarnClient() {
         <div className="bk-head">
           <span className="bk-lbl">Earn · Kibble Liquidity Pool (KLP)</span>
           <h1>Provide liquidity. Earn the house&apos;s fees.</h1>
-          <p>KLP is the counterparty to every Kibble market. Deposit NEAR and you get KLP shares. When markets make money the KLP price goes up; when they lose, it goes down. Liquidity providers earn the house&apos;s half of every trading fee, less Kibble&apos;s 20%; pets keep theirs.</p>
+          <p>KLP is the counterparty to every Kibble market. Deposit NEAR and you get KLP shares. When markets make money the KLP price goes up; when they lose, it goes down. Liquidity providers earn half of the house&apos;s half of every trading fee (Kibble keeps the other half; pets keep theirs). When you withdraw at a profit, Kibble keeps 15% of the gain; nothing is taken on a loss, and the amount you see to withdraw already has it taken off.</p>
         </div>
 
         <div className="bk-stats">

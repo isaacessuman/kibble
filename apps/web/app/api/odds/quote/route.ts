@@ -4,13 +4,16 @@ import { quote } from "@/lib/intents";
 import { market, ODDS } from "@/lib/odds";
 import { microShares, sharesFor, toYocto, yocto } from "@/lib/odds-math";
 
+/** Kibble's app fee on a bet paid from another chain (28 Oct): 0.25%, taken by NEAR Intents in the swap. */
+const CROSS_CHAIN_FEE_BPS = 25;
+
 export const runtime = "nodejs";
 
 /* A bet from any chain: POST { marketId, outcome, beneficiary, originAsset, amount, refundTo, dry? }
    → a 1-Click quote whose wNEAR goes to the odds contract with the bet in the message. The contract
    buys the shares for `beneficiary`; if the market has closed by the time it lands, it bounces back. */
 export async function POST(req: Request) {
-  const body = (await req.json().catch(() => ({}))) as { marketId?: string; outcome?: number; beneficiary?: string; originAsset?: string; amount?: string; refundTo?: string; dry?: boolean };
+  const body = (await req.json().catch(() => ({}))) as { marketId?: string; outcome?: number; beneficiary?: string; originAsset?: string; amount?: string; refundTo?: string; dry?: boolean; referrer?: string };
   const marketId = String(body.marketId ?? ""), beneficiary = String(body.beneficiary ?? "").trim(), refundTo = String(body.refundTo ?? "").trim();
   const outcome = Number(body.outcome);
   if (!/^\d{1,12}$/.test(marketId) || !Number.isInteger(outcome) || outcome < 0 || !/^[a-z0-9._-]{2,64}$/.test(beneficiary) || !body.originAsset || !/^\d+$/.test(String(body.amount ?? "")) || !refundTo) {
@@ -32,18 +35,19 @@ export async function POST(req: Request) {
   if ((m.barred ?? []).includes(beneficiary)) return NextResponse.json({ error: "That account owns a pet in this market, so it can't trade it." }, { status: 409 });
   try {
     const base = { originAsset: String(body.originAsset), amount: String(body.amount), refundTo };
-    const msg: { market_id: string; outcome: number; beneficiary: string; min_shares?: string } = { market_id: marketId, outcome, beneficiary };
+    const ref = typeof body.referrer === "string" && /^[a-z0-9._-]{2,64}$/.test(body.referrer) && body.referrer !== beneficiary ? body.referrer : undefined;
+    const msg: { market_id: string; outcome: number; beneficiary: string; min_shares?: string; referrer?: string } = { market_id: marketId, outcome, beneficiary, ...(ref ? { referrer: ref } : {}) };
     if (!body.dry) {
       // the cross-chain leg takes minutes, so the bet carries a floor: 85% of the shares it would buy
       // at today's price, after the fee (at most 6%) and a first trade's storage (0.01). A market that
       // moved further than that refunds it in full.
-      const est = await quote({ ...base, dry: true, to: { recipient: ODDS, msg, feeBps: 0 } });
+      const est = await quote({ ...base, dry: true, to: { recipient: ODDS, msg, feeBps: CROSS_CHAIN_FEE_BPS } });
       if (yocto(est.amountOut) < 0.03) return NextResponse.json({ error: "That's too small to bet from another chain: it should bring at least 0.03 NEAR." }, { status: 400 });
       const shares = sharesFor(m.shares.map((x, k) => yocto(x) + (m.tilt?.[k] ? microShares(m.tilt[k]) : 0)), yocto(m.b), outcome, Math.max(0, yocto(est.amountOut) - 0.01) * 0.94);
       // 5% leeway (audit 28 Oct; it was 15%): a bet that would fill worse than that is refunded in NEAR
       msg.min_shares = toYocto(shares * 0.95);
     }
-    const q = await quote({ ...base, dry: Boolean(body.dry), to: { recipient: ODDS, msg, feeBps: 0 } });
+    const q = await quote({ ...base, dry: Boolean(body.dry), to: { recipient: ODDS, msg, feeBps: CROSS_CHAIN_FEE_BPS } });
     return NextResponse.json(q);
   } catch (e) {
     return NextResponse.json({ error: e instanceof Error ? e.message : "Quote failed" }, { status: 502 });
