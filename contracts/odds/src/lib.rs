@@ -220,6 +220,9 @@ enum Key {
     /// a Sunday bracket's round-1 order (upgrade 13): a permutation of the outcome indexes, seeded so
     /// the strongest pets meet late. Absent: the outcomes as listed.
     BracketOrder,
+    /// per market whose proposed result the contract itself checked (a signed riddle verdict, a champion
+    /// from committed signed matches or a season table): a dispute the admin never rules on lets it stand
+    Checked,
 }
 
 fn kind_key(k: &MarketKind) -> String {
@@ -311,6 +314,24 @@ fn closed_owed() -> u128 {
 fn set_closed_owed(v: u128) {
     let mut m: LookupMap<u8, u128> = LookupMap::new(Key::ClosedOwed);
     m.insert(0, v);
+    m.flush();
+}
+
+/// While a Sunday tournament is played (Sunday 10:00 UTC to midnight), when that pause ends: a season
+/// market doesn't trade then, so nobody can buy on a match result before its price can move (audit 28 Oct).
+pub(crate) fn sunday_play_ends(now: u64) -> Option<u64> {
+    let day = now / NS_DAY;
+    // 1 Jan 1970 was a Thursday: (day + 4) % 7 == 0 is a Sunday
+    let sunday = (day + 4) % 7 == 0;
+    (sunday && now % NS_DAY >= 10 * 3_600_000_000_000).then_some((day + 1) * NS_DAY)
+}
+
+fn is_checked(id: u64) -> bool {
+    LookupMap::<u64, bool>::new(Key::Checked).contains_key(&id)
+}
+fn mark_checked(id: u64) {
+    let mut m: LookupMap<u64, bool> = LookupMap::new(Key::Checked);
+    m.insert(id, true);
     m.flush();
 }
 
@@ -968,6 +989,13 @@ impl Contract {
         let value = self.pool + self.reserved;
         require!(reserve * 10 <= value * 4, "One market may reserve at most 40% of the pool");
         require!((self.reserved + reserve) * 10 <= value * 9, "Open markets may reserve at most 90% of the pool");
+        // markets that run longer than two weeks (a season) lock backers' money longest: together they may
+        // reserve at most a quarter of the pool, so most of it always frees within a fortnight (audit 28 Oct)
+        let long = env::block_timestamp() + 14 * NS_DAY;
+        if close_at > long {
+            let held: u128 = open.iter().filter_map(|id| self.markets.get(id)).filter(|m| m.status == Status::Open && m.close_at > long).map(|m| m.reserve).sum();
+            require!((held + reserve) * 4 <= value, "Markets running past two weeks may reserve at most a quarter of the pool");
+        }
         // a day's new markets: at most 30, and their stakes at most four times the pool's value (O18)
         let day = env::block_timestamp() / NS_DAY;
         let mut days: LookupMap<u8, (u64, u32, u128)> = LookupMap::new(Key::DayOpened);
@@ -1473,6 +1501,8 @@ impl Contract {
         }
         if !fixed {
             self.assert_brain();
+        } else {
+            mark_checked(market_id.0);
         }
         self.propose(market_id.0, winner);
     }
@@ -1805,6 +1835,7 @@ impl Contract {
         let mut book: LookupMap<u64, SignedVerdict> = LookupMap::new(Key::Verdicts);
         book.insert(market_id.0, verdict.clone());
         book.flush();
+        mark_checked(market_id.0);
         self.propose(market_id.0, Some(if cracked { 0 } else { 1 }));
         verdict
     }
@@ -1828,7 +1859,8 @@ impl Contract {
         // house stake and this one's, wait a day, not two hours, before they are final (O9, O18): split
         // over many markets, a large result still gets time for the admin and backers to look at it. The
         // Proposal struct is stored as it was, so the stake and the longer end are side entries
-        let (stake, loss) = self.markets.get(&id).map(|m| (m.reserve, house_loss(m, outcome))).unwrap_or((0, 0));
+        // a market nobody traded can't cost anyone anything, whatever its result: it adds no stake (audit 28 Oct)
+        let (stake, loss) = self.markets.get(&id).map(|m| (if m.trades > 0 { m.reserve } else { 0 }, house_loss(m, outcome))).unwrap_or((0, 0));
         let total = pending_stake() + stake;
         set_pending_stake(total);
         let mut stakes: LookupMap<u64, u128> = LookupMap::new(Key::ProposalStakes);
@@ -1992,7 +2024,8 @@ impl Contract {
             (Some(f), true) => {
                 let _ = Promise::new(f.clone()).transfer(NearToken::from_yoctonear(p.bond.0));
             }
-            _ => self.treasury += p.bond.0,
+            // a dispute that fails pays the pool's backers, who stood behind the market, not Kibble (audit 28 Oct)
+            _ => self.pool += p.bond.0,
         }
     }
 
@@ -2057,6 +2090,7 @@ impl Contract {
     fn paused(&self, market_id: u64, now: u64) -> bool {
         let notes: LookupMap<u64, Vec<Note>> = LookupMap::new(Key::Notes);
         notes.get(&market_id).and_then(|l| l.last().map(|n| n.at.0 + NOTE_PAUSE_NS > now)).unwrap_or(false)
+            || self.markets.get(&market_id).is_some_and(|m| matches!(m.kind, MarketKind::Season { .. }) && sunday_play_ends(now).is_some())
     }
 
     /// Anyone: void a market nobody resolved in time (a day after the bell for a duel, a week
@@ -2078,6 +2112,17 @@ impl Contract {
             require!(p.flagged_by.is_some(), "An outcome is proposed: finalize it instead");
             require!(env::block_timestamp() >= p.at.0 + FLAG_DEADLINE_NS, "The admin has three days to settle a flagged outcome");
             Self::drop_proposal(&mut book, market_id.0);
+            // a result the contract checked itself (signed verdicts) stands when a trader's dispute goes
+            // unanswered: the referee is the market's stated source, and an absent admin must not turn a
+            // verified result into a refund for the losing side. The bond goes to the pool (audit 28 Oct).
+            // A guardian's hold (no bond) still voids, as before.
+            if p.bond.0 > 0 && is_checked(market_id.0) && !guarded(market_id.0) {
+                note_loss(market_id.0, house_loss(&m, p.outcome));
+                self.end(market_id.0, p.outcome);
+                self.pool += p.bond.0;
+                log!("EVENT_JSON:{}", serde_json::json!({"standard":"kibble-odds","version":"1.0.0","event":"flag_lapsed","data":{"id":market_id,"outcome":p.outcome,"bond":p.bond}}));
+                return;
+            }
             self.end(market_id.0, None);
             if p.bond.0 > 0 {
                 let mut held: LookupMap<u64, (AccountId, u128, u64)> = LookupMap::new(Key::HeldBonds);
@@ -2108,7 +2153,7 @@ impl Contract {
         if upheld {
             let _ = Promise::new(who).transfer(NearToken::from_yoctonear(bond));
         } else {
-            self.treasury += bond;
+            self.pool += bond;
         }
     }
 
@@ -2574,7 +2619,8 @@ impl Contract {
             barred: m.barred.clone(),
             final_at: proposal.as_ref().filter(|p| p.flagged_by.is_none() && !guarded(id)).map(|p| U64(Self::window_end(id, p))),
             proposal,
-            paused_until: last_note.map(|t| t + NOTE_PAUSE_NS).filter(|t| *t > env::block_timestamp()).map(U64),
+            paused_until: last_note.map(|t| t + NOTE_PAUSE_NS).filter(|t| *t > env::block_timestamp())
+                .max(if matches!(m.kind, MarketKind::Season { .. }) { sunday_play_ends(env::block_timestamp()) } else { None }).map(U64),
             notes: notes_n,
             guardian_paused: guarded(id),
         }

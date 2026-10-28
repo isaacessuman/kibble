@@ -8,7 +8,7 @@ import { useWallet, describeTxError } from "@/lib/wallet";
 import { cost as lmsrCost, prices, proceedsFor, sharesFor, toYocto, yocto } from "@/lib/odds-math";
 import { TvChart, type ChartEvent, type ChartTrade } from "./tv-chart";
 import { AlertCard, FEE_RATE, tradable, FillsTable, NotLive, NotesCard, ODDS, useFills, ToastHost, ImpactNote, SlippagePicker, impactLevel, impactPct, runTx, useQuoteFlash, useSlippage, Positions, ProposalCard, buyFee, sellFee, Rules, SEASON_NAMES, Ticket, Timeline, useDecimal, left, ms, nearFmt, title, useHistory, useMarket, useOdds, usePositions, type Market, type PetMeta, type Trade , brainOf } from "../odds/shared";
-import { PetLink, PetProfileHost, maxProfitableBuy, pricedQ, quickAmounts, storageDue, useFirstTrade } from "../odds/shared";
+import { PetLink, PetProfileHost, maxProfitableBuy, pauseWhy, pricedQ, quickAmounts, storageDue, useFirstTrade } from "../odds/shared";
 import "../odds/odds.css";
 
 /* Trade (Binance daylight, Trade B), after the split Isaac chose on 24 Oct: season shares only.
@@ -201,7 +201,7 @@ function OrderForm({ m, o, pet, holding, fresh, onDone, exact = false, demo = fa
         : m.guardian_paused ? <p className="kt-note">The guardian has paused this market while its result is reviewed: no trading for now. It resumes, or the market is voided and everyone refunded.</p>
         : !tradable(m) && !(m.paused_until && Number(BigInt(m.paused_until) / 1_000_000n) > Date.now()) ? <p className="kt-note">This market has closed; trading is over.</p>
         : barredMe ? <p className="kt-note">{wallet.account} owns a pet in this season, so it can’t trade it: owners never bet on their own pets.</p>
-        : m.paused_until ? <p className="kt-note">Trading is paused for a few minutes while a clarification is read.</p>
+        : m.paused_until ? <p className="kt-note">Trading is paused {pauseWhy(m)}.</p>
         : payNear > 0 && payNear < minBuy ? <p className="kt-note">The smallest buy here is {nearFmt(minBuy, 3)} NEAR{storage ? " (it includes the one-off storage)" : ""}.</p>
         : wallet.account && holding <= 0 ? <p className="kt-note">Sell unlocks once you hold {S} shares.</p> : null}
     </div>

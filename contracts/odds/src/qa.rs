@@ -703,7 +703,7 @@ fn qa9_flags_bonds_and_lapsed_flags() {
     ctx(admin(), 1, T0 + 3 * HOUR);
     c.settle_flagged(U64(id), Some(0));
     assert_eq!(sent_to(&flagger), 0);
-    assert_eq!(c.book().treasury.0 - t0, bond, "a wrong flag's bond goes to the treasury");
+    assert_eq!(c.book().treasury.0, t0, "a wrong flag's bond goes to the backers, not the treasury (28 Oct)");
     // a flagged result settled as a void (proposal was a result): bond back
     let id = proposed_tournament(&mut c, NEAR, "1");
     let bond = c.dispute_bond(U64(id)).0;
@@ -740,7 +740,7 @@ fn qa9_flags_bonds_and_lapsed_flags() {
         let t0 = c.book().treasury.0;
         match mode {
             0 => { ctx(admin(), 1, t_void + 2); c.rule_bond(U64(id), true); assert_eq!(sent_to(&flagger), bond); }
-            1 => { ctx(admin(), 1, t_void + 2); c.rule_bond(U64(id), false); assert_eq!(c.book().treasury.0 - t0, bond); }
+            1 => { ctx(admin(), 1, t_void + 2); c.rule_bond(U64(id), false); assert_eq!(c.book().treasury.0, t0, "to the backers since 28 Oct"); }
             _ => {
                 let r = panic_msg(&mut c, |c| { ctx(bob(), 0, t_void + 13 * NS_DAY); let _ = c.release_bond(U64(id)); });
                 assert!(r.is_some(), "14 days for the admin");
@@ -1057,4 +1057,88 @@ fn audit_a_bet_through_intents_starts_the_beneficiarys_cooldown() {
     assert_eq!(ft(&mut c, acct("intents.near"), NEAR, msg, T0 + 5), Ok(None));
     assert!(pos(&c, id, &ben).shares[0].0 > 0);
     assert_eq!(crate::last_trade(&ben), T0 + 5, "the trader behind an Intents bet is cooled down too");
+}
+
+// ===================================================================== odds review, 28 Oct 2026
+
+#[test]
+fn review_a_disputed_signed_result_stands_when_the_admin_never_rules() {
+    // the same market twice: once finalised without a dispute, once disputed and left by the admin
+    let mut plain = setup();
+    let pid = super::committed_riddle(&mut plain);
+    super::settle_signed(&mut plain, pid, &yes(), true);
+    ctx(carol(), 0, T0 + 2 * HOUR + 1 + 3 * NS_DAY);
+    plain.finalize(U64(pid));
+    let mut c = setup();
+    let id = super::committed_riddle(&mut c);
+    super::settle_signed(&mut c, id, &yes(), true);
+    let bond = c.dispute_bond(U64(id)).0;
+    ctx(bob(), bond, T0 + 2 * HOUR + 1);
+    c.flag(U64(id), "the pet's answer was wrong".into());
+    assert!(panics(&mut c, |c| { ctx(carol(), 0, T0 + 2 * HOUR + 2); c.void_stale(U64(id)); }), "the admin has three days");
+    ctx(carol(), 0, T0 + 2 * HOUR + 1 + 3 * NS_DAY);
+    c.void_stale(U64(id));
+    let m = c.get_market(U64(id)).unwrap();
+    assert_eq!(m.winner, Some(0), "the signed verdict stands, it isn't voided");
+    assert_eq!(c.pool_info().value.0, plain.pool_info().value.0 + bond, "the lapsed bond goes to the backers");
+    assert_eq!(c.book().treasury.0, plain.book().treasury.0, "and none of it to Kibble");
+    assert!(c.held_bond(U64(id)).is_none(), "nothing is held for the admin");
+}
+
+#[test]
+fn review_a_market_nobody_traded_adds_no_stake_to_the_dispute_window() {
+    let mut c = setup();
+    upgrade7(&mut c);
+    let id = market(&mut c, 3, NEAR);
+    ctx(brain(), 0, T0 + 2 * HOUR);
+    c.resolve_tournament(U64(id), "1".into());
+    assert_eq!(c.pending_house_stake().0, 0);
+    let traded = market(&mut c, 3, NEAR);
+    buy(&mut c, alice(), traded, 0, NEAR, T0 + 1);
+    ctx(brain(), 0, T0 + 2 * HOUR);
+    c.resolve_tournament(U64(traded), "1".into());
+    assert!(c.pending_house_stake().0 > 0);
+}
+
+#[test]
+fn review_a_failed_dispute_pays_the_backers_not_kibble() {
+    let mut c = setup();
+    upgrade7(&mut c);
+    let id = proposed_tournament(&mut c, NEAR, "1");
+    let bond = c.dispute_bond(U64(id)).0;
+    ctx(carol(), bond, T0 + 2 * HOUR + 1);
+    c.flag(U64(id), "x".into());
+    let treasury0 = c.treasury + c.markets.get(&id).unwrap().fee_treasury * PROTOCOL_CUT_BPS / BPS;
+    ctx(admin(), 1, T0 + 3 * HOUR);
+    c.settle_flagged(U64(id), Some(0));
+    assert_eq!(c.treasury, treasury0, "Kibble's treasury gets its fee cut, nothing from the bond");
+    assert_eq!(sent_to(&carol()), 0, "the bond isn't returned");
+}
+
+#[test]
+fn review_a_season_doesnt_trade_while_a_sunday_is_played() {
+    // T0 is a Wednesday (day 41): day 45 is the Sunday after
+    let sunday = 45 * NS_DAY;
+    assert!(crate::sunday_play_ends(sunday + 9 * HOUR).is_none(), "open before 10:00");
+    assert_eq!(crate::sunday_play_ends(sunday + 10 * HOUR), Some(sunday + NS_DAY));
+    assert!(crate::sunday_play_ends(sunday + NS_DAY).is_none(), "open again from Monday");
+    let mut c = setup();
+    super::register_signers(&mut c);
+    ctx(brain(), 0, T0);
+    let sid = c.create_season_market("S1".into(), vec!["2".into(), "4".into(), "6".into(), "9".into()], U64(T0 + 30 * NS_DAY), U128(NEAR), None, Some(vec![5; 4]), None).0;
+    buy(&mut c, alice(), sid, 0, NEAR, T0 + 1);
+    assert!(panics(&mut c, |c| { buy(c, bob(), sid, 1, NEAR, sunday + 11 * HOUR); }), "no buys during Sunday play");
+    assert_eq!(c.get_market(U64(sid)).unwrap().paused_until.map(|t| t.0), Some(sunday + NS_DAY));
+    buy(&mut c, bob(), sid, 1, NEAR, sunday + NS_DAY + 1);
+}
+
+#[test]
+fn review_long_markets_reserve_at_most_a_quarter_of_the_pool() {
+    let mut c = setup(); // 20 NEAR in the pool
+    super::register_signers(&mut c);
+    let field: Vec<String> = ["2", "4", "6", "9"].iter().map(|s| s.to_string()).collect();
+    // b = 4 NEAR over 4 pets stakes 4·ln 4 = 5.55 NEAR, over a quarter of 20
+    assert!(panics(&mut c, |c| { ctx(brain(), 0, T0); c.create_season_market("S1".into(), field.clone(), U64(T0 + 30 * NS_DAY), U128(4 * NEAR), None, Some(vec![5; 4]), None); }), "over a quarter");
+    ctx(brain(), 0, T0);
+    c.create_season_market("S1".into(), field, U64(T0 + 30 * NS_DAY), U128(3 * NEAR), None, Some(vec![5; 4]), None);
 }

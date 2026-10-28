@@ -557,6 +557,17 @@ fn the_markets_view_pages_newest_first_and_unsettled_keeps_closed_markets() {
 
 // ------------------------------------------------------------- propose, flag, finalise; fees; notes
 
+/// A two-pet Sunday market the brain proposes a winner for on its own word (no signed matches), so its
+/// result is not one the contract checked: a dispute the admin never rules on voids it.
+fn proposed_unchecked(c: &mut Contract) -> u64 {
+    ctx(brain(), 0, T0);
+    let id = c.create_tournament_market("W1".into(), vec!["1".into(), "2".into()], U64(T0 + HOUR), U128(NEAR), None, None, None, None, None).0;
+    buy(c, alice(), id, 0, NEAR, T0 + 1);
+    ctx(brain(), 0, T0 + HOUR);
+    c.resolve_tournament(U64(id), "2".into());
+    id
+}
+
 fn proposed_riddle(c: &mut Contract) -> u64 {
     ctx(brain(), 0, T0);
     let id = c.create_riddle_market("day".into(), "4".into(), U64(T0 + HOUR), U128(NEAR), vec![], None, None).0;
@@ -605,13 +616,15 @@ fn a_wrong_flag_loses_its_bond_and_a_flag_nobody_settles_voids_the_market() {
     r.flag(U64(id), "yes".into());
     ctx(admin(), 1, T0 + 3 * HOUR);
     r.settle_flagged(U64(id), Some(0));
-    assert_eq!(kept, r.book().treasury.0 + NEAR / 10);
+    assert_eq!(kept, r.book().treasury.0, "since 28 Oct a wrong flag's bond goes to the backers, so the treasury is the same either way");
     // a second market: flagged, never settled. Since the 26 Oct audit (O19) the disputed result no
     // longer stands after three days: the market is void and everyone is refunded (a guardian's lapsed
     // hold must never become the result it held). Since round 4 (A6) the flagger's bond waits for the
     // admin's ruling (r4_a6_a_lapsed_flag_holds_its_bond_for_the_admin)
+    // (28 Oct: a result the contract checked itself, like this signed riddle verdict, now stands instead;
+    // a brain-proposed one still voids, shown here on an unchecked market)
     let mut c = setup();
-    let id = proposed_riddle(&mut c);
+    let id = proposed_unchecked(&mut c);
     ctx(bob(), NEAR / 10, T0 + 2 * HOUR);
     c.flag(U64(id), "no".into());
     assert!(panics(&mut c, |c| { ctx(alice(), 0, T0 + 30 * HOUR); c.void_stale(U64(id)); }), "the admin has three days");
@@ -619,7 +632,7 @@ fn a_wrong_flag_loses_its_bond_and_a_flag_nobody_settles_voids_the_market() {
     ctx(alice(), 0, T0 + 80 * HOUR);
     c.void_stale(U64(id));
     let m = c.get_market(U64(id)).unwrap();
-    assert_eq!(m.status, Status::Void, "the disputed proposal (No) does not stand");
+    assert_eq!(m.status, Status::Void, "the disputed proposal does not stand");
     assert_eq!(c.book().treasury.0, before, "the bond is not kept");
     assert_eq!(c.held_bond(U64(id)).map(|h| h.1 .0), Some(NEAR / 10), "it is held for the admin's ruling");
     assert!(c.proposal(U64(id)).is_none());
@@ -3009,7 +3022,7 @@ fn r4_a5_dust_trades_are_not_logged_and_void_dust_can_be_pruned() {
 fn r4_a6_a_lapsed_flag_holds_its_bond_for_the_admin() {
     let flagged = || {
         let mut c = setup();
-        let id = proposed_riddle(&mut c);
+        let id = proposed_unchecked(&mut c);
         ctx(bob(), NEAR / 10, T0 + 2 * HOUR);
         c.flag(U64(id), "no".into());
         let owed = c.held_by_markets();
@@ -3028,8 +3041,10 @@ fn r4_a6_a_lapsed_flag_holds_its_bond_for_the_admin() {
     assert!(panics(&mut c, |c| { ctx(bob(), 1, T0 + 81 * HOUR); c.rule_bond(U64(id), true); }), "admin only");
     assert!(panics(&mut c, |c| { ctx(admin(), 0, T0 + 81 * HOUR); c.rule_bond(U64(id), true); }), "one yocto");
     ctx(admin(), 1, T0 + 81 * HOUR);
+    let pool = c.pool_info().value.0;
     c.rule_bond(U64(id), false);
-    assert_eq!(c.book().treasury.0, t + NEAR / 10);
+    assert_eq!(c.book().treasury.0, t, "since 28 Oct a wrong flag's bond goes to the backers");
+    assert!(c.pool_info().value.0 >= pool + NEAR / 10 - NEAR / 1000);
     assert!(c.held_bond(U64(id)).is_none() && bonds_held() == 0);
     assert!(panics(&mut c, |c| { ctx(admin(), 1, T0 + 82 * HOUR); c.rule_bond(U64(id), true); }), "ruled once");
     // the admin upholds it: back to the flagger, nothing to the treasury
