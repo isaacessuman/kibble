@@ -204,17 +204,17 @@ fn qa3_buy_shares_refunds_change_and_refusals_keep_nothing() {
         let acct_charge = if fresh { ACCOUNT_STORAGE } else { 0 };
         // refusals: price limit, not enough attached; nothing changes
         let m0 = c.get_market(U64(id)).unwrap();
-        let r = panic_msg(&mut c, |c| { ctx(who.clone(), 2 * NEAR, T0 + 1); c.buy_shares(U64(id), 0, U128(one), U128(total - 1)); });
+        let r = panic_msg(&mut c, |c| { ctx(who.clone(), 2 * NEAR, T0 + 1); c.buy_shares(U64(id), 0, U128(one), U128(total - 1), None); });
         assert!(r.as_deref().is_some_and(|m| m.contains("price moved")), "{:?}", r);
-        let r = panic_msg(&mut c, |c| { ctx(who.clone(), total - 1, T0 + 1); c.buy_shares(U64(id), 0, U128(one), U128(total)); });
+        let r = panic_msg(&mut c, |c| { ctx(who.clone(), total - 1, T0 + 1); c.buy_shares(U64(id), 0, U128(one), U128(total), None); });
         assert!(r.as_deref().is_some_and(|m| m.contains("Attach enough")), "{:?}", r);
-        let r = panic_msg(&mut c, |c| { ctx(who.clone(), NEAR / 100, T0 + 1); c.buy_shares(U64(id), 0, U128(MICRO), U128(NEAR)); });
+        let r = panic_msg(&mut c, |c| { ctx(who.clone(), NEAR / 100, T0 + 1); c.buy_shares(U64(id), 0, U128(MICRO), U128(NEAR), None); });
         println!("QA3 fresh={} 1 µshare with 0.01 attached: {:?}", fresh, r);
         assert!(c.position(U64(id), who.clone()).is_none(), "a refused buy_shares left a position");
         assert_eq!(c.get_market(U64(id)).unwrap().shares, m0.shares, "a refused buy_shares moved the market");
         // a good one with 2 NEAR attached: exactly 1 share, change back
         ctx(who.clone(), 2 * NEAR, T0 + 2);
-        let v = c.buy_shares(U64(id), 0, U128(one), U128(total));
+        let v = c.buy_shares(U64(id), 0, U128(one), U128(total), None);
         let change = sent_to(&who);
         assert_eq!(v.shares[0].0, one);
         assert_eq!(change, 2 * NEAR - total, "change refunded");
@@ -222,7 +222,7 @@ fn qa3_buy_shares_refunds_change_and_refusals_keep_nothing() {
         // exactly enough attached: no refund receipt
         let q2 = c.quote_buy_shares(U64(id), 1, U128(one / 2), who.clone());
         ctx(who.clone(), q2.near.0, T0 + 3);
-        c.buy_shares(U64(id), 1, U128(one / 2), U128(q2.near.0));
+        c.buy_shares(U64(id), 1, U128(one / 2), U128(q2.near.0), None);
         assert_eq!(sent_to(&who), 0);
         // the cost charged equals the quote, and the treasury got no rounding from it
         println!("QA3 fresh={} 1 share cost {} µN (fee {} µN), change {} µN", fresh, total / MICRO, q.fee.0 / MICRO, change / MICRO);
@@ -231,11 +231,11 @@ fn qa3_buy_shares_refunds_change_and_refusals_keep_nothing() {
     let mut c = setup();
     let id = market(&mut c, 2, NEAR);
     let q = c.quote_buy(U64(id), 0, U128(NEAR), Some(alice()));
-    let r = panic_msg(&mut c, |c| { ctx(alice(), NEAR, T0 + 1); c.buy(U64(id), 0, U128(q.shares.0 + MICRO)); });
+    let r = panic_msg(&mut c, |c| { ctx(alice(), NEAR, T0 + 1); c.buy(U64(id), 0, U128(q.shares.0 + MICRO), None); });
     assert!(r.is_some());
     assert!(c.position(U64(id), alice()).is_none());
     ctx(alice(), NEAR, T0 + 1);
-    let v = c.buy(U64(id), 0, U128(q.shares.0));
+    let v = c.buy(U64(id), 0, U128(q.shares.0), None);
     assert_eq!(v.shares[0].0, q.shares.0, "quote_buy matches buy");
 }
 
@@ -597,7 +597,7 @@ fn qa8_refusals_and_exits_from_markets_that_never_resolve() {
     for who in [owner_a(), brain(), admin()] {
         let r = panic_msg(&mut c, |c| { buy(c, who.clone(), id, 0, NEAR, T0 + 1); });
         assert!(r.as_deref().is_some_and(|m| m.contains("You can't buy here")), "{}: {:?}", who, r);
-        let r = panic_msg(&mut c, |c| { ctx(who.clone(), 2 * NEAR, T0 + 1); c.buy_shares(U64(id), 0, U128(NEAR), U128(2 * NEAR)); });
+        let r = panic_msg(&mut c, |c| { ctx(who.clone(), 2 * NEAR, T0 + 1); c.buy_shares(U64(id), 0, U128(NEAR), U128(2 * NEAR), None); });
         assert!(r.as_deref().is_some_and(|m| m.contains("You can't buy here")), "{}: {:?}", who, r);
     }
     buy(&mut c, alice(), id, 0, NEAR, T0 + 1);
@@ -785,11 +785,11 @@ fn qa10_no_arithmetic_panic_from_user_input() {
                 check("quote_buy_shares", true, panic_msg(&mut c, |c| { ctx(alice(), 0, T0 + 2); c.quote_buy_shares(U64(id), o, U128(x), alice()); }));
                 check("sell", false, panic_msg(&mut c, |c| { ctx(alice(), 0, T0 + 2); let _ = c.sell(U64(id), o, U128(x), U128(0)); }));
                 check("sell min_near", false, panic_msg(&mut c, |c| { ctx(alice(), 0, T0 + 2); let _ = c.sell(U64(id), o, U128(MICRO), U128(x)); }));
-                check("buy min_shares", false, panic_msg(&mut c, |c| { ctx(bob(), NEAR, T0 + 2); c.buy(U64(id), o, U128(x)); }));
-                check("buy_shares shares", true, panic_msg(&mut c, |c| { ctx(bob(), 10 * NEAR, T0 + 2); c.buy_shares(U64(id), o, U128(x), U128(u128::MAX)); }));
-                check("buy_shares max_cost", false, panic_msg(&mut c, |c| { ctx(bob(), 10 * NEAR, T0 + 2); c.buy_shares(U64(id), o, U128(NEAR), U128(x)); }));
+                check("buy min_shares", false, panic_msg(&mut c, |c| { ctx(bob(), NEAR, T0 + 2); c.buy(U64(id), o, U128(x), None); }));
+                check("buy_shares shares", true, panic_msg(&mut c, |c| { ctx(bob(), 10 * NEAR, T0 + 2); c.buy_shares(U64(id), o, U128(x), U128(u128::MAX), None); }));
+                check("buy_shares max_cost", false, panic_msg(&mut c, |c| { ctx(bob(), 10 * NEAR, T0 + 2); c.buy_shares(U64(id), o, U128(NEAR), U128(x), None); }));
                 if realistic_amt && x >= NEAR / 100 {
-                    check("buy amount", true, panic_msg(&mut c, |c| { ctx(carol(), x, T0 + 3); c.buy(U64(id), o, U128(0)); }));
+                    check("buy amount", true, panic_msg(&mut c, |c| { ctx(carol(), x, T0 + 3); c.buy(U64(id), o, U128(0), None); }));
                     check("sell all after", false, panic_msg(&mut c, |c| { if (o as usize) < n { if let Some(p) = c.position(U64(id), carol()) { let sh = p.shares[o as usize]; if sh.0 > 0 { ctx_rich(carol(), 0, T0 + 4); let _ = c.sell(U64(id), o, sh, U128(0)); } } } }));
                 }
                 check("ft amount", true, panic_msg(&mut c, |c| { ctx(wrap(), 0, T0 + 5); let _ = c.ft_on_transfer(alice(), U128(x), serde_json::json!({ "market_id": U64(id), "outcome": o }).to_string()); }));
@@ -897,7 +897,7 @@ fn qa12_the_last_backer_out_leaves_the_rest_to_the_house_and_unlock_times_show()
     assert_eq!(shares_of(&c, admin()), info.total_shares.0);
     // the next depositor buys in at the pool's value, with no windfall
     let b = deposit(&mut c, bob(), 2 * NEAR, T0 + 5 * HOUR);
-    assert!(c.quote_withdraw(b.shares).0 <= 2 * NEAR);
+    assert!(c.quote_withdraw(b.shares, None).0 <= 2 * NEAR);
 }
 
 #[test]
@@ -1141,4 +1141,129 @@ fn review_long_markets_reserve_at_most_a_quarter_of_the_pool() {
     assert!(panics(&mut c, |c| { ctx(brain(), 0, T0); c.create_season_market("S1".into(), field.clone(), U64(T0 + 30 * NS_DAY), U128(4 * NEAR), None, Some(vec![5; 4]), None); }), "over a quarter");
     ctx(brain(), 0, T0);
     c.create_season_market("S1".into(), field, U64(T0 + 30 * NS_DAY), U128(3 * NEAR), None, Some(vec![5; 4]), None);
+}
+
+// ===================================================================== revenue, 28 Oct 2026
+
+/// A Sunday-style market proposed with `outcome` as champion and made final.
+fn ended(c: &mut Contract, id: u64, outcome: &str) {
+    ctx(brain(), 0, T0 + 2 * HOUR);
+    c.resolve_tournament(U64(id), outcome.into());
+    let end = c.get_market(U64(id)).unwrap().final_at.unwrap().0;
+    ctx(carol(), 0, end);
+    c.finalize(U64(id));
+}
+
+#[test]
+fn rev_kibble_keeps_half_of_the_house_fees() {
+    let mut c = setup();
+    upgrade7(&mut c);
+    let id = market(&mut c, 3, NEAR);
+    buy(&mut c, alice(), id, 0, NEAR, T0 + 1);
+    buy(&mut c, bob(), id, 1, NEAR, T0 + 2);
+    let (house, t0) = (c.markets.get(&id).unwrap().fee_treasury, c.treasury);
+    ended(&mut c, id, "1");
+    assert_eq!(c.treasury - t0, house * 5_000 / 10_000, "Kibble's cut is half of the house's half");
+}
+
+#[test]
+fn rev_a_referrer_earns_a_quarter_of_kibbles_cut_on_its_referrals() {
+    let mut c = setup();
+    upgrade7(&mut c);
+    let dave = acct("dave.near");
+    let id = market(&mut c, 3, NEAR);
+    let f0 = c.markets.get(&id).unwrap().fee_treasury;
+    let newbie = acct("newbie.near");
+    ctx(newbie.clone(), NEAR, T0 + 1);
+    c.buy(U64(id), 0, U128(0), Some(dave.clone()));
+    let carol_house = c.markets.get(&id).unwrap().fee_treasury - f0;
+    buy(&mut c, alice(), id, 1, NEAR, T0 + 2);
+    assert_eq!(c.referral_of(newbie.clone()).referrer, Some(dave.clone()));
+    // a referrer named on a later trade, or yourself, is ignored
+    ctx(alice(), NEAR, T0 + 3);
+    c.buy(U64(id), 1, U128(0), Some(dave.clone()));
+    assert!(c.referral_of(alice()).referrer.is_none(), "only an account's first trade can name a referrer");
+    let erin = acct("erin.near");
+    ctx(erin.clone(), NEAR, T0 + 4);
+    c.buy(U64(id), 2, U128(0), Some(erin.clone()));
+    assert!(c.referral_of(erin.clone()).referrer.is_none(), "nobody refers themselves");
+    assert_eq!(c.referral_of(dave.clone()).claimable.0, 0, "nothing until the market ends");
+    let (house, t0) = (c.markets.get(&id).unwrap().fee_treasury, c.treasury);
+    ended(&mut c, id, "1");
+    let reward = carol_house * 5_000 / 10_000 * 2_500 / 10_000;
+    assert_eq!(c.referral_of(dave.clone()).claimable.0, reward);
+    assert_eq!(c.treasury - t0, house * 5_000 / 10_000 - reward, "the reward comes out of Kibble's cut");
+    assert_eq!(c.referral_owed().0, reward);
+    ctx(dave.clone(), 0, T0 + 3 * NS_DAY);
+    let _ = c.claim_referral();
+    assert_eq!(c.referral_of(dave.clone()).claimable.0, 0);
+    assert_eq!(c.referral_owed().0, 0);
+    assert!(panics(&mut c, |c| { ctx(acct("dave.near"), 0, T0 + 3 * NS_DAY); let _ = c.claim_referral(); }), "nothing left to claim");
+}
+
+#[test]
+fn rev_a_void_market_pays_no_referral_and_the_window_ends() {
+    let mut c = setup();
+    upgrade7(&mut c);
+    let dave = acct("dave.near");
+    let id = market(&mut c, 3, NEAR);
+    let newbie = acct("newbie.near");
+    ctx(newbie.clone(), NEAR, T0 + 1);
+    c.buy(U64(id), 0, U128(0), Some(dave.clone()));
+    assert_eq!(c.referral_of(newbie.clone()).referrer, Some(dave.clone()));
+    ctx(admin(), 1, T0 + 2);
+    c.guardian_pause(U64(id), "test".into());
+    ctx(admin(), 1, T0 + 3);
+    c.guardian_void(U64(id));
+    assert_eq!(c.referral_of(dave.clone()).claimable.0, 0, "a void refunds its fees, so no reward");
+    assert_eq!(c.referral_owed().0, 0);
+    // more than six months on, carol's trades no longer earn dave anything
+    let late = T0 + crate::referral::REF_WINDOW_NS + NS_DAY;
+    ctx(brain(), 0, late);
+    let w = c.create_tournament_market("Q-late".into(), vec!["1".into(), "2".into(), "3".into()], U64(late + 2 * HOUR), U128(NEAR), Some(vec![owner_a()]), None, None, None, None, None).0;
+    ctx(newbie.clone(), NEAR, late + 1);
+    c.buy(U64(w), 0, U128(0), None);
+    ctx(alice(), NEAR, late + 2);
+    c.buy(U64(w), 1, U128(0), None);
+    ctx(brain(), 0, late + 2 * HOUR);
+    c.resolve_tournament(U64(w), "1".into());
+    let end = c.get_market(U64(w)).unwrap().final_at.unwrap().0;
+    ctx(carol(), 0, end);
+    c.finalize(U64(w));
+    assert_eq!(c.referral_of(dave).claimable.0, 0, "the referral window has closed");
+    assert!(!c.referral_of(newbie).earning);
+}
+
+#[test]
+fn rev_a_backer_pays_15_percent_of_a_gain_and_nothing_on_a_loss() {
+    // a gain: the house wins a market (the only buyer backs a pet that loses)
+    let mut c = setup();
+    upgrade7(&mut c);
+    super::deposit(&mut c, super::lp(), 100 * NEAR, T0);
+    let id = market(&mut c, 3, NEAR);
+    buy(&mut c, alice(), id, 0, 5 * NEAR, T0 + 1);
+    ended(&mut c, id, "2");
+    let sh = super::shares_of(&c, super::lp());
+    let gross = c.quote_withdraw(U128(sh), None).0;
+    let net = c.quote_withdraw(U128(sh), Some(super::lp())).0;
+    let basis = 100 * NEAR - 3 * MILLI; // the first deposit keeps 0.003 NEAR for storage
+    assert!(gross > basis, "the backer is up");
+    let fee = (gross - basis) * 1_500 / 10_000;
+    assert_eq!(gross - net, fee);
+    let t0 = c.treasury;
+    ctx(super::lp(), 0, T0 + 3 * NS_DAY);
+    let _ = c.withdraw(U128(sh), None);
+    assert_eq!(c.treasury - t0, fee, "the fee goes to the treasury");
+    // a loss: the house loses a market (the buyer's pet wins)
+    let mut c = setup();
+    upgrade7(&mut c);
+    super::deposit(&mut c, super::lp(), 100 * NEAR, T0);
+    let id = market(&mut c, 3, NEAR);
+    buy(&mut c, alice(), id, 0, 5 * NEAR, T0 + 1);
+    ended(&mut c, id, "1");
+    let sh = super::shares_of(&c, super::lp());
+    assert_eq!(c.quote_withdraw(U128(sh), Some(super::lp())).0, c.quote_withdraw(U128(sh), None).0, "no fee on a loss");
+    // the admin's own shares pay none
+    let ash = super::shares_of(&c, admin());
+    assert_eq!(c.quote_withdraw(U128(ash / 2), Some(admin())).0, c.quote_withdraw(U128(ash / 2), None).0);
 }

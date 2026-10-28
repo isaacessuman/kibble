@@ -58,6 +58,13 @@ pub struct LpState {
     pub total_shares: u128,
 }
 
+/// Kibble's performance fee (28 Oct): 15% of a backer's gain, taken when they withdraw at a profit over
+/// what the withdrawn shares cost them; never on a loss. The admin (the house's own shares) pays none.
+pub const PERF_FEE_BPS: u128 = 1_500;
+fn lp_basis() -> LookupMap<AccountId, u128> {
+    LookupMap::new(Key::LpBasis)
+}
+
 #[near(serializers = [borsh])]
 #[derive(Clone, Debug, Default)]
 pub struct Backer {
@@ -351,6 +358,14 @@ impl Contract {
         s.flush();
         let mut b = backers();
         let mut me = b.get(&who).cloned().unwrap_or_default();
+        // what these shares cost, for the performance fee (a backer from before keeps what they put in, less
+        // what they took out, as the cost of what they hold: see basis_of)
+        if who != self.config.admin {
+            let cur = self.basis_of(&who, &me);
+            let mut lb = lp_basis();
+            lb.insert(who.clone(), cur + amount);
+            lb.flush();
+        }
         me.shares += shares;
         me.deposited += gross;
         b.insert(who.clone(), me);
@@ -392,9 +407,12 @@ impl Contract {
         require!(amount <= self.pool, "Only the free part of the pool can be withdrawn now; the rest unlocks as open markets end");
         let left = total - shares;
         require!(left == 0 || left >= MIN_LIVE_SHARES, "That would leave the pool a dust of shares: take them all, or leave at least 0.001 NEAR worth");
+        // the performance fee on what these shares gained over their cost, to the treasury
+        let fee = self.performance_fee(who, &me, shares, amount, true);
+        self.treasury += fee;
         self.pool -= amount;
         me.shares -= shares;
-        me.withdrawn += amount;
+        me.withdrawn += amount - fee;
         if me.shares == 0 {
             // an empty backer's records go, so they don't hold storage nobody pays for (O14)
             b.remove(who);
@@ -424,8 +442,30 @@ impl Contract {
         s.insert(0, LpState { total_shares: left_shares });
         s.flush();
         self.assert_solvent_after(amount);
-        log!("EVENT_JSON:{}", serde_json::json!({"standard":"kibble-odds","version":"1.0.0","event":"pool_withdraw","data":{"by":who,"near":U128(amount),"shares":U128(shares)}}));
-        amount
+        log!("EVENT_JSON:{}", serde_json::json!({"standard":"kibble-odds","version":"1.0.0","event":"pool_withdraw","data":{"by":who,"near":U128(amount - fee),"shares":U128(shares),"performance_fee":U128(fee)}}));
+        amount - fee
+    }
+
+    /// The cost of the pool shares `who` holds: kept from 28 Oct; before that, what they put in less what
+    /// they took out (never below zero).
+    fn basis_of(&self, who: &AccountId, me: &Backer) -> u128 {
+        lp_basis().get(who).copied().unwrap_or_else(|| if me.shares == 0 { 0 } else { me.deposited.saturating_sub(me.withdrawn) })
+    }
+
+    /// The performance fee on withdrawing `shares` of `me`'s for `amount`: PERF_FEE_BPS of the gain over
+    /// those shares' share of the cost. `commit` also takes that cost off the backer's basis.
+    fn performance_fee(&self, who: &AccountId, me: &Backer, shares: u128, amount: u128, commit: bool) -> u128 {
+        if *who == self.config.admin || me.shares == 0 {
+            return 0;
+        }
+        let basis = self.basis_of(who, me);
+        let part = mul_div(basis, shares, me.shares);
+        if commit {
+            let mut lb = lp_basis();
+            if shares == me.shares { lb.remove(who); } else { lb.insert(who.clone(), basis - part); }
+            lb.flush();
+        }
+        amount.saturating_sub(part) * PERF_FEE_BPS / crate::BPS
     }
 
     pub fn pool_info(&self) -> PoolView {
@@ -484,10 +524,13 @@ impl Contract {
     }
 
     /// What burning `shares` would pay right now (it may be more than the free pool allows).
-    pub fn quote_withdraw(&self, shares: U128) -> U128 {
+    /// What withdrawing `shares` pays now; with `account_id`, after that backer's performance fee.
+    pub fn quote_withdraw(&self, shares: U128, account_id: Option<AccountId>) -> U128 {
         let total = self.total_shares();
         let (low, _, _) = self.pool_bounds();
-        U128(if total == 0 { 0 } else { mul_div(shares.0, low, total) })
+        let gross = if total == 0 { 0 } else { mul_div(shares.0, low, total) };
+        let fee = account_id.and_then(|a| backers().get(&a).cloned().filter(|me| me.shares >= shares.0).map(|me| self.performance_fee(&a, &me, shares.0, gross, false))).unwrap_or(0);
+        U128(gross - fee)
     }
 
     /// The ids of the markets still open (the pool's exposure).

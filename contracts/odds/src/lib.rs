@@ -38,6 +38,7 @@ use near_sdk::{assert_one_yocto, env, log, near, require, AccountId, BorshStorag
 pub mod draw;
 pub mod lmsr;
 pub mod pool;
+pub mod referral;
 pub mod referee;
 pub mod signed;
 use lmsr::FP;
@@ -59,7 +60,9 @@ const POSITION_STORAGE_V7: u128 = 6_000_000_000_000_000_000_000; // 0.006 NEAR
 const FEE_RATE_BPS: u128 = 600;
 /// Of the house's half of a resolved market's fees, Kibble keeps this share for its treasury and the
 /// pool's backers get the rest (26 Oct revenue review; GMX sends 30% of fees to its own stakers).
-pub(crate) const PROTOCOL_CUT_BPS: u128 = 2_000;
+/// Kibble's share of the house's half of every fee (28 Oct: 50%, it was 20%); the rest goes to the pool's
+/// backers. Referral rewards come out of this share, never out of the backers' or the pets'.
+pub(crate) const PROTOCOL_CUT_BPS: u128 = 5_000;
 const BPS: u128 = 10_000;
 /// House-settled markets (riddle, Sunday, season): the brain proposes, anyone may flag within this
 /// window with a bond, and an unflagged proposal becomes final after it (Polymarket's UMA flow,
@@ -229,6 +232,14 @@ pub(crate) enum Key {
     /// per open market: its bounds averaged over about an hour (pool.rs `Twap`), which price deposits and
     /// withdrawals from 28 Oct instead of the hour's extremes
     Twaps,
+    /// referrals (28 Oct, referral.rs): who referred an account and since when; each market's rewards
+    /// accrued so far; what each referrer can claim; and that summed
+    Referrers,
+    RefMarket,
+    RefOwed,
+    RefOwedTotal,
+    /// per backer: the cost of the pool shares they hold, for the performance fee on a withdrawal at a gain
+    LpBasis,
 }
 
 fn kind_key(k: &MarketKind) -> String {
@@ -1075,9 +1086,12 @@ impl Contract {
 
     /// Buy shares of `outcome` with the attached NEAR. Refuses if fewer than `min_shares` would come.
     #[payable]
-    pub fn buy(&mut self, market_id: U64, outcome: u8, min_shares: U128) -> PositionView {
+    pub fn buy(&mut self, market_id: U64, outcome: u8, min_shares: U128, referrer: Option<AccountId>) -> PositionView {
         let who = env::predecessor_account_id();
         let amount = env::attached_deposit().as_yoctonear();
+        if account_charge(&who) > 0 {
+            referral::note_first_trade(&who, referrer);
+        }
         self.internal_buy(market_id.0, outcome, amount, min_shares.0, who.clone(), &who)
     }
 
@@ -1107,6 +1121,7 @@ impl Contract {
         m.cash -= gross.min(m.cash);
         m.fee_treasury += ft;
         m.fee_pets[i] += fp;
+        referral::accrue(market_id.0, &who, ft);
         m.volume += gross;
         m.trades += 1;
         let sc = storage_charge(market_id.0);
@@ -1137,6 +1152,8 @@ impl Contract {
             min_shares: Option<U128>,
             #[serde(default)]
             beneficiary: Option<AccountId>,
+            #[serde(default)]
+            referrer: Option<AccountId>,
         }
         let Ok(parsed) = serde_json::from_str::<Msg>(&msg) else { return PromiseOrValue::Value(amount) };
         // through NEAR Intents the sender is the intents contract, which can never claim: a bet from
@@ -1173,6 +1190,9 @@ impl Contract {
         // followed at once by a pool move from the same account (audit O-L3)
         if intents_refund.is_some() {
             note_trade(&who);
+        }
+        if account_charge(&who) > 0 {
+            referral::note_first_trade(&who, parsed.referrer.clone());
         }
         self.internal_buy(parsed.market_id.0, parsed.outcome, amount.0, parsed.min_shares.map(|x| x.0).unwrap_or(0), who, &sender_id);
         // the market's books are in NEAR: unwrap what was kept
@@ -1239,9 +1259,12 @@ impl Contract {
     /// Buy exactly `shares` of `outcome` (Binance's quantity order), paying at most `max_cost`
     /// (fee and any storage included). The attached NEAR beyond the cost comes back.
     #[payable]
-    pub fn buy_shares(&mut self, market_id: U64, outcome: u8, shares: U128, max_cost: U128) -> PositionView {
+    pub fn buy_shares(&mut self, market_id: U64, outcome: u8, shares: U128, max_cost: U128, referrer: Option<AccountId>) -> PositionView {
         let who = env::predecessor_account_id();
         let attached = env::attached_deposit().as_yoctonear();
+        if account_charge(&who) > 0 {
+            referral::note_first_trade(&who, referrer);
+        }
         require!(self.can_buy(market_id.0, outcome, attached, &who), "You can't buy here: closed, paused, barred, or below 0.01 NEAR");
         let sh = (shares.0 / MICRO) as i128;
         require!(sh > 0, "Buy at least one micro-share");
@@ -1288,6 +1311,7 @@ impl Contract {
         m.cash += cost;
         m.fee_treasury += ft;
         m.fee_pets[i] += fp;
+        referral::accrue(market_id, &who, ft);
         m.volume += paid;
         m.trades += 1;
         let mut pos = self.positions.get(&key).cloned().unwrap_or_else(|| Position { shares: vec![0; m.outcomes.len()], ..Default::default() });
@@ -2242,7 +2266,8 @@ impl Contract {
                 m.owed = covered;
                 // the house's half of the fees goes to the pool's backers, less Kibble's cut
                 let cut = m.fee_treasury * PROTOCOL_CUT_BPS / BPS;
-                self.treasury += cut;
+                // referrers are paid out of Kibble's cut (referral.rs); the treasury keeps the rest
+                self.treasury += referral::settle(id, true, cut);
                 self.pool += m.cash + m.reserve - covered + m.fee_treasury - cut;
                 for (i, f) in m.fee_pets.iter().enumerate() {
                     if *f > 0 {
@@ -2270,6 +2295,8 @@ impl Contract {
                 let mut pots: LookupMap<u64, (u128, u128)> = LookupMap::new(Key::VoidPot);
                 pots.insert(id, (pot, total));
                 pots.flush();
+                // a void refunds its fees, so it pays no referral rewards
+                referral::settle(id, false, 0);
                 m.status = Status::Void;
             }
         }
@@ -2531,7 +2558,7 @@ impl Contract {
     /// withdrawal or a storage-hungry burst of trades can still use. Iterates the markets (a view).
     pub fn headroom(&self) -> String {
         let storage = env::storage_byte_cost().as_yoctonear() * env::storage_usage() as u128;
-        let owed = self.pool + self.reserved + self.treasury + self.pet_fees_total + self.held_by_markets();
+        let owed = self.pool + self.reserved + self.treasury + self.pet_fees_total + self.held_by_markets() + referral::owed_total();
         let have = env::account_balance().as_yoctonear();
         if have >= storage + owed { (have - storage - owed).to_string() } else { format!("-{}", storage + owed - have) }
     }

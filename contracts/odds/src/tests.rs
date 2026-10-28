@@ -62,7 +62,7 @@ fn duel_market(c: &mut Contract, b: u128) -> u64 {
 
 fn buy(c: &mut Contract, who: AccountId, id: u64, outcome: u8, near: u128, ts: u64) -> PositionView {
     ctx(who, near, ts);
-    c.buy(U64(id), outcome, U128(0))
+    c.buy(U64(id), outcome, U128(0), None)
 }
 
 /// A placeholder that touches no storage, to hold a contract's place while a closure that may panic runs.
@@ -351,7 +351,8 @@ fn a_settled_duel_pays_the_winners_one_near_a_share() {
     let first = buy_fee(NEAR - POSITION_STORAGE, 500_000);
     assert_eq!(c.pet_fees_of("1".into()).0, first - first / 2);
     assert!(c.pet_fees_of("3".into()).0 > 0);
-    assert!(c.book().treasury.0 < first / 2, "the treasury keeps only the storage charges");
+    // since 28 Oct Kibble keeps half of the house's half of the fees (PROTOCOL_CUT_BPS), never all of it
+    assert!(c.book().treasury.0 < house_fees, "the treasury keeps part of the house's fees, the pool the rest");
     // the house: everything not owed to winners went back to the pool
     let b = c.book();
     assert_eq!(b.reserved.0, 0);
@@ -706,11 +707,11 @@ fn buying_exact_shares_costs_the_quote_and_respects_max_cost() {
     let q = c.quote_buy_shares(U64(id), 1, U128(want), alice());
     assert_eq!(q.shares.0, want);
     assert!(q.near.0 > want / 2, "1.5 shares at about 0.5+ cost more than 0.75 NEAR");
-    assert!(panics(&mut c, |c| { ctx(alice(), 2 * NEAR, T0 + 1); c.buy_shares(U64(id), 1, U128(want), U128(q.near.0 - 1)); }), "max_cost guards the price");
-    assert!(panics(&mut c, |c| { ctx(alice(), q.near.0 - 1, T0 + 1); c.buy_shares(U64(id), 1, U128(want), U128(q.near.0)); }), "must attach enough");
-    assert!(panics(&mut c, |c| { ctx(owner_a(), 2 * NEAR, T0 + 1); c.buy_shares(U64(id), 1, U128(want), U128(2 * NEAR)); }), "barred stays barred");
+    assert!(panics(&mut c, |c| { ctx(alice(), 2 * NEAR, T0 + 1); c.buy_shares(U64(id), 1, U128(want), U128(q.near.0 - 1), None); }), "max_cost guards the price");
+    assert!(panics(&mut c, |c| { ctx(alice(), q.near.0 - 1, T0 + 1); c.buy_shares(U64(id), 1, U128(want), U128(q.near.0), None); }), "must attach enough");
+    assert!(panics(&mut c, |c| { ctx(owner_a(), 2 * NEAR, T0 + 1); c.buy_shares(U64(id), 1, U128(want), U128(2 * NEAR), None); }), "barred stays barred");
     ctx(alice(), 2 * NEAR, T0 + 1);
-    let pos = c.buy_shares(U64(id), 1, U128(want), U128(q.near.0));
+    let pos = c.buy_shares(U64(id), 1, U128(want), U128(q.near.0), None);
     assert_eq!(pos.shares[1].0, want, "exactly the shares asked for");
     assert_eq!(pos.paid_in.0, q.near.0, "paid the quote; the rest of the 2 NEAR goes back");
     let f = c.fills_of(alice(), None, None);
@@ -1049,7 +1050,7 @@ fn backers_put_in_at_least_one_near_and_take_out_what_they_put_in() {
     assert_eq!((a.deposited.0, a.pnl.0), (5 * NEAR, -(LPS as i128)), "the storage shows as the cost it is");
     assert_eq!(a.share_ppm, 199_903);
     assert_eq!(c.pool_info().value.0, 25 * NEAR - LPS);
-    assert_eq!(c.quote_withdraw(U128(a.shares.0)).0, 5 * NEAR - LPS);
+    assert_eq!(c.quote_withdraw(U128(a.shares.0), None).0, 5 * NEAR - LPS);
     assert!(panics(&mut c, |c| { ctx(alice(), 0, T0 + 1); let _ = c.withdraw(U128(2 * NEAR), None); }), "not within an hour of depositing");
     ctx(alice(), 0, T0 + HOUR + 1);
     let _ = c.withdraw(U128(2 * NEAR), None);
@@ -1090,7 +1091,7 @@ fn backers_get_the_house_half_of_fees_and_share_the_house_profit() {
     assert!((a.pnl.0 + LPS as i128 - half).abs() <= 2, "half the pool, half the profit: {} vs {}", a.pnl.0, half);
     assert_eq!(a.value_now.0, a.value.0, "no market open: one price");
     ctx(alice(), 0, T0 + 4 * HOUR);
-    assert!(c.quote_withdraw(U128(a.shares.0)).0 > 20 * NEAR);
+    assert!(c.quote_withdraw(U128(a.shares.0), None).0 > 20 * NEAR);
     let _ = c.withdraw(U128(a.shares.0), None);
 }
 
@@ -1133,7 +1134,7 @@ fn money_reserved_for_open_markets_stays_until_they_end() {
     c.settle_from_duel(U64(id), Some(None));
     let rest = shares_of(&c, admin());
     ctx(admin(), 1, T0 + 4 * HOUR);
-    let back = c.quote_withdraw(U128(rest)).0;
+    let back = c.quote_withdraw(U128(rest), None).0;
     let _ = c.withdraw(U128(rest), None);
     assert!(c.backer(admin()).is_none(), "an emptied backer's record goes");
     assert!(back + 5 * NEAR >= 20 * NEAR - 10 * MICRO - 2 * NEAR / 1000, "everything back but dust: {}", back);
@@ -1154,7 +1155,7 @@ fn while_markets_are_open_deposits_pay_the_best_case_and_withdrawals_get_the_wor
     assert_eq!(shares_of(&c, carol()), q);
     // ...and a withdrawal as if it loses (Yes)
     let admin_shares = shares_of(&c, admin());
-    let w = c.quote_withdraw(U128(admin_shares)).0;
+    let w = c.quote_withdraw(U128(admin_shares), None).0;
     assert!(w < mul_div_ref(admin_shares, c.pool_info().value.0, c.pool_info().total_shares.0));
     // the result is proposed: Yes, a loss for the house. The pool keeps its full range until the
     // market ends (a proposal can still be overturned), so a withdrawal now is paid the worst case,
@@ -1501,7 +1502,7 @@ fn audit_lp_withdraw_is_no_longer_priced_off_a_moment_another_account_made() {
             let pv = buy(&mut c, bob(), id, 1, 60 * NEAR, t);
             net -= 60 * NEAR as i128;
             ctx(lp(), 0, t + 1);
-            let out = c.quote_withdraw(U128(lp_shares)).0;
+            let out = c.quote_withdraw(U128(lp_shares), None).0;
             let _ = c.withdraw(U128(lp_shares), None);
             outs.push(out);
             net += out as i128;
@@ -1511,7 +1512,7 @@ fn audit_lp_withdraw_is_no_longer_priced_off_a_moment_another_account_made() {
             net += q.near.0 as i128;
         } else {
             ctx(lp(), 0, t + 1);
-            let out = c.quote_withdraw(U128(lp_shares)).0;
+            let out = c.quote_withdraw(U128(lp_shares), None).0;
             let _ = c.withdraw(U128(lp_shares), None);
             outs.push(out);
             net += out as i128;
@@ -1544,7 +1545,7 @@ fn audit_lp_deposit_is_no_longer_priced_off_a_moment_another_account_made() {
         got.push(shares_of(&c, lp()));
         if manipulate {
             ctx(bob(), 150 * NEAR, t + 2);
-            let _ = c.buy(U64(id), 0, U128(0));
+            let _ = c.buy(U64(id), 0, U128(0), None);
         }
     }
     assert!(got[1] <= got[0], "the manipulated deposit gets no more shares: {} vs {}", got[1], got[0]);
@@ -1571,13 +1572,13 @@ fn audit_lp_round_trip_no_longer_extracts_from_other_backers() {
         deposit(&mut c, lp(), 1000 * NEAR, t + 1);
         if manipulate {
             ctx(bob(), 150 * NEAR, t + 2);
-            let _ = c.buy(U64(id), 0, U128(0));
+            let _ = c.buy(U64(id), 0, U128(0), None);
         }
         let t2 = t + 2 * HOUR;
         let pv1 = if manipulate { Some(buy(&mut c, bob(), id, 1, 60 * NEAR, t2)) } else { None };
         let sh = shares_of(&c, lp());
         ctx(lp(), 0, t2 + 1);
-        let out = c.quote_withdraw(U128(sh)).0;
+        let out = c.quote_withdraw(U128(sh), None).0;
         let _ = c.withdraw(U128(sh), None);
         if let Some(pv1) = pv1 {
             ctx(bob(), 0, t2 + 2);
@@ -1657,7 +1658,7 @@ fn audit_pool_entries_are_paid_for_and_removed() {
     let s = shares_of(&c, who.clone());
     assert_eq!(s, NEAR - LPS);
     ctx(who.clone(), 0, T0 + 2 * HOUR);
-    let out = c.quote_withdraw(U128(s)).0;
+    let out = c.quote_withdraw(U128(s), None).0;
     let _ = c.withdraw(U128(s), None);
     assert_eq!(out, NEAR - LPS, "the deposit comes back, less the storage it used");
     assert!(c.backer(who.clone()).is_none(), "no backer record left");
@@ -1780,7 +1781,7 @@ fn r3_split_markets_no_longer_dodge_the_day_window() {
     }
     for (k, id) in ids.iter().enumerate() {
         ctx(bob(), 500 * NEAR, T0 + 1_000_000_000 + k as u64);
-        c.buy_shares(U64(*id), 1, U128(500 * NEAR), U128(500 * NEAR));
+        c.buy_shares(U64(*id), 1, U128(500 * NEAR), U128(500 * NEAR), None);
     }
     // the first proposal stakes 9.7% of the pool: two hours. The second brings the pending total to 19.4%: a day
     ctx(brain(), 0, T0 + HOUR);
@@ -1838,7 +1839,7 @@ fn r3_a_lapsed_guardian_hold_voids_instead_of_paying_the_wrong_result() {
     ctx(brain(), 0, T0);
     let id = c.create_tournament_market("G".into(), vec!["1".into(), "2".into()], U64(T0 + HOUR), U128(100 * NEAR), None, None, None, None, None, None).0;
     ctx(bob(), 300 * NEAR, T0 + 1);
-    let paid = c.buy_shares(U64(id), 1, U128(300 * NEAR), U128(300 * NEAR)).paid_in.0;
+    let paid = c.buy_shares(U64(id), 1, U128(300 * NEAR), U128(300 * NEAR), None).paid_in.0;
     let before = c.pool_info().value.0;
     ctx(brain(), 0, T0 + HOUR);
     c.resolve_tournament(U64(id), "2".into()); // the stolen key proposes bob's side
@@ -1951,17 +1952,17 @@ fn r3_fill_storage_is_covered_by_the_account_charge() {
     }
     let who: AccountId = "a-sixty-four-character-implicit-account-name-xxxxxxxxxxxxxxxxxxx".parse().unwrap();
     // a first trade must cover both charges (0.01 NEAR) and buy something
-    assert!(panics(&mut c, |c| { ctx(who.clone(), NEAR / 100, T0 + 99); c.buy(U64(id), 0, U128(0)); }), "0.01 NEAR doesn't cover a first trade");
+    assert!(panics(&mut c, |c| { ctx(who.clone(), NEAR / 100, T0 + 99); c.buy(U64(id), 0, U128(0), None); }), "0.01 NEAR doesn't cover a first trade");
     let treasury = c.book().treasury.0;
     ctx(who.clone(), NEAR / 20, T0 + 100);
     let s0 = env::storage_usage();
-    let first = c.buy(U64(id), 0, U128(0));
+    let first = c.buy(U64(id), 0, U128(0), None);
     assert_eq!(first.paid_in.0, NEAR / 20 - ACCOUNT_STORAGE, "the account charge is not the market's money (a void never refunds it)");
     assert!(c.book().treasury.0 - treasury < MICRO, "nor the treasury's");
     for _ in 0..12 {
         let sh = c.position(U64(id), who.clone()).unwrap().shares[0].0;
         let _ = c.sell(U64(id), 0, U128(sh), U128(0));
-        c.buy(U64(id), 0, U128(0)); // (the same context: a new one would reset the storage counter)
+        c.buy(U64(id), 0, U128(0), None); // (the same context: a new one would reset the storage counter)
     }
     let bytes = env::storage_usage() - s0;
     let cost = bytes as u128 * env::storage_byte_cost().as_yoctonear();
@@ -2574,7 +2575,7 @@ fn random_play_never_leaves_the_contract_owing_more_than_it_holds() {
                     let o = rnd(n as u64) as u8;
                     let due = c.storage_due(id, &who) as i128;
                     ctx(who, amt, now);
-                    if std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| { c.buy(U64(id), o, U128(0)); })).is_ok() { bal += amt as i128; kept += due; }
+                    if std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| { c.buy(U64(id), o, U128(0), None); })).is_ok() { bal += amt as i128; kept += due; }
                 }
                 // sell part or all of a holding
                 56..=75 if !open.is_empty() => {
@@ -2859,7 +2860,7 @@ fn r4_a2_results_proposed_one_after_another_no_longer_drain_the_pool() {
             let sh = b / 2;
             let (total, _, _, _) = c.cost_of_shares(id, 1, (sh / MICRO) as i128, &bob());
             ctx(bob(), total, t + 1_000_000_000 + s);
-            c.buy_shares(U64(id), 1, U128(sh), U128(total));
+            c.buy_shares(U64(id), 1, U128(sh), U128(total), None);
         }
         ctx(brain(), 0, t + HOUR);
         c.resolve_tournament(U64(id), "2".into());
@@ -3221,7 +3222,7 @@ fn twap_a_momentary_push_cant_tax_another_backers_withdrawal() {
             let _ = c.sell(U64(id), 0, p.shares[0], U128(0));
         }
         ctx(lp(), 0, t + 2);
-        outs.push(c.quote_withdraw(U128(shares_of(&c, lp()))).0);
+        outs.push(c.quote_withdraw(U128(shares_of(&c, lp())), None).0);
     }
     // (before 28 Oct the hour's lowest moment priced the withdrawal: the review measured −4.9%)
     assert!(outs[1] * 1000 >= outs[0] * 998, "a push that stood a moment costs the victim almost nothing: {} vs {}", outs[1], outs[0]);
