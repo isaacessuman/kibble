@@ -2650,6 +2650,15 @@ impl Contract {
         self.markets.insert(market_id.0, m);
     }
 
+    /// Everything the contract owes (the pool, open and closed markets, the treasury, pets' fees, held
+    /// bonds, referral rewards) and what it holds beyond its storage: anyone can check the second covers
+    /// the first (`pnpm verify`).
+    pub fn solvency(&self) -> (U128, U128) {
+        let storage = env::storage_byte_cost().as_yoctonear() * env::storage_usage() as u128;
+        let owed = self.pool + self.reserved + self.treasury + self.pet_fees_total + self.held_by_markets() + referral::owed_total();
+        (U128(owed), U128(env::account_balance().as_yoctonear().saturating_sub(storage)))
+    }
+
     fn assert_solvent_after(&self, out: u128) {
         let storage = env::storage_byte_cost().as_yoctonear() * env::storage_usage() as u128;
         let owed = self.pool + self.reserved + self.treasury + self.pet_fees_total + self.held_by_markets();
