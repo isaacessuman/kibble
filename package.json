@@ -7,7 +7,8 @@
     "contracts:build": "cd contracts/pets && cargo near build non-reproducible-wasm && cd ../arena && cargo near build non-reproducible-wasm",
     "contracts:test": "cd contracts/pets && cargo test && cd ../arena && cargo test",
     "dev": "pnpm --filter web dev",
-    "test": "pnpm -r test"
+    "test": "pnpm -r test",
+    "verify": "node apps/web/scripts/verify.mjs"
   },
   "engines": {
     "node": ">=22",

@@ -1,0 +1,180 @@
+#!/usr/bin/env node
+/* pnpm verify: check Kibble's claims against NEAR mainnet yourself. Read-only, no keys, no account.
+   It asks the chain (public RPC) and the public riddle-pool pages, and prints ✓ / ✗ / ℹ per claim:
+   - the code deployed on each contract is the release recorded in docs/releases.json (and, if you built
+     the contracts here, that your build is that code);
+   - every contract holds at least what it owes (bowls, stakes, escrows, the backer pool);
+   - every settled riddle market's verdict was signed by the enclave the contract pinned for it;
+   - every riddle drawn on chain came from its committed pool, at the pick the block's randomness gave;
+   - every Sunday decided on chain names the champion of its committed bracket;
+   - which admin rulings are announced and waiting, and which keys can still upgrade a contract.
+   Usage: pnpm verify            (or: node apps/web/scripts/verify.mjs --site https://playkibble.com) */
+
+import { createHash } from "node:crypto";
+import { existsSync, readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+import { recoverMessageAddress } from "viem";
+
+const RPC = process.env.NEAR_RPC ?? "https://rpc.mainnet.fastnear.com";
+const SITE = (process.argv.includes("--site") ? process.argv[process.argv.indexOf("--site") + 1] : null) ?? "https://playkibble.com";
+const ROOT = fileURLToPath(new URL("../../../", import.meta.url));
+const PETS = "pets.kibble.near", ARENA = "arena.kibble.near", ODDS = "odds.kibble.near";
+
+let fails = 0, passes = 0;
+const ok = (m) => { passes++; console.log(`✓ ${m}`); };
+const bad = (m) => { fails++; console.log(`✗ ${m}`); };
+const info = (m) => console.log(`ℹ ${m}`);
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const near = (y) => (Number(BigInt(y) / 10n ** 18n) / 1e6).toFixed(3);
+
+async function rpc(params) {
+  for (let k = 0; k < 6; k++) {
+    const r = await fetch(RPC, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "query", params }) });
+    const j = await r.json().catch(() => ({}));
+    if (j.result) { await sleep(250); return j.result; }
+    const msg = JSON.stringify(j.error ?? j).slice(0, 200);
+    if (/429|Rate limit|TOO_MANY/i.test(msg)) { await sleep(2000 * (k + 1)); continue; }
+    throw new Error(msg);
+  }
+  throw new Error("RPC rate limit");
+}
+const view = async (account, method, args = {}) => {
+  const r = await rpc({ request_type: "call_function", finality: "final", account_id: account, method_name: method, args_base64: Buffer.from(JSON.stringify(args)).toString("base64") });
+  return JSON.parse(Buffer.from(r.result).toString("utf8"));
+};
+const tryView = (a, m, args) => view(a, m, args).catch(() => undefined);
+
+const B58 = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz";
+const base58 = (buf) => { let n = BigInt("0x" + buf.toString("hex")), s = ""; while (n > 0n) { s = B58[Number(n % 58n)] + s; n /= 58n; } return s; };
+const sha = (b) => createHash("sha256").update(b).digest();
+
+// --- the riddle-pool maths, the same as contracts/odds/src/draw.rs and apps/web/lib/riddle-pool-math.ts
+const lp = (x) => `${Buffer.byteLength(x, "utf8")}:${x}`;
+const pre3 = (r) => `riddle3:${lp(r.id)}${lp(r.text)}${lp(r.answer)}${r.accepted.length}:${r.accepted.map(lp).join("")}${lp(r.salt)}`;
+const leaf = (r) => sha(Buffer.concat([Buffer.from([0]), Buffer.from(pre3(r), "utf8")]));
+const node = (l, r) => sha(Buffer.concat([Buffer.from([1]), l, r]));
+function root(leaves) { let lv = leaves; while (lv.length > 1) { const nx = []; for (let i = 0; i < lv.length; i += 2) nx.push(i + 1 < lv.length ? node(lv[i], lv[i + 1]) : lv[i]); lv = nx; } return (lv[0] ?? Buffer.alloc(32)).toString("hex"); }
+function picks(seedHex, p) {
+  const seed = Buffer.from(seedHex, "hex"), out = [];
+  p.plan.forEach((pool, k) => {
+    const size = p.sizes[pool], used = p.plan.slice(0, k).map((q, j) => (q === pool ? out[j] : -1)).filter((x) => x >= 0);
+    for (let j = 0; ; j++) { const b = Buffer.alloc(seed.length + 8); seed.copy(b); b.writeUInt32BE(k, seed.length); b.writeUInt32BE(j, seed.length + 4); const c = Number(sha(b).readBigUInt64BE(0) % BigInt(size)); if (!used.includes(c) || used.length >= size) { out.push(c); break; } }
+  });
+  return out;
+}
+
+async function codeHashes() {
+  console.log("\n— Contract code");
+  const releases = existsSync(`${ROOT}docs/releases.json`) ? JSON.parse(readFileSync(`${ROOT}docs/releases.json`, "utf8")) : {};
+  for (const [account, name] of [[PETS, "kibble_pets"], [ARENA, "kibble_arena"], [ODDS, "kibble_odds"]]) {
+    const live = (await rpc({ request_type: "view_code", finality: "final", account_id: account })).hash;
+    const rel = releases[account];
+    if (rel?.code_hash === live) ok(`${account} runs release ${rel.release} (code ${live.slice(0, 10)}…)`);
+    else bad(`${account} runs ${live.slice(0, 10)}…, not the release in docs/releases.json (${rel?.code_hash?.slice(0, 10) ?? "none"}…)`);
+    const wasm = `${ROOT}target/near/${name}/${name}.wasm`;
+    if (existsSync(wasm)) {
+      const mine = base58(sha(readFileSync(wasm)));
+      if (mine === live) ok(`your build of ${name} is exactly the code on chain`);
+      else info(`your local build of ${name} (${mine.slice(0, 10)}…) differs from the chain: build reproducibly (cargo near build reproducible-wasm) at the release's commit to compare`);
+    }
+  }
+}
+
+async function solvency() {
+  console.log("\n— Money held vs money owed");
+  for (const account of [PETS, ARENA]) {
+    const acct = await rpc({ request_type: "view_account", finality: "final", account_id: account });
+    const free = BigInt(acct.amount) - BigInt(acct.storage_usage) * 10n ** 19n;
+    const owed = BigInt(await view(account, "owed"));
+    if (free >= owed) ok(`${account} holds ${near(free.toString())} NEAR beyond storage for ${near(owed.toString())} NEAR it owes`);
+    else bad(`${account} holds ${near(free.toString())} NEAR beyond storage but owes ${near(owed.toString())}`);
+  }
+  const s = await tryView(ODDS, "solvency");
+  if (s) { const [owed, held] = s.map(BigInt); held >= owed ? ok(`${ODDS} holds ${near(held.toString())} NEAR beyond storage for ${near(owed.toString())} NEAR it owes (pool, markets, fees, bonds, referrals)`) : bad(`${ODDS} holds ${near(held.toString())} but owes ${near(owed.toString())}`); }
+  else info(`${ODDS} has no solvency view yet (it arrives with the next odds release)`);
+}
+
+async function markets() {
+  const list = await view(ODDS, "markets", { from_index: 0, limit: 60, open_only: false });
+  return list;
+}
+
+async function riddleVerdicts(list) {
+  console.log("\n— Riddle markets: signed verdicts");
+  let n = 0;
+  for (const m of list.filter((x) => x.kind.kind === "riddle" && x.proposal)) {
+    const v = await tryView(ODDS, "verdict_of", { market_id: m.id });
+    const ref = await tryView(ODDS, "referee_of", { market_id: m.id });
+    if (!v || !ref) continue;
+    const signer = (await recoverMessageAddress({ message: `${v.model}:${v.request_sha256}:${v.response_sha256}`, signature: v.signature.startsWith("0x") ? v.signature : `0x${v.signature}` })).toLowerCase();
+    const want = ref.address.toLowerCase();
+    if (signer === want && (m.proposal.outcome === null || (m.proposal.outcome === 0) === v.cracked)) ok(`market ${m.id}: "${v.cracked ? "cracked" : "missed"}" signed by the pinned enclave ${want.slice(0, 10)}…`);
+    else bad(`market ${m.id}: verdict signer ${signer} vs pinned ${want}, or the result differs from the verdict`);
+    n++;
+  }
+  if (!n) info("no settled riddle market with a signed verdict in the latest 60");
+}
+
+async function riddleDraws(list) {
+  console.log("\n— Riddles drawn on chain (upgrade 14)");
+  let n = 0;
+  for (const m of list.filter((x) => x.kind.kind === "riddle" || x.kind.kind === "tournament")) {
+    const d = await tryView(ODDS, "riddle_draw_of", { market_id: m.id });
+    if (!d) continue;
+    n++;
+    const pub = await fetch(`${SITE}/api/odds/riddle-pool/${m.id}`).then((r) => r.json()).catch(() => null);
+    if (!pub?.pools) { bad(`market ${m.id}: its riddle pools aren't published at ${SITE}/api/odds/riddle-pool/${m.id}`); continue; }
+    const roots = pub.pools.map((l) => root(l.map(leaf)));
+    if (roots.join() === d.pools.roots.join()) ok(`market ${m.id}: the published pools (${pub.pools.map((l) => l.length).join("/")} riddles) rebuild to the roots committed at the open`);
+    else { bad(`market ${m.id}: the published pools don't rebuild to the committed roots`); continue; }
+    if (!d.seed) { info(`market ${m.id}: not drawn yet (it is drawn after trading closes)`); continue; }
+    const mine = picks(d.seed, d.pools);
+    if (mine.join() === d.picks.join()) ok(`market ${m.id}: the block's randomness (seed ${d.seed.slice(0, 10)}…) gives exactly the picks on chain: ${mine.map((x, k) => `${pub.pools[d.pools.plan[k]][x].id}`).join(", ")}`);
+    else bad(`market ${m.id}: recomputed picks ${mine} differ from the chain's ${d.picks}`);
+  }
+  if (!n) info("no market opened on a riddle pool yet in the latest 60");
+}
+
+async function sundays(list) {
+  console.log("\n— Sundays decided on chain");
+  let n = 0;
+  for (const m of list.filter((x) => x.kind.kind === "tournament" && x.status === "resolved")) {
+    const u = await tryView(ODDS, "upgrade_10", { market_id: m.id });
+    const champ = u?.market?.bracket?.champion;
+    if (!champ) continue;
+    n++;
+    m.outcomes[m.winner] === champ ? ok(`market ${m.id}: settled on ${champ}, the champion of its committed signed bracket`) : bad(`market ${m.id}: settled on ${m.outcomes[m.winner]}, but the committed bracket's champion is ${champ}`);
+  }
+  if (!n) info("no Sunday settled from a committed bracket in the latest 60");
+}
+
+async function adminPowers(list) {
+  console.log("\n— Admin powers in use");
+  let n = 0;
+  for (const m of list.filter((x) => x.status === "open")) {
+    const r = await tryView(ODDS, "ruling_of", { market_id: m.id });
+    if (r) { n++; info(`market ${m.id}: an admin ruling (${r[0] === null ? "void" : `outcome ${r[0]}`}) is announced and can be carried out from ${new Date(Number(BigInt(r[1]) / 1_000_000n)).toISOString()}`); }
+    if (m.guardian_paused) { n++; info(`market ${m.id}: paused by the guardian`); }
+  }
+  if (!n) ok("no admin ruling pending and no market paused");
+  for (const account of [PETS, ARENA, ODDS]) {
+    const keys = (await rpc({ request_type: "view_access_key_list", finality: "final", account_id: account })).keys;
+    const full = keys.filter((k) => k.access_key.permission === "FullAccess").length;
+    info(`${account}: ${full} full-access key${full === 1 ? "" : "s"} (held by Kibble: can upgrade the contract; see the trust table)`);
+  }
+}
+
+console.log(`Kibble verify · ${new Date().toISOString()} · RPC ${RPC}`);
+try {
+  await codeHashes();
+  await solvency();
+  const list = await markets();
+  await riddleVerdicts(list);
+  await riddleDraws(list);
+  await sundays(list);
+  await adminPowers(list);
+} catch (e) {
+  bad(`could not finish: ${e instanceof Error ? e.message : e}`);
+}
+console.log(`\n${passes} checks passed, ${fails} failed.`);
+process.exit(fails ? 1 : 0);
