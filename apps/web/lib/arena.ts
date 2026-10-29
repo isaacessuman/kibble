@@ -8,7 +8,7 @@ import riddles from "@content/riddles.json";
 import { isCorrect, pickRiddle, type Riddle } from "./riddles";
 import { snapKey, snapLevels } from "./odds-snap";
 import personalities from "@content/personalities.json";
-import { ARENA, NETWORK, PETS, brainForArena, cached, getPetView, near, type PetView } from "./near";
+import { ARENA, NETWORK, PETS, brainForArena, brainForArenaPrev, cached, getPetView, near, type PetView } from "./near";
 import { modelFor } from "./brain";
 import { deleteDoc, getDoc, insertDoc, listDocs, putDoc, releaseLease, takeLease } from "./db";
 import { duelIdFromOutcome, retryGate } from "./guard-rules";
@@ -18,6 +18,8 @@ import { jobInstruction, jobLabel, jobMaxTokens } from "./jobs";
 import { signedMatchVerdict, signedPetAnswer, type AnswerProof, type MatchProof, type PinnedSigner } from "./referee";
 import { playSignedDuel } from "./signed-match";
 import type { RiddleReveal } from "./riddle-pool-math";
+import { drawnDuelRiddle } from "./duel-pools";
+import { withRetry } from "./signed-match";
 
 /* The arena runner. The brain settles duels and delivers jobs; it holds a key that can only
    call settle_duel, commit_duel_riddle, settle_duel_signed and deliver on the arena contract.
@@ -29,7 +31,13 @@ import type { RiddleReveal } from "./riddle-pool-math";
    each pet answers in a signed call to its own enclave, the referee judges exactly those answers in a
    signed call, and settle_duel_signed checks all of it: the arena takes no result on the brain's word.
    Pets answer the riddle alone there (no whisper: the contract can't check one). Duels accepted before
-   keep the old path (settle_duel). */
+   keep the old path (settle_duel).
+
+   Drawn riddles (29 Oct): a duel accepted while the arena has riddle pools registered (set_riddle_pools,
+   the bank in content/riddles.json: lib/duel-pools.ts) doesn't take a riddle from Kibble at all. After
+   accept anyone calls draw_duel_riddle, the block's randomness picks the index in the pool its pets'
+   levels give, and settle_duel_signed takes only that riddle, with its Merkle proof. A duel with an Odds
+   market is held (hold_duel_draw) until the market closes, so nobody can work out the answers early. */
 
 export type Duel = {
   id: number; pet_a: string; pet_b: string; owner_a: string; owner_b: string | null; stake: string;
@@ -67,9 +75,13 @@ export type DuelTranscript = {
   /** a signed duel: everything settle_duel_signed checked, to check again anywhere */
   signed?: SignedDuelProof;
 };
+/** A drawn duel's riddle draw on the arena (`duel_draw`). */
+export type DuelDraw = { duel_id: string; pools_version: number; pool: number; root: string; size: number; seed: string | null; index: number | null; drawn_at: string | null; not_before: string | null };
 export type SignedDuelProof = {
   label: string; riddle: RiddleReveal; riddleHash: string; levels: { a: number; b: number };
   tiers: { a: string; b: string }; answers: { a: AnswerProof; b: AnswerProof }; verdict: MatchProof;
+  /** a drawn duel: the chain's draw and the riddle's Merkle proof in its pool */
+  draw?: { pools_version: number; pool: number; root: string; size: number; seed: string; index: number; proof: string[] };
 };
 
 /** What a signed duel is pinned to on the arena (`duel_signers`), or null for a duel on the old path. */
@@ -78,13 +90,72 @@ export type DuelPins = {
   pet_a: PinnedSigner & { version: number }; pet_b: PinnedSigner & { version: number }; referee: PinnedSigner & { version: number };
   riddle_hash: string | null; label: string;
 };
+const missingMethod = (e: unknown) => /MethodNotFound|MethodResolveError|does not exist while viewing/i.test(e instanceof Error ? e.message : String(e));
+/** A drawn duel's draw (null: the duel takes a committed riddle, or the arena has no draws yet). */
+export async function duelDraw(id: number): Promise<DuelDraw | null> {
+  try {
+    return (await near().view(ARENA, "duel_draw", { duel_id: id })) as DuelDraw | null;
+  } catch (e) {
+    if (missingMethod(e)) return null;
+    throw e;
+  }
+}
+/** Whether the arena draws riddles for duels accepted now (pools registered). */
+export const arenaDraws = () => cached("arena:pools", 60_000, async () => {
+  try {
+    return !!((await near().view(ARENA, "riddle_pools", {})) as { version?: number | null } | null)?.version;
+  } catch (e) {
+    if (missingMethod(e)) return false;
+    throw e;
+  }
+});
+/** When an Odds market holds a duel's draw (ns), if it does. */
+export const drawHold = async (id: number) => ((await near().view(ARENA, "draw_hold", { duel_id: id }).catch(() => null)) as string | null);
+
+const missingKey = (e: unknown) => /access key|AccessKeyDoesNotExist|InvalidAccessKey|does not exist while viewing/i.test(e instanceof Error ? e.message : String(e));
+/** A brain call on the arena, with the key before this one while a key is rotated (the chain may not
+    know the new key yet, or no longer the old one). */
+export async function arenaCall<T = unknown>(method: string, args: Record<string, unknown>, gas: `${number} Tgas`): Promise<T> {
+  try {
+    return await brainForArena().call<T>(ARENA, method, args, { gas });
+  } catch (e) {
+    const prev = missingKey(e) ? brainForArenaPrev() : null;
+    if (!prev) throw e;
+    return await prev.call<T>(ARENA, method, args, { gas });
+  }
+}
+
+/** Draw a duel's riddle on chain (anyone may; the brain does it at run time), tried again a few times,
+    then read back until the draw shows. A draw another run made first counts. */
+async function drawOnArena(duelId: number): Promise<DuelDraw & { seed: string; index: number }> {
+  // too early (the accept's own block, or an Odds market still open) is not retried here: the next pass draws
+  const early = await withRetry(async () => {
+    try {
+      await arenaCall("draw_duel_riddle", { duel_id: duelId }, "30 Tgas");
+      return null;
+    } catch (e) {
+      const m = e instanceof Error ? e.message : String(e);
+      if (/Already drawn/i.test(m)) return null;
+      if (/only after betting closes|a block after the accept/i.test(m)) return m;
+      throw e;
+    }
+  }, { tries: 3, baseMs: 2_000 });
+  if (early) throw new Error(`duel #${duelId}: its riddle can't be drawn yet (${early.slice(0, 120)})`);
+  for (let i = 0; i < 6; i++) {
+    const d = await duelDraw(duelId);
+    if (d?.seed && d.index !== null) return d as DuelDraw & { seed: string; index: number };
+    await new Promise((r) => setTimeout(r, 1_500));
+  }
+  throw new Error(`duel #${duelId}: the draw doesn't show on chain yet; trying again next pass`);
+}
+
 /** A duel's pins. An arena from before signed duels has no such view: every duel there is unsigned.
     Any other error throws, so a flaky RPC never sends a signed duel down the old path. */
 export async function duelSigners(id: number): Promise<DuelPins | null> {
   try {
     return (await near().view(ARENA, "duel_signers", { duel_id: id })) as DuelPins | null;
   } catch (e) {
-    if (/MethodNotFound|MethodResolveError|does not exist while viewing/i.test(e instanceof Error ? e.message : String(e))) return null;
+    if (missingMethod(e)) return null;
     throw e;
   }
 }
@@ -244,7 +315,7 @@ async function signedCommit(duelId: number, riddle: Riddle): Promise<DuelCommit>
 async function commitOnArena(duelId: number, hash: string, pins: DuelPins): Promise<void> {
   if (!pins.riddle_hash) {
     try {
-      await brainForArena().call(ARENA, "commit_duel_riddle", { duel_id: duelId, riddle_hash: hash }, { gas: "30 Tgas" });
+      await arenaCall("commit_duel_riddle", { duel_id: duelId, riddle_hash: hash }, "30 Tgas");
     } catch (e) {
       const now = await duelSigners(duelId);
       if (!now?.riddle_hash) throw e;
@@ -283,15 +354,26 @@ async function runDuelOnce(duelId: number, owner?: { pet: string; answer: string
     if (!oddsMarket && isHouseDuel(duel)) throw new Error("This is a featured duel; it runs at its bell");
     // a signed duel's pets answer alone: the contract can't check a whisper
     if (oddsMarket || hasHousePet(duel) || pins) owner = undefined;
-    const riddle = await duelRiddle(duelId, level, !!oddsMarket || !!pins);
-    // a featured duel committed its salted hash when the market opened; older duel markets seal the plain one.
-    // Read strictly, and the riddle must be the committed one, or nothing is sealed. A signed duel always
-    // has a salted commitment, made now if its market (if any) didn't make one
-    const committed = pins ? await signedCommit(duelId, riddle) : oddsMarket ? await duelCommitStrict(duelId) : null;
-    if (committed && riddleSeal3(riddle, committed.salt) !== committed.hash) throw new Error(`duel #${duelId}: its riddle doesn't match the commitment; not sealing`);
+    // a drawn duel's riddle comes from the chain's draw (made now if nobody has yet), never from here
+    const pinnedDraw = pins ? await duelDraw(duelId) : null;
+    let riddle: Riddle, committed: DuelCommit | null, drawProof: SignedDuelProof["draw"];
+    if (pinnedDraw) {
+      const d = pinnedDraw.seed && pinnedDraw.index !== null ? (pinnedDraw as DuelDraw & { seed: string; index: number }) : await drawOnArena(duelId);
+      const got = drawnDuelRiddle({ pool: d.pool, root: d.root, size: d.size, index: d.index });
+      riddle = got.riddle;
+      committed = { salt: "", hash: riddleSeal3(riddle, ""), at: Date.now() };
+      drawProof = { pools_version: d.pools_version, pool: d.pool, root: d.root, size: d.size, seed: d.seed, index: d.index, proof: got.proof };
+    } else {
+      riddle = await duelRiddle(duelId, level, !!oddsMarket || !!pins);
+      // a featured duel committed its salted hash when the market opened; older duel markets seal the plain one.
+      // Read strictly, and the riddle must be the committed one, or nothing is sealed. A signed duel always
+      // has a salted commitment, made now if its market (if any) didn't make one
+      committed = pins ? await signedCommit(duelId, riddle) : oddsMarket ? await duelCommitStrict(duelId) : null;
+      if (committed && riddleSeal3(riddle, committed.salt) !== committed.hash) throw new Error(`duel #${duelId}: its riddle doesn't match the commitment; not sealing`);
+      // on chain before either pet answers
+      if (pins && committed) await commitOnArena(duelId, committed.hash, pins);
+    }
     const seal = committed ? committed.hash : riddleSeal(riddle);
-    // on chain before either pet answers
-    if (pins && committed) await commitOnArena(duelId, committed.hash, pins);
     // the pets answer only once the market is sealed: an arena that didn't answer means seal again next pass
     if (oddsMarket && !oddsMarket.sealed) {
       const said = await sealRiddle(oddsMarket.id, seal);
@@ -314,7 +396,7 @@ async function runDuelOnce(duelId: number, owner?: { pet: string; answer: string
       draft = {
         riddle, answers: { a: pa.answer, b: pb.answer }, verdict: { model: pins.referee.model, winner: v.winner, reason: v.reason }, riddleHash: committed.hash,
         pets: { a, b }, market: oddsMarket?.id ?? null, attempts: 0, lastAt: 0,
-        signed: { label: pins.label, riddle: reveal, riddleHash: committed.hash, levels: { a: pins.level_a, b: pins.level_b }, tiers: { a: pins.tier_a, b: pins.tier_b }, answers: { a: pa, b: pb }, verdict: v.proof },
+        signed: { label: pins.label, riddle: reveal, riddleHash: committed.hash, levels: { a: pins.level_a, b: pins.level_b }, tiers: { a: pins.tier_a, b: pins.tier_b }, answers: { a: pa, b: pb }, verdict: v.proof, draw: drawProof },
       };
     } else {
       const [ansA, ansB] = await Promise.all([petAnswer(a, riddle.text, played?.side === "a" ? played.answer : undefined, la), petAnswer(b, riddle.text, played?.side === "b" ? played.answer : undefined, lb)]);
@@ -342,17 +424,15 @@ async function runDuelOnce(duelId: number, owner?: { pet: string; answer: string
     const sp = pending.signed;
     const call = (p: { request_text: string; response_text: string; signature: string }) => ({ request_text: p.request_text, response_text: p.response_text, signature: p.signature });
     outcome = sp
-      ? await brainForArena().call<{ transaction?: { hash?: string } }>(
-          ARENA,
+      ? await arenaCall<{ transaction?: { hash?: string } }>(
           "settle_duel_signed",
-          { duel_id: duelId, riddle: sp.riddle, answer_a: call(sp.answers.a), answer_b: call(sp.answers.b), verdict: call(sp.verdict) },
-          { gas: "300 Tgas" },
+          { duel_id: duelId, riddle: sp.riddle, answer_a: call(sp.answers.a), answer_b: call(sp.answers.b), verdict: call(sp.verdict), ...(sp.draw ? { riddle_proof: sp.draw.proof } : {}) },
+          "300 Tgas",
         )
-      : await brainForArena().call<{ transaction?: { hash?: string } }>(
-          ARENA,
+      : await arenaCall<{ transaction?: { hash?: string } }>(
           "settle_duel",
           { duel_id: duelId, riddle_hash: pending.riddleHash, referee: null, winner: winnerArg, reason: byteSlice(pending.verdict.reason, 200) },
-          { gas: "120 Tgas" },
+          "120 Tgas",
         );
   } catch (e) {
     await putDoc(pendingKey(duelId), "misc", { ...pending, attempts: pending.attempts + 1, lastAt: Date.now(), error: e instanceof Error ? e.message.slice(0, 160) : "failed" } satisfies PendingSettle).catch(() => undefined);
@@ -564,7 +644,7 @@ async function deliverJobNow(jobId: number): Promise<JobText> {
   if (gate.spent) throw new Error(`Delivering this job failed ${DELIVER_TRIES} times (${pending.error ?? "unknown"}); it waits for the admin.`);
   if (!gate.ok) throw new Error(`Delivering this job failed; it is tried again in ${Math.ceil(gate.waitMs / 60_000)} minutes.`);
   try {
-    await brainForArena().call(ARENA, "deliver", { job_id: jobId, output_hash: pending.outputHash }, { gas: "30 Tgas" });
+    await arenaCall("deliver", { job_id: jobId, output_hash: pending.outputHash }, "30 Tgas");
   } catch (e) {
     await putDoc(deliveryKey(jobId), "misc", { ...pending, attempts: pending.attempts + 1, lastAt: Date.now(), error: e instanceof Error ? e.message.slice(0, 160) : "failed" } satisfies PendingDelivery).catch(() => undefined);
     throw e;

@@ -12,6 +12,24 @@ describe("the pinned prompts", () => {
   });
 });
 
+describe("drawn duel riddles", () => {
+  // contracts/arena/src/tests.rs signed_duels::the_draw_is_the_apps: the pick and the tree are the arena's
+  it("pick and pool like the arena", async () => {
+    const { duelPick, poolFor, duelPools } = await import("./duel-pools");
+    const { leaf, merkleRoot } = await import("./riddle-pool-math");
+    expect(duelPick(Buffer.alloc(32, 7).toString("hex"), 5)).toBe(2);
+    expect(duelPick(Buffer.alloc(32, 3).toString("hex"), 51)).toBe(22);
+    const pool = Array.from({ length: 5 }, (_, i) => ({ id: `e${i}`, text: `Riddle e number ${i}?`, answer: `anse${i}`, accepted: [`anse${i}`], salt: "" }));
+    expect(merkleRoot(pool.map(leaf))).toBe("56454d91fcd76f660365ae8d1562fea5c9ffceba23889c165c65416c53106c63");
+    const cases: Array<[number, number, number]> = [[1, 1, 0], [3, 4, 1], [3, 3, 0], [4, 4, 1], [9, 10, 2], [9, 9, 1], [2, 30, 2], [0, 0, 0]];
+    for (const [a, b, want] of cases) expect(poolFor(a, b)).toBe(want);
+    const p = duelPools();
+    expect(p.lists.map((l) => l.every((r, i) => i === 0 || l[i - 1].id < r.id))).toEqual([true, true, true]);
+    // what docs/DEPLOY-ARENA-DRAWS.md registers with set_riddle_pools: change the bank, change both
+    expect({ roots: p.roots, sizes: p.sizes }).toEqual({ roots: ["ebcadd4b7ecd8bd147bc979cfe9788ca69fe5c083f93e73fad755361f2b631ed", "c263be0989003e7d106989dbb6636df7ec5882811fd79e59b4f013a79eac5ce1", "c5b1af638481f1456427bf42dc085d45c5f788ae8cf433f233103613316c64a3"], sizes: [48, 51, 49] });
+  });
+});
+
 describe("signed duel tiers", () => {
   it("follow the arena's tier_of, and big pets answer with the medium enclave until the 397B signs", () => {
     expect([0, 1, 4, 5, 9, 10, 40].map(duelTier)).toEqual(["pet_small", "pet_small", "pet_small", "pet_medium", "pet_medium", "pet_big", "pet_big"]);

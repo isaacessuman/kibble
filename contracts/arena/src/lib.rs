@@ -13,6 +13,7 @@ use near_sdk::{
     PanicOnDefault, Promise, PromiseError, PromiseOrValue,
 };
 
+mod draw;
 mod signed;
 #[cfg(all(test, not(target_arch = "wasm32")))]
 mod testsig;
@@ -83,6 +84,17 @@ enum StorageKey {
     SignerVersions,
     /// The levels, signers and riddle commitment a signed duel was pinned to at accept.
     DuelPins,
+    // drawn duel riddles (29 Oct): appended too
+    /// The riddle pools: the version in force and a change waiting out its day (key 0).
+    PoolSlot,
+    /// Every pool set ever registered, by version (never deleted: pinned duels read them).
+    PoolVersions,
+    /// A drawn duel's pools, pool, and once drawn its seed, index and time.
+    DuelDraws,
+    /// The earliest time a duel's riddle may be drawn: its Odds market's close (`hold_duel_draw`).
+    DrawHolds,
+    /// The Odds contract whose duel markets hold draws (key 0).
+    OddsAccount,
 }
 
 /// Totals keys: NEAR owed to accounts, the next owed-leg id, the first duel the open counters count.
@@ -108,6 +120,10 @@ const T_ACCEPTED: u8 = 9;
 const T_SALES: u8 = 10;
 /// The next signer version (signed duels).
 const T_NEXT_SIGNER: u8 = 11;
+/// The next riddle-pool version (drawn duels).
+const T_NEXT_POOL: u8 = 12;
+/// An Odds market view read back by `hold_duel_draw` is bounded.
+const MARKET_VIEW_MAX: usize = 32_768;
 /// A change of signer waits this long in the open, so nobody can swap a judge just before a duel.
 const SIGNER_LOCK_NS: u64 = DAY_NS;
 /// A pet view read back at accept is bounded: a pet's JSON is far smaller.
@@ -191,6 +207,17 @@ fn active_version(role: u8) -> Option<u32> {
         _ => slot.current,
     }
 }
+fn pool_version(v: u32) -> draw::RiddlePools {
+    side_get(StorageKey::PoolVersions, &v).expect("No such pool version")
+}
+/// The pool set in force: a pending change counts once its day is up.
+fn active_pools() -> Option<u32> {
+    let slot: SignerSlot = side_get(StorageKey::PoolSlot, &0u8).unwrap_or_default();
+    match slot.pending {
+        Some((v, at)) if env::block_timestamp() >= at => Some(v),
+        _ => slot.current,
+    }
+}
 /// What every signed call of a duel names: "<arena>:duel:<id>".
 fn duel_label(duel_id: DuelId) -> String {
     format!("{}:duel:{}", env::current_account_id(), duel_id)
@@ -238,7 +265,7 @@ fn job_split(job_id: JobId, bounty: u128) -> (u128, u128) {
 }
 /// Everything a duel keeps beside its record, dropped with it.
 fn clear_duel_sides(duel_id: DuelId) {
-    for key in [StorageKey::AcceptedAt, StorageKey::DuelEndedAt, StorageKey::BusySince, StorageKey::DuelFee, StorageKey::SettledAt, StorageKey::DuelPins] {
+    for key in [StorageKey::AcceptedAt, StorageKey::DuelEndedAt, StorageKey::BusySince, StorageKey::DuelFee, StorageKey::SettledAt, StorageKey::DuelPins, StorageKey::DuelDraws, StorageKey::DrawHolds] {
         side_del(key, &duel_id);
     }
 }
@@ -428,6 +455,47 @@ pub struct DuelPin {
     pub signer_b: u32,
     pub referee: u32,
     pub riddle_hash: Option<String>,
+}
+
+/// A drawn duel: the pool set version pinned at accept, the pool its levels give (0 easy, 1 medium,
+/// 2 hard), and once drawn the block's seed (64 hex), the riddle's index in the pool and when.
+#[near(serializers = [borsh])]
+#[derive(Clone, Debug)]
+pub struct DuelDraw {
+    pub pools: u32,
+    pub pool: u8,
+    pub seed: Option<String>,
+    pub index: Option<u32>,
+    pub drawn_at: Option<u64>,
+}
+
+/// A duel's draw as the views show it.
+#[near(serializers = [json])]
+#[derive(Clone, Debug)]
+pub struct DuelDrawView {
+    pub duel_id: U64,
+    /// the pool set version pinned at accept
+    pub pools_version: u32,
+    /// 0 easy, 1 medium, 2 hard
+    pub pool: u8,
+    pub root: String,
+    pub size: u32,
+    pub seed: Option<String>,
+    pub index: Option<u32>,
+    pub drawn_at: Option<U64>,
+    /// the earliest time it may be drawn: its Odds market's close, if one was registered
+    pub not_before: Option<U64>,
+}
+
+/// The riddle pools in force and any change waiting out its day.
+#[near(serializers = [json])]
+#[derive(Clone, Debug)]
+pub struct PoolsView {
+    pub version: Option<u32>,
+    pub active: Option<draw::RiddlePools>,
+    pub pending_version: Option<u32>,
+    pub pending: Option<draw::RiddlePools>,
+    pub pending_at: Option<U64>,
 }
 
 /// A signer role's registered version and a change waiting out its day (version, when it counts).
@@ -799,6 +867,7 @@ impl Contract {
                 duel.owner_b = None;
                 count_accepted(duel_id, false);
                 side_del(StorageKey::DuelPins, &duel_id);
+                side_del(StorageKey::DuelDraws, &duel_id);
                 log!("duel {} accept failed: stake not locked", duel_id);
             }
         } else {
@@ -984,6 +1053,7 @@ impl Contract {
         let duel = self.duels.get(&duel_id).expect("No such duel");
         require!(duel.status == DuelStatus::Accepted, "Duel is not accepted");
         let mut pin: DuelPin = side_get(StorageKey::DuelPins, &duel_id).expect("This duel is not signed: it settles with settle_duel");
+        require!(side_get::<u64, DuelDraw>(StorageKey::DuelDraws, &duel_id).is_none(), "This duel's riddle is drawn on chain: call draw_duel_riddle");
         require!(pin.riddle_hash.is_none(), "This duel's riddle is already committed");
         require!(signed::is_hex(&riddle_hash, 64), "riddle_hash is 64 hex characters");
         let hash = riddle_hash.to_ascii_lowercase();
@@ -998,13 +1068,27 @@ impl Contract {
     /// enclave pinned at accept, to exactly that riddle for this duel and that pet; `verdict` is the
     /// pinned duel referee's signed judgment of exactly those two answers. The referee's pick is the
     /// result (a draw returns both stakes, as always) and its reason is recorded. Give it 300 Tgas.
-    pub fn settle_duel_signed(&mut self, duel_id: DuelId, riddle: RiddleReveal, answer_a: SignedCall, answer_b: SignedCall, verdict: SignedCall) -> PromiseOrValue<bool> {
+    /// A drawn duel (pools registered at accept) passes `riddle_proof`: the riddle's Merkle proof at the
+    /// drawn index of its pinned pool; the riddle hash recorded is then the riddle's seal.
+    pub fn settle_duel_signed(&mut self, duel_id: DuelId, riddle: RiddleReveal, answer_a: SignedCall, answer_b: SignedCall, verdict: SignedCall, riddle_proof: Option<Vec<String>>) -> PromiseOrValue<bool> {
         self.assert_brain();
         let duel = self.duels.get(&duel_id).cloned().expect("No such duel");
         require!(duel.status == DuelStatus::Accepted, "Duel is not accepted");
         let pin: DuelPin = side_get(StorageKey::DuelPins, &duel_id).expect("This duel is not signed: it settles with settle_duel");
-        let committed = pin.riddle_hash.clone().unwrap_or_else(|| env::panic_str("Commit the duel's riddle first (commit_duel_riddle)"));
-        require!(signed::seal(&riddle) == committed, "That is not the riddle committed for this duel");
+        let committed = match side_get::<u64, DuelDraw>(StorageKey::DuelDraws, &duel_id) {
+            Some(d) => {
+                let index = d.index.unwrap_or_else(|| env::panic_str("Draw the duel's riddle first (draw_duel_riddle)"));
+                let pools = pool_version(d.pools);
+                let (root, size) = (&pools.roots[d.pool as usize], pools.sizes[d.pool as usize]);
+                require!(draw::verify(draw::leaf(&riddle), index, size, &riddle_proof.unwrap_or_default(), root), format!("That is not riddle {} of the pool drawn for this duel", index));
+                signed::seal(&riddle)
+            }
+            None => {
+                let committed = pin.riddle_hash.clone().unwrap_or_else(|| env::panic_str("Commit the duel's riddle first (commit_duel_riddle)"));
+                require!(signed::seal(&riddle) == committed, "That is not the riddle committed for this duel");
+                committed
+            }
+        };
         let (sa, sb, sr) = (signer_version(pin.signer_a), signer_version(pin.signer_b), signer_version(pin.referee));
         let label = duel_label(duel_id);
         let (ans_a, ca) = signed::check_answer(&sa, &answer_a, &label, &duel.pet_a, &riddle.text).unwrap_or_else(|e| env::panic_str(&format!("Pet A: {}", e)));
@@ -1145,7 +1229,11 @@ impl Contract {
     }
 
     pub fn get_duel(&self, duel_id: DuelId) -> Option<DuelView> {
-        self.duels.get(&duel_id).map(|d| DuelView { duel: d.clone(), settled_at: side_get::<u64, u64>(StorageKey::SettledAt, &duel_id).map(U64) })
+        // a drawn duel's result is fixed once its riddle is drawn (both pets answer at temperature 0), so it
+        // counts as settled from the draw: an Odds market that closed after it voids, as for any duel
+        // settled before its close
+        let drawn = side_get::<u64, DuelDraw>(StorageKey::DuelDraws, &duel_id).and_then(|d| d.drawn_at);
+        self.duels.get(&duel_id).map(|d| DuelView { duel: d.clone(), settled_at: side_get::<u64, u64>(StorageKey::SettledAt, &duel_id).map(|t| U64(drawn.map_or(t, |x| x.min(t)))) })
     }
 
     /// Bytes held back for open duels and jobs, accepted duels waiting for a verdict, and sale
@@ -1688,8 +1776,13 @@ impl Contract {
             return Err("no pet-answer signer is registered for that brain size");
         };
         side_set(StorageKey::DuelPins, duel_id, DuelPin { level_a, level_b, signer_a, signer_b, referee, riddle_hash: None });
+        // with riddle pools registered the riddle is drawn on chain, from the pools in force now
+        if let Some(pools) = active_pools() {
+            side_set(StorageKey::DuelDraws, duel_id, DuelDraw { pools, pool: draw::pool_for(level_a, level_b), seed: None, index: None, drawn_at: None });
+        }
         if !self.has_room() {
             side_del(StorageKey::DuelPins, &duel_id);
+            side_del(StorageKey::DuelDraws, &duel_id);
             return Err("the arena is out of storage room");
         }
         Ok(())
@@ -1760,6 +1853,155 @@ impl Contract {
             riddle_hash: pin.riddle_hash,
             label: duel_label(duel_id),
         })
+    }
+
+    // ---------------------------------------------------------- drawn riddles
+
+    /// Admin: register the three riddle pools (easy, medium, hard) by Merkle root and size, the trees of
+    /// lib/riddle-pool-math.ts over content/riddles.json (salt ""), published at /api/arena/riddle-pool.
+    /// The first registration counts at once; a change waits a day in the open. A duel accepted while
+    /// pools are in force draws its riddle from them (`draw_duel_riddle`). 1 yoctoNEAR.
+    #[payable]
+    pub fn set_riddle_pools(&mut self, pools: draw::RiddlePools) {
+        near_sdk::assert_one_yocto();
+        self.assert_admin();
+        draw::check_pools(&pools).unwrap_or_else(|e| env::panic_str(e));
+        let v = total(T_NEXT_POOL).max(1) as u32;
+        set_total(T_NEXT_POOL, v as u128 + 1);
+        side_set(StorageKey::PoolVersions, v, pools.clone());
+        let mut slot: SignerSlot = side_get(StorageKey::PoolSlot, &0u8).unwrap_or_default();
+        let event = if slot.current.is_none() && slot.pending.is_none() {
+            slot.current = Some(v);
+            serde_json_event("riddle_pools_set", near_sdk::serde_json::json!({"version":v,"roots":pools.roots,"sizes":pools.sizes}))
+        } else {
+            slot.current = active_pools();
+            let at = env::block_timestamp() + SIGNER_LOCK_NS;
+            slot.pending = Some((v, at));
+            serde_json_event("riddle_pools_pending", near_sdk::serde_json::json!({"version":v,"roots":pools.roots,"sizes":pools.sizes,"active_at":U64(at)}))
+        };
+        side_set(StorageKey::PoolSlot, 0u8, slot);
+        self.assert_room();
+        log!("{}", event);
+    }
+
+    /// The riddle pools in force and any change waiting out its day.
+    pub fn riddle_pools(&self) -> PoolsView {
+        let slot: SignerSlot = side_get(StorageKey::PoolSlot, &0u8).unwrap_or_default();
+        let waiting = slot.pending.filter(|(_, t)| *t > env::block_timestamp());
+        let version = active_pools();
+        PoolsView {
+            version,
+            active: version.map(pool_version),
+            pending_version: waiting.map(|(v, _)| v),
+            pending: waiting.map(|(v, _)| pool_version(v)),
+            pending_at: waiting.map(|(_, t)| U64(t)),
+        }
+    }
+
+    /// Anyone, once per duel, in a block after it was accepted (and not before its Odds market closes,
+    /// if one was registered with `hold_duel_draw`): draw a pinned duel's riddle from this block's
+    /// randomness. Returns its index in the duel's pool.
+    pub fn draw_duel_riddle(&mut self, duel_id: DuelId) -> u32 {
+        let duel = self.duels.get(&duel_id).expect("No such duel");
+        require!(duel.status == DuelStatus::Accepted, "Duel is not accepted");
+        let mut d: DuelDraw = side_get(StorageKey::DuelDraws, &duel_id).expect("This duel doesn't draw its riddle");
+        require!(d.seed.is_none(), "Already drawn");
+        let now = env::block_timestamp();
+        // a later block than the accept: the accepting transaction can't know the seed it is drawn with
+        let accepted_at = stamp_of(StorageKey::AcceptedAt, duel_id, duel.created_at);
+        require!(now > accepted_at, "Draw in a block after the accept");
+        if let Some(t) = side_get::<u64, u64>(StorageKey::DrawHolds, &duel_id) {
+            require!(now >= t, "This duel has an Odds market: its riddle is drawn only after betting closes");
+        }
+        let pools = pool_version(d.pools);
+        let seed = env::random_seed();
+        let index = draw::pick(&seed, pools.sizes[d.pool as usize]);
+        d.seed = Some(signed::hex(&seed));
+        d.index = Some(index);
+        d.drawn_at = Some(now);
+        side_set(StorageKey::DuelDraws, duel_id, d.clone());
+        self.assert_room();
+        log!("{}", serde_json_event("duel_riddle_drawn", near_sdk::serde_json::json!({"duel_id":duel_id,"pools_version":d.pools,"pool":d.pool,"seed":d.seed,"index":index})));
+        index
+    }
+
+    /// Anyone, before a duel's riddle is drawn: hold the draw until the close of Odds market `market_id`
+    /// on this duel. The market is read from the Odds contract, so only a real market on this very duel
+    /// holds it, and only until its close. (A draw nobody held still can't help a trader: the duel then
+    /// counts as settled at the draw, and a market closing after it voids.)
+    pub fn hold_duel_draw(&mut self, duel_id: DuelId, market_id: U64) -> Promise {
+        let odds: AccountId = side_get(StorageKey::OddsAccount, &0u8).expect("No Odds contract is registered");
+        let duel = self.duels.get(&duel_id).expect("No such duel");
+        require!(matches!(duel.status, DuelStatus::Locking | DuelStatus::Open | DuelStatus::Accepting | DuelStatus::Accepted), "The duel has ended");
+        require!(side_get::<u64, DuelDraw>(StorageKey::DuelDraws, &duel_id).is_none_or(|d| d.seed.is_none()), "Already drawn");
+        Promise::new(odds)
+            .function_call("get_market".to_string(), format!("{{\"market_id\":\"{}\"}}", market_id.0).into_bytes(), NearToken::from_yoctonear(0), GAS_PETS_VIEW)
+            .then(Self::ext(env::current_account_id()).with_static_gas(GAS_CALLBACK).on_market_seen(duel_id))
+    }
+
+    #[private]
+    pub fn on_market_seen(&mut self, duel_id: DuelId) -> Option<U64> {
+        let m: near_sdk::serde_json::Value = env::promise_result_checked(0, MARKET_VIEW_MAX).ok().and_then(|b| near_sdk::serde_json::from_slice(&b).ok())?;
+        if m["kind"]["kind"].as_str() != Some("duel") || m["kind"]["duel_id"].as_u64() != Some(duel_id) {
+            log!("hold of duel {} refused: that market is not on this duel", duel_id);
+            return None;
+        }
+        let close = m["close_at"].as_str().and_then(|t| t.parse::<u64>().ok()).or_else(|| m["close_at"].as_u64())?;
+        if self.duels.get(&duel_id).is_none() || side_get::<u64, DuelDraw>(StorageKey::DuelDraws, &duel_id).is_some_and(|d| d.seed.is_some()) {
+            return None;
+        }
+        let until = side_get::<u64, u64>(StorageKey::DrawHolds, &duel_id).unwrap_or(0).max(close);
+        side_set(StorageKey::DrawHolds, duel_id, until);
+        if !self.has_room() {
+            side_del(StorageKey::DrawHolds, &duel_id);
+            log!("hold of duel {} refused: the arena is out of storage room", duel_id);
+            return None;
+        }
+        log!("{}", serde_json_event("duel_draw_held", near_sdk::serde_json::json!({"duel_id":duel_id,"until":U64(until)})));
+        Some(U64(until))
+    }
+
+    /// Admin: the Odds contract whose duel markets may hold draws. It can only delay a draw, never
+    /// bring one forward. 1 yoctoNEAR.
+    #[payable]
+    pub fn set_odds_contract(&mut self, account_id: AccountId) {
+        near_sdk::assert_one_yocto();
+        self.assert_admin();
+        side_set(StorageKey::OddsAccount, 0u8, account_id);
+        self.assert_room();
+    }
+
+    /// The earliest time a duel's riddle may be drawn, if an Odds market holds it (`hold_duel_draw`).
+    pub fn draw_hold(&self, duel_id: DuelId) -> Option<U64> {
+        side_get::<u64, u64>(StorageKey::DrawHolds, &duel_id).map(U64)
+    }
+
+    pub fn odds_contract(&self) -> Option<AccountId> {
+        side_get(StorageKey::OddsAccount, &0u8)
+    }
+
+    /// A duel's riddle draw: its pinned pool, and once drawn the seed and index (None: not a drawn duel).
+    pub fn duel_draw(&self, duel_id: DuelId) -> Option<DuelDrawView> {
+        let d: DuelDraw = side_get(StorageKey::DuelDraws, &duel_id)?;
+        let pools = pool_version(d.pools);
+        Some(DuelDrawView {
+            duel_id: U64(duel_id),
+            pools_version: d.pools,
+            pool: d.pool,
+            root: pools.roots[d.pool as usize].clone(),
+            size: pools.sizes[d.pool as usize],
+            seed: d.seed,
+            index: d.index,
+            drawn_at: d.drawn_at.map(U64),
+            not_before: side_get::<u64, u64>(StorageKey::DrawHolds, &duel_id).map(U64),
+        })
+    }
+
+    /// The draws of the latest duels: scans the `limit` (≤ 50) newest duel ids.
+    pub fn recent_duel_draws(&self, limit: Option<u32>) -> Vec<DuelDrawView> {
+        let n = limit.unwrap_or(20).min(50) as u64;
+        let end = self.next_duel;
+        (end.saturating_sub(n)..end).rev().filter_map(|id| self.duel_draw(id)).collect()
     }
 
     /// The brain-size signer role for a level: "pet_small" (L1-4), "pet_medium" (L5-9), "pet_big" (L10+).

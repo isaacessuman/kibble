@@ -5,13 +5,13 @@ import { ODDS_UPGRADE7_FROM } from "./odds-upgrade";
 import { randomBytes } from "node:crypto";
 import { InMemoryKeyStore, Near } from "near-kit";
 import { ARENA, BRAIN, NETWORK, PETS, brainForPets, forget, getPetView, getPetsOf, getPetsPage, getTotalPets, near, type PetView } from "./near";
-import { commitDuelRiddle, commitPosted, duelsForPet, getDuel, petAnswer, runDuel } from "./arena";
+import { arenaCall, arenaDraws, commitDuelRiddle, commitPosted, drawHold, duelsForPet, getDuel, petAnswer, runDuel } from "./arena";
 import { snapLevel, snapLevels, snapshot, snapKey } from "./odds-snap";
 import { duelIdFromOutcome } from "./guard-rules";
 import { deleteDoc, getDoc, insertDoc, putDoc } from "./db";
 import { sendTelegram } from "./telegram";
 import { poolMode } from "./odds";
-import { DUEL_B, RIDDLE_B, SEASON_B, takesOpening, type Opening, tournamentB, book, clarify, marketForDuel, finalize, live, markets, openDuelMarket, openRiddleMarket, riddleSeal2, riddleSeal3, openSeasonMarket, openTournamentMarket, payPet, resolveDuel, refereeOf, heldBond, releaseBond, resolveRiddleSigned, resolveTournament, commitRiddle as commitOnChain, sealHeld, sealRiddle, signedMode, upgrade10, voidStale, ODDS, type Market } from "./odds";
+import { DUEL_B, RIDDLE_B, SEASON_B, takesOpening, type Opening, tournamentB, book, clarify, marketForDuel, finalize, live, markets, notesStrict, openDuelMarket, openRiddleMarket, riddleSeal2, riddleSeal3, openSeasonMarket, openTournamentMarket, payPet, resolveDuel, refereeOf, heldBond, releaseBond, resolveRiddleSigned, resolveTournament, commitRiddle as commitOnChain, sealHeld, sealRiddle, signedMode, upgrade10, voidStale, ODDS, type Market } from "./odds";
 import { signedPetAnswer, signedRiddleVerdict, type AnswerProof, type RiddleProof } from "./referee";
 import { bracketPools, commitPending, drawBracketRiddles, dropBracketPools, dropBracketRiddles, tournamentOf, weekMarket, weekOf } from "./tournament";
 import { pickRiddle, type Riddle } from "./riddles";
@@ -147,7 +147,7 @@ async function featured(now: number): Promise<string> {
     if (had.bell) {
       // a commitment a run missed is added on a later pass, as long as the bell hasn't rung
       const fm = had.duel && now < bell ? await marketForDuel(had.duel).catch(() => null) : null;
-      if (had.duel && fm && !(await commitPosted(had.duel, fm.id))) {
+      if (had.duel && fm && !(await featuredReady(had.duel, fm))) {
         const [pa, pb] = await Promise.all([getPetView(had.a), getPetView(had.b)]);
         if (pa && pb && (await commitFeatured(had.duel, pa, pb).catch(() => false))) return `featured: duel #${had.duel}'s riddle committed`;
       }
@@ -233,12 +233,35 @@ async function commitFeatured(duelId: number, petA: PetView, petB: PetView, wait
     m = await marketForDuel(duelId).catch(() => null);
   }
   if (!m) return false;
+  // the arena draws the riddle itself (pools registered): Kibble commits none, it holds the draw instead
+  if (await arenaDraws()) return holdFeatured(duelId, m);
   // done only when the note is on the market (a store record alone isn't the public proof)
   if (await commitPosted(duelId, m.id)) return true;
   const snap = await snapLevels(snapKey.duel(duelId)).catch(() => null);
   // commitDuelRiddle posts the note (clarify) unless it is already there, and throws if the post fails
   await commitDuelRiddle(duelId, m.id, Math.round(((snap?.[petA.id] ?? petA.level) + (snap?.[petB.id] ?? petB.level)) / 2));
   return true;
+}
+
+/** Drawn riddles (arena, 29 Oct): a featured duel's riddle is drawn on chain, so the market must hold the
+    draw until betting closes (pets answer at temperature 0: a riddle known early is a result known early).
+    `hold_duel_draw` has the arena read this market from the Odds contract and hold the draw until its
+    close; the duel is accepted only once the hold shows, and a note tells traders where the riddle comes from. */
+const DRAW_NOTE = "Riddle: drawn on chain by the arena after betting closes (draw_duel_riddle), from its locked public pools";
+async function holdFeatured(duelId: number, m: Market): Promise<boolean> {
+  const held = async () => BigInt((await drawHold(duelId)) ?? "0") >= BigInt(m.close_at);
+  if (!(await held())) {
+    await arenaCall("hold_duel_draw", { duel_id: duelId, market_id: m.id }, "40 Tgas");
+    for (let i = 0; i < 5 && !(await held()); i++) await new Promise((r) => setTimeout(r, 1_500));
+    if (!(await held())) return false;
+  }
+  if (!(await notesStrict(m.id)).some((n) => n.text.startsWith(DRAW_NOTE))) await clarify(m.id, `${DRAW_NOTE} (/api/arena/riddle-pool).`);
+  return true;
+}
+/** Whether a featured duel's riddle is settled before its accept: held on chain (drawn riddles) or committed. */
+async function featuredReady(duelId: number, m: Market): Promise<boolean> {
+  if (await arenaDraws()) return BigInt((await drawHold(duelId)) ?? "0") >= BigInt(m.close_at) && (await notesStrict(m.id)).some((n) => n.text.startsWith(DRAW_NOTE));
+  return commitPosted(duelId, m.id);
 }
 
 /** The market opens before the duel is accepted, so there is never an accepted featured duel without

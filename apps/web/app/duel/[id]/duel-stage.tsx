@@ -22,7 +22,10 @@ function useTyped(text: string, on: boolean, speed = 18) {
   return on ? text.slice(0, n) : "";
 }
 
-export function DuelStage({ duel: initialDuel, transcript: initialTranscript, names }: { duel: Duel; transcript: DuelTranscript | null; names?: { a: string; b: string } }) {
+/** A drawn duel's riddle, checked on the server against the chain (app/duel/[id]/page.tsx). */
+export type DrawCheck = { pool: string; index: number; size: number; seed: string; ok: boolean; why?: string };
+
+export function DuelStage({ duel: initialDuel, transcript: initialTranscript, names, drawCheck }: { duel: Duel; transcript: DuelTranscript | null; names?: { a: string; b: string }; drawCheck?: DrawCheck | null }) {
   const [beat, setBeat] = useState(0);
   const [auto, setAuto] = useState(true);
   const [duel, setDuel] = useState(initialDuel);
@@ -95,6 +98,11 @@ export function DuelStage({ duel: initialDuel, transcript: initialTranscript, na
                 <span className="label muted">The riddle</span>
                 <p className="display-md" style={{ margin: 0, fontWeight: 500, lineHeight: 1.2 }}>{t.riddle.text}</p>
                 {beat >= 2 && <span className="small muted">Answer: {t.riddle.answer}</span>}
+                {drawCheck && (
+                  <span className="small muted" title={`seed ${drawCheck.seed}`}>
+                    {drawCheck.ok ? "✓" : "✗"} Drawn on chain: riddle {drawCheck.index + 1} of {drawCheck.size} in the {drawCheck.pool} pool, picked by the block&apos;s randomness{drawCheck.ok ? "; its proof checks against the pool locked on chain" : ` (${drawCheck.why})`}
+                  </span>
+                )}
               </div>
               <div className="kb-pot" style={{ transform: `translateX(${potX * 180}px)` }}>
                 <div className="kb-pot__coins">{Array.from({ length: 4 }).map((_, i) => <span key={i} className="kb-pot__coin" />)}</div>
