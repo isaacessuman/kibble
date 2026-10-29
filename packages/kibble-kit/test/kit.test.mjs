@@ -4,7 +4,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { secp256k1 } from "@noble/curves/secp256k1.js";
 import { keccak_256 } from "@noble/hashes/sha3.js";
-import { canonical, memoryRootOf, memoryPublic, sha256hex, recoverSigner, assemblePrompt, ago, snapshotOf, snapshotBytes, snapshotRoot, cidOfRoot, checkSnapshot } from "../dist/index.js";
+import { canonical, memoryRootOf, memoryPublic, sha256hex, recoverSigner, assemblePrompt, ago, snapshotOf, snapshotBytes, snapshotRoot, cidOfRoot, checkSnapshot, checkMessages, messagesRootOf } from "../dist/index.js";
 
 const mem = (over = {}) => ({ summary: "Likes warm grass.", messages: [{ role: "user", content: "hi", at: 1 }, { role: "assistant", content: "Mmm, hello", at: 2, chatId: "c1" }], events: [], tricks: [{ name: "spin", phrase: "spins twice", at: 3 }], ...over });
 
@@ -74,8 +74,13 @@ test("a v2 snapshot covers the events, links the root before it, and checks agai
   const s = snapshotOf("7", mem({ events: [{ kind: "fed", at: 9, text: "Bob fed you." }] }), "aa".repeat(32));
   assert.equal(s.version, 2);
   assert.equal(s.prev_root, "aa".repeat(32));
-  assert.equal(s.messages[1].verified, false, "a reply with no verified receipt is marked unproven");
-  assert.equal(s.messages[0].verified, null, "user turns are not proofs");
+  assert.equal(s.messages, undefined, "no chat text is published");
+  assert.ok(!new TextDecoder().decode(snapshotBytes(s)).includes("Mmm, hello"), "not a word of the conversation in the bytes");
+  assert.equal(s.message_count, 2);
+  assert.equal(s.messages_root, messagesRootOf(mem()));
+  assert.ok(checkMessages(s, mem()), "whoever holds the messages can show they are the committed ones");
+  assert.ok(!checkMessages(s, mem({ messages: [{ role: "user", content: "hi!", at: 1 }, { role: "assistant", content: "Mmm, hello", at: 2, chatId: "c1" }] })));
+  assert.notEqual(snapshotRoot(snapshotOf("7", mem({ messages: [] }), "aa".repeat(32))), snapshotRoot(snapshotOf("7", mem(), "aa".repeat(32))), "the root binds the messages");
   const root = snapshotRoot(s);
   assert.notEqual(snapshotRoot(snapshotOf("7", mem(), "aa".repeat(32))), root, "events move a v2 root");
   assert.notEqual(snapshotRoot(snapshotOf("7", mem({ events: s.events.map((e) => ({ ...e, ref: undefined })) }), null)), root, "so does the root before it");

@@ -119,7 +119,8 @@ export const money = (usd: number) => `$${usd.toFixed(2)}`;
 
 /** What a level means: the brain tier it thinks with and how much it may spend per day. */
 export function tierFor(level: number) {
-  if (level >= 10) return { name: "Great brain", model: "qwen3.5-397B", note: "the largest private model" };
+  // the large tier runs the 35B model too until the 397B model signs inside an enclave (29 Oct)
+  if (level >= 10) return { name: "Great brain", model: "Qwen3.6-35B", note: "a mid-size private model, at the top tier's price for now" };
   if (level >= 5) return { name: "Bigger brain", model: "Qwen3.6-35B", note: "a mid-size private model" };
   return { name: "Small brain", model: "Qwen3.8-27B", note: "a compact private model" };
 }

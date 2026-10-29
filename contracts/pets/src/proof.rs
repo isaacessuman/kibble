@@ -77,8 +77,9 @@ pub struct MemorySnap {
     pub root: String,
     pub cid: String,
     pub prev_root: Option<String>,
-    /// 2: the snapshot is the canonical JSON of {version, pet_id, prev_root, summary, messages,
-    /// events, tricks} (packages/kibble-kit memory.ts `snapshotOf`). Roots with no snapshot are v1.
+    /// 2: the snapshot is the canonical JSON of {version, pet_id, prev_root, summary, messages_root,
+    /// message_count, events, tricks} (packages/kibble-kit memory.ts `snapshotOf`): chat is committed
+    /// by hash only, never published. Roots with no snapshot are v1.
     pub version: u8,
     pub at: U64,
 }

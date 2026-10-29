@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { PETS, forget, getPetView, near } from "@/lib/near";
 import { loadMemory, memoryPublic, memoryRootOf } from "@/lib/store";
 import { attestationFor, recheckReceipt, sha256hex } from "@/lib/verify";
-import { checkSnapshot } from "kibble-kit";
+import { checkMessages, checkSnapshot } from "kibble-kit";
 import { fetchSnapshot, snapshotUrl } from "@/lib/nearfs";
 import { getDoc } from "@/lib/db";
 import { thoughtProofKey, type ThoughtProof } from "@/lib/brain";
@@ -68,6 +68,8 @@ export async function GET(_: Request, { params }: { params: Promise<{ id: string
     const snap = bytes ? checkSnapshot(bytes, pet.memory_root) : null;
     const record = (await near().view(PETS, "memory_snapshot_of", { pet_id: id }).catch(() => null)) as { prev_root?: string | null } | null;
     const linked = snap?.ok ? (snap.snapshot.prev_root ?? null) === (record?.prev_root ?? null) : false;
+    // the conversation is not published, only its hash: the diary this app holds must hash to it
+    const talk = snap?.ok ? checkMessages(snap.snapshot, memory) : null;
     checks.push({
       id: "diary",
       title: "The diary snapshot on NEARFS hashes to memory_root on chain",
@@ -77,9 +79,9 @@ export async function GET(_: Request, { params }: { params: Promise<{ id: string
         : !snap?.ok
           ? `The snapshot does not check out: ${snap?.reason}.`
           : linked
-            ? `sha256 of the snapshot at ${snapshotUrl(pet.memory_cid)} (summary, conversation, diary events, tricks) equals memory_root on chain, its CID is the one the contract built from that root, and it links to the root before it (${snap.snapshot.prev_root ? snap.snapshot.prev_root.slice(0, 12) + "…" : "the first"}).`
+            ? `sha256 of the snapshot at ${snapshotUrl(pet.memory_cid)} (summary, diary events, tricks, and the conversation by its hash only) equals memory_root on chain, its CID is the one the contract built from that root, and it links to the root before it (${snap.snapshot.prev_root ? snap.snapshot.prev_root.slice(0, 12) + "…" : "the first"}).${talk ? ` The ${snap.snapshot.message_count} turns this app holds hash to its messages_root.` : " The conversation has changed since (a fold or a newer turn); the next thought commits it."}`
             : "The snapshot hashes to the root, but its prev_root is not the one the contract recorded.",
-      data: { on_chain: pet.memory_root, cid: pet.memory_cid, url: snapshotUrl(pet.memory_cid), prev_root: snap?.ok ? snap.snapshot.prev_root : null, chain_prev_root: record?.prev_root ?? null, snapshot: snap?.ok ? snap.snapshot : null },
+      data: { on_chain: pet.memory_root, cid: pet.memory_cid, url: snapshotUrl(pet.memory_cid), prev_root: snap?.ok ? snap.snapshot.prev_root : null, chain_prev_root: record?.prev_root ?? null, messages_match: talk, snapshot: snap?.ok ? snap.snapshot : null },
     });
   } else {
     const computedMemory = memoryRootOf(memory);

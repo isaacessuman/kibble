@@ -38,7 +38,8 @@ export type PetMeta = { id: string; name: string; species: string; level: number
 
 /** The model a pet thinks with, by level (lib/brain.ts modelFor). Measured 27 Oct: a real but modest edge (content/brain-odds.json, duel-odds.json). */
 export function brainOf(level: number) {
-  return level >= 10 ? { tier: "big", size: "397B", rank: 3 } : level >= 5 ? { tier: "medium", size: "35B", rank: 2 } : { tier: "small", size: "27B", rank: 1 };
+  // levels 10+ think with the 35B model too until the 397B model signs inside an enclave (29 Oct)
+  return level >= 5 ? { tier: "medium", size: "35B", rank: 2 } : { tier: "small", size: "27B", rank: 1 };
 }
 export const brainLine = (p?: PetMeta) => (p ? `Level ${p.level} · ${brainOf(p.level).tier} brain` : "");
 

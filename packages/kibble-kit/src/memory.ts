@@ -42,7 +42,11 @@ export const sha256hex = (b: Uint8Array | string) => createHash("sha256").update
    bytes behind a root can be fetched by anyone at ipfs.web4.near.page/ipfs/<cid>, where the CID is
    built from the root itself (`cidOfRoot`; the contract checks the same). The snapshot covers the
    diary events too (they are frozen in the snapshot, so they no longer drift) and links to the root
-   before it, a hash chain back through every committed thought. */
+   before it, a hash chain back through every committed thought.
+   Chat stays private (Isaac, 29 Oct): the snapshot publishes the summary, the diary events and the
+   tricks, but the conversation only as `messages_root`, the sha256 of its canonical JSON. The root
+   still binds every word; whoever holds the messages (the owner, the app) can show they match
+   (`checkMessages`), and no conversation text is ever published. */
 
 export const SNAPSHOT_VERSION = 2 as const;
 export type SnapshotMessage = { role: "user" | "assistant"; content: string; at: number; chatId: string | null; receipt: string | null; verified: boolean | null };
@@ -52,10 +56,18 @@ export type MemorySnapshot = {
   /** the memory root on chain before this one (null for a pet's first) */
   prev_root: string | null;
   summary: string;
-  messages: SnapshotMessage[];
+  /** sha256 of the canonical JSON of the conversation (`snapshotMessages`): the text itself is not published */
+  messages_root: string;
+  message_count: number;
   events: Array<{ kind: string; at: number; text: string; ref: string | null }>;
   tricks: Array<{ name: string; phrase: string; at: number }>;
 };
+
+/** The conversation as the snapshot commits to it (by hash only). */
+export function snapshotMessages(m: Pick<PetMemory, "messages">): SnapshotMessage[] {
+  return m.messages.map((x) => ({ role: x.role, content: x.content, at: x.at, chatId: x.chatId ?? null, receipt: x.receipt ?? null, verified: x.role === "assistant" ? x.verified === true : null }));
+}
+export const messagesRootOf = (m: Pick<PetMemory, "messages">): string => sha256hex(canonical(snapshotMessages(m)));
 
 export function snapshotOf(petId: string, m: PetMemory, prevRoot: string | null): MemorySnapshot {
   return {
@@ -63,11 +75,15 @@ export function snapshotOf(petId: string, m: PetMemory, prevRoot: string | null)
     pet_id: petId,
     prev_root: prevRoot,
     summary: m.summary,
-    messages: m.messages.map((x) => ({ role: x.role, content: x.content, at: x.at, chatId: x.chatId ?? null, receipt: x.receipt ?? null, verified: x.role === "assistant" ? x.verified === true : null })),
+    messages_root: messagesRootOf(m),
+    message_count: m.messages.length,
     events: m.events.map((e) => ({ kind: e.kind, at: e.at, text: e.text, ref: e.ref ?? null })),
     tricks: m.tricks.map((t) => ({ name: t.name, phrase: t.phrase, at: t.at })),
   };
 }
+
+/** Whether a conversation someone holds is the one a published snapshot committed to. */
+export const checkMessages = (s: MemorySnapshot, m: Pick<PetMemory, "messages">): boolean => s.messages_root === messagesRootOf(m) && s.message_count === m.messages.length;
 
 /** The exact bytes published and hashed: canonical JSON, UTF-8. */
 export const snapshotBytes = (s: MemorySnapshot): Uint8Array => new TextEncoder().encode(canonical(s));
@@ -96,6 +112,7 @@ export function checkSnapshot(bytes: Uint8Array, root: string): { ok: true; snap
   try {
     const s = JSON.parse(new TextDecoder().decode(bytes)) as MemorySnapshot;
     if (s.version !== SNAPSHOT_VERSION) return { ok: false, reason: `unknown snapshot version ${String(s.version)}` };
+    if ("messages" in s) return { ok: false, reason: "the snapshot publishes chat text, which it must not" };
     return { ok: true, snapshot: s };
   } catch {
     return { ok: false, reason: "the snapshot is not JSON" };

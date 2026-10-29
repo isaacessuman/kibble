@@ -51,7 +51,7 @@ Run `pnpm verify` to check the ✓ rows against NEAR mainnet yourself. It needs 
 | What | How it's guaranteed | Status |
 |---|---|---|
 | A reply came from a private enclave model | Enclave signature, checked in `/prove` | Signed (checked off chain) |
-| The pet's memory wasn't altered | Each charged thought publishes the diary snapshot (summary, conversation, events, tricks, previous root) on NEARFS; `memory_root` is its sha256 and `memory_cid` the CID the contract builds from that root; `prev_root` chains every commitment (`memory_snapshot_of`). Fetch `https://ipfs.web4.near.page/ipfs/<cid>` and hash it | Published + Contract (CID↔root) — pets release of 28 Oct, deploy pending. Older roots verify under the v1 rules |
+| The pet's memory wasn't altered | Each charged thought publishes the diary snapshot (summary, diary events, tricks, previous root, and the conversation by hash only, so chat text stays private) on NEARFS; `memory_root` is its sha256 and `memory_cid` the CID the contract builds from that root; `prev_root` chains every commitment (`memory_snapshot_of`). Fetch `https://ipfs.web4.near.page/ipfs/<cid>` and hash it | Published + Contract (CID↔root) — pets release of 28 Oct, deploy pending. Older roots verify under the v1 rules |
 | The prompt the pet runs on | Prompt blocks and the model per tier (`model:small/medium/large`) on chain, no fallback; `prompt_root` = sha256 of the exact request body (model, parameters, messages), kept byte for byte with the response | Published — pets release of 28 Oct, deploy pending |
 
 The **Trusted** rows marked "being…" are in progress for the hackathon. This page is updated as each one ships.

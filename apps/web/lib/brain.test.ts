@@ -56,7 +56,7 @@ vi.mock("./store", () => ({
   withMemoryLease: async (_id: string, _ms: number, fn: () => Promise<unknown>) => fn(),
 }));
 
-const fullPrompts: Array<[string, string]> = [["shared", "You are {name}."], ["sleepy", "Personality: Sleepy."], ["mood:fed", "You are fed."], ["model:small", "Qwen/Qwen3.8-27B"], ["model:medium", "Qwen/Qwen3.6-35B-A3B-FP8"], ["model:large", "qwen/qwen3.5-397b-a17b"]];
+const fullPrompts: Array<[string, string]> = [["shared", "You are {name}."], ["sleepy", "Personality: Sleepy."], ["mood:fed", "You are fed."], ["model:small", "Qwen/Qwen3.8-27B"], ["model:medium", "Qwen/Qwen3.6-35B-A3B-FP8"], ["model:large", "Qwen/Qwen3.6-35B-A3B-FP8"]];
 const response = JSON.stringify({ id: "chatcmpl-abc", choices: [{ message: { content: "Mmm, hello." } }], usage: { prompt_tokens: 10, completion_tokens: 3 } });
 
 beforeEach(() => {
@@ -73,7 +73,7 @@ beforeEach(() => {
 
 describe("think", async () => {
   const { think, chainWords, modelPrompts, thoughtCostYocto } = await import("./brain");
-  const { cidOfRoot, checkSnapshot } = await import("kibble-kit");
+  const { cidOfRoot, checkMessages, checkSnapshot } = await import("kibble-kit");
 
   it("charges a proven thought with its receipt, the request's hash and the diary snapshot's CID", async () => {
     const r = await think("7", "hi");
@@ -92,7 +92,10 @@ describe("think", async () => {
     if (check.ok) {
       expect(check.snapshot.prev_root).toBe("aa".repeat(32));
       expect(check.snapshot.events[0].text).toBe("Bob fed you.");
-      expect(check.snapshot.messages[1]).toMatchObject({ content: "Mmm, hello.", verified: true, receipt: sha(F.sig!.text) });
+      // the conversation is committed by hash only, and the stored turns (with the receipt) match it
+      expect(Buffer.from(F.published[0]).toString("utf8")).not.toContain("Mmm, hello.");
+      expect(checkMessages(check.snapshot, F.memory as never)).toBe(true);
+      expect(F.memory.messages[1]).toMatchObject({ content: "Mmm, hello.", verified: true, receipt: sha(F.sig!.text) });
     }
     expect(charge.args.memory_cid).toBe(cidOfRoot(charge.args.memory_root as string));
     // the exact bytes are kept, so sha256(request):sha256(response) can be recomputed
@@ -122,7 +125,7 @@ describe("think", async () => {
   });
 
   it("prices and names models exactly as the contract's tiers", () => {
-    expect(modelPrompts()).toEqual({ "model:small": "Qwen/Qwen3.8-27B", "model:medium": "Qwen/Qwen3.6-35B-A3B-FP8", "model:large": "qwen/qwen3.5-397b-a17b" });
+    expect(modelPrompts()).toEqual({ "model:small": "Qwen/Qwen3.8-27B", "model:medium": "Qwen/Qwen3.6-35B-A3B-FP8", "model:large": "Qwen/Qwen3.6-35B-A3B-FP8" });
     // contracts/pets/src/proof.rs THOUGHT_TIERS
     expect([1, 4, 5, 9, 10, 30].map((l) => thoughtCostYocto(l).toString())).toEqual(["1200000000000000000000", "1200000000000000000000", "1800000000000000000000", "1800000000000000000000", "3000000000000000000000", "3000000000000000000000"]);
   });

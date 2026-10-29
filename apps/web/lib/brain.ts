@@ -44,9 +44,9 @@ export function filePrompts(): Record<string, string> {
 
 /** Private TEE models only, by level. See RESEARCH.md §3. The charged thought reads its model from the
     contract (prompt key `model:<tier>`, `chainWords`); this is what those keys are set to, and the
-    model for the work that is never charged to a pet. */
+    model for the work that is never charged to a pet. The large tier thinks with the 35B model too
+    (Isaac, 29 Oct) until qwen3.5-397b can sign inside an enclave: every charged thought must be signed. */
 export function modelFor(level: number) {
-  if (level >= 10) return "qwen/qwen3.5-397b-a17b";
   if (level >= 5) return "Qwen/Qwen3.6-35B-A3B-FP8";
   return "Qwen/Qwen3.8-27B";
 }
@@ -258,7 +258,7 @@ async function thinkNow(petId: string, text: string, payer: string = petId, from
     return { reply, chatId, model, cost: "0", pet, signature, tokens, promptRoot, promptSource, proven: false, receipt: null, memoryRoot: null, memoryCid: null };
   }
 
-  // the diary snapshot (v2: summary, turns, events, tricks, and the root before it) goes on NEARFS;
+  // the diary snapshot (v2: summary, events, tricks, the root before it, and the turns by hash only) goes on NEARFS;
   // its sha256 is the memory root, and its CID is built from that root (the contract checks the pair)
   const snapshot = snapshotOf(petId, updated, pet.memory_root ?? null);
   const bytes = snapshotBytes(snapshot);

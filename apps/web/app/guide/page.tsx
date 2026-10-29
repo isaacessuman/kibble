@@ -30,7 +30,7 @@ const PERSONALITIES = [["Grumpy", 16, "dry, deadpan, secretly devoted"], ["Hype"
 const TRAITS = [["crown", "Crown"], ["halo", "Halo"], ["shades", "Shades"], ["sparkle", "Sparkle"]] as const;
 const MOODS = [["content", "Content", "Fed and visited. Breathes, wags, hops."], ["hungry", "Hungry", "Under three pieces of kibble. Droops."], ["sad", "Sad", "Three days without a visit. Misses you."], ["asleep", "Asleep", "An empty bowl. Snores, dreams one line a day."]] as const;
 const XP = [["A thought", 3], ["A meal (0.01 NEAR or more)", 8], ["Losing a duel", 10], ["Winning a riddle race against your pet", 20], ["Doing a job", "30 + 2 per star"], ["Winning a duel", 40]] as const;
-const LEVELS = [1, 2, 3, 5, 10, 20, 50].map((lv) => ({ lv, xp: 40 + 20 * (lv - 1), cap: Math.min(1, 0.04 + 0.02 * (lv - 1)), brain: lv >= 10 ? "qwen3.5-397B" : lv >= 5 ? "Qwen3.6-35B" : "Qwen3.8-27B", look: lv >= 10 ? "golden aura with sparks" : lv >= 5 ? "soft aura" : "" }));
+const LEVELS = [1, 2, 3, 5, 10, 20, 50].map((lv) => ({ lv, xp: 40 + 20 * (lv - 1), cap: Math.min(1, 0.04 + 0.02 * (lv - 1)), brain: lv >= 5 ? "Qwen3.6-35B" : "Qwen3.8-27B", look: lv >= 10 ? "golden aura with sparks" : lv >= 5 ? "soft aura" : "" }));
 const WEAR = [["beanie", "Beanie", "head", "0.02"], ["scarf", "Scarf", "neck", "0.02"], ["bow", "Bow", "neck", "0.015"], ["specs", "Specs", "face", "0.03"]] as const;
 const COMING = [
   { title: "Batched charges", when: "after the hackathon", text: "One charge_inference per pet per minute instead of per reply, so gas stops being the biggest cost of a thought." },
