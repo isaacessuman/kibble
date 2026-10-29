@@ -358,7 +358,7 @@ fn mark_checked(id: u64) {
 /// after it is announced, so traders and backers see it coming (verifiability, 28 Oct).
 pub(crate) const RULING_LOCK_NS: u64 = 24 * 3_600_000_000_000;
 
-fn ruling_of(id: u64) -> Option<(Option<u8>, u64)> {
+fn ruling_at(id: u64) -> Option<(Option<u8>, u64)> {
     LookupMap::<u64, (Option<u8>, u64)>::new(Key::Rulings).get(&id).copied()
 }
 
@@ -2159,12 +2159,12 @@ impl Contract {
 
     /// The admin ruling announced for a market and when it can be carried out (ns), if any.
     pub fn ruling_of(&self, market_id: U64) -> Option<(Option<u8>, U64)> {
-        ruling_of(market_id.0).map(|(o, t)| (o, U64(t)))
+        ruling_at(market_id.0).map(|(o, t)| (o, U64(t)))
     }
 
     /// A ruling on a traded market must have been announced, as `outcome`, a day ago; it is used up here.
     fn take_ruling(&mut self, id: u64, trades: u64, outcome: Option<u8>) {
-        let had = ruling_of(id);
+        let had = ruling_at(id);
         if trades > 0 {
             let (o, at) = had.unwrap_or_else(|| env::panic_str("Announce this ruling with announce_ruling and wait a day first"));
             require!(o == outcome, "That is not the ruling announced for this market");
@@ -2232,7 +2232,7 @@ impl Contract {
             require!(p.flagged_by.is_some(), "An outcome is proposed: finalize it instead");
             require!(env::block_timestamp() >= p.at.0 + FLAG_DEADLINE_NS, "The admin has three days to settle a flagged outcome");
             // a ruling announced in time gets its day, and a day more to carry it out
-            if let Some((_, at)) = ruling_of(market_id.0) {
+            if let Some((_, at)) = ruling_at(market_id.0) {
                 require!(env::block_timestamp() >= at + NS_DAY, "An announced ruling is waiting to be carried out");
             }
             Self::drop_proposal(&mut book, market_id.0);
