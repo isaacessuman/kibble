@@ -2,6 +2,7 @@
 name = "kibble-odds"
 version = "0.1.0"
 edition = "2021"
+repository = "https://github.com/isaacessuman/kibble"
 description = "Kibble Odds: share markets on Kibble duels and the Sunday tournament, priced by an LMSR market maker."
 license = "MIT"
 

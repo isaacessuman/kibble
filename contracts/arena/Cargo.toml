@@ -2,6 +2,7 @@
 name = "kibble-arena"
 version = "0.1.0"
 edition = "2021"
+repository = "https://github.com/isaacessuman/kibble"
 description = "Kibble arena: escrow for riddle duels, jobs and fixed-price pet sales."
 license = "MIT"
 
