@@ -15,10 +15,21 @@ import { duelIdFromOutcome, retryGate } from "./guard-rules";
 import { addEvent } from "./store";
 import { rateLimit } from "./ratelimit";
 import { jobInstruction, jobLabel, jobMaxTokens } from "./jobs";
+import { signedMatchVerdict, signedPetAnswer, type AnswerProof, type MatchProof, type PinnedSigner } from "./referee";
+import { playSignedDuel } from "./signed-match";
+import type { RiddleReveal } from "./riddle-pool-math";
 
 /* The arena runner. The brain settles duels and delivers jobs; it holds a key that can only
-   call settle_duel and deliver on the arena contract. Transcripts live off-chain with their
-   hashes on-chain. */
+   call settle_duel, commit_duel_riddle, settle_duel_signed and deliver on the arena contract.
+   Transcripts live off-chain with their hashes on-chain.
+
+   Signed duels (verifiability, 28 Oct): a duel accepted once the duel referee is registered on the
+   arena is pinned there (`duel_signers`): both pets' levels, each pet's brain-size pet-answer enclave
+   and the duel referee. Its riddle is committed on chain (commit_duel_riddle) before either pet answers,
+   each pet answers in a signed call to its own enclave, the referee judges exactly those answers in a
+   signed call, and settle_duel_signed checks all of it: the arena takes no result on the brain's word.
+   Pets answer the riddle alone there (no whisper: the contract can't check one). Duels accepted before
+   keep the old path (settle_duel). */
 
 export type Duel = {
   id: number; pet_a: string; pet_b: string; owner_a: string; owner_b: string | null; stake: string;
@@ -53,7 +64,30 @@ export type DuelTranscript = {
   pets: { a: PetView; b: PetView }; settledAt: number; tx?: string;
   /** the owner who played along: which side, what they answered, whether it was right */
   owner?: { side: "a" | "b"; answer: string; correct: boolean };
+  /** a signed duel: everything settle_duel_signed checked, to check again anywhere */
+  signed?: SignedDuelProof;
 };
+export type SignedDuelProof = {
+  label: string; riddle: RiddleReveal; riddleHash: string; levels: { a: number; b: number };
+  tiers: { a: string; b: string }; answers: { a: AnswerProof; b: AnswerProof }; verdict: MatchProof;
+};
+
+/** What a signed duel is pinned to on the arena (`duel_signers`), or null for a duel on the old path. */
+export type DuelPins = {
+  level_a: number; level_b: number; tier_a: string; tier_b: string;
+  pet_a: PinnedSigner & { version: number }; pet_b: PinnedSigner & { version: number }; referee: PinnedSigner & { version: number };
+  riddle_hash: string | null; label: string;
+};
+/** A duel's pins. An arena from before signed duels has no such view: every duel there is unsigned.
+    Any other error throws, so a flaky RPC never sends a signed duel down the old path. */
+export async function duelSigners(id: number): Promise<DuelPins | null> {
+  try {
+    return (await near().view(ARENA, "duel_signers", { duel_id: id })) as DuelPins | null;
+  } catch (e) {
+    if (/MethodNotFound|MethodResolveError|does not exist while viewing/i.test(e instanceof Error ? e.message : String(e))) return null;
+    throw e;
+  }
+}
 
 /** The riddle for a duel, chosen once and kept, so the owner can read it before the pets answer.
     Two runs at once agree on one riddle: the first to insert wins and the other reads it back. */
@@ -189,7 +223,38 @@ type PendingSettle = {
   riddle: Riddle; answers: { a: string; b: string }; verdict: { model: string; winner: "a" | "b" | "draw"; reason: string };
   riddleHash: string; pets: { a: PetView; b: PetView }; played?: DuelTranscript["owner"]; market: string | null;
   attempts: number; lastAt: number; error?: string;
+  /** a signed duel's proofs: settle_duel_signed is sent with exactly these */
+  signed?: SignedDuelProof;
 };
+
+/** A signed duel's riddle commitment: a featured duel's from its market's open, else made now (first
+    write wins). The same hash goes on chain (commit_duel_riddle) and seals a market. */
+async function signedCommit(duelId: number, riddle: Riddle): Promise<DuelCommit> {
+  const have = await duelCommitStrict(duelId);
+  if (have) return have;
+  const salt = randomBytes(16).toString("hex");
+  const fresh = { salt, hash: riddleSeal3(riddle, salt), at: Date.now() };
+  if (await insertDoc(commitKey(duelId), "misc", fresh).catch(() => false)) return fresh;
+  const again = await duelCommitStrict(duelId);
+  if (!again) throw new Error(`duel #${duelId}: couldn't store its riddle commitment`);
+  return again;
+}
+
+/** The commitment on the arena, made once: a commit that errored may still have landed, so it is read back. */
+async function commitOnArena(duelId: number, hash: string, pins: DuelPins): Promise<void> {
+  if (!pins.riddle_hash) {
+    try {
+      await brainForArena().call(ARENA, "commit_duel_riddle", { duel_id: duelId, riddle_hash: hash }, { gas: "30 Tgas" });
+    } catch (e) {
+      const now = await duelSigners(duelId);
+      if (!now?.riddle_hash) throw e;
+      pins = now;
+    }
+  }
+  const onChain = pins.riddle_hash ?? hash;
+  // a different riddle committed (another server's run) can't be revealed from here: the owners' day-later draw ends it
+  if (onChain !== hash) throw new Error(`duel #${duelId}: the arena holds another riddle commitment than this server's; it can't be settled from here`);
+}
 const SETTLE_TRIES = 3;
 const pendingKey = (duelId: number) => `misc-duel-settle-${duelId}`;
 
@@ -202,6 +267,8 @@ async function runDuelOnce(duelId: number, owner?: { pet: string; answer: string
   if (duel.status !== "accepted") throw new Error(`Duel is ${duel.status}, not accepted`);
 
   if (!pending) {
+    // signed duels are pinned at accept; read before anything runs (throws rather than guess)
+    const pins = await duelSigners(duelId);
     const [a, b] = await Promise.all([getPetView(duel.pet_a), getPetView(duel.pet_b)]);
     if (!a || !b) throw new Error("One of the pets in this duel has been retired, so it cannot run.");
 
@@ -214,13 +281,17 @@ async function runDuelOnce(duelId: number, owner?: { pet: string; answer: string
     const level = Math.round((la + lb) / 2);
     if (oddsMarket && Date.now() < Number(BigInt(oddsMarket.close_at) / 1_000_000n)) throw new Error("This duel has an Odds market; it runs at the bell");
     if (!oddsMarket && isHouseDuel(duel)) throw new Error("This is a featured duel; it runs at its bell");
-    if (oddsMarket || hasHousePet(duel)) owner = undefined;
-    const riddle = await duelRiddle(duelId, level, !!oddsMarket);
+    // a signed duel's pets answer alone: the contract can't check a whisper
+    if (oddsMarket || hasHousePet(duel) || pins) owner = undefined;
+    const riddle = await duelRiddle(duelId, level, !!oddsMarket || !!pins);
     // a featured duel committed its salted hash when the market opened; older duel markets seal the plain one.
-    // Read strictly, and the riddle must be the committed one, or nothing is sealed
-    const committed = oddsMarket ? await duelCommitStrict(duelId) : null;
+    // Read strictly, and the riddle must be the committed one, or nothing is sealed. A signed duel always
+    // has a salted commitment, made now if its market (if any) didn't make one
+    const committed = pins ? await signedCommit(duelId, riddle) : oddsMarket ? await duelCommitStrict(duelId) : null;
     if (committed && riddleSeal3(riddle, committed.salt) !== committed.hash) throw new Error(`duel #${duelId}: its riddle doesn't match the commitment; not sealing`);
     const seal = committed ? committed.hash : riddleSeal(riddle);
+    // on chain before either pet answers
+    if (pins && committed) await commitOnArena(duelId, committed.hash, pins);
     // the pets answer only once the market is sealed: an arena that didn't answer means seal again next pass
     if (oddsMarket && !oddsMarket.sealed) {
       const said = await sealRiddle(oddsMarket.id, seal);
@@ -232,16 +303,31 @@ async function runDuelOnce(duelId: number, owner?: { pet: string; answer: string
     // a whisper is a guess, in plain words: no punctuation or length to smuggle instructions to the referee
     const whisper = owner ? owner.answer.replace(/[^\p{L}\p{N} '-]/gu, " ").replace(/\s+/g, " ").trim().slice(0, 40) : "";
     const played = owner && side && whisper ? { side, answer: whisper, correct: isCorrect(whisper, riddle, { strict: true }) } : undefined;
-    const [ansA, ansB] = await Promise.all([petAnswer(a, riddle.text, played?.side === "a" ? played.answer : undefined, la), petAnswer(b, riddle.text, played?.side === "b" ? played.answer : undefined, lb)]);
-    const verdict = await refereeVerdict(riddle, ansA, ansB);
-    if (verdict.winner === "draw" && played?.correct) {
-      verdict.winner = played.side;
-      verdict.reason = `${verdict.reason} ${played.side === "a" ? a.name : b.name}'s owner whispered the right answer, which broke the tie.`;
+    let draft: PendingSettle;
+    if (pins && committed) {
+      const reveal: RiddleReveal = { id: riddle.id, text: riddle.text, answer: riddle.answer, accepted: riddle.accepted, salt: committed.salt };
+      // each signed call is kept the moment it comes back and retried with backoff, inside this run's time
+      const { pa, pb, v } = await playSignedDuel(
+        { keep: { get: (k) => getDoc(k), insert: (k, d) => insertDoc(k, "misc", d) }, sign: { answer: signedPetAnswer, verdict: signedMatchVerdict }, retry: { until: Date.now() + 75_000 } },
+        { duelId, label: pins.label, a: duel.pet_a, b: duel.pet_b, signerA: pins.pet_a, signerB: pins.pet_b, referee: pins.referee, riddle: reveal },
+      );
+      draft = {
+        riddle, answers: { a: pa.answer, b: pb.answer }, verdict: { model: pins.referee.model, winner: v.winner, reason: v.reason }, riddleHash: committed.hash,
+        pets: { a, b }, market: oddsMarket?.id ?? null, attempts: 0, lastAt: 0,
+        signed: { label: pins.label, riddle: reveal, riddleHash: committed.hash, levels: { a: pins.level_a, b: pins.level_b }, tiers: { a: pins.tier_a, b: pins.tier_b }, answers: { a: pa, b: pb }, verdict: v.proof },
+      };
+    } else {
+      const [ansA, ansB] = await Promise.all([petAnswer(a, riddle.text, played?.side === "a" ? played.answer : undefined, la), petAnswer(b, riddle.text, played?.side === "b" ? played.answer : undefined, lb)]);
+      const verdict = await refereeVerdict(riddle, ansA, ansB);
+      if (verdict.winner === "draw" && played?.correct) {
+        verdict.winner = played.side;
+        verdict.reason = `${verdict.reason} ${played.side === "a" ? a.name : b.name}'s owner whispered the right answer, which broke the tie.`;
+      }
+      draft = {
+        riddle, answers: { a: ansA, b: ansB }, verdict, riddleHash: oddsMarket ? seal : sha(`${riddle.id}:${ansA}:${ansB}`),
+        pets: { a, b }, played, market: oddsMarket?.id ?? null, attempts: 0, lastAt: 0,
+      };
     }
-    const draft: PendingSettle = {
-      riddle, answers: { a: ansA, b: ansB }, verdict, riddleHash: oddsMarket ? seal : sha(`${riddle.id}:${ansA}:${ansB}`),
-      pets: { a, b }, played, market: oddsMarket?.id ?? null, attempts: 0, lastAt: 0,
-    };
     // kept before anything is sent: the first saved result is the duel's result, however many runs follow
     await insertDoc(pendingKey(duelId), "misc", draft).catch(() => false);
     pending = (await getDoc<PendingSettle>(pendingKey(duelId)).catch(() => null)) ?? draft;
@@ -253,12 +339,21 @@ async function runDuelOnce(duelId: number, owner?: { pet: string; answer: string
   const winnerArg = pending.verdict.winner === "a" ? "a" : pending.verdict.winner === "b" ? "b" : "draw";
   let outcome: { transaction?: { hash?: string } } | undefined;
   try {
-    outcome = await brainForArena().call<{ transaction?: { hash?: string } }>(
-      ARENA,
-      "settle_duel",
-      { duel_id: duelId, riddle_hash: pending.riddleHash, referee: null, winner: winnerArg, reason: byteSlice(pending.verdict.reason, 200) },
-      { gas: "120 Tgas" },
-    );
+    const sp = pending.signed;
+    const call = (p: { request_text: string; response_text: string; signature: string }) => ({ request_text: p.request_text, response_text: p.response_text, signature: p.signature });
+    outcome = sp
+      ? await brainForArena().call<{ transaction?: { hash?: string } }>(
+          ARENA,
+          "settle_duel_signed",
+          { duel_id: duelId, riddle: sp.riddle, answer_a: call(sp.answers.a), answer_b: call(sp.answers.b), verdict: call(sp.verdict) },
+          { gas: "300 Tgas" },
+        )
+      : await brainForArena().call<{ transaction?: { hash?: string } }>(
+          ARENA,
+          "settle_duel",
+          { duel_id: duelId, riddle_hash: pending.riddleHash, referee: null, winner: winnerArg, reason: byteSlice(pending.verdict.reason, 200) },
+          { gas: "120 Tgas" },
+        );
   } catch (e) {
     await putDoc(pendingKey(duelId), "misc", { ...pending, attempts: pending.attempts + 1, lastAt: Date.now(), error: e instanceof Error ? e.message.slice(0, 160) : "failed" } satisfies PendingSettle).catch(() => undefined);
     throw e;
@@ -279,6 +374,7 @@ async function finishDuel(duel: Duel, p: PendingSettle, tx: string | undefined):
     settledAt: Date.now(),
     tx,
     owner: p.played,
+    signed: p.signed,
   };
   await putDoc(`duel-${duelId}`, "duel", transcript);
   await deleteDoc(pendingKey(duelId)).catch(() => undefined);

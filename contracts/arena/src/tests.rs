@@ -2238,3 +2238,426 @@ mod r4_fixes {
         assert!(side_get::<u64, u64>(StorageKey::SettledAt, &id).is_none());
     }
 }
+
+// ------------------------------------------------------------- signed duels (verifiability, 28 Oct)
+// A duel accepted while the duel referee is registered is pinned to both pets' brain-size signers and
+// settles only on enclave-signed answers and verdict. Signatures here come from test keys
+// (`testsig`), recovered with the same `env::ecrecover` the contract uses on chain.
+
+mod signed_duels {
+    use super::*;
+    use crate::signed::{self, match_request, pet_request, tier_of, RiddleReveal, SignedCall};
+    use crate::testsig::TestKey;
+    use near_sdk::{PromiseResult, RuntimeFeesConfig};
+
+    const PET_PROMPT: &str = "You are a small pet in a riddle game.";
+    const REF_PROMPT: &str = "You are the referee of a riddle match between two pets.";
+    const SMALL: &str = "Qwen/Qwen3.8-27B";
+    const MEDIUM: &str = "Qwen/Qwen3.6-35B-A3B-FP8";
+    const BIG: &str = "qwen/qwen3.5-397b-a17b";
+    const REF: &str = "z-ai/glm-5.3-flash";
+
+    fn sha(s: &str) -> String {
+        signed::hex(&env::sha256_array(s.as_bytes()))
+    }
+    fn key(role: &str) -> TestKey {
+        TestKey::new(role)
+    }
+    fn register(c: &mut Contract, role: &str, k: &TestKey, model: &str, prompt: &str) {
+        testing_env!(ctx(admin(), 1).build());
+        c.set_signer_key(role.into(), k.address(), model.into(), sha(prompt));
+    }
+    /// All four roles registered (first registrations count at once).
+    fn signers_on(c: &mut Contract) {
+        register(c, "pet_small", &key("small"), SMALL, PET_PROMPT);
+        register(c, "pet_medium", &key("medium"), MEDIUM, PET_PROMPT);
+        register(c, "pet_big", &key("big"), BIG, PET_PROMPT);
+        register(c, "duel_referee", &key("referee"), REF, REF_PROMPT);
+    }
+    fn pet_json(id: &str, level: u32) -> Vec<u8> {
+        format!(r#"{{"id":"{}","name":"Pet {}","species":"cat","level":{},"xp":10,"balance":"0"}}"#, id, id, level).into_bytes()
+    }
+    fn callback(ts: u64, results: Vec<PromiseResult>) {
+        testing_env!(ctx(arena_acct(), 0).block_timestamp(ts).build(), near_sdk::test_vm_config(), RuntimeFeesConfig::test(), Default::default(), results);
+    }
+    /// Pet 1 (alice, level `la`) challenges pet 2 (bob, level `lb`); bob accepts and both stakes lock.
+    fn signed_duel(c: &mut Contract, la: u32, lb: u32) -> DuelId {
+        let id = open_one(c);
+        testing_env!(ctx(bob(), 0).build());
+        let _ = c.accept_duel(id);
+        callback(1_000, vec![PromiseResult::Successful(b"true".to_vec()), PromiseResult::Successful(pet_json("1", la)), PromiseResult::Successful(pet_json("2", lb))]);
+        assert!(matches!(c.on_accept_checked(id, bob(), Ok(true)), PromiseOrValue::Promise(_)));
+        testing_env!(ctx(arena_acct(), 0).build());
+        assert!(c.on_stake_locked(id, true, bob(), Ok(true)));
+        id
+    }
+    /// An open challenge from pet 1 (alice) at pet 2, with its real id.
+    fn open_one(c: &mut Contract) -> DuelId {
+        let ts = env::block_timestamp();
+        testing_env!(ctx(alice(), 0).block_timestamp(ts).build());
+        let id = c.next_duel;
+        let _ = c.create_duel("1".into(), "2".into(), U128(NEAR / 100));
+        testing_env!(ctx(arena_acct(), 0).block_timestamp(ts).build());
+        assert!(c.on_stake_locked(id, false, alice(), Ok(true)));
+        id
+    }
+    fn riddle() -> RiddleReveal {
+        RiddleReveal { id: "r42".into(), text: "What has a wick and melts?".into(), answer: "candle".into(), accepted: vec!["a candle".into(), "candles".into()], salt: "5a17".into() }
+    }
+    fn commit(c: &mut Contract, id: DuelId, r: &RiddleReveal) {
+        testing_env!(ctx(brain(), 0).build());
+        c.commit_duel_riddle(id, signed::seal(r));
+    }
+    fn reply(content: &str) -> String {
+        near_sdk::serde_json::json!({"id":"chatcmpl-1","choices":[{"index":0,"message":{"role":"assistant","content":content}}]}).to_string()
+    }
+    fn sign_call(k: &TestKey, model: &str, request_text: String, response_text: String) -> SignedCall {
+        let signature = k.sign(format!("{}:{}:{}", model, sha(&request_text), sha(&response_text)).as_bytes());
+        SignedCall { request_text, response_text, signature }
+    }
+    fn label(id: DuelId) -> String {
+        format!("{}:duel:{}", arena_acct(), id)
+    }
+    fn answer(k: &TestKey, model: &str, id: DuelId, pet: &str, riddle_text: &str, says: &str) -> SignedCall {
+        sign_call(k, model, pet_request(model, PET_PROMPT, &label(id), pet, riddle_text), reply(says))
+    }
+    fn verdict(id: DuelId, r: &RiddleReveal, a: &str, b: &str, winner: &str) -> SignedCall {
+        let content = format!(r#"{{"winner": "{}", "reason": "Only one pet named the candle."}}"#, winner);
+        sign_call(&key("referee"), REF, match_request(REF, REF_PROMPT, &label(id), "1", "2", r, a, b), reply(&content))
+    }
+    fn settle(c: &mut Contract, id: DuelId, r: RiddleReveal, a: SignedCall, b: SignedCall, v: SignedCall) -> PromiseOrValue<bool> {
+        testing_env!(ctx(brain(), 0).build());
+        c.settle_duel_signed(id, r, a, b, v)
+    }
+    /// The settlement must panic with a message containing `why`.
+    fn refused(f: impl FnOnce(), why: &str) {
+        let e = std::panic::catch_unwind(std::panic::AssertUnwindSafe(f)).expect_err("the settlement must be refused");
+        let msg = e.downcast_ref::<String>().cloned().or_else(|| e.downcast_ref::<&str>().map(|s| s.to_string())).unwrap_or_default();
+        assert!(msg.contains(why), "refused for {:?}, expected {:?}", msg, why);
+    }
+
+    const A_SAYS: &str = "It is a candle, of course.";
+    const B_SAYS: &str = "A snowman!";
+
+    #[test]
+    fn a_valid_signed_settle_pays_the_referees_pick() {
+        let mut c = setup();
+        signers_on(&mut c);
+        let id = signed_duel(&mut c, 3, 7);
+        let pin = c.duel_signers(id).expect("accepted while the referee is registered: pinned");
+        assert_eq!((pin.level_a, pin.level_b, pin.tier_a.as_str(), pin.tier_b.as_str()), (3, 7, "pet_small", "pet_medium"));
+        assert_eq!(pin.pet_a.signer.model, SMALL);
+        assert_eq!(pin.pet_b.signer.model, MEDIUM);
+        assert_eq!(pin.label, label(id));
+        let r = riddle();
+        commit(&mut c, id, &r);
+        let a = answer(&key("small"), SMALL, id, "1", &r.text, A_SAYS);
+        let b = answer(&key("medium"), MEDIUM, id, "2", &r.text, B_SAYS);
+        let v = verdict(id, &r, A_SAYS, B_SAYS, "A");
+        assert!(matches!(settle(&mut c, id, r.clone(), a, b, v), PromiseOrValue::Promise(_)));
+        let d = c.get_duel(id).unwrap();
+        assert_eq!(d.status, DuelStatus::Settled);
+        assert_eq!(d.winner, Some(Winner::A));
+        assert_eq!(d.riddle_hash, Some(signed::seal(&r)), "the arena records the commitment (what an odds market sealed)");
+        assert_eq!(d.reason.as_deref(), Some("Only one pet named the candle."));
+        assert_eq!(d.referee, None, "the referee fee goes to the treasury, as before");
+    }
+
+    #[test]
+    fn a_signed_draw_returns_both_stakes() {
+        let mut c = setup();
+        signers_on(&mut c);
+        let id = signed_duel(&mut c, 12, 12);
+        let r = riddle();
+        commit(&mut c, id, &r);
+        let a = answer(&key("big"), BIG, id, "1", &r.text, B_SAYS);
+        let b = answer(&key("big"), BIG, id, "2", &r.text, B_SAYS);
+        let v = verdict(id, &r, B_SAYS, B_SAYS, "draw");
+        let _ = settle(&mut c, id, r, a, b, v);
+        assert_eq!(c.get_duel(id).unwrap().winner, Some(Winner::Draw));
+    }
+
+    /// The copied signature check recovers a real NEAR AI Cloud enclave signature (the odds contract's
+    /// fixture, read from its folder, not copied) to the address in that model's attestation report.
+    #[test]
+    fn a_real_enclave_signature_recovers_to_its_attested_address() {
+        let f: near_sdk::serde_json::Value = near_sdk::serde_json::from_str(include_str!("../../odds/src/fixtures/verdict_yes.json")).unwrap();
+        let (req, res, sig) = (f["request_text"].as_str().unwrap(), f["response_text"].as_str().unwrap(), f["signature"].as_str().unwrap());
+        let text = format!("z-ai/glm-5.3-flash:{}:{}", sha(req), sha(res));
+        assert_eq!(text, f["signed_text"].as_str().unwrap());
+        assert_eq!(signed::eth_signer(text.as_bytes(), sig).as_deref(), f["signing_address"].as_str());
+        // one byte of the reply changed and it recovers to someone else
+        let other = format!("z-ai/glm-5.3-flash:{}:{}", sha(req), sha(&res.replace("yes", "no")));
+        assert_ne!(signed::eth_signer(other.as_bytes(), sig).as_deref(), f["signing_address"].as_str());
+    }
+
+    /// The contract rebuilds each request and compares bytes, so its builders must be the app's
+    /// JSON.stringify output byte for byte: the same vectors as apps/web/lib/signed-rules.test.ts (and,
+    /// for an odds slot, the odds contract's r4_a1 test), escapes, emoji and line separators included.
+    #[test]
+    fn the_canonical_bytes_are_the_apps() {
+        let tricky = "Say \"hi\" \\ then\nnew\tline \u{1}\u{1f}\u{7f} é 🐶 \u{2028} </script>";
+        let r = RiddleReveal { id: "x".into(), text: tricky.into(), answer: "a \"clock\"".into(), accepted: vec!["clock".into(), "a clock\n".into()], salt: "s".into() };
+        let system = format!("P {}", tricky);
+        assert_eq!(sha(&pet_request("m/x", &system, "odds.kibble.near:7", "3", tricky)), "f3b1cf2e463b23cfc4bb29f1a8a70e649d163640379d97fdba7e6dbf273b5114");
+        assert_eq!(sha(&match_request("m/x", "M", "odds.kibble.near:9:2:1", "4", "8", &r, tricky, "B")), "376a0e63f33870758a3e924bd70b3f54f0e07c71d71a2942a33b6d5e20fe4246");
+        assert_eq!(sha(&pet_request("m/x", &system, "arena.kibble.near:duel:7", "3", tricky)), "a75d6f874b40e88b75314afd3b6e312f06a8728436758e45f1003db9bfb9b95d");
+        assert_eq!(sha(&match_request("m/x", "M", "arena.kibble.near:duel:7", "3", "12", &r, tricky, "B")), "7b856feaa717d4140958c42b3627350b7a254a15dba7bde6b157fbe0531c036a");
+    }
+
+    #[test]
+    fn tiers_follow_the_app_brain_sizes() {
+        for (level, tier) in [(0, 0), (1, 0), (4, 0), (5, 1), (9, 1), (10, 2), (40, 2)] {
+            assert_eq!(tier_of(level), tier, "level {}", level);
+        }
+        let c = setup();
+        assert_eq!(c.tier_for_level(4), "pet_small");
+        assert_eq!(c.tier_for_level(5), "pet_medium");
+        assert_eq!(c.tier_for_level(10), "pet_big");
+    }
+
+    #[test]
+    fn each_pet_must_answer_with_its_own_brain_size() {
+        let mut c = setup();
+        signers_on(&mut c);
+        // a small pet against a big one: the small one may not borrow the big brain, nor the big one the small
+        let id = signed_duel(&mut c, 2, 11);
+        let pin = c.duel_signers(id).unwrap();
+        assert_eq!((pin.tier_a.as_str(), pin.tier_b.as_str()), ("pet_small", "pet_big"));
+        let r = riddle();
+        commit(&mut c, id, &r);
+        let borrowed = answer(&key("big"), BIG, id, "1", &r.text, A_SAYS);
+        let b = answer(&key("big"), BIG, id, "2", &r.text, B_SAYS);
+        let v = verdict(id, &r, A_SAYS, B_SAYS, "A");
+        refused(|| { let _ = settle(&mut c, id, r.clone(), borrowed, b.clone(), v.clone()); }, "Pet A: The signature is not from the enclave pinned");
+        let a = answer(&key("small"), SMALL, id, "1", &r.text, A_SAYS);
+        let small_b = answer(&key("small"), SMALL, id, "2", &r.text, B_SAYS);
+        refused(|| { let _ = settle(&mut c, id, r.clone(), a.clone(), small_b, v.clone()); }, "Pet B: The signature is not from the enclave pinned");
+        assert!(matches!(settle(&mut c, id, r, a, b, v), PromiseOrValue::Promise(_)));
+    }
+
+    #[test]
+    fn a_wrong_signer_is_refused() {
+        let mut c = setup();
+        signers_on(&mut c);
+        let id = signed_duel(&mut c, 3, 3);
+        let r = riddle();
+        commit(&mut c, id, &r);
+        let a = answer(&key("small"), SMALL, id, "1", &r.text, A_SAYS);
+        let b = answer(&key("small"), SMALL, id, "2", &r.text, B_SAYS);
+        // the brain's own key (or any key not registered) can't stand in for an enclave
+        let forged = answer(&key("brain"), SMALL, id, "1", &r.text, A_SAYS);
+        refused(|| { let _ = settle(&mut c, id, r.clone(), forged, b.clone(), verdict(id, &r, A_SAYS, B_SAYS, "A")); }, "Pet A: The signature is not from the enclave pinned");
+        // nor sign the verdict
+        let content = r#"{"winner":"B","reason":"B."}"#;
+        let fake = sign_call(&key("brain"), REF, match_request(REF, REF_PROMPT, &label(id), "1", "2", &r, A_SAYS, B_SAYS), reply(content));
+        refused(|| { let _ = settle(&mut c, id, r.clone(), a.clone(), b.clone(), fake); }, "Referee: The signature is not from the enclave pinned");
+        // nor may a pet-answer enclave sign the verdict
+        let wrong_role = sign_call(&key("small"), REF, match_request(REF, REF_PROMPT, &label(id), "1", "2", &r, A_SAYS, B_SAYS), reply(content));
+        refused(|| { let _ = settle(&mut c, id, r.clone(), a.clone(), b.clone(), wrong_role); }, "Referee: The signature is not from the enclave pinned");
+        // a malformed signature
+        let mut bad = a.clone();
+        bad.signature = "0x1234".into();
+        refused(|| { let _ = settle(&mut c, id, r.clone(), bad, b.clone(), verdict(id, &r, A_SAYS, B_SAYS, "A")); }, "Pet A: The signature is malformed");
+        assert_eq!(c.get_duel(id).unwrap().status, DuelStatus::Accepted, "nothing settled");
+    }
+
+    #[test]
+    fn a_tampered_answer_or_verdict_is_refused() {
+        let mut c = setup();
+        signers_on(&mut c);
+        let id = signed_duel(&mut c, 3, 3);
+        let r = riddle();
+        commit(&mut c, id, &r);
+        let a = answer(&key("small"), SMALL, id, "1", &r.text, B_SAYS);
+        let b = answer(&key("small"), SMALL, id, "2", &r.text, A_SAYS);
+        let v = verdict(id, &r, B_SAYS, A_SAYS, "B");
+        // the brain rewrites pet A's reply after it was signed
+        let mut edited = a.clone();
+        edited.response_text = reply(A_SAYS);
+        refused(|| { let _ = settle(&mut c, id, r.clone(), edited, b.clone(), verdict(id, &r, A_SAYS, A_SAYS, "A")); }, "Pet A: The signature is not from the enclave pinned");
+        // the referee judged other replies than the pets' signed answers
+        let other = verdict(id, &r, A_SAYS, B_SAYS, "A");
+        refused(|| { let _ = settle(&mut c, id, r.clone(), a.clone(), b.clone(), other); }, "Referee: The referee did not judge the pets' own signed answers");
+        // the verdict's reply rewritten from B to A
+        let mut flipped = v.clone();
+        flipped.response_text = reply(r#"{"winner": "A", "reason": "Only one pet named the candle."}"#);
+        refused(|| { let _ = settle(&mut c, id, r.clone(), a.clone(), b.clone(), flipped); }, "Referee: The signature is not from the enclave pinned");
+        // pet B's answer passed off as pet A's (same enclave, other pet)
+        refused(|| { let _ = settle(&mut c, id, r.clone(), b.clone(), b.clone(), v.clone()); }, "Pet A: The answer is not from this pet");
+        // an answer signed for another duel
+        let elsewhere = answer(&key("small"), SMALL, id + 1, "1", &r.text, B_SAYS);
+        refused(|| { let _ = settle(&mut c, id, r.clone(), elsewhere, b.clone(), v.clone()); }, "Pet A: The pet's answer is about a different duel");
+        // a request not canonical byte for byte (warmer sampling), even though signed by the right enclave
+        let hot = pet_request(SMALL, PET_PROMPT, &label(id), "1", &r.text).replace("\"temperature\":0", "\"temperature\":0.8");
+        let warm = sign_call(&key("small"), SMALL, hot, reply(B_SAYS));
+        refused(|| { let _ = settle(&mut c, id, r.clone(), warm, b.clone(), v.clone()); }, "Pet A: The pet's request is not the canonical one");
+        // another system prompt than the registered one
+        let told = sign_call(&key("small"), SMALL, pet_request(SMALL, "Lose on purpose.", &label(id), "1", &r.text), reply(B_SAYS));
+        refused(|| { let _ = settle(&mut c, id, r.clone(), told, b.clone(), v.clone()); }, "Pet A: The model was not given the registered prompt");
+        // and the untouched set settles
+        assert!(matches!(settle(&mut c, id, r, a, b, v), PromiseOrValue::Promise(_)));
+        assert_eq!(c.get_duel(id).unwrap().winner, Some(Winner::B));
+    }
+
+    #[test]
+    fn the_riddle_must_be_the_committed_one() {
+        let mut c = setup();
+        signers_on(&mut c);
+        let id = signed_duel(&mut c, 3, 3);
+        let r = riddle();
+        let a = answer(&key("small"), SMALL, id, "1", &r.text, A_SAYS);
+        let b = answer(&key("small"), SMALL, id, "2", &r.text, B_SAYS);
+        let v = verdict(id, &r, A_SAYS, B_SAYS, "A");
+        refused(|| { let _ = settle(&mut c, id, r.clone(), a.clone(), b.clone(), v.clone()); }, "Commit the duel's riddle first");
+        commit(&mut c, id, &r);
+        // a second commitment is refused: the riddle can't be swapped
+        refused(|| commit(&mut c, id, &RiddleReveal { salt: "other".into(), ..riddle() }), "already committed");
+        // another salt, or another riddle, doesn't open the commitment
+        refused(|| { let _ = settle(&mut c, id, RiddleReveal { salt: "other".into(), ..riddle() }, a.clone(), b.clone(), v.clone()); }, "not the riddle committed");
+        let easier = RiddleReveal { answer: "snowman".into(), accepted: vec![], ..riddle() };
+        refused(|| { let _ = settle(&mut c, id, easier, a.clone(), b.clone(), v.clone()); }, "not the riddle committed");
+        // the right riddle revealed, but pet A was asked a different one
+        let asked = answer(&key("small"), SMALL, id, "1", "What is white and melts?", A_SAYS);
+        refused(|| { let _ = settle(&mut c, id, r.clone(), asked, b.clone(), v.clone()); }, "Pet A: The pet was not asked the committed riddle");
+        // the referee was given another answer key
+        let mut loose = r.clone();
+        loose.accepted = vec!["snowman".into()];
+        let lenient = sign_call(&key("referee"), REF, match_request(REF, REF_PROMPT, &label(id), "1", "2", &loose, A_SAYS, B_SAYS), reply(r#"{"winner":"B","reason":"B."}"#));
+        refused(|| { let _ = settle(&mut c, id, r.clone(), a.clone(), b.clone(), lenient); }, "Referee: The referee's request is not the canonical one");
+        assert!(matches!(settle(&mut c, id, r, a, b, v), PromiseOrValue::Promise(_)));
+    }
+
+    #[test]
+    fn duels_from_before_signed_duels_keep_the_old_path() {
+        let mut c = setup();
+        // accepted before any signer is registered: no pin, the brain's settle_duel as before
+        let old = open_one(&mut c);
+        testing_env!(ctx(bob(), 0).build());
+        accept(&mut c, old);
+        testing_env!(ctx(arena_acct(), 0).build());
+        assert!(c.on_stake_locked(old, true, bob(), Ok(true)));
+        assert!(c.duel_signers(old).is_none());
+        signers_on(&mut c);
+        // registering the signers later doesn't touch it
+        assert!(c.duel_signers(old).is_none());
+        testing_env!(ctx(brain(), 0).build());
+        let r = riddle();
+        refused(|| { let _ = c.settle_duel_signed(old, r.clone(), answer(&key("small"), SMALL, old, "1", &r.text, A_SAYS), answer(&key("small"), SMALL, old, "2", &r.text, B_SAYS), verdict(old, &r, A_SAYS, B_SAYS, "A")); }, "not signed: it settles with settle_duel");
+        refused(|| c.commit_duel_riddle(old, signed::seal(&r)), "not signed");
+        testing_env!(ctx(brain(), 0).build());
+        let _ = c.settle_duel(old, "h".into(), None, Winner::B, "B named it".into());
+        assert_eq!(c.get_duel(old).unwrap().winner, Some(Winner::B));
+        // and a duel accepted now is signed: the brain's word no longer settles it
+        let new = signed_duel(&mut c, 3, 3);
+        testing_env!(ctx(brain(), 0).build());
+        refused(|| { let _ = c.settle_duel(new, "h".into(), None, Winner::A, "A".into()); }, "This duel is signed");
+        // either owner can still call a draw after a day, as before
+        testing_env!(ctx(alice(), 0).block_timestamp(1_000 + DAY_NS).build());
+        let _ = c.cancel_accepted(new);
+        assert_eq!(c.get_duel(new).unwrap().winner, Some(Winner::Draw));
+    }
+
+    #[test]
+    fn an_accept_whose_levels_dont_come_back_is_refused() {
+        let mut c = setup();
+        signers_on(&mut c);
+        let id = open_one(&mut c);
+        // a pet view failed: nothing is held or locked, the challenge stays open
+        callback(1_000, vec![PromiseResult::Successful(b"true".to_vec()), PromiseResult::Failed, PromiseResult::Successful(pet_json("2", 3))]);
+        assert!(matches!(c.on_accept_checked(id, bob(), Ok(true)), PromiseOrValue::Value(false)));
+        assert_eq!(c.get_duel(id).unwrap().status, DuelStatus::Open);
+        assert!(c.duel_signers(id).is_none());
+        // a callback scheduled before signed duels (only the ownership result) is refused too
+        callback(1_000, vec![PromiseResult::Successful(b"true".to_vec())]);
+        assert!(matches!(c.on_accept_checked(id, bob(), Ok(true)), PromiseOrValue::Value(false)));
+    }
+
+    #[test]
+    fn a_brain_size_with_no_signer_refuses_the_accept() {
+        // rather than let the duel settle unsigned
+        let mut c = setup();
+        register(&mut c, "pet_small", &key("small"), SMALL, PET_PROMPT);
+        register(&mut c, "duel_referee", &key("referee"), REF, REF_PROMPT);
+        let id = open_one(&mut c);
+        callback(1_000, vec![PromiseResult::Successful(b"true".to_vec()), PromiseResult::Successful(pet_json("1", 2)), PromiseResult::Successful(pet_json("2", 10))]);
+        assert!(matches!(c.on_accept_checked(id, bob(), Ok(true)), PromiseOrValue::Value(false)));
+        assert_eq!(c.get_duel(id).unwrap().status, DuelStatus::Open);
+    }
+
+    #[test]
+    fn a_failed_lock_drops_the_pin() {
+        let mut c = setup();
+        signers_on(&mut c);
+        let id = open_one(&mut c);
+        callback(1_000, vec![PromiseResult::Successful(b"true".to_vec()), PromiseResult::Successful(pet_json("1", 3)), PromiseResult::Successful(pet_json("2", 6))]);
+        let _ = c.on_accept_checked(id, bob(), Ok(true));
+        assert!(c.duel_signers(id).is_some());
+        testing_env!(ctx(arena_acct(), 0).build());
+        assert!(!c.on_stake_locked(id, true, bob(), Ok(false)));
+        assert!(c.duel_signers(id).is_none(), "an accept that didn't lock leaves no pin");
+    }
+
+    #[test]
+    fn a_signer_change_waits_a_day_and_duels_keep_theirs() {
+        let mut c = setup();
+        signers_on(&mut c);
+        let before = signed_duel(&mut c, 3, 3);
+        // the small enclave's key changes: pending for a day
+        register(&mut c, "pet_small", &key("small2"), SMALL, PET_PROMPT);
+        let view = c.signers();
+        let small = view.iter().find(|r| r.role == "pet_small").unwrap();
+        assert_eq!(small.active.as_ref().unwrap().signer.address, key("small").address());
+        assert_eq!(small.pending.as_ref().unwrap().signer.address, key("small2").address());
+        // a duel accepted within the day still gets the old one
+        let during = signed_duel(&mut c, 3, 3);
+        assert_eq!(c.duel_signers(during).unwrap().pet_a.signer.address, key("small").address());
+        // after the day the new one is in force for new duels, and the older duels keep theirs
+        testing_env!(ctx(alice(), 0).block_timestamp(1_000 + DAY_NS).build());
+        let id = open_one(&mut c);
+        callback(1_000 + DAY_NS, vec![PromiseResult::Successful(b"true".to_vec()), PromiseResult::Successful(pet_json("1", 3)), PromiseResult::Successful(pet_json("2", 3))]);
+        let _ = c.on_accept_checked(id, bob(), Ok(true));
+        assert_eq!(c.duel_signers(id).unwrap().pet_a.signer.address, key("small2").address());
+        assert_eq!(c.duel_signers(before).unwrap().pet_a.signer.address, key("small").address());
+        // the old key still settles the duel pinned to it; the new key does not
+        let r = riddle();
+        commit(&mut c, before, &r);
+        let v = verdict(before, &r, A_SAYS, B_SAYS, "A");
+        let b = answer(&key("small"), SMALL, before, "2", &r.text, B_SAYS);
+        refused(|| { let _ = settle(&mut c, before, r.clone(), answer(&key("small2"), SMALL, before, "1", &r.text, A_SAYS), b.clone(), v.clone()); }, "Pet A: The signature is not from the enclave pinned");
+        assert!(matches!(settle(&mut c, before, r.clone(), answer(&key("small"), SMALL, before, "1", &r.text, A_SAYS), b, v), PromiseOrValue::Promise(_)));
+    }
+
+    #[test]
+    fn only_the_admin_registers_and_only_the_brain_commits_and_settles() {
+        let mut c = setup();
+        testing_env!(ctx(alice(), 1).build());
+        refused(|| c.set_signer_key("duel_referee".into(), key("x").address(), REF.into(), sha(REF_PROMPT)), "Only the admin");
+        testing_env!(ctx(admin(), 1).build());
+        refused(|| c.set_signer_key("judge".into(), key("x").address(), REF.into(), sha(REF_PROMPT)), "role is pet_small");
+        refused(|| c.set_signer_key("duel_referee".into(), "0x12".into(), REF.into(), sha(REF_PROMPT)), "address is 0x");
+        signers_on(&mut c);
+        let id = signed_duel(&mut c, 3, 3);
+        let r = riddle();
+        testing_env!(ctx(alice(), 0).build());
+        refused(|| c.commit_duel_riddle(id, signed::seal(&r)), "Only the brain");
+        commit(&mut c, id, &r);
+        testing_env!(ctx(alice(), 0).build());
+        refused(|| { let _ = c.settle_duel_signed(id, r.clone(), answer(&key("small"), SMALL, id, "1", &r.text, A_SAYS), answer(&key("small"), SMALL, id, "2", &r.text, B_SAYS), verdict(id, &r, A_SAYS, B_SAYS, "A")); }, "Only the brain");
+    }
+
+    #[test]
+    fn a_pruned_duel_takes_its_pin_with_it() {
+        let mut c = setup();
+        signers_on(&mut c);
+        let id = signed_duel(&mut c, 3, 3);
+        let r = riddle();
+        commit(&mut c, id, &r);
+        let _ = settle(&mut c, id, r.clone(), answer(&key("small"), SMALL, id, "1", &r.text, A_SAYS), answer(&key("small"), SMALL, id, "2", &r.text, B_SAYS), verdict(id, &r, A_SAYS, B_SAYS, "A"));
+        testing_env!(ctx(arena_acct(), 0).build());
+        c.on_legs(id, vec![]);
+        testing_env!(ctx(alice(), 0).block_timestamp(1_000 + PRUNE_AFTER_NS + 1).build());
+        c.prune_duel(id);
+        assert!(c.duel_signers(id).is_none());
+    }
+}

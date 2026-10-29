@@ -52,6 +52,16 @@ describe("the exact bytes (odds upgrade 11)", () => {
     expect(sha(JSON.stringify(match))).toBe("376a0e63f33870758a3e924bd70b3f54f0e07c71d71a2942a33b6d5e20fe4246");
     expect(sha(JSON.stringify(riddleRefereeRequest("m/x", "R", "odds.kibble.near:7", r, tricky)))).toBe("85c4f2e2bb762dae1b03b5713eb01f32e5632f181803bcbd647defa44afd140d");
   });
+  // contracts/arena/src/tests.rs signed_duels::the_canonical_bytes_are_the_apps: a signed duel's calls name
+  // "<arena>:duel:<id>" and the arena rebuilds them byte for byte too
+  it("are the arena's for a duel's pet answer and verdict", () => {
+    const pet = petAnswerRequest("m/x", "arena.kibble.near:duel:7", "3", tricky);
+    pet.messages[0].content = `P ${tricky}`;
+    expect(sha(JSON.stringify(pet))).toBe("a75d6f874b40e88b75314afd3b6e312f06a8728436758e45f1003db9bfb9b95d");
+    const verdict = matchRequest("m/x", "arena.kibble.near:duel:7", "3", "12", r, tricky, "B");
+    verdict.messages[0].content = "M";
+    expect(sha(JSON.stringify(verdict))).toBe("7b856feaa717d4140958c42b3627350b7a254a15dba7bde6b157fbe0531c036a");
+  });
 });
 
 describe("the bracket", () => {

@@ -62,17 +62,37 @@ export async function playSignedMatch(
   deps: { keep: Keep; sign: Signers; retry?: RetryOpts },
   m: { week: string; slot: string; pet: PinnedSigner; referee: PinnedSigner; a: string; b: string; riddle: RiddleReveal },
 ): Promise<{ pa: AnswerProof; pb: AnswerProof; v: Verdict }> {
+  return playSigned(deps, { slot: m.slot, a: m.a, b: m.b, signerA: m.pet, signerB: m.pet, referee: m.referee, riddle: m.riddle, answerKey: (pet) => answerKey(m.week, m.slot, pet), verdictKey: verdictKey(m.week, m.slot) });
+}
+
+export const duelAnswerKey = (duelId: number, pet: string) => `misc-duel-signed-${duelId}-pet-${pet}`;
+export const duelVerdictKey = (duelId: number) => `misc-duel-signed-${duelId}-verdict`;
+
+/** Play one signed duel (arena, verifiability 28 Oct): each pet answers with the pet-answer enclave of its
+    own brain size pinned at accept, then the pinned duel referee judges exactly those answers. `label` is
+    "<arena>:duel:<id>" (the arena's `duel_signers` view gives it). Kept and retried like a Sunday match. */
+export async function playSignedDuel(
+  deps: { keep: Keep; sign: Signers; retry?: RetryOpts },
+  d: { duelId: number; label: string; a: string; b: string; signerA: PinnedSigner; signerB: PinnedSigner; referee: PinnedSigner; riddle: RiddleReveal },
+): Promise<{ pa: AnswerProof; pb: AnswerProof; v: Verdict }> {
+  return playSigned(deps, { slot: d.label, a: d.a, b: d.b, signerA: d.signerA, signerB: d.signerB, referee: d.referee, riddle: d.riddle, answerKey: (pet) => duelAnswerKey(d.duelId, pet), verdictKey: duelVerdictKey(d.duelId) });
+}
+
+async function playSigned(
+  deps: { keep: Keep; sign: Signers; retry?: RetryOpts },
+  m: { slot: string; a: string; b: string; signerA: PinnedSigner; signerB: PinnedSigner; referee: PinnedSigner; riddle: RiddleReveal; answerKey: (pet: string) => string; verdictKey: string },
+): Promise<{ pa: AnswerProof; pb: AnswerProof; v: Verdict }> {
   const { keep, sign, retry } = deps;
-  const answer = (pet: string) =>
-    once<AnswerProof>(keep, answerKey(m.week, m.slot, pet), (p) => p.pet === pet && p.market === m.slot && typeof p.answer === "string" && !!p.signature, () => withRetry(() => sign.answer(m.pet, m.slot, pet, m.riddle.text), retry));
+  const answer = (pet: string, signer: PinnedSigner) =>
+    once<AnswerProof>(keep, m.answerKey(pet), (p) => p.pet === pet && p.market === m.slot && typeof p.answer === "string" && !!p.signature, () => withRetry(() => sign.answer(signer, m.slot, pet, m.riddle.text), retry));
   // both answers are asked even when one fails, so the one that came back is kept for the next run
-  const [ra, rb] = await Promise.allSettled([answer(m.a), answer(m.b)]);
+  const [ra, rb] = await Promise.allSettled([answer(m.a, m.signerA), answer(m.b, m.signerB)]);
   if (ra.status === "rejected") throw ra.reason;
   if (rb.status === "rejected") throw rb.reason;
   const pa = ra.value, pb = rb.value;
   // a kept verdict counts only for these very answers: it notes the signatures of the two it judged
   const on: [string, string] = [pa.signature, pb.signature];
   const judged = (v: Verdict & { on?: string[] }) => v.proof?.slot === m.slot && !!v.proof.signature && v.on?.[0] === on[0] && v.on?.[1] === on[1];
-  const v = await once<Verdict & { on?: string[] }>(keep, verdictKey(m.week, m.slot), judged, async () => ({ ...(await withRetry(() => sign.verdict(m.referee, m.slot, m.a, m.b, m.riddle, pa.answer, pb.answer), retry)), on }));
+  const v = await once<Verdict & { on?: string[] }>(keep, m.verdictKey, judged, async () => ({ ...(await withRetry(() => sign.verdict(m.referee, m.slot, m.a, m.b, m.riddle, pa.answer, pb.answer), retry)), on }));
   return { pa, pb, v };
 }
