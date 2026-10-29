@@ -18,6 +18,22 @@ import { createHash } from "node:crypto";
     with set_signer_key("pet_answer", …); the app asks whichever model the market's pinned signer names. */
 export const PET_ANSWER_MODEL = "z-ai/glm-5.3-flash"; // the referee's enclave too (Isaac, 26 Oct)
 export const PET_MAX_TOKENS = 120;
+
+/** Signed duels (arena): the enclave each brain size answers with, as registered on chain with
+    set_signer_key (docs/DEPLOY-ARENA-SIGNED.md). The app asks whatever model a duel's pins name; this is
+    what the admin registers. Only models that sign inside their own enclave qualify: the 397B big brain
+    is served by a provider whose replies only the gateway signs, so big pets answer with the medium
+    enclave until it can (Isaac, 29 Oct). Same tiers as the contract's `tier_of` and lib/brain.ts modelFor. */
+export const DUEL_SIGNERS = {
+  pet_small: { model: "Qwen/Qwen3.8-27B", address: "0x835ab53d20294ef795906dff21ae4c045336aa26" },
+  pet_medium: { model: "Qwen/Qwen3.6-35B-A3B-FP8", address: "0xfdbd7952498b333206f360d71d97a1e0961e8ddf" },
+  pet_big: { model: "Qwen/Qwen3.6-35B-A3B-FP8", address: "0xfdbd7952498b333206f360d71d97a1e0961e8ddf" },
+  duel_referee: { model: "z-ai/glm-5.3-flash", address: "0x3b753b4406613c5e70ae640508632b600424fa0c" },
+} as const;
+/** The signer role a pet of `level` answers a signed duel with (arena `tier_for_level`). */
+export const duelTier = (level: number): "pet_small" | "pet_medium" | "pet_big" => (level >= 10 ? "pet_big" : level >= 5 ? "pet_medium" : "pet_small");
+/** The model a pet of `level` answers a signed duel with. */
+export const duelModelFor = (level: number) => DUEL_SIGNERS[duelTier(level)].model;
 export const MATCH_MAX_TOKENS = 160;
 
 /** Fixed prompts: their sha256 is what the admin registers on chain. Byte for byte. */

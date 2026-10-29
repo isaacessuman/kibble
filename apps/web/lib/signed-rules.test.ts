@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { createHash } from "node:crypto";
-import { drawWinner, matchRefereePromptSha, matchRequest, nextSlot, petAnswerPromptSha, petAnswerRequest, readContent, readWinner, riddleRefereeRequest, riddlesCommitment, seasonTable, slotName, slotPlan } from "./signed-rules";
+import { DUEL_SIGNERS, drawWinner, duelModelFor, duelTier, matchRefereePromptSha, matchRequest, nextSlot, petAnswerPromptSha, petAnswerRequest, readContent, readWinner, riddleRefereeRequest, riddlesCommitment, seasonTable, slotName, slotPlan } from "./signed-rules";
 
 /* Upgrade 10's rules against the contract's own vectors (contracts/odds/src/tests.rs, the v10_* tests). */
 
@@ -9,6 +9,16 @@ describe("the pinned prompts", () => {
     // a change here means a new registration on chain, which waits a day: change both together
     expect(petAnswerPromptSha()).toBe("a41fef2a7099524f46f8e50c73d63eacf0aa488a7da34417e56fe3a120270f5d");
     expect(matchRefereePromptSha()).toBe("e53f83abb59e83cb0d9c281dc7d32139a3378ced9fa75879ab07d73e649e5493");
+  });
+});
+
+describe("signed duel tiers", () => {
+  it("follow the arena's tier_of, and big pets answer with the medium enclave until the 397B signs", () => {
+    expect([0, 1, 4, 5, 9, 10, 40].map(duelTier)).toEqual(["pet_small", "pet_small", "pet_small", "pet_medium", "pet_medium", "pet_big", "pet_big"]);
+    expect(duelModelFor(3)).toBe("Qwen/Qwen3.8-27B");
+    expect(duelModelFor(7)).toBe("Qwen/Qwen3.6-35B-A3B-FP8");
+    expect(duelModelFor(12)).toBe("Qwen/Qwen3.6-35B-A3B-FP8");
+    expect(DUEL_SIGNERS.pet_big.address).toBe(DUEL_SIGNERS.pet_medium.address);
   });
 });
 
