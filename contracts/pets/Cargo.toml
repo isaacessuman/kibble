@@ -15,3 +15,11 @@ near-contract-standards = { workspace = true }
 
 [dev-dependencies]
 near-sdk = { workspace = true, features = ["unit-testing"] }
+
+# Reproducible build (29 Oct 2026): anyone with Docker can rebuild this exact wasm with
+# `cargo near build reproducible-wasm` and compare its sha256 with the code on chain (pnpm verify).
+[package.metadata.near.reproducible_build]
+image = "sourcescan/cargo-near:0.22.0-rust-1.99.1"
+image_digest = "sha256:c9655eaf7436b90c87ea8b25739f91063032c5c30ba24cfeafe72c142943b5bb"
+passed_env = []
+container_build_command = ["cargo", "near", "build", "non-reproducible-wasm", "--locked"]
