@@ -30,7 +30,7 @@ Run `pnpm verify` to check the ✓ rows against NEAR mainnet yourself. It needs 
 |---|---|---|
 | Riddle of the day: which riddle | Pools committed at open (Merkle roots); drawn after close with NEAR's block randomness; contract checks the Merkle proof | Contract + Published ✓ `pnpm verify` |
 | Riddle of the day: did the pet crack it | Pet answers in a pinned enclave model; referee verdict signed in an enclave; contract checks both | Signed ✓ `pnpm verify` |
-| Sunday tournament: riddles, seats, matches, champion | Pools and (from the next odds release) seats drawn on chain; every match's answers and verdict signed and checked; champion from the committed bracket | Signed + Contract ✓ |
+| Sunday tournament: riddles, seats, matches, champion | Pools and seats drawn on chain; every match's answers and verdict signed and checked; champion from the committed bracket | Signed + Contract ✓ |
 | Season standings | Computed by the contract from committed Sundays | Contract ✓ |
 | Duel winner | Written by Kibble's brain key | **Trusted** (being moved to signed verdicts, with one pinned model per brain size) |
 | Opening odds of a market | Set by the server from published calibration; contract enforces only ranges (2–98%, 5–95% two-way) | **Trusted**, with ranges enforced by the contract |
@@ -40,8 +40,8 @@ Run `pnpm verify` to check the ✓ rows against NEAR mainnet yourself. It needs 
 
 | Power | Limit | Status |
 |---|---|---|
-| Overturn a result the contract checked (next odds release) | Not possible: the admin can only confirm it or, on a trader's dispute, void it | Contract ✓ |
-| Rule on a disputed or paused market that people traded (next odds release) | Must be announced on chain and wait 24 h, and is carried out exactly as announced | Contract ✓ |
+| Overturn a result the contract checked | Not possible: the admin can only confirm it or, on a trader's dispute, void it | Contract ✓ |
+| Rule on a disputed or paused market that people traded | Must be announced on chain and wait 24 h, and is carried out exactly as announced | Contract ✓ |
 | Change the brain or the referee/enclave keys | Waits 1 day in the open; each market keeps the signers it opened with | Contract ✓ |
 | Upgrade the contract code | Each contract has one full-access key held by Kibble | **Trusted** (stated plainly; the code hash matches the published release: `pnpm verify`) |
 
