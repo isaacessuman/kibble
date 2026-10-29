@@ -96,6 +96,8 @@ vi.mock("./near", () => ({
   brainForPets: () => ({ call: async () => ({}) }),
   forget: () => undefined,
   getPetView: async () => null,
+  // award_of_market: nothing paid yet
+  near: () => ({ view: async () => null }),
   getTotalPets: async () => 12,
   getPetsPage: async () => Array.from({ length: 12 }, (_, i) => ({ id: String(i + 1), name: `Pet ${i + 1}`, species: "cat", level: 12 - i, duel_wins: 0, mood: "happy", abandoned: false })),
 }));
@@ -121,6 +123,7 @@ vi.mock("./odds", async () => {
   return {
     ODDS: "odds.kibble.near",
     markets: async () => [W.market],
+    market: async () => W.market,
     upgrade10: async () => ({ market: { pet_answer: { address: "0xpet", model: "pm", prompt_sha256: "x" }, match_referee: { address: "0xref", model: "rm", prompt_sha256: "y" }, bracket: bracket(), season: null } }),
     bracketOrderOf: async () => null,
     riddleSeal3: () => "seal",

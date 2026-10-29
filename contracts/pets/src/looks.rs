@@ -4,13 +4,14 @@
 //! - The admin keeps a catalogue of looks: outfits for a slot (head, neck, face), rooms, frames,
 //!   voices, dyes, portraits, a season pass and its rewards, and the rename.
 //! - The owner buys from their wallet (attach the exact price) or from the pet's bowl (attach 1
-//!   yoctoNEAR; a guest attaches nothing). The brain can buy from the bowl for a signed-in owner,
-//!   counted toward the pet's daily cap like a thought, so a stolen brain key can't empty bowls.
+//!   yoctoNEAR; a guest attaches nothing, signing with its own key). Only the owner's own signature
+//!   spends a bowl here: the brain's key can't buy or dress for anyone (28 Oct).
 //! - Season pass rewards are granted by the brain, only to pets that hold that pass.
 //! - Earned looks (a care streak, a rivalry won) are granted by the brain, no pass needed, and are
 //!   never sold.
-//! - Sunday sponsors put NEAR on a week's prize. It sits apart from the treasury until the brain
-//!   pays it to that Sunday's champion, or the sponsor takes it back a week after an unpaid Sunday.
+//! - Sunday sponsors put NEAR on a week's prize. It sits apart from the treasury until the admin
+//!   pays it to that Sunday's champion as Kibble Odds finalized it, or the sponsor takes it back a
+//!   week after an unpaid Sunday.
 //!
 //! All state lives in side maps keyed by `StorageKey`, so no migration is needed.
 
@@ -215,13 +216,7 @@ impl Contract {
             require!(deposit == 1 || (is_guest(&owner) && deposit == 0), "Attach the price to pay from your wallet, or 1 yoctoNEAR to pay from the bowl");
             true
         };
-        self.internal_buy_look(&pet_id, &sku, arg, &owner, from_bowl, false)
-    }
-
-    /// The brain buys a look from the bowl for a signed-in owner; counted toward the daily cap.
-    pub fn buy_look_for(&mut self, pet_id: TokenId, sku: String, arg: Option<String>, owner: AccountId) -> PetView {
-        self.assert_brain();
-        self.internal_buy_look(&pet_id, &sku, arg, &owner, true, true)
+        self.internal_buy_look(&pet_id, &sku, arg, &owner, from_bowl)
     }
 
     /// A look bought with Telegram Stars: the shelter (guests.<root>) attaches the exact price after
@@ -232,7 +227,7 @@ impl Contract {
         let price = catalogue().get(&sku).map(|l| l.price.0).expect("No such look");
         require!(price > 0 && env::attached_deposit().as_yoctonear() == price, "Attach exactly the look's price");
         let owner = self.owner_of(&pet_id);
-        self.internal_buy_look(&pet_id, &sku, arg, &owner, false, false)
+        self.internal_buy_look(&pet_id, &sku, arg, &owner, false)
     }
 
     /// Wear an owned look in its slot, or take the slot off with `sku: None`. Free.
@@ -240,11 +235,6 @@ impl Contract {
     pub fn equip_look(&mut self, pet_id: TokenId, slot: String, sku: Option<String>) -> PetView {
         let owner = env::predecessor_account_id();
         require!(is_guest(&owner) || env::attached_deposit() == ONE_YOCTO, "Attach exactly 1 yoctoNEAR");
-        self.internal_equip(&pet_id, &slot, sku, &owner)
-    }
-
-    pub fn equip_look_for(&mut self, pet_id: TokenId, slot: String, sku: Option<String>, owner: AccountId) -> PetView {
-        self.assert_brain();
         self.internal_equip(&pet_id, &slot, sku, &owner)
     }
 
@@ -328,15 +318,38 @@ impl Contract {
     }
 
     /// The admin pays a week's sponsorship into its champion's bowl, after that Sunday. Admin only
-    /// (not the server's brain key): a sponsor's money is too much to leave to a hot key.
+    /// (not the server's brain key): a sponsor's money is too much to leave to a hot key. And only to
+    /// the champion Kibble Odds finalized (28 Oct): `market_id` is that week's tournament market, read
+    /// from odds.<root>; the payout goes through only if it is resolved with this pet as its winner.
     #[payable]
-    pub fn pay_sponsor(&mut self, week: String, pet_id: TokenId) -> PetView {
+    pub fn pay_sponsor(&mut self, week: String, pet_id: TokenId, market_id: U64) -> Promise {
         self.assert_admin();
         assert_one_yocto();
+        let sp = sponsors_map().get(&week).cloned().expect("No sponsor that week");
+        require!(sp.paid_to.is_none() && !sp.refunded, "Already settled");
+        require!(env::block_timestamp() >= sp.sunday_at.0, "Not Sunday yet");
+        require!(self.pets.contains_key(&pet_id), "No such pet");
+        Promise::new(crate::proof::odds_account())
+            .function_call("get_market".to_string(), serde_json::json!({ "market_id": market_id }).to_string().into_bytes(), NearToken::from_yoctonear(0), crate::proof::GAS_FOR_MARKET)
+            .then(
+                Promise::new(env::current_account_id()).function_call(
+                    "on_sponsor_checked".to_string(),
+                    serde_json::json!({ "week": week, "pet_id": pet_id }).to_string().into_bytes(),
+                    NearToken::from_yoctonear(0),
+                    crate::proof::GAS_FOR_PAYOUT,
+                ),
+            )
+    }
+
+    /// After `pay_sponsor` read the market: pay the sponsorship only to Odds' final winner of that week.
+    #[private]
+    pub fn on_sponsor_checked(&mut self, week: String, pet_id: TokenId, #[callback_result] market: Result<serde_json::Value, PromiseError>) -> PetView {
+        let market = market.unwrap_or_else(|_| env::panic_str("Could not read the market from Kibble Odds"));
+        crate::proof::check_champion(&market, &week, &pet_id).unwrap_or_else(|e| env::panic_str(&e));
         let mut s = sponsors_map();
         let mut sp = s.get(&week).cloned().expect("No sponsor that week");
         require!(sp.paid_to.is_none() && !sp.refunded, "Already settled");
-        require!(env::block_timestamp() >= sp.sunday_at.0, "Not Sunday yet");
+        require!(self.pets.contains_key(&pet_id), "That pet has been retired");
         let now = env::block_timestamp();
         let fee = sp.amount.0 * SPONSOR_FEE_BPS / 10_000;
         {
@@ -352,8 +365,9 @@ impl Contract {
         self.treasury += fee;
         set_pot(sponsor_pot().saturating_sub(sp.amount.0));
         sp.paid_to = Some(pet_id.clone());
-        s.insert(week, sp);
+        s.insert(week.clone(), sp);
         s.flush();
+        log!("EVENT_JSON:{}", serde_json::json!({"standard":"kibble","version":"1.0.0","event":"sponsor_paid","data":{"week":week,"pet_id":pet_id}}).to_string());
         self.view_of(&pet_id, now)
     }
 
@@ -377,7 +391,7 @@ impl Contract {
 }
 
 impl Contract {
-    fn internal_buy_look(&mut self, pet_id: &TokenId, sku: &str, arg: Option<String>, owner: &AccountId, from_bowl: bool, by_brain: bool) -> PetView {
+    fn internal_buy_look(&mut self, pet_id: &TokenId, sku: &str, arg: Option<String>, owner: &AccountId, from_bowl: bool) -> PetView {
         require!(&self.owner_of(pet_id) == owner, "Only the owner can shop for a pet");
         require!(!self.is_listed(pet_id), "Take the pet off the market before shopping for it");
         let look = catalogue().get(sku).cloned().expect("No such look");
@@ -414,11 +428,6 @@ impl Contract {
             if from_bowl && price > 0 {
                 require!(pet.mood != Mood::Asleep && pet.balance > 0, "Pet is asleep");
                 require!(pet.balance >= price, "Not enough kibble in the bowl for that");
-                if by_brain {
-                    pet.roll_day(now);
-                    require!(pet.daily_spent + price <= daily_cap(pet.level), "Daily cap reached");
-                    pet.daily_spent += price;
-                }
                 pet.balance -= price;
                 owed_shift(pet_id, 0, price);
                 spend_lock(pet_id, price);

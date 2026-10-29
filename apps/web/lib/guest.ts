@@ -9,6 +9,10 @@ import { NETWORK, PETS, ARENA, NAME_TAKEN, accountState, adoptionPrice, nameFree
    pay the account's storage, and mint the pet to it with a sponsored starting balance.
    The visitor never sees a wallet. They can move the pet to a real wallet later. */
 
+/** What a guest's pets key may call. buy_look and equip_look (28 Oct): bowl shopping is the owner's own
+    signature now, never the server's; the relayer pays the gas (app/api/relay ALLOWED). */
+export const PETS_GUEST_METHODS = ["link_owner", "retire", "set_outfit", "set_stud_fee", "buy_look", "equip_look"];
+
 export const PLAYERS = process.env.PLAYERS_ACCOUNT ?? "players.kibble.near";
 /** The sponsor: a small account whose only job is to create guest accounts and mint their pets.
     It holds a few NEAR at a time, so a stolen server key can lose only that. */
@@ -103,7 +107,7 @@ export async function sponsorAdoption(accountId: string, name: string, petsKey: 
     .transaction(SPONSOR)
     .createAccount(accountId)
     .transfer(accountId, ACCOUNT_FUND)
-    .addKey(petsKey, { type: "functionCall", receiverId: PETS, methodNames: ["link_owner", "retire", "set_outfit", "set_stud_fee"], allowance: "0.25 NEAR" })
+    .addKey(petsKey, { type: "functionCall", receiverId: PETS, methodNames: PETS_GUEST_METHODS, allowance: "0.25 NEAR" })
     .addKey(arenaKey, { type: "functionCall", receiverId: ARENA, methodNames: ["create_duel", "accept_duel", "cancel_duel", "apply", "decline_duel", "cancel_accepted"], allowance: "0.25 NEAR" })
     .send();
 

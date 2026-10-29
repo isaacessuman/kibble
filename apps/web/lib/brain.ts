@@ -3,21 +3,25 @@ import "server-only";
 import OpenAI from "openai";
 import personalities from "@content/personalities.json";
 import { PETS, brainForPets, cached, forget, getPetView, near, yoctoToUsd, type PetView } from "./near";
-import { FOLD_AT, FOLD_COUNT, addEvent, ago, appendMessages, loadMemory, memoryLease, memoryRootOf, saveMemory, syncEvents, withMemoryLease, type PetMemory, type Speaker, type StoredMessage } from "./store";
-import { assemblePrompt } from "kibble-kit";
+import { FOLD_AT, FOLD_COUNT, addEvent, ago, appendMessages, loadMemory, memoryLease, saveMemory, syncEvents, withMemoryLease, type PetMemory, type Speaker, type StoredMessage } from "./store";
+import { assemblePrompt, cidOfRoot, snapshotBytes, snapshotOf, snapshotRoot } from "kibble-kit";
 import { formsIndex } from "./care";
-import { thoughtNear } from "./pets";
+import { THOUGHT_TIERS, thoughtNear } from "./pets";
 import { FORMS, type Form } from "./care-rules";
 import { fetchSignature, sha256hex, verifyReply } from "./verify";
+import { publishSnapshot } from "./nearfs";
 
 /* The brain: builds the pet's prompt from the words held on chain, thinks inside NEAR AI
-   Cloud's TEE, checks the reply was signed there, and charges the pet on-chain with the
-   restricted brain key, committing the hash of the diary and of the prompt it used. */
+   Cloud's TEE, checks the reply was signed there, and only then charges the pet on-chain with the
+   restricted brain key, committing the enclave's receipt, the hash of the exact request it sent and
+   the hash of the diary (whose snapshot it publishes on NEARFS). A reply whose signature can't be
+   checked is free and marked unproven. */
 
 const BASE_URL = process.env.NEAR_AI_BASE_URL ?? "https://cloud-api.near.ai/v1";
 
-/** The prompt blocks as the pets contract holds them (keys: shared, mood:<mood>, <personality id>).
-    Cached for five minutes; empty when the contract has none yet, in which case the file is used. */
+/** The prompt blocks as the pets contract holds them (keys: shared, mood:<mood>, <personality id>,
+    model:<tier>). Cached for five minutes; empty when it can't be read. A charged thought refuses to
+    run without them (`chainWords`): there is no silent fallback to the repository file. */
 export async function chainPrompts(): Promise<Record<string, string>> {
   return cached("prompts", 5 * 60 * 1000, async () => {
     try {
@@ -29,7 +33,8 @@ export async function chainPrompts(): Promise<Record<string, string>> {
   });
 }
 
-/** The same blocks built from content/personalities.json: what `set_prompts` is given, and the fallback. */
+/** The same blocks built from content/personalities.json: what `set_prompts` is given (with the models,
+    `modelPrompts`), and the words for the gifts that are never charged (dreams, letters). */
 export function filePrompts(): Record<string, string> {
   const out: Record<string, string> = { shared: personalities.shared_rules.join("\n") };
   for (const [k, v] of Object.entries(personalities.mood_blocks as Record<string, string>)) out[`mood:${k}`] = v;
@@ -37,11 +42,25 @@ export function filePrompts(): Record<string, string> {
   return out;
 }
 
-/** Private TEE models only, by level. See RESEARCH.md §3. */
+/** Private TEE models only, by level. See RESEARCH.md §3. The charged thought reads its model from the
+    contract (prompt key `model:<tier>`, `chainWords`); this is what those keys are set to, and the
+    model for the work that is never charged to a pet. */
 export function modelFor(level: number) {
   if (level >= 10) return "qwen/qwen3.5-397b-a17b";
   if (level >= 5) return "Qwen/Qwen3.6-35B-A3B-FP8";
   return "Qwen/Qwen3.8-27B";
+}
+
+/** The model a tier thinks with, as `set_prompts` writes it: model:small, model:medium, model:large. */
+export const modelPrompts = (): Record<string, string> => Object.fromEntries(THOUGHT_TIERS.map((t) => [`model:${t.brain}`, modelFor(t.from)]));
+export const tierOf = (level: number) => [...THOUGHT_TIERS].reverse().find((t) => level >= t.from)!.brain;
+
+/** The words and the model for a charged thought, from the contract only. */
+export function chainWords(blocks: Record<string, string>, level: number, personality: string): { model: string } {
+  const model = blocks[`model:${tierOf(level)}`];
+  const missing = [!blocks.shared && "shared", !blocks[personality] && personality, !model && `model:${tierOf(level)}`].filter(Boolean);
+  if (missing.length) throw new Error(`The pets contract has no ${missing.join(", ")} prompt yet, so no thought can be proven. The admin writes them with set_prompts.`);
+  return { model };
 }
 
 /** What a thought costs the paying pet, in yocto, by its level's brain (lib/pets.ts THOUGHT_TIERS). */
@@ -55,8 +74,9 @@ function ai() {
   return client;
 }
 
+/** The system prompt from `blocks` alone (the contract's, for a charged thought): no fallback words. */
 export function systemPrompt(pet: PetView, memory: PetMemory, waking: boolean, blocks: Record<string, string> = filePrompts(), form?: Form) {
-  const base = assemblePrompt(blocks, { name: pet.name, species: pet.species, personality_id: pet.personality_id, kibble: pet.kibble, balanceText: `$${yoctoToUsd(pet.balance).toFixed(2)}`, mood: pet.mood, age_days: pet.age_days, level: pet.level }, memory, { waking, fallback: filePrompts() });
+  const base = assemblePrompt(blocks, { name: pet.name, species: pet.species, personality_id: pet.personality_id, kibble: pet.kibble, balanceText: `$${yoctoToUsd(pet.balance).toFixed(2)}`, mood: pet.mood, age_days: pet.age_days, level: pet.level }, memory, { waking });
   // a grown pet knows what it grew into (see care-rules.ts)
   return `${base}\n${growth(pet.level)}${form && pet.level >= 5 ? `\n${FORMS[form].line}` : ""}`;
 }
@@ -84,10 +104,18 @@ export type ThoughtResult = {
   pet: PetView;
   signature?: { signing_address?: string; signature?: string; kind?: string; text?: string; verified?: boolean; reason?: string };
   tokens: { prompt: number; completion: number };
-  /** sha256 of the system prompt the enclave was given, committed on chain with the charge */
+  /** sha256 of the exact request body the enclave was sent (model, parameters, messages), committed on chain */
   promptRoot: string;
-  /** where the words came from: the contract, or the file while the contract has none */
-  promptSource: "chain" | "file";
+  /** where the words came from: always the contract now */
+  promptSource: "chain";
+  /** whether the enclave's signature checked out, so the thought was charged with its receipt; an
+      unproven reply is free and marked so in the diary */
+  proven: boolean;
+  /** sha256 of the signed text, as committed on chain (null when unproven) */
+  receipt: string | null;
+  /** the diary snapshot committed with the charge, on NEARFS */
+  memoryRoot: string | null;
+  memoryCid: string | null;
 };
 
 /** One chat completion by hand, keeping the exact bytes sent and received so the enclave's
@@ -103,6 +131,7 @@ async function completeRaw(body: Record<string, unknown>) {
     signal: AbortSignal.timeout(60_000),
   });
   const responseBytes = new Uint8Array(await r.arrayBuffer());
+  // kept as text too, byte for byte, so anyone can recompute sha256(request):sha256(response)
   const text = Buffer.from(responseBytes).toString("utf8");
   if (!r.ok) {
     console.error(`NEAR AI ${r.status}: ${text.slice(0, 300)}`);
@@ -132,7 +161,16 @@ export async function think(petId: string, text: string, payer: string = petId, 
   }
 }
 
+/** Whether pets.kibble.near runs the 28 Oct charge (receipt, tier price, `thinker`, `memory_cid`). */
+const proofContract = () => cached("pets:proof-contract", 10 * 60 * 1000, () => near().view(PETS, "thought_price_of", { level: 1 }).then(() => true, () => false));
+
+/** The exact bytes of a charged thought, kept so the signed text can be recomputed from them. */
+export const thoughtProofKey = (chatId: string) => `misc-thought-${chatId}`;
+export type ThoughtProof = { pet: string; payer: string; model: string; request: string; response: string; signed_text: string | null; signature: string | null; signing_address: string | null; kind: string | null; receipt: string | null; verified: boolean; reason: string | null; at: number };
+
 async function thinkNow(petId: string, text: string, payer: string = petId, from?: Speaker): Promise<ThoughtResult> {
+  // fresh: its memory_root is the snapshot's prev_root, which must be the one the chain holds now
+  forget(`pet:${petId}`);
   const pet = await getPetView(petId);
   if (!pet) throw new Error("No such pet");
   if (pet.mood === "asleep") throw new Error(`${pet.name} is asleep. Feed ${pet.name} to wake it.`);
@@ -141,12 +179,12 @@ async function thinkNow(petId: string, text: string, payer: string = petId, from
   // this thought already holds the memory lease
   const memory = await syncEvents(petId, pet, token?.owner_id ?? "", true);
   const waking = memory.messages.length > 0 && memory.messages[memory.messages.length - 1].content.startsWith("[asleep]");
-  const model = modelFor(pet.level);
+  // the words and the model come from the contract, or there is no thought
   const onChain = await chainPrompts();
-  const promptSource: ThoughtResult["promptSource"] = Object.keys(onChain).length ? "chain" : "file";
+  const { model } = chainWords(onChain, pet.level, pet.personality_id);
+  const promptSource = "chain" as const;
   const form = (await formsIndex().catch(() => ({} as Record<string, Form>)))[petId];
   const system = systemPrompt(pet, memory, waking, onChain, form);
-  const promptRoot = sha256hex(system);
   const messages = [
     { role: "system" as const, content: system },
     ...memory.messages.slice(-12).map((m) => ({ role: m.role, content: m.content })),
@@ -156,7 +194,8 @@ async function thinkNow(petId: string, text: string, payer: string = petId, from
   // the payer must be able to pay before the model runs: an empty bowl or a spent daily cap would
   // otherwise get a free reply (the charge comes after the model call and would just fail)
   const payerView = payer === petId ? pet : await getPetView(payer);
-  // priced by the thinker's brain (its level picks the model), paid and capped on the payer (round-4 audit)
+  // priced by the thinker's brain (its level picks the model), paid and capped on the payer (round-4 audit);
+  // the contract works the same price out itself and refuses any other
   const THOUGHT_COST_YOCTO = thoughtCostYocto(pet.level);
   if (!payerView || payerView.mood === "asleep" || BigInt(payerView.balance) < THOUGHT_COST_YOCTO) throw new Error(`${payerView?.name ?? "The paying pet"} has no kibble to pay for a thought.`);
   const today = Math.floor(Date.now() / 86_400_000);
@@ -179,25 +218,60 @@ async function thinkNow(petId: string, text: string, payer: string = petId, from
     // NEAR AI Cloud extension: skip the thinking phase for a quick in-character reply
     chat_template_kwargs: { enable_thinking: false },
   });
+  // the prompt root covers everything the enclave was sent: model, parameters and every message
+  const promptRoot = sha256hex(requestBytes);
   const reply = completion.choices[0]?.message?.content?.trim() || "...";
   const chatId = completion.id;
-
-  // Commit memory off-chain and its hash on-chain, then charge the pet. Only the brain key can.
   const tokens = { prompt: completion.usage?.prompt_tokens ?? 0, completion: completion.usage?.completion_tokens ?? 0 };
+
+  // The TEE signs every reply. Check the signature against the bytes we exchanged and the model's
+  // attestation BEFORE any charge: only a proven thought is paid for, with the receipt on chain.
+  let signature: ThoughtResult["signature"];
+  try {
+    const sig = await fetchSignature(chatId, model);
+    if (sig) {
+      const verdict = await verifyReply({ model, requestBytes, responseBytes, sig });
+      // a gateway signature doesn't bind the model, so it doesn't prove which brain thought
+      const bound = verdict.verified && verdict.signedBy === "model";
+      signature = { signing_address: sig.signing_address, signature: sig.signature, kind: sig.signature_kind, text: sig.text, verified: bound, reason: bound ? undefined : verdict.reason ?? "signed by the gateway, not the model" };
+    } else {
+      signature = { verified: false, reason: "no signature from the enclave" };
+    }
+  } catch (e) {
+    signature = { verified: false, reason: e instanceof Error ? e.message.slice(0, 120) : "the signature could not be checked" };
+  }
+  const proven = signature.verified === true && !!signature.text;
+  const receipt = proven ? sha256hex(signature.text!) : null;
+  // the exact bytes, so anyone can recompute the signed text
+  const proof: ThoughtProof = { pet: petId, payer, model, request: Buffer.from(requestBytes).toString("utf8"), response: Buffer.from(responseBytes).toString("utf8"), signed_text: signature.text ?? null, signature: signature.signature ?? null, signing_address: signature.signing_address ?? null, kind: signature.kind ?? null, receipt, verified: proven, reason: signature.reason ?? null, at: Date.now() };
+  await insertDoc(thoughtProofKey(chatId), "misc", proof).catch(() => undefined);
+
   const before = await loadMemory(petId);
   const updated = await appendMessages(petId, [
     { role: "user", content: text, at: Date.now(), ...(from ? { from } : {}) },
-    { role: "assistant", content: reply, at: Date.now(), cost: THOUGHT_COST_YOCTO.toString(), chatId, model, tokens, promptRoot },
+    { role: "assistant", content: reply, at: Date.now(), cost: proven ? THOUGHT_COST_YOCTO.toString() : "0", chatId, model, tokens, promptRoot, ...(receipt ? { receipt } : {}), ...signature },
   ]);
-  const memoryRoot = memoryRootOf(updated);
-  const outcome = await brainForPets()
+
+  if (!proven) {
+    // free and marked unproven: nothing is charged, and no root is committed for a turn the chain can't back
+    forget(`pet:${petId}`);
+    return { reply, chatId, model, cost: "0", pet, signature, tokens, promptRoot, promptSource, proven: false, receipt: null, memoryRoot: null, memoryCid: null };
+  }
+
+  // the diary snapshot (v2: summary, turns, events, tricks, and the root before it) goes on NEARFS;
+  // its sha256 is the memory root, and its CID is built from that root (the contract checks the pair)
+  const snapshot = snapshotOf(petId, updated, pet.memory_root ?? null);
+  const bytes = snapshotBytes(snapshot);
+  const memoryRoot = snapshotRoot(snapshot);
+  const memoryCid = cidOfRoot(memoryRoot);
+  // until the 28 Oct contract is live it ignores `thinker` and would put the host's root on the payer
+  const visitorRoot = payer === petId || (await proofContract());
+  const charge = brainForPets()
     .call<{ status?: { SuccessValue?: string } }>(
       PETS,
       "charge_inference",
-      // when another pet pays, its own memory root is left as it is (its next thought recommits it)
-      payer === petId
-        ? { pet_id: petId, cost: THOUGHT_COST_YOCTO.toString(), memory_root: memoryRoot, prompt_root: promptRoot }
-        : { pet_id: payer, cost: THOUGHT_COST_YOCTO.toString(), memory_root: null, prompt_root: null },
+      // a visitor pays at the host's price, and the host's diary root is committed (`thinker`)
+      { pet_id: payer, cost: THOUGHT_COST_YOCTO.toString(), memory_root: visitorRoot ? memoryRoot : null, prompt_root: visitorRoot ? promptRoot : null, receipt, chat_id: chatId, thinker: payer === petId ? null : petId, memory_cid: visitorRoot ? memoryCid : null },
       { gas: "30 Tgas" },
     )
     .catch(async (e: unknown) => {
@@ -205,40 +279,17 @@ async function thinkNow(petId: string, text: string, payer: string = petId, from
       await saveMemory(petId, before).catch(() => undefined);
       throw e;
     });
-  // the prover shows the exact words of the last thought beside the hash the chain holds
-  if (payer === petId) {
-    const m = await loadMemory(petId);
-    m.lastPrompt = { system, root: promptRoot, memoryRoot, chatId, at: Date.now(), source: promptSource };
-    await saveMemory(petId, m);
-  }
+  const [outcome] = await Promise.all([charge, publishSnapshot(bytes)]);
+  // the prover shows the exact request of the last thought beside the hash the chain holds
+  const m = await loadMemory(petId);
+  m.lastPrompt = { system, request: proof.request, root: promptRoot, memoryRoot, memoryCid, prevRoot: snapshot.prev_root, chatId, at: Date.now(), source: promptSource };
+  await saveMemory(petId, m);
   forget(`pet:${petId}`);
   forget(`pet:${payer}`);
   // The contract returns the updated PetView; it is base64 JSON in the outcome.
   const encoded = outcome?.status?.SuccessValue;
   const chargedView: PetView = encoded ? (JSON.parse(Buffer.from(encoded, "base64").toString("utf8")) as PetView) : (await getPetView(petId)) ?? pet;
   const charged = payer === petId ? chargedView : ((await getPetView(petId)) ?? pet);
-
-  // The TEE signs every reply: fetch the signature, check it against the bytes we exchanged
-  // and the model's attestation, and keep the verdict with the reply.
-  let signature: ThoughtResult["signature"];
-  try {
-    const sig = await fetchSignature(chatId, model);
-    if (sig) {
-      const verdict = await verifyReply({ model, requestBytes, responseBytes, sig });
-      signature = { signing_address: sig.signing_address, signature: sig.signature, kind: sig.signature_kind, text: sig.text, verified: verdict.verified, reason: verdict.reason };
-    } else {
-      signature = { verified: false, reason: "no signature yet" };
-    }
-    // keep the receipt with the reply so the page can show proof for past replies too
-    const m = await loadMemory(petId);
-    const last = m.messages[m.messages.length - 1];
-    if (last?.chatId === chatId) {
-      Object.assign(last, signature);
-      await saveMemory(petId, m);
-    }
-  } catch {
-    /* the receipt is optional; the charge already happened */
-  }
 
   // fold old turns into the summary once the log is long; not charged to the pet
   if (updated.messages.length >= FOLD_AT) foldMemory(petId).catch(() => undefined);
@@ -253,6 +304,10 @@ async function thinkNow(petId: string, text: string, payer: string = petId, from
     tokens,
     promptRoot,
     promptSource,
+    proven: true,
+    receipt,
+    memoryRoot,
+    memoryCid,
   };
 }
 

@@ -7,6 +7,7 @@ import { useWallet, nearToYocto, describeTxError } from "@/lib/wallet";
 import { loadSession } from "@/lib/session";
 import { cachedToken, guestOwnerToken, walletOwnerToken } from "@/lib/chat-auth";
 import { PETS } from "@/lib/guest-sign";
+import { ownerCalls, type PetsCall } from "@/lib/owner-sign";
 import { DYES, ITEM_ART, LOOKS, OUTFIT_SLOT, SCENES, SEASON_END, SPONSOR_MIN_NEAR, VOICES, cutoutFor, layersFor, lookBySku, notSold, outfitSlug, outfitsOf, type LookDef, type Worn } from "@/lib/looks";
 import { LayeredPet } from "@/components/layered-pet";
 import { Pet3D } from "@/components/pet3d/pet3d";
@@ -171,17 +172,21 @@ export function ShopClient() {
     if (!r.ok) throw new Error(d.error ?? "That did not go through");
     return d;
   };
-  /** Put the fitting room's outfit on for real: classic pieces through the classic wardrobe (which
-      buys any it doesn't own, from the bowl), shop pieces slot by slot. */
-  const applyOutfits = async (tok: string) => {
+  /** Put the fitting room's outfit on for real, signed by the owner: classic pieces through the classic
+      wardrobe (set_outfit, which buys any it doesn't own, from the bowl), shop pieces slot by slot
+      (equip_look). Returns the classic outfit when it changed, for the diary. */
+  const outfitCalls = (): { calls: PetsCall[]; classic: string[] | null } => {
+    const calls: PetsCall[] = [];
     const classic = OUTFIT_SLOTS.map((s) => fit[s]).filter((x): x is string => !!x && CLASSIC_SKUS.includes(x));
     const before = [...(mine!.outfit ?? [])].sort().join(",");
-    if (classic.slice().sort().join(",") !== before) await post(`/api/pet/${mine!.id}/outfit`, { token: tok, worn: classic });
+    const changed = classic.slice().sort().join(",") !== before;
+    if (changed) calls.push({ method: "set_outfit", args: { pet_id: mine!.id, worn: classic } });
     for (const s of OUTFIT_SLOTS) {
       const want = fit[s] && !CLASSIC_SKUS.includes(fit[s]!) ? fit[s] : null;
       // a classic piece put on just now already took this slot back from any shop look
-      if (want !== (classic.some((c) => OUTFIT_SLOT[c] === s) ? null : worn[s] ?? null)) await post("/api/shop/wear", { pet: mine!.id, slot: s, sku: want, token: tok });
+      if (want !== (classic.some((c) => OUTFIT_SLOT[c] === s) ? null : worn[s] ?? null)) calls.push({ method: "equip_look", args: { pet_id: mine!.id, slot: s, sku: want } });
     }
+    return { calls, classic: changed ? classic : null };
   };
 
   const checkout = async () => {
@@ -210,12 +215,20 @@ export function ShopClient() {
             throw new Error(`${shopBuys.slice(0, i).map((b) => b.name).join(", ")} went through; the rest did not: ${describeTxError(e)}`);
           }
         }
-      } else {
-        for (const b of shopBuys) await post("/api/shop/buy", { pet: mine.id, sku: b.sku, arg: b.kind === "rename" ? newName.trim() : undefined, token: await tk() });
       }
+      // from the bowl, everything is signed by the owner (wallet or guest key): the server can't spend a bowl
+      const calls: PetsCall[] = pay === "wallet" ? [] : shopBuys.map((b) => ({ method: "buy_look", args: { pet_id: mine.id, sku: b.sku, arg: b.kind === "rename" ? newName.trim() : null } }));
       // classic pieces always come from the bowl (the classic wardrobe), and putting one on buys it
-      if (classicBuy || wears.some((w) => (OUTFIT_SLOTS as readonly string[]).includes(w))) await applyOutfits(await tk());
-      for (const k of wears.filter((w) => !(OUTFIT_SLOTS as readonly string[]).includes(w))) await post("/api/shop/wear", { pet: mine.id, slot: k, sku: fit[k], token: await tk() });
+      const outfits = classicBuy || wears.some((w) => (OUTFIT_SLOTS as readonly string[]).includes(w)) ? outfitCalls() : { calls: [], classic: null };
+      calls.push(...outfits.calls);
+      for (const k of wears.filter((w) => !(OUTFIT_SLOTS as readonly string[]).includes(w))) calls.push({ method: "equip_look", args: { pet_id: mine.id, slot: k, sku: fit[k] } });
+      if (calls.length) await ownerCalls(mine.owner, wallet, calls);
+      // the diary notes what landed (the server reads it back from chain); a missed note costs nothing
+      const tok = await tk().catch(() => null);
+      if (tok) {
+        for (const b of shopBuys) await post("/api/shop/buy", { pet: mine.id, sku: b.sku, arg: b.kind === "rename" ? newName.trim() : undefined, token: tok }).catch(() => undefined);
+        if (outfits.classic?.length) await post(`/api/pet/${mine.id}/outfit`, { token: tok, worn: outfits.classic }).catch(() => undefined);
+      }
       setExtras([]); setNewName("");
       setNote({ tone: "ok", text: buys.length ? `Done: ${buys.map((b) => b.name).join(", ")} for ${mine.name}.` : `${mine.name} is wearing the new look.` });
       setBump((b) => b + 1);

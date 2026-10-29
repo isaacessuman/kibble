@@ -30,13 +30,30 @@ export function retryGate(attempts: number, lastAt: number, now: number, max = 3
     champion's Sunday-title count read before the award was sent; the contract adds one title with
     every tournament award, so a higher count now means the prize was paid. Without both numbers
     nothing is sent again: a person checks (never pay twice). */
-export type PrizeClaim = { state: "paying" | "paid" | "failed"; at: number; titlesBefore?: number };
+export type PrizeClaim = { state: "waiting" | "paying" | "paid" | "failed" | "no-prize"; at: number; titlesBefore?: number; marketId?: string };
 export function prizeAction(c: PrizeClaim, titlesNow: number | null, now: number): "done" | "wait" | "mark-paid" | "pay" | "review" {
   if (c.state === "paid") return "done";
   // a send in flight (or one that just failed) gets time to land before anyone looks again
   if (now - c.at < (c.state === "paying" ? 10 : 50) * 60_000) return "wait";
   if (c.titlesBefore === undefined || titlesNow === null) return "review";
   return titlesNow > c.titlesBefore ? "mark-paid" : "pay";
+}
+
+/** What the chain says about a week's prize: the Odds market's status and its final winner (status
+    "resolved" only), and the pets contract's `award_of_market` (undefined when that view isn't deployed,
+    in which case the champion's title count before and now stands in for it, as `prizeAction`). */
+export type PrizeChain = { status: "open" | "resolved" | "void" | null; winner: string | null; awardedTo: string | null | undefined; titlesNow: number | null };
+
+/** The prize follows the chain (28 Oct): it goes only to the winner Kibble Odds finalized, once the
+    market is final, and never twice (the contract pays once per market and says to whom). */
+export function prizeStep(c: PrizeClaim, chain: PrizeChain, now: number): "done" | "wait" | "mark-paid" | "pay" | "no-prize" | "review" {
+  if (c.state === "paid" || c.state === "no-prize") return "done";
+  if (chain.awardedTo) return "mark-paid";
+  if (chain.status === "void") return "no-prize";
+  if (chain.status !== "resolved" || !chain.winner) return "wait";
+  if (chain.awardedTo === null) return c.state === "paying" && now - c.at < 10 * 60_000 ? "wait" : "pay";
+  // the contract can't say: never send twice, fall back on the titles
+  return c.state === "waiting" ? "pay" : prizeAction(c, chain.titlesNow, now);
 }
 
 /** The duel id a create_duel transaction made, from the arena's own log in its callback ("duel 12

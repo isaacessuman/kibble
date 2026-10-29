@@ -12,8 +12,10 @@ export type StoredMessage = {
   model?: string; signing_address?: string; signature?: string; kind?: string; tokens?: { prompt: number; completion: number };
   /** the signed text, whether it checked out against the attested key, and why not if it did not */
   text?: string; verified?: boolean; reason?: string;
-  /** sha256 of the system prompt this reply was thought with */
+  /** sha256 of the exact request body this reply was thought with (before 28 Oct: of the system prompt) */
   promptRoot?: string;
+  /** sha256 of the enclave's signed text, committed on chain with the charge; absent on an unproven (free) reply */
+  receipt?: string;
   /** who said a user turn: the owner, a paying visitor, another pet, or the town setting a scene.
       Kept as data, so the memory fold never has to guess it from the words (outside the memory hash). */
   from?: Speaker;
@@ -25,7 +27,9 @@ export type PetEvent = { kind: EventKind; at: number; text: string; ref?: string
 export type Snapshot = { balance: string; fed_by: number; duel_wins: number; duel_losses: number; jobs_done: number; earned: string; level: number; owner: string };
 export type Trick = { name: string; phrase: string; at: number };
 /** The exact words the enclave was given for the last charged thought, so the prover can show them beside the hash on chain. */
-export type LastPrompt = { system: string; root: string; memoryRoot: string; chatId: string; at: number; source: "chain" | "file" };
+/** `request`: the exact request body (from 28 Oct), whose sha256 is `root`; before, `root` was sha256 of `system`.
+    `memoryCid`/`prevRoot`: the v2 diary snapshot committed with it on NEARFS, and the root before it. */
+export type LastPrompt = { system: string; request?: string; root: string; memoryRoot: string; memoryCid?: string; prevRoot?: string | null; chatId: string; at: number; source: "chain" | "file" };
 export type PetMemory = { summary: string; messages: StoredMessage[]; events: PetEvent[]; snapshot?: Snapshot; tricks: Trick[]; ownerName?: string; lastDreamAt?: number; lastPrompt?: LastPrompt };
 
 const MAX_MESSAGES = 40;

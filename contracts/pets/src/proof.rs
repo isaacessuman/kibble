@@ -1,0 +1,150 @@
+//! What makes the brain's word checkable (28 Oct verifiability pass).
+//!
+//! - A thought is charged at the price of the thinker's tier, worked out here, never the brain's
+//!   number, and only with the enclave's receipt: sha256 of the text NEAR AI Cloud's TEE signed
+//!   ("<model>:<sha256 request>:<sha256 response>") and the chat id to fetch that signature by. The
+//!   charge's event names both, and the model the tier is meant to use (prompt key `model:<tier>`).
+//! - A diary snapshot is published on NEARFS as one raw block; its CID (CIDv1, raw, sha256) is built
+//!   from `memory_root` here, so the CID recorded always names the bytes the root is the hash of.
+//! - Tournament prizes and Sunday sponsorships go only to the winner Kibble Odds finalized for that
+//!   week (`check_champion`), read across contracts from odds.<root>.
+//! - Config changes wait a day in the open (`ConfigNext`), like the Odds brain.
+//!
+//! All state is in side maps keyed by `StorageKey`, so no migration is needed.
+
+use crate::*;
+
+/// What a thought costs by the thinker's level, in yoctoNEAR: apps/web/lib/pets.ts THOUGHT_TIERS.
+pub const THOUGHT_TIERS: [(u32, u128, &str); 3] = [
+    (1, 1_200_000_000_000_000_000_000, "small"),   // 0.0012 NEAR
+    (5, 1_800_000_000_000_000_000_000, "medium"),  // 0.0018 NEAR
+    (10, 3_000_000_000_000_000_000_000, "large"),  // 0.003 NEAR
+];
+
+fn tier(level: u32) -> (u32, u128, &'static str) {
+    *THOUGHT_TIERS.iter().rev().find(|t| level >= t.0).unwrap_or(&THOUGHT_TIERS[0])
+}
+
+pub fn thought_price(level: u32) -> u128 {
+    tier(level).1
+}
+
+/// "small", "medium" or "large": the prompt key `model:<tier>` holds the model that tier thinks with.
+pub fn thought_tier(level: u32) -> &'static str {
+    tier(level).2
+}
+
+/// Lowercase hex of exactly `n` characters.
+pub fn is_hex(s: &str, n: usize) -> bool {
+    s.len() == n && s.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+}
+
+/// A chat completion id as NEAR AI Cloud gives it ("chatcmpl-…"): 1 to 128 of [A-Za-z0-9_.:-].
+pub fn is_chat_id(s: &str) -> bool {
+    (1..=128).contains(&s.len()) && s.bytes().all(|b| b.is_ascii_alphanumeric() || b"_.:-".contains(&b))
+}
+
+/// The CIDv1 of a raw block whose sha256 is `root` (64 hex): multibase "b" + base32 (RFC 4648,
+/// lowercase, no padding) of [0x01 version, 0x55 raw, 0x12 sha2-256, 0x20 length, digest].
+pub fn cid_of_root(root: &str) -> String {
+    require!(is_hex(root, 64), "memory_root must be 64 lowercase hex characters");
+    let mut bytes = vec![0x01u8, 0x55, 0x12, 0x20];
+    for i in 0..32 {
+        bytes.push(u8::from_str_radix(&root[2 * i..2 * i + 2], 16).unwrap());
+    }
+    const ALPHABET: &[u8; 32] = b"abcdefghijklmnopqrstuvwxyz234567";
+    let mut out = String::from("b");
+    let (mut acc, mut bits) = (0u32, 0u32);
+    for b in bytes {
+        acc = (acc << 8) | b as u32;
+        bits += 8;
+        while bits >= 5 {
+            bits -= 5;
+            out.push(ALPHABET[((acc >> bits) & 31) as usize] as char);
+        }
+    }
+    if bits > 0 {
+        out.push(ALPHABET[((acc << (5 - bits)) & 31) as usize] as char);
+    }
+    out
+}
+
+/// The last diary snapshot the brain published for a pet: the root it is the hash of, its NEARFS CID,
+/// the root before it (the hash chain), the snapshot format and when.
+#[near(serializers = [borsh, json])]
+#[derive(Clone, Debug, PartialEq)]
+pub struct MemorySnap {
+    pub root: String,
+    pub cid: String,
+    pub prev_root: Option<String>,
+    /// 2: the snapshot is the canonical JSON of {version, pet_id, prev_root, summary, messages,
+    /// events, tricks} (packages/kibble-kit memory.ts `snapshotOf`). Roots with no snapshot are v1.
+    pub version: u8,
+    pub at: U64,
+}
+
+pub const SNAPSHOT_VERSION: u8 = 2;
+
+pub(crate) fn snaps() -> LookupMap<TokenId, MemorySnap> {
+    LookupMap::new(StorageKey::MemorySnaps)
+}
+
+/// The Odds contract the prizes follow: odds.<root>, beside this one (odds.kibble.near on mainnet).
+/// Derived, not configured, so no key can point the prizes at another contract.
+pub fn odds_account() -> AccountId {
+    let me = env::current_account_id();
+    let root = me.as_str().split_once('.').map(|(_, r)| r).unwrap_or(me.as_str());
+    format!("odds.{}", root).parse().expect("odds account")
+}
+
+pub const GAS_FOR_MARKET: Gas = Gas::from_tgas(25);
+pub const GAS_FOR_PAYOUT: Gas = Gas::from_tgas(25);
+
+/// Whether a week (as a prize names it: "2026-W44", or "W44") is the week of an Odds tournament market
+/// (the app opens them under "W44"). A year, when given, must be the ISO year of the market's close.
+fn same_week(week: &str, market_week: &str, close_at_ns: u64) -> bool {
+    if week == market_week {
+        return true;
+    }
+    match week.split_once('-') {
+        Some((year, short)) => short == market_week && iso_week_of(close_at_ns / 1_000_000_000).starts_with(&format!("{}-", year)),
+        None => false,
+    }
+}
+
+/// Odds' `get_market` answer, checked: a tournament market for `week`, resolved (final), whose winning
+/// outcome is `pet_id`. Ok(()) or the reason it is not.
+pub fn check_champion(market: &serde_json::Value, week: &str, pet_id: &str) -> Result<(), String> {
+    if market.is_null() {
+        return Err("Kibble Odds has no such market".into());
+    }
+    if market["kind"]["kind"].as_str() != Some("tournament") {
+        return Err("That market is not a Sunday tournament".into());
+    }
+    let close_at = market["close_at"].as_str().and_then(|s| s.parse::<u64>().ok()).unwrap_or(0);
+    if !same_week(week, market["kind"]["week"].as_str().unwrap_or(""), close_at) {
+        return Err("That market is for another week".into());
+    }
+    if market["status"].as_str() != Some("resolved") {
+        return Err("The market's result is not final yet".into());
+    }
+    let winner = market["winner"].as_u64().ok_or("The market has no winner")? as usize;
+    let champion = market["outcomes"].get(winner).and_then(|v| v.as_str()).ok_or("The market's winner is not in its field")?;
+    if champion != pet_id {
+        return Err(format!("Kibble Odds says pet {} won that week, not pet {}", champion, pet_id));
+    }
+    Ok(())
+}
+
+/// Odds markets whose tournament prize has been paid: one award per market, ever.
+pub(crate) fn awarded() -> LookupMap<u64, TokenId> {
+    LookupMap::new(StorageKey::AwardedMarkets)
+}
+
+/// A config change waiting out its day: (the new config, when it may be applied).
+pub(crate) fn config_next() -> LookupMap<u8, (Config, u64)> {
+    LookupMap::new(StorageKey::ConfigNext)
+}
+
+/// How long a config change (brain, fees, base URL, admin) waits before it can be applied.
+pub const CONFIG_LOCK_NS: u64 = NANOS_PER_DAY;

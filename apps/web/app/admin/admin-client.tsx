@@ -40,7 +40,7 @@ type Props = {
   /** each pet's Odds hold end on the pets contract (ms), or null */
   holds: Record<string, number | null>;
   /** Sunday sponsorships waiting for the admin to pay their champion (the brain key can't) */
-  sponsorsDue: Array<{ week: string; champion: string; amount: string }>;
+  sponsorsDue: Array<{ week: string; champion: string; amount: string; marketId: string }>;
   /** Telegram Stars: /paysupport messages this week and paid orders whose delivery needs a look (counts only) */
   starsHelp?: { requests: number; review: number };
   /** the round-3 safety controls' state (design A, light): paused markets, brain change, results waiting, owed payouts, stuck duels */
@@ -137,7 +137,7 @@ export function AdminClient(p: Props) {
   // the pets contract's slack is the admin's own treasury, so only the arena's headroom is checked here
   for (const [a, h] of Object.entries(headroom)) if (a !== PETS && toNear(h.free) < 0.3) alerts.push({ tone: "warn", text: `${a} has ${fmt(h.free, 2)} NEAR of storage headroom.`, action: { label: "Send 1 NEAR", go: () => void run(`t-${a}`, () => wallet.transfer(a, nearToYocto(1)), `Sent 1 NEAR to ${a}.`) } });
   for (const s of p.sponsorsDue ?? []) {
-    alerts.push({ tone: "warn", text: `The ${s.week} sponsorship (${(Number(BigInt(s.amount) / 10n ** 21n) / 1000).toFixed(2)} NEAR) is due to its champion, pet #${s.champion}. Only the admin can pay it.`, action: { label: "Pay it", go: () => void run(`sponsor-${s.week}`, async () => { await wallet.call(PETS, "pay_sponsor", { week: s.week, pet_id: s.champion }, "1", "30000000000000"); }, `Paid the ${s.week} sponsorship to pet #${s.champion}.`) } });
+    alerts.push({ tone: "warn", text: `The ${s.week} sponsorship (${(Number(BigInt(s.amount) / 10n ** 21n) / 1000).toFixed(2)} NEAR) is due to its champion, pet #${s.champion} (final on Kibble Odds market #${s.marketId}; the contract checks it). Only the admin can pay it.`, action: { label: "Pay it", go: () => void run(`sponsor-${s.week}`, async () => { await wallet.call(PETS, "pay_sponsor", { week: s.week, pet_id: s.champion, market_id: s.marketId }, "1", "100000000000000"); }, `Paid the ${s.week} sponsorship to pet #${s.champion}.`) } });
   }
   if (p.starsHelp?.review) alerts.push({ tone: "bad", text: `${p.starsHelp.review} paid Stars order${p.starsHelp.review === 1 ? "" : "s"} could not be confirmed as delivered. Check each order's transaction before refunding or sending again.` });
   if (p.starsHelp?.requests) alerts.push({ tone: "warn", text: `${p.starsHelp.requests} Stars help request${p.starsHelp.requests === 1 ? "" : "s"} this week; they are forwarded to the team's Telegram chat.` });

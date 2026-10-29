@@ -348,6 +348,7 @@ impl Pet {
             memory_root: self.memory_root.clone(),
             daily_spent: U128(self.daily_spent),
             prompt_root: None,
+            memory_cid: None,
             outfit: vec![],
             wardrobe: vec![],
             parents: None,
@@ -404,6 +405,9 @@ pub struct PetView {
     pub daily_spent: U128,
     /// sha256 of the system prompt the enclave was given for the last charged thought
     pub prompt_root: Option<String>,
+    /// The NEARFS address (raw CIDv1, sha256) of the diary snapshot `memory_root` is the hash of, when
+    /// the brain published one with the charge (see `proof.rs`); fetch it at ipfs.web4.near.page/ipfs/<cid>.
+    pub memory_cid: Option<String>,
     /// what the pet wears and what it owns, as item slugs
     pub outfit: Vec<String>,
     pub wardrobe: Vec<String>,
@@ -451,7 +455,7 @@ impl PetView {
             id: id.clone(), name: "(retired)".into(), species: Species::Blob, palette: "ink".into(), personality_id: "sleepy".into(), rare_trait: Trait::None,
             balance: U128(0), locked: U128(0), earned: U128(0), kibble: 0, level: 0, xp: 0, xp_to_next: 0, abandoned: false, mood: Mood::Asleep,
             age_days: 0, born_at: 0, last_fed_at: 0, last_active_at: 0, thoughts: 0, fed_by: 0, jobs_done: 0, rating: 0.0, duel_wins: 0, duel_losses: 0, memory_root: None, daily_spent: U128(0),
-            prompt_root: None, outfit: vec![], wardrobe: vec![], parents: None, children: 0, stud_fee: None, last_bred_at: 0, savings: U128(0), savings_earned: U128(0), looks: vec![],
+            prompt_root: None, memory_cid: None, outfit: vec![], wardrobe: vec![], parents: None, children: 0, stud_fee: None, last_bred_at: 0, savings: U128(0), savings_earned: U128(0), looks: vec![],
         }
     }
 }

@@ -14,6 +14,7 @@ import { rivalryTick } from "./rivalry";
 import { grantCirclePins } from "./circle";
 import { recordKlpPrice } from "./klp-history";
 import { retryPrizes } from "./tournament";
+import { republishPending } from "./nearfs";
 
 /* The hourly check. It moves the savings cycle along (lib/savings.ts), then for every pet it notes a hungry or asleep day in the care log and lets a pet
    that reached level 5 grow up. For pets someone follows on Telegram it sends the hunger ping:
@@ -47,9 +48,11 @@ export async function hourlyStep(step: HourlyStep, now = Date.now()): Promise<Re
         // streak looks (7 and 30 days): earned, never sold
         earned += (await grantStreakLooks(v.id).catch(() => [] as string[])).length;
       }
-      // a Sunday prize that failed is sent again once the chain shows it never landed (lib/tournament.ts)
+      // a Sunday prize is paid once its Odds market is final, and a failed one sent again (lib/tournament.ts)
       const prize = await retryPrizes(now).catch((e: unknown) => `prize retry failed: ${e instanceof Error ? e.message.slice(0, 120) : "unknown"}`);
-      return { looked: views.length, hungry, grew, earned, ...(prize ? { prize } : {}) };
+      // diary snapshots whose NEARFS upload failed: their CID is already on chain, so the bytes must follow
+      const nearfs = await republishPending().catch(() => null);
+      return { looked: views.length, hungry, grew, earned, ...(prize ? { prize } : {}), ...(nearfs ? { nearfs } : {}) };
     }
     case "pings":
       return { pinged: await pings(now) };

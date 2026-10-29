@@ -18,9 +18,10 @@ Run `pnpm verify` to check the ✓ rows against NEAR mainnet yourself. It needs 
 | Prediction-market prices, fees, payouts and refunds | LMSR in the odds contract | Contract ✓ |
 | Backer pool pricing (worst/best case averaged over an hour), 40%/90% exposure caps | Odds contract | Contract ✓ |
 | Fee split: half to the pet; the house half shared between backers and Kibble; referrals paid from Kibble's share; 15% of a backer's gain | Odds contract constants | Contract ✓ |
-| What a thought costs a pet, and that a thought really ran | Daily cap on chain; the price and the proof of inference come from the server | **Trusted** (being made receipt-bound: the contract will price each thought and record its enclave receipt) |
-| Looks bought from a pet's bowl | Brain key, after checking the owner's session | **Trusted** (being moved to owner-signed calls) |
-| Tournament prize (0.05 NEAR) | Paid to the server's champion | **Trusted** (being tied to the champion committed on chain) |
+| What a thought costs a pet, and that a thought really ran | The contract prices each thought by the thinker's tier (0.0012 / 0.0018 / 0.003 NEAR) and refuses any other cost; every charge carries the enclave receipt (sha256 of the signed text) and chat id in its `thought` event; the app charges only replies whose signature it verified, an unproven reply is free | Contract (price, receipt present) + Signed (checked off chain: fetch the signature by chat id, hash it, compare) — pets release of 28 Oct, deploy pending |
+| Looks and clothes bought from a pet's bowl | Only the owner's own signature (wallet, or the guest's own key via the relayer); the brain's key has no method that spends a bowl except `charge_inference` | Contract — pets release of 28 Oct, deploy pending |
+| Tournament prize (0.05 NEAR) and Sunday sponsorship | The pets contract reads the week's Kibble Odds market (`get_market` on odds.kibble.near) and pays only its resolved winner, once per market (`award_of_market`) | Contract — pets release of 28 Oct, deploy pending |
+| Pets config (brain, fees, media URL, admin) | `set_config` is announced on chain and can be applied only a day later (`config_pending`, `apply_config`) | Contract — pets release of 28 Oct, deploy pending. Arena: not yet (TODO, arena owned by another workstream) |
 | Cross-chain feeds and bets | The 1-Click message (pet, beneficiary, fee) is built by the server | **Trusted** (the message will be shown and checked in the browser) |
 | Telegram Stars purchases | Delivered by the shelter account | **Trusted** |
 
@@ -50,7 +51,7 @@ Run `pnpm verify` to check the ✓ rows against NEAR mainnet yourself. It needs 
 | What | How it's guaranteed | Status |
 |---|---|---|
 | A reply came from a private enclave model | Enclave signature, checked in `/prove` | Signed (checked off chain) |
-| The pet's memory wasn't altered | `memory_root` on chain; recompute from `/api/pet/<id>/verify` | Published ✓ (diary events and snapshots are being added, stored on NEAR-native content-addressed storage) |
-| The prompt the pet runs on | Prompt blocks on chain; `prompt_root` per thought | Published (being extended to the exact request body, including the model) |
+| The pet's memory wasn't altered | Each charged thought publishes the diary snapshot (summary, conversation, events, tricks, previous root) on NEARFS; `memory_root` is its sha256 and `memory_cid` the CID the contract builds from that root; `prev_root` chains every commitment (`memory_snapshot_of`). Fetch `https://ipfs.web4.near.page/ipfs/<cid>` and hash it | Published + Contract (CID↔root) — pets release of 28 Oct, deploy pending. Older roots verify under the v1 rules |
+| The prompt the pet runs on | Prompt blocks and the model per tier (`model:small/medium/large`) on chain, no fallback; `prompt_root` = sha256 of the exact request body (model, parameters, messages), kept byte for byte with the response | Published — pets release of 28 Oct, deploy pending |
 
 The **Trusted** rows marked "being…" are in progress for the hackathon. This page is updated as each one ships.
