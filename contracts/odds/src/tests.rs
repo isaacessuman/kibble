@@ -594,10 +594,15 @@ fn a_flagged_proposal_waits_for_the_admin_and_a_right_flag_gets_its_bond_back() 
     assert!(c.get_market(U64(id)).unwrap().final_at.is_none());
     assert!(panics(&mut c, |c| { ctx(bob(), 0, T0 + 10 * HOUR); c.finalize(U64(id)); }), "flagged: no finalise");
     assert!(panics(&mut c, |c| { ctx(brain(), 0, T0 + 3 * HOUR); c.settle_flagged(U64(id), Some(0)); }), "admin only");
+    // since 28 Oct the admin can't name another result over a signed verdict: confirm it or void it
     ctx(admin(), 1, T0 + 3 * HOUR);
-    c.settle_flagged(U64(id), Some(0)); // the flag was right: Yes
+    rule_now(&mut c, id, Some(0));
+    assert!(panics(&mut c, |c| { c.settle_flagged(U64(id), Some(0)); }), "no override of a checked result");
+    ctx(admin(), 1, T0 + 3 * HOUR);
+    rule_now(&mut c, id, None);
+    c.settle_flagged(U64(id), None); // the flag was right: the market is void and everyone refunded
     let m = c.get_market(U64(id)).unwrap();
-    assert_eq!((m.status, m.winner), (Status::Resolved, Some(0)));
+    assert_eq!(m.status, Status::Void);
     assert!(c.position(U64(id), alice()).unwrap().claimable.0 > 0);
 }
 
@@ -608,16 +613,20 @@ fn a_wrong_flag_loses_its_bond_and_a_flag_nobody_settles_voids_the_market() {
     ctx(bob(), NEAR / 10, T0 + 2 * HOUR);
     c.flag(U64(id), "no".into());
     ctx(admin(), 1, T0 + 3 * HOUR);
-    c.settle_flagged(U64(id), Some(1)); // the proposal stands: the bond goes to the treasury
-    let kept = c.book().treasury.0;
+    rule_now(&mut c, id, Some(1));
+    let (t_before, cut) = (c.book().treasury.0, c.markets.get(&id).unwrap().fee_treasury * PROTOCOL_CUT_BPS / BPS);
+    c.settle_flagged(U64(id), Some(1)); // the proposal stands: the bond goes to the backers
+    assert_eq!(c.book().treasury.0 - t_before, cut, "Kibble keeps its fee cut, none of the bond");
     // the same market where the flag was right: the bond goes back, so the treasury has exactly it less
     let mut r = setup();
     let id = proposed_riddle(&mut r);
     ctx(bob(), NEAR / 10, T0 + 2 * HOUR);
     r.flag(U64(id), "yes".into());
     ctx(admin(), 1, T0 + 3 * HOUR);
-    r.settle_flagged(U64(id), Some(0));
-    assert_eq!(kept, r.book().treasury.0, "since 28 Oct a wrong flag's bond goes to the backers, so the treasury is the same either way");
+    rule_now(&mut r, id, None);
+    let t_r = r.book().treasury.0;
+    r.settle_flagged(U64(id), None); // the flag was right: a void, and the bond goes back
+    assert_eq!(r.book().treasury.0, t_r, "a void keeps no fees and no bond");
     // a second market: flagged, never settled. Since the 26 Oct audit (O19) the disputed result no
     // longer stands after three days: the market is void and everyone is refunded (a guardian's lapsed
     // hold must never become the result it held). Since round 4 (A6) the flagger's bond waits for the
@@ -1436,6 +1445,7 @@ fn audit_brain_key_alone_can_no_longer_drain_a_market_reserve() {
     assert!(panics(&mut c, |c| { ctx(bob(), 0, T0 + 30 * HOUR); c.finalize(U64(id)); }), "a held result is not finalised");
     // the admin voids it: bob gets his money back at most, and the pool loses nothing
     ctx(admin(), 1, T0 + 3 * HOUR);
+    rule_now(&mut c, id, None);
     c.settle_flagged(U64(id), None);
     let claim = c.position(U64(id), bob()).unwrap().claimable.0;
     assert!(claim <= pv.paid_in.0, "bob gets back no more than he put in: {}", claim);
@@ -1462,7 +1472,8 @@ fn the_guardian_flags_only_a_live_proposal_and_the_bond_is_capped() {
     let t = c.book().treasury.0;
     let cut = c.markets.get(&id).unwrap().fee_treasury * PROTOCOL_CUT_BPS / BPS;
     ctx(admin(), 1, T0 + 4 * HOUR);
-    c.settle_flagged(U64(id), Some(1));
+    rule_now(&mut c, id, Some(0));
+    c.settle_flagged(U64(id), Some(0)); // confirmed (since 28 Oct a checked result can't be overridden)
     assert_eq!(c.book().treasury.0, t + cut, "no bond to keep: only Kibble's cut of the fees reaches the treasury");
     assert!(LookupMap::<u64, u64>::new(Key::ProposalEnds).get(&id).is_none(), "the window entry goes with the proposal");
 }
@@ -1720,6 +1731,7 @@ fn admin_money_and_settlement_calls_take_one_yocto() {
     ctx(admin(), 1, t + 1);
     c.reset_resolving(U64(id));
     ctx(admin(), 1, t + 1);
+    rule_now(&mut c, id, Some(1));
     c.settle_flagged(U64(id), Some(1));
 }
 
@@ -1881,6 +1893,7 @@ fn r3_the_guardian_pauses_a_market_and_holds_any_result() {
     assert!(c.get_market(U64(id)).unwrap().final_at.is_none());
     assert!(panics(&mut c, |c| { ctx(alice(), 0, T0 + 40 * HOUR); c.finalize(U64(id)); }), "a held result is never finalised");
     ctx(admin(), 1, T0 + 40 * HOUR);
+    rule_now(&mut c, id, Some(0));
     c.settle_flagged(U64(id), Some(0));
     let m = c.get_market(U64(id)).unwrap();
     assert_eq!((m.status, m.winner, m.guardian_paused), (Status::Resolved, Some(0), false));
@@ -1893,6 +1906,7 @@ fn r3_the_guardian_pauses_a_market_and_holds_any_result() {
     ctx(admin(), 1, T0 + 42 * HOUR);
     c.guardian_pause(U64(id), "x".into());
     ctx(admin(), 1, T0 + 42 * HOUR);
+    rule_now(&mut c, id, None);
     c.guardian_void(U64(id));
     assert_eq!(c.get_market(U64(id)).unwrap().status, Status::Void);
     assert!(c.position(U64(id), bob()).unwrap().claimable.0 > 0);
@@ -1906,9 +1920,14 @@ fn r3_a_pause_holds_a_proposal_not_yet_final() {
     ctx(admin(), 1, T0 + 5 * HOUR); // the two-hour window is over, nobody finalised
     c.guardian_pause(U64(id), "x".into());
     assert!(panics(&mut c, |c| { ctx(alice(), 0, T0 + 5 * HOUR); c.finalize(U64(id)); }), "held");
+    // since 28 Oct a pause can't void a result the contract checked: it stands when the hold lapses
     ctx(admin(), 1, T0 + 6 * HOUR);
-    c.guardian_void(U64(id));
-    assert_eq!(c.get_market(U64(id)).unwrap().status, Status::Void);
+    rule_now(&mut c, id, None);
+    assert!(panics(&mut c, |c| { c.guardian_void(U64(id)); }), "no void of a checked result without a trader's dispute");
+    ctx(alice(), 0, T0 + 5 * HOUR + 3 * NS_DAY);
+    c.void_stale(U64(id));
+    let m = c.get_market(U64(id)).unwrap();
+    assert_eq!((m.status, m.winner), (Status::Resolved, Some(1)), "the signed verdict stands");
     assert_eq!(c.pending_house_stake().0, 0);
 }
 
@@ -2464,14 +2483,13 @@ fn v10_a_sunday_voided_or_settled_otherwise_counts_for_no_one() {
     ctx(admin(), 1, T0 + 27 * HOUR);
     c.guardian_flag(U64(w1), "check".into());
     ctx(admin(), 1, T0 + 28 * HOUR);
-    c.settle_flagged(U64(w1), Some(0));
-    let v = c.upgrade_10(Some(U64(sid))).market.unwrap().season.unwrap();
-    assert!(v.settled && v.counted.is_empty());
-    assert_eq!(v.winner, None, "no Sunday counted: the season voids");
-    assert!(panics(&mut c, |c| { ctx(brain(), 0, T0 + 30 * 24 * HOUR); c.resolve_tournament(U64(sid), "2".into()); }), "no winner to name");
-    ctx(brain(), 0, T0 + 30 * 24 * HOUR);
-    c.resolve_tournament(U64(sid), "none".into());
-    assert_eq!(c.proposal(U64(sid)).unwrap().outcome, None);
+    rule_now(&mut c, w1, Some(0));
+    assert!(panics(&mut c, |c| { c.settle_flagged(U64(w1), Some(0)); }), "a champion from committed signed matches can't be overridden");
+    ctx(admin(), 1, T0 + 28 * HOUR);
+    rule_now(&mut c, w1, None);
+    c.settle_flagged(U64(w1), None);
+    // the Sunday voided: its season voids with it at once (round-4 audit, A4)
+    assert_eq!(c.get_market(U64(sid)).unwrap().status, Status::Void, "no Sunday counted: the season voids");
 }
 
 #[test]
@@ -3191,8 +3209,10 @@ fn u14_a_sunday_on_pools_plays_the_riddles_the_draw_gave_each_match() {
         k += 1;
     }
     assert_eq!(k, 3);
+    // the seats came from the draw, so the champion is whoever the committed final named
+    let champ = c.upgrade_10(Some(U64(id))).market.unwrap().bracket.unwrap().champion.unwrap();
     ctx(brain(), 0, T0 + 26 * HOUR);
-    c.resolve_tournament(U64(id), "2".into());
+    c.resolve_tournament(U64(id), champ);
     assert!(c.get_market(U64(id)).unwrap().proposal.is_some());
 }
 
@@ -3236,4 +3256,36 @@ fn twap_the_average_moves_with_how_long_a_state_stood() {
     assert_eq!(pool::ema_for_test(200, 100, pool::RANGE_NS / 4), 175);
     let big = 1_000_000 * NEAR;
     assert_eq!(pool::ema_for_test(0, big, pool::RANGE_NS), big, "no overflow at a million NEAR");
+}
+
+
+/// The admin announces a ruling on market `id` now and the clock moves a day on, so the ruling can be
+/// carried out (verifiability, 28 Oct: rulings on traded markets wait a day in the open).
+fn rule_now(c: &mut Contract, id: u64, outcome: Option<u8>) {
+    let now = env::block_timestamp();
+    if c.markets.get(&id).is_some_and(|m| m.trades == 0) {
+        return;
+    }
+    ctx(admin(), 1, now);
+    c.announce_ruling(U64(id), outcome, "test".into());
+    ctx(admin(), 1, now + RULING_LOCK_NS);
+}
+
+#[test]
+fn u14_a_sunday_without_seats_is_seated_by_the_draw() {
+    let mut c = setup();
+    register_signers(&mut c);
+    let field: Vec<String> = ["2", "4", "6", "9"].iter().map(|s| s.to_string()).collect();
+    let rs: Vec<RiddleReveal> = (0..13).map(slot_riddle).collect();
+    ctx(brain(), 0, T0);
+    let id = c.create_tournament_market("W45".into(), field, U64(T0 + 24 * HOUR), U128(NEAR / 2), None, None, Some(vec![5; 4]), None, None, Some(pools_of(&rs, vec![0, 0, 0]))).0;
+    assert_eq!(c.bracket_order_of(U64(id)), vec![0, 1, 2, 3], "as listed until the draw");
+    ctx(carol(), 0, T0 + 24 * HOUR);
+    let seed = env::random_seed();
+    c.draw_riddles(U64(id));
+    let order = c.bracket_order_of(U64(id));
+    assert_eq!(order, draw::shuffle(&seed, 4));
+    let mut sorted = order.clone(); sorted.sort();
+    assert_eq!(sorted, vec![0, 1, 2, 3], "every pet seated once");
+    for s in 0u8..30 { let mut o = draw::shuffle(&[s; 32], 12); o.sort(); assert_eq!(o, (0..12).collect::<Vec<u8>>()); }
 }

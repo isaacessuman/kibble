@@ -240,6 +240,8 @@ pub(crate) enum Key {
     RefOwedTotal,
     /// per backer: the cost of the pool shares they hold, for the performance fee on a withdrawal at a gain
     LpBasis,
+    /// per market: an admin ruling announced and waiting out RULING_LOCK_NS: (outcome, None = void; when)
+    Rulings,
 }
 
 fn kind_key(k: &MarketKind) -> String {
@@ -350,6 +352,14 @@ fn mark_checked(id: u64) {
     let mut m: LookupMap<u64, bool> = LookupMap::new(Key::Checked);
     m.insert(id, true);
     m.flush();
+}
+
+/// An admin ruling (settle_flagged, guardian_void) on a market anyone traded waits a day in the open
+/// after it is announced, so traders and backers see it coming (verifiability, 28 Oct).
+pub(crate) const RULING_LOCK_NS: u64 = 24 * 3_600_000_000_000;
+
+fn ruling_of(id: u64) -> Option<(Option<u8>, u64)> {
+    LookupMap::<u64, (Option<u8>, u64)>::new(Key::Rulings).get(&id).copied()
 }
 
 fn note_trade(who: &AccountId) {
@@ -2070,6 +2080,11 @@ impl Contract {
         let m = self.markets.get(&market_id.0).expect("No such market");
         require!(m.status == Status::Open, "This market has already ended");
         require!(guarded(market_id.0), "Pause the market with guardian_pause first");
+        // a result the contract checked itself is voided only on a trader's dispute (verifiability, 28 Oct)
+        if let Some(p) = LookupMap::<u64, Proposal>::new(Key::Proposals).get(&market_id.0) {
+            require!(!is_checked(market_id.0) || p.bond.0 > 0, "This result was checked by the contract: only a trader's dispute can void it");
+        }
+        self.take_ruling(market_id.0, m.trades, None);
         let mut book: LookupMap<u64, Proposal> = LookupMap::new(Key::Proposals);
         if let Some(p) = book.get(&market_id.0).cloned() {
             Self::drop_proposal(&mut book, market_id.0);
@@ -2115,9 +2130,51 @@ impl Contract {
         require!(p.flagged_by.is_some(), "Only a flagged outcome is settled by the admin");
         let m = self.markets.get(&market_id.0).expect("No such market");
         require!(outcome.is_none_or(|o| (o as usize) < m.outcomes.len()), "No such outcome");
+        // on a result the contract checked itself the admin may confirm it or void it, never name another
+        require!(!is_checked(market_id.0) || outcome.is_none() || outcome == p.outcome, "This result was checked by the contract: the admin can only confirm it or void it");
+        let trades = m.trades;
+        self.take_ruling(market_id.0, trades, outcome);
         Self::drop_proposal(&mut book, market_id.0);
         self.end(market_id.0, outcome);
         self.settle_bond(&p, outcome);
+    }
+
+    /// Admin: announce a ruling on market `market_id` (`outcome`, or None for a void), with a reason. It
+    /// can be carried out (settle_flagged, guardian_void) once RULING_LOCK_NS has passed, and only as
+    /// announced. A market nobody traded needs no announcement. 1 yoctoNEAR attached.
+    #[payable]
+    pub fn announce_ruling(&mut self, market_id: U64, outcome: Option<u8>, reason: String) {
+        assert_one_yocto();
+        self.assert_admin();
+        let m = self.markets.get(&market_id.0).expect("No such market");
+        require!(m.status == Status::Open, "This market has already ended");
+        require!(outcome.is_none_or(|o| (o as usize) < m.outcomes.len()), "No such outcome");
+        require!(!reason.trim().is_empty() && reason.len() <= 280, "Give a reason, 1 to 280 characters");
+        let at = env::block_timestamp() + RULING_LOCK_NS;
+        let mut r: LookupMap<u64, (Option<u8>, u64)> = LookupMap::new(Key::Rulings);
+        r.insert(market_id.0, (outcome, at));
+        r.flush();
+        log!("EVENT_JSON:{}", serde_json::json!({"standard":"kibble-odds","version":"1.0.0","event":"ruling_announced","data":{"id":market_id,"outcome":outcome,"reason":reason,"effective_at":U64(at)}}));
+    }
+
+    /// The admin ruling announced for a market and when it can be carried out (ns), if any.
+    pub fn ruling_of(&self, market_id: U64) -> Option<(Option<u8>, U64)> {
+        ruling_of(market_id.0).map(|(o, t)| (o, U64(t)))
+    }
+
+    /// A ruling on a traded market must have been announced, as `outcome`, a day ago; it is used up here.
+    fn take_ruling(&mut self, id: u64, trades: u64, outcome: Option<u8>) {
+        let had = ruling_of(id);
+        if trades > 0 {
+            let (o, at) = had.unwrap_or_else(|| env::panic_str("Announce this ruling with announce_ruling and wait a day first"));
+            require!(o == outcome, "That is not the ruling announced for this market");
+            require!(env::block_timestamp() >= at, "An announced ruling waits a day before it is carried out");
+        }
+        if had.is_some() {
+            let mut r: LookupMap<u64, (Option<u8>, u64)> = LookupMap::new(Key::Rulings);
+            r.remove(&id);
+            r.flush();
+        }
     }
 
     /// Brain or admin: an add-only clarification on a market. It may explain, never change, the
@@ -2174,12 +2231,17 @@ impl Contract {
         if let Some(p) = book.get(&market_id.0).cloned() {
             require!(p.flagged_by.is_some(), "An outcome is proposed: finalize it instead");
             require!(env::block_timestamp() >= p.at.0 + FLAG_DEADLINE_NS, "The admin has three days to settle a flagged outcome");
+            // a ruling announced in time gets its day, and a day more to carry it out
+            if let Some((_, at)) = ruling_of(market_id.0) {
+                require!(env::block_timestamp() >= at + NS_DAY, "An announced ruling is waiting to be carried out");
+            }
             Self::drop_proposal(&mut book, market_id.0);
             // a result the contract checked itself (signed verdicts) stands when a trader's dispute goes
             // unanswered: the referee is the market's stated source, and an absent admin must not turn a
             // verified result into a refund for the losing side. The bond goes to the pool (audit 28 Oct).
             // A guardian's hold (no bond) still voids, as before.
-            if p.bond.0 > 0 && is_checked(market_id.0) && !guarded(market_id.0) {
+            // (a guardian's hold on a checked result lapses the same way: pausing and waiting can't void it)
+            if is_checked(market_id.0) {
                 note_loss(market_id.0, house_loss(&m, p.outcome));
                 self.end(market_id.0, p.outcome);
                 self.pool += p.bond.0;

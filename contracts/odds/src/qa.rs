@@ -71,6 +71,7 @@ fn guardian_void_now(c: &mut Contract, id: u64, ts: u64) {
     ctx(admin(), 1, ts);
     c.guardian_pause(U64(id), "qa".into());
     ctx(admin(), 1, ts);
+    rule_now(c, id, None);
     c.guardian_void(U64(id));
 }
 
@@ -690,6 +691,7 @@ fn qa9_flags_bonds_and_lapsed_flags() {
     c.flag(U64(id), "pet 2 won".into());
     let t0 = c.book().treasury.0 + c.markets.get(&id).unwrap().fee_treasury * PROTOCOL_CUT_BPS / BPS;
     ctx(admin(), 1, T0 + 3 * HOUR);
+    rule_now(&mut c, id, Some(1));
     c.settle_flagged(U64(id), Some(1));
     assert_eq!(sent_to(&flagger), bond, "a right flag gets its bond back");
     assert_eq!(c.book().treasury.0, t0);
@@ -701,6 +703,7 @@ fn qa9_flags_bonds_and_lapsed_flags() {
     c.flag(U64(id), "x".into());
     let t0 = c.book().treasury.0 + c.markets.get(&id).unwrap().fee_treasury * PROTOCOL_CUT_BPS / BPS;
     ctx(admin(), 1, T0 + 3 * HOUR);
+    rule_now(&mut c, id, Some(0));
     c.settle_flagged(U64(id), Some(0));
     assert_eq!(sent_to(&flagger), 0);
     assert_eq!(c.book().treasury.0, t0, "a wrong flag's bond goes to the backers, not the treasury (28 Oct)");
@@ -710,6 +713,7 @@ fn qa9_flags_bonds_and_lapsed_flags() {
     ctx(flagger.clone(), bond, T0 + 2 * HOUR + 1);
     c.flag(U64(id), "x".into());
     ctx(admin(), 1, T0 + 3 * HOUR);
+    rule_now(&mut c, id, None);
     c.settle_flagged(U64(id), None);
     assert_eq!(sent_to(&flagger), bond);
     // overpaying the bond: the whole deposit is the bond, returned whole when right
@@ -717,6 +721,7 @@ fn qa9_flags_bonds_and_lapsed_flags() {
     ctx(flagger.clone(), NEAR, T0 + 2 * HOUR + 1);
     c.flag(U64(id), "x".into());
     ctx(admin(), 1, T0 + 3 * HOUR);
+    rule_now(&mut c, id, Some(1));
     c.settle_flagged(U64(id), Some(1));
     assert_eq!(sent_to(&flagger), NEAR);
 
@@ -1110,6 +1115,7 @@ fn review_a_failed_dispute_pays_the_backers_not_kibble() {
     c.flag(U64(id), "x".into());
     let treasury0 = c.treasury + c.markets.get(&id).unwrap().fee_treasury * PROTOCOL_CUT_BPS / BPS;
     ctx(admin(), 1, T0 + 3 * HOUR);
+    rule_now(&mut c, id, Some(0));
     c.settle_flagged(U64(id), Some(0));
     assert_eq!(c.treasury, treasury0, "Kibble's treasury gets its fee cut, nothing from the bond");
     assert_eq!(sent_to(&carol()), 0, "the bond isn't returned");
@@ -1214,6 +1220,7 @@ fn rev_a_void_market_pays_no_referral_and_the_window_ends() {
     ctx(admin(), 1, T0 + 2);
     c.guardian_pause(U64(id), "test".into());
     ctx(admin(), 1, T0 + 3);
+    rule_now(&mut c, id, None);
     c.guardian_void(U64(id));
     assert_eq!(c.referral_of(dave.clone()).claimable.0, 0, "a void refunds its fees, so no reward");
     assert_eq!(c.referral_owed().0, 0);
@@ -1266,4 +1273,39 @@ fn rev_a_backer_pays_15_percent_of_a_gain_and_nothing_on_a_loss() {
     // the admin's own shares pay none
     let ash = super::shares_of(&c, admin());
     assert_eq!(c.quote_withdraw(U128(ash / 2), Some(admin())).0, c.quote_withdraw(U128(ash / 2), None).0);
+}
+
+// ===================================================================== verifiability, 28 Oct 2026
+
+#[test]
+fn trust_an_admin_ruling_on_a_traded_market_waits_a_day_in_the_open() {
+    let mut c = setup();
+    upgrade7(&mut c);
+    let id = proposed_tournament(&mut c, NEAR, "1");
+    let bond = c.dispute_bond(U64(id)).0;
+    ctx(carol(), bond, T0 + 2 * HOUR + 1);
+    c.flag(U64(id), "x".into());
+    assert!(panics(&mut c, |c| { ctx(admin(), 1, T0 + 3 * HOUR); c.settle_flagged(U64(id), Some(1)); }), "unannounced");
+    assert!(panics(&mut c, |c| { ctx(alice(), 1, T0 + 3 * HOUR); c.announce_ruling(U64(id), Some(1), "x".into()); }), "admin only");
+    ctx(admin(), 1, T0 + 3 * HOUR);
+    c.announce_ruling(U64(id), Some(1), "pet 2 won the final on the record".into());
+    assert_eq!(c.ruling_of(U64(id)).unwrap().1 .0, T0 + 3 * HOUR + crate::RULING_LOCK_NS);
+    assert!(panics(&mut c, |c| { ctx(admin(), 1, T0 + 4 * HOUR); c.settle_flagged(U64(id), Some(1)); }), "before the day is out");
+    assert!(panics(&mut c, |c| { ctx(admin(), 1, T0 + 3 * HOUR + crate::RULING_LOCK_NS); c.settle_flagged(U64(id), Some(0)); }), "only as announced");
+    ctx(admin(), 1, T0 + 3 * HOUR + crate::RULING_LOCK_NS);
+    c.settle_flagged(U64(id), Some(1));
+    assert_eq!(c.get_market(U64(id)).unwrap().winner, Some(1));
+    assert!(c.ruling_of(U64(id)).is_none(), "used up");
+}
+
+#[test]
+fn trust_a_market_nobody_traded_can_be_voided_at_once() {
+    let mut c = setup();
+    upgrade7(&mut c);
+    let id = market(&mut c, 3, NEAR);
+    ctx(admin(), 1, T0 + 1);
+    c.guardian_pause(U64(id), "opened at the wrong odds".into());
+    ctx(admin(), 1, T0 + 2);
+    c.guardian_void(U64(id));
+    assert_eq!(c.get_market(U64(id)).unwrap().status, Status::Void);
 }

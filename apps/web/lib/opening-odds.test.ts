@@ -42,3 +42,14 @@ describe("opening odds", () => {
     expect(stakeOf(depthB("tournament", 12, 12), 12)).toBeCloseTo(3.6, 1);
   });
 });
+
+describe("a Sunday seated by the draw", async () => {
+  const { sundayOpeningRandomSeats } = await import("./opening-odds");
+  it("prices every pet over random seats, highest level first, and adds to 100%", () => {
+    const pets = [3, 4, 7, 1, 6, 2, 5, 2, 2, 1, 1, 1].map((level, i) => ({ id: String(i + 1), level, wins: 0 }));
+    const ppm = sundayOpeningRandomSeats(pets, true);
+    expect(ppm.reduce((a, b) => a + b, 0)).toBe(1_000_000);
+    expect(ppm.indexOf(Math.max(...ppm))).toBe(2); // the level-7 pet
+    expect(sundayOpeningRandomSeats(pets, true)).toEqual(ppm); // reproducible
+  });
+});

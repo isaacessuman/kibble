@@ -212,6 +212,8 @@ async function playFor(week: string, force: boolean, t0: number, budgetMs: numbe
     const t: Tournament = { week, at: Date.now(), players, matches: [], champion: null, finalist: null, prize: PRIZE, paid: false };
     // upgrade 13: a seeded bracket's first round is paired in the order the contract holds, so the
     // matches played here are the ones it expects (signed::next_slot_in)
+    // a pool bracket is seated by the draw (upgrade 14): draw first, so the seats read are the final ones
+    if (pinned && (await getDoc<PoolSet>(poolsKey(week)).catch(() => null))) await drawnBracket(week, pinned.marketId);
     const order = pinned ? await bracketOrderOf(pinned.marketId) : null;
     const alive = order && order.length === players.length ? order.map((k) => players[k].id) : players.map((p) => p.id);
     run = { t, alive, next: [], i: 0, round: 1, done: false, signed: pinned };

@@ -192,6 +192,20 @@ export function sundayOpening(pets: Array<{ level: number; wins: number; id: str
   return { order, ppm: toPpm(bracketChances(pets.map((p) => p.level), order, signed)) };
 }
 
+/** A Sunday whose seats the contract draws at the close (verifiability, 28 Oct): each pet's chance
+    averaged over random seatings. A fixed-seed shuffle keeps the price reproducible from the field alone. */
+export function sundayOpeningRandomSeats(pets: Array<{ level: number; wins: number; id: string }>, signed = false, samples = 400): number[] {
+  const n = pets.length, levels = pets.map((p) => p.level), sum = new Array(n).fill(0);
+  let x = 0x9e3779b9;
+  const rnd = () => { x ^= x << 13; x >>>= 0; x ^= x >>> 17; x ^= x << 5; x >>>= 0; return x / 2 ** 32; };
+  for (let k = 0; k < samples; k++) {
+    const order = pets.map((_, i) => i);
+    for (let i = n - 1; i > 0; i--) { const j = Math.floor(rnd() * (i + 1)); [order[i], order[j]] = [order[j], order[i]]; }
+    bracketChances(levels, order, signed).forEach((p, i) => (sum[i] += p / samples));
+  }
+  return toPpm(sum);
+}
+
 /** A season: priced like one Sunday of its whole field (the table rewards the same strength every week). */
 export const seasonOpening = (pets: Array<{ level: number; wins: number; id: string }>, signed = false) => sundayOpening(pets, signed).ppm;
 

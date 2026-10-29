@@ -15,7 +15,7 @@ import { DUEL_B, RIDDLE_B, SEASON_B, takesOpening, type Opening, tournamentB, bo
 import { signedPetAnswer, signedRiddleVerdict, type AnswerProof, type RiddleProof } from "./referee";
 import { bracketPools, commitPending, drawBracketRiddles, dropBracketPools, dropBracketRiddles, tournamentOf, weekMarket, weekOf } from "./tournament";
 import { pickRiddle, type Riddle } from "./riddles";
-import { RIDDLE_DAY_DIFFICULTY, depthB, duelOpening, riddleOpening, seasonOpening, stakeOf, sundayOpening, tiltedB } from "./opening-odds";
+import { RIDDLE_DAY_DIFFICULTY, depthB, duelOpening, riddleOpening, seasonOpening, stakeOf, sundayOpening, sundayOpeningRandomSeats, tiltedB } from "./opening-odds";
 import { SEASONS, seasonMarket, standings } from "./season";
 import { checkAlerts } from "./odds-alerts";
 import { holdOf, holdingMarkets } from "./odds-holds";
@@ -349,8 +349,11 @@ async function sunday(now: number): Promise<string> {
     // upgrade 13: seeded so the strongest meet late (a bracket played on chain), and priced at the
     // chances that bracket gives each pet, from the levels it plays at
     const atLevels = field.map((p) => ({ id: p.id, level: levels[p.id] ?? p.level, wins: p.duel_wins }));
+    // a pool bracket (upgrade 14) is seated by the contract's draw at the close: priced over random seats,
+    // and no order is sent. Before upgrade 14, seeded so the strongest meet late
     const seeded = sundayOpening(atLevels, v10);
-    const { o } = await sizing("tournament", field.length, seeded.ppm, tournamentB(field.length), signed ? seeded.order : undefined);
+    const ppm = pools ? sundayOpeningRandomSeats(atLevels, v10) : seeded.ppm;
+    const { o } = await sizing("tournament", field.length, ppm, tournamentB(field.length), signed && !pools ? seeded.order : undefined);
     await openTournamentMarket(week, field.map((p) => p.id), sundayStart, owners, signed, o);
     // hold the field at once, not on the next hourly pass, so no owner can move a pet in the gap
     await holds(now).catch(() => null);

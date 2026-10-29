@@ -136,6 +136,20 @@ pub fn picks(seed: &[u8], pools: &RiddlePools) -> Vec<u32> {
     out
 }
 
+/// The seats of a bracket of `n` from the seed: Fisher–Yates, each swap index from sha256(seed ‖ "seat" ‖ i).
+pub fn shuffle(seed: &[u8], n: usize) -> Vec<u8> {
+    let mut v: Vec<u8> = (0..n as u8).collect();
+    for i in (1..n).rev() {
+        let mut b = seed.to_vec();
+        b.extend_from_slice(b"seat");
+        b.extend_from_slice(&(i as u32).to_be_bytes());
+        let h = env::sha256_array(&b);
+        let j = (u64::from_be_bytes(h[..8].try_into().unwrap()) % (i as u64 + 1)) as usize;
+        v.swap(i, j);
+    }
+    v
+}
+
 pub(crate) fn draw_of(id: u64) -> Option<RiddleDraw> {
     LookupMap::<u64, RiddleDraw>::new(Key::RiddleDraws).get(&id).cloned()
 }
@@ -176,6 +190,18 @@ impl Contract {
         d.seed = Some(referee::hex(&seed));
         d.drawn_at = Some(U64(env::block_timestamp()));
         set_draw(market_id.0, d.clone());
+        // a Sunday opened without a seat order gets one from the same randomness (verifiability, 28 Oct):
+        // seats decide a lot (the first of a pair takes a drawn match), so nobody, the brain included,
+        // chooses them or knows them while trading is open
+        if matches!(m.kind, MarketKind::Tournament { .. }) {
+            let mut orders: LookupMap<u64, Vec<u8>> = LookupMap::new(Key::BracketOrder);
+            if !orders.contains_key(&market_id.0) {
+                let order = shuffle(&seed, m.outcomes.len());
+                log!("EVENT_JSON:{}", near_sdk::serde_json::json!({"standard":"kibble-odds","version":"1.0.0","event":"bracket_seated","data":{"id":market_id,"order":order}}));
+                orders.insert(market_id.0, order);
+                orders.flush();
+            }
+        }
         log!("EVENT_JSON:{}", near_sdk::serde_json::json!({"standard":"kibble-odds","version":"1.0.0","event":"riddles_drawn","data":{"id":market_id,"seed":d.seed,"picks":d.picks}}));
         d.picks
     }
