@@ -4,7 +4,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { secp256k1 } from "@noble/curves/secp256k1.js";
 import { keccak_256 } from "@noble/hashes/sha3.js";
-import { canonical, memoryRootOf, memoryPublic, sha256hex, recoverSigner, assemblePrompt, ago } from "../dist/index.js";
+import { canonical, memoryRootOf, memoryPublic, sha256hex, recoverSigner, assemblePrompt, ago, snapshotOf, snapshotBytes, snapshotRoot, cidOfRoot, checkSnapshot, checkMessages, messagesRootOf } from "../dist/index.js";
 
 const mem = (over = {}) => ({ summary: "Likes warm grass.", messages: [{ role: "user", content: "hi", at: 1 }, { role: "assistant", content: "Mmm, hello", at: 2, chatId: "c1" }], events: [], tricks: [{ name: "spin", phrase: "spins twice", at: 3 }], ...over });
 
@@ -61,4 +61,34 @@ test("assemblePrompt fills the blocks with the pet's live state and memory", () 
   assert.match(p, /You yawn a lot\./);
   assert.match(p, /Biscuit fed you/);
   assert.match(p, /spin: spins twice/);
+});
+
+test("cidOfRoot builds the raw CIDv1 the contract builds (sha256 of 'kibble')", () => {
+  const root = sha256hex("kibble");
+  assert.equal(root, "6f275596f834c93e96f909ad632034c19a8af6e3eb06c682d7fd2bd8c446f428");
+  assert.equal(cidOfRoot(root), "bafkreidpe5kzn6buze7jn6ijvvrsangbtkfpny7la3difv75fpmmirxufa");
+  assert.throws(() => cidOfRoot("ABC"));
+});
+
+test("a v2 snapshot covers the events, links the root before it, and checks against its root", () => {
+  const s = snapshotOf("7", mem({ events: [{ kind: "fed", at: 9, text: "Bob fed you." }] }), "aa".repeat(32));
+  assert.equal(s.version, 2);
+  assert.equal(s.prev_root, "aa".repeat(32));
+  assert.equal(s.messages, undefined, "no chat text is published");
+  assert.ok(!new TextDecoder().decode(snapshotBytes(s)).includes("Mmm, hello"), "not a word of the conversation in the bytes");
+  assert.equal(s.message_count, 2);
+  assert.equal(s.messages_root, messagesRootOf(mem()));
+  assert.ok(checkMessages(s, mem()), "whoever holds the messages can show they are the committed ones");
+  assert.ok(!checkMessages(s, mem({ messages: [{ role: "user", content: "hi!", at: 1 }, { role: "assistant", content: "Mmm, hello", at: 2, chatId: "c1" }] })));
+  assert.notEqual(snapshotRoot(snapshotOf("7", mem({ messages: [] }), "aa".repeat(32))), snapshotRoot(snapshotOf("7", mem(), "aa".repeat(32))), "the root binds the messages");
+  const root = snapshotRoot(s);
+  assert.notEqual(snapshotRoot(snapshotOf("7", mem(), "aa".repeat(32))), root, "events move a v2 root");
+  assert.notEqual(snapshotRoot(snapshotOf("7", mem({ events: s.events.map((e) => ({ ...e, ref: undefined })) }), null)), root, "so does the root before it");
+  const bytes = snapshotBytes(s);
+  assert.equal(sha256hex(bytes), root);
+  const ok = checkSnapshot(bytes, root);
+  assert.ok(ok.ok && ok.snapshot.events[0].text === "Bob fed you.");
+  assert.equal(checkSnapshot(bytes, "00".repeat(32)).ok, false);
+  // v1 roots are untouched: old commitments still verify
+  assert.equal(memoryRootOf(mem()), memoryRootOf(mem({ events: [{ kind: "fed", at: 9, text: "x" }] })));
 });

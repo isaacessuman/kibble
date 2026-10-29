@@ -66,6 +66,49 @@ fn grant(c: &mut Contract, id: &TokenId, total: u32) {
     testing_env!(ctx(who, 0, ts).build());
 }
 
+/// A receipt as the app sends it: sha256 (hex) of the enclave's signed text.
+const RECEIPT: &str = "5f1d8a2c9e0b7d3f4a6c8e1b2d3f4a5c6e7d8f9a0b1c2d3e4f5a6b7c8d9e0f1a";
+/// What a thought costs at level 1 (lib/pets.ts THOUGHT_TIERS: 0.0012 NEAR).
+const L1: u128 = 1_200_000_000_000_000_000_000;
+/// A 64-hex root, different for every `n`.
+fn hex64(n: u8) -> String { format!("{:02x}", n).repeat(32) }
+/// One thought by the brain at the pet's own tier price, as the app charges it.
+fn think(c: &mut Contract, id: &TokenId) -> PetView {
+    let price = thought_price(c.get_pet(id.clone()).unwrap().level);
+    c.charge_inference(id.clone(), U128(price), None, None, RECEIPT.into(), "chatcmpl-test".into(), None, None)
+}
+/// A thought that commits a diary root (and a prompt root).
+fn think_root(c: &mut Contract, id: &TokenId, memory: &str, prompt: Option<&str>) -> PetView {
+    let price = thought_price(c.get_pet(id.clone()).unwrap().level);
+    c.charge_inference(id.clone(), U128(price), Some(memory.into()), prompt.map(|p| p.into()), RECEIPT.into(), "chatcmpl-test".into(), None, None)
+}
+/// Sunday 1 Nov 2026 10:00 UTC (2026-W44), in ns.
+const W44_NS: u64 = 1_793_527_200_000_000_000;
+/// Kibble Odds' get_market answer for a tournament market.
+fn odds_market(week: &str, outcomes: &[&str], winner: Option<u8>, status: &str, close_at: u64) -> serde_json::Value {
+    serde_json::json!({"id":"7","kind":{"kind":"tournament","week":week},"question":"Who wins?","outcomes":outcomes,"status":status,"winner":winner,"close_at":close_at.to_string()})
+}
+/// A tournament prize as it lands: the brain's `award`, then its callback with Odds naming `id` the
+/// final winner of `week` (close_at in that week).
+fn award_won(c: &mut Contract, id: &TokenId, amount: u128, week: &str, market_id: u64) -> PetView {
+    let ts = env::block_timestamp();
+    testing_env!(ctx(brain(), 0, ts).build());
+    let _ = c.award(id.clone(), U128(amount), format!("tournament:{}", week), U64(market_id));
+    testing_env!(ctx(env::current_account_id(), 0, ts).build());
+    let close = if week.contains("2026-") { W44_NS } else { 3 * DAY };
+    let r = c.on_award_checked(id.clone(), U128(amount), week.into(), U64(market_id), Ok(odds_market(week.rsplit('-').next().unwrap(), &[id.as_str()], Some(0), "resolved", close)));
+    testing_env!(ctx(brain(), 0, ts).build());
+    r
+}
+/// A sponsorship paid as it lands: the admin's `pay_sponsor`, then its callback with Odds naming `id`.
+fn sponsor_paid(c: &mut Contract, week: &str, id: &TokenId, close: u64) -> PetView {
+    let ts = env::block_timestamp();
+    testing_env!(ctx(admin(), 1, ts).build());
+    let _ = c.pay_sponsor(week.into(), id.clone(), U64(7));
+    testing_env!(ctx(env::current_account_id(), 0, ts).build());
+    c.on_sponsor_checked(week.into(), id.clone(), Ok(odds_market(week.rsplit('-').next().unwrap(), &[id.as_str()], Some(0), "resolved", close)))
+}
+
 fn mint_for(c: &mut Contract, who: AccountId, food: u128) -> TokenId {
     testing_env!(ctx(who, NEAR / 10 + food, DAY).build());
     c.mint(uniq("Biscuit"), None).id
@@ -173,7 +216,7 @@ fn a_pet_with_everything_locked_cannot_think_for_free() {
     testing_env!(ctx(arena(), 0, DAY).build());
     assert!(c.lock_stake_for(id.clone(), U128(NEAR / 5), alice()));
     testing_env!(ctx(brain(), 0, DAY).build());
-    c.charge_inference(id, U128(800_000_000_000_000_000_000), None, None);
+    think(&mut c, &id);
 }
 
 #[test]
@@ -218,33 +261,33 @@ fn config_fees_are_bounded() {
 fn brain_charges_within_cap_and_pet_sleeps_at_zero() {
     let mut c = setup();
     let id = mint_for(&mut c, alice(), NEAR / 5); // 0.2 NEAR
-    let cost = 4 * NEAR / 1000; // 0.004 NEAR per thought
     testing_env!(ctx(brain(), 0, DAY + 1).build());
-    let v = c.charge_inference(id.clone(), U128(cost), Some("abc".into()), None);
-    assert_eq!(v.balance.0, NEAR / 5 - cost);
+    let v = think_root(&mut c, &id, &hex64(0xab), None);
+    assert_eq!(v.balance.0, NEAR / 5 - L1);
     assert_eq!(v.thoughts, 1);
-    assert_eq!(v.memory_root.as_deref(), Some("abc"));
-    // cap at level 1 is 0.04 NEAR: ten thoughts fit, the eleventh does not
-    for _ in 0..9 {
-        c.charge_inference(id.clone(), U128(cost), None, None);
+    assert_eq!(v.memory_root, Some(hex64(0xab)));
+    // cap at level 1 is 0.04 NEAR: 33 thoughts at 0.0012 fit, the 34th does not
+    for _ in 0..32 {
+        think(&mut c, &id);
     }
     let pol = c.get_policy(id.clone()).unwrap();
-    assert_eq!(pol.daily_remaining.0, 0);
+    assert_eq!(pol.daily_remaining.0, pol.daily_cap.0 - 33 * L1);
     // next day the counter resets
     testing_env!(ctx(brain(), 0, DAY * 2 + 1).build());
-    let v = c.charge_inference(id.clone(), U128(cost), None, None);
-    assert_eq!(v.daily_spent.0, cost);
+    let v = think(&mut c, &id);
+    assert_eq!(v.daily_spent.0, L1);
 }
 
 #[test]
 #[should_panic(expected = "Daily cap reached")]
-fn eleventh_thought_hits_the_cap() {
+fn thoughts_stop_at_the_daily_cap() {
     let mut c = setup();
     let id = mint_for(&mut c, alice(), NEAR);
-    let cost = 4 * NEAR / 1000;
     testing_env!(ctx(brain(), 0, DAY + 1).build());
-    for _ in 0..11 {
-        c.charge_inference(id.clone(), U128(cost), None, None);
+    // a thought's XP can lift the level (and the cap) during the day; the brain's 100 XP a day keeps it low
+    for _ in 0..100 {
+        testing_env!(ctx(brain(), 0, DAY + 1).build());
+        think(&mut c, &id);
     }
 }
 
@@ -254,27 +297,31 @@ fn only_brain_can_charge() {
     let mut c = setup();
     let id = mint_for(&mut c, alice(), NEAR / 5);
     testing_env!(ctx(alice(), 0, DAY + 1).build());
-    c.charge_inference(id, U128(1), None, None);
+    think(&mut c, &id);
 }
 
 #[test]
-#[should_panic(expected = "Daily cap reached")]
-fn daily_cap_is_enforced() {
+#[should_panic(expected = "A thought at level 1 costs 1200000000000000000000 yoctoNEAR")]
+fn the_brain_cannot_name_its_own_price() {
     let mut c = setup();
     let id = mint_for(&mut c, alice(), NEAR);
     testing_env!(ctx(brain(), 0, DAY + 1).build());
-    c.charge_inference(id, U128(daily_cap(1) + 1), None, None);
+    c.charge_inference(id, U128(daily_cap(1)), None, None, RECEIPT.into(), "chatcmpl-1".into(), None, None);
 }
 
 #[test]
 fn pet_sleeps_when_charged_to_zero() {
     let mut c = setup();
     let id = mint_for(&mut c, alice(), NEAR / 5);
-    testing_env!(ctx(brain(), 0, DAY + 1).build());
-    // charge 0.04 a day for five days: 0.2 NEAR gone on day five
-    for d in 0..5u64 {
-        testing_env!(ctx(brain(), 0, DAY * (d + 1) + 1).build());
-        c.charge_inference(id.clone(), U128(daily_cap(1)), None, None);
+    // 33 thoughts a day at 0.0012 until the 0.2 NEAR is gone: the last one takes what is left
+    let mut day = 1;
+    while c.get_pet(id.clone()).unwrap().balance.0 > 0 {
+        testing_env!(ctx(brain(), 0, DAY * day + 1).build());
+        for _ in 0..33 {
+            if c.get_pet(id.clone()).unwrap().balance.0 == 0 { break; }
+            think(&mut c, &id);
+        }
+        day += 1;
     }
     let v = c.get_pet(id.clone()).unwrap();
     assert_eq!(v.balance.0, 0);
@@ -289,7 +336,7 @@ fn asleep_pets_cannot_be_charged() {
     testing_env!(ctx(admin(), 1, DAY).build());
     c.fast_forward(id.clone(), 0, true);
     testing_env!(ctx(brain(), 0, DAY + 1).build());
-    c.charge_inference(id, U128(1), None, None);
+    think(&mut c, &id);
 }
 
 #[test]
@@ -297,13 +344,13 @@ fn transfer_moves_the_balance_and_memory_with_the_token() {
     let mut c = setup();
     let id = mint_for(&mut c, alice(), NEAR);
     testing_env!(ctx(brain(), 0, DAY + 1).build());
-    c.charge_inference(id.clone(), U128(NEAR / 1000), Some("mem".into()), None);
+    think_root(&mut c, &id, &hex64(1), None);
     testing_env!(ctx(alice(), 1, DAY + 2).build());
     c.nft_transfer(bob(), id.clone(), None, None);
     assert_eq!(c.nft_token(id.clone()).unwrap().owner_id, bob());
     let v = c.get_pet(id.clone()).unwrap();
-    assert_eq!(v.balance.0, NEAR - NEAR / 1000);
-    assert_eq!(v.memory_root.as_deref(), Some("mem"));
+    assert_eq!(v.balance.0, NEAR - L1);
+    assert_eq!(v.memory_root, Some(hex64(1)));
     assert_eq!(c.pets_of(bob()).len(), 1);
     assert_eq!(c.pets_of(alice()).len(), 0);
 }
@@ -446,7 +493,7 @@ fn thinking_and_feeding_earn_xp() {
     let mut c = setup();
     let id = mint_for(&mut c, alice(), NEAR);
     testing_env!(ctx(brain(), 0, 1).build());
-    let v = c.charge_inference(id.clone(), U128(NEAR / 1000), None, None);
+    let v = think(&mut c, &id);
     assert_eq!(v.xp, 3);
     testing_env!(ctx(bob(), NEAR / 10, 2).build());
     let v = c.feed(id);
@@ -700,11 +747,11 @@ fn a_thought_commits_the_prompt_root_too() {
     let mut c = setup();
     let id = mint_for(&mut c, alice(), NEAR);
     testing_env!(ctx(brain(), 0, DAY + 1).build());
-    let v = c.charge_inference(id.clone(), U128(NEAR / 1000), Some("mem".into()), Some("prm".into()));
-    assert_eq!(v.prompt_root.as_deref(), Some("prm"));
-    assert_eq!(c.prompt_root_of(id.clone()).as_deref(), Some("prm"));
-    let v = c.charge_inference(id, U128(NEAR / 1000), None, None);
-    assert_eq!(v.prompt_root.as_deref(), Some("prm"), "no root given keeps the last one");
+    let v = think_root(&mut c, &id, &hex64(1), Some(&hex64(2)));
+    assert_eq!(v.prompt_root, Some(hex64(2)));
+    assert_eq!(c.prompt_root_of(id.clone()), Some(hex64(2)));
+    let v = think(&mut c, &id);
+    assert_eq!(v.prompt_root, Some(hex64(2)), "no root given keeps the last one");
 }
 
 #[test]
@@ -751,19 +798,19 @@ fn clothes_need_kibble() {
 
 #[test]
 #[should_panic(expected = "Only the owner can dress a pet")]
-fn the_brain_dresses_only_for_the_real_owner() {
+fn only_the_owner_dresses_a_pet() {
     let mut c = setup();
     let id = mint_for(&mut c, alice(), NEAR);
-    testing_env!(ctx(brain(), 0, DAY).build());
-    c.dress_for(id, vec!["beanie".into()], bob());
+    testing_env!(ctx(bob(), 1, DAY).build());
+    c.set_outfit(id, vec!["beanie".into()]);
 }
 
 #[test]
-fn the_brain_dresses_for_a_guest_and_retiring_clears_the_wardrobe() {
+fn an_owner_dresses_its_pet_and_retiring_clears_the_wardrobe() {
     let mut c = setup();
     let id = mint_for(&mut c, alice(), NEAR);
-    testing_env!(ctx(brain(), 0, DAY).build());
-    let v = c.dress_for(id.clone(), vec!["beanie".into()], alice());
+    testing_env!(ctx(alice(), 1, DAY).build());
+    let v = c.set_outfit(id.clone(), vec!["beanie".into()]);
     assert_eq!(v.outfit, vec!["beanie"]);
     assert_eq!(c.wardrobe_of(id.clone()), vec!["beanie"]);
     testing_env!(ctx(alice(), 1, DAY).build());
@@ -974,12 +1021,12 @@ fn the_brain_awards_prizes_from_the_treasury_within_caps() {
     for _ in 0..4 { mint_for(&mut c, bob(), NEAR / 5); }
     let treasury = c.treasury_balance().0;
     testing_env!(ctx(brain(), 0, DAY + 1).build());
-    let v = c.award(id.clone(), U128(NEAR / 20), "tournament:1".into());
+    let v = award_won(&mut c, &id, NEAR / 20, "W1", 1);
     assert_eq!(v.balance.0, NEAR / 5 + NEAR / 20);
     assert_eq!(v.earned.0, NEAR / 20);
     assert_eq!(c.treasury_balance().0, treasury - NEAR / 20);
-    for _ in 0..3 { c.award(id.clone(), U128(NEAR / 20), "t".into()); }
-    let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| { let mut c2 = std::mem::replace(&mut c, setup()); c2.award(id.clone(), U128(1), "t".into()); c2 }));
+    for m in 2..5 { award_won(&mut c, &id, NEAR / 20, "W1", m); }
+    let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| { let mut c2 = std::mem::replace(&mut c, setup()); award_won(&mut c2, &id, 1, "W1", 5); c2 }));
     assert!(r.is_err(), "the fifth award of the day passes 0.2 NEAR");
 }
 
@@ -989,7 +1036,7 @@ fn a_prize_is_small() {
     let mut c = setup();
     let id = mint_for(&mut c, alice(), NEAR / 5);
     testing_env!(ctx(brain(), 0, DAY).build());
-    c.award(id, U128(NEAR / 10), "t".into());
+    let _ = c.award(id, U128(NEAR / 10), "tournament:W1".into(), U64(1));
 }
 
 #[test]
@@ -998,7 +1045,7 @@ fn only_the_brain_awards() {
     let mut c = setup();
     let id = mint_for(&mut c, alice(), NEAR / 5);
     testing_env!(ctx(alice(), 0, DAY).build());
-    c.award(id, U128(NEAR / 20), "t".into());
+    let _ = c.award(id, U128(NEAR / 20), "tournament:W1".into(), U64(1));
 }
 
 #[test]
@@ -1007,9 +1054,9 @@ fn prizes_reset_with_the_day() {
     let id = mint_for(&mut c, alice(), NEAR / 5);
     for _ in 0..6 { mint_for(&mut c, bob(), NEAR / 5); }
     testing_env!(ctx(brain(), 0, DAY).build());
-    for _ in 0..4 { c.award(id.clone(), U128(NEAR / 20), "t".into()); }
+    for m in 1..5 { award_won(&mut c, &id, NEAR / 20, "W1", m); }
     testing_env!(ctx(brain(), 0, DAY * 2).build());
-    let v = c.award(id, U128(NEAR / 20), "t".into());
+    let v = award_won(&mut c, &id, NEAR / 20, "W1", 5);
     assert_eq!(v.earned.0, NEAR / 4);
 }
 
@@ -1237,12 +1284,12 @@ fn the_arena_cannot_be_minted_a_pet() {
 }
 
 #[test]
-#[should_panic(expected = "memory_root is too long")]
+#[should_panic(expected = "memory_root must be 64 lowercase hex characters")]
 fn charge_inference_bounds_the_memory_root() {
     let mut c = setup();
     let id = mint_for(&mut c, alice(), NEAR);
     testing_env!(ctx(brain(), 0, DAY).build());
-    c.charge_inference(id, U128(MIN_FEED), Some("x".repeat(65)), None);
+    think_root(&mut c, &id, &"x".repeat(65), None);
 }
 
 // ---------------------------------------------------------------- savings jar
@@ -1847,7 +1894,7 @@ fn a_sunday_prize_makes_a_champion() {
     shop(&mut c);
     for _ in 0..4 { mint_for(&mut c, bob(), NEAR / 5); }
     testing_env!(ctx(brain(), 0, DAY + 20).build());
-    c.award(id.clone(), U128(NEAR / 20), "tournament:2026-W44".into());
+    award_won(&mut c, &id, NEAR / 20, "2026-W44", 1);
     assert_eq!(c.looks_of(id.clone()).titles, 1);
     testing_env!(ctx(alice(), 1, DAY + 30).build());
     c.buy_look(id, "crown".into(), None);
@@ -1920,8 +1967,7 @@ fn an_earned_look_is_granted_once_and_can_be_worn() {
     c.grant_earned(id.clone(), "circle-pin".into(), "circle:14".into());
     testing_env!(ctx(alice(), 1, DAY + 30).build());
     c.equip_look(id.clone(), "neck".into(), Some("streak-bandana".into()));
-    testing_env!(ctx(brain(), 0, DAY + 40).build());
-    c.equip_look_for(id.clone(), "frame".into(), Some("circle-pin".into()), alice());
+    c.equip_look(id.clone(), "frame".into(), Some("circle-pin".into()));
     assert_eq!(c.looks_of(id).worn, vec![("neck".to_string(), "streak-bandana".to_string()), ("frame".to_string(), "circle-pin".to_string())]);
 }
 
@@ -1959,11 +2005,13 @@ fn an_earned_look_cannot_be_taken_for_its_zero_price() {
 }
 
 #[test]
-#[should_panic(expected = "earned, not sold")]
-fn an_earned_look_cannot_be_bought_by_the_brain() {
-    let (mut c, id) = earned_and_minted();
-    testing_env!(ctx(brain(), 0, DAY + 10).build());
-    c.buy_look_for(id, "streak-bandana".into(), None, alice());
+#[should_panic(expected = "Only the owner can shop for a pet")]
+fn the_brain_cannot_buy_from_a_bowl() {
+    let mut c = setup();
+    let id = mint_for(&mut c, alice(), NEAR);
+    shop(&mut c);
+    testing_env!(ctx(brain(), 1, DAY + 10).build());
+    c.buy_look(id, "crown".into(), None);
 }
 
 #[test]
@@ -2006,7 +2054,7 @@ fn a_sponsorship_goes_to_the_champion() {
     testing_env!(ctx(admin(), 1, 3 * DAY + 10 * 3_600_000_000_000 + 1).build());
     let treasury = c.treasury_balance().0;
     let before = c.get_pet(id.clone()).unwrap().balance.0;
-    let v = c.pay_sponsor("1970-W01".into(), id);
+    let v = sponsor_paid(&mut c, "1970-W01", &id, 3 * DAY);
     assert_eq!(v.balance.0, before + NEAR * 95 / 100, "the champion gets 95%");
     assert_eq!(c.treasury_balance().0, treasury + NEAR * 5 / 100, "Kibble keeps 5%");
     assert_eq!(c.owed().0, owed + NEAR, "now it's the champion's");
@@ -2102,8 +2150,8 @@ fn the_brain_cannot_pay_a_sponsorship() {
     let id = mint_for(&mut c, alice(), NEAR);
     testing_env!(ctx(bob(), NEAR, DAY).build());
     c.sponsor_sunday("1970-W01".into(), "NEAR Lagos".into(), U64(3 * DAY + 10 * 3_600_000_000_000));
-    testing_env!(ctx(brain(), 0, 4 * DAY).build());
-    c.pay_sponsor("1970-W01".into(), id);
+    testing_env!(ctx(brain(), 1, 4 * DAY).build());
+    let _ = c.pay_sponsor("1970-W01".into(), id, U64(7));
 }
 
 #[test]
@@ -2213,7 +2261,14 @@ fn eat_all(c: &mut Contract, id: &TokenId, start: u64) -> u64 {
         }
         testing_env!(ctx(brain(), 0, ts).build());
         let lvl = c.get_pet(id.clone()).unwrap().level;
-        c.charge_inference(id.clone(), U128(daily_cap(lvl).min(bal)), None, None);
+        // a day's worth of thoughts, or until the bowl is empty
+        for _ in 0..daily_cap(lvl) / thought_price(lvl) {
+            let p = c.get_policy(id.clone()).unwrap();
+            if c.get_pet(id.clone()).unwrap().balance.0 == 0 || p.daily_remaining.0 < thought_price(p.pet_id_level) { break; }
+            // each thought is its own transaction (the mock chain caps the logs of one)
+            testing_env!(ctx(brain(), 0, ts).build());
+            think(c, id);
+        }
         ts += DAY;
     }
 }
@@ -2277,15 +2332,12 @@ fn locked_food_cannot_be_staked_away() {
 }
 
 #[test]
-fn a_free_charge_earns_no_xp() {
+#[should_panic(expected = "A thought at level 1 costs")]
+fn a_free_charge_is_refused() {
     let mut c = setup();
     let id = mint_for(&mut c, alice(), NEAR);
-    let xp = c.get_pet(id.clone()).unwrap().xp;
-    for i in 0..50 {
-        testing_env!(ctx(brain(), 0, DAY + 1 + i).build());
-        c.charge_inference(id.clone(), U128(0), None, None);
-    }
-    assert_eq!(c.get_pet(id).unwrap().xp, xp);
+    testing_env!(ctx(brain(), 0, DAY + 1).build());
+    c.charge_inference(id, U128(0), None, None, RECEIPT.into(), "chatcmpl-1".into(), None, None);
 }
 
 #[test]
@@ -2313,10 +2365,10 @@ fn paid_thoughts_stay_inside_the_brains_100_xp_a_day() {
     for i in 0..60u64 {
         testing_env!(ctx(brain(), 0, 2 * DAY + 1 + i).build());
         let lvl = c.get_pet(id.clone()).unwrap().level;
-        if c.get_policy(id.clone()).unwrap().daily_spent.0 + MIN_THOUGHT_XP > daily_cap(lvl) {
+        if c.get_policy(id.clone()).unwrap().daily_spent.0 + thought_price(lvl) > daily_cap(lvl) {
             break;
         }
-        c.charge_inference(id.clone(), U128(MIN_THOUGHT_XP), None, None);
+        think(&mut c, &id);
     }
     assert!(total_xp(&c.get_pet(id).unwrap()) - before <= BRAIN_XP_PER_DAY);
 }
@@ -2329,11 +2381,11 @@ fn locked_food_is_eaten_before_the_owners_own() {
     c.gift_food(id.clone());
     let stars = c.get_pet(id.clone()).unwrap().balance.0 - NEAR / 5;
     testing_env!(ctx(brain(), 0, DAY + 2).build());
-    c.charge_inference(id.clone(), U128(NEAR / 25), None, None);
+    for _ in 0..30 { think(&mut c, &id); }
     let treasury = c.treasury_balance().0;
     testing_env!(ctx(alice(), 1, DAY + 3).build());
     let _ = c.retire(id, None);
-    assert_eq!(c.treasury_balance().0 - treasury, stars - NEAR / 25, "only the Stars food not yet eaten is held back");
+    assert_eq!(c.treasury_balance().0 - treasury, stars - 30 * L1, "only the Stars food not yet eaten is held back");
 }
 
 #[test]
@@ -2492,10 +2544,10 @@ fn random_owed_run(seed: u64) {
                 c.feed(id.clone()); ran[1] += 1;
             }
             2 => {
-                let cost = MIN_FEED / 2;
+                let cost = thought_price(pet.level);
                 if pet.mood != Mood::Asleep && pet.balance > 0 && pet.daily_spent + cost <= daily_cap(pet.level) {
                     at(brain(), 0, ts);
-                    c.charge_inference(id.clone(), U128(cost), None, None); ran[2] += 1;
+                    think(&mut c, &id); ran[2] += 1;
                 }
             }
             3 => {
@@ -2504,7 +2556,8 @@ fn random_owed_run(seed: u64) {
                 let spent = if c.awards_day == today { c.awards_today } else { 0 };
                 if spent + amount <= MAX_AWARDS_PER_DAY && amount <= c.treasury {
                     at(brain(), 0, ts);
-                    c.award(id.clone(), U128(amount), "race".into()); ran[3] += 1;
+                    let market = 1_000 + ran[3] as u64;
+                    award_won(&mut c, &id, amount, "W1", market); ran[3] += 1;
                 }
             }
             4 => {
@@ -2624,7 +2677,7 @@ fn breeding_sponsors_and_the_shelter_keep_the_running_total() {
     testing_env!(ctx(bob(), NEAR, DAY).build());
     c.sponsor_sunday("1970-W01".into(), "NEAR Lagos".into(), U64(3 * DAY + 10 * 3_600_000_000_000));
     testing_env!(ctx(admin(), 1, 3 * DAY + 10 * 3_600_000_000_000 + 1).build());
-    c.pay_sponsor("1970-W01".into(), b.clone());
+    sponsor_paid(&mut c, "1970-W01", &b, 3 * DAY);
     assert_eq!(c.owed_book().total.0, loop_owed(&c));
     // a pet left asleep for two weeks goes to the shelter with its pantry
     let lonely = mint_for(&mut c, alice(), NEAR / 5);
@@ -3077,4 +3130,258 @@ fn a_pet_with_a_used_pocket_retires_when_its_owner_gives_the_pocket_up() {
     testing_env!(ctx(alice(), 1, DAY).build());
     let _ = c.retire(id.clone(), Some(true));
     assert!(c.nft_token(id).is_none());
+}
+
+// ------------------------------------------------- 28 Oct: the brain's word made checkable
+
+#[test]
+fn a_charge_carries_the_enclaves_receipt_and_the_tiers_model() {
+    let mut c = setup();
+    let id = mint_for(&mut c, alice(), NEAR);
+    testing_env!(ctx(admin(), 1, DAY).build());
+    c.set_prompts(vec![("model:small".into(), "Qwen/Qwen3.8-27B".into())]);
+    testing_env!(ctx(brain(), 0, DAY + 1).build());
+    think_root(&mut c, &id, &hex64(3), Some(&hex64(4)));
+    let logs = near_sdk::test_utils::get_logs();
+    let thought = logs.iter().find(|l| l.contains("\"event\":\"thought\"")).expect("a thought event");
+    assert!(thought.contains(RECEIPT) && thought.contains("chatcmpl-test"), "the receipt and the chat id are in the event");
+    assert!(thought.contains("\"model\":\"Qwen/Qwen3.8-27B\"") && thought.contains("\"tier\":\"small\""));
+    assert!(thought.contains(&hex64(4)), "the prompt root (the request body's hash) is in the event");
+}
+
+#[test]
+#[should_panic(expected = "receipt must be the sha256")]
+fn a_charge_without_a_receipt_is_refused() {
+    let mut c = setup();
+    let id = mint_for(&mut c, alice(), NEAR);
+    testing_env!(ctx(brain(), 0, DAY + 1).build());
+    c.charge_inference(id, U128(L1), None, None, "not-a-receipt".into(), "chatcmpl-1".into(), None, None);
+}
+
+#[test]
+#[should_panic(expected = "chat_id must be")]
+fn a_charge_names_a_real_chat_id() {
+    let mut c = setup();
+    let id = mint_for(&mut c, alice(), NEAR);
+    testing_env!(ctx(brain(), 0, DAY + 1).build());
+    c.charge_inference(id, U128(L1), None, None, RECEIPT.into(), "has spaces".into(), None, None);
+}
+
+#[test]
+fn the_price_follows_the_thinkers_tier() {
+    assert_eq!(thought_price(1), L1);
+    assert_eq!(thought_price(4), L1);
+    assert_eq!(thought_price(5), 1_800_000_000_000_000_000_000);
+    assert_eq!(thought_price(10), 3_000_000_000_000_000_000_000);
+    assert_eq!(thought_price(40), 3_000_000_000_000_000_000_000);
+    assert_eq!((thought_tier(1), thought_tier(5), thought_tier(12)), ("small", "medium", "large"));
+    let mut c = setup();
+    let id = mint_for(&mut c, alice(), NEAR);
+    testing_env!(ctx(brain(), 0, DAY).build());
+    grant(&mut c, &id, 2_000);
+    let lvl = c.get_pet(id.clone()).unwrap().level;
+    assert!(lvl >= 5);
+    let before = c.get_pet(id.clone()).unwrap().balance.0;
+    let v = think(&mut c, &id);
+    assert_eq!(before - v.balance.0, thought_price(lvl));
+    assert_eq!(c.thought_price_of(lvl).0, thought_price(lvl));
+}
+
+#[test]
+fn a_visit_is_priced_by_the_host_and_commits_the_hosts_diary() {
+    let mut c = setup();
+    let host = mint_for(&mut c, alice(), NEAR);
+    let visitor = mint_for(&mut c, bob(), NEAR);
+    testing_env!(ctx(brain(), 0, DAY).build());
+    grant(&mut c, &host, 2_000);
+    let price = thought_price(c.get_pet(host.clone()).unwrap().level);
+    let host_before = c.get_pet(host.clone()).unwrap().balance.0;
+    let v = c.charge_inference(visitor.clone(), U128(price), Some(hex64(9)), Some(hex64(8)), RECEIPT.into(), "chatcmpl-v".into(), Some(host.clone()), None);
+    assert_eq!(v.balance.0, NEAR - price, "the visitor pays the host's tier");
+    assert_eq!(v.memory_root, None, "the payer's own diary is untouched");
+    let h = c.get_pet(host.clone()).unwrap();
+    assert_eq!(h.balance.0, host_before);
+    assert_eq!(h.memory_root, Some(hex64(9)), "the host's diary root is committed");
+    assert_eq!(h.prompt_root, Some(hex64(8)));
+}
+
+#[test]
+fn the_nearfs_cid_is_built_from_the_memory_root() {
+    // sha256("kibble") and its raw CIDv1, as `ipfs add --cid-version 1 --raw-leaves` names it
+    assert_eq!(proof::cid_of_root("6f275596f834c93e96f909ad632034c19a8af6e3eb06c682d7fd2bd8c446f428"), "bafkreidpe5kzn6buze7jn6ijvvrsangbtkfpny7la3difv75fpmmirxufa");
+}
+
+#[test]
+fn a_snapshot_is_recorded_beside_its_root_with_the_root_before_it() {
+    let mut c = setup();
+    let id = mint_for(&mut c, alice(), NEAR);
+    testing_env!(ctx(brain(), 0, DAY + 1).build());
+    think_root(&mut c, &id, &hex64(1), None);
+    let cid = proof::cid_of_root(&hex64(2));
+    let v = c.charge_inference(id.clone(), U128(L1), Some(hex64(2)), None, RECEIPT.into(), "chatcmpl-2".into(), None, Some(cid.clone()));
+    assert_eq!(v.memory_cid, Some(cid.clone()));
+    let snap = c.memory_snapshot_of(id.clone()).unwrap();
+    assert_eq!((snap.root.as_str(), snap.cid.as_str(), snap.prev_root.clone(), snap.version), (hex64(2).as_str(), cid.as_str(), Some(hex64(1)), 2));
+    let thought = near_sdk::test_utils::get_logs().into_iter().rev().find(|l| l.contains("\"event\":\"thought\"")).unwrap();
+    assert!(thought.contains(&format!("\"prev_root\":\"{}\"", hex64(1))) && thought.contains(&cid), "the hash chain is in the event");
+    // a later root with no snapshot: the old snapshot no longer describes the pet
+    think_root(&mut c, &id, &hex64(3), None);
+    assert!(c.memory_snapshot_of(id.clone()).is_none());
+    assert_eq!(c.get_pet(id).unwrap().memory_cid, None);
+}
+
+#[test]
+#[should_panic(expected = "memory_cid must be the raw CIDv1 of memory_root")]
+fn a_snapshot_cid_must_name_the_root() {
+    let mut c = setup();
+    let id = mint_for(&mut c, alice(), NEAR);
+    testing_env!(ctx(brain(), 0, DAY + 1).build());
+    c.charge_inference(id, U128(L1), Some(hex64(2)), None, RECEIPT.into(), "chatcmpl-2".into(), None, Some(proof::cid_of_root(&hex64(3))));
+}
+
+#[test]
+fn the_brain_has_no_way_into_a_bowl_but_thoughts() {
+    // the only brain-callable method that takes from a bowl is charge_inference: buy_look_for,
+    // equip_look_for and dress_for are gone, and the owner's own methods check the signer
+    let mut c = setup();
+    let id = mint_for(&mut c, alice(), NEAR);
+    shop(&mut c);
+    for attempt in 0..3 {
+        let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            let mut c2 = std::mem::replace(&mut c, setup());
+            testing_env!(ctx(brain(), 1, DAY + 10).build());
+            match attempt {
+                0 => { c2.buy_look(id.clone(), "crown".into(), None); }
+                1 => { c2.set_outfit(id.clone(), vec!["beanie".into()]); }
+                _ => { c2.equip_look(id.clone(), "head".into(), None); }
+            }
+            c2
+        }));
+        assert!(r.is_err(), "attempt {} must be refused", attempt);
+    }
+}
+
+fn champion_check(market: serde_json::Value, week: &str, pet: &str) -> Result<(), String> {
+    proof::check_champion(&market, week, pet)
+}
+
+#[test]
+fn a_prize_follows_only_the_final_result_on_odds() {
+    assert!(champion_check(odds_market("W44", &["3", "5"], Some(1), "resolved", W44_NS), "2026-W44", "5").is_ok());
+    assert!(champion_check(odds_market("2026-W44", &["3", "5"], Some(1), "resolved", W44_NS), "2026-W44", "5").is_ok());
+    assert_eq!(champion_check(odds_market("W44", &["3", "5"], Some(0), "resolved", W44_NS), "2026-W44", "5").unwrap_err(), "Kibble Odds says pet 3 won that week, not pet 5");
+    assert!(champion_check(odds_market("W44", &["3", "5"], None, "open", W44_NS), "2026-W44", "5").unwrap_err().contains("not final"));
+    assert!(champion_check(odds_market("W44", &["3", "5"], None, "void", W44_NS), "2026-W44", "5").is_err());
+    assert!(champion_check(odds_market("W43", &["3", "5"], Some(1), "resolved", W44_NS), "2026-W44", "5").unwrap_err().contains("another week"));
+    assert!(champion_check(odds_market("W44", &["3", "5"], Some(1), "resolved", W44_NS + 400 * DAY), "2026-W44", "5").unwrap_err().contains("another week"), "a W44 of another year");
+    let duel = serde_json::json!({"kind":{"kind":"duel","duel_id":4},"outcomes":["3","5"],"status":"resolved","winner":1,"close_at":"0"});
+    assert!(champion_check(duel, "2026-W44", "5").unwrap_err().contains("not a Sunday"));
+    assert!(champion_check(serde_json::Value::Null, "2026-W44", "5").is_err());
+}
+
+#[test]
+#[should_panic(expected = "Kibble Odds says pet")]
+fn a_prize_for_the_wrong_pet_is_refused_in_the_callback() {
+    let mut c = setup();
+    let a = mint_for(&mut c, alice(), NEAR);
+    let b = mint_for(&mut c, bob(), NEAR);
+    testing_env!(ctx(brain(), 0, W44_NS).build());
+    let _ = c.award(b.clone(), U128(NEAR / 20), "tournament:2026-W44".into(), U64(9));
+    testing_env!(ctx(env::current_account_id(), 0, W44_NS).build());
+    c.on_award_checked(b, U128(NEAR / 20), "2026-W44".into(), U64(9), Ok(odds_market("W44", &[a.as_str(), "99"], Some(0), "resolved", W44_NS)));
+}
+
+#[test]
+#[should_panic(expected = "That market's prize has been paid")]
+fn a_market_pays_its_prize_once() {
+    let mut c = setup();
+    let id = mint_for(&mut c, alice(), NEAR);
+    for _ in 0..4 { mint_for(&mut c, bob(), NEAR / 5); }
+    testing_env!(ctx(brain(), 0, DAY).build());
+    award_won(&mut c, &id, NEAR / 20, "W1", 3);
+    assert_eq!(c.award_of_market(U64(3)), Some(id.clone()));
+    let _ = c.award(id, U128(NEAR / 20), "tournament:W1".into(), U64(3));
+}
+
+#[test]
+#[should_panic(expected = "A prize names its tournament")]
+fn a_prize_must_name_its_tournament() {
+    let mut c = setup();
+    let id = mint_for(&mut c, alice(), NEAR);
+    testing_env!(ctx(brain(), 0, DAY).build());
+    let _ = c.award(id, U128(NEAR / 20), "race".into(), U64(1));
+}
+
+#[test]
+#[should_panic(expected = "Kibble Odds says pet")]
+fn a_sponsorship_goes_only_to_the_odds_champion() {
+    let mut c = setup();
+    let a = mint_for(&mut c, alice(), NEAR);
+    let b = mint_for(&mut c, bob(), NEAR);
+    testing_env!(ctx(bob(), NEAR, DAY).build());
+    c.sponsor_sunday("1970-W01".into(), "NEAR Lagos".into(), U64(3 * DAY + 10 * 3_600_000_000_000));
+    testing_env!(ctx(admin(), 1, 4 * DAY).build());
+    let _ = c.pay_sponsor("1970-W01".into(), b.clone(), U64(7));
+    testing_env!(ctx(env::current_account_id(), 0, 4 * DAY).build());
+    c.on_sponsor_checked("1970-W01".into(), b, Ok(odds_market("W01", &[a.as_str()], Some(0), "resolved", 3 * DAY)));
+}
+
+#[test]
+fn the_odds_contract_is_beside_this_one() {
+    let mut b = VMContextBuilder::new();
+    b.current_account_id("pets.kibble.near".parse().unwrap());
+    testing_env!(b.build());
+    assert_eq!(proof::odds_account().as_str(), "odds.kibble.near");
+}
+
+#[test]
+fn a_config_change_waits_a_day_in_the_open() {
+    let mut c = setup();
+    let id = mint_for(&mut c, alice(), NEAR);
+    let new_brain = bob();
+    testing_env!(ctx(admin(), 1, DAY).build());
+    c.set_config(Config { brain: new_brain.clone(), feed_fee_bps: 500, base_uri: "https://new.example/pets".into(), ..config() });
+    assert_eq!(c.get_config().brain, brain(), "nothing changes yet");
+    let (pending, at) = c.config_pending().unwrap();
+    assert_eq!((pending.brain.clone(), at.0), (new_brain.clone(), 2 * DAY));
+    // the old brain still thinks meanwhile
+    testing_env!(ctx(brain(), 0, DAY + 10).build());
+    think(&mut c, &id);
+    let early = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        let mut c2 = std::mem::replace(&mut c, setup());
+        testing_env!(ctx(alice(), 0, 2 * DAY - 1).build());
+        c2.apply_config();
+        c2
+    }));
+    assert!(early.is_err(), "not before the day is up");
+}
+
+#[test]
+fn anyone_applies_a_config_change_after_its_day() {
+    let mut c = setup();
+    testing_env!(ctx(admin(), 1, DAY).build());
+    c.set_config(Config { brain: bob(), base_uri: "https://new.example/pets".into(), ..config() });
+    testing_env!(ctx(alice(), 0, 2 * DAY).build());
+    let applied = c.apply_config();
+    assert_eq!(applied.brain, bob());
+    assert_eq!(c.get_config().brain, bob());
+    assert_eq!(c.nft_metadata().base_uri.as_deref(), Some("https://new.example/pets"));
+    assert!(c.config_pending().is_none());
+}
+
+#[test]
+fn naming_the_config_in_force_cancels_a_waiting_change() {
+    let mut c = setup();
+    testing_env!(ctx(admin(), 1, DAY).build());
+    c.set_config(Config { brain: bob(), ..config() });
+    c.set_config(config());
+    assert!(c.config_pending().is_none());
+}
+
+#[test]
+#[should_panic(expected = "Only the admin may call this")]
+fn only_the_admin_proposes_a_config() {
+    let mut c = setup();
+    testing_env!(ctx(brain(), 1, DAY).build());
+    c.set_config(Config { brain: bob(), ..config() });
 }

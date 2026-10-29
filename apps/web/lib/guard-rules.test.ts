@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { NO_CHANGE, buyProblem, dressProblem, duelIdFromOutcome, ipGroup, orderNeedsReview, prizeAction, retryGate, wearProblem } from "./guard-rules";
+import { NO_CHANGE, buyProblem, dressProblem, duelIdFromOutcome, ipGroup, orderNeedsReview, prizeAction, prizeStep, retryGate, wearProblem } from "./guard-rules";
 
 const MIN = 60_000;
 
@@ -98,5 +98,29 @@ describe("looks checks", () => {
     expect(dressProblem(["cape"], items, p)).toBe("No such item");
     expect(dressProblem(["beanie", "scarf"], items, { ...p, balance: "10000000000000000000000" })).toBe("Not enough kibble in the bowl for that");
     expect(dressProblem(["beanie", "scarf"], items, p)).toBeNull();
+  });
+});
+
+describe("prizeStep (the prize follows the chain)", () => {
+  const now = 1_000_000_000;
+  const MIN = 60_000;
+  const chain = (over: Partial<Parameters<typeof prizeStep>[1]> = {}) => ({ status: "resolved" as const, winner: "5", awardedTo: null, titlesNow: 0, ...over });
+  it("waits while the Odds market is not final", () => {
+    expect(prizeStep({ state: "waiting", at: 0, marketId: "7" }, chain({ status: "open", winner: null }), now)).toBe("wait");
+  });
+  it("pays a final market's winner once, and notes a prize already paid", () => {
+    expect(prizeStep({ state: "waiting", at: 0, marketId: "7" }, chain(), now)).toBe("pay");
+    expect(prizeStep({ state: "paying", at: now - MIN, marketId: "7" }, chain(), now)).toBe("wait");
+    expect(prizeStep({ state: "failed", at: now - MIN, marketId: "7" }, chain(), now)).toBe("pay");
+    expect(prizeStep({ state: "paying", at: 0, marketId: "7" }, chain({ awardedTo: "5" }), now)).toBe("mark-paid");
+    expect(prizeStep({ state: "paid", at: 0 }, chain(), now)).toBe("done");
+  });
+  it("gives no prize for a void market", () => {
+    expect(prizeStep({ state: "waiting", at: 0, marketId: "7" }, chain({ status: "void", winner: null }), now)).toBe("no-prize");
+  });
+  it("falls back on the titles when the contract can't say", () => {
+    expect(prizeStep({ state: "failed", at: 0, titlesBefore: 1, marketId: "7" }, chain({ awardedTo: undefined, titlesNow: 2 }), now)).toBe("mark-paid");
+    expect(prizeStep({ state: "failed", at: 0, titlesBefore: 1, marketId: "7" }, chain({ awardedTo: undefined, titlesNow: 1 }), now)).toBe("pay");
+    expect(prizeStep({ state: "failed", at: 0, marketId: "7" }, chain({ awardedTo: undefined }), now)).toBe("review");
   });
 });

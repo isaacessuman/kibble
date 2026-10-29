@@ -2,12 +2,12 @@ import "server-only";
 import { optedOut } from "./compete";
 import { seasonFieldAt } from "./season";
 import { freshRiddles, pickRiddle } from "./riddles";
-import { PETS, brainForPets, forget, getPetView, getPetsPage, getTotalPets, type PetView } from "./near";
+import { PETS, brainForPets, forget, getPetView, getPetsPage, getTotalPets, near, type PetView } from "./near";
 import { petAnswer, refereeVerdict } from "./arena";
 import { addEvent } from "./store";
 import { deleteDoc, getDoc, insertDoc, listPrefix, putDoc, releaseLease, renewLease, takeLease } from "./db";
-import { prizeAction, type PrizeClaim } from "./guard-rules";
-import { ODDS, bracketOrderOf, commitMatch, markets as oddsMarkets, resolveTournament, riddleSeal3, upgrade10, type Market, type RiddleReveal, type Signer } from "./odds";
+import { prizeStep, type PrizeClaim } from "./guard-rules";
+import { ODDS, bracketOrderOf, commitMatch, market as oddsMarket, markets as oddsMarkets, resolveTournament, riddleSeal3, upgrade10, type Market, type RiddleReveal, type Signer } from "./odds";
 import { snapKey, snapLevels } from "./odds-snap";
 import { signedMatchVerdict, signedPetAnswer, type AnswerProof, type MatchProof } from "./referee";
 import { drawWinner, riddlesCommitment, slotName, slotPlan } from "./signed-rules";
@@ -21,6 +21,9 @@ import { playSignedMatch, type Keep } from "./signed-match";
    referee model picks the better answer (a draw goes to the higher level, then the higher seed).
    The champion is paid a prize from the treasury by the contract's capped `award`, and gains
    XP; the finalist gains some too. Nobody stakes anything: the house pays, the pets play.
+   The prize follows the chain (28 Oct): it is paid only once the week's Kibble Odds market is final,
+   to the winner the market names, and the pets contract reads the market itself before it pays (once
+   per market). A week with no Odds market has no prize.
 
    Odds upgrade 10: a week whose Sunday market opened with a bracket on chain plays it exactly as the
    contract builds it (the market's outcomes paired as listed, byes to the end of the next round,
@@ -36,7 +39,7 @@ const SIZE = 8;
 
 /** `proof` (upgrade 10): what commit_match takes for this match, kept so it can be sent again and checked by anyone. */
 export type Match = { round: number; a: string; b: string; riddle: string; answerA: string; answerB: string; winner: string; reason: string; proof?: { slot: string; index: number; riddle: RiddleReveal; verdict: MatchProof; a: AnswerProof; b: AnswerProof } };
-export type Tournament = { week: string; at: number; players: Array<{ id: string; name: string; species: string; level: number; wins: number }>; matches: Match[]; champion: string | null; finalist: string | null; prize: string; paid: boolean };
+export type Tournament = { week: string; at: number; players: Array<{ id: string; name: string; species: string; level: number; wins: number }>; matches: Match[]; champion: string | null; finalist: string | null; prize: string; paid: boolean; marketId?: string | null };
 
 /** ISO week key, e.g. 2026-W43. */
 export function weekOf(d = new Date()): string {
@@ -58,6 +61,12 @@ export function sundayOf(d: Date): number {
 export async function weekMarket(week: string): Promise<Market | null> {
   const short = week.replace(/^\d{4}-/, "");
   return (await oddsMarkets(false)).find((m) => m.kind.kind === "tournament" && m.kind.week === short && m.status === "open") ?? null;
+}
+
+/** The week's tournament market on Kibble Odds, open or ended (not void), newest first. */
+export async function tournamentMarketOf(week: string): Promise<Market | null> {
+  const short = week.replace(/^\d{4}-/, "");
+  return (await oddsMarkets(false)).filter((m) => m.kind.kind === "tournament" && m.kind.week === short && m.status !== "void").sort((a, b) => Number(b.id) - Number(a.id))[0] ?? null;
 }
 
 export const lastTournament = () => getDoc<Tournament>("misc-tournament-last");
@@ -319,60 +328,94 @@ async function titlesOf(petId: string): Promise<number | null> {
   return (await looksOf(petId).catch(() => null))?.titles ?? null;
 }
 
-/** Send a week's prize (the claim at payKey already taken), with the champion's titles noted first, so
-    a retry can tell from the chain whether this award landed. True when it is paid. */
-async function payPrize(week: string, champion: string, finalist: string | null | undefined): Promise<boolean> {
-  const titlesBefore = (await titlesOf(champion)) ?? undefined;
-  await putDoc(payKey(week), "misc", { state: "paying", at: Date.now(), champion, finalist, titlesBefore } satisfies Pay);
+/** What the chain says about a week's prize: the market's status and final winner, and whom the pets
+    contract paid for it (undefined before award_of_market is deployed). */
+async function prizeChain(marketId: string, champion: string): Promise<Parameters<typeof prizeStep>[1]> {
+  const m = await oddsMarket(marketId).catch(() => null);
+  const winner = m && m.status === "resolved" && m.winner !== null ? m.outcomes[m.winner] ?? null : null;
+  const awardedTo = await near().view(PETS, "award_of_market", { market_id: marketId }).then((v) => (v as string | null) ?? null, () => undefined);
+  return { status: m?.status ?? null, winner, awardedTo, titlesNow: await titlesOf(winner ?? champion) };
+}
+
+/** Send a week's prize to the market's final winner (the claim at payKey already taken), with its titles
+    noted first. The contract reads the market again and pays only that pet, once. True when it is paid. */
+async function payPrize(week: string, claim: Pay, winner: string): Promise<boolean> {
+  const titlesBefore = (await titlesOf(winner)) ?? undefined;
+  const sent: Pay = { ...claim, state: "paying", at: Date.now(), champion: winner, titlesBefore };
+  await putDoc(payKey(week), "misc", sent);
   try {
-    await brainForPets().call(PETS, "award", { pet_id: champion, amount: PRIZE, reason: `tournament:${week}` }, { gas: "30 Tgas" });
+    // the contract calls Odds' get_market and pays in its callback: room for both
+    await brainForPets().call(PETS, "award", { pet_id: winner, amount: PRIZE, reason: `tournament:${week}`, market_id: claim.marketId }, { gas: "100 Tgas" });
   } catch (e) {
-    await putDoc(payKey(week), "misc", { state: "failed", at: Date.now(), champion, finalist, titlesBefore, error: e instanceof Error ? e.message.slice(0, 200) : "failed" } satisfies Pay).catch(() => undefined);
+    await putDoc(payKey(week), "misc", { ...sent, state: "failed", at: Date.now(), error: e instanceof Error ? e.message.slice(0, 200) : "failed" } satisfies Pay).catch(() => undefined);
     return false;
   }
-  await prizePaid(week, champion, finalist, titlesBefore);
+  // a callback that refused (not final, not that pet) leaves award_of_market empty: checked, not assumed
+  const paidTo = await near().view(PETS, "award_of_market", { market_id: claim.marketId }).then((v) => v as string | null, () => undefined);
+  if (paidTo === null) {
+    await putDoc(payKey(week), "misc", { ...sent, state: "failed", at: Date.now(), error: "the contract did not pay (see the award callback)" } satisfies Pay).catch(() => undefined);
+    return false;
+  }
+  await prizePaid(week, { ...sent, champion: paidTo ?? winner });
   return true;
 }
 
 /** The prize landed: record it, then the XP (best effort) and the tournament's own record. */
-async function prizePaid(week: string, champion: string, finalist: string | null | undefined, titlesBefore?: number) {
-  await putDoc(payKey(week), "misc", { state: "paid", at: Date.now(), champion, finalist, titlesBefore } satisfies Pay);
-  await brainForPets().call(PETS, "add_xp", { pet_id: champion, xp: XP_CHAMPION }, { gas: "30 Tgas" }).catch(() => undefined);
-  if (finalist) await brainForPets().call(PETS, "add_xp", { pet_id: finalist, xp: XP_FINALIST }, { gas: "30 Tgas" }).catch(() => undefined);
-  forget(`pet:${champion}`);
+async function prizePaid(week: string, claim: Pay) {
+  await putDoc(payKey(week), "misc", { ...claim, state: "paid", at: Date.now() } satisfies Pay);
+  await brainForPets().call(PETS, "add_xp", { pet_id: claim.champion, xp: XP_CHAMPION }, { gas: "30 Tgas" }).catch(() => undefined);
+  if (claim.finalist && claim.finalist !== claim.champion) await brainForPets().call(PETS, "add_xp", { pet_id: claim.finalist, xp: XP_FINALIST }, { gas: "30 Tgas" }).catch(() => undefined);
+  forget(`pet:${claim.champion}`);
   const t = await tournamentOf(week).catch(() => null);
-  if (t && !t.paid) {
-    await putDoc(`misc-tournament-${week}`, "misc", { ...t, paid: true });
+  if (t && (!t.paid || t.champion !== claim.champion)) {
+    // the chain's champion is the tournament's champion
+    await putDoc(`misc-tournament-${week}`, "misc", { ...t, paid: true, champion: claim.champion });
     const last = await lastTournament().catch(() => null);
-    if (last?.week === week) await putDoc("misc-tournament-last", "misc", { ...last, paid: true });
+    if (last?.week === week) await putDoc("misc-tournament-last", "misc", { ...last, paid: true, champion: claim.champion });
   }
 }
 
-/** Hourly: a Sunday prize whose award failed or never confirmed is sent again, but only once the chain
-    shows it didn't land (the champion's title count hasn't moved since it was sent). A claim that
-    can't be checked that way is left for a person (the hourly report names it): never paid twice. */
-export async function retryPrizes(now = Date.now()): Promise<string | null> {
+/** One step for a week's prize claim, by what the chain says (guard-rules prizeStep). Returns what happened. */
+async function settlePrize(week: string): Promise<"paid" | "waiting" | "failed" | "no-prize" | "review"> {
+  const lease = `misc-tournament-prize-lease-${week}`;
+  const held = await takeLease(lease, 150_000).catch(() => false as const);
+  if (!held) return "waiting";
+  try {
+    const c = await getDoc<Pay>(payKey(week)).catch(() => null);
+    if (!c) return "waiting";
+    if (c.state === "paid") return "paid";
+    if (c.state === "no-prize") return "no-prize";
+    if (!c.marketId) return "review"; // a claim from before prizes followed the chain: a person checks it
+    const chain = await prizeChain(c.marketId, c.champion);
+    const step = prizeStep(c, chain, Date.now());
+    if (step === "mark-paid") {
+      await prizePaid(week, { ...c, champion: chain.awardedTo ?? chain.winner ?? c.champion });
+      return "paid";
+    }
+    if (step === "pay") return (await payPrize(week, c, chain.winner!)) ? "paid" : "failed";
+    if (step === "no-prize") {
+      await putDoc(payKey(week), "misc", { ...c, state: "no-prize", at: Date.now() } satisfies Pay);
+      return "no-prize";
+    }
+    return step === "review" ? "review" : step === "done" ? "paid" : "waiting";
+  } finally {
+    await releaseLease(lease, held);
+  }
+}
+
+/** Hourly: every prize whose market became final since is paid, and one whose award failed is sent
+    again (the contract pays once per market, so a resend can never pay twice). */
+export async function retryPrizes(_now = Date.now()): Promise<string | null> {
   const rows = await listPrefix<Pay>("misc-tournament-paid-", 6).catch(() => []);
   const notes: string[] = [];
   for (const { key, data: c } of rows) {
-    if (c.state === "paid" || !c.champion) continue;
+    if (c.state === "paid" || c.state === "no-prize" || !c.champion) continue;
     const week = key.slice("misc-tournament-paid-".length);
-    // one retry at a time per week: two hourly runs at once must not both send the award
-    const lease = `misc-tournament-prize-lease-${week}`;
-    const held = await takeLease(lease, 120_000).catch(() => false as const);
-    if (!held) continue;
-    try {
-      const fresh = (await getDoc<Pay>(key).catch(() => null)) ?? c;
-      const action = prizeAction(fresh, await titlesOf(fresh.champion), now);
-      if (action === "mark-paid") {
-        await prizePaid(week, fresh.champion, fresh.finalist, fresh.titlesBefore);
-        notes.push(`${week}: prize was paid`);
-      } else if (action === "pay") {
-        notes.push(`${week}: ${(await payPrize(week, fresh.champion, fresh.finalist)) ? "prize paid" : "prize failed again"}`);
-      } else if (action === "review") notes.push(`${week}: prize needs a check`);
-    } finally {
-      await releaseLease(lease, held);
-    }
+    const r = await settlePrize(week);
+    if (r === "paid") notes.push(`${week}: prize paid`);
+    else if (r === "failed") notes.push(`${week}: prize failed again`);
+    else if (r === "review") notes.push(`${week}: prize needs a check`);
+    else if (r === "no-prize") notes.push(`${week}: market void, no prize`);
   }
   return notes.length ? notes.join("; ") : null;
 }
@@ -386,28 +429,35 @@ async function finish(run: Run): Promise<Tournament> {
     await putDoc("misc-tournament-last", "misc", t);
     return t;
   }
+  // the bracket's last pet standing, until the chain says otherwise
   t.champion = run.alive[0] ?? null;
   const last = t.matches[t.matches.length - 1];
   t.finalist = last ? (last.winner === last.a ? last.b : last.a) : null;
   const oddsMarket = await weekMarket(week).catch(() => null);
-  // upgrade 10: every match goes on chain first; the market settles on the chain's champion (the same
-  // pet, unless a commit failed, in which case the hourly pass commits the rest and settles it)
+  // upgrade 10: every match goes on chain first and the champion is the committed final's winner, read
+  // from chain (if a commit failed, the hourly pass commits the rest and settles it)
   if (oddsMarket && run.signed) {
     const champ = await commitPending(week, oddsMarket.id).catch(() => null);
-    if (champ) await resolveTournament(oddsMarket.id, champ).catch(() => undefined);
+    if (champ) {
+      t.champion = champ;
+      await resolveTournament(oddsMarket.id, champ).catch(() => undefined);
+    }
   } else if (oddsMarket && t.champion) await resolveTournament(oddsMarket.id, t.champion).catch(() => undefined);
-  // the prize and the XP, from the brain's restricted key, once. The claim records how far it got, so a
-  // failed award is tried again (hourly, retryPrizes) instead of being lost behind the claim
-  if (t.champion) {
-    if (await insertDoc(payKey(week), "misc", { state: "paying", at: Date.now(), champion: t.champion } satisfies Pay).catch(() => false)) t.paid = await payPrize(week, t.champion, t.finalist);
-    else t.paid = (await getDoc<Pay>(payKey(week)).catch(() => null))?.state === "paid";
+  // the prize: claimed once per week, paid only to the winner the market finalizes (now, or by the
+  // hourly retryPrizes once its dispute window is over). No market, no prize: nothing to check it by
+  t.marketId = (oddsMarket ?? (await tournamentMarketOf(week).catch(() => null)))?.id ?? null;
+  if (t.champion && t.marketId) {
+    await insertDoc(payKey(week), "misc", { state: "waiting", at: Date.now(), champion: t.champion, finalist: t.finalist, marketId: t.marketId } satisfies Pay).catch(() => false);
+    t.paid = (await settlePrize(week)) === "paid";
+    const claim = await getDoc<Pay>(payKey(week)).catch(() => null);
+    if (claim?.state === "paid") t.champion = claim.champion;
   }
   await putDoc(`misc-tournament-${week}`, "misc", t);
   await putDoc("misc-tournament-last", "misc", t);
   // the looks shop: a Sunday sponsor's NEAR goes to the champion, and pass holders who played
   // unlock their next reward (lib/shop.ts; both fail quietly before the shop's contract is live)
   const shop = await import("./shop");
-  if (t.champion) await shop.paySponsor(week, t.champion).catch((e) => console.error("sponsor payout", e instanceof Error ? e.message : e));
+  if (t.champion && t.marketId) await shop.paySponsor(week, t.marketId).catch((e) => console.error("sponsor payout", e instanceof Error ? e.message : e));
   await shop.grantPassRewards(t.players.map((p) => p.id)).catch(() => undefined);
   // a fresh themed batch of riddles for the week ahead, so the pool keeps growing
   await freshRiddles().catch(() => undefined);
@@ -418,7 +468,7 @@ async function finish(run: Run): Promise<Tournament> {
       const mine = t.matches.filter((m) => m.a === p.id || m.b === p.id);
       const won = mine.filter((m) => m.winner === p.id).length;
       const text = p.id === t.champion
-        ? `You won the Sunday tournament: ${mine.length} riddles, ${mine.length} wins, and a prize of 0.05 NEAR from the house.`
+        ? `You won the Sunday tournament: ${mine.length} riddles, ${mine.length} wins${t.marketId ? ", and a prize of 0.05 NEAR from the house once the result is final on chain" : ""}.`
         : `You played in the Sunday tournament and won ${won} of ${mine.length} riddles. ${champ?.name ?? "Another pet"} took the cup.`;
       return addEvent(p.id, { kind: "duel", at: Date.now(), text, ref: `tournament-${week}` });
     }),

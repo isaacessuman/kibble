@@ -54,7 +54,8 @@ function signer(key: string | undefined, what: string): Near {
 
 let brainPets: Near | undefined;
 let brainArena: Near | undefined;
-/** Signs with the key that may only call charge_inference, add_xp and set_mood on the pets contract. */
+/** Signs with brain.kibble.near's function-call key for the pets contract. Since 28 Oct none of its
+    methods can spend a bowl except charge_inference, which needs the enclave's receipt and the tier price. */
 export function brainForPets(): Near {
   if (!brainPets) brainPets = signer(process.env.BRAIN_PETS_KEY, "BRAIN_PETS_KEY");
   return brainPets;
@@ -126,6 +127,8 @@ export type PetView = {
   daily_spent: string;
   /** sha256 of the system prompt of the last charged thought (v6 contracts) */
   prompt_root?: string | null;
+  /** the NEARFS CID of the diary snapshot memory_root hashes (from the 28 Oct contract) */
+  memory_cid?: string | null;
   /** what the pet wears and owns, as item slugs (v6 contracts) */
   outfit?: string[];
   wardrobe?: string[];

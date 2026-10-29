@@ -4,9 +4,12 @@ import { useEffect, useState } from "react";
 import { Badge, Button, Strip } from "@/components/kibble";
 import { ITEM_NAMES, ITEM_SLOTS, shownItem, type Pet } from "@/lib/pets";
 import { tinted } from "@/lib/palette";
+import { useWallet } from "@/lib/wallet";
+import { ownerCalls } from "@/lib/owner-sign";
 
 /* The wardrobe: four things on a rack, one per slot. Pick what the pet wears; anything it does
-   not own yet is bought from its bowl in one call, and the NFT's picture changes on chain. */
+   not own yet is bought from its bowl in one call the owner signs (wallet, or the guest's own key),
+   and the NFT's picture changes on chain. The server only notes it in the diary. */
 
 type Item = { slug: string; slot: string; price: string };
 const near = (yocto: string) => (Number(BigInt(yocto) / 1_000_000_000_000_000_000n) / 1_000_000).toFixed(3).replace(/0+$/, "").replace(/\.$/, "");
@@ -19,6 +22,7 @@ export function Wardrobe({ pet, token, onDressed }: { pet: Pet; token: string; o
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [open, setOpen] = useState(false);
+  const wallet = useWallet();
   useEffect(() => {
     fetch(`/api/pet/${pet.id}/outfit`).then((r) => r.json()).then((d) => { if (Array.isArray(d.items)) setItems(d.items); if (Array.isArray(d.outfit)) { setWorn(d.outfit); setPicked(d.outfit); } if (Array.isArray(d.wardrobe)) setOwned(d.wardrobe); }).catch(() => undefined);
   }, [pet.id]);
@@ -34,9 +38,9 @@ export function Wardrobe({ pet, token, onDressed }: { pet: Pet; token: string; o
     setBusy(true);
     setError(null);
     try {
+      await ownerCalls(pet.owner, wallet, [{ method: "set_outfit", args: { pet_id: pet.id, worn: picked } }]);
       const r = await fetch(`/api/pet/${pet.id}/outfit`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ token, worn: picked }) });
-      const d = await r.json();
-      if (!r.ok) throw new Error(d.error ?? "Could not dress the pet");
+      const d = (await r.json().catch(() => ({}))) as { pet?: Parameters<typeof onDressed>[0] };
       setWorn(d.pet?.outfit ?? picked);
       setOwned(d.pet?.wardrobe ?? owned);
       if (d.pet) onDressed(d.pet);

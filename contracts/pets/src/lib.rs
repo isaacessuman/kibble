@@ -33,10 +33,12 @@ pub mod pocket;
 pub mod savings;
 pub mod policy;
 pub mod looks;
+pub mod proof;
 pub use pet::{item_bit, item_slugs, FamilyView, ItemView, Mood, Pet, PetView, Species, StudView, Trait, ITEMS};
 pub use pocket::{PocketState, PocketTx, PocketView};
 pub use savings::{Cycle, Savings, SavingsBook, SavingsBookView, SavingsView};
 pub use policy::{daily_cap, stake_cap, PolicyView};
+pub use proof::{thought_price, thought_tier, MemorySnap};
 
 const NANOS_PER_DAY: u64 = 86_400_000_000_000;
 /// The smallest feed: 0.001 NEAR. Dust feeds would be a free way to farm XP and storage.
@@ -143,6 +145,12 @@ enum StorageKey {
     /// Every pet's name, folded (see `name_key`), to its token: two pets never share a name, so a
     /// market, a duel or a leaderboard can't confuse them.
     Names,
+    /// Per pet, the last diary snapshot published on NEARFS beside its memory root (see `proof.rs`).
+    MemorySnaps,
+    /// Odds markets whose tournament prize was paid: one award per market.
+    AwardedMarkets,
+    /// A config change waiting out its day (see `set_config`).
+    ConfigNext,
 }
 
 /// State layout before `feeders` existed (v2).
@@ -270,7 +278,7 @@ pub enum PayTo {
 
 /// Fees and roles. All amounts in yoctoNEAR.
 #[near(serializers = [json, borsh])]
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Config {
     pub admin: AccountId,
     pub brain: AccountId,
@@ -959,6 +967,9 @@ impl Contract {
         self.outfit.remove(&pet_id);
         looks::clear_looks(&pet_id);
         self.prompt_roots.remove(&pet_id);
+        let mut snaps = proof::snaps();
+        snaps.remove(&pet_id);
+        snaps.flush();
         self.studs.remove(&pet_id);
         self.last_bred.remove(&pet_id);
         self.children.remove(&pet_id);
@@ -983,14 +994,44 @@ impl Contract {
     /// Charge a pet for one inference it actually received. Only the brain account may call this,
     /// and it holds a function-call key limited to this method. Enforces the daily cap and puts
     /// the pet to sleep when its balance hits zero.
+    ///
+    /// Bound to a proof (28 Oct): `cost` must be the thinker's tier price worked out here (`proof.rs`
+    /// THOUGHT_TIERS), and `receipt` is sha256 of the text the enclave signed for `chat_id`
+    /// ("<model>:<sha256 request>:<sha256 response>"), so anyone can fetch that signature by the chat
+    /// id, check it was signed inside the TEE, and see the charge names it. The app charges only
+    /// replies whose signature it verified first; an unproven reply is free.
+    /// `thinker`: the pet that thought, when another pet pays (a visit); its tier sets the price and
+    /// its diary root is the one committed. `memory_cid`: the NEARFS CID of the diary snapshot whose
+    /// sha256 is `memory_root`; it must be that root's own CID.
+    #[allow(clippy::too_many_arguments)]
     pub fn charge_inference(
         &mut self,
         pet_id: TokenId,
         cost: U128,
         memory_root: Option<String>,
         prompt_root: Option<String>,
+        receipt: String,
+        chat_id: String,
+        thinker: Option<TokenId>,
+        memory_cid: Option<String>,
     ) -> PetView {
         self.assert_brain();
+        require!(proof::is_hex(&receipt, 64), "receipt must be the sha256 (64 lowercase hex) of the enclave's signed text");
+        require!(proof::is_chat_id(&chat_id), "chat_id must be the enclave's chat completion id");
+        let thinker = thinker.unwrap_or_else(|| pet_id.clone());
+        let level = self.pets.get(&thinker).expect("No such pet").level;
+        let price = thought_price(level);
+        require!(cost.0 == price, format!("A thought at level {} costs {} yoctoNEAR", level, price));
+        if let Some(root) = &prompt_root {
+            require!(proof::is_hex(root, 64), "prompt_root must be the sha256 (64 lowercase hex) of the request body");
+        }
+        if let Some(root) = &memory_root {
+            require!(proof::is_hex(root, 64), "memory_root must be 64 lowercase hex characters");
+        }
+        if let Some(cid) = &memory_cid {
+            let root = memory_root.as_deref().expect("A memory_cid comes with its memory_root");
+            require!(*cid == proof::cid_of_root(root), "memory_cid must be the raw CIDv1 of memory_root");
+        }
         let now = env::block_timestamp();
         let pet = self.pets.get_mut(&pet_id).expect("No such pet");
         require!(pet.mood != Mood::Asleep, "Pet is asleep");
@@ -1010,36 +1051,86 @@ impl Contract {
         if charged >= MIN_THOUGHT_XP && brain_xp_room(&pet_id, 3) {
             Self::grant_xp(&pet_id, pet, 3);
         }
-        if let Some(root) = memory_root {
-            require!(root.len() <= 64, "memory_root is too long");
-            pet.memory_root = Some(root);
-        }
         if pet.balance == 0 {
             pet.mood = Mood::Asleep;
         }
         self.treasury += charged;
-        if let Some(root) = prompt_root {
-            require!(root.len() <= 64, "prompt_root is too long");
-            self.prompt_roots.insert(pet_id.clone(), root);
+        // the diary and prompt roots are the thinker's: a visitor's charge commits what the host was told
+        let mut prev_root = None;
+        if let Some(root) = memory_root.clone() {
+            let t = self.pets.get_mut(&thinker).expect("No such pet");
+            prev_root = t.memory_root.replace(root.clone());
+            let mut book = proof::snaps();
+            match &memory_cid {
+                Some(cid) => {
+                    book.insert(thinker.clone(), MemorySnap { root, cid: cid.clone(), prev_root: prev_root.clone(), version: proof::SNAPSHOT_VERSION, at: U64(now) });
+                }
+                None => {
+                    book.remove(&thinker);
+                }
+            }
+            book.flush();
         }
+        if let Some(root) = prompt_root.clone() {
+            self.prompt_roots.insert(thinker.clone(), root);
+        }
+        let model = self.prompts.get(&format!("model:{}", thought_tier(level))).cloned();
+        log!("EVENT_JSON:{}", serde_json::json!({"standard":"kibble","version":"1.0.0","event":"thought","data":{
+            "pet_id": pet_id, "thinker": thinker, "cost": U128(charged), "tier": thought_tier(level), "model": model,
+            "receipt": receipt, "chat_id": chat_id, "prompt_root": prompt_root,
+            "memory_root": memory_root, "prev_root": prev_root, "memory_cid": memory_cid,
+        }}).to_string());
         let view = self.view_of(&pet_id, now);
         self.refresh_extra(&pet_id);
+        if thinker != pet_id {
+            self.refresh_extra(&thinker);
+        }
         view
     }
 
-    /// Dress a pet on its owner's behalf: the app checks the owner's session and the brain signs,
-    /// so guests with restricted keys can shop too. The contract still checks `owner` owns the pet.
-    pub fn dress_for(&mut self, pet_id: TokenId, worn: Vec<String>, owner: AccountId) -> PetView {
-        self.assert_brain();
-        self.internal_dress(&pet_id, &worn, &owner, true)
+    /// What a thought costs at a level, in yoctoNEAR (the price `charge_inference` requires).
+    pub fn thought_price_of(&self, level: u32) -> U128 {
+        U128(thought_price(level))
+    }
+
+    /// The last diary snapshot published on NEARFS for a pet, while it is still the one its
+    /// `memory_root` names (a later charge without a snapshot clears it).
+    pub fn memory_snapshot_of(&self, pet_id: TokenId) -> Option<MemorySnap> {
+        let root = self.pets.get(&pet_id)?.memory_root.clone()?;
+        proof::snaps().get(&pet_id).cloned().filter(|s| s.root == root)
     }
 
     /// A prize from the treasury into a pet's bowl (the Sunday tournament). Only the brain may
     /// call it, at most 0.05 NEAR a time and 0.2 NEAR a day, and never from money the pets own.
-    pub fn award(&mut self, pet_id: TokenId, amount: U128, reason: String) -> PetView {
+    /// The prize follows the chain (28 Oct): `reason` is "tournament:<week>" and `market_id` that
+    /// week's Kibble Odds tournament market; the contract reads the market from odds.<root> and pays
+    /// only if it is resolved with this pet as its winner, once per market.
+    pub fn award(&mut self, pet_id: TokenId, amount: U128, reason: String, market_id: U64) -> Promise {
         self.assert_brain();
         require!(amount.0 > 0 && amount.0 <= MAX_AWARD, "At most 0.05 NEAR per award");
         require!(reason.len() <= 64, "reason is too long");
+        let week = reason.strip_prefix("tournament:").filter(|w| !w.is_empty()).expect("A prize names its tournament: tournament:<week>").to_string();
+        require!(self.pets.contains_key(&pet_id), "No such pet");
+        require!(proof::awarded().get(&market_id.0).is_none(), "That market's prize has been paid");
+        Promise::new(proof::odds_account())
+            .function_call("get_market".to_string(), serde_json::json!({ "market_id": market_id }).to_string().into_bytes(), NearToken::from_yoctonear(0), proof::GAS_FOR_MARKET)
+            .then(
+                Promise::new(env::current_account_id()).function_call(
+                    "on_award_checked".to_string(),
+                    serde_json::json!({ "pet_id": pet_id, "amount": amount, "week": week, "market_id": market_id }).to_string().into_bytes(),
+                    NearToken::from_yoctonear(0),
+                    proof::GAS_FOR_PAYOUT,
+                ),
+            )
+    }
+
+    /// After `award` read the market: pay only Odds' final winner of that week, once per market.
+    #[private]
+    pub fn on_award_checked(&mut self, pet_id: TokenId, amount: U128, week: String, market_id: U64, #[callback_result] market: Result<serde_json::Value, PromiseError>) -> PetView {
+        let market = market.unwrap_or_else(|_| env::panic_str("Could not read the market from Kibble Odds"));
+        proof::check_champion(&market, &week, &pet_id).unwrap_or_else(|e| env::panic_str(&e));
+        let mut paid = proof::awarded();
+        require!(paid.get(&market_id.0).is_none(), "That market's prize has been paid");
         let now = env::block_timestamp();
         let day = now / NANOS_PER_DAY;
         if day != self.awards_day {
@@ -1049,12 +1140,13 @@ impl Contract {
         require!(self.awards_today + amount.0 <= MAX_AWARDS_PER_DAY, "The day's prize money is spent");
         require!(amount.0 <= self.treasury, "Not that much in the treasury");
         require!(amount.0 <= self.free_balance(), "The treasury ledger is ahead of the account; top the contract up first");
+        require!(self.pets.contains_key(&pet_id), "That pet has been retired");
+        paid.insert(market_id.0, pet_id.clone());
+        paid.flush();
         self.treasury -= amount.0;
         self.awards_today += amount.0;
         // a Sunday prize makes the pet a champion: the looks shop sells it the champion's crown
-        if reason.starts_with("tournament:") {
-            looks::add_title(&pet_id);
-        }
+        looks::add_title(&pet_id);
         let pet = self.pets.get_mut(&pet_id).expect("No such pet");
         settle_lock(&pet_id, pet.balance);
         pet.balance += amount.0;
@@ -1064,10 +1156,16 @@ impl Contract {
         if pet.mood == Mood::Asleep && pet.balance > 0 {
             pet.mood = Mood::Hungry;
         }
-        log!("EVENT_JSON:{}", serde_json::json!({"standard":"kibble","version":"1.0.0","event":"award","data":{"pet_id":pet_id,"amount":amount,"reason":reason}}).to_string());
+        let reason = format!("tournament:{}", week);
+        log!("EVENT_JSON:{}", serde_json::json!({"standard":"kibble","version":"1.0.0","event":"award","data":{"pet_id":pet_id,"amount":amount,"reason":reason,"market_id":market_id}}).to_string());
         let view = self.view_of(&pet_id, now);
         self.refresh_extra(&pet_id);
         view
+    }
+
+    /// The pet a market's prize was paid to, if it was.
+    pub fn award_of_market(&self, market_id: U64) -> Option<TokenId> {
+        proof::awarded().get(&market_id.0).cloned()
     }
 
     /// The brain holds a pet while it has an open Kibble Odds market (riddle, Sunday or season), so
@@ -1377,6 +1475,10 @@ impl Contract {
 
     // ------------------------------------------------------- admin and testnet
 
+    /// Admin: change the config. The change waits a day in the open (28 Oct, like the Odds brain):
+    /// it is announced now (`config_pending`), and anyone may `apply_config` once the day is up, so a
+    /// stolen admin key can't swap the brain, the fees or the media URL unseen. Calling it again
+    /// replaces the waiting change; passing the config in force cancels it.
     #[payable]
     pub fn set_config(&mut self, config: Config) {
         self.assert_admin();
@@ -1386,11 +1488,38 @@ impl Contract {
         require!(config.arena == self.config.arena && config.wrap_token == self.config.wrap_token, "The arena and wNEAR accounts cannot be changed");
         require!(config.feed_fee_bps <= 2_000, "feed_fee_bps is at most 20%");
         require!(config.min_food.0 > 0 && config.min_food.0 <= 10 * 1_000_000_000_000_000_000_000_000, "min_food must be between 0 and 10 NEAR");
+        let mut next = proof::config_next();
+        if config == self.config {
+            next.remove(&0);
+            next.flush();
+            log!("EVENT_JSON:{}", serde_json::json!({"standard":"kibble","version":"1.0.0","event":"config_cancelled","data":{}}).to_string());
+            return;
+        }
+        let at = env::block_timestamp() + proof::CONFIG_LOCK_NS;
+        log!("EVENT_JSON:{}", serde_json::json!({"standard":"kibble","version":"1.0.0","event":"config_pending","data":{"config":config,"active_at":U64(at)}}).to_string());
+        next.insert(0, (config, at));
+        next.flush();
+    }
+
+    /// Anyone: put a config change in force once its day is up.
+    pub fn apply_config(&mut self) -> Config {
+        let mut next = proof::config_next();
+        let (config, at) = next.get(&0).cloned().expect("No config change is waiting");
+        require!(env::block_timestamp() >= at, "The config change waits a day after it was announced");
+        next.remove(&0);
+        next.flush();
         if let Some(mut md) = self.metadata.get() {
             md.base_uri = Some(config.base_uri.clone());
             self.metadata.set(&md);
         }
-        self.config = config;
+        self.config = config.clone();
+        log!("EVENT_JSON:{}", serde_json::json!({"standard":"kibble","version":"1.0.0","event":"config_applied","data":{"config":config}}).to_string());
+        config
+    }
+
+    /// A config change waiting out its day, and when it may be applied.
+    pub fn config_pending(&self) -> Option<(Config, U64)> {
+        proof::config_next().get(&0).cloned().map(|(c, t)| (c, U64(t)))
     }
 
     /// Admin: release funds the arena left locked after a failed settlement leg. The money goes back
@@ -2269,7 +2398,7 @@ impl Contract {
     pub fn set_outfit(&mut self, pet_id: TokenId, worn: Vec<String>) -> PetView {
         let owner = env::predecessor_account_id();
         require!(is_guest(&owner) || env::attached_deposit() == ONE_YOCTO, "Attach exactly 1 yoctoNEAR");
-        self.internal_dress(&pet_id, &worn, &owner, false)
+        self.internal_dress(&pet_id, &worn, &owner)
     }
 
     /// The shop.
@@ -2281,9 +2410,9 @@ impl Contract {
         item_slugs(self.wardrobe.get(&pet_id).copied().unwrap_or(0))
     }
 
-    /// `by_brain`: bought through the brain's key for a session owner, so it counts toward the pet's
-    /// daily spending cap like a thought does, and a stolen brain key can't empty bowls through the shop.
-    fn internal_dress(&mut self, pet_id: &TokenId, worn: &[String], owner: &AccountId, by_brain: bool) -> PetView {
+    /// Only ever for the owner's own signature (`set_outfit`): the brain's key can't spend a bowl on
+    /// clothes (28 Oct), so `charge_inference` is the brain's only way into a bowl.
+    fn internal_dress(&mut self, pet_id: &TokenId, worn: &[String], owner: &AccountId) -> PetView {
         require!(&self.owner_of(pet_id) == owner, "Only the owner can dress a pet");
         require!(!self.is_listed(pet_id), "Take the pet off the market before shopping for it");
         require!(worn.len() <= ITEMS.len(), "Too many things");
@@ -2306,11 +2435,6 @@ impl Contract {
         if price > 0 {
             require!(pet.mood != Mood::Asleep && pet.balance > 0, "Pet is asleep");
             require!(pet.balance >= price, "Not enough kibble in the bowl for that");
-            if by_brain {
-                pet.roll_day(now);
-                require!(pet.daily_spent + price <= daily_cap(pet.level), "Daily cap reached");
-                pet.daily_spent += price;
-            }
             pet.balance -= price;
             owed_shift(pet_id, 0, price);
             spend_lock(pet_id, price);
@@ -2367,6 +2491,7 @@ impl Contract {
     /// A pet's view with the records kept beside it: prompt root, outfit and wardrobe.
     fn decorate(&self, pet_id: &TokenId, mut v: PetView) -> PetView {
         v.prompt_root = self.prompt_roots.get(pet_id).cloned();
+        v.memory_cid = proof::snaps().get(pet_id).filter(|s| v.memory_root.as_deref() == Some(s.root.as_str())).map(|s| s.cid.clone());
         // a pet kept out of the shelter by its savings or pocket is never shown as adoptable
         v.abandoned = v.abandoned && self.shelterable(pet_id);
         v.outfit = item_slugs(self.outfit.get(pet_id).copied().unwrap_or(0));

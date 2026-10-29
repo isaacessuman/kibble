@@ -405,7 +405,7 @@ export function PetHome({ pet: initial, history = [], lastReceipt = null, others
             {receipt && (
               <div className="small" style={{ background: "var(--lilac-soft)", borderRadius: "var(--radius-md)", padding: "10px 14px" }}>
                 <div className="row" style={{ justifyContent: "space-between", gap: 12 }}>
-                  <span><Badge tone="private" dot>{receipt.verified ? "Signed" : "Private"}</Badge> <span className="muted" style={{ marginLeft: 8 }}>{receipt.verified ? "Signed by the enclave; the signature checked against the key NEAR AI Cloud attests." : receipt.reason ? `Thought inside a sealed enclave. Signature ${receipt.reason}.` : "Thought inside a sealed enclave and signed by it."}</span></span>
+                  <span><Badge tone="private" dot>{receipt.verified ? "Signed" : "Private"}</Badge> <span className="muted" style={{ marginLeft: 8 }}>{receipt.verified ? "Signed by the enclave; the signature checked against the key NEAR AI Cloud attests." : receipt.reason ? `Unproven, so not charged: ${receipt.reason}.` : "Thought inside a sealed enclave and signed by it."}</span></span>
                   <button type="button" className="small" style={{ background: "none", border: 0, cursor: "pointer", textDecoration: "underline", color: "var(--ink)" }} onClick={() => setShowProof((v) => !v)}>{showProof ? "Hide proof" : "Show proof"}</button>
                 </div>
                 {showProof && (

@@ -1,13 +1,13 @@
 import "server-only";
-import { PETS, brainForPets, forget, getPetView, near, type PetView } from "./near";
+import { PETS, brainForPets, forget, near } from "./near";
 import { LOOKS, PASS, lookBySku, wornMap, type Worn } from "./looks";
 import { SEASONS, sundays } from "./season";
 import { tournamentOf, weekOf } from "./tournament";
 import { getDoc, listPrefix, putDoc } from "./db";
 
 /* The looks shop on the server (contracts/pets/src/looks.rs): the catalogue as the contract holds
-   it, a pet's looks, buying and wearing from the bowl for a signed-in owner, the season pass rewards
-   and the Sunday sponsor's payout. Wallet purchases go straight from the wallet to the contract. */
+   it, a pet's looks, the season pass rewards and the Sunday sponsor's payout. Buying and wearing are
+   the owner's own signatures (wallet or guest key, lib/owner-sign.ts): the server never spends a bowl. */
 
 export type ChainLook = { kind: string; slot: string | null; price: string; until: string | null; champions_only: boolean; reward_of: string | null; name: string };
 export type PetLooks = { owned: string[]; worn: Worn; titles: number };
@@ -45,28 +45,6 @@ export async function sponsorOf(week: string): Promise<Sponsor | null> {
   }
 }
 
-type Outcome = { status?: { SuccessValue?: string } };
-const viewFrom = (o: Outcome | undefined): PetView | null => {
-  const v = o?.status?.SuccessValue;
-  try { return v ? (JSON.parse(Buffer.from(v, "base64").toString("utf8")) as PetView) : null; } catch { return null; }
-};
-
-/** Buy from the bowl for the signed-in owner (the contract checks the owner and the daily cap). */
-export async function buyFromBowl(petId: string, sku: string, owner: string, arg?: string): Promise<PetView | null> {
-  if (!lookBySku(sku)) throw new Error("No such look");
-  // a buy burns about 5 Tgas on mainnet (Oct 2026); 20 leaves a wide margin, and a smaller prepaid amount spends less
-  // of the brain key's allowance (it is charged for the whole prepaid gas)
-  const out = await brainForPets().call<Outcome>(PETS, "buy_look_for", { pet_id: petId, sku, arg: arg ?? null, owner }, { gas: "20 Tgas" });
-  forget(`pet:${petId}`);
-  return viewFrom(out) ?? (await getPetView(petId));
-}
-
-export async function wear(petId: string, slot: string, sku: string | null, owner: string): Promise<PetView | null> {
-  // equip does less than a buy, and dress_for (which does more) burns about 4.5 Tgas: 15 is plenty
-  const out = await brainForPets().call<Outcome>(PETS, "equip_look_for", { pet_id: petId, slot, sku, owner }, { gas: "15 Tgas" });
-  forget(`pet:${petId}`);
-  return viewFrom(out) ?? (await getPetView(petId));
-}
 
 /** Sundays a pet played in a season's tournaments so far. */
 export async function sundaysPlayed(petId: string, seasonId = "S1"): Promise<number> {
@@ -112,22 +90,25 @@ export async function grantEarned(petId: string, sku: string, reason: string): P
   forget(`pet:${petId}`);
 }
 
-/** A week's sponsorship is due to its champion. Paying it is the admin's (the pets contract no longer
-    lets the server's brain key move a sponsor's money): this notes it for the admin page's button. */
-export async function paySponsor(week: string, champion: string): Promise<boolean> {
+/** A Sunday sponsorship is due once the week's Odds market is final: noted with the market, so the
+    admin's pay_sponsor names it and the contract pays only the winner it reads there. */
+export async function paySponsor(week: string, marketId: string): Promise<boolean> {
   const sp = await sponsorOf(week).catch(() => null);
   if (!sp || sp.paid_to || sp.refunded) return false;
-  await putDoc(`misc-sponsor-due-${week}`, "misc", { week, champion, amount: sp.amount, at: Date.now() });
+  await putDoc(`misc-sponsor-due-${week}`, "misc", { week, marketId, amount: sp.amount, at: Date.now() });
   return true;
 }
 
-/** Sponsorships waiting for the admin to pay them. */
-export async function sponsorsDue(): Promise<Array<{ week: string; champion: string; amount: string }>> {
-  const rows = await listPrefix<{ week: string; champion: string; amount: string }>("misc-sponsor-due-", 20).catch(() => []);
-  const out: Array<{ week: string; champion: string; amount: string }> = [];
+/** Sponsorships waiting for the admin to pay them: only once the week's market is final, to its winner. */
+export async function sponsorsDue(): Promise<Array<{ week: string; champion: string; amount: string; marketId: string }>> {
+  const { market } = await import("./odds");
+  const rows = await listPrefix<{ week: string; marketId?: string; amount: string }>("misc-sponsor-due-", 20).catch(() => []);
+  const out: Array<{ week: string; champion: string; amount: string; marketId: string }> = [];
   for (const r of rows) {
-    const sp = await sponsorOf(r.data.week).catch(() => null);
-    if (sp && !sp.paid_to && !sp.refunded) out.push(r.data);
+    if (!r.data.marketId) continue; // noted before payouts followed the chain: a person looks it up
+    const [sp, m] = await Promise.all([sponsorOf(r.data.week).catch(() => null), market(r.data.marketId).catch(() => null)]);
+    const champion = m && m.status === "resolved" && m.winner !== null ? m.outcomes[m.winner] : null;
+    if (sp && !sp.paid_to && !sp.refunded && champion) out.push({ week: r.data.week, champion, amount: sp.amount, marketId: r.data.marketId });
   }
   return out;
 }

@@ -20,7 +20,9 @@ export const runtime = "nodejs";
 const RELAYER = process.env.RELAYER_ACCOUNT ?? "relayer.kibble.near";
 const MAX_GAS = 100_000_000_000_000n;
 const ALLOWED: Record<string, Set<string>> = {
-  [PETS]: new Set(["link_owner", "retire", "set_outfit", "set_stud_fee"]),
+  // buy_look and equip_look (28 Oct): a guest shops from its pet's bowl with its own key, never through the
+  // server's (only on the pets keys of guests made since; older keys are refused on chain)
+  [PETS]: new Set(["link_owner", "retire", "set_outfit", "set_stud_fee", "buy_look", "equip_look"]),
   // decline_duel and cancel_accepted: a guest can turn a challenge down, and end a duel stuck accepted
   // for a day (both are on the arena keys of guests made since 26 Oct; older keys are refused on chain)
   [ARENA]: new Set(["create_duel", "accept_duel", "cancel_duel", "apply", "decline_duel", "cancel_accepted"]),
