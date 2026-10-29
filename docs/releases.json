@@ -1,11 +1,13 @@
 {
   "pets.kibble.near": {
-    "release": "pets v12 (28 Oct 2026)",
-    "code_hash": "4cH6xHck5hr5SZeWAJRpEXcSebS48D8CEKA8jnAZKPM2"
+    "release": "pets v13, receipt-bound thoughts, owner-signed looks, chain-paid prizes, config lock, NEARFS diary (29 Oct 2026), reproducible build",
+    "code_hash": "fm5qHJmC7p9mJAQY1GrbyDfagQULQjgC6Az2marqwsu",
+    "build": "cargo near build reproducible-wasm (sourcescan/cargo-near:0.22.0-rust-1.99.1)"
   },
   "arena.kibble.near": {
-    "release": "arena (28 Oct 2026)",
-    "code_hash": "5ycZLBxith8x38xxsbujyCYb54Q9b5XWk11qw8HzgwdG"
+    "release": "arena, signed duel verdicts (29 Oct 2026), reproducible build",
+    "code_hash": "88gMjUpg59YAmJA7adbRBKWvMs5jMSk31hjKPDXcsXBd",
+    "build": "cargo near build reproducible-wasm (sourcescan/cargo-near:0.22.0-rust-1.99.1)"
   },
   "odds.kibble.near": {
     "release": "odds upgrade 16, verifiable admin (29 Oct 2026), reproducible build",

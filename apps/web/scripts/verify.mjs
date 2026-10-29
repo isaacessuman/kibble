@@ -164,6 +164,22 @@ async function adminPowers(list) {
   }
 }
 
+async function arenaAndPets() {
+  console.log("\n— Signed duels and pet thoughts");
+  const signers = await tryView(ARENA, "signers", {});
+  if (!signers) { info(`${ARENA} has no signers view yet`); }
+  else {
+    const missing = ["pet_small", "pet_medium", "pet_big", "duel_referee"].filter((r) => !signers.find((x) => x.role === r && x.active));
+    missing.length ? bad(`${ARENA}: no enclave registered for ${missing.join(", ")}`) : ok(`${ARENA}: duels are judged by pinned enclaves (${signers.map((x) => `${x.role} ${x.active.model}`).join("; ")})`);
+    for (const x of signers.filter((x) => x.pending)) info(`${ARENA}: ${x.role} has a signer change waiting (${x.pending.address === x.active?.address ? "same enclave" : x.pending.address}) from ${new Date(Number(BigInt(x.pending_at) / 1_000_000n)).toISOString()}`);
+  }
+  const prices = await Promise.all([1, 5, 10].map((level) => tryView(PETS, "thought_price_of", { level })));
+  if (prices.every(Boolean)) ok(`${PETS} prices every thought on chain by brain size: ${prices.map((p) => (Number(BigInt(p) / 10n ** 18n) / 1e6).toFixed(4)).join(" / ")} NEAR`);
+  else info(`${PETS} has no on-chain thought prices yet`);
+  const pending = await tryView(PETS, "config_pending", {});
+  pending ? info(`${PETS}: a config change is announced and waiting a day`) : ok(`${PETS}: no config change waiting`);
+}
+
 console.log(`Kibble verify · ${new Date().toISOString()} · RPC ${RPC}`);
 try {
   await codeHashes();
@@ -172,6 +188,7 @@ try {
   await riddleVerdicts(list);
   await riddleDraws(list);
   await sundays(list);
+  await arenaAndPets();
   await adminPowers(list);
 } catch (e) {
   bad(`could not finish: ${e instanceof Error ? e.message : e}`);
