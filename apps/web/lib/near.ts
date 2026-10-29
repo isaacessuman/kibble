@@ -60,10 +60,18 @@ export function brainForPets(): Near {
   if (!brainPets) brainPets = signer(process.env.BRAIN_PETS_KEY, "BRAIN_PETS_KEY");
   return brainPets;
 }
-/** Signs with the key that may only call settle_duel and deliver on the arena. */
+/** Signs with the brain's arena function-call key (settle_duel, settle_duel_signed, commit_duel_riddle,
+    draw_duel_riddle, hold_duel_draw, deliver). */
 export function brainForArena(): Near {
   if (!brainArena) brainArena = signer(process.env.BRAIN_ARENA_KEY, "BRAIN_ARENA_KEY");
   return brainArena;
+}
+let brainArenaPrev: Near | undefined;
+/** The arena key before the current one, while a key is being rotated (null when there is none). */
+export function brainForArenaPrev(): Near | null {
+  if (!process.env.BRAIN_ARENA_KEY_PREV) return null;
+  if (!brainArenaPrev) brainArenaPrev = signer(process.env.BRAIN_ARENA_KEY_PREV, "BRAIN_ARENA_KEY_PREV");
+  return brainArenaPrev;
 }
 
 /** Whether an account (or one of its keys) exists, as "yes", "no" or "unknown". near-kit's accountExists

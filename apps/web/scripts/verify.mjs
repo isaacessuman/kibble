@@ -7,6 +7,8 @@
    - every settled riddle market's verdict was signed by the enclave the contract pinned for it;
    - every riddle drawn on chain came from its committed pool, at the pick the block's randomness gave;
    - every Sunday decided on chain names the champion of its committed bracket;
+   - the arena's duel riddle pools are the published bank, and every drawn duel's riddle is the leaf at
+     the pick its block's randomness gave (and the one the duel settled with);
    - which admin rulings are announced and waiting, and which keys can still upgrade a contract.
    Usage: pnpm verify            (or: node apps/web/scripts/verify.mjs --site https://playkibble.com) */
 
@@ -164,6 +166,46 @@ async function adminPowers(list) {
   }
 }
 
+async function duelDraws() {
+  console.log("\n— Drawn duel riddles");
+  const chain = await tryView(ARENA, "riddle_pools", {});
+  if (!chain) { info(`${ARENA} has no riddle pools view yet (duel riddles are committed, not drawn)`); return; }
+  if (!chain.version) { info(`${ARENA}: no riddle pools registered yet: duel riddles are committed by Kibble, not drawn`); return; }
+  // the pools: the bank in content/riddles.json (lib/duel-pools.ts), rebuilt here, else the site's copy
+  let lists = null;
+  const file = `${ROOT}content/riddles.json`;
+  if (existsSync(file)) {
+    const bank = JSON.parse(readFileSync(file, "utf8")).riddles;
+    lists = [1, 2, 3].map((d) => bank.filter((r) => r.difficulty === d).sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)).map((r) => ({ id: r.id, text: r.text, answer: r.answer, accepted: r.accepted, salt: "" })));
+  } else {
+    const site = await fetch(`${SITE}/api/arena/riddle-pool`).then((r) => r.json()).catch(() => null);
+    lists = site?.pools?.map((p) => p.riddles) ?? null;
+  }
+  if (!lists) { bad("could not read the published duel riddle pools"); return; }
+  const roots = lists.map((l) => root(l.map(leaf)));
+  const same = chain.active.roots.join() === roots.join() && chain.active.sizes.join() === lists.map((l) => l.length).join();
+  same ? ok(`${ARENA}: duel riddle pools v${chain.version} are the published bank (${lists.map((l) => l.length).join(" / ")} riddles), rebuilt here`) : bad(`${ARENA}: the locked pools v${chain.version} are not the published bank`);
+  if (chain.pending) info(`${ARENA}: a pool change (v${chain.pending_version}) is announced and counts from ${new Date(Number(BigInt(chain.pending_at) / 1_000_000n)).toISOString()}`);
+  else ok(`${ARENA}: no pool change waiting`);
+  const draws = (await tryView(ARENA, "recent_duel_draws", { limit: 30 })) ?? [];
+  let checked = 0;
+  for (const d of draws.filter((x) => x.seed)) {
+    const pick = picks(d.seed, { sizes: [d.size], plan: [0] })[0];
+    if (pick !== d.index) { bad(`duel ${d.duel_id}: the seed gives riddle ${pick}, the chain says ${d.index}`); continue; }
+    const at = roots.indexOf(d.root);
+    if (at < 0) { info(`duel ${d.duel_id}: drawn from pools v${d.pools_version}, not the ones published now`); continue; }
+    const r = lists[at][d.index];
+    const duel = await tryView(ARENA, "get_duel", { duel_id: Number(d.duel_id) });
+    if (duel?.status === "settled" && duel.riddle_hash) {
+      const seal = sha(Buffer.from(pre3(r), "utf8")).toString("hex");
+      if (duel.riddle_hash !== seal) { bad(`duel ${d.duel_id}: settled on another riddle than the one drawn (${r.id})`); continue; }
+    }
+    if (d.not_before && BigInt(d.drawn_at) < BigInt(d.not_before)) { bad(`duel ${d.duel_id}: drawn before its Odds market closed`); continue; }
+    checked++;
+  }
+  draws.some((x) => x.seed) ? (checked && ok(`${checked} drawn duel riddle${checked === 1 ? "" : "s"}: each the leaf at the pick its block's seed gives, and the riddle the duel settled with`)) : info("no duel riddle drawn on chain yet");
+}
+
 async function arenaAndPets() {
   console.log("\n— Signed duels and pet thoughts");
   const signers = await tryView(ARENA, "signers", {});
@@ -189,6 +231,7 @@ try {
   await riddleDraws(list);
   await sundays(list);
   await arenaAndPets();
+  await duelDraws();
   await adminPowers(list);
 } catch (e) {
   bad(`could not finish: ${e instanceof Error ? e.message : e}`);

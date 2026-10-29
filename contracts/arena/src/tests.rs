@@ -2327,7 +2327,7 @@ mod signed_duels {
     }
     fn settle(c: &mut Contract, id: DuelId, r: RiddleReveal, a: SignedCall, b: SignedCall, v: SignedCall) -> PromiseOrValue<bool> {
         testing_env!(ctx(brain(), 0).build());
-        c.settle_duel_signed(id, r, a, b, v)
+        c.settle_duel_signed(id, r, a, b, v, None)
     }
     /// The settlement must panic with a message containing `why`.
     fn refused(f: impl FnOnce(), why: &str) {
@@ -2543,7 +2543,7 @@ mod signed_duels {
         assert!(c.duel_signers(old).is_none());
         testing_env!(ctx(brain(), 0).build());
         let r = riddle();
-        refused(|| { let _ = c.settle_duel_signed(old, r.clone(), answer(&key("small"), SMALL, old, "1", &r.text, A_SAYS), answer(&key("small"), SMALL, old, "2", &r.text, B_SAYS), verdict(old, &r, A_SAYS, B_SAYS, "A")); }, "not signed: it settles with settle_duel");
+        refused(|| { let _ = c.settle_duel_signed(old, r.clone(), answer(&key("small"), SMALL, old, "1", &r.text, A_SAYS), answer(&key("small"), SMALL, old, "2", &r.text, B_SAYS), verdict(old, &r, A_SAYS, B_SAYS, "A"), None); }, "not signed: it settles with settle_duel");
         refused(|| c.commit_duel_riddle(old, signed::seal(&r)), "not signed");
         testing_env!(ctx(brain(), 0).build());
         let _ = c.settle_duel(old, "h".into(), None, Winner::B, "B named it".into());
@@ -2643,7 +2643,7 @@ mod signed_duels {
         refused(|| c.commit_duel_riddle(id, signed::seal(&r)), "Only the brain");
         commit(&mut c, id, &r);
         testing_env!(ctx(alice(), 0).build());
-        refused(|| { let _ = c.settle_duel_signed(id, r.clone(), answer(&key("small"), SMALL, id, "1", &r.text, A_SAYS), answer(&key("small"), SMALL, id, "2", &r.text, B_SAYS), verdict(id, &r, A_SAYS, B_SAYS, "A")); }, "Only the brain");
+        refused(|| { let _ = c.settle_duel_signed(id, r.clone(), answer(&key("small"), SMALL, id, "1", &r.text, A_SAYS), answer(&key("small"), SMALL, id, "2", &r.text, B_SAYS), verdict(id, &r, A_SAYS, B_SAYS, "A"), None); }, "Only the brain");
     }
 
     #[test]
@@ -2659,5 +2659,219 @@ mod signed_duels {
         testing_env!(ctx(alice(), 0).block_timestamp(1_000 + PRUNE_AFTER_NS + 1).build());
         c.prune_duel(id);
         assert!(c.duel_signers(id).is_none());
+    }
+
+    // ---------------------------------------------------------- drawn riddles (29 Oct)
+
+    use crate::draw::{self, RiddlePools};
+
+    fn pool_riddles(tag: &str, n: usize) -> Vec<RiddleReveal> {
+        (0..n).map(|i| RiddleReveal { id: format!("{}{}", tag, i), text: format!("Riddle {} number {}?", tag, i), answer: format!("ans{}{}", tag, i), accepted: vec![format!("ans{}{}", tag, i)], salt: String::new() }).collect()
+    }
+    /// Easy (5), medium (3) and hard (4) pools, salt "" as the app builds them.
+    fn pools() -> Vec<Vec<RiddleReveal>> {
+        vec![pool_riddles("e", 5), pool_riddles("m", 3), pool_riddles("h", 4)]
+    }
+    fn commit_of(p: &[Vec<RiddleReveal>]) -> RiddlePools {
+        RiddlePools { roots: p.iter().map(|l| signed::hex(&draw::root(&l.iter().map(draw::leaf).collect::<Vec<_>>()))).collect(), sizes: p.iter().map(|l| l.len() as u32).collect() }
+    }
+    fn register_pools(c: &mut Contract, p: &[Vec<RiddleReveal>], ts: u64) {
+        testing_env!(ctx(admin(), 1).block_timestamp(ts).build());
+        c.set_riddle_pools(commit_of(p));
+    }
+    fn draw_at(c: &mut Contract, id: DuelId, ts: u64, seed: u8) -> u32 {
+        testing_env!(ctx(carol(), 0).block_timestamp(ts).random_seed([seed; 32]).build());
+        c.draw_duel_riddle(id)
+    }
+    fn carol() -> AccountId {
+        accounts(1)
+    }
+    /// The drawn riddle and its proof.
+    fn drawn(p: &[Vec<RiddleReveal>], pool: usize, index: u32) -> (RiddleReveal, Vec<String>) {
+        let leaves: Vec<[u8; 32]> = p[pool].iter().map(draw::leaf).collect();
+        (p[pool][index as usize].clone(), draw::proof(&leaves, index as usize))
+    }
+    fn settle_drawn(c: &mut Contract, id: DuelId, r: &RiddleReveal, proof: Option<Vec<String>>, small_a: bool) -> PromiseOrValue<bool> {
+        let (k, m) = if small_a { (key("small"), SMALL) } else { (key("medium"), MEDIUM) };
+        let a = answer(&k, m, id, "1", &r.text, A_SAYS);
+        let b = answer(&k, m, id, "2", &r.text, B_SAYS);
+        let v = verdict(id, r, A_SAYS, B_SAYS, "A");
+        testing_env!(ctx(brain(), 0).block_timestamp(5_000).build());
+        c.settle_duel_signed(id, r.clone(), a, b, v, proof)
+    }
+
+    /// The pick and the tree are the app's (apps/web/lib/signed-rules.test.ts "drawn duel riddles").
+    #[test]
+    fn the_draw_is_the_apps() {
+        assert_eq!(draw::pick(&[7u8; 32], 5), 2);
+        assert_eq!(draw::pick(&[3u8; 32], 51), 22);
+        assert_eq!(commit_of(&pools()).roots[0], "56454d91fcd76f660365ae8d1562fea5c9ffceba23889c165c65416c53106c63");
+    }
+
+    #[test]
+    fn the_pool_follows_the_pets_average_level() {
+        for ((a, b), pool) in [((1, 1), 0), ((3, 4), 1), ((3, 3), 0), ((4, 4), 1), ((9, 10), 2), ((9, 9), 1), ((2, 30), 2), ((0, 0), 0)] {
+            assert_eq!(draw::pool_for(a, b), pool, "levels {} and {}", a, b);
+        }
+    }
+
+    #[test]
+    fn a_drawn_duel_settles_only_on_the_drawn_riddle() {
+        let mut c = setup();
+        signers_on(&mut c);
+        let p = pools();
+        register_pools(&mut c, &p, 1_000);
+        let id = signed_duel(&mut c, 3, 3);
+        let d = c.duel_draw(id).expect("accepted with pools in force: drawn on chain");
+        assert_eq!((d.pools_version, d.pool, d.size, d.seed.clone()), (1, 0, 5, None));
+        // the riddle is never committed by the brain on a drawn duel
+        testing_env!(ctx(brain(), 0).build());
+        refused(|| c.commit_duel_riddle(id, signed::seal(&p[0][0])), "drawn on chain");
+        // not in the accept's own block, then anyone, once
+        refused(|| { draw_at(&mut c, id, 1_000, 7); }, "a block after the accept");
+        let (r0, pr0) = drawn(&p, 0, 0);
+        refused(|| { let _ = settle_drawn(&mut c, id, &r0, Some(pr0.clone()), true); }, "Draw the duel's riddle first");
+        let index = draw_at(&mut c, id, 2_000, 7);
+        assert_eq!(index, draw::pick(&[7u8; 32], 5), "the pick is draw::picks for one slot");
+        refused(|| { draw_at(&mut c, id, 3_000, 9); }, "Already drawn");
+        let d = c.duel_draw(id).unwrap();
+        assert_eq!((d.index, d.seed.as_deref(), d.drawn_at), (Some(index), Some(signed::hex(&[7u8; 32]).as_str()), Some(U64(2_000))));
+        // another riddle of the pool, a proof for another index, no proof, a riddle from another pool
+        let (other, other_proof) = drawn(&p, 0, (index + 1) % 5);
+        refused(|| { let _ = settle_drawn(&mut c, id, &other, Some(other_proof.clone()), true); }, "That is not riddle");
+        let (r, proof) = drawn(&p, 0, index);
+        refused(|| { let _ = settle_drawn(&mut c, id, &r, Some(other_proof.clone()), true); }, "That is not riddle");
+        refused(|| { let _ = settle_drawn(&mut c, id, &r, None, true); }, "That is not riddle");
+        let (hard, hard_proof) = drawn(&p, 2, index % 4);
+        refused(|| { let _ = settle_drawn(&mut c, id, &hard, Some(hard_proof), true); }, "That is not riddle");
+        // a salted copy of the drawn riddle is another leaf
+        refused(|| { let _ = settle_drawn(&mut c, id, &RiddleReveal { salt: "x".into(), ..r.clone() }, Some(proof.clone()), true); }, "That is not riddle");
+        assert!(matches!(settle_drawn(&mut c, id, &r, Some(proof), true), PromiseOrValue::Promise(_)));
+        let duel = c.get_duel(id).unwrap();
+        assert_eq!(duel.riddle_hash, Some(signed::seal(&r)), "the arena records the drawn riddle's seal (what a duel market seals)");
+        assert_eq!(duel.settled_at, Some(U64(2_000)), "a drawn duel counts as settled from its draw");
+    }
+
+    #[test]
+    fn a_draw_needs_an_accepted_drawn_duel() {
+        let mut c = setup();
+        signers_on(&mut c);
+        register_pools(&mut c, &pools(), 1_000);
+        let id = open_one(&mut c);
+        refused(|| { draw_at(&mut c, id, 2_000, 1); }, "Duel is not accepted");
+        // a duel accepted before any pool was registered keeps the commitment path, even after pools come
+        let mut c = setup_fresh_without_pools();
+        let id = signed_duel(&mut c, 3, 3);
+        register_pools(&mut c, &pools(), 1_500);
+        assert!(c.duel_draw(id).is_none());
+        refused(|| { draw_at(&mut c, id, 2_000, 1); }, "doesn't draw its riddle");
+        let r = riddle();
+        commit(&mut c, id, &r);
+        let a = answer(&key("small"), SMALL, id, "1", &r.text, A_SAYS);
+        let b = answer(&key("small"), SMALL, id, "2", &r.text, B_SAYS);
+        assert!(matches!(settle(&mut c, id, r.clone(), a, b, verdict(id, &r, A_SAYS, B_SAYS, "A")), PromiseOrValue::Promise(_)));
+        assert_eq!(c.get_duel(id).unwrap().riddle_hash, Some(signed::seal(&r)));
+    }
+    /// A fresh contract in its own storage (side maps persist across setup() in one test).
+    fn setup_fresh_without_pools() -> Contract {
+        testing_env!(ctx(admin(), 0).build());
+        near_sdk::env::storage_remove(&side_key(StorageKey::PoolSlot, &0u8));
+        let mut c = Contract::new(config());
+        signers_on(&mut c);
+        c
+    }
+
+    #[test]
+    fn a_pool_change_waits_a_day_and_duels_keep_theirs() {
+        let mut c = setup();
+        signers_on(&mut c);
+        let p = pools();
+        register_pools(&mut c, &p, 1_000);
+        let before = signed_duel(&mut c, 3, 3);
+        let mut q = pools();
+        q[0].push(RiddleReveal { id: "e9".into(), text: "One more?".into(), answer: "yes".into(), accepted: vec![], salt: String::new() });
+        register_pools(&mut c, &q, 1_000);
+        let v = c.riddle_pools();
+        assert_eq!((v.version, v.pending_version, v.pending_at), (Some(1), Some(2), Some(U64(1_000 + DAY_NS))));
+        assert_eq!(v.active.unwrap().sizes, vec![5, 3, 4]);
+        let during = signed_duel(&mut c, 3, 3);
+        assert_eq!(c.duel_draw(during).unwrap().pools_version, 1);
+        testing_env!(ctx(alice(), 0).block_timestamp(1_000 + DAY_NS).build());
+        assert_eq!(c.riddle_pools().version, Some(2));
+        let after = open_one(&mut c);
+        callback(1_000 + DAY_NS, vec![PromiseResult::Successful(b"true".to_vec()), PromiseResult::Successful(pet_json("1", 3)), PromiseResult::Successful(pet_json("2", 3))]);
+        let _ = c.on_accept_checked(after, bob(), Ok(true));
+        assert_eq!(c.duel_draw(after).unwrap().pools_version, 2);
+        assert_eq!(c.duel_draw(after).unwrap().size, 6);
+        assert_eq!(c.duel_draw(before).unwrap().size, 5, "an earlier duel keeps the pools pinned at its accept");
+        // only the admin registers, three well-formed pools
+        testing_env!(ctx(alice(), 1).build());
+        refused(|| c.set_riddle_pools(commit_of(&p)), "Only the admin");
+        testing_env!(ctx(admin(), 1).build());
+        refused(|| c.set_riddle_pools(RiddlePools { roots: commit_of(&p).roots[..2].to_vec(), sizes: vec![5, 3] }), "three pools");
+        refused(|| c.set_riddle_pools(RiddlePools { roots: commit_of(&p).roots, sizes: vec![5, 0, 4] }), "between 1 and 256");
+    }
+
+    fn market_json(duel_id: u64, close_at: u64) -> Vec<u8> {
+        format!(r#"{{"id":"14","kind":{{"kind":"duel","duel_id":{}}},"question":"Who wins?","outcomes":["1","2"],"close_at":"{}","status":"open","barred":[]}}"#, duel_id, close_at).into_bytes()
+    }
+
+    #[test]
+    fn a_duel_with_an_odds_market_draws_only_after_betting_closes() {
+        let mut c = setup();
+        signers_on(&mut c);
+        register_pools(&mut c, &pools(), 1_000);
+        let id = open_one(&mut c);
+        testing_env!(ctx(carol(), 0).build());
+        refused(|| { let _ = c.hold_duel_draw(id, U64(14)); }, "No Odds contract is registered");
+        testing_env!(ctx(admin(), 1).build());
+        c.set_odds_contract("odds.kibble.near".parse().unwrap());
+        assert_eq!(c.odds_contract().unwrap().as_str(), "odds.kibble.near");
+        // held while the challenge is open, before accept (as the featured duel flow does)
+        testing_env!(ctx(carol(), 0).build());
+        let _ = c.hold_duel_draw(id, U64(14));
+        callback(1_000, vec![PromiseResult::Successful(market_json(id, 50_000))]);
+        assert_eq!(c.on_market_seen(id), Some(U64(50_000)));
+        assert_eq!(c.draw_hold(id), Some(U64(50_000)));
+        // a market on another duel, or no market, holds nothing
+        callback(1_000, vec![PromiseResult::Successful(market_json(id + 7, 90_000))]);
+        assert_eq!(c.on_market_seen(id), None);
+        callback(1_000, vec![PromiseResult::Successful(b"null".to_vec())]);
+        assert_eq!(c.on_market_seen(id), None);
+        testing_env!(ctx(bob(), 0).build());
+        let _ = c.accept_duel(id);
+        callback(1_000, vec![PromiseResult::Successful(b"true".to_vec()), PromiseResult::Successful(pet_json("1", 6)), PromiseResult::Successful(pet_json("2", 6))]);
+        let _ = c.on_accept_checked(id, bob(), Ok(true));
+        testing_env!(ctx(arena_acct(), 0).build());
+        assert!(c.on_stake_locked(id, true, bob(), Ok(true)));
+        assert_eq!(c.duel_draw(id).unwrap().not_before, Some(U64(50_000)));
+        assert_eq!(c.duel_draw(id).unwrap().pool, 1);
+        refused(|| { draw_at(&mut c, id, 49_999, 3); }, "only after betting closes");
+        let index = draw_at(&mut c, id, 50_000, 3);
+        assert_eq!(index, draw::pick(&[3u8; 32], 3));
+        // once drawn, no hold
+        testing_env!(ctx(carol(), 0).build());
+        refused(|| { let _ = c.hold_duel_draw(id, U64(14)); }, "Already drawn");
+        // and the medium enclave answers on the drawn riddle
+        let (r, proof) = drawn(&pools(), 1, index);
+        assert!(matches!(settle_drawn(&mut c, id, &r, Some(proof), false), PromiseOrValue::Promise(_)));
+    }
+
+    #[test]
+    fn a_pruned_drawn_duel_takes_its_draw_with_it() {
+        let mut c = setup();
+        signers_on(&mut c);
+        let p = pools();
+        register_pools(&mut c, &p, 1_000);
+        let id = signed_duel(&mut c, 3, 3);
+        let index = draw_at(&mut c, id, 2_000, 4);
+        let (r, proof) = drawn(&p, 0, index);
+        let _ = settle_drawn(&mut c, id, &r, Some(proof), true);
+        testing_env!(ctx(arena_acct(), 0).build());
+        c.on_legs(id, vec![]);
+        testing_env!(ctx(alice(), 0).block_timestamp(5_000 + PRUNE_AFTER_NS + 1).build());
+        c.prune_duel(id);
+        assert!(c.duel_draw(id).is_none());
+        assert!(c.recent_duel_draws(None).is_empty());
     }
 }

@@ -10,6 +10,8 @@ const S = vi.hoisted(() => ({
   db: new Map<string, unknown>(),
   duel: null as null | Record<string, unknown>,
   pins: null as null | Record<string, unknown>,
+  draw: null as null | Record<string, unknown>,
+  drawEarly: false,
   calls: [] as Array<{ method: string; args: Record<string, unknown> }>,
   asked: [] as Array<[string, string]>,
   failSettle: 0,
@@ -36,14 +38,26 @@ vi.mock("./near", () => ({
     view: async (_c: string, method: string) => {
       if (method === "get_duel") return structuredClone(S.duel);
       if (method === "duel_signers") return structuredClone(S.pins);
+      if (method === "duel_draw") return structuredClone(S.draw);
       if (method === "get_config") return { referee_fee_bps: 1000 };
       throw new Error(`no view ${method}`);
     },
   }),
+  brainForArenaPrev: () => null,
   brainForArena: () => ({
     call: async (_c: string, method: string, args: Record<string, unknown>) => {
       S.calls.push({ method, args: structuredClone(args) });
-      if (method === "commit_duel_riddle") (S.pins as Record<string, unknown>).riddle_hash = args.riddle_hash;
+      if (method === "commit_duel_riddle") {
+        if (S.draw) throw new Error("This duel's riddle is drawn on chain: call draw_duel_riddle");
+        (S.pins as Record<string, unknown>).riddle_hash = args.riddle_hash;
+      }
+      if (method === "draw_duel_riddle") {
+        if (S.drawEarly) throw new Error("Smart contract panicked: This duel has an Odds market: its riddle is drawn only after betting closes");
+        if (S.draw!.seed) throw new Error("Smart contract panicked: Already drawn");
+        const { duelPick } = await import("./duel-pools");
+        const seed = "ab".repeat(32);
+        Object.assign(S.draw!, { seed, index: duelPick(seed, S.draw!.size as number), drawn_at: "2000" });
+      }
       if (method === "settle_duel_signed" || method === "settle_duel") {
         if (S.failSettle-- > 0) throw new Error("Server error");
         (S.duel as Record<string, unknown>).status = "settled";
@@ -92,6 +106,8 @@ beforeEach(() => {
   S.asked = [];
   S.failSettle = 0;
   S.oldPath.answers = 0;
+  S.draw = null;
+  S.drawEarly = false;
   S.duel = { id: 31, pet_a: "5", pet_b: "12", owner_a: "alice.near", owner_b: "bob.near", stake: "10000000000000000000000", status: "accepted", created_at: 0, riddle_hash: null, referee: null, winner: null, reason: null };
   S.pins = { level_a: 3, level_b: 11, tier_a: "pet_small", tier_b: "pet_big", pet_a: signer("0xsmall", "Qwen/Qwen3.8-27B", 1), pet_b: signer("0xbig", "qwen/qwen3.5-397b-a17b", 3), referee: signer("0xref", "z-ai/glm-5.3-flash", 4), riddle_hash: null, label: "arena.kibble.near:duel:31" };
 });
@@ -143,6 +159,42 @@ describe("runDuel on a signed duel", () => {
     await expect(runDuel(31)).rejects.toThrow("another riddle commitment");
     expect(S.asked).toHaveLength(0);
     expect(S.calls).toHaveLength(0);
+  });
+
+  it("takes a drawn duel's riddle from the chain's draw and sends its Merkle proof", async () => {
+    const { runDuel } = await import("./arena");
+    const { duelPools, duelPick } = await import("./duel-pools");
+    const { merkleVerify } = await import("./riddle-pool-math");
+    const p = duelPools();
+    expect(p.sizes).toEqual([48, 51, 49]); // the bank in content/riddles.json, nothing else
+    S.draw = { duel_id: "31", pools_version: 1, pool: 1, root: p.roots[1], size: p.sizes[1], seed: null, index: null, drawn_at: null, not_before: null };
+    const t = await runDuel(31);
+    expect(S.calls.map((c) => c.method)).toEqual(["draw_duel_riddle", "settle_duel_signed"]);
+    const index = duelPick("ab".repeat(32), 51);
+    const settle = S.calls[1].args as { riddle: { id: string; text: string; answer: string; accepted: string[]; salt: string }; riddle_proof: string[] };
+    expect(settle.riddle.id).toBe(p.lists[1][index].id);
+    expect(settle.riddle.salt).toBe("");
+    expect(merkleVerify(settle.riddle, index, 51, settle.riddle_proof, p.roots[1])).toBe(true);
+    // both pets were asked exactly the drawn riddle
+    expect(S.asked.map(([pet]) => pet).sort()).toEqual(["12", "5"]);
+    expect(t.riddle.text).toBe(p.lists[1][index].text);
+    expect(t.signed?.draw?.index).toBe(index);
+  });
+
+  it("doesn't run a drawn duel whose draw is still held, or whose pools aren't this server's", async () => {
+    const { runDuel } = await import("./arena");
+    const { duelPools } = await import("./duel-pools");
+    const p = duelPools();
+    S.draw = { duel_id: "31", pools_version: 1, pool: 0, root: p.roots[0], size: p.sizes[0], seed: null, index: null, drawn_at: null, not_before: "9" };
+    S.drawEarly = true;
+    await expect(runDuel(31)).rejects.toThrow("can't be drawn yet");
+    expect(S.calls.map((c) => c.method)).toEqual(["draw_duel_riddle"]);
+    S.drawEarly = false;
+    S.draw = { ...S.draw, root: "0".repeat(64) };
+    S.calls = [];
+    await expect(runDuel(31)).rejects.toThrow("not the ones the duel pinned");
+    expect(S.calls.map((c) => c.method)).toEqual(["draw_duel_riddle"]);
+    expect(S.asked).toHaveLength(0);
   });
 
   it("keeps the old path for a duel accepted before signed duels", async () => {
