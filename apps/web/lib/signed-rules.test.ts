@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { createHash } from "node:crypto";
-import { drawWinner, matchRefereePromptSha, matchRequest, nextSlot, petAnswerPromptSha, petAnswerRequest, readContent, readWinner, riddleRefereeRequest, riddlesCommitment, seasonTable, slotName, slotPlan } from "./signed-rules";
+import { DUEL_SIGNERS, drawWinner, duelModelFor, duelTier, matchRefereePromptSha, matchRequest, nextSlot, petAnswerPromptSha, petAnswerRequest, readContent, readWinner, riddleRefereeRequest, riddlesCommitment, seasonTable, slotName, slotPlan } from "./signed-rules";
 
 /* Upgrade 10's rules against the contract's own vectors (contracts/odds/src/tests.rs, the v10_* tests). */
 
@@ -9,6 +9,16 @@ describe("the pinned prompts", () => {
     // a change here means a new registration on chain, which waits a day: change both together
     expect(petAnswerPromptSha()).toBe("a41fef2a7099524f46f8e50c73d63eacf0aa488a7da34417e56fe3a120270f5d");
     expect(matchRefereePromptSha()).toBe("e53f83abb59e83cb0d9c281dc7d32139a3378ced9fa75879ab07d73e649e5493");
+  });
+});
+
+describe("signed duel tiers", () => {
+  it("follow the arena's tier_of, and big pets answer with the medium enclave until the 397B signs", () => {
+    expect([0, 1, 4, 5, 9, 10, 40].map(duelTier)).toEqual(["pet_small", "pet_small", "pet_small", "pet_medium", "pet_medium", "pet_big", "pet_big"]);
+    expect(duelModelFor(3)).toBe("Qwen/Qwen3.8-27B");
+    expect(duelModelFor(7)).toBe("Qwen/Qwen3.6-35B-A3B-FP8");
+    expect(duelModelFor(12)).toBe("Qwen/Qwen3.6-35B-A3B-FP8");
+    expect(DUEL_SIGNERS.pet_big.address).toBe(DUEL_SIGNERS.pet_medium.address);
   });
 });
 
@@ -51,6 +61,16 @@ describe("the exact bytes (odds upgrade 11)", () => {
     match.messages[0].content = "M";
     expect(sha(JSON.stringify(match))).toBe("376a0e63f33870758a3e924bd70b3f54f0e07c71d71a2942a33b6d5e20fe4246");
     expect(sha(JSON.stringify(riddleRefereeRequest("m/x", "R", "odds.kibble.near:7", r, tricky)))).toBe("85c4f2e2bb762dae1b03b5713eb01f32e5632f181803bcbd647defa44afd140d");
+  });
+  // contracts/arena/src/tests.rs signed_duels::the_canonical_bytes_are_the_apps: a signed duel's calls name
+  // "<arena>:duel:<id>" and the arena rebuilds them byte for byte too
+  it("are the arena's for a duel's pet answer and verdict", () => {
+    const pet = petAnswerRequest("m/x", "arena.kibble.near:duel:7", "3", tricky);
+    pet.messages[0].content = `P ${tricky}`;
+    expect(sha(JSON.stringify(pet))).toBe("a75d6f874b40e88b75314afd3b6e312f06a8728436758e45f1003db9bfb9b95d");
+    const verdict = matchRequest("m/x", "arena.kibble.near:duel:7", "3", "12", r, tricky, "B");
+    verdict.messages[0].content = "M";
+    expect(sha(JSON.stringify(verdict))).toBe("7b856feaa717d4140958c42b3627350b7a254a15dba7bde6b157fbe0531c036a");
   });
 });
 

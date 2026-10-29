@@ -13,6 +13,12 @@ use near_sdk::{
     PanicOnDefault, Promise, PromiseError, PromiseOrValue,
 };
 
+mod signed;
+#[cfg(all(test, not(target_arch = "wasm32")))]
+mod testsig;
+
+use signed::{RiddleReveal, SignedCall, Signer, ROLES, ROLE_REFEREE};
+
 pub type PetId = String;
 pub type DuelId = u64;
 pub type JobId = u64;
@@ -70,6 +76,13 @@ enum StorageKey {
     // the audit of 26 Oct, round 4: appended too
     /// When a duel ended (settled, drawn or cancelled), shown as `settled_at` by `get_duel`.
     SettledAt,
+    // signed duels (verifiability, 28 Oct): appended too
+    /// Per signer role: the version in force and a change waiting out its day.
+    SignerSlots,
+    /// Every signer ever registered, by version (never deleted: pinned duels read them).
+    SignerVersions,
+    /// The levels, signers and riddle commitment a signed duel was pinned to at accept.
+    DuelPins,
 }
 
 /// Totals keys: NEAR owed to accounts, the next owed-leg id, the first duel the open counters count.
@@ -93,6 +106,12 @@ const T_JOB_RESERVE_FROM: u8 = 8;
 const T_ACCEPTED: u8 = 9;
 /// Sale prices attached to `buy` whose `on_sold` has not landed: owed to the seller or the buyer.
 const T_SALES: u8 = 10;
+/// The next signer version (signed duels).
+const T_NEXT_SIGNER: u8 = 11;
+/// A change of signer waits this long in the open, so nobody can swap a judge just before a duel.
+const SIGNER_LOCK_NS: u64 = DAY_NS;
+/// A pet view read back at accept is bounded: a pet's JSON is far smaller.
+const PET_VIEW_MAX: usize = 16_384;
 
 /// A job may have at most this many applicants, so its record (paid for by the arena) stays small.
 const MAX_APPLICANTS: usize = 20;
@@ -157,6 +176,34 @@ fn side_set<K: BorshSerialize, V: BorshSerialize>(key: StorageKey, k: K, v: V) {
 fn side_del<K: BorshSerialize>(key: StorageKey, k: &K) {
     env::storage_remove(&side_key(key, k));
 }
+/// A signer by version (versions are never deleted).
+fn signer_version(v: u32) -> Signer {
+    side_get(StorageKey::SignerVersions, &v).expect("No such signer version")
+}
+fn signer_slot(role: u8) -> SignerSlot {
+    side_get(StorageKey::SignerSlots, &role).unwrap_or_default()
+}
+/// The version in force for `role`: a pending change counts once its day is up.
+fn active_version(role: u8) -> Option<u32> {
+    let slot = signer_slot(role);
+    match slot.pending {
+        Some((v, at)) if env::block_timestamp() >= at => Some(v),
+        _ => slot.current,
+    }
+}
+/// What every signed call of a duel names: "<arena>:duel:<id>".
+fn duel_label(duel_id: DuelId) -> String {
+    format!("{}:duel:{}", env::current_account_id(), duel_id)
+}
+/// A pet's level from its `get_pet` view (promise result `i`), if it came back.
+fn level_from(i: u64) -> Option<u32> {
+    let bytes = env::promise_result_checked(i, PET_VIEW_MAX).ok()?;
+    let v: near_sdk::serde_json::Value = near_sdk::serde_json::from_slice(&bytes).ok()?;
+    v["level"].as_u64().and_then(|l| u32::try_from(l).ok())
+}
+fn serde_json_event(event: &str, data: near_sdk::serde_json::Value) -> String {
+    format!("EVENT_JSON:{}", near_sdk::serde_json::json!({"standard":"kibble-arena","version":"1.0.0","event":event,"data":data}))
+}
 fn total(t: u8) -> u128 {
     side_get(StorageKey::Totals, &t).unwrap_or(0)
 }
@@ -191,7 +238,7 @@ fn job_split(job_id: JobId, bounty: u128) -> (u128, u128) {
 }
 /// Everything a duel keeps beside its record, dropped with it.
 fn clear_duel_sides(duel_id: DuelId) {
-    for key in [StorageKey::AcceptedAt, StorageKey::DuelEndedAt, StorageKey::BusySince, StorageKey::DuelFee, StorageKey::SettledAt] {
+    for key in [StorageKey::AcceptedAt, StorageKey::DuelEndedAt, StorageKey::BusySince, StorageKey::DuelFee, StorageKey::SettledAt, StorageKey::DuelPins] {
         side_del(key, &duel_id);
     }
 }
@@ -368,6 +415,64 @@ impl std::ops::Deref for DuelView {
     fn deref(&self) -> &Duel {
         &self.duel
     }
+}
+
+/// What a signed duel was pinned to when it was accepted: both pets' levels (each picks its brain
+/// size's pet-answer signer), the signer versions in force then, and the riddle commitment once made.
+#[near(serializers = [borsh])]
+#[derive(Clone, Debug)]
+pub struct DuelPin {
+    pub level_a: u32,
+    pub level_b: u32,
+    pub signer_a: u32,
+    pub signer_b: u32,
+    pub referee: u32,
+    pub riddle_hash: Option<String>,
+}
+
+/// A signer role's registered version and a change waiting out its day (version, when it counts).
+#[near(serializers = [borsh])]
+#[derive(Clone, Debug, Default)]
+pub struct SignerSlot {
+    pub current: Option<u32>,
+    pub pending: Option<(u32, u64)>,
+}
+
+/// A registered signer and its version, for the views.
+#[near(serializers = [json])]
+#[derive(Clone, Debug)]
+pub struct SignerAt {
+    pub version: u32,
+    #[serde(flatten)]
+    pub signer: Signer,
+}
+
+/// One role's signer in force and any change still waiting out its day.
+#[near(serializers = [json])]
+#[derive(Clone, Debug)]
+pub struct RoleView {
+    pub role: String,
+    pub active: Option<SignerAt>,
+    pub pending: Option<SignerAt>,
+    pub pending_at: Option<U64>,
+}
+
+/// What a signed duel must be settled with (`duel_signers`).
+#[near(serializers = [json])]
+#[derive(Clone, Debug)]
+pub struct DuelPinView {
+    pub level_a: u32,
+    pub level_b: u32,
+    /// "pet_small", "pet_medium" or "pet_big"
+    pub tier_a: String,
+    pub tier_b: String,
+    pub pet_a: SignerAt,
+    pub pet_b: SignerAt,
+    pub referee: SignerAt,
+    /// the riddle commitment, once `commit_duel_riddle` made it
+    pub riddle_hash: Option<String>,
+    /// "<arena>:duel:<id>": what every signed call of this duel names
+    pub label: String,
 }
 
 #[near(serializers = [json, borsh])]
@@ -619,26 +724,40 @@ impl Contract {
         require!(total(T_ACCEPTED) < MAX_ACCEPTED, "The arena has too many duels waiting for a verdict; try later");
         // ownership first, and only then the duel is held for this accept: a stranger's accept never
         // touches the duel, so nobody can keep a challenge busy by accepting it over and over
-        ext_pets::ext(self.config.pets.clone())
-            .with_static_gas(GAS_PETS_CALL)
-            .is_owner(duel.pet_b.clone(), owner.clone())
-            .then(Self::ext(env::current_account_id()).with_static_gas(GAS_CALLBACK_CHAIN).on_accept_checked(duel_id, owner))
+        let check = ext_pets::ext(self.config.pets.clone()).with_static_gas(GAS_PETS_CALL).is_owner(duel.pet_b.clone(), owner.clone());
+        // signed duels: both pets' levels, read in the same step, pick each pet's brain-size signer
+        // (it fits the 100 Tgas the app attaches: 20 + 2 × 10 + 45 and this call itself)
+        let (check, gas) = if self.signed_on() {
+            let pet = |id: &PetId| self.pets_view("get_pet", format!("{{\"pet_id\":\"{}\"}}", id));
+            (check.and(pet(&duel.pet_a)).and(pet(&duel.pet_b)), GAS_CALLBACK_CHAIN.saturating_add(Gas::from_tgas(5)))
+        } else {
+            (check, GAS_CALLBACK_CHAIN)
+        };
+        check.then(Self::ext(env::current_account_id()).with_static_gas(gas).on_accept_checked(duel_id, owner))
     }
 
+    /// The ownership check is promise result 0; on a signed duel, results 1 and 2 are both pets'
+    /// `get_pet` views, whose levels pin the duel's signers (`pin_duel`).
     #[private]
     pub fn on_accept_checked(&mut self, duel_id: DuelId, owner: AccountId, #[callback_result] is_owner: Result<bool, PromiseError>) -> PromiseOrValue<bool> {
         if !is_owner.unwrap_or(false) {
             log!("accept of duel {} refused: {} does not own the challenged pet", duel_id, owner);
             return PromiseOrValue::Value(false);
         }
-        let Some(duel) = self.duels.get_mut(&duel_id) else { return PromiseOrValue::Value(false) };
-        if duel.status != DuelStatus::Open {
+        if self.duels.get(&duel_id).map(|d| d.status) != Some(DuelStatus::Open) {
             return PromiseOrValue::Value(false);
         }
         if total(T_ACCEPTED) >= MAX_ACCEPTED {
             log!("accept of duel {} refused: too many duels waiting for a verdict", duel_id);
             return PromiseOrValue::Value(false);
         }
+        if self.signed_on() {
+            if let Err(why) = self.pin_duel(duel_id) {
+                log!("accept of duel {} refused: {}", duel_id, why);
+                return PromiseOrValue::Value(false);
+            }
+        }
+        let duel = self.duels.get_mut(&duel_id).expect("No such duel");
         // counted from here (as the open counters are at create), so accepts in one block all count
         count_accepted(duel_id, true);
         // one accept at a time: the status flips here, so a second accept or a cancel waits for the callback
@@ -679,6 +798,7 @@ impl Contract {
                 duel.status = DuelStatus::Open;
                 duel.owner_b = None;
                 count_accepted(duel_id, false);
+                side_del(StorageKey::DuelPins, &duel_id);
                 log!("duel {} accept failed: stake not locked", duel_id);
             }
         } else {
@@ -835,8 +955,9 @@ impl Contract {
         self.pay_legs(duel_id, legs, None)
     }
 
-    /// Brain only: record the riddle, answers and verdict, and settle the pot.
-    /// Winner takes both stakes minus the referee fee; a draw returns both stakes.
+    /// Brain only, for duels accepted before signed duels (no pin): record the riddle hash and the
+    /// verdict, and settle the pot. Winner takes both stakes minus the referee fee; a draw returns both
+    /// stakes. A signed duel refuses this: it settles only with `settle_duel_signed`.
     pub fn settle_duel(
         &mut self,
         duel_id: DuelId,
@@ -851,6 +972,56 @@ impl Contract {
         if let Some(r) = &referee {
             assert_pet_id(r);
         }
+        require!(side_get::<u64, DuelPin>(StorageKey::DuelPins, &duel_id).is_none(), "This duel is signed: it settles only with settle_duel_signed");
+        self.settle(duel_id, riddle_hash, referee, winner, reason)
+    }
+
+    /// Brain, on a signed duel after it was accepted and before it runs: commit its riddle, as the
+    /// sha256 of its salted, length-prefixed preimage (`signed::preimage_v3`, lib/odds.ts riddleSeal3),
+    /// 64 hex. Once per duel: the riddle can't be swapped after the answers are in.
+    pub fn commit_duel_riddle(&mut self, duel_id: DuelId, riddle_hash: String) {
+        self.assert_brain();
+        let duel = self.duels.get(&duel_id).expect("No such duel");
+        require!(duel.status == DuelStatus::Accepted, "Duel is not accepted");
+        let mut pin: DuelPin = side_get(StorageKey::DuelPins, &duel_id).expect("This duel is not signed: it settles with settle_duel");
+        require!(pin.riddle_hash.is_none(), "This duel's riddle is already committed");
+        require!(signed::is_hex(&riddle_hash, 64), "riddle_hash is 64 hex characters");
+        let hash = riddle_hash.to_ascii_lowercase();
+        pin.riddle_hash = Some(hash.clone());
+        side_set(StorageKey::DuelPins, duel_id, pin);
+        self.assert_room();
+        log!("EVENT_JSON:{}", near_sdk::serde_json::json!({"standard":"kibble-arena","version":"1.0.0","event":"duel_riddle_committed","data":{"duel_id":duel_id,"riddle_hash":hash}}));
+    }
+
+    /// Brain: settle a signed duel on proofs alone. `riddle` is the committed riddle revealed (with its
+    /// salt); `answer_a` and `answer_b` are each pet's answer, signed by its brain size's pet-answer
+    /// enclave pinned at accept, to exactly that riddle for this duel and that pet; `verdict` is the
+    /// pinned duel referee's signed judgment of exactly those two answers. The referee's pick is the
+    /// result (a draw returns both stakes, as always) and its reason is recorded. Give it 300 Tgas.
+    pub fn settle_duel_signed(&mut self, duel_id: DuelId, riddle: RiddleReveal, answer_a: SignedCall, answer_b: SignedCall, verdict: SignedCall) -> PromiseOrValue<bool> {
+        self.assert_brain();
+        let duel = self.duels.get(&duel_id).cloned().expect("No such duel");
+        require!(duel.status == DuelStatus::Accepted, "Duel is not accepted");
+        let pin: DuelPin = side_get(StorageKey::DuelPins, &duel_id).expect("This duel is not signed: it settles with settle_duel");
+        let committed = pin.riddle_hash.clone().unwrap_or_else(|| env::panic_str("Commit the duel's riddle first (commit_duel_riddle)"));
+        require!(signed::seal(&riddle) == committed, "That is not the riddle committed for this duel");
+        let (sa, sb, sr) = (signer_version(pin.signer_a), signer_version(pin.signer_b), signer_version(pin.referee));
+        let label = duel_label(duel_id);
+        let (ans_a, ca) = signed::check_answer(&sa, &answer_a, &label, &duel.pet_a, &riddle.text).unwrap_or_else(|e| env::panic_str(&format!("Pet A: {}", e)));
+        let (ans_b, cb) = signed::check_answer(&sb, &answer_b, &label, &duel.pet_b, &riddle.text).unwrap_or_else(|e| env::panic_str(&format!("Pet B: {}", e)));
+        let (pick, reason, cv) = signed::check_match(&sr, &verdict, &label, &duel.pet_a, &duel.pet_b, &riddle, &ans_a, &ans_b).unwrap_or_else(|e| env::panic_str(&format!("Referee: {}", e)));
+        let winner = match pick {
+            signed::Pick::A => Winner::A,
+            signed::Pick::B => Winner::B,
+            signed::Pick::Draw => Winner::Draw,
+        };
+        log!("EVENT_JSON:{}", near_sdk::serde_json::json!({"standard":"kibble-arena","version":"1.0.0","event":"duel_settled_signed","data":{
+            "duel_id":duel_id,"winner":winner,"riddle_id":riddle.id,"riddle_hash":committed,"level_a":pin.level_a,"level_b":pin.level_b,
+            "answer_a":ca.log(),"answer_b":cb.log(),"verdict":cv.log()}}));
+        self.settle(duel_id, committed, None, winner, signed::byte_cut(&reason, 200))
+    }
+
+    fn settle(&mut self, duel_id: DuelId, riddle_hash: String, referee: Option<PetId>, winner: Winner, reason: String) -> PromiseOrValue<bool> {
         let duel = self.duels.get_mut(&duel_id).expect("No such duel");
         require!(duel.status == DuelStatus::Accepted, "Duel is not accepted");
         duel.status = DuelStatus::Settled;
@@ -1480,12 +1651,120 @@ impl Contract {
         require!(env::account_balance().as_yoctonear() >= need, "The arena is out of storage room; try later");
     }
 
+    /// `assert_room` without the panic, for a callback that must refuse instead.
+    fn has_room(&mut self) -> bool {
+        self.duels.flush();
+        self.jobs.flush();
+        self.listings.flush();
+        let storage = (env::storage_usage() as u128 + total(T_RESERVED)) * env::storage_byte_cost().as_yoctonear();
+        env::account_balance().as_yoctonear() >= storage.saturating_add(self.owed_now()).saturating_add(STORAGE_MARGIN)
+    }
+
     /// Would the balance after sending `amount` still cover the storage stake and everything owed?
     /// `released` is the part of what is owed that this very transfer pays off.
     fn solvent(&self, amount: u128, released: u128) -> bool {
         let storage = env::storage_usage() as u128 * env::storage_byte_cost().as_yoctonear();
         let need = amount.saturating_add(storage).saturating_add(self.owed_now().saturating_sub(released));
         env::account_balance().as_yoctonear() >= need
+    }
+
+    // ============================================================ signed duels
+
+    /// Signed duels are on once the duel referee is registered: from then on every accepted duel is
+    /// pinned and settles only on signed proofs.
+    fn signed_on(&self) -> bool {
+        active_version(ROLE_REFEREE).is_some()
+    }
+
+    /// At accept: pin both pets' levels (promise results 1 and 2) and the signers in force now. Fails
+    /// (and the accept is refused, nothing locked) when a level didn't come back, a brain size has no
+    /// signer, or the arena has no storage room for the pin.
+    fn pin_duel(&mut self, duel_id: DuelId) -> Result<(), &'static str> {
+        if env::promise_results_count() < 3 {
+            return Err("the pets' levels were not read");
+        }
+        let (Some(level_a), Some(level_b)) = (level_from(1), level_from(2)) else { return Err("a pet's level could not be read") };
+        let (Some(signer_a), Some(signer_b), Some(referee)) = (active_version(signed::tier_of(level_a)), active_version(signed::tier_of(level_b)), active_version(ROLE_REFEREE)) else {
+            return Err("no pet-answer signer is registered for that brain size");
+        };
+        side_set(StorageKey::DuelPins, duel_id, DuelPin { level_a, level_b, signer_a, signer_b, referee, riddle_hash: None });
+        if !self.has_room() {
+            side_del(StorageKey::DuelPins, &duel_id);
+            return Err("the arena is out of storage room");
+        }
+        Ok(())
+    }
+
+    /// Admin: register the enclave for `role`, after checking NEAR AI Cloud's attestation report for its
+    /// model: "pet_small", "pet_medium", "pet_big" (the model pets of that brain size answer duel riddles
+    /// with, L1-4, L5-9, L10+) or "duel_referee". `address` is the enclave's signing key (0x…), `model`
+    /// the model name, `prompt_sha256` the sha256 of its fixed prompt (lib/signed-rules.ts). The first
+    /// registration of a role counts at once; a change waits a day in the open. A duel keeps the signers
+    /// in force when it was accepted. Registering "duel_referee" turns signed duels on. 1 yoctoNEAR.
+    #[payable]
+    pub fn set_signer_key(&mut self, role: String, address: String, model: String, prompt_sha256: String) {
+        near_sdk::assert_one_yocto();
+        self.assert_admin();
+        let r = signed::role_of(&role).unwrap_or_else(|| env::panic_str("role is pet_small, pet_medium, pet_big or duel_referee"));
+        let address = address.to_ascii_lowercase();
+        require!(address.starts_with("0x") && signed::is_hex(&address[2..], 40), "address is 0x and 40 hex characters");
+        require!(!model.is_empty() && model.len() <= 100, "Bad model name");
+        require!(signed::is_hex(&prompt_sha256, 64), "prompt_sha256 is 64 hex characters");
+        let v = total(T_NEXT_SIGNER).max(1) as u32;
+        set_total(T_NEXT_SIGNER, v as u128 + 1);
+        side_set(StorageKey::SignerVersions, v, Signer { address: address.clone(), model, prompt_sha256: prompt_sha256.to_ascii_lowercase() });
+        let mut slot = signer_slot(r);
+        let event = if slot.current.is_none() && slot.pending.is_none() {
+            slot.current = Some(v);
+            serde_json_event("signer_set", near_sdk::serde_json::json!({"role":role,"version":v,"address":address}))
+        } else {
+            // a change whose day is up is the one in force: it becomes current before the next one waits
+            slot.current = active_version(r);
+            let at = env::block_timestamp() + SIGNER_LOCK_NS;
+            slot.pending = Some((v, at));
+            serde_json_event("signer_pending", near_sdk::serde_json::json!({"role":role,"version":v,"address":address,"active_at":U64(at)}))
+        };
+        side_set(StorageKey::SignerSlots, r, slot);
+        self.assert_room();
+        log!("{}", event);
+    }
+
+    /// Every signer role: the enclave in force and any change waiting out its day.
+    pub fn signers(&self) -> Vec<RoleView> {
+        let at = |v: u32| SignerAt { version: v, signer: signer_version(v) };
+        ROLES
+            .iter()
+            .enumerate()
+            .map(|(i, name)| {
+                let slot = signer_slot(i as u8);
+                let waiting = slot.pending.filter(|(_, t)| *t > env::block_timestamp());
+                RoleView { role: name.to_string(), active: active_version(i as u8).map(at), pending: waiting.map(|(v, _)| at(v)), pending_at: waiting.map(|(_, t)| U64(t)) }
+            })
+            .collect()
+    }
+
+    /// A signed duel's pins (None: the duel settles the old way, with `settle_duel`): the levels and
+    /// signers fixed at accept, the riddle commitment once made, and the label its calls must name.
+    pub fn duel_signers(&self, duel_id: DuelId) -> Option<DuelPinView> {
+        let pin: DuelPin = side_get(StorageKey::DuelPins, &duel_id)?;
+        let at = |v: u32| SignerAt { version: v, signer: signer_version(v) };
+        let tier = |l: u32| ROLES[signed::tier_of(l) as usize].to_string();
+        Some(DuelPinView {
+            level_a: pin.level_a,
+            level_b: pin.level_b,
+            tier_a: tier(pin.level_a),
+            tier_b: tier(pin.level_b),
+            pet_a: at(pin.signer_a),
+            pet_b: at(pin.signer_b),
+            referee: at(pin.referee),
+            riddle_hash: pin.riddle_hash,
+            label: duel_label(duel_id),
+        })
+    }
+
+    /// The brain-size signer role for a level: "pet_small" (L1-4), "pet_medium" (L5-9), "pet_big" (L10+).
+    pub fn tier_for_level(&self, level: u32) -> String {
+        ROLES[signed::tier_of(level) as usize].to_string()
     }
 
     // =================================================================== admin

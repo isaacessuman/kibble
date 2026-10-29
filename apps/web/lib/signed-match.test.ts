@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { RiddleReveal } from "./riddle-pool-math";
 import { nextSlot } from "./signed-rules";
-import { permanent, playSignedMatch, withRetry, type Keep, type Signers } from "./signed-match";
+import { duelAnswerKey, duelVerdictKey, permanent, playSignedDuel, playSignedMatch, withRetry, type Keep, type Signers } from "./signed-match";
 import type { AnswerProof } from "./referee";
 
 /* The signed Sunday path against a flaky enclave: bounded retries, every signed answer and verdict kept
@@ -62,6 +62,38 @@ describe("playSignedMatch", () => {
     // a third run reuses everything: no calls at all
     const again = await playSignedMatch({ keep, sign: { answer: () => { throw new Error("asked again"); }, verdict: () => { throw new Error("judged again"); } }, retry }, m);
     expect(again).toEqual(out);
+  });
+});
+
+describe("playSignedDuel", () => {
+  // arena signed duels: a small pet and a big one, each answering with its own brain size's enclave
+  const small = { address: "0xsmall", model: "Qwen/Qwen3.8-27B", prompt_sha256: "p" };
+  const big = { address: "0xbig", model: "qwen/qwen3.5-397b-a17b", prompt_sha256: "p" };
+  const referee = { address: "0xref", model: "z-ai/glm-5.3-flash", prompt_sha256: "r" };
+  const riddle: RiddleReveal = { id: "r9", text: "What melts?", answer: "candle", accepted: ["candle"], salt: "5a17" };
+  const d = { duelId: 31, label: "arena.kibble.near:duel:31", a: "5", b: "12", signerA: small, signerB: big, referee, riddle };
+  it("asks each pet with its own pinned signer, keeps every call once, and the referee judges exactly those answers", async () => {
+    const keep = memKeep();
+    const used: Array<[string, string]> = [];
+    let refDown = true;
+    const sign: Signers = {
+      answer: async (s, slot, pet, text) => { used.push([pet, s.address]); return { market: slot, pet, answer: `${pet} says ${text}`, signature: `sig-${pet}`, model: s.model, request_text: "", response_text: "", signing_address: s.address, signed_text: "" }; },
+      verdict: async (s, slot, a, b, _r, ra, rb) => {
+        if (refDown) throw new Error("no signature from the enclave");
+        return { winner: "b", reason: `${a}:${ra} | ${b}:${rb} by ${s.address}`, proof: { slot, model: s.model, request_text: "", response_text: "", signature: "v", signing_address: s.address, signed_text: "" } };
+      },
+    };
+    const retry = { tries: 2, sleep: async () => undefined };
+    await expect(playSignedDuel({ keep, sign, retry }, d)).rejects.toThrow("no signature");
+    expect(used.sort()).toEqual([["12", "0xbig"], ["5", "0xsmall"]]);
+    expect(keep.m.has(duelAnswerKey(31, "5")) && keep.m.has(duelAnswerKey(31, "12"))).toBe(true);
+    expect(keep.m.has(duelVerdictKey(31))).toBe(false);
+    refDown = false;
+    const out = await playSignedDuel({ keep, sign, retry }, d);
+    expect(used).toHaveLength(2); // the kept answers were not asked again
+    expect(out.v.winner).toBe("b");
+    expect(out.v.reason).toBe("5:5 says What melts? | 12:12 says What melts? by 0xref");
+    expect(out.v.proof.slot).toBe(d.label);
   });
 });
 

@@ -10,10 +10,10 @@ license = "MIT"
 crate-type = ["cdylib", "rlib"]
 
 [dependencies]
-near-sdk = { workspace = true }
+near-sdk = { workspace = true, features = ["unstable"] }
 
 [dev-dependencies]
-near-sdk = { workspace = true, features = ["unit-testing"] }
+near-sdk = { workspace = true, features = ["unit-testing", "unstable"] }
 
 # Reproducible build (29 Oct 2026): anyone with Docker can rebuild this exact wasm with
 # `cargo near build reproducible-wasm` and compare its sha256 with the code on chain (pnpm verify).

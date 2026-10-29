@@ -1,0 +1,373 @@
+//! Signed duels (verifiability, 28 Oct): a duel accepted while the duel referee is registered settles
+//! only on model calls signed inside NEAR AI Cloud enclaves, never on the brain's word.
+//!
+//! The checks are the odds contract's (contracts/odds/src/signed.rs and referee.rs, upgrades 10 and 11),
+//! copied so the two contracts stay independent:
+//! - Each pet answers with its brain size's model: one pinned pet-answer signer per tier (small L1-4,
+//!   medium L5-9, big L10+, as lib/brain.ts `modelFor`). The call is canonical byte for byte: the
+//!   registered prompt, temperature 0, exactly PET_MAX_TOKENS, and one question {market, pet, riddle}
+//!   where "market" is the duel ("<arena>:duel:<id>") and "pet" the pet's id. The answer is the reply's
+//!   content exactly.
+//! - The duel referee judges exactly those two answers, the same call a Sunday match uses:
+//!   {match, pet_A, pet_B, riddle, answer, accepted, reply_A, reply_B}, JSON mode.
+//! - The riddle is the one committed (sha256 of its length-prefixed, salted preimage) before the duel ran.
+//!
+//! NEAR AI Cloud signs "<model>:<sha256 of request bytes>:<sha256 of response bytes>" with the
+//! enclave's secp256k1 key the Ethereum way (EIP-191); the attestation report carries that key's address.
+
+use near_sdk::serde_json::{self, Value};
+use near_sdk::{env, near};
+
+/// The pet-answer signer roles, by brain size, and the duel referee.
+pub const ROLE_SMALL: u8 = 0;
+pub const ROLE_MEDIUM: u8 = 1;
+pub const ROLE_BIG: u8 = 2;
+pub const ROLE_REFEREE: u8 = 3;
+pub const ROLES: [&str; 4] = ["pet_small", "pet_medium", "pet_big", "duel_referee"];
+
+pub fn role_of(name: &str) -> Option<u8> {
+    ROLES.iter().position(|r| *r == name).map(|i| i as u8)
+}
+
+/// The pet-answer signer a pet of `level` answers with: lib/brain.ts `modelFor` (L10+ big, L5-9
+/// medium, everything below small).
+pub fn tier_of(level: u32) -> u8 {
+    if level >= 10 {
+        ROLE_BIG
+    } else if level >= 5 {
+        ROLE_MEDIUM
+    } else {
+        ROLE_SMALL
+    }
+}
+
+/// A pet's answer is asked for with exactly this many tokens (lib/signed-rules.ts PET_MAX_TOKENS).
+pub const PET_MAX_TOKENS: u64 = 120;
+/// The duel referee is asked for exactly this many (lib/signed-rules.ts MATCH_MAX_TOKENS).
+pub const MATCH_TOKENS: u64 = 160;
+/// The longest answer a referee question may carry.
+pub const MAX_ANSWER: usize = 2_000;
+
+/// An enclave the admin registered after checking its attestation report.
+#[near(serializers = [json, borsh])]
+#[derive(Clone, Debug, PartialEq)]
+pub struct Signer {
+    /// lowercase 0x address of the enclave's signing key
+    pub address: String,
+    pub model: String,
+    /// sha256 (hex) of the fixed system prompt
+    pub prompt_sha256: String,
+}
+
+/// One signed model call: the exact bytes sent and received, and the enclave's signature.
+#[near(serializers = [json])]
+#[derive(Clone, Debug)]
+pub struct SignedCall {
+    pub request_text: String,
+    pub response_text: String,
+    pub signature: String,
+}
+
+/// The riddle behind a commitment, revealed at settlement.
+#[near(serializers = [json])]
+#[derive(Clone, Debug)]
+pub struct RiddleReveal {
+    pub id: String,
+    pub text: String,
+    pub answer: String,
+    pub accepted: Vec<String>,
+    pub salt: String,
+}
+
+/// "riddle3:" + for id, text, answer: "<bytes>:<field>"; then "<count>:" and each accepted variant
+/// as "<bytes>:<variant>"; then "<bytes>:<salt>" (the odds contract's `preimage_v3`, lib/odds.ts riddleSeal3).
+pub fn preimage_v3(r: &RiddleReveal) -> String {
+    let f = |x: &str| format!("{}:{}", x.len(), x);
+    let mut s = format!("riddle3:{}{}{}{}:", f(&r.id), f(&r.text), f(&r.answer), r.accepted.len());
+    for a in &r.accepted {
+        s.push_str(&f(a));
+    }
+    s.push_str(&f(&r.salt));
+    s
+}
+
+/// The commitment a duel's riddle is checked against: sha256 of the v3 preimage, 64 lowercase hex.
+pub fn seal(r: &RiddleReveal) -> String {
+    hex(&env::sha256_array(preimage_v3(r).as_bytes()))
+}
+
+pub fn hex(bytes: &[u8]) -> String {
+    const H: &[u8; 16] = b"0123456789abcdef";
+    let mut s = String::with_capacity(bytes.len() * 2);
+    for b in bytes {
+        s.push(H[(b >> 4) as usize] as char);
+        s.push(H[(b & 15) as usize] as char);
+    }
+    s
+}
+
+fn unhex(s: &str) -> Option<Vec<u8>> {
+    let s = s.strip_prefix("0x").unwrap_or(s);
+    if !s.len().is_multiple_of(2) {
+        return None;
+    }
+    let d = |c: u8| match c {
+        b'0'..=b'9' => Some(c - b'0'),
+        b'a'..=b'f' => Some(c - b'a' + 10),
+        b'A'..=b'F' => Some(c - b'A' + 10),
+        _ => None,
+    };
+    s.as_bytes().chunks(2).map(|p| Some(d(p[0])? << 4 | d(p[1])?)).collect()
+}
+
+pub fn is_hex(s: &str, len: usize) -> bool {
+    s.len() == len && s.bytes().all(|c| c.is_ascii_hexdigit())
+}
+
+/// The lowercase 0x address that signed `text` the EIP-191 way, if the signature is well formed.
+pub fn eth_signer(text: &[u8], signature: &str) -> Option<String> {
+    let sig = unhex(signature)?;
+    if sig.len() != 65 {
+        return None;
+    }
+    let v = if sig[64] >= 27 { sig[64] - 27 } else { sig[64] };
+    if v > 1 {
+        return None;
+    }
+    let mut msg = format!("\x19Ethereum Signed Message:\n{}", text.len()).into_bytes();
+    msg.extend_from_slice(text);
+    let digest = env::keccak256_array(&msg);
+    let pubkey = env::ecrecover(&digest, &sig[..64], v, false)?;
+    let addr = env::keccak256_array(pubkey);
+    Some(format!("0x{}", hex(&addr[12..])))
+}
+
+/// A string as JavaScript's JSON.stringify writes it (serde_json writes strings the same way).
+fn js(s: &str) -> String {
+    serde_json::to_string(s).unwrap_or_default()
+}
+
+fn js_list(v: &[String]) -> String {
+    format!("[{}]", v.iter().map(|x| js(x)).collect::<Vec<_>>().join(","))
+}
+
+fn head(model: &str, system: &str, question: &str) -> String {
+    format!("{{\"model\":{},\"messages\":[{{\"role\":\"system\",\"content\":{}}},{{\"role\":\"user\",\"content\":{}}}],", js(model), js(system), js(question))
+}
+
+fn tail(max_tokens: u64, json_reply: bool) -> String {
+    format!(
+        "\"max_tokens\":{},\"temperature\":0,\"chat_template_kwargs\":{{\"enable_thinking\":false}}{}}}",
+        max_tokens,
+        if json_reply { ",\"response_format\":{\"type\":\"json_object\"}" } else { "" }
+    )
+}
+
+/// The exact bytes of a pet-answer request: lib/signed-rules.ts `petAnswerRequest`.
+pub fn pet_request(model: &str, system: &str, market: &str, pet: &str, riddle: &str) -> String {
+    let q = format!("{{\"market\":{},\"pet\":{},\"riddle\":{}}}", js(market), js(pet), js(riddle));
+    format!("{}{}", head(model, system, &q), tail(PET_MAX_TOKENS, false))
+}
+
+/// The exact bytes of a referee request: lib/signed-rules.ts `matchRequest`.
+#[allow(clippy::too_many_arguments)]
+pub fn match_request(model: &str, system: &str, slot: &str, pet_a: &str, pet_b: &str, riddle: &RiddleReveal, reply_a: &str, reply_b: &str) -> String {
+    let q = format!(
+        "{{\"match\":{},\"pet_A\":{},\"pet_B\":{},\"riddle\":{},\"answer\":{},\"accepted\":{},\"reply_A\":{},\"reply_B\":{}}}",
+        js(slot), js(pet_a), js(pet_b), js(&riddle.text), js(&riddle.answer), js_list(&riddle.accepted), js(reply_a), js(reply_b)
+    );
+    format!("{}{}", head(model, system, &q), tail(MATCH_TOKENS, true))
+}
+
+/// Parse JSON refusing any object that repeats a key, at any depth: serde keeps the last of two equal
+/// keys while the model may read the first.
+pub fn strict_json(text: &str) -> Option<Value> {
+    use near_sdk::serde::de::{self, Deserializer, MapAccess, SeqAccess, Visitor};
+    struct Strict;
+    impl<'de> Visitor<'de> for Strict {
+        type Value = Value;
+        fn expecting(&self, f: &mut core::fmt::Formatter) -> core::fmt::Result {
+            f.write_str("JSON")
+        }
+        fn visit_bool<E>(self, v: bool) -> Result<Value, E> {
+            Ok(Value::Bool(v))
+        }
+        fn visit_i64<E>(self, v: i64) -> Result<Value, E> {
+            Ok(Value::from(v))
+        }
+        fn visit_u64<E>(self, v: u64) -> Result<Value, E> {
+            Ok(Value::from(v))
+        }
+        fn visit_f64<E>(self, v: f64) -> Result<Value, E> {
+            Ok(Value::from(v))
+        }
+        fn visit_str<E>(self, v: &str) -> Result<Value, E> {
+            Ok(Value::String(v.to_string()))
+        }
+        fn visit_string<E>(self, v: String) -> Result<Value, E> {
+            Ok(Value::String(v))
+        }
+        fn visit_unit<E>(self) -> Result<Value, E> {
+            Ok(Value::Null)
+        }
+        fn visit_seq<A: SeqAccess<'de>>(self, mut a: A) -> Result<Value, A::Error> {
+            let mut v = vec![];
+            while let Some(x) = a.next_element_seed(Seed)? {
+                v.push(x);
+            }
+            Ok(Value::Array(v))
+        }
+        fn visit_map<A: MapAccess<'de>>(self, mut a: A) -> Result<Value, A::Error> {
+            let mut m = serde_json::Map::new();
+            while let Some(k) = a.next_key::<String>()? {
+                let v = a.next_value_seed(Seed)?;
+                if m.insert(k, v).is_some() {
+                    return Err(de::Error::custom("a repeated key"));
+                }
+            }
+            Ok(Value::Object(m))
+        }
+    }
+    struct Seed;
+    impl<'de> de::DeserializeSeed<'de> for Seed {
+        type Value = Value;
+        fn deserialize<D: Deserializer<'de>>(self, d: D) -> Result<Value, D::Error> {
+            d.deserialize_any(Strict)
+        }
+    }
+    let mut d = serde_json::Deserializer::from_str(text);
+    let v = d.deserialize_any(Strict).ok()?;
+    d.end().ok()?;
+    Some(v)
+}
+
+fn keys_are(v: &Value, keys: &[&str]) -> bool {
+    v.as_object().is_some_and(|o| o.len() == keys.len() && keys.iter().all(|k| o.contains_key(*k)))
+}
+
+fn text<'a>(v: &'a Value, k: &str) -> Result<&'a str, String> {
+    v[k].as_str().ok_or_else(|| format!("{} is not text", k))
+}
+
+/// What a checked call proved, for the event log (the full texts are in the transaction's arguments).
+#[derive(Clone, Debug)]
+pub struct Checked {
+    pub signer: String,
+    pub request_sha256: String,
+    pub response_sha256: String,
+    user: String,
+    system: String,
+    content: String,
+}
+
+impl Checked {
+    pub fn log(&self) -> Value {
+        serde_json::json!({ "signer": self.signer, "request_sha256": self.request_sha256, "response_sha256": self.response_sha256 })
+    }
+}
+
+/// The signature, the prompt and the shape every signed call shares (the byte-for-byte check after it
+/// fixes everything else: model, temperature, length, JSON mode).
+fn envelope(who: &Signer, call: &SignedCall) -> Result<Checked, String> {
+    let request_sha256 = hex(&env::sha256_array(call.request_text.as_bytes()));
+    let response_sha256 = hex(&env::sha256_array(call.response_text.as_bytes()));
+    let signed = format!("{}:{}:{}", who.model, request_sha256, response_sha256);
+    let signer = eth_signer(signed.as_bytes(), &call.signature).ok_or("The signature is malformed")?;
+    if signer != who.address {
+        return Err("The signature is not from the enclave pinned for this duel (or the request or reply was changed)".into());
+    }
+    let req = strict_json(&call.request_text).ok_or("The request is not JSON, or repeats a key")?;
+    let msgs = req["messages"].as_array().ok_or("The request has no messages")?;
+    let shaped = |m: &Value, role: &str| keys_are(m, &["role", "content"]) && m["role"] == role && m["content"].is_string();
+    if msgs.len() != 2 || !shaped(&msgs[0], "system") || !shaped(&msgs[1], "user") {
+        return Err("The request must be the registered prompt and one question".into());
+    }
+    let system = text(&msgs[0], "content")?.to_string();
+    if hex(&env::sha256_array(system.as_bytes())) != who.prompt_sha256 {
+        return Err("The model was not given the registered prompt".into());
+    }
+    let res: Value = serde_json::from_str(&call.response_text).map_err(|_| "The reply is not JSON")?;
+    let content = res["choices"][0]["message"]["content"].as_str().ok_or("The reply has no content")?.to_string();
+    let user = text(&msgs[1], "content")?.to_string();
+    Ok(Checked { signer, request_sha256, response_sha256, user, system, content })
+}
+
+/// Check a pet's signed answer to `riddle_text` for duel `market` and pet `pet`: the request must be
+/// `pet_request` byte for byte (model, prompt, temperature 0, PET_MAX_TOKENS, this duel, this pet,
+/// this riddle). Returns the answer: the reply's content, exactly as signed.
+pub fn check_answer(who: &Signer, call: &SignedCall, market: &str, pet: &str, riddle_text: &str) -> Result<(String, Checked), String> {
+    let c = envelope(who, call)?;
+    if call.request_text != pet_request(&who.model, &c.system, market, pet, riddle_text) {
+        // say which binding failed, when the question can be read
+        if let Some(q) = strict_json(&c.user) {
+            if q["market"].as_str() != Some(market) {
+                return Err("The pet's answer is about a different duel".into());
+            }
+            if q["pet"].as_str() != Some(pet) {
+                return Err("The answer is not from this pet".into());
+            }
+            if q["riddle"].as_str() != Some(riddle_text) {
+                return Err("The pet was not asked the committed riddle".into());
+            }
+        }
+        return Err("The pet's request is not the canonical one byte for byte (lib/signed-rules.ts)".into());
+    }
+    if c.content.trim().is_empty() || c.content.len() > MAX_ANSWER {
+        return Err("The pet's answer is empty or too long".into());
+    }
+    let answer = c.content.clone();
+    Ok((answer, c))
+}
+
+/// The referee's pick.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Pick {
+    A,
+    B,
+    Draw,
+}
+
+/// Check the referee's signed verdict on duel `slot` between `pet_a` and `pet_b`, on the committed
+/// `riddle`, judging exactly `reply_a` and `reply_b` (byte for byte `match_request`). Returns the pick
+/// and the referee's one-sentence reason.
+#[allow(clippy::too_many_arguments)]
+pub fn check_match(who: &Signer, call: &SignedCall, slot: &str, pet_a: &str, pet_b: &str, riddle: &RiddleReveal, reply_a: &str, reply_b: &str) -> Result<(Pick, String, Checked), String> {
+    let c = envelope(who, call)?;
+    if call.request_text != match_request(&who.model, &c.system, slot, pet_a, pet_b, riddle, reply_a, reply_b) {
+        if let Some(q) = strict_json(&c.user) {
+            if q["match"].as_str() != Some(slot) {
+                return Err("The verdict is about a different duel".into());
+            }
+            if q["reply_A"].as_str() != Some(reply_a) || q["reply_B"].as_str() != Some(reply_b) {
+                return Err("The referee did not judge the pets' own signed answers".into());
+            }
+            if q["riddle"].as_str() != Some(riddle.text.as_str()) || q["answer"].as_str() != Some(riddle.answer.as_str()) {
+                return Err("The referee was not asked the committed riddle".into());
+            }
+        }
+        return Err("The referee's request is not the canonical one byte for byte (lib/signed-rules.ts)".into());
+    }
+    let content = c.content.as_str();
+    let (Some(a), Some(b)) = (content.find('{'), content.rfind('}')) else { return Err("The referee gave no verdict".into()) };
+    let v: Value = serde_json::from_str(content.get(a..=b).unwrap_or("")).map_err(|_| "The referee's verdict is not JSON")?;
+    let pick = match v["winner"].as_str().map(|w| w.to_ascii_lowercase()) {
+        Some(w) if w == "a" => Pick::A,
+        Some(w) if w == "b" => Pick::B,
+        Some(w) if w == "draw" => Pick::Draw,
+        _ => return Err("The referee's verdict names neither A, B nor a draw".into()),
+    };
+    let reason = v["reason"].as_str().map(|s| s.trim().to_string()).filter(|s| !s.is_empty()).unwrap_or_else(|| "The referee gave no reason.".into());
+    Ok((pick, reason, c))
+}
+
+/// At most `max` bytes of `s`, cut on a character boundary.
+pub fn byte_cut(s: &str, max: usize) -> String {
+    if s.len() <= max {
+        return s.to_string();
+    }
+    let mut end = max;
+    while !s.is_char_boundary(end) {
+        end -= 1;
+    }
+    s[..end].to_string()
+}
