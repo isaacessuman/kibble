@@ -897,3 +897,15 @@ a.card:hover{translate:0 -4px;box-shadow:0 22px 44px rgba(31,26,46,.14)}
 @media (min-width:900px){.kb-inst{display:none}}
 /* the moving bar (components/move-bar.tsx) shows on every screen, not just phones */
 @media (min-width:900px){.kb-inst.kb-move{display:flex;left:50%;right:auto;transform:translateX(-50%);width:min(760px,calc(100vw - 32px));border-radius:0 0 18px 18px}}
+
+/* page loader: a bowl filling with kibble (option C, 29 Oct); fades in after 250 ms so fast pages never flash it */
+.kb-bowl-loader{min-height:60vh;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;opacity:0;animation:kb-bowl-in .2s ease-out .25s forwards}
+.kb-bowl-loader__fill{fill:var(--kibble);transform-box:fill-box;transform-origin:bottom;animation:kb-bowl-fill 1.8s ease-in-out infinite}
+.kb-bowl-loader__rim{fill:none;stroke:var(--ink-soft);stroke-width:2.5}
+.kb-bowl-loader__bit{fill:var(--gold-fill);animation:kb-bowl-drop 1.8s ease-in infinite}
+.kb-bowl-loader__bit:nth-of-type(2){animation-delay:.2s}.kb-bowl-loader__bit:nth-of-type(3){animation-delay:.4s}
+.kb-bowl-loader__label{color:var(--ink-soft);font-size:14px}
+@keyframes kb-bowl-in{to{opacity:1}}
+@keyframes kb-bowl-fill{0%{transform:scaleY(.1)}70%,100%{transform:scaleY(1)}}
+@keyframes kb-bowl-drop{0%{transform:translateY(-6px);opacity:0}30%{opacity:1}60%,100%{transform:translateY(0);opacity:1}}
+@media (prefers-reduced-motion:reduce){.kb-bowl-loader__fill{animation:none;transform:scaleY(.6)}.kb-bowl-loader__bit{animation:none}}
