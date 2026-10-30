@@ -3112,6 +3112,24 @@ fn the_pocket_never_signs_an_approval() {
     assert_eq!(c.pocket_of(id).next_nonce, 3);
 }
 
+/// Red-team C #20: ERC-721 approve(address,uint256) shares the selector, and there the zero word is
+/// token id 0. approve(spender, 0) is signed only on the chain's USDC.
+#[test]
+fn the_pocket_cancels_allowances_on_usdc_only() {
+    let mut c = setup();
+    let id = mint_for(&mut c, alice(), NEAR / 5);
+    let spender = "0000000000000000000000002222222222222222222222222222222222222222";
+    let zero = "0000000000000000000000000000000000000000000000000000000000000000";
+    let nft = "0x1111111111111111111111111111111111111111";
+    assert!(panics(&mut c, |c| sign(c, alice(), &id, 0, with_data(nft, &format!("0x095ea7b3{}{}", spender, zero), 0))), "approve(spender, 0) on another contract is refused");
+    // Base Sepolia's USDC is not USDC on Base mainnet
+    assert!(panics(&mut c, |c| sign(c, alice(), &id, 0, with_data(pocket::USDC_BASE_SEPOLIA, &format!("0x095ea7b3{}{}", spender, zero), 0))), "the other chain's USDC is refused");
+    assert_eq!(c.pocket_of(id.clone()).next_nonce, 0);
+    // on USDC, in any case
+    sign(&mut c, alice(), &id, 0, with_data("0x833589FCD6EDB6E08F4C7C32D4F71B54BDA02913", &format!("0x095ea7b3{}{}", spender, zero), 0));
+    assert_eq!(c.pocket_of(id).next_nonce, 1);
+}
+
 #[test]
 #[should_panic(expected = "pocket on Base")]
 fn a_pet_with_a_used_pocket_is_not_retired_without_its_owner_giving_the_pocket_up() {

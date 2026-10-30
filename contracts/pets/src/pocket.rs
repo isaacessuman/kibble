@@ -71,7 +71,9 @@ impl PocketTx {
     /// So the pocket signs only what leaves nothing behind:
     /// - a plain ETH send (no calldata);
     /// - a USDC `transfer` (to the chain's USDC, 68 bytes of calldata, no ETH);
-    /// - an `approve(spender, 0)` on any token, so a new owner can cancel an allowance made before this rule.
+    /// - an `approve(spender, 0)` on the chain's USDC, so a new owner can cancel an allowance made before
+    ///   this rule. Only on USDC: ERC-721 `approve(address,uint256)` has the same selector, and there
+    ///   the zero word is token id 0, so on any other contract it could grant an NFT (red-team C #20).
     pub fn check_shape(&self) {
         let data = hex_bytes(&self.data, "data");
         if data.is_empty() {
@@ -80,12 +82,13 @@ impl PocketTx {
         require!(self.value.0 == 0, "A token call from the pocket carries no ETH");
         require!(data.len() == 68, "The pocket signs a USDC transfer, a plain ETH send, or an approval of zero");
         let to = self.to.to_ascii_lowercase();
+        let usdc = if self.chain_id == BASE_CHAIN_ID { USDC_BASE } else { USDC_BASE_SEPOLIA };
         if data[..4] == TRANSFER {
-            let usdc = if self.chain_id == BASE_CHAIN_ID { USDC_BASE } else { USDC_BASE_SEPOLIA };
             require!(to == usdc, "The pocket transfers USDC only");
             return;
         }
         if data[..4] == APPROVE {
+            require!(to == usdc, "The pocket cancels USDC allowances only");
             require!(data[36..].iter().all(|b| *b == 0), "The pocket approves nothing but zero: it can cancel an allowance, never grant one");
             return;
         }
