@@ -20,15 +20,16 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
   const { id } = await params;
   const body = (await req.json().catch(() => ({}))) as { token?: string };
   if (!validPetId(id)) return NextResponse.json({ error: "Bad pet id" }, { status: 400 });
-  try {
-    await requireOwner(body.token, id);
-  } catch (e) {
-    return NextResponse.json({ error: e instanceof Error ? e.message : "Only the owner can ask" }, { status: 403 });
-  }
+  // counted before the owner check, which is a chain view
   try {
     await rateLimit("refill", callerIp(req), 10, 60 * 60 * 1000);
   } catch (e) {
     return NextResponse.json({ error: e instanceof Error ? e.message : "Slow down" }, { status: 429 });
+  }
+  try {
+    await requireOwner(body.token, id);
+  } catch (e) {
+    return NextResponse.json({ error: e instanceof Error ? e.message : "Only the owner can ask" }, { status: 403 });
   }
   const [pet, token] = await Promise.all([getPetView(id), (near().view(PETS, "nft_token", { token_id: id }) as Promise<{ owner_id?: string } | null>).catch(() => null)]);
   if (!pet) return NextResponse.json({ error: "No such pet" }, { status: 404 });
@@ -55,8 +56,10 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     const message = e instanceof Error ? e.message : String(e);
     console.error("refill", message);
     // the send may have landed even though the call errored (a timeout after broadcast), so the one
-    // refill stays used unless the error says the transaction was never valid to send
-    if (/InvalidTransaction|NotEnoughBalance|InvalidNonce|signer|key/i.test(message)) {
+    // refill stays used unless the error says the transaction was never valid to send. Only errors the chain
+    // gives before it takes a transaction count: an InvalidNonce can be a retry of a send that already landed,
+    // so it (and anything unrecognised) keeps the marker
+    if (/NotEnoughBalance|LackBalanceForState|InvalidSignature|InvalidAccessKey|AccessKeyNotFound/i.test(message) && !/InvalidNonce/i.test(message)) {
       await deleteDoc(`misc-refill-${id}`).catch(() => undefined);
       await bumpDoc("misc-sponsored-refills", "misc", "n", -1, { min: 0 }).catch(() => undefined);
       return NextResponse.json({ error: "The refill did not go through. Try again in a minute." }, { status: 502 });
