@@ -24,7 +24,8 @@ describe("signed messages (NEP-413)", () => {
   });
   it("accepts a signature sent as plain base58, however it reads", async () => {
     const A = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz";
-    const b58 = (buf: Buffer) => { let n = BigInt("0x" + buf.toString("hex")), out = ""; while (n > 0n) { out = A[Number(n % 58n)] + out; n /= 58n; } return out; };
+    // base58 writes each leading zero byte as "1" (about one signature in 256 starts with one)
+    const b58 = (buf: Buffer) => { let n = BigInt("0x" + buf.toString("hex")), out = ""; while (n > 0n) { out = A[Number(n % 58n)] + out; n /= 58n; } let z = 0; while (z < buf.length && buf[z] === 0) z++; return "1".repeat(z) + out; };
     for (let i = 0; i < 25; i++) {
       const nonce = generateNonce();
       const sig = b58(Buffer.from(sign("hi", nonce, "playkibble.com"), "base64"));
