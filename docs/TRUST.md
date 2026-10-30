@@ -42,7 +42,7 @@ Run `pnpm verify` to check the ✓ rows against NEAR mainnet yourself. It needs 
 
 | Power | Limit | Status |
 |---|---|---|
-| Overturn a result the contract checked | Not possible: the admin can only confirm it or, on a trader's dispute, void it | Contract ✓ |
+| Overturn a result the contract checked | The admin can never name another outcome. It can confirm the result, or void it (everyone refunded) after a trader's dispute or its own guardian flag, and a void of a traded market must be announced on chain a day before | Contract ✓ (void by guardian flag: **Trusted**, announced a day ahead) |
 | Rule on a disputed or paused market that people traded | Must be announced on chain and wait 24 h, and is carried out exactly as announced | Contract ✓ |
 | Change the brain or the referee/enclave keys | Waits 1 day in the open; each market (and each arena duel) keeps the signers it opened with | Contract ✓ (odds and arena) |
 | Upgrade the contract code | Each contract has one full-access key held by Kibble | **Trusted** (stated plainly; the code hash matches the published release: `pnpm verify`) |

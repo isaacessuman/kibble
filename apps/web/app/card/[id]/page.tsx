@@ -47,7 +47,7 @@ export default async function Card({ params, searchParams }: Props) {
           <div className="row" style={{ gap: 8 }}>
             <Badge tone={quote.verified ? "private" : "neutral"} dot>{quote.verified ? "Signed by an attested key" : "Private enclave"}</Badge>
             {quote.model && <Badge tone="neutral">{quote.model.split("/")[1] ?? quote.model}</Badge>}
-            <Badge tone="money">paid by {pet.name}</Badge>
+            {quote.verified ? <Badge tone="money">paid by {pet.name}</Badge> : <Badge tone="neutral">unproven, not charged</Badge>}
           </div>
         </section>
         <section className="cd-card">

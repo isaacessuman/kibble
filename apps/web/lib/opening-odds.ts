@@ -122,11 +122,16 @@ export const riddleOpening = (level: number, signed = false) => {
   return toPpm([p, 1 - p], 0.05);
 };
 
-/** A duel: the riddle's difficulty follows the two pets' average level (lib/arena.ts duelRiddle). */
+/** A duel: the riddle's difficulty follows the two pets' average level (lib/arena.ts duelRiddle). Duels are
+    judged right or wrong per pet (the arena's duel_judge rule, 30 Oct): one right wins, both right is a coin
+    flip from the draw, both wrong is a draw and the market voids. So a pet's chance, given a winner, comes
+    from the two brains' measured crack rates alone. */
 export const duelOpening = (la: number, lb: number) => {
   const avg = Math.round((la + lb) / 2);
   const d: 1 | 2 | 3 = avg >= 10 ? 3 : avg >= 4 ? 2 : 1;
-  const p = matchWin(la, lb, d);
+  const pa = crackRate(la, d), pb = crackRate(lb, d);
+  const a = pa * (1 - pb) + 0.5 * pa * pb, b = pb * (1 - pa) + 0.5 * pa * pb;
+  const p = a + b > 0 ? a / (a + b) : 0.5;
   return toPpm([p, 1 - p], 0.05);
 };
 

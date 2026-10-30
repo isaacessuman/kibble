@@ -334,7 +334,8 @@ export function PetHome({ pet: initial, history = [], lastReceipt = null, others
               <span className="small muted">{pet.name} writes to its owner every morning: what happened, how it feels, one small ask. Only the owner can read it, and it isn&apos;t charged to the pet. For Telegram, open the letter page as the owner and get a one-time link there.</span>
               <div className="row" style={{ gap: 8 }}>
                 <Button size="sm" variant="secondary" href={`/pet/${pet.id}/letter`}>Read today&apos;s letter</Button>
-                {process.env.NEXT_PUBLIC_TELEGRAM_BOT && <Button size="sm" variant="secondary" href={`https://t.me/${process.env.NEXT_PUBLIC_TELEGRAM_BOT}?start=${pet.id}`}>Open the Telegram bot</Button>}
+                {/* letters are owner-only: the letter page makes the one-time Telegram link */}
+                {process.env.NEXT_PUBLIC_TELEGRAM_BOT && <Button size="sm" variant="secondary" href={`/pet/${pet.id}/letter`}>Get it on Telegram</Button>}
               </div>
             </div>
             {guestOwns && access?.kind === "owner" && <LinkWallet petId={initial.id} petName={initial.name} />}

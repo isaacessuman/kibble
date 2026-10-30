@@ -45,7 +45,7 @@ server.registerTool(
   async ({ text: said }) => {
     try {
       const r = await talk(said);
-      return text({ reply: r.reply, model: r.model, verified: r.signature?.verified ?? false, enclave: r.signature?.signing_address, promptFrom: r.promptSource, promptRoot: r.promptRoot, cost: `${Number(BigInt(r.cost ?? "0") / 10n ** 18n) / 1e6} NEAR charged on chain`, balanceYocto: r.pet.balance, level: r.pet.level });
+      return text({ reply: r.reply, model: r.model, verified: r.signature?.verified ?? false, enclave: r.signature?.signing_address, promptFrom: r.promptSource, promptRoot: r.promptRoot, cost: r.signature?.verified ? `${Number(BigInt(r.cost ?? "0") / 10n ** 18n) / 1e6} NEAR charged on chain` : "free: the reply couldn't be proven, so nothing was charged", balanceYocto: r.pet.balance, level: r.pet.level });
     } catch (e) {
       return fail(e);
     }
