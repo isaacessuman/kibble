@@ -10,8 +10,8 @@
     "build": "cargo near build reproducible-wasm (sourcescan/cargo-near:0.22.0-rust-1.99.1) at 981319b07cbe79e793bcc8ac6d4e7b418b71466f"
   },
   "odds.kibble.near": {
-    "release": "odds upgrade 16b: riddle pools up to 4096 (30 Oct 2026), reproducible build",
-    "code_hash": "FmwHxChn9qAaLkToWsM9EYRvG732C4s4Jc8g16AJBPjU",
-    "build": "cargo near build reproducible-wasm (sourcescan/cargo-near:0.22.0-rust-1.99.1) at 981319b07cbe79e793bcc8ac6d4e7b418b71466f"
+    "release": "odds upgrade 16c: a checked result is voided only after a trader's dispute (30 Oct 2026), reproducible build",
+    "code_hash": "9DUXxDLs5H2hfkYPzZVaAAaJDu3t7XmUpcs5QFAzgyXE",
+    "build": "cargo near build reproducible-wasm (sourcescan/cargo-near:0.22.0-rust-1.99.1) at 4a9e1caa4df72eb863f9ef0607ce289d9641b6d4"
   }
 }
