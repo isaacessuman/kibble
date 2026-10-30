@@ -682,7 +682,12 @@ async function finishDelivery(job: Job, p: PendingDelivery): Promise<JobText> {
   const rec: JobText = { ...brief, jobId: job.id, output: p.output, outputHash: p.outputHash, pet: p.pet };
   await putDoc(`job-${job.id}`, "job", rec);
   await deleteDoc(deliveryKey(job.id)).catch(() => undefined);
-  if (job.assigned) await addEvent(job.assigned, { kind: "job", at: Date.now(), text: `You did a "${jobLabel(p.kind).toLowerCase()}" job for ${job.poster}. The brief: "${brief.brief.slice(0, 120)}". You answered: "${p.output.slice(0, 160)}". Payment comes if they accept.`, ref: `job-${job.id}` });
+  if (job.assigned) {
+    // the diary is public: the brief and the answer lose any personal details on the way in
+    const { petNames, scrubPersonal } = await import("./privacy-filter");
+    const [b, o] = await scrubPersonal([brief.brief.slice(0, 120), p.output.slice(0, 160)], await petNames().catch(() => []));
+    await addEvent(job.assigned, { kind: "job", at: Date.now(), text: `You did a "${jobLabel(p.kind).toLowerCase()}" job for ${job.poster}. The brief: "${b}". You answered: "${o}". Payment comes if they accept.`, ref: `job-${job.id}` });
+  }
   return rec;
 }
 

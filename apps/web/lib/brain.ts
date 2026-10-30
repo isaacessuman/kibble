@@ -10,6 +10,7 @@ import { THOUGHT_TIERS, thoughtNear } from "./pets";
 import { FORMS, type Form } from "./care-rules";
 import { fetchSignature, sha256hex, verifyReply } from "./verify";
 import { publishSnapshot } from "./nearfs";
+import { petNames, scrubPersonal } from "./privacy-filter";
 
 /* The brain: builds the pet's prompt from the words held on chain, thinks inside NEAR AI
    Cloud's TEE, checks the reply was signed there, and only then charges the pet on-chain with the
@@ -313,6 +314,12 @@ async function thinkNow(petId: string, text: string, payer: string = petId, from
 
 const LIGHT_MODEL = "z-ai/glm-5.3-flash";
 
+/** Pet names that must survive the privacy filter: the town's, and this pet's own. */
+async function townNames(petId: string): Promise<string[]> {
+  const own = (await getPetView(petId).catch(() => null))?.name;
+  return [...(await petNames().catch(() => [])), ...(own ? [own] : [])];
+}
+
 /** Fold the oldest turns into the running summary and pick up the owner's name if it was said. */
 export async function foldMemory(petId: string, count = FOLD_COUNT): Promise<PetMemory> {
   const m = await loadMemory(petId);
@@ -340,13 +347,16 @@ export async function foldMemory(petId: string, count = FOLD_COUNT): Promise<Pet
   } catch {
     return m;
   }
+  // the summary goes into the public diary snapshot: personal details are hidden first (lib/privacy-filter.ts);
+  // the owner's name stays known to the pet through ownerName, which is never published
+  const [summary] = await scrubPersonal([parsed.summary ?? m.summary], await townNames(petId));
   // the save goes onto the latest memory under the memory lease; a fold that can't get it is skipped (the next thought folds again)
   return withMemoryLease(
     petId,
     30_000,
     async () => {
       const fresh = await loadMemory(petId); // messages may have grown meanwhile
-      fresh.summary = (parsed.summary ?? fresh.summary).slice(0, 900);
+      fresh.summary = summary.slice(0, 900);
       if (parsed.owner_name && /^[A-Za-z][A-Za-z .'-]{0,30}$/.test(parsed.owner_name)) fresh.ownerName = parsed.owner_name.trim();
       // drop exactly the turns we folded (matched by time, role and text), keep everything newer
       const folded = new Set(old.map((x) => `${x.at}:${x.role}:${x.content}`));
@@ -375,7 +385,9 @@ export async function familyStory(child: PetView, a: PetView, b: PetView): Promi
   });
   const text = r.choices[0]?.message?.content?.trim();
   if (!text || text.length < 20 || /^(the task|task:|key details|here is|sure)/i.test(text)) return null;
-  return text;
+  // written from both parents' memories, and it becomes the newborn's public summary
+  const [story] = await scrubPersonal([text], [child.name, a.name, b.name, ...(await petNames().catch(() => []))]);
+  return story;
 }
 
 /** An asleep pet dreams one line a day into its diary. Not charged: it is asleep. */
