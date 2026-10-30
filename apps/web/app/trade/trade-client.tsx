@@ -204,7 +204,7 @@ function OrderForm({ m, o, pet, holding, fresh, onDone, exact = false, demo = fa
         : barredMe ? <p className="kt-note">{wallet.account} owns a pet in this season, so it can’t trade it: owners never bet on their own pets.</p>
         : m.paused_until ? <p className="kt-note">Trading is paused {pauseWhy(m)}.</p>
         : payNear > 0 && payNear < minBuy ? <p className="kt-note">The smallest buy here is {nearFmt(minBuy, 3)} NEAR{storage ? " (it includes the one-off storage)" : ""}.</p>
-        : wallet.account && holding <= 0 ? <p className="kt-note">Sell unlocks once you hold {S} shares.</p> : null}
+        : wallet.account && holding <= 0 ? <p className="kt-note">You can sell once you hold {S} shares.</p> : null}
     </div>
   );
 }
@@ -253,7 +253,7 @@ function Standings({ m, pets, info, hist, onOpen }: { m: Market; pets: Record<st
         ))}
         {!shown.length && <p className="kt-note">{tab === "up" ? "Nobody has climbed this week yet." : "Nobody has slid this week."}</p>}
       </div>
-      <div className="kt-panel kt-how"><b>How a season pays</b><span>Each price is the market’s chance that the pet finishes the season with the most Sunday-tournament points: 1 for playing, 1 for each riddle won, 1 more for the title. Sundays are run by the house with no owner whispers. Ties go to more titles, more riddles won, then the higher level. At the end the top pet’s shares pay 1 NEAR each; if no pet scores, everyone is refunded.</span></div>
+      <div className="kt-panel kt-how"><b>How a season pays</b><span>Each price is the market’s chance that the pet finishes the season with the most Sunday-tournament points: 1 for playing, 1 for each match won, 1 more for the title. Every season pet plays every Sunday, with no owner whispers; each match is signed and committed on chain, and the contract keeps the table. Ties go to more titles, more matches won, the higher level when the season opened, then the older pet. At the end the top pet’s shares pay 1 NEAR each; if no pet scores or a Sunday ends void, everyone is refunded.</span></div>
     </>
   );
 }
@@ -399,7 +399,7 @@ export function TradeClient() {
               ? <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5" /></svg>
               : <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5" /></svg>}</button></div>
             <div className="kt-chartbox"><TvChart trades={chartTrades} startPrice={series[0]?.p ?? 1 / m.outcomes.length} now={minute} bucketMs={BUCKETS[bucket]} events={chartEvents} palette={palette} /></div>
-            <div className="kt-events">{st?.events.length ? st.events.map((e) => <span key={e.week} className={e.points >= 3 ? "is-up" : ""}>{e.week.slice(5)} · {e.text} · +{e.points}</span>) : <span>No Sunday played yet this season. Points arrive every Sunday at 10:00 UTC.</span>}</div>
+            <div className="kt-events">{st?.events.length ? st.events.map((e) => <span key={e.week} className={e.points >= 3 ? "is-up" : ""}>{e.week.slice(5)} · {e.text} · +{e.points}</span>) : <span>No Sunday played yet this season. Sundays start at 10:00 UTC; points count once each Sunday&rsquo;s result is on chain.</span>}</div>
           </div>
             );
             return big ? <>

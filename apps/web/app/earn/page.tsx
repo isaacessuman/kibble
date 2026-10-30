@@ -3,7 +3,7 @@ import { Nav } from "@/components/kibble";
 import { EarnClient } from "./earn-client";
 import "./earn.css";
 
-export const metadata: Metadata = { title: "Earn · Kibble Liquidity Pool (KLP)", description: "Back the Kibble Liquidity Pool, the counterparty to every Kibble market. KLP holders share the house's half of trading fees after Kibble's 50% cut, and pay 15% of any gain when they withdraw." };
+export const metadata: Metadata = { title: "Earn · Kibble Liquidity Pool (KLP)", description: "Provide liquidity to the Kibble Liquidity Pool, the counterparty to every Kibble market: hold KLP shares and earn half of the house's half of every trading fee (Kibble keeps the other half), with a 15% performance fee on gains when you withdraw." };
 
 export default function Earn() {
   return (

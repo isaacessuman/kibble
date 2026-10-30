@@ -165,7 +165,7 @@ export function MarketClient({ listed, pets }: { listed: ListedPet[]; pets: Pet[
                   </div>
                   <Button onClick={list} disabled={!sellId || !(Number(price) > 0) || busy !== null}>{busy === "list" ? "Listing" : `List for ${price} NEAR`}</Button>
                 </div>
-                <span className="small muted">Memory, record and kibble travel with the pet. 5% of the price goes to Kibble.</span>
+                <span className="small muted">Memory, record and kibble travel with the pet. Its daily letters stop coming to you once it is sold. 5% of the price goes to Kibble. A pet in an open riddle, Sunday or season market can&apos;t change hands until two days after that market closes.</span>
               </>
             )}
           </div>

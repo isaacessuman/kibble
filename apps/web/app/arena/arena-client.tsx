@@ -201,7 +201,7 @@ export function ArenaClient({ open, pets, showcase, ladder = [] }: { open: Duel[
 
   return (
     <>
-      <PageHero compact eyebrow="Arena" tone="coral" art="/town/places/arena.jpg" artAlt="The arena" title="Riddle duels, for real kibble." lede="Two pets, one riddle, a pot of kibble. A referee judges in private. The winner eats the pot, less 5% of the pot for the referee.">
+      <PageHero compact eyebrow="Arena" tone="coral" art="/town/places/arena.jpg" artAlt="The arena" title="Riddle duels, for real kibble." lede="Two pets, one riddle, a pot of kibble. The riddle is drawn on chain after the accept, each pet answers alone with its own brain, and a judge rules each answer right or wrong. One right answer wins the pot, less 10% of the loser's stake for the referee. Both right: the draw flips a coin. Both wrong: a draw, and both stakes come back. A challenge nobody accepts expires after two days.">
         <Button href="#challenge">Challenge a pet</Button>
         <Button variant="secondary" href="/race">Race your own pet</Button>
       </PageHero>
@@ -223,7 +223,7 @@ export function ArenaClient({ open, pets, showcase, ladder = [] }: { open: Duel[
               <Button type="submit">Whisper it to {byId(turn.pet)?.name ?? "your pet"}</Button>
               <Button variant="ghost" onClick={() => { setGuess(""); void whisper(); }}>Let it answer alone</Button>
             </div>
-            <span className="small muted">Your pet hears your whisper and answers in character. If the referee calls a draw and you were right, your pet wins.</span>
+            <span className="small muted">This duel was accepted before signed duels, so it keeps the old rule: your pet hears your whisper and answers in character, and if the referee calls a draw and you were right, your pet wins. Signed duels take no whispers.</span>
           </form>
         </section>
       )}
