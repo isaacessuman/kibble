@@ -13,6 +13,9 @@ export const runtime = "nodejs";
    ?pending=1: the waiting proposal's pools instead of the ones in force. */
 type Chain = { version: number | null; active: { roots: string[]; sizes: number[] } | null; pending_version: number | null; pending: { roots: string[]; sizes: number[] } | null; pending_at: string | null } | null;
 const NAMES = ["easy", "medium", "hard"];
+// Netlify's CDN keys a cached response by path only unless told to vary by the query: without this, every
+// ?root= got whichever pool was asked for first (caught by pnpm verify, 30 Oct)
+const CACHE = (seconds: number) => ({ "Cache-Control": `public, max-age=${seconds}`, "Netlify-Vary": "query=root|duel|pending" });
 const META = { leaf: "sha256(0x00 ‖ riddle3 preimage, empty salt)", node: "sha256(0x01 ‖ left ‖ right), an odd last node carried up", pick: "u64 big-endian of sha256(seed ‖ u32 0 ‖ u32 0)[0..8] mod pool size" };
 
 export async function GET(req: Request) {
@@ -22,7 +25,7 @@ export async function GET(req: Request) {
     if (!/^[0-9a-f]{64}$/.test(root)) return NextResponse.json({ error: "Bad root" }, { status: 400 });
     const p = await poolForRoot(root);
     if (!p) return NextResponse.json({ error: "No pool with that root on this server" }, { status: 404 });
-    return NextResponse.json({ root, name: NAMES[p.difficulty - 1], size: p.riddles.length, riddles: p.riddles.map(reveal), ...META }, { headers: { "Cache-Control": "public, max-age=300" } });
+    return NextResponse.json({ root, name: NAMES[p.difficulty - 1], size: p.riddles.length, riddles: p.riddles.map(reveal), ...META }, { headers: CACHE(300) });
   }
   const chain = (await near().view(ARENA, "riddle_pools", {}).catch(() => null)) as Chain;
   const which = url.searchParams.get("pending") ? chain?.pending : chain?.active;
@@ -37,6 +40,6 @@ export async function GET(req: Request) {
   }
   return NextResponse.json(
     { version: url.searchParams.get("pending") ? chain?.pending_version ?? null : chain?.version ?? null, pools, chain, all_published: pools.length > 0 && pools.every((p) => p.riddles !== null), ...META, ...(duel !== undefined ? { duel } : {}) },
-    { headers: { "Cache-Control": "public, max-age=60" } },
+    { headers: CACHE(60) },
   );
 }

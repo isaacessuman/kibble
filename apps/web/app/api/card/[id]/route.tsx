@@ -76,6 +76,6 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
         </div>
       </div>
     ),
-    { width: 1200, height: 630, fonts, headers: { "cache-control": "public, max-age=300, s-maxage=300" } },
+    { width: 1200, height: 630, fonts, headers: { "cache-control": "public, max-age=300, s-maxage=300", "netlify-vary": "query=m" } },
   );
 }
