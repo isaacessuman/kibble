@@ -46,7 +46,7 @@ function Body({ s }: { s: Stats }) {
   const inTotal = income.reduce((n, [, v]) => n + v, 0);
   const outTotal = costs.reduce((n, [, v]) => n + v, 0);
   const max = Math.max(inTotal, outTotal, 0.0001);
-  const perDay = (s.jar.saved * 0.05) / 365 / s.thoughtNear;
+  const perDay = (s.jar.saved * (s.jar.rate || 0.045)) / 365 / s.thoughtNear;
   const pace = perDay >= 1 ? `${perDay.toFixed(1)} thoughts a day` : perDay > 0 ? `one thought every ${Math.round(1 / perDay)} days` : "nothing yet";
   const jars = s.jar.pets === 1 ? "1 jar holds" : `${s.jar.pets} jars hold`;
   const tiles: Array<[string, string, string]> = [
@@ -101,7 +101,7 @@ function Body({ s }: { s: Stats }) {
             <span className="st-lbl">Staking · pets that pay for themselves</span>
             <h2>{jars} {near(s.jar.saved)}, staked.</h2>
             <p className="st-muted">
-              The staking yield goes back into the pets&apos; bowls ({near(s.jar.earned, 4)} so far). At about 5% a year (before Kibble&apos;s 10% of the yield) and a young pet&apos;s price per thought, that buys roughly{" "}
+              The staking yield goes back into the pets&apos; bowls ({near(s.jar.earned, 4)} so far). {s.jar.measured ? `At last week's rate, ${(s.jar.rate * 100).toFixed(1)}% a year,` : "At about 4.5% a year (NEAR staking's 5%, less Kibble's 10% of the yield),"} and a young pet&apos;s price per thought, that buys roughly{" "}
               <b>{pace}</b> without touching the savings. {s.jar.selfFunding} {s.jar.selfFunding === 1 ? "pet thinks" : "pets think"} for free this way.
             </p>
           </div>

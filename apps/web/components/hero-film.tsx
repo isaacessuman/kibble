@@ -54,7 +54,8 @@ export function HeroFilm({ film = FILM, poster = POSTER, captions = CAPTIONS, ca
   const play = () => {
     const v = ref.current;
     if (!v) return;
-    if (!v.src) v.src = film;
+    // phones get the 720p cut (public/film/*-sm.mp4), about half the size or less
+    if (!v.src) v.src = window.innerWidth < 760 ? film.replace(/\.mp4$/, "-sm.mp4") : film;
     v.muted = false;
     v.controls = true;
     setPlaying(true);

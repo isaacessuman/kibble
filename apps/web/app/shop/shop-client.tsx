@@ -95,6 +95,8 @@ export function ShopClient() {
   const loadShop = useCallback(async () => {
     const d = (await fetch(`/api/shop${mine ? `?pet=${mine.id}` : ""}`, { cache: "no-store" }).then((r) => r.json()).catch(() => null)) as ShopData | null;
     if (d && "sunday" in d) setData(d);
+    // the shop is on chain: a missing catalogue is a slow read, so try again shortly
+    if (!d?.catalogue) setTimeout(() => void fetch(`/api/shop${mine ? `?pet=${mine.id}` : ""}`, { cache: "no-store" }).then((r) => r.json()).then((x: ShopData) => x && "sunday" in x && setData(x)).catch(() => undefined), 2500);
   }, [mine]);
   useEffect(() => { void loadShop(); }, [loadShop]);
 
@@ -249,7 +251,6 @@ export function ShopClient() {
         <div><span className="ft-lbl ft-lbl--accent">The fitting room · Season 1 until {day(SEASON_END)}</span><h1 className="ft-h1">Dress {mine ? mine.name : "a pet"} up.</h1></div>
         <p className="ft-trust"><Shield /> Looks only: nothing here changes a riddle answer, a level, a field or a price on Predict and Trade. Try anything on for free.</p>
       </header>
-      {data && !data.catalogue && <div className="ft-banner">Buying opens with the next pets contract upgrade. Everything can be tried on now.</div>}
 
       <div className="ft-grid">
         <nav className="ft-rail" aria-label="Categories">

@@ -3,7 +3,7 @@ import { getDoc, putDoc } from "./db";
 import { PETS, getPetsPage, getTotalPets, near, type PetView } from "./near";
 import { loadMemory } from "./store";
 import { activeDays } from "./week";
-import { THOUGHT_NEAR } from "./pets";
+import { SAVINGS_RATE_ESTIMATE, THOUGHT_NEAR } from "./pets";
 
 /* Kibble in numbers. Two halves:
    - The index: every transaction to pets.kibble.near, read from NearBlocks' public API a few pages an
@@ -98,10 +98,12 @@ export type Stats = {
   indexedTo: number | null;
   pets: { alive: number; adopted: number; born: number; active7d: number; guests: number };
   thoughts: number;
+  /** every bowl together, in yocto */
+  kibble?: string;
   feeds: { total: number; crossChain: number; feeders: number };
   bets: { trades: number; volume: number; markets: number };
   shop: { sales: number; near: number };
-  jar: { saved: number; earned: number; selfFunding: number; pets: number };
+  jar: { saved: number; earned: number; selfFunding: number; pets: number; rate: number; measured: boolean };
   funnel: { adopted: number; cameBack: number; saved: number; crossChain: number; linked: number };
   money: { feeding: number; shop: number; breeding: number; adoption: number; markets: number; thoughts: number; sponsored: number; storage: number };
   thoughtNear: number;
@@ -144,7 +146,7 @@ export async function computeStats(now = Date.now()): Promise<Stats> {
     near().view("odds.kibble.near", "markets", { from_index: 0, limit: 500 }).catch(() => []) as Promise<Array<{ trades?: string | number; volume?: string }>>,
     near().view(PETS, "looks", {}).catch(() => []) as Promise<Array<[string, { price: string }]>>,
     near().view("odds.kibble.near", "book", {}).catch(() => null) as Promise<{ treasury: string } | null>,
-    getDoc<{ rate?: number }>("misc-savings-rates").catch(() => null),
+    import("./savings").then((m) => m.savingsRate()).catch(() => null),
   ]);
   const rows = (idx?.rows ?? []).filter((r) => r.ok);
   const owners = await ownersOf(views.map((v) => v.id));
@@ -208,7 +210,8 @@ export async function computeStats(now = Date.now()): Promise<Stats> {
   const volume = odds.reduce((n, m) => n + toNear(m.volume ?? "0"), 0);
   const saved = views.reduce((n, v) => n + toNear(v.savings ?? "0"), 0);
   const earned = views.reduce((n, v) => n + toNear(v.savings_earned ?? "0"), 0);
-  const r = rate?.rate && rate.rate > 0 ? rate.rate : 0.05;
+  // the same rate the savings jar shows: last week's measured yield after Kibble's 10%, or the 4.5% estimate
+  const r = rate?.rate && rate.rate > 0 ? rate.rate : SAVINGS_RATE_ESTIMATE;
   const selfFunding = views.filter((v) => (toNear(v.savings ?? "0") * r) / 365 / THOUGHT_NEAR >= 1).length;
   const acct = await fetch("https://rpc.mainnet.fastnear.com", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "query", params: { request_type: "view_account", finality: "final", account_id: PETS } }) })
     .then((x) => x.json() as Promise<{ result?: { storage_usage: number } }>)
@@ -226,10 +229,11 @@ export async function computeStats(now = Date.now()): Promise<Stats> {
       guests: guestPets.size,
     },
     thoughts,
+    kibble: views.reduce((n, v) => n + BigInt(v.balance ?? "0"), 0n).toString(),
     feeds: { total: feedRows.length, crossChain: rows.filter((x) => x.m === "ft_on_transfer").length, feeders: feeders.size },
     bets: { trades, volume, markets: odds.length },
     shop: { sales, near: toNear(shop) },
-    jar: { saved, earned, selfFunding, pets: views.filter((v) => BigInt(v.savings ?? "0") > 0n).length },
+    jar: { saved, earned, selfFunding, pets: views.filter((v) => BigInt(v.savings ?? "0") > 0n).length, rate: r, measured: !!rate?.measured },
     funnel: { adopted: guestPets.size, cameBack, saved: inGuests(savedPets), crossChain: inGuests(crossPets), linked: inGuests(linkedPets) },
     money: {
       feeding: toNear(feeding),

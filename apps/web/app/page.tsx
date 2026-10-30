@@ -1,4 +1,5 @@
 import { HeroFilm } from "@/components/hero-film";
+import { readStats } from "@/lib/stats";
 import { HeroLoop } from "@/components/hero-loop";
 import { Button, KibbleBar, Nav, PetSprite } from "@/components/kibble";
 import { money, renderFor, thoughtNear } from "@/lib/pets";
@@ -34,8 +35,11 @@ const TRAITS = [["crown", "Crown", "cat"], ["halo", "Halo", "owl"], ["shades", "
 export default async function Landing() {
   const views = await getLeaderboard("oldest", 50).catch(() => []);
   const pets = views.map((v) => fromView(v));
-  const thoughts = views.reduce((a, v) => a + (v.thoughts ?? 0), 0);
-  const totalKibble = views.reduce((a, v) => a + yoctoToUsd(v.balance), 0);
+  // the counts cover every pet (the hourly stats), not just the 50 shown here
+  const all = await readStats().catch(() => null);
+  const alive = Math.max(all?.pets.alive ?? 0, pets.length);
+  const thoughts = Math.max(all?.thoughts ?? 0, views.reduce((a, v) => a + (v.thoughts ?? 0), 0));
+  const totalKibble = all?.kibble ? yoctoToUsd(all.kibble) : views.reduce((a, v) => a + yoctoToUsd(v.balance), 0);
   // the hero: the pet with the most private thoughts (the most alive), a rare trait as tiebreaker
   const hero = views.length
     ? fromView(views.slice().sort((a, b) => b.thoughts - a.thoughts || (b.rare_trait !== "none" ? 1 : 0) - (a.rare_trait !== "none" ? 1 : 0))[0])
@@ -105,7 +109,7 @@ export default async function Landing() {
         <div className="kb-pulse__card">
           <span className="kb-pulse__live"><span className="kb-pulse__dot" aria-hidden="true" />Live on NEAR mainnet</span>
           <div className="kb-pulse__stats">
-            <PulseStat tone="kibble" icon="paw" n={String(pets.length)} label="Pets alive" />
+            <PulseStat tone="kibble" icon="paw" n={String(alive)} label="Pets alive" />
             <PulseStat tone="mint" icon="bowl" n={money(totalKibble)} label="Kibble in bellies" />
             <PulseStat tone="lilac" icon="lock" n={thoughts.toLocaleString("en-US")} label="Private thoughts" />
           </div>
