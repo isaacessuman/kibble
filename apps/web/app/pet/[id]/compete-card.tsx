@@ -22,7 +22,7 @@ export function CompeteCard({ petId, petName }: { petId: string; petName: string
     setBusy(true); setMsg(null);
     try {
       const cached = cachedToken(petId);
-      const tok = cached?.kind === "owner" ? cached.token : (await guestOwnerToken(petId).catch(() => null)) ?? (wallet.account ? await walletOwnerToken(petId, wallet.signMessage) : null);
+      const tok = cached?.kind === "owner" ? cached.token : (await guestOwnerToken(petId).catch(() => null)) ?? (wallet.account ? await walletOwnerToken(wallet.account, wallet.signMessage) : null);
       if (!tok) throw new Error(`Only ${petName}'s owner can change this. Connect the wallet that owns it.`);
       const r = await fetch(`/api/pet/${petId}/compete`, { method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${tok}` }, body: JSON.stringify({ out: !out }) });
       const d = (await r.json()) as { out?: boolean; error?: string };

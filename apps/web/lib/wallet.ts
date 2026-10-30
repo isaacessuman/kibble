@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useSyncExternalStore } from "react";
+import { forgetAccount, signInAccount } from "./chat-auth";
 
 /* One wallet connection for the whole app (HOT, Meteor, Nightly, WalletConnect via near-connect).
    The connector and the connected account live at module level, so the nav chip, the feed sheet
@@ -60,13 +61,18 @@ export function useWallet() {
     const c = await connector();
     const w = await c.connect();
     const a = await w.getAccounts();
-    setAccount(a[0]?.accountId ?? null);
-    return a[0]?.accountId ?? null;
+    const accountId = a[0]?.accountId ?? null;
+    setAccount(accountId);
+    // sign in once, right after connecting (a message, no transaction): every pet this account owns opens
+    // without asking again until the wallet disconnects. Declining is fine; pages ask again when needed.
+    if (accountId) await signInAccount(accountId, (p) => w.signMessage({ message: p.message, recipient: p.recipient, nonce: p.nonce })).catch(() => undefined);
+    return accountId;
   }, []);
 
   const disconnect = useCallback(async () => {
     const c = await connector();
     await c.disconnect().catch(() => undefined);
+    forgetAccount();
     setAccount(null);
   }, []);
 

@@ -18,7 +18,11 @@ export const paidMessageYocto = (level: number) => BigInt(Math.round(visitorMess
 const MAX_PAID = 50;
 const OWNER_TTL = 24 * 60 * 60 * 1000;
 
-export type Session = { v: 1; petId: string; accountId: string; kind: "owner" | "paid"; sid?: string; exp: number };
+/* kind "account" (29 Oct, Isaac: "once a person signs on the website, no need to sign again unless they
+   disconnect"): one wallet-wide sign-in for every pet the account owns, petId "*". It proves who the
+   account is; whether it owns a pet is still read from the chain on every owner action (requireOwner). */
+export type Session = { v: 1; petId: string; accountId: string; kind: "owner" | "paid" | "account"; sid?: string; exp: number };
+const ACCOUNT_TTL = 30 * 24 * 60 * 60 * 1000;
 
 function secret() {
   const s = process.env.SESSION_SECRET;
@@ -51,12 +55,9 @@ export function readToken(token: string | undefined): Session | null {
 export const chatMessage = (petId: string, at: number) => `Talk to pet #${petId} on Kibble (sign-in ${at})`;
 const SIGN_IN_WINDOW_MS = 10 * 60 * 1000;
 
-/** An owner's signed NEP-413 message → a 24h session, if the signing account owns the pet. */
-export async function ownerSession(petId: string, signed: { accountId: string; publicKey: string; signature: string }, nonceB64: string, at: number): Promise<string> {
-  const nonce = Buffer.from(nonceB64, "base64");
-  if (nonce.length !== 32) throw new Error("Bad nonce");
-  if (!Number.isFinite(at) || Math.abs(Date.now() - at) > SIGN_IN_WINDOW_MS) throw new Error("That sign-in has expired. Sign in again.");
-  const message = chatMessage(petId, at);
+/** The account proven by a signed NEP-413 message: a full-access key, or a key that acts on the pets
+    contract (a guest's restricted key). Throws when the signature isn't that account's. */
+async function verifySigned(signed: { accountId: string; publicKey: string; signature: string }, message: string, nonce: Buffer) {
   signed = normalSigned(signed); // a key reported without "ed25519:" (lib/nep413.ts)
   // a slow approval (a phone wallet, a Ledger) has the whole sign-in window, not near-kit's default 5 minutes
   const ok = await nep413Ok(signed, { message, recipient: CHAT_RECIPIENT, nonce }, { near: near(), maxAge: SIGN_IN_WINDOW_MS });
@@ -71,8 +72,34 @@ export async function ownerSession(petId: string, signed: { accountId: string; p
       | undefined;
     const forPets = perm === "FullAccess" || (typeof perm === "object" && perm !== null && (perm.FunctionCall?.receiver_id === PETS || perm.functionCall?.receiverId === PETS));
     const sigOk = key && forPets ? await nep413Ok(signed, { message, recipient: CHAT_RECIPIENT, nonce }, { maxAge: SIGN_IN_WINDOW_MS }) : false;
-    if (!sigOk) throw new Error("That signature did not match the account that owns this pet. Try signing in again.");
+    if (!sigOk) throw new Error("That signature did not match the account. Try signing in again.");
   }
+  return signed;
+}
+
+/** What a wallet signs once to sign in to Kibble (every pet it owns), with the time it was asked for. */
+export const accountMessage = (accountId: string, at: number) => `Sign in to Kibble as ${accountId} (sign-in ${at})`;
+
+/** A wallet's signed sign-in → a session for every pet the account owns, for 30 days on that device. */
+export async function accountSession(accountId: string, signed: { accountId: string; publicKey: string; signature: string }, nonceB64: string, at: number): Promise<string> {
+  const nonce = Buffer.from(nonceB64, "base64");
+  if (nonce.length !== 32) throw new Error("Bad nonce");
+  if (!Number.isFinite(at) || Math.abs(Date.now() - at) > SIGN_IN_WINDOW_MS) throw new Error("That sign-in has expired. Sign in again.");
+  if (signed.accountId !== accountId) throw new Error("The wallet signed as a different account");
+  signed = await verifySigned(signed, accountMessage(accountId, at), nonce);
+  if (!(await insertDoc(`misc-nep413-${nonce.toString("hex")}`, "misc", { petId: "*", accountId, at: Date.now() }))) {
+    throw new Error("That sign-in was already used. Sign in again.");
+  }
+  return issueToken({ petId: "*", accountId, kind: "account", exp: Date.now() + ACCOUNT_TTL });
+}
+
+/** An owner's signed NEP-413 message → a 24h session, if the signing account owns the pet. */
+export async function ownerSession(petId: string, signed: { accountId: string; publicKey: string; signature: string }, nonceB64: string, at: number): Promise<string> {
+  const nonce = Buffer.from(nonceB64, "base64");
+  if (nonce.length !== 32) throw new Error("Bad nonce");
+  if (!Number.isFinite(at) || Math.abs(Date.now() - at) > SIGN_IN_WINDOW_MS) throw new Error("That sign-in has expired. Sign in again.");
+  const message = chatMessage(petId, at);
+  signed = await verifySigned(signed, message, nonce);
   const owns = (await near().view(PETS, "is_owner", { pet_id: petId, account_id: signed.accountId })) as boolean;
   if (!owns) throw new Error(`${signed.accountId} does not own this pet`);
   // each signed sign-in works once: a captured signature cannot be replayed for fresh sessions
@@ -124,7 +151,7 @@ export async function markFeedTx(txHash: string, use: "talk" | "hire" | "wish", 
 /** Owner sessions are bearer tokens for a day; ownership can change in that day (sale, link, shelter), so every owner route re-checks the chain. */
 export async function requireOwner(token: string | undefined, petId: string): Promise<Session> {
   const s = readToken(token);
-  if (!s || s.petId !== petId || s.kind !== "owner") throw new Error("Only the pet's owner can do that");
+  if (!s || !((s.kind === "owner" && s.petId === petId) || s.kind === "account")) throw new Error("Only the pet's owner can do that");
   const owns = (await cached(`owner:${petId}:${s.accountId}`, 60_000, () => near().view(PETS, "is_owner", { pet_id: petId, account_id: s.accountId }) as Promise<boolean>).catch(() => false)) === true;
   if (!owns) throw new Error(`${s.accountId} no longer owns this pet. Sign in again.`);
   return s;
@@ -133,13 +160,13 @@ export async function requireOwner(token: string | undefined, petId: string): Pr
 /** Check a session for one message; paid sessions are decremented. Returns messages left (-1 = unlimited). */
 export async function spendMessage(petId: string, token: string | undefined): Promise<{ session: Session; left: number; cost?: number }> {
   const s = readToken(token);
-  if (!s || s.petId !== petId) throw new Error("You need permission to talk to this pet. Owners sign in; visitors can pay the pet to talk.");
+  if (!s || (s.petId !== petId && s.kind !== "account")) throw new Error("You need permission to talk to this pet. Owners sign in; visitors can pay the pet to talk.");
   void petId;
   // sixty messages an hour per account, whoever is paying
   const hour = Math.floor(Date.now() / 3_600_000);
   const rateKey = `misc-rate-${s.accountId}-${hour}`;
   if ((await bumpDoc(rateKey, "misc", "n", 1, { max: 60 })) === null) throw new Error("That is a lot of talking for one hour. Give the pet a rest and come back later.");
-  if (s.kind === "owner") {
+  if (s.kind === "owner" || s.kind === "account") {
     await requireOwner(token, petId);
     return { session: s, left: -1 };
   }

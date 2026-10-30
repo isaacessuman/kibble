@@ -19,7 +19,7 @@ import { ArButton } from "@/components/pet3d/ar-button";
 import { has3d } from "@/lib/pet3d";
 import { outfitsOf } from "@/lib/looks";
 import { dailyCapNear, isGhost, visitorMessageNear, kibbleFor, money, moodFor, nearUsd, personalityFor, lookFor, renderFor, tierFor, yoctoToUsdClient, type Pet } from "@/lib/pets";
-import { cachedToken, forgetToken, guestOwnerToken, paidToken, walletOwnerToken } from "@/lib/chat-auth";
+import { accountToken, cachedToken, forgetToken, guestOwnerToken, paidToken, walletOwnerToken } from "@/lib/chat-auth";
 import { useWallet } from "@/lib/wallet";
 import { PETS } from "@/lib/guest-sign";
 
@@ -126,6 +126,12 @@ export function PetHome({ pet: initial, history = [], lastReceipt = null, others
       .finally(() => setAccessBusy(false));
   }, [initial.id]);
   const isWalletOwner = !!wallet.account && wallet.account === initial.owner;
+  // signed in to the site with this wallet already: the owner chat opens without asking again
+  useEffect(() => {
+    if (!isWalletOwner) return;
+    const t = accountToken(wallet.account);
+    if (t) setAccess((a) => (a?.kind === "owner" ? a : { token: t, kind: "owner" }));
+  }, [isWalletOwner, wallet.account]);
   const [guestOwns, setGuestOwns] = useState(false);
   useEffect(() => setGuestOwns(loadSession()?.petId === initial.id), [initial.id]);
 
@@ -133,7 +139,7 @@ export function PetHome({ pet: initial, history = [], lastReceipt = null, others
     setAccessBusy(true);
     setError(null);
     try {
-      const tok = await walletOwnerToken(initial.id, wallet.signMessage);
+      const tok = await walletOwnerToken(wallet.account, wallet.signMessage);
       setAccess({ token: tok, kind: "owner" });
     } catch (e) {
       setError(e instanceof Error ? e.message : "Could not sign in");
@@ -397,7 +403,7 @@ export function PetHome({ pet: initial, history = [], lastReceipt = null, others
               <div className="stack" style={{ gap: 10, background: "var(--cream-000)", borderRadius: "var(--radius-md)", padding: "14px 16px" }}>
                 {isWalletOwner ? (
                   <>
-                    <span className="body">This is your pet. Sign a message with your wallet to prove it, no transaction.</span>
+                    <span className="body">This is your pet. Sign in once with your wallet (a message, no transaction) and every pet you own opens until you disconnect.</span>
                     <div className="row"><Button size="sm" onClick={signInWithWallet} disabled={accessBusy}>{accessBusy ? "Waiting for the wallet" : `Sign in as ${wallet.account}`}</Button></div>
                   </>
                 ) : wallet.account ? (

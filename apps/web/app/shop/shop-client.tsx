@@ -163,7 +163,7 @@ export function ShopClient() {
     if (c?.kind === "owner") return c.token;
     const g = await guestOwnerToken(mine.id).catch(() => null);
     if (g) return g;
-    if (isWalletOwner) return walletOwnerToken(mine.id, wallet.signMessage);
+    if (isWalletOwner) return walletOwnerToken(wallet.account, wallet.signMessage);
     throw new Error("Sign in as this pet's owner: connect the wallet that owns it");
   };
   const post = async (url: string, body: Record<string, unknown>) => {

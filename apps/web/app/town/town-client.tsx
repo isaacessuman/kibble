@@ -320,7 +320,7 @@ export function TownClient({ pets: cast, total: census }: { pets: Pet[]; total: 
     try {
       let token = cachedToken(a.id)?.token ?? null;
       if (!token) token = await guestOwnerToken(a.id);
-      if (!token && walletRef.current.account) token = await walletOwnerToken(a.id, walletRef.current.signMessage);
+      if (!token && walletRef.current.account) token = await walletOwnerToken(walletRef.current.account, walletRef.current.signMessage);
       if (!token) throw new Error("Connect the wallet that owns this pet to let it talk");
       const r = await fetch("/api/meet", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ token, petA: a.id, petB: b.id, where }) });
       const d = (await r.json()) as { lines?: Meeting["lines"]; error?: string; repeat?: boolean };
@@ -348,7 +348,7 @@ export function TownClient({ pets: cast, total: census }: { pets: Pet[]; total: 
       if (!hash) throw new Error("The coin went in but the transaction hash did not come back; refresh and check the diary");
       setWishing("Making a wish in the enclave…");
       let token = cachedToken(petId)?.token ?? (await guestOwnerToken(petId));
-      if (!token && walletRef.current.account) token = await walletOwnerToken(petId, walletRef.current.signMessage);
+      if (!token && walletRef.current.account) token = await walletOwnerToken(walletRef.current.account, walletRef.current.signMessage);
       const r = await fetch("/api/town/wish", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ token, petId, txHash: hash, claimSecret: claim.secret }) });
       const d = (await r.json()) as { text?: string; error?: string };
       if (!r.ok) throw new Error(d.error ?? "No wish came out");

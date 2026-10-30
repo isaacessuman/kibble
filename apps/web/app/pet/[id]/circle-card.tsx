@@ -33,7 +33,7 @@ export function CircleCard({ petId, petName, species }: { petId: string; petName
     try { setMine(JSON.parse(localStorage.getItem(mineKey(petId)) ?? "null")); } catch { /* private mode */ }
   }, [load, petId]);
 
-  const ownerToken = async () => cachedToken(petId)?.kind === "owner" ? cachedToken(petId)!.token : (await guestOwnerToken(petId).catch(() => null)) ?? (wallet.account ? await walletOwnerToken(petId, wallet.signMessage) : null);
+  const ownerToken = async () => cachedToken(petId)?.kind === "owner" ? cachedToken(petId)!.token : (await guestOwnerToken(petId).catch(() => null)) ?? (wallet.account ? await walletOwnerToken(wallet.account, wallet.signMessage) : null);
 
   const invite = async () => {
     setBusy(true); setMsg(null);

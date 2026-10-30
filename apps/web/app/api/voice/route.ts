@@ -22,7 +22,7 @@ export async function POST(req: Request) {
   const audio = form.get("audio");
   if (!validPetId(petId)) return NextResponse.json({ error: "Bad pet id" }, { status: 400 });
   const session = readToken(token);
-  if (!session || session.petId !== petId) return NextResponse.json({ error: "Sign in or pay to talk before using the mic" }, { status: 403 });
+  if (!session || (session.petId !== petId && session.kind !== "account")) return NextResponse.json({ error: "Sign in or pay to talk before using the mic" }, { status: 403 });
   if (!(audio instanceof Blob) || !/^audio\/(webm|ogg|mp4|mpeg|wav|x-m4a)|^video\/(webm|mp4)/.test(audio.type)) return NextResponse.json({ error: "Send a short audio recording" }, { status: 400 });
   if (!(audio instanceof Blob) || audio.size < 1_000) return NextResponse.json({ error: "That recording was too short" }, { status: 400 });
   if (audio.size > MAX_BYTES) return NextResponse.json({ error: "Keep it under twenty seconds" }, { status: 413 });
@@ -38,7 +38,7 @@ export async function POST(req: Request) {
   try {
     const spent = await spendMessage(petId, token);
     cost = spent.cost ?? 1;
-    if (session.kind === "owner") await rateLimit("voice-pet", petId, OWNER_PER_DAY, 24 * 60 * 60 * 1000, "That's a lot of listening for one day. Type to your pet, or try the mic again tomorrow.");
+    if (session.kind === "owner" || session.kind === "account") await rateLimit("voice-pet", petId, OWNER_PER_DAY, 24 * 60 * 60 * 1000, "That's a lot of listening for one day. Type to your pet, or try the mic again tomorrow.");
   } catch (e) {
     const message = e instanceof Error ? e.message : "Sign in again";
     return NextResponse.json({ error: message }, { status: /a lot of|busy/i.test(message) ? 429 : 403 });

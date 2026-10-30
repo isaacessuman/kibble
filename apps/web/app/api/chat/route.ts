@@ -34,7 +34,7 @@ export async function POST(req: Request) {
     // an unproven reply was free for the pet, so it is free for the visitor too
     if (!result.proven) await refundMessage(session, cost).catch(() => undefined);
     // three days running: the pet earns a little XP, once per milestone
-    const streakBonus = session.kind === "owner" ? await payStreakBonus(petId).catch(() => 0) : 0;
+    const streakBonus = session.kind === "owner" || session.kind === "account" ? await payStreakBonus(petId).catch(() => 0) : 0;
     return NextResponse.json({ ...result, messagesLeft: left, streakBonus });
   } catch (e) {
     const message = e instanceof Error ? e.message : "Something went wrong";

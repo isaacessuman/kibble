@@ -73,7 +73,7 @@ export function ArenaClient({ open, pets, showcase, ladder = [] }: { open: Duel[
     // a guest key signs a fresh token in a moment; a cached one could predate a secret change
     let token = isGuestPet(petId) ? await guestOwnerToken(petId).catch(() => null) : cachedToken(petId)?.token ?? null;
     if (!token) token = await guestOwnerToken(petId).catch(() => null);
-    if (!token && wallet.account) token = await walletOwnerToken(petId, wallet.signMessage).catch(() => null);
+    if (!token && wallet.account) token = await walletOwnerToken(wallet.account, wallet.signMessage).catch(() => null);
     return token;
   };
 
