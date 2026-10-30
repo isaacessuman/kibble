@@ -42,21 +42,48 @@ export function useSpeech(species: Species, look?: string | null) {
   return { on, toggle, speak, supported };
 }
 
+/* NEAR AI's Whisper takes WAV, MP3, OGG or FLAC but refuses what browsers record (webm in Chrome, mp4 in
+   Safari: "Audio could not be processed", checked 29 Oct). So the browser decodes its own recording and
+   sends 16 kHz mono WAV: about 32 KB a second, the rate Whisper listens at anyway. */
+async function toWav(blob: Blob): Promise<Blob> {
+  const ctx = new AudioContext();
+  const audio = await ctx.decodeAudioData(await blob.arrayBuffer()).finally(() => void ctx.close());
+  const rate = 16_000;
+  const off = new OfflineAudioContext(1, Math.max(1, Math.ceil(audio.duration * rate)), rate);
+  const src = off.createBufferSource();
+  src.buffer = audio;
+  src.connect(off.destination);
+  src.start();
+  const pcm = (await off.startRendering()).getChannelData(0);
+  const out = new DataView(new ArrayBuffer(44 + pcm.length * 2));
+  const text = (o: number, t: string) => { for (let i = 0; i < t.length; i++) out.setUint8(o + i, t.charCodeAt(i)); };
+  text(0, "RIFF"); out.setUint32(4, 36 + pcm.length * 2, true); text(8, "WAVE");
+  text(12, "fmt "); out.setUint32(16, 16, true); out.setUint16(20, 1, true); out.setUint16(22, 1, true);
+  out.setUint32(24, rate, true); out.setUint32(28, rate * 2, true); out.setUint16(32, 2, true); out.setUint16(34, 16, true);
+  text(36, "data"); out.setUint32(40, pcm.length * 2, true);
+  for (let i = 0; i < pcm.length; i++) out.setInt16(44 + i * 2, Math.max(-1, Math.min(1, pcm[i])) * 0x7fff, true);
+  return new Blob([out.buffer], { type: "audio/wav" });
+}
+
 export function MicButton({ petId, token, disabled, onText, onError }: { petId: string; token: string | undefined; disabled?: boolean; onText: (text: string) => void; onError: (message: string) => void }) {
   const [state, setState] = useState<"idle" | "recording" | "sending">("idle");
   const rec = useRef<MediaRecorder | null>(null);
   const chunks = useRef<Blob[]>([]);
   const stopTimer = useRef<number | null>(null);
+  // let go before the recorder was ready (a quick tap, or the browser's permission prompt): stop as soon as it starts
+  const released = useRef(false);
   // decided after mount so the server and the first client render agree (no mic on the server)
   const [supported, setSupported] = useState(false);
   useEffect(() => { setSupported(!!navigator.mediaDevices?.getUserMedia && typeof MediaRecorder !== "undefined"); }, []);
   const stop = useCallback(() => {
+    released.current = true;
     if (stopTimer.current) { window.clearTimeout(stopTimer.current); stopTimer.current = null; }
     const r = rec.current;
     if (r && r.state !== "inactive") r.stop();
   }, []);
   const start = async () => {
     if (disabled || state !== "idle" || !token) return;
+    released.current = false;
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
       const mime = MediaRecorder.isTypeSupported("audio/webm;codecs=opus") ? "audio/webm;codecs=opus" : MediaRecorder.isTypeSupported("audio/mp4") ? "audio/mp4" : "";
@@ -67,10 +94,11 @@ export function MicButton({ petId, token, disabled, onText, onError }: { petId: 
         stream.getTracks().forEach((t) => t.stop());
         setState("sending");
         try {
-          const blob = new Blob(chunks.current, { type: r.mimeType || "audio/webm" });
-          if (blob.size < 1_000) throw new Error("Hold the mic a little longer");
+          const recorded = new Blob(chunks.current, { type: r.mimeType || "audio/webm" });
+          if (recorded.size < 1_000) throw new Error("Hold the mic while you talk, then let go to send");
+          const blob = await toWav(recorded).catch(() => { throw new Error("Could not read that recording. Try again."); });
           const form = new FormData();
-          form.append("audio", blob, "say.webm");
+          form.append("audio", blob, "say.wav");
           form.append("petId", petId);
           form.append("token", token);
           const res = await fetch("/api/voice", { method: "POST", body: form });
@@ -87,6 +115,8 @@ export function MicButton({ petId, token, disabled, onText, onError }: { petId: 
       rec.current = r;
       setState("recording");
       stopTimer.current = window.setTimeout(stop, 15_000);
+      // released while the microphone was starting: record a moment so the press isn't lost, then send
+      if (released.current) window.setTimeout(() => { if (r.state !== "inactive") r.stop(); }, 0);
     } catch {
       onError("The microphone is not available. Allow it in the browser and try again.");
       setState("idle");

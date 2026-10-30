@@ -50,7 +50,7 @@ export async function POST(req: Request) {
   }
   const out = new FormData();
   out.append("model", "openai/whisper-large-v3");
-  out.append("file", audio, audio.type.includes("mp4") ? "say.mp4" : "say.webm");
+  out.append("file", audio, audio.type.includes("wav") ? "say.wav" : audio.type.includes("mp4") ? "say.mp4" : "say.webm");
   out.append("response_format", "json");
   try {
     const r = await fetch(`${BASE_URL}/audio/transcriptions`, { method: "POST", headers: { Authorization: `Bearer ${apiKey}` }, body: out, signal: AbortSignal.timeout(30_000) });
