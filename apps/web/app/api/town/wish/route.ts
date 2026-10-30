@@ -2,7 +2,9 @@ import { NO_CLAIM, claimMatches } from "@/lib/claim-code";
 import { NextResponse } from "next/server";
 import { feedTxUsed, markFeedTx, requireOwner, type Session } from "@/lib/auth";
 import { think } from "@/lib/brain";
-import { getPetView, PETS } from "@/lib/near";
+import { getPetView, PETS, type PetView } from "@/lib/near";
+import { finalTx, viewBefore } from "@/lib/feed-tx";
+import { coinProblem } from "@/lib/fountain";
 import { addEvent } from "@/lib/store";
 import { getDoc, putDoc } from "@/lib/db";
 import { rateLimit, validPetId } from "@/lib/ratelimit";
@@ -10,8 +12,6 @@ import { rateLimit, validPetId } from "@/lib/ratelimit";
 export const runtime = "nodejs";
 
 const MIN_COIN = 10n ** 22n; // 0.01 NEAR
-
-type RpcTx = { transaction: { receiver_id: string; signer_id: string; actions: Array<{ FunctionCall?: { method_name: string; args: string; deposit: string } }> }; status: Record<string, unknown> };
 
 /* The fountain of wishes. The player drops a coin (a 0.01 NEAR feed) into the bowl of the pet that
    has been asleep longest, then their own pet makes a wish out loud: a real private thought, paid
@@ -30,9 +30,7 @@ export async function POST(req: Request) {
   } catch (e) {
     return NextResponse.json({ error: e instanceof Error ? e.message : "Slow down" }, { status: 429 });
   }
-  const rpc = process.env.NEAR_RPC_URL ?? "https://rpc.mainnet.fastnear.com";
-  const r = await fetch(rpc, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tx", params: { tx_hash: txHash, sender_account_id: PETS, wait_until: "FINAL" } }), signal: AbortSignal.timeout(15_000) });
-  const tx = ((await r.json()) as { result?: RpcTx }).result;
+  const tx = await finalTx(txHash);
   if (!tx) return NextResponse.json({ error: "That transaction is not final yet. Wait a few seconds and try again." }, { status: 409 });
   if (tx.transaction.receiver_id !== PETS || !("SuccessValue" in tx.status)) return NextResponse.json({ error: "That transaction did not feed a pet" }, { status: 400 });
   const call = tx.transaction.actions.find((a) => a.FunctionCall?.method_name === "feed")?.FunctionCall;
@@ -42,6 +40,12 @@ export async function POST(req: Request) {
   const fedId = coinArgs.pet_id ?? "";
   const [wisher, fed] = await Promise.all([getPetView(petId), getPetView(fedId)]);
   if (!wisher || !fed) return NextResponse.json({ error: "No such pet" }, { status: 404 });
+  // the coin must have gone to the fountain's pet (asleep longest), read as the town was just before it
+  // landed: any feed would do otherwise, even an owner topping up their own pet's bowl
+  const before = tx.transaction_outcome?.block_hash ? await viewBefore<PetView[]>(tx.transaction_outcome.block_hash, "leaderboard", { kind: "oldest", limit: 60 }) : null;
+  if (!before) return NextResponse.json({ error: "Couldn't check where the coin went. Try again in a minute." }, { status: 503 });
+  const problem = coinProblem(fedId, petId, before);
+  if (problem) return NextResponse.json({ error: problem }, { status: 400 });
   if (!(await markFeedTx(txHash, "wish", { petId, fedId, by: tx.transaction.signer_id }))) return NextResponse.json({ error: "That coin was already used" }, { status: 409 });
   let text = "";
   try {

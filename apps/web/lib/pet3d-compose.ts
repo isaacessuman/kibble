@@ -74,7 +74,7 @@ export async function composePet(origin: string, species: string, wear: string[]
   if (hit) return hit;
   const io = new WebIO().registerExtensions(ALL_EXTENSIONS);
   const doc = await read(io, `${origin}/pets/3d/${species}.glb`);
-  const d = dye ? DYE3D[dye] : null;
+  const d = dye && Object.hasOwn(DYE3D, dye) ? DYE3D[dye] : null;
   // the dye goes on the pet's own colours only (its outfit keeps its own)
   for (const t of doc.getRoot().listTextures()) await asJpeg(t, d, species, palette);
   for (const e of doc.getRoot().listExtensionsUsed()) if (e.extensionName === "EXT_texture_webp") e.dispose();

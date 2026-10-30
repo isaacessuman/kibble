@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { getDuel, jobsByStatus, listings, openDuels, recentDuelTranscripts } from "@/lib/arena";
 import { getLeaderboard, near, PETS } from "@/lib/near";
 import { getDoc } from "@/lib/db";
+import { fountainOf } from "@/lib/fountain";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -30,7 +31,7 @@ export async function GET() {
     (near().view(PETS, "nft_total_supply", {}) as Promise<string>).catch(() => "0"),
     getDoc<{ items: Board["wishes"] }>("town-wishes").catch(() => null),
   ]);
-  const asleep = pets.filter((p) => BigInt(p.balance) === 0n).sort((a, b) => a.last_active_at - b.last_active_at)[0];
+  const asleep = fountainOf(pets);
   const t = recent[0];
   const stake = t ? (await getDuel(t.duelId).catch(() => null))?.stake ?? "0" : "0";
   const settled = t

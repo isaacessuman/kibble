@@ -6,6 +6,7 @@ import { addEvent } from "@/lib/store";
 import { getDoc, insertDoc, putDoc } from "@/lib/db";
 import { claimMatches } from "@/lib/claim-code";
 import { issueToken, paidMessageYocto } from "@/lib/auth";
+import { visitorMessageNear } from "@/lib/pets";
 
 export const runtime = "nodejs";
 
@@ -50,7 +51,9 @@ export async function GET(req: Request) {
       if (messages >= 1 && (await claimMatches({ claim: quoted?.claim }, req.headers.get("x-claim"))) && (await insertDoc(key, "talk", { petId, messages, at: Date.now() }))) {
         {
           const sid = `i${depositAddress.slice(2, 16)}`;
-          await putDoc(`talk-${sid}`, "talk", { remaining: messages });
+          // the price paid is kept, as paidSession does: without it a pet whose price rises later is charged
+          // its bigger thought for one credit a message
+          await putDoc(`talk-${sid}`, "talk", { remaining: messages, paid: visitorMessageNear(view?.level ?? 1) });
           const token = issueToken({ petId, accountId: `intents:${depositAddress.slice(0, 10)}`, kind: "paid", sid, exp: Date.now() + 7 * 24 * 60 * 60 * 1000 });
           // carries a chat token: never stored by a browser or proxy cache
           return NextResponse.json({ ...s, talk: { token, messages } }, { headers: NO_STORE });

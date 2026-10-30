@@ -6,7 +6,8 @@ import { randomBytes } from "node:crypto";
 import { InMemoryKeyStore, Near } from "near-kit";
 import { ARENA, BRAIN, NETWORK, PETS, brainForPets, forget, getPetView, getPetsOf, getPetsPage, getTotalPets, near, type PetView } from "./near";
 import { arenaCall, arenaDraws, commitDuelRiddle, commitPosted, drawHold, duelsForPet, getDuel, petAnswer, runDuel } from "./arena";
-import { snapLevel, snapLevels, snapshot, snapKey } from "./odds-snap";
+import { dropSnapUnlessOpened, snapLevel, snapLevels, snapshot, snapKey } from "./odds-snap";
+import { BARRED_CAP, fitBarred } from "./odds-field";
 import { duelIdFromOutcome } from "./guard-rules";
 import { deleteDoc, getDoc, insertDoc, putDoc } from "./db";
 import { sendTelegram } from "./telegram";
@@ -64,15 +65,37 @@ const ms = (ns: string) => Number(BigInt(ns) / 1_000_000n);
     stays on the list after the odds brain moved to its own account (the contract bars only the brain
     in force and the admin). */
 const HOUSE_BARRED = [...new Set([PLAYERS, FEATURED_OWNER, BRAIN, process.env.RELAYER_ACCOUNT ?? "relayer.kibble.near"])];
-/** Every owner of a field, or an error: a market must never open with an owner it couldn't bar.
-    The contract keeps at most 16 barred accounts and silently drops the rest, so a longer list is
-    refused here rather than opening with owners free to bet on their own pets. */
-async function ownersOf(ids: string[]): Promise<string[]> {
+/** Each pet's owner, or an error: a market must never open with an owner it couldn't bar. */
+async function ownerMap(ids: string[]): Promise<Map<string, string>> {
   const owners = await Promise.all(ids.map((id) => ownerOf(id)));
   if (owners.some((o) => !o)) throw new Error("could not look up every owner; trying again next hour");
-  const list = [...new Set([...(owners as string[]), ...HOUSE_BARRED])];
-  if (list.length > 16) throw new Error(`${list.length} accounts to bar; the contract keeps 16`);
+  return new Map(ids.map((id, i) => [id, owners[i] as string]));
+}
+/** Every owner of a field and the house, or an error. The contract keeps at most 16 barred accounts and
+    silently drops the rest (lib/odds-field.ts), so a longer list is refused here rather than opening
+    with owners free to bet on their own pets. */
+async function ownersOf(ids: string[]): Promise<string[]> {
+  const list = [...new Set([...(await ownerMap(ids)).values(), ...HOUSE_BARRED])];
+  if (list.length > BARRED_CAP) throw new Error(`${list.length} accounts to bar; the contract keeps ${BARRED_CAP}`);
   return list;
+}
+
+/** How long a field is held ahead of its market's open: until the full hold that follows the open
+    (holds(), or the next hourly pass if this one runs out of time). */
+const PRE_HOLD = 3 * 3_600_000;
+/** Hold a field's pets before its market opens, so no owner can retire or pass on a pet in the blocks
+    between the open and its full hold (audit 30 Oct). The brain can only lengthen a hold, never release
+    one (contracts/pets set_hold is the admin's), so this hold is short: if the open then fails, it
+    lapses by itself within PRE_HOLD. A pet that can't be held stops the open, to be tried next hour. */
+async function holdAhead(ids: string[], now: number): Promise<void> {
+  const until = BigInt(Math.max(now, Date.now()) + PRE_HOLD) * 1_000_000n;
+  for (const id of ids) {
+    // a pet already held past it (a season pet on a Sunday) needs no transaction
+    const h = await near().view<string | null>(PETS, "market_hold_of", { pet_id: id }).catch(() => null);
+    if (h != null && BigInt(h) >= until) continue;
+    try { await brainForPets().call(PETS, "hold_for_market", { pet_id: id, until: String(until) }, { gas: "15 Tgas" }); }
+    catch (e) { if (!/No such pet/i.test(e instanceof Error ? e.message : String(e))) throw new Error(`couldn't hold pet ${id} before the open; trying again next hour`); }
+  }
 }
 
 /** Whether the house pool can set aside a new market's worst case (b·ln n). */
@@ -377,8 +400,9 @@ async function sunday(now: number): Promise<string> {
     const seeded = sundayOpening(atLevels, v10);
     const ppm = pools ? sundayOpeningRandomSeats(atLevels, v10) : seeded.ppm;
     const { o } = await sizing("tournament", field.length, ppm, tournamentB(field.length), signed && !pools ? seeded.order : undefined);
+    // held before the open, so there is no gap in which an owner can move a pet; the full hold follows it
+    await holdAhead(field.map((p) => p.id), now);
     await openTournamentMarket(week, field.map((p) => p.id), sundayStart, owners, signed, o);
-    // hold the field at once, not on the next hourly pass, so no owner can move a pet in the gap
     await holds(now).catch(() => null);
     return `sunday market: ${field.map((p) => p.name).join(", ")}`;
   } catch (e) {
@@ -485,6 +509,10 @@ async function riddleOpen(now: number, all: Market[]): Promise<string> {
       if (id) await insertDoc(`odds-riddle-${id}`, "misc", rec).catch(() => false);
       opened.push(p.name);
     } catch (e) {
+      await dropSnapUnlessOpened(snapKey.riddle(day, p.id), async () => {
+        forget("odds:markets:false");
+        return (await markets(false)).find((m) => m.kind.kind === "riddle" && m.kind.day === day && m.kind.pet === p.id) ?? null;
+      });
       return `riddle markets: ${opened.length ? `opened ${opened.join(", ")}; ` : ""}${e instanceof Error ? e.message.slice(0, 80) : "failed"}`;
     }
   }
@@ -710,11 +738,16 @@ async function season(now: number): Promise<string> {
     // one attempt an hour: a failed open (say the pool is short) is tried again next hour
     if (!(await insertDoc(`misc-odds-season-${s.id}-${new Date(now).toISOString().slice(0, 13)}`, "misc", { at: now }).catch(() => false))) return `${s.name}: already opening`;
     const out = await optedOut();
-    const field = (await allPets()).filter((p) => !p.abandoned && !out.has(p.id))
-      .sort((a, b) => b.level - a.level || b.duel_wins - a.duel_wins || Number(a.id) - Number(b.id)).slice(0, 16)
-      .sort((a, b) => Number(a.id) - Number(b.id));
-    if (field.length < 2) return `${s.name}: not enough pets`;
+    const ranked = (await allPets()).filter((p) => !p.abandoned && !out.has(p.id))
+      .sort((a, b) => b.level - a.level || b.duel_wins - a.duel_wins || Number(a.id) - Number(b.id)).slice(0, 16);
+    if (ranked.length < 2) return `${s.name}: not enough pets`;
     try {
+      // the field shrinks until its owners fit the contract's barred list: the lowest-ranked pets whose
+      // owners would add new names drop out, rather than a season that can never open
+      const byPet = await ownerMap(ranked.map((p) => p.id));
+      const kept = new Set(fitBarred(ranked.map((p) => ({ id: p.id, owner: byPet.get(p.id)! })), HOUSE_BARRED));
+      const field = ranked.filter((p) => kept.has(p.id)).sort((a, b) => Number(a.id) - Number(b.id));
+      if (field.length < 2) return `${s.name}: not enough pets whose owners fit the barred list`;
       const owners = await ownersOf(field.map((p) => p.id));
       await snapshot(snapKey.season(s.id), field);
       // upgrade 10: the levels the table's tie-break uses go on chain with the market
@@ -722,13 +755,16 @@ async function season(now: number): Promise<string> {
       const lv = field.map((p) => ({ id: p.id, level: levels?.[p.id] ?? p.level, wins: p.duel_wins }));
       const prices = seasonOpening(lv, levels !== null);
       const { o } = await sizing("season", field.length, prices, SEASON_B);
+      // held before the open, as Sunday markets are; the full hold follows it (audit 27 and 30 Oct)
+      await holdAhead(field.map((p) => p.id), now);
       await openSeasonMarket(s.id, field.map((p) => p.id), s.end, owners, levels ? field.map((p) => levels[p.id] ?? p.level) : undefined, o);
-      // hold the field at once, as Sunday and riddle markets do, not on the next hourly pass (audit 27 Oct)
       await holds(now).catch(() => null);
       forget("odds:markets:false");
       await seasonMarket(s).catch(() => null); // keeps its id for when newer markets push it down
       return `${s.name} market: ${field.length} pets`;
     } catch (e) {
+      // as on Sundays: a failed open drops its level snapshot, so the next try fixes the levels as they are then
+      await dropSnapUnlessOpened(snapKey.season(s.id), async () => { forget("odds:markets:false"); return seasonMarket(s); });
       return `${s.name}: ${e instanceof Error ? e.message.slice(0, 80) : "failed"}`;
     }
   }

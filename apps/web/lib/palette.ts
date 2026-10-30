@@ -24,9 +24,10 @@ export type Tint = { hue: number; sat: number; bri: number };
 /** The turn from a species' own colour to a palette; null when there is nothing to change. */
 export function paletteTint(species: string, palette?: string | null, kind: Kind = "art"): Tint | null {
   const p = palette?.toLowerCase();
-  if (!BIRTH_COLOURS || !p || !(species in BASE_HUE) || NATIVE[species] === p) return null;
+  // own keys only: "constructor" or "__proto__" from a query string must not read as a palette or species
+  if (!BIRTH_COLOURS || !p || !Object.hasOwn(BASE_HUE, species) || NATIVE[species] === p) return null;
   if (p === "ink") return { hue: 0, sat: 0.35, bri: 0.78 };
-  if (!(p in TARGET)) return null;
+  if (!Object.hasOwn(TARGET, p)) return null;
   let hue = TARGET[p] - baseOf(species, kind);
   if (hue > 180) hue -= 360;
   if (hue < -180) hue += 360;
