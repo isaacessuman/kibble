@@ -1,8 +1,7 @@
 import { recolour, splitTint } from "@/lib/palette-server";
 import { ImageResponse } from "next/og";
-import { readFile } from "node:fs/promises";
-import { join } from "node:path";
 import { livePet } from "@/lib/live";
+import { ogFont, publicBytes } from "@/lib/og-assets";
 import { quoteFor } from "@/lib/card";
 import { renderFor } from "@/lib/pets";
 import { callerIp, rateLimit, validPetId } from "@/lib/ratelimit";
@@ -16,34 +15,22 @@ export const runtime = "nodejs";
 const SITE = process.env.NEXT_PUBLIC_SITE_URL ?? process.env.URL ?? "https://playkibble.com";
 const HOST = SITE.replace(/^https?:\/\//, "");
 
-async function bytesOf(publicPath: string) {
-  if (process.env.NODE_ENV === "development") return readFile(join(process.cwd(), "public", publicPath));
-  const r = await fetch(`${SITE}/${publicPath}`);
-  if (!r.ok) throw new Error(`${publicPath} ${r.status}`);
-  return Buffer.from(await r.arrayBuffer());
-}
-async function font(family: string, weight: number) {
-  const css = await fetch(`https://fonts.googleapis.com/css2?family=${family}:wght@${weight}`, { headers: { "User-Agent": "Mozilla/5.0" } }).then((r) => r.text());
-  const url = css.match(/src: url\((.+?)\) format\('(?:woff2|truetype|opentype)'\)/)?.[1];
-  return url ? fetch(url).then((r) => r.arrayBuffer()) : null;
-}
-
 export async function GET(req: Request, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   if (!validPetId(id)) return new Response("Bad pet id", { status: 400 });
-  // each card fetches fonts and art and renders an image: a generous limit per IP, as for postcards
+  // each card renders an image (its fonts and art are kept per instance, lib/og-assets.ts): a generous limit per IP, as for postcards
   try {
     await rateLimit("card", callerIp(req), 120, 60 * 60 * 1000);
   } catch {
     return new Response("Slow down", { status: 429 });
   }
   const chatId = new URL(req.url).searchParams.get("m");
-  const [pet, quote, fredoka, nunito] = await Promise.all([livePet(id).catch(() => null), quoteFor(id, chatId), font("Fredoka", 600), font("Nunito", 700)]);
+  const [pet, quote, fredoka, nunito] = await Promise.all([livePet(id).catch(() => null), quoteFor(id, chatId), ogFont("Fredoka", 600), ogFont("Nunito", 700)]);
   if (!pet) return new Response("No such pet", { status: 404 });
   if (!quote) return new Response("That pet has not said anything yet", { status: 404 });
   const [picture, mark] = await Promise.all([
-    bytesOf(`pets/og/${splitTint(renderFor(pet)).base.replace("/pets/", "").replace(".webp", ".jpg")}`).then(async (b) => `data:image/jpeg;base64,${(await recolour(b, pet.species, pet.palette, "jpeg")).toString("base64")}`).catch(() => null),
-    bytesOf("brand/mark-og.png").then((b) => `data:image/png;base64,${b.toString("base64")}`).catch(() => null),
+    publicBytes(`pets/og/${splitTint(renderFor(pet)).base.replace("/pets/", "").replace(".webp", ".jpg")}`).then(async (b) => `data:image/jpeg;base64,${(await recolour(b, pet.species, pet.palette, "jpeg")).toString("base64")}`).catch(() => null),
+    publicBytes("brand/mark-og.png").then((b) => `data:image/png;base64,${b.toString("base64")}`).catch(() => null),
   ]);
   const fonts = [fredoka && { name: "Fredoka", data: fredoka, weight: 600 as const }, nunito && { name: "Nunito", data: nunito, weight: 700 as const }].filter(Boolean) as Array<{ name: string; data: ArrayBuffer; weight: 600 | 700 }>;
   const text = quote.text.length > 230 ? `${quote.text.slice(0, 227).trimEnd()}…` : quote.text;
