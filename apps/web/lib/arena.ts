@@ -365,7 +365,7 @@ async function runDuelOnce(duelId: number, owner?: { pet: string; answer: string
     let riddle: Riddle, committed: DuelCommit | null, drawProof: SignedDuelProof["draw"];
     if (pinnedDraw) {
       const d = pinnedDraw.seed && pinnedDraw.index !== null ? (pinnedDraw as DuelDraw & { seed: string; index: number }) : await drawOnArena(duelId);
-      const got = drawnDuelRiddle({ pool: d.pool, root: d.root, size: d.size, index: d.index });
+      const got = drawnDuelRiddle({ pool: d.pool, root: d.root, size: d.size, index: d.index, pools_version: d.pools_version });
       riddle = got.riddle;
       committed = { salt: "", hash: riddleSeal3(riddle, ""), at: Date.now() };
       drawProof = { pools_version: d.pools_version, pool: d.pool, root: d.root, size: d.size, seed: d.seed, index: d.index, proof: got.proof };

@@ -12,9 +12,10 @@ use crate::signed::{self, RiddleReveal};
 use near_sdk::env;
 use near_sdk::near;
 
-/// Easy, medium and hard; at most 256 riddles a pool.
+/// Easy, medium and hard; at most 4096 riddles a pool (30 Oct: the bank grows by about 100 a week). A
+/// proof is then at most 12 hashes, and a draw is one hash whatever the size.
 pub const POOLS: usize = 3;
-pub const MAX_POOL: u32 = 256;
+pub const MAX_POOL: u32 = 4096;
 
 /// The pools as registered.
 #[near(serializers = [json, borsh])]
@@ -34,7 +35,7 @@ pub fn check_pools(p: &RiddlePools) -> Result<(), &'static str> {
         return Err("Each pool root is 64 lowercase hex characters");
     }
     if !p.sizes.iter().all(|s| *s >= 1 && *s <= MAX_POOL) {
-        return Err("Each pool holds between 1 and 256 riddles");
+        return Err("Each pool holds between 1 and 4096 riddles");
     }
     Ok(())
 }

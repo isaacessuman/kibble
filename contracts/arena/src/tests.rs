@@ -2811,7 +2811,7 @@ mod signed_duels {
         refused(|| c.set_riddle_pools(commit_of(&p)), "Only the admin");
         testing_env!(ctx(admin(), 1).build());
         refused(|| c.set_riddle_pools(RiddlePools { roots: commit_of(&p).roots[..2].to_vec(), sizes: vec![5, 3] }), "three pools");
-        refused(|| c.set_riddle_pools(RiddlePools { roots: commit_of(&p).roots, sizes: vec![5, 0, 4] }), "between 1 and 256");
+        refused(|| c.set_riddle_pools(RiddlePools { roots: commit_of(&p).roots, sizes: vec![5, 0, 4] }), "between 1 and 4096");
     }
 
     fn market_json(duel_id: u64, close_at: u64) -> Vec<u8> {
@@ -3032,5 +3032,78 @@ mod signed_duels {
         let (r, proof) = drawn(&p, 0, index);
         assert!(matches!(settle_drawn(&mut c, id, &r, Some(proof), true), PromiseOrValue::Promise(_)));
         assert_eq!(c.get_duel(id).unwrap().winner, Some(Winner::A));
+    }
+
+    // ---------------------------------------------------------- bigger, weekly pools (30 Oct)
+
+    #[test]
+    fn a_pool_of_4096_draws_and_proves_within_a_small_gas_budget() {
+        testing_env!(ctx(alice(), 0).build());
+        let big: Vec<RiddleReveal> = pool_riddles("w", 4096);
+        let leaves: Vec<[u8; 32]> = big.iter().map(draw::leaf).collect();
+        let root = signed::hex(&draw::root(&leaves));
+        for index in [0u32, 1, 2049, 4094, 4095] {
+            let proof = draw::proof(&leaves, index as usize);
+            assert_eq!(proof.len(), 12, "a full pool of 4096 is 12 levels");
+            let before = env::used_gas();
+            assert!(draw::verify(draw::leaf(&big[index as usize]), index, 4096, &proof, &root));
+            let spent = env::used_gas().as_gas() - before.as_gas();
+            // 12 hashes and a leaf: far under a Tgas (the settle call is given 300)
+            println!("verify at 4096, index {}: {} gas", index, spent);
+            assert!(spent < 1_000_000_000_000, "verify at 4096 used {} gas", spent);
+            assert!(!draw::verify(draw::leaf(&big[(index as usize + 1) % 4096]), index, 4096, &proof, &root));
+        }
+        // an index past the pool's size never verifies (the size is the one registered with the root), and
+        // the draw is a single hash at any size
+        let proof = draw::proof(&leaves, 4095);
+        assert!(!draw::verify(draw::leaf(&big[4095]), 4095, 4095, &proof, &root));
+        let before = env::used_gas();
+        assert!(draw::pick(&[9u8; 32], 4096) < 4096);
+        assert!(env::used_gas().as_gas() - before.as_gas() < 100_000_000_000);
+        let mut c = setup();
+        testing_env!(ctx(admin(), 1).build());
+        c.set_riddle_pools(RiddlePools { roots: vec![root.clone(), root.clone(), root.clone()], sizes: vec![4096, 1, 4096] });
+        testing_env!(ctx(admin(), 1).build());
+        refused(|| c.set_riddle_pools(RiddlePools { roots: vec![root.clone(), root.clone(), root.clone()], sizes: vec![4097, 1, 1] }), "between 1 and 4096");
+    }
+
+    #[test]
+    fn the_brain_proposes_pools_and_they_always_wait_a_day() {
+        let mut c = setup();
+        signers_on(&mut c);
+        let p = pools();
+        // even the very first proposal waits
+        testing_env!(ctx(brain(), 0).block_timestamp(1_000).build());
+        c.propose_riddle_pools(commit_of(&p));
+        let v = c.riddle_pools();
+        assert_eq!((v.version, v.pending_version, v.pending_at), (None, Some(1), Some(U64(1_000 + DAY_NS))));
+        // a newer proposal replaces it (and the replaced version is dropped: no duel could pin it)
+        let mut q = pools();
+        q[1].push(RiddleReveal { id: "m9".into(), text: "New?".into(), answer: "yes".into(), accepted: vec![], salt: String::new() });
+        testing_env!(ctx(brain(), 0).block_timestamp(2_000).build());
+        c.propose_riddle_pools(commit_of(&q));
+        let v = c.riddle_pools();
+        assert_eq!((v.version, v.pending_version, v.pending_at), (None, Some(2), Some(U64(2_000 + DAY_NS))));
+        assert!(side_get::<u32, RiddlePools>(StorageKey::PoolVersions, &1).is_none());
+        // nobody else may propose
+        testing_env!(ctx(alice(), 0).block_timestamp(2_000).build());
+        refused(|| c.propose_riddle_pools(commit_of(&p)), "Only the brain or the admin");
+        // a day later it is in force: duels accepted from then on draw from it
+        testing_env!(ctx(alice(), 0).block_timestamp(2_000 + DAY_NS).build());
+        assert_eq!(c.riddle_pools().version, Some(2));
+        let id = open_one(&mut c);
+        callback(2_000 + DAY_NS, vec![PromiseResult::Successful(b"true".to_vec()), PromiseResult::Successful(pet_json("1", 5)), PromiseResult::Successful(pet_json("2", 5))]);
+        let _ = c.on_accept_checked(id, bob(), Ok(true));
+        assert_eq!((c.duel_draw(id).unwrap().pools_version, c.duel_draw(id).unwrap().size), (2, 4));
+        // next week's proposal waits again; the duel keeps v2, and the in-force v2 is never dropped
+        testing_env!(ctx(brain(), 0).block_timestamp(3_000 + DAY_NS).build());
+        c.propose_riddle_pools(commit_of(&p));
+        let v = c.riddle_pools();
+        assert_eq!((v.version, v.pending_version), (Some(2), Some(3)));
+        testing_env!(ctx(brain(), 0).block_timestamp(4_000 + DAY_NS).build());
+        c.propose_riddle_pools(commit_of(&q));
+        assert_eq!(c.riddle_pools().version, Some(2));
+        assert_eq!(c.duel_draw(id).unwrap().pools_version, 2);
+        assert!(side_get::<u32, RiddlePools>(StorageKey::PoolVersions, &2).is_some());
     }
 }

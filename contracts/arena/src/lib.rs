@@ -1932,6 +1932,33 @@ impl Contract {
         log!("{}", event);
     }
 
+    /// Brain or admin: propose new riddle pools (the server registers each week's bank). Unlike
+    /// `set_riddle_pools`, a proposal never counts at once: it is announced and waits a day in the open,
+    /// even when no pools are in force yet. A newer proposal replaces one still waiting (whose version no
+    /// duel can have pinned, so it is dropped). Duels keep the pools pinned at their accept.
+    pub fn propose_riddle_pools(&mut self, pools: draw::RiddlePools) {
+        let who = env::predecessor_account_id();
+        require!(who == self.config.brain || who == self.config.admin, "Only the brain or the admin may propose riddle pools");
+        draw::check_pools(&pools).unwrap_or_else(|e| env::panic_str(e));
+        let mut slot: SignerSlot = side_get(StorageKey::PoolSlot, &0u8).unwrap_or_default();
+        // a waiting proposal whose day is up is in force: it becomes current; one still waiting is replaced
+        let now = env::block_timestamp();
+        if let Some((old, at)) = slot.pending {
+            if now < at {
+                side_del(StorageKey::PoolVersions, &old);
+            }
+        }
+        slot.current = active_pools();
+        let v = total(T_NEXT_POOL).max(1) as u32;
+        set_total(T_NEXT_POOL, v as u128 + 1);
+        side_set(StorageKey::PoolVersions, v, pools.clone());
+        let at = now + SIGNER_LOCK_NS;
+        slot.pending = Some((v, at));
+        side_set(StorageKey::PoolSlot, 0u8, slot);
+        self.assert_room();
+        log!("{}", serde_json_event("riddle_pools_pending", near_sdk::serde_json::json!({"version":v,"roots":pools.roots,"sizes":pools.sizes,"active_at":U64(at),"by":who})));
+    }
+
     /// The riddle pools in force and any change waiting out its day.
     pub fn riddle_pools(&self) -> PoolsView {
         let slot: SignerSlot = side_get(StorageKey::PoolSlot, &0u8).unwrap_or_default();
