@@ -1,5 +1,5 @@
 import "server-only";
-import { getDoc, insertDoc } from "./db";
+import { deleteDoc, getDoc, insertDoc } from "./db";
 
 /* What a market's pets were when it opened. Level picks the model a pet answers with and settles
    Sunday draws and season ties, so it is fixed when trading starts: XP a pet gains after that, fed
@@ -28,4 +28,14 @@ export async function snapLevels(key: string): Promise<Record<string, number> | 
 /** A pet's level when its market opened, else `fallback`. */
 export async function snapLevel(key: string, petId: string, fallback: number): Promise<number> {
   return (await snapLevels(key))?.[petId] ?? fallback;
+}
+
+/** After a failed open: the snapshot goes unless the market opened after all, so the next try fixes the
+    levels as they are then, not an hour or more ago. `market` answers null when there is no market; a
+    failed read keeps the snapshot, since the market may be open. True when it was dropped. */
+export async function dropSnapUnlessOpened(key: string, market: () => Promise<unknown>): Promise<boolean> {
+  const m = await market().catch(() => "unknown");
+  if (m !== null && m !== undefined) return false;
+  await deleteDoc(key).catch(() => undefined);
+  return true;
 }
