@@ -80,7 +80,7 @@ export function LetterClient({ pet, telegram }: { pet: { id: string; name: strin
       <section className="lt-sub">
         <div className="stack" style={{ gap: 6, flex: 1, minWidth: 240 }}>
           <span className="title">Get it on Telegram</span>
-          <span className="small muted">{telegram ? `One message a morning from ${pet.name}, to you only. The link works once, for half an hour.` : "The Telegram bot is not switched on yet. This page is the stable link in the meantime; bookmark it."}</span>
+          <span className="small muted">{telegram ? `One message a morning from ${pet.name}, to you only. The link works once, for half an hour. The letters stop if ${pet.name} changes hands.` : "The Telegram bot is not switched on yet. This page is the stable link in the meantime; bookmark it."}</span>
         </div>
         <div className="row" style={{ gap: 8 }}>
           {telegram && <Button onClick={toTelegram} disabled={busy}>Get it on Telegram</Button>}

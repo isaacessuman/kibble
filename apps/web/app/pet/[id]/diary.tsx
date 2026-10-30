@@ -35,7 +35,7 @@ export function Diary({ petId, petName, refreshKey = 0 }: { petId: string; petNa
     <div className="card stack" style={{ gap: 0 }}>
       <div className="row" style={{ justifyContent: "space-between", paddingBottom: 8 }}>
         <span className="label muted">What {petName} remembers</span>
-        <span className="small muted">Hash committed on NEAR with every thought</span>
+        <span className="small muted">A snapshot on NEARFS, its hash on chain, with every charged thought</span>
       </div>
       {summary && <p className="body" style={{ background: "var(--cream-000)", borderRadius: "var(--radius-md)", padding: "12px 16px", margin: "0 0 8px" }}>{summary}</p>}
       {events === null && <span className="body muted">Reading the diary…</span>}

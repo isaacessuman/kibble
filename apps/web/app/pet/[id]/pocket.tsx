@@ -68,7 +68,7 @@ export function Pocket({ petId, petName, token, isOwner }: { petId: string; petN
       <span className="small muted" style={{ wordBreak: "break-all" }}>
         <a href={state.explorer} target="_blank" rel="noreferrer" className="num">{state.address}</a>
       </span>
-      <span className="small muted">An address only {petName} has, derived by NEAR Chain Signatures from pets.kibble.near and the path <span className="num">{state.path}</span>. It moves with the token. Send USDC and a little ETH on Base to fill it. {isOwner ? "Only you can spend from it, and every spend is a stamp." : "Only its owner can spend from it."}</span>
+      <span className="small muted">An address only {petName} has, derived by NEAR Chain Signatures from pets.kibble.near and the path <span className="num">{state.path}</span>. It moves with the token. Send USDC and a little ETH on Base to fill it. The contract signs only a USDC transfer, a plain ETH send, or cancelling a USDC allowance; it never grants one. {isOwner ? "Only you can spend from it, and every spend is a stamp." : "Only its owner can spend from it."}</span>
       {out && (
         <span className="small muted" aria-label="Pocket signatures">
           {out.inherited > 0

@@ -116,10 +116,10 @@ export function SavingsJar({ petId, petName, bowlNear, isWalletOwner }: { petId:
         </div>
         <p className="small muted" style={{ margin: 0 }}>
           {saved === 0
-            ? `Stake part of the bowl with a NEAR validator. The yield drips back into ${petName}'s bowl and pays for its thoughts. With about ${fmt(line, 1)} NEAR saved it feeds itself, a thought a day, for good.`
+            ? `Stake part of the bowl with a NEAR validator. The yield drips back into ${petName}'s bowl and pays for its thoughts. With about ${fmt(line, 1)} NEAR saved it feeds itself, a ${THOUGHT_NEAR} NEAR thought a day, for as long as the rate holds. A new jar starts at 1 NEAR.`
             : feedsItself
               ? `${petName} feeds itself: the jar earns more than a thought a day. The savings stay ${petName}'s and sell with it.`
-              : `${fmt(Math.max(0, line - saved), 1)} NEAR more and ${petName} feeds itself, a thought a day, for good.`}
+              : `${fmt(Math.max(0, line - saved), 1)} NEAR more and ${petName} feeds itself, a ${THOUGHT_NEAR} NEAR thought a day, for as long as the rate holds.`}
         </p>
         {note && <Strip tone={note.tone}>{note.text}</Strip>}
         {mode === "" && (
@@ -149,7 +149,7 @@ export function SavingsJar({ petId, petName, bowlNear, isWalletOwner }: { petId:
           <input id="kb-jar-amt" type="range" className="kb-jar__slider" min={mode === "save" ? minSave : 0.01} max={Math.max(max, minSave)} step={0.01} value={pick} onChange={(e) => setAmount(Number(e.target.value))} style={{ ["--p" as string]: `${(pick / Math.max(max, 0.01)) * 100}%` }} />
           <div className="kb-jar__scale"><span>{mode === "save" ? fmt(minSave) : "0.01"}</span><span>{mode === "save" ? `bowl: ${fmt(bowlNear)} NEAR` : `saved: ${fmt(saved)} NEAR`}</span></div>
           <div className="kb-jar__proj">
-            <b>{after > 0 ? `About ${fmt(after * rate, 2)} NEAR a year, or ${fmt(thoughtsPerDay(after, rate))} thoughts a day, for good.` : "The jar will be empty."}</b>
+            <b>{after > 0 ? `About ${fmt(after * rate, 2)} NEAR a year, or ${fmt(thoughtsPerDay(after, rate))} thoughts a day at ${THOUGHT_NEAR} NEAR each.` : "The jar will be empty."}</b>
             <span className="small">{data.measured ? `At last week's rate, ${fmt(rate * 100, 1)}% a year.` : "An estimate at about 4.5% a year: NEAR staking's 5%, less Kibble's 10% of the yield. The real rate shows here after the first week."} {mode === "unsave" ? "Validators release it in about two days, or about four if a cycle is already under way." : "It starts earning from the next count, within about two days."}</span>
           </div>
           {leavesTooLittle && <span className="small">A jar keeps at least 1 NEAR: take back {fmt(Math.max(0, saved - MIN_JAR))} NEAR or less, or all {fmt(saved)}.</span>}

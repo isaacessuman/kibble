@@ -98,7 +98,7 @@ export default async function Image({ params }: { params: Promise<{ id: string }
           <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
             <span style={{ background: "#ebe5fb", color: "#6b4fd8", borderRadius: 999, padding: "8px 14px", fontSize: 14, letterSpacing: 1, textTransform: "uppercase" }}>Private thoughts</span>
             <span style={{ background: "#d9f3e7", color: "#1f9f73", borderRadius: 999, padding: "8px 14px", fontSize: 14, letterSpacing: 1, textTransform: "uppercase" }}>Pays its own bills</span>
-            <span style={{ marginLeft: "auto", fontSize: 15, color: "#5b5470" }}>{`Feed ${pet.name} from any chain`}</span>
+            <span style={{ marginLeft: "auto", fontSize: 15, color: "#5b5470" }}>{`Feed ${pet.name} from NEAR or another chain`}</span>
           </div>
         </div>
       </div>

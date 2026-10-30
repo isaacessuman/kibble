@@ -59,7 +59,7 @@ export function CircleCard({ petId, petName, species }: { petId: string; petName
       if (!d.id || !d.secret) throw new Error(d.error ?? "Couldn't join");
       const m = { id: d.id, secret: d.secret };
       try { localStorage.setItem(mineKey(petId), JSON.stringify(m)); } catch { /* ignore */ }
-      setMine(m); setJoinCode(null); setMsg(`You're in ${petName}'s circle. Feed or talk to ${petName} to keep the streak going.`);
+      setMine(m); setJoinCode(null); setMsg(`You're in ${petName}'s circle. Feed ${petName} to keep the streak going.`);
       load();
     } catch (e) { setMsg(e instanceof Error ? e.message : "Couldn't join"); } finally { setBusy(false); }
   };

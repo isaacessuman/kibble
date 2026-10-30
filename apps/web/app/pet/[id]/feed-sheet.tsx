@@ -32,7 +32,7 @@ export function FeedSheet({ petId, petName, onClose, onFed }: { petId: string; p
       <div className="card stack" style={{ width: "100%", maxWidth: 560, gap: 20, background: "var(--cream-000)", boxShadow: "var(--shadow-pop)", maxHeight: "92vh", overflowY: "auto" }} onClick={(e) => e.stopPropagation()}>
         <div className="row" style={{ justifyContent: "space-between" }}>
           <div className="stack" style={{ gap: 4 }}>
-            <span className="label" style={{ color: "var(--sky)" }}>Feed from anywhere</span>
+            <span className="label" style={{ color: "var(--sky)" }}>Feed from NEAR or another chain</span>
             <h2 className="display-md" id="feed-title">Feed {petName}</h2>
           </div>
           <button ref={closeRef} type="button" className="tab" onClick={onClose} aria-label="Close">Close</button>
@@ -42,7 +42,7 @@ export function FeedSheet({ petId, petName, onClose, onFed }: { petId: string; p
           <button type="button" className={`tab ${tab === "chain" ? "tab--on" : ""}`} onClick={() => setTab("chain")}>Another chain</button>
         </div>
         {tab === "wallet" ? <WalletTab petId={petId} petName={petName} onFed={onFed} /> : <ChainTab petId={petId} petName={petName} onFed={onFed} />}
-        <span className="small muted">{tab === "wallet" ? "2% of every feed goes to the kibble jar that pays for storage and sponsored adoptions." : "From another chain, 2% goes to the swap and 2% to the kibble jar (storage and sponsored adoptions): about 4% in all."}</span>
+        <span className="small muted">{tab === "wallet" ? "2% of every feed goes to Kibble's treasury, which pays for storage and sponsored adoptions." : "From another chain there are two fees: Kibble's 2% on the swap (shared with 1-Click), then the usual 2% when the NEAR reaches the bowl. About 4% in all; the amount shown already takes both off."}</span>
       </div>
     </div>
   );
@@ -72,7 +72,7 @@ function WalletTab({ petId, petName, onFed }: { petId: string; petName: string; 
       const yocto = (BigInt(Math.round(Number(amt) * 1e6)) * 10n ** 18n).toString();
       await wallet.call(PETS, "feed", { pet_id: petId }, yocto, "30000000000000");
       // what lands in the bowl: the feed less its 2% (and a tiny one-off storage charge on a first feed)
-      setMsg({ tone: "money", text: `About ${(Number(amt) * 0.98).toFixed(3)} NEAR of kibble arrived (2% went to the kibble jar). ${petName} is eating.` });
+      setMsg({ tone: "money", text: `About ${(Number(amt) * 0.98).toFixed(3)} NEAR of kibble arrived (2% went to Kibble's treasury). ${petName} is eating.` });
       onFed();
     } catch (e) {
       setMsg({ tone: "warn", text: describeTxError(e, "The feed did not go through") });
@@ -201,7 +201,7 @@ function ChainTab({ petId, petName, onFed }: { petId: string; petName: string; o
 
   return (
     <div className="stack" style={{ gap: 16 }}>
-      <p className="body muted">Pay in whatever you already hold. NEAR Intents turns it into kibble for {petName}, no bridge, no new wallet.</p>
+      <p className="body muted">Pay from another chain: NEAR Intents (1-Click) swaps it to NEAR for {petName}, with no bridge and no new wallet. USDC on Base or Solana works from about $1. BNB Chain and TRON have temporary 1-Click minimums ($1,000 and $100).</p>
       <div className="stack" style={{ gap: 8 }}>
         <span className="small">Pay from</span>
         <div className="row" style={{ gap: 8 }}>

@@ -47,7 +47,7 @@ export function RivalryCard({ petId }: { petId: string }) {
         </div>
       ))}
       <div className="kb-rival__foot"><b>{lead} {a.tally.points} – {b.tally.points}</b><span className="kb-rival__pill kb-rival__pill--prize">🎀 winner gets the rivalry ribbon</span></div>
-      <span className="kb-rival__rules">Points for caring: a meal 1 (3 a day at most), a chat 1 (3 a day), a riddle cracked 3. Paired by level each Monday. Nothing to buy.</span>
+      <span className="kb-rival__rules">Points for caring: a meal 1 (3 a day at most), a chat with its owner 1 (3 a day), a riddle of the day cracked 3. Paired by level each Monday. The prize can&apos;t be bought.</span>
     </div>
   );
 }

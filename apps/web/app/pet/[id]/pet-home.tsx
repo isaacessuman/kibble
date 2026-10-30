@@ -18,14 +18,12 @@ import { Pet3D, type Pet3DHandle } from "@/components/pet3d/pet3d";
 import { ArButton } from "@/components/pet3d/ar-button";
 import { has3d } from "@/lib/pet3d";
 import { outfitsOf } from "@/lib/looks";
-import { dailyCapNear, isGhost, visitorMessageNear, kibbleFor, money, moodFor, nearUsd, personalityFor, lookFor, renderFor, tierFor, yoctoToUsdClient, type Pet } from "@/lib/pets";
+import { dailyCapNear, isGhost, visitorMessageNear, kibbleFor, money, moodFor, nearUsd, personalityFor, lookFor, renderFor, thoughtNear, tierFor, yoctoToUsdClient, type Pet } from "@/lib/pets";
 import { accountToken, cachedToken, forgetToken, guestOwnerToken, paidToken, walletOwnerToken } from "@/lib/chat-auth";
 import { useWallet } from "@/lib/wallet";
 import { PETS } from "@/lib/guest-sign";
 
 type Msg = { from: "pet" | "you"; text: string; cost?: string; chatId?: string };
-
-const COST_USD = 0.004;
 
 /** The pet home: device on the left, chat on the right. Every reply is a real thought in a
  *  NEAR AI Cloud enclave, charged to the pet on chain. */
@@ -228,7 +226,7 @@ export function PetHome({ pet: initial, history = [], lastReceipt = null, others
       }
       if (!r.ok) throw new Error(d.error ?? "Something went wrong");
       if (typeof d.messagesLeft === "number" && d.messagesLeft >= 0) setAccess((a) => (a ? { ...a, left: d.messagesLeft } : a));
-      setMsgs((m) => [...m, { from: "pet", text: d.reply, cost: `-$${COST_USD.toFixed(3)}`, chatId: d.chatId }]);
+      setMsgs((m) => [...m, { from: "pet", text: d.reply, cost: d.proven === false ? "free, unproven" : `-${thoughtNear(level)} NEAR`, chatId: d.chatId }]);
       speech.speak(d.reply);
       absorb(d.pet);
       setReceipt({ model: d.model, chatId: d.chatId, tokens: d.tokens, ...(d.signature ?? {}) });
@@ -315,15 +313,15 @@ export function PetHome({ pet: initial, history = [], lastReceipt = null, others
               <div role="progressbar" aria-label="XP to the next level" aria-valuemin={0} aria-valuemax={xp.next} aria-valuenow={xp.xp} style={{ height: 8, borderRadius: 999, background: "var(--cream-200)", overflow: "hidden" }}>
                 <div style={{ width: `${Math.min(100, (100 * xp.xp) / Math.max(1, xp.next))}%`, height: "100%", background: level >= 10 ? "var(--gold-fill)" : level >= 5 ? "var(--lilac)" : "var(--kibble)", transition: "width .6s ease" }} />
               </div>
-              <span className="small muted">Thinks with {tier.model} ({tier.note}). May spend {dailyCapNear(level).toFixed(2)} NEAR a day. XP from thoughts, meals, duels and jobs.</span>
+              <span className="small muted">Thinks with {tier.model} ({tier.note}), {thoughtNear(level)} NEAR a thought. May spend {dailyCapNear(level).toFixed(2)} NEAR a day. XP from thoughts, meals, duels and jobs.</span>
             </div>
             <div className="row" style={{ width: "100%" }}>
               <Button onClick={() => setFeeding(true)} className="grow">Feed {pet.name}</Button>
-              <Button variant="secondary" href={`https://x.com/intent/post?text=${encodeURIComponent(`Meet ${pet.name}, my Kibble pet. It pays for its own thoughts on @NEARProtocol. Feed it from any chain:`)}&url=${encodeURIComponent(`https://playkibble.com/pet/${pet.id}`)}`}>Share</Button>
+              <Button variant="secondary" href={`https://x.com/intent/post?text=${encodeURIComponent(`Meet ${pet.name}, my Kibble pet. It pays for its own thoughts on @NEARProtocol. Feed it from NEAR or another chain:`)}&url=${encodeURIComponent(`https://playkibble.com/pet/${pet.id}`)}`}>Share</Button>
             </div>
-            <span className="small muted">Share {pet.name}&apos;s link and anyone can feed it from any chain.</span>
+            <span className="small muted">Share {pet.name}&apos;s link: anyone can feed it, from a NEAR wallet or with USDC on Base, Solana and other chains.</span>
             {access?.kind === "owner" && pet.owner?.endsWith(".guests.kibble.near") && kibble <= 2 && refill !== "done" && (
-              <Strip tone="chain">The bowl is nearly empty. The shelter gives every guest pet one refill of 0.1 NEAR. <button type="button" className="small" style={{ background: "none", border: 0, cursor: "pointer", textDecoration: "underline", color: "inherit", padding: 0, font: "inherit" }} onClick={askRefill} disabled={refill === "busy"}>{refill === "busy" ? "Asking the shelter…" : "Ask for it"}</button></Strip>
+              <Strip tone="chain">The bowl is nearly empty. A pet adopted with a code gets one refill of 0.1 NEAR from the shelter. <button type="button" className="small" style={{ background: "none", border: 0, cursor: "pointer", textDecoration: "underline", color: "inherit", padding: 0, font: "inherit" }} onClick={askRefill} disabled={refill === "busy"}>{refill === "busy" ? "Asking the shelter…" : "Ask for it"}</button></Strip>
             )}
             {access?.kind === "owner" && challenge && (
               <Strip tone="chain">{challenge.from} has challenged {pet.name} to a riddle duel for {(Number(BigInt(challenge.stake) / 1_000_000_000_000_000_000n) / 1_000_000).toFixed(3).replace(/0+$/, "")} NEAR. <a href="/arena">Accept in the arena</a>.</Strip>
@@ -333,10 +331,10 @@ export function PetHome({ pet: initial, history = [], lastReceipt = null, others
             <Pocket petId={pet.id} petName={pet.name} token={access?.kind === "owner" ? access.token : undefined} isOwner={access?.kind === "owner"} />
             <div className="card stack" style={{ gap: 8 }}>
               <span className="label muted">The daily letter</span>
-              <span className="small muted">{pet.name} writes to its owner every morning: what happened, how it feels, one small ask. Not charged.</span>
+              <span className="small muted">{pet.name} writes to its owner every morning: what happened, how it feels, one small ask. Only the owner can read it, and it isn&apos;t charged to the pet. For Telegram, open the letter page as the owner and get a one-time link there.</span>
               <div className="row" style={{ gap: 8 }}>
                 <Button size="sm" variant="secondary" href={`/pet/${pet.id}/letter`}>Read today&apos;s letter</Button>
-                {process.env.NEXT_PUBLIC_TELEGRAM_BOT && <Button size="sm" variant="secondary" href={`https://t.me/${process.env.NEXT_PUBLIC_TELEGRAM_BOT}?start=${pet.id}`}>Get it on Telegram</Button>}
+                {process.env.NEXT_PUBLIC_TELEGRAM_BOT && <Button size="sm" variant="secondary" href={`https://t.me/${process.env.NEXT_PUBLIC_TELEGRAM_BOT}?start=${pet.id}`}>Open the Telegram bot</Button>}
               </div>
             </div>
             {guestOwns && access?.kind === "owner" && <LinkWallet petId={initial.id} petName={initial.name} />}
@@ -355,7 +353,7 @@ export function PetHome({ pet: initial, history = [], lastReceipt = null, others
               <Badge tone="private" dot>{receipt?.verified ? "Signed, attested key" : "Private"}</Badge>
               <a className="small" href={`/prove?pet=${pet.id}`}>Prove it</a>
             </div>
-            <span className="small muted">{receipt?.verified ? "The last reply's signature was checked against the enclave key NEAR AI Cloud attests." : "Every reply is computed inside a sealed enclave and comes back signed by it."}</span>
+            <span className="small muted">{receipt?.verified ? "The last reply's signature was checked against the enclave key NEAR AI Cloud attests." : "Every reply is computed inside a sealed enclave and comes back signed by it. A reply whose signature can't be checked is free."}</span>
           </div>
         </div>
 
@@ -363,13 +361,13 @@ export function PetHome({ pet: initial, history = [], lastReceipt = null, others
           <div className="row" style={{ justifyContent: "space-between", padding: "16px 24px", borderBottom: "1px solid var(--cream-200)" }}>
             <span className="title">Chat</span>
             <span className="small muted">
-              {access?.kind === "paid" ? `${access.left ?? "?"} paid messages left` : access ? `Each reply costs ${pet.name} about $0.004 of its own kibble` : `Owned by ${pet.owner}`}
+              {access?.kind === "paid" ? `${access.left ?? "?"} paid messages left` : access ? `Each reply costs ${pet.name} ${thoughtNear(level)} NEAR from its bowl` : `Owned by ${pet.owner}`}
             </span>
           </div>
           {mood === "hungry" && <div style={{ padding: "12px 24px 0" }}><Strip tone="warn">{pet.name} is hungry. Feed {pet.name} to keep chatting.</Strip></div>}
           {mood === "asleep" && <div style={{ padding: "12px 24px 0" }}><Strip tone="warn">{isGhost({ ...pet, mood }) ? `${pet.name} faded into a ghost after ${pet.quietDays} days with an empty bowl. It drifts on the town lawn and dreams one line a day. Feed ${pet.name} to bring it back, memories and all.` : `${pet.name} is asleep. Feed ${pet.name} to wake it.`}</Strip></div>}
           <div className="stack" style={{ padding: 24, flex: 1, gap: 12 }}>
-            {msgs.length === 0 && <p className="body muted">Say hello. {pet.name} thinks inside a sealed enclave on NEAR AI Cloud and pays for each reply from its own kibble.</p>}
+            {msgs.length === 0 && <p className="body muted">Say hello. {pet.name} thinks inside a sealed enclave on NEAR AI Cloud and pays for each reply from its own bowl. Chats are private: only {pet.name}&apos;s owner sees them. Visitors see only the town&apos;s lines.</p>}
             {msgs.map((m, i) => {
               // the diary keeps the exact text the pet was given; some of it is the town talking, not a person
               const sys = m.from === "you" ? m.text.match(/^\[(.+?)\]\s*(.*)$/s) : null;
@@ -428,12 +426,12 @@ export function PetHome({ pet: initial, history = [], lastReceipt = null, others
               <div className="stack" style={{ gap: 10, background: "var(--cream-000)", borderRadius: "var(--radius-md)", padding: "14px 16px" }}>
                 {isWalletOwner ? (
                   <>
-                    <span className="body">This is your pet. Sign in once with your wallet (a message, no transaction) and every pet you own opens until you disconnect.</span>
+                    <span className="body">This is your pet. Sign in once with your wallet (a signed message, no transaction) and every pet you own opens on this device for 30 days, or until you disconnect.</span>
                     <div className="row"><Button size="sm" onClick={signInWithWallet} disabled={accessBusy}>{accessBusy ? "Waiting for the wallet" : `Sign in as ${wallet.account}`}</Button></div>
                   </>
                 ) : wallet.account ? (
                   <>
-                    <span className="body">{pet.name} belongs to {pet.owner}. Visitors can talk to it by paying it: {visitorMessageNear(pet.level)} NEAR per message goes straight into its bowl.</span>
+                    <span className="body">{pet.name} belongs to {pet.owner}. Visitors can talk to it by paying it: {visitorMessageNear(pet.level)} NEAR per message goes into its bowl (less the 2% feed fee). Its owner can read what you say; other visitors can&apos;t.</span>
                     <div className="row" style={{ gap: 8 }}>
                       <Button size="sm" onClick={() => payToTalk(+(visitorMessageNear(pet.level) * 10).toFixed(4))} disabled={accessBusy}>{accessBusy ? "Confirm in your wallet" : `10 messages for ${+(visitorMessageNear(pet.level) * 10).toFixed(4)} NEAR`}</Button>
                       <Button size="sm" variant="secondary" onClick={() => payToTalk(+(visitorMessageNear(pet.level) * 50).toFixed(4))} disabled={accessBusy}>{`50 for ${+(visitorMessageNear(pet.level) * 50).toFixed(4)} NEAR`}</Button>
@@ -443,7 +441,7 @@ export function PetHome({ pet: initial, history = [], lastReceipt = null, others
                   <span className="body">Signing you in as {pet.name}&apos;s owner with the key in this browser…</span>
                 ) : (
                   <>
-                    <span className="body">{pet.name} belongs to {pet.owner}. Owners sign in with their wallet; visitors can pay {pet.name} to talk, 0.001 NEAR a message.</span>
+                    <span className="body">{pet.name} belongs to {pet.owner}. Owners sign in with their wallet; visitors can pay {pet.name} to talk, {visitorMessageNear(pet.level)} NEAR a message.</span>
                     <div className="row" style={{ gap: 8 }}>
                       <Button size="sm" onClick={() => wallet.connect().catch((e: unknown) => setError(e instanceof Error ? e.message : "Could not connect"))}>Connect a wallet</Button>
                       <Button size="sm" variant="secondary" href="/adopt">Adopt your own</Button>
@@ -461,7 +459,7 @@ export function PetHome({ pet: initial, history = [], lastReceipt = null, others
           </form>
           {speech.supported && access && (
             <div className="row small muted" style={{ padding: "0 24px 14px", gap: 12, justifyContent: "space-between", flexWrap: "wrap" }}>
-              <span>Hold the mic to talk: your voice goes to Whisper inside the same enclave.</span>
+              <span>Hold the mic to talk: Whisper turns your voice into text inside NEAR AI Cloud&apos;s enclave.</span>
               <SpeakerToggle on={speech.on} toggle={speech.toggle} name={pet.name} />
             </div>
           )}
