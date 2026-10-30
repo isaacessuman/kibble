@@ -5,13 +5,13 @@
     "build": "cargo near build reproducible-wasm (sourcescan/cargo-near:0.22.0-rust-1.99.1)"
   },
   "arena.kibble.near": {
-    "release": "arena, drawn duel riddles on signed duels (29 Oct 2026), reproducible build of commit 4db3e19",
-    "code_hash": "EJQcTFVTbmYhk7i9fBvw493VpaXVvNATU4JqsWV2Rojm",
-    "build": "cargo near build reproducible-wasm (sourcescan/cargo-near:0.22.0-rust-1.99.1) at 4db3e192e2a7d5001e68613ca5a05028df614d1e"
+    "release": "arena: fair duel judge (seeded reading order, coin flip when both right), 4096-riddle pools, server-proposed pool versions (30 Oct 2026)",
+    "code_hash": "7P5YRDAd2y8AkoYCNWMABwqLaqL5iZcZW15ETc4di6vu",
+    "build": "cargo near build reproducible-wasm (sourcescan/cargo-near:0.22.0-rust-1.99.1) at 981319b07cbe79e793bcc8ac6d4e7b418b71466f"
   },
   "odds.kibble.near": {
-    "release": "odds upgrade 16, verifiable admin (29 Oct 2026), reproducible build",
-    "code_hash": "HvkXK6778sXFPsskMk3QQMd9hFr6wWYdqpK9uYQCeW1E",
-    "build": "cargo near build reproducible-wasm (sourcescan/cargo-near:0.22.0-rust-1.99.1)"
+    "release": "odds upgrade 16b: riddle pools up to 4096 (30 Oct 2026), reproducible build",
+    "code_hash": "FmwHxChn9qAaLkToWsM9EYRvG732C4s4Jc8g16AJBPjU",
+    "build": "cargo near build reproducible-wasm (sourcescan/cargo-near:0.22.0-rust-1.99.1) at 981319b07cbe79e793bcc8ac6d4e7b418b71466f"
   }
 }
