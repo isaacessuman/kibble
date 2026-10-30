@@ -29,17 +29,44 @@ export const storedAnyway = (message: string) => /CodeDoesNotExist|Cannot find c
 
 const pendingKey = (cid: string) => `misc-nearfs-pending-${cid}`;
 
-/** Store `bytes` on NEARFS. Returns its CID; throws if the transaction did not go through. */
+/** Store `bytes` on NEARFS. Returns its CID; throws if the transaction did not go through. The
+    transaction's hash is kept by CID ("misc-nearfs-tx-<cid>"): the bytes live in that transaction for good,
+    so anyone can read them from any NEAR RPC node even when no gateway serves them (fetchSnapshot). */
 export async function storeBlock(bytes: Uint8Array): Promise<string> {
   const cid = cidOfRoot(sha256hex(bytes));
+  // the gas is burnt for the args bytes only (no code runs); a little prepaid spends less of the key's allowance
+  const tx = signer().transaction(NEARFS_ACCOUNT).functionCall(NEARFS_ACCOUNT, "fs_store", bytes, { gas: "5 Tgas" });
+  await tx.sign();
+  const hash = tx.getHash();
   try {
-    // the gas is burnt for the args bytes only (no code runs); a little prepaid spends less of the key's allowance
-    await signer().transaction(NEARFS_ACCOUNT).functionCall(NEARFS_ACCOUNT, "fs_store", bytes, { gas: "5 Tgas" }).send();
+    await tx.send();
   } catch (e) {
     const message = e instanceof Error ? e.message : String(e);
     if (!storedAnyway(message)) throw e;
   }
+  if (hash) await putDoc(txKey(cid), "misc", { hash, signer: NEARFS_ACCOUNT, at: Date.now() }).catch(() => undefined);
   return cid;
+}
+
+const txKey = (cid: string) => `misc-nearfs-tx-${cid}`;
+/** The transaction that stored a CID, if this server sent it (or recorded it later). */
+export const nearfsTx = (cid: string) => getDoc<{ hash: string; signer: string }>(txKey(cid)).catch(() => null);
+export const rememberNearfsTx = (cid: string, hash: string) => putDoc(txKey(cid), "misc", { hash, signer: NEARFS_ACCOUNT, at: Date.now() });
+
+/** The bytes a stored transaction carries, read from an RPC node: the args of its fs_store call. */
+export async function bytesFromChain(hash: string, signerId = NEARFS_ACCOUNT): Promise<Uint8Array | null> {
+  const rpc = process.env.NEAR_RPC_URL ?? "https://rpc.mainnet.fastnear.com";
+  for (const url of [rpc, "https://archival-rpc.mainnet.fastnear.com"]) {
+    try {
+      const r = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "EXPERIMENTAL_tx_status", params: { tx_hash: hash, sender_account_id: signerId, wait_until: "NONE" } }), signal: AbortSignal.timeout(10_000) });
+      const j = (await r.json()) as { result?: { transaction?: { actions?: Array<{ FunctionCall?: { method_name: string; args: string } }> } } };
+      const call = j.result?.transaction?.actions?.find((a) => a.FunctionCall?.method_name === "fs_store")?.FunctionCall;
+      if (call) return new Uint8Array(Buffer.from(call.args, "base64"));
+    } catch {
+      /* the next node */
+    }
+  }
+  return null;
 }
 
 /** Publish a snapshot; if it can't go now, keep its bytes so `republishPending` sends it later (the
@@ -73,13 +100,19 @@ export async function republishPending(): Promise<string | null> {
   return sent ? `nearfs: ${sent} snapshot${sent === 1 ? "" : "s"} published` : null;
 }
 
-/** The snapshot bytes behind a CID: the gateway, or the pending copy if it hasn't reached NEARFS yet. */
+/** The snapshot bytes behind a CID: the gateway; else the chain itself (the transaction that stored it,
+    checked against the CID); else the pending copy if it hasn't been sent yet. */
 export async function fetchSnapshot(cid: string): Promise<Uint8Array | null> {
   try {
     const r = await fetch(snapshotUrl(cid), { signal: AbortSignal.timeout(10_000) });
     if (r.ok) return new Uint8Array(await r.arrayBuffer());
   } catch {
     /* fall through */
+  }
+  const tx = await nearfsTx(cid);
+  if (tx) {
+    const bytes = await bytesFromChain(tx.hash, tx.signer);
+    if (bytes && cidOfRoot(sha256hex(bytes)) === cid) return bytes;
   }
   const pending = await getDoc<{ bytes: string }>(pendingKey(cid)).catch(() => null);
   return pending ? Buffer.from(pending.bytes, "base64") : null;

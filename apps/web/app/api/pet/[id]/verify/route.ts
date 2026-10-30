@@ -22,6 +22,8 @@ export async function GET(_: Request, { params }: { params: Promise<{ id: string
     on_chain_memory_root: pet.memory_root,
     memory_cid: pet.memory_cid ?? null,
     snapshot: pet.memory_cid ? snapshotUrl(pet.memory_cid) : null,
+    // the same bytes read from the NEAR transaction that stored them, for when no gateway serves the block
+    snapshot_from_chain: pet.memory_cid ? `/api/nearfs/${pet.memory_cid}` : null,
     how: "sha256 of the snapshot's bytes is memory_root on chain; the contract built memory_cid from that root (raw CIDv1, sha256). The prover (/prove) runs every check.",
     diary: { summary: memory.summary, events: memory.events, tricks: memory.tricks.map((t) => ({ name: t.name, phrase: t.phrase, at: t.at })), town: publicTurns(memory.messages).map((m) => ({ role: m.role, content: m.content, at: m.at })) },
   });
