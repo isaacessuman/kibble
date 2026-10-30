@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { callerIp, rateLimit, validPetId } from "@/lib/ratelimit";
 import { chatMessage, CHAT_RECIPIENT, ownerSession, paidSession } from "@/lib/auth";
+import { repriceAtFeed } from "@/lib/feed-tx";
 
 export const runtime = "nodejs";
 
@@ -23,7 +24,9 @@ export async function POST(req: Request) {
   try {
     if (body.txHash) {
       const { token, messages } = await paidSession(petId, String(body.txHash), typeof body.claimSecret === "string" ? body.claimSecret : undefined);
-      return NextResponse.json({ token, kind: "paid", messages });
+      // paidSession prices at the level after the feed, whose XP can cross a price tier: re-priced at the level before when that's fair to the pet
+      const repriced = await repriceAtFeed(petId, String(body.txHash)).catch(() => null);
+      return NextResponse.json({ token, kind: "paid", messages: repriced ?? messages });
     }
     if (body.signed && body.nonce) {
       const token = await ownerSession(petId, body.signed, String(body.nonce), Number(body.at));
