@@ -10,7 +10,7 @@ import { MoveBar } from "@/components/move-bar";
 
 export const metadata: Metadata = {
   title: "Kibble",
-  description: "A digital pet that is alive because it pays its own bills. Built on NEAR.",
+  description: "A digital pet on NEAR that pays for its own private AI thoughts from its own bowl, gets hungry, and earns its dinner.",
   // added to an iPhone's home screen it opens full screen, named Kibble
   appleWebApp: { capable: true, title: "Kibble", statusBarStyle: "default" },
 };

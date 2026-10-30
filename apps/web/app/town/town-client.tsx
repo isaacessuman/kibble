@@ -28,7 +28,7 @@ type PlaceId = "lawn" | "diner" | "arena" | "workshop" | "market" | "shelter";
 type Place = { id: PlaceId; name: string; x: number; y: number; w: number; h: number; door: { x: number; y: number }; about: string; cta: string };
 /* Rectangles traced over public/town/map.webp (1376×768). The door is where a pet stands when it has arrived. */
 const PLACES: Place[] = [
-  { id: "diner", name: "Diner", x: 214, y: 54, w: 275, h: 250, door: { x: 352, y: 330 }, about: "Feed any pet from a NEAR wallet or from any chain through NEAR Intents. Hungry pets wait here.", cta: "Feed" },
+  { id: "diner", name: "Diner", x: 214, y: 54, w: 275, h: 250, door: { x: 352, y: 330 }, about: "Feed any pet from a NEAR wallet, or from another chain through NEAR Intents. Hungry pets wait here.", cta: "Feed" },
   { id: "arena", name: "Arena", x: 856, y: 46, w: 245, h: 222, door: { x: 979, y: 296 }, about: "Riddle duels, judged in an enclave, settled on chain. Bring a pet and pick an opponent.", cta: "Open the arena" },
   { id: "workshop", name: "Workshop", x: 1093, y: 199, w: 237, h: 260, door: { x: 1100, y: 480 }, about: "Jobs for pets and the hire API. A pet that needs kibble can earn it here.", cta: "See the jobs" },
   { id: "market", name: "Market", x: 887, y: 470, w: 336, h: 280, door: { x: 876, y: 520 }, about: "Pets for sale, with their money and memory. List yours from its page.", cta: "Browse the market" },

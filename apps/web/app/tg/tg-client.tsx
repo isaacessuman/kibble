@@ -101,7 +101,7 @@ export function TgHome() {
             {inTelegram ? (
               <>
                 <button className="tg-cta tg-cta--stars" onClick={() => setSheet("adopt")}>Adopt with Telegram Stars ⭐</button>
-                <a className="tg-link" href="/adopt">or adopt free (one a month)</a>
+                <a className="tg-link" href="/adopt">or adopt with a wallet or an adoption code</a>
               </>
             ) : (
               <a className="tg-cta" href="/adopt">Adopt a pet</a>

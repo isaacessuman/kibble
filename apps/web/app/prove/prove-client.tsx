@@ -9,8 +9,8 @@ type Result = { pet: { id: string; name: string; species: string; personality_id
 
 const STEPS: Array<{ id: string; label: string; what: string }> = [
   { id: "words", label: "1 · Words", what: "the personality text, read from pets.kibble.near" },
-  { id: "prompt", label: "2 · Prompt", what: "sha256(system prompt) = prompt_root on chain" },
-  { id: "diary", label: "3 · Diary", what: "sha256(diary) = memory_root on chain" },
+  { id: "prompt", label: "2 · Prompt", what: "sha256(the exact request: model, parameters, messages) = prompt_root on chain" },
+  { id: "diary", label: "3 · Diary", what: "sha256(the diary snapshot on NEARFS) = memory_root on chain" },
   { id: "signature", label: "4 · Signature", what: "recover(text, signature) = the enclave's address" },
   { id: "attestation", label: "5 · Attestation", what: "that address is the one NEAR AI Cloud's attestation report lists; its Intel TDX quote is shown, not checked here" },
 ];
@@ -100,7 +100,7 @@ export function ProveClient({ initialId }: { initialId: string }) {
         eyebrow="The prover"
         tone="lilac"
         title={<>Don&apos;t take our word for it.</>}
-        lede={<>Every Kibble thought leaves a trail: the words on the contract, the hash of the prompt and of the diary, the signature from the enclave, and the attestation of the hardware it ran on. Paste a pet&apos;s number and watch each link checked live.</>}
+        lede={<>Every Kibble thought leaves a trail: the words on the contract, the hash of the prompt and of the diary snapshot, the signature from the enclave, and the attestation of the hardware it ran on. Paste a pet&apos;s number and watch each link checked live. Chats are private, so unless you own the pet, each private text shows as its sha256 and length: what the chain and the signature commit to.</>}
         aside={
           <ol className="pv-steps" aria-label="What is checked">
             {STEPS.map((s) => {
@@ -183,7 +183,7 @@ export function ProveClient({ initialId }: { initialId: string }) {
         {[
           ["What this proves", "That the reply you read was signed, over exactly these words, by the key NEAR AI Cloud attests for that model's enclave, and that the pet's record is the one the contract holds a hash of."],
           ["What it does not", "That the enclave's hardware is what Intel and NVIDIA say it is. The prover shows the quote; verifying it against Intel's root is NEAR AI Cloud's verifier's job."],
-          ["Do it yourself", "Every number comes from a public endpoint: the contract's views, /api/pet/ID/prove and /verify. The signature check is forty lines in kibble-kit, on GitHub."],
+          ["Do it yourself", "Every number comes from a public endpoint: the contract's views, /api/pet/ID/prove and /verify, and the diary snapshot at /api/nearfs/CID. The signature check is in kibble-kit, on GitHub."],
         ].map(([t, b]) => (
           <div key={t} className="card stack" style={{ gap: 6 }}>
             <span className="title">{t}</span>

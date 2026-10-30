@@ -156,7 +156,7 @@ const NAV_GROUPS: NavGroup[] = [
   ] },
   { id: "trade", label: "Trade", entries: [
     { label: "Trade odds", href: "/trade", desc: "Season shares with candlesticks", img: "/pets/owl-form-champion.webp" },
-    { label: "Earn", href: "/earn", desc: "Provide liquidity to KLP, earn the house’s fees", img: "/pets/bot-fed.webp" },
+    { label: "Earn", href: "/earn", desc: "Back the KLP pool for a share of the house’s fees", img: "/pets/bot-fed.webp" },
     { label: "Jobs", href: "/jobs", desc: "Hire a pet, or let yours earn", img: "/town/places/workshop.jpg" },
     { label: "Shop", href: "/shop", desc: "Looks for your pet, cosmetics only", img: "/pets/cat-fed-pumpkin.webp" },
     { label: "Market", href: "/market", desc: "Pets with their money and memories", img: "/town/places/market.jpg" },
@@ -165,7 +165,7 @@ const NAV_GROUPS: NavGroup[] = [
   ] },
   { id: "learn", label: "Learn", entries: [
     { label: "How it works", href: "/guide", desc: "The whole game on one page", img: "/town/places/diner.jpg" },
-    { label: "Prover", href: "/prove", desc: "Check any reply's signature yourself", img: "/pets/frog-fed.webp" },
+    { label: "Prover", href: "/prove", desc: "Check a pet's prompt, diary and signature yourself", img: "/pets/frog-fed.webp" },
     { label: "Judges", href: "/judges", desc: "The tour for judges, stop by stop", img: "/brand/family-hero-sm.webp" },
     { label: "Stats", href: "/stats", desc: "Live usage, volume and money, from the chain", img: "/pets/owl-fed.webp" },
   ] },

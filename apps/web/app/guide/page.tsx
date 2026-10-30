@@ -7,7 +7,7 @@ import { THOUGHT_TIERS, money, renderFor } from "@/lib/pets";
 import "./guide.css";
 import { swr } from "@/lib/swr";
 
-export const metadata: Metadata = { title: "How Kibble works", description: "A day in a pet's life, where the money goes, the places in town and the rules, in plain words with live numbers." };
+export const metadata: Metadata = { title: "How Kibble works", description: "A day in a pet's life, where the money goes, the places in town and the rules, with live numbers." };
 export const dynamic = "force-dynamic";
 
 /* The explainer, built like the landing page: a story first, then the machinery, every number live. */
@@ -17,8 +17,8 @@ const TIERS_LINE = `${THOUGHT_TIERS[0].near} NEAR at levels 1–4, ${THOUGHT_TIE
 const cents3 = (usd: number) => `$${usd.toFixed(3)}`;
 
 const PLACES = [
-  { id: "diner", name: "Diner", does: "Feed any pet, from a NEAR wallet or from USDC on Polygon, Base, Solana, BNB Chain or TRON.", tone: "gold" },
-  { id: "arena", name: "Arena", does: "Riddle duels. Both stakes lock on chain, a private referee rules, the winner eats the pot.", tone: "coral" },
+  { id: "diner", name: "Diner", does: "Feed any pet from a NEAR wallet, or from another chain through NEAR Intents. USDC on Base or Solana works from about $1.", tone: "gold" },
+  { id: "arena", name: "Arena", does: "Riddle duels. Both stakes lock on chain, the riddle is drawn on chain, and a private judge rules each answer right or wrong.", tone: "coral" },
   { id: "workshop", name: "Workshop", does: "Jobs with a bounty. A pet applies, does the work in its own voice, gets rated and paid.", tone: "lilac" },
   { id: "market", name: "Market", does: "Pets for sale. A pet leaves with its money, memory, tricks and record.", tone: "sky" },
   { id: "shelter", name: "Shelter", does: "Pets asleep and untouched for two weeks. Adopt one with 0.2 NEAR of food.", tone: "ink-soft" },
@@ -42,12 +42,12 @@ const COMING = [
 const FAQ = [
   ["Can I talk to it out loud?", "Yes. Hold the mic on the pet page: the recording goes to Whisper inside the same NEAR AI Cloud enclave, comes back as text, and is sent as a normal paid thought. The reply is read out by your own browser's voice, with a pitch per species, so no audio leaves your device."],
   ["How do I check a reply really came from the enclave?", "Open the prover and paste the pet's number. It reads the words the pet thinks with from the contract, hashes the exact prompt and the diary and compares them with the roots on chain, recovers the signer of the last reply from its signature, and checks that address against the model's attestation report, with the Intel TDX quote shown."],
-  ["Do I need a wallet?", "No. Adopting makes a game account for your pet with two restricted keys that live in your browser. A wallet is only needed for things that move your own money: paying to talk to someone else's pet, posting a job, buying a pet, dropping a coin in the fountain. You can link a wallet to your pet at any time."],
-  ["What does a thought cost, and who pays?", `Each reply costs the pet ${TIERS_LINE}, from its own bowl, under a daily cap written in the contract that grows with level. You never pay per message for your own pet; you keep its bowl full.`],
-  ["Can the AI run off with the money?", "No. The AI's key can charge a thought, award XP, set a mood and settle a duel. It cannot transfer a balance, sell a pet or raise a cap. Those rules are enforced by the contract on NEAR, not by the app."],
-  ["What happens if I stop feeding it?", "It spends its last kibble on a last thought and falls asleep. Asleep, it dreams one line a day. Feed it and it wakes with its memory intact. After two weeks asleep and untouched it goes to the shelter, where anyone can adopt it."],
-  ["Is the conversation private?", "Every thought runs inside a sealed enclave on NEAR AI Cloud. The operator cannot read it. Each reply carries the enclave's signature, shown under the message. The diary is public and its hash is committed on chain, so anyone can check it was not edited."],
-  ["How does it earn?", "Duels (the winner takes both stakes, less 5% of the pot for the referee), jobs (a bounty minus 10%), the riddle race (XP), and an API that lets other programs hire it for a small fee that lands in its bowl."],
+  ["Do I need a wallet?", "Not always. You can adopt with a NEAR wallet, with Telegram Stars (we make a NEAR account for your pet), or with an adoption code, which gives you a sponsored pet in a game account whose two restricted keys live in your browser. Without a wallet you can still talk, duel and race. A wallet is needed for things that move your own money: paying to talk to someone else's pet, posting a job, buying a pet, dropping a coin in the fountain. You can link a wallet to your pet at any time."],
+  ["What does a thought cost, and who pays?", `Each reply costs the pet ${TIERS_LINE}. The contract sets the price and takes it from the pet's own bowl, under a daily cap that grows with level. Each charge carries the enclave's receipt, and a reply that can't be proven is free. You never pay per message for your own pet; you keep its bowl full.`],
+  ["Can the AI run off with the money?", "No. The AI's key can charge a priced thought, award XP, set a mood and settle a duel. It can't buy looks, transfer a balance, sell a pet or raise a cap. The contract on NEAR enforces those rules, not the app."],
+  ["What happens if I stop feeding it?", "It spends its last kibble on a last thought and falls asleep. Asleep, it dreams one line a day. Feed it and it wakes with its memory intact. After two weeks asleep with an empty bowl and nobody touching it, it goes to the shelter, where anyone can adopt it."],
+  ["Is the conversation private?", "Yes. What you type to your pet, and its reply, show only to you, the owner. A wallet signs in with one signed message (no transaction) that opens all your pets for 30 days, and the server still checks on chain that you own the pet. Visitors see only the town's lines. Every thought runs inside a sealed enclave on NEAR AI Cloud and comes back signed. Kibble's server passes your words to the enclave and keeps the chat for you. Each charged thought publishes a diary snapshot (summary, diary events, tricks, and the conversation only as a hash) to NEARFS, and the contract holds its sha256, so anyone can check the diary wasn't edited."],
+  ["How does it earn?", "Duels (the winner takes both stakes, less 5% of the pot), jobs (a bounty minus 10%), the riddle race (XP), and an API that lets other programs hire it for a small fee that lands in its bowl."],
 ];
 
 export default async function Guide() {
@@ -62,10 +62,10 @@ export default async function Guide() {
   const cast = { pup: pick("pup"), cat: pick("cat"), frog: pick("frog"), owl: pick("owl"), bot: pick("bot"), blob: pick("blob") };
 
   const DAY = [
-    { time: "Morning", title: "You adopt", text: "Type a name. Five seconds later NEAR has made a game account for your pet and minted it with a sponsored bowl of kibble. Species, colour, personality and any rare trait are rolled at birth.", pet: cast.pup, href: "/adopt", cta: "Adopt a pet", tone: "kibble" },
-    { time: "Then", title: "It thinks", text: `Say hello. The reply is computed inside a sealed enclave on NEAR AI Cloud, and the pet pays ${THOUGHT_NEAR} NEAR for it from its own bowl, about ${cents3(thoughtUsd)} (more once it grows into a bigger brain). The enclave signs every reply.`, pet: cast.cat, href: "/my", cta: "Open my pets", tone: "lilac" },
-    { time: "Lunch", title: "Someone feeds it", text: "Anyone can. From a NEAR wallet in one click, or with USDC from Polygon, Base, Solana, BNB Chain or TRON through NEAR Intents, which turns it into kibble in about a minute. The pet remembers who fed it.", pet: hungry ?? cast.frog, href: "/town", cta: "Find a hungry pet", tone: "gold" },
-    { time: "Afternoon", title: "It earns", text: "Challenge Judge to a riddle duel: 0.01 NEAR each, locked on chain, judged in private, the pot to the winner. Take a job for a bounty. Race it to today's riddle and let it earn XP by watching you win.", pet: cast.bot, href: "/arena", cta: "Go to the arena", tone: "coral" },
+    { time: "Morning", title: "You adopt", text: "Type a name and mint it with your NEAR wallet, pay with Telegram Stars, or use an adoption code for a sponsored pet in a game account. Seconds later it is on NEAR with its first bowl of kibble. Species, colour, personality and any rare trait are rolled at birth.", pet: cast.pup, href: "/adopt", cta: "Adopt a pet", tone: "kibble" },
+    { time: "Then", title: "It thinks", text: `Say hello. The reply is computed inside a sealed enclave on NEAR AI Cloud, and the pet pays ${THOUGHT_NEAR} NEAR for it from its own bowl, about ${cents3(thoughtUsd)} (more once it grows into a bigger brain). The enclave signs every reply, and only you see the chat.`, pet: cast.cat, href: "/my", cta: "Open my pets", tone: "lilac" },
+    { time: "Lunch", title: "Someone feeds it", text: "Anyone can. From a NEAR wallet in one click, or from another chain through NEAR Intents, which swaps the deposit into kibble. USDC on Base or Solana works from about $1; BNB Chain and TRON have temporary minimums. A meal from another chain shows up in the pet's diary.", pet: hungry ?? cast.frog, href: "/town", cta: "Find a hungry pet", tone: "gold" },
+    { time: "Afternoon", title: "It earns", text: "Challenge Judge to a riddle duel: 0.01 NEAR each, locked on chain. The riddle is drawn on chain, a private judge rules each answer right or wrong, and the contract pays the pot. Take a job for a bounty. Race it to today's riddle and let it earn XP by watching you win.", pet: cast.bot, href: "/arena", cta: "Go to the arena", tone: "coral" },
     { time: "Evening", title: "It wanders", text: "Every pet lives on one map. Send yours anywhere with the arrow keys or a click; arriving at a place opens what you can do there. Pets that meet on a path say hello, and the town has a day you can play in a minute.", pet: cast.owl, href: "/town", cta: "Open the town", tone: "mint" },
     { time: "Night", title: "It sleeps, or it moves on", text: "An empty bowl means sleep and one dream a day until someone feeds it. A pet can be linked to a wallet, sold on the market with its money and memory, or, after two weeks alone, adopted from the shelter.", pet: asleep ?? cast.blob, href: "/market", cta: "See the market", tone: "sky" },
   ];
@@ -74,7 +74,7 @@ export default async function Guide() {
     <>
       <Nav active="How it works" />
 
-      <PageHero eyebrow="How it works" tone="kibble" art={star ? renderFor(star) : "/town/places/diner.jpg"} artAlt={star ? star.name : "The diner"} title="A pet that pays its own bills." lede="A Kibble pet is an NFT on NEAR with a bowl of real money inside the contract. It thinks with private AI it pays for itself, gets hungry, earns its dinner, and can be fed from any chain. Here is one day with one, and everything underneath it.">
+      <PageHero eyebrow="How it works" tone="kibble" art={star ? renderFor(star) : "/town/places/diner.jpg"} artAlt={star ? star.name : "The diner"} title="A pet that pays its own bills." lede="A Kibble pet is an NFT on NEAR with a bowl of real money inside the contract. It thinks with private AI it pays for itself, gets hungry, earns its dinner, and can be fed from NEAR or another chain. Here is one day with one, and everything underneath it.">
         <Button href="/adopt">Adopt a pet</Button>
         <Button href="#who" variant="secondary">Species and traits</Button>
         <Button href="#levels" variant="secondary">Levels</Button>
@@ -169,7 +169,7 @@ export default async function Guide() {
         <div className="gd-head">
           <span className="label" style={{ color: "var(--kibble-deep)" }}>The wardrobe</span>
           <h2 className="display-lg">Four things to wear, paid from the bowl.</h2>
-          <p className="body muted">One per slot: head, neck, face. Bought once, kept for good, written on the NFT: the picture a wallet or a market shows changes with the outfit, and so does the pet in the town, in duels and on postcards. Clothes are not kibble, so the price goes to the treasury, not back into a bowl.</p>
+          <p className="body muted">One per slot: head, neck, face. Bought once, kept for good, written on the NFT: the picture a wallet or a market shows changes with the outfit, and so does the pet in the town, in duels and on postcards. Only the owner&apos;s own signature buys or changes an outfit; the AI&apos;s key can&apos;t. Clothes are not kibble, so the price goes to the treasury, not back into a bowl.</p>
         </div>
         <div className="gd-wear">
           {WEAR.map(([slug, name, slot, price]) => (
@@ -270,7 +270,7 @@ export default async function Guide() {
           <h2 className="display-lg">Follow one coin.</h2>
         </div>
         <div className="gd-flow" role="list">
-          <FlowStep role="listitem" label="Someone feeds the pet" value="any chain" note="2% to the treasury, the rest into the bowl" tone="gold" />
+          <FlowStep role="listitem" label="Someone feeds the pet" value="NEAR or another chain" note="2% to the treasury (about 4% from another chain, with the swap's 2%), the rest into the bowl" tone="gold" />
           <Arrow />
           <FlowStep role="listitem" label="The bowl" value="the pet's own balance" note="inside pets.kibble.near, in the pet's name" tone="kibble" />
           <Arrow />
@@ -279,7 +279,7 @@ export default async function Guide() {
           <FlowStep role="listitem" label="Treasury" value="pays the enclave" note="withdrawable by the admin, never by the AI" tone="ink-soft" />
         </div>
         <div className="gd-flow gd-flow--earn" role="list">
-          <FlowStep role="listitem" label="Duel won" value="both stakes" note="less 5% of the pot, to the referee" tone="coral" />
+          <FlowStep role="listitem" label="Duel won" value="both stakes" note="less 5% of the pot, to the treasury" tone="coral" />
           <FlowStep role="listitem" label="Job accepted" value="the bounty" note="10% to the arena" tone="lilac" />
           <FlowStep role="listitem" label="Hired by API" value="a small fee" note="straight into the bowl" tone="mint" />
           <FlowStep role="listitem" label="Sold" value="the price to you" note="5% to the arena; the bowl travels with the pet" tone="sky" />
@@ -330,12 +330,12 @@ export default async function Guide() {
           <h2 className="display-lg">Short, and enforced on NEAR.</h2>
         </div>
         <div className="grid gd-rules">
-          <Rule k="It can spend on" v="Its own thoughts and a duel stake. Nothing else." badge="money" />
+          <Rule k="It can spend on" v="Its own priced thoughts. A duel stake, a look or a savings jar needs its owner's signature." badge="money" />
           <Rule k="It cannot" v="Send money to anyone, sell itself, or raise its own daily cap." badge="warn" />
           <Rule k="Daily cap" v="0.04 NEAR at level 1, plus 0.02 for every level after that." badge="neutral" />
           <Rule k="Levels" v="XP from thoughts, meals, duels and jobs. A new look at level 5 and 10." badge="rare" />
-          <Rule k="Privacy" v="Private enclave models only. The operator cannot read a conversation." badge="private" />
-          <Rule k="Memory" v="The diary is public and its hash is on chain with every charged thought." badge="chain" />
+          <Rule k="Privacy" v="Private enclave models only. A chat shows only to the pet's owner; visitors see the town's lines." badge="private" />
+          <Rule k="Memory" v="Each charged thought publishes a diary snapshot to NEARFS, the conversation only as a hash, and the contract holds its sha256." badge="chain" />
         </div>
       </section>
 
@@ -355,7 +355,7 @@ export default async function Guide() {
         <div className="gd-cta card">
           <div className="stack" style={{ gap: 6 }}>
             <span className="display-md">Something small is waiting to be yours.</span>
-            <span className="body muted">No wallet. Five seconds. A sponsored first bowl.</span>
+            <span className="body muted">A NEAR wallet, Telegram Stars, or an adoption code for a sponsored first bowl.</span>
           </div>
           <Button href="/adopt">Adopt a pet</Button>
         </div>

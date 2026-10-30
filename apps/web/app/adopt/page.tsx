@@ -133,7 +133,7 @@ export default function Adopt() {
           <p className="small muted" style={{ maxWidth: "48ch" }}>
             {rolled.accountId.endsWith(".guests.kibble.near")
               ? `Your pet's keys are saved in this browser. Keep this device, or link a wallet from the pet page later so you can reach ${p.name} from anywhere.`
-              : `${p.name} is an NFT in your wallet. On its page, sign a message with the wallet to talk to it. Judge has a riddle duel waiting for it in the arena.`}
+              : `${p.name} is an NFT in your wallet. To talk to it, sign in on its page: one signed message, no transaction, and it opens all your pets for 30 days. Judge has a riddle duel waiting for it in the arena.`}
           </p>
         </section>
       </>
@@ -215,14 +215,14 @@ export default function Adopt() {
               <img src="/pets/cat-fed.webp" alt="" style={{ width: "100%", height: "100%", objectFit: "cover", filter: "blur(6px)", opacity: 0.6 }} />
               <span className="display-md" style={{ position: "absolute" }}>?</span>
             </div>
-            <p className="body muted" style={{ maxWidth: "34ch" }}>Species, color and personality come from the block that mints your pet. You find out the moment you adopt.</p>
+            <p className="body muted" style={{ maxWidth: "34ch" }}>Species, colour, personality and any rare trait come from the block that mints your pet. You find out the moment you adopt.</p>
             <div className="row" style={{ justifyContent: "center", gap: 8 }}>
               <Badge>6 species</Badge><Badge>8 personalities</Badge><Badge tone="rare">1 in 5 has a trait</Badge>
             </div>
           </div>
           <div className="card stack" style={{ gap: 8, padding: "20px 24px" }}>
             <span className="title">What your pet can and cannot do with its money</span>
-            <span className="body muted">It can pay for its own thoughts, stake a duel and take a job. It cannot send money anywhere else. You can retire it any time and the kibble comes back to you.</span>
+            <span className="body muted">On its own it can only pay for its thoughts, at a price the contract sets by brain size. A duel stake, a look or a savings jar needs your signature, and it can&apos;t send money anywhere else. You can retire it any time and the kibble comes back to you.</span>
             <Badge tone="money" dot>Rules enforced on NEAR</Badge>
           </div>
         </div>

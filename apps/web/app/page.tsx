@@ -14,19 +14,19 @@ const TG_BOT = process.env.NEXT_PUBLIC_TELEGRAM_BOT ?? "PlayKibbleBot";
 
 // the same lists the guide shows, which match the contract's roll
 const PERSONALITIES = [["Grumpy", "dry, deadpan, secretly devoted"], ["Hype", "boundless enthusiasm"], ["Anxious", "earnest, worries about the kibble"], ["Sage", "an old soul in a small body"], ["Sleepy", "warm and easily pleased"], ["Detective", "deduces from tiny clues"], ["Poet", "answers in soft lines"], ["Cheeky", "a little menace with charm"]] as const;
-const FILM_SCENES = [["Adopt", "kibble"], ["Feed", "gold"], ["Think in private", "lilac"], ["Arena", "coral"], ["Tournament", "gold"], ["Jobs", "sky"], ["Market", "mint"], ["Breed", "coral"], ["Wardrobe", "lilac"], ["Letters", "sky"]] as const;
+const FILM_SCENES = [["Adopt", "kibble"], ["Feed", "gold"], ["Think in private", "lilac"], ["Arena", "coral"], ["Tournament", "gold"], ["Jobs", "sky"], ["Market", "mint"], ["Savings", "gold"], ["Back a pet", "coral"], ["Breed", "coral"], ["Wardrobe", "lilac"], ["Letters", "sky"]] as const;
 const HOW = [
-  ["Adopt. No wallet needed.", "Pick a name and your pet is born with its own traits, its own NEAR account and a sponsored bowl of kibble.", "/pets/cat-crown.webp"],
-  ["Talk. It spends its own money.", "Every reply costs your pet a fraction of a cent, paid from its own balance to a private AI nobody can peek into.", "/pets/owl-halo.webp"],
-  ["Feed it. Or let it earn.", "Friends feed it from any chain. Pets take jobs and duel to win their dinner. Empty belly, deep sleep.", "/pets/frog-shades.webp"],
+  ["Adopt. Pick a name.", "Your pet is born on NEAR with its own traits and a first bowl of kibble. Adopt with a NEAR wallet, Telegram Stars, or an adoption code.", "/pets/cat-crown.webp"],
+  ["Talk. It spends its own money.", "Every reply costs your pet 0.0012 NEAR or more, by brain size, paid from its own bowl. The AI runs in a sealed enclave and signs each reply.", "/pets/owl-halo.webp"],
+  ["Feed it. Or let it earn.", "Friends feed it from NEAR or another chain. Pets take jobs and duel to win their dinner. Empty belly, deep sleep.", "/pets/frog-shades.webp"],
 ] as const;
 const PARADE_TONES = ["gold", "lilac", "coral", "sky", "mint", "gold", "lilac", "coral"] as const;
 const PINS = [[28, 40, "#ff7a1a", 0], [56, 62, "#1f9f73", 0.5], [72, 30, "#6b4fd8", 1], [40, 72, "#d4433f", 1.4]] as const;
 const NEAR_CARDS = [
-  ["token", "gold", "NEP-171 NFT", "Your pet is a token you own", "Standard NEAR NFT with a balance attached. Sell it, gift it, keep it."],
+  ["token", "gold", "NEP-171 NFT", "Your pet is a token you own", "A standard NEAR NFT with a bowl of NEAR attached. Sell it, give it away, or keep it."],
   ["lock", "lilac", "NEAR AI Cloud", "Private thoughts in a sealed enclave", "Every reply runs in a hardware TEE and comes back signed."],
-  ["spark", "mint", "NEAR Intents", "Feed from any chain", "Base, Solana, Ethereum, Bitcoin and more become kibble in about a minute."],
-  ["key", "sky", "Function-call keys", "Money the AI cannot run off with", "The key that talks to the AI can only bill for thinking."],
+  ["spark", "mint", "NEAR Intents", "Feed from another chain", "USDC on Base or Solana works from about $1. Ethereum, Bitcoin and more are swapped into kibble too."],
+  ["key", "sky", "Function-call keys", "Money the AI cannot run off with", "The server's key can charge a priced thought. It can't withdraw a bowl or sell a pet."],
 ] as const;
 const ALSO = ["Named accounts", "Meta transactions", "Sub-accounts", "near-kit", "NEP-171", "NEAR Intents", "NEAR AI Cloud", "Chain Signatures", "Function-call keys"];
 const TRAITS = [["crown", "Crown", "cat"], ["halo", "Halo", "owl"], ["shades", "Shades", "frog"], ["sparkle", "Sparkle", "blob"]] as const;
@@ -67,7 +67,7 @@ export default async function Landing() {
             <Button size="lg" href="/adopt">Adopt a pet</Button>
             <a className="kb-btn kb-btn--lg kb-btn-tg" href={`https://t.me/${TG_BOT}`} target="_blank" rel="noreferrer"><span className="kb-btn-tg__mark" aria-hidden>✈</span>Play in Telegram<span className="sr-only"> (opens Telegram)</span></a>
           </div>
-          <p className="small muted kb-home-hero__ways">On the web with a NEAR wallet, or in Telegram with Stars. Either way your pet gets its own NEAR account.</p>
+          <p className="small muted kb-home-hero__ways">On the web with a NEAR wallet, or in Telegram with Stars, where we make a NEAR account for your pet.</p>
         </div>
         <HeroLoop>
           {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -114,7 +114,7 @@ export default async function Landing() {
 
       <section className="wrap stack" style={{ paddingTop: 56, paddingBottom: 72, gap: 24 }}>
         <div className="kb-film-head">
-          <span className="kb-film-head__eyebrow">Ninety seconds in Kibble Town</span>
+          <span className="kb-film-head__eyebrow">Two minutes in Kibble Town</span>
           <h2 className="display-lg" style={{ margin: 0 }}>What a pet can do.</h2>
           <ul className="kb-film-head__scenes" aria-label="What the film shows">
             {FILM_SCENES.map(([name, tone]) => <li key={name} className={`kb-film-head__scene kb-film-head__scene--${tone}`}>{name}</li>)}
@@ -143,7 +143,7 @@ export default async function Landing() {
       </section>
 
       <section id="meet" className="kb-play kb-play--bleed" aria-labelledby="species-title">
-        <div className="wrap"><PlayHead eyebrow="Meet the pets" tone="lilac" id="species-title" title="Every pet is born with a personality." sub="It changes how your pet talks, what it worries about and how it duels." /></div>
+        <div className="wrap"><PlayHead eyebrow="Meet the pets" tone="lilac" id="species-title" title="Every pet is born with a personality." sub="It changes how your pet talks and what it worries about." /></div>
         <Parade />
         <Parade reverse />
       </section>
@@ -207,7 +207,7 @@ export default async function Landing() {
             <span className="kb-private__lock kb-glow" aria-hidden="true"><Icon name="lock" size={36} /></span>
             <span className="kb-eyebrow kb-eyebrow--onlilac">Private by design</span>
             <h2 id="private-title" className="display-lg" style={{ margin: 0 }}>What you tell your pet stays between you.</h2>
-            <p className="body-lg" style={{ margin: 0, color: "var(--ink-soft)" }}>Every thought runs inside a locked hardware enclave on NEAR AI Cloud. Not the cloud, not the model maker, not us can read it. Each reply carries a signed receipt you can check.</p>
+            <p className="body-lg" style={{ margin: 0, color: "var(--ink-soft)" }}>Every thought runs inside a locked hardware enclave on NEAR AI Cloud, and each reply carries a signed receipt you can check. Your chat shows only to you: visitors see the pet&apos;s town lines, and the chain keeps the conversation only as a hash. Kibble&apos;s server passes your words to the enclave and keeps the chat for you.</p>
             <a href="/prove" style={{ fontWeight: 800, color: "var(--lilac)" }}>Check a receipt on the Prover</a>
           </div>
           <div className="kb-receipt kb-print">
@@ -231,8 +231,8 @@ export default async function Landing() {
               {/* eslint-disable-next-line @next/next/no-img-element */}
               <img src="/brand/near-hackathon-mark.svg" alt="" width={18} height={18} />Built on NEAR
             </span>
-            <h2 id="near-title" className="display-lg" style={{ margin: 0, maxWidth: "20ch" }}>Every promise on this page is a <span className="kb-accent">NEAR feature</span>, not a feature of ours.</h2>
-            <p className="body-lg muted" style={{ margin: 0, maxWidth: "58ch" }}>Your pet is a NEAR account, its rules are a NEAR contract, its brain runs on NEAR AI Cloud and its food arrives through NEAR Intents. We could not break these promises if we wanted to.</p>
+            <h2 id="near-title" className="display-lg" style={{ margin: 0, maxWidth: "20ch" }}>Every promise on this page rests on a <span className="kb-accent">NEAR feature</span>.</h2>
+            <p className="body-lg muted" style={{ margin: 0, maxWidth: "58ch" }}>Your pet is a NEAR NFT, its rules are NEAR contracts, its brain runs on NEAR AI Cloud and its food can arrive through NEAR Intents. Anyone can check the contracts against mainnet, and our trust table names what you still trust us for.</p>
           </div>
           <div className="kb-nearpanel__grid">
             {NEAR_CARDS.map(([icon, tone, label, title, body], i) => (
@@ -261,7 +261,7 @@ export default async function Landing() {
           ))}
           <h2 className="display-lg" style={{ margin: 0, maxWidth: "16ch", position: "relative" }}>Something small is waiting to be <span className="kb-accent">yours.</span></h2>
           <a className="kb-finale__cta kb-glow" href="/adopt">Adopt a pet</a>
-          <span className="small muted" style={{ position: "relative" }}>No wallet needed. Born in seconds.</span>
+          <span className="small muted" style={{ position: "relative" }}>Born in seconds, with a wallet, Telegram Stars or an adoption code.</span>
         </div>
       </section>
 
