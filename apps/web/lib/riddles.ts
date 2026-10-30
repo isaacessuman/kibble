@@ -36,9 +36,10 @@ export const weekKey = (d = new Date()) => {
 };
 const key = (week: string) => `misc-riddles-${week}`;
 
-/** Every riddle available right now: the bank plus the last four weekly batches. */
+/** Every riddle available right now: the checked bank plus the last four older themed batches. */
 export async function riddlePool(): Promise<Riddle[]> {
-  const out: Riddle[] = bank.riddles as Riddle[];
+  // the checked bank: content/riddles.json and every finished factory week (lib/riddle-factory.ts)
+  const out: Riddle[] = await import("./riddle-factory").then((f) => f.checkedBank()).catch(() => bank.riddles as Riddle[]);
   const weeks: string[] = [];
   for (let i = 0; i < 4; i++) weeks.push(weekKey(new Date(Date.now() - i * 7 * 86_400_000)));
   const batches = await Promise.all(weeks.map((w) => getDoc<{ riddles: Riddle[] }>(key(w)).catch(() => null)));

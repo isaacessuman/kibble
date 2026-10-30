@@ -7,7 +7,7 @@ import { timingSafeEqual } from "node:crypto";
    time and one slow step can't take the rest down with it.
    POST {"job":"hourly"}, {"job":"day"} or {"job":"tournament","force":false} with the town clock's secret. */
 
-const HOURLY = ["savings", "pets", "pings", "odds", "expire", "prune", "rivals", "stats"];
+const HOURLY = ["savings", "pets", "pings", "odds", "expire", "prune", "rivals", "stats", "riddles"];
 
 export default async (req: Request) => {
   const secret = Netlify.env.get("DAY_SECRET") ?? "";
@@ -39,6 +39,12 @@ export default async (req: Request) => {
   };
   if (body.job === "hourly") {
     for (const step of HOURLY) await knock(`/api/town/hunger?step=${step}`);
+    // the riddle factory takes a few more steps an hour (write, check, write, ...) until the week's hundred
+    // are written and checked
+    for (let i = 0; i < 6; i++) {
+      const { text } = await knock("/api/town/hunger?step=riddles");
+      if (text.includes('"done":true')) break;
+    }
     // from Sunday's start until Tuesday 10:00 UTC (the two days lib/tournament.ts activeWeek keeps a week
     // open), pick up a tournament an earlier run left unfinished (done at once if finished; a bracket
     // past midnight keeps the week it started in)

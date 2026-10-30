@@ -25,7 +25,7 @@ import { republishPending } from "./nearfs";
 const PING_GAP = 12 * 60 * 60 * 1000;
 type Mark = { at: number };
 
-export const HOURLY_STEPS = ["savings", "pets", "pings", "odds", "expire", "prune", "rivals", "stats"] as const;
+export const HOURLY_STEPS = ["savings", "pets", "pings", "odds", "expire", "prune", "rivals", "stats", "riddles"] as const;
 export type HourlyStep = (typeof HOURLY_STEPS)[number];
 
 /** One step of the hourly check. The background town clock calls them one request at a time, so
@@ -56,6 +56,11 @@ export async function hourlyStep(step: HourlyStep, now = Date.now()): Promise<Re
     }
     case "pings":
       return { pinged: await pings(now) };
+    // the weekly riddle factory: a few checked riddles per step until the week has its hundred (lib/riddle-factory.ts)
+    case "riddles": {
+      const { factoryStep } = await import("./riddle-factory");
+      return await factoryStep();
+    }
     case "odds":
       return { odds: await oddsTick(now).catch((e: unknown) => `odds failed: ${e instanceof Error ? e.message.slice(0, 120) : "unknown"}`) };
     case "expire":

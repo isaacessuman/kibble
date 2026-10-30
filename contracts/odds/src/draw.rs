@@ -15,9 +15,10 @@ use near_sdk::json_types::U64;
 use near_sdk::store::LookupMap;
 use near_sdk::{env, log, near, require};
 
-/// At most three pools (easy, medium, hard) and 256 riddles a pool.
+/// At most three pools (easy, medium, hard) and 4096 riddles a pool (raised from 256 on 30 Oct, for a bank
+/// that grows by about a hundred riddles a week; a proof is then at most 12 hashes).
 pub const MAX_POOLS: usize = 3;
-pub const MAX_POOL: u32 = 256;
+pub const MAX_POOL: u32 = 4096;
 
 /// What a market commits to when it opens.
 #[near(serializers = [json, borsh])]
@@ -50,7 +51,7 @@ pub fn check_pools(p: &RiddlePools, slots: usize) -> Result<(), String> {
         return Err("Each pool root is 64 lowercase hex characters".into());
     }
     if !p.sizes.iter().all(|s| *s >= 1 && *s <= MAX_POOL) {
-        return Err("Each pool holds between 1 and 256 riddles".into());
+        return Err(format!("Each pool holds between 1 and {} riddles", MAX_POOL));
     }
     if p.plan.len() != slots || !p.plan.iter().all(|k| (*k as usize) < p.roots.len()) {
         return Err(format!("Pass one pool per slot ({} here)", slots));

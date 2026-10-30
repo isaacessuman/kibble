@@ -1,7 +1,7 @@
 import "server-only";
 import { optedOut } from "./compete";
 import { seasonFieldAt } from "./season";
-import { freshRiddles, pickRiddle } from "./riddles";
+import { pickRiddle } from "./riddles";
 import { PETS, brainForPets, forget, getPetView, getPetsPage, getTotalPets, near, type PetView } from "./near";
 import { petAnswer, refereeVerdict } from "./arena";
 import { addEvent } from "./store";
@@ -459,8 +459,7 @@ async function finish(run: Run): Promise<Tournament> {
   const shop = await import("./shop");
   if (t.champion && t.marketId) await shop.paySponsor(week, t.marketId).catch((e) => console.error("sponsor payout", e instanceof Error ? e.message : e));
   await shop.grantPassRewards(t.players.map((p) => p.id)).catch(() => undefined);
-  // a fresh themed batch of riddles for the week ahead, so the pool keeps growing
-  await freshRiddles().catch(() => undefined);
+  // new riddles now come from the checked weekly factory on the hourly clock (lib/riddle-factory.ts)
   // every player's diary says how it went
   const champ = t.players.find((p) => p.id === t.champion);
   await Promise.all(

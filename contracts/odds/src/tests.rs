@@ -3108,6 +3108,26 @@ fn pools_of(rs: &[RiddleReveal], plan: Vec<u8>) -> draw::RiddlePools {
 }
 
 #[test]
+fn u14_a_pool_may_hold_4096_riddles_and_its_proofs_hold_at_the_cap() {
+    let n = draw::MAX_POOL as usize;
+    let rs: Vec<RiddleReveal> = (0..n).map(slot_riddle).collect();
+    let leaves = pool_leaves(&rs);
+    let root = referee::hex(&draw::root(&leaves));
+    for i in [0, 1, 2047, 4094, 4095] {
+        let p = merkle_proof(&leaves, i);
+        assert_eq!(p.len(), 12, "a proof at the cap is 12 hashes");
+        assert!(draw::verify(leaves[i], i as u32, n as u32, &p, &root), "index {}", i);
+    }
+    let ok = draw::RiddlePools { roots: vec![root.clone()], sizes: vec![n as u32], plan: vec![0; 7] };
+    assert!(draw::check_pools(&ok, 7).is_ok());
+    let over = draw::RiddlePools { roots: vec![root], sizes: vec![n as u32 + 1], plan: vec![0; 7] };
+    assert!(draw::check_pools(&over, 7).is_err());
+    let picks = draw::picks(&[7u8; 32], &ok);
+    assert_eq!(picks.len(), 7);
+    assert!(picks.iter().all(|x| (*x as usize) < n));
+}
+
+#[test]
 fn u14_every_riddle_of_a_pool_proves_and_nothing_else_does() {
     for n in 1..=13usize {
         let rs: Vec<RiddleReveal> = (0..n).map(slot_riddle).collect();
