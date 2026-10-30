@@ -379,7 +379,8 @@ pub fn byte_cut(s: &str, max: usize) -> String {
 // A fairer verdict for duels accepted once the duel judge is registered (and drawn on chain): the
 // referee read pet A first and tended to give it the win, so the judge reads the two answers in an order
 // the duel's draw seed sets, and only says whether each is correct. The contract decides: one correct
-// wins; both correct, the answer with fewer words wins; equal, the seed decides; both wrong, a draw.
+// wins; both correct, the seed decides (a coin flip: Isaac, 30 Oct; "the shorter answer wins" favoured
+// the terser model, so a small brain beat a medium one); both wrong, a draw.
 
 /// The judge's reply length, as the app asks for it (lib/duel-rule.ts JUDGE_MAX_TOKENS).
 pub const JUDGE_TOKENS: u64 = 160;
@@ -390,21 +391,6 @@ pub fn seed_bit(seed: &[u8], tag: &str) -> bool {
     let mut b = seed.to_vec();
     b.extend_from_slice(tag.as_bytes());
     env::sha256_array(&b)[0] & 1 == 1
-}
-
-/// The words in an answer: maximal runs of letters and digits (Unicode), so punctuation, spacing,
-/// markdown and emoji never count (lib/duel-rule.ts `words`).
-pub fn words(s: &str) -> u32 {
-    let mut n = 0;
-    let mut inside = false;
-    for c in s.chars() {
-        let w = c.is_alphanumeric();
-        if w && !inside {
-            n += 1;
-        }
-        inside = w;
-    }
-    n
 }
 
 /// The exact bytes of a judge request: lib/duel-rule.ts `judgeRequest`.
@@ -455,7 +441,6 @@ pub fn check_judge(who: &Signer, call: &SignedCall, duel: &str, riddle: &RiddleR
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Decided {
     OnlyCorrect,
-    Shorter,
     Tiebreak,
     BothWrong,
 }
@@ -464,21 +449,18 @@ impl Decided {
     pub fn name(self) -> &'static str {
         match self {
             Decided::OnlyCorrect => "only_correct",
-            Decided::Shorter => "shorter",
             Decided::Tiebreak => "tiebreak",
             Decided::BothWrong => "both_wrong",
         }
     }
 }
 
-/// The result from pet A's and pet B's correctness and word counts and the seed's tie-break bit.
-pub fn decide(correct_a: bool, correct_b: bool, words_a: u32, words_b: u32, tie_to_b: bool) -> (Pick, Decided) {
+/// The result from pet A's and pet B's correctness and the seed's tie-break bit.
+pub fn decide(correct_a: bool, correct_b: bool, tie_to_b: bool) -> (Pick, Decided) {
     match (correct_a, correct_b) {
         (true, false) => (Pick::A, Decided::OnlyCorrect),
         (false, true) => (Pick::B, Decided::OnlyCorrect),
         (false, false) => (Pick::Draw, Decided::BothWrong),
-        (true, true) if words_a < words_b => (Pick::A, Decided::Shorter),
-        (true, true) if words_b < words_a => (Pick::B, Decided::Shorter),
         (true, true) => (if tie_to_b { Pick::B } else { Pick::A }, Decided::Tiebreak),
     }
 }

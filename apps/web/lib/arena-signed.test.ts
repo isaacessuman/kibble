@@ -201,7 +201,7 @@ describe("runDuel on a signed duel", () => {
     expect(S.judged[0]).toEqual(bFirst ? ["12", "A snowman.", "5", "A candle."] : ["5", "A candle.", "12", "A snowman."]);
     expect(t.referee.winner).toBe("a");
     expect(t.referee.reason).toBe("Only Pet 5 was right. Only the candle fits.");
-    expect(t.signed?.decision).toMatchObject({ by: "only_correct", order: bFirst ? "b_first" : "a_first", correct: { a: true, b: false }, words: { a: 2, b: 2 } });
+    expect(t.signed?.decision).toMatchObject({ by: "only_correct", order: bFirst ? "b_first" : "a_first", correct: { a: true, b: false } });
     // settle sends the judge's signed call as the verdict, nothing else changes
     const settle = S.calls.find((c) => c.method === "settle_duel_signed")!.args as { verdict: Record<string, string> };
     expect(settle.verdict).toEqual({ request_text: "jreq", response_text: "jres", signature: "jsig" });

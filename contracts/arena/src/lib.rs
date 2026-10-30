@@ -97,7 +97,7 @@ enum StorageKey {
     OddsAccount,
     // the duel judge (30 Oct): appended too
     /// The verdict rule a duel was pinned to at accept: 2 = the duel judge (seeded order, correctness
-    /// only, shorter answer wins). Absent: the duel referee picks the winner, as before.
+    /// only; both right, the seed decides). Absent: the duel referee picks the winner, as before.
     DuelRules,
 }
 
@@ -553,7 +553,7 @@ pub struct DuelPinView {
     /// "<arena>:duel:<id>": what every signed call of this duel names
     pub label: String,
     /// 1: the duel referee picks the winner; 2: the duel judge (seeded order, correctness only, the
-    /// shorter answer wins), whose signer is then `referee`
+    /// seed decides between two right answers), whose signer is then `referee`
     pub rule: u8,
 }
 
@@ -1118,18 +1118,16 @@ impl Contract {
             let ((p1, r1), (p2, r2)) = if b_first { ((&duel.pet_b, &ans_b), (&duel.pet_a, &ans_a)) } else { ((&duel.pet_a, &ans_a), (&duel.pet_b, &ans_b)) };
             let (c1, c2, why, cv) = signed::check_judge(&sr, &verdict, &label, &riddle, p1, r1, p2, r2).unwrap_or_else(|e| env::panic_str(&format!("Judge: {}", e)));
             let (correct_a, correct_b) = if b_first { (c2, c1) } else { (c1, c2) };
-            let (words_a, words_b) = (signed::words(&ans_a), signed::words(&ans_b));
-            let (pick, by) = signed::decide(correct_a, correct_b, words_a, words_b, tie_to_b);
+            let (pick, by) = signed::decide(correct_a, correct_b, tie_to_b);
             let winner = winner_of(pick);
             log!("EVENT_JSON:{}", near_sdk::serde_json::json!({"standard":"kibble-arena","version":"1.0.0","event":"duel_settled_signed","data":{
                 "duel_id":duel_id,"winner":winner,"riddle_id":riddle.id,"riddle_hash":committed,"level_a":pin.level_a,"level_b":pin.level_b,
-                "rule":2,"order":if b_first { "b_first" } else { "a_first" },"correct_a":correct_a,"correct_b":correct_b,"words_a":words_a,"words_b":words_b,
+                "rule":2,"order":if b_first { "b_first" } else { "a_first" },"correct_a":correct_a,"correct_b":correct_b,
                 "tiebreak":(by == signed::Decided::Tiebreak).then_some(if tie_to_b { "b" } else { "a" }),"decided_by":by.name(),
                 "answer_a":ca.log(),"answer_b":cb.log(),"verdict":cv.log()}}));
             let said = match by {
                 signed::Decided::OnlyCorrect => format!("Only pet {} was right.", if pick == signed::Pick::A { &duel.pet_a } else { &duel.pet_b }),
-                signed::Decided::Shorter => format!("Both right; pet {}'s answer was shorter ({} vs {} words).", if pick == signed::Pick::A { &duel.pet_a } else { &duel.pet_b }, words_a.min(words_b), words_a.max(words_b)),
-                signed::Decided::Tiebreak => format!("Both right in {} words; the draw picked pet {}.", words_a, if pick == signed::Pick::A { &duel.pet_a } else { &duel.pet_b }),
+                signed::Decided::Tiebreak => format!("Both right; the draw picked pet {}.", if pick == signed::Pick::A { &duel.pet_a } else { &duel.pet_b }),
                 signed::Decided::BothWrong => "Neither was right; stakes back.".to_string(),
             };
             (winner, format!("{} {}", said, why))

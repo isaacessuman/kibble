@@ -3,7 +3,7 @@
    duel), then
    - the old rule: the duel referee (match prompt) picks a winner, pet A always read first, as live today;
    - the new rule: the duel judge reads both answers in the order a random seed sets and only says who is
-     right; the winner follows lib/duel-rule.ts (one right; both right, fewer words; equal, the seed).
+     right; the winner follows lib/duel-rule.ts (one right wins; both right, the seed; both wrong, a draw).
    Counts by reading position (first / second read), by side (A / B), by brain, and how the new rule
    decided. Writes content/duel-judge-odds.json. About 2 × 52 duels, four signed calls each.
    Run: CALIB_ENV=<path to .env> npx vitest run --config scripts/calib/vitest.config.ts duel-judge */
@@ -35,12 +35,14 @@ test("calibrate the duel judge", async () => {
   const twice = async <T,>(f: () => Promise<T>) => { for (let k = 0; ; k++) { try { return await f(); } catch (e) { if (k >= 3) throw e; await new Promise((r) => setTimeout(r, 3000 * (k + 1))); } } };
   type Tally = { first: number; second: number; draws: number; failed: number };
   const blank = (): Tally => ({ first: 0, second: 0, draws: 0, failed: 0 });
-  const out: Record<string, { old: { a: number; b: number; draws: number; first_read_wins: number; second_read_wins: number; brain: Tally }; new: { position: Tally; a: number; b: number; brain: Tally; by: Record<string, number>; both_right_equal_words: number } }> = {};
+  const out: Record<string, { old: { a: number; b: number; draws: number; first_read_wins: number; second_read_wins: number; brain: Tally }; new: { position: Tally; a: number; b: number; brain: Tally; by: Record<string, number> } }> = {};
+  // every duel's judgement, so the table can be recomputed under another rule without new calls
+  const rows: Array<Record<string, unknown>> = [];
   const jobs = PAIRS.flatMap(([x, y]) => riddles.map((r, k) => ({ x, y, r, k })));
   let done = 0;
   const one = async (j: (typeof jobs)[number]) => {
     const key = `${j.x.slice(4)}-${j.y.slice(4)}`;
-    const o = (out[key] ??= { old: { a: 0, b: 0, draws: 0, first_read_wins: 0, second_read_wins: 0, brain: blank() }, new: { position: blank(), a: 0, b: 0, brain: blank(), by: {}, both_right_equal_words: 0 } });
+    const o = (out[key] ??= { old: { a: 0, b: 0, draws: 0, first_read_wins: 0, second_read_wins: 0, brain: blank() }, new: { position: blank(), a: 0, b: 0, brain: blank(), by: {} } });
     // pet A (the challenger, read first by the old referee) is brain x on even riddles, brain y on odd ones
     const xIsA = j.k % 2 === 0;
     const [tierA, tierB] = xIsA ? [j.x, j.y] : [j.y, j.x];
@@ -57,11 +59,11 @@ test("calibrate the duel judge", async () => {
       }
       // the new rule: a random seed sets the order, the judge says who is right, the rule decides
       const seed = randomBytes(32).toString("hex");
-      const bFirst = decide(seed, pa.answer, pb.answer, false, false).order === "b_first";
+      const bFirst = decide(seed, false, false).order === "b_first";
       const v = await twice(() => signedDuelJudgement(judge, label, j.r, bFirst ? "1" : "8", bFirst ? pb.answer : pa.answer, bFirst ? "8" : "1", bFirst ? pa.answer : pb.answer));
-      const d = decide(seed, pa.answer, pb.answer, v.correct1, v.correct2);
+      const d = decide(seed, v.correct1, v.correct2);
+      rows.push({ pair: key, riddle: j.r.id, a_is_first_brain: xIsA, seed, old: old.winner, correct_a: d.correct.a, correct_b: d.correct.b, order: d.order });
       o.new.by[d.by] = (o.new.by[d.by] ?? 0) + 1;
-      if (d.by === "tiebreak") o.new.both_right_equal_words++;
       if (d.winner === "draw") { o.new.position.draws++; o.new.brain.draws++; }
       else {
         o.new[d.winner]++;
@@ -81,8 +83,9 @@ test("calibrate the duel judge", async () => {
   const res = {
     measured_at: new Date().toISOString(),
     riddles: riddles.length,
-    note: "Signed path (pinned enclaves). old = the duel referee, pet A always read first (live until the judge); new = the duel judge in a seeded order, correctness only, fewer words wins, equal goes to the seed. position.first = the pet read first won; brain.first = the first brain named in the pair won (pet A alternates between the two brains).",
+    note: "Signed path (pinned enclaves). old = the duel referee, pet A always read first (live until the judge); new = the duel judge in a seeded order, correctness only, both right goes to the seed. position.first = the pet read first won; brain.first = the first brain named in the pair won (pet A alternates between the two brains).",
     pairs: out,
+    rows,
   };
   writeFileSync(`${root}content/duel-judge-odds.json`, JSON.stringify(res, null, 2) + "\n");
   console.log(JSON.stringify(out));

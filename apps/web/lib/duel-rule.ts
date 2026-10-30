@@ -8,12 +8,10 @@ import { createHash } from "node:crypto";
    - the duel's draw seed sets the reading order: bit 0 of sha256(seed ‖ "order"), 1 lists pet B first;
    - the judge only says whether each reply is correct ({"correct_1", "correct_2", "reason"}), under
      its own prompt (DUEL_JUDGE_PROMPT, registered as "duel_judge"; Sunday matches keep theirs);
-   - the contract decides: one right wins; both right, the answer with fewer words wins; the same number
-     of words, bit 0 of sha256(seed ‖ "tie") (1: pet B); both wrong, a draw (stakes back).
-   A word is a run of letters and digits (Unicode Alphabetic or Numeric, as Rust's is_alphanumeric), so
-   punctuation, spacing, markdown and emoji never count. Words, not characters: a shorter synonym doesn't
-   beat a longer one by a letter, only a plainer answer beats a padded one, and equal answers go to the
-   seed (a fair coin). Neither pet can play it: each answers with the fixed prompt inside its enclave.
+   - the contract decides: one right wins; both right, bit 0 of sha256(seed ‖ "tie") decides (1: pet B), a
+     fair coin nobody knows before the draw; both wrong, a draw (stakes back).
+   Not "the shorter answer wins" (Isaac, 30 Oct): measured, it rewarded the terser model, so a small brain
+   beat a medium one 28 to 18, and levelling up would hurt.
    Change a shape here only together with the contract. No server-only imports (tests, pnpm verify). */
 
 export const DUEL_JUDGE_PROMPT =
@@ -53,39 +51,28 @@ export function readJudge(responseText: string): { correct1?: boolean; correct2?
 /** Bit 0 of sha256(seed ‖ tag), seed in hex: "order" (true: pet B is read first), "tie" (true: pet B wins). */
 export const seedBit = (seedHex: string, tag: "order" | "tie") => (sha(Buffer.concat([Buffer.from(seedHex, "hex"), Buffer.from(tag, "utf8")]))[0] & 1) === 1;
 
-/** Words in an answer: runs of letters and digits. */
-export const words = (s: string) => (s.match(/[\p{Alphabetic}\p{N}]+/gu) ?? []).length;
-
 export type Decision = {
   winner: "a" | "b" | "draw";
-  by: "only_correct" | "shorter" | "tiebreak" | "both_wrong";
+  by: "only_correct" | "tiebreak" | "both_wrong";
   order: "a_first" | "b_first";
   correct: { a: boolean; b: boolean };
-  words: { a: number; b: number };
   tiebreak: "a" | "b" | null;
 };
 
-/** The contract's decision from both answers, the judge's flags (in reading order) and the seed. */
-export function decide(seedHex: string, answerA: string, answerB: string, correct1: boolean, correct2: boolean): Decision {
+/** The contract's decision from the judge's flags (in reading order) and the seed. */
+export function decide(seedHex: string, correct1: boolean, correct2: boolean): Decision {
   const bFirst = seedBit(seedHex, "order");
   const tieB = seedBit(seedHex, "tie");
   const correct = bFirst ? { a: correct2, b: correct1 } : { a: correct1, b: correct2 };
-  const w = { a: words(answerA), b: words(answerB) };
-  const base = { order: bFirst ? ("b_first" as const) : ("a_first" as const), correct, words: w, tiebreak: null };
+  const base = { order: bFirst ? ("b_first" as const) : ("a_first" as const), correct, tiebreak: null };
   if (correct.a !== correct.b) return { ...base, winner: correct.a ? "a" : "b", by: "only_correct" };
   if (!correct.a) return { ...base, winner: "draw", by: "both_wrong" };
-  if (w.a !== w.b) return { ...base, winner: w.a < w.b ? "a" : "b", by: "shorter" };
   return { ...base, winner: tieB ? "b" : "a", by: "tiebreak", tiebreak: tieB ? "b" : "a" };
 }
 
-/** One line for people: "Both right; Mochi's answer was shorter (1 word vs 6)". */
+/** One line for people: "Both right; the draw picked Biscuit". */
 export function decisionLine(d: Decision, names: { a: string; b: string }): string {
-  const w = (n: number) => `${n} word${n === 1 ? "" : "s"}`;
   if (d.by === "only_correct") return `Only ${names[d.winner as "a" | "b"]} was right`;
   if (d.by === "both_wrong") return "Neither was right, so the stakes go back";
-  if (d.by === "shorter") {
-    const win = d.winner as "a" | "b", lose = win === "a" ? "b" : "a";
-    return `Both right; ${names[win]}'s answer was shorter (${w(d.words[win])} vs ${d.words[lose]})`;
-  }
-  return `Both right in ${w(d.words.a)}; the draw picked ${names[d.winner as "a" | "b"]}`;
+  return `Both right; the draw picked ${names[d.winner as "a" | "b"]}`;
 }

@@ -84,7 +84,7 @@ export type SignedDuelProof = {
   tiers: { a: string; b: string }; answers: { a: AnswerProof; b: AnswerProof }; verdict: MatchProof;
   /** a drawn duel: the chain's draw and the riddle's Merkle proof in its pool */
   draw?: { pools_version: number; pool: number; root: string; size: number; seed: string; index: number; proof: string[] };
-  /** a judged duel (rule 2): the reading order, each pet's correctness, the word counts and the tie-break */
+  /** a judged duel (rule 2): the reading order, each pet's correctness and the tie-break */
   decision?: Decision;
 };
 
@@ -93,7 +93,7 @@ export type DuelPins = {
   level_a: number; level_b: number; tier_a: string; tier_b: string;
   pet_a: PinnedSigner & { version: number }; pet_b: PinnedSigner & { version: number }; referee: PinnedSigner & { version: number };
   riddle_hash: string | null; label: string;
-  /** 1: the duel referee picks the winner; 2: the duel judge (seeded order, correctness only, shorter answer wins) */
+  /** 1: the duel referee picks the winner; 2: the duel judge (seeded order, correctness only, the seed decides between two right answers) */
   rule?: number;
 };
 const missingMethod = (e: unknown) => /MethodNotFound|MethodResolveError|does not exist while viewing/i.test(e instanceof Error ? e.message : String(e));
@@ -400,9 +400,9 @@ async function runDuelOnce(duelId: number, owner?: { pet: string; answer: string
       const seed = drawProof?.seed;
       if (pins.rule === 2 && !seed) throw new Error(`duel #${duelId}: a judged duel needs its draw`);
       const judge = async (signer: PinnedSigner, slot: string, pa: string, pb: string, r: RiddleReveal, ra: string, rb: string): Promise<Verdict> => {
-        const bFirst = decide(seed!, ra, rb, false, false).order === "b_first";
+        const bFirst = decide(seed!, false, false).order === "b_first";
         const j = await signedDuelJudgement(signer, slot, r, bFirst ? pb : pa, bFirst ? rb : ra, bFirst ? pa : pb, bFirst ? ra : rb);
-        const d = decide(seed!, ra, rb, j.correct1, j.correct2);
+        const d = decide(seed!, j.correct1, j.correct2);
         return { winner: d.winner, reason: `${decisionLine(d, { a: a.name, b: b.name })}. ${j.reason}`, proof: j.proof, decision: d };
       };
       const { pa, pb, v } = await playSignedDuel(

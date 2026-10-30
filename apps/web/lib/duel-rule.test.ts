@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { createHash } from "node:crypto";
-import { DUEL_JUDGE_PROMPT, decide, decisionLine, duelJudgePromptSha, judgeRequest, readJudge, seedBit, words } from "./duel-rule";
+import { DUEL_JUDGE_PROMPT, decide, decisionLine, duelJudgePromptSha, judgeRequest, readJudge, seedBit } from "./duel-rule";
 import { MATCH_REFEREE_PROMPT } from "./signed-rules";
 
 /* The duel judge against the arena contract's own vectors (contracts/arena/src/tests.rs,
@@ -21,9 +21,7 @@ describe("the duel judge", () => {
     expect(sha(JSON.stringify(j))).toBe("2d6cc4e4ee776cb684c976a7d771073d03291ba39e61c040d183a35398530703");
     expect(Object.keys(JSON.parse(judgeRequest("m", "d", r, "1", "x", "2", "y").messages[1].content))).toEqual(["duel", "riddle", "answer", "accepted", "pet_1", "reply_1", "pet_2", "reply_2"]);
   });
-  it("counts words and reads the seed like the contract", () => {
-    const table: Array<[string, number]> = [["A candle.", 2], ["  candle  ", 1], ["It's an icicle!", 4], ["**Icicle** — a spike of ice", 5], ["", 0], ["...", 0], ["Ünïcödé 42 x", 3], ["café-au-lait", 3], ["🐶 dog", 1]];
-    for (const [t, n] of table) expect(words(t)).toBe(n);
+  it("reads the seed like the contract", () => {
     const seed = (x: number) => Buffer.alloc(32, x).toString("hex");
     expect([seedBit(seed(7), "order"), seedBit(seed(7), "tie")]).toEqual([true, true]);
     expect([seedBit(seed(3), "order"), seedBit(seed(3), "tie")]).toEqual([false, false]);
@@ -31,14 +29,16 @@ describe("the duel judge", () => {
   it("decides as the contract does, in reading order", () => {
     const s7 = Buffer.alloc(32, 7).toString("hex"), s3 = Buffer.alloc(32, 3).toString("hex");
     // seed 7 reads pet B first: correct_1 is pet B's
-    expect(decide(s7, "A snowman.", "Icicle.", true, false)).toMatchObject({ winner: "b", by: "only_correct", order: "b_first", correct: { a: false, b: true } });
-    expect(decide(s3, "Icicle.", "It is surely an icicle, of course.", true, true)).toMatchObject({ winner: "a", by: "shorter", words: { a: 1, b: 7 } });
-    expect(decide(s7, "An icicle.", "The icicle!", true, true)).toMatchObject({ winner: "b", by: "tiebreak", tiebreak: "b" });
-    expect(decide(s3, "An icicle.", "The icicle!", true, true)).toMatchObject({ winner: "a", by: "tiebreak", tiebreak: "a" });
-    expect(decide(s3, "x", "y", false, false)).toMatchObject({ winner: "draw", by: "both_wrong" });
+    expect(decide(s7, true, false)).toMatchObject({ winner: "b", by: "only_correct", order: "b_first", correct: { a: false, b: true } });
+    expect(decide(s3, true, false)).toMatchObject({ winner: "a", by: "only_correct", order: "a_first" });
+    // both right: the seed's tie bit, whatever was said
+    expect(decide(s7, true, true)).toMatchObject({ winner: "b", by: "tiebreak", tiebreak: "b" });
+    expect(decide(s3, true, true)).toMatchObject({ winner: "a", by: "tiebreak", tiebreak: "a" });
+    expect(decide(s3, false, false)).toMatchObject({ winner: "draw", by: "both_wrong" });
     const names = { a: "Mochi", b: "Biscuit" };
-    expect(decisionLine(decide(s3, "Icicle.", "It is an icicle, plainly.", true, true), names)).toBe("Both right; Mochi's answer was shorter (1 word vs 5)");
-    expect(decisionLine(decide(s7, "An icicle.", "The icicle!", true, true), names)).toBe("Both right in 2 words; the draw picked Biscuit");
+    expect(decisionLine(decide(s7, true, true), names)).toBe("Both right; the draw picked Biscuit");
+    expect(decisionLine(decide(s7, false, true), names)).toBe("Only Mochi was right");
+    expect(decisionLine(decide(s3, false, false), names)).toBe("Neither was right, so the stakes go back");
   });
   it("reads a verdict as the contract does", () => {
     const res = (content: string) => JSON.stringify({ id: "x", choices: [{ message: { content } }] });

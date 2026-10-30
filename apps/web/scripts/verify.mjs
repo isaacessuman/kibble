@@ -10,7 +10,7 @@
    - the arena's duel riddle pools are the published bank, and every drawn duel's riddle is the leaf at
      the pick its block's randomness gave (and the one the duel settled with);
    - every judged duel (30 Oct rule) was read in the order its seed set, and its winner follows from the
-     judge's signed flags, the pets' signed answers (shorter wins) and the seed's tie-break;
+     judge's signed flags and, when both pets were right, the seed's tie-break;
    - which admin rulings are announced and waiting, and which keys can still upgrade a contract.
    Usage: pnpm verify            (or: node apps/web/scripts/verify.mjs --site https://playkibble.com) */
 
@@ -170,7 +170,6 @@ async function adminPowers(list) {
 
 // --- the duel judge's rule, the same as contracts/arena/src/signed.rs and apps/web/lib/duel-rule.ts
 const seedBit = (seedHex, tag) => (sha(Buffer.concat([Buffer.from(seedHex, "hex"), Buffer.from(tag, "utf8")]))[0] & 1) === 1;
-const words = (t) => (t.match(/[\p{Alphabetic}\p{N}]+/gu) ?? []).length;
 const signerOf = async (model, call) => (await recoverMessageAddress({ message: `${model}:${sha(Buffer.from(call.request_text, "utf8")).toString("hex")}:${sha(Buffer.from(call.response_text, "utf8")).toString("hex")}`, signature: call.signature.startsWith("0x") ? call.signature : `0x${call.signature}` })).toLowerCase();
 const contentOf = (responseText) => JSON.parse(responseText).choices[0].message.content;
 
@@ -191,10 +190,10 @@ async function judgedDuel(id, seed, duel) {
   const v = JSON.parse(contentOf(t.verdict.response_text).replace(/^[^{]*/, "").replace(/[^}]*$/, ""));
   const flag = (x) => (typeof x === "boolean" ? x : /^(true|yes)$/i.test(String(x)));
   const [c1, c2] = [flag(v.correct_1), flag(v.correct_2)];
-  const ca = bFirst ? c2 : c1, cb = bFirst ? c1 : c2, wa = words(a), wb = words(b);
-  const winner = ca !== cb ? (ca ? "a" : "b") : !ca ? "draw" : wa !== wb ? (wa < wb ? "a" : "b") : seedBit(seed, "tie") ? "b" : "a";
+  const ca = bFirst ? c2 : c1, cb = bFirst ? c1 : c2;
+  const winner = ca !== cb ? (ca ? "a" : "b") : !ca ? "draw" : seedBit(seed, "tie") ? "b" : "a";
   if (winner !== chainWinner) return `duel ${id}: the rule gives ${winner}, the chain says ${chainWinner}`;
-  const how = ca !== cb ? `only ${winner.toUpperCase()} right` : !ca ? "both wrong" : wa !== wb ? `both right, ${winner.toUpperCase()} shorter (${Math.min(wa, wb)} vs ${Math.max(wa, wb)} words)` : `both right in ${wa} words, seed tie-break ${winner.toUpperCase()}`;
+  const how = ca !== cb ? `only ${winner.toUpperCase()} right` : !ca ? "both wrong, a draw" : `both right, the seed picked ${winner.toUpperCase()}`;
   return { ok: `duel ${id}: read ${bFirst ? "B" : "A"} first as its seed set; ${how}` };
 }
 

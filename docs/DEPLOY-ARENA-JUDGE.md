@@ -21,16 +21,13 @@ reads first far more often (see **Measurement** below). From this upgrade:
   `reply_2`).
 - **Result, computed by the contract** (`signed::decide`):
   - exactly one right: that pet wins;
-  - both right: the answer with fewer words wins. A word is a run of letters and digits (Unicode
-    Alphabetic or Numeric, Rust's `is_alphanumeric`; the app's `/[\p{Alphabetic}\p{N}]+/gu`), counted
-    over the pet's whole signed reply. Words, not characters, so punctuation, markdown and emoji never
-    count and a shorter synonym doesn't win by a letter: only a plainer answer beats a padded one. Neither
-    pet can play it: each answers with the fixed prompt inside its enclave;
-  - the same number of words: bit 0 of `sha256(seed ‖ "tie")` decides (1: pet B);
+  - both right: bit 0 of `sha256(seed ‖ "tie")` decides (1: pet B), a fair coin nobody knows before the
+    draw. Not "the shorter answer wins" (Isaac, 30 Oct): measured below, it rewarded the terser model, so a
+    small brain beat a medium one 28 to 18, and levelling up would hurt. Length plays no part;
   - both wrong: a draw, stakes back as today.
-- **Recorded:** `duel_settled_signed` carries `rule`, `order`, `correct_a`/`correct_b`, `words_a`/`words_b`,
-  `tiebreak` and `decided_by`; the duel's `reason` starts with the decision ("Both right; pet 8's answer
-  was shorter (1 vs 6 words).") followed by the judge's sentence.
+- **Recorded:** `duel_settled_signed` carries `rule`, `order`, `correct_a`/`correct_b`, `tiebreak` and
+  `decided_by` (`only_correct`, `tiebreak`, `both_wrong`); no word counts. The duel's `reason` starts with
+  the decision ("Both right; the draw picked pet 2.") followed by the judge's sentence.
 - **Odds duel markets:** unchanged. The arena still records `winner` a / b / draw and the drawn riddle's
   hash, which is what `resolve_duel` reads; a draw still voids the market. No odds redeploy.
 - **Pools up to 4096 riddles** (`draw::MAX_POOL`, was 256). A proof is then 12 hashes: measured at about
@@ -45,24 +42,19 @@ reads first far more often (see **Measurement** below). From this upgrade:
   settle_duel_signed, draw_duel_riddle, hold_duel_draw, propose_riddle_pools`.
 
 App: the runner asks the judge in the seed's order (`signedDuelJudgement`) and settles with the same
-`settle_duel_signed` call; the transcript keeps the decision; the duel page shows it ("Both right; Mochi's
-answer was shorter (1 word vs 6)", "Both right in 2 words; the draw picked Biscuit") with a ✓ after
-recomputing it from the signed bytes; `pnpm verify` re-checks each judged duel: every signature against its
-pinned enclave, the reading order against the seed, the word counts, the tie-break and the winner on chain.
+`settle_duel_signed` call; the transcript keeps the decision; the duel page shows it ("Only Mochi was
+right", "Both right; the draw picked Biscuit") with a ✓ after recomputing it from the signed bytes;
+`pnpm verify` re-checks each judged duel: every signature against its pinned enclave, the reading order
+against the seed, the judge's flags, the tie-break and the winner on chain.
 
 ## Build
 
-Reproducible (`cargo near build reproducible-wasm`) of commit `65ce029`, from a fresh clone (cargo-near
-can't build inside a git worktree): 450,856 bytes, sha256 hex
-`65014340d6924b7adfb2e19f45eafa08771ef87c8ff4c1c70be230ef4b97f6f0`, bs58
-`7oHJ4kiuDoys52R4dTeD8SSTJGJ8myTRgVtCwwAPtSzB`. Live before: `EJQcTFVTbmYhk7i9fBvw493VpaXVvNATU4JqsWV2Rojm`
-(437,479 bytes): 13,377 bytes more, about 0.13 NEAR more locked. On 30 Oct the arena held 5.488 NEAR with
-456,308 bytes used: about 0.7 NEAR stays free, no top-up needed. Storage: one new side map (`DuelRules`, a
+BUILD_NUMBERS Storage: one new side map (`DuelRules`, a
 byte per judged duel), no migration.
 
-Tests: arena 126 (7 new for the judge, 2 for the pools), app vitest 122 (`lib/duel-rule.test.ts` against the contract's
-vectors: prompt hash, request bytes, word counts, seed bits, decisions; `lib/arena-signed.test.ts`: the
-runner asks in the seed's order and settles on the rule).
+Tests: arena 125 (6 for the judge, 2 for the pools), app vitest 122 (`lib/duel-rule.test.ts` against the
+contract's vectors: prompt hash, request bytes, seed bits, decisions; `lib/arena-signed.test.ts`: the runner
+asks in the seed's order and settles on the rule).
 
 ## Measurement
 
@@ -73,27 +65,32 @@ rule (judge in a random seed order, the contract's decision) are then applied to
 alternates between the two brains. 16 of 104 duels failed on enclave errors after four tries (13
 small-small, 3 small-medium) and are left out.
 
-| Pair (decided duels) | Rule | Read first wins | Read second wins | Draws | Brain 1 / brain 2 |
-|---|---|---|---|---|---|
-| small–small (39) | old | 9 | 3 | 27 | 6 / 6 |
-| small–small (39) | new | 15 | 22 | 2 | 18 / 19 |
-| small–medium (49) | old | 15 | 14 | 20 | small 11 / medium 18 |
-| small–medium (49) | new | 21 | 25 | 3 | small 28 / medium 18 |
+Measured under the first version of the rule (both right: fewer words wins). The judge's per-pet flags
+don't depend on that rule, so the coin-flip rule's outcomes follow from how each duel was judged:
 
-How the new rule decided: small–small 30 equal-length ties (the seed), 7 shorter, 2 both wrong;
-small–medium 30 shorter, 12 equal-length ties, 4 only one right, 3 both wrong.
+| Pair (decided duels) | Rule | Both right | One right | Both wrong (draw) | Read first wins | Read second wins | Brain 1 / brain 2 |
+|---|---|---|---|---|---|---|---|
+| small–small (39) | old referee | | | 27 draws | 9 | 3 | 6 / 6 |
+| small–small (39) | fewer words | 37 | 0 | 2 | 15 | 22 | 18 / 19 |
+| small–small (39) | **coin flip** | 37 | 0 | **2 (5%)** | ≈ 18.5 (coin) | ≈ 18.5 (coin) | ≈ 18.5 / 18.5 (coin) |
+| small–medium (49) | old referee | | | 20 draws | 15 | 14 | small 11 / medium 18 |
+| small–medium (49) | fewer words | 42 | 4 | 3 | 21 | 25 | small 28 / medium 18 |
+| small–medium (49) | **coin flip** | 42 | 4 | **3 (6%)** | ≈ 23 | ≈ 23 | **≈ 21–25 each** (42 coins + 4 one-right) |
 
-- **Position bias:** gone. The old referee gave 9 of 12 decided small–small duels to the pet it read first;
-  the new rule gives 15 to the first read and 22 to the second (the order is the seed's, and so are most
-  results here: two pets on the same model mostly give the same answer).
-- **Draws:** from 27 of 39 and 20 of 49 to 2 and 3. The old referee called two correct, near-identical
-  answers a draw (stakes back); now a draw needs both answers wrong.
-- **Watch: brain size.** Between a small and a medium pet, the old referee favoured the medium brain
-  (18 to 11); "shorter wins" now favours the small one (28 to 18), because Qwen3.8-27B answers more tersely
-  than Qwen3.6-35B ("A candle." against "The answer is a candle."). Both are usually right, so length
-  decides. That is the opposite of "a bigger brain wins more". Opening odds for duel markets
-  (`lib/opening-odds.ts`, from `content/duel-odds.json`) should be re-measured on the judge before they
-  price judged duels.
+The run kept totals, not each duel's flags and seed, so the coin-flip splits are expectations: 42 of the
+46 decided small–medium duels are a fair coin (expected 21 each); which brain was alone in being right
+in the other 4 isn't in the totals. The calibration script now keeps every duel's flags and seed (`rows`),
+so a rerun (about 400 signed calls) would give exact counts.
+
+- **Position bias:** gone. The old referee gave 9 of 12 decided small–small duels to the pet it read first.
+  Under the coin flip the reading order can't matter: only the judge's per-pet flags and the seed decide.
+- **Draws:** from 27 of 39 and 20 of 49 (the old referee drew two right, near-identical answers) to 2 and 3:
+  a draw now needs both answers wrong.
+- **Brain size:** with both pets right in 37 of 39 and 42 of 46 decided duels, almost every duel is a coin
+  flip, small or medium: a bigger brain wins more only on the few riddles one pet gets wrong. It no longer
+  loses for being wordy, but the levels count for little on these riddles; harder pools would let the
+  difference show. Opening odds for duel markets (`lib/opening-odds.ts`, from `content/duel-odds.json`)
+  should be set near even for judged duels.
 
 ## Steps (Isaac, auto mode off)
 

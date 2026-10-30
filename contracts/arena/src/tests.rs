@@ -2879,7 +2879,7 @@ mod signed_duels {
 
     // ---------------------------------------------------------- the duel judge (30 Oct)
 
-    use crate::signed::{decide, judge_request, seed_bit, words, Decided, Pick};
+    use crate::signed::{decide, judge_request, seed_bit, Decided, Pick};
 
     const JUDGE_PROMPT: &str = "You are the judge of a riddle duel. Say only whether each reply is correct.";
 
@@ -2921,16 +2921,11 @@ mod signed_duels {
     #[test]
     fn words_and_the_rule_are_the_apps() {
         // lib/duel-rule.test.ts holds the same table
-        for (text, n) in [("A candle.", 2), ("  candle  ", 1), ("It's an icicle!", 4), ("**Icicle** — a spike of ice", 5), ("", 0), ("...", 0), ("Ünïcödé 42 x", 3), ("café-au-lait", 3), ("🐶 dog", 1)] {
-            assert_eq!(words(text), n, "{:?}", text);
-        }
-        assert_eq!(decide(true, false, 9, 1, true), (Pick::A, Decided::OnlyCorrect));
-        assert_eq!(decide(false, true, 1, 9, false), (Pick::B, Decided::OnlyCorrect));
-        assert_eq!(decide(false, false, 1, 1, true), (Pick::Draw, Decided::BothWrong));
-        assert_eq!(decide(true, true, 2, 6, true), (Pick::A, Decided::Shorter));
-        assert_eq!(decide(true, true, 6, 2, false), (Pick::B, Decided::Shorter));
-        assert_eq!(decide(true, true, 3, 3, false), (Pick::A, Decided::Tiebreak));
-        assert_eq!(decide(true, true, 3, 3, true), (Pick::B, Decided::Tiebreak));
+        assert_eq!(decide(true, false, true), (Pick::A, Decided::OnlyCorrect));
+        assert_eq!(decide(false, true, false), (Pick::B, Decided::OnlyCorrect));
+        assert_eq!(decide(false, false, true), (Pick::Draw, Decided::BothWrong));
+        assert_eq!(decide(true, true, false), (Pick::A, Decided::Tiebreak));
+        assert_eq!(decide(true, true, true), (Pick::B, Decided::Tiebreak));
         // the seed bits, against the app's vectors
         assert_eq!((seed_bit(&[7u8; 32], "order"), seed_bit(&[7u8; 32], "tie")), (true, true));
         assert_eq!((seed_bit(&[3u8; 32], "order"), seed_bit(&[3u8; 32], "tie")), (false, false));
@@ -2958,28 +2953,18 @@ mod signed_duels {
     }
 
     #[test]
-    fn both_right_the_shorter_answer_wins() {
-        let seed = seed_with(false, false);
-        let mut c = setup_fresh_without_pools();
-        let (id, r, proof) = judged_duel(&mut c, seed);
-        let (short, long) = ("Icicle.", "It is surely an icicle, of course.");
-        let v = judged(id, &r, seed, long, short, true, true);
-        let _ = settle_judged(&mut c, id, &r, &proof, long, short, v);
-        let d = c.get_duel(id).unwrap();
-        assert_eq!(d.winner, Some(Winner::B), "pet B's one word beats pet A's seven, though A was read first");
-        assert!(d.reason.as_deref().unwrap().starts_with("Both right; pet 2's answer was shorter (1 vs 7 words)."), "{:?}", d.reason);
-    }
-
-    #[test]
-    fn equal_length_goes_to_the_seed_and_both_wrong_is_a_draw() {
-        for tie_b in [false, true] {
-            let seed = seed_with(true, tie_b);
+    fn both_right_goes_to_the_seed_whatever_the_length_and_both_wrong_is_a_draw() {
+        for (b_first, tie_b) in [(false, false), (false, true), (true, false), (true, true)] {
+            let seed = seed_with(b_first, tie_b);
             let mut c = setup_fresh_without_pools();
             let (id, r, proof) = judged_duel(&mut c, seed);
-            let v = judged(id, &r, seed, "An icicle.", "The icicle!", true, true);
-            let _ = settle_judged(&mut c, id, &r, &proof, "An icicle.", "The icicle!", v);
-            assert_eq!(c.get_duel(id).unwrap().winner, Some(if tie_b { Winner::B } else { Winner::A }));
-            assert!(c.get_duel(id).unwrap().reason.clone().unwrap().starts_with("Both right in 2 words; the draw picked pet"));
+            // a one-word answer against a seven-word one: length counts for nothing
+            let (short, long) = ("Icicle.", "It is surely an icicle, of course.");
+            let v = judged(id, &r, seed, long, short, true, true);
+            let _ = settle_judged(&mut c, id, &r, &proof, long, short, v);
+            let d = c.get_duel(id).unwrap();
+            assert_eq!(d.winner, Some(if tie_b { Winner::B } else { Winner::A }));
+            assert!(d.reason.clone().unwrap().starts_with(&format!("Both right; the draw picked pet {}.", if tie_b { 2 } else { 1 })), "{:?}", d.reason);
         }
         let seed = seed_with(false, true);
         let mut c = setup_fresh_without_pools();
