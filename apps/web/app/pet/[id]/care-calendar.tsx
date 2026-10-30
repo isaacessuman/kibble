@@ -43,7 +43,7 @@ export function CareCalendar({ pet, record, form }: { pet: Pet; record: CareReco
         {stats.map(([k, v]) => <div key={k} className="kb-care__row"><span>{k}</span><b>{v}</b></div>)}
         <p className="small" style={{ margin: 0 }}>
           {form ? <>Grew up <b style={{ color: FORMS[form].color }}>{FORMS[form].name}</b>. {FORMS[form].rule}</> :
-            <>Heading for <b style={{ color: FORMS[heading].color }}>{FORMS[heading].name}</b> at level 5. {heading === "cherished" ? `Stay at ${CHERISHED_MAX_MISSES} or fewer hungry days to keep it (${misses} so far).` : FORMS[heading].rule}</>}
+            <>Heading for <b style={{ color: FORMS[heading].color }}>{FORMS[heading].name}</b> at level 5. {heading === "cherished" ? `Stay at ${CHERISHED_MAX_MISSES} or fewer hungry or asleep days to keep it (${misses} so far).` : FORMS[heading].rule}</>}
         </p>
       </div>
       </div>

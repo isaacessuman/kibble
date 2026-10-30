@@ -52,11 +52,11 @@ test("chat: a private reply with proof, charged on chain", async ({ page }) => {
   await page.goto(`/pet/${s.petId}`);
   const box = page.getByPlaceholder(`Say something to ${s.petName}`);
   await expect(box).toBeEnabled({ timeout: 60_000 }); // the guest key signs in by itself
-  const before = await page.locator("text=-$0.004").count();
+  const before = await page.locator("text=/^-0\\.\\d+ NEAR$/").count();
   await box.fill("Hello, one short sentence please.");
   await page.getByRole("button", { name: "Send", exact: true }).click();
   // wait for the new reply (one more cost tick), not just the proof line from an earlier reply
-  await expect.poll(async () => page.locator("text=-$0.004").count(), { timeout: 90_000 }).toBeGreaterThan(before);
+  await expect.poll(async () => page.locator("text=/^-0\\.\\d+ NEAR$/").count(), { timeout: 90_000 }).toBeGreaterThan(before);
   await expect(page.getByText("Show proof")).toBeVisible({ timeout: 30_000 });
   await page.getByText("Show proof").click();
   await expect(page.getByText(/^Qwen\//).first()).toBeVisible(); // the model id in the proof

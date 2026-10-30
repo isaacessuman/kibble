@@ -28,7 +28,7 @@ export default async function LetterPage({ params }: { params: Promise<{ id: str
   return (
     <>
       <Nav />
-      <PageHero compact eyebrow="The daily letter" tone="sky" art={renderFor(pet)} artAlt={pet.name} title={`${pet.name} writes every morning.`} lede="What happened, how it feels, one small ask. Written from its diary inside the enclave after the town's daily round, and not charged to the pet: letters are a gift, for its owner only." />
+      <PageHero compact eyebrow="The daily letter" tone="sky" art={renderFor(pet)} artAlt={pet.name} title={`${pet.name} writes every morning.`} lede="What happened, how it feels, one small ask. Written once a day from its diary by its private model on NEAR AI Cloud, and not charged to the pet. Only its owner can read the letters." />
       <main className="lt">
         <LetterClient pet={{ id: pet.id, name: pet.name, owner: pet.owner ?? "" }} telegram={telegramConfigured() && !!BOT} />
       </main>

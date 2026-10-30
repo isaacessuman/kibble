@@ -76,7 +76,7 @@ export function Wardrobe({ pet, token, onDressed }: { pet: Pet; token: string; o
               })}
             </div>
           </div>
-          <span className="small muted">One thing per slot: head, neck, face. Bought things stay in {pet.name}&apos;s wardrobe for good and are written on the NFT; the picture it shows in wallets changes with them. Clothes are paid from the bowl into the treasury.</span>
+          <span className="small muted">One thing per slot: head, neck, face. Bought things stay in {pet.name}&apos;s wardrobe for good and are written on the NFT; the picture it shows in wallets changes with them. Clothes are paid from the bowl into the treasury, and only your own signature can buy or change them: Kibble&apos;s server can&apos;t spend the bowl on clothes.</span>
           {error && <Strip tone="warn">{error}</Strip>}
           <div className="row" style={{ gap: 10, alignItems: "center", flexWrap: "wrap" }}>
             <Button size="sm" onClick={apply} disabled={busy || !changed || items.length === 0}>{busy ? "Dressing" : buying.length ? `Buy and wear · ${cost.toFixed(3).replace(/0+$/, "").replace(/\.$/, "")} NEAR` : picked.length ? "Wear these" : "Take everything off"}</Button>

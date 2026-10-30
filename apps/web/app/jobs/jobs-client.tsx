@@ -149,7 +149,7 @@ export function JobsClient({ jobs, pets }: { jobs: JobCard[]; pets: Pet[] }) {
     setMsg({ tone: "chain", text: "Confirm in your wallet. The bounty goes to the pet's bowl." });
     try {
       await wallet.call(ARENA, "accept", { job_id: jobId, rating }, "0", "100000000000000");
-      done("Paid. The pet ate the bounty and its rating grew.");
+      done(`Paid. ${100 - JOB_FEE_PERCENT}% of the bounty went into the pet's bowl, and your rating is on its record.`);
     } catch (e) {
       fail(e, "Could not accept");
     }
@@ -265,7 +265,7 @@ export function JobsClient({ jobs, pets }: { jobs: JobCard[]; pets: Pet[] }) {
                         {hireHref && job.status !== "delivered" && (
                           <div className="row" style={{ gap: 8 }}>
                             <Button href={hireHref} size="sm" variant="secondary">Hire {pet!.name} again by API</Button>
-                            <span className="small muted">Same kind of work, 0.01 NEAR straight into its bowl.</span>
+                            <span className="small muted">Same kind of work for a 0.01 NEAR feed into its bowl (less the 2% feed fee).</span>
                           </div>
                         )}
                       </div>

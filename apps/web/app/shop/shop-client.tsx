@@ -330,7 +330,7 @@ export function ShopClient() {
             <>
               {buys.length > 0 && <div className="ft-pay" role="radiogroup" aria-label="Pay from"><label><input type="radio" checked={pay === "bowl"} onChange={() => setPay("bowl")} /> {mine.name}&rsquo;s bowl</label><label><input type="radio" checked={pay === "wallet"} onChange={() => setPay("wallet")} disabled={!isWalletOwner} /> My wallet</label></div>}
               <button type="button" className="ft-btn ft-btn--holo" disabled={busy || (!buys.length && !wears.length) || !data?.catalogue} onClick={() => void checkout()}>{busy ? "One moment…" : buys.length ? `Buy for ${mine.name} · ${fmt(total)} NEAR` : `Save ${mine.name}'s look`}</button>
-              <p className="ft-small">You approve it. From the bowl it counts toward {mine.name}&rsquo;s daily cap; classic pieces always come from the bowl.</p>
+              <p className="ft-small">You sign it yourself: Kibble&rsquo;s server can&rsquo;t spend a bowl on looks. Classic pieces always come from the bowl.</p>
             </>
           ) : <p className="ft-small">{pets.length ? "Pick one of your pets above to buy for it." : <><Link href="/adopt">Adopt a pet</Link> or <button type="button" className="ft-link" onClick={() => wallet.connect().catch(() => undefined)}>connect your wallet</button> to buy.</>}</p>}
           {note && <div className={`ft-note ft-note--${note.tone}`} role="status">{note.text}</div>}
@@ -437,7 +437,7 @@ function Sponsor({ data, wallet, onDone }: { data: ShopData | null; wallet: Retu
         <div className="sh-card sh-card--gold sh-card--wide"><span className="sh-sheen" aria-hidden="true" />
           <div className="sh-sponsor__card"><span className="sh-h3">{when} · presented by {s?.sponsor ? s.sponsor.name : name.trim() || "[your name]"}</span><span className="sh-mono">champion&rsquo;s prize 0.05 + {s?.sponsor ? fmt(near(s.sponsor.amount) * 0.95) : fmt((Number(amount) || SPONSOR_MIN_NEAR) * 0.95)} NEAR</span></div>
         </div>
-        <p className="sh-small">95% goes to the champion, whoever wins, and 5% to Kibble. You get your name on the bracket, never a say in it. If the Sunday isn&rsquo;t played, you can take it back a week later.</p>
+        <p className="sh-small">95% goes to the champion, the winner of that week&rsquo;s resolved Kibble Odds market, and 5% to Kibble. You get your name on the bracket, never a say in it. If nobody is paid within a week after that Sunday, you can take it back.</p>
       </div>
       <div className="sh-panel">
         {s?.sponsor ? (
@@ -448,7 +448,7 @@ function Sponsor({ data, wallet, onDone }: { data: ShopData | null; wallet: Retu
             <label className="sh-field"><span className="sh-lbl">Added to the prize (NEAR)</span><input value={amount} onChange={(e) => setAmount(e.target.value)} inputMode="decimal" /></label>
             {err && <span className="sh-err">{err}</span>}
             <button type="submit" className="sh-btn sh-btn--holo" disabled={busy}>{busy ? "One moment…" : `Sponsor ${when}`}</button>
-            <span className="sh-small">Paid from your wallet; the contract holds it apart from the treasury until Sunday.</span>
+            <span className="sh-small">Paid from your wallet. The contract holds it apart from the treasury until it goes to the champion or back to you.</span>
           </form>
         )}
       </div>

@@ -18,7 +18,7 @@ const REWARDS = [
   { sku: "streak-bandana", name: "Streak bandana", at: "7 days", emoji: "🧣", tint: "#d4433f", img: "/shop/items/streak-bandana.webp" },
   { sku: "streak-collar", name: "Golden collar", at: "30 days", emoji: "🏅", tint: "#e0a800", img: "/shop/items/streak-collar.webp" },
   { sku: "rivalry-ribbon", name: "Rivalry ribbon", at: "win a rivalry", emoji: "🎀", tint: "#ff7a1a", img: null as string | null },
-  { sku: "circle-pin", name: "Circle pin", at: "circle, 14 days", emoji: "📌", tint: "#5a3fc4", img: null as string | null },
+  { sku: "circle-pin", name: "Circle pin", at: "3 circle friends feed in a week", emoji: "📌", tint: "#5a3fc4", img: null as string | null },
 ];
 const DOW = ["S", "M", "T", "W", "T", "F", "S"];
 const dow = (day: string) => DOW[new Date(`${day}T00:00:00Z`).getUTCDay()];
@@ -52,7 +52,7 @@ export function StreakCard({ petId, petName, owner }: { petId: string; petName: 
         {s.next && nextReward && (
           <p className="kb-streak__next">
             <span aria-hidden>{nextReward.emoji}</span>
-            <span>{s.today ? <>Come back tomorrow{s.next.left > 1 ? ` and ${s.next.left - 1} more ${s.next.left - 1 === 1 ? "day" : "days"}` : ""}</> : <>Feed or talk to {petName} today{s.next.left > 1 ? ` and ${s.next.left - 1} more ${s.next.left - 1 === 1 ? "day" : "days"}` : ""}</>} to earn the <b>{s.next.name}</b>. Miss a day and the flame goes out (one free miss a week 🧊).</span>
+            <span>{s.today ? <>Come back tomorrow{s.next.left > 1 ? ` and ${s.next.left - 1} more ${s.next.left - 1 === 1 ? "day" : "days"}` : ""}</> : <>Feed {petName} (or, if it&apos;s yours, talk to it) today{s.next.left > 1 ? ` and ${s.next.left - 1} more ${s.next.left - 1 === 1 ? "day" : "days"}` : ""}</>} to earn the <b>{s.next.name}</b>. Miss a day and the flame goes out (one free miss a week 🧊).</span>
           </p>
         )}
         <span className="kb-streak__lbl">The last 30 days</span>

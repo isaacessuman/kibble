@@ -33,7 +33,7 @@ export default async function Passport({ params }: { params: Promise<{ id: strin
           art={renderFor(pet)}
           artAlt={`${pet.name}, a ${pet.species}`}
           title={pet.name}
-          lede={<>{pet.name} has a pocket on Base that nobody else can hold: an address derived by NEAR Chain Signatures from pets.kibble.near and the path <span className="num">pet-{id}</span>. The MPC network signs only what the contract passes it, the contract passes only what {pet.name}&apos;s owner asks, and every spend leaves a stamp here.</>}
+          lede={<>{pet.name} has a pocket on Base that nobody else can hold: an address derived by NEAR Chain Signatures from pets.kibble.near and the path <span className="num">pet-{id}</span>. The MPC network signs only what the contract passes it, and the contract passes only what {pet.name}&apos;s owner asks: a USDC transfer, a plain ETH send, or cancelling a USDC allowance (never granting one). Every spend leaves a stamp here.</>}
         >
           <Badge tone="chain">NEAR Chain Signatures</Badge>
           <Badge tone="neutral">Base · USDC</Badge>

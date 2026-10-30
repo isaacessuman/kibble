@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { Badge, Button, ChatBubble, Strip, setSounds, soundsOn } from "@/components/kibble";
-import type { Pet } from "@/lib/pets";
+import { thoughtNear, type Pet } from "@/lib/pets";
 import { cachedToken } from "@/lib/chat-auth";
 
 /* Play: teach the pet a trick (owners), send it to visit another pet, and the sound switch.
@@ -76,7 +76,7 @@ export function Play({ pet, others, isOwner, onSay }: { pet: Pet; others: Pet[];
       {msg && <Strip tone={msg.tone} busy={busy !== null && msg.tone === "chain"}>{msg.text}</Strip>}
       {isOwner && (
         <div className="row play-race" style={{ justifyContent: "space-between", gap: 12, flexWrap: "wrap", padding: "14px 16px", borderRadius: 18, background: "var(--cream, #fbf7ef)", border: "1.5px solid var(--line, #e6dac3)" }}>
-          <span className="stack" style={{ gap: 2 }}><span className="title">Riddle race</span><span className="small muted">Race {pet.name} to today’s riddle. Beat it and it earns XP for cheering; lose and you owe it a piece of kibble.</span></span>
+          <span className="stack" style={{ gap: 2 }}><span className="title">Riddle race</span><span className="small muted">Race {pet.name} to today’s riddle, once a day. Beat it and it earns 20 XP for cheering; lose and it earns 10, and says you owe it a piece of kibble.</span></span>
           <Button size="sm" href="/race">Race {pet.name}</Button>
         </div>
       )}
@@ -122,7 +122,7 @@ export function Play({ pet, others, isOwner, onSay }: { pet: Pet; others: Pet[];
               {lines.map((l, i) => (
                 <div key={i} className="stack" style={{ gap: 2 }}>
                   <Badge tone={l.pet === pet.id ? "money" : "neutral"}>{l.name}</Badge>
-                  <ChatBubble from={l.pet === pet.id ? "you" : "pet"} cost={`-$0.004 from ${pet.name}`}>{l.text}</ChatBubble>
+                  <ChatBubble from={l.pet === pet.id ? "you" : "pet"} cost={`-${thoughtNear(pet.level)} NEAR from ${pet.name}`}>{l.text}</ChatBubble>
                 </div>
               ))}
             </div>

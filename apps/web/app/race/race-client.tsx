@@ -82,7 +82,7 @@ export function RaceClient({ riddle: today, seconds }: { riddle: { id: string };
   const won = result?.winner === "you";
   return (
     <>
-      <PageHero compact eyebrow="Riddle race · today's riddle" tone="coral" art="/town/places/arena.jpg" artAlt="The arena" title={pet ? `Can you beat ${pet.name}?` : "Can you beat your pet?"} lede="Same riddle, same clock. Beat your pet and it earns 20 XP for cheering you on.">
+      <PageHero compact eyebrow="Riddle race · today's riddle" tone="coral" art="/town/places/arena.jpg" artAlt="The arena" title={pet ? `Can you beat ${pet.name}?` : "Can you beat your pet?"} lede="Same riddle, same clock. Beat your pet and it earns 20 XP for cheering you on. If it wins, it earns 10. Its answer is thought in the enclave and not charged to it.">
         <Badge tone="warn">60 seconds on the clock</Badge>
         <Badge tone="neutral">one race a day</Badge>
       </PageHero>
@@ -92,7 +92,7 @@ export function RaceClient({ riddle: today, seconds }: { riddle: { id: string };
         <div className="race-cols grid" style={{ gridTemplateColumns: "1fr", gap: 24, alignItems: "start" }}>
           <div className="card stack" style={{ gap: 20 }}>
             <div className="row" style={{ justifyContent: "space-between" }}>
-              <Badge tone="private">Riddle {riddle.id.replace(/^r0*/, "")} of 52</Badge>
+              <Badge tone="private">Riddle no. {riddle.id.replace(/^r0*/, "")}</Badge>
               <span className="num small muted">{phase === "open" ? `0:${String(left).padStart(2, "0")} left` : phase === "idle" ? `${seconds} seconds` : "finished"}</span>
             </div>
             <div aria-hidden style={{ height: 10, borderRadius: 999, background: "var(--cream-200)", overflow: "hidden" }}>
@@ -118,7 +118,7 @@ export function RaceClient({ riddle: today, seconds }: { riddle: { id: string };
                 <div className="stack" style={{ gap: 6, background: won ? "var(--mint-soft)" : result.winner === "pet" ? "var(--coral-soft)" : "var(--cream-000)", borderRadius: "var(--radius-md)", padding: "18px 22px" }}>
                   <span className="label" style={{ color: won ? "var(--mint)" : "var(--coral)" }}>{won ? "You won" : result.winner === "pet" ? `${pet?.name ?? "Your pet"} was faster` : "Nobody got it"}</span>
                   <span className="body">
-                    {won ? `You answered correctly in ${(result.human.ms / 1000).toFixed(1)} s. ${pet?.name ?? "Your pet"} earns ${result.xp} XP for cheering.` : result.winner === "pet" ? `${pet?.name ?? "Your pet"} got it in ${(result.pet.ms / 1000).toFixed(1)} s. You owe it a piece of kibble (0.03 NEAR). It earns ${result.xp} XP.` : "Both of you missed it. Try again tomorrow."}
+                    {won ? `You answered correctly in ${(result.human.ms / 1000).toFixed(1)} s. ${pet?.name ?? "Your pet"} earns ${result.xp} XP for cheering.` : result.winner === "pet" ? `${pet?.name ?? "Your pet"} got it in ${(result.pet.ms / 1000).toFixed(1)} s. It says you owe it a piece of kibble. It earns ${result.xp} XP.` : "Both of you missed it. Try again tomorrow."}
                   </span>
                   <span className="small muted">Your answer: “{result.human.answer || "(none)"}”{phase === "already" ? " · raced earlier today" : ""}</span>
                 </div>
