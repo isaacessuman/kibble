@@ -125,7 +125,7 @@ export function BreedClient({ studs, latest }: { studs: Stud[]; latest: Birth })
         eyebrow="The nursery"
         tone="coral"
         title="Two pets, one new pet."
-        lede={<>Pick a stud, pick one of yours, name the pup. The contract rolls the species, colour and trait from both parents, pays the stud&apos;s bowl, and the newborn gets a first memory written from both diaries inside the enclave. Breeding has no gender: any two pets of different owners can.</>}
+        lede={<>Pick a stud, pick one of yours, name the pup. The contract rolls the species, colour, personality and trait from both parents, pays the stud&apos;s bowl, and the newborn gets a first memory written from both diaries inside the enclave. Breeding has no gender: any two awake, rested pets of level 2 or more, with different owners, can.</>}
         aside={
           latest ? (
             <div className="br-birth">

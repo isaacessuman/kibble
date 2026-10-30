@@ -62,7 +62,7 @@ function Body({ s }: { s: Stats }) {
       <header className="st-head">
         <span className="st-lbl">Kibble stats · live from NEAR mainnet</span>
         <h1>From &ldquo;what&apos;s NEAR?&rdquo; to a wallet.</h1>
-        <p>Follow everyone who adopted a pet with no wallet. Every step is counted on chain.</p>
+        <p>Follow everyone who adopted a pet with no wallet. Every step is counted from transactions on chain.</p>
       </header>
 
       <section className="st-trail" aria-label="The newcomer's path">
@@ -101,7 +101,7 @@ function Body({ s }: { s: Stats }) {
             <span className="st-lbl">Staking · pets that pay for themselves</span>
             <h2>{jars} {near(s.jar.saved)}, staked.</h2>
             <p className="st-muted">
-              The staking yield goes back into the pets&apos; bowls ({near(s.jar.earned, 4)} so far). At about 4.5% APR (after Kibble's 10% of the yield) that buys roughly{" "}
+              The staking yield goes back into the pets&apos; bowls ({near(s.jar.earned, 4)} so far). At about 5% a year (before Kibble&apos;s 10% of the yield) and a young pet&apos;s price per thought, that buys roughly{" "}
               <b>{pace}</b> without touching the savings. {s.jar.selfFunding} {s.jar.selfFunding === 1 ? "pet thinks" : "pets think"} for free this way.
             </p>
           </div>
@@ -119,7 +119,7 @@ function Body({ s }: { s: Stats }) {
           </div>
           <ul className="st-legend">{costs.map(([l, v], i) => <li key={l}><i className={`st-out--${i}`} />{l} <b>{v.toFixed(3)}</b></li>)}</ul>
           <p className="st-total">In {inTotal.toFixed(2)} · out {outTotal.toFixed(2)} · <b className={inTotal >= outTotal ? "st-up" : "st-down"}>{inTotal >= outTotal ? "kept" : "short"} {Math.abs(inTotal - outTotal).toFixed(2)} NEAR</b></p>
-          <p className="st-muted st-small">A thought costs the pet {s.thoughtNear} NEAR from its own bowl. The AI itself is billed by NEAR AI Cloud off chain, so it isn&apos;t in these bars. Not counted as spent: {near(s.money.storage)} locked for on-chain storage, which comes back when data is deleted.</p>
+          <p className="st-muted st-small">A thought costs the pet {s.thoughtNear} NEAR from its own bowl at levels 1–4, more for a bigger brain. The AI itself is billed by NEAR AI Cloud off chain, so it isn&apos;t in these bars. Not counted as spent: {near(s.money.storage)} locked for on-chain storage, which comes back when data is deleted.</p>
         </div>
       </section>
 

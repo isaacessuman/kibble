@@ -161,7 +161,7 @@ export function StarsSheet(props: {
         }
         if (!o) return; // can't tell yet: resumeAdoption settles it next time the app opens
       }
-      setBusy(mode === "adopt" ? "Paid! Your pet is being born on NEAR…" : `Paid! Filling ${pet?.name}'s bowl…`);
+      setBusy(mode === "adopt" ? "Paid. Your pet is being born on NEAR…" : `Paid. Filling ${pet?.name}'s bowl…`);
       const o = await waitFor(j.order);
       if (o.status === "open") {
         setDone(mode === "adopt" ? "Telegram is still confirming the payment. If it goes through, your pet appears here when you reopen Kibble." : "Telegram is still confirming the payment. If it goes through, the bot will message you when the food lands.");
@@ -211,7 +211,7 @@ export function StarsSheet(props: {
             {nameFree === false && <p className="tgs-soft">Another pet already has that name: pick a different one.</p>}
             <div className="tgs-switch" role="radiogroup" aria-label="Pay with">
               <button role="radio" aria-checked={pay === "stars"} className={pay === "stars" ? "on" : ""} onClick={() => setPay("stars")}>⭐ Telegram Stars</button>
-              <button role="radio" aria-checked={pay === "other"} className={pay === "other" ? "on" : ""} onClick={() => setPay("other")}>Free (one a month)</button>
+              <button role="radio" aria-checked={pay === "other"} className={pay === "other" ? "on" : ""} onClick={() => setPay("other")}>Wallet or code</button>
             </div>
             {pay === "stars" ? (
               <>
@@ -221,7 +221,7 @@ export function StarsSheet(props: {
                 </button>
               </>
             ) : (
-              <a className="tgs-pay tgs-pay--free" href="/adopt">Adopt free on the adopt page</a>
+              <a className="tgs-pay tgs-pay--free" href="/adopt">Adopt with a NEAR wallet or an adoption code</a>
             )}
           </>
         ) : (
