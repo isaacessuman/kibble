@@ -1,6 +1,9 @@
 "use client";
 
-import { InMemoryKeyStore, Near, parseKey } from "near-kit";
+import { InMemoryKeyStore, Near, parseGas, parseKey } from "near-kit";
+import { sha256 } from "@noble/hashes/sha2.js";
+import { base58 } from "@scure/base";
+import { functionCallTx, signedTxBytes } from "./guest-tx";
 import { loadSession } from "./session";
 
 /* Guests sign arena and pets calls in the browser with their restricted keys. A function-call
@@ -65,9 +68,39 @@ export async function guestCall(contract: typeof ARENA | typeof PETS, method: st
     await new Promise((res) => setTimeout(res, 2000));
     const now = await keyNonce(g.accountId, secret);
     if (now === null) throw new Error("Couldn't tell whether the call went through. Check again in a minute before retrying.");
-    if (now >= signed.signedDelegateAction.signedDelegate.delegateAction.nonce) return { hash: null, relayed: true }; // already sent by the relayer
+    const nonce = BigInt(signed.signedDelegateAction.signedDelegate.delegateAction.nonce);
+    if (now >= nonce) return { hash: null, relayed: true }; // already sent by the relayer
     console.warn("relay unavailable, paying gas directly:", d.error);
+    // the relayer may still land the delegate after that check: the direct call takes the delegate's own
+    // nonce, so whichever lands first makes the other invalid and the call can't run twice
+    return directAt(g, secret, nonce, contract, method, args, gas);
   }
   const out = (await g.near.call(contract, method, args, { gas })) as { transaction?: { hash?: string } } | undefined;
   return { hash: out?.transaction?.hash ?? null, relayed: false };
+}
+
+/** The guest's own call, signed at exactly `nonce` (lib/guest-tx.ts) and sent once, never re-signed at another nonce. */
+async function directAt(g: { near: Near; accountId: string }, secret: string, nonce: bigint, contract: string, method: string, args: Record<string, unknown>, gas: string): Promise<{ hash: string | null; relayed: boolean }> {
+  const key = parseKey(secret);
+  const block = await g.near.rpc.getBlock({ finality: "final" });
+  const tx = functionCallTx({
+    signerId: g.accountId,
+    publicKey: key.publicKey.data,
+    nonce,
+    receiverId: contract,
+    blockHash: base58.decode(block.header.hash),
+    methodName: method,
+    args: new TextEncoder().encode(JSON.stringify(args)),
+    gas: BigInt(parseGas(gas as `${number} Tgas`)),
+    deposit: 0n,
+  });
+  const digest = sha256(tx);
+  try {
+    await g.near.rpc.sendTransaction(signedTxBytes(tx, key.sign(digest).data));
+  } catch (e) {
+    // the key has moved past this nonce: the relayed delegate landed after all
+    if (e instanceof Error && e.name === "InvalidNonceError") return { hash: null, relayed: true };
+    throw e;
+  }
+  return { hash: base58.encode(digest), relayed: false };
 }
