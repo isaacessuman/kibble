@@ -1,25 +1,28 @@
 import { validPetId } from "@/lib/ratelimit";
 import { NextResponse } from "next/server";
 import { getPetView } from "@/lib/near";
-import { loadMemory, memoryPublic, memoryRootOf } from "@/lib/store";
+import { loadMemory } from "@/lib/store";
+import { snapshotUrl } from "@/lib/nearfs";
+import { publicTurns } from "@/lib/chat-privacy";
 
 export const runtime = "nodejs";
 
-/* Anyone can check that the diary served here is the one the contract committed to:
-   GET /api/pet/ID/verify → the public diary, its sha256, and the memory_root on chain. */
+/* Anyone can check the diary the contract committed to: from 28 Oct each charged thought publishes a
+   snapshot on NEARFS (summary, diary events, tricks, and the conversation only by its hash) whose sha256 is
+   memory_root on chain; fetch it at `snapshot` and hash it. Chats are private (lib/chat-privacy.ts), so the
+   diary served here has the town's lines and no person's words. */
 export async function GET(_: Request, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   if (!validPetId(id)) return NextResponse.json({ error: "Bad pet id" }, { status: 400 });
   const [pet, memory] = await Promise.all([getPetView(id), loadMemory(id)]);
   if (!pet) return NextResponse.json({ error: "No such pet" }, { status: 404 });
-  const computed = memoryRootOf(memory);
   return NextResponse.json({
     pet: pet.name,
     contract: "pets.kibble.near",
     on_chain_memory_root: pet.memory_root,
-    computed_sha256: computed,
-    matches: pet.memory_root === computed,
-    how: "sha256 over the canonical JSON (keys sorted) of the `diary` object below; the contract stores it with every charged thought",
-    diary: memoryPublic(memory),
+    memory_cid: pet.memory_cid ?? null,
+    snapshot: pet.memory_cid ? snapshotUrl(pet.memory_cid) : null,
+    how: "sha256 of the snapshot's bytes is memory_root on chain; the contract built memory_cid from that root (raw CIDv1, sha256). The prover (/prove) runs every check.",
+    diary: { summary: memory.summary, events: memory.events, tricks: memory.tricks.map((t) => ({ name: t.name, phrase: t.phrase, at: t.at })), town: publicTurns(memory.messages).map((m) => ({ role: m.role, content: m.content, at: m.at })) },
   });
 }

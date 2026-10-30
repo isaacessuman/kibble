@@ -41,7 +41,7 @@ export default async (req: Request) => {
     for (const step of HOURLY) await knock(`/api/town/hunger?step=${step}`);
     // the riddle factory takes a few more steps an hour (write, check, write, ...) until the week's hundred
     // are written and checked
-    for (let i = 0; i < 6; i++) {
+    for (let i = 0; i < 12; i++) {
       const { text } = await knock("/api/town/hunger?step=riddles");
       if (text.includes('"done":true')) break;
     }

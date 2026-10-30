@@ -15,6 +15,7 @@ import { StreakCard } from "./streak-card";
 import { CircleCard } from "./circle-card";
 import { RivalryCard } from "./rivalry-card";
 import { CompeteCard } from "./compete-card";
+import { publicTurns } from "@/lib/chat-privacy";
 
 export async function generateMetadata({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
@@ -43,8 +44,8 @@ export default async function PetPage({ params }: { params: Promise<{ id: string
   const lastReceipt = lastReply?.chatId
     ? { model: lastReply.model ?? "Qwen/Qwen3.8-27B", chatId: lastReply.chatId, signing_address: lastReply.signing_address, signature: lastReply.signature, kind: lastReply.kind, text: lastReply.text, verified: lastReply.verified, reason: lastReply.reason, tokens: lastReply.tokens ?? { prompt: 0, completion: 0 } }
     : null;
-  const history = memory.messages
-        .slice(-12)
+  // chats are private: visitors see the town's lines; the owner's page loads the rest (/api/pet/ID/history)
+  const history = publicTurns(memory.messages.slice(-12))
         .filter((m) => !m.content.startsWith("[asleep]"))
         .map((m) => ({ from: m.role === "user" ? ("you" as const) : ("pet" as const), text: m.content, cost: m.role === "assistant" ? "-$0.004" : undefined, chatId: m.role === "assistant" ? m.chatId : undefined }));
   return (

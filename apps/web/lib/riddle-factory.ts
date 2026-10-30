@@ -41,6 +41,36 @@ async function chat(model: string, messages: Array<{ role: string; content: stri
   return j.choices?.[0]?.message?.content ?? "";
 }
 
+/** A streamed reply, cut at `ms`: whatever arrived by then (a slow writer gives fewer riddles, never none). */
+async function chatUntil(model: string, messages: Array<{ role: string; content: string }>, extra: Record<string, unknown>, ms: number): Promise<string> {
+  const stop = new AbortController();
+  const timer = setTimeout(() => stop.abort(), ms);
+  let text = "";
+  try {
+    const r = await fetch(`${BASE}/chat/completions`, { method: "POST", headers: { Authorization: `Bearer ${process.env.NEAR_AI_API_KEY}`, "Content-Type": "application/json" }, body: JSON.stringify({ model, messages, ...extra, stream: true }), signal: stop.signal });
+    if (!r.ok || !r.body) throw new Error(`${model} ${r.status}`);
+    const reader = r.body.getReader();
+    const dec = new TextDecoder();
+    let buf = "";
+    for (;;) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      buf += dec.decode(value, { stream: true });
+      const lines = buf.split("\n");
+      buf = lines.pop() ?? "";
+      for (const l of lines) {
+        if (!l.startsWith("data: ") || l.includes("[DONE]")) continue;
+        try { text += (JSON.parse(l.slice(6)) as { choices?: Array<{ delta?: { content?: string } }> }).choices?.[0]?.delta?.content ?? ""; } catch { /* a partial line */ }
+      }
+    }
+  } catch (e) {
+    if (!stop.signal.aborted) throw e;
+  } finally {
+    clearTimeout(timer);
+  }
+  return text;
+}
+
 /** Every finished factory week, oldest first: these riddles join the bank. */
 export async function factoryWeeks(): Promise<WeekBatch[]> {
   const rows = await listPrefix<WeekBatch>("misc-riddlebank-", 500).catch(() => [] as Array<{ key: string; data: WeekBatch }>);
@@ -73,10 +103,10 @@ export async function factoryStep(week = weekKey()): Promise<{ week: string; hav
   // two kinds of step, one request each: write drafts when none wait, else check the waiting drafts
   if (!batch.pending?.length) {
     const theme = THEMES[(Date.now() / 3_600_000 | 0) % THEMES.length];
-    const out = await chat(WRITER, [
+    const out = await chatUntil(WRITER, [
       { role: "system", content: "You write original riddles for a family game. Write new riddles in your own words: never copy or lightly reword a well-known riddle. Each has exactly one fair answer of one to three words, a few accepted variants (synonyms, singular/plural, with or without 'a'), and a short hint that helps without giving it away. No wordplay that only works spoken or needs pictures. No rude, scary or sad themes. Reply with a JSON array only." },
       { role: "user", content: `Write ${PER_STEP} riddles, difficulty ${LEVEL[difficulty]}, on the theme of ${theme}. Do not use any of these answers: ${[...answers].slice(-300).join(", ")}. Format: [{"text": "...", "answer": "...", "accepted": ["..."], "hint": "..."}]` },
-    ], { max_tokens: 3000, temperature: 0.9 }, 22_000);
+    ], { max_tokens: 3000, temperature: 0.9 }, 18_000);
     // each object on its own, so a reply cut off at the end still gives the riddles before it
     const drafts: Draft[] = [];
     for (const m of out.matchAll(/\{[^{}]*\}/g)) {
@@ -98,13 +128,14 @@ export async function factoryStep(week = weekKey()): Promise<{ week: string; hav
   const checked = await Promise.all(pending.map(async (r): Promise<Checked | null> => {
     if (answers.has(norm(r.answer)) || known.some((k) => overlap(k.text, r.text) > 0.7)) { why.duplicate++; return null; }
     try {
-      const ask = (model: string, system: string, user: string, extra: Record<string, unknown>) => chat(model, [{ role: "system", content: system }, { role: "user", content: user }], extra, 18_000);
+      let withHintBudget = false;
+      const ask = (model: string, system: string, user: string, extra: Record<string, unknown>) => chat(model, [{ role: "system", content: system }, { role: "user", content: user }], extra, withHintBudget ? 8_000 : 10_000);
       const pet = (model: string) => ask(model, PET_ANSWER_PROMPT, JSON.stringify({ market: "calibration", pet: "calibration", riddle: r.text }), { max_tokens: 120, temperature: 0, chat_template_kwargs: { enable_thinking: false } });
       const solve = (withHint: boolean) => ask(SOLVER, "Answer the riddle. Reply with the answer only: one to three words.", withHint ? `${r.text}\nHint: ${r.hint}` : r.text, { max_tokens: 40, temperature: 0 });
       const [solved, small, medium] = await Promise.all([solve(false), pet(BRAINS.small), pet(BRAINS.medium)]);
       // fair means solvable: blind, or for a hard riddle once given its hint ("obvious once told")
       let fair = isCorrect(solved, r);
-      if (!fair && r.difficulty === 3 && r.hint) fair = isCorrect(await solve(true), r);
+      if (!fair && r.difficulty === 3 && r.hint) { withHintBudget = true; fair = isCorrect(await solve(true), r); }
       if (!fair) { why.unfair++; return null; }
       const crack = { small: isCorrect(small, r), medium: isCorrect(medium, r) };
       let d: number = r.difficulty;

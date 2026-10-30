@@ -125,6 +125,16 @@ export function PetHome({ pet: initial, history = [], lastReceipt = null, others
       .catch((e) => setError(e instanceof Error ? e.message : "Could not open the paid chat"))
       .finally(() => setAccessBusy(false));
   }, [initial.id]);
+  // chats are private: once this browser is the owner, load the whole recent conversation
+  useEffect(() => {
+    if (access?.kind !== "owner") return;
+    let gone = false;
+    fetch(`/api/pet/${initial.id}/history`, { headers: { Authorization: `Bearer ${access.token}` }, cache: "no-store" })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d: { history?: Msg[] } | null) => { if (!gone && d?.history) setMsgs((now) => (now.length > d.history!.length ? now : d.history!)); })
+      .catch(() => undefined);
+    return () => { gone = true; };
+  }, [access?.kind, access?.token, initial.id]);
   const isWalletOwner = !!wallet.account && wallet.account === initial.owner;
   // signed in to the site with this wallet already: the owner chat opens without asking again
   useEffect(() => {
@@ -370,7 +380,22 @@ export function PetHome({ pet: initial, history = [], lastReceipt = null, others
                 return (
                   <div key={i} className="stack" style={{ gap: 2, justifySelf: "start", alignSelf: "flex-start", maxWidth: "85%" }}>
                     <ChatBubble from="pet" cost={m.cost}>{m.text}</ChatBubble>
-                    <a className="small" href={`/card/${pet.id}?m=${encodeURIComponent(m.chatId)}`} style={{ color: "var(--ink-soft)", textDecoration: "none", paddingLeft: 6 }}>Share this line</a>
+                    <a
+                      className="small"
+                      href={`/card/${pet.id}?m=${encodeURIComponent(m.chatId)}`}
+                      style={{ color: "var(--ink-soft)", textDecoration: "none", paddingLeft: 6 }}
+                      onClick={(e) => {
+                        // chats are private: the owner's click is what makes this one line shareable
+                        if (access?.kind !== "owner") return;
+                        e.preventDefault();
+                        const href = e.currentTarget.href;
+                        fetch(`/api/pet/${pet.id}/share`, { method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${access.token}` }, body: JSON.stringify({ chatId: m.chatId }) })
+                          .catch(() => undefined)
+                          .finally(() => { window.location.href = href; });
+                      }}
+                    >
+                      Share this line
+                    </a>
                   </div>
                 );
               }

@@ -7,17 +7,25 @@ import { fetchSnapshot, snapshotUrl } from "@/lib/nearfs";
 import { getDoc } from "@/lib/db";
 import { thoughtProofKey, type ThoughtProof } from "@/lib/brain";
 import { validPetId } from "@/lib/ratelimit";
+import { requireOwner } from "@/lib/auth";
+import { publicTurns, sealed } from "@/lib/chat-privacy";
 
 export const runtime = "nodejs";
 
 /* The prover: every link from the words on chain to the signature from the enclave, checked
-   live for one pet. Anyone may call it; nothing here needs a session. */
+   live for one pet. Anyone may call it. Chats are private (lib/chat-privacy.ts): the checks run on the
+   full bytes here, and the response shows them only to the pet's owner (Authorization: Bearer <owner
+   token>); everyone else gets each private text as its sha256 and length, which is what the chain and the
+   enclave's signature commit to. */
 
 export type Check = { id: string; title: string; ok: boolean | null; detail: string; data?: Record<string, unknown> };
 
-export async function GET(_: Request, { params }: { params: Promise<{ id: string }> }) {
+export async function GET(req: Request, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   if (!validPetId(id)) return NextResponse.json({ error: "Bad pet id" }, { status: 400 });
+  const owner = await requireOwner(req.headers.get("authorization")?.replace(/^Bearer\s+/i, ""), id).then(() => true).catch(() => false);
+  // a private text, as the owner sees it or as everyone else does
+  const show = (t: string | null | undefined) => (owner ? (t ?? null) : sealed(t));
   // always a fresh view: the prover must not read a pet cached from before its last thought
   forget(`pet:${id}`);
   const [pet, memory, promptRows] = await Promise.all([
@@ -58,7 +66,7 @@ export async function GET(_: Request, { params }: { params: Promise<{ id: string
         : computedPromptRoot === onChainPromptRoot
           ? `sha256 of the stored ${last.request ? "request body (model, parameters and every message)" : "system prompt"} equals prompt_root on chain${contains ? ", and its prompt contains the on-chain personality block word for word" : ""}.`
           : "The stored prompt does not hash to the root the contract holds.",
-    data: { on_chain: onChainPromptRoot, computed: computedPromptRoot, contains_chain_block: contains, system: last?.system ?? null, request: last?.request ?? null, at: last?.at ?? null, source: last?.source ?? null },
+    data: { on_chain: onChainPromptRoot, computed: computedPromptRoot, contains_chain_block: contains, system: show(last?.system), request: show(last?.request), at: last?.at ?? null, source: last?.source ?? null },
   });
 
   // 3. the diary hashes to memory_root: from 28 Oct, a snapshot on NEARFS whose sha256 is the root and
@@ -100,7 +108,7 @@ export async function GET(_: Request, { params }: { params: Promise<{ id: string
             : !last
               ? "The root on chain was committed before the prover existed, under older hash rules. The next thought commits a snapshot on NEARFS."
               : "The diary does not hash to the root on chain.",
-      data: { on_chain: pet.memory_root, computed: computedMemory, committed_with_last_thought: committed, diary: memoryPublic(memory) },
+      data: { on_chain: pet.memory_root, computed: computedMemory, committed_with_last_thought: committed, diary: owner ? memoryPublic(memory) : { summary: memory.summary, town: publicTurns(memory.messages).map((m) => ({ role: m.role, content: m.content, at: m.at })) } },
     });
   }
 
@@ -123,7 +131,7 @@ export async function GET(_: Request, { params }: { params: Promise<{ id: string
       : verdict?.verified
         ? `The signature over "${lastReply.text?.slice(0, 24)}…" recovers to ${lastReply.signing_address}, and that address is in the model's attestation report right now.${bytesMatch ? " The signed text is the model and the sha256 of the exact request and response bytes kept for this reply." : ""}${receiptMatches ? " Its sha256 is the receipt the charge committed on chain." : lastReply.verified === false ? " This reply was unproven, so it was not charged." : ""}`
         : `Not verified: ${verdict?.reason ?? "no signature stored"}.${lastReply.verified ? " It did verify when the reply was made." : ""}`,
-    data: { chat_id: lastReply?.chatId ?? null, model: lastReply?.model ?? null, text: lastReply?.text ?? null, signature: lastReply?.signature ?? null, signing_address: lastReply?.signing_address ?? null, kind: lastReply?.kind ?? null, verified_at_the_time: lastReply?.verified ?? null, recovered: verdict?.recovered ?? null, receipt: lastReply?.receipt ?? null, receipt_matches: receiptMatches, bytes_match: bytesMatch, request: kept?.request ?? null, response: kept?.response ?? null },
+    data: { chat_id: lastReply?.chatId ?? null, model: lastReply?.model ?? null, text: lastReply?.text ?? null, signature: lastReply?.signature ?? null, signing_address: lastReply?.signing_address ?? null, kind: lastReply?.kind ?? null, verified_at_the_time: lastReply?.verified ?? null, recovered: verdict?.recovered ?? null, receipt: lastReply?.receipt ?? null, receipt_matches: receiptMatches, bytes_match: bytesMatch, request: show(kept?.request), response: show(kept?.response) },
   });
 
   // 5. the attestation report
