@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { Badge, Button, PageHero } from "@/components/kibble";
 import { tinted } from "@/lib/palette";
+import { nearAiVerifyUrl } from "@/lib/near-ai-verify";
 
 type Check = { id: string; title: string; ok: boolean | null; detail: string; data?: Record<string, unknown> };
 type Result = { pet: { id: string; name: string; species: string; personality_id: string; thoughts: number; level: number }; checks: Check[]; checked_at: number };
@@ -24,6 +25,7 @@ function Evidence({ c }: { c: Check }) {
   const d = c.data ?? {};
   let facts: Array<[string, string, boolean?]> = [];
   let block: string | null = null;
+  let verifyUrl: string | null = null;
   switch (c.id) {
     case "words":
       facts = [["personality", String(d.personality_id ?? "—")], ["blocks on chain", String(d.blocks ?? 0)]];
@@ -37,6 +39,7 @@ function Evidence({ c }: { c: Check }) {
       break;
     case "signature":
       facts = [["model", String(d.model ?? "—")], ["kind", String(d.kind ?? "—")], ["recovered", short(d.recovered, 10, 6)], ["attested signer", short(d.signing_address, 10, 6)]];
+      verifyUrl = nearAiVerifyUrl({ chatId: String(d.chat_id ?? ""), model: String(d.model ?? ""), kind: d.kind as string | null, signing_address: d.signing_address as string | null, text: d.text as string | null, signature: d.signature as string | null });
       break;
     case "attestation":
       facts = [["model", String(d.model ?? "—")], ["signing address", short(d.signing_address, 10, 6)], ["TDX quote", d.tdx_quote_bytes ? `${Number(d.tdx_quote_bytes).toLocaleString("en-US")} bytes` : "none"], ["GPU evidence", d.nvidia ? "NVIDIA payload present" : "none"]];
@@ -52,6 +55,7 @@ function Evidence({ c }: { c: Check }) {
         </div>
       )}
       {block && <pre className="pv-pre pv-pre--block">{block}</pre>}
+      {verifyUrl && <a className="pv-toggle" href={verifyUrl} target="_blank" rel="noreferrer">Check this signature on NEAR AI&apos;s Verification Center</a>}
       <button type="button" className="pv-toggle" onClick={() => setRaw(!raw)}>{raw ? "Hide the raw evidence" : "Show the raw evidence"}</button>
       {raw && <pre className="pv-pre">{JSON.stringify(c.data, null, 2)}</pre>}
     </div>

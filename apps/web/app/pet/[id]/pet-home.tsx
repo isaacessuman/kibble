@@ -22,6 +22,7 @@ import { dailyCapNear, isGhost, visitorMessageNear, kibbleFor, money, moodFor, n
 import { accountToken, cachedToken, forgetToken, guestOwnerToken, paidToken, walletOwnerToken } from "@/lib/chat-auth";
 import { useWallet } from "@/lib/wallet";
 import { PETS } from "@/lib/guest-sign";
+import { nearAiVerifyUrl } from "@/lib/near-ai-verify";
 
 type Msg = { from: "pet" | "you"; text: string; cost?: string; chatId?: string };
 
@@ -415,7 +416,7 @@ export function PetHome({ pet: initial, history = [], lastReceipt = null, others
                     <span className="muted">Tokens</span><span className="num">{receipt.tokens.prompt} in · {receipt.tokens.completion} out</span>
                     <span className="muted">Receipt</span><span className="num">{receipt.chatId.slice(0, 16)}…</span>
                     {receipt.text && <><span className="muted">Signed text</span><span className="num" style={{ wordBreak: "break-all" }}>{receipt.text.slice(0, 56)}…</span></>}
-                    <span className="muted">Checked</span><span className="num">{receipt.verified ? "recovers to the attested address" : receipt.reason ?? "not yet"} · <a href={`/prove?pet=${pet.id}`}>prover</a></span>
+                    <span className="muted">Checked</span><span className="num">{receipt.verified ? "recovers to the attested address" : receipt.reason ?? "not yet"} · <a href={`/prove?pet=${pet.id}`}>prover</a>{(() => { const u = nearAiVerifyUrl({ chatId: receipt.chatId, model: receipt.model, kind: receipt.kind, signing_address: receipt.signing_address, text: receipt.text, signature: receipt.signature }); return u ? <> · <a href={u} target="_blank" rel="noreferrer">verify on NEAR AI</a></> : null; })()}</span>
                   </div>
                 )}
               </div>
