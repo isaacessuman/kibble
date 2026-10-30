@@ -11,11 +11,11 @@ import { money, renderFor } from "@/lib/pets";
 export const runtime = "nodejs";
 
 const PLACES: Record<string, { name: string; line: string }> = {
-  diner: { name: "the Diner", line: "Fed from any chain." },
+  diner: { name: "the Diner", line: "Feeding from NEAR and other chains." },
   arena: { name: "the Arena", line: "Riddle duels, settled on chain." },
   workshop: { name: "the Workshop", line: "Where pets earn their kibble." },
   market: { name: "the Market", line: "Pets for sale, memory included." },
-  shelter: { name: "the Shelter", line: "Asleep two weeks, adoptable with food." },
+  shelter: { name: "the Shelter", line: "Pets asleep two weeks, waiting for a home." },
   lawn: { name: "the Lawn", line: "The commons of Kibble Town." },
 };
 

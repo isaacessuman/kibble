@@ -36,7 +36,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
   if (!done && !first) return NextResponse.json({ done: true, again: true });
   if (!done) await Promise.all([
     addEvent(id, { kind: "born", at: now, text: `You were born to ${a.name} the ${a.species} and ${b.name} the ${b.species}. You have ${a.name}'s ${child.species === a.species ? "shape" : "colour"} and ${b.name}'s ${child.species === b.species ? "shape" : "colour"}.${child.rare_trait === "comet" ? " A comet lit the sky the moment you arrived, and the mark stayed on your cheek." : ""}`, ref: `born-${id}` }, child, ""),
-    addEvent(a.id, { kind: "level", at: now, text: `${child.name} was born to you and ${b.name}. The fee went into your bowl.`, ref: `child-${id}` }),
+    addEvent(a.id, { kind: "level", at: now, text: `${child.name} was born to you and ${b.name}. The stud fee, less Kibble's 10%, went into your bowl.`, ref: `child-${id}` }),
     addEvent(b.id, { kind: "level", at: now, text: `${child.name} was born to you and ${a.name}. Your owner keeps it.`, ref: `child-${id}` }),
   ]);
   // the family stories: a first summary from what both parents remember, in the child's own voice

@@ -54,11 +54,11 @@ export async function POST(req: Request) {
       if (!owner || !duel || (owner.pet !== duel.pet_a && owner.pet !== duel.pet_b)) return NextResponse.json({ error: "Only the owner of a pet in this duel can see its riddle first" }, { status: 403 });
       if (duel?.status !== "accepted") return NextResponse.json({ error: `Duel is ${duel?.status ?? "missing"}, not accepted` }, { status: 409 });
       // a duel people can bet on keeps its riddle sealed until the bell
-      if (hasHousePet(duel)) return NextResponse.json({ error: "Against a house pet the riddle stays sealed until the bell, and nobody whispers" }, { status: 409 });
+      if (hasHousePet(duel)) return NextResponse.json({ error: "Against a house pet the riddle stays sealed until the bell, and there are no whispers" }, { status: 409 });
       // both lookups fail closed: a read that errors is a "yes", so a flaky RPC never opens the riddle early
       if (await duelMarket(duelId).catch(() => "unknown")) return NextResponse.json({ error: "This duel has an Odds market, so its riddle stays sealed until the bell" }, { status: 409 });
       // a signed duel is settled on the pets' own enclave-signed answers: a whisper couldn't count
-      if (await duelSigners(duelId).catch(() => "unknown")) return NextResponse.json({ error: "This duel is verified on chain: each pet answers alone, so nobody whispers" }, { status: 409 });
+      if (await duelSigners(duelId).catch(() => "unknown")) return NextResponse.json({ error: "This is a signed duel: each pet answers alone in its enclave, so there are no whispers" }, { status: 409 });
       const [a, b] = await Promise.all([getPetView(duel.pet_a), getPetView(duel.pet_b)]);
       const riddle = await duelRiddle(duelId, Math.round(((a?.level ?? 1) + (b?.level ?? 1)) / 2));
       return NextResponse.json({ duelId, riddle: { text: riddle.text, hint: riddle.hint }, seconds: OWNER_SECONDS });

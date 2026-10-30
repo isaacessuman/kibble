@@ -34,7 +34,7 @@ export async function POST(req: Request) {
   if (!tx) return NextResponse.json({ error: "That transaction is not final yet. Wait a few seconds and try again." }, { status: 409 });
   if (tx.transaction.receiver_id !== PETS || !("SuccessValue" in tx.status)) return NextResponse.json({ error: "That transaction did not feed a pet" }, { status: 400 });
   const call = tx.transaction.actions.find((a) => a.FunctionCall?.method_name === "feed")?.FunctionCall;
-  if (!call || BigInt(call.deposit) < MIN_COIN) return NextResponse.json({ error: "A coin is at least 0.01 NEAR fed to the sleeping pet" }, { status: 400 });
+  if (!call || BigInt(call.deposit) < MIN_COIN) return NextResponse.json({ error: "A coin is a feed of at least 0.01 NEAR to the sleeping pet" }, { status: 400 });
   const coinArgs = JSON.parse(Buffer.from(call.args, "base64").toString()) as { pet_id?: string; claim?: string };
   if (!(await claimMatches(coinArgs, body.claimSecret))) return NextResponse.json({ error: NO_CLAIM }, { status: 403 });
   const fedId = coinArgs.pet_id ?? "";

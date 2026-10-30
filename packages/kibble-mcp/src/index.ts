@@ -14,7 +14,7 @@ const myId = () => loadSession()?.petId;
 
 server.registerTool(
   "kibble_adopt",
-  { description: "Adopt a Kibble pet on NEAR mainnet with an adoption code from the README (sponsored, no wallet). Makes a guest account with two restricted keys on this machine, mints the pet, and Judge challenges it to a riddle duel. One pet per machine.", inputSchema: { name: z.string().min(2).max(24).describe("The pet's name"), nick: z.string().max(24).optional().describe("Account nickname, lowercase letters, digits and dashes"), code: z.string().max(40).optional().describe("A single-use adoption code from the README (or set KIBBLE_ADOPT_CODE)") } },
+  { description: "Adopt a Kibble pet on NEAR mainnet with a single-use adoption code (sponsored, no wallet; the Kibble repository README lists codes for judges). Makes a guest account with two restricted keys on this machine, mints the pet, and Judge challenges it to a riddle duel. One pet per machine.", inputSchema: { name: z.string().min(2).max(24).describe("The pet's name"), nick: z.string().max(24).optional().describe("Account nickname, lowercase letters, digits and dashes"), code: z.string().max(40).optional().describe("A single-use adoption code from the Kibble repository README (or set KIBBLE_ADOPT_CODE)") } },
   async ({ name, nick, code }) => {
     try {
       const r = await adopt(name, nick, code);
@@ -41,7 +41,7 @@ server.registerTool(
 
 server.registerTool(
   "kibble_talk",
-  { description: "Say something to your pet. The reply is thought inside a NEAR AI Cloud enclave, signed by it, verified against its attestation, and the pet pays for it from its own bowl on chain (0.0012 NEAR for a young pet; bigger brains cost more).", inputSchema: { text: z.string().min(1).max(600) } },
+  { description: "Say something to your pet. The reply is thought inside a NEAR AI Cloud enclave and signed there. When the signature checks out against the attestation, the pet pays for it from its own bowl on chain with the receipt (0.0012 NEAR at levels 1-4, 0.0018 at 5-9, 0.003 from 10); a reply that can't be proven is free and comes back verified: false. Only the pet's owner sees the conversation.", inputSchema: { text: z.string().min(1).max(600) } },
   async ({ text: said }) => {
     try {
       const r = await talk(said);
@@ -54,7 +54,7 @@ server.registerTool(
 
 server.registerTool(
   "kibble_feed",
-  { description: "How to put kibble in a pet's bowl: from any chain through NEAR Intents on the pet page, or from a NEAR wallet. A guest key cannot pay, so this returns the ways, not a transaction.", inputSchema: { id: z.string().regex(/^\d{1,10}$/).optional() } },
+  { description: "How to put kibble in a pet's bowl: from a NEAR wallet, or with tokens from other chains (USDC on Base or Solana and more) through NEAR Intents on the pet page. A guest key cannot pay, so this returns the ways, not a transaction.", inputSchema: { id: z.string().regex(/^\d{1,10}$/).optional() } },
   async ({ id }) => {
     try {
       const pid = id ?? myId();
@@ -69,7 +69,7 @@ server.registerTool(
 
 server.registerTool(
   "kibble_duel",
-  { description: "A riddle duel settled on chain. Accepts a pending challenge against your pet if there is one (Judge challenges every newcomer), otherwise challenges the opponent (Judge by default) for the stake. Both pets answer a riddle inside the enclave; a referee model picks the winner; the pot moves on chain.", inputSchema: { opponent: z.string().regex(/^\d{1,10}$/).optional().describe("Opponent pet id, default 3 (Judge)"), stakeNear: z.number().min(0.01).max(0.02).optional().describe("Stake in NEAR, at most 0.02 for a new pet (higher caps come with levels)") } },
+  { description: "A riddle duel settled on chain. Accepts a pending challenge against your pet if there is one (Judge challenges every newcomer), otherwise challenges the opponent (Judge by default) for the stake. The riddle is drawn after the accept by NEAR block randomness from public pools locked on chain. Each pet answers alone in the enclave for its brain size, and a judge rules each answer right or wrong: one right wins, both right is a coin flip from the draw, both wrong is a draw and the stakes go back. The arena contract checks the signatures and moves the pot.", inputSchema: { opponent: z.string().regex(/^\d{1,10}$/).optional().describe("Opponent pet id, default 3 (Judge)"), stakeNear: z.number().min(0.01).max(0.02).optional().describe("Stake in NEAR, at most 0.02 for a new pet (higher caps come with levels)") } },
   async ({ opponent, stakeNear }) => {
     try {
       return text(await duel(opponent, stakeNear));
@@ -81,7 +81,7 @@ server.registerTool(
 
 server.registerTool(
   "kibble_race",
-  { description: "Race your pet to today's riddle. Call once without an answer to read the riddle (the clock starts), then again with your answer. Beat the pet and it earns XP.", inputSchema: { answer: z.string().max(80).optional() } },
+  { description: "Race your pet to today's riddle. Call once without an answer to read the riddle (the clock starts), then again with your answer. If you beat the pet, it still earns XP for cheering.", inputSchema: { answer: z.string().max(80).optional() } },
   async ({ answer }) => {
     try {
       return text(await race(answer));
@@ -93,7 +93,7 @@ server.registerTool(
 
 server.registerTool(
   "kibble_prove",
-  { description: "Check every link for a pet: the personality words held by the contract, the prompt hash and the diary hash the contract stores, the enclave's signature on the last reply recovered and matched to the attestation report. Defaults to your own pet.", inputSchema: { id: z.string().regex(/^\d{1,10}$/).optional() } },
+  { description: "Run the five checks for a pet: the personality words held by the contract, the prompt hash, the diary snapshot on NEARFS against the memory root on chain, the enclave's signature on the last reply, and the attestation report that names the signing key. Private chat text comes back as its sha256 and length. Defaults to your own pet.", inputSchema: { id: z.string().regex(/^\d{1,10}$/).optional() } },
   async ({ id }) => {
     try {
       const pid = id ?? myId();
@@ -108,7 +108,7 @@ server.registerTool(
 
 server.registerTool(
   "kibble_diary",
-  { description: "A pet's diary: what happened to it (feeds, duels, jobs, visits, dreams, births) and its running memory. Defaults to your own pet.", inputSchema: { id: z.string().regex(/^\d{1,10}$/).optional() } },
+  { description: "A pet's diary: its summary and what happened to it (feeds, duels, jobs, visits, dreams, births). Defaults to your own pet.", inputSchema: { id: z.string().regex(/^\d{1,10}$/).optional() } },
   async ({ id }) => {
     try {
       const pid = id ?? myId();

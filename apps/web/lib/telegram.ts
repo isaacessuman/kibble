@@ -6,8 +6,8 @@ import { fromView } from "./live";
 import { IDLE_CLIPS } from "./motion";
 import { dailyLetter, today } from "./letter";
 
-/* The Telegram bot: a thin wrapper that delivers the daily letter. People subscribe by opening
-   t.me/<bot>?start=<petId>; the webhook (app/api/telegram) records the chat and the pet, and
+/* The Telegram bot: a thin wrapper that delivers the daily letter. An owner subscribes by opening
+   the one-time link from the pet's letter page, t.me/<bot>?start=<petId>-<code>; the webhook (app/api/telegram) records the chat and the pet, and
    the town clock sends every subscriber their pets' letters after the daily round. Each chat is
    its own record (`tgchat-<id>`: its pets and its price alerts), so two chats writing at once
    never overwrite each other, and the number of chats is capped so a crowd of groups can't
@@ -194,7 +194,7 @@ const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replac
 export async function sendPing(chatId: string | number, view: PetView): Promise<boolean> {
   if (!TOKEN) return false;
   const caption = `<b>${esc(view.name)}</b>\n${LINES[Number(view.id) % LINES.length](view.kibble)}`;
-  const reply_markup = { inline_keyboard: [[{ text: `Feed ${view.name} 0.05 NEAR`, url: `${SITE}/pet/${view.id}?feed=1` }], [{ text: "Say hi", url: `${SITE}/pet/${view.id}` }]] };
+  const reply_markup = { inline_keyboard: [[{ text: `Feed ${view.name}`, url: `${SITE}/pet/${view.id}?feed=1` }], [{ text: "Say hi", url: `${SITE}/pet/${view.id}` }]] };
   const clip = clipFor(view);
   if (clip) {
     const r = await fetch(`https://api.telegram.org/bot${TOKEN}/sendAnimation`, {

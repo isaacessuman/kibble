@@ -11,9 +11,9 @@ export const runtime = "nodejs";
 export const maxDuration = 60;
 
 /* The Telegram webhook. Telegram posts every message sent to the bot here, with the secret token
-   set when the webhook was registered. Commands: /start <petId> subscribes this chat to that
-   pet's daily letter, /letter sends today's letters now, /pets lists the subscriptions,
-   /stop ends them. Anything else gets the short help. */
+   set when the webhook was registered. Commands: /start <petId>-<code> (the one-time link from the
+   owner's letter page) subscribes this chat to that pet's daily letter, /letter sends today's
+   letters now, /pets lists the subscriptions, /stop ends them. Anything else gets the short help. */
 
 const SITE = process.env.NEXT_PUBLIC_SITE_URL ?? process.env.URL ?? "https://playkibble.com";
 
@@ -29,7 +29,7 @@ type Update = {
   pre_checkout_query?: { id: string; from: { id: number }; currency: string; total_amount: number; invoice_payload: string };
 };
 
-const HELP = `I'm Kibble on Telegram: your pet's daily letter, hunger pings and Kibble Odds alerts.\n\n/start from your pet's page (sign in as its owner, tap Get it on Telegram) to get its letters\n/letter to get today's letters now\n/pets to see which pets write to you\n/stop to end the letters\n/alerts to see your Kibble Odds price alerts\n/feed <pet number> to fill a bowl with Telegram Stars (add snack, meal or feast)\n/paysupport for help with a Stars purchase\n\nFind your pet's number on its page at ${SITE}.`;
+const HELP = `I'm Kibble on Telegram: your pet's daily letter, hunger pings and Kibble Odds alerts.\n\nTo get your pet's letters, open its page at ${SITE}, sign in as its owner and tap "Get it on Telegram". Letters are for the owner only, and they stop if the pet changes hands.\n\n/letter to get today's letters now\n/pets to see which pets write to you\n/stop to end the letters\n/alerts to see your Kibble Odds price alerts\n/feed <pet number> to fill a bowl with Telegram Stars (add snack, meal or feast)\n/paysupport for help with a Stars purchase\n\nFind your pet's number on its page at ${SITE}.`;
 
 export async function POST(req: Request) {
   if (!telegramConfigured()) return NextResponse.json({ error: "The bot is not configured" }, { status: 503 });
@@ -99,7 +99,7 @@ export async function POST(req: Request) {
         const name = await subscribe(chatId, petId, msg.chat.first_name, false, owner);
         if (typeof name !== "string") await sendTelegram(chatId, name.error === "full" ? "The letter list is full right now. Try again another day." : `There is no pet #${petId}.`);
         else {
-          await sendTelegram(chatId, `${name} will write to you every morning after the town's daily round (about 09:00 UTC). Here is today's letter:`);
+          await sendTelegram(chatId, `${name} will write to you every morning after the town's daily round (about 09:00 UTC), for as long as you own it. Here is today's letter:`);
           const letter = await dailyLetter(petId, today());
           const pet = await getPetView(petId).catch(() => null);
           if (letter && pet) await sendLetter(chatId, pet, letter.text, letter.day);

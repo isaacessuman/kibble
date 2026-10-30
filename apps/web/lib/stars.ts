@@ -49,9 +49,9 @@ export type StarsProduct = { id: string; kind: StarsKind; near: number; title: s
 const onSale = (l: LookDef) => !notSold(l) && Number(l.price) > 0 && (!l.until || Date.now() < l.until);
 
 export function productOf(id: string): StarsProduct | null {
-  if (id === "adopt") return { id, kind: "adopt", near: ADOPT_NEAR, title: "Adopt a Kibble pet", description: "A pet of your own on NEAR, with a full bowl. It writes to you here every morning." };
+  if (id === "adopt") return { id, kind: "adopt", near: ADOPT_NEAR, title: "Adopt a Kibble pet", description: "A pet of your own on NEAR, with its first food in the bowl. It writes to you here every morning." };
   const pack = FOOD_PACKS.find((p) => p.id === id);
-  if (pack) return { id, kind: "food", near: pack.near, title: `${pack.title}: ${pack.near} NEAR of food`, description: "Into your pet's bowl. It eats, thinks and plays with it; food bought with Stars stays in the bowl." };
+  if (pack) return { id, kind: "food", near: pack.near, title: `${pack.title}: ${pack.near} NEAR of food`, description: "Food for the pet's bowl. Food bought with Stars is eaten first and stays locked in the bowl for 30 days: it can't be staked, saved or withdrawn." };
   const look = id.startsWith("look-") ? LOOKS.find((l) => `look-${l.sku}` === id) : null;
   if (look && onSale(look)) return { id, kind: "look", near: Number(look.price), title: look.name, description: look.blurb, sku: look.sku };
   return null;
@@ -287,7 +287,7 @@ export async function onPaid(userId: number, paid: Paid): Promise<{ order: Order
     const site = process.env.NEXT_PUBLIC_SITE_URL ?? "https://playkibble.com";
     const proof = result?.tx ? `\n\nDelivered on NEAR: ${txLink(result.tx)}` : "";
     const text = (p.kind === "adopt"
-      ? `Welcome home! Pet #${result?.pet} is yours, and it will write to you here every morning. Open Kibble to meet it: ${site}/tg`
+      ? `Welcome home. Pet #${result?.pet} is yours, and it will write to you here every morning. Open Kibble to meet it: ${site}/tg`
       : p.kind === "food"
         ? `Done: ${p.near} NEAR of food is in pet #${o.pet}'s bowl. ${site}/pet/${o.pet}`
         : `Done: ${p.title} is pet #${o.pet}'s now. ${site}/pet/${o.pet}`) + proof;
@@ -310,7 +310,7 @@ export async function onPaid(userId: number, paid: Paid): Promise<{ order: Order
         const done: Order = { ...o, status: "delivered", charge, result: got };
         await putDoc(orderKey(o.id), "misc", done);
         await subscribe(String(o.user), got.pet, undefined, true, got.accountId).catch(() => undefined);
-        return { order: done, text: `Welcome home! Pet #${got.pet} is yours.` };
+        return { order: done, text: `Welcome home. Pet #${got.pet} is yours, and it will write to you here every morning.` };
       }
     }
     return refund(msg);
