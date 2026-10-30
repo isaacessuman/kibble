@@ -494,7 +494,7 @@ async function finishDuel(duel: Duel, p: PendingSettle, tx: string | undefined):
   const [fa, fb] = await Promise.all([getPetView(duel.pet_a), getPetView(duel.pet_b)]);
   const line = (me: PetView, other: PetView, mine: "a" | "b") => {
     const won = verdict.winner === mine; const draw = verdict.winner === "draw";
-    return `${draw ? `You drew a riddle duel with ${other.name}` : won ? `You beat ${other.name} in a riddle duel and won a pot of ${potNear} NEAR (${netNear} NEAR more than you staked, after the referee's fee)` : `You lost a riddle duel to ${other.name}: your ${stakeNear} NEAR stake went to them, less the referee's fee`}. The riddle was "${riddle.text}" (answer: ${riddle.answer}). The referee said: ${verdict.reason}`;
+    return `${draw ? `You drew a riddle duel with ${other.name}, and both stakes came back` : won ? `You beat ${other.name} in a riddle duel and won a pot of ${potNear} NEAR (${netNear} NEAR more than you staked, after the referee's fee)` : `You lost a riddle duel to ${other.name}: your ${stakeNear} NEAR stake went to them, less the referee's fee`}. The riddle was "${riddle.text}" (answer: ${riddle.answer}). The referee said: ${verdict.reason}`;
   };
   await Promise.all([
     addEvent(duel.pet_a, { kind: "duel", at: Date.now(), text: line(a, b, "a"), ref: `duel-${duelId}` }, fa ?? undefined, duel.owner_a),

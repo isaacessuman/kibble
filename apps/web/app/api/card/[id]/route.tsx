@@ -27,7 +27,7 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
   const chatId = new URL(req.url).searchParams.get("m");
   const [pet, quote, fredoka, nunito] = await Promise.all([livePet(id).catch(() => null), quoteFor(id, chatId), ogFont("Fredoka", 600), ogFont("Nunito", 700)]);
   if (!pet) return new Response("No such pet", { status: 404 });
-  if (!quote) return new Response("That pet has not said anything yet", { status: 404 });
+  if (!quote) return new Response("That pet has no line to share yet", { status: 404 });
   const [picture, mark] = await Promise.all([
     publicBytes(`pets/og/${splitTint(renderFor(pet)).base.replace("/pets/", "").replace(".webp", ".jpg")}`).then(async (b) => `data:image/jpeg;base64,${(await recolour(b, pet.species, pet.palette, "jpeg")).toString("base64")}`).catch(() => null),
     publicBytes("brand/mark-og.png").then((b) => `data:image/png;base64,${b.toString("base64")}`).catch(() => null),
@@ -35,7 +35,7 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
   const fonts = [fredoka && { name: "Fredoka", data: fredoka, weight: 600 as const }, nunito && { name: "Nunito", data: nunito, weight: 700 as const }].filter(Boolean) as Array<{ name: string; data: ArrayBuffer; weight: 600 | 700 }>;
   const text = quote.text.length > 230 ? `${quote.text.slice(0, 227).trimEnd()}…` : quote.text;
   const size = text.length > 160 ? 34 : text.length > 90 ? 42 : 52;
-  const stamp = quote.verified ? "Verified: signed inside a TEE on NEAR AI Cloud" : "Thought inside a sealed enclave on NEAR AI Cloud";
+  const stamp = quote.verified ? "Signed in a NEAR AI Cloud enclave. Signature checked." : "Thought on NEAR AI Cloud. Not signature-checked.";
   return new ImageResponse(
     (
       <div style={{ width: 1200, height: 630, display: "flex", background: "#fbf7ef", fontFamily: "Nunito", color: "#1f1a2e", position: "relative", overflow: "hidden" }}>

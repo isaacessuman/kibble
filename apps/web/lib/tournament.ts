@@ -467,7 +467,7 @@ async function finish(run: Run): Promise<Tournament> {
       const mine = t.matches.filter((m) => m.a === p.id || m.b === p.id);
       const won = mine.filter((m) => m.winner === p.id).length;
       const text = p.id === t.champion
-        ? `You won the Sunday tournament: ${mine.length} riddles, ${mine.length} wins${t.marketId ? ", and a prize of 0.05 NEAR from the house once the result is final on chain" : ""}.`
+        ? `You won the Sunday tournament: ${mine.length} riddles, ${mine.length} wins${t.marketId ? ". The contract pays you a 0.05 NEAR prize once the week's Kibble Odds result is final" : ""}.`
         : `You played in the Sunday tournament and won ${won} of ${mine.length} riddles. ${champ?.name ?? "Another pet"} took the cup.`;
       return addEvent(p.id, { kind: "duel", at: Date.now(), text, ref: `tournament-${week}` });
     }),

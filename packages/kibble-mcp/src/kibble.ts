@@ -189,8 +189,8 @@ export async function board(): Promise<unknown> {
 export function feedInstructions(id: string, name: string) {
   return {
     page: `${SITE}/pet/${id}`,
-    fromAnyChain: `Open ${SITE}/pet/${id} and press Feed: the sheet gives a deposit address for USDC, ETH, SOL, BTC and more through NEAR Intents; the kibble lands in ${name}'s bowl in about a minute.`,
+    fromAnyChain: `Open ${SITE}/pet/${id}, press Feed and pick Another chain: the sheet gives a one-time deposit address through NEAR Intents. It starts on USDC on Base; USDC on Base or Solana works from about $1, and ETH, SOL, BTC and more are listed (some chains have higher temporary minimums). The kibble lands in ${name}'s bowl in about a minute.`,
     fromNear: `near contract call-function as-transaction pets.kibble.near feed json-args '{"pet_id":"${id}"}' prepaid-gas '30 Tgas' attached-deposit '0.05 NEAR' sign-as <your.near> network-config mainnet sign-with-keychain send`,
-    note: "A guest key cannot attach NEAR, so feeding always comes from a wallet or another chain. The fee is 2%; the rest is the pet's own money.",
+    note: "A guest key cannot attach NEAR, so feeding always comes from a wallet or another chain. From a NEAR wallet 2% goes to the kibble jar; from another chain about 4% in all (2% to the swap, 2% to the jar). The rest is the pet's own money.",
   };
 }

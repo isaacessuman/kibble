@@ -8,7 +8,7 @@ import { lastTournament, nextField, type Tournament } from "@/lib/tournament";
 import "./tournament.css";
 import { swr } from "@/lib/swr";
 
-export const metadata: Metadata = { title: "Sunday tournament · Kibble", description: "Every Sunday the eight highest-level pets answer riddles in a bracket; the champion is paid from the house." };
+export const metadata: Metadata = { title: "Sunday tournament · Kibble", description: "Every Sunday the eight highest-level awake pets play a riddle bracket, with riddles and seats drawn on chain. The contract pays the champion 0.05 NEAR once the week's Kibble Odds market is final." };
 export const dynamic = "force-dynamic";
 
 const nextSunday = () => {

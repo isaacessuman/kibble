@@ -1,13 +1,15 @@
 # kibble-kit
 
-The Kibble pet brain as a library. Give any NEAR NFT a bowl, a diary and a private, verified mind on NEAR AI Cloud.
+The Kibble pet brain as a library: build a pet's prompt from on-chain blocks, think on NEAR AI Cloud, hand back the hashes to commit, and check the enclave's signature. You bring the NFT contract with the bowl and the charge.
 
 What it does, in one call (`think`):
 
-1. **Assembles the prompt** from blocks your contract holds (`shared`, `mood:<mood>`, one per personality) and the pet's live state and memory, and hashes it (`promptRoot`).
+1. **Assembles the prompt** from blocks your contract holds (`shared`, `mood:<mood>`, one per personality) and the pet's live state and memory, and hashes the system prompt (`promptRoot`).
 2. **Thinks in the enclave**: a chat completion on NEAR AI Cloud with the exact request and response bytes kept.
 3. **Hands you the roots to commit**: your `commit` callback charges the pet on your contract with `memoryRoot` and `promptRoot`.
 4. **Verifies the reply**: fetches the enclave's signature, checks it is over `model:sha256(request):sha256(response)`, recovers the EIP-191 signer and requires that address in the model's attestation report.
+
+`think` charges (step 3) before it verifies (step 4), so check `out.signature.verified` yourself. The live Kibble app works differently: it verifies first and charges only a proven thought, hashes the whole request body rather than the system prompt, and commits a diary snapshot on NEARFS (summary, events, tricks, and the conversation as a hash) whose sha256 is the memory root. The snapshot helpers below let you do the same.
 
 The kit never touches NEAR itself. You bring the contract reads and the charge, so it fits any contract and any store.
 
@@ -26,11 +28,11 @@ const out = await think({
 out.reply; out.signature.verified; out.promptRoot; out.memoryRoot;
 ```
 
-Also exported: `assemblePrompt`, `memoryRootOf` / `memoryPublic` / `canonical` (the hash the contract holds), `fetchSignature`, `verifyReply`, `recheckReceipt`, `attestationFor`, `recoverSigner`.
+Also exported: `assemblePrompt`, `memoryRootOf` / `memoryPublic` / `canonical` (the hash the contract holds), `fetchSignature`, `verifyReply`, `recheckReceipt`, `attestationFor`, `recoverSigner`, and the diary snapshot helpers `snapshotOf`, `snapshotBytes`, `snapshotRoot`, `cidOfRoot`, `checkSnapshot`, `checkMessages`.
 
 ## Example
 
-`examples/think.mjs` runs one thought for a Kibble pet and charges it on `pets.kibble.near` with the brain's restricted key:
+`examples/think.mjs` runs one thought for a Kibble pet and charges it on `pets.kibble.near` with the brain's restricted key. It still sends the charge from before 28 Oct: the pets contract now also needs the receipt (sha256 of the enclave's signed text), the chat id and the exact price for the pet's level, so mainnet refuses that call until the example is updated.
 
 ```bash
 pnpm --filter kibble-kit build

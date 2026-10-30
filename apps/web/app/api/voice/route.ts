@@ -68,13 +68,13 @@ export async function POST(req: Request) {
     const j = (await r.json().catch(() => ({}))) as { text?: string; error?: unknown };
     if (!r.ok || typeof j.text !== "string") {
       await refundMessage(session, cost);
-      return NextResponse.json({ error: "The enclave could not hear that. Try again." }, { status: 502 });
+      return NextResponse.json({ error: "The enclave couldn't transcribe that. Try again." }, { status: 502 });
     }
     const text = j.text.trim().slice(0, 600);
-    if (!text) return NextResponse.json({ error: "Nothing was said" }, { status: 400 });
+    if (!text) return NextResponse.json({ error: "No words came through. Hold the mic and try again." }, { status: 400 });
     return NextResponse.json({ text, model: "openai/whisper-large-v3" });
   } catch {
     await refundMessage(session, cost);
-    return NextResponse.json({ error: "The enclave took too long to listen" }, { status: 504 });
+    return NextResponse.json({ error: "Transcribing took too long. Try again." }, { status: 504 });
   }
 }

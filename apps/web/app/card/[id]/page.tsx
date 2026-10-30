@@ -24,7 +24,7 @@ export async function generateMetadata({ params, searchParams }: Props): Promise
   if (!pet || !quote) return { title: "Kibble" };
   const image = `${SITE}/api/card/${id}${quote.chatId ? `?m=${encodeURIComponent(quote.chatId)}` : ""}`;
   const title = `${pet.name} said: “${quote.text.slice(0, 80)}${quote.text.length > 80 ? "…" : ""}”`;
-  const description = quote.verified ? "A private thought, paid for by the pet, signed by the enclave key NEAR AI Cloud attests. Signature checked." : "A private thought, paid for by the pet, inside a sealed enclave on NEAR AI Cloud.";
+  const description = quote.verified ? "A line a Kibble pet said in town or its owner chose to share. Thought in a NEAR AI Cloud enclave, paid for on chain from a pet's bowl, signature checked." : "A line a Kibble pet said in town or its owner chose to share. Thought on NEAR AI Cloud; this one isn't signature-checked, so it wasn't charged.";
   return { title, description, openGraph: { title, description, images: [{ url: image, width: 1200, height: 630 }] }, twitter: { card: "summary_large_image", title, description, images: [image] } };
 }
 

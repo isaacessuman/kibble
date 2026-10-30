@@ -22,7 +22,7 @@ export async function generateMetadata({ params }: { params: Promise<{ id: strin
   const pet = await livePet(id);
   if (!pet) return { title: "Kibble" };
   const title = `${pet.name} on Kibble`;
-  const description = `A ${pet.species}, level ${pet.level}, with ${money(pet.balanceUsd)} of kibble. It pays for its own thoughts. Feed it from any chain.`;
+  const description = `A ${pet.species}, level ${pet.level}, with ${money(pet.balanceUsd)} of kibble. It pays for its own thoughts. Feed it with NEAR, or with USDC and other tokens from chains like Base and Solana.`;
   return { title, description, openGraph: { title, description, type: "website" }, twitter: { card: "summary_large_image", title, description, site: "@playkibble" } };
 }
 
