@@ -87,7 +87,7 @@ export function AdminClient(p: Props) {
       await fn();
       setMsg({ tone: "money", text: done });
       setOpen(null);
-      setTimeout(() => router.refresh(), 1500);
+      setTimeout(() => router.replace(`/admin?fresh=${Date.now()}`), 1500);
     } catch (e) {
       setMsg({ tone: "warn", text: describeTxError(e, "That did not go through") });
     } finally {
@@ -183,7 +183,7 @@ export function AdminClient(p: Props) {
           <div className="ac-stack"><span className="ac-lbl ac-lbl--kibble">Owner&apos;s room</span><h1 className="ac-h1">Overview</h1></div>
           <div className="ac-row">
             <button type="button" className="ac-btn" onClick={() => runJob("hourly")} disabled={busy !== null}>Run hourly check now</button>
-            <button type="button" className="ac-btn ac-btn--ink" onClick={() => router.refresh()}>Refresh</button>
+            <button type="button" className="ac-btn ac-btn--ink" onClick={() => router.replace(`/admin?fresh=${Date.now()}`)}>Refresh</button>
           </div>
         </header>
 
