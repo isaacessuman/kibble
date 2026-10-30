@@ -49,7 +49,12 @@ against the seed, the judge's flags, the tie-break and the winner on chain.
 
 ## Build
 
-BUILD_NUMBERS Storage: one new side map (`DuelRules`, a
+Reproducible (`cargo near build reproducible-wasm`) of commit `6c76ef2`, from a fresh clone (cargo-near
+can't build inside a git worktree): 447,235 bytes, sha256 hex
+`f592934a70e1e6ee0b65f744357090017bd4eb7419a157cef84093f44aa26669`, bs58
+`HXcX3LxQXPABqkwPxNA2TErJPTp6BvtURJp91twPkuVi`. Live before: `EJQcTFVTbmYhk7i9fBvw493VpaXVvNATU4JqsWV2Rojm`
+(437,479 bytes): 9,756 bytes more, about 0.10 NEAR more locked. On 30 Oct the arena held 5.488 NEAR with
+456,308 bytes used: about 0.7 NEAR stays free, no top-up needed. Storage: one new side map (`DuelRules`, a
 byte per judged duel), no migration.
 
 Tests: arena 125 (6 for the judge, 2 for the pools), app vitest 122 (`lib/duel-rule.test.ts` against the
