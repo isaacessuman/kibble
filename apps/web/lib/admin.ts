@@ -113,18 +113,23 @@ export async function contracts(): Promise<Record<string, ContractState>> {
   return out;
 }
 
-export type KeySummary = { full: number; calls: Array<{ receiver: string; methods: string[] }> };
+export type KeySummary = { full: number; calls: Array<{ receiver: string; methods: string[]; gasKey?: boolean }> };
 /** Which keys each account holds: full access, or function calls on which contract and methods. */
 export async function keys(): Promise<Record<string, KeySummary>> {
   const out: Record<string, KeySummary> = {};
   await Promise.all(ACCOUNTS.map(async (account) => {
-    const r = await rpc<{ keys: Array<{ access_key: { permission: "FullAccess" | { FunctionCall: { receiver_id: string; method_names: string[] } } } }> }>({ request_type: "view_access_key_list", account_id: account });
+    type Call = { receiver_id: string; method_names: string[]; balance?: string };
+    const r = await rpc<{ keys: Array<{ access_key: { permission: "FullAccess" | { FunctionCall?: Call; GasKeyFunctionCall?: Call; GasKeyFullAccess?: { balance: string } } } }> }>({ request_type: "view_access_key_list", account_id: account });
     if (!r) return;
     const k: KeySummary = { full: 0, calls: [] };
     for (const key of r.keys) {
       const p = key.access_key.permission;
-      if (p === "FullAccess") k.full++;
-      else k.calls.push({ receiver: p.FunctionCall.receiver_id, methods: p.FunctionCall.method_names });
+      // gas keys (NEP-611) carry their own gas balance; a full-access one counts as full access
+      if (p === "FullAccess" || p.GasKeyFullAccess) k.full++;
+      else {
+        const c = p.FunctionCall ?? p.GasKeyFunctionCall;
+        if (c) k.calls.push({ receiver: c.receiver_id, methods: c.method_names, ...(p.GasKeyFunctionCall ? { gasKey: true } : {}) });
+      }
     }
     out[account] = k;
   }));

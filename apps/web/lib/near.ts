@@ -53,18 +53,38 @@ function signer(key: string | undefined, what: string): Near {
   });
 }
 
+/* Gas keys (NEP-611, mainnet since protocol 86). A gas key carries its own prepaid gas balance and many
+   nonce slots, so parallel calls (thoughts of different pets, duel steps) no longer race for one nonce,
+   and a leaked key can burn only its own balance. The brain's pets and arena keys have gas-key twins with
+   the same receiver and methods; when one is in the environment it signs, on a random slot per call. */
+const GAS_SLOTS = 64;
+export const gasSlot = (slots = GAS_SLOTS): number => Math.floor(Math.random() * slots);
+function gasSigner(key: string): Near {
+  const near = new Near({ network: NETWORK, keyStore: new InMemoryKeyStore({ [BRAIN]: key }), defaultSignerId: BRAIN });
+  const call: Near["call"] = (contractId, methodName, args = {}, options = {}) =>
+    near
+      .transaction(BRAIN)
+      .signWith(key as `ed25519:${string}`)
+      .useGasKey(gasSlot())
+      .functionCall(contractId, methodName, args, { ...(options.gas !== undefined ? { gas: options.gas } : {}), ...(options.attachedDeposit !== undefined ? { attachedDeposit: options.attachedDeposit } : {}) })
+      .send(options.waitUntil ? { waitUntil: options.waitUntil } : {}) as never;
+  near.call = call;
+  return near;
+}
+const brainSigner = (gasKey: string | undefined, key: string | undefined, what: string): Near => (gasKey ? gasSigner(gasKey) : signer(key, what));
+
 let brainPets: Near | undefined;
 let brainArena: Near | undefined;
 /** Signs with brain.kibble.near's function-call key for the pets contract. Since 28 Oct none of its
     methods can spend a bowl except charge_inference, which needs the enclave's receipt and the tier price. */
 export function brainForPets(): Near {
-  if (!brainPets) brainPets = signer(process.env.BRAIN_PETS_KEY, "BRAIN_PETS_KEY");
+  if (!brainPets) brainPets = brainSigner(process.env.BRAIN_PETS_GAS_KEY, process.env.BRAIN_PETS_KEY, "BRAIN_PETS_KEY");
   return brainPets;
 }
 /** Signs with the brain's arena function-call key (settle_duel, settle_duel_signed, commit_duel_riddle,
     draw_duel_riddle, hold_duel_draw, deliver). */
 export function brainForArena(): Near {
-  if (!brainArena) brainArena = signer(process.env.BRAIN_ARENA_KEY, "BRAIN_ARENA_KEY");
+  if (!brainArena) brainArena = brainSigner(process.env.BRAIN_ARENA_GAS_KEY, process.env.BRAIN_ARENA_KEY, "BRAIN_ARENA_KEY");
   return brainArena;
 }
 let brainArenaPrev: Near | undefined;
