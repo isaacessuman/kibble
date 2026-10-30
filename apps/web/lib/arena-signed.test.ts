@@ -68,7 +68,7 @@ vi.mock("./near", () => ({
   }),
 }));
 vi.mock("./odds", () => ({
-  marketForDuel: async () => null,
+  markets: async () => [],
   riddleSeal: () => "plain",
   riddleSeal3: (r: { id: string; text: string; answer: string; accepted: string[] }, salt: string) => {
     const lp = (x: string) => `${Buffer.byteLength(x, "utf8")}:${x}`;
