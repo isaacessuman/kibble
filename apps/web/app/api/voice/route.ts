@@ -8,13 +8,20 @@ export const runtime = "nodejs";
    and comes back as text. The text is then sent as an ordinary paid thought by the client.
    Only someone with a chat session for the pet (its owner or a paying visitor) may transcribe.
    Listening is enclave work too: a visitor spends one paid message on it (given back if it fails),
-   and an owner has a daily cap per pet. */
+   and every transcription, owner or visitor, counts against a daily cap per pet. */
 
 const BASE_URL = process.env.NEAR_AI_BASE_URL ?? "https://cloud-api.near.ai/v1";
 const MAX_BYTES = 1_500_000; // about 20 seconds of opus
-const OWNER_PER_DAY = 60;
+const PET_PER_DAY = 60;
 
 export async function POST(req: Request) {
+  // metered, and an oversized body refused from its header, before the multipart body is parsed
+  if (Number(req.headers.get("content-length") ?? 0) > 2_000_000) return NextResponse.json({ error: "Keep it under twenty seconds" }, { status: 413 });
+  try {
+    await rateLimit("voice", callerIp(req), 60, 60 * 60 * 1000);
+  } catch (e) {
+    return NextResponse.json({ error: e instanceof Error ? e.message : "Slow down" }, { status: 429 });
+  }
   const form = await req.formData().catch(() => null);
   if (!form) return NextResponse.json({ error: "Send a form with audio, petId and token" }, { status: 400 });
   const petId = String(form.get("petId") ?? "");
@@ -27,19 +34,23 @@ export async function POST(req: Request) {
   if (!(audio instanceof Blob) || audio.size < 1_000) return NextResponse.json({ error: "That recording was too short" }, { status: 400 });
   if (audio.size > MAX_BYTES) return NextResponse.json({ error: "Keep it under twenty seconds" }, { status: 413 });
   try {
-    await rateLimit("voice", callerIp(req), 60, 60 * 60 * 1000);
     // per session too: rotating IPs can't turn one paid message into unlimited transcriptions
     await rateLimit("voice-session", session.sid ?? session.accountId, 20, 60 * 60 * 1000);
   } catch (e) {
     return NextResponse.json({ error: e instanceof Error ? e.message : "Slow down" }, { status: 429 });
   }
-  // owners must still own the pet and stay under the pet's daily cap; visitors spend a message
+  // owners must still own the pet; visitors spend a message. Then every session kind counts against the
+  // pet's daily cap: a paid credit is off chain, so a self-fed owner could otherwise buy Whisper calls by
+  // the fifty that Kibble pays for. Counted after the session checks, so nobody can use up a pet's cap
+  // with a session that can't talk to it
   let cost = 1;
+  let spent: Awaited<ReturnType<typeof spendMessage>> | undefined;
   try {
-    const spent = await spendMessage(petId, token);
+    spent = await spendMessage(petId, token);
     cost = spent.cost ?? 1;
-    if (session.kind === "owner" || session.kind === "account") await rateLimit("voice-pet", petId, OWNER_PER_DAY, 24 * 60 * 60 * 1000, "That's a lot of listening for one day. Type to your pet, or try the mic again tomorrow.");
+    await rateLimit("voice-pet", petId, PET_PER_DAY, 24 * 60 * 60 * 1000, "That's a lot of listening for one day. Type to your pet, or try the mic again tomorrow.");
   } catch (e) {
+    if (spent) await refundMessage(spent.session, cost);
     const message = e instanceof Error ? e.message : "Sign in again";
     return NextResponse.json({ error: message }, { status: /a lot of|busy/i.test(message) ? 429 : 403 });
   }

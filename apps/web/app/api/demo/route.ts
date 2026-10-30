@@ -12,6 +12,12 @@ export async function POST(req: Request) {
   const body = (await req.json().catch(() => ({}))) as { petId?: string; token?: string; tool?: string };
   const petId = String(body.petId ?? "");
   if (!validPetId(petId)) return NextResponse.json({ error: "Bad pet id" }, { status: 400 });
+  // an IP cap before the two chain views below (owner check, demo switch)
+  try {
+    await rateLimit("demo-ip", callerIp(req), 30, 60 * 60 * 1000);
+  } catch (e) {
+    return NextResponse.json({ error: e instanceof Error ? e.message : "Slow down" }, { status: 429 });
+  }
   let accountId: string;
   try { accountId = (await requireOwner(body.token, petId)).accountId; } catch (e) { return NextResponse.json({ error: e instanceof Error ? e.message : "Only the owner can use demo tools" }, { status: 403 }); }
   if (!["xp", "days", "starve", "fold"].includes(String(body.tool))) return NextResponse.json({ error: "Unknown tool" }, { status: 400 });

@@ -22,12 +22,13 @@ export async function POST(req: Request) {
   if (!validPetId(petId) || !originAsset || !/^\d+$/.test(amount) || !refundTo) {
     return NextResponse.json({ error: "petId, originAsset, amount and refundTo are required" }, { status: 400 });
   }
-  if (!(await getPetView(petId))) return NextResponse.json({ error: "No such pet" }, { status: 404 });
+  // counted before the pet lookup: a random id misses the view cache and costs an RPC
   try {
     await rateLimit("quote", callerIp(req), 30, 60 * 60 * 1000);
   } catch (e) {
     return NextResponse.json({ error: e instanceof Error ? e.message : "Slow down" }, { status: 429 });
   }
+  if (!(await getPetView(petId))) return NextResponse.json({ error: "No such pet" }, { status: 404 });
   try {
     const q = await quote({ petId, originAsset, amount, refundTo, dry: Boolean(body.dry) });
     const claim = typeof body.claim === "string" && /^[0-9a-f]{64}$/.test(body.claim) ? body.claim : undefined;

@@ -15,9 +15,15 @@ export async function POST(req: Request) {
   const body = (await req.json().catch(() => ({}))) as { token?: string; petA?: string; petB?: string; turns?: number };
   const a = String(body.petA ?? ""), b = String(body.petB ?? "");
   if (!validPetId(a) || !validPetId(b)) return NextResponse.json({ error: "Bad pet id" }, { status: 400 });
+  if (a === b) return NextResponse.json({ error: "Pick another pet to visit" }, { status: 400 });
+  // per IP as well as per account (below), and before the owner check, which is a chain view
+  try {
+    await rateLimit("talk-ip", callerIp(req), 30, 60 * 60 * 1000, "Slow down a little.");
+  } catch (e) {
+    return NextResponse.json({ error: e instanceof Error ? e.message : "Slow down" }, { status: 429 });
+  }
   let s: Session;
   try { s = await requireOwner(body.token, a); } catch (e) { return NextResponse.json({ error: e instanceof Error ? e.message : "Only the owner of the visiting pet can start a visit" }, { status: 403 }); }
-  if (!b || a === b) return NextResponse.json({ error: "Pick another pet to visit" }, { status: 400 });
   try {
     await rateLimit("talk", s.accountId, 10, 60 * 60 * 1000, "Ten visits an hour is plenty. Let the pets rest.");
   } catch (e) {

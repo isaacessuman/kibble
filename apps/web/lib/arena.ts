@@ -1,5 +1,5 @@
 import "server-only";
-import { clarify, marketForDuel, notes, notesStrict, resolveDuel, riddleSeal, riddleSeal3, sealHeld, sealRiddle } from "./odds";
+import { clarify, markets, notes, notesStrict, resolveDuel, riddleSeal, riddleSeal3, sealHeld, sealRiddle, type Market } from "./odds";
 import { randomBytes } from "node:crypto";
 import { createHash } from "node:crypto";
 import OpenAI from "openai";
@@ -153,6 +153,13 @@ async function drawOnArena(duelId: number): Promise<DuelDraw & { seed: string; i
     await new Promise((r) => setTimeout(r, 1_500));
   }
   throw new Error(`duel #${duelId}: the draw doesn't show on chain yet; trying again next pass`);
+}
+
+/** The open Odds market on a duel, or null when there is none. Throws when the odds contract can't be
+    read: marketForDuel reads that as "no market", which would run a market duel before its bell, unsealed. */
+export async function duelMarket(duelId: number): Promise<Market | null> {
+  const all = await markets(false);
+  return all.find((m) => m.kind.kind === "duel" && m.kind.duel_id === duelId && m.status === "open") ?? null;
 }
 
 /** A duel's pins. An arena from before signed duels has no such view: every duel there is unsigned.
@@ -351,7 +358,7 @@ async function runDuelOnce(duelId: number, owner?: { pet: string; answer: string
 
     // a duel with a Kibble Odds market runs only after its bell, with whispers off, and its riddle
     // is sealed on the odds contract before either pet answers (docs/ODDS-RESEARCH.md, R2)
-    const oddsMarket = await marketForDuel(duelId).catch(() => null);
+    const oddsMarket = await duelMarket(duelId); // an unreadable odds contract throws (tried again next pass), never "no market"
     // with a market, both pets think at the levels they had when it opened (lib/odds-snap.ts)
     const snap = oddsMarket ? await snapLevels(snapKey.duel(duelId)) : null;
     const la = snap?.[a.id] ?? a.level, lb = snap?.[b.id] ?? b.level;
@@ -383,7 +390,7 @@ async function runDuelOnce(duelId: number, owner?: { pet: string; answer: string
     // the pets answer only once the market is sealed: an arena that didn't answer means seal again next pass
     if (oddsMarket && !oddsMarket.sealed) {
       const said = await sealRiddle(oddsMarket.id, seal);
-      if (!sealHeld(said) && !(await marketForDuel(duelId).then((x) => !x || x.sealed).catch(() => false))) throw new Error(`duel #${duelId}: not sealed (${said || "no reply"}); trying again next pass`);
+      if (!sealHeld(said) && !(await duelMarket(duelId).then((x) => !x || x.sealed).catch(() => false))) throw new Error(`duel #${duelId}: not sealed (${said || "no reply"}); trying again next pass`);
     }
 
     // the owner playing along: their guess is whispered to their pet, and a right guess breaks a tie

@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { chainCatalogue, looksOf, sponsorOf, sundaysPlayed } from "@/lib/shop";
-import { validPetId } from "@/lib/ratelimit";
+import { callerIp, rateLimit, validPetId } from "@/lib/ratelimit";
 import { sundayOf, weekOf } from "@/lib/tournament";
 
 export const runtime = "nodejs";
@@ -10,6 +10,12 @@ export const runtime = "nodejs";
 export async function GET(req: Request) {
   const pet = new URL(req.url).searchParams.get("pet");
   if (pet && !validPetId(pet)) return NextResponse.json({ error: "Bad pet id" }, { status: 400 });
+  // a coarse cap: each call is several chain views and store reads
+  try {
+    await rateLimit("shop-get", callerIp(req), 300, 60 * 60 * 1000);
+  } catch (e) {
+    return NextResponse.json({ error: e instanceof Error ? e.message : "Slow down" }, { status: 429 });
+  }
   // the coming Sunday: this week's until its 10:00 start, then next week's
   const now = new Date();
   const thisSunday = sundayOf(now);

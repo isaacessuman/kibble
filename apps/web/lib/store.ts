@@ -186,6 +186,7 @@ export async function teachTrick(petId: string, name: string, phrase: string): P
       const m = await loadMemory(petId);
       m.tricks = [...m.tricks.filter((t) => t.name.toLowerCase() !== name.toLowerCase()), { name, phrase, at: Date.now() }].slice(-8);
       m.events.push({ kind: "level", at: Date.now(), text: `Your owner taught you a trick called "${name}".` });
+      if (m.events.length > MAX_EVENTS) m.events = m.events.slice(-MAX_EVENTS);
       await saveMemory(petId, m);
       return m.tricks;
     },
