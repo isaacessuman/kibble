@@ -706,7 +706,7 @@ function PnL({ p, m, out }: { p: Position; m: Market; out: Array<{ i: number; sh
 }
 
 const EXPLORER = "https://nearblocks.io/address/";
-const BRAIN = process.env.NEXT_PUBLIC_ODDS_BRAIN ?? "relayer.kibble.near";
+const BRAIN = process.env.NEXT_PUBLIC_ODDS_BRAIN ?? "oddsbrain.kibble.near"; // the odds brain since 27 Oct (get_config.brain)
 const ARENA_ACCT = process.env.NEXT_PUBLIC_ARENA_CONTRACT ?? "arena.kibble.near";
 const ADMIN = process.env.NEXT_PUBLIC_ODDS_ADMIN ?? "kibble.near";
 /** When a market voids if nobody has settled it (the contract's void_stale). */

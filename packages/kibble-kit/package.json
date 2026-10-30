@@ -29,5 +29,6 @@
     "dist",
     "examples",
     "README.md"
-  ]
+  ],
+  "license": "MIT"
 }

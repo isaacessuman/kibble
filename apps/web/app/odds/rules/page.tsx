@@ -8,7 +8,7 @@ export const metadata = { title: "How Kibble Odds works", description: "How Kibb
    trader should know before putting NEAR in, in one place. */
 
 const EX = "https://nearblocks.io/address/";
-const BRAIN = process.env.NEXT_PUBLIC_ODDS_BRAIN ?? "relayer.kibble.near";
+const BRAIN = process.env.NEXT_PUBLIC_ODDS_BRAIN ?? "oddsbrain.kibble.near"; // the odds brain since 27 Oct (get_config.brain)
 const Q = ({ q, children }: { q: string; children: React.ReactNode }) => <section className="ko-card ko-faq"><h2>{q}</h2>{children}</section>;
 
 export default function OddsRules() {

@@ -45,6 +45,7 @@ Run `pnpm verify` to check the ✓ rows against NEAR mainnet yourself. It needs 
 | Overturn a result the contract checked | Not possible. The admin can never name another outcome, and can void it (everyone refunded) only after a trader disputed it with a bond; its own guardian flag can only confirm it. A ruling on a traded market is announced on chain a day before | Contract ✓ |
 | Rule on a disputed or paused market that people traded | Must be announced on chain and wait 24 h, and is carried out exactly as announced | Contract ✓ |
 | Change the brain or the referee/enclave keys | Waits 1 day in the open; each market (and each arena duel) keeps the signers it opened with | Contract ✓ (odds and arena) |
+| What the brain's server keys can do | `brain.kibble.near` signs with function-call keys only: one for six pets methods (`charge_inference`, `add_xp`, `award`, `hold_for_market`, `grant_look`, `grant_earned`) and one for seven arena methods. Since 30 Oct these are gas keys (NEP-611): each holds its own prepaid gas (0.5 and about 0.6 NEAR), so a leaked key can call only those methods and burn only that balance. None of them can move a bowl except `charge_inference`, which needs an enclave receipt | Chain ✓ (`view_access_key_list` on brain.kibble.near) |
 | Upgrade the contract code | Each contract has one full-access key held by Kibble | **Trusted** (stated plainly; the code hash matches the published release: `pnpm verify`) |
 
 ## Pets, memory and AI
