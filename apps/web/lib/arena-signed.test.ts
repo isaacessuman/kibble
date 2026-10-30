@@ -11,6 +11,7 @@ const S = vi.hoisted(() => ({
   duel: null as null | Record<string, unknown>,
   pins: null as null | Record<string, unknown>,
   draw: null as null | Record<string, unknown>,
+  judged: [] as string[][],
   drawEarly: false,
   calls: [] as Array<{ method: string; args: Record<string, unknown> }>,
   asked: [] as Array<[string, string]>,
@@ -93,6 +94,11 @@ vi.mock("./referee", () => ({
     S.asked.push([pet, signer.address]);
     return { market, pet, answer: pet === "5" ? "A candle." : "A snowman.", model: signer.model, request_text: `req-${pet}-${riddle}`, response_text: `res-${pet}`, signature: `sig-${pet}`, signing_address: signer.address, signed_text: "t" };
   },
+  signedDuelJudgement: async (signer: { address: string; model: string }, duel: string, _r: unknown, pet1: string, reply1: string, pet2: string, reply2: string) => {
+    S.judged.push([pet1, reply1, pet2, reply2]);
+    // only pet 5's candle is right
+    return { correct1: pet1 === "5", correct2: pet2 === "5", reason: "Only the candle fits.", proof: { slot: duel, model: signer.model, request_text: "jreq", response_text: "jres", signature: "jsig", signing_address: signer.address, signed_text: "t" } };
+  },
   signedMatchVerdict: async (signer: { address: string; model: string }, slot: string, _a: string, _b: string, _r: unknown, ra: string, rb: string) => ({
     winner: "a", reason: `A named it (${ra} / ${rb})`, proof: { slot, model: signer.model, request_text: "vreq", response_text: "vres", signature: "vsig", signing_address: signer.address, signed_text: "t" },
   }),
@@ -108,6 +114,7 @@ beforeEach(() => {
   S.oldPath.answers = 0;
   S.draw = null;
   S.drawEarly = false;
+  S.judged = [];
   S.duel = { id: 31, pet_a: "5", pet_b: "12", owner_a: "alice.near", owner_b: "bob.near", stake: "10000000000000000000000", status: "accepted", created_at: 0, riddle_hash: null, referee: null, winner: null, reason: null };
   S.pins = { level_a: 3, level_b: 11, tier_a: "pet_small", tier_b: "pet_big", pet_a: signer("0xsmall", "Qwen/Qwen3.8-27B", 1), pet_b: signer("0xbig", "qwen/qwen3.5-397b-a17b", 3), referee: signer("0xref", "z-ai/glm-5.3-flash", 4), riddle_hash: null, label: "arena.kibble.near:duel:31" };
 });
@@ -179,6 +186,25 @@ describe("runDuel on a signed duel", () => {
     expect(S.asked.map(([pet]) => pet).sort()).toEqual(["12", "5"]);
     expect(t.riddle.text).toBe(p.lists[1][index].text);
     expect(t.signed?.draw?.index).toBe(index);
+  });
+
+  it("asks the duel judge in the seed's order and settles on the contract's rule", async () => {
+    const { runDuel } = await import("./arena");
+    const { duelPools } = await import("./duel-pools");
+    const { seedBit } = await import("./duel-rule");
+    const p = duelPools();
+    (S.pins as Record<string, unknown>).rule = 2;
+    S.draw = { duel_id: "31", pools_version: 1, pool: 0, root: p.roots[0], size: p.sizes[0], seed: null, index: null, drawn_at: null, not_before: null };
+    const t = await runDuel(31);
+    const bFirst = seedBit("ab".repeat(32), "order");
+    expect(S.judged).toHaveLength(1);
+    expect(S.judged[0]).toEqual(bFirst ? ["12", "A snowman.", "5", "A candle."] : ["5", "A candle.", "12", "A snowman."]);
+    expect(t.referee.winner).toBe("a");
+    expect(t.referee.reason).toBe("Only Pet 5 was right. Only the candle fits.");
+    expect(t.signed?.decision).toMatchObject({ by: "only_correct", order: bFirst ? "b_first" : "a_first", correct: { a: true, b: false } });
+    // settle sends the judge's signed call as the verdict, nothing else changes
+    const settle = S.calls.find((c) => c.method === "settle_duel_signed")!.args as { verdict: Record<string, string> };
+    expect(settle.verdict).toEqual({ request_text: "jreq", response_text: "jres", signature: "jsig" });
   });
 
   it("doesn't run a drawn duel whose draw is still held, or whose pools aren't this server's", async () => {

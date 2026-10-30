@@ -1,0 +1,82 @@
+{
+  "measured_at": "2026-10-30T02:52:13.388Z",
+  "riddles": 52,
+  "note": "Signed path (pinned enclaves). old = the duel referee, pet A always read first (live until the judge); new = the duel judge in a seeded order, correctness only, fewer words wins, equal goes to the seed. position.first = the pet read first won; brain.first = the first brain named in the pair won (pet A alternates between the two brains).",
+  "pairs": {
+    "small-small": {
+      "old": {
+        "a": 9,
+        "b": 3,
+        "draws": 27,
+        "first_read_wins": 9,
+        "second_read_wins": 3,
+        "brain": {
+          "first": 6,
+          "second": 6,
+          "draws": 27,
+          "failed": 13
+        }
+      },
+      "new": {
+        "position": {
+          "first": 15,
+          "second": 22,
+          "draws": 2,
+          "failed": 13
+        },
+        "a": 20,
+        "b": 17,
+        "brain": {
+          "first": 18,
+          "second": 19,
+          "draws": 2,
+          "failed": 0
+        },
+        "by": {
+          "tiebreak": 30,
+          "shorter": 7,
+          "both_wrong": 2
+        },
+        "both_right_equal_words": 30
+      }
+    },
+    "small-medium": {
+      "old": {
+        "a": 15,
+        "b": 14,
+        "draws": 20,
+        "first_read_wins": 15,
+        "second_read_wins": 14,
+        "brain": {
+          "first": 11,
+          "second": 18,
+          "draws": 20,
+          "failed": 3
+        }
+      },
+      "new": {
+        "position": {
+          "first": 21,
+          "second": 25,
+          "draws": 3,
+          "failed": 3
+        },
+        "a": 22,
+        "b": 24,
+        "brain": {
+          "first": 28,
+          "second": 18,
+          "draws": 3,
+          "failed": 0
+        },
+        "by": {
+          "shorter": 30,
+          "tiebreak": 12,
+          "both_wrong": 3,
+          "only_correct": 4
+        },
+        "both_right_equal_words": 12
+      }
+    }
+  }
+}

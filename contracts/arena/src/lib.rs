@@ -18,7 +18,7 @@ mod signed;
 #[cfg(all(test, not(target_arch = "wasm32")))]
 mod testsig;
 
-use signed::{RiddleReveal, SignedCall, Signer, ROLES, ROLE_REFEREE};
+use signed::{RiddleReveal, SignedCall, Signer, ROLES, ROLE_JUDGE, ROLE_REFEREE};
 
 pub type PetId = String;
 pub type DuelId = u64;
@@ -95,6 +95,10 @@ enum StorageKey {
     DrawHolds,
     /// The Odds contract whose duel markets hold draws (key 0).
     OddsAccount,
+    // the duel judge (30 Oct): appended too
+    /// The verdict rule a duel was pinned to at accept: 2 = the duel judge (seeded order, correctness
+    /// only; both right, the seed decides). Absent: the duel referee picks the winner, as before.
+    DuelRules,
 }
 
 /// Totals keys: NEAR owed to accounts, the next owed-leg id, the first duel the open counters count.
@@ -218,6 +222,13 @@ fn active_pools() -> Option<u32> {
         _ => slot.current,
     }
 }
+fn winner_of(p: signed::Pick) -> Winner {
+    match p {
+        signed::Pick::A => Winner::A,
+        signed::Pick::B => Winner::B,
+        signed::Pick::Draw => Winner::Draw,
+    }
+}
 /// What every signed call of a duel names: "<arena>:duel:<id>".
 fn duel_label(duel_id: DuelId) -> String {
     format!("{}:duel:{}", env::current_account_id(), duel_id)
@@ -265,7 +276,7 @@ fn job_split(job_id: JobId, bounty: u128) -> (u128, u128) {
 }
 /// Everything a duel keeps beside its record, dropped with it.
 fn clear_duel_sides(duel_id: DuelId) {
-    for key in [StorageKey::AcceptedAt, StorageKey::DuelEndedAt, StorageKey::BusySince, StorageKey::DuelFee, StorageKey::SettledAt, StorageKey::DuelPins, StorageKey::DuelDraws, StorageKey::DrawHolds] {
+    for key in [StorageKey::AcceptedAt, StorageKey::DuelEndedAt, StorageKey::BusySince, StorageKey::DuelFee, StorageKey::SettledAt, StorageKey::DuelPins, StorageKey::DuelDraws, StorageKey::DrawHolds, StorageKey::DuelRules] {
         side_del(key, &duel_id);
     }
 }
@@ -541,6 +552,9 @@ pub struct DuelPinView {
     pub riddle_hash: Option<String>,
     /// "<arena>:duel:<id>": what every signed call of this duel names
     pub label: String,
+    /// 1: the duel referee picks the winner; 2: the duel judge (seeded order, correctness only, the
+    /// seed decides between two right answers), whose signer is then `referee`
+    pub rule: u8,
 }
 
 #[near(serializers = [json, borsh])]
@@ -868,6 +882,7 @@ impl Contract {
                 count_accepted(duel_id, false);
                 side_del(StorageKey::DuelPins, &duel_id);
                 side_del(StorageKey::DuelDraws, &duel_id);
+                side_del(StorageKey::DuelRules, &duel_id);
                 log!("duel {} accept failed: stake not locked", duel_id);
             }
         } else {
@@ -1093,15 +1108,37 @@ impl Contract {
         let label = duel_label(duel_id);
         let (ans_a, ca) = signed::check_answer(&sa, &answer_a, &label, &duel.pet_a, &riddle.text).unwrap_or_else(|e| env::panic_str(&format!("Pet A: {}", e)));
         let (ans_b, cb) = signed::check_answer(&sb, &answer_b, &label, &duel.pet_b, &riddle.text).unwrap_or_else(|e| env::panic_str(&format!("Pet B: {}", e)));
-        let (pick, reason, cv) = signed::check_match(&sr, &verdict, &label, &duel.pet_a, &duel.pet_b, &riddle, &ans_a, &ans_b).unwrap_or_else(|e| env::panic_str(&format!("Referee: {}", e)));
-        let winner = match pick {
-            signed::Pick::A => Winner::A,
-            signed::Pick::B => Winner::B,
-            signed::Pick::Draw => Winner::Draw,
+        let (winner, reason) = if side_get::<u64, u8>(StorageKey::DuelRules, &duel_id) == Some(2) {
+            // the duel judge: the seed sets the reading order and breaks a tie in length (the riddle check
+            // above already required the draw)
+            let seed_hex = side_get::<u64, DuelDraw>(StorageKey::DuelDraws, &duel_id).and_then(|d| d.seed).unwrap_or_else(|| env::panic_str("Draw the duel's riddle first (draw_duel_riddle)"));
+            let seed: Vec<u8> = (0..32).map(|i| u8::from_str_radix(&seed_hex[2 * i..2 * i + 2], 16).unwrap_or(0)).collect();
+            let b_first = signed::seed_bit(&seed, "order");
+            let tie_to_b = signed::seed_bit(&seed, "tie");
+            let ((p1, r1), (p2, r2)) = if b_first { ((&duel.pet_b, &ans_b), (&duel.pet_a, &ans_a)) } else { ((&duel.pet_a, &ans_a), (&duel.pet_b, &ans_b)) };
+            let (c1, c2, why, cv) = signed::check_judge(&sr, &verdict, &label, &riddle, p1, r1, p2, r2).unwrap_or_else(|e| env::panic_str(&format!("Judge: {}", e)));
+            let (correct_a, correct_b) = if b_first { (c2, c1) } else { (c1, c2) };
+            let (pick, by) = signed::decide(correct_a, correct_b, tie_to_b);
+            let winner = winner_of(pick);
+            log!("EVENT_JSON:{}", near_sdk::serde_json::json!({"standard":"kibble-arena","version":"1.0.0","event":"duel_settled_signed","data":{
+                "duel_id":duel_id,"winner":winner,"riddle_id":riddle.id,"riddle_hash":committed,"level_a":pin.level_a,"level_b":pin.level_b,
+                "rule":2,"order":if b_first { "b_first" } else { "a_first" },"correct_a":correct_a,"correct_b":correct_b,
+                "tiebreak":(by == signed::Decided::Tiebreak).then_some(if tie_to_b { "b" } else { "a" }),"decided_by":by.name(),
+                "answer_a":ca.log(),"answer_b":cb.log(),"verdict":cv.log()}}));
+            let said = match by {
+                signed::Decided::OnlyCorrect => format!("Only pet {} was right.", if pick == signed::Pick::A { &duel.pet_a } else { &duel.pet_b }),
+                signed::Decided::Tiebreak => format!("Both right; the draw picked pet {}.", if pick == signed::Pick::A { &duel.pet_a } else { &duel.pet_b }),
+                signed::Decided::BothWrong => "Neither was right; stakes back.".to_string(),
+            };
+            (winner, format!("{} {}", said, why))
+        } else {
+            let (pick, reason, cv) = signed::check_match(&sr, &verdict, &label, &duel.pet_a, &duel.pet_b, &riddle, &ans_a, &ans_b).unwrap_or_else(|e| env::panic_str(&format!("Referee: {}", e)));
+            let winner = winner_of(pick);
+            log!("EVENT_JSON:{}", near_sdk::serde_json::json!({"standard":"kibble-arena","version":"1.0.0","event":"duel_settled_signed","data":{
+                "duel_id":duel_id,"winner":winner,"riddle_id":riddle.id,"riddle_hash":committed,"level_a":pin.level_a,"level_b":pin.level_b,
+                "answer_a":ca.log(),"answer_b":cb.log(),"verdict":cv.log()}}));
+            (winner, reason)
         };
-        log!("EVENT_JSON:{}", near_sdk::serde_json::json!({"standard":"kibble-arena","version":"1.0.0","event":"duel_settled_signed","data":{
-            "duel_id":duel_id,"winner":winner,"riddle_id":riddle.id,"riddle_hash":committed,"level_a":pin.level_a,"level_b":pin.level_b,
-            "answer_a":ca.log(),"answer_b":cb.log(),"verdict":cv.log()}}));
         self.settle(duel_id, committed, None, winner, signed::byte_cut(&reason, 200))
     }
 
@@ -1775,14 +1812,22 @@ impl Contract {
         let (Some(signer_a), Some(signer_b), Some(referee)) = (active_version(signed::tier_of(level_a)), active_version(signed::tier_of(level_b)), active_version(ROLE_REFEREE)) else {
             return Err("no pet-answer signer is registered for that brain size");
         };
-        side_set(StorageKey::DuelPins, duel_id, DuelPin { level_a, level_b, signer_a, signer_b, referee, riddle_hash: None });
         // with riddle pools registered the riddle is drawn on chain, from the pools in force now
-        if let Some(pools) = active_pools() {
+        let pools = active_pools();
+        // and with the duel judge registered too, the judge decides it (rule 2): its order and tie-break
+        // need the draw's seed
+        let judge = pools.and(active_version(ROLE_JUDGE));
+        side_set(StorageKey::DuelPins, duel_id, DuelPin { level_a, level_b, signer_a, signer_b, referee: judge.unwrap_or(referee), riddle_hash: None });
+        if let Some(pools) = pools {
             side_set(StorageKey::DuelDraws, duel_id, DuelDraw { pools, pool: draw::pool_for(level_a, level_b), seed: None, index: None, drawn_at: None });
+        }
+        if judge.is_some() {
+            side_set(StorageKey::DuelRules, duel_id, 2u8);
         }
         if !self.has_room() {
             side_del(StorageKey::DuelPins, &duel_id);
             side_del(StorageKey::DuelDraws, &duel_id);
+            side_del(StorageKey::DuelRules, &duel_id);
             return Err("the arena is out of storage room");
         }
         Ok(())
@@ -1798,7 +1843,7 @@ impl Contract {
     pub fn set_signer_key(&mut self, role: String, address: String, model: String, prompt_sha256: String) {
         near_sdk::assert_one_yocto();
         self.assert_admin();
-        let r = signed::role_of(&role).unwrap_or_else(|| env::panic_str("role is pet_small, pet_medium, pet_big or duel_referee"));
+        let r = signed::role_of(&role).unwrap_or_else(|| env::panic_str("role is pet_small, pet_medium, pet_big, duel_referee or duel_judge"));
         let address = address.to_ascii_lowercase();
         require!(address.starts_with("0x") && signed::is_hex(&address[2..], 40), "address is 0x and 40 hex characters");
         require!(!model.is_empty() && model.len() <= 100, "Bad model name");
@@ -1852,6 +1897,7 @@ impl Contract {
             referee: at(pin.referee),
             riddle_hash: pin.riddle_hash,
             label: duel_label(duel_id),
+            rule: side_get::<u64, u8>(StorageKey::DuelRules, &duel_id).unwrap_or(1),
         })
     }
 
@@ -1882,6 +1928,33 @@ impl Contract {
         side_set(StorageKey::PoolSlot, 0u8, slot);
         self.assert_room();
         log!("{}", event);
+    }
+
+    /// Brain or admin: propose new riddle pools (the server registers each week's bank). Unlike
+    /// `set_riddle_pools`, a proposal never counts at once: it is announced and waits a day in the open,
+    /// even when no pools are in force yet. A newer proposal replaces one still waiting (whose version no
+    /// duel can have pinned, so it is dropped). Duels keep the pools pinned at their accept.
+    pub fn propose_riddle_pools(&mut self, pools: draw::RiddlePools) {
+        let who = env::predecessor_account_id();
+        require!(who == self.config.brain || who == self.config.admin, "Only the brain or the admin may propose riddle pools");
+        draw::check_pools(&pools).unwrap_or_else(|e| env::panic_str(e));
+        let mut slot: SignerSlot = side_get(StorageKey::PoolSlot, &0u8).unwrap_or_default();
+        // a waiting proposal whose day is up is in force: it becomes current; one still waiting is replaced
+        let now = env::block_timestamp();
+        if let Some((old, at)) = slot.pending {
+            if now < at {
+                side_del(StorageKey::PoolVersions, &old);
+            }
+        }
+        slot.current = active_pools();
+        let v = total(T_NEXT_POOL).max(1) as u32;
+        set_total(T_NEXT_POOL, v as u128 + 1);
+        side_set(StorageKey::PoolVersions, v, pools.clone());
+        let at = now + SIGNER_LOCK_NS;
+        slot.pending = Some((v, at));
+        side_set(StorageKey::PoolSlot, 0u8, slot);
+        self.assert_room();
+        log!("{}", serde_json_event("riddle_pools_pending", near_sdk::serde_json::json!({"version":v,"roots":pools.roots,"sizes":pools.sizes,"active_at":U64(at),"by":who})));
     }
 
     /// The riddle pools in force and any change waiting out its day.

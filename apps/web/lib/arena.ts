@@ -15,10 +15,12 @@ import { duelIdFromOutcome, retryGate } from "./guard-rules";
 import { addEvent } from "./store";
 import { rateLimit } from "./ratelimit";
 import { jobInstruction, jobLabel, jobMaxTokens } from "./jobs";
-import { signedMatchVerdict, signedPetAnswer, type AnswerProof, type MatchProof, type PinnedSigner } from "./referee";
+import { signedDuelJudgement, signedMatchVerdict, signedPetAnswer, type AnswerProof, type MatchProof, type PinnedSigner } from "./referee";
 import { playSignedDuel } from "./signed-match";
 import type { RiddleReveal } from "./riddle-pool-math";
 import { drawnDuelRiddle } from "./duel-pools";
+import { decide, decisionLine, type Decision } from "./duel-rule";
+import type { Verdict } from "./signed-match";
 import { withRetry } from "./signed-match";
 
 /* The arena runner. The brain settles duels and delivers jobs; it holds a key that can only
@@ -82,6 +84,8 @@ export type SignedDuelProof = {
   tiers: { a: string; b: string }; answers: { a: AnswerProof; b: AnswerProof }; verdict: MatchProof;
   /** a drawn duel: the chain's draw and the riddle's Merkle proof in its pool */
   draw?: { pools_version: number; pool: number; root: string; size: number; seed: string; index: number; proof: string[] };
+  /** a judged duel (rule 2): the reading order, each pet's correctness and the tie-break */
+  decision?: Decision;
 };
 
 /** What a signed duel is pinned to on the arena (`duel_signers`), or null for a duel on the old path. */
@@ -89,6 +93,8 @@ export type DuelPins = {
   level_a: number; level_b: number; tier_a: string; tier_b: string;
   pet_a: PinnedSigner & { version: number }; pet_b: PinnedSigner & { version: number }; referee: PinnedSigner & { version: number };
   riddle_hash: string | null; label: string;
+  /** 1: the duel referee picks the winner; 2: the duel judge (seeded order, correctness only, the seed decides between two right answers) */
+  rule?: number;
 };
 const missingMethod = (e: unknown) => /MethodNotFound|MethodResolveError|does not exist while viewing/i.test(e instanceof Error ? e.message : String(e));
 /** A drawn duel's draw (null: the duel takes a committed riddle, or the arena has no draws yet). */
@@ -359,7 +365,7 @@ async function runDuelOnce(duelId: number, owner?: { pet: string; answer: string
     let riddle: Riddle, committed: DuelCommit | null, drawProof: SignedDuelProof["draw"];
     if (pinnedDraw) {
       const d = pinnedDraw.seed && pinnedDraw.index !== null ? (pinnedDraw as DuelDraw & { seed: string; index: number }) : await drawOnArena(duelId);
-      const got = drawnDuelRiddle({ pool: d.pool, root: d.root, size: d.size, index: d.index });
+      const got = drawnDuelRiddle({ pool: d.pool, root: d.root, size: d.size, index: d.index, pools_version: d.pools_version });
       riddle = got.riddle;
       committed = { salt: "", hash: riddleSeal3(riddle, ""), at: Date.now() };
       drawProof = { pools_version: d.pools_version, pool: d.pool, root: d.root, size: d.size, seed: d.seed, index: d.index, proof: got.proof };
@@ -389,14 +395,24 @@ async function runDuelOnce(duelId: number, owner?: { pet: string; answer: string
     if (pins && committed) {
       const reveal: RiddleReveal = { id: riddle.id, text: riddle.text, answer: riddle.answer, accepted: riddle.accepted, salt: committed.salt };
       // each signed call is kept the moment it comes back and retried with backoff, inside this run's time
+      // a judged duel (rule 2): the judge reads both answers in the order the draw's seed sets and only says
+      // whether each is right; the winner follows the contract's rule (lib/duel-rule.ts)
+      const seed = drawProof?.seed;
+      if (pins.rule === 2 && !seed) throw new Error(`duel #${duelId}: a judged duel needs its draw`);
+      const judge = async (signer: PinnedSigner, slot: string, pa: string, pb: string, r: RiddleReveal, ra: string, rb: string): Promise<Verdict> => {
+        const bFirst = decide(seed!, false, false).order === "b_first";
+        const j = await signedDuelJudgement(signer, slot, r, bFirst ? pb : pa, bFirst ? rb : ra, bFirst ? pa : pb, bFirst ? ra : rb);
+        const d = decide(seed!, j.correct1, j.correct2);
+        return { winner: d.winner, reason: `${decisionLine(d, { a: a.name, b: b.name })}. ${j.reason}`, proof: j.proof, decision: d };
+      };
       const { pa, pb, v } = await playSignedDuel(
-        { keep: { get: (k) => getDoc(k), insert: (k, d) => insertDoc(k, "misc", d) }, sign: { answer: signedPetAnswer, verdict: signedMatchVerdict }, retry: { until: Date.now() + 75_000 } },
+        { keep: { get: (k) => getDoc(k), insert: (k, d) => insertDoc(k, "misc", d) }, sign: { answer: signedPetAnswer, verdict: pins.rule === 2 ? judge : signedMatchVerdict }, retry: { until: Date.now() + 75_000 } },
         { duelId, label: pins.label, a: duel.pet_a, b: duel.pet_b, signerA: pins.pet_a, signerB: pins.pet_b, referee: pins.referee, riddle: reveal },
       );
       draft = {
         riddle, answers: { a: pa.answer, b: pb.answer }, verdict: { model: pins.referee.model, winner: v.winner, reason: v.reason }, riddleHash: committed.hash,
         pets: { a, b }, market: oddsMarket?.id ?? null, attempts: 0, lastAt: 0,
-        signed: { label: pins.label, riddle: reveal, riddleHash: committed.hash, levels: { a: pins.level_a, b: pins.level_b }, tiers: { a: pins.tier_a, b: pins.tier_b }, answers: { a: pa, b: pb }, verdict: v.proof, draw: drawProof },
+        signed: { label: pins.label, riddle: reveal, riddleHash: committed.hash, levels: { a: pins.level_a, b: pins.level_b }, tiers: { a: pins.tier_a, b: pins.tier_b }, answers: { a: pa, b: pb }, verdict: v.proof, draw: drawProof, decision: v.decision },
       };
     } else {
       const [ansA, ansB] = await Promise.all([petAnswer(a, riddle.text, played?.side === "a" ? played.answer : undefined, la), petAnswer(b, riddle.text, played?.side === "b" ? played.answer : undefined, lb)]);

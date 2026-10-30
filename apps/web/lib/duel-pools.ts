@@ -10,7 +10,11 @@ import type { Riddle } from "./riddles";
 
 export const reveal = (r: Riddle): RiddleReveal => ({ id: r.id, text: r.text, answer: r.answer, accepted: r.accepted, salt: "" });
 
-export function duelPools(): { lists: Riddle[][]; roots: string[]; sizes: number[] } {
+/** `version`: the arena's pool version (`riddle_pools`, a duel's `pools_version`). Pools are versioned
+    from 30 Oct (the server proposes each week's bank with propose_riddle_pools); this reads the bank in
+    content/riddles.json, which is version 1, whatever is asked. */
+export function duelPools(version?: number): { lists: Riddle[][]; roots: string[]; sizes: number[] } {
+  void version;
   const all = bank.riddles as Riddle[];
   const lists = [1, 2, 3].map((d) => all.filter((r) => r.difficulty === d).sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)));
   return { lists, roots: lists.map((l) => merkleRoot(l.map((r) => leaf(reveal(r))))), sizes: lists.map((l) => l.length) };
@@ -27,8 +31,8 @@ export const poolFor = (levelA: number, levelB: number) => {
 export const duelPick = (seedHex: string, size: number) => poolPicks(seedHex, { roots: [""], sizes: [size], plan: [0] })[0];
 
 /** The drawn riddle and its Merkle proof, refusing pools that aren't the ones the duel pinned. */
-export function drawnDuelRiddle(draw: { pool: number; root: string; size: number; index: number }): { riddle: Riddle; proof: string[] } {
-  const p = duelPools();
+export function drawnDuelRiddle(draw: { pool: number; root: string; size: number; index: number; pools_version?: number }): { riddle: Riddle; proof: string[] } {
+  const p = duelPools(draw.pools_version);
   const list = p.lists[draw.pool];
   if (!list || p.roots[draw.pool] !== draw.root || list.length !== draw.size) throw new Error("this server's riddle pools are not the ones the duel pinned on chain");
   return { riddle: list[draw.index], proof: merkleProof(list.map((r) => leaf(reveal(r))), draw.index) };

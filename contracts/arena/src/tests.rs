@@ -2403,6 +2403,7 @@ mod signed_duels {
         assert_eq!(sha(&match_request("m/x", "M", "odds.kibble.near:9:2:1", "4", "8", &r, tricky, "B")), "376a0e63f33870758a3e924bd70b3f54f0e07c71d71a2942a33b6d5e20fe4246");
         assert_eq!(sha(&pet_request("m/x", &system, "arena.kibble.near:duel:7", "3", tricky)), "a75d6f874b40e88b75314afd3b6e312f06a8728436758e45f1003db9bfb9b95d");
         assert_eq!(sha(&match_request("m/x", "M", "arena.kibble.near:duel:7", "3", "12", &r, tricky, "B")), "7b856feaa717d4140958c42b3627350b7a254a15dba7bde6b157fbe0531c036a");
+        assert_eq!(sha(&crate::signed::judge_request("m/x", "J", "arena.kibble.near:duel:7", &r, "12", tricky, "3", "B")), "2d6cc4e4ee776cb684c976a7d771073d03291ba39e61c040d183a35398530703");
     }
 
     #[test]
@@ -2776,6 +2777,7 @@ mod signed_duels {
     fn setup_fresh_without_pools() -> Contract {
         testing_env!(ctx(admin(), 0).build());
         near_sdk::env::storage_remove(&side_key(StorageKey::PoolSlot, &0u8));
+        near_sdk::env::storage_remove(&side_key(StorageKey::SignerSlots, &ROLE_JUDGE));
         let mut c = Contract::new(config());
         signers_on(&mut c);
         c
@@ -2809,7 +2811,7 @@ mod signed_duels {
         refused(|| c.set_riddle_pools(commit_of(&p)), "Only the admin");
         testing_env!(ctx(admin(), 1).build());
         refused(|| c.set_riddle_pools(RiddlePools { roots: commit_of(&p).roots[..2].to_vec(), sizes: vec![5, 3] }), "three pools");
-        refused(|| c.set_riddle_pools(RiddlePools { roots: commit_of(&p).roots, sizes: vec![5, 0, 4] }), "between 1 and 256");
+        refused(|| c.set_riddle_pools(RiddlePools { roots: commit_of(&p).roots, sizes: vec![5, 0, 4] }), "between 1 and 4096");
     }
 
     fn market_json(duel_id: u64, close_at: u64) -> Vec<u8> {
@@ -2873,5 +2875,220 @@ mod signed_duels {
         c.prune_duel(id);
         assert!(c.duel_draw(id).is_none());
         assert!(c.recent_duel_draws(None).is_empty());
+    }
+
+    // ---------------------------------------------------------- the duel judge (30 Oct)
+
+    use crate::signed::{decide, judge_request, seed_bit, Decided, Pick};
+
+    const JUDGE_PROMPT: &str = "You are the judge of a riddle duel. Say only whether each reply is correct.";
+
+    fn judge_on(c: &mut Contract) {
+        register(c, "duel_judge", &key("judge"), REF, JUDGE_PROMPT);
+    }
+    /// A seed whose order bit is `b_first` and tie bit is `tie_b`.
+    fn seed_with(b_first: bool, tie_b: bool) -> u8 {
+        (0..=255u8).find(|x| seed_bit(&[*x; 32], "order") == b_first && seed_bit(&[*x; 32], "tie") == tie_b).unwrap()
+    }
+    /// A judged duel (pools, signers and the judge registered), drawn with `seed`: (id, drawn riddle, proof).
+    fn judged_duel(c: &mut Contract, seed: u8) -> (DuelId, RiddleReveal, Vec<String>) {
+        signers_on(c);
+        judge_on(c);
+        let p = pools();
+        register_pools(c, &p, 1_000);
+        let id = signed_duel(c, 3, 3);
+        assert_eq!(c.duel_signers(id).unwrap().rule, 2);
+        assert_eq!(c.duel_signers(id).unwrap().referee.signer.address, key("judge").address(), "the judge is the duel's referee signer");
+        let index = draw_at(c, id, 2_000, seed);
+        let (r, proof) = drawn(&p, 0, index);
+        (id, r, proof)
+    }
+    fn judge_call(id: DuelId, r: &RiddleReveal, first: (&str, &str), second: (&str, &str), c1: bool, c2: bool) -> SignedCall {
+        let content = format!(r#"{{"correct_1": {}, "correct_2": {}, "reason": "Checked each answer against the riddle."}}"#, c1, c2);
+        sign_call(&key("judge"), REF, judge_request(REF, JUDGE_PROMPT, &label(id), r, first.0, first.1, second.0, second.1), reply(&content))
+    }
+    /// The judge's call in the seed's order, given each pet's correctness.
+    fn judged(id: DuelId, r: &RiddleReveal, seed: u8, a: &str, b: &str, ca: bool, cb: bool) -> SignedCall {
+        if seed_bit(&[seed; 32], "order") { judge_call(id, r, ("2", b), ("1", a), cb, ca) } else { judge_call(id, r, ("1", a), ("2", b), ca, cb) }
+    }
+    fn settle_judged(c: &mut Contract, id: DuelId, r: &RiddleReveal, proof: &[String], a: &str, b: &str, v: SignedCall) -> PromiseOrValue<bool> {
+        let aa = answer(&key("small"), SMALL, id, "1", &r.text, a);
+        let bb = answer(&key("small"), SMALL, id, "2", &r.text, b);
+        testing_env!(ctx(brain(), 0).block_timestamp(5_000).build());
+        c.settle_duel_signed(id, r.clone(), aa, bb, v, Some(proof.to_vec()))
+    }
+
+    #[test]
+    fn words_and_the_rule_are_the_apps() {
+        // lib/duel-rule.test.ts holds the same table
+        assert_eq!(decide(true, false, true), (Pick::A, Decided::OnlyCorrect));
+        assert_eq!(decide(false, true, false), (Pick::B, Decided::OnlyCorrect));
+        assert_eq!(decide(false, false, true), (Pick::Draw, Decided::BothWrong));
+        assert_eq!(decide(true, true, false), (Pick::A, Decided::Tiebreak));
+        assert_eq!(decide(true, true, true), (Pick::B, Decided::Tiebreak));
+        // the seed bits, against the app's vectors
+        assert_eq!((seed_bit(&[7u8; 32], "order"), seed_bit(&[7u8; 32], "tie")), (true, true));
+        assert_eq!((seed_bit(&[3u8; 32], "order"), seed_bit(&[3u8; 32], "tie")), (false, false));
+    }
+
+    #[test]
+    fn the_judge_reads_in_the_seeds_order_and_the_contract_decides() {
+        for b_first in [false, true] {
+            let mut c = setup_fresh_without_pools();
+            let seed = seed_with(b_first, false);
+            let (id, r, proof) = judged_duel(&mut c, seed);
+            // the referee-style verdict no longer counts on a judged duel
+            let old = verdict(id, &r, A_SAYS, B_SAYS, "A");
+            refused(|| { let _ = settle_judged(&mut c, id, &r, &proof, A_SAYS, B_SAYS, old); }, "Judge: The signature is not from the enclave pinned");
+            // the right verdict in the wrong order is refused
+            let wrong = if b_first { judge_call(id, &r, ("1", A_SAYS), ("2", B_SAYS), true, false) } else { judge_call(id, &r, ("2", B_SAYS), ("1", A_SAYS), false, true) };
+            refused(|| { let _ = settle_judged(&mut c, id, &r, &proof, A_SAYS, B_SAYS, wrong); }, "another order than the draw set");
+            // only B right: B wins, whichever was read first
+            let v = judged(id, &r, seed, A_SAYS, B_SAYS, false, true);
+            assert!(matches!(settle_judged(&mut c, id, &r, &proof, A_SAYS, B_SAYS, v), PromiseOrValue::Promise(_)));
+            let d = c.get_duel(id).unwrap();
+            assert_eq!(d.winner, Some(Winner::B));
+            assert!(d.reason.as_deref().unwrap().starts_with("Only pet 2 was right."), "{:?}", d.reason);
+        }
+    }
+
+    #[test]
+    fn both_right_goes_to_the_seed_whatever_the_length_and_both_wrong_is_a_draw() {
+        for (b_first, tie_b) in [(false, false), (false, true), (true, false), (true, true)] {
+            let seed = seed_with(b_first, tie_b);
+            let mut c = setup_fresh_without_pools();
+            let (id, r, proof) = judged_duel(&mut c, seed);
+            // a one-word answer against a seven-word one: length counts for nothing
+            let (short, long) = ("Icicle.", "It is surely an icicle, of course.");
+            let v = judged(id, &r, seed, long, short, true, true);
+            let _ = settle_judged(&mut c, id, &r, &proof, long, short, v);
+            let d = c.get_duel(id).unwrap();
+            assert_eq!(d.winner, Some(if tie_b { Winner::B } else { Winner::A }));
+            assert!(d.reason.clone().unwrap().starts_with(&format!("Both right; the draw picked pet {}.", if tie_b { 2 } else { 1 })), "{:?}", d.reason);
+        }
+        let seed = seed_with(false, true);
+        let mut c = setup_fresh_without_pools();
+        let (id, r, proof) = judged_duel(&mut c, seed);
+        let v = judged(id, &r, seed, A_SAYS, B_SAYS, false, false);
+        let _ = settle_judged(&mut c, id, &r, &proof, A_SAYS, B_SAYS, v);
+        assert_eq!(c.get_duel(id).unwrap().winner, Some(Winner::Draw));
+    }
+
+    #[test]
+    fn a_tampered_or_unreadable_judgement_is_refused() {
+        let seed = seed_with(false, false);
+        let mut c = setup_fresh_without_pools();
+        let (id, r, proof) = judged_duel(&mut c, seed);
+        // a verdict on other replies than the pets' signed answers
+        let other = judged(id, &r, seed, "Icicle.", B_SAYS, true, false);
+        refused(|| { let _ = settle_judged(&mut c, id, &r, &proof, A_SAYS, B_SAYS, other); }, "did not judge the pets' own signed answers");
+        // a flipped verdict
+        let mut flipped = judged(id, &r, seed, A_SAYS, B_SAYS, false, true);
+        flipped.response_text = reply(r#"{"correct_1": true, "correct_2": false, "reason": "x"}"#);
+        refused(|| { let _ = settle_judged(&mut c, id, &r, &proof, A_SAYS, B_SAYS, flipped); }, "Judge: The signature is not from the enclave pinned");
+        // a verdict that doesn't say both, or repeats a key
+        for content in [r#"{"correct_1": true, "reason": "x"}"#, r#"{"correct_1": true, "correct_2": false, "correct_2": true}"#, r#"{"winner": "A"}"#] {
+            let req = judge_request(REF, JUDGE_PROMPT, &label(id), &r, "1", A_SAYS, "2", B_SAYS);
+            let v = sign_call(&key("judge"), REF, req, reply(content));
+            refused(|| { let _ = settle_judged(&mut c, id, &r, &proof, A_SAYS, B_SAYS, v); }, "Judge: The judge's verdict");
+        }
+        // the old match prompt on the judge's enclave is not the registered judge prompt
+        let told = sign_call(&key("judge"), REF, judge_request(REF, REF_PROMPT, &label(id), &r, "1", A_SAYS, "2", B_SAYS), reply(r#"{"correct_1": true, "correct_2": false}"#));
+        refused(|| { let _ = settle_judged(&mut c, id, &r, &proof, A_SAYS, B_SAYS, told); }, "Judge: The model was not given the registered prompt");
+        assert!(matches!(settle_judged(&mut c, id, &r, &proof, A_SAYS, B_SAYS, judged(id, &r, seed, A_SAYS, B_SAYS, true, false)), PromiseOrValue::Promise(_)));
+    }
+
+    #[test]
+    fn the_judge_needs_draws_and_older_duels_keep_their_referee() {
+        // the judge registered but no pools: no seed, so the referee still decides
+        let mut c = setup_fresh_without_pools();
+        judge_on(&mut c);
+        let id = signed_duel(&mut c, 3, 3);
+        let pin = c.duel_signers(id).unwrap();
+        assert_eq!((pin.rule, pin.referee.signer.address), (1, key("referee").address()));
+        // a duel accepted before the judge keeps the referee after it comes
+        let mut c = setup_fresh_without_pools();
+        let p = pools();
+        register_pools(&mut c, &p, 1_000);
+        let id = signed_duel(&mut c, 3, 3);
+        judge_on(&mut c);
+        assert_eq!(c.duel_signers(id).unwrap().rule, 1);
+        let index = draw_at(&mut c, id, 2_000, 4);
+        let (r, proof) = drawn(&p, 0, index);
+        assert!(matches!(settle_drawn(&mut c, id, &r, Some(proof), true), PromiseOrValue::Promise(_)));
+        assert_eq!(c.get_duel(id).unwrap().winner, Some(Winner::A));
+    }
+
+    // ---------------------------------------------------------- bigger, weekly pools (30 Oct)
+
+    #[test]
+    fn a_pool_of_4096_draws_and_proves_within_a_small_gas_budget() {
+        testing_env!(ctx(alice(), 0).build());
+        let big: Vec<RiddleReveal> = pool_riddles("w", 4096);
+        let leaves: Vec<[u8; 32]> = big.iter().map(draw::leaf).collect();
+        let root = signed::hex(&draw::root(&leaves));
+        for index in [0u32, 1, 2049, 4094, 4095] {
+            let proof = draw::proof(&leaves, index as usize);
+            assert_eq!(proof.len(), 12, "a full pool of 4096 is 12 levels");
+            let before = env::used_gas();
+            assert!(draw::verify(draw::leaf(&big[index as usize]), index, 4096, &proof, &root));
+            let spent = env::used_gas().as_gas() - before.as_gas();
+            // 12 hashes and a leaf: far under a Tgas (the settle call is given 300)
+            println!("verify at 4096, index {}: {} gas", index, spent);
+            assert!(spent < 1_000_000_000_000, "verify at 4096 used {} gas", spent);
+            assert!(!draw::verify(draw::leaf(&big[(index as usize + 1) % 4096]), index, 4096, &proof, &root));
+        }
+        // an index past the pool's size never verifies (the size is the one registered with the root), and
+        // the draw is a single hash at any size
+        let proof = draw::proof(&leaves, 4095);
+        assert!(!draw::verify(draw::leaf(&big[4095]), 4095, 4095, &proof, &root));
+        let before = env::used_gas();
+        assert!(draw::pick(&[9u8; 32], 4096) < 4096);
+        assert!(env::used_gas().as_gas() - before.as_gas() < 100_000_000_000);
+        let mut c = setup();
+        testing_env!(ctx(admin(), 1).build());
+        c.set_riddle_pools(RiddlePools { roots: vec![root.clone(), root.clone(), root.clone()], sizes: vec![4096, 1, 4096] });
+        testing_env!(ctx(admin(), 1).build());
+        refused(|| c.set_riddle_pools(RiddlePools { roots: vec![root.clone(), root.clone(), root.clone()], sizes: vec![4097, 1, 1] }), "between 1 and 4096");
+    }
+
+    #[test]
+    fn the_brain_proposes_pools_and_they_always_wait_a_day() {
+        let mut c = setup();
+        signers_on(&mut c);
+        let p = pools();
+        // even the very first proposal waits
+        testing_env!(ctx(brain(), 0).block_timestamp(1_000).build());
+        c.propose_riddle_pools(commit_of(&p));
+        let v = c.riddle_pools();
+        assert_eq!((v.version, v.pending_version, v.pending_at), (None, Some(1), Some(U64(1_000 + DAY_NS))));
+        // a newer proposal replaces it (and the replaced version is dropped: no duel could pin it)
+        let mut q = pools();
+        q[1].push(RiddleReveal { id: "m9".into(), text: "New?".into(), answer: "yes".into(), accepted: vec![], salt: String::new() });
+        testing_env!(ctx(brain(), 0).block_timestamp(2_000).build());
+        c.propose_riddle_pools(commit_of(&q));
+        let v = c.riddle_pools();
+        assert_eq!((v.version, v.pending_version, v.pending_at), (None, Some(2), Some(U64(2_000 + DAY_NS))));
+        assert!(side_get::<u32, RiddlePools>(StorageKey::PoolVersions, &1).is_none());
+        // nobody else may propose
+        testing_env!(ctx(alice(), 0).block_timestamp(2_000).build());
+        refused(|| c.propose_riddle_pools(commit_of(&p)), "Only the brain or the admin");
+        // a day later it is in force: duels accepted from then on draw from it
+        testing_env!(ctx(alice(), 0).block_timestamp(2_000 + DAY_NS).build());
+        assert_eq!(c.riddle_pools().version, Some(2));
+        let id = open_one(&mut c);
+        callback(2_000 + DAY_NS, vec![PromiseResult::Successful(b"true".to_vec()), PromiseResult::Successful(pet_json("1", 5)), PromiseResult::Successful(pet_json("2", 5))]);
+        let _ = c.on_accept_checked(id, bob(), Ok(true));
+        assert_eq!((c.duel_draw(id).unwrap().pools_version, c.duel_draw(id).unwrap().size), (2, 4));
+        // next week's proposal waits again; the duel keeps v2, and the in-force v2 is never dropped
+        testing_env!(ctx(brain(), 0).block_timestamp(3_000 + DAY_NS).build());
+        c.propose_riddle_pools(commit_of(&p));
+        let v = c.riddle_pools();
+        assert_eq!((v.version, v.pending_version), (Some(2), Some(3)));
+        testing_env!(ctx(brain(), 0).block_timestamp(4_000 + DAY_NS).build());
+        c.propose_riddle_pools(commit_of(&q));
+        assert_eq!(c.riddle_pools().version, Some(2));
+        assert_eq!(c.duel_draw(id).unwrap().pools_version, 2);
+        assert!(side_get::<u32, RiddlePools>(StorageKey::PoolVersions, &2).is_some());
     }
 }

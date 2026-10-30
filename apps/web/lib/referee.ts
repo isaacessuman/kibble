@@ -2,6 +2,7 @@ import "server-only";
 import riddles from "@content/riddles.json";
 import { fetchSignature, sha256hex, verifyReply } from "./verify";
 import type { Riddle } from "./riddles";
+import { DUEL_JUDGE_PROMPT, judgeRequest, readJudge } from "./duel-rule";
 import { MATCH_REFEREE_PROMPT, PET_ANSWER_PROMPT, matchRequest, petAnswerRequest, readContent, readWinner, riddleRefereeRequest } from "./signed-rules";
 
 /* The referee for riddle markets, with proof. The odds contract settles a riddle market only on a
@@ -117,6 +118,16 @@ export async function signedMatchVerdict(signer: PinnedSigner, slot: string, pet
   const { value, proof } = await signedCall(matchRequest(signer.model, slot, petA, petB, riddle, replyA, replyB), (t) => { const v = readWinner(t); reason = v.reason; return v.winner; }, "the match referee");
   if (proof.signing_address !== signer.address.toLowerCase()) throw new Error("the match verdict was signed by another enclave than the one pinned for this market");
   return { winner: value, reason, proof: { ...proof, slot } };
+}
+
+/** The duel judge (arena, 30 Oct): whether each of two signed answers, listed in the order the duel's draw
+    seed sets, is correct (lib/duel-rule.ts). The contract decides the winner from these flags. */
+export async function signedDuelJudgement(signer: PinnedSigner, duel: string, riddle: Pick<Riddle, "text" | "answer" | "accepted">, pet1: string, reply1: string, pet2: string, reply2: string): Promise<{ correct1: boolean; correct2: boolean; reason: string; proof: MatchProof }> {
+  checkPinned(signer, DUEL_JUDGE_PROMPT, "duel judge");
+  let got: { correct1?: boolean; correct2?: boolean; reason: string } = { reason: "" };
+  const { proof } = await signedCall(judgeRequest(signer.model, duel, riddle, pet1, reply1, pet2, reply2), (t) => { got = readJudge(t); return got.correct1 !== undefined && got.correct2 !== undefined ? true : undefined; }, "the duel judge");
+  if (proof.signing_address !== signer.address.toLowerCase()) throw new Error("the duel judgement was signed by another enclave than the one pinned for this duel");
+  return { correct1: got.correct1!, correct2: got.correct2!, reason: got.reason, proof: { ...proof, slot: duel } };
 }
 
 /** Ask the referee whether `reply` cracks `riddle`, for market `market`, and return its verdict with

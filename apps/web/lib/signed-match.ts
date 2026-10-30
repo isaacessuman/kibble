@@ -1,5 +1,6 @@
 import type { AnswerProof, MatchProof, PinnedSigner } from "./referee";
 import type { RiddleReveal } from "./riddle-pool-math";
+import type { Decision } from "./duel-rule";
 
 /* One match of a signed Sunday bracket (upgrade 10), played so a flaky enclave can't cost it: each signed
    call is tried again a few times with backoff (34 of 74 signed match calls failed in the 28 Oct
@@ -10,7 +11,7 @@ import type { RiddleReveal } from "./riddle-pool-math";
    No server-only imports, so the tests can drive it with a fake signer and an in-memory store. */
 
 export type Keep = { get<T>(key: string): Promise<T | null>; insert(key: string, data: unknown): Promise<boolean> };
-export type Verdict = { winner: "a" | "b" | "draw"; reason: string; proof: MatchProof };
+export type Verdict = { winner: "a" | "b" | "draw"; reason: string; proof: MatchProof; decision?: Decision };
 export type Signers = {
   answer(signer: PinnedSigner, slot: string, pet: string, riddle: string): Promise<AnswerProof>;
   verdict(signer: PinnedSigner, slot: string, petA: string, petB: string, riddle: RiddleReveal, replyA: string, replyB: string): Promise<Verdict>;

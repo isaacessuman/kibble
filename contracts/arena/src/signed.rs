@@ -23,7 +23,9 @@ pub const ROLE_SMALL: u8 = 0;
 pub const ROLE_MEDIUM: u8 = 1;
 pub const ROLE_BIG: u8 = 2;
 pub const ROLE_REFEREE: u8 = 3;
-pub const ROLES: [&str; 4] = ["pet_small", "pet_medium", "pet_big", "duel_referee"];
+/// The duel judge (30 Oct): judges only whether each answer is correct, in an order the draw sets.
+pub const ROLE_JUDGE: u8 = 4;
+pub const ROLES: [&str; 5] = ["pet_small", "pet_medium", "pet_big", "duel_referee", "duel_judge"];
 
 pub fn role_of(name: &str) -> Option<u8> {
     ROLES.iter().position(|r| *r == name).map(|i| i as u8)
@@ -370,4 +372,95 @@ pub fn byte_cut(s: &str, max: usize) -> String {
         end -= 1;
     }
     s[..end].to_string()
+}
+
+// ------------------------------------------------------------------- the duel judge (30 Oct)
+//
+// A fairer verdict for duels accepted once the duel judge is registered (and drawn on chain): the
+// referee read pet A first and tended to give it the win, so the judge reads the two answers in an order
+// the duel's draw seed sets, and only says whether each is correct. The contract decides: one correct
+// wins; both correct, the seed decides (a coin flip: Isaac, 30 Oct; "the shorter answer wins" favoured
+// the terser model, so a small brain beat a medium one); both wrong, a draw.
+
+/// The judge's reply length, as the app asks for it (lib/duel-rule.ts JUDGE_MAX_TOKENS).
+pub const JUDGE_TOKENS: u64 = 160;
+
+/// One bit of sha256(seed ‖ tag): the order ("order": 0 lists pet A first) and the tie-break ("tie": 0
+/// gives pet A the win).
+pub fn seed_bit(seed: &[u8], tag: &str) -> bool {
+    let mut b = seed.to_vec();
+    b.extend_from_slice(tag.as_bytes());
+    env::sha256_array(&b)[0] & 1 == 1
+}
+
+/// The exact bytes of a judge request: lib/duel-rule.ts `judgeRequest`.
+#[allow(clippy::too_many_arguments)]
+pub fn judge_request(model: &str, system: &str, duel: &str, riddle: &RiddleReveal, pet_1: &str, reply_1: &str, pet_2: &str, reply_2: &str) -> String {
+    let q = format!(
+        "{{\"duel\":{},\"riddle\":{},\"answer\":{},\"accepted\":{},\"pet_1\":{},\"reply_1\":{},\"pet_2\":{},\"reply_2\":{}}}",
+        js(duel), js(&riddle.text), js(&riddle.answer), js_list(&riddle.accepted), js(pet_1), js(reply_1), js(pet_2), js(reply_2)
+    );
+    format!("{}{}", head(model, system, &q), tail(JUDGE_TOKENS, true))
+}
+
+/// Check the judge's signed verdict on duel `duel`: the request is exactly `judge_request` with the two
+/// pets' signed answers in this order. Returns whether the first and the second listed answer are
+/// correct, and the judge's reason.
+#[allow(clippy::too_many_arguments)]
+pub fn check_judge(who: &Signer, call: &SignedCall, duel: &str, riddle: &RiddleReveal, pet_1: &str, reply_1: &str, pet_2: &str, reply_2: &str) -> Result<(bool, bool, String, Checked), String> {
+    let c = envelope(who, call)?;
+    if call.request_text != judge_request(&who.model, &c.system, duel, riddle, pet_1, reply_1, pet_2, reply_2) {
+        if let Some(q) = strict_json(&c.user) {
+            if q["duel"].as_str() != Some(duel) {
+                return Err("The verdict is about a different duel".into());
+            }
+            if q["pet_1"].as_str() != Some(pet_1) || q["pet_2"].as_str() != Some(pet_2) {
+                return Err("The judge read the answers in another order than the draw set".into());
+            }
+            if q["reply_1"].as_str() != Some(reply_1) || q["reply_2"].as_str() != Some(reply_2) {
+                return Err("The judge did not judge the pets' own signed answers".into());
+            }
+        }
+        return Err("The judge's request is not the canonical one byte for byte (lib/duel-rule.ts)".into());
+    }
+    let content = c.content.as_str();
+    let (Some(a), Some(b)) = (content.find('{'), content.rfind('}')) else { return Err("The judge gave no verdict".into()) };
+    let v: Value = strict_json(content.get(a..=b).unwrap_or("")).ok_or("The judge's verdict is not JSON, or repeats a key")?;
+    let flag = |k: &str| match &v[k] {
+        Value::Bool(x) => Some(*x),
+        Value::String(s) if s.eq_ignore_ascii_case("true") || s.eq_ignore_ascii_case("yes") => Some(true),
+        Value::String(s) if s.eq_ignore_ascii_case("false") || s.eq_ignore_ascii_case("no") => Some(false),
+        _ => None,
+    };
+    let (Some(c1), Some(c2)) = (flag("correct_1"), flag("correct_2")) else { return Err("The judge's verdict doesn't say whether each answer is correct".into()) };
+    let reason = v["reason"].as_str().map(|s| s.trim().to_string()).filter(|s| !s.is_empty()).unwrap_or_else(|| "The judge gave no reason.".into());
+    Ok((c1, c2, reason, c))
+}
+
+/// How a judged duel was decided.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Decided {
+    OnlyCorrect,
+    Tiebreak,
+    BothWrong,
+}
+
+impl Decided {
+    pub fn name(self) -> &'static str {
+        match self {
+            Decided::OnlyCorrect => "only_correct",
+            Decided::Tiebreak => "tiebreak",
+            Decided::BothWrong => "both_wrong",
+        }
+    }
+}
+
+/// The result from pet A's and pet B's correctness and the seed's tie-break bit.
+pub fn decide(correct_a: bool, correct_b: bool, tie_to_b: bool) -> (Pick, Decided) {
+    match (correct_a, correct_b) {
+        (true, false) => (Pick::A, Decided::OnlyCorrect),
+        (false, true) => (Pick::B, Decided::OnlyCorrect),
+        (false, false) => (Pick::Draw, Decided::BothWrong),
+        (true, true) => (if tie_to_b { Pick::B } else { Pick::A }, Decided::Tiebreak),
+    }
 }
