@@ -138,13 +138,13 @@ export function EarnClient() {
         <div className="bk-head">
           <span className="bk-lbl">Earn · Kibble Liquidity Pool (KLP)</span>
           <h1>Provide liquidity. Earn the house&apos;s fees.</h1>
-          <p>KLP is the counterparty to every Kibble market. Deposit NEAR and you get KLP shares. When markets make money the KLP price goes up; when they lose, it goes down. Liquidity providers earn half of the house&apos;s half of every trading fee (Kibble keeps the other half; pets keep theirs). When you withdraw at a profit, Kibble keeps 15% of the gain; nothing is taken on a loss, and the amount you see to withdraw already has it taken off.</p>
+          <p>KLP is the counterparty to every Kibble market. Deposit NEAR and you get KLP shares. When markets make money the KLP price goes up; when they lose, it goes down. Liquidity providers earn half of the house&apos;s half of every trading fee (Kibble keeps the other half and pays referral rewards out of it; pets keep theirs), plus the bond of any dispute that fails. When you withdraw at a profit, Kibble keeps 15% of the gain; nothing is taken on a loss, and the amount you see to withdraw already has it taken off.</p>
         </div>
 
         <div className="bk-stats">
           <div className="bk-card"><span className="bk-lbl">TVL</span><b className="bk-big">{fmt(pool?.value, 2)} Ⓝ</b><span className="bk-muted">total value locked, from the contract</span></div>
-          <div className="bk-card"><span className="bk-lbl">Value per share</span><b className="bk-big">{sharePrice.toFixed(4)} Ⓝ</b><span className="bk-muted">Not a return figure: deposits and withdrawals move it as well as fees and market results (audit 28 Oct)</span></div>
-          <div className="bk-card"><span className="bk-lbl">At risk</span><b className="bk-big">{fmt(pool?.max_loss_open, 3)} Ⓝ</b><span className="bk-muted">the most the bets placed so far on {pool?.open_markets ?? 0} open markets can cost. New bets can raise it up to the {fmt(pool?.reserved, 3)} Ⓝ reserved; one market may reserve at most 40% of the pool, all of them 90%</span></div>
+          <div className="bk-card"><span className="bk-lbl">Value per share</span><b className="bk-big">{sharePrice.toFixed(4)} Ⓝ</b><span className="bk-muted">Not a return figure: deposits and withdrawals move it as well as fees and market results</span></div>
+          <div className="bk-card"><span className="bk-lbl">At risk</span><b className="bk-big">{fmt(pool?.max_loss_open, 3)} Ⓝ</b><span className="bk-muted">the most the bets placed so far on {pool?.open_markets ?? 0} open markets can cost. New bets can raise it up to the {fmt(pool?.reserved, 3)} Ⓝ reserved; one market may reserve at most 40% of the pool, all of them 90%, markets running past two weeks 25%</span></div>
         </div>
 
         <div className="bk-card">
@@ -175,7 +175,7 @@ export function EarnClient() {
         <ul className="bk-how">
           <li><b>KLP is the counterparty.</b> Every bet has KLP on the other side, and it sets aside each market&apos;s worst case before it opens, so winners are always paid.</li>
           <li><b>Fair to whoever stays.</b> While markets are open, deposits are priced at KLP&apos;s best case and withdrawals at its worst, so nobody can jump in ahead of a known win or out ahead of a known loss.</li>
-          <li><b>Resolutions are provable.</b> Riddle markets resolve only on the AI referee&apos;s signed verdict, checked by the contract.</li>
+          <li><b>Resolutions are provable.</b> Riddle and Sunday markets resolve only on enclave-signed answers and verdicts, checked by the odds contract; duels on signed answers and a signed judge ruling, checked by the arena contract; seasons on the table the contract keeps from its Sundays.</li>
         </ul>
       </section>
 
@@ -222,7 +222,7 @@ export function EarnClient() {
         )}
         {done && <p className="bk-note bk-ok" role="status">{done}</p>}
         {error && <p className="bk-note bk-bad" role="alert">{error}</p>}
-        <p className="bk-risk">While markets are open, deposits are priced at the pool&apos;s best case and withdrawals at its worst, so withdrawing straight away returns less than you put in (shown above; more while many markets are open). A withdrawal is fixed at that worst case: if open markets later end well, the shares you kept get the gain, not the ones you sold. Withdrawals open an hour after your last deposit; deposits and withdrawals both wait ten minutes after your own trade. A first deposit keeps 0.003 NEAR for storage. You can lose part of what you put in if markets go against the house: as much as the reserved part, up to 90% of the pool. Reserved money frees as each market ends, which for a season is its last Sunday plus up to a day for disputes. Who runs it: kibble.near is the admin. It can pause a market, rule on a disputed result, void a paused market, and it holds the contract's upgrade key. Pets never move your money. <Link href="/odds/rules">How the markets work</Link></p>
+        <p className="bk-risk">While markets are open, deposits are priced at the pool&apos;s best case and withdrawals at its worst, so withdrawing straight away returns less than you put in (shown above; more while many markets are open). A withdrawal is fixed at that worst case: if open markets later end well, the shares you kept get the gain, not the ones you sold. Withdrawals open an hour after your last deposit; deposits and withdrawals both wait ten minutes after your own trade. A first deposit keeps 0.003 NEAR for storage. You can lose part of what you put in if markets go against the house: as much as the reserved part, up to 90% of the pool. Reserved money frees as each market ends, which for a season is its last Sunday plus up to a day for disputes. Who runs it: kibble.near is the admin. It can pause a market, rule on a disputed result and void a paused market; on a traded market a ruling is announced a day before it takes effect, and a result the contract checked itself can only be confirmed or voided. It also holds the contract's upgrade key. Pets never move your money. <Link href="/odds/rules">How the markets work</Link></p>
       </aside>
     </div>
   );

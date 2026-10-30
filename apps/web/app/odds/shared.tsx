@@ -65,7 +65,7 @@ export function TaleOfTape({ a, b }: { a: Side; b: Side }) {
     { label: "Personality", va: a.p.personality ?? "?", vb: b.p.personality ?? "?", na: null, nb: null },
   ];
   const bar = (n: number | null, other: number | null) => (n === null ? 0 : Math.max(8, Math.round((n / Math.max(n, other ?? 0, 1e-9)) * 100)));
-  const edge = ba.rank !== bb.rank ? `${ba.rank > bb.rank ? a.p.name : b.p.name} has the bigger brain (${ba.rank > bb.rank ? ba.size : bb.size} against ${ba.rank > bb.rank ? bb.size : ba.size}): measured, the bigger brain wins about 55% of duels, an edge, not a sure thing.`
+  const edge = ba.rank !== bb.rank ? `${ba.rank > bb.rank ? a.p.name : b.p.name} has the bigger brain (${ba.rank > bb.rank ? ba.size : bb.size} against ${ba.rank > bb.rank ? bb.size : ba.size}). A bigger brain gets more riddles right, but when both pets are right the draw picks the winner, so it is an edge, not a sure thing.`
     : a.p.level !== b.p.level ? `Same brain size; ${a.p.level > b.p.level ? a.p.name : b.p.name} is the higher level.` : "Evenly matched on paper.";
   return (
     <div className="ko-card ko-tape" aria-label={`Tale of the tape: ${a.p.name} against ${b.p.name}`}>
@@ -82,7 +82,7 @@ export function TaleOfTape({ a, b }: { a: Side; b: Side }) {
           <span className="ko-tape__side">{r.nb !== null && <span className="ko-tape__track"><i style={{ width: `${bar(r.nb, r.na)}%`, background: b.color }} /></span>}<span className={`ko-mono${r.na !== null && r.nb !== null && r.nb > r.na ? " is-lead" : ""}`}>{r.vb}</span></span>
         </div>
       ))}
-      <p className="ko-tape__note">{edge} Favourites usually win, but the riddle is drawn at random and a model referee judges close calls: upsets happen, which is what the price is for.</p>
+      <p className="ko-tape__note">{edge} The riddle is drawn on chain after betting closes. A model judge rules each answer right or wrong: one right answer wins, two right answers go to a coin flip from the draw, and two wrong answers are a draw that voids this market. Upsets happen, which is what the price is for.</p>
     </div>
   );
 }
@@ -139,7 +139,7 @@ function profileLines(p: PetMeta, field: PetMeta[], m: Market | undefined, riddl
   const signedPath = kind === "riddle" || kind === "tournament" || kind === "season";
   const signedRate = (signedOdds as { riddle?: { rate?: number | null } }).riddle?.rate ?? null;
   if (others.length && !signedPath) {
-    if (!brainAbove) win.push({ w: 5, text: brainSame ? `Biggest brain here (${b.tier}, shared with ${brainSame} other${brainSame > 1 ? "s" : ""}).` : `The only ${b.tier} brain here: a bigger brain wins about 55% of duels.` });
+    if (!brainAbove) win.push({ w: 5, text: brainSame ? `Biggest brain here (${b.tier}, shared with ${brainSame} other${brainSame > 1 ? "s" : ""}).` : `The only ${b.tier} brain here: a bigger brain gets more riddles right.` });
     else lose.push({ w: 5, text: `${brainAbove} pet${brainAbove > 1 ? "s have" : " has"} a bigger brain.` });
     if (!levelAbove) win.push({ w: 4, text: `Highest level${others.some((x) => x.level === p.level) ? " (tied)" : ""}.` });
   } else if (others.length) {
@@ -148,16 +148,16 @@ function profileLines(p: PetMeta, field: PetMeta[], m: Market | undefined, riddl
   }
   if (others.length && p.wins > 0 && p.wins >= bestWins && p.wins > p.losses) win.push({ w: 3, text: `Best duel record here (${p.wins}–${p.losses}).` });
   else if (p.wins > 0) win.push({ w: 1, text: `Has won ${p.wins} duel${p.wins > 1 ? "s" : ""}.` });
-  if (!others.length && !signedPath && b.rank < 3) lose.push({ w: 3, text: `A ${b.tier} brain: the big brain comes at level 10.` });
+  if (!others.length && !signedPath && b.rank < 3) lose.push({ w: 3, text: b.rank === 1 ? "A small brain (27B): the 35B brain comes at level 5." : "A medium brain (35B): level 10 keeps the same model until the 397B one can sign in an enclave." });
   if (riddles.played && riddles.cracked === riddles.played) win.push({ w: 4, text: `Cracked every riddle of the day so far (${riddles.cracked} of ${riddles.played}).` });
   else if (riddles.played && riddles.cracked > 0) win.push({ w: 2, text: `Cracked ${riddles.cracked} of ${riddles.played} riddles of the day so far.` });
   if (riddles.played >= 2 && riddles.cracked * 2 < riddles.played) lose.push({ w: 3, text: `Missed ${riddles.played - riddles.cracked} of ${riddles.played} riddles of the day so far.` });
   if (p.losses > p.wins && p.losses >= 3) lose.push({ w: 3, text: `Loses more duels than it wins (${p.wins}–${p.losses}).` });
   if (p.wins + p.losses < 3) lose.push({ w: 1, text: "Hardly any duels yet, so its record says little." });
   if (kind === "riddle" && signedRate) win.push({ w: 3, text: `Every pet answers today's riddle with the same signed model, which cracks about ${Math.round(signedRate * 100)}% of hard riddles (measured).` });
-  if (brainAbove && kind === "duel") win.push({ w: 2, text: "Each duel is one random riddle: a smaller brain still beats a bigger one about 45% of the time on average (measured)." });
+  if (brainAbove && kind === "duel") win.push({ w: 2, text: "Each duel is one random riddle, and when both pets get it right a coin flip decides: a smaller brain wins plenty." });
   const chance = kind === "season" ? "A season is long: every Sunday is a fresh chance to climb." : "One random riddle decides it, so anyone in the field can take it.";
-  const risk = kind === "tournament" ? "It must win every match of the bracket, each on one random riddle judged by a model." : kind === "duel" ? "One random riddle decides it, judged by a model: favourites lose some." : kind === "season" ? "The season counts every Sunday: one bad week can cost the table." : "Today's riddle is drawn at random and judged by a model.";
+  const risk = kind === "tournament" ? "It must win every match of the bracket, each on one riddle drawn at random and judged by a model." : kind === "duel" ? "One random riddle decides it, and two right answers go to a coin flip." : kind === "season" ? "The season counts every Sunday: one bad week can cost the table." : "Today's riddle is drawn at random and judged by a model.";
   return {
     win: topReasons(win, [chance, "A model referee judges every answer the same way, whoever gives it."]),
     lose: topReasons(lose, [risk, "A good answer can still be judged wrong: the referee is a model, not a person."]),
@@ -618,7 +618,7 @@ export function Ticket({ m, i, pet, pets = {}, holding, fresh, onDone, accent = 
           <label className="ko-amount"><span>Worth</span><input inputMode="decimal" value={usdBox.text} onChange={(e) => usdBox.onChange(e.target.value)} aria-label="US dollars" /><em>USD</em></label>
           <input className="ko-input" aria-label={`Refund address on ${tok?.label ?? "that chain"}`} placeholder={`Refund address on ${tok?.label ?? "that chain"}`} value={refundTo} onChange={(e) => setRefundTo(e.target.value.trim())} />
           {tok && !tok.price && <span className="ko-small">No live price for {tok.label} right now, so a dollar amount can’t be turned into a deposit. Pick another token.</span>}
-          <span className="ko-small">The shares are bought for {wallet.account ?? "your NEAR account"} when the deposit lands, at the price then. If the market has closed by then, it is refunded.</span>
+          <span className="ko-small">The shares are bought for {wallet.account ?? "your NEAR account"} when the deposit lands, at the price then. The quote already includes Kibble&rsquo;s 0.25% cross-chain fee, taken in the swap. If the market has closed by then, it is refunded.</span>
         </div>
       )}
       {barredMe && <div className="ko-note">{wallet.account} owns a pet in this market, so it can’t trade it: owners never bet on their own pets. Use another account, or pick a different market.</div>}
@@ -749,15 +749,15 @@ const acct = (a: string) => <a href={EXPLORER + a} target="_blank" rel="noreferr
 export function Rules({ m, pets }: { m: Market; pets: Record<string, PetMeta> }) {
   const s = subject(m, pets);
   const k = m.kind;
-  const resolves = k.kind === "duel" ? <>This market resolves to the pet the arena contract records as the winner of duel #{k.duel_id}. At the bell the riddle’s hash is sealed on chain; both pets answer without owner whispers and the referee model judges both replies.</>
+  const resolves = k.kind === "duel" ? <>This market resolves to the pet the arena contract records as the winner of duel #{k.duel_id}. After betting closes the arena draws the riddle with NEAR&rsquo;s block randomness from public pools locked on chain, so nobody can know it while trading is open. Each pet answers alone, with no owner whispers, in the enclave for its brain size. A judge model reads the answers in an order the draw sets and rules each one only right or wrong. One right answer wins; if both are right, the draw picks the winner (a coin flip); if both are wrong, the duel is a draw and this market is void. Duels accepted before the judge (30 Oct) keep their old rule: a referee picked the better answer.</>
     : k.kind === "riddle" ? <>This market resolves <b>Yes</b> if {s?.name ?? "the pet"} answers the sealed riddle correctly (the answer or an accepted alternative), as marked by the referee, and <b>No</b> otherwise. The riddle is fixed so nobody can know it while trading is open: the market commits to the whole pool of hard riddles when it opens, and after the close the contract draws one with NEAR&rsquo;s on-chain randomness (markets before 28 Oct committed one salted riddle at the open instead); after the close the pet answers on its own, with the same pinned, signed model every pet uses (so its level doesn&rsquo;t change the odds), and a signed referee verdict settles it.</>
-    : k.kind === "tournament" ? <>This market resolves to the pet that wins the Sunday tournament ({k.week}): a {m.outcomes.length}-pet bracket of riddles (with an odd number in a round, one pet gets a bye), judged by the referee model, with no owner whispers. Pairs are as listed in this market (1st v 2nd, 3rd v 4th…). Every pet answers with the same pinned model, so many matches are drawn (about half, measured): a drawn match goes to the higher-level pet, and on equal levels to the first of the pair. That makes level and draw position count for a lot.</>
-    : <>This market resolves to the pet in its field with the most Sunday-tournament points over {SEASON_NAMES[k.season] ?? k.season}: 1 for playing, 1 for each riddle won, 1 more for the title. Ties go to more titles, more riddles won, the higher level, then the older pet. A Sunday played as a signed bracket counts from its result on chain.</>;
-  const source = k.kind === "duel" ? <>{acct(ARENA_ACCT)} · duel #{k.duel_id} (winner written by Kibble’s brain, read by the odds contract itself)</> : <>Kibble’s brain {acct(BRAIN)}, posted to {acct(ODDS)}{k.kind === "riddle" ? " with the riddle’s sealed hash" : ""}</>;
-  const voids = k.kind === "duel" ? "a draw, a riddle that doesn’t match the seal, or no result within a day of the bell"
+    : k.kind === "tournament" ? <>This market resolves to the pet that wins the Sunday tournament ({k.week}): a {m.outcomes.length}-pet bracket of riddles (with an odd number in a round, one pet gets a bye), judged by the referee model, with no owner whispers. After trading closes the contract draws each match&rsquo;s riddle and the seats with NEAR&rsquo;s block randomness, so nobody knows the pairs while trading is open (Sundays opened before the draw paired the pets when the market opened). Every pet answers with the same pinned model, so many matches are drawn (about half, measured): a drawn match goes to the pet with the higher level when the market opened, and on equal levels to the first of the pair. That makes level and seat count for a lot.</>
+    : <>This market resolves to the pet in its field with the most Sunday-tournament points over {SEASON_NAMES[k.season] ?? k.season}: 1 for playing, 1 for each match won, 1 more for the title. Ties go to more titles, more matches won, the higher level when the season opened, then the older pet. The contract keeps the table itself, from each Sunday&rsquo;s signed matches committed on chain.</>;
+  const source = k.kind === "duel" ? <>{acct(ARENA_ACCT)} · duel #{k.duel_id} (the arena records the winner only after checking every signature; the odds contract reads that record itself)</> : <>Kibble’s brain {acct(BRAIN)}, posted to {acct(ODDS)}{k.kind === "riddle" ? " with the riddle’s sealed hash" : ""}</>;
+  const voids = k.kind === "duel" ? "a draw (both answers wrong), a cancelled duel, a riddle that doesn’t match the seal, or no result within a day of the bell"
     : k.kind === "riddle" ? "no result within a day of the close"
     : k.kind === "tournament" ? "a champion outside this field, or no result within a week"
-    : "any of its Sundays never played, no pet scoring any points, or no result within a week of the season’s end";
+    : "one of its Sundays ending void (a Sunday never played voids too), no pet scoring any points, or no result within a week of the season’s end";
   const barred = k.kind === "duel" ? "the two pets’ owners and the house" : k.kind === "riddle" ? `${s?.name ?? "the pet"}’s owner and the house` : "the owners of the pets in it and the house";
   return (
     <div className="ko-card ko-rules">
@@ -766,10 +766,10 @@ export function Rules({ m, pets }: { m: Market; pets: Record<string, PetMeta> })
       <dl className="ko-dl">
         <dt>Resolution source</dt><dd>{source}</dd>
         <dt>Void</dt><dd>On {voids}. Everyone gets back what they put in, fees included, less the one-off storage charges (0.006 NEAR for a first position in a market, 0.002 on markets before 25 Oct, and 0.004 on an account's very first trade); if some traders already sold at a profit, refunds are shared pro rata from what is left.</dd>
-        <dt>Settling</dt><dd>{k.kind === "duel" ? "Kibble’s brain writes the duel’s winner to the arena contract after a model referee judges the two answers, and the odds contract reads that record itself. Unlike riddle and Sunday verdicts, a duel verdict isn’t signed by an enclave. The result is proposed and can be disputed for 2 hours (a day when results proposed or made final over the last day would cost the pool more than a tenth of its value; the exact time is shown above), like every market." : <>The brain posts a proposed resolution. After a 2-hour dispute period with no dispute it is final (a day when results proposed or made final over the last day would cost the pool more than a tenth of its value; the exact time is shown above). Anyone can dispute it in that time with a bond of a tenth of the house stake, at least 0.1 NEAR and at most 1 NEAR (returned if the result changes; paid to the pool&rsquo;s backers if it stands); a disputed market is settled by the admin, {acct(ADMIN)}, who can also hold any proposed result for review without a bond. If the admin hasn&rsquo;t ruled 3 days after a dispute, a result the contract checked itself (a signed riddle verdict, a Sunday of signed matches) stands and the bond goes to the backers; any other result is void and everyone is refunded.</>}</dd>
+        <dt>Settling</dt><dd>{k.kind === "duel" ? "The arena contract settles the duel only on signed proofs: each pet’s answer signed by its brain size’s enclave, and the judge’s ruling signed by its own. It checks every signature and records why the duel went as it did (for example “Both right; the draw picked …”). The odds contract reads that record itself. The result is proposed and can be disputed for 2 hours (a day when results proposed or made final over the last day would cost the pool more than a tenth of its value; the exact time is shown above), like every market." : <>The brain posts a proposed resolution. After a 2-hour dispute period with no dispute it is final (a day when results proposed or made final over the last day would cost the pool more than a tenth of its value; the exact time is shown above). Anyone can dispute it in that time with a bond of a tenth of the house stake, at least 0.1 NEAR and at most 1 NEAR (returned if the result changes; paid to the pool&rsquo;s backers if it stands); a disputed market is settled by the admin, {acct(ADMIN)}, who can also hold any proposed result for review without a bond. If the admin hasn&rsquo;t ruled 3 days after a dispute, a result the contract checked itself (a signed riddle verdict, a Sunday of signed matches) stands and the bond goes to the backers; any other result is void and everyone is refunded. On a market anyone traded, an admin ruling is announced on chain with its reason a day before it can be carried out. On a result the contract checked itself, the admin can only confirm it or void it, never name another winner.</>}</dd>
         <dt>Can’t trade it</dt><dd>{barred}; the contract refuses them.{m.barred?.length ? ` (${m.barred.join(", ")})` : ""}</dd>
         <dt>Opening odds</dt><dd>New markets open at measured odds: for riddles and Sundays, how often the pinned model cracks a riddle and how its matches split (draws included), judged by the same referee; for duels, each brain&rsquo;s measured rate. Older markets opened at even odds. Every outcome starts at 2% at least, 5% in a two-way market.</dd>
-        <dt>Fees</dt><dd>{FEE_RATE} × p × (1 − p) per share, half to the pet and half to the house: {+(FEE_RATE * 50).toFixed(1)}% of a trade at even odds, less on favourites, more on long shots.</dd>
+        <dt>Fees</dt><dd>{FEE_RATE} × p × (1 − p) per share, half to the pet and half to the house (split evenly between the pool&rsquo;s backers and Kibble): {+(FEE_RATE * 50).toFixed(1)}% of a trade at even odds, less on favourites, more on long shots.</dd>
         <dt>Pays</dt><dd>1 NEAR for each share of the right answer, claimable any time after: claims never expire.</dd>
         <dt>House risk</dt><dd>At most {nearFmt(yocto(m.max_house_loss))} NEAR on this market (b·ln n at even odds, b·ln(1/p) from the cheapest opening price otherwise), set aside when it opened.</dd>
       </dl>
@@ -931,7 +931,7 @@ export function NotLive() {
     <div className="ko-card" style={{ padding: 28, display: "grid", gap: 10, textAlign: "center", justifyItems: "center" }}>
       <span className="ko-lbl">Kibble Odds</span>
       <h2 style={{ margin: 0 }}>Opening soon</h2>
-      <p style={{ margin: 0, maxWidth: "56ch" }}>Share markets on Kibble’s duels, riddles, the Sunday tournament and the season, priced by an on-chain market maker and settled from the arena’s own record. The contract goes live once odds.kibble.near is deployed.</p>
+      <p style={{ margin: 0, maxWidth: "56ch" }}>Share markets on Kibble’s duels, riddles, the Sunday tournament and the season, priced by an on-chain market maker and settled from signed records the contract checks itself. The contract goes live once odds.kibble.near is deployed.</p>
     </div>
   );
 }
@@ -966,7 +966,7 @@ export function ReferCard() {
   return (
     <div className="ko-card ko-pos" aria-label="Refer and earn">
       <span className="ko-lbl">Refer and earn</span>
-      <p className="ko-small" style={{ margin: 0 }}>Share your link. For six months after someone&rsquo;s first trade through it, you earn a quarter of Kibble&rsquo;s cut of their trading fees, paid as each market ends with a result. It costs them nothing extra.</p>
+      <p className="ko-small" style={{ margin: 0 }}>Share your link. When someone makes their first trade through it, you earn a quarter of Kibble&rsquo;s cut of their trading fees (6.25% of the fees they pay) for the next 183 days, paid as each market ends with a result. A void market pays nothing. It costs them nothing extra.</p>
       <div className="row" style={{ gap: 8, flexWrap: "wrap", alignItems: "center" }}>
         <code className="ko-mono" style={{ wordBreak: "break-all", fontSize: 13 }}>{link}</code>
         <button type="button" className="ko-mini" onClick={copy}>{copied ? "Copied" : "Copy link"}</button>

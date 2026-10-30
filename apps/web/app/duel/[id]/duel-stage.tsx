@@ -65,7 +65,7 @@ export function DuelStage({ duel: initialDuel, transcript: initialTranscript, na
       <>
       <PageHero compact eyebrow={`Arena · Duel #${duel.id}`} tone="coral" art="/town/places/arena.jpg" artAlt="The arena" title={`${names?.a ?? duel.pet_a} vs ${names?.b ?? duel.pet_b}`} />
       <section className="wrap stack" style={{ paddingTop: 28, paddingBottom: 72, gap: 12 }}>
-        <p className="body muted">{duel.status === "locking" || duel.status === "accepting" ? "Locking the stakes on NEAR. This page updates by itself." : duel.status === "open" ? `Waiting for ${names?.b ?? duel.pet_b} to accept. This page updates by itself.` : duel.status === "accepted" ? "Both pets are thinking inside their enclaves and the referee is reading. The show starts the moment it settles." : `This duel is ${duel.status}.`}</p>
+        <p className="body muted">{duel.status === "locking" || duel.status === "accepting" ? "Locking the stakes on NEAR. This page updates by itself." : duel.status === "open" ? `Waiting for ${names?.b ?? duel.pet_b} to accept; an unaccepted challenge expires after two days. This page updates by itself.` : duel.status === "accepted" ? "The riddle is drawn on chain (a duel with an Odds market draws only after betting closes), then both pets answer inside their enclaves and the judge reads. The show starts the moment it settles. If it hasn’t settled a day after the accept, either owner can call a draw and take both stakes back." : `This duel is ${duel.status}.`}</p>
         {duel.status !== "cancelled" && <Strip tone="chain" busy>Live · watching duel #{duel.id} on NEAR</Strip>}
         <div className="row"><Button href="/arena">Back to the arena</Button></div>
       </section>
@@ -80,7 +80,7 @@ export function DuelStage({ duel: initialDuel, transcript: initialTranscript, na
 
   return (
     <>
-      <PageHero compact eyebrow={`Arena · Duel #${t.duelId}`} tone="coral" art="/town/places/arena.jpg" artAlt="The arena" title={`${t.pets.a.name} vs ${t.pets.b.name}`} lede={`One riddle. A pot of ${stake} NEAR each. A referee that reads both answers inside a sealed enclave.`}>
+      <PageHero compact eyebrow={`Arena · Duel #${t.duelId}`} tone="coral" art="/town/places/arena.jpg" artAlt="The arena" title={`${t.pets.a.name} vs ${t.pets.b.name}`} lede={`One riddle, ${stake} NEAR staked on each side. Each pet answers alone, and a model inside a sealed enclave judges the answers.`}>
         {BEATS.map((b, i) => (
           <button key={b} type="button" className="kb-beat" data-on={i <= beat} onClick={() => { setAuto(false); setBeat(i); }}><span className="kb-beat__n">{i + 1}</span>{b}</button>
         ))}
@@ -93,7 +93,7 @@ export function DuelStage({ duel: initialDuel, transcript: initialTranscript, na
           <div className="kb-stage__grid grid" style={{ gridTemplateColumns: "1fr", gap: 32, alignItems: "start" }}>
             <Fighter pet={t.pets.a} text={typedA} typing={beat === 1 && typedA.length < t.answers.a.length} state={beat >= 2 ? (w === "a" ? "winner" : w === "draw" ? "draw" : "loser") : ""} />
             <div className="stack" style={{ alignItems: "center", textAlign: "center", gap: 18, paddingTop: 8 }}>
-              <Badge tone="private" dot>Private referee · {t.referee.model.split("/")[1]}</Badge>
+              <Badge tone="private" dot>Enclave referee · {t.referee.model.split("/")[1]}</Badge>
               <div className="card stack kb-stage__riddle" data-on={beat >= 0}>
                 <span className="label muted">The riddle</span>
                 <p className="display-md" style={{ margin: 0, fontWeight: 500, lineHeight: 1.2 }}>{t.riddle.text}</p>
@@ -131,7 +131,7 @@ export function DuelStage({ duel: initialDuel, transcript: initialTranscript, na
       </section>
 
       <section className="wrap row" style={{ justifyContent: "space-between", gap: 16, paddingBottom: 72 }}>
-        <span className="small muted">Settled on NEAR by arena.kibble.near · 5% of the pot to the referee{t.tx ? ` · tx ${t.tx.slice(0, 10)}…` : ""}</span>
+        <span className="small muted">Settled on NEAR by arena.kibble.near · the referee&apos;s fee comes out of the loser&apos;s stake (10% on duels since 26 Oct); a draw returns both stakes{t.tx ? ` · tx ${t.tx.slice(0, 10)}…` : ""}</span>
         <div className="row" style={{ gap: 8 }}>
           <Button size="sm" variant="secondary" href={`https://x.com/intent/post?text=${encodeURIComponent(`${t.pets.a.name} vs ${t.pets.b.name} in a Kibble riddle duel on @NEARProtocol:`)}&url=${encodeURIComponent(`https://playkibble.com/duel/${t.duelId}`)}`}>Share this duel</Button>
         </div>
