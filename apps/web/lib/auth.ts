@@ -3,7 +3,7 @@ import "server-only";
 import { createHash, createHmac } from "node:crypto";
 import { safeEqual } from "./safe-equal";
 import { nep413Ok, normalSigned } from "./nep413";
-import { PETS, getPetView, near, cached } from "./near";
+import { PETS, getPetView, near } from "./near";
 import { visitorMessageNear } from "./pets";
 import { bumpDoc, getDoc, insertDoc, putDoc } from "./db";
 
@@ -55,9 +55,12 @@ export function readToken(token: string | undefined): Session | null {
 export const chatMessage = (petId: string, at: number) => `Talk to pet #${petId} on Kibble (sign-in ${at})`;
 const SIGN_IN_WINDOW_MS = 10 * 60 * 1000;
 
-/** The account proven by a signed NEP-413 message: a full-access key, or a key that acts on the pets
-    contract (a guest's restricted key). Throws when the signature isn't that account's. */
-async function verifySigned(signed: { accountId: string; publicKey: string; signature: string }, message: string, nonce: Buffer) {
+/** Accounts Kibble makes for guests and Telegram players: their only key is a function-call key on the pets contract. */
+const GUEST_SUFFIXES = [".guests.kibble.near", ".players.kibble.near"];
+
+/** The account proven by a signed NEP-413 message: a full-access key, or, for a guest account only, its
+    key on the pets contract. Throws when the signature isn't that account's. */
+export async function verifySigned(signed: { accountId: string; publicKey: string; signature: string }, message: string, nonce: Buffer) {
   signed = normalSigned(signed); // a key reported without "ed25519:" (lib/nep413.ts)
   // a slow approval (a phone wallet, a Ledger) has the whole sign-in window, not near-kit's default 5 minutes
   const ok = await nep413Ok(signed, { message, recipient: CHAT_RECIPIENT, nonce }, { near: near(), maxAge: SIGN_IN_WINDOW_MS });
@@ -65,12 +68,16 @@ async function verifySigned(signed: { accountId: string; publicKey: string; sign
     // near-kit's chain check may only accept full-access keys; a guest's restricted key is still proof of the account
     const key = await near().getAccessKey(signed.accountId, signed.publicKey).catch(() => null);
     // only a key that can act on the pets contract proves the owner: a login key some other site holds
-    // for its own contract must not open a session that spends this pet's bowl
+    // for its own contract must not open a session that spends this pet's bowl. And only for guest accounts:
+    // a wallet's "connect" key for pets.kibble.near may sit with any site that asked for it (a phishing page
+    // can ask with our contract id), so a wallet account signs with a full-access key. Method lists can't
+    // tell the two apart: legacy guest keys have empty ones (all methods).
+    const guest = GUEST_SUFFIXES.some((s) => signed.accountId.endsWith(s));
     const perm = (key as { permission?: unknown } | null)?.permission as
       | "FullAccess"
       | { FunctionCall?: { receiver_id?: string }; functionCall?: { receiverId?: string } }
       | undefined;
-    const forPets = perm === "FullAccess" || (typeof perm === "object" && perm !== null && (perm.FunctionCall?.receiver_id === PETS || perm.functionCall?.receiverId === PETS));
+    const forPets = perm === "FullAccess" || (guest && typeof perm === "object" && perm !== null && (perm.FunctionCall?.receiver_id === PETS || perm.functionCall?.receiverId === PETS));
     const sigOk = key && forPets ? await nep413Ok(signed, { message, recipient: CHAT_RECIPIENT, nonce }, { maxAge: SIGN_IN_WINDOW_MS }) : false;
     if (!sigOk) throw new Error("That signature did not match the account. Try signing in again.");
   }
@@ -102,6 +109,7 @@ export async function ownerSession(petId: string, signed: { accountId: string; p
   signed = await verifySigned(signed, message, nonce);
   const owns = (await near().view(PETS, "is_owner", { pet_id: petId, account_id: signed.accountId })) as boolean;
   if (!owns) throw new Error(`${signed.accountId} does not own this pet`);
+  notOwner.delete(`${petId}:${signed.accountId}`); // a buyer who was told "no" a moment ago owns it now
   // each signed sign-in works once: a captured signature cannot be replayed for fresh sessions
   if (!(await insertDoc(`misc-nep413-${nonce.toString("hex")}`, "misc", { petId, accountId: signed.accountId, at: Date.now() }))) {
     throw new Error("That sign-in was already used. Sign in again.");
@@ -148,13 +156,26 @@ export async function markFeedTx(txHash: string, use: "talk" | "hire" | "wish", 
   return insertDoc(`feed-tx-${txHash}`, "misc", { use, ...data, at: Date.now() });
 }
 
+/* A "no" from is_owner is remembered for a minute per instance, so a signed-in account knocking on pets it
+   doesn't own costs one view a minute. A "yes" is never remembered: a seller loses the pet the moment it sells. */
+const NOT_OWNER_TTL = 60_000;
+const notOwner = new Map<string, number>();
+
 /** Owner sessions are bearer tokens for a day; ownership can change in that day (sale, link, shelter), so every owner route re-checks the chain. */
 export async function requireOwner(token: string | undefined, petId: string): Promise<Session> {
   const s = readToken(token);
   if (!s || !((s.kind === "owner" && s.petId === petId) || s.kind === "account")) throw new Error("Only the pet's owner can do that");
-  const owns = (await cached(`owner:${petId}:${s.accountId}`, 60_000, () => near().view(PETS, "is_owner", { pet_id: petId, account_id: s.accountId }) as Promise<boolean>).catch(() => false)) === true;
-  if (!owns) throw new Error(`${s.accountId} no longer owns this pet. Sign in again.`);
-  return s;
+  const key = `${petId}:${s.accountId}`;
+  const no = notOwner.get(key);
+  if (no !== undefined && Date.now() - no < NOT_OWNER_TTL) throw new Error(`${s.accountId} no longer owns this pet. Sign in again.`);
+  // a failed view refuses this once but isn't remembered as a "no"
+  const owns = await (near().view(PETS, "is_owner", { pet_id: petId, account_id: s.accountId }) as Promise<boolean>).catch(() => null);
+  if (owns === true) return s;
+  if (owns !== null) {
+    notOwner.set(key, Date.now());
+    if (notOwner.size > 500) notOwner.delete(notOwner.keys().next().value as string);
+  }
+  throw new Error(`${s.accountId} no longer owns this pet. Sign in again.`);
 }
 
 /** Check a session for one message; paid sessions are decremented. Returns messages left (-1 = unlimited). */
