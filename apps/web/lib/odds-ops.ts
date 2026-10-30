@@ -181,7 +181,9 @@ async function featured(now: number): Promise<string> {
     return resumeFeatured(mark, had, bell, now, fs);
   }
   const [house, guests] = await Promise.all([getPetsOf(PLAYERS).catch(() => [] as PetView[]), getPetsOf(FEATURED_OWNER).catch(() => [] as PetView[])]);
-  const fit = (p: PetView) => p.mood !== "asleep" && BigInt(p.balance) >= BigInt(STAKE) * 3n;
+  // a pet already locked in a duel or a job can't stake again (pets: "Pet is in a duel or job"), which is
+  // what "the challenger's stake didn't lock" was: house pets are often mid-challenge
+  const fit = (p: PetView) => p.mood !== "asleep" && BigInt(p.balance) >= BigInt(STAKE) * 3n && BigInt(p.locked ?? "0") === 0n;
   const a = house.filter(fit), b = guests.filter(fit);
   if (!a.length || !b.length) return `featured skipped: needs an awake pet on ${PLAYERS} and on ${FEATURED_OWNER}`;
   const slot = Math.floor(bell / 3_600_000);
