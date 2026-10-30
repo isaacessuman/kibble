@@ -1305,6 +1305,47 @@ fn save_ok(c: &mut Contract, who: AccountId, id: &TokenId, amount: u128) {
     c.finish_save(id, amount, true);
 }
 
+impl Contract {
+    /// What `on_savings_counted` and the ticks after it do, every page at once and without the
+    /// unstake promise: Some(amount to unstake) when a cycle is set, None when there is none.
+    fn begin_cycle(&mut self, staked: u128) -> Option<u128> {
+        self.start_count(staked);
+        loop {
+            if let Some(r) = self.count_step(None) {
+                return r;
+            }
+        }
+    }
+    /// The pool's withdraw came back: pay every page of the plan (or the whole cycle planned before pages).
+    fn finish_withdraw(&mut self, ok: bool) -> bool {
+        let paying = read_run().map(|r| r.stage == Stage::Paying).unwrap_or(false);
+        if !paying && !self.withdrawn(ok) {
+            return false;
+        }
+        while read_run().map(|r| r.stage == Stage::Paying).unwrap_or(false) {
+            self.pay_step(None);
+        }
+        true
+    }
+}
+
+/// The cycle with each jar's part read from its plan, the way the cycle listed them before pages.
+fn planned_cycle(c: &Contract) -> Cycle {
+    let mut cy = c.savings_book().cycle.expect("a cycle");
+    let n = c.savings_run().map(|r| r.planned).unwrap_or(0);
+    let mut from = 0;
+    while from < n {
+        for e in c.savings_plan(from, 200) {
+            cy.payouts.push((e.pet_id.clone(), e.gain, e.paid, e.asked));
+            if let Some(to) = e.cash_to {
+                cy.cash.push((e.pet_id, to, e.cash));
+            }
+        }
+        from += 200;
+    }
+    cy
+}
+
 #[test]
 fn saving_moves_bowl_to_fresh_principal() {
     let mut c = setup();
@@ -1348,7 +1389,7 @@ fn nothing_else_starts_while_the_pool_is_answering() {
     owner_call(&mut c, alice());
     let _ = c.save(id.clone(), U128(NEAR));
     assert!(panics(&mut c, |c| { testing_env!(ctx(alice(), 1, DAY).build()); let _ = c.save(id.clone(), U128(NEAR)); }));
-    match c.savings_tick() { PromiseOrValue::Value(v) => assert_eq!(v, "busy"), _ => panic!("ticked while busy") }
+    match c.savings_tick(None) { PromiseOrValue::Value(v) => assert_eq!(v, "busy"), _ => panic!("ticked while busy") }
 }
 
 #[test]
@@ -1367,7 +1408,7 @@ fn yield_goes_to_matured_principal_only() {
     let gain = NEAR / 100;
     let amount = c.begin_cycle(12 * NEAR + gain).expect("a cycle");
     assert_eq!(amount, gain, "all of it to alice's matured principal");
-    let cy = c.savings_book().cycle.unwrap();
+    let cy = planned_cycle(&c);
     assert_eq!(cy.payouts, vec![(a.clone(), U128(gain), U128(0), U128(0))]);
     assert_eq!(cy.ready_epoch, 16);
     assert!(c.finish_unstake(true));
@@ -1395,7 +1436,7 @@ fn yield_splits_in_proportion() {
     c.savings_book.cycle = None;
     let gain = 4 * NEAR / 1000;
     c.begin_cycle(4 * NEAR + gain).unwrap();
-    let cy = c.savings_book().cycle.unwrap();
+    let cy = planned_cycle(&c);
     let got = |id: &TokenId| cy.payouts.iter().find(|p| &p.0 == id).unwrap().1 .0;
     assert_eq!(got(&a), 3 * gain / 4);
     assert_eq!(got(&b), gain / 4);
@@ -1525,7 +1566,7 @@ fn savings_can_go_to_the_owners_wallet() {
     c.unsave(a.clone(), U128(NEAR), None); // a bowl withdrawal in the same cycle
     testing_env!(ctx(alice(), 0, DAY).epoch_height(10).build());
     assert_eq!(c.begin_cycle(6 * NEAR), Some(3 * NEAR));
-    assert_eq!(c.savings_book().cycle.unwrap().cash, vec![(a.clone(), alice(), U128(2 * NEAR))]);
+    assert_eq!(planned_cycle(&c).cash, vec![(a.clone(), alice(), U128(2 * NEAR))]);
     c.finish_unstake(true);
     let bowl = c.get_pet(a.clone()).unwrap().balance.0;
     assert!(c.finish_withdraw(true));
@@ -1549,7 +1590,7 @@ fn a_previous_owners_cash_out_arrives_before_the_next_owner_can_cash_out() {
     assert!(panics(&mut c, |c| { testing_env!(ctx(bob(), 1, DAY).build()); c.unsave(a.clone(), U128(NEAR), Some(true)); }));
     testing_env!(ctx(bob(), 0, DAY).epoch_height(10).build());
     c.begin_cycle(6 * NEAR).unwrap();
-    assert_eq!(c.savings_book().cycle.unwrap().cash, vec![(a.clone(), alice(), U128(2 * NEAR))], "alice asked; alice is paid");
+    assert_eq!(planned_cycle(&c).cash, vec![(a.clone(), alice(), U128(2 * NEAR))], "alice asked; alice is paid");
     c.finish_unstake(true);
     c.finish_withdraw(true);
     testing_env!(ctx(bob(), 1, DAY).build());
@@ -2593,34 +2634,57 @@ fn random_owed_run(seed: u64) {
             }
             10 => {
                 let amount = NEAR + rng.below(1000) as u128 * NEAR / 1000;
-                let room = c.savings.contains_key(&id) || c.savings.len() < savings::MAX_JARS;
-                if c.savings_book.busy_since.is_none() && room && pet.balance > amount + MIN_FEED {
-                    at(owner.clone(), 1, ts);
-                    let _ = c.save(id.clone(), U128(amount));
-                    c.finish_save(&id, amount, rng.below(4) != 0); ran[10] += 1;
+                let frozen = c.savings_run().map(|r| r.jars_frozen).unwrap_or(false);
+                if c.savings_book.busy_since.is_none() && pet.balance > amount + MIN_FEED {
+                    if frozen {
+                        assert!(refused(&mut c, |c| { at(owner.clone(), 1, ts); let _ = c.save(id.clone(), U128(amount)); }));
+                    } else {
+                        at(owner.clone(), 1, ts);
+                        let _ = c.save(id.clone(), U128(amount));
+                        c.finish_save(&id, amount, rng.below(4) != 0); ran[10] += 1;
+                    }
                 }
             }
             11 => {
                 let jar = c.savings.get(&id).cloned().unwrap_or_default();
                 if jar.principal > 0 {
                     let amount = if rng.below(2) == 0 || jar.principal < 2 * NEAR { jar.principal } else { jar.principal - NEAR };
-                    at(owner.clone(), 1, ts);
-                    c.unsave(id.clone(), U128(amount), None); ran[11] += 1;
+                    if c.savings_run().map(|r| r.jars_frozen).unwrap_or(false) {
+                        assert!(refused(&mut c, |c| { at(owner.clone(), 1, ts); c.unsave(id.clone(), U128(amount), None); }));
+                    } else {
+                        at(owner.clone(), 1, ts);
+                        c.unsave(id.clone(), U128(amount), None); ran[11] += 1;
+                    }
                 }
             }
             12 => {
-                if c.savings_book.cycle.is_none() && c.savings_book.busy_since.is_none() {
-                    let staked = c.savings_book.principal_total + c.savings_book.queued + rng.below(100) as u128 * NEAR / 1000;
-                    at(alice(), 0, ts);
-                    if c.begin_cycle(staked).is_some() {
-                        c.finish_unstake(true);
-                        c.finish_withdraw(true); ran[12] += 1;
+                // the savings cycle a small page at a time, so every other change lands between its pages
+                at(alice(), 0, ts);
+                let limit = Some(1 + rng.below(3) as u32);
+                match c.savings_run().map(|r| r.stage) {
+                    Some(Stage::Weighing) | Some(Stage::Planning) => {
+                        if let Some(Some(_)) = c.count_step(limit) {
+                            c.finish_unstake(true);
+                        }
+                    }
+                    Some(Stage::Waiting) => {
+                        c.withdrawn(true);
+                    }
+                    Some(Stage::Paying) => {
+                        c.pay_step(limit); ran[12] += 1;
+                    }
+                    None => {
+                        // a count now and then, as the app's hourly tick would
+                        if rng.below(3) == 0 && c.savings_book.cycle.is_none() && c.savings_book.busy_since.is_none() && c.savings_book.principal_total + c.savings_book.queued > 0 {
+                            c.start_count(c.savings_book.principal_total + c.savings_book.queued + rng.below(100) as u128 * NEAR / 1000);
+                        }
                     }
                 }
             }
             13 => {
                 let jar = c.savings.get(&id).cloned().unwrap_or_default();
-                if pet.locked == 0 && jar.principal == 0 && jar.withdrawing == 0 && c.savings_book.busy_since.is_none() {
+                let frozen = c.savings_run().map(|r| r.jars_frozen).unwrap_or(false) && c.savings.contains_key(&id);
+                if pet.locked == 0 && jar.principal == 0 && jar.withdrawing == 0 && c.savings_book.busy_since.is_none() && !frozen {
                     at(owner.clone(), 1, ts);
                     let _ = c.retire(id.clone(), None);
                     ids.retain(|x| x != &id); ran[13] += 1;
@@ -2761,8 +2825,14 @@ fn the_admin_finishes_a_cycle_whose_payout_callback_failed() {
     let _ = c.savings_finish_cycle();
     assert!(c.savings_book().busy);
     assert_eq!(c.on_savings_checked(U128(amount), Ok(U128(3))), "finished");
-    assert!(c.savings_book().cycle.is_none());
     assert!(!c.savings_book().busy);
+    // a paged cycle now pays its plan, a page per tick; the admin can't start it paying again
+    assert_eq!(c.savings_run().unwrap().stage, Stage::Paying);
+    assert_eq!(c.owed().0, c.pets_owed() + c.pantry_total + c.treasury + amount, "the withdrawn NEAR is owed until paid");
+    assert!(panics(&mut c, |c| { let mut b = ctx(admin(), 1, DAY + savings::STUCK_NANOS); b.epoch_height(20); testing_env!(b.build()); let _ = c.savings_finish_cycle(); }));
+    match c.savings_tick(None) { PromiseOrValue::Value(v) => assert_eq!(v, "paid"), _ => panic!("paying needs no promise") }
+    assert!(c.savings_book().cycle.is_none());
+    assert!(c.savings_run().is_none());
     assert_eq!(c.get_pet(a.clone()).unwrap().balance.0, bowl + 2 * NEAR);
     assert_eq!(c.savings_of(a).withdrawing.0, 0);
     // nothing left to finish: it can't pay twice
@@ -2788,7 +2858,7 @@ fn the_admin_finish_does_nothing_while_the_pool_still_holds_the_cycle() {
     assert!(c.on_savings_checked(U128(amount), Err(PromiseError::Failed)).contains("did not answer"));
     assert!(c.savings_book().cycle.is_some());
     // the regular tick still works from here
-    assert!(matches!(c.savings_tick(), PromiseOrValue::Promise(_)));
+    assert!(matches!(c.savings_tick(None), PromiseOrValue::Promise(_)));
 }
 
 #[test]
@@ -2849,7 +2919,7 @@ fn unsaving_keeps_the_yield_earned_so_far() {
     testing_env!(ctx(alice(), 0, DAY).epoch_height(12).build());
     let amount = c.begin_cycle(4 * NEAR + gain).unwrap();
     assert_eq!(amount, 3 * NEAR + gain);
-    let cy = c.savings_book().cycle.unwrap();
+    let cy = planned_cycle(&c);
     let got = |id: &TokenId| cy.payouts.iter().find(|p| &p.0 == id).unwrap().1 .0;
     assert_eq!(got(&a), 3 * gain / 4, "alice's share stays hers");
     assert_eq!(got(&b), gain / 4);
@@ -2878,7 +2948,7 @@ fn fresh_savings_asked_back_take_no_yield() {
     testing_env!(ctx(alice(), 0, DAY).epoch_height(12).build());
     let gain = NEAR / 1000;
     c.begin_cycle(3 * NEAR + gain).unwrap();
-    let cy = c.savings_book().cycle.unwrap();
+    let cy = planned_cycle(&c);
     assert_eq!(cy.payouts.iter().find(|p| p.0 == a).unwrap().1 .0, 0, "fresh savings had not started earning");
     assert_eq!(cy.payouts.iter().find(|p| p.0 == b).unwrap().1 .0, gain);
 }
@@ -3110,6 +3180,24 @@ fn the_pocket_never_signs_an_approval() {
     revoke.nonce = 2;
     sign(&mut c, alice(), &id, 0, revoke);
     assert_eq!(c.pocket_of(id).next_nonce, 3);
+}
+
+/// Red-team C #20: ERC-721 approve(address,uint256) shares the selector, and there the zero word is
+/// token id 0. approve(spender, 0) is signed only on the chain's USDC.
+#[test]
+fn the_pocket_cancels_allowances_on_usdc_only() {
+    let mut c = setup();
+    let id = mint_for(&mut c, alice(), NEAR / 5);
+    let spender = "0000000000000000000000002222222222222222222222222222222222222222";
+    let zero = "0000000000000000000000000000000000000000000000000000000000000000";
+    let nft = "0x1111111111111111111111111111111111111111";
+    assert!(panics(&mut c, |c| sign(c, alice(), &id, 0, with_data(nft, &format!("0x095ea7b3{}{}", spender, zero), 0))), "approve(spender, 0) on another contract is refused");
+    // Base Sepolia's USDC is not USDC on Base mainnet
+    assert!(panics(&mut c, |c| sign(c, alice(), &id, 0, with_data(pocket::USDC_BASE_SEPOLIA, &format!("0x095ea7b3{}{}", spender, zero), 0))), "the other chain's USDC is refused");
+    assert_eq!(c.pocket_of(id.clone()).next_nonce, 0);
+    // on USDC, in any case
+    sign(&mut c, alice(), &id, 0, with_data("0x833589FCD6EDB6E08F4C7C32D4F71B54BDA02913", &format!("0x095ea7b3{}{}", spender, zero), 0));
+    assert_eq!(c.pocket_of(id).next_nonce, 1);
 }
 
 #[test]
@@ -3384,4 +3472,639 @@ fn only_the_admin_proposes_a_config() {
     let mut c = setup();
     testing_env!(ctx(brain(), 1, DAY).build());
     c.set_config(Config { brain: bob(), ..config() });
+}
+
+// ------------------------------------------- savings in pages (30 Oct: no more 60-jar cap)
+
+/// The staking pool as this contract sees it: staked, unstaked, and what a withdraw brought back
+/// that is not yet in a bowl, the treasury or a wallet.
+#[derive(Default, Debug)]
+struct Pool {
+    staked: u128,
+    unstaked: u128,
+    cash: u128,
+    /// paid to wallets so far
+    wallets: u128,
+    /// cycles paid
+    paid: u32,
+}
+
+const FROZEN: &str = "being counted";
+
+/// The call is refused because the jars are being counted (and changed nothing before it was).
+fn refused<F: FnOnce(&mut Contract)>(c: &mut Contract, f: F) -> bool {
+    match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| f(c))) {
+        Err(e) => e.downcast_ref::<String>().map(|s| s.contains(FROZEN)).unwrap_or(false),
+        Ok(_) => false,
+    }
+}
+
+fn jar_owner(n: usize) -> AccountId {
+    format!("saver{}.near", n).parse().unwrap()
+}
+
+/// Bowls, locks, pantries and the treasury: the ledgers a payout lands in.
+fn ledgers(c: &Contract) -> u128 {
+    loop_owed(c) + c.pantry_total + c.treasury
+}
+
+/// One `savings_tick` with the pool answering its promise at once, the way the chain would. The
+/// pool reports `less` yocto below what it really holds (its share rounding). Checks every page of
+/// a payout against its plan: what left the withdrawn NEAR is exactly what the plan's entries in
+/// that page say, to bowls and the treasury or to wallets. Returns what the contract said.
+fn tick_with(c: &mut Contract, pool: &mut Pool, limit: Option<u32>, less: u128, ts: u64, epoch: u64) -> String {
+    let mut b = ctx(alice(), 0, ts);
+    b.account_balance(NearToken::from_near(1_000_000)).epoch_height(epoch);
+    testing_env!(b.build());
+    let run = c.savings_run();
+    // a page of payout: what it should move, read from the plan before it runs
+    let mut expect = None;
+    if let Some(r) = run.as_ref().filter(|r| r.stage == Stage::Paying) {
+        let n = limit.unwrap_or(savings::PAY_PAGE).clamp(1, savings::PAY_PAGE) as u64;
+        let page = c.savings_plan(r.cursor, n);
+        let total: u128 = page.iter().map(|e| e.gain.0 + e.paid.0).sum();
+        let wallet: u128 = page.iter().map(|e| e.cash.0).sum();
+        expect = Some((total, wallet, ledgers(c)));
+    }
+    let before_cycle = c.savings_book().cycle;
+    let out = c.savings_tick(limit);
+    match out {
+        PromiseOrValue::Value(v) => {
+            if let Some((total, wallet, before)) = expect.filter(|_| v.starts_with("paid")) {
+                assert_eq!(ledgers(c), before + total - wallet, "a page moved exactly its plan into bowls and the treasury");
+                assert!(pool.cash >= total, "never pays out more than the pool gave back");
+                pool.cash -= total;
+                pool.wallets += wallet;
+                if v == "paid" {
+                    pool.paid += 1;
+                    assert_eq!(pool.cash, 0, "a paid cycle leaves nothing withdrawn and unpaid");
+                } else {
+                    assert_eq!(c.savings_run().unwrap().to_pay.0, pool.cash, "the contract owes what it holds of the cycle");
+                }
+            }
+            v
+        }
+        PromiseOrValue::Promise(_) => {
+            let cycle = c.savings_book().cycle;
+            match (run.map(|r| r.stage), before_cycle) {
+                // the count reads the pool
+                (None, None) => {
+                    let said = c.on_savings_counted(Ok(U128(pool.staked.saturating_sub(less))));
+                    assert_eq!(said, "counting");
+                    "count".into()
+                }
+                // the plan is done (or an unstake is retried): unstake
+                (Some(Stage::Weighing), _) | (Some(Stage::Planning), _) | (_, Some(Cycle { unstaked: false, .. })) => {
+                    let amount = cycle.expect("a cycle to unstake").amount.0;
+                    assert!(amount <= pool.staked, "never unstakes more than the pool holds: {} > {}", amount, pool.staked);
+                    pool.staked -= amount;
+                    pool.unstaked += amount;
+                    assert!(c.on_savings_unstaked(Ok(())));
+                    "unstake".into()
+                }
+                // released: withdraw
+                _ => {
+                    let amount = cycle.expect("a cycle to withdraw").amount.0;
+                    assert!(amount <= pool.unstaked, "never withdraws more than the pool released");
+                    pool.unstaked -= amount;
+                    pool.cash += amount;
+                    let legacy = c.savings_run().is_none();
+                    assert!(c.on_savings_withdrawn(Ok(())));
+                    if legacy {
+                        // a cycle planned before pages is paid in its callback
+                        pool.cash = 0;
+                        pool.paid += 1;
+                    } else {
+                        assert_eq!(c.savings_run().unwrap().to_pay.0, amount);
+                    }
+                    "withdraw".into()
+                }
+            }
+        }
+    }
+}
+
+/// The savings book is covered: the pool and the withdrawn NEAR hold at least every jar's principal,
+/// everything asked back, and what the running cycle still has to pay.
+fn assert_covered(c: &Contract, pool: &Pool, step: usize) {
+    let b = c.savings_book();
+    let owed_cycle = match (b.cycle.as_ref(), c.savings_run()) {
+        (None, _) => 0,
+        (Some(_), Some(r)) if r.stage == Stage::Paying => r.to_pay.0,
+        (Some(cy), _) => cy.amount.0,
+    };
+    assert!(
+        pool.staked + pool.unstaked + pool.cash >= b.principal_total.0 + b.queued.0 + owed_cycle,
+        "step {}: savings owe more than the pool and the account hold ({} + {} + {} < {} + {} + {})",
+        step, pool.staked, pool.unstaked, pool.cash, b.principal_total.0, b.queued.0, owed_cycle
+    );
+    let jars: u128 = c.savings.iter().map(|(_, j)| j.principal).sum();
+    assert_eq!(jars, b.principal_total.0, "step {}: the book's principal is the jars' principal", step);
+    if let Some(r) = c.savings_run().filter(|r| r.stage == Stage::Paying) {
+        assert_eq!(r.to_pay.0, pool.cash, "step {}: the contract owes exactly what it holds of the cycle", step);
+        assert_eq!(c.owed().0, c.pets_owed() + c.pantry_total + c.treasury + looks::sponsor_pot() + pool.cash, "step {}: owed counts the cycle in hand", step);
+    }
+}
+
+/// Run the whole cycle from where it is to paid, `limit` jars a page. Returns the ticks it took.
+fn run_cycle(c: &mut Contract, pool: &mut Pool, limit: Option<u32>, ts: u64, epoch: &mut u64) -> u32 {
+    let paid = pool.paid;
+    let mut ticks = 0;
+    while pool.paid == paid {
+        let v = tick_with(c, pool, limit, 0, ts, *epoch);
+        ticks += 1;
+        if v == "waiting for the pool" {
+            *epoch += savings::UNLOCK_EPOCHS;
+        }
+        if v == "nothing to unstake yet" || v == "empty" {
+            break;
+        }
+        assert!(ticks < 10_000, "the cycle never finished");
+    }
+    ticks
+}
+
+/// `n` pets, each with a jar of 1 to 7 NEAR (and a few yocto, so every share rounds), every jar
+/// matured by a first count. Owners are `jar_owner(i)`.
+fn many_jars(n: usize, pool: &mut Pool) -> (Contract, Vec<TokenId>) {
+    let mut c = setup();
+    let mut ids = vec![];
+    for i in 0..n {
+        let amount = (1 + (i % 7) as u128) * NEAR + i as u128 * 1_000_003;
+        let id = mint_for(&mut c, jar_owner(i), amount + NEAR);
+        save_ok(&mut c, jar_owner(i), &id, amount);
+        pool.staked += amount;
+        ids.push(id);
+    }
+    // the first count matures every jar; nothing to pay yet
+    let mut epoch = 10;
+    run_cycle(&mut c, pool, None, DAY, &mut epoch);
+    assert!(c.savings_book().cycle.is_none());
+    assert!(c.savings.iter().all(|(_, j)| j.fresh == 0));
+    (c, ids)
+}
+
+/// Several hundred jars are weighed, planned and paid over many pages, each with its exact share.
+#[test]
+fn four_hundred_jars_are_paid_over_pages_with_exact_amounts() {
+    let mut pool = Pool::default();
+    let (mut c, ids) = many_jars(400, &mut pool);
+    // some ask savings back: every 5th a NEAR to the bowl, every 11th all of it to the wallet
+    for (i, id) in ids.iter().enumerate() {
+        if i % 11 == 0 {
+            testing_env!(ctx(jar_owner(i), 1, DAY).build());
+            let p = c.savings_of(id.clone()).principal;
+            c.unsave(id.clone(), p, Some(true));
+        } else if i % 5 == 0 {
+            // a NEAR back to the bowl, or all of a 1 NEAR jar
+            testing_env!(ctx(jar_owner(i), 1, DAY).build());
+            let p = c.savings_of(id.clone()).principal.0;
+            c.unsave(id.clone(), U128(if i % 7 == 0 { p } else { NEAR }), None);
+        }
+    }
+    let gain = 3 * NEAR + 777;
+    pool.staked += gain;
+    // what each jar should get, worked out here the plain way
+    let jars: Vec<(TokenId, Savings)> = ids.iter().map(|id| (id.clone(), c.savings.get(id).cloned().unwrap())).collect();
+    let pending: LookupMap<TokenId, u128> = LookupMap::new(StorageKey::UnsavedMatured);
+    let weights: Vec<(TokenId, u128)> = jars.iter().map(|(id, j)| (id.clone(), j.principal - j.fresh + pending.get(id).copied().unwrap_or(0))).collect();
+    let weight: u128 = weights.iter().map(|(_, w)| *w).sum();
+    let shares = savings::split(gain, &weights);
+    let share = |id: &TokenId| shares.iter().find(|(i, _)| i == id).map(|(_, a)| *a).unwrap_or(0);
+    let bowls: Vec<u128> = ids.iter().map(|id| c.get_pet(id.clone()).unwrap().balance.0).collect();
+    let treasury = c.treasury;
+
+    let mut epoch = 20;
+    let ts = 2 * DAY;
+    // count: the pool's balance, then weighing and planning a page per tick
+    assert_eq!(tick_with(&mut c, &mut pool, None, 0, ts, epoch), "count");
+    let mut ticks = 0;
+    loop {
+        let v = tick_with(&mut c, &mut pool, None, 0, ts, epoch);
+        ticks += 1;
+        if v == "unstake" {
+            break;
+        }
+        assert!(v.contains("of 400 jars"), "{}", v);
+    }
+    // pages of WEIGH_PAGE to weigh, then of PLAN_PAGE to plan (the last one unstakes)
+    assert_eq!(ticks, 400u32.div_ceil(savings::WEIGH_PAGE) + 400u32.div_ceil(savings::PLAN_PAGE));
+    let run = c.savings_run().unwrap();
+    assert_eq!(run.stage, Stage::Waiting);
+    assert_eq!(run.weight.0, weight);
+    assert_eq!(run.planned, 400, "every jar earns, so every jar is in the plan");
+    let cy = planned_cycle(&c);
+    assert!(cy.payouts.iter().all(|(id, y, _, _)| y.0 == share(id)), "every share is the plain split");
+    let paid_yield: u128 = shares.iter().map(|(_, a)| *a).sum();
+    let asked: u128 = jars.iter().map(|(_, j)| j.withdrawing).sum();
+    assert_eq!(cy.amount.0, paid_yield + asked, "the cycle unstakes the yield and everything asked back");
+    assert_eq!(c.savings_book().last_matured.0, weight);
+    assert_eq!(c.savings_book().queued.0, 0);
+    // the pool releases it four epochs later
+    assert_eq!(tick_with(&mut c, &mut pool, None, 0, ts, epoch), "waiting for the pool");
+    epoch += savings::UNLOCK_EPOCHS;
+    assert_eq!(tick_with(&mut c, &mut pool, None, 0, ts, epoch), "withdraw");
+    let mut pages = 0;
+    loop {
+        let v = tick_with(&mut c, &mut pool, None, 0, ts, epoch);
+        pages += 1;
+        if v == "paid" {
+            break;
+        }
+    }
+    assert_eq!(pages, 400u32.div_ceil(savings::PAY_PAGE));
+    assert!(c.savings_book().cycle.is_none() && c.savings_run().is_none());
+    assert_eq!(c.savings_plan(0, 200).len(), 0, "the plan is gone once paid");
+    // every pet, exactly
+    let mut fees = 0;
+    for (i, id) in ids.iter().enumerate() {
+        let (_, j) = &jars[i];
+        let y = share(id);
+        let fee = y * SAVINGS_FEE_BPS / 10_000;
+        fees += fee;
+        let to_bowl = if i % 11 == 0 { 0 } else { j.withdrawing };
+        assert_eq!(c.get_pet(id.clone()).unwrap().balance.0, bowls[i] + y - fee + to_bowl, "pet {}", i);
+        let after = c.savings_of(id.clone());
+        assert_eq!((after.withdrawing.0, after.cash_out.0), (0, 0), "pet {}", i);
+        assert_eq!(after.earned.0, y - fee, "pet {}", i);
+        if i % 11 == 0 {
+            assert!(!c.savings.contains_key(id), "an emptied jar leaves the books");
+        }
+    }
+    assert_eq!(c.treasury, treasury + fees);
+    let wallets: u128 = ids.iter().enumerate().filter(|(i, _)| i % 11 == 0).map(|(i, _)| jars[i].1.withdrawing).sum();
+    assert_eq!(pool.wallets, wallets, "the wallets' part went to wallets");
+    assert_eq!(pool.cash, 0);
+    assert_covered(&c, &pool, 0);
+}
+
+/// Without a cap anyone can open a jar: a thousand of them is just more pages.
+#[test]
+fn there_is_no_jar_limit() {
+    let mut pool = Pool::default();
+    let (mut c, _) = many_jars(1_000, &mut pool);
+    assert_eq!(c.savings.len(), 1_000);
+    let id = mint_for(&mut c, alice(), 3 * NEAR);
+    save_ok(&mut c, alice(), &id, NEAR);
+    assert_eq!(c.savings.len(), 1_001);
+    pool.staked += NEAR + NEAR / 10;
+    let mut epoch = 30;
+    let ticks = run_cycle(&mut c, &mut pool, None, 3 * DAY, &mut epoch);
+    // count, weigh 1001 jars, plan them (the last page unstakes), wait, withdraw, then pay the
+    // 1000 matured ones (the newest jar is fresh: it earns from the next count)
+    assert_eq!(ticks, 1 + 1001u32.div_ceil(savings::WEIGH_PAGE) + 1001u32.div_ceil(savings::PLAN_PAGE) + 1 + 1 + 1000u32.div_ceil(savings::PAY_PAGE));
+    assert_covered(&c, &pool, 0);
+}
+
+/// While jars are weighed and planned they keep still; from the plan on they change freely, and a
+/// change never moves what the cycle pays any jar, nor pays a jar twice or skips one.
+#[test]
+fn jar_changes_mid_cycle_are_refused_while_counting_and_wait_for_the_next_cycle_after() {
+    let mut pool = Pool::default();
+    let (mut c, ids) = many_jars(120, &mut pool);
+    let newcomer = mint_for(&mut c, alice(), 5 * NEAR);
+    let bare = mint_for(&mut c, bob(), NEAR);
+    pool.staked += NEAR / 2;
+    let mut epoch = 40;
+    let ts = 3 * DAY;
+    assert_eq!(tick_with(&mut c, &mut pool, None, 0, ts, epoch), "count");
+    // weighing: every change to a jar waits
+    assert!(tick_with(&mut c, &mut pool, Some(30), 0, ts, epoch).starts_with("weighed 30"));
+    let frozen = |c: &mut Contract, who: AccountId, f: &dyn Fn(&mut Contract)| -> bool {
+        refused(c, |c| {
+            testing_env!(ctx(who.clone(), 1, 3 * DAY).build());
+            f(c)
+        })
+    };
+    // jar 6 holds 7 NEAR, jar 1 holds 2
+    let (a, b0) = (ids[6].clone(), ids[1].clone());
+    assert!(frozen(&mut c, jar_owner(6), &|c| { c.unsave(a.clone(), U128(NEAR), None); }), "unsave waits");
+    assert!(frozen(&mut c, jar_owner(1), &|c| { c.unsave(b0.clone(), U128(NEAR), Some(true)); }), "a cash-out waits");
+    assert!(frozen(&mut c, alice(), &|c| { let _ = c.save(newcomer.clone(), U128(2 * NEAR)); }), "a new jar waits");
+    assert!(frozen(&mut c, jar_owner(6), &|c| { let _ = c.save(a.clone(), U128(NEAR / 2)); }), "a top-up waits");
+    let x = ids[2].clone();
+    assert!(frozen(&mut c, jar_owner(2), &|c| { let _ = c.retire(x.clone(), None); }), "a pet with a jar waits to retire");
+    // a pet without a jar retires as ever
+    testing_env!(ctx(bob(), 1, 3 * DAY).build());
+    let _ = c.retire(bare.clone(), None);
+    assert!(c.get_pet(bare.clone()).is_none());
+    // planning: still frozen, a page at a time
+    while c.savings_run().unwrap().stage == Stage::Weighing {
+        tick_with(&mut c, &mut pool, Some(37), 0, ts, epoch);
+    }
+    tick_with(&mut c, &mut pool, Some(7), 0, ts, epoch);
+    assert_eq!(c.savings_run().unwrap().stage, Stage::Planning);
+    assert!(frozen(&mut c, jar_owner(6), &|c| { c.unsave(a.clone(), U128(NEAR), None); }));
+    let mut v = String::new();
+    while v != "unstake" {
+        v = tick_with(&mut c, &mut pool, Some(9), 0, ts, epoch);
+    }
+    let plan = planned_cycle(&c);
+    let part = |id: &TokenId| plan.payouts.iter().find(|p| &p.0 == id).map(|p| (p.1 .0, p.2 .0)).unwrap();
+    // waiting for the pool: jars change freely now
+    let bowl_a = c.get_pet(a.clone()).unwrap().balance.0;
+    testing_env!(ctx(jar_owner(6), 1, 3 * DAY).build());
+    c.unsave(a.clone(), U128(NEAR), None);
+    save_ok(&mut c, alice(), &newcomer, 2 * NEAR);
+    pool.staked += 2 * NEAR;
+    testing_env!(ctx(jar_owner(3), 1, 3 * DAY).build());
+    c.nft_transfer(bob(), ids[3].clone(), None, None);
+    epoch += savings::UNLOCK_EPOCHS;
+    assert_eq!(tick_with(&mut c, &mut pool, None, 0, ts, epoch), "withdraw");
+    // one page paid, then more changes: to a paid jar and to one still waiting for its page
+    assert!(tick_with(&mut c, &mut pool, Some(10), 0, ts, epoch).starts_with("paid 10 of"));
+    let late = ids[100].clone();
+    let bowl_late = c.get_pet(late.clone()).unwrap().balance.0;
+    testing_env!(ctx(jar_owner(100), 1, 3 * DAY).build());
+    c.unsave(late.clone(), U128(NEAR), Some(true));
+    testing_env!(ctx(jar_owner(6), 1, 3 * DAY).build());
+    c.unsave(a.clone(), U128(NEAR), None);
+    let mut v = String::new();
+    while v != "paid" {
+        v = tick_with(&mut c, &mut pool, Some(13), 0, ts, epoch);
+    }
+    // each got its plan, once: the yield (less the fee) into the bowl; asks made after the plan wait
+    let (ya, _) = part(&a);
+    assert_eq!(c.get_pet(a.clone()).unwrap().balance.0, bowl_a + ya - ya * SAVINGS_FEE_BPS / 10_000);
+    assert_eq!(c.savings_of(a.clone()).withdrawing.0, 2 * NEAR, "both later asks ride the next cycle");
+    let (yl, _) = part(&late);
+    assert_eq!(c.get_pet(late.clone()).unwrap().balance.0, bowl_late + yl - yl * SAVINGS_FEE_BPS / 10_000);
+    let jl = c.savings_of(late.clone());
+    assert_eq!((jl.withdrawing.0, jl.cash_out.0), (NEAR, NEAR), "the cash-out asked mid-payout is still owed");
+    assert!(plan.payouts.iter().all(|p| p.0 != newcomer), "a jar opened after the plan is not in this cycle");
+    assert_eq!(c.savings_of(newcomer.clone()).fresh.0, 2 * NEAR);
+    assert_covered(&c, &pool, 0);
+    // the next cycle pays the later asks, once
+    pool.staked += NEAR / 3;
+    let wallets = pool.wallets;
+    run_cycle(&mut c, &mut pool, Some(17), 4 * DAY, &mut epoch);
+    assert_eq!(c.savings_of(a.clone()).withdrawing.0, 0);
+    let jl = c.savings_of(late.clone());
+    assert_eq!((jl.withdrawing.0, jl.cash_out.0, jl.cash_to), (0, 0, None));
+    assert_eq!(pool.wallets, wallets + NEAR, "the cash-out reached the wallet");
+    assert_covered(&c, &pool, 1);
+}
+
+/// A page that fails (it reverts on chain) is just tried again, smaller if need be; a withdraw that
+/// fails is retried; a payout callback that never came is finished by the admin, and paid once.
+#[test]
+fn a_failed_page_or_a_lost_callback_recovers_and_pays_once() {
+    let mut pool = Pool::default();
+    let (mut c, ids) = many_jars(90, &mut pool);
+    for (i, id) in ids.iter().enumerate().filter(|(i, _)| i % 3 == 0 && i % 7 != 0) {
+        testing_env!(ctx(jar_owner(i), 1, DAY).build());
+        c.unsave(id.clone(), U128(NEAR / 2), None);
+    }
+    pool.staked += NEAR;
+    let mut epoch = 50;
+    let ts = 5 * DAY;
+    // the pool does not answer the count: nothing starts, nothing is stuck
+    testing_env!(ctx(alice(), 0, ts).epoch_height(epoch).build());
+    assert!(matches!(c.savings_tick(None), PromiseOrValue::Promise(_)));
+    assert_eq!(c.on_savings_counted(Err(PromiseError::Failed)), "the pool did not answer");
+    assert!(c.savings_run().is_none() && !c.savings_book().busy);
+    assert_eq!(tick_with(&mut c, &mut pool, None, 0, ts, epoch), "count");
+    // a page that runs out of gas reverts: the state is as before it, and a smaller page goes on.
+    // Pages of any size from 1 up give the same plan.
+    assert!(tick_with(&mut c, &mut pool, Some(0), 0, ts, epoch).starts_with("weighed 1 of"), "a page is at least one jar");
+    assert!(tick_with(&mut c, &mut pool, Some(u32::MAX), 0, ts, epoch).starts_with("weighed all"), "and at most a page");
+    let mut v = String::new();
+    let mut n = 1;
+    while v != "unstake" {
+        v = tick_with(&mut c, &mut pool, Some(n), 0, ts, epoch);
+        n = n % 11 + 1;
+    }
+    // the unstake fails: the tick tries it again
+    let amount = c.savings_book().cycle.unwrap().amount.0;
+    pool.staked += amount;
+    pool.unstaked -= amount;
+    c.savings_book.cycle.as_mut().unwrap().unstaked = false;
+    assert_eq!(tick_with(&mut c, &mut pool, None, 0, ts, epoch), "unstake");
+    epoch += savings::UNLOCK_EPOCHS;
+    // the withdraw fails: the cycle waits and the tick withdraws again
+    testing_env!(ctx(alice(), 0, ts).epoch_height(epoch).build());
+    assert!(matches!(c.savings_tick(None), PromiseOrValue::Promise(_)));
+    assert!(!c.on_savings_withdrawn(Err(PromiseError::Failed)));
+    assert_eq!(c.savings_run().unwrap().stage, Stage::Waiting);
+    // now the withdraw goes through but its callback never comes back: busy stays set
+    testing_env!(ctx(alice(), 0, ts).epoch_height(epoch).build());
+    assert!(matches!(c.savings_tick(None), PromiseOrValue::Promise(_)));
+    pool.unstaked -= amount;
+    pool.cash += amount;
+    assert!(c.savings_book().busy);
+    assert_eq!(tick_with(&mut c, &mut pool, None, 0, ts, epoch), "busy");
+    // an hour on, the admin finishes it: the pool no longer holds it, so the plan starts paying
+    let late = ts + savings::STUCK_NANOS;
+    let mut b = ctx(admin(), 1, late);
+    b.epoch_height(epoch).account_balance(NearToken::from_near(1_000_000));
+    testing_env!(b.build());
+    let _ = c.savings_finish_cycle();
+    assert_eq!(c.on_savings_checked(U128(amount), Ok(U128(pool.unstaked))), "finished");
+    assert_eq!(c.savings_run().unwrap().stage, Stage::Paying);
+    assert_eq!(c.savings_run().unwrap().to_pay.0, amount);
+    // the admin can't start it paying a second time, and the tick never withdraws it again
+    assert!(panics(&mut c, |c| { let mut b = ctx(admin(), 1, late); b.epoch_height(epoch); testing_env!(b.build()); let _ = c.savings_finish_cycle(); }));
+    let bowls = ledgers(&c);
+    let mut v = String::new();
+    while v != "paid" {
+        v = tick_with(&mut c, &mut pool, Some(25), 0, late, epoch);
+        assert!(v.starts_with("paid"), "{}", v);
+    }
+    assert_eq!(ledgers(&c), bowls + amount, "the cycle reached the bowls and the treasury once");
+    assert!(ids.iter().all(|id| c.savings_of(id.clone()).withdrawing.0 == 0));
+    assert_covered(&c, &pool, 0);
+}
+
+/// A cycle planned before pages (its payouts listed in the cycle, at most 60 jars) still finishes
+/// under this code, paid in its callback as before; a count that was in flight at the upgrade
+/// carries on in pages.
+#[test]
+fn a_cycle_planned_before_pages_finishes_under_the_new_code() {
+    let mut pool = Pool::default();
+    let (mut c, ids) = many_jars(60, &mut pool);
+    testing_env!(ctx(jar_owner(4), 1, DAY).build());
+    c.unsave(ids[4].clone(), U128(NEAR), Some(true));
+    // what the old code left in state: a cycle with its payouts, already unstaked
+    let gain = NEAR / 10;
+    let paid_yield: u128 = {
+        let w: Vec<(TokenId, u128)> = ids.iter().map(|id| (id.clone(), c.savings.get(id).unwrap().principal + if id == &ids[4] { NEAR } else { 0 })).collect();
+        let shares = savings::split(gain, &w);
+        c.savings_book.cycle = Some(Cycle {
+            amount: U128(shares.iter().map(|(_, a)| *a).sum::<u128>() + NEAR),
+            ready_epoch: 14,
+            payouts: shares.iter().map(|(id, a)| (id.clone(), U128(*a), U128(if id == &ids[4] { NEAR } else { 0 }), U128(if id == &ids[4] { NEAR } else { 0 }))).collect(),
+            cash: vec![(ids[4].clone(), jar_owner(4), U128(NEAR))],
+            unstaked: true,
+        });
+        shares.iter().map(|(_, a)| *a).sum()
+    };
+    let amount = paid_yield + NEAR;
+    pool.staked = pool.staked + gain - amount;
+    pool.unstaked += amount;
+    c.savings_book.queued = 0;
+    let mut pending = unsaved_matured();
+    pending.remove(&ids[4]);
+    pending.flush();
+    let bowl = c.get_pet(ids[0].clone()).unwrap().balance.0;
+    let mut epoch = 20;
+    // the jars are not frozen by an old cycle
+    testing_env!(ctx(jar_owner(1), 1, DAY).build());
+    c.unsave(ids[1].clone(), U128(NEAR), None);
+    assert_eq!(tick_with(&mut c, &mut pool, None, 0, 2 * DAY, epoch), "withdraw");
+    assert!(c.savings_book().cycle.is_none());
+    assert!(c.savings_book.earned_total > 0);
+    assert!(c.get_pet(ids[0].clone()).unwrap().balance.0 > bowl);
+    let j4 = c.savings_of(ids[4].clone());
+    assert_eq!((j4.withdrawing.0, j4.cash_out.0), (0, 0));
+    // the next cycle is paged, and pays the ask made under the old cycle
+    pool.staked += NEAR / 10;
+    run_cycle(&mut c, &mut pool, None, 3 * DAY, &mut epoch);
+    assert_eq!(c.savings_of(ids[1].clone()).withdrawing.0, 0);
+    assert_covered(&c, &pool, 0);
+    // a count in flight at the upgrade: its callback starts weighing
+    pool.staked += NEAR / 10;
+    c.savings_book.busy_since = Some(3 * DAY);
+    assert_eq!(c.on_savings_counted(Ok(U128(pool.staked))), "counting");
+    assert_eq!(c.savings_run().unwrap().stage, Stage::Weighing);
+    epoch += 1;
+    run_cycle(&mut c, &mut pool, None, 3 * DAY, &mut epoch);
+    assert_covered(&c, &pool, 1);
+}
+
+/// Random savings with many jars: saves, asks back to bowls and wallets, sales, retirements, pool
+/// rewards and rounding, and the cycle's ticks in pages of random sizes, all interleaved. After
+/// every step the savings are covered, and during a payout the contract owes exactly what it holds.
+fn random_savings_run(seed: u64, pets: usize, steps: usize) {
+    let mut rng = Rng(seed);
+    let mut pool = Pool::default();
+    let mut c = setup();
+    let mut ids: Vec<(TokenId, usize)> = vec![];
+    for i in 0..pets {
+        ids.push((mint_for(&mut c, jar_owner(i), 2 * NEAR + rng.below(8_000) as u128 * NEAR / 1000), i));
+    }
+    let mut ts = DAY;
+    let mut epoch = 10u64;
+    let mut ran = [0u32; 7];
+    let world = ledgers(&c);
+    let mut rewards = 0u128;
+    let mut refunds = 0u128;
+    let mut blocked = 0u32;
+    for step in 0..steps {
+        ts += 600_000_000_000; // ten minutes a step
+        if step % 30 == 0 {
+            epoch += 1;
+        }
+        let (id, o) = ids[rng.below(ids.len() as u64) as usize].clone();
+        let owner = c.tokens.owner_by_id.get(&id).unwrap();
+        let frozen = c.savings_run().map(|r| r.jars_frozen).unwrap_or(false);
+        let busy = c.savings_book.busy_since.is_some();
+        match rng.below(9) {
+            0 | 1 => {
+                let Some(pet) = c.pets.get(&id).cloned() else { continue };
+                let jar = c.savings.get(&id).cloned().unwrap_or_default();
+                let amount = if jar.principal > 0 { NEAR / 10 + rng.below(2_000) as u128 * NEAR / 1000 } else { NEAR + rng.below(2_000) as u128 * NEAR / 1000 };
+                if !busy && pet.balance > amount + MIN_FEED {
+                    if frozen {
+                        assert!(refused(&mut c, |c| { at(owner.clone(), 1, ts); let _ = c.save(id.clone(), U128(amount)); }));
+                        blocked += 1;
+                    } else {
+                        at(owner.clone(), 1, ts);
+                        let _ = c.save(id.clone(), U128(amount));
+                        let ok = rng.below(5) != 0;
+                        c.finish_save(&id, amount, ok);
+                        if ok {
+                            pool.staked += amount;
+                        }
+                        ran[0] += 1;
+                    }
+                }
+            }
+            2 | 3 => {
+                let jar = c.savings.get(&id).cloned().unwrap_or_default();
+                if jar.principal > 0 {
+                    let amount = if rng.below(2) == 0 || jar.principal < 2 * NEAR { jar.principal } else { jar.principal - NEAR };
+                    let wallet = rng.below(3) == 0 && jar.cash_to.as_ref().map(|t| t == &owner).unwrap_or(true);
+                    if frozen {
+                        assert!(refused(&mut c, |c| { at(owner.clone(), 1, ts); c.unsave(id.clone(), U128(amount), Some(wallet)); }));
+                        blocked += 1;
+                    } else {
+                        at(owner.clone(), 1, ts);
+                        c.unsave(id.clone(), U128(amount), Some(wallet));
+                        ran[1] += 1;
+                    }
+                }
+            }
+            4 => {
+                // a sale: savings go with the pet
+                let to = if rng.below(2) == 0 { jar_owner(o + 1_000) } else { jar_owner(o) };
+                if to != owner {
+                    at(owner.clone(), 1, ts);
+                    c.nft_transfer(to, id.clone(), None, None);
+                    ran[2] += 1;
+                }
+            }
+            5 => {
+                // the pool earns
+                let r = rng.below(50) as u128 * NEAR / 10_000;
+                pool.staked += r;
+                rewards += r;
+                ran[3] += 1;
+            }
+            6 => {
+                let jar = c.savings.get(&id).cloned().unwrap_or_default();
+                let Some(pet) = c.pets.get(&id).cloned() else { continue };
+                if pet.locked == 0 && jar.principal == 0 && jar.withdrawing == 0 && !busy && !(frozen && c.savings.contains_key(&id)) {
+                    let before = ledgers(&c);
+                    at(owner.clone(), 1, ts);
+                    let _ = c.retire(id.clone(), None);
+                    refunds += before - ledgers(&c);
+                    ids.retain(|x| x.0 != id);
+                    ran[4] += 1;
+                    if ids.is_empty() {
+                        break;
+                    }
+                }
+            }
+            _ => {
+                // the app's tick, pages of random size, the pool sometimes rounding a few yocto down
+                let limit = if rng.below(3) == 0 { None } else { Some(1 + rng.below(60) as u32) };
+                let less = if rng.below(4) == 0 { rng.below(5) as u128 } else { 0 };
+                let v = tick_with(&mut c, &mut pool, limit, less, ts, epoch);
+                if v == "waiting for the pool" && rng.below(2) == 0 {
+                    epoch += 1;
+                }
+                ran[5] += 1;
+                if v.starts_with("paid") {
+                    ran[6] += 1;
+                }
+            }
+        }
+        assert_covered(&c, &pool, step);
+        // nothing is made or lost: what the ledgers, the pool and the wallets hold is what came in
+        assert_eq!(ledgers(&c) + pool.staked + pool.unstaked + pool.cash + pool.wallets + refunds, world + rewards, "step {}: NEAR appeared or vanished", step);
+    }
+    // the cycle under way runs out, and the next ones return everything still asked back
+    for _ in 0..3 {
+        pool.staked += NEAR / 100;
+        run_cycle(&mut c, &mut pool, Some(23), ts, &mut epoch);
+    }
+    assert!(c.savings_run().is_none() && c.savings_book().cycle.is_none());
+    assert!(c.savings.iter().all(|(_, j)| j.withdrawing == 0 && j.cash_out == 0 && j.fresh == 0), "every ask was paid");
+    assert_eq!(c.savings_book().queued.0, 0);
+    assert_covered(&c, &pool, steps);
+    assert_eq!(ledgers(&c) + pool.staked + pool.unstaked + pool.cash + pool.wallets + refunds, world + rewards + 3 * (NEAR / 100));
+    assert_eq!(c.owed().0, c.pets_owed() + c.pantry_total + c.treasury + looks::sponsor_pot(), "nothing in hand once paid");
+    assert!(pool.paid >= 3, "cycles ran: {}", pool.paid);
+    assert!(ran.iter().all(|n| *n > 0), "every kind of step ran: {:?}", ran);
+    assert!(blocked > 0, "some jar changes met a count in progress");
+}
+
+#[test]
+fn random_savings_with_three_hundred_jars_stay_covered() {
+    random_savings_run(0x5EED_0001, 300, 4_000);
+}
+
+#[test]
+fn random_savings_with_another_seed_stay_covered() {
+    random_savings_run(0xC0FF_EE00_1234, 150, 4_000);
 }

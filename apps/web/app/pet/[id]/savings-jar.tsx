@@ -5,6 +5,7 @@ import { Button, Strip } from "@/components/kibble";
 import { useWallet, describeTxError } from "@/lib/wallet";
 import { PETS } from "@/lib/guest-sign";
 import { THOUGHT_NEAR, thoughtsPerDay } from "@/lib/pets";
+import { savingsRefusal } from "@/lib/savings-pages";
 
 /* The savings jar (Endow A): part of the bowl, staked with a NEAR validator, earning for the pet.
    The jar fills toward the line where its yield pays for a thought a day; past it the pet feeds
@@ -80,7 +81,8 @@ export function SavingsJar({ petId, petName, bowlNear, isWalletOwner }: { petId:
       setMode("");
       load();
     } catch (e) {
-      setNote({ tone: "warn", text: describeTxError(e, "The jar did not change") });
+      // while a cycle counts the jars (a few minutes), the contract asks savers to wait
+      setNote({ tone: "warn", text: savingsRefusal(e) ?? describeTxError(e, "The jar did not change") });
     } finally {
       setBusy(false);
     }

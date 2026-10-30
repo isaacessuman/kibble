@@ -3,11 +3,14 @@ import { InMemoryKeyStore, Near } from "near-kit";
 import { NETWORK, PETS, near } from "./near";
 import { getDoc, putDoc } from "./db";
 import { SAVINGS_RATE_ESTIMATE } from "./pets";
+import { MAX_TICKS_PER_RUN, wantsAnotherTick, type SavingsRun } from "./savings-pages";
 
 /* The savings jar (pets v11, contracts/pets/src/savings.rs). The app reads each pet's jar and the
    contract's book, keeps a short history of the yield each cycle counted (so the jar can show the
    rate it really earned), and moves the cycle along once an hour with the relayer's key: the
-   tick is open to anyone and can only advance the cycle, never move a pet's money elsewhere. */
+   tick is open to anyone and can only advance the cycle, never move a pet's money elsewhere.
+   Since 30 Oct a cycle counts and pays its jars a page per tick (there is no jar limit), so the
+   hourly run ticks again while the contract has pages to go (lib/savings-pages.ts). */
 
 export type Jar = { principal: string; fresh: string; withdrawing: string; earned: string };
 export type Book = { pool: string; principal_total: string; queued: string; earned_total: string; cycle: { amount: string; ready_epoch: number; unstaked: boolean; payouts: Array<[string, string, string, string]> } | null; busy: boolean; last_count_at: number; last_yield: string; last_matured: string };
@@ -22,6 +25,16 @@ const missing = (e: unknown) => /MethodNotFound/.test(e instanceof Error ? e.mes
 export async function jarOf(petId: string): Promise<Jar | null> {
   try {
     return (await near().view(PETS, "savings_of", { pet_id: petId })) as Jar;
+  } catch (e) {
+    if (missing(e)) return null;
+    throw e;
+  }
+}
+
+/** The paged cycle in progress (stage and how far its pages have gone), or null. */
+export async function savingsRun(): Promise<SavingsRun | null> {
+  try {
+    return ((await near().view(PETS, "savings_run", {})) as SavingsRun | null) ?? null;
   } catch (e) {
     if (missing(e)) return null;
     throw e;
@@ -63,7 +76,8 @@ async function noteCount(b: Book) {
   await putDoc(RATES, "misc", doc);
 }
 
-/** Move the savings cycle along (hourly). Returns what the contract said, or why it did not run. */
+/** Move the savings cycle along (hourly), page after page while the contract has pages to go.
+    Returns how many ticks went out, or why none did. */
 export async function tickSavings(): Promise<string> {
   const b = await book().catch(() => null);
   if (!b) return "no savings on this contract";
@@ -73,8 +87,15 @@ export async function tickSavings(): Promise<string> {
   const key = process.env.RELAYER_PRIVATE_KEY;
   if (!key) return "no relayer key";
   const signer = new Near({ network: NETWORK, keyStore: new InMemoryKeyStore({ [account]: key }), defaultSignerId: account });
-  await signer.call(PETS, "savings_tick", {}, { gas: "300 Tgas" });
-  const after = await book().catch(() => null);
-  if (after) await noteCount(after).catch(() => undefined);
-  return "ticked";
+  let ticks = 0;
+  let stage = "";
+  while (ticks < MAX_TICKS_PER_RUN) {
+    await signer.call(PETS, "savings_tick", {}, { gas: "300 Tgas" });
+    ticks++;
+    const [after, run] = await Promise.all([book().catch(() => null), savingsRun().catch(() => null)]);
+    if (after) await noteCount(after).catch(() => undefined);
+    stage = run?.stage ?? "";
+    if (!after || !wantsAnotherTick(run, after.busy)) break;
+  }
+  return `ticked ${ticks}x${stage ? ` (${stage})` : ""}`;
 }

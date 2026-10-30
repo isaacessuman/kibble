@@ -16,6 +16,25 @@
 //! - Savings come back to the bowl, or, when the owner asks (`unsave` with `to_wallet`), to the
 //!   wallet of the owner who asked, once the pool releases them. Nobody else can move them. They
 //!   sell with the pet, and a pet with savings cannot be retired until they are out of the jar.
+//!
+//! Pages (30 Oct, replacing the 60-jar cap): every step that touches each jar runs a page of jars
+//! per `savings_tick`, so the number of jars is bounded by nothing but the pool. A cycle goes
+//! through these stages (`Run`, kept under its own storage key):
+//!
+//! 1. the pool's staked balance is read (one promise, as before); the callback only notes the
+//!    yield and starts `Weighing`;
+//! 2. `Weighing`: each tick sums a page of jars' matured principal (reads only);
+//! 3. `Planning`: each tick fixes a page of jars' shares, now that the sum is known: the jar's
+//!    yield and returned savings go into the plan (`PlanEntry`, own storage key), its fresh
+//!    principal matures. The last page sets the cycle and unstakes it;
+//! 4. `Waiting`: the pool's four epochs, then a tick withdraws (one promise; its callback only
+//!    starts `Paying`);
+//! 5. `Paying`: each tick pays a page of the plan into bowls and wallets.
+//!
+//! While jars are weighed and planned (a few ticks, minutes) `save`, `unsave` and retiring a pet
+//! with a jar are refused, so every jar is counted once against the same totals. From the plan on,
+//! each jar's amounts are fixed in it, so jars may change freely while the pool holds the cycle
+//! and while it is paid, exactly as they could before pages.
 
 use near_contract_standards::non_fungible_token::TokenId;
 use near_sdk::json_types::U128;
@@ -24,13 +43,22 @@ use near_sdk::{near, AccountId, Gas};
 /// The smallest deposit into a jar that already holds savings: 0.1 NEAR.
 pub const MIN_SAVE: u128 = 100_000_000_000_000_000_000_000;
 /// The smallest jar: a new jar opens with at least 1 NEAR, and a jar emptied part way keeps at least
-/// this much (or nothing), so 60 dust jars can't fill the pool for everyone (round-4 audit P3). Jars
-/// opened under the old 0.1 NEAR minimum keep working as they were.
+/// this much (or nothing), round-4 audit P3. Since pages there is no jar limit to fill; the minimum
+/// still keeps each jar worth the gas of counting and paying it. Jars opened under the old 0.1 NEAR
+/// minimum keep working as they were.
 pub const MIN_JAR: u128 = 1_000_000_000_000_000_000_000_000;
 /// A cycle with less than this much to unstake (and nothing queued) waits: 0.001 NEAR.
-/// At most this many jars, so one payout callback pays them all within its gas.
-pub const MAX_JARS: u32 = 60;
 pub const MIN_CYCLE: u128 = 1_000_000_000_000_000_000_000;
+/// Jars handled per tick, by stage. There is no cap on the number of jars: more jars mean more
+/// ticks. Measured on the built wasm with mainnet's gas parameters (30 Oct, 400 jars): weighing
+/// about 0.25 Tgas a jar, planning about 0.45, paying about 0.85, and 2.0 at worst (every jar
+/// cashing out to a wallet and emptying: a transfer, the jar removed, its earnings archived). So
+/// a full page costs at most about 51, 48 and 81 Tgas (plus 60 Tgas attached to the unstake on
+/// the last planning page) against the 300 Tgas a tick is sent with: room for trie-node charges
+/// the measurement leaves out, and for longer account names.
+pub const WEIGH_PAGE: u32 = 200;
+pub const PLAN_PAGE: u32 = 100;
+pub const PAY_PAGE: u32 = 40;
 /// The staking pool releases unstaked NEAR after this many epochs.
 pub const UNLOCK_EPOCHS: u64 = 4;
 /// A busy flag older than this may be cleared by the admin (a callback that never came back).
@@ -39,9 +67,10 @@ pub const DEFAULT_POOL: &str = "astro-stakers.poolv1.near";
 pub const GAS_POOL: Gas = Gas::from_tgas(35);
 pub const GAS_POOL_VIEW: Gas = Gas::from_tgas(10);
 pub const GAS_SAVINGS_CALLBACK: Gas = Gas::from_tgas(25);
-/// The payout callback pays every jar in one go: 200 Tgas leaves room for all MAX_JARS of them
-/// (savings_tick is called with 300 Tgas: 35 for the pool, 200 here). Round-4 audit P2.
-pub const GAS_PAYOUT_CALLBACK: Gas = Gas::from_tgas(200);
+/// A cycle planned before pages (its `payouts` filled in, at most the old 60 jars) is still paid
+/// in one callback with this much gas, as it was. Round-4 audit P2. Paged cycles' callbacks do no
+/// per-jar work and get `GAS_SAVINGS_CALLBACK`.
+pub const GAS_LEGACY_PAYOUT_CALLBACK: Gas = Gas::from_tgas(200);
 
 /// One pet's savings.
 #[near(serializers = [borsh])]
@@ -60,7 +89,9 @@ pub struct Savings {
     pub earned: u128,
 }
 
-/// What one cycle will pay when the pool releases it.
+/// What one cycle will pay when the pool releases it. Since pages, `payouts` and `cash` stay empty
+/// and each jar's part is in the plan (`PlanEntry`, see `savings_run` and `savings_plan`); a cycle
+/// with them filled in was planned before pages and is paid the old way, in one callback.
 #[near(serializers = [borsh, json])]
 #[derive(Clone, Debug, PartialEq)]
 pub struct Cycle {
@@ -136,6 +167,99 @@ pub struct SavingsBookView {
     pub last_count_at: u64,
     pub last_yield: U128,
     pub last_matured: U128,
+}
+
+/// Where a paged cycle is (see the module notes).
+#[near(serializers = [borsh, json])]
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Stage {
+    Weighing,
+    Planning,
+    Waiting,
+    Paying,
+}
+
+/// A paged cycle, from the count to the last page paid. Stored under its own key, so the
+/// contract's state layout does not change.
+#[near(serializers = [borsh])]
+#[derive(Clone, Debug, PartialEq)]
+pub struct Run {
+    pub stage: Stage,
+    /// The pool's staked balance at the count.
+    pub staked: u128,
+    /// The yield to split: the staked balance above principal and queued withdrawals (0 when the
+    /// cycle only returns savings, or waits).
+    pub gain: u128,
+    /// `queued` at the count: savings asked back, returned by this cycle.
+    pub queued: u128,
+    /// Of `queued`, what the pool cannot cover (its rounding, a few yocto): cut from the first
+    /// jars' returned savings, as before pages.
+    pub short: u128,
+    /// The matured principal `Weighing` summed: the yield's denominator.
+    pub weight: u128,
+    /// The next jar (Weighing, Planning) or plan entry (Paying).
+    pub cursor: u64,
+    /// Plan entries written.
+    pub planned: u64,
+    /// Yield and returned savings planned so far, and the part of `short` already cut.
+    pub paid_yield: u128,
+    pub paid_back: u128,
+    pub cut: u128,
+    /// While Paying: NEAR withdrawn from the pool that is not in a bowl or wallet yet. The
+    /// contract owes it (see `owed` and the treasury guard).
+    pub to_pay: u128,
+    pub started_at: u64,
+}
+
+/// One jar's part of a paged cycle, fixed when it was planned.
+#[near(serializers = [borsh])]
+#[derive(Clone, Debug, PartialEq)]
+pub struct PlanEntry {
+    pub pet: TokenId,
+    /// The jar's yield (before the jar's fee).
+    pub gain: u128,
+    /// Returned savings paid, and asked: paid falls short of asked only by the pool's rounding.
+    pub paid: u128,
+    pub asked: u128,
+    /// The part of `paid` going to a wallet, and whose.
+    pub cash: Option<(AccountId, u128)>,
+}
+
+#[near(serializers = [json])]
+#[derive(Clone, Debug, PartialEq)]
+pub struct SavingsRunView {
+    pub stage: Stage,
+    /// The next jar or plan entry, of `of` (the jars, or the plan's entries while Paying).
+    pub cursor: u64,
+    pub of: u64,
+    pub gain: U128,
+    pub weight: U128,
+    pub planned: u64,
+    pub to_pay: U128,
+    pub started_at: u64,
+    /// true while jars are weighed and planned: save, unsave and retiring a pet with a jar wait.
+    pub jars_frozen: bool,
+}
+
+#[near(serializers = [json])]
+#[derive(Clone, Debug, PartialEq)]
+pub struct PlanEntryView {
+    pub pet_id: TokenId,
+    pub gain: U128,
+    pub paid: U128,
+    pub asked: U128,
+    pub cash_to: Option<AccountId>,
+    pub cash: U128,
+}
+
+impl From<PlanEntry> for PlanEntryView {
+    fn from(e: PlanEntry) -> Self {
+        let (cash_to, cash) = match e.cash {
+            Some((to, a)) => (Some(to), a),
+            None => (None, 0),
+        };
+        Self { pet_id: e.pet, gain: U128(e.gain), paid: U128(e.paid), asked: U128(e.asked), cash_to, cash: U128(cash) }
+    }
 }
 
 /// Split `total` over `weights` in proportion, rounding down; the remainder stays unsplit.
