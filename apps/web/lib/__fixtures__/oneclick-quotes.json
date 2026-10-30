@@ -1,0 +1,101 @@
+{
+ "dry": {
+  "quoteRequest": {
+   "dry": true,
+   "depositMode": "SIMPLE",
+   "swapType": "EXACT_INPUT",
+   "slippageTolerance": 100,
+   "originAsset": "nep141:base-0x833589fcd6edb6e08f4c7c32d4f71b54bda02913.omft.near",
+   "depositType": "ORIGIN_CHAIN",
+   "destinationAsset": "nep141:wrap.near",
+   "amount": "5000000",
+   "refundTo": "0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045",
+   "refundType": "ORIGIN_CHAIN",
+   "recipient": "pets.kibble.near",
+   "customRecipientMsg": "{\"pet_id\":\"1\"}",
+   "recipientType": "DESTINATION_CHAIN",
+   "deadline": "2026-10-30T23:11:53.235Z",
+   "confidentiality": "public",
+   "referral": "kibble",
+   "quoteWaitingTimeMs": 3000,
+   "appFees": [
+    {
+     "recipient": "kibble.near",
+     "fee": 100
+    },
+    {
+     "recipient": "5880ad2b362620fadf759cbceb1cd5737ce8c6ed7fb8e9942881e6731f9247dd",
+     "fee": 100
+    }
+   ],
+   "insured": false
+  },
+  "quote": {
+   "amountIn": "5000000",
+   "amountInFormatted": "5.0",
+   "amountInUsd": "4.998720000000",
+   "minAmountIn": "5000000",
+   "amountOut": "1136343400198386890951275",
+   "amountOutFormatted": "1.136343400198386890951275",
+   "amountOutUsd": "4.897640054855",
+   "minAmountOut": "1124979966196403022041762",
+   "timeEstimate": 37,
+   "refundFee": "2400",
+   "withdrawFee": "0"
+  },
+  "signature": "ed25519:2JSLQCz4zgG52vBRnVPBoZvZDNog35JvXx3hGtikpCSg31AYzewbMuxNyNPYRZHMt63jbJkhFQMQUBupSA3Dkyjg",
+  "timestamp": "2026-10-30T22:11:53.330Z"
+ },
+ "real": {
+  "quoteRequest": {
+   "dry": false,
+   "depositMode": "SIMPLE",
+   "swapType": "EXACT_INPUT",
+   "slippageTolerance": 100,
+   "originAsset": "nep141:base-0x833589fcd6edb6e08f4c7c32d4f71b54bda02913.omft.near",
+   "depositType": "ORIGIN_CHAIN",
+   "destinationAsset": "nep141:wrap.near",
+   "amount": "5000000",
+   "refundTo": "0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045",
+   "refundType": "ORIGIN_CHAIN",
+   "recipient": "pets.kibble.near",
+   "customRecipientMsg": "{\"pet_id\":\"1\"}",
+   "recipientType": "DESTINATION_CHAIN",
+   "deadline": "2026-10-30T23:11:56.384Z",
+   "confidentiality": "public",
+   "referral": "kibble",
+   "quoteWaitingTimeMs": 3000,
+   "appFees": [
+    {
+     "recipient": "kibble.near",
+     "fee": 100,
+     "limitOrderId": null
+    },
+    {
+     "recipient": "5880ad2b362620fadf759cbceb1cd5737ce8c6ed7fb8e9942881e6731f9247dd",
+     "fee": 100,
+     "limitOrderId": null
+    }
+   ],
+   "insured": false
+  },
+  "quote": {
+   "amountIn": "5000000",
+   "amountInFormatted": "5.0",
+   "amountInUsd": "4.998720000000",
+   "minAmountIn": "5000000",
+   "amountOut": "1136580207233926549083313",
+   "amountOutFormatted": "1.136580207233926549083313",
+   "amountOutUsd": "4.898660693178",
+   "minAmountOut": "1125214405161587283592479",
+   "timeEstimate": 37,
+   "refundFee": "2400",
+   "withdrawFee": "0",
+   "deadline": "2026-11-02T23:11:56.384Z",
+   "timeWhenInactive": "2026-11-02T23:11:56.384Z",
+   "depositAddress": "0xc5565EfAc34c96a74640Ad482065da4bBcf023ac"
+  },
+  "signature": "ed25519:49VNnVT1DjhE7mJbQadVboEDiqQeTFzGN3J8jajFM4TDW8qw3h4twDQNeFhRei4pWPycCkUBQ7E5p88FEBbKMwTF",
+  "timestamp": "2026-10-30T22:11:56.509Z"
+ }
+}

@@ -1,5 +1,6 @@
 import "server-only";
 import { PETS } from "./near";
+import { quoteSigned } from "./oneclick-signature";
 
 /* NEAR Intents 1-Click: feed a pet from any chain. We ask for a quote that delivers wNEAR to
    the pets contract with the pet's id in the message; the contract's ft_on_transfer credits the
@@ -78,6 +79,8 @@ export async function allTokens(): Promise<Array<Token & { label: string }>> {
 }
 
 export type Quote = {
+  /** 1-Click's manager key signed this quote, deposit address included (lib/oneclick-signature.ts) */
+  signed: boolean;
   correlationId: string;
   depositAddress: string;
   depositMemo: string | null;
@@ -125,8 +128,12 @@ export async function quote(opts: { petId?: string; originAsset: string; amount:
     quoteWaitingTimeMs: 3000,
   };
   const r = await fetch(`${BASE}/quote`, { method: "POST", headers: headers(), body: JSON.stringify(body), signal: AbortSignal.timeout(15_000) });
-  const j = (await r.json()) as { message?: string; correlationId?: string; quote?: Record<string, string | number | null> };
+  const j = (await r.json()) as { message?: string; correlationId?: string; quote?: Record<string, string | number | null>; quoteRequest?: Record<string, unknown>; signature?: string; timestamp?: string };
   if (!r.ok || !j.quote) throw new Error(quoteRefusal(j.message) ?? `1-Click quote failed (${r.status})`);
+  // the quote must be 1-Click's own, signed by its manager key, for exactly what we asked: a deposit
+  // address, recipient or pet changed on the way would not check, and nobody is shown where to send money
+  const sameAsAsked = j.quoteRequest?.recipient === body.recipient && j.quoteRequest?.customRecipientMsg === body.customRecipientMsg && j.quoteRequest?.refundTo === body.refundTo;
+  if (!sameAsAsked || !quoteSigned(j)) throw new Error("1-Click's signature on this quote didn't check out, so it isn't shown. Try again in a moment.");
   const q = j.quote;
   return {
     correlationId: j.correlationId ?? "",
@@ -139,6 +146,7 @@ export async function quote(opts: { petId?: string; originAsset: string; amount:
     amountOutUsd: String(q.amountOutUsd),
     deadline: String(q.deadline),
     timeEstimate: Number(q.timeEstimate ?? 0),
+    signed: true,
   };
 }
 

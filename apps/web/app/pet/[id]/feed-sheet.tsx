@@ -11,7 +11,7 @@ import { Badge, Button, Strip } from "@/components/kibble";
    through NEAR Intents (deposit to a one-time address; settles in about 30 seconds). */
 
 type Tok = { assetId: string; symbol: string; blockchain: string; decimals: number; price?: number; label: string };
-type Quote = { depositAddress: string; depositMemo: string | null; amountInFormatted: string; amountOutFormatted: string; amountOutUsd: string; deadline: string; timeEstimate: number };
+type Quote = { signed?: boolean; depositAddress: string; depositMemo: string | null; amountInFormatted: string; amountOutFormatted: string; amountOutUsd: string; deadline: string; timeEstimate: number };
 
 const PETS = "pets.kibble.near";
 const WALLET_AMOUNTS = ["0.1", "0.25", "0.5", "1"];
@@ -184,6 +184,7 @@ function ChainTab({ petId, petName, onFed }: { petId: string; petName: string; o
           <div className="stack" style={{ gap: 6, minWidth: 0, flex: 1 }}>
             <span className="num" style={{ wordBreak: "break-all" }}>{quote.depositAddress}</span>
             {quote.depositMemo && <span className="small" style={{ color: "var(--coral)" }}>Memo required: {quote.depositMemo}</span>}
+            {quote.signed && <span className="small muted">Signed by 1-Click: this address, the amount and {petName}&apos;s bowl as the recipient are checked against 1-Click&apos;s key.</span>}
             <span className="small muted">Valid until {new Date(quote.deadline).toLocaleTimeString()}. Anything extra comes back to you.</span>
           </div>
           <button type="button" className="tab" onClick={() => navigator.clipboard?.writeText(quote.depositAddress).catch(() => {})}>Copy</button>
