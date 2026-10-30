@@ -4,6 +4,7 @@ import { nep413Ok } from "@/lib/nep413";
 import { insertDoc } from "@/lib/db";
 import { near } from "@/lib/near";
 import { ADMIN_RECIPIENT, adminMessage } from "@/lib/admin-message";
+import { callerIp, rateLimit } from "@/lib/ratelimit";
 
 export const runtime = "nodejs";
 
@@ -23,6 +24,8 @@ export async function POST(req: Request) {
   if (!Number.isFinite(at) || Math.abs(Date.now() - at) > 5 * 60_000) return NextResponse.json({ error: "That signature is too old; sign again" }, { status: 403 });
   const nonce = Buffer.from(String(body.nonce ?? ""), "base64");
   if (nonce.length !== 32) return NextResponse.json({ error: "Bad nonce" }, { status: 400 });
+  // the key check is an RPC: anyone can name kibble.near, so meter it before the chain is asked
+  try { await rateLimit("admin", callerIp(req), 20, 60 * 60 * 1000); } catch (e) { return NextResponse.json({ error: e instanceof Error ? e.message : "Slow down" }, { status: 429 }); }
   const problem = await adminKeyProblem(signed.accountId, signed.publicKey);
   if (problem) return NextResponse.json({ error: problem }, { status: 403 });
   const ok = await nep413Ok(signed, { message: adminMessage(job, at), recipient: ADMIN_RECIPIENT, nonce });

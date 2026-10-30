@@ -119,6 +119,12 @@ export async function POST(req: Request) {
   }
   if (!valid) return NextResponse.json({ error: "That delegate action is not signed by the sender's key" }, { status: 403 });
   const publicKey = `ed25519:${base58.encode(pubBytes)}`;
+  // a coarse per-IP cap before the access-key RPC: a payload self-signed with a made-up key costs nothing to make
+  try {
+    await rateLimit("relay-pre", callerIp(req), 300, 60 * 60 * 1000);
+  } catch (e) {
+    return NextResponse.json({ error: e instanceof Error ? e.message : "Slow down" }, { status: 429 });
+  }
   const key = await accessKey(d.senderId, publicKey).catch(() => null);
   if (!key) return NextResponse.json({ error: "The sender does not hold that key" }, { status: 403 });
   const permission = key.permission;
@@ -133,6 +139,11 @@ export async function POST(req: Request) {
     return NextResponse.json({ error: "That key cannot make this call" }, { status: 403 });
   }
 
+  // each signed payload is relayed once, even if two requests race past the nonce check
+  // keyed on what the chain treats as one call (sender, key, nonce), not on the payload text, so two encodings can't both pass;
+  // claimed before the limits below, so concurrent copies of one call are counted once and can't burn the site's daily budget
+  const once = Buffer.from(sha256(new TextEncoder().encode(`${d.senderId}|${publicKey}|${String(d.nonce ?? 0)}`))).toString("hex");
+  if (!(await insertDoc(`misc-relay-${once}`, "misc", { by: d.senderId, at: Date.now() }))) return NextResponse.json({ error: "That signed call was already sent" }, { status: 409 });
   try {
     await rateLimit("relay", d.senderId, 60, 60 * 60 * 1000, "That is a lot of relayed calls for one hour.");
     await rateLimit("relay-ip", callerIp(req), 120, 60 * 60 * 1000);
@@ -144,10 +155,6 @@ export async function POST(req: Request) {
   } catch (e) {
     return NextResponse.json({ error: e instanceof Error ? e.message : "Slow down" }, { status: 429 });
   }
-  // each signed payload is relayed once, even if two requests race past the nonce check
-  // keyed on what the chain treats as one call (sender, key, nonce), not on the payload text, so two encodings can't both pass
-  const once = Buffer.from(sha256(new TextEncoder().encode(`${d.senderId}|${publicKey}|${String(d.nonce ?? 0)}`))).toString("hex");
-  if (!(await insertDoc(`misc-relay-${once}`, "misc", { by: d.senderId, at: Date.now() }))) return NextResponse.json({ error: "That signed call was already sent" }, { status: 409 });
   try {
     const outcome = await signer().transaction(RELAYER).signedDelegateAction(signed).send();
     const status = (outcome as { status?: Record<string, unknown> }).status ?? {};

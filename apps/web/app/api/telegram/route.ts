@@ -52,6 +52,10 @@ export async function POST(req: Request) {
   const chatId = String(msg.chat.id);
   const [cmd, arg] = msg.text.trim().split(/\s+/, 2);
   const command = cmd.toLowerCase().replace(/@.+$/, "");
+  // commands read the chain and /feed writes an order: thirty an hour per Telegram user, and past that
+  // the bot stays quiet (a reply per spammed message would only be more work)
+  const underCap = await rateLimit("tg-cmd", String(msg.from?.id ?? chatId), 30, 60 * 60 * 1000).then(() => true, () => false);
+  if (!underCap) return NextResponse.json({ ok: true });
   try {
     const alert = command === "/start" ? parseAlert(arg ?? "") : null;
     if (alert) {

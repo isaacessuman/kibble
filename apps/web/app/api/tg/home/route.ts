@@ -9,7 +9,7 @@ import { chatOf } from "@/lib/telegram";
 import { checkInitData } from "@/lib/tg-auth";
 import { markets } from "@/lib/odds";
 import { today, type Letter } from "@/lib/letter";
-import { validPetId } from "@/lib/ratelimit";
+import { callerIp, rateLimit, validPetId } from "@/lib/ratelimit";
 import { tinted } from "@/lib/palette";
 
 export const runtime = "nodejs";
@@ -22,11 +22,17 @@ export const runtime = "nodejs";
 type Body = { initData?: string; ids?: string[]; account?: string };
 
 export async function POST(req: Request) {
+  // public data, but each call fans out to several chain views and store reads
+  try {
+    await rateLimit("tg-home", callerIp(req), 120, 60 * 60 * 1000);
+  } catch (e) {
+    return NextResponse.json({ error: e instanceof Error ? e.message : "Slow down" }, { status: 429 });
+  }
   const body = ((await req.json().catch(() => ({}))) as Body) ?? {};
-  const user = checkInitData(body.initData ?? "");
-  const ids = new Set<string>((body.ids ?? []).filter((x) => typeof x === "string" && validPetId(x)).slice(0, 6));
+  const user = checkInitData(typeof body.initData === "string" ? body.initData : "");
+  const ids = new Set<string>((Array.isArray(body.ids) ? body.ids : []).filter((x) => typeof x === "string" && validPetId(x)).slice(0, 6));
   if (user) for (const id of (await chatOf(String(user.id)).catch(() => null))?.pets ?? []) ids.add(id);
-  if (body.account && /^[a-z0-9._-]{2,64}$/.test(body.account)) for (const v of (await getPetsOf(body.account).catch(() => [])).slice(0, 6)) ids.add(v.id);
+  if (typeof body.account === "string" && /^[a-z0-9._-]{2,64}$/.test(body.account)) for (const v of (await getPetsOf(body.account).catch(() => [])).slice(0, 6)) ids.add(v.id);
 
   const open = await markets(true).catch(() => []);
   const day = today();
