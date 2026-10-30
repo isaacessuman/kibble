@@ -4,6 +4,7 @@ import { composePet } from "@/lib/pet3d-compose";
 import { has3d } from "@/lib/pet3d";
 import { cleanWear } from "@/lib/pet3d-items";
 import { callerIp, rateLimit } from "@/lib/ratelimit";
+import { siteOrigin } from "@/lib/site-origin";
 
 export const runtime = "nodejs";
 
@@ -21,9 +22,11 @@ export async function GET(req: Request) {
   const pal = u.searchParams.get("palette");
   const palette = pal && paletteTint(species, pal) ? pal : null;
   try {
-    const glb = await composePet(u.origin, species, wear, dye && DYES.has(dye) ? dye : null, palette);
+    const glb = await composePet(siteOrigin(req), species, wear, dye && DYES.has(dye) ? dye : null, palette);
     return new NextResponse(Buffer.from(glb), { headers: { "Content-Type": "model/gltf-binary", "Cache-Control": "public, max-age=86400, immutable", "Netlify-Vary": "query", "Access-Control-Allow-Origin": "*" } });
   } catch (e) {
-    return NextResponse.json({ error: e instanceof Error ? e.message.slice(0, 120) : "could not build the model" }, { status: 502 });
+    // the reason (a storage status, a fetch address) is for the logs, not the page
+    console.error("pet3d", e instanceof Error ? e.message : e);
+    return NextResponse.json({ error: "could not build the model" }, { status: 502 });
   }
 }

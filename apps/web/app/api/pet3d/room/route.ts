@@ -3,6 +3,7 @@ import { NextResponse } from "next/server";
 import { has3d, DYE3D } from "@/lib/pet3d";
 import { cleanWear } from "@/lib/pet3d-items";
 import { callerIp, rateLimit } from "@/lib/ratelimit";
+import { siteOrigin } from "@/lib/site-origin";
 import { roomUsdzUrl } from "@/lib/pet3d-room";
 
 export const runtime = "nodejs";
@@ -21,9 +22,11 @@ export async function GET(req: Request) {
   const pal = u.searchParams.get("palette");
   const palette = pal && paletteTint(species, pal) ? pal : null;
   try {
-    const url = await roomUsdzUrl(u.origin, species, wear, dye && DYE3D[dye] ? dye : null, palette);
+    const url = await roomUsdzUrl(siteOrigin(req), species, wear, dye && Object.hasOwn(DYE3D, dye) ? dye : null, palette);
     return NextResponse.json({ url }, { headers: { "Cache-Control": "public, max-age=3600", "Netlify-Vary": "query" } });
   } catch (e) {
-    return NextResponse.json({ error: e instanceof Error ? e.message.slice(0, 120) : "could not build the model" }, { status: 502 });
+    // the reason (a storage status, a fetch address) is for the logs, not the page
+    console.error("pet3d room", e instanceof Error ? e.message : e);
+    return NextResponse.json({ error: "could not build the model" }, { status: 502 });
   }
 }
