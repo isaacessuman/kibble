@@ -2,7 +2,7 @@ import { preload } from "react-dom";
 import { has3d } from "@/lib/pet3d";
 import { notFound } from "next/navigation";
 import { Badge, Button, Nav, PageHero, StatTile, LeafBadge } from "@/components/kibble";
-import { money, renderFor, selfSustaining, thoughtNear } from "@/lib/pets";
+import { money, renderFor, selfSustaining, thoughtNear, tierFor } from "@/lib/pets";
 import { livePet, livePets } from "@/lib/live";
 import { pendingChallenge } from "@/lib/arena";
 import { PetHome } from "./pet-home";
@@ -47,7 +47,7 @@ export default async function PetPage({ params }: { params: Promise<{ id: string
   // chats are private: visitors see the town's lines; the owner's page loads the rest (/api/pet/ID/history)
   const history = publicTurns(memory.messages.slice(-12))
         .filter((m) => !m.content.startsWith("[asleep]"))
-        .map((m) => ({ from: m.role === "user" ? ("you" as const) : ("pet" as const), text: m.content, cost: m.role === "assistant" ? "-$0.004" : undefined, chatId: m.role === "assistant" ? m.chatId : undefined }));
+        .map((m) => ({ from: m.role === "user" ? ("you" as const) : ("pet" as const), text: m.content, cost: m.role === "assistant" ? `-${thoughtNear(pet.level)} NEAR` : undefined, chatId: m.role === "assistant" ? m.chatId : undefined }));
   return (
     <>
       <Nav active="My pets">
@@ -95,11 +95,11 @@ export default async function PetPage({ params }: { params: Promise<{ id: string
           <div className="stack">
             <span className="label" style={{ color: "var(--lilac)" }}>Attestation for the last reply</span>
             <h2 className="display-md">Proof the thought was private.</h2>
-            <p className="body muted">The model ran inside Intel TDX with NVIDIA confidential GPUs on NEAR AI Cloud. The response was signed by a key that never leaves the enclave. The app hashes the exact bytes it sent and received, recovers the signer from the signature, and checks that address is in the model&apos;s attestation report before it charges the pet: the charge carries the hash of that signed text as a receipt, and a reply it can&apos;t verify is free and marked unproven. The words and the model the pet thinks with live on the contract, the hash of the exact request is committed with every thought, and the diary behind each commitment is published on NEARFS.</p>
+            <p className="body muted">The model runs inside Intel TDX with NVIDIA confidential GPUs on NEAR AI Cloud, and signs each reply with a key that never leaves the enclave. The app hashes the exact bytes it sent and received, recovers the signer from the signature, and checks that address is in the model&apos;s attestation report before it charges the pet. The charge carries the hash of that signed text as its receipt. A reply it can&apos;t verify is free and marked unproven. The prompt and the model for each brain size are stored on the contract, and every charged thought commits the hash of its exact request. It also publishes a diary snapshot to NEARFS in a NEAR transaction (the summary, diary events and tricks, with the conversation only as a hash), and the memory root on chain is that snapshot&apos;s sha256.</p>
             <div className="row"><Button href={`/prove?pet=${pet.id}`} variant="secondary" size="sm">Check every link for {pet.name}</Button></div>
           </div>
           <div className="small" style={{ display: "grid", gridTemplateColumns: "auto 1fr", gap: "10px 20px", alignContent: "start" }}>
-            <span className="muted">Model</span><span className="num">Qwen/Qwen3.8-27B</span>
+            <span className="muted">Model</span><span className="num">{tierFor(pet.level).model} (level {pet.level})</span>
             <span className="muted">Tier</span><span className="num">Private TEE on NEAR AI Cloud</span>
             <span className="muted">Enclave</span><span className="num">Intel TDX + NVIDIA confidential GPU</span>
             <span className="muted">Per reply</span><span className="num">-{thoughtNear(pet.level)} NEAR, charged by brain.kibble.near</span>

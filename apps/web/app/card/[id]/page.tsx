@@ -63,7 +63,7 @@ export default async function Card({ params, searchParams }: Props) {
         <section className="cd-how">
           <div className="card stack" style={{ gap: 6 }}>
             <span className="title">What this is</span>
-            <span className="small muted">{pet.name} is a Kibble pet, an NFT on NEAR with a bowl of its own money. Every reply is a private thought it pays for, computed inside a sealed enclave on NEAR AI Cloud and signed by it.</span>
+            <span className="small muted">{pet.name} is a Kibble pet, an NFT on NEAR with a bowl of its own money. Every reply is a thought it pays for, computed inside a sealed enclave on NEAR AI Cloud and signed by it. Chats stay private: a card shows only a reply to the town, or a line its owner chose to share.</span>
           </div>
           <div className="card stack" style={{ gap: 6 }}>
             <span className="title">{quote.verified ? "What was checked" : "Why it says private"}</span>
@@ -73,7 +73,7 @@ export default async function Card({ params, searchParams }: Props) {
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img src={renderFor(pet)} alt="" width={56} height={56} style={{ borderRadius: 12 }} />
             <span className="title">Get your own</span>
-            <span className="small muted">Adopting takes five seconds and no wallet. Your pet starts with a full bowl and a riddle from Judge.</span>
+            <span className="small muted">Adopt with a NEAR wallet or Telegram Stars, or free with an adoption code. A pet adopted with a wallet gets a welcome riddle duel from Judge.</span>
             <Button size="sm" href="/adopt">Adopt a pet</Button>
           </div>
         </section>
