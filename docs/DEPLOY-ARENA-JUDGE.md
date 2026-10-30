@@ -52,7 +52,13 @@ pinned enclave, the reading order against the seed, the word counts, the tie-bre
 
 ## Build
 
-BUILD_NUMBERS
+Reproducible (`cargo near build reproducible-wasm`) of commit `65ce029`, from a fresh clone (cargo-near
+can't build inside a git worktree): 450,856 bytes, sha256 hex
+`65014340d6924b7adfb2e19f45eafa08771ef87c8ff4c1c70be230ef4b97f6f0`, bs58
+`7oHJ4kiuDoys52R4dTeD8SSTJGJ8myTRgVtCwwAPtSzB`. Live before: `EJQcTFVTbmYhk7i9fBvw493VpaXVvNATU4JqsWV2Rojm`
+(437,479 bytes): 13,377 bytes more, about 0.13 NEAR more locked. On 30 Oct the arena held 5.488 NEAR with
+456,308 bytes used: about 0.7 NEAR stays free, no top-up needed. Storage: one new side map (`DuelRules`, a
+byte per judged duel), no migration.
 
 Tests: arena 126 (7 new for the judge, 2 for the pools), app vitest 122 (`lib/duel-rule.test.ts` against the contract's
 vectors: prompt hash, request bytes, word counts, seed bits, decisions; `lib/arena-signed.test.ts`: the
@@ -60,7 +66,34 @@ runner asks in the seed's order and settles on the rule).
 
 ## Measurement
 
-MEASUREMENT
+`content/duel-judge-odds.json` (30 Oct, `apps/web/scripts/calib/duel-judge.calib.ts`): the first 52 riddles
+of the bank, the signed path with the live enclaves, two pairs. Both pets answer once with their brain
+size's pinned enclave; the **old** rule (duel referee, pet A always read first, as live) and the **new**
+rule (judge in a random seed order, the contract's decision) are then applied to the *same* answers. Pet A
+alternates between the two brains. 16 of 104 duels failed on enclave errors after four tries (13
+small-small, 3 small-medium) and are left out.
+
+| Pair (decided duels) | Rule | Read first wins | Read second wins | Draws | Brain 1 / brain 2 |
+|---|---|---|---|---|---|
+| small–small (39) | old | 9 | 3 | 27 | 6 / 6 |
+| small–small (39) | new | 15 | 22 | 2 | 18 / 19 |
+| small–medium (49) | old | 15 | 14 | 20 | small 11 / medium 18 |
+| small–medium (49) | new | 21 | 25 | 3 | small 28 / medium 18 |
+
+How the new rule decided: small–small 30 equal-length ties (the seed), 7 shorter, 2 both wrong;
+small–medium 30 shorter, 12 equal-length ties, 4 only one right, 3 both wrong.
+
+- **Position bias:** gone. The old referee gave 9 of 12 decided small–small duels to the pet it read first;
+  the new rule gives 15 to the first read and 22 to the second (the order is the seed's, and so are most
+  results here: two pets on the same model mostly give the same answer).
+- **Draws:** from 27 of 39 and 20 of 49 to 2 and 3. The old referee called two correct, near-identical
+  answers a draw (stakes back); now a draw needs both answers wrong.
+- **Watch: brain size.** Between a small and a medium pet, the old referee favoured the medium brain
+  (18 to 11); "shorter wins" now favours the small one (28 to 18), because Qwen3.8-27B answers more tersely
+  than Qwen3.6-35B ("A candle." against "The answer is a candle."). Both are usually right, so length
+  decides. That is the opposite of "a bigger brain wins more". Opening odds for duel markets
+  (`lib/opening-odds.ts`, from `content/duel-odds.json`) should be re-measured on the judge before they
+  price judged duels.
 
 ## Steps (Isaac, auto mode off)
 
