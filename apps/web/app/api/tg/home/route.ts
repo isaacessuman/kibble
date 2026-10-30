@@ -5,7 +5,7 @@ import { fromView } from "@/lib/live";
 import { renderFor, shownItem } from "@/lib/pets";
 import { cutoutFor, outfitSlug } from "@/lib/looks";
 import { streakOfPet } from "@/lib/streak";
-import { chatOf } from "@/lib/telegram";
+import { chatOf, chatOwns } from "@/lib/telegram";
 import { checkInitData } from "@/lib/tg-auth";
 import { markets } from "@/lib/odds";
 import { today, type Letter } from "@/lib/letter";
@@ -31,7 +31,8 @@ export async function POST(req: Request) {
   const body = ((await req.json().catch(() => ({}))) as Body) ?? {};
   const user = checkInitData(typeof body.initData === "string" ? body.initData : "");
   const ids = new Set<string>((Array.isArray(body.ids) ? body.ids : []).filter((x) => typeof x === "string" && validPetId(x)).slice(0, 6));
-  if (user) for (const id of (await chatOf(String(user.id)).catch(() => null))?.pets ?? []) ids.add(id);
+  const chat = user ? await chatOf(String(user.id)).catch(() => null) : null;
+  for (const id of chat?.pets ?? []) ids.add(id);
   if (typeof body.account === "string" && /^[a-z0-9._-]{2,64}$/.test(body.account)) for (const v of (await getPetsOf(body.account).catch(() => [])).slice(0, 6)) ids.add(v.id);
 
   const open = await markets(true).catch(() => []);
@@ -42,7 +43,9 @@ export async function POST(req: Request) {
         const v = await getPetView(id).catch(() => null);
         if (!v) return null;
         const pet = fromView(v);
-        const [st, letter] = await Promise.all([streakOfPet(id).catch(() => null), getDoc<Letter>(`misc-letter-${id}-${day}`).catch(() => null)]);
+        // letters are private: a line from one only for a pet this verified Telegram user owns (lib/telegram.ts)
+        const mine = chat ? await chatOwns(chat, id) : false;
+        const [st, letter] = await Promise.all([streakOfPet(id).catch(() => null), mine ? getDoc<Letter>(`misc-letter-${id}-${day}`).catch(() => null) : Promise.resolve(null)]);
         const riddle = open.find((m) => m.kind.kind === "riddle" && m.kind.pet === id && m.kind.day === day);
         // a line from today's letter for the speech bubble: the first real sentence, not the greeting
         const line = letter?.text?.split(/(?<=[.!?])\s+/).find((x) => x.length > 24 && !/^(hi|hello|hey|dear|greetings?)\b/i.test(x))?.slice(0, 96) ?? null;

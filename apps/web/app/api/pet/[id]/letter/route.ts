@@ -1,0 +1,26 @@
+import { NextResponse } from "next/server";
+import { requireOwner } from "@/lib/auth";
+import { dailyLetter, recentLetters, today } from "@/lib/letter";
+import { callerIp, rateLimit, validPetId } from "@/lib/ratelimit";
+
+export const runtime = "nodejs";
+
+/* GET with "Authorization: Bearer <owner token>" → today's letter (written on the first ask) and the last
+   week's. Letters are private (Isaac, 30 Oct): the pet writes them from its whole memory, chats included. */
+export async function GET(req: Request, { params }: { params: Promise<{ id: string }> }) {
+  const { id } = await params;
+  if (!validPetId(id)) return NextResponse.json({ error: "Bad pet id" }, { status: 400 });
+  try {
+    await rateLimit("letter", callerIp(req), 60, 60 * 60 * 1000);
+  } catch (e) {
+    return NextResponse.json({ error: e instanceof Error ? e.message : "Slow down" }, { status: 429 });
+  }
+  try {
+    await requireOwner(req.headers.get("authorization")?.replace(/^Bearer\s+/i, ""), id);
+  } catch (e) {
+    return NextResponse.json({ error: e instanceof Error ? e.message : "Only the owner can read its letters" }, { status: 403 });
+  }
+  const day = today();
+  const [letter, past] = await Promise.all([dailyLetter(id, day), recentLetters(id, 7)]);
+  return NextResponse.json({ day, letter, past: past.filter((l) => l.day !== day) }, { headers: { "Cache-Control": "private, no-store" } });
+}

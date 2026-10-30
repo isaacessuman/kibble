@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { safeEqual } from "@/lib/safe-equal";
 import { getPetView } from "@/lib/near";
 import { dailyLetter, today } from "@/lib/letter";
-import { chatOf, sendLetter, sendTelegram, subscribe, telegramConfigured, unsubscribe } from "@/lib/telegram";
+import { chatOf, chatOwns, sendLetter, sendTelegram, subscribe, takeLink, telegramConfigured, unsubscribe } from "@/lib/telegram";
 import { rateLimit, validPetId } from "@/lib/ratelimit";
 import { addAlert, alertsOf, clearAlerts, parseAlert } from "@/lib/odds-alerts";
 import { FOOD_PACKS, PAYSUPPORT, answerPreCheckout, newOrder, onPaid, sendInvoice, supportRequest } from "@/lib/stars";
@@ -29,7 +29,7 @@ type Update = {
   pre_checkout_query?: { id: string; from: { id: number }; currency: string; total_amount: number; invoice_payload: string };
 };
 
-const HELP = `I'm Kibble on Telegram: your pet's daily letter, hunger pings and Kibble Odds alerts.\n\n/start <pet number> to subscribe (for example /start 3)\n/letter to get today's letters now\n/pets to see which pets write to you\n/stop to end the letters\n/alerts to see your Kibble Odds price alerts\n/feed <pet number> to fill a bowl with Telegram Stars (add snack, meal or feast)\n/paysupport for help with a Stars purchase\n\nFind your pet's number on its page at ${SITE}.`;
+const HELP = `I'm Kibble on Telegram: your pet's daily letter, hunger pings and Kibble Odds alerts.\n\n/start from your pet's page (sign in as its owner, tap Get it on Telegram) to get its letters\n/letter to get today's letters now\n/pets to see which pets write to you\n/stop to end the letters\n/alerts to see your Kibble Odds price alerts\n/feed <pet number> to fill a bowl with Telegram Stars (add snack, meal or feast)\n/paysupport for help with a Stars purchase\n\nFind your pet's number on its page at ${SITE}.`;
 
 export async function POST(req: Request) {
   if (!telegramConfigured()) return NextResponse.json({ error: "The bot is not configured" }, { status: 503 });
@@ -89,23 +89,32 @@ export async function POST(req: Request) {
       await clearAlerts(chatId);
       await sendTelegram(chatId, "All your Kibble Odds alerts are cleared.");
     } else if (command === "/start" || command === "/subscribe") {
-      if (!validPetId(arg ?? "")) {
-        await sendTelegram(chatId, `Which pet? Send /start followed by its number, like /start 3.\n\n${HELP}`);
+      // letters are private (30 Oct): a pet writes only to its owner, who opens this bot from the pet's page
+      // with a one-time link (/start <pet>-<code>); a bare pet number no longer subscribes anyone
+      const [petId, code] = (arg ?? "").split("-");
+      const owner = validPetId(petId ?? "") && code ? await takeLink(petId, code) : null;
+      if (!owner || !(await chatOwns({ pets: [petId], since: 0, owners: { [petId]: owner } }, petId))) {
+        await sendTelegram(chatId, `Pet letters are private: only a pet's owner gets them. Open your pet's page at ${SITE}, sign in as its owner, and tap "Get it on Telegram". That link works once, for half an hour.\n\n${HELP}`);
       } else {
-        const name = await subscribe(chatId, arg, msg.chat.first_name);
-        if (typeof name !== "string") await sendTelegram(chatId, name.error === "full" ? "The letter list is full right now. Try again another day." : `There is no pet #${arg}. Check the number on its page at ${SITE}.`);
+        const name = await subscribe(chatId, petId, msg.chat.first_name, false, owner);
+        if (typeof name !== "string") await sendTelegram(chatId, name.error === "full" ? "The letter list is full right now. Try again another day." : `There is no pet #${petId}.`);
         else {
           await sendTelegram(chatId, `${name} will write to you every morning after the town's daily round (about 09:00 UTC). Here is today's letter:`);
-          const letter = await dailyLetter(arg, today());
-          const pet = await getPetView(arg).catch(() => null);
+          const letter = await dailyLetter(petId, today());
+          const pet = await getPetView(petId).catch(() => null);
           if (letter && pet) await sendLetter(chatId, pet, letter.text, letter.day);
           else await sendTelegram(chatId, `${name} is still thinking about what to write. Send /letter in a minute.`);
         }
       }
     } else if (command === "/letter" || command === "/today") {
-      const pets = (await chatOf(chatId))?.pets ?? [];
+      const chat = await chatOf(chatId);
+      const pets = chat?.pets ?? [];
       if (pets.length === 0) await sendTelegram(chatId, `No pet writes to you yet. ${HELP}`);
       for (const id of pets.slice(0, 5)) {
+        if (!chat || !(await chatOwns(chat, id))) {
+          await sendTelegram(chatId, `Pet #${id}'s letters are private to its owner. If that's you, open its page at ${SITE}, sign in, and tap "Get it on Telegram".`);
+          continue;
+        }
         const [pet, letter] = await Promise.all([getPetView(id).catch(() => null), dailyLetter(id, today())]);
         if (pet && letter) await sendLetter(chatId, pet, letter.text, letter.day);
         else if (pet) await sendTelegram(chatId, `${pet.name} is still thinking about what to write. Try again in a minute.`);
@@ -116,7 +125,7 @@ export async function POST(req: Request) {
       await sendTelegram(chatId, names.length ? `Writing to you: ${names.join(", ")}.` : `No pet writes to you yet. ${HELP}`);
     } else if (command === "/stop" || command === "/unsubscribe") {
       await unsubscribe(chatId);
-      await sendTelegram(chatId, "No more letters. Send /start <pet number> whenever you want them back.");
+      await sendTelegram(chatId, "No more letters. Open your pet's page and tap Get it on Telegram whenever you want them back.");
     } else {
       await sendTelegram(chatId, HELP);
     }

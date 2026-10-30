@@ -179,7 +179,8 @@ async function deliver(o: Order): Promise<Order["result"]> {
   if (p.kind === "adopt") {
     const a = o.adopt!;
     const r = await sponsorAdoption(`${a.nick}.${SPONSOR}`, a.name, a.petsKey, a.arenaKey);
-    await subscribe(String(o.user), r.pet.id, undefined, true).catch(() => undefined);
+    // the buyer adopted it, so this chat is its owner's: letters may go here (lib/telegram.ts chatOwns)
+    await subscribe(String(o.user), r.pet.id, undefined, true, r.accountId).catch(() => undefined);
     return { pet: r.pet.id, accountId: r.accountId, tx: r.mintTx };
   }
   const deposit = `${p.near} NEAR` as `${number} NEAR`;
@@ -308,7 +309,7 @@ export async function onPaid(userId: number, paid: Paid): Promise<{ order: Order
       if (got !== "none") {
         const done: Order = { ...o, status: "delivered", charge, result: got };
         await putDoc(orderKey(o.id), "misc", done);
-        await subscribe(String(o.user), got.pet, undefined, true).catch(() => undefined);
+        await subscribe(String(o.user), got.pet, undefined, true, got.accountId).catch(() => undefined);
         return { order: done, text: `Welcome home! Pet #${got.pet} is yours.` };
       }
     }

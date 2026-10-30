@@ -1,11 +1,11 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
-import { Badge, Button, Nav, PageHero } from "@/components/kibble";
+import { Nav, PageHero } from "@/components/kibble";
 import { livePet } from "@/lib/live";
 import { renderFor } from "@/lib/pets";
 import { validPetId } from "@/lib/ratelimit";
-import { dailyLetter, recentLetters, today } from "@/lib/letter";
 import { telegramConfigured } from "@/lib/telegram";
+import { LetterClient } from "./letter-client";
 import "./letter.css";
 
 export const dynamic = "force-dynamic";
@@ -18,58 +18,19 @@ export async function generateMetadata({ params }: { params: Promise<{ id: strin
   return { title: pet ? `A letter from ${pet.name} · Kibble` : "Kibble", description: pet ? `${pet.name} writes to its owner every morning: what happened, how it feels, one small ask.` : undefined };
 }
 
-/* The daily letter page: a stable link per pet. Today's letter is written on the first visit of
-   the day; the last week's letters sit below it. */
+/* The daily letter page: a stable link per pet. Letters are private (30 Oct): the page is public, the
+   letters load for the signed-in owner (letter-client.tsx, /api/pet/ID/letter). */
 export default async function LetterPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   if (!validPetId(id)) notFound();
   const pet = await livePet(id);
   if (!pet) notFound();
-  const day = today();
-  const letter = await dailyLetter(id, day);
-  const past = (await recentLetters(id, 7)).filter((l) => l.day !== day);
-  const date = (d: string) => new Date(`${d}T12:00:00Z`).toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long" });
   return (
     <>
       <Nav />
-      <PageHero compact eyebrow="The daily letter" tone="sky" art={renderFor(pet)} artAlt={pet.name} title={`${pet.name} writes every morning.`} lede="What happened, how it feels, one small ask. Written from its diary inside the enclave after the town's daily round, and not charged to the pet: letters are a gift." />
+      <PageHero compact eyebrow="The daily letter" tone="sky" art={renderFor(pet)} artAlt={pet.name} title={`${pet.name} writes every morning.`} lede="What happened, how it feels, one small ask. Written from its diary inside the enclave after the town's daily round, and not charged to the pet: letters are a gift, for its owner only." />
       <main className="lt">
-
-        <section className="lt-letter">
-          <span className="label muted">{date(day)}</span>
-          {letter ? (
-            <p className="lt-letter__text">{letter.text}</p>
-          ) : (
-            <p className="body muted" style={{ margin: 0 }}>{pet.name} is still thinking about what to write. Reload in a minute.</p>
-          )}
-          <div className="row" style={{ gap: 8 }}>
-            <Badge tone="private" dot>written in a TEE</Badge>
-            <Badge tone="neutral">not charged</Badge>
-          </div>
-        </section>
-
-        <section className="lt-sub">
-          <div className="stack" style={{ gap: 6, flex: 1, minWidth: 240 }}>
-            <span className="title">Get it on Telegram</span>
-            <span className="small muted">{telegramConfigured() && BOT ? `Open the bot and it subscribes you to ${pet.name}'s letters. One message a morning, with the links to feed or talk.` : "The Telegram bot is not switched on yet. This page is the stable link in the meantime; bookmark it."}</span>
-          </div>
-          <div className="row" style={{ gap: 8 }}>
-            {telegramConfigured() && BOT && <Button href={`https://t.me/${BOT}?start=${pet.id}`}>Subscribe on Telegram</Button>}
-            <Button variant="secondary" href={`/pet/${pet.id}`}>Visit {pet.name}</Button>
-          </div>
-        </section>
-
-        {past.length > 0 && (
-          <section className="stack" style={{ gap: 12 }}>
-            <span className="label muted">Earlier letters</span>
-            {past.map((l) => (
-              <article key={l.day} className="card stack lt-past">
-                <span className="label muted">{date(l.day)}</span>
-                <p className="body" style={{ margin: 0, whiteSpace: "pre-wrap" }}>{l.text}</p>
-              </article>
-            ))}
-          </section>
-        )}
+        <LetterClient pet={{ id: pet.id, name: pet.name, owner: pet.owner ?? "" }} telegram={telegramConfigured() && !!BOT} />
       </main>
     </>
   );

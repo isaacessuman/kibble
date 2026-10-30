@@ -1,6 +1,7 @@
 import "server-only";
+import { randomBytes } from "node:crypto";
 import { deleteDoc, getDoc, insertDoc, listPrefix, putDoc } from "./db";
-import { getPetView, type PetView } from "./near";
+import { PETS, getPetView, near, type PetView } from "./near";
 import { fromView } from "./live";
 import { IDLE_CLIPS } from "./motion";
 import { dailyLetter, today } from "./letter";
@@ -24,7 +25,11 @@ const MAX_GROUPS = 100;
 
 export const telegramConfigured = () => Boolean(TOKEN);
 export type ChatAlert = { market: string; outcome: number; dir: "u" | "d"; pct: number; at: number };
-export type Chat = { pets: string[]; name?: string; since: number; alerts?: ChatAlert[] };
+/** `owners`: for each pet, the account that proved it owns the pet when this chat subscribed (a one-time
+    link from the owner's page, or the Stars adoption itself). Letters are private (Isaac, 30 Oct): a pet
+    writes to a chat only while that account still owns it. `relinked`: the chat was told once that
+    subscriptions from before this need the owner's link. */
+export type Chat = { pets: string[]; name?: string; since: number; alerts?: ChatAlert[]; owners?: Record<string, string>; relinked?: boolean };
 const chatKey = (chatId: string) => `tgchat-${chatId}`;
 
 /** Any Bot API method; the parsed `result`, or throws with Telegram's description. */
@@ -103,12 +108,13 @@ export async function chatOrNew(chatId: string, paid = false): Promise<Chat | nu
 }
 
 /** Subscribe a chat to a pet's letters: the pet's name, "no pet", or "full" when the bot has no room for another chat. */
-export async function subscribe(chatId: string, petId: string, name?: string, paid = false): Promise<string | { error: "no pet" | "full" }> {
+export async function subscribe(chatId: string, petId: string, name: string | undefined, paid: boolean, owner: string): Promise<string | { error: "no pet" | "full" }> {
   const pet = await getPetView(petId).catch(() => null);
   if (!pet) return { error: "no pet" };
   const cur = await chatOrNew(chatId, paid);
   if (!cur) return { error: "full" };
   if (!cur.pets.includes(petId)) cur.pets = [...cur.pets, petId].slice(-MAX_PETS);
+  cur.owners = { ...(cur.owners ?? {}), [petId]: owner };
   if (name) cur.name = name;
   await saveChat(chatId, cur);
   return pet.name;
@@ -119,6 +125,30 @@ export async function unsubscribe(chatId: string): Promise<void> {
   // price alerts outlive the letters; with neither left, the record goes
   if (cur?.alerts?.length) await saveChat(chatId, { ...cur, pets: [] });
   else await deleteDoc(chatKey(chatId));
+}
+
+/** Whether a chat may read a pet's letters now: the account it subscribed with still owns the pet. */
+export async function chatOwns(chat: Chat, petId: string): Promise<boolean> {
+  const owner = chat.owners?.[petId];
+  if (!owner) return false;
+  return (await near().view(PETS, "is_owner", { pet_id: petId, account_id: owner }).catch(() => false)) === true;
+}
+
+/* One-time Telegram links: the owner's page asks for one (/api/pet/ID/telegram-link) and opens
+   t.me/<bot>?start=<petId>-<code>; the bot accepts the code once, within half an hour, for that pet. */
+const linkKey = (code: string) => `misc-tglink-${code}`;
+export async function makeLink(petId: string, accountId: string): Promise<string> {
+  const code = randomBytes(12).toString("hex");
+  await putDoc(linkKey(code), "misc", { petId, accountId, exp: Date.now() + 30 * 60_000 });
+  return code;
+}
+/** The account a link vouches for, once: null when unknown, used, expired or for another pet. */
+export async function takeLink(petId: string, code: string): Promise<string | null> {
+  if (!/^[0-9a-f]{24}$/.test(code)) return null;
+  const l = await getDoc<{ petId: string; accountId: string; exp: number }>(linkKey(code)).catch(() => null);
+  if (!l || l.petId !== petId || l.exp < Date.now()) return null;
+  if (!(await insertDoc(`misc-tglink-used-${code}`, "misc", { at: Date.now() }).catch(() => false))) return null;
+  return l.accountId;
 }
 
 /** The letter as a Telegram message, with the links a reader wants. */
@@ -184,9 +214,15 @@ export async function sendLetters(): Promise<{ sent: number; skipped: number }> 
   const day = today();
   let sent = 0, skipped = 0;
   for (const [chatId, sub] of await subscriptions()) {
+    // letters are private: a subscription from before 30 Oct has no proven owner, so it is told once how to relink
+    if (sub.pets.some((id) => !sub.owners?.[id]) && !sub.relinked) {
+      await sendTelegram(chatId, `Pet letters are private now: only a pet's owner gets them. To keep yours coming, open your pet's page at ${SITE}, sign in, and tap "Get it on Telegram".`).catch(() => false);
+      await saveChat(chatId, { ...sub, relinked: true }).catch(() => undefined);
+    }
     for (const petId of sub.pets) {
       const mark = `misc-telegram-sent-${chatId}-${petId}-${day}`;
       if (await getDoc(mark).catch(() => null)) { skipped++; continue; }
+      if (!(await chatOwns(sub, petId))) { skipped++; continue; }
       const [pet, letter] = await Promise.all([getPetView(petId).catch(() => null), dailyLetter(petId, day)]);
       if (!pet || !letter) { skipped++; continue; }
       if (await sendLetter(chatId, pet, letter.text, day)) {
