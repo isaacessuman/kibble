@@ -59,7 +59,12 @@ export async function hourlyStep(step: HourlyStep, now = Date.now()): Promise<Re
     // the weekly riddle factory: a few checked riddles per step until the week has its hundred (lib/riddle-factory.ts)
     case "riddles": {
       const { factoryStep } = await import("./riddle-factory");
-      return await factoryStep();
+      const step = await factoryStep();
+      // a finished week (or the first bulk batch) grows the bank: propose it as the duels' next pools, which
+      // the arena holds a day in the open before any duel may use them
+      if (!step.done) return step;
+      const { proposeIfGrown } = await import("./duel-pool-versions");
+      return { ...step, pools: await proposeIfGrown().catch((e: unknown) => ({ proposed: false, why: e instanceof Error ? e.message.slice(0, 120) : "failed" })) };
     }
     case "odds":
       return { odds: await oddsTick(now).catch((e: unknown) => `odds failed: ${e instanceof Error ? e.message.slice(0, 120) : "unknown"}`) };

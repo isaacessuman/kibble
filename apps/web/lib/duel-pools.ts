@@ -2,22 +2,29 @@ import bank from "@content/riddles.json";
 import { leaf, merkleProof, merkleRoot, poolPicks, type RiddleReveal } from "./riddle-pool-math";
 import type { Riddle } from "./riddles";
 
-/* Drawn duel riddles (arena, 29 Oct): the three pools the arena's `set_riddle_pools` locks are the bank in
-   content/riddles.json and nothing else (no weekly batches, so the pools never move under a registered
-   root): easy, medium and hard by difficulty, each in id order, salt "". Published whole at
+/* Drawn duel riddles (arena, 29 Oct): three pools, easy, medium and hard by difficulty, each in id order,
+   salt "". Version 1 is the bank in content/riddles.json; from 30 Oct the server proposes the growing
+   checked bank as later versions (lib/duel-pool-versions.ts). Published whole at
    /api/arena/riddle-pool; anyone can rebuild the roots (lib/riddle-pool-math.ts, the odds upgrade-14 tree)
    and recompute a duel's pick from its seed. No server-only imports: pnpm verify and the tests use it. */
 
 export const reveal = (r: Riddle): RiddleReveal => ({ id: r.id, text: r.text, answer: r.answer, accepted: r.accepted, salt: "" });
 
-/** `version`: the arena's pool version (`riddle_pools`, a duel's `pools_version`). Pools are versioned
-    from 30 Oct (the server proposes each week's bank with propose_riddle_pools); this reads the bank in
-    content/riddles.json, which is version 1, whatever is asked. */
+/** Pools from a riddle list: easy, medium, hard, each in id order; with `max`, each keeps its newest
+    `max` (the arena holds at most 4096 a pool). */
+export function poolsOf(all: Riddle[], max?: number): { lists: Riddle[][]; roots: string[]; sizes: number[] } {
+  const lists = [1, 2, 3].map((d) => {
+    const l = all.filter((r) => r.difficulty === d).sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+    return max && l.length > max ? l.slice(l.length - max) : l;
+  });
+  return { lists, roots: lists.map((l) => merkleRoot(l.map((r) => leaf(reveal(r))))), sizes: lists.map((l) => l.length) };
+}
+
+/** Version 1 of the duel pools: the bank in content/riddles.json. Later versions are saved by root
+    (lib/duel-pool-versions.ts); this file stays free of server-only imports for pnpm verify and the tests. */
 export function duelPools(version?: number): { lists: Riddle[][]; roots: string[]; sizes: number[] } {
   void version;
-  const all = bank.riddles as Riddle[];
-  const lists = [1, 2, 3].map((d) => all.filter((r) => r.difficulty === d).sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)));
-  return { lists, roots: lists.map((l) => merkleRoot(l.map((r) => leaf(reveal(r))))), sizes: lists.map((l) => l.length) };
+  return poolsOf(bank.riddles as Riddle[]);
 }
 
 /** The pool a duel draws from: the arena's `draw::pool_for` (the pets' average level rounded half up;

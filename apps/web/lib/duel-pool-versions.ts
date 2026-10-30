@@ -1,0 +1,66 @@
+import "server-only";
+import { getDoc, putDoc } from "./db";
+import { duelPools, poolsOf, reveal } from "./duel-pools";
+import { leaf, merkleProof } from "./riddle-pool-math";
+import type { Riddle } from "./riddles";
+
+/* Versioned duel pools (30 Oct). Version 1 is content/riddles.json and never changes, so every duel pinned
+   to it still finds its riddle. Each later version is the checked bank (content/riddles.json plus every
+   finished factory week, lib/riddle-factory.ts) at the moment the server proposed it with
+   propose_riddle_pools (the arena makes it wait a day in the open). Before proposing, the exact list of
+   each pool is saved under that pool's Merkle root ("misc-duel-pool-<root>": its riddle ids, in order), so
+   any duel, the public page and pnpm verify can rebuild the very pool a duel was pinned to. */
+
+const MAX_POOL = 4096;
+const key = (root: string) => `misc-duel-pool-${root}`;
+type Saved = { root: string; size: number; difficulty: number; ids: string[]; at: number };
+
+async function bankById(): Promise<Map<string, Riddle>> {
+  const { checkedBank } = await import("./riddle-factory");
+  return new Map((await checkedBank()).map((r) => [r.id, r]));
+}
+
+/** The riddles of the pool with this root, in pool order, or null when this server never saw it. */
+export async function poolForRoot(root: string): Promise<{ difficulty: number; riddles: Riddle[] } | null> {
+  const v1 = duelPools();
+  const at = v1.roots.indexOf(root);
+  if (at >= 0) return { difficulty: at + 1, riddles: v1.lists[at] };
+  const saved = await getDoc<Saved>(key(root)).catch(() => null);
+  if (!saved) return null;
+  const byId = await bankById();
+  const riddles = saved.ids.map((id) => byId.get(id));
+  if (riddles.some((r) => !r)) return null;
+  return { difficulty: saved.difficulty, riddles: riddles as Riddle[] };
+}
+
+/** The drawn riddle of a duel and its Merkle proof, from the very pool it pinned (checked against its root). */
+export async function duelRiddleFor(draw: { pool: number; root: string; size: number; index: number }): Promise<{ riddle: Riddle; proof: string[] }> {
+  const p = await poolForRoot(draw.root);
+  if (!p || p.riddles.length !== draw.size) throw new Error("this server's riddle pools are not the ones the duel pinned on chain");
+  const leaves = p.riddles.map((r) => leaf(reveal(r)));
+  return { riddle: p.riddles[draw.index], proof: merkleProof(leaves, draw.index) };
+}
+
+/** The pools the checked bank gives now: easy, medium, hard, each in id order, at most 4096 (the newest). */
+export async function currentPools(): Promise<{ lists: Riddle[][]; roots: string[]; sizes: number[] }> {
+  const { checkedBank } = await import("./riddle-factory");
+  return poolsOf(await checkedBank(), MAX_POOL);
+}
+
+/** Propose the checked bank as the next pool version when it differs from the pools in force and from any
+    waiting proposal. Saves each pool's list under its root first, so nothing can be pinned to a pool this
+    server can't rebuild. Returns what it did. */
+export async function proposeIfGrown(): Promise<Record<string, unknown>> {
+  const { near, ARENA } = await import("./near");
+  const { arenaCall } = await import("./arena");
+  const chain = (await near().view(ARENA, "riddle_pools", {}).catch(() => null)) as { active: { roots: string[] } | null; pending: { roots: string[] } | null } | null;
+  if (!chain) return { proposed: false, why: "could not read the arena's pools" };
+  const next = await currentPools();
+  const same = (r?: { roots: string[] } | null) => !!r && r.roots.join() === next.roots.join();
+  if (same(chain.active) || same(chain.pending)) return { proposed: false, why: "the pools in force or waiting are already the checked bank", sizes: next.sizes };
+  for (let i = 0; i < 3; i++) {
+    await putDoc(key(next.roots[i]), "misc", { root: next.roots[i], size: next.sizes[i], difficulty: i + 1, ids: next.lists[i].map((r) => r.id), at: Date.now() } satisfies Saved);
+  }
+  await arenaCall("propose_riddle_pools", { pools: { roots: next.roots, sizes: next.sizes } }, "30 Tgas");
+  return { proposed: true, sizes: next.sizes };
+}
