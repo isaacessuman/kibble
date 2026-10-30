@@ -2,6 +2,7 @@ import Link from "next/link";
 import { Badge, Button, KibbleBar, Nav, PageHero, PetSprite, LeafBadge } from "@/components/kibble";
 import { money, renderFor, type Pet, selfSustaining } from "@/lib/pets";
 import { livePets } from "@/lib/live";
+import { swr } from "@/lib/swr";
 
 export const dynamic = "force-dynamic";
 
@@ -16,7 +17,7 @@ const KINDS: { key: string; label: string; stat: (p: Pet) => string }[] = [
 export default async function Leaderboard({ searchParams }: { searchParams: Promise<{ kind?: string }> }) {
   const kindKey = (await searchParams).kind ?? "oldest";
   const kind = KINDS.find((k) => k.key === kindKey) ?? KINDS[0];
-  const pets = await livePets(kind.key);
+  const pets = await swr(`page:leaderboard:${kind.key}`, 30_000, () => livePets(kind.key));
   const [first, second, third, ...rest] = pets;
   return (
     <>

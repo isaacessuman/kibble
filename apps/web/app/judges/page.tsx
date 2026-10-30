@@ -7,6 +7,7 @@ import { renderFor } from "@/lib/pets";
 import { lastTournament } from "@/lib/tournament";
 import { lastDay } from "@/lib/day";
 import "./judges.css";
+import { swr } from "@/lib/swr";
 
 export const metadata: Metadata = { title: "For judges · Kibble", description: "The whole of Kibble in twelve stops, each one live on NEAR mainnet, with what to do, what to check, the MCP server for agents, and what is under the hood." };
 export const dynamic = "force-dynamic";
@@ -36,7 +37,7 @@ const EXPECT: Array<[string, React.ReactNode]> = [
    each with a live number from the chain, one thing to do and one thing to check; then the MCP
    server for agents, and what is under the hood. Judge, the house champion, is the guide. */
 export default async function Judges() {
-  const [views, total, t, day] = await Promise.all([getLeaderboard("oldest", 60).catch(() => []), getTotalPets().catch(() => 0), lastTournament().catch(() => null), lastDay().catch(() => null)]);
+  const [views, total, t, day] = await swr("page:judges", 30_000, () => Promise.all([getLeaderboard("oldest", 60).catch(() => []), getTotalPets().catch(() => 0), lastTournament().catch(() => null), lastDay().catch(() => null)]));
   const pets = views.map((v) => fromView(v));
   const thoughts = views.reduce((n, v) => n + (v.thoughts ?? 0), 0);
   const bellies = pets.reduce((n, p) => n + p.balanceUsd, 0);

@@ -6,6 +6,7 @@ import { fromView } from "@/lib/live";
 import { renderFor } from "@/lib/pets";
 import { lastTournament, nextField, type Tournament } from "@/lib/tournament";
 import "./tournament.css";
+import { swr } from "@/lib/swr";
 
 export const metadata: Metadata = { title: "Sunday tournament · Kibble", description: "Every Sunday the eight highest-level pets answer riddles in a bracket; the champion is paid from the house." };
 export const dynamic = "force-dynamic";
@@ -20,9 +21,12 @@ const nextSunday = () => {
 /* The Sunday tournament: the latest bracket round by round, the champion, and the ladder that
    decides who plays next. */
 export default async function TournamentPage() {
-  const [t, ladder] = await Promise.all([lastTournament().catch(() => null), nextField().catch(() => [])]);
-  const ids = t ? Array.from(new Set(t.players.map((p) => p.id))) : [];
-  const views = await Promise.all(ids.map((id) => getPetView(id).catch(() => null)));
+  const { t, ladder, ids, views } = await swr("page:tournament", 30_000, async () => {
+    const [t, ladder] = await Promise.all([lastTournament().catch(() => null), nextField().catch(() => [])]);
+    const ids = t ? Array.from(new Set(t.players.map((p) => p.id))) : [];
+    const views = await Promise.all(ids.map((id) => getPetView(id).catch(() => null)));
+    return { t, ladder, ids, views };
+  });
   const byId = new Map(ids.map((id, i) => [id, views[i] ? fromView(views[i]!) : null]));
   const name = (id: string) => byId.get(id)?.name ?? t?.players.find((p) => p.id === id)?.name ?? `#${id}`;
   const rounds = t ? Array.from(new Set(t.matches.map((m) => m.round))) : [];

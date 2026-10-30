@@ -1,4 +1,5 @@
 import "server-only";
+import { swr } from "./swr";
 import { InMemoryKeyStore, Near } from "near-kit";
 
 /* One read-only client for views, and one signer per restricted brain key. The brain holds
@@ -156,7 +157,7 @@ export type FamilyView = { parents: [string, string] | null; children: string[] 
 
 /** Pets open to breeding, with their fee. */
 export async function getStuds(): Promise<StudView[]> {
-  await refreshNearPrice();
+  await displayNearPrice();
   return cached("studs", 5000, () => near().view(PETS, "studs", { from_index: 0, limit: 100 }) as Promise<StudView[]>);
 }
 export async function getFamily(id: string): Promise<FamilyView> {
@@ -187,7 +188,7 @@ export async function nameFree(name: string): Promise<boolean | null> {
 export const NAME_TAKEN = "Another pet already has that name: pick a different one";
 
 export async function getPetView(id: string): Promise<PetView | null> {
-  await refreshNearPrice();
+  await displayNearPrice();
   return cached(`pet:${id}`, 2500, () => getPetViewLive(id));
 }
 async function getPetViewLive(id: string): Promise<PetView | null> {
@@ -195,7 +196,7 @@ async function getPetViewLive(id: string): Promise<PetView | null> {
 }
 
 export async function getLeaderboard(kind: string, limit = 20): Promise<PetView[]> {
-  await refreshNearPrice();
+  await displayNearPrice();
   return cached(`board:${kind}:${limit}`, 8000, () => getLeaderboardLive(kind, limit));
 }
 async function getLeaderboardLive(kind: string, limit = 20): Promise<PetView[]> {
@@ -204,11 +205,11 @@ async function getLeaderboardLive(kind: string, limit = 20): Promise<PetView[]> 
 
 /** Pets in token order, a page at a time: no sorting, so it costs the same at ten pets or ten thousand. */
 export async function getPetsPage(fromIndex: number, limit: number): Promise<PetView[]> {
-  await refreshNearPrice();
+  await displayNearPrice();
   return cached(`page:${fromIndex}:${limit}`, 8000, () => near().view(PETS, "pets_page", { from_index: fromIndex, limit }) as Promise<PetView[]>);
 }
 export async function findPets(prefix: string, limit = 8): Promise<PetView[]> {
-  await refreshNearPrice();
+  await displayNearPrice();
   return (await near().view(PETS, "find_pets", { prefix, from_index: 0, scan: 1000, limit })) as PetView[];
 }
 export async function getTotalPets(): Promise<number> {
@@ -216,7 +217,7 @@ export async function getTotalPets(): Promise<number> {
 }
 
 export async function getPetsOf(accountId: string): Promise<PetView[]> {
-  await refreshNearPrice();
+  await displayNearPrice();
   return (await near().view(PETS, "pets_of", { account_id: accountId })) as PetView[];
 }
 
@@ -246,6 +247,18 @@ export async function refreshNearPrice(): Promise<number> {
   return nearUsd;
 }
 export const NEAR_USD = () => nearUsd;
+/** The NEAR price for showing dollars, without making a visitor wait: this server's reading if it has
+    one (refreshed in the background when old), else the last reading any server saved. Selling uses
+    freshNearPrice, which still insists on a recent reading from the feed. */
+export async function displayNearPrice(): Promise<number> {
+  if (priceAt > 0) {
+    if (Date.now() - Math.max(priceAt, triedAt) >= 10 * 60 * 1000) void refreshNearPrice().catch(() => undefined);
+    return nearUsd;
+  }
+  const saved = await swr("near-usd", 10 * 60 * 1000, () => refreshNearPrice()).catch(() => nearUsd);
+  if (priceAt === 0 && saved > 0.2 && saved < 200) nearUsd = saved;
+  return nearUsd;
+}
 /** The NEAR price only if it was read in the last 30 minutes from the price feed (not the fallback), for
     anything that sells NEAR-backed goods: a stale or made-up price must never set what they cost. */
 export async function freshNearPrice(): Promise<number | null> {

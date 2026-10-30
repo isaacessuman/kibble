@@ -3,6 +3,7 @@ import Link from "next/link";
 import { Nav } from "@/components/kibble";
 import { readStats, type Stats } from "@/lib/stats";
 import "./stats.css";
+import { swr } from "@/lib/swr";
 
 export const metadata: Metadata = { title: "Stats · Kibble", description: "Live usage and money for Kibble, read from NEAR mainnet: pets, the newcomer's path from no wallet to a wallet, and how Kibble pays for itself." };
 export const dynamic = "force-dynamic";
@@ -15,7 +16,7 @@ const near = (n: number, digits = 2) => `${n.toFixed(digits)} NEAR`;
    sponsored pet with no wallet to a linked wallet, every step counted on chain; then a jar that pays
    for its own thinking, and the money in and out. Numbers come from the hourly index (lib/stats.ts). */
 export default async function StatsPage() {
-  const s = await readStats().catch(() => null);
+  const s = await swr("page:stats", 5 * 60_000, () => readStats()).catch(() => null);
   return (
     <>
       <Nav active="Stats" />

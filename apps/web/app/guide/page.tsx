@@ -5,6 +5,7 @@ import { livePets } from "@/lib/live";
 import { refreshNearPrice } from "@/lib/near";
 import { THOUGHT_TIERS, money, renderFor } from "@/lib/pets";
 import "./guide.css";
+import { swr } from "@/lib/swr";
 
 export const metadata: Metadata = { title: "How Kibble works", description: "A day in a pet's life, where the money goes, the places in town and the rules, in plain words with live numbers." };
 export const dynamic = "force-dynamic";
@@ -50,7 +51,7 @@ const FAQ = [
 ];
 
 export default async function Guide() {
-  const [pets, nearUsd] = await Promise.all([livePets("oldest").catch(() => []), refreshNearPrice().catch(() => 5)]);
+  const [pets, nearUsd] = await swr("page:guide", 30_000, () => Promise.all([livePets("oldest").catch(() => []), refreshNearPrice().catch(() => 5)]));
   const alive = pets.length;
   const thoughtUsd = THOUGHT_NEAR * nearUsd;
   const bellies = pets.reduce((a, p) => a + p.balanceUsd, 0);

@@ -6,6 +6,7 @@ import { livePet } from "@/lib/live";
 import { renderFor } from "@/lib/pets";
 import { EXPLORER, pocketState, stampsOf } from "@/lib/pocket";
 import "./passport.css";
+import { swr } from "@/lib/swr";
 
 export const metadata: Metadata = { title: "Passport · Kibble", description: "A pet's pocket on Base and the stamp for every spend, signed through NEAR Chain Signatures." };
 export const dynamic = "force-dynamic";
@@ -15,9 +16,13 @@ export const dynamic = "force-dynamic";
 export default async function Passport({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   if (!/^\d{1,10}$/.test(id)) notFound();
-  const pet = await livePet(id);
+  const { pet, state, stamps } = await swr(`page:passport:${id}`, 20_000, async () => {
+    const pet = await livePet(id);
+    if (!pet) return { pet: null, state: null, stamps: [] as Awaited<ReturnType<typeof stampsOf>> };
+    const [state, stamps] = await Promise.all([pocketState(id).catch(() => null), stampsOf(id).catch(() => [])]);
+    return { pet, state, stamps };
+  });
   if (!pet) notFound();
-  const [state, stamps] = await Promise.all([pocketState(id).catch(() => null), stampsOf(id).catch(() => [])]);
   return (
     <>
       <Nav active="My pets" />

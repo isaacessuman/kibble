@@ -1,7 +1,7 @@
 import { RefCapture } from "@/components/ref-capture";
 import type { Metadata, Viewport } from "next";
 import { headers } from "next/headers";
-import { refreshNearPrice } from "@/lib/near";
+import { displayNearPrice } from "@/lib/near";
 import "./tokens.css";
 import "./components.css";
 import "./globals.css";
@@ -19,7 +19,7 @@ export const viewport: Viewport = {
 };
 
 export default async function RootLayout({ children }: { children: React.ReactNode }) {
-  const nearUsd = await refreshNearPrice();
+  const nearUsd = await displayNearPrice();
   // per-request CSP nonce from proxy.ts (Next.js stamps its own scripts; this one is ours)
   const nonce = (await headers()).get("x-nonce") ?? undefined;
   return (
