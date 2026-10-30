@@ -9,6 +9,8 @@
    - every Sunday decided on chain names the champion of its committed bracket;
    - the arena's duel riddle pools are the published bank, and every drawn duel's riddle is the leaf at
      the pick its block's randomness gave (and the one the duel settled with);
+   - every judged duel (30 Oct rule) was read in the order its seed set, and its winner follows from the
+     judge's signed flags, the pets' signed answers (shorter wins) and the seed's tie-break;
    - which admin rulings are announced and waiting, and which keys can still upgrade a contract.
    Usage: pnpm verify            (or: node apps/web/scripts/verify.mjs --site https://playkibble.com) */
 
@@ -166,6 +168,36 @@ async function adminPowers(list) {
   }
 }
 
+// --- the duel judge's rule, the same as contracts/arena/src/signed.rs and apps/web/lib/duel-rule.ts
+const seedBit = (seedHex, tag) => (sha(Buffer.concat([Buffer.from(seedHex, "hex"), Buffer.from(tag, "utf8")]))[0] & 1) === 1;
+const words = (t) => (t.match(/[\p{Alphabetic}\p{N}]+/gu) ?? []).length;
+const signerOf = async (model, call) => (await recoverMessageAddress({ message: `${model}:${sha(Buffer.from(call.request_text, "utf8")).toString("hex")}:${sha(Buffer.from(call.response_text, "utf8")).toString("hex")}`, signature: call.signature.startsWith("0x") ? call.signature : `0x${call.signature}` })).toLowerCase();
+const contentOf = (responseText) => JSON.parse(responseText).choices[0].message.content;
+
+/** A judged duel again from its signed bytes (the app publishes them at /api/duel/<id>) and its seed. */
+async function judgedDuel(id, seed, duel) {
+  const chainWinner = duel.winner;
+  const pins = await tryView(ARENA, "duel_signers", { duel_id: Number(id) });
+  if (!pins || pins.rule !== 2) return null;
+  const t = (await fetch(`${SITE}/api/duel/${id}`).then((r) => r.json()).catch(() => null))?.transcript?.signed;
+  if (!t?.verdict || !t.answers) return `duel ${id}: its signed calls aren't published`;
+  for (const [side, call, signer] of [["pet A", t.answers.a, pins.pet_a], ["pet B", t.answers.b, pins.pet_b], ["the judge", t.verdict, pins.referee]]) {
+    if ((await signerOf(signer.model, call)) !== signer.address.toLowerCase()) return `duel ${id}: ${side}'s call isn't signed by its pinned enclave`;
+  }
+  const a = contentOf(t.answers.a.response_text), b = contentOf(t.answers.b.response_text);
+  const bFirst = seedBit(seed, "order");
+  const q = JSON.parse(JSON.parse(t.verdict.request_text).messages[1].content);
+  if (q.pet_1 !== (bFirst ? duel.pet_b : duel.pet_a) || q.pet_2 !== (bFirst ? duel.pet_a : duel.pet_b) || q.reply_1 !== (bFirst ? b : a) || q.reply_2 !== (bFirst ? a : b)) return `duel ${id}: the judge didn't read the answers in the order the seed set`;
+  const v = JSON.parse(contentOf(t.verdict.response_text).replace(/^[^{]*/, "").replace(/[^}]*$/, ""));
+  const flag = (x) => (typeof x === "boolean" ? x : /^(true|yes)$/i.test(String(x)));
+  const [c1, c2] = [flag(v.correct_1), flag(v.correct_2)];
+  const ca = bFirst ? c2 : c1, cb = bFirst ? c1 : c2, wa = words(a), wb = words(b);
+  const winner = ca !== cb ? (ca ? "a" : "b") : !ca ? "draw" : wa !== wb ? (wa < wb ? "a" : "b") : seedBit(seed, "tie") ? "b" : "a";
+  if (winner !== chainWinner) return `duel ${id}: the rule gives ${winner}, the chain says ${chainWinner}`;
+  const how = ca !== cb ? `only ${winner.toUpperCase()} right` : !ca ? "both wrong" : wa !== wb ? `both right, ${winner.toUpperCase()} shorter (${Math.min(wa, wb)} vs ${Math.max(wa, wb)} words)` : `both right in ${wa} words, seed tie-break ${winner.toUpperCase()}`;
+  return { ok: `duel ${id}: read ${bFirst ? "B" : "A"} first as its seed set; ${how}` };
+}
+
 async function duelDraws() {
   console.log("\n— Drawn duel riddles");
   const chain = await tryView(ARENA, "riddle_pools", {});
@@ -201,6 +233,11 @@ async function duelDraws() {
       if (duel.riddle_hash !== seal) { bad(`duel ${d.duel_id}: settled on another riddle than the one drawn (${r.id})`); continue; }
     }
     if (d.not_before && BigInt(d.drawn_at) < BigInt(d.not_before)) { bad(`duel ${d.duel_id}: drawn before its Odds market closed`); continue; }
+    if (duel?.status === "settled" && duel.riddle_hash) {
+      const j = await judgedDuel(d.duel_id, d.seed, duel);
+      if (typeof j === "string") { bad(j); continue; }
+      if (j) ok(j.ok);
+    }
     checked++;
   }
   draws.some((x) => x.seed) ? (checked && ok(`${checked} drawn duel riddle${checked === 1 ? "" : "s"}: each the leaf at the pick its block's seed gives, and the riddle the duel settled with`)) : info("no duel riddle drawn on chain yet");
@@ -212,7 +249,10 @@ async function arenaAndPets() {
   if (!signers) { info(`${ARENA} has no signers view yet`); }
   else {
     const missing = ["pet_small", "pet_medium", "pet_big", "duel_referee"].filter((r) => !signers.find((x) => x.role === r && x.active));
-    missing.length ? bad(`${ARENA}: no enclave registered for ${missing.join(", ")}`) : ok(`${ARENA}: duels are judged by pinned enclaves (${signers.map((x) => `${x.role} ${x.active.model}`).join("; ")})`);
+    missing.length ? bad(`${ARENA}: no enclave registered for ${missing.join(", ")}`) : ok(`${ARENA}: duels are judged by pinned enclaves (${signers.filter((x) => x.active).map((x) => `${x.role} ${x.active.model}`).join("; ")})`);
+    const judge = signers.find((x) => x.role === "duel_judge");
+    if (judge?.active) ok(`${ARENA}: new duels are judged for correctness only, in an order their draw sets (duel_judge ${judge.active.model})`);
+    else info(`${ARENA}: no duel judge yet: the duel referee picks the winner, reading pet A first`);
     for (const x of signers.filter((x) => x.pending)) info(`${ARENA}: ${x.role} has a signer change waiting (${x.pending.address === x.active?.address ? "same enclave" : x.pending.address}) from ${new Date(Number(BigInt(x.pending_at) / 1_000_000n)).toISOString()}`);
   }
   const prices = await Promise.all([1, 5, 10].map((level) => tryView(PETS, "thought_price_of", { level })));

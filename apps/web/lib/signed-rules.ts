@@ -29,6 +29,8 @@ export const DUEL_SIGNERS = {
   pet_medium: { model: "Qwen/Qwen3.6-35B-A3B-FP8", address: "0xfdbd7952498b333206f360d71d97a1e0961e8ddf" },
   pet_big: { model: "Qwen/Qwen3.6-35B-A3B-FP8", address: "0xfdbd7952498b333206f360d71d97a1e0961e8ddf" },
   duel_referee: { model: "z-ai/glm-5.3-flash", address: "0x3b753b4406613c5e70ae640508632b600424fa0c" },
+  /** the duel judge (30 Oct, lib/duel-rule.ts): the same enclave, its own prompt */
+  duel_judge: { model: "z-ai/glm-5.3-flash", address: "0x3b753b4406613c5e70ae640508632b600424fa0c" },
 } as const;
 /** The signer role a pet of `level` answers a signed duel with (arena `tier_for_level`). */
 export const duelTier = (level: number): "pet_small" | "pet_medium" | "pet_big" => (level >= 10 ? "pet_big" : level >= 5 ? "pet_medium" : "pet_small");

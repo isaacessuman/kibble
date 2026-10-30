@@ -23,7 +23,7 @@ function useTyped(text: string, on: boolean, speed = 18) {
 }
 
 /** A drawn duel's riddle, checked on the server against the chain (app/duel/[id]/page.tsx). */
-export type DrawCheck = { pool: string; index: number; size: number; seed: string; ok: boolean; why?: string };
+export type DrawCheck = { pool: string; index: number; size: number; seed: string; ok: boolean; why?: string; decided?: { line: string; ok: boolean } };
 
 export function DuelStage({ duel: initialDuel, transcript: initialTranscript, names, drawCheck }: { duel: Duel; transcript: DuelTranscript | null; names?: { a: string; b: string }; drawCheck?: DrawCheck | null }) {
   const [beat, setBeat] = useState(0);
@@ -101,6 +101,11 @@ export function DuelStage({ duel: initialDuel, transcript: initialTranscript, na
                 {drawCheck && (
                   <span className="small muted" title={`seed ${drawCheck.seed}`}>
                     {drawCheck.ok ? "✓" : "✗"} Drawn on chain: riddle {drawCheck.index + 1} of {drawCheck.size} in the {drawCheck.pool} pool, picked by the block&apos;s randomness{drawCheck.ok ? "; its proof checks against the pool locked on chain" : ` (${drawCheck.why})`}
+                  </span>
+                )}
+                {drawCheck?.decided && beat >= 2 && (
+                  <span className="small muted">
+                    {drawCheck.decided.ok ? "✓" : "✗"} {drawCheck.decided.line} (read in an order the draw set; the judge only said who was right)
                   </span>
                 )}
               </div>
