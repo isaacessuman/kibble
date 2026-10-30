@@ -20,24 +20,26 @@ export type Token = { assetId: string; symbol: string; blockchain: string; decim
 
 /** The chains we show. Everything 1-Click supports still works if the asset id is passed directly. */
 const CURATED: Array<{ blockchain: string; symbol: string; label: string }> = [
-  { blockchain: "bsc", symbol: "USDT", label: "USDT on BNB Chain" },
-  { blockchain: "bsc", symbol: "USDC", label: "USDC on BNB Chain" },
-  { blockchain: "tron", symbol: "USDT", label: "USDT on TRON" },
+  // first the chains that take a small feed; 1-Click set temporary minimums on some chains (29 Oct 2026:
+  // BNB Chain $1,000, TRON $100), so those come last and the quote route explains the refusal
   { blockchain: "base", symbol: "USDC", label: "USDC on Base" },
-  { blockchain: "base", symbol: "ETH", label: "ETH on Base" },
   { blockchain: "sol", symbol: "USDC", label: "USDC on Solana" },
+  { blockchain: "base", symbol: "ETH", label: "ETH on Base" },
   { blockchain: "sol", symbol: "SOL", label: "SOL on Solana" },
-  { blockchain: "eth", symbol: "USDC", label: "USDC on Ethereum" },
-  { blockchain: "eth", symbol: "ETH", label: "ETH on Ethereum" },
   { blockchain: "arb", symbol: "USDC", label: "USDC on Arbitrum" },
   { blockchain: "op", symbol: "USDC", label: "USDC on Optimism" },
   { blockchain: "pol", symbol: "USDC", label: "USDC on Polygon" },
-  { blockchain: "xrp", symbol: "XRP", label: "XRP" },
-  { blockchain: "doge", symbol: "DOGE", label: "Dogecoin" },
-  { blockchain: "ton", symbol: "USDT", label: "USDT on TON" },
-  { blockchain: "btc", symbol: "BTC", label: "Bitcoin" },
+  { blockchain: "eth", symbol: "USDC", label: "USDC on Ethereum" },
+  { blockchain: "eth", symbol: "ETH", label: "ETH on Ethereum" },
   { blockchain: "near", symbol: "USDC", label: "USDC on NEAR" },
   { blockchain: "near", symbol: "USDT", label: "USDT on NEAR" },
+  { blockchain: "doge", symbol: "DOGE", label: "Dogecoin" },
+  { blockchain: "btc", symbol: "BTC", label: "Bitcoin" },
+  { blockchain: "ton", symbol: "USDT", label: "USDT on TON" },
+  { blockchain: "xrp", symbol: "XRP", label: "XRP" },
+  { blockchain: "tron", symbol: "USDT", label: "USDT on TRON" },
+  { blockchain: "bsc", symbol: "USDT", label: "USDT on BNB Chain" },
+  { blockchain: "bsc", symbol: "USDC", label: "USDC on BNB Chain" },
 ];
 
 let tokenCache: { at: number; tokens: Token[] } | undefined;
@@ -92,6 +94,14 @@ export type Quote = {
     pet id. Kibble Odds: the odds contract and the bet (market, outcome, whose shares). */
 export type Delivery = { recipient: string; msg: Record<string, unknown>; feeBps: number };
 
+/** 1-Click's refusal in a player's words: a temporary per-chain minimum names the amount and a chain that
+    takes small feeds. */
+export function quoteRefusal(message?: string): string | undefined {
+  const min = message?.match(/minimum swap amount is \$([\d,.]+)/i);
+  if (min) return `This chain needs at least $${min[1]} per swap for now (a temporary 1-Click limit). USDC on Base or Solana works from about $1.`;
+  return message;
+}
+
 export async function quote(opts: { petId?: string; originAsset: string; amount: string; refundTo: string; dry: boolean; to?: Delivery }): Promise<Quote> {
   const to: Delivery = opts.to ?? { recipient: PETS, msg: { pet_id: opts.petId }, feeBps: FEED_FEE_BPS };
   // an hour: long enough for a person to make an exchange withdrawal by hand
@@ -116,7 +126,7 @@ export async function quote(opts: { petId?: string; originAsset: string; amount:
   };
   const r = await fetch(`${BASE}/quote`, { method: "POST", headers: headers(), body: JSON.stringify(body), signal: AbortSignal.timeout(15_000) });
   const j = (await r.json()) as { message?: string; correlationId?: string; quote?: Record<string, string | number | null> };
-  if (!r.ok || !j.quote) throw new Error(j.message ?? `1-Click quote failed (${r.status})`);
+  if (!r.ok || !j.quote) throw new Error(quoteRefusal(j.message) ?? `1-Click quote failed (${r.status})`);
   const q = j.quote;
   return {
     correlationId: j.correlationId ?? "",
