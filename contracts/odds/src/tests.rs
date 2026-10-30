@@ -581,6 +581,24 @@ fn proposed_riddle(c: &mut Contract) -> u64 {
 }
 
 #[test]
+fn the_admins_own_guardian_flag_can_confirm_a_checked_result_but_never_void_it() {
+    let mut c = setup();
+    let id = proposed_riddle(&mut c); // a signed verdict: the contract checked this result
+    ctx(admin(), 1, T0 + 2 * HOUR);
+    c.guardian_flag(U64(id), "brain key alert".into());
+    // a void needs a trader's dispute (a bond at stake), not the admin's own flag (30 Oct)
+    ctx(admin(), 1, T0 + 3 * HOUR);
+    rule_now(&mut c, id, None);
+    assert!(panics(&mut c, |c| { c.settle_flagged(U64(id), None); }), "no void on the admin's own flag");
+    assert_eq!(c.get_market(U64(id)).unwrap().status, Status::Open);
+    // it can still confirm the checked result
+    ctx(admin(), 1, T0 + 3 * HOUR);
+    rule_now(&mut c, id, Some(1));
+    c.settle_flagged(U64(id), Some(1));
+    assert_eq!(c.get_market(U64(id)).unwrap().status, Status::Resolved);
+}
+
+#[test]
 fn a_flagged_proposal_waits_for_the_admin_and_a_right_flag_gets_its_bond_back() {
     let mut c = setup();
     let id = proposed_riddle(&mut c);
@@ -2480,8 +2498,10 @@ fn v10_a_sunday_voided_or_settled_otherwise_counts_for_no_one() {
     commit_proof(&mut c, w1, 1, 0, &match_proof(w1, 2, 0, 1, 0, "2", "4", "B"));
     ctx(brain(), 0, T0 + 26 * HOUR);
     c.resolve_tournament(U64(w1), "4".into());
-    ctx(admin(), 1, T0 + 27 * HOUR);
-    c.guardian_flag(U64(w1), "check".into());
+    // a trader disputes it with a bond (since 30 Oct the admin's own flag can't lead to a void of a checked result)
+    let bond = c.dispute_bond(U64(w1)).0;
+    ctx(bob(), bond, T0 + 27 * HOUR);
+    c.flag(U64(w1), "check".into());
     ctx(admin(), 1, T0 + 28 * HOUR);
     rule_now(&mut c, w1, Some(0));
     assert!(panics(&mut c, |c| { c.settle_flagged(U64(w1), Some(0)); }), "a champion from committed signed matches can't be overridden");

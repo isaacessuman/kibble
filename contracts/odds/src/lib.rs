@@ -2132,6 +2132,9 @@ impl Contract {
         require!(outcome.is_none_or(|o| (o as usize) < m.outcomes.len()), "No such outcome");
         // on a result the contract checked itself the admin may confirm it or void it, never name another
         require!(!is_checked(market_id.0) || outcome.is_none() || outcome == p.outcome, "This result was checked by the contract: the admin can only confirm it or void it");
+        // and a void of it needs a trader's dispute (a bond at stake): the admin's own guardian flag can only
+        // confirm it (Isaac, 30 Oct; as guardian_void already required)
+        require!(!is_checked(market_id.0) || outcome.is_some() || p.bond.0 > 0, "This result was checked by the contract: only a trader's dispute can void it");
         let trades = m.trades;
         self.take_ruling(market_id.0, trades, outcome);
         Self::drop_proposal(&mut book, market_id.0);
