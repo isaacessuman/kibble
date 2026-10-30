@@ -350,36 +350,6 @@ export function PetHome({ pet: initial, history = [], lastReceipt = null, others
               {access?.kind === "paid" ? `${access.left ?? "?"} paid messages left` : access ? `Each reply costs ${pet.name} about $0.004 of its own kibble` : `Owned by ${pet.owner}`}
             </span>
           </div>
-          {!access && (
-            <div style={{ padding: "12px 24px 0" }}>
-              <div className="stack" style={{ gap: 10, background: "var(--cream-000)", borderRadius: "var(--radius-md)", padding: "14px 16px" }}>
-                {isWalletOwner ? (
-                  <>
-                    <span className="body">This is your pet. Sign a message with your wallet to prove it, no transaction.</span>
-                    <div className="row"><Button size="sm" onClick={signInWithWallet} disabled={accessBusy}>{accessBusy ? "Waiting for the wallet" : `Sign in as ${wallet.account}`}</Button></div>
-                  </>
-                ) : wallet.account ? (
-                  <>
-                    <span className="body">{pet.name} belongs to {pet.owner}. Visitors can talk to it by paying it: {visitorMessageNear(pet.level)} NEAR per message goes straight into its bowl.</span>
-                    <div className="row" style={{ gap: 8 }}>
-                      <Button size="sm" onClick={() => payToTalk(+(visitorMessageNear(pet.level) * 10).toFixed(4))} disabled={accessBusy}>{accessBusy ? "Confirm in your wallet" : `10 messages for ${+(visitorMessageNear(pet.level) * 10).toFixed(4)} NEAR`}</Button>
-                      <Button size="sm" variant="secondary" onClick={() => payToTalk(+(visitorMessageNear(pet.level) * 50).toFixed(4))} disabled={accessBusy}>{`50 for ${+(visitorMessageNear(pet.level) * 50).toFixed(4)} NEAR`}</Button>
-                    </div>
-                  </>
-                ) : guestOwns ? (
-                  <span className="body">Signing you in as {pet.name}&apos;s owner with the key in this browser…</span>
-                ) : (
-                  <>
-                    <span className="body">{pet.name} belongs to {pet.owner}. Owners sign in with their wallet; visitors can pay {pet.name} to talk, 0.001 NEAR a message.</span>
-                    <div className="row" style={{ gap: 8 }}>
-                      <Button size="sm" onClick={() => wallet.connect().catch((e: unknown) => setError(e instanceof Error ? e.message : "Could not connect"))}>Connect a wallet</Button>
-                      <Button size="sm" variant="secondary" href="/adopt">Adopt your own</Button>
-                    </div>
-                  </>
-                )}
-              </div>
-            </div>
-          )}
           {mood === "hungry" && <div style={{ padding: "12px 24px 0" }}><Strip tone="warn">{pet.name} is hungry. Feed {pet.name} to keep chatting.</Strip></div>}
           {mood === "asleep" && <div style={{ padding: "12px 24px 0" }}><Strip tone="warn">{isGhost({ ...pet, mood }) ? `${pet.name} faded into a ghost after ${pet.quietDays} days with an empty bowl. It drifts on the town lawn and dreams one line a day. Feed ${pet.name} to bring it back, memories and all.` : `${pet.name} is asleep. Feed ${pet.name} to wake it.`}</Strip></div>}
           <div className="stack" style={{ padding: 24, flex: 1, gap: 12 }}>
@@ -421,6 +391,37 @@ export function PetHome({ pet: initial, history = [], lastReceipt = null, others
               </div>
             )}
           </div>
+          {/* the way in sits right above the message box, where people look when it won't take text */}
+          {!access && (
+            <div style={{ padding: "12px 24px" }}>
+              <div className="stack" style={{ gap: 10, background: "var(--cream-000)", borderRadius: "var(--radius-md)", padding: "14px 16px" }}>
+                {isWalletOwner ? (
+                  <>
+                    <span className="body">This is your pet. Sign a message with your wallet to prove it, no transaction.</span>
+                    <div className="row"><Button size="sm" onClick={signInWithWallet} disabled={accessBusy}>{accessBusy ? "Waiting for the wallet" : `Sign in as ${wallet.account}`}</Button></div>
+                  </>
+                ) : wallet.account ? (
+                  <>
+                    <span className="body">{pet.name} belongs to {pet.owner}. Visitors can talk to it by paying it: {visitorMessageNear(pet.level)} NEAR per message goes straight into its bowl.</span>
+                    <div className="row" style={{ gap: 8 }}>
+                      <Button size="sm" onClick={() => payToTalk(+(visitorMessageNear(pet.level) * 10).toFixed(4))} disabled={accessBusy}>{accessBusy ? "Confirm in your wallet" : `10 messages for ${+(visitorMessageNear(pet.level) * 10).toFixed(4)} NEAR`}</Button>
+                      <Button size="sm" variant="secondary" onClick={() => payToTalk(+(visitorMessageNear(pet.level) * 50).toFixed(4))} disabled={accessBusy}>{`50 for ${+(visitorMessageNear(pet.level) * 50).toFixed(4)} NEAR`}</Button>
+                    </div>
+                  </>
+                ) : guestOwns ? (
+                  <span className="body">Signing you in as {pet.name}&apos;s owner with the key in this browser…</span>
+                ) : (
+                  <>
+                    <span className="body">{pet.name} belongs to {pet.owner}. Owners sign in with their wallet; visitors can pay {pet.name} to talk, 0.001 NEAR a message.</span>
+                    <div className="row" style={{ gap: 8 }}>
+                      <Button size="sm" onClick={() => wallet.connect().catch((e: unknown) => setError(e instanceof Error ? e.message : "Could not connect"))}>Connect a wallet</Button>
+                      <Button size="sm" variant="secondary" href="/adopt">Adopt your own</Button>
+                    </div>
+                  </>
+                )}
+              </div>
+            </div>
+          )}
           <form className="row" style={{ padding: "16px 24px", borderTop: "1px solid var(--cream-200)" }} onSubmit={(e) => { e.preventDefault(); send(); }}>
             <label htmlFor="say" style={{ position: "absolute", left: -9999 }}>Message {pet.name}</label>
             <input className="input" id="say" placeholder={mood === "asleep" ? `${pet.name} is asleep` : access ? `Say something to ${pet.name}` : `Sign in or pay to talk to ${pet.name}`} value={draft} onChange={(e) => setDraft(e.target.value)} disabled={mood === "asleep" || !access} style={{ flex: 1, minWidth: 0 }} />
