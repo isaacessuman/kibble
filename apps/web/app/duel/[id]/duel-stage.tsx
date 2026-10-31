@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Strip } from "@/components/kibble";
 import { cutoutFor } from "@/lib/looks";
+import { stageArt } from "@/lib/pets";
 import { useDuelSigner } from "@/lib/duel-sign";
 import { describeTxError } from "@/lib/wallet";
 import type { Duel, DuelTranscript } from "@/lib/arena";
@@ -28,9 +29,9 @@ export type DrawCheck = {
   rounds?: Array<{ round: number; pool: string; index: number; size: number; ok: boolean; why?: string }>;
 };
 type Side = "a" | "b";
-type Lite = { id: string; name: string; species: string; level: number; wins: number; losses: number };
+type Lite = { id: string; name: string; species: string; level: number; wins: number; losses: number; art: string };
 const lite = (v: PetView | DuelTranscript["pets"]["a"] | null, id: string): Lite =>
-  v ? { id: v.id, name: v.name, species: v.species, level: v.level, wins: (v as { duel_wins?: number }).duel_wins ?? 0, losses: (v as { duel_losses?: number }).duel_losses ?? 0 } : { id, name: `Pet #${id}`, species: "blob", level: 1, wins: 0, losses: 0 };
+  v ? { id: v.id, name: v.name, species: v.species, level: v.level, wins: (v as { duel_wins?: number }).duel_wins ?? 0, losses: (v as { duel_losses?: number }).duel_losses ?? 0, art: stageArt(v) } : { id, name: `Pet #${id}`, species: "blob", level: 1, wins: 0, losses: 0, art: cutoutFor("blob", null) };
 
 export function DuelStage({ duel: initialDuel, transcript: initialTranscript, pets, owners, drawCheck }: {
   duel: Duel; transcript: DuelTranscript | null; pets: { a: PetView | null; b: PetView | null }; owners: { a: string; b: string }; drawCheck?: DrawCheck | null;
@@ -158,7 +159,7 @@ function Stage({ mode, A, B, bubbles, winner, pills }: { mode: "stage" | "tie" |
         <div key={s} className={cls(s)}>
           {bubbles?.[s] && <span className="sp-bubble">{bubbles[s]}</span>}
           {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img src={cutoutFor(p.species, null)} alt={p.name} />
+          <img src={p.art} alt={p.name} />
         </div>
       ))}
       {pills && <div className="sp-pills">{pills}</div>}
@@ -228,7 +229,7 @@ function Answer({ p, text, right, mine }: { p: Lite; text: string | null; right:
   return (
     <div className={`sp-answer ${mine ? "sp-answer--mine" : ""}`}>
       {/* eslint-disable-next-line @next/next/no-img-element */}
-      <img src={cutoutFor(p.species, null)} alt="" />
+      <img src={p.art} alt="" />
       <div style={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column", gap: 4 }}>
         <div className="row" style={{ justifyContent: "space-between", gap: 8 }}><b>{p.name}{mine ? " · yours" : ""}</b>{right !== null && <span className={`sp-tag ${right ? "sp-tag--right" : "sp-tag--miss"}`}>{right ? "Right" : "Miss"}</span>}</div>
         <span style={{ fontSize: 16, lineHeight: 1.4 }}>{text ? `“${text}”` : <Dots />}</span>

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { Fragment, useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Strip } from "@/components/kibble";
 import { KeySheet } from "@/components/duel-key-sheet";
@@ -27,7 +27,7 @@ const nearOf = (y: string) => (Number(BigInt(y) / 1_000_000_000_000_000_000n) / 
 const record = (p: Pet) => (p.duelWins + p.duelLosses ? `${p.duelWins}–${p.duelLosses}` : "no duels yet");
 const NOT_LOCKED = "The stake wasn't locked, so the duel didn't start. The pet may be up for sale, asleep, short of kibble, or staking more than its level allows.";
 
-export function ArenaClient({ open, pets, recent, ladder = [], featured = null }: { open: Duel[]; pets: Pet[]; recent: DuelTranscript[]; ladder?: Pet[]; featured?: Featured | null }) {
+export function ArenaClient({ open, pets, recent, ladder = [], featured = null, stage = [] }: { open: Duel[]; pets: Pet[]; recent: DuelTranscript[]; ladder?: Pet[]; featured?: Featured | null; stage?: Featured[] }) {
   const router = useRouter();
   const signer = useDuelSigner();
   const { wallet } = signer;
@@ -111,16 +111,27 @@ export function ArenaClient({ open, pets, recent, ladder = [], featured = null }
     }
   });
 
+  // the stage cycles through the lineup every 7 seconds; a pick, or hovering the card, holds it
+  const slides = stage.length ? stage : featured ? [featured] : [];
+  const [at, setAt] = useState(0);
+  const [held, setHeld] = useState(false);
+  useEffect(() => {
+    if (held || slides.length < 2 || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    const t = setInterval(() => setAt((i) => (i + 1) % slides.length), 7000);
+    return () => clearInterval(t);
+  }, [held, slides.length]);
+  const slide = slides[at % Math.max(1, slides.length)] ?? null;
+
   return (
     <main className="sp">
       <div className="sp-wrap" style={{ paddingTop: 16 }}>
         <div className="sp-stage">
           <picture><source media="(max-width: 640px)" srcSet="/duel/stage-tall.webp" /><img className="sp-bg" src="/duel/stage.webp" alt="The duel stage in the town square" /></picture>
-          {featured ? (
-            <>
-              <div className="sp-pet sp-pet--a">{/* eslint-disable-next-line @next/next/no-img-element */}<img src={cutoutFor(featured.species.a, null)} alt={featured.a} /></div>
-              <div className="sp-pet sp-pet--b">{/* eslint-disable-next-line @next/next/no-img-element */}<img src={cutoutFor(featured.species.b, null)} alt={featured.b} /></div>
-            </>
+          {slide ? (
+            <Fragment key={slide.duelId}>
+              <div className="sp-pet sp-pet--a sp-pet--enter">{/* eslint-disable-next-line @next/next/no-img-element */}<img src={slide.art.a} alt={slide.a} /></div>
+              <div className="sp-pet sp-pet--b sp-pet--enter">{/* eslint-disable-next-line @next/next/no-img-element */}<img src={slide.art.b} alt={slide.b} /></div>
+            </Fragment>
           ) : recent[0] && (
             <>
               <div className="sp-pet sp-pet--a">{/* eslint-disable-next-line @next/next/no-img-element */}<img src={cutoutFor(recent[0].pets.a.species, null)} alt={recent[0].pets.a.name} /></div>
@@ -128,22 +139,27 @@ export function ArenaClient({ open, pets, recent, ladder = [], featured = null }
             </>
           )}
           <div className="sp-pills">
-            {featured?.state === "live" ? <span className="sp-pill sp-pill--live"><i />Live now</span> : <span className="sp-pill sp-pill--ink">{featured ? "Duel of the day" : "Riddle duels"}</span>}
+            {slide?.state === "live" ? <span className="sp-pill sp-pill--live"><i />Live now</span> : <span className="sp-pill sp-pill--ink">{slide ? (slide.day ? "Duel of the day" : slide.state === "open" ? "Open challenge" : "Recent duel") : "Riddle duels"}</span>}
             {open.length > 0 && <span className="sp-pill">{open.length} open {open.length === 1 ? "challenge" : "challenges"}</span>}
           </div>
+          {slides.length > 1 && (
+            <div className="sp-dots-nav" role="tablist" aria-label="Duels on the stage">
+              {slides.map((f, i) => <button key={f.duelId} type="button" role="tab" aria-selected={i === at} aria-label={`${f.a} vs ${f.b}`} className={i === at ? "on" : ""} onClick={() => { setAt(i); setHeld(true); }} />)}
+            </div>
+          )}
         </div>
-        {featured && (
-          <a href={`/duel/${featured.duelId}`} className="sp-card" style={{ marginTop: -40, position: "relative", textDecoration: "none", color: "inherit", flexDirection: "row", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap" }}>
+        {slide && (
+          <a href={`/duel/${slide.duelId}`} className="sp-card" onMouseEnter={() => setHeld(true)} onMouseLeave={() => setHeld(false)} style={{ marginTop: -40, position: "relative", textDecoration: "none", color: "inherit", flexDirection: "row", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap" }}>
             <span style={{ display: "flex", flexDirection: "column", gap: 4 }}>
-              <span className="sp-label sp-label--hot">{featured.state === "live" ? "Live now" : featured.state === "open" ? "Duel of the day · waiting for an accept" : "Duel of the day · played"}</span>
-              <span className="sp-h1" style={{ fontSize: "clamp(26px, 3.4vw, 36px)" }}>{featured.a} vs {featured.b}</span>
-              <span className="small muted">Level {featured.levels.a} vs level {featured.levels.b}</span>
+              <span className="sp-label sp-label--hot">{slide.state === "live" ? "Live now" : slide.day ? (slide.state === "open" ? "Duel of the day · waiting for an accept" : "Duel of the day · played") : slide.state === "open" ? "Open challenge · waiting for an accept" : "Recent duel · played"}</span>
+              <span className="sp-h1" style={{ fontSize: "clamp(26px, 3.4vw, 36px)" }}>{slide.a} vs {slide.b}</span>
+              <span className="small muted">Level {slide.levels.a} vs level {slide.levels.b}</span>
             </span>
-            <span className="kb-btn kb-btn--primary">{featured.state === "live" ? "Watch live" : featured.state === "open" ? "See the challenge" : "Watch the replay"}</span>
+            <span className="kb-btn kb-btn--primary">{slide.state === "live" ? "Watch live" : slide.state === "open" ? "See the challenge" : "Watch the replay"}</span>
           </a>
         )}
 
-        <div className="sp-body" style={featured ? { marginTop: 20 } : undefined}>
+        <div className="sp-body" style={slide ? { marginTop: 20 } : undefined}>
           <div className="stack" style={{ gap: 20 }}>
             {msg && <Strip tone={msg.tone} busy={busy !== null && msg.tone === "chain"}>{msg.text}</Strip>}
 

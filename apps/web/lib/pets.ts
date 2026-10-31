@@ -3,7 +3,7 @@ import { paletteTint, tinted } from "./palette";
 import personalities from "@content/personalities.json";
 import type { Mood, Species } from "@/components/kibble";
 import type { Form } from "./care-rules";
-import { DYES, SCENES, cutoutFor, layersFor, outfitSlug, outfitsOf, type Worn } from "./looks";
+import { DYES, SCENES, cutoutFor, layersFor, outfitSlug, outfitsOf, wornMap, type Worn } from "./looks";
 
 /* Shared shapes and helpers for pets. Live pets come from pets.kibble.near (see live.ts). The
    contract's PetView so swapping in live reads is a one-file change. */
@@ -90,6 +90,21 @@ export function renderFor(pet: Pick<Pet, "species" | "mood" | "trait"> & { outfi
   const slug = item ? `fed-${item}` : pet.mood === "content" ? (pet.form ? `form-${pet.form}` : pet.trait ?? "fed") : pet.mood;
   // in the pet's birth colour (lib/palette.ts), unless a dye repaints it
   return pet.looks?.dye ? `/pets/${pet.species}-${slug}.webp` : tinted(`/pets/${pet.species}-${slug}.webp`, pet.species, pet.palette);
+}
+
+/* The cut-out (no background) pictures in public/pets/cut: every species fed, in each outfit with a
+   cut-out, and with each rare trait (the trait ones cut with Higgsfield's background remover, 31 Oct). */
+const CUT_OUTFITS = new Set(["beanie", "bow", "crown", "frost", "pumpkin", "rivalry-ribbon", "scarf", "specs", "streak-bandana", "streak-collar"]);
+const CUT_TRAITS = new Set(["shades", "halo", "sparkle", "crown"]);
+
+/** A pet as it stands on a stage (the duel stage): its own colour, and its outfit or else its rare trait, cut out. */
+export function stageArt(p: { species: string; palette?: string | null; outfit?: string[]; looks?: Array<[string, string]>; rare_trait?: string | null }): string {
+  const worn = wornMap(p.looks);
+  const item = outfitSlug(worn, shownItem(p.outfit));
+  const file = item && CUT_OUTFITS.has(item) ? `${p.species}-fed-${item}` : p.rare_trait && CUT_TRAITS.has(p.rare_trait) ? `${p.species}-${p.rare_trait}` : `${p.species}-fed`;
+  const url = `/pets/cut/${file}.webp`;
+  // a dye repaints the pet in the looks shop's own layers; on a stage it shows in its birth colour
+  return worn.dye ? url : tinted(url, p.species, p.palette ?? undefined);
 }
 
 /** What a thought costs, in NEAR, and the yield a savings jar earns, a year (an estimate until

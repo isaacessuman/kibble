@@ -1,19 +1,31 @@
 import "server-only";
 import { getDoc, insertDoc } from "./db";
 import { getDuel, openDuels, recentDuelTranscripts, type Duel } from "./arena";
-import { getPetView } from "./near";
+import { getPetView, type PetView } from "./near";
+import { stageArt } from "./pets";
 
 /* Duel of the day (31 Oct): the one duel the arena puts first. A duel live right now always wins the
    spot; otherwise the day's pick, chosen once a day and kept: the open challenge between the most evenly
    matched pets (newest first on a tie), else the day's most recent result. */
 
-export type Featured = { duelId: number; state: "live" | "open" | "played"; a: string; b: string; species: { a: string; b: string }; levels: { a: number; b: number } };
+export type Featured = {
+  duelId: number; state: "live" | "open" | "played"; a: string; b: string; species: { a: string; b: string }; levels: { a: number; b: number };
+  /** each pet as it stands on the stage: its own colour, outfit or rare trait (lib/pets.ts stageArt) */
+  art: { a: string; b: string };
+  /** the day's pick, as opposed to another duel the arena's stage cycles through */
+  day?: boolean;
+};
+
+/** One duel on the arena's stage. */
+export const slideOf = (duelId: number, state: Featured["state"], a: PetView, b: PetView, day = false): Featured => ({
+  duelId, state, a: a.name, b: b.name, species: { a: a.species, b: b.species }, levels: { a: a.level, b: b.level }, art: { a: stageArt(a), b: stageArt(b) }, day,
+});
 const dayKey = (now: number) => `misc-duel-of-day-${new Date(now).toISOString().slice(0, 10)}`;
 
 async function describe(d: Duel, state: Featured["state"]): Promise<Featured | null> {
   const [a, b] = await Promise.all([getPetView(d.pet_a), getPetView(d.pet_b)]);
   if (!a || !b) return null;
-  return { duelId: d.id, state, a: a.name, b: b.name, species: { a: a.species, b: b.species }, levels: { a: a.level, b: b.level } };
+  return slideOf(d.id, state, a, b, true);
 }
 
 export async function duelOfTheDay(now = Date.now()): Promise<Featured | null> {
