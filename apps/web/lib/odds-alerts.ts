@@ -46,8 +46,9 @@ export async function checkAlerts(all: Market[]): Promise<number> {
       const hit = a.dir === "u" ? now >= a.pct : now <= a.pct;
       if (!hit) continue;
       const id = m.kind.kind === "riddle" ? m.kind.pet : m.outcomes[a.outcome];
-      const pet = await getPetView(id).catch(() => null);
-      const what = m.kind.kind === "riddle" ? `${a.outcome === 0 ? "Yes" : "No"} on ${pet?.name ?? `#${id}`}’s riddle` : `${pet?.name ?? `#${id}`}`;
+      const draw = m.kind.kind === "duel" && id === "draw";
+      const pet = draw ? null : await getPetView(id).catch(() => null);
+      const what = m.kind.kind === "riddle" ? `${a.outcome === 0 ? "Yes" : "No"} on ${pet?.name ?? `#${id}`}’s riddle` : draw ? "A draw" : `${pet?.name ?? `#${id}`}`;
       const link = m.kind.kind === "season" ? `${SITE}/trade?m=${m.id}&o=${a.outcome}` : `${SITE}/predict?m=${m.id}&o=${a.outcome}`;
       if (await sendTelegram(chat, `📈 ${what} is now ${now}%, ${a.dir === "u" ? "above" : "below"} your ${a.pct}% alert.\n${link}`).catch(() => false)) {
         done.add(a.at);

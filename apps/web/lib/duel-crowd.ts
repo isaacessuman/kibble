@@ -7,7 +7,9 @@ import { getDoc, insertDoc, listPrefix, putDoc } from "./db";
    read by prefix. Picks close once the riddle is drawn, so nobody picks after seeing it. */
 
 export type Side = "a" | "b";
-export type Crowd = { watching: number; cheers: { a: number; b: number }; picks: { a: number; b: number }; mine: Side | null };
+/** a free pick may also be a draw (31 Oct); cheers are only for a pet */
+export type Pick = Side | "draw";
+export type Crowd = { watching: number; cheers: { a: number; b: number }; picks: { a: number; b: number; draw: number }; mine: Pick | null };
 const WATCHING_MS = 25_000;
 const MAX_CHEERS = 50;
 export const validViewer = (v: unknown): v is string => typeof v === "string" && /^[a-f0-9]{16,32}$/.test(v);
@@ -20,12 +22,12 @@ export async function crowd(duel: number, viewer: string | null, now = Date.now(
   const [views, cheers, picks] = await Promise.all([
     listPrefix<{ at: number }>(`misc-duelcrowd-${duel}-view-`, 500).catch(() => []),
     listPrefix<{ a: number; b: number }>(`misc-duelcrowd-${duel}-cheer-`, 500).catch(() => []),
-    listPrefix<{ side: Side }>(`misc-duelcrowd-${duel}-pick-`, 1000).catch(() => []),
+    listPrefix<{ side: Pick }>(`misc-duelcrowd-${duel}-pick-`, 1000).catch(() => []),
   ]);
   const sum = (s: Side) => cheers.reduce((n, c) => n + Math.min(MAX_CHEERS, Number(c.data?.[s] ?? 0)), 0);
-  const count = (s: Side) => picks.filter((p) => p.data?.side === s).length;
+  const count = (s: Pick) => picks.filter((p) => p.data?.side === s).length;
   const mine = viewer ? picks.find((p) => p.key === pickKey(duel, viewer))?.data.side ?? null : null;
-  return { watching: views.filter((v) => now - Number(v.data?.at ?? 0) < WATCHING_MS).length, cheers: { a: sum("a"), b: sum("b") }, picks: { a: count("a"), b: count("b") }, mine };
+  return { watching: views.filter((v) => now - Number(v.data?.at ?? 0) < WATCHING_MS).length, cheers: { a: sum("a"), b: sum("b") }, picks: { a: count("a"), b: count("b"), draw: count("draw") }, mine };
 }
 
 export const heartbeat = (duel: number, viewer: string) => putDoc(viewKey(duel, viewer), "misc", { at: Date.now() });
@@ -38,4 +40,4 @@ export async function cheer(duel: number, viewer: string, side: Side): Promise<v
 }
 
 /** This viewer's pick, once: the first one counts. */
-export const pick = (duel: number, viewer: string, side: Side) => insertDoc(pickKey(duel, viewer), "misc", { side, at: Date.now() });
+export const pick = (duel: number, viewer: string, side: Pick) => insertDoc(pickKey(duel, viewer), "misc", { side, at: Date.now() });

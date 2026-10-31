@@ -108,7 +108,7 @@ const ProfileCtx = createContext<ProfileOpen | null>(null);
 /** A pet's name as a link to its profile (plain text outside a profile host). */
 export function PetLink({ id, pets, m, children }: { id: string; pets: Record<string, PetMeta>; m?: Market; children?: ReactNode }) {
   const open = useContext(ProfileCtx);
-  const name = children ?? pets[id]?.name ?? `#${id}`;
+  const name = children ?? (id === DRAW ? "Draw" : pets[id]?.name ?? `#${id}`);
   if (!open || !pets[id]) return <>{name}</>;
   return <button type="button" className="ko-petlink" aria-label={`About ${pets[id].name}`} onClick={(e) => { e.stopPropagation(); open(id, m); }}>{name}</button>;
 }
@@ -249,9 +249,13 @@ export const SEASON_NAMES: Record<string, string> = { S1: "Season 1" };
 /** The pet a riddle market is about. */
 export const subject = (m: Market, pets: Record<string, PetMeta>) => (m.kind.kind === "riddle" ? pets[m.kind.pet] : undefined);
 /** An outcome's name, colour and picture: a pet, or Yes/No on a riddle market. */
-export const outName = (m: Market, i: number, pets: Record<string, PetMeta>) => (m.kind.kind === "riddle" ? (i === 0 ? "Yes" : "No") : pets[m.outcomes[i]]?.name ?? `#${m.outcomes[i]}`);
+/** A duel market's third outcome (31 Oct, Team A / Draw / Team B): both pets miss the same round, or both are
+    right in all three sudden-death rounds. */
+export const DRAW = "draw";
+export const isDraw = (m: Market, i: number) => m.kind.kind === "duel" && m.outcomes[i] === DRAW;
+export const outName = (m: Market, i: number, pets: Record<string, PetMeta>) => (m.kind.kind === "riddle" ? (i === 0 ? "Yes" : "No") : isDraw(m, i) ? "Draw" : pets[m.outcomes[i]]?.name ?? `#${m.outcomes[i]}`);
 export const outColor = (m: Market, i: number) => (m.kind.kind === "riddle" ? (i === 0 ? YES : NO) : colorOf(i));
-export const outArt = (m: Market, i: number, pets: Record<string, PetMeta>) => (m.kind.kind === "riddle" ? undefined : pets[m.outcomes[i]]?.art);
+export const outArt = (m: Market, i: number, pets: Record<string, PetMeta>) => (m.kind.kind === "riddle" ? undefined : isDraw(m, i) ? "/duel/draw.webp" : pets[m.outcomes[i]]?.art);
 export const title = (m: Market, pets: Record<string, PetMeta>) =>
   m.kind.kind === "tournament" ? "Who wins Sunday?"
   : m.kind.kind === "riddle" ? `Will ${pets[m.kind.pet]?.name ?? `#${m.kind.pet}`} crack today’s riddle?`
@@ -262,6 +266,7 @@ export const backing = (m: Market, i: number, pets: Record<string, PetMeta>) => 
   const n = outName(m, i, pets);
   if (m.kind.kind === "riddle") return `${n}: ${subject(m, pets)?.name ?? "the pet"} ${i === 0 ? "cracks it" : "misses it"}`;
   if (m.kind.kind === "season") return `${n} tops the season`;
+  if (isDraw(m, i)) return "It ends in a draw";
   return `${n} wins${m.kind.kind === "tournament" ? " Sunday" : ""}`;
 };
 export const sellUntil = (m: Market) =>
@@ -547,7 +552,7 @@ export function Ticket({ m, i, pet, pets = {}, holding, fresh, onDone, accent = 
   const chainOk = tradable(m) && ms(m.close_at) - Date.now() > 60 * 60_000;
   useEffect(() => { if (!chainOk && pay === "chain") setPay("near"); }, [chainOk, pay]);
   const riddle = m.kind.kind === "riddle";
-  const name = riddle ? (i === 0 ? "Yes" : "No") : pet?.name ?? `#${m.outcomes[i]}`;
+  const name = riddle ? (i === 0 ? "Yes" : "No") : isDraw(m, i) ? "Draw" : pet?.name ?? `#${m.outcomes[i]}`;
   const what = riddle ? backing(m, i, { ...pets, ...(pet ? { [pet.id]: pet } : {}) }) : backing(m, i, { ...pets, ...(pet ? { [m.outcomes[i]]: pet } : {}) });
   const firstTrade = useFirstTrade();
   const minBuy = Math.max(0.01, storageDue(m.id, fresh, firstTrade) + 0.002);

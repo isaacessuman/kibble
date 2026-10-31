@@ -148,6 +148,28 @@ export const duelOpening = (la: number, lb: number, elo?: DuelElo) => {
   return toPpm([p, 1 - p], 0.05);
 };
 
+/** A duel market with a Draw outcome (31 Oct, like Polymarket's Team A / Draw / Team B): opening prices for
+    [pet A, pet B, draw], in ppm. The draw is the chance the duel ends with no winner under sudden death: both
+    miss the same round, or both are right in all MAX_ROUNDS rounds. The winner's split is duelOpening's (the
+    brains' crack rates, blended with Elo once the pets have a record). Each outcome keeps the 5% floor. */
+export const duelOpening3 = (la: number, lb: number, elo?: DuelElo) => {
+  const avg = Math.round((la + lb) / 2);
+  const d0 = avg >= 10 ? 3 : avg >= 4 ? 2 : 1;
+  let a = 0, b = 0, draw = 0, tied = 1;
+  for (let round = 1; round <= MAX_ROUNDS; round++) {
+    const d = Math.min(3, d0 + round - 1) as 1 | 2 | 3;
+    const pa = crackRate(la, d), pb = crackRate(lb, d);
+    a += tied * pa * (1 - pb);
+    b += tied * pb * (1 - pa);
+    draw += tied * (1 - pa) * (1 - pb);
+    tied *= pa * pb;
+  }
+  draw += tied; // still level after the last round
+  const [pa, pb] = duelOpening(la, lb, elo).map((x) => x / 1_000_000);
+  const won = 1 - draw;
+  return toPpm([won * pa, won * pb, draw], 0.05);
+};
+
 /** The two pets' skill ratings (lib/elo.ts) and how many counted games each has behind it. */
 export type DuelElo = { a: { rating: number; games: number }; b: { rating: number; games: number } };
 /** How much a duel's opening price leans on the skill ratings (31 Oct) rather than the brains' measured

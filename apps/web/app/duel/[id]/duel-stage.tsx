@@ -263,7 +263,7 @@ function viewerId(): string {
   }
 }
 
-type CrowdState = { watching: number; cheers: { a: number; b: number }; picks: { a: number; b: number }; mine: Side | null };
+type CrowdState = { watching: number; cheers: { a: number; b: number }; picks: { a: number; b: number; draw: number }; mine: Side | "draw" | null };
 
 /* The crowd: how many are watching, cheers for each pet, and a free "who will win?" pick (no money),
    open until the riddle is drawn; after the result, whether your pick was right. */
@@ -285,11 +285,12 @@ function CrowdBar({ duelId, A, B, live, pickOpen, winner }: { duelId: number; A:
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [duelId, live]);
   if (!c) return null;
-  const total = c.picks.a + c.picks.b;
-  const pct = (s: Side) => (total ? Math.round((c.picks[s] / total) * 100) : 50);
-  const doPick = async (s: Side) => { setC({ ...c, mine: s, picks: { ...c.picks, [s]: c.picks[s] + 1 } }); await post({ action: "pick", side: s }); };
+  const draws = c.picks.draw ?? 0;
+  const total = c.picks.a + c.picks.b + draws;
+  const pct = (s: Side | "draw") => (total ? Math.round(((s === "draw" ? draws : c.picks[s]) / total) * 100) : s === "draw" ? 0 : 50);
+  const doPick = async (s: Side | "draw") => { setC({ ...c, mine: s, picks: { ...c.picks, draw: draws, [s]: (s === "draw" ? draws : c.picks[s]) + 1 } }); await post({ action: "pick", side: s }); };
   const doCheer = (s: Side) => { setBurst((b) => ({ ...b, [s]: b[s] + 1 })); void post({ action: "cheer", side: s }); };
-  const called = winner && winner !== "draw" && c.mine ? c.mine === winner : null;
+  const called = winner && c.mine ? c.mine === winner : null;
   return (
     <section className="sp-card sp-card--side" style={{ marginTop: 20 }} aria-label="The crowd">
       <div className="row" style={{ justifyContent: "space-between", gap: 12, flexWrap: "wrap" }}>
@@ -297,7 +298,7 @@ function CrowdBar({ duelId, A, B, live, pickOpen, winner }: { duelId: number; A:
         {live && <span className="small muted">{c.watching} watching</span>}
       </div>
       <div style={{ display: "flex", height: 12, borderRadius: 999, overflow: "hidden", background: "var(--cream-200)" }} aria-hidden="true">
-        <span style={{ width: `${pct("a")}%`, background: "var(--kibble)" }} /><span style={{ width: `${pct("b")}%`, background: "var(--lilac)" }} />
+        <span style={{ width: `${pct("a")}%`, background: "var(--kibble)" }} /><span style={{ width: `${pct("draw")}%`, background: "var(--ink-soft)" }} /><span style={{ width: `${pct("b")}%`, background: "var(--lilac)" }} />
       </div>
       <div style={{ display: "grid", gridTemplateColumns: "repeat(2, minmax(0, 1fr))", gap: 10 }}>
         {([["a", A], ["b", B]] as const).map(([s, p]) => (
@@ -309,6 +310,14 @@ function CrowdBar({ duelId, A, B, live, pickOpen, winner }: { duelId: number; A:
           </div>
         ))}
       </div>
+      {(pickOpen || draws > 0 || c.mine === "draw") && (
+        <div className="row" style={{ gap: 10, alignItems: "center", flexWrap: "wrap" }}>
+          <span style={{ fontWeight: 800 }}>Draw <span className="sp-num small muted">{pct("draw")}%</span></span>
+          {pickOpen && !c.mine && <button type="button" className="kb-btn kb-btn--secondary kb-btn--sm" onClick={() => doPick("draw")}>Pick a draw</button>}
+          {c.mine === "draw" && <span className="small" style={{ fontWeight: 800, color: called === false ? "var(--coral)" : "var(--mint)" }}>{called === true ? "Your pick. You called it!" : called === false ? "Your pick. Not this time." : "Your pick"}</span>}
+          <span className="small muted">both miss a round, or both right three times</span>
+        </div>
+      )}
       <span className="sp-fine">{pickOpen ? "Free and just for fun: no NEAR. Picks close when the riddle is drawn." : live ? "Picks closed when the riddle was drawn." : "Free picks, no NEAR."}{" "}Want real stakes? <a href="/odds">Kibble Odds</a>.</span>
     </section>
   );

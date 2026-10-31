@@ -43,3 +43,21 @@ describe("duel markets lean on the skill ratings as records grow (31 Oct)", () =
     expect(small).toBeGreaterThan(big);
   });
 });
+
+describe("duelOpening3: a duel market with a Draw outcome", () => {
+  it("prices pet A, pet B and draw, summing to one million ppm, each at least 5%", async () => {
+    const { duelOpening3 } = await import("./opening-odds");
+    for (const [la, lb] of [[1, 8], [5, 5], [10, 1], [3, 4]] as const) {
+      const p = duelOpening3(la, lb);
+      expect(p).toHaveLength(3);
+      expect(p.reduce((x, y) => x + y, 0)).toBe(1_000_000);
+      for (const x of p) expect(x).toBeGreaterThanOrEqual(50_000);
+    }
+  });
+  it("keeps the winners' order of the two-way price", async () => {
+    const { duelOpening, duelOpening3 } = await import("./opening-odds");
+    const [a2, b2] = duelOpening(1, 8);
+    const [a3, b3] = duelOpening3(1, 8);
+    expect(Math.sign(a2 - b2)).toBe(Math.sign(a3 - b3));
+  });
+});
