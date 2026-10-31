@@ -119,10 +119,11 @@ const yoctoOf = (d: string) => {
 };
 
 async function allPets(): Promise<PetView[]> {
-  const total = await getTotalPets().catch(() => 0);
+  // a failed read throws rather than reading as "no pets": the hourly step then keeps the last good numbers
+  const total = await getTotalPets();
   const out: PetView[] = [];
   for (let from = 0; from < Math.min(total + 20, 500); from += 100) {
-    const page = await getPetsPage(from, 100).catch(() => [] as PetView[]);
+    const page = await getPetsPage(from, 100);
     out.push(...page);
     if (page.length < 100) break;
   }
@@ -255,6 +256,9 @@ const STATS = "misc-stats";
 export async function refreshStats(now = Date.now()) {
   const index = await indexChain().catch((e: unknown) => ({ error: e instanceof Error ? e.message.slice(0, 80) : "failed" }));
   const stats = await computeStats(now);
+  // never save an empty town over a real one: an empty read is a failed read while pets are alive
+  const kept = await getDoc<Stats>(STATS).catch(() => null);
+  if (stats.pets.alive === 0 && (kept?.pets.alive ?? 0) > 0) return { index, pets: 0, guests: 0, skipped: "empty read" };
   await putDoc(STATS, "misc", stats);
   return { index, pets: stats.pets.alive, guests: stats.funnel.adopted };
 }

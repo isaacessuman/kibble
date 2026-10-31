@@ -39,7 +39,9 @@ export default async function Landing() {
   const all = await readStats().catch(() => null);
   const alive = Math.max(all?.pets.alive ?? 0, pets.length);
   const thoughts = Math.max(all?.thoughts ?? 0, views.reduce((a, v) => a + (v.thoughts ?? 0), 0));
-  const totalKibble = all?.kibble ? yoctoToUsd(all.kibble) : views.reduce((a, v) => a + yoctoToUsd(v.balance), 0);
+  const live = views.reduce((a, v) => a + yoctoToUsd(v.balance), 0);
+  // kept stats with no pets in them are a failed read, not an empty town: fall back to the live bowls
+  const totalKibble = all?.kibble && all.pets.alive > 0 ? Math.max(yoctoToUsd(all.kibble), live) : live;
   // the hero: the pet with the most private thoughts (the most alive), a rare trait as tiebreaker
   const hero = views.length
     ? fromView(views.slice().sort((a, b) => b.thoughts - a.thoughts || (b.rare_trait !== "none" ? 1 : 0) - (a.rare_trait !== "none" ? 1 : 0))[0])
