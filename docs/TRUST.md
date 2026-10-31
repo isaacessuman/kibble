@@ -48,6 +48,17 @@ Run `pnpm verify` to check the ✓ rows against NEAR mainnet yourself. It needs 
 | What the brain's server keys can do | `brain.kibble.near` signs with function-call keys only: one for six pets methods (`charge_inference`, `add_xp`, `award`, `hold_for_market`, `grant_look`, `grant_earned`) and one for seven arena methods. Since 30 Oct these are gas keys (NEP-611): each holds its own prepaid gas (0.5 and about 0.6 NEAR), so a leaked key can call only those methods and burn only that balance. None of them can move a bowl except `charge_inference`, which needs an enclave receipt | Chain ✓ (`view_access_key_list` on brain.kibble.near) |
 | Upgrade the contract code | Each contract has one full-access key held by Kibble | **Trusted** (stated plainly; the code hash matches the published release: `pnpm verify`) |
 
+## The market (market.kibble.near, 31 Oct 2026)
+
+| What | How it's guaranteed | Status |
+|---|---|---|
+| The kibble guarantee | Before a pet moves, the market reads it from pets.kibble.near; if its bowl + savings are below what the buyer saw (`min_book`), the sale stops and the buyer is refunded | Contract ✓ |
+| Offers are real money | An offer's NEAR is locked in the contract when it's made, with a 0.01 NEAR storage deposit; the buyer can take both back until it's accepted, and anyone can return an expired one | Contract ✓ |
+| Pet and payment swap together | The owner accepts with one approval; the pet moves and the seller is paid in the same chain of receipts. A sale stuck for two hours can be finished or undone by anyone (`recover`) | Contract ✓ |
+| Money held vs money owed | The market must hold everything it owes buyers and sellers plus its storage after every call that adds state; fees never come out of that | Contract ✓ (`pnpm verify`) |
+| Fees | 5% of the price above the kibble inside (at least 1%), plus 1% of the price into the pet's bowl. The rate is fixed when a sale starts | Contract ✓ |
+| Changing the fees | The owner (kibble.near) can change them at once, but never above hard caps: 10% of the premium, 3% of the price, 5% to the bowl | **Trusted** within the caps (no delay yet) |
+
 ## Pets, memory and AI
 
 | What | How it's guaranteed | Status |

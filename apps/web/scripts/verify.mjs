@@ -22,7 +22,7 @@ import { recoverMessageAddress } from "viem";
 const RPC = process.env.NEAR_RPC ?? "https://rpc.mainnet.fastnear.com";
 const SITE = (process.argv.includes("--site") ? process.argv[process.argv.indexOf("--site") + 1] : null) ?? "https://playkibble.com";
 const ROOT = fileURLToPath(new URL("../../../", import.meta.url));
-const PETS = "pets.kibble.near", ARENA = "arena.kibble.near", ODDS = "odds.kibble.near";
+const PETS = "pets.kibble.near", ARENA = "arena.kibble.near", ODDS = "odds.kibble.near", MARKET = "market.kibble.near";
 
 let fails = 0, passes = 0;
 const ok = (m) => { passes++; console.log(`✓ ${m}`); };
@@ -70,7 +70,7 @@ function picks(seedHex, p) {
 async function codeHashes() {
   console.log("\n— Contract code");
   const releases = existsSync(`${ROOT}docs/releases.json`) ? JSON.parse(readFileSync(`${ROOT}docs/releases.json`, "utf8")) : {};
-  for (const [account, name] of [[PETS, "kibble_pets"], [ARENA, "kibble_arena"], [ODDS, "kibble_odds"]]) {
+  for (const [account, name] of [[PETS, "kibble_pets"], [ARENA, "kibble_arena"], [ODDS, "kibble_odds"], [MARKET, "kibble_market"]]) {
     const live = (await rpc({ request_type: "view_code", finality: "final", account_id: account })).hash;
     const rel = releases[account];
     if (rel?.code_hash === live) ok(`${account} runs release ${rel.release} (code ${live.slice(0, 10)}…)`);
@@ -96,6 +96,14 @@ async function solvency() {
   const s = await tryView(ODDS, "solvency");
   if (s) { const [owed, held] = s.map(BigInt); held >= owed ? ok(`${ODDS} holds ${near(held.toString())} NEAR beyond storage for ${near(owed.toString())} NEAR it owes (pool, markets, fees, bonds, referrals)`) : bad(`${ODDS} holds ${near(held.toString())} but owes ${near(owed.toString())}`); }
   else info(`${ODDS} has no solvency view yet (it arrives with the next odds release)`);
+  // the market holds buyers' offers and sales in flight (escrow); its fees are its own
+  const m = await tryView(MARKET, "stats");
+  if (m) {
+    const acct = await rpc({ request_type: "view_account", finality: "final", account_id: MARKET });
+    const free = BigInt(acct.amount) - BigInt(acct.storage_usage) * 10n ** 19n;
+    const escrow = BigInt(m.escrow);
+    free >= escrow ? ok(`${MARKET} holds ${near(free.toString())} NEAR beyond storage for ${near(escrow.toString())} NEAR of offers and sales in flight`) : bad(`${MARKET} holds ${near(free.toString())} beyond storage but owes ${near(escrow.toString())}`);
+  }
 }
 
 async function markets() {
@@ -161,7 +169,7 @@ async function adminPowers(list) {
     if (m.guardian_paused) { n++; info(`market ${m.id}: paused by the guardian`); }
   }
   if (!n) ok("no admin ruling pending and no market paused");
-  for (const account of [PETS, ARENA, ODDS]) {
+  for (const account of [PETS, ARENA, ODDS, MARKET]) {
     const keys = (await rpc({ request_type: "view_access_key_list", finality: "final", account_id: account })).keys;
     const full = keys.filter((k) => k.access_key.permission === "FullAccess").length;
     info(`${account}: ${full} full-access key${full === 1 ? "" : "s"} (held by Kibble: can upgrade the contract; see the trust table)`);

@@ -1,17 +1,22 @@
 {
-  "pets.kibble.near": {
-    "release": "pets v14: batched savings payouts (no jar cap), USDC-only pocket allowance cancel (30 Oct 2026), reproducible build",
-    "code_hash": "B3qL9cAhFhKASBi4yQeEpKKv24DDSGi8WXap7B7kcAv4",
-    "build": "cargo near build reproducible-wasm (sourcescan/cargo-near:0.22.0-rust-1.99.1) at 865ffec69620ba66889a97e5e028108c9a946947"
-  },
-  "arena.kibble.near": {
-    "release": "arena: fair duel judge (seeded reading order, coin flip when both right), 4096-riddle pools, server-proposed pool versions (30 Oct 2026)",
-    "code_hash": "7P5YRDAd2y8AkoYCNWMABwqLaqL5iZcZW15ETc4di6vu",
-    "build": "cargo near build reproducible-wasm (sourcescan/cargo-near:0.22.0-rust-1.99.1) at 981319b07cbe79e793bcc8ac6d4e7b418b71466f"
-  },
-  "odds.kibble.near": {
-    "release": "odds upgrade 16c: a checked result is voided only after a trader's dispute (30 Oct 2026), reproducible build",
-    "code_hash": "9DUXxDLs5H2hfkYPzZVaAAaJDu3t7XmUpcs5QFAzgyXE",
-    "build": "cargo near build reproducible-wasm (sourcescan/cargo-near:0.22.0-rust-1.99.1) at 4a9e1caa4df72eb863f9ef0607ce289d9641b6d4"
-  }
+ "pets.kibble.near": {
+  "release": "pets v14: batched savings payouts (no jar cap), USDC-only pocket allowance cancel (30 Oct 2026), reproducible build",
+  "code_hash": "B3qL9cAhFhKASBi4yQeEpKKv24DDSGi8WXap7B7kcAv4",
+  "build": "cargo near build reproducible-wasm (sourcescan/cargo-near:0.22.0-rust-1.99.1) at 865ffec69620ba66889a97e5e028108c9a946947"
+ },
+ "arena.kibble.near": {
+  "release": "arena: fair duel judge (seeded reading order, coin flip when both right), 4096-riddle pools, server-proposed pool versions (30 Oct 2026)",
+  "code_hash": "7P5YRDAd2y8AkoYCNWMABwqLaqL5iZcZW15ETc4di6vu",
+  "build": "cargo near build reproducible-wasm (sourcescan/cargo-near:0.22.0-rust-1.99.1) at 981319b07cbe79e793bcc8ac6d4e7b418b71466f"
+ },
+ "odds.kibble.near": {
+  "release": "odds upgrade 16c: a checked result is voided only after a trader's dispute (30 Oct 2026), reproducible build",
+  "code_hash": "9DUXxDLs5H2hfkYPzZVaAAaJDu3t7XmUpcs5QFAzgyXE",
+  "build": "cargo near build reproducible-wasm (sourcescan/cargo-near:0.22.0-rust-1.99.1) at 4a9e1caa4df72eb863f9ef0607ce289d9641b6d4"
+ },
+ "market.kibble.near": {
+  "release": "market v1: listings, offers on any pet, wanted ads (stat offers), the kibble guarantee, fees on the premium over the kibble inside + 1% to the pet's bowl, pending sales with recover (31 Oct 2026), reproducible build",
+  "code_hash": "8y6mWAcgsVmCQREfxNsrPKRNjWodufYLUrz7dyNkXBEr",
+  "build": "cargo near build reproducible-wasm (sourcescan/cargo-near:0.22.0-rust-1.99.1) at 1d7c0b11cd9be8036705733a43085617b741580c"
+ }
 }
