@@ -10,6 +10,8 @@ import { FORMS } from "@/lib/care-rules";
 import { dailyCapNear, money, nearUsd, personalityFor, thoughtNear, tierFor, ITEM_NAMES, type Pet } from "@/lib/pets";
 import { describeTxError, nearToYocto, useWallet } from "@/lib/wallet";
 import { describe, StallArt } from "../street-client";
+import { FormChips, streakWords } from "@/components/skill";
+import type { PetRating } from "@/lib/elo-math";
 
 const GAS_MAX = "300000000000000";
 /** A plain listing only stores the price (contracts/market nft_on_approve): far less than an accept, and some wallets balk at 300 TGas. */
@@ -31,8 +33,8 @@ function Shield() {
 
 export type PetHistory = { owners: Array<{ owner: string; since: number; how: string }>; totals: { fed: string; won: string; spent: string; saved: string } };
 
-export function StallClient({ pet, book, savings, listing, offers, wanted, live, market, fees, heldUntil, past }: {
-  pet: Pet; book: string; savings: string; listing: MarketListing | null; offers: Offer[]; wanted: Offer[]; live: boolean; market: string; fees: MarketFees | null; heldUntil: number | null; past: PetHistory | null;
+export function StallClient({ pet, book, savings, listing, offers, wanted, live, market, fees, heldUntil, past, skill = null }: {
+  pet: Pet; book: string; savings: string; listing: MarketListing | null; offers: Offer[]; wanted: Offer[]; live: boolean; market: string; fees: MarketFees | null; heldUntil: number | null; past: PetHistory | null; skill?: PetRating | null;
 }) {
   const router = useRouter();
   const wallet = useWallet();
@@ -136,7 +138,7 @@ export function StallClient({ pet, book, savings, listing, offers, wanted, live,
             <div className="ms-card" style={{ padding: 16, borderRadius: 20 }}><span className="label muted">Savings jar</span><div className="ms-num" style={{ fontSize: 22 }}>{fmt(near(savings))}</div></div>
             <div className="ms-card" style={{ padding: 16, borderRadius: 20 }}><span className="label muted">Record</span><div className="ms-num" style={{ fontSize: 22 }}>{pet.duelWins + pet.duelLosses > 0 ? `${pet.duelWins}–${pet.duelLosses}` : "No duels"}</div></div>
           </div>
-          <AboutPet pet={pet} past={past} />
+          <AboutPet pet={pet} past={past} skill={skill} />
           <div className="ms-card" style={{ display: "flex", flexDirection: "column", gap: 4 }}>
             <span className="label muted" style={{ marginBottom: 6 }}>What comes with {pet.name}</span>
             <div className="ms-row"><span className="body">Kibble in the bowl and savings jar</span><span className="ms-num">{fmt(bookN)} NEAR</span></div>
@@ -270,7 +272,7 @@ const when = (ms: number) => new Date(ms).toLocaleDateString("en-GB", { day: "nu
 
 /* Everything a buyer weighs, on the stall itself: who the pet is, how far it has grown, what its thinking costs,
    how it fights and works, how it has been cared for, its family, what it wears, and who has owned it. */
-function AboutPet({ pet, past }: { pet: Pet; past: PetHistory | null }) {
+function AboutPet({ pet, past, skill }: { pet: Pet; past: PetHistory | null; skill: PetRating | null }) {
   const p = personalityFor(pet.personality);
   const tier = tierFor(pet.level);
   const duels = pet.duelWins + pet.duelLosses;
@@ -295,6 +297,16 @@ function AboutPet({ pet, past }: { pet: Pet; past: PetHistory | null }) {
         <br /><span className="small muted">{thoughtNear(pet.level)} NEAR a thought from its bowl, at most {dailyCapNear(pet.level).toFixed(2)} NEAR a day</span>
       </Row>
       <Row k="Duels">{duels === 0 ? "None yet" : <>{pet.duelWins} won, {pet.duelLosses} lost <span className="small muted">({Math.round((pet.duelWins / duels) * 100)}% wins)</span></>}</Row>
+      {skill && (
+        <>
+          <Row k="Rating">
+            <b>{skill.rating}</b>{skill.rank ? ` · #${skill.rank} in town` : ""}
+            <br /><span className="small muted">{skill.games === 0 ? "Not rated yet: every pet starts at 1200" : `skill rating from ${skill.games} counted duel${skill.games === 1 ? "" : "s"}${skill.change7d ? ` · ${skill.change7d > 0 ? "+" : ""}${skill.change7d} this week` : ""}`}</span>
+          </Row>
+          <Row k="Form">{skill.form ? <FormChips form={skill.form} /> : "No duels yet"}<br /><span className="small muted">last five, newest on the right</span></Row>
+          <Row k="Streak">{streakWords(skill.streak)}</Row>
+        </>
+      )}
       <Row k="Jobs">{pet.jobsDone === 0 ? "None yet" : <>{pet.jobsDone} done, earned {money(pet.earnedUsd)}{pet.rating > 0 ? ` · rated ${pet.rating}` : ""}</>}</Row>
       <Row k="Care">
         <span style={{ textTransform: "capitalize" }}>{pet.mood}</span>{pet.abandoned ? " · abandoned" : ""}

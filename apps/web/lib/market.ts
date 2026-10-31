@@ -1,6 +1,7 @@
 import "server-only";
 import { listings as arenaListings, type Listing as ArenaListing } from "./arena";
 import { getPetsPage, getTotalPets, near, PETS, type PetView } from "./near";
+import { eloTable, unrated } from "./elo";
 
 /* The Kibble market (contracts/market, market.kibble.near): listings, offers on any pet, stat offers, and
    book value (the NEAR inside a pet: bowl + savings). Read-only here; every write is signed by the user's
@@ -67,11 +68,13 @@ export type DirectoryPet = {
   view: PetView;
   id: string; name: string; species: string; level: number; wins: number; losses: number; ageDays: number; rare: string; mood: string;
   book: string; earned: string; listing: MarketListing | null; bestOffer: string | null; offers: number; matchingStatOffers: number;
+  /** skill rating (lib/elo.ts): 1200 before its first counted duel; form is the last five results, oldest first */
+  elo: number; eloRank: number | null; form: string; streak: string;
 };
 
 /** The directory: every pet with its book value, listing, best open offer, and how many stat offers it matches. */
 export async function directory(): Promise<{ pets: DirectoryPet[]; live: boolean; stats: MarketStats | null }> {
-  const [pets, ls, stats, wanted] = await Promise.all([allPets(), allListings(), marketStats(), statOffers()]);
+  const [pets, ls, stats, wanted, elo] = await Promise.all([allPets(), allListings(), marketStats(), statOffers(), eloTable().catch(() => null)]);
   const byPet = new Map(ls.map((l) => [l.pet_id, l]));
   const offers = stats ? await view<Offer[]>("offers", { from_index: 0, limit: 200 }).catch(() => [] as Offer[]) : [];
   return {
@@ -79,12 +82,14 @@ export async function directory(): Promise<{ pets: DirectoryPet[]; live: boolean
     stats,
     pets: pets.map((p) => {
       const mine = offers.filter((o) => "Pet" in o.target && o.target.Pet === p.id);
+      const r = elo?.pets[p.id] ?? unrated(p.id);
       const best = mine.reduce<bigint | null>((m, o) => (m === null || BigInt(o.amount) > m ? BigInt(o.amount) : m), null);
       return {
         view: p, id: p.id, name: p.name, species: String(p.species), level: p.level, wins: p.duel_wins ?? 0, losses: p.duel_losses ?? 0, ageDays: p.age_days ?? 0,
         rare: String(p.rare_trait ?? "none"), mood: String(p.mood), book: bookOf(p as PetView & { savings?: string }).toString(), earned: String(p.earned ?? "0"),
         listing: byPet.get(p.id) ?? null, bestOffer: best === null ? null : best.toString(), offers: mine.length,
         matchingStatOffers: wanted.filter((o) => "Match" in o.target && matches(o.target.Match, p)).length,
+        elo: r.rating, eloRank: r.rank, form: r.form, streak: r.streak,
       };
     }),
   };

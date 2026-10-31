@@ -609,6 +609,8 @@ async function finishDuel(duel: Duel, p: PendingSettle, tx: string | undefined):
   await deleteDoc(pendingKey(duelId)).catch(() => undefined);
   // the market settles itself from the arena's record; anyone could trigger it, the server just does it now
   if (p.market) await resolveDuel(p.market).catch(() => undefined);
+  // the pets' skill ratings take the new result in now, not at the next hourly round (lib/elo.ts)
+  void import("./elo").then((m) => m.refreshElo()).catch(() => undefined);
 
   // Both pets remember the duel; the fresh views move their snapshots past the settlement.
   const nearStr = (y: bigint) => (Number(y / 1_000_000_000_000_000_000n) / 1_000_000).toFixed(4).replace(/\.?0+$/, "");
