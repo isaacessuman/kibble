@@ -18,7 +18,8 @@ const SDK = "https://telegram.org/js/telegram-web-app.js";
 const HAPPY: Record<string, number> = { content: 90, hungry: 45, sad: 35, asleep: 5 };
 const PICK = "kibble.tg.pet";
 
-function loadSdk(): Promise<TgWebApp | null> {
+/** Telegram's Mini App script, loaded once; null outside Telegram (also used by /adopt). */
+export function loadSdk(): Promise<TgWebApp | null> {
   if (window.Telegram?.WebApp) return Promise.resolve(window.Telegram.WebApp);
   return new Promise((done) => {
     const s = document.createElement("script");

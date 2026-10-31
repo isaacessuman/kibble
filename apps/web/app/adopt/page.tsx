@@ -10,6 +10,9 @@ import { saveSession } from "@/lib/session";
 import { describeTxError, nearToYocto, useWallet } from "@/lib/wallet";
 import { PETS } from "@/lib/guest-sign";
 import { tinted } from "@/lib/palette";
+import { loadSdk } from "../tg/tg-client";
+import { StarsSheet, type StarsItem } from "../tg/stars-sheet";
+import "../tg/tg.css";
 
 /* Three ways in: a connected wallet that pays the mint fee and the first bowl itself (the contract's
    mint fee + the food), Telegram Stars in the Mini App (the shelter makes a NEAR account and mints),
@@ -27,6 +30,18 @@ export default function Adopt() {
   const router = useRouter();
   const [MINT_FEE, setMintFee] = useState(MINT_FEE_DEFAULT);
   // exact yocto from the contract (the deposit is summed in yocto, never in floats), and its least food
+  // inside the Telegram Mini App the Stars option pays right here (Telegram's own sheet), not via a link to the bot
+  const [inTelegram, setInTelegram] = useState(false);
+  const [stars, setStars] = useState<{ items: StarsItem[]; gifts: boolean } | null>(null);
+  const [starsOpen, setStarsOpen] = useState(false);
+  useEffect(() => {
+    loadSdk().then((wa) => {
+      if (!wa?.initData) return;
+      setInTelegram(true);
+      setMode((m) => (m === "wallet" ? "telegram" : m));
+      fetch("/api/stars/catalogue").then((r) => r.json()).then((j: { items: StarsItem[]; gifts: boolean }) => setStars(j)).catch(() => undefined);
+    }).catch(() => undefined);
+  }, []);
   const [mintYocto, setMintYocto] = useState<bigint>(BigInt(Math.round(MINT_FEE_DEFAULT * 1e6)) * 10n ** 18n);
   const [minFood, setMinFood] = useState(0.2);
   useEffect(() => {
@@ -179,7 +194,7 @@ export default function Adopt() {
             ) : mode === "telegram" ? (
               <div className="stack" style={{ gap: 8 }}>
                 <span className="small">Adopt inside Telegram, paid with Telegram Stars</span>
-                <span className="small muted">Open @{TG_BOT}, tap Play, and adopt there. Your Stars pay for the same thing as here: we create a NEAR account for your pet (<span className="num">yourname.guests.kibble.near</span>), mint it on NEAR and fill its first bowl. The keys to that account are made on your phone and stay there; you can link your own NEAR wallet later.</span>
+                <span className="small muted">{inTelegram ? `Pay with Telegram Stars right here${stars ? ` (${stars.items.find((i) => i.id === "adopt")?.stars ?? "?"} Stars)` : ""}.` : <>Open @{TG_BOT}, tap Play, and adopt there.</>} Your Stars pay for the same thing as here: we create a NEAR account for your pet (<span className="num">yourname.guests.kibble.near</span>), mint it on NEAR and fill its first bowl. The keys to that account are made on your phone and stay there; you can link your own NEAR wallet later.</span>
               </div>
             ) : (
               <div className="stack" style={{ gap: 8 }}>
@@ -194,8 +209,10 @@ export default function Adopt() {
             )}
             {error && <Strip tone="warn">{error}</Strip>}
             <div className="row" style={{ justifyContent: "space-between", paddingTop: 8, borderTop: "1px solid var(--cream-200)" }}>
-              <span className="small muted">{mode === "code" ? "Takes about five seconds. Two transactions on NEAR." : mode === "telegram" ? "Opens Telegram. The pet is minted on NEAR once the Stars are paid." : wallet.account ? "One transaction, signed in your wallet." : "Your wallet opens to connect, then to sign."}</span>
-              {mode === "telegram" ? (
+              <span className="small muted">{mode === "code" ? "Takes about five seconds. Two transactions on NEAR." : mode === "telegram" ? (inTelegram ? "Telegram's payment sheet opens. The pet is minted on NEAR once the Stars are paid." : "Opens Telegram. The pet is minted on NEAR once the Stars are paid.") : wallet.account ? "One transaction, signed in your wallet." : "Your wallet opens to connect, then to sign."}</span>
+              {mode === "telegram" && inTelegram ? (
+                <Button size="lg" onClick={() => setStarsOpen(true)} disabled={!stars}>{stars ? `Adopt with ${stars.items.find((i) => i.id === "adopt")?.stars ?? ""} Stars` : "Loading Stars prices…"}</Button>
+              ) : mode === "telegram" ? (
                 <Button size="lg" href={`https://t.me/${TG_BOT}`}>Open @{TG_BOT}</Button>
               ) : (
                 <Button size="lg" type="submit" disabled={busy || !nameOk || (mode === "code" && code.trim().length < 6)}>{busy ? (mode === "wallet" ? "Confirm in your wallet" : "Rolling your pet") : mode === "code" ? `Adopt ${name.trim() || "your pet"} with the code` : `Adopt ${name.trim() || "your pet"}`}</Button>
@@ -227,6 +244,15 @@ export default function Adopt() {
           </div>
         </div>
       </section>
+      {starsOpen && stars && (
+        <StarsSheet
+          mode="adopt"
+          items={stars.items}
+          gifts={stars.gifts}
+          onClose={() => setStarsOpen(false)}
+          onAdopted={(s) => { setStarsOpen(false); router.push(`/pet/${s.petId}`); }}
+        />
+      )}
     </>
   );
 }
