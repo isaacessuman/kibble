@@ -233,7 +233,10 @@ function Challenge({ duel, A, B, ratings, stake, mineA, mineB, busy, onAccept, o
 function Live({ live, duel, A, B, pot, elapsed, mineA, mineB, msg }: { live: DuelLive | null; duel: Duel; A: Lite; B: Lite; pot: string; elapsed: number | null; mineA: boolean; mineB: boolean; msg: { tone: "warn" | "money" | "chain"; text: string } | null }) {
   const step = live?.step ?? (duel.status === "accepted" ? "drawing" : "locking");
   const at = stepIndex[step] ?? 0;
-  const both = live?.verdict?.correct?.a && live?.verdict?.correct?.b;
+  const round = live?.round ?? 1;
+  const prior = (live?.rounds ?? []).filter((x) => x.round < round && x.correct);
+  // a round just tied: the next one is being drawn (sudden death)
+  const both = !!live?.verdict?.correct?.a && !!live?.verdict?.correct?.b;
   const bubble = (s: Side) => {
     if (live?.verdict) { const ok = live.verdict.correct?.[s] ?? live.verdict.winner === s; return <span className={ok ? "sp-tag sp-tag--right" : "sp-tag sp-tag--miss"}>{ok ? "Right!" : "Miss"}</span>; }
     if (at >= 2) return live?.answers[s] ? "answer locked" : <Dots />;
@@ -241,14 +244,20 @@ function Live({ live, duel, A, B, pot, elapsed, mineA, mineB, msg }: { live: Due
   };
   return (
     <>
-      <Stage mode={both ? "tie" : "stage"} A={A} B={B} bubbles={{ a: bubble("a"), b: bubble("b") }} pills={<><span className="sp-pill sp-pill--live"><i />{SUDDEN_DEATH ? "Live · round 1 of up to 3" : "Live"}</span><span className="sp-pill sp-num">Pot {pot} NEAR</span></>} />
+      <Stage mode={both ? "tie" : "stage"} A={A} B={B} bubbles={{ a: bubble("a"), b: bubble("b") }} pills={<><span className="sp-pill sp-pill--live"><i />{SUDDEN_DEATH ? `Live · round ${round} of up to 3` : "Live"}</span><span className="sp-pill sp-num">Pot {pot} NEAR</span></>} />
       <div className="sp-body">
         <section className="sp-card">
           {msg && <Strip tone={msg.tone}>{msg.text}</Strip>}
+          {prior.map((x) => (
+            <div key={x.round} className="sp-answer" style={{ flexDirection: "column", alignItems: "stretch", gap: 4 }}>
+              <span className="small muted">Round {x.round}{x.correct?.a && x.correct?.b ? " · both right, so sudden death" : ""}</span>
+              <span className="small">{A.name}: “{x.answers.a}” · {B.name}: “{x.answers.b}”</span>
+            </div>
+          ))}
           {live?.riddle ? (
-            <div className="sp-board"><span className="sp-label">The riddle</span><p>{live.riddle.text}</p></div>
+            <div className="sp-board"><span className="sp-label">{round > 1 ? `Sudden death · round ${round}` : "The riddle"}</span><p>{live.riddle.text}</p></div>
           ) : (
-            <div className="sp-board"><span className="sp-label">The riddle</span><p>{at === 0 ? "Locking both stakes on NEAR…" : "Drawing the riddle on NEAR…"}</p></div>
+            <div className="sp-board"><span className="sp-label">The riddle</span><p>{at === 0 ? "Locking both stakes on NEAR…" : round > 1 ? `Both right! Drawing a harder riddle for round ${round} on NEAR…` : "Drawing the riddle on NEAR…"}</p></div>
           )}
           {(live?.answers.a || live?.answers.b) && at >= 3 && (
             <div className="stack" style={{ gap: 10 }}>
