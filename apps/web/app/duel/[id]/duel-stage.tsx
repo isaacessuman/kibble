@@ -48,6 +48,12 @@ export function DuelStage({ duel: initialDuel, transcript: initialTranscript, pe
   const [startedAt, setStartedAt] = useState<number | null>(null);
   const [now, setNow] = useState(Date.now());
   const kicked = useRef(false);
+  // both pets' skill ratings and form (lib/elo.ts), for the challenge and the live show
+  const [ratings, setRatings] = useState<Ratings | null>(null);
+  useEffect(() => {
+    Promise.all([duel.pet_a, duel.pet_b].map((id) => fetch(`/api/pet/${id}/rating`).then((r) => (r.ok ? r.json() : null)).catch(() => null)))
+      .then(([a, b]) => { if (a && b) setRatings({ a, b }); });
+  }, [duel.pet_a, duel.pet_b]);
 
   const A = lite(t?.pets.a ?? pets.a, duel.pet_a);
   const B = lite(t?.pets.b ?? pets.b, duel.pet_b);
@@ -116,7 +122,7 @@ export function DuelStage({ duel: initialDuel, transcript: initialTranscript, pe
     <main className="sp">
       <div className="sp-wrap" style={{ paddingTop: 16 }}>
         {t ? <Replay t={t} A={A} B={B} stake={duel.stake} skipToVerdict={watchedLive} drawCheck={drawCheck} mineA={mine("a")} mineB={mine("b")} />
-          : duel.status === "open" ? <Challenge duel={duel} A={A} B={B} stake={stake} mineA={mine("a")} mineB={mine("b")} busy={busy} onAccept={accept} onDecline={decline} onCancel={cancel} msg={msg} />
+          : duel.status === "open" ? <Challenge duel={duel} A={A} B={B} ratings={ratings} stake={stake} mineA={mine("a")} mineB={mine("b")} busy={busy} onAccept={accept} onDecline={decline} onCancel={cancel} msg={msg} />
           : duel.status === "cancelled" ? <Over A={A} B={B} />
           : <Live live={live} duel={duel} A={A} B={B} pot={pot} elapsed={startedAt ? Math.max(0, Math.floor((now - startedAt) / 1000)) : null} mineA={mine("a")} mineB={mine("b")} msg={msg} />}
         {duel.status !== "cancelled" && (
@@ -169,8 +175,12 @@ function Stage({ mode, A, B, bubbles, winner, pills }: { mode: "stage" | "tie" |
 const Dots = () => <span className="sp-dots" aria-label="thinking"><span /><span /><span /></span>;
 const Record = ({ p }: { p: Lite }) => <span className="sp-num">{p.wins + p.losses ? `${p.wins}–${p.losses}` : "first duel"}</span>;
 
-function Challenge({ duel, A, B, stake, mineA, mineB, busy, onAccept, onDecline, onCancel, msg }: {
-  duel: Duel; A: Lite; B: Lite; stake: string; mineA: boolean; mineB: boolean; busy: string | null; onAccept: () => void; onDecline: () => void; onCancel: () => void; msg: { tone: "warn" | "money" | "chain"; text: string } | null;
+type Rating = { rating: number; games: number; form: string; streak?: string | number | null; rank?: number | null };
+type Ratings = { a: Rating; b: Rating };
+const winChance = (ra: number, rb: number) => 1 / (1 + Math.pow(10, (rb - ra) / 400));
+
+function Challenge({ duel, A, B, ratings, stake, mineA, mineB, busy, onAccept, onDecline, onCancel, msg }: {
+  duel: Duel; A: Lite; B: Lite; ratings: Ratings | null; stake: string; mineA: boolean; mineB: boolean; busy: string | null; onAccept: () => void; onDecline: () => void; onCancel: () => void; msg: { tone: "warn" | "money" | "chain"; text: string } | null;
 }) {
   const ends = Number(BigInt(String(duel.created_at ?? 0)) / 1_000_000n) + 2 * 86_400_000;
   const hours = Math.max(0, Math.round((ends - Date.now()) / 3_600_000));
@@ -183,6 +193,15 @@ function Challenge({ duel, A, B, stake, mineA, mineB, busy, onAccept, onDecline,
           <h1 className="sp-h1">{A.name} wants a riddle duel with {B.name}</h1>
           <span style={{ color: "var(--ink-soft)", fontSize: 15 }}>{A.name} · level {A.level} · <Record p={A} />&nbsp;&nbsp;vs&nbsp;&nbsp;{B.name} · level {B.level}{mineB ? " · yours" : ""} · <Record p={B} /></span>
           <div className="sp-row"><span>Each puts in</span><span className="sp-num">{stake} NEAR <span style={{ color: "var(--ink-soft)", fontSize: 13 }}>from its bowl</span></span></div>
+          {ratings && (
+            <div className="sp-row">
+              <span>Skill rating</span>
+              <span className="sp-num" style={{ textAlign: "right" }}>
+                {A.name} {ratings.a.games ? ratings.a.rating : "new"}{ratings.a.form ? ` (${ratings.a.form})` : ""} · {B.name} {ratings.b.games ? ratings.b.rating : "new"}{ratings.b.form ? ` (${ratings.b.form})` : ""}
+                {ratings.a.games && ratings.b.games ? <><br /><span style={{ color: "var(--ink-soft)", fontSize: 13 }}>{B.name}&apos;s chance by rating: {Math.round(winChance(ratings.b.rating, ratings.a.rating) * 100)}%</span></> : null}
+              </span>
+            </div>
+          )}
           {msg && <Strip tone={msg.tone} busy={busy !== null && msg.tone === "chain"}>{msg.text}</Strip>}
           {mineB ? (
             <>

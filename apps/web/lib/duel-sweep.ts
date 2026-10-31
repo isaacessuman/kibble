@@ -3,6 +3,7 @@ import { getDoc, putDoc } from "./db";
 import { getDuel, runDuel, type Duel } from "./arena";
 import { notifyDuel } from "./duel-notify";
 import { runAutoAccepts } from "./auto-accept";
+import { refreshElo } from "./elo";
 
 /* The background runner (31 Oct): every two minutes the town clock knocks /api/duel/sweep, which walks the
    duels nobody has finished yet and runs any accepted one the accepter's page didn't (a closed tab, a dropped
@@ -60,5 +61,7 @@ export async function sweepDuels(now = Date.now(), budgetMs = 90_000): Promise<{
     }
   }
   await putDoc(KEY, "misc", { ...st, cursor, at: now } satisfies State).catch(() => undefined);
+  // a duel just settled here: the ratings take it in now rather than at the hour
+  if (ran.length) await refreshElo().catch(() => undefined);
   return { checked, ran, failed, cursor, top: st.top, auto };
 }

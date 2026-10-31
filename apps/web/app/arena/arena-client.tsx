@@ -40,6 +40,8 @@ export function ArenaClient({ open, pets, recent, ladder = [], featured = null }
   const [busy, setBusy] = useState<string | null>(null);
   const [msg, setMsg] = useState<{ tone: "warn" | "money" | "chain"; text: string } | null>(null);
   const [offer, setOffer] = useState<{ pet: string; run: () => Promise<void> } | null>(null);
+  // skill-rating matchmaking for my pet (lib/elo.ts): closest rating first, with fairness and a win chance
+  const [rated, setRated] = useState<{ pet: string; rating: number; opponents: Array<{ id: string; rating: number; games: number; form: string; fairness: "fair" | "tough" | "easy"; winChance: number }> } | null>(null);
 
   useEffect(() => {
     setGuestPetId(loadSession()?.petId ?? null);
@@ -62,7 +64,20 @@ export function ArenaClient({ open, pets, recent, ladder = [], featured = null }
   const cap = Math.min(mine ? stakeCapNear(mine.level) : 1, opp ? stakeCapNear(opp.level) : 1);
   // the pets nearest my level first: a fair match is the first thing offered
   const lineup = mine ? [...others].sort((x, y) => Math.abs(x.level - mine.level) - Math.abs(y.level - mine.level)).slice(0, 8) : others.slice(0, 8);
-  const fit = (p: Pet) => (!mine ? null : p.level - mine.level >= 4 ? "tough" : Math.abs(p.level - mine.level) <= 2 ? "fair" : null);
+  useEffect(() => {
+    if (!mine) { setRated(null); return; }
+    let alive = true;
+    fetch(`/api/arena/opponents?pet=${encodeURIComponent(mine.id)}&n=8`).then((r) => (r.ok ? r.json() : null)).then((d) => { if (alive && d?.opponents) setRated({ pet: mine.id, rating: d.pet.rating, opponents: d.opponents }); }).catch(() => undefined);
+    return () => { alive = false; };
+  }, [mine?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  const ratingOf = (id: string) => (rated?.pet === mine?.id ? rated?.opponents.find((o) => o.id === id) : undefined);
+  // by rating when the ratings are in, else by level
+  const ordered = rated?.pet === mine?.id && rated ? rated.opponents.map((o) => others.find((p) => p.id === o.id)).filter((p): p is Pet => !!p) : lineup;
+  const fit = (p: Pet) => {
+    const r = ratingOf(p.id);
+    if (r) return r.fairness === "fair" ? "fair" : r.fairness === "tough" ? "tough" : null;
+    return !mine ? null : p.level - mine.level >= 4 ? "tough" : Math.abs(p.level - mine.level) <= 2 ? "fair" : null;
+  };
 
   const withKey = (pet: string, run: () => Promise<void>) => { if (signer.shouldOffer(pet)) setOffer({ pet, run }); else void run(); };
 
@@ -166,15 +181,16 @@ export function ArenaClient({ open, pets, recent, ladder = [], featured = null }
                       {myPets.map((p) => <button key={p.id} type="button" className={`chip ${mine.id === p.id ? "chip--on" : ""}`} onClick={() => setChosen(p.id)}>{p.name} · L{p.level}</button>)}
                     </div>
                   )}
-                  <span className="small muted">{mine.name} · level {mine.level} · {money(mine.balanceUsd)} of kibble</span>
+                  <span className="small muted">{mine.name} · level {mine.level}{rated?.pet === mine.id ? ` · rated ${rated.rating}` : ""} · {money(mine.balanceUsd)} of kibble</span>
                   <div className="stack" style={{ gap: 8 }}>
-                    {lineup.map((p) => {
+                    {ordered.map((p) => {
                       const f = fit(p);
+                      const r = ratingOf(p.id);
                       return (
                         <button key={p.id} type="button" className="sp-pick" aria-pressed={opponent === p.id} onClick={() => setOpponent(p.id)}>
                           {/* eslint-disable-next-line @next/next/no-img-element */}
                           <img src={cutoutFor(p.species, null)} alt="" />
-                          <span style={{ flex: 1, display: "flex", flexDirection: "column" }}><b>{p.name}</b><span className="small muted">{p.species} · level {p.level} · {record(p)}{houseIds.includes(p.id) ? " · answers at once" : ""}</span></span>
+                          <span style={{ flex: 1, display: "flex", flexDirection: "column" }}><b>{p.name}</b><span className="small muted">{p.species} · level {p.level} · {r && r.games ? `rated ${r.rating}${r.form ? ` · form ${r.form}` : ""} · ${Math.round(r.winChance * 100)}% for ${mine.name}` : record(p)}{houseIds.includes(p.id) ? " · answers at once" : ""}</span></span>
                           {f && <span className={`sp-tag sp-tag--${f}`}>{f === "fair" ? "Fair match" : "Tough"}</span>}
                         </button>
                       );
