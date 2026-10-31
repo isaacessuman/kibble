@@ -8,25 +8,13 @@ import OpenAI from "openai";
    each week, with the tournament, so the pool keeps growing. Duels and the tournament draw from
    the whole pool; the daily race keeps to the bank so "today's riddle" never changes mid-day. */
 
-export type Riddle = { id: string; difficulty: number; text: string; answer: string; accepted: string[]; hint: string; theme?: string };
+/** `category`: what kind of riddle it is (CATEGORIES in lib/riddle-quality-math.ts), for each pet's record by kind. */
+export type Riddle = { id: string; difficulty: number; text: string; answer: string; accepted: string[]; hint: string; theme?: string; category?: string };
 const THEMES = ["the sea", "kitchens", "weather", "the night sky", "music", "the garden", "tools", "animals", "time", "the body", "travel", "fire and ice", "letters and words", "money", "the forest"];
 
+// isCorrect lives in lib/riddle-match.ts (no server-only imports: the riddle quality maths and its tests use it)
+export { isCorrect } from "./riddle-match";
 const norm = (s: string) => s.toLowerCase().replace(/[^a-z0-9 ]/g, "").replace(/^(a|an|the) /, "").trim();
-/** Whether an answer names the riddle's answer or one of its accepted variants. */
-export function isCorrect(answer: string, riddle: { answer: string; accepted: string[] }, opts: { strict?: boolean } = {}) {
-  const a = norm(answer);
-  if (!a) return false;
-  const words = a.split(/\s+/).length;
-  return [riddle.answer, ...riddle.accepted].some((x) => {
-    const n = norm(x);
-    if (!n) return false;
-    if (n === a || (n.length > 3 && n.includes(a) && a.length >= 3)) return true;
-    // the answer said inside a sentence counts, as whole words; a list of guesses does not: a person
-    // gets a few words around the answer, a pet a short sentence
-    const room = opts.strict ? n.split(/\s+/).length + 3 : 14;
-    return words <= room && ` ${a} `.includes(` ${n} `);
-  });
-}
 
 /** ISO-ish week key: the Sunday-based week number of the year. */
 export const weekKey = (d = new Date()) => {
@@ -46,9 +34,16 @@ export async function riddlePool(): Promise<Riddle[]> {
   return out.concat(...batches.map((b) => b?.riddles ?? []));
 }
 
-/** One riddle at a difficulty, from the whole pool; fresh ones are preferred two times in three. */
+/** The pool in play: retired riddles left out, the rest at their measured difficulty (lib/riddle-quality.ts). */
+export async function riddlesInPlay(): Promise<Riddle[]> {
+  const [all, q] = await Promise.all([riddlePool(), import("./riddle-quality").then((m) => m.riddleQuality()).catch(() => null)]);
+  const { inPlay } = await import("./riddle-quality-math");
+  return inPlay(all, q);
+}
+
+/** One riddle at a difficulty, from the pool in play; fresh ones are preferred two times in three. */
 export async function pickRiddle(difficulty: 1 | 2 | 3): Promise<Riddle> {
-  const pool = await riddlePool();
+  const pool = await riddlesInPlay();
   const at = pool.filter((r) => r.difficulty === difficulty);
   // the weekly batches are numbered like "2026w43-1"; the bank's own ids are not
   const fresh = at.filter((r) => /^\d{4}w\d+-\d+$/.test(r.id));

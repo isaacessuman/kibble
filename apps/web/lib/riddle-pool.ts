@@ -1,5 +1,5 @@
 import "server-only";
-import { riddlePool, type Riddle } from "./riddles";
+import { riddlesInPlay, type Riddle } from "./riddles";
 import { drawRiddles, riddleDrawOf } from "./odds";
 import { leaf, merkleProof, merkleRoot, type PoolCommit, type RiddleReveal } from "./riddle-pool-math";
 
@@ -13,7 +13,8 @@ export const reveal = (r: Riddle): RiddleReveal => ({ id: r.id, text: r.text, an
 
 /** Pools for slots of these difficulties (one per distinct difficulty), and each slot's pool. */
 export async function buildPools(slots: Array<1 | 2 | 3>): Promise<PoolSet> {
-  const all = await riddlePool();
+  // retired riddles left out, the rest at their measured difficulty (lib/riddle-quality.ts)
+  const all = await riddlesInPlay();
   const diffs = [...new Set(slots)].sort();
   const lists = diffs.map((d) => {
     const seen = new Set<string>();

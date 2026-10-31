@@ -11,7 +11,8 @@
         "a candle",
         "candles"
       ],
-      "hint": "It melts as it works."
+      "hint": "It melts as it works.",
+      "category": "objects"
     },
     {
       "id": "r002",
@@ -24,7 +25,8 @@
         "keyboard",
         "a keyboard"
       ],
-      "hint": "You play it."
+      "hint": "You play it.",
+      "category": "objects"
     },
     {
       "id": "r003",
@@ -37,7 +39,8 @@
         "watch",
         "a watch"
       ],
-      "hint": "It tells you something all day."
+      "hint": "It tells you something all day.",
+      "category": "objects"
     },
     {
       "id": "r004",
@@ -48,7 +51,8 @@
         "towel",
         "a towel"
       ],
-      "hint": "It lives in the bathroom."
+      "hint": "It lives in the bathroom.",
+      "category": "objects"
     },
     {
       "id": "r005",
@@ -60,7 +64,8 @@
         "an egg",
         "eggs"
       ],
-      "hint": "Breakfast."
+      "hint": "Breakfast.",
+      "category": "everyday"
     },
     {
       "id": "r006",
@@ -72,7 +77,8 @@
         "your age",
         "my age"
       ],
-      "hint": "You get more of it every year."
+      "hint": "You get more of it every year.",
+      "category": "everyday"
     },
     {
       "id": "r007",
@@ -83,7 +89,8 @@
         "needle",
         "a needle"
       ],
-      "hint": "Thread goes through it."
+      "hint": "Thread goes through it.",
+      "category": "objects"
     },
     {
       "id": "r008",
@@ -96,7 +103,8 @@
         "shirt",
         "a shirt"
       ],
-      "hint": "It holds a drink."
+      "hint": "It holds a drink.",
+      "category": "objects"
     },
     {
       "id": "r009",
@@ -107,7 +115,8 @@
         "fence",
         "a fence"
       ],
-      "hint": "It keeps the dog in."
+      "hint": "It keeps the dog in.",
+      "category": "objects"
     },
     {
       "id": "r010",
@@ -122,7 +131,8 @@
         "saw",
         "a saw"
       ],
-      "hint": "It tidies hair."
+      "hint": "It tidies hair.",
+      "category": "objects"
     },
     {
       "id": "r011",
@@ -133,7 +143,8 @@
         "cold",
         "a cold"
       ],
-      "hint": "You sneeze."
+      "hint": "You sneeze.",
+      "category": "everyday"
     },
     {
       "id": "r012",
@@ -149,7 +160,8 @@
         "a man",
         "people"
       ],
-      "hint": "The oldest riddle there is."
+      "hint": "The oldest riddle there is.",
+      "category": "logic"
     },
     {
       "id": "r013",
@@ -161,7 +173,8 @@
         "a library",
         "the library"
       ],
-      "hint": "Quiet, please."
+      "hint": "Quiet, please.",
+      "category": "word play"
     },
     {
       "id": "r014",
@@ -175,7 +188,8 @@
         "mitten",
         "a mitten"
       ],
-      "hint": "Wear it in winter."
+      "hint": "Wear it in winter.",
+      "category": "objects"
     },
     {
       "id": "r015",
@@ -192,7 +206,8 @@
         "river",
         "a river"
       ],
-      "hint": "Cars use it."
+      "hint": "Cars use it.",
+      "category": "objects"
     },
     {
       "id": "r016",
@@ -206,7 +221,8 @@
         "a smell",
         "smell"
       ],
-      "hint": "Flip a switch."
+      "hint": "Flip a switch.",
+      "category": "science"
     },
     {
       "id": "r017",
@@ -217,7 +233,8 @@
         "river",
         "a river"
       ],
-      "hint": "It flows."
+      "hint": "It flows.",
+      "category": "nature"
     },
     {
       "id": "r018",
@@ -229,7 +246,8 @@
         "a coat of paint",
         "coat of paint"
       ],
-      "hint": "Not for wearing."
+      "hint": "Not for wearing.",
+      "category": "word play"
     },
     {
       "id": "r019",
@@ -241,7 +259,8 @@
         "footprints",
         "steps"
       ],
-      "hint": "Look down on a beach."
+      "hint": "Look down on a beach.",
+      "category": "everyday"
     },
     {
       "id": "r020",
@@ -252,7 +271,8 @@
         "echo",
         "an echo"
       ],
-      "hint": "Shout in a canyon."
+      "hint": "Shout in a canyon.",
+      "category": "science"
     },
     {
       "id": "r021",
@@ -265,7 +285,8 @@
         "postage stamp",
         "a postage stamp"
       ],
-      "hint": "On an envelope."
+      "hint": "On an envelope.",
+      "category": "objects"
     },
     {
       "id": "r022",
@@ -278,7 +299,8 @@
         "flame",
         "a flame"
       ],
-      "hint": "Keep it away from the curtains."
+      "hint": "Keep it away from the curtains.",
+      "category": "science"
     },
     {
       "id": "r023",
@@ -290,7 +312,8 @@
         "the future",
         "tomorrow"
       ],
-      "hint": "It arrives one day at a time."
+      "hint": "It arrives one day at a time.",
+      "category": "everyday"
     },
     {
       "id": "r024",
@@ -301,7 +324,8 @@
         "river",
         "a river"
       ],
-      "hint": "It ends at the sea."
+      "hint": "It ends at the sea.",
+      "category": "nature"
     },
     {
       "id": "r025",
@@ -316,7 +340,8 @@
         "a computer",
         "computer"
       ],
-      "hint": "You are probably typing on one."
+      "hint": "You are probably typing on one.",
+      "category": "objects"
     },
     {
       "id": "r026",
@@ -328,7 +353,8 @@
         "your name",
         "my name"
       ],
-      "hint": "People call you by it."
+      "hint": "People call you by it.",
+      "category": "everyday"
     },
     {
       "id": "r027",
@@ -339,7 +365,8 @@
         "map",
         "a map"
       ],
-      "hint": "Unfold it."
+      "hint": "Unfold it.",
+      "category": "objects"
     },
     {
       "id": "r028",
@@ -349,7 +376,8 @@
       "accepted": [
         "silence"
       ],
-      "hint": "Shh."
+      "hint": "Shh.",
+      "category": "everyday"
     },
     {
       "id": "r029",
@@ -360,7 +388,8 @@
         "bank",
         "a bank"
       ],
-      "hint": "Money lives there."
+      "hint": "Money lives there.",
+      "category": "word play"
     },
     {
       "id": "r030",
@@ -370,7 +399,8 @@
       "accepted": [
         "silence"
       ],
-      "hint": "Same answer as the quiet one."
+      "hint": "Same answer as the quiet one.",
+      "category": "everyday"
     },
     {
       "id": "r031",
@@ -381,7 +411,8 @@
         "hole",
         "a hole"
       ],
-      "hint": "Keep digging."
+      "hint": "Keep digging.",
+      "category": "logic"
     },
     {
       "id": "r032",
@@ -393,7 +424,8 @@
         "a coin",
         "coins"
       ],
-      "hint": "Flip it."
+      "hint": "Flip it.",
+      "category": "objects"
     },
     {
       "id": "r033",
@@ -404,7 +436,8 @@
         "wrong",
         "the word wrong"
       ],
-      "hint": "Read the question again, slowly."
+      "hint": "Read the question again, slowly.",
+      "category": "word play"
     },
     {
       "id": "r034",
@@ -418,7 +451,8 @@
         "promise",
         "my word"
       ],
-      "hint": "Keep it."
+      "hint": "Keep it.",
+      "category": "everyday"
     },
     {
       "id": "r035",
@@ -433,7 +467,8 @@
         "a bell",
         "bell"
       ],
-      "hint": "Answer it."
+      "hint": "Answer it.",
+      "category": "objects"
     },
     {
       "id": "r036",
@@ -444,7 +479,8 @@
         "map",
         "a map"
       ],
-      "hint": "Same as the one with forests."
+      "hint": "Same as the one with forests.",
+      "category": "objects"
     },
     {
       "id": "r037",
@@ -458,7 +494,8 @@
         "storm cloud",
         "a storm cloud"
       ],
-      "hint": "Look up before the rain."
+      "hint": "Look up before the rain.",
+      "category": "nature"
     },
     {
       "id": "r038",
@@ -470,7 +507,8 @@
         "a joke",
         "jokes"
       ],
-      "hint": "Ha."
+      "hint": "Ha.",
+      "category": "everyday"
     },
     {
       "id": "r039",
@@ -482,7 +520,8 @@
         "the letter m",
         "letter m"
       ],
-      "hint": "Count the letters."
+      "hint": "Count the letters.",
+      "category": "word play"
     },
     {
       "id": "r040",
@@ -496,7 +535,8 @@
         "a pencil",
         "pencil"
       ],
-      "hint": "Sharpen it."
+      "hint": "Sharpen it.",
+      "category": "objects"
     },
     {
       "id": "r041",
@@ -508,7 +548,8 @@
         "the letter r",
         "letter r"
       ],
-      "hint": "Spell the months."
+      "hint": "Spell the months.",
+      "category": "word play"
     },
     {
       "id": "r042",
@@ -519,7 +560,8 @@
         "ton",
         "the word ton"
       ],
-      "hint": "Reverse it."
+      "hint": "Reverse it.",
+      "category": "word play"
     },
     {
       "id": "r043",
@@ -530,7 +572,8 @@
         "egg",
         "an egg"
       ],
-      "hint": "The treasure is yellow."
+      "hint": "The treasure is yellow.",
+      "category": "nature"
     },
     {
       "id": "r044",
@@ -542,7 +585,8 @@
         "a fire",
         "flame"
       ],
-      "hint": "It eats wood."
+      "hint": "It eats wood.",
+      "category": "science"
     },
     {
       "id": "r045",
@@ -553,7 +597,8 @@
         "short",
         "the word short"
       ],
-      "hint": "Add 'er'."
+      "hint": "Add 'er'.",
+      "category": "word play"
     },
     {
       "id": "r046",
@@ -566,7 +611,8 @@
         "casket",
         "a casket"
       ],
-      "hint": "A dark one."
+      "hint": "A dark one.",
+      "category": "objects"
     },
     {
       "id": "r047",
@@ -577,7 +623,8 @@
         "umbrella",
         "an umbrella"
       ],
-      "hint": "Open or closed."
+      "hint": "Open or closed.",
+      "category": "objects"
     },
     {
       "id": "r048",
@@ -589,7 +636,8 @@
         "a book",
         "books"
       ],
-      "hint": "Turn the page."
+      "hint": "Turn the page.",
+      "category": "objects"
     },
     {
       "id": "r049",
@@ -601,7 +649,8 @@
         "the letter r",
         "letter r"
       ],
-      "hint": "Spell each word."
+      "hint": "Spell each word.",
+      "category": "word play"
     },
     {
       "id": "r050",
@@ -614,7 +663,8 @@
         "the dark",
         "fog"
       ],
-      "hint": "Turn the light off."
+      "hint": "Turn the light off.",
+      "category": "science"
     },
     {
       "id": "r051",
@@ -630,7 +680,8 @@
         "us",
         "a kibble"
       ],
-      "hint": "Look in a mirror, if you had one."
+      "hint": "Look in a mirror, if you had one.",
+      "category": "everyday"
     },
     {
       "id": "r052",
@@ -646,7 +697,8 @@
         "memory",
         "a memory"
       ],
-      "hint": "The enclave keeps it."
+      "hint": "The enclave keeps it.",
+      "category": "everyday"
     },
     {
       "id": "r053",
@@ -659,7 +711,8 @@
         "dining table",
         "a dining table"
       ],
-      "hint": "You eat at it."
+      "hint": "You eat at it.",
+      "category": "objects"
     },
     {
       "id": "r054",
@@ -670,7 +723,8 @@
         "bed",
         "a bed"
       ],
-      "hint": "You sleep in it."
+      "hint": "You sleep in it.",
+      "category": "objects"
     },
     {
       "id": "r055",
@@ -681,7 +735,8 @@
         "sponge",
         "a sponge"
       ],
-      "hint": "It lives by the sink."
+      "hint": "It lives by the sink.",
+      "category": "objects"
     },
     {
       "id": "r056",
@@ -693,7 +748,8 @@
         "a mushroom",
         "mushrooms"
       ],
-      "hint": "It grows in the woods."
+      "hint": "It grows in the woods.",
+      "category": "word play"
     },
     {
       "id": "r057",
@@ -707,7 +763,8 @@
         "steps",
         "a stair"
       ],
-      "hint": "You climb them."
+      "hint": "You climb them.",
+      "category": "objects"
     },
     {
       "id": "r058",
@@ -727,7 +784,8 @@
         "porcupine",
         "a porcupine"
       ],
-      "hint": "It stays green in winter."
+      "hint": "It stays green in winter.",
+      "category": "nature"
     },
     {
       "id": "r059",
@@ -741,7 +799,8 @@
         "maize",
         "a cornfield"
       ],
-      "hint": "It grows tall in a field."
+      "hint": "It grows tall in a field.",
+      "category": "nature"
     },
     {
       "id": "r060",
@@ -757,7 +816,8 @@
         "sneaker",
         "a sneaker"
       ],
-      "hint": "You wear it on your foot."
+      "hint": "You wear it on your foot.",
+      "category": "objects"
     },
     {
       "id": "r061",
@@ -774,7 +834,8 @@
         "all months",
         "all 12"
       ],
-      "hint": "Read the question again."
+      "hint": "Read the question again.",
+      "category": "numbers"
     },
     {
       "id": "r062",
@@ -786,7 +847,8 @@
         "a teapot",
         "tea pot"
       ],
-      "hint": "It pours something hot."
+      "hint": "It pours something hot.",
+      "category": "word play"
     },
     {
       "id": "r063",
@@ -804,7 +866,8 @@
         "a jumper",
         "jacket"
       ],
-      "hint": "You wear it."
+      "hint": "You wear it.",
+      "category": "objects"
     },
     {
       "id": "r064",
@@ -817,7 +880,8 @@
         "snowflakes",
         "a snowflake"
       ],
-      "hint": "Children build men from it."
+      "hint": "Children build men from it.",
+      "category": "nature"
     },
     {
       "id": "r065",
@@ -832,7 +896,8 @@
         "shrimp",
         "prawn"
       ],
-      "hint": "It lives in the sea and has claws."
+      "hint": "It lives in the sea and has claws.",
+      "category": "nature"
     },
     {
       "id": "r066",
@@ -846,7 +911,8 @@
         "your palm",
         "the palm of your hand"
       ],
-      "hint": "Look at your hand."
+      "hint": "Look at your hand.",
+      "category": "word play"
     },
     {
       "id": "r067",
@@ -858,7 +924,8 @@
         "a potato",
         "potatoes"
       ],
-      "hint": "It can be mashed."
+      "hint": "It can be mashed.",
+      "category": "nature"
     },
     {
       "id": "r068",
@@ -870,7 +937,8 @@
         "a tree",
         "trees"
       ],
-      "hint": "It grows in a forest."
+      "hint": "It grows in a forest.",
+      "category": "nature"
     },
     {
       "id": "r069",
@@ -885,7 +953,8 @@
         "celery",
         "cabbage"
       ],
-      "hint": "It is green and has leaves."
+      "hint": "It is green and has leaves.",
+      "category": "nature"
     },
     {
       "id": "r070",
@@ -900,7 +969,8 @@
         "volleyball",
         "a volleyball"
       ],
-      "hint": "Think of a game with a net."
+      "hint": "Think of a game with a net.",
+      "category": "everyday"
     },
     {
       "id": "r071",
@@ -912,7 +982,8 @@
         "a kitten",
         "kittens"
       ],
-      "hint": "It will grow into one."
+      "hint": "It will grow into one.",
+      "category": "nature"
     },
     {
       "id": "r072",
@@ -929,7 +1000,8 @@
         "a doorbell",
         "the door"
       ],
-      "hint": "It rings."
+      "hint": "It rings.",
+      "category": "everyday"
     },
     {
       "id": "r073",
@@ -943,7 +1015,8 @@
         "snow",
         "hail"
       ],
-      "hint": "It falls from clouds."
+      "hint": "It falls from clouds.",
+      "category": "nature"
     },
     {
       "id": "r074",
@@ -962,7 +1035,8 @@
         "a plate",
         "chopsticks"
       ],
-      "hint": "It sits on the table at dinner."
+      "hint": "It sits on the table at dinner.",
+      "category": "objects"
     },
     {
       "id": "r075",
@@ -975,7 +1049,8 @@
         "a shadow",
         "my shadow"
       ],
-      "hint": "The sun makes it."
+      "hint": "The sun makes it.",
+      "category": "science"
     },
     {
       "id": "r076",
@@ -988,7 +1063,8 @@
         "a soap",
         "soap bar"
       ],
-      "hint": "It makes bubbles."
+      "hint": "It makes bubbles.",
+      "category": "objects"
     },
     {
       "id": "r077",
@@ -1001,7 +1077,8 @@
         "a paper",
         "newspapers"
       ],
-      "hint": "Read, not red."
+      "hint": "Read, not red.",
+      "category": "word play"
     },
     {
       "id": "r078",
@@ -1018,7 +1095,8 @@
         "headband",
         "wristband"
       ],
-      "hint": "It stretches."
+      "hint": "It stretches.",
+      "category": "word play"
     },
     {
       "id": "r079",
@@ -1030,7 +1108,8 @@
         "a cupcake",
         "cupcakes"
       ],
-      "hint": "It has icing on top."
+      "hint": "It has icing on top.",
+      "category": "word play"
     },
     {
       "id": "r080",
@@ -1041,7 +1120,8 @@
         "monkey",
         "a monkey"
       ],
-      "hint": "It lives in the trees."
+      "hint": "It lives in the trees.",
+      "category": "word play"
     },
     {
       "id": "r081",
@@ -1054,7 +1134,8 @@
         "teakettle",
         "a teakettle"
       ],
-      "hint": "It boils water."
+      "hint": "It boils water.",
+      "category": "objects"
     },
     {
       "id": "r082",
@@ -1068,7 +1149,8 @@
         "a money box",
         "coin bank"
       ],
-      "hint": "It is shaped like a farm animal."
+      "hint": "It is shaped like a farm animal.",
+      "category": "objects"
     },
     {
       "id": "r083",
@@ -1081,7 +1163,8 @@
         "a coal",
         "embers"
       ],
-      "hint": "It goes on a barbecue."
+      "hint": "It goes on a barbecue.",
+      "category": "science"
     },
     {
       "id": "r084",
@@ -1094,7 +1177,8 @@
         "dinner and lunch",
         "supper and lunch"
       ],
-      "hint": "Think about the time of day."
+      "hint": "Think about the time of day.",
+      "category": "logic"
     },
     {
       "id": "r085",
@@ -1105,7 +1189,8 @@
         "trouble",
         "debt"
       ],
-      "hint": "Parents warn you to stay out of it."
+      "hint": "Parents warn you to stay out of it.",
+      "category": "everyday"
     },
     {
       "id": "r086",
@@ -1118,7 +1203,8 @@
         "a breath",
         "my breath"
       ],
-      "hint": "You take it in and let it out."
+      "hint": "You take it in and let it out.",
+      "category": "science"
     },
     {
       "id": "r087",
@@ -1132,7 +1218,8 @@
         "sunshine",
         "sunbeams"
       ],
-      "hint": "It comes through the windows."
+      "hint": "It comes through the windows.",
+      "category": "science"
     },
     {
       "id": "r088",
@@ -1148,7 +1235,8 @@
         "a doughnut",
         "donut"
       ],
-      "hint": "Draw one without lifting your pen."
+      "hint": "Draw one without lifting your pen.",
+      "category": "logic"
     },
     {
       "id": "r089",
@@ -1164,7 +1252,8 @@
         "a tire",
         "a tyre"
       ],
-      "hint": "A bicycle has two."
+      "hint": "A bicycle has two.",
+      "category": "objects"
     },
     {
       "id": "r090",
@@ -1179,7 +1268,8 @@
         "a pack of cards",
         "pack of cards"
       ],
-      "hint": "You shuffle it."
+      "hint": "You shuffle it.",
+      "category": "objects"
     },
     {
       "id": "r091",
@@ -1191,7 +1281,8 @@
         "7",
         "the number seven"
       ],
-      "hint": "Look at the letters of the word."
+      "hint": "Look at the letters of the word.",
+      "category": "word play"
     },
     {
       "id": "r092",
@@ -1202,7 +1293,8 @@
         "alphabet",
         "the alphabet"
       ],
-      "hint": "Children sing it."
+      "hint": "Children sing it.",
+      "category": "word play"
     },
     {
       "id": "r093",
@@ -1214,7 +1306,8 @@
         "the letter g",
         "letter g"
       ],
-      "hint": "Look at the last letter."
+      "hint": "Look at the last letter.",
+      "category": "word play"
     },
     {
       "id": "r094",
@@ -1226,7 +1319,8 @@
         "the post office",
         "a post office"
       ],
-      "hint": "Letters as in mail."
+      "hint": "Letters as in mail.",
+      "category": "word play"
     },
     {
       "id": "r095",
@@ -1237,7 +1331,8 @@
         "anchor",
         "an anchor"
       ],
-      "hint": "Ships carry one."
+      "hint": "Ships carry one.",
+      "category": "objects"
     },
     {
       "id": "r096",
@@ -1248,7 +1343,8 @@
         "envelope",
         "an envelope"
       ],
-      "hint": "A letter goes inside."
+      "hint": "A letter goes inside.",
+      "category": "word play"
     },
     {
       "id": "r097",
@@ -1260,7 +1356,8 @@
         "an icicle",
         "icicles"
       ],
-      "hint": "It hangs from the roof."
+      "hint": "It hangs from the roof.",
+      "category": "nature"
     },
     {
       "id": "r098",
@@ -1273,7 +1370,8 @@
         "rug",
         "a rug"
       ],
-      "hint": "It covers the floor."
+      "hint": "It covers the floor.",
+      "category": "objects"
     },
     {
       "id": "r099",
@@ -1288,7 +1386,8 @@
         "equal",
         "they are the same"
       ],
-      "hint": "A ton is a ton."
+      "hint": "A ton is a ton.",
+      "category": "numbers"
     },
     {
       "id": "r100",
@@ -1300,7 +1399,8 @@
         "an onion",
         "onions"
       ],
-      "hint": "It is used in cooking."
+      "hint": "It is used in cooking.",
+      "category": "nature"
     },
     {
       "id": "r101",
@@ -1314,7 +1414,8 @@
         "eyes",
         "the eye"
       ],
-      "hint": "You see with it."
+      "hint": "You see with it.",
+      "category": "science"
     },
     {
       "id": "r102",
@@ -1325,7 +1426,8 @@
         "barber",
         "a barber"
       ],
-      "hint": "I shave other people."
+      "hint": "I shave other people.",
+      "category": "logic"
     },
     {
       "id": "r103",
@@ -1336,7 +1438,8 @@
         "nine",
         "9"
       ],
-      "hint": "Add them."
+      "hint": "Add them.",
+      "category": "numbers"
     },
     {
       "id": "r104",
@@ -1349,7 +1452,8 @@
         "a dictionary",
         "in the dictionary"
       ],
-      "hint": "Think alphabetical order."
+      "hint": "Think alphabetical order.",
+      "category": "word play"
     },
     {
       "id": "r105",
@@ -1360,7 +1464,8 @@
         "yesterday",
         "the past"
       ],
-      "hint": "It is already over."
+      "hint": "It is already over.",
+      "category": "everyday"
     },
     {
       "id": "r106",
@@ -1373,7 +1478,8 @@
         "brush",
         "a brush"
       ],
-      "hint": "It cleans the floor."
+      "hint": "It cleans the floor.",
+      "category": "objects"
     },
     {
       "id": "r107",
@@ -1384,7 +1490,8 @@
         "flag",
         "a flag"
       ],
-      "hint": "Countries have one."
+      "hint": "Countries have one.",
+      "category": "objects"
     },
     {
       "id": "r108",
@@ -1396,7 +1503,8 @@
         "the letter c",
         "letter c"
       ],
-      "hint": "Say it out loud."
+      "hint": "Say it out loud.",
+      "category": "word play"
     },
     {
       "id": "r109",
@@ -1408,7 +1516,8 @@
         "the letter w",
         "letter w"
       ],
-      "hint": "Spell rainbow."
+      "hint": "Spell rainbow.",
+      "category": "word play"
     },
     {
       "id": "r110",
@@ -1418,7 +1527,8 @@
       "accepted": [
         "mary"
       ],
-      "hint": "Read the first word."
+      "hint": "Read the first word.",
+      "category": "logic"
     },
     {
       "id": "r111",
@@ -1430,7 +1540,8 @@
         "the letter e",
         "letter e"
       ],
-      "hint": "Look at the spelling."
+      "hint": "Look at the spelling.",
+      "category": "word play"
     },
     {
       "id": "r112",
@@ -1445,7 +1556,8 @@
         "meter stick",
         "a meter stick"
       ],
-      "hint": "It measures three feet."
+      "hint": "It measures three feet.",
+      "category": "objects"
     },
     {
       "id": "r113",
@@ -1458,7 +1570,8 @@
         "my teeth",
         "tooth"
       ],
-      "hint": "They live in your mouth."
+      "hint": "They live in your mouth.",
+      "category": "everyday"
     },
     {
       "id": "r114",
@@ -1469,7 +1582,8 @@
         "pride",
         "your pride"
       ],
-      "hint": "It comes before a fall."
+      "hint": "It comes before a fall.",
+      "category": "everyday"
     },
     {
       "id": "r115",
@@ -1485,7 +1599,8 @@
         "on a watch",
         "telling the time"
       ],
-      "hint": "Think of hours."
+      "hint": "Think of hours.",
+      "category": "numbers"
     },
     {
       "id": "r116",
@@ -1497,7 +1612,8 @@
         "bookkeeping",
         "bookkeepers"
       ],
-      "hint": "Someone who keeps accounts."
+      "hint": "Someone who keeps accounts.",
+      "category": "word play"
     },
     {
       "id": "r117",
@@ -1507,7 +1623,8 @@
       "accepted": [
         "lounger"
       ],
-      "hint": "Someone who relaxes."
+      "hint": "Someone who relaxes.",
+      "category": "word play"
     },
     {
       "id": "r118",
@@ -1519,7 +1636,8 @@
         "a secret",
         "secrets"
       ],
-      "hint": "Whisper it."
+      "hint": "Whisper it.",
+      "category": "everyday"
     },
     {
       "id": "r119",
@@ -1530,7 +1648,8 @@
         "moon",
         "the moon"
       ],
-      "hint": "It moves the tides."
+      "hint": "It moves the tides.",
+      "category": "nature"
     },
     {
       "id": "r120",
@@ -1540,7 +1659,8 @@
       "accepted": [
         "nothing"
       ],
-      "hint": "Take each line literally."
+      "hint": "Take each line literally.",
+      "category": "logic"
     },
     {
       "id": "r121",
@@ -1554,7 +1674,8 @@
         "no hair",
         "he had no hair"
       ],
-      "hint": "Look at his head."
+      "hint": "Look at his head.",
+      "category": "logic"
     },
     {
       "id": "r122",
@@ -1569,7 +1690,8 @@
         "at night",
         "they sleep at night instead"
       ],
-      "hint": "Days and nights are different."
+      "hint": "Days and nights are different.",
+      "category": "logic"
     },
     {
       "id": "r123",
@@ -1585,7 +1707,8 @@
         "roosters can't lay eggs",
         "neither way"
       ],
-      "hint": "Think about roosters."
+      "hint": "Think about roosters.",
+      "category": "logic"
     },
     {
       "id": "r124",
@@ -1597,7 +1720,8 @@
         "a tongue",
         "your tongue"
       ],
-      "hint": "It does the tasting."
+      "hint": "It does the tasting.",
+      "category": "science"
     },
     {
       "id": "r125",
@@ -1607,7 +1731,8 @@
       "accepted": [
         "dozens"
       ],
-      "hint": "Twelve has another name."
+      "hint": "Twelve has another name.",
+      "category": "word play"
     },
     {
       "id": "r126",
@@ -1623,7 +1748,8 @@
         "three generations",
         "grandfather"
       ],
-      "hint": "Count the people."
+      "hint": "Count the people.",
+      "category": "logic"
     },
     {
       "id": "r127",
@@ -1637,7 +1763,8 @@
         "a dot",
         "a decimal"
       ],
-      "hint": "Think of 7.8."
+      "hint": "Think of 7.8.",
+      "category": "numbers"
     },
     {
       "id": "r128",
@@ -1647,7 +1774,8 @@
       "accepted": [
         "noon"
       ],
-      "hint": "It is the middle of the day."
+      "hint": "It is the middle of the day.",
+      "category": "word play"
     },
     {
       "id": "r129",
@@ -1658,7 +1786,8 @@
         "few",
         "the word few"
       ],
-      "hint": "Add two letters to me."
+      "hint": "Add two letters to me.",
+      "category": "word play"
     },
     {
       "id": "r130",
@@ -1672,7 +1801,8 @@
         "courtship",
         "partnership"
       ],
-      "hint": "It is not on the water."
+      "hint": "It is not on the water.",
+      "category": "word play"
     },
     {
       "id": "r131",
@@ -1685,7 +1815,8 @@
         "my right elbow",
         "the right elbow"
       ],
-      "hint": "Try it."
+      "hint": "Try it.",
+      "category": "logic"
     },
     {
       "id": "r132",
@@ -1701,7 +1832,8 @@
         "the horse's name was friday",
         "his horse's name is friday"
       ],
-      "hint": "What did he ride?"
+      "hint": "What did he ride?",
+      "category": "logic"
     },
     {
       "id": "r133",
@@ -1719,7 +1851,8 @@
         "she was on the bottom step",
         "she fell off the bottom rung"
       ],
-      "hint": "How high was she?"
+      "hint": "How high was she?",
+      "category": "logic"
     },
     {
       "id": "r134",
@@ -1733,7 +1866,8 @@
         "number 8",
         "the number 8"
       ],
-      "hint": "Infinity and zero."
+      "hint": "Infinity and zero.",
+      "category": "numbers"
     },
     {
       "id": "r135",
@@ -1743,7 +1877,8 @@
       "accepted": [
         "queue"
       ],
-      "hint": "You stand in one."
+      "hint": "You stand in one.",
+      "category": "word play"
     },
     {
       "id": "r136",
@@ -1754,7 +1889,8 @@
         "choice",
         "a choice"
       ],
-      "hint": "You make it."
+      "hint": "You make it.",
+      "category": "logic"
     },
     {
       "id": "r137",
@@ -1766,7 +1902,8 @@
         "a promise",
         "your word"
       ],
-      "hint": "Keep it."
+      "hint": "Keep it.",
+      "category": "everyday"
     },
     {
       "id": "r138",
@@ -1778,7 +1915,8 @@
         "a battery",
         "batteries"
       ],
-      "hint": "It powers your phone."
+      "hint": "It powers your phone.",
+      "category": "objects"
     },
     {
       "id": "r139",
@@ -1792,7 +1930,8 @@
         "it was everest",
         "mt everest"
       ],
-      "hint": "Discovery doesn't change height."
+      "hint": "Discovery doesn't change height.",
+      "category": "nature"
     },
     {
       "id": "r140",
@@ -1802,7 +1941,8 @@
       "accepted": [
         "smiles"
       ],
-      "hint": "Look between the first and last letters."
+      "hint": "Look between the first and last letters.",
+      "category": "word play"
     },
     {
       "id": "r141",
@@ -1815,7 +1955,8 @@
         "a voice",
         "my voice"
       ],
-      "hint": "You use it to talk."
+      "hint": "You use it to talk.",
+      "category": "everyday"
     },
     {
       "id": "r142",
@@ -1827,7 +1968,8 @@
         "the letter s",
         "september"
       ],
-      "hint": "Think of the months."
+      "hint": "Think of the months.",
+      "category": "everyday"
     },
     {
       "id": "r143",
@@ -1839,7 +1981,8 @@
         "the letter n",
         "nine"
       ],
-      "hint": "Count from one."
+      "hint": "Count from one.",
+      "category": "numbers"
     },
     {
       "id": "r144",
@@ -1853,7 +1996,8 @@
         "the american president",
         "the president of the united states"
       ],
-      "hint": "It is a famous house."
+      "hint": "It is a famous house.",
+      "category": "logic"
     },
     {
       "id": "r145",
@@ -1863,7 +2007,8 @@
       "accepted": [
         "heroine"
       ],
-      "hint": "He, her, hero."
+      "hint": "He, her, hero.",
+      "category": "word play"
     },
     {
       "id": "r146",
@@ -1877,7 +2022,8 @@
         "yellow",
         "egg yolks are yellow"
       ],
-      "hint": "What colour is a yolk?"
+      "hint": "What colour is a yolk?",
+      "category": "word play"
     },
     {
       "id": "r147",
@@ -1891,7 +2037,8 @@
         "son",
         "the speakers son"
       ],
-      "hint": "My father's son is me."
+      "hint": "My father's son is me.",
+      "category": "logic"
     },
     {
       "id": "r148",
@@ -1903,7 +2050,8 @@
         "a pea",
         "peas"
       ],
-      "hint": "It grows in a pod."
+      "hint": "It grows in a pod.",
+      "category": "word play"
     }
   ],
   "referee_prompt": "You are the referee of a riddle duel between two pets. You are given the riddle, the canonical answer and accepted variants, and each pet's reply. First decide whether each reply names the correct answer, allowing synonyms and the accepted variants. If exactly one is correct, that pet wins. If neither is correct, declare a draw. If both are correct you must still pick a winner: prefer the reply that states the answer plainly and early, with less rambling and no hedging; if one adds a short, correct reason and the other does not, the reasoned one wins. Declare a draw between two correct replies only when they are practically identical. Reply with JSON: {\"winner\": \"A\" | \"B\" | \"draw\", \"reason\": one sentence in plain words a child could follow}.",
