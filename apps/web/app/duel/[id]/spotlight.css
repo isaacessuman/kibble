@@ -107,6 +107,17 @@
 
 .sp-actions { display: flex; gap: 10px; flex-wrap: wrap; }
 .sp-actions > * { flex: 1 1 180px; }
+.sp-replay { display: inline-flex; align-items: center; justify-content: center; gap: 8px; white-space: nowrap; }
+.sp-replay svg { width: 18px; height: 18px; }
+/* the replay's play button, over a finished duel's picture */
+.sp-play { position: absolute; inset: 0; z-index: 3; display: flex; flex-direction: column; align-items: center; justify-content: flex-start; padding-top: 11% !important; gap: 10px; border: 0; padding: 0; background: rgba(31, 26, 46, .12); cursor: pointer; transition: background .2s ease; }
+.sp-play:hover { background: rgba(31, 26, 46, .22); }
+.sp-play:focus-visible { outline: 3px solid var(--kibble); outline-offset: -6px; }
+.sp-play__disc { width: 76px; height: 76px; border-radius: 999px; display: grid; place-items: center; background: var(--kibble); color: var(--on-kibble); box-shadow: 0 10px 28px rgba(31, 26, 46, .35); transition: transform .2s ease; }
+.sp-play__disc svg { width: 32px; height: 32px; margin-left: 4px; }
+.sp-play:hover .sp-play__disc { transform: scale(1.08); }
+.sp-play__label { font-weight: 800; font-size: 15px; color: #1f1a2e; background: rgba(255, 250, 240, .92); padding: 6px 14px; border-radius: 999px; }
+@media (max-width: 640px) { .sp-play__disc { width: 60px; height: 60px; } .sp-play__disc svg { width: 26px; height: 26px; } .sp-play__label { font-size: 13px; } }
 .sp-fine { font-size: 13px; color: var(--ink-soft); line-height: 1.5; }
 
 .sp-pick { display: flex; gap: 12px; align-items: center; text-align: left; width: 100%; background: var(--cream-000); border: 2px solid transparent; border-radius: 18px; padding: 10px 12px; font: inherit; color: inherit; cursor: pointer; min-height: 56px; }

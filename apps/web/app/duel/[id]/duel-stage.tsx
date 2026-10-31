@@ -171,7 +171,9 @@ export function DuelStage({ duel: initialDuel, transcript: initialTranscript, pe
   );
 }
 
-function Stage({ mode, A, B, bubbles, winner, pills }: { mode: "stage" | "tie" | "win"; A: Lite; B: Lite; bubbles?: { a?: React.ReactNode; b?: React.ReactNode }; winner?: Side | null; pills?: React.ReactNode }) {
+const PLAY = <svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5.5v13a1 1 0 0 0 1.5.86l10.5-6.5a1 1 0 0 0 0-1.72L9.5 4.64A1 1 0 0 0 8 5.5z" /></svg>;
+
+function Stage({ mode, A, B, bubbles, winner, pills, onPlay }: { mode: "stage" | "tie" | "win"; A: Lite; B: Lite; bubbles?: { a?: React.ReactNode; b?: React.ReactNode }; winner?: Side | null; pills?: React.ReactNode; onPlay?: () => void }) {
   const art = mode === "tie" ? "/duel/tie.webp" : mode === "win" ? "/duel/win.webp" : "/duel/stage.webp";
   const cls = (s: Side) => `sp-pet sp-pet--${s} ${mode === "win" ? (winner === s ? "sp-pet--winner" : "sp-pet--loser") : ""}`;
   return (
@@ -188,6 +190,13 @@ function Stage({ mode, A, B, bubbles, winner, pills }: { mode: "stage" | "tie" |
         </div>
       ))}
       {pills && <div className="sp-pills">{pills}</div>}
+      {/* a finished duel: play its replay from the picture, like a video */}
+      {onPlay && (
+        <button type="button" className="sp-play" onClick={onPlay} aria-label="Watch the replay">
+          <span className="sp-play__disc">{PLAY}</span>
+          <span className="sp-play__label">Watch the replay</span>
+        </button>
+      )}
     </div>
   );
 }
@@ -444,7 +453,7 @@ function Show({ duelId, rounds, final, locking, A, B, stake, pot, mineA, mineB, 
 
   return (
     <>
-      <Stage mode={mode} A={A} B={B} winner={w === "draw" ? null : w} bubbles={mode === "win" ? undefined : bubbles}
+      <Stage mode={mode} A={A} B={B} winner={w === "draw" ? null : w} bubbles={mode === "win" ? undefined : bubbles} onPlay={beat === "result" && final ? () => go("count", 0) : undefined}
         pills={<>{beat === "result" ? <span className="sp-pill sp-pill--ink">{W ? `${W.name} wins` : "A draw"}</span> : <span className={`sp-pill ${live ? "sp-pill--live" : "sp-pill--ink"}`}>{live && <i />}{live ? "Live" : "Replay"} · {roundPill}</span>}<span className="sp-pill sp-num">Pot {pot} NEAR</span></>} />
       <div className="sp-body">
         <section className="sp-card" aria-live="polite">
@@ -536,9 +545,9 @@ function ResultCard({ t, A, B, stake, mineA, mineB, onReplay }: { t: DuelTranscr
       {sudden && <Rounds t={t} A={A} B={B} />}
       <div className="sp-actions">
         <a className="kb-btn kb-btn--primary" href={`/arena?opponent=${encodeURIComponent(mineA ? B.id : A.id)}`}>{mineWon || mineA || mineB ? "Rematch" : "Challenge a pet"}</a>
+        <button type="button" className="kb-btn kb-btn--secondary sp-replay" onClick={onReplay}>{PLAY}Watch the replay</button>
         <a className="kb-btn kb-btn--secondary" href={`https://x.com/intent/post?text=${encodeURIComponent(`${A.name} vs ${B.name} in a Kibble riddle duel on @NEARProtocol:`)}&url=${encodeURIComponent(`https://playkibble.com/duel/${t.duelId}`)}`}>Share</a>
       </div>
-      <button type="button" className="kb-btn kb-btn--ghost kb-btn--sm" style={{ alignSelf: "center" }} onClick={onReplay}>Watch it again</button>
     </>
   );
 }
