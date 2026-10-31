@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Strip } from "@/components/kibble";
 import { KeySheet } from "@/components/duel-key-sheet";
+import { AutoAcceptCard } from "@/components/auto-accept-card";
 import { cutoutFor } from "@/lib/looks";
 import { money, type Pet } from "@/lib/pets";
 import { loadSession } from "@/lib/session";
@@ -192,6 +193,7 @@ export function ArenaClient({ open, pets, recent, ladder = [], featured = null }
                 </>
               )}
             </section>
+            {mine && !signer.isGuestPet(mine.id) && <AutoAcceptCard pet={{ id: mine.id, name: mine.name, level: mine.level }} />}
           </div>
 
           <aside className="stack" style={{ gap: 20 }}>

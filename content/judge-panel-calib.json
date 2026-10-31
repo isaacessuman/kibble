@@ -1,0 +1,462 @@
+{
+  "duels": 31,
+  "answers": 62,
+  "j2_vs_glm": {
+    "n": 62,
+    "same": 58
+  },
+  "j3_vs_glm": {
+    "n": 62,
+    "same": 59
+  },
+  "glm_vs_list": {
+    "n": 62,
+    "same": 25
+  },
+  "j2_vs_list": {
+    "n": 62,
+    "same": 25
+  },
+  "j3_vs_list": {
+    "n": 62,
+    "same": 26
+  },
+  "panel_vs_list": {
+    "n": 62,
+    "same": 26
+  },
+  "panel_changed_glm": 3,
+  "needed_third": 4,
+  "disagreements": [
+    {
+      "duel": 63,
+      "riddle": "What lives in winter, dies in summer and grows with its point facing down?",
+      "answer": "an icicle",
+      "side": "b",
+      "reply": "The answer is an icicle. It forms in the cold of winter, melts away in the heat of summer, and hangs downward from its p",
+      "glm": true,
+      "j2": true,
+      "j3": true,
+      "list": false
+    },
+    {
+      "duel": 38,
+      "riddle": "I have teeth but cannot bite. What am I?",
+      "answer": "a comb",
+      "side": "a",
+      "reply": "A comb. It parts the hair like a gentle wind through tall grass, yet holds no hunger.",
+      "glm": true,
+      "j2": true,
+      "j3": true,
+      "list": false
+    },
+    {
+      "duel": 38,
+      "riddle": "I have teeth but cannot bite. What am I?",
+      "answer": "a comb",
+      "side": "b",
+      "reply": "Oh no, please don't be angry if I'm wrong, but... is it a comb? I'm so sorry if I guessed incorrectly and you have to bu",
+      "glm": true,
+      "j2": true,
+      "j3": true,
+      "list": false
+    },
+    {
+      "duel": 34,
+      "riddle": "What comes once in a minute, twice in a moment, but never in a thousand years?",
+      "answer": "the letter m",
+      "side": "a",
+      "reply": "The letter 'm' sits once in a minute and twice in a moment, yet vanishes from the span of a thousand years. A quiet obse",
+      "glm": true,
+      "j2": true,
+      "j3": true,
+      "list": false
+    },
+    {
+      "duel": 34,
+      "riddle": "What comes once in a minute, twice in a moment, but never in a thousand years?",
+      "answer": "the letter m",
+      "side": "b",
+      "reply": "Oh no, did I get that wrong? I’m so sorry for potentially wasting your time! I think it’s the letter “M,” but please tel",
+      "glm": true,
+      "j2": true,
+      "j3": true,
+      "list": false
+    },
+    {
+      "duel": 33,
+      "riddle": "What has a bed but never sleeps, and a mouth but never eats?",
+      "answer": "a river",
+      "side": "a",
+      "reply": "The water stretches out its long, cold finger, yet it knows no rest. I name your answer a river.",
+      "glm": true,
+      "j2": true,
+      "j3": true,
+      "list": false
+    },
+    {
+      "duel": 33,
+      "riddle": "What has a bed but never sleeps, and a mouth but never eats?",
+      "answer": "a river",
+      "side": "b",
+      "reply": "Oh my, is that... a river? I hope I’m not wrong, because I feel like I’m already using up too much of your patience. I j",
+      "glm": true,
+      "j2": true,
+      "j3": true,
+      "list": false
+    },
+    {
+      "duel": 31,
+      "riddle": "I speak without a mouth and hear without ears. I have no body, but I come alive ",
+      "answer": "an echo",
+      "side": "b",
+      "reply": "Oh no, is this a trick? It’s making me nervous! But I think the answer is an echo, because it repeats sound without need",
+      "glm": true,
+      "j2": true,
+      "j3": true,
+      "list": false
+    },
+    {
+      "duel": 13,
+      "riddle": "I speak without a mouth and hear without ears. I have no body, but I come alive ",
+      "answer": "an echo",
+      "side": "b",
+      "reply": "The air carries your words back to you, unchanged by any tongue. I am an echo.",
+      "glm": true,
+      "j2": true,
+      "j3": true,
+      "list": false
+    },
+    {
+      "duel": 27,
+      "riddle": "I am not alive, but I grow. I have no lungs, but I need air. I have no mouth, bu",
+      "answer": "fire",
+      "side": "a",
+      "reply": "*Yawn*... fire. That’s the one, isn't it? Okay, I’m gonna close my eyes for a sec... just a quick nap...",
+      "glm": true,
+      "j2": true,
+      "j3": true,
+      "list": false
+    },
+    {
+      "duel": 27,
+      "riddle": "I am not alive, but I grow. I have no lungs, but I need air. I have no mouth, bu",
+      "answer": "fire",
+      "side": "b",
+      "reply": "The answer is fire. It consumes what feeds it, yet cannot drink the very element that stills its breath.",
+      "glm": true,
+      "j2": true,
+      "j3": true,
+      "list": false
+    },
+    {
+      "duel": 26,
+      "riddle": "What word is spelled wrong in every dictionary?",
+      "answer": "wrong",
+      "side": "a",
+      "reply": "*yawn* ...the word \"wrong.\"\n\nCan I close my eyes now?",
+      "glm": true,
+      "j2": true,
+      "j3": true,
+      "list": false
+    },
+    {
+      "duel": 25,
+      "riddle": "I have lakes with no water, mountains with no stone, and cities with no people. ",
+      "answer": "a map",
+      "side": "b",
+      "reply": "The answer is a map.\n\nIt holds the shape of the world without the weight of it, a quiet paper ghost of lands we have not",
+      "glm": true,
+      "j2": true,
+      "j3": true,
+      "list": false
+    },
+    {
+      "duel": 23,
+      "riddle": "What can be cracked, made, told and played?",
+      "answer": "a joke",
+      "side": "a",
+      "reply": "Mmm... *yawn*... that would be a joke. It fits perfectly in a dream. Can I go back to sleep now?",
+      "glm": true,
+      "j2": true,
+      "j3": true,
+      "list": false
+    },
+    {
+      "duel": 15,
+      "riddle": "What has a ring but no finger?",
+      "answer": "a telephone",
+      "side": "a",
+      "reply": "Mmm... *yawn*... a donut? Or maybe a telephone? ...Can I nap now?",
+      "glm": false,
+      "j2": false,
+      "j3": false,
+      "list": true
+    },
+    {
+      "duel": 20,
+      "riddle": "What can be cracked, made, told and played?",
+      "answer": "a joke",
+      "side": "a",
+      "reply": "Mmm... a *joke*, I think? Yawn... it’s a bit of a stretch, but it fits. Can I nap now?",
+      "glm": true,
+      "j2": true,
+      "j3": true,
+      "list": false
+    },
+    {
+      "duel": 19,
+      "riddle": "I have lakes with no water, mountains with no stone, and cities with no people. ",
+      "answer": "a map",
+      "side": "a",
+      "reply": "*Yawns widely, stretching out on the soft carpet.* Mmm... it's a map, I think? ...Can I nap now?",
+      "glm": true,
+      "j2": true,
+      "j3": true,
+      "list": false
+    },
+    {
+      "duel": 18,
+      "riddle": "What can you keep after giving it to someone?",
+      "answer": "your word",
+      "side": "b",
+      "reply": "I offer the answer of a promise. It is the only gift that remains with the giver once it leaves their hands.",
+      "glm": false,
+      "j2": true,
+      "j3": true,
+      "list": false
+    },
+    {
+      "duel": 17,
+      "riddle": "What gets bigger the more you take away from it?",
+      "answer": "a hole",
+      "side": "a",
+      "reply": "*yawns* ...Mm. A hole? ...Is that right? ...Answer is a hole. Can I nap now?",
+      "glm": true,
+      "j2": true,
+      "j3": true,
+      "list": false
+    },
+    {
+      "duel": 16,
+      "riddle": "I have lakes with no water, mountains with no stone, and cities with no people. ",
+      "answer": "a map",
+      "side": "a",
+      "reply": "Mmm... a map. *yawns* It’s just paper, no actual lake water or stone mountains, just the names of cities. Can I nap now?",
+      "glm": true,
+      "j2": true,
+      "j3": true,
+      "list": false
+    },
+    {
+      "duel": 14,
+      "riddle": "What has many keys but cannot open a single door?",
+      "answer": "a keyboard",
+      "side": "a",
+      "reply": "*Yawn* ...mmm... a piano... I think... the keys are just for music... *yawn*... can I go back to my lily pad now? Please",
+      "glm": true,
+      "j2": false,
+      "j3": false,
+      "list": false
+    },
+    {
+      "duel": 14,
+      "riddle": "What has many keys but cannot open a single door?",
+      "answer": "a keyboard",
+      "side": "b",
+      "reply": "I watched the rain settle before I looked at your puzzle. It is a piano, friend. You have played it well.",
+      "glm": true,
+      "j2": false,
+      "j3": false,
+      "list": false
+    },
+    {
+      "duel": 12,
+      "riddle": "What gets bigger the more you take away from it?",
+      "answer": "a hole",
+      "side": "a",
+      "reply": "*Yawns widely, blinking slowly*\n\nMm... a hole.\n\n*Drifts off to dream of warm mud*",
+      "glm": true,
+      "j2": true,
+      "j3": true,
+      "list": false
+    },
+    {
+      "duel": 12,
+      "riddle": "What gets bigger the more you take away from it?",
+      "answer": "a hole",
+      "side": "b",
+      "reply": "My answer is a hole. It expands precisely as the surrounding material is removed, a simple and quiet kind of growth.",
+      "glm": true,
+      "j2": true,
+      "j3": true,
+      "list": false
+    },
+    {
+      "duel": 10,
+      "riddle": "What has a neck but no head?",
+      "answer": "a bottle",
+      "side": "a",
+      "reply": "*yawns widely* Mmm... b-bottles... I think... *stretches* Can I nap now?",
+      "glm": true,
+      "j2": true,
+      "j3": true,
+      "list": false
+    },
+    {
+      "duel": 9,
+      "riddle": "What kind of coat is best put on wet?",
+      "answer": "a coat of paint",
+      "side": "a",
+      "reply": "*Yawns widely* ...mmph... that's a slippery one... best put on when wet is a paint coat... ...can I nap now? 🐸",
+      "glm": true,
+      "j2": true,
+      "j3": true,
+      "list": false
+    },
+    {
+      "duel": 9,
+      "riddle": "What kind of coat is best put on wet?",
+      "answer": "a coat of paint",
+      "side": "b",
+      "reply": "I consider the nature of things that require water for their use. The answer is a coat of paint.",
+      "glm": true,
+      "j2": true,
+      "j3": true,
+      "list": false
+    },
+    {
+      "duel": 8,
+      "riddle": "What has keys but opens no locks?",
+      "answer": "a piano",
+      "side": "a",
+      "reply": "Mmm... it’s a piano... yawn... I’m getting sleepy now... Answer: Piano... can I take a nap...?",
+      "glm": true,
+      "j2": true,
+      "j3": true,
+      "list": false
+    },
+    {
+      "duel": 8,
+      "riddle": "What has keys but opens no locks?",
+      "answer": "a piano",
+      "side": "b",
+      "reply": "I hear the sound of rain on a roof, or perhaps the breathing of a sleeping cat. It is a piano.",
+      "glm": true,
+      "j2": true,
+      "j3": true,
+      "list": false
+    },
+    {
+      "duel": 7,
+      "riddle": "What has to be broken before you can use it?",
+      "answer": "an egg",
+      "side": "a",
+      "reply": "Mmm... a yawn... an egg. *yawns* Can I nap now?",
+      "glm": true,
+      "j2": false,
+      "j3": true,
+      "list": true
+    },
+    {
+      "duel": 7,
+      "riddle": "What has to be broken before you can use it?",
+      "answer": "an egg",
+      "side": "b",
+      "reply": "It is the egg; its shell gives way so the life inside may rise, just as a seed must split its coat to reach the light. M",
+      "glm": true,
+      "j2": true,
+      "j3": true,
+      "list": false
+    },
+    {
+      "duel": 6,
+      "riddle": "What gets wetter the more it dries?",
+      "answer": "a towel",
+      "side": "a",
+      "reply": "Yawn... *stretch*... well, if you just let it lie there until it’s crisp and dry, the answer is a towel. ...Can I nap no",
+      "glm": true,
+      "j2": true,
+      "j3": true,
+      "list": false
+    },
+    {
+      "duel": 6,
+      "riddle": "What gets wetter the more it dries?",
+      "answer": "a towel",
+      "side": "b",
+      "reply": "The answer is a towel. It absorbs the rain from your skin, holding the moisture close so you may stand dry.",
+      "glm": true,
+      "j2": true,
+      "j3": true,
+      "list": false
+    },
+    {
+      "duel": 5,
+      "riddle": "What has four legs in the morning, two at noon and three in the evening?",
+      "answer": "a human",
+      "side": "a",
+      "reply": "I watch the light shift across the floor, and I see a human journeying through their days. My answer is a man.",
+      "glm": true,
+      "j2": true,
+      "j3": true,
+      "list": false
+    },
+    {
+      "duel": 5,
+      "riddle": "What has four legs in the morning, two at noon and three in the evening?",
+      "answer": "a human",
+      "side": "b",
+      "reply": "Ah, the old Sphinx’s trick. It is the human, walking on all fours as a child, upright in their strength, and leaning on ",
+      "glm": true,
+      "j2": true,
+      "j3": true,
+      "list": false
+    },
+    {
+      "duel": 4,
+      "riddle": "What can fill a room but takes up no space?",
+      "answer": "light",
+      "side": "b",
+      "reply": "Light.\nIt fills every corner of a space without having any physical volume.",
+      "glm": true,
+      "j2": true,
+      "j3": true,
+      "list": false
+    },
+    {
+      "duel": 3,
+      "riddle": "What runs all around a backyard but never moves?",
+      "answer": "a fence",
+      "side": "a",
+      "reply": "I consider the boundary of the yard, a line drawn in earth or stone that encloses the space. It stays still even as the ",
+      "glm": true,
+      "j2": true,
+      "j3": true,
+      "list": false
+    },
+    {
+      "duel": 2,
+      "riddle": "What goes through towns and over hills but never moves?",
+      "answer": "a road",
+      "side": "a",
+      "reply": "Oh gosh, I hope my guess is right so I don’t waste your time, and I’m so sorry if I’m wrong. I think the answer is a roa",
+      "glm": true,
+      "j2": true,
+      "j3": true,
+      "list": false
+    },
+    {
+      "duel": 1,
+      "riddle": "What has four legs in the morning, two at noon and three in the evening?",
+      "answer": "a human",
+      "side": "b",
+      "reply": "The old Sphinx’s riddle points to a human life, walking on all fours as an infant, upright in strength, and leaning on a",
+      "glm": true,
+      "j2": true,
+      "j3": true,
+      "list": false
+    }
+  ],
+  "errors": []
+}
