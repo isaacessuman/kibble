@@ -1,0 +1,30 @@
+/* The ledger: summary sentence and bars, four totals, then the statement with filters. */
+.lg{display:flex;flex-direction:column;gap:20px;padding-bottom:72px}
+.lg>section{width:min(820px,100% - 32px);margin-inline:auto;box-sizing:border-box;min-width:0}
+.lg-sum{display:flex;flex-direction:column;gap:12px;margin-top:32px}
+.lg-sum h2{margin:0;text-wrap:balance}
+.lg-sum p{margin:0;max-width:62ch}
+.lg-bars{display:flex;flex-direction:column;gap:6px;margin-top:6px}
+.lg-bar{display:flex;height:14px;border-radius:var(--radius-pill);overflow:hidden;background:var(--cream-200)}
+.lg-bar span{display:block;height:100%}
+.lg-bar__won{background:var(--mint-fill)}
+.lg-bar__fed{background:var(--kibble)}
+.lg-bar__spent{background:var(--coral-fill)}
+.lg-key{display:flex;gap:16px;flex-wrap:wrap;color:var(--ink-soft);margin-bottom:6px}
+.lg-dot{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:6px;vertical-align:-1px}
+.lg-dot--won{background:var(--mint-fill)}.lg-dot--fed{background:var(--kibble)}.lg-dot--spent{background:var(--coral-fill)}
+.lg-tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px}
+.lg-tile{display:flex;flex-direction:column;gap:4px;background:var(--cream-100);border-radius:var(--radius-md);padding:14px 16px;min-width:0}
+.lg-tile b{font-family:var(--font-display);font-size:22px;font-weight:600}
+.lg-list{display:flex;flex-direction:column;gap:12px}
+.lg-filters{display:flex;gap:8px;flex-wrap:wrap}
+.lg-rows{list-style:none;margin:0;padding:0}
+.lg-row{display:grid;grid-template-columns:64px minmax(0,1fr) auto auto;gap:12px;align-items:baseline;padding:10px 0;border-top:1px solid var(--cream-200)}
+.lg-row__text{font-weight:600;min-width:0;overflow-wrap:anywhere}
+.lg-row__amt{font-family:var(--font-mono);font-weight:500;white-space:nowrap}
+.lg-row__amt--in{color:var(--mint)}.lg-row__amt--out{color:var(--coral)}
+.lg-row__tx{color:var(--kibble-deep);text-decoration:none;font-weight:800}
+.lg-row__tx:hover{text-decoration:underline}
+.lg-foot{margin:4px 0 0}
+.lg-empty{width:min(820px,100% - 32px);margin:32px auto 0}
+@media (max-width:600px){.lg-row{grid-template-columns:minmax(0,1fr) auto auto;row-gap:2px}.lg-row__day{grid-column:1 / -1}}

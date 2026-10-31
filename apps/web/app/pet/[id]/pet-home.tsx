@@ -304,7 +304,7 @@ export function PetHome({ pet: initial, history = [], lastReceipt = null, others
             <h1 className="display-lg">{pet.name}</h1>
             <KibbleBar filled={kibble} amount={money(balance)} name={pet.name} size="lg" />
             <div className="row small muted" style={{ justifyContent: "center", gap: 16 }}>
-              <span>{cap(pet.species)}</span><span>{pet.ageDays} {pet.ageDays === 1 ? "day" : "days"} old</span>
+              <span>{cap(pet.species)}</span><span>{pet.ageDays} {pet.ageDays === 1 ? "day" : "days"} old</span><a href={`/pet/${pet.id}/ledger`}>Ledger</a>
             </div>
             <div className="stack" style={{ width: "100%", gap: 6 }}>
               <div className="row small" style={{ justifyContent: "space-between" }}>

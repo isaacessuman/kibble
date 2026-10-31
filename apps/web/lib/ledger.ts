@@ -100,7 +100,7 @@ export function entriesOf(tx: FnTx, t: number): { entries: Array<[string, Entry]
       }
     }
     // thoughts charged before the contract logged a "thought" event: the call's own pet and cost
-    for (const c of calls) if (c.method === "charge_inference" && !seen.has("thought")) add(c.args.pet_id, { kind: "thought", amount: str(c.args.cost), dir: -1, note: "A thought (charged before thoughts were logged)" });
+    for (const c of calls) if (c.method === "charge_inference" && !seen.has("thought")) add(c.args.pet_id, { kind: "thought", amount: str(c.args.cost), dir: -1, note: "A thought" });
     // the arena's calls into the pets contract: duel and job stakes, and who they went to
     if (r.receipt.predecessor_id !== ARENA) continue;
     for (const { method, args } of calls) {
@@ -108,8 +108,8 @@ export function entriesOf(tx: FnTx, t: number): { entries: Array<[string, Entry]
       else if (method === "unlock") add(args.pet_id, { kind: "stake-back", amount: str(args.amount), dir: 0, note: "Stake released" });
       else if (method === "pay_from_locked") {
         const to = (args.to ?? {}) as Record<string, unknown>;
-        add(args.from_pet, { kind: "paid", amount: str(args.amount), dir: -1, note: to.kind === "pet" ? `Paid to pet #${to.pet_id} (${to.reason ?? "arena"})` : to.kind === "treasury" ? "Referee's fee" : `Paid to ${to.account_id ?? to.kind}` });
-        if (to.kind === "pet") add(to.pet_id, { kind: "won", amount: str(args.amount), dir: 1, who: `pet #${args.from_pet}`, note: to.reason === "duel_win" ? `Won a duel against pet #${args.from_pet}` : `From pet #${args.from_pet} (${to.reason ?? "arena"})` });
+        add(args.from_pet, { kind: "paid", amount: str(args.amount), dir: -1, note: to.kind === "pet" ? (to.reason === "duel_win" ? `Lost a duel to pet #${to.pet_id}` : `Paid to pet #${to.pet_id} for a job`) : to.kind === "treasury" ? "Referee's fee for a duel" : `Paid to ${to.account_id ?? to.kind} for a job` });
+        if (to.kind === "pet") add(to.pet_id, { kind: "won", amount: str(args.amount), dir: 1, who: `pet #${args.from_pet}`, note: to.reason === "duel_win" ? `Won a duel against pet #${args.from_pet}` : `Paid by pet #${args.from_pet} for a job` });
       }
     }
   }
