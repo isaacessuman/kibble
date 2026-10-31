@@ -6,7 +6,8 @@ import { KibbleBar, Strip } from "@/components/kibble";
 import { ARENA, PETS } from "@/lib/guest-sign";
 import type { MarketListing, Offer } from "@/lib/market";
 import { DEFAULT_FEES, priceToBook, split, type MarketFees } from "@/lib/market-math";
-import { money, nearUsd, type Pet } from "@/lib/pets";
+import { FORMS } from "@/lib/care-rules";
+import { dailyCapNear, money, nearUsd, personalityFor, thoughtNear, tierFor, ITEM_NAMES, type Pet } from "@/lib/pets";
 import { describeTxError, nearToYocto, useWallet } from "@/lib/wallet";
 import { describe, StallArt } from "../street-client";
 
@@ -26,8 +27,10 @@ function Shield() {
   return <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M12 3l7 3v6c0 4.5-3 7.5-7 9-4-1.5-7-4.5-7-9V6z" /><path d="m9 12 2 2 4-4" /></svg>;
 }
 
-export function StallClient({ pet, book, savings, listing, offers, wanted, live, market, fees, heldUntil }: {
-  pet: Pet; book: string; savings: string; listing: MarketListing | null; offers: Offer[]; wanted: Offer[]; live: boolean; market: string; fees: MarketFees | null; heldUntil: number | null;
+export type PetHistory = { owners: Array<{ owner: string; since: number; how: string }>; totals: { fed: string; won: string; spent: string; saved: string } };
+
+export function StallClient({ pet, book, savings, listing, offers, wanted, live, market, fees, heldUntil, past }: {
+  pet: Pet; book: string; savings: string; listing: MarketListing | null; offers: Offer[]; wanted: Offer[]; live: boolean; market: string; fees: MarketFees | null; heldUntil: number | null; past: PetHistory | null;
 }) {
   const router = useRouter();
   const wallet = useWallet();
@@ -131,6 +134,7 @@ export function StallClient({ pet, book, savings, listing, offers, wanted, live,
             <div className="ms-card" style={{ padding: 16, borderRadius: 20 }}><span className="label muted">Savings jar</span><div className="ms-num" style={{ fontSize: 22 }}>{fmt(near(savings))}</div></div>
             <div className="ms-card" style={{ padding: 16, borderRadius: 20 }}><span className="label muted">Record</span><div className="ms-num" style={{ fontSize: 22 }}>{pet.duelWins + pet.duelLosses > 0 ? `${pet.duelWins}–${pet.duelLosses}` : "No duels"}</div></div>
           </div>
+          <AboutPet pet={pet} past={past} />
           <div className="ms-card" style={{ display: "flex", flexDirection: "column", gap: 4 }}>
             <span className="label muted" style={{ marginBottom: 6 }}>What comes with {pet.name}</span>
             <div className="ms-row"><span className="body">Kibble in the bowl and savings jar</span><span className="ms-num">{fmt(bookN)} NEAR</span></div>
@@ -256,5 +260,61 @@ export function StallClient({ pet, book, savings, listing, offers, wanted, live,
         </div>
       )}
     </main>
+  );
+}
+
+const when = (ms: number) => new Date(ms).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" });
+
+/* Everything a buyer weighs, on the stall itself: who the pet is, how far it has grown, what its thinking costs,
+   how it fights and works, how it has been cared for, its family, what it wears, and who has owned it. */
+function AboutPet({ pet, past }: { pet: Pet; past: PetHistory | null }) {
+  const p = personalityFor(pet.personality);
+  const tier = tierFor(pet.level);
+  const duels = pet.duelWins + pet.duelLosses;
+  const items = [...new Set([...(pet.wardrobe ?? []), ...(pet.outfit ?? [])])].map((i) => ITEM_NAMES[i] ?? cap(i));
+  const owners = past?.owners ?? [];
+  const Row = ({ k, children }: { k: string; children: React.ReactNode }) => (
+    <div className="ms-row" style={{ alignItems: "flex-start", gap: 16 }}>
+      <span className="small muted" style={{ flex: "0 0 112px", fontWeight: 800 }}>{k}</span>
+      <span className="body" style={{ flex: 1, minWidth: 0, textAlign: "right" }}>{children}</span>
+    </div>
+  );
+  return (
+    <div className="ms-card" style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+      <span className="label muted" style={{ marginBottom: 6 }}>Before you buy {pet.name}</span>
+      {p && <Row k="Personality"><b>{p.name}</b><br /><span className="small muted">{p.tagline}</span></Row>}
+      <Row k="Level">
+        <b>Level {pet.level}</b>{pet.form ? ` · grew up ${FORMS[pet.form].name.toLowerCase()}` : ""}
+        <br /><span className="small muted">{pet.xp} of {pet.xpToNext} XP to level {pet.level + 1}</span>
+      </Row>
+      <Row k="Its brain">
+        {tier.name}: {tier.model}
+        <br /><span className="small muted">{thoughtNear(pet.level)} NEAR a thought from its bowl, at most {dailyCapNear(pet.level).toFixed(2)} NEAR a day</span>
+      </Row>
+      <Row k="Duels">{duels === 0 ? "None yet" : <>{pet.duelWins} won, {pet.duelLosses} lost <span className="small muted">({Math.round((pet.duelWins / duels) * 100)}% wins)</span></>}</Row>
+      <Row k="Jobs">{pet.jobsDone === 0 ? "None yet" : <>{pet.jobsDone} done, earned {money(pet.earnedUsd)}{pet.rating > 0 ? ` · rated ${pet.rating}` : ""}</>}</Row>
+      <Row k="Care">
+        <span style={{ textTransform: "capitalize" }}>{pet.mood}</span>{pet.abandoned ? " · abandoned" : ""}
+        <br /><span className="small muted">{(pet.quietDays ?? 0) === 0 ? "Fed or talked to today" : `Last fed or talked to ${pet.quietDays} ${pet.quietDays === 1 ? "day" : "days"} ago`} · fed by {pet.fedBy} {pet.fedBy === 1 ? "person" : "people"}</span>
+      </Row>
+      {past && (
+        <Row k="Money so far">
+          <span className="small">Fed {fmt(near(past.totals.fed))} · won {fmt(near(past.totals.won))} · spent {fmt(near(past.totals.spent))} NEAR</span>
+        </Row>
+      )}
+      <Row k="Family">
+        {pet.parents ? <>Child of <a href={`/market/${pet.parents[0]}`}>#{pet.parents[0]}</a> and <a href={`/market/${pet.parents[1]}`}>#{pet.parents[1]}</a></> : "First generation"}
+        <br /><span className="small muted">{pet.children ? `${pet.children} ${pet.children === 1 ? "child" : "children"}` : "No children yet"}{pet.studFee ? ` · offered for breeding at ${fmt(near(pet.studFee))} NEAR` : ""}</span>
+      </Row>
+      <Row k="Wardrobe">{items.length ? items.join(", ") : "Nothing yet"}{pet.trait ? <><br /><span className="small muted">Rare trait: {cap(pet.trait)}</span></> : null}</Row>
+      {owners.length > 0 && (
+        <Row k={owners.length === 1 ? "Owner" : `${owners.length} owners`}>
+          {[...owners].reverse().slice(0, 4).map((o, i) => (
+            <span key={i} style={{ display: "block" }}>{o.owner} <span className="small muted">since {when(o.since)}</span></span>
+          ))}
+          {owners.length > 4 && <span className="small muted">and {owners.length - 4} before</span>}
+        </Row>
+      )}
+    </div>
   );
 }

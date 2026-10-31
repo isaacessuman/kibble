@@ -3,6 +3,7 @@ import { notFound } from "next/navigation";
 import { Nav } from "@/components/kibble";
 import { livePet } from "@/lib/live";
 import { allListings, bookOf, MARKET, marketStats, matches, offersFor, statOffers } from "@/lib/market";
+import { ledgerOf } from "@/lib/ledger";
 import { getPetView, near, PETS } from "@/lib/near";
 import { validPetId } from "@/lib/ratelimit";
 import { StallClient } from "./stall-client";
@@ -21,7 +22,7 @@ export async function generateMetadata({ params }: { params: Promise<{ id: strin
 export default async function Stall({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   if (!validPetId(id)) notFound();
-  const [pet, view, listings, offers, wanted, stats, hold] = await Promise.all([livePet(id), getPetView(id), allListings(), offersFor(id), statOffers(), marketStats(), (near().view(PETS, "market_hold_of", { pet_id: id }) as Promise<string | null>).catch(() => null)]);
+  const [pet, view, listings, offers, wanted, stats, hold, ledger] = await Promise.all([livePet(id), getPetView(id), allListings(), offersFor(id), statOffers(), marketStats(), (near().view(PETS, "market_hold_of", { pet_id: id }) as Promise<string | null>).catch(() => null), ledgerOf(id).catch(() => null)]);
   const heldUntil = hold && BigInt(hold) / 1_000_000n > BigInt(Date.now()) ? Number(BigInt(hold) / 1_000_000n) : null;
   if (!pet || !view) notFound();
   const book = bookOf(view as typeof view & { savings?: string }).toString();
@@ -39,6 +40,7 @@ export default async function Stall({ params }: { params: Promise<{ id: string }
         market={MARKET}
         fees={stats?.config ?? null}
         heldUntil={heldUntil}
+        past={ledger ? { owners: ledger.owners.map((o) => ({ owner: o.owner, since: o.since, how: o.how })), totals: ledger.totals } : null}
       />
     </>
   );
