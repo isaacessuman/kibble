@@ -23,7 +23,11 @@ function useTyped(text: string, on: boolean, speed = 18) {
 }
 
 /** A drawn duel's riddle, checked on the server against the chain (app/duel/[id]/page.tsx). */
-export type DrawCheck = { pool: string; index: number; size: number; seed: string; ok: boolean; why?: string; decided?: { line: string; ok: boolean } };
+export type DrawCheck = {
+  pool: string; index: number; size: number; seed: string; ok: boolean; why?: string; decided?: { line: string; ok: boolean };
+  /** a sudden-death duel: each later round's draw checked the same way */
+  rounds?: Array<{ round: number; pool: string; index: number; size: number; ok: boolean; why?: string }>;
+};
 
 export function DuelStage({ duel: initialDuel, transcript: initialTranscript, names, drawCheck }: { duel: Duel; transcript: DuelTranscript | null; names?: { a: string; b: string }; drawCheck?: DrawCheck | null }) {
   const [beat, setBeat] = useState(0);
@@ -118,6 +122,23 @@ export function DuelStage({ duel: initialDuel, transcript: initialTranscript, na
                 <div className="stack kb-stage__verdict" style={{ gap: 6 }}>
                   <span className="label" style={{ color: "var(--gold)" }}>Verdict</span>
                   <span className="body">{t.referee.reason}</span>
+                </div>
+              )}
+              {beat >= 2 && t.rounds && t.rounds.length > 1 && (
+                <div className="stack" style={{ gap: 10, textAlign: "left", width: "100%" }}>
+                  <span className="label muted">Sudden death: both right plays another riddle</span>
+                  {t.rounds.map((r) => {
+                    const chk = r.round > 1 ? drawCheck?.rounds?.find((x) => x.round === r.round) : null;
+                    return (
+                      <div key={r.round} className="card stack" style={{ gap: 4 }}>
+                        <span className="small muted">Round {r.round} · {["easy", "medium", "hard"][r.pool] ?? "riddle"}{chk ? ` · ${chk.ok ? "✓ drawn on chain" : `✗ ${chk.why}`}` : ""}</span>
+                        <span className="body">{r.riddle.text}</span>
+                        <span className="small">{r.correct.a ? "✓" : "✗"} {t.pets.a.name}: {r.answers.a}</span>
+                        <span className="small">{r.correct.b ? "✓" : "✗"} {t.pets.b.name}: {r.answers.b}</span>
+                        <span className="small muted">Answer: {r.riddle.answer}. {r.reason}</span>
+                      </div>
+                    );
+                  })}
                 </div>
               )}
               <div className="row" style={{ gap: 8 }}>

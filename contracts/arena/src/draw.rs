@@ -107,6 +107,25 @@ pub fn pick(seed: &[u8], size: u32) -> u32 {
     (u64::from_be_bytes(h[..8].try_into().unwrap()) % size as u64) as u32
 }
 
+/// The pool round `round` of a sudden-death duel draws from: the duel's pool for round 1, one harder each
+/// round after, hard at most (lib/duel-pools.ts roundPool).
+pub fn round_pool(pool: u8, round: u8) -> u8 {
+    (pool as u32 + round.saturating_sub(1) as u32).min(POOLS as u32 - 1) as u8
+}
+
+/// The index a later round's seed gives: `pick`, stepped past (index + 1, mod size) any index an earlier
+/// round drew from the same pool, so a duel never asks one riddle twice while the pool has another
+/// (lib/duel-pools.ts roundPick).
+pub fn pick_fresh(seed: &[u8], size: u32, taken: &[u32]) -> u32 {
+    let mut i = pick(seed, size);
+    if (taken.len() as u32) < size {
+        while taken.contains(&i) {
+            i = (i + 1) % size;
+        }
+    }
+    i
+}
+
 /// The root of `leaves` (tests: the same tree the app builds).
 #[cfg(test)]
 pub fn root(leaves: &[[u8; 32]]) -> [u8; 32] {

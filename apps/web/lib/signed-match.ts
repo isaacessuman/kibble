@@ -11,7 +11,11 @@ import type { Decision } from "./duel-rule";
    No server-only imports, so the tests can drive it with a fake signer and an in-memory store. */
 
 export type Keep = { get<T>(key: string): Promise<T | null>; insert(key: string, data: unknown): Promise<boolean> };
-export type Verdict = { winner: "a" | "b" | "draw"; reason: string; proof: MatchProof; decision?: Decision };
+export type Verdict = {
+  winner: "a" | "b" | "draw"; reason: string; proof: MatchProof; decision?: Decision;
+  /** a sudden-death round: who was read first and the judge's ruling on each pet */
+  round?: { order: Decision["order"]; correct: { a: boolean; b: boolean } };
+};
 export type Signers = {
   answer(signer: PinnedSigner, slot: string, pet: string, riddle: string): Promise<AnswerProof>;
   verdict(signer: PinnedSigner, slot: string, petA: string, petB: string, riddle: RiddleReveal, replyA: string, replyB: string): Promise<Verdict>;
@@ -66,17 +70,20 @@ export async function playSignedMatch(
   return playSigned(deps, { slot: m.slot, a: m.a, b: m.b, signerA: m.pet, signerB: m.pet, referee: m.referee, riddle: m.riddle, answerKey: (pet) => answerKey(m.week, m.slot, pet), verdictKey: verdictKey(m.week, m.slot) });
 }
 
-export const duelAnswerKey = (duelId: number, pet: string) => `misc-duel-signed-${duelId}-pet-${pet}`;
-export const duelVerdictKey = (duelId: number) => `misc-duel-signed-${duelId}-verdict`;
+/** Round 1's keys are a coin-toss duel's; a sudden-death duel's later rounds add "-r<round>". */
+export const duelAnswerKey = (duelId: number, pet: string, round = 1) => `misc-duel-signed-${duelId}${round > 1 ? `-r${round}` : ""}-pet-${pet}`;
+export const duelVerdictKey = (duelId: number, round = 1) => `misc-duel-signed-${duelId}${round > 1 ? `-r${round}` : ""}-verdict`;
 
 /** Play one signed duel (arena, verifiability 28 Oct): each pet answers with the pet-answer enclave of its
     own brain size pinned at accept, then the pinned duel referee judges exactly those answers. `label` is
-    "<arena>:duel:<id>" (the arena's `duel_signers` view gives it). Kept and retried like a Sunday match. */
+    "<arena>:duel:<id>" (the arena's `duel_signers` view gives it); a sudden-death round passes its
+    `round` and its own label (lib/duel-rule.ts roundLabel). Kept and retried like a Sunday match. */
 export async function playSignedDuel(
   deps: { keep: Keep; sign: Signers; retry?: RetryOpts },
-  d: { duelId: number; label: string; a: string; b: string; signerA: PinnedSigner; signerB: PinnedSigner; referee: PinnedSigner; riddle: RiddleReveal },
+  d: { duelId: number; round?: number; label: string; a: string; b: string; signerA: PinnedSigner; signerB: PinnedSigner; referee: PinnedSigner; riddle: RiddleReveal },
 ): Promise<{ pa: AnswerProof; pb: AnswerProof; v: Verdict }> {
-  return playSigned(deps, { slot: d.label, a: d.a, b: d.b, signerA: d.signerA, signerB: d.signerB, referee: d.referee, riddle: d.riddle, answerKey: (pet) => duelAnswerKey(d.duelId, pet), verdictKey: duelVerdictKey(d.duelId) });
+  const round = d.round ?? 1;
+  return playSigned(deps, { slot: d.label, a: d.a, b: d.b, signerA: d.signerA, signerB: d.signerB, referee: d.referee, riddle: d.riddle, answerKey: (pet) => duelAnswerKey(d.duelId, pet, round), verdictKey: duelVerdictKey(d.duelId, round) });
 }
 
 async function playSigned(

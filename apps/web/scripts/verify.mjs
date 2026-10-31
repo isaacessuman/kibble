@@ -10,7 +10,8 @@
    - the arena's duel riddle pools are the published bank, and every drawn duel's riddle is the leaf at
      the pick its block's randomness gave (and the one the duel settled with);
    - every judged duel (30 Oct rule) was read in the order its seed set, and its winner follows from the
-     judge's signed flags and, when both pets were right, the seed's tie-break;
+     judge's signed flags and, when both pets were right, the seed's tie-break; a sudden-death duel (31 Oct)
+     the same for every round, each drawn on chain with its own seed, and its winner from the rounds;
    - which admin rulings are announced and waiting, and which keys can still upgrade a contract.
    Usage: pnpm verify            (or: node apps/web/scripts/verify.mjs --site https://playkibble.com) */
 
@@ -58,6 +59,15 @@ const pre3 = (r) => `riddle3:${lp(r.id)}${lp(r.text)}${lp(r.answer)}${r.accepted
 const leaf = (r) => sha(Buffer.concat([Buffer.from([0]), Buffer.from(pre3(r), "utf8")]));
 const node = (l, r) => sha(Buffer.concat([Buffer.from([1]), l, r]));
 function root(leaves) { let lv = leaves; while (lv.length > 1) { const nx = []; for (let i = 0; i < lv.length; i += 2) nx.push(i + 1 < lv.length ? node(lv[i], lv[i + 1]) : lv[i]); lv = nx; } return (lv[0] ?? Buffer.alloc(32)).toString("hex"); }
+function merkle(r, index, size, proof, rootHex) {
+  if (index >= size) return false;
+  let h = leaf(r), i = index, n = size, k = 0;
+  while (n > 1) {
+    if (!(i === n - 1 && n % 2 === 1)) { const s = proof[k++]; if (!s || !/^[0-9a-f]{64}$/.test(s)) return false; h = i % 2 === 0 ? node(h, Buffer.from(s, "hex")) : node(Buffer.from(s, "hex"), h); }
+    i = Math.floor(i / 2); n = Math.ceil(n / 2);
+  }
+  return k === proof.length && h.toString("hex") === rootHex;
+}
 function picks(seedHex, p) {
   const seed = Buffer.from(seedHex, "hex"), out = [];
   p.plan.forEach((pool, k) => {
@@ -185,8 +195,9 @@ const contentOf = (responseText) => JSON.parse(responseText).choices[0].message.
 async function judgedDuel(id, seed, duel) {
   const chainWinner = duel.winner;
   const pins = await tryView(ARENA, "duel_signers", { duel_id: Number(id) });
-  if (!pins || pins.rule !== 2) return null;
+  if (!pins || (pins.rule !== 2 && pins.rule !== 3)) return null;
   const t = (await fetch(`${SITE}/api/duel/${id}`).then((r) => r.json()).catch(() => null))?.transcript?.signed;
+  if (pins.rule === 3) return suddenDeath(id, duel, pins, t);
   if (!t?.verdict || !t.answers) return `duel ${id}: its signed calls aren't published`;
   for (const [side, call, signer] of [["pet A", t.answers.a, pins.pet_a], ["pet B", t.answers.b, pins.pet_b], ["the judge", t.verdict, pins.referee]]) {
     if ((await signerOf(signer.model, call)) !== signer.address.toLowerCase()) return `duel ${id}: ${side}'s call isn't signed by its pinned enclave`;
@@ -203,6 +214,52 @@ async function judgedDuel(id, seed, duel) {
   if (winner !== chainWinner) return `duel ${id}: the rule gives ${winner}, the chain says ${chainWinner}`;
   const how = ca !== cb ? `only ${winner.toUpperCase()} right` : !ca ? "both wrong, a draw" : `both right, the seed picked ${winner.toUpperCase()}`;
   return { ok: `duel ${id}: read ${bFirst ? "B" : "A"} first as its seed set; ${how}` };
+}
+
+// --- sudden death (rule 3, 31 Oct): signed::decide_rounds, round_label and draw::pick_fresh
+const MAX_ROUNDS = 3;
+const roundLabel = (label, r) => (r <= 1 ? label : `${label}:round:${r}`);
+const roundPick = (seed, size, taken) => {
+  let i = picks(seed, { sizes: [size], plan: [0] })[0];
+  if (taken.length < size) while (taken.includes(i)) i = (i + 1) % size;
+  return i;
+};
+/** A sudden-death duel again: every round's draw against the chain (seed → pick, the riddle its leaf),
+    every call signed by its pinned enclave and naming its round, each judge read in that round's seed
+    order, and the winner from the rounds' flags. */
+async function suddenDeath(id, duel, pins, t) {
+  const rounds = t?.rounds;
+  if (!rounds?.length) return `duel ${id}: its rounds aren't published`;
+  const chain = (await tryView(ARENA, "duel_round_draws", { duel_id: Number(id) })) ?? [];
+  const flags = [];
+  for (const [i, r] of rounds.entries()) {
+    const n = i + 1, c = chain.find((x) => x.round === n);
+    if (!c?.seed || c.seed !== r.draw.seed || c.index !== r.draw.index || c.root !== r.draw.root) return `duel ${id}: round ${n}'s draw isn't the chain's`;
+    const taken = chain.filter((x) => x.round < n && x.pool === c.pool).map((x) => x.index);
+    if ((n === 1 ? picks(c.seed, { sizes: [c.size], plan: [0] })[0] : roundPick(c.seed, c.size, taken)) !== c.index) return `duel ${id}: round ${n}'s seed gives another riddle`;
+    if (!merkle(r.riddle, c.index, c.size, r.draw.proof, c.root)) return `duel ${id}: round ${n}'s riddle isn't that leaf of its pool`;
+    for (const [side, call, signer] of [["pet A", r.answers.a, pins.pet_a], ["pet B", r.answers.b, pins.pet_b], ["the judge", r.verdict, pins.referee]]) {
+      if ((await signerOf(signer.model, call)) !== signer.address.toLowerCase()) return `duel ${id}: round ${n}, ${side}'s call isn't signed by its pinned enclave`;
+    }
+    const a = contentOf(r.answers.a.response_text), b = contentOf(r.answers.b.response_text);
+    const label = roundLabel(pins.label, n);
+    const qa = JSON.parse(JSON.parse(r.answers.a.request_text).messages[1].content), qb = JSON.parse(JSON.parse(r.answers.b.request_text).messages[1].content);
+    if (qa.market !== label || qb.market !== label || qa.riddle !== r.riddle.text || qb.riddle !== r.riddle.text) return `duel ${id}: round ${n}'s answers aren't to its riddle and round`;
+    const bFirst = seedBit(c.seed, "order");
+    const q = JSON.parse(JSON.parse(r.verdict.request_text).messages[1].content);
+    if (q.duel !== label || q.pet_1 !== (bFirst ? duel.pet_b : duel.pet_a) || q.reply_1 !== (bFirst ? b : a) || q.reply_2 !== (bFirst ? a : b)) return `duel ${id}: round ${n}'s judge didn't read the answers in the order its seed set`;
+    const v = JSON.parse(contentOf(r.verdict.response_text).replace(/^[^{]*/, "").replace(/[^}]*$/, ""));
+    const flag = (x) => (typeof x === "boolean" ? x : /^(true|yes)$/i.test(String(x)));
+    const [c1, c2] = [flag(v.correct_1), flag(v.correct_2)];
+    flags.push({ a: bFirst ? c2 : c1, b: bFirst ? c1 : c2 });
+  }
+  const last = flags[flags.length - 1], n = flags.length;
+  if (flags.slice(0, -1).some((f) => !(f.a && f.b))) return `duel ${id}: a round after the deciding one was played`;
+  if (last.a && last.b && n < MAX_ROUNDS) return `duel ${id}: both right in round ${n}, but no round ${n + 1}`;
+  const winner = last.a !== last.b ? (last.a ? "a" : "b") : "draw";
+  if (winner !== duel.winner) return `duel ${id}: the rounds give ${winner}, the chain says ${duel.winner}`;
+  const how = last.a !== last.b ? `only ${winner.toUpperCase()} right in round ${n}` : last.a ? `both right in all ${n} rounds, a draw` : `both wrong in round ${n}, a draw`;
+  return { ok: `duel ${id}: ${n} round${n === 1 ? "" : "s"}, each drawn on chain and read in its seed's order; ${how}` };
 }
 
 async function duelDraws() {

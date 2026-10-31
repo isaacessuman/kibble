@@ -6,6 +6,7 @@
    The contract (upgrade 13) opens a market at these prices with a pricing-only tilt and reserves its true
    worst case, b·ln(1/p_min). To keep each market's stake near what it was, b shrinks as the odds spread
    (at most 1.5× the even-odds stake). */
+import { MAX_ROUNDS } from "./duel-rule";
 import brainOdds from "@content/brain-odds.json";
 import duelOdds from "@content/duel-odds.json";
 import signedOdds from "@content/signed-odds.json";
@@ -123,14 +124,22 @@ export const riddleOpening = (level: number, signed = false) => {
 };
 
 /** A duel: the riddle's difficulty follows the two pets' average level (lib/arena.ts duelRiddle). Duels are
-    judged right or wrong per pet (the arena's duel_judge rule, 30 Oct): one right wins, both right is a coin
-    flip from the draw, both wrong is a draw and the market voids. So a pet's chance, given a winner, comes
-    from the two brains' measured crack rates alone. */
+    judged right or wrong per pet (the arena's duel_judge rule). Sudden death (31 Oct): one right wins;
+    both right plays another round, drawn from the next harder pool (lib/duel-pools.ts roundPool), up to
+    MAX_ROUNDS; both wrong in a round, or both right in every round, is a draw and the market voids. So a
+    pet's chance, given a winner, is its chance to be the only one right in the round that decides, from
+    the two brains' measured crack rates at each round's difficulty. */
 export const duelOpening = (la: number, lb: number) => {
   const avg = Math.round((la + lb) / 2);
-  const d: 1 | 2 | 3 = avg >= 10 ? 3 : avg >= 4 ? 2 : 1;
-  const pa = crackRate(la, d), pb = crackRate(lb, d);
-  const a = pa * (1 - pb) + 0.5 * pa * pb, b = pb * (1 - pa) + 0.5 * pa * pb;
+  const d0 = avg >= 10 ? 3 : avg >= 4 ? 2 : 1;
+  let a = 0, b = 0, tied = 1;
+  for (let round = 1; round <= MAX_ROUNDS; round++) {
+    const d = Math.min(3, d0 + round - 1) as 1 | 2 | 3;
+    const pa = crackRate(la, d), pb = crackRate(lb, d);
+    a += tied * pa * (1 - pb);
+    b += tied * pb * (1 - pa);
+    tied *= pa * pb;
+  }
   const p = a + b > 0 ? a / (a + b) : 0.5;
   return toPpm([p, 1 - p], 0.05);
 };

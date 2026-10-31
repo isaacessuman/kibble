@@ -37,6 +37,18 @@ export const poolFor = (levelA: number, levelB: number) => {
 /** The index a seed gives in a pool of `size`: the arena's `draw::pick` (odds `draw::picks`, one slot). */
 export const duelPick = (seedHex: string, size: number) => poolPicks(seedHex, { roots: [""], sizes: [size], plan: [0] })[0];
 
+/** The pool round `round` of a sudden-death duel draws from (`draw::round_pool`): the duel's pool for
+    round 1, one harder each round after, hard at most. */
+export const roundPool = (pool: number, round: number) => Math.min(pool + Math.max(round - 1, 0), 2);
+
+/** A later round's index (`draw::pick_fresh`): the seed's pick, stepped past (index + 1, mod size) any
+    index an earlier round drew from the same pool, while the pool has another riddle. */
+export function roundPick(seedHex: string, size: number, taken: number[]): number {
+  let i = duelPick(seedHex, size);
+  if (taken.length < size) while (taken.includes(i)) i = (i + 1) % size;
+  return i;
+}
+
 /** The drawn riddle and its Merkle proof, refusing pools that aren't the ones the duel pinned. */
 export function drawnDuelRiddle(draw: { pool: number; root: string; size: number; index: number; pools_version?: number }): { riddle: Riddle; proof: string[] } {
   const p = duelPools(draw.pools_version);
