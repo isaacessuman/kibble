@@ -9,6 +9,7 @@
 import brainOdds from "@content/brain-odds.json";
 import duelOdds from "@content/duel-odds.json";
 import signedOdds from "@content/signed-odds.json";
+import { winProb } from "./elo-math";
 
 /* The signed path (odds upgrade 10, live since 26 Oct): in riddle-of-the-day and Sunday markets every pet
    answers with the same pinned model at temperature 0, whatever its level, so the brain-tier rates above
@@ -126,14 +127,27 @@ export const riddleOpening = (level: number, signed = false) => {
     judged right or wrong per pet (the arena's duel_judge rule, 30 Oct): one right wins, both right is a coin
     flip from the draw, both wrong is a draw and the market voids. So a pet's chance, given a winner, comes
     from the two brains' measured crack rates alone. */
-export const duelOpening = (la: number, lb: number) => {
+export const duelOpening = (la: number, lb: number, elo?: DuelElo) => {
   const avg = Math.round((la + lb) / 2);
   const d: 1 | 2 | 3 = avg >= 10 ? 3 : avg >= 4 ? 2 : 1;
   const pa = crackRate(la, d), pb = crackRate(lb, d);
   const a = pa * (1 - pb) + 0.5 * pa * pb, b = pb * (1 - pa) + 0.5 * pa * pb;
-  const p = a + b > 0 ? a / (a + b) : 0.5;
+  const brain = a + b > 0 ? a / (a + b) : 0.5;
+  const w = elo ? eloWeight(elo) : 0;
+  const p = (1 - w) * brain + w * winProb(elo?.a.rating ?? 1200, elo?.b.rating ?? 1200);
   return toPpm([p, 1 - p], 0.05);
 };
+
+/** The two pets' skill ratings (lib/elo.ts) and how many counted games each has behind it. */
+export type DuelElo = { a: { rating: number; games: number }; b: { rating: number; games: number } };
+/** How much a duel's opening price leans on the skill ratings (31 Oct) rather than the brains' measured
+    rates: by the thinner record of the two, n/(n+10), never past 3/4. Two pets with no counted duels open
+    on their brains alone; two with 10 duels each open halfway; the measured brains always keep a quarter.
+    The Elo chance is 1/(1+10^((Rb−Ra)/400)). The 5% floor on each side (toPpm) still holds. */
+export function eloWeight(e: DuelElo): number {
+  const n = Math.max(0, Math.min(e.a.games, e.b.games));
+  return Math.min(0.75, n / (n + 10));
+}
 
 /** The seeding of a bracket of `n`: round-1 positions holding seed indexes (0 = strongest), built back
     from the final so seed 1 and 2 can only meet in it, with the contract's pairing (adjacent pairs, an odd

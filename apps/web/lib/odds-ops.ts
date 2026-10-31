@@ -19,6 +19,7 @@ import { pickRiddle, type Riddle } from "./riddles";
 import { RIDDLE_DAY_DIFFICULTY, depthB, duelOpening, riddleOpening, seasonOpening, stakeOf, sundayOpening, sundayOpeningRandomSeats, tiltedB } from "./opening-odds";
 import { SEASONS, seasonMarket, standings } from "./season";
 import { checkAlerts } from "./odds-alerts";
+import { duelElo } from "./elo";
 import { holdOf, holdingMarkets } from "./odds-holds";
 import { buildPools, drawnRiddle, type PoolSet } from "./riddle-pool";
 
@@ -199,7 +200,7 @@ async function featured(now: number): Promise<string> {
   if (!ps || !fs) return "featured skipped: missing keys";
   // the market must be fundable before the duel exists: the house key can't cancel a duel it made,
   // so a market that then fails to open would strand the duel and its stake until it expires
-  if (!(await canFund((await sizing("duel", 2, duelOpening(petA.level, petB.level), DUEL_B)).stake))) return "featured skipped: the house pool can't fund a duel market (fund the pool)";
+  if (!(await canFund((await sizing("duel", 2, duelOpening(petA.level, petB.level, await duelElo(petA.id, petB.id)), DUEL_B)).stake))) return "featured skipped: the house pool can't fund a duel market (fund the pool)";
   if (!(await insertDoc(mark, "misc", { at: now, a: petA.id, b: petB.id } satisfies Slot).catch(() => false))) return "featured slot taken by another run";
   let outcome: unknown;
   try {
@@ -299,8 +300,9 @@ async function openFeatured(mark: string, s: Slot, duelId: number, bell: number,
   if (!(await marketForDuel(duelId).catch(() => null))) {
     if (now >= bell - MIN_MARKET_LIFE) return `featured: too close to the bell to open duel #${duelId}'s market`;
     await snapshot(snapKey.duel(duelId), [petA, petB]);
-    // upgrade 13: the market opens at the measured odds of these two brains, not at 50/50
-    const prices = duelOpening(petA.level, petB.level);
+    // upgrade 13: the market opens at the measured odds of these two brains, not at 50/50, leaning on the
+    // pets' skill ratings as their records grow (31 Oct, lib/opening-odds.ts eloWeight)
+    const prices = duelOpening(petA.level, petB.level, await duelElo(petA.id, petB.id));
     const { o } = await sizing("duel", 2, prices, DUEL_B);
     await openDuelMarket(duelId, petA.id, petB.id, bell, HOUSE_BARRED, o);
   }

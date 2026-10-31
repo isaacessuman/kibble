@@ -5,6 +5,7 @@ import { Badge, Button, Nav, PageHero, StatTile, LeafBadge } from "@/components/
 import { money, renderFor, selfSustaining, thoughtNear, tierFor } from "@/lib/pets";
 import { livePet, livePets } from "@/lib/live";
 import { pendingChallenge } from "@/lib/arena";
+import { ratingOf } from "@/lib/elo";
 import { PetHome } from "./pet-home";
 import { Diary } from "./diary";
 import { Family } from "./family";
@@ -34,7 +35,7 @@ export default async function PetPage({ params }: { params: Promise<{ id: string
   if (has3d(pet.species)) preload(`/pets/3d/${pet.species}.glb`, { as: "fetch", crossOrigin: "anonymous" });
   const live = true;
   // the pet remembers the conversation; show the recent part so coming back feels like coming back
-  const [memory, all, challenge] = await Promise.all([loadMemory(pet.id), livePets("oldest"), pendingChallenge(pet.id)]);
+  const [memory, all, challenge, skill] = await Promise.all([loadMemory(pet.id), livePets("oldest"), pendingChallenge(pet.id), ratingOf(pet.id).catch(() => null)]);
   const others = all.filter((p) => p.id !== pet.id);
   // the care log: note today's hunger, grow up at level 5, and read the record for the calendar
   await snapshot(pet.id, pet.mood).catch(() => undefined);
@@ -66,7 +67,7 @@ export default async function PetPage({ params }: { params: Promise<{ id: string
         <a className="kb-badge-link" href={`/pet/${pet.id}/ledger`} aria-label={`${pet.name}'s ledger: ${money(pet.balanceUsd)} in the bowl`}><Badge tone="money">{money(pet.balanceUsd)} in the bowl ›</Badge></a>
         {selfSustaining(pet) && <LeafBadge />}
         <Badge tone="neutral">Level {pet.level}</Badge>
-        <a className="kb-badge-link" href={`/pet/${pet.id}/ledger?show=duels`} aria-label={`${pet.name}'s duels in its ledger: ${pet.duelWins} won, ${pet.duelLosses} lost`}><Badge tone="neutral">{pet.duelWins} – {pet.duelLosses} in duels ›</Badge></a>
+        <a className="kb-badge-link" href={`/pet/${pet.id}/ledger?show=duels`} aria-label={`${pet.name}'s duels in its ledger: ${pet.duelWins} won, ${pet.duelLosses} lost${skill?.games ? `, rated ${skill.rating}${skill.form ? `, form ${skill.form}` : ""}` : ""}`}><Badge tone="neutral">{pet.duelWins} – {pet.duelLosses} in duels{skill?.games ? ` · rated ${skill.rating}${skill.form ? ` · ${skill.form}` : ""}` : ""} ›</Badge></a>
       </PageHero>
       <div style={{ height: 24 }} />
       <PetHome pet={form ? { ...pet, form } : pet} live={live} history={history} lastReceipt={lastReceipt} others={others} challenge={challenge ? { id: challenge.id, from: all.find((p) => p.id === challenge.pet_a)?.name ?? `pet #${challenge.pet_a}`, stake: challenge.stake } : null} />
