@@ -4,7 +4,10 @@ import { seasonFieldAt } from "./season";
 import { ODDS_UPGRADE7_FROM } from "./odds-upgrade";
 import { randomBytes } from "node:crypto";
 import { InMemoryKeyStore, Near } from "near-kit";
-import { ARENA, BRAIN, NETWORK, PETS, brainForPets, forget, getPetView, getPetsOf, getPetsPage, getTotalPets, near, type PetView } from "./near";
+import { ARENA, BRAIN, NETWORK, PETS, brainForAutoAccept, brainForPets, forget, getPetView, getPetsOf, getPetsPage, getTotalPets, near, type PetView } from "./near";
+import { spotlightPets } from "./spotlight";
+import { autoAcceptOf } from "./auto-accept";
+import { autoAcceptRefusal } from "./auto-accept-rules";
 import { arenaCall, arenaDraws, commitDuelRiddle, commitPosted, drawHold, duelsForPet, getDuel, petAnswer, runDuel } from "./arena";
 import { dropSnapUnlessOpened, snapLevel, snapLevels, snapshot, snapKey } from "./odds-snap";
 import { BARRED_CAP, fitBarred } from "./odds-field";
@@ -149,8 +152,9 @@ function dueBell(now: number): number | null {
 }
 
 /** A featured slot's claim and how far it got: "creating" (claimed, create_duel sent), then the duel's
-    id once known, then `bell` once its market is open, then `accepted`. */
-type Slot = { at: number; a: string; b: string; duel?: number; bell?: number; accepted?: boolean };
+    id once known, then `bell` once its market is open, then `accepted`. `spot`: the owner of a spotlight
+    pet (lib/spotlight.ts) on side B, barred from the market and accepted for through their auto-accept. */
+type Slot = { at: number; a: string; b: string; duel?: number; bell?: number; accepted?: boolean; spot?: string };
 
 async function featured(now: number): Promise<string> {
   const bell = dueBell(now);
@@ -163,7 +167,7 @@ async function featured(now: number): Promise<string> {
     if (had.duel && had.bell && had.accepted === false && now < bell) {
       const d = await getDuel(had.duel).catch(() => null);
       if (d?.status === "open" && fs) {
-        await fs.call(ARENA, "accept_duel", { duel_id: had.duel }, { gas: "120 Tgas" });
+        await acceptFeatured(had, had.duel, fs);
         await putDoc(mark, "misc", { ...had, accepted: true });
         return `featured: duel #${had.duel} accepted on retry`;
       }
@@ -185,13 +189,30 @@ async function featured(now: number): Promise<string> {
   // a pet already locked in a duel or a job can't stake again (pets: "Pet is in a duel or job"), which is
   // what "the challenger's stake didn't lock" was: house pets are often mid-challenge
   const fit = (p: PetView) => p.mood !== "asleep" && BigInt(p.balance) >= BigInt(STAKE) * 3n && BigInt(p.locked ?? "0") === 0n;
-  const a = house.filter(fit), b = guests.filter(fit);
-  if (!a.length || !b.length) return `featured skipped: needs an awake pet on ${PLAYERS} and on ${FEATURED_OWNER}`;
+  const a = house.filter(fit);
+  // players' spotlight pets (lib/spotlight.ts) come first when one fits: awake, a stake to spare, nothing
+  // locked, and on-chain auto-accept rules that would take this very duel against some house pet
+  const spots = await spotlightPets().catch(() => [] as Array<{ petId: string; owner: string }>);
+  const spotOwner = new Map<string, string>();
+  const spotPets: PetView[] = [];
+  for (const sp of spots) {
+    const v = await getPetView(sp.petId).catch(() => null);
+    if (!v || !fit(v) || a.some((x) => x.id === v.id)) continue;
+    const rules = await autoAcceptOf(v.id).catch(() => null);
+    if (!rules || rules.owner !== sp.owner) continue;
+    const fits = a.some((x) => !autoAcceptRefusal({ id: 0, pet_a: x.id, pet_b: v.id, owner_a: PLAYERS, stake: STAKE, status: "open" }, rules, { a: x.level, b: v.level }, 0));
+    if (fits) { spotPets.push(v); spotOwner.set(v.id, sp.owner); }
+  }
+  const b = spotPets.length ? spotPets : guests.filter(fit);
+  if (!a.length || !b.length) return `featured skipped: needs an awake pet on ${PLAYERS} and on ${FEATURED_OWNER} (or a spotlight pet)`;
   const slot = Math.floor(bell / 3_600_000);
   // a fair fight (Isaac, 27 Oct): the pairs with the same brain come first, then the closest levels,
   // and the bells take turns among those, so a level 8 isn't put up against a level 1 when it needn't be
   const tier = (l: number) => (l >= 10 ? 3 : l >= 5 ? 2 : 1);
-  const pairs = a.flatMap((x) => b.filter((y) => y.id !== x.id).map((y) => ({ x, y, gap: Math.abs(tier(x.level) - tier(y.level)) * 100 + Math.abs(x.level - y.level) })));
+  // a spotlight pet is paired only with house pets its owner's rules would accept (level gap, stake)
+  const ok = async (x: PetView, y: PetView) => !spotOwner.has(y.id) || !autoAcceptRefusal({ id: 0, pet_a: x.id, pet_b: y.id, owner_a: PLAYERS, stake: STAKE, status: "open" }, await autoAcceptOf(y.id).catch(() => null), { a: x.level, b: y.level }, Number(await near().view(ARENA, "pair_duels", { pet_a: x.id, pet_b: y.id }).catch(() => 0)));
+  const raw = a.flatMap((x) => b.filter((y) => y.id !== x.id).map((y) => ({ x, y, gap: Math.abs(tier(x.level) - tier(y.level)) * 100 + Math.abs(x.level - y.level) })));
+  const pairs = (await Promise.all(raw.map(async (q) => ((await ok(q.x, q.y)) ? q : null)))).filter((q): q is (typeof raw)[number] => !!q);
   if (!pairs.length) return "featured skipped: no pair of different pets";
   const best = Math.min(...pairs.map((q) => Math.floor(q.gap / 100)));
   const fair = pairs.filter((q) => Math.floor(q.gap / 100) === best).sort((q, r) => q.gap - r.gap || Number(q.x.id) - Number(r.x.id) || Number(q.y.id) - Number(r.y.id));
@@ -204,13 +225,14 @@ async function featured(now: number): Promise<string> {
   const draw = await takesDraw();
   const elo = await duelElo(petA.id, petB.id);
   if (!(await canFund((await sizing("duel", draw ? 3 : 2, draw ? duelOpening3(petA.level, petB.level, elo) : duelOpening(petA.level, petB.level, elo), DUEL_B)).stake))) return "featured skipped: the house pool can't fund a duel market (fund the pool)";
-  if (!(await insertDoc(mark, "misc", { at: now, a: petA.id, b: petB.id } satisfies Slot).catch(() => false))) return "featured slot taken by another run";
+  const spot = spotOwner.get(petB.id);
+  if (!(await insertDoc(mark, "misc", { at: now, a: petA.id, b: petB.id, ...(spot ? { spot } : {}) } satisfies Slot).catch(() => false))) return "featured slot taken by another run";
   let outcome: unknown;
   try {
     outcome = await ps.call(ARENA, "create_duel", { pet_a: petA.id, pet_b: petB.id, stake: STAKE }, { gas: "80 Tgas" });
   } catch (e) {
     // nothing was made unless the chain says so: look for it, and free the slot if it isn't there
-    return resumeFeatured(mark, { at: now, a: petA.id, b: petB.id }, bell, now, fs, e);
+    return resumeFeatured(mark, { at: now, a: petA.id, b: petB.id, ...(spot ? { spot } : {}) }, bell, now, fs, e);
   }
   // create_duel returns only whether the stake locked; the id is in the arena's log ("duel N open")
   const made = duelIdFromOutcome(outcome);
@@ -218,8 +240,8 @@ async function featured(now: number): Promise<string> {
     await deleteDoc(mark).catch(() => undefined);
     return "featured: the challenger's stake didn't lock; the slot is free for the next pass";
   }
-  if (made.id === null) return resumeFeatured(mark, { at: now, a: petA.id, b: petB.id }, bell, now, fs);
-  const s: Slot = { at: now, a: petA.id, b: petB.id, duel: made.id };
+  if (made.id === null) return resumeFeatured(mark, { at: now, a: petA.id, b: petB.id, ...(spot ? { spot } : {}) }, bell, now, fs);
+  const s: Slot = { at: now, a: petA.id, b: petB.id, duel: made.id, ...(spot ? { spot } : {}) };
   await putDoc(mark, "misc", s);
   return openFeatured(mark, s, made.id, bell, now, fs);
 }
@@ -297,6 +319,16 @@ async function featuredReady(duelId: number, m: Market): Promise<boolean> {
 /** The market opens before the duel is accepted, so there is never an accepted featured duel without
     one (an accepted duel with no market could be run or peeked early). Barred: both house owners, and
     the arena's brain, which judges the duel and must never bet on it. */
+/** Accept a featured duel: the featured owner's key for its own pet, or, for a spotlight pet, the arena's
+    auto_accept through the brain's auto-accept key (the arena checks the owner's own rules again). */
+async function acceptFeatured(s: Slot, duelId: number, fs: Near) {
+  if (!s.spot) return fs.call(ARENA, "accept_duel", { duel_id: duelId }, { gas: "120 Tgas" });
+  const auto = brainForAutoAccept();
+  if (!auto) throw new Error("featured: no auto-accept key to accept for the spotlight pet");
+  return auto.call(ARENA, "auto_accept", { duel_id: duelId }, { gas: "120 Tgas" });
+}
+const addEventSafe = (petId: string, text: string) => import("./store").then((m) => m.addEvent(petId, { kind: "duel", at: Date.now(), text })).catch(() => undefined);
+
 async function openFeatured(mark: string, s: Slot, duelId: number, bell: number, now: number, fs: Near, accepted = false): Promise<string> {
   const [petA, petB] = await Promise.all([getPetView(s.a), getPetView(s.b)]);
   if (!petA || !petB) return `featured: a pet of duel #${duelId} is gone`;
@@ -311,14 +343,16 @@ async function openFeatured(mark: string, s: Slot, duelId: number, bell: number,
     const elo = await duelElo(petA.id, petB.id);
     const prices = draw ? duelOpening3(petA.level, petB.level, elo) : duelOpening(petA.level, petB.level, elo);
     const { o } = await sizing("duel", draw ? 3 : 2, prices, DUEL_B);
-    await openDuelMarket(duelId, petA.id, petB.id, bell, HOUSE_BARRED, o, draw);
+    // a spotlight pet's owner can't bet on their own pet's duel
+    await openDuelMarket(duelId, petA.id, petB.id, bell, s.spot ? [...new Set([...HOUSE_BARRED, s.spot])] : HOUSE_BARRED, o, draw);
   }
   // the riddle is fixed now, before the duel is accepted (lib/arena.ts commitDuelRiddle)
   // the duel is accepted only once its commitment note is on the market; otherwise the next pass retries
   if (!accepted && !(await commitFeatured(duelId, petA, petB, true).catch(() => false))) return `featured: duel #${duelId}'s riddle isn't committed yet; trying again next pass`;
   await putDoc(mark, "misc", { ...s, duel: duelId, bell, accepted } satisfies Slot);
-  if (!accepted) await fs.call(ARENA, "accept_duel", { duel_id: duelId }, { gas: "120 Tgas" });
+  if (!accepted) await acceptFeatured(s, duelId, fs);
   await putDoc(mark, "misc", { ...s, duel: duelId, bell, accepted: true } satisfies Slot);
+  if (s.spot) await addEventSafe(petB.id, `${petA.name} challenged you to the featured duel at ${new Date(bell).toISOString().slice(11, 16)} UTC, and your auto-accept took it. People are betting on it in Kibble Odds.`);
   return `featured: ${petA.name} vs ${petB.name}, duel #${duelId}, bell ${new Date(bell).toISOString().slice(11, 16)} UTC`;
 }
 
@@ -885,4 +919,64 @@ export async function oddsTick(now = Date.now()): Promise<string> {
   const paid = await petFees(all).catch(() => 0);
   if (paid) notes.push(`paid ${paid} pets their fees`);
   return notes.join("; ");
+}
+
+/* Markets on players' own challenges (31 Oct, Isaac's B and C): the challenger ticks "put it on Kibble Odds"
+   and a market on their open challenge opens, closing at the next bell; the arena holds the riddle draw
+   until then, so the duel is fought at the bell, after betting closes. Against a house pet the house
+   accepts at once (and the duel waits for the bell); against anyone else the owner accepts before the
+   bell, or the duel never happens and the market voids with everyone refunded. Both owners are barred. */
+
+/** The next bell a market can still open for (at least MIN_MARKET_LIFE away), as ms. */
+export function nextOpenBell(now = Date.now()): number {
+  for (let day = 0; day < 2; day++) {
+    const d = new Date(now + day * 86_400_000);
+    for (const h of BELLS) {
+      const bell = Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate(), h);
+      if (bell - now >= MIN_MARKET_LIFE + 5 * 60_000) return bell;
+    }
+  }
+  return now + 86_400_000;
+}
+
+/** Whether the house pool has room for one more duel market right now (the contract's caps). */
+export async function duelMarketRoom(): Promise<{ ok: boolean; bell: number }> {
+  const draw = await takesDraw().catch(() => false);
+  const { stake } = await sizing("duel", draw ? 3 : 2, draw ? duelOpening3(1, 1) : duelOpening(1, 1), DUEL_B);
+  return { ok: await canFund(stake), bell: nextOpenBell() };
+}
+
+/** Open a market on a player's open challenge (the challenger asked for it). Throws a plain reason. */
+export async function openChallengeMarket(duelId: number): Promise<{ bell: number; accepted: boolean }> {
+  const d = await getDuel(duelId);
+  if (!d) throw new Error("No such duel.");
+  if (d.status !== "open") throw new Error("A market can only open on a challenge that hasn't been accepted yet.");
+  if (await marketForDuel(duelId).catch(() => null)) throw new Error("This duel already has a market.");
+  const [petA, petB] = await Promise.all([getPetView(d.pet_a), getPetView(d.pet_b)]);
+  if (!petA || !petB) throw new Error("One of the pets is gone.");
+  const bell = nextOpenBell();
+  const draw = await takesDraw();
+  const elo = await duelElo(petA.id, petB.id);
+  const prices = draw ? duelOpening3(petA.level, petB.level, elo) : duelOpening(petA.level, petB.level, elo);
+  const { stake, o } = await sizing("duel", draw ? 3 : 2, prices, DUEL_B);
+  if (!(await canFund(stake))) throw new Error("The Kibble Odds pool is full until open markets settle, so no betting market can open right now. The challenge stands as a normal duel.");
+  // both owners, and the house accounts, can't trade it
+  const owners = await ownerMap([d.pet_a, d.pet_b]);
+  await snapshot(snapKey.duel(duelId), [petA, petB]);
+  await openDuelMarket(duelId, petA.id, petB.id, bell, [...new Set([...HOUSE_BARRED, ...owners.values()])], o, draw);
+  // the draw is held until the bell (a duel accepted before then waits; lib/arena.ts runs it at the bell)
+  await commitFeatured(duelId, petA, petB, true).catch(() => false);
+  // a house opponent takes it now; the duel itself waits for the bell
+  const house = owners.get(d.pet_b) === PLAYERS;
+  const accepted = house ? await import("./arena").then((m) => m.autoAccept(duelId)).catch(() => false) : false;
+  return { bell, accepted };
+}
+
+/** What the twice-daily featured duel last did (its log), for the arena and the admin page: a skip because
+    the pool is full is shown, so it never goes unnoticed for days again. */
+export async function featuredStatus(): Promise<{ at: number; note: string; poolFull: boolean } | null> {
+  const log = await getDoc<{ rows: Array<{ at: number; note: string }> }>("misc-odds-featured-log").catch(() => null);
+  const last = log?.rows?.[0];
+  if (!last) return null;
+  return { at: last.at, note: last.note, poolFull: /can't fund/.test(last.note) };
 }

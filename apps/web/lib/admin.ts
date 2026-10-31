@@ -136,7 +136,7 @@ export async function keys(): Promise<Record<string, KeySummary>> {
   return out;
 }
 
-export type ArenaState = { owed: string; openDuels: number; staleDuels: Array<{ id: number; age: number }>; jobs: { open: number; assigned: number; delivered: number }; listings: number };
+export type ArenaState = { owed: string; openDuels: number; staleDuels: Array<{ id: number; age: number }>; jobs: { open: number; assigned: number; delivered: number }; listings: number; featured?: { at: number; note: string; poolFull: boolean } | null };
 export async function arenaState(): Promise<ArenaState | null> {
   try {
     const [owed, open, jo, ja, jd, li] = await Promise.all([
@@ -149,7 +149,9 @@ export async function arenaState(): Promise<ArenaState | null> {
     ]);
     const now = Date.now();
     const stale = open.filter((d) => d.status === "open" && now - d.created_at / 1e6 >= 2 * 86_400_000).map((d) => ({ id: d.id, age: now - d.created_at / 1e6 }));
-    return { owed, openDuels: open.length, staleDuels: stale, jobs: { open: jo.length, assigned: ja.length, delivered: jd.length }, listings: li.length };
+    // the twice-daily featured duel's last pass, so a skip (e.g. the Odds pool is full) is seen here
+    const featured = await import("./odds-ops").then((m) => m.featuredStatus()).catch(() => null);
+    return { owed, openDuels: open.length, staleDuels: stale, jobs: { open: jo.length, assigned: ja.length, delivered: jd.length }, listings: li.length, featured };
   } catch {
     return null;
   }

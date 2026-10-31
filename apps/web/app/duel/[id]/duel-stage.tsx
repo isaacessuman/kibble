@@ -60,6 +60,7 @@ export function DuelStage({ duel: initialDuel, transcript: initialTranscript, pe
   // live: where the duel is, every 1.5 s while it runs (5 s while it waits for an accept)
   // settled on chain with no transcript: an owner's day-later draw (its reason says so), or one settled long
   // ago that never got one, is shown as ended at once rather than as a show waiting to start
+  const waitingShow = !!live?.showtime && live.showtime - Date.now() > 120_000;
   const [ended, setEnded] = useState<string | null>(() => {
     // only a chain draw: a duel someone won is never shown as "ended without a verdict" (its transcript is coming)
     if (initialTranscript || initialDuel.status !== "settled" || initialDuel.winner !== "draw") return null;
@@ -67,6 +68,11 @@ export function DuelStage({ duel: initialDuel, transcript: initialTranscript, pe
   });
   const settledSeen = useRef(0);
   const [chainResult, setChainResult] = useState<Duel | null>(null);
+  // a showtime whose market couldn't open: the arena page sends its reason along (the duel stands as normal)
+  useEffect(() => {
+    const why = new URLSearchParams(window.location.search).get("showtime");
+    if (why) setMsg({ tone: "warn", text: `No betting market for this one: ${why}` });
+  }, []);
   useEffect(() => {
     if (t || ended || chainResult || duel.status === "cancelled") return;
     let alive = true;
@@ -96,9 +102,10 @@ export function DuelStage({ duel: initialDuel, transcript: initialTranscript, pe
       }
     };
     void tick();
-    const h = setInterval(tick, duel.status === "open" ? 5000 : 1500);
+    // a showtime more than two minutes off is checked every 15 s; close to the bell, every 1.5 s again
+    const h = setInterval(tick, waitingShow ? 15_000 : duel.status === "open" ? 5000 : 1500);
     return () => { alive = false; clearInterval(h); };
-  }, [t, ended, chainResult, duel.id, duel.status]);
+  }, [t, ended, chainResult, duel.id, duel.status, waitingShow]);
 
   // once accepted, start the runner (a second viewer's kick is a harmless "already running")
   useEffect(() => {
@@ -140,13 +147,17 @@ export function DuelStage({ duel: initialDuel, transcript: initialTranscript, pe
 
   const stake = nearOf(duel.stake);
   const pot = nearOf(BigInt(duel.stake) * 2n);
+  // a showtime duel waits for its bell (betting is open until then); its show starts at the bell
+  const showtimeAt = !t && live?.showtime && live.showtime > Date.now() ? live.showtime : null;
 
   return (
     <main className="sp">
       <div className="sp-wrap" style={{ paddingTop: 16 }}>
+        {duel.status === "open" && !t && showtimeAt && <ShowtimeStrip at={showtimeAt} />}
         {duel.status === "open" && !t ? <Challenge duel={duel} A={A} B={B} ratings={ratings} stake={stake} mineA={mine("a")} mineB={mine("b")} busy={busy} onAccept={accept} onDecline={decline} onCancel={cancel} msg={msg} />
           : duel.status === "cancelled" ? <Over A={A} B={B} />
           : ended ? <Over A={A} B={B} pill="Ended" title="This duel ended without a verdict" line={/^No verdict within a day/.test(ended) ? "No verdict came within a day, so it was called a draw and both stakes went back to the bowls." : `${ended} Every stake went back to its pet's bowl.`} />
+          : showtimeAt && duel.status !== "open" ? <Showtime A={A} B={B} at={showtimeAt} pot={pot} />
           : chainResult ? <Over A={A} B={B} pill="Settled" title={`${chainResult.winner === "a" ? A.name : B.name} won`} line={`${chainResult.reason ?? "The arena recorded the result on chain."} The full replay isn't available for this duel yet.`} />
           : <Show duelId={duel.id} rounds={showRounds(t, live)} final={t} locking={!t && (duel.status === "locking" || duel.status === "accepting" || live?.step === "locking")} A={A} B={B} stake={duel.stake} pot={pot} mineA={mine("a")} mineB={mine("b")} drawCheck={drawCheck} msg={msg} live={!t || watchedLive} />}
         {stuck && (
@@ -280,6 +291,40 @@ function Answer({ p, text, right, mine }: { p: Lite; text: string | null; right:
         <span style={{ fontSize: 16, lineHeight: 1.4 }}>{text ? `“${text}”` : <Dots />}</span>
       </div>
     </div>
+  );
+}
+
+const bellText = (at: number) => `${new Date(at).toISOString().slice(11, 16)} UTC`;
+const untilText = (at: number) => { const m = Math.max(0, Math.round((at - Date.now()) / 60_000)); return m >= 60 ? `${Math.floor(m / 60)} h ${m % 60} min` : `${m} min`; };
+
+/** An open showtime challenge: betting is already open, and the duel runs at the bell once accepted. */
+function ShowtimeStrip({ at }: { at: number }) {
+  return (
+    <div className="sp-card sp-showstrip">
+      <span><b>Showtime at {bellText(at)}</b> · betting is open in Kibble Odds until the bell. Accept before then, or the market is refunded.</span>
+      <a className="kb-btn kb-btn--secondary kb-btn--sm" href="/predict">See the market</a>
+    </div>
+  );
+}
+
+/** An accepted showtime duel before its bell: the stage, the bell, and where to bet. */
+function Showtime({ A, B, at, pot }: { A: Lite; B: Lite; at: number; pot: string }) {
+  return (
+    <>
+      <Stage mode="stage" A={A} B={B} pills={<><span className="sp-pill sp-pill--ink">Showtime {bellText(at)}</span><span className="sp-pill sp-num">Pot {pot} NEAR</span></>} />
+      <div className="sp-body">
+        <section className="sp-card">
+          <span className="sp-label sp-label--hot">Showtime · in {untilText(at)}</span>
+          <h1 className="sp-h1">{A.name} vs {B.name} at {bellText(at)}</h1>
+          <span className="body">Both stakes are locked. People are betting on this duel in Kibble Odds until the bell; then the riddle is drawn on NEAR and the duel runs here, live. Keep this page open or come back at {bellText(at)}.</span>
+          <div className="sp-actions">
+            <a className="kb-btn kb-btn--primary" href="/predict">Bet on it in Kibble Odds</a>
+            <a className="kb-btn kb-btn--secondary" href="/arena">Back to the arena</a>
+          </div>
+          <span className="sp-fine">The two owners can&apos;t bet on their own duel. The riddle is held on chain until betting closes, so nobody can know it in advance.</span>
+        </section>
+      </div>
+    </>
   );
 }
 

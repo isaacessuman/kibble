@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { duelDraw, duelExists, duelRoundDraws, duelSigners, getDuel, readDuelTranscript } from "@/lib/arena";
+import { drawHold, duelDraw, duelExists, duelRoundDraws, duelSigners, getDuel, readDuelTranscript } from "@/lib/arena";
 import { panelFlags } from "@/lib/duel-rule";
 import { cached } from "@/lib/near";
 import { getDoc } from "@/lib/db";
@@ -23,6 +23,8 @@ export type DuelLive = {
   round: number;
   /** every round so far: its riddle, the answers kept, and the ruling once the judges gave it */
   rounds: Array<{ round: number; riddle: string | null; answers: { a: string | null; b: string | null }; correct: { a: boolean; b: boolean } | null }>;
+  /** a duel with a Kibble Odds market (a showtime): the bell it runs at (ms), while that is still ahead */
+  showtime?: number | null;
 };
 
 /* GET /api/duel/ID/live → where a duel is right now, step by step, for the live show: the riddle once
@@ -50,6 +52,10 @@ async function read(id: number): Promise<DuelLive | null> {
     return { ...base, step: "settled", settled: true, round: last?.round ?? 1, rounds, riddle: t ? { text: last?.riddle.text ?? t.riddle.text } : null, answers: { a: last?.answers.a ?? t?.answers.a ?? null, b: last?.answers.b ?? t?.answers.b ?? null }, verdict: t ? { winner: t.referee.winner, reason: t.referee.reason, correct: last?.correct ?? t.signed?.decision?.correct } : null };
   }
   if (duel.status === "cancelled") return { ...base, step: "over" };
+  // a showtime duel: betting is open until its bell, and the arena holds the riddle draw until then
+  const hold = await drawHold(id).catch(() => null);
+  const showtime = hold ? Number(BigInt(hold) / 1_000_000n) : null;
+  if (showtime && showtime > Date.now()) base.showtime = showtime;
   if (duel.status === "open") return base;
   if (duel.status === "locking" || duel.status === "accepting") return { ...base, step: "locking" };
   // accepted: each round's draw on chain (round 1 the duel's own; sudden death draws rounds 2 and 3), the

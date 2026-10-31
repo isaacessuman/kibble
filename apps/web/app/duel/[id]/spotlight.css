@@ -137,3 +137,47 @@
 @media (prefers-reduced-motion: reduce) {
   .sp-pet, .sp-pet img, .sp-dots span, .sp-pill--live i, .sp-step--now i { transition: none; animation: none; }
 }
+
+/* the spotlight card (design 1A): the owner's pet on the duel stage under a light, the bells, one switch */
+.spl { background: var(--cream-000); border-radius: 24px; overflow: hidden; display: grid; grid-template-columns: minmax(0, 1fr); box-shadow: 0 10px 26px rgba(31, 26, 46, .08); }
+@media (min-width: 720px) { .spl { grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); } }
+.spl-stage { position: relative; min-height: 220px; aspect-ratio: 16 / 10; max-width: 100%; background: var(--cream-100); overflow: hidden; }
+.spl-bg { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; filter: saturate(.85) brightness(.92); transition: filter .5s ease; }
+.spl-stage--on .spl-bg { filter: none; }
+.spl-beam { position: absolute; left: 50%; top: -12%; width: 64%; height: 125%; transform: translateX(-50%); background: radial-gradient(ellipse at 50% 0%, rgba(255, 240, 200, .8), rgba(255, 240, 200, 0) 64%); opacity: .35; transition: opacity .5s ease; }
+.spl-stage--on .spl-beam { opacity: 1; }
+.spl-pet { position: absolute; left: 50%; bottom: 14%; width: 30%; transform: translateX(-50%); filter: drop-shadow(0 10px 12px rgba(60, 30, 0, .3)); }
+.spl-pill { position: absolute; left: 12px; top: 12px; display: inline-flex; align-items: center; gap: 6px; background: var(--ink); color: var(--cream-000); font-weight: 800; font-size: 12px; border-radius: 999px; padding: 5px 11px; }
+.spl-pill svg { width: 14px; height: 14px; fill: var(--kibble); }
+.spl-body { padding: 18px 20px 20px; display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.spl-h { margin: 0; font-family: var(--font-display); font-weight: 600; font-size: 22px; line-height: 1.15; text-wrap: balance; }
+.spl-text { margin: 0; color: var(--ink-soft); font-size: 14px; line-height: 1.55; }
+.spl-times { display: flex; gap: 8px; }
+.spl-times span { flex: 1; text-align: center; background: var(--cream-100); border-radius: 14px; padding: 8px; font-weight: 800; font-family: var(--font-mono); }
+.spl-times small { display: block; color: var(--ink-soft); font-size: 11px; font-family: inherit; }
+.spl-toggle { all: unset; box-sizing: border-box; cursor: pointer; display: flex; align-items: center; justify-content: space-between; gap: 12px; background: var(--cream-100); border-radius: 16px; padding: 12px 14px; font-weight: 800; }
+.spl-toggle:disabled { cursor: default; opacity: .7; }
+.spl-toggle:focus-visible { outline: 3px solid var(--kibble); outline-offset: 2px; }
+.spl-sw { width: 50px; height: 30px; border-radius: 999px; background: var(--cream-200); position: relative; flex: none; transition: background .2s ease; }
+.spl-sw::after { content: ""; position: absolute; left: 4px; top: 4px; width: 22px; height: 22px; border-radius: 50%; background: #fff; transition: transform .2s ease; box-shadow: 0 1px 3px rgba(31, 26, 46, .25); }
+.spl-sw--on { background: var(--mint-fill); }
+.spl-sw--on::after { transform: translateX(20px); }
+.spl-msg { margin: 0; font-size: 14px; font-weight: 700; color: var(--kibble-deep); }
+@media (prefers-reduced-motion: reduce) { .spl-bg, .spl-beam, .spl-sw, .spl-sw::after { transition: none; } }
+
+/* the Now / Showtime switch in the challenge form (design 2A) */
+.sw2 { display: flex; flex-direction: column; gap: 10px; }
+.sw2-seg { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; background: var(--cream-100); border-radius: 999px; padding: 4px; }
+.sw2-seg button { all: unset; box-sizing: border-box; cursor: pointer; border-radius: 999px; padding: 11px 10px; display: inline-flex; align-items: center; justify-content: center; gap: 6px; font-weight: 800; font-size: 15px; color: var(--ink-soft); }
+.sw2-seg button svg { width: 17px; height: 17px; fill: currentColor; }
+.sw2-seg button.on { background: var(--ink); color: var(--cream-000); }
+.sw2-seg button:disabled { cursor: not-allowed; opacity: .45; }
+.sw2-seg button:focus-visible { outline: 3px solid var(--kibble); outline-offset: 2px; }
+.sw2-odds { display: grid; grid-template-columns: repeat(auto-fit, minmax(0, 1fr)); gap: 6px; }
+.sw2-odds div { background: var(--cream-100); border-radius: 14px; padding: 8px 6px; text-align: center; font-size: 13px; font-weight: 800; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sw2-odds b { display: block; font-family: var(--font-mono); font-size: 17px; }
+.sp-showstrip { flex-direction: row; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px; margin-bottom: 16px; padding: 14px 18px; background: #fff1e2; box-shadow: inset 0 0 0 2px var(--kibble); }
+/* the arena's notice when the featured duels are paused because the Odds pool is full */
+.sp-poolfull { flex-direction: row; align-items: center; gap: 14px; margin-top: 16px; padding: 14px 18px; background: var(--cream-100); box-shadow: none; }
+.sp-poolfull__dial { flex: none; width: 52px; height: 52px; border-radius: 50%; display: grid; place-items: center; background: conic-gradient(var(--kibble-deep) 0 99%, var(--cream-200) 99% 100%); }
+.sp-poolfull__dial span { width: 38px; height: 38px; border-radius: 50%; background: var(--cream-100); display: grid; place-items: center; font-family: var(--font-mono); font-size: 11px; font-weight: 700; }

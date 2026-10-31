@@ -5,6 +5,8 @@ import { useRouter } from "next/navigation";
 import { Strip } from "@/components/kibble";
 import { KeySheet } from "@/components/duel-key-sheet";
 import { AutoAcceptCard } from "@/components/auto-accept-card";
+import { SpotlightCard } from "@/components/spotlight-card";
+import { cachedToken, guestOwnerToken, walletOwnerToken } from "@/lib/chat-auth";
 import { cutoutFor } from "@/lib/looks";
 import { money, type Pet } from "@/lib/pets";
 import { loadSession } from "@/lib/session";
@@ -27,7 +29,7 @@ const nearOf = (y: string) => (Number(BigInt(y) / 1_000_000_000_000_000_000n) / 
 const record = (p: Pet) => (p.duelWins + p.duelLosses ? `${p.duelWins}–${p.duelLosses}` : "no duels yet");
 const NOT_LOCKED = "The stake wasn't locked, so the duel didn't start. The pet may be up for sale, asleep, short of kibble, or staking more than its level allows.";
 
-export function ArenaClient({ open, pets, recent, ladder = [], featured = null, stage = [] }: { open: Duel[]; pets: Pet[]; recent: DuelTranscript[]; ladder?: Pet[]; featured?: Featured | null; stage?: Featured[] }) {
+export function ArenaClient({ open, pets, recent, ladder = [], featured = null, stage = [], poolFull = false }: { open: Duel[]; pets: Pet[]; recent: DuelTranscript[]; ladder?: Pet[]; featured?: Featured | null; stage?: Featured[]; poolFull?: boolean }) {
   const router = useRouter();
   const signer = useDuelSigner();
   const { wallet } = signer;
@@ -61,6 +63,19 @@ export function ArenaClient({ open, pets, recent, ladder = [], featured = null, 
   const forMe = open.filter((d) => isMine(d.pet_b));
   const others = pets.filter((p) => !isMine(p.id) && !p.abandoned);
   const opp = others.find((p) => p.id === opponent);
+  // design 2A (31 Oct): "Now" runs the duel at once; "Showtime" opens a betting market and runs it at the
+  // next bell. The preview says whether the Odds pool has room, the bell, and the market's opening odds.
+  const [mode, setMode] = useState<"now" | "show">("now");
+  const [show, setShow] = useState<{ ok: boolean; bell: number; draw?: boolean; prices: number[] | null } | null>(null);
+  useEffect(() => {
+    if (!mine || !opponent) { setShow(null); return; }
+    let alive = true;
+    fetch(`/api/arena/showtime?a=${encodeURIComponent(mine.id)}&b=${encodeURIComponent(opponent)}`).then((r) => r.json()).then((d) => { if (alive) setShow(d); }).catch(() => { if (alive) setShow(null); });
+    return () => { alive = false; };
+  }, [mine?.id, opponent]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (show && !show.ok) setMode("now"); }, [show]);
+  const bellAt = show?.bell ? new Date(show.bell).toISOString().slice(11, 16) : null;
+  const pct = (ppm: number) => `${Math.round(ppm / 10_000)}%`;
   const cap = Math.min(mine ? stakeCapNear(mine.level) : 1, opp ? stakeCapNear(opp.level) : 1);
   // the pets nearest my level first: a fair match is the first thing offered
   const lineup = mine ? [...others].sort((x, y) => Math.abs(x.level - mine.level) - Math.abs(y.level - mine.level)).slice(0, 8) : others.slice(0, 8);
@@ -102,6 +117,21 @@ export function ArenaClient({ open, pets, recent, ladder = [], featured = null, 
       const duelId = await newDuelFor(mine.id, before);
       // the other owner hears about it in Telegram straight away
       fetch("/api/duel/notify", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ duelId }) }).catch(() => undefined);
+      if (mode === "show") {
+        // showtime: open the market first (a house opponent then accepts, and the duel waits for the bell)
+        setMsg({ tone: "chain", text: `Opening betting on ${mine.name} vs ${opp?.name ?? "the other pet"}…` });
+        const w = signer.wallet;
+        const token = cachedToken(mine.id)?.kind === "owner" ? cachedToken(mine.id)!.token : (await guestOwnerToken(mine.id).catch(() => null)) ?? (w.account ? await walletOwnerToken(w.account, w.signMessage).catch(() => null) : null);
+        const r = await fetch(`/api/duel/${duelId}/market`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ token }) }).then(async (x) => ({ ok: x.ok, d: (await x.json()) as { error?: string } })).catch(() => ({ ok: false, d: { error: "The market couldn't open." } }));
+        if (!r.ok) {
+          // the challenge stands as a normal duel: a house opponent still takes it straight away
+          if (houseIds.includes(opponent)) fetch("/api/duel/run", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ duelId }) }).catch(() => undefined);
+          router.push(`/duel/${duelId}?showtime=${encodeURIComponent(r.d.error ?? "The market couldn't open.")}`);
+          return;
+        }
+        router.push(`/duel/${duelId}`);
+        return;
+      }
       // a house pet accepts by itself: the runner accepts for it, then runs the duel
       if (houseIds.includes(opponent)) fetch("/api/duel/run", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ duelId }) }).catch(() => undefined);
       router.push(`/duel/${duelId}`);
@@ -159,6 +189,12 @@ export function ArenaClient({ open, pets, recent, ladder = [], featured = null, 
           </a>
         )}
 
+        {poolFull && (
+          <div className="sp-card sp-poolfull" role="status">
+            <span className="sp-poolfull__dial" aria-hidden="true"><span>full</span></span>
+            <span><b>No betting duel right now</b><br /><span className="small muted">The Kibble Odds pool is full until open markets settle, so the 12:00 and 18:00 featured duels are paused. Duels and free picks work as normal.</span></span>
+          </div>
+        )}
         <div className="sp-body" style={slide ? { marginTop: 20 } : undefined}>
           <div className="stack" style={{ gap: 20 }}>
             {msg && <Strip tone={msg.tone} busy={busy !== null && msg.tone === "chain"}>{msg.text}</Strip>}
@@ -220,12 +256,33 @@ export function ArenaClient({ open, pets, recent, ladder = [], featured = null, 
                     })}
                   </div>
                   <span className="small muted">Bigger stakes open as pets level up.</span>
-                  <button type="button" className="kb-btn kb-btn--primary" style={{ minHeight: 56, fontSize: 18 }} onClick={challenge} disabled={!opponent || busy !== null}>{busy === "challenge" ? "Sending…" : opp ? `Challenge ${opp.name}` : "Pick an opponent"}</button>
-                  <span className="small muted" style={{ textAlign: "center" }}>{opp && houseIds.includes(opp.id) ? `${opp.name} accepts at once, so the duel starts live straight away.` : "We'll show the duel live the moment the other owner accepts."}</span>
+                  {opp && (
+                    <div className="sw2">
+                      <div className="sw2-seg" role="radiogroup" aria-label="When the duel runs">
+                        <button type="button" role="radio" aria-checked={mode === "now"} className={mode === "now" ? "on" : ""} onClick={() => setMode("now")}>
+                          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M13 3L5 13h6l-1 8 8-10h-6z" /></svg>Now
+                        </button>
+                        <button type="button" role="radio" aria-checked={mode === "show"} className={mode === "show" ? "on" : ""} onClick={() => show?.ok && setMode("show")} disabled={!show?.ok}>
+                          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8h16v3a2 2 0 0 0 0 4v3H4v-3a2 2 0 0 0 0-4z" /></svg>Showtime{bellAt ? ` ${bellAt}` : ""}
+                        </button>
+                      </div>
+                      {mode === "show" && show?.prices && (
+                        <div className="sw2-odds" aria-label="Opening odds">
+                          <div>{mine.name}<b>{pct(show.prices[0])}</b></div>
+                          {show.prices.length === 3 && <div>Draw<b>{pct(show.prices[2])}</b></div>}
+                          <div>{opp.name}<b>{pct(show.prices[1])}</b></div>
+                        </div>
+                      )}
+                      <span className="small muted">{show && !show.ok ? "Showtime is paused: the Kibble Odds pool is full until open markets settle. Duels still run now." : mode === "show" ? `Betting opens now and closes at ${bellAt} UTC, when the duel runs. You and ${opp.name}'s owner can't bet on it.` : "The duel runs as soon as it's accepted."}</span>
+                    </div>
+                  )}
+                  <button type="button" className="kb-btn kb-btn--primary" style={{ minHeight: 56, fontSize: 18 }} onClick={challenge} disabled={!opponent || busy !== null}>{busy === "challenge" ? "Sending…" : opp ? (mode === "show" ? `Challenge ${opp.name} for ${bellAt}` : `Challenge ${opp.name}`) : "Pick an opponent"}</button>
+                  <span className="small muted" style={{ textAlign: "center" }}>{mode === "show" ? (opp && houseIds.includes(opp.id) ? `${opp.name} accepts at once; the duel waits for the bell.` : `${opp?.name ?? "The other pet"}'s owner must accept before ${bellAt} UTC, or the market is refunded.`) : opp && houseIds.includes(opp.id) ? `${opp.name} accepts at once, so the duel starts live straight away.` : "We'll show the duel live the moment the other owner accepts."}</span>
                 </>
               )}
             </section>
             {mine && !signer.isGuestPet(mine.id) && <AutoAcceptCard pet={{ id: mine.id, name: mine.name, level: mine.level }} />}
+            {mine && !signer.isGuestPet(mine.id) && <SpotlightCard pet={mine} />}
           </div>
 
           <aside className="stack" style={{ gap: 20 }}>

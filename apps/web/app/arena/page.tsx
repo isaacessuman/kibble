@@ -4,17 +4,21 @@ import { openDuels, recentDuelTranscripts, type Duel } from "@/lib/arena";
 import { fromView } from "@/lib/live";
 import { ArenaClient } from "./arena-client";
 import { duelOfTheDay, slideOf, type Featured } from "@/lib/duel-of-day";
+import { duelMarketRoom } from "@/lib/odds-ops";
 
 export const dynamic = "force-dynamic";
 
 export default async function Arena() {
-  const [open, pets, recent, ladder, featured] = await Promise.all([
+  const [open, pets, recent, ladder, featured, fstatus] = await Promise.all([
     openDuels().catch(() => [] as Duel[]),
     getLeaderboard("oldest", 50).catch(() => []),
     recentDuelTranscripts(5).catch(() => []),
     getLeaderboard("duelists", 5).catch(() => []),
     duelOfTheDay().catch(() => null),
+    duelMarketRoom().catch(() => null),
   ]);
+  // the Odds pool has no room for a duel market right now: the featured duels and Showtime are paused
+  const poolFull = fstatus ? !fstatus.ok : false;
   const livePets = pets.map((v) => fromView(v));
   const ladderPets = ladder.map((v) => fromView(v)).filter((p) => p.duelWins + p.duelLosses > 0);
   // the stage cycles: the duel of the day first, then the other open challenges, then recent results
@@ -36,7 +40,7 @@ export default async function Arena() {
   return (
     <>
       <Nav active="Arena" />
-      <ArenaClient open={open} pets={livePets} recent={recent} ladder={ladderPets} featured={featured} stage={lineup} />
+      <ArenaClient open={open} pets={livePets} recent={recent} ladder={ladderPets} featured={featured} stage={lineup} poolFull={poolFull} />
     </>
   );
 }
