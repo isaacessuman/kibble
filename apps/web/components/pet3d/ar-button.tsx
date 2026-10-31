@@ -30,6 +30,12 @@ export function ArButton({ species, wear = [], dye = null, palette = null, name,
     setMode(ql ? "ios" : /Android/i.test(ua) ? "android" : "other");
     // back from an Android phone without Google's AR viewer
     const u = new URL(location.href);
+    // sent here from Telegram to see it in the room: point at the button (AR needs a tap of its own)
+    if (u.searchParams.get("ar") === "open") {
+      setNote(`Tap See it in my room to put ${name} on your floor or table.`);
+      u.searchParams.delete("ar");
+      history.replaceState(history.state, "", u.href);
+    }
     if (u.searchParams.get("ar") === "unavailable") {
       setNote("This phone couldn't open Google's AR viewer. It needs the Google app and Google Play Services for AR, both free on the Play Store.");
       u.searchParams.delete("ar");
@@ -68,6 +74,18 @@ export function ArButton({ species, wear = [], dye = null, palette = null, name,
 
   const open = () => {
     setNote(null);
+    // inside Telegram's Mini App the web view can't open AR Quick Look or Google's viewer (it shows the raw file):
+    // hand the pet's page to Telegram's own link opener (Safari's viewer on iPhone, the browser on Android),
+    // where the same button works
+    const tg = (window as unknown as { Telegram?: { WebApp?: { initData?: string; openLink?: (u: string) => void } }; TelegramWebviewProxy?: unknown });
+    if (tg.TelegramWebviewProxy || tg.Telegram?.WebApp?.initData) {
+      const page = new URL(location.href);
+      page.searchParams.set("ar", "open");
+      if (tg.Telegram?.WebApp?.openLink) tg.Telegram.WebApp.openLink(page.href);
+      else window.open(page.href, "_blank");
+      setNote(`Opening ${name}'s page outside Telegram: tap See it in my room there.`);
+      return;
+    }
     if (mode === "android") {
       const file = new URL(`/api/pet3d?${query}`, location.href).href;
       const back = new URL(location.href);

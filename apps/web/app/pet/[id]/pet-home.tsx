@@ -247,10 +247,10 @@ export function PetHome({ pet: initial, history = [], lastReceipt = null, others
       {feeding && <FeedSheet petId={pet.id} petName={pet.name} onClose={() => setFeeding(false)} onFed={() => { setFeeding(false); setReaction({ kind: "eat", key: Date.now() }); wake(); const t = cachedToken(initial.id); if (t && !access) setAccess({ token: t.token, kind: t.kind }); router.refresh(); }} />}
       <style>{`@media (min-width: 980px){ .pet-cols { grid-template-columns: 420px 1fr !important; } }
         .pet-3d{position:absolute!important;inset:0}
-        .pet-viewseg{display:inline-flex;border:1px solid var(--cream-200);border-radius:999px;padding:3px;background:var(--surface,#fff)}
+        .pet-viewseg{display:inline-flex;border:1px solid var(--cream-200);border-radius:999px;padding:3px;background:var(--cream-000);color:var(--ink)}
         .pet-viewseg button{border:0;background:none;border-radius:999px;padding:6px 14px;font:inherit;font-weight:800;font-size:13px;cursor:pointer;color:inherit;min-height:36px}
-        .pet-viewseg button.is-on{background:var(--ink,#2a2135);color:#fff}
-        .pet-arbtn{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--cream-200);border-radius:999px;padding:6px 14px;background:var(--surface,#fff);font:inherit;font-weight:800;font-size:13px;cursor:pointer;color:inherit;min-height:40px}`}</style>
+        .pet-viewseg button.is-on{background:var(--ink);color:var(--cream-000)}
+        .pet-arbtn{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--cream-200);border-radius:999px;padding:6px 14px;background:var(--cream-000);font:inherit;font-weight:800;font-size:13px;cursor:pointer;color:var(--ink);min-height:40px}`}</style>
       <div className="pet-cols grid" style={{ gridTemplateColumns: "1fr", gap: 32, alignItems: "start" }}>
         <div className="stack" style={{ gap: 16 }}>
           <div className="card stack" style={{ alignItems: "center", gap: 16, padding: 24 }}>
