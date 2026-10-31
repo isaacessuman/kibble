@@ -31,7 +31,7 @@ export function InboxClient({ live, market }: { live: boolean; market: string })
     const a = wallet.account;
     if (!a) return setMine(null);
     const pets = ((await fetch(`/api/pets/of?account=${encodeURIComponent(a)}`, { cache: "no-store" }).then((r) => r.json()).catch(() => ({}))) as { pets?: Pet[] }).pets ?? [];
-    const rows = await Promise.all(pets.map(async (pet) => ({ pet, ...((await fetch(`/api/market/pet/${pet.id}`, { cache: "no-store" }).then((r) => r.json()).catch(() => ({}))) as Omit<PetMarket, "pet">) })));
+    const rows = await Promise.all(pets.map(async (pet) => ({ ...((await fetch(`/api/market/pet/${pet.id}`, { cache: "no-store" }).then((r) => r.json()).catch(() => ({}))) as Omit<PetMarket, "pet">), pet })));
     setMine(rows);
     const m = (await fetch(`/api/market/mine?account=${encodeURIComponent(a)}`, { cache: "no-store" }).then((r) => r.json()).catch(() => ({}))) as { offers?: Offer[]; owed?: string };
     setMyOffers(m.offers ?? []);
