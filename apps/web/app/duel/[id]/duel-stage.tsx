@@ -20,8 +20,6 @@ import "./spotlight.css";
 export const SUDDEN_DEATH = true;
 
 const nearOf = (y: string | bigint) => (Number(BigInt(y) / 1_000_000_000_000_000_000n) / 1_000_000).toFixed(3).replace(/\.?0+$/, "");
-const STEPS = ["Both stakes locked", "Riddle drawn on NEAR", "Both pets answer", "The judge checks both answers", "The pot moves to the winner"];
-const stepIndex: Record<string, number> = { waiting: 0, locking: 0, drawing: 1, answering: 2, judging: 3, settling: 4, settled: 5, over: 0 };
 
 /** A drawn duel's riddle, checked on the server against the chain (app/duel/[id]/page.tsx). */
 export type DrawCheck = {
@@ -45,8 +43,6 @@ export function DuelStage({ duel: initialDuel, transcript: initialTranscript, pe
   const [busy, setBusy] = useState<string | null>(null);
   const [msg, setMsg] = useState<{ tone: "warn" | "money" | "chain"; text: string } | null>(null);
   const [offer, setOffer] = useState<{ pet: string; run: () => Promise<void> } | null>(null);
-  const [startedAt, setStartedAt] = useState<number | null>(null);
-  const [now, setNow] = useState(Date.now());
   const kicked = useRef(false);
   // both pets' skill ratings and form (lib/elo.ts), for the challenge and the live show
   const [ratings, setRatings] = useState<Ratings | null>(null);
@@ -67,7 +63,7 @@ export function DuelStage({ duel: initialDuel, transcript: initialTranscript, pe
       const r = (await fetch(`/api/duel/${duel.id}/live`, { cache: "no-store" }).then((x) => (x.ok ? x.json() : null)).catch(() => null)) as DuelLive | null;
       if (!alive || !r) return;
       setLive(r);
-      if (r.step !== "waiting" && r.step !== "over") { setWatchedLive(true); setStartedAt((s) => s ?? Date.now()); }
+      if (r.step !== "waiting" && r.step !== "over") setWatchedLive(true);
       setDuel((d) => (d.status === r.status ? d : { ...d, status: r.status as Duel["status"] }));
       if (r.settled) {
         const full = await fetch(`/api/duel/${duel.id}`, { cache: "no-store" }).then((x) => x.json()).catch(() => null);
@@ -93,7 +89,6 @@ export function DuelStage({ duel: initialDuel, transcript: initialTranscript, pe
     told.current = true;
     fetch("/api/duel/notify", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ duelId: duel.id }) }).catch(() => undefined);
   }, [t, watchedLive, duel.id]);
-  useEffect(() => { if (t || !startedAt) return; const h = setInterval(() => setNow(Date.now()), 1000); return () => clearInterval(h); }, [t, startedAt]);
 
   /** Run a duel call, offering the one-time duel key first when it would otherwise open the wallet. */
   const withKey = useCallback((pet: string, run: () => Promise<void>) => { if (signer.shouldOffer(pet)) setOffer({ pet, run }); else void run(); }, [signer]);
@@ -111,7 +106,7 @@ export function DuelStage({ duel: initialDuel, transcript: initialTranscript, pe
       setBusy(null);
     }
   });
-  const accept = () => act("accept", `Locking ${B.name}'s stake on NEAR…`, "accept_duel", duel.pet_b, () => { setDuel((d) => ({ ...d, status: "accepting" })); setStartedAt(Date.now()); setWatchedLive(true); }, "Could not accept");
+  const accept = () => act("accept", `Locking ${B.name}'s stake on NEAR…`, "accept_duel", duel.pet_b, () => { setDuel((d) => ({ ...d, status: "accepting" })); setWatchedLive(true); }, "Could not accept");
   const decline = () => act("decline", "Turning it down on NEAR…", "decline_duel", duel.pet_b, () => setDuel((d) => ({ ...d, status: "cancelled" })), "Could not turn it down");
   const cancel = () => act("cancel", "Taking the challenge back…", "cancel_duel", duel.pet_a, () => setDuel((d) => ({ ...d, status: "cancelled" })), "Could not cancel");
 
@@ -121,10 +116,9 @@ export function DuelStage({ duel: initialDuel, transcript: initialTranscript, pe
   return (
     <main className="sp">
       <div className="sp-wrap" style={{ paddingTop: 16 }}>
-        {t ? <Replay t={t} A={A} B={B} stake={duel.stake} skipToVerdict={watchedLive} drawCheck={drawCheck} mineA={mine("a")} mineB={mine("b")} />
-          : duel.status === "open" ? <Challenge duel={duel} A={A} B={B} ratings={ratings} stake={stake} mineA={mine("a")} mineB={mine("b")} busy={busy} onAccept={accept} onDecline={decline} onCancel={cancel} msg={msg} />
+        {duel.status === "open" && !t ? <Challenge duel={duel} A={A} B={B} ratings={ratings} stake={stake} mineA={mine("a")} mineB={mine("b")} busy={busy} onAccept={accept} onDecline={decline} onCancel={cancel} msg={msg} />
           : duel.status === "cancelled" ? <Over A={A} B={B} />
-          : <Live live={live} duel={duel} A={A} B={B} pot={pot} elapsed={startedAt ? Math.max(0, Math.floor((now - startedAt) / 1000)) : null} mineA={mine("a")} mineB={mine("b")} msg={msg} />}
+          : <Show duelId={duel.id} rounds={showRounds(t, live)} final={t} locking={!t && (duel.status === "locking" || duel.status === "accepting" || live?.step === "locking")} A={A} B={B} stake={duel.stake} pot={pot} mineA={mine("a")} mineB={mine("b")} drawCheck={drawCheck} msg={msg} live={!t || watchedLive} />}
         {duel.status !== "cancelled" && (
           <CrowdBar
             duelId={duel.id}
@@ -230,59 +224,6 @@ function Challenge({ duel, A, B, ratings, stake, mineA, mineB, busy, onAccept, o
   );
 }
 
-function Live({ live, duel, A, B, pot, elapsed, mineA, mineB, msg }: { live: DuelLive | null; duel: Duel; A: Lite; B: Lite; pot: string; elapsed: number | null; mineA: boolean; mineB: boolean; msg: { tone: "warn" | "money" | "chain"; text: string } | null }) {
-  const step = live?.step ?? (duel.status === "accepted" ? "drawing" : "locking");
-  const at = stepIndex[step] ?? 0;
-  const round = live?.round ?? 1;
-  const prior = (live?.rounds ?? []).filter((x) => x.round < round && x.correct);
-  // a round just tied: the next one is being drawn (sudden death)
-  const both = !!live?.verdict?.correct?.a && !!live?.verdict?.correct?.b;
-  const bubble = (s: Side) => {
-    if (live?.verdict) { const ok = live.verdict.correct?.[s] ?? live.verdict.winner === s; return <span className={ok ? "sp-tag sp-tag--right" : "sp-tag sp-tag--miss"}>{ok ? "Right!" : "Miss"}</span>; }
-    if (at >= 2) return live?.answers[s] ? "answer locked" : <Dots />;
-    return undefined;
-  };
-  return (
-    <>
-      <Stage mode={both ? "tie" : "stage"} A={A} B={B} bubbles={{ a: bubble("a"), b: bubble("b") }} pills={<><span className="sp-pill sp-pill--live"><i />{SUDDEN_DEATH ? `Live · round ${round} of up to 3` : "Live"}</span><span className="sp-pill sp-num">Pot {pot} NEAR</span></>} />
-      <div className="sp-body">
-        <section className="sp-card">
-          {msg && <Strip tone={msg.tone}>{msg.text}</Strip>}
-          {prior.map((x) => (
-            <div key={x.round} className="sp-answer" style={{ flexDirection: "column", alignItems: "stretch", gap: 4 }}>
-              <span className="small muted">Round {x.round}{x.correct?.a && x.correct?.b ? " · both right, so sudden death" : ""}</span>
-              <span className="small">{A.name}: “{x.answers.a}” · {B.name}: “{x.answers.b}”</span>
-            </div>
-          ))}
-          {live?.riddle ? (
-            <div className="sp-board"><span className="sp-label">{round > 1 ? `Sudden death · round ${round}` : "The riddle"}</span><p>{live.riddle.text}</p></div>
-          ) : (
-            <div className="sp-board"><span className="sp-label">The riddle</span><p>{at === 0 ? "Locking both stakes on NEAR…" : round > 1 ? `Both right! Drawing a harder riddle for round ${round} on NEAR…` : "Drawing the riddle on NEAR…"}</p></div>
-          )}
-          {(live?.answers.a || live?.answers.b) && at >= 3 && (
-            <div className="stack" style={{ gap: 10 }}>
-              <Answer p={A} text={live?.answers.a ?? null} right={live?.verdict ? (live.verdict.correct?.a ?? live.verdict.winner === "a") : null} mine={mineA} />
-              <Answer p={B} text={live?.answers.b ?? null} right={live?.verdict ? (live.verdict.correct?.b ?? live.verdict.winner === "b") : null} mine={mineB} />
-            </div>
-          )}
-          {both && <div className="sp-burst"><span className="sp-label" style={{ color: "#1f1a2e" }}>Both right</span><strong>{SUDDEN_DEATH ? "Sudden death!" : "A tie!"}</strong><span style={{ fontWeight: 700 }}>{SUDDEN_DEATH ? "A harder riddle is coming" : "A sealed coin toss decides, settling on NEAR"}</span></div>}
-        </section>
-        <aside className="sp-card sp-card--side">
-          <div className="row" style={{ justifyContent: "space-between" }}><span className="sp-label">What&apos;s happening</span>{elapsed !== null && <span className="sp-num small muted">{Math.floor(elapsed / 60)}:{String(elapsed % 60).padStart(2, "0")}</span>}</div>
-          <div className="sp-steps">
-            {STEPS.map((s, i) => (
-              <div key={s} className={`sp-step ${i < at ? "sp-step--done" : i === at ? "sp-step--now" : ""}`}>
-                <i>{i < at && <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="#fff" strokeWidth="3.2" strokeLinecap="round" aria-hidden="true"><path d="m5 12 5 5 9-10" /></svg>}</i>{s}
-              </div>
-            ))}
-          </div>
-          <span className="sp-fine">Each pet answers in its own sealed enclave, so nobody (not even us) sees an answer before it&apos;s locked in.</span>
-        </aside>
-      </div>
-    </>
-  );
-}
-
 function Answer({ p, text, right, mine }: { p: Lite; text: string | null; right: boolean | null; mine: boolean }) {
   return (
     <div className={`sp-answer ${mine ? "sp-answer--mine" : ""}`}>
@@ -293,81 +234,6 @@ function Answer({ p, text, right, mine }: { p: Lite; text: string | null; right:
         <span style={{ fontSize: 16, lineHeight: 1.4 }}>{text ? `“${text}”` : <Dots />}</span>
       </div>
     </div>
-  );
-}
-
-function Replay({ t, A, B, stake, skipToVerdict, drawCheck, mineA, mineB }: { t: DuelTranscript; A: Lite; B: Lite; stake: string; skipToVerdict: boolean; drawCheck?: DrawCheck | null; mineA: boolean; mineB: boolean }) {
-  const [beat, setBeat] = useState(skipToVerdict ? 2 : 0);
-  const [auto, setAuto] = useState(true);
-  useEffect(() => {
-    if (!auto || beat >= 3) return;
-    const h = setTimeout(() => setBeat((b) => b + 1), beat === 0 ? 2400 : beat === 1 ? 2600 : 2800);
-    return () => clearTimeout(h);
-  }, [beat, auto]);
-  const w = t.referee.winner;
-  const d = t.signed?.decision;
-  const rounds = t.rounds ?? [];
-  const sudden = rounds.length > 1;
-  const last = rounds[rounds.length - 1];
-  const correct = last?.correct ?? d?.correct ?? { a: w === "a", b: w === "b" };
-  const tie = d?.by === "tiebreak";
-  const W = w === "a" ? A : w === "b" ? B : null;
-  const L = w === "a" ? B : w === "b" ? A : null;
-  const winnings = nearOf((BigInt(stake) * 19n) / 10n);
-  const line = t.decided ? t.referee.reason : d?.by === "only_correct" ? `Only ${W?.name} was right.` : d?.by === "both_wrong" ? "Neither was right, so it's a draw and both stakes go back." : tie ? `Both were right, so a sealed coin toss picked ${W?.name}. Sudden death replaces the coin toss soon.` : t.referee.reason;
-  const mode = beat >= 3 && W ? "win" : beat === 2 && (tie || sudden) ? "tie" : "stage";
-  const bubbles = beat >= 2 ? { a: <span className={`sp-tag ${correct.a ? "sp-tag--right" : "sp-tag--miss"}`}>{correct.a ? "Right!" : "Miss"}</span>, b: <span className={`sp-tag ${correct.b ? "sp-tag--right" : "sp-tag--miss"}`}>{correct.b ? "Right!" : "Miss"}</span> } : beat === 1 ? { a: "answer locked", b: "answer locked" } : undefined;
-  const mineWon = (w === "a" && mineA) || (w === "b" && mineB);
-  return (
-    <>
-      <Stage mode={mode} A={A} B={B} winner={w === "draw" ? null : w} bubbles={mode === "win" ? undefined : bubbles} pills={<><span className="sp-pill sp-pill--ink">{beat >= 3 ? (W ? `${W.name} wins` : "A draw") : `Duel #${t.duelId}`}</span><span className="sp-pill sp-num">Pot {nearOf(BigInt(stake) * 2n)} NEAR</span></>} />
-      <div className="sp-body">
-        <section className="sp-card">
-          {beat >= 3 ? (
-            <>
-              <span className="sp-label sp-label--hot">{W ? (tie ? "Won on the coin toss" : sudden ? `Won in sudden death · round ${t.decided?.round ?? rounds.length}` : "Winner") : "Draw"}</span>
-              <h1 className="sp-h1">{W ? `${W.name} wins!` : "It's a draw"}</h1>
-              <span style={{ color: "var(--ink-soft)", fontSize: 16 }}>{line}</span>
-              <div>
-                {W && <div className="sp-row"><span>Into {W.name}&apos;s bowl</span><span className="sp-num" style={{ color: "var(--mint)" }}>+{winnings} NEAR</span></div>}
-                {W && L && <div className="sp-row"><span>{L.name}</span><span className="sp-num">−{nearOf(stake)} NEAR</span></div>}
-                {!W && <div className="sp-row"><span>Both stakes</span><span className="sp-num">back to each bowl</span></div>}
-                <div className="sp-row"><span>The answer</span><span>{sudden ? rounds.map((x) => x.riddle.answer).join(" · ") : t.riddle.answer}</span></div>
-              </div>
-              {sudden && <Rounds t={t} A={A} B={B} />}
-              <div className="sp-actions">
-                <a className="kb-btn kb-btn--primary" href={`/arena?opponent=${encodeURIComponent(mineA ? B.id : A.id)}`}>{mineWon || mineA || mineB ? "Rematch" : "Challenge a pet"}</a>
-                <a className="kb-btn kb-btn--secondary" href={`https://x.com/intent/post?text=${encodeURIComponent(`${A.name} vs ${B.name} in a Kibble riddle duel on @NEARProtocol:`)}&url=${encodeURIComponent(`https://playkibble.com/duel/${t.duelId}`)}`}>Share</a>
-              </div>
-              <button type="button" className="kb-btn kb-btn--ghost kb-btn--sm" style={{ alignSelf: "center" }} onClick={() => { setAuto(true); setBeat(0); }}>Watch it again, step by step</button>
-            </>
-          ) : (
-            <>
-              <div className="sp-board"><span className="sp-label">The riddle</span><p>{t.riddle.text}</p></div>
-              {beat >= 1 && (
-                <div className="stack" style={{ gap: 10 }}>
-                  <Answer p={A} text={t.answers.a} right={beat >= 2 ? correct.a : null} mine={mineA} />
-                  <Answer p={B} text={t.answers.b} right={beat >= 2 ? correct.b : null} mine={mineB} />
-                </div>
-              )}
-              {beat >= 2 && <span className="sp-fine">{line}</span>}
-              {beat >= 2 && sudden && <Rounds t={t} A={A} B={B} />}
-              <div className="row" style={{ gap: 8 }}>
-                <button type="button" className="kb-btn kb-btn--primary kb-btn--sm" onClick={() => { setAuto(false); setBeat((b) => b + 1); }}>{["Show the answers", "Show the verdict", "Show the result"][beat]}</button>
-                <button type="button" className="kb-btn kb-btn--ghost kb-btn--sm" onClick={() => { setAuto(false); setBeat(3); }}>Skip to the result</button>
-              </div>
-            </>
-          )}
-        </section>
-        <aside className="sp-card sp-card--side">
-          <span className="sp-label">On NEAR</span>
-          <span className="sp-fine">Settled by arena.kibble.near{t.tx ? <> in transaction <a href={`https://nearblocks.io/txns/${t.tx}`} target="_blank" rel="noreferrer">{t.tx.slice(0, 8)}…</a></> : ""}. The referee&apos;s fee is 10% of the loser&apos;s stake; a draw returns both stakes.</span>
-          {drawCheck && <span className="sp-fine">{drawCheck.ok ? "✓" : "✗"} The riddle was drawn on chain: number {drawCheck.index + 1} of {drawCheck.size} in the {drawCheck.pool} pool, picked by the block&apos;s randomness{drawCheck.ok ? ", and its proof checks against the pool locked on chain." : ` (${drawCheck.why}).`}</span>}
-          {drawCheck?.decided && <span className="sp-fine">{drawCheck.decided.ok ? "✓" : "✗"} {drawCheck.decided.line}: the judge only said who was right, and the contract decided.</span>}
-          <span className="sp-fine">Answers by {t.signed ? "each pet's own enclave, signed" : "each pet's brain"} · judged by {t.referee.model.split("/").pop()}</span>
-        </aside>
-      </div>
-    </>
   );
 }
 
@@ -462,6 +328,178 @@ function Rounds({ t, A, B }: { t: DuelTranscript; A: Lite; B: Lite }) {
         </div>
       ))}
     </div>
+  );
+}
+
+/* ---------- the show: a duel played at a pace people can enjoy (Isaac, 31 Oct: "it's too fast, no 3, 2, 1")
+
+   The chain settles a duel in well under a minute; the show never goes faster than its beats, whatever the
+   runner's speed. Each round: a 3-2-1 countdown, the riddle with time to read it, the pets thinking, each
+   answer revealed in turn, the judges reading, the ruling; both right counts down into the next round
+   (sudden death); then the result. A beat moves on only when its minimum time has passed and the next
+   beat's data is in (live), so a slow runner shows "drawing…" or "thinking…" rather than skipping ahead.
+   The same show replays a finished duel, with a skip button. */
+
+type ShowRound = { round: number; riddle: string | null; answer?: string; answers: { a: string | null; b: string | null }; correct: { a: boolean; b: boolean } | null };
+type Beat = "count" | "riddle" | "thinking" | "answerA" | "answerB" | "judging" | "ruling" | "result";
+const MIN: Record<Beat, number> = { count: 3600, riddle: 6000, thinking: 5000, answerA: 3200, answerB: 3200, judging: 3600, ruling: 4200, result: 0 };
+
+/** The rounds the show plays: the transcript's when settled, else what the live feed has so far. */
+function showRounds(t: DuelTranscript | null, live: DuelLive | null): ShowRound[] {
+  if (t) {
+    if (t.rounds?.length) return t.rounds.map((r) => ({ round: r.round, riddle: r.riddle.text, answer: r.riddle.answer, answers: r.answers, correct: r.correct }));
+    const w = t.referee.winner;
+    return [{ round: 1, riddle: t.riddle.text, answer: t.riddle.answer, answers: t.answers, correct: t.signed?.decision?.correct ?? { a: w === "a", b: w === "b" } }];
+  }
+  return (live?.rounds ?? []).map((r) => ({ round: r.round, riddle: r.riddle, answers: r.answers, correct: r.correct }));
+}
+
+function Show({ duelId, rounds, final, locking, A, B, stake, pot, mineA, mineB, drawCheck, msg, live }: {
+  duelId: number; rounds: ShowRound[]; final: DuelTranscript | null; locking: boolean; A: Lite; B: Lite; stake: string; pot: string;
+  mineA: boolean; mineB: boolean; drawCheck?: DrawCheck | null; msg: { tone: "warn" | "money" | "chain"; text: string } | null; live: boolean;
+}) {
+  const [ri, setRi] = useState(0);
+  const [beat, setBeat] = useState<Beat>("count");
+  const [since, setSince] = useState(() => Date.now());
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => { const h = setInterval(() => setNow(Date.now()), 250); return () => clearInterval(h); }, []);
+  // the countdown starts once the stakes are locked, never while they still are
+  useEffect(() => { if (!locking) setSince(Date.now()); }, [locking]);
+  const go = (b: Beat, r = ri) => { setRi(r); setBeat(b); setSince(Date.now()); };
+  const r = rounds[ri];
+  const tied = !!r?.correct?.a && !!r?.correct?.b;
+  const elapsed = now - since;
+  // the riddle gets reading time by its length
+  const min = beat === "riddle" ? Math.max(MIN.riddle, (r?.riddle?.length ?? 0) * 55) : MIN[beat];
+  const ready = elapsed >= min;
+  useEffect(() => {
+    if (!ready || locking) return;
+    if (beat === "count" && r?.riddle) go("riddle");
+    else if (beat === "riddle") go("thinking");
+    else if (beat === "thinking" && r?.answers.a && r?.answers.b) go("answerA");
+    else if (beat === "answerA") go("answerB");
+    else if (beat === "answerB") go("judging");
+    else if (beat === "judging" && r?.correct) go("ruling");
+    else if (beat === "ruling") {
+      if (tied && rounds[ri + 1]) go("riddle", ri + 1); // the ruling's own 3-2-1 led into it
+      else if (!tied || ri >= 2) { if (final) go("result"); }
+    }
+  }); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const skip = () => { if (final) go("result", Math.max(0, rounds.length - 1)); };
+  const countdown = (from: number) => Math.max(1, from - Math.floor(elapsed / 1000));
+  const waiting = elapsed > min + 400;
+  const roundPill = rounds.length > 1 || ri > 0 ? `round ${r?.round ?? ri + 1} of up to 3` : "round 1 of up to 3";
+  const w = final?.referee.winner ?? null;
+  const W = w === "a" ? A : w === "b" ? B : null;
+  const tag = (ok: boolean) => <span className={`sp-tag ${ok ? "sp-tag--right" : "sp-tag--miss"}`}>{ok ? "Right!" : "Miss"}</span>;
+  const shown = (s: Side) => (beat === "answerA" ? s === "a" : ["answerB", "judging", "ruling"].includes(beat));
+  const bubbles: { a?: React.ReactNode; b?: React.ReactNode } =
+    beat === "riddle" || beat === "thinking" ? { a: r?.answers.a && beat === "thinking" ? "answer locked" : <Dots />, b: r?.answers.b && beat === "thinking" ? "answer locked" : <Dots /> }
+    : beat === "answerA" ? { a: "here's mine…", b: "answer locked" }
+    : beat === "judging" ? { a: "…", b: "…" }
+    : beat === "ruling" && r?.correct ? { a: tag(r.correct.a), b: tag(r.correct.b) } : {};
+  const mode = beat === "result" && W ? "win" : beat === "ruling" && tied ? "tie" : "stage";
+  const STEPS: Array<[Beat[], string]> = [[["count"], "Countdown"], [["riddle"], "The riddle"], [["thinking"], "Both pets think"], [["answerA", "answerB"], "The answers"], [["judging"], "The judges read"], [["ruling"], "The ruling"], [["result"], "The pot moves"]];
+  const stepAt = STEPS.findIndex(([bs]) => bs.includes(beat));
+
+  return (
+    <>
+      <Stage mode={mode} A={A} B={B} winner={w === "draw" ? null : w} bubbles={mode === "win" ? undefined : bubbles}
+        pills={<>{beat === "result" ? <span className="sp-pill sp-pill--ink">{W ? `${W.name} wins` : "A draw"}</span> : <span className={`sp-pill ${live ? "sp-pill--live" : "sp-pill--ink"}`}>{live && <i />}{live ? "Live" : "Replay"} · {roundPill}</span>}<span className="sp-pill sp-num">Pot {pot} NEAR</span></>} />
+      <div className="sp-body">
+        <section className="sp-card" aria-live="polite">
+          {msg && <Strip tone={msg.tone}>{msg.text}</Strip>}
+          {locking ? (
+            <div className="sp-burst"><span className="sp-label" style={{ color: "#1f1a2e" }}>Get ready</span><strong>Locking both stakes</strong><span style={{ fontWeight: 700 }}>The duel starts in a moment</span></div>
+          ) : beat === "count" ? (
+            <div className="sp-burst" style={{ minHeight: 190, justifyContent: "center" }}>
+              <span className="sp-label" style={{ color: "#1f1a2e" }}>{ri === 0 ? `${A.name} vs ${B.name}` : `Sudden death · round ${r?.round ?? ri + 1}`}</span>
+              {ready && !r?.riddle ? <><strong style={{ fontSize: 30 }}>Drawing the riddle on NEAR…</strong><span style={{ fontWeight: 700 }}>Picked by the block&apos;s randomness, so nobody knows it yet</span></>
+                : <><span style={{ fontWeight: 700 }}>The riddle appears in</span><strong className="sp-num" style={{ fontSize: 96 }}>{countdown(3)}</strong></>}
+            </div>
+          ) : beat === "result" && final ? (
+            <ResultCard t={final} A={A} B={B} stake={stake} mineA={mineA} mineB={mineB} onReplay={() => go("count", 0)} />
+          ) : (
+            <>
+              <div className="sp-board"><span className="sp-label">{(r?.round ?? 1) > 1 ? `Sudden death · round ${r?.round}` : "The riddle"}</span><p>{r?.riddle}</p></div>
+              {(beat === "riddle" || beat === "thinking") && (
+                <div className="stack" style={{ gap: 6 }}>
+                  <span style={{ fontWeight: 800 }}>{beat === "riddle" ? "Read it with them…" : waiting ? "Both pets are still thinking…" : "Both pets are thinking, each in its own sealed enclave"}</span>
+                  <div style={{ height: 8, borderRadius: 9, background: "var(--cream-200)", overflow: "hidden" }}><div style={{ height: "100%", width: `${Math.min(100, (elapsed / min) * 100)}%`, background: "var(--kibble)", transition: "width .25s linear" }} /></div>
+                </div>
+              )}
+              {["answerA", "answerB", "judging", "ruling"].includes(beat) && (
+                <div className="stack" style={{ gap: 10 }}>
+                  <Answer p={A} text={shown("a") ? r?.answers.a ?? null : null} right={beat === "ruling" && r?.correct ? r.correct.a : null} mine={mineA} />
+                  <Answer p={B} text={shown("b") ? r?.answers.b ?? null : null} right={beat === "ruling" && r?.correct ? r.correct.b : null} mine={mineB} />
+                </div>
+              )}
+              {beat === "judging" && <span style={{ fontWeight: 800 }}>{waiting ? "The judges are still reading…" : "Three judges read both answers: GLM, Qwen 35B, and Qwen 27B if they disagree"}</span>}
+              {beat === "ruling" && r?.correct && (
+                tied && ri < 2 ? (
+                  <div className="sp-burst"><span className="sp-label" style={{ color: "#1f1a2e" }}>Both right</span><strong>Sudden death!</strong><span style={{ fontWeight: 700 }}>{rounds[ri + 1] || ready ? (rounds[ri + 1] ? `A harder riddle in ${countdown(4)}…` : "Drawing a harder riddle on NEAR…") : "A harder riddle is coming"}</span></div>
+                ) : (
+                  <span style={{ fontWeight: 800 }}>{tied ? "Both right three times: a draw, and both stakes go back." : r.correct.a && !r.correct.b ? `Only ${A.name} was right!` : r.correct.b && !r.correct.a ? `Only ${B.name} was right!` : "Neither was right: a draw, and both stakes go back."}{!final && ready ? " Settling on NEAR…" : ""}</span>
+                )
+              )}
+              {final && <button type="button" className="kb-btn kb-btn--ghost kb-btn--sm" style={{ alignSelf: "flex-start" }} onClick={skip}>Skip to the result</button>}
+            </>
+          )}
+        </section>
+        <aside className="sp-card sp-card--side">
+          <span className="sp-label">{beat === "result" ? "On NEAR" : "What's happening"}</span>
+          {beat !== "result" ? (
+            <div className="sp-steps">
+              {STEPS.map(([, label], i) => (
+                <div key={label} className={`sp-step ${i < stepAt ? "sp-step--done" : i === stepAt ? "sp-step--now" : ""}`}>
+                  <i>{i < stepAt && <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="#fff" strokeWidth="3.2" strokeLinecap="round" aria-hidden="true"><path d="m5 12 5 5 9-10" /></svg>}</i>{label}
+                </div>
+              ))}
+            </div>
+          ) : final ? (
+            <>
+              <span className="sp-fine">Settled by arena.kibble.near{final.tx ? <> in transaction <a href={`https://nearblocks.io/txns/${final.tx}`} target="_blank" rel="noreferrer">{final.tx.slice(0, 8)}…</a></> : ""}. The referee&apos;s fee is 10% of the loser&apos;s stake; a draw returns both stakes.</span>
+              {drawCheck && <span className="sp-fine">{drawCheck.ok ? "✓" : "✗"} The riddle was drawn on chain: number {drawCheck.index + 1} of {drawCheck.size} in the {drawCheck.pool} pool, picked by the block&apos;s randomness{drawCheck.ok ? ", and its proof checks against the pool locked on chain." : ` (${drawCheck.why}).`}</span>}
+              {drawCheck?.rounds?.map((x) => <span key={x.round} className="sp-fine">{x.ok ? "✓" : "✗"} Round {x.round}&apos;s riddle was drawn on chain too ({x.pool} pool){x.ok ? "" : `: ${x.why}`}.</span>)}
+              {drawCheck?.decided && <span className="sp-fine">{drawCheck.decided.ok ? "✓" : "✗"} {drawCheck.decided.line}: the judges only said who was right, and the contract decided.</span>}
+            </>
+          ) : null}
+          <span className="sp-fine">Duel #{duelId} · each pet answers alone in its own sealed enclave.</span>
+        </aside>
+      </div>
+    </>
+  );
+}
+
+function ResultCard({ t, A, B, stake, mineA, mineB, onReplay }: { t: DuelTranscript; A: Lite; B: Lite; stake: string; mineA: boolean; mineB: boolean; onReplay: () => void }) {
+  const w = t.referee.winner;
+  const d = t.signed?.decision;
+  const rounds = t.rounds ?? [];
+  const sudden = rounds.length > 1;
+  const tie = d?.by === "tiebreak";
+  const W = w === "a" ? A : w === "b" ? B : null;
+  const L = w === "a" ? B : w === "b" ? A : null;
+  const line = t.decided ? t.referee.reason.split(". ")[0] + "." : d?.by === "only_correct" ? `Only ${W?.name} was right.` : d?.by === "both_wrong" ? "Neither was right, so it's a draw and both stakes go back." : tie ? `Both were right, so a sealed coin toss picked ${W?.name} (before sudden death).` : t.referee.reason;
+  const mineWon = (w === "a" && mineA) || (w === "b" && mineB);
+  return (
+    <>
+      <span className="sp-label sp-label--hot">{W ? (tie ? "Won on the coin toss" : sudden ? `Won in sudden death · round ${t.decided?.round ?? rounds.length}` : "Winner") : sudden ? `A draw after ${rounds.length} rounds` : "Draw"}</span>
+      <h1 className="sp-h1">{W ? `${W.name} wins!` : "It's a draw"}</h1>
+      <span style={{ color: "var(--ink-soft)", fontSize: 16 }}>{line}</span>
+      <div>
+        {W && <div className="sp-row"><span>Into {W.name}&apos;s bowl</span><span className="sp-num" style={{ color: "var(--mint)" }}>+{nearOf((BigInt(stake) * 19n) / 10n)} NEAR</span></div>}
+        {W && L && <div className="sp-row"><span>{L.name}</span><span className="sp-num">−{nearOf(stake)} NEAR</span></div>}
+        {!W && <div className="sp-row"><span>Both stakes</span><span className="sp-num">back to each bowl</span></div>}
+        <div className="sp-row"><span>{sudden ? "The answers" : "The answer"}</span><span>{sudden ? rounds.map((x) => x.riddle.answer).join(" · ") : t.riddle.answer}</span></div>
+      </div>
+      {sudden && <Rounds t={t} A={A} B={B} />}
+      <div className="sp-actions">
+        <a className="kb-btn kb-btn--primary" href={`/arena?opponent=${encodeURIComponent(mineA ? B.id : A.id)}`}>{mineWon || mineA || mineB ? "Rematch" : "Challenge a pet"}</a>
+        <a className="kb-btn kb-btn--secondary" href={`https://x.com/intent/post?text=${encodeURIComponent(`${A.name} vs ${B.name} in a Kibble riddle duel on @NEARProtocol:`)}&url=${encodeURIComponent(`https://playkibble.com/duel/${t.duelId}`)}`}>Share</a>
+      </div>
+      <button type="button" className="kb-btn kb-btn--ghost kb-btn--sm" style={{ alignSelf: "center" }} onClick={onReplay}>Watch it again</button>
+    </>
   );
 }
 
