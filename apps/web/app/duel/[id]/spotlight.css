@@ -51,6 +51,29 @@
 @media (min-width: 980px) { .sp-body { grid-template-columns: minmax(0, 1.6fr) minmax(300px, 1fr); align-items: start; margin-top: -72px; } }
 .sp-card { background: var(--cream-000); border-radius: 28px; padding: 24px; display: flex; flex-direction: column; gap: 16px; box-shadow: 0 18px 40px rgba(31, 26, 46, .12); }
 .sp-card--side { background: var(--cream-100); box-shadow: none; }
+
+/* the fair-play receipt (design B): a till slip under a settled duel, one line per proof */
+.sp-receipt { margin-top: 20px; max-width: 760px; margin-left: auto; margin-right: auto; border: 2px dashed color-mix(in srgb, var(--ink) 22%, transparent); box-shadow: none; gap: 14px; }
+.sp-rc-head { display: flex; flex-direction: column; gap: 6px; text-align: center; }
+.sp-rc-title { font-family: var(--font-display); font-weight: 600; font-size: 20px; }
+.sp-rc-sub { color: var(--ink-soft); font-size: 14px; line-height: 1.5; max-width: 60ch; margin: 0 auto; }
+.sp-rc-body { display: flex; flex-direction: column; border-top: 1.5px dashed color-mix(in srgb, var(--ink) 22%, transparent); border-bottom: 1.5px dashed color-mix(in srgb, var(--ink) 22%, transparent); padding: 8px 0; }
+.sp-rc-row { all: unset; box-sizing: border-box; width: 100%; display: flex; align-items: baseline; gap: 8px; padding: 7px 4px; cursor: pointer; font-family: var(--font-mono); font-size: 13px; border-radius: 8px; }
+.sp-rc-row:hover { background: color-mix(in srgb, var(--ink) 5%, transparent); }
+.sp-rc-row:focus-visible { outline: 2px solid var(--kibble); outline-offset: 1px; }
+.sp-rc-mark { width: 14px; flex: none; font-weight: 700; }
+.sp-rc-mark.ok { color: var(--mint); } .sp-rc-mark.bad { color: var(--sp-live); }
+.sp-rc-label { flex: none; max-width: 55%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sp-rc-dots { flex: 1; min-width: 12px; border-bottom: 1.5px dotted color-mix(in srgb, var(--ink) 25%, transparent); transform: translateY(-4px); }
+.sp-rc-val { flex: none; color: var(--ink-soft); }
+.sp-rc-more { display: flex; flex-direction: column; gap: 6px; padding: 4px 4px 10px 26px; font-size: 13px; line-height: 1.5; color: var(--ink-soft); overflow-wrap: anywhere; }
+.sp-rc-more a { color: var(--kibble-deep); font-weight: 700; }
+.sp-rc-foot { display: flex; flex-direction: column; align-items: center; gap: 10px; text-align: center; }
+.sp-rc-stamp { font-family: var(--font-mono); font-size: 13px; letter-spacing: .04em; text-transform: uppercase; }
+.sp-rc-actions { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; }
+.sp-rc-err { color: var(--sp-live); font-size: 13px; }
+.sp-rc-fine { color: var(--ink-soft); font-size: 12px; }
+@media (max-width: 520px) { .sp-rc-row { font-size: 12px; } .sp-rc-label { max-width: 62%; } }
 .sp-label { font-size: 12px; font-weight: 800; letter-spacing: .08em; text-transform: uppercase; color: var(--ink-soft); }
 .sp-label--hot { color: var(--kibble-deep); }
 .sp-h1 { margin: 0; font-family: var(--font-display); font-weight: 600; font-size: clamp(30px, 4.4vw, 46px); line-height: 1.04; letter-spacing: -.01em; text-wrap: balance; }

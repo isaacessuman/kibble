@@ -11,6 +11,7 @@ import type { PetView } from "@/lib/near";
 import type { DuelLive } from "@/app/api/duel/[id]/live/route";
 import { KeySheet } from "@/components/duel-key-sheet";
 import "./spotlight.css";
+import { FairReceipt } from "./fair-receipt";
 
 /* One duel, start to finish, in the Spotlight design (Isaac, 31 Oct). The same page is the challenge
    (accept with one tap: the duel key signs), the live show (each step as the runner reaches it, read from
@@ -478,6 +479,7 @@ function Show({ duelId, rounds, final, locking, A, B, stake, pot, mineA, mineB, 
           <span className="sp-fine">Duel #{duelId} · each pet answers alone in its own sealed enclave.</span>
         </aside>
       </div>
+      {beat === "result" && final?.signed && <FairReceipt t={final} duelId={duelId} names={{ a: A.name, b: B.name }} />}
     </>
   );
 }
