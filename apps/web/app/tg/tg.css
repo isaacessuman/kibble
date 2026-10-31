@@ -47,7 +47,7 @@ button.tg-big{border:0;font-family:inherit;cursor:pointer}
 .tg-cta--stars{border:0;font:800 16px var(--font-body);cursor:pointer;background:#2aabee;color:#fff}
 
 /* Telegram Stars sheet (design A, made explicit) */
-.tgs{position:fixed;inset:0;z-index:30;display:flex;align-items:flex-end;justify-content:center}
+.tgs{position:fixed;inset:0;z-index:80;display:flex;align-items:flex-end;justify-content:center}
 .tgs-dim{position:absolute;inset:0;border:0;background:rgba(31,26,46,.38);cursor:pointer;animation:tgs-fade .2s both}
 .tgs-sheet{position:relative;width:100%;max-width:520px;background:#fff;border-radius:26px 26px 0 0;box-shadow:0 -10px 40px rgba(31,26,46,.18);padding:12px max(18px,env(safe-area-inset-right)) max(22px,env(safe-area-inset-bottom)) max(18px,env(safe-area-inset-left));display:flex;flex-direction:column;gap:12px;animation:tgs-up .28s cubic-bezier(.2,.9,.3,1) both;box-sizing:border-box}
 .tgs-grab{width:44px;height:5px;border-radius:9px;background:#e6dac3;align-self:center}

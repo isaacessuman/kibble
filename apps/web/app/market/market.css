@@ -73,10 +73,10 @@
 .ms-guarantee{display:flex;gap:10px;align-items:flex-start;padding:12px 14px;border-radius:16px;background:var(--mint-soft);font-size:14px;font-weight:700}
 .ms-guarantee svg{color:var(--mint);flex:none;margin-top:2px}
 .ms-input{font:inherit;font-family:var(--font-mono);font-size:24px;padding:12px 14px;border-radius:16px;border:2px solid var(--cream-200);background:var(--cream-000);color:var(--ink);width:100%;box-sizing:border-box}
-.ms-sheet{position:fixed;inset:0;z-index:60;display:flex;align-items:center;justify-content:center;padding:16px;background:rgba(31,26,46,.45)}
+.ms-sheet{position:fixed;inset:0;z-index:80;display:flex;align-items:center;justify-content:center;padding:16px;background:rgba(31,26,46,.45)}
 .ms-sheet__card{width:min(620px,100%);max-height:calc(100dvh - 32px);overflow:auto;background:var(--cream-000);border-radius:28px;box-shadow:var(--shadow-pop);padding:24px 28px;display:flex;flex-direction:column;gap:16px;box-sizing:border-box}
 @media (max-width:1000px){.ms-hero{flex-direction:column-reverse;min-height:0}.ms-hero__img{position:relative;height:300px;object-position:62% 60%}.ms-hero__copy{padding:28px 0 8px}.ms-bar{margin-top:0}}
-@media (max-width:640px){.ms-hero__img{height:220px}.ms-bar__stat{border-left:0;padding:4px 8px}.ms-sheet{align-items:flex-end;padding:0}.ms-sheet__card{border-radius:28px 28px 0 0}}
+@media (max-width:640px){.ms-hero__img{height:220px}.ms-bar__stat{border-left:0;padding:4px 8px}.ms-sheet{align-items:flex-end;padding:0}.ms-sheet__card{border-radius:28px 28px 0 0;max-height:calc(100dvh - 24px);padding-bottom:calc(24px + env(safe-area-inset-bottom,0px))}}
 /* the hero copy sits on painted art: a soft glow in the page colour keeps it readable on any part of the scene */
 .ms-hero__copy h1,.ms-hero__copy p,.ms-hero__copy>.label{text-shadow:0 0 18px var(--cream-000),0 0 6px var(--cream-000),0 0 2px var(--cream-000)}
 @media (max-width:1000px){.ms-hero__copy h1,.ms-hero__copy p,.ms-hero__copy>.label{text-shadow:none}}
