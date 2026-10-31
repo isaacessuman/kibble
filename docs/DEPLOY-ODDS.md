@@ -271,7 +271,7 @@ A duel market can now be opened like a football match: Pet A / Draw / Pet B.
 - `duel_draw_outcome() -> bool` (view): true. The app checks it before sending `draw`; 16c has no such method, and its `create_duel_market` would reject the extra argument.
 - No new storage, no migration. Markets already open are unchanged. Even odds over three outcomes stake `b·ln 3` (two-way: `b·ln 2`), so the app should shrink `b` for draw markets if it wants the same stake.
 
-169 tests (new `u17_*`: a draw market opens and trades on all three outcomes; prices need three entries of 5% or more; "draw" only as a duel's third outcome; an arena draw pays the draw's backers and splits its fees; A and B wins still pay on a draw market; every void path still voids a draw market).
+163 tests (6 new, `u17_*`: a draw market opens and trades on all three outcomes; prices need three entries of 5% or more; "draw" only as a duel's third outcome; an arena draw pays the draw's backers and splits its fees; A and B wins still pay on a draw market; every void path still voids a draw market).
 
 Build of commit `9715be2`: **non-reproducible** (Docker's disk was damaged when the Mac ran out of space on 31 Oct, so `cargo near build reproducible-wasm` could not run): 662,711 bytes, sha256 hex `a1bdf3e87183bc61d80fbb28b8c7c8ecdca60787a83fb75f6927b9dc9b93b5e0`, bs58 `BtNdoZ6exeWmmg38Zzc34ZE9YwyzBkkmciMMEfmiJCtF`. Before deploying, restart Docker Desktop and build reproducibly from a fresh clone, and deploy and record that hash instead:
 
