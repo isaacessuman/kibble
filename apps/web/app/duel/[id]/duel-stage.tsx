@@ -66,8 +66,9 @@ export function DuelStage({ duel: initialDuel, transcript: initialTranscript, pe
     return /^No verdict within a day/.test(initialDuel.reason ?? "") ? initialDuel.reason : null;
   });
   const settledSeen = useRef(0);
+  const [chainResult, setChainResult] = useState<Duel | null>(null);
   useEffect(() => {
-    if (t || ended || duel.status === "cancelled") return;
+    if (t || ended || chainResult || duel.status === "cancelled") return;
     let alive = true;
     const tick = async () => {
       const r = (await fetch(`/api/duel/${duel.id}/live`, { cache: "no-store" }).then((x) => (x.ok ? x.json() : null)).catch(() => null)) as DuelLive | null;
@@ -89,13 +90,15 @@ export function DuelStage({ duel: initialDuel, transcript: initialTranscript, pe
           const dayDraw = /^No verdict within a day/.test(full.duel.reason ?? "");
           // a won duel keeps waiting for its transcript (the runner finishes it); only a chain draw reads as ended
           if (full.duel.winner === "draw" && (dayDraw || Date.now() - settledSeen.current > 120_000)) setEnded(full.duel.reason ?? "It ended on chain without a verdict.");
+          // someone won but no transcript came within ten minutes: stop asking, show the chain's own result
+          else if (full.duel.winner !== "draw" && Date.now() - settledSeen.current > 10 * 60_000) setChainResult(full.duel);
         }
       }
     };
     void tick();
     const h = setInterval(tick, duel.status === "open" ? 5000 : 1500);
     return () => { alive = false; clearInterval(h); };
-  }, [t, ended, duel.id, duel.status]);
+  }, [t, ended, chainResult, duel.id, duel.status]);
 
   // once accepted, start the runner (a second viewer's kick is a harmless "already running")
   useEffect(() => {
@@ -143,7 +146,8 @@ export function DuelStage({ duel: initialDuel, transcript: initialTranscript, pe
       <div className="sp-wrap" style={{ paddingTop: 16 }}>
         {duel.status === "open" && !t ? <Challenge duel={duel} A={A} B={B} ratings={ratings} stake={stake} mineA={mine("a")} mineB={mine("b")} busy={busy} onAccept={accept} onDecline={decline} onCancel={cancel} msg={msg} />
           : duel.status === "cancelled" ? <Over A={A} B={B} />
-          : ended ? <Over A={A} B={B} pill="Ended" title="This duel ended without a verdict" line={`${ended} Every stake went back to its pet's bowl.`} />
+          : ended ? <Over A={A} B={B} pill="Ended" title="This duel ended without a verdict" line={/^No verdict within a day/.test(ended) ? "No verdict came within a day, so it was called a draw and both stakes went back to the bowls." : `${ended} Every stake went back to its pet's bowl.`} />
+          : chainResult ? <Over A={A} B={B} pill="Settled" title={`${chainResult.winner === "a" ? A.name : B.name} won`} line={`${chainResult.reason ?? "The arena recorded the result on chain."} The full replay isn't available for this duel yet.`} />
           : <Show duelId={duel.id} rounds={showRounds(t, live)} final={t} locking={!t && (duel.status === "locking" || duel.status === "accepting" || live?.step === "locking")} A={A} B={B} stake={duel.stake} pot={pot} mineA={mine("a")} mineB={mine("b")} drawCheck={drawCheck} msg={msg} live={!t || watchedLive} />}
         {stuck && (
           <section className="sp-card" style={{ marginTop: 20 }}>
@@ -152,7 +156,7 @@ export function DuelStage({ duel: initialDuel, transcript: initialTranscript, pe
             <button type="button" className="kb-btn kb-btn--secondary" onClick={endDraw} disabled={busy !== null} style={{ alignSelf: "flex-start" }}>{busy === "end" ? "Ending it…" : "End it as a draw"}</button>
           </section>
         )}
-        {duel.status !== "cancelled" && !ended && (
+        {duel.status !== "cancelled" && !ended && !chainResult && (
           <CrowdBar
             duelId={duel.id}
             A={A}

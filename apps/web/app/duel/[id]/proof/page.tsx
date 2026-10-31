@@ -43,6 +43,7 @@ function noteOf(p: DuelProof): string | null {
   if (d.status === "cancelled") return "This challenge was called off before anyone played, so every stake went back to its pet's bowl.";
   if (d.status !== "settled") return "This duel hasn't been played yet. Its steps, and the signatures that prove them, appear here once it's played.";
   if (/^No verdict within a day/.test(d.reason ?? "")) return "This duel ended without being played: no verdict came within a day, so it was called a draw and both stakes went back.";
+  if (!p.signed && p.pins) return "This duel just settled and its proof is still being written. Check back in a minute.";
   if (!p.signed) return "This duel was played before signed duels (29 Oct), so it has no enclave signatures to check. Its result is the one the arena recorded on chain.";
   return null;
 }

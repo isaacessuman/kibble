@@ -127,7 +127,7 @@ export const riddleOpening = (level: number, signed = false) => {
 /** A duel: the riddle's difficulty follows the two pets' average level (lib/arena.ts duelRiddle). Duels are
     judged right or wrong per pet (the arena's duel_judge rule). Sudden death (31 Oct): one right wins;
     both right plays another round, drawn from the next harder pool (lib/duel-pools.ts roundPool), up to
-    MAX_ROUNDS; both wrong in a round, or both right in every round, is a draw and the market voids. So a
+    MAX_ROUNDS; both wrong in a round, or both right in every round, is a draw: a two-way market voids, a three-way one (odds upgrade 17) pays its Draw outcome (duelOpening3). So a
     pet's chance, given a winner, is its chance to be the only one right in the round that decides, from
     the two brains' measured crack rates at each round's difficulty, blended with the pets' Elo win
     probability once they have a record (eloWeight). */

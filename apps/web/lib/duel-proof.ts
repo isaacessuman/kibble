@@ -12,7 +12,11 @@ export type DuelProof = NonNullable<Awaited<ReturnType<typeof build>>>;
 export async function duelProof(id: number) {
   const d = await getDuel(id);
   if (!d) return null;
-  return d.status === "settled" ? swr(`duel-proof-settled:${id}`, 10 * 60_000, () => build(id)) : build(id);
+  if (d.status !== "settled") return build(id);
+  const v = await swr(`duel-proof-settled:${id}`, 10 * 60_000, () => build(id));
+  // signed (pinned) and settled, but its transcript wasn't written yet when this was cached: read it again
+  if (v && v.pins && !v.signed && !/^No verdict within a day/.test(v.duel.reason ?? "")) return build(id);
+  return v;
 }
 
 async function build(id: number) {
