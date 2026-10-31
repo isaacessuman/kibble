@@ -32,15 +32,20 @@ async function describe(d: Duel, state: Featured["state"]): Promise<Featured | n
 export async function duelOfTheDay(now = Date.now()): Promise<Featured | null> {
   // live now: the duels the background runner is watching (lib/duel-sweep.ts)
   const sweep = await getDoc<{ seen?: Record<string, number> }>("misc-duel-sweep").catch(() => null);
-  for (const id of Object.keys(sweep?.seen ?? {}).map(Number).sort((x, y) => y - x)) {
-    const d = await getDuel(id).catch(() => null);
+  // only one the runner started watching in the last half hour: a duel stuck for days isn't "live now"
+  for (const [key, since] of Object.entries(sweep?.seen ?? {}).sort((x, y) => Number(y[0]) - Number(x[0]))) {
+    if (now - Number(since) > 30 * 60_000) continue;
+    const d = await getDuel(Number(key)).catch(() => null);
     if (d?.status === "accepted") return describe(d, "live");
   }
   // v2 (31 Oct): picks made before species counted are picked again, once
   const kept = await getDoc<{ duelId: number; v?: number }>(dayKey(now)).catch(() => null);
   if (kept && kept.v === 2) {
-    const d = await getDuel(kept.duelId).catch(() => null);
-    if (d) return describe(d, d.status === "settled" ? "played" : d.status === "accepted" ? "live" : d.status === "open" ? "open" : "played");
+    // an unreadable chain is not a missing duel: never re-pick (and overwrite) the day's duel over a hiccup
+    const d = await getDuel(kept.duelId).catch(() => undefined);
+    if (d === undefined) return null;
+    // a pick that was called off (declined, cancelled, expired) never played: pick again
+    if (d && d.status !== "cancelled") return describe(d, d.status === "settled" ? "played" : d.status === "accepted" ? "live" : d.status === "open" ? "open" : "played");
   }
   const open = await openDuels().catch(() => [] as Duel[]);
   const views = await Promise.all(open.map(async (d) => ({ d, a: await getPetView(d.pet_a), b: await getPetView(d.pet_b) })));

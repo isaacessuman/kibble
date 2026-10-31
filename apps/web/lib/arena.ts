@@ -469,6 +469,8 @@ async function playSuddenDeath(
 const readJudgeFlags = (responseText: string) => { const j = readJudge(responseText); if (j.correct1 === undefined || j.correct2 === undefined) throw new Error("a kept verdict doesn't say who was right"); return { c1: j.correct1, c2: j.correct2 }; };
 const SETTLE_TRIES = 3;
 const pendingKey = (duelId: number) => `misc-duel-settle-${duelId}`;
+/** A settle sent and kept but never finished (its call errored though it landed): the runner finishes it. */
+export const hasPendingSettle = (duelId: number) => getDoc(pendingKey(duelId)).then((d) => !!d).catch(() => false);
 
 async function runDuelOnce(duelId: number, owner?: { pet: string; answer: string }): Promise<DuelTranscript> {
   const duel = await getDuel(duelId);
@@ -637,6 +639,8 @@ async function finishDuel(duel: Duel, p: PendingSettle, tx: string | undefined):
   const [fa, fb] = await Promise.all([getPetView(duel.pet_a), getPetView(duel.pet_b)]);
   const line = (me: PetView, other: PetView, mine: "a" | "b") => {
     const won = verdict.winner === mine; const draw = verdict.winner === "draw";
+    // ended on chain by an owner's day-later draw: no riddle was judged, so the diary doesn't claim one was
+    if (/^No verdict within a day/.test(verdict.reason)) return `Your riddle duel with ${other.name} got no verdict within a day, so it ended as a draw and both stakes came back.`;
     return `${draw ? `You drew a riddle duel with ${other.name}, and both stakes came back` : won ? `You beat ${other.name} in a riddle duel and won a pot of ${potNear} NEAR (${netNear} NEAR more than you staked, after the referee's fee)` : `You lost a riddle duel to ${other.name}: your ${stakeNear} NEAR stake went to them, less the referee's fee`}. The riddle was "${riddle.text}" (answer: ${riddle.answer}). The referee said: ${verdict.reason}`;
   };
   await Promise.all([

@@ -1,5 +1,5 @@
 import "server-only";
-import { ARENA, brainForAutoAccept, getPetView, near } from "./near";
+import { ARENA, PETS, brainForAutoAccept, getPetView, near } from "./near";
 import { getDoc, putDoc } from "./db";
 import { openDuels } from "./arena";
 import { autoAcceptRefusal, type AutoAcceptRecord } from "./auto-accept-rules";
@@ -38,19 +38,32 @@ export async function runAutoAccepts(o: { limit?: number } = {}): Promise<string
     const pair = Number(await near().view(ARENA, "pair_duels", { pet_a: d.pet_a, pet_b: d.pet_b }).catch(() => 0));
     const why = autoAcceptRefusal(d, rules, { a: a.level, b: b.level }, pair);
     if (why) { notes.push(`auto-accept duel #${d.id}: skipped (${why})`); continue; }
-    // the pets contract refuses the lock quietly (the duel just stays open) when the bowl can't cover the
-    // stake, so check what we can first, and never re-send a duel more than twice, half an hour apart
-    if (BigInt(b.balance ?? "0") - BigInt(b.locked ?? "0") < BigInt(d.stake)) { notes.push(`auto-accept duel #${d.id}: skipped (${b.name}'s bowl can't cover the stake)`); continue; }
-    const tried = await getDoc<{ n: number; at: number }>(triedKey(d.id)).catch(() => null);
-    if (tried && tried.n >= 2) { notes.push(`auto-accept duel #${d.id}: gave up after ${tried.n} tries (the stake didn't lock)`); continue; }
+    // the pets contract refuses the lock quietly (the duel just stays open), so mirror its rule first
+    // (pets lock_stake_for): awake, the free bowl (the view's balance) covers the stake, and everything
+    // locked at once stays under the level's stake cap
+    const stake = BigInt(d.stake);
+    const policy = (await near().view(PETS, "get_policy", { pet_id: d.pet_b }).catch(() => null)) as { stake_cap?: string } | null;
+    const lockWhy = b.mood === "asleep" ? `${b.name} is asleep`
+      : BigInt(b.balance ?? "0") < stake ? `${b.name}'s bowl can't cover the stake`
+      : policy?.stake_cap && BigInt(b.locked ?? "0") + stake > BigInt(policy.stake_cap) ? `${b.name} has its level's stake cap locked already`
+      : null;
+    if (lockWhy) { notes.push(`auto-accept duel #${d.id}: skipped (${lockWhy})`); continue; }
+    // and in case it still refuses: at most two sends, half an hour apart, then a 12-hour rest (a top-up may fix it)
+    const t0 = await getDoc<{ n: number; at: number }>(triedKey(d.id)).catch(() => null);
+    const tried = t0 && Date.now() - t0.at < 12 * 3_600_000 ? t0 : null;
+    if (tried && tried.n >= 2) { notes.push(`auto-accept duel #${d.id}: paused after ${tried.n} tries (the stake didn't lock)`); continue; }
     if (tried && Date.now() - tried.at < 30 * 60_000) { notes.push(`auto-accept duel #${d.id}: tried ${Math.round((Date.now() - tried.at) / 60_000)} min ago, waiting`); continue; }
     try {
-      await putDoc(triedKey(d.id), "misc", { n: (tried?.n ?? 0) + 1, at: Date.now() });
       await auto.call(ARENA, "auto_accept", { duel_id: d.id }, { gas: "120 Tgas" });
+      // counted only once it reached the chain: a call that never got there is no try
+      await putDoc(triedKey(d.id), "misc", { n: (tried?.n ?? 0) + 1, at: Date.now() }).catch(() => undefined);
       sent++;
       notes.push(`auto-accept duel #${d.id}: sent for ${rules.owner}`);
     } catch (e) {
-      notes.push(`auto-accept duel #${d.id}: ${(e instanceof Error ? e.message : String(e)).slice(0, 120)}`);
+      const m = e instanceof Error ? e.message : String(e);
+      // refused on chain (the arena's own checks) is a try too; only a call that never reached it isn't
+      if (/panicked|ExecutionError|FunctionCallError|Smart contract|refused|require/i.test(m)) await putDoc(triedKey(d.id), "misc", { n: (tried?.n ?? 0) + 1, at: Date.now() }).catch(() => undefined);
+      notes.push(`auto-accept duel #${d.id}: ${m.slice(0, 120)}`);
     }
   }
   return notes;

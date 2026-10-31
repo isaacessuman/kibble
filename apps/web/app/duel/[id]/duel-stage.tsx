@@ -72,9 +72,17 @@ export function DuelStage({ duel: initialDuel, transcript: initialTranscript, pe
       if (r.settled) {
         const full = await fetch(`/api/duel/${duel.id}`, { cache: "no-store" }).then((x) => x.json()).catch(() => null);
         if (alive && full?.transcript) { setT(full.transcript); if (full.duel) setDuel(full.duel); }
-        // settled on chain with no transcript at all: an owner's day-later draw before any verdict was kept
-        else if (alive && full?.duel?.status === "settled" && Date.now() - settledSeen.current > 60_000) setEnded(full.duel.reason ?? "It ended on chain without a verdict.");
-        else if (!settledSeen.current) settledSeen.current = Date.now();
+        else if (alive && full?.duel?.status === "settled") {
+          // a normal settle writes its transcript a few seconds after the chain settles: wait for it, and ask the
+          // runner to finish it once (a settle that landed although its call errored is finished from what was sent)
+          if (!settledSeen.current) {
+            settledSeen.current = Date.now();
+            fetch("/api/duel/run", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ duelId: duel.id }) }).catch(() => undefined);
+          }
+          // an owner's day-later draw says so in its reason; anything else is only "ended" after two minutes without a transcript
+          const dayDraw = /^No verdict within a day/.test(full.duel.reason ?? "");
+          if (dayDraw || Date.now() - settledSeen.current > 120_000) setEnded(full.duel.reason ?? "It ended on chain without a verdict.");
+        }
       }
     };
     void tick();
@@ -117,7 +125,7 @@ export function DuelStage({ duel: initialDuel, transcript: initialTranscript, pe
   const decline = () => act("decline", "Turning it down on NEAR…", "decline_duel", duel.pet_b, () => setDuel((d) => ({ ...d, status: "cancelled" })), "Could not turn it down");
   const cancel = () => act("cancel", "Taking the challenge back…", "cancel_duel", duel.pet_a, () => setDuel((d) => ({ ...d, status: "cancelled" })), "Could not cancel");
   // the contract's way out of a duel that never got a verdict: after a day either owner may call it a draw
-  const stuck = !t && duel.status === "accepted" && Date.now() - duel.created_at / 1e6 > 24 * 3600_000 && (mine("a") || mine("b"));
+  const stuck = !t && !ended && duel.status === "accepted" && Date.now() - duel.created_at / 1e6 > 24 * 3600_000 && (mine("a") || mine("b"));
   const endDraw = () => act("end", "Ending it as a draw on NEAR…", "cancel_accepted", mine("a") ? duel.pet_a : duel.pet_b, () => setEnded("No verdict within a day; both stakes returned."), "Could not end it yet");
 
   const stake = nearOf(duel.stake);
@@ -133,9 +141,8 @@ export function DuelStage({ duel: initialDuel, transcript: initialTranscript, pe
         {stuck && (
           <section className="sp-card" style={{ marginTop: 20 }}>
             <span className="sp-label">No result after a day</span>
-            <span className="body">The judges never reached this duel. As one of its owners you can end it as a draw: both stakes go straight back to the bowls. (The contract allows this one day after the accept.)</span>
+            <span className="body">The judges never reached this duel. As one of its owners you can end it as a draw: both stakes go straight back to the bowls. The contract allows this one full day after the accept; if it says to give the referee a day first, the accept was more recent than the challenge, so try again a little later.</span>
             <button type="button" className="kb-btn kb-btn--secondary" onClick={endDraw} disabled={busy !== null} style={{ alignSelf: "flex-start" }}>{busy === "end" ? "Ending it…" : "End it as a draw"}</button>
-            {msg && <span className="small" style={{ color: "var(--ink-soft)" }}>{msg.text}</span>}
           </section>
         )}
         {duel.status !== "cancelled" && !ended && (
@@ -396,6 +403,8 @@ function Show({ duelId, rounds, final, locking, A, B, stake, pot, mineA, mineB, 
   const go = (b: Beat, r = ri) => { setRi(r); setBeat(b); setSince(Date.now()); };
   const r = rounds[ri];
   const tied = !!r?.correct?.a && !!r?.correct?.b;
+  // an older rule-2 duel: both right was settled by the seed's coin toss, with no round 2 to play
+  const coinToss = !!final && !final.rounds?.length && final.signed?.decision?.by === "tiebreak";
   const elapsed = now - since;
   // the riddle gets reading time by its length
   const min = beat === "riddle" ? Math.max(MIN.riddle, (r?.riddle?.length ?? 0) * 55) : MIN[beat];
@@ -410,7 +419,7 @@ function Show({ duelId, rounds, final, locking, A, B, stake, pot, mineA, mineB, 
     else if (beat === "judging" && r?.correct) go("ruling");
     else if (beat === "ruling") {
       if (tied && rounds[ri + 1]) go("riddle", ri + 1); // the ruling's own 3-2-1 led into it
-      else if (!tied || ri >= 2) { if (final) go("result"); }
+      else if (!tied || ri >= 2 || coinToss) { if (final) go("result"); }
     }
   }); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -465,10 +474,10 @@ function Show({ duelId, rounds, final, locking, A, B, stake, pot, mineA, mineB, 
               )}
               {beat === "judging" && <span style={{ fontWeight: 800 }}>{waiting ? "The judges are still reading…" : "Three judges read both answers: GLM, Qwen 35B, and Qwen 27B if they disagree"}</span>}
               {beat === "ruling" && r?.correct && (
-                tied && ri < 2 ? (
+                tied && ri < 2 && !coinToss ? (
                   <div className="sp-burst"><span className="sp-label" style={{ color: "#1f1a2e" }}>Both right</span><strong>Sudden death!</strong><span style={{ fontWeight: 700 }}>{rounds[ri + 1] || ready ? (rounds[ri + 1] ? `A harder riddle in ${countdown(4)}…` : "Drawing a harder riddle on NEAR…") : "A harder riddle is coming"}</span></div>
                 ) : (
-                  <span style={{ fontWeight: 800 }}>{tied ? "Both right three times: a draw, and both stakes go back." : r.correct.a && !r.correct.b ? `Only ${A.name} was right!` : r.correct.b && !r.correct.a ? `Only ${B.name} was right!` : "Neither was right: a draw, and both stakes go back."}{!final && ready ? " Settling on NEAR…" : ""}</span>
+                  <span style={{ fontWeight: 800 }}>{tied ? (coinToss ? "Both right: the sealed coin toss, fixed on NEAR before anyone answered, decides." : "Both right three times: a draw, and both stakes go back.") : r.correct.a && !r.correct.b ? `Only ${A.name} was right!` : r.correct.b && !r.correct.a ? `Only ${B.name} was right!` : "Neither was right: a draw, and both stakes go back."}{!final && ready ? " Settling on NEAR…" : ""}</span>
                 )
               )}
               {final && <button type="button" className="kb-btn kb-btn--ghost kb-btn--sm" style={{ alignSelf: "flex-start" }} onClick={skip}>Skip to the result</button>}

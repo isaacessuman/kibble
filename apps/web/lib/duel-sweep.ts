@@ -1,6 +1,6 @@
 import "server-only";
 import { getDoc, putDoc } from "./db";
-import { getDuel, runDuel, type Duel } from "./arena";
+import { getDuel, hasPendingSettle, runDuel, type Duel } from "./arena";
 import { notifyDuel } from "./duel-notify";
 import { runAutoAccepts } from "./auto-accept";
 import { refreshElo } from "./elo";
@@ -47,6 +47,8 @@ export async function sweepDuels(now = Date.now(), budgetMs = 90_000): Promise<{
       const endedAt = Number(BigInt(String((d as Duel & { settled_at?: string }).settled_at ?? "0")) / 1_000_000n);
       if (d.status === "settled" && now - endedAt < 6 * 3_600_000) await notifyDuel(d).catch(() => 0);
       if (d.status === "settled" && now - endedAt < 30 * 60_000) fresh++;
+      // a settle that landed although its call errored: write its transcript from what was sent
+      if (d.status === "settled" && now - endedAt < 6 * 3_600_000 && (await hasPendingSettle(id))) await runDuel(id).then(() => ran.push(id)).catch((e: unknown) => failed.push({ id, error: e instanceof Error ? e.message.slice(0, 120) : "finish failed" }));
       if (movable && id === cursor) cursor++;
       delete st.seen[id];
       continue;
@@ -67,16 +69,20 @@ export async function sweepDuels(now = Date.now(), budgetMs = 90_000): Promise<{
   const due = ready.filter((id) => !fail[id] || now - fail[id].at >= waitOf(id)).sort((x, y) => (fail[x]?.n ?? 0) - (fail[y]?.n ?? 0) || x - y);
   for (const id of due) {
     if (Date.now() - now >= budgetMs) break;
+    // counted as a failed try before it runs: a run the function's time limit cuts off still backs off
+    const before = fail[id];
+    fail[id] = { n: (before?.n ?? 0) + 1, at: Date.now() };
+    await putDoc(KEY, "misc", { ...st, cursor, at: now, fail } satisfies State).catch(() => undefined);
     try {
       await runDuel(id);
       ran.push(id);
       delete fail[id];
     } catch (e) {
-      // a featured or Odds duel waits for its bell; another runner holds it; a settle is retrying: all fine
       const error = e instanceof Error ? e.message.slice(0, 120) : "failed";
       failed.push({ id, error });
-      // waiting for a bell or another runner's lease is not a failure of the duel itself
-      if (!/bell|being run|already running/i.test(error)) fail[id] = { n: (fail[id]?.n ?? 0) + 1, at: Date.now() };
+      // waiting for a bell, another runner's lease, a draw not yet on chain, or a settle on its own retry
+      // clock is not the duel failing: put its count back as it was
+      if (/bell|being run|already running|next pass|can't be drawn yet|tried again in/i.test(error)) { if (before) fail[id] = before; else delete fail[id]; }
     }
   }
   if (due.length) await putDoc(KEY, "misc", { ...st, cursor, at: now, fail } satisfies State).catch(() => undefined);
