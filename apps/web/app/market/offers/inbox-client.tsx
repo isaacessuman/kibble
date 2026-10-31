@@ -8,7 +8,7 @@ import type { Pet } from "@/lib/pets";
 import { describeTxError, useWallet } from "@/lib/wallet";
 import { describe, stallArt } from "../street-client";
 
-type PetMarket = { pet: Pet; book: string; listing: MarketListing | null; offers: Offer[]; statOffers: Offer[] };
+type PetMarket = { pet: Pet; book: string; listing: MarketListing | null; offers: Offer[]; statOffers: Offer[]; heldUntil: number | null };
 const near = (y: string | bigint | null | undefined) => (y == null ? 0 : Number(BigInt(y) / 10n ** 18n) / 1e6);
 const fmt = (n: number, d = 2) => n.toLocaleString("en-US", { minimumFractionDigits: Math.min(d, 2), maximumFractionDigits: d });
 const daysLeft = (ns: string) => Math.max(0, Math.ceil((Number(ns) / 1e6 - Date.now()) / 86_400_000));
@@ -61,8 +61,8 @@ export function InboxClient({ live, market }: { live: boolean; market: string })
       <div className="ms-wrap" style={{ paddingTop: 16 }}><a href="/market" className="small" style={{ fontWeight: 800, minHeight: 44, display: "inline-flex", alignItems: "center", textDecoration: "none" }}>Back to the street</a></div>
       <section className="ms-wrap" style={{ display: "flex", flexDirection: "column", gap: 8 }}>
         <span className="label muted">Your pets</span>
-        <h1 style={{ margin: 0, fontFamily: "var(--font-display)", fontWeight: 600, fontSize: "clamp(40px,5vw,56px)", lineHeight: 1, letterSpacing: "-0.02em" }}>Offers on your pets</h1>
-        <p className="body muted" style={{ margin: 0 }}>Every offer here is real: the NEAR is already held by the market. Accept on the pet&apos;s stall and it&apos;s yours in the same step.</p>
+        <h1 style={{ margin: 0, fontFamily: "var(--font-display)", fontWeight: 600, fontSize: "clamp(40px,5vw,56px)", lineHeight: 1, letterSpacing: "-0.02em" }}>Your pets in the market</h1>
+        <p className="body muted" style={{ margin: 0 }}>Sell a pet, or accept an offer on one. Every offer here is real: the NEAR is already held by the market, and accepting swaps the pet and the NEAR in the same step.</p>
       </section>
       {msg && <div className="ms-wrap"><Strip tone={msg.tone} busy={busy !== null && msg.tone === "chain"}>{msg.text}</Strip></div>}
 
@@ -78,9 +78,36 @@ export function InboxClient({ live, market }: { live: boolean; market: string })
             </div></section>
           )}
 
-          <section className="ms-wrap" style={{ display: "flex", flexDirection: "column", gap: 14 }}>
+          <section id="sell" className="ms-wrap" style={{ display: "flex", flexDirection: "column", gap: 12, scrollMarginTop: 80 }}>
+            <h2 style={{ margin: 0, fontFamily: "var(--font-display)", fontWeight: 600, fontSize: 30 }}>Your pets</h2>
             {mine === null && <p className="body muted">Looking up your pets…</p>}
-            {mine !== null && mine.length === 0 && <p className="body muted">{wallet.account} owns no pets yet.</p>}
+            {mine !== null && mine.length === 0 && <p className="body muted">{wallet.account} owns no pets yet. <a href="/adopt">Adopt one</a>.</p>}
+            {(mine ?? []).length > 0 && (
+              <div className="ms-card" style={{ display: "flex", flexDirection: "column" }}>
+                {(mine ?? []).map((r) => (
+                  <div key={r.pet.id} className="ms-row" style={{ alignItems: "center", flexWrap: "wrap" }}>
+                    <span style={{ display: "flex", gap: 12, alignItems: "center", minWidth: 0 }}>
+                      <PetSprite src={stallArt(r.pet)} species={r.pet.species} mood={r.pet.mood} name={r.pet.name} size={52} />
+                      <span style={{ display: "flex", flexDirection: "column", minWidth: 0 }}>
+                        <b style={{ fontSize: 17 }}>{r.pet.name}</b>
+                        <span className="small muted">{fmt(near(r.book), 3)} NEAR of kibble inside{r.heldUntil ? ` · held for an Odds market until ${new Date(r.heldUntil).toLocaleDateString("en-GB", { day: "numeric", month: "short" })}` : ""}</span>
+                      </span>
+                    </span>
+                    {r.listing ? (
+                      <a href={`/market/${r.pet.id}`} className="kb-btn kb-btn--secondary kb-btn--sm">Listed at {fmt(near(r.listing.price))} NEAR</a>
+                    ) : r.heldUntil ? (
+                      <span className="small muted">Can be sold from {new Date(r.heldUntil).toLocaleDateString("en-GB", { day: "numeric", month: "short" })}</span>
+                    ) : (
+                      <a href={`/market/${r.pet.id}?sell=1`} className="kb-btn kb-btn--primary kb-btn--sm">Sell {r.pet.name}</a>
+                    )}
+                  </div>
+                ))}
+              </div>
+            )}
+          </section>
+
+          <section className="ms-wrap" style={{ display: "flex", flexDirection: "column", gap: 14 }}>
+            <h2 style={{ margin: 0, fontFamily: "var(--font-display)", fontWeight: 600, fontSize: 30 }}>Offers</h2>
             {mine !== null && mine.length > 0 && withOffers.length === 0 && <p className="body muted">{live ? "No offers on your pets yet. Pets with a fuller bowl and a good record draw more." : "Offers open with the new Kibble market contract."}</p>}
             {withOffers.map((r) => {
               const all = [...(r.offers ?? []), ...(r.statOffers ?? [])].sort((a, b) => (BigInt(b.amount) > BigInt(a.amount) ? 1 : -1));

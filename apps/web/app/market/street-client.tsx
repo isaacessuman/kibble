@@ -79,6 +79,7 @@ export function StreetClient({ pets, live, wanted }: { pets: StallPet[]; live: b
             <input type="search" placeholder="Find a pet by name or number" value={q} onChange={(e) => setQ(e.target.value)} />
           </label>
           <div className="ms-hero__actions">
+            <a href="/market/offers#sell" className="kb-btn kb-btn--secondary">Sell your pet</a>
             <a href="/market/offers" className="kb-btn kb-btn--secondary">Offers on your pets</a>
             <a href="/market/wanted" className="kb-btn kb-btn--primary">Post a wanted ad</a>
           </div>

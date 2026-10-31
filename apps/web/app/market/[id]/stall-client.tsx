@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { KibbleBar, Strip } from "@/components/kibble";
 import { ARENA, PETS } from "@/lib/guest-sign";
@@ -26,8 +26,8 @@ function Shield() {
   return <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M12 3l7 3v6c0 4.5-3 7.5-7 9-4-1.5-7-4.5-7-9V6z" /><path d="m9 12 2 2 4-4" /></svg>;
 }
 
-export function StallClient({ pet, book, savings, listing, offers, wanted, live, market, fees }: {
-  pet: Pet; book: string; savings: string; listing: MarketListing | null; offers: Offer[]; wanted: Offer[]; live: boolean; market: string; fees: MarketFees | null;
+export function StallClient({ pet, book, savings, listing, offers, wanted, live, market, fees, heldUntil }: {
+  pet: Pet; book: string; savings: string; listing: MarketListing | null; offers: Offer[]; wanted: Offer[]; live: boolean; market: string; fees: MarketFees | null; heldUntil: number | null;
 }) {
   const router = useRouter();
   const wallet = useWallet();
@@ -97,6 +97,16 @@ export function StallClient({ pet, book, savings, listing, offers, wanted, live,
     await wallet.call(market, "withdraw_offer", { offer_id: o.id });
   }, "Your offer and its deposit are on their way back.");
 
+  // a Sell link (/market/ID?sell=1, from My pets, the pet's page or the market home) opens the listing sheet
+  // for the owner once their wallet is known
+  useEffect(() => {
+    const u = new URL(location.href);
+    if (u.searchParams.get("sell") !== "1" || !isOwner || priceN !== null || heldUntil) return;
+    setPrice(String(Math.max(0.1, Math.round(bookN * 1.5 * 100) / 100)));
+    setSheet("list");
+    u.searchParams.delete("sell");
+    history.replaceState(history.state, "", u.href);
+  }, [isOwner, priceN, bookN, heldUntil]);
   const amountN = Number(amount) || 0;
   const presets = [1.5, 2, 3].map((m) => Math.max(0.1, Math.round(bookN * m * 100) / 100));
 
@@ -153,6 +163,8 @@ export function StallClient({ pet, book, savings, listing, offers, wanted, live,
             {isOwner ? (
               priceN !== null ? (
                 <button type="button" className="kb-btn kb-btn--secondary" style={{ width: "100%" }} onClick={unlist} disabled={busy !== null}>Take {pet.name} off the market</button>
+              ) : heldUntil ? (
+                <span className="body"><b>{pet.name} can be sold from {new Date(heldUntil).toLocaleDateString("en-GB", { day: "numeric", month: "long" })}.</b> <span className="small muted">It&apos;s in an open Kibble Odds market, so it can&apos;t change hands until that market is settled: people betting on it are counting on that.</span></span>
               ) : (
                 <button type="button" className="kb-btn kb-btn--primary" style={{ width: "100%" }} onClick={() => { setPrice(String(Math.max(0.1, Math.round(bookN * 1.5 * 100) / 100))); setSheet("list"); }}>List {pet.name} for sale</button>
               )
