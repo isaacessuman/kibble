@@ -373,7 +373,7 @@ function Rounds({ t, A, B }: { t: DuelTranscript; A: Lite; B: Lite }) {
    answer revealed in turn, the judges reading, the ruling; both right counts down into the next round
    (sudden death); then the result. A beat moves on only when its minimum time has passed and the next
    beat's data is in (live), so a slow runner shows "drawing…" or "thinking…" rather than skipping ahead.
-   The same show replays a finished duel, with a skip button. */
+   A finished duel opens on its result; the same show replays it on "Watch it again", with a skip button. */
 
 type ShowRound = { round: number; riddle: string | null; answer?: string; answers: { a: string | null; b: string | null }; correct: { a: boolean; b: boolean } | null };
 type Beat = "count" | "riddle" | "thinking" | "answerA" | "answerB" | "judging" | "ruling" | "result";
@@ -393,8 +393,10 @@ function Show({ duelId, rounds, final, locking, A, B, stake, pot, mineA, mineB, 
   duelId: number; rounds: ShowRound[]; final: DuelTranscript | null; locking: boolean; A: Lite; B: Lite; stake: string; pot: string;
   mineA: boolean; mineB: boolean; drawCheck?: DrawCheck | null; msg: { tone: "warn" | "money" | "chain"; text: string } | null; live: boolean;
 }) {
-  const [ri, setRi] = useState(0);
-  const [beat, setBeat] = useState<Beat>("count");
+  // a duel already finished when the page opens shows its result; "Watch it again" plays the show.
+  // One watched live (no transcript at first) plays out as it happens.
+  const [ri, setRi] = useState(() => (final && !live ? Math.max(0, rounds.length - 1) : 0));
+  const [beat, setBeat] = useState<Beat>(() => (final && !live ? "result" : "count"));
   const [since, setSince] = useState(() => Date.now());
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => { const h = setInterval(() => setNow(Date.now()), 250); return () => clearInterval(h); }, []);
