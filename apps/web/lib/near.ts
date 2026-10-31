@@ -87,6 +87,15 @@ export function brainForArena(): Near {
   if (!brainArena) brainArena = brainSigner(process.env.BRAIN_ARENA_GAS_KEY, process.env.BRAIN_ARENA_KEY, "BRAIN_ARENA_KEY");
   return brainArena;
 }
+let brainAuto: Near | undefined;
+/** Signs auto_accept only (arena, 31 Oct): brain.kibble.near's own small function-call key for that one
+    method, apart from the arena gas key, so adding auto-accept didn't widen the key that settles duels.
+    Null when the key isn't set (auto-accept then waits). */
+export function brainForAutoAccept(): Near | null {
+  if (!process.env.BRAIN_AUTO_ACCEPT_KEY) return null;
+  if (!brainAuto) brainAuto = signer(process.env.BRAIN_AUTO_ACCEPT_KEY, "BRAIN_AUTO_ACCEPT_KEY");
+  return brainAuto;
+}
 let brainArenaPrev: Near | undefined;
 /** The arena key before the current one, while a key is being rotated (null when there is none). */
 export function brainForArenaPrev(): Near | null {

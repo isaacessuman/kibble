@@ -1,12 +1,12 @@
 import "server-only";
-import { ARENA, getPetView, near } from "./near";
-import { arenaCall, openDuels } from "./arena";
+import { ARENA, brainForAutoAccept, getPetView, near } from "./near";
+import { openDuels } from "./arena";
 import { autoAcceptRefusal, type AutoAcceptRecord } from "./auto-accept-rules";
 
 /* The runner's half of on-chain auto-accept (arena `auto_accept`, 31 Oct): for each open challenge whose
    challenged pet has rules that fit, ask the arena to accept on the owner's behalf. The arena checks
    everything again (rules, the owner still owning the pet, not the same owner on both sides, the pair cap)
-   and locks the stake exactly as accept_duel does. The brain signs (its arena key needs `auto_accept`). */
+   and locks the stake exactly as accept_duel does. The brain signs with its own auto_accept-only key (BRAIN_AUTO_ACCEPT_KEY). */
 
 const missing = (e: unknown) => /MethodNotFound|MethodResolveError|does not exist while viewing/i.test(e instanceof Error ? e.message : String(e));
 
@@ -23,6 +23,8 @@ export async function autoAcceptOf(petId: string): Promise<AutoAcceptRecord | nu
 /** Accept every open challenge (up to `limit`) whose pet's rules fit; one line per duel looked at. */
 export async function runAutoAccepts(o: { limit?: number } = {}): Promise<string[]> {
   const notes: string[] = [];
+  const auto = brainForAutoAccept();
+  if (!auto) return notes;
   let sent = 0;
   for (const d of await openDuels()) {
     if (sent >= (o.limit ?? 3)) break;
@@ -35,7 +37,7 @@ export async function runAutoAccepts(o: { limit?: number } = {}): Promise<string
     const why = autoAcceptRefusal(d, rules, { a: a.level, b: b.level }, pair);
     if (why) { notes.push(`auto-accept duel #${d.id}: skipped (${why})`); continue; }
     try {
-      await arenaCall("auto_accept", { duel_id: d.id }, "120 Tgas");
+      await auto.call(ARENA, "auto_accept", { duel_id: d.id }, { gas: "120 Tgas" });
       sent++;
       notes.push(`auto-accept duel #${d.id}: sent for ${rules.owner}`);
     } catch (e) {
