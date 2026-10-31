@@ -12,6 +12,8 @@ import { describeTxError, nearToYocto, useWallet } from "@/lib/wallet";
 import { describe, StallArt } from "../street-client";
 
 const GAS_MAX = "300000000000000";
+/** A plain listing only stores the price (contracts/market nft_on_approve): far less than an accept, and some wallets balk at 300 TGas. */
+const GAS_LIST = "100000000000000";
 /** The 0.01 NEAR returned with an offer (contracts/market OFFER_DEPOSIT). */
 const OFFER_DEPOSIT = 10n ** 22n;
 /** Room left for a few of the pet's own thoughts between looking and settling, in the kibble guarantee. */
@@ -83,7 +85,7 @@ export function StallClient({ pet, book, savings, listing, offers, wanted, live,
   }, `Offer sent. ${pet.name}'s owner will see it.`);
 
   const list = () => run("list", "Confirm in your wallet. The market can move the pet only when someone pays your price.", async () => {
-    await wallet.call(PETS, "nft_approve", { token_id: pet.id, account_id: live ? market : ARENA, msg: JSON.stringify({ price: nearToYocto(Number(price)) }) }, nearToYocto(0.001), GAS_MAX);
+    await wallet.call(PETS, "nft_approve", { token_id: pet.id, account_id: live ? market : ARENA, msg: JSON.stringify({ price: nearToYocto(Number(price)) }) }, nearToYocto(0.001), GAS_LIST);
   }, `${pet.name} is listed at ${price} NEAR.`);
 
   const unlist = () => listing && run("unlist", "Confirm twice in your wallet: the listing, then the market's permission.", async () => {
@@ -227,6 +229,7 @@ export function StallClient({ pet, book, savings, listing, offers, wanted, live,
               <h2 id="sheet-title" style={{ margin: 0, fontFamily: "var(--font-display)", fontWeight: 600, fontSize: 28 }}>{sheet === "offer" ? `Make an offer for ${pet.name}` : `List ${pet.name} for sale`}</h2>
               <button type="button" aria-label="Close" onClick={() => setSheet(null)} style={{ width: 44, height: 44, borderRadius: 999, border: 0, background: "var(--cream-100)", color: "var(--ink)", cursor: "pointer" }}>✕</button>
             </div>
+            {msg && <Strip tone={msg.tone} busy={busy !== null && msg.tone === "chain"}>{msg.text}</Strip>}
             <span className="body">Kibble inside: <b className="ms-num">{fmt(bookN)} NEAR</b></span>
             {sheet === "offer" ? (
               <>
