@@ -915,3 +915,8 @@ a.card:hover{translate:0 -4px;box-shadow:0 22px 44px rgba(31,26,46,.14)}
 .kb-badge-link:hover{translate:0 -1px}
 .kb-badge-link:hover .kb-badge{text-decoration:underline}
 .kb-badge-link:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
+
+/* the "Back to…" bar under the menu on subpages (components/kibble.tsx BackBar) */
+.kb-back { max-width: 1240px; margin: 0 auto; padding: 10px max(16px, env(safe-area-inset-left, 0px)) 0 max(16px, env(safe-area-inset-right, 0px)); }
+.kb-back__link { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; font-weight: 800; font-size: 15px; color: var(--kibble-deep); text-decoration: none; }
+.kb-back__link:hover { text-decoration: underline; }

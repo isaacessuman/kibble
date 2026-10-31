@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { usePathname } from "next/navigation";
 import { useEffect, useRef, useState, type MouseEvent, type ReactNode } from "react";
 import { loadSession } from "@/lib/session";
 import { idleClipFor, placeClipFor, reactionClipFor, type Reaction } from "@/lib/motion";
@@ -259,6 +260,7 @@ export function Nav({ active, children }: { active?: string; children?: ReactNod
         <WalletChip wallet={wallet} />
         {children}
       </nav>
+      <BackBar hasPet={hasPet} />
       {/* phones: the same five places as a bottom bar; the three groups open as a sheet */}
       <div className="kb-tabbar" ref={sheetRef}>
         {openGroup && (
@@ -279,6 +281,33 @@ export function Nav({ active, children }: { active?: string; children?: ReactNod
       </div>
       {open && <div className="kb-tabbar__scrim" aria-hidden="true" />}
     </>
+  );
+}
+
+/** Where a subpage leads back to (Isaac, 31 Oct: "subpages have no way back to the main page"). Market
+    subpages draw their own "Back to the street", so they aren't listed here. */
+export function backFor(path: string, hasPet: boolean): { href: string; label: string } | null {
+  let m: RegExpMatchArray | null;
+  if ((m = path.match(/^\/pet\/([^/]+)\/(ledger|letter)/))) return { href: `/pet/${m[1]}`, label: "Back to the pet" };
+  if ((m = path.match(/^\/(?:card|passport)\/([^/]+)/))) return { href: `/pet/${m[1]}`, label: "Back to the pet" };
+  if (/^\/portrait\//.test(path)) return { href: "/shop", label: "Back to the shop" };
+  if (/^\/pet\/[^/]+\/?$/.test(path)) return hasPet ? { href: "/my", label: "Back to my pets" } : { href: "/leaderboard", label: "Back to all pets" };
+  if (/^\/duel\//.test(path) || /^\/(tournament|race)\/?$/.test(path)) return { href: "/arena", label: "Back to the arena" };
+  if (/^\/odds\//.test(path)) return { href: "/trade", label: "Back to trade odds" };
+  return null;
+}
+
+function BackBar({ hasPet }: { hasPet: boolean }) {
+  const path = usePathname() ?? "";
+  const back = backFor(path, hasPet);
+  if (!back) return null;
+  return (
+    <div className="kb-back">
+      <Link href={back.href} className="kb-back__link">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M15 18l-6-6 6-6" /></svg>
+        {back.label}
+      </Link>
+    </div>
   );
 }
 
