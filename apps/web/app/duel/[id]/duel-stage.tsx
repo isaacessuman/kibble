@@ -17,7 +17,7 @@ import "./spotlight.css";
 
 /** Sudden death (both right → a harder riddle, up to three rounds) is live once the arena update ships;
     until then a tie is settled by the sealed coin toss, and the page says so. Flip with the deploy. */
-export const SUDDEN_DEATH = false;
+export const SUDDEN_DEATH = true;
 
 const nearOf = (y: string | bigint) => (Number(BigInt(y) / 1_000_000_000_000_000_000n) / 1_000_000).toFixed(3).replace(/\.?0+$/, "");
 const STEPS = ["Both stakes locked", "Riddle drawn on NEAR", "Both pets answer", "The judge checks both answers", "The pot moves to the winner"];
