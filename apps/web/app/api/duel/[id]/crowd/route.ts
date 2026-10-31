@@ -1,0 +1,48 @@
+import { NextResponse } from "next/server";
+import { duelDraw, getDuel } from "@/lib/arena";
+import { cheer, crowd, heartbeat, pick, validViewer, type Side } from "@/lib/duel-crowd";
+import { callerIp, rateLimit } from "@/lib/ratelimit";
+import { swr } from "@/lib/swr";
+
+export const runtime = "nodejs";
+
+/* GET /api/duel/ID/crowd?viewer=V → { watching, cheers, picks, mine }.
+   POST { viewer, action: "view" | "cheer" | "pick", side? } → a heartbeat, a cheer, or the free pick
+   (open until the riddle is drawn). No money, no account; rate limited per address. */
+const idOf = async (params: Promise<{ id: string }>) => { const n = Number((await params).id); return Number.isInteger(n) && n >= 0 ? n : null; };
+
+export async function GET(req: Request, { params }: { params: Promise<{ id: string }> }) {
+  const id = await idOf(params);
+  if (id === null) return NextResponse.json({ error: "Bad duel id" }, { status: 400 });
+  const viewer = new URL(req.url).searchParams.get("viewer");
+  const all = await swr(`duel-crowd:${id}`, 3_000, () => crowd(id, null)).catch(() => null);
+  if (!all) return NextResponse.json({ watching: 0, cheers: { a: 0, b: 0 }, picks: { a: 0, b: 0 }, mine: null });
+  const mine = validViewer(viewer) ? (await crowd(id, viewer).catch(() => null))?.mine ?? null : null;
+  return NextResponse.json({ ...all, mine }, { headers: { "cache-control": "no-store" } });
+}
+
+export async function POST(req: Request, { params }: { params: Promise<{ id: string }> }) {
+  const id = await idOf(params);
+  if (id === null) return NextResponse.json({ error: "Bad duel id" }, { status: 400 });
+  const body = (await req.json().catch(() => ({}))) as { viewer?: string; action?: string; side?: string };
+  if (!validViewer(body.viewer)) return NextResponse.json({ error: "Bad viewer" }, { status: 400 });
+  const side = body.side === "a" || body.side === "b" ? (body.side as Side) : null;
+  if (!["view", "cheer", "pick"].includes(String(body.action))) return NextResponse.json({ error: "Unknown action" }, { status: 400 });
+  try {
+    await rateLimit(`duel-crowd-${body.action}`, callerIp(req), body.action === "cheer" ? 240 : 120, 10 * 60 * 1000);
+  } catch {
+    return NextResponse.json({ error: "Slow down" }, { status: 429 });
+  }
+  if (body.action === "view") { await heartbeat(id, body.viewer).catch(() => undefined); return NextResponse.json({ ok: true }); }
+  if (!side) return NextResponse.json({ error: "Pick a side" }, { status: 400 });
+  if (body.action === "cheer") { await cheer(id, body.viewer, side).catch(() => undefined); return NextResponse.json({ ok: true }); }
+  if (body.action === "pick") {
+    const duel = await getDuel(id).catch(() => null);
+    if (!duel || duel.status === "settled" || duel.status === "cancelled") return NextResponse.json({ error: "Picks are closed" }, { status: 409 });
+    // closed once the riddle is drawn: nobody picks after seeing it
+    const draw = duel.status === "accepted" ? await duelDraw(id).catch(() => null) : null;
+    if (draw?.seed) return NextResponse.json({ error: "Picks closed when the riddle was drawn" }, { status: 409 });
+    return NextResponse.json({ ok: await pick(id, body.viewer, side).catch(() => false) });
+  }
+  return NextResponse.json({ error: "Unknown action" }, { status: 400 });
+}

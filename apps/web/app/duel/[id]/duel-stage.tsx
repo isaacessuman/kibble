@@ -74,7 +74,15 @@ export function DuelStage({ duel: initialDuel, transcript: initialTranscript, pe
     if (t || kicked.current || duel.status !== "accepted") return;
     kicked.current = true;
     fetch("/api/duel/run", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ duelId: duel.id }) }).catch(() => undefined);
+    fetch("/api/duel/notify", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ duelId: duel.id }) }).catch(() => undefined);
   }, [duel.status, duel.id, t]);
+  // the result to both owners in Telegram the moment this page sees it settle (the sweep does it otherwise)
+  const told = useRef(false);
+  useEffect(() => {
+    if (!t || told.current || !watchedLive) return;
+    told.current = true;
+    fetch("/api/duel/notify", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ duelId: duel.id }) }).catch(() => undefined);
+  }, [t, watchedLive, duel.id]);
   useEffect(() => { if (t || !startedAt) return; const h = setInterval(() => setNow(Date.now()), 1000); return () => clearInterval(h); }, [t, startedAt]);
 
   /** Run a duel call, offering the one-time duel key first when it would otherwise open the wallet. */
@@ -107,6 +115,16 @@ export function DuelStage({ duel: initialDuel, transcript: initialTranscript, pe
           : duel.status === "open" ? <Challenge duel={duel} A={A} B={B} stake={stake} mineA={mine("a")} mineB={mine("b")} busy={busy} onAccept={accept} onDecline={decline} onCancel={cancel} msg={msg} />
           : duel.status === "cancelled" ? <Over A={A} B={B} />
           : <Live live={live} duel={duel} A={A} B={B} pot={pot} elapsed={startedAt ? Math.max(0, Math.floor((now - startedAt) / 1000)) : null} mineA={mine("a")} mineB={mine("b")} msg={msg} />}
+        {duel.status !== "cancelled" && (
+          <CrowdBar
+            duelId={duel.id}
+            A={A}
+            B={B}
+            live={!t}
+            pickOpen={!t && (duel.status === "open" || ["waiting", "locking", "drawing"].includes(live?.step ?? (duel.status === "accepted" ? "drawing" : "locking")))}
+            winner={t ? t.referee.winner : null}
+          />
+        )}
       </div>
       {offer && (
         <KeySheet
@@ -330,3 +348,66 @@ function Over({ A, B }: { A: Lite; B: Lite }) {
     </>
   );
 }
+
+/** This browser's random viewer id for the crowd (no account, nothing personal). */
+function viewerId(): string {
+  try {
+    let v = localStorage.getItem("kibble.viewer");
+    if (!v || !/^[a-f0-9]{16,32}$/.test(v)) { v = Array.from(crypto.getRandomValues(new Uint8Array(12)), (b) => b.toString(16).padStart(2, "0")).join(""); localStorage.setItem("kibble.viewer", v); }
+    return v;
+  } catch {
+    return "0000000000000000";
+  }
+}
+
+type CrowdState = { watching: number; cheers: { a: number; b: number }; picks: { a: number; b: number }; mine: Side | null };
+
+/* The crowd: how many are watching, cheers for each pet, and a free "who will win?" pick (no money),
+   open until the riddle is drawn; after the result, whether your pick was right. */
+function CrowdBar({ duelId, A, B, live, pickOpen, winner }: { duelId: number; A: Lite; B: Lite; live: boolean; pickOpen: boolean; winner: Side | "draw" | null }) {
+  const [c, setC] = useState<CrowdState | null>(null);
+  const [burst, setBurst] = useState<{ a: number; b: number }>({ a: 0, b: 0 });
+  const viewer = useRef<string>("");
+  const post = (body: Record<string, unknown>) => fetch(`/api/duel/${duelId}/crowd`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ viewer: viewer.current, ...body }) }).catch(() => undefined);
+  useEffect(() => {
+    viewer.current = viewerId();
+    let alive = true;
+    const load = async () => { const r = await fetch(`/api/duel/${duelId}/crowd?viewer=${viewer.current}`, { cache: "no-store" }).then((x) => x.json()).catch(() => null); if (alive && r) { setC(r); setBurst({ a: 0, b: 0 }); } };
+    void load();
+    if (!live) return () => { alive = false; };
+    void post({ action: "view" });
+    const beat = setInterval(() => { if (document.visibilityState === "visible") void post({ action: "view" }); }, 10_000);
+    const poll = setInterval(load, 3_000);
+    return () => { alive = false; clearInterval(beat); clearInterval(poll); };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [duelId, live]);
+  if (!c) return null;
+  const total = c.picks.a + c.picks.b;
+  const pct = (s: Side) => (total ? Math.round((c.picks[s] / total) * 100) : 50);
+  const doPick = async (s: Side) => { setC({ ...c, mine: s, picks: { ...c.picks, [s]: c.picks[s] + 1 } }); await post({ action: "pick", side: s }); };
+  const doCheer = (s: Side) => { setBurst((b) => ({ ...b, [s]: b[s] + 1 })); void post({ action: "cheer", side: s }); };
+  const called = winner && winner !== "draw" && c.mine ? c.mine === winner : null;
+  return (
+    <section className="sp-card sp-card--side" style={{ marginTop: 20 }} aria-label="The crowd">
+      <div className="row" style={{ justifyContent: "space-between", gap: 12, flexWrap: "wrap" }}>
+        <span className="sp-label">Who will win?{total ? ` · ${total} ${total === 1 ? "pick" : "picks"}` : ""}</span>
+        {live && <span className="small muted">{c.watching} watching</span>}
+      </div>
+      <div style={{ display: "flex", height: 12, borderRadius: 999, overflow: "hidden", background: "var(--cream-200)" }} aria-hidden="true">
+        <span style={{ width: `${pct("a")}%`, background: "var(--kibble)" }} /><span style={{ width: `${pct("b")}%`, background: "var(--lilac)" }} />
+      </div>
+      <div style={{ display: "grid", gridTemplateColumns: "repeat(2, minmax(0, 1fr))", gap: 10 }}>
+        {([["a", A], ["b", B]] as const).map(([s, p]) => (
+          <div key={s} style={{ display: "grid", gridTemplateRows: "auto 44px auto", gap: 8, alignContent: "start" }}>
+            <span style={{ fontWeight: 800 }}>{p.name} <span className="sp-num small muted">{pct(s)}%</span></span>
+            {pickOpen && !c.mine && <button type="button" className="kb-btn kb-btn--secondary kb-btn--sm" onClick={() => doPick(s)}>Pick {p.name}</button>}
+            {c.mine === s && <span className="small" style={{ fontWeight: 800, color: called === false ? "var(--coral)" : "var(--mint)" }}>{called === true ? "Your pick. You called it!" : called === false ? "Your pick. Not this time." : "Your pick"}</span>}
+            {live && <button type="button" className="kb-btn kb-btn--ghost kb-btn--sm" onClick={() => doCheer(s)} aria-label={`Cheer for ${p.name}`}>Cheer {p.name} · <span className="sp-num">{c.cheers[s] + burst[s]}</span></button>}
+          </div>
+        ))}
+      </div>
+      <span className="sp-fine">{pickOpen ? "Free and just for fun: no NEAR. Picks close when the riddle is drawn." : live ? "Picks closed when the riddle was drawn." : "Free picks, no NEAR."}{" "}Want real stakes? <a href="/odds">Kibble Odds</a>.</span>
+    </section>
+  );
+}
+

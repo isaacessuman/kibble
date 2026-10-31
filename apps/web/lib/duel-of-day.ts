@@ -1,0 +1,43 @@
+import "server-only";
+import { getDoc, insertDoc } from "./db";
+import { getDuel, openDuels, recentDuelTranscripts, type Duel } from "./arena";
+import { getPetView } from "./near";
+
+/* Duel of the day (31 Oct): the one duel the arena puts first. A duel live right now always wins the
+   spot; otherwise the day's pick, chosen once a day and kept: the open challenge between the most evenly
+   matched pets (newest first on a tie), else the day's most recent result. */
+
+export type Featured = { duelId: number; state: "live" | "open" | "played"; a: string; b: string; species: { a: string; b: string }; levels: { a: number; b: number } };
+const dayKey = (now: number) => `misc-duel-of-day-${new Date(now).toISOString().slice(0, 10)}`;
+
+async function describe(d: Duel, state: Featured["state"]): Promise<Featured | null> {
+  const [a, b] = await Promise.all([getPetView(d.pet_a), getPetView(d.pet_b)]);
+  if (!a || !b) return null;
+  return { duelId: d.id, state, a: a.name, b: b.name, species: { a: a.species, b: b.species }, levels: { a: a.level, b: b.level } };
+}
+
+export async function duelOfTheDay(now = Date.now()): Promise<Featured | null> {
+  // live now: the duels the background runner is watching (lib/duel-sweep.ts)
+  const sweep = await getDoc<{ seen?: Record<string, number> }>("misc-duel-sweep").catch(() => null);
+  for (const id of Object.keys(sweep?.seen ?? {}).map(Number).sort((x, y) => y - x)) {
+    const d = await getDuel(id).catch(() => null);
+    if (d?.status === "accepted") return describe(d, "live");
+  }
+  const kept = await getDoc<{ duelId: number }>(dayKey(now)).catch(() => null);
+  if (kept) {
+    const d = await getDuel(kept.duelId).catch(() => null);
+    if (d) return describe(d, d.status === "settled" ? "played" : d.status === "accepted" ? "live" : d.status === "open" ? "open" : "played");
+  }
+  const open = await openDuels().catch(() => [] as Duel[]);
+  const views = await Promise.all(open.map(async (d) => ({ d, a: await getPetView(d.pet_a), b: await getPetView(d.pet_b) })));
+  const best = views.filter((x) => x.a && x.b).sort((x, y) => Math.abs(x.a!.level - x.b!.level) - Math.abs(y.a!.level - y.b!.level) || y.d.id - x.d.id)[0];
+  const pick = best?.d ?? null;
+  if (pick) {
+    await insertDoc(dayKey(now), "misc", { duelId: pick.id }).catch(() => false);
+    return describe(pick, "open");
+  }
+  const last = (await recentDuelTranscripts(1).catch(() => []))[0];
+  if (!last) return null;
+  const d = await getDuel(last.duelId).catch(() => null);
+  return d ? describe(d, "played") : null;
+}

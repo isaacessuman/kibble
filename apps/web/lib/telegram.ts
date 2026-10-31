@@ -220,6 +220,32 @@ export async function sendChallengePing(chatId: string | number, c: { duelId: nu
   return sendTelegram(chatId, text, { parse_mode: "HTML", reply_markup: { inline_keyboard: [[{ text: "Accept and watch live", url }]] } });
 }
 
+/** A duel this chat's pet is in has started: one tap to watch it live. */
+export async function sendDuelLive(chatId: string | number, c: { duelId: number; mine: string; other: string }): Promise<boolean> {
+  if (!TOKEN) return false;
+  const text = `<b>${esc(c.mine)} vs ${esc(c.other)} is live</b>\nThe riddle is being drawn on NEAR. Watch both answers and the verdict as they happen.`;
+  const url = `${SITE}/duel/${c.duelId}`;
+  if (await sendTelegram(chatId, text, { parse_mode: "HTML", reply_markup: { inline_keyboard: [[{ text: "Watch live", web_app: { url } }]] } })) return true;
+  return sendTelegram(chatId, text, { parse_mode: "HTML", reply_markup: { inline_keyboard: [[{ text: "Watch live", url }]] } });
+}
+
+/** A duel this chat's pet was in has settled: the share card, who won, and the replay. */
+export async function sendDuelResult(chatId: string | number, c: { duelId: number; mine: string; other: string; outcome: "won" | "lost" | "draw"; answer: string; winnings: string | null }): Promise<boolean> {
+  if (!TOKEN) return false;
+  const head = c.outcome === "won" ? `${esc(c.mine)} won!` : c.outcome === "lost" ? `${esc(c.other)} beat ${esc(c.mine)}` : `${esc(c.mine)} and ${esc(c.other)} drew`;
+  const caption = `<b>${head}</b>\nThe answer was “${esc(c.answer)}”.${c.outcome === "won" && c.winnings ? ` +${c.winnings} NEAR into ${esc(c.mine)}'s bowl.` : c.outcome === "draw" ? " Both stakes went back." : ""}`;
+  const url = `${SITE}/duel/${c.duelId}`;
+  const reply_markup = { inline_keyboard: [[{ text: "Watch the replay", url }], [{ text: "Rematch", url: `${SITE}/arena` }]] };
+  const r = await fetch(`https://api.telegram.org/bot${TOKEN}/sendPhoto`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ chat_id: chatId, photo: `${url}/opengraph-image`, caption, parse_mode: "HTML", reply_markup }),
+    signal: AbortSignal.timeout(20_000),
+  }).catch(() => null);
+  if (r?.ok) return true;
+  return sendTelegram(chatId, caption, { parse_mode: "HTML", reply_markup });
+}
+
 /** Send today's letter for every subscribed pet, once per chat and pet per day. */
 export async function sendLetters(): Promise<{ sent: number; skipped: number }> {
   if (!TOKEN) return { sent: 0, skipped: 0 };

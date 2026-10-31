@@ -37,6 +37,11 @@ export default async (req: Request) => {
       await new Promise((r) => setTimeout(r, status !== 200 ? 20_000 : busy ? 30_000 : 1_000));
     }
   };
+  // every two minutes (netlify/functions/duels.mts): accepted duels nobody finished, new challenges
+  if (body.job === "duels") {
+    await knock("/api/duel/sweep");
+    return;
+  }
   if (body.job === "hourly") {
     for (const step of HOURLY) await knock(`/api/town/hunger?step=${step}`);
     // the riddle factory takes a few more steps an hour (write, check, write, ...) until the week's hundred

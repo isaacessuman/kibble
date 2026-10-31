@@ -1,11 +1,11 @@
 import { NextResponse } from "next/server";
 import { getDuel } from "@/lib/arena";
-import { notifyChallenge } from "@/lib/duel-notify";
+import { notifyDuel } from "@/lib/duel-notify";
 import { callerIp, rateLimit } from "@/lib/ratelimit";
 
 export const runtime = "nodejs";
 
-/** POST { duelId } → tells the challenged pet's owner in Telegram (once per duel and chat). Reads the duel
+/** POST { duelId } → tells the owners in Telegram: a challenge, the duel going live, or its result (each once per duel and chat). Reads the duel
     from the chain, so a caller can only ever trigger the message a real open challenge deserves. */
 export async function POST(req: Request) {
   try {
@@ -17,5 +17,5 @@ export async function POST(req: Request) {
   if (!Number.isInteger(duelId) || Number(duelId) < 0) return NextResponse.json({ error: "duelId is required" }, { status: 400 });
   const duel = await getDuel(Number(duelId)).catch(() => null);
   if (!duel) return NextResponse.json({ error: "No such duel" }, { status: 404 });
-  return NextResponse.json({ sent: await notifyChallenge(duel).catch(() => 0) });
+  return NextResponse.json({ sent: await notifyDuel(duel).catch(() => 0) });
 }
