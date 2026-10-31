@@ -27,6 +27,7 @@ export async function sweepDuels(now = Date.now(), budgetMs = 90_000): Promise<{
   let cursor = st.cursor;
   let movable = true;
   let misses = 0;
+  let fresh = 0; // duels that settled in the last half hour: the ratings take them in this pass
   for (let id = st.cursor; id <= st.top + LOOK_AHEAD && Date.now() - now < budgetMs; id++) {
     const d = await getDuel(id).catch(() => undefined);
     checked++;
@@ -43,6 +44,7 @@ export async function sweepDuels(now = Date.now(), budgetMs = 90_000): Promise<{
       // only recent ones: the first pass over old duels must not announce results from days ago
       const endedAt = Number(BigInt(String((d as Duel & { settled_at?: string }).settled_at ?? "0")) / 1_000_000n);
       if (d.status === "settled" && now - endedAt < 6 * 3_600_000) await notifyDuel(d).catch(() => 0);
+      if (d.status === "settled" && now - endedAt < 30 * 60_000) fresh++;
       if (movable && id === cursor) cursor++;
       delete st.seen[id];
       continue;
@@ -62,6 +64,7 @@ export async function sweepDuels(now = Date.now(), budgetMs = 90_000): Promise<{
   }
   await putDoc(KEY, "misc", { ...st, cursor, at: now } satisfies State).catch(() => undefined);
   // a duel just settled here: the ratings take it in now rather than at the hour
-  if (ran.length) await refreshElo().catch(() => undefined);
+  // whoever ran it (this sweep or the accepter's page), so a rating never waits for the hourly round
+  if (ran.length || fresh) await refreshElo().catch(() => undefined);
   return { checked, ran, failed, cursor, top: st.top, auto };
 }
