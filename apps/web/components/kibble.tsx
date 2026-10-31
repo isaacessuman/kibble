@@ -147,22 +147,30 @@ export function Strip({ tone = "chain", busy, children }: { tone?: "warn" | "cha
 }
 
 type NavEntry = { label: string; href: string; desc: string; img: string };
-type NavGroup = { id: "play" | "trade" | "learn"; label: string; entries: NavEntry[] };
+type NavGroup = { id: "town" | "arena" | "odds" | "learn"; label: string; entries: NavEntry[] };
+/* Five places (Isaac, 31 Oct, for the DeFi track): your pets; Town for a pet's life and its economy;
+   Arena for the games; Kibble Odds for every market (the DeFi product, in one place); Learn. */
 const NAV_GROUPS: NavGroup[] = [
-  { id: "play", label: "Play", entries: [
-    { label: "Predict", href: "/predict", desc: "Today’s questions: duels, riddles, Sunday", img: "/pets/bot-form-champion.webp" },
+  { id: "town", label: "Town", entries: [
+    { label: "Town", href: "/town", desc: "The map: every place in town", img: "/town/places/diner.jpg" },
+    { label: "Jobs", href: "/jobs", desc: "Hire a pet, or let yours earn", img: "/town/places/workshop.jpg" },
+    { label: "Shop", href: "/shop", desc: "Looks for your pet, cosmetics only", img: "/pets/cat-fed-pumpkin.webp" },
+    { label: "Market", href: "/market", desc: "Buy and sell pets with their kibble inside", img: "/town/places/market.jpg" },
+    { label: "Breed", href: "/breed", desc: "Two pets, one new pet", img: "/town/places/lawn.jpg" },
+    { label: "Shelter", href: "/shelter", desc: "Sleepy pets looking for a home", img: "/town/places/shelter.jpg" },
+  ] },
+  { id: "arena", label: "Arena", entries: [
     { label: "Arena", href: "/arena", desc: "Riddle duels for real kibble", img: "/town/places/arena.jpg" },
     { label: "Tournament", href: "/tournament", desc: "Sundays, the eight highest-level pets", img: "/pets/cat-crown.webp" },
     { label: "Leaderboard", href: "/leaderboard", desc: "Who leads, who is hungry", img: "/pets/bot-fed.webp" },
   ] },
-  { id: "trade", label: "Trade", entries: [
+  { id: "odds", label: "Kibble Odds", entries: [
+    { label: "Odds home", href: "/odds", desc: "The pool, the volume and what's open now", img: "/pets/bot-form-champion.webp" },
+    { label: "Predict", href: "/predict", desc: "Duels, riddles and Sundays to bet on", img: "/duel/draw.webp" },
     { label: "Trade odds", href: "/trade", desc: "Season shares with candlesticks", img: "/pets/owl-form-champion.webp" },
-    { label: "Earn", href: "/earn", desc: "Back the KLP pool for a share of the house’s fees", img: "/pets/bot-fed.webp" },
-    { label: "Jobs", href: "/jobs", desc: "Hire a pet, or let yours earn", img: "/town/places/workshop.jpg" },
-    { label: "Shop", href: "/shop", desc: "Looks for your pet, cosmetics only", img: "/pets/cat-fed-pumpkin.webp" },
-    { label: "Market", href: "/market", desc: "Pets with their money and memories", img: "/town/places/market.jpg" },
-    { label: "Breed", href: "/breed", desc: "Two pets, one new pet", img: "/town/places/lawn.jpg" },
-    { label: "Shelter", href: "/shelter", desc: "Sleepy pets looking for a home", img: "/town/places/shelter.jpg" },
+    { label: "Earn", href: "/earn", desc: "Back the pool for a share of the fees", img: "/pets/bot-fed.webp" },
+    { label: "My positions", href: "/predict?view=mine", desc: "Your shares, fills and claims", img: "/pets/cat-fed.webp" },
+    { label: "Rules", href: "/odds/rules", desc: "How markets open, settle and pay", img: "/pets/frog-fed.webp" },
   ] },
   { id: "learn", label: "Learn", entries: [
     { label: "How it works", href: "/guide", desc: "The whole game on one page", img: "/town/places/diner.jpg" },
@@ -176,8 +184,9 @@ const groupOf = (active?: string) => NAV_GROUPS.find((g) => g.entries.some((e) =
 const NAV_ICONS = {
   home: <path d="M4 11l8-7 8 7v8a1 1 0 0 1-1 1h-4v-6H9v6H5a1 1 0 0 1-1-1z" />,
   map: <><path d="M9 4l6 2 5-2v14l-5 2-6-2-5 2V6z" /><path d="M9 4v14M15 6v14" /></>,
-  play: <><path d="M8 4h8v5a4 4 0 0 1-8 0z" /><path d="M8 6H5a3 3 0 0 0 3 4M16 6h3a3 3 0 0 1-3 4M12 13v4M8 20h8" /></>,
-  trade: <><path d="M5 8h14l-1 12H6z" /><path d="M9 8a3 3 0 0 1 6 0" /></>,
+  arena: <><path d="M8 4h8v5a4 4 0 0 1-8 0z" /><path d="M8 6H5a3 3 0 0 0 3 4M16 6h3a3 3 0 0 1-3 4M12 13v4M8 20h8" /></>,
+  odds: <><path d="M4 20V4M4 20h16" /><path d="M8 15l3-4 3 2 5-6" /></>,
+  town: <><path d="M9 4l6 2 5-2v14l-5 2-6-2-5 2V6z" /><path d="M9 4v14M15 6v14" /></>,
   learn: <><path d="M5 4h9a3 3 0 0 1 3 3v13H8a3 3 0 0 1-3-3z" /><path d="M5 17a3 3 0 0 1 3-3h9" /></>,
 } as const;
 function NavIcon({ name }: { name: keyof typeof NAV_ICONS }) {
@@ -241,7 +250,6 @@ export function Nav({ active, children }: { active?: string; children?: ReactNod
         </Link>
         <div className="kb-nav__links" ref={menuRef}>
           <Link href={mine.href} className={cx("kb-nav__link", mineActive && "kb-nav__link--active")}>{mine.label}</Link>
-          <Link href="/town" className={cx("kb-nav__link", active === "Town" && "kb-nav__link--active")}>Town</Link>
           {groups.map((g) => (
             <div key={g.id} className="kb-menu">
               <button type="button" className={cx("kb-nav__link kb-nav__drop", activeGroup === g.id && "kb-nav__link--active", open === g.id && "kb-nav__drop--open")} aria-expanded={open === g.id} aria-controls={`menu-${g.id}`} onClick={() => setOpen(open === g.id ? null : g.id)}>
@@ -271,10 +279,9 @@ export function Nav({ active, children }: { active?: string; children?: ReactNod
         )}
         <nav className="kb-tabbar__bar" aria-label="Main">
           <Link href={mine.href} className={cx("kb-tabbar__tab", mineActive && "kb-tabbar__tab--on")}><NavIcon name="home" />{mine.label}</Link>
-          <Link href="/town" className={cx("kb-tabbar__tab", active === "Town" && "kb-tabbar__tab--on")}><NavIcon name="map" />Town</Link>
           {groups.map((g) => (
             <button key={g.id} type="button" className={cx("kb-tabbar__tab", (activeGroup === g.id || open === g.id) && "kb-tabbar__tab--on")} aria-expanded={open === g.id} aria-controls={`sheet-${g.id}`} onClick={() => setOpen(open === g.id ? null : g.id)}>
-              <NavIcon name={g.id} />{g.label}
+              <NavIcon name={g.id} />{g.id === "odds" ? "Odds" : g.label}
             </button>
           ))}
         </nav>
@@ -294,7 +301,7 @@ export function backFor(path: string, hasPet: boolean): { href: string; label: s
   if (/^\/pet\/[^/]+\/?$/.test(path)) return hasPet ? { href: "/my", label: "Back to my pets" } : { href: "/leaderboard", label: "Back to all pets" };
   if ((m = path.match(/^\/duel\/([^/]+)\/proof/))) return { href: `/duel/${m[1]}`, label: "Back to the duel" };
   if (/^\/duel\//.test(path) || /^\/(tournament|race)\/?$/.test(path)) return { href: "/arena", label: "Back to the arena" };
-  if (/^\/odds\//.test(path)) return { href: "/trade", label: "Back to trade odds" };
+  if (/^\/odds\//.test(path)) return { href: "/odds", label: "Back to Kibble Odds" };
   return null;
 }
 
