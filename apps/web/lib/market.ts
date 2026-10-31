@@ -63,6 +63,8 @@ export async function allPets(): Promise<PetView[]> {
 }
 
 export type DirectoryPet = {
+  /** the pet as the app draws it (lib/live.ts fromView) */
+  view: PetView;
   id: string; name: string; species: string; level: number; wins: number; losses: number; ageDays: number; rare: string; mood: string;
   book: string; earned: string; listing: MarketListing | null; bestOffer: string | null; offers: number; matchingStatOffers: number;
 };
@@ -79,7 +81,7 @@ export async function directory(): Promise<{ pets: DirectoryPet[]; live: boolean
       const mine = offers.filter((o) => "Pet" in o.target && o.target.Pet === p.id);
       const best = mine.reduce<bigint | null>((m, o) => (m === null || BigInt(o.amount) > m ? BigInt(o.amount) : m), null);
       return {
-        id: p.id, name: p.name, species: String(p.species), level: p.level, wins: p.duel_wins ?? 0, losses: p.duel_losses ?? 0, ageDays: p.age_days ?? 0,
+        view: p, id: p.id, name: p.name, species: String(p.species), level: p.level, wins: p.duel_wins ?? 0, losses: p.duel_losses ?? 0, ageDays: p.age_days ?? 0,
         rare: String(p.rare_trait ?? "none"), mood: String(p.mood), book: bookOf(p as PetView & { savings?: string }).toString(), earned: String(p.earned ?? "0"),
         listing: byPet.get(p.id) ?? null, bestOffer: best === null ? null : best.toString(), offers: mine.length,
         matchingStatOffers: wanted.filter((o) => "Match" in o.target && matches(o.target.Match, p)).length,

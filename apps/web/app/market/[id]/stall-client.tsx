@@ -1,0 +1,244 @@
+"use client";
+
+import { useState } from "react";
+import { useRouter } from "next/navigation";
+import { KibbleBar, Strip } from "@/components/kibble";
+import { ARENA, PETS } from "@/lib/guest-sign";
+import type { MarketListing, Offer } from "@/lib/market";
+import { DEFAULT_FEES, priceToBook, split, type MarketFees } from "@/lib/market-math";
+import { money, nearUsd, type Pet } from "@/lib/pets";
+import { describeTxError, nearToYocto, useWallet } from "@/lib/wallet";
+import { describe, StallArt } from "../street-client";
+
+const GAS_MAX = "300000000000000";
+/** The 0.01 NEAR returned with an offer (contracts/market OFFER_DEPOSIT). */
+const OFFER_DEPOSIT = 10n ** 22n;
+/** Room left for a few of the pet's own thoughts between looking and settling, in the kibble guarantee. */
+const GUARANTEE = 97n;
+
+const near = (y: string | bigint | null | undefined) => (y == null ? 0 : Number(BigInt(y) / 10n ** 18n) / 1e6);
+const fmt = (n: number, d = 3) => n.toLocaleString("en-US", { minimumFractionDigits: Math.min(d, 2), maximumFractionDigits: d });
+const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
+const daysLeft = (ns: string) => Math.max(0, Math.ceil((Number(ns) / 1e6 - Date.now()) / 86_400_000));
+type Msg = { tone: "warn" | "money" | "chain"; text: string };
+
+function Shield() {
+  return <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M12 3l7 3v6c0 4.5-3 7.5-7 9-4-1.5-7-4.5-7-9V6z" /><path d="m9 12 2 2 4-4" /></svg>;
+}
+
+export function StallClient({ pet, book, savings, listing, offers, wanted, live, market, fees }: {
+  pet: Pet; book: string; savings: string; listing: MarketListing | null; offers: Offer[]; wanted: Offer[]; live: boolean; market: string; fees: MarketFees | null;
+}) {
+  const router = useRouter();
+  const wallet = useWallet();
+  const [msg, setMsg] = useState<Msg | null>(null);
+  const [busy, setBusy] = useState<string | null>(null);
+  const [sheet, setSheet] = useState<"offer" | "list" | null>(null);
+  const [amount, setAmount] = useState("");
+  const [days, setDays] = useState(7);
+  const [price, setPrice] = useState("");
+
+  const bookY = BigInt(book);
+  const bookN = near(book);
+  const priceY = listing ? BigInt(listing.price) : null;
+  const priceN = priceY !== null ? near(priceY) : null;
+  const mult = priceY !== null ? priceToBook(priceY, bookY) : null;
+  const usd = (n: number) => money(n * nearUsd());
+  const isOwner = !!wallet.account && wallet.account === pet.owner;
+  // the older arena market takes a flat 5% and feeds nothing to the bowl; the new market charges on the premium
+  const s = priceY === null ? null : listing?.venue === "arena" ? { fee: (priceY * 500n) / 10_000n, bowl: 0n, seller: priceY - (priceY * 500n) / 10_000n } : split(priceY, bookY, fees ?? DEFAULT_FEES);
+  const guaranteeY = (bookY * GUARANTEE) / 100n;
+  const allOffers = [...offers, ...wanted].sort((a, b) => (BigInt(b.amount) > BigInt(a.amount) ? 1 : -1));
+  const kibblePieces = Math.max(0, Math.min(8, pet.kibble));
+
+  const run = async (key: string, text: string, fn: () => Promise<unknown>, done: string) => {
+    setBusy(key);
+    setMsg({ tone: "chain", text });
+    try {
+      await fn();
+      setMsg({ tone: "money", text: done });
+      setSheet(null);
+      setTimeout(() => router.refresh(), 1500);
+    } catch (e) {
+      setMsg({ tone: "warn", text: describeTxError(e, "That didn't go through") });
+    } finally {
+      setBusy(null);
+    }
+  };
+  const need = async () => wallet.account ?? (await wallet.connect());
+
+  const buy = () => listing && priceY !== null && run("buy", `Confirm ${fmt(priceN ?? 0, 2)} NEAR in your wallet.`, async () => {
+    await need();
+    if (listing.venue === "market") await wallet.call(market, "buy", { pet_id: pet.id, approval_id: listing.approval_id, min_book: guaranteeY.toString() }, listing.price, GAS_MAX);
+    else await wallet.call(ARENA, "buy", { pet_id: pet.id, approval_id: listing.approval_id }, listing.price, "120000000000000");
+  }, `${pet.name} is yours, with its kibble, its memory and its record.`);
+
+  const offer = () => run("offer", "Confirm in your wallet. Your NEAR is held by the market until the owner accepts, you take it back, or the offer ends.", async () => {
+    await need();
+    const y = BigInt(nearToYocto(Number(amount)));
+    await wallet.call(market, "make_offer", { pet_id: pet.id, min_book: guaranteeY.toString(), days }, (y + OFFER_DEPOSIT).toString(), "60000000000000");
+  }, `Offer sent. ${pet.name}'s owner will see it.`);
+
+  const list = () => run("list", "Confirm in your wallet. The market can move the pet only when someone pays your price.", async () => {
+    await wallet.call(PETS, "nft_approve", { token_id: pet.id, account_id: live ? market : ARENA, msg: JSON.stringify({ price: nearToYocto(Number(price)) }) }, nearToYocto(0.001), GAS_MAX);
+  }, `${pet.name} is listed at ${price} NEAR.`);
+
+  const unlist = () => listing && run("unlist", "Confirm twice in your wallet: the listing, then the market's permission.", async () => {
+    const venue = listing.venue === "market" ? market : ARENA;
+    await wallet.call(venue, "unlist", { pet_id: pet.id });
+    await wallet.call(PETS, "nft_revoke", { token_id: pet.id, account_id: venue }, "1");
+  }, `${pet.name} is off the market.`);
+
+  const accept = (o: Offer) => run(`accept-${o.id}`, `Confirm in your wallet. ${pet.name} and ${fmt(near(o.amount), 2)} NEAR swap in the same step.`, async () => {
+    await wallet.call(PETS, "nft_approve", { token_id: pet.id, account_id: market, msg: JSON.stringify({ accept: o.id }) }, nearToYocto(0.001), GAS_MAX);
+  }, `Sold. ${fmt(near(o.amount), 2)} NEAR is on its way to you.`);
+
+  const withdraw = (o: Offer) => run(`withdraw-${o.id}`, "Confirm in your wallet to take your offer back.", async () => {
+    await wallet.call(market, "withdraw_offer", { offer_id: o.id });
+  }, "Your offer and its deposit are on their way back.");
+
+  const amountN = Number(amount) || 0;
+  const presets = [1.5, 2, 3].map((m) => Math.max(0.1, Math.round(bookN * m * 100) / 100));
+
+  return (
+    <main className="ms">
+      <div className="ms-wrap" style={{ paddingTop: 16 }}>
+        <a href="/market" className="small" style={{ fontWeight: 800, display: "inline-flex", alignItems: "center", gap: 6, minHeight: 44, textDecoration: "none" }}>
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M15 18l-6-6 6-6" /></svg>Back to the street
+        </a>
+      </div>
+
+      {msg && <div className="ms-wrap"><Strip tone={msg.tone} busy={busy !== null && msg.tone === "chain"}>{msg.text}</Strip></div>}
+
+      <section className="ms-wrap ms-pet">
+        <div className="ms-pet__stall">
+          <div style={{ position: "relative" }}>
+            <StallArt p={pet} tag={priceN !== null ? fmt(priceN, 2) : "offer"} />
+            {pet.trait && <span className="ms-tag ms-tag--gold ms-stall__badge">{cap(pet.trait)}</span>}
+          </div>
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(3, minmax(0, 1fr))", gap: 12 }}>
+            <div className="ms-card" style={{ padding: 16, borderRadius: 20 }}><span className="label muted">Bowl</span><div className="ms-num" style={{ fontSize: 22 }}>{fmt(near(BigInt(book) - BigInt(savings)))}</div></div>
+            <div className="ms-card" style={{ padding: 16, borderRadius: 20 }}><span className="label muted">Savings jar</span><div className="ms-num" style={{ fontSize: 22 }}>{fmt(near(savings))}</div></div>
+            <div className="ms-card" style={{ padding: 16, borderRadius: 20 }}><span className="label muted">Record</span><div className="ms-num" style={{ fontSize: 22 }}>{pet.duelWins + pet.duelLosses > 0 ? `${pet.duelWins}–${pet.duelLosses}` : "No duels"}</div></div>
+          </div>
+          <div className="ms-card" style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+            <span className="label muted" style={{ marginBottom: 6 }}>What comes with {pet.name}</span>
+            <div className="ms-row"><span className="body">Kibble in the bowl and savings jar</span><span className="ms-num">{fmt(bookN)} NEAR</span></div>
+            <div className="ms-row"><span className="body">Its Base pocket, memories, looks and record</span><span className="small muted">move with it</span></div>
+            <div className="ms-row"><span className="body">Your chats with it</span><span className="small muted">stay private</span></div>
+            <a href={`/pet/${pet.id}/ledger`} className="small" style={{ fontWeight: 800, marginTop: 8 }}>See {pet.name}&apos;s full ledger</a>
+          </div>
+        </div>
+
+        <aside className="ms-pet__side">
+          <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+            <span className="label muted">{cap(pet.species)} · level {pet.level} · {pet.ageDays} days old</span>
+            <h1>{pet.name}</h1>
+            <span className="small muted">Owned by {pet.owner || "…"}</span>
+          </div>
+
+          <div className="ms-card" style={{ display: "flex", flexDirection: "column", gap: 14, boxShadow: "var(--shadow-pop)" }}>
+            {priceN !== null ? (
+              <>
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", gap: 12, flexWrap: "wrap" }}>
+                  <span className="ms-num" style={{ fontSize: 44, lineHeight: 1 }}>{fmt(priceN, 2)} NEAR</span>
+                  {mult !== null && <span className={`ms-tag ${mult < 1 ? "ms-tag--mint" : ""}`}>{mult.toFixed(2)}× its kibble</span>}
+                </div>
+                <span className="small muted" suppressHydrationWarning>About {usd(priceN)}</span>
+              </>
+            ) : (
+              <span className="body"><b>Not for sale.</b> {pet.name} still takes offers: if its owner likes yours, it&apos;s yours in one step.</span>
+            )}
+            <KibbleBar filled={kibblePieces} amount={`${fmt(bookN)} NEAR inside`} name={pet.name} size="lg" />
+            {isOwner ? (
+              priceN !== null ? (
+                <button type="button" className="kb-btn kb-btn--secondary" style={{ width: "100%" }} onClick={unlist} disabled={busy !== null}>Take {pet.name} off the market</button>
+              ) : (
+                <button type="button" className="kb-btn kb-btn--primary" style={{ width: "100%" }} onClick={() => { setPrice(String(Math.max(0.1, Math.round(bookN * 1.5 * 100) / 100))); setSheet("list"); }}>List {pet.name} for sale</button>
+              )
+            ) : (
+              <>
+                {priceN !== null && <button type="button" className="kb-btn kb-btn--primary" style={{ width: "100%", minHeight: 56, fontSize: 18 }} onClick={buy} disabled={busy !== null}>{busy === "buy" ? "Buying…" : `Buy ${pet.name} · ${fmt(priceN, 2)} NEAR`}</button>}
+                <button type="button" className="kb-btn kb-btn--secondary" style={{ width: "100%" }} onClick={() => { setAmount(String(presets[0])); setSheet("offer"); }} disabled={!live}>{live ? "Make an offer" : "Offers open with the new market"}</button>
+              </>
+            )}
+            {listing?.venue === "arena" ? (
+              <span className="small muted">Listed on the older arena market, which has no kibble guarantee: check {pet.name}&apos;s kibble just before you buy. New listings get the guarantee.</span>
+            ) : (
+              <div className="ms-guarantee"><Shield /><span>Kibble guarantee: if {pet.name} holds less than {fmt(near(guaranteeY))} NEAR when the sale settles, it stops and your NEAR stays yours.</span></div>
+            )}
+          </div>
+
+          {s && priceN !== null && (
+            <div className="ms-card" style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+              <span className="label muted" style={{ marginBottom: 6 }}>Where your {fmt(priceN, 2)} NEAR goes</span>
+              <div className="ms-row"><span className="body">To the seller</span><span className="ms-num">{fmt(near(s.seller))}</span></div>
+              {s.bowl > 0n && <div className="ms-row"><span className="body">Into {pet.name}&apos;s bowl</span><span className="ms-num" style={{ color: "var(--mint)" }}>+{fmt(near(s.bowl), 4)}</span></div>}
+              <div className="ms-row"><span className="body">Kibble&apos;s fee</span><span className="ms-num">{fmt(near(s.fee), 4)}</span></div>
+              <span className="small muted" style={{ marginTop: 6 }}>{listing?.venue === "arena" ? "Listed on the older arena market: 5% of the price goes to Kibble." : `5% of the ${fmt(Math.max(0, priceN - bookN))} NEAR above the kibble inside, at least 1%. No fee on the kibble itself.`}</span>
+            </div>
+          )}
+
+          <div className="ms-card" style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+            <span className="label muted" style={{ marginBottom: 6 }}>Offers on {pet.name}</span>
+            {allOffers.length === 0 && <span className="body muted">{live ? "No offers yet." : "Offers open with the new Kibble market contract."}</span>}
+            {allOffers.map((o) => {
+              const stat = "Match" in o.target;
+              const mine = wallet.account === o.buyer;
+              return (
+                <div key={o.id} className="ms-row" style={{ alignItems: "center", flexWrap: "wrap" }}>
+                  <span className="body" style={{ minWidth: 0 }}>{stat && "Match" in o.target ? <>Wanted ad: {describe(o.target.Match)}</> : o.buyer} <span className="small muted">· {daysLeft(o.expires_at)} {daysLeft(o.expires_at) === 1 ? "day" : "days"} left</span></span>
+                  <span style={{ display: "flex", gap: 10, alignItems: "center" }}>
+                    <span className="ms-num">{fmt(near(o.amount), 2)} NEAR</span>
+                    {isOwner && <button type="button" className="kb-btn kb-btn--primary kb-btn--sm" onClick={() => accept(o)} disabled={busy !== null}>Accept</button>}
+                    {mine && <button type="button" className="kb-btn kb-btn--ghost kb-btn--sm" onClick={() => withdraw(o)} disabled={busy !== null}>Take back</button>}
+                  </span>
+                </div>
+              );
+            })}
+          </div>
+        </aside>
+      </section>
+
+      {sheet && (
+        <div className="ms-sheet" role="dialog" aria-modal="true" aria-labelledby="sheet-title" onClick={(e) => e.target === e.currentTarget && setSheet(null)}>
+          <div className="ms-sheet__card">
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12 }}>
+              <h2 id="sheet-title" style={{ margin: 0, fontFamily: "var(--font-display)", fontWeight: 600, fontSize: 28 }}>{sheet === "offer" ? `Make an offer for ${pet.name}` : `List ${pet.name} for sale`}</h2>
+              <button type="button" aria-label="Close" onClick={() => setSheet(null)} style={{ width: 44, height: 44, borderRadius: 999, border: 0, background: "var(--cream-100)", color: "var(--ink)", cursor: "pointer" }}>✕</button>
+            </div>
+            <span className="body">Kibble inside: <b className="ms-num">{fmt(bookN)} NEAR</b></span>
+            {sheet === "offer" ? (
+              <>
+                <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                  {presets.map((p, i) => <button key={p} type="button" className={`ms-chip ${amount === String(p) ? "ms-chip--on" : ""}`} onClick={() => setAmount(String(p))}><span className="ms-num">{fmt(p, 2)}</span> {[1.5, 2, 3][i]}×</button>)}
+                </div>
+                <label style={{ display: "flex", flexDirection: "column", gap: 6 }}><span className="small muted">Or type an amount in NEAR</span><input className="ms-input" inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} /></label>
+                <span className="small muted" suppressHydrationWarning>{bookN > 0 ? `${(amountN / bookN).toFixed(2)}× its kibble · ` : ""}about {usd(amountN)}</span>
+                <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>{[3, 7, 14].map((d) => <button key={d} type="button" className={`ms-chip ${days === d ? "ms-chip--on" : ""}`} onClick={() => setDays(d)}>{d} days</button>)}</div>
+                <div className="ms-guarantee"><Shield /><span>If {pet.name} holds less than {fmt(near(guaranteeY))} NEAR when its owner accepts, the sale stops and your NEAR stays yours.</span></div>
+                <span className="small muted">Your {fmt(amountN, 2)} NEAR, plus a 0.01 NEAR deposit returned with it, is held by the market until the owner accepts, you take it back, or the offer ends.</span>
+                {amountN < 0.1 && <span className="small" style={{ color: "var(--coral)", fontWeight: 800 }}>Offers start at 0.1 NEAR.</span>}
+                <button type="button" className="kb-btn kb-btn--primary" style={{ width: "100%", fontSize: 18 }} onClick={offer} disabled={busy !== null || amountN < 0.1}>{busy === "offer" ? "Sending…" : `Hold ${fmt(amountN + 0.01, 2)} NEAR and send the offer`}</button>
+              </>
+            ) : (
+              <>
+                <label style={{ display: "flex", flexDirection: "column", gap: 6 }}><span className="small muted">Your price in NEAR</span><input className="ms-input" inputMode="decimal" value={price} onChange={(e) => setPrice(e.target.value)} /></label>
+                {Number(price) > 0 && (() => { const q = split(BigInt(nearToYocto(Number(price))), bookY, fees ?? DEFAULT_FEES); return (
+                  <div style={{ display: "flex", flexDirection: "column" }}>
+                    <div className="ms-row"><span className="body">You get</span><span className="ms-num" style={{ color: "var(--mint)" }}>{fmt(near(q.seller))} NEAR</span></div>
+                    <div className="ms-row"><span className="body">Into {pet.name}&apos;s bowl (goes with it)</span><span className="ms-num">{fmt(near(q.bowl), 4)}</span></div>
+                    <div className="ms-row"><span className="body">Kibble&apos;s fee</span><span className="ms-num">{fmt(near(q.fee), 4)}</span></div>
+                    <div className="ms-row" style={{ borderBottom: "1px solid var(--cream-200)" }}><span className="body">You hand over</span><span className="body"><b>{pet.name} and its {fmt(bookN)} NEAR of kibble</b></span></div>
+                  </div>
+                ); })()}
+                <span className="small muted">While listed, {pet.name} can&apos;t stake, shop or spend its pocket. Its daily letters stop coming to you once it sells.</span>
+                <button type="button" className="kb-btn kb-btn--primary" style={{ width: "100%", fontSize: 18 }} onClick={list} disabled={busy !== null || !(Number(price) >= 0.1)}>{busy === "list" ? "Listing…" : `List ${pet.name} at ${price} NEAR`}</button>
+              </>
+            )}
+          </div>
+        </div>
+      )}
+    </main>
+  );
+}

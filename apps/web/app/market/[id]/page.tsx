@@ -1,0 +1,43 @@
+import type { Metadata } from "next";
+import { notFound } from "next/navigation";
+import { Nav } from "@/components/kibble";
+import { livePet } from "@/lib/live";
+import { allListings, bookOf, MARKET, marketStats, matches, offersFor, statOffers } from "@/lib/market";
+import { getPetView } from "@/lib/near";
+import { validPetId } from "@/lib/ratelimit";
+import { StallClient } from "./stall-client";
+import "../market.css";
+
+export const dynamic = "force-dynamic";
+
+export async function generateMetadata({ params }: { params: Promise<{ id: string }> }): Promise<Metadata> {
+  const { id } = await params;
+  const pet = validPetId(id) ? await livePet(id) : null;
+  return { title: pet ? `${pet.name}'s stall · Kibble market` : "Kibble market", description: pet ? `${pet.name} comes with its kibble inside. Buy it, or make an offer, for sale or not.` : undefined };
+}
+
+/* One pet's stall (design D with A's words): what comes with it, its price against the kibble inside, buying with
+   the kibble guarantee, offers, and for its owner: listing, taking it down and accepting offers. */
+export default async function Stall({ params }: { params: Promise<{ id: string }> }) {
+  const { id } = await params;
+  if (!validPetId(id)) notFound();
+  const [pet, view, listings, offers, wanted, stats] = await Promise.all([livePet(id), getPetView(id), allListings(), offersFor(id), statOffers(), marketStats()]);
+  if (!pet || !view) notFound();
+  const book = bookOf(view as typeof view & { savings?: string }).toString();
+  return (
+    <>
+      <Nav active="Market" />
+      <StallClient
+        pet={pet}
+        book={book}
+        savings={String((view as typeof view & { savings?: string }).savings ?? "0")}
+        listing={listings.find((l) => l.pet_id === id) ?? null}
+        offers={offers}
+        wanted={wanted.filter((o) => "Match" in o.target && matches(o.target.Match, view))}
+        live={stats !== null}
+        market={MARKET}
+        fees={stats?.config ?? null}
+      />
+    </>
+  );
+}
