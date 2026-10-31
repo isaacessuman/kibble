@@ -28,7 +28,7 @@ const ICON: Record<Step["icon"], string> = {
 
 /* The duel as a story: each step with what proves it, opened at the step a receipt line points to (#key),
    and one button that checks every signature again in this browser against the arena itself. */
-export function ProofStory({ duelId, names, steps, signed, settled }: { duelId: number; names: { a: string; b: string }; steps: Step[]; signed: boolean; settled: boolean }) {
+export function ProofStory({ duelId, names, steps, signed, settled, note }: { duelId: number; names: { a: string; b: string }; steps: Step[]; signed: boolean; settled: boolean; note: string | null }) {
   const [open, setOpen] = useState<string | null>(null);
   const [checks, setChecks] = useState<Record<string, Check> | null>(null);
   const [busy, setBusy] = useState(false);
@@ -38,7 +38,8 @@ export function ProofStory({ duelId, names, steps, signed, settled }: { duelId: 
   useEffect(() => setMounted(true), []);
 
   useEffect(() => {
-    const k = decodeURIComponent(window.location.hash.slice(1));
+    let k = "";
+    try { k = decodeURIComponent(window.location.hash.slice(1)); } catch { k = ""; } // a malformed #… is just ignored
     if (k && steps.some((s) => s.key === k)) {
       setOpen(k);
       requestAnimationFrame(() => document.getElementById(k)?.scrollIntoView({ block: "center" }));
@@ -79,7 +80,7 @@ export function ProofStory({ duelId, names, steps, signed, settled }: { duelId: 
           <span className="sp-label sp-label--hot">Duel #{duelId} · {names.a} vs {names.b}</span>
           <h1 className="sp-h1">How this duel was decided</h1>
           <p className="pf-lede">Nobody at Kibble, and no owner, picks the winner. Each step below says what happened and what proves it. Open a step to see its signature; the button checks them all again in your browser, against NEAR itself.</p>
-          {!signed && <p className="pf-lede">This duel was played before signed duels (29 Oct), so it has no enclave signatures to check. Its result is still the one the arena recorded on chain.</p>}
+          {note && <p className="pf-lede">{note}</p>}
           {checker}
         </header>
 
@@ -109,7 +110,7 @@ export function ProofStory({ duelId, names, steps, signed, settled }: { duelId: 
                           <dt>Signature</dt><dd>{s.call.signature}</dd>
                         </dl>
                       )}
-                      {s.details && <dl className="pf-dl">{s.details.map(([k, v]) => <Fragment key={k}><dt>{k}</dt><dd>{v}</dd></Fragment>)}</dl>}
+                      {s.details && <dl className="pf-dl">{s.details.map(([k, v], i) => <Fragment key={`${i}-${k}`}><dt>{k}</dt><dd>{v}</dd></Fragment>)}</dl>}
                       {s.call && (
                         <details className="pf-raw">
                           <summary>The exact question and reply it signed</summary>
@@ -129,7 +130,7 @@ export function ProofStory({ duelId, names, steps, signed, settled }: { duelId: 
         <footer className="pf-foot">
           {checker}
           <a className="pf-link" href={`/api/duel/${duelId}/proof`} target="_blank" rel="noreferrer">The raw proof file, to check with your own tools ↗</a>
-          <span className="pf-fine">{settled ? "Times are when each thing happened: the chain's own clock for the challenge, the riddle draw and the payout, and each enclave's own clock for its reply." : "This duel isn't finished yet; its steps appear as they happen."}</span>
+          <span className="pf-fine">{settled ? "Times: the chain's own clock for the challenge and each riddle draw, each enclave's own clock for its reply, and the payout as Kibble recorded it, seconds after it landed (the exact block is on NearBlocks)." : "This duel isn't finished, so there is nothing more to prove yet."}</span>
         </footer>
       </div>
     </main>

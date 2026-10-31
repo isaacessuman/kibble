@@ -7,11 +7,17 @@ import { swr } from "./swr";
    One builder, so the readable page and the raw file can never disagree. */
 
 export type DuelProof = NonNullable<Awaited<ReturnType<typeof build>>>;
-/** Cached ten minutes; null when there is no such duel. */
-export const duelProof = (id: number) => swr(`duel-proof:${id}`, 10 * 60_000, () => build(id));
+/** Null when there is no such duel. Only a settled duel's proof is cached (ten minutes): one still open or
+    being played is read fresh, so its page never shows the duel as it was before it finished. */
+export async function duelProof(id: number) {
+  const d = await getDuel(id);
+  if (!d) return null;
+  return d.status === "settled" ? swr(`duel-proof-settled:${id}`, 10 * 60_000, () => build(id)) : build(id);
+}
 
 async function build(id: number) {
-  const [duel, pins, t, first, later] = await Promise.all([getDuel(id), duelSigners(id).catch(() => null), readDuelTranscript(id).catch(() => null), duelDraw(id).catch(() => null), duelRoundDraws(id).catch(() => [])]);
+  // a failed read throws (nothing is cached) rather than reading as "no signatures" for ten minutes
+  const [duel, pins, t, first, later] = await Promise.all([getDuel(id), duelSigners(id), readDuelTranscript(id), duelDraw(id), duelRoundDraws(id).catch(() => [])]);
   if (!duel) return null;
   const signed = t?.signed ?? null;
   // every enclave that signed something in this duel, checked against its model's attestation now
@@ -33,6 +39,9 @@ async function build(id: number) {
     duel,
     pins,
     settled_tx: t?.tx ?? null,
+    // when Kibble recorded the result, seconds after the payout (ms); the arena's own settled_at is the
+    // round-1 draw for a drawn duel, on purpose (an Odds market treats the result as fixed from the draw)
+    recorded_at: t?.settledAt ?? null,
     // when the chain drew each round's riddle (ns), round 1 first
     draw_times: [first, ...later].filter((d): d is NonNullable<typeof d> => !!d?.drawn_at).map((d) => ({ round: d.round ?? 1, drawn_at: d.drawn_at })),
     signed,

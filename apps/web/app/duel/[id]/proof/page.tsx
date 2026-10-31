@@ -23,7 +23,8 @@ export default async function DuelProofPage({ params }: { params: Promise<{ id: 
   const id = Number((await params).id);
   if (!Number.isInteger(id) || id < 0 || id > 1e9) notFound();
   if (!(await duelExists(id).catch(() => false))) notFound();
-  const p = await duelProof(id).catch(() => null);
+  // a chain or store read that fails shows the error page (try again), never a thinned-out proof
+  const p = await duelProof(id);
   if (!p) notFound();
   // the names the arena read at accept; an older duel has none, so the pets' own names now
   const [va, vb] = p.pins?.names ? [null, null] : await Promise.all([getPetView(p.duel.pet_a).catch(() => null), getPetView(p.duel.pet_b).catch(() => null)]);
@@ -31,9 +32,19 @@ export default async function DuelProofPage({ params }: { params: Promise<{ id: 
   return (
     <>
       <Nav active="Arena" />
-      <ProofStory duelId={id} names={names} steps={stepsOf(p, names)} signed={!!p.signed} settled={p.duel.status === "settled"} />
+      <ProofStory duelId={id} names={names} steps={stepsOf(p, names)} signed={!!p.signed} settled={p.duel.status === "settled"} note={noteOf(p)} />
     </>
   );
+}
+
+/** One honest line about what this page can show for this duel, or null for a signed, settled one. */
+function noteOf(p: DuelProof): string | null {
+  const d = p.duel;
+  if (d.status === "cancelled") return "This challenge was called off before anyone played, so every stake went back to its pet's bowl.";
+  if (d.status !== "settled") return "This duel hasn't been played yet. Its steps, and the signatures that prove them, appear here once it's played.";
+  if (/^No verdict within a day/.test(d.reason ?? "")) return "This duel ended without being played: no verdict came within a day, so it was called a draw and both stakes went back.";
+  if (!p.signed) return "This duel was played before signed duels (29 Oct), so it has no enclave signatures to check. Its result is the one the arena recorded on chain.";
+  return null;
 }
 
 const POOLS = ["easy", "medium", "hard"];
@@ -48,7 +59,7 @@ function stepsOf(p: DuelProof, n: { a: string; b: string }): Step[] {
   const d = p.duel;
   const steps: Step[] = [];
   const stake = BigInt(d.stake);
-  steps.push({ key: "challenge", at: d.created_at / 1e6, icon: "flag", title: `${n.a} challenged ${n.b} to a riddle duel`, body: `Each pet put ${NEAR(stake)} NEAR from its bowl into the pot. ${d.owner_a} sent the challenge${d.owner_b ? `; ${d.owner_b} owns ${n.b}` : ""}.` });
+  steps.push({ key: "challenge", at: d.created_at / 1e6, icon: "flag", title: `${n.a} challenged ${n.b} to a riddle duel`, body: `${d.status === "open" ? `Each pet puts ${NEAR(stake)} NEAR from its bowl into the pot when the duel is accepted` : `Each pet put ${NEAR(stake)} NEAR from its bowl into the pot`}. ${d.owner_a} sent the challenge${d.owner_b ? `; ${d.owner_b} owns ${n.b}` : ""}.` });
   const pins = p.pins;
   if (pins) {
     const judges = pins.judges?.length ? pins.judges : [pins.referee];
@@ -65,10 +76,17 @@ function stepsOf(p: DuelProof, n: { a: string; b: string }): Step[] {
   }
   const s = p.signed;
   if (s) {
-    const rounds = s.rounds?.length ? s.rounds : [{ round: 1, draw: s.draw, answers: s.answers, verdict: s.verdict, panel: undefined, judges: undefined, correct: s.decision?.correct ?? { a: d.winner === "a", b: d.winner === "b" }, riddle: s.riddle }];
+    // rule 1 (29 Oct): the referee picked the winner itself, no right/wrong flags; rule 2: one judge's flags
+    const rule1 = !s.rounds?.length && !s.decision;
+    const rounds = s.rounds?.length ? s.rounds : [{ round: 1, draw: s.draw, answers: s.answers, verdict: s.verdict, panel: undefined, judges: undefined, correct: s.decision?.correct ?? { a: false, b: false }, riddle: s.riddle }];
     for (const r of rounds) {
       const tag = rounds.length > 1 ? `Round ${r.round}: ` : "";
       const drawn = p.draw_times?.find((x) => x.round === r.round)?.drawn_at;
+      if (!r.draw) steps.push({
+        key: `riddle-${r.round}`, at: null, icon: "dice", title: `${tag}The riddle, sealed by its hash before the duel`,
+        body: `“${r.riddle.text}” Its hash was recorded on chain before either pet answered, so it couldn't be changed afterwards.`,
+        details: [["Answer", `${r.riddle.answer} (also accepted: ${r.riddle.accepted.join(", ")})`]],
+      });
       if (r.draw) steps.push({
         key: `riddle-${r.round}`, at: drawn ? Number(drawn) / 1e6 : null, icon: "dice",
         title: `${tag}NEAR's randomness picked riddle ${r.draw.index + 1} of ${r.draw.size} (${POOLS[r.draw.pool] ?? "a"} pool)`,
@@ -84,8 +102,14 @@ function stepsOf(p: DuelProof, n: { a: string; b: string }): Step[] {
       for (const [j, v] of verdicts) {
         if (!v) continue;
         const ruling = r.judges?.find((x) => x.judge === j);
+        if (rule1) {
+          const W = d.winner === "a" ? n.a : d.winner === "b" ? n.b : null;
+          steps.push({ key: `j${j}-${r.round}`, at: replyAt(v.response_text), icon: "scale", title: `The referee (${modelName(v.model)}) ${W ? `picked ${W}` : "called a draw"}`, body: "On this early rule the referee read both answers and picked the winner itself (later duels have judges that only say who was right).", call: v, role: `j${j}` as Role });
+          continue;
+        }
         steps.push({ key: `j${j}-${r.round}`, at: replyAt(v.response_text), icon: "scale", title: `${tag}Judge ${j} (${modelName(v.model)}) ruled: ${ruling ? said(ruling.correct, n) : said(r.correct, n)}`, body: ruling?.reason ?? "The judge only says whether each answer is right; it never picks the winner.", call: v, role: `j${j}` as Role });
       }
+      if (rule1) continue;
       const both = r.correct.a && r.correct.b;
       const more = rounds.some((x) => x.round === r.round + 1);
       steps.push({ key: `ruling-${r.round}`, at: null, icon: "flag", title: `${tag}${said(r.correct, n).replace(/^./, (x) => x.toUpperCase())}${both && more ? ": sudden death, a harder riddle next" : ""}`, body: r.judges && r.judges.length > 1 ? "The ruling that counts is the one the judges agree on (or each pet's majority of three). The contract works that out itself from the signed rulings." : "The contract reads the signed ruling itself." });
@@ -95,7 +119,7 @@ function stepsOf(p: DuelProof, n: { a: string; b: string }): Step[] {
     const w = d.winner;
     const W = w === "a" ? n.a : w === "b" ? n.b : null;
     steps.push({
-      key: "settled", at: (d as typeof d & { settled_at?: string }).settled_at ? Number((d as typeof d & { settled_at?: string }).settled_at) / 1e6 : null, icon: "coin",
+      key: "settled", at: p.recorded_at ?? null, icon: "coin",
       title: W ? `arena.kibble.near paid ${W}` : "arena.kibble.near returned both stakes",
       // a signed duel's fee is today's 10%; an older one may have paid the old 5%, so no exact figure there
       body: `${d.reason ?? ""} ${W ? (p.signed ? `${W}'s bowl got ${NEAR((stake * 19n) / 10n)} NEAR: its own stake back and the other's, less the 10% referee fee.` : `${W}'s bowl got both stakes, less the referee's fee.`) : "A draw: each stake went back to its pet's bowl."}${p.signed ? " Before paying, the contract re-checked every signature above against the keys it pinned." : ""}`,
@@ -103,7 +127,7 @@ function stepsOf(p: DuelProof, n: { a: string; b: string }): Step[] {
     });
   }
   if (p.hardware?.length) steps.push({
-    key: "hardware", at: p.hardware[0]?.checked_at ?? null, icon: "chip", title: `The enclaves' hardware: ${p.hardware.filter((h) => h.verified).length} of ${p.hardware.length} pass right now`,
+    key: "hardware", at: p.hardware[0]?.checked_at ?? null, icon: "chip", title: `The enclaves' hardware: ${p.hardware.filter((h) => h.verified).length} of ${p.hardware.length} passed when last checked`,
     body: "Kibble asks NEAR AI Cloud for each model's attestation with a fresh random nonce and checks the Intel TDX quote and NVIDIA's GPU verdict itself. (NEAR AI's attestation needs an API key, so the result is published here.)",
     details: p.hardware.map((h) => [modelName(h.model), `${h.signer} · ${h.verified ? "passes" : h.verified === false ? "not among the machines passing now (machines rotate)" : "couldn't be checked right now"}`] as [string, string]),
   });

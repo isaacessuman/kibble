@@ -21,7 +21,8 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
   }
   // only a real duel is cached: a made-up number never writes to the store
   if (!(await duelExists(id).catch(() => false))) return NextResponse.json({ error: "No such duel" }, { status: 404 });
-  const out = await duelProof(id).catch(() => null);
+  let out: Awaited<ReturnType<typeof duelProof>>;
+  try { out = await duelProof(id); } catch { return NextResponse.json({ error: "NEAR or the store didn't answer just now. Try again in a moment." }, { status: 503 }); }
   if (!out) return NextResponse.json({ error: "No such duel" }, { status: 404 });
   return NextResponse.json(out, { headers: { "Cache-Control": "public, max-age=60" } });
 }

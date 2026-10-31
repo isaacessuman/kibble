@@ -58,7 +58,13 @@ export function DuelStage({ duel: initialDuel, transcript: initialTranscript, pe
   const mine = (s: Side) => (s === "a" ? signer.isGuestPet(duel.pet_a) || (!!signer.wallet.account && signer.wallet.account === owners.a) : signer.isGuestPet(duel.pet_b) || (!!signer.wallet.account && signer.wallet.account === owners.b));
 
   // live: where the duel is, every 1.5 s while it runs (5 s while it waits for an accept)
-  const [ended, setEnded] = useState<string | null>(null);
+  // settled on chain with no transcript: an owner's day-later draw (its reason says so), or one settled long
+  // ago that never got one, is shown as ended at once rather than as a show waiting to start
+  const [ended, setEnded] = useState<string | null>(() => {
+    // only a chain draw: a duel someone won is never shown as "ended without a verdict" (its transcript is coming)
+    if (initialTranscript || initialDuel.status !== "settled" || initialDuel.winner !== "draw") return null;
+    return /^No verdict within a day/.test(initialDuel.reason ?? "") ? initialDuel.reason : null;
+  });
   const settledSeen = useRef(0);
   useEffect(() => {
     if (t || ended || duel.status === "cancelled") return;
@@ -81,7 +87,8 @@ export function DuelStage({ duel: initialDuel, transcript: initialTranscript, pe
           }
           // an owner's day-later draw says so in its reason; anything else is only "ended" after two minutes without a transcript
           const dayDraw = /^No verdict within a day/.test(full.duel.reason ?? "");
-          if (dayDraw || Date.now() - settledSeen.current > 120_000) setEnded(full.duel.reason ?? "It ended on chain without a verdict.");
+          // a won duel keeps waiting for its transcript (the runner finishes it); only a chain draw reads as ended
+          if (full.duel.winner === "draw" && (dayDraw || Date.now() - settledSeen.current > 120_000)) setEnded(full.duel.reason ?? "It ended on chain without a verdict.");
         }
       }
     };
