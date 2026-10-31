@@ -3,7 +3,7 @@ import { getDoc, putDoc } from "./db";
 import { getPetsPage, getTotalPets, type PetView } from "./near";
 import { fromView } from "./live";
 import { formsIndex, settleForm, snapshot } from "./care";
-import { sendPing, subscriptions, telegramConfigured } from "./telegram";
+import { chatOwns, sendPing, subscriptions, telegramConfigured } from "./telegram";
 import { tickSavings } from "./savings";
 import { oddsTick } from "./odds-ops";
 import { expireStaleChallenges } from "./arena";
@@ -117,6 +117,8 @@ async function pings(now: number, budgetMs = 40_000): Promise<number> {
     for (const petId of sub.pets) {
       const v = byId.get(petId);
       if (!v || v.mood !== "hungry") continue;
+      // pings are private like letters (30 Oct): only a chat whose recorded owner still owns the pet
+      if (!(await chatOwns(sub, petId))) continue;
       const key = `misc-hungerping-${chatId}-${petId}`;
       const mark = await getDoc<Mark>(key).catch(() => null);
       // a new hungry spell only: fed since the last ping, and not within the gap
