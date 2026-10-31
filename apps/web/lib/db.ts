@@ -221,3 +221,20 @@ export async function listDocs<T>(kind: DocKind, limit = 10): Promise<Array<{ ke
     .slice(0, limit)
     .map(({ key }) => ({ key, data: JSON.parse(readFileSync(join(DIR, `${key}.json`), "utf8")) as T }));
 }
+
+/** Keys only (no data) of documents whose key starts with `prefix`, most recent first: cheap to list many. */
+export async function listKeys(prefix: string, limit = 100): Promise<string[]> {
+  if (!/^[a-z0-9-]+$/.test(prefix)) throw new Error("Bad prefix");
+  if (usingSupabase) {
+    const r = await fetch(`${URL_}/rest/v1/${TABLE}?key=like.${prefix}*&select=key&order=updated_at.desc&limit=${limit}`, { headers: headers(), cache: "no-store" });
+    if (!r.ok) fail("list", r.status, await r.text());
+    return ((await r.json()) as Array<{ key: string }>).map((x) => x.key);
+  }
+  if (!existsSync(DIR)) return [];
+  return readdirSync(DIR)
+    .filter((f) => f.startsWith(prefix) && f.endsWith(".json"))
+    .map((f) => ({ key: f.slice(0, -5), at: statSync(join(DIR, f)).mtimeMs }))
+    .sort((a, b) => b.at - a.at)
+    .slice(0, limit)
+    .map((x) => x.key);
+}

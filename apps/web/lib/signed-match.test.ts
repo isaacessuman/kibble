@@ -139,11 +139,15 @@ vi.mock("./store", () => ({ addEvent: async () => undefined }));
 vi.mock("./arena", () => ({ petAnswer: async () => { throw new Error("not the signed path"); }, refereeVerdict: async () => { throw new Error("not the signed path"); } }));
 vi.mock("./odds-snap", () => ({ snapKey: { week: (w: string) => `snap-${w}` }, snapLevels: async () => null }));
 vi.mock("./shop", () => ({ looksOf: async () => ({ titles: 0 }), paySponsor: async () => undefined, grantPassRewards: async () => undefined }));
-vi.mock("./riddles", () => ({
-  freshRiddles: async () => undefined,
-  pickRiddle: async () => { throw new Error("a signed bracket never picks its own riddle"); },
-  riddlePool: async () => [1, 2, 3].flatMap((d) => Array.from({ length: 5 }, (_, i) => ({ id: `d${d}-${i}`, difficulty: d, text: `Riddle ${d}.${i}?`, answer: `a${d}${i}`, accepted: [`a${d}${i}`], hint: "" }))),
-}));
+vi.mock("./riddles", () => {
+  const pool = async () => [1, 2, 3].flatMap((d) => Array.from({ length: 5 }, (_, i) => ({ id: `d${d}-${i}`, difficulty: d, text: `Riddle ${d}.${i}?`, answer: `a${d}${i}`, accepted: [`a${d}${i}`], hint: "" })));
+  return {
+    freshRiddles: async () => undefined,
+    pickRiddle: async () => { throw new Error("a signed bracket never picks its own riddle"); },
+    riddlePool: pool,
+    riddlesInPlay: pool,
+  };
+});
 vi.mock("./odds", async () => {
   const PETS = W.pets;
   const { nextSlot: next } = await import("./signed-rules");

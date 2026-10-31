@@ -2,6 +2,7 @@ import "server-only";
 import { getDoc, putDoc } from "./db";
 import { duelPools, poolsOf, reveal } from "./duel-pools";
 import { leaf, merkleProof } from "./riddle-pool-math";
+import { inPlay } from "./riddle-quality-math";
 import type { Riddle } from "./riddles";
 
 /* Versioned duel pools (30 Oct). Version 1 is content/riddles.json and never changes, so every duel pinned
@@ -9,7 +10,10 @@ import type { Riddle } from "./riddles";
    finished factory week, lib/riddle-factory.ts) at the moment the server proposed it with
    propose_riddle_pools (the arena makes it wait a day in the open). Before proposing, the exact list of
    each pool is saved under that pool's Merkle root ("misc-duel-pool-<root>": its riddle ids, in order), so
-   any duel, the public page and pnpm verify can rebuild the very pool a duel was pinned to. */
+   any duel, the public page and pnpm verify can rebuild the very pool a duel was pinned to.
+   From 31 Oct each new version is the bank in play (lib/riddle-quality.ts): retired riddles left out, the
+   rest filed by their measured difficulty. Retired riddles stay in the checked bank, so an older version
+   that still lists them rebuilds as before. */
 
 const MAX_POOL = 4096;
 const key = (root: string) => `misc-duel-pool-${root}`;
@@ -41,10 +45,11 @@ export async function duelRiddleFor(draw: { pool: number; root: string; size: nu
   return { riddle: p.riddles[draw.index], proof: merkleProof(leaves, draw.index) };
 }
 
-/** The pools the checked bank gives now: easy, medium, hard, each in id order, at most 4096 (the newest). */
+/** The pools the checked bank in play gives now: easy, medium, hard, each in id order, at most 4096 (the newest). */
 export async function currentPools(): Promise<{ lists: Riddle[][]; roots: string[]; sizes: number[] }> {
   const { checkedBank } = await import("./riddle-factory");
-  return poolsOf(await checkedBank(), MAX_POOL);
+  const { riddleQuality } = await import("./riddle-quality");
+  return poolsOf(inPlay(await checkedBank(), await riddleQuality()), MAX_POOL);
 }
 
 /** Propose the checked bank as the next pool version when it differs from the pools in force and from any
@@ -58,6 +63,9 @@ export async function proposeIfGrown(): Promise<Record<string, unknown>> {
   const next = await currentPools();
   const same = (r?: { roots: string[] } | null) => !!r && r.roots.join() === next.roots.join();
   if (same(chain.active) || same(chain.pending)) return { proposed: false, why: "the pools in force or waiting are already the checked bank", sizes: next.sizes };
+  // a newer proposal would replace the waiting one and restart its day; with the quality verdict moving
+  // every hour that could keep any version from ever coming into force, so one waits its day first
+  if (chain.pending) return { proposed: false, why: "a proposal is waiting out its day; the next one goes after it", sizes: next.sizes };
   for (let i = 0; i < 3; i++) {
     await putDoc(key(next.roots[i]), "misc", { root: next.roots[i], size: next.sizes[i], difficulty: i + 1, ids: next.lists[i].map((r) => r.id), at: Date.now() } satisfies Saved);
   }

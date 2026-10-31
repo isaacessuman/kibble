@@ -3,6 +3,7 @@ import bank from "@content/riddles.json";
 import { getDoc, listPrefix, putDoc } from "./db";
 import { isCorrect, weekKey, type Riddle } from "./riddles";
 import { PET_ANSWER_PROMPT } from "./signed-rules";
+import { keywordCategory } from "./riddle-quality-math";
 
 /* The weekly riddle factory (30 Oct, Isaac: "a hundred new ones added weekly"), the server side of
    scripts/riddle-factory.mjs. Each step writes a few original riddles at the difficulty the week needs
@@ -142,7 +143,7 @@ export async function factoryStep(week = weekKey()): Promise<{ week: string; hav
       if (d === 1 && !crack.small) d = crack.medium ? 2 : 3;
       if (d === 2 && !crack.medium) d = 3;
       if (d === 3 && crack.small && crack.medium) d = 2;
-      return { id: "", difficulty: d, text: r.text, answer: r.answer, accepted: r.accepted, hint: r.hint, week, checks: { solver: SOLVER, solver_answer: solved.trim().slice(0, 60), small: crack.small, medium: crack.medium } };
+      return { id: "", difficulty: d, category: keywordCategory(r), text: r.text, answer: r.answer, accepted: r.accepted, hint: r.hint, week, checks: { solver: SOLVER, solver_answer: solved.trim().slice(0, 60), small: crack.small, medium: crack.medium } };
     } catch {
       why.failed++;
       return null;
