@@ -71,7 +71,7 @@ export function DuelStage({ duel: initialDuel, transcript: initialTranscript, pe
   // a showtime whose market couldn't open: the arena page sends its reason along (the duel stands as normal)
   useEffect(() => {
     const why = new URLSearchParams(window.location.search).get("showtime");
-    if (why) setMsg({ tone: "warn", text: `No betting market for this one: ${why}` });
+    if (why) setMsg({ tone: "warn", text: why.startsWith("the market opened") ? `Betting is open: ${why}` : `No betting market for this one: ${why}` });
   }, []);
   useEffect(() => {
     if (t || ended || chainResult || duel.status === "cancelled") return;
@@ -114,6 +114,13 @@ export function DuelStage({ duel: initialDuel, transcript: initialTranscript, pe
     fetch("/api/duel/run", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ duelId: duel.id }) }).catch(() => undefined);
     fetch("/api/duel/notify", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ duelId: duel.id }) }).catch(() => undefined);
   }, [duel.status, duel.id, t]);
+  // a showtime duel: nudge the runner once the bell has rung, so it starts on time (the sweep would within minutes)
+  const belled = useRef(false);
+  useEffect(() => {
+    if (t || belled.current || duel.status !== "accepted" || !live?.market || live.showtime) return;
+    belled.current = true;
+    fetch("/api/duel/run", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ duelId: duel.id }) }).catch(() => undefined);
+  }, [t, duel.status, duel.id, live?.market, live?.showtime]);
   // the result to both owners in Telegram the moment this page sees it settle (the sweep does it otherwise)
   const told = useRef(false);
   useEffect(() => {

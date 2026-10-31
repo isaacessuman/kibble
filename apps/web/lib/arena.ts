@@ -773,7 +773,7 @@ export async function deliverJob(jobId: number): Promise<JobText> {
 type PendingDelivery = { output: string; outputHash: string; revisions: number; pet: string; kind: string; attempts: number; lastAt: number; error?: string };
 const DELIVER_TRIES = 3;
 /** The arena's referee fee in bps (referee_fee_bps, 1000 = 10% of the loser's stake), read once a day. */
-const getArenaFeeBps = () => cached("arena:referee-bps", 86_400_000, async () => Number(((await near().view(ARENA, "get_config", {})) as { referee_fee_bps?: number } | null)?.referee_fee_bps ?? 1000));
+export const getArenaFeeBps = () => cached("arena:referee-bps", 86_400_000, async () => Number(((await near().view(ARENA, "get_config", {})) as { referee_fee_bps?: number } | null)?.referee_fee_bps ?? 1000));
 
 const deliveryKey = (jobId: number) => `misc-deliver-pending-${jobId}`;
 

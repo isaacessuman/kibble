@@ -677,7 +677,7 @@ export function Positions({ positions, markets, held = [], pets, onPick, onDone,
             return (
               <div key={i} className="ko-pos__row">
                 {art ? <img src={art} alt="" width={34} height={34} style={{ boxShadow: `0 0 0 2px ${outColor(m, i)}` }} /> : <span className="ko-yn is-sm" style={{ background: outColor(m, i) }}>{i === 0 ? "✓" : "✕"}</span>}
-                <span className="ko-pos__what"><b>{outName(m, i, pets)} · {nearFmt(sh)} shares</b><span>{m.status === "open" ? `pays ${nearFmt(sh)} NEAR if ${m.kind.kind === "riddle" ? (i === 0 ? "it cracks it" : "it misses") : "it wins"}${tradable(m) ? ` · now ${price(m.prices[i])} a share` : " · result on its way"}` : m.status === "resolved" ? (m.winner === i ? "won: 1 NEAR a share" : "lost") : "void"}</span></span>
+                <span className="ko-pos__what"><b>{outName(m, i, pets)} · {nearFmt(sh)} shares</b><span>{m.status === "open" ? `pays ${nearFmt(sh)} NEAR if ${m.kind.kind === "riddle" ? (i === 0 ? "it cracks it" : "it misses") : isDraw(m, i) ? "it's a draw" : "it wins"}${tradable(m) ? ` · now ${price(m.prices[i])} a share` : " · result on its way"}` : m.status === "resolved" ? (m.winner === i ? "won: 1 NEAR a share" : "lost") : "void"}</span></span>
                 {tradable(m) && <button type="button" className="ko-mini" onClick={() => onPick(m.id, i, "sell")}>Sell</button>}
               </div>
             );

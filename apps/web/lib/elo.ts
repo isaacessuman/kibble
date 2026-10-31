@@ -30,6 +30,8 @@ const empty = (): Store => ({ games: {}, pending: [], maxId: 0, table: { pets: {
 type View = Duel & { settled_at?: string | null };
 const LIVE = new Set<Duel["status"]>(["open", "accepted", "locking", "accepting"]);
 
+/** A duel ended without being played (the owners' day-later draw): left out of the ratings. */
+export const unplayed = (d: { reason?: string | null }) => /^No verdict within a day/.test(d.reason ?? "");
 const fromChain = (d: View, transcriptAt?: number): Game => ({
   id: `duel-${d.id}`, seq: d.id, source: "duel", a: d.pet_a, b: d.pet_b, winner: d.winner ?? "draw", ownerA: d.owner_a, ownerB: d.owner_b,
   // the arena's settle time where it has one (duels since 28 Oct), else the transcript's, else when it was made
@@ -62,7 +64,8 @@ export async function refreshElo(now = Date.now()): Promise<{ games: number; pet
     const pending = new Set<number>();
     const look = async (id: number) => {
       const d = (await getDuel(id)) as View | null;
-      if (d?.status === "settled") s.games[`duel-${id}`] = fromChain(d, transcripts.get(id)?.settledAt);
+      if (d?.status === "settled" && !unplayed(d)) s.games[`duel-${id}`] = fromChain(d, transcripts.get(id)?.settledAt);
+      else if (d?.status === "settled") delete s.games[`duel-${id}`];
       else if (d && LIVE.has(d.status)) pending.add(id);
       return d;
     };
@@ -85,6 +88,7 @@ export async function refreshElo(now = Date.now()): Promise<{ games: number; pet
       const book = await getDoc<{ owners: Record<string, Array<{ owner: string; since: number }>> }>("misc-ledger").catch(() => null);
       const owners = book?.owners ?? {};
       for (const t of missing) {
+        if (unplayed(t.referee)) continue;
         const a = t.pets.a.id, b = t.pets.b.id;
         s.games[`duel-${t.duelId}`] = { id: `duel-${t.duelId}`, seq: t.duelId, source: "duel", a, b, winner: t.referee.winner, at: t.settledAt, ownerA: ownerAt(owners, a, t.settledAt), ownerB: ownerAt(owners, b, t.settledAt) };
       }

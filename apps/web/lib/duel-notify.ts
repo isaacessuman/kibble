@@ -1,7 +1,7 @@
 import "server-only";
 import { insertDoc } from "./db";
 import { getPetView } from "./near";
-import { readDuelTranscript, type Duel } from "./arena";
+import { getArenaFeeBps, readDuelTranscript, type Duel } from "./arena";
 import { chatOwns, sendChallengePing, sendDuelLive, sendDuelResult, subscriptions, telegramConfigured } from "./telegram";
 
 /* Tell the challenged pet's owner in Telegram, once per duel and chat: right after a challenge is sent
@@ -47,7 +47,7 @@ export async function notifyDuel(duel: Duel): Promise<number> {
       const what = t ? "result" : "live";
       if (!(await insertDoc(`misc-duel${what}ping-${duel.id}-${chatId}-${side}`, "misc", { at: Date.now() }).catch(() => false))) continue;
       const ok = t
-        ? await sendDuelResult(chatId, { duelId: duel.id, mine: mine.name, other: other.name, outcome: t.referee.winner === "draw" ? "draw" : t.referee.winner === side ? "won" : "lost", answer: t.riddle.answer, winnings: nearOf((BigInt(duel.stake) * 19n) / 10n) })
+        ? await sendDuelResult(chatId, { duelId: duel.id, mine: mine.name, other: other.name, outcome: t.referee.winner === "draw" ? "draw" : t.referee.winner === side ? "won" : "lost", answer: t.riddle.answer, winnings: nearOf(2n * BigInt(duel.stake) - (BigInt(duel.stake) * BigInt(await getArenaFeeBps().catch(() => 1000))) / 10_000n) })
         : await sendDuelLive(chatId, { duelId: duel.id, mine: mine.name, other: other.name });
       if (ok) sent++;
     }

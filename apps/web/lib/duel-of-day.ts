@@ -45,7 +45,7 @@ export async function duelOfTheDay(now = Date.now()): Promise<Featured | null> {
     const d = await getDuel(kept.duelId).catch(() => undefined);
     if (d === undefined) return null;
     // a pick that was called off (declined, cancelled, expired) never played: pick again
-    if (d && d.status !== "cancelled") return describe(d, d.status === "settled" ? "played" : d.status === "accepted" ? "live" : d.status === "open" ? "open" : "played");
+    if (d && d.status !== "cancelled") return describe(d, d.status === "settled" ? "played" : d.status === "accepted" ? "live" : d.status === "open" || d.status === "locking" || d.status === "accepting" ? "open" : "played");
   }
   const open = await openDuels().catch(() => [] as Duel[]);
   const views = await Promise.all(open.map(async (d) => ({ d, a: await getPetView(d.pet_a), b: await getPetView(d.pet_b) })));

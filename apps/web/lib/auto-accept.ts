@@ -1,7 +1,8 @@
 import "server-only";
 import { ARENA, PETS, brainForAutoAccept, getPetView, near } from "./near";
 import { getDoc, putDoc } from "./db";
-import { openDuels } from "./arena";
+import { drawHold, openDuels } from "./arena";
+import { marketForDuel } from "./odds";
 import { autoAcceptRefusal, type AutoAcceptRecord } from "./auto-accept-rules";
 
 /* The runner's half of on-chain auto-accept (arena `auto_accept`, 31 Oct): for each open challenge whose
@@ -31,6 +32,12 @@ export async function runAutoAccepts(o: { limit?: number } = {}): Promise<string
   for (const d of await openDuels(100)) {
     if (sent >= (o.limit ?? 3)) break;
     if (d.status !== "open") continue;
+    // a featured or Showtime duel opens its market and holds its riddle draw in the first half minute or
+    // so; accepting before that would let anyone draw the riddle early and void the market. So a duel
+    // under three minutes old waits, and one with a market but no hold yet is left to its own flow.
+    if (Date.now() - d.created_at / 1e6 < 3 * 60_000) { notes.push(`auto-accept duel #${d.id}: waiting (new)`); continue; }
+    const m = await marketForDuel(d.id).catch(() => null);
+    if (m && BigInt((await drawHold(d.id).catch(() => null)) ?? "0") < BigInt(m.close_at)) { notes.push(`auto-accept duel #${d.id}: waiting for its market's hold`); continue; }
     const rules = await autoAcceptOf(d.pet_b).catch(() => null);
     if (!rules) continue;
     const [a, b] = await Promise.all([getPetView(d.pet_a), getPetView(d.pet_b)]);

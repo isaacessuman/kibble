@@ -36,5 +36,5 @@ export async function GET(req: Request) {
     const c = byId.get(o.pet)!;
     return { id: o.pet, name: c.name, species: c.species, level: c.level, mood: c.mood, owner: c.owner, rating: o.rating, games: o.games, form: o.form, streak: o.streak, gap: o.gap, fairness: o.fairness, winChance: o.winChance };
   });
-  return NextResponse.json({ pet: { id: me.id, rating: mine.rating, games: mine.games }, opponents }, { headers: { "cache-control": t.at > 0 ? "public, max-age=30" : "no-store" } });
+  return NextResponse.json({ pet: { id: me.id, rating: mine.rating, games: mine.games }, opponents }, { headers: t.at > 0 ? { "cache-control": "public, max-age=30", "Netlify-Vary": "query=pet|n" } : { "cache-control": "no-store" } });
 }

@@ -16,7 +16,7 @@ export async function GET() {
   try {
     if (!(await live())) return NextResponse.json({ live: false, contract: ODDS, markets: [], pets: {} });
     const [all, b] = await Promise.all([markets(false), book()]);
-    const ids = Array.from(new Set(all.flatMap((m) => (m.kind.kind === "riddle" ? [m.kind.pet] : m.outcomes))));
+    const ids = Array.from(new Set(all.flatMap((m) => (m.kind.kind === "riddle" ? [m.kind.pet] : m.outcomes)))).filter((id) => id !== "draw");
     const views = await Promise.all(ids.map((id) => getPetView(id).catch(() => null)));
     const pets: Record<string, { id: string; name: string; species: string; level: number; wins: number; losses: number; art: string; personality: string; style?: string; age?: number; form?: string }> = {};
     const pers = (id: string) => personalities.personalities.find((x) => x.id === id);

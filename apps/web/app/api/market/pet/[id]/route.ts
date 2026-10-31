@@ -30,6 +30,6 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
       statOffers: wanted.filter((o) => "Match" in o.target && matches(o.target.Match, pet)),
       quote: s && price !== null ? { price: price.toString(), fee: s.fee.toString(), toBowl: s.bowl.toString(), toSeller: s.seller.toString() } : null,
     },
-    { headers: { "cache-control": "public, max-age=15" } },
+    { headers: { "cache-control": "public, max-age=15", "Netlify-Vary": "query=price" } },
   );
 }

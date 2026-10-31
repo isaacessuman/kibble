@@ -122,11 +122,18 @@ export function ArenaClient({ open, pets, recent, ladder = [], featured = null, 
         setMsg({ tone: "chain", text: `Opening betting on ${mine.name} vs ${opp?.name ?? "the other pet"}…` });
         const w = signer.wallet;
         const token = cachedToken(mine.id)?.kind === "owner" ? cachedToken(mine.id)!.token : (await guestOwnerToken(mine.id).catch(() => null)) ?? (w.account ? await walletOwnerToken(w.account, w.signMessage).catch(() => null) : null);
-        const r = await fetch(`/api/duel/${duelId}/market`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ token }) }).then(async (x) => ({ ok: x.ok, d: (await x.json()) as { error?: string } })).catch(() => ({ ok: false, d: { error: "The market couldn't open." } }));
-        if (!r.ok) {
+        const r = await fetch(`/api/duel/${duelId}/market`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ token }) }).then(async (x) => ({ ok: x.ok, answered: true, d: (await x.json()) as { error?: string; accepted?: boolean; held?: boolean } })).catch(() => ({ ok: false, answered: false, d: { error: "The market couldn't open." } as { error?: string; accepted?: boolean; held?: boolean } }));
+        // no answer (a dropped connection): the server may still have opened it, so look before falling back
+        const opened = r.ok || (!r.answered && (await new Promise((x) => setTimeout(x, 4000)).then(() => fetch(`/api/duel/${duelId}/live`, { cache: "no-store" })).then((x) => x.json()).then((l: { market?: string | null }) => !!l.market).catch(() => false)));
+        if (!opened) {
           // the challenge stands as a normal duel: a house opponent still takes it straight away
           if (houseIds.includes(opponent)) fetch("/api/duel/run", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ duelId }) }).catch(() => undefined);
           router.push(`/duel/${duelId}?showtime=${encodeURIComponent(r.d.error ?? "The market couldn't open.")}`);
+          return;
+        }
+        // a house opponent that couldn't take it (the riddle hold or its accept didn't land): say so
+        if (r.ok && houseIds.includes(opponent) && r.d.accepted === false) {
+          router.push(`/duel/${duelId}?showtime=${encodeURIComponent(`the market opened, but ${opp?.name ?? "the house pet"} couldn't accept it yet. If nobody accepts before the bell, the market is refunded.`)}`);
           return;
         }
         router.push(`/duel/${duelId}`);

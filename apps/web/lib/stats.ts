@@ -264,12 +264,22 @@ export async function refreshStats(now = Date.now()) {
 }
 
 /** What the page shows: the last kept numbers, or worked out now if there are none yet. */
+let lastTry = 0;
 export async function readStats(): Promise<Stats> {
   const kept = await getDoc<Stats>(STATS).catch(() => null);
   if (kept && Date.now() - kept.at < 3 * 60 * 60 * 1000) return kept;
-  const fresh = await computeStats();
-  await putDoc(STATS, "misc", fresh).catch(() => undefined);
-  return fresh;
+  // stale: work them out again, but not on every request while the chain is flaky (one try per ten minutes
+  // per instance); a stale copy is still shown meanwhile, and a failed try falls back to it
+  if (kept && Date.now() - lastTry < 10 * 60_000) return kept;
+  lastTry = Date.now();
+  try {
+    const fresh = await computeStats();
+    await putDoc(STATS, "misc", fresh).catch(() => undefined);
+    return fresh;
+  } catch (e) {
+    if (kept) return kept;
+    throw e;
+  }
 }
 
 /** Who fed a pet since `since` (ms), from the chain index: the accounts that called `feed` for it.

@@ -7,7 +7,7 @@ import { InMemoryKeyStore, Near } from "near-kit";
 import { ARENA, BRAIN, NETWORK, PETS, brainForAutoAccept, brainForPets, forget, getPetView, getPetsOf, getPetsPage, getTotalPets, near, type PetView } from "./near";
 import { spotlightPets } from "./spotlight";
 import { autoAcceptOf } from "./auto-accept";
-import { autoAcceptRefusal } from "./auto-accept-rules";
+import { PAIR_CAP, autoAcceptRefusal } from "./auto-accept-rules";
 import { arenaCall, arenaDraws, commitDuelRiddle, commitPosted, drawHold, duelsForPet, getDuel, petAnswer, runDuel } from "./arena";
 import { dropSnapUnlessOpened, snapLevel, snapLevels, snapshot, snapKey } from "./odds-snap";
 import { BARRED_CAP, fitBarred } from "./odds-field";
@@ -192,7 +192,8 @@ async function featured(now: number): Promise<string> {
   const a = house.filter(fit);
   // players' spotlight pets (lib/spotlight.ts) come first when one fits: awake, a stake to spare, nothing
   // locked, and on-chain auto-accept rules that would take this very duel against some house pet
-  const spots = await spotlightPets().catch(() => [] as Array<{ petId: string; owner: string }>);
+  // only with the auto-accept key that will accept for them (otherwise every spotlight bell is wasted)
+  const spots = brainForAutoAccept() ? await spotlightPets().catch(() => [] as Array<{ petId: string; owner: string }>) : [];
   const spotOwner = new Map<string, string>();
   const spotPets: PetView[] = [];
   for (const sp of spots) {
@@ -200,7 +201,12 @@ async function featured(now: number): Promise<string> {
     if (!v || !fit(v) || a.some((x) => x.id === v.id)) continue;
     const rules = await autoAcceptOf(v.id).catch(() => null);
     if (!rules || rules.owner !== sp.owner) continue;
-    const fits = a.some((x) => !autoAcceptRefusal({ id: 0, pet_a: x.id, pet_b: v.id, owner_a: PLAYERS, stake: STAKE, status: "open" }, rules, { a: x.level, b: v.level }, 0));
+    // with the real weekly pair count, so a pet that has met every house pet three times this week isn't picked
+    let fits = false;
+    for (const x of a) {
+      const pair = Number(await near().view(ARENA, "pair_duels", { pet_a: x.id, pet_b: v.id }).catch(() => PAIR_CAP));
+      if (!autoAcceptRefusal({ id: 0, pet_a: x.id, pet_b: v.id, owner_a: PLAYERS, stake: STAKE, status: "open" }, rules, { a: x.level, b: v.level }, pair)) { fits = true; break; }
+    }
     if (fits) { spotPets.push(v); spotOwner.set(v.id, sp.owner); }
   }
   const b = spotPets.length ? spotPets : guests.filter(fit);
@@ -212,7 +218,12 @@ async function featured(now: number): Promise<string> {
   // a spotlight pet is paired only with house pets its owner's rules would accept (level gap, stake)
   const ok = async (x: PetView, y: PetView) => !spotOwner.has(y.id) || !autoAcceptRefusal({ id: 0, pet_a: x.id, pet_b: y.id, owner_a: PLAYERS, stake: STAKE, status: "open" }, await autoAcceptOf(y.id).catch(() => null), { a: x.level, b: y.level }, Number(await near().view(ARENA, "pair_duels", { pet_a: x.id, pet_b: y.id }).catch(() => 0)));
   const raw = a.flatMap((x) => b.filter((y) => y.id !== x.id).map((y) => ({ x, y, gap: Math.abs(tier(x.level) - tier(y.level)) * 100 + Math.abs(x.level - y.level) })));
-  const pairs = (await Promise.all(raw.map(async (q) => ((await ok(q.x, q.y)) ? q : null)))).filter((q): q is (typeof raw)[number] => !!q);
+  let pairs = (await Promise.all(raw.map(async (q) => ((await ok(q.x, q.y)) ? q : null)))).filter((q): q is (typeof raw)[number] => !!q);
+  // no spotlight pair fits after all: the bell falls back to house vs the featured pet, never skipped
+  if (!pairs.length && spotPets.length) {
+    spotOwner.clear();
+    pairs = a.flatMap((x) => guests.filter(fit).filter((y) => y.id !== x.id).map((y) => ({ x, y, gap: Math.abs(tier(x.level) - tier(y.level)) * 100 + Math.abs(x.level - y.level) })));
+  }
   if (!pairs.length) return "featured skipped: no pair of different pets";
   const best = Math.min(...pairs.map((q) => Math.floor(q.gap / 100)));
   const fair = pairs.filter((q) => Math.floor(q.gap / 100) === best).sort((q, r) => q.gap - r.gap || Number(q.x.id) - Number(r.x.id) || Number(q.y.id) - Number(r.y.id));
@@ -947,7 +958,9 @@ export async function duelMarketRoom(): Promise<{ ok: boolean; bell: number }> {
 }
 
 /** Open a market on a player's open challenge (the challenger asked for it). Throws a plain reason. */
-export async function openChallengeMarket(duelId: number): Promise<{ bell: number; accepted: boolean }> {
+/** At most this many duel markets open at once (featured and Showtime together). */
+const MAX_OPEN_DUEL_MARKETS = 4;
+export async function openChallengeMarket(duelId: number): Promise<{ bell: number; accepted: boolean; held: boolean }> {
   const d = await getDuel(duelId);
   if (!d) throw new Error("No such duel.");
   if (d.status !== "open") throw new Error("A market can only open on a challenge that hasn't been accepted yet.");
@@ -959,17 +972,27 @@ export async function openChallengeMarket(duelId: number): Promise<{ bell: numbe
   const elo = await duelElo(petA.id, petB.id);
   const prices = draw ? duelOpening3(petA.level, petB.level, elo) : duelOpening(petA.level, petB.level, elo);
   const { stake, o } = await sizing("duel", draw ? 3 : 2, prices, DUEL_B);
-  if (!(await canFund(stake))) throw new Error("The Kibble Odds pool is full until open markets settle, so no betting market can open right now. The challenge stands as a normal duel.");
+  // players' Showtime markets never crowd out the featured duels: at most a few open at once, and room
+  // always left in the pool for one more featured market
+  const openShows = (await markets(false).catch(() => [] as Market[])).filter((m) => m.kind.kind === "duel" && m.status === "open").length;
+  if (openShows >= MAX_OPEN_DUEL_MARKETS) throw new Error("There are already several betting duels open, so Showtime is full for now. The challenge stands as a normal duel.");
+  if (!(await canFund(stake * 2))) throw new Error("The Kibble Odds pool is full until open markets settle, so no betting market can open right now. The challenge stands as a normal duel.");
   // both owners, and the house accounts, can't trade it
   const owners = await ownerMap([d.pet_a, d.pet_b]);
+  const house = owners.get(d.pet_b) === PLAYERS;
+  // a house opponent must be able to take it, or the market would wait a day for nothing and void
+  if (house) {
+    const capNear = Math.min(1000, 40 + 20 * Math.max(0, petB.level - 1)) / 2000;
+    const lockable = petB.mood !== "asleep" && BigInt(petB.balance) >= BigInt(d.stake) && Number(BigInt(petB.locked ?? "0") + BigInt(d.stake)) / 1e24 <= capNear + 1e-9 && BigInt(d.stake) <= 50_000_000_000_000_000_000_000n;
+    if (!lockable) throw new Error(`${petB.name} can't take a betting duel right now (asleep, short of kibble, or already staked). The challenge stands as a normal duel.`);
+  }
   await snapshot(snapKey.duel(duelId), [petA, petB]);
   await openDuelMarket(duelId, petA.id, petB.id, bell, [...new Set([...HOUSE_BARRED, ...owners.values()])], o, draw);
-  // the draw is held until the bell (a duel accepted before then waits; lib/arena.ts runs it at the bell)
-  await commitFeatured(duelId, petA, petB, true).catch(() => false);
-  // a house opponent takes it now; the duel itself waits for the bell
-  const house = owners.get(d.pet_b) === PLAYERS;
-  const accepted = house ? await import("./arena").then((m) => m.autoAccept(duelId)).catch(() => false) : false;
-  return { bell, accepted };
+  // the draw is held until the bell (a duel accepted before then waits; lib/arena.ts runs it at the bell).
+  // Only a held duel is accepted: one accepted without the hold could have its riddle drawn early.
+  const held = await commitFeatured(duelId, petA, petB, true).catch(() => false);
+  const accepted = house && held ? await import("./arena").then((m) => m.autoAccept(duelId)).catch(() => false) : false;
+  return { bell, accepted, held };
 }
 
 /** What the twice-daily featured duel last did (its log), for the arena and the admin page: a skip because

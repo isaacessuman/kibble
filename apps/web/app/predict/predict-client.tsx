@@ -67,7 +67,7 @@ function Chart({ m, pets, hist }: { m: Market; pets: Record<string, PetMeta>; hi
         {shown.map((i) => <circle key={i} cx={X(x1)} cy={Y(data[data.length - 1]?.p[i] ?? 0)} r={4.5} fill={outColor(m, i)} />)}
         {labels.map((l) => <g key={l.i}><text x={X(x1) + 12} y={l.y - 2} className="ko-endname" fill={outColor(m, l.i)}>{outName(m, l.i, pets)}</text><text x={X(x1) + 12} y={l.y + 14} className="ko-endpct" fill={outColor(m, l.i)}>{Math.round(l.v * 100)}%</text></g>)}
       </svg>
-      <div className="ko-chart__foot"><span>{nearFmt(yocto(m.volume))} NEAR traded · {m.trades} trades · {m.status === "resolved" ? `${m.kind.kind === "riddle" ? (m.winner === 0 ? "cracked" : "missed") : `won by ${outName(m, m.winner ?? 0, pets)}`}` : closes(m)}</span><span className="ko-tabs">{(["1H", "6H", "1D", "1W", "All"] as const).map((r) => <button key={r} type="button" aria-pressed={range === r} className={range === r ? "is-on" : ""} onClick={() => setRange(r)}>{r}</button>)}</span></div>
+      <div className="ko-chart__foot"><span>{nearFmt(yocto(m.volume))} NEAR traded · {m.trades} trades · {m.status === "resolved" ? `${m.kind.kind === "riddle" ? (m.winner === 0 ? "cracked" : "missed") : `${isDraw(m, m.winner ?? 0) ? "ended in a draw" : `won by ${outName(m, m.winner ?? 0, pets)}`}`}` : closes(m)}</span><span className="ko-tabs">{(["1H", "6H", "1D", "1W", "All"] as const).map((r) => <button key={r} type="button" aria-pressed={range === r} className={range === r ? "is-on" : ""} onClick={() => setRange(r)}>{r}</button>)}</span></div>
     </div>
   );
 }

@@ -58,16 +58,34 @@ export function StallClient({ pet, book, savings, listing, offers, wanted, live,
   const allOffers = [...offers, ...wanted].sort((a, b) => (BigInt(b.amount) > BigInt(a.amount) ? 1 : -1));
   const kibblePieces = Math.max(0, Math.min(8, pet.kibble));
 
-  const run = async (key: string, text: string, fn: () => Promise<unknown>, done: string) => {
+  /** Who owns the pet now, read straight from the chain (a few tries: the transfer lands a block or two later). */
+  const ownerNow = async (): Promise<string | null> => {
+    for (let i = 0; i < 4; i++) {
+      if (i) await new Promise((r) => setTimeout(r, 1500));
+      try {
+        const r = await fetch("https://rpc.mainnet.fastnear.com", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "query", params: { request_type: "call_function", finality: "final", account_id: PETS, method_name: "nft_token", args_base64: btoa(JSON.stringify({ token_id: pet.id })) } }) });
+        const j = (await r.json()) as { result?: { result: number[] } };
+        if (j.result) return (JSON.parse(new TextDecoder().decode(new Uint8Array(j.result.result))) as { owner_id?: string } | null)?.owner_id ?? null;
+      } catch { /* try again */ }
+    }
+    return null;
+  };
+  // the market refuses a sale it can't honour (the bowl under its guarantee, the pet given up) by refunding,
+  // which still looks like a successful transaction: a sale is only announced once the chain shows it
+  const run = async (key: string, text: string, fn: () => Promise<unknown>, done: string, sold?: (owner: string | null) => boolean, refused?: string) => {
     setBusy(key);
     setMsg({ tone: "chain", text });
     try {
       await fn();
+      if (sold) {
+        setMsg({ tone: "chain", text: "Checking the chain…" });
+        if (!sold(await ownerNow())) throw Object.assign(new Error(refused ?? "The market refused it and refunded you."), { plain: true });
+      }
       setMsg({ tone: "money", text: done });
       setSheet(null);
       setTimeout(() => router.refresh(), 1500);
     } catch (e) {
-      setMsg({ tone: "warn", text: describeTxError(e, "That didn't go through") });
+      setMsg({ tone: "warn", text: (e as { plain?: boolean }).plain ? (e as Error).message : describeTxError(e, "That didn't go through") });
     } finally {
       setBusy(null);
     }
@@ -78,7 +96,7 @@ export function StallClient({ pet, book, savings, listing, offers, wanted, live,
     await need();
     if (listing.venue === "market") await wallet.call(market, "buy", { pet_id: pet.id, approval_id: listing.approval_id, min_book: guaranteeY.toString() }, listing.price, GAS_MAX);
     else await wallet.call(ARENA, "buy", { pet_id: pet.id, approval_id: listing.approval_id }, listing.price, "120000000000000");
-  }, `${pet.name} is yours, with its kibble, its memory and its record.`);
+  }, `${pet.name} is yours, with its kibble, its memory and its record.`, (o) => !!o && o === wallet.account, `The sale didn't go through and your NEAR was refunded: ${pet.name}'s bowl may have dropped below its guaranteed kibble, or the pet was given up. Reload to see it now.`);
 
   const offer = () => run("offer", "Confirm in your wallet. Your NEAR is held by the market until the owner accepts, you take it back, or the offer ends.", async () => {
     await need();
@@ -98,7 +116,7 @@ export function StallClient({ pet, book, savings, listing, offers, wanted, live,
 
   const accept = (o: Offer) => run(`accept-${o.id}`, `Confirm in your wallet. ${pet.name} and ${fmt(near(o.amount), 2)} NEAR swap in the same step.`, async () => {
     await wallet.call(PETS, "nft_approve", { token_id: pet.id, account_id: market, msg: JSON.stringify({ accept: o.id }) }, nearToYocto(0.001), GAS_MAX);
-  }, `Sold. ${fmt(near(o.amount), 2)} NEAR is on its way to you.`);
+  }, `Sold. ${fmt(near(o.amount), 2)} NEAR is on its way to you.`, (owner) => !!owner && owner !== wallet.account, `The sale didn't go through: the market refused this offer (it may no longer match, or ${pet.name}'s bowl is under the buyer's guarantee). ${pet.name} is still yours.`);
 
   const withdraw = (o: Offer) => run(`withdraw-${o.id}`, "Confirm in your wallet to take your offer back.", async () => {
     await wallet.call(market, "withdraw_offer", { offer_id: o.id });
@@ -214,7 +232,7 @@ export function StallClient({ pet, book, savings, listing, offers, wanted, live,
                   <span className="body" style={{ minWidth: 0 }}>{stat && "Match" in o.target ? <>Wanted ad: {describe(o.target.Match)}</> : o.buyer} <span className="small muted">· {daysLeft(o.expires_at)} {daysLeft(o.expires_at) === 1 ? "day" : "days"} left</span></span>
                   <span style={{ display: "flex", gap: 10, alignItems: "center" }}>
                     <span className="ms-num">{fmt(near(o.amount), 2)} NEAR</span>
-                    {isOwner && <button type="button" className="kb-btn kb-btn--primary kb-btn--sm" onClick={() => accept(o)} disabled={busy !== null}>Accept</button>}
+                    {isOwner && !heldUntil && <button type="button" className="kb-btn kb-btn--primary kb-btn--sm" onClick={() => accept(o)} disabled={busy !== null}>Accept</button>}
                     {mine && <button type="button" className="kb-btn kb-btn--ghost kb-btn--sm" onClick={() => withdraw(o)} disabled={busy !== null}>Take back</button>}
                   </span>
                 </div>
