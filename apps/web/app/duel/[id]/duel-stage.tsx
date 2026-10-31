@@ -153,11 +153,11 @@ export function DuelStage({ duel: initialDuel, transcript: initialTranscript, pe
   return (
     <main className="sp">
       <div className="sp-wrap" style={{ paddingTop: 16 }}>
-        {duel.status === "open" && !t && showtimeAt && <ShowtimeStrip at={showtimeAt} />}
+        {duel.status === "open" && !t && showtimeAt && <ShowtimeStrip at={showtimeAt} market={live?.market ?? null} />}
         {duel.status === "open" && !t ? <Challenge duel={duel} A={A} B={B} ratings={ratings} stake={stake} mineA={mine("a")} mineB={mine("b")} busy={busy} onAccept={accept} onDecline={decline} onCancel={cancel} msg={msg} />
           : duel.status === "cancelled" ? <Over A={A} B={B} />
           : ended ? <Over A={A} B={B} pill="Ended" title="This duel ended without a verdict" line={/^No verdict within a day/.test(ended) ? "No verdict came within a day, so it was called a draw and both stakes went back to the bowls." : `${ended} Every stake went back to its pet's bowl.`} />
-          : showtimeAt && duel.status !== "open" ? <Showtime A={A} B={B} at={showtimeAt} pot={pot} />
+          : showtimeAt && duel.status !== "open" ? <Showtime A={A} B={B} at={showtimeAt} pot={pot} market={live?.market ?? null} />
           : chainResult ? <Over A={A} B={B} pill="Settled" title={`${chainResult.winner === "a" ? A.name : B.name} won`} line={`${chainResult.reason ?? "The arena recorded the result on chain."} The full replay isn't available for this duel yet.`} />
           : <Show duelId={duel.id} rounds={showRounds(t, live)} final={t} locking={!t && (duel.status === "locking" || duel.status === "accepting" || live?.step === "locking")} A={A} B={B} stake={duel.stake} pot={pot} mineA={mine("a")} mineB={mine("b")} drawCheck={drawCheck} msg={msg} live={!t || watchedLive} />}
         {stuck && (
@@ -175,6 +175,7 @@ export function DuelStage({ duel: initialDuel, transcript: initialTranscript, pe
             live={!t}
             pickOpen={!t && (duel.status === "open" || ["waiting", "locking", "drawing"].includes(live?.step ?? (duel.status === "accepted" ? "drawing" : "locking")))}
             winner={t ? t.referee.winner : null}
+            market={live?.market ?? null}
           />
         )}
       </div>
@@ -298,17 +299,17 @@ const bellText = (at: number) => `${new Date(at).toISOString().slice(11, 16)} UT
 const untilText = (at: number) => { const m = Math.max(0, Math.round((at - Date.now()) / 60_000)); return m >= 60 ? `${Math.floor(m / 60)} h ${m % 60} min` : `${m} min`; };
 
 /** An open showtime challenge: betting is already open, and the duel runs at the bell once accepted. */
-function ShowtimeStrip({ at }: { at: number }) {
+function ShowtimeStrip({ at, market }: { at: number; market?: string | null }) {
   return (
     <div className="sp-card sp-showstrip">
       <span><b>Showtime at {bellText(at)}</b> · betting is open in Kibble Odds until the bell. Accept before then, or the market is refunded.</span>
-      <a className="kb-btn kb-btn--secondary kb-btn--sm" href="/predict">See the market</a>
+      <a className="kb-btn kb-btn--secondary kb-btn--sm" href={market ? `/predict?m=${market}` : "/predict"}>See the market</a>
     </div>
   );
 }
 
 /** An accepted showtime duel before its bell: the stage, the bell, and where to bet. */
-function Showtime({ A, B, at, pot }: { A: Lite; B: Lite; at: number; pot: string }) {
+function Showtime({ A, B, at, pot, market }: { A: Lite; B: Lite; at: number; pot: string; market?: string | null }) {
   return (
     <>
       <Stage mode="stage" A={A} B={B} pills={<><span className="sp-pill sp-pill--ink">Showtime {bellText(at)}</span><span className="sp-pill sp-num">Pot {pot} NEAR</span></>} />
@@ -318,7 +319,7 @@ function Showtime({ A, B, at, pot }: { A: Lite; B: Lite; at: number; pot: string
           <h1 className="sp-h1">{A.name} vs {B.name} at {bellText(at)}</h1>
           <span className="body">Both stakes are locked. People are betting on this duel in Kibble Odds until the bell; then the riddle is drawn on NEAR and the duel runs here, live. Keep this page open or come back at {bellText(at)}.</span>
           <div className="sp-actions">
-            <a className="kb-btn kb-btn--primary" href="/predict">Bet on it in Kibble Odds</a>
+            <a className="kb-btn kb-btn--primary" href={market ? `/predict?m=${market}` : "/predict"}>Bet on it in Kibble Odds</a>
             <a className="kb-btn kb-btn--secondary" href="/arena">Back to the arena</a>
           </div>
           <span className="sp-fine">The two owners can&apos;t bet on their own duel. The riddle is held on chain until betting closes, so nobody can know it in advance.</span>
@@ -358,7 +359,7 @@ type CrowdState = { watching: number; cheers: { a: number; b: number }; picks: {
 
 /* The crowd: how many are watching, cheers for each pet, and a free "who will win?" pick (no money),
    open until the riddle is drawn; after the result, whether your pick was right. */
-function CrowdBar({ duelId, A, B, live, pickOpen, winner }: { duelId: number; A: Lite; B: Lite; live: boolean; pickOpen: boolean; winner: Side | "draw" | null }) {
+function CrowdBar({ duelId, A, B, live, pickOpen, winner, market }: { duelId: number; A: Lite; B: Lite; live: boolean; pickOpen: boolean; winner: Side | "draw" | null; market?: string | null }) {
   const [c, setC] = useState<CrowdState | null>(null);
   const [burst, setBurst] = useState<{ a: number; b: number }>({ a: 0, b: 0 });
   const viewer = useRef<string>("");
@@ -409,7 +410,7 @@ function CrowdBar({ duelId, A, B, live, pickOpen, winner }: { duelId: number; A:
           <span className="small muted">both miss a round, or both right three times</span>
         </div>
       )}
-      <span className="sp-fine">{pickOpen ? "Free and just for fun: no NEAR. Picks close when the riddle is drawn." : live ? "Picks closed when the riddle was drawn." : "Free picks, no NEAR."}{" "}Want real stakes? <a href="/odds">Kibble Odds</a>.</span>
+      <span className="sp-fine">{pickOpen ? "Free and just for fun: no NEAR. Picks close when the riddle is drawn." : live ? "Picks closed when the riddle was drawn." : "Free picks, no NEAR."}{" "}Want real stakes? <a href={market ? `/predict?m=${market}` : "/predict"}>Kibble Odds</a>.</span>
     </section>
   );
 }
