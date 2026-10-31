@@ -575,7 +575,7 @@ function Show({ duelId, rounds, final, locking, A, B, stake, pot, mineA, mineB, 
               <span className="sp-fine">Settled by arena.kibble.near{final.tx ? <> in transaction <a href={`https://nearblocks.io/txns/${final.tx}`} target="_blank" rel="noreferrer">{final.tx.slice(0, 8)}…</a></> : ""}. The referee&apos;s fee is 10% of the loser&apos;s stake; a draw returns both stakes.</span>
               {drawCheck && <span className="sp-fine">{drawCheck.ok ? "✓" : "✗"} The riddle was drawn on chain: number {drawCheck.index + 1} of {drawCheck.size} in the {drawCheck.pool} pool, picked by the block&apos;s randomness{drawCheck.ok ? ", and its proof checks against the pool locked on chain." : ` (${drawCheck.why}).`}</span>}
               {drawCheck?.rounds?.map((x) => <span key={x.round} className="sp-fine">{x.ok ? "✓" : "✗"} Round {x.round}&apos;s riddle was drawn on chain too ({x.pool} pool){x.ok ? "" : `: ${x.why}`}.</span>)}
-              {drawCheck?.decided && <span className="sp-fine">{drawCheck.decided.ok ? "✓" : "✗"} {drawCheck.decided.line}: the judges only said who was right, and the contract decided.</span>}
+              {drawCheck?.decided && <span className="sp-fine">{drawCheck.decided.ok ? "✓" : "✗"} {drawCheck.decided.line.replace(/[.\s]+$/, "")}: the judges only said who was right, and the contract decided.</span>}
             </>
           ) : null}
           <span className="sp-fine">Duel #{duelId} · each pet answers alone in its own sealed enclave.</span>
