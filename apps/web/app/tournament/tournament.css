@@ -160,3 +160,23 @@ a.tn2-slot:hover { border-color: rgba(246, 239, 228, .5); }
 .tn2-trophy__q { position: absolute; right: 8px; bottom: 6px; width: 52px; height: 52px; border-radius: 50%; display: grid; place-items: center; background: var(--cream-100); color: var(--ink-soft); font-weight: 900; font-size: 24px; }
 .tn2-trophy small { margin-top: 6px; font-size: 12px; font-weight: 800; color: var(--ink-soft); background: var(--cream-100); border-radius: 999px; padding: 1px 9px; }
 .tn2-trophy--next { opacity: .8; }
+
+/* season calendar, crown and rules */
+.tn2-cal { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
+.tn2-cal__day { display: flex; flex-direction: column; gap: 2px; padding: 10px 12px; border-radius: 14px; background: var(--cream-100); min-width: 0; font-size: 14px; }
+.tn2-cal__day small { font-size: 11px; font-weight: 800; letter-spacing: .06em; text-transform: uppercase; color: var(--ink-soft); }
+.tn2-cal__day span { color: var(--ink-soft); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tn2-cal__day a { color: var(--kibble-deep); font-weight: 800; }
+.tn2-cal__day--done { background: var(--gold-soft, var(--cream-100)); }
+.tn2-cal__day--now { box-shadow: inset 0 0 0 2px var(--kibble); }
+.tn2-cal__day--now span { color: var(--kibble-deep); font-weight: 800; }
+@media (max-width: 600px) { .tn2-cal { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.tn2-crown { margin: 0; display: flex; align-items: center; gap: 10px; background: var(--gold-soft, var(--cream-100)); border-radius: 14px; padding: 8px 12px; }
+.tn2-crown img { width: 36px; height: 36px; object-fit: contain; }
+.tn2-trophy--season small { background: var(--gold-soft, var(--cream-100)); color: var(--ink); }
+.tn2-rules { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
+@media (max-width: 1000px) { .tn2-rules { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 600px) { .tn2-rules { grid-template-columns: minmax(0, 1fr); } }
+.tn2-rule { background: var(--cream-000); border-radius: 20px; padding: 16px 18px; display: flex; flex-direction: column; gap: 8px; box-shadow: 0 4px 12px rgba(31, 26, 46, .05); min-width: 0; }
+.tn2-rule ul { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 6px; font-size: 14px; color: var(--ink-soft); }
+.tn2-rule b { color: var(--ink); }

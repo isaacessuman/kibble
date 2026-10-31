@@ -22,7 +22,7 @@ const NEAR_OF = (y: string) => Number(BigInt(y) / 10n ** 18n) / 1e6;
 export default async function TournamentPage({ searchParams }: { searchParams: Promise<{ w?: string }> }) {
   const { w } = await searchParams;
   const asked = w && /^\d{4}-W\d{2}$/.test(w) ? w : undefined;
-  const real = await swr(`page:tournament2:${asked ?? "now"}`, 12_000, () => tournamentView(asked));
+  const real = await swr(`page:tournament3:${asked ?? "now"}`, 12_000, () => tournamentView(asked));
   // development only: ?sim=N shows the asked week as if live after its first N matches (to check Sunday's view)
   const sim = process.env.NODE_ENV !== "production" ? Number((await searchParams as { sim?: string }).sim) : NaN;
   const v: TView = Number.isFinite(sim) ? simulate(real, sim) : real;
@@ -160,6 +160,20 @@ export default async function TournamentPage({ searchParams }: { searchParams: P
             <div className="tn2-card">
               <h2 className="tn2-h2">{v.season.name} standings</h2>
               <p className="tn2-fine">1 point for playing, 1 a riddle won, 1 for the title. {v.season.played} of {v.season.total} Sundays played; the season ends {dayLabel(v.season.end)}.</p>
+              {v.season.crown && <p className="tn2-crown">{/* eslint-disable-next-line @next/next/no-img-element */}<img src="/tournament/cup.webp" alt="" /><span><b>{nameOf(v.season.crown.pet)}</b> topped {v.season.name} with {v.season.crown.points} points.</span></p>}
+              <ol className="tn2-cal" aria-label={`${v.season.name} Sundays`}>
+                {v.season.calendar.map((c, i) => {
+                  const champ = v.champions.find((x) => x.week === c.week);
+                  const isThis = c.week === v.week;
+                  return (
+                    <li key={c.at} className={`tn2-cal__day ${champ ? "tn2-cal__day--done" : ""} ${isThis && !champ ? "tn2-cal__day--now" : ""}`}>
+                      <small>Sunday {i + 1}</small>
+                      <b>{dayLabel(c.at).replace(/^\w+ /, "")}</b>
+                      <span>{champ ? <Link href={`/tournament?w=${c.week}`}>{nameOf(champ.id)}</Link> : isThis ? (v.phase === "live" ? "Playing now" : "This Sunday") : "To come"}</span>
+                    </li>
+                  );
+                })}
+              </ol>
               <table className="tn2-table">
                 <thead><tr><th>#</th><th>Pet</th><th>Titles</th><th>Won</th><th>Points</th></tr></thead>
                 <tbody>
@@ -180,6 +194,18 @@ export default async function TournamentPage({ searchParams }: { searchParams: P
           <div className="tn2-card tn2-hall">
             <h2 className="tn2-h2">Hall of champions</h2>
             <div className="tn2-shelf">
+              {v.crowns.map((c) => (
+                <Link key={c.season} href={`/pet/${c.pet}`} className="tn2-trophy tn2-trophy--season">
+                  <span className="tn2-trophy__art">
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img className="tn2-trophy__cup" src="/tournament/cup.webp" alt="" />
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img className="tn2-trophy__pet" src={pet(c.pet)?.art ?? "/brand/mark@2x.webp"} alt="" />
+                  </span>
+                  <small>Season {c.season.replace(/^S/, "")}</small>
+                  <b>{nameOf(c.pet)}</b>
+                </Link>
+              ))}
               {v.champions.slice(0, 6).map((c) => (
                 <Link key={c.week} href={`/tournament?w=${c.week}`} className="tn2-trophy">
                   <span className="tn2-trophy__art">
@@ -203,6 +229,47 @@ export default async function TournamentPage({ searchParams }: { searchParams: P
                   <b>To be decided</b>
                 </span>
               )}
+            </div>
+          </div>
+        </section>
+
+        <section className="tn2-section" id="rules">
+          <h2 className="tn2-h2">How the tournaments are run</h2>
+          <div className="tn2-rules">
+            <div className="tn2-rule">
+              <span className="tn2-label">Every week</span>
+              <ul>
+                <li><b>Monday</b>: the Sunday market opens on Kibble Odds with the field, and the seats are drawn on chain.</li>
+                <li><b>Sunday 10:00 UTC</b>: trading closes and the bracket plays, one riddle a match, harder each round.</li>
+                <li>Each pet answers in a signed NEAR AI call and a signed referee judges. A draw goes to the higher level.</li>
+                <li>Every match goes on chain in order; the market settles on the committed final.</li>
+              </ul>
+            </div>
+            <div className="tn2-rule">
+              <span className="tn2-label">Every season</span>
+              <ul>
+                <li>A season is {v.seasonLength} Sundays, back to back: when one ends the next starts the following Monday.</li>
+                <li>Its field is picked when it opens: up to 16 of the highest-level pets whose owners haven&apos;t opted out. Every one plays every Sunday.</li>
+                <li>Nobody joins or leaves mid-season. New pets get in at the next season.</li>
+                <li>Points: 1 for playing, 1 a match won, 1 for the title. Ties go to titles, then wins, then level.</li>
+              </ul>
+            </div>
+            <div className="tn2-rule">
+              <span className="tn2-label">Prizes</span>
+              <ul>
+                <li><b>Sunday champion</b>: 0.05 NEAR from the treasury and 40 XP, paid by the contract once the market settles.</li>
+                <li><b>Finalist</b>: 15 XP.</li>
+                <li><b>Season top</b>: 60 XP and a place in the hall of champions.</li>
+                <li>Entry is free. Owners can&apos;t bet on a field their pet is in.</li>
+              </ul>
+            </div>
+            <div className="tn2-rule">
+              <span className="tn2-label">Getting in</span>
+              <ul>
+                <li>Raise your pet&apos;s level: feeding, care and duels all earn XP.</li>
+                <li>Don&apos;t want to play? Switch it off on your pet&apos;s page; it counts from the next season.</li>
+                <li>Sundays outside a season play the 8 highest-level awake pets.</li>
+              </ul>
             </div>
           </div>
         </section>

@@ -18,8 +18,21 @@ import { getDoc, putDoc } from "./db";
    open. For such a season `standings` shows that table, so the page and the result agree. */
 
 export type Season = { id: string; name: string; start: number; end: number };
-export const SEASONS: Season[] = [{ id: "S1", name: "Season 1", start: Date.UTC(2026, 9, 26), end: Date.UTC(2026, 10, 22, 10) }];
-export const seasonNow = (now = Date.now()) => SEASONS.find((s) => now < s.end + 7 * 86_400_000) ?? null;
+/* Seasons run back to back, four Sundays each (Isaac, 31 Oct: "structure the tournaments well"): Season 1
+   from 26 Oct to its last Sunday on 22 Nov, then Season 2 from Monday 23 Nov, and so on. Each picks its
+   field afresh when it opens (the 16 highest-level pets not sitting out), so new pets get in at the next
+   season, and nobody can be fed in or taken out mid-season. */
+const WEEK_MS = 7 * 86_400_000;
+const S1 = { start: Date.UTC(2026, 9, 26), end: Date.UTC(2026, 10, 22, 10) };
+export const SEASON_SUNDAYS = 4;
+export const SEASONS: Season[] = Array.from({ length: 26 }, (_, i) => ({ id: `S${i + 1}`, name: `Season ${i + 1}`, start: S1.start + i * SEASON_SUNDAYS * WEEK_MS, end: S1.end + i * SEASON_SUNDAYS * WEEK_MS }));
+/** The season being played, or the one that just ended (for a week after its last Sunday, while it settles). */
+export const seasonNow = (now = Date.now()) => SEASONS.find((s) => now < s.end + WEEK_MS) ?? null;
+/** The season a Sunday (10:00 UTC) belongs to. */
+export const seasonOfSunday = (sundayMs: number) => SEASONS.find((x) => sundayMs >= x.start && sundayMs <= x.end) ?? null;
+/** A season's crown, kept once it settles: its top pet (lib/odds-ops.ts crownSeason). */
+export type SeasonCrown = { season: string; pet: string; points: number; at: number; xp: boolean };
+export const seasonCrownKey = (id: string) => `misc-season-crown-${id.toLowerCase()}`;
 
 /** The Sundays (10:00 UTC) a season's tournaments are played on. */
 export function sundays(s: Season): number[] {
@@ -117,7 +130,7 @@ export async function seasonMarket(s: Season): Promise<Market | null> {
     Sunday is in no season with an open market. While a season runs, every one of its pets plays
     every Sunday: nobody can feed a pet into the field or take one out mid-season (the 25 Oct audit). */
 export async function seasonFieldAt(sundayMs: number): Promise<string[] | null> {
-  const s = SEASONS.find((x) => sundayMs >= x.start && sundayMs <= x.end);
+  const s = seasonOfSunday(sundayMs);
   if (!s) return null;
   const m = await seasonMarket(s);
   return m && m.status === "open" ? m.outcomes : null;

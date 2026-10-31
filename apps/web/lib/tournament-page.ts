@@ -3,7 +3,7 @@ import { getDoc, listPrefix } from "./db";
 import { getPetView, type PetView } from "./near";
 import { bracketOrderOf, upgrade10, type Market } from "./odds";
 import { stageArt } from "./pets";
-import { seasonMarket, seasonNow, standings } from "./season";
+import { SEASON_SUNDAYS, seasonCrownKey, seasonMarket, seasonNow, seasonOfSunday, standings, sundays, type SeasonCrown } from "./season";
 import { board, currentSlot, seatsFromMatches, stillIn, type BoardRound, type BoardSlot } from "./tournament-board";
 import { PRIZE, matchTxKey, nextField, prizeOf, sundayOf, tournamentMarketOf, tournamentOf, weekOf, type Tournament } from "./tournament";
 
@@ -19,8 +19,10 @@ export type TView = {
   seats: string[]; seeded: boolean; rounds: BoardRound[]; current: BoardSlot | null; alive: string[];
   matches: TMatch[]; pets: Record<string, TPet>;
   champion: string | null; finalist: string | null; paid: boolean; prizeTx: string | null; prize: string;
-  season: { name: string; end: number; played: number; total: number; rows: Array<{ id: string; points: number; titles: number; won: number; played: number }> } | null;
+  season: { id: string; name: string; end: number; played: number; total: number; rows: Array<{ id: string; points: number; titles: number; won: number; played: number }>; calendar: Array<{ at: number; week: string }>; crown: SeasonCrown | null } | null;
   champions: Array<{ week: string; id: string; paid: boolean }>;
+  crowns: SeasonCrown[];
+  seasonLength: number;
 };
 
 const WEEK = /^\d{4}-W\d{2}$/;
@@ -79,10 +81,11 @@ export async function tournamentView(asked?: string, now = Date.now()): Promise<
   const matches: TMatch[] = played.map((m, k) => ({ k, round: Number(m.round), a: m.a, b: m.b, winner: m.winner, riddle: m.riddle, answerA: m.answerA, answerB: m.answerB, reason: m.reason, signed: !!m.proof, onChain: !!m.proof && k < committed, tx: txs.get(k) ?? null }));
 
   const prize = done ? await prizeOf(week).catch(() => null) : null;
-  const season = await seasonView(now).catch(() => null);
+  const season = await seasonView(sunday, now).catch(() => null);
   const champions = await championsList().catch(() => []);
+  const crowns = await listPrefix<SeasonCrown>("misc-season-crown-", 30).then((r) => r.map((x) => x.data).sort((a, b) => b.at - a.at), () => [] as SeasonCrown[]);
 
-  const ids = new Set<string>([...seats, ...(season?.rows.map((r) => r.id) ?? []), ...champions.map((c) => c.id)]);
+  const ids = new Set<string>([...seats, ...(season?.rows.map((r) => r.id) ?? []), ...champions.map((c) => c.id), ...crowns.map((c) => c.pet)]);
   const views = await Promise.all([...ids].map((id) => getPetView(id).catch(() => null)));
   const pets: Record<string, TPet> = {};
   for (const v of views) if (v) pets[v.id] = toPet(v);
@@ -96,18 +99,24 @@ export async function tournamentView(asked?: string, now = Date.now()): Promise<
     seats, seeded, rounds, current: phase === "live" ? currentSlot(rounds) : null, alive: [...stillIn(seats, rounds)],
     matches, pets,
     champion: done?.champion ?? null, finalist: done?.finalist ?? null, paid: !!done?.paid, prizeTx: prize?.tx ?? null, prize: done?.prize ?? PRIZE,
-    season, champions,
+    season, champions, crowns, seasonLength: SEASON_SUNDAYS,
   };
 }
 
-/** The season running now: its points table (lib/season.ts standings, the chain's when it has one). */
-async function seasonView(now: number): Promise<TView["season"]> {
-  const s = seasonNow(now);
-  if (!s) return null;
-  const m: Market | null = await seasonMarket(s);
-  if (!m) return null;
+/** The season this week's Sunday belongs to (once its market is open), else the one running now or just
+    ended: its points table (lib/season.ts standings, the chain's when it has one), its Sundays and its crown. */
+async function seasonView(sunday: number, now: number): Promise<TView["season"]> {
+  const own = seasonOfSunday(sunday);
+  let s = own;
+  let m: Market | null = own ? await seasonMarket(own) : null;
+  if (!m) {
+    s = seasonNow(now);
+    m = s ? await seasonMarket(s) : null;
+  }
+  if (!s || !m) return null;
   const st = await standings(s, m.outcomes);
-  return { name: s.name, end: s.end, played: st.played, total: st.total, rows: st.rows.map((r) => ({ id: r.id, points: r.points, titles: r.titles, won: r.won, played: r.played })) };
+  const crown = await getDoc<SeasonCrown>(seasonCrownKey(s.id)).catch(() => null);
+  return { id: s.id, name: s.name, end: s.end, played: st.played, total: st.total, rows: st.rows.map((r) => ({ id: r.id, points: r.points, titles: r.titles, won: r.won, played: r.played })), calendar: sundays(s).map((at) => ({ at, week: weekOf(new Date(at)) })), crown };
 }
 
 /** Every Sunday champion so far, newest first. */
