@@ -14,6 +14,8 @@ const S = vi.hoisted(() => ({
   roundDraws: [] as Array<Record<string, unknown>>,
   /** sudden death: per round label, each pet's correctness (default: only pet 5's candle is right) */
   rule3: {} as Record<string, { a: boolean; b: boolean }>,
+  /** a judge panel: per judge address, per round label, its ruling (overrides rule3) */
+  byJudge: {} as Record<string, Record<string, { a: boolean; b: boolean }>>,
   judged: [] as string[][],
   drawEarly: false,
   calls: [] as Array<{ method: string; args: Record<string, unknown> }>,
@@ -115,9 +117,9 @@ vi.mock("./referee", () => ({
   signedDuelJudgement: async (signer: { address: string; model: string }, duel: string, _r: unknown, pet1: string, reply1: string, pet2: string, reply2: string) => {
     S.judged.push([pet1, reply1, pet2, reply2, duel]);
     // only pet 5's candle is right, unless a sudden-death round says otherwise (by pet: 5 is A, 12 is B)
-    const set = S.rule3[duel];
+    const set = S.byJudge[signer.address]?.[duel] ?? S.rule3[duel];
     const right = (pet: string) => (set ? (pet === "5" ? set.a : set.b) : pet === "5");
-    return { correct1: right(pet1), correct2: right(pet2), reason: set ? `Ruled on ${duel.split(":").slice(-1)[0]}.` : "Only the candle fits.", proof: { slot: duel, model: signer.model, request_text: set ? `jreq-${duel}` : "jreq", response_text: set ? `jres-${duel}` : "jres", signature: set ? `jsig-${duel}` : "jsig", signing_address: signer.address, signed_text: "t" } };
+    return { correct1: right(pet1), correct2: right(pet2), reason: set ? `Ruled on ${duel.split(":").slice(-1)[0]}.` : "Only the candle fits.", proof: { slot: duel, model: signer.model, request_text: set ? `jreq-${duel}` : "jreq", response_text: set ? `jres-${duel}` : "jres", signature: set ? `jsig-${duel}${signer.address === "0xref" ? "" : `-${signer.address}`}` : "jsig", signing_address: signer.address, signed_text: "t" } };
   },
   signedMatchVerdict: async (signer: { address: string; model: string }, slot: string, _a: string, _b: string, _r: unknown, ra: string, rb: string) => ({
     winner: "a", reason: `A named it (${ra} / ${rb})`, proof: { slot, model: signer.model, request_text: "vreq", response_text: "vres", signature: "vsig", signing_address: signer.address, signed_text: "t" },
@@ -139,6 +141,7 @@ beforeEach(() => {
   S.judged = [];
   S.roundDraws = [];
   S.rule3 = {};
+  S.byJudge = {};
   S.duel = { id: 31, pet_a: "5", pet_b: "12", owner_a: "alice.near", owner_b: "bob.near", stake: "10000000000000000000000", status: "accepted", created_at: 0, riddle_hash: null, referee: null, winner: null, reason: null };
   S.pins = { level_a: 3, level_b: 11, tier_a: "pet_small", tier_b: "pet_big", pet_a: signer("0xsmall", "Qwen/Qwen3.8-27B", 1), pet_b: signer("0xbig", "qwen/qwen3.5-397b-a17b", 3), referee: signer("0xref", "z-ai/glm-5.3-flash", 4), riddle_hash: null, label: "arena.kibble.near:duel:31" };
 });
@@ -324,6 +327,35 @@ describe("runDuel on a signed duel", () => {
     expect(S.judged.map((j) => j[4])).toEqual(["arena.kibble.near:duel:31", "arena.kibble.near:duel:31:round:2"]);
     expect(S.asked).toHaveLength(4);
     expect(u.referee.winner).toBe("a");
+  }, 20_000);
+
+  it("a judge panel: judges 1 and 2 at once, judge 3 only when they differ, the majority counts", async () => {
+    const { runDuel } = await import("./arena");
+    await suddenDeath([]);
+    (S.pins as Record<string, unknown>).judges = [signer("0xref", "z-ai/glm-5.3-flash", 4), signer("0xj2", "Qwen/Qwen3.6-35B-A3B-FP8", 5), signer("0xj3", "Qwen/Qwen3.8-27B", 6)];
+    const r1 = "arena.kibble.near:duel:31", r2 = `${r1}:round:2`;
+    // round 1: judge 1 says only A, judge 2 both: judge 3 says both, so both right and round 2 is played
+    // round 2: judges 1 and 2 agree only B is right, no judge 3
+    S.byJudge = {
+      "0xref": { [r1]: { a: true, b: false }, [r2]: { a: false, b: true } },
+      "0xj2": { [r1]: { a: true, b: true }, [r2]: { a: false, b: true } },
+      "0xj3": { [r1]: { a: true, b: true } },
+    };
+    const t = await runDuel(31);
+    expect(S.judged.map((j) => j[4])).toEqual([r1, r1, r1, r2, r2]);
+    const settle = S.calls.at(-1)!.args as { panel?: { verdict_2: Record<string, string>; verdict_3?: Record<string, string> }; sudden_death?: Array<{ panel?: { verdict_2: Record<string, string>; verdict_3?: Record<string, string> } }> };
+    expect(settle.panel?.verdict_2.signature).toBe(`jsig-${r1}-0xj2`);
+    expect(settle.panel?.verdict_3?.signature).toBe(`jsig-${r1}-0xj3`);
+    expect(settle.sudden_death?.[0].panel?.verdict_2.signature).toBe(`jsig-${r2}-0xj2`);
+    expect(settle.sudden_death?.[0].panel?.verdict_3).toBeUndefined();
+    expect(t.referee.winner).toBe("b");
+    expect(t.rounds?.[0].correct).toEqual({ a: true, b: true });
+    expect(t.rounds?.[0].judges?.map((j) => [j.judge, j.model, j.correct])).toEqual([[1, "z-ai/glm-5.3-flash", { a: true, b: false }], [2, "Qwen/Qwen3.6-35B-A3B-FP8", { a: true, b: true }], [3, "Qwen/Qwen3.8-27B", { a: true, b: true }]]);
+    expect(t.rounds?.[1].judges).toHaveLength(2);
+    // every verdict was kept on its own key
+    expect(S.db.has("misc-duel-signed-31-verdict-j3")).toBe(true);
+    expect(S.db.has("misc-duel-signed-31-r2-verdict-j2")).toBe(true);
+    expect(S.db.has("misc-duel-signed-31-r2-verdict-j3")).toBe(false);
   }, 20_000);
 
   it("keeps the old path for a duel accepted before signed duels", async () => {

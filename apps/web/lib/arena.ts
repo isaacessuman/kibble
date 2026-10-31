@@ -19,7 +19,7 @@ import { signedDuelJudgement, signedMatchVerdict, signedPetAnswer, type AnswerPr
 import { playSignedDuel } from "./signed-match";
 import type { RiddleReveal } from "./riddle-pool-math";
 import { duelRiddleFor } from "./duel-pool-versions";
-import { MAX_ROUNDS, decide, decideRounds, decisionLine, judgeRound, playsOn, readJudge, roundLabel, roundsLine, type Decision, type RoundsDecision } from "./duel-rule";
+import { MAX_ROUNDS, decide, decideRounds, decisionLine, judgeRound, panelFlags, playsOn, readJudge, roundLabel, roundsLine, type Decision, type RoundsDecision } from "./duel-rule";
 import type { Verdict } from "./signed-match";
 import { withRetry } from "./signed-match";
 
@@ -99,15 +99,23 @@ export type DuelRoundView = {
   order: "a_first" | "b_first";
   /** the judge's ruling on each pet */
   correct: { a: boolean; b: boolean };
-  /** the judge's one sentence for this round */
+  /** the round's one sentence: the reason of the first judge whose ruling stands */
   reason: string;
+  /** a judge panel duel: each judge's ruling, judge 1 first (judge 3 only when 1 and 2 differed); the
+      round's `correct` is the agreeing ruling, or each pet's majority of the three */
+  judges?: JudgeRuling[];
 };
+/** One judge's ruling on one round. */
+export type JudgeRuling = { judge: 1 | 2 | 3; model: string; correct: { a: boolean; b: boolean }; reason: string };
 /** One round of a sudden-death duel, as settle_duel_signed checked it. */
 export type SignedRound = {
   round: number; label: string; riddle: RiddleReveal;
   draw: { pools_version: number; pool: number; root: string; size: number; seed: string; index: number; proof: string[] };
   answers: { a: AnswerProof; b: AnswerProof }; verdict: MatchProof;
   order: "a_first" | "b_first"; correct: { a: boolean; b: boolean }; reason: string;
+  /** a judge panel duel: judge 2's verdict, and judge 3's when 1 and 2 differed (settle sends these as `panel`) */
+  panel?: { verdict_2: MatchProof; verdict_3?: MatchProof };
+  judges?: JudgeRuling[];
 };
 /** A drawn duel's riddle draw on the arena (`duel_draw`). */
 export type DuelDraw = { duel_id: string; pools_version: number; pool: number; root: string; size: number; seed: string | null; index: number | null; drawn_at: string | null; not_before: string | null; round?: number };
@@ -131,6 +139,10 @@ export type DuelPins = {
   rule?: number;
   /** a sudden-death duel: the pets' names read at accept, as the chain's reason uses them */
   names?: [string, string] | null;
+  /** a judge panel: judges 1, 2 and 3 (judge 1 is also `referee`); empty or absent for one judge */
+  judges?: Array<PinnedSigner & { version: number }>;
+  /** pinned at the hold of its Odds market, before the accept: levels and signers as betting opened */
+  frozen?: boolean;
 };
 const missingMethod = (e: unknown) => /MethodNotFound|MethodResolveError|does not exist while viewing/i.test(e instanceof Error ? e.message : String(e));
 /** A drawn duel's draw (null: the duel takes a committed riddle, or the arena has no draws yet). */
@@ -417,15 +429,23 @@ async function playSuddenDeath(
       const jr = judgeRound(draw.seed, j.correct1, j.correct2);
       return { winner: jr.correct.a === jr.correct.b ? "draw" : jr.correct.a ? "a" : "b", reason: j.reason, proof: j.proof, round: jr };
     };
-    const { pa, pb, v } = await playSignedDuel(
+    const panel = pins.judges?.length === 3 ? { second: pins.judges[1], third: pins.judges[2] } : undefined;
+    const { pa, pb, v, v2, v3 } = await playSignedDuel(
       { keep: { get: (k) => getDoc(k), insert: (k, d) => insertDoc(k, "misc", d) }, sign: { answer: signedPetAnswer, verdict: judge }, retry: { until: Math.min(Date.now() + 75_000, until) } },
-      { duelId, round, label, a: duel.pet_a, b: duel.pet_b, signerA: pins.pet_a, signerB: pins.pet_b, referee: pins.referee, riddle: reveal },
+      { duelId, round, label, a: duel.pet_a, b: duel.pet_b, signerA: pins.pet_a, signerB: pins.pet_b, referee: pins.referee, riddle: reveal, panel },
     );
     // a kept verdict carries its round's ruling; one kept without it (it never should be) is read again from the seed
-    const ruled = v.round ?? (() => { const j = readJudgeFlags(v.proof.response_text); return judgeRound(draw.seed, j.c1, j.c2); })();
-    signed.push({ round, label, riddle: reveal, draw, answers: { a: pa, b: pb }, verdict: v.proof, order: ruled.order, correct: ruled.correct, reason: v.reason });
-    views.push({ round, pool: draw.pool, riddle: { id: riddle.id, text: riddle.text, answer: riddle.answer, hint: riddle.hint }, answers: { a: pa.answer, b: pb.answer }, order: ruled.order, correct: ruled.correct, reason: v.reason });
-    if (!playsOn(ruled.correct, round)) break;
+    const rulingOf = (x: Verdict) => x.round ?? (() => { const j = readJudgeFlags(x.proof.response_text); return judgeRound(draw.seed, j.c1, j.c2); })();
+    const order = rulingOf(v).order;
+    const all = [v, v2, v3].filter((x): x is Verdict => !!x);
+    const judges: JudgeRuling[] | undefined = panel ? all.map((x, i) => ({ judge: (i + 1) as 1 | 2 | 3, model: [pins.referee, panel.second, panel.third][i].model, correct: rulingOf(x).correct, reason: x.reason })) : undefined;
+    // the contract's rule: the agreeing ruling, or each pet's majority of three
+    const correct = judges ? panelFlags(judges.map((j) => j.correct)) : rulingOf(v).correct;
+    const reason = judges?.find((j) => j.correct.a === correct.a && j.correct.b === correct.b)?.reason ?? v.reason;
+    const panelProof = v2 ? { verdict_2: v2.proof, ...(v3 ? { verdict_3: v3.proof } : {}) } : undefined;
+    signed.push({ round, label, riddle: reveal, draw, answers: { a: pa, b: pb }, verdict: v.proof, order, correct, reason, ...(panelProof ? { panel: panelProof, judges } : {}) });
+    views.push({ round, pool: draw.pool, riddle: { id: riddle.id, text: riddle.text, answer: riddle.answer, hint: riddle.hint }, answers: { a: pa.answer, b: pb.answer }, order, correct, reason, ...(judges ? { judges } : {}) });
+    if (!playsOn(correct, round)) break;
   }
   const decided = decideRounds(signed.map((r) => r.correct));
   const one = signed[0];
@@ -548,11 +568,13 @@ async function runDuelOnce(duelId: number, owner?: { pet: string; answer: string
     const sp = pending.signed;
     const call = (p: { request_text: string; response_text: string; signature: string }) => ({ request_text: p.request_text, response_text: p.response_text, signature: p.signature });
     // a sudden-death duel's later rounds, each with its riddle's proof, both answers and the verdict
-    const later = sp?.rounds?.slice(1).map((r) => ({ riddle: r.riddle, riddle_proof: r.draw.proof, answer_a: call(r.answers.a), answer_b: call(r.answers.b), verdict: call(r.verdict) }));
+    const panelArg = (r: SignedRound) => (r.panel ? { verdict_2: call(r.panel.verdict_2), ...(r.panel.verdict_3 ? { verdict_3: call(r.panel.verdict_3) } : {}) } : undefined);
+    const later = sp?.rounds?.slice(1).map((r) => ({ riddle: r.riddle, riddle_proof: r.draw.proof, answer_a: call(r.answers.a), answer_b: call(r.answers.b), verdict: call(r.verdict), ...(r.panel ? { panel: panelArg(r) } : {}) }));
+    const firstPanel = sp?.rounds?.[0] ? panelArg(sp.rounds[0]) : undefined;
     outcome = sp
       ? await arenaCall<{ transaction?: { hash?: string } }>(
           "settle_duel_signed",
-          { duel_id: duelId, riddle: sp.riddle, answer_a: call(sp.answers.a), answer_b: call(sp.answers.b), verdict: call(sp.verdict), ...(sp.draw ? { riddle_proof: sp.draw.proof } : {}), ...(later?.length ? { sudden_death: later } : {}) },
+          { duel_id: duelId, riddle: sp.riddle, answer_a: call(sp.answers.a), answer_b: call(sp.answers.b), verdict: call(sp.verdict), ...(sp.draw ? { riddle_proof: sp.draw.proof } : {}), ...(later?.length ? { sudden_death: later } : {}), ...(firstPanel ? { panel: firstPanel } : {}) },
           "300 Tgas",
         )
       : await arenaCall<{ transaction?: { hash?: string } }>(

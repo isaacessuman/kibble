@@ -248,10 +248,22 @@ async function suddenDeath(id, duel, pins, t) {
     const bFirst = seedBit(c.seed, "order");
     const q = JSON.parse(JSON.parse(r.verdict.request_text).messages[1].content);
     if (q.duel !== label || q.pet_1 !== (bFirst ? duel.pet_b : duel.pet_a) || q.reply_1 !== (bFirst ? b : a) || q.reply_2 !== (bFirst ? a : b)) return `duel ${id}: round ${n}'s judge didn't read the answers in the order its seed set`;
-    const v = JSON.parse(contentOf(r.verdict.response_text).replace(/^[^{]*/, "").replace(/[^}]*$/, ""));
     const flag = (x) => (typeof x === "boolean" ? x : /^(true|yes)$/i.test(String(x)));
-    const [c1, c2] = [flag(v.correct_1), flag(v.correct_2)];
-    flags.push({ a: bFirst ? c2 : c1, b: bFirst ? c1 : c2 });
+    const ruling = (call) => { const v = JSON.parse(contentOf(call.response_text).replace(/^[^{]*/, "").replace(/[^}]*$/, "")); const [c1, c2] = [flag(v.correct_1), flag(v.correct_2)]; return { a: bFirst ? c2 : c1, b: bFirst ? c1 : c2 }; };
+    // a judge panel (31 Oct): judge 2 on the same question, judge 3 only when 1 and 2 differ; each pet's majority
+    const panel = pins.judges?.length === 3 ? [r.verdict, r.panel?.verdict_2, r.panel?.verdict_3].filter(Boolean) : [r.verdict];
+    if (pins.judges?.length === 3) {
+      if (panel.length < 2) return `duel ${id}: round ${n}'s second judge isn't published`;
+      for (const [k, call] of panel.entries()) {
+        if (k === 0) continue;
+        if ((await signerOf(pins.judges[k].model, call)) !== pins.judges[k].address.toLowerCase()) return `duel ${id}: round ${n}, judge ${k + 1}'s call isn't signed by its pinned enclave`;
+        if (JSON.parse(call.request_text).messages[1].content !== JSON.parse(r.verdict.request_text).messages[1].content) return `duel ${id}: round ${n}, judge ${k + 1} wasn't asked judge 1's question`;
+      }
+    }
+    const rs = panel.map(ruling), same = (x, y) => x.a === y.a && x.b === y.b;
+    if (rs.length === 2 && !same(rs[0], rs[1])) return `duel ${id}: round ${n}'s judges disagree and no third judge ruled`;
+    if (rs.length === 3 && same(rs[0], rs[1])) return `duel ${id}: round ${n} has a third judge though the two agreed`;
+    flags.push(rs.length === 3 ? { a: rs.filter((x) => x.a).length >= 2, b: rs.filter((x) => x.b).length >= 2 } : rs[0]);
   }
   const last = flags[flags.length - 1], n = flags.length;
   if (flags.slice(0, -1).some((f) => !(f.a && f.b))) return `duel ${id}: a round after the deciding one was played`;

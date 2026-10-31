@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { createHash } from "node:crypto";
-import { DUEL_JUDGE_PROMPT, MAX_ROUNDS, decide, decideRounds, decisionLine, duelJudgePromptSha, judgeRequest, judgeRound, playsOn, readJudge, roundLabel, roundsLine, seedBit } from "./duel-rule";
+import { DUEL_JUDGE_PROMPT, MAX_ROUNDS, panelFlags, decide, decideRounds, decisionLine, duelJudgePromptSha, judgeRequest, judgeRound, playsOn, readJudge, roundLabel, roundsLine, seedBit } from "./duel-rule";
 import { duelPick, roundPick, roundPool } from "./duel-pools";
 import { MATCH_REFEREE_PROMPT } from "./signed-rules";
 
@@ -82,5 +82,18 @@ describe("sudden death", () => {
     expect(roundPick(s7, 5, [2])).toBe(3);
     expect(roundPick(s7, 5, [2, 3])).toBe(4);
     expect(roundPick(s7, 2, [0, 1])).toBe(duelPick(s7, 2));
+  });
+});
+
+/* The judge panel (31 Oct) against signed_duels::the_panel_rule_is_the_apps. */
+describe("the judge panel", () => {
+  const A = { a: true, b: false }, T = { a: true, b: true }, B = { a: false, b: true }, N = { a: false, b: false };
+  it("takes two agreeing judges, or each pet's majority of three", () => {
+    expect(panelFlags([A, A])).toEqual(A);
+    expect(() => panelFlags([A, T])).toThrow("pass the third");
+    expect(panelFlags([A, T, B])).toEqual(T);
+    expect(panelFlags([T, N, B])).toEqual(B);
+    expect(() => panelFlags([T, T, N])).toThrow("pass no third");
+    expect(panelFlags([B])).toEqual(B);
   });
 });

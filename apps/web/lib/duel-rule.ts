@@ -131,3 +131,23 @@ export function roundsLine(d: RoundsDecision, names: { a: string; b: string }): 
     : (d.round === 1 ? "Neither was right; stakes back." : `neither was right in round ${d.round}; stakes back.`);
   return tied + tail;
 }
+
+// ------------------------------------------------------------------ the judge panel (31 Oct)
+
+/** The judge roles a panel duel is ruled by (`duel_signers.judges`, in this order). */
+export const JUDGE_ROLES = ["duel_judge", "duel_judge_2", "duel_judge_3"] as const;
+
+/** A round's flags from its judges' rulings, judge 1 first (`signed::panel_flags`): one judge; two that
+    agree; or three when the first two differ, each pet's majority. Throws when a third is missing or extra. */
+export function panelFlags(rulings: Array<{ a: boolean; b: boolean }>): { a: boolean; b: boolean } {
+  const [x, y, z] = rulings;
+  const same = (p?: { a: boolean; b: boolean }, q?: { a: boolean; b: boolean }) => !!p && !!q && p.a === q.a && p.b === q.b;
+  if (rulings.length === 1) return x;
+  if (rulings.length === 2) { if (same(x, y)) return x; throw new Error("The two judges disagree: pass the third judge's verdict"); }
+  if (rulings.length === 3) {
+    if (same(x, y)) throw new Error("The two judges agree: pass no third verdict");
+    const maj = (k: "a" | "b") => [x, y, z].filter((r) => r[k]).length >= 2;
+    return { a: maj("a"), b: maj("b") };
+  }
+  throw new Error("A round is ruled by one judge, or by two and a third when they disagree");
+}

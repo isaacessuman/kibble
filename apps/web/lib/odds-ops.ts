@@ -276,7 +276,8 @@ const DRAW_NOTE = "Riddle: drawn on chain by the arena after betting closes (dra
 async function holdFeatured(duelId: number, m: Market): Promise<boolean> {
   const held = async () => BigInt((await drawHold(duelId)) ?? "0") >= BigInt(m.close_at);
   if (!(await held())) {
-    await arenaCall("hold_duel_draw", { duel_id: duelId, market_id: m.id }, "40 Tgas");
+    // 80 Tgas: the hold also reads both pets and freezes the duel's pins as betting opened (arena, 31 Oct)
+    await arenaCall("hold_duel_draw", { duel_id: duelId, market_id: m.id }, "80 Tgas");
     for (let i = 0; i < 5 && !(await held()); i++) await new Promise((r) => setTimeout(r, 1_500));
     if (!(await held())) return false;
   }

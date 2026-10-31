@@ -80,16 +80,19 @@ export const duelVerdictKey = (duelId: number, round = 1) => `misc-duel-signed-$
     `round` and its own label (lib/duel-rule.ts roundLabel). Kept and retried like a Sunday match. */
 export async function playSignedDuel(
   deps: { keep: Keep; sign: Signers; retry?: RetryOpts },
-  d: { duelId: number; round?: number; label: string; a: string; b: string; signerA: PinnedSigner; signerB: PinnedSigner; referee: PinnedSigner; riddle: RiddleReveal },
-): Promise<{ pa: AnswerProof; pb: AnswerProof; v: Verdict }> {
+  d: { duelId: number; round?: number; label: string; a: string; b: string; signerA: PinnedSigner; signerB: PinnedSigner; referee: PinnedSigner; riddle: RiddleReveal; panel?: { second: PinnedSigner; third: PinnedSigner } },
+): Promise<{ pa: AnswerProof; pb: AnswerProof; v: Verdict; v2?: Verdict; v3?: Verdict }> {
   const round = d.round ?? 1;
-  return playSigned(deps, { slot: d.label, a: d.a, b: d.b, signerA: d.signerA, signerB: d.signerB, referee: d.referee, riddle: d.riddle, answerKey: (pet) => duelAnswerKey(d.duelId, pet, round), verdictKey: duelVerdictKey(d.duelId, round) });
+  return playSigned(deps, { slot: d.label, a: d.a, b: d.b, signerA: d.signerA, signerB: d.signerB, referee: d.referee, riddle: d.riddle, answerKey: (pet) => duelAnswerKey(d.duelId, pet, round), verdictKey: duelVerdictKey(d.duelId, round), panel: d.panel });
 }
+
+/** A judge panel's two (or three) rulings agree on both pets. */
+const sameRuling = (x?: Verdict["round"], y?: Verdict["round"]) => !!x && !!y && x.correct.a === y.correct.a && x.correct.b === y.correct.b;
 
 async function playSigned(
   deps: { keep: Keep; sign: Signers; retry?: RetryOpts },
-  m: { slot: string; a: string; b: string; signerA: PinnedSigner; signerB: PinnedSigner; referee: PinnedSigner; riddle: RiddleReveal; answerKey: (pet: string) => string; verdictKey: string },
-): Promise<{ pa: AnswerProof; pb: AnswerProof; v: Verdict }> {
+  m: { slot: string; a: string; b: string; signerA: PinnedSigner; signerB: PinnedSigner; referee: PinnedSigner; riddle: RiddleReveal; answerKey: (pet: string) => string; verdictKey: string; panel?: { second: PinnedSigner; third: PinnedSigner } },
+): Promise<{ pa: AnswerProof; pb: AnswerProof; v: Verdict; v2?: Verdict; v3?: Verdict }> {
   const { keep, sign, retry } = deps;
   const answer = (pet: string, signer: PinnedSigner) =>
     once<AnswerProof>(keep, m.answerKey(pet), (p) => p.pet === pet && p.market === m.slot && typeof p.answer === "string" && !!p.signature, () => withRetry(() => sign.answer(signer, m.slot, pet, m.riddle.text), retry));
@@ -101,6 +104,15 @@ async function playSigned(
   // a kept verdict counts only for these very answers: it notes the signatures of the two it judged
   const on: [string, string] = [pa.signature, pb.signature];
   const judged = (v: Verdict & { on?: string[] }) => v.proof?.slot === m.slot && !!v.proof.signature && v.on?.[0] === on[0] && v.on?.[1] === on[1];
-  const v = await once<Verdict & { on?: string[] }>(keep, m.verdictKey, judged, async () => ({ ...(await withRetry(() => sign.verdict(m.referee, m.slot, m.a, m.b, m.riddle, pa.answer, pb.answer), retry)), on }));
-  return { pa, pb, v };
+  // each judge's verdict is kept on its own key ("-j2", "-j3" after judge 1's)
+  const judge = (signer: PinnedSigner, key: string) =>
+    once<Verdict & { on?: string[] }>(keep, key, judged, async () => ({ ...(await withRetry(() => sign.verdict(signer, m.slot, m.a, m.b, m.riddle, pa.answer, pb.answer), retry)), on }));
+  if (!m.panel) return { pa, pb, v: await judge(m.referee, m.verdictKey) };
+  // the judge panel: judges 1 and 2 at once (both kept even when one fails); judge 3 only when they differ
+  const [r1, r2] = await Promise.allSettled([judge(m.referee, m.verdictKey), judge(m.panel.second, `${m.verdictKey}-j2`)]);
+  if (r1.status === "rejected") throw r1.reason;
+  if (r2.status === "rejected") throw r2.reason;
+  const v = r1.value, v2 = r2.value;
+  if (sameRuling(v.round, v2.round)) return { pa, pb, v, v2 };
+  return { pa, pb, v, v2, v3: await judge(m.panel.third, `${m.verdictKey}-j3`) };
 }
