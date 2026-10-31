@@ -111,8 +111,32 @@ export async function refreshElo(now = Date.now()): Promise<{ games: number; pet
   }
 }
 
-/** The stored table (a minute's memory per server). Empty until the first refresh. */
-export const eloTable = (): Promise<EloTable> => cached("elo:table", 60_000, async () => (await getDoc<Store>(KEY).catch(() => null))?.table ?? empty().table);
+const readTable = async () => (await getDoc<Store>(KEY).catch(() => null))?.table ?? null;
+
+/** The stored table (a minute's memory per server). Before any table exists the first read builds it
+    (once: another run building it means an empty table now, and no memory of that). An empty answer is
+    never remembered: on 31 Oct a read made before the first build kept Judge at 1200 with no games on a
+    server, and in the CDN, after the table was there (eloReady tells the API not to cache it). */
+export async function eloTable(): Promise<EloTable> {
+  try {
+    return await cached("elo:table", 60_000, async () => {
+      let t = await readTable();
+      if (!t) {
+        await refreshElo().catch(() => undefined);
+        t = await readTable();
+      }
+      if (!t) throw NOT_YET;
+      return t;
+    });
+  } catch (e) {
+    if (e === NOT_YET) return empty().table;
+    throw e;
+  }
+}
+const NOT_YET = new Error("no Elo table yet");
+
+/** Whether a table has been built: until then every pet reads 1200 and the API must not be cached. */
+export const eloReady = async () => (await eloTable()).at > 0;
 
 /** One pet's rating, form, streak and week's change (1200 and blank before its first counted game). */
 export async function ratingOf(pet: string): Promise<PetRating> {

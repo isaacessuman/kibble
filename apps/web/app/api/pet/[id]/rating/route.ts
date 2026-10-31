@@ -1,5 +1,5 @@
 import { after, NextResponse } from "next/server";
-import { eloStale, ratingOf, refreshElo } from "@/lib/elo";
+import { eloReady, eloStale, ratingOf, refreshElo } from "@/lib/elo";
 import { validPetId } from "@/lib/ratelimit";
 
 export const runtime = "nodejs";
@@ -14,6 +14,7 @@ export async function GET(_req: Request, { params }: { params: Promise<{ id: str
   if (await eloStale()) after(() => refreshElo().catch(() => undefined));
   return NextResponse.json(
     { pet: id, rating: r.rating, rank: r.rank, form: r.form, streak: r.streak, change7d: r.change7d, games: r.games, wins: r.wins, losses: r.losses, draws: r.draws },
-    { headers: { "cache-control": "public, max-age=60" } },
+    // no table yet: every pet reads 1200, and a cached copy would outlive the first build
+    { headers: { "cache-control": (await eloReady()) ? "public, max-age=60" : "no-store" } },
   );
 }
