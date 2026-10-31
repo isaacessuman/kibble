@@ -1,5 +1,9 @@
 # Arena: sudden death instead of a coin toss (built 31 Oct, NOT deployed)
 
+> **Superseded build (31 Oct, later):** this release ships together with the judge panel, no-farming,
+> market-freeze and auto-accept changes. Deploy the wasm in docs/DEPLOY-ARENA-DUEL-UPGRADES.md
+> (`8AhXLjeJ…`), not the `6cfGSF96…` build below; the rules here still hold.
+
 Duel #74 (Judge vs Maple): both pets answered "fire hydrant", the judge ruled both right, and the seed's
 coin toss gave it to Judge; the reason on chain read "Both right; the draw picked pet 3." Isaac chose
 sudden death (31 Oct). From this upgrade, for duels **accepted after the deploy**:
