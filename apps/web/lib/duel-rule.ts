@@ -44,11 +44,41 @@ export function judgeRequest(model: string, duel: string, r: RiddleText, pet1: s
   };
 }
 
+/** Whether JSON text repeats a key inside any one object: the contract's strict_json refuses that
+    (contracts/arena/src/signed.rs), while JSON.parse quietly keeps the last value. */
+export function repeatsKey(text: string): boolean {
+  const scopes: Array<Set<string> | null> = [];
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i];
+    if (ch === "{") scopes.push(new Set());
+    else if (ch === "[") scopes.push(null);
+    else if (ch === "}" || ch === "]") scopes.pop();
+    else if (ch === '"') {
+      let j = i + 1, raw = "";
+      for (; j < text.length && text[j] !== '"'; j++) { if (text[j] === "\\") { raw += text[j] + text[j + 1]; j++; } else raw += text[j]; }
+      let k = j + 1;
+      while (k < text.length && /\s/.test(text[k])) k++;
+      const scope = scopes[scopes.length - 1];
+      if (text[k] === ":" && scope) {
+        let key: string;
+        try { key = JSON.parse(`"${raw}"`) as string; } catch { key = raw; }
+        if (scope.has(key)) return true;
+        scope.add(key);
+      }
+      i = j;
+    }
+  }
+  return false;
+}
+
 /** The judge's verdict read as the contract reads it; undefined flags when it doesn't say. */
 export function readJudge(responseText: string): { correct1?: boolean; correct2?: boolean; reason: string } {
   try {
     const content = (JSON.parse(responseText) as { choices?: Array<{ message?: { content?: string } }> }).choices?.[0]?.message?.content ?? "";
-    const v = JSON.parse(content.slice(content.indexOf("{"), content.lastIndexOf("}") + 1)) as Record<string, unknown>;
+    const body = content.slice(content.indexOf("{"), content.lastIndexOf("}") + 1);
+    // the contract refuses a verdict that repeats a key, so it is no verdict here either (it is asked again)
+    if (repeatsKey(body)) return { reason: "The judge's verdict repeats a key." };
+    const v = JSON.parse(body) as Record<string, unknown>;
     const flag = (x: unknown) => (typeof x === "boolean" ? x : typeof x === "string" && /^(true|yes)$/i.test(x) ? true : typeof x === "string" && /^(false|no)$/i.test(x) ? false : undefined);
     return { correct1: flag(v.correct_1), correct2: flag(v.correct_2), reason: typeof v.reason === "string" && v.reason.trim() ? v.reason.trim() : "The judge gave no reason." };
   } catch {

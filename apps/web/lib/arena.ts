@@ -74,7 +74,7 @@ export async function duelExists(id: number): Promise<boolean> {
   if (yes) { knownDuels.add(id); if (knownDuels.size > 5000) knownDuels.clear(); }
   return yes;
 }
-export const openDuels = () => near().view(ARENA, "open_duels", { limit: 20 }) as Promise<Duel[]>;
+export const openDuels = (limit = 20) => near().view(ARENA, "open_duels", { limit }) as Promise<Duel[]>;
 export const duelsForPet = (petId: string) => near().view(ARENA, "duels_for_pet", { pet_id: petId, limit: 10 }) as Promise<Duel[]>;
 export const getJob = (id: number) => near().view(ARENA, "get_job", { job_id: id }) as Promise<Job | null>;
 export const jobsByStatus = (status: Job["status"]) => near().view(ARENA, "jobs_by_status", { status, limit: 20 }) as Promise<Job[]>;
@@ -474,8 +474,13 @@ async function runDuelOnce(duelId: number, owner?: { pet: string; answer: string
   const duel = await getDuel(duelId);
   if (!duel) throw new Error("No such duel");
   let pending = await getDoc<PendingSettle>(pendingKey(duelId)).catch(() => null);
-  // a settle sent earlier may have landed although its call errored: write the transcript from what was sent
-  if (duel.status === "settled" && pending) return finishDuel(duel, pending, undefined);
+  // a settle sent earlier may have landed although its call errored: write the transcript from what was sent,
+  // unless the chain ended it some other way (an owner's cancel_accepted draw after a day): then the chain's
+  // result is the transcript, and the unsent verdict and its proofs are not presented as what decided it
+  if (duel.status === "settled" && pending) {
+    const same = duel.winner === pending.verdict.winner && !/^No verdict within a day/.test(duel.reason ?? "");
+    return finishDuel(duel, same ? pending : { ...pending, verdict: { ...pending.verdict, winner: duel.winner ?? "draw", reason: duel.reason ?? "Ended on chain." }, signed: undefined, rounds: undefined, decided: undefined }, undefined);
+  }
   if (duel.status !== "accepted") throw new Error(`Duel is ${duel.status}, not accepted`);
 
   if (!pending) {

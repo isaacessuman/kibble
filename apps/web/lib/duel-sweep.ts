@@ -14,7 +14,7 @@ import { refreshElo } from "./elo";
 const KEY = "misc-duel-sweep";
 const GRACE_MS = 40_000;
 const LOOK_AHEAD = 4;
-type State = { cursor: number; top: number; seen: Record<string, number>; at: number };
+type State = { cursor: number; top: number; seen: Record<string, number>; at: number; fail?: Record<string, { n: number; at: number }> };
 const FINAL: Duel["status"][] = ["settled", "cancelled"];
 
 export async function sweepDuels(now = Date.now(), budgetMs = 90_000): Promise<{ checked: number; ran: number[]; failed: Array<{ id: number; error: string }>; cursor: number; top: number; auto: string[] }> {
@@ -28,6 +28,8 @@ export async function sweepDuels(now = Date.now(), budgetMs = 90_000): Promise<{
   let movable = true;
   let misses = 0;
   let fresh = 0; // duels that settled in the last half hour: the ratings take them in this pass
+  const ready: number[] = []; // accepted duels past their grace, run after the walk (state saved first)
+  const fail = st.fail ?? {};
   for (let id = st.cursor; id <= st.top + LOOK_AHEAD && Date.now() - now < budgetMs; id++) {
     const d = await getDuel(id).catch(() => undefined);
     checked++;
@@ -54,15 +56,30 @@ export async function sweepDuels(now = Date.now(), budgetMs = 90_000): Promise<{
     if (d.status !== "accepted") continue;
     st.seen[id] ??= now;
     if (now - st.seen[id] < GRACE_MS) continue;
+    ready.push(id);
+  }
+  // keep what the walk learned even if a slow run below is cut off
+  for (const k of Object.keys(fail)) if (!(k in st.seen)) delete fail[k];
+  await putDoc(KEY, "misc", { ...st, cursor, at: now, fail } satisfies State).catch(() => undefined);
+  // one duel that keeps failing (an enclave down, a reply the contract refuses) must not eat every pass:
+  // duels that haven't failed go first, and a failing one waits 2, 4, 8… minutes (at most 15) between tries
+  const waitOf = (id: number) => { const f = fail[id]; return f ? Math.min(15, 2 ** f.n) * 60_000 : 0; };
+  const due = ready.filter((id) => !fail[id] || now - fail[id].at >= waitOf(id)).sort((x, y) => (fail[x]?.n ?? 0) - (fail[y]?.n ?? 0) || x - y);
+  for (const id of due) {
+    if (Date.now() - now >= budgetMs) break;
     try {
       await runDuel(id);
       ran.push(id);
+      delete fail[id];
     } catch (e) {
       // a featured or Odds duel waits for its bell; another runner holds it; a settle is retrying: all fine
-      failed.push({ id, error: e instanceof Error ? e.message.slice(0, 120) : "failed" });
+      const error = e instanceof Error ? e.message.slice(0, 120) : "failed";
+      failed.push({ id, error });
+      // waiting for a bell or another runner's lease is not a failure of the duel itself
+      if (!/bell|being run|already running/i.test(error)) fail[id] = { n: (fail[id]?.n ?? 0) + 1, at: Date.now() };
     }
   }
-  await putDoc(KEY, "misc", { ...st, cursor, at: now } satisfies State).catch(() => undefined);
+  if (due.length) await putDoc(KEY, "misc", { ...st, cursor, at: now, fail } satisfies State).catch(() => undefined);
   // a duel just settled here: the ratings take it in now rather than at the hour
   // whoever ran it (this sweep or the accepter's page), so a rating never waits for the hourly round
   if (ran.length || fresh) await refreshElo().catch(() => undefined);

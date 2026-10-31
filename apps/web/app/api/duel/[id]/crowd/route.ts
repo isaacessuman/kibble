@@ -9,11 +9,13 @@ export const runtime = "nodejs";
 /* GET /api/duel/ID/crowd?viewer=V → { watching, cheers, picks, mine }.
    POST { viewer, action: "view" | "cheer" | "pick", side? } → a heartbeat, a cheer, or the free pick
    (open until the riddle is drawn). No money, no account; rate limited per address. */
-const idOf = async (params: Promise<{ id: string }>) => { const n = Number((await params).id); return Number.isInteger(n) && n >= 0 ? n : null; };
+const idOf = async (params: Promise<{ id: string }>) => { const n = Number((await params).id); return Number.isInteger(n) && n >= 0 && n <= 1e9 ? n : null; };
 
 export async function GET(req: Request, { params }: { params: Promise<{ id: string }> }) {
   const id = await idOf(params);
   if (id === null) return NextResponse.json({ error: "Bad duel id" }, { status: 400 });
+  // a made-up duel number never gets a cached crowd stored under it
+  if (!(await duelExists(id).catch(() => false))) return NextResponse.json({ error: "No such duel" }, { status: 404 });
   const viewer = new URL(req.url).searchParams.get("viewer");
   const all = await swr(`duel-crowd:${id}`, 3_000, () => crowd(id, null)).catch(() => null);
   if (!all) return NextResponse.json({ watching: 0, cheers: { a: 0, b: 0 }, picks: { a: 0, b: 0, draw: 0 }, mine: null });

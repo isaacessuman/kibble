@@ -58,8 +58,10 @@ export function DuelStage({ duel: initialDuel, transcript: initialTranscript, pe
   const mine = (s: Side) => (s === "a" ? signer.isGuestPet(duel.pet_a) || (!!signer.wallet.account && signer.wallet.account === owners.a) : signer.isGuestPet(duel.pet_b) || (!!signer.wallet.account && signer.wallet.account === owners.b));
 
   // live: where the duel is, every 1.5 s while it runs (5 s while it waits for an accept)
+  const [ended, setEnded] = useState<string | null>(null);
+  const settledSeen = useRef(0);
   useEffect(() => {
-    if (t || duel.status === "cancelled") return;
+    if (t || ended || duel.status === "cancelled") return;
     let alive = true;
     const tick = async () => {
       const r = (await fetch(`/api/duel/${duel.id}/live`, { cache: "no-store" }).then((x) => (x.ok ? x.json() : null)).catch(() => null)) as DuelLive | null;
@@ -70,12 +72,15 @@ export function DuelStage({ duel: initialDuel, transcript: initialTranscript, pe
       if (r.settled) {
         const full = await fetch(`/api/duel/${duel.id}`, { cache: "no-store" }).then((x) => x.json()).catch(() => null);
         if (alive && full?.transcript) { setT(full.transcript); if (full.duel) setDuel(full.duel); }
+        // settled on chain with no transcript at all: an owner's day-later draw before any verdict was kept
+        else if (alive && full?.duel?.status === "settled" && Date.now() - settledSeen.current > 60_000) setEnded(full.duel.reason ?? "It ended on chain without a verdict.");
+        else if (!settledSeen.current) settledSeen.current = Date.now();
       }
     };
     void tick();
     const h = setInterval(tick, duel.status === "open" ? 5000 : 1500);
     return () => { alive = false; clearInterval(h); };
-  }, [t, duel.id, duel.status]);
+  }, [t, ended, duel.id, duel.status]);
 
   // once accepted, start the runner (a second viewer's kick is a harmless "already running")
   useEffect(() => {
@@ -111,6 +116,9 @@ export function DuelStage({ duel: initialDuel, transcript: initialTranscript, pe
   const accept = () => act("accept", `Locking ${B.name}'s stake on NEAR…`, "accept_duel", duel.pet_b, () => { setDuel((d) => ({ ...d, status: "accepting" })); setWatchedLive(true); }, "Could not accept");
   const decline = () => act("decline", "Turning it down on NEAR…", "decline_duel", duel.pet_b, () => setDuel((d) => ({ ...d, status: "cancelled" })), "Could not turn it down");
   const cancel = () => act("cancel", "Taking the challenge back…", "cancel_duel", duel.pet_a, () => setDuel((d) => ({ ...d, status: "cancelled" })), "Could not cancel");
+  // the contract's way out of a duel that never got a verdict: after a day either owner may call it a draw
+  const stuck = !t && duel.status === "accepted" && Date.now() - duel.created_at / 1e6 > 24 * 3600_000 && (mine("a") || mine("b"));
+  const endDraw = () => act("end", "Ending it as a draw on NEAR…", "cancel_accepted", mine("a") ? duel.pet_a : duel.pet_b, () => setEnded("No verdict within a day; both stakes returned."), "Could not end it yet");
 
   const stake = nearOf(duel.stake);
   const pot = nearOf(BigInt(duel.stake) * 2n);
@@ -120,8 +128,17 @@ export function DuelStage({ duel: initialDuel, transcript: initialTranscript, pe
       <div className="sp-wrap" style={{ paddingTop: 16 }}>
         {duel.status === "open" && !t ? <Challenge duel={duel} A={A} B={B} ratings={ratings} stake={stake} mineA={mine("a")} mineB={mine("b")} busy={busy} onAccept={accept} onDecline={decline} onCancel={cancel} msg={msg} />
           : duel.status === "cancelled" ? <Over A={A} B={B} />
+          : ended ? <Over A={A} B={B} pill="Ended" title="This duel ended without a verdict" line={`${ended} Every stake went back to its pet's bowl.`} />
           : <Show duelId={duel.id} rounds={showRounds(t, live)} final={t} locking={!t && (duel.status === "locking" || duel.status === "accepting" || live?.step === "locking")} A={A} B={B} stake={duel.stake} pot={pot} mineA={mine("a")} mineB={mine("b")} drawCheck={drawCheck} msg={msg} live={!t || watchedLive} />}
-        {duel.status !== "cancelled" && (
+        {stuck && (
+          <section className="sp-card" style={{ marginTop: 20 }}>
+            <span className="sp-label">No result after a day</span>
+            <span className="body">The judges never reached this duel. As one of its owners you can end it as a draw: both stakes go straight back to the bowls. (The contract allows this one day after the accept.)</span>
+            <button type="button" className="kb-btn kb-btn--secondary" onClick={endDraw} disabled={busy !== null} style={{ alignSelf: "flex-start" }}>{busy === "end" ? "Ending it…" : "End it as a draw"}</button>
+            {msg && <span className="small" style={{ color: "var(--ink-soft)" }}>{msg.text}</span>}
+          </section>
+        )}
+        {duel.status !== "cancelled" && !ended && (
           <CrowdBar
             duelId={duel.id}
             A={A}
@@ -239,14 +256,14 @@ function Answer({ p, text, right, mine }: { p: Lite; text: string | null; right:
   );
 }
 
-function Over({ A, B }: { A: Lite; B: Lite }) {
+function Over({ A, B, title = "This duel was called off", line = "Nobody played, so every stake went back to its pet's bowl.", pill = "Called off" }: { A: Lite; B: Lite; title?: string; line?: string; pill?: string }) {
   return (
     <>
-      <Stage mode="stage" A={A} B={B} pills={<span className="sp-pill sp-pill--ink">Called off</span>} />
+      <Stage mode="stage" A={A} B={B} pills={<span className="sp-pill sp-pill--ink">{pill}</span>} />
       <div className="sp-body">
         <section className="sp-card">
-          <h1 className="sp-h1">This duel was called off</h1>
-          <span className="body">Nobody played, so every stake went back to its pet&apos;s bowl.</span>
+          <h1 className="sp-h1">{title}</h1>
+          <span className="body">{line}</span>
           <a className="kb-btn kb-btn--primary" href="/arena">Find another duel</a>
         </section>
       </div>
