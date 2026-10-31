@@ -121,9 +121,13 @@ export const takesOpening = () => cached("odds:tilt", 600_000, () => near().view
 export type Opening = { prices: number[]; b: string; order?: number[] };
 const opening = (o?: Opening) => (o ? { prices: o.prices, ...(o.order ? { order: o.order } : {}) } : {});
 
-export const openDuelMarket = (duelId: number, petA: string, petB: string, closeAtMs: number, barred: string[], o?: Opening) =>
+/** Upgrade 17 (31 Oct): whether the contract opens duel markets with a third outcome, Draw (Team A / Draw /
+    Team B, like Polymarket's football). Before the upgrade the view is missing and markets stay two-way. */
+export const takesDraw = () => cached("odds:draw", 600_000, () => near().view(ODDS, "duel_draw_outcome", {}).then((v) => v === true).catch(() => false));
+
+export const openDuelMarket = (duelId: number, petA: string, petB: string, closeAtMs: number, barred: string[], o?: Opening, draw = false) =>
   // the contract checks the duel with the arena first (round-3 audit O20), so this call needs more gas
-  call("create_duel_market", { duel_id: String(duelId), pet_a: petA, pet_b: petB, close_at: String(BigInt(closeAtMs) * 1_000_000n), b: o?.b ?? DUEL_B, barred, ...opening(o) }, "100 Tgas");
+  call("create_duel_market", { duel_id: String(duelId), pet_a: petA, pet_b: petB, close_at: String(BigInt(closeAtMs) * 1_000_000n), b: o?.b ?? DUEL_B, barred, ...opening(o), ...(draw ? { draw: true } : {}) }, "100 Tgas");
 /** `barred`: the field's owners, so nobody can bet against their own pet and then let it lose.
     `signed` (upgrade 10, once both signers are registered): the commitment of the bracket's riddles
     and the field's levels at the open, one per pet in order. */

@@ -12,11 +12,11 @@ import { duelIdFromOutcome } from "./guard-rules";
 import { deleteDoc, getDoc, insertDoc, putDoc } from "./db";
 import { sendTelegram } from "./telegram";
 import { poolMode } from "./odds";
-import { DUEL_B, RIDDLE_B, SEASON_B, takesOpening, type Opening, tournamentB, book, clarify, marketForDuel, finalize, live, markets, notesStrict, openDuelMarket, openRiddleMarket, riddleSeal2, riddleSeal3, openSeasonMarket, openTournamentMarket, payPet, resolveDuel, refereeOf, heldBond, releaseBond, resolveRiddleSigned, resolveTournament, commitRiddle as commitOnChain, sealHeld, sealRiddle, signedMode, upgrade10, voidStale, ODDS, type Market } from "./odds";
+import { DUEL_B, RIDDLE_B, SEASON_B, takesOpening, type Opening, tournamentB, book, clarify, marketForDuel, finalize, live, markets, notesStrict, openDuelMarket, openRiddleMarket, takesDraw, riddleSeal2, riddleSeal3, openSeasonMarket, openTournamentMarket, payPet, resolveDuel, refereeOf, heldBond, releaseBond, resolveRiddleSigned, resolveTournament, commitRiddle as commitOnChain, sealHeld, sealRiddle, signedMode, upgrade10, voidStale, ODDS, type Market } from "./odds";
 import { signedPetAnswer, signedRiddleVerdict, type AnswerProof, type RiddleProof } from "./referee";
 import { bracketPools, commitPending, drawBracketRiddles, dropBracketPools, dropBracketRiddles, tournamentOf, weekMarket, weekOf } from "./tournament";
 import { pickRiddle, type Riddle } from "./riddles";
-import { RIDDLE_DAY_DIFFICULTY, depthB, duelOpening, riddleOpening, seasonOpening, stakeOf, sundayOpening, sundayOpeningRandomSeats, tiltedB } from "./opening-odds";
+import { RIDDLE_DAY_DIFFICULTY, depthB, duelOpening, duelOpening3, riddleOpening, seasonOpening, stakeOf, sundayOpening, sundayOpeningRandomSeats, tiltedB } from "./opening-odds";
 import { SEASONS, seasonMarket, standings } from "./season";
 import { checkAlerts } from "./odds-alerts";
 import { duelElo } from "./elo";
@@ -200,7 +200,10 @@ async function featured(now: number): Promise<string> {
   if (!ps || !fs) return "featured skipped: missing keys";
   // the market must be fundable before the duel exists: the house key can't cancel a duel it made,
   // so a market that then fails to open would strand the duel and its stake until it expires
-  if (!(await canFund((await sizing("duel", 2, duelOpening(petA.level, petB.level, await duelElo(petA.id, petB.id)), DUEL_B)).stake))) return "featured skipped: the house pool can't fund a duel market (fund the pool)";
+  // with Draw as a third outcome (upgrade 17) a market's worst case is b·ln 3: size it as a three-way one
+  const draw = await takesDraw();
+  const elo = await duelElo(petA.id, petB.id);
+  if (!(await canFund((await sizing("duel", draw ? 3 : 2, draw ? duelOpening3(petA.level, petB.level, elo) : duelOpening(petA.level, petB.level, elo), DUEL_B)).stake))) return "featured skipped: the house pool can't fund a duel market (fund the pool)";
   if (!(await insertDoc(mark, "misc", { at: now, a: petA.id, b: petB.id } satisfies Slot).catch(() => false))) return "featured slot taken by another run";
   let outcome: unknown;
   try {
@@ -303,9 +306,12 @@ async function openFeatured(mark: string, s: Slot, duelId: number, bell: number,
     await snapshot(snapKey.duel(duelId), [petA, petB]);
     // upgrade 13: the market opens at the measured odds of these two brains, not at 50/50, leaning on the
     // pets' skill ratings as their records grow (31 Oct, lib/opening-odds.ts eloWeight)
-    const prices = duelOpening(petA.level, petB.level, await duelElo(petA.id, petB.id));
-    const { o } = await sizing("duel", 2, prices, DUEL_B);
-    await openDuelMarket(duelId, petA.id, petB.id, bell, HOUSE_BARRED, o);
+    // upgrade 17: Pet A / Pet B / Draw once the contract takes it (a draw no longer voids the market)
+    const draw = await takesDraw();
+    const elo = await duelElo(petA.id, petB.id);
+    const prices = draw ? duelOpening3(petA.level, petB.level, elo) : duelOpening(petA.level, petB.level, elo);
+    const { o } = await sizing("duel", draw ? 3 : 2, prices, DUEL_B);
+    await openDuelMarket(duelId, petA.id, petB.id, bell, HOUSE_BARRED, o, draw);
   }
   // the riddle is fixed now, before the duel is accepted (lib/arena.ts commitDuelRiddle)
   // the duel is accepted only once its commitment note is on the market; otherwise the next pass retries
