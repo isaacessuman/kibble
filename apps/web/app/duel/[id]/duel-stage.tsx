@@ -109,11 +109,12 @@ export function DuelStage({ duel: initialDuel, transcript: initialTranscript, pe
 
   // once accepted, start the runner (a second viewer's kick is a harmless "already running")
   useEffect(() => {
-    if (t || kicked.current || duel.status !== "accepted") return;
+    // a duel with a market runs at its bell (the nudge below), so it waits for /live to say which it is
+    if (t || kicked.current || duel.status !== "accepted" || !live || live.market) return;
     kicked.current = true;
     fetch("/api/duel/run", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ duelId: duel.id }) }).catch(() => undefined);
     fetch("/api/duel/notify", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ duelId: duel.id }) }).catch(() => undefined);
-  }, [duel.status, duel.id, t]);
+  }, [duel.status, duel.id, t, live]);
   // a showtime duel: nudge the runner once the bell has rung, so it starts on time (the sweep would within minutes)
   const belled = useRef(false);
   useEffect(() => {

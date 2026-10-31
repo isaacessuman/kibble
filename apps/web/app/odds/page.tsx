@@ -27,7 +27,9 @@ const BELLS = [12, 18];
 export default async function OddsHome() {
   const [all, pool] = await Promise.all([markets(false).catch(() => [] as Market[]), poolInfo().catch(() => null)]);
   const apr = pool ? await klpApr7d(Date.now(), pool).catch(() => null) : null;
-  const open = all.filter((m) => m.status === "open").sort((a, b) => Number(BigInt(a.close_at) - BigInt(b.close_at)));
+  // open for trading: a market past its close is waiting to settle, not open (nor a bell still to ring)
+  const nowMs = Date.now();
+  const open = all.filter((m) => m.status === "open" && Number(BigInt(m.close_at) / 1_000_000n) > nowMs).sort((a, b) => Number(BigInt(a.close_at) - BigInt(b.close_at)));
   const volume = all.reduce((s, m) => s + NEAR(m.volume ?? "0"), 0);
   const trades = all.reduce((s, m) => s + Number(m.trades ?? 0), 0);
 

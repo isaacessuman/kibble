@@ -9,12 +9,21 @@ import type { TPet } from "@/lib/tournament-page";
 
 /** "in 13 h", counted in the browser (rendered after mount, so the server's clock never disagrees). */
 export function Countdown({ to }: { to: number }) {
+  const router = useRouter();
   const [now, setNow] = useState<number | null>(null);
   useEffect(() => {
     setNow(Date.now());
     const t = setInterval(() => setNow(Date.now()), 30_000);
     return () => clearInterval(t);
   }, []);
+  // at the start the page turns into the live view by itself (then every 20 s while it says "starting")
+  const started = now !== null && now >= to;
+  useEffect(() => {
+    if (!started) return;
+    router.refresh();
+    const t = setInterval(() => router.refresh(), 20_000);
+    return () => clearInterval(t);
+  }, [started, router]);
   if (now === null) return null;
   const s = Math.max(0, to - now) / 1000;
   const d = Math.floor(s / 86_400), h = Math.floor((s % 86_400) / 3600), m = Math.floor((s % 3600) / 60);
@@ -82,7 +91,7 @@ export function YourPet({ seats, prices, marketId, pets, season }: { seats: stri
       const d = (await r.json()) as { out?: boolean; inSeason?: boolean; error?: string };
       if (d.out === undefined) throw new Error(d.error ?? "That didn't work. Try again.");
       setComp({ out: d.out, inSeason: !!d.inSeason });
-      setMsg(d.out ? `${name} sits out from the next field. A field already open keeps its pets.` : `${name} is back in from the next field.`);
+      setMsg(d.out ? `${name} sits out from the next season's field. A field already picked keeps its pets.` : `${name} is back in from the next season's field.`);
     } catch (e) {
       setMsg(e instanceof Error ? e.message : "That didn't work. Try again.");
     } finally {
@@ -108,7 +117,7 @@ export function YourPet({ seats, prices, marketId, pets, season }: { seats: stri
           {comp && (comp.inSeason ? (
             <span className="tn2-fine">{name} is in {season ?? "this season"}&apos;s field, so it plays every Sunday until the season ends.</span>
           ) : (
-            <button type="button" className="tn2-you__out" onClick={toggle} disabled={busy}>{busy ? "Saving…" : comp.out ? "Play from the next field" : "Sit out next week"}</button>
+            <button type="button" className="tn2-you__out" onClick={toggle} disabled={busy}>{busy ? "Saving…" : comp.out ? "Play from the next season" : "Sit out the next season"}</button>
           ))}
         </div>
         {mine.length > 1 && (

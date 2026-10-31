@@ -6,11 +6,13 @@ import { getPetsPage, getTotalPets, type PetView } from "@/lib/near";
 
 export const runtime = "nodejs";
 
-/** The current season for the Trade page: its market id, dates, and the points table so far. */
-export async function GET() {
+/** A season for the Trade page (?season=S2, else the current one): its market id, dates, and the points
+    table so far. Seasons run back to back, so a page showing one season's market asks for that season. */
+export async function GET(req: Request) {
   try {
+    const asked = new URL(req.url).searchParams.get("season");
     // after the last season ends, keep showing it (its results and claims) rather than "opens soon"
-    const s = seasonNow() ?? SEASONS.filter((x) => x.start <= Date.now()).at(-1) ?? null;
+    const s = (asked ? SEASONS.find((x) => x.id === asked && x.start <= Date.now() + 7 * 86_400_000) : null) ?? seasonNow() ?? SEASONS.filter((x) => x.start <= Date.now()).at(-1) ?? null;
     if (!s) return NextResponse.json({ season: null });
     const out = await cached(`odds:season:${s.id}`, 30_000, async () => {
       const m = await seasonMarket(s);

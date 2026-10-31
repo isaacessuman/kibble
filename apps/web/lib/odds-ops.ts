@@ -430,8 +430,9 @@ async function sunday(now: number): Promise<string> {
     const seasonField = await seasonFieldAt(sundayStart).catch(() => { throw new Error("couldn't read the season's field; trying again next hour"); });
     // a season's Sunday waits for its season's market (opened the same Monday, just before this) until a
     // day before the Sunday; after that the Sunday goes ahead on the ladder and the season is skipped
+    // (only its first Sunday: once a season is skipped, its later Sundays open on the ladder as usual)
     const due = seasonOfSunday(sundayStart);
-    if (!seasonField && due && now < sundayStart - 24 * 3_600_000) {
+    if (!seasonField && due && sundayStart === sundays(due)[0] && now < sundayStart - 24 * 3_600_000) {
       await deleteDoc(claim).catch(() => undefined);
       return `waiting for ${due.name}'s market before opening the Sunday market`;
     }
@@ -799,6 +800,8 @@ async function season(now: number): Promise<string> {
   if (!live.length) return "no season";
   const notes: string[] = [];
   for (const s of live) notes.push(await seasonStep(s, now).catch((e: unknown) => `${s.name} failed: ${e instanceof Error ? e.message.slice(0, 80) : "?"}`));
+  const crowned = await crownSeasons(now).catch(() => null);
+  if (crowned) notes.push(crowned);
   return notes.join("; ");
 }
 
@@ -851,7 +854,6 @@ async function seasonStep(s: (typeof SEASONS)[number], now: number): Promise<str
   if (chain) {
     if (!chain.settled) return `${s.name}: waiting for its Sundays to settle on chain`;
     await resolveTournament(m.id, chain.winner ?? "none");
-    if (chain.winner) await crownSeason(s, chain.winner, chain.standings.find((r) => r.pet === chain.winner)?.points ?? 0, now).catch(() => undefined);
     return `${s.name} resolved: ${chain.winner ? `pet ${chain.winner}` : "void"}`;
   }
   // the tie-break uses the levels from when the market opened, so feeding after the last Sunday can't decide it
@@ -866,20 +868,42 @@ async function seasonStep(s: (typeof SEASONS)[number], now: number): Promise<str
   }
   const top = rows[0];
   await resolveTournament(m.id, top && top.points > 0 ? top.id : "none");
-  if (top && top.points > 0) await crownSeason(s, top.id, top.points, now).catch(() => undefined);
   return `${s.name} resolved: ${top && top.points > 0 ? `pet ${top.id}` : "void"}`;
 }
 
-/** The season's top pet is crowned once: its name goes in the hall of champions, it gains SEASON_XP, and
-    its diary says so. XP only (no NEAR): a season prize in NEAR would be Isaac's call. */
+/** A season's top pet is crowned once its market is final (resolved, past any dispute): its name goes in
+    the hall of champions, it gains SEASON_XP and its diary says so. The XP is tried again every pass until
+    it lands (the pets contract caps the brain's XP a pet a day, and the Sunday champion's XP lands the
+    same day). XP only, no NEAR (Isaac, 31 Oct). */
 const SEASON_XP = 60;
-async function crownSeason(s: (typeof SEASONS)[number], pet: string, points: number, now: number) {
-  const key = seasonCrownKey(s.id);
-  if (!(await insertDoc(key, "misc", { season: s.id, pet, points, at: now, xp: false } satisfies SeasonCrown).catch(() => false))) return;
-  await brainForPets().call(PETS, "add_xp", { pet_id: pet, xp: SEASON_XP }, { gas: "30 Tgas" });
-  forget(`pet:${pet}`);
-  await putDoc(key, "misc", { season: s.id, pet, points, at: now, xp: true } satisfies SeasonCrown).catch(() => undefined);
-  await addEventSafe(pet, `You topped ${s.name} with ${points} points: ${SEASON_XP} XP, and your name is in the hall of champions.`);
+async function crownSeasons(now: number): Promise<string | null> {
+  const notes: string[] = [];
+  for (const s of SEASONS.filter((x) => now >= x.end && now < x.end + 45 * 86_400_000)) {
+    const m = await seasonMarket(s).catch(() => null);
+    if (!m || m.status !== "resolved" || m.winner === null) continue;
+    const pet = m.outcomes[m.winner];
+    if (!pet) continue;
+    const key = seasonCrownKey(s.id);
+    let c = await getDoc<SeasonCrown>(key).catch(() => undefined);
+    if (c === undefined) continue; // unreadable: next pass
+    if (!c) {
+      const points = (await standings(s, m.outcomes, (await snapLevels(snapKey.season(s.id)).catch(() => null)) ?? {}).catch(() => null))?.rows.find((r) => r.id === pet)?.points ?? 0;
+      c = { season: s.id, pet, points, at: now, xp: false };
+      if (!(await insertDoc(key, "misc", c).catch(() => false))) continue;
+    }
+    if (c.xp) continue;
+    try {
+      await brainForPets().call(PETS, "add_xp", { pet_id: c.pet, xp: SEASON_XP }, { gas: "30 Tgas" });
+    } catch {
+      notes.push(`${s.name} crown: XP waits for the next pass`);
+      continue;
+    }
+    forget(`pet:${c.pet}`);
+    await putDoc(key, "misc", { ...c, xp: true } satisfies SeasonCrown).catch(() => undefined);
+    await addEventSafe(c.pet, `You topped ${s.name} with ${c.points} points: ${SEASON_XP} XP, and your name is in the hall of champions.`);
+    notes.push(`${s.name} crowned pet ${c.pet}`);
+  }
+  return notes.length ? notes.join("; ") : null;
 }
 
 /** Hold every pet with an open riddle, Sunday or season market on the pets contract until the market can
@@ -986,7 +1010,9 @@ export function nextOpenBell(now = Date.now()): number {
 export async function duelMarketRoom(): Promise<{ ok: boolean; bell: number }> {
   const draw = await takesDraw().catch(() => false);
   const { stake } = await sizing("duel", draw ? 3 : 2, draw ? duelOpening3(1, 1) : duelOpening(1, 1), DUEL_B);
-  return { ok: await canFund(stake), bell: nextOpenBell() };
+  // the same checks openChallengeMarket makes, so Showtime is only offered when it can open
+  const open = (await markets(false).catch(() => [] as Market[])).filter((m) => m.kind.kind === "duel" && m.status === "open").length;
+  return { ok: open < MAX_OPEN_DUEL_MARKETS && (await canFund(stake * 2)), bell: nextOpenBell() };
 }
 
 /** Open a market on a player's open challenge (the challenger asked for it). Throws a plain reason. */

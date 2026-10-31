@@ -59,7 +59,7 @@ export function StallClient({ pet, book, savings, listing, offers, wanted, live,
   const kibblePieces = Math.max(0, Math.min(8, pet.kibble));
 
   /** Who owns the pet now, read straight from the chain (a few tries: the transfer lands a block or two later). */
-  const ownerNow = async (): Promise<string | null> => {
+  const ownerNow = async (): Promise<string | null | undefined> => {
     for (let i = 0; i < 4; i++) {
       if (i) await new Promise((r) => setTimeout(r, 1500));
       try {
@@ -68,18 +68,24 @@ export function StallClient({ pet, book, savings, listing, offers, wanted, live,
         if (j.result) return (JSON.parse(new TextDecoder().decode(new Uint8Array(j.result.result))) as { owner_id?: string } | null)?.owner_id ?? null;
       } catch { /* try again */ }
     }
-    return null;
+    return undefined; // the chain didn't answer: unknown, not "refused"
   };
   // the market refuses a sale it can't honour (the bowl under its guarantee, the pet given up) by refunding,
   // which still looks like a successful transaction: a sale is only announced once the chain shows it
-  const run = async (key: string, text: string, fn: () => Promise<unknown>, done: string, sold?: (owner: string | null) => boolean, refused?: string) => {
+  const run = async (key: string, text: string, fn: () => Promise<unknown>, done: string, sold?: (owner: string | null, result: unknown) => boolean, refused?: string) => {
     setBusy(key);
     setMsg({ tone: "chain", text });
     try {
-      await fn();
+      const result = await fn();
       if (sold) {
         setMsg({ tone: "chain", text: "Checking the chain…" });
-        if (!sold(await ownerNow())) throw Object.assign(new Error(refused ?? "The market refused it and refunded you."), { plain: true });
+        const owner = await ownerNow();
+        if (owner === undefined) {
+          setMsg({ tone: "chain", text: "Sent. The chain didn't answer just now, so reload in a moment to see whether it went through." });
+          setSheet(null);
+          return;
+        }
+        if (!sold(owner, result)) throw Object.assign(new Error(refused ?? "The market refused it and refunded you."), { plain: true });
       }
       setMsg({ tone: "money", text: done });
       setSheet(null);
@@ -93,10 +99,11 @@ export function StallClient({ pet, book, savings, listing, offers, wanted, live,
   const need = async () => wallet.account ?? (await wallet.connect());
 
   const buy = () => listing && priceY !== null && run("buy", `Confirm ${fmt(priceN ?? 0, 2)} NEAR in your wallet.`, async () => {
-    await need();
+    const me = await need();
     if (listing.venue === "market") await wallet.call(market, "buy", { pet_id: pet.id, approval_id: listing.approval_id, min_book: guaranteeY.toString() }, listing.price, GAS_MAX);
     else await wallet.call(ARENA, "buy", { pet_id: pet.id, approval_id: listing.approval_id }, listing.price, "120000000000000");
-  }, `${pet.name} is yours, with its kibble, its memory and its record.`, (o) => !!o && o === wallet.account, `The sale didn't go through and your NEAR was refunded: ${pet.name}'s bowl may have dropped below its guaranteed kibble, or the pet was given up. Reload to see it now.`);
+    return me;
+  }, `${pet.name} is yours, with its kibble, its memory and its record.`, (o, me) => !!o && o === (me ?? wallet.account), `The sale didn't go through and your NEAR was refunded: ${pet.name}'s bowl may have dropped below its guaranteed kibble, or the pet was given up. Reload to see it now.`);
 
   const offer = () => run("offer", "Confirm in your wallet. Your NEAR is held by the market until the owner accepts, you take it back, or the offer ends.", async () => {
     await need();

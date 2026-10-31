@@ -47,7 +47,8 @@ async function build(id: number) {
     // round-1 draw for a drawn duel, on purpose (an Odds market treats the result as fixed from the draw)
     recorded_at: t?.settledAt ?? null,
     // when the chain drew each round's riddle (ns), round 1 first
-    draw_times: [first, ...later].filter((d): d is NonNullable<typeof d> => !!d?.drawn_at).map((d) => ({ round: d.round ?? 1, drawn_at: d.drawn_at })),
+    // (the arena's round list already holds round 1 on newer duels: keep it once)
+    draw_times: [first ?? later.find((d) => (d?.round ?? 1) === 1), ...later.filter((d) => (d?.round ?? 1) !== 1)].filter((d): d is NonNullable<typeof d> => !!d?.drawn_at).map((d) => ({ round: d.round ?? 1, drawn_at: d.drawn_at })),
     signed,
     hardware,
   };

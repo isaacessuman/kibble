@@ -51,10 +51,17 @@ function setPalette(name: "classic" | "cvd") {
   window.dispatchEvent(new Event("kt-palette"));
 }
 
-function useSeason() {
+/** The season's table for the market on screen (seasons run back to back, so it asks for that market's season). */
+function useSeason(id?: string) {
   const [s, setS] = useState<SeasonInfo | null>(null);
-  useEffect(() => { const load = () => fetch("/api/odds/season").then((r) => r.json()).then((d) => { if (!d.error) setS(d); }).catch(() => undefined); load(); const t = setInterval(load, 60_000); return () => clearInterval(t); }, []);
-  return s;
+  useEffect(() => {
+    let alive = true;
+    const load = () => fetch(`/api/odds/season${id ? `?season=${encodeURIComponent(id)}` : ""}`).then((r) => r.json()).then((d) => { if (alive && !d.error) setS(d); }).catch(() => undefined);
+    load();
+    const t = setInterval(load, 60_000);
+    return () => { alive = false; clearInterval(t); };
+  }, [id]);
+  return s && (!id || s.season?.id === id) ? s : null;
 }
 
 function Spark({ pts, w = 120, h = 34 }: { pts: number[]; w?: number; h?: number }) {
@@ -261,7 +268,6 @@ function Standings({ m, pets, info, hist, onOpen }: { m: Market; pets: Record<st
 export function TradeClient() {
   const params = useSearchParams();
   const { data, error, reload } = useOdds();
-  const info = useSeason();
   const wallet = useWallet();
   const { positions, markets: held, reload: reloadPos } = usePositions(wallet.account);
   const fills = useFills(wallet.account);
@@ -281,7 +287,9 @@ export function TradeClient() {
   const [chain, setChain] = useState(false);
   const pets = data?.pets ?? {};
   const seasons = useMemo(() => (data?.markets ?? []).filter((m) => m.kind.kind === "season"), [data]);
-  const real = seasons.find((m) => m.id === (params.get("m") ?? info?.marketId)) ?? seasons.find((m) => m.status === "open") ?? seasons[0];
+  // the market asked for, else the season being traded (open), else the latest
+  const real = seasons.find((m) => m.id === params.get("m")) ?? seasons.find((m) => m.status === "open") ?? seasons[0];
+  const info = useSeason(real ? seasonOf(real) : undefined);
   // Until Season 1 opens (the house pool is being funded), the page shows itself with sample prices,
   // clearly labelled, and every trade button off. The real market replaces it the moment it exists.
   const [sample, setSample] = useState<{ market: Market; trades: Trade[]; notes?: never[] } | null>(null);

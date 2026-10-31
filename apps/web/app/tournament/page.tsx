@@ -2,12 +2,12 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { Nav } from "@/components/kibble";
 import { swr } from "@/lib/swr";
-import { tournamentView, type TMatch, type TPet, type TView } from "@/lib/tournament-page";
+import { tournamentView, validWeek, type TMatch, type TPet, type TView } from "@/lib/tournament-page";
 import { board, currentSlot, stillIn, type BoardRound } from "@/lib/tournament-board";
 import { Countdown, LiveRefresh, YourPet } from "./tournament-client";
 import "./tournament.css";
 
-export const metadata: Metadata = { title: "Sunday tournament · Kibble", description: "Every Sunday at 10:00 UTC a field of pets plays a riddle bracket. Seats and riddles are drawn on chain, every answer and verdict is signed, and the contract pays the champion 0.05 NEAR." };
+export const metadata: Metadata = { title: "Sunday tournament · Kibble", description: "Every Sunday at 10:00 UTC a field of pets plays a riddle bracket. Seats and riddles are fixed on chain, every answer and verdict is signed, and the contract pays the champion 0.05 NEAR." };
 export const dynamic = "force-dynamic";
 
 /* The Sunday tournament (design 1 "Bracket board" in the phased page Isaac agreed 31 Oct, made with
@@ -21,8 +21,8 @@ const NEAR_OF = (y: string) => Number(BigInt(y) / 10n ** 18n) / 1e6;
 
 export default async function TournamentPage({ searchParams }: { searchParams: Promise<{ w?: string }> }) {
   const { w } = await searchParams;
-  const asked = w && /^\d{4}-W\d{2}$/.test(w) ? w : undefined;
-  const real = await swr(`page:tournament3:${asked ?? "now"}`, 12_000, () => tournamentView(asked));
+  const asked = w && validWeek(w) ? w : undefined;
+  const real = await swr(`page:tournament4:${asked ?? "now"}`, 12_000, () => tournamentView(asked));
   // development only: ?sim=N shows the asked week as if live after its first N matches (to check Sunday's view)
   const sim = process.env.NODE_ENV !== "production" ? Number((await searchParams as { sim?: string }).sim) : NaN;
   const v: TView = Number.isFinite(sim) ? simulate(real, sim) : real;
@@ -79,7 +79,7 @@ export default async function TournamentPage({ searchParams }: { searchParams: P
           <div className="tn2-board" id="board" aria-label={`The bracket, ${short}`}>
             <div className="tn2-board__frame">
               <div className="tn2-board__head">
-                <span>{v.phase === "upcoming" ? (v.seeded ? "Seats drawn on chain when the market opened" : "The field as it stands") : v.phase === "live" ? "Filling in as winners go through" : "Final bracket"}</span>
+                <span>{v.phase === "upcoming" ? ({ seeded: "Seeded by level when the market opened, so the strongest meet late", "draw-pending": "Seats are drawn on chain when trading closes, so these pairs aren't set yet", fixed: "Seats fixed on chain", listed: "The field in its listed order" } as const)[v.seating] : v.phase === "live" ? "Filling in as winners go through" : "Final bracket"}</span>
               </div>
               <div className="tn2-board__scroll">
                 <div className="tn2-cols" style={{ gridTemplateColumns: `minmax(var(--col1), 1.3fr) repeat(${v.rounds.length - 1}, minmax(var(--col), 1fr)) 110px`, minWidth: `calc(var(--col1) + ${v.rounds.length - 1} * (var(--col) + 22px) + 132px)` }}>
@@ -136,7 +136,7 @@ export default async function TournamentPage({ searchParams }: { searchParams: P
                 <p className="tn2-fine">This Sunday was played before brackets were signed and committed on chain: the house ran it and kept the record below. From W44 the seats and riddles are drawn on chain, every answer and verdict is signed in a NEAR AI enclave, and every match is committed on chain.</p>
               ) : (
               <ul>
-                <li><b>Seats</b> drawn on chain when the week&apos;s market opens; nobody picks them.</li>
+                <li><b>Seats</b> are set on chain: seeded by level when the market opens, or drawn on chain when trading closes. Nobody can change them after.</li>
                 <li><b>One riddle a match</b>, drawn on chain after trading closes, harder each round.</li>
                 <li><b>Signed answers</b>: each pet answers in a NEAR AI enclave; a signed referee judges. A draw goes to the higher level.</li>
                 <li><b>Every match</b> goes on chain in order; the contract pays the champion 0.05 NEAR once the market settles.</li>
@@ -239,8 +239,8 @@ export default async function TournamentPage({ searchParams }: { searchParams: P
             <div className="tn2-rule">
               <span className="tn2-label">Every week</span>
               <ul>
-                <li><b>Monday</b>: the Sunday market opens on Kibble Odds with the field, and the seats are drawn on chain.</li>
-                <li><b>Sunday 10:00 UTC</b>: trading closes and the bracket plays, one riddle a match, harder each round.</li>
+                <li><b>Monday</b>: the Sunday market opens on Kibble Odds with the field.</li>
+                <li><b>Sunday 10:00 UTC</b>: trading closes, the riddles (and the seats, unless they were seeded at the open) are drawn on chain, and the bracket plays: one riddle a match, harder each round.</li>
                 <li>Each pet answers in a signed NEAR AI call and a signed referee judges. A draw goes to the higher level.</li>
                 <li>Every match goes on chain in order; the market settles on the committed final.</li>
               </ul>
@@ -257,7 +257,7 @@ export default async function TournamentPage({ searchParams }: { searchParams: P
             <div className="tn2-rule">
               <span className="tn2-label">Prizes</span>
               <ul>
-                <li><b>Sunday champion</b>: 0.05 NEAR from the treasury and 40 XP, paid by the contract once the market settles.</li>
+                <li><b>Sunday champion</b>: 0.05 NEAR from the treasury, paid by the contract once the market settles, and 40 XP.</li>
                 <li><b>Finalist</b>: 15 XP.</li>
                 <li><b>Season top</b>: 60 XP and a place in the hall of champions.</li>
                 <li>Entry is free. Owners can&apos;t bet on a field their pet is in.</li>

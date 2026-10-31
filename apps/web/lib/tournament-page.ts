@@ -1,7 +1,7 @@
 import "server-only";
 import { getDoc, listPrefix } from "./db";
 import { getPetView, type PetView } from "./near";
-import { bracketOrderOf, upgrade10, type Market } from "./odds";
+import { bracketOrderOf, riddleDrawOf, upgrade10, type Market } from "./odds";
 import { stageArt } from "./pets";
 import { SEASON_SUNDAYS, seasonCrownKey, seasonMarket, seasonNow, seasonOfSunday, standings, sundays, type SeasonCrown } from "./season";
 import { board, currentSlot, seatsFromMatches, stillIn, type BoardRound, type BoardSlot } from "./tournament-board";
@@ -16,7 +16,7 @@ export type TMatch = { k: number; round: number; a: string; b: string; winner: s
 export type TView = {
   week: string; sunday: number; phase: "upcoming" | "live" | "done";
   marketId: string | null; marketOpen: boolean; prices: Record<string, number> | null;
-  seats: string[]; seeded: boolean; rounds: BoardRound[]; current: BoardSlot | null; alive: string[];
+  seats: string[]; seeded: boolean; /** how the seats were set: seeded by level at the open, still to be drawn at the close, fixed on chain, or just the listed order */ seating: "seeded" | "draw-pending" | "fixed" | "listed"; rounds: BoardRound[]; current: BoardSlot | null; alive: string[];
   matches: TMatch[]; pets: Record<string, TPet>;
   champion: string | null; finalist: string | null; paid: boolean; prizeTx: string | null; prize: string;
   season: { id: string; name: string; end: number; played: number; total: number; rows: Array<{ id: string; points: number; titles: number; won: number; played: number }>; calendar: Array<{ at: number; week: string }>; crown: SeasonCrown | null } | null;
@@ -26,10 +26,14 @@ export type TView = {
 };
 
 const WEEK = /^\d{4}-W\d{2}$/;
+/** The first Sunday tournament on record. */
+const FIRST_WEEK = "2026-W43";
+/** A real ISO week from the first tournament to this one. */
+export const validWeek = (w: string, now = Date.now()) => WEEK.test(w) && weekOf(dayIn(w)) === w && w >= FIRST_WEEK && w <= weekOf(new Date(now));
 type Run = { t: Tournament };
 
 /** A moment inside `week` (ISO), for its Sunday. */
-function dayIn(week: string): Date {
+export function dayIn(week: string): Date {
   const [y, w] = week.split("-W").map(Number);
   const jan4 = new Date(Date.UTC(y, 0, 4));
   const monday = Date.UTC(y, 0, 4 - ((jan4.getUTCDay() || 7) - 1) + (w - 1) * 7);
@@ -39,7 +43,9 @@ function dayIn(week: string): Date {
 /** The week the page shows: the one asked for, else a bracket still being finished from last week
     (as the runner plays it, lib/tournament.ts activeWeek), else this week. */
 async function pickWeek(asked: string | undefined, now: number): Promise<string> {
-  if (asked && WEEK.test(asked) && dayIn(asked).getTime() <= now + 7 * 86_400_000) return asked;
+  const current = weekOf(new Date(now));
+  // a past week only if it was played (anything else shows this week, so made-up weeks can't fill the cache)
+  if (asked && validWeek(asked, now) && (asked === current || (await tournamentOf(asked)))) return asked;
   const prev = weekOf(new Date(now - 7 * 86_400_000));
   if (now <= sundayOf(new Date(now - 7 * 86_400_000)) + 2 * 86_400_000) {
     const [run, done] = await Promise.all([getDoc<Run>(`misc-tournament-run-${prev}`), tournamentOf(prev)]);
@@ -59,16 +65,27 @@ export async function tournamentView(asked?: string, now = Date.now()): Promise<
   const phase: TView["phase"] = done ? "done" : now >= sunday ? "live" : "upcoming";
   const played = t?.matches ?? [];
 
+  // the seats: a signed bracket plays its market's round-1 order exactly (bracket_order_of; lib/tournament.ts
+  // playFor), so it is read from the chain whenever there is one, played or not. An old house-run bracket
+  // is read back from its first round.
   let seats: string[];
-  let seeded = false;
-  if (t && played.length) seats = seatsFromMatches(t.players.map((p) => p.id), played);
-  else if (market) {
-    const order = await bracketOrderOf(market.id);
-    seeded = !!order && order.length === market.outcomes.length && order.some((k, i) => k !== i);
-    seats = order && order.length === market.outcomes.length ? order.map((k) => market.outcomes[k]) : market.outcomes.slice();
-  } else if (t) seats = t.players.map((p) => p.id);
+  let seating: TView["seating"] = "listed";
+  const raw = market ? await bracketOrderOf(market.id) : null;
+  const order = market && raw && raw.length === market.outcomes.length ? raw.map((k) => market.outcomes[k]) : null;
+  const shuffled = !!raw && raw.some((k, i) => k !== i);
+  const signedRun = played.some((m) => m.proof);
+  const agrees = (o: string[]) => played.filter((m) => Number(m.round) === 1).every((m, j) => o[2 * j] === m.a && o[2 * j + 1] === m.b);
+  if (order && (!played.length || (signedRun && agrees(order)))) {
+    seats = order;
+    if (phase === "upcoming") seating = shuffled ? "seeded" : (await riddleDrawOf(market!.id).catch(() => null)) ? "draw-pending" : "listed";
+    else seating = shuffled ? "fixed" : "listed";
+  } else if (t && played.length) {
+    seats = seatsFromMatches(t.players.map((p) => p.id), played);
+    seating = "fixed";
+  } else if (market) seats = market.outcomes.slice();
+  else if (t) seats = t.players.map((p) => p.id);
   else seats = (await nextField()).map((p) => p.id);
-  if (t && played.length) seeded = true;
+  const seeded = seating === "seeded" || seating === "fixed";
 
   const rounds = board(seats, played.map((m) => m.winner));
   const chainBracket = market ? await upgrade10(market.id).then((u) => u?.market?.bracket ?? null, () => null) : null;
@@ -96,7 +113,7 @@ export async function tournamentView(asked?: string, now = Date.now()): Promise<
     week, sunday, phase,
     marketId: market?.id ?? null, marketOpen: market?.status === "open",
     prices: market && market.status === "open" ? Object.fromEntries(market.outcomes.map((id, i) => [id, market.prices[i]])) : null,
-    seats, seeded, rounds, current: phase === "live" ? currentSlot(rounds) : null, alive: [...stillIn(seats, rounds)],
+    seats, seeded, seating, rounds, current: phase === "live" ? currentSlot(rounds) : null, alive: [...stillIn(seats, rounds)],
     matches, pets,
     champion: done?.champion ?? null, finalist: done?.finalist ?? null, paid: !!done?.paid, prizeTx: prize?.tx ?? null, prize: done?.prize ?? PRIZE,
     season, champions, crowns, seasonLength: SEASON_SUNDAYS,
