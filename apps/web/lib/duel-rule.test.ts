@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { createHash } from "node:crypto";
-import { DUEL_JUDGE_PROMPT, decide, decisionLine, duelJudgePromptSha, judgeRequest, readJudge, seedBit } from "./duel-rule";
+import { DUEL_JUDGE_PROMPT, MAX_ROUNDS, panelFlags, decide, decideRounds, decisionLine, duelJudgePromptSha, judgeRequest, judgeRound, playsOn, readJudge, roundLabel, roundsLine, seedBit } from "./duel-rule";
+import { duelPick, roundPick, roundPool } from "./duel-pools";
 import { MATCH_REFEREE_PROMPT } from "./signed-rules";
 
 /* The duel judge against the arena contract's own vectors (contracts/arena/src/tests.rs,
@@ -44,5 +45,55 @@ describe("the duel judge", () => {
     const res = (content: string) => JSON.stringify({ id: "x", choices: [{ message: { content } }] });
     expect(readJudge(res('{"correct_1": true, "correct_2": "no", "reason": "r"}'))).toEqual({ correct1: true, correct2: false, reason: "r" });
     expect(readJudge(res('{"winner":"A"}')).correct1).toBeUndefined();
+  });
+});
+
+/* Sudden death (rule 3, 31 Oct) against signed_duels::the_rounds_rule_is_the_apps. */
+describe("sudden death", () => {
+  const T = { a: true, b: true }, A = { a: true, b: false }, B = { a: false, b: true }, N = { a: false, b: false };
+  it("decides on the first round with exactly one pet right, like the contract", () => {
+    expect(decideRounds([A])).toEqual({ winner: "a", by: "only_correct", round: 1 });
+    expect(decideRounds([T, B])).toEqual({ winner: "b", by: "only_correct", round: 2 });
+    expect(decideRounds([T, N])).toEqual({ winner: "draw", by: "both_wrong", round: 2 });
+    expect(decideRounds([T, T, T])).toEqual({ winner: "draw", by: "all_tied", round: 3 });
+    expect(decideRounds([T, T, A])).toEqual({ winner: "a", by: "only_correct", round: 3 });
+    expect(() => decideRounds([T])).toThrow("play round 2");
+    expect(() => decideRounds([A, T])).toThrow("Round 1 decided the duel");
+    expect(() => decideRounds([T, T, T, T])).toThrow();
+    expect(() => decideRounds([])).toThrow();
+    expect([playsOn(T, 1), playsOn(T, 2), playsOn(T, 3), playsOn(A, 1)]).toEqual([true, true, false, false]);
+    expect(MAX_ROUNDS).toBe(3);
+  });
+  it("says it as the contract does, with the pets' names", () => {
+    const n = { a: "Judge", b: "Maple" };
+    expect(roundsLine(decideRounds([A]), n)).toBe("Only Judge was right.");
+    expect(roundsLine(decideRounds([T, B]), n)).toBe("Both right in round 1; only Maple was right in round 2.");
+    expect(roundsLine({ winner: "draw", by: "both_wrong", round: 3 }, n)).toBe("Both right in rounds 1 to 2; neither was right in round 3; stakes back.");
+    expect(roundsLine(decideRounds([T, T, T]), n)).toBe("Both right in all 3 rounds; a draw, stakes back.");
+  });
+  it("labels, orders, pools and picks each round like the contract", () => {
+    expect(roundLabel("arena.near:duel:7", 1)).toBe("arena.near:duel:7");
+    expect(roundLabel("arena.near:duel:7", 3)).toBe("arena.near:duel:7:round:3");
+    const s7 = Buffer.alloc(32, 7).toString("hex");
+    // seed 7 reads pet B first: correct_1 is pet B's
+    expect(judgeRound(s7, true, false)).toEqual({ order: "b_first", correct: { a: false, b: true } });
+    expect([roundPool(0, 1), roundPool(0, 2), roundPool(0, 3), roundPool(1, 3), roundPool(2, 2)]).toEqual([0, 1, 2, 2, 2]);
+    expect(duelPick(s7, 5)).toBe(2);
+    expect(roundPick(s7, 5, [2])).toBe(3);
+    expect(roundPick(s7, 5, [2, 3])).toBe(4);
+    expect(roundPick(s7, 2, [0, 1])).toBe(duelPick(s7, 2));
+  });
+});
+
+/* The judge panel (31 Oct) against signed_duels::the_panel_rule_is_the_apps. */
+describe("the judge panel", () => {
+  const A = { a: true, b: false }, T = { a: true, b: true }, B = { a: false, b: true }, N = { a: false, b: false };
+  it("takes two agreeing judges, or each pet's majority of three", () => {
+    expect(panelFlags([A, A])).toEqual(A);
+    expect(() => panelFlags([A, T])).toThrow("pass the third");
+    expect(panelFlags([A, T, B])).toEqual(T);
+    expect(panelFlags([T, N, B])).toEqual(B);
+    expect(() => panelFlags([T, T, N])).toThrow("pass no third");
+    expect(panelFlags([B])).toEqual(B);
   });
 });

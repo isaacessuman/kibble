@@ -1,0 +1,46 @@
+import "server-only";
+import { ARENA, getPetView, near } from "./near";
+import { arenaCall, openDuels } from "./arena";
+import { autoAcceptRefusal, type AutoAcceptRecord } from "./auto-accept-rules";
+
+/* The runner's half of on-chain auto-accept (arena `auto_accept`, 31 Oct): for each open challenge whose
+   challenged pet has rules that fit, ask the arena to accept on the owner's behalf. The arena checks
+   everything again (rules, the owner still owning the pet, not the same owner on both sides, the pair cap)
+   and locks the stake exactly as accept_duel does. The brain signs (its arena key needs `auto_accept`). */
+
+const missing = (e: unknown) => /MethodNotFound|MethodResolveError|does not exist while viewing/i.test(e instanceof Error ? e.message : String(e));
+
+/** A pet's auto-accept rules on chain, or null (also null on an arena from before auto-accept). */
+export async function autoAcceptOf(petId: string): Promise<AutoAcceptRecord | null> {
+  try {
+    return (await near().view(ARENA, "auto_accept_of", { pet_id: petId })) as AutoAcceptRecord | null;
+  } catch (e) {
+    if (missing(e)) return null;
+    throw e;
+  }
+}
+
+/** Accept every open challenge (up to `limit`) whose pet's rules fit; one line per duel looked at. */
+export async function runAutoAccepts(o: { limit?: number } = {}): Promise<string[]> {
+  const notes: string[] = [];
+  let sent = 0;
+  for (const d of await openDuels()) {
+    if (sent >= (o.limit ?? 3)) break;
+    if (d.status !== "open") continue;
+    const rules = await autoAcceptOf(d.pet_b).catch(() => null);
+    if (!rules) continue;
+    const [a, b] = await Promise.all([getPetView(d.pet_a), getPetView(d.pet_b)]);
+    if (!a || !b) continue;
+    const pair = Number(await near().view(ARENA, "pair_duels", { pet_a: d.pet_a, pet_b: d.pet_b }).catch(() => 0));
+    const why = autoAcceptRefusal(d, rules, { a: a.level, b: b.level }, pair);
+    if (why) { notes.push(`auto-accept duel #${d.id}: skipped (${why})`); continue; }
+    try {
+      await arenaCall("auto_accept", { duel_id: d.id }, "120 Tgas");
+      sent++;
+      notes.push(`auto-accept duel #${d.id}: sent for ${rules.owner}`);
+    } catch (e) {
+      notes.push(`auto-accept duel #${d.id}: ${(e instanceof Error ? e.message : String(e)).slice(0, 120)}`);
+    }
+  }
+  return notes;
+}

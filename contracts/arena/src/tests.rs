@@ -30,7 +30,7 @@ fn accept(c: &mut Contract, id: DuelId) {
     let (who, ts) = (env::predecessor_account_id(), env::block_timestamp());
     let _ = c.accept_duel(id);
     testing_env!(ctx(arena_acct(), 0).block_timestamp(ts).build());
-    let _ = c.on_accept_checked(id, who.clone(), Ok(true));
+    let _ = c.on_accept_checked(id, who.clone(), None, Ok(true));
     testing_env!(ctx(who, 0).block_timestamp(ts).build());
 }
 
@@ -744,11 +744,11 @@ fn a_strangers_accept_never_holds_the_duel() {
     let _ = c.accept_duel(1);
     assert_eq!(c.get_duel(1).unwrap().status, DuelStatus::Open);
     testing_env!(ctx(arena_acct(), 0).build());
-    assert!(matches!(c.on_accept_checked(1, accounts(1), Ok(false)), PromiseOrValue::Value(false)));
+    assert!(matches!(c.on_accept_checked(1, accounts(1), None, Ok(false)), PromiseOrValue::Value(false)));
     assert_eq!(c.get_duel(1).unwrap().status, DuelStatus::Open);
     assert_eq!(c.get_duel(1).unwrap().owner_b, None);
     // the real owner gets through
-    assert!(matches!(c.on_accept_checked(1, bob(), Ok(true)), PromiseOrValue::Promise(_)));
+    assert!(matches!(c.on_accept_checked(1, bob(), None, Ok(true)), PromiseOrValue::Promise(_)));
     assert_eq!(c.get_duel(1).unwrap().status, DuelStatus::Accepting);
 }
 
@@ -874,6 +874,8 @@ mod audit_fixes {
         assert!(fourth.is_err(), "the fourth create in the same block is refused, before any lock landed");
         // ten challengers at one pet, then the eleventh is refused
         for i in 0..10 {
+            // a fresh transaction each (one call's gas can't schedule fourteen creates' checks)
+            testing_env!(ctx(alice(), 0).build());
             let _ = c.create_duel(format!("{}", 100 + i), "3".into(), U128(NEAR / 100));
         }
         let eleventh = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
@@ -1703,7 +1705,7 @@ mod r3 {
         let s0 = env::storage_usage();
         let _ = c.create_duel("1".into(), "2".into(), U128(NEAR / 100));
         assert!(c.on_stake_locked(1, false, arena_acct(), Ok(true)));
-        let _ = c.on_accept_checked(1, bob(), Ok(true));
+        let _ = c.on_accept_checked(1, bob(), None, Ok(true));
         assert!(c.on_stake_locked(1, true, bob(), Ok(true)));
         c.config.brain = arena_acct();
         let _ = c.settle_duel(1, "a".repeat(64), None, Winner::A, "x".repeat(180));
@@ -1774,7 +1776,7 @@ mod r4_fixes {
         let id = c.next_duel - 1;
         testing_env!(ctx(arena_acct(), 0).block_timestamp(ts).build());
         assert!(c.on_stake_locked(id, false, alice(), Ok(true)));
-        let _ = c.on_accept_checked(id, bob(), Ok(true));
+        let _ = c.on_accept_checked(id, bob(), None, Ok(true));
         assert!(c.on_stake_locked(id, true, bob(), Ok(true)));
         id
     }
@@ -1821,7 +1823,7 @@ mod r4_fixes {
         assert!(c.on_stake_locked(id, false, alice(), Ok(true)));
         step(&mut c, &mut su);
         testing_env!(at(arena_acct(), 0, 1_000, bal, su));
-        let _ = c.on_accept_checked(id, big.clone(), Ok(true));
+        let _ = c.on_accept_checked(id, big.clone(), None, Ok(true));
         step(&mut c, &mut su);
         testing_env!(at(arena_acct(), 0, 1_000, bal, su));
         assert!(c.on_stake_locked(id, true, big.clone(), Ok(true)));
@@ -1907,7 +1909,7 @@ mod r4_fixes {
             su = flush(&mut c);
             testing_env!(at(arena_acct(), 0, 1_000, balance, su));
             assert!(c.on_stake_locked(id, false, alice(), Ok(true)));
-            let _ = c.on_accept_checked(id, bob(), Ok(true));
+            let _ = c.on_accept_checked(id, bob(), None, Ok(true));
             assert!(c.on_stake_locked(id, true, bob(), Ok(true)));
             su = flush(&mut c);
             made.push(id);
@@ -1984,12 +1986,12 @@ mod r4_fixes {
         // an accept whose lock failed leaves the accepted count
         let id = open_one(&mut c, "12", "13");
         testing_env!(ctx(arena_acct(), 0).build());
-        let _ = c.on_accept_checked(id, bob(), Ok(true));
+        let _ = c.on_accept_checked(id, bob(), None, Ok(true));
         assert_eq!(total(T_ACCEPTED), 1);
         assert!(!c.on_stake_locked(id, true, bob(), Ok(false)));
         assert_eq!(total(T_ACCEPTED), 0);
         // unstuck from accepting: out of the accepted count, released when the unlock lands
-        let _ = c.on_accept_checked(id, bob(), Ok(true));
+        let _ = c.on_accept_checked(id, bob(), None, Ok(true));
         testing_env!(ctx(admin(), 1).block_timestamp(1_000 + DAY_NS).build());
         let _ = c.unstick_duel(id);
         assert_eq!(total(T_ACCEPTED), 0);
@@ -2040,10 +2042,10 @@ mod r4_fixes {
         assert!(early.is_err(), "refused before the ownership check");
         // an accept already past that check is refused in its callback, and the duel stays open
         testing_env!(ctx(arena_acct(), 0).build());
-        assert!(matches!(c.on_accept_checked(id, bob(), Ok(true)), PromiseOrValue::Value(false)));
+        assert!(matches!(c.on_accept_checked(id, bob(), None, Ok(true)), PromiseOrValue::Value(false)));
         assert_eq!(c.get_duel(id).unwrap().status, DuelStatus::Open);
         set_total(T_ACCEPTED, MAX_ACCEPTED - 1);
-        assert!(matches!(c.on_accept_checked(id, bob(), Ok(true)), PromiseOrValue::Promise(_)));
+        assert!(matches!(c.on_accept_checked(id, bob(), None, Ok(true)), PromiseOrValue::Promise(_)));
     }
 
     // ---- F2a (r4 proof, inverted): the buyer's price counts as owed until on_sold lands, so it
@@ -2114,7 +2116,7 @@ mod r4_fixes {
         testing_env!(ctx(bob(), 0).build());
         let _ = c.accept_duel(id);
         testing_env!(ctx(arena_acct(), 0).build());
-        let _ = c.on_accept_checked(id, bob(), Ok(true));
+        let _ = c.on_accept_checked(id, bob(), None, Ok(true));
         assert!(c.on_stake_locked(id, true, bob(), Ok(true)));
         side_del(StorageKey::DuelFee, &id);
         let job = delivered(&mut c, alice(), 2 * NEAR / 100, "7");
@@ -2286,7 +2288,7 @@ mod signed_duels {
         testing_env!(ctx(bob(), 0).build());
         let _ = c.accept_duel(id);
         callback(1_000, vec![PromiseResult::Successful(b"true".to_vec()), PromiseResult::Successful(pet_json("1", la)), PromiseResult::Successful(pet_json("2", lb))]);
-        assert!(matches!(c.on_accept_checked(id, bob(), Ok(true)), PromiseOrValue::Promise(_)));
+        assert!(matches!(c.on_accept_checked(id, bob(), None, Ok(true)), PromiseOrValue::Promise(_)));
         testing_env!(ctx(arena_acct(), 0).build());
         assert!(c.on_stake_locked(id, true, bob(), Ok(true)));
         id
@@ -2327,7 +2329,7 @@ mod signed_duels {
     }
     fn settle(c: &mut Contract, id: DuelId, r: RiddleReveal, a: SignedCall, b: SignedCall, v: SignedCall) -> PromiseOrValue<bool> {
         testing_env!(ctx(brain(), 0).build());
-        c.settle_duel_signed(id, r, a, b, v, None)
+        c.settle_duel_signed(id, r, a, b, v, None, None, None)
     }
     /// The settlement must panic with a message containing `why`.
     fn refused(f: impl FnOnce(), why: &str) {
@@ -2544,7 +2546,7 @@ mod signed_duels {
         assert!(c.duel_signers(old).is_none());
         testing_env!(ctx(brain(), 0).build());
         let r = riddle();
-        refused(|| { let _ = c.settle_duel_signed(old, r.clone(), answer(&key("small"), SMALL, old, "1", &r.text, A_SAYS), answer(&key("small"), SMALL, old, "2", &r.text, B_SAYS), verdict(old, &r, A_SAYS, B_SAYS, "A"), None); }, "not signed: it settles with settle_duel");
+        refused(|| { let _ = c.settle_duel_signed(old, r.clone(), answer(&key("small"), SMALL, old, "1", &r.text, A_SAYS), answer(&key("small"), SMALL, old, "2", &r.text, B_SAYS), verdict(old, &r, A_SAYS, B_SAYS, "A"), None, None, None); }, "not signed: it settles with settle_duel");
         refused(|| c.commit_duel_riddle(old, signed::seal(&r)), "not signed");
         testing_env!(ctx(brain(), 0).build());
         let _ = c.settle_duel(old, "h".into(), None, Winner::B, "B named it".into());
@@ -2566,12 +2568,12 @@ mod signed_duels {
         let id = open_one(&mut c);
         // a pet view failed: nothing is held or locked, the challenge stays open
         callback(1_000, vec![PromiseResult::Successful(b"true".to_vec()), PromiseResult::Failed, PromiseResult::Successful(pet_json("2", 3))]);
-        assert!(matches!(c.on_accept_checked(id, bob(), Ok(true)), PromiseOrValue::Value(false)));
+        assert!(matches!(c.on_accept_checked(id, bob(), None, Ok(true)), PromiseOrValue::Value(false)));
         assert_eq!(c.get_duel(id).unwrap().status, DuelStatus::Open);
         assert!(c.duel_signers(id).is_none());
         // a callback scheduled before signed duels (only the ownership result) is refused too
         callback(1_000, vec![PromiseResult::Successful(b"true".to_vec())]);
-        assert!(matches!(c.on_accept_checked(id, bob(), Ok(true)), PromiseOrValue::Value(false)));
+        assert!(matches!(c.on_accept_checked(id, bob(), None, Ok(true)), PromiseOrValue::Value(false)));
     }
 
     #[test]
@@ -2582,7 +2584,7 @@ mod signed_duels {
         register(&mut c, "duel_referee", &key("referee"), REF, REF_PROMPT);
         let id = open_one(&mut c);
         callback(1_000, vec![PromiseResult::Successful(b"true".to_vec()), PromiseResult::Successful(pet_json("1", 2)), PromiseResult::Successful(pet_json("2", 10))]);
-        assert!(matches!(c.on_accept_checked(id, bob(), Ok(true)), PromiseOrValue::Value(false)));
+        assert!(matches!(c.on_accept_checked(id, bob(), None, Ok(true)), PromiseOrValue::Value(false)));
         assert_eq!(c.get_duel(id).unwrap().status, DuelStatus::Open);
     }
 
@@ -2592,7 +2594,7 @@ mod signed_duels {
         signers_on(&mut c);
         let id = open_one(&mut c);
         callback(1_000, vec![PromiseResult::Successful(b"true".to_vec()), PromiseResult::Successful(pet_json("1", 3)), PromiseResult::Successful(pet_json("2", 6))]);
-        let _ = c.on_accept_checked(id, bob(), Ok(true));
+        let _ = c.on_accept_checked(id, bob(), None, Ok(true));
         assert!(c.duel_signers(id).is_some());
         testing_env!(ctx(arena_acct(), 0).build());
         assert!(!c.on_stake_locked(id, true, bob(), Ok(false)));
@@ -2617,7 +2619,7 @@ mod signed_duels {
         testing_env!(ctx(alice(), 0).block_timestamp(1_000 + DAY_NS).build());
         let id = open_one(&mut c);
         callback(1_000 + DAY_NS, vec![PromiseResult::Successful(b"true".to_vec()), PromiseResult::Successful(pet_json("1", 3)), PromiseResult::Successful(pet_json("2", 3))]);
-        let _ = c.on_accept_checked(id, bob(), Ok(true));
+        let _ = c.on_accept_checked(id, bob(), None, Ok(true));
         assert_eq!(c.duel_signers(id).unwrap().pet_a.signer.address, key("small2").address());
         assert_eq!(c.duel_signers(before).unwrap().pet_a.signer.address, key("small").address());
         // the old key still settles the duel pinned to it; the new key does not
@@ -2644,7 +2646,7 @@ mod signed_duels {
         refused(|| c.commit_duel_riddle(id, signed::seal(&r)), "Only the brain");
         commit(&mut c, id, &r);
         testing_env!(ctx(alice(), 0).build());
-        refused(|| { let _ = c.settle_duel_signed(id, r.clone(), answer(&key("small"), SMALL, id, "1", &r.text, A_SAYS), answer(&key("small"), SMALL, id, "2", &r.text, B_SAYS), verdict(id, &r, A_SAYS, B_SAYS, "A"), None); }, "Only the brain");
+        refused(|| { let _ = c.settle_duel_signed(id, r.clone(), answer(&key("small"), SMALL, id, "1", &r.text, A_SAYS), answer(&key("small"), SMALL, id, "2", &r.text, B_SAYS), verdict(id, &r, A_SAYS, B_SAYS, "A"), None, None, None); }, "Only the brain");
     }
 
     #[test]
@@ -2682,7 +2684,7 @@ mod signed_duels {
     }
     fn draw_at(c: &mut Contract, id: DuelId, ts: u64, seed: u8) -> u32 {
         testing_env!(ctx(carol(), 0).block_timestamp(ts).random_seed([seed; 32]).build());
-        c.draw_duel_riddle(id)
+        c.draw_duel_riddle(id, None)
     }
     fn carol() -> AccountId {
         accounts(1)
@@ -2698,7 +2700,7 @@ mod signed_duels {
         let b = answer(&k, m, id, "2", &r.text, B_SAYS);
         let v = verdict(id, r, A_SAYS, B_SAYS, "A");
         testing_env!(ctx(brain(), 0).block_timestamp(5_000).build());
-        c.settle_duel_signed(id, r.clone(), a, b, v, proof)
+        c.settle_duel_signed(id, r.clone(), a, b, v, proof, None, None)
     }
 
     /// The pick and the tree are the app's (apps/web/lib/signed-rules.test.ts "drawn duel riddles").
@@ -2776,6 +2778,10 @@ mod signed_duels {
     /// A fresh contract in its own storage (side maps persist across setup() in one test).
     fn setup_fresh_without_pools() -> Contract {
         testing_env!(ctx(admin(), 0).build());
+        // side maps outlive a contract in one test: start the pair's week afresh, and with one judge
+        near_sdk::env::storage_remove(&side_key(StorageKey::PairRecent, &"1|2".to_string()));
+        near_sdk::env::storage_remove(&side_key(StorageKey::SignerSlots, &crate::signed::ROLE_JUDGE_2));
+        near_sdk::env::storage_remove(&side_key(StorageKey::SignerSlots, &crate::signed::ROLE_JUDGE_3));
         near_sdk::env::storage_remove(&side_key(StorageKey::PoolSlot, &0u8));
         near_sdk::env::storage_remove(&side_key(StorageKey::SignerSlots, &ROLE_JUDGE));
         let mut c = Contract::new(config());
@@ -2802,7 +2808,7 @@ mod signed_duels {
         assert_eq!(c.riddle_pools().version, Some(2));
         let after = open_one(&mut c);
         callback(1_000 + DAY_NS, vec![PromiseResult::Successful(b"true".to_vec()), PromiseResult::Successful(pet_json("1", 3)), PromiseResult::Successful(pet_json("2", 3))]);
-        let _ = c.on_accept_checked(after, bob(), Ok(true));
+        let _ = c.on_accept_checked(after, bob(), None, Ok(true));
         assert_eq!(c.duel_draw(after).unwrap().pools_version, 2);
         assert_eq!(c.duel_draw(after).unwrap().size, 6);
         assert_eq!(c.duel_draw(before).unwrap().size, 5, "an earlier duel keeps the pools pinned at its accept");
@@ -2843,7 +2849,7 @@ mod signed_duels {
         testing_env!(ctx(bob(), 0).build());
         let _ = c.accept_duel(id);
         callback(1_000, vec![PromiseResult::Successful(b"true".to_vec()), PromiseResult::Successful(pet_json("1", 6)), PromiseResult::Successful(pet_json("2", 6))]);
-        let _ = c.on_accept_checked(id, bob(), Ok(true));
+        let _ = c.on_accept_checked(id, bob(), None, Ok(true));
         testing_env!(ctx(arena_acct(), 0).build());
         assert!(c.on_stake_locked(id, true, bob(), Ok(true)));
         assert_eq!(c.duel_draw(id).unwrap().not_before, Some(U64(50_000)));
@@ -2890,13 +2896,17 @@ mod signed_duels {
     fn seed_with(b_first: bool, tie_b: bool) -> u8 {
         (0..=255u8).find(|x| seed_bit(&[*x; 32], "order") == b_first && seed_bit(&[*x; 32], "tie") == tie_b).unwrap()
     }
-    /// A judged duel (pools, signers and the judge registered), drawn with `seed`: (id, drawn riddle, proof).
+    /// A coin-toss judged duel (pools, signers and the judge registered; accepted before sudden death, so
+    /// pinned to rule 2), drawn with `seed`: (id, drawn riddle, proof).
     fn judged_duel(c: &mut Contract, seed: u8) -> (DuelId, RiddleReveal, Vec<String>) {
         signers_on(c);
         judge_on(c);
         let p = pools();
         register_pools(c, &p, 1_000);
         let id = signed_duel(c, 3, 3);
+        // accepted now, it is a sudden-death duel; one accepted before the upgrade kept rule 2
+        assert_eq!(c.duel_signers(id).unwrap().rule, 3);
+        side_set(StorageKey::DuelRules, id, 2u8);
         assert_eq!(c.duel_signers(id).unwrap().rule, 2);
         assert_eq!(c.duel_signers(id).unwrap().referee.signer.address, key("judge").address(), "the judge is the duel's referee signer");
         let index = draw_at(c, id, 2_000, seed);
@@ -2915,7 +2925,7 @@ mod signed_duels {
         let aa = answer(&key("small"), SMALL, id, "1", &r.text, a);
         let bb = answer(&key("small"), SMALL, id, "2", &r.text, b);
         testing_env!(ctx(brain(), 0).block_timestamp(5_000).build());
-        c.settle_duel_signed(id, r.clone(), aa, bb, v, Some(proof.to_vec()))
+        c.settle_duel_signed(id, r.clone(), aa, bb, v, Some(proof.to_vec()), None, None)
     }
 
     #[test]
@@ -3078,7 +3088,7 @@ mod signed_duels {
         assert_eq!(c.riddle_pools().version, Some(2));
         let id = open_one(&mut c);
         callback(2_000 + DAY_NS, vec![PromiseResult::Successful(b"true".to_vec()), PromiseResult::Successful(pet_json("1", 5)), PromiseResult::Successful(pet_json("2", 5))]);
-        let _ = c.on_accept_checked(id, bob(), Ok(true));
+        let _ = c.on_accept_checked(id, bob(), None, Ok(true));
         assert_eq!((c.duel_draw(id).unwrap().pools_version, c.duel_draw(id).unwrap().size), (2, 4));
         // next week's proposal waits again; the duel keeps v2, and the in-force v2 is never dropped
         testing_env!(ctx(brain(), 0).block_timestamp(3_000 + DAY_NS).build());
@@ -3090,5 +3100,583 @@ mod signed_duels {
         assert_eq!(c.riddle_pools().version, Some(2));
         assert_eq!(c.duel_draw(id).unwrap().pools_version, 2);
         assert!(side_get::<u32, RiddlePools>(StorageKey::PoolVersions, &2).is_some());
+    }
+
+    // ---------------------------------------------------------- sudden death (31 Oct)
+
+    use crate::signed::{decide_rounds, round_label, rounds_line, MAX_ROUNDS};
+    use crate::DuelRound;
+
+    /// A sudden-death duel (rule 3) between pets of levels `la` and `lb`, round 1 drawn with `seed`.
+    fn sudden_duel(c: &mut Contract, la: u32, lb: u32, seed: u8) -> DuelId {
+        signers_on(c);
+        judge_on(c);
+        register_pools(c, &pools(), 1_000);
+        let id = signed_duel(c, la, lb);
+        let pin = c.duel_signers(id).unwrap();
+        assert_eq!((pin.rule, pin.names.clone()), (3, Some(("Pet 1".to_string(), "Pet 2".to_string()))));
+        draw_at(c, id, 2_000, seed);
+        id
+    }
+    /// Draw `round` at `ts` with `seed` (round 1 is drawn by `sudden_duel`).
+    fn draw_round(c: &mut Contract, id: DuelId, round: u8, ts: u64, seed: u8) -> u32 {
+        testing_env!(ctx(carol(), 0).block_timestamp(ts).random_seed([seed; 32]).build());
+        c.draw_duel_riddle(id, Some(round))
+    }
+    /// The drawn riddle of `round`, with its proof, from the round's view.
+    fn round_riddle(c: &Contract, id: DuelId, round: u8) -> (RiddleReveal, Vec<String>) {
+        let v = c.duel_round_draws(id).into_iter().find(|d| d.round == round).expect("round drawn");
+        drawn(&pools(), v.pool as usize, v.index.unwrap())
+    }
+    fn round_seed(c: &Contract, id: DuelId, round: u8) -> Vec<u8> {
+        let v = c.duel_round_draws(id).into_iter().find(|d| d.round == round).unwrap();
+        (0..32).map(|i| u8::from_str_radix(&v.seed.as_ref().unwrap()[2 * i..2 * i + 2], 16).unwrap()).collect()
+    }
+    /// Every call of `round` signed as the enclaves would: both answers naming the round's label, and the
+    /// judge's flags (each pet's correctness) in the order the round's seed sets.
+    fn play(c: &Contract, id: DuelId, round: u8, ca: bool, cb: bool) -> DuelRound {
+        let (r, proof) = round_riddle(c, id, round);
+        let lr = round_label(&label(id), round);
+        let (a, b) = (format!("A, round {}", round), format!("B, round {}", round));
+        // each pet answers with its brain size's enclave, as pinned
+        let pin = c.duel_signers(id).unwrap();
+        let tier = |m: &str| key(if m == SMALL { "small" } else if m == MEDIUM { "medium" } else { "big" });
+        let (ma, mb) = (pin.pet_a.signer.model.clone(), pin.pet_b.signer.model.clone());
+        let answer_a = sign_call(&tier(&ma), &ma, pet_request(&ma, PET_PROMPT, &lr, "1", &r.text), reply(&a));
+        let answer_b = sign_call(&tier(&mb), &mb, pet_request(&mb, PET_PROMPT, &lr, "2", &r.text), reply(&b));
+        let b_first = seed_bit(&round_seed(c, id, round), "order");
+        let ((p1, r1, c1), (p2, r2, c2)) = if b_first { (("2", &b, cb), ("1", &a, ca)) } else { (("1", &a, ca), ("2", &b, cb)) };
+        let content = format!(r#"{{"correct_1": {}, "correct_2": {}, "reason": "Round {} checked."}}"#, c1, c2, round);
+        let verdict = sign_call(&key("judge"), REF, judge_request(REF, JUDGE_PROMPT, &lr, &r, p1, r1, p2, r2), reply(&content));
+        DuelRound { riddle: r, riddle_proof: proof, answer_a, answer_b, verdict, panel: None }
+    }
+    fn settle_rounds(c: &mut Contract, id: DuelId, rounds: Vec<DuelRound>) -> PromiseOrValue<bool> {
+        let mut it = rounds.into_iter();
+        let one = it.next().unwrap();
+        testing_env!(ctx(brain(), 0).block_timestamp(9_000).prepaid_gas(Gas::from_tgas(300)).build());
+        c.settle_duel_signed(id, one.riddle, one.answer_a, one.answer_b, one.verdict, Some(one.riddle_proof), Some(it.collect()), one.panel)
+    }
+
+    #[test]
+    fn the_rounds_rule_is_the_apps() {
+        // lib/duel-rule.test.ts holds the same table
+        assert_eq!(decide_rounds(&[(true, false)]), Ok((Pick::A, Decided::OnlyCorrect, 1)));
+        assert_eq!(decide_rounds(&[(true, true), (false, true)]), Ok((Pick::B, Decided::OnlyCorrect, 2)));
+        assert_eq!(decide_rounds(&[(true, true), (false, false)]), Ok((Pick::Draw, Decided::BothWrong, 2)));
+        assert_eq!(decide_rounds(&[(true, true), (true, true), (true, true)]), Ok((Pick::Draw, Decided::AllTied, 3)));
+        assert_eq!(decide_rounds(&[(true, true), (true, true), (true, false)]), Ok((Pick::A, Decided::OnlyCorrect, 3)));
+        assert!(decide_rounds(&[(true, true)]).unwrap_err().contains("play round 2"));
+        assert!(decide_rounds(&[(true, false), (true, true)]).unwrap_err().contains("Round 1 decided the duel"));
+        assert!(decide_rounds(&[(true, true); 4]).is_err());
+        assert!(decide_rounds(&[]).is_err());
+        let n = ("Judge", "Maple");
+        assert_eq!(rounds_line(Pick::A, Decided::OnlyCorrect, 1, n), "Only Judge was right.");
+        assert_eq!(rounds_line(Pick::B, Decided::OnlyCorrect, 2, n), "Both right in round 1; only Maple was right in round 2.");
+        assert_eq!(rounds_line(Pick::Draw, Decided::BothWrong, 3, n), "Both right in rounds 1 to 2; neither was right in round 3; stakes back.");
+        assert_eq!(rounds_line(Pick::Draw, Decided::AllTied, 3, n), "Both right in all 3 rounds; a draw, stakes back.");
+        assert_eq!(round_label("arena.near:duel:7", 1), "arena.near:duel:7");
+        assert_eq!(round_label("arena.near:duel:7", 3), "arena.near:duel:7:round:3");
+        // the harder pool, and no riddle twice (lib/duel-pools.test.ts holds the same vectors)
+        assert_eq!((draw::round_pool(0, 1), draw::round_pool(0, 2), draw::round_pool(0, 3), draw::round_pool(1, 3), draw::round_pool(2, 2)), (0, 1, 2, 2, 2));
+        assert_eq!(draw::pick(&[7u8; 32], 5), 2);
+        assert_eq!(draw::pick_fresh(&[7u8; 32], 5, &[2]), 3);
+        assert_eq!(draw::pick_fresh(&[7u8; 32], 5, &[2, 3]), 4);
+        assert_eq!(draw::pick_fresh(&[7u8; 32], 2, &[0, 1]), draw::pick(&[7u8; 32], 2));
+        assert_eq!(MAX_ROUNDS, 3);
+    }
+
+    #[test]
+    fn both_right_plays_a_harder_round_2_and_it_decides() {
+        let mut c = setup_fresh_without_pools();
+        let id = sudden_duel(&mut c, 3, 3, 11);
+        assert_eq!(c.duel_draw(id).unwrap().pool, 0);
+        // round 2 is drawn only after round 1, in a later block, from the next harder pool
+        refused(|| { draw_round(&mut c, id, 3, 3_000, 12); }, "Draw round 2 first");
+        refused(|| { draw_round(&mut c, id, 2, 2_000, 12); }, "a block after the round before");
+        draw_round(&mut c, id, 2, 3_000, 12);
+        refused(|| { draw_round(&mut c, id, 2, 3_500, 13); }, "Already drawn");
+        let draws = c.duel_round_draws(id);
+        assert_eq!(draws.iter().map(|d| (d.round, d.pool)).collect::<Vec<_>>(), vec![(1, 0), (2, 1)]);
+        assert_eq!(draws[1].index, Some(draw::pick(&[12u8; 32], 3)));
+        // both right in round 1: settling on round 1 alone is refused, the duel must play on
+        let r1 = play(&c, id, 1, true, true);
+        refused(|| { let _ = settle_rounds(&mut c, id, vec![r1.clone()]); }, "Both pets were right in round 1: play round 2");
+        // only B right in round 2: B wins, and the reason names the pets
+        let r2 = play(&c, id, 2, false, true);
+        assert!(matches!(settle_rounds(&mut c, id, vec![r1, r2]), PromiseOrValue::Promise(_)));
+        let d = c.get_duel(id).unwrap();
+        assert_eq!(d.winner, Some(Winner::B));
+        assert_eq!(d.reason.as_deref(), Some("Both right in round 1; only Pet 2 was right in round 2. Round 2 checked."));
+        // the riddle hash recorded is round 1's, the one an Odds market seals
+        assert_eq!(d.riddle_hash, Some(signed::seal(&round_riddle(&c, id, 1).0)));
+    }
+
+    #[test]
+    fn a_round_that_decides_ends_the_duel_and_one_right_in_round_1_needs_no_more() {
+        let mut c = setup_fresh_without_pools();
+        let id = sudden_duel(&mut c, 3, 3, 21);
+        // a later round drawn anyway changes nothing: round 1 decided
+        draw_round(&mut c, id, 2, 3_000, 22);
+        let (r1, r2) = (play(&c, id, 1, true, false), play(&c, id, 2, false, true));
+        refused(|| { let _ = settle_rounds(&mut c, id, vec![r1.clone(), r2]); }, "Round 1 decided the duel: pass no later rounds");
+        let _ = settle_rounds(&mut c, id, vec![r1]);
+        let d = c.get_duel(id).unwrap();
+        assert_eq!((d.winner, d.reason.as_deref()), (Some(Winner::A), Some("Only Pet 1 was right. Round 1 checked.")));
+        // the coin toss's rule-2 arguments still work on a rule-3 duel's round 1 (no sudden_death passed)
+        let mut c = setup_fresh_without_pools();
+        let id = sudden_duel(&mut c, 3, 3, 21);
+        let r1 = play(&c, id, 1, false, true);
+        testing_env!(ctx(brain(), 0).block_timestamp(9_000).build());
+        let _ = c.settle_duel_signed(id, r1.riddle, r1.answer_a, r1.answer_b, r1.verdict, Some(r1.riddle_proof), None, None);
+        assert_eq!(c.get_duel(id).unwrap().winner, Some(Winner::B));
+    }
+
+    #[test]
+    fn both_right_three_times_is_a_draw() {
+        let mut c = setup_fresh_without_pools();
+        let id = sudden_duel(&mut c, 3, 3, 31);
+        draw_round(&mut c, id, 2, 3_000, 32);
+        draw_round(&mut c, id, 3, 4_000, 33);
+        refused(|| { draw_round(&mut c, id, 4, 5_000, 34); }, "round is 1, 2 or 3");
+        assert_eq!(c.duel_round_draws(id).iter().map(|d| d.pool).collect::<Vec<_>>(), vec![0, 1, 2]);
+        let rounds: Vec<DuelRound> = (1..=3).map(|r| play(&c, id, r, true, true)).collect();
+        assert!(matches!(settle_rounds(&mut c, id, rounds), PromiseOrValue::Promise(_)));
+        let d = c.get_duel(id).unwrap();
+        assert_eq!(d.winner, Some(Winner::Draw));
+        assert!(d.reason.as_deref().unwrap().starts_with("Both right in all 3 rounds; a draw, stakes back."), "{:?}", d.reason);
+    }
+
+    #[test]
+    fn both_wrong_in_round_2_is_a_draw() {
+        let mut c = setup_fresh_without_pools();
+        let id = sudden_duel(&mut c, 3, 3, 41);
+        draw_round(&mut c, id, 2, 3_000, 42);
+        let rounds = vec![play(&c, id, 1, true, true), play(&c, id, 2, false, false)];
+        let _ = settle_rounds(&mut c, id, rounds);
+        let d = c.get_duel(id).unwrap();
+        assert_eq!(d.winner, Some(Winner::Draw));
+        assert!(d.reason.as_deref().unwrap().starts_with("Both right in round 1; neither was right in round 2; stakes back."), "{:?}", d.reason);
+    }
+
+    #[test]
+    fn a_forged_round_is_refused() {
+        let mut c = setup_fresh_without_pools();
+        let id = sudden_duel(&mut c, 3, 3, 51);
+        let r1 = play(&c, id, 1, true, true);
+        // round 2 not drawn yet
+        let mut early = r1.clone();
+        early.answer_a.signature = "0x00".into();
+        refused(|| { let _ = settle_rounds(&mut c, id, vec![r1.clone(), early]); }, "Draw round 2 first");
+        draw_round(&mut c, id, 2, 3_000, 52);
+        let good = play(&c, id, 2, true, false);
+        // round 1's riddle, answers and verdict passed again as round 2 (a replay)
+        refused(|| { let _ = settle_rounds(&mut c, id, vec![r1.clone(), r1.clone()]); }, "Round 2: that is not riddle");
+        // the drawn riddle, but answers signed for round 1's label (not bound to round 2)
+        let mut replay = good.clone();
+        replay.answer_a = sign_call(&key("small"), SMALL, pet_request(SMALL, PET_PROMPT, &label(id), "1", &good.riddle.text), reply("A, round 2"));
+        refused(|| { let _ = settle_rounds(&mut c, id, vec![r1.clone(), replay]); }, "Round 2: Pet A: The pet's answer is about a different duel");
+        // another riddle of the round's pool, with its own valid proof
+        let mut other = good.clone();
+        let v = c.duel_round_draws(id)[1].clone();
+        let (o, op) = drawn(&pools(), v.pool as usize, (v.index.unwrap() + 1) % v.size);
+        other.riddle = o.clone();
+        other.riddle_proof = op;
+        refused(|| { let _ = settle_rounds(&mut c, id, vec![r1.clone(), other]); }, "Round 2: that is not riddle");
+        // the drawn riddle, but pet A was asked another one
+        let mut asked = good.clone();
+        asked.answer_a = sign_call(&key("small"), SMALL, pet_request(SMALL, PET_PROMPT, &round_label(&label(id), 2), "1", &o.text), reply("A, round 2"));
+        refused(|| { let _ = settle_rounds(&mut c, id, vec![r1.clone(), asked]); }, "Round 2: Pet A: The pet was not asked the committed riddle");
+        // a flipped round-2 verdict
+        let mut flipped = good.clone();
+        flipped.verdict.response_text = reply(r#"{"correct_1": false, "correct_2": true, "reason": "x"}"#);
+        refused(|| { let _ = settle_rounds(&mut c, id, vec![r1.clone(), flipped]); }, "Round 2: Judge: The signature is not from the enclave pinned");
+        // a round-2 answer signed by another enclave
+        let mut stranger = good.clone();
+        stranger.answer_b = sign_call(&key("medium"), SMALL, stranger.answer_b.request_text.clone(), stranger.answer_b.response_text.clone());
+        refused(|| { let _ = settle_rounds(&mut c, id, vec![r1.clone(), stranger]); }, "Round 2: Pet B: The signature is not from the enclave pinned");
+        // the honest rounds settle
+        assert!(matches!(settle_rounds(&mut c, id, vec![r1, good]), PromiseOrValue::Promise(_)));
+        assert_eq!(c.get_duel(id).unwrap().winner, Some(Winner::A));
+        // a coin-toss duel (accepted before sudden death) can't draw or play rounds
+        let mut coin = setup_fresh_without_pools();
+        let cid = sudden_duel(&mut coin, 3, 3, 51);
+        let r1 = play(&coin, cid, 1, true, true);
+        side_set(StorageKey::DuelRules, cid, 2u8);
+        refused(|| { draw_round(&mut coin, cid, 2, 3_000, 52); }, "Only a sudden-death duel plays more rounds");
+        refused(|| { let _ = settle_rounds(&mut coin, cid, vec![r1.clone(), r1]); }, "Only a sudden-death duel plays more rounds");
+    }
+
+    #[test]
+    fn a_hard_duel_stays_hard_and_never_asks_one_riddle_twice() {
+        let mut c = setup_fresh_without_pools();
+        let id = sudden_duel(&mut c, 12, 12, 61);
+        // the same seed every round: the step past earlier picks keeps them apart
+        draw_round(&mut c, id, 2, 3_000, 61);
+        draw_round(&mut c, id, 3, 4_000, 61);
+        let d = c.duel_round_draws(id);
+        assert_eq!(d.iter().map(|x| x.pool).collect::<Vec<_>>(), vec![2, 2, 2]);
+        let mut idx: Vec<u32> = d.iter().map(|x| x.index.unwrap()).collect();
+        idx.dedup();
+        assert_eq!(idx.len(), 3, "{:?}", d.iter().map(|x| x.index).collect::<Vec<_>>());
+        // a pruned duel takes its rounds with it
+        let rounds: Vec<DuelRound> = (1..=3).map(|r| play(&c, id, r, true, true)).collect();
+        let _ = settle_rounds(&mut c, id, rounds);
+        testing_env!(ctx(arena_acct(), 0).build());
+        c.on_legs(id, vec![]);
+        testing_env!(ctx(alice(), 0).block_timestamp(9_000 + PRUNE_AFTER_NS + 1).build());
+        c.prune_duel(id);
+        assert!(c.duel_round_draws(id).is_empty());
+        assert!(side_get::<(u64, u8), DuelDraw>(StorageKey::DuelRounds, &(id, 2)).is_none());
+        assert!(side_get::<u64, (String, String)>(StorageKey::DuelNames, &id).is_none());
+    }
+
+    /// Gas: three rounds are nine signature recoveries and three Merkle proofs. The unit-test VM counts host
+    /// calls (ecrecover, sha256, keccak, storage, promises) but not wasm instructions, so this measures the
+    /// host side and compares it with one round; duel #74's one-round settle burnt 8.8 Tgas on mainnet.
+    #[test]
+    fn three_rounds_settle_within_the_300_tgas_budget() {
+        let mut spent = vec![];
+        for n in [1u8, 3] {
+            let mut c = setup_fresh_without_pools();
+            let id = sudden_duel(&mut c, 3, 3, 71);
+            if n == 3 {
+                draw_round(&mut c, id, 2, 3_000, 72);
+                draw_round(&mut c, id, 3, 4_000, 73);
+            }
+            let rounds: Vec<DuelRound> = (1..=n).map(|r| play(&c, id, r, true, r != n)).collect();
+            let mut it = rounds.into_iter();
+            let one = it.next().unwrap();
+            let rest: Vec<DuelRound> = it.collect();
+            testing_env!(ctx(brain(), 0).block_timestamp(9_000).prepaid_gas(Gas::from_tgas(300)).build());
+            let before = env::used_gas().as_gas();
+            let _ = c.settle_duel_signed(id, one.riddle, one.answer_a, one.answer_b, one.verdict, Some(one.riddle_proof), Some(rest), one.panel);
+            let used = env::used_gas().as_gas() - before;
+            println!("settle, {} round(s): {:.2} Tgas host gas (incl. the gas attached to the payout promises)", n, used as f64 / 1e12);
+            spent.push(used);
+        }
+        // the payouts' attached gas (3 legs and a record at 20, the callback at 10) is the same both times;
+        // what three rounds add is the checks, about 2 Tgas a round
+        let extra = spent[1] - spent[0];
+        println!("two more rounds add {:.2} Tgas", extra as f64 / 1e12);
+        assert!(extra < 20_000_000_000_000, "two more rounds add {} gas", extra);
+        assert!(spent[1] < 300_000_000_000_000, "three rounds use {} gas of the 300 Tgas given", spent[1]);
+    }
+
+    // ---------------------------------------------------------- the judge panel (31 Oct)
+
+    use crate::signed::panel_flags;
+    use crate::JudgePanel;
+
+    const JUDGE_2: &str = "Qwen/Qwen3.6-35B-A3B-FP8";
+    const JUDGE_3: &str = "Qwen/Qwen3.8-27B";
+
+    fn panel_on(c: &mut Contract) {
+        register(c, "duel_judge_2", &key("judge2"), JUDGE_2, JUDGE_PROMPT);
+        register(c, "duel_judge_3", &key("judge3"), JUDGE_3, JUDGE_PROMPT);
+    }
+    /// A sudden-death duel with the judge panel pinned, round 1 drawn with `seed`.
+    fn panel_duel(c: &mut Contract, seed: u8) -> DuelId {
+        signers_on(c);
+        judge_on(c);
+        panel_on(c);
+        register_pools(c, &pools(), 1_000);
+        let id = signed_duel(c, 3, 3);
+        let pin = c.duel_signers(id).unwrap();
+        assert_eq!(pin.judges.iter().map(|j| j.signer.model.as_str()).collect::<Vec<_>>(), vec![REF, JUDGE_2, JUDGE_3]);
+        draw_at(c, id, 2_000, seed);
+        id
+    }
+    /// Judge `n`'s signed verdict on `round` (each pet's correctness), on exactly judge 1's request with
+    /// its own model.
+    fn judge_n(c: &Contract, id: DuelId, round: u8, n: u8, ca: bool, cb: bool) -> SignedCall {
+        let mut r = play(c, id, round, ca, cb);
+        let (k, m) = match n { 1 => (key("judge"), REF), 2 => (key("judge2"), JUDGE_2), _ => (key("judge3"), JUDGE_3) };
+        let req = r.verdict.request_text.replace(&format!("\"model\":\"{}\"", REF), &format!("\"model\":\"{}\"", m));
+        r.verdict = sign_call(&k, m, req, r.verdict.response_text.clone());
+        r.verdict
+    }
+    /// A round ruled by the panel: judge 1 says `j1`, judge 2 `j2`, judge 3 (if any) `j3`.
+    fn ruled(c: &Contract, id: DuelId, round: u8, j1: (bool, bool), j2: (bool, bool), j3: Option<(bool, bool)>) -> DuelRound {
+        let mut r = play(c, id, round, j1.0, j1.1);
+        r.panel = Some(JudgePanel { verdict_2: judge_n(c, id, round, 2, j2.0, j2.1), verdict_3: j3.map(|f| judge_n(c, id, round, 3, f.0, f.1)) });
+        r
+    }
+
+    #[test]
+    fn the_panel_rule_is_the_apps() {
+        // lib/duel-rule.test.ts holds the same table
+        assert_eq!(panel_flags(&[(true, false), (true, false)]), Ok((true, false)));
+        assert!(panel_flags(&[(true, false), (true, true)]).unwrap_err().contains("pass the third"));
+        assert_eq!(panel_flags(&[(true, false), (true, true), (false, true)]), Ok((true, true)));
+        assert_eq!(panel_flags(&[(true, true), (false, false), (false, true)]), Ok((false, true)));
+        assert!(panel_flags(&[(true, true), (true, true), (false, false)]).unwrap_err().contains("pass no third"));
+    }
+
+    #[test]
+    fn two_judges_that_agree_decide_and_a_third_breaks_a_disagreement() {
+        let mut c = setup_fresh_without_pools();
+        let id = panel_duel(&mut c, 81);
+        // judge 1 alone no longer settles a panel duel
+        let lone = play(&c, id, 1, true, false);
+        refused(|| { let _ = settle_rounds(&mut c, id, vec![lone]); }, "ruled by a judge panel: pass judge 2's verdict");
+        // judge 2's verdict signed by judge 1's enclave is refused
+        let mut forged = ruled(&c, id, 1, (true, false), (true, false), None);
+        forged.panel.as_mut().unwrap().verdict_2 = play(&c, id, 1, true, false).verdict;
+        refused(|| { let _ = settle_rounds(&mut c, id, vec![forged]); }, "Judge 2: The signature is not from the enclave pinned");
+        // they disagree on pet B: judge 3 is needed, and a third verdict when they agree is refused
+        let split = ruled(&c, id, 1, (true, false), (true, true), None);
+        refused(|| { let _ = settle_rounds(&mut c, id, vec![split]); }, "The two judges disagree: pass the third judge's verdict");
+        let extra = ruled(&c, id, 1, (true, false), (true, false), Some((true, false)));
+        refused(|| { let _ = settle_rounds(&mut c, id, vec![extra]); }, "The two judges agree: pass no third verdict");
+        // judge 1 is outvoted on pet B: both right by majority, so round 2 is played
+        let r1 = ruled(&c, id, 1, (true, false), (true, true), Some((true, true)));
+        refused(|| { let _ = settle_rounds(&mut c, id, vec![r1.clone()]); }, "Both pets were right in round 1: play round 2");
+        draw_round(&mut c, id, 2, 3_000, 82);
+        let r2 = ruled(&c, id, 2, (false, true), (false, true), None);
+        assert!(matches!(settle_rounds(&mut c, id, vec![r1, r2]), PromiseOrValue::Promise(_)));
+        let d = c.get_duel(id).unwrap();
+        assert_eq!(d.winner, Some(Winner::B));
+        assert!(d.reason.as_deref().unwrap().starts_with("Both right in round 1; only Pet 2 was right in round 2."), "{:?}", d.reason);
+    }
+
+    #[test]
+    fn a_panel_needs_three_different_models_and_one_judge_takes_no_panel() {
+        let mut c = setup_fresh_without_pools();
+        signers_on(&mut c);
+        judge_on(&mut c);
+        // judge 2 on judge 1's model: no panel, the duel keeps one judge
+        register(&mut c, "duel_judge_2", &key("judge2"), REF, JUDGE_PROMPT);
+        register(&mut c, "duel_judge_3", &key("judge3"), JUDGE_3, JUDGE_PROMPT);
+        register_pools(&mut c, &pools(), 1_000);
+        let id = signed_duel(&mut c, 3, 3);
+        assert!(c.duel_signers(id).unwrap().judges.is_empty());
+        draw_at(&mut c, id, 2_000, 83);
+        let mut r = play(&c, id, 1, true, false);
+        r.panel = Some(JudgePanel { verdict_2: r.verdict.clone(), verdict_3: None });
+        refused(|| { let _ = settle_rounds(&mut c, id, vec![r]); }, "This duel has one judge: pass no panel");
+    }
+
+    // ---------------------------------------------------------- no farming (31 Oct)
+
+    /// The accept's four results: acceptor owns pet B, acceptor owns pet A, both pets' views.
+    fn accept_results(owns_a: bool, la: u32, lb: u32) -> Vec<PromiseResult> {
+        vec![PromiseResult::Successful(b"true".to_vec()), PromiseResult::Successful(if owns_a { b"true".to_vec() } else { b"false".to_vec() }), PromiseResult::Successful(pet_json("1", la)), PromiseResult::Successful(pet_json("2", lb))]
+    }
+    fn accepted(c: &mut Contract, id: DuelId, ts: u64) -> bool {
+        testing_env!(ctx(bob(), 0).block_timestamp(ts).build());
+        let _ = c.accept_duel(id);
+        callback(ts, accept_results(false, 3, 3));
+        if !matches!(c.on_accept_checked(id, bob(), None, Ok(true)), PromiseOrValue::Promise(_)) {
+            return false;
+        }
+        testing_env!(ctx(arena_acct(), 0).block_timestamp(ts).build());
+        c.on_stake_locked(id, true, bob(), Ok(true))
+    }
+
+    #[test]
+    fn one_owner_cannot_duel_their_own_pets() {
+        let mut c = setup_fresh_without_pools();
+        // create: the challenger owns the challenged pet too, the challenge is dropped before any lock
+        testing_env!(ctx(alice(), 0).build());
+        let id = c.next_duel;
+        let _ = c.create_duel("1".into(), "2".into(), U128(NEAR / 100));
+        testing_env!(ctx(arena_acct(), 0).build(), near_sdk::test_vm_config(), RuntimeFeesConfig::test(), Default::default(), vec![PromiseResult::Successful(b"{\"token_id\":\"2\"}".to_vec()), PromiseResult::Successful(b"true".to_vec())]);
+        assert!(matches!(c.on_target_checked(id, alice()), PromiseOrValue::Value(false)));
+        assert!(c.get_duel(id).is_none());
+        // accept: the acceptor owns pet A too (it changed hands after the challenge), refused
+        let id = open_one(&mut c);
+        testing_env!(ctx(bob(), 0).build());
+        let _ = c.accept_duel(id);
+        callback(1_000, accept_results(true, 3, 3));
+        assert!(matches!(c.on_accept_checked(id, bob(), None, Ok(true)), PromiseOrValue::Value(false)));
+        assert_eq!(c.get_duel(id).unwrap().status, DuelStatus::Open);
+        // and the challenger can't accept their own challenge (as before)
+        testing_env!(ctx(alice(), 0).build());
+        refused(|| { let _ = c.accept_duel(id); }, "You cannot accept your own challenge");
+    }
+
+    #[test]
+    fn two_pets_duel_at_most_three_times_a_week() {
+        let mut c = setup_fresh_without_pools();
+        let mut ids = vec![];
+        for k in 0..3u64 {
+            testing_env!(ctx(alice(), 0).block_timestamp(1_000 + k).build());
+            let id = open_one(&mut c);
+            assert!(accepted(&mut c, id, 1_000 + k), "duel {} accepted", k + 1);
+            ids.push(id);
+        }
+        assert_eq!(c.pair_duels("2".into(), "1".into()), 3, "either way round");
+        // a fourth challenge between them is refused at create, and an open one at accept
+        testing_env!(ctx(alice(), 0).block_timestamp(2_000).build());
+        refused(|| { let _ = c.create_duel("1".into(), "2".into(), U128(NEAR / 100)); }, "duelled three times this week");
+        testing_env!(ctx(bob(), 0).block_timestamp(2_000).build());
+        refused(|| { let _ = c.create_duel("2".into(), "1".into(), U128(NEAR / 100)); }, "duelled three times this week");
+        // a week after the first, one more fits
+        let later = 1_000 + PAIR_WINDOW_NS;
+        testing_env!(ctx(alice(), 0).block_timestamp(later).build());
+        let id = open_one(&mut c);
+        assert!(accepted(&mut c, id, later));
+        testing_env!(ctx(alice(), 0).block_timestamp(later).build());
+        refused(|| { let _ = c.create_duel("1".into(), "2".into(), U128(NEAR / 100)); }, "duelled three times this week");
+        assert!(side_get::<PetId, Vec<u64>>(StorageKey::PairRecent, &"1|2".to_string()).unwrap().len() <= PAIR_CAP, "only the last three are kept");
+        // another pair isn't affected
+        assert_eq!(c.pair_duels("1".into(), "3".into()), 0);
+    }
+
+    // ---------------------------------------------------------- the market freeze (31 Oct)
+
+    #[test]
+    fn a_duel_held_by_its_market_before_accept_keeps_the_levels_and_signers_of_that_moment() {
+        let mut c = setup_fresh_without_pools();
+        signers_on(&mut c);
+        judge_on(&mut c);
+        register_pools(&mut c, &pools(), 1_000);
+        testing_env!(ctx(admin(), 1).build());
+        c.set_odds_contract("odds.kibble.near".parse().unwrap());
+        // a featured duel: the market opens on the open challenge, the hold reads both pets (levels 3 and 3)
+        let id = open_one(&mut c);
+        testing_env!(ctx(carol(), 0).build());
+        let _ = c.hold_duel_draw(id, U64(14));
+        callback(1_000, vec![PromiseResult::Successful(market_json(id, 50_000)), PromiseResult::Successful(pet_json("1", 3)), PromiseResult::Successful(pet_json("2", 3))]);
+        assert_eq!(c.on_market_seen(id), Some(U64(50_000)));
+        let pin = c.duel_signers(id).unwrap();
+        assert!(pin.frozen);
+        assert_eq!((pin.level_a, pin.level_b, pin.tier_a.as_str(), pin.pet_a.signer.model.as_str()), (3, 3, "pet_small", SMALL));
+        // a later hold changes nothing
+        callback(1_000, vec![PromiseResult::Successful(market_json(id, 60_000)), PromiseResult::Successful(pet_json("1", 12)), PromiseResult::Successful(pet_json("2", 12))]);
+        let _ = c.on_market_seen(id);
+        assert_eq!(c.duel_signers(id).unwrap().level_a, 3);
+        // after the bets: pet A levels up to 12 (big brain) and the small signer changes; the accept keeps the freeze
+        register(&mut c, "pet_small", &key("small-new"), SMALL, PET_PROMPT);
+        testing_env!(ctx(bob(), 0).block_timestamp(1_000 + DAY_NS + 1).build());
+        let _ = c.accept_duel(id);
+        callback(1_000 + DAY_NS + 1, accept_results(false, 12, 3));
+        // an accept whose lock fails keeps the frozen pins for the next one
+        assert!(matches!(c.on_accept_checked(id, bob(), None, Ok(true)), PromiseOrValue::Promise(_)));
+        testing_env!(ctx(arena_acct(), 0).build());
+        assert!(!c.on_stake_locked(id, true, bob(), Ok(false)));
+        assert!(c.duel_signers(id).unwrap().frozen);
+        assert!(accepted(&mut c, id, 1_000 + DAY_NS + 2));
+        let pin = c.duel_signers(id).unwrap();
+        assert_eq!((pin.level_a, pin.tier_a.as_str()), (3, "pet_small"));
+        assert_eq!(pin.pet_a.signer.address, key("small").address(), "the signer in force when betting opened");
+        // and the pets answer with those signers: the small enclave pinned at the hold
+        let index = draw_at(&mut c, id, 2 * DAY_NS, 5);
+        let (r, proof) = drawn(&pools(), 0, index);
+        let v = play(&c, id, 1, true, false);
+        assert_eq!(v.riddle.id, r.id);
+        let _ = proof;
+        assert!(matches!(settle_rounds(&mut c, id, vec![v]), PromiseOrValue::Promise(_)));
+        // a duel with no market is pinned at accept, as before
+        let id = open_one(&mut c);
+        assert!(c.duel_signers(id).is_none());
+        assert!(accepted(&mut c, id, 1_000 + DAY_NS + 3));
+        assert!(!c.duel_signers(id).unwrap().frozen);
+    }
+
+    // ---------------------------------------------------------- auto-accept (31 Oct)
+
+    fn rules(max_stake: u128, gap: u32, enabled: bool) -> crate::AutoAcceptRules {
+        crate::AutoAcceptRules { max_stake: U128(max_stake), max_level_gap: gap, enabled }
+    }
+    fn set_rules(c: &mut Contract, who: AccountId, deposit: u128, r: crate::AutoAcceptRules, owns: bool) -> bool {
+        testing_env!(ctx(who.clone(), deposit).build());
+        let _ = c.set_auto_accept("2".into(), r.clone());
+        testing_env!(ctx(arena_acct(), 0).build(), near_sdk::test_vm_config(), RuntimeFeesConfig::test(), Default::default(), vec![PromiseResult::Successful(if owns { b"true".to_vec() } else { b"false".to_vec() })]);
+        c.on_auto_owner("2".into(), who, r, U128(deposit))
+    }
+    fn auto(c: &mut Contract, id: DuelId, la: u32, lb: u32, owns_a: bool) -> bool {
+        testing_env!(ctx(carol(), 0).build());
+        let _ = c.auto_accept(id);
+        callback(1_000, accept_results(owns_a, la, lb));
+        matches!(c.on_accept_checked(id, bob(), Some(true), Ok(true)), PromiseOrValue::Promise(_))
+    }
+
+    #[test]
+    fn an_owners_rules_accept_for_them_within_the_limits() {
+        let mut c = setup_fresh_without_pools();
+        near_sdk::env::storage_remove(&side_key(StorageKey::AutoAccept, &"2".to_string()));
+        set_total(T_AUTO_DEPOSITS, 0);
+        // the deposit is exactly 0.01 NEAR the first time, nothing on an update
+        testing_env!(ctx(bob(), 1).build());
+        refused(|| { let _ = c.set_auto_accept("2".into(), rules(NEAR, 2, true)); }, "Attach 0.01 NEAR");
+        // a stranger's rules are refused (and their deposit sent back)
+        assert!(!set_rules(&mut c, carol(), AUTO_ACCEPT_DEPOSIT, rules(NEAR, 2, true), false));
+        assert!(c.auto_accept_of("2".into()).is_none());
+        assert_eq!(total(T_AUTO_DEPOSITS), 0);
+        assert!(set_rules(&mut c, bob(), AUTO_ACCEPT_DEPOSIT, rules(NEAR / 100, 2, true), true));
+        assert_eq!(total(T_AUTO_DEPOSITS), AUTO_ACCEPT_DEPOSIT);
+        assert_eq!(c.auto_accept_of("2".into()).unwrap().owner, bob());
+        testing_env!(ctx(bob(), AUTO_ACCEPT_DEPOSIT).build());
+        refused(|| { let _ = c.set_auto_accept("2".into(), rules(NEAR, 2, true)); }, "Attach nothing to change your rules");
+        // within the rules: accepted on bob's behalf, the stake locks for bob
+        let id = open_one(&mut c);
+        assert!(auto(&mut c, id, 3, 5, false));
+        assert_eq!(c.get_duel(id).unwrap().owner_b, Some(bob()));
+        testing_env!(ctx(arena_acct(), 0).build());
+        assert!(c.on_stake_locked(id, true, bob(), Ok(true)));
+        // too far apart in level, the same owner on both sides, or rules turned off: refused
+        let id = open_one(&mut c);
+        assert!(!auto(&mut c, id, 3, 6, false));
+        assert!(!auto(&mut c, id, 3, 3, true));
+        assert_eq!(c.get_duel(id).unwrap().status, DuelStatus::Open);
+        assert!(set_rules(&mut c, bob(), 0, rules(NEAR / 100, 2, false), true));
+        testing_env!(ctx(carol(), 0).build());
+        refused(|| { let _ = c.auto_accept(id); }, "auto-accept is off");
+        // a stake above the limit is refused before anything runs
+        assert!(set_rules(&mut c, bob(), 0, rules(NEAR / 1000, 2, true), true));
+        testing_env!(ctx(carol(), 0).build());
+        refused(|| { let _ = c.auto_accept(id); }, "above that pet's auto-accept limit");
+        // only bob clears them, and the deposit comes back
+        testing_env!(ctx(carol(), 0).build());
+        refused(|| { let _ = c.clear_auto_accept("2".into()); }, "Only the owner who set the rules");
+        testing_env!(ctx(bob(), 0).build());
+        let _ = c.clear_auto_accept("2".into());
+        assert!(c.auto_accept_of("2".into()).is_none());
+        assert_eq!(total(T_AUTO_DEPOSITS), 0);
+    }
+
+    #[test]
+    fn a_new_owners_rules_refund_the_old_owners_deposit() {
+        let mut c = setup_fresh_without_pools();
+        near_sdk::env::storage_remove(&side_key(StorageKey::AutoAccept, &"2".to_string()));
+        set_total(T_AUTO_DEPOSITS, 0);
+        assert!(set_rules(&mut c, bob(), AUTO_ACCEPT_DEPOSIT, rules(NEAR, 2, true), true));
+        // pet 2 is sold to carol: bob's rules no longer lock anything (lock_stake_for checks the owner),
+        // and carol's own rules replace them, bob's deposit going back
+        assert!(set_rules(&mut c, carol(), AUTO_ACCEPT_DEPOSIT, rules(NEAR, 1, true), true));
+        let r = c.auto_accept_of("2".into()).unwrap();
+        assert_eq!((r.owner, r.deposit.0), (carol(), AUTO_ACCEPT_DEPOSIT));
+        assert_eq!(total(T_AUTO_DEPOSITS), AUTO_ACCEPT_DEPOSIT);
+    }
+
+    /// Gas with the full panel on every round: three rounds, each two answers and three verdicts.
+    #[test]
+    fn three_panel_rounds_settle_within_the_300_tgas_budget() {
+        let mut spent = vec![];
+        for n in [1u8, 3] {
+            let mut c = setup_fresh_without_pools();
+            let id = panel_duel(&mut c, 91);
+            if n == 3 {
+                draw_round(&mut c, id, 2, 3_000, 92);
+                draw_round(&mut c, id, 3, 4_000, 93);
+            }
+            // every round needs judge 3: judges 1 and 2 split on pet B
+            let rounds: Vec<DuelRound> = (1..=n).map(|r| { let last = r == n; ruled(&c, id, r, (true, !last), (true, last), Some((true, !last))) }).collect();
+            let mut it = rounds.into_iter();
+            let one = it.next().unwrap();
+            let rest: Vec<DuelRound> = it.collect();
+            testing_env!(ctx(brain(), 0).block_timestamp(9_000).prepaid_gas(Gas::from_tgas(300)).build());
+            let before = env::used_gas().as_gas();
+            let _ = c.settle_duel_signed(id, one.riddle, one.answer_a, one.answer_b, one.verdict, Some(one.riddle_proof), Some(rest), one.panel);
+            let used = env::used_gas().as_gas() - before;
+            println!("panel settle, {} round(s): {:.2} Tgas host gas", n, used as f64 / 1e12);
+            spent.push(used);
+            assert_eq!(c.get_duel(id).unwrap().winner, Some(Winner::A));
+        }
+        let extra = spent[1] - spent[0];
+        println!("two more panel rounds add {:.2} Tgas", extra as f64 / 1e12);
+        assert!(extra < 30_000_000_000_000, "two more rounds add {} gas", extra);
+        assert!(spent[1] < 300_000_000_000_000);
     }
 }

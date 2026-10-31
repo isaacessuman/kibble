@@ -12,6 +12,14 @@ import { createHash } from "node:crypto";
      fair coin nobody knows before the draw; both wrong, a draw (stakes back).
    Not "the shorter answer wins" (Isaac, 30 Oct): measured, it rewarded the terser model, so a small brain
    beat a medium one 28 to 18, and levelling up would hurt.
+
+   Sudden death (rule 3, Isaac 31 Oct, after duel #74 went to the coin with both pets right): for a duel
+   accepted from that upgrade on, two right answers play another round instead. Each round's riddle is
+   drawn on chain with its own seed (`draw_duel_riddle` with the round, from the next harder pool:
+   lib/duel-pools.ts roundPool), both pets answer it in their enclaves and the judge rules again, reading
+   them in the order that round's seed sets. Every call of round r names roundLabel(label, r). The first
+   round with exactly one pet right decides; both wrong in any round is a draw; both right in all
+   MAX_ROUNDS is a draw. `decideRounds` and `roundsLine` are signed::decide_rounds and rounds_line.
    Change a shape here only together with the contract. No server-only imports (tests, pnpm verify). */
 
 export const DUEL_JUDGE_PROMPT =
@@ -75,4 +83,71 @@ export function decisionLine(d: Decision, names: { a: string; b: string }): stri
   if (d.by === "only_correct") return `Only ${names[d.winner as "a" | "b"]} was right`;
   if (d.by === "both_wrong") return "Neither was right, so the stakes go back";
   return `Both right; the draw picked ${names[d.winner as "a" | "b"]}`;
+}
+
+// ------------------------------------------------------------------ sudden death (rule 3, 31 Oct)
+
+export const MAX_ROUNDS = 3;
+
+/** What every signed call of round `round` names (`signed::round_label`): the duel's label for round 1,
+    "<label>:round:<r>" after. */
+export const roundLabel = (label: string, round: number) => (round <= 1 ? label : `${label}:round:${round}`);
+
+/** One round, from the judge's flags in reading order and that round's seed: who was read first, and
+    each pet's correctness. */
+export function judgeRound(seedHex: string, correct1: boolean, correct2: boolean): { order: Decision["order"]; correct: { a: boolean; b: boolean } } {
+  const bFirst = seedBit(seedHex, "order");
+  return { order: bFirst ? "b_first" : "a_first", correct: bFirst ? { a: correct2, b: correct1 } : { a: correct1, b: correct2 } };
+}
+
+/** Both right: the duel plays another round (before MAX_ROUNDS). */
+export const playsOn = (c: { a: boolean; b: boolean }, round: number) => c.a && c.b && round < MAX_ROUNDS;
+
+export type RoundsDecision = { winner: "a" | "b" | "draw"; by: "only_correct" | "both_wrong" | "all_tied"; round: number };
+
+/** The contract's result from each round's correctness, in order (`signed::decide_rounds`). Throws when
+    the rounds don't fit the rule (as the contract refuses them). */
+export function decideRounds(rounds: Array<{ a: boolean; b: boolean }>): RoundsDecision {
+  if (rounds.length < 1 || rounds.length > MAX_ROUNDS) throw new Error(`A duel plays 1 to ${MAX_ROUNDS} rounds`);
+  for (let i = 0; i < rounds.length; i++) {
+    const r = i + 1, c = rounds[i];
+    if (c.a !== c.b || !c.a) {
+      if (r !== rounds.length) throw new Error(`Round ${r} decided the duel: pass no later rounds`);
+      return c.a !== c.b ? { winner: c.a ? "a" : "b", by: "only_correct", round: r } : { winner: "draw", by: "both_wrong", round: r };
+    }
+    if (r === MAX_ROUNDS) return { winner: "draw", by: "all_tied", round: r };
+  }
+  throw new Error(`Both pets were right in round ${rounds.length}: play round ${rounds.length + 1}`);
+}
+
+/** The result in plain words, as the contract writes it before the judge's sentence (`signed::rounds_line`):
+    "Both right in round 1; only Maple was right in round 2." */
+export function roundsLine(d: RoundsDecision, names: { a: string; b: string }): string {
+  const who = d.winner === "draw" ? "" : names[d.winner];
+  if (d.by === "all_tied") return `Both right in all ${d.round} rounds; a draw, stakes back.`;
+  const tied = d.round === 1 ? "" : d.round === 2 ? "Both right in round 1; " : `Both right in rounds 1 to ${d.round - 1}; `;
+  const tail = d.by === "only_correct"
+    ? (d.round === 1 ? `Only ${who} was right.` : `only ${who} was right in round ${d.round}.`)
+    : (d.round === 1 ? "Neither was right; stakes back." : `neither was right in round ${d.round}; stakes back.`);
+  return tied + tail;
+}
+
+// ------------------------------------------------------------------ the judge panel (31 Oct)
+
+/** The judge roles a panel duel is ruled by (`duel_signers.judges`, in this order). */
+export const JUDGE_ROLES = ["duel_judge", "duel_judge_2", "duel_judge_3"] as const;
+
+/** A round's flags from its judges' rulings, judge 1 first (`signed::panel_flags`): one judge; two that
+    agree; or three when the first two differ, each pet's majority. Throws when a third is missing or extra. */
+export function panelFlags(rulings: Array<{ a: boolean; b: boolean }>): { a: boolean; b: boolean } {
+  const [x, y, z] = rulings;
+  const same = (p?: { a: boolean; b: boolean }, q?: { a: boolean; b: boolean }) => !!p && !!q && p.a === q.a && p.b === q.b;
+  if (rulings.length === 1) return x;
+  if (rulings.length === 2) { if (same(x, y)) return x; throw new Error("The two judges disagree: pass the third judge's verdict"); }
+  if (rulings.length === 3) {
+    if (same(x, y)) throw new Error("The two judges agree: pass no third verdict");
+    const maj = (k: "a" | "b") => [x, y, z].filter((r) => r[k]).length >= 2;
+    return { a: maj("a"), b: maj("b") };
+  }
+  throw new Error("A round is ruled by one judge, or by two and a third when they disagree");
 }

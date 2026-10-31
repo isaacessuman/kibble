@@ -25,7 +25,11 @@ pub const ROLE_BIG: u8 = 2;
 pub const ROLE_REFEREE: u8 = 3;
 /// The duel judge (30 Oct): judges only whether each answer is correct, in an order the draw sets.
 pub const ROLE_JUDGE: u8 = 4;
-pub const ROLES: [&str; 5] = ["pet_small", "pet_medium", "pet_big", "duel_referee", "duel_judge"];
+/// The judge panel (31 Oct): a second judge on another model, and a third that rules only when the
+/// first two disagree.
+pub const ROLE_JUDGE_2: u8 = 5;
+pub const ROLE_JUDGE_3: u8 = 6;
+pub const ROLES: [&str; 7] = ["pet_small", "pet_medium", "pet_big", "duel_referee", "duel_judge", "duel_judge_2", "duel_judge_3"];
 
 pub fn role_of(name: &str) -> Option<u8> {
     ROLES.iter().position(|r| *r == name).map(|i| i as u8)
@@ -443,6 +447,8 @@ pub enum Decided {
     OnlyCorrect,
     Tiebreak,
     BothWrong,
+    /// sudden death (rule 3): both right in every round up to MAX_ROUNDS, a draw
+    AllTied,
 }
 
 impl Decided {
@@ -451,6 +457,7 @@ impl Decided {
             Decided::OnlyCorrect => "only_correct",
             Decided::Tiebreak => "tiebreak",
             Decided::BothWrong => "both_wrong",
+            Decided::AllTied => "all_tied",
         }
     }
 }
@@ -462,5 +469,110 @@ pub fn decide(correct_a: bool, correct_b: bool, tie_to_b: bool) -> (Pick, Decide
         (false, true) => (Pick::B, Decided::OnlyCorrect),
         (false, false) => (Pick::Draw, Decided::BothWrong),
         (true, true) => (if tie_to_b { Pick::B } else { Pick::A }, Decided::Tiebreak),
+    }
+}
+
+// ------------------------------------------------------------------- sudden death (31 Oct)
+//
+// Rule 3, for duels accepted once this upgrade is live (with the judge and pools registered): two right
+// answers no longer go to a coin toss (duel #74: both pets said "fire hydrant" and the toss decided).
+// Both right, a second riddle is drawn on chain from the next harder pool (`draw_duel_riddle` with the
+// round), both pets answer again in their enclaves and the judge rules again, in an order that round's
+// own seed sets. The first round with exactly one pet right decides; both wrong in any round is a draw
+// (stakes back); still both right after MAX_ROUNDS is a draw too.
+
+/// The most rounds a sudden-death duel plays.
+pub const MAX_ROUNDS: u8 = 3;
+
+/// What a round's signed calls name: the duel's label for round 1 (the calls a coin-toss duel makes),
+/// "<label>:round:<r>" after, so no answer or verdict of one round can stand for another
+/// (lib/duel-rule.ts roundLabel).
+pub fn round_label(label: &str, round: u8) -> String {
+    if round <= 1 {
+        label.to_string()
+    } else {
+        format!("{}:round:{}", label, round)
+    }
+}
+
+/// One round's result from pet A's and pet B's correctness: None when both were right (play on).
+pub fn decide_round(correct_a: bool, correct_b: bool) -> Option<(Pick, Decided)> {
+    match (correct_a, correct_b) {
+        (true, false) => Some((Pick::A, Decided::OnlyCorrect)),
+        (false, true) => Some((Pick::B, Decided::OnlyCorrect)),
+        (false, false) => Some((Pick::Draw, Decided::BothWrong)),
+        (true, true) => None,
+    }
+}
+
+/// The result of a sudden-death duel from each round's (correct_a, correct_b), in order: the pick, how,
+/// and the round that decided it. Err when the rounds don't fit the rule: a round after the deciding one,
+/// a tie with no next round (before MAX_ROUNDS), more than MAX_ROUNDS, or none.
+pub fn decide_rounds(rounds: &[(bool, bool)]) -> Result<(Pick, Decided, u8), String> {
+    if rounds.is_empty() || rounds.len() > MAX_ROUNDS as usize {
+        return Err(format!("A duel plays 1 to {} rounds", MAX_ROUNDS));
+    }
+    for (i, (a, b)) in rounds.iter().enumerate() {
+        let r = i as u8 + 1;
+        if let Some((pick, by)) = decide_round(*a, *b) {
+            if i + 1 != rounds.len() {
+                return Err(format!("Round {} decided the duel: pass no later rounds", r));
+            }
+            return Ok((pick, by, r));
+        }
+        if r == MAX_ROUNDS {
+            return Ok((Pick::Draw, Decided::AllTied, r));
+        }
+        if i + 1 == rounds.len() {
+            return Err(format!("Both pets were right in round {}: play round {} (draw_duel_riddle with round {})", r, r + 1, r + 1));
+        }
+    }
+    unreachable!()
+}
+
+/// A sudden-death duel's reason, in plain words, before the judge's sentence of the deciding round:
+/// "Both right in round 1; only Maple was right in round 2." `names` are the pets' names pinned at
+/// accept (pet A, pet B).
+pub fn rounds_line(pick: Pick, by: Decided, round: u8, names: (&str, &str)) -> String {
+    let who = if pick == Pick::A { names.0 } else { names.1 };
+    let tied = match round {
+        1 => String::new(),
+        2 => "Both right in round 1; ".to_string(),
+        r => format!("Both right in rounds 1 to {}; ", r - 1),
+    };
+    let tail = match by {
+        Decided::OnlyCorrect if round == 1 => format!("Only {} was right.", who),
+        Decided::OnlyCorrect => format!("only {} was right in round {}.", who, round),
+        Decided::BothWrong if round == 1 => "Neither was right; stakes back.".to_string(),
+        Decided::BothWrong => format!("neither was right in round {}; stakes back.", round),
+        _ => format!("Both right in all {} rounds; a draw, stakes back.", round),
+    };
+    if by == Decided::AllTied {
+        tail
+    } else {
+        format!("{}{}", tied, tail)
+    }
+}
+
+// ------------------------------------------------------------------- the judge panel (31 Oct)
+//
+// One judge model's mistake decided a duel. With the panel pinned (judges 1, 2 and 3 registered on three
+// different models), each round is ruled by judges 1 and 2, each signed by its own enclave on the same
+// request bytes (its own model and prompt); when they agree on both pets the round takes their flags, and
+// only when they differ on either pet does judge 3 rule, the per-pet majority of the three counting.
+
+/// The flags a round takes from its judges' (correct_a, correct_b), judge 1 first: two that agree, or
+/// three when the first two differ (each pet's majority). Err when a third verdict is missing or not needed.
+pub fn panel_flags(v: &[(bool, bool)]) -> Result<(bool, bool), String> {
+    match v {
+        [one] => Ok(*one),
+        [a, b] if a == b => Ok(*a),
+        [_, _] => Err("The two judges disagree: pass the third judge's verdict".into()),
+        [a, b, _] if a == b => Err("The two judges agree: pass no third verdict".into()),
+        [a, b, c] => {
+            let maj = |x: bool, y: bool, z: bool| (x as u8 + y as u8 + z as u8) >= 2;
+            Ok((maj(a.0, b.0, c.0), maj(a.1, b.1, c.1)))
+        }
+        _ => Err("A round is ruled by one judge, or by two and a third when they disagree".into()),
     }
 }

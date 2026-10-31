@@ -264,7 +264,7 @@ export function PredictClient() {
           <h1 className={s ? "ko-h1pet" : undefined}>{s && <PetLink id={s.id} pets={pets} m={m}><img src={s.art} alt="" width={56} height={56} /></PetLink>}{title(m, pets)}</h1>
           <p>{m.kind.kind === "tournament" ? "Shares in the tournament champion. Prices are the crowd’s odds and move all week. Sell any time before Sunday 10:00 UTC; the champion’s shares pay 1 NEAR each. The riddles and the seats are drawn on chain after trading closes."
             : m.kind.kind === "riddle" ? `The market commits to the whole pool of hard riddles when it opens; after the close the contract draws one with on-chain randomness, so nobody can know it while trading is open. After the 12:00 UTC close ${s?.name ?? "the pet"} answers it on its own with the same pinned, signed model every pet uses: no whispers, and level doesn’t change the odds. Yes pays 1 NEAR a share if it cracks it, No if it misses.`
-            : "Shares in the winner of this riddle duel. Sell any time before the bell; the winner’s shares pay 1 NEAR each. The riddle is drawn on chain after betting closes, each pet answers alone with no whispers, and a judge rules each answer right or wrong: two right answers go to a coin flip from the draw, two wrong ones void the market."}</p>
+            : "Shares in the winner of this riddle duel. Sell any time before the bell; the winner’s shares pay 1 NEAR each. The riddle is drawn on chain after betting closes, each pet answers alone with no whispers, and a judge rules each answer right or wrong: two right answers play a harder riddle (up to three rounds), two wrong ones, or a tie after three, void the market."}</p>
         </div>
         {modes}
       </div>
