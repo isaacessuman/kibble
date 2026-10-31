@@ -298,6 +298,14 @@ pub(crate) fn bracket_order(id: u64, n: usize) -> Vec<u8> {
 /// at b·ln(50), and keeps every pet a real price to back.
 const MIN_OPEN_PPM: u32 = 20_000;
 const MIN_OPEN_PPM_TWO: u32 = 50_000;
+/// Upgrade 17: the third outcome of a duel market that can end in a draw.
+const DRAW: &str = "draw";
+
+/// A duel market with three outcomes, the last one "draw" (upgrade 17). Every other market, and every
+/// two-outcome duel market, has none.
+fn has_draw(kind: &MarketKind, outcomes: &[String]) -> bool {
+    matches!(kind, MarketKind::Duel { .. }) && outcomes.len() == 3 && outcomes[2] == DRAW
+}
 
 /// What the pool loses if market `m` ends as `outcome` (round-4 audit, A2): the winning shares beyond
 /// the traders' cash, at most the stake; a void loses only its rounding allowance. Fees are left out.
@@ -807,24 +815,35 @@ impl Contract {
     /// opens in the callback only if the duel is these two pets and still to be fought (O20): a market
     /// on a duel the arena has already settled would let the brain buy a winner it knows. The market's
     /// id is the callback's return, so the call still returns it. Give it 60 Tgas or more.
-    pub fn create_duel_market(&mut self, duel_id: U64, pet_a: String, pet_b: String, close_at: U64, b: U128, barred: Vec<AccountId>, prices: Option<Vec<u32>>) -> Promise {
+    /// Upgrade 17: `draw: true` opens it with a third outcome, "draw" (index 2), like a football
+    /// match's Team A / Draw / Team B; `prices` then has three entries, each at least 5%. Without it
+    /// the market is two-way as before, and an arena draw voids it.
+    #[allow(clippy::too_many_arguments)]
+    pub fn create_duel_market(&mut self, duel_id: U64, pet_a: String, pet_b: String, close_at: U64, b: U128, barred: Vec<AccountId>, prices: Option<Vec<u32>>, draw: Option<bool>) -> Promise {
         self.assert_brain();
         require!(!self.kind_taken(&MarketKind::Duel { duel_id: duel_id.0 }, true), "This duel already has an open market");
         Promise::new(self.config.arena.clone())
             .function_call("get_duel".to_string(), serde_json::json!({ "duel_id": duel_id.0 }).to_string().into_bytes(), NearToken::from_yoctonear(0), GAS_VIEW)
-            .then(Self::ext(env::current_account_id()).with_static_gas(GAS_CALLBACK).on_duel_checked(duel_id, pet_a, pet_b, close_at, b, barred, prices))
+            .then(Self::ext(env::current_account_id()).with_static_gas(GAS_CALLBACK).on_duel_checked(duel_id, pet_a, pet_b, close_at, b, barred, prices, draw))
     }
 
     #[private]
-    pub fn on_duel_checked(&mut self, duel_id: U64, pet_a: String, pet_b: String, close_at: U64, b: U128, barred: Vec<AccountId>, prices: Option<Vec<u32>>, #[callback_result] duel: Result<Option<Value>, PromiseError>) -> U64 {
-        self.open_duel_market(duel_id, pet_a, pet_b, close_at, b, barred, prices, duel.ok())
+    #[allow(clippy::too_many_arguments)]
+    pub fn on_duel_checked(&mut self, duel_id: U64, pet_a: String, pet_b: String, close_at: U64, b: U128, barred: Vec<AccountId>, prices: Option<Vec<u32>>, draw: Option<bool>, #[callback_result] duel: Result<Option<Value>, PromiseError>) -> U64 {
+        self.open_duel_market(duel_id, pet_a, pet_b, close_at, b, barred, prices, draw, duel.ok())
+    }
+
+    /// Upgrade 17: true when duel markets can be opened with a "draw" outcome (create_duel_market's
+    /// `draw`). The app checks this before sending it; an older contract has no such method.
+    pub fn duel_draw_outcome(&self) -> bool {
+        true
     }
 
     /// Open the duel market once the arena's record of the duel is in: refused (nothing opens, nothing
     /// is reserved) unless the arena answered, the duel exists, it is between these two pets in this
     /// order, and it is open or accepted, not settled or cancelled.
     #[allow(clippy::too_many_arguments)]
-    fn open_duel_market(&mut self, duel_id: U64, pet_a: String, pet_b: String, close_at: U64, b: U128, barred: Vec<AccountId>, prices: Option<Vec<u32>>, duel: Option<Option<Value>>) -> U64 {
+    fn open_duel_market(&mut self, duel_id: U64, pet_a: String, pet_b: String, close_at: U64, b: U128, barred: Vec<AccountId>, prices: Option<Vec<u32>>, draw: Option<bool>, duel: Option<Option<Value>>) -> U64 {
         let d = match duel {
             None => env::panic_str("The arena did not answer; try again"),
             Some(None) => env::panic_str("The arena has no such duel"),
@@ -835,6 +854,10 @@ impl Contract {
         require!(matches!(status, "open" | "accepted" | "locking" | "accepting"), "The arena has already settled or cancelled this duel");
         // checked again here: another call may have opened one while the arena was being read
         require!(!self.kind_taken(&MarketKind::Duel { duel_id: duel_id.0 }, true), "This duel already has an open market");
+        if draw == Some(true) {
+            let q = format!("Who wins duel #{}: {}, {}, or is it a draw?", duel_id.0, pet_a, pet_b);
+            return self.open_market(MarketKind::Duel { duel_id: duel_id.0 }, q, vec![pet_a, pet_b, DRAW.into()], close_at.0, b.0, barred, prices);
+        }
         let q = format!("Who wins duel #{}: {} or {}?", duel_id.0, pet_a, pet_b);
         self.open_market(MarketKind::Duel { duel_id: duel_id.0 }, q, vec![pet_a, pet_b], close_at.0, b.0, barred, prices)
     }
@@ -1005,7 +1028,10 @@ impl Contract {
         seen.dedup();
         require!(seen.len() == outcomes.len(), "Each pet once");
         let yes_no = matches!(kind, MarketKind::Riddle { .. });
-        require!(yes_no || outcomes.iter().all(|o| !o.is_empty() && o.len() <= 20 && o.bytes().all(|c| c.is_ascii_digit())), "Bad pet id");
+        // upgrade 17: a duel market may have "draw" as its third and last outcome, and nowhere else
+        let three_way = has_draw(&kind, &outcomes);
+        let pets = if three_way { &outcomes[..2] } else { &outcomes[..] };
+        require!(yes_no || pets.iter().all(|o| !o.is_empty() && o.len() <= 20 && o.bytes().all(|c| c.is_ascii_digit())), "Bad pet id");
         require!(close_at > env::block_timestamp(), "Closes in the past");
         // an hour at least, so a market can't open, take a stolen key's bet and close before anyone looks (O9)
         require!(close_at >= env::block_timestamp() + MIN_LIFETIME_NS, "A market trades for an hour at least");
@@ -1020,6 +1046,8 @@ impl Contract {
             // a two-way market opens between 5% and 95%: a stolen brain key can't open one at 2/98 and
             // buy the cheap side, which is the house's largest loss per market (audit O-M2)
             require!(p.len() != 2 || p.iter().all(|x| *x >= MIN_OPEN_PPM_TWO), "A two-way market opens between 5% and 95%");
+            // a duel with a draw has the same 5% floor on each of its three outcomes
+            require!(!three_way || p.iter().all(|x| *x >= MIN_OPEN_PPM_TWO), "A duel market with a draw opens each outcome at 5% or more");
             let sum: u64 = p.iter().map(|x| *x as u64).sum();
             require!((990_000..=1_010_000).contains(&sum), "Opening prices add up to 100%");
             let min = *p.iter().min().unwrap() as i128;
@@ -1530,13 +1558,20 @@ impl Contract {
             settle(self, None);
             return "void: the riddle was not the one sealed at the bell".into();
         }
+        let three_way = has_draw(&m.kind, &m.outcomes);
         let winner = match d["winner"].as_str().map(|w| w.to_ascii_lowercase()) {
             Some(w) if w == "a" => Some(0u8),
             Some(w) if w == "b" => Some(1u8),
+            // upgrade 17: a draw is an outcome of a market that has one, and a void of one that doesn't
+            Some(w) if w == "draw" && three_way => Some(2u8),
             _ => None,
         };
         settle(self, winner);
-        if winner.is_some() { "resolved".into() } else { "void: a draw".into() }
+        match winner {
+            Some(2) => "resolved: a draw".into(),
+            Some(_) => "resolved".into(),
+            None => "void: a draw".into(),
+        }
     }
 
     /// Brain: name Sunday's champion. A champion outside the field voids the market.
@@ -2336,11 +2371,18 @@ impl Contract {
                 self.pool += m.cash + m.reserve - covered + m.fee_treasury - cut;
                 for (i, f) in m.fee_pets.iter().enumerate() {
                     if *f > 0 {
-                        // a riddle market's fees all go to the pet it is about
-                        let pet = match &m.kind { MarketKind::Riddle { pet, .. } => pet.clone(), _ => m.outcomes[i].clone() };
-                        let cur = self.pet_fees.get(&pet).copied().unwrap_or(0);
-                        self.pet_fees.insert(pet, cur + f);
-                        self.pet_fees_total += f;
+                        // a riddle market's fees all go to the pet it is about; a duel's draw fees are
+                        // shared by its two pets (the odd yocto to the first)
+                        let shares: Vec<(String, u128)> = match &m.kind {
+                            MarketKind::Riddle { pet, .. } => vec![(pet.clone(), *f)],
+                            _ if i == 2 && has_draw(&m.kind, &m.outcomes) => vec![(m.outcomes[0].clone(), f - f / 2), (m.outcomes[1].clone(), f / 2)],
+                            _ => vec![(m.outcomes[i].clone(), *f)],
+                        };
+                        for (pet, f) in shares {
+                            let cur = self.pet_fees.get(&pet).copied().unwrap_or(0);
+                            self.pet_fees.insert(pet, cur + f);
+                            self.pet_fees_total += f;
+                        }
                     }
                 }
                 m.status = Status::Resolved;

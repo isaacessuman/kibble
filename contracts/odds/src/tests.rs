@@ -50,9 +50,9 @@ fn setup() -> Contract {
 /// Open a duel market as the brain does: create_duel_market checks the caller and reads the arena;
 /// the callback then opens it on the arena's record of the duel, here a duel accepted and not yet run.
 fn open_duel(c: &mut Contract, duel_id: U64, pet_a: String, pet_b: String, close_at: U64, b: U128, barred: Vec<AccountId>) -> u64 {
-    let _ = c.create_duel_market(duel_id, pet_a.clone(), pet_b.clone(), close_at, b, barred.clone(), None);
+    let _ = c.create_duel_market(duel_id, pet_a.clone(), pet_b.clone(), close_at, b, barred.clone(), None, None);
     let record = serde_json::json!({ "id": duel_id.0, "pet_a": pet_a, "pet_b": pet_b, "status": "accepted" });
-    c.open_duel_market(duel_id, pet_a, pet_b, close_at, b, barred, None, Some(Some(record))).0
+    c.open_duel_market(duel_id, pet_a, pet_b, close_at, b, barred, None, None, Some(Some(record))).0
 }
 
 fn duel_market(c: &mut Contract, b: u128) -> u64 {
@@ -245,8 +245,8 @@ fn a_market_reserves_its_worst_case_from_the_pool() {
     let reserve = m.max_house_loss.0;
     assert!(reserve > NEAR / 4 * 69 / 100 && reserve < NEAR / 4 * 70 / 100, "b ln 2");
     assert_eq!(c.book().pool.0 + c.book().reserved.0, 20 * NEAR);
-    assert!(panics(&mut c, |c| { ctx(alice(), 0, T0); c.create_duel_market(U64(32), "1".into(), "2".into(), U64(T0 + HOUR), U128(NEAR), vec![], None); }), "only the brain");
-    assert!(panics(&mut c, |c| { ctx(brain(), 0, T0); c.create_duel_market(U64(31), "3".into(), "1".into(), U64(T0 + HOUR), U128(NEAR), vec![], None); }), "one open market per duel");
+    assert!(panics(&mut c, |c| { ctx(alice(), 0, T0); c.create_duel_market(U64(32), "1".into(), "2".into(), U64(T0 + HOUR), U128(NEAR), vec![], None, None); }), "only the brain");
+    assert!(panics(&mut c, |c| { ctx(brain(), 0, T0); c.create_duel_market(U64(31), "3".into(), "1".into(), U64(T0 + HOUR), U128(NEAR), vec![], None, None); }), "one open market per duel");
     assert!(panics(&mut c, |c| { ctx(brain(), 0, T0); c.create_tournament_market("W44".into(), (1..=8).map(|i| i.to_string()).collect(), U64(T0 + HOUR), U128(100 * NEAR), None, None, None, None, None, None); }), "the pool can't fund it");
 }
 
@@ -1958,7 +1958,7 @@ fn r3_a_duel_market_cannot_open_on_a_settled_duel() {
     let rec = |status: &str, a: &str, b: &str| Some(Some(serde_json::json!({ "id": 31, "pet_a": a, "pet_b": b, "status": status })));
     let try_open = |c: &mut Contract, d: Option<Option<Value>>| {
         ctx(env::current_account_id(), 0, T0);
-        c.open_duel_market(U64(31), "3".into(), "1".into(), U64(T0 + HOUR), U128(NEAR), vec![], None, d);
+        c.open_duel_market(U64(31), "3".into(), "1".into(), U64(T0 + HOUR), U128(NEAR), vec![], None, None, d);
     };
     // the round-3 proof: the record was already on the arena before the market existed
     assert!(panics(&mut c, |c| try_open(c, Some(Some(settled("A", &H[..64]))))), "already settled");
@@ -3328,4 +3328,140 @@ fn u14_a_sunday_without_seats_is_seated_by_the_draw() {
     let mut sorted = order.clone(); sorted.sort();
     assert_eq!(sorted, vec![0, 1, 2, 3], "every pet seated once");
     for s in 0u8..30 { let mut o = draw::shuffle(&[s; 32], 12); o.sort(); assert_eq!(o, (0..12).collect::<Vec<u8>>()); }
+}
+
+// ------------------------------------------------------------------ upgrade 17: duels that can end in a draw
+
+/// A three-outcome duel market (pet A, pet B, draw) opened as the brain does, on duel 31, 3 v 1.
+fn draw_market(c: &mut Contract, b: u128, prices: Option<Vec<u32>>) -> u64 {
+    ctx(brain(), 0, T0);
+    let (a, z, close, barred) = ("3".to_string(), "1".to_string(), U64(T0 + 2 * HOUR), vec![owner_a()]);
+    let _ = c.create_duel_market(U64(31), a.clone(), z.clone(), close, U128(b), barred.clone(), prices.clone(), Some(true));
+    let record = serde_json::json!({ "id": 31, "pet_a": a, "pet_b": z, "status": "accepted" });
+    c.open_duel_market(U64(31), a, z, close, U128(b), barred, prices, Some(true), Some(Some(record))).0
+}
+
+#[test]
+fn u17_a_duel_market_can_open_with_a_draw_outcome() {
+    let mut c = setup();
+    assert!(c.duel_draw_outcome());
+    let id = draw_market(&mut c, NEAR / 4, None);
+    let m = c.get_market(U64(id)).unwrap();
+    assert_eq!(m.outcomes, vec!["3".to_string(), "1".into(), "draw".into()]);
+    assert!(m.question.contains("or is it a draw"), "{}", m.question);
+    // even odds over three outcomes: the house stakes b ln 3
+    let r = m.max_house_loss.0;
+    assert!(r > NEAR / 4 * 109 / 100 && r < NEAR / 4 * 110 / 100, "b ln 3: {}", r);
+    // the draw can be backed like any pet
+    let p = buy(&mut c, alice(), id, 2, NEAR, T0 + 1);
+    assert!(p.shares[2].0 > 0);
+    assert!(panics(&mut c, |c| { buy(c, alice(), id, 3, NEAR, T0 + 1); }), "no fourth outcome");
+    // without draw, or with draw: false, a duel market is two-way as before
+    ctx(brain(), 0, T0);
+    let two = open_duel(&mut c, U64(32), "4".into(), "5".into(), U64(T0 + 2 * HOUR), U128(NEAR / 4), vec![]);
+    assert_eq!(c.get_market(U64(two)).unwrap().outcomes.len(), 2);
+    ctx(brain(), 0, T0);
+    let record = serde_json::json!({ "id": 33, "pet_a": "6", "pet_b": "7", "status": "accepted" });
+    let off = c.open_duel_market(U64(33), "6".into(), "7".into(), U64(T0 + 2 * HOUR), U128(NEAR / 4), vec![], None, Some(false), Some(Some(record))).0;
+    assert_eq!(c.get_market(U64(off)).unwrap().outcomes.len(), 2);
+}
+
+#[test]
+fn u17_draw_prices_have_three_entries_each_at_least_five_percent() {
+    let mut c = setup();
+    assert!(panics(&mut c, |c| { draw_market(c, NEAR / 4, Some(vec![500_000, 500_000])); }), "one price per outcome");
+    assert!(panics(&mut c, |c| { draw_market(c, NEAR / 4, Some(vec![480_000, 480_000, 40_000])); }), "a 4% draw is refused");
+    assert!(panics(&mut c, |c| { draw_market(c, NEAR / 4, Some(vec![900_000, 60_000, 40_000])); }), "a 4% pet is refused");
+    assert!(panics(&mut c, |c| { draw_market(c, NEAR / 4, Some(vec![400_000, 400_000, 100_000])); }), "must add up to 100%");
+    let id = draw_market(&mut c, NEAR / 4, Some(vec![450_000, 450_000, 100_000]));
+    let m = c.get_market(U64(id)).unwrap();
+    assert_eq!(m.outcomes.len(), 3);
+    // the true worst case is the draw at 10% winning: b ln 10
+    let r = m.max_house_loss.0;
+    assert!(r > NEAR / 4 * 230 / 100 && r < NEAR / 4 * 231 / 100, "b ln 10: {}", r);
+}
+
+#[test]
+fn u17_draw_is_an_outcome_only_as_the_third_of_a_duel_market() {
+    let mut c = setup();
+    // a pet named "draw" in a two-way duel, or first in a three-way one, is not a pet id
+    let rec = |a: &str, z: &str| Some(Some(serde_json::json!({ "id": 40, "pet_a": a, "pet_b": z, "status": "accepted" })));
+    assert!(panics(&mut c, |c| { ctx(brain(), 0, T0); c.open_duel_market(U64(40), "draw".into(), "1".into(), U64(T0 + 2 * HOUR), U128(NEAR / 4), vec![], None, None, rec("draw", "1")); }), "two-way");
+    assert!(panics(&mut c, |c| { ctx(brain(), 0, T0); c.open_duel_market(U64(40), "draw".into(), "1".into(), U64(T0 + 2 * HOUR), U128(NEAR / 4), vec![], None, Some(true), rec("draw", "1")); }), "draw twice");
+    // nor in a tournament field
+    assert!(panics(&mut c, |c| { ctx(brain(), 0, T0); c.create_tournament_market("W45".into(), vec!["1".into(), "2".into(), "draw".into()], U64(T0 + 2 * HOUR), U128(NEAR / 4), None, None, None, None, None, None); }), "tournament");
+}
+
+#[test]
+fn u17_an_arena_draw_resolves_a_draw_market_to_the_draw() {
+    let mut c = setup();
+    let id = draw_market(&mut c, NEAR / 4, None);
+    let d = buy(&mut c, alice(), id, 2, NEAR, T0 + 1);
+    buy(&mut c, bob(), id, 0, NEAR, T0 + 2);
+    buy(&mut c, carol(), id, 1, NEAR / 2, T0 + 3);
+    sealed(&mut c, id);
+    let draw_fees = c.markets.get(&id).unwrap().fee_pets[2];
+    let (f3, f1) = (c.markets.get(&id).unwrap().fee_pets[0], c.markets.get(&id).unwrap().fee_pets[1]);
+    assert!(draw_fees > 0);
+    ctx(accounts(0), 0, T0 + 3 * HOUR);
+    assert_eq!(c.settle_from_duel(U64(id), Some(Some(settled("Draw", &H[..64])))), "resolved: a draw");
+    let m = c.get_market(U64(id)).unwrap();
+    assert_eq!((m.status, m.winner), (Status::Resolved, Some(2)));
+    assert_eq!(c.position(U64(id), alice()).unwrap().claimable.0, d.shares[2].0, "the draw's backers are paid a NEAR a share");
+    assert_eq!(c.position(U64(id), bob()).unwrap().claimable.0, 0);
+    assert_eq!(c.position(U64(id), carol()).unwrap().claimable.0, 0);
+    // the draw's fees are shared by the two pets, the odd yocto to the first; no pet called "draw" earns any
+    assert_eq!(c.pet_fees_of("3".into()).0, f3 + draw_fees - draw_fees / 2);
+    assert_eq!(c.pet_fees_of("1".into()).0, f1 + draw_fees / 2);
+    assert_eq!(c.pet_fees_of("draw".into()).0, 0);
+    assert_eq!(c.book().reserved.0, 0);
+    ctx(alice(), 0, T0 + 4 * HOUR);
+    let _ = c.claim(U64(id));
+}
+
+#[test]
+fn u17_a_win_on_a_draw_market_pays_the_pet_backers() {
+    let mut c = setup();
+    for (w, i) in [("A", 0u8), ("b", 1u8)] {
+        let id = draw_market(&mut c, NEAR / 4, None);
+        let p = buy(&mut c, alice(), id, i, NEAR, T0 + 1);
+        buy(&mut c, bob(), id, 2, NEAR, T0 + 2);
+        sealed(&mut c, id);
+        ctx(accounts(0), 0, T0 + 3 * HOUR);
+        assert_eq!(c.settle_from_duel(U64(id), Some(Some(settled(w, &H[..64])))), "resolved", "{}", w);
+        assert_eq!(c.get_market(U64(id)).unwrap().winner, Some(i));
+        assert_eq!(c.position(U64(id), alice()).unwrap().claimable.0, p.shares[i as usize].0);
+        assert_eq!(c.position(U64(id), bob()).unwrap().claimable.0, 0, "the draw lost");
+    }
+}
+
+#[test]
+fn u17_every_void_path_still_voids_a_draw_market() {
+    let mut c = setup();
+    for (case, duel, ts) in [
+        ("no such duel", Some(None)),
+        ("cancelled", Some(Some(serde_json::json!({ "pet_a": "3", "pet_b": "1", "status": "cancelled" })))),
+        ("other riddle", Some(Some(settled("Draw", &"1".repeat(64))))),
+        ("other pets", Some(Some(serde_json::json!({ "pet_a": "9", "pet_b": "1", "status": "settled", "winner": "Draw", "riddle_hash": &H[..64] })))),
+        ("unknown winner", Some(Some(settled("C", &H[..64])))),
+        ("no winner", Some(Some(serde_json::json!({ "pet_a": "3", "pet_b": "1", "status": "settled", "riddle_hash": &H[..64] })))),
+        ("settled early", Some(Some(serde_json::json!({ "pet_a": "3", "pet_b": "1", "status": "settled", "winner": "Draw", "riddle_hash": &H[..64], "settled_at": T0 + HOUR })))),
+        ("late", Some(Some(serde_json::json!({ "pet_a": "3", "pet_b": "1", "status": "accepted" })))),
+    ].into_iter().map(|(a, b)| (a, b, if a == "late" { T0 + 30 * HOUR } else { T0 + 3 * HOUR })) {
+        let id = draw_market(&mut c, NEAR / 4, None);
+        buy(&mut c, alice(), id, 2, NEAR, T0 + 1);
+        buy(&mut c, bob(), id, 0, NEAR / 2, T0 + 2);
+        sealed(&mut c, id);
+        ctx(accounts(0), 0, ts);
+        let out = c.settle_from_duel(U64(id), duel);
+        assert!(out.starts_with("void"), "{}: {}", case, out);
+        assert_eq!(c.get_market(U64(id)).unwrap().status, Status::Void, "{}", case);
+        assert_eq!(c.position(U64(id), alice()).unwrap().claimable.0, NEAR - POSITION_STORAGE, "{}: refund in full", case);
+        assert_eq!(c.position(U64(id), bob()).unwrap().claimable.0, NEAR / 2 - POSITION_STORAGE, "{}", case);
+    }
+    // never sealed: void a day after the bell, even on a reported draw
+    let id = draw_market(&mut c, NEAR / 4, None);
+    buy(&mut c, alice(), id, 2, NEAR, T0 + 1);
+    ctx(accounts(0), 0, T0 + 2 * NS_DAY);
+    assert!(c.settle_from_duel(U64(id), Some(Some(settled("Draw", &H[..64])))).starts_with("void"));
 }
