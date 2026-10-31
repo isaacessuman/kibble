@@ -161,7 +161,7 @@ const NAV_GROUPS: NavGroup[] = [
   ] },
   { id: "arena", label: "Arena", entries: [
     { label: "Arena", href: "/arena", desc: "Riddle duels for real kibble", img: "/town/places/arena.jpg" },
-    { label: "Tournament", href: "/tournament", desc: "Sundays, the eight highest-level pets", img: "/pets/cat-crown.webp" },
+    { label: "Tournament", href: "/tournament", desc: "Sundays: a riddle bracket for a cup", img: "/pets/cat-crown.webp" },
     { label: "Leaderboard", href: "/leaderboard", desc: "Who leads, who is hungry", img: "/pets/bot-fed.webp" },
   ] },
   { id: "odds", label: "Kibble Odds", entries: [

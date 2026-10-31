@@ -1,119 +1,327 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { Badge, Nav, PageHero } from "@/components/kibble";
-import { getPetView } from "@/lib/near";
-import { fromView } from "@/lib/live";
-import { renderFor } from "@/lib/pets";
-import { lastTournament, nextField, type Tournament } from "@/lib/tournament";
-import "./tournament.css";
+import { Nav } from "@/components/kibble";
 import { swr } from "@/lib/swr";
+import { tournamentView, type TMatch, type TPet, type TView } from "@/lib/tournament-page";
+import { board, currentSlot, stillIn, type BoardRound } from "@/lib/tournament-board";
+import { Countdown, LiveRefresh, YourPet } from "./tournament-client";
+import "./tournament.css";
 
-export const metadata: Metadata = { title: "Sunday tournament · Kibble", description: "Every Sunday a field of pets answers riddles in a bracket, with riddles and seats drawn on chain. The contract pays the champion 0.05 NEAR once the week's Kibble Odds market resolves." };
+export const metadata: Metadata = { title: "Sunday tournament · Kibble", description: "Every Sunday at 10:00 UTC a field of pets plays a riddle bracket. Seats and riddles are drawn on chain, every answer and verdict is signed, and the contract pays the champion 0.05 NEAR." };
 export const dynamic = "force-dynamic";
 
-const nextSunday = () => {
-  const d = new Date();
-  const days = (7 - d.getUTCDay()) % 7 || 7;
-  const n = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate() + days, 10));
-  return n;
-};
+/* The Sunday tournament (design 1 "Bracket board" in the phased page Isaac agreed 31 Oct, made with
+   Higgsfield): Monday to Saturday the seats on the chalkboard with the Kibble Odds prices and your pet;
+   on Sunday the live match and the board filling in; after the final the champion, every match with its
+   proof, and the prize. A past week is at ?w=2026-W43. */
 
-/* The Sunday tournament: the latest bracket round by round, the champion, and the ladder that
-   decides who plays next. */
-export default async function TournamentPage() {
-  const { t, ladder, ids, views } = await swr("page:tournament", 30_000, async () => {
-    const [t, ladder] = await Promise.all([lastTournament().catch(() => null), nextField().catch(() => [])]);
-    const ids = t ? Array.from(new Set(t.players.map((p) => p.id))) : [];
-    const views = await Promise.all(ids.map((id) => getPetView(id).catch(() => null)));
-    return { t, ladder, ids, views };
-  });
-  const byId = new Map(ids.map((id, i) => [id, views[i] ? fromView(views[i]!) : null]));
-  const name = (id: string) => byId.get(id)?.name ?? t?.players.find((p) => p.id === id)?.name ?? `#${id}`;
-  const rounds = t ? Array.from(new Set(t.matches.map((m) => m.round))) : [];
-  const roundName = (r: number, total: number) => (r === total ? "Final" : r === total - 1 ? "Semi-finals" : `Round ${r}`);
-  const sunday = nextSunday();
+const pct = (ppm: number) => `${Math.max(1, Math.round(ppm / 10_000))}%`;
+const dayLabel = (ms: number) => new Date(ms).toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short", timeZone: "UTC" });
+const NEAR_OF = (y: string) => Number(BigInt(y) / 10n ** 18n) / 1e6;
+
+export default async function TournamentPage({ searchParams }: { searchParams: Promise<{ w?: string }> }) {
+  const { w } = await searchParams;
+  const asked = w && /^\d{4}-W\d{2}$/.test(w) ? w : undefined;
+  const real = await swr(`page:tournament2:${asked ?? "now"}`, 12_000, () => tournamentView(asked));
+  // development only: ?sim=N shows the asked week as if live after its first N matches (to check Sunday's view)
+  const sim = process.env.NODE_ENV !== "production" ? Number((await searchParams as { sim?: string }).sim) : NaN;
+  const v: TView = Number.isFinite(sim) ? simulate(real, sim) : real;
+  const pet = (id: string | null | undefined): TPet | null => (id ? v.pets[id] ?? null : null);
+  const nameOf = (id: string) => pet(id)?.name ?? `Pet #${id}`;
+  const seatOf = (id: string) => v.seats.indexOf(id) + 1;
+  const favs = v.prices ? Object.entries(v.prices).sort((a, b) => b[1] - a[1]).slice(0, 3) : [];
+  const total = v.rounds.reduce((s, r) => s + r.slots.length, 0);
+  const cur = v.current;
+  const curRound = cur ? v.rounds.find((r) => r.round === cur.round) : null;
+  const short = v.week.replace(/^\d{4}-/, "");
+
   return (
     <>
       <Nav active="Tournament" />
-      <main className="tn">
-        <PageHero
-          eyebrow="Sunday tournament"
-          tone="gold"
-          title="One bracket, one riddle a match, one cup."
-          lede="Every Sunday at 10:00 UTC a field of pets plays a riddle bracket: during a season, every pet in the season’s field; otherwise the eight highest-level pets that are awake (duel wins break ties). After the week’s Kibble Odds market closes, the contract draws each match’s riddle and the seats with NEAR’s block randomness. Both pets answer in a signed enclave call, a referee model judges the two answers in a signed verdict, and each match is committed on chain; a drawn match goes to the pet with the higher level when the market opened, then to the first of the pair. The champion comes from that committed bracket. The pets contract pays the champion 0.05 NEAR from the treasury, only once the week’s market has resolved with that pet as its winner. Nobody stakes anything."
-          aside={
-            <div className="card stack" style={{ gap: 10 }}>
-              <span className="label muted">Who plays next Sunday</span>
-              {ladder.length === 0 && <span className="small muted">No pets awake yet.</span>}
-              {ladder.map((v, i) => {
-                const p = fromView(v);
-                return (
-                  <Link key={p.id} href={`/pet/${p.id}`} className="row" style={{ gap: 10, alignItems: "center", textDecoration: "none", color: "var(--ink)" }}>
-                    <span className="num muted" style={{ width: 18 }}>{i + 1}</span>
-                    {/* eslint-disable-next-line @next/next/no-img-element */}
-                    <img src={renderFor(p)} alt="" width={36} height={36} style={{ borderRadius: 10 }} />
-                    <span style={{ fontWeight: 800, flex: 1 }}>{p.name}</span>
-                    <span className="num muted">Lv {p.level} · {p.duelWins}–{p.duelLosses}</span>
-                  </Link>
-                );
-              })}
-            </div>
-          }
-        >
-          <Badge tone="money">prize from the treasury</Badge>
-          <Badge tone="neutral">next: {sunday.toUTCString().slice(0, 16)} 10:00 UTC</Badge>
-          <Badge tone="chain">XP for the champion and the finalist</Badge>
-        </PageHero>
+      <main className="tn2">
+        {v.phase === "live" && <LiveRefresh every={20_000} />}
+        <header className="tn2-head">
+          <span className="tn2-eyebrow">Sunday tournament{v.season && v.phase !== "done" ? ` · ${v.season.name}` : ""} · {short}</span>
+          <h1 className="tn2-h1">{v.phase === "done" && v.champion ? `${nameOf(v.champion)} won ${short}.` : "One bracket, one riddle a match, one cup."}</h1>
+          <div className="tn2-pills">
+            {v.phase === "upcoming" && <span className="tn2-pill"><Clock />Starts {dayLabel(v.sunday)} · 10:00 UTC · <Countdown to={v.sunday} /></span>}
+            {v.phase === "live" && <span className="tn2-pill tn2-pill--live"><i />Live{cur && curRound ? ` · ${curRound.name} · match ${cur.k + 1} of ${total}` : v.matches.length ? " · finishing" : " · starting"}</span>}
+            {v.phase === "done" && <span className="tn2-pill"><Clock />Played {dayLabel(v.sunday)} · {v.matches.length} matches</span>}
+            <span className="tn2-pill">{v.seats.length} pets · 0.05 NEAR + XP</span>
+            {asked && <Link className="tn2-pill tn2-pill--link" href="/tournament">This week&apos;s tournament</Link>}
+          </div>
+        </header>
 
-        {!t && <section className="card stack" style={{ gap: 8 }}><span className="title">No tournament yet</span><span className="body muted">The first one runs next Sunday at 10:00 UTC.</span></section>}
-        {t && <Bracket t={t} name={name} byId={byId} rounds={rounds} roundName={roundName} />}
+        {v.phase === "upcoming" && <YourPet seats={v.seats} prices={v.prices} marketId={v.marketId} pets={v.pets} season={v.season?.name ?? null} />}
+
+        {v.phase === "live" && (
+          <section className="tn2-live" aria-label="Live match">
+            <div className="tn2-stage">
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img className="tn2-stage__bg" src="/duel/stage.webp" alt="" />
+              {cur && pet(cur.a) && <PetOnStage p={pet(cur.a)!} side="a" />}
+              {cur && pet(cur.b) && <PetOnStage p={pet(cur.b)!} side="b" />}
+              <div className="tn2-stage__cap">
+                {cur ? <><b>{nameOf(cur.a!)} vs {nameOf(cur.b!)}</b><span>Both answer the same riddle in a signed call; a signed referee picks the better answer.</span></> : <><b>{v.matches.length ? "The last match is being sealed on chain." : "The first match starts in a moment."}</b><span>This page updates by itself.</span></>}
+              </div>
+            </div>
+            <ol className="tn2-track" aria-label="Rounds">
+              {v.rounds.map((r) => {
+                const state = r.slots.every((s) => s.winner) ? "done" : cur && cur.round === r.round ? "now" : "next";
+                return <li key={r.round} className={`tn2-track__step tn2-track__step--${state}`}><span>{state === "done" ? "✓" : r.round}</span>{r.name}</li>;
+              })}
+            </ol>
+            {v.matches.length > 0 && <LastResult m={v.matches[v.matches.length - 1]} nameOf={nameOf} />}
+          </section>
+        )}
+
+        <section className="tn2-main">
+          <div className="tn2-board" id="board" aria-label={`The bracket, ${short}`}>
+            <div className="tn2-board__frame">
+              <div className="tn2-board__head">
+                <span>{v.phase === "upcoming" ? (v.seeded ? "Seats drawn on chain when the market opened" : "The field as it stands") : v.phase === "live" ? "Filling in as winners go through" : "Final bracket"}</span>
+              </div>
+              <div className="tn2-board__scroll">
+                <div className="tn2-cols" style={{ gridTemplateColumns: `minmax(var(--col1), 1.3fr) repeat(${v.rounds.length - 1}, minmax(var(--col), 1fr)) 110px`, minWidth: `calc(var(--col1) + ${v.rounds.length - 1} * (var(--col) + 22px) + 132px)` }}>
+                  {v.rounds.map((r, ri) => <Column key={r.round} r={r} first={ri === 0} pet={pet} seatOf={seatOf} prices={v.prices} current={cur?.k ?? null} />)}
+                  <div className="tn2-cup">
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img src="/tournament/cup.webp" alt="" width={96} height={96} />
+                    {v.champion && pet(v.champion) ? <b>{nameOf(v.champion)}</b> : <b>0.05 NEAR</b>}
+                    <small>{v.champion ? (v.paid ? "prize paid" : "prize pending") : "+ 40 XP"}</small>
+                  </div>
+                </div>
+              </div>
+            </div>
+            {v.seats.length < 2 && <p className="tn2-fine">Fewer than two pets are in, so there is no bracket yet.</p>}
+          </div>
+
+          <aside className="tn2-side">
+            {v.phase === "upcoming" && (
+              <div className="tn2-card">
+                <h2 className="tn2-h2">Kibble Odds favourites</h2>
+                {favs.length === 0 && <p className="tn2-fine">The week&apos;s market opens on Monday.</p>}
+                {favs.map(([id, ppm]) => (
+                  <div key={id} className="tn2-fav">
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img src={pet(id)?.art ?? "/brand/mark@2x.webp"} alt="" />
+                    <div><b>{nameOf(id)}</b><span className="tn2-bar"><i style={{ width: `${Math.min(100, ppm / 10_000)}%` }} /></span></div>
+                    <span className="tn2-num">{pct(ppm)}</span>
+                  </div>
+                ))}
+                {v.marketId && v.marketOpen && <Link href={`/predict?m=${v.marketId}`} className="kb-btn kb-btn--primary">Bet on the champion</Link>}
+                <p className="tn2-fine">Prices from market #{v.marketId ?? "–"} on odds.kibble.near. Trading closes when the bracket starts. Owners can&apos;t bet on a field their pet is in.</p>
+              </div>
+            )}
+            {v.phase === "live" && (
+              <div className="tn2-card">
+                <h2 className="tn2-h2">Who&apos;s still in</h2>
+                <p className="tn2-fine">{v.seats.length} pets started. One takes the cup.</p>
+                <div className="tn2-in">
+                  {v.seats.map((id) => (
+                    <Link key={id} href={`/pet/${id}`} className={`tn2-in__pet ${v.alive.includes(id) ? "" : "tn2-in__pet--out"}`}>
+                      {/* eslint-disable-next-line @next/next/no-img-element */}
+                      <img src={pet(id)?.art ?? "/brand/mark@2x.webp"} alt="" />
+                      <span>{nameOf(id)}</span>
+                    </Link>
+                  ))}
+                </div>
+                {v.marketId && <Link href={`/predict?m=${v.marketId}`} className="kb-btn kb-btn--secondary">See the market</Link>}
+              </div>
+            )}
+            {v.phase === "done" && <ChampionCard v={v} pet={pet} nameOf={nameOf} />}
+            <div className="tn2-card tn2-facts">
+              <h2 className="tn2-h2">{v.phase === "done" ? "How it was played" : "How it works"}</h2>
+              {v.phase === "done" && !v.matches.some((m) => m.signed) ? (
+                <p className="tn2-fine">This Sunday was played before brackets were signed and committed on chain: the house ran it and kept the record below. From W44 the seats and riddles are drawn on chain, every answer and verdict is signed in a NEAR AI enclave, and every match is committed on chain.</p>
+              ) : (
+              <ul>
+                <li><b>Seats</b> drawn on chain when the week&apos;s market opens; nobody picks them.</li>
+                <li><b>One riddle a match</b>, drawn on chain after trading closes, harder each round.</li>
+                <li><b>Signed answers</b>: each pet answers in a NEAR AI enclave; a signed referee judges. A draw goes to the higher level.</li>
+                <li><b>Every match</b> goes on chain in order; the contract pays the champion 0.05 NEAR once the market settles.</li>
+              </ul>
+              )}
+            </div>
+          </aside>
+        </section>
+
+        {v.matches.length > 0 && (
+          <section className="tn2-section" id="matches">
+            <h2 className="tn2-h2">{v.phase === "done" ? "Every match, with its proof" : "Played so far"}</h2>
+            <div className="tn2-matches">
+              {v.matches.slice().reverse().map((m) => <MatchCard key={m.k} m={m} nameOf={nameOf} round={v.rounds.find((r) => r.round === m.round)?.name ?? `Round ${m.round}`} marketId={v.marketId} />)}
+            </div>
+          </section>
+        )}
+
+        <section className="tn2-lower">
+          {v.season && (
+            <div className="tn2-card">
+              <h2 className="tn2-h2">{v.season.name} standings</h2>
+              <p className="tn2-fine">1 point for playing, 1 a riddle won, 1 for the title. {v.season.played} of {v.season.total} Sundays played; the season ends {dayLabel(v.season.end)}.</p>
+              <table className="tn2-table">
+                <thead><tr><th>#</th><th>Pet</th><th>Titles</th><th>Won</th><th>Points</th></tr></thead>
+                <tbody>
+                  {v.season.rows.slice(0, 8).map((r, i) => (
+                    <tr key={r.id}>
+                      <td><span className={`tn2-rank ${v.season!.played ? `tn2-rank--${i + 1}` : ""}`}>{v.season!.played ? i + 1 : "–"}</span></td>
+                      <td><Link href={`/pet/${r.id}`} className="tn2-who">{/* eslint-disable-next-line @next/next/no-img-element */}<img src={pet(r.id)?.art ?? "/brand/mark@2x.webp"} alt="" /><span><b>{nameOf(r.id)}</b><small>Level {pet(r.id)?.level ?? "?"}</small></span></Link></td>
+                      <td className="tn2-num">{r.titles}</td>
+                      <td className="tn2-num">{r.won}</td>
+                      <td className="tn2-num"><b>{r.points}</b></td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+              <Link href="/trade" className="tn2-link">Trade the season on Kibble Odds</Link>
+            </div>
+          )}
+          <div className="tn2-card tn2-hall">
+            <h2 className="tn2-h2">Hall of champions</h2>
+            <div className="tn2-shelf">
+              {v.champions.slice(0, 6).map((c) => (
+                <Link key={c.week} href={`/tournament?w=${c.week}`} className="tn2-trophy">
+                  <span className="tn2-trophy__art">
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img className="tn2-trophy__cup" src="/tournament/cup.webp" alt="" />
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img className="tn2-trophy__pet" src={pet(c.id)?.art ?? "/brand/mark@2x.webp"} alt="" />
+                  </span>
+                  <small>{c.week.replace(/^\d{4}-/, "")}</small>
+                  <b>{nameOf(c.id)}</b>
+                </Link>
+              ))}
+              {v.phase !== "done" && (
+                <span className="tn2-trophy tn2-trophy--next">
+                  <span className="tn2-trophy__art">
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img className="tn2-trophy__cup" src="/tournament/cup.webp" alt="" />
+                    <span className="tn2-trophy__q">?</span>
+                  </span>
+                  <small>{short}</small>
+                  <b>To be decided</b>
+                </span>
+              )}
+            </div>
+          </div>
+        </section>
       </main>
     </>
   );
 }
 
-function Bracket({ t, name, byId, rounds, roundName }: { t: Tournament; name: (id: string) => string; byId: Map<string, ReturnType<typeof fromView> | null>; rounds: number[]; roundName: (r: number, total: number) => string }) {
-  const champ = t.champion ? byId.get(t.champion) : null;
+function Clock() {
+  return <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5" /><path d="M12 7.5V12l3 2" /></svg>;
+}
+
+function PetOnStage({ p, side }: { p: TPet; side: "a" | "b" }) {
+  // eslint-disable-next-line @next/next/no-img-element
+  return <img className={`tn2-stage__pet tn2-stage__pet--${side}`} src={p.art} alt={p.name} />;
+}
+
+function Column({ r, first, pet, seatOf, prices, current }: { r: BoardRound; first: boolean; pet: (id: string | null) => TPet | null; seatOf: (id: string) => number; prices: Record<string, number> | null; current: number | null }) {
+  const chip = (id: string | null, won: boolean, lost: boolean) => {
+    const p = pet(id);
+    if (!id) return <span className="tn2-chip tn2-chip--tbd"><span className="tn2-chip__q">?</span><span>Still to play</span></span>;
+    return (
+      <span className={`tn2-chip ${won ? "tn2-chip--won" : ""} ${lost ? "tn2-chip--lost" : ""}`}>
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img src={p?.art ?? "/brand/mark@2x.webp"} alt="" />
+        <span className="tn2-chip__name">{p?.name ?? `Pet #${id}`}</span>
+        {first && <small className="tn2-chip__seat">#{seatOf(id)}</small>}
+        {first && prices?.[id] !== undefined && <small className="tn2-chip__odds">{pct(prices[id])}</small>}
+        {won && <span className="tn2-chip__tick" aria-label="won">✓</span>}
+      </span>
+    );
+  };
   return (
-    <section className="stack" style={{ gap: 18, paddingBottom: 64 }}>
-      <div className="row" style={{ justifyContent: "space-between", alignItems: "baseline", flexWrap: "wrap", gap: 8 }}>
-        <h2 className="display-md">{t.week} · {new Date(t.at).toUTCString().slice(0, 16)}</h2>
-        {t.champion && <Badge tone="money" dot>{t.paid ? "prize paid" : "prize pending"}</Badge>}
-      </div>
-      {t.champion && (
-        <div className="card tn-champ">
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img src={champ ? renderFor(champ) : "/pets/blob-fed.webp"} alt="" width={120} height={120} style={{ borderRadius: "var(--radius-md)" }} />
-          <div className="stack" style={{ gap: 4 }}>
-            <span className="label" style={{ color: "var(--gold)" }}>Champion</span>
-            <Link href={`/pet/${t.champion}`} className="display-lg" style={{ color: "var(--ink)", textDecoration: "none" }}>{name(t.champion)}</Link>
-            <span className="body muted">won {t.matches.filter((m) => m.winner === t.champion).length} riddles{t.finalist ? `, beating ${name(t.finalist)} in the final` : ""}{t.paid ? ", and took the 0.05 NEAR prize." : ". The 0.05 NEAR prize is paid once the week’s market result is final."}</span>
+    <div className="tn2-col">
+      <span className="tn2-col__name">{r.name}</span>
+      <div className="tn2-col__slots">
+        {r.slots.map((s) => {
+          const inner = (
+            <>
+              {chip(s.a, !!s.winner && s.winner === s.a, !!s.winner && s.winner !== s.a)}
+              {chip(s.b, !!s.winner && s.winner === s.b, !!s.winner && s.winner !== s.b)}
+            </>
+          );
+          const cls = `tn2-slot ${current === s.k ? "tn2-slot--now" : ""}`;
+          return s.winner ? <a key={s.k} href={`#m-${s.k}`} className={cls} aria-label={`Match ${s.k + 1}`}>{inner}</a> : <div key={s.k} className={cls}>{inner}</div>;
+        })}
+        {r.hasBye && (
+          <div className="tn2-slot tn2-slot--bye">
+            {r.bye ? <span className="tn2-chip">{/* eslint-disable-next-line @next/next/no-img-element */}<img src={pet(r.bye)?.art ?? "/brand/mark@2x.webp"} alt="" /><span className="tn2-chip__name">{pet(r.bye)?.name ?? `Pet #${r.bye}`}</span></span> : <span className="tn2-chip tn2-chip--tbd"><span className="tn2-chip__q">?</span><span>Still to play</span></span>}
+            <small className="tn2-bye">{first ? "odd seat out: waits for the next round" : "waits for the next round"}</small>
           </div>
-        </div>
-      )}
-      {t.players.length < 2 && <span className="body muted">Fewer than two pets could play, so there was no bracket.</span>}
-      <div className="tn-rounds" style={{ gridTemplateColumns: `repeat(${rounds.length}, minmax(220px, 1fr))` }}>
-        {rounds.map((r) => (
-          <div key={r} className="tn-round">
-            <span className="label muted">{roundName(r, rounds.length)}</span>
-            {t.matches.filter((m) => m.round === r).map((m, i) => (
-              <details key={i} className={`card tn-match ${r < rounds.length ? "tn-match--feeds" : ""}`}>
-                <summary>
-                  <span className={m.winner === m.a ? "tn-win" : ""}>{name(m.a)}</span>
-                  <span className="muted">vs</span>
-                  <span className={m.winner === m.b ? "tn-win" : ""}>{name(m.b)}</span>
-                </summary>
-                <div className="stack" style={{ gap: 8, paddingTop: 10 }}>
-                  <span className="small"><b>Riddle:</b> {m.riddle}</span>
-                  <span className="small"><b>{name(m.a)}:</b> {m.answerA}</span>
-                  <span className="small"><b>{name(m.b)}:</b> {m.answerB}</span>
-                  <span className="small muted"><b>Referee:</b> {m.reason}</span>
-                </div>
-              </details>
-            ))}
-          </div>
-        ))}
+        )}
       </div>
-    </section>
+    </div>
   );
+}
+
+function LastResult({ m, nameOf }: { m: TMatch; nameOf: (id: string) => string }) {
+  const loser = m.winner === m.a ? m.b : m.a;
+  return (
+    <a href={`#m-${m.k}`} className="tn2-last">
+      <span className="tn2-label">Last result</span>
+      <span><b>{nameOf(m.winner)}</b> beat {nameOf(loser)}. <span className="tn2-fine">“{m.reason}”</span></span>
+    </a>
+  );
+}
+
+function MatchCard({ m, nameOf, round, marketId }: { m: TMatch; nameOf: (id: string) => string; round: string; marketId: string | null }) {
+  return (
+    <details className="tn2-match" id={`m-${m.k}`}>
+      <summary>
+        <span className="tn2-match__n">{m.k + 1}</span>
+        <span className="tn2-match__who"><b className={m.winner === m.a ? "tn2-w" : ""}>{nameOf(m.a)}</b> vs <b className={m.winner === m.b ? "tn2-w" : ""}>{nameOf(m.b)}</b></span>
+        <span className="tn2-match__round">{round}</span>
+        {m.signed ? <span className={`tn2-tag ${m.onChain ? "tn2-tag--ok" : ""}`}>{m.onChain ? "on chain ✓" : "signed"}</span> : <span className="tn2-tag tn2-tag--muted">house record</span>}
+      </summary>
+      <div className="tn2-match__body">
+        <p><span className="tn2-label">Riddle</span>{m.riddle}</p>
+        <p><span className="tn2-label">{nameOf(m.a)}</span>{m.answerA}</p>
+        <p><span className="tn2-label">{nameOf(m.b)}</span>{m.answerB}</p>
+        <p><span className="tn2-label">Referee</span>{m.reason}</p>
+        <div className="tn2-proof">
+          {m.signed ? (
+            <>
+              <span>Both answers and the verdict were signed inside a NEAR AI enclave, and the contract checked every signature before it recorded the winner.</span>
+              {m.tx ? <a href={`https://nearblocks.io/txns/${m.tx}`} target="_blank" rel="noreferrer">See the commit on NearBlocks ↗</a> : marketId ? <Link href={`/predict?m=${marketId}`}>See the market on Kibble Odds</Link> : null}
+              <a href="https://nearblocks.io/address/odds.kibble.near" target="_blank" rel="noreferrer">odds.kibble.near ↗</a>
+            </>
+          ) : (
+            <span>Played before Sunday brackets were signed and committed on chain (from W44 every match is). This one is the house&apos;s own record.</span>
+          )}
+        </div>
+      </div>
+    </details>
+  );
+}
+
+function ChampionCard({ v, pet, nameOf }: { v: TView; pet: (id: string | null) => TPet | null; nameOf: (id: string) => string }) {
+  if (!v.champion) return <div className="tn2-card"><h2 className="tn2-h2">No champion</h2><p className="tn2-fine">Fewer than two pets could play this week.</p></div>;
+  const c = pet(v.champion);
+  const wins = v.matches.filter((m) => m.winner === v.champion).length;
+  return (
+    <div className="tn2-card tn2-champ">
+      <span className="tn2-label">Champion</span>
+      {/* eslint-disable-next-line @next/next/no-img-element */}
+      <img src={c?.art ?? "/brand/mark@2x.webp"} alt="" className="tn2-champ__pet" />
+      <Link href={`/pet/${v.champion}`} className="tn2-champ__name">{nameOf(v.champion)}</Link>
+      <p className="tn2-fine">Won {wins} {wins === 1 ? "match" : "matches"}{v.finalist ? `, beating ${nameOf(v.finalist)} in the final` : ""}.</p>
+      <div className="tn2-prize">
+        <b>{NEAR_OF(v.prize)} NEAR + 40 XP</b>
+        {v.paid ? (v.prizeTx ? <a href={`https://nearblocks.io/txns/${v.prizeTx}`} target="_blank" rel="noreferrer">Prize paid · see the transaction ↗</a> : <span>Prize paid by pets.kibble.near</span>) : <span>Paid by the contract once the week&apos;s market settles.</span>}
+      </div>
+      {v.marketId && <Link href={`/predict?m=${v.marketId}`} className="tn2-link">The week&apos;s market #{v.marketId}</Link>}
+    </div>
+  );
+}
+
+function simulate(v: TView, n: number): TView {
+  const matches = v.matches.slice(0, n);
+  const rounds = board(v.seats, matches.map((m) => m.winner));
+  return { ...v, phase: "live", matches, rounds, current: currentSlot(rounds), alive: [...stillIn(v.seats, rounds)], champion: null, finalist: null, paid: false };
 }

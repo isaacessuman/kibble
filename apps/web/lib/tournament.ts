@@ -140,12 +140,17 @@ export async function commitPending(week: string, marketId: string): Promise<str
     if (!m.proof || b.champion) break;
     const [round, index] = b.next ?? [0, 0];
     if (m.proof.index !== b.bracket.winners.length || round !== m.round) throw new Error(`match ${m.proof.slot} is not the chain's next slot`);
-    await commitMatch(marketId, round, index, m.proof.riddle, draft.seals, m.proof.verdict, m.proof.a, m.proof.b, draft.proofs?.[m.proof.index]);
+    const out = await commitMatch(marketId, round, index, m.proof.riddle, draft.seals, m.proof.verdict, m.proof.a, m.proof.b, draft.proofs?.[m.proof.index]);
+    // the commit's transaction, for the page's proof link (best effort: the chain's bracket is the record)
+    const hash = (out as { transaction?: { hash?: string } } | undefined)?.transaction?.hash;
+    if (hash) await putDoc(matchTxKey(week, m.proof.index), "misc", { hash, at: Date.now() }).catch(() => undefined);
     b = (await upgrade10(marketId))?.market?.bracket ?? b;
   }
   return b.champion;
 }
 const runKey = (week: string) => `misc-tournament-run-${week}`;
+/** Where a committed match's transaction hash is kept (lower case, so the page can list a week's). */
+export const matchTxKey = (week: string, index: number) => `misc-tournament-tx-${week.toLowerCase()}-${index}`;
 /** Where the signed path keeps each answer and verdict once given (lib/signed-match.ts). */
 const keep: Keep = { get: (key) => getDoc(key), insert: (key, data) => insertDoc(key, "misc", data) };
 
@@ -319,8 +324,9 @@ async function fieldOf(week: string, sunday: number): Promise<PetView[]> {
         .slice(0, SIZE);
 }
 
-type Pay = PrizeClaim & { champion: string; finalist?: string | null; error?: string };
+export type Pay = PrizeClaim & { champion: string; finalist?: string | null; error?: string; /** the award's transaction, once sent */ tx?: string };
 const payKey = (week: string) => `misc-tournament-paid-${week}`;
+export const prizeOf = (week: string) => getDoc<Pay>(payKey(week));
 /** The champion's Sunday titles on chain (the contract adds one with every tournament award), or null
     before the looks contract, or when it can't be read. */
 async function titlesOf(petId: string): Promise<number | null> {
@@ -345,7 +351,8 @@ async function payPrize(week: string, claim: Pay, winner: string): Promise<boole
   await putDoc(payKey(week), "misc", sent);
   try {
     // the contract calls Odds' get_market and pays in its callback: room for both
-    await brainForPets().call(PETS, "award", { pet_id: winner, amount: PRIZE, reason: `tournament:${week}`, market_id: claim.marketId }, { gas: "100 Tgas" });
+    const out = await brainForPets().call(PETS, "award", { pet_id: winner, amount: PRIZE, reason: `tournament:${week}`, market_id: claim.marketId }, { gas: "100 Tgas" });
+    sent.tx = (out as { transaction?: { hash?: string } } | undefined)?.transaction?.hash;
   } catch (e) {
     await putDoc(payKey(week), "misc", { ...sent, state: "failed", at: Date.now(), error: e instanceof Error ? e.message.slice(0, 200) : "failed" } satisfies Pay).catch(() => undefined);
     return false;
