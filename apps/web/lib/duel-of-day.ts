@@ -1,11 +1,12 @@
 import "server-only";
-import { getDoc, insertDoc } from "./db";
+import { getDoc, insertDoc, putDoc } from "./db";
 import { getDuel, openDuels, recentDuelTranscripts, type Duel } from "./arena";
 import { getPetView, type PetView } from "./near";
 import { stageArt } from "./pets";
 
 /* Duel of the day (31 Oct): the one duel the arena puts first. A duel live right now always wins the
-   spot; otherwise the day's pick, chosen once a day and kept: the open challenge between the most evenly
+   spot; otherwise the day's pick, chosen once a day and kept: an open challenge between two different
+   species if there is one (the stage should show two kinds of pet), then the most evenly
    matched pets (newest first on a tie), else the day's most recent result. */
 
 export type Featured = {
@@ -35,17 +36,19 @@ export async function duelOfTheDay(now = Date.now()): Promise<Featured | null> {
     const d = await getDuel(id).catch(() => null);
     if (d?.status === "accepted") return describe(d, "live");
   }
-  const kept = await getDoc<{ duelId: number }>(dayKey(now)).catch(() => null);
-  if (kept) {
+  // v2 (31 Oct): picks made before species counted are picked again, once
+  const kept = await getDoc<{ duelId: number; v?: number }>(dayKey(now)).catch(() => null);
+  if (kept && kept.v === 2) {
     const d = await getDuel(kept.duelId).catch(() => null);
     if (d) return describe(d, d.status === "settled" ? "played" : d.status === "accepted" ? "live" : d.status === "open" ? "open" : "played");
   }
   const open = await openDuels().catch(() => [] as Duel[]);
   const views = await Promise.all(open.map(async (d) => ({ d, a: await getPetView(d.pet_a), b: await getPetView(d.pet_b) })));
-  const best = views.filter((x) => x.a && x.b).sort((x, y) => Math.abs(x.a!.level - x.b!.level) - Math.abs(y.a!.level - y.b!.level) || y.d.id - x.d.id)[0];
+  const same = (x: (typeof views)[number]) => (x.a!.species === x.b!.species ? 1 : 0);
+  const best = views.filter((x) => x.a && x.b).sort((x, y) => same(x) - same(y) || Math.abs(x.a!.level - x.b!.level) - Math.abs(y.a!.level - y.b!.level) || y.d.id - x.d.id)[0];
   const pick = best?.d ?? null;
   if (pick) {
-    await insertDoc(dayKey(now), "misc", { duelId: pick.id }).catch(() => false);
+    await (kept ? putDoc(dayKey(now), "misc", { duelId: pick.id, v: 2 }) : insertDoc(dayKey(now), "misc", { duelId: pick.id, v: 2 })).catch(() => false);
     return describe(pick, "open");
   }
   const last = (await recentDuelTranscripts(1).catch(() => []))[0];

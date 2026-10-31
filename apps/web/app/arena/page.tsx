@@ -29,7 +29,9 @@ export default async function Arena() {
     pairs.add(pair);
     lineup.push(slideOf(id, state, a, b));
   };
-  for (const d of open) add(d.id, "open", byId.get(d.pet_a), byId.get(d.pet_b));
+  // two different kinds of pet first, so the stage rarely shows a pair of twins
+  const mixed = (d: Duel) => (byId.get(d.pet_a)?.species !== byId.get(d.pet_b)?.species ? 0 : 1);
+  for (const d of [...open].sort((x, y) => mixed(x) - mixed(y))) add(d.id, "open", byId.get(d.pet_a), byId.get(d.pet_b));
   for (const t of recent) add(t.duelId, "played", byId.get(t.pets.a.id) ?? t.pets.a, byId.get(t.pets.b.id) ?? t.pets.b);
   return (
     <>
