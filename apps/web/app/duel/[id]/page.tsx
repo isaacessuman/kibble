@@ -4,15 +4,21 @@ import { duelDraw, getDuel, readDuelTranscript, type DuelTranscript } from "@/li
 import { duelPick } from "@/lib/duel-pools";
 import { decide, decisionLine, readJudge } from "@/lib/duel-rule";
 import { merkleVerify } from "@/lib/riddle-pool-math";
-import { getPetView } from "@/lib/near";
+import { getPetView, near, PETS } from "@/lib/near";
 import { DuelStage, type DrawCheck } from "./duel-stage";
 
 export const dynamic = "force-dynamic";
 
 export async function generateMetadata({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
-  const t = await readDuelTranscript(Number(id));
-  if (!t) return { title: "Kibble duel" };
+  const t = await readDuelTranscript(Number(id)).catch(() => null);
+  if (!t) {
+    const d = Number.isInteger(Number(id)) ? await getDuel(Number(id)).catch(() => null) : null;
+    if (!d) return { title: "Kibble duel" };
+    const [a, b] = await Promise.all([getPetView(d.pet_a), getPetView(d.pet_b)]);
+    const title = `${a?.name ?? `Pet #${d.pet_a}`} vs ${b?.name ?? `Pet #${d.pet_b}`} · Kibble duel #${d.id}`;
+    return { title, description: d.status === "open" ? "A riddle duel challenge. Accept and watch it live." : "A riddle duel on NEAR, live.", openGraph: { title, type: "website" } };
+  }
   const title = `${t.pets.a.name} vs ${t.pets.b.name} · Kibble duel #${t.duelId}`;
   return { title, description: `Riddle: ${t.riddle.text}`, openGraph: { title, type: "website" }, twitter: { card: "summary", title, site: "@playkibble" } };
 }
@@ -24,12 +30,13 @@ export default async function DuelPage({ params }: { params: Promise<{ id: strin
   if (!Number.isInteger(duelId)) notFound();
   const [duel, transcript] = await Promise.all([getDuel(duelId), readDuelTranscript(duelId)]);
   if (!duel) notFound();
-  const [a, b] = transcript ? [null, null] : await Promise.all([getPetView(duel.pet_a), getPetView(duel.pet_b)]);
+  const owner = (id: string) => (near().view(PETS, "nft_token", { token_id: id }) as Promise<{ owner_id?: string } | null>).then((x) => x?.owner_id ?? "").catch(() => "");
+  const [a, b, oa, ob] = await Promise.all([getPetView(duel.pet_a), getPetView(duel.pet_b), owner(duel.pet_a), owner(duel.pet_b)]);
   const drawCheck = transcript?.signed?.draw ? await checkDraw(duelId, transcript).catch(() => null) : null;
   return (
     <>
       <Nav active="Arena" />
-      <DuelStage duel={duel} transcript={transcript} names={{ a: a?.name ?? duel.pet_a, b: b?.name ?? duel.pet_b }} drawCheck={drawCheck} />
+      <DuelStage duel={duel} transcript={transcript} pets={{ a, b }} owners={{ a: oa, b: ob }} drawCheck={drawCheck} />
     </>
   );
 }

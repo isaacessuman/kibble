@@ -327,7 +327,7 @@ export function PetHome({ pet: initial, history = [], lastReceipt = null, others
               <Strip tone="chain">The bowl is nearly empty. A pet adopted with a code gets one refill of 0.1 NEAR from the shelter. <button type="button" className="small" style={{ background: "none", border: 0, cursor: "pointer", textDecoration: "underline", color: "inherit", padding: 0, font: "inherit" }} onClick={askRefill} disabled={refill === "busy"}>{refill === "busy" ? "Asking the shelter…" : "Ask for it"}</button></Strip>
             )}
             {access?.kind === "owner" && challenge && (
-              <Strip tone="chain">{challenge.from} has challenged {pet.name} to a riddle duel for {(Number(BigInt(challenge.stake) / 1_000_000_000_000_000_000n) / 1_000_000).toFixed(3).replace(/0+$/, "")} NEAR. <a href="/arena">Accept in the arena</a>.</Strip>
+              <Strip tone="chain">{challenge.from} has challenged {pet.name} to a riddle duel for {(Number(BigInt(challenge.stake) / 1_000_000_000_000_000_000n) / 1_000_000).toFixed(3).replace(/0+$/, "")} NEAR. <a href={`/duel/${challenge.id}`}>Accept and watch live</a>.</Strip>
             )}
             {access?.kind === "owner" && <FirstDay pet={pet} talked={msgs.some((m) => m.from === "pet")} onFeed={() => setFeeding(true)} challenge={challenge} />}
             {access?.kind === "owner" && <Wardrobe pet={{ ...pet, outfit }} token={access.token} onDressed={(v) => { absorb(v); router.refresh(); }} />}

@@ -97,6 +97,16 @@ export function useWallet() {
     return out;
   }, []);
 
+  /** Add a function-call key to the connected account (the one-time duel key, lib/duel-key.ts). */
+  const addKey = useCallback(async (accountId: string, publicKey: string, receiverId: string, methodNames: string[], allowance: string) => {
+    const c = await connector();
+    const w = await c.wallet();
+    const out = await w.signAndSendTransaction({ receiverId: accountId, actions: [{ type: "AddKey", params: { publicKey, accessKey: { permission: { receiverId, methodNames, allowance } } } }] });
+    const failure = txFailure(out);
+    if (failure) throw new Error(failure);
+    return out;
+  }, []);
+
   /** Send NEAR to an account. `yocto` as a string. */
   const transfer = useCallback(async (receiverId: string, yocto: string) => {
     const c = await connector();
@@ -111,7 +121,7 @@ export function useWallet() {
     return w.signMessage({ message: p.message, recipient: p.recipient, nonce: p.nonce });
   }, []);
 
-  return { account: current, connect, disconnect, call, callMany, transfer, signMessage };
+  return { account: current, connect, disconnect, call, callMany, addKey, transfer, signMessage };
 }
 
 /** Decimal NEAR (number or string) to yoctoNEAR, exactly, up to 24 decimals. Throws on anything that is not a positive amount. */

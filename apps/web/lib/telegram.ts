@@ -208,6 +208,18 @@ export async function sendPing(chatId: string | number, view: PetView): Promise<
   return sendTelegram(chatId, caption, { parse_mode: "HTML", reply_markup });
 }
 
+/** A challenge at a pet this chat owns: who, the stake, and one button that opens the duel inside Telegram
+    (a web_app button, so the Mini App's wallet and duel key are there); a plain link where Telegram won't
+    take one (groups). */
+export async function sendChallengePing(chatId: string | number, c: { duelId: number; from: string; fromLevel: number; to: string; stake: string }): Promise<boolean> {
+  if (!TOKEN) return false;
+  const near = (Number(BigInt(c.stake) / 1_000_000_000_000_000_000n) / 1_000_000).toFixed(3).replace(/\.?0+$/, "");
+  const text = `<b>${esc(c.from)} wants a riddle duel with ${esc(c.to)}</b>\nLevel ${c.fromLevel} · each puts in ${near} NEAR. Accept and watch it live: the riddle, both answers and the verdict, step by step.`;
+  const url = `${SITE}/duel/${c.duelId}`;
+  if (await sendTelegram(chatId, text, { parse_mode: "HTML", reply_markup: { inline_keyboard: [[{ text: "Accept and watch live", web_app: { url } }]] } })) return true;
+  return sendTelegram(chatId, text, { parse_mode: "HTML", reply_markup: { inline_keyboard: [[{ text: "Accept and watch live", url }]] } });
+}
+
 /** Send today's letter for every subscribed pet, once per chat and pet per day. */
 export async function sendLetters(): Promise<{ sent: number; skipped: number }> {
   if (!TOKEN) return { sent: 0, skipped: 0 };

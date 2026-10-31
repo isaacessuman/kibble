@@ -24,7 +24,7 @@ export function FirstDay({ pet, talked, onFeed, challenge = null }: { pet: Pet; 
     { label: "Feed it", done: pet.fedBy > 0, hint: "From a NEAR wallet, or with USDC on Base or Solana.", action: <Button size="sm" variant="secondary" onClick={onFeed}>Feed</Button> },
     { label: "Walk it around the town", done: flags.town, hint: "Arrow keys or click a place.", action: <Button size="sm" variant="secondary" href="/town">Town</Button> },
     challenge
-      ? { label: `Accept ${challenge.from}'s riddle duel`, done: pet.duelWins + pet.duelLosses > 0, hint: "It challenged you the day you arrived. 0.01 NEAR stake. Both pets answer in the enclave, and the contract checks the signed verdict and settles.", action: <Button size="sm" variant="secondary" href="/arena">Accept</Button> }
+      ? { label: `Accept ${challenge.from}'s riddle duel`, done: pet.duelWins + pet.duelLosses > 0, hint: "It challenged you the day you arrived. 0.01 NEAR stake. Both pets answer in the enclave, and the contract checks the signed verdict and settles.", action: <Button size="sm" variant="secondary" href={challenge.id !== undefined ? `/duel/${challenge.id}` : "/arena"}>Accept</Button> }
       : { label: "Challenge Judge to a riddle duel", done: pet.duelWins + pet.duelLosses > 0, hint: "A small stake, up to 0.05 NEAR against a house pet. The contract checks the signed verdict and settles.", action: <Button size="sm" variant="secondary" href="/arena?opponent=3">Arena</Button> },
     { label: "Race it to today's riddle", done: flags.race, hint: "Win and it earns 20 XP for cheering; lose and it earns 10.", action: <Button size="sm" variant="secondary" href="/race">Race</Button> },
   ];

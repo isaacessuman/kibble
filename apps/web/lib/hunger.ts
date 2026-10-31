@@ -6,7 +6,8 @@ import { formsIndex, settleForm, snapshot } from "./care";
 import { chatOwns, sendPing, subscriptions, telegramConfigured } from "./telegram";
 import { tickSavings } from "./savings";
 import { oddsTick } from "./odds-ops";
-import { expireStaleChallenges } from "./arena";
+import { expireStaleChallenges, openDuels } from "./arena";
+import { notifyChallenge } from "./duel-notify";
 import { pruneArena, retryOwedLegs } from "./arena-prune";
 import { refreshStats } from "./stats";
 import { grantStreakLooks } from "./streak";
@@ -54,8 +55,12 @@ export async function hourlyStep(step: HourlyStep, now = Date.now()): Promise<Re
       const nearfs = await republishPending().catch(() => null);
       return { looked: views.length, hungry, grew, earned, ...(prize ? { prize } : {}), ...(nearfs ? { nearfs } : {}) };
     }
-    case "pings":
-      return { pinged: await pings(now) };
+    case "pings": {
+      // challenges the site didn't announce (house pets, other clients): each open one, once per chat
+      let challenged = 0;
+      for (const d of await openDuels().catch(() => [])) challenged += await notifyChallenge(d).catch(() => 0);
+      return { pinged: await pings(now), challenged };
+    }
     // the weekly riddle factory: a few checked riddles per step until the week has its hundred (lib/riddle-factory.ts)
     case "riddles": {
       const { factoryStep } = await import("./riddle-factory");
