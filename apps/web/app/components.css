@@ -909,3 +909,9 @@ a.card:hover{translate:0 -4px;box-shadow:0 22px 44px rgba(31,26,46,.14)}
 @keyframes kb-bowl-fill{0%{transform:scaleY(.1)}70%,100%{transform:scaleY(1)}}
 @keyframes kb-bowl-drop{0%{transform:translateY(-6px);opacity:0}30%{opacity:1}60%,100%{transform:translateY(0);opacity:1}}
 @media (prefers-reduced-motion:reduce){.kb-bowl-loader__fill{animation:none;transform:scaleY(.6)}.kb-bowl-loader__bit{animation:none}}
+
+/* hero chips that open a page (the pet ledger) */
+.kb-badge-link{text-decoration:none;border-radius:var(--radius-pill);transition:translate .15s ease}
+.kb-badge-link:hover{translate:0 -1px}
+.kb-badge-link:hover .kb-badge{text-decoration:underline}
+.kb-badge-link:focus-visible{outline:2px solid var(--focus);outline-offset:2px}

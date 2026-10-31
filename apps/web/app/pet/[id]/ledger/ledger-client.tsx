@@ -25,8 +25,8 @@ function rowOf(e: Entry): Row {
 
 const ownerRow = (o: Owner): Row => ({ t: o.since, text: `${o.how === "adopted" ? "Adopted by" : "Now owned by"} ${o.owner}${o.how !== "adopted" ? ` (${o.how})` : ""}`, amount: null, tone: "flat", hash: o.hash, kind: "owner" });
 
-export function LedgerClient({ pet, ledger }: { pet: { id: string; name: string }; ledger: PetLedger | null }) {
-  const [filter, setFilter] = useState<Filter>("all");
+export function LedgerClient({ pet, ledger, initial }: { pet: { id: string; name: string }; ledger: PetLedger | null; initial?: string }) {
+  const [filter, setFilter] = useState<Filter>(FILTERS.some(([f]) => f === initial) ? (initial as Filter) : "all");
   const [shown, setShown] = useState(40);
 
   const rows = useMemo(() => {

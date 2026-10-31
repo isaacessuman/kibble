@@ -304,7 +304,7 @@ export function PetHome({ pet: initial, history = [], lastReceipt = null, others
             <h1 className="display-lg">{pet.name}</h1>
             <KibbleBar filled={kibble} amount={money(balance)} name={pet.name} size="lg" />
             <div className="row small muted" style={{ justifyContent: "center", gap: 16 }}>
-              <span>{cap(pet.species)}</span><span>{pet.ageDays} {pet.ageDays === 1 ? "day" : "days"} old</span><a href={`/pet/${pet.id}/ledger`}>Ledger</a>
+              <span>{cap(pet.species)}</span><span>{pet.ageDays} {pet.ageDays === 1 ? "day" : "days"} old</span>
             </div>
             <div className="stack" style={{ width: "100%", gap: 6 }}>
               <div className="row small" style={{ justifyContent: "space-between" }}>
@@ -319,6 +319,7 @@ export function PetHome({ pet: initial, history = [], lastReceipt = null, others
             <div className="row" style={{ width: "100%" }}>
               <Button onClick={() => setFeeding(true)} className="grow">Feed {pet.name}</Button>
               <Button variant="secondary" href={`https://x.com/intent/post?text=${encodeURIComponent(`Meet ${pet.name}, my Kibble pet. It pays for its own thoughts on @NEARProtocol. Feed it from NEAR or another chain:`)}&url=${encodeURIComponent(`https://playkibble.com/pet/${pet.id}`)}`}>Share</Button>
+              <Button variant="secondary" href={`/pet/${pet.id}/ledger`}>Ledger</Button>
             </div>
             <span className="small muted">Share {pet.name}&apos;s link: anyone can feed it, from a NEAR wallet or with USDC on Base, Solana and other chains.</span>
             {access?.kind === "owner" && pet.owner?.endsWith(".guests.kibble.near") && kibble <= 2 && refill !== "done" && (

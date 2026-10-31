@@ -19,8 +19,9 @@ export async function generateMetadata({ params }: { params: Promise<{ id: strin
 /* A pet's ledger (30 Oct): a one-line summary and bars on top, then every entry from the chain with filters
    (lib/ledger.ts, built from the pets contract's events and the arena's calls; refreshed hourly). Public:
    all of it is on chain already. */
-export default async function LedgerPage({ params }: { params: Promise<{ id: string }> }) {
+export default async function LedgerPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ show?: string }> }) {
   const { id } = await params;
+  const { show } = await searchParams;
   if (!validPetId(id)) notFound();
   const [pet, ledger] = await Promise.all([livePet(id), ledgerOf(id).catch(() => null)]);
   if (!pet) notFound();
@@ -29,7 +30,7 @@ export default async function LedgerPage({ params }: { params: Promise<{ id: str
       <Nav />
       <PageHero compact eyebrow="The ledger" tone="mint" art={renderFor(pet)} artAlt={pet.name} title={`${pet.name}'s money and owners.`} lede={`Everything ${pet.name} was fed, won and spent, and everyone who has owned it, read from NEAR. Each line links to its transaction.`} />
       <main className="lg">
-        <LedgerClient pet={{ id: pet.id, name: pet.name }} ledger={ledger} />
+        <LedgerClient pet={{ id: pet.id, name: pet.name }} ledger={ledger} initial={show} />
       </main>
     </>
   );

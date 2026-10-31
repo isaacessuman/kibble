@@ -62,10 +62,11 @@ export default async function PetPage({ params }: { params: Promise<{ id: string
         title={`${pet.name} is ${({ content: "happy and well fed.", hungry: "a little hungry.", sad: "missing you.", asleep: "fast asleep." } as Record<string, string>)[pet.mood] ?? "doing fine."}`}
         lede={`A ${pet.species} with the ${pet.personality} personality, level ${pet.level}. It pays for every thought from its own bowl and writes to its owner every morning.`}
       >
-        <Badge tone="money">{money(pet.balanceUsd)} in the bowl</Badge>
+        {/* the money and duel chips open the pet's ledger (the duel one filtered to duels) */}
+        <a className="kb-badge-link" href={`/pet/${pet.id}/ledger`} aria-label={`${pet.name}'s ledger: ${money(pet.balanceUsd)} in the bowl`}><Badge tone="money">{money(pet.balanceUsd)} in the bowl ›</Badge></a>
         {selfSustaining(pet) && <LeafBadge />}
         <Badge tone="neutral">Level {pet.level}</Badge>
-        <Badge tone="neutral">{pet.duelWins} – {pet.duelLosses} in duels</Badge>
+        <a className="kb-badge-link" href={`/pet/${pet.id}/ledger?show=duels`} aria-label={`${pet.name}'s duels in its ledger: ${pet.duelWins} won, ${pet.duelLosses} lost`}><Badge tone="neutral">{pet.duelWins} – {pet.duelLosses} in duels ›</Badge></a>
       </PageHero>
       <div style={{ height: 24 }} />
       <PetHome pet={form ? { ...pet, form } : pet} live={live} history={history} lastReceipt={lastReceipt} others={others} challenge={challenge ? { id: challenge.id, from: all.find((p) => p.id === challenge.pet_a)?.name ?? `pet #${challenge.pet_a}`, stake: challenge.stake } : null} />
