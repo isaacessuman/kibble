@@ -257,3 +257,30 @@ Isaac's question: if everyone knows the strongest pet will win, the market is pr
 ```bash
 cd "/Users/isaacessuman/Near Hackathon Project" && near contract deploy odds.kibble.near use-file target/near/kibble_odds/kibble_odds.wasm without-init-call network-config mainnet sign-with-keychain send
 ```
+
+## Upgrade 17 (31 Oct): duels that can end in a draw
+
+Upgrades 14–16c are recorded in `docs/releases.json` (live: 16c, `9DUXxDLs5H2hfkYPzZVaAAaJDu3t7XmUpcs5QFAzgyXE`, built at `4a9e1ca`). This one builds on 16c.
+
+A duel market can now be opened like a football match: Pet A / Draw / Pet B.
+
+- `create_duel_market(duel_id, pet_a, pet_b, close_at, b, barred, prices, draw)`: the new last argument `draw: Option<bool>`. With `draw: true` the outcomes are `[pet_a, pet_b, "draw"]` (draw is index 2), the question reads "Who wins duel #N: A, B, or is it a draw?", and `prices` (if given) has three entries, each at least 5%, adding up to 100%. Without it (or `false`) the market is two-way as before, and an arena draw still voids it.
+- Settling: the arena's `winner: "Draw"` (any case) on a three-outcome market resolves it to index 2 (`"resolved: a draw"`). Every void path is unchanged: no such duel, cancelled, other pets, a riddle other than the sealed one, no seal a day after the bell, settled before the close, a winner that is none of A / B / Draw.
+- `"draw"` is accepted only as the third outcome of a duel market; as a pet anywhere else it is refused ("Bad pet id").
+- Fees taken on the draw outcome are shared by the duel's two pets (the odd yocto to pet A), since there is no pet called "draw".
+- `duel_draw_outcome() -> bool` (view): true. The app checks it before sending `draw`; 16c has no such method, and its `create_duel_market` would reject the extra argument.
+- No new storage, no migration. Markets already open are unchanged. Even odds over three outcomes stake `b·ln 3` (two-way: `b·ln 2`), so the app should shrink `b` for draw markets if it wants the same stake.
+
+169 tests (new `u17_*`: a draw market opens and trades on all three outcomes; prices need three entries of 5% or more; "draw" only as a duel's third outcome; an arena draw pays the draw's backers and splits its fees; A and B wins still pay on a draw market; every void path still voids a draw market).
+
+Build of commit `9715be2`: **non-reproducible** (Docker's disk was damaged when the Mac ran out of space on 31 Oct, so `cargo near build reproducible-wasm` could not run): 662,711 bytes, sha256 hex `a1bdf3e87183bc61d80fbb28b8c7c8ecdca60787a83fb75f6927b9dc9b93b5e0`, bs58 `BtNdoZ6exeWmmg38Zzc34ZE9YwyzBkkmciMMEfmiJCtF`. Before deploying, restart Docker Desktop and build reproducibly from a fresh clone, and deploy and record that hash instead:
+
+```bash
+git clone "/Users/isaacessuman/Near Hackathon Project" /tmp/kibble-draw && cd /tmp/kibble-draw && git checkout 9715be2b0f4322754477f9822e2c240b05564c00 && cd contracts/odds && cargo near build reproducible-wasm
+```
+
+```bash
+cd /tmp/kibble-draw && near contract deploy odds.kibble.near use-file target/near/kibble_odds/kibble_odds.wasm without-init-call network-config mainnet sign-with-keychain send
+```
+
+Then update `docs/releases.json` (odds: "upgrade 17", the reproducible hash, `build … at 9715be2…`), and check `near contract call-function as-read-only odds.kibble.near duel_draw_outcome json-args {} network-config mainnet now` answers `true`.
