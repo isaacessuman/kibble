@@ -1,7 +1,8 @@
 import { NextResponse } from "next/server";
 import { PETS, forget, getPetView, near } from "@/lib/near";
 import { loadMemory, memoryPublic, memoryRootOf } from "@/lib/store";
-import { attestationFor, recheckReceipt, sha256hex } from "@/lib/verify";
+import { recheckReceipt, sha256hex } from "@/lib/verify";
+import { attestationChecked, signerVerified } from "@/lib/attestation";
 import { checkMessages, checkSnapshot } from "kibble-kit";
 import { fetchSnapshot, snapshotUrl } from "@/lib/nearfs";
 import { getDoc } from "@/lib/db";
@@ -134,18 +135,22 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
     data: { chat_id: lastReply?.chatId ?? null, model: lastReply?.model ?? null, text: lastReply?.text ?? null, signature: lastReply?.signature ?? null, signing_address: lastReply?.signing_address ?? null, kind: lastReply?.kind ?? null, verified_at_the_time: lastReply?.verified ?? null, recovered: verdict?.recovered ?? null, receipt: lastReply?.receipt ?? null, receipt_matches: receiptMatches, bytes_match: bytesMatch, request: show(kept?.request), response: show(kept?.response) },
   });
 
-  // 5. the attestation report
+  // 5. the hardware: our own check of the Intel TDX quote and the NVIDIA GPU evidence, with our own nonce
+  // (lib/tee-attest.ts, cached 10 minutes), and whether the reply's signer is a machine that passed
   const model = lastReply?.model ?? "Qwen/Qwen3.8-27B";
-  const report = await attestationFor(model);
-  const entry = report?.model_attestations?.find((m) => m.signing_address?.toLowerCase() === lastReply?.signing_address?.toLowerCase()) ?? report?.model_attestations?.[0];
+  const att = await attestationChecked(model).catch(() => null);
+  const signer = lastReply?.signing_address ?? null;
+  const machine = att?.candidates.find((c) => c.role === "model" && signer && c.signingAddress.toLowerCase() === signer.toLowerCase()) ?? att?.candidates.find((c) => c.role === "model");
+  const gateway = att?.candidates.find((c) => c.role === "gateway");
+  const signerOk = !!att && !!signer && signerVerified(att, signer);
   checks.push({
     id: "attestation",
-    title: "The enclave attests its hardware",
-    ok: report ? !!entry?.intel_quote : null,
-    detail: report
-      ? `NEAR AI Cloud returned an attestation for ${model} with ${entry?.intel_quote ? "an Intel TDX quote" : "no TDX quote"}${entry?.nvidia_payload ? " and an NVIDIA GPU evidence list" : ""}. The signing address in it is ${entry?.signing_address ?? "unknown"}.`
-      : "Could not fetch the attestation report right now.",
-    data: { model, signing_address: entry?.signing_address ?? null, tdx_quote_bytes: entry?.intel_quote ? entry.intel_quote.length / 2 : 0, nvidia: !!entry?.nvidia_payload, request_nonce: entry?.request_nonce ?? null, gateway: report?.gateway_attestation?.signing_address ?? null },
+    title: "The enclave's hardware is checked",
+    ok: !att || att.error ? null : signer ? signerOk && (gateway?.ok ?? true) : att.ok,
+    detail: !att || att.error
+      ? `Could not check the hardware right now${att?.error ? ` (${att.error})` : ""}.`
+      : `Kibble asked NEAR AI Cloud for ${model}'s attestation with a fresh random nonce and checked it itself: the Intel TDX quote against Intel's collateral, debug mode off, the quote binding the machine's signing key and our nonce, the measured configuration and event log, and NVIDIA's verdict on the GPU. ${machine ? `${machine.checks.filter((c) => c.ok).length} of ${machine.checks.length} checks passed for the machine ${machine.signingAddress}.` : "No model machine was returned."} ${signer ? (signerOk ? "The last reply's signer is that verified machine." : "The last reply's signer is not among the machines that passed right now (machines rotate; the signature check above still holds).") : ""}`,
+    data: { model, nonce: att?.nonce ?? null, checked_at: att?.at ?? null, reply_signer: signer, signer_verified: signerOk, machine: machine ?? null, gateway: gateway ?? null, all_machines: att?.candidates.filter((c) => c.role === "model").map((c) => ({ signing_address: c.signingAddress, ok: c.ok, tcb: c.tcb })) ?? [] },
   });
 
   return NextResponse.json({ pet: { id: pet.id, name: pet.name, species: pet.species, palette: pet.palette, personality_id: pet.personality_id, thoughts: pet.thoughts, level: pet.level }, checks, checked_at: Date.now() });

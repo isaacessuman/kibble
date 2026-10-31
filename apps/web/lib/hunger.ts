@@ -25,7 +25,7 @@ import { republishPending } from "./nearfs";
 const PING_GAP = 12 * 60 * 60 * 1000;
 type Mark = { at: number };
 
-export const HOURLY_STEPS = ["savings", "pets", "pings", "odds", "expire", "prune", "rivals", "stats", "riddles"] as const;
+export const HOURLY_STEPS = ["savings", "pets", "pings", "odds", "expire", "prune", "rivals", "stats", "riddles", "ledger"] as const;
 export type HourlyStep = (typeof HOURLY_STEPS)[number];
 
 /** One step of the hourly check. The background town clock calls them one request at a time, so
@@ -65,6 +65,11 @@ export async function hourlyStep(step: HourlyStep, now = Date.now()): Promise<Re
       if (!step.done) return step;
       const { proposeIfGrown } = await import("./duel-pool-versions");
       return { ...step, pools: await proposeIfGrown().catch((e: unknown) => ({ proposed: false, why: e instanceof Error ? e.message.slice(0, 120) : "failed" })) };
+    }
+    // each pet's ledger from the chain: new transactions folded in (lib/ledger.ts)
+    case "ledger": {
+      const { refreshLedger } = await import("./ledger");
+      return { ledger: await refreshLedger().catch((e: unknown) => `ledger failed: ${e instanceof Error ? e.message.slice(0, 120) : "unknown"}`) };
     }
     case "odds":
       return { odds: await oddsTick(now).catch((e: unknown) => `odds failed: ${e instanceof Error ? e.message.slice(0, 120) : "unknown"}`) };

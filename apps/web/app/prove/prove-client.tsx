@@ -13,7 +13,7 @@ const STEPS: Array<{ id: string; label: string; what: string }> = [
   { id: "prompt", label: "2 · Prompt", what: "sha256(the exact request: model, parameters, messages) = prompt_root on chain" },
   { id: "diary", label: "3 · Diary", what: "sha256(the diary snapshot on NEARFS) = memory_root on chain" },
   { id: "signature", label: "4 · Signature", what: "recover(text, signature) = the enclave's address" },
-  { id: "attestation", label: "5 · Attestation", what: "that address is the one NEAR AI Cloud's attestation report lists; its Intel TDX quote is shown, not checked here" },
+  { id: "attestation", label: "5 · Attestation", what: "Intel TDX quote and NVIDIA GPU verdict checked with our own nonce; the signer is a verified machine" },
 ];
 
 const short = (s: unknown, head = 10, tail = 6) => (typeof s === "string" && s.length > head + tail + 1 ? `${s.slice(0, head)}…${s.slice(-tail)}` : String(s ?? "—"));
@@ -42,7 +42,10 @@ function Evidence({ c }: { c: Check }) {
       verifyUrl = nearAiVerifyUrl({ chatId: String(d.chat_id ?? ""), model: String(d.model ?? ""), kind: d.kind as string | null, signing_address: d.signing_address as string | null, text: d.text as string | null, signature: d.signature as string | null });
       break;
     case "attestation":
-      facts = [["model", String(d.model ?? "—")], ["signing address", short(d.signing_address, 10, 6)], ["TDX quote", d.tdx_quote_bytes ? `${Number(d.tdx_quote_bytes).toLocaleString("en-US")} bytes` : "none"], ["GPU evidence", d.nvidia ? "NVIDIA payload present" : "none"]];
+      {
+        const m = d.machine as { signingAddress?: string; checks?: Array<{ name: string; ok: boolean; detail?: string }> } | null;
+        facts = [["model", String(d.model ?? "—")], ["machine", short(m?.signingAddress, 10, 6)], ["reply signer is this machine", d.signer_verified ? "yes" : "no"], ...(m?.checks ?? []).map((k) => [`${k.ok ? "✓" : "✗"} ${k.name}`, k.detail ?? (k.ok ? "passed" : "failed")] as [string, string])];
+      }
       break;
   }
   return (
