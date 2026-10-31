@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { duelDraw, duelRoundDraws, getDuel, readDuelTranscript } from "@/lib/arena";
+import { duelDraw, duelExists, duelRoundDraws, getDuel, readDuelTranscript } from "@/lib/arena";
 import { getDoc } from "@/lib/db";
 import { duelRiddleFor } from "@/lib/duel-pool-versions";
 import { duelAnswerKey, duelVerdictKey } from "@/lib/signed-match";
@@ -29,7 +29,9 @@ export type DuelLive = {
    watching never changes a duel. Cached a second and a half: a crowd of viewers costs one read. */
 export async function GET(_req: Request, { params }: { params: Promise<{ id: string }> }) {
   const id = Number((await params).id);
-  if (!Number.isInteger(id) || id < 0) return NextResponse.json({ error: "Bad duel id" }, { status: 400 });
+  if (!Number.isInteger(id) || id < 0 || id > 1e9) return NextResponse.json({ error: "Bad duel id" }, { status: 400 });
+  // only a real duel is cached: a made-up number never writes to the store
+  if (!(await duelExists(id).catch(() => false))) return NextResponse.json({ error: "No such duel" }, { status: 404 });
   const live = await swr(`duel-live:${id}`, 1_500, () => read(id)).catch(() => null);
   if (!live) return NextResponse.json({ error: "No such duel" }, { status: 404 });
   return NextResponse.json(live, { headers: { "cache-control": "no-store" } });

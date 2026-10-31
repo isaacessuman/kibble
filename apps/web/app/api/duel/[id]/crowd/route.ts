@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { duelDraw, getDuel } from "@/lib/arena";
+import { duelDraw, duelExists, getDuel } from "@/lib/arena";
 import { cheer, crowd, heartbeat, pick, validViewer, type Pick, type Side } from "@/lib/duel-crowd";
 import { callerIp, rateLimit } from "@/lib/ratelimit";
 import { swr } from "@/lib/swr";
@@ -33,6 +33,8 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
   } catch {
     return NextResponse.json({ error: "Slow down" }, { status: 429 });
   }
+  // a made-up duel number never gets a heartbeat, cheer or pick stored under it
+  if (!(await duelExists(id).catch(() => false))) return NextResponse.json({ error: "No such duel" }, { status: 404 });
   if (body.action === "view") { await heartbeat(id, body.viewer).catch(() => undefined); return NextResponse.json({ ok: true }); }
   const choice: Pick | null = side ?? (body.side === "draw" && body.action === "pick" ? "draw" : null);
   if (!choice) return NextResponse.json({ error: "Pick a side" }, { status: 400 });

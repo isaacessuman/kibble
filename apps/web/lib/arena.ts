@@ -64,6 +64,16 @@ const sha = (s: string) => createHash("sha256").update(s).digest("hex");
 // ------------------------------------------------------------------ views
 
 export const getDuel = (id: number) => near().view(ARENA, "get_duel", { duel_id: id }) as Promise<Duel | null>;
+/** Whether a duel exists on the arena (a yes is remembered in memory). Public routes ask this before they
+    cache or store anything under a duel's number, so made-up numbers can't fill the store (31 Oct). */
+const knownDuels = new Set<number>();
+export async function duelExists(id: number): Promise<boolean> {
+  // only a "yes" is remembered: a duel created a second ago must not be refused for a minute
+  if (knownDuels.has(id)) return true;
+  const yes = !!(await getDuel(id));
+  if (yes) { knownDuels.add(id); if (knownDuels.size > 5000) knownDuels.clear(); }
+  return yes;
+}
 export const openDuels = () => near().view(ARENA, "open_duels", { limit: 20 }) as Promise<Duel[]>;
 export const duelsForPet = (petId: string) => near().view(ARENA, "duels_for_pet", { pet_id: petId, limit: 10 }) as Promise<Duel[]>;
 export const getJob = (id: number) => near().view(ARENA, "get_job", { job_id: id }) as Promise<Job | null>;
