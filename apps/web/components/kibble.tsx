@@ -292,6 +292,7 @@ export function backFor(path: string, hasPet: boolean): { href: string; label: s
   if ((m = path.match(/^\/(?:card|passport)\/([^/]+)/))) return { href: `/pet/${m[1]}`, label: "Back to the pet" };
   if (/^\/portrait\//.test(path)) return { href: "/shop", label: "Back to the shop" };
   if (/^\/pet\/[^/]+\/?$/.test(path)) return hasPet ? { href: "/my", label: "Back to my pets" } : { href: "/leaderboard", label: "Back to all pets" };
+  if ((m = path.match(/^\/duel\/([^/]+)\/proof/))) return { href: `/duel/${m[1]}`, label: "Back to the duel" };
   if (/^\/duel\//.test(path) || /^\/(tournament|race)\/?$/.test(path)) return { href: "/arena", label: "Back to the arena" };
   if (/^\/odds\//.test(path)) return { href: "/trade", label: "Back to trade odds" };
   return null;

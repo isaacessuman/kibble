@@ -1,0 +1,111 @@
+import type { Metadata } from "next";
+import { notFound } from "next/navigation";
+import { Nav } from "@/components/kibble";
+import { duelExists } from "@/lib/arena";
+import { getPetView } from "@/lib/near";
+import { duelProof, type DuelProof } from "@/lib/duel-proof";
+import { modelName, short, type Role } from "@/lib/duel-proof-check";
+import { ProofStory, type Step } from "./proof-story";
+import "../spotlight.css";
+import "./proof.css";
+
+export const dynamic = "force-dynamic";
+
+export async function generateMetadata({ params }: { params: Promise<{ id: string }> }): Promise<Metadata> {
+  const { id } = await params;
+  return { title: `How duel #${id} was decided · Kibble`, description: "Every step of a Kibble riddle duel, with the signature that proves it and a check you can run in your own browser." };
+}
+
+/* How a duel was decided (design 2, Isaac's pick 31 Oct): the duel as a story, one step per moment, each
+   with what proves it. The fair-play receipt's lines open here at their step. The raw file
+   (/api/duel/ID/proof) stays one click away for anyone checking with their own tools. */
+export default async function DuelProofPage({ params }: { params: Promise<{ id: string }> }) {
+  const id = Number((await params).id);
+  if (!Number.isInteger(id) || id < 0 || id > 1e9) notFound();
+  if (!(await duelExists(id).catch(() => false))) notFound();
+  const p = await duelProof(id).catch(() => null);
+  if (!p) notFound();
+  // the names the arena read at accept; an older duel has none, so the pets' own names now
+  const [va, vb] = p.pins?.names ? [null, null] : await Promise.all([getPetView(p.duel.pet_a).catch(() => null), getPetView(p.duel.pet_b).catch(() => null)]);
+  const names = { a: p.pins?.names?.[0] ?? va?.name ?? `Pet #${p.duel.pet_a}`, b: p.pins?.names?.[1] ?? vb?.name ?? `Pet #${p.duel.pet_b}` };
+  return (
+    <>
+      <Nav active="Arena" />
+      <ProofStory duelId={id} names={names} steps={stepsOf(p, names)} signed={!!p.signed} settled={p.duel.status === "settled"} />
+    </>
+  );
+}
+
+const POOLS = ["easy", "medium", "hard"];
+const NEAR = (y: bigint) => (Number(y / 1_000_000_000_000_000_000n) / 1_000_000).toFixed(3).replace(/\.?0+$/, "");
+/** When an enclave sent a reply: the "created" second in the reply it signed. */
+const replyAt = (responseText: string) => { try { const c = (JSON.parse(responseText) as { created?: number }).created; return c ? c * 1000 : null; } catch { return null; } };
+const answerOf = (responseText: string) => { try { return (JSON.parse(responseText) as { choices?: Array<{ message?: { content?: string } }> }).choices?.[0]?.message?.content?.trim() ?? ""; } catch { return ""; } };
+const said = (c: { a: boolean; b: boolean }, n: { a: string; b: string }) =>
+  c.a && c.b ? "both right" : c.a ? `only ${n.a} right` : c.b ? `only ${n.b} right` : "neither right";
+
+function stepsOf(p: DuelProof, n: { a: string; b: string }): Step[] {
+  const d = p.duel;
+  const steps: Step[] = [];
+  const stake = BigInt(d.stake);
+  steps.push({ key: "challenge", at: d.created_at / 1e6, icon: "flag", title: `${n.a} challenged ${n.b} to a riddle duel`, body: `Each pet put ${NEAR(stake)} NEAR from its bowl into the pot. ${d.owner_a} sent the challenge${d.owner_b ? `; ${d.owner_b} owns ${n.b}` : ""}.` });
+  const pins = p.pins;
+  if (pins) {
+    const judges = pins.judges?.length ? pins.judges : [pins.referee];
+    steps.push({
+      key: "pins", at: null, icon: "lock", title: "On the accept, the arena locked both stakes and named who may answer and judge",
+      body: `From this moment only these enclave keys can sign for this duel. Nobody, including Kibble, can swap a pet's brain or a judge after the accept.`,
+      details: [
+        [`${n.a} answers with`, `${modelName(pins.pet_a.model)} · ${pins.pet_a.address}`],
+        [`${n.b} answers with`, `${modelName(pins.pet_b.model)} · ${pins.pet_b.address}`],
+        ...judges.map((j, i) => [`Judge ${i + 1}${judges.length === 3 && i === 2 ? " (only if 1 and 2 disagree)" : ""}`, `${modelName(j.model)} · ${j.address}`] as [string, string]),
+        ["Rule", (pins.rule ?? 1) >= 3 ? "Both right plays a harder round (sudden death, up to three)" : (pins.rule ?? 1) === 2 ? "Both right is settled by a sealed coin toss" : "The referee picks the winner"],
+      ],
+    });
+  }
+  const s = p.signed;
+  if (s) {
+    const rounds = s.rounds?.length ? s.rounds : [{ round: 1, draw: s.draw, answers: s.answers, verdict: s.verdict, panel: undefined, judges: undefined, correct: s.decision?.correct ?? { a: d.winner === "a", b: d.winner === "b" }, riddle: s.riddle }];
+    for (const r of rounds) {
+      const tag = rounds.length > 1 ? `Round ${r.round}: ` : "";
+      const drawn = p.draw_times?.find((x) => x.round === r.round)?.drawn_at;
+      if (r.draw) steps.push({
+        key: `riddle-${r.round}`, at: drawn ? Number(drawn) / 1e6 : null, icon: "dice",
+        title: `${tag}NEAR's randomness picked riddle ${r.draw.index + 1} of ${r.draw.size} (${POOLS[r.draw.pool] ?? "a"} pool)`,
+        body: `“${r.riddle.text}” The pool was locked on chain before the duel, and the block's random seed chose the riddle, so nobody could pick an easy or a hard one.`,
+        details: [["Seed", r.draw.seed], ["Pool root", r.draw.root], ["Answer", `${r.riddle.answer} (also accepted: ${r.riddle.accepted.join(", ")})`]],
+        links: [{ href: `/api/arena/riddle-pool?duel=${p.duel_id}`, label: "The pool and the draw (raw data)" }],
+      });
+      for (const side of ["a", "b"] as const) {
+        const c = r.answers[side];
+        steps.push({ key: `${side}-${r.round}`, at: replyAt(c.response_text), icon: "lock", title: `${tag}${n[side]} answered alone in its sealed enclave`, quote: answerOf(c.response_text), body: `${modelName(c.model)} ran inside a NEAR AI enclave and signed its exact question and reply.`, call: c, role: side === "a" ? "pet_a" : "pet_b" });
+      }
+      const verdicts: Array<[1 | 2 | 3, typeof r.verdict | undefined]> = [[1, r.verdict], [2, r.panel?.verdict_2], [3, r.panel?.verdict_3]];
+      for (const [j, v] of verdicts) {
+        if (!v) continue;
+        const ruling = r.judges?.find((x) => x.judge === j);
+        steps.push({ key: `j${j}-${r.round}`, at: replyAt(v.response_text), icon: "scale", title: `${tag}Judge ${j} (${modelName(v.model)}) ruled: ${ruling ? said(ruling.correct, n) : said(r.correct, n)}`, body: ruling?.reason ?? "The judge only says whether each answer is right; it never picks the winner.", call: v, role: `j${j}` as Role });
+      }
+      const both = r.correct.a && r.correct.b;
+      const more = rounds.some((x) => x.round === r.round + 1);
+      steps.push({ key: `ruling-${r.round}`, at: null, icon: "flag", title: `${tag}${said(r.correct, n).replace(/^./, (x) => x.toUpperCase())}${both && more ? ": sudden death, a harder riddle next" : ""}`, body: r.judges && r.judges.length > 1 ? "The ruling that counts is the one the judges agree on (or each pet's majority of three). The contract works that out itself from the signed rulings." : "The contract reads the signed ruling itself." });
+    }
+  }
+  if (d.status === "settled") {
+    const w = d.winner;
+    const W = w === "a" ? n.a : w === "b" ? n.b : null;
+    steps.push({
+      key: "settled", at: (d as typeof d & { settled_at?: string }).settled_at ? Number((d as typeof d & { settled_at?: string }).settled_at) / 1e6 : null, icon: "coin",
+      title: W ? `arena.kibble.near paid ${W}` : "arena.kibble.near returned both stakes",
+      // a signed duel's fee is today's 10%; an older one may have paid the old 5%, so no exact figure there
+      body: `${d.reason ?? ""} ${W ? (p.signed ? `${W}'s bowl got ${NEAR((stake * 19n) / 10n)} NEAR: its own stake back and the other's, less the 10% referee fee.` : `${W}'s bowl got both stakes, less the referee's fee.`) : "A draw: each stake went back to its pet's bowl."}${p.signed ? " Before paying, the contract re-checked every signature above against the keys it pinned." : ""}`,
+      links: p.settled_tx ? [{ href: `https://nearblocks.io/txns/${p.settled_tx}`, label: `The payout on NearBlocks (tx ${short(p.settled_tx)})`, ext: true }] : [{ href: "https://nearblocks.io/address/arena.kibble.near", label: "arena.kibble.near on NearBlocks", ext: true }],
+    });
+  }
+  if (p.hardware?.length) steps.push({
+    key: "hardware", at: p.hardware[0]?.checked_at ?? null, icon: "chip", title: `The enclaves' hardware: ${p.hardware.filter((h) => h.verified).length} of ${p.hardware.length} pass right now`,
+    body: "Kibble asks NEAR AI Cloud for each model's attestation with a fresh random nonce and checks the Intel TDX quote and NVIDIA's GPU verdict itself. (NEAR AI's attestation needs an API key, so the result is published here.)",
+    details: p.hardware.map((h) => [modelName(h.model), `${h.signer} · ${h.verified ? "passes" : h.verified === false ? "not among the machines passing now (machines rotate)" : "couldn't be checked right now"}`] as [string, string]),
+  });
+  return steps;
+}

@@ -1,0 +1,35 @@
+/* How a duel was decided (design 2): the duel as a timeline, one card per step, in the stage's colours */
+.pf { max-width: 860px; padding-top: 16px; display: flex; flex-direction: column; gap: 20px; }
+.pf-head { display: flex; flex-direction: column; gap: 10px; }
+.pf-lede { margin: 0; color: var(--ink-soft); font-size: 16px; line-height: 1.55; max-width: 64ch; }
+.pf-check { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.pf-verdict { font-size: 14px; font-weight: 700; margin: 0; }
+.pf-verdict.ok { color: var(--mint); } .pf-verdict.bad { color: var(--sp-live); }
+
+.pf-steps { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 12px; position: relative; }
+.pf-steps::before { content: ""; position: absolute; left: 19px; top: 20px; bottom: 20px; width: 2px; background: color-mix(in srgb, var(--ink) 14%, transparent); }
+.pf-step { display: grid; grid-template-columns: 40px minmax(0, 1fr); gap: 12px; scroll-margin: 90px; }
+.pf-dot { position: relative; z-index: 1; width: 40px; height: 40px; border-radius: 999px; display: grid; place-items: center; background: var(--cream-100); color: var(--kibble-deep); border: 2px solid color-mix(in srgb, var(--kibble) 45%, transparent); }
+.pf-card { background: var(--cream-000); border-radius: 20px; padding: 14px 16px; display: flex; flex-direction: column; gap: 8px; min-width: 0; box-shadow: 0 6px 18px rgba(31, 26, 46, .06); }
+.pf-step--open .pf-card { box-shadow: 0 0 0 2px var(--kibble), 0 10px 26px rgba(31, 26, 46, .10); }
+.pf-top { all: unset; box-sizing: border-box; display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; cursor: pointer; width: 100%; }
+.pf-top:disabled { cursor: default; }
+.pf-top:focus-visible { outline: 2px solid var(--kibble); outline-offset: 4px; border-radius: 8px; }
+.pf-time { font-family: var(--font-mono); font-size: 12px; color: var(--ink-soft); flex-basis: 100%; }
+.pf-title { flex: 1; min-width: 0; font-weight: 800; font-size: 16px; line-height: 1.35; }
+.pf-mark { margin-right: 6px; } .pf-mark.ok { color: var(--mint); } .pf-mark.bad { color: var(--sp-live); }
+.pf-more { font-size: 13px; font-weight: 700; color: var(--kibble-deep); }
+.pf-quote { margin: 0; padding: 8px 12px; border-left: 3px solid var(--kibble); background: var(--cream-100); border-radius: 0; font-size: 15px; }
+.pf-body { margin: 0; color: var(--ink-soft); font-size: 14px; line-height: 1.55; }
+.pf-detail { display: flex; flex-direction: column; gap: 10px; border-top: 1.5px dashed color-mix(in srgb, var(--ink) 18%, transparent); padding-top: 10px; }
+.pf-dl { margin: 0; display: grid; grid-template-columns: minmax(110px, max-content) minmax(0, 1fr); gap: 6px 14px; font-size: 13px; }
+.pf-dl dt { color: var(--ink-soft); } .pf-dl dd { margin: 0; font-family: var(--font-mono); overflow-wrap: anywhere; }
+.pf-raw summary { cursor: pointer; font-size: 13px; font-weight: 700; color: var(--kibble-deep); }
+.pf-raw pre { margin: 8px 0 0; max-height: 320px; overflow: auto; background: var(--cream-100); border-radius: 12px; padding: 10px 12px; font-size: 12px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.pf-link { font-size: 14px; font-weight: 700; color: var(--kibble-deep); }
+.pf-foot { display: flex; flex-direction: column; gap: 10px; align-items: flex-start; padding-bottom: 20px; }
+.pf-fine { color: var(--ink-soft); font-size: 12px; }
+@media (max-width: 560px) {
+  .pf-steps::before { left: 15px; } .pf-step { grid-template-columns: 32px minmax(0, 1fr); gap: 10px; }
+  .pf-dot { width: 32px; height: 32px; } .pf-dl { grid-template-columns: minmax(0, 1fr); } .pf-dl dt { margin-top: 4px; }
+}
