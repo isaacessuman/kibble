@@ -62,7 +62,7 @@ export default async function TournamentPage({ searchParams }: { searchParams: P
               {cur && pet(cur.a) && <PetOnStage p={pet(cur.a)!} side="a" />}
               {cur && pet(cur.b) && <PetOnStage p={pet(cur.b)!} side="b" />}
               <div className="tn2-stage__cap">
-                {cur ? <><b>{nameOf(cur.a!)} vs {nameOf(cur.b!)}</b><span>Both answer the same riddle in a signed call; a signed referee picks the better answer.</span></> : <><b>{v.matches.length ? "The last match is being sealed on chain." : "The first match starts in a moment."}</b><span>This page updates by itself.</span></>}
+                {cur ? <><b>{nameOf(cur.a!)} vs {nameOf(cur.b!)}</b><span>Both answer the same riddle in a signed call; signed judges rule each answer right or wrong.</span></> : <><b>{v.matches.length ? "The last match is being sealed on chain." : "The first match starts in a moment."}</b><span>This page updates by itself.</span></>}
               </div>
             </div>
             <ol className="tn2-track" aria-label="Rounds">

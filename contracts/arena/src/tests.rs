@@ -3409,7 +3409,8 @@ mod signed_duels {
         assert!(panel_flags(&[(true, false), (true, true)]).unwrap_err().contains("pass the third"));
         assert_eq!(panel_flags(&[(true, false), (true, true), (false, true)]), Ok((true, true)));
         assert_eq!(panel_flags(&[(true, true), (false, false), (false, true)]), Ok((false, true)));
-        assert!(panel_flags(&[(true, true), (true, true), (false, false)]).unwrap_err().contains("pass no third"));
+        // three verdicts are taken even when two agree (1 Nov): the majority is theirs
+        assert_eq!(panel_flags(&[(true, true), (true, true), (false, false)]), Ok((true, true)));
     }
 
     #[test]
@@ -3418,16 +3419,18 @@ mod signed_duels {
         let id = panel_duel(&mut c, 81);
         // judge 1 alone no longer settles a panel duel
         let lone = play(&c, id, 1, true, false);
-        refused(|| { let _ = settle_rounds(&mut c, id, vec![lone]); }, "ruled by a judge panel: pass judge 2's verdict");
-        // judge 2's verdict signed by judge 1's enclave is refused
+        refused(|| { let _ = settle_rounds(&mut c, id, vec![lone]); }, "ruled by a judge panel: pass a second judge's verdict");
+        // judge 1's verdict passed as the second one too is refused (a verdict's judge is its model's)
         let mut forged = ruled(&c, id, 1, (true, false), (true, false), None);
         forged.panel.as_mut().unwrap().verdict_2 = play(&c, id, 1, true, false).verdict;
-        refused(|| { let _ = settle_rounds(&mut c, id, vec![forged]); }, "Judge 2: The signature is not from the enclave pinned");
-        // they disagree on pet B: judge 3 is needed, and a third verdict when they agree is refused
+        refused(|| { let _ = settle_rounds(&mut c, id, vec![forged]); }, "Each judge rules once");
+        // they disagree on pet B: judge 3 is needed
         let split = ruled(&c, id, 1, (true, false), (true, true), None);
         refused(|| { let _ = settle_rounds(&mut c, id, vec![split]); }, "The two judges disagree: pass the third judge's verdict");
-        let extra = ruled(&c, id, 1, (true, false), (true, false), Some((true, false)));
-        refused(|| { let _ = settle_rounds(&mut c, id, vec![extra]); }, "The two judges agree: pass no third verdict");
+        // one judge twice is refused
+        let mut twice = ruled(&c, id, 1, (true, false), (true, false), None);
+        twice.panel.as_mut().unwrap().verdict_3 = Some(judge_n(&c, id, 1, 2, true, false));
+        refused(|| { let _ = settle_rounds(&mut c, id, vec![twice]); }, "Each judge rules once");
         // judge 1 is outvoted on pet B: both right by majority, so round 2 is played
         let r1 = ruled(&c, id, 1, (true, false), (true, true), Some((true, true)));
         refused(|| { let _ = settle_rounds(&mut c, id, vec![r1.clone()]); }, "Both pets were right in round 1: play round 2");
@@ -3437,6 +3440,33 @@ mod signed_duels {
         let d = c.get_duel(id).unwrap();
         assert_eq!(d.winner, Some(Winner::B));
         assert!(d.reason.as_deref().unwrap().starts_with("Both right in round 1; only Pet 2 was right in round 2."), "{:?}", d.reason);
+    }
+
+    #[test]
+    fn any_two_judges_rule_a_round_when_one_model_is_down() {
+        let mut c = setup_fresh_without_pools();
+        let id = panel_duel(&mut c, 81);
+        // judge 1's model stalled: judges 3 and 2 rule, in either slot, and only pet A was right
+        let mut r = play(&c, id, 1, true, false);
+        r.verdict = judge_n(&c, id, 1, 3, true, false);
+        r.panel = Some(JudgePanel { verdict_2: judge_n(&c, id, 1, 2, true, false), verdict_3: None });
+        // a judge's model in the request but another judge's key is refused
+        let mut forged = r.clone();
+        let mut v = judge_n(&c, id, 1, 3, true, false);
+        v.signature = judge_n(&c, id, 1, 2, true, false).signature;
+        forged.verdict = v;
+        refused(|| { let _ = settle_rounds(&mut c, id, vec![forged]); }, "Judge 3:");
+        assert!(matches!(settle_rounds(&mut c, id, vec![r]), PromiseOrValue::Promise(_)));
+        assert_eq!(c.get_duel(id).unwrap().winner, Some(Winner::A));
+    }
+
+    #[test]
+    fn three_verdicts_are_taken_even_when_two_agree() {
+        let mut c = setup_fresh_without_pools();
+        let id = panel_duel(&mut c, 81);
+        let r = ruled(&c, id, 1, (false, true), (false, true), Some((true, true)));
+        assert!(matches!(settle_rounds(&mut c, id, vec![r]), PromiseOrValue::Promise(_)));
+        assert_eq!(c.get_duel(id).unwrap().winner, Some(Winner::B));
     }
 
     #[test]

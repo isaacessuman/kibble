@@ -324,7 +324,9 @@ async function suddenDeath(id, duel, pins, t) {
     const taken = chain.filter((x) => x.round < n && x.pool === c.pool).map((x) => x.index);
     if ((n === 1 ? picks(c.seed, { sizes: [c.size], plan: [0] })[0] : roundPick(c.seed, c.size, taken)) !== c.index) return `duel ${id}: round ${n}'s seed gives another riddle`;
     if (!merkle(r.riddle, c.index, c.size, r.draw.proof, c.root)) return `duel ${id}: round ${n}'s riddle isn't that leaf of its pool`;
-    for (const [side, call, signer] of [["pet A", r.answers.a, pins.pet_a], ["pet B", r.answers.b, pins.pet_b], ["the judge", r.verdict, pins.referee]]) {
+    // with a panel, the first verdict sent may be any judge's (1 Nov): its judge is the one whose model it asked
+    const firstJudge = pins.judges?.length === 3 ? pins.judges.find((j) => j.model === r.verdict.model) ?? pins.referee : pins.referee;
+    for (const [side, call, signer] of [["pet A", r.answers.a, pins.pet_a], ["pet B", r.answers.b, pins.pet_b], ["the judge", r.verdict, firstJudge]]) {
       if ((await signerOf(signer.model, call)) !== signer.address.toLowerCase()) return `duel ${id}: round ${n}, ${side}'s call isn't signed by its pinned enclave`;
     }
     const a = contentOf(r.answers.a.response_text), b = contentOf(r.answers.b.response_text);
@@ -336,19 +338,21 @@ async function suddenDeath(id, duel, pins, t) {
     if (q.duel !== label || q.pet_1 !== (bFirst ? duel.pet_b : duel.pet_a) || q.reply_1 !== (bFirst ? b : a) || q.reply_2 !== (bFirst ? a : b)) return `duel ${id}: round ${n}'s judge didn't read the answers in the order its seed set`;
     const flag = (x) => (typeof x === "boolean" ? x : /^(true|yes)$/i.test(String(x)));
     const ruling = (call) => { const v = JSON.parse(contentOf(call.response_text).replace(/^[^{]*/, "").replace(/[^}]*$/, "")); const [c1, c2] = [flag(v.correct_1), flag(v.correct_2)]; return { a: bFirst ? c2 : c1, b: bFirst ? c1 : c2 }; };
-    // a judge panel (31 Oct): judge 2 on the same question, judge 3 only when 1 and 2 differ; each pet's majority
+    // a judge panel (31 Oct): two judges on the same question that agree, or all three, each pet's majority;
+    // any two of the three (1 Nov), each verdict's judge being the one whose model it asked
     const panel = pins.judges?.length === 3 ? [r.verdict, r.panel?.verdict_2, r.panel?.verdict_3].filter(Boolean) : [r.verdict];
     if (pins.judges?.length === 3) {
       if (panel.length < 2) return `duel ${id}: round ${n}'s second judge isn't published`;
-      for (const [k, call] of panel.entries()) {
-        if (k === 0) continue;
+      const seats = panel.map((call) => pins.judges.findIndex((j) => j.model === call.model));
+      if (seats.some((k) => k < 0) || new Set(seats).size !== seats.length) return `duel ${id}: round ${n}'s verdicts aren't from distinct pinned judges`;
+      for (const [i, call] of panel.entries()) {
+        const k = seats[i];
         if ((await signerOf(pins.judges[k].model, call)) !== pins.judges[k].address.toLowerCase()) return `duel ${id}: round ${n}, judge ${k + 1}'s call isn't signed by its pinned enclave`;
-        if (JSON.parse(call.request_text).messages[1].content !== JSON.parse(r.verdict.request_text).messages[1].content) return `duel ${id}: round ${n}, judge ${k + 1} wasn't asked judge 1's question`;
+        if (JSON.parse(call.request_text).messages[1].content !== JSON.parse(r.verdict.request_text).messages[1].content) return `duel ${id}: round ${n}, judge ${k + 1} wasn't asked the same question`;
       }
     }
     const rs = panel.map(ruling), same = (x, y) => x.a === y.a && x.b === y.b;
     if (rs.length === 2 && !same(rs[0], rs[1])) return `duel ${id}: round ${n}'s judges disagree and no third judge ruled`;
-    if (rs.length === 3 && same(rs[0], rs[1])) return `duel ${id}: round ${n} has a third judge though the two agreed`;
     flags.push(rs.length === 3 ? { a: rs.filter((x) => x.a).length >= 2, b: rs.filter((x) => x.b).length >= 2 } : rs[0]);
   }
   const last = flags[flags.length - 1], n = flags.length;

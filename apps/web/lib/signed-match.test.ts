@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { RiddleReveal } from "./riddle-pool-math";
 import { nextSlot } from "./signed-rules";
-import { duelAnswerKey, duelVerdictKey, permanent, playSignedDuel, playSignedMatch, withRetry, type Keep, type Signers } from "./signed-match";
+import { duelAnswerKey, duelVerdictKey, panelPick, permanent, playSignedDuel, playSignedMatch, withRetry, type Keep, type Signers, type Verdict } from "./signed-match";
 import type { AnswerProof } from "./referee";
 
 /* The signed Sunday path against a flaky enclave: bounded retries, every signed answer and verdict kept
@@ -94,6 +94,57 @@ describe("playSignedDuel", () => {
     expect(out.v.winner).toBe("b");
     expect(out.v.reason).toBe("5:5 says What melts? | 12:12 says What melts? by 0xref");
     expect(out.v.proof.slot).toBe(d.label);
+  });
+});
+
+describe("the judge panel: any two judges (1 Nov, after W44 stalled on one model)", () => {
+  const ruling = (a: boolean, b: boolean): Verdict => ({ winner: a === b ? "draw" : a ? "a" : "b", reason: "", proof: { slot: "s", model: "m", request_text: "", response_text: "", signature: "x", signing_address: "", signed_text: "" }, round: { order: "a_first", correct: { a, b } } });
+  const T = ruling(true, false), F = ruling(false, true);
+  it("takes two that agree, any two, or all three; waits otherwise", () => {
+    expect(panelPick([T, T, undefined])?.map((r) => r.judge)).toEqual([1, 2]);
+    expect(panelPick([undefined, T, T])?.map((r) => r.judge)).toEqual([2, 3]);
+    expect(panelPick([T, undefined, T])?.map((r) => r.judge)).toEqual([1, 3]);
+    expect(panelPick([T, T, F])?.map((r) => r.judge)).toEqual([1, 2]);
+    expect(panelPick([T, F, T])?.map((r) => r.judge)).toEqual([1, 2, 3]); // all three answered: the majority is the agreeing pair's
+    expect(panelPick([T, F, ruling(true, true)])?.map((r) => r.judge)).toEqual([1, 2, 3]); // all differ: each pet's majority
+    expect(panelPick([T, F, undefined])).toBeNull();
+    expect(panelPick([T, undefined, undefined])).toBeNull();
+    expect(panelPick([undefined, undefined, undefined])).toBeNull();
+  });
+
+  const pet = { address: "0xpet", model: "z-ai/glm-5.3-flash", prompt_sha256: "p" };
+  const j = [1, 2, 3].map((n) => ({ address: `0xj${n}`, model: `judge-${n}`, prompt_sha256: "j" }));
+  const riddle: RiddleReveal = { id: "r1", text: "What has hands but can't clap?", answer: "a clock", accepted: ["clock"], salt: "" };
+  const signers = (down: Set<string>, says: Record<string, [boolean, boolean]>): Signers => ({
+    answer: async (s, slot, p, text) => ({ market: slot, pet: p, answer: `${p}: ${text}`, signature: `sig-${p}`, model: s.model, request_text: "", response_text: "", signing_address: s.address, signed_text: "" }),
+    verdict: async (s, slot) => {
+      if (down.has(s.address)) throw new Error("the judge did not answer (504)");
+      const [a, b] = says[s.address];
+      return { ...ruling(a, b), proof: { slot, model: s.model, request_text: "", response_text: "", signature: `v-${s.address}`, signing_address: s.address, signed_text: "" } };
+    },
+  });
+  const m = { week: "2026-W45", slot: "odds.kibble.near:40:1:0", pet, referee: j[0], a: "3", b: "5", riddle, panel: { second: j[1], third: j[2] } };
+  const retry = { tries: 2, sleep: async () => undefined };
+
+  it("settles a Sunday match on judges 2 and 3 while judge 1's model is down", async () => {
+    const keep = memKeep();
+    const out = await playSignedMatch({ keep, sign: signers(new Set(["0xj1"]), { "0xj2": [true, false], "0xj3": [true, false] }), retry }, m);
+    expect(out.rulings?.map((r) => r.judge)).toEqual([2, 3]);
+    expect([out.v.proof.signing_address, out.v2?.proof.signing_address]).toEqual(["0xj2", "0xj3"]);
+    expect(out.v3).toBeUndefined();
+  });
+
+  it("asks judge 3 only when 1 and 2 differ, and waits when the third is down too", async () => {
+    const keep = memKeep();
+    const says = { "0xj1": [true, false], "0xj2": [false, false], "0xj3": [true, false] } as Record<string, [boolean, boolean]>;
+    await expect(playSignedMatch({ keep, sign: signers(new Set(["0xj3"]), says), retry }, m)).rejects.toThrow("504");
+    // the next knock asks only judge 3 (1 and 2 are kept) and sends all three: the majority is 1 and 3's ruling
+    let asked = 0;
+    const sign = signers(new Set(), says), verdict = sign.verdict;
+    sign.verdict = async (...x) => { asked++; return verdict(...x); };
+    const out = await playSignedMatch({ keep, sign, retry }, m);
+    expect(asked).toBe(1);
+    expect(out.rulings?.map((r) => r.judge)).toEqual([1, 2, 3]);
   });
 });
 

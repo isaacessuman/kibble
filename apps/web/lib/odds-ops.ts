@@ -15,7 +15,7 @@ import { duelIdFromOutcome } from "./guard-rules";
 import { deleteDoc, getDoc, insertDoc, putDoc } from "./db";
 import { sendTelegram } from "./telegram";
 import { poolMode } from "./odds";
-import { DUEL_B, RIDDLE_B, SEASON_B, takesOpening, type Opening, tournamentB, book, clarify, marketForDuel, finalize, live, markets, notesStrict, openDuelMarket, openRiddleMarket, takesDraw, riddleSeal2, riddleSeal3, openSeasonMarket, openTournamentMarket, payPet, resolveDuel, refereeOf, heldBond, releaseBond, resolveRiddleSigned, resolveTournament, commitRiddle as commitOnChain, sealHeld, sealRiddle, signedMode, upgrade10, voidStale, ODDS, type Market } from "./odds";
+import { DUEL_B, RIDDLE_B, SEASON_B, takesOpening, type Opening, tournamentB, book, clarify, marketForDuel, finalize, live, markets, notesStrict, openDuelMarket, openRiddleMarket, takesDraw, riddleSeal2, riddleSeal3, openSeasonMarket, openTournamentMarket, payPet, resolveDuel, refereeOf, heldBond, releaseBond, resolveRiddleSigned, resolveTournament, commitRiddle as commitOnChain, sealHeld, sealRiddle, signedMode, upgrade10, judgesReady, voidStale, ODDS, type Market } from "./odds";
 import { signedPetAnswer, signedRiddleVerdict, type AnswerProof, type RiddleProof } from "./referee";
 import { bracketPools, commitPending, drawBracketRiddles, dropBracketPools, dropBracketRiddles, tournamentMarketOf, tournamentOf, weekMarket, weekOf } from "./tournament";
 import { pickRiddle, type Riddle } from "./riddles";
@@ -454,7 +454,17 @@ async function sunday(now: number): Promise<string> {
     // the pool must cover the market's worst case first; a short pool tries again next hour
     // signed Sundays (upgrade 10) are priced on the signed path's measured draws, not brain tiers
     const v10 = await signedMode();
-    if (!(await canFund((await sizing("tournament", field.length, sundayOpening(field.map((p) => ({ id: p.id, level: p.level, wins: p.duel_wins })), v10).ppm, tournamentB(field.length))).stake))) throw new Error("the house pool can't fund a Sunday market (fund the pool)");
+    const judged = v10 && judgesReady(await upgrade10().catch(() => null));
+    // priced on the rule the bracket will be judged by
+    const rule = judged ? ("judged" as const) : v10;
+    // Odds upgrade 18 (1 Nov, after W44 stalled three hours on the one match referee): a Sunday opened
+    // once the three match judges are registered is judged by any two of them. Until they are, the
+    // market waits, up to a day before its Sunday; then it opens on the match referee rather than skip
+    if (v10 && !judged && now < sundayStart - 24 * 3_600_000) {
+      await deleteDoc(claim).catch(() => undefined);
+      return "waiting for the three match judges (Odds upgrade 18) before opening the Sunday market";
+    }
+    if (!(await canFund((await sizing("tournament", field.length, sundayOpening(field.map((p) => ({ id: p.id, level: p.level, wins: p.duel_wins })), rule).ppm, tournamentB(field.length))).stake))) throw new Error("the house pool can't fund a Sunday market (fund the pool)");
     // the levels the bracket plays at (models and draws), fixed now, before anyone trades
     await snapshot(snapKey.week(week), field);
     // upgrade 10: the bracket's riddles are drawn and committed now, and the levels go on chain too
@@ -470,8 +480,8 @@ async function sunday(now: number): Promise<string> {
     const atLevels = field.map((p) => ({ id: p.id, level: levels[p.id] ?? p.level, wins: p.duel_wins }));
     // a pool bracket (upgrade 14) is seated by the contract's draw at the close: priced over random seats,
     // and no order is sent. Before upgrade 14, seeded so the strongest meet late
-    const seeded = sundayOpening(atLevels, v10);
-    const ppm = pools ? sundayOpeningRandomSeats(atLevels, v10) : seeded.ppm;
+    const seeded = sundayOpening(atLevels, rule);
+    const ppm = pools ? sundayOpeningRandomSeats(atLevels, rule) : seeded.ppm;
     const { o } = await sizing("tournament", field.length, ppm, tournamentB(field.length), signed && !pools ? seeded.order : undefined);
     // held before the open, so there is no gap in which an owner can move a pet; the full hold follows it
     await holdAhead(field.map((p) => p.id), now);

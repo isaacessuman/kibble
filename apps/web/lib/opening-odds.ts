@@ -44,6 +44,20 @@ export function signedMatchWin(la: number, lb: number, d: 1 | 2 | 3): number {
   return la >= lb ? s.a + s.draw : s.a;
 }
 
+/** P(pet A wins) in a judged Sunday match (odds upgrade 18): the judges only say whether each answer is
+    right, and both pets answer with the same pinned model, each right with the same chance p. Exactly one
+    right wins (p(1 − p) each way); both right or both wrong goes to the higher level, or to A on equal
+    levels. p: the signed model's measured rate on a hard riddle, the medium brain's measured rates on
+    easier ones until the signed path is measured there. */
+export function judgedMatchWin(la: number, lb: number, d: 1 | 2 | 3): number {
+  const p = (d === 3 ? signedCrackRate() : null) ?? crackRate(5, d);
+  const tie = p * p + (1 - p) * (1 - p);
+  return p * (1 - p) + (la >= lb ? tie : 0);
+}
+/** How a Sunday is priced: on the brains' tiers (before upgrade 10), the signed referee's measured split
+    (upgrade 10), or the judges' rule (upgrade 18). */
+export type SundayRule = boolean | "judged";
+
 /** The riddle of the day is a hard one for every pet (Isaac, 27 Oct): measured, every brain cracks an
     easy or medium riddle about nine times in ten, so "Yes" would be near certain and there'd be little to
     trade. On a hard riddle a small brain cracks about 65%, a medium 73% and a big 85%: a real question,
@@ -214,7 +228,7 @@ export function seedOrder(n: number): number[] {
 const roundDifficulty = (round: number): 1 | 2 | 3 => (round >= 3 ? 3 : round === 2 ? 2 : 1);
 
 /** Each pet's chance to win a bracket, played in `order` (outcome indexes), from the pets' levels. */
-export function bracketChances(levels: number[], order: number[], signed = false): number[] {
+export function bracketChances(levels: number[], order: number[], signed: SundayRule = false): number[] {
   // exact: the distribution of who comes out of each slot, round by round
   let slots: Array<Map<number, number>> = order.map((i) => new Map([[i, 1]]));
   for (let round = 1; slots.length > 1; round++) {
@@ -222,7 +236,7 @@ export function bracketChances(levels: number[], order: number[], signed = false
     for (let j = 0; j + 1 < slots.length; j += 2) {
       const out = new Map<number, number>();
       for (const [a, pa] of slots[j]) for (const [b, pb] of slots[j + 1]) {
-        const w = signed ? signedMatchWin(levels[a], levels[b], d) : matchWin(levels[a], levels[b], d);
+        const w = signed === "judged" ? judgedMatchWin(levels[a], levels[b], d) : signed ? signedMatchWin(levels[a], levels[b], d) : matchWin(levels[a], levels[b], d);
         out.set(a, (out.get(a) ?? 0) + pa * pb * w);
         out.set(b, (out.get(b) ?? 0) + pa * pb * (1 - w));
       }
@@ -237,7 +251,7 @@ export function bracketChances(levels: number[], order: number[], signed = false
 }
 
 /** A Sunday market's seeding and opening prices: pets ranked by brain, then level, then duel wins. */
-export function sundayOpening(pets: Array<{ level: number; wins: number; id: string }>, signed = false): { order: number[]; ppm: number[] } {
+export function sundayOpening(pets: Array<{ level: number; wins: number; id: string }>, signed: SundayRule = false): { order: number[]; ppm: number[] } {
   const rank = pets.map((_, i) => i).sort((a, b) => pets[b].level - pets[a].level || pets[b].wins - pets[a].wins || Number(pets[a].id) - Number(pets[b].id));
   const order = seedOrder(pets.length).map((seed) => rank[seed]);
   return { order, ppm: toPpm(bracketChances(pets.map((p) => p.level), order, signed)) };
@@ -245,7 +259,7 @@ export function sundayOpening(pets: Array<{ level: number; wins: number; id: str
 
 /** A Sunday whose seats the contract draws at the close (verifiability, 28 Oct): each pet's chance
     averaged over random seatings. A fixed-seed shuffle keeps the price reproducible from the field alone. */
-export function sundayOpeningRandomSeats(pets: Array<{ level: number; wins: number; id: string }>, signed = false, samples = 400): number[] {
+export function sundayOpeningRandomSeats(pets: Array<{ level: number; wins: number; id: string }>, signed: SundayRule = false, samples = 400): number[] {
   const n = pets.length, levels = pets.map((p) => p.level), sum = new Array(n).fill(0);
   let x = 0x9e3779b9;
   const rnd = () => { x ^= x << 13; x >>>= 0; x ^= x >>> 17; x ^= x << 5; x >>>= 0; return x / 2 ** 32; };

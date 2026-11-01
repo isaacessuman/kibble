@@ -1281,9 +1281,10 @@ impl Contract {
     /// rounds 2 and 3 in `sudden_death` (each drawn on chain first, its calls naming
     /// "<label>:round:<r>"): exactly the rounds the rule plays, no more, no fewer. The riddle hash
     /// recorded is round 1's, the one an Odds market sealed.
-    /// With a judge panel pinned (`duel_signers.judges`), every round carries judge 2's verdict, and judge
-    /// 3's when judges 1 and 2 differ on either pet (`panel` for round 1, each round's own `panel` after);
-    /// the round takes the agreeing flags, or each pet's majority of the three.
+    /// With a judge panel pinned (`duel_signers.judges`), every round carries two judges' verdicts in
+    /// `verdict` and `panel.verdict_2`, any two of the three in any order (a verdict's judge is the one whose
+    /// model it asked), and the third's in `panel.verdict_3` when those two differ on either pet (or always:
+    /// three verdicts are taken); the round takes the agreeing flags, or each pet's majority of the three.
     #[allow(clippy::too_many_arguments)]
     pub fn settle_duel_signed(
         &mut self,
@@ -1342,25 +1343,38 @@ impl Contract {
                     let (c1, c2, said, cv) = signed::check_judge(who, call, &lr, &round.riddle, p1, r1, p2, r2).unwrap_or_else(|e| at(if n == 1 { format!("Judge: {}", e) } else { format!("Judge {}: {}", n, e) }));
                     (if b_first { (c2, c1) } else { (c1, c2) }, said, cv.log())
                 };
-                let mut ruled = vec![judge(&sr, &round.verdict, 1)];
+                // (seat, flags, reason, log) of each judge that ruled
+                let mut ruled = vec![];
                 match (&judges, &round.panel) {
                     (Some((j2, j3)), Some(p)) => {
-                        ruled.push(judge(j2, &p.verdict_2, 2));
-                        if let Some(v3) = &p.verdict_3 {
-                            ruled.push(judge(j3, v3, 3));
+                        // any two of the three judges (1 Nov): each verdict's seat is the judge whose model it asked
+                        let seats = [&sr, j2, j3];
+                        let mut calls = vec![&round.verdict, &p.verdict_2];
+                        calls.extend(p.verdict_3.as_ref());
+                        for call in calls {
+                            let model = signed::request_model(call).unwrap_or_else(|| at("A judge's request is not JSON, or names no model".into()));
+                            let seat = seats.iter().position(|j| j.model == model).unwrap_or_else(|| at("A verdict is from a model that is not one of this duel's judges".into()));
+                            if ruled.iter().any(|x: &(usize, (bool, bool), String, near_sdk::serde_json::Value)| x.0 == seat + 1) {
+                                at("Each judge rules once".into());
+                            }
+                            let (f, said, log) = judge(seats[seat], call, seat as u8 + 1);
+                            ruled.push((seat + 1, f, said, log));
                         }
                     }
-                    (Some(_), None) => at("This duel is ruled by a judge panel: pass judge 2's verdict".into()),
+                    (Some(_), None) => at("This duel is ruled by a judge panel: pass a second judge's verdict".into()),
                     (None, Some(_)) => at("This duel has one judge: pass no panel".into()),
-                    (None, None) => {}
+                    (None, None) => {
+                        let (f, said, log) = judge(&sr, &round.verdict, 1);
+                        ruled.push((1, f, said, log));
+                    }
                 }
-                let (correct_a, correct_b) = signed::panel_flags(&ruled.iter().map(|x| x.0).collect::<Vec<_>>()).unwrap_or_else(|e| at(e));
+                let (correct_a, correct_b) = signed::panel_flags(&ruled.iter().map(|x| x.1).collect::<Vec<_>>()).unwrap_or_else(|e| at(e));
                 flags.push((correct_a, correct_b));
                 // the reason of the first judge whose ruling stands
-                why = ruled.iter().find(|x| x.0 == (correct_a, correct_b)).map(|x| x.1.clone()).unwrap_or_else(|| ruled[0].1.clone());
-                let panel_log: Vec<_> = ruled.iter().enumerate().map(|(i, x)| near_sdk::serde_json::json!({"judge":i + 1,"correct_a":x.0 .0,"correct_b":x.0 .1,"verdict":x.2})).collect();
+                why = ruled.iter().find(|x| x.1 == (correct_a, correct_b)).map(|x| x.2.clone()).unwrap_or_else(|| ruled[0].2.clone());
+                let panel_log: Vec<_> = ruled.iter().map(|x| near_sdk::serde_json::json!({"judge":x.0,"correct_a":x.1 .0,"correct_b":x.1 .1,"verdict":x.3})).collect();
                 logs.push(near_sdk::serde_json::json!({"round":r,"riddle_id":round.riddle.id,"riddle_hash":signed::seal(&round.riddle),"pool":d.pool,"order":if b_first { "b_first" } else { "a_first" },
-                    "correct_a":correct_a,"correct_b":correct_b,"answer_a":ca.log(),"answer_b":cb.log(),"verdict":ruled[0].2,"judges":panel_log}));
+                    "correct_a":correct_a,"correct_b":correct_b,"answer_a":ca.log(),"answer_b":cb.log(),"verdict":ruled[0].3,"judges":panel_log}));
                 // a round after the deciding one is refused unchecked (no gas spent on its signatures)
                 if signed::decide_round(correct_a, correct_b).is_some() && i + 1 < rounds.len() {
                     env::panic_str(&format!("Round {} decided the duel: pass no later rounds", r));

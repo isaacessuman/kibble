@@ -2271,7 +2271,7 @@ fn match_proof(id: u64, n: usize, slot_no: usize, round: u32, index: u32, pa: &s
 /// Commit as the brain, at the first Sunday's start or later (now, if the test has moved past it).
 fn commit_proof(c: &mut Contract, id: u64, round: u32, index: u32, p: &MatchProof) -> String {
     ctx(brain(), 0, env::block_timestamp().max(T0 + 25 * HOUR));
-    c.commit_match(U64(id), round, index, p.riddle.clone(), p.seals.clone(), p.verdict.clone(), p.a.clone(), p.b.clone(), None)
+    c.commit_match(U64(id), round, index, p.riddle.clone(), p.seals.clone(), Some(p.verdict.clone()), p.a.clone(), p.b.clone(), None, None)
 }
 fn v10_sunday(c: &mut Contract, field: Vec<String>, levels: Vec<u32>) -> u64 {
     ctx(brain(), 0, T0);
@@ -2316,7 +2316,7 @@ fn v10_a_sunday_settles_only_on_its_committed_bracket() {
     let id = v10_sunday(&mut c, field.clone(), vec![3, 3, 7, 2, 1]);
     let a = buy(&mut c, alice(), id, 4, NEAR, T0 + 1);
     let n = 5;
-    assert!(panics(&mut c, |c| { let p = match_proof(id, n, 0, 1, 0, "11", "12", "A"); ctx(brain(), 0, T0 + HOUR); c.commit_match(U64(id), 1, 0, p.riddle, p.seals, p.verdict, p.a, p.b, None); }), "not before the start");
+    assert!(panics(&mut c, |c| { let p = match_proof(id, n, 0, 1, 0, "11", "12", "A"); ctx(brain(), 0, T0 + HOUR); c.commit_match(U64(id), 1, 0, p.riddle, p.seals, Some(p.verdict), p.a, p.b, None, None); }), "not before the start");
     assert!(panics(&mut c, |c| { ctx(brain(), 0, T0 + 25 * HOUR); c.resolve_tournament(U64(id), "15".into()); }), "no bracket yet");
     // round 1, match 0: 11 v 12, the referee says draw; equal levels, so pet A
     let p = match_proof(id, n, 0, 1, 0, "11", "12", "draw");
@@ -2324,7 +2324,7 @@ fn v10_a_sunday_settles_only_on_its_committed_bracket() {
     assert!(panics(&mut c, |c| { let x = match_proof(id, n, 0, 1, 0, "11", "13", "A"); commit_proof(c, id, 1, 0, &x); }), "the wrong pets for this slot");
     assert!(panics(&mut c, |c| { let x = match_proof(id, n, 1, 1, 0, "11", "12", "A"); commit_proof(c, id, 1, 0, &x); }), "another slot's riddle");
     assert!(panics(&mut c, |c| { let x = match_proof(id + 1, n, 0, 1, 0, "11", "12", "A"); commit_proof(c, id, 1, 0, &x); }), "another market's match");
-    assert!(panics(&mut c, |c| { ctx(alice(), 0, T0 + 25 * HOUR); c.commit_match(U64(id), 1, 0, p.riddle.clone(), p.seals.clone(), p.verdict.clone(), p.a.clone(), p.b.clone(), None); }), "brain only");
+    assert!(panics(&mut c, |c| { ctx(alice(), 0, T0 + 25 * HOUR); c.commit_match(U64(id), 1, 0, p.riddle.clone(), p.seals.clone(), Some(p.verdict.clone()), p.a.clone(), p.b.clone(), None, None); }), "brain only");
     // the referee judged replies other than the pets' signed answers
     let mut swapped = match_proof(id, n, 0, 1, 0, "11", "12", "A");
     swapped.a = match_proof(id, n, 0, 1, 0, "11", "12", "A").b;
@@ -2350,7 +2350,7 @@ fn v10_a_sunday_settles_only_on_its_committed_bracket() {
     // measured: the gas a commit burns in host functions (three signatures, five hashes, the storage)
     ctx(brain(), 0, T0 + 25 * HOUR);
     let before = env::used_gas().as_gas();
-    let w = c.commit_match(U64(id), 1, 0, p.riddle.clone(), p.seals.clone(), p.verdict.clone(), p.a.clone(), p.b.clone(), None);
+    let w = c.commit_match(U64(id), 1, 0, p.riddle.clone(), p.seals.clone(), Some(p.verdict.clone()), p.a.clone(), p.b.clone(), None, None);
     let used = env::used_gas().as_gas() - before;
     println!("commit_match host gas: {:.2} Tgas", used as f64 / 1e12);
     assert!(used < 30_000_000_000_000, "a commit stays well inside 100 Tgas ({} gas)", used);
@@ -2797,15 +2797,15 @@ fn r4_a1_a_match_question_must_be_the_canonical_bytes() {
         "max_tokens": 160, "temperature": 0, "chat_template_kwargs": { "enable_thinking": false }, "response_format": { "type": "json_object" } });
     let verdict = signed_call(&match_key(), MODEL, &req, "{\"winner\":\"B\",\"reason\":\"A's reply is unreadable\"}");
     ctx(brain(), 0, T0 + 25 * HOUR);
-    assert!(panics(&mut c, |c| { c.commit_match(U64(id), 1, 0, r.clone(), seals(2), verdict.clone(), a.clone(), b.clone(), None); }), "an escaped reply is refused");
+    assert!(panics(&mut c, |c| { c.commit_match(U64(id), 1, 0, r.clone(), seals(2), Some(verdict.clone()), a.clone(), b.clone(), None, None); }), "an escaped reply is refused");
     // a canonical question that asks for a longer reply than the app's 160 tokens is refused too
     let mut long = match_req(&slot, "2", "4", &r, &ra, &rb);
     long["max_tokens"] = serde_json::json!(400);
     let v400 = signed_call(&match_key(), MODEL, &long, "{\"winner\":\"A\",\"reason\":\"x\"}");
-    assert!(panics(&mut c, |c| { c.commit_match(U64(id), 1, 0, r.clone(), seals(2), v400.clone(), a.clone(), b.clone(), None); }), "max_tokens is the app's");
+    assert!(panics(&mut c, |c| { c.commit_match(U64(id), 1, 0, r.clone(), seals(2), Some(v400.clone()), a.clone(), b.clone(), None, None); }), "max_tokens is the app's");
     let honest = signed_call(&match_key(), MODEL, &match_req(&slot, "2", "4", &r, &ra, &rb), "{\"winner\":\"draw\",\"reason\":\"same\"}");
     assert_eq!(honest.request_text, signed::match_request(MODEL, MATCH_PROMPT, &slot, "2", "4", &r, &ra, &rb));
-    assert_eq!(c.commit_match(U64(id), 1, 0, r, seals(2), honest, a, b, None), "2", "a draw at equal levels goes to pet A");
+    assert_eq!(c.commit_match(U64(id), 1, 0, r, seals(2), Some(honest), a, b, None, None), "2", "a draw at equal levels goes to pet A");
 }
 
 /// A1b: the riddle referee's messages carry only a role and content (every market), and from upgrade 11
@@ -3242,10 +3242,10 @@ fn u14_a_sunday_on_pools_plays_the_riddles_the_draw_gave_each_match() {
     while let Some((r, i, pa, pb)) = c.upgrade_10(Some(U64(id))).market.unwrap().bracket.unwrap().next {
         let at = picks[k] as usize;
         let wrong = match_proof(id, 4, (at + 1) % 13, r, i, &pa, &pb, "A");
-        assert!(panics(&mut c, |c| { ctx(brain(), 0, T0 + 25 * HOUR); c.commit_match(U64(id), r, i, wrong.riddle.clone(), vec![], wrong.verdict.clone(), wrong.a.clone(), wrong.b.clone(), Some(merkle_proof(&leaves, (at + 1) % 13))); }), "the drawn riddle only");
+        assert!(panics(&mut c, |c| { ctx(brain(), 0, T0 + 25 * HOUR); c.commit_match(U64(id), r, i, wrong.riddle.clone(), vec![], Some(wrong.verdict.clone()), wrong.a.clone(), wrong.b.clone(), Some(merkle_proof(&leaves, (at + 1) % 13)), None); }), "the drawn riddle only");
         let p = match_proof(id, 4, at, r, i, &pa, &pb, "A");
         ctx(brain(), 0, T0 + 25 * HOUR);
-        c.commit_match(U64(id), r, i, p.riddle.clone(), vec![], p.verdict.clone(), p.a.clone(), p.b.clone(), Some(merkle_proof(&leaves, at)));
+        c.commit_match(U64(id), r, i, p.riddle.clone(), vec![], Some(p.verdict.clone()), p.a.clone(), p.b.clone(), Some(merkle_proof(&leaves, at)), None);
         k += 1;
     }
     assert_eq!(k, 3);
@@ -3464,4 +3464,124 @@ fn u17_every_void_path_still_voids_a_draw_market() {
     buy(&mut c, alice(), id, 2, NEAR, T0 + 1);
     ctx(accounts(0), 0, T0 + 2 * NS_DAY);
     assert!(c.settle_from_duel(U64(id), Some(Some(settled("Draw", &H[..64])))).starts_with("void"));
+}
+
+// ---- upgrade 18: Sunday matches judged by a panel of three match judges
+
+const JUDGE_PROMPT: &str = "You are the judge of a riddle duel between two pets. Reply with JSON: correct_1, correct_2, reason.";
+const JUDGE_MODELS: [&str; 3] = ["zai-org/GLM-5.3-Flash", "Qwen/Qwen3.6-35B-A3B-FP8", "Qwen/Qwen3.8-27B"];
+fn judge_key(n: usize) -> TestKey { TestKey::new(&format!("match judge {}", n)) }
+fn register_judges(c: &mut Contract, models: [&str; 3]) {
+    let now = env::block_timestamp();
+    for (i, role) in ["match_judge", "match_judge_2", "match_judge_3"].iter().enumerate() {
+        ctx(admin(), 1, now);
+        c.set_signer_key(role.to_string(), judge_key(i + 1).address(), models[i].into(), sha(JUDGE_PROMPT));
+    }
+}
+/// Judge `n`'s (1 to 3) signed verdict on slot `slot` saying whether pet A's and pet B's replies are
+/// right, reading them in the order the slot sets.
+#[allow(clippy::too_many_arguments)]
+fn judge_call(n: usize, slot: &str, r: &RiddleReveal, pa: &str, ra: &str, pb: &str, rb: &str, right_a: bool, right_b: bool) -> SignedCall {
+    let model = JUDGE_MODELS[n - 1];
+    let b_first = signed::reads_b_first(slot);
+    let ((p1, r1, c1), (p2, r2, c2)) = if b_first { ((pb, rb, right_b), (pa, ra, right_a)) } else { ((pa, ra, right_a), (pb, rb, right_b)) };
+    let q = serde_json::json!({ "duel": slot, "riddle": r.text, "answer": r.answer, "accepted": r.accepted, "pet_1": p1, "reply_1": r1, "pet_2": p2, "reply_2": r2 });
+    let req = serde_json::json!({ "model": model, "messages": [{ "role": "system", "content": JUDGE_PROMPT }, { "role": "user", "content": q.to_string() }],
+        "max_tokens": signed::JUDGE_TOKENS, "temperature": 0, "chat_template_kwargs": { "enable_thinking": false }, "response_format": { "type": "json_object" } });
+    signed_call(&judge_key(n), model, &req, &format!("{{\"correct_1\":{},\"correct_2\":{},\"reason\":\"judge {}\"}}", c1, c2, n))
+}
+struct Judged { riddle: RiddleReveal, a: SignedCall, b: SignedCall, slot: String, ra: String, rb: String }
+fn judged(id: u64, slot_no: usize, round: u32, index: u32, pa: &str, pb: &str) -> Judged {
+    let slot = format!("odds.near:{}:{}:{}", id, round, index);
+    let r = slot_riddle(slot_no);
+    let (ra, rb) = (format!("Pet {} says a clock.", pa), format!("Pet {} says a kettle.", pb));
+    Judged { a: answer(&slot, pa, &r.text, &ra), b: answer(&slot, pb, &r.text, &rb), riddle: r, slot, ra, rb }
+}
+fn commit_judged(c: &mut Contract, id: u64, round: u32, index: u32, n: usize, j: &Judged, verdicts: Vec<SignedCall>) -> String {
+    ctx(brain(), 0, env::block_timestamp().max(T0 + 25 * HOUR));
+    c.commit_match(U64(id), round, index, j.riddle.clone(), seals(n), None, j.a.clone(), j.b.clone(), None, Some(verdicts))
+}
+
+#[test]
+fn u18_a_sunday_with_judges_needs_no_single_model() {
+    let mut c = setup();
+    register_signers(&mut c);
+    register_judges(&mut c, JUDGE_MODELS);
+    let field: Vec<String> = ["11", "12", "13", "14"].iter().map(|s| s.to_string()).collect();
+    let id = v10_sunday(&mut c, field, vec![3, 5, 4, 4]);
+    let view = c.upgrade_10(Some(U64(id))).market.unwrap();
+    assert_eq!(view.judges.as_ref().map(|j| j.len()), Some(3), "the judges are pinned at the open");
+    assert_eq!(view.judges.unwrap()[1].address, judge_key(2).address());
+    let n = 4;
+    let j = judged(id, 0, 1, 0, "11", "12");
+    let v = |k: usize, a: bool, b: bool| judge_call(k, &j.slot, &j.riddle, "11", &j.ra, "12", &j.rb, a, b);
+    // the match referee's verdict is not how this market is judged
+    let p = match_proof(id, n, 0, 1, 0, "11", "12", "A");
+    assert!(panics(&mut c, |c| { commit_proof(c, id, 1, 0, &p); }), "no referee verdict");
+    assert!(panics(&mut c, |c| { ctx(brain(), 0, T0 + 25 * HOUR); c.commit_match(U64(id), 1, 0, j.riddle.clone(), seals(n), Some(p.verdict.clone()), j.a.clone(), j.b.clone(), None, Some(vec![v(1, true, false), v(2, true, false)])); }), "not both");
+    assert!(panics(&mut c, |c| { commit_judged(c, id, 1, 0, n, &j, vec![v(1, true, false)]); }), "one judge is not enough");
+    assert!(panics(&mut c, |c| { commit_judged(c, id, 1, 0, n, &j, vec![v(1, true, false), v(1, true, false)]); }), "a judge rules once");
+    assert!(panics(&mut c, |c| { commit_judged(c, id, 1, 0, n, &j, vec![v(1, true, false), v(2, false, false)]); }), "two that disagree need the third");
+    assert!(panics(&mut c, |c| { commit_judged(c, id, 1, 0, n, &j, vec![v(1, true, false), v(2, true, false), v(3, true, false), v(3, true, false)]); }), "at most three");
+    // judge 2's model, signed by another key
+    let mut forged = v(2, true, false);
+    let model2 = JUDGE_MODELS[1];
+    forged.signature = TestKey::new("brain").sign(format!("{}:{}:{}", model2, sha(&forged.request_text), sha(&forged.response_text)).as_bytes());
+    assert!(panics(&mut c, |c| { commit_judged(c, id, 1, 0, n, &j, vec![v(1, true, false), forged.clone()]); }), "wrong signer");
+    // a judge that read the answers in the other order
+    let b_first = signed::reads_b_first(&j.slot);
+    let flipped = {
+        let ((p1, r1), (p2, r2)) = if b_first { (("11", &j.ra), ("12", &j.rb)) } else { (("12", &j.rb), ("11", &j.ra)) };
+        let q = serde_json::json!({ "duel": j.slot, "riddle": j.riddle.text, "answer": j.riddle.answer, "accepted": j.riddle.accepted, "pet_1": p1, "reply_1": r1, "pet_2": p2, "reply_2": r2 });
+        let req = serde_json::json!({ "model": JUDGE_MODELS[0], "messages": [{ "role": "system", "content": JUDGE_PROMPT }, { "role": "user", "content": q.to_string() }],
+            "max_tokens": signed::JUDGE_TOKENS, "temperature": 0, "chat_template_kwargs": { "enable_thinking": false }, "response_format": { "type": "json_object" } });
+        signed_call(&judge_key(1), JUDGE_MODELS[0], &req, "{\"correct_1\":true,\"correct_2\":false}")
+    };
+    assert!(panics(&mut c, |c| { commit_judged(c, id, 1, 0, n, &j, vec![flipped.clone(), v(2, true, false)]); }), "the slot sets the order");
+    // a verdict that names no flags
+    let mut vague = v(1, true, false);
+    vague.response_text = vague.response_text.replace("correct_1", "winner");
+    vague.signature = judge_key(1).sign(format!("{}:{}:{}", JUDGE_MODELS[0], sha(&vague.request_text), sha(&vague.response_text)).as_bytes());
+    assert!(panics(&mut c, |c| { commit_judged(c, id, 1, 0, n, &j, vec![vague.clone(), v(2, true, false)]); }), "flags required");
+    // judge 1 stalled: judges 3 and 2 agree, in any order, and only pet A was right
+    assert_eq!(commit_judged(&mut c, id, 1, 0, n, &j, vec![v(3, true, false), v(2, true, false)]), "11");
+    // round 1 match 1: all three, each pet's majority: B right (2 of 3), A wrong (2 of 3)
+    let j = judged(id, 1, 1, 1, "13", "14");
+    let v = |k: usize, a: bool, b: bool| judge_call(k, &j.slot, &j.riddle, "13", &j.ra, "14", &j.rb, a, b);
+    assert_eq!(commit_judged(&mut c, id, 1, 1, n, &j, vec![v(1, true, true), v(2, false, true), v(3, false, false)]), "14");
+    // the final: both right is a draw, which goes to the higher level (14 has 4, 11 has 3)
+    let j = judged(id, 2, 2, 0, "11", "14");
+    let v = |k: usize, a: bool, b: bool| judge_call(k, &j.slot, &j.riddle, "11", &j.ra, "14", &j.rb, a, b);
+    assert_eq!(commit_judged(&mut c, id, 2, 0, n, &j, vec![v(1, true, true), v(2, true, true)]), "14");
+    ctx(bob(), 0, T0 + 26 * HOUR);
+    c.resolve_tournament(U64(id), "14".into());
+}
+
+#[test]
+fn u18_markets_without_three_distinct_judges_keep_the_referee() {
+    let mut c = setup();
+    register_signers(&mut c);
+    // two judges on one model can't be told apart: the market keeps the match referee
+    register_judges(&mut c, [JUDGE_MODELS[0], JUDGE_MODELS[0], JUDGE_MODELS[2]]);
+    let id = v10_sunday(&mut c, vec!["11".into(), "12".into()], vec![3, 3]);
+    assert!(c.upgrade_10(Some(U64(id))).market.unwrap().judges.is_none());
+    let p = match_proof(id, 2, 0, 1, 0, "11", "12", "B");
+    let j = judged(id, 0, 1, 0, "11", "12");
+    assert!(panics(&mut c, |c| { commit_judged(c, id, 1, 0, 2, &j, vec![judge_call(1, &j.slot, &j.riddle, "11", &j.ra, "12", &j.rb, true, false), judge_call(3, &j.slot, &j.riddle, "11", &j.ra, "12", &j.rb, true, false)]); }), "no judges on this market");
+    assert_eq!(commit_proof(&mut c, id, 1, 0, &p), "12");
+    // and a market opened before the judges were registered keeps the referee too
+    let mut c = setup();
+    register_signers(&mut c);
+    let id = v10_sunday(&mut c, vec!["11".into(), "12".into()], vec![3, 3]);
+    register_judges(&mut c, JUDGE_MODELS);
+    assert!(c.upgrade_10(Some(U64(id))).market.unwrap().judges.is_none());
+    assert_eq!(c.upgrade_10(None).match_judges.iter().flatten().count(), 3, "registered now, for later markets");
+    assert_eq!(commit_proof(&mut c, id, 1, 0, &match_proof(id, 2, 0, 1, 0, "11", "12", "A")), "11");
+}
+
+#[test]
+fn u18_the_reading_order_is_the_apps() {
+    // lib/signed-rules.test.ts holds the same vectors (matchReadsBFirst)
+    let got: Vec<bool> = ["odds.kibble.near:22:1:0", "odds.kibble.near:22:1:1", "odds.kibble.near:22:2:0", "odds.kibble.near:22:3:0", "odds.near:1:1:0"].iter().map(|s| signed::reads_b_first(s)).collect();
+    assert_eq!(got, vec![true, true, true, false, true]);
 }

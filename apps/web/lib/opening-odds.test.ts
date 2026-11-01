@@ -53,3 +53,18 @@ describe("a Sunday seated by the draw", async () => {
     expect(sundayOpeningRandomSeats(pets, true)).toEqual(ppm); // reproducible
   });
 });
+
+describe("judged Sundays (odds upgrade 18)", () => {
+  it("gives draws to the higher level, so level counts more than under the referee", async () => {
+    const { judgedMatchWin, bracketChances } = await import("./opening-odds");
+    for (const d of [1, 2, 3] as const) {
+      const hi = judgedMatchWin(5, 3, d), lo = judgedMatchWin(3, 5, d);
+      expect(hi + lo).toBeCloseTo(1, 9);
+      expect(hi).toBeGreaterThan(0.5);
+    }
+    const c = bracketChances([6, 5, 4, 3], [0, 1, 2, 3], "judged");
+    expect(c.reduce((x, y) => x + y, 0)).toBeCloseTo(1, 9);
+    expect(c[0]).toBeGreaterThan(c[3]);
+  });
+});
+

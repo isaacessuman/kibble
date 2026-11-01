@@ -62,12 +62,14 @@ async function once<T>(keep: Keep, key: string, ok: (v: T) => boolean, make: () 
   return won && ok(won) ? won : fresh;
 }
 
-/** Play one signed match: both answers (in parallel, each kept on its own), then the verdict on them. */
+/** Play one signed match: both answers (in parallel, each kept on its own), then the verdict on them:
+    the match referee's, or (Odds upgrade 18) the match judges' with `panel`, judge 1 being `referee`. */
 export async function playSignedMatch(
   deps: { keep: Keep; sign: Signers; retry?: RetryOpts },
-  m: { week: string; slot: string; pet: PinnedSigner; referee: PinnedSigner; a: string; b: string; riddle: RiddleReveal },
-): Promise<{ pa: AnswerProof; pb: AnswerProof; v: Verdict }> {
-  return playSigned(deps, { slot: m.slot, a: m.a, b: m.b, signerA: m.pet, signerB: m.pet, referee: m.referee, riddle: m.riddle, answerKey: (pet) => answerKey(m.week, m.slot, pet), verdictKey: verdictKey(m.week, m.slot) });
+  m: { week: string; slot: string; pet: PinnedSigner; referee: PinnedSigner; a: string; b: string; riddle: RiddleReveal; panel?: Panel },
+): Promise<Played> {
+  // a judged match keeps its verdicts apart from a referee's ("-judge"): they are other calls
+  return playSigned(deps, { slot: m.slot, a: m.a, b: m.b, signerA: m.pet, signerB: m.pet, referee: m.referee, riddle: m.riddle, answerKey: (pet) => answerKey(m.week, m.slot, pet), verdictKey: `${verdictKey(m.week, m.slot)}${m.panel ? "-judge" : ""}`, panel: m.panel });
 }
 
 /** Round 1's keys are a coin-toss duel's; a sudden-death duel's later rounds add "-r<round>". */
@@ -80,8 +82,8 @@ export const duelVerdictKey = (duelId: number, round = 1) => `misc-duel-signed-$
     `round` and its own label (lib/duel-rule.ts roundLabel). Kept and retried like a Sunday match. */
 export async function playSignedDuel(
   deps: { keep: Keep; sign: Signers; retry?: RetryOpts },
-  d: { duelId: number; round?: number; label: string; a: string; b: string; signerA: PinnedSigner; signerB: PinnedSigner; referee: PinnedSigner; riddle: RiddleReveal; panel?: { second: PinnedSigner; third: PinnedSigner } },
-): Promise<{ pa: AnswerProof; pb: AnswerProof; v: Verdict; v2?: Verdict; v3?: Verdict }> {
+  d: { duelId: number; round?: number; label: string; a: string; b: string; signerA: PinnedSigner; signerB: PinnedSigner; referee: PinnedSigner; riddle: RiddleReveal; panel?: Panel },
+): Promise<Played> {
   const round = d.round ?? 1;
   return playSigned(deps, { slot: d.label, a: d.a, b: d.b, signerA: d.signerA, signerB: d.signerB, referee: d.referee, riddle: d.riddle, answerKey: (pet) => duelAnswerKey(d.duelId, pet, round), verdictKey: duelVerdictKey(d.duelId, round), panel: d.panel });
 }
@@ -89,10 +91,32 @@ export async function playSignedDuel(
 /** A judge panel's two (or three) rulings agree on both pets. */
 const sameRuling = (x?: Verdict["round"], y?: Verdict["round"]) => !!x && !!y && x.correct.a === y.correct.a && x.correct.b === y.correct.b;
 
+/** Judges 2 and 3 of a panel (judge 1 is the `referee`). */
+export type Panel = { second: PinnedSigner; third: PinnedSigner };
+/** One judge's ruling, with its seat on the panel (1 to 3). */
+export type Ruling = { judge: 1 | 2 | 3; v: Verdict };
+/** What a match or a duel round played: both answers and the verdicts to send, in sending order. With a
+    panel, `rulings` holds two judges that agree, or all three; `v`, `v2` and `v3` are its verdicts in that
+    order (the contracts read each verdict's judge from the model it asked, so any order settles). */
+export type Played = { pa: AnswerProof; pb: AnswerProof; v: Verdict; v2?: Verdict; v3?: Verdict; rulings?: Ruling[] };
+
+/** The verdicts to send from what each judge gave (undefined: it failed for now), in seat order: judges 1
+    and 2 when they agree, all three when all three answered (each pet's majority, which is any agreeing
+    pair's ruling), else the two that answered when they agree; null when the ones that answered don't
+    settle it yet (one or none came back, or two that disagree while the third is down). The contracts'
+    rule (signed::panel_flags). Judges 1 and 2 first, as contracts before 1 Nov required. */
+export function panelPick(got: Array<Verdict | undefined>): Ruling[] | null {
+  const have = got.map((v, i) => (v ? { judge: (i + 1) as 1 | 2 | 3, v } : null)).filter((x): x is Ruling => !!x);
+  if (got[0] && got[1] && sameRuling(got[0].round, got[1].round)) return have.slice(0, 2);
+  if (have.length === 3) return have;
+  if (have.length === 2 && sameRuling(have[0].v.round, have[1].v.round)) return have;
+  return null;
+}
+
 async function playSigned(
   deps: { keep: Keep; sign: Signers; retry?: RetryOpts },
-  m: { slot: string; a: string; b: string; signerA: PinnedSigner; signerB: PinnedSigner; referee: PinnedSigner; riddle: RiddleReveal; answerKey: (pet: string) => string; verdictKey: string; panel?: { second: PinnedSigner; third: PinnedSigner } },
-): Promise<{ pa: AnswerProof; pb: AnswerProof; v: Verdict; v2?: Verdict; v3?: Verdict }> {
+  m: { slot: string; a: string; b: string; signerA: PinnedSigner; signerB: PinnedSigner; referee: PinnedSigner; riddle: RiddleReveal; answerKey: (pet: string) => string; verdictKey: string; panel?: Panel },
+): Promise<Played> {
   const { keep, sign, retry } = deps;
   const answer = (pet: string, signer: PinnedSigner) =>
     once<AnswerProof>(keep, m.answerKey(pet), (p) => p.pet === pet && p.market === m.slot && typeof p.answer === "string" && !!p.signature, () => withRetry(() => sign.answer(signer, m.slot, pet, m.riddle.text), retry));
@@ -108,11 +132,18 @@ async function playSigned(
   const judge = (signer: PinnedSigner, key: string) =>
     once<Verdict & { on?: string[] }>(keep, key, judged, async () => ({ ...(await withRetry(() => sign.verdict(signer, m.slot, m.a, m.b, m.riddle, pa.answer, pb.answer), retry)), on }));
   if (!m.panel) return { pa, pb, v: await judge(m.referee, m.verdictKey) };
-  // the judge panel: judges 1 and 2 at once (both kept even when one fails); judge 3 only when they differ
-  const [r1, r2] = await Promise.allSettled([judge(m.referee, m.verdictKey), judge(m.panel.second, `${m.verdictKey}-j2`)]);
-  if (r1.status === "rejected") throw r1.reason;
-  if (r2.status === "rejected") throw r2.reason;
-  const v = r1.value, v2 = r2.value;
-  if (sameRuling(v.round, v2.round)) return { pa, pb, v, v2 };
-  return { pa, pb, v, v2, v3: await judge(m.panel.third, `${m.verdictKey}-j3`) };
+  // the judge panel: judges 1 and 2 at once (both kept even when one fails); judge 3 when they differ or
+  // one of them fails (1 Nov: any two judges that agree settle, so one model down stops nothing)
+  const seats = [m.referee, m.panel.second, m.panel.third], keys = [m.verdictKey, `${m.verdictKey}-j2`, `${m.verdictKey}-j3`];
+  const got: Array<Verdict | undefined> = [undefined, undefined, undefined];
+  let last: unknown;
+  const ask = async (k: number) => { try { got[k] = await judge(seats[k], keys[k]); } catch (e) { last = e; } };
+  await Promise.all([ask(0), ask(1)]);
+  let pick = panelPick(got);
+  if (!pick) {
+    await ask(2);
+    pick = panelPick(got);
+  }
+  if (!pick) throw last instanceof Error ? last : new Error("the judges that answered don't agree yet; the one that failed is asked again next time");
+  return { pa, pb, v: pick[0].v, v2: pick[1]?.v, v3: pick[2]?.v, rulings: pick };
 }

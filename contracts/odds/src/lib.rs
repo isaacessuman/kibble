@@ -43,7 +43,7 @@ pub mod referee;
 pub mod signed;
 use lmsr::FP;
 use referee::{Referee, RiddleReveal, SignedVerdict};
-use signed::{SignedCall, ROLE_MATCH, ROLE_PET};
+use signed::{SignedCall, JUDGE_ROLES, ROLE_MATCH, ROLE_PET};
 
 /// Shares and NEAR are both counted in yoctoNEAR on the outside and micro-NEAR inside the maths.
 const MICRO: u128 = 1_000_000_000_000_000_000;
@@ -658,6 +658,8 @@ pub struct BracketView {
 pub struct MarketSigners {
     pub pet_answer: Option<Referee>,
     pub match_referee: Option<Referee>,
+    /// upgrade 18: the three match judges this Sunday is judged by (none: the match referee)
+    pub judges: Option<Vec<Referee>>,
     pub bracket: Option<BracketView>,
     pub season: Option<SeasonView>,
 }
@@ -670,6 +672,9 @@ pub struct Upgrade10View {
     /// a change waiting out its day, and when it takes effect
     pub pet_answer_pending: Option<(Referee, U64)>,
     pub match_referee_pending: Option<(Referee, U64)>,
+    /// upgrade 18: match judges 1, 2 and 3 in force, and changes waiting out their day
+    pub match_judges: Vec<Option<Referee>>,
+    pub match_judges_pending: Vec<Option<(Referee, U64)>>,
     pub market: Option<MarketSigners>,
 }
 
@@ -908,6 +913,11 @@ impl Contract {
         }
         if let Some((pet, mref)) = signers {
             self.pin_signers(id.0, &[(ROLE_PET, pet), (ROLE_MATCH, mref)]);
+            // upgrade 18: with the three match judges registered (on three different models), this
+            // Sunday is judged by them instead of the match referee
+            if let Some(judges) = self.match_judges() {
+                self.pin_signers(id.0, &JUDGE_ROLES.iter().copied().zip(judges).collect::<Vec<_>>());
+            }
             let season_id = season.map(|(sid, _)| {
                 let mut seasons: LookupMap<u64, SeasonBook> = LookupMap::new(Key::Seasons);
                 let mut book = seasons.get(&sid).cloned().unwrap();
@@ -943,6 +953,20 @@ impl Contract {
     /// Both upgrade-10 signers in force now (pet answerer, match referee), if both are registered.
     fn signed_mode(&self) -> Option<(Referee, Referee)> {
         Some((self.active_signer(ROLE_PET)?, self.active_signer(ROLE_MATCH)?))
+    }
+
+    /// The three match judges in force now, if all three are registered on three different models (a
+    /// judge's verdict is matched to its seat by the model it asked).
+    fn match_judges(&self) -> Option<Vec<Referee>> {
+        let j: Vec<Referee> = JUDGE_ROLES.iter().map(|r| self.active_signer(*r)).collect::<Option<_>>()?;
+        (j[0].model != j[1].model && j[0].model != j[2].model && j[1].model != j[2].model).then_some(j)
+    }
+
+    /// The judges a Sunday market was opened with (upgrade 18), in seat order; None for one judged by
+    /// the match referee.
+    fn judges_at(id: u64) -> Option<Vec<Referee>> {
+        let at: LookupMap<(u64, u8), Referee> = LookupMap::new(Key::SignersAt);
+        JUDGE_ROLES.iter().map(|r| at.get(&(id, *r)).cloned()).collect()
     }
 
     /// Record the signers a market's results must come from, as they are at its open (like RefereeAt).
@@ -1611,9 +1635,12 @@ impl Contract {
     /// to the end of the next round); `riddle` is that match's riddle revealed, with `riddle_seals` the
     /// seals of all n − 1 committed at the open; `answer_a` and `answer_b` are each pet's signed answer
     /// to it, and `verdict` the match referee's signed judgment of exactly those answers. A draw goes to
-    /// the pet with the higher level at the open, then to pet A. Returns the winner. Give it 100 Tgas.
+    /// the pet with the higher level at the open, then to pet A. Returns the winner. Give it 200 Tgas.
+    /// Upgrade 18: a market opened with the match judges takes no `verdict` but `judges`, two or three
+    /// judges' signed verdicts in any order (`signed::check_judge`): two that agree on both pets, or all
+    /// three (each pet's majority). Exactly one pet right wins; otherwise the draw rule above.
     #[allow(clippy::too_many_arguments)]
-    pub fn commit_match(&mut self, market_id: U64, round: u32, index: u32, riddle: RiddleReveal, riddle_seals: Vec<String>, verdict: SignedCall, answer_a: SignedCall, answer_b: SignedCall, riddle_proof: Option<Vec<String>>) -> String {
+    pub fn commit_match(&mut self, market_id: U64, round: u32, index: u32, riddle: RiddleReveal, riddle_seals: Vec<String>, verdict: Option<SignedCall>, answer_a: SignedCall, answer_b: SignedCall, riddle_proof: Option<Vec<String>>, judges: Option<Vec<SignedCall>>) -> String {
         self.assert_brain();
         let id = market_id.0;
         let m = self.markets.get(&id).cloned().expect("No such market");
@@ -1632,13 +1659,41 @@ impl Contract {
         }
         let at: LookupMap<(u64, u8), Referee> = LookupMap::new(Key::SignersAt);
         let pet = at.get(&(id, ROLE_PET)).cloned().unwrap();
-        let mref = at.get(&(id, ROLE_MATCH)).cloned().unwrap();
         let slot = format!("{}:{}:{}:{}", env::current_account_id(), id, r, i);
         let (pa, pz) = (&m.outcomes[a as usize], &m.outcomes[z as usize]);
         let strict = strict_bytes(id);
         let (ans_a, ca) = signed::check_answer(&pet, &answer_a, &slot, pa, &riddle.text, strict).unwrap_or_else(|e| env::panic_str(&format!("Pet A: {}", e)));
         let (ans_z, cz) = signed::check_answer(&pet, &answer_b, &slot, pz, &riddle.text, strict).unwrap_or_else(|e| env::panic_str(&format!("Pet B: {}", e)));
-        let (pick, cv) = signed::check_match(&mref, &verdict, &slot, pa, pz, &riddle, &ans_a, &ans_z, strict).unwrap_or_else(|e| env::panic_str(&e));
+        let (pick, ruling) = match Self::judges_at(id) {
+            None => {
+                require!(judges.is_none(), "This market is judged by the match referee: pass its verdict, no judges");
+                let verdict = verdict.unwrap_or_else(|| env::panic_str("Pass the match referee's verdict"));
+                let mref = at.get(&(id, ROLE_MATCH)).cloned().unwrap();
+                let (pick, cv) = signed::check_match(&mref, &verdict, &slot, pa, pz, &riddle, &ans_a, &ans_z, strict).unwrap_or_else(|e| env::panic_str(&e));
+                (pick, serde_json::json!({ "verdict": cv.log() }))
+            }
+            Some(seats) => {
+                require!(verdict.is_none(), "This market is judged by its three match judges: pass their verdicts in judges, no referee verdict");
+                let calls = judges.unwrap_or_else(|| env::panic_str("Pass two or three judges' verdicts"));
+                require!(calls.len() == 2 || calls.len() == 3, "A match is ruled by two judges that agree, or by all three");
+                let b_first = signed::reads_b_first(&slot);
+                let ((p1, r1), (p2, r2)) = if b_first { ((pz, &ans_z), (pa, &ans_a)) } else { ((pa, &ans_a), (pz, &ans_z)) };
+                let mut seen = vec![];
+                let mut ruled = vec![];
+                for call in &calls {
+                    let model = signed::request_model(call).unwrap_or_else(|| env::panic_str("A judge's request is not JSON, or names no model"));
+                    let seat = seats.iter().position(|j| j.model == model).unwrap_or_else(|| env::panic_str("A verdict is from a model that is not one of this market's judges"));
+                    require!(!seen.contains(&seat), "Each judge rules once");
+                    seen.push(seat);
+                    let (c1, c2, said, cv) = signed::check_judge(&seats[seat], call, &slot, &riddle, p1, r1, p2, r2).unwrap_or_else(|e| env::panic_str(&format!("Judge {}: {}", seat + 1, e)));
+                    ruled.push((seat + 1, if b_first { (c2, c1) } else { (c1, c2) }, said, cv.log()));
+                }
+                let (ca, cz) = signed::panel_flags(&ruled.iter().map(|x| x.1).collect::<Vec<_>>()).unwrap_or_else(|e| env::panic_str(&e));
+                let reason = ruled.iter().find(|x| x.1 == (ca, cz)).map(|x| x.2.clone()).unwrap_or_default();
+                let log: Vec<_> = ruled.iter().map(|x| serde_json::json!({ "judge": x.0, "correct_a": x.1 .0, "correct_b": x.1 .1, "verdict": x.3 })).collect();
+                (signed::judged_pick(ca, cz), serde_json::json!({ "order": if b_first { "b_first" } else { "a_first" }, "correct_a": ca, "correct_b": cz, "reason": signed::byte_cut(&reason, 200), "judges": log }))
+            }
+        };
         let (la, lz) = (b.levels[a as usize], b.levels[z as usize]);
         let w = match pick {
             signed::Pick::A => a,
@@ -1651,7 +1706,7 @@ impl Contract {
         brackets.flush();
         log!("EVENT_JSON:{}", serde_json::json!({"standard":"kibble-odds","version":"1.0.0","event":"match_committed","data":{
             "id":market_id,"round":r,"index":i,"pet_a":pa,"pet_b":pz,"winner":m.outcomes[w as usize],"draw":pick == signed::Pick::Draw,
-            "riddle_id":riddle.id,"verdict":cv.log(),"answer_a":ca.log(),"answer_b":cz.log()}}));
+            "riddle_id":riddle.id,"ruling":ruling,"answer_a":ca.log(),"answer_b":cz.log()}}));
         m.outcomes[w as usize].clone()
     }
 
@@ -1767,7 +1822,7 @@ impl Contract {
     pub fn set_signer_key(&mut self, role: String, address: String, model: String, prompt_sha256: String) {
         assert_one_yocto();
         self.assert_admin();
-        let r = signed::role_of(&role).unwrap_or_else(|| env::panic_str("role is pet_answer or match_referee"));
+        let r = signed::role_of(&role).unwrap_or_else(|| env::panic_str("role is pet_answer, match_referee, match_judge, match_judge_2 or match_judge_3"));
         let address = address.to_ascii_lowercase();
         require!(address.starts_with("0x") && referee::is_hex(&address[2..], 40), "address is 0x and 40 hex characters");
         require!(!model.is_empty() && model.len() <= 100, "Bad model name");
@@ -1808,13 +1863,15 @@ impl Contract {
                 let champion = signed::champion_in(&order, &b.winners).map(|c| m.outcomes[c as usize].clone());
                 Some(BracketView { bracket: b, next, champion })
             });
-            MarketSigners { pet_answer: at.get(&(id.0, ROLE_PET)).cloned(), match_referee: at.get(&(id.0, ROLE_MATCH)).cloned(), bracket, season: self.season_view(id.0) }
+            MarketSigners { pet_answer: at.get(&(id.0, ROLE_PET)).cloned(), match_referee: at.get(&(id.0, ROLE_MATCH)).cloned(), judges: Self::judges_at(id.0), bracket, season: self.season_view(id.0) }
         });
         Upgrade10View {
             pet_answer: self.active_signer(ROLE_PET),
             match_referee: self.active_signer(ROLE_MATCH),
             pet_answer_pending: pending(ROLE_PET),
             match_referee_pending: pending(ROLE_MATCH),
+            match_judges: JUDGE_ROLES.iter().map(|r| self.active_signer(*r)).collect(),
+            match_judges_pending: JUDGE_ROLES.iter().map(|r| pending(*r)).collect(),
             market,
         }
     }
@@ -1869,7 +1926,7 @@ impl Contract {
         }
         ref_at.flush();
         let mut at: LookupMap<(u64, u8), Referee> = LookupMap::new(Key::SignersAt);
-        for (role, name) in [(ROLE_PET, "pet_answer"), (ROLE_MATCH, "match_referee")] {
+        for (role, name) in [(ROLE_PET, "pet_answer"), (ROLE_MATCH, "match_referee"), (signed::ROLE_JUDGE_1, "match_judge"), (signed::ROLE_JUDGE_2, "match_judge_2"), (signed::ROLE_JUDGE_3, "match_judge_3")] {
             if let (Some(old), Some(now)) = (at.get(&(market_id.0, role)).cloned(), self.active_signer(role)) {
                 if old.address != now.address || old.model != now.model || old.prompt_sha256 != now.prompt_sha256 {
                     at.insert((market_id.0, role), now);
@@ -1878,6 +1935,9 @@ impl Contract {
             }
         }
         at.flush();
+        if let Some(j) = Self::judges_at(market_id.0) {
+            require!(j[0].model != j[1].model && j[0].model != j[2].model && j[1].model != j[2].model, "A market's three judges must be on three different models");
+        }
         require!(!changed.is_empty(), "This market's signers are already the ones in force");
         log!("EVENT_JSON:{}", serde_json::json!({"standard":"kibble-odds","version":"1.0.0","event":"signers_repinned","data":{"id":market_id,"roles":changed}}));
     }

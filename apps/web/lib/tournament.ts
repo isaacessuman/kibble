@@ -9,16 +9,18 @@ import { deleteDoc, getDoc, insertDoc, listPrefix, putDoc, releaseLease, renewLe
 import { prizeStep, type PrizeClaim } from "./guard-rules";
 import { ODDS, bracketOrderOf, commitMatch, market as oddsMarket, markets as oddsMarkets, resolveTournament, riddleSeal3, upgrade10, type Market, type RiddleReveal, type Signer } from "./odds";
 import { snapKey, snapLevels } from "./odds-snap";
-import { signedMatchVerdict, signedPetAnswer, type AnswerProof, type MatchProof } from "./referee";
-import { drawWinner, riddlesCommitment, slotName, slotPlan } from "./signed-rules";
+import { signedDuelJudgement, signedMatchVerdict, signedPetAnswer, type AnswerProof, type MatchProof, type PinnedSigner } from "./referee";
+import { drawWinner, matchReadsBFirst, riddlesCommitment, shownAnswer, slotName, slotPlan } from "./signed-rules";
+import { nameReplies, panelFlags } from "./duel-rule";
 import type { Riddle } from "./riddles";
 import { randomBytes } from "node:crypto";
 import { buildPools, drawnRiddle, reveal, type PoolSet } from "./riddle-pool";
-import { playSignedMatch, type Keep } from "./signed-match";
+import { playSignedMatch, type Keep, type Verdict } from "./signed-match";
 
 /* The Sunday tournament. The eight highest-level pets that are awake (duel wins break ties) step
    into a bracket of riddles. Each round every pair gets one riddle, both answer in character, and the
-   referee model picks the better answer (a draw goes to the higher level, then the higher seed).
+   referee model picks the better answer (a draw goes to the higher level, then the higher seed); signed
+   Sundays are judged as below.
    The champion is paid a prize from the treasury by the contract's capped `award`, and gains
    XP; the finalist gains some too. Nobody stakes anything: the house pays, the pets play.
    The prize follows the chain (28 Oct): it is paid only once the week's Kibble Odds market is final,
@@ -30,7 +32,13 @@ import { playSignedMatch, type Keep } from "./signed-match";
    lib/signed-rules.ts), on the riddles committed when the market opened, one per match. Each pet
    answers in a call signed by the pet-answer enclave, the match referee judges those answers in a
    signed call, a draw goes to the higher level at the open (then pet A), and every match is committed
-   on chain in order (commit_match). The market then settles only on the committed final's winner. */
+   on chain in order (commit_match). The market then settles only on the committed final's winner.
+
+   Odds upgrade 18 (after W44 stalled three hours on one model, 1 Nov): a Sunday market opened with the
+   three match judges is judged like a duel. Each judge only says whether each pet's answer is right,
+   reading them in the order the slot sets; any two that agree decide (or all three, each pet's
+   majority), so one model that stalls or misreads stops nothing. Exactly one pet right wins; both right
+   or both wrong goes to the higher level at the open (then pet A). */
 
 export const PRIZE = "50000000000000000000000"; // 0.05 NEAR, the contract's cap per award
 const XP_CHAMPION = 40;
@@ -38,7 +46,12 @@ const XP_FINALIST = 15;
 const SIZE = 8;
 
 /** `proof` (upgrade 10): what commit_match takes for this match, kept so it can be sent again and checked by anyone. */
-export type Match = { round: number; a: string; b: string; riddle: string; answerA: string; answerB: string; winner: string; reason: string; proof?: { slot: string; index: number; riddle: RiddleReveal; verdict: MatchProof; a: AnswerProof; b: AnswerProof } };
+export type Match = {
+  round: number; a: string; b: string; riddle: string; answerA: string; answerB: string; winner: string; reason: string;
+  /** upgrade 18: `judges` are the verdicts committed (two that agree, or all three), `seats` their judge
+      numbers and `correct` the ruling taken; `verdict` is then the first of them */
+  proof?: { slot: string; index: number; riddle: RiddleReveal; verdict: MatchProof; a: AnswerProof; b: AnswerProof; judges?: MatchProof[]; seats?: number[]; correct?: { a: boolean; b: boolean } };
+};
 export type Tournament = { week: string; at: number; players: Array<{ id: string; name: string; species: string; level: number; wins: number }>; matches: Match[]; champion: string | null; finalist: string | null; prize: string; paid: boolean; marketId?: string | null };
 
 /** ISO week key, e.g. 2026-W43. */
@@ -74,7 +87,7 @@ export const tournamentOf = (week: string) => getDoc<Tournament>(`misc-tournamen
 
 /** Where a tournament in progress stands, saved after every match so a run that is cut off
     picks up where it stopped. `signed`: an upgrade-10 bracket's market and the enclaves pinned for it. */
-type Run = { t: Tournament; alive: string[]; next: string[]; i: number; round: number; done: boolean; signed?: { marketId: string; pet: Signer; referee: Signer } };
+type Run = { t: Tournament; alive: string[]; next: string[]; i: number; round: number; done: boolean; signed?: { marketId: string; pet: Signer; referee: Signer; judges?: Signer[] } };
 
 /** An upgrade-10 Sunday's riddles, drawn and salted when its market opens: one per match, in commit
     order, harder by round as before. Their seals' commitment goes on chain with the market. */
@@ -140,7 +153,7 @@ export async function commitPending(week: string, marketId: string): Promise<str
     if (!m.proof || b.champion) break;
     const [round, index] = b.next ?? [0, 0];
     if (m.proof.index !== b.bracket.winners.length || round !== m.round) throw new Error(`match ${m.proof.slot} is not the chain's next slot`);
-    const out = await commitMatch(marketId, round, index, m.proof.riddle, draft.seals, m.proof.verdict, m.proof.a, m.proof.b, draft.proofs?.[m.proof.index]);
+    const out = await commitMatch(marketId, round, index, m.proof.riddle, draft.seals, m.proof.verdict, m.proof.a, m.proof.b, draft.proofs?.[m.proof.index], m.proof.judges);
     // the commit's transaction, for the page's proof link (best effort: the chain's bracket is the record)
     const hash = (out as { transaction?: { hash?: string } } | undefined)?.transaction?.hash;
     if (hash) await putDoc(matchTxKey(week, m.proof.index), "misc", { hash, at: Date.now() }).catch(() => undefined);
@@ -215,7 +228,9 @@ async function playFor(week: string, force: boolean, t0: number, budgetMs: numbe
     // upgrade 10: a market with a bracket on chain is played exactly as listed there, every pet of it
     const oddsMarket = await weekMarket(week);
     const chain = oddsMarket ? await upgrade10(oddsMarket.id) : null;
-    const pinned = chain?.market?.bracket && chain.market.pet_answer && chain.market.match_referee ? { marketId: oddsMarket!.id, pet: chain.market.pet_answer, referee: chain.market.match_referee } : undefined;
+    const pinned = chain?.market?.bracket && chain.market.pet_answer && chain.market.match_referee
+      ? { marketId: oddsMarket!.id, pet: chain.market.pet_answer, referee: chain.market.match_referee, ...(chain.market.judges?.length === 3 ? { judges: chain.market.judges } : {}) }
+      : undefined;
     const field = await fieldOf(week, sundayOf(dateInWeek(week, t0)));
     // the levels the market was priced on (lib/odds-snap.ts): they pick each pet's model and settle draws
     // (upgrade 10: the levels the contract holds, which settle draws on chain)
@@ -261,12 +276,32 @@ async function playFor(week: string, force: boolean, t0: number, budgetMs: numbe
       const slot = slotName(ODDS, s.marketId, run.round, run.i / 2);
       // each signed call is tried again a few times (backoff, within the request's time), and each answer
       // and verdict is kept as it comes back: a step that still fails leaves them for the next knock
-      const { pa, pb, v } = await playSignedMatch(
-        { keep, sign: { answer: signedPetAnswer, verdict: signedMatchVerdict }, retry: { tries: 3, baseMs: 3_000, until: t0 + 50_000 } /* before the ~60 s cut-off; kept answers carry over */ },
-        { week, slot, pet: s.pet, referee: s.referee, a: aId, b: bId, riddle },
+      // upgrade 18: the match judges, reading the answers in the order the slot sets, each only saying
+      // whether each pet is right (signed::check_judge); judge 1 stands where the referee did
+      const panel = s.judges?.length === 3 ? { second: s.judges[1] as PinnedSigner, third: s.judges[2] as PinnedSigner } : undefined;
+      const names = { a: byId.get(aId)?.name ?? `Pet #${aId}`, b: byId.get(bId)?.name ?? `Pet #${bId}` };
+      const bFirst = matchReadsBFirst(slot), order = bFirst ? ("b_first" as const) : ("a_first" as const);
+      const judge = async (signer: PinnedSigner, sl: string, pa: string, pb: string, r: RiddleReveal, ra: string, rb: string): Promise<Verdict> => {
+        const j = await signedDuelJudgement(signer, sl, r, bFirst ? pb : pa, bFirst ? rb : ra, bFirst ? pa : pb, bFirst ? ra : rb);
+        const correct = bFirst ? { a: j.correct2, b: j.correct1 } : { a: j.correct1, b: j.correct2 };
+        return { winner: correct.a === correct.b ? "draw" : correct.a ? "a" : "b", reason: nameReplies(j.reason, order, names), proof: j.proof, round: { order, correct } };
+      };
+      const { pa, pb, v, rulings } = await playSignedMatch(
+        { keep, sign: { answer: signedPetAnswer, verdict: panel ? judge : signedMatchVerdict }, retry: { tries: 3, baseMs: 3_000, until: t0 + 50_000 } /* before the ~60 s cut-off; kept answers carry over */ },
+        { week, slot, pet: s.pet, referee: panel ? (s.judges![0] as PinnedSigner) : s.referee, a: aId, b: bId, riddle, panel },
       );
-      const winner = (v.winner === "draw" ? drawWinner(la, lb) : v.winner) === "a" ? aId : bId;
-      run.t.matches.push({ round: run.round, a: aId, b: bId, riddle: riddle.text, answerA: pa.answer, answerB: pb.answer, winner, reason: v.reason.slice(0, 200), proof: { slot, index, riddle, verdict: v.proof, a: pa, b: pb } });
+      let pick = v.winner, reason = v.reason, ruled: Pick<NonNullable<Match["proof"]>, "judges" | "seats" | "correct"> = {};
+      if (panel && rulings) {
+        // the contract's rule: two that agree, or each pet's majority of three; exactly one right wins
+        const correct = panelFlags(rulings.map((r) => r.v.round!.correct));
+        pick = correct.a === correct.b ? "draw" : correct.a ? "a" : "b";
+        const said = rulings.find((r) => r.v.round!.correct.a === correct.a && r.v.round!.correct.b === correct.b)?.v.reason ?? v.reason;
+        const line = pick !== "draw" ? `Only ${pick === "a" ? names.a : names.b} was right.` : correct.a ? "Both were right, so the higher level goes through." : "Neither was right, so the higher level goes through.";
+        reason = `${line} ${said}`;
+        ruled = { judges: rulings.map((r) => r.v.proof), seats: rulings.map((r) => r.judge), correct };
+      }
+      const winner = (pick === "draw" ? drawWinner(la, lb) : pick) === "a" ? aId : bId;
+      run.t.matches.push({ round: run.round, a: aId, b: bId, riddle: riddle.text, answerA: shownAnswer(pa.answer), answerB: shownAnswer(pb.answer), winner, reason: reason.slice(0, 200), proof: { slot, index, riddle, verdict: v.proof, a: pa, b: pb, ...ruled } });
       run.next.push(winner);
       run.i += 2;
       played++;

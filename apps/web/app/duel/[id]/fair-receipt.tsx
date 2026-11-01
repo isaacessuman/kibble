@@ -29,9 +29,13 @@ export function FairReceipt({ t, duelId, names }: { t: DuelTranscript; duelId: n
     if (r.draw) lines.push({ key: `riddle-${r.round}`, label: `${tag}Riddle`, value: `#${r.draw.index + 1} of ${r.draw.size}, block seed ${short(r.draw.seed, 4)}`, href: `/duel/${duelId}/proof#riddle-${r.round}` });
     lines.push({ key: `a-${r.round}`, label: `${tag}${names.a}'s answer`, value: `sig ${short(r.answers.a.signature)}`, call: r.answers.a, pin: (p) => p.pet_a });
     lines.push({ key: `b-${r.round}`, label: `${tag}${names.b}'s answer`, value: `sig ${short(r.answers.b.signature)}`, call: r.answers.b, pin: (p) => p.pet_b });
-    lines.push({ key: `j1-${r.round}`, label: `${tag}Judge 1 · ${modelName(r.verdict.model)}`, value: `sig ${short(r.verdict.signature)}`, call: r.verdict, pin: (p) => p.judges?.[0] ?? p.referee });
-    if (r.panel?.verdict_2) lines.push({ key: `j2-${r.round}`, label: `${tag}Judge 2 · ${modelName(r.panel.verdict_2.model)}`, value: `sig ${short(r.panel.verdict_2.signature)}`, call: r.panel.verdict_2, pin: (p) => p.judges?.[1] });
-    if (r.panel?.verdict_3) lines.push({ key: `j3-${r.round}`, label: `${tag}Judge 3 · ${modelName(r.panel.verdict_3.model)}`, value: `sig ${short(r.panel.verdict_3.signature)}`, call: r.panel.verdict_3, pin: (p) => p.judges?.[2] });
+    // each verdict's judge is the one whose model it asked (any two of the panel may rule, 1 Nov)
+    const seat = (v: { model: string }) => ("judges" in r ? r.judges?.find((j) => j.model === v.model)?.judge ?? 0 : 0);
+    for (const [k, v] of [r.verdict, r.panel?.verdict_2, r.panel?.verdict_3].entries()) {
+      if (!v) continue;
+      const j = seat(v) || k + 1;
+      lines.push({ key: `j${j}-${r.round}`, label: `${tag}Judge ${j} · ${modelName(v.model)}`, value: `sig ${short(v.signature)}`, call: v, pin: (p) => (p.judges?.length ? p.judges.find((x) => x.model === v.model) : p.referee) });
+    }
   }
   const signedCount = lines.filter((l) => l.call).length;
 

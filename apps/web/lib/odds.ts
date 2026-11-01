@@ -178,15 +178,25 @@ export type ChainBracket = { bracket: { riddles_hash: string; levels: number[]; 
 export type ChainSeason = { book: { levels: number[]; weeks: string[] }; counted: string[]; settled: boolean; standings: Array<{ pet: string; points: number; titles: number; won: number; played: number; level: number }>; winner: string | null; /** upgrade 11: a linked Sunday that voided (the season voids with it) */ void_week?: string | null };
 export type Upgrade10 = {
   pet_answer: Signer | null; match_referee: Signer | null; pet_answer_pending: [Signer, string] | null; match_referee_pending: [Signer, string] | null;
-  market: { pet_answer: Signer | null; match_referee: Signer | null; bracket: ChainBracket | null; season: ChainSeason | null } | null;
+  /** upgrade 18: match judges 1 to 3 in force (absent before the upgrade) */
+  match_judges?: Array<Signer | null>;
+  /** `judges`: the three match judges a Sunday opened with (upgrade 18); null when its match referee judges it */
+  market: { pet_answer: Signer | null; match_referee: Signer | null; judges?: Signer[] | null; bracket: ChainBracket | null; season: ChainSeason | null } | null;
+};
+/** Whether new Sunday markets are judged by a panel (upgrade 18): all three match judges registered, on
+    three different models (the contract pins them only then). */
+export const judgesReady = (u: Upgrade10 | null) => {
+  const j = u?.match_judges;
+  return !!j && j.length === 3 && j.every(Boolean) && new Set(j.map((x) => x!.model)).size === 3;
 };
 /** Upgrade 10's state, with a market's pinned signers, bracket and season table; null before the upgrade. */
 export const upgrade10 = (marketId?: string) => view<Upgrade10>("upgrade_10", marketId ? { market_id: marketId } : {});
 /** Whether new Sunday and season markets open under upgrade 10 (both signers registered). */
 export const signedMode = async () => { const u = await upgrade10().catch(() => null); return Boolean(u?.pet_answer && u?.match_referee); };
-/** Commit one match of an upgrade-10 Sunday bracket, in bracket order (the contract checks every proof). */
-export const commitMatch = (marketId: string, round: number, index: number, riddle: RiddleReveal, seals: string[], verdict: SignedCall, a: SignedCall, b: SignedCall, riddleProof?: string[]) =>
-  call("commit_match", { market_id: marketId, round, index, riddle, riddle_seals: seals, verdict: signedCall(verdict), answer_a: signedCall(a), answer_b: signedCall(b), ...(riddleProof ? { riddle_proof: riddleProof } : {}) }, "200 Tgas"); // 3 signature checks and a Merkle proof; unused gas is refunded
+/** Commit one match of an upgrade-10 Sunday bracket, in bracket order (the contract checks every proof).
+    With `judges` (upgrade 18, a market judged by its match judges) the verdicts are theirs and `verdict` is unused. */
+export const commitMatch = (marketId: string, round: number, index: number, riddle: RiddleReveal, seals: string[], verdict: SignedCall, a: SignedCall, b: SignedCall, riddleProof?: string[], judges?: SignedCall[]) =>
+  call("commit_match", { market_id: marketId, round, index, riddle, riddle_seals: seals, ...(judges?.length ? { judges: judges.map(signedCall) } : { verdict: signedCall(verdict) }), answer_a: signedCall(a), answer_b: signedCall(b), ...(riddleProof ? { riddle_proof: riddleProof } : {}) }, "200 Tgas"); // up to 5 signature checks and a Merkle proof; unused gas is refunded
 
 /* Upgrade 14 (contracts/odds/src/draw.rs, lib/riddle-pool.ts): markets open on riddle pools and draw
    their riddles from on-chain randomness after the close. */

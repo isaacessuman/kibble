@@ -139,3 +139,17 @@ describe("the season table", () => {
     expect(seasonTable(pets, [2, 1, 3, 1], [[0, 2, 0], [0, 2, 2]]).slice(0, 2).map((r) => [r.pet, r.points, r.titles, r.won])).toEqual([["5", 6, 1, 3], ["8", 6, 1, 3]]);
   });
 });
+
+describe("upgrade 18: judged Sunday matches", () => {
+  it("reads the answers in the order the contract sets (signed::reads_b_first, same vectors)", async () => {
+    const { matchReadsBFirst } = await import("./signed-rules");
+    expect(["odds.kibble.near:22:1:0", "odds.kibble.near:22:1:1", "odds.kibble.near:22:2:0", "odds.kibble.near:22:3:0", "odds.near:1:1:0"].map(matchReadsBFirst)).toEqual([true, true, true, false, true]);
+  });
+  it("shows an answer without leaked reasoning, never changing short or clean ones", async () => {
+    const { shownAnswer } = await import("./signed-rules");
+    expect(shownAnswer("Hmm, maybe a map? No.</think>\n\nA clock.")).toBe("A clock.");
+    expect(shownAnswer("A clock.")).toBe("A clock.");
+    expect(shownAnswer("thinking</think>")).toBe("thinking</think>");
+  });
+});
+

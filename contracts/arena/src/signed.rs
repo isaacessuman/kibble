@@ -557,18 +557,26 @@ pub fn rounds_line(pick: Pick, by: Decided, round: u8, names: (&str, &str)) -> S
 // ------------------------------------------------------------------- the judge panel (31 Oct)
 //
 // One judge model's mistake decided a duel. With the panel pinned (judges 1, 2 and 3 registered on three
-// different models), each round is ruled by judges 1 and 2, each signed by its own enclave on the same
-// request bytes (its own model and prompt); when they agree on both pets the round takes their flags, and
-// only when they differ on either pet does judge 3 rule, the per-pet majority of the three counting.
+// different models), each round is ruled by judges, each signed by its own enclave on the same request
+// bytes (its own model and prompt); when two agree on both pets the round takes their flags, and when two
+// differ the third rules too, the per-pet majority of the three counting.
+//
+// From 1 Nov (after the W44 Sunday stalled three hours on one model): any two judges, not only 1 and 2.
+// A verdict's judge is the one whose model it asked (the three models differ), so judges 2 and 3 can rule
+// a round while judge 1's model is down, and three verdicts are taken even when two of them agree.
 
-/// The flags a round takes from its judges' (correct_a, correct_b), judge 1 first: two that agree, or
-/// three when the first two differ (each pet's majority). Err when a third verdict is missing or not needed.
+/// The model a signed call asked: which judge it claims to be from (its signature then proves it).
+pub fn request_model(call: &SignedCall) -> Option<String> {
+    strict_json(&call.request_text)?["model"].as_str().map(|s| s.to_string())
+}
+
+/// The flags a round takes from its judges' (correct_a, correct_b): one judge alone (no panel), two that
+/// agree, or three (each pet's majority). Err when two disagree and the third verdict is missing.
 pub fn panel_flags(v: &[(bool, bool)]) -> Result<(bool, bool), String> {
     match v {
         [one] => Ok(*one),
         [a, b] if a == b => Ok(*a),
         [_, _] => Err("The two judges disagree: pass the third judge's verdict".into()),
-        [a, b, _] if a == b => Err("The two judges agree: pass no third verdict".into()),
         [a, b, c] => {
             let maj = |x: bool, y: bool, z: bool| (x as u8 + y as u8 + z as u8) >= 2;
             Ok((maj(a.0, b.0, c.0), maj(a.1, b.1, c.1)))

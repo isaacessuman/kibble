@@ -31,10 +31,20 @@ pub const ROLE_PET: u8 = 1;
 /// The Sunday match referee's signer (`set_signer_key("match_referee", …)`).
 pub const ROLE_MATCH: u8 = 2;
 
+/// Upgrade 18: the Sunday match judges, a panel of three on three different models
+/// (`set_signer_key("match_judge" | "match_judge_2" | "match_judge_3", …)`), the arena's duel judges.
+pub const ROLE_JUDGE_1: u8 = 3;
+pub const ROLE_JUDGE_2: u8 = 4;
+pub const ROLE_JUDGE_3: u8 = 5;
+pub const JUDGE_ROLES: [u8; 3] = [ROLE_JUDGE_1, ROLE_JUDGE_2, ROLE_JUDGE_3];
+
 pub fn role_of(name: &str) -> Option<u8> {
     match name {
         "pet_answer" => Some(ROLE_PET),
         "match_referee" => Some(ROLE_MATCH),
+        "match_judge" => Some(ROLE_JUDGE_1),
+        "match_judge_2" => Some(ROLE_JUDGE_2),
+        "match_judge_3" => Some(ROLE_JUDGE_3),
         _ => None,
     }
 }
@@ -281,6 +291,111 @@ pub fn check_match(who: &Referee, call: &SignedCall, slot: &str, pet_a: &str, pe
         _ => return Err("The referee's verdict names neither A, B nor a draw".into()),
     };
     Ok((pick, c))
+}
+
+// ------------------------------------------------------------------- the match judges (upgrade 18)
+//
+// W44 (1 Nov): the match referee's model echoed its input back instead of a verdict for three hours, and
+// the bracket could only wait, since one model held the only key that could judge a match. From upgrade
+// 18 a Sunday market opened with the three judges registered is judged like a duel: each judge only says
+// whether each pet's answer is correct (the arena's judge prompt and request, `judge_request`), reading
+// the two answers in an order fixed by the slot, and any two judges that agree on both pets decide; with
+// all three, each pet's majority. Exactly one pet right wins; both right or both wrong is a draw, which
+// goes to the higher level at the open, then to pet A, as before. One judge that stalls or misreads no
+// longer stops or decides a Sunday.
+
+/// The judge's reply length, as the app asks for it (lib/duel-rule.ts JUDGE_MAX_TOKENS).
+pub const JUDGE_TOKENS: u64 = 160;
+
+/// The exact bytes of a judge request: lib/duel-rule.ts `judgeRequest`, with the slot as "duel".
+#[allow(clippy::too_many_arguments)]
+pub fn judge_request(model: &str, system: &str, duel: &str, riddle: &RiddleReveal, pet_1: &str, reply_1: &str, pet_2: &str, reply_2: &str) -> String {
+    use referee::js;
+    let q = format!(
+        "{{\"duel\":{},\"riddle\":{},\"answer\":{},\"accepted\":{},\"pet_1\":{},\"reply_1\":{},\"pet_2\":{},\"reply_2\":{}}}",
+        js(duel), js(&riddle.text), js(&riddle.answer), referee::js_list(&riddle.accepted), js(pet_1), js(reply_1), js(pet_2), js(reply_2)
+    );
+    format!("{}{}", referee::head(model, system, &q), referee::tail(JUDGE_TOKENS, true))
+}
+
+/// Whether the judges read pet B's answer first in slot `slot`: bit 0 of sha256(slot ‖ "order"), so
+/// neither pet is always read first and the brain can't choose (lib/signed-rules.ts matchOrder).
+pub fn reads_b_first(slot: &str) -> bool {
+    env::sha256_array(format!("{}order", slot).as_bytes())[0] & 1 == 1
+}
+
+/// The model a signed call asked (which judge it claims to be from; its signature then proves it).
+pub fn request_model(call: &SignedCall) -> Option<String> {
+    strict_json(&call.request_text)?["model"].as_str().map(|s| s.to_string())
+}
+
+/// Check a judge's signed verdict on slot `slot`: the request is exactly `judge_request` with the two
+/// pets' signed answers in this order. Returns whether the first and the second listed answer are
+/// correct, the judge's reason, and the call.
+#[allow(clippy::too_many_arguments)]
+pub fn check_judge(who: &Referee, call: &SignedCall, slot: &str, riddle: &RiddleReveal, pet_1: &str, reply_1: &str, pet_2: &str, reply_2: &str) -> Result<(bool, bool, String, Checked), String> {
+    let c = envelope(who, call, true)?;
+    if call.request_text != judge_request(&who.model, &c.system, slot, riddle, pet_1, reply_1, pet_2, reply_2) {
+        if let Some(q) = strict_json(&c.user) {
+            if q["duel"].as_str() != Some(slot) {
+                return Err("The verdict is about a different match".into());
+            }
+            if q["pet_1"].as_str() != Some(pet_1) || q["pet_2"].as_str() != Some(pet_2) {
+                return Err("The judge read the answers in another order than the slot sets".into());
+            }
+            if q["reply_1"].as_str() != Some(reply_1) || q["reply_2"].as_str() != Some(reply_2) {
+                return Err("The judge did not judge the pets' own signed answers".into());
+            }
+        }
+        return Err("The judge's request is not the canonical one byte for byte (lib/duel-rule.ts)".into());
+    }
+    let content = c.content.as_str();
+    let (Some(a), Some(b)) = (content.find('{'), content.rfind('}')) else { return Err("The judge gave no verdict".into()) };
+    let v: Value = strict_json(content.get(a..=b).unwrap_or("")).ok_or("The judge's verdict is not JSON, or repeats a key")?;
+    let flag = |k: &str| match &v[k] {
+        Value::Bool(x) => Some(*x),
+        Value::String(s) if s.eq_ignore_ascii_case("true") || s.eq_ignore_ascii_case("yes") => Some(true),
+        Value::String(s) if s.eq_ignore_ascii_case("false") || s.eq_ignore_ascii_case("no") => Some(false),
+        _ => None,
+    };
+    let (Some(c1), Some(c2)) = (flag("correct_1"), flag("correct_2")) else { return Err("The judge's verdict doesn't say whether each answer is correct".into()) };
+    let reason = v["reason"].as_str().map(|s| s.trim().to_string()).filter(|s| !s.is_empty()).unwrap_or_else(|| "The judge gave no reason.".into());
+    Ok((c1, c2, reason, c))
+}
+
+/// The flags a match takes from its judges' (correct_a, correct_b), from any two or all three judges:
+/// two must agree on both pets; three give each pet's majority.
+pub fn panel_flags(v: &[(bool, bool)]) -> Result<(bool, bool), String> {
+    match v {
+        [a, b] if a == b => Ok(*a),
+        [_, _] => Err("The two judges disagree: pass the third judge's verdict too".into()),
+        [a, b, c] => {
+            let maj = |x: bool, y: bool, z: bool| (x as u8 + y as u8 + z as u8) >= 2;
+            Ok((maj(a.0, b.0, c.0), maj(a.1, b.1, c.1)))
+        }
+        _ => Err("A match is ruled by two judges that agree, or by all three".into()),
+    }
+}
+
+/// The match's result from each pet's correctness: exactly one right wins, otherwise a draw.
+pub fn judged_pick(correct_a: bool, correct_b: bool) -> Pick {
+    match (correct_a, correct_b) {
+        (true, false) => Pick::A,
+        (false, true) => Pick::B,
+        _ => Pick::Draw,
+    }
+}
+
+/// At most `max` bytes of `s`, cut on a character boundary.
+pub fn byte_cut(s: &str, max: usize) -> String {
+    if s.len() <= max {
+        return s.to_string();
+    }
+    let mut end = max;
+    while !s.is_char_boundary(end) {
+        end -= 1;
+    }
+    s[..end].to_string()
 }
 
 /// What a question's "reply" says, in a riddle referee request already checked by `referee::check`.

@@ -93,7 +93,7 @@ describe("the judge panel", () => {
     expect(() => panelFlags([A, T])).toThrow("pass the third");
     expect(panelFlags([A, T, B])).toEqual(T);
     expect(panelFlags([T, N, B])).toEqual(B);
-    expect(() => panelFlags([T, T, N])).toThrow("pass no third");
+    expect(panelFlags([T, T, N])).toEqual(T); // three are taken even when two agree (1 Nov)
     expect(panelFlags([B])).toEqual(B);
   });
 });

@@ -99,7 +99,9 @@ function stepsOf(p: DuelProof, n: { a: string; b: string }): Step[] {
         const c = r.answers[side];
         steps.push({ key: `${side}-${r.round}`, at: replyAt(c.response_text), icon: "lock", title: `${tag}${n[side]} answered alone in its sealed enclave`, quote: answerOf(c.response_text), body: `${modelName(c.model)} ran inside a NEAR AI enclave and signed its exact question and reply.`, call: c, role: side === "a" ? "pet_a" : "pet_b" });
       }
-      const verdicts: Array<[1 | 2 | 3, typeof r.verdict | undefined]> = [[1, r.verdict], [2, r.panel?.verdict_2], [3, r.panel?.verdict_3]];
+      // each verdict's judge is the one whose model it asked (any two of the panel may rule, 1 Nov)
+      const seatOf = (v: typeof r.verdict | undefined, k: 1 | 2 | 3) => (v && r.judges?.find((x) => x.model === v.model)?.judge) || k;
+      const verdicts: Array<[1 | 2 | 3, typeof r.verdict | undefined]> = [[seatOf(r.verdict, 1), r.verdict], [seatOf(r.panel?.verdict_2, 2), r.panel?.verdict_2], [seatOf(r.panel?.verdict_3, 3), r.panel?.verdict_3]];
       for (const [j, v] of verdicts) {
         if (!v) continue;
         const ruling = r.judges?.find((x) => x.judge === j);

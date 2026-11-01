@@ -22,6 +22,7 @@ import { duelRiddleFor } from "./duel-pool-versions";
 import { MAX_ROUNDS, decide, decideRounds, decisionLine, judgeRound, nameReplies, panelFlags, playsOn, readJudge, roundLabel, roundsLine, type Decision, type RoundsDecision } from "./duel-rule";
 import type { Verdict } from "./signed-match";
 import { withRetry } from "./signed-match";
+import { shownAnswer } from "./signed-rules";
 
 /* The arena runner. The brain settles duels and delivers jobs; it holds a key that can only
    call settle_duel, commit_duel_riddle, settle_duel_signed and deliver on the arena contract.
@@ -440,27 +441,27 @@ async function playSuddenDeath(
       return { winner: jr.correct.a === jr.correct.b ? "draw" : jr.correct.a ? "a" : "b", reason: nameReplies(j.reason, jr.order, names), proof: j.proof, round: jr };
     };
     const panel = pins.judges?.length === 3 ? { second: pins.judges[1], third: pins.judges[2] } : undefined;
-    const { pa, pb, v, v2, v3 } = await playSignedDuel(
+    const { pa, pb, v, v2, v3, rulings } = await playSignedDuel(
       { keep: { get: (k) => getDoc(k), insert: (k, d) => insertDoc(k, "misc", d) }, sign: { answer: signedPetAnswer, verdict: judge }, retry: { until: Math.min(Date.now() + 75_000, until) } },
       { duelId, round, label, a: duel.pet_a, b: duel.pet_b, signerA: pins.pet_a, signerB: pins.pet_b, referee: pins.referee, riddle: reveal, panel },
     );
     // a kept verdict carries its round's ruling; one kept without it (it never should be) is read again from the seed
     const rulingOf = (x: Verdict) => x.round ?? (() => { const j = readJudgeFlags(x.proof.response_text); return judgeRound(draw.seed, j.c1, j.c2); })();
     const order = rulingOf(v).order;
-    const all = [v, v2, v3].filter((x): x is Verdict => !!x);
-    const judges: JudgeRuling[] | undefined = panel ? all.map((x, i) => ({ judge: (i + 1) as 1 | 2 | 3, model: [pins.referee, panel.second, panel.third][i].model, correct: rulingOf(x).correct, reason: x.reason })) : undefined;
+    // the judges whose verdicts are sent: two that agree, or all three (any two of the panel, 1 Nov)
+    const judges: JudgeRuling[] | undefined = panel && rulings ? rulings.map((r) => ({ judge: r.judge, model: [pins.referee, panel.second, panel.third][r.judge - 1].model, correct: rulingOf(r.v).correct, reason: r.v.reason })) : undefined;
     // the contract's rule: the agreeing ruling, or each pet's majority of three
     const correct = judges ? panelFlags(judges.map((j) => j.correct)) : rulingOf(v).correct;
     const reason = judges?.find((j) => j.correct.a === correct.a && j.correct.b === correct.b)?.reason ?? v.reason;
     const panelProof = v2 ? { verdict_2: v2.proof, ...(v3 ? { verdict_3: v3.proof } : {}) } : undefined;
     signed.push({ round, label, riddle: reveal, draw, answers: { a: pa, b: pb }, verdict: v.proof, order, correct, reason, ...(panelProof ? { panel: panelProof, judges } : {}) });
-    views.push({ round, pool: draw.pool, riddle: { id: riddle.id, text: riddle.text, answer: riddle.answer, hint: riddle.hint }, answers: { a: pa.answer, b: pb.answer }, order, correct, reason, ...(judges ? { judges } : {}) });
+    views.push({ round, pool: draw.pool, riddle: { id: riddle.id, text: riddle.text, answer: riddle.answer, hint: riddle.hint }, answers: { a: shownAnswer(pa.answer), b: shownAnswer(pb.answer) }, order, correct, reason, ...(judges ? { judges } : {}) });
     if (!playsOn(correct, round)) break;
   }
   const decided = decideRounds(signed.map((r) => r.correct));
   const one = signed[0];
   return {
-    riddle: first, answers: { a: one.answers.a.answer, b: one.answers.b.answer },
+    riddle: first, answers: { a: shownAnswer(one.answers.a.answer), b: shownAnswer(one.answers.b.answer) },
     verdict: { model: pins.referee.model, winner: decided.winner, reason: `${roundsLine(decided, names)} ${signed[signed.length - 1].reason}` },
     riddleHash, pets, market, attempts: 0, lastAt: 0, rounds: views, decided,
     signed: { label: pins.label, riddle: one.riddle, riddleHash, levels: { a: pins.level_a, b: pins.level_b }, tiers: { a: pins.tier_a, b: pins.tier_b }, answers: one.answers, verdict: one.verdict, draw: firstDraw, rounds: signed },
@@ -555,7 +556,7 @@ async function runDuelOnce(duelId: number, owner?: { pet: string; answer: string
         { duelId, label: pins.label, a: duel.pet_a, b: duel.pet_b, signerA: pins.pet_a, signerB: pins.pet_b, referee: pins.referee, riddle: reveal },
       );
       draft = {
-        riddle, answers: { a: pa.answer, b: pb.answer }, verdict: { model: pins.referee.model, winner: v.winner, reason: v.reason }, riddleHash: committed.hash,
+        riddle, answers: { a: shownAnswer(pa.answer), b: shownAnswer(pb.answer) }, verdict: { model: pins.referee.model, winner: v.winner, reason: v.reason }, riddleHash: committed.hash,
         pets: { a, b }, market: oddsMarket?.id ?? null, attempts: 0, lastAt: 0,
         signed: { label: pins.label, riddle: reveal, riddleHash: committed.hash, levels: { a: pins.level_a, b: pins.level_b }, tiers: { a: pins.tier_a, b: pins.tier_b }, answers: { a: pa, b: pb }, verdict: v.proof, draw: drawProof, decision: v.decision },
       };

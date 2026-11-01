@@ -183,7 +183,8 @@ export function panelFlags(rulings: Array<{ a: boolean; b: boolean }>): { a: boo
   if (rulings.length === 1) return x;
   if (rulings.length === 2) { if (same(x, y)) return x; throw new Error("The two judges disagree: pass the third judge's verdict"); }
   if (rulings.length === 3) {
-    if (same(x, y)) throw new Error("The two judges agree: pass no third verdict");
+    // three verdicts are taken even when two agree (1 Nov): any two of the panel may rule, so a third is
+    // often already in hand; the majority is then the two that agree
     const maj = (k: "a" | "b") => [x, y, z].filter((r) => r[k]).length >= 2;
     return { a: maj("a"), b: maj("b") };
   }
