@@ -147,7 +147,7 @@ export function StreetClient({ pets, live, wanted }: { pets: StallPet[]; live: b
       </section>
 
       <section className="ms-wrap" style={{ display: "flex", flexDirection: "column", gap: 16 }}>
-        <div className="ms-head"><h2>Wanted ads</h2><a href="/market/wanted" className="small" style={{ fontWeight: 800 }}>Post your own</a></div>
+        <div className="ms-head"><h2>Wanted ads</h2><a href="/market/wanted" className="small kb-standalone" style={{ fontWeight: 800 }}>Post your own</a></div>
         {!live ? (
           <p className="body muted">Wanted ads and offers on any pet open with the Kibble market contract. Until then, listed pets can be bought as before.</p>
         ) : wanted.length === 0 ? (

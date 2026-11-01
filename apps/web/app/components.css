@@ -934,7 +934,11 @@ a.card:hover{translate:0 -4px;box-shadow:0 22px 44px rgba(31,26,46,.14)}
   /* bare stand-alone links (not links inside a sentence) */
   a.kb-standalone { display: inline-flex; align-items: center; min-height: 44px; }
   button.small { min-height: 44px; }
-  .sp-dots-nav { gap: 14px; padding: 10px 14px; }
-  .sp-dots-nav button { position: relative; }
-  .sp-dots-nav button::before { content: ""; position: absolute; inset: -16px -7px; }
+  /* the stage dots: each is a 44 px button, the dot drawn inside it */
+  .sp-dots-nav[role] { gap: 0; padding: 0 6px; }
+  .sp-dots-nav[role] button, .sp-dots-nav[role] button.on { position: relative; width: 44px; height: 44px; background: none; }
+  .sp-dots-nav[role] button::before { content: ""; position: absolute; left: 50%; top: 50%; width: 9px; height: 9px; transform: translate(-50%, -50%); border-radius: 999px; background: rgba(60, 30, 0, .28); transition: width .3s ease, background .3s ease; }
+  .sp-dots-nav[role] button.on::before { width: 22px; background: var(--kibble); }
+  /* links inside a sentence: a taller tap area without moving the text (inline padding doesn't change the line) */
+  p a, .body a, .body-lg a, .small a, li a { padding-block: 12px; margin-block: -12px; }
 }
