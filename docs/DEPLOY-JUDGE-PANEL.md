@@ -170,7 +170,7 @@ near contract deploy pets.kibble.near use-file /tmp/kibble-pets/target/near/kibb
 
 # Odds upgrade 20 and pets v16 (1 Nov 2026, night): contract hardening
 
-**Not deployed yet: Isaac deploys.** Code at commit `1a4f479`. Both are code-only changes: no init call
+**Not deployed yet: Isaac deploys.** Code at commit `45774db` (with the review fixes: `award_amount_of`, a clearer repin error). Both are code-only changes: no init call
 and no migration.
 
 **What changes on chain.**
@@ -203,28 +203,28 @@ method keeps its arguments. Markets already open keep their pins.
 `u20_a_repin_moves_a_markets_judges_to_the_keys_in_force`; `commit_match` with three judges measured at
 3.75 Tgas of host gas, against the 200 Tgas the app sends). Arena 149 and market 41 are unchanged.
 
-**Build** (reproducible, `sourcescan/cargo-near:0.22.0-rust-1.99.1`, from a clean clone of `1a4f479`):
+**Build** (reproducible, `sourcescan/cargo-near:0.22.0-rust-1.99.1`, from a clean clone of `45774db`):
 
 ```bash
-rm -rf /tmp/kibble-u20 && git clone https://github.com/isaacessuman/kibble /tmp/kibble-u20 && cd /tmp/kibble-u20 && git checkout 1a4f479 && cd contracts/odds && cargo near build reproducible-wasm && cd ../pets && cargo near build reproducible-wasm
+rm -rf /tmp/kibble-u20b && git clone https://github.com/isaacessuman/kibble /tmp/kibble-u20b && cd /tmp/kibble-u20b && git checkout 45774db && cd contracts/odds && cargo near build reproducible-wasm && cd ../pets && cargo near build reproducible-wasm
 ```
 
 ```bash
-shasum -a 256 /tmp/kibble-u20/target/near/kibble_odds/kibble_odds.wasm /tmp/kibble-u20/target/near/kibble_pets/kibble_pets.wasm
+shasum -a 256 /tmp/kibble-u20b/target/near/kibble_odds/kibble_odds.wasm /tmp/kibble-u20b/target/near/kibble_pets/kibble_pets.wasm
 ```
 
 Expected:
-- odds `527376ebecf9d703c9c84366002072f2276fb47b28a665e4e60c1ec270aad981` (693,748 bytes, bs58 `6YrYpczJ2mSpUjeHvyd3LjfdbiNd5o74gDe9YgUuZUZN`)
-- pets `5c33edd7dfeeb980f6e6457316a594ed954559ea3517f22839f41ba0caad04ec` (733,408 bytes, bs58 `7CvSCmJ7CnYpVE87Y1pQXo3or3UHbAJz8yNAecUL3t1Z`)
+- odds `fd6586a0906033f0ca77e2081d6b155bf71be7efa1fb3eb82f12595a46e8d450` (693,880 bytes, bs58 `J49wNtvhQqBRVkqxSBYEzmzPi59LM3Fip5UnMaJVLtM5`)
+- pets `f4a9c0dd990d1db757784dee7cc55587200ef74728a317f24437395e1c68c58f` (734,972 bytes, bs58 `HU4cKh8XGN74z14zWhhxRn1HhLZ2d3Z1Zvv5zosLwD9p`)
 
 **Deploy** (odds grows by about 2.6 KB, roughly 0.03 NEAR more held for storage):
 
 ```bash
-near contract deploy odds.kibble.near use-file /tmp/kibble-u20/target/near/kibble_odds/kibble_odds.wasm without-init-call network-config mainnet sign-with-keychain send
+near contract deploy odds.kibble.near use-file /tmp/kibble-u20b/target/near/kibble_odds/kibble_odds.wasm without-init-call network-config mainnet sign-with-keychain send
 ```
 
 ```bash
-near contract deploy pets.kibble.near use-file /tmp/kibble-u20/target/near/kibble_pets/kibble_pets.wasm without-init-call network-config mainnet sign-with-keychain send
+near contract deploy pets.kibble.near use-file /tmp/kibble-u20b/target/near/kibble_pets/kibble_pets.wasm without-init-call network-config mainnet sign-with-keychain send
 ```
 
 **Check.** `pnpm verify` should pass. `upgrade_10` should still list three different models for each panel.
