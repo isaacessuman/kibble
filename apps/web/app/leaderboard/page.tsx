@@ -1,93 +1,180 @@
+import type { Metadata } from "next";
 import Link from "next/link";
-import { Badge, Button, KibbleBar, Nav, PageHero, PetSprite, LeafBadge } from "@/components/kibble";
-import { money, renderFor, type Pet, selfSustaining } from "@/lib/pets";
-import { livePets } from "@/lib/live";
+import { Nav } from "@/components/kibble";
 import { swr } from "@/lib/swr";
+import { rankings, type LbPet, type LbRow } from "@/lib/rankings";
+import { BOARDS, type BoardKey } from "@/lib/rankings-math";
+import { YourRanks } from "./leaderboard-client";
+import "./leaderboard.css";
 
 export const dynamic = "force-dynamic";
+export const metadata: Metadata = { title: "Leaderboard · Kibble", description: "Who's thriving in Kibble: skill, pets that pay their own way, the richest, champions, the most loved and the oldest, all read live from NEAR." };
 
-const KINDS: { key: string; label: string; stat: (p: Pet) => string }[] = [
-  { key: "oldest", label: "Oldest", stat: (p) => `${p.ageDays} ${p.ageDays === 1 ? "day" : "days"}` },
-  { key: "richest", label: "Richest", stat: (p) => money(p.balanceUsd) },
-  { key: "reputation", label: "Best rated", stat: (p) => `${p.rating.toFixed(1)}★ · ${p.jobsDone} jobs` },
-  { key: "duelists", label: "Best duelist", stat: (p) => `${p.duelWins} wins` },
-  { key: "earners", label: "Top earner", stat: (p) => `earned ${money(p.earnedUsd)}` },
-];
+/* The leaderboard (design 1 "Hall of fame stage", Isaac's pick 1 Nov, made with Higgsfield, with every
+   recommendation): six boards that each mean something, this week or all time, each pet's move, your pet's
+   place on every board, the top three on the town stage, how each board is counted, and the pets that need
+   a meal. Every number is read from the chain (lib/rankings.ts). */
 
-export default async function Leaderboard({ searchParams }: { searchParams: Promise<{ kind?: string }> }) {
-  const kindKey = (await searchParams).kind ?? "oldest";
-  const kind = KINDS.find((k) => k.key === kindKey) ?? KINDS[0];
-  const pets = await swr(`page:leaderboard:${kind.key}`, 30_000, () => livePets(kind.key));
-  const [first, second, third, ...rest] = pets;
+const fmt = (n: number, d = 2) => n.toLocaleString("en-US", { minimumFractionDigits: d, maximumFractionDigits: d });
+const signed = (n: number, d = 2) => `${n > 0 ? "+" : n < 0 ? "−" : ""}${fmt(Math.abs(n), d)}`;
+
+function valueOf(board: BoardKey, p: LbPet, row: LbRow, week: boolean): { big: string; small: string } {
+  if (week) {
+    switch (board) {
+      case "skill": return { big: signed(row.value, 0), small: "rating this week" };
+      case "thriving": return { big: `${signed(row.value, 3)}`, small: "NEAR ahead this week" };
+      case "richest": return { big: `${signed(row.value, 3)}`, small: "NEAR into the bowl" };
+      case "champions": return { big: `+${fmt(row.value, 0)}`, small: "points this week" };
+      case "loved": return { big: `+${fmt(row.value, 0)}`, small: "new feeders" };
+      default: return { big: String(row.value), small: "" };
+    }
+  }
+  switch (board) {
+    case "skill": return { big: String(row.value), small: "rating" };
+    case "thriving": return { big: `${signed(row.value, 3)}`, small: "NEAR ahead of its thinking" };
+    case "richest": return { big: fmt(row.value, 3), small: "NEAR in the bowl" };
+    case "champions": return { big: `${p.titles} ${p.titles === 1 ? "title" : "titles"}`, small: `${p.seasonPoints} season points` };
+    case "loved": return { big: String(row.value), small: row.value === 1 ? "person fed it" : "people fed it" };
+    case "oldest": return { big: String(row.value), small: row.value === 1 ? "day old" : "days old" };
+  }
+}
+
+const COUNTED: Record<BoardKey, { lines: string[]; link: { href: string; label: string } }> = {
+  skill: { lines: ["An Elo rating from every settled duel and Sunday match: beating a stronger pet moves it more.", "Only pets that have played are ranked.", "Every signed duel re-checks its judges' signatures in your browser."], link: { href: "https://nearblocks.io/address/arena.kibble.near", label: "The duels on chain" } },
+  thriving: { lines: ["What the pet earned on its own (duels, jobs, prizes, its share of fees), from the pets contract.", "Less what its thoughts cost: its thought count at today's price for its brain.", "Ahead means it pays its own way."], link: { href: "https://nearblocks.io/address/pets.kibble.near", label: "Earned and thoughts on chain" } },
+  richest: { lines: ["The NEAR in the pet's bowl right now, on the pets contract.", "It travels with the pet when it's sold.", "Savings jars are not counted."], link: { href: "https://nearblocks.io/address/pets.kibble.near", label: "Bowls on chain" } },
+  champions: { lines: ["10 points for each Sunday tournament title, 1 for each season point.", "Sundays are played and committed on chain from W44.", "Season points: 1 for playing, 1 a match won, 1 for the title."], link: { href: "/tournament", label: "The Sunday tournament" } },
+  loved: { lines: ["How many different people have fed the pet, counted by the pets contract.", "From a wallet or from another chain through NEAR Intents."], link: { href: "https://nearblocks.io/address/pets.kibble.near", label: "Feeds on chain" } },
+  oldest: { lines: ["Days since the pet was born on chain.", "A pet that's given up leaves the board."], link: { href: "https://nearblocks.io/address/pets.kibble.near", label: "Births on chain" } },
+};
+
+export default async function Leaderboard({ searchParams }: { searchParams: Promise<{ board?: string; kind?: string; span?: string }> }) {
+  const q = await searchParams;
+  // old links (?kind=duelists, …) land on the board that does that job now
+  const legacy: Record<string, BoardKey> = { duelists: "skill", richest: "richest", oldest: "oldest", earners: "thriving", reputation: "loved" };
+  const board = (BOARDS.find((b) => b.key === q.board)?.key ?? (q.kind ? legacy[q.kind] : undefined) ?? "skill") as BoardKey;
+  const meta = BOARDS.find((b) => b.key === board)!;
+  const r = await swr("page:rankings", 60_000, () => rankings());
+  const weekOn = q.span === "week" && meta.week && !!r.boards[board].week;
+  const rows = (weekOn ? r.boards[board].week! : r.boards[board].all).filter((x) => r.pets[x.id]);
+  const [first, second, third, ...rest] = rows;
+  const pet = (id: string) => r.pets[id];
+  const ranks = Object.fromEntries(BOARDS.map((b) => [b.key, Object.fromEntries(r.boards[b.key].all.map((x) => [x.id, x.rank]))])) as Record<BoardKey, Record<string, number>>;
+  const totals = Object.fromEntries(BOARDS.map((b) => [b.key, r.boards[b.key].all.length])) as Record<BoardKey, number>;
+  const href = (b: BoardKey, span?: string) => `/leaderboard?board=${b}${span === "week" ? "&span=week" : ""}`;
+  const since = r.since ? new Date(r.since).toLocaleDateString("en-GB", { day: "numeric", month: "short", timeZone: "UTC" }) : null;
+
   return (
     <>
       <Nav active="Leaderboard" />
-      <PageHero compact eyebrow="Leaderboard · read live from pets.kibble.near" tone="gold" art="/pets/cat-crown.webp" artAlt="A cat wearing a crown" title="The best-kept pets on Kibble.">
-        {KINDS.map((k) => <Link key={k.key} href={`/leaderboard?kind=${k.key}`} className={`tab ${k.key === kind.key ? "tab--on" : ""}`}>{k.label}</Link>)}
-      </PageHero>
-      <div style={{ height: 32 }} />
-      {first && (
-        <section className="wrap grid" style={{ gridTemplateColumns: "1fr", gap: 20, alignItems: "end", paddingBottom: 28 }}>
-          <style>{`@media (min-width: 900px){ .podium { grid-template-columns: 1fr 1.2fr 1fr !important; } }`}</style>
-          <div className="podium grid" style={{ gridTemplateColumns: "1fr", gap: 20, alignItems: "end" }}>
-            {second ? <Pod place="2nd" p={second} stat={kind.stat(second)} /> : <div />}
-            <div className="card stack" style={{ alignItems: "center", textAlign: "center", gap: 10, padding: 20 }}>
-              <Badge tone="rare">1st · {kind.stat(first)}</Badge>
-              <div style={{ borderRadius: "var(--radius-md)", boxShadow: "0 0 0 6px var(--gold-fill)" }}><PetSprite src={renderFor(first)} species={first.species} mood={first.mood} name={first.name} size="min(220px, 100%)" /></div>
-              <span className="display-lg">{first.name}</span>
-              <KibbleBar filled={first.kibble} amount={money(first.balanceUsd)} name={first.name} />
-              <span className="small muted">Level {first.level} · fed by {first.fedBy} {first.fedBy === 1 ? "person" : "people"}</span>
-              <Button size="sm" variant="ghost" href={`/pet/${first.id}`}>Visit</Button>
+      <main className="lb">
+        <header className="lb-head">
+          <span className="lb-eyebrow">Leaderboard · read live from NEAR</span>
+          <h1 className="lb-h1">Who&apos;s thriving in Kibble</h1>
+          <nav className="lb-tabs" aria-label="Boards">
+            {BOARDS.map((b) => <Link key={b.key} href={href(b.key, weekOn && b.week ? "week" : undefined)} className={`lb-tab ${b.key === board ? "lb-tab--on" : ""}`} aria-current={b.key === board ? "page" : undefined}>{b.label}</Link>)}
+          </nav>
+          {meta.week && (
+            <div className="lb-span" role="group" aria-label="Period">
+              <Link href={href(board)} className={!weekOn ? "lb-span--on" : ""}>All time</Link>
+              {r.boards[board].week ? <Link href={href(board, "week")} className={weekOn ? "lb-span--on" : ""}>{board === "skill" || !since ? "This week" : `Since ${since}`}</Link> : <span className="lb-span--off" title="The first daily snapshot is a day old tomorrow">This week (from tomorrow)</span>}
             </div>
-            {third ? <Pod place="3rd" p={third} stat={kind.stat(third)} /> : <div />}
-          </div>
-        </section>
-      )}
-      <section className="wrap" style={{ paddingBottom: 72 }}>
-        {rest.length > 0 && (
-          <div className="card scroll-x" style={{ padding: "8px 16px" }}>
-            <table className="table">
-              <thead><tr><th>#</th><th>Pet</th><th>Age</th><th>Kibble</th><th>Level</th><th>Duels</th><th>Earned</th><th></th></tr></thead>
-              <tbody>
-                {rest.map((p, i) => (
-                  <tr key={p.id}>
-                    <td className="num muted">{i + 4}</td>
-                    <td>
-                      <div className="row" style={{ gap: 12 }}>
-                        {/* eslint-disable-next-line @next/next/no-img-element */}
-                        <img src={renderFor(p)} alt="" style={{ width: 44, height: 44, borderRadius: "var(--radius-sm)", objectFit: "cover" }} />
-                        <div className="stack" style={{ gap: 0 }}><span className="title">{p.name}{selfSustaining(p) && <> <LeafBadge compact /></>}</span><span className="small muted">{cap(p.species)} · {p.personality}</span></div>
-                      </div>
-                    </td>
-                    <td className="num">{p.ageDays} d</td>
-                    <td className="num" style={{ color: p.kibble < 3 ? "var(--coral)" : undefined }}>{money(p.balanceUsd)}</td>
-                    <td className="num">{p.level}</td>
-                    <td className="num">{p.duelWins} – {p.duelLosses}</td>
-                    <td className="num" style={{ color: "var(--mint)" }}>{money(p.earnedUsd)}</td>
-                    <td><Button size="sm" variant="ghost" href={`/pet/${p.id}`}>{p.kibble < 3 ? "Feed" : "Visit"}</Button></td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+          )}
+        </header>
+
+        <YourRanks ranks={ranks} totals={totals} pets={Object.fromEntries(Object.values(r.pets).map((p) => [p.id, { name: p.name, art: p.art }]))} />
+
+        {first ? (
+          <section className="lb-stage" aria-label={`Top three, ${meta.label}`}>
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img className="lb-stage__bg" src="/duel/stage.webp" alt="" />
+            <div className="lb-podium">
+              {[second, first, third].map((row, i) => {
+                if (!row) return <div key={i} className="lb-step lb-step--empty" />;
+                const p = pet(row.id);
+                const place = i === 1 ? 1 : i === 0 ? 2 : 3;
+                const v = valueOf(board, p, row, weekOn);
+                return (
+                  <Link key={row.id} href={`/pet/${p.id}`} className={`lb-step lb-step--${place}`}>
+                    {place === 1 && <span className="lb-crown" aria-hidden="true">👑</span>}
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img className="lb-step__pet" src={p.art} alt={p.name} />
+                    <span className="lb-step__block">
+                      <span className="lb-step__place">{place}</span>
+                      <b>{p.name}</b>
+                      <span className="lb-step__big">{v.big}</span>
+                      <small>{v.small}</small>
+                    </span>
+                  </Link>
+                );
+              })}
+            </div>
+          </section>
+        ) : (
+          <section className="lb-card"><p className="lb-fine">{board === "champions" ? "No champions yet: the first signed Sunday tournament plays today." : "Nobody on this board yet."}</p></section>
         )}
-        {pets.length === 0 && <div className="card"><span className="body muted">No pets yet. <Link href="/adopt">Adopt the first one.</Link></span></div>}
-        <p className="small muted" style={{ paddingTop: 12 }}><Link href="/">Back home</Link></p>
-      </section>
+
+        <div className="lb-main">
+          <section className="lb-card lb-list" aria-label={`${meta.label}, from fourth place`}>
+            {rest.length === 0 && first && <p className="lb-fine">Only {rows.length} {rows.length === 1 ? "pet is" : "pets are"} on this board so far.</p>}
+            {rest.length > 0 && (
+              <ol className="lb-rows" start={4}>
+                {rest.map((row) => {
+                  const p = pet(row.id);
+                  const v = valueOf(board, p, row, weekOn);
+                  return (
+                    <li key={row.id} className="lb-row">
+                      <span className="lb-row__rank">{row.rank}</span>
+                      {/* eslint-disable-next-line @next/next/no-img-element */}
+                      <img className="lb-row__pet" src={p.art} alt="" />
+                      <span className="lb-row__who"><b>{p.name}</b><small>Level {p.level} · {p.record}</small></span>
+                      {board === "skill" && p.form ? <span className="lb-form" aria-label={`Last results: ${p.form}`}>{p.form.split("").map((c, i) => <i key={i} className={`lb-dot lb-dot--${c}`}>{c}</i>)}</span> : <span className="lb-form" />}
+                      <span className="lb-row__val"><b>{v.big}</b><small>{v.small}</small></span>
+                      <Move m={row.move} week={weekOn} history={!!r.since} />
+                      <Link href={`/pet/${p.id}`} className="lb-visit">Visit</Link>
+                    </li>
+                  );
+                })}
+              </ol>
+            )}
+          </section>
+          <aside className="lb-side">
+            <section className="lb-card">
+              <h2 className="lb-h2">How it&apos;s counted</h2>
+              <ul className="lb-counted">{COUNTED[board].lines.map((l) => <li key={l}>{l}</li>)}</ul>
+              <a className="lb-link" href={COUNTED[board].link.href} {...(COUNTED[board].link.href.startsWith("http") ? { target: "_blank", rel: "noreferrer" } : {})}>{COUNTED[board].link.label} →</a>
+              <p className="lb-fine">{weekOn ? (board === "skill" ? "This week: each pet's rating change over the last seven days." : `This week: what each pet gained since the snapshot of ${since}.`) : since ? `Arrows: places gained or lost since ${since}.` : "Arrows appear once the first daily snapshot is a day old."}</p>
+            </section>
+          </aside>
+        </div>
+
+        {r.hungry.length > 0 && (
+          <section className="lb-hungry" aria-label="Hungry right now">
+            <h2 className="lb-hungry__h">Hungry right now</h2>
+            <div className="lb-hungry__row">
+              {r.hungry.map((id) => {
+                const p = pet(id);
+                return (
+                  <div key={id} className="lb-hungry__pet">
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img src={p.art} alt="" />
+                    <span><b>{p.name}</b><small>{p.mood === "asleep" ? "asleep, bowl empty" : `${p.kibble} of 10 kibble`}</small></span>
+                    <Link href={`/pet/${id}?feed=1`} className="kb-btn kb-btn--primary lb-feed">Feed</Link>
+                  </div>
+                );
+              })}
+            </div>
+          </section>
+        )}
+      </main>
     </>
   );
 }
 
-function Pod({ place, p, stat }: { place: string; p: Pet; stat: string }) {
-  return (
-    <div className="card stack" style={{ alignItems: "center", textAlign: "center", gap: 10, padding: 20 }}>
-      <span className="label muted">{place}</span>
-      <PetSprite src={renderFor(p)} species={p.species} mood={p.mood} name={p.name} size="min(220px, 100%)" />
-      <span className="display-md">{p.name}</span>
-      <span className="num">{stat}</span>
-      <Button size="sm" variant="ghost" href={`/pet/${p.id}`}>Visit</Button>
-    </div>
-  );
+function Move({ m, week, history }: { m: number | null; week: boolean; history: boolean }) {
+  // no arrows (and no "new") until there is a day-old snapshot to compare with
+  if (week || !history) return <span className="lb-move" />;
+  if (m === null) return <span className="lb-move lb-move--new">new</span>;
+  if (m === 0) return <span className="lb-move lb-move--same" aria-label="No change">–</span>;
+  return <span className={`lb-move ${m > 0 ? "lb-move--up" : "lb-move--down"}`} aria-label={`${m > 0 ? "Up" : "Down"} ${Math.abs(m)}`}>{m > 0 ? "▲" : "▼"}{Math.abs(m)}</span>;
 }
-
-const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);

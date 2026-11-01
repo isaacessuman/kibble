@@ -28,6 +28,32 @@ export const SEASON_SUNDAYS = 4;
 export const SEASONS: Season[] = Array.from({ length: 26 }, (_, i) => ({ id: `S${i + 1}`, name: `Season ${i + 1}`, start: S1.start + i * SEASON_SUNDAYS * WEEK_MS, end: S1.end + i * SEASON_SUNDAYS * WEEK_MS }));
 /** The season being played, or the one that just ended (for a week after its last Sunday, while it settles). */
 export const seasonNow = (now = Date.now()) => SEASONS.find((s) => now < s.end + WEEK_MS) ?? null;
+/* The rest day between seasons (Isaac, 1 Nov). The pets contract holds a pet in a market for at most 45
+   days in a row, then it must be free a day before it can be held again; with seasons back to back the
+   same pets would be held without a break and their holds would lapse mid-season. So between two seasons
+   every pet of the ending season gets a day with no hold: the old season's holds end two days after its
+   last Sunday (lib/odds-holds.ts HOLD_AFTER_CLOSE), nothing holds those pets for the next 25 hours, and only
+   then does the next season open (its first Sunday still has three days of trading). */
+export const REST_MS = 25 * 3_600_000;
+const HOLDS_END_AFTER = 2 * 86_400_000;
+/** The rest window before season `s` (null for the first season): from when the previous season's holds
+    end until `s` may open, and the previous season, whose pets rest. */
+export function restBefore(s: Season): { from: number; until: number; prev: Season } | null {
+  const i = SEASONS.findIndex((x) => x.id === s.id);
+  if (i <= 0) return null;
+  const prev = SEASONS[i - 1];
+  const from = prev.end + HOLDS_END_AFTER;
+  return { from, until: from + REST_MS, prev };
+}
+/** The rest window a hold from now until `holdEnd` would run into, if any. */
+export function restOverlapping(now: number, holdEnd: number): { from: number; until: number; prev: Season } | null {
+  for (const s of SEASONS) {
+    const r = restBefore(s);
+    if (r && now < r.until && holdEnd > r.from) return r;
+  }
+  return null;
+}
+
 /** The season a Sunday (10:00 UTC) belongs to. */
 export const seasonOfSunday = (sundayMs: number) => SEASONS.find((x) => sundayMs >= x.start && sundayMs <= x.end) ?? null;
 /** A season's crown, kept once it settles: its top pet (lib/odds-ops.ts crownSeason). */

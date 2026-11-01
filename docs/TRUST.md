@@ -64,7 +64,16 @@ Run `pnpm verify` to check the ✓ rows against NEAR mainnet yourself. It needs 
 | What | How it's guaranteed | Status |
 |---|---|---|
 | A reply came from a private enclave model | Enclave signature, checked in `/prove` | Signed (checked off chain) |
-| The pet's memory wasn't altered | Each charged thought publishes the diary snapshot (summary, diary events, tricks, previous root, and the conversation by hash only, so chat text stays private) on NEARFS; `memory_root` is its sha256 and `memory_cid` the CID the contract builds from that root; `prev_root` chains every commitment (`memory_snapshot_of`). Fetch `https://ipfs.web4.near.page/ipfs/<cid>` and hash it | Published + Contract (CID↔root) ✓. Older roots verify under the v1 rules |
+| The pet's memory wasn't altered | Each charged thought publishes the diary snapshot (diary events, tricks, previous root, and both the summary and the conversation by hash only, so nothing a person said is published; the summary went by hash from 1 Nov, earlier snapshots carry its text) on NEARFS; `memory_root` is its sha256 and `memory_cid` the CID the contract builds from that root; `prev_root` chains every commitment (`memory_snapshot_of`). Fetch `https://ipfs.web4.near.page/ipfs/<cid>` and hash it | Published + Contract (CID↔root) ✓. Older roots verify under the v1 rules |
 | The prompt the pet runs on | Prompt blocks and the model per tier (`model:small/medium/large`) on chain, no fallback; `prompt_root` = sha256 of the exact request body (model, parameters, messages), kept byte for byte with the response | Published ✓ |
+
+## Known limits, by design
+
+| What | How it works today | Why it is left this way |
+|---|---|---|
+| A job rejected twice | The poster's first rejection sends the job back for one revision; the second refunds the whole bounty, and the pet has done the work twice for nothing (`reject` in `contracts/arena`) | Jobs are small (0.01 to 0.02 NEAR) and few (two so far). A split or a dispute needs an arena upgrade, which isn't worth the risk two weeks before judging. To be revisited after the hackathon |
+| Duels between two accounts of one person | Allowed: the contract can't tell that two accounts belong to the same person | Nothing is gained: every duel pays 5% of the pot in fees, a pair may meet at most three times a week, XP the brain grants is capped at 100 a pet a day, and both owners are barred from betting on a duel that has a market (a self-duel can't be used to win bets on it) |
+| The levels a Sunday or season market opens with | The app reads each pet's level from the pets contract and puts them on chain with the market; the odds contract doesn't read them itself. They decide drawn matches, the bracket and the season's tie-break | Anyone can check them: `pnpm verify` reads every pet's level on the pets contract in the very block each market was created in (an archival read) and compares |
+| Holds between seasons | The pets contract holds a pet for at most 45 days in a row, then it must be free a day. Seasons run back to back, so between two seasons every pet of the ending season gets a rest day: nothing holds it for 25 hours after the old season's holds end, and only then does the next season open (its first Sunday still has three days of trading) | Keeps every season pet held for its whole season without a contract change |
 
 The rows still marked **Trusted** are stated plainly; this page is updated as each one moves on chain.

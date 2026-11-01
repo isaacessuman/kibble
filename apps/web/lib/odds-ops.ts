@@ -20,10 +20,10 @@ import { signedPetAnswer, signedRiddleVerdict, type AnswerProof, type RiddleProo
 import { bracketPools, commitPending, drawBracketRiddles, dropBracketPools, dropBracketRiddles, tournamentMarketOf, tournamentOf, weekMarket, weekOf } from "./tournament";
 import { pickRiddle, type Riddle } from "./riddles";
 import { RIDDLE_DAY_DIFFICULTY, depthB, duelOpening, duelOpening3, riddleOpening, seasonOpening, stakeOf, sundayOpening, sundayOpeningRandomSeats, tiltedB } from "./opening-odds";
-import { SEASONS, seasonCrownKey, seasonMarket, seasonOfSunday, standings, sundays, type SeasonCrown } from "./season";
+import { SEASONS, restBefore, restOverlapping, seasonCrownKey, seasonMarket, seasonOfSunday, standings, sundays, type SeasonCrown } from "./season";
 import { checkAlerts } from "./odds-alerts";
 import { duelElo } from "./elo";
-import { holdOf, holdingMarkets } from "./odds-holds";
+import { HOLD_AFTER_CLOSE, holdOf, holdingMarkets } from "./odds-holds";
 import { buildPools, drawnRiddle, type PoolSet } from "./riddle-pool";
 
 /* Kibble Odds runs itself from the hourly check:
@@ -541,7 +541,12 @@ async function riddleOpen(now: number, all: Market[]): Promise<string> {
   // signed riddle markets (a pinned pet-answer model) open at that model's one measured rate
   const sig = await signedMode();
   if (!(await canFund((await sizing("riddle", 2, riddleOpening(12, sig), RIDDLE_B)).stake))) return "riddle markets: the house pool can't fund one (fund the pool)";
-  const pets = (await allPets()).filter((p) => p.mood !== "asleep" && !p.abandoned)
+  // a riddle market holds its pet until two days after its close: in the days before a rest day, the
+  // ending season's pets are left out so nothing holds them through it (lib/season.ts restBefore)
+  const rest = restOverlapping(now, close + HOLD_AFTER_CLOSE);
+  const resting = rest ? new Set((await seasonMarket(rest.prev).catch(() => null))?.outcomes ?? []) : new Set<string>();
+  if (rest && !resting.size) return "riddle markets: the rest day's pets can't be read; trying again next hour";
+  const pets = (await allPets()).filter((p) => p.mood !== "asleep" && !p.abandoned && !resting.has(p.id))
     .sort((a, b) => b.level - a.level || b.duel_wins - a.duel_wins || Number(a.id) - Number(b.id)).slice(0, RIDDLE_PETS);
   const opened: string[] = [];
   const failed: string[] = [];
@@ -846,6 +851,9 @@ async function seasonStep(s: (typeof SEASONS)[number], now: number): Promise<str
     // a season counts every one of its Sundays: once its first Sunday's market is due without it, the
     // season is skipped (that Sunday plays the ladder's top eight) rather than open short
     if (now >= sundays(s)[0] - 24 * 3_600_000) return `${s.name}: skipped, its first Sunday came before its market opened`;
+    // the ending season's pets have their rest day first (lib/season.ts restBefore)
+    const rest = restBefore(s);
+    if (rest && now < rest.until) return `${s.name}: opens after the rest day (${new Date(rest.until).toISOString().slice(0, 16)} UTC)`;
     // one attempt an hour: a failed open (say the pool is short) is tried again next hour
     if (!(await insertDoc(`misc-odds-season-${s.id}-${new Date(now).toISOString().slice(0, 13)}`, "misc", { at: now }).catch(() => false))) return `${s.name}: already opening`;
     const out = await optedOut();

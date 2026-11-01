@@ -172,6 +172,90 @@ async function sundays(list) {
   if (!n) info("no Sunday settled from a committed bracket in the latest 60");
 }
 
+// --- the levels a Sunday or season market opened with: each pet's level on the pets contract in the very
+// block the market was created in (an archival read), so nobody could have priced or seeded it on made-up
+// levels (draws go to the higher level, and the bracket and the season's tie-break use them)
+const ARCHIVE = process.env.NEAR_ARCHIVAL_RPC ?? "https://archival-rpc.mainnet.fastnear.com";
+async function archive(method, params) {
+  for (let k = 0; k < 8; k++) {
+    const r = await fetch(ARCHIVE, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }) }).catch(() => null);
+    const j = r ? await r.json().catch(() => ({})) : {};
+    if (j.result) { await sleep(400); return j.result; }
+    const err = JSON.stringify(j.error ?? "");
+    if (/UNKNOWN_BLOCK|DOES_NOT_TRACK|GARBAGE_COLLECTED/i.test(err)) throw new Error(err.slice(0, 120));
+    await sleep((/429|Rate limit/i.test(err) ? 4000 : 1500) * (k + 1)); // the free archive limits bursts
+  }
+  throw new Error("archival RPC did not answer");
+}
+const headerAt = async (height) => {
+  for (let skip = 0; skip < 5; skip++) {
+    const b = await archive("block", { block_id: height + skip }).catch((e) => (/UNKNOWN_BLOCK/.test(String(e)) ? null : Promise.reject(e)));
+    if (b) return b.header;
+  }
+  return null;
+};
+/** The block a market was created in: NearBlocks names the transaction that opened it (by its time) and
+    the block it landed in; the market is created in that block or one of the next two, the one whose
+    timestamp is the market's created_at. A handful of reads, under the free archive's limits. */
+const NEARBLOCKS = "https://api.nearblocks.io/v1/account/odds.kibble.near/txns-only";
+let openTxs = null;
+let nearblocksBusy = false;
+/** The transactions that opened Sunday and season markets, newest first, back to `oldest` (ns). */
+async function openingTxs(oldest = 0n) {
+  if (openTxs) return openTxs;
+  openTxs = [];
+  let cursor = null;
+  for (let page = 0; page < 15; page++) {
+    let r = null;
+    for (let k = 0; k < 3 && !r; k++) {
+      const res = await fetch(`${NEARBLOCKS}?per_page=100&order=desc${cursor ? `&cursor=${cursor}` : ""}`).catch(() => null);
+      if (res?.status === 429) { await sleep(20_000 * (k + 1)); continue; } // the free API's limit: wait it out
+      r = res ? await res.json().catch(() => null) : null;
+    }
+    if (!r) { nearblocksBusy = true; break; }
+    if (!r.txns?.length) break;
+    for (const t of r.txns) if (t.outcomes?.status !== false && (t.actions ?? []).some((a) => /^create_(tournament|season)_market$/.test(a.method ?? ""))) openTxs.push({ at: BigInt(t.block_timestamp), height: t.block.block_height });
+    // far enough back: past the oldest market asked about
+    if (!r.cursor || BigInt(r.txns[r.txns.length - 1].block_timestamp) < oldest) break;
+    cursor = r.cursor;
+    await sleep(1500);
+  }
+  return openTxs;
+}
+async function blockAt(ts) {
+  const want = BigInt(ts);
+  // the opening transaction lands within a few seconds before the market's own block
+  const tx = (await openingTxs(want - 60_000_000_000n)).filter((t) => t.at <= want && want - t.at < 30_000_000_000n).sort((a, b) => Number(b.at - a.at))[0];
+  if (!tx) return null;
+  for (let h = tx.height; h <= tx.height + 3; h++) {
+    const b = await headerAt(h);
+    // timestamp_nanosec: the exact value (the plain number is too big for a JS number)
+    if (b && BigInt(b.timestamp_nanosec ?? b.timestamp) === want) return b.height;
+  }
+  return null;
+}
+async function levelsAtOpen(list) {
+  console.log("\n— Levels Sunday and season markets opened with");
+  let n = 0;
+  const asked = list.filter((x) => x.kind.kind === "tournament" || x.kind.kind === "season").sort((a, b) => (BigInt(a.created_at) < BigInt(b.created_at) ? -1 : 1));
+  for (const m of asked) {
+    const u = await tryView(ODDS, "upgrade_10", { market_id: m.id });
+    const levels = m.kind.kind === "tournament" ? u?.market?.bracket?.bracket?.levels : u?.market?.season?.book?.levels;
+    if (!levels?.length) continue;
+    n++;
+    const height = await blockAt(m.created_at).catch(() => null);
+    if (!height) { info(`market ${m.id}: ${nearblocksBusy ? "NearBlocks is rate-limiting this address just now, so" : "couldn't find the block it opened in, so"} its levels weren't checked; run pnpm verify again later`); continue; }
+    const wrong = [];
+    for (let i = 0; i < m.outcomes.length; i++) {
+      const r = await archive("query", { request_type: "call_function", block_id: height, account_id: PETS, method_name: "get_pet", args_base64: Buffer.from(JSON.stringify({ pet_id: m.outcomes[i] })).toString("base64") }).catch(() => null);
+      const pet = r ? JSON.parse(Buffer.from(r.result).toString("utf8")) : null;
+      if (!pet || pet.level !== levels[i]) wrong.push(`pet ${m.outcomes[i]}: ${levels[i]} on the market, ${pet?.level ?? "unreadable"} on the pets contract`);
+    }
+    wrong.length ? bad(`market ${m.id} (${m.kind.kind}): levels differ from the pets contract at block ${height}: ${wrong.join("; ")}`) : ok(`market ${m.id} (${m.kind.kind}): all ${levels.length} levels match the pets contract in the block it opened in (#${height})`);
+  }
+  if (!n) info("no Sunday or season market with levels on chain in the latest 60");
+}
+
 async function adminPowers(list) {
   console.log("\n— Admin powers in use");
   let n = 0;
@@ -356,6 +440,7 @@ try {
   await riddleVerdicts(list);
   await riddleDraws(list);
   await sundays(list);
+  await levelsAtOpen(list);
   await arenaAndPets();
   await duelDraws();
   await adminPowers(list);

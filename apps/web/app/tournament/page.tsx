@@ -188,7 +188,7 @@ export default async function TournamentPage({ searchParams }: { searchParams: P
                   ))}
                 </tbody>
               </table>
-              <Link href="/trade" className="tn2-link">Trade the season on Kibble Odds</Link>
+              <span className="row" style={{ gap: 16, flexWrap: "wrap" }}><Link href="/leaderboard?board=champions" className="tn2-link">Champions on the leaderboard</Link><Link href="/trade" className="tn2-link">Trade the season on Kibble Odds</Link></span>
             </div>
           )}
           <div className="tn2-card tn2-hall">
@@ -248,7 +248,7 @@ export default async function TournamentPage({ searchParams }: { searchParams: P
             <div className="tn2-rule">
               <span className="tn2-label">Every season</span>
               <ul>
-                <li>A season is {v.seasonLength} Sundays, back to back: when one ends the next starts the following Monday.</li>
+                <li>A season is {v.seasonLength} Sundays. Between two seasons the pets get a day off (no market holds them), then the next season opens on the Wednesday after the last Sunday.</li>
                 <li>Its field is picked when it opens: up to 16 of the highest-level pets whose owners haven&apos;t opted out. Every one plays every Sunday.</li>
                 <li>Nobody joins or leaves mid-season. New pets get in at the next season.</li>
                 <li>Points: 1 for playing, 1 a match won, 1 for the title. Ties go to titles, then wins, then level.</li>
