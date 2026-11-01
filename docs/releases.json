@@ -10,9 +10,9 @@
   "build": "cargo near build reproducible-wasm (sourcescan/cargo-near:0.22.0-rust-1.99.1) at 6ddb41bd4e4988845e9bd9b5b5cde4833e22ed5c"
  },
  "odds.kibble.near": {
-  "release": "odds upgrade 18: Sunday matches judged by any two of three signed match judges (1 Nov 2026), reproducible build",
-  "code_hash": "5xCr9d6DFVuYYu9RiqMGkidCaC4RsbrzYcccopXB64ED",
-  "build": "cargo near build reproducible-wasm (sourcescan/cargo-near:0.22.0-rust-1.99.1) at 6ddb41bd4e4988845e9bd9b5b5cde4833e22ed5c"
+  "release": "odds upgrade 19: riddle-of-the-day markets and Sunday matches judged by any two of three signed judges (1 Nov 2026), reproducible build",
+  "code_hash": "24GQb4B8o3jCMrmwS1V6HphTkBQ76tzVQRjpfTDMLxCk",
+  "build": "cargo near build reproducible-wasm (sourcescan/cargo-near:0.22.0-rust-1.99.1) at 7a4722b0b796c19365c70874160c5beedc867766"
  },
  "market.kibble.near": {
   "release": "market v1: listings, offers on any pet, wanted ads (stat offers), the kibble guarantee, fees on the premium over the kibble inside + 1% to the pet's bowl, pending sales with recover (31 Oct 2026), reproducible build",

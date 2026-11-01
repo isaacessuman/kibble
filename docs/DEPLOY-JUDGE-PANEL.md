@@ -96,10 +96,11 @@ at `6ddb41b`.
 - Whether an answer is right is still the judges' call. Two of three models must now agree, so one
   model's mistake no longer decides a match.
 - If two of the three models are down at once, a match waits for one to come back.
-- Riddle-of-the-day markets still have one referee: a stall there ends in a refund a day after
-  the close, not a wrong result (docs/TRUST.md).
+- Riddle-of-the-day markets moved to their own three-judge panel in upgrade 19 (below).
 
 # Odds upgrade 19 (1 Nov 2026): riddle-of-the-day markets on the three-judge panel
+
+**Deployed 1 Nov 2026** (the contract, then the three riddle judges).
 
 **What changes.**
 - Three new roles: `riddle_judge`, `riddle_judge_2` and `riddle_judge_3`. A riddle market opened while
