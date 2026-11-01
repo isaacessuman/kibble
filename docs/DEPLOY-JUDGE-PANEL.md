@@ -98,3 +98,50 @@ at `6ddb41b`.
 - If two of the three models are down at once, a match waits for one to come back.
 - Riddle-of-the-day markets still have one referee: a stall there ends in a refund a day after
   the close, not a wrong result (docs/TRUST.md).
+
+# Odds upgrade 19 (1 Nov 2026): riddle-of-the-day markets on the three-judge panel
+
+**What changes.**
+- Three new roles: `riddle_judge`, `riddle_judge_2` and `riddle_judge_3`. A riddle market opened while
+  all three are registered (on three different models, with the pet-answer enclave registered) pins
+  them.
+- Such a market settles only through `resolve_riddle_panel(market_id, riddle, verdicts, cracked,
+  pet_answer, riddle_proof)`. It takes two or three judges' signed verdicts in any order; each judge
+  is the one whose model the call asked. Each verdict is the riddle referee's own canonical request
+  and prompt, about exactly the pet's signed answer. Two judges that agree, or all three by
+  majority, decide.
+- `resolve_riddle_signed` refuses such a market. Markets opened before keep the single referee.
+- New views: `panel_verdicts_of(market_id)`, `upgrade_10.riddle_judges`, and
+  `upgrade_10(market).market.riddle_judges`.
+- No migration: a new storage key, and no stored struct changed.
+- The app (commit `7a4722b`, live) asks judges 1 and 2 at once, and judge 3 when one of them fails,
+  hangs for 20 s, or they disagree.
+
+**Measured before building** (1 Nov, W44's real pet answers, the referee request on each model):
+- glm-5.3-flash, Qwen3.6-35B and Qwen3.8-27B each read 7 of 7 right answers as cracked.
+- Each also read 7 of 7 wrong or hedged ones as missed.
+- Qwen3.8-27B took up to 59 s on some, which is what the 20 s fallback is for.
+
+**Build** (reproducible, `sourcescan/cargo-near:0.22.0-rust-1.99.1`, commit `7a4722b`):
+- odds sha256 `0fb1d98855a20b32764b0df84bc010feeccbe0352e5d3894aa183c87fcadcb9d`
+- 691,112 bytes, bs58 `24GQb4B8o3jCMrmwS1V6HphTkBQ76tzVQRjpfTDMLxCk`
+- Tests: odds 168 (new `u19_*`).
+
+```bash
+near contract deploy odds.kibble.near use-file /tmp/kibble-riddle/target/near/kibble_odds/kibble_odds.wasm without-init-call network-config mainnet sign-with-keychain send
+```
+
+Register the three riddle judges. They use the same enclaves as the match judges, with the riddle
+referee's prompt (sha256 `322648fb…02c3`, `content/riddles.json` market_referee_prompt):
+
+```bash
+near contract call-function as-transaction odds.kibble.near set_signer_key json-args '{"role":"riddle_judge","address":"0x3b753b4406613c5e70ae640508632b600424fa0c","model":"z-ai/glm-5.3-flash","prompt_sha256":"322648fbb694e43137bc7b9c690bb943419fbb4a70fa0a97caee1e354c5802c3"}' prepaid-gas '30 Tgas' attached-deposit '1 yoctoNEAR' sign-as kibble.near network-config mainnet sign-with-keychain send
+```
+
+```bash
+near contract call-function as-transaction odds.kibble.near set_signer_key json-args '{"role":"riddle_judge_2","address":"0xfdbd7952498b333206f360d71d97a1e0961e8ddf","model":"Qwen/Qwen3.6-35B-A3B-FP8","prompt_sha256":"322648fbb694e43137bc7b9c690bb943419fbb4a70fa0a97caee1e354c5802c3"}' prepaid-gas '30 Tgas' attached-deposit '1 yoctoNEAR' sign-as kibble.near network-config mainnet sign-with-keychain send
+```
+
+```bash
+near contract call-function as-transaction odds.kibble.near set_signer_key json-args '{"role":"riddle_judge_3","address":"0x835ab53d20294ef795906dff21ae4c045336aa26","model":"Qwen/Qwen3.8-27B","prompt_sha256":"322648fbb694e43137bc7b9c690bb943419fbb4a70fa0a97caee1e354c5802c3"}' prepaid-gas '30 Tgas' attached-deposit '1 yoctoNEAR' sign-as kibble.near network-config mainnet sign-with-keychain send
+```
