@@ -1,8 +1,34 @@
-/* My pets: one card per row on a phone, as many as fit from there up. The cards hold a kibble
-   bar of eight pieces and a row of badges, so they never go narrower than 260px. */
-.my-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,260px),1fr));gap:20px}
-.my-grid>*{min-width:0}
-.my-card{padding:16px;gap:12px}
-.my-week{gap:6px;background:var(--cream-000);border-radius:var(--radius-md);padding:10px 12px;min-width:0}
+/* My pets, "Cozy Den" (Isaac, 1 Nov): each pet in its own little room, one tap to feed it, what needs you on top. */
+.my{display:flex;flex-direction:column;gap:20px;padding-top:28px;padding-bottom:72px}
+.my__head{display:flex;justify-content:space-between;align-items:flex-end;gap:16px;flex-wrap:wrap}
+.my__head h1{margin:0}
+.my__needs{display:flex;align-items:center;gap:12px;flex-wrap:wrap;padding:12px 16px;border-radius:18px;background:var(--gold-soft);border:1px solid var(--cream-200)}
+.my__needs-dot{width:10px;height:10px;border-radius:50%;background:var(--gold-fill);flex:none}
+.my__needs .body{flex:1;min-width:180px}
+.my__empty{display:grid;grid-template-columns:minmax(0,320px) minmax(0,1fr);gap:24px;align-items:center;padding:20px;border-radius:28px;background:var(--cream-100);border:1px solid var(--cream-200)}
+.my__empty img{width:100%;height:auto;border-radius:20px}
+.my__rooms{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,280px),1fr));gap:20px}
+.my__room{display:flex;flex-direction:column;border-radius:28px;overflow:hidden;background:var(--cream-000);border:1px solid var(--cream-200);box-shadow:0 8px 24px rgba(31,26,46,.05);min-width:0}
+.my__stage{position:relative;display:grid;place-items:center;min-height:210px;padding:34px 12px 18px;text-decoration:none;
+  background:linear-gradient(180deg,var(--cream-100) 0%,var(--cream-100) 64%,var(--cream-200) 64%,var(--cream-200) 100%)}
+.my__room[data-mood="hungry"] .my__stage{background:radial-gradient(90% 60% at 50% 0%,var(--gold-soft),transparent 60%),linear-gradient(180deg,var(--cream-100) 0%,var(--cream-100) 64%,var(--cream-200) 64%,var(--cream-200) 100%)}
+.my__room[data-mood="asleep"] .my__stage,.my__room[data-mood="sad"] .my__stage{background:radial-gradient(90% 60% at 50% 0%,var(--lilac-soft),transparent 60%),linear-gradient(180deg,var(--cream-100) 0%,var(--cream-100) 64%,var(--cream-200) 64%,var(--cream-200) 100%)}
+.my__stage > *:not(.my__rug):not(.my__mood){position:relative;z-index:1}
+.my__rug{position:absolute;left:50%;bottom:14px;width:62%;height:30px;transform:translateX(-50%);border-radius:50%;background:var(--mint-soft)}
+.my__mood{position:absolute;top:12px;right:12px;z-index:2;padding:5px 12px;border-radius:999px;background:var(--cream-000);border:1px solid var(--cream-200);font-weight:800;font-size:13px;color:var(--ink)}
+.my__body{display:flex;flex-direction:column;gap:12px;padding:16px}
+.my__name{color:var(--ink);text-decoration:none}
+.my__name:hover{text-decoration:underline}
+.my__bowl{display:flex;align-items:center;gap:10px}
+.my__bowl b{font-variant-numeric:tabular-nums}
+.my__meter{flex:1;height:8px;border-radius:9px;background:var(--cream-200);overflow:hidden}
+.my__meter i{display:block;height:100%;border-radius:9px;background:var(--kibble)}
+.my__actions{display:grid;grid-template-columns:1fr 1.4fr;gap:8px;align-items:center}
+.my__actions > *{min-height:44px}
+.my__today{display:flex;flex-direction:column;gap:8px;padding:16px 20px;border-radius:20px;background:var(--cream-100);border:1px solid var(--cream-200)}
+.my__totals{display:flex;flex-wrap:wrap;gap:8px 24px}
+.my__totals b{font-size:20px;font-variant-numeric:tabular-nums;margin-right:4px}
+.my-week{gap:6px;background:var(--cream-100);border-radius:var(--radius-md);padding:10px 12px;min-width:0}
 .my-week .kb-badge{white-space:normal;line-height:1.3;text-align:left}
 .my-week .row>*{min-width:0}
+@media (max-width:640px){.my__empty{grid-template-columns:1fr}.my__head h1{font-size:34px}}

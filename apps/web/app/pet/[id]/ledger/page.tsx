@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
-import { Nav, PageHero } from "@/components/kibble";
+import { Nav } from "@/components/kibble";
+import { DenHeader } from "@/components/den-header";
 import { ledgerOf } from "@/lib/ledger";
 import { livePet } from "@/lib/live";
 import { renderFor } from "@/lib/pets";
@@ -28,7 +29,7 @@ export default async function LedgerPage({ params, searchParams }: { params: Pro
   return (
     <>
       <Nav />
-      <PageHero compact eyebrow="The ledger" tone="mint" art={renderFor(pet)} artAlt={pet.name} title={`${pet.name}'s money and owners.`} lede={`Everything ${pet.name} was fed, won and spent, and everyone who has owned it, read from NEAR. Each line links to its transaction.`} />
+      <DenHeader narrow art={renderFor(pet)} artAlt={pet.name} mood={pet.mood} eyebrow="The ledger" title={`${pet.name}'s money and owners`} lede={`Everything ${pet.name} was fed, won and spent, and everyone who has owned it, read from NEAR. Each line links to its transaction.`} />
       <main className="lg">
         <LedgerClient pet={{ id: pet.id, name: pet.name }} ledger={ledger} initial={show} />
       </main>

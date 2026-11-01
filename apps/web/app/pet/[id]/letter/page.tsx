@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
-import { Nav, PageHero } from "@/components/kibble";
+import { Nav } from "@/components/kibble";
+import { DenHeader } from "@/components/den-header";
 import { livePet } from "@/lib/live";
 import { renderFor } from "@/lib/pets";
 import { validPetId } from "@/lib/ratelimit";
@@ -28,7 +29,7 @@ export default async function LetterPage({ params }: { params: Promise<{ id: str
   return (
     <>
       <Nav />
-      <PageHero compact eyebrow="The daily letter" tone="sky" art={renderFor(pet)} artAlt={pet.name} title={`${pet.name} writes every morning.`} lede="What happened, how it feels, one small ask. Written once a day from its diary by its private model on NEAR AI Cloud, and not charged to the pet. Only its owner can read the letters." />
+      <DenHeader narrow art={renderFor(pet)} artAlt={pet.name} mood={pet.mood} eyebrow="The daily letter" title={`${pet.name} writes every morning`} lede="What happened, how it feels, one small ask. Only its owner can read the letters." />
       <main className="lt">
         <LetterClient pet={{ id: pet.id, name: pet.name, owner: pet.owner ?? "" }} telegram={telegramConfigured() && !!BOT} />
       </main>

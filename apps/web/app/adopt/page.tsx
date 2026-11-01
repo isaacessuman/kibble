@@ -4,7 +4,7 @@ import { useNameFree } from "@/lib/use-name-free";
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { generateKey } from "near-kit";
-import { Badge, Button, Nav, PageHero, PetSprite, Strip } from "@/components/kibble";
+import { Badge, Button, Nav, PetSprite, Strip } from "@/components/kibble";
 import { THOUGHT_NEAR, namePool } from "@/lib/pets";
 import { saveSession } from "@/lib/session";
 import { describeTxError, nearToYocto, useWallet } from "@/lib/wallet";
@@ -13,6 +13,7 @@ import { tinted } from "@/lib/palette";
 import { loadSdk } from "../tg/tg-client";
 import { StarsSheet, type StarsItem } from "../tg/stars-sheet";
 import "../tg/tg.css";
+import "./adopt.css";
 
 /* Three ways in: a connected wallet that pays the mint fee and the first bowl itself (the contract's
    mint fee + the food), Telegram Stars in the Mini App (the shelter makes a NEAR account and mints),
@@ -133,7 +134,10 @@ export default function Adopt() {
         <Nav />
         <section className="wrap section stack" style={{ alignItems: "center", textAlign: "center", gap: 20 }}>
           <span className="label" style={{ color: "var(--kibble-deep)" }}>Born just now on NEAR</span>
-          <PetSprite src={tinted(`/pets/${p.species}-${trait ?? "fed"}.webp`, p.species, p.palette)} species={p.species} name={p.name} size="min(380px, 100%)" onClick={() => {}} />
+          <div className="ad-born">
+            <span className="ad-born__rug" aria-hidden="true" />
+            <PetSprite src={tinted(`/pets/${p.species}-${trait ?? "fed"}.webp`, p.species, p.palette)} species={p.species} name={p.name} size="min(320px, 100%)" onClick={() => {}} />
+          </div>
           <h1 className="display-xl">{p.name}</h1>
           <p className="body-lg muted" style={{ maxWidth: "40ch" }}>
             A {p.species} with the {cap(p.personality_id)} personality{trait ? ` and a rare ${trait}` : ""}. It belongs to <span className="num">{rolled.accountId}</span> and starts with {p.kibble} of 8 kibble.
@@ -158,7 +162,27 @@ export default function Adopt() {
   return (
     <>
       <Nav />
-      <PageHero eyebrow="Adopt a pet" tone="gold" art="/town/places/lawn.jpg" title="Name it, and it is yours." lede="Mint it with your NEAR wallet, or pay with Telegram Stars and we make a NEAR account for it. Have an adoption code? Your pet and its first bowl are on us." />
+      <section className="wrap ad-nursery" aria-label="Adopt a pet">
+        <div className="ad-nursery__text">
+          <span className="label" style={{ color: "var(--kibble-deep)" }}>Adopt a pet</span>
+          <h1 className="display-xl">Name it, and it is yours.</h1>
+          <p className="body-lg muted">Mint it with your NEAR wallet, or pay with Telegram Stars and we make a NEAR account for it. Have an adoption code? Your first pet is on us.</p>
+          <ol className="ad-steps">
+            <li><b>1</b>Name it</li>
+            <li><b>2</b>Choose how</li>
+            <li><b>3</b>Meet it</li>
+          </ol>
+        </div>
+        <div className="ad-nursery__room" aria-label="Six kinds of pet. Which one you get is rolled when it is born.">
+          {(["cat", "pup", "frog", "owl", "bot", "blob"] as const).map((sp, k) => (
+            <span key={sp} className="ad-cushion" style={{ animationDelay: `${k * 0.25}s` }}>
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img src={`/pets/${sp}-fed.webp`} alt="" width={96} height={96} />
+            </span>
+          ))}
+          <span className="ad-nursery__note">Which one is yours is rolled at birth</span>
+        </div>
+      </section>
       <section className="wrap grid cols-2" style={{ alignItems: "start", gap: 32, paddingTop: 24, paddingBottom: 72 }}>
         <div className="stack" style={{ gap: 24 }}>
 

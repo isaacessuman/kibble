@@ -14,6 +14,8 @@ const FILTERS: Array<[Filter, string]> = [["all", "All"], ["in", "In"], ["out", 
 const DUEL = new Set(["won", "paid", "stake", "stake-back"]);
 
 type Row = { t: number; text: string; amount: string | null; tone: "in" | "out" | "flat"; hash: string; kind: string };
+/** One picture per kind of line, so the statement reads at a glance. */
+const ICON: Record<string, string> = { fed: "🥣", thought: "💭", prize: "🏆", won: "⚔️", paid: "⚔️", stake: "⚔️", "stake-back": "⚔️", look: "🎀", saved: "🫙", unsaved: "🫙", owner: "🏠", retired: "🌙", job: "💼", stud: "🐣" };
 
 function rowOf(e: Entry): Row {
   const n = near(e.amount);
@@ -61,11 +63,25 @@ export function LedgerClient({ pet, ledger, initial }: { pet: { id: string; name
         </div>
       </section>
 
-      <section className="lg-tiles">
-        {([["Fed", fed], ["Won", won], ["Spent", spent], ["Saved", saved]] as const).map(([k, v]) => (
-          <div key={k} className="lg-tile"><span className="label muted">{k}</span><b>{fmt(v)} NEAR</b></div>
+      <section className="lg-coins" aria-label="Totals">
+        {([["Came in", income, "in", `fed ${fmt(fed)} · won ${fmt(won)}`], ["Went out", spent, "out", "thoughts, looks, stakes, fees"], ["Saved", saved, "save", "into its savings jar"]] as const).map(([k, v, tone, sub]) => (
+          <div key={k} className={`lg-coin lg-coin--${tone}`}><span className="label muted">{k}</span><b>{fmt(v)}</b><span className="small muted">NEAR · {sub}</span></div>
         ))}
       </section>
+
+      {ledger.owners.length > 0 && (
+        <section className="card lg-owners" aria-label="Everyone who has owned it">
+          <span className="label muted">Who has looked after {pet.name}</span>
+          <ol className="lg-owners__list">
+            {ledger.owners.map((o, i) => (
+              <li key={`${o.owner}-${o.since}`} className={i === ledger.owners.length - 1 ? "is-now" : ""}>
+                <span className="lg-owners__av" aria-hidden="true">{o.owner.charAt(0).toUpperCase()}</span>
+                <span className="stack" style={{ gap: 0, minWidth: 0 }}><a href={`${ACCOUNT}${o.owner}`} target="_blank" rel="noreferrer">{o.owner}</a><span className="small muted">{o.how === "adopted" ? "adopted it" : o.how} · {day(o.since)}{i === ledger.owners.length - 1 ? " · now" : ""}</span></span>
+              </li>
+            ))}
+          </ol>
+        </section>
+      )}
 
       <section className="card lg-list">
         <div className="lg-filters" role="group" aria-label="Show">
@@ -77,8 +93,8 @@ export function LedgerClient({ pet, ledger, initial }: { pet: { id: string; name
         <ol className="lg-rows">
           {rows.slice(0, shown).map((r, i) => (
             <li key={`${r.hash}-${r.kind}-${i}`} className="lg-row">
-              <span className="lg-row__day small muted">{day(r.t)}</span>
-              <span className="lg-row__text">{r.text}</span>
+              <span className="lg-row__ico" aria-hidden="true">{ICON[r.kind] ?? "•"}</span>
+              <span className="lg-row__text">{r.text}<span className="lg-row__day small muted">{day(r.t)}</span></span>
               {r.amount && <b className={`lg-row__amt lg-row__amt--${r.tone}`}>{r.amount}</b>}
               <a className="lg-row__tx small" href={`${TX}${r.hash}`} target="_blank" rel="noreferrer" aria-label="Open the transaction on NearBlocks">tx</a>
             </li>

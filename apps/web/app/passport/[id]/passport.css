@@ -1,11 +1,22 @@
-/* The passport: a small booklet of stamps for a pet's pocket on another chain. */
-.pp{display:flex;flex-direction:column;gap:24px}
-.pp>section:not(.kb-hero){width:min(1120px,100% - 32px);margin-inline:auto}
+/* The passport, "Cozy Den" (Isaac, 1 Nov): an ID card with three checks anyone can make, then the pocket on Base and its stamps. */
+.pp{display:flex;flex-direction:column;gap:24px;padding-bottom:64px}
+.pp>section{width:min(1120px,100% - 32px);margin-inline:auto;box-sizing:border-box}
+.pp-id{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.2fr);gap:20px;align-items:start}
+.pp-card{display:flex;gap:18px;align-items:center;padding:20px;border-radius:28px;background:var(--cream-000);border:1px solid var(--cream-200);box-shadow:0 10px 28px rgba(31,26,46,.07)}
+.pp-card img{flex:none;width:120px;height:120px;border-radius:22px;background:var(--cream-100);object-fit:contain}
+.pp-card__facts{display:grid;grid-template-columns:auto minmax(0,1fr);gap:6px 14px;margin:0;min-width:0}
+.pp-card__facts dt{font-size:12px;font-weight:800;letter-spacing:.06em;text-transform:uppercase;color:var(--ink-soft)}
+.pp-card__facts dd{margin:0;font-weight:700;overflow-wrap:anywhere;text-transform:capitalize}
+.pp-card__facts dd.num{text-transform:none}
+.pp-checks{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:10px}
+.pp-checks li{display:flex;gap:14px;align-items:flex-start;padding:14px 16px;border-radius:20px;background:var(--cream-100);border:1px solid var(--cream-200)}
+.pp-checks a{display:inline-flex;align-items:center;min-height:32px;font-weight:800}
+.pp-tick{flex:none;width:32px;height:32px;border-radius:50%;display:grid;place-items:center;background:var(--mint-soft);color:var(--mint);font-weight:900}
+.pp-intro{display:flex;flex-direction:column;gap:10px}
+.pp-intro h2{margin:0}.pp-intro p{margin:0;max-width:70ch}
 .pp-pocket{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:20px;background:var(--sky-soft,var(--cream-100))}
 .pp-stamps{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:12px}
 .pp-stamp{display:flex;gap:14px;align-items:flex-start}
 .pp-stamp__seal{flex:none;width:56px;height:56px;border-radius:50%;border:3px double var(--sky);color:var(--sky);display:grid;place-items:center;font-size:11px;font-weight:900;letter-spacing:.08em;transform:rotate(-12deg)}
-
-
-/* flex children must not grow to their grid content on phones */
 .pp>*{min-width:0;max-width:100%}
+@media (max-width:820px){.pp-id{grid-template-columns:1fr}.pp-card{flex-direction:column;align-items:flex-start}}

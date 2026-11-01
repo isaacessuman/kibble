@@ -11,7 +11,7 @@ import { cachedToken } from "@/lib/chat-auth";
 type Trick = { name: string; phrase: string; at: number };
 type Line = { pet: string; name: string; text: string };
 
-export function Play({ pet, others, isOwner, onSay }: { pet: Pet; others: Pet[]; isOwner: boolean; onSay: (text: string) => void }) {
+export function Play({ pet, others, isOwner, onSay, canTalk = true }: { pet: Pet; others: Pet[]; isOwner: boolean; onSay: (text: string) => void; canTalk?: boolean }) {
   const [tricks, setTricks] = useState<Trick[]>([]);
   const [name, setName] = useState("");
   const [phrase, setPhrase] = useState("");
@@ -87,7 +87,7 @@ export function Play({ pet, others, isOwner, onSay }: { pet: Pet; others: Pet[];
           {tricks.length === 0 && <span className="small muted">{isOwner ? `Teach ${pet.name} a trick: a name and what it should say or do when asked.` : `${pet.name} knows no tricks yet.`}</span>}
           <div className="row" style={{ gap: 6, flexWrap: "wrap" }}>
             {tricks.map((t) => (
-              <button key={t.name} type="button" className="chip" title={t.phrase} onClick={() => onSay(`Do your trick: ${t.name}`)}>{t.name}</button>
+              <button key={t.name} type="button" className="chip" title={canTalk ? t.phrase : "Sign in or pay to talk first"} disabled={!canTalk} onClick={() => canTalk && onSay(`Do your trick: ${t.name}`)}>{t.name}</button>
             ))}
           </div>
           {isOwner && (

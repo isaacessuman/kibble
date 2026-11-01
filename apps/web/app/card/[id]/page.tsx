@@ -55,6 +55,8 @@ export default async function Card({ params, searchParams }: Props) {
           <img src={image} alt={`${pet.name}: ${quote.text}`} width={1200} height={630} />
         </section>
         <section className="cd-actions">
+          <a className="kb-btn kb-btn--primary" href={`https://x.com/intent/post?text=${encodeURIComponent(`${pet.name}, my Kibble pet, said this. It thinks in a private enclave and pays for its own thoughts on @NEARProtocol.`)}&url=${encodeURIComponent(link)}`} target="_blank" rel="noreferrer">Share on X</a>
+          <a className="kb-btn kb-btn--secondary" href={`https://t.me/share/url?url=${encodeURIComponent(link)}&text=${encodeURIComponent(`${pet.name} said this on Kibble`)}`} target="_blank" rel="noreferrer">Telegram</a>
           <CopyLink link={link} />
           <a className="kb-btn kb-btn--secondary" href={image} download={`${pet.name.toLowerCase()}-said.png`}>Download the picture</a>
           <Button variant="secondary" href={`/pet/${pet.id}`}>Meet {pet.name}</Button>

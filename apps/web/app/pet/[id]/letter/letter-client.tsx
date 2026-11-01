@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { Badge, Button } from "@/components/kibble";
-import { accountToken, cachedToken, guestOwnerToken, walletOwnerToken } from "@/lib/chat-auth";
+import { accountToken, cachedToken, forgetToken, guestOwnerToken, walletOwnerToken } from "@/lib/chat-auth";
 import { useWallet } from "@/lib/wallet";
 
 type Letter = { day: string; text: string; at: number };
@@ -29,7 +29,13 @@ export function LetterClient({ pet, telegram }: { pet: { id: string; name: strin
   useEffect(() => {
     if (!token) return;
     fetch(`/api/pet/${pet.id}/letter`, { headers: { Authorization: `Bearer ${token}` }, cache: "no-store" })
-      .then(async (r) => { const d = await r.json(); if (!r.ok) throw new Error(d.error ?? "Could not open the letters"); setData(d); })
+      .then(async (r) => {
+        const d = await r.json();
+        // a pass that has expired, or a pet that changed hands: forget it and offer the sign-in again (1 Nov audit: it got stuck)
+        if (r.status === 401 || r.status === 403) { forgetToken(pet.id); setToken(null); throw new Error(d.error ?? "Sign in again to open the letters"); }
+        if (!r.ok) throw new Error(d.error ?? "Could not open the letters");
+        setData(d);
+      })
       .catch((e) => setError(e instanceof Error ? e.message : "Could not open the letters"));
   }, [token, pet.id]);
 
@@ -68,13 +74,18 @@ export function LetterClient({ pet, telegram }: { pet: { id: string; name: strin
   return (
     <>
       <section className="lt-letter">
-        <span className="label muted">{data ? date(data.day) : "Today"}</span>
-        {data?.letter ? <p className="lt-letter__text">{data.letter.text}</p> : <p className="body muted" style={{ margin: 0 }}>{data ? `${pet.name} is still thinking about what to write. Reload in a minute.` : "Opening the letter…"}</p>}
-        <div className="row" style={{ gap: 8 }}>
-          <Badge tone="private" dot>written in a TEE</Badge>
-          <Badge tone="neutral">not charged</Badge>
-          <Badge tone="neutral">for the owner only</Badge>
+        <span className="lt-letter__flap" aria-hidden="true" />
+        <div className="row" style={{ justifyContent: "space-between", gap: 8, flexWrap: "wrap" }}>
+          <span className="label muted">{data ? date(data.day) : "Today"}</span>
+          <Badge tone="private" dot>only you can read this</Badge>
         </div>
+        {data?.letter ? <p className="lt-letter__text">{data.letter.text}</p> : <p className="body muted" style={{ margin: 0 }}>{data ? `${pet.name} is still thinking about what to write. Reload in a minute.` : "Opening the letter…"}</p>}
+        <span className="lt-letter__sign">— {pet.name}</span>
+        <div className="row" style={{ gap: 8, flexWrap: "wrap" }}>
+          <Button href={`/pet/${pet.id}?feed=1`}>Feed {pet.name}</Button>
+          <Button variant="secondary" href={`/pet/${pet.id}#talk`}>Talk to {pet.name}</Button>
+        </div>
+        <span className="small muted">Written in its private enclave on NEAR AI Cloud from its diary, and not charged to {pet.name}.</span>
         {error && <span className="small" style={{ color: "var(--coral)" }}>{error}</span>}
       </section>
       <section className="lt-sub">
@@ -90,12 +101,14 @@ export function LetterClient({ pet, telegram }: { pet: { id: string; name: strin
       {data && data.past.length > 0 && (
         <section className="stack" style={{ gap: 12 }}>
           <span className="label muted">Earlier letters</span>
-          {data.past.map((l) => (
-            <article key={l.day} className="card stack lt-past">
-              <span className="label muted">{date(l.day)}</span>
-              <p className="body" style={{ margin: 0, whiteSpace: "pre-wrap" }}>{l.text}</p>
-            </article>
-          ))}
+          <div className="lt-envs">
+            {data.past.map((l) => (
+              <details key={l.day} className="lt-env">
+                <summary><span className="lt-env__icon" aria-hidden="true">✉</span><span className="stack" style={{ gap: 0, minWidth: 0 }}><b>{date(l.day)}</b><span className="small muted lt-env__peek">{l.text.split("\n")[0].slice(0, 70)}</span></span></summary>
+                <p className="body" style={{ margin: 0, whiteSpace: "pre-wrap" }}>{l.text}</p>
+              </details>
+            ))}
+          </div>
         </section>
       )}
     </>

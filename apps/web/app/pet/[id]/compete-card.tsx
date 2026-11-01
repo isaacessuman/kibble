@@ -7,7 +7,7 @@ import { cachedToken, guestOwnerToken, walletOwnerToken } from "@/lib/chat-auth"
 /* Competitions: plays the Sunday tournament and the season, or sits them out. Anyone sees which; only
    the owner switches it, and it counts from the next field (an open market keeps its field). */
 
-export function CompeteCard({ petId, petName }: { petId: string; petName: string }) {
+export function CompeteCard({ petId, petName, isOwner = false }: { petId: string; petName: string; isOwner?: boolean }) {
   const wallet = useWallet();
   const [out, setOut] = useState<boolean | null>(null);
   const [inSeason, setInSeason] = useState(false);
@@ -40,7 +40,7 @@ export function CompeteCard({ petId, petName }: { petId: string; petName: string
           <b>{out ? `${petName} sits out the Sunday tournament and the season` : `${petName} plays the Sunday tournament and the season`}</b>
           <span className="small muted">{inSeason ? <>{petName} is in this season&apos;s field: it plays every Sunday and stays held until the season ends (so nobody can take a pet out mid-season). The switch counts from the next season. </> : null}Pets in a Sunday or season field are in its Kibble Odds market, and their owners can&apos;t trade it. Sitting out frees the owner to trade; the pet still plays riddles and duels.</span>
         </div>
-        <button type="button" role="switch" aria-checked={!out} className={`kb-switch${out ? "" : " is-on"}`} disabled={busy} onClick={toggle} aria-label={out ? "Enter competitions" : "Sit out competitions"}><i /></button>
+        {isOwner && <button type="button" role="switch" aria-checked={!out} className={`kb-switch${out ? "" : " is-on"}`} disabled={busy} onClick={toggle} aria-label={out ? "Enter competitions" : "Sit out competitions"}><i /></button>}
       </div>
       {msg && <span className="small kb-compete__msg" role="status">{msg}</span>}
     </div>

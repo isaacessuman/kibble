@@ -1,0 +1,14 @@
+.dh{display:grid;grid-template-columns:auto minmax(0,1fr);gap:24px;align-items:center;padding-top:24px;padding-bottom:8px}
+.dh__room{position:relative;width:180px;height:180px;border-radius:32px;overflow:hidden;display:grid;place-items:center;border:1px solid var(--cream-200);
+  background:linear-gradient(180deg,var(--cream-100) 0%,var(--cream-100) 62%,var(--cream-200) 62%,var(--cream-200) 100%)}
+.dh__room[data-mood="hungry"]{background:radial-gradient(90% 60% at 50% 0%,var(--gold-soft),transparent 60%),linear-gradient(180deg,var(--cream-100) 0%,var(--cream-100) 62%,var(--cream-200) 62%,var(--cream-200) 100%)}
+.dh__room[data-mood="asleep"],.dh__room[data-mood="sad"]{background:radial-gradient(90% 60% at 50% 0%,var(--lilac-soft),transparent 60%),linear-gradient(180deg,var(--cream-100) 0%,var(--cream-100) 62%,var(--cream-200) 62%,var(--cream-200) 100%)}
+.dh__room img{position:relative;z-index:1;width:78%;height:auto;object-fit:contain}
+.dh__rug{position:absolute;left:50%;bottom:12px;width:70%;height:24px;transform:translateX(-50%);border-radius:50%;background:var(--mint-soft)}
+.dh__text{display:flex;flex-direction:column;gap:8px;min-width:0}
+.dh__text h1{margin:0;text-wrap:balance}
+.dh__text p{margin:0;max-width:60ch}
+.dh__eyebrow{font-size:12px;font-weight:800;letter-spacing:.1em;text-transform:uppercase;color:var(--mint)}
+.dh__actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:4px}
+@media (max-width:640px){.dh{grid-template-columns:1fr;justify-items:start;gap:16px}.dh__room{width:132px;height:132px;border-radius:26px}}
+.dh--narrow{max-width:820px;margin-inline:auto}

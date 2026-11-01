@@ -1,11 +1,17 @@
-/* The daily letter: a header with the pet, today's letter on paper, the subscription row, then the week. */
-.lt{display:flex;flex-direction:column;gap:24px;padding-bottom:72px}
+/* The daily letter, "Cozy Den" (Isaac, 1 Nov): today's letter as an opened envelope, then the earlier ones as envelopes to open. */
+.lt{display:flex;flex-direction:column;gap:24px;padding-bottom:72px;padding-top:12px}
 .lt>section{width:min(820px,100% - 32px);margin-inline:auto;box-sizing:border-box;min-width:0}
-.lt-head{display:flex;gap:20px;align-items:center;padding-top:40px}
-.lt-head__img{width:96px;height:96px;border-radius:var(--radius-md);background:var(--cream-100);flex:none}
-.lt-head h1{text-wrap:balance}
-.lt-letter{display:flex;flex-direction:column;gap:14px;background:var(--cream-100);border-radius:var(--radius-lg);padding:28px 32px;box-shadow:var(--shadow-card);border-left:6px solid var(--kibble)}
-.lt-letter__text{margin:0;font-size:20px;line-height:1.6;font-weight:500;white-space:pre-wrap;max-width:60ch}
-.lt-sub{display:flex;gap:16px;align-items:center;flex-wrap:wrap;background:var(--sky-soft);border-radius:var(--radius-lg);padding:20px 24px}
-.lt-past{gap:6px;padding:18px 22px}
-@media (max-width:900px){.lt-head{padding-top:24px;align-items:flex-start}.lt-letter{padding:20px}.lt-letter__text{font-size:18px}}
+.lt-letter{position:relative;display:flex;flex-direction:column;gap:14px;background:var(--cream-000);border:1px solid var(--cream-200);border-radius:28px;padding:44px 32px 28px;box-shadow:0 12px 32px rgba(31,26,46,.08);overflow:hidden}
+.lt-letter__flap{position:absolute;left:0;right:0;top:0;height:18px;background:repeating-linear-gradient(135deg,var(--kibble) 0 14px,var(--cream-000) 14px 22px,var(--sky,#6aa6e8) 22px 36px,var(--cream-000) 36px 44px);opacity:.7}
+.lt-letter__text{margin:0;font-size:20px;line-height:1.65;font-weight:500;white-space:pre-wrap;max-width:62ch}
+.lt-letter__sign{font-family:var(--font-display);font-size:22px;color:var(--kibble-deep)}
+.lt-sub{display:flex;gap:16px;align-items:center;flex-wrap:wrap;background:var(--sky-soft);border-radius:24px;padding:20px 24px}
+.lt-envs{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,240px),1fr));gap:12px}
+.lt-env{background:var(--cream-100);border:1px solid var(--cream-200);border-radius:20px;padding:12px 14px;min-width:0}
+.lt-env summary{display:flex;gap:12px;align-items:center;cursor:pointer;list-style:none;min-height:44px}
+.lt-env summary::-webkit-details-marker{display:none}
+.lt-env[open]{grid-column:1 / -1;background:var(--cream-000)}
+.lt-env[open] summary{margin-bottom:10px}
+.lt-env__icon{flex:none;width:40px;height:40px;border-radius:12px;display:grid;place-items:center;background:var(--gold-soft);font-size:20px}
+.lt-env__peek{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+@media (max-width:900px){.lt-letter{padding:36px 20px 20px}.lt-letter__text{font-size:18px}}

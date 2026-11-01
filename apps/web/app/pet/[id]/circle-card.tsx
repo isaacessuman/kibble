@@ -14,7 +14,7 @@ const COLORS = ["#ff7a1a", "#5a3fc4", "#1f9f73", "#d4433f", "#2a9de0", "#c98a00"
 const mineKey = (petId: string) => `kibble.circle.${petId}`;
 const initial = (s: string) => s.trim().charAt(0).toUpperCase() || "?";
 
-export function CircleCard({ petId, petName, species }: { petId: string; petName: string; species: string }) {
+export function CircleCard({ petId, petName, species, isOwner = false }: { petId: string; petName: string; species: string; isOwner?: boolean }) {
   const wallet = useWallet();
   const [circle, setCircle] = useState<Circle | undefined>(undefined);
   const [link, setLink] = useState<string | null>(null);
@@ -79,14 +79,14 @@ export function CircleCard({ petId, petName, species }: { petId: string; petName
     <div className="card kb-circle">
       <div className="kb-circle__head">
         <span className="kb-streak__lbl">{petName}&apos;s care circle{circle ? ` · ${circle.size} of ${circle.max}` : ""}</span>
-        {!joinCode && <button type="button" className="kb-circle__btn" disabled={busy} onClick={invite}>{circle ? "Invite by link" : "Start a circle"}</button>}
+        {!joinCode && isOwner && <button type="button" className="kb-circle__btn" disabled={busy} onClick={invite}>{circle ? "Invite by link" : "Start a circle"}</button>}
       </div>
-      <div className="kb-circle__table" aria-label={circle ? `${n} people raise ${petName}` : `${petName} has no circle yet`}>
+      <div className="kb-circle__table" role="group" aria-label={circle ? `${n} people raise ${petName}` : `${petName} has no circle yet`}>
         <div className="kb-circle__pet"><img src={`/pets/cut/${species}-fed.webp`} alt="" width={180} height={180} /></div>
         <div className="kb-circle__orbit">
           {people.map((p, i) => {
             const a = (i / Math.max(n, 1)) * 2 * Math.PI - Math.PI / 2;
-            return <span key={p.id} className={`kb-circle__av${p.fed ? " is-fed" : ""}`} title={`${p.name}${p.fed ? " fed today" : ""}`} style={{ left: `${50 + 42 * Math.cos(a)}%`, top: `${50 + 42 * Math.sin(a)}%`, background: COLORS[i % COLORS.length] }}>{initial(p.name)}</span>;
+            return <span key={p.id} role="img" aria-label={`${p.name}${p.fed ? ", fed today" : ""}`} className={`kb-circle__av${p.fed ? " is-fed" : ""}`} title={`${p.name}${p.fed ? " fed today" : ""}`} style={{ left: `${50 + 42 * Math.cos(a)}%`, top: `${50 + 42 * Math.sin(a)}%`, background: COLORS[i % COLORS.length] }}>{initial(p.name)}</span>;
           })}
         </div>
       </div>

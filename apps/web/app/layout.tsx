@@ -28,7 +28,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
   // per-request CSP nonce from proxy.ts (Next.js stamps its own scripts; this one is ours)
   const nonce = (await headers()).get("x-nonce") ?? undefined;
   return (
-    <html lang="en" data-near-usd={nearUsd.toFixed(4)}>
+    <html suppressHydrationWarning lang="en" data-near-usd={nearUsd.toFixed(4)}>
       <head>
         {/* the saved theme, before first paint: "light" or "dark" pins it; nothing saved follows the system */}
         <script

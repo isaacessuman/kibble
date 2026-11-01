@@ -1,7 +1,7 @@
 "use client";
 
 import { newClaim } from "@/lib/claim-code";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import { FeedSheet } from "./feed-sheet";
 import { Play } from "./play";
@@ -10,9 +10,14 @@ import { FirstDay } from "./first-day";
 import { Wardrobe } from "./wardrobe";
 import { Pocket } from "./pocket";
 import { SavingsJar } from "./savings-jar";
+import { StreakCard } from "./streak-card";
+import { CircleCard } from "./circle-card";
+import { RivalryCard } from "./rivalry-card";
+import { CompeteCard } from "./compete-card";
+import { Diary } from "./diary";
 import { MicButton, SpeakerToggle, useSpeech } from "./voice";
 import { loadSession } from "@/lib/session";
-import { Badge, Button, ChatBubble, KibbleBar, PetSprite, Strip } from "@/components/kibble";
+import { Badge, Button, ChatBubble, PetSprite, Strip } from "@/components/kibble";
 import { LayeredPet } from "@/components/layered-pet";
 import { Pet3D, type Pet3DHandle } from "@/components/pet3d/pet3d";
 import { ArButton } from "@/components/pet3d/ar-button";
@@ -26,8 +31,10 @@ import { nearAiVerifyUrl } from "@/lib/near-ai-verify";
 
 type Msg = { from: "pet" | "you"; text: string; cost?: string; chatId?: string };
 
-/** The pet home: device on the left, chat on the right. Every reply is a real thought in a
- *  NEAR AI Cloud enclave, charged to the pet on chain. */
+/** The pet home, "Cozy Den" (Isaac, 1 Nov): the pet in its room, three vitals, four tabs (Talk, Money,
+ *  Life, Style) and one action bar (Feed, Talk, Play). Every reply is a real thought in a NEAR AI Cloud
+ *  enclave, charged to the pet on chain. Owners and visitors see different tabs: nothing a visitor can't
+ *  use is shown to them. */
 type Receipt = { model: string; chatId: string; signing_address?: string; signature?: string; kind?: string; text?: string; verified?: boolean; reason?: string; tokens: { prompt: number; completion: number } };
 
 type Challenge = { id: number; from: string; stake: string };
@@ -57,7 +64,12 @@ async function claimPaid(u: Unclaimed): Promise<{ token: string; messages: numbe
   }
 }
 
-export function PetHome({ pet: initial, history = [], lastReceipt = null, others = [], challenge = null }: { pet: Pet; live?: boolean; history?: Msg[]; lastReceipt?: Receipt | null; others?: Pet[]; challenge?: Challenge | null }) {
+type Tab = "talk" | "money" | "life" | "style";
+const TABS: Array<{ id: Tab; label: string }> = [{ id: "talk", label: "Talk" }, { id: "money", label: "Money" }, { id: "life", label: "Life" }, { id: "style", label: "Style" }];
+/** NEAR as people write it: 1 NEAR, 0.05 NEAR (never "1." or trailing zeros). */
+const nearStr = (n: number) => `${+n.toFixed(4)}`;
+
+export function PetHome({ pet: initial, history = [], lastReceipt = null, others = [], challenge = null, skill = null, life = null, proof = null }: { pet: Pet; live?: boolean; history?: Msg[]; lastReceipt?: Receipt | null; others?: Pet[]; challenge?: Challenge | null; skill?: { rating: number; games: number; form?: string } | null; life?: ReactNode; proof?: ReactNode }) {
   const persona = personalityFor(initial.personality);
   const [outfit, setOutfit] = useState<string[]>(initial.outfit ?? []);
   // the pet in real 3D (Isaac, 27 Oct), unless it has none yet or is a ghost; a switch back to its picture
@@ -69,6 +81,9 @@ export function PetHome({ pet: initial, history = [], lastReceipt = null, others
   const [level, setLevel] = useState(initial.level);
   const [xp, setXp] = useState({ xp: initial.xp, next: initial.xpToNext });
   const [levelUp, setLevelUp] = useState<number | null>(null);
+  // a refreshed page brings the chain's numbers: take them (they used to be copied once, so a feed never showed)
+  useEffect(() => { setBalance(initial.balanceUsd); }, [initial.balanceUsd]);
+  useEffect(() => { setLevel((l) => Math.max(l, initial.level)); setXp({ xp: initial.xp, next: initial.xpToNext }); }, [initial.level, initial.xp, initial.xpToNext]);
   /** Take the pet's fresh on-chain view after anything that may change it. */
   const absorb = (v: { balance: string; level: number; xp: number; xp_to_next: number; outfit?: string[] }) => {
     setBalance(yoctoToUsdClient(v.balance));
@@ -170,7 +185,7 @@ export function PetHome({ pet: initial, history = [], lastReceipt = null, others
       storeUnclaimed([...unclaimed().filter((x) => x.txHash !== hash), u]);
       const { token, messages } = await claimPaid(u);
       setAccess({ token, kind: "paid", left: messages });
-      setBalance((b) => b + near * 0.98 * (Number(document.documentElement.dataset.nearUsd) || 5));
+      refreshSoon();
     } catch (e) {
       setError(e instanceof Error ? e.message : "The payment did not go through");
     } finally {
@@ -179,6 +194,12 @@ export function PetHome({ pet: initial, history = [], lastReceipt = null, others
   };
   const [error, setError] = useState<string | null>(null);
   const [feeding, setFeeding] = useState(false);
+  const [tab, setTab] = useState<Tab>("talk");
+  useEffect(() => { const h = window.location.hash.slice(1); if (TABS.some((t) => t.id === h)) setTab(h as Tab); }, []);
+  const pick = (t: Tab) => { setTab(t); try { window.history.replaceState(null, "", `#${t}`); } catch { /* ignore */ } };
+  const sayRef = useRef<HTMLInputElement>(null);
+  /** A feed or a payment takes a moment to land: read the chain now and twice more. */
+  const refreshSoon = () => { router.refresh(); setTimeout(() => router.refresh(), 4000); setTimeout(() => router.refresh(), 10000); };
   // the hunger ping on Telegram links here with ?feed=1: open the feed sheet straight away
   useEffect(() => { if (new URLSearchParams(window.location.search).get("feed") === "1") setFeeding(true); }, []);
   // a one-shot reaction on the big sprite: it eats when fed
@@ -242,150 +263,119 @@ export function PetHome({ pet: initial, history = [], lastReceipt = null, others
     if (mood === "asleep" && persona) setMsgs((m) => [...m, { from: "pet", text: persona.samples.wake }]);
   };
 
-  return (
-    <section className="wrap grid" style={{ gridTemplateColumns: "1fr", gap: 32, paddingTop: 32, paddingBottom: 32, alignItems: "start" }}>
-      {feeding && <FeedSheet petId={pet.id} petName={pet.name} onClose={() => setFeeding(false)} onFed={() => { setFeeding(false); setReaction({ kind: "eat", key: Date.now() }); wake(); const t = cachedToken(initial.id); if (t && !access) setAccess({ token: t.token, kind: t.kind }); router.refresh(); }} />}
-      <style>{`@media (min-width: 980px){ .pet-cols { grid-template-columns: 420px 1fr !important; } }
-        .pet-3d{position:absolute!important;inset:0}
-        .pet-viewseg{display:inline-flex;border:1px solid var(--cream-200);border-radius:999px;padding:3px;background:var(--cream-000);color:var(--ink)}
-        .pet-viewseg button{border:0;background:none;border-radius:999px;padding:6px 14px;font:inherit;font-weight:800;font-size:13px;cursor:pointer;color:inherit;min-height:36px}
-        .pet-viewseg button.is-on{background:var(--ink);color:var(--cream-000)}
-        .pet-arbtn{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--cream-200);border-radius:999px;padding:6px 14px;background:var(--cream-000);font:inherit;font-weight:800;font-size:13px;cursor:pointer;color:var(--ink);min-height:40px}`}</style>
-      <div className="pet-cols grid" style={{ gridTemplateColumns: "1fr", gap: 32, alignItems: "start" }}>
-        <div className="stack" style={{ gap: 16 }}>
-          <div className="card stack" style={{ alignItems: "center", gap: 16, padding: 24 }}>
-            <div className="row" style={{ justifyContent: "space-between", width: "100%" }}>
-              <Badge tone={moodTone[mood]}>{isGhost({ ...pet, mood }) ? "Ghost" : moodLabel}</Badge>
-              {pet.trait && <Badge tone="rare">{pet.trait}</Badge>}
-            </div>
-            <div style={{ position: "relative", width: "100%", display: "grid", justifyItems: "center" }}>
-              {view3d && can3d ? (() => {
-                const look = lookFor({ ...pet, outfit, mood });
-                const worn = outfitsOf(pet.looks ?? {}, outfit);
-                return (
-                  <div className={look.room || look.frame ? `pl-stage pl-frame-${look.frame ?? "none"}` : undefined} style={{ width: "min(400px, 100%)", aspectRatio: "1 / 1", backgroundImage: look.room ? `url(${look.room})` : undefined, backgroundSize: "cover", position: "relative" }}>
-                    <Pet3D ref={pet3d} species={pet.species} palette={pet.palette} wear={[worn.head, worn.neck, worn.face, pet.form && `form-${pet.form}`, pet.trait && `trait-${pet.trait}`].filter((x): x is string => !!x)} dye={mood === "content" ? pet.looks?.dye ?? null : null} mood={mood} className="pet-3d" label={`${pet.name} in 3D: drag to turn, tap to make it hop`} />
-                  </div>
-                );
-              })() : (() => {
-                // its shop looks: a room behind it, a dye, a frame (lib/pets.ts lookFor)
-                const look = lookFor({ ...pet, outfit, mood });
-                const staged = Boolean(look.room || look.frame);
-                // stacked outfits, a room or a dye: drawn from layers; otherwise the live sprite as before
-                const dyed = look.layers
-                  ? <LayeredPet layers={look.layers} dye={look.dye} aurora={look.aurora} alt={pet.name} width={staged ? "min(320px, 80%)" : "min(380px, 100%)"} />
-                  : <PetSprite src={look.src} still={look.still} species={pet.species} mood={mood} name={pet.name} level={level} size={staged ? "min(320px, 86%)" : "min(380px, 100%)"} react={reaction} />;
-                return staged ? (
-                  <div className={`pl-stage pl-frame-${look.frame ?? "none"}`} style={{ width: "min(400px, 100%)", aspectRatio: "1 / 1", backgroundImage: look.room ? `url(${look.room})` : undefined, background: look.room ? undefined : "var(--cream-100)" }}>{dyed}</div>
-                ) : dyed;
-              })()}
-              {levelUp && (
-                <div className="kb-levelup" aria-live="polite">
-                  {Array.from({ length: 18 }).map((_, i) => (
-                    <span key={i} className="kb-levelup__bit" style={{ left: "50%", top: "50%", background: ["var(--kibble)", "var(--mint-fill)", "var(--lilac)", "var(--gold-fill)"][i % 4], "--dx": `${Math.cos((i / 18) * Math.PI * 2) * (90 + (i % 3) * 40)}px`, "--dy": `${Math.sin((i / 18) * Math.PI * 2) * (70 + (i % 4) * 30) - 40}px` } as React.CSSProperties} />
-                  ))}
-                  <div className="kb-levelup__card">
-                    <span className="label" style={{ color: "var(--gold)" }}>Level up</span>
-                    <div className="display-md">{pet.name} is level {levelUp}</div>
-                    <span className="small">{tierFor(levelUp).name} · may spend {dailyCapNear(levelUp).toFixed(2)} NEAR a day</span>
-                  </div>
-                </div>
-              )}
-            </div>
-            {can3d && (
-              <div className="row" style={{ gap: 8, flexWrap: "wrap", justifyContent: "center" }}>
-                <div className="pet-viewseg" role="group" aria-label="How to show the pet">
-                  <button type="button" aria-pressed={view3d} className={view3d ? "is-on" : ""} onClick={() => setView3d(true)}>3D</button>
-                  <button type="button" aria-pressed={!view3d} className={!view3d ? "is-on" : ""} onClick={() => setView3d(false)}>Picture</button>
-                </div>
-                {(() => { const worn = outfitsOf(pet.looks ?? {}, outfit); return <ArButton species={pet.species} palette={pet.palette} wear={[worn.head, worn.neck, worn.face, pet.form && `form-${pet.form}`, pet.trait && `trait-${pet.trait}`].filter((x): x is string => !!x)} dye={mood === "content" && pet.looks?.dye && pet.looks.dye !== "dye-aurora" ? pet.looks.dye : null} name={pet.name} className="pet-arbtn" />; })()}
-              </div>
-            )}
-            <h1 className="display-lg">{pet.name}</h1>
-            <KibbleBar filled={kibble} amount={money(balance)} name={pet.name} size="lg" />
-            <div className="row small muted" style={{ justifyContent: "center", gap: 16 }}>
-              <span>{cap(pet.species)}</span><span>{pet.ageDays} {pet.ageDays === 1 ? "day" : "days"} old</span>
-            </div>
-            <div className="stack" style={{ width: "100%", gap: 6 }}>
-              <div className="row small" style={{ justifyContent: "space-between" }}>
-                <span><strong>Level {level}</strong> · {tier.name}</span>
-                <span className="muted">{xp.xp} / {xp.next} XP</span>
-              </div>
-              <div role="progressbar" aria-label="XP to the next level" aria-valuemin={0} aria-valuemax={xp.next} aria-valuenow={xp.xp} style={{ height: 8, borderRadius: 999, background: "var(--cream-200)", overflow: "hidden" }}>
-                <div style={{ width: `${Math.min(100, (100 * xp.xp) / Math.max(1, xp.next))}%`, height: "100%", background: level >= 10 ? "var(--gold-fill)" : level >= 5 ? "var(--lilac)" : "var(--kibble)", transition: "width .6s ease" }} />
-              </div>
-              <span className="small muted">Thinks with {tier.model} ({tier.note}), {thoughtNear(level)} NEAR a thought. May spend {dailyCapNear(level).toFixed(2)} NEAR a day. XP from thoughts, meals, duels and jobs.</span>
-            </div>
-            <div className="row" style={{ width: "100%" }}>
-              <Button onClick={() => setFeeding(true)} className="grow">Feed {pet.name}</Button>
-              <Button variant="secondary" href={`https://x.com/intent/post?text=${encodeURIComponent(`Meet ${pet.name}, my Kibble pet. It pays for its own thoughts on @NEARProtocol. Feed it from NEAR or another chain:`)}&url=${encodeURIComponent(`https://playkibble.com/pet/${pet.id}`)}`}>Share</Button>
-              <Button variant="secondary" href={`/pet/${pet.id}/ledger`}>Ledger</Button>
-              {access?.kind === "owner" && !/\.(guests|players)\.kibble\.near$/.test(pet.owner ?? "") && <Button variant="secondary" href={`/market/${pet.id}?sell=1`}>Sell</Button>}
-            </div>
-            <span className="small muted">Share {pet.name}&apos;s link: anyone can feed it, from a NEAR wallet or with USDC on Base, Solana and other chains.</span>
-            {access?.kind === "owner" && pet.owner?.endsWith(".guests.kibble.near") && kibble <= 2 && refill !== "done" && (
-              <Strip tone="chain">The bowl is nearly empty. A pet adopted with a code gets one refill of 0.1 NEAR from the shelter. <button type="button" className="small" style={{ background: "none", border: 0, cursor: "pointer", textDecoration: "underline", color: "inherit", padding: 0, font: "inherit" }} onClick={askRefill} disabled={refill === "busy"}>{refill === "busy" ? "Asking the shelter…" : "Ask for it"}</button></Strip>
-            )}
-            {access?.kind === "owner" && challenge && (
-              <Strip tone="chain">{challenge.from} has challenged {pet.name} to a riddle duel for {(Number(BigInt(challenge.stake) / 1_000_000_000_000_000_000n) / 1_000_000).toFixed(3).replace(/0+$/, "")} NEAR. <a href={`/duel/${challenge.id}`}>Accept and watch live</a>.</Strip>
-            )}
-            {access?.kind === "owner" && <FirstDay pet={pet} talked={msgs.some((m) => m.from === "pet")} onFeed={() => setFeeding(true)} challenge={challenge} />}
-            {access?.kind === "owner" && <Wardrobe pet={{ ...pet, outfit }} token={access.token} onDressed={(v) => { absorb(v); router.refresh(); }} />}
-            <Pocket petId={pet.id} petName={pet.name} token={access?.kind === "owner" ? access.token : undefined} isOwner={access?.kind === "owner"} />
-            <div className="card stack" style={{ gap: 8 }}>
-              <span className="label muted">The daily letter</span>
-              <span className="small muted">{pet.name} writes to its owner every morning: what happened, how it feels, one small ask. Only the owner can read it, and it isn&apos;t charged to the pet. For Telegram, open the letter page as the owner and get a one-time link there.</span>
-              <div className="row" style={{ gap: 8 }}>
-                <Button size="sm" variant="secondary" href={`/pet/${pet.id}/letter`}>Read today&apos;s letter</Button>
-                {/* letters are owner-only: the letter page makes the one-time Telegram link */}
-                {process.env.NEXT_PUBLIC_TELEGRAM_BOT && <Button size="sm" variant="secondary" href={`/pet/${pet.id}/letter`}>Get it on Telegram</Button>}
-              </div>
-            </div>
-            {guestOwns && access?.kind === "owner" && <LinkWallet petId={initial.id} petName={initial.name} />}
-            {access?.kind === "owner" && (
-              <div className="row small" style={{ gap: 10, justifyContent: "center", flexWrap: "wrap" }}>
-                <span className="muted">Demo tools:</span>
-                <button type="button" className="small" style={demoBtn} disabled={demoBusy} onClick={() => demo("xp")}>+40 XP</button>
-                <button type="button" className="small" style={demoBtn} disabled={demoBusy} onClick={() => demo("days")}>skip 3 days</button>
-                <button type="button" className="small" style={demoBtn} disabled={demoBusy} onClick={() => demo("starve")}>starve it</button>
-                <button type="button" className="small" style={demoBtn} disabled={demoBusy} onClick={() => demo("fold")}>fold memory</button>
-              </div>
-            )}
-          </div>
-          <div className="stack" style={{ gap: 8, background: "var(--lilac-soft)", borderRadius: "var(--radius-md)", padding: "16px 20px" }}>
-            <div className="row" style={{ justifyContent: "space-between" }}>
-              <Badge tone="private" dot>{receipt?.verified ? "Signed, attested key" : "Private"}</Badge>
-              <a className="small" href={`/prove?pet=${pet.id}`}>Prove it</a>
-            </div>
-            <span className="small muted">{receipt?.verified ? "The last reply's signature was checked against the enclave key NEAR AI Cloud attests." : "Every reply is computed inside a sealed enclave and comes back signed by it. A reply whose signature can't be checked is free."}</span>
-          </div>
-        </div>
+  const isOwner = access?.kind === "owner";
+  const closeFeed = useCallback(() => setFeeding(false), []);
+  const onFedRef = useRef<() => void>(() => undefined);
+  onFedRef.current = () => { setReaction({ kind: "eat", key: Date.now() }); wake(); const t = cachedToken(initial.id); if (t && !access) setAccess({ token: t.token, kind: t.kind }); refreshSoon(); };
+  // stable for the sheet's own effects (they re-ran on every render before: focus jumped, polls restarted)
+  const onFed = useCallback(() => onFedRef.current(), []);
+  // the NEAR price is only known in the browser (the page's data-near-usd): figures from it wait for the mount,
+  // so the server's HTML and the first client render agree
+  const [mounted, setMounted] = useState(false);
+  useEffect(() => setMounted(true), []);
+  const bowlNear = mounted ? balance / nearUsd() : null;
+  const thoughtsLeft = bowlNear === null ? null : Math.floor(bowlNear / thoughtNear(level));
+  const fmtInt = (n: number | null) => (n === null ? "…" : new Intl.NumberFormat("en-US").format(n));
+  const worn = outfitsOf(pet.looks ?? {}, outfit);
+  const wear = [worn.head, worn.neck, worn.face, pet.form && `form-${pet.form}`, pet.trait && `trait-${pet.trait}`].filter((x): x is string => !!x);
+  const moodLine = { content: `Happy and well fed`, hungry: `A little hungry`, sad: `Missing you`, asleep: isGhost({ ...pet, mood }) ? `A ghost, dreaming` : `Fast asleep` }[mood];
+  const demoOn = process.env.NEXT_PUBLIC_DEMO_TOOLS === "1";
 
-        <div className="card" style={{ padding: 0, display: "flex", flexDirection: "column", minHeight: 640 }}>
-          <div className="row" style={{ justifyContent: "space-between", padding: "16px 24px", borderBottom: "1px solid var(--cream-200)" }}>
+  return (
+    <section className="den wrap">
+      {feeding && <FeedSheet petId={pet.id} petName={pet.name} onClose={closeFeed} onFed={onFed} />}
+
+      {/* the room: the pet, how it feels, and a level-up when it happens */}
+      <div className="den__stage" data-mood={mood}>
+        <span className="den__mood" aria-live="polite"><i aria-hidden="true" />{moodLine}</span>
+        {pet.trait && <span className="den__trait"><Badge tone="rare">{pet.trait}</Badge></span>}
+        <div className="den__pet">
+          {view3d && can3d ? (() => {
+            const look = lookFor({ ...pet, outfit, mood });
+            return (
+              <div className={look.room || look.frame ? `pl-stage pl-frame-${look.frame ?? "none"}` : undefined} style={{ width: "min(380px, 100%)", aspectRatio: "1 / 1", backgroundImage: look.room ? `url(${look.room})` : undefined, backgroundSize: "cover", position: "relative" }}>
+                <Pet3D ref={pet3d} species={pet.species} palette={pet.palette} wear={wear} dye={mood === "content" ? pet.looks?.dye ?? null : null} mood={mood} className="den__3d" label={`${pet.name} in 3D: drag to turn, tap to make it hop`} />
+              </div>
+            );
+          })() : (() => {
+            const look = lookFor({ ...pet, outfit, mood });
+            const staged = Boolean(look.room || look.frame);
+            const art = look.layers
+              ? <LayeredPet layers={look.layers} dye={look.dye} aurora={look.aurora} alt={pet.name} width={staged ? "min(300px, 80%)" : "min(340px, 100%)"} />
+              : <PetSprite src={look.src} still={look.still} species={pet.species} mood={mood} name={pet.name} level={level} size={staged ? "min(300px, 86%)" : "min(340px, 100%)"} react={reaction} />;
+            return staged ? <div className={`pl-stage pl-frame-${look.frame ?? "none"}`} style={{ width: "min(380px, 100%)", aspectRatio: "1 / 1", backgroundImage: look.room ? `url(${look.room})` : undefined, background: look.room ? undefined : "var(--cream-100)" }}>{art}</div> : art;
+          })()}
+          {levelUp && (
+            <div className="kb-levelup" aria-live="polite">
+              {Array.from({ length: 18 }).map((_, i) => (
+                <span key={i} className="kb-levelup__bit" style={{ left: "50%", top: "50%", background: ["var(--kibble)", "var(--mint-fill)", "var(--lilac)", "var(--gold-fill)"][i % 4], "--dx": `${Math.cos((i / 18) * Math.PI * 2) * (90 + (i % 3) * 40)}px`, "--dy": `${Math.sin((i / 18) * Math.PI * 2) * (70 + (i % 4) * 30) - 40}px` } as React.CSSProperties} />
+              ))}
+              <div className="kb-levelup__card">
+                <span className="label" style={{ color: "var(--gold)" }}>Level up</span>
+                <div className="display-md">{pet.name} is level {levelUp}</div>
+                <span className="small">{tierFor(levelUp).name} · may spend {dailyCapNear(levelUp).toFixed(2)} NEAR a day</span>
+              </div>
+            </div>
+          )}
+        </div>
+        <div className="den__rug" aria-hidden="true" />
+      </div>
+
+      <div className="den__id">
+        <h1 className="display-lg">{pet.name}</h1>
+        <span className="small muted">{cap(pet.species)} · {pet.personality} · {pet.ageDays} {pet.ageDays === 1 ? "day" : "days"} old · {isOwner ? "yours" : `owned by ${pet.owner}`}</span>
+      </div>
+
+      {/* three vitals: the bowl (and how long it lasts), the level, the rating */}
+      <div className="den__vitals">
+        <a className="den__vital" href={`/pet/${pet.id}/ledger`} aria-label={`Bowl: ${money(balance)}, about ${fmtInt(thoughtsLeft)} thoughts. Open the ledger`}>
+          <span className="den__ico den__ico--bowl" aria-hidden="true">🥣</span>
+          <span className="den__vtext"><span className="den__vlbl">Bowl</span><b>{money(balance)}</b><span className="den__meter" role="meter" aria-label="How full the bowl is" aria-valuemin={0} aria-valuemax={8} aria-valuenow={mounted ? kibble : initial.kibble}><i style={{ width: `${Math.min(100, ((mounted ? kibble : initial.kibble) / 8) * 100)}%` }} /></span><span className="den__vsub">≈ {fmtInt(thoughtsLeft)} thoughts</span></span>
+        </a>
+        <div className="den__vital">
+          <span className="den__ring" style={{ "--p": `${Math.min(100, (100 * xp.xp) / Math.max(1, xp.next))}` } as React.CSSProperties} role="progressbar" aria-label="XP to the next level" aria-valuemin={0} aria-valuemax={xp.next} aria-valuenow={xp.xp}><b>{level}</b></span>
+          <span className="den__vtext"><span className="den__vlbl">Level</span><b>{tier.name}</b><span className="den__vsub">{xp.xp} / {xp.next} XP</span></span>
+        </div>
+        <a className="den__vital" href={`/pet/${pet.id}/ledger?show=duels`} aria-label={`Duels: ${pet.duelWins} won, ${pet.duelLosses} lost${skill?.games ? `, rated ${skill.rating}` : ""}`}>
+          <span className="den__ico den__ico--star" aria-hidden="true">★</span>
+          <span className="den__vtext"><span className="den__vlbl">{skill?.games ? "Rated" : "Duels"}</span><b>{skill?.games ? skill.rating : `${pet.duelWins} – ${pet.duelLosses}`}</b><span className="den__vsub">{skill?.games ? `${pet.duelWins} – ${pet.duelLosses}${skill.form ? ` · ${skill.form}` : ""}` : "no rated duels yet"}</span></span>
+        </a>
+      </div>
+
+      {/* what needs the owner now, above everything else */}
+      <div className="den__alerts">
+        {isOwner && <FirstDay pet={pet} talked={msgs.some((m) => m.from === "pet")} onFeed={() => setFeeding(true)} challenge={challenge} />}
+        {isOwner && challenge && <Strip tone="chain">{challenge.from} has challenged {pet.name} to a riddle duel for {nearStr(Number(BigInt(challenge.stake) / 1_000_000_000_000_000_000n) / 1_000_000)} NEAR. <a href={`/duel/${challenge.id}`}>Accept and watch live</a>.</Strip>}
+        {isOwner && pet.owner?.endsWith(".guests.kibble.near") && kibble <= 2 && refill !== "done" && (
+          <Strip tone="chain">The bowl is nearly empty. A pet adopted with a code gets one refill of 0.1 NEAR from the shelter. <button type="button" className="den__link" onClick={askRefill} disabled={refill === "busy"}>{refill === "busy" ? "Asking the shelter…" : "Ask for it"}</button></Strip>
+        )}
+        {mood === "hungry" && <Strip tone="warn">{pet.name} is hungry. Feed {pet.name} to keep chatting.</Strip>}
+        {mood === "asleep" && <Strip tone="warn">{isGhost({ ...pet, mood }) ? `${pet.name} faded into a ghost after ${pet.quietDays} days with an empty bowl. It drifts on the town lawn and dreams one line a day. Feed ${pet.name} to bring it back, memories and all.` : `${pet.name} is asleep. Feed ${pet.name} to wake it.`}</Strip>}
+      </div>
+
+      <div className="den__tabs" role="tablist" aria-label={`${pet.name}'s rooms`}>
+        {TABS.map((t) => <button key={t.id} id={`den-tab-${t.id}`} type="button" role="tab" aria-selected={tab === t.id} aria-controls={`den-${t.id}`} className={tab === t.id ? "is-on" : ""} onClick={() => pick(t.id)}>{t.label}</button>)}
+      </div>
+
+      {/* ---- Talk: the chat, then tricks and visits */}
+      <div id="den-talk" role="tabpanel" aria-labelledby="den-tab-talk" hidden={tab !== "talk"} className="den__panel">
+        <div className="card den__chat">
+          <div className="den__chathead">
             <span className="title">Chat</span>
-            <span className="small muted">
-              {access?.kind === "paid" ? `${access.left ?? "?"} paid messages left` : access ? `Each reply costs ${pet.name} ${thoughtNear(level)} NEAR from its bowl` : `Owned by ${pet.owner}`}
-            </span>
+            <span className="small muted">{access?.kind === "paid" ? `${access.left ?? "?"} paid messages left` : access ? `Each reply costs ${pet.name} ${thoughtNear(level)} NEAR from its bowl` : `Chats are private to ${pet.name}'s owner`}</span>
           </div>
-          {mood === "hungry" && <div style={{ padding: "12px 24px 0" }}><Strip tone="warn">{pet.name} is hungry. Feed {pet.name} to keep chatting.</Strip></div>}
-          {mood === "asleep" && <div style={{ padding: "12px 24px 0" }}><Strip tone="warn">{isGhost({ ...pet, mood }) ? `${pet.name} faded into a ghost after ${pet.quietDays} days with an empty bowl. It drifts on the town lawn and dreams one line a day. Feed ${pet.name} to bring it back, memories and all.` : `${pet.name} is asleep. Feed ${pet.name} to wake it.`}</Strip></div>}
-          <div className="stack" style={{ padding: 24, flex: 1, gap: 12 }}>
-            {msgs.length === 0 && <p className="body muted">Say hello. {pet.name} thinks inside a sealed enclave on NEAR AI Cloud and pays for each reply from its own bowl. Chats are private: only {pet.name}&apos;s owner sees them. Visitors see only the town&apos;s lines.</p>}
+          <div className="den__msgs">
+            {msgs.length === 0 && <p className="body muted">Say hello. {pet.name} thinks inside a sealed enclave on NEAR AI Cloud and pays for each reply from its own bowl. Only {pet.name}&apos;s owner sees the chat; visitors see the town&apos;s lines.</p>}
             {msgs.map((m, i) => {
-              // the diary keeps the exact text the pet was given; some of it is the town talking, not a person
               const sys = m.from === "you" ? m.text.match(/^\[(.+?)\]\s*(.*)$/s) : null;
-              if (sys && /^You bump into|^You visited|^You drop|says, bumping/.test(sys[1])) return <span key={i} className="small muted" style={{ alignSelf: "center", fontStyle: "italic" }}>{sys[1].replace(/\.$/, "")}</span>;
+              if (sys && /^You bump into|^You visited|^You drop|says, bumping/.test(sys[1])) return <span key={i} className="small muted den__aside">{sys[1].replace(/\.$/, "")}</span>;
               if (sys && /^A visitor/.test(sys[1])) return <ChatBubble key={i} from="you" cost={m.cost}><span className="label" style={{ marginRight: 8, opacity: .8 }}>Visitor</span>{sys[2]}</ChatBubble>;
               if (sys) return <ChatBubble key={i} from="you" cost={m.cost}>{sys[2] || sys[1]}</ChatBubble>;
               if (m.from === "pet" && m.chatId && m.text !== "...") {
                 return (
-                  <div key={i} className="stack" style={{ gap: 2, justifySelf: "start", alignSelf: "flex-start", maxWidth: "85%" }}>
+                  <div key={i} className="den__line">
                     <ChatBubble from="pet" cost={m.cost}>{m.text}</ChatBubble>
-                    <a
-                      className="small"
-                      href={`/card/${pet.id}?m=${encodeURIComponent(m.chatId)}`}
-                      style={{ color: "var(--ink-soft)", textDecoration: "none", paddingLeft: 6 }}
+                    <a className="den__share" href={`/card/${pet.id}?m=${encodeURIComponent(m.chatId)}`}
                       onClick={(e) => {
                         // chats are private: the owner's click is what makes this one line shareable
                         if (access?.kind !== "owner") return;
@@ -394,10 +384,7 @@ export function PetHome({ pet: initial, history = [], lastReceipt = null, others
                         fetch(`/api/pet/${pet.id}/share`, { method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${access.token}` }, body: JSON.stringify({ chatId: m.chatId }) })
                           .catch(() => undefined)
                           .finally(() => { window.location.href = href; });
-                      }}
-                    >
-                      Share this line
-                    </a>
+                      }}>Share this line</a>
                   </div>
                 );
               }
@@ -406,13 +393,13 @@ export function PetHome({ pet: initial, history = [], lastReceipt = null, others
             {busy && <ChatBubble from="pet">…</ChatBubble>}
             {error && <Strip tone="warn">{error}</Strip>}
             {receipt && (
-              <div className="small" style={{ background: "var(--lilac-soft)", borderRadius: "var(--radius-md)", padding: "10px 14px" }}>
+              <div className="den__receipt small">
                 <div className="row" style={{ justifyContent: "space-between", gap: 12 }}>
-                  <span><Badge tone="private" dot>{receipt.verified ? "Signed" : "Private"}</Badge> <span className="muted" style={{ marginLeft: 8 }}>{receipt.verified ? "Signed by the enclave; the signature checked against the key NEAR AI Cloud attests." : receipt.reason ? `Unproven, so not charged: ${receipt.reason}.` : "Thought inside a sealed enclave and signed by it."}</span></span>
-                  <button type="button" className="small" style={{ background: "none", border: 0, cursor: "pointer", textDecoration: "underline", color: "var(--ink)" }} onClick={() => setShowProof((v) => !v)}>{showProof ? "Hide proof" : "Show proof"}</button>
+                  <span><Badge tone="private" dot>{receipt.verified ? "Signed" : "Private"}</Badge> <span className="muted" style={{ marginLeft: 8 }}>{receipt.verified ? "Signed by the enclave; checked against the key NEAR AI Cloud attests." : receipt.reason ? `Unproven, so not charged: ${receipt.reason}.` : "Thought inside a sealed enclave and signed by it."}</span></span>
+                  <button type="button" className="den__link" onClick={() => setShowProof((v) => !v)}>{showProof ? "Hide proof" : "Show proof"}</button>
                 </div>
                 {showProof && (
-                  <div style={{ display: "grid", gridTemplateColumns: "auto 1fr", gap: "6px 14px", paddingTop: 10 }}>
+                  <div className="den__proofgrid">
                     <span className="muted">Model</span><span className="num">{receipt.model}</span>
                     <span className="muted">Signed by</span><span className="num">{receipt.kind === "provider_tee" ? "the model's enclave" : receipt.kind ?? "pending"} · {receipt.signing_address?.slice(0, 10)}…</span>
                     <span className="muted">Tokens</span><span className="num">{receipt.tokens.prompt} in · {receipt.tokens.completion} out</span>
@@ -426,57 +413,136 @@ export function PetHome({ pet: initial, history = [], lastReceipt = null, others
           </div>
           {/* the way in sits right above the message box, where people look when it won't take text */}
           {!access && (
-            <div style={{ padding: "12px 24px" }}>
-              <div className="stack" style={{ gap: 10, background: "var(--cream-000)", borderRadius: "var(--radius-md)", padding: "14px 16px" }}>
-                {isWalletOwner ? (
-                  <>
-                    <span className="body">This is your pet. Sign in once with your wallet (a signed message, no transaction) and every pet you own opens on this device for 30 days, or until you disconnect.</span>
-                    <div className="row"><Button size="sm" onClick={signInWithWallet} disabled={accessBusy}>{accessBusy ? "Waiting for the wallet" : `Sign in as ${wallet.account}`}</Button></div>
-                  </>
-                ) : wallet.account ? (
-                  <>
-                    <span className="body">{pet.name} belongs to {pet.owner}. Visitors can talk to it by paying it: {visitorMessageNear(pet.level)} NEAR per message goes into its bowl (less the 2% feed fee). Its owner can read what you say; other visitors can&apos;t.</span>
-                    <div className="row" style={{ gap: 8 }}>
-                      <Button size="sm" onClick={() => payToTalk(+(visitorMessageNear(pet.level) * 10).toFixed(4))} disabled={accessBusy}>{accessBusy ? "Confirm in your wallet" : `10 messages for ${+(visitorMessageNear(pet.level) * 10).toFixed(4)} NEAR`}</Button>
-                      <Button size="sm" variant="secondary" onClick={() => payToTalk(+(visitorMessageNear(pet.level) * 50).toFixed(4))} disabled={accessBusy}>{`50 for ${+(visitorMessageNear(pet.level) * 50).toFixed(4)} NEAR`}</Button>
-                    </div>
-                  </>
-                ) : guestOwns ? (
-                  <span className="body">Signing you in as {pet.name}&apos;s owner with the key in this browser…</span>
-                ) : (
-                  <>
-                    <span className="body">{pet.name} belongs to {pet.owner}. Owners sign in with their wallet; visitors can pay {pet.name} to talk, {visitorMessageNear(pet.level)} NEAR a message.</span>
-                    <div className="row" style={{ gap: 8 }}>
-                      <Button size="sm" onClick={() => wallet.connect().catch((e: unknown) => setError(e instanceof Error ? e.message : "Could not connect"))}>Connect a wallet</Button>
-                      <Button size="sm" variant="secondary" href="/adopt">Adopt your own</Button>
-                    </div>
-                  </>
-                )}
-              </div>
+            <div className="den__way">
+              {isWalletOwner ? (
+                <>
+                  <span className="body">This is your pet. Sign in once with your wallet (a signed message, no transaction) and every pet you own opens on this device for 30 days, or until you disconnect.</span>
+                  <div className="row"><Button size="sm" onClick={signInWithWallet} disabled={accessBusy}>{accessBusy ? "Waiting for the wallet" : `Sign in as ${wallet.account}`}</Button></div>
+                </>
+              ) : wallet.account ? (
+                <>
+                  <span className="body">{pet.name} belongs to {pet.owner}. Visitors can talk to it by paying it: {visitorMessageNear(pet.level)} NEAR a message goes into its bowl (less the 2% feed fee). Its owner can read what you say; other visitors can&apos;t.</span>
+                  <div className="row" style={{ gap: 8 }}>
+                    <Button size="sm" onClick={() => payToTalk(+(visitorMessageNear(pet.level) * 10).toFixed(4))} disabled={accessBusy}>{accessBusy ? "Confirm in your wallet" : `10 messages for ${nearStr(visitorMessageNear(pet.level) * 10)} NEAR`}</Button>
+                    <Button size="sm" variant="secondary" onClick={() => payToTalk(+(visitorMessageNear(pet.level) * 50).toFixed(4))} disabled={accessBusy}>{`50 for ${nearStr(visitorMessageNear(pet.level) * 50)} NEAR`}</Button>
+                  </div>
+                </>
+              ) : guestOwns ? (
+                <span className="body">Signing you in as {pet.name}&apos;s owner with the key in this browser…</span>
+              ) : (
+                <>
+                  <span className="body">{pet.name} belongs to {pet.owner}. Owners sign in with their wallet; visitors can pay {pet.name} to talk, {visitorMessageNear(pet.level)} NEAR a message.</span>
+                  <div className="row" style={{ gap: 8 }}>
+                    <Button size="sm" onClick={() => wallet.connect().catch((e: unknown) => setError(e instanceof Error ? e.message : "Could not connect"))}>Connect a wallet</Button>
+                    <Button size="sm" variant="secondary" href="/adopt">Adopt your own</Button>
+                  </div>
+                </>
+              )}
             </div>
           )}
-          <form className="row" style={{ padding: "16px 24px", borderTop: "1px solid var(--cream-200)" }} onSubmit={(e) => { e.preventDefault(); send(); }}>
-            <label htmlFor="say" style={{ position: "absolute", left: -9999 }}>Message {pet.name}</label>
-            <input className="input" id="say" placeholder={mood === "asleep" ? `${pet.name} is asleep` : access ? `Say something to ${pet.name}` : `Sign in or pay to talk to ${pet.name}`} value={draft} onChange={(e) => setDraft(e.target.value)} disabled={mood === "asleep" || !access} style={{ flex: 1, minWidth: 0 }} />
+          <form className="den__say" onSubmit={(e) => { e.preventDefault(); send(); }}>
+            <label htmlFor="say" className="sr-only">Message {pet.name}</label>
+            <input ref={sayRef} className="input" id="say" placeholder={mood === "asleep" ? `${pet.name} is asleep` : access ? `Say something to ${pet.name}` : `Sign in or pay to talk to ${pet.name}`} value={draft} onChange={(e) => setDraft(e.target.value)} disabled={mood === "asleep" || !access} />
             <MicButton petId={pet.id} token={access?.token} disabled={mood === "asleep" || busy || !access} onText={(t) => send(t)} onError={setError} />
             <Button type="submit" disabled={mood === "asleep" || busy || !access}>{busy ? "Thinking" : "Send"}</Button>
           </form>
           {speech.supported && access && (
-            <div className="row small muted" style={{ padding: "0 24px 14px", gap: 12, justifyContent: "space-between", flexWrap: "wrap" }}>
+            <div className="row small muted den__speech">
               <span>Hold the mic to talk: Whisper turns your voice into text inside NEAR AI Cloud&apos;s enclave.</span>
               <SpeakerToggle on={speech.on} toggle={speech.toggle} name={pet.name} />
             </div>
           )}
         </div>
+        <div id="den-play"><Play pet={pet} others={others} isOwner={isOwner} canTalk={Boolean(access) && mood !== "asleep"} onSay={(t) => send(t)} /></div>
       </div>
-      {/* full width, under both columns: the jar lays itself out by the space it has */}
-      <SavingsJar petId={pet.id} petName={pet.name} bowlNear={pet.balanceUsd / nearUsd()} isWalletOwner={isWalletOwner} />
-      <div style={{ gridColumn: "1 / -1" }}>
-        <Play pet={pet} others={others} isOwner={access?.kind === "owner"} onSay={(t) => send(t)} />
+
+      {/* ---- Money: one panel for everything it has, then the jar and the pocket */}
+      <div id="den-money" role="tabpanel" aria-labelledby="den-tab-money" hidden={tab !== "money"} className="den__panel">
+        <div className="card den__money">
+          <div className="den__coins">
+            <div className="den__coin"><span className="den__vlbl">In the bowl</span><b>{money(balance)}</b><span className="den__vsub">{bowlNear === null ? "…" : nearStr(bowlNear)} NEAR · ≈ {fmtInt(thoughtsLeft)} thoughts</span></div>
+            <div className="den__coin"><span className="den__vlbl">In savings</span><b>{nearStr(pet.savingsNear ?? 0)} NEAR</b><span className="den__vsub">staked, earning for the bowl</span></div>
+            <div className="den__coin"><span className="den__vlbl">Earned so far</span><b>{money(pet.earnedUsd)}</b><span className="den__vsub">from duels, jobs, prizes and friends</span></div>
+          </div>
+          <span className="small muted">{pet.name} pays {thoughtNear(level)} NEAR for each thought from its bowl and may spend at most {dailyCapNear(level).toFixed(2)} NEAR a day. Anyone can feed it, from a NEAR wallet or with USDC on Base, Solana and other chains.</span>
+          <div className="row" style={{ gap: 8, flexWrap: "wrap" }}>
+            <Button onClick={() => setFeeding(true)}>Feed {pet.name}</Button>
+            <Button variant="secondary" href={`/pet/${pet.id}/ledger`}>Ledger: every coin in and out</Button>
+            {isOwner && !/\.(guests|players)\.kibble\.near$/.test(pet.owner ?? "") && <Button variant="secondary" href={`/market/${pet.id}?sell=1`}>Sell {pet.name}</Button>}
+          </div>
+        </div>
+        <SavingsJar petId={pet.id} petName={pet.name} bowlNear={bowlNear ?? balance / nearUsd()} isWalletOwner={isWalletOwner} />
+        <Pocket petId={pet.id} petName={pet.name} token={isOwner ? access?.token : undefined} isOwner={isOwner} />
+      </div>
+
+      {/* ---- Life: its letter, its friends, its record, its memory */}
+      <div id="den-life" role="tabpanel" aria-labelledby="den-tab-life" hidden={tab !== "life"} className="den__panel">
+        {isOwner && (
+          <div className="card den__letter">
+            <span className="den__envelope" aria-hidden="true">✉</span>
+            <div className="stack" style={{ gap: 6, minWidth: 0 }}>
+              <b>Today&apos;s letter from {pet.name}</b>
+              <span className="small muted">What happened, how it feels, one small ask. Only you can read it, and it isn&apos;t charged to {pet.name}.</span>
+            </div>
+            <Button size="sm" href={`/pet/${pet.id}/letter`}>Read it</Button>
+          </div>
+        )}
+        <StreakCard petId={pet.id} petName={pet.name} owner={isOwner} />
+        <div className="kb-social">
+          <CircleCard petId={pet.id} petName={pet.name} species={pet.species} isOwner={isOwner} />
+          <RivalryCard petId={pet.id} />
+        </div>
+        <CompeteCard petId={pet.id} petName={pet.name} isOwner={isOwner} />
+        {life}
+        <Diary petId={pet.id} petName={pet.name} />
+        <details className="card den__proof">
+          <summary><span className="title">Proof &amp; memory</span><span className="small muted">How {pet.name}&apos;s thoughts stay private and checkable</span></summary>
+          {proof}
+        </details>
+        {isOwner && demoOn && (
+          <div className="row small" style={{ gap: 10, justifyContent: "center", flexWrap: "wrap" }}>
+            <span className="muted">Demo tools:</span>
+            <button type="button" className="den__link" disabled={demoBusy} onClick={() => demo("xp")}>+40 XP</button>
+            <button type="button" className="den__link" disabled={demoBusy} onClick={() => demo("days")}>skip 3 days</button>
+            <button type="button" className="den__link" disabled={demoBusy} onClick={() => demo("starve")}>starve it</button>
+            <button type="button" className="den__link" disabled={demoBusy} onClick={() => demo("fold")}>fold memory</button>
+          </div>
+        )}
+      </div>
+
+      {/* ---- Style: how it looks, and showing it off */}
+      <div id="den-style" role="tabpanel" aria-labelledby="den-tab-style" hidden={tab !== "style"} className="den__panel">
+        <div className="card den__looks">
+          <b>How {pet.name} is shown</b>
+          {can3d ? (
+            <div className="row" style={{ gap: 8, flexWrap: "wrap" }}>
+              <div className="pet-viewseg" role="group" aria-label="How to show the pet">
+                <button type="button" aria-pressed={view3d} className={view3d ? "is-on" : ""} onClick={() => setView3d(true)}>3D</button>
+                <button type="button" aria-pressed={!view3d} className={!view3d ? "is-on" : ""} onClick={() => setView3d(false)}>Picture</button>
+              </div>
+              <ArButton species={pet.species} palette={pet.palette} wear={wear} dye={mood === "content" && pet.looks?.dye && pet.looks.dye !== "dye-aurora" ? pet.looks.dye : null} name={pet.name} className="pet-arbtn" />
+            </div>
+          ) : <span className="small muted">{pet.name} is shown as its picture.</span>}
+          <div className="row" style={{ gap: 8, flexWrap: "wrap" }}>
+            <Button variant="secondary" href={`/card/${pet.id}`}>Its share card</Button>
+            <Button variant="secondary" href={`/passport/${pet.id}`}>Its passport</Button>
+            <Button variant="secondary" href={`https://x.com/intent/post?text=${encodeURIComponent(`Meet ${pet.name}, my Kibble pet. It pays for its own thoughts on @NEARProtocol. Feed it from NEAR or another chain:`)}&url=${encodeURIComponent(`https://playkibble.com/pet/${pet.id}`)}`}>Share on X</Button>
+            <Button variant="secondary" href="/shop">Looks shop</Button>
+          </div>
+        </div>
+        {isOwner ? <Wardrobe pet={{ ...pet, outfit }} token={access!.token} onDressed={(v) => { absorb(v); router.refresh(); }} /> : <span className="small muted">Only {pet.name}&apos;s owner dresses it.</span>}
+        {guestOwns && isOwner && <LinkWallet petId={initial.id} petName={initial.name} />}
+      </div>
+
+      {/* one action bar, always in reach */}
+      <div className="den__bar" role="toolbar" aria-label={`Do something with ${pet.name}`}>
+        <span className="den__who"><b>{pet.name}</b><span className="small muted">Level {level} · {money(balance)}</span></span>
+        <Button className="den__feed" onClick={() => setFeeding(true)}>Feed</Button>
+        <button type="button" className="den__act den__act--talk" onClick={() => { pick("talk"); setTimeout(() => { sayRef.current?.scrollIntoView({ block: "center" }); sayRef.current?.focus(); }, 30); }}>Talk</button>
+        <button type="button" className="den__act den__act--play" onClick={() => { pick("talk"); setTimeout(() => document.getElementById("den-play")?.scrollIntoView({ block: "start" }), 30); }}>Play</button>
       </div>
     </section>
   );
 }
 
 const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
-const demoBtn: React.CSSProperties = { background: "none", border: 0, cursor: "pointer", textDecoration: "underline", color: "var(--ink)", padding: 0, font: "inherit" };

@@ -13,6 +13,8 @@ type Connector = import("@hot-labs/near-connect").NearConnector;
 let connectorPromise: Promise<Connector> | null = null;
 let account: string | null = null;
 let restored = false;
+/** Whether the remembered connection has been looked up yet (pages can wait for it instead of saying "no wallet"). */
+let ready = false;
 const listeners = new Set<() => void>();
 const emit = () => listeners.forEach((l) => l());
 const setAccount = (a: string | null) => { account = a; emit(); };
@@ -37,12 +39,17 @@ async function restore() {
     setAccount(a[0]?.accountId ?? null);
   } catch {
     /* not connected yet */
+  } finally {
+    ready = true;
+    emit();
   }
 }
 
 const subscribe = (l: () => void) => { listeners.add(l); if (typeof window !== "undefined") void restore(); return () => { listeners.delete(l); }; };
 const getSnapshot = () => account;
 const getServerSnapshot = () => null;
+const getReady = () => ready;
+const getServerReady = () => false;
 
 /** The connected wallet's name ("HOT Wallet", "Meteor Wallet"…), for the account menu. */
 export async function connectedWalletName(): Promise<string | null> {
@@ -56,6 +63,7 @@ export async function connectedWalletName(): Promise<string | null> {
 
 export function useWallet() {
   const current = useSyncExternalStore(subscribe, getSnapshot, getServerSnapshot);
+  const restoredYet = useSyncExternalStore(subscribe, getReady, getServerReady);
 
   const connect = useCallback(async () => {
     const c = await connector();
@@ -121,7 +129,7 @@ export function useWallet() {
     return w.signMessage({ message: p.message, recipient: p.recipient, nonce: p.nonce });
   }, []);
 
-  return { account: current, connect, disconnect, call, callMany, addKey, transfer, signMessage };
+  return { account: current, ready: restoredYet || current !== null, connect, disconnect, call, callMany, addKey, transfer, signMessage };
 }
 
 /** Decimal NEAR (number or string) to yoctoNEAR, exactly, up to 24 decimals. Throws on anything that is not a positive amount. */
