@@ -62,6 +62,6 @@ export async function GET(req: Request) {
     }
     return NextResponse.json(s, { headers: NO_STORE });
   } catch (e) {
-    return NextResponse.json({ error: e instanceof Error ? e.message : "Status failed" }, { status: 502 });
+    return NextResponse.json({ error: e instanceof Error ? e.message : "Status failed" }, { status: e instanceof Error && /status: 404\b/.test(e.message) ? 404 : 502 });
   }
 }

@@ -50,7 +50,16 @@ export default async (req: Request) => {
     return;
   }
   if (body.job === "hourly") {
-    for (const step of HOURLY) await knock(`/api/town/hunger?step=${step}`);
+    for (const step of HOURLY) {
+      let { status, text } = await knock(`/api/town/hunger?step=${step}`);
+      // a riddle market that couldn't settle this time (a judge cut off by the request's minute, which ends
+      // the request itself) is tried again a few times now, each with the verdicts already kept, rather than
+      // an hour later
+      for (let i = 0; step === "odds" && i < 3 && (status !== 200 || /riddle market \d+: (?!cracked|missed|never committed)/.test(text)); i++) {
+        await new Promise((r) => setTimeout(r, 5_000));
+        ({ status, text } = await knock(`/api/town/hunger?step=odds`));
+      }
+    }
     // the riddle factory takes a few more steps an hour (write, check, write, ...) until the week's hundred
     // are written and checked
     for (let i = 0; i < 12; i++) {

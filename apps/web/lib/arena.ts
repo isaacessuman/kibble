@@ -442,7 +442,7 @@ async function playSuddenDeath(
     };
     const panel = pins.judges?.length === 3 ? { second: pins.judges[1], third: pins.judges[2] } : undefined;
     const { pa, pb, v, v2, v3, rulings } = await playSignedDuel(
-      { keep: { get: (k) => getDoc(k), insert: (k, d) => insertDoc(k, "misc", d) }, sign: { answer: signedPetAnswer, verdict: judge }, retry: { until: Math.min(Date.now() + 75_000, until) } },
+      { keep: { get: (k) => getDoc(k), insert: (k, d) => insertDoc(k, "misc", d) }, sign: { answer: signedPetAnswer, verdict: judge }, retry: { until: Math.min(Date.now() + 75_000, until), panelWaitMs: 0 } },
       { duelId, round, label, a: duel.pet_a, b: duel.pet_b, signerA: pins.pet_a, signerB: pins.pet_b, referee: pins.referee, riddle: reveal, panel },
     );
     // a kept verdict carries its round's ruling; one kept without it (it never should be) is read again from the seed

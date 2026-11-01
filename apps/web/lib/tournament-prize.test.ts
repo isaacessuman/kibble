@@ -97,6 +97,13 @@ describe("the XP-only Sunday prize", () => {
     expect(calls("add_xp").filter((c) => c.args.pet_id === "3")).toHaveLength(2); // one failed, one landed
   });
 
+  it("pays what the week was played for, even if the setting changed since", async () => {
+    S.db.set("misc-tournament-2026-W45", { week: "2026-W45", prize: "30000000000000000000000", players: [], matches: [], champion: "3", finalist: "5", paid: false, at: 0 });
+    S.prize = "0";
+    await retryPrizes();
+    expect(calls("award").map((c) => c.args.amount)).toEqual(["30000000000000000000000"]);
+  });
+
   it("pays a NEAR prize when the admin set one", async () => {
     S.prize = "20000000000000000000000";
     await retryPrizes();

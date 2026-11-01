@@ -3,7 +3,7 @@ import { getDoc, putDoc } from "./db";
 
 /* The Sunday prize (Isaac, 1 Nov): XP only by default (the champion 40 XP, the finalist 15), with a NEAR
    prize the admin can turn on from the control room and size, up to the pets contract's cap per award
-   (0.05 NEAR, `award`). Whatever is set when a week's prize is claimed is what that week pays. */
+   (0.05 NEAR, `award`). A week pays what was set when its bracket started (lib/tournament.ts keeps it on the week's record). */
 
 export const PRIZE_CAP = 50_000_000_000_000_000_000_000n; // 0.05 NEAR, the contract's cap per award
 const KEY = "misc-config-sunday-prize";

@@ -703,7 +703,7 @@ async function riddleClose(now: number, all: Market[]): Promise<string | null> {
             await insertDoc(jk, "misc", fresh).catch(() => false);
             const won = await getDoc<SignedRiddleVerdict & { on?: string }>(jk).catch(() => null);
             return won?.on === on ? won : fresh;
-          }, (x, y) => x.cracked === y.cracked);
+          }, (x, y) => x.cracked === y.cracked, 0); // all three at once: this step has about a minute, and the slowest judge model can take most of it (1 Nov)
           const cracked = rulings.filter((r) => r.v.cracked).length * 2 > rulings.length;
           const stands = rulings.find((r) => r.v.cracked === cracked)!;
           mine = {

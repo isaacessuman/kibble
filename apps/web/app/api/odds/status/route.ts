@@ -17,6 +17,6 @@ export async function GET(req: Request) {
   try {
     return NextResponse.json(await status(a), { headers: { "Cache-Control": "no-store" } });
   } catch (e) {
-    return NextResponse.json({ error: e instanceof Error ? e.message.slice(0, 160) : "Status failed" }, { status: 502 });
+    return NextResponse.json({ error: e instanceof Error ? e.message.slice(0, 160) : "Status failed" }, { status: e instanceof Error && /status: 404\b/.test(e.message) ? 404 : 502 });
   }
 }

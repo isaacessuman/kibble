@@ -289,7 +289,7 @@ async function playFor(week: string, force: boolean, t0: number, budgetMs: numbe
         return { winner: correct.a === correct.b ? "draw" : correct.a ? "a" : "b", reason: nameReplies(j.reason, order, names), proof: j.proof, round: { order, correct } };
       };
       const { pa, pb, v, rulings } = await playSignedMatch(
-        { keep, sign: { answer: signedPetAnswer, verdict: panel ? judge : signedMatchVerdict }, retry: { tries: 3, baseMs: 3_000, until: t0 + 50_000 } /* before the ~60 s cut-off; kept answers carry over */ },
+        { keep, sign: { answer: signedPetAnswer, verdict: panel ? judge : signedMatchVerdict }, retry: { tries: 3, baseMs: 3_000, until: t0 + 50_000, panelWaitMs: 0 } /* before the ~60 s cut-off; kept answers carry over; all three judges at once, as the slowest model can take most of a knock */ },
         { week, slot, pet: s.pet, referee: panel ? (s.judges![0] as PinnedSigner) : s.referee, a: aId, b: bId, riddle, panel },
       );
       let pick = v.winner, reason = v.reason, ruled: Pick<NonNullable<Match["proof"]>, "judges" | "seats" | "correct"> = {};
@@ -485,7 +485,9 @@ async function settlePrize(week: string): Promise<"paid" | "waiting" | "failed" 
     if (step === "pay") {
       // XP only unless the admin set a NEAR prize (lib/prize-config.ts). Either way the contract's award
       // crowns the champion (an award of 0 moves nothing but its title), once the market is final
-      const amount = c.amount ?? (await sundayPrize());
+      // the prize the week was played for (fixed when its bracket started), so a change of the setting
+      // between the Sunday and the payout never changes what was announced
+      const amount = c.amount ?? (await tournamentOf(week).catch(() => null))?.prize ?? (await sundayPrize());
       return (await payPrize(week, { ...c, amount }, chain.winner!)) ? "paid" : "failed";
     }
     if (step === "no-prize") {
@@ -577,7 +579,7 @@ async function finish(run: Run): Promise<Tournament> {
       const mine = t.matches.filter((m) => m.a === p.id || m.b === p.id);
       const won = mine.filter((m) => m.winner === p.id).length;
       const text = p.id === t.champion
-        ? `You won the Sunday tournament: ${mine.length} riddles, ${mine.length} wins${t.marketId ? ". The contract pays you a 0.05 NEAR prize once the week's Kibble Odds result is final" : ""}.`
+        ? `You won the Sunday tournament: ${mine.length} riddles, ${mine.length} wins${t.marketId ? `. Once the week's Kibble Odds result is final you get ${XP_CHAMPION} XP and the champion's title${BigInt(t.prize || "0") > 0n ? `, and the contract pays you ${Number(BigInt(t.prize) / 10n ** 21n) / 1000} NEAR` : ""}` : ""}.`
         : `You played in the Sunday tournament and won ${won} of ${mine.length} riddles. ${champ?.name ?? "Another pet"} took the cup.`;
       return addEvent(p.id, { kind: "duel", at: Date.now(), text, ref: `tournament-${week}` });
     }),

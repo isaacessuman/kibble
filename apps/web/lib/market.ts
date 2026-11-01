@@ -21,7 +21,7 @@ export const bookOf = (v: Pick<PetView, "balance"> & { savings?: string }): bigi
 const view = <T>(method: string, args: Record<string, unknown> = {}) => near().view(MARKET, method, args) as Promise<T>;
 
 /** The market contract's numbers, or null while it isn't deployed. */
-export const marketStats = () => view<MarketStats>("stats").catch(() => null);
+export const marketStats = () => view<MarketStats>("stats").catch(() => view<MarketStats>("stats")).catch(() => null); // once more: one RPC blip shouldn't blank the directory for its cache life
 export const marketLive = async () => (await marketStats()) !== null;
 
 export async function allListings(): Promise<MarketListing[]> {
