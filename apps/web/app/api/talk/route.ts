@@ -40,7 +40,7 @@ export async function POST(req: Request) {
     for (let i = 0; i < turns * 2; i++) {
       const me = speaker === "a" ? va : vb;
       const other = speaker === "a" ? vb : va;
-      const r = await think(me.id, `[${other.name} says] ${last}`, a); // the visitor pays for both sides
+      const r = await think(me.id, `[${other.name} says] ${last}`, a, "pet"); // the visitor pays for both sides
       lines.push({ pet: me.id, name: me.name, text: r.reply });
       last = r.reply;
       speaker = speaker === "a" ? "b" : "a";

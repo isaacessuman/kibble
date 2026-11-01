@@ -10,5 +10,7 @@ export default async () => {
 };
 
 export const config: Config = {
-  schedule: "0 10 * * 0",
+  // 10:00 starts it; every quarter hour until 12:45 picks it up again (a background run lasts 15 minutes,
+  // and a finished bracket answers done at once)
+  schedule: "0,15,30,45 10-12 * * 0",
 };

@@ -78,6 +78,20 @@ async function noteCount(b: Book) {
 
 /** Move the savings cycle along (hourly), page after page while the contract has pages to go.
     Returns how many ticks went out, or why none did. */
+/** The string a savings_tick returned ("counting", "weighed 3 of 9 jars", "nothing to unstake yet", "paid", …). */
+function tickWord(out: unknown): string | null {
+  const v = (out as { status?: { SuccessValue?: string } } | null)?.status?.SuccessValue;
+  if (!v) return null;
+  try { const s = JSON.parse(Buffer.from(v, "base64").toString("utf8")); return typeof s === "string" ? s : null; } catch { return null; }
+}
+/** A count, a weighing or a plan in progress goes on in the same run; anything else (nothing to unstake,
+    paid, busy, empty, waiting on the pool) ends it, so no count is ever left open between hours. */
+export function keepTicking(said: string): boolean {
+  if (/^(counting|weighed|planned)/.test(said)) return true;
+  const paid = /^paid (\d+) of (\d+)/.exec(said); // a payout spread over pages goes on until the last
+  return !!paid && Number(paid[1]) < Number(paid[2]);
+}
+
 export async function tickSavings(): Promise<string> {
   const b = await book().catch(() => null);
   if (!b) return "no savings on this contract";
@@ -90,12 +104,15 @@ export async function tickSavings(): Promise<string> {
   let ticks = 0;
   let stage = "";
   while (ticks < MAX_TICKS_PER_RUN) {
-    await signer.call(PETS, "savings_tick", {}, { gas: "300 Tgas" });
+    const out = await signer.call(PETS, "savings_tick", {}, { gas: "300 Tgas" });
     ticks++;
+    // what the tick did, from its own answer: the view (final) can lag a tick behind, and reading it made
+    // the run start a fresh count it then left half done, freezing the jars until the next hour (1 Nov scan)
+    const said = tickWord(out);
     const [after, run] = await Promise.all([book().catch(() => null), savingsRun().catch(() => null)]);
     if (after) await noteCount(after).catch(() => undefined);
-    stage = run?.stage ?? "";
-    if (!after || !wantsAnotherTick(run, after.busy)) break;
+    stage = said ?? run?.stage ?? "";
+    if (said !== null ? !keepTicking(said) : !after || !wantsAnotherTick(run, after.busy)) break;
   }
   return `ticked ${ticks}x${stage ? ` (${stage})` : ""}`;
 }

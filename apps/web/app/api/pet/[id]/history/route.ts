@@ -22,7 +22,9 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
     return NextResponse.json({ error: e instanceof Error ? e.message : "Only the owner can read this chat" }, { status: 403 });
   }
   const memory = await loadMemory(id);
+  // only what was said since this owner got the pet: the old owner's chats stay theirs
   const history = memory.messages
+    .filter((m) => !memory.ownerSince || m.at >= memory.ownerSince)
     .slice(-12)
     .filter((m) => !m.content.startsWith("[asleep]"))
     .map((m) => ({ from: m.role === "user" ? ("you" as const) : ("pet" as const), text: m.content, cost: m.role === "assistant" ? "-$0.004" : undefined, chatId: m.role === "assistant" ? m.chatId : undefined }));

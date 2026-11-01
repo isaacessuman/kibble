@@ -49,7 +49,7 @@ export async function POST(req: Request) {
   if (!(await markFeedTx(txHash, "wish", { petId, fedId, by: tx.transaction.signer_id }))) return NextResponse.json({ error: "That coin was already used" }, { status: 409 });
   let text = "";
   try {
-    const t = await think(petId, `[You drop a coin into the fountain on the lawn. The coin feeds ${fed.name} the ${fed.species}, who had been asleep with an empty bowl.] Make one wish out loud, in character, one sentence.`, petId);
+    const t = await think(petId, `[You drop a coin into the fountain on the lawn. The coin feeds ${fed.name} the ${fed.species}, who had been asleep with an empty bowl.] Make one wish out loud, in character, one sentence.`, petId, "town");
     text = t.reply;
   } catch (e) {
     text = `${wisher.name} closed its eyes and wished quietly.`;

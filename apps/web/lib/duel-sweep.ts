@@ -17,7 +17,7 @@ const LOOK_AHEAD = 4;
 type State = { cursor: number; top: number; seen: Record<string, number>; at: number; fail?: Record<string, { n: number; at: number }> };
 const FINAL: Duel["status"][] = ["settled", "cancelled"];
 
-export async function sweepDuels(now = Date.now(), budgetMs = 90_000): Promise<{ checked: number; ran: number[]; failed: Array<{ id: number; error: string }>; cursor: number; top: number; auto: string[] }> {
+export async function sweepDuels(now = Date.now(), budgetMs = 45_000): Promise<{ checked: number; ran: number[]; failed: Array<{ id: number; error: string }>; cursor: number; top: number; auto: string[] }> {
   // owners' auto-accept rules first (arena auto_accept; nothing on an arena from before it): those duels run below
   const auto = await runAutoAccepts({ limit: 3 }).catch((e: unknown) => [`auto-accept failed: ${e instanceof Error ? e.message.slice(0, 80) : "unknown"}`]);
   const st = (await getDoc<State>(KEY).catch(() => null)) ?? { cursor: 60, top: 74, seen: {}, at: 0 };

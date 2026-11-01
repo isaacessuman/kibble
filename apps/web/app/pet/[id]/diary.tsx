@@ -1,5 +1,6 @@
 "use client";
 
+import { cachedToken } from "@/lib/chat-auth";
 import { useEffect, useState } from "react";
 import { Badge } from "@/components/kibble";
 
@@ -23,7 +24,8 @@ export function Diary({ petId, petName, refreshKey = 0 }: { petId: string; petNa
   const [summary, setSummary] = useState<string>("");
   useEffect(() => {
     let alive = true;
-    fetch(`/api/pet/${petId}/diary`, { cache: "no-store" })
+    const tok = cachedToken(petId);
+    fetch(`/api/pet/${petId}/diary`, { cache: "no-store", headers: tok?.kind === "owner" ? { Authorization: `Bearer ${tok.token}` } : {} })
       .then((r) => r.json())
       .then((d: { events?: PetEvent[]; summary?: string }) => { if (alive) { setEvents(d.events ?? []); setSummary(d.summary ?? ""); } })
       .catch(() => alive && setEvents([]));

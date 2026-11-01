@@ -124,13 +124,15 @@ async function markets() {
 async function riddleVerdicts(list) {
   console.log("\n— Riddle markets: signed verdicts");
   let n = 0;
-  for (const m of list.filter((x) => x.kind.kind === "riddle" && x.proposal)) {
+  // proposed and settled ones alike (a finalized market no longer carries its proposal)
+  for (const m of list.filter((x) => x.kind.kind === "riddle" && (x.proposal || x.status === "resolved"))) {
     const v = await tryView(ODDS, "verdict_of", { market_id: m.id });
     const ref = await tryView(ODDS, "referee_of", { market_id: m.id });
     if (!v || !ref) continue;
     const signer = (await recoverMessageAddress({ message: `${v.model}:${v.request_sha256}:${v.response_sha256}`, signature: v.signature.startsWith("0x") ? v.signature : `0x${v.signature}` })).toLowerCase();
     const want = ref.address.toLowerCase();
-    if (signer === want && (m.proposal.outcome === null || (m.proposal.outcome === 0) === v.cracked)) ok(`market ${m.id}: "${v.cracked ? "cracked" : "missed"}" signed by the pinned enclave ${want.slice(0, 10)}…`);
+    const outcome = m.proposal ? m.proposal.outcome : m.winner;
+    if (signer === want && (outcome === null || outcome === undefined || (outcome === 0) === v.cracked)) ok(`market ${m.id}: "${v.cracked ? "cracked" : "missed"}" signed by the pinned enclave ${want.slice(0, 10)}…`);
     else bad(`market ${m.id}: verdict signer ${signer} vs pinned ${want}, or the result differs from the verdict`);
     n++;
   }

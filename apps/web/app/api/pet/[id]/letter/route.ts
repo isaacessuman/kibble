@@ -1,3 +1,4 @@
+import { loadMemory } from "@/lib/store";
 import { NextResponse } from "next/server";
 import { requireOwner } from "@/lib/auth";
 import { dailyLetter, recentLetters, today } from "@/lib/letter";
@@ -22,5 +23,7 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
   }
   const day = today();
   const [letter, past] = await Promise.all([dailyLetter(id, day), recentLetters(id, 7)]);
-  return NextResponse.json({ day, letter, past: past.filter((l) => l.day !== day) }, { headers: { "Cache-Control": "private, no-store" } });
+  // letters written to an earlier owner stay theirs
+  const since = (await loadMemory(id).catch(() => null))?.ownerSince ?? 0;
+  return NextResponse.json({ day, letter: letter && (letter.at ?? 0) >= since ? letter : null, past: past.filter((l) => l.day !== day && (l.at ?? 0) >= since) }, { headers: { "Cache-Control": "private, no-store" } });
 }

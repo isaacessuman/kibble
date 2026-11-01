@@ -189,7 +189,14 @@ async function featured(now: number): Promise<string> {
   // a pet already locked in a duel or a job can't stake again (pets: "Pet is in a duel or job"), which is
   // what "the challenger's stake didn't lock" was: house pets are often mid-challenge
   const fit = (p: PetView) => p.mood !== "asleep" && BigInt(p.balance) >= BigInt(STAKE) * 3n && BigInt(p.locked ?? "0") === 0n;
-  const a = house.filter(fit);
+  // a pet listed for sale can't stake either (pets lock_stake_for refuses it: the bowl goes with the sale),
+  // so a listed house pet was picked every bell and its stake failed every pass (Pudding, 1 Nov scan)
+  const listed = async (id: string) => {
+    const t = (await near().view(PETS, "nft_token", { token_id: id }).catch(() => undefined)) as { approved_account_ids?: Record<string, number> } | null | undefined;
+    return t === undefined || Object.keys(t?.approved_account_ids ?? {}).length > 0;
+  };
+  const unlisted = async (ps: PetView[]) => (await Promise.all(ps.map(async (p) => ((await listed(p.id)) ? null : p)))).filter((p): p is PetView => !!p);
+  const a = await unlisted(house.filter(fit));
   // players' spotlight pets (lib/spotlight.ts) come first when one fits: awake, a stake to spare, nothing
   // locked, and on-chain auto-accept rules that would take this very duel against some house pet
   // only with the auto-accept key that will accept for them (otherwise every spotlight bell is wasted)
@@ -209,9 +216,10 @@ async function featured(now: number): Promise<string> {
     }
     if (fits) { spotPets.push(v); spotOwner.set(v.id, sp.owner); }
   }
-  const b = spotPets.length ? spotPets : guests.filter(fit);
+  const b = spotPets.length ? await unlisted(spotPets) : await unlisted(guests.filter(fit));
   if (!a.length || !b.length) return `featured skipped: needs an awake pet on ${PLAYERS} and on ${FEATURED_OWNER} (or a spotlight pet)`;
-  const slot = Math.floor(bell / 3_600_000);
+  // the bells take turns: one count per six hours, so 12:00 and 18:00 differ (an hour count is even at both)
+  const slot = Math.floor(bell / 21_600_000);
   // a fair fight (Isaac, 27 Oct): the pairs with the same brain come first, then the closest levels,
   // and the bells take turns among those, so a level 8 isn't put up against a level 1 when it needn't be
   const tier = (l: number) => (l >= 10 ? 3 : l >= 5 ? 2 : 1);
@@ -222,7 +230,8 @@ async function featured(now: number): Promise<string> {
   // no spotlight pair fits after all: the bell falls back to house vs the featured pet, never skipped
   if (!pairs.length && spotPets.length) {
     spotOwner.clear();
-    pairs = a.flatMap((x) => guests.filter(fit).filter((y) => y.id !== x.id).map((y) => ({ x, y, gap: Math.abs(tier(x.level) - tier(y.level)) * 100 + Math.abs(x.level - y.level) })));
+    const g = await unlisted(guests.filter(fit));
+    pairs = a.flatMap((x) => g.filter((y) => y.id !== x.id).map((y) => ({ x, y, gap: Math.abs(tier(x.level) - tier(y.level)) * 100 + Math.abs(x.level - y.level) })));
   }
   if (!pairs.length) return "featured skipped: no pair of different pets";
   const best = Math.min(...pairs.map((q) => Math.floor(q.gap / 100)));
@@ -535,10 +544,13 @@ async function riddleOpen(now: number, all: Market[]): Promise<string> {
   const pets = (await allPets()).filter((p) => p.mood !== "asleep" && !p.abandoned)
     .sort((a, b) => b.level - a.level || b.duel_wins - a.duel_wins || Number(a.id) - Number(b.id)).slice(0, RIDDLE_PETS);
   const opened: string[] = [];
+  const failed: string[] = [];
   for (const p of pets) {
     if (all.some((m) => m.kind.kind === "riddle" && m.kind.day === day && m.kind.pet === p.id)) continue;
     const owner = await ownerOf(p.id);
     if (!owner) continue; // the owner must be barred; if we can't tell who it is, skip the pet
+    // the pool is checked for each market, not once for all three (1 Nov scan: the second panicked)
+    if (!(await canFund((await sizing("riddle", 2, riddleOpening(p.level, sig), RIDDLE_B)).stake))) { failed.push("the pool is full for more"); break; }
     try {
       await snapshot(snapKey.riddle(day, p.id), [p]);
       forget("odds:markets:false");
@@ -577,12 +589,14 @@ async function riddleOpen(now: number, all: Market[]): Promise<string> {
         forget("odds:markets:false");
         return (await markets(false)).find((m) => m.kind.kind === "riddle" && m.kind.day === day && m.kind.pet === p.id) ?? null;
       });
-      return `riddle markets: ${opened.length ? `opened ${opened.join(", ")}; ` : ""}${e instanceof Error ? e.message.slice(0, 80) : "failed"}`;
+      // one pet's failure doesn't stop the others
+      failed.push(`${p.name}: ${e instanceof Error ? e.message.slice(0, 80) : "failed"}`);
     }
   }
   // hold the pets at once, not on the next hourly pass
   if (opened.length) await holds(now).catch(() => null);
-  return opened.length ? `riddle markets: ${opened.join(", ")}` : "riddle markets open";
+  const note = [opened.length ? `opened ${opened.join(", ")}` : "", ...failed].filter(Boolean).join("; ");
+  return note ? `riddle markets: ${note}` : "riddle markets open";
 }
 
 /** Draw a riddle market's riddle now, salted, and post its hash on chain as the market's first note,

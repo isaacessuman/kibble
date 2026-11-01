@@ -172,8 +172,9 @@ export async function tournamentStep(force = false, budgetMs = 30_000): Promise<
   // could pick a result (the 25 Oct audit)
   if (force && (await tournamentOf(week).catch(() => null))) throw new Error("This week's tournament has finished; its result is final");
   const lease = `misc-tournament-lease-${week}`;
-  // a lease long enough for one slow match on top of the budget; renewed after every match
-  const LEASE_MS = budgetMs + 150_000;
+  // a lease long enough for one slow match on top of the budget; renewed after every match. A request is cut
+  // off at about a minute on Netlify, so a step plays one signed match and a cut-off step's lease frees soon
+  const LEASE_MS = budgetMs + 60_000;
   if (!force) {
     const existing = await tournamentOf(week).catch(() => null);
     if (existing) return { done: true, played: 0, t: existing };
@@ -235,7 +236,7 @@ async function playFor(week: string, force: boolean, t0: number, budgetMs: numbe
   }
   const byId = new Map(run.t.players.map((p) => [p.id, p]));
   let played = 0;
-  while (run.alive.length > 1 && Date.now() - t0 < budgetMs) {
+  while (run.alive.length > 1 && Date.now() - t0 < budgetMs && !(run.signed && played >= 1)) {
     if (run.i >= run.alive.length) {
       run.alive = run.next;
       run.next = [];
@@ -261,7 +262,7 @@ async function playFor(week: string, force: boolean, t0: number, budgetMs: numbe
       // each signed call is tried again a few times (backoff, within the request's time), and each answer
       // and verdict is kept as it comes back: a step that still fails leaves them for the next knock
       const { pa, pb, v } = await playSignedMatch(
-        { keep, sign: { answer: signedPetAnswer, verdict: signedMatchVerdict }, retry: { tries: 3, baseMs: 3_000, until: t0 + budgetMs + 60_000 } },
+        { keep, sign: { answer: signedPetAnswer, verdict: signedMatchVerdict }, retry: { tries: 3, baseMs: 3_000, until: t0 + 50_000 } /* before the ~60 s cut-off; kept answers carry over */ },
         { week, slot, pet: s.pet, referee: s.referee, a: aId, b: bId, riddle },
       );
       const winner = (v.winner === "draw" ? drawWinner(la, lb) : v.winner) === "a" ? aId : bId;

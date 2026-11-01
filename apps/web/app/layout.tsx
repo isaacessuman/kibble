@@ -9,6 +9,11 @@ import { InstallPrompt } from "@/components/install-prompt";
 import { MoveBar } from "@/components/move-bar";
 
 export const metadata: Metadata = {
+  // share cards need absolute image addresses (without this they pointed at localhost:3000, 1 Nov scan)
+  metadataBase: new URL(process.env.URL ?? "https://playkibble.com"),
+  // a page with no card of its own shares the Kibble mark
+  openGraph: { images: ["/brand/mark-og.png"] },
+  twitter: { card: "summary" },
   title: "Kibble",
   description: "A digital pet on NEAR that pays for its own private AI thoughts from its own bowl, gets hungry, and earns its dinner.",
   // added to an iPhone's home screen it opens full screen, named Kibble

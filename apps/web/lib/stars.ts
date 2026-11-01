@@ -193,8 +193,16 @@ async function deliver(o: Order): Promise<Order["result"]> {
   const hash = tx.getHash();
   if (!hash) throw new Error("Could not sign the delivery");
   await putDoc(orderKey(o.id), "misc", { ...o, status: "paid", result: { pet: o.pet, tx: hash } } satisfies Order);
+  let sent = hash;
   try {
-    await tx.send();
+    // near-kit signs again with a fresh nonce if the first one clashes, so the hash that landed can differ
+    // from the one signed first: the order keeps the one the chain returned (1 Nov scan)
+    const out = (await tx.send()) as { transaction?: { hash?: string } } | undefined;
+    const landedHash = out?.transaction?.hash;
+    if (landedHash && landedHash !== hash) {
+      sent = landedHash;
+      await putDoc(orderKey(o.id), "misc", { ...o, status: "paid", result: { pet: o.pet, tx: sent } } satisfies Order);
+    }
   } catch (e) {
     const landed = await txOutcome(hash);
     if (landed === "failed") throw e;
@@ -202,7 +210,7 @@ async function deliver(o: Order): Promise<Order["result"]> {
   }
   forget(`pet:${o.pet}`);
   await addEvent(o.pet!, { kind: "level", at: Date.now(), text: p.kind === "food" ? `Someone filled your bowl with ${p.near} NEAR of food, paid in Telegram Stars.` : p.sku === "rename" ? `Your owner gave you a new name: ${o.arg}.` : `Your owner bought you ${p.title.toLowerCase()} with Telegram Stars.` }).catch(() => undefined);
-  return { pet: o.pet, tx: hash };
+  return { pet: o.pet, tx: sent };
 }
 
 /** Delivery may or may not have landed: a person looks before anything is refunded or sent again. */

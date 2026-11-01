@@ -1,4 +1,5 @@
 import "server-only";
+import { duelIdFromOutcome } from "./guard-rules";
 import { InMemoryKeyStore, Near } from "near-kit";
 import { ARENA, NETWORK, getPetsOf, getPetsPage, getTotalPets, type PetView } from "./near";
 import { duelsForPet, isOwner } from "./arena";
@@ -77,7 +78,9 @@ async function decide(p: PetView, ctx: { awake: PetView[]; houseIds: Set<string>
   }
 
   // a house pet with money to spare picks a fight
-  if (house && ctx.featuredIds && balance >= BigInt(STAKE) * 5n) {
+  // (only while two other house pets stay free, so the featured duels always have a house pet to stake)
+  const freeHouse = ctx.awake.filter((o) => o.id !== p.id && ctx.houseIds.has(o.id) && BigInt(o.locked ?? "0") === 0n).length;
+  if (house && ctx.featuredIds && balance >= BigInt(STAKE) * 5n && freeHouse >= 2) {
     const mine = await duelsForPet(p.id).catch(() => []);
     if (!mine.some((d) => d.status === "open" || d.status === "accepted" || d.status === "locking" || d.status === "accepting")) {
       const others = ctx.awake.filter((o) => o.id !== p.id && !ctx.houseIds.has(o.id) && !ctx.featuredIds?.has(o.id) && o.level >= 1 && BigInt(o.balance) >= BigInt(STAKE) * 2n);
@@ -85,7 +88,10 @@ async function decide(p: PetView, ctx: { awake: PetView[]; houseIds: Set<string>
       if (others.length && key && (await isOwner(p.id, ctx.players))) {
         const o = pick(others);
         const signer = new Near({ network: NETWORK, keyStore: new InMemoryKeyStore({ [ctx.players]: key }), defaultSignerId: ctx.players });
-        await signer.call(ARENA, "create_duel", { pet_a: p.id, pet_b: o.id, stake: STAKE }, { gas: "80 Tgas" });
+        const out = await signer.call(ARENA, "create_duel", { pet_a: p.id, pet_b: o.id, stake: STAKE }, { gas: "80 Tgas" });
+        // a stake that didn't lock (a listed pet, say) makes no duel: no diary line for a challenge that never was
+        const made = duelIdFromOutcome(out);
+        if (made.id === null || made.dropped) return { pet: p.id, name: p.name, did: "rested", why: "Tried to pick a fight, but its stake didn't lock." };
         const why = `Your bowl was full and nobody had challenged you lately, so you picked ${o.name} and put 0.01 NEAR on a riddle.`;
         await addEvent(p.id, { kind: "duel", at: now, text: why });
         await addEvent(o.id, { kind: "duel", at: now, text: `${p.name} challenged you to a riddle duel for 0.01 NEAR. Your owner can accept it in the arena.` });

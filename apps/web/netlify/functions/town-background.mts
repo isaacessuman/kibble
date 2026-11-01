@@ -28,7 +28,8 @@ export default async (req: Request) => {
   const tournament = async (force: boolean) => {
     // a few matches per request until the champion is crowned (seven matches in all). A step another
     // runner holds answers busy: wait for its lease rather than give up
-    for (let i = 0; i < 25; i++) {
+    // one signed match a knock (each request is cut off at about a minute): 11 matches for 12 pets, with room for retries
+    for (let i = 0; i < 45; i++) {
       const { status, text } = await knock(`/api/town/tournament?step=1${i === 0 && force ? "&force=1" : ""}`);
       if (status === 200 && text.includes('"done":true')) return;
       // nothing to play yet (no unfinished bracket, Sunday not come): stop rather than knock 25 times. A

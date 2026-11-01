@@ -28,7 +28,10 @@ const VAGUE = new Set(["it", "its", "thing", "something", "anything", "nothing",
 
 export type Checked = Riddle & { checks: { solver: string; solver_answer: string; small: boolean; medium: boolean }; week: string };
 type Draft = { difficulty: 1 | 2 | 3; text: string; answer: string; accepted: string[]; hint: string };
-export type WeekBatch = { week: string; riddles: Checked[]; done: boolean; at: number; pending?: Draft[] };
+export type WeekBatch = { week: string; riddles: Checked[]; done: boolean; at: number; pending?: Draft[];
+  /** writes in a row that gave no riddle, and until when the factory rests after them (1 Nov scan: it called
+      the writer 13 times an hour and kept nothing), with the start of the last empty reply to see why */
+  empty?: number; restUntil?: number; lastReply?: string };
 const docKey = (week: string) => `misc-riddlebank-${week}`;
 
 const norm = (s: string) => s.toLowerCase().replace(/[^a-z0-9 ]/g, "").replace(/^(a|an|the) /, "").trim();
@@ -103,6 +106,8 @@ export async function factoryStep(week = weekKey()): Promise<{ week: string; hav
   const why = { written: 0, malformed: 0, duplicate: 0, unfair: 0, failed: 0 };
   // two kinds of step, one request each: write drafts when none wait, else check the waiting drafts
   if (!batch.pending?.length) {
+    // resting after empty writes: done for now (the clock stops knocking), tried again after the rest
+    if (batch.restUntil && Date.now() < batch.restUntil) return { week, have, kept: 0, done: true, why: { ...why, resting: 1 } as typeof why };
     const theme = THEMES[(Date.now() / 3_600_000 | 0) % THEMES.length];
     const out = await chatUntil(WRITER, [
       { role: "system", content: "You write original riddles for a family game. Write new riddles in your own words: never copy or lightly reword a well-known riddle. Each has exactly one fair answer of one to three words, a few accepted variants (synonyms, singular/plural, with or without 'a'), and a short hint that helps without giving it away. No wordplay that only works spoken or needs pictures. No rude, scary or sad themes. Reply with a JSON array only." },
@@ -121,6 +126,10 @@ export async function factoryStep(week = weekKey()): Promise<{ week: string; hav
     why.written = drafts.length;
     batch.pending = drafts;
     batch.at = Date.now();
+    // two empty writes in a row: rest six hours instead of calling the writer again and again
+    batch.empty = drafts.length ? 0 : (batch.empty ?? 0) + 1;
+    if (!drafts.length) batch.lastReply = out.slice(0, 200);
+    if ((batch.empty ?? 0) >= 2) { batch.restUntil = Date.now() + 6 * 3_600_000; batch.empty = 0; }
     await putDoc(docKey(week), "misc", batch);
     return { week, have, kept: 0, done: false, why };
   }

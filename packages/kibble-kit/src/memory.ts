@@ -55,7 +55,11 @@ export type MemorySnapshot = {
   pet_id: string;
   /** the memory root on chain before this one (null for a pet's first) */
   prev_root: string | null;
+  /** what the snapshot publishes of the pet's summary: nothing since 1 Nov (the summary is drawn from the owner's
+      private chats); `summary_root` binds it instead. Older snapshots carry the text. */
   summary: string;
+  /** sha256 of the summary's text (since 1 Nov): the owner, who holds it, can show it matches */
+  summary_root?: string;
   /** sha256 of the canonical JSON of the conversation (`snapshotMessages`): the text itself is not published */
   messages_root: string;
   message_count: number;
@@ -74,7 +78,8 @@ export function snapshotOf(petId: string, m: PetMemory, prevRoot: string | null)
     version: SNAPSHOT_VERSION,
     pet_id: petId,
     prev_root: prevRoot,
-    summary: m.summary,
+    summary: "",
+    summary_root: sha256hex(m.summary ?? ""),
     messages_root: messagesRootOf(m),
     message_count: m.messages.length,
     events: m.events.map((e) => ({ kind: e.kind, at: e.at, text: e.text, ref: e.ref ?? null })),

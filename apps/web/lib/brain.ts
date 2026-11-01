@@ -1,5 +1,6 @@
 import { insertDoc, takeLease, releaseLease } from "./db";
 import "server-only";
+import { publicTurns } from "./chat-privacy";
 import OpenAI from "openai";
 import personalities from "@content/personalities.json";
 import { PETS, brainForPets, cached, forget, getPetView, near, yoctoToUsd, type PetView } from "./near";
@@ -185,10 +186,16 @@ async function thinkNow(petId: string, text: string, payer: string = petId, from
   const { model } = chainWords(onChain, pet.level, pet.personality_id);
   const promptSource = "chain" as const;
   const form = (await formsIndex().catch(() => ({} as Record<string, Form>)))[petId];
-  const system = systemPrompt(pet, memory, waking, onChain, form);
+  // chats are private to the owner (lib/chat-privacy.ts): only the owner's own turns give the pet its private
+  // context (the conversation, the summary it keeps of it, the owner's name). Anyone else (a paying visitor,
+  // another pet, the town) is answered from public context only, so nobody can ask the pet to repeat what
+  // its owner said (forensic scan, 1 Nov)
+  const private_ = from === "owner";
+  const context = private_ ? memory : { ...memory, summary: "", ownerName: undefined };
+  const system = systemPrompt(pet, context, waking, onChain, form);
   const messages = [
     { role: "system" as const, content: system },
-    ...memory.messages.slice(-12).map((m) => ({ role: m.role, content: m.content })),
+    ...(private_ ? memory.messages.filter((m) => !memory.ownerSince || m.at >= memory.ownerSince) : publicTurns(memory.messages)).slice(-12).map((m) => ({ role: m.role, content: m.content })),
     { role: "user" as const, content: text },
   ];
 

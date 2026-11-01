@@ -32,12 +32,14 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
   }
   const owner = await requireOwner(req.headers.get("authorization")?.replace(/^Bearer\s+/i, ""), id).then(() => true).catch(() => false);
   // a private text, as the owner sees it or as everyone else does
-  const show = (t: string | null | undefined) => (owner ? (t ?? null) : sealed(t));
+  // (the last thought, if it was the previous owner's, stays sealed for the new one too)
+  let mine = owner;
+  const show = (t: string | null | undefined) => (mine ? (t ?? null) : sealed(t));
   // always a fresh view: the prover must not read a pet cached from before its last thought
   forget(`pet:${id}`);
   const [pet, memory, promptRows] = await Promise.all([
     getPetView(id),
-    loadMemory(id),
+    loadMemory(id).then((m) => { if (m.ownerSince && (m.lastPrompt?.at ?? 0) < m.ownerSince) mine = false; return m; }),
     (near().view(PETS, "prompts", {}) as Promise<Array<[string, string]>>).catch(() => [] as Array<[string, string]>),
   ]);
   if (!pet) return NextResponse.json({ error: "No such pet" }, { status: 404 });
@@ -159,5 +161,5 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
     data: { model, nonce: att?.nonce ?? null, checked_at: att?.at ?? null, reply_signer: signer, signer_verified: signerOk, machine: machine ?? null, gateway: gateway ?? null, all_machines: att?.candidates.filter((c) => c.role === "model").map((c) => ({ signing_address: c.signingAddress, ok: c.ok, tcb: c.tcb })) ?? [] },
   });
 
-  return NextResponse.json({ pet: { id: pet.id, name: pet.name, species: pet.species, palette: pet.palette, personality_id: pet.personality_id, thoughts: pet.thoughts, level: pet.level }, checks, checked_at: Date.now() });
+  return NextResponse.json({ pet: { id: pet.id, name: pet.name, species: pet.species, palette: pet.palette, personality_id: pet.personality_id, thoughts: pet.thoughts, level: pet.level }, checks, checked_at: Date.now() }, { headers: { "Cache-Control": "private, no-store", Vary: "Authorization" } });
 }

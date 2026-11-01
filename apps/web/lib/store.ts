@@ -31,7 +31,9 @@ export type Trick = { name: string; phrase: string; at: number };
 /** `request`: the exact request body (from 28 Oct), whose sha256 is `root`; before, `root` was sha256 of `system`.
     `memoryCid`/`prevRoot`: the v2 diary snapshot committed with it on NEARFS, and the root before it. */
 export type LastPrompt = { system: string; request?: string; root: string; memoryRoot: string; memoryCid?: string; prevRoot?: string | null; chatId: string; at: number; source: "chain" | "file" };
-export type PetMemory = { summary: string; messages: StoredMessage[]; events: PetEvent[]; snapshot?: Snapshot; tricks: Trick[]; ownerName?: string; lastDreamAt?: number; lastPrompt?: LastPrompt };
+export type PetMemory = { summary: string; messages: StoredMessage[]; events: PetEvent[]; snapshot?: Snapshot; tricks: Trick[]; ownerName?: string; lastDreamAt?: number; lastPrompt?: LastPrompt;
+  /** when the current owner got the pet (ms): what was said before is the old owner's, and stays theirs */
+  ownerSince?: number };
 
 const MAX_MESSAGES = 40;
 /** When the verbatim log passes this, the oldest turns fold into the summary. */
@@ -41,7 +43,7 @@ const MAX_EVENTS = 40;
 
 export async function loadMemory(petId: string): Promise<PetMemory> {
   const m = await getDoc<Partial<PetMemory>>(`pet-${petId}`);
-  return { summary: m?.summary ?? "", messages: m?.messages ?? [], events: m?.events ?? [], snapshot: m?.snapshot, tricks: m?.tricks ?? [], ownerName: m?.ownerName, lastDreamAt: m?.lastDreamAt, lastPrompt: m?.lastPrompt };
+  return { summary: m?.summary ?? "", messages: m?.messages ?? [], events: m?.events ?? [], snapshot: m?.snapshot, tricks: m?.tricks ?? [], ownerName: m?.ownerName, lastDreamAt: m?.lastDreamAt, lastPrompt: m?.lastPrompt, ownerSince: m?.ownerSince };
 }
 
 export async function saveMemory(petId: string, memory: PetMemory) {
@@ -84,6 +86,8 @@ async function saveEventsOnly(petId: string, m: PetMemory): Promise<PetMemory> {
   const latest = await loadMemory(petId);
   latest.events = m.events;
   latest.snapshot = m.snapshot;
+  // a change of owner seen here starts the new owner's fresh page
+  if (m.ownerSince && m.ownerSince !== latest.ownerSince) { latest.ownerSince = m.ownerSince; latest.summary = m.summary; latest.ownerName = m.ownerName; }
   await saveMemory(petId, latest);
   return latest;
 }
@@ -163,7 +167,14 @@ async function syncNow(petId: string, view: PetView, owner: string): Promise<Pet
       fresh.push({ kind: "fed", at: now, text: `Someone fed you ${near(balUp.toString())} NEAR of kibble.` });
     }
     if (view.level > s.level) fresh.push({ kind: "level", at: now, text: `You reached level ${view.level}. You think with a ${view.level >= 10 ? "much bigger" : view.level >= 5 ? "bigger" : "small"} brain now.` });
-    if (owner && s.owner && owner !== s.owner) fresh.push({ kind: "adopted", at: now, text: `You were adopted by ${owner}. Your old owner was ${s.owner}. Your memories came with you.` });
+    if (owner && s.owner && owner !== s.owner) {
+      // a new owner: the pet keeps its life (the diary), but what it was told by the old owner stays private
+      // to them, so the new owner never reads it and the pet stops drawing on it (1 Nov scan)
+      fresh.push({ kind: "adopted", at: now, text: `You were adopted by ${owner}. You start a fresh page with them; your diary came with you.` });
+      m.ownerSince = now;
+      m.summary = "";
+      m.ownerName = undefined;
+    }
   }
   if (fresh.length || !s) {
     m.events.push(...fresh);

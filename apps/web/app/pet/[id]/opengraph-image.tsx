@@ -21,14 +21,15 @@ async function renderData(tintedPath: string, species: string) {
   // the share picture in the pet's birth colour (lib/palette.ts): the plain one, recoloured here
   const { base: path, palette } = splitTint(tintedPath);
   const file = path.replace("/pets/", "").replace(".webp", ".jpg");
-  let bytes: Buffer;
-  if (process.env.NODE_ENV === "development") {
-    bytes = await readFile(join(process.cwd(), "public", "pets", "og", file));
-  } else {
-    const r = await fetch(`${SITE}/pets/og/${file}`);
+  // outfits and some traits have no share copy: the plain fed picture stands in (1 Nov scan: a pet in an
+  // outfit got a broken card)
+  const read = async (f: string): Promise<Buffer> => {
+    if (process.env.NODE_ENV === "development") return readFile(join(process.cwd(), "public", "pets", "og", f));
+    const r = await fetch(`${SITE}/pets/og/${f}`);
     if (!r.ok) throw new Error(`render ${r.status}`);
-    bytes = Buffer.from(await r.arrayBuffer());
-  }
+    return Buffer.from(await r.arrayBuffer());
+  };
+  let bytes: Buffer = await read(file).catch(() => read(`${species}-fed.jpg`));
   if (palette) bytes = await recolour(bytes, species, palette, "jpeg");
   return `data:image/jpeg;base64,${bytes.toString("base64")}`;
 }
@@ -71,7 +72,7 @@ export default async function Image({ params }: { params: Promise<{ id: string }
         <div style={{ width: 470, display: "flex", alignItems: "center", justifyContent: "center", paddingLeft: 56 }}>
           <div style={{ display: "flex", position: "relative" }}>
             {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img src={picture ?? ""} width={430} height={430} style={{ borderRadius: 28, objectFit: "cover", boxShadow: `0 0 0 6px ${ring}` }} alt="" />
+            {picture ? <img src={picture} width={430} height={430} style={{ borderRadius: 28, objectFit: "cover", boxShadow: `0 0 0 6px ${ring}` }} alt="" /> : <div style={{ width: 430, height: 430, borderRadius: 28, background: "#f3e9d8", boxShadow: `0 0 0 6px ${ring}` }} />}
             {pet.trait && <div style={{ position: "absolute", left: 16, top: 16, background: "#fbefcf", color: "#d99a0c", borderRadius: 999, padding: "8px 14px", fontSize: 14, fontWeight: 700, letterSpacing: 1, textTransform: "uppercase" }}>{`Rare · ${cap(pet.trait)}`}</div>}
           </div>
         </div>

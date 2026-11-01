@@ -82,7 +82,8 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
   // a fresh payment may not be final yet: ask again shortly, rather than pay again
   if (!tx) return NextResponse.json({ error: "That transaction is not final yet. Wait a few seconds and try again." }, { status: 409 });
   const call = tx?.transaction.actions.find((a) => a.FunctionCall?.method_name === "feed")?.FunctionCall;
-  const args = call ? (JSON.parse(Buffer.from(call.args, "base64").toString()) as { pet_id?: string; claim?: string }) : null;
+  let args: { pet_id?: string; claim?: string } | null = null;
+  try { args = call ? (JSON.parse(Buffer.from(call.args, "base64").toString()) as { pet_id?: string; claim?: string }) : null; } catch { args = null; }
   if (!tx || tx.transaction.receiver_id !== PETS || !("SuccessValue" in tx.status) || !call || args?.pet_id !== id || BigInt(call.deposit) < PRICE_YOCTO) {
     return NextResponse.json({ ...requirements(id, kind), error: "Payment not found or too small" }, { status: 402 });
   }

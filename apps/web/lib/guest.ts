@@ -11,7 +11,8 @@ import { NETWORK, PETS, ARENA, NAME_TAKEN, accountState, adoptionPrice, nameFree
 
 /** What a guest's pets key may call. buy_look and equip_look (28 Oct): bowl shopping is the owner's own
     signature now, never the server's; the relayer pays the gas (app/api/relay ALLOWED). */
-export const PETS_GUEST_METHODS = ["link_owner", "retire", "set_outfit", "set_stud_fee", "buy_look", "equip_look"];
+// (no "retire": the contract refuses it for guest owners and it needs 1 yocto, which a relayed call can't carry)
+export const PETS_GUEST_METHODS = ["link_owner", "set_outfit", "set_stud_fee", "buy_look", "equip_look"];
 
 export const PLAYERS = process.env.PLAYERS_ACCOUNT ?? "players.kibble.near";
 /** The sponsor: a small account whose only job is to create guest accounts and mint their pets.
@@ -32,7 +33,8 @@ export function signer(): Near {
 }
 
 export function validNick(nick: string) {
-  return /^[a-z0-9]([a-z0-9-]{1,22}[a-z0-9])?$/.test(nick);
+  // 2 to 24 characters; a dash only between letters or digits (NEAR refuses "a--b")
+  return /^(?=.{2,24}$)[a-z0-9]+(-[a-z0-9]+)*$/.test(nick);
 }
 
 export type GuestResult = { accountId: string; pet: PetView; createTx: string; mintTx: string };

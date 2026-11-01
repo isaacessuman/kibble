@@ -3,6 +3,7 @@ import { PETS, getPetView, near } from "@/lib/near";
 import { syncEvents } from "@/lib/store";
 import { maybeDream } from "@/lib/brain";
 import { callerIp, rateLimit, validPetId } from "@/lib/ratelimit";
+import { requireOwner } from "@/lib/auth";
 
 export const runtime = "nodejs";
 
@@ -21,5 +22,8 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
   const token = (await near().view(PETS, "nft_token", { token_id: id })) as { owner_id?: string } | null;
   let m = await syncEvents(id, view, token?.owner_id ?? "");
   if (await maybeDream(view).catch(() => false)) m = await syncEvents(id, view, token?.owner_id ?? "");
-  return NextResponse.json({ events: m.events.slice().reverse(), summary: m.summary, ownerName: m.ownerName ?? null });
+  // the summary is drawn from the owner's private chats and the owner's name is theirs: both only for the
+  // owner (Authorization: Bearer <owner token>); everyone else sees the diary of events (1 Nov scan)
+  const owner = await requireOwner(req.headers.get("authorization")?.replace(/^Bearer\s+/i, ""), id).then(() => true, () => false);
+  return NextResponse.json({ events: m.events.slice().reverse(), summary: owner ? m.summary : "" }, { headers: { "Cache-Control": "private, no-store", Vary: "Authorization" } });
 }
