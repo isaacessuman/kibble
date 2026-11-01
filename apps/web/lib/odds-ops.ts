@@ -739,7 +739,7 @@ async function riddleClose(now: number, all: Market[]): Promise<string | null> {
         // voids: drop it so the next pass asks the referee again (the pet's own answer is kept, unless
         // that is what the contract refused, so the pet still answers only once per proof)
         const why = e instanceof Error ? e.message : String(e);
-        if (/signature|signed|referee|request|canonical|temperature|format|The pet|this pet|answer is empty/i.test(why) && !/already|still open|No such market|never committed|not the riddle committed/i.test(why)) {
+        if (/signature|signed|referee|request|canonical|temperature|format|The pet|this pet|answer is empty|riddle judges|not one of this market's judges|Each judge rules once|judges disagree/i.test(why) && !/already|still open|No such market|never committed|not the riddle committed/i.test(why)) {
           const answerRefused = /The pet's|this pet|The pet was|answer is empty/.test(why);
           await deleteDoc(`${key}-signed`).catch(() => undefined);
           for (const k of [1, 2, 3]) await deleteDoc(`${key}-judge-${k}`).catch(() => undefined);

@@ -366,6 +366,10 @@ async function fieldOf(week: string, sunday: number): Promise<PetView[]> {
 export type Pay = PrizeClaim & {
   champion: string; finalist?: string | null; error?: string; /** the award's transaction, once sent */ tx?: string;
   /** the NEAR paid with it, in yocto ("0": XP only), fixed when the prize is paid */ amount?: string;
+  /** whether the champion's and the finalist's XP landed (claims paid from 1 Nov; retried hourly until it does) */
+  xp?: { champion: boolean; finalist: boolean };
+  /** an XP-only week: whether the contract crowned the champion (award of 0, its title) yet */
+  titled?: boolean;
 };
 const payKey = (week: string) => `misc-tournament-paid-${week}`;
 export const prizeOf = (week: string) => getDoc<Pay>(payKey(week));
@@ -396,7 +400,13 @@ async function payPrize(week: string, claim: Pay, winner: string): Promise<boole
     const out = await brainForPets().call(PETS, "award", { pet_id: winner, amount: claim.amount ?? (await sundayPrize()), reason: `tournament:${week}`, market_id: claim.marketId }, { gas: "100 Tgas" });
     sent.tx = (out as { transaction?: { hash?: string } } | undefined)?.transaction?.hash;
   } catch (e) {
-    await putDoc(payKey(week), "misc", { ...sent, state: "failed", at: Date.now(), error: e instanceof Error ? e.message.slice(0, 200) : "failed" } satisfies Pay).catch(() => undefined);
+    const why = e instanceof Error ? e.message : String(e);
+    // an XP-only week on a pets contract from before 1 Nov (award refused 0): the XP now, the title later
+    if (sent.amount === "0" && /At most 0\.05 NEAR per award/.test(why)) {
+      await prizePaid(week, { ...sent, titled: false });
+      return true;
+    }
+    await putDoc(payKey(week), "misc", { ...sent, state: "failed", at: Date.now(), error: why.slice(0, 200) } satisfies Pay).catch(() => undefined);
     return false;
   }
   // a callback that refused (not final, not that pet) leaves award_of_market empty: checked, not assumed
@@ -405,15 +415,45 @@ async function payPrize(week: string, claim: Pay, winner: string): Promise<boole
     await putDoc(payKey(week), "misc", { ...sent, state: "failed", at: Date.now(), error: "the contract did not pay (see the award callback)" } satisfies Pay).catch(() => undefined);
     return false;
   }
-  await prizePaid(week, { ...sent, champion: paidTo ?? winner });
+  await prizePaid(week, { ...sent, champion: paidTo ?? winner, ...(sent.amount === "0" ? { titled: true } : {}) });
   return true;
+}
+
+/** An XP-only week the contract hasn't crowned yet (paid before the pets contract took an award of 0):
+    send the award of 0 now, so the champion gets its title. True once it has. */
+async function crownPrize(week: string, claim: Pay): Promise<boolean> {
+  if (!claim.marketId) return false;
+  const awarded = await near().view(PETS, "award_of_market", { market_id: claim.marketId }).then((v) => v as string | null, () => undefined);
+  if (awarded === undefined) return false;
+  if (awarded === null) {
+    const sent = await brainForPets().call(PETS, "award", { pet_id: claim.champion, amount: "0", reason: `tournament:${week}`, market_id: claim.marketId }, { gas: "100 Tgas" }).then(() => true, () => false);
+    if (!sent) return false;
+  }
+  const now = await near().view(PETS, "award_of_market", { market_id: claim.marketId }).then((v) => v as string | null, () => null);
+  if (now !== claim.champion) return false;
+  await putDoc(payKey(week), "misc", { ...claim, titled: true } satisfies Pay).catch(() => undefined);
+  forget(`pet:${claim.champion}`);
+  return true;
+}
+
+/** The champion's and the finalist's XP, each given once: the claim notes each that landed, and the
+    hourly pass gives one that failed again (XP is the whole prize on an XP-only week). */
+async function giveXp(week: string, claim: Pay): Promise<Pay> {
+  const xp = { ...(claim.xp ?? { champion: false, finalist: false }) };
+  const give = (pet: string, n: number) => brainForPets().call(PETS, "add_xp", { pet_id: pet, xp: n }, { gas: "30 Tgas" }).then(() => true, () => false);
+  if (!xp.champion) xp.champion = await give(claim.champion, XP_CHAMPION);
+  if (!xp.finalist) xp.finalist = !claim.finalist || claim.finalist === claim.champion ? true : await give(claim.finalist, XP_FINALIST);
+  const next = { ...claim, xp };
+  await putDoc(payKey(week), "misc", next).catch(() => undefined);
+  return next;
 }
 
 /** The prize landed: record it, then the XP (best effort) and the tournament's own record. */
 async function prizePaid(week: string, claim: Pay) {
-  await putDoc(payKey(week), "misc", { ...claim, state: "paid", at: Date.now() } satisfies Pay);
-  await brainForPets().call(PETS, "add_xp", { pet_id: claim.champion, xp: XP_CHAMPION }, { gas: "30 Tgas" }).catch(() => undefined);
-  if (claim.finalist && claim.finalist !== claim.champion) await brainForPets().call(PETS, "add_xp", { pet_id: claim.finalist, xp: XP_FINALIST }, { gas: "30 Tgas" }).catch(() => undefined);
+  // marked paid (with no XP given yet) before any XP is sent, so a retry can never give it twice
+  const paid: Pay = { ...claim, state: "paid", at: Date.now(), xp: { champion: false, finalist: false } };
+  await putDoc(payKey(week), "misc", paid satisfies Pay);
+  await giveXp(week, paid);
   forget(`pet:${claim.champion}`);
   const t = await tournamentOf(week).catch(() => null);
   const prize = claim.amount ?? t?.prize ?? "0";
@@ -443,13 +483,9 @@ async function settlePrize(week: string): Promise<"paid" | "waiting" | "failed" 
       return "paid";
     }
     if (step === "pay") {
-      // XP only unless the admin set a NEAR prize (lib/prize-config.ts): then the champion gets its XP once
-      // the market is final, with no award sent
-      const amount = await sundayPrize();
-      if (amount === "0") {
-        await prizePaid(week, { ...c, champion: chain.winner!, amount: "0" });
-        return "paid";
-      }
+      // XP only unless the admin set a NEAR prize (lib/prize-config.ts). Either way the contract's award
+      // crowns the champion (an award of 0 moves nothing but its title), once the market is final
+      const amount = c.amount ?? (await sundayPrize());
       return (await payPrize(week, { ...c, amount }, chain.winner!)) ? "paid" : "failed";
     }
     if (step === "no-prize") {
@@ -468,8 +504,23 @@ export async function retryPrizes(_now = Date.now()): Promise<string | null> {
   const rows = await listPrefix<Pay>("misc-tournament-paid-", 6).catch(() => []);
   const notes: string[] = [];
   for (const { key, data: c } of rows) {
-    if (c.state === "paid" || c.state === "no-prize" || !c.champion) continue;
     const week = key.slice("misc-tournament-paid-".length);
+    if (c.state === "paid" && c.champion) {
+      // XP that failed to land is given again; an XP-only week paid before the contract took an award
+      // of 0 gets its champion's title
+      const lease = `misc-tournament-prize-lease-${week}`;
+      const held = await takeLease(lease, 150_000).catch(() => false as const);
+      if (!held) continue;
+      try {
+        const now = (await getDoc<Pay>(key).catch(() => null)) ?? c;
+        if (now.xp && (!now.xp.champion || !now.xp.finalist)) { const after = await giveXp(week, now); if (after.xp?.champion && after.xp.finalist) notes.push(`${week}: XP given`); }
+        if (now.amount === "0" && now.titled !== true && (await crownPrize(week, (await getDoc<Pay>(key).catch(() => null)) ?? now))) notes.push(`${week}: champion crowned on chain`);
+      } finally {
+        await releaseLease(lease, held);
+      }
+      continue;
+    }
+    if (c.state === "no-prize" || !c.champion) continue;
     const r = await settlePrize(week);
     if (r === "paid") notes.push(`${week}: prize paid`);
     else if (r === "failed") notes.push(`${week}: prize failed again`);

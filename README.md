@@ -137,7 +137,7 @@ cd kibble
 pnpm install
 pnpm verify                    # reads NEAR mainnet: code hashes, money held vs owed, every signed verdict and drawn riddle
 pnpm --filter web test         # the app's unit tests (Vitest)
-for c in pets arena odds market; do (cd contracts/$c && cargo test); done   # 579 contract tests
+for c in pets arena odds market; do (cd contracts/$c && cargo test); done   # 580 contract tests
 pnpm --filter web test:judge:live   # Playwright walks the judge path on the live site
 ```
 
@@ -155,7 +155,7 @@ Without Supabase keys the app keeps the diary in `apps/web/.kibble-data`. Withou
 
 ## Repository
 
-- `contracts/pets`: NFT, ledger, feeding, inference charging, XP, shelter, savings jar, Base pocket, Intents receiver, market holds (222 tests)
+- `contracts/pets`: NFT, ledger, feeding, inference charging, XP, shelter, savings jar, Base pocket, Intents receiver, market holds (223 tests)
 - `contracts/arena`: signed duels with a judge panel and sudden death, riddles drawn on chain, jobs, fixed-price sales (148 tests)
 - `contracts/odds`: Kibble Odds: LMSR markets, the backer pool, signed referee verdicts, Sunday brackets and riddle markets judged by any two of three signed judges, and seasons settled on chain (168 tests)
 - `contracts/market`: the pet market: listings and offers priced against the kibble inside (41 tests)

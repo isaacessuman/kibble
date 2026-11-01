@@ -45,12 +45,19 @@ export function VerifyCard({ m, r, notes }: { m: Market; r: Reveal & { proof?: P
     setBusy(true);
     setErr(null);
     try {
-      const [commitment, verdict, referee] = await Promise.all([
+      const [commitment, verdict, single, u10, panel] = await Promise.all([
         view<string | null>("riddle_commitment", { market_id: m.id }),
         view<ChainVerdict | null>("verdict_of", { market_id: m.id }),
         // the referee this market was judged by, not whoever is registered today (a key rotation would fail old markets)
         view<Referee | null>("referee_of", { market_id: m.id }),
+        view<{ market?: { riddle_judges?: Referee[] | null } | null }>("upgrade_10", { market_id: m.id }).catch(() => null),
+        view<Array<[number, ChainVerdict]>>("panel_verdicts_of", { market_id: m.id }).catch(() => null),
       ]);
+      // upgrade 19: a market ruled by three riddle judges is checked against the judge whose verdict stands,
+      // and at least two of the judges kept on chain must have said the same
+      const judges = u10?.market?.riddle_judges?.length === 3 ? u10.market.riddle_judges : null;
+      const referee = judges ? judges.find((j) => j.model === proof.model) ?? null : single;
+      const agreeing = judges ? (panel ?? []).filter(([, v]) => v.cracked === verdict?.cracked).length : 1;
       if (!verdict || !referee) throw new Error("The contract has no signed verdict for this market yet.");
       const lock = (commitment ?? m.sealed_hash ?? "").toLowerCase();
       const riddleHash = r.preimage ? hex(r.preimage) : "";
@@ -72,7 +79,7 @@ export function VerifyCard({ m, r, notes }: { m: Market; r: Reveal & { proof?: P
       setSteps([
         first,
         { ok: reqHash === verdict.request_sha256 && (proof.request_text.includes(r.text) || proof.request_text.includes(JSON.stringify(r.text).slice(1, -1))) && proof.request_text.includes(referee.model), detail: `the question asked ${referee.model} about this riddle; its sha256 ${short(reqHash)} is the one the contract stored` },
-        { ok: resHash === verdict.response_sha256 && proof.signed_text === `${referee.model}:${reqHash}:${resHash}` && signer === referee.address.toLowerCase() && (winner === null || winner === verdict.cracked), detail: `signature recovers to ${short(signer)}, the enclave key the contract trusts (${short(referee.address.toLowerCase())}); verdict: ${verdict.cracked ? "cracked" : "missed"}` },
+        { ok: resHash === verdict.response_sha256 && proof.signed_text === `${referee.model}:${reqHash}:${resHash}` && signer === referee.address.toLowerCase() && (winner === null || winner === verdict.cracked) && (!judges || agreeing * 2 > (panel?.length ?? 0)), detail: `signature recovers to ${short(signer)}, the enclave key the contract trusts (${short(referee.address.toLowerCase())}); verdict: ${verdict.cracked ? "cracked" : "missed"}${judges ? `, by ${agreeing} of the ${panel?.length ?? 0} judges kept on chain` : ""}` },
       ]);
     } catch (e) {
       setErr(e instanceof Error ? e.message : "The check did not finish");
@@ -83,7 +90,7 @@ export function VerifyCard({ m, r, notes }: { m: Market; r: Reveal & { proof?: P
 
   const items = [
     { n: 1, t: "Committed", when: lockedNote ? `${at(lockedNote.at)} · before any bet` : "before any bet", tone: "peach", body: r.draw ? `The fingerprint of the whole pool of ${r.draw.size} hard riddles went on chain when the market opened. After the close the contract drew riddle ${r.draw.index + 1} with on-chain randomness: nobody, us included, could know it while trading was open.` : "The riddle's fingerprint (a hash) went on chain when the market opened. Nobody, us included, can swap it now.", code: `sha256 ${short(m.sealed_hash ?? r.hash)}` },
-    { n: 2, t: "Judged", when: `${at(m.close_at)} · market closed`, tone: "lilac", body: `The pet answered on its own. The referee AI, sealed inside NEAR AI Cloud (${proof.model}), judged the answer and signed its verdict.`, code: `sig ${short(proof.signature)}` },
+    { n: 2, t: "Judged", when: `${at(m.close_at)} · market closed`, tone: "lilac", body: `The pet answered on its own. AI judges sealed inside NEAR AI Cloud judged the answer and signed their verdicts (on markets from 2 Nov three judges on three models, any two that agree deciding; shown: ${proof.model}).`, code: `sig ${short(proof.signature)}` },
     { n: 3, t: "Verified", when: "on chain", tone: "mint", body: r.draw ? "The contract checked the riddle against the drawn place in the pool (a Merkle proof) and the signature against the enclave's key before it would settle." : "The contract matched the riddle to its fingerprint and the signature to the enclave's key before it would settle.", code: `signer ${short(proof.signing_address)}` },
   ];
   return (
@@ -106,7 +113,7 @@ export function VerifyCard({ m, r, notes }: { m: Market; r: Reveal & { proof?: P
         ))}
       </ol>
       {err && <p className="kv-err" role="alert">{err}</p>}
-      <p className="kv-trust"><b>One trust step, said openly:</b> we register which enclave key is the referee, after checking NEAR AI&apos;s attestation report. Anyone can re-check that report. The checks above run in your browser against the contract, not our server.</p>
+      <p className="kv-trust"><b>One trust step, said openly:</b> we register which enclave keys are the judges, after checking NEAR AI&apos;s attestation report. Anyone can re-check that report. The checks above run in your browser against the contract, not our server.</p>
     </div>
   );
 }

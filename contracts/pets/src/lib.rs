@@ -1112,10 +1112,12 @@ impl Contract {
     /// call it, at most 0.05 NEAR a time and 0.2 NEAR a day, and never from money the pets own.
     /// The prize follows the chain (28 Oct): `reason` is "tournament:<week>" and `market_id` that
     /// week's Kibble Odds tournament market; the contract reads the market from odds.<root> and pays
-    /// only if it is resolved with this pet as its winner, once per market.
+    /// only if it is resolved with this pet as its winner, once per market. From 1 Nov the prize may be 0
+    /// (Sundays are XP only unless the admin sets a NEAR prize): the champion still gets its title, and
+    /// the market is still marked as awarded, with nothing moved.
     pub fn award(&mut self, pet_id: TokenId, amount: U128, reason: String, market_id: U64) -> Promise {
         self.assert_brain();
-        require!(amount.0 > 0 && amount.0 <= MAX_AWARD, "At most 0.05 NEAR per award");
+        require!(amount.0 <= MAX_AWARD, "At most 0.05 NEAR per award");
         require!(reason.len() <= 64, "reason is too long");
         let week = reason.strip_prefix("tournament:").filter(|w| !w.is_empty()).expect("A prize names its tournament: tournament:<week>").to_string();
         require!(self.pets.contains_key(&pet_id), "No such pet");

@@ -4108,3 +4108,19 @@ fn random_savings_with_three_hundred_jars_stay_covered() {
 fn random_savings_with_another_seed_stay_covered() {
     random_savings_run(0xC0FF_EE00_1234, 150, 4_000);
 }
+
+#[test]
+fn an_xp_only_sunday_still_crowns_its_champion_with_nothing_moved() {
+    // 1 Nov: Sundays are XP only unless the admin sets a NEAR prize; award(0) gives the title and marks
+    // the market awarded, and moves nothing
+    let mut c = setup();
+    let id = mint_for(&mut c, alice(), NEAR);
+    testing_env!(ctx(brain(), 0, DAY).build());
+    let before = c.get_pet(id.clone()).unwrap();
+    let treasury = c.treasury;
+    let after = award_won(&mut c, &id, 0, "W1", 5);
+    assert_eq!(after.balance.0, before.balance.0, "nothing paid into the bowl");
+    assert_eq!(c.treasury, treasury, "nothing taken from the treasury");
+    assert_eq!(c.looks_of(id.clone()).titles, 1, "the champion's title");
+    assert_eq!(c.award_of_market(U64(5)), Some(id.clone()), "and once per market");
+}

@@ -241,7 +241,7 @@ export default async function TournamentPage({ searchParams }: { searchParams: P
               <ul>
                 <li><b>Monday</b>: the Sunday market opens on Kibble Odds with the field.</li>
                 <li><b>Sunday 10:00 UTC</b>: trading closes, the riddles (and the seats, unless they were seeded at the open) are drawn on chain, and the bracket plays: one riddle a match, harder each round.</li>
-                <li>Each pet answers in a signed NEAR AI call and a signed referee judges. A draw goes to the higher level.</li>
+                <li>Each pet answers in a signed NEAR AI call; three signed judges on three models rule each answer right or wrong, and any two that agree decide (Sundays through W44 had one signed referee). One right answer wins; otherwise the higher level goes through.</li>
                 <li>Every match goes on chain in order; the market settles on the committed final.</li>
               </ul>
             </div>
@@ -350,7 +350,7 @@ function MatchCard({ m, nameOf, round, marketId }: { m: TMatch; nameOf: (id: str
         <p><span className="tn2-label">Riddle</span>{m.riddle}</p>
         <p><span className="tn2-label">{nameOf(m.a)}</span>{m.answerA}</p>
         <p><span className="tn2-label">{nameOf(m.b)}</span>{m.answerB}</p>
-        <p><span className="tn2-label">Referee</span>{m.reason}</p>
+        <p><span className="tn2-label">Ruling</span>{m.reason}</p>
         <div className="tn2-proof">
           {m.signed ? (
             <>

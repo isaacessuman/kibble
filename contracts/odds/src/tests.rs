@@ -3662,7 +3662,13 @@ fn u19_three_judges_settle_by_majority_and_old_markets_keep_the_referee() {
     let (r, reply) = (candle(), "Maybe a snowman, or a candle.");
     let ans = answer(&market, "3", &r.text, reply);
     let v = |n: usize, y: bool| riddle_verdict(n, &market, &r, reply, y);
-    let got = resolve_panel(&mut c, id, vec![v(1, true), v(2, false), v(3, false)], false, ans);
+    // measured: the host gas of a three-judge settle (four signatures, the strict rebuilds, the storage)
+    ctx(brain(), 0, T0 + 2 * HOUR);
+    let before = env::used_gas().as_gas();
+    let got = c.resolve_riddle_panel(U64(id), candle(), vec![v(1, true), v(2, false), v(3, false)], false, ans, None);
+    let used = env::used_gas().as_gas() - before;
+    println!("resolve_riddle_panel host gas: {:.2} Tgas", used as f64 / 1e12);
+    assert!(used < 60_000_000_000_000, "well inside the 150 Tgas the app sends ({} gas)", used);
     assert!(!got.cracked, "two of three said no");
     assert_eq!(c.proposal(U64(id)).unwrap().outcome, Some(1));
     // a market opened before the judges were registered keeps its single referee

@@ -1,0 +1,106 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+/* The Sunday prize after 1 Nov: XP only by default. The contract's award crowns the champion even for 0
+   (its title), a pets contract from before that refuses 0 gets the XP now and the title later, and XP that
+   fails to land is given again by the hourly pass, never twice. Store, chain and settings are fakes. */
+
+const S = vi.hoisted(() => ({
+  db: new Map<string, unknown>(),
+  calls: [] as Array<{ method: string; args: Record<string, unknown> }>,
+  awardedTo: null as string | null,
+  takesZero: true,
+  xpFails: 0,
+  prize: "0",
+}));
+
+vi.mock("server-only", () => ({}));
+vi.mock("./db", () => ({
+  getDoc: async (k: string) => structuredClone(S.db.get(k) ?? null),
+  putDoc: async (k: string, _kind: string, d: unknown) => { S.db.set(k, structuredClone(d)); },
+  insertDoc: async (k: string, _kind: string, d: unknown) => (S.db.has(k) ? false : (S.db.set(k, structuredClone(d)), true)),
+  deleteDoc: async (k: string) => { S.db.delete(k); },
+  listPrefix: async (p: string) => [...S.db].filter(([k]) => k.startsWith(p)).map(([key, data]) => ({ key, data })),
+  takeLease: async (k: string) => (S.db.has(k) ? false : (S.db.set(k, { owner: "me" }), "me")),
+  renewLease: async () => true,
+  releaseLease: async (k: string) => { S.db.delete(k); },
+}));
+vi.mock("./near", () => ({
+  PETS: "pets.kibble.near",
+  brainForPets: () => ({
+    call: async (_c: string, method: string, args: Record<string, unknown>) => {
+      S.calls.push({ method, args });
+      if (method === "add_xp" && S.xpFails > 0) { S.xpFails--; throw new Error("RPC timeout"); }
+      if (method === "award") {
+        if (args.amount === "0" && !S.takesZero) throw new Error("Smart contract panicked: At most 0.05 NEAR per award");
+        S.awardedTo = String(args.pet_id);
+      }
+      return {};
+    },
+  }),
+  near: () => ({ view: async (_c: string, method: string) => (method === "award_of_market" ? S.awardedTo : null) }),
+  forget: () => undefined,
+  getPetView: async () => null,
+  getTotalPets: async () => 0,
+  getPetsPage: async () => [],
+}));
+vi.mock("./prize-config", () => ({ sundayPrize: async () => S.prize }));
+vi.mock("./odds", () => ({
+  ODDS: "odds.kibble.near",
+  market: async () => ({ id: "22", status: "resolved", winner: 0, outcomes: ["3", "5"] }),
+  markets: async () => [],
+}));
+vi.mock("./shop", () => ({ looksOf: async () => ({ titles: 0 }) }));
+vi.mock("./compete", () => ({ optedOut: async () => new Set() }));
+vi.mock("./season", () => ({ seasonFieldAt: async () => null }));
+vi.mock("./store", () => ({ addEvent: async () => undefined }));
+vi.mock("./arena", () => ({ petAnswer: async () => "", refereeVerdict: async () => ({}) }));
+vi.mock("./odds-snap", () => ({ snapKey: { week: (w: string) => w }, snapLevels: async () => null }));
+vi.mock("./riddles", () => ({ pickRiddle: async () => null }));
+
+import { retryPrizes } from "./tournament";
+const claim = () => S.db.get("misc-tournament-paid-2026-W45") as { state: string; amount?: string; titled?: boolean; xp?: { champion: boolean; finalist: boolean } };
+const calls = (m: string) => S.calls.filter((c) => c.method === m);
+
+beforeEach(() => {
+  S.db.clear(); S.calls = []; S.awardedTo = null; S.takesZero = true; S.xpFails = 0; S.prize = "0";
+  S.db.set("misc-tournament-paid-2026-W45", { state: "waiting", at: 0, champion: "3", finalist: "5", marketId: "22" });
+});
+
+describe("the XP-only Sunday prize", () => {
+  it("crowns the champion on chain with an award of 0 and gives each XP once", async () => {
+    await retryPrizes();
+    expect(calls("award").map((c) => c.args.amount)).toEqual(["0"]);
+    expect(calls("add_xp").map((c) => [c.args.pet_id, c.args.xp])).toEqual([["3", 40], ["5", 15]]);
+    expect(claim()).toMatchObject({ state: "paid", amount: "0", titled: true, xp: { champion: true, finalist: true } });
+    await retryPrizes();
+    expect(calls("add_xp")).toHaveLength(2); // never twice
+    expect(calls("award")).toHaveLength(1);
+  });
+
+  it("on a pets contract that refuses 0: XP now, the title once the contract takes it", async () => {
+    S.takesZero = false;
+    await retryPrizes();
+    expect(claim()).toMatchObject({ state: "paid", titled: false, xp: { champion: true, finalist: true } });
+    S.takesZero = true;
+    await retryPrizes();
+    expect(claim().titled).toBe(true);
+    expect(S.awardedTo).toBe("3");
+    expect(calls("add_xp")).toHaveLength(2);
+  });
+
+  it("gives XP that failed to land again next hour", async () => {
+    S.xpFails = 1; // the champion's XP call fails once
+    await retryPrizes();
+    expect(claim().xp).toEqual({ champion: false, finalist: true });
+    await retryPrizes();
+    expect(claim().xp).toEqual({ champion: true, finalist: true });
+    expect(calls("add_xp").filter((c) => c.args.pet_id === "3")).toHaveLength(2); // one failed, one landed
+  });
+
+  it("pays a NEAR prize when the admin set one", async () => {
+    S.prize = "20000000000000000000000";
+    await retryPrizes();
+    expect(calls("award").map((c) => c.args.amount)).toEqual(["20000000000000000000000"]);
+    expect(claim()).toMatchObject({ state: "paid", amount: "20000000000000000000000" });
+  });
+});
