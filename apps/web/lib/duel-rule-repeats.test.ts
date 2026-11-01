@@ -18,3 +18,11 @@ describe("repeatsKey (the contract's strict_json refuses a repeated key)", () =>
     expect(readJudge(res)).toEqual({ correct1: true, correct2: false, reason: "r" });
   });
 });
+
+import { nameReplies } from "./duel-rule";
+describe("judge reasons name the pets", () => {
+  it("follows the reading order", () => {
+    expect(nameReplies("pet_1 said glove, pet_2 said hand.", "a_first", { a: "Maple", b: "Dozer" })).toBe("Maple said glove, Dozer said hand.");
+    expect(nameReplies("Reply 1 is right; reply_2 is not.", "b_first", { a: "Maple", b: "Dozer" })).toBe("Dozer is right; Maple is not.");
+  });
+});

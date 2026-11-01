@@ -320,7 +320,7 @@ export function PetHome({ pet: initial, history = [], lastReceipt = null, others
               <Button onClick={() => setFeeding(true)} className="grow">Feed {pet.name}</Button>
               <Button variant="secondary" href={`https://x.com/intent/post?text=${encodeURIComponent(`Meet ${pet.name}, my Kibble pet. It pays for its own thoughts on @NEARProtocol. Feed it from NEAR or another chain:`)}&url=${encodeURIComponent(`https://playkibble.com/pet/${pet.id}`)}`}>Share</Button>
               <Button variant="secondary" href={`/pet/${pet.id}/ledger`}>Ledger</Button>
-              {access?.kind === "owner" && !pet.owner?.endsWith(".guests.kibble.near") && <Button variant="secondary" href={`/market/${pet.id}?sell=1`}>Sell</Button>}
+              {access?.kind === "owner" && !/\.(guests|players)\.kibble\.near$/.test(pet.owner ?? "") && <Button variant="secondary" href={`/market/${pet.id}?sell=1`}>Sell</Button>}
             </div>
             <span className="small muted">Share {pet.name}&apos;s link: anyone can feed it, from a NEAR wallet or with USDC on Base, Solana and other chains.</span>
             {access?.kind === "owner" && pet.owner?.endsWith(".guests.kibble.near") && kibble <= 2 && refill !== "done" && (

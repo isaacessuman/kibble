@@ -19,7 +19,7 @@ import { signedDuelJudgement, signedMatchVerdict, signedPetAnswer, type AnswerPr
 import { playSignedDuel } from "./signed-match";
 import type { RiddleReveal } from "./riddle-pool-math";
 import { duelRiddleFor } from "./duel-pool-versions";
-import { MAX_ROUNDS, decide, decideRounds, decisionLine, judgeRound, panelFlags, playsOn, readJudge, roundLabel, roundsLine, type Decision, type RoundsDecision } from "./duel-rule";
+import { MAX_ROUNDS, decide, decideRounds, decisionLine, judgeRound, nameReplies, panelFlags, playsOn, readJudge, roundLabel, roundsLine, type Decision, type RoundsDecision } from "./duel-rule";
 import type { Verdict } from "./signed-match";
 import { withRetry } from "./signed-match";
 
@@ -437,7 +437,7 @@ async function playSuddenDeath(
       const bFirst = judgeRound(draw.seed, false, false).order === "b_first";
       const j = await signedDuelJudgement(signer, slot, r, bFirst ? pb : pa, bFirst ? rb : ra, bFirst ? pa : pb, bFirst ? ra : rb);
       const jr = judgeRound(draw.seed, j.correct1, j.correct2);
-      return { winner: jr.correct.a === jr.correct.b ? "draw" : jr.correct.a ? "a" : "b", reason: j.reason, proof: j.proof, round: jr };
+      return { winner: jr.correct.a === jr.correct.b ? "draw" : jr.correct.a ? "a" : "b", reason: nameReplies(j.reason, jr.order, names), proof: j.proof, round: jr };
     };
     const panel = pins.judges?.length === 3 ? { second: pins.judges[1], third: pins.judges[2] } : undefined;
     const { pa, pb, v, v2, v3 } = await playSignedDuel(
@@ -548,7 +548,7 @@ async function runDuelOnce(duelId: number, owner?: { pet: string; answer: string
         const bFirst = decide(seed!, false, false).order === "b_first";
         const j = await signedDuelJudgement(signer, slot, r, bFirst ? pb : pa, bFirst ? rb : ra, bFirst ? pa : pb, bFirst ? ra : rb);
         const d = decide(seed!, j.correct1, j.correct2);
-        return { winner: d.winner, reason: `${decisionLine(d, { a: a.name, b: b.name })}. ${j.reason}`, proof: j.proof, decision: d };
+        return { winner: d.winner, reason: `${decisionLine(d, { a: a.name, b: b.name })}. ${nameReplies(j.reason, d.order, { a: a.name, b: b.name })}`, proof: j.proof, decision: d };
       };
       const { pa, pb, v } = await playSignedDuel(
         { keep: { get: (k) => getDoc(k), insert: (k, d) => insertDoc(k, "misc", d) }, sign: { answer: signedPetAnswer, verdict: pins.rule === 2 ? judge : signedMatchVerdict }, retry: { until: Date.now() + 75_000 } },

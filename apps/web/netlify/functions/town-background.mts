@@ -31,8 +31,14 @@ export default async (req: Request) => {
     for (let i = 0; i < 25; i++) {
       const { status, text } = await knock(`/api/town/tournament?step=1${i === 0 && force ? "&force=1" : ""}`);
       if (status === 200 && text.includes('"done":true')) return;
-      // nothing to play yet (no unfinished bracket, Sunday not come): stop rather than knock 25 times
-      if (text.includes("plays from Sunday")) return;
+      // nothing to play yet (no unfinished bracket, Sunday not come): stop rather than knock 25 times. A
+      // knock that lands a moment before Sunday 10:00 waits out the seconds (here, not in the request)
+      if (text.includes("plays from Sunday")) {
+        const now = new Date();
+        const ten = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate(), 10);
+        if (now.getUTCDay() === 0 && ten - now.getTime() > 0 && ten - now.getTime() < 120_000) { await new Promise((r) => setTimeout(r, ten - now.getTime() + 5_000)); continue; }
+        return;
+      }
       const busy = status === 200 && text.includes('"busy":true');
       await new Promise((r) => setTimeout(r, status !== 200 ? 20_000 : busy ? 30_000 : 1_000));
     }

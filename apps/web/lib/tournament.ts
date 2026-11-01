@@ -157,7 +157,7 @@ const keep: Keep = { get: (key) => getDoc(key), insert: (key, data) => insertDoc
 /** Play the week's tournament for at most `budgetMs`, saving after each match: `done` once the
     champion is crowned and paid. The background town clock calls it until it is done. */
 export async function tournamentStep(force = false, budgetMs = 30_000): Promise<{ done: boolean; busy?: boolean; played: number; t: Tournament }> {
-  let t0 = Date.now();
+  const t0 = Date.now();
   // the week being played, from the saved run: a bracket still going past Sunday midnight UTC belongs
   // to the week it started in, not the new ISO week (which would start a second tournament)
   const week = force ? weekOf(new Date(t0)) : await activeWeek(t0);
@@ -166,12 +166,7 @@ export async function tournamentStep(force = false, budgetMs = 30_000): Promise<
   const short = week.replace(/^\d{4}-/, "");
   const ofWeek = (await oddsMarkets(false)).filter((m) => m.kind.kind === "tournament" && m.kind.week === short);
   const opensAt = ofWeek.length ? Number(BigInt(ofWeek[0].close_at) / 1_000_000n) : sundayOf(dateInWeek(week, t0));
-  // the 10:00 knock can land a moment early: wait out the last seconds rather than start an hour late
-  if (t0 < opensAt && opensAt - t0 < 45_000) {
-    await new Promise((r) => setTimeout(r, opensAt - t0 + 3_000));
-    t0 = Date.now(); // the play budget starts now
-  }
-  if (Date.now() < opensAt) throw new Error("The Sunday tournament plays from Sunday 10:00 UTC, once its market has closed");
+  if (t0 < opensAt) throw new Error("The Sunday tournament plays from Sunday 10:00 UTC, once its market has closed");
   if (force && ofWeek.some((m) => m.status !== "open" || m.proposal)) throw new Error("This week's result is already on chain; it can't be rerun");
   // a finished week is final even with no market: the season's points are read from it, so a rerun
   // could pick a result (the 25 Oct audit)

@@ -17,7 +17,7 @@ import { sendTelegram } from "./telegram";
 import { poolMode } from "./odds";
 import { DUEL_B, RIDDLE_B, SEASON_B, takesOpening, type Opening, tournamentB, book, clarify, marketForDuel, finalize, live, markets, notesStrict, openDuelMarket, openRiddleMarket, takesDraw, riddleSeal2, riddleSeal3, openSeasonMarket, openTournamentMarket, payPet, resolveDuel, refereeOf, heldBond, releaseBond, resolveRiddleSigned, resolveTournament, commitRiddle as commitOnChain, sealHeld, sealRiddle, signedMode, upgrade10, voidStale, ODDS, type Market } from "./odds";
 import { signedPetAnswer, signedRiddleVerdict, type AnswerProof, type RiddleProof } from "./referee";
-import { bracketPools, commitPending, drawBracketRiddles, dropBracketPools, dropBracketRiddles, tournamentOf, weekMarket, weekOf } from "./tournament";
+import { bracketPools, commitPending, drawBracketRiddles, dropBracketPools, dropBracketRiddles, tournamentMarketOf, tournamentOf, weekMarket, weekOf } from "./tournament";
 import { pickRiddle, type Riddle } from "./riddles";
 import { RIDDLE_DAY_DIFFICULTY, depthB, duelOpening, duelOpening3, riddleOpening, seasonOpening, stakeOf, sundayOpening, sundayOpeningRandomSeats, tiltedB } from "./opening-odds";
 import { SEASONS, seasonCrownKey, seasonMarket, seasonOfSunday, standings, sundays, type SeasonCrown } from "./season";
@@ -792,6 +792,26 @@ async function releaseBonds(now: number): Promise<string | null> {
   return done.length ? `released the bonds of ${done.join(", ")}` : keep.length ? `${keep.length} flag bonds held for the admin's ruling` : null;
 }
 
+/** The Sunday bracket can't fall back to another model (every match must be signed by the enclave pinned
+    at the open), so a bracket that stops (NEAR AI down, out of credit, an unreadable verdict) waits for a
+    person. From 45 minutes after the start until two days later, each hourly pass says so in the team's
+    Telegram chat (STARS_SUPPORT_CHAT) while the week's tournament isn't finished. */
+async function tournamentWatch(now: number): Promise<string | null> {
+  const d = new Date(now);
+  const start = Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate() - d.getUTCDay(), 10);
+  if (now - start < 45 * 60_000 || now - start > 2 * 86_400_000) return null;
+  const week = weekOf(new Date(start));
+  if (!(await tournamentMarketOf(week).catch(() => null))) return null;
+  if (await tournamentOf(week).catch(() => "unknown")) return null;
+  const run = await getDoc<{ t: { matches: unknown[]; players: unknown[] } }>(`misc-tournament-run-${week}`).catch(() => null);
+  const played = run?.t.matches.length ?? 0;
+  const total = Math.max(0, (run?.t.players.length ?? 0) - 1);
+  const text = `Sunday tournament ${week} isn't finished ${Math.round((now - start) / 60_000)} minutes after the start: ${run ? `${played} of ${total} matches played` : "it hasn't started"}. Check NEAR AI (credit, the glm enclave) and the town clock log.`;
+  const chat = process.env.STARS_SUPPORT_CHAT;
+  if (chat) await sendTelegram(chat, text).catch(() => false);
+  return text;
+}
+
 /** Open each season's market as it starts; resolve one once its last Sunday has been played. Seasons
     run back to back (lib/season.ts), so in the week after a season's last Sunday the old one settles
     while the new one opens. */
@@ -986,6 +1006,8 @@ export async function oddsTick(now = Date.now()): Promise<string> {
     await putDoc("misc-odds-featured-log", "misc", { rows: [{ at: now, note: fnote.slice(0, 300) }, ...log].slice(0, 40) }).catch(() => undefined);
   }
   notes.push(await sunday(now).catch((e: unknown) => `sunday failed: ${e instanceof Error ? e.message.slice(0, 80) : "?"}`));
+  const stalled = await tournamentWatch(now).catch(() => null);
+  if (stalled) notes.push(stalled);
   if (!left()) return [...notes, "out of time: holds, alerts and pet fees next hour"].join("; ");
   const held = await holds(now).catch(() => null);
   if (held) notes.push(held);

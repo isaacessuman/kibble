@@ -132,7 +132,8 @@ async function allPets(): Promise<PetView[]> {
 
 async function ownersOf(ids: string[]): Promise<Map<string, string>> {
   const m = new Map<string, string>();
-  const tokens = (await near().view(PETS, "nft_tokens", { from_index: "0", limit: 500 }).catch(() => [])) as Array<{ token_id: string; owner_id: string }>;
+  // a failed read throws (the kept numbers stay) rather than count every pet as ownerless
+  const tokens = (await near().view(PETS, "nft_tokens", { from_index: "0", limit: 500 })) as Array<{ token_id: string; owner_id: string }>;
   for (const t of tokens) m.set(t.token_id, t.owner_id);
   for (const id of ids) if (!m.has(id)) m.set(id, "");
   return m;
@@ -144,7 +145,8 @@ export async function computeStats(now = Date.now()): Promise<Stats> {
     getDoc<Index>(KEY).catch(() => null),
     allPets(),
     near().view(PETS, "get_config", {}).catch(() => null) as Promise<{ mint_fee: string; feed_fee_bps: number } | null>,
-    near().view("odds.kibble.near", "markets", { from_index: 0, limit: 500 }).catch(() => []) as Promise<Array<{ trades?: string | number; volume?: string }>>,
+    // as with the pets: a failed read throws, so no zero volume is saved over the real one
+    near().view("odds.kibble.near", "markets", { from_index: 0, limit: 500 }) as Promise<Array<{ trades?: string | number; volume?: string }>>,
     near().view(PETS, "looks", {}).catch(() => []) as Promise<Array<[string, { price: string }]>>,
     near().view("odds.kibble.near", "book", {}).catch(() => null) as Promise<{ treasury: string } | null>,
     import("./savings").then((m) => m.savingsRate()).catch(() => null),

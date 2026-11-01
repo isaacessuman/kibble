@@ -130,6 +130,14 @@ export function judgeRound(seedHex: string, correct1: boolean, correct2: boolean
   return { order: bFirst ? "b_first" : "a_first", correct: bFirst ? { a: correct2, b: correct1 } : { a: correct1, b: correct2 } };
 }
 
+/** The judge names the replies by reading order ("pet_1", "reply 2"), which a round's seed may have set B
+    first: put the pets' own names in, so the reason shown says who answered what. The signed reply is kept
+    as it was; this is only the text people read. */
+export function nameReplies(reason: string, order: Decision["order"], names: { a: string; b: string }): string {
+  const [first, second] = order === "b_first" ? [names.b, names.a] : [names.a, names.b];
+  return reason.replace(/\b(?:pet|reply|answer)[ _-]?([12])\b/gi, (_m, n: string) => (n === "1" ? first : second));
+}
+
 /** Both right: the duel plays another round (before MAX_ROUNDS). */
 export const playsOn = (c: { a: boolean; b: boolean }, round: number) => c.a && c.b && round < MAX_ROUNDS;
 
