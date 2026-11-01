@@ -146,3 +146,22 @@ near contract call-function as-transaction odds.kibble.near set_signer_key json-
 ```bash
 near contract call-function as-transaction odds.kibble.near set_signer_key json-args '{"role":"riddle_judge_3","address":"0x835ab53d20294ef795906dff21ae4c045336aa26","model":"Qwen/Qwen3.8-27B","prompt_sha256":"322648fbb694e43137bc7b9c690bb943419fbb4a70fa0a97caee1e354c5802c3"}' prepaid-gas '30 Tgas' attached-deposit '1 yoctoNEAR' sign-as kibble.near network-config mainnet sign-with-keychain send
 ```
+
+# Pets (1 Nov 2026, evening): an XP-only Sunday still crowns its champion
+
+`award` now takes an amount of 0 (it used to require more than 0). The callback still reads the
+week's Kibble Odds market and acts only for its final winner, once per market. It adds the champion's
+title (which unlocks the champions-only looks) and records `award_of_market`. With an amount of 0 it
+moves nothing. There is no state change and no migration. Test: `an_xp_only_sunday_still_crowns_its_champion_with_nothing_moved`
+(pets 223).
+
+The app (commit `8da2944`, live) sends the award of 0 on XP-only weeks. On the old contract it gives
+the XP at once and sends the title later. The hourly pass crowns W44's champion (Judge, #3) once this
+is deployed.
+
+Build: reproducible at `8da2944`. pets sha256 `7fafc09f9987722df2261dbfd1f6a0834081faf2b6c7f3a6cc7733d62628a386`,
+bs58 `9bSDQmF9kefUihLpHFdAhNhazxc3a3YxNzprZEft96wf`.
+
+```bash
+near contract deploy pets.kibble.near use-file /tmp/kibble-pets/target/near/kibble_pets/kibble_pets.wasm without-init-call network-config mainnet sign-with-keychain send
+```
