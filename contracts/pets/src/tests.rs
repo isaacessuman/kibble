@@ -4135,12 +4135,15 @@ fn an_xp_only_crowning_can_be_topped_up_once_to_a_near_prize() {
     testing_env!(ctx(brain(), 0, DAY).build());
     award_won(&mut c, &id, 0, "W1", 5);
     assert_eq!(c.looks_of(id.clone()).titles, 1);
+    assert_eq!(c.award_amount_of(U64(5)), Some(U128(0)), "an XP-only crowning, open to one top-up");
+    assert_eq!(c.award_amount_of(U64(99)), None);
     let before = c.get_pet(id.clone()).unwrap().balance.0;
     let treasury = c.treasury;
     let after = award_won(&mut c, &id, NEAR / 50, "W1", 5);
     assert_eq!(after.balance.0, before + NEAR / 50, "the prize lands in the champion's bowl");
     assert_eq!(c.treasury, treasury - NEAR / 50);
     assert_eq!(c.looks_of(id.clone()).titles, 1, "still one title for one Sunday");
+    assert_eq!(c.award_amount_of(U64(5)), Some(U128(NEAR / 50)), "the top-up is on record");
     assert!(panics(&mut c, |c| { award_won(c, &id, NEAR / 50, "W1", 5); }), "only once");
     assert!(panics(&mut c, |c| { testing_env!(ctx(brain(), 0, DAY).build()); let _ = c.award(other.clone(), U128(NEAR / 50), "tournament:W1".into(), U64(5)); }), "only its champion");
     // a market that paid NEAR the first time is final

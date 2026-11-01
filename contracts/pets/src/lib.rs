@@ -1183,7 +1183,6 @@ impl Contract {
         view
     }
 
-    /// The pet a market's prize was paid to, if it was.
     /// Whether `market_id` may still be awarded `amount` to `pet_id`: never awarded, or (v16) crowned with 0
     /// for this same pet and now topped up once with a NEAR prize. A market awarded before v16 has no
     /// amount on record and takes no top-up.
@@ -1194,8 +1193,15 @@ impl Contract {
         }
     }
 
+    /// The pet a market's prize was paid to, if it was.
     pub fn award_of_market(&self, market_id: U64) -> Option<TokenId> {
         proof::awarded().get(&market_id.0).cloned()
+    }
+
+    /// What a market's award paid, in yoctoNEAR (v16 on; none for an award made before v16, or none yet).
+    /// "0" is an XP-only crowning that may still be topped up once for its champion.
+    pub fn award_amount_of(&self, market_id: U64) -> Option<U128> {
+        LookupMap::<u64, u128>::new(StorageKey::AwardAmounts).get(&market_id.0).copied().map(U128)
     }
 
     /// The brain holds a pet while it has an open Kibble Odds market (riddle, Sunday or season), so

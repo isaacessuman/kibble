@@ -26,11 +26,11 @@ const BREED_FEE_BPS = 1_000n; // 10% of the fee to Kibble (contracts/pets BREED_
 const REST_MS = 2 * 24 * 3_600_000; // both parents rest two days (BREED_COOLDOWN)
 const view = <T,>(method: string, args: Record<string, unknown>) => new Near({ network: "mainnet" }).view(PETS, method, args) as Promise<T>;
 
-/** yoctoNEAR as NEAR, exactly, up to 5 decimals (0.0015 stays 0.0015). */
+/** yoctoNEAR as NEAR, up to 6 decimals (0.0015 stays 0.0015; the contract's fees are in thousandths). */
 function nearStr(yocto: bigint | string): string {
   const y = BigInt(yocto);
   const whole = y / 10n ** 24n;
-  const frac = (y % 10n ** 24n).toString().padStart(24, "0").slice(0, 5).replace(/0+$/, "");
+  const frac = (y % 10n ** 24n).toString().padStart(24, "0").slice(0, 6).replace(/0+$/, "");
   return frac ? `${whole}.${frac}` : whole.toString();
 }
 /** Time left of a parent's rest after a birth, in words; null when it is rested. */
@@ -81,7 +81,12 @@ export function BreedClient({ studs, latest }: { studs: Stud[]; latest: Birth })
   const [readyOnly, setReadyOnly] = useState(false);
   const [sheet, setSheet] = useState<Stud | null>(null);
 
-  useEffect(() => { setNow(Date.now()); view<Fees>("get_config", {}).then(setCfg).catch(() => undefined); }, []);
+  // the fees, read again after a moment if the first read fails (the bill waits on them)
+  useEffect(() => {
+    setNow(Date.now());
+    const read = (tries: number) => view<Fees>("get_config", {}).then(setCfg).catch(() => { if (tries > 0) setTimeout(() => read(tries - 1), 2500); });
+    read(4);
+  }, []);
 
   const loadMine = async () => {
     const s = loadSession();
@@ -99,6 +104,12 @@ export function BreedClient({ studs, latest }: { studs: Stud[]; latest: Birth })
     for (const [id, fee] of Object.entries(mineFees)) if (fee && !base.some((s) => s.pet.id === id)) { const p = mine?.find((m) => m.id === id); if (p) base.push({ pet: p, fee }); }
     return base;
   }, [studs, mineFees, mine]);
+  // /breed?pair=ID (a pet's Family card): open the sheet for that pet once the rack is known
+  useEffect(() => {
+    const id = new URLSearchParams(window.location.search).get("pair");
+    const s = id ? rack.find((x) => x.pet.id === id) : null;
+    if (s) setSheet(s);
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
   const kinds = SPECIES.filter((k) => rack.some((s) => s.pet.species === k));
   const shown = rack
     .filter((s) => species === "all" || s.pet.species === species)
@@ -202,7 +213,7 @@ export function BreedClient({ studs, latest }: { studs: Stud[]; latest: Birth })
 
       {(!wallet.account || (mine && mine.filter((m) => !m.guest).length === 0)) && <Practice />}
 
-      <Listings mine={mine} fees={mineFees} onChanged={(id, fee) => { setMineFees((m) => ({ ...m, [id]: fee })); void loadMine(); router.refresh(); }} onError={setError} />
+      <Listings mine={mine} fees={mineFees} onChanged={(id, fee) => { if (fee !== undefined) setMineFees((m) => ({ ...m, [id]: fee })); void loadMine(); router.refresh(); }} onError={setError} />
 
       <section className="wrap br-rules" aria-label="How the dice fall">
         <span className="title">How the dice fall</span>
@@ -273,7 +284,7 @@ function PairSheet({ stud, mine, cfg, now, onClose, onFee }: { stud: Stud; mine:
           child = list.filter((p) => !before.has(p.id)).sort((a, b) => Number(b.id) - Number(a.id))[0]?.id ?? null;
         }
       }
-      if (!child) throw new Error("The pup was born, but hasn't shown up yet. Open My pets in a moment.");
+      if (!child) throw new Error("The breeding was sent, but the pup hasn't shown up yet. Check My pets in a minute before trying again.");
       router.push(`/pet/${child}?born=1`);
     } catch (e) {
       setErr(describeTxError(e, "The breeding did not go through"));
@@ -358,7 +369,7 @@ function PairSheet({ stud, mine, cfg, now, onClose, onFee }: { stud: Stud; mine:
 /** Your pets as listings: open one to breeding with a fee, change it, or take it down (taking it down
     always works once pets v16 is live; before, a sleeping pet can't be unlisted). Guest pets sign with
     their own key in this browser. */
-function Listings({ mine, fees, onChanged, onError }: { mine: Mine[] | null; fees: Record<string, string | null>; onChanged: (id: string, fee: string | null) => void; onError: (e: string | null) => void }) {
+function Listings({ mine, fees, onChanged, onError }: { mine: Mine[] | null; fees: Record<string, string | null>; onChanged: (id: string, fee: string | null | undefined) => void; onError: (e: string | null) => void }) {
   const wallet = useWallet();
   const [draft, setDraft] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState<string | null>(null);
@@ -372,9 +383,14 @@ function Listings({ mine, fees, onChanged, onError }: { mine: Mine[] | null; fee
       const yocto = open ? nearToYocto(typed) : null;
       if (yocto !== null && BigInt(yocto) < MIN_STUD_FEE) throw new Error("Ask at least 0.001 NEAR");
       const args = { pet_id: p.id, fee: yocto };
-      if (p.guest) await guestCall(PETS, "set_stud_fee", args, "30 Tgas");
-      else await wallet.call(PETS, "set_stud_fee", args, "1", "30000000000000");
-      onChanged(p.id, yocto);
+      if (p.guest) {
+        // the relay may answer before it knows the outcome: read the pets again rather than assume it landed
+        await guestCall(PETS, "set_stud_fee", args, "30 Tgas");
+        onChanged(p.id, undefined);
+      } else {
+        await wallet.call(PETS, "set_stud_fee", args, "1", "30000000000000");
+        onChanged(p.id, yocto);
+      }
     } catch (e) {
       onError(describeTxError(e, open ? "Could not open the pet to breeding" : "Could not take the listing down"));
     } finally {
@@ -398,7 +414,8 @@ function Listings({ mine, fees, onChanged, onError }: { mine: Mine[] | null; fee
       <div className="br-mylist">
         {(mine ?? []).map((p) => {
           const fee = feeOf(p);
-          const blocked = p.level < 2 ? `Can be listed from level 2 (it's level ${p.level})` : p.mood === "asleep" && !fee ? "Asleep: feed it before listing" : null;
+          const asleep = p.mood === "asleep";
+          const blocked = p.level < 2 && !fee ? `Can be listed from level 2 (it's level ${p.level})` : asleep && !fee ? "Asleep: feed it before listing" : null;
           return (
             <article key={p.id} className="br-own" data-open={!!fee}>
               <span className="br-own__room" style={{ backgroundImage: `url(${roomOf(p.species)})` }}>
@@ -413,15 +430,16 @@ function Listings({ mine, fees, onChanged, onError }: { mine: Mine[] | null; fee
                   <span className="small br-own__why">{blocked}</span>
                 ) : (
                   <>
-                    <label className="br-own__fee">
+                    {asleep && <span className="small br-own__why">Asleep: feed it to change the fee or take the listing down.</span>}
+                    {!asleep && <label className="br-own__fee">
                       <span className="small muted">Fee</span>
                       <input className="input num" inputMode="decimal" value={draft[p.id] ?? (fee ? nearStr(fee) : "0.05")} onChange={(e) => setDraft((d) => ({ ...d, [p.id]: e.target.value }))} aria-label={`${p.name}'s fee in NEAR`} />
                       <span className="small muted">NEAR</span>
-                    </label>
-                    <div className="row" style={{ gap: 8, flexWrap: "wrap" }}>
+                    </label>}
+                    {!asleep && <div className="row" style={{ gap: 8, flexWrap: "wrap" }}>
                       <Button onClick={() => save(p, true)} disabled={busy !== null}>{busy === p.id ? "Saving…" : fee ? "Update fee" : "Open to breeding"}</Button>
                       {fee && <Button variant="secondary" onClick={() => save(p, false)} disabled={busy !== null}>Close listing</Button>}
-                    </div>
+                    </div>}
                   </>
                 )}
               </div>

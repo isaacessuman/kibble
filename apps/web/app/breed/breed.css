@@ -42,7 +42,7 @@
 .br-head{display:flex;align-items:baseline;justify-content:space-between;gap:12px;flex-wrap:wrap}
 .br-head h2{margin:0}
 .br-filters{display:flex;gap:8px;flex-wrap:wrap}
-.br-filters .chip{min-height:40px}
+.br-filters .chip{min-height:44px}
 .br-rack{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,290px),1fr));gap:20px}
 .br-stud{display:flex;flex-direction:column;padding:10px;border-radius:30px;background:var(--cream-000);border:1px solid var(--cream-200);box-shadow:0 10px 28px rgba(31,26,46,.07);min-width:0}
 .br-stud__room,.br-own__room{position:relative;display:block;aspect-ratio:4/3;border-radius:22px;overflow:hidden;background-size:cover;background-position:center;background-color:var(--cream-100)}
@@ -56,7 +56,7 @@
 .br-stud__fee{display:flex;align-items:center;gap:8px}
 .br-fee{display:inline-flex;align-items:center;padding:4px 12px;border-radius:999px;background:var(--gold-soft);font-weight:800;font-variant-numeric:tabular-nums}
 .br-stud__body>.br-stud__go{align-self:stretch;width:auto;min-height:48px;justify-content:center}
-.br-link{background:none;border:0;padding:0 4px;min-height:32px;font:inherit;font-weight:800;color:var(--kibble-deep);text-decoration:underline;cursor:pointer}
+.br-link{background:none;border:0;padding:0 4px;min-height:44px;font:inherit;font-weight:800;color:var(--kibble-deep);text-decoration:underline;cursor:pointer}
 
 /* the pairing sheet */
 .br-sheet{border:0;padding:0;border-radius:32px;width:min(560px,calc(100% - 24px));max-height:calc(100dvh - 24px);background:var(--cream-000);color:var(--ink);box-shadow:0 24px 64px rgba(31,26,46,.3)}

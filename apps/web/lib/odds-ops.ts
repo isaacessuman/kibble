@@ -12,7 +12,7 @@ import { arenaCall, arenaDraws, commitDuelRiddle, commitPosted, drawHold, duelsF
 import { dropSnapUnlessOpened, snapLevel, snapLevels, snapshot, snapKey } from "./odds-snap";
 import { BARRED_CAP, fitBarred } from "./odds-field";
 import { duelIdFromOutcome } from "./guard-rules";
-import { deleteDoc, getDoc, insertDoc, putDoc } from "./db";
+import { deleteDoc, getDoc, insertDoc, putDoc, releaseLease, takeLease } from "./db";
 import { sendTelegram } from "./telegram";
 import { poolMode } from "./odds";
 import { DUEL_B, RIDDLE_B, SEASON_B, takesOpening, type Opening, tournamentB, book, clarify, marketForDuel, finalize, live, markets, notesStrict, openDuelMarket, openRiddleMarket, takesDraw, riddleSeal2, riddleSeal3, openSeasonMarket, openTournamentMarket, payPet, resolveDuel, refereeOf, heldBond, releaseBond, resolveRiddleSigned, resolveRiddlePanel, resolveTournament, commitRiddle as commitOnChain, sealHeld, sealRiddle, signedMode, upgrade10, judgesReady, voidStale, ODDS, type Market } from "./odds";
@@ -641,6 +641,19 @@ async function commitRiddle(marketId: string, now: number): Promise<void> {
     fails this pass doesn't hold up the next. A market that was never committed can't settle and
     voids a day after its close. */
 async function riddleClose(now: number, all: Market[]): Promise<string | null> {
+  // one settle at a time: a retry knocked while the hour's pass is still settling waits its turn rather
+  // than asking the pet and the judges a second time (each ask is paid)
+  const lease = "misc-riddle-close-lease";
+  const held = await takeLease(lease, 110_000).catch(() => false as const);
+  if (!held) return "riddle settle already running";
+  try {
+    return await riddleCloseHeld(now, all);
+  } finally {
+    await releaseLease(lease, held).catch(() => undefined);
+  }
+}
+
+async function riddleCloseHeld(now: number, all: Market[]): Promise<string | null> {
   const due = all.filter((x) => x.kind.kind === "riddle" && x.status === "open" && !x.proposal && now >= ms(x.close_at) && now < ms(x.close_at) + 86_400_000)
     .sort((a, b) => ms(a.close_at) - ms(b.close_at) || Number(a.id) - Number(b.id));
   const notes: string[] = [];
@@ -1048,7 +1061,8 @@ async function holds(now: number): Promise<string | null> {
     market unsettled: it never re-runs the bells, alerts or fees, so a retry can't send those twice. */
 export async function riddleSettleTick(now = Date.now()): Promise<string> {
   if (!(await live().catch(() => false))) return "odds not deployed";
-  const all = await markets(false).catch(() => [] as Market[]);
+  // a failed read is a failed step (so the clock tries again), never "nothing to settle"
+  const all = await markets(false);
   return (await riddleClose(now, all).catch((e: unknown) => `riddle settle failed: ${e instanceof Error ? e.message.slice(0, 80) : "?"}`)) ?? "no riddle market to settle";
 }
 

@@ -18,7 +18,11 @@ export default async (req: Request) => {
   }
   const site = Netlify.env.get("URL") ?? "https://playkibble.com";
   const body = (await req.json().catch(() => ({}))) as { job?: string; force?: boolean };
+  // a background function is stopped at 15 minutes: no new knock starts past 13, so the run ends on its own
+  // and whatever is left is done next hour
+  const started = Date.now();
   const knock = async (path: string) => {
+    if (Date.now() - started > 13 * 60_000) { console.log(path, "skipped: out of time this run"); return { status: 0, text: "out of time" }; }
     const t = Date.now();
     const r = await fetch(`${site}${path}`, { method: "POST", headers: { "x-day-secret": secret } }).catch((e: unknown) => ({ status: 0, text: async () => String(e) }));
     const text = (await r.text()).slice(0, 4000);
@@ -57,7 +61,7 @@ export default async (req: Request) => {
       // an hour later
       // (the riddle step alone, so the bells, alerts and fees of the odds pass are never run twice; a 502 from
       // the request's own cut-off waits 30 s, past the pass still finishing)
-      for (let i = 0; step === "odds" && i < 3 && (status !== 200 || /riddle market \d+: (?!cracked|missed|never committed)/.test(text)); i++) {
+      for (let i = 0; step === "odds" && i < 3 && text !== "out of time" && (status !== 200 || /riddle market \d+: (?!cracked|missed|never committed)/.test(text)); i++) {
         await new Promise((r) => setTimeout(r, status === 200 ? 5_000 : 30_000));
         ({ status, text } = await knock(`/api/town/hunger?step=oddsriddle`));
       }

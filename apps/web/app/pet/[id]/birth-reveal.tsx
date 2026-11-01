@@ -13,11 +13,12 @@ export function BirthReveal({ pet, parents }: { pet: Pet; parents: { id: string;
   useEffect(() => {
     const url = new URL(window.location.href);
     if (url.searchParams.get("born") !== "1" || !parents) return;
-    setOpen(true);
+    // only a pup born today: an old link (or one shared on) opens the pet's page as usual
+    if (pet.ageDays === 0) setOpen(true);
     void fetch(`/api/pet/${pet.id}/born`, { method: "POST" }).catch(() => undefined);
     url.searchParams.delete("born");
     try { window.history.replaceState(null, "", url.pathname + url.search + url.hash); } catch { /* ignore */ }
-  }, [pet.id, parents]);
+  }, [pet.id, pet.ageDays, parents]);
   useEffect(() => { if (open) ref.current?.showModal(); }, [open]);
   if (!open || !parents) return null;
   const from = (s: string) => parents.filter((p) => p.species === s).map((p) => p.name);
@@ -33,10 +34,10 @@ export function BirthReveal({ pet, parents }: { pet: Pet; parents: { id: string;
       <div className="born__card">
         <h2 id="born-title" className="display-md">{pet.name} is born!</h2>
         <p className="body muted" style={{ margin: 0 }}>
-          A {pet.species} with the {pet.personality} personality, child of {parents.map((p) => p.name).join(" and ")}, minted to you on NEAR.
+          A {pet.species} with the {pet.personality} personality, child of {parents.map((p) => p.name).join(" and ")}, minted on NEAR{pet.owner ? ` to ${pet.owner}` : ""}.
         </p>
         <div className="born__chips">
-          <span>Level 1</span>
+          <span>Level {pet.level}</span>
           <span>{like.length === 2 ? `A ${pet.species} like both parents` : like.length === 1 ? `A ${pet.species} like ${like[0]}` : `A ${pet.species}`}</span>
           <span>{pet.trait ? (pet.trait === "comet" ? "Born with a comet mark" : `Rare: ${pet.trait}`) : "No rare trait"}</span>
         </div>

@@ -18,12 +18,18 @@ export default async function Breed() {
     const pets = await withOwners(studs.map((s) => s.pet));
     // the latest birth: the newest pet with parents, read from the newest ids down (a few past the
     // supply, for ids freed by retired pets)
+    // in batches of ten at once, newest first, at most 60 ids back; none read when the supply is unknown
     let latest: Birth = null;
-    for (let id = total + 6; id > 0 && id > total - 24 && !latest; id--) {
-      const v = await getPetView(String(id)).catch(() => null);
-      if (!v?.parents) continue;
+    let found: Awaited<ReturnType<typeof getPetView>> = null;
+    for (let top = total + 10; total > 0 && top > Math.max(0, total - 50) && !found; top -= 10) {
+      const ids = Array.from({ length: 10 }, (_, k) => top - k).filter((id) => id > 0);
+      const views = await Promise.all(ids.map((id) => getPetView(String(id)).catch(() => null)));
+      found = views.find((v) => v?.parents) ?? null;
+    }
+    if (found?.parents) {
+      const v = found;
       const child = fromView(v);
-      const [a, b] = await Promise.all(v.parents.map((p) => getPetView(p).then((x) => (x ? fromView(x) : null), () => null)));
+      const [a, b] = await Promise.all(v.parents!.map((p) => getPetView(p).then((x) => (x ? fromView(x) : null), () => null)));
       const story = (await loadMemory(child.id).catch(() => null))?.summary ?? "";
       latest = { child: { ...child, memory: story }, a, b };
     }

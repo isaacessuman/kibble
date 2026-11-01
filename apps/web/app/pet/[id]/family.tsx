@@ -41,9 +41,10 @@ export async function Family({ petId, petName, studFee }: { petId: string; petNa
           <div className="row" style={{ gap: 12, flexWrap: "wrap" }}>{fam.children.slice(0, 12).map((id) => <Tile key={id} id={id} />)}</div>
         </div>
       )}
-      <div className="row" style={{ gap: 8, flexWrap: "wrap" }}>
-        <Link className="kb-btn kb-btn--primary" href="/breed#partners">Find a match</Link>
-        <Link className="kb-btn kb-btn--secondary" href="/breed#listing">{studFee ? "Manage listing" : "Open to breeding"}</Link>
+      {/* for anyone: pair with this pet when it is open to breeding, or find it a match; its owner lists it on /breed */}
+      <div className="row fam__go">
+        {studFee && <Link className="kb-btn kb-btn--primary" href={`/breed?pair=${petId}`}>{`Pair with ${petName}`}</Link>}
+        <Link className={`kb-btn ${studFee ? "kb-btn--secondary" : "kb-btn--primary"}`} href="/breed#partners">{studFee ? "See every pet open to breeding" : "The nursery"}</Link>
       </div>
     </div>
   );

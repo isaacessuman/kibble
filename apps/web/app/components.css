@@ -942,3 +942,6 @@ a.card:hover{translate:0 -4px;box-shadow:0 22px 44px rgba(31,26,46,.14)}
   /* links inside a sentence: a taller tap area without moving the text (inline padding doesn't change the line) */
   p a, .body a, .body-lg a, .small a, li a { padding-block: 12px; margin-block: -12px; }
 }
+
+/* every button counts its padding and border inside its size, so a 44 px minimum is 44 px, not 76 */
+.kb-btn, .chip, .kb-nav__wallet, .kb-nav__theme, .kb-town__tool, .kb-town__clock { box-sizing: border-box; }

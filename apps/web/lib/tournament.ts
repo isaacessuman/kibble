@@ -448,13 +448,21 @@ async function giveXp(week: string, claim: Pay): Promise<Pay> {
     const p = v as { level?: number; xp?: number } | null;
     return p && typeof p.level === "number" && typeof p.xp === "number" ? ([p.level, p.xp] as [number, number]) : null;
   }, () => null);
+  // a pet's XP over its whole life, from its level and the XP into it (contracts/pets pet.rs xp_to_next:
+  // 40 + 20 per level past the first, the leftover carried over a level-up), so a level-up is no false "landed"
+  const total = ([level, xp]: [number, number]) => { let t = xp; for (let l = 1; l < level; l++) t += 40 + 20 * (l - 1); return t; };
   const give = async (slot: "champion" | "finalist", pet: string, n: number): Promise<boolean> => {
     const was = base[slot];
     if (was) {
       // a send before this one may have landed with its answer lost: look before sending again
       const now = await levelOf(pet);
       if (!now) return false;
-      if (now[0] > was[0] || (now[0] === was[0] && now[1] >= was[1] + n)) return true;
+      if (total(now) >= total(was) + n) return true;
+      // not landed: the next send is checked against today's XP, not the first try's (the pet may have
+      // earned XP of its own since, which must never count as the prize)
+      base[slot] = now;
+      const saved = await putDoc(payKey(week), "misc", { ...claim, xp, xpBase: base }).then(() => true, () => false);
+      if (!saved) return false;
     } else {
       const now = await levelOf(pet);
       if (!now) return false;
@@ -463,7 +471,15 @@ async function giveXp(week: string, claim: Pay): Promise<Pay> {
       const saved = await putDoc(payKey(week), "misc", { ...claim, xp, xpBase: base }).then(() => true, () => false);
       if (!saved) return false;
     }
-    return brainForPets().call(PETS, "add_xp", { pet_id: pet, xp: n }, { gas: "30 Tgas" }).then(() => true, () => false);
+    return brainForPets().call(PETS, "add_xp", { pet_id: pet, xp: n }, { gas: "30 Tgas" }).then(() => true, async (e: unknown) => {
+      // the contract refused it (the day's XP spent, say): nothing landed, so the next try takes a fresh
+      // look rather than comparing against this one; a lost answer (a timeout) keeps the look
+      if (/panicked|ExecutionError|FunctionCallError|Smart contract/i.test(e instanceof Error ? e.message : String(e))) {
+        delete base[slot];
+        await putDoc(payKey(week), "misc", { ...claim, xp, xpBase: base }).catch(() => undefined);
+      }
+      return false;
+    });
   };
   if (!xp.champion) xp.champion = await give("champion", claim.champion, XP_CHAMPION);
   if (!xp.finalist) xp.finalist = !claim.finalist || claim.finalist === claim.champion ? true : await give("finalist", claim.finalist, XP_FINALIST);
@@ -533,6 +549,8 @@ export async function retryPrizes(_now = Date.now()): Promise<string | null> {
   const notes: string[] = [];
   for (const { key, data: c } of rows) {
     const week = key.slice("misc-tournament-paid-".length);
+    // one week's failed read never stops the others
+    try {
     if (c.state === "paid" && c.champion) {
       // XP that failed to land is given again; an XP-only week paid before the contract took an award
       // of 0 gets its champion's title
@@ -554,6 +572,9 @@ export async function retryPrizes(_now = Date.now()): Promise<string | null> {
     else if (r === "failed") notes.push(`${week}: prize failed again`);
     else if (r === "review") notes.push(`${week}: prize needs a check`);
     else if (r === "no-prize") notes.push(`${week}: market void, no prize`);
+    } catch (e) {
+      notes.push(`${week}: skipped this hour (${e instanceof Error ? e.message.slice(0, 60) : "read failed"})`);
+    }
   }
   return notes.length ? notes.join("; ") : null;
 }
@@ -585,7 +606,9 @@ async function finish(run: Run): Promise<Tournament> {
   // hourly retryPrizes once its dispute window is over). No market, no prize: nothing to check it by
   t.marketId = (oddsMarket ?? (await tournamentMarketOf(week).catch(() => null)))?.id ?? null;
   if (t.champion && t.marketId) {
-    await insertDoc(payKey(week), "misc", { state: "waiting", at: Date.now(), champion: t.champion, finalist: t.finalist, marketId: t.marketId } satisfies Pay).catch(() => false);
+    // the prize the week was played for goes on the claim at once, so a payout before the week's record is
+    // written still pays it (not the current setting)
+    await insertDoc(payKey(week), "misc", { state: "waiting", at: Date.now(), champion: t.champion, finalist: t.finalist, marketId: t.marketId, ...(t.prize ? { amount: t.prize } : {}) } satisfies Pay).catch(() => false);
     t.paid = (await settlePrize(week)) === "paid";
     const claim = await getDoc<Pay>(payKey(week)).catch(() => null);
     if (claim?.state === "paid") t.champion = claim.champion;

@@ -12,6 +12,8 @@ const S = vi.hoisted(() => ({
   xpFails: 0,
   /** add_xp sends that land on chain but whose answer is lost (an RPC timeout after the block) */
   xpLostAnswers: 0,
+  /** add_xp sends the contract refuses (the day's XP spent) */
+  xpRefused: 0,
   xp: new Map<string, number>(),
   prize: "0",
 }));
@@ -33,6 +35,7 @@ vi.mock("./near", () => ({
     call: async (_c: string, method: string, args: Record<string, unknown>) => {
       S.calls.push({ method, args });
       if (method === "add_xp" && S.xpFails > 0) { S.xpFails--; throw new Error("RPC timeout"); }
+      if (method === "add_xp" && S.xpRefused > 0) { S.xpRefused--; throw new Error("Smart contract panicked: The brain's XP for this pet is spent today"); }
       if (method === "add_xp") {
         S.xp.set(String(args.pet_id), (S.xp.get(String(args.pet_id)) ?? 0) + Number(args.xp));
         if (S.xpLostAnswers > 0) { S.xpLostAnswers--; throw new Error("RPC timeout"); }
@@ -69,7 +72,7 @@ const claim = () => S.db.get("misc-tournament-paid-2026-W45") as { state: string
 const calls = (m: string) => S.calls.filter((c) => c.method === m);
 
 beforeEach(() => {
-  S.db.clear(); S.calls = []; S.awardedTo = null; S.takesZero = true; S.xpFails = 0; S.xpLostAnswers = 0; S.xp.clear(); S.prize = "0";
+  S.db.clear(); S.calls = []; S.awardedTo = null; S.takesZero = true; S.xpFails = 0; S.xpLostAnswers = 0; S.xpRefused = 0; S.xp.clear(); S.prize = "0";
   S.db.set("misc-tournament-paid-2026-W45", { state: "waiting", at: 0, champion: "3", finalist: "5", marketId: "22" });
 });
 
@@ -112,6 +115,25 @@ describe("the XP-only Sunday prize", () => {
     expect(claim().xp).toEqual({ champion: true, finalist: true });
     expect(calls("add_xp").filter((c) => c.args.pet_id === "3")).toHaveLength(1);
     expect(S.xp.get("3")).toBe(40);
+  });
+
+  it("sends the XP again when it was refused, even if the pet earned XP of its own since", async () => {
+    S.xpRefused = 1; // the champion's day of XP is spent: the contract refuses the 40
+    await retryPrizes();
+    expect(claim().xp).toEqual({ champion: false, finalist: true });
+    S.xp.set("3", (S.xp.get("3") ?? 0) + 50); // the next day it thinks, eats and duels: 50 XP of its own
+    await retryPrizes();
+    expect(claim().xp).toEqual({ champion: true, finalist: true });
+    expect(S.xp.get("3")).toBe(90); // its own 50 and the prize's 40, never the 50 mistaken for the prize
+  });
+
+  it("counts a level-up from the pet's own XP as nothing landed", async () => {
+    S.xpFails = 1; // answer lost, nothing landed (an RPC failure before the send)
+    await retryPrizes();
+    S.xp.set("3", (S.xp.get("3") ?? 0) + 10); // a little XP of its own, short of the 40
+    await retryPrizes();
+    expect(calls("add_xp").filter((c) => c.args.pet_id === "3")).toHaveLength(2);
+    expect(S.xp.get("3")).toBe(50);
   });
 
   it("pays what the week was played for, even if the setting changed since", async () => {

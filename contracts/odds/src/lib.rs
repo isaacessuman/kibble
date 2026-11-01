@@ -1988,7 +1988,7 @@ impl Contract {
         if !kept.is_empty() {
             log!("EVENT_JSON:{}", serde_json::json!({"standard":"kibble-odds","version":"1.0.0","event":"panel_kept","data":{"id":market_id,"panels":kept,"why":"two judges would share a model"}}));
         }
-        require!(!changed.is_empty(), "This market's signers are already the ones in force");
+        require!(!changed.is_empty(), if kept.is_empty() { "This market's signers are already the ones in force" } else { "Nothing to move: this market's judges stay as pinned, since the keys in force would put two of them on one model" });
         log!("EVENT_JSON:{}", serde_json::json!({"standard":"kibble-odds","version":"1.0.0","event":"signers_repinned","data":{"id":market_id,"roles":changed}}));
     }
 

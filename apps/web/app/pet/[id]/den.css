@@ -152,4 +152,5 @@ a.den__vital:hover,a.den__vital:focus-visible{background:var(--cream-100)}
 .fam__tile{display:flex;flex-direction:column;align-items:center;gap:4px;width:92px;text-decoration:none;color:var(--ink);font-weight:800;font-size:14px}
 .fam__tile img{width:72px;height:72px;border-radius:50%;background:var(--mint-soft);object-fit:contain}
 .fam__open{padding:5px 12px;border-radius:999px;background:var(--mint-soft);font-weight:800;font-size:13px}
-.fam .kb-btn{min-height:44px}
+.fam__go{gap:8px;flex-wrap:wrap;align-items:center}
+.fam__go .kb-btn{min-height:44px;height:auto;flex:0 0 auto}

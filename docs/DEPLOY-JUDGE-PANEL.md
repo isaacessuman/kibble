@@ -179,13 +179,21 @@ and no migration.
     in force or waiting out its day. A panel therefore always has three different models.
   - `repin_signers` no longer fails the whole call when a panel's new pins would share a model. That panel
     keeps its old pins and the call logs `panel_kept`; the pet-answer and referee keys still move.
+  - Rotating models: a seat can always take a new key on its own model. Swapping two seats' models
+    (A and B) is refused directly; move one seat to a fourth model first, then the other, then back,
+    each change waiting out its day.
 - **Pets v16.**
   - Unlisting (`set_stud_fee` with no fee) skips the level and awake checks, so an owner can always take
     a listing down, including for a sleeping pet.
   - A market crowned with an award of 0 (an XP-only Sunday) can be topped up once to a NEAR prize, for
     the same champion only, with no second title. A market paid in NEAR stays final.
   - The amount of each award is now kept under a new storage key, `AwardAmounts`, appended to the enum.
-    Awards made before v16 have no amount on record, so they can't be topped up.
+    Awards made before v16 have no amount on record, so they can't be topped up. A new view,
+    `award_amount_of(market_id)`, says what a market's award paid ("0" means it can still be topped up once).
+  - The app never sends a top-up by itself: its hourly pass only crowns XP-only weeks with 0. A top-up is
+    a deliberate `award` call from the brain for the same champion. It goes into the champion's bowl,
+    so if the pet was sold since, the buyer gets it.
+  - Deploy v16 before an XP-only week you may want to top up is crowned: a crowning made on v15 is final.
 
 **What doesn't change.** No stored struct changed and no migration is needed. Every existing view and
 method keeps its arguments. Markets already open keep their pins.
