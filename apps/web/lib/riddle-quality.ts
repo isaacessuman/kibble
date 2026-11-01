@@ -51,7 +51,10 @@ export async function refreshRiddleStats(now = Date.now()): Promise<Record<strin
     }
     stats.at = now;
     if (read) await putDoc(STATS_KEY, "misc", stats);
-    const quality = judgeBank(all, stats, await riddleReview(), now);
+    // the duel pools are built from the checked bank only (lib/duel-pool-versions.ts): held to the floor too
+    const { checkedBank } = await import("./riddle-factory");
+    const checked = await checkedBank().then((b) => new Set(b.map((r) => r.id)), () => null);
+    const quality = judgeBank(all, stats, await riddleReview(), now, checked ? [checked] : []);
     await putDoc(QUALITY_KEY, "misc", quality);
     return { counted: read, plays, waiting: Math.max(0, duels.length + sundays.length - read), riddles: Object.keys(stats.riddles).length, retired: Object.keys(quality.retired).length, refiled: Object.keys(quality.difficulty).length };
   } finally {

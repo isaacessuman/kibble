@@ -370,6 +370,7 @@ type CrowdState = { watching: number; cheers: { a: number; b: number }; picks: {
 function CrowdBar({ duelId, A, B, live, pickOpen, winner, market }: { duelId: number; A: Lite; B: Lite; live: boolean; pickOpen: boolean; winner: Side | "draw" | null; market?: string | null }) {
   const [c, setC] = useState<CrowdState | null>(null);
   const [burst, setBurst] = useState<{ a: number; b: number }>({ a: 0, b: 0 });
+  const [pickNote, setPickNote] = useState<string | null>(null);
   const viewer = useRef<string>("");
   const post = (body: Record<string, unknown>) => fetch(`/api/duel/${duelId}/crowd`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ viewer: viewer.current, ...body }) }).catch(() => undefined);
   useEffect(() => {
@@ -388,7 +389,13 @@ function CrowdBar({ duelId, A, B, live, pickOpen, winner, market }: { duelId: nu
   const draws = c.picks.draw ?? 0;
   const total = c.picks.a + c.picks.b + draws;
   const pct = (s: Side | "draw") => (total ? Math.round(((s === "draw" ? draws : c.picks[s]) / total) * 100) : s === "draw" ? 0 : 50);
-  const doPick = async (s: Side | "draw") => { setC({ ...c, mine: s, picks: { ...c.picks, draw: draws, [s]: (s === "draw" ? draws : c.picks[s]) + 1 } }); await post({ action: "pick", side: s }); };
+  const doPick = async (s: Side | "draw") => {
+    const before = c;
+    setC({ ...c, mine: s, picks: { ...c.picks, draw: draws, [s]: (s === "draw" ? draws : c.picks[s]) + 1 } });
+    // one pick per connection: a refused pick is taken back and says why
+    const r = await fetch(`/api/duel/${duelId}/crowd`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ viewer: viewer.current, action: "pick", side: s }) }).catch(() => null);
+    if (r && r.status === 409) { const d = (await r.json().catch(() => ({}))) as { error?: string }; setC(before); setPickNote(d.error ?? "Picks are closed."); }
+  };
   const doCheer = (s: Side) => { setBurst((b) => ({ ...b, [s]: b[s] + 1 })); void post({ action: "cheer", side: s }); };
   const called = winner && c.mine ? c.mine === winner : null;
   return (
@@ -418,6 +425,7 @@ function CrowdBar({ duelId, A, B, live, pickOpen, winner, market }: { duelId: nu
           <span className="small muted">both miss a round, or both right three times</span>
         </div>
       )}
+      {pickNote && <span className="sp-fine" role="status">{pickNote}</span>}
       <span className="sp-fine">{pickOpen ? "Free and just for fun: no NEAR. Picks close when the riddle is drawn." : live ? "Picks closed when the riddle was drawn." : "Free picks, no NEAR."}{" "}Want real stakes? <a href={market ? `/predict?m=${market}` : "/predict"}>Kibble Odds</a>.</span>
     </section>
   );

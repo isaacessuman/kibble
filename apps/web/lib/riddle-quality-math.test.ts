@@ -114,3 +114,23 @@ describe("a pet's record by category", () => {
     expect(categoryRecord(s.pets["2"], cat)["word play"]).toEqual({ right: 1, total: 2 });
   });
 });
+
+describe("pools keep their floor when riddles move", () => {
+  const hit = (n: number, right: number) => ({ draws: n, rightA: right, rightB: right, bothRight: right, noneRight: n - right, judged: n, judgeWrongButMatches: 0, judgeRightButNoMatch: 0 });
+  it("keeps an easy pool's own riddles when moving them would leave it short", () => {
+    // 14 easy riddles that every pet solves... and 13 measured as hard: only 2 may leave the easy pool
+    const bank = Array.from({ length: 14 }, (_, i) => ({ id: `e${i}`, difficulty: 1 })).concat(Array.from({ length: 14 }, (_, i) => ({ id: `h${i}`, difficulty: 3 })));
+    const stats = { ...emptyStats(), riddles: Object.fromEntries(bank.map((r) => [r.id, r.id.startsWith("e") && Number(r.id.slice(1)) < 13 ? hit(20, 0) : hit(20, 10)])) } as Parameters<typeof judgeBank>[1];
+    const q = judgeBank(bank, stats);
+    const easy = bank.filter((r) => (q.difficulty[r.id] ?? r.difficulty) === 1 && !q.retired[r.id]).length;
+    expect(easy).toBeGreaterThanOrEqual(RULES.minPool);
+  });
+  it("holds a smaller group (the duel bank) to the floor too", () => {
+    const bank = Array.from({ length: 30 }, (_, i) => ({ id: `r${i}`, difficulty: 1 }));
+    const group = new Set(bank.slice(0, 13).map((r) => r.id));
+    const stats = { ...emptyStats(), riddles: Object.fromEntries(bank.map((r) => [r.id, hit(20, 0)])) } as Parameters<typeof judgeBank>[1];
+    const q = judgeBank(bank, stats, {}, Date.now(), [group]);
+    const inGroup = bank.filter((r) => group.has(r.id) && (q.difficulty[r.id] ?? r.difficulty) === 1 && !q.retired[r.id]).length;
+    expect(inGroup).toBeGreaterThanOrEqual(RULES.minPool);
+  });
+});

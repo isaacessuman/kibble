@@ -2,6 +2,8 @@ import { NextResponse } from "next/server";
 import { duelDraw, duelExists, getDuel } from "@/lib/arena";
 import { cheer, crowd, heartbeat, myPick, pick, validViewer, type Pick, type Side } from "@/lib/duel-crowd";
 import { callerIp, rateLimit } from "@/lib/ratelimit";
+import { ipGroup } from "@/lib/guard-rules";
+import { createHmac } from "node:crypto";
 import { swr } from "@/lib/swr";
 
 export const runtime = "nodejs";
@@ -49,7 +51,11 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     // closed once the riddle is drawn: nobody picks after seeing it
     const draw = duel.status === "accepted" ? await duelDraw(id).catch(() => null) : null;
     if (draw?.seed) return NextResponse.json({ error: "Picks closed when the riddle was drawn" }, { status: 409 });
-    return NextResponse.json({ ok: await pick(id, body.viewer, choice).catch(() => false) });
+    const ip = callerIp(req);
+    const addr = createHmac("sha256", process.env.SESSION_SECRET ?? "kibble-crowd").update(ip.includes(":") ? ipGroup(ip) : ip).digest("hex").slice(0, 24);
+    const done = await pick(id, body.viewer, choice, addr).catch(() => false);
+    if (done === "address") return NextResponse.json({ error: "Someone on this connection already picked for this duel" }, { status: 409 });
+    return NextResponse.json({ ok: done });
   }
   return NextResponse.json({ error: "Unknown action" }, { status: 400 });
 }

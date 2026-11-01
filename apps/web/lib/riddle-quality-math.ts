@@ -196,9 +196,12 @@ export function retireReasons(s: RiddleStat | undefined, review?: Review[string]
 /** The difficulty a solve rate shows. */
 export const measuredDifficulty = (rate: number): 1 | 2 | 3 => (rate >= RULES.easyAt ? 1 : rate >= RULES.mediumAt ? 2 : 3);
 
-/** The quality verdict for a bank: retired riddles with reasons, measured difficulties. A pool that would
-    drop under RULES.minPool keeps its least-bad retired riddles (ambiguous ones go first). */
-export function judgeBank(bank: Array<{ id: string; difficulty: number }>, stats: RiddleStats, review: Review = {}, at = Date.now()): RiddleQuality {
+/** The quality verdict for a bank: retired riddles with reasons, measured difficulties. No pool may drop under
+    RULES.minPool riddles in play (or all it has, if fewer), by retirement or by riddles moving to another
+    difficulty: a pool that would keeps its own riddles from moving out first (when the pool they'd go to
+    can spare them), then its least-bad retired riddles (ambiguous ones go first). `groups` are the lists
+    pools are built from (the whole bank for Sundays, the checked bank for duels); each is held to the floor. */
+export function judgeBank(bank: Array<{ id: string; difficulty: number }>, stats: RiddleStats, review: Review = {}, at = Date.now(), groups: Array<Set<string>> = []): RiddleQuality {
   const q: RiddleQuality = { at, v: 1, retired: {}, difficulty: {}, solveRate: {} };
   for (const r of bank) {
     const s = stats.riddles[r.id];
@@ -211,17 +214,30 @@ export function judgeBank(bank: Array<{ id: string; difficulty: number }>, stats
     const why = retireReasons(s, review[r.id]);
     if (why.length) q.retired[r.id] = { reasons: why, draws: s?.draws ?? 0 };
   }
-  // keep every pool playable: put back retired riddles (stats-only ones first, the fewest draws first)
-  for (const d of [1, 2, 3]) {
-    const pool = bank.filter((r) => (q.difficulty[r.id] ?? r.difficulty) === d);
-    let live = pool.filter((r) => !q.retired[r.id]).length;
-    const back = pool.filter((r) => q.retired[r.id]).sort((a, b) => {
+  const lists = [bank, ...groups.map((g) => bank.filter((r) => g.has(r.id)))];
+  const at_ = (r: { id: string; difficulty: number }) => q.difficulty[r.id] ?? r.difficulty;
+  const live = (list: typeof bank, d: number) => list.filter((r) => at_(r) === d && !q.retired[r.id]).length;
+  const floor = (list: typeof bank, d: number) => Math.min(RULES.minPool, list.filter((r) => r.difficulty === d || at_(r) === d).length);
+  // twice over: putting one pool right can only take from pools that could spare it, but a second pass
+  // settles any group the first one touched
+  for (let pass = 0; pass < 2; pass++) for (const list of lists) for (const d of [1, 2, 3]) {
+    // 1. its own riddles stay instead of moving away, while the pool they'd join keeps its floor in every list
+    const leaving = list.filter((r) => r.difficulty === d && at_(r) !== d && !q.retired[r.id]);
+    while (live(list, d) < floor(list, d) && leaving.length) {
+      const r = leaving.shift()!;
+      const to = at_(r);
+      if (lists.some((l) => l.some((x) => x.id === r.id) && live(l, to) - 1 < floor(l, to))) continue;
+      delete q.difficulty[r.id];
+    }
+    // 2. then its least-bad retired riddles come back (one that was also re-filed elsewhere comes back here)
+    const back = list.filter((r) => q.retired[r.id] && (at_(r) === d || r.difficulty === d)).sort((a, b) => {
       const amb = (id: string) => (q.retired[id].reasons.some((x) => x.startsWith("ambiguous")) ? 1 : 0);
       return amb(a.id) - amb(b.id) || q.retired[a.id].draws - q.retired[b.id].draws;
     });
-    while (live < Math.min(RULES.minPool, pool.length) && back.length) {
-      delete q.retired[back.shift()!.id];
-      live++;
+    while (live(list, d) < floor(list, d) && back.length) {
+      const r = back.shift()!;
+      delete q.retired[r.id];
+      if (at_(r) !== d) delete q.difficulty[r.id];
     }
   }
   return q;

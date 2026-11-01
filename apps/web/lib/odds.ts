@@ -186,7 +186,7 @@ export const upgrade10 = (marketId?: string) => view<Upgrade10>("upgrade_10", ma
 export const signedMode = async () => { const u = await upgrade10().catch(() => null); return Boolean(u?.pet_answer && u?.match_referee); };
 /** Commit one match of an upgrade-10 Sunday bracket, in bracket order (the contract checks every proof). */
 export const commitMatch = (marketId: string, round: number, index: number, riddle: RiddleReveal, seals: string[], verdict: SignedCall, a: SignedCall, b: SignedCall, riddleProof?: string[]) =>
-  call("commit_match", { market_id: marketId, round, index, riddle, riddle_seals: seals, verdict: signedCall(verdict), answer_a: signedCall(a), answer_b: signedCall(b), ...(riddleProof ? { riddle_proof: riddleProof } : {}) }, "100 Tgas");
+  call("commit_match", { market_id: marketId, round, index, riddle, riddle_seals: seals, verdict: signedCall(verdict), answer_a: signedCall(a), answer_b: signedCall(b), ...(riddleProof ? { riddle_proof: riddleProof } : {}) }, "200 Tgas"); // 3 signature checks and a Merkle proof; unused gas is refunded
 
 /* Upgrade 14 (contracts/odds/src/draw.rs, lib/riddle-pool.ts): markets open on riddle pools and draw
    their riddles from on-chain randomness after the close. */

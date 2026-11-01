@@ -42,5 +42,10 @@ export async function cheer(duel: number, viewer: string, side: Side): Promise<v
 /** This viewer's own pick, by one read. */
 export const myPick = async (duel: number, viewer: string): Promise<Pick | null> => (await getDoc<{ side: Pick }>(pickKey(duel, viewer)))?.side ?? null;
 
-/** This viewer's pick, once: the first one counts. */
-export const pick = (duel: number, viewer: string, side: Pick) => insertDoc(pickKey(duel, viewer), "misc", { side, at: Date.now() });
+/** This viewer's pick, once: the first one counts. One pick per address too (`addr`, a keyed hash of the
+    caller's address, so no address is stored): a fresh viewer id from the same address can't pick again. */
+export async function pick(duel: number, viewer: string, side: Pick, addr: string): Promise<boolean | "address"> {
+  if (await getDoc(pickKey(duel, viewer)).catch(() => null)) return false;
+  if (!(await insertDoc(`misc-duelcrowd-${duel}-pickaddr-${addr}`, "misc", { at: Date.now() }))) return "address";
+  return insertDoc(pickKey(duel, viewer), "misc", { side, at: Date.now() });
+}

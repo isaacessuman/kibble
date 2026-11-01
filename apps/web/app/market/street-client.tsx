@@ -9,7 +9,7 @@ import { type Pet } from "@/lib/pets";
 /** The pet without its cream ground, so it sits in the stall (lib/looks.ts cut-outs). */
 export const stallArt = (p: Pet) => cutoutFor(p.species, null);
 
-export type StallPet = Omit<DirectoryPet, "view"> & { pet: Pet };
+export type StallPet = Omit<DirectoryPet, "view"> & { pet: Pet; /** held by an open Kibble Odds market until (ms) */ heldUntil?: number | null };
 
 const near = (y: string | bigint | null | undefined) => (y == null ? 0 : Number(BigInt(y) / 10n ** 18n) / 1e6);
 const fmt = (n: number, d = 3) => n.toLocaleString("en-US", { minimumFractionDigits: Math.min(d, 2), maximumFractionDigits: d });
@@ -114,7 +114,9 @@ export function StreetClient({ pets, live, wanted }: { pets: StallPet[]; live: b
               </div>
               <div style={{ display: "flex", flexDirection: "column", gap: 8, alignItems: "flex-end" }}>
                 <span className="ms-tag ms-tag--mint">{(r.mult ?? 0).toFixed(2)}× its kibble</span>
-                <a href={`/market/${r.id}`} className="kb-btn kb-btn--primary">Buy {r.name} · {fmt(r.price ?? 0, 2)} NEAR</a>
+                {r.heldUntil
+                  ? <a href={`/market/${r.id}`} className="kb-btn kb-btn--secondary">In a Kibble Odds market · can be bought from {new Date(r.heldUntil).toUTCString().slice(5, 11)}</a>
+                  : <a href={`/market/${r.id}`} className="kb-btn kb-btn--primary">Buy {r.name} · {fmt(r.price ?? 0, 2)} NEAR</a>}
               </div>
             </div>
           ))}
