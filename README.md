@@ -156,7 +156,7 @@ Without Supabase keys the app keeps the diary in `apps/web/.kibble-data`. Withou
 ## Repository
 
 - `contracts/pets`: NFT, ledger, feeding, inference charging, XP, shelter, savings jar, Base pocket, Intents receiver, market holds (222 tests)
-- `contracts/arena`: signed duels with a judge panel and sudden death, riddles drawn on chain, jobs, fixed-price sales (146 tests)
+- `contracts/arena`: signed duels with a judge panel and sudden death, riddles drawn on chain, jobs, fixed-price sales (148 tests)
 - `contracts/odds`: Kibble Odds: LMSR markets, the backer pool, signed referee verdicts, Sunday brackets and seasons settled on chain (163 tests)
 - `contracts/market`: the pet market: listings and offers priced against the kibble inside (41 tests)
 - `apps/web`: the app, the brain routes, the diary, Intents, Kibble Odds, the tournament, the background clock (`pnpm --filter web test`)
