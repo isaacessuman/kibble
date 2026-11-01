@@ -35,3 +35,19 @@ describe("one wallet-wide sign-in (29 Oct)", () => {
     await expect(requireOwner(old, "1")).rejects.toThrow();
   });
 });
+
+describe("a sale in the middle of a session (1 Nov, the transfer threat model)", () => {
+  it("the seller's live session stops opening the pet the moment the chain says it was sold", async () => {
+    const seller = issueToken({ petId: "*", accountId: "kibble.near", kind: "account", exp: Date.now() + 60 * 60_000 });
+    const pass = issueToken({ petId: "5", accountId: "kibble.near", kind: "owner", exp: Date.now() + 60 * 60_000 });
+    await expect(requireOwner(seller, "5")).resolves.toBeTruthy();
+    await expect(spendMessage("5", pass)).resolves.toMatchObject({ left: -1 });
+    owners["5"] = "buyer.near"; // the pet is sold on chain; both sessions are still unexpired
+    await expect(requireOwner(seller, "5")).rejects.toThrow(/no longer owns/);
+    await expect(requireOwner(pass, "5")).rejects.toThrow(/no longer owns/);
+    await expect(spendMessage("5", pass)).rejects.toThrow(/no longer owns/);
+    // the buyer signs in and is the owner at once
+    const buyer = issueToken({ petId: "*", accountId: "buyer.near", kind: "account", exp: Date.now() + 60_000 });
+    await expect(requireOwner(buyer, "5")).resolves.toMatchObject({ accountId: "buyer.near" });
+  });
+});

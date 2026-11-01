@@ -3710,3 +3710,42 @@ mod signed_duels {
         assert!(spent[1] < 300_000_000_000_000);
     }
 }
+
+/// A job's pet is sold between delivery and acceptance (1 Nov, the transfer threat model): the bounty is
+/// paid to the pet, by its token id, never to an account. So it lands in the bowl of whoever owns the pet
+/// when it is paid, the buyer, and the seller has no claim on it.
+#[test]
+fn a_bounty_paid_after_a_sale_goes_to_the_pet_not_the_seller() {
+    use near_sdk::mock::MockAction;
+    use near_sdk::test_utils::get_created_receipts;
+    let mut c = setup();
+    testing_env!(ctx(alice(), NEAR / 4).build());
+    c.post_job("naming".into(), "briefhash".into());
+    testing_env!(ctx(arena_acct(), 0).build());
+    assert!(c.on_apply_checked(1, "7".into(), Ok(true)));
+    testing_env!(ctx(alice(), 0).build());
+    c.assign(1, "7".into());
+    testing_env!(ctx(brain(), 0).build());
+    c.deliver(1, "outhash".into());
+    // bob sells pet 7 here; the arena keeps no owner for it, so nothing changes on this side
+    testing_env!(ctx(alice(), 0).build());
+    let _ = c.accept(1, 5);
+    let mut credits = vec![];
+    let mut transfers = vec![];
+    for r in get_created_receipts() {
+        for a in r.actions {
+            match a {
+                MockAction::FunctionCallWeight { method_name, args, attached_deposit, .. } if method_name == b"credit" => credits.push((r.receiver_id.clone(), String::from_utf8_lossy(&args).into_owned(), attached_deposit.as_yoctonear())),
+                MockAction::Transfer { deposit, .. } => transfers.push((r.receiver_id.clone(), deposit.as_yoctonear())),
+                _ => {}
+            }
+        }
+    }
+    assert_eq!(credits.len(), 1, "one payment, to the pets contract");
+    let (to, args, amount) = &credits[0];
+    assert_eq!(to.as_str(), c.config.pets.as_str());
+    assert!(args.contains("\"pet_id\":\"7\""), "paid to the pet by its token id: {}", args);
+    assert!(!args.contains(bob().as_str()), "never to the owner's account");
+    assert_eq!(*amount, NEAR / 4 - NEAR / 4 * 500 / 10_000, "the bounty less the 5% fee");
+    assert!(transfers.iter().all(|(to, _)| to != &bob()), "nothing goes to the seller");
+}

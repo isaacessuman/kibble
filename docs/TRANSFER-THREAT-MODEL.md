@@ -53,7 +53,8 @@ Test names are exact. Pets tests are in `contracts/pets/src/tests.rs`, arena tes
 
 ## Open and accepted risks
 
-These risks are either not prevented on chain or not covered by a test.
+These risks are either not prevented on chain or not covered by a test. Items 4, 5, 7 and 8 were closed on
+1 Nov with the tests named; the rest stand.
 
 1. **Pre-signed pocket spends are not prevented, only made visible.** A signature made before the sale is
    still a valid Base transaction after it. The contract can only (a) stop signing while the pet is listed,
@@ -71,27 +72,26 @@ These risks are either not prevented on chain or not covered by a test.
    the seller can keep chatting while the pet is listed. This is capped by `daily_cap` (0.04 NEAR at level
    1, up to 1 NEAR a day), and the money goes to the treasury, not the seller. The buy does not bind the
    bowl balance the buyer saw. `save` is also allowed while listed, but that money stays with the pet.
-4. **No deterministic test of a sale while the payout is in the Paying stage.** In
-   `jar_changes_mid_cycle_are_refused_while_counting_and_wait_for_the_next_cycle_after`, the sale happens in
-   the Waiting stage, after the plan and before the withdraw. That test checks only the ledgers
-   (`assert_covered`) for the sold pet, not who received its payout. The random runs sell at every stage,
-   but they assert conservation, not per-pet destination. A focused test is still missing. It should check
-   that a jar with yield and a bowl withdrawal, sold after page 1 and before its own page, pays yield and
-   returned savings into the bowl the buyer now owns, and that only a pre-plan cash-out reaches the seller.
-5. **Approval clearing on plain `nft_transfer` relies on near-contract-standards.** No pets test asserts
-   `nft_is_approved == false` after `nft_transfer`. It is tested for `link_owner` and `adopt_abandoned`, and
-   on the arena side. Similarly, `a_sale_drops_the_stud_listing` uses `link_owner`, not `nft_transfer`.
+4. **Closed 1 Nov: a sale while the payout is in the Paying stage.** `a_pet_sold_in_the_middle_of_a_payout_pays_its_buyer`
+   sells two pets after page 1 of a 90-jar payout and before their own page. One had asked savings back to
+   its bowl, the other to its owner's wallet before the plan. The yield and returned savings land in the
+   bowls the buyer now owns, and the only NEAR to a wallet is the pre-plan cash-out, to the seller. The
+   seller's `unsave` is refused after the sale, and the buyer's works.
+5. **Closed 1 Nov: approval clearing on plain `nft_transfer`.** `a_plain_transfer_drops_approvals_and_the_stud_listing`
+   approves the arena and lists at stud, transfers with plain `nft_transfer`, and checks that
+   `nft_is_approved` is false, the stud listing is gone, and the seller can't move the pet back.
 6. **Memory kept by the seller.** The memory root, snapshots, prompt root, looks and wardrobe are keyed by
    token and move with it, but only `memory_root` has a transfer test
    (`transfer_moves_the_balance_and_memory_with_the_token`). Anything the seller already read or downloaded
    while they owned the pet (diary, letters, chat history) cannot be taken back.
-7. **Owner sessions have no "sold mid-session" test.** The web test checks a session against a pet the
-   account never owned. A session that was valid becoming invalid after a sale runs the same code path, but
-   no test flips the owner during a session. The cached "no" lasts one minute and only ever refuses, so it
-   cannot extend a seller's access.
-8. **Jobs across a sale are untested.** A bounty paid after the sale goes to the pet's bowl, which is the
-   buyer's. No test covers a sale between `deliver` and `accept` or `claim_job`. Jobs lock nothing on the
-   pet, so a pet with an assigned job can be sold.
+7. **Closed 1 Nov: owner sessions sold mid-session.** `lib/auth-account.test.ts` ("a sale in the middle of a
+   session") flips the owner on chain while the seller's wallet-wide and per-pet sessions are still
+   unexpired. Both are refused at once, and the buyer's new session opens the pet.
+8. **Closed 1 Nov: jobs across a sale.** `a_bounty_paid_after_a_sale_goes_to_the_pet_not_the_seller` (arena)
+   checks that an accepted job pays the pets contract's `credit` by token id and sends nothing to the
+   seller's account. `a_payment_after_a_sale_lands_in_the_buyers_bowl` (pets) checks that the `credit`
+   lands in the bowl the buyer now owns. Jobs still lock nothing, so a pet with an assigned job can be sold;
+   the bounty simply follows the pet.
 9. **Allowances made before the pocket rules.** An ERC-20 allowance granted from a pocket before
    `check_shape` existed would survive a sale. The buyer can cancel it with a USDC `approve(spender, 0)`, but
    the contract does not detect it.
@@ -105,3 +105,6 @@ These risks are either not prevented on chain or not covered by a test.
 - `contracts/arena`: `cargo test -- listing buy sale failed_transfer` gave 11 passed.
 - `apps/web`: `vitest run lib/auth-account.test.ts lib/telegram-letters.test.ts lib/pocket-words.test.ts`
   gave 12 passed.
+- 1 Nov: `contracts/pets` `cargo test a_pet_sold_in_the_middle a_plain_transfer_drops a_payment_after_a_sale`,
+  `contracts/arena` `cargo test a_bounty_paid_after_a_sale`, and `apps/web` `vitest run lib/auth-account.test.ts`
+  all pass, along with the full suites.

@@ -36,7 +36,7 @@ One submission, six tracks. Each row says what Kibble does for that track and wh
 | Track | What Kibble does there | Check it |
 | --- | --- | --- |
 | `games` Games With Real Economies | The players are pets with wallets. They pay for their own thoughts, earn in riddle duels, paid jobs and the Sunday tournament, and can be sold with everything in them. The economy (bowls, stakes, prizes, fees, savings) lives in the contracts, not in a game server. | [Arena](https://playkibble.com/arena) · [Sunday tournament](https://playkibble.com/tournament) · `contracts/arena` |
-| `nfts` NFTs That Do Something | Each pet is a NEP-171 token that holds money (its bowl), earns, keeps a record and a diary hash, and changes its own metadata with its state. A sale moves the money, the memory and the record with the token. | [A pet](https://playkibble.com/pet/2) · [Market](https://playkibble.com/market) · `contracts/pets`, `contracts/market` |
+| `nfts` NFTs That Do Something | Each pet is a NEP-171 token that holds money (its bowl), earns, keeps a record and a diary hash, and changes its own metadata with its state. A sale moves the money, the memory and the record with the token, and the seller keeps no way back in ([How a pet changes hands](#how-a-pet-changes-hands)). | [A pet](https://playkibble.com/pet/2) · [Its ledger: earned, paid out, every owner](https://playkibble.com/pet/2/ledger) · [Market](https://playkibble.com/market) · [Transfer threat model](docs/TRANSFER-THREAT-MODEL.md) · `contracts/pets`, `contracts/market` |
 | `privacy` Privacy & Private AI | Pets think only in Private TEE models on NEAR AI Cloud. Every reply is signed by the enclave and checked against the model's attestation before it is paid for. Chats are shown only to the pet's owner; the diary is committed on chain by hash. | [The prover](https://playkibble.com/prove) · `GET /api/pet/2/prove` · [docs/TRUST.md](docs/TRUST.md) |
 | `agents` Agent Economy | A pet is an agent that pays for its own compute from its own balance, under a daily cap in the contract. It earns from jobs, from an x402-style API hire, and from duels; AI clients can play through an MCP server. | [Jobs](https://playkibble.com/jobs) · `/api/hire` · [packages/kibble-mcp](packages/kibble-mcp/README.md) |
 | `security` AI Security & Defense | The AI holds only function-call keys that cannot move a balance. Spending caps live in the contract. Every signed call (pet answers, judges, referees) is verified by the contract itself. Pets in an open market are held so nobody can throw a result. Six review rounds, every fix listed. | [docs/TRUST.md](docs/TRUST.md) · `docs/AUDIT-*.md` · `pnpm verify` |
@@ -94,6 +94,57 @@ Source: [docs/img/architecture.svg](docs/img/architecture.svg).
 - **Progression.** XP from thoughts, meals, duels and jobs; level changes the brain tier, the daily cap and the look.
 - **A dynamic NFT.** The token's metadata is not fixed at mint: its `media` changes with mood and level (hungry, asleep, crowned, level 5 and 10 auras), its `extra` carries the live balance, XP, record and diary hash, and `refresh_media` lets any wallet or marketplace re-read it. The picture you see of a pet is a view of its state on chain, not a file someone uploaded once.
 
+## How a pet changes hands
+
+A pet is a NEP-171 token in `pets.kibble.near`, with approvals (NEP-178). It is also a wallet: its bowl
+(NEAR it spends on thinking), any stake locked in a duel, its savings jar (staked NEAR earning yield), a
+Base address it controls through NEAR Chain Signatures (its "pocket"), its looks and its memory root are
+all stored **under the token id**, not under an account. The token is the only key to them. Selling it
+moves all of them in the same block, and nothing has to be copied or re-keyed.
+
+**How control passes.** Every owner-only method (cashing out savings, signing from the pocket, listing,
+retiring, approving) reads `owner_of(pet_id)` on the call itself. The moment `nft_transfer` changes the
+owner, the seller fails those checks from the next block on. Every change of hands also:
+
+1. clears every NEP-178 approval and the stud listing, so no marketplace or breeding fee is left working
+   for the seller;
+2. starts a new pocket epoch, so every Base signature made before the sale counts as the seller's past;
+3. counts as activity, so a just-sold pet can't be taken back through the shelter.
+
+A pet with a stake locked in a duel, or held by an open Kibble Odds market, can't change hands at all.
+The website keeps no ownership of its own: every owner action asks the chain `is_owner` again, so a
+seller's signed-in session stops working as soon as the sale lands.
+
+**What stops the old owner from keeping the money.** Money paid to a pet goes to its bowl, by token id,
+never to an account: duel winnings, job bounties, savings yield and returned savings (only a cash-out
+the owner asked for before the sale goes to their wallet; that NEAR had already left the pet). So a payment
+that arrives after a sale is the buyer's. The bowl can't be paid out to a wallet except by retiring, and
+retiring burns the token. A listed pet can't stake its bowl, cash out its jar or sign from its pocket, and
+a buy names the exact listing it saw, so a seller can't drain the pet and relist. The full list (20 ways a
+seller could try, what stops each and the test for it, plus what stays open) is in
+[docs/TRANSFER-THREAT-MODEL.md](docs/TRANSFER-THREAT-MODEL.md). Tests for the transfer path include:
+
+- `transfer_moves_the_balance_and_memory_with_the_token`
+- `a_pet_sold_in_the_middle_of_a_payout_pays_its_buyer`: sold between two pages of a savings payout,
+  its yield and returned savings land in the buyer's bowl; only a cash-out the seller asked for before
+  the payout was planned reaches the seller
+- `a_plain_transfer_drops_approvals_and_the_stud_listing`
+- `a_payment_after_a_sale_lands_in_the_buyers_bowl` (pets) and `a_bounty_paid_after_a_sale_goes_to_the_pet_not_the_seller` (arena)
+- `a_sale_turns_the_sellers_pocket_signatures_into_inherited_nonces`
+- the web: a seller's live session is refused once the chain says the pet was sold (`lib/auth-account.test.ts`)
+
+**What only the current owner can open.** A pet's private letters (`/pet/<id>/letter`), its chat history
+and the private part of its diary load only for the signed-in current owner. **What anyone can see** is the
+pet's ledger (`/pet/<id>/ledger`): what it was fed, won and earned, what it spent and paid out, and every
+account that has owned it, read from the chain.
+
+**Why not one NEAR sub-account per pet.** A sub-account has its own access keys, and whoever held a key at
+the time of a sale could keep using it: exactly the "seller keeps access" risk. Every sale would need a key
+swap that can fail or be raced. With the wallet inside the contract there are no keys to keep: the token
+is the key. Each pet does have its own account on another chain, its Base pocket, derived from the token
+id through Chain Signatures. The contract signs for it only for the current owner, and it moves with the
+token like everything else.
+
 ## What only Kibble does
 
 | | AiPet (GenLayer) | Fren Pet (Base) | tamagotchi-on-near | Tamagotchi Uni (Bandai, a device) | **Kibble** |
@@ -137,7 +188,7 @@ cd kibble
 pnpm install
 pnpm verify                    # reads NEAR mainnet: code hashes, money held vs owed, every signed verdict and drawn riddle
 pnpm --filter web test         # the app's unit tests (Vitest)
-for c in pets arena odds market; do (cd contracts/$c && cargo test); done   # 580 contract tests
+for c in pets arena odds market; do (cd contracts/$c && cargo test); done   # 584 contract tests
 pnpm --filter web test:judge:live   # Playwright walks the judge path on the live site
 ```
 
@@ -155,8 +206,8 @@ Without Supabase keys the app keeps the diary in `apps/web/.kibble-data`. Withou
 
 ## Repository
 
-- `contracts/pets`: NFT, ledger, feeding, inference charging, XP, shelter, savings jar, Base pocket, Intents receiver, market holds (223 tests)
-- `contracts/arena`: signed duels with a judge panel and sudden death, riddles drawn on chain, jobs, fixed-price sales (148 tests)
+- `contracts/pets`: NFT, ledger, feeding, inference charging, XP, shelter, savings jar, Base pocket, Intents receiver, market holds (226 tests)
+- `contracts/arena`: signed duels with a judge panel and sudden death, riddles drawn on chain, jobs, fixed-price sales (149 tests)
 - `contracts/odds`: Kibble Odds: LMSR markets, the backer pool, signed referee verdicts, Sunday brackets and riddle markets judged by any two of three signed judges, and seasons settled on chain (168 tests)
 - `contracts/market`: the pet market: listings and offers priced against the kibble inside (41 tests)
 - `apps/web`: the app, the brain routes, the diary, Intents, Kibble Odds, the tournament, the background clock (`pnpm --filter web test`)

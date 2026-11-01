@@ -4124,3 +4124,123 @@ fn an_xp_only_sunday_still_crowns_its_champion_with_nothing_moved() {
     assert_eq!(c.looks_of(id.clone()).titles, 1, "the champion's title");
     assert_eq!(c.award_of_market(U64(5)), Some(id.clone()), "and once per market");
 }
+
+/// The NFT track's own case (1 Nov): a pet is sold in the middle of a savings payout, after the payout's
+/// first page and before its own. Its yield and the savings it asked back land in its bowl, which the buyer
+/// now owns; the seller gets nothing of it and can't touch the jar any more. Only a cash-out the seller
+/// asked for before the payout was planned reaches the seller's wallet: that NEAR had already left the pet.
+#[test]
+fn a_pet_sold_in_the_middle_of_a_payout_pays_its_buyer() {
+    let mut pool = Pool::default();
+    let (mut c, ids) = many_jars(90, &mut pool);
+    let buyer: AccountId = "buyer.near".parse().unwrap();
+    // before the payout is planned: pet A asks 1 NEAR of savings back to its bowl; pet B asks 1 NEAR
+    // back to its owner's wallet (a cash-out, the seller's by right)
+    let (ia, ib) = (85usize, 86usize);
+    let (a, b) = (ids[ia].clone(), ids[ib].clone());
+    testing_env!(ctx(jar_owner(ia), 1, DAY).build());
+    c.unsave(a.clone(), U128(NEAR), None);
+    testing_env!(ctx(jar_owner(ib), 1, DAY).build());
+    c.unsave(b.clone(), U128(NEAR), Some(true));
+    let gain = 2 * NEAR + 333;
+    pool.staked += gain;
+
+    // count, weigh, plan, unstake, wait out the pool, withdraw: the payout is ready to pay in pages
+    let mut epoch = 50;
+    let ts = 2 * DAY;
+    loop {
+        let v = tick_with(&mut c, &mut pool, None, 0, ts, epoch);
+        if v == "waiting for the pool" { epoch += savings::UNLOCK_EPOCHS; }
+        if c.savings_run().is_some_and(|r| r.stage == Stage::Paying) { break; }
+    }
+    // where A and B sit in the plan: both after the first page of PAY_PAGE jars
+    let plan: Vec<_> = (0..90u64).step_by(200).flat_map(|f| c.savings_plan(f, 200)).collect();
+    let at = |id: &TokenId| plan.iter().position(|e| &e.pet_id == id).expect("in the plan") as u32;
+    assert!(at(&a) >= savings::PAY_PAGE && at(&b) >= savings::PAY_PAGE, "both are paid on a later page");
+    let (ea, eb) = (plan[at(&a) as usize].clone(), plan[at(&b) as usize].clone());
+    assert_eq!(eb.cash_to.as_ref(), Some(&jar_owner(ib)), "B's cash-out was planned to its owner then");
+
+    // page 1 is paid
+    assert!(tick_with(&mut c, &mut pool, None, 0, ts, epoch).starts_with("paid"));
+    assert_eq!(c.savings_run().map(|r| r.stage), Some(Stage::Paying), "the payout is still going");
+    let bowl_a = c.get_pet(a.clone()).unwrap().balance.0;
+    let wallets_before = pool.wallets;
+
+    // A and B are sold now, in the middle of the payout
+    for (i, id) in [(ia, &a), (ib, &b)] {
+        testing_env!(ctx(jar_owner(i), 1, ts).build());
+        c.nft_transfer(buyer.clone(), id.clone(), None, None);
+        assert_eq!(c.nft_token(id.clone()).unwrap().owner_id, buyer);
+    }
+    // the sellers can't touch the jars they sold
+    for (i, id) in [(ia, &a), (ib, &b)] {
+        let seller = jar_owner(i);
+        // refused at its first check, the owner's, before anything changes
+        let tried = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            testing_env!(ctx(seller.clone(), 1, ts).build());
+            c.unsave(id.clone(), U128(NEAR / 10), Some(true));
+        }));
+        assert!(tried.is_err(), "the seller of {} can't cash out its jar", id);
+    }
+
+    // the rest of the payout
+    loop {
+        let v = tick_with(&mut c, &mut pool, None, 0, ts, epoch);
+        if v == "paid" { break; }
+        assert!(v.starts_with("paid"), "{}", v);
+    }
+    // A: its yield (less the jar fee) and the savings it asked back are in the bowl the buyer owns
+    let fee = ea.gain.0 * SAVINGS_FEE_BPS / 10_000;
+    assert!(ea.gain.0 > 0, "A earned yield this cycle");
+    assert_eq!(c.get_pet(a.clone()).unwrap().balance.0, bowl_a + ea.gain.0 - fee + ea.paid.0, "A's payout went to its bowl, now the buyer's");
+    assert_eq!(c.savings_of(a.clone()).earned.0, ea.gain.0 - fee);
+    // B: its yield also went to its bowl (the buyer's); only the pre-plan cash-out reached a wallet, the seller's
+    assert_eq!(pool.wallets - wallets_before, eb.cash.0, "the only NEAR to a wallet is B's cash-out, asked before the sale");
+    assert!(eb.gain.0 > 0 && c.savings_of(b.clone()).earned.0 == eb.gain.0 - eb.gain.0 * SAVINGS_FEE_BPS / 10_000, "B's yield stayed with the pet");
+    // and the buyer controls both jars now
+    testing_env!(ctx(buyer.clone(), 1, ts).build());
+    let left = c.savings_of(a.clone()).principal;
+    let v = c.unsave(a.clone(), left, None);
+    assert_eq!(v.withdrawing, left);
+    assert_covered(&c, &pool, 0);
+}
+
+/// A plain `nft_transfer` (a private sale, no market) leaves the seller nothing to come back through:
+/// no NEP-178 approval (so no marketplace can move the pet for them), no stud listing earning them fees,
+/// and every owner-only method answers only to the buyer from that block on.
+#[test]
+fn a_plain_transfer_drops_approvals_and_the_stud_listing() {
+    let mut c = setup();
+    let (a, _b) = breeders(&mut c, NEAR / 20);
+    testing_env!(ctx(alice(), NEAR / 100, DAY).build());
+    c.nft_approve(a.clone(), arena(), None);
+    assert!(c.nft_is_approved(a.clone(), arena(), None));
+    assert_eq!(c.studs(0, 10).len(), 1);
+    testing_env!(ctx(alice(), 1, DAY).build());
+    c.nft_transfer(bob(), a.clone(), None, None);
+    assert_eq!(c.nft_token(a.clone()).unwrap().owner_id, bob());
+    assert!(!c.nft_is_approved(a.clone(), arena(), None), "no approval survives a plain transfer");
+    assert!(c.studs(0, 10).is_empty(), "nor the stud listing");
+    assert_eq!(c.get_pet(a.clone()).unwrap().stud_fee, None);
+    // the seller is a stranger now: an owner-only call is refused
+    let tried = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        testing_env!(ctx(alice(), 1, DAY).build());
+        c.nft_transfer(alice(), a.clone(), None, None);
+    }));
+    assert!(tried.is_err(), "the seller can't move the pet back");
+}
+
+/// The pets side of a payment after a sale: the arena's `credit` (a duel win, a job bounty) lands in the
+/// bowl of the token it names, so the buyer's bowl once the pet has changed hands.
+#[test]
+fn a_payment_after_a_sale_lands_in_the_buyers_bowl() {
+    let mut c = setup();
+    let id = mint_for(&mut c, alice(), NEAR);
+    testing_env!(ctx(alice(), 1, DAY).build());
+    c.nft_transfer(bob(), id.clone(), None, None);
+    let before = c.get_pet(id.clone()).unwrap().balance.0;
+    testing_env!(ctx(arena(), NEAR / 4, DAY).build());
+    let v = c.credit(id.clone(), "job:1".into());
+    assert_eq!(v.balance.0, before + NEAR / 4);
+    assert_eq!(c.nft_token(id).unwrap().owner_id, bob(), "the bowl it landed in is the buyer's");
+}
