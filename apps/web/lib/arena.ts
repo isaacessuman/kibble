@@ -1,5 +1,5 @@
 import "server-only";
-import { clarify, marketForDuel, markets, notes, notesStrict, resolveDuel, riddleSeal, riddleSeal3, sealHeld, sealRiddle, type Market } from "./odds";
+import { clarify, marketForDuelStrict, markets, notes, notesStrict, resolveDuel, riddleSeal, riddleSeal3, sealHeld, sealRiddle, type Market } from "./odds";
 import { randomBytes } from "node:crypto";
 import { createHash } from "node:crypto";
 import OpenAI from "openai";
@@ -660,7 +660,7 @@ export async function autoAccept(duelId: number): Promise<boolean> {
   if (BigInt(duel.stake) > 50_000_000_000_000_000_000_000n) return false; // 0.05 NEAR
   // a duel with a betting market is taken only once its riddle is held to the bell (as in the sweep,
   // lib/auto-accept.ts): accepted earlier, anyone could draw the riddle before the hold and void the market
-  const m = await marketForDuel(duelId).catch(() => "unknown" as const);
+  const m = await marketForDuelStrict(duelId).catch(() => "unknown" as const);
   if (m === "unknown") return false;
   if (m && BigInt((await drawHold(duelId).catch(() => null)) ?? "0") < BigInt(m.close_at)) return false;
   try {

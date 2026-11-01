@@ -264,6 +264,11 @@ export async function sealRiddle(marketId: string, hash: string): Promise<string
 export const sealHeld = (said: string) => said === "sealed" || said === "already sealed or ended" || said.startsWith("void");
 
 /** The open duel market for a duel, if any (whispers are off and the sealed riddle is used). */
+/** The open market on a duel, or null; throws when the markets can't be read (for callers that must not
+    take "unknown" for "none", like the house accepting a duel). */
+export async function marketForDuelStrict(duelId: number): Promise<Market | null> {
+  return (await markets(false)).find((m) => m.kind.kind === "duel" && m.kind.duel_id === duelId && m.status === "open") ?? null;
+}
 export async function marketForDuel(duelId: number): Promise<Market | null> {
   const all = await markets(false).catch(() => [] as Market[]);
   return all.find((m) => m.kind.kind === "duel" && m.kind.duel_id === duelId && m.status === "open") ?? null;

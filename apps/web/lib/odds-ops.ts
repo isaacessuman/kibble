@@ -891,11 +891,20 @@ async function crownSeasons(now: number): Promise<string | null> {
       c = { season: s.id, pet, points, at: now, xp: false };
       if (!(await insertDoc(key, "misc", c).catch(() => false))) continue;
     }
-    if (c.xp) continue;
+    if (c.xp || c.unsure) continue;
+    // one attempt a UTC day (the contract's daily XP cap resets then), claimed before the call
+    if (!(await insertDoc(`${key}-try-${new Date(now).toISOString().slice(0, 10)}`, "misc", { at: now }).catch(() => false))) continue;
     try {
       await brainForPets().call(PETS, "add_xp", { pet_id: c.pet, xp: SEASON_XP }, { gas: "30 Tgas" });
-    } catch {
-      notes.push(`${s.name} crown: XP waits for the next pass`);
+    } catch (e) {
+      const msg = e instanceof Error ? e.message : String(e);
+      // the contract refused (the daily cap): nothing landed, so tomorrow tries again. Anything else (a
+      // timeout) may have landed: stop and say so, rather than risk giving the XP twice
+      if (/at most 100 XP a day/i.test(msg)) notes.push(`${s.name} crown: XP tried again tomorrow (daily cap)`);
+      else {
+        await putDoc(key, "misc", { ...c, unsure: true } satisfies SeasonCrown).catch(() => undefined);
+        notes.push(`${s.name} crown: the XP call for pet ${c.pet} may not have landed; check it by hand (${msg.slice(0, 60)})`);
+      }
       continue;
     }
     forget(`pet:${c.pet}`);

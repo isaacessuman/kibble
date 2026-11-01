@@ -39,5 +39,8 @@ export async function cheer(duel: number, viewer: string, side: Side): Promise<v
   await putDoc(cheerKey(duel, viewer), "misc", { ...have, [side]: have[side] + 1 });
 }
 
+/** This viewer's own pick, by one read. */
+export const myPick = async (duel: number, viewer: string): Promise<Pick | null> => (await getDoc<{ side: Pick }>(pickKey(duel, viewer)))?.side ?? null;
+
 /** This viewer's pick, once: the first one counts. */
 export const pick = (duel: number, viewer: string, side: Pick) => insertDoc(pickKey(duel, viewer), "misc", { side, at: Date.now() });

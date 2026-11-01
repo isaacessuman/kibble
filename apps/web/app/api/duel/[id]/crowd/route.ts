@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { duelDraw, duelExists, getDuel } from "@/lib/arena";
-import { cheer, crowd, heartbeat, pick, validViewer, type Pick, type Side } from "@/lib/duel-crowd";
+import { cheer, crowd, heartbeat, myPick, pick, validViewer, type Pick, type Side } from "@/lib/duel-crowd";
 import { callerIp, rateLimit } from "@/lib/ratelimit";
 import { swr } from "@/lib/swr";
 
@@ -19,7 +19,7 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
   const viewer = new URL(req.url).searchParams.get("viewer");
   const all = await swr(`duel-crowd:${id}`, 3_000, () => crowd(id, null)).catch(() => null);
   if (!all) return NextResponse.json({ watching: 0, cheers: { a: 0, b: 0 }, picks: { a: 0, b: 0, draw: 0 }, mine: null });
-  const mine = validViewer(viewer) ? (await crowd(id, viewer).catch(() => null))?.mine ?? null : null;
+  const mine = validViewer(viewer) ? await myPick(id, viewer).catch(() => null) : null;
   return NextResponse.json({ ...all, mine }, { headers: { "cache-control": "no-store" } });
 }
 
@@ -37,13 +37,15 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
   }
   // a made-up duel number never gets a heartbeat, cheer or pick stored under it
   if (!(await duelExists(id).catch(() => false))) return NextResponse.json({ error: "No such duel" }, { status: 404 });
+  // a finished duel takes no more heartbeats, cheers or picks
+  const d = await getDuel(id).catch(() => null);
+  if (!d || d.status === "settled" || d.status === "cancelled") return NextResponse.json({ ok: false, closed: true });
   if (body.action === "view") { await heartbeat(id, body.viewer).catch(() => undefined); return NextResponse.json({ ok: true }); }
   const choice: Pick | null = side ?? (body.side === "draw" && body.action === "pick" ? "draw" : null);
   if (!choice) return NextResponse.json({ error: "Pick a side" }, { status: 400 });
   if (body.action === "cheer") { if (!side) return NextResponse.json({ error: "Cheer for a pet" }, { status: 400 }); await cheer(id, body.viewer, side).catch(() => undefined); return NextResponse.json({ ok: true }); }
   if (body.action === "pick") {
-    const duel = await getDuel(id).catch(() => null);
-    if (!duel || duel.status === "settled" || duel.status === "cancelled") return NextResponse.json({ error: "Picks are closed" }, { status: 409 });
+    const duel = d;
     // closed once the riddle is drawn: nobody picks after seeing it
     const draw = duel.status === "accepted" ? await duelDraw(id).catch(() => null) : null;
     if (draw?.seed) return NextResponse.json({ error: "Picks closed when the riddle was drawn" }, { status: 409 });

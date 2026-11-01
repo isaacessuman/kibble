@@ -31,7 +31,7 @@ export const seasonNow = (now = Date.now()) => SEASONS.find((s) => now < s.end +
 /** The season a Sunday (10:00 UTC) belongs to. */
 export const seasonOfSunday = (sundayMs: number) => SEASONS.find((x) => sundayMs >= x.start && sundayMs <= x.end) ?? null;
 /** A season's crown, kept once it settles: its top pet (lib/odds-ops.ts crownSeason). */
-export type SeasonCrown = { season: string; pet: string; points: number; at: number; xp: boolean };
+export type SeasonCrown = { season: string; pet: string; points: number; at: number; xp: boolean; /** an XP call whose outcome wasn't known: left for a person to check */ unsure?: boolean };
 export const seasonCrownKey = (id: string) => `misc-season-crown-${id.toLowerCase()}`;
 
 /** The Sundays (10:00 UTC) a season's tournaments are played on. */

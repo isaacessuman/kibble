@@ -7,7 +7,7 @@ import { checkMessages, checkSnapshot } from "kibble-kit";
 import { fetchSnapshot, snapshotUrl } from "@/lib/nearfs";
 import { getDoc } from "@/lib/db";
 import { thoughtProofKey, type ThoughtProof } from "@/lib/brain";
-import { validPetId } from "@/lib/ratelimit";
+import { callerIp, rateLimit, validPetId } from "@/lib/ratelimit";
 import { requireOwner } from "@/lib/auth";
 import { publicTurns, sealed } from "@/lib/chat-privacy";
 
@@ -24,6 +24,12 @@ export type Check = { id: string; title: string; ok: boolean | null; detail: str
 export async function GET(req: Request, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   if (!validPetId(id)) return NextResponse.json({ error: "Bad pet id" }, { status: 400 });
+  // the heaviest public check (a fresh chain read, NEARFS, and the enclave's attestation): a few a minute each
+  try {
+    await rateLimit("prove", callerIp(req), 20, 10 * 60 * 1000);
+  } catch {
+    return NextResponse.json({ error: "Slow down: try again in a few minutes" }, { status: 429, headers: { "Cache-Control": "no-store" } });
+  }
   const owner = await requireOwner(req.headers.get("authorization")?.replace(/^Bearer\s+/i, ""), id).then(() => true).catch(() => false);
   // a private text, as the owner sees it or as everyone else does
   const show = (t: string | null | undefined) => (owner ? (t ?? null) : sealed(t));

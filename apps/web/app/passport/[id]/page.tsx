@@ -16,6 +16,8 @@ export const dynamic = "force-dynamic";
 export default async function Passport({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   if (!/^\d{1,10}$/.test(id)) notFound();
+  // a made-up pet number never gets a cached page stored under it
+  if (!(await livePet(id).catch(() => null))) notFound();
   const { pet, state, stamps } = await swr(`page:passport:${id}`, 20_000, async () => {
     const pet = await livePet(id);
     if (!pet) return { pet: null, state: null, stamps: [] as Awaited<ReturnType<typeof stampsOf>> };
