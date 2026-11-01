@@ -149,6 +149,8 @@ near contract call-function as-transaction odds.kibble.near set_signer_key json-
 
 # Pets (1 Nov 2026, evening): an XP-only Sunday still crowns its champion
 
+**Deployed 1 Nov 2026.**
+
 `award` now takes an amount of 0 (it used to require more than 0). The callback still reads the
 week's Kibble Odds market and acts only for its final winner, once per market. It adds the champion's
 title (which unlocks the champions-only looks) and records `award_of_market`. With an amount of 0 it
