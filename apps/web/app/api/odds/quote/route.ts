@@ -3,6 +3,7 @@ import { callerIp, rateLimit } from "@/lib/ratelimit";
 import { quote } from "@/lib/intents";
 import { market, ODDS } from "@/lib/odds";
 import { microShares, sharesFor, toYocto, yocto } from "@/lib/odds-math";
+import { dryRefundFor } from "@/lib/dry-refund";
 
 /** Kibble's app fee on a bet paid from another chain (28 Oct): 0.25%, taken by NEAR Intents in the swap. */
 const CROSS_CHAIN_FEE_BPS = 25;
@@ -14,8 +15,14 @@ export const runtime = "nodejs";
    buys the shares for `beneficiary`; if the market has closed by the time it lands, it bounces back. */
 export async function POST(req: Request) {
   const body = (await req.json().catch(() => ({}))) as { marketId?: string; outcome?: number; beneficiary?: string; originAsset?: string; amount?: string; refundTo?: string; dry?: boolean; referrer?: string };
-  const marketId = String(body.marketId ?? ""), beneficiary = String(body.beneficiary ?? "").trim(), refundTo = String(body.refundTo ?? "").trim();
+  const dry = Boolean(body.dry);
+  const marketId = String(body.marketId ?? "");
+  // a dry run (1 Nov) needs no wallet and no address: it is a real, signed 1Click quote with no deposit
+  // address, so it can't move money, and judges can try the money path with no funds
+  const beneficiary = String(body.beneficiary ?? "").trim() || (dry ? "dry-run.near" : "");
+  const refundTo = String(body.refundTo ?? "").trim() || (dry ? dryRefundFor(String(body.originAsset ?? "")) ?? "" : "");
   const outcome = Number(body.outcome);
+  if (dry && body.originAsset && !refundTo) return NextResponse.json({ error: "For a dry run from this chain, enter any refund address on it: a dry run never uses it." }, { status: 400 });
   if (!/^\d{1,12}$/.test(marketId) || !Number.isInteger(outcome) || outcome < 0 || !/^[a-z0-9._-]{2,64}$/.test(beneficiary) || !body.originAsset || !/^\d+$/.test(String(body.amount ?? "")) || !refundTo) {
     return NextResponse.json({ error: "marketId, outcome, beneficiary, originAsset, amount and refundTo are required" }, { status: 400 });
   }
@@ -25,14 +32,14 @@ export async function POST(req: Request) {
     return NextResponse.json({ error: e instanceof Error ? e.message : "Slow down" }, { status: 429 });
   }
   const m = await market(marketId).catch(() => null);
-  if (!m || !m.open || outcome >= m.outcomes.length) return NextResponse.json({ error: "That market is closed" }, { status: 409 });
+  if (!m || outcome >= m.outcomes.length || (!dry && !m.open)) return NextResponse.json({ error: "That market is closed" }, { status: 409 });
   // a refused arrival would go back through NEAR Intents, not to the person: only quote a bet the market
   // will surely take when the swap lands (up to an hour), never one into a pause or past the close
   const closeMs = Number(BigInt(m.close_at) / 1_000_000n);
   const pausedUntil = (m as { paused_until?: string | null }).paused_until;
-  if ((m as { guardian_paused?: boolean }).guardian_paused || (pausedUntil && Number(BigInt(pausedUntil) / 1_000_000n) > Date.now())) return NextResponse.json({ error: "That market is paused right now. Pay with NEAR, or try again later." }, { status: 409 });
-  if (closeMs - Date.now() < 60 * 60_000) return NextResponse.json({ error: "Paying from another chain closes an hour before the market does. Pay with NEAR instead." }, { status: 409 });
-  if ((m.barred ?? []).includes(beneficiary)) return NextResponse.json({ error: "That account owns a pet in this market, so it can't trade it." }, { status: 409 });
+  if (!dry && ((m as { guardian_paused?: boolean }).guardian_paused || (pausedUntil && Number(BigInt(pausedUntil) / 1_000_000n) > Date.now()))) return NextResponse.json({ error: "That market is paused right now. Pay with NEAR, or try again later." }, { status: 409 });
+  if (!dry && closeMs - Date.now() < 60 * 60_000) return NextResponse.json({ error: "Paying from another chain closes an hour before the market does. Pay with NEAR instead." }, { status: 409 });
+  if (!dry && (m.barred ?? []).includes(beneficiary)) return NextResponse.json({ error: "That account owns a pet in this market, so it can't trade it." }, { status: 409 });
   try {
     const base = { originAsset: String(body.originAsset), amount: String(body.amount), refundTo };
     const ref = typeof body.referrer === "string" && /^[a-z0-9._-]{2,64}$/.test(body.referrer) && body.referrer !== beneficiary ? body.referrer : undefined;
@@ -47,7 +54,12 @@ export async function POST(req: Request) {
       // 5% leeway (audit 28 Oct; it was 15%): a bet that would fill worse than that is refunded in NEAR
       msg.min_shares = toYocto(shares * 0.95);
     }
-    const q = await quote({ ...base, dry: Boolean(body.dry), to: { recipient: ODDS, msg, feeBps: CROSS_CHAIN_FEE_BPS } });
+    const q = await quote({ ...base, dry, to: { recipient: ODDS, msg, feeBps: CROSS_CHAIN_FEE_BPS } });
+    if (dry) {
+      // what the arriving NEAR would buy at today's price, after the fee (at most 6%) and a first trade's storage
+      const shares = sharesFor(m.shares.map((x, k) => yocto(x) + (m.tilt?.[k] ? microShares(m.tilt[k]) : 0)), yocto(m.b), outcome, Math.max(0, yocto(q.amountOut) - 0.01) * 0.94);
+      return NextResponse.json({ ...q, dry: true, depositAddress: "", sharesEst: shares, refundPlaceholder: !String(body.refundTo ?? "").trim() });
+    }
     return NextResponse.json(q);
   } catch (e) {
     return NextResponse.json({ error: e instanceof Error ? e.message : "Quote failed" }, { status: 502 });

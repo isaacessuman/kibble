@@ -68,6 +68,11 @@
 .ko-sum>div{display:flex;justify-content:space-between;gap:10px}.ko-sum b{font:500 14px "DM Mono",monospace}
 .ko-sum .is-pay{color:var(--k-up);font-weight:800}
 .ko-chain{display:flex;flex-direction:column;gap:8px}
+/* the dry run (1 Nov): a real 1Click quote, nothing sent */
+.ko-dry{display:flex;gap:10px;align-items:flex-start;padding:10px 12px;border-radius:12px;border:1.5px dashed var(--k-line);font-size:13px;line-height:1.4;color:var(--k-ink);cursor:pointer}
+.ko-dry input{width:18px;height:18px;margin-top:1px;accent-color:var(--k-up);flex:none}
+.ko-dry__out{display:flex;flex-direction:column;gap:8px;min-width:0}
+.ko-dry__out .ko-steps li{align-items:flex-start}.ko-dry__out .ko-steps li::before{margin-top:3px}
 .ko-chain select,.ko-input{min-height:44px;border-radius:12px;border:1.5px solid var(--k-line);padding:0 12px;font:600 14px "Nunito",sans-serif;background:#fff;color:var(--k-ink)}
 .ko-go{min-height:50px;border:0;border-radius:16px;background:var(--k-up);color:#fff;font:800 16px "Nunito",sans-serif;cursor:pointer}
 .ko-go.is-sell{background:var(--k-dn)}.ko-go:disabled{opacity:.5;cursor:default}

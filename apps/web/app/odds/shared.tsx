@@ -508,6 +508,33 @@ function IntentSteps({ st }: { st: string }) {
   );
 }
 
+/** A dry run's answer (1 Nov): the real 1Click quote, and where the money would sit at every step,
+    including where it goes if the swap is REFUNDED or FAILED. Nothing here can be sent: a dry quote has no
+    deposit address. */
+function DryPath({ q, tok, name, account }: { q: { amountIn: string; out: string; outUsd: string; shares: number; secs: number; placeholder: boolean }; tok: Tok | null; name: string; account: string | null }) {
+  const mins = Math.max(1, Math.round(q.secs / 60));
+  return (
+    <div className="ko-dry__out" role="status">
+      <div className="ko-sum">
+        <div><span>Real 1Click quote</span><b>signed by 1Click ✓</b></div>
+        <div><span>You would send</span><b>{q.amountIn} {tok?.symbol}</b></div>
+        <div><span>Arrives as</span><b>{nearFmt(Number(q.out))} NEAR (${Number(q.outUsd).toFixed(2)})</b></div>
+        <div><span>Buys about</span><b>{nearFmt(q.shares)} {name} shares</b></div>
+        <div><span>Takes about</span><b>{mins} min</b></div>
+      </div>
+      <span className="ko-lbl">Where your money would be</span>
+      <ol className="ko-steps" aria-label="Where the money would be">
+        <li>In your wallet on {tok?.label ?? "your chain"}: {q.amountIn} {tok?.symbol}</li>
+        <li>At a one-time 1Click deposit address on that chain (a real quote gives you one; a dry run gives none, so nothing can be sent)</li>
+        <li>Swapped into NEAR by NEAR Intents solvers, about {mins} min (1Click status PROCESSING)</li>
+        <li>Delivered to odds.kibble.near, which buys the shares for {account ?? "your NEAR account"} at the price then (SUCCESS)</li>
+        <li className="is-bad">If the swap can&rsquo;t complete, 1Click sends it back to your refund address on {tok?.label ?? "that chain"} (REFUNDED or FAILED); if the market has closed or moved too far when it lands, the contract pays the NEAR to your NEAR account instead</li>
+      </ol>
+      {q.placeholder && <span className="ko-small">You gave no refund address, so this dry quote used a placeholder one in the right format. It is never used: a dry run has nowhere to send money from.</span>}
+    </div>
+  );
+}
+
 /** The ticket: buy or sell an outcome, paying from the wallet or from any chain. */
 /** A request from outside the ticket (a row's Buy or Sell): switch to that side and bring the
     ticket into view, which matters on a phone where it sits below the rows. */
@@ -535,6 +562,9 @@ export function Ticket({ m, i, pet, pets = {}, holding, fresh, onDone, accent = 
   const usdBox = useDecimal(5);
   const usd = usdBox.value;
   const [dep, setDep] = useState<{ address: string; memo: string | null; amountIn: string; out: string } | null>(null);
+  // a dry run (1 Nov): a real, signed 1Click quote with no deposit address, so nothing can be sent; no wallet needed
+  const [dry, setDry] = useState(false);
+  const [dryQ, setDryQ] = useState<{ amountIn: string; out: string; outUsd: string; shares: number; secs: number; placeholder: boolean } | null>(null);
   const [st, setSt] = useState<string | null>(null);
   useEffect(() => { if (pay === "chain" && !toks.length) fetch("/api/feed/tokens?all=1").then((r) => r.json()).then((d) => { setToks(d.tokens ?? []); setTok(d.tokens?.[0] ?? null); }).catch(() => undefined); }, [pay, toks.length]);
   useEffect(() => {
@@ -550,7 +580,10 @@ export function Ticket({ m, i, pet, pets = {}, holding, fresh, onDone, accent = 
   // a bet from another chain lands after a swap (up to an hour): offered only while the market will
   // surely still take it, so a late or paused arrival never has to be sent back through NEAR Intents
   const chainOk = tradable(m) && ms(m.close_at) - Date.now() > 60 * 60_000;
-  useEffect(() => { if (!chainOk && pay === "chain") setPay("near"); }, [chainOk, pay]);
+  // paying from another chain closes an hour before the market does; a dry run is still open while the market is
+  const dryOk = m.status === "open";
+  useEffect(() => { if (!chainOk && pay === "chain" && !dry) setPay("near"); }, [chainOk, pay, dry]);
+  useEffect(() => setDryQ(null), [tok, usd, i, dry]);
   const riddle = m.kind.kind === "riddle";
   const name = riddle ? (i === 0 ? "Yes" : "No") : isDraw(m, i) ? "Draw" : pet?.name ?? `#${m.outcomes[i]}`;
   const what = riddle ? backing(m, i, { ...pets, ...(pet ? { [pet.id]: pet } : {}) }) : backing(m, i, { ...pets, ...(pet ? { [m.outcomes[i]]: pet } : {}) });
@@ -587,14 +620,15 @@ export function Ticket({ m, i, pet, pets = {}, holding, fresh, onDone, accent = 
     } finally { setBusy(false); }
   };
   const chainQuote = async () => {
-    if (!tok || !wallet.account) return;
+    if (!tok || (!wallet.account && !dry)) return;
     setBusy(true); setNote(null);
     try {
       const units = BigInt(Math.round((usd / (tok.price || 1)) * 10 ** Math.min(tok.decimals, 12))) * 10n ** BigInt(Math.max(0, tok.decimals - 12));
-      const r = await fetch("/api/odds/quote", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ marketId: m.id, outcome: i, beneficiary: wallet.account, originAsset: tok.assetId, amount: units.toString(), refundTo, dry: false, referrer: refFor(wallet.account) }) });
+      const r = await fetch("/api/odds/quote", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ marketId: m.id, outcome: i, beneficiary: wallet.account ?? "", originAsset: tok.assetId, amount: units.toString(), refundTo, dry, referrer: refFor(wallet.account) }) });
       const d = await r.json();
       if (!r.ok) throw new Error(d.error);
-      setDep({ address: d.depositAddress, memo: d.depositMemo, amountIn: d.amountInFormatted, out: d.amountOutFormatted });
+      if (dry) setDryQ({ amountIn: d.amountInFormatted, out: d.amountOutFormatted, outUsd: d.amountOutUsd, shares: Number(d.sharesEst ?? 0), secs: Number(d.timeEstimate ?? 0), placeholder: Boolean(d.refundPlaceholder) });
+      else setDep({ address: d.depositAddress, memo: d.depositMemo, amountIn: d.amountInFormatted, out: d.amountOutFormatted });
     } catch (e) { setNote({ ok: false, text: e instanceof Error ? e.message : "No quote" }); } finally { setBusy(false); }
   };
 
@@ -615,15 +649,17 @@ export function Ticket({ m, i, pet, pets = {}, holding, fresh, onDone, accent = 
         <ImpactNote pct={impact} side={side} />
         <SlippagePicker />
       </>}
-      {side === "buy" && <div className="ko-paywith"><span className="ko-lbl">Pay with</span><div className="ko-chips"><button type="button" className={pay === "near" ? "is-on" : ""} onClick={() => setPay("near")}>NEAR</button><button type="button" className={pay === "chain" ? "is-on" : ""} disabled={!chainOk} title={chainOk ? undefined : "Paying from another chain closes an hour before the market does, or while it is paused"} onClick={() => setPay("chain")}>Another chain{toks.length ? ` · ${toks.length} tokens` : ""}</button></div></div>}
+      {side === "buy" && <div className="ko-paywith"><span className="ko-lbl">Pay with</span><div className="ko-chips"><button type="button" className={pay === "near" ? "is-on" : ""} onClick={() => setPay("near")}>NEAR</button><button type="button" className={pay === "chain" ? "is-on" : ""} disabled={!chainOk && !dryOk} title={chainOk ? undefined : "Paying from another chain closes an hour before the market does, or while it is paused: you can still try a dry run"} onClick={() => { setPay("chain"); if (!chainOk) setDry(true); }}>Another chain{toks.length ? ` · ${toks.length} tokens` : ""}</button></div></div>}
       {pay === "chain" && side === "buy" && (
         dep ? <div className="ko-sum"><div><span>Send</span><b>{dep.amountIn} {tok?.symbol}</b></div><div style={{ flexDirection: "column", alignItems: "start", gap: 4 }}><span>To this address ({tok?.label})</span><b style={{ wordBreak: "break-all", fontSize: 13 }}>{dep.address}</b>{dep.memo && <span>Memo: {dep.memo}</span>}</div><div><span>Arrives as</span><b>{dep.out} NEAR of shares</b></div><IntentSteps st={st ?? "PENDING_DEPOSIT"} /></div>
         : <div className="ko-chain">
+          <label className="ko-dry"><input type="checkbox" checked={dry} disabled={!chainOk} onChange={(e) => setDry(e.target.checked)} /><span><b>Dry run</b>: a real quote from NEAR Intents (1Click), nothing sent{chainOk ? "" : ". Paying from another chain is closed for this market right now, so only a dry run is open"}</span></label>
           <select value={tok?.assetId ?? ""} onChange={(e) => setTok(toks.find((t) => t.assetId === e.target.value) ?? null)} aria-label="Token and chain">{toks.map((t) => <option key={t.assetId} value={t.assetId}>{t.label}</option>)}</select>
           <label className="ko-amount"><span>Worth</span><input inputMode="decimal" value={usdBox.text} onChange={(e) => usdBox.onChange(e.target.value)} aria-label="US dollars" /><em>USD</em></label>
-          <input className="ko-input" aria-label={`Refund address on ${tok?.label ?? "that chain"}`} placeholder={`Refund address on ${tok?.label ?? "that chain"}`} value={refundTo} onChange={(e) => setRefundTo(e.target.value.trim())} />
+          <input className="ko-input" aria-label={`Refund address on ${tok?.label ?? "that chain"}`} placeholder={`Refund address on ${tok?.label ?? "that chain"}${dry ? " (optional on a dry run)" : ""}`} value={refundTo} onChange={(e) => setRefundTo(e.target.value.trim())} />
           {tok && !tok.price && <span className="ko-small">No live price for {tok.label} right now, so a dollar amount can’t be turned into a deposit. Pick another token.</span>}
           <span className="ko-small">The shares are bought for {wallet.account ?? "your NEAR account"} when the deposit lands, at the price then. The quote already includes Kibble&rsquo;s 0.25% cross-chain fee, taken in the swap. If the market has closed by then, it is refunded.</span>
+          {dry && dryQ && <DryPath q={dryQ} tok={tok} name={name} account={wallet.account} />}
         </div>
       )}
       {barredMe && <div className="ko-note">{wallet.account} owns a pet in this market, so it can’t trade it: owners never bet on their own pets. Use another account, or pick a different market.</div>}
@@ -633,9 +669,9 @@ export function Ticket({ m, i, pet, pets = {}, holding, fresh, onDone, accent = 
       {losing && <div className="ko-note is-warn" role="alert">This buy pays {nearFmt(pv.pays)} NEAR if {riddle ? (i === 0 ? "it cracks it" : "it misses") : `${name} wins`}: less than the {nearFmt(amount)} NEAR it costs. The market isn&rsquo;t deep enough for a buy this big: each extra NEAR now buys shares at nearly 1 NEAR each. {maxWin > 0 ? `Buy ${nearFmt(maxWin)} NEAR or less.` : "No buy here can profit right now."}</div>}
       {side === "buy" && amount > 0 && amount < minBuy && <div className="ko-note">The smallest buy here is {nearFmt(minBuy, 3)} NEAR{minBuy > 0.01 ? " (it includes the one-off storage)" : ""}.</div>}
       {note && <div className={`ko-note${note.ok ? " is-ok" : ""}`}>{note.text}</div>}
-      {closed ? <div className="ko-note">{m.guardian_paused ? "The guardian has paused this market while its result is reviewed. No trading for now: it resumes, or the market is voided and everyone refunded." : m.paused_until && ms(m.paused_until) > Date.now() && Date.now() < ms(m.close_at) ? `Trading resumes when the pause ends (${pauseWhy(m)}).` : `This market has closed${m.status === "open" ? "; the result is on its way." : "."}`}</div>
-        : !wallet.account ? <button type="button" className="ko-go" style={{ background: accent }} onClick={() => wallet.connect()}>Connect a NEAR wallet</button>
-        : pay === "chain" && side === "buy" ? (!dep && <button type="button" className="ko-go" style={{ background: accent }} disabled={busy || barredMe || !tok || !tok.price || !refundTo || usd <= 0} onClick={chainQuote}>{busy ? "Getting a quote" : `Get a deposit address`}</button>)
+      {closed && !(pay === "chain" && side === "buy" && dry && dryOk) ? <div className="ko-note">{m.guardian_paused ? "The guardian has paused this market while its result is reviewed. No trading for now: it resumes, or the market is voided and everyone refunded." : m.paused_until && ms(m.paused_until) > Date.now() && Date.now() < ms(m.close_at) ? `Trading resumes when the pause ends (${pauseWhy(m)}).` : `This market has closed${m.status === "open" ? "; the result is on its way." : "."}`}</div>
+        : !wallet.account && !(pay === "chain" && side === "buy" && dry) ? <button type="button" className="ko-go" style={{ background: accent }} onClick={() => wallet.connect()}>Connect a NEAR wallet</button>
+        : pay === "chain" && side === "buy" ? (!dep && <button type="button" className="ko-go" style={{ background: accent }} disabled={busy || (!dry && barredMe) || !tok || !tok.price || (!dry && !refundTo) || usd <= 0} onClick={chainQuote}>{busy ? "Getting a quote" : dry ? "Get a real quote (dry run)" : `Get a deposit address`}</button>)
         : <button type="button" className={`ko-go${side === "sell" ? " is-sell" : ""}`} style={side === "buy" ? { background: accent } : undefined} disabled={busy || barredMe || !tradable(m) || amount <= 0 || (side === "buy" && amount < minBuy) || losing || (side === "sell" && holding <= 0)} onClick={submit}>{busy ? "Confirm in your wallet…" : armed ? `Trade anyway (${impact.toFixed(1)}% price difference)` : side === "buy" ? `Buy ${name} · ${nearFmt(amount)} NEAR` : `Sell ${nearFmt(Math.min(amount, holding))} ${name} shares`}</button>}
       <span className="ko-small">{sellUntil(m)} Real NEAR, no limits. 18+, and only where this is legal for you. <a href="/odds/rules">How it works</a></span>
     </div>
