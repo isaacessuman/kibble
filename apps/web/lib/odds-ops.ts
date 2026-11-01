@@ -15,8 +15,9 @@ import { duelIdFromOutcome } from "./guard-rules";
 import { deleteDoc, getDoc, insertDoc, putDoc } from "./db";
 import { sendTelegram } from "./telegram";
 import { poolMode } from "./odds";
-import { DUEL_B, RIDDLE_B, SEASON_B, takesOpening, type Opening, tournamentB, book, clarify, marketForDuel, finalize, live, markets, notesStrict, openDuelMarket, openRiddleMarket, takesDraw, riddleSeal2, riddleSeal3, openSeasonMarket, openTournamentMarket, payPet, resolveDuel, refereeOf, heldBond, releaseBond, resolveRiddleSigned, resolveTournament, commitRiddle as commitOnChain, sealHeld, sealRiddle, signedMode, upgrade10, judgesReady, voidStale, ODDS, type Market } from "./odds";
-import { signedPetAnswer, signedRiddleVerdict, type AnswerProof, type RiddleProof } from "./referee";
+import { DUEL_B, RIDDLE_B, SEASON_B, takesOpening, type Opening, tournamentB, book, clarify, marketForDuel, finalize, live, markets, notesStrict, openDuelMarket, openRiddleMarket, takesDraw, riddleSeal2, riddleSeal3, openSeasonMarket, openTournamentMarket, payPet, resolveDuel, refereeOf, heldBond, releaseBond, resolveRiddleSigned, resolveRiddlePanel, resolveTournament, commitRiddle as commitOnChain, sealHeld, sealRiddle, signedMode, upgrade10, judgesReady, voidStale, ODDS, type Market } from "./odds";
+import { signedPetAnswer, signedRiddleVerdict, type AnswerProof, type RiddleProof, type SignedRiddleVerdict } from "./referee";
+import { askPanel } from "./signed-match";
 import { bracketPools, commitPending, drawBracketRiddles, dropBracketPools, dropBracketRiddles, tournamentMarketOf, tournamentOf, weekMarket, weekOf } from "./tournament";
 import { pickRiddle, type Riddle } from "./riddles";
 import { RIDDLE_DAY_DIFFICULTY, depthB, duelOpening, duelOpening3, riddleOpening, seasonOpening, stakeOf, sundayOpening, sundayOpeningRandomSeats, tiltedB } from "./opening-odds";
@@ -54,7 +55,11 @@ const RIDDLE_CLOSE_HOUR = 12;
     anyone trades (commit_riddle, and a note for people); v1 records (older markets) were drawn at the
     close and can no longer settle. `proof` is the referee's signed verdict the market settled on,
     kept so anyone can check it again (app/api/odds/[id] shows it once the market is settled). */
-type RiddleRecord = { riddle: Riddle; hash: string; salt?: string; v?: 2 | 3 | 4; poolProof?: string[]; answer?: string; cracked?: boolean; reason?: string; proof?: RiddleProof; at: number };
+type RiddleRecord = {
+  riddle: Riddle; hash: string; salt?: string; v?: 2 | 3 | 4; poolProof?: string[]; answer?: string; cracked?: boolean; reason?: string; proof?: RiddleProof; at: number;
+  /** upgrade 19: the riddle judges' verdicts it settles on (two that agree, or all three); `proof` is then the first that stands */
+  panel?: Array<{ judge: 1 | 2 | 3; cracked: boolean; proof: RiddleProof }>;
+};
 
 const BELLS = [12, 18];
 const OPEN_BEFORE = 6 * 3_600_000;
@@ -681,13 +686,39 @@ async function riddleClose(now: number, all: Market[]): Promise<string | null> {
           answer = won?.answer ?? text;
           answerProof = won?.proof ?? fresh ?? undefined;
         }
-        // the referee's verdict alone decides, signed in its enclave; the contract checks the signature
-        const v = await signedRiddleVerdict(`${ODDS}:${m.id}`, rec.riddle, answer, Boolean(pinned));
-        // only a verdict from the enclave this market must settle with is worth keeping
-        const ref = await refereeOf(m.id);
-        if (!ref || v.proof.signing_address !== ref.address.toLowerCase()) throw new Error("the verdict was signed by another enclave than this market's referee");
-        const proof: RiddleProof = answerProof ? { ...v.proof, answer_proof: answerProof } : v.proof;
-        const mine: RiddleRecord = { ...rec, answer, cracked: v.cracked, reason: v.reason.slice(0, 200), proof };
+        let mine: RiddleRecord;
+        const judges = u10.market?.riddle_judges?.length === 3 ? u10.market.riddle_judges : null;
+        if (judges) {
+          // upgrade 19: the market's three riddle judges, any two that agree (or all three by majority), so
+          // one model that stalls or misreads can't hold it up. Each judge's verdict is kept on its own key,
+          // tied to the pet's signed answer it judged, so a later pass only asks for what is missing
+          if (!answerProof) throw new Error("the pet's signed answer is missing");
+          const on = answerProof.signature, market = `${ODDS}:${m.id}`;
+          const rulings = await askPanel(async (k) => {
+            const jk = `${key}-judge-${k + 1}`;
+            const have = await getDoc<SignedRiddleVerdict & { on?: string }>(jk).catch(() => null);
+            if (have?.on === on && have.proof?.signature) return have;
+            const fresh = { ...(await signedRiddleVerdict(market, rec!.riddle, answer!, true, judges[k])), on };
+            if (have) { await putDoc(jk, "misc", fresh).catch(() => undefined); return fresh; } // a stale one, about another answer
+            await insertDoc(jk, "misc", fresh).catch(() => false);
+            const won = await getDoc<SignedRiddleVerdict & { on?: string }>(jk).catch(() => null);
+            return won?.on === on ? won : fresh;
+          }, (x, y) => x.cracked === y.cracked);
+          const cracked = rulings.filter((r) => r.v.cracked).length * 2 > rulings.length;
+          const stands = rulings.find((r) => r.v.cracked === cracked)!;
+          mine = {
+            ...rec, answer, cracked, reason: stands.v.reason.slice(0, 200), proof: { ...stands.v.proof, answer_proof: answerProof },
+            panel: rulings.map((r) => ({ judge: r.judge, cracked: r.v.cracked, proof: r.v.proof })),
+          };
+        } else {
+          // the referee's verdict alone decides, signed in its enclave; the contract checks the signature
+          const v = await signedRiddleVerdict(`${ODDS}:${m.id}`, rec.riddle, answer, Boolean(pinned));
+          // only a verdict from the enclave this market must settle with is worth keeping
+          const ref = await refereeOf(m.id);
+          if (!ref || v.proof.signing_address !== ref.address.toLowerCase()) throw new Error("the verdict was signed by another enclave than this market's referee");
+          const proof: RiddleProof = answerProof ? { ...v.proof, answer_proof: answerProof } : v.proof;
+          mine = { ...rec, answer, cracked: v.cracked, reason: v.reason.slice(0, 200), proof };
+        }
         // one signed verdict per market, kept in the claim itself: whichever run inserts it first wins,
         // and a run that dies right after still leaves the verdict for the next one
         await insertDoc(`${key}-signed`, "misc", mine).catch(() => false);
@@ -698,7 +729,11 @@ async function riddleClose(now: number, all: Market[]): Promise<string | null> {
       }
       if (!rec.proof || (rec.v !== 4 && !rec.salt)) throw new Error("no signed verdict");
       try {
-        await resolveRiddleSigned(m.id, { id: rec.riddle.id, text: rec.riddle.text, answer: rec.riddle.answer, accepted: rec.riddle.accepted, salt: rec.salt ?? "" }, rec.proof, Boolean(rec.cracked), rec.proof.answer_proof, rec.v === 4 ? rec.poolProof : undefined);
+        const reveal = { id: rec.riddle.id, text: rec.riddle.text, answer: rec.riddle.answer, accepted: rec.riddle.accepted, salt: rec.salt ?? "" };
+        if (rec.panel?.length) {
+          if (!rec.proof.answer_proof) throw new Error("the pet's signed answer is missing");
+          await resolveRiddlePanel(m.id, reveal, rec.panel.map((p) => p.proof), Boolean(rec.cracked), rec.proof.answer_proof, rec.v === 4 ? rec.poolProof : undefined);
+        } else await resolveRiddleSigned(m.id, reveal, rec.proof, Boolean(rec.cracked), rec.proof.answer_proof, rec.v === 4 ? rec.poolProof : undefined);
       } catch (e) {
         // a kept verdict the contract refuses for its proof would be refused every hour until the market
         // voids: drop it so the next pass asks the referee again (the pet's own answer is kept, unless
@@ -707,8 +742,9 @@ async function riddleClose(now: number, all: Market[]): Promise<string | null> {
         if (/signature|signed|referee|request|canonical|temperature|format|The pet|this pet|answer is empty/i.test(why) && !/already|still open|No such market|never committed|not the riddle committed/i.test(why)) {
           const answerRefused = /The pet's|this pet|The pet was|answer is empty/.test(why);
           await deleteDoc(`${key}-signed`).catch(() => undefined);
+          for (const k of [1, 2, 3]) await deleteDoc(`${key}-judge-${k}`).catch(() => undefined);
           if (answerRefused) { await deleteDoc(`${key}-signed-answer`).catch(() => undefined); await deleteDoc(`${key}-answer`).catch(() => undefined); }
-          const { cracked: _c, proof: _p, reason: _r, answer: _a, ...clean } = rec;
+          const { cracked: _c, proof: _p, reason: _r, answer: _a, panel: _j, ...clean } = rec;
           await putDoc(key, "misc", clean).catch(() => undefined);
         }
         throw e;

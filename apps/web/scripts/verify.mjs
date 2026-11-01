@@ -127,6 +127,24 @@ async function riddleVerdicts(list) {
   // proposed and settled ones alike (a finalized market no longer carries its proposal)
   for (const m of list.filter((x) => x.kind.kind === "riddle" && (x.proposal || x.status === "resolved"))) {
     const v = await tryView(ODDS, "verdict_of", { market_id: m.id });
+    // upgrade 19: a market ruled by its three riddle judges: every judge's verdict signed by its pinned
+    // enclave, two that agree (or all three by majority), and the result theirs
+    const judges = (await tryView(ODDS, "upgrade_10", { market_id: m.id }))?.market?.riddle_judges;
+    if (v && judges?.length === 3) {
+      const all = (await tryView(ODDS, "panel_verdicts_of", { market_id: m.id })) ?? [];
+      const outcome = m.proposal ? m.proposal.outcome : m.winner;
+      let why = all.length < 2 ? "fewer than two judges' verdicts are kept" : "";
+      for (const [seat, x] of all) {
+        const s = (await recoverMessageAddress({ message: `${x.model}:${x.request_sha256}:${x.response_sha256}`, signature: x.signature.startsWith("0x") ? x.signature : `0x${x.signature}` })).toLowerCase();
+        if (s !== judges[seat - 1]?.address.toLowerCase() || x.model !== judges[seat - 1]?.model) why ||= `judge ${seat}'s verdict isn't signed by its pinned enclave`;
+      }
+      const yes = all.filter(([, x]) => x.cracked).length, decided = yes * 2 > all.length;
+      if (all.length === 2 && all[0][1].cracked !== all[1][1].cracked) why ||= "the two judges disagree";
+      if (outcome !== null && outcome !== undefined && (outcome === 0) !== decided) why ||= "the result differs from the judges'";
+      why ? bad(`market ${m.id}: ${why}`) : ok(`market ${m.id}: "${decided ? "cracked" : "missed"}" by judges ${all.map(([j]) => j).join(" and ")}, each signed by its pinned enclave`);
+      n++;
+      continue;
+    }
     const ref = await tryView(ODDS, "referee_of", { market_id: m.id });
     if (!v || !ref) continue;
     const signer = (await recoverMessageAddress({ message: `${v.model}:${v.request_sha256}:${v.response_sha256}`, signature: v.signature.startsWith("0x") ? v.signature : `0x${v.signature}` })).toLowerCase();

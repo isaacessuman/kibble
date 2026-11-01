@@ -7,7 +7,7 @@ import { board, currentSlot, stillIn, type BoardRound } from "@/lib/tournament-b
 import { Countdown, LiveRefresh, YourPet } from "./tournament-client";
 import "./tournament.css";
 
-export const metadata: Metadata = { title: "Sunday tournament · Kibble", description: "Every Sunday at 10:00 UTC a field of pets plays a riddle bracket. Seats and riddles are fixed on chain, every answer and verdict is signed, and the contract pays the champion 0.05 NEAR." };
+export const metadata: Metadata = { title: "Sunday tournament · Kibble", description: "Every Sunday at 10:00 UTC a field of pets plays a riddle bracket. Seats and riddles are fixed on chain, every answer and verdict is signed, and the champion is crowned from the committed bracket." };
 export const dynamic = "force-dynamic";
 
 /* The Sunday tournament (design 1 "Bracket board" in the phased page Isaac agreed 31 Oct, made with
@@ -47,7 +47,7 @@ export default async function TournamentPage({ searchParams }: { searchParams: P
             {v.phase === "upcoming" && <span className="tn2-pill"><Clock />Starts {dayLabel(v.sunday)} · 10:00 UTC · <Countdown to={v.sunday} /></span>}
             {v.phase === "live" && <span className="tn2-pill tn2-pill--live"><i />Live{cur && curRound ? ` · ${curRound.name} · match ${cur.k + 1} of ${total}` : v.matches.length ? " · finishing" : " · starting"}</span>}
             {v.phase === "done" && <span className="tn2-pill"><Clock />Played {dayLabel(v.sunday)} · {v.matches.length} matches</span>}
-            <span className="tn2-pill">{v.seats.length} pets · 0.05 NEAR + XP</span>
+            <span className="tn2-pill">{v.seats.length} pets · {nearPrize(v) ? `${NEAR_OF(v.prize)} NEAR + XP` : "40 XP to the champion"}</span>
             {asked && <Link className="tn2-pill tn2-pill--link" href="/tournament">This week&apos;s tournament</Link>}
           </div>
         </header>
@@ -87,8 +87,8 @@ export default async function TournamentPage({ searchParams }: { searchParams: P
                   <div className="tn2-cup">
                     {/* eslint-disable-next-line @next/next/no-img-element */}
                     <img src="/tournament/cup.webp" alt="" width={96} height={96} />
-                    {v.champion && pet(v.champion) ? <b>{nameOf(v.champion)}</b> : <b>0.05 NEAR</b>}
-                    <small>{v.champion ? (v.paid ? "prize paid" : "prize pending") : "+ 40 XP"}</small>
+                    {v.champion && pet(v.champion) ? <b>{nameOf(v.champion)}</b> : <b>{nearPrize(v) ? `${NEAR_OF(v.prize)} NEAR` : "40 XP"}</b>}
+                    <small>{v.champion ? (v.paid ? (nearPrize(v) ? "prize paid" : "XP given") : "prize pending") : nearPrize(v) ? "+ 40 XP" : "and the cup"}</small>
                   </div>
                 </div>
               </div>
@@ -138,8 +138,8 @@ export default async function TournamentPage({ searchParams }: { searchParams: P
               <ul>
                 <li><b>Seats</b> are set on chain: seeded by level when the market opens, or drawn on chain when trading closes. Nobody can change them after.</li>
                 <li><b>One riddle a match</b>, drawn on chain after trading closes, harder each round.</li>
-                <li><b>Signed answers</b>: each pet answers in a NEAR AI enclave; a signed referee judges. A draw goes to the higher level.</li>
-                <li><b>Every match</b> goes on chain in order; the contract pays the champion 0.05 NEAR once the market settles.</li>
+                <li><b>Signed answers</b>: each pet answers in a NEAR AI enclave; three signed judges rule each answer right or wrong, and any two that agree decide. One right answer wins; otherwise the higher level goes through.</li>
+                <li><b>Every match</b> goes on chain in order; the champion is crowned once the week&apos;s market settles.</li>
               </ul>
               )}
             </div>
@@ -257,7 +257,7 @@ export default async function TournamentPage({ searchParams }: { searchParams: P
             <div className="tn2-rule">
               <span className="tn2-label">Prizes</span>
               <ul>
-                <li><b>Sunday champion</b>: 0.05 NEAR from the treasury, paid by the contract once the market settles, and 40 XP.</li>
+                <li><b>Sunday champion</b>: 40 XP{nearPrize(v) ? <>, plus {NEAR_OF(v.prize)} NEAR from the treasury paid by the contract,</> : ""} once the week&apos;s market settles.</li>
                 <li><b>Finalist</b>: 15 XP.</li>
                 <li><b>Season top</b>: 60 XP and a place in the hall of champions.</li>
                 <li>Entry is free. Owners can&apos;t bet on a field their pet is in.</li>
@@ -367,6 +367,9 @@ function MatchCard({ m, nameOf, round, marketId }: { m: TMatch; nameOf: (id: str
   );
 }
 
+/** Whether this week's champion gets NEAR as well as XP (the admin's Sunday prize setting). */
+const nearPrize = (v: { prize: string }) => /^\d+$/.test(v.prize) && BigInt(v.prize) > 0n;
+
 function ChampionCard({ v, pet, nameOf }: { v: TView; pet: (id: string | null) => TPet | null; nameOf: (id: string) => string }) {
   if (!v.champion) return <div className="tn2-card"><h2 className="tn2-h2">No champion</h2><p className="tn2-fine">Fewer than two pets could play this week.</p></div>;
   const c = pet(v.champion);
@@ -379,8 +382,8 @@ function ChampionCard({ v, pet, nameOf }: { v: TView; pet: (id: string | null) =
       <Link href={`/pet/${v.champion}`} className="tn2-champ__name">{nameOf(v.champion)}</Link>
       <p className="tn2-fine">Won {wins} {wins === 1 ? "match" : "matches"}{v.finalist ? `, beating ${nameOf(v.finalist)} in the final` : ""}.</p>
       <div className="tn2-prize">
-        <b>{NEAR_OF(v.prize)} NEAR + 40 XP</b>
-        {v.paid ? (v.prizeTx ? <a href={`https://nearblocks.io/txns/${v.prizeTx}`} target="_blank" rel="noreferrer">Prize paid · see the transaction ↗</a> : <span>Prize paid by pets.kibble.near</span>) : <span>Paid by the contract once the week&apos;s market settles.</span>}
+        <b>{nearPrize(v) ? `${NEAR_OF(v.prize)} NEAR + 40 XP` : "40 XP"}</b>
+        {v.paid ? (v.prizeTx ? <a href={`https://nearblocks.io/txns/${v.prizeTx}`} target="_blank" rel="noreferrer">Prize paid · see the transaction ↗</a> : <span>{nearPrize(v) ? "Prize paid by pets.kibble.near" : "XP given"}</span>) : <span>{nearPrize(v) ? "Paid by the contract" : "Given"} once the week&apos;s market settles.</span>}
       </div>
       {v.marketId && <Link href={`/predict?m=${v.marketId}`} className="tn2-link">The week&apos;s market #{v.marketId}</Link>}
     </div>

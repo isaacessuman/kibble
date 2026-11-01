@@ -7,6 +7,7 @@ import { petAnswer, refereeVerdict } from "./arena";
 import { addEvent } from "./store";
 import { deleteDoc, getDoc, insertDoc, listPrefix, putDoc, releaseLease, renewLease, takeLease } from "./db";
 import { prizeStep, type PrizeClaim } from "./guard-rules";
+import { sundayPrize } from "./prize-config";
 import { ODDS, bracketOrderOf, commitMatch, market as oddsMarket, markets as oddsMarkets, resolveTournament, riddleSeal3, upgrade10, type Market, type RiddleReveal, type Signer } from "./odds";
 import { snapKey, snapLevels } from "./odds-snap";
 import { signedDuelJudgement, signedMatchVerdict, signedPetAnswer, type AnswerProof, type MatchProof, type PinnedSigner } from "./referee";
@@ -40,7 +41,8 @@ import { playSignedMatch, type Keep, type Verdict } from "./signed-match";
    majority), so one model that stalls or misreads stops nothing. Exactly one pet right wins; both right
    or both wrong goes to the higher level at the open (then pet A). */
 
-export const PRIZE = "50000000000000000000000"; // 0.05 NEAR, the contract's cap per award
+/** The default the page shows before a week has a prize claim: XP only (lib/prize-config.ts sets a NEAR prize). */
+export const PRIZE = "0";
 const XP_CHAMPION = 40;
 const XP_FINALIST = 15;
 const SIZE = 8;
@@ -239,7 +241,7 @@ async function playFor(week: string, force: boolean, t0: number, budgetMs: numbe
     const players = pinned
       ? oddsMarket!.outcomes.map((id) => { const p = byField.get(id); return { id, name: p?.name ?? `Pet #${id}`, species: p?.species ?? "pet", level: snap[id] ?? 0, wins: p?.duel_wins ?? 0 }; })
       : field.map((p) => ({ id: p.id, name: p.name, species: p.species, level: snap[p.id] ?? p.level, wins: p.duel_wins }));
-    const t: Tournament = { week, at: Date.now(), players, matches: [], champion: null, finalist: null, prize: PRIZE, paid: false };
+    const t: Tournament = { week, at: Date.now(), players, matches: [], champion: null, finalist: null, prize: await sundayPrize(), paid: false };
     // upgrade 13: a seeded bracket's first round is paired in the order the contract holds, so the
     // matches played here are the ones it expects (signed::next_slot_in)
     // a pool bracket is seated by the draw (upgrade 14): draw first, so the seats read are the final ones
@@ -361,7 +363,10 @@ async function fieldOf(week: string, sunday: number): Promise<PetView[]> {
         .slice(0, SIZE);
 }
 
-export type Pay = PrizeClaim & { champion: string; finalist?: string | null; error?: string; /** the award's transaction, once sent */ tx?: string };
+export type Pay = PrizeClaim & {
+  champion: string; finalist?: string | null; error?: string; /** the award's transaction, once sent */ tx?: string;
+  /** the NEAR paid with it, in yocto ("0": XP only), fixed when the prize is paid */ amount?: string;
+};
 const payKey = (week: string) => `misc-tournament-paid-${week}`;
 export const prizeOf = (week: string) => getDoc<Pay>(payKey(week));
 /** The champion's Sunday titles on chain (the contract adds one with every tournament award), or null
@@ -388,7 +393,7 @@ async function payPrize(week: string, claim: Pay, winner: string): Promise<boole
   await putDoc(payKey(week), "misc", sent);
   try {
     // the contract calls Odds' get_market and pays in its callback: room for both
-    const out = await brainForPets().call(PETS, "award", { pet_id: winner, amount: PRIZE, reason: `tournament:${week}`, market_id: claim.marketId }, { gas: "100 Tgas" });
+    const out = await brainForPets().call(PETS, "award", { pet_id: winner, amount: claim.amount ?? (await sundayPrize()), reason: `tournament:${week}`, market_id: claim.marketId }, { gas: "100 Tgas" });
     sent.tx = (out as { transaction?: { hash?: string } } | undefined)?.transaction?.hash;
   } catch (e) {
     await putDoc(payKey(week), "misc", { ...sent, state: "failed", at: Date.now(), error: e instanceof Error ? e.message.slice(0, 200) : "failed" } satisfies Pay).catch(() => undefined);
@@ -411,11 +416,12 @@ async function prizePaid(week: string, claim: Pay) {
   if (claim.finalist && claim.finalist !== claim.champion) await brainForPets().call(PETS, "add_xp", { pet_id: claim.finalist, xp: XP_FINALIST }, { gas: "30 Tgas" }).catch(() => undefined);
   forget(`pet:${claim.champion}`);
   const t = await tournamentOf(week).catch(() => null);
-  if (t && (!t.paid || t.champion !== claim.champion)) {
-    // the chain's champion is the tournament's champion
-    await putDoc(`misc-tournament-${week}`, "misc", { ...t, paid: true, champion: claim.champion });
+  const prize = claim.amount ?? t?.prize ?? "0";
+  if (t && (!t.paid || t.champion !== claim.champion || t.prize !== prize)) {
+    // the chain's champion is the tournament's champion, and the prize what was paid
+    await putDoc(`misc-tournament-${week}`, "misc", { ...t, paid: true, champion: claim.champion, prize });
     const last = await lastTournament().catch(() => null);
-    if (last?.week === week) await putDoc("misc-tournament-last", "misc", { ...last, paid: true, champion: claim.champion });
+    if (last?.week === week) await putDoc("misc-tournament-last", "misc", { ...last, paid: true, champion: claim.champion, prize });
   }
 }
 
@@ -436,7 +442,16 @@ async function settlePrize(week: string): Promise<"paid" | "waiting" | "failed" 
       await prizePaid(week, { ...c, champion: chain.awardedTo ?? chain.winner ?? c.champion });
       return "paid";
     }
-    if (step === "pay") return (await payPrize(week, c, chain.winner!)) ? "paid" : "failed";
+    if (step === "pay") {
+      // XP only unless the admin set a NEAR prize (lib/prize-config.ts): then the champion gets its XP once
+      // the market is final, with no award sent
+      const amount = await sundayPrize();
+      if (amount === "0") {
+        await prizePaid(week, { ...c, champion: chain.winner!, amount: "0" });
+        return "paid";
+      }
+      return (await payPrize(week, { ...c, amount }, chain.winner!)) ? "paid" : "failed";
+    }
     if (step === "no-prize") {
       await putDoc(payKey(week), "misc", { ...c, state: "no-prize", at: Date.now() } satisfies Pay);
       return "no-prize";

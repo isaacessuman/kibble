@@ -37,6 +37,10 @@ pub const ROLE_JUDGE_1: u8 = 3;
 pub const ROLE_JUDGE_2: u8 = 4;
 pub const ROLE_JUDGE_3: u8 = 5;
 pub const JUDGE_ROLES: [u8; 3] = [ROLE_JUDGE_1, ROLE_JUDGE_2, ROLE_JUDGE_3];
+/// Upgrade 19: the riddle judges, a panel of three on three different models for riddle-of-the-day
+/// markets (`set_signer_key("riddle_judge" | "riddle_judge_2" | "riddle_judge_3", …)`), each asked the
+/// riddle referee's own request and prompt (`referee::referee_request`).
+pub const RIDDLE_JUDGE_ROLES: [u8; 3] = [6, 7, 8];
 
 pub fn role_of(name: &str) -> Option<u8> {
     match name {
@@ -45,6 +49,9 @@ pub fn role_of(name: &str) -> Option<u8> {
         "match_judge" => Some(ROLE_JUDGE_1),
         "match_judge_2" => Some(ROLE_JUDGE_2),
         "match_judge_3" => Some(ROLE_JUDGE_3),
+        "riddle_judge" => Some(RIDDLE_JUDGE_ROLES[0]),
+        "riddle_judge_2" => Some(RIDDLE_JUDGE_ROLES[1]),
+        "riddle_judge_3" => Some(RIDDLE_JUDGE_ROLES[2]),
         _ => None,
     }
 }
@@ -374,6 +381,17 @@ pub fn panel_flags(v: &[(bool, bool)]) -> Result<(bool, bool), String> {
             Ok((maj(a.0, b.0, c.0), maj(a.1, b.1, c.1)))
         }
         _ => Err("A match is ruled by two judges that agree, or by all three".into()),
+    }
+}
+
+/// A riddle market's result from its judges' "cracked" verdicts: two that agree, or all three (the
+/// majority). Upgrade 19.
+pub fn panel_cracked(v: &[bool]) -> Result<bool, String> {
+    match v {
+        [a, b] if a == b => Ok(*a),
+        [_, _] => Err("The two judges disagree: pass the third judge's verdict too".into()),
+        [a, b, c] => Ok((*a as u8 + *b as u8 + *c as u8) >= 2),
+        _ => Err("A riddle is ruled by two judges that agree, or by all three".into()),
     }
 }
 

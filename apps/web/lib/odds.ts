@@ -166,6 +166,9 @@ export const commitRiddle = (marketId: string, hash: string) => call("commit_rid
 /** Settle a riddle market on the referee's signed verdict (upgrade 6): the contract recomputes the
     hashes, recovers the enclave's key, and checks the riddle and the market before it proposes. */
 /** `petAnswer` (upgrade 10): the pet's own signed answer, which the referee's question must carry. */
+/** Upgrade 19: settle a riddle market ruled by its three riddle judges, on two that agree or all three. */
+export const resolveRiddlePanel = (marketId: string, riddle: RiddleReveal, verdicts: SignedCall[], cracked: boolean, petAnswer: SignedCall, riddleProof?: string[]) =>
+  call("resolve_riddle_panel", { market_id: marketId, riddle, verdicts: verdicts.map(signedCall), cracked, pet_answer: signedCall(petAnswer), ...(riddleProof ? { riddle_proof: riddleProof } : {}) }, "150 Tgas");
 export const resolveRiddleSigned = (marketId: string, riddle: RiddleReveal, proof: { request_text: string; response_text: string; signature: string }, cracked: boolean, petAnswer?: SignedCall, riddleProof?: string[]) =>
   call("resolve_riddle_signed", { market_id: marketId, riddle, request_text: proof.request_text, response_text: proof.response_text, signature: proof.signature, cracked, ...(petAnswer ? { pet_answer: signedCall(petAnswer) } : {}), ...(riddleProof ? { riddle_proof: riddleProof } : {}) }, "100 Tgas");
 
@@ -181,7 +184,9 @@ export type Upgrade10 = {
   /** upgrade 18: match judges 1 to 3 in force (absent before the upgrade) */
   match_judges?: Array<Signer | null>;
   /** `judges`: the three match judges a Sunday opened with (upgrade 18); null when its match referee judges it */
-  market: { pet_answer: Signer | null; match_referee: Signer | null; judges?: Signer[] | null; bracket: ChainBracket | null; season: ChainSeason | null } | null;
+  market: { pet_answer: Signer | null; match_referee: Signer | null; judges?: Signer[] | null; riddle_judges?: Signer[] | null; bracket: ChainBracket | null; season: ChainSeason | null } | null;
+  /** upgrade 19: riddle judges 1 to 3 in force (absent before the upgrade) */
+  riddle_judges?: Array<Signer | null>;
 };
 /** Whether new Sunday markets are judged by a panel (upgrade 18): all three match judges registered, on
     three different models (the contract pins them only then). */

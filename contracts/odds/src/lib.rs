@@ -43,7 +43,7 @@ pub mod referee;
 pub mod signed;
 use lmsr::FP;
 use referee::{Referee, RiddleReveal, SignedVerdict};
-use signed::{SignedCall, JUDGE_ROLES, ROLE_MATCH, ROLE_PET};
+use signed::{SignedCall, JUDGE_ROLES, RIDDLE_JUDGE_ROLES, ROLE_MATCH, ROLE_PET};
 
 /// Shares and NEAR are both counted in yoctoNEAR on the outside and micro-NEAR inside the maths.
 const MICRO: u128 = 1_000_000_000_000_000_000;
@@ -242,6 +242,8 @@ pub(crate) enum Key {
     LpBasis,
     /// per market: an admin ruling announced and waiting out RULING_LOCK_NS: (outcome, None = void; when)
     Rulings,
+    /// upgrade 19, per riddle market settled by its judges: every judge's signed verdict it settled on
+    PanelVerdicts,
 }
 
 fn kind_key(k: &MarketKind) -> String {
@@ -660,6 +662,8 @@ pub struct MarketSigners {
     pub match_referee: Option<Referee>,
     /// upgrade 18: the three match judges this Sunday is judged by (none: the match referee)
     pub judges: Option<Vec<Referee>>,
+    /// upgrade 19: the three riddle judges this riddle market is ruled by (none: the riddle referee)
+    pub riddle_judges: Option<Vec<Referee>>,
     pub bracket: Option<BracketView>,
     pub season: Option<SeasonView>,
 }
@@ -675,6 +679,9 @@ pub struct Upgrade10View {
     /// upgrade 18: match judges 1, 2 and 3 in force, and changes waiting out their day
     pub match_judges: Vec<Option<Referee>>,
     pub match_judges_pending: Vec<Option<(Referee, U64)>>,
+    /// upgrade 19: riddle judges 1, 2 and 3 in force, and changes waiting out their day
+    pub riddle_judges: Vec<Option<Referee>>,
+    pub riddle_judges_pending: Vec<Option<(Referee, U64)>>,
     pub market: Option<MarketSigners>,
 }
 
@@ -958,15 +965,25 @@ impl Contract {
     /// The three match judges in force now, if all three are registered on three different models (a
     /// judge's verdict is matched to its seat by the model it asked).
     fn match_judges(&self) -> Option<Vec<Referee>> {
-        let j: Vec<Referee> = JUDGE_ROLES.iter().map(|r| self.active_signer(*r)).collect::<Option<_>>()?;
-        (j[0].model != j[1].model && j[0].model != j[2].model && j[1].model != j[2].model).then_some(j)
+        self.panel_now(&JUDGE_ROLES)
     }
 
     /// The judges a Sunday market was opened with (upgrade 18), in seat order; None for one judged by
     /// the match referee.
     fn judges_at(id: u64) -> Option<Vec<Referee>> {
+        Self::panel_at(id, &JUDGE_ROLES)
+    }
+
+    /// The three signers pinned for `roles` on market `id`, in seat order, if all three are.
+    fn panel_at(id: u64, roles: &[u8; 3]) -> Option<Vec<Referee>> {
         let at: LookupMap<(u64, u8), Referee> = LookupMap::new(Key::SignersAt);
-        JUDGE_ROLES.iter().map(|r| at.get(&(id, *r)).cloned()).collect()
+        roles.iter().map(|r| at.get(&(id, *r)).cloned()).collect()
+    }
+
+    /// The three signers in force for `roles`, if all three are registered on three different models.
+    fn panel_now(&self, roles: &[u8; 3]) -> Option<Vec<Referee>> {
+        let j: Vec<Referee> = roles.iter().map(|r| self.active_signer(*r)).collect::<Option<_>>()?;
+        (j[0].model != j[1].model && j[0].model != j[2].model && j[1].model != j[2].model).then_some(j)
     }
 
     /// Record the signers a market's results must come from, as they are at its open (like RefereeAt).
@@ -1009,6 +1026,10 @@ impl Contract {
         // answer (O10), from the enclave in force now
         if let Some(r) = self.active_signer(ROLE_PET) {
             self.pin_signers(id.0, &[(ROLE_PET, r)]);
+            // upgrade 19: with the three riddle judges registered (three models), any two of them settle it
+            if let Some(judges) = self.panel_now(&RIDDLE_JUDGE_ROLES) {
+                self.pin_signers(id.0, &RIDDLE_JUDGE_ROLES.iter().copied().zip(judges).collect::<Vec<_>>());
+            }
         }
         if let Some(p) = riddle_pools {
             draw::set_draw(id.0, draw::RiddleDraw { pools: p.clone(), seed: None, picks: vec![], drawn_at: None });
@@ -1822,7 +1843,7 @@ impl Contract {
     pub fn set_signer_key(&mut self, role: String, address: String, model: String, prompt_sha256: String) {
         assert_one_yocto();
         self.assert_admin();
-        let r = signed::role_of(&role).unwrap_or_else(|| env::panic_str("role is pet_answer, match_referee, match_judge, match_judge_2 or match_judge_3"));
+        let r = signed::role_of(&role).unwrap_or_else(|| env::panic_str("role is pet_answer, match_referee, match_judge(_2, _3) or riddle_judge(_2, _3)"));
         let address = address.to_ascii_lowercase();
         require!(address.starts_with("0x") && referee::is_hex(&address[2..], 40), "address is 0x and 40 hex characters");
         require!(!model.is_empty() && model.len() <= 100, "Bad model name");
@@ -1863,7 +1884,7 @@ impl Contract {
                 let champion = signed::champion_in(&order, &b.winners).map(|c| m.outcomes[c as usize].clone());
                 Some(BracketView { bracket: b, next, champion })
             });
-            MarketSigners { pet_answer: at.get(&(id.0, ROLE_PET)).cloned(), match_referee: at.get(&(id.0, ROLE_MATCH)).cloned(), judges: Self::judges_at(id.0), bracket, season: self.season_view(id.0) }
+            MarketSigners { pet_answer: at.get(&(id.0, ROLE_PET)).cloned(), match_referee: at.get(&(id.0, ROLE_MATCH)).cloned(), judges: Self::judges_at(id.0), riddle_judges: Self::panel_at(id.0, &RIDDLE_JUDGE_ROLES), bracket, season: self.season_view(id.0) }
         });
         Upgrade10View {
             pet_answer: self.active_signer(ROLE_PET),
@@ -1872,6 +1893,8 @@ impl Contract {
             match_referee_pending: pending(ROLE_MATCH),
             match_judges: JUDGE_ROLES.iter().map(|r| self.active_signer(*r)).collect(),
             match_judges_pending: JUDGE_ROLES.iter().map(|r| pending(*r)).collect(),
+            riddle_judges: RIDDLE_JUDGE_ROLES.iter().map(|r| self.active_signer(*r)).collect(),
+            riddle_judges_pending: RIDDLE_JUDGE_ROLES.iter().map(|r| pending(*r)).collect(),
             market,
         }
     }
@@ -1926,7 +1949,7 @@ impl Contract {
         }
         ref_at.flush();
         let mut at: LookupMap<(u64, u8), Referee> = LookupMap::new(Key::SignersAt);
-        for (role, name) in [(ROLE_PET, "pet_answer"), (ROLE_MATCH, "match_referee"), (signed::ROLE_JUDGE_1, "match_judge"), (signed::ROLE_JUDGE_2, "match_judge_2"), (signed::ROLE_JUDGE_3, "match_judge_3")] {
+        for (role, name) in [(ROLE_PET, "pet_answer"), (ROLE_MATCH, "match_referee"), (signed::ROLE_JUDGE_1, "match_judge"), (signed::ROLE_JUDGE_2, "match_judge_2"), (signed::ROLE_JUDGE_3, "match_judge_3"), (RIDDLE_JUDGE_ROLES[0], "riddle_judge"), (RIDDLE_JUDGE_ROLES[1], "riddle_judge_2"), (RIDDLE_JUDGE_ROLES[2], "riddle_judge_3")] {
             if let (Some(old), Some(now)) = (at.get(&(market_id.0, role)).cloned(), self.active_signer(role)) {
                 if old.address != now.address || old.model != now.model || old.prompt_sha256 != now.prompt_sha256 {
                     at.insert((market_id.0, role), now);
@@ -1935,7 +1958,7 @@ impl Contract {
             }
         }
         at.flush();
-        if let Some(j) = Self::judges_at(market_id.0) {
+        for j in [Self::judges_at(market_id.0), Self::panel_at(market_id.0, &RIDDLE_JUDGE_ROLES)].into_iter().flatten() {
             require!(j[0].model != j[1].model && j[0].model != j[2].model && j[1].model != j[2].model, "A market's three judges must be on three different models");
         }
         require!(!changed.is_empty(), "This market's signers are already the ones in force");
@@ -1969,19 +1992,8 @@ impl Contract {
     #[allow(clippy::too_many_arguments)]
     pub fn resolve_riddle_signed(&mut self, market_id: U64, riddle: RiddleReveal, request_text: String, response_text: String, signature: String, cracked: bool, pet_answer: Option<SignedCall>, riddle_proof: Option<Vec<String>>) -> SignedVerdict {
         self.assert_brain();
-        let m = self.markets.get(&market_id.0).cloned().expect("No such market");
-        require!(matches!(m.kind, MarketKind::Riddle { .. }), "Not a riddle market");
-        require!(m.status == Status::Open, "Already ended");
-        require!(env::block_timestamp() >= m.close_at, "Trading is still open");
-        if draw::draw_of(market_id.0).is_some() {
-            // upgrade 14: the riddle drawn after the close from the pool committed at the open
-            draw::check_drawn(market_id.0, 0, &riddle, &riddle_proof.unwrap_or_default()).unwrap_or_else(|e| env::panic_str(&e));
-        } else {
-            let committed = self.riddle_commitment(market_id).expect("This market was never committed to a riddle");
-            let pre = if market_id.0 >= upgrade7_from() { referee::preimage_v3(&riddle) } else { referee::preimage(&riddle) };
-            let revealed = referee::hex(&env::sha256_array(pre.as_bytes()));
-            require!(revealed == committed, "That is not the riddle committed when the market opened");
-        }
+        require!(Self::panel_at(market_id.0, &RIDDLE_JUDGE_ROLES).is_none(), "This market is ruled by its three riddle judges: settle it with resolve_riddle_panel");
+        let m = self.riddle_to_settle(market_id, &riddle, riddle_proof);
         // the referee recorded when the market opened (O16); markets from before that record, the one in force
         let r = self.referee_of(market_id).expect("No referee enclave is registered");
         let market = format!("{}:{}", env::current_account_id(), market_id.0);
@@ -2006,6 +2018,72 @@ impl Contract {
         mark_checked(market_id.0);
         self.propose(market_id.0, Some(if cracked { 0 } else { 1 }));
         verdict
+    }
+
+    /// The riddle market `market_id`, checked ready to settle: a riddle market, open, past its close, and
+    /// `riddle` the one drawn for it (upgrade 14) or committed when it opened.
+    fn riddle_to_settle(&self, market_id: U64, riddle: &RiddleReveal, riddle_proof: Option<Vec<String>>) -> Market {
+        let m = self.markets.get(&market_id.0).cloned().expect("No such market");
+        require!(matches!(m.kind, MarketKind::Riddle { .. }), "Not a riddle market");
+        require!(m.status == Status::Open, "Already ended");
+        require!(env::block_timestamp() >= m.close_at, "Trading is still open");
+        if draw::draw_of(market_id.0).is_some() {
+            // upgrade 14: the riddle drawn after the close from the pool committed at the open
+            draw::check_drawn(market_id.0, 0, riddle, &riddle_proof.unwrap_or_default()).unwrap_or_else(|e| env::panic_str(&e));
+        } else {
+            let committed = self.riddle_commitment(market_id).expect("This market was never committed to a riddle");
+            let pre = if market_id.0 >= upgrade7_from() { referee::preimage_v3(riddle) } else { referee::preimage(riddle) };
+            let revealed = referee::hex(&env::sha256_array(pre.as_bytes()));
+            require!(revealed == committed, "That is not the riddle committed when the market opened");
+        }
+        m
+    }
+
+    /// Brain, upgrade 19: settle a riddle market opened with the three riddle judges pinned. `verdicts`
+    /// are two or three judges' signed verdicts, in any order (each judge is the one whose model the call
+    /// asked), each the riddle referee's canonical request about exactly the pet's signed answer
+    /// `pet_answer`: two that agree, or all three by majority, decide. One judge that stalls or misreads
+    /// can't hold up or decide the market. `cracked` must be what they decided. Give it 150 Tgas.
+    pub fn resolve_riddle_panel(&mut self, market_id: U64, riddle: RiddleReveal, verdicts: Vec<SignedCall>, cracked: bool, pet_answer: SignedCall, riddle_proof: Option<Vec<String>>) -> SignedVerdict {
+        self.assert_brain();
+        let seats = Self::panel_at(market_id.0, &RIDDLE_JUDGE_ROLES).unwrap_or_else(|| env::panic_str("This market has no riddle judges: settle it with resolve_riddle_signed"));
+        let m = self.riddle_to_settle(market_id, &riddle, riddle_proof);
+        require!(verdicts.len() == 2 || verdicts.len() == 3, "A riddle is ruled by two judges that agree, or by all three");
+        let market = format!("{}:{}", env::current_account_id(), market_id.0);
+        let MarketKind::Riddle { pet: pet_id, .. } = &m.kind else { env::panic_str("Not a riddle market") };
+        let pet = LookupMap::<(u64, u8), Referee>::new(Key::SignersAt).get(&(market_id.0, ROLE_PET)).cloned().expect("This market has no pet-answer enclave");
+        let (answer, c) = signed::check_answer(&pet, &pet_answer, &market, pet_id, &riddle.text, true).unwrap_or_else(|e| env::panic_str(&e));
+        let (mut seen, mut ruled) = (vec![], vec![]);
+        for call in &verdicts {
+            let model = signed::request_model(call).unwrap_or_else(|| env::panic_str("A judge's request is not JSON, or names no model"));
+            let seat = seats.iter().position(|j| j.model == model).unwrap_or_else(|| env::panic_str("A verdict is from a model that is not one of this market's judges"));
+            require!(!seen.contains(&seat), "Each judge rules once");
+            seen.push(seat);
+            let v = referee::check(&seats[seat], &market, &riddle, &call.request_text, &call.response_text, &call.signature, true).unwrap_or_else(|e| env::panic_str(&format!("Judge {}: {}", seat + 1, e)));
+            signed::strict_referee_request(&call.request_text).unwrap_or_else(|e| env::panic_str(&e));
+            require!(signed::question_reply(&call.request_text).as_deref() == Some(answer.as_str()), format!("Judge {} did not judge the pet's own signed answer", seat + 1));
+            ruled.push((seat + 1, v));
+        }
+        let decided = signed::panel_cracked(&ruled.iter().map(|x| x.1.cracked).collect::<Vec<_>>()).unwrap_or_else(|e| env::panic_str(&e));
+        require!(decided == cracked, "The judges' signed verdicts say otherwise");
+        log!("EVENT_JSON:{}", serde_json::json!({"standard":"kibble-odds","version":"1.0.0","event":"riddle_judged","data":{"id":market_id,"cracked":cracked,"answer":c.log(),
+            "judges":ruled.iter().map(|(j, v)| serde_json::json!({"judge":j,"cracked":v.cracked,"signer":v.signer,"request_sha256":v.request_sha256,"response_sha256":v.response_sha256})).collect::<Vec<_>>()}}));
+        // the first judge whose verdict stands is the market's verdict (verdict_of); all of them are kept
+        let first = ruled.iter().find(|x| x.1.cracked == cracked).map(|x| x.1.clone()).unwrap();
+        let mut book: LookupMap<u64, SignedVerdict> = LookupMap::new(Key::Verdicts);
+        book.insert(market_id.0, first.clone());
+        book.flush();
+        let mut all: LookupMap<u64, Vec<(u8, SignedVerdict)>> = LookupMap::new(Key::PanelVerdicts);
+        all.insert(market_id.0, ruled.iter().map(|(j, v)| (*j as u8, v.clone())).collect());
+        all.flush();
+        mark_checked(market_id.0);
+        self.propose(market_id.0, Some(if cracked { 0 } else { 1 }));
+        first
+    }
+
+    /// Every judge's signed verdict a riddle market settled on (upgrade 19), with its seat (1 to 3).
+    pub fn panel_verdicts_of(&self, market_id: U64) -> Vec<(u8, SignedVerdict)> {
+        LookupMap::<u64, Vec<(u8, SignedVerdict)>>::new(Key::PanelVerdicts).get(&market_id.0).cloned().unwrap_or_default()
     }
 
     /// The signed verdict a riddle market settled on, for anyone to re-check.

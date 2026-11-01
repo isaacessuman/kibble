@@ -135,9 +135,12 @@ export async function signedDuelJudgement(signer: PinnedSigner, duel: string, ri
     yes/no comes back (the market then waits for the next pass, or voids a day after its close).
     `exact`: the reply goes in byte for byte (upgrade 10: it must equal the pet's signed answer);
     otherwise it is cut to 600 characters as before. */
-export async function signedRiddleVerdict(market: string, riddle: Pick<Riddle, "text" | "answer" | "accepted">, reply: string, exact = false): Promise<SignedRiddleVerdict> {
-  const body = riddleRefereeRequest(REFEREE_MODEL, MARKET_REFEREE_PROMPT, market, riddle, exact ? reply : reply.slice(0, 600));
+export async function signedRiddleVerdict(market: string, riddle: Pick<Riddle, "text" | "answer" | "accepted">, reply: string, exact = false, judge?: PinnedSigner): Promise<SignedRiddleVerdict> {
+  // odds upgrade 19: one of a market's three riddle judges, each asked the referee's own request with its model
+  if (judge) checkPinned(judge, MARKET_REFEREE_PROMPT, "riddle judge");
+  const body = riddleRefereeRequest(judge?.model ?? REFEREE_MODEL, MARKET_REFEREE_PROMPT, market, riddle, exact ? reply : reply.slice(0, 600));
   let reason = "";
-  const { value, proof } = await signedCall(body, (t) => { const v = readCracked(t); reason = v.reason; return v.cracked; }, "the referee");
+  const { value, proof } = await signedCall(body, (t) => { const v = readCracked(t); reason = v.reason; return v.cracked; }, judge ? "the riddle judge" : "the referee");
+  if (judge && proof.signing_address !== judge.address.toLowerCase()) throw new Error("the riddle verdict was signed by another enclave than the judge pinned for this market");
   return { cracked: value, reason, proof: { ...proof, market } };
 }

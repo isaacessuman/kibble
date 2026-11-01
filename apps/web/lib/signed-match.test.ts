@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { RiddleReveal } from "./riddle-pool-math";
 import { nextSlot } from "./signed-rules";
-import { duelAnswerKey, duelVerdictKey, panelPick, permanent, playSignedDuel, playSignedMatch, withRetry, type Keep, type Signers, type Verdict } from "./signed-match";
+import { askPanel, duelAnswerKey, duelVerdictKey, panelPick, permanent, playSignedDuel, playSignedMatch, withRetry, type Keep, type Signers, type Verdict } from "./signed-match";
 import type { AnswerProof } from "./referee";
 
 /* The signed Sunday path against a flaky enclave: bounded retries, every signed answer and verdict kept
@@ -153,6 +153,18 @@ describe("the judge panel: any two judges (1 Nov, after W44 stalled on one model
     const out = await playSignedMatch({ keep, sign, retry }, m);
     expect(asked).toBe(1);
     expect(out.rulings?.map((r) => r.judge)).toEqual([1, 2, 3]);
+  });
+});
+
+describe("askPanel for a riddle market's yes/no judges (odds upgrade 19)", () => {
+  const same = (x: boolean, y: boolean) => x === y;
+  it("settles on the first two that agree, bringing in judge 3 when one fails or hangs", async () => {
+    expect((await askPanel(async () => true, same, 5)).map((r) => r.judge)).toEqual([1, 2]);
+    expect((await askPanel(async (k) => { if (k === 0) throw new Error("504"); return false; }, same, 5)).map((r) => r.judge)).toEqual([2, 3]);
+    expect((await askPanel((k) => (k === 1 ? new Promise<boolean>(() => undefined) : Promise.resolve(true)), same, 5)).map((r) => r.judge)).toEqual([1, 3]);
+    const all = await askPanel(async (k) => k !== 1, same, 5); // 1 and 2 differ: all three, the majority is yes
+    expect(all.map((r) => r.judge)).toEqual([1, 2, 3]);
+    await expect(askPanel(async (k) => { if (k === 2) throw new Error("judge 3 down"); return k === 0; }, same, 5)).rejects.toThrow("judge 3 down");
   });
 });
 

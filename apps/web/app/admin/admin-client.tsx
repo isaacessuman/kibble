@@ -7,7 +7,7 @@ import { Badge, Button, Strip } from "@/components/kibble";
 import { money, type Pet } from "@/lib/pets";
 import { ARENA, PETS } from "@/lib/guest-sign";
 import { nearToYocto, useWallet, describeTxError } from "@/lib/wallet";
-import { ADMIN_RECIPIENT, adminMessage, codesMessage } from "@/lib/admin-message";
+import { ADMIN_RECIPIENT, adminMessage, codesMessage, prizeMessage } from "@/lib/admin-message";
 import type { AdoptCode } from "@/lib/codes";
 import type { Activity, ArenaConfig, ArenaState, ClockRun, ContractState, KeySummary, OddsState, PetsConfig, SavingsBook } from "@/lib/admin";
 import type { Market } from "@/lib/odds";
@@ -297,6 +297,7 @@ export function AdminClient(p: Props) {
         <div className="ac-split">
           <PetsSettings cfg={cfg.pets} busy={busy !== null} onSave={(next) => run("pc", () => wallet.call(PETS, "set_config", { config: next }, "1"), "Pets settings saved.")} />
           <ArenaSettings cfg={cfg.arena} busy={busy !== null} onSave={(next) => run("ac", () => wallet.call(ARENA, "set_config", { config: next }, "1"), "Arena settings saved.")} />
+          <PrizeSettings wallet={wallet} />
         </div>
         <p className="ac-small ac-muted">Fixed in code, not settings: odds fees (0.06·p·(1−p), 20% of the house half to the treasury), flag bond 0.1 NEAR and windows, minimum trades; breeding share (10%), savings fee (10% of yield), sponsorship fee (5%), rest and level; the pets contract&apos;s arena and wNEAR accounts and the arena&apos;s pets account can&apos;t be changed. Off chain: free adoption only with an adoption code (Adoption codes below), thought price 0.0012 / 0.0018 / 0.003 NEAR by level (lib/pets.ts THOUGHT_TIERS).</p>
 
@@ -467,6 +468,44 @@ function PetsSettings({ cfg, busy, onSave }: { cfg: PetsConfig; busy: boolean; o
       {error && <span className="ac-small ac-err">{error}</span>}
       {review && changes.length > 0 && <Review changes={changes} />}
       <div className="ac-row"><button type="submit" className="ac-btn ac-btn--ink" disabled={busy || !next || changes.length === 0}>{changes.length === 0 ? "No changes" : review ? `Sign ${changes.length} change${changes.length === 1 ? "" : "s"}` : "Review changes"}</button></div>
+    </form>
+  );
+}
+
+/** The Sunday prize (Isaac, 1 Nov): XP only by default; the admin can turn on a NEAR prize for the champion,
+    up to the pets contract's 0.05 NEAR cap per award, by signing the amount (app/api/admin/prize). */
+function PrizeSettings({ wallet }: { wallet: WalletLike }) {
+  const [now, setNow] = useState<string | null>(null);
+  const [near, setNear] = useState("0");
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState<{ tone: "ok" | "bad"; text: string } | null>(null);
+  const show = (y: string) => (Number(BigInt(y) / 10n ** 21n) / 1000).toString();
+  useEffect(() => { fetch("/api/admin/prize", { cache: "no-store" }).then((r) => r.json()).then((d: { yocto?: string }) => { if (d.yocto) { setNow(d.yocto); setNear(show(d.yocto)); } }).catch(() => undefined); }, []);
+  const milli = Math.round(Number(near) * 1000);
+  const error = !Number.isFinite(Number(near)) || near.trim() === "" || milli < 0 || milli > 50 || Math.abs(Number(near) * 1000 - milli) > 1e-9 ? "0 to 0.05 NEAR, in steps of 0.001" : null;
+  const yocto = error ? null : (BigInt(milli) * 10n ** 21n).toString();
+  const save = async () => {
+    if (!yocto) return;
+    setBusy(true); setMsg(null);
+    try {
+      const at = Date.now();
+      const nonce = generateNonce();
+      const signed = await wallet.signMessage({ message: prizeMessage(yocto, at), recipient: ADMIN_RECIPIENT, nonce });
+      const r = await fetch("/api/admin/prize", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ yocto, at, nonce: btoa(String.fromCharCode(...nonce)), signed }) });
+      const d = (await r.json().catch(() => ({}))) as { error?: string };
+      if (!r.ok) throw new Error(d.error ?? "That did not save");
+      setNow(yocto);
+      setMsg({ tone: "ok", text: yocto === "0" ? "Sundays are XP only." : `The champion gets ${show(yocto)} NEAR plus XP from the next prize paid.` });
+    } catch (e) { setMsg({ tone: "bad", text: e instanceof Error ? e.message : "That did not save" }); } finally { setBusy(false); }
+  };
+  return (
+    <form className="ac-panel ac-settings" onSubmit={(e) => { e.preventDefault(); void save(); }}>
+      <h3 className="ac-h3">Sunday prize</h3>
+      <p className="ac-small ac-muted">Now: {now === null ? "…" : now === "0" ? "XP only (champion 40 XP, finalist 15 XP)" : `${show(now)} NEAR to the champion, plus XP`}. A NEAR prize comes from the pets treasury, paid by the contract only to the winner of the week&apos;s final Kibble Odds market; the treasury must hold it.</p>
+      <Field label="NEAR to the champion (0 = XP only, at most 0.05)" value={near} onChange={(v) => { setNear(v); setMsg(null); }} />
+      {error && <span className="ac-small ac-err">{error}</span>}
+      {msg && <span className={msg.tone === "bad" ? "ac-small ac-err" : "ac-small"} role="status">{msg.text}</span>}
+      <div className="ac-row"><button type="submit" className="ac-btn ac-btn--ink" disabled={busy || !yocto || yocto === now}>{busy ? "Confirm in your wallet…" : yocto === now ? "No change" : "Sign and save"}</button></div>
     </form>
   );
 }

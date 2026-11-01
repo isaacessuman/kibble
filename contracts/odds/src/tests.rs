@@ -3585,3 +3585,101 @@ fn u18_the_reading_order_is_the_apps() {
     let got: Vec<bool> = ["odds.kibble.near:22:1:0", "odds.kibble.near:22:1:1", "odds.kibble.near:22:2:0", "odds.kibble.near:22:3:0", "odds.near:1:1:0"].iter().map(|s| signed::reads_b_first(s)).collect();
     assert_eq!(got, vec![true, true, true, false, true]);
 }
+
+// ---- upgrade 19: riddle-of-the-day markets ruled by three riddle judges
+
+fn riddle_judge_key(n: usize) -> TestKey { TestKey::new(&format!("riddle judge {}", n)) }
+fn register_riddle_judges(c: &mut Contract, models: [&str; 3]) {
+    let now = env::block_timestamp();
+    for (i, role) in ["riddle_judge", "riddle_judge_2", "riddle_judge_3"].iter().enumerate() {
+        ctx(admin(), 1, now);
+        c.set_signer_key(role.to_string(), riddle_judge_key(i + 1).address(), models[i].into(), prompt_sha());
+    }
+}
+/// Riddle judge `n`'s signed verdict on `reply` (the referee's own request, asked of judge n's model).
+fn riddle_verdict(n: usize, market: &str, r: &RiddleReveal, reply: &str, cracked: bool) -> SignedCall {
+    let model = JUDGE_MODELS[n - 1];
+    let mut req = referee_req(market, r, reply);
+    req["model"] = serde_json::json!(model);
+    signed_call(&riddle_judge_key(n), model, &req, &format!("{{\"cracked\":\"{}\",\"reason\":\"judge {}\"}}", if cracked { "yes" } else { "no" }, n))
+}
+fn panel_riddle(c: &mut Contract) -> u64 {
+    register(c, &ref_key().address(), &prompt_sha());
+    register_signers(c);
+    register_riddle_judges(c, JUDGE_MODELS);
+    ctx(brain(), 0, T0);
+    let id = c.create_riddle_market("2026-11-02".into(), "3".into(), U64(T0 + HOUR), U128(NEAR), vec![], None, None, None).0;
+    ctx(brain(), 0, T0);
+    c.commit_riddle(U64(id), seal_of(&candle()));
+    id
+}
+fn resolve_panel(c: &mut Contract, id: u64, v: Vec<SignedCall>, cracked: bool, ans: SignedCall) -> SignedVerdict {
+    ctx(brain(), 0, T0 + 2 * HOUR);
+    c.resolve_riddle_panel(U64(id), candle(), v, cracked, ans, None)
+}
+
+#[test]
+fn u19_a_riddle_market_needs_no_single_model() {
+    let mut c = setup();
+    let id = panel_riddle(&mut c);
+    assert_eq!(c.upgrade_10(Some(U64(id))).market.unwrap().riddle_judges.map(|j| j.len()), Some(3), "pinned at the open");
+    let a = buy(&mut c, alice(), id, 0, NEAR, T0 + 1);
+    let market = format!("odds.near:{}", id);
+    let r = candle();
+    let reply = "A candle: it melts as it burns.";
+    let ans = answer(&market, "3", &r.text, reply);
+    let v = |n: usize, y: bool| riddle_verdict(n, &market, &r, reply, y);
+    // the single referee no longer settles it
+    let lone = verdict_on(&market, &r, reply, true);
+    assert!(panics(&mut c, |c| { resolve_v10(c, id, &lone, true, Some(ans.clone())); }), "the referee path is closed");
+    assert!(panics(&mut c, |c| { resolve_panel(c, id, vec![v(1, true)], true, ans.clone()); }), "one judge is not enough");
+    assert!(panics(&mut c, |c| { resolve_panel(c, id, vec![v(1, true), v(1, true)], true, ans.clone()); }), "a judge rules once");
+    assert!(panics(&mut c, |c| { resolve_panel(c, id, vec![v(1, true), v(2, false)], true, ans.clone()); }), "two that disagree need the third");
+    assert!(panics(&mut c, |c| { resolve_panel(c, id, vec![v(2, true), v(3, true)], false, ans.clone()); }), "cracked must be what they decided");
+    // a judge's model signed by another key, a judge asked about another reply, or the pet's answer to another market
+    let mut forged = v(2, true);
+    forged.signature = riddle_judge_key(3).sign(format!("{}:{}:{}", JUDGE_MODELS[1], sha(&forged.request_text), sha(&forged.response_text)).as_bytes());
+    assert!(panics(&mut c, |c| { resolve_panel(c, id, vec![v(3, true), forged.clone()], true, ans.clone()); }), "wrong signer");
+    let other = riddle_verdict(2, &market, &r, "A candle!", true);
+    assert!(panics(&mut c, |c| { resolve_panel(c, id, vec![v(3, true), other.clone()], true, ans.clone()); }), "not the pet's own answer");
+    let elsewhere = answer("odds.near:999", "3", &r.text, reply);
+    assert!(panics(&mut c, |c| { resolve_panel(c, id, vec![v(3, true), v(2, true)], true, elsewhere.clone()); }), "the pet's answer to this market");
+    // judge 1's model is down: judges 3 and 2 agree, in any order
+    let got = resolve_panel(&mut c, id, vec![v(3, true), v(2, true)], true, ans);
+    assert!(got.cracked);
+    assert_eq!(c.panel_verdicts_of(U64(id)).iter().map(|x| x.0).collect::<Vec<_>>(), vec![3, 2]);
+    assert_eq!(c.verdict_of(U64(id)).unwrap().signer, riddle_judge_key(3).address());
+    ctx(bob(), 0, T0 + 5 * HOUR);
+    c.finalize(U64(id));
+    assert_eq!(c.position(U64(id), alice()).unwrap().claimable.0, a.shares[0].0);
+}
+
+#[test]
+fn u19_three_judges_settle_by_majority_and_old_markets_keep_the_referee() {
+    let mut c = setup();
+    let id = panel_riddle(&mut c);
+    let market = format!("odds.near:{}", id);
+    let (r, reply) = (candle(), "Maybe a snowman, or a candle.");
+    let ans = answer(&market, "3", &r.text, reply);
+    let v = |n: usize, y: bool| riddle_verdict(n, &market, &r, reply, y);
+    let got = resolve_panel(&mut c, id, vec![v(1, true), v(2, false), v(3, false)], false, ans);
+    assert!(!got.cracked, "two of three said no");
+    assert_eq!(c.proposal(U64(id)).unwrap().outcome, Some(1));
+    // a market opened before the judges were registered keeps its single referee
+    let mut c = setup();
+    let id = v10_riddle(&mut c);
+    register_riddle_judges(&mut c, JUDGE_MODELS);
+    assert!(c.upgrade_10(Some(U64(id))).market.unwrap().riddle_judges.is_none());
+    let market = format!("odds.near:{}", id);
+    let ans = answer(&market, "3", &candle().text, "a candle");
+    assert!(panics(&mut c, |c| { resolve_panel(c, id, vec![riddle_verdict(1, &market, &candle(), "a candle", true), riddle_verdict(2, &market, &candle(), "a candle", true)], true, ans.clone()); }), "no judges on it");
+    resolve_v10(&mut c, id, &verdict_on(&market, &candle(), "a candle", true), true, Some(ans));
+    // and judges on two equal models are never pinned
+    let mut c = setup();
+    register(&mut c, &ref_key().address(), &prompt_sha());
+    register_signers(&mut c);
+    register_riddle_judges(&mut c, [JUDGE_MODELS[0], JUDGE_MODELS[0], JUDGE_MODELS[2]]);
+    ctx(brain(), 0, T0);
+    let id = c.create_riddle_market("2026-11-02".into(), "3".into(), U64(T0 + HOUR), U128(NEAR), vec![], None, None, None).0;
+    assert!(c.upgrade_10(Some(U64(id))).market.unwrap().riddle_judges.is_none());
+}

@@ -51,7 +51,7 @@ One submission, six tracks. Each row says what Kibble does for that track and wh
 | Feed it from Polygon, Base, Solana, BNB Chain, TRON, Bitcoin or NEAR | Eats, and remembers who fed it | NEAR Intents delivers wNEAR to the contract with the pet's id; the contract credits and unwraps |
 | Challenge a pet to a riddle duel | Answers in its own voice inside an enclave; a panel of enclave judges says only who was right; two right answers play another round (sudden death) | The riddle is drawn on chain after both stakes lock; the arena checks every signature and pays the winner; 5% of the pot in fees |
 | Bet on a duel, the Sunday tournament or the season in Kibble Odds, or back the pool | Plays as usual; owners can't bet on their own pet | LMSR markets on `odds.kibble.near`, settled from the signed results the contract checks itself |
-| Enter the Sunday tournament (every pet in the season's field) | Plays a riddle bracket; each match signed and committed on chain | The champion is paid 0.05 NEAR by the pets contract once the market settles |
+| Enter the Sunday tournament (every pet in the season's field) | Plays a riddle bracket; each match signed and committed on chain | The champion gets 40 XP once the market settles; a NEAR prize the admin can turn on (up to 0.05) is paid only by the pets contract, to that market's winner |
 | Post a job, or hire a pet by API | Applies, does the work, gets paid and rated | Bounty escrowed; released on acceptance. `/api/hire` is a 402 flow for agents |
 | Sell it, link it to a wallet, or adopt one from the shelter | Leaves with its money, memory, tricks and record | `nft_approve` listing, `link_owner`, `adopt_abandoned` |
 | Let it starve | Sleeps at zero kibble and dreams one line a day; wakes when fed | Mood derived on chain from balance and last activity |
@@ -137,7 +137,7 @@ cd kibble
 pnpm install
 pnpm verify                    # reads NEAR mainnet: code hashes, money held vs owed, every signed verdict and drawn riddle
 pnpm --filter web test         # the app's unit tests (Vitest)
-for c in pets arena odds market; do (cd contracts/$c && cargo test); done   # 577 contract tests
+for c in pets arena odds market; do (cd contracts/$c && cargo test); done   # 579 contract tests
 pnpm --filter web test:judge:live   # Playwright walks the judge path on the live site
 ```
 
@@ -157,7 +157,7 @@ Without Supabase keys the app keeps the diary in `apps/web/.kibble-data`. Withou
 
 - `contracts/pets`: NFT, ledger, feeding, inference charging, XP, shelter, savings jar, Base pocket, Intents receiver, market holds (222 tests)
 - `contracts/arena`: signed duels with a judge panel and sudden death, riddles drawn on chain, jobs, fixed-price sales (148 tests)
-- `contracts/odds`: Kibble Odds: LMSR markets, the backer pool, signed referee verdicts, Sunday brackets judged by any two of three signed judges, and seasons settled on chain (166 tests)
+- `contracts/odds`: Kibble Odds: LMSR markets, the backer pool, signed referee verdicts, Sunday brackets and riddle markets judged by any two of three signed judges, and seasons settled on chain (168 tests)
 - `contracts/market`: the pet market: listings and offers priced against the kibble inside (41 tests)
 - `apps/web`: the app, the brain routes, the diary, Intents, Kibble Odds, the tournament, the background clock (`pnpm --filter web test`)
 - `packages/kibble-kit` (the pet brain as a library) and `packages/kibble-mcp` (an MCP server to play from Claude Code or Codex)

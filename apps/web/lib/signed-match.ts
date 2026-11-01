@@ -106,11 +106,51 @@ export type Played = { pa: AnswerProof; pb: AnswerProof; v: Verdict; v2?: Verdic
     settle it yet (one or none came back, or two that disagree while the third is down). The contracts'
     rule (signed::panel_flags). Judges 1 and 2 first, as contracts before 1 Nov required. */
 export function panelPick(got: Array<Verdict | undefined>): Ruling[] | null {
-  const have = got.map((v, i) => (v ? { judge: (i + 1) as 1 | 2 | 3, v } : null)).filter((x): x is Ruling => !!x);
-  if (got[0] && got[1] && sameRuling(got[0].round, got[1].round)) return have.slice(0, 2);
+  return pickPanel(got, (x, y) => sameRuling(x.round, y.round));
+}
+
+/** `panelPick` for any kind of verdict: `same` says whether two rulings agree. */
+export function pickPanel<V>(got: Array<V | undefined>, same: (x: V, y: V) => boolean): Array<{ judge: 1 | 2 | 3; v: V }> | null {
+  const have: Array<{ judge: 1 | 2 | 3; v: V }> = [];
+  got.forEach((v, i) => { if (v !== undefined) have.push({ judge: (i + 1) as 1 | 2 | 3, v }); });
+  if (got[0] !== undefined && got[1] !== undefined && same(got[0], got[1])) return have.slice(0, 2);
   if (have.length === 3) return have;
-  if (have.length === 2 && sameRuling(have[0].v.round, have[1].v.round)) return have;
+  if (have.length === 2 && same(have[0].v, have[1].v)) return have;
   return null;
+}
+
+/** Ask a three-judge panel: judges 1 and 2 at once, judge 3 as soon as one of them fails, they differ, or
+    they haven't both answered within `waitMs` (a model that hangs rather than fails, 1 Nov). Returns the
+    rulings to send (`pickPanel`) the moment they settle it; throws the last error when the judges that
+    answered don't (the ones that failed are asked again next time; `ask` keeps what came back). */
+export async function askPanel<V>(ask: (k: 0 | 1 | 2) => Promise<V>, same: (x: V, y: V) => boolean, waitMs = 20_000): Promise<Array<{ judge: 1 | 2 | 3; v: V }>> {
+  const got: Array<V | undefined> = [undefined, undefined, undefined];
+  let last: unknown;
+  const pending = new Map<number, Promise<number>>(), started = new Set<number>();
+  const start = (k: 0 | 1 | 2) => {
+    if (started.has(k)) return;
+    started.add(k);
+    pending.set(k, ask(k).then((v) => { got[k] = v; return k; }, (e) => { last = e; return k; }));
+  };
+  start(0);
+  start(1);
+  let tid: ReturnType<typeof setTimeout> | undefined;
+  const timer = new Promise<"wait">((r) => { tid = setTimeout(() => r("wait"), waitMs); });
+  let waited = false, pick = pickPanel(got, same);
+  try {
+    while (!pick && (pending.size || !started.has(2))) {
+      if (!pending.size) { start(2); continue; } // the two disagree
+      const k = await Promise.race([...pending.values(), ...(waited ? [] : [timer])]);
+      if (k === "wait") { waited = true; start(2); continue; }
+      pending.delete(k);
+      if (got[k] === undefined) start(2); // a judge failed: bring in the third
+      pick = pickPanel(got, same);
+    }
+  } finally {
+    clearTimeout(tid);
+  }
+  if (!pick) throw last instanceof Error ? last : new Error("the judges that answered don't agree yet; the one that failed is asked again next time");
+  return pick;
 }
 
 async function playSigned(
@@ -136,31 +176,6 @@ async function playSigned(
   // them fails, they differ, or they haven't both answered within panelWaitMs (a model that hangs rather
   // than fails, 1 Nov). Any two that agree settle it the moment they are in, so one model down stops nothing
   const seats = [m.referee, m.panel.second, m.panel.third], keys = [m.verdictKey, `${m.verdictKey}-j2`, `${m.verdictKey}-j3`];
-  const got: Array<Verdict | undefined> = [undefined, undefined, undefined];
-  let last: unknown;
-  const pending = new Map<number, Promise<number>>(), started = new Set<number>();
-  const start = (k: number) => {
-    if (started.has(k)) return;
-    started.add(k);
-    pending.set(k, judge(seats[k], keys[k]).then((v) => { got[k] = v; return k; }, (e) => { last = e; return k; }));
-  };
-  start(0);
-  start(1);
-  let tid: ReturnType<typeof setTimeout> | undefined;
-  const timer = new Promise<"wait">((r) => { tid = setTimeout(() => r("wait"), retry?.panelWaitMs ?? 20_000); });
-  let waited = false, pick = panelPick(got);
-  try {
-    while (!pick && (pending.size || !started.has(2))) {
-      if (!pending.size) { start(2); continue; } // the two disagree
-      const k = await Promise.race([...pending.values(), ...(waited ? [] : [timer])]);
-      if (k === "wait") { waited = true; start(2); continue; }
-      pending.delete(k);
-      if (!got[k]) start(2); // a judge failed: bring in the third
-      pick = panelPick(got);
-    }
-  } finally {
-    clearTimeout(tid);
-  }
-  if (!pick) throw last instanceof Error ? last : new Error("the judges that answered don't agree yet; the one that failed is asked again next time");
+  const pick = await askPanel((k) => judge(seats[k], keys[k]), (x, y) => sameRuling(x.round, y.round), retry?.panelWaitMs);
   return { pa, pb, v: pick[0].v, v2: pick[1]?.v, v3: pick[2]?.v, rulings: pick };
 }

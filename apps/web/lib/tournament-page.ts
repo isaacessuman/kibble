@@ -5,7 +5,8 @@ import { bracketOrderOf, riddleDrawOf, upgrade10, type Market } from "./odds";
 import { stageArt } from "./pets";
 import { SEASON_SUNDAYS, seasonCrownKey, seasonMarket, seasonNow, seasonOfSunday, standings, sundays, type SeasonCrown } from "./season";
 import { board, currentSlot, seatsFromMatches, stillIn, type BoardRound, type BoardSlot } from "./tournament-board";
-import { PRIZE, matchTxKey, nextField, prizeOf, sundayOf, tournamentMarketOf, tournamentOf, weekOf, type Tournament } from "./tournament";
+import { sundayPrize } from "./prize-config";
+import { matchTxKey, nextField, prizeOf, sundayOf, tournamentMarketOf, tournamentOf, weekOf, type Tournament } from "./tournament";
 
 /* Everything the Sunday tournament page shows, for one week (the page, design 1 "Bracket board" in the
    phased layout Isaac agreed 31 Oct): before Sunday the seats and the Kibble Odds prices, on Sunday the
@@ -115,7 +116,9 @@ export async function tournamentView(asked?: string, now = Date.now()): Promise<
     prices: market && market.status === "open" ? Object.fromEntries(market.outcomes.map((id, i) => [id, market.prices[i]])) : null,
     seats, seeded, seating, rounds, current: phase === "live" ? currentSlot(rounds) : null, alive: [...stillIn(seats, rounds)],
     matches, pets,
-    champion: done?.champion ?? null, finalist: done?.finalist ?? null, paid: !!done?.paid, prizeTx: prize?.tx ?? null, prize: done?.prize ?? PRIZE,
+    champion: done?.champion ?? null, finalist: done?.finalist ?? null, paid: !!done?.paid, prizeTx: prize?.tx ?? null,
+    // a week paid shows what it paid; one still to pay, what the admin's setting will pay
+    prize: prize?.state === "paid" ? (prize.amount ?? done?.prize ?? "0") : await sundayPrize(),
     season, champions, crowns, seasonLength: SEASON_SUNDAYS,
   };
 }
