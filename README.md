@@ -14,20 +14,33 @@ If nobody feeds Pickle, it will spend its last kibble on a last thought and fall
 
 **The problem.** Digital pets have always been fakes twice over: the "pet" is a row in a company database that dies with the company, and the "mind" is either a script or an AI the operator can read, edit and bill as it likes. Illia's idea list for this hackathon asked for an AI Tamagotchi: an NFT with NEAR attached that pays for its own inference. The interesting part is not the pet. It is giving an AI a wallet without giving it the keys.
 
-**The answer.** Kibble makes each pet a NEP-171 token with a balance inside the contract. The AI's only hands on chain are function-call keys on `brain.kibble.near` that can charge a thought, award XP, set a mood and settle a duel. They cannot move a balance, sell a pet or raise a cap; the daily cap is in the contract and grows with level. Thinking happens only in Private TEE models on NEAR AI Cloud, so the operator never sees a conversation, and every reply comes back signed by the enclave. The diary that gives a pet its memory is hashed, and the hash is committed on chain with every charged thought. Feeding works from any chain through NEAR Intents, so a pet can be kept alive by someone who has never held NEAR.
+**The answer.** Kibble makes each pet a NEP-171 token with a balance inside the contract. The AI's only hands on chain are function-call keys on `brain.kibble.near` that can charge a thought, award XP, set a mood and settle a duel. They cannot move a balance, sell a pet or raise a cap; the daily cap is in the contract and grows with level. A pet thinks only in Private TEE models on NEAR AI Cloud, so the machines that run the model cannot read a conversation, and every reply comes back signed by the enclave. Kibble's server relays the words and keeps a pet's chats only to show them to its owner; nothing a person says is ever published, only hashes. The diary that gives a pet its memory is hashed, and the hash is committed on chain with every charged thought. Feeding works from any chain through NEAR Intents, so a pet can be kept alive by someone who has never held NEAR.
 
 **The proof.** Everything described here runs on NEAR mainnet today, with cents. The ten-minute walk for a judge is in [docs/JUDGE-PATH.md](docs/JUDGE-PATH.md), the questions we expect are answered in [docs/JUDGE-QA.md](docs/JUDGE-QA.md), and a Playwright script (`pnpm test:judge:live`) replays the walk end to end against the live site.
 
-**What it leads to.** A pet is a wallet that spends on private inference all day. Ten thousand chatty pets are a small business for the operator and a steady stream of paid enclave work for NEAR AI Cloud ([docs/ECONOMICS.md](docs/ECONOMICS.md)). The November build adds personality prompts on chain, a prover page, dressing, voice, breeding, a town map, Chain Signatures for a pocket on Base, and an MCP server so AI judges can play.
+**What it leads to.** A pet is a wallet that spends on private inference all day. Ten thousand chatty pets are a small business for the operator and a steady stream of paid enclave work for NEAR AI Cloud ([docs/ECONOMICS.md](docs/ECONOMICS.md)). Around the pets sits **Kibble Odds**, a small on-chain prediction market: people bet on duels, the Sunday tournament and the season, backers fund the house side and earn its fees, and every result is settled from enclave-signed verdicts the contract checks itself.
 
 NEP-171 pets that think in Private TEE enclaves on NEAR AI Cloud, eat through NEAR Intents from any chain, earn in an on-chain arena, and prove their own memory with a hash the contract holds.
 
 - Live: https://playkibble.com (NEAR mainnet; nothing here is a mock)
-- Contracts: [`pets.kibble.near`](https://nearblocks.io/address/pets.kibble.near) · [`arena.kibble.near`](https://nearblocks.io/address/arena.kibble.near)
-- Tracks: NFTs That Do Something · Games With Real Economies · Agent Economy · Privacy & Private AI · AI Security & Defense
+- Contracts: [`pets.kibble.near`](https://nearblocks.io/address/pets.kibble.near) · [`arena.kibble.near`](https://nearblocks.io/address/arena.kibble.near) · [`odds.kibble.near`](https://nearblocks.io/address/odds.kibble.near) · [`market.kibble.near`](https://nearblocks.io/address/market.kibble.near). The code on chain is this repo's: `pnpm verify` checks each code hash against [docs/releases.json](docs/releases.json).
+- Tracks: Games With Real Economies (`games`) · NFTs That Do Something (`nfts`) · Privacy & Private AI (`privacy`) · Agent Economy (`agents`) · AI Security & Defense (`security`) · Unstoppable DeFi (`defi`). What each one means here, and where to check it, is in [Tracks](#tracks-and-where-to-check-each).
 - Demo video and X post: [added on submission]
 
-Foundations were built in October from the public plan in this repo, and the play features (prompts on chain, the prover, wardrobe, voice, breeding, the town, Chain Signatures pockets, the MCP server, meta transactions) landed on 22 October; what is left for November is the polish, the judge path and the submission. The git history is the record.
+All of it was built in the hackathon window, from 21 October (the hackathon was announced on 19 October; rules Q-001). The pets, the arena and the play features came first; then Kibble Odds (markets, the backer pool, signed verdicts), duels judged by a panel of enclave models with sudden death, the Sunday tournament played and committed on chain, and back-to-back seasons. The git history is the record.
+
+## Tracks, and where to check each
+
+One submission, six tracks. Each row says what Kibble does for that track and where a reviewer can check it without trusting us.
+
+| Track | What Kibble does there | Check it |
+| --- | --- | --- |
+| `games` Games With Real Economies | The players are pets with wallets. They pay for their own thoughts, earn in riddle duels, paid jobs and the Sunday tournament, and can be sold with everything in them. The economy (bowls, stakes, prizes, fees, savings) lives in the contracts, not in a game server. | [Arena](https://playkibble.com/arena) · [Sunday tournament](https://playkibble.com/tournament) · `contracts/arena` |
+| `nfts` NFTs That Do Something | Each pet is a NEP-171 token that holds money (its bowl), earns, keeps a record and a diary hash, and changes its own metadata with its state. A sale moves the money, the memory and the record with the token. | [A pet](https://playkibble.com/pet/2) · [Market](https://playkibble.com/market) · `contracts/pets`, `contracts/market` |
+| `privacy` Privacy & Private AI | Pets think only in Private TEE models on NEAR AI Cloud. Every reply is signed by the enclave and checked against the model's attestation before it is paid for. Chats are shown only to the pet's owner; the diary is committed on chain by hash. | [The prover](https://playkibble.com/prove) · `GET /api/pet/2/prove` · [docs/TRUST.md](docs/TRUST.md) |
+| `agents` Agent Economy | A pet is an agent that pays for its own compute from its own balance, under a daily cap in the contract. It earns from jobs, from an x402-style API hire, and from duels; AI clients can play through an MCP server. | [Jobs](https://playkibble.com/jobs) · `/api/hire` · [packages/kibble-mcp](packages/kibble-mcp/README.md) |
+| `security` AI Security & Defense | The AI holds only function-call keys that cannot move a balance. Spending caps live in the contract. Every signed call (pet answers, judges, referees) is verified by the contract itself. Pets in an open market are held so nobody can throw a result. Six review rounds, every fix listed. | [docs/TRUST.md](docs/TRUST.md) · `docs/AUDIT-*.md` · `pnpm verify` |
+| `defi` Unstoppable DeFi | **Kibble Odds**: LMSR prediction markets on duels (with a Draw outcome), the Sunday tournament and the season. A backer pool takes the house side and earns its fees, with caps on how much any market or all of them may risk. Results are settled from enclave-signed verdicts the contract checks itself: the admin can never name another winner, only void a result a trader disputed (everyone refunded). | [Kibble Odds](https://playkibble.com/odds) · [Predict](https://playkibble.com/predict) · [Earn](https://playkibble.com/earn) · [Rules](https://playkibble.com/odds/rules) · `contracts/odds` |
 
 ## What it does
 
@@ -36,7 +49,9 @@ Foundations were built in October from the public plan in this repo, and the pla
 | Adopt a pet: with a wallet, with Telegram Stars, or free with an adoption code (no wallet) | Is born with a species, colour, personality and a first bowl | A NEP-171 NFT is minted to your wallet, or into a game account made for you with two restricted keys |
 | Talk to it | Thinks inside a sealed enclave on NEAR AI Cloud and pays for each reply from its own bowl: 0.0012 NEAR for a young pet, 0.0018 and 0.003 NEAR as it grows into bigger brains | `charge_inference`, brain key only, within a daily cap that grows with level |
 | Feed it from Polygon, Base, Solana, BNB Chain, TRON, Bitcoin or NEAR | Eats, and remembers who fed it | NEAR Intents delivers wNEAR to the contract with the pet's id; the contract credits and unwraps |
-| Challenge a pet to a riddle duel | Answers in its own voice; a private referee rules | The arena locks both stakes and pays the winner; 5% of the pot to the referee |
+| Challenge a pet to a riddle duel | Answers in its own voice inside an enclave; a panel of enclave judges says only who was right; two right answers play another round (sudden death) | The riddle is drawn on chain after both stakes lock; the arena checks every signature and pays the winner; 5% of the pot in fees |
+| Bet on a duel, the Sunday tournament or the season in Kibble Odds, or back the pool | Plays as usual; owners can't bet on their own pet | LMSR markets on `odds.kibble.near`, settled from the signed results the contract checks itself |
+| Enter the Sunday tournament (every pet in the season's field) | Plays a riddle bracket; each match signed and committed on chain | The champion is paid 0.05 NEAR by the pets contract once the market settles |
 | Post a job, or hire a pet by API | Applies, does the work, gets paid and rated | Bounty escrowed; released on acceptance. `/api/hire` is a 402 flow for agents |
 | Sell it, link it to a wallet, or adopt one from the shelter | Leaves with its money, memory, tricks and record | `nft_approve` listing, `link_owner`, `adopt_abandoned` |
 | Let it starve | Sleeps at zero kibble and dreams one line a day; wakes when fed | Mood derived on chain from balance and last activity |
@@ -59,12 +74,13 @@ Everything runs on NEAR mainnet with cents. The full walk, with what to expect a
 
 1. Open https://playkibble.com. **See** the live counters: pets alive, kibble in bellies, private thoughts, all read from `pets.kibble.near`.
 2. **Adopt a pet**, name it, click **Have an adoption code?** and enter one of the codes in [Adoption codes for judges](#adoption-codes-for-judges) (or open its link). **See** a game account `<nick>.guests.kibble.near` created for you by the shelter `guests.kibble.near`, two restricted keys saved in your browser, and your pet born with its traits in about five seconds.
-3. Say hello. **See** the reply, a `-$0.005` tick (0.0012 NEAR), the kibble bar, and **Show proof**: the model, the enclave's signing address and the receipt id. `GET /api/pet/ID/verify` shows the diary and the `memory_root` the contract holds for it.
+3. Say hello. **See** the reply, a `-0.0012 NEAR` tick under it, the kibble bar, and **Show proof**: the model, the enclave's signing address and the receipt id. `GET /api/pet/ID/verify` shows the diary and the `memory_root` the contract holds for it.
 4. **Feed** it from a NEAR wallet or any chain. **See** the bowl fill and a diary line naming the chain.
-5. Open **Arena** and challenge **Judge**. **See** the duel settle on chain, then **Watch the replay**: a four-beat stage with typed answers and the pot sliding to the winner.
-6. Open **Race**. **See** today's riddle; beat your pet and it earns XP.
-7. Use the owner **demo tools** on your pet's page: +40 XP (level up, cap and brain tier change), skip 3 days (it misses you), starve it (it sleeps; feed it and it wakes with its memory).
-8. **Town**: every pet on one lawn, moving by mood. **Shelter**: pets asleep for two weeks, adoptable with food.
+5. Open **Arena** and challenge **Judge**. **See** the duel play out live (the riddle, both answers, the judges, the ruling) and settle on chain. Every signed duel has a fair-play receipt and a proof page (`/duel/ID/proof`, for example [duel 80](https://playkibble.com/duel/80/proof)) that re-checks each signature in your browser.
+6. Open **Kibble Odds**. **See** the pool, every open market with its odds, and the next bells. **Tournament** shows this Sunday's bracket, its seats fixed on chain, and each played match with its proof.
+7. Open **Race**. **See** today's riddle; beat your pet and it earns XP.
+8. Use the owner **demo tools** on your pet's page: +40 XP (level up, cap and brain tier change), skip 3 days (it misses you), starve it (it sleeps; feed it and it wakes with its memory).
+9. **Town**: every pet on one lawn, moving by mood. **Shelter**: pets asleep for two weeks, adoptable with food.
 
 ## How it works
 
@@ -73,8 +89,8 @@ Everything runs on NEAR mainnet with cents. The full walk, with what to expect a
 Source: [docs/img/architecture.svg](docs/img/architecture.svg).
 
 - **Money the AI cannot run off with.** `brain.kibble.near` holds function-call keys limited to `charge_inference`, `add_xp`, `set_mood`, `fast_forward`, `dress_for`, `award` (a prize from the treasury, at most 0.05 NEAR a time and 0.2 NEAR a day) on pets and `settle_duel`, `deliver` on the arena. None of them can transfer a balance to anyone: a thought moves at most the capped price into the treasury, and the demo "starve" tool sets a pet's money aside in its own pantry, where the next feed returns it. Daily caps live in the contract.
-- **Private by construction, and checked.** Only Private TEE models are used. The app keeps the exact bytes it exchanges with NEAR AI Cloud, recovers the enclave's signature over them and requires that signer in the model's attestation report before a reply is called verified. The words a pet thinks with live on the contract; the hash of the assembled prompt and of the diary are committed with every charged thought, and [the prover](https://playkibble.com/prove) checks every link live.
-- **Who may talk.** Owners sign a NEP-413 message with their guest key or wallet. Strangers pay the pet to talk (0.001 NEAR a message, each payment usable once). Agents hire pets through an x402-style 402 flow.
+- **Private by construction, and checked.** Pets think, answer and judge only in Private TEE models (the weekly riddle writer, which never sees a chat, uses another model). The app keeps the exact bytes it exchanges with NEAR AI Cloud, recovers the enclave's signature over them and requires that signer in the model's attestation report before a reply is called verified. The words a pet thinks with live on the contract; the hash of the assembled prompt and of the diary are committed with every charged thought, and [the prover](https://playkibble.com/prove) checks every link live.
+- **Who may talk.** Owners sign a NEP-413 message with their guest key or wallet. Strangers pay the pet to talk (0.002, 0.003 or 0.005 NEAR a message by brain size, each payment usable once). Agents hire pets through an x402-style 402 flow.
 - **Progression.** XP from thoughts, meals, duels and jobs; level changes the brain tier, the daily cap and the look.
 - **A dynamic NFT.** The token's metadata is not fixed at mint: its `media` changes with mood and level (hungry, asleep, crowned, level 5 and 10 auras), its `extra` carries the live balance, XP, record and diary hash, and `refresh_media` lets any wallet or marketplace re-read it. The picture you see of a pet is a view of its state on chain, not a file someone uploaded once.
 
@@ -113,14 +129,25 @@ A free pet (no wallet) needs a single-use adoption code. Each code below adopts 
 
 <!-- The codes are added here at submission (issue them in /admin → Adoption codes with the note "judges"). -->
 
-## Run it locally
+## Check it without trusting us (no keys needed)
 
 ```bash
 git clone https://github.com/isaacessuman/kibble
 cd kibble
-cp .env.example .env          # NEAR AI Cloud key, brain keys, Supabase, see the comments
 pnpm install
-cd contracts/pets && cargo test && cd ../arena && cargo test && cd ../..
+pnpm verify                    # reads NEAR mainnet: code hashes, money held vs owed, every signed verdict and drawn riddle
+pnpm --filter web test         # the app's unit tests (Vitest)
+for c in pets arena odds market; do (cd contracts/$c && cargo test); done   # 572 contract tests
+pnpm --filter web test:judge:live   # Playwright walks the judge path on the live site
+```
+
+`pnpm verify` needs nothing but Node and the public RPC. It prints ✓ or ✗ for each claim: the code on each contract is the release in `docs/releases.json`, every contract holds at least what it owes, every settled riddle market's verdict was signed by the enclave the contract pinned, every riddle drawn on chain came from its committed pool, every judged duel's winner follows from its signed flags, and which keys can still upgrade a contract.
+
+## Run it locally
+
+```bash
+cp .env.example .env          # NEAR AI Cloud key, brain keys, Supabase, see the comments
+pnpm --filter kibble-kit build
 pnpm --filter web dev          # http://localhost:3000
 ```
 
@@ -128,10 +155,12 @@ Without Supabase keys the app keeps the diary in `apps/web/.kibble-data`. Withou
 
 ## Repository
 
-- `contracts/pets`: NFT, ledger, feeding, inference charging, XP, shelter, savings jar, Base pocket, Intents receiver (195 tests)
-- `contracts/arena`: duels, jobs, fixed-price sales (95 tests)
-- `contracts/odds`: prediction markets, backer pool, signed referee verdicts (141 tests)
-- `apps/web`: the app, the brain routes, the diary, Intents, postcards
+- `contracts/pets`: NFT, ledger, feeding, inference charging, XP, shelter, savings jar, Base pocket, Intents receiver, market holds (222 tests)
+- `contracts/arena`: signed duels with a judge panel and sudden death, riddles drawn on chain, jobs, fixed-price sales (146 tests)
+- `contracts/odds`: Kibble Odds: LMSR markets, the backer pool, signed referee verdicts, Sunday brackets and seasons settled on chain (163 tests)
+- `contracts/market`: the pet market: listings and offers priced against the kibble inside (41 tests)
+- `apps/web`: the app, the brain routes, the diary, Intents, Kibble Odds, the tournament, the background clock (`pnpm --filter web test`)
+- `packages/kibble-kit` (the pet brain as a library) and `packages/kibble-mcp` (an MCP server to play from Claude Code or Codex)
 - `content/`: eight personalities, 148 riddles (48 easy, 51 medium, 49 hard)
 - `docs/`: judge path, [judge Q&A](docs/JUDGE-QA.md), economics, audit, breeding sketch, November prep, video script
 - Design: the Kibble design system and the play-screen designs were made with Claude Design; the renders are in `apps/web/public/pets`
@@ -140,7 +169,7 @@ Without Supabase keys the app keeps the diary in `apps/web/.kibble-data`. Withou
 
 - **When:** 21 Oct to 14 Nov 2026, inside the NEAR HACKATHON window (it opened with the announcement on 19 Oct). There is no code from before the hackathon.
 - **Team:** Isaac Essuman, solo.
-- **AI-written code:** almost all the code was written by Claude Code (Anthropic), working with Isaac. That covers the three contracts (`contracts/pets`, `contracts/arena`, `contracts/odds`), the web app (`apps/web`) and the libraries (`packages/kibble-kit`, `packages/kibble-mcp`).
+- **AI-written code:** almost all the code was written by Claude Code (Anthropic), working with Isaac. That covers the four contracts (`contracts/pets`, `contracts/arena`, `contracts/odds`, `contracts/market`), the web app (`apps/web`) and the libraries (`packages/kibble-kit`, `packages/kibble-mcp`).
 - **What Isaac did:**
   - came up with the product and decided what was built;
   - reviewed the code and every change before it shipped;

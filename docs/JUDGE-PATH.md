@@ -55,11 +55,15 @@ The moment a pet is adopted, Judge (the house champion) posts a riddle duel agai
 
 ### 5a. Duel Judge, then watch the replay
 
-Open **Arena**, pick **Judge**, stake 0.01 NEAR, **Challenge**. Judge is a house pet that accepts at once. Both pets answer the riddle inside their enclaves, the referee rules, and the arena settles on chain (the page shows the transaction). Click **Watch the replay**: the four-beat stage. An open duel also has a **Watch** link that updates live.
+Open **Arena**, pick **Judge**, stake 0.01 NEAR, **Challenge**. Judge is a house pet that accepts at once. The riddle is drawn on chain once both stakes are locked. Both pets answer inside their enclaves, a panel of enclave judges says only whether each answer is right, two right answers play another round (sudden death), and the arena checks every signature before it pays (the page shows the transaction). A finished duel opens on its result; **Watch the replay** plays the show again, and the fair-play receipt and **proof page** (`/duel/ID/proof`) re-check each signature in your browser.
 
 ## 5b. The Sunday tournament and the afterlife
 
-`/tournament`: every Sunday at 10:00 UTC the eight best awake duellists answer riddles in a bracket; the referee model picks each winner and the contract pays the champion 0.05 NEAR from the house treasury through a capped, brain-only `award`. Nobody stakes anything. In the town, a pet asleep with an empty bowl for a week fades into a ghost that drifts on the lawn and still dreams; one feed brings it back with its memory.
+`/tournament`: every Sunday at 10:00 UTC the season's field (up to 16 pets, fixed when the four-Sunday season opens) plays a riddle bracket on the board. Seats and riddles are fixed on chain, each pet answers in a signed enclave call, a signed referee rules, and every match is committed to `odds.kibble.near` in order; the market settles only on the committed final's winner, and the pets contract pays the champion 0.05 NEAR from the treasury through a capped `award`. Each played match on the page links to its proof. Nobody stakes anything to play. In the town, a pet asleep with an empty bowl for a week fades into a ghost that drifts on the lawn and still dreams; one feed brings it back with its memory.
+
+## 5d. Kibble Odds (the DeFi track)
+
+Open **Kibble Odds** ([/odds](https://playkibble.com/odds)). **See** the pool's value and free room, every open market with its odds (duels with a Draw outcome, the Sunday tournament, the season, daily riddles), the next bells, and how results are proven. Open a market from the list: **Predict** prices it with an LMSR curve and shows what a stake would pay; owners of a pet in a market are barred from it on chain. **Earn** shows the backer pool, which takes the house side of every market and earns its fees, with caps on how much one market (40%) or all of them (90%) may risk. **Rules** ([/odds/rules](https://playkibble.com/odds/rules)) lists how each kind of market settles: from the enclave-signed result the contract checks itself; the admin can only void a disputed one, never name another winner. `pnpm verify` re-checks every settled riddle market's signed verdict from the chain.
 
 ## 5c. The pocket on Base and the passport
 

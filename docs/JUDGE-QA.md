@@ -8,7 +8,7 @@ It never holds the keys that could. `brain.kibble.near` carries function-call ke
 
 ## 2. Is the inference really private? From whom?
 
-From us. Only Private TEE models on NEAR AI Cloud are used (`apps/web/lib/brain.ts`, `modelFor`). The prompt and reply exist in clear only inside the enclave; the operator's server sees the reply because the pet shows it to you, but cannot see or alter what the enclave was asked without breaking the signature. Each reply's signature is fetched from NEAR AI Cloud and shown under **Show proof**: model id, the enclave's signing address and the receipt id. Server-side verification is live: `/prove` and `/api/pet/ID/prove` recover the enclave's signature over the exact bytes and match it to the attestation report (`packages/kibble-kit/src/verify.ts`).
+From the machines that run the model, and from everyone but the pet's owner. Pets think, answer and judge only in Private TEE models on NEAR AI Cloud (`apps/web/lib/brain.ts`, `modelFor`), so the model's hosts never see a conversation. Kibble's own server relays what a person types and keeps a pet's chats only to show them to its owner: nothing a person says is published, only hashes, and the server cannot alter what the enclave was asked without breaking the signature. Each reply's signature is fetched from NEAR AI Cloud and shown under **Show proof**: model id, the enclave's signing address and the receipt id. Server-side verification is live: `/prove` and `/api/pet/ID/prove` recover the enclave's signature over the exact bytes and match it to the attestation report (`packages/kibble-kit/src/verify.ts`).
 
 ## 3. How do I know the pet's memory is real and not edited?
 
