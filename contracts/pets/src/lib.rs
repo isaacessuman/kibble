@@ -155,6 +155,9 @@ enum StorageKey {
     SavingsRun,
     /// Its plan: each jar's part of the cycle, by position (see `savings::PlanEntry`).
     SavingsPlan,
+    /// What each market's award paid (from v16): a market crowned with 0 (an XP-only Sunday) may be
+    /// topped up once to a NEAR prize for the same champion (see `award`).
+    AwardAmounts,
 }
 
 /// State layout before `feeders` existed (v2).
@@ -726,13 +729,13 @@ impl Contract {
         require!(env::predecessor_account_id() == self.owner_of(&pet_id), "Only the owner can list a pet");
         require!(is_guest(&env::predecessor_account_id()) || env::attached_deposit() == ONE_YOCTO, "Attach exactly 1 yoctoNEAR");
         let now = env::block_timestamp();
-        {
-            let pet = self.pets.get(&pet_id).expect("No such pet");
-            require!(pet.level >= BREED_MIN_LEVEL, "A pet breeds from level 2");
-            require!(pet.effective_mood(now) != Mood::Asleep, "Pet is asleep");
-        }
         match fee {
             Some(f) => {
+                // listing asks a pet that can breed; taking a listing down never does, so a sleeping or
+                // young pet can always be unlisted (v16)
+                let pet = self.pets.get(&pet_id).expect("No such pet");
+                require!(pet.level >= BREED_MIN_LEVEL, "A pet breeds from level 2");
+                require!(pet.effective_mood(now) != Mood::Asleep, "Pet is asleep");
                 require!(f.0 >= MIN_FEED, "Ask at least 0.001 NEAR");
                 self.studs.insert(pet_id.clone(), f.0);
             }
@@ -1121,7 +1124,7 @@ impl Contract {
         require!(reason.len() <= 64, "reason is too long");
         let week = reason.strip_prefix("tournament:").filter(|w| !w.is_empty()).expect("A prize names its tournament: tournament:<week>").to_string();
         require!(self.pets.contains_key(&pet_id), "No such pet");
-        require!(proof::awarded().get(&market_id.0).is_none(), "That market's prize has been paid");
+        require!(Self::award_open(market_id.0, &pet_id, amount.0), "That market's prize has been paid");
         Promise::new(proof::odds_account())
             .function_call("get_market".to_string(), serde_json::json!({ "market_id": market_id }).to_string().into_bytes(), NearToken::from_yoctonear(0), proof::GAS_FOR_MARKET)
             .then(
@@ -1140,7 +1143,8 @@ impl Contract {
         let market = market.unwrap_or_else(|_| env::panic_str("Could not read the market from Kibble Odds"));
         proof::check_champion(&market, &week, &pet_id).unwrap_or_else(|e| env::panic_str(&e));
         let mut paid = proof::awarded();
-        require!(paid.get(&market_id.0).is_none(), "That market's prize has been paid");
+        require!(Self::award_open(market_id.0, &pet_id, amount.0), "That market's prize has been paid");
+        let top_up = paid.get(&market_id.0).is_some();
         let now = env::block_timestamp();
         let day = now / NANOS_PER_DAY;
         if day != self.awards_day {
@@ -1153,10 +1157,16 @@ impl Contract {
         require!(self.pets.contains_key(&pet_id), "That pet has been retired");
         paid.insert(market_id.0, pet_id.clone());
         paid.flush();
+        let mut amounts: LookupMap<u64, u128> = LookupMap::new(StorageKey::AwardAmounts);
+        amounts.insert(market_id.0, amount.0);
+        amounts.flush();
         self.treasury -= amount.0;
         self.awards_today += amount.0;
-        // a Sunday prize makes the pet a champion: the looks shop sells it the champion's crown
-        looks::add_title(&pet_id);
+        // a Sunday prize makes the pet a champion: the looks shop sells it the champion's crown (once a
+        // market: a top-up of an XP-only crowning adds no second title)
+        if !top_up {
+            looks::add_title(&pet_id);
+        }
         let pet = self.pets.get_mut(&pet_id).expect("No such pet");
         settle_lock(&pet_id, pet.balance);
         pet.balance += amount.0;
@@ -1174,6 +1184,16 @@ impl Contract {
     }
 
     /// The pet a market's prize was paid to, if it was.
+    /// Whether `market_id` may still be awarded `amount` to `pet_id`: never awarded, or (v16) crowned with 0
+    /// for this same pet and now topped up once with a NEAR prize. A market awarded before v16 has no
+    /// amount on record and takes no top-up.
+    fn award_open(market_id: u64, pet_id: &TokenId, amount: u128) -> bool {
+        match proof::awarded().get(&market_id) {
+            None => true,
+            Some(to) => to == pet_id && amount > 0 && LookupMap::<u64, u128>::new(StorageKey::AwardAmounts).get(&market_id) == Some(&0),
+        }
+    }
+
     pub fn award_of_market(&self, market_id: U64) -> Option<TokenId> {
         proof::awarded().get(&market_id.0).cloned()
     }

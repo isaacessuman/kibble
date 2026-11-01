@@ -1848,6 +1848,17 @@ impl Contract {
         require!(address.starts_with("0x") && referee::is_hex(&address[2..], 40), "address is 0x and 40 hex characters");
         require!(!model.is_empty() && model.len() <= 100, "Bad model name");
         require!(referee::is_hex(&prompt_sha256, 64), "prompt_sha256 is 64 hex characters");
+        // a judge's model must differ from the other two seats of its panel, in force or waiting: a panel of
+        // three needs three models, or its markets fall back to one referee and a repin can't move them
+        if let Some(panel) = [JUDGE_ROLES, RIDDLE_JUDGE_ROLES].into_iter().find(|p| p.contains(&r)) {
+            let pending: LookupMap<u8, (Referee, u64)> = LookupMap::new(Key::SignersNext);
+            for other in panel.iter().copied().filter(|o| *o != r) {
+                let taken = self.active_signer(other).map(|x| x.model).into_iter().chain(pending.get(&other).map(|(x, _)| x.model.clone()));
+                for m in taken {
+                    require!(m != model, "Another judge of this panel already uses that model: a panel needs three different models");
+                }
+            }
+        }
         let next = Referee { address: address.clone(), model, prompt_sha256: prompt_sha256.to_ascii_lowercase() };
         let mut book: LookupMap<u8, Referee> = LookupMap::new(Key::Signers);
         if !book.contains_key(&r) {
@@ -1949,17 +1960,33 @@ impl Contract {
         }
         ref_at.flush();
         let mut at: LookupMap<(u64, u8), Referee> = LookupMap::new(Key::SignersAt);
+        let mut moves: Vec<(u8, &str, Referee)> = vec![];
         for (role, name) in [(ROLE_PET, "pet_answer"), (ROLE_MATCH, "match_referee"), (signed::ROLE_JUDGE_1, "match_judge"), (signed::ROLE_JUDGE_2, "match_judge_2"), (signed::ROLE_JUDGE_3, "match_judge_3"), (RIDDLE_JUDGE_ROLES[0], "riddle_judge"), (RIDDLE_JUDGE_ROLES[1], "riddle_judge_2"), (RIDDLE_JUDGE_ROLES[2], "riddle_judge_3")] {
             if let (Some(old), Some(now)) = (at.get(&(market_id.0, role)).cloned(), self.active_signer(role)) {
                 if old.address != now.address || old.model != now.model || old.prompt_sha256 != now.prompt_sha256 {
-                    at.insert((market_id.0, role), now);
-                    changed.push(name);
+                    moves.push((role, name, now));
                 }
             }
         }
+        // a panel whose new pins would put two judges on one model keeps its old pins (and says so), so the
+        // market's other signers still move rather than the whole repin failing
+        let mut kept = vec![];
+        for panel in [JUDGE_ROLES, RIDDLE_JUDGE_ROLES] {
+            let after: Vec<Option<String>> = panel.iter().map(|r| moves.iter().find(|m| m.0 == *r).map(|m| m.2.model.clone()).or_else(|| at.get(&(market_id.0, *r)).map(|x| x.model.clone()))).collect();
+            if let [Some(a), Some(b), Some(c)] = &after[..] {
+                if a == b || a == c || b == c {
+                    moves.retain(|m| !panel.contains(&m.0));
+                    kept.push(if panel == JUDGE_ROLES { "match_judges" } else { "riddle_judges" });
+                }
+            }
+        }
+        for (role, name, now) in moves {
+            at.insert((market_id.0, role), now);
+            changed.push(name);
+        }
         at.flush();
-        for j in [Self::judges_at(market_id.0), Self::panel_at(market_id.0, &RIDDLE_JUDGE_ROLES)].into_iter().flatten() {
-            require!(j[0].model != j[1].model && j[0].model != j[2].model && j[1].model != j[2].model, "A market's three judges must be on three different models");
+        if !kept.is_empty() {
+            log!("EVENT_JSON:{}", serde_json::json!({"standard":"kibble-odds","version":"1.0.0","event":"panel_kept","data":{"id":market_id,"panels":kept,"why":"two judges would share a model"}}));
         }
         require!(!changed.is_empty(), "This market's signers are already the ones in force");
         log!("EVENT_JSON:{}", serde_json::json!({"standard":"kibble-odds","version":"1.0.0","event":"signers_repinned","data":{"id":market_id,"roles":changed}}));

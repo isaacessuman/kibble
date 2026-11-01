@@ -3548,7 +3548,15 @@ fn u18_a_sunday_with_judges_needs_no_single_model() {
     // round 1 match 1: all three, each pet's majority: B right (2 of 3), A wrong (2 of 3)
     let j = judged(id, 1, 1, 1, "13", "14");
     let v = |k: usize, a: bool, b: bool| judge_call(k, &j.slot, &j.riddle, "13", &j.ra, "14", &j.rb, a, b);
-    assert_eq!(commit_judged(&mut c, id, 1, 1, n, &j, vec![v(1, true, true), v(2, false, true), v(3, false, false)]), "14");
+    // measured: a commit with all three verdicts (five signatures, the hashes, the storage) against the
+    // 200 Tgas the app sends (lib/odds.ts commitMatch)
+    ctx(brain(), 0, env::block_timestamp().max(T0 + 25 * HOUR));
+    let before = env::used_gas().as_gas();
+    let won = c.commit_match(U64(id), 1, 1, j.riddle.clone(), seals(n), None, j.a.clone(), j.b.clone(), None, Some(vec![v(1, true, true), v(2, false, true), v(3, false, false)]));
+    let used = env::used_gas().as_gas() - before;
+    println!("commit_match with three judges, host gas: {:.2} Tgas", used as f64 / 1e12);
+    assert!(used < 30_000_000_000_000, "three judges stay well inside the 200 Tgas sent ({} gas; host functions only, as the single-referee test)", used);
+    assert_eq!(won, "14");
     // the final: both right is a draw, which goes to the higher level (14 has 4, 11 has 3)
     let j = judged(id, 2, 2, 0, "11", "14");
     let v = |k: usize, a: bool, b: bool| judge_call(k, &j.slot, &j.riddle, "11", &j.ra, "14", &j.rb, a, b);
@@ -3561,13 +3569,17 @@ fn u18_a_sunday_with_judges_needs_no_single_model() {
 fn u18_markets_without_three_distinct_judges_keep_the_referee() {
     let mut c = setup();
     register_signers(&mut c);
-    // two judges on one model can't be told apart: the market keeps the match referee
-    register_judges(&mut c, [JUDGE_MODELS[0], JUDGE_MODELS[0], JUDGE_MODELS[2]]);
+    // a panel short of three judges can't rule: the market keeps the match referee
+    let now = env::block_timestamp();
+    for (i, role) in ["match_judge", "match_judge_2"].iter().enumerate() {
+        ctx(admin(), 1, now);
+        c.set_signer_key(role.to_string(), judge_key(i + 1).address(), JUDGE_MODELS[i].into(), sha(JUDGE_PROMPT));
+    }
     let id = v10_sunday(&mut c, vec!["11".into(), "12".into()], vec![3, 3]);
     assert!(c.upgrade_10(Some(U64(id))).market.unwrap().judges.is_none());
     let p = match_proof(id, 2, 0, 1, 0, "11", "12", "B");
     let j = judged(id, 0, 1, 0, "11", "12");
-    assert!(panics(&mut c, |c| { commit_judged(c, id, 1, 0, 2, &j, vec![judge_call(1, &j.slot, &j.riddle, "11", &j.ra, "12", &j.rb, true, false), judge_call(3, &j.slot, &j.riddle, "11", &j.ra, "12", &j.rb, true, false)]); }), "no judges on this market");
+    assert!(panics(&mut c, |c| { commit_judged(c, id, 1, 0, 2, &j, vec![judge_call(1, &j.slot, &j.riddle, "11", &j.ra, "12", &j.rb, true, false), judge_call(2, &j.slot, &j.riddle, "11", &j.ra, "12", &j.rb, true, false)]); }), "no judges on this market");
     assert_eq!(commit_proof(&mut c, id, 1, 0, &p), "12");
     // and a market opened before the judges were registered keeps the referee too
     let mut c = setup();
@@ -3577,6 +3589,52 @@ fn u18_markets_without_three_distinct_judges_keep_the_referee() {
     assert!(c.upgrade_10(Some(U64(id))).market.unwrap().judges.is_none());
     assert_eq!(c.upgrade_10(None).match_judges.iter().flatten().count(), 3, "registered now, for later markets");
     assert_eq!(commit_proof(&mut c, id, 1, 0, &match_proof(id, 2, 0, 1, 0, "11", "12", "A")), "11");
+}
+
+#[test]
+fn u20_a_judge_never_shares_a_model_with_its_panel() {
+    let mut c = setup();
+    let now = env::block_timestamp();
+    let set = |c: &mut Contract, role: &str, n: usize, model: &str, at: u64| { ctx(admin(), 1, at); c.set_signer_key(role.to_string(), judge_key(n).address(), model.into(), sha(JUDGE_PROMPT)); };
+    set(&mut c, "match_judge", 1, JUDGE_MODELS[0], now);
+    set(&mut c, "match_judge_2", 2, JUDGE_MODELS[1], now);
+    assert!(panics(&mut c, |c| set(c, "match_judge_3", 3, JUDGE_MODELS[0], now)), "judge 1's model");
+    set(&mut c, "match_judge_3", 3, JUDGE_MODELS[2], now);
+    assert_eq!(c.upgrade_10(None).match_judges.iter().flatten().count(), 3);
+    // a change waiting out its day counts too: judge 2 moves to a fourth model, and while that waits
+    // neither its old model nor its new one can be taken by another seat
+    set(&mut c, "match_judge_2", 2, "openai/gpt-oss-120b", now + 1);
+    assert!(panics(&mut c, |c| set(c, "match_judge", 1, JUDGE_MODELS[1], now + 2)), "judge 2's model, still in force");
+    assert!(panics(&mut c, |c| set(c, "match_judge", 1, "openai/gpt-oss-120b", now + 2)), "judge 2's waiting model");
+    // the same seat may keep its own model (a new key on the same enclave)
+    set(&mut c, "match_judge", 4, JUDGE_MODELS[0], now + 3);
+    // the riddle panel is its own: it may use the match judges' models
+    for (i, role) in ["riddle_judge", "riddle_judge_2", "riddle_judge_3"].iter().enumerate() {
+        ctx(admin(), 1, now + 4);
+        c.set_signer_key(role.to_string(), riddle_judge_key(i + 1).address(), JUDGE_MODELS[i].into(), prompt_sha());
+    }
+    assert!(panics(&mut c, |c| { ctx(admin(), 1, now + 5); c.set_signer_key("riddle_judge_3".into(), riddle_judge_key(3).address(), JUDGE_MODELS[0].into(), prompt_sha()); }), "riddle judge 1's model");
+}
+
+#[test]
+fn u20_a_repin_moves_a_markets_judges_to_the_keys_in_force() {
+    let mut c = setup();
+    register_signers(&mut c);
+    register_judges(&mut c, JUDGE_MODELS);
+    let id = v10_sunday(&mut c, vec!["11".into(), "12".into()], vec![3, 3]);
+    let pinned = c.upgrade_10(Some(U64(id))).market.unwrap().judges.unwrap();
+    assert_eq!(pinned[2].address, judge_key(3).address());
+    // judge 3's enclave gets a new key on the same model; a day later it is in force
+    let t = env::block_timestamp();
+    ctx(admin(), 1, t + 1);
+    c.set_signer_key("match_judge_3".into(), judge_key(9).address(), JUDGE_MODELS[2].into(), sha(JUDGE_PROMPT));
+    assert!(panics(&mut c, |c| { ctx(admin(), 1, t + 2); c.repin_signers(U64(id)); }), "still waiting out its day");
+    ctx(admin(), 1, t + 2 + NS_DAY);
+    c.repin_signers(U64(id));
+    let after = c.upgrade_10(Some(U64(id))).market.unwrap().judges.unwrap();
+    assert_eq!(after[2].address, judge_key(9).address(), "judge 3 moved");
+    assert_eq!(after[0].address, pinned[0].address, "judges 1 and 2 unchanged");
+    assert!(panics(&mut c, |c| { ctx(admin(), 1, t + 3 + NS_DAY); c.repin_signers(U64(id)); }), "nothing left to move");
 }
 
 #[test]
@@ -3680,11 +3738,12 @@ fn u19_three_judges_settle_by_majority_and_old_markets_keep_the_referee() {
     let ans = answer(&market, "3", &candle().text, "a candle");
     assert!(panics(&mut c, |c| { resolve_panel(c, id, vec![riddle_verdict(1, &market, &candle(), "a candle", true), riddle_verdict(2, &market, &candle(), "a candle", true)], true, ans.clone()); }), "no judges on it");
     resolve_v10(&mut c, id, &verdict_on(&market, &candle(), "a candle", true), true, Some(ans));
-    // and judges on two equal models are never pinned
+    // and judges on two equal models can't be registered (upgrade 20), so a panel short of its third is
+    // never pinned
     let mut c = setup();
     register(&mut c, &ref_key().address(), &prompt_sha());
     register_signers(&mut c);
-    register_riddle_judges(&mut c, [JUDGE_MODELS[0], JUDGE_MODELS[0], JUDGE_MODELS[2]]);
+    assert!(panics(&mut c, |c| register_riddle_judges(c, [JUDGE_MODELS[0], JUDGE_MODELS[0], JUDGE_MODELS[2]])), "two judges on one model");
     ctx(brain(), 0, T0);
     let id = c.create_riddle_market("2026-11-02".into(), "3".into(), U64(T0 + HOUR), U128(NEAR), vec![], None, None, None).0;
     assert!(c.upgrade_10(Some(U64(id))).market.unwrap().riddle_judges.is_none());

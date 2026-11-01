@@ -4125,6 +4125,47 @@ fn an_xp_only_sunday_still_crowns_its_champion_with_nothing_moved() {
     assert_eq!(c.award_of_market(U64(5)), Some(id.clone()), "and once per market");
 }
 
+#[test]
+fn an_xp_only_crowning_can_be_topped_up_once_to_a_near_prize() {
+    // v16: a market crowned with 0 may later pay its champion a NEAR prize, once, with no second title;
+    // a market that paid NEAR, or another pet, never can
+    let mut c = setup();
+    let id = mint_for(&mut c, alice(), NEAR);
+    let other = mint_for(&mut c, bob(), NEAR);
+    testing_env!(ctx(brain(), 0, DAY).build());
+    award_won(&mut c, &id, 0, "W1", 5);
+    assert_eq!(c.looks_of(id.clone()).titles, 1);
+    let before = c.get_pet(id.clone()).unwrap().balance.0;
+    let treasury = c.treasury;
+    let after = award_won(&mut c, &id, NEAR / 50, "W1", 5);
+    assert_eq!(after.balance.0, before + NEAR / 50, "the prize lands in the champion's bowl");
+    assert_eq!(c.treasury, treasury - NEAR / 50);
+    assert_eq!(c.looks_of(id.clone()).titles, 1, "still one title for one Sunday");
+    assert!(panics(&mut c, |c| { award_won(c, &id, NEAR / 50, "W1", 5); }), "only once");
+    assert!(panics(&mut c, |c| { testing_env!(ctx(brain(), 0, DAY).build()); let _ = c.award(other.clone(), U128(NEAR / 50), "tournament:W1".into(), U64(5)); }), "only its champion");
+    // a market that paid NEAR the first time is final
+    award_won(&mut c, &id, NEAR / 100, "W2", 6);
+    assert!(panics(&mut c, |c| { award_won(c, &id, NEAR / 100, "W2", 6); }), "a NEAR prize is paid once");
+    // and a zero after a zero is no top-up
+    award_won(&mut c, &id, 0, "W3", 7);
+    assert!(panics(&mut c, |c| { award_won(c, &id, 0, "W3", 7); }), "a second 0 changes nothing");
+}
+
+#[test]
+fn a_sleeping_or_young_pet_can_always_be_unlisted() {
+    // v16: taking a listing down skips the breeding checks, so a stud that fell asleep leaves the rack
+    let mut c = setup();
+    let (a, _b) = breeders(&mut c, NEAR / 20);
+    testing_env!(ctx(admin(), 1, DAY).build());
+    c.fast_forward(a.clone(), 0, true);
+    testing_env!(ctx(alice(), 1, DAY).build());
+    assert!(panics(&mut c, |c| { testing_env!(ctx(alice(), 1, DAY).build()); c.set_stud_fee(a.clone(), Some(U128(NEAR / 10))); }), "listing still asks an awake pet");
+    testing_env!(ctx(alice(), 1, DAY).build());
+    c.set_stud_fee(a.clone(), None);
+    assert_eq!(stud_fee(&c, &a), None, "off the rack");
+    assert!(panics(&mut c, |c| { testing_env!(ctx(bob(), 1, DAY).build()); c.set_stud_fee(a.clone(), None); }), "only its owner");
+}
+
 /// The NFT track's own case (1 Nov): a pet is sold in the middle of a savings payout, after the payout's
 /// first page and before its own. Its yield and the savings it asked back land in its bowl, which the buyer
 /// now owns; the seller gets nothing of it and can't touch the jar any more. Only a cash-out the seller
