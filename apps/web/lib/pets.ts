@@ -109,10 +109,12 @@ export function stageArt(p: { species: string; palette?: string | null; outfit?:
 
 /** A pet as it sits in its room (My pets, the pet home's picture mode): cut out, in its mood, and when it is
     content, in its outfit or else its rare trait. The hungry, sad and asleep cut-outs were made 1 Nov. */
-export function roomArt(pet: Pick<Pet, "species" | "mood" | "trait"> & { outfit?: string[]; looks?: Worn; palette?: string }): string {
+export function roomArt(pet: Pick<Pet, "species" | "mood" | "trait"> & { outfit?: string[]; form?: Form; looks?: Worn; palette?: string }): string {
+  // the same order as renderFor: an outfit, else the grown-up form (level 5 on), else the rare trait
   const item = pet.mood === "content" ? outfitSlug(pet.looks ?? {}, shownItem(pet.outfit)) : null;
   const file = pet.mood !== "content" ? `${pet.species}-${pet.mood}`
     : item && CUT_OUTFITS.has(item) ? `${pet.species}-fed-${item}`
+    : pet.form ? `${pet.species}-form-${pet.form}`
     : pet.trait && CUT_TRAITS.has(pet.trait) ? `${pet.species}-${pet.trait}` : `${pet.species}-fed`;
   const url = `/pets/cut/${file}.webp`;
   return pet.looks?.dye ? url : tinted(url, pet.species, pet.palette);

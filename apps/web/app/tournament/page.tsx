@@ -138,7 +138,10 @@ export default async function TournamentPage({ searchParams }: { searchParams: P
               <ul>
                 <li><b>Seats</b> are set on chain: seeded by level when the market opens, or drawn on chain when trading closes. Nobody can change them after.</li>
                 <li><b>One riddle a match</b>, drawn on chain after trading closes, harder each round.</li>
-                <li><b>Signed answers</b>: each pet answers in a NEAR AI enclave; three signed judges rule each answer right or wrong, and any two that agree decide. One right answer wins; otherwise the higher level goes through.</li>
+                {/* the rule this week was played under: W44 and before had one signed referee, the panel from upgrade 18 */}
+                {v.matches.some((m) => m.signed) && !v.matches.some((m) => m.panel)
+                  ? <li><b>Signed answers</b>: each pet answers in a NEAR AI enclave; one signed referee rules each answer right or wrong (this week was played before the three-judge panel). One right answer wins; otherwise the higher level goes through.</li>
+                  : <li><b>Signed answers</b>: each pet answers in a NEAR AI enclave; three signed judges rule each answer right or wrong, and any two that agree decide. One right answer wins; otherwise the higher level goes through.</li>}
                 <li><b>Every match</b> goes on chain in order; the champion is crowned once the week&apos;s market settles.</li>
               </ul>
               )}
@@ -159,7 +162,7 @@ export default async function TournamentPage({ searchParams }: { searchParams: P
           {v.season && (
             <div className="tn2-card">
               <h2 className="tn2-h2">{v.season.name} standings</h2>
-              <p className="tn2-fine">1 point for playing, 1 a riddle won, 1 for the title. {v.season.played} of {v.season.total} Sundays played; the season ends {dayLabel(v.season.end)}.</p>
+              <p className="tn2-fine">1 point for playing, 1 a match won, 1 for the title. {v.season.played} of {v.season.total} Sundays played; the season ends {dayLabel(v.season.end)}.</p>
               {v.season.crown && <p className="tn2-crown">{/* eslint-disable-next-line @next/next/no-img-element */}<img src="/tournament/cup.webp" alt="" /><span><b>{nameOf(v.season.crown.pet)}</b> topped {v.season.name} with {v.season.crown.points} points.</span></p>}
               <ol className="tn2-cal" aria-label={`${v.season.name} Sundays`}>
                 {v.season.calendar.map((c, i) => {
@@ -177,7 +180,7 @@ export default async function TournamentPage({ searchParams }: { searchParams: P
               <table className="tn2-table">
                 <thead><tr><th>#</th><th>Pet</th><th>Titles</th><th>Won</th><th>Points</th></tr></thead>
                 <tbody>
-                  {v.season.rows.slice(0, 8).map((r, i) => (
+                  {v.season.rows.map((r, i) => (
                     <tr key={r.id}>
                       <td><span className={`tn2-rank ${v.season!.played ? `tn2-rank--${i + 1}` : ""}`}>{v.season!.played ? i + 1 : "–"}</span></td>
                       <td><Link href={`/pet/${r.id}`} className="tn2-who">{/* eslint-disable-next-line @next/next/no-img-element */}<img src={pet(r.id)?.art ?? "/brand/mark@2x.webp"} alt="" /><span><b>{nameOf(r.id)}</b><small>Level {pet(r.id)?.level ?? "?"}</small></span></Link></td>

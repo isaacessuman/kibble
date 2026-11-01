@@ -5,7 +5,7 @@ import { fromView } from "./live";
 import { formsIndex, settleForm, snapshot } from "./care";
 import { chatOwns, sendPing, subscriptions, telegramConfigured } from "./telegram";
 import { tickSavings } from "./savings";
-import { oddsTick } from "./odds-ops";
+import { oddsTick, riddleSettleTick } from "./odds-ops";
 import { expireStaleChallenges, openDuels } from "./arena";
 import { notifyChallenge } from "./duel-notify";
 import { pruneArena, retryOwedLegs } from "./arena-prune";
@@ -26,7 +26,7 @@ import { republishPending } from "./nearfs";
 const PING_GAP = 12 * 60 * 60 * 1000;
 type Mark = { at: number };
 
-export const HOURLY_STEPS = ["savings", "pets", "pings", "odds", "expire", "prune", "rivals", "stats", "riddles", "riddlestats", "ledger", "elo"] as const;
+export const HOURLY_STEPS = ["savings", "pets", "pings", "odds", "expire", "prune", "rivals", "stats", "riddles", "riddlestats", "ledger", "elo", "oddsriddle"] as const;
 export type HourlyStep = (typeof HOURLY_STEPS)[number];
 
 /** One step of the hourly check. The background town clock calls them one request at a time, so
@@ -87,6 +87,8 @@ export async function hourlyStep(step: HourlyStep, now = Date.now()): Promise<Re
       const { refreshElo } = await import("./elo");
       return { elo: await refreshElo(now).catch((e: unknown) => `elo failed: ${e instanceof Error ? e.message.slice(0, 120) : "unknown"}`) };
     }
+    case "oddsriddle":
+      return { oddsriddle: await riddleSettleTick(now) };
     case "odds":
       return { odds: await oddsTick(now).catch((e: unknown) => `odds failed: ${e instanceof Error ? e.message.slice(0, 120) : "unknown"}`) };
     case "expire":
@@ -150,6 +152,6 @@ async function pings(now: number, budgetMs = 40_000): Promise<number> {
 
 export async function checkHunger(now = Date.now()): Promise<Record<string, unknown>> {
   const out: Record<string, unknown> = {};
-  for (const step of HOURLY_STEPS) Object.assign(out, await hourlyStep(step, now));
+  for (const step of HOURLY_STEPS) if (step !== "oddsriddle") Object.assign(out, await hourlyStep(step, now));
   return out;
 }

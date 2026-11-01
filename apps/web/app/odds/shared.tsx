@@ -511,8 +511,10 @@ function IntentSteps({ st }: { st: string }) {
 /** A dry run's answer (1 Nov): the real 1Click quote, and where the money would sit at every step,
     including where it goes if the swap is REFUNDED or FAILED. Nothing here can be sent: a dry quote has no
     deposit address. */
-function DryPath({ q, tok, name, account }: { q: { amountIn: string; out: string; outUsd: string; shares: number; secs: number; placeholder: boolean }; tok: Tok | null; name: string; account: string | null }) {
+function DryPath({ q, tok, name, account }: { q: { amountIn: string; out: string; outUsd: string; shares: number; secs: number; placeholder: boolean; belowMin: boolean }; tok: Tok | null; name: string; account: string | null }) {
   const mins = Math.max(1, Math.round(q.secs / 60));
+  // a token's label is "USDC on Base": the chain is the part after "on"
+  const chain = tok ? (tok.label.split(" on ")[1] ?? tok.label) : null;
   return (
     <div className="ko-dry__out" role="status">
       <div className="ko-sum">
@@ -524,12 +526,13 @@ function DryPath({ q, tok, name, account }: { q: { amountIn: string; out: string
       </div>
       <span className="ko-lbl">Where your money would be</span>
       <ol className="ko-steps" aria-label="Where the money would be">
-        <li>In your wallet on {tok?.label ?? "your chain"}: {q.amountIn} {tok?.symbol}</li>
+        <li>In your wallet on {chain ?? "your chain"}: {q.amountIn} {tok?.symbol}</li>
         <li>At a one-time 1Click deposit address on that chain (a real quote gives you one; a dry run gives none, so nothing can be sent)</li>
         <li>Swapped into NEAR by NEAR Intents solvers, about {mins} min (1Click status PROCESSING)</li>
         <li>Delivered to odds.kibble.near, which buys the shares for {account ?? "your NEAR account"} at the price then (SUCCESS)</li>
-        <li className="is-bad">If the swap can&rsquo;t complete, 1Click sends it back to your refund address on {tok?.label ?? "that chain"} (REFUNDED or FAILED); if the market has closed or moved too far when it lands, the contract pays the NEAR to your NEAR account instead</li>
+        <li className="is-bad">If the swap can&rsquo;t complete, 1Click sends it back to your refund address on {chain ?? "that chain"} (REFUNDED or FAILED); if the market has closed or moved too far when it lands, the contract pays the NEAR to your NEAR account instead</li>
       </ol>
+      {q.belowMin && <span className="ko-small">This is below the 0.03 NEAR a bet from another chain must bring, so a real one this size would be turned down before any deposit. Try a larger amount.</span>}
       {q.placeholder && <span className="ko-small">You gave no refund address, so this dry quote used a placeholder one in the right format. It is never used: a dry run has nowhere to send money from.</span>}
     </div>
   );
@@ -564,7 +567,7 @@ export function Ticket({ m, i, pet, pets = {}, holding, fresh, onDone, accent = 
   const [dep, setDep] = useState<{ address: string; memo: string | null; amountIn: string; out: string } | null>(null);
   // a dry run (1 Nov): a real, signed 1Click quote with no deposit address, so nothing can be sent; no wallet needed
   const [dry, setDry] = useState(false);
-  const [dryQ, setDryQ] = useState<{ amountIn: string; out: string; outUsd: string; shares: number; secs: number; placeholder: boolean } | null>(null);
+  const [dryQ, setDryQ] = useState<{ amountIn: string; out: string; outUsd: string; shares: number; secs: number; placeholder: boolean; belowMin: boolean } | null>(null);
   const [st, setSt] = useState<string | null>(null);
   useEffect(() => { if (pay === "chain" && !toks.length) fetch("/api/feed/tokens?all=1").then((r) => r.json()).then((d) => { setToks(d.tokens ?? []); setTok(d.tokens?.[0] ?? null); }).catch(() => undefined); }, [pay, toks.length]);
   useEffect(() => {
@@ -627,7 +630,7 @@ export function Ticket({ m, i, pet, pets = {}, holding, fresh, onDone, accent = 
       const r = await fetch("/api/odds/quote", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ marketId: m.id, outcome: i, beneficiary: wallet.account ?? "", originAsset: tok.assetId, amount: units.toString(), refundTo, dry, referrer: refFor(wallet.account) }) });
       const d = await r.json();
       if (!r.ok) throw new Error(d.error);
-      if (dry) setDryQ({ amountIn: d.amountInFormatted, out: d.amountOutFormatted, outUsd: d.amountOutUsd, shares: Number(d.sharesEst ?? 0), secs: Number(d.timeEstimate ?? 0), placeholder: Boolean(d.refundPlaceholder) });
+      if (dry) setDryQ({ amountIn: d.amountInFormatted, out: d.amountOutFormatted, outUsd: d.amountOutUsd, shares: Number(d.sharesEst ?? 0), secs: Number(d.timeEstimate ?? 0), placeholder: Boolean(d.refundPlaceholder), belowMin: Boolean(d.belowMin) });
       else setDep({ address: d.depositAddress, memo: d.depositMemo, amountIn: d.amountInFormatted, out: d.amountOutFormatted });
     } catch (e) { setNote({ ok: false, text: e instanceof Error ? e.message : "No quote" }); } finally { setBusy(false); }
   };

@@ -10,6 +10,9 @@ const S = vi.hoisted(() => ({
   awardedTo: null as string | null,
   takesZero: true,
   xpFails: 0,
+  /** add_xp sends that land on chain but whose answer is lost (an RPC timeout after the block) */
+  xpLostAnswers: 0,
+  xp: new Map<string, number>(),
   prize: "0",
 }));
 
@@ -30,6 +33,10 @@ vi.mock("./near", () => ({
     call: async (_c: string, method: string, args: Record<string, unknown>) => {
       S.calls.push({ method, args });
       if (method === "add_xp" && S.xpFails > 0) { S.xpFails--; throw new Error("RPC timeout"); }
+      if (method === "add_xp") {
+        S.xp.set(String(args.pet_id), (S.xp.get(String(args.pet_id)) ?? 0) + Number(args.xp));
+        if (S.xpLostAnswers > 0) { S.xpLostAnswers--; throw new Error("RPC timeout"); }
+      }
       if (method === "award") {
         if (args.amount === "0" && !S.takesZero) throw new Error("Smart contract panicked: At most 0.05 NEAR per award");
         S.awardedTo = String(args.pet_id);
@@ -37,7 +44,7 @@ vi.mock("./near", () => ({
       return {};
     },
   }),
-  near: () => ({ view: async (_c: string, method: string) => (method === "award_of_market" ? S.awardedTo : null) }),
+  near: () => ({ view: async (_c: string, method: string, args: Record<string, unknown>) => (method === "award_of_market" ? S.awardedTo : method === "get_pet" ? { level: 1, xp: S.xp.get(String(args.pet_id)) ?? 0 } : null) }),
   forget: () => undefined,
   getPetView: async () => null,
   getTotalPets: async () => 0,
@@ -62,7 +69,7 @@ const claim = () => S.db.get("misc-tournament-paid-2026-W45") as { state: string
 const calls = (m: string) => S.calls.filter((c) => c.method === m);
 
 beforeEach(() => {
-  S.db.clear(); S.calls = []; S.awardedTo = null; S.takesZero = true; S.xpFails = 0; S.prize = "0";
+  S.db.clear(); S.calls = []; S.awardedTo = null; S.takesZero = true; S.xpFails = 0; S.xpLostAnswers = 0; S.xp.clear(); S.prize = "0";
   S.db.set("misc-tournament-paid-2026-W45", { state: "waiting", at: 0, champion: "3", finalist: "5", marketId: "22" });
 });
 
@@ -95,6 +102,16 @@ describe("the XP-only Sunday prize", () => {
     await retryPrizes();
     expect(claim().xp).toEqual({ champion: true, finalist: true });
     expect(calls("add_xp").filter((c) => c.args.pet_id === "3")).toHaveLength(2); // one failed, one landed
+  });
+
+  it("never gives XP twice when a send landed but its answer was lost", async () => {
+    S.xpLostAnswers = 1; // the champion's 40 XP lands, the RPC times out before saying so
+    await retryPrizes();
+    expect(claim().xp).toEqual({ champion: false, finalist: true });
+    await retryPrizes(); // next hour: the chain already shows the 40 XP, so nothing is sent again
+    expect(claim().xp).toEqual({ champion: true, finalist: true });
+    expect(calls("add_xp").filter((c) => c.args.pet_id === "3")).toHaveLength(1);
+    expect(S.xp.get("3")).toBe(40);
   });
 
   it("pays what the week was played for, even if the setting changed since", async () => {

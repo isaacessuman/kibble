@@ -173,7 +173,7 @@ export default function Adopt() {
             <li><b>3</b>Meet it</li>
           </ol>
         </div>
-        <div className="ad-nursery__room" aria-label="Six kinds of pet. Which one you get is rolled when it is born.">
+        <div className="ad-nursery__room" role="img" aria-label="Six kinds of pet. Which one you get is rolled when it is born.">
           {(["cat", "pup", "frog", "owl", "bot", "blob"] as const).map((sp, k) => (
             <span key={sp} className="ad-cushion" style={{ animationDelay: `${k * 0.25}s` }}>
               {/* eslint-disable-next-line @next/next/no-img-element */}

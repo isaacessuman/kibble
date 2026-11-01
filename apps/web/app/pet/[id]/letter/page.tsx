@@ -3,7 +3,7 @@ import { notFound } from "next/navigation";
 import { Nav } from "@/components/kibble";
 import { DenHeader } from "@/components/den-header";
 import { livePet } from "@/lib/live";
-import { renderFor } from "@/lib/pets";
+import { roomArt } from "@/lib/pets";
 import { validPetId } from "@/lib/ratelimit";
 import { telegramConfigured } from "@/lib/telegram";
 import { LetterClient } from "./letter-client";
@@ -29,7 +29,7 @@ export default async function LetterPage({ params }: { params: Promise<{ id: str
   return (
     <>
       <Nav />
-      <DenHeader narrow art={renderFor(pet)} artAlt={pet.name} mood={pet.mood} eyebrow="The daily letter" title={`${pet.name} writes every morning`} lede="What happened, how it feels, one small ask. Only its owner can read the letters." />
+      <DenHeader narrow art={roomArt(pet)} artAlt={pet.name} mood={pet.mood} eyebrow="The daily letter" title={`${pet.name} writes every morning`} lede="What happened, how it feels, one small ask. Only its owner can read the letters." />
       <main className="lt">
         <LetterClient pet={{ id: pet.id, name: pet.name, owner: pet.owner ?? "" }} telegram={telegramConfigured() && !!BOT} />
       </main>

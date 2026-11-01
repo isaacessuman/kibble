@@ -65,12 +65,12 @@ export function MyPets() {
 
       {error && <Strip tone="warn">{error}</Strip>}
       {hungry.length > 0 && (
-        <a className="my__needs" href={`/pet/${hungry[0].p.id}?feed=1`} role="status">
+        <div role="status" aria-live="polite"><a className="my__needs" href={`/pet/${hungry[0].p.id}?feed=1`}>
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img src={roomArt(hungry[0].p)} alt="" width={40} height={40} />
           <span className="body"><b>{hungry.map(({ p }) => p.name).join(" and ")} {hungry.length === 1 ? "is" : "are"} hungry:</b> feed {hungry.length === 1 ? "it" : hungry[0].p.name + " first"}</span>
           <span aria-hidden="true" className="my__chev">›</span>
-        </a>
+        </a></div>
       )}
 
       {(waking || (loading && total === 0)) && <span className="body muted">Looking for your pets…</span>}

@@ -33,7 +33,7 @@ function valueOf(board: BoardKey, p: LbPet, row: LbRow, week: boolean): { big: s
     case "skill": return { big: String(row.value), small: "rating" };
     case "thriving": return { big: `${signed(row.value, 3)}`, small: "NEAR ahead of its thinking" };
     case "richest": return { big: fmt(row.value, 3), small: "NEAR in the bowl" };
-    case "champions": return { big: `${p.titles} ${p.titles === 1 ? "title" : "titles"}`, small: `${p.seasonPoints} season points` };
+    case "champions": return { big: `${p.titles} ${p.titles === 1 ? "title" : "titles"}`, small: `${p.seasonPoints} season ${p.seasonPoints === 1 ? "point" : "points"}` };
     case "loved": return { big: String(row.value), small: row.value === 1 ? "person fed it" : "people fed it" };
     case "oldest": return { big: String(row.value), small: row.value === 1 ? "day old" : "days old" };
   }

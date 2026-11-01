@@ -13,7 +13,7 @@ import { matchTxKey, nextField, prizeOf, sundayOf, tournamentMarketOf, tournamen
    bracket as it is played, after the final the champion with every match's proof and the prize. */
 
 export type TPet = { id: string; name: string; species: string; level: number; art: string; wins: number; losses: number };
-export type TMatch = { k: number; round: number; a: string; b: string; winner: string; riddle: string; answerA: string; answerB: string; reason: string; signed: boolean; onChain: boolean; tx: string | null };
+export type TMatch = { k: number; round: number; a: string; b: string; winner: string; riddle: string; answerA: string; answerB: string; reason: string; signed: boolean; onChain: boolean; tx: string | null; /** ruled by the three-judge panel (upgrade 18) rather than one referee */ panel: boolean };
 export type TView = {
   week: string; sunday: number; phase: "upcoming" | "live" | "done";
   marketId: string | null; marketOpen: boolean; prices: Record<string, number> | null;
@@ -96,7 +96,7 @@ export async function tournamentView(asked?: string, now = Date.now()): Promise<
     const rows = await listPrefix<{ hash: string }>(`misc-tournament-tx-${week.toLowerCase()}-`, 40).catch(() => []);
     for (let k = 0; k < played.length; k++) { const r = rows.find((x) => x.key === matchTxKey(week, k)); if (r) txs.set(k, r.data.hash); }
   }
-  const matches: TMatch[] = played.map((m, k) => ({ k, round: Number(m.round), a: m.a, b: m.b, winner: m.winner, riddle: m.riddle, answerA: m.answerA, answerB: m.answerB, reason: m.reason, signed: !!m.proof, onChain: !!m.proof && k < committed, tx: txs.get(k) ?? null }));
+  const matches: TMatch[] = played.map((m, k) => ({ k, round: Number(m.round), a: m.a, b: m.b, winner: m.winner, riddle: m.riddle, answerA: m.answerA, answerB: m.answerB, reason: m.reason, signed: !!m.proof, onChain: !!m.proof && k < committed, tx: txs.get(k) ?? null, panel: !!m.proof?.judges?.length }));
 
   const prize = done ? await prizeOf(week).catch(() => null) : null;
   const season = await seasonView(sunday, now).catch(() => null);
@@ -117,8 +117,9 @@ export async function tournamentView(asked?: string, now = Date.now()): Promise<
     seats, seeded, seating, rounds, current: phase === "live" ? currentSlot(rounds) : null, alive: [...stillIn(seats, rounds)],
     matches, pets,
     champion: done?.champion ?? null, finalist: done?.finalist ?? null, paid: !!done?.paid, prizeTx: prize?.tx ?? null,
-    // a week paid shows what it paid; one still to pay, what the admin's setting will pay
-    prize: prize?.state === "paid" ? (prize.amount ?? done?.prize ?? "0") : await sundayPrize(),
+    // a week paid shows what it paid; one still to pay, the prize fixed when its bracket started (what it
+    // will pay); a week not started yet, what the admin's setting will make it
+    prize: prize?.state === "paid" ? (prize.amount ?? done?.prize ?? "0") : (t?.prize ?? await sundayPrize()),
     season, champions, crowns, seasonLength: SEASON_SUNDAYS,
   };
 }

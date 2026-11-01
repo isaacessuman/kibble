@@ -31,7 +31,9 @@ export async function POST(req: Request) {
   } catch (e) {
     return NextResponse.json({ error: e instanceof Error ? e.message : "Slow down" }, { status: 429 });
   }
-  const m = await market(marketId).catch(() => null);
+  // a chain read that fails is said as such, not as a closed market
+  const m = await market(marketId).catch(() => undefined);
+  if (m === undefined) return NextResponse.json({ error: "Couldn't read the market just now. Try again in a moment." }, { status: 503 });
   if (!m || outcome >= m.outcomes.length || (!dry && !m.open)) return NextResponse.json({ error: "That market is closed" }, { status: 409 });
   // a refused arrival would go back through NEAR Intents, not to the person: only quote a bet the market
   // will surely take when the swap lands (up to an hour), never one into a pause or past the close
@@ -58,7 +60,9 @@ export async function POST(req: Request) {
     if (dry) {
       // what the arriving NEAR would buy at today's price, after the fee (at most 6%) and a first trade's storage
       const shares = sharesFor(m.shares.map((x, k) => yocto(x) + (m.tilt?.[k] ? microShares(m.tilt[k]) : 0)), yocto(m.b), outcome, Math.max(0, yocto(q.amountOut) - 0.01) * 0.94);
-      return NextResponse.json({ ...q, dry: true, depositAddress: "", sharesEst: shares, refundPlaceholder: !String(body.refundTo ?? "").trim() });
+      // the same floor a real bet has, said rather than quoted as if it would go through
+      const belowMin = yocto(q.amountOut) < 0.03;
+      return NextResponse.json({ ...q, dry: true, depositAddress: "", sharesEst: shares, belowMin, refundPlaceholder: !String(body.refundTo ?? "").trim() });
     }
     return NextResponse.json(q);
   } catch (e) {

@@ -4,7 +4,7 @@ import { Nav } from "@/components/kibble";
 import { DenHeader } from "@/components/den-header";
 import { ledgerOf } from "@/lib/ledger";
 import { livePet } from "@/lib/live";
-import { renderFor } from "@/lib/pets";
+import { roomArt } from "@/lib/pets";
 import { validPetId } from "@/lib/ratelimit";
 import { LedgerClient } from "./ledger-client";
 import "./ledger.css";
@@ -29,7 +29,7 @@ export default async function LedgerPage({ params, searchParams }: { params: Pro
   return (
     <>
       <Nav />
-      <DenHeader narrow art={renderFor(pet)} artAlt={pet.name} mood={pet.mood} eyebrow="The ledger" title={`${pet.name}'s money and owners`} lede={`Everything ${pet.name} was fed, won and spent, and everyone who has owned it, read from NEAR. Each line links to its transaction.`} />
+      <DenHeader narrow art={roomArt(pet)} artAlt={pet.name} mood={pet.mood} eyebrow="The ledger" title={`${pet.name}'s money and owners`} lede={`Everything ${pet.name} was fed, won and spent, and everyone who has owned it, read from NEAR. Each line links to its transaction.`} />
       <main className="lg">
         <LedgerClient pet={{ id: pet.id, name: pet.name }} ledger={ledger} initial={show} />
       </main>

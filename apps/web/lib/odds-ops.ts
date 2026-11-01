@@ -1044,6 +1044,14 @@ async function holds(now: number): Promise<string | null> {
   return placed ? `held the pets of ${placed} markets` : null;
 }
 
+/** Only the riddle settle, for the background clock's quick retries after an odds pass that left a riddle
+    market unsettled: it never re-runs the bells, alerts or fees, so a retry can't send those twice. */
+export async function riddleSettleTick(now = Date.now()): Promise<string> {
+  if (!(await live().catch(() => false))) return "odds not deployed";
+  const all = await markets(false).catch(() => [] as Market[]);
+  return (await riddleClose(now, all).catch((e: unknown) => `riddle settle failed: ${e instanceof Error ? e.message.slice(0, 80) : "?"}`)) ?? "no riddle market to settle";
+}
+
 /** One pass of Kibble Odds housekeeping; safe to run every hour. */
 export async function oddsTick(now = Date.now()): Promise<string> {
   // one request runs every step; the slow ones (a duel, a riddle) come first, and the tail steps

@@ -596,7 +596,7 @@ export function PetSprite({
         className="kb-sprite__img"
         src={src}
         // the cut-outs (public/pets/cut) come in one size, with no @2x file
-        srcSet={src.startsWith("/pets/cut/") ? undefined : `${src} 1024w, ${src.replace(".webp", "@2x.webp")} 2048w`}
+        srcSet={src.includes("/cut/") ? undefined : `${src} 1024w, ${src.replace(".webp", "@2x.webp")} 2048w`}
         sizes={typeof size === "number" ? `${size}px` : "(min-width: 900px) 520px, 100vw"}
         alt=""
         draggable={false}

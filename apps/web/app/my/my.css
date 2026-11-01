@@ -23,7 +23,7 @@
 @keyframes myBreathe{50%{transform:translateX(-50%) scaleY(.97)}}
 .my__body{display:flex;flex-direction:column;gap:12px;padding:16px 10px 8px}
 .my__top{display:flex;align-items:center;justify-content:space-between;gap:10px}
-.my__name{color:var(--ink);text-decoration:none;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.my__name{color:var(--ink);text-decoration:none;min-height:44px;display:inline-flex;align-items:center;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .my__name:hover{text-decoration:underline}
 .my__chip{flex:none;display:inline-flex;align-items:center;gap:6px;padding:6px 12px;border-radius:999px;font-weight:800;font-size:14px;background:var(--mint-soft);color:var(--ink)}
 .my__chip::before{content:"";width:8px;height:8px;border-radius:50%;background:var(--mint)}

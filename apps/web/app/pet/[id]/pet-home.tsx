@@ -192,16 +192,35 @@ export function PetHome({ pet: initial, history = [], lastReceipt = null, others
       setAccessBusy(false);
     }
   };
+  const [mounted, setMounted] = useState(false);
+  useEffect(() => setMounted(true), []);
   const [error, setError] = useState<string | null>(null);
   const [feeding, setFeeding] = useState(false);
   const [tab, setTab] = useState<Tab>("talk");
-  useEffect(() => { const h = window.location.hash.slice(1); if (TABS.some((t) => t.id === h)) setTab(h as Tab); }, []);
+  // the tab follows the address's #hash, on load and when a link on the page changes it
+  useEffect(() => {
+    const read = () => { const h = window.location.hash.slice(1); if (TABS.some((t) => t.id === h)) setTab(h as Tab); };
+    read();
+    window.addEventListener("hashchange", read);
+    return () => window.removeEventListener("hashchange", read);
+  }, []);
   const pick = (t: Tab) => { setTab(t); try { window.history.replaceState(null, "", `#${t}`); } catch { /* ignore */ } };
   const sayRef = useRef<HTMLInputElement>(null);
   /** A feed or a payment takes a moment to land: read the chain now and twice more. */
-  const refreshSoon = () => { router.refresh(); setTimeout(() => router.refresh(), 4000); setTimeout(() => router.refresh(), 10000); };
+  const timers = useRef<ReturnType<typeof setTimeout>[]>([]);
+  const later = (fn: () => void, ms: number) => { timers.current.push(setTimeout(fn, ms)); };
+  // nothing scheduled here runs after the page is left (a refresh of the next page, say)
+  useEffect(() => () => { timers.current.forEach(clearTimeout); }, []);
+  const refreshSoon = () => { router.refresh(); later(() => router.refresh(), 4000); later(() => router.refresh(), 10000); };
   // the hunger ping on Telegram links here with ?feed=1: open the feed sheet straight away
-  useEffect(() => { if (new URLSearchParams(window.location.search).get("feed") === "1") setFeeding(true); }, []);
+  // (and ?feed=1 is taken off the address, so a reload after closing the sheet doesn't open it again)
+  useEffect(() => {
+    const url = new URL(window.location.href);
+    if (url.searchParams.get("feed") !== "1") return;
+    setFeeding(true);
+    url.searchParams.delete("feed");
+    try { window.history.replaceState(null, "", url.pathname + url.search + url.hash); } catch { /* ignore */ }
+  }, []);
   // a one-shot reaction on the big sprite: it eats when fed
   const [reaction, setReaction] = useState<{ kind: "eat" | "cheer"; key: number } | null>(null);
   // fed, petted, a new trick: the 3D pet hops too
@@ -224,9 +243,11 @@ export function PetHome({ pet: initial, history = [], lastReceipt = null, others
     }
   };
   const router = useRouter();
-  const kibble = kibbleFor(balance);
+  // the server prices NEAR at a fixed rate and the browser at the live one: until it has mounted, the page
+  // shows the server's kibble and mood, so the two renders agree
+  const kibble = mounted ? kibbleFor(balance) : initial.kibble;
   // the contract puts a pet to sleep only at an empty bowl: under one piece of kibble it is hungry, not asleep
-  const mood = balance > 0 && moodFor(kibble) === "asleep" ? "hungry" : moodFor(kibble);
+  const mood = !mounted ? initial.mood : balance > 0 && moodFor(kibble) === "asleep" ? "hungry" : moodFor(kibble);
   const pet = { ...initial, balanceUsd: balance, kibble, mood, level };
   const tier = tierFor(level);
   const moodLabel = { content: "Content", hungry: "Hungry", sad: "Neglected", asleep: "Asleep" }[mood];
@@ -268,13 +289,11 @@ export function PetHome({ pet: initial, history = [], lastReceipt = null, others
   // the diary re-reads once the owner is signed in (its private lines need the token) and after a feed lands
   const [diaryTick, setDiaryTick] = useState(0);
   const onFedRef = useRef<() => void>(() => undefined);
-  onFedRef.current = () => { setReaction({ kind: "eat", key: Date.now() }); wake(); const t = cachedToken(initial.id); if (t && !access) setAccess({ token: t.token, kind: t.kind }); refreshSoon(); setTimeout(() => setDiaryTick((n) => n + 1), 5000); };
+  onFedRef.current = () => { setReaction({ kind: "eat", key: Date.now() }); wake(); const t = cachedToken(initial.id); if (t && !access) setAccess({ token: t.token, kind: t.kind }); refreshSoon(); later(() => setDiaryTick((n) => n + 1), 5000); };
   // stable for the sheet's own effects (they re-ran on every render before: focus jumped, polls restarted)
   const onFed = useCallback(() => onFedRef.current(), []);
   // the NEAR price is only known in the browser (the page's data-near-usd): figures from it wait for the mount,
   // so the server's HTML and the first client render agree
-  const [mounted, setMounted] = useState(false);
-  useEffect(() => setMounted(true), []);
   const bowlNear = mounted ? balance / nearUsd() : null;
   const thoughtsLeft = bowlNear === null ? null : Math.floor(bowlNear / thoughtNear(level));
   const fmtInt = (n: number | null) => (n === null ? "…" : new Intl.NumberFormat("en-US").format(n));
@@ -327,7 +346,8 @@ export function PetHome({ pet: initial, history = [], lastReceipt = null, others
 
       <div className="den__id">
         <h1 className="display-lg">{pet.name}</h1>
-        <span className="small muted">{cap(pet.species)} · {pet.personality} · {pet.ageDays} {pet.ageDays === 1 ? "day" : "days"} old · {isOwner ? "yours" : `owned by ${pet.owner}`}</span>
+        <span className="small muted">#{pet.id} · {cap(pet.species)} · {pet.personality} · {pet.ageDays} {pet.ageDays === 1 ? "day" : "days"} old · {isOwner ? "yours" : `owned by ${pet.owner}`}</span>
+        <span className="small muted den__brain">Thinks with {tier.model} ({tier.note}), {thoughtNear(level)} NEAR a thought, up to {dailyCapNear(level).toFixed(2)} NEAR a day. XP from thoughts, meals, duels and jobs.</span>
       </div>
 
       {/* three vitals: the bowl (and how long it lasts), the level, the rating */}
@@ -481,6 +501,8 @@ export function PetHome({ pet: initial, history = [], lastReceipt = null, others
 
       {/* ---- Life: its letter, its friends, its record, its memory */}
       <div id="den-life" role="tabpanel" aria-labelledby="den-tab-life" hidden={tab !== "life"} className="den__panel">
+        {/* on a phone the brain line lives here, so the vitals fit above the action bar */}
+        <span className="small muted den__brain den__brain--life">Thinks with {tier.model} ({tier.note}), {thoughtNear(level)} NEAR a thought, up to {dailyCapNear(level).toFixed(2)} NEAR a day. XP from thoughts, meals, duels and jobs.</span>
         {isOwner && (
           <div className="card den__letter">
             <span className="den__envelope" aria-hidden="true">✉</span>

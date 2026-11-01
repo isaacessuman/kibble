@@ -368,6 +368,9 @@ export type Pay = PrizeClaim & {
   /** the NEAR paid with it, in yocto ("0": XP only), fixed when the prize is paid */ amount?: string;
   /** whether the champion's and the finalist's XP landed (claims paid from 1 Nov; retried hourly until it does) */
   xp?: { champion: boolean; finalist: boolean };
+  /** each pet's [level, xp] on chain just before its XP was sent: a send whose result was lost (an RPC timeout)
+      is checked against it before sending again, so the XP is never given twice */
+  xpBase?: { champion?: [number, number]; finalist?: [number, number] };
   /** an XP-only week: whether the contract crowned the champion (award of 0, its title) yet */
   titled?: boolean;
 };
@@ -440,10 +443,31 @@ async function crownPrize(week: string, claim: Pay): Promise<boolean> {
     hourly pass gives one that failed again (XP is the whole prize on an XP-only week). */
 async function giveXp(week: string, claim: Pay): Promise<Pay> {
   const xp = { ...(claim.xp ?? { champion: false, finalist: false }) };
-  const give = (pet: string, n: number) => brainForPets().call(PETS, "add_xp", { pet_id: pet, xp: n }, { gas: "30 Tgas" }).then(() => true, () => false);
-  if (!xp.champion) xp.champion = await give(claim.champion, XP_CHAMPION);
-  if (!xp.finalist) xp.finalist = !claim.finalist || claim.finalist === claim.champion ? true : await give(claim.finalist, XP_FINALIST);
-  const next = { ...claim, xp };
+  const base = { ...(claim.xpBase ?? {}) };
+  const levelOf = (pet: string) => near().view(PETS, "get_pet", { pet_id: pet }).then((v) => {
+    const p = v as { level?: number; xp?: number } | null;
+    return p && typeof p.level === "number" && typeof p.xp === "number" ? ([p.level, p.xp] as [number, number]) : null;
+  }, () => null);
+  const give = async (slot: "champion" | "finalist", pet: string, n: number): Promise<boolean> => {
+    const was = base[slot];
+    if (was) {
+      // a send before this one may have landed with its answer lost: look before sending again
+      const now = await levelOf(pet);
+      if (!now) return false;
+      if (now[0] > was[0] || (now[0] === was[0] && now[1] >= was[1] + n)) return true;
+    } else {
+      const now = await levelOf(pet);
+      if (!now) return false;
+      base[slot] = now;
+      // written before the send, so a lost answer is caught by the check above next hour
+      const saved = await putDoc(payKey(week), "misc", { ...claim, xp, xpBase: base }).then(() => true, () => false);
+      if (!saved) return false;
+    }
+    return brainForPets().call(PETS, "add_xp", { pet_id: pet, xp: n }, { gas: "30 Tgas" }).then(() => true, () => false);
+  };
+  if (!xp.champion) xp.champion = await give("champion", claim.champion, XP_CHAMPION);
+  if (!xp.finalist) xp.finalist = !claim.finalist || claim.finalist === claim.champion ? true : await give("finalist", claim.finalist, XP_FINALIST);
+  const next = { ...claim, xp, xpBase: base };
   await putDoc(payKey(week), "misc", next).catch(() => undefined);
   return next;
 }
@@ -487,7 +511,9 @@ async function settlePrize(week: string): Promise<"paid" | "waiting" | "failed" 
       // crowns the champion (an award of 0 moves nothing but its title), once the market is final
       // the prize the week was played for (fixed when its bracket started), so a change of the setting
       // between the Sunday and the payout never changes what was announced
-      const amount = c.amount ?? (await tournamentOf(week).catch(() => null))?.prize ?? (await sundayPrize());
+      // a failed read waits for the next pass rather than paying the current setting instead
+      const t = c.amount ? null : await tournamentOf(week);
+      const amount = c.amount ?? t?.prize ?? (await sundayPrize());
       return (await payPrize(week, { ...c, amount }, chain.winner!)) ? "paid" : "failed";
     }
     if (step === "no-prize") {

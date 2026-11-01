@@ -4,7 +4,7 @@ import { notFound } from "next/navigation";
 import { Badge, Nav } from "@/components/kibble";
 import { DenHeader } from "@/components/den-header";
 import { livePet } from "@/lib/live";
-import { renderFor } from "@/lib/pets";
+import { renderFor, roomArt } from "@/lib/pets";
 import { EXPLORER, pocketState, stampsOf } from "@/lib/pocket";
 import "./passport.css";
 import { swr } from "@/lib/swr";
@@ -28,8 +28,8 @@ export default async function Passport({ params }: { params: Promise<{ id: strin
     <>
       <Nav active="My pets" />
       <main className="pp">
-        <DenHeader art={renderFor(pet)} artAlt={`${pet.name}, a ${pet.species}`} mood={pet.mood} eyebrow="Passport" title={`${pet.name}'s passport`} lede={`Who ${pet.name} is, what anyone can check about it, and its pocket on Base with a stamp for every spend.`}>
-          <Link className="small" href={`/pet/${id}`}>Back to {pet.name}</Link>
+        <DenHeader art={roomArt(pet)} artAlt={`${pet.name}, a ${pet.species}`} mood={pet.mood} eyebrow="Passport" title={`${pet.name}'s passport`} lede={`Who ${pet.name} is, what anyone can check about it, and its pocket on Base with a stamp for every spend.`}>
+          <Link className="small kb-standalone" href={`/pet/${id}`}>Back to {pet.name}</Link>
         </DenHeader>
 
         <section className="pp-id">
