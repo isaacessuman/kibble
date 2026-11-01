@@ -3,15 +3,16 @@
 
 .den{display:flex;flex-direction:column;gap:18px;padding-top:16px;padding-bottom:120px}
 
-/* the room */
-.den__stage{position:relative;display:grid;place-items:center;min-height:clamp(300px,42vw,440px);padding:44px 16px 24px;border-radius:40px 40px 28px 28px;overflow:hidden;
-  background:radial-gradient(120% 70% at 50% 0%,var(--hero-tint,var(--cream-100)) 0%,transparent 60%),linear-gradient(180deg,var(--cream-100) 0%,var(--cream-100) 62%,var(--cream-200) 62%,var(--cream-200) 100%);
-  border:1px solid var(--cream-200);box-shadow:inset 0 -18px 40px rgba(31,26,46,.04)}
-.den__stage[data-mood="hungry"]{background:radial-gradient(120% 70% at 50% 0%,var(--gold-soft) 0%,transparent 60%),linear-gradient(180deg,var(--cream-100) 0%,var(--cream-100) 62%,var(--cream-200) 62%,var(--cream-200) 100%)}
-.den__stage[data-mood="sad"],.den__stage[data-mood="asleep"]{background:radial-gradient(120% 70% at 50% 0%,var(--lilac-soft) 0%,transparent 60%),linear-gradient(180deg,var(--cream-100) 0%,var(--cream-100) 62%,var(--cream-200) 62%,var(--cream-200) 100%)}
-.den__pet{position:relative;z-index:1;width:100%;display:grid;justify-items:center}
+/* the room: the clay den (public/pets/rooms/den.webp, Higgsfield 1 Nov); the pet stands on its mint rug */
+.den__stage{position:relative;aspect-ratio:2/1;max-height:600px;width:100%;border-radius:40px;overflow:hidden;background:var(--cream-100);border:1px solid var(--cream-200)}
+.den__stage::before,.den__stage::after{content:"";position:absolute;inset:0;pointer-events:none}
+.den__stage::before{background:url(/pets/rooms/den.webp) center 66%/cover no-repeat;transform:scale(1.1);transform-origin:50% 66%}
+.den__stage[data-mood="hungry"]::after{background:radial-gradient(60% 50% at 50% 20%,rgba(255,196,90,.2),transparent 70%)}
+.den__stage[data-mood="sad"]::after,.den__stage[data-mood="asleep"]::after{background:rgba(70,60,140,.18)}
+.den__pet{position:absolute;z-index:1;left:50%;bottom:11%;width:min(34%,380px);aspect-ratio:1/1;transform:translateX(-50%);display:grid;place-items:end center}
+.den__pet > *{width:100%}
+.den__pet .kb-levelup{width:auto}
 .den__3d{position:absolute!important;inset:0}
-.den__rug{position:absolute;left:50%;bottom:22px;width:min(420px,78%);height:56px;transform:translateX(-50%);border-radius:50%;background:var(--mint-soft);box-shadow:inset 0 -6px 0 rgba(31,26,46,.05)}
 .den__mood{position:absolute;top:16px;right:16px;z-index:2;display:inline-flex;align-items:center;gap:8px;padding:8px 14px;border-radius:999px;background:var(--cream-000);border:1px solid var(--cream-200);font-weight:800;font-size:14px;color:var(--ink);box-shadow:0 6px 18px rgba(31,26,46,.08)}
 .den__mood i{width:10px;height:10px;border-radius:50%;background:var(--mint)}
 .den__stage[data-mood="hungry"] .den__mood i{background:var(--gold-fill)}
@@ -101,17 +102,16 @@ a.den__vital:hover,a.den__vital:focus-visible{background:var(--cream-100)}
 .den__act:focus-visible{outline:3px solid var(--focus,var(--kibble));outline-offset:2px}
 
 @media (max-width:900px){
-  .den__stage{min-height:300px;padding-top:52px}
-  .den__pet > div,.den__pet [class*="pl-stage"]{max-width:300px}
+  .den__stage{aspect-ratio:4/3;border-radius:32px}
+  .den__pet{width:min(52%,340px);bottom:12%}
   /* above the site's own tab bar (app/components.css: 76px) */
   .den__bar{position:fixed;left:max(10px,env(safe-area-inset-left,0px));right:max(10px,env(safe-area-inset-right,0px));bottom:calc(84px + env(safe-area-inset-bottom,0px));grid-template-columns:repeat(3,minmax(0,1fr));padding:8px}
   .den__who{display:none}
   .den{padding-bottom:96px}
 }
 @media (max-width:640px){
-  .den__stage{min-height:0;border-radius:28px;padding:48px 12px 18px}
-  .den__pet > div,.den__pet [class*="pl-stage"]{max-width:230px}
-  .den__rug{height:36px;bottom:14px}
+  .den__stage{aspect-ratio:1/1;border-radius:28px}
+  .den__pet{width:62%;bottom:11%}
   .den__mood{top:12px;right:12px;padding:6px 12px;font-size:13px}
   .den__vitals{grid-template-columns:repeat(3,minmax(0,1fr));padding:6px}
   .den__vital{flex-direction:column;align-items:flex-start;gap:6px;padding:8px}
@@ -125,3 +125,6 @@ a.den__vital:hover,a.den__vital:focus-visible{background:var(--cream-100)}
   .den__chathead,.den__say{padding-left:14px;padding-right:14px}
 }
 @media (prefers-reduced-motion:reduce){.den__tabs button{transition:none}}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]) .den__stage::before{filter:brightness(.82) saturate(.95)}}
+:root[data-theme="dark"] .den__stage::before{filter:brightness(.82) saturate(.95)}
+@media (pointer:coarse){.den .den__share,.den .den__link{min-height:44px;display:inline-flex;align-items:center}}

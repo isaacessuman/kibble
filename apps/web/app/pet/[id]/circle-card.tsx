@@ -1,5 +1,6 @@
 "use client";
 
+import { fetchStreak } from "@/lib/streak-client";
 import { useCallback, useEffect, useState } from "react";
 import { useWallet } from "@/lib/wallet";
 import { cachedToken, guestOwnerToken, walletOwnerToken } from "@/lib/chat-auth";
@@ -28,7 +29,7 @@ export function CircleCard({ petId, petName, species, isOwner = false }: { petId
   const load = useCallback(() => fetch(`/api/pet/${petId}/circle`).then((r) => r.json()).then((d: { circle: Circle }) => setCircle(d.circle)).catch(() => setCircle(null)), [petId]);
   useEffect(() => {
     load();
-    fetch(`/api/pet/${petId}/streak`).then((r) => r.json()).then((d: { streak?: number }) => setStreak(d.streak ?? 0)).catch(() => undefined);
+    fetchStreak(petId).then((d) => setStreak(d?.streak ?? 0));
     setJoinCode(new URLSearchParams(window.location.search).get("join"));
     try { setMine(JSON.parse(localStorage.getItem(mineKey(petId)) ?? "null")); } catch { /* private mode */ }
   }, [load, petId]);

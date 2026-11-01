@@ -214,7 +214,7 @@ export default async function Landing() {
             <span className="kb-eyebrow kb-eyebrow--onlilac">Private by design</span>
             <h2 id="private-title" className="display-lg" style={{ margin: 0 }}>What you tell your pet stays between you.</h2>
             <p className="body-lg" style={{ margin: 0, color: "var(--ink-soft)" }}>Every thought runs inside a locked hardware enclave on NEAR AI Cloud, and each reply carries a signed receipt you can check. Your chat shows only to you: visitors see the pet&apos;s town lines, and the chain keeps the conversation only as a hash. Kibble&apos;s server passes your words to the enclave and keeps the chat for you.</p>
-            <a href="/prove" style={{ fontWeight: 800, color: "var(--lilac)" }}>Check a receipt on the Prover</a>
+            <a href="/prove" className="kb-standalone" style={{ fontWeight: 800, color: "var(--lilac)" }}>Check a receipt on the Prover</a>
           </div>
           <div className="kb-receipt kb-print">
             <div className="row" style={{ justifyContent: "space-between" }}>
@@ -255,7 +255,7 @@ export default async function Landing() {
               {[...ALSO, ...ALSO].map((t, i) => <span key={i} className="kb-nearchip" aria-hidden={i >= ALSO.length || undefined}>{t}</span>)}
             </div>
           </div>
-          <a href="https://docs.near.org" className="small" style={{ alignSelf: "center", fontWeight: 800, position: "relative" }}>Read the NEAR docs</a>
+          <a href="https://docs.near.org" className="small kb-standalone" style={{ alignSelf: "center", fontWeight: 800, position: "relative" }}>Read the NEAR docs</a>
         </div>
       </section>
 

@@ -23,7 +23,7 @@ import { Pet3D, type Pet3DHandle } from "@/components/pet3d/pet3d";
 import { ArButton } from "@/components/pet3d/ar-button";
 import { has3d } from "@/lib/pet3d";
 import { outfitsOf } from "@/lib/looks";
-import { dailyCapNear, isGhost, visitorMessageNear, kibbleFor, money, moodFor, nearUsd, personalityFor, lookFor, renderFor, thoughtNear, tierFor, yoctoToUsdClient, type Pet } from "@/lib/pets";
+import { dailyCapNear, isGhost, visitorMessageNear, kibbleFor, money, moodFor, nearUsd, personalityFor, lookFor, renderFor, roomArt, thoughtNear, tierFor, yoctoToUsdClient, type Pet } from "@/lib/pets";
 import { accountToken, cachedToken, forgetToken, guestOwnerToken, paidToken, walletOwnerToken } from "@/lib/chat-auth";
 import { useWallet } from "@/lib/wallet";
 import { PETS } from "@/lib/guest-sign";
@@ -265,8 +265,10 @@ export function PetHome({ pet: initial, history = [], lastReceipt = null, others
 
   const isOwner = access?.kind === "owner";
   const closeFeed = useCallback(() => setFeeding(false), []);
+  // the diary re-reads once the owner is signed in (its private lines need the token) and after a feed lands
+  const [diaryTick, setDiaryTick] = useState(0);
   const onFedRef = useRef<() => void>(() => undefined);
-  onFedRef.current = () => { setReaction({ kind: "eat", key: Date.now() }); wake(); const t = cachedToken(initial.id); if (t && !access) setAccess({ token: t.token, kind: t.kind }); refreshSoon(); };
+  onFedRef.current = () => { setReaction({ kind: "eat", key: Date.now() }); wake(); const t = cachedToken(initial.id); if (t && !access) setAccess({ token: t.token, kind: t.kind }); refreshSoon(); setTimeout(() => setDiaryTick((n) => n + 1), 5000); };
   // stable for the sheet's own effects (they re-ran on every render before: focus jumped, polls restarted)
   const onFed = useCallback(() => onFedRef.current(), []);
   // the NEAR price is only known in the browser (the page's data-near-usd): figures from it wait for the mount,
@@ -293,7 +295,7 @@ export function PetHome({ pet: initial, history = [], lastReceipt = null, others
           {view3d && can3d ? (() => {
             const look = lookFor({ ...pet, outfit, mood });
             return (
-              <div className={look.room || look.frame ? `pl-stage pl-frame-${look.frame ?? "none"}` : undefined} style={{ width: "min(380px, 100%)", aspectRatio: "1 / 1", backgroundImage: look.room ? `url(${look.room})` : undefined, backgroundSize: "cover", position: "relative" }}>
+              <div className={look.room || look.frame ? `pl-stage pl-frame-${look.frame ?? "none"}` : undefined} style={{ width: "100%", aspectRatio: "1 / 1", backgroundImage: look.room ? `url(${look.room})` : undefined, backgroundSize: "cover", position: "relative" }}>
                 <Pet3D ref={pet3d} species={pet.species} palette={pet.palette} wear={wear} dye={mood === "content" ? pet.looks?.dye ?? null : null} mood={mood} className="den__3d" label={`${pet.name} in 3D: drag to turn, tap to make it hop`} />
               </div>
             );
@@ -302,8 +304,11 @@ export function PetHome({ pet: initial, history = [], lastReceipt = null, others
             const staged = Boolean(look.room || look.frame);
             const art = look.layers
               ? <LayeredPet layers={look.layers} dye={look.dye} aurora={look.aurora} alt={pet.name} width={staged ? "min(300px, 80%)" : "min(340px, 100%)"} />
-              : <PetSprite src={look.src} still={look.still} species={pet.species} mood={mood} name={pet.name} level={level} size={staged ? "min(300px, 86%)" : "min(340px, 100%)"} react={reaction} />;
-            return staged ? <div className={`pl-stage pl-frame-${look.frame ?? "none"}`} style={{ width: "min(380px, 100%)", aspectRatio: "1 / 1", backgroundImage: look.room ? `url(${look.room})` : undefined, background: look.room ? undefined : "var(--cream-100)" }}>{art}</div> : art;
+              : staged
+                ? <PetSprite src={look.src} still={look.still} species={pet.species} mood={mood} name={pet.name} level={level} size="min(300px, 86%)" react={reaction} />
+                // in the den: the cut-out, so the pet stands on the rug rather than in a square
+                : <PetSprite src={roomArt({ ...pet, outfit, mood })} still species={pet.species} mood={mood} name={pet.name} level={level} size="100%" react={reaction} />;
+            return staged ? <div className={`pl-stage pl-frame-${look.frame ?? "none"}`} style={{ width: "100%", aspectRatio: "1 / 1", backgroundImage: look.room ? `url(${look.room})` : undefined, background: look.room ? undefined : "var(--cream-100)" }}>{art}</div> : art;
           })()}
           {levelUp && (
             <div className="kb-levelup" aria-live="polite">
@@ -318,7 +323,6 @@ export function PetHome({ pet: initial, history = [], lastReceipt = null, others
             </div>
           )}
         </div>
-        <div className="den__rug" aria-hidden="true" />
       </div>
 
       <div className="den__id">
@@ -494,7 +498,7 @@ export function PetHome({ pet: initial, history = [], lastReceipt = null, others
         </div>
         <CompeteCard petId={pet.id} petName={pet.name} isOwner={isOwner} />
         {life}
-        <Diary petId={pet.id} petName={pet.name} />
+        <Diary petId={pet.id} petName={pet.name} refreshKey={`${access?.kind ?? "-"}:${diaryTick}`} />
         <details className="card den__proof">
           <summary><span className="title">Proof &amp; memory</span><span className="small muted">How {pet.name}&apos;s thoughts stay private and checkable</span></summary>
           {proof}

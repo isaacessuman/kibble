@@ -19,7 +19,7 @@ function ago(at: number) {
 }
 
 /** What the pet remembers happening to it. Read from its diary, refreshed from the chain on load. */
-export function Diary({ petId, petName, refreshKey = 0 }: { petId: string; petName: string; refreshKey?: number }) {
+export function Diary({ petId, petName, refreshKey = 0 }: { petId: string; petName: string; refreshKey?: number | string }) {
   const [events, setEvents] = useState<PetEvent[] | null>(null);
   const [summary, setSummary] = useState<string>("");
   useEffect(() => {

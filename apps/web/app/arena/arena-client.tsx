@@ -321,7 +321,7 @@ export function ArenaClient({ open, pets, recent, ladder = [], featured = null, 
             </section>
             {ladder.length > 0 && (
               <section className="sp-card sp-card--side">
-                <div className="row" style={{ justifyContent: "space-between" }}><span className="sp-label">The ladder</span><span className="row" style={{ gap: 12 }}><a className="small" href="/leaderboard?board=skill">All rankings</a><a className="small" href="/tournament">Sunday tournament</a></span></div>
+                <div className="row" style={{ justifyContent: "space-between" }}><span className="sp-label">The ladder</span><span className="row" style={{ gap: 12 }}><a className="small kb-standalone" href="/leaderboard?board=skill">All rankings</a><a className="small kb-standalone" href="/tournament">Sunday tournament</a></span></div>
                 {ladder.map((p, i) => (
                   <div key={p.id} className="sp-row"><span><span className="sp-num muted">{i + 1}</span>&nbsp;&nbsp;{p.name} <span className="small muted">L{p.level}</span></span><span className="sp-num">{p.duelWins}–{p.duelLosses}</span></div>
                 ))}

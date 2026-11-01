@@ -1,8 +1,8 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Badge, Button, PetSprite, Strip, LeafBadge } from "@/components/kibble";
-import { money, renderFor, type Pet, selfSustaining } from "@/lib/pets";
+import { Button, Strip, LeafBadge } from "@/components/kibble";
+import { money, roomArt, roomOf, type Pet, selfSustaining } from "@/lib/pets";
 import { loadSession, type GuestSession } from "@/lib/session";
 import { useWallet } from "@/lib/wallet";
 
@@ -17,6 +17,7 @@ export function MyPets() {
   const [walletPets, setWalletPets] = useState<Pet[] | null>(null);
   const [guestPets, setGuestPets] = useState<Pet[] | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [weeks, setWeeks] = useState<Record<string, Week>>({});
   useEffect(() => setSession(loadSession()), []);
 
   const petsOf = async (account: string): Promise<Pet[]> => {
@@ -52,26 +53,24 @@ export function MyPets() {
   return (
     <section className="wrap my">
       <header className="my__head">
-        <div className="stack" style={{ gap: 4, minWidth: 0 }}>
-          <span className="label" style={{ color: "var(--mint)" }}>My pets</span>
-          <h1 className="display-lg">{total ? `${total} ${total === 1 ? "pet" : "pets"} in your care` : "Your pets"}</h1>
-          <span className="small muted">{groups.length ? groups.map((g) => `${g.title.toLowerCase()}: ${g.who}`).join(" · ") : "Pets owned by your NEAR wallet, and the guest pet that lives in this browser."}</span>
-        </div>
-        <div className="row" style={{ gap: 8, flexWrap: "wrap" }}>
+        <h1 className="display-lg my__title">{total === 1 ? <>Your <em>pet</em></> : <>Your <em>pets</em></>}</h1>
+        <div className="row" style={{ gap: 8, flexWrap: "wrap", alignItems: "center" }}>
+          <Button href="/adopt">{total ? "Adopt another" : "Adopt a pet"}</Button>
           {wallet.account
             ? <Button variant="ghost" onClick={() => wallet.disconnect()}>Disconnect</Button>
             : <Button variant="secondary" onClick={() => wallet.connect().catch((e: unknown) => setError(e instanceof Error ? e.message : "Could not connect"))}>Connect a wallet</Button>}
-          <Button href="/adopt">{total ? "Adopt another" : "Adopt a pet"}</Button>
         </div>
+        <span className="small muted my__who">{groups.length ? groups.map((g) => `${g.title.toLowerCase()}: ${g.who}`).join(" · ") : "Pets owned by your NEAR wallet, and the guest pet that lives in this browser."}</span>
       </header>
 
       {error && <Strip tone="warn">{error}</Strip>}
       {hungry.length > 0 && (
-        <div className="my__needs" role="status">
-          <span className="my__needs-dot" aria-hidden="true" />
-          <span className="body">{hungry.map(({ p }) => p.name).join(" and ")} {hungry.length === 1 ? "is" : "are"} hungry.</span>
-          {hungry.slice(0, 2).map(({ p }) => <Button key={p.id} size="sm" href={`/pet/${p.id}?feed=1`}>Feed {p.name}</Button>)}
-        </div>
+        <a className="my__needs" href={`/pet/${hungry[0].p.id}?feed=1`} role="status">
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img src={roomArt(hungry[0].p)} alt="" width={40} height={40} />
+          <span className="body"><b>{hungry.map(({ p }) => p.name).join(" and ")} {hungry.length === 1 ? "is" : "are"} hungry:</b> feed {hungry.length === 1 ? "it" : hungry[0].p.name + " first"}</span>
+          <span aria-hidden="true" className="my__chev">›</span>
+        </a>
       )}
 
       {(waking || (loading && total === 0)) && <span className="body muted">Looking for your pets…</span>}
@@ -93,44 +92,47 @@ export function MyPets() {
       {all.length > 0 && (
         <>
           <div className="my__rooms">
-            {all.map(({ p, wallet: w }) => (
-              <article key={p.id} className="my__room" data-mood={p.mood}>
-                <a className="my__stage" href={`/pet/${p.id}`} aria-label={`Open ${p.name}`}>
-                  <span className="my__mood">{({ content: "Happy", hungry: "Hungry", sad: "Missing you", asleep: "Asleep" } as Record<string, string>)[p.mood] ?? "Fine"}</span>
-                  <PetSprite src={renderFor(p)} species={p.species} mood={p.mood} name={p.name} level={p.level} size="min(190px, 70%)" />
-                  <span className="my__rug" aria-hidden="true" />
-                </a>
-                <div className="my__body">
-                  <div className="row" style={{ justifyContent: "space-between", alignItems: "baseline", gap: 8 }}>
-                    <a className="display-md my__name" href={`/pet/${p.id}`}>{p.name}</a>
-                    <span className="small muted">Level {p.level} · {cap(p.species)}</span>
+            {all.map(({ p, wallet: w }) => {
+              const full = Math.round(Math.min(100, (p.kibble / 8) * 100));
+              return (
+                <article key={p.id} className="my__room" data-mood={p.mood}>
+                  <a className="my__stage" href={`/pet/${p.id}`} aria-label={`Open ${p.name}`} style={{ backgroundImage: `url(${roomOf(p.species)})` }}>
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img className="my__pet" src={roomArt(p)} alt="" width={512} height={512} loading="lazy" />
+                  </a>
+                  <div className="my__body">
+                    <div className="my__top">
+                      <a className="display-md my__name" href={`/pet/${p.id}`}>{p.name}</a>
+                      <span className="my__chip">{MOOD[p.mood] ?? "Fine"}</span>
+                    </div>
+                    <div className="my__bowl">
+                      <span className="my__bowl-lbl">Bowl</span>
+                      <span className="my__meter" role="meter" aria-label={`${p.name}'s bowl`} aria-valuemin={0} aria-valuemax={8} aria-valuenow={p.kibble}><i style={{ width: `${full}%` }} /></span>
+                      <b>{full}%</b>
+                    </div>
+                    <span className="small muted my__meta">
+                      Level {p.level} {cap(p.species)} · {money(p.balanceUsd)} · {w ? "wallet" : "guest"}{selfSustaining(p) ? <> · <LeafBadge /></> : null}
+                    </span>
+                    <WeekLine petId={p.id} onWeek={(wk) => setWeeks((m) => (m[p.id] ? m : { ...m, [p.id]: wk }))} />
+                    <Button href={`/pet/${p.id}?feed=1`} className="my__feed">Feed {p.name}</Button>
                   </div>
-                  <div className="my__bowl">
-                    <span className="my__meter" role="meter" aria-label={`${p.name}'s bowl`} aria-valuemin={0} aria-valuemax={8} aria-valuenow={p.kibble}><i style={{ width: `${Math.min(100, (p.kibble / 8) * 100)}%` }} /></span>
-                    <b>{money(p.balanceUsd)}</b>
-                  </div>
-                  <div className="row" style={{ gap: 6, flexWrap: "wrap" }}>
-                    <Badge tone={w ? "money" : "neutral"}>{w ? "Wallet" : "Guest"}</Badge>
-                    {selfSustaining(p) && <LeafBadge />}
-                    {p.trait && <Badge tone="rare">{cap(p.trait)}</Badge>}
-                    <Badge>{p.ageDays} {p.ageDays === 1 ? "day" : "days"} old</Badge>
-                  </div>
-                  <WeekStrip petId={p.id} />
-                  <div className="my__actions">
-                    <Button href={`/pet/${p.id}?feed=1`} variant={p.kibble < 3 ? "primary" : "secondary"}>Feed</Button>
-                    <Button href={`/pet/${p.id}`} variant={p.kibble < 3 ? "secondary" : "primary"}>Open {p.name}</Button>
-                  </div>
-                </div>
-              </article>
-            ))}
+                </article>
+              );
+            })}
           </div>
           <div className="my__today">
-            <span className="label muted">Across your pets</span>
+            <div className="my__today-lede">
+              <span className="my__ico my__ico--heart" aria-hidden="true">💛</span>
+              <div className="stack" style={{ gap: 2, minWidth: 0 }}>
+                <span className="title">This week across your pets</span>
+                <span className="small muted">Every thought is paid from its own bowl, on NEAR.</span>
+              </div>
+            </div>
             <div className="my__totals">
-              <span><b>{all.length}</b> {all.length === 1 ? "pet" : "pets"}</span>
-              <span><b>{money(bowls)}</b> in their bowls</span>
-              <span><b>{money(earned)}</b> earned so far</span>
-              <span><b>{hungry.length}</b> hungry</span>
+              <span><i className="my__ico my__ico--think" aria-hidden="true">💭</i><span><small>Thoughts</small><b>{Object.values(weeks).reduce((n, wk) => n + wk.thoughts, 0)}</b></span></span>
+              <span><i className="my__ico my__ico--bowl" aria-hidden="true">🥣</i><span><small>In their bowls</small><b>{money(bowls)}</b></span></span>
+              <span><i className="my__ico my__ico--earn" aria-hidden="true">✨</i><span><small>Earned so far</small><b>{money(earned)}</b></span></span>
+              <span><i className="my__ico my__ico--hungry" aria-hidden="true">🍖</i><span><small>Hungry</small><b>{hungry.length}</b></span></span>
             </div>
           </div>
         </>
@@ -143,27 +145,22 @@ const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 
 type Week = { streak: number; today: boolean; thoughts: number; fedBy: string[]; feeds: number; earnedLines: number; duels: { won: number; lost: number }; bonusDue: boolean };
 
-/** The streak and the week, read from the diary: the numbers that make a pet feel like a game. */
-function WeekStrip({ petId }: { petId: string }) {
+const MOOD: Record<string, string> = { content: "Happy", hungry: "Hungry", sad: "Missing you", asleep: "Asleep" };
+
+/** The streak and the week in one line, read from the diary; hands the week up for the totals. */
+function WeekLine({ petId, onWeek }: { petId: string; onWeek: (w: Week) => void }) {
   const [w, setW] = useState<Week | null>(null);
   useEffect(() => {
-    fetch(`/api/pet/${petId}/week`).then((r) => r.json()).then((d: Week) => setW(d)).catch(() => undefined);
+    let alive = true;
+    fetch(`/api/pet/${petId}/week`).then((r) => r.json()).then((d: Week) => { if (alive) { setW(d); onWeek(d); } }).catch(() => undefined);
+    return () => { alive = false; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [petId]);
-  if (!w) return <span className="small muted">Reading the week…</span>;
-  const flame = w.streak >= 3 ? "🔥" : "";
+  if (!w) return <span className="small muted my__week">Reading the week…</span>;
   return (
-    <div className="stack my-week">
-      <div className="row" style={{ justifyContent: "space-between", gap: 8 }}>
-        <span className="small" style={{ fontWeight: 800 }}>{w.streak > 0 ? `${w.streak}-day streak ${flame}` : "No streak yet"}</span>
-        <span className="small muted">{w.today ? "today counted" : "talk or feed today to keep it"}</span>
-      </div>
-      <div className="row" style={{ gap: 6, flexWrap: "wrap" }}>
-        <Badge tone="private">{w.thoughts} thoughts this week</Badge>
-        <Badge tone="money">{w.feeds} {w.feeds === 1 ? "meal" : "meals"}{w.fedBy.length ? ` · fed by ${w.fedBy.slice(0, 2).map((f) => f.split(".")[0]).join(", ")}${w.fedBy.length > 2 ? ` +${w.fedBy.length - 2}` : ""}` : ""}</Badge>
-        {(w.duels.won || w.duels.lost) ? <Badge tone="rare">duels {w.duels.won}–{w.duels.lost}</Badge> : null}
-        {w.earnedLines > 0 && <Badge tone="money">paid {w.earnedLines}×</Badge>}
-      </div>
-      <span className="small muted">Three days running earns 15 XP, every three days.{w.bonusDue ? " A bonus is waiting: say hello to collect it." : ""}</span>
-    </div>
+    <span className="small my__week">
+      <b>{w.streak > 0 ? `${w.streak >= 3 ? "🔥 " : ""}${w.streak}-day streak` : "No streak yet"}</b>
+      <span className="muted"> · {w.thoughts} {w.thoughts === 1 ? "thought" : "thoughts"} this week{w.duels.won || w.duels.lost ? ` · duels ${w.duels.won}–${w.duels.lost}` : ""}{w.bonusDue ? " · a streak bonus is waiting" : ""}</span>
+    </span>
   );
 }

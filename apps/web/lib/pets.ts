@@ -107,6 +107,20 @@ export function stageArt(p: { species: string; palette?: string | null; outfit?:
   return worn.dye ? url : tinted(url, p.species, p.palette ?? undefined);
 }
 
+/** A pet as it sits in its room (My pets, the pet home's picture mode): cut out, in its mood, and when it is
+    content, in its outfit or else its rare trait. The hungry, sad and asleep cut-outs were made 1 Nov. */
+export function roomArt(pet: Pick<Pet, "species" | "mood" | "trait"> & { outfit?: string[]; looks?: Worn; palette?: string }): string {
+  const item = pet.mood === "content" ? outfitSlug(pet.looks ?? {}, shownItem(pet.outfit)) : null;
+  const file = pet.mood !== "content" ? `${pet.species}-${pet.mood}`
+    : item && CUT_OUTFITS.has(item) ? `${pet.species}-fed-${item}`
+    : pet.trait && CUT_TRAITS.has(pet.trait) ? `${pet.species}-${pet.trait}` : `${pet.species}-fed`;
+  const url = `/pets/cut/${file}.webp`;
+  return pet.looks?.dye ? url : tinted(url, pet.species, pet.palette);
+}
+
+/** The clay room each kind of pet lives in (public/pets/rooms, Higgsfield, 1 Nov). */
+export const roomOf = (species: string) => `/pets/rooms/${species}.webp`;
+
 /** What a thought costs, in NEAR, and the yield a savings jar earns, a year (an estimate until
     the jar has a week of its own history; see lib/savings.ts). */
 /** What a thought costs the pet, by the brain its level runs (lib/brain.ts modelFor): a bigger model

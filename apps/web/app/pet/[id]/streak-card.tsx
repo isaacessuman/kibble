@@ -1,5 +1,6 @@
 "use client";
 
+import { fetchStreak } from "@/lib/streak-client";
 import { useEffect, useState } from "react";
 
 /* The flame calendar (Phase 4, design A): this week as flames with tomorrow's look waiting, the month
@@ -27,7 +28,9 @@ const short = (a: string) => a.split(".")[0];
 export function StreakCard({ petId, petName, owner }: { petId: string; petName: string; owner: boolean }) {
   const [s, setS] = useState<Streak | null>(null);
   useEffect(() => {
-    fetch(`/api/pet/${petId}/streak`).then((r) => (r.ok ? r.json() : null)).then(setS).catch(() => undefined);
+    let alive = true;
+    fetchStreak<Streak>(petId).then((d) => alive && setS(d));
+    return () => { alive = false; };
   }, [petId]);
   if (!s) return null;
   const nextReward = s.next ? REWARDS.find((r) => r.sku === s.next!.sku) : null;
