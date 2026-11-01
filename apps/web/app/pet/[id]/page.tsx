@@ -9,6 +9,7 @@ import { livePet, livePets } from "@/lib/live";
 import { pendingChallenge } from "@/lib/arena";
 import { ratingOf } from "@/lib/elo";
 import { PetHome } from "./pet-home";
+import { BirthReveal } from "./birth-reveal";
 import { Family } from "./family";
 import { loadMemory } from "@/lib/store";
 import { careRecord, settleForm, snapshot } from "@/lib/care";
@@ -53,7 +54,7 @@ export default async function PetPage({ params }: { params: Promise<{ id: string
   const life = (
     <>
       {record && <CareCalendar pet={pet} record={record} form={form} />}
-      <Family petId={pet.id} petName={pet.name} />
+      <Family petId={pet.id} petName={pet.name} studFee={pet.studFee ?? null} />
       <div className="grid cols-4">
         <StatTile label="Earned" value={money(pet.earnedUsd)} />
         <StatTile label="Duels" value={`${pet.duelWins} – ${pet.duelLosses}`} />
@@ -84,6 +85,8 @@ export default async function PetPage({ params }: { params: Promise<{ id: string
       </Nav>
       {selfSustaining(pet) && <div className="wrap" style={{ paddingTop: 12 }}><LeafBadge /></div>}
       <PetHome pet={form ? { ...pet, form } : pet} live={live} history={history} lastReceipt={lastReceipt} others={others} skill={skill ? { rating: skill.rating, games: skill.games, form: skill.form } : null} life={life} proof={proof} challenge={challenge ? { id: challenge.id, from: all.find((p) => p.id === challenge.pet_a)?.name ?? `pet #${challenge.pet_a}`, stake: challenge.stake } : null} />
+      {/* a pup bred on /breed opens here with ?born=1 */}
+      <BirthReveal pet={pet} parents={pet.parents ? pet.parents.map((id) => { const p = all.find((x) => x.id === id); return { id, name: p?.name ?? `#${id}`, species: p?.species ?? "" }; }) : null} />
     </>
   );
 }

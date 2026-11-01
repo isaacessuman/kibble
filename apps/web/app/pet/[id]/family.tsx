@@ -2,33 +2,33 @@ import Link from "next/link";
 import { Badge } from "@/components/kibble";
 import { getFamily, getPetView } from "@/lib/near";
 import { fromView } from "@/lib/live";
-import { renderFor } from "@/lib/pets";
+import { roomArt } from "@/lib/pets";
 
 /* The family card: parents above, children below, each a small render that links to its page.
    Shown only when the pet has either. */
-export async function Family({ petId, petName }: { petId: string; petName: string }) {
+export async function Family({ petId, petName, studFee }: { petId: string; petName: string; studFee?: string | null }) {
   const fam = await getFamily(petId).catch(() => ({ parents: null, children: [] as string[] }));
-  if (!fam.parents && fam.children.length === 0) return null;
   const ids = [...(fam.parents ?? []), ...fam.children.slice(0, 12)];
   const views = await Promise.all(ids.map((id) => getPetView(id).catch(() => null)));
   const byId = new Map(ids.map((id, i) => [id, views[i] ? fromView(views[i]!) : null]));
   const Tile = ({ id }: { id: string }) => {
     const p = byId.get(id);
     return (
-      <Link href={`/pet/${id}`} className="stack" style={{ alignItems: "center", gap: 4, textDecoration: "none", color: "var(--ink)", width: 92 }}>
+      <Link href={`/pet/${id}`} className="fam__tile">
         {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img src={p ? renderFor(p) : "/pets/blob-asleep.webp"} alt="" width={72} height={72} style={{ borderRadius: 14, background: "var(--cream-100)" }} />
+        <img src={p ? roomArt({ ...p, mood: "content" }) : "/pets/cut/blob-asleep.webp"} alt="" width={72} height={72} />
         <span className="small" style={{ fontWeight: 800 }}>{p?.name ?? `#${id}`}</span>
         {p?.trait && <Badge tone="rare">{p.trait}</Badge>}
       </Link>
     );
   };
   return (
-    <div className="card stack" style={{ gap: 12 }} aria-label="Family">
-      <div className="row" style={{ justifyContent: "space-between", alignItems: "baseline" }}>
-        <span className="label" style={{ color: "var(--coral)" }}>Family</span>
-        <Link className="small" href="/breed">The breeding board</Link>
+    <div className="card stack fam" style={{ gap: 12 }} aria-label="Family">
+      <div className="row" style={{ justifyContent: "space-between", alignItems: "baseline", flexWrap: "wrap", gap: 8 }}>
+        <span className="title">{petName}&apos;s family</span>
+        {studFee && <span className="fam__open">Open to breeding · {(Number(BigInt(studFee) / 10n ** 18n) / 1e6).toString()} NEAR</span>}
       </div>
+      {!fam.parents && fam.children.length === 0 && <span className="small muted">{petName} was adopted and has no pups yet. Pair it with another owner&apos;s pet and its family starts here.</span>}
       {fam.parents && (
         <div className="stack" style={{ gap: 6 }}>
           <span className="small muted">{petName} was born to</span>
@@ -41,6 +41,10 @@ export async function Family({ petId, petName }: { petId: string; petName: strin
           <div className="row" style={{ gap: 12, flexWrap: "wrap" }}>{fam.children.slice(0, 12).map((id) => <Tile key={id} id={id} />)}</div>
         </div>
       )}
+      <div className="row" style={{ gap: 8, flexWrap: "wrap" }}>
+        <Link className="kb-btn kb-btn--primary" href="/breed#partners">Find a match</Link>
+        <Link className="kb-btn kb-btn--secondary" href="/breed#listing">{studFee ? "Manage listing" : "Open to breeding"}</Link>
+      </div>
     </div>
   );
 }

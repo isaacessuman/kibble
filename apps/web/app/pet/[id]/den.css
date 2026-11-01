@@ -133,3 +133,23 @@ a.den__vital:hover,a.den__vital:focus-visible{background:var(--cream-100)}
 :root[data-theme="dark"] .den__stage::before{filter:brightness(.82) saturate(.95)}
 @media (pointer:coarse){.den .den__share,.den .den__link{min-height:44px;display:inline-flex;align-items:center}}
 @media (pointer:coarse){.den__id h1{min-height:44px}}
+
+/* the birth (birth-reveal.tsx): the pup out of its egg in the nursery (public/pets/rooms/nursery.webp) */
+.born{border:0;padding:0;border-radius:36px;width:min(640px,calc(100% - 24px));max-height:calc(100dvh - 24px);overflow:auto;background:var(--cream-000);color:var(--ink);box-shadow:0 24px 64px rgba(31,26,46,.3)}
+.born::backdrop{background:rgba(31,26,46,.55)}
+.born__room{position:relative;aspect-ratio:16/10;background:var(--cream-100) url(/pets/rooms/nursery.webp) center 60%/cover}
+.born__pup{position:absolute;left:50%;bottom:11%;width:36%;transform:translateX(-50%);filter:drop-shadow(0 10px 10px rgba(31,26,46,.2));animation:bornPop .7s cubic-bezier(.2,1.4,.4,1) both}
+@keyframes bornPop{from{transform:translateX(-50%) translateY(30px) scale(.6);opacity:0}}
+.born__card{display:flex;flex-direction:column;gap:12px;padding:22px 24px 24px;text-align:center;align-items:center}
+.born__card h2{margin:0}
+.born__chips{display:flex;gap:8px;flex-wrap:wrap;justify-content:center}
+.born__chips span{padding:6px 12px;border-radius:999px;background:var(--cream-100);border:1px solid var(--cream-200);font-weight:800;font-size:14px}
+.born__parents{display:flex;gap:8px 18px;flex-wrap:wrap;justify-content:center;color:var(--ink-soft);font-size:14px}
+.born__parents b{color:var(--ink)}
+@media (prefers-reduced-motion:reduce){.born__pup{animation:none}}
+
+/* the Family card (family.tsx), in the den's look */
+.fam__tile{display:flex;flex-direction:column;align-items:center;gap:4px;width:92px;text-decoration:none;color:var(--ink);font-weight:800;font-size:14px}
+.fam__tile img{width:72px;height:72px;border-radius:50%;background:var(--mint-soft);object-fit:contain}
+.fam__open{padding:5px 12px;border-radius:999px;background:var(--mint-soft);font-weight:800;font-size:13px}
+.fam .kb-btn{min-height:44px}

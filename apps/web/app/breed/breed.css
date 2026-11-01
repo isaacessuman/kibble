@@ -1,52 +1,150 @@
-/* The nursery: a hero with the latest birth beside it, the stud rack, then the proposal form
-   and the listing card side by side. */
-.br{display:flex;flex-direction:column;gap:28px;padding-bottom:72px}
-.br>section:not(.kb-hero),.br>.kb-strip{width:min(1120px,100% - 32px);margin-inline:auto;box-sizing:border-box}
-.br>*{min-width:0;max-width:100%}
-.br .kb-hero{grid-template-columns:minmax(0,1fr) minmax(300px,420px)}
+/* The nursery, "Nursery Garden" (Isaac, 1 Nov): the Cozy Den's clay rooms and cut-out pets, carried on.
+   A garden hero (public/pets/rooms/garden.webp) with real pets on its cushions, rooms per species for the
+   pets open to breeding, a pairing sheet, your listings, a practice pairing. Tokens from app/tokens.css. */
+.br{display:flex;flex-direction:column;gap:30px;padding-bottom:80px}
+.br>.wrap,.br>section{width:100%;box-sizing:border-box}
 
-/* the latest birth */
-.br-birth{display:flex;flex-direction:column;gap:12px;background:var(--cream-100);border-radius:var(--radius-lg);padding:20px 22px;box-shadow:var(--shadow-card)}
-.br-birth__row{display:grid;grid-template-columns:1fr auto 1fr auto 1fr;gap:8px;align-items:center;text-align:center}
-.br-birth__pet{display:flex;flex-direction:column;align-items:center;gap:4px;text-decoration:none;color:var(--ink);min-width:0}
-.br-birth__pet img,.br-birth__blank{width:84px;height:84px;border-radius:var(--radius-md);background:var(--cream-000);max-width:100%}
-.br-birth__pet--child img{background:var(--mint-soft);outline:3px solid var(--mint-fill,var(--mint))}
-.br-birth__name{font-weight:800;font-size:14px}
-.br-birth__op{font-family:var(--font-display);font-size:28px;color:var(--kibble)}
-.br-birth__story{font-style:italic;line-height:1.45}
+/* hero */
+.br-hero{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.15fr);gap:28px;align-items:center;padding-top:28px}
+.br-hero__text{display:flex;flex-direction:column;gap:14px;min-width:0}
+.br-hero__text h1{margin:0;text-wrap:balance}
+.br-hero__text h1 em{font-style:normal;color:var(--kibble)}
+.br-hero__text p{margin:0;max-width:48ch}
+.br-garden{position:relative;aspect-ratio:16/9;border-radius:36px;overflow:hidden;border:1px solid var(--cream-200);background:var(--cream-100) url(/pets/rooms/garden.webp) center/cover no-repeat}
+.br-garden__pet{position:absolute;bottom:29%;width:21%;height:auto;filter:drop-shadow(0 8px 8px rgba(31,26,46,.18));animation:brBob 3.4s ease-in-out infinite}
+.br-garden__pet--l{left:20.5%}
+.br-garden__pet--r{left:58.5%;animation-delay:.6s}
+@keyframes brBob{50%{transform:translateY(-4px)}}
+
+.br-steps{list-style:none;margin-block:0;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+.br-steps li{display:flex;align-items:center;gap:12px;padding:12px 16px;border-radius:20px;background:var(--cream-100);border:1px solid var(--cream-200);min-width:0}
+.br-steps b{flex:none;width:34px;height:34px;border-radius:50%;display:grid;place-items:center;background:var(--kibble);color:var(--on-kibble,#fff);font-size:16px}
+.br-steps li:nth-child(2) b{background:var(--lilac)}
+.br-steps li:nth-child(3) b{background:var(--mint)}
+.br-steps span{font-size:15px;color:var(--ink-soft)}
+.br-steps strong{color:var(--ink)}
+
+/* latest birth */
+.br-latest{display:flex;flex-direction:column;gap:12px}
+.br-latest>*{min-width:0}
+.br-latest__head{display:flex;justify-content:space-between;align-items:baseline}
+.br-latest__row{display:grid;grid-template-columns:auto auto minmax(0,1fr);gap:24px;align-items:center;padding:16px 20px;border-radius:28px;background:var(--cream-000);border:1px solid var(--cream-200);box-shadow:0 8px 24px rgba(31,26,46,.05)}
+.br-latest__pup{display:flex;align-items:center;gap:14px;color:var(--ink);text-decoration:none;min-width:0}
+.br-latest__pup img{width:96px;height:96px;border-radius:50%;background:var(--mint-soft);object-fit:contain}
+.br-latest__pup b{display:block;font-family:var(--font-display);font-size:22px}
+.br-latest__pup small{color:var(--ink-soft)}
+.br-latest__parents{display:flex;flex-direction:column;gap:6px;padding-left:20px;border-left:1px solid var(--cream-200)}
+.br-mini{display:flex;flex-direction:column;align-items:center;gap:4px;color:var(--ink);text-decoration:none;font-weight:800;font-size:14px;min-height:44px}
+.br-mini img,.br-mini__blank{width:56px;height:56px;border-radius:50%;background:var(--cream-100);object-fit:contain}
+.br-latest__story{margin:0;font-style:italic;line-height:1.5}
 
 /* the rack */
-.br-head{display:flex;align-items:baseline;justify-content:space-between;gap:16px;flex-wrap:wrap}
-.br-rack{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:14px}
-.br-stud{display:grid;grid-template-columns:88px minmax(0,1fr);gap:14px;align-items:center;background:var(--cream-100);border-radius:var(--radius-md);padding:16px;border:2px solid transparent;box-shadow:var(--shadow-card);transition:border-color .2s,transform .2s}
-.br-stud--on{border-color:var(--kibble);transform:translateY(-2px)}
-.br-stud--off{opacity:.65}
-.br-stud__img{width:88px;height:88px;border-radius:var(--radius-md);background:var(--cream-000)}
-.br-stud__name{font-weight:800;font-size:18px}
-.br-choose{background:none;border:0;padding:0;cursor:pointer;font:inherit;font-size:13px;font-weight:800;color:var(--kibble-deep)}
-.br-choose:hover{text-decoration:underline}
+.br-head{display:flex;align-items:baseline;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.br-head h2{margin:0}
+.br-filters{display:flex;gap:8px;flex-wrap:wrap}
+.br-filters .chip{min-height:40px}
+.br-rack{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,290px),1fr));gap:20px}
+.br-stud{display:flex;flex-direction:column;padding:10px;border-radius:30px;background:var(--cream-000);border:1px solid var(--cream-200);box-shadow:0 10px 28px rgba(31,26,46,.07);min-width:0}
+.br-stud__room,.br-own__room{position:relative;display:block;aspect-ratio:4/3;border-radius:22px;overflow:hidden;background-size:cover;background-position:center;background-color:var(--cream-100)}
+.br-stud__room img,.br-own__room img{position:absolute;left:50%;bottom:7%;width:54%;transform:translateX(-50%);filter:drop-shadow(0 10px 10px rgba(31,26,46,.18))}
+.br-stud[data-ready="false"] .br-stud__room img{filter:drop-shadow(0 10px 10px rgba(31,26,46,.18)) saturate(.8)}
+.br-stud__status{position:absolute;top:10px;right:10px;padding:5px 12px;border-radius:999px;background:var(--cream-000);font-weight:800;font-size:13px;color:var(--ink-soft)}
+.br-stud__status.is-ready{background:var(--mint-soft);color:var(--ink)}
+.br-stud__body,.br-own__body{display:flex;flex-direction:column;gap:8px;padding:14px 8px 6px}
+.br-stud__top{display:flex;justify-content:space-between;align-items:baseline;gap:8px}
+.br-stud__top b{font-family:var(--font-display);font-size:22px;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.br-stud__fee{display:flex;align-items:center;gap:8px}
+.br-fee{display:inline-flex;align-items:center;padding:4px 12px;border-radius:999px;background:var(--gold-soft);font-weight:800;font-variant-numeric:tabular-nums}
+.br-stud__body>.br-stud__go{align-self:stretch;width:auto;min-height:48px;justify-content:center}
+.br-link{background:none;border:0;padding:0 4px;min-height:32px;font:inherit;font-weight:800;color:var(--kibble-deep);text-decoration:underline;cursor:pointer}
 
-/* propose + listing */
-.br-cols{display:grid;grid-template-columns:minmax(0,1.4fr) minmax(0,1fr);gap:14px;align-items:start}
-.br-propose{display:flex;flex-direction:column;gap:16px;background:var(--cream-100);border-radius:var(--radius-lg);padding:24px 26px;box-shadow:var(--shadow-card)}
-.br-pair{display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);gap:12px;align-items:end}
-.br-pair__op{font-family:var(--font-display);font-size:28px;color:var(--kibble);padding-bottom:8px}
-.br-slot{display:flex;gap:10px;align-items:center;padding:8px 12px;border:2px solid var(--cream-200);border-radius:var(--radius-sm);background:var(--cream-000);min-height:52px;box-sizing:border-box}
-.br-slot img{width:36px;height:36px;border-radius:10px;background:var(--cream-100)}
-.br-slot--empty{border-style:dashed;justify-content:center}
-.br-go{display:flex;gap:14px;align-items:center;flex-wrap:wrap}
-.br-go>.small{flex:1;min-width:220px;line-height:1.45}
-.br-listing{display:flex;flex-direction:column;gap:12px;background:var(--gold-soft);border-radius:var(--radius-lg);padding:22px 24px}
-.br-listing__fields{display:grid;grid-template-columns:minmax(0,1fr) 110px;gap:10px}
-.br-listing .input{padding:12px}
-.br-dice{gap:8px;padding:18px 20px}
+/* the pairing sheet */
+.br-sheet{border:0;padding:0;border-radius:32px;width:min(560px,calc(100% - 24px));max-height:calc(100dvh - 24px);background:var(--cream-000);color:var(--ink);box-shadow:0 24px 64px rgba(31,26,46,.3)}
+.br-sheet::backdrop{background:rgba(31,26,46,.5)}
+.br-sheet__in{position:relative;display:flex;flex-direction:column;gap:16px;padding:24px}
+.br-sheet__in h2{margin:0;padding-right:44px}
+.br-sheet__x{position:absolute;top:16px;right:16px;width:44px;height:44px;border-radius:50%;border:1px solid var(--cream-200);background:var(--cream-100);color:var(--ink);font:inherit;font-size:16px;cursor:pointer}
+.br-pairup{display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);align-items:center;gap:8px;padding:16px;border-radius:24px;background:var(--cream-100) url(/pets/rooms/garden.webp) center 70%/cover}
+.br-pairup figure{margin:0;display:flex;flex-direction:column;align-items:center;gap:6px;min-width:0}
+.br-pairup figcaption{display:flex;flex-direction:column;align-items:center;padding:4px 12px;border-radius:14px;background:var(--cream-000);text-align:center}
+.br-pairup figcaption small{color:var(--ink-soft)}
+.br-cushion{display:grid;place-items:end center;width:min(150px,100%);aspect-ratio:1;border-radius:50%;background:radial-gradient(60% 30% at 50% 85%,var(--c),transparent 72%)}
+.br-cushion--mint{--c:var(--mint-soft)}
+.br-cushion--lilac{--c:var(--lilac-soft)}
+.br-cushion img{width:86%;height:auto;filter:drop-shadow(0 8px 8px rgba(31,26,46,.18))}
+.br-egg{width:34px;height:44px;border-radius:50% 50% 46% 46%/58% 58% 42% 42%;background:radial-gradient(circle at 35% 30%,#fff 0 8%,transparent 9%),radial-gradient(circle at 62% 58%,#e8d6bf 0 7%,transparent 8%),radial-gradient(circle at 40% 70%,#e8d6bf 0 6%,transparent 7%),#fbf3e6;box-shadow:inset -4px -6px 0 rgba(31,26,46,.06),0 4px 10px rgba(31,26,46,.12)}
+.br-egg--big{width:72px;height:92px}
+.br-pick{border:0;margin:0;padding:0;display:flex;flex-direction:column;gap:8px}
+.br-opt{display:flex;align-items:center;gap:12px;padding:8px 12px;border-radius:18px;border:2px solid var(--cream-200);background:var(--cream-000);cursor:pointer;min-height:56px}
+.br-opt:has(input:checked){border-color:var(--kibble);background:var(--gold-soft)}
+.br-opt.is-off{cursor:not-allowed;opacity:.75}
+.br-opt input{width:20px;height:20px;accent-color:var(--kibble)}
+.br-opt img{width:44px;height:44px;border-radius:50%;background:var(--cream-100);object-fit:contain}
+.br-opt span{display:flex;flex-direction:column;min-width:0}
+.br-opt small{color:var(--ink-soft)}
+.br-dice{flex:none;width:48px;height:48px;border-radius:14px;border:1px solid var(--cream-200);background:var(--cream-100);font-size:20px;cursor:pointer}
+.br-odds{display:flex;flex-direction:column;gap:8px}
+.br-odds__row{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.br-odds__row>span{display:flex;flex-direction:column;gap:2px;padding:10px 12px;border-radius:16px;background:var(--lilac-soft);min-width:0}
+.br-odds__row small{font-size:12px;font-weight:800;color:var(--ink-soft);text-transform:uppercase;letter-spacing:.05em}
+.br-odds__row b{font-size:14px;overflow-wrap:anywhere}
+.br-bill{margin:0;display:flex;flex-direction:column;gap:6px;padding:14px 16px;border-radius:18px;background:var(--cream-100)}
+.br-bill div{display:flex;justify-content:space-between;gap:12px}
+.br-bill dt{color:var(--ink-soft)}
+.br-bill dd{margin:0;font-weight:800;font-variant-numeric:tabular-nums;text-align:right}
+.br-bill__sub{font-size:13px;padding-left:12px}
+.br-bill__sub dd{font-weight:600;color:var(--ink-soft)}
+.br-bill__total{border-top:1px solid var(--cream-200);padding-top:8px;font-size:17px}
+.br-bill__total dt{color:var(--ink);font-weight:800}
+.br-sheet__in>.kb-btn{width:100%;justify-content:center}
 
+/* your listing */
+.br-listing{display:flex;flex-direction:column;gap:14px}
+.br-mylist{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,420px),1fr));gap:16px}
+.br-own{display:grid;grid-template-columns:minmax(0,180px) minmax(0,1fr);gap:4px;padding:10px;border-radius:28px;background:var(--cream-000);border:1px solid var(--cream-200);box-shadow:0 8px 24px rgba(31,26,46,.05)}
+.br-own__room{aspect-ratio:1}
+.br-own__room img{width:70%}
+.br-own__sign{position:absolute;top:10px;left:50%;transform:translateX(-50%) rotate(-3deg);padding:4px 10px;border-radius:10px;background:#c8955d;color:#fff;font-weight:800;font-size:12px;white-space:nowrap;box-shadow:0 3px 0 rgba(31,26,46,.15)}
+.br-own__body{padding:8px 10px}
+.br-own__fee{display:flex;align-items:center;gap:8px}
+.br-own__fee .input{width:110px;min-height:44px}
+.br-own__why{padding:8px 12px;border-radius:12px;background:var(--gold-soft);font-weight:700}
+
+/* practice */
+.br-practice{display:flex;flex-direction:column;gap:14px}
+.br-demo{padding:5px 12px;border-radius:999px;background:var(--lilac-soft);font-weight:800;font-size:13px}
+.br-practice__grid{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr);gap:20px;padding:20px;border-radius:28px;background:var(--cream-100);border:1px solid var(--cream-200)}
+.br-practice__pick{display:flex;flex-direction:column;gap:6px}
+.br-practice__chips{display:flex;gap:8px;flex-wrap:wrap}
+.br-chipet{display:flex;flex-direction:column;align-items:center;gap:2px;width:72px;padding:6px 4px;border-radius:18px;border:2px solid var(--cream-200);background:var(--cream-000);color:var(--ink);font:inherit;font-weight:800;font-size:12px;cursor:pointer;text-transform:capitalize}
+.br-chipet img{width:48px;height:48px}
+.br-chipet.is-on{border-color:var(--kibble);background:var(--gold-soft)}
+.br-practice__out{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;text-align:center;padding:16px;border-radius:24px;background:var(--cream-000) url(/pets/rooms/nursery.webp) center/cover;min-height:240px}
+.br-practice__out img{width:150px;height:auto;filter:drop-shadow(0 8px 8px rgba(31,26,46,.18))}
+.br-practice__out b{padding:4px 12px;border-radius:12px;background:var(--cream-000)}
+.br-practice__out .small{padding:4px 10px;border-radius:10px;background:color-mix(in srgb,var(--cream-000) 85%,transparent)}
+
+/* rules */
+.br-rules{display:flex;flex-direction:column;gap:8px;padding-block:18px}
+.br-rules ul{margin:0;padding-left:20px;display:flex;flex-direction:column;gap:6px;color:var(--ink-soft);max-width:80ch}
+.br-rules b{color:var(--ink)}
+
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]) .br-garden,:root:not([data-theme="light"]) .br-stud__room,:root:not([data-theme="light"]) .br-own__room{filter:brightness(.88)}}
+:root[data-theme="dark"] .br-garden,:root[data-theme="dark"] .br-stud__room,:root[data-theme="dark"] .br-own__room{filter:brightness(.88)}
+@media (prefers-reduced-motion:reduce){.br-garden__pet{animation:none}}
 @media (max-width:900px){
-  .br .kb-hero{grid-template-columns:1fr}
-  .br-cols{grid-template-columns:1fr}
-  .br-pair{grid-template-columns:1fr}
-  .br-pair__op{display:none}
-  .br-propose{padding:18px}
-  .br-birth__pet img,.br-birth__blank{width:64px;height:64px}
+  .br-hero{grid-template-columns:1fr;padding-top:16px}
+  .br-steps{grid-template-columns:1fr}
+  .br-latest__row{grid-template-columns:1fr;gap:14px}
+  .br-latest__parents{padding-left:0;border-left:0}
+  .br-practice__grid{grid-template-columns:1fr}
 }
-@media (prefers-reduced-motion:reduce){.br-stud{transition:none}}
+@media (max-width:520px){
+  .br-hero__text h1{font-size:48px}
+  .br-own{grid-template-columns:1fr}
+  .br-own__room{aspect-ratio:4/3}
+  .br-own__room img{width:50%}
+  .br-odds__row{grid-template-columns:1fr}
+  .br-sheet__in{padding:20px 16px}
+  .br-sheet{border-radius:28px 28px 0 0;margin-bottom:0;width:100%;max-width:100%}
+}

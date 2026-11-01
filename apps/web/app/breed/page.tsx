@@ -1,26 +1,32 @@
 import type { Metadata } from "next";
 import { Nav } from "@/components/kibble";
-import { getLeaderboard, getStuds } from "@/lib/near";
+import { getPetView, getStuds, getTotalPets } from "@/lib/near";
 import { fromView, withOwners } from "@/lib/live";
 import { loadMemory } from "@/lib/store";
 import { BreedClient, type Birth } from "./breed-client";
 import "./breed.css";
 import { swr } from "@/lib/swr";
 
-export const metadata: Metadata = { title: "The nursery · Kibble", description: "Pets open to breeding, their fee, the latest birth, and the rules a child is born by." };
+export const metadata: Metadata = { title: "The nursery · Kibble", description: "Pets open to breeding, their fee, the latest birth, and the rules a pup is born by." };
 export const dynamic = "force-dynamic";
 
-/* The nursery: pets whose owners have opened them to breeding, with a fee. Pick one, pick your
-   own pet, name the child, pay the fee and the first bowl, keep the child. */
+/* The nursery, "Nursery Garden" (Isaac, 1 Nov): pets whose owners opened them to breeding, each in its
+   own clay room; pick one, pick your pet, name the pup, pay the fee and the first bowl, keep the pup. */
 export default async function Breed() {
-  const { studs, pets, latest } = await swr("page:breed", 30_000, async () => {
-    const [studs, views] = await Promise.all([getStuds().catch(() => []), getLeaderboard("oldest", 60).catch(() => [])]);
+  const { studs, pets, latest } = await swr("page:breed2", 30_000, async () => {
+    const [studs, total] = await Promise.all([getStuds().catch(() => []), getTotalPets().catch(() => 0)]);
     const pets = await withOwners(studs.map((s) => s.pet));
-    // the latest birth: the youngest pet with parents, and the parents by id
-    const all = views.map((v) => fromView(v));
-    const child = all.filter((p) => p.parents).sort((a, b) => Number(b.id) - Number(a.id))[0];
-    const story = child ? (await loadMemory(child.id).catch(() => null))?.summary ?? "" : "";
-    const latest: Birth = child ? { child: { ...child, memory: story }, a: all.find((p) => p.id === child.parents?.[0]) ?? null, b: all.find((p) => p.id === child.parents?.[1]) ?? null } : null;
+    // the latest birth: the newest pet with parents, read from the newest ids down (a few past the
+    // supply, for ids freed by retired pets)
+    let latest: Birth = null;
+    for (let id = total + 6; id > 0 && id > total - 24 && !latest; id--) {
+      const v = await getPetView(String(id)).catch(() => null);
+      if (!v?.parents) continue;
+      const child = fromView(v);
+      const [a, b] = await Promise.all(v.parents.map((p) => getPetView(p).then((x) => (x ? fromView(x) : null), () => null)));
+      const story = (await loadMemory(child.id).catch(() => null))?.summary ?? "";
+      latest = { child: { ...child, memory: story }, a, b };
+    }
     return { studs, pets, latest };
   });
   return (
