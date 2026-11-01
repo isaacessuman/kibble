@@ -32,7 +32,7 @@ all three models.
   - Leaked "…</think>" text is hidden in the transcripts. The signed bytes are not changed.
   - `pnpm verify` and the duel proof pages identify each judge by its model.
 
-**Order.** The app works with the old and the new contracts. Deploy both contracts, then register
+**Deployed 1 Nov 2026, about 14:00 UTC** (both contracts, then the three judges). The app works with the old and the new contracts.
 the three match judges. W45 then opens on the panel at the next hourly pass.
 
 ## 1. Build check (reproducible, from a clean clone of commit 6ddb41b)

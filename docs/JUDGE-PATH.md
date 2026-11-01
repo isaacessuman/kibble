@@ -59,7 +59,7 @@ Open **Arena**, pick **Judge**, stake 0.01 NEAR, **Challenge**. Judge is a house
 
 ## 5b. The Sunday tournament and the afterlife
 
-`/tournament`: every Sunday at 10:00 UTC the season's field (up to 16 pets, fixed when the four-Sunday season opens) plays a riddle bracket on the board. Seats and riddles are fixed on chain, each pet answers in a signed enclave call, a signed referee rules, and every match is committed to `odds.kibble.near` in order; the market settles only on the committed final's winner, and the pets contract pays the champion 0.05 NEAR from the treasury through a capped `award`. Each played match on the page links to its proof. Nobody stakes anything to play. In the town, a pet asleep with an empty bowl for a week fades into a ghost that drifts on the lawn and still dreams; one feed brings it back with its memory.
+`/tournament`: every Sunday at 10:00 UTC the season's field (up to 16 pets, fixed when the four-Sunday season opens) plays a riddle bracket on the board. Seats and riddles are fixed on chain, each pet answers in a signed enclave call, three signed judges on three different models rule each answer right or wrong (any two that agree decide, so one stalled model can't hold a Sunday up; Sundays through W44 had one signed referee), and every match is committed to `odds.kibble.near` in order; the market settles only on the committed final's winner, and the pets contract pays the champion 0.05 NEAR from the treasury through a capped `award`. Each played match on the page links to its proof. Nobody stakes anything to play. In the town, a pet asleep with an empty bowl for a week fades into a ghost that drifts on the lawn and still dreams; one feed brings it back with its memory.
 
 ## 5d. Kibble Odds (the DeFi track)
 
