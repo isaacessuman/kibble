@@ -247,17 +247,22 @@ export async function sendDuelResult(chatId: string | number, c: { duelId: numbe
 }
 
 /** Send today's letter for every subscribed pet, once per chat and pet per day. */
-export async function sendLetters(): Promise<{ sent: number; skipped: number }> {
-  if (!TOKEN) return { sent: 0, skipped: 0 };
+/** The day's letters, as many as fit in `budgetMs` (each may be written by the model first); `done` once
+    every subscribed owner has theirs. Each letter is marked sent, so the next step carries on. */
+export async function sendLetters(budgetMs = 35_000): Promise<{ sent: number; skipped: number; done: boolean }> {
+  if (!TOKEN) return { sent: 0, skipped: 0, done: true };
+  const t0 = Date.now();
   const day = today();
   let sent = 0, skipped = 0;
   for (const [chatId, sub] of await subscriptions()) {
+    if (Date.now() - t0 > budgetMs) return { sent, skipped, done: false };
     // letters are private: a subscription from before 30 Oct has no proven owner, so it is told once how to relink
     if (sub.pets.some((id) => !sub.owners?.[id]) && !sub.relinked) {
       await sendTelegram(chatId, `Pet letters are private now: only a pet's owner gets them. To keep yours coming, open your pet's page at ${SITE}, sign in, and tap "Get it on Telegram".`).catch(() => false);
       await saveChat(chatId, { ...sub, relinked: true }).catch(() => undefined);
     }
     for (const petId of sub.pets) {
+      if (Date.now() - t0 > budgetMs) return { sent, skipped, done: false };
       const mark = `misc-telegram-sent-${chatId}-${petId}-${day}`;
       if (await getDoc(mark).catch(() => null)) { skipped++; continue; }
       if (!(await chatOwns(sub, petId))) { skipped++; continue; }
@@ -269,5 +274,5 @@ export async function sendLetters(): Promise<{ sent: number; skipped: number }> 
       } else skipped++;
     }
   }
-  return { sent, skipped };
+  return { sent, skipped, done: true };
 }

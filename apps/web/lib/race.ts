@@ -1,6 +1,6 @@
 import "server-only";
 import riddles from "@content/riddles.json";
-import { getDoc, insertDoc, putDoc } from "./db";
+import { getDoc, insertDoc, putDoc, deleteDoc } from "./db";
 import { PETS, brainForPets, getPetView } from "./near";
 import { petAnswer } from "./arena";
 import { addEvent } from "./store";
@@ -52,7 +52,12 @@ export async function runRace(petId: string, humanAnswer: string): Promise<RaceR
   // claim today's race before any work, so parallel requests cannot each earn the XP
   if (!(await insertDoc(`${key}-claim`, "misc", { at: Date.now() }))) throw new Error("You already raced this pet today. Come back tomorrow.");
   const t0 = Date.now();
-  const petText = await petAnswer(pet, r.text);
+  // the pet's answer failing (the model didn't answer) frees the claim: the owner isn't locked out for the
+  // day by our error. The clock still runs from the start, so a retry can't make the human faster
+  const petText = await petAnswer(pet, r.text).catch(async (e: unknown) => {
+    await deleteDoc(`${key}-claim`).catch(() => undefined);
+    throw new Error(`${pet.name} couldn't answer just now (${e instanceof Error ? e.message.slice(0, 60) : "the model didn't reply"}). Send your answer again.`);
+  });
   const petMs = Date.now() - t0;
   const human = { answer: humanAnswer.slice(0, 80), correct: !late && isCorrect(humanAnswer, r, { strict: true }), ms: Math.max(500, Math.min(RACE_SECONDS * 1000, humanMs)) };
   const petSide = { answer: petText, correct: isCorrect(petText, r), ms: petMs };

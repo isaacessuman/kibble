@@ -34,7 +34,11 @@ export type DayReport = { at: number; day: string; looked: number; actions: DayA
 const today = () => new Date().toISOString().slice(0, 10);
 const pick = <T,>(xs: T[]) => xs[Math.floor(Math.random() * xs.length)];
 
-export async function runDay(limit = ACTIONS): Promise<DayReport> {
+/** One step of the day's round: pets act until the action limit, the time budget, or every pet has had its
+    turn; `done` once nobody is left. A request is cut off at about a minute, so the round runs in steps the
+    background clock knocks until done (31 Oct's round died mid-turn and its letters never went out). */
+export async function runDay(limit = ACTIONS, budgetMs = 35_000): Promise<DayReport & { done: boolean }> {
+  const t0 = Date.now();
   const day = today();
   const players = process.env.PLAYERS_ACCOUNT ?? "players.kibble.near";
   const total = await getTotalPets().catch(() => 0);
@@ -49,11 +53,16 @@ export async function runDay(limit = ACTIONS): Promise<DayReport> {
   // unknown (the view failed): nobody picks a fight today rather than risk challenging one of them
   const featuredIds = featured ? new Set(featured.map((p) => p.id)) : null;
   const awake = pets.filter((p) => p.mood !== "asleep");
-  const actions: DayAction[] = [];
+  // the day's report so far: every step adds to it
+  const reportKey = `misc-day-report-${day}`;
+  const actions: DayAction[] = (await getDoc<DayReport>(reportKey).catch(() => null))?.actions ?? [];
+  let done = true;
   // shuffle so the same pets are not always first when the budget runs out
   const order = pets.slice().sort(() => Math.random() - 0.5);
   for (const p of order) {
     if (actions.length >= limit) break;
+    // out of time: the next step carries on (a pet still unclaimed gets its turn then)
+    if (Date.now() - t0 > budgetMs) { done = false; break; }
     const mark = `misc-day-${p.id}-${day}`;
     // claimed before the pet acts, so two rounds at once can't both stake or pay for the same pet
     if (!(await insertDoc(mark, "misc", { at: Date.now() }).catch(() => false))) continue;
@@ -62,8 +71,9 @@ export async function runDay(limit = ACTIONS): Promise<DayReport> {
     if (act.did !== "rested") actions.push(act);
   }
   const report: DayReport = { at: Date.now(), day, looked: pets.length, actions };
+  await putDoc(reportKey, "misc", report);
   await putDoc("misc-day-last", "misc", report);
-  return report;
+  return { ...report, done };
 }
 
 async function decide(p: PetView, ctx: { awake: PetView[]; houseIds: Set<string>; featuredIds: Set<string> | null; players: string }): Promise<DayAction> {

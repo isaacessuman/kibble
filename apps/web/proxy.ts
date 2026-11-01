@@ -81,7 +81,35 @@ function policy(nonce: string): string {
   ].join("; ");
 }
 
-export function proxy(request: NextRequest) {
+/* A pet page for a pet that doesn't exist answers 404 (1 Nov scan). The site-wide loading screen streams
+   every page, so a page's own notFound() comes too late to change the status: the check is made here,
+   from the chain, before the page starts. Answers are kept a while per instance; a failed read lets the
+   page decide as before. */
+const PET_PATH = /^\/(?:pet|passport)\/([^/]+)/;
+const known = new Map<string, { ok: boolean; at: number }>();
+async function petExists(id: string): Promise<boolean> {
+  if (!/^\d{1,10}$/.test(id)) return false;
+  const k = known.get(id);
+  if (k && Date.now() - k.at < (k.ok ? 10 * 60_000 : 60_000)) return k.ok;
+  try {
+    const r = await fetch("https://rpc.mainnet.fastnear.com", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "query", params: { request_type: "call_function", finality: "optimistic", account_id: "pets.kibble.near", method_name: "nft_token", args_base64: btoa(JSON.stringify({ token_id: id })) } }),
+      signal: AbortSignal.timeout(1500),
+    });
+    const j = (await r.json()) as { result?: { result: number[] } };
+    if (!j.result) return true;
+    const ok = new TextDecoder().decode(new Uint8Array(j.result.result)) !== "null";
+    if (known.size > 2000) known.clear();
+    known.set(id, { ok, at: Date.now() });
+    return ok;
+  } catch {
+    return true;
+  }
+}
+
+export async function proxy(request: NextRequest) {
   const nonce = btoa(crypto.randomUUID());
   const csp = policy(nonce);
 
@@ -90,7 +118,12 @@ export function proxy(request: NextRequest) {
   requestHeaders.set("x-nonce", nonce);
   requestHeaders.set("content-security-policy", csp);
 
-  const response = NextResponse.next({ request: { headers: requestHeaders } });
+  const pet = PET_PATH.exec(request.nextUrl.pathname)?.[1];
+  const missing = pet !== undefined && !(await petExists(pet));
+  // a path no page answers: Next renders the not-found page with a real 404
+  const response = missing
+    ? NextResponse.rewrite(new URL("/__no-such-pet", request.url), { request: { headers: requestHeaders } })
+    : NextResponse.next({ request: { headers: requestHeaders } });
   response.headers.set(ENFORCE ? "Content-Security-Policy" : "Content-Security-Policy-Report-Only", csp);
   return response;
 }

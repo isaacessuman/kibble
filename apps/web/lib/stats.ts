@@ -14,7 +14,7 @@ import { SAVINGS_RATE_ESTIMATE, THOUGHT_NEAR } from "./pets";
 
 const API = "https://api.nearblocks.io/v1/account";
 const KEY = "misc-stats-index";
-const PAGES_PER_RUN = 8;
+const PAGES_PER_RUN = 4; // about 30 s with the free tier's pauses: inside a request's minute
 const GUEST = /\.(guests|players)\.kibble\.near$/;
 const SPONSORS = new Set(["guests.kibble.near", "players.kibble.near"]);
 const DAY = 86_400_000;
@@ -86,7 +86,10 @@ export async function indexChain(pages = PAGES_PER_RUN): Promise<{ added: number
       break;
     }
     idx.cursor = body.cursor;
-    await sleep(8_000);
+    // kept after every page, so a run cut off (a request lasts about a minute) loses at most one page
+    idx.at = Date.now();
+    await putDoc(KEY, "misc", idx);
+    if (i < pages - 1) await sleep(8_000);
   }
   idx.at = Date.now();
   await putDoc(KEY, "misc", idx);

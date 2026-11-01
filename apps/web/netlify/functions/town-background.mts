@@ -64,7 +64,14 @@ export default async (req: Request) => {
     const d = now.getUTCDay(), h = now.getUTCHours();
     if ((d === 0 && h >= 10) || d === 1 || (d === 2 && h < 10)) await tournament(false);
   } else if (body.job === "day") {
-    await knock("/api/town/day");
+    // the round in steps until every pet has had its turn, then the letters in steps until all are sent
+    for (const step of ["round", "letters"]) {
+      for (let i = 0; i < 12; i++) {
+        const { status, text } = await knock(`/api/town/day?step=${step}`);
+        if (status === 200 && text.includes('"done":true')) break;
+        if (status !== 200) await new Promise((r) => setTimeout(r, 15_000));
+      }
+    }
   } else if (body.job === "tournament") {
     await tournament(Boolean(body.force));
   } else console.log("town-background: unknown job", body.job);
