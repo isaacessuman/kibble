@@ -134,6 +134,14 @@ describe("the judge panel: any two judges (1 Nov, after W44 stalled on one model
     expect(out.v3).toBeUndefined();
   });
 
+  it("asks judge 3 when judge 1 hangs, and settles on 2 and 3 without waiting for it", async () => {
+    const keep = memKeep();
+    const sign = signers(new Set(), { "0xj2": [false, true], "0xj3": [false, true] }), verdict = sign.verdict;
+    sign.verdict = async (s, ...x) => (s.address === "0xj1" ? new Promise<never>(() => undefined) : verdict(s, ...x));
+    const out = await playSignedMatch({ keep, sign, retry: { ...retry, panelWaitMs: 5 } }, m);
+    expect(out.rulings?.map((r) => r.judge)).toEqual([2, 3]);
+  });
+
   it("asks judge 3 only when 1 and 2 differ, and waits when the third is down too", async () => {
     const keep = memKeep();
     const says = { "0xj1": [true, false], "0xj2": [false, false], "0xj3": [true, false] } as Record<string, [boolean, boolean]>;

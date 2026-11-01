@@ -26,13 +26,17 @@ export async function rankings(now = Date.now()): Promise<Rankings> {
   const views: PetView[] = [];
   for (let from = 0; from < Math.min(total, 300); from += 100) views.push(...(await getPetsPage(from, 100)));
   const alive = views.filter((v) => !v.abandoned);
+  // a read that failed still shows the page, but that day's snapshot isn't kept: an empty board kept as
+  // the comparison day would show every pet's whole value as "this week" (1 Nov scan)
+  let partial = false;
+  const miss = <T,>(fallback: T) => () => { partial = true; return fallback; };
   const [elo, tourneys, season] = await Promise.all([
-    eloTable().catch(() => null),
-    listPrefix<Tournament>("misc-tournament-20", 60).catch(() => []),
+    eloTable().catch(miss(null)),
+    listPrefix<Tournament>("misc-tournament-20", 60).catch(miss([] as Array<{ key: string; data: Tournament }>)),
     (async () => {
       const s = seasonNow(now);
-      const m = s ? await seasonMarket(s).catch(() => null) : null;
-      return s && m ? { name: s.name, rows: (await standings(s, m.outcomes).catch(() => null))?.rows ?? [] } : null;
+      const m = s ? await seasonMarket(s).catch(miss(null)) : null;
+      return s && m ? { name: s.name, rows: (await standings(s, m.outcomes).catch(miss(null)))?.rows ?? [] } : null;
     })(),
   ]);
   const titles = new Map<string, number>();
@@ -64,7 +68,7 @@ export async function rankings(now = Date.now()): Promise<Rankings> {
   // the day's snapshot (once: the first read of the day keeps it), and the one to compare with
   const day = new Date(now).toISOString().slice(0, 10);
   const today: Snapshot = { day, at: now, values: Object.fromEntries(BOARDS.map((b) => [b.key, Object.fromEntries(values[b.key].map((e) => [e.id, e.value]))])) };
-  await insertDoc(snapKey(day), "misc", today).catch(() => false);
+  if (!partial) await insertDoc(snapKey(day), "misc", today).catch(() => false);
   const snaps = (await listPrefix<Snapshot>("misc-rank-snap-", 14).catch(() => [])).map((r) => r.data);
   const base = baseline(snaps, now);
 

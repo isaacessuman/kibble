@@ -249,6 +249,13 @@ async function levelsAtOpen(list) {
     for (let i = 0; i < m.outcomes.length; i++) {
       const r = await archive("query", { request_type: "call_function", block_id: height, account_id: PETS, method_name: "get_pet", args_base64: Buffer.from(JSON.stringify({ pet_id: m.outcomes[i] })).toString("base64") }).catch(() => null);
       const pet = r ? JSON.parse(Buffer.from(r.result).toString("utf8")) : null;
+      if (pet && pet.level > levels[i]) {
+        // the app reads the levels, then holds the field (a few transactions) before it opens the market: a pet
+        // that levelled up in those minutes passes if the market's level was its level ten minutes earlier
+        const r0 = await archive("query", { request_type: "call_function", block_id: height - 600, account_id: PETS, method_name: "get_pet", args_base64: Buffer.from(JSON.stringify({ pet_id: m.outcomes[i] })).toString("base64") }).catch(() => null);
+        const before = r0 ? JSON.parse(Buffer.from(r0.result).toString("utf8")) : null;
+        if (before?.level === levels[i]) { info(`market ${m.id}: pet ${m.outcomes[i]} levelled up (${levels[i]} → ${pet.level}) in the minutes the market was being opened; its level ten minutes before matches`); continue; }
+      }
       if (!pet || pet.level !== levels[i]) wrong.push(`pet ${m.outcomes[i]}: ${levels[i]} on the market, ${pet?.level ?? "unreadable"} on the pets contract`);
     }
     wrong.length ? bad(`market ${m.id} (${m.kind.kind}): levels differ from the pets contract at block ${height}: ${wrong.join("; ")}`) : ok(`market ${m.id} (${m.kind.kind}): all ${levels.length} levels match the pets contract in the block it opened in (#${height})`);

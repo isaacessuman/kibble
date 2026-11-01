@@ -268,10 +268,15 @@ export async function sendLetters(budgetMs = 35_000): Promise<{ sent: number; sk
       if (!(await chatOwns(sub, petId))) { skipped++; continue; }
       const [pet, letter] = await Promise.all([getPetView(petId).catch(() => null), dailyLetter(petId, day)]);
       if (!pet || !letter) { skipped++; continue; }
+      // claimed before sending: a step cut off mid-send (the ~60 s limit) must not send it again next step
+      if (!(await insertDoc(mark, "misc", { at: Date.now(), sending: true }).catch(() => false))) { skipped++; continue; }
       if (await sendLetter(chatId, pet, letter.text, day)) {
         await putDoc(mark, "misc", { at: Date.now() }).catch(() => undefined);
         sent++;
-      } else skipped++;
+      } else {
+        await deleteDoc(mark).catch(() => undefined); // not sent: the next step tries again
+        skipped++;
+      }
     }
   }
   return { sent, skipped, done: true };

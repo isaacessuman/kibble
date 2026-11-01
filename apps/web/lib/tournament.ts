@@ -296,7 +296,8 @@ async function playFor(week: string, force: boolean, t0: number, budgetMs: numbe
         const correct = panelFlags(rulings.map((r) => r.v.round!.correct));
         pick = correct.a === correct.b ? "draw" : correct.a ? "a" : "b";
         const said = rulings.find((r) => r.v.round!.correct.a === correct.a && r.v.round!.correct.b === correct.b)?.v.reason ?? v.reason;
-        const line = pick !== "draw" ? `Only ${pick === "a" ? names.a : names.b} was right.` : correct.a ? "Both were right, so the higher level goes through." : "Neither was right, so the higher level goes through.";
+        const tie = la === lb ? `the levels are equal, so ${names.a} (the first seat) goes through` : "the higher level goes through";
+        const line = pick !== "draw" ? `Only ${pick === "a" ? names.a : names.b} was right.` : `${correct.a ? "Both were right" : "Neither was right"}, and ${tie}.`;
         reason = `${line} ${said}`;
         ruled = { judges: rulings.map((r) => r.v.proof), seats: rulings.map((r) => r.judge), correct };
       }

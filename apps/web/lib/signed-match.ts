@@ -20,7 +20,7 @@ export type Signers = {
   answer(signer: PinnedSigner, slot: string, pet: string, riddle: string): Promise<AnswerProof>;
   verdict(signer: PinnedSigner, slot: string, petA: string, petB: string, riddle: RiddleReveal, replyA: string, replyB: string): Promise<Verdict>;
 };
-export type RetryOpts = { tries?: number; baseMs?: number; until?: number; sleep?: (ms: number) => Promise<void> };
+export type RetryOpts = { tries?: number; baseMs?: number; until?: number; sleep?: (ms: number) => Promise<void>; /** a panel: how long judges 1 and 2 get before judge 3 is asked too */ panelWaitMs?: number };
 
 /** Errors another try can't fix: the prompt or enclave pinned on chain isn't this app's, no API key, or
     a request the cloud refuses as such (4xx other than timeouts and rate limits). */
@@ -132,17 +132,34 @@ async function playSigned(
   const judge = (signer: PinnedSigner, key: string) =>
     once<Verdict & { on?: string[] }>(keep, key, judged, async () => ({ ...(await withRetry(() => sign.verdict(signer, m.slot, m.a, m.b, m.riddle, pa.answer, pb.answer), retry)), on }));
   if (!m.panel) return { pa, pb, v: await judge(m.referee, m.verdictKey) };
-  // the judge panel: judges 1 and 2 at once (both kept even when one fails); judge 3 when they differ or
-  // one of them fails (1 Nov: any two judges that agree settle, so one model down stops nothing)
+  // the judge panel: judges 1 and 2 at once (both kept even when one fails); judge 3 as soon as one of
+  // them fails, they differ, or they haven't both answered within panelWaitMs (a model that hangs rather
+  // than fails, 1 Nov). Any two that agree settle it the moment they are in, so one model down stops nothing
   const seats = [m.referee, m.panel.second, m.panel.third], keys = [m.verdictKey, `${m.verdictKey}-j2`, `${m.verdictKey}-j3`];
   const got: Array<Verdict | undefined> = [undefined, undefined, undefined];
   let last: unknown;
-  const ask = async (k: number) => { try { got[k] = await judge(seats[k], keys[k]); } catch (e) { last = e; } };
-  await Promise.all([ask(0), ask(1)]);
-  let pick = panelPick(got);
-  if (!pick) {
-    await ask(2);
-    pick = panelPick(got);
+  const pending = new Map<number, Promise<number>>(), started = new Set<number>();
+  const start = (k: number) => {
+    if (started.has(k)) return;
+    started.add(k);
+    pending.set(k, judge(seats[k], keys[k]).then((v) => { got[k] = v; return k; }, (e) => { last = e; return k; }));
+  };
+  start(0);
+  start(1);
+  let tid: ReturnType<typeof setTimeout> | undefined;
+  const timer = new Promise<"wait">((r) => { tid = setTimeout(() => r("wait"), retry?.panelWaitMs ?? 20_000); });
+  let waited = false, pick = panelPick(got);
+  try {
+    while (!pick && (pending.size || !started.has(2))) {
+      if (!pending.size) { start(2); continue; } // the two disagree
+      const k = await Promise.race([...pending.values(), ...(waited ? [] : [timer])]);
+      if (k === "wait") { waited = true; start(2); continue; }
+      pending.delete(k);
+      if (!got[k]) start(2); // a judge failed: bring in the third
+      pick = panelPick(got);
+    }
+  } finally {
+    clearTimeout(tid);
   }
   if (!pick) throw last instanceof Error ? last : new Error("the judges that answered don't agree yet; the one that failed is asked again next time");
   return { pa, pb, v: pick[0].v, v2: pick[1]?.v, v3: pick[2]?.v, rulings: pick };

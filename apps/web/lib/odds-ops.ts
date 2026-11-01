@@ -554,8 +554,11 @@ async function riddleOpen(now: number, all: Market[]): Promise<string> {
   // a riddle market holds its pet until two days after its close: in the days before a rest day, the
   // ending season's pets are left out so nothing holds them through it (lib/season.ts restBefore)
   const rest = restOverlapping(now, close + HOLD_AFTER_CLOSE);
-  const resting = rest ? new Set((await seasonMarket(rest.prev).catch(() => null))?.outcomes ?? []) : new Set<string>();
-  if (rest && !resting.size) return "riddle markets: the rest day's pets can't be read; trying again next hour";
+  // a season that never had a market holds nobody (only a failed read waits for the next hour)
+  const prev = rest ? await seasonMarket(rest.prev).then((m) => ({ m }), () => null) : { m: null };
+  if (!prev) return "riddle markets: the rest day's pets can't be read; trying again next hour";
+  if (rest && !prev.m && !(await markets(false).then((l) => l.length > 0, () => false))) return "riddle markets: the rest day's pets can't be read; trying again next hour";
+  const resting = new Set(prev.m?.outcomes ?? []);
   const pets = (await allPets()).filter((p) => p.mood !== "asleep" && !p.abandoned && !resting.has(p.id))
     .sort((a, b) => b.level - a.level || b.duel_wins - a.duel_wins || Number(a.id) - Number(b.id)).slice(0, RIDDLE_PETS);
   const opened: string[] = [];
