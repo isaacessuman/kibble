@@ -34,6 +34,8 @@ pub mod savings;
 pub mod policy;
 pub mod looks;
 pub mod proof;
+pub mod orders;
+pub use orders::{JarTopUp, Orders, OrdersInput, OrdersView, Sweep};
 pub use pet::{item_bit, item_slugs, FamilyView, ItemView, Mood, Pet, PetView, Species, StudView, Trait, ITEMS};
 pub use pocket::{PocketState, PocketTx, PocketView};
 pub use savings::{Cycle, PlanEntry, PlanEntryView, Run, Savings, SavingsBook, SavingsBookView, SavingsRunView, SavingsView, Stage};
@@ -158,6 +160,13 @@ enum StorageKey {
     /// What each market's award paid (from v16): a market crowned with 0 (an XP-only Sunday) may be
     /// topped up once to a NEAR prize for the same champion (see `award`).
     AwardAmounts,
+    /// v18, errands: each pet's standing orders (see `orders.rs`), what they ran today (day, runs,
+    /// spent), and the global pause (one entry under key 0).
+    Orders,
+    OrdersDay,
+    OrdersPaused,
+    /// v18: what a pet gave from its bowl to other pets today (day, total), for the daily cap.
+    GiftDay,
 }
 
 /// State layout before `feeders` existed (v2).
@@ -1794,6 +1803,7 @@ impl Contract {
         let mut since: LookupMap<TokenId, u64> = LookupMap::new(StorageKey::HoldSince);
         since.remove(pet_id);
         since.flush();
+        orders::forget(pet_id);
     }
 
     /// Whether one more rating may earn this pet XP today (three a day, apart from the jobs' payments).
@@ -2300,10 +2310,17 @@ impl Contract {
     /// Owner only: move `amount` from the bowl into the savings jar, staked with the pool. At
     /// least 0.1 NEAR, and the bowl keeps something so the pet stays awake. It earns from the
     /// next cycle on.
+    /// v18: a guest owner signs with no deposit (see `assert_owner_sig`).
     #[payable]
     pub fn save(&mut self, pet_id: TokenId, amount: U128) -> Promise {
-        require!(env::predecessor_account_id() == self.owner_of(&pet_id), "Only the owner can fill the savings jar");
-        require!(env::attached_deposit() == ONE_YOCTO, "Attach exactly 1 yoctoNEAR");
+        self.assert_owner_sig(&pet_id, "Only the owner can fill the savings jar");
+        self.internal_save(&pet_id, amount)
+    }
+
+    /// What `save` does once the caller is known to be allowed: the owner, or a standing order the
+    /// owner signed (`run_order`).
+    fn internal_save(&mut self, pet_id: &TokenId, amount: U128) -> Promise {
+        let pet_id = pet_id.clone();
         self.assert_savings_idle();
         // a pet with an open market can't be benched by emptying its bowl into the jar (audit P5-3)
         Self::assert_not_held(&pet_id);
@@ -2334,15 +2351,23 @@ impl Contract {
     /// releases it (about two days later), lands in the bowl, or with `to_wallet` in the wallet of
     /// the owner asking. A cash-out already on its way to another account (a previous owner's)
     /// has to arrive first.
+    /// v18: a guest owner signs with no deposit (see `assert_owner_sig`), and takes savings back
+    /// to the bowl only: a guest account can't send NEAR on, so a cash-out would strand it there.
     #[payable]
     pub fn unsave(&mut self, pet_id: TokenId, amount: U128, to_wallet: Option<bool>) -> SavingsView {
-        let owner = self.owner_of(&pet_id);
-        require!(env::predecessor_account_id() == owner, "Only the owner can empty the savings jar");
-        require!(env::attached_deposit() == ONE_YOCTO, "Attach exactly 1 yoctoNEAR");
+        let owner = self.assert_owner_sig(&pet_id, "Only the owner can empty the savings jar");
+        let to_wallet = to_wallet.unwrap_or(false);
+        require!(!to_wallet || !is_guest(&owner), "Link a wallet to this pet before cashing its savings out");
+        self.internal_unsave(&pet_id, owner, amount, to_wallet)
+    }
+
+    /// What `unsave` does once the caller is known to be allowed: the owner, or (to the bowl only) a
+    /// standing order the owner signed (`run_order`).
+    fn internal_unsave(&mut self, pet_id: &TokenId, owner: AccountId, amount: U128, to_wallet: bool) -> SavingsView {
+        let pet_id = pet_id.clone();
         Self::assert_jars_open();
         let mut jar = self.savings.get(&pet_id).cloned().unwrap_or_default();
         require!(amount.0 > 0 && amount.0 <= jar.principal, "Not that much in the savings jar");
-        let to_wallet = to_wallet.unwrap_or(false);
         if to_wallet {
             Self::assert_not_held(&pet_id);
             // no lock check here: `save` never takes locked food, so a jar never holds a sponsor's or Telegram
@@ -2740,6 +2765,18 @@ impl Contract {
             assert_one_yocto();
         }
     }
+    /// v18: the caller is the pet's owner, signing as an owner can. A normal account attaches exactly
+    /// 1 yoctoNEAR, which only a full-access key can do, so a site's function-call key can never move
+    /// a wallet owner's money. A guest account (`*.guests.<root>` / `*.players.<root>`, see
+    /// `is_guest`) holds only restricted keys, which cannot attach anything: its call with no deposit
+    /// is its signature (1 yoctoNEAR is accepted too). Returns the owner.
+    pub(crate) fn assert_owner_sig(&self, pet_id: &TokenId, not_owner: &str) -> AccountId {
+        let owner = self.owner_of(pet_id);
+        require!(env::predecessor_account_id() == owner, not_owner);
+        let d = env::attached_deposit();
+        require!(d == ONE_YOCTO || (is_guest(&owner) && d.is_zero()), "Attach exactly 1 yoctoNEAR");
+        owner
+    }
 }
 
 /// Minimal burn: near-contract-standards has no public burn, so remove the token's records.
@@ -2930,7 +2967,7 @@ fn store_locks(pet_id: &TokenId, locks: &[(u128, u64, bool)]) {
 
 /// What is still locked of the food a sponsor or Telegram Stars put in a pet's bowl: never more than
 /// the bowl holds, and nothing once its 30 days are over.
-fn locked_food(pet_id: &TokenId, balance: u128) -> u128 {
+pub(crate) fn locked_food(pet_id: &TokenId, balance: u128) -> u128 {
     live_locks(pet_id).iter().map(|(a, _, _)| *a).sum::<u128>().min(balance)
 }
 
@@ -3036,7 +3073,7 @@ fn shelter_account() -> AccountId {
 
 /// Guest accounts are made by the house as `<nick>.guests.<root>` or `<nick>.players.<root>`
 /// (guests.kibble.near on mainnet) and hold only restricted keys, which cannot attach a deposit.
-fn is_guest(a: &AccountId) -> bool {
+pub(crate) fn is_guest(a: &AccountId) -> bool {
     let me = env::current_account_id();
     let root = me.as_str().split_once('.').map(|(_, r)| r).unwrap_or(me.as_str());
     [".guests.", ".players."].iter().any(|p| a.as_str().ends_with(&format!("{}{}", p, root)))

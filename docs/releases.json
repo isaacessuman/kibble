@@ -1,8 +1,8 @@
 {
   "pets.kibble.near": {
-    "release": "pets v17: the shelter lists only pets that can leave (no duel, job or market hold) (2 Nov 2026), reproducible build",
-    "code_hash": "8ycWqWJBfgAX72EVwWJf8Bh9b1DBFNwfNWt4QQmWt1Lx",
-    "build": "cargo near build reproducible-wasm (sourcescan/cargo-near:0.22.0-rust-1.99.1) at ce1cf9fff1b40fb3cf83ee47187788ebbc3fe9ac"
+    "release": "pets v18: errands, gift_from_bowl, owner signatures for guests (assert_owner_sig), standing orders run by the brain (2 Nov 2026), reproducible build",
+    "code_hash": "FcnQjB7YF7CLnjBAwEBXUgPJFv7oK5Hz1JH62aEozfc7",
+    "build": "cargo near build reproducible-wasm (sourcescan/cargo-near:0.22.0-rust-1.99.1) at 2b451678393e9cde61756e24c6c6af0135154c0b"
   },
   "arena.kibble.near": {
     "release": "arena: any two of the three judges rule a round, three verdicts taken when two agree (1 Nov 2026), reproducible build",

@@ -4307,3 +4307,776 @@ fn a_payment_after_a_sale_lands_in_the_buyers_bowl() {
     assert_eq!(v.balance.0, before + NEAR / 4);
     assert_eq!(c.nft_token(id).unwrap().owner_id, bob(), "the bowl it landed in is the buyer's");
 }
+
+// ------------------------------------------------------------ v18: errands
+
+fn ord(top: Option<(u128, u128)>, sweep: Option<(u128, u128)>, budget: u128, runs: u8, until: u64) -> OrdersInput {
+    OrdersInput {
+        until: U64(until),
+        jar_top_up: top.map(|(below, amount)| JarTopUp { when_bowl_below: U128(below), amount: U128(amount) }),
+        sweep: sweep.map(|(above, keep)| Sweep { when_bowl_above: U128(above), keep: U128(keep) }),
+        sunday_opt_out: false,
+        day_budget: U128(budget),
+        per_day_runs: runs,
+    }
+}
+/// A sweep above 2 NEAR keeping 1, 10 NEAR a day, 4 runs, for 30 days from DAY.
+fn sweep_orders() -> OrdersInput { ord(None, Some((2 * NEAR, NEAR)), 10 * NEAR, 4, 31 * DAY) }
+/// A top-up of 1 NEAR when the bowl is below 2.5 NEAR, 5 NEAR a day, 4 runs, for 30 days from DAY.
+fn top_up_orders() -> OrdersInput { ord(Some((5 * NEAR / 2, NEAR)), None, 5 * NEAR, 4, 31 * DAY) }
+fn sign_orders(c: &mut Contract, who: AccountId, deposit: u128, id: &TokenId, o: OrdersInput) -> OrdersView {
+    testing_env!(ctx(who, deposit, DAY).build());
+    c.set_orders(id.clone(), o)
+}
+/// The brain runs an order at `ts`: Some(ran) for a top-up or a void, None for a sweep's save promise.
+fn run(c: &mut Contract, id: &TokenId, kind: &str, ts: u64) -> Option<bool> {
+    testing_env!(ctx(brain(), 0, ts).build());
+    match c.run_order(id.clone(), kind.into()) {
+        PromiseOrValue::Value(v) => Some(v),
+        PromiseOrValue::Promise(_) => None,
+    }
+}
+fn bowl(c: &Contract, id: &TokenId) -> u128 { c.get_pet(id.clone()).unwrap().balance.0 }
+fn guest_pet(c: &mut Contract, food: u128) -> TokenId { mint_for(c, guest(), food) }
+
+// --- assert_owner_sig on save and unsave
+
+#[test]
+fn v18_a_guest_saves_and_unsaves_with_no_deposit() {
+    let mut c = setup();
+    let id = guest_pet(&mut c, 3 * NEAR);
+    testing_env!(ctx(guest(), 0, DAY).build());
+    let _ = c.save(id.clone(), U128(NEAR));
+    c.finish_save(&id, NEAR, true);
+    assert_eq!(c.savings_of(id.clone()).principal.0, NEAR);
+    testing_env!(ctx(guest(), 0, DAY).build());
+    let jar = c.unsave(id.clone(), U128(NEAR), None);
+    assert_eq!(jar.withdrawing.0, NEAR);
+    assert_eq!(jar.cash_out.0, 0, "back to the bowl");
+}
+
+#[test]
+fn v18_a_guest_may_also_attach_one_yocto() {
+    let mut c = setup();
+    let id = guest_pet(&mut c, 3 * NEAR);
+    testing_env!(ctx(guest(), 1, DAY).build());
+    let _ = c.save(id.clone(), U128(NEAR));
+}
+
+#[test]
+#[should_panic(expected = "Link a wallet to this pet before cashing its savings out")]
+fn v18_a_guest_cannot_cash_savings_out_to_its_account() {
+    let mut c = setup();
+    let id = guest_pet(&mut c, 3 * NEAR);
+    testing_env!(ctx(guest(), 0, DAY).build());
+    let _ = c.save(id.clone(), U128(NEAR));
+    c.finish_save(&id, NEAR, true);
+    testing_env!(ctx(guest(), 0, DAY).build());
+    c.unsave(id, U128(NEAR), Some(true));
+}
+
+#[test]
+#[should_panic(expected = "Only the owner can fill the savings jar")]
+fn v18_a_stranger_cannot_save_a_guests_pet_with_no_deposit() {
+    let mut c = setup();
+    let id = guest_pet(&mut c, 3 * NEAR);
+    testing_env!(ctx(bob(), 0, DAY).build());
+    let _ = c.save(id, U128(NEAR));
+}
+
+#[test]
+#[should_panic(expected = "Only the owner can empty the savings jar")]
+fn v18_a_stranger_cannot_unsave_a_guests_pet() {
+    let mut c = setup();
+    let id = guest_pet(&mut c, 3 * NEAR);
+    testing_env!(ctx(guest(), 0, DAY).build());
+    let _ = c.save(id.clone(), U128(NEAR));
+    c.finish_save(&id, NEAR, true);
+    testing_env!(ctx(bob(), 0, DAY).build());
+    c.unsave(id, U128(NEAR), None);
+}
+
+#[test]
+#[should_panic(expected = "Only the owner can fill the savings jar")]
+fn v18_another_guest_cannot_save_a_guests_pet() {
+    let mut c = setup();
+    let id = guest_pet(&mut c, 3 * NEAR);
+    let other: AccountId = format!("kofi.players.{}", root()).parse().unwrap();
+    testing_env!(ctx(other, 0, DAY).build());
+    let _ = c.save(id, U128(NEAR));
+}
+
+#[test]
+#[should_panic(expected = "Attach exactly 1 yoctoNEAR")]
+fn v18_a_wallet_owner_still_attaches_one_yocto_to_unsave() {
+    let mut c = setup();
+    let id = mint_for(&mut c, alice(), 3 * NEAR);
+    save_ok(&mut c, alice(), &id, NEAR);
+    testing_env!(ctx(alice(), 0, DAY).build());
+    c.unsave(id, U128(NEAR), None);
+}
+
+#[test]
+#[should_panic(expected = "Attach exactly 1 yoctoNEAR")]
+fn v18_two_yocto_is_not_a_signature() {
+    let mut c = setup();
+    let id = mint_for(&mut c, alice(), 3 * NEAR);
+    testing_env!(ctx(alice(), 2, DAY).build());
+    let _ = c.save(id, U128(NEAR));
+}
+
+#[test]
+#[should_panic(expected = "Attach exactly 1 yoctoNEAR")]
+fn v18_a_guest_attaching_more_than_one_yocto_is_refused() {
+    let mut c = setup();
+    let id = guest_pet(&mut c, 3 * NEAR);
+    testing_env!(ctx(guest(), NEAR, DAY).build());
+    let _ = c.save(id, U128(NEAR));
+}
+
+// --- gift_from_bowl
+
+#[test]
+fn v18_a_gift_goes_through_the_feed_with_its_fee() {
+    let mut c = setup();
+    let a = mint_for(&mut c, alice(), 3 * NEAR);
+    let b = mint_for(&mut c, bob(), NEAR);
+    let (treasury, owed) = (c.treasury_balance().0, c.owed().0);
+    testing_env!(ctx(alice(), 1, DAY).build());
+    let v = c.gift_from_bowl(a.clone(), b.clone(), U128(NEAR / 2));
+    let logs = near_sdk::test_utils::get_logs();
+    assert_eq!(v.balance.0, 3 * NEAR - NEAR / 2, "the giver's view, less the gift");
+    // 2% fee, and a first meal pays for the feeder record (0.001 NEAR)
+    assert_eq!(bowl(&c, &b), NEAR + NEAR / 2 - NEAR / 100 - NEAR / 1000);
+    assert_eq!(c.treasury_balance().0, treasury + NEAR / 100);
+    assert_eq!(c.owed().0, owed - NEAR / 1000, "only the feeder record's storage leaves what is owed");
+    assert_eq!(c.get_pet(b).unwrap().fed_by, 1, "alice counts as a feeder of bob's pet");
+    assert!(logs.iter().any(|l| l.contains("\"event\":\"feed\"") && l.contains("\"via\":\"bowl\"") && l.contains(alice().as_str())));
+    assert!(logs.iter().any(|l| l.contains("\"event\":\"gift_from_bowl\"")));
+}
+
+#[test]
+fn v18_a_guest_gives_with_no_deposit() {
+    let mut c = setup();
+    let a = guest_pet(&mut c, NEAR);
+    let b = mint_for(&mut c, bob(), NEAR);
+    testing_env!(ctx(guest(), 0, DAY).build());
+    c.gift_from_bowl(a.clone(), b, U128(NEAR / 10));
+    assert_eq!(bowl(&c, &a), NEAR - NEAR / 10);
+}
+
+#[test]
+#[should_panic(expected = "Only the owner can give from this pet's bowl")]
+fn v18_a_stranger_cannot_give_from_a_guests_bowl() {
+    let mut c = setup();
+    let a = guest_pet(&mut c, NEAR);
+    let b = mint_for(&mut c, bob(), NEAR);
+    testing_env!(ctx(bob(), 0, DAY).build());
+    c.gift_from_bowl(a, b, U128(NEAR / 10));
+}
+
+#[test]
+#[should_panic(expected = "Attach exactly 1 yoctoNEAR")]
+fn v18_a_wallet_owner_attaches_one_yocto_to_give() {
+    let mut c = setup();
+    let a = mint_for(&mut c, alice(), NEAR);
+    let b = mint_for(&mut c, bob(), NEAR);
+    testing_env!(ctx(alice(), 0, DAY).build());
+    c.gift_from_bowl(a, b, U128(NEAR / 10));
+}
+
+#[test]
+#[should_panic(expected = "Give at least 0.001 NEAR")]
+fn v18_no_dust_gifts() {
+    let mut c = setup();
+    let a = mint_for(&mut c, alice(), NEAR);
+    let b = mint_for(&mut c, bob(), NEAR);
+    testing_env!(ctx(alice(), 1, DAY).build());
+    c.gift_from_bowl(a, b, U128(MIN_FEED - 1));
+}
+
+#[test]
+#[should_panic(expected = "A pet can't give to itself")]
+fn v18_a_pet_cannot_give_to_itself() {
+    let mut c = setup();
+    let a = mint_for(&mut c, alice(), NEAR);
+    testing_env!(ctx(alice(), 1, DAY).build());
+    c.gift_from_bowl(a.clone(), a, U128(NEAR / 10));
+}
+
+#[test]
+#[should_panic(expected = "No such pet to give to")]
+fn v18_a_gift_needs_a_pet_to_receive_it() {
+    let mut c = setup();
+    let a = mint_for(&mut c, alice(), NEAR);
+    testing_env!(ctx(alice(), 1, DAY).build());
+    c.gift_from_bowl(a, "999".into(), U128(NEAR / 10));
+}
+
+#[test]
+#[should_panic(expected = "Take the pet off the market before giving from its bowl")]
+fn v18_a_listed_pet_cannot_give() {
+    let mut c = setup();
+    let a = mint_for(&mut c, alice(), NEAR);
+    let b = mint_for(&mut c, bob(), NEAR);
+    testing_env!(ctx(alice(), NEAR / 100, DAY).build());
+    c.nft_approve(a.clone(), arena(), None);
+    testing_env!(ctx(alice(), 1, DAY).build());
+    c.gift_from_bowl(a, b, U128(NEAR / 10));
+}
+
+#[test]
+#[should_panic(expected = "held for an open Kibble Odds market")]
+fn v18_a_held_pet_cannot_give() {
+    let mut c = setup();
+    let a = mint_for(&mut c, alice(), NEAR);
+    let b = mint_for(&mut c, bob(), NEAR);
+    testing_env!(ctx(brain(), 0, DAY).build());
+    c.hold_for_market(a.clone(), U64(3 * DAY));
+    testing_env!(ctx(alice(), 1, DAY + 1).build());
+    c.gift_from_bowl(a, b, U128(NEAR / 10));
+}
+
+#[test]
+#[should_panic(expected = "Pet is asleep")]
+fn v18_a_sleeping_pet_cannot_give() {
+    let mut c = setup();
+    let a = mint_for(&mut c, alice(), NEAR);
+    let b = mint_for(&mut c, bob(), NEAR);
+    testing_env!(ctx(admin(), 1, DAY).build());
+    c.fast_forward(a.clone(), 0, true);
+    testing_env!(ctx(alice(), 1, DAY).build());
+    c.gift_from_bowl(a, b, U128(NEAR / 10));
+}
+
+#[test]
+fn v18_a_gift_never_takes_locked_food() {
+    let mut c = setup();
+    let a = sponsored_pet(&mut c); // 0.2 NEAR from the sponsor, locked 30 days
+    let b = mint_for(&mut c, bob(), NEAR);
+    testing_env!(ctx(alice(), NEAR / 2, DAY).build());
+    c.feed(a.clone());
+    let room = bowl(&c, &a) - NEAR / 5 - MIN_FEED;
+    assert!(panics(&mut c, |c| { testing_env!(ctx(guest(), 0, DAY).build()); c.gift_from_bowl(a.clone(), b.clone(), U128(room + 1)); }));
+    testing_env!(ctx(guest(), 0, DAY).build());
+    c.gift_from_bowl(a.clone(), b, U128(room));
+    assert_eq!(bowl(&c, &a), NEAR / 5 + MIN_FEED, "the locked food and a little more stay");
+}
+
+#[test]
+#[should_panic(expected = "The bowl keeps its locked food and a little more")]
+fn v18_a_gift_leaves_a_little_in_the_bowl() {
+    let mut c = setup();
+    let a = mint_for(&mut c, alice(), NEAR);
+    let b = mint_for(&mut c, bob(), NEAR);
+    testing_env!(ctx(alice(), 1, DAY).build());
+    c.gift_from_bowl(a, b, U128(NEAR));
+}
+
+#[test]
+fn v18_a_pet_gives_at_most_one_near_a_day() {
+    let mut c = setup();
+    let a = mint_for(&mut c, alice(), 5 * NEAR);
+    let b = mint_for(&mut c, bob(), NEAR);
+    testing_env!(ctx(alice(), 1, DAY).build());
+    c.gift_from_bowl(a.clone(), b.clone(), U128(6 * NEAR / 10));
+    testing_env!(ctx(alice(), 1, DAY).build());
+    c.gift_from_bowl(a.clone(), b.clone(), U128(4 * NEAR / 10));
+    assert_eq!(c.gift_room_of(a.clone()).0, 0);
+    assert!(panics(&mut c, |c| { testing_env!(ctx(alice(), 1, DAY + 1).build()); c.gift_from_bowl(a.clone(), b.clone(), U128(MIN_FEED)); }), "the cap holds");
+    testing_env!(ctx(alice(), 1, 2 * DAY).build());
+    assert_eq!(c.gift_room_of(a.clone()).0, NEAR, "a new UTC day, a new 1 NEAR");
+    c.gift_from_bowl(a.clone(), b, U128(NEAR));
+    assert_eq!(bowl(&c, &a), 3 * NEAR);
+}
+
+#[test]
+fn v18_a_gift_wakes_a_sleeping_pet() {
+    let mut c = setup();
+    let a = mint_for(&mut c, alice(), NEAR);
+    let b = mint_for(&mut c, bob(), NEAR);
+    testing_env!(ctx(admin(), 1, DAY).build());
+    c.fast_forward(b.clone(), 0, true);
+    testing_env!(ctx(alice(), 1, DAY).build());
+    c.gift_from_bowl(a, b.clone(), U128(NEAR / 10));
+    assert_eq!(c.get_pet(b).unwrap().mood, Mood::Content);
+}
+
+// --- set_orders
+
+#[test]
+fn v18_orders_store_their_signer_and_sunday_opt_out_round_trips() {
+    let mut c = setup();
+    let id = mint_for(&mut c, alice(), 3 * NEAR);
+    let mut o = sweep_orders();
+    o.sunday_opt_out = true;
+    let v = sign_orders(&mut c, alice(), 1, &id, o);
+    assert_eq!(v.owner, alice());
+    assert!(v.sunday_opt_out && v.live);
+    assert_eq!((v.runs_today, v.spent_today.0), (0, 0));
+    assert!(c.orders_of(id.clone()).unwrap().sunday_opt_out);
+    let mut o = sweep_orders();
+    o.sunday_opt_out = false;
+    sign_orders(&mut c, alice(), 1, &id, o);
+    assert!(!c.orders_of(id).unwrap().sunday_opt_out);
+}
+
+#[test]
+fn v18_a_guest_signs_orders_with_no_deposit() {
+    let mut c = setup();
+    let id = guest_pet(&mut c, 3 * NEAR);
+    let v = sign_orders(&mut c, guest(), 0, &id, sweep_orders());
+    assert_eq!(v.owner, guest());
+}
+
+#[test]
+#[should_panic(expected = "Only the owner can give this pet standing orders")]
+fn v18_a_stranger_cannot_sign_a_guests_orders() {
+    let mut c = setup();
+    let id = guest_pet(&mut c, 3 * NEAR);
+    sign_orders(&mut c, bob(), 0, &id, sweep_orders());
+}
+
+#[test]
+#[should_panic(expected = "Attach exactly 1 yoctoNEAR")]
+fn v18_a_wallet_owner_signs_orders_with_one_yocto() {
+    let mut c = setup();
+    let id = mint_for(&mut c, alice(), 3 * NEAR);
+    sign_orders(&mut c, alice(), 0, &id, sweep_orders());
+}
+
+#[test]
+fn v18_orders_last_at_most_90_days_and_end_in_the_future() {
+    let mut c = setup();
+    let id = mint_for(&mut c, alice(), 3 * NEAR);
+    let at = |until: u64| ord(None, Some((2 * NEAR, NEAR)), 10 * NEAR, 4, until);
+    assert!(panics(&mut c, |c| { sign_orders(c, alice(), 1, &id, at(DAY)); }), "now is not the future");
+    assert!(panics(&mut c, |c| { sign_orders(c, alice(), 1, &id, at(91 * DAY + 1)); }), "past 90 days");
+    sign_orders(&mut c, alice(), 1, &id, at(91 * DAY));
+}
+
+#[test]
+fn v18_one_to_four_runs_a_day() {
+    let mut c = setup();
+    let id = mint_for(&mut c, alice(), 3 * NEAR);
+    let runs = |n: u8| ord(None, Some((2 * NEAR, NEAR)), 10 * NEAR, n, 31 * DAY);
+    assert!(panics(&mut c, |c| { sign_orders(c, alice(), 1, &id, runs(0)); }));
+    assert!(panics(&mut c, |c| { sign_orders(c, alice(), 1, &id, runs(5)); }));
+    sign_orders(&mut c, alice(), 1, &id, runs(4));
+}
+
+#[test]
+#[should_panic(expected = "Give at least one rule")]
+fn v18_orders_need_a_rule() {
+    let mut c = setup();
+    let id = mint_for(&mut c, alice(), 3 * NEAR);
+    sign_orders(&mut c, alice(), 1, &id, ord(None, None, 10 * NEAR, 4, 31 * DAY));
+}
+
+#[test]
+#[should_panic(expected = "The day's budget must cover one move of at least 0.1 NEAR")]
+fn v18_a_budget_below_one_save_is_refused() {
+    let mut c = setup();
+    let id = mint_for(&mut c, alice(), 3 * NEAR);
+    sign_orders(&mut c, alice(), 1, &id, ord(None, Some((2 * NEAR, NEAR)), NEAR / 20, 4, 31 * DAY));
+}
+
+#[test]
+#[should_panic(expected = "A top-up moves at least 0.1 NEAR")]
+fn v18_a_dust_top_up_is_refused() {
+    let mut c = setup();
+    let id = mint_for(&mut c, alice(), 3 * NEAR);
+    sign_orders(&mut c, alice(), 1, &id, ord(Some((NEAR, NEAR / 20)), None, NEAR, 4, 31 * DAY));
+}
+
+#[test]
+#[should_panic(expected = "A top-up can't be more than the day's budget")]
+fn v18_a_top_up_over_the_budget_is_refused() {
+    let mut c = setup();
+    let id = mint_for(&mut c, alice(), 3 * NEAR);
+    sign_orders(&mut c, alice(), 1, &id, ord(Some((NEAR, 2 * NEAR)), None, NEAR, 4, 31 * DAY));
+}
+
+#[test]
+#[should_panic(expected = "A top-up needs a bowl line above 0")]
+fn v18_a_top_up_with_no_line_is_refused() {
+    let mut c = setup();
+    let id = mint_for(&mut c, alice(), 3 * NEAR);
+    sign_orders(&mut c, alice(), 1, &id, ord(Some((0, NEAR)), None, NEAR, 4, 31 * DAY));
+}
+
+#[test]
+#[should_panic(expected = "the jar takes at least 0.1 NEAR a save")]
+fn v18_a_sweep_below_min_save_is_refused_when_signed() {
+    let mut c = setup();
+    let id = mint_for(&mut c, alice(), 3 * NEAR);
+    sign_orders(&mut c, alice(), 1, &id, ord(None, Some((NEAR + NEAR / 20, NEAR)), 10 * NEAR, 4, 31 * DAY));
+}
+
+#[test]
+#[should_panic(expected = "A sweep keeps more than 0.001 NEAR in the bowl")]
+fn v18_a_sweep_that_empties_the_bowl_is_refused() {
+    let mut c = setup();
+    let id = mint_for(&mut c, alice(), 3 * NEAR);
+    sign_orders(&mut c, alice(), 1, &id, ord(None, Some((NEAR, MIN_FEED)), 10 * NEAR, 4, 31 * DAY));
+}
+
+#[test]
+fn v18_rules_that_undo_each_other_are_refused() {
+    let mut c = setup();
+    let id = mint_for(&mut c, alice(), 3 * NEAR);
+    // the top-up line above what the sweep keeps: sweep, top up, sweep...
+    assert!(panics(&mut c, |c| { sign_orders(c, alice(), 1, &id, ord(Some((2 * NEAR, NEAR)), Some((3 * NEAR, NEAR)), 10 * NEAR, 4, 31 * DAY)); }));
+    // a top-up that fills the bowl past the sweep line
+    assert!(panics(&mut c, |c| { sign_orders(c, alice(), 1, &id, ord(Some((NEAR, 2 * NEAR)), Some((2 * NEAR, NEAR)), 10 * NEAR, 4, 31 * DAY)); }));
+    let v = sign_orders(&mut c, alice(), 1, &id, ord(Some((NEAR, NEAR)), Some((2 * NEAR, NEAR)), 10 * NEAR, 4, 31 * DAY));
+    assert!(v.jar_top_up.is_some() && v.sweep.is_some());
+}
+
+#[test]
+fn v18_the_owner_clears_orders_and_a_stranger_cannot() {
+    let mut c = setup();
+    let id = mint_for(&mut c, alice(), 3 * NEAR);
+    sign_orders(&mut c, alice(), 1, &id, sweep_orders());
+    assert!(panics(&mut c, |c| { testing_env!(ctx(bob(), 1, DAY).build()); c.clear_orders(id.clone()); }));
+    assert!(c.orders_of(id.clone()).is_some());
+    testing_env!(ctx(alice(), 1, DAY).build());
+    c.clear_orders(id.clone());
+    assert!(c.orders_of(id.clone()).is_none());
+    assert!(panics(&mut c, |c| { run(c, &id, "sweep", DAY); }), "nothing left to run");
+}
+
+// --- run_order
+
+#[test]
+fn v18_a_sweep_saves_the_bowl_above_keep() {
+    let mut c = setup();
+    let id = mint_for(&mut c, alice(), 5 * NEAR);
+    sign_orders(&mut c, alice(), 1, &id, sweep_orders());
+    assert_eq!(run(&mut c, &id, "sweep", DAY + 1), None, "the save's promise");
+    assert!(near_sdk::test_utils::get_logs().iter().any(|l| l.contains("\"event\":\"order_run\"") && l.contains("\"kind\":\"sweep\"") && l.contains(&(4 * NEAR).to_string())));
+    c.finish_save(&id, 4 * NEAR, true);
+    assert_eq!(bowl(&c, &id), NEAR);
+    assert_eq!(c.savings_of(id.clone()).principal.0, 4 * NEAR);
+    let v = c.orders_of(id).unwrap();
+    assert_eq!((v.runs_today, v.spent_today.0), (1, 4 * NEAR));
+}
+
+#[test]
+fn v18_a_sweep_is_cut_to_what_is_left_of_the_budget() {
+    let mut c = setup();
+    let id = mint_for(&mut c, alice(), 10 * NEAR);
+    sign_orders(&mut c, alice(), 1, &id, ord(None, Some((2 * NEAR, NEAR)), 3 * NEAR / 2, 4, 31 * DAY));
+    run(&mut c, &id, "sweep", DAY + 1);
+    c.finish_save(&id, 3 * NEAR / 2, true);
+    assert_eq!(bowl(&c, &id), 10 * NEAR - 3 * NEAR / 2);
+    assert!(panics(&mut c, |c| { run(c, &id, "sweep", DAY + 2); }), "today's budget is spent");
+    testing_env!(ctx(brain(), 0, 2 * DAY).build());
+    let _ = c.run_order(id.clone(), "sweep".into());
+    c.finish_save(&id, 3 * NEAR / 2, true);
+    assert_eq!(c.savings_of(id.clone()).principal.0, 3 * NEAR, "a new UTC day, a new budget");
+    assert_eq!(c.orders_of(id).unwrap().runs_today, 1);
+}
+
+#[test]
+#[should_panic(expected = "Today's budget for this pet's orders is spent")]
+fn v18_a_spent_budget_stops_the_sweep() {
+    let mut c = setup();
+    let id = mint_for(&mut c, alice(), 10 * NEAR);
+    sign_orders(&mut c, alice(), 1, &id, ord(None, Some((2 * NEAR, NEAR)), NEAR, 4, 31 * DAY));
+    run(&mut c, &id, "sweep", DAY + 1);
+    c.finish_save(&id, NEAR, true);
+    run(&mut c, &id, "sweep", DAY + 2);
+}
+
+#[test]
+fn v18_runs_a_day_reset_with_the_utc_day() {
+    let mut c = setup();
+    let id = mint_for(&mut c, alice(), 10 * NEAR);
+    sign_orders(&mut c, alice(), 1, &id, ord(None, Some((2 * NEAR, NEAR)), 20 * NEAR, 1, 31 * DAY));
+    run(&mut c, &id, "sweep", DAY + 1);
+    c.finish_save(&id, 9 * NEAR, true);
+    testing_env!(ctx(bob(), 3 * NEAR, DAY + 2).build());
+    c.feed(id.clone());
+    assert!(panics(&mut c, |c| { run(c, &id, "sweep", DAY + 3); }), "one run a day");
+    assert_eq!(run(&mut c, &id, "sweep", 2 * DAY), None, "the next day runs again");
+}
+
+#[test]
+#[should_panic(expected = "A new savings jar starts with at least 1 NEAR")]
+fn v18_a_sweep_obeys_the_jar_minimums() {
+    let mut c = setup();
+    let id = mint_for(&mut c, alice(), 16 * NEAR / 10);
+    sign_orders(&mut c, alice(), 1, &id, ord(None, Some((12 * NEAR / 10, NEAR)), 10 * NEAR, 4, 31 * DAY));
+    run(&mut c, &id, "sweep", DAY + 1);
+}
+
+#[test]
+#[should_panic(expected = "The bowl is not above the sweep line")]
+fn v18_a_sweep_waits_for_its_line() {
+    let mut c = setup();
+    let id = mint_for(&mut c, alice(), 2 * NEAR);
+    sign_orders(&mut c, alice(), 1, &id, sweep_orders());
+    run(&mut c, &id, "sweep", DAY + 1);
+}
+
+#[test]
+fn v18_a_sweep_never_takes_locked_food() {
+    let mut c = setup();
+    let id = sponsored_pet(&mut c); // 0.2 NEAR locked
+    testing_env!(ctx(alice(), 3 * NEAR, DAY).build());
+    c.feed(id.clone());
+    let balance = bowl(&c, &id);
+    // keep 0.1, but 0.2 is locked: the sweep stops at 0.2
+    sign_orders(&mut c, guest(), 0, &id, ord(None, Some((NEAR / 5, NEAR / 10)), 10 * NEAR, 4, 31 * DAY));
+    run(&mut c, &id, "sweep", DAY + 1);
+    assert_eq!(bowl(&c, &id), NEAR / 5);
+    c.finish_save(&id, balance - NEAR / 5, true);
+}
+
+#[test]
+fn v18_a_top_up_brings_savings_back_to_the_bowl() {
+    let mut c = setup();
+    let id = mint_for(&mut c, alice(), 5 * NEAR);
+    save_ok(&mut c, alice(), &id, 3 * NEAR);
+    sign_orders(&mut c, alice(), 1, &id, top_up_orders());
+    assert_eq!(run(&mut c, &id, "jar_top_up", DAY + 1), Some(true));
+    assert!(near_sdk::test_utils::get_logs().iter().any(|l| l.contains("\"event\":\"order_run\"") && l.contains("jar_top_up")));
+    let jar = c.savings_of(id.clone());
+    assert_eq!((jar.principal.0, jar.withdrawing.0, jar.cash_out.0), (2 * NEAR, NEAR, 0), "to the bowl, never a wallet");
+    assert!(jar.cash_to.is_none());
+}
+
+#[test]
+fn v18_a_top_up_takes_a_small_jar_whole() {
+    let mut c = setup();
+    let id = mint_for(&mut c, alice(), 3 * NEAR);
+    save_ok(&mut c, alice(), &id, 3 * NEAR / 2);
+    sign_orders(&mut c, alice(), 1, &id, ord(Some((2 * NEAR, 2 * NEAR)), None, 5 * NEAR, 4, 31 * DAY));
+    run(&mut c, &id, "jar_top_up", DAY + 1);
+    let jar = c.savings_of(id);
+    assert_eq!((jar.principal.0, jar.withdrawing.0), (0, 3 * NEAR / 2));
+}
+
+#[test]
+#[should_panic(expected = "Leave at least 1 NEAR in the jar, or take it all")]
+fn v18_a_top_up_obeys_the_jar_minimum() {
+    let mut c = setup();
+    let id = mint_for(&mut c, alice(), 3 * NEAR);
+    save_ok(&mut c, alice(), &id, 3 * NEAR / 2);
+    sign_orders(&mut c, alice(), 1, &id, ord(Some((2 * NEAR, NEAR)), None, 5 * NEAR, 4, 31 * DAY));
+    run(&mut c, &id, "jar_top_up", DAY + 1);
+}
+
+#[test]
+#[should_panic(expected = "The bowl is not below the top-up line")]
+fn v18_a_top_up_waits_for_its_line() {
+    let mut c = setup();
+    let id = mint_for(&mut c, alice(), 7 * NEAR);
+    save_ok(&mut c, alice(), &id, 3 * NEAR);
+    sign_orders(&mut c, alice(), 1, &id, top_up_orders());
+    run(&mut c, &id, "jar_top_up", DAY + 1);
+}
+
+#[test]
+#[should_panic(expected = "Savings are already on their way back to the bowl")]
+fn v18_one_top_up_at_a_time() {
+    let mut c = setup();
+    let id = mint_for(&mut c, alice(), 6 * NEAR);
+    save_ok(&mut c, alice(), &id, 4 * NEAR);
+    sign_orders(&mut c, alice(), 1, &id, top_up_orders());
+    run(&mut c, &id, "jar_top_up", DAY + 1);
+    run(&mut c, &id, "jar_top_up", DAY + 2);
+}
+
+#[test]
+#[should_panic(expected = "Nothing in the savings jar to top up from")]
+fn v18_a_top_up_needs_savings() {
+    let mut c = setup();
+    let id = mint_for(&mut c, alice(), NEAR);
+    sign_orders(&mut c, alice(), 1, &id, top_up_orders());
+    run(&mut c, &id, "jar_top_up", DAY + 1);
+}
+
+#[test]
+fn v18_only_the_brain_runs_orders() {
+    let mut c = setup();
+    let id = mint_for(&mut c, alice(), 5 * NEAR);
+    sign_orders(&mut c, alice(), 1, &id, sweep_orders());
+    for who in [alice(), admin(), bob()] {
+        assert!(panics(&mut c, |c| { testing_env!(ctx(who.clone(), 1, DAY + 1).build()); let _ = c.run_order(id.clone(), "sweep".into()); }), "{} is not the brain", who);
+    }
+    assert_eq!(bowl(&c, &id), 5 * NEAR);
+}
+
+#[test]
+#[should_panic(expected = "kind is jar_top_up or sweep")]
+fn v18_an_unknown_kind_is_refused() {
+    let mut c = setup();
+    let id = mint_for(&mut c, alice(), 5 * NEAR);
+    sign_orders(&mut c, alice(), 1, &id, sweep_orders());
+    run(&mut c, &id, "to_wallet", DAY + 1);
+}
+
+#[test]
+#[should_panic(expected = "This pet has no jar_top_up order")]
+fn v18_only_the_signed_rule_runs() {
+    let mut c = setup();
+    let id = mint_for(&mut c, alice(), NEAR);
+    sign_orders(&mut c, alice(), 1, &id, sweep_orders());
+    run(&mut c, &id, "jar_top_up", DAY + 1);
+}
+
+#[test]
+fn v18_pausing_stops_every_order() {
+    let mut c = setup();
+    let id = mint_for(&mut c, alice(), 5 * NEAR);
+    sign_orders(&mut c, alice(), 1, &id, sweep_orders());
+    assert!(panics(&mut c, |c| { testing_env!(ctx(alice(), 1, DAY).build()); c.pause_orders(true); }), "the admin only");
+    assert!(panics(&mut c, |c| { testing_env!(ctx(brain(), 0, DAY).build()); c.pause_orders(true); }), "not the brain either");
+    assert!(panics(&mut c, |c| { testing_env!(ctx(admin(), 0, DAY).build()); c.pause_orders(true); }), "with 1 yocto");
+    testing_env!(ctx(admin(), 1, DAY).build());
+    c.pause_orders(true);
+    assert!(c.orders_paused());
+    assert!(!c.orders_of(id.clone()).unwrap().live);
+    assert!(panics(&mut c, |c| { run(c, &id, "sweep", DAY + 1); }), "paused");
+    testing_env!(ctx(admin(), 1, DAY).build());
+    c.pause_orders(false);
+    assert_eq!(run(&mut c, &id, "sweep", DAY + 1), None);
+}
+
+#[test]
+#[should_panic(expected = "Standing orders are paused")]
+fn v18_a_paused_order_says_so() {
+    let mut c = setup();
+    let id = mint_for(&mut c, alice(), 5 * NEAR);
+    sign_orders(&mut c, alice(), 1, &id, sweep_orders());
+    testing_env!(ctx(admin(), 1, DAY).build());
+    c.pause_orders(true);
+    run(&mut c, &id, "sweep", DAY + 1);
+}
+
+#[test]
+fn v18_a_change_of_hands_voids_the_orders() {
+    let mut c = setup();
+    let id = mint_for(&mut c, alice(), 5 * NEAR);
+    sign_orders(&mut c, alice(), 1, &id, sweep_orders());
+    testing_env!(ctx(alice(), 1, DAY).build());
+    c.nft_transfer(bob(), id.clone(), None, None);
+    assert!(c.orders_of(id.clone()).is_none(), "bob doesn't see alice's orders as his");
+    assert_eq!(run(&mut c, &id, "sweep", DAY + 1), Some(false), "void: nothing moves");
+    assert_eq!(bowl(&c, &id), 5 * NEAR);
+    assert!(orders::orders_map().get(&id).is_none(), "and the stale entry is gone");
+}
+
+#[test]
+fn v18_a_pet_sold_and_bought_back_keeps_no_old_orders() {
+    let mut c = setup();
+    let id = mint_for(&mut c, alice(), 5 * NEAR);
+    sign_orders(&mut c, alice(), 1, &id, sweep_orders());
+    testing_env!(ctx(alice(), 1, DAY).build());
+    c.nft_transfer(bob(), id.clone(), None, None);
+    testing_env!(ctx(bob(), 1, DAY).build());
+    c.nft_transfer(alice(), id.clone(), None, None);
+    assert!(c.orders_of(id.clone()).is_none());
+    assert_eq!(run(&mut c, &id, "sweep", DAY + 1), Some(false));
+    assert_eq!(bowl(&c, &id), 5 * NEAR);
+}
+
+#[test]
+fn v18_the_new_owner_signs_their_own_orders() {
+    let mut c = setup();
+    let id = mint_for(&mut c, alice(), 5 * NEAR);
+    sign_orders(&mut c, alice(), 1, &id, sweep_orders());
+    testing_env!(ctx(alice(), 1, DAY).build());
+    c.nft_transfer(bob(), id.clone(), None, None);
+    let v = sign_orders(&mut c, bob(), 1, &id, sweep_orders());
+    assert_eq!(v.owner, bob());
+    assert_eq!(run(&mut c, &id, "sweep", DAY + 1), None);
+}
+
+#[test]
+fn v18_expired_orders_are_dropped_and_move_nothing() {
+    let mut c = setup();
+    let id = mint_for(&mut c, alice(), 5 * NEAR);
+    sign_orders(&mut c, alice(), 1, &id, sweep_orders());
+    testing_env!(ctx(alice(), 0, 31 * DAY).build());
+    assert!(!c.orders_of(id.clone()).unwrap().live);
+    assert_eq!(run(&mut c, &id, "sweep", 31 * DAY), Some(false));
+    assert_eq!(bowl(&c, &id), 5 * NEAR);
+    assert!(c.orders_of(id).is_none());
+}
+
+#[test]
+#[should_panic(expected = "The pet is on the market; its orders wait")]
+fn v18_a_listed_pets_orders_wait() {
+    let mut c = setup();
+    let id = mint_for(&mut c, alice(), 5 * NEAR);
+    sign_orders(&mut c, alice(), 1, &id, sweep_orders());
+    testing_env!(ctx(alice(), NEAR / 100, DAY).build());
+    c.nft_approve(id.clone(), arena(), None);
+    run(&mut c, &id, "sweep", DAY + 1);
+}
+
+#[test]
+#[should_panic(expected = "The pet is held for an open Kibble Odds market; its orders wait")]
+fn v18_a_held_pets_orders_wait() {
+    let mut c = setup();
+    let id = mint_for(&mut c, alice(), 5 * NEAR);
+    sign_orders(&mut c, alice(), 1, &id, sweep_orders());
+    testing_env!(ctx(brain(), 0, DAY).build());
+    c.hold_for_market(id.clone(), U64(3 * DAY));
+    run(&mut c, &id, "sweep", DAY + 1);
+}
+
+#[test]
+#[should_panic(expected = "The savings jar is busy with the pool")]
+fn v18_orders_wait_while_the_jar_is_busy() {
+    let mut c = setup();
+    let id = mint_for(&mut c, alice(), 5 * NEAR);
+    sign_orders(&mut c, alice(), 1, &id, sweep_orders());
+    run(&mut c, &id, "sweep", DAY + 1);
+    run(&mut c, &id, "sweep", DAY + 2);
+}
+
+#[test]
+fn v18_orders_page_lists_current_orders_only() {
+    let mut c = setup();
+    let a = mint_for(&mut c, alice(), 5 * NEAR);
+    let b = mint_for(&mut c, alice(), 5 * NEAR);
+    let d = mint_for(&mut c, bob(), 5 * NEAR);
+    sign_orders(&mut c, alice(), 1, &a, sweep_orders());
+    sign_orders(&mut c, alice(), 1, &b, sweep_orders());
+    sign_orders(&mut c, bob(), 1, &d, top_up_orders());
+    testing_env!(ctx(alice(), 1, DAY).build());
+    c.nft_transfer(bob(), b.clone(), None, None);
+    let page = c.orders_page(0, 100);
+    let ids: Vec<TokenId> = page.iter().map(|(id, _)| id.clone()).collect();
+    assert_eq!(ids, vec![a.clone(), d.clone()], "b's orders went void with the sale");
+    assert_eq!(page[1].1.owner, bob());
+    assert_eq!(c.orders_page(a.parse::<u64>().unwrap() + 1, 100).len(), 1);
+    assert!(c.orders_page(0, 0).is_empty());
+}
+
+#[test]
+fn v18_resigning_keeps_the_days_count() {
+    let mut c = setup();
+    let id = mint_for(&mut c, alice(), 10 * NEAR);
+    sign_orders(&mut c, alice(), 1, &id, ord(None, Some((2 * NEAR, NEAR)), 2 * NEAR, 1, 31 * DAY));
+    run(&mut c, &id, "sweep", DAY + 1);
+    c.finish_save(&id, 2 * NEAR, true);
+    sign_orders(&mut c, alice(), 1, &id, ord(None, Some((2 * NEAR, NEAR)), 2 * NEAR, 1, 31 * DAY));
+    let v = c.orders_of(id.clone()).unwrap();
+    assert_eq!((v.runs_today, v.spent_today.0), (1, 2 * NEAR));
+    assert!(panics(&mut c, |c| { run(c, &id, "sweep", DAY + 2); }));
+}
+
+#[test]
+fn v18_retiring_a_pet_forgets_its_orders() {
+    let mut c = setup();
+    let id = mint_for(&mut c, alice(), NEAR);
+    sign_orders(&mut c, alice(), 1, &id, top_up_orders());
+    testing_env!(ctx(alice(), 1, DAY).build());
+    let _ = c.retire(id.clone(), None);
+    assert!(orders::orders_map().get(&id).is_none());
+}
