@@ -148,6 +148,26 @@ describe("settling an adoption deposit", () => {
     expect(vi.mocked(unwrapWnear)).toHaveBeenCalledTimes(2);
   });
 
+  it("gives an unwrap up after three failures, and still mints", async () => {
+    vi.mocked(unwrapWnear).mockRejectedValue(new Error("not enough wNEAR"));
+    taken.add("Biscuit");
+    for (let i = 0; i < 5; i++) await settleAdoption(DEP, SECRET);
+    expect(vi.mocked(unwrapWnear)).toHaveBeenCalledTimes(3);
+    expect(docs.get(`intents-adopt-unwrap-${DEP}`)).toMatchObject({ ok: false, tries: 3 });
+    taken.clear();
+    expect((await settleAdoption(DEP, SECRET)).adopt?.result?.pet.name).toBe("Biscuit");
+  });
+
+  it("asks again, and marks nothing short, when SUCCESS comes without the amount", async () => {
+    swap.swapDetails = {};
+    const s = await settleAdoption(DEP, SECRET);
+    expect(s.adopt).toEqual({ pending: true });
+    expect((docs.get(adoptKey(DEP)) as AdoptQuote).state).toBeUndefined();
+    expect(vi.mocked(unwrapWnear)).not.toHaveBeenCalled();
+    swap.swapDetails = { amountOut: need.toString() };
+    expect((await settleAdoption(DEP, SECRET)).adopt?.result?.pet.name).toBe("Biscuit");
+  });
+
   it("moves to a fresh account name when another adoption took the nickname after the quote", async () => {
     foreign.add("biscuit.guests.kibble.near");
     const s = await settleAdoption(DEP, SECRET);

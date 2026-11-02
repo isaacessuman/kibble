@@ -7,6 +7,8 @@ import { SPONSOR, sponsorTakesWnear, validNick } from "@/lib/guest";
 import { ADOPT_FEE_BPS, NEAR_ACCOUNT, adoptKey, adoptionDelivery, priceForAdoption, type AdoptQuote } from "@/lib/intents-adopt";
 
 export const runtime = "nodejs";
+// a 1-Click quote can take its 15 s, after a few RPC views
+export const maxDuration = 30;
 
 const KEY = /^ed25519:[1-9A-HJ-NP-Za-km-z]{43,44}$/;
 

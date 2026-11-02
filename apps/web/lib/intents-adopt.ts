@@ -19,6 +19,8 @@ const NEAR_ = 10n ** 24n;
 export const GUEST_FUND = NEAR_ / 10n;
 /** The sponsor's own gas for the unwrap, the account and the mint. */
 export const GAS_RESERVE = NEAR_ / 50n;
+/** How many times a failed near_withdraw is tried before it is left for the admin. */
+export const UNWRAP_TRIES = 3;
 
 /** What the sponsor must receive to be made whole: the contract's mint fee and least first bowl, plus the
     guest account's fund when one is made, plus the gas. 1-Click's and Kibble's fees are charged on the
@@ -85,23 +87,28 @@ async function finish(depositAddress: string, rec: AdoptQuote, s: Status, newNam
     if (cur.state === "done" && cur.result) return { ...s, adopt: { result: cur.result } };
 
     const d = (s.swapDetails ?? {}) as Record<string, unknown>;
-    const arrived = BigInt(String(d.amountOut ?? "0").replace(/\D/g, "") || "0");
-    // the wNEAR back into NEAR, under the lease, retried on a later poll until it has gone through once. A repeat
-    // after a withdraw that landed but errored only turns more of the sponsor's own wNEAR into its own NEAR.
+    // a SUCCESS that doesn't yet say how much arrived (1-Click fills swapDetails a moment after) is asked again,
+    // never read as nothing
+    if (!/^\d+$/.test(String(d.amountOut ?? ""))) return { ...s, adopt: { pending: true } };
+    const arrived = BigInt(String(d.amountOut));
+    // the wNEAR back into NEAR, under the lease, retried on a later poll until it has gone through once (a repeat
+    // after a withdraw that landed but errored only turns more of the sponsor's own wNEAR into its own NEAR), and
+    // given up after a few failures: the mint runs from the sponsor's NEAR either way, and the admin sees the mark
     const unwrapKey = `intents-adopt-unwrap-${depositAddress}`;
-    const unwrapped = await getDoc<{ ok?: boolean }>(unwrapKey).catch(() => null);
-    if (arrived > 0n && !unwrapped?.ok) {
+    const unwrapped = await getDoc<{ ok?: boolean; tries?: number }>(unwrapKey).catch(() => null);
+    if (arrived > 0n && !unwrapped?.ok && (unwrapped?.tries ?? 0) < UNWRAP_TRIES) {
+      const tries = (unwrapped?.tries ?? 0) + 1;
       await unwrapWnear(arrived).then(
-        () => putDoc(unwrapKey, "misc", { amount: arrived.toString(), at: Date.now(), ok: true }),
-        (e) => putDoc(unwrapKey, "misc", { amount: arrived.toString(), at: Date.now(), ok: false, error: e instanceof Error ? e.message.slice(0, 200) : String(e) }),
+        () => putDoc(unwrapKey, "misc", { amount: arrived.toString(), at: Date.now(), ok: true, tries }),
+        (e) => putDoc(unwrapKey, "misc", { amount: arrived.toString(), at: Date.now(), ok: false, tries, error: e instanceof Error ? e.message.slice(0, 200) : String(e) }),
       ).catch(() => undefined);
     }
 
     if (arrived < BigInt(cur.need)) {
       // never minted short, never dropped: the deposit stays on record as the buyer's credit
       await putDoc(adoptKey(depositAddress), "misc", { ...cur, state: "short", credit: arrived.toString(), error: `arrived ${arrived}, needed ${cur.need}` });
-      const near = (y: bigint) => (Number(y / 10n ** 18n) / 1e6).toString();
-      return { ...s, adopt: { credit: true, error: `Only ${near(arrived)} of the ${near(BigInt(cur.need))} NEAR the adoption costs arrived, so no pet was minted. It is kept as your credit for this deposit (${depositAddress.slice(0, 10)}…): write to Kibble and it is finished or refunded.` } };
+      const fmt = (y: bigint) => (Number(y / 10n ** 18n) / 1e6).toString();
+      return { ...s, adopt: { credit: true, error: `Only ${fmt(arrived)} of the ${fmt(BigInt(cur.need))} NEAR the adoption costs arrived, so no pet was minted. It is kept as your credit for this deposit (${depositAddress.slice(0, 10)}…): write to Kibble and it is finished or refunded.` } };
     }
 
     const name = (newName ?? cur.name).trim();

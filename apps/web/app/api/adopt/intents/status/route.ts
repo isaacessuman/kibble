@@ -3,6 +3,8 @@ import { callerIp, rateLimit } from "@/lib/ratelimit";
 import { settleAdoption } from "@/lib/intents-adopt";
 
 export const runtime = "nodejs";
+// a guest adoption (account, mint) runs inside this request, as in app/api/guest
+export const maxDuration = 60;
 
 const NO_STORE = { "Cache-Control": "no-store" };
 
