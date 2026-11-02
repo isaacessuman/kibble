@@ -170,7 +170,7 @@ near contract deploy pets.kibble.near use-file /tmp/kibble-pets/target/near/kibb
 
 # Odds upgrade 20 and pets v16 (1 Nov 2026, night): contract hardening
 
-**Not deployed yet: Isaac deploys.** Code at commit `45774db` (with the review fixes: `award_amount_of`, a clearer repin error). Both are code-only changes: no init call
+**Odds upgrade 20 deployed 1 Nov 2026** (tx `859cfZf8ng33dxXzTRHr8SUyTGmLe4Cw4rJV5fJQSQXU`, code hash checked on chain). **Pets v16 deployed 1 Nov 2026** (tx `FXwx3ame9fyJ34MuuNzSjXcu5BkgPxAcpTDwnF3LLKT1`, code hash checked on chain). Code at commit `45774db` (with the review fixes: `award_amount_of`, a clearer repin error). Both are code-only changes: no init call
 and no migration.
 
 **What changes on chain.**
