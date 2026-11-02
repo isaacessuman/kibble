@@ -1,4 +1,5 @@
 import "server-only";
+import { signerNetwork, signerRetry } from "./rpc-net";
 import { swr } from "./swr";
 import { InMemoryKeyStore, Near } from "near-kit";
 
@@ -47,7 +48,8 @@ export function near(): Near {
 function signer(key: string | undefined, what: string): Near {
   if (!key) throw new Error(`${what} is not set in .env`);
   return new Near({
-    network: NETWORK,
+    network: signerNetwork(),
+    retryConfig: signerRetry(),
     keyStore: new InMemoryKeyStore({ [BRAIN]: key }),
     defaultSignerId: BRAIN,
   });
@@ -60,7 +62,7 @@ function signer(key: string | undefined, what: string): Near {
 const GAS_SLOTS = 64;
 export const gasSlot = (slots = GAS_SLOTS): number => Math.floor(Math.random() * slots);
 function gasSigner(key: string): Near {
-  const near = new Near({ network: NETWORK, keyStore: new InMemoryKeyStore({ [BRAIN]: key }), defaultSignerId: BRAIN });
+  const near = new Near({ network: signerNetwork(), retryConfig: signerRetry(), keyStore: new InMemoryKeyStore({ [BRAIN]: key }), defaultSignerId: BRAIN });
   const call: Near["call"] = (contractId, methodName, args = {}, options = {}) =>
     near
       .transaction(BRAIN)

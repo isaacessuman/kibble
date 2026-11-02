@@ -1,4 +1,5 @@
 import "server-only";
+import { signerNetwork, signerRetry } from "./rpc-net";
 import { createHash } from "node:crypto";
 import { InMemoryKeyStore, Near } from "near-kit";
 import { ARENA, NETWORK, near, cached, forget } from "./near";
@@ -84,7 +85,7 @@ async function brainSigner(previous = false): Promise<Near | null> {
   const own = previous ? process.env.ODDS_BRAIN_KEY_PREV : process.env.ODDS_BRAIN_KEY;
   const key = brain === ODDS_BRAIN && own ? own : brain === RELAYER && !previous ? process.env.RELAYER_PRIVATE_KEY : undefined;
   if (!key) return null;
-  return new Near({ network: NETWORK, keyStore: new InMemoryKeyStore({ [brain]: key }), defaultSignerId: brain });
+  return new Near({ network: signerNetwork(), retryConfig: signerRetry(), keyStore: new InMemoryKeyStore({ [brain]: key }), defaultSignerId: brain });
 }
 /** The odds brain's key, or (while a key is being rotated, 28 Oct) the one before it if the chain doesn't
     know the first: a key removed or not yet added on chain then doesn't stop the markets. */

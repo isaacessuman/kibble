@@ -1,5 +1,6 @@
 "use client";
 
+import { signerNetwork, signerRetry } from "./rpc-net";
 import { InMemoryKeyStore, Near, parseGas, parseKey } from "near-kit";
 import { sha256 } from "@noble/hashes/sha2.js";
 import { base58 } from "@scure/base";
@@ -16,7 +17,7 @@ export function guestNear(contract: typeof ARENA | typeof PETS): { near: Near; a
   const s = loadSession();
   if (!s) return null;
   const key = contract === ARENA ? s.arenaKey : s.petsKey;
-  const near = new Near({ network: "mainnet", keyStore: new InMemoryKeyStore({ [s.accountId]: key }), defaultSignerId: s.accountId });
+  const near = new Near({ network: signerNetwork(), retryConfig: signerRetry(), keyStore: new InMemoryKeyStore({ [s.accountId]: key }), defaultSignerId: s.accountId });
   return { near, accountId: s.accountId };
 }
 

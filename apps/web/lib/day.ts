@@ -1,4 +1,5 @@
 import "server-only";
+import { signerNetwork, signerRetry } from "./rpc-net";
 import { duelIdFromOutcome } from "./guard-rules";
 import { InMemoryKeyStore, Near } from "near-kit";
 import { ARENA, NETWORK, getPetsOf, getPetsPage, getTotalPets, type PetView } from "./near";
@@ -97,7 +98,7 @@ async function decide(p: PetView, ctx: { awake: PetView[]; houseIds: Set<string>
       const key = process.env.PLAYERS_ACCEPT_KEY;
       if (others.length && key && (await isOwner(p.id, ctx.players))) {
         const o = pick(others);
-        const signer = new Near({ network: NETWORK, keyStore: new InMemoryKeyStore({ [ctx.players]: key }), defaultSignerId: ctx.players });
+        const signer = new Near({ network: signerNetwork(), retryConfig: signerRetry(), keyStore: new InMemoryKeyStore({ [ctx.players]: key }), defaultSignerId: ctx.players });
         const out = await signer.call(ARENA, "create_duel", { pet_a: p.id, pet_b: o.id, stake: STAKE }, { gas: "80 Tgas" });
         // a stake that didn't lock (a listed pet, say) makes no duel: no diary line for a challenge that never was
         const made = duelIdFromOutcome(out);

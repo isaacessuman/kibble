@@ -1,4 +1,5 @@
 import "server-only";
+import { signerNetwork, signerRetry } from "./rpc-net";
 import { optedOut } from "./compete";
 import { seasonFieldAt } from "./season";
 import { ODDS_UPGRADE7_FROM } from "./odds-upgrade";
@@ -141,7 +142,7 @@ async function canFund(stake: number): Promise<boolean> {
 }
 
 function signer(account: string, key: string | undefined) {
-  return key ? new Near({ network: NETWORK, keyStore: new InMemoryKeyStore({ [account]: key }), defaultSignerId: account }) : null;
+  return key ? new Near({ network: signerNetwork(), retryConfig: signerRetry(), keyStore: new InMemoryKeyStore({ [account]: key }), defaultSignerId: account }) : null;
 }
 
 /** The bell whose market should be open by now and isn't about to ring, if any. */

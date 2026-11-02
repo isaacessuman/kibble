@@ -1,4 +1,5 @@
 import "server-only";
+import { signerNetwork, signerRetry } from "./rpc-net";
 import { InMemoryKeyStore, Near } from "near-kit";
 import { cidOfRoot, sha256hex } from "kibble-kit";
 import { BRAIN, NETWORK } from "./near";
@@ -20,7 +21,7 @@ let fs: Near | undefined;
 function signer(): Near {
   const key = process.env.BRAIN_NEARFS_KEY;
   if (!key) throw new Error("BRAIN_NEARFS_KEY is not set in .env");
-  if (!fs) fs = new Near({ network: NETWORK, keyStore: new InMemoryKeyStore({ [NEARFS_ACCOUNT]: key }), defaultSignerId: NEARFS_ACCOUNT });
+  if (!fs) fs = new Near({ network: signerNetwork(), retryConfig: signerRetry(), keyStore: new InMemoryKeyStore({ [NEARFS_ACCOUNT]: key }), defaultSignerId: NEARFS_ACCOUNT });
   return fs;
 }
 

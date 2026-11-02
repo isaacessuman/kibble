@@ -1,5 +1,6 @@
 "use client";
 
+import { signerNetwork, signerRetry } from "./rpc-net";
 import { generateKey, InMemoryKeyStore, Near, parseKey } from "near-kit";
 import { ARENA } from "./guest-sign";
 
@@ -72,7 +73,7 @@ export async function duelCall(account: string, method: string, args: Record<str
   if (!DUEL_METHODS.includes(method)) throw new Error(`The duel key can't call ${method}`);
   const secret = await duelKey(account);
   if (!secret) throw new Error("No duel key in this browser");
-  const near = new Near({ network: "mainnet", keyStore: new InMemoryKeyStore({ [account]: secret }), defaultSignerId: account });
+  const near = new Near({ network: signerNetwork(), retryConfig: signerRetry(), keyStore: new InMemoryKeyStore({ [account]: secret }), defaultSignerId: account });
   await near.call(ARENA, method, args, { gas: "100 Tgas" });
 }
 

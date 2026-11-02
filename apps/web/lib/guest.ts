@@ -1,4 +1,5 @@
 import "server-only";
+import { signerNetwork, signerRetry } from "./rpc-net";
 import { InMemoryKeyStore, Near } from "near-kit";
 import { bumpDoc, getDoc, putDoc, deleteDoc } from "./db";
 import { normCode, claimCode } from "./codes";
@@ -28,7 +29,7 @@ let players: Near | undefined;
 export function signer(): Near {
   const key = process.env.SPONSOR_PRIVATE_KEY;
   if (!key) throw new Error("SPONSOR_PRIVATE_KEY is not set in .env");
-  if (!players) players = new Near({ network: NETWORK, keyStore: new InMemoryKeyStore({ [SPONSOR]: key }), defaultSignerId: SPONSOR });
+  if (!players) players = new Near({ network: signerNetwork(), retryConfig: signerRetry(), keyStore: new InMemoryKeyStore({ [SPONSOR]: key }), defaultSignerId: SPONSOR });
   return players;
 }
 

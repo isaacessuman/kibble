@@ -1,4 +1,5 @@
 import "server-only";
+import { signerNetwork, signerRetry } from "./rpc-net";
 import { clarify, marketForDuelStrict, markets, notes, notesStrict, resolveDuel, riddleSeal, riddleSeal3, sealHeld, sealRiddle, type Market } from "./odds";
 import { randomBytes } from "node:crypto";
 import { createHash } from "node:crypto";
@@ -672,7 +673,7 @@ export async function autoAccept(duelId: number): Promise<boolean> {
   // a function-call key that can only call accept_duel on the arena; the players full key never reaches the server
   const key = process.env.PLAYERS_ACCEPT_KEY;
   if (!key) return false;
-  const signer = new Near({ network: NETWORK, keyStore: new InMemoryKeyStore({ [players]: key }), defaultSignerId: players });
+  const signer = new Near({ network: signerNetwork(), retryConfig: signerRetry(), keyStore: new InMemoryKeyStore({ [players]: key }), defaultSignerId: players });
   await signer.call(ARENA, "accept_duel", { duel_id: duelId }, { gas: "120 Tgas" });
   return true;
 }
@@ -700,7 +701,7 @@ export async function challengeNewcomer(petId: string): Promise<number | null> {
     await deleteDoc(claim).catch(() => undefined);
     return null;
   }
-  const signer = new Near({ network: NETWORK, keyStore: new InMemoryKeyStore({ [players]: key }), defaultSignerId: players });
+  const signer = new Near({ network: signerNetwork(), retryConfig: signerRetry(), keyStore: new InMemoryKeyStore({ [players]: key }), defaultSignerId: players });
   const outcome = await signer.call(ARENA, "create_duel", { pet_a: JUDGE, pet_b: petId, stake: WELCOME_STAKE }, { gas: "80 Tgas" });
   // the duel id from the arena's own log in this transaction; else read it back from the pet's duels
   const made = duelIdFromOutcome(outcome);
@@ -724,7 +725,7 @@ export async function expireStaleChallenges(now = Date.now()): Promise<number> {
   const account = process.env.RELAYER_ACCOUNT ?? "relayer.kibble.near";
   const key = process.env.RELAYER_PRIVATE_KEY;
   if (!key || !stale.length) return 0;
-  const signer = new Near({ network: NETWORK, keyStore: new InMemoryKeyStore({ [account]: key }), defaultSignerId: account });
+  const signer = new Near({ network: signerNetwork(), retryConfig: signerRetry(), keyStore: new InMemoryKeyStore({ [account]: key }), defaultSignerId: account });
   let closed = 0;
   for (const d of stale.slice(0, 5)) {
     try {

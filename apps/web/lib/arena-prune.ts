@@ -1,4 +1,5 @@
 import "server-only";
+import { signerNetwork, signerRetry } from "./rpc-net";
 import { InMemoryKeyStore, Near } from "near-kit";
 import { ARENA, NETWORK, near } from "./near";
 import { bumpDoc } from "./db";
@@ -40,7 +41,7 @@ export async function pruneArena(): Promise<{ duels: number; jobs: number; faile
     return "listing failed";
   }
   if (!duels.length && !jobs.length) return { duels: 0, jobs: 0, failed: 0 };
-  const signer = new Near({ network: NETWORK, keyStore: new InMemoryKeyStore({ [account]: key }), defaultSignerId: account });
+  const signer = new Near({ network: signerNetwork(), retryConfig: signerRetry(), keyStore: new InMemoryKeyStore({ [account]: key }), defaultSignerId: account });
   const out = { duels: 0, jobs: 0, failed: 0 };
   for (const [method, list, arg, n] of [["prune_duel", duels, "duel_id", "duels"], ["prune_job", jobs, "job_id", "jobs"]] as const) {
     for (const id of list) {
@@ -82,7 +83,7 @@ export async function retryOwedLegs(): Promise<{ retried: number; failed: number
     return "listing failed";
   }
   if (!owed.length) return { retried: 0, failed: 0, left: 0 };
-  const signer = new Near({ network: NETWORK, keyStore: new InMemoryKeyStore({ [account]: key }), defaultSignerId: account });
+  const signer = new Near({ network: signerNetwork(), retryConfig: signerRetry(), keyStore: new InMemoryKeyStore({ [account]: key }), defaultSignerId: account });
   const out = { retried: 0, failed: 0, left: owed.length };
   for (const [id] of owed) {
     if (out.retried + out.failed >= LEGS_PER_RUN) break;

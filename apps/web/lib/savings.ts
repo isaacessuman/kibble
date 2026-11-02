@@ -1,4 +1,5 @@
 import "server-only";
+import { signerNetwork, signerRetry } from "./rpc-net";
 import { InMemoryKeyStore, Near } from "near-kit";
 import { NETWORK, PETS, near } from "./near";
 import { getDoc, putDoc } from "./db";
@@ -100,7 +101,7 @@ export async function tickSavings(): Promise<string> {
   const account = process.env.RELAYER_ACCOUNT ?? "relayer.kibble.near";
   const key = process.env.RELAYER_PRIVATE_KEY;
   if (!key) return "no relayer key";
-  const signer = new Near({ network: NETWORK, keyStore: new InMemoryKeyStore({ [account]: key }), defaultSignerId: account });
+  const signer = new Near({ network: signerNetwork(), retryConfig: signerRetry(), keyStore: new InMemoryKeyStore({ [account]: key }), defaultSignerId: account });
   let ticks = 0;
   let stage = "";
   while (ticks < MAX_TICKS_PER_RUN) {
