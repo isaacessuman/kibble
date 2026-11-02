@@ -1,0 +1,78 @@
+/* The shelter, "Rescue Home" (Isaac, 2 Nov): the Cozy Den's clay rooms at night. A room of four cots
+   (public/pets/rooms/shelter.webp) with the waiting pets asleep on them, one cot per card (cot.webp), a
+   take-home sheet, the ghosts on the lawn. Tokens from app/tokens.css, so dark mode follows. */
+.sh{display:flex;flex-direction:column;gap:30px;padding-bottom:80px}
+.sh>.wrap,.sh>section{width:100%;box-sizing:border-box}
+
+/* hero: the room */
+.sh-hero{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.2fr);gap:28px;align-items:center;padding-top:28px}
+.sh-hero__text{display:flex;flex-direction:column;gap:14px;min-width:0}
+.sh-hero__text h1{margin:0;text-wrap:balance}
+.sh-hero__text p{margin:0;max-width:50ch}
+.sh-room{position:relative;aspect-ratio:16/9;border-radius:36px;overflow:hidden;border:1px solid var(--cream-200);background:var(--cream-100) url(/pets/rooms/shelter.webp) center/cover no-repeat}
+/* the four cots, left to right, as the art has them */
+.sh-room__pet{position:absolute;bottom:31%;width:15%;height:auto;filter:drop-shadow(0 6px 6px rgba(31,26,46,.18))}
+.sh-room__pet--0{left:12.5%}.sh-room__pet--1{left:32%}.sh-room__pet--2{left:51.5%}.sh-room__pet--3{left:71%}
+
+.sh-steps{list-style:none;margin-block:0;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+.sh-steps li{display:flex;align-items:center;gap:12px;padding:12px 16px;border-radius:20px;background:var(--cream-100);border:1px solid var(--cream-200);min-width:0}
+.sh-steps b{flex:none;width:38px;height:38px;border-radius:50%;display:grid;place-items:center;background:var(--cream-000);font-size:18px}
+.sh-steps span{font-size:15px;color:var(--ink-soft)}
+.sh-steps strong{color:var(--ink)}
+
+/* the cots */
+.sh-head{display:flex;align-items:baseline;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.sh-head h2{margin:0}
+.sh-cots{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,290px),1fr));gap:20px}
+.sh-cot{display:flex;flex-direction:column;padding:10px;border-radius:30px;background:var(--cream-000);border:1px solid var(--cream-200);box-shadow:0 10px 28px rgba(31,26,46,.07);min-width:0}
+.sh-cot__room{position:relative;display:block;aspect-ratio:4/3;border-radius:22px;overflow:hidden;background:var(--cream-100) url(/pets/rooms/cot.webp) center/cover no-repeat}
+.sh-cot__room img{position:absolute;left:50%;bottom:14%;width:46%;transform:translateX(-50%);filter:drop-shadow(0 8px 8px rgba(31,26,46,.18))}
+.sh-cot__tag{position:absolute;top:10px;right:10px;padding:5px 12px;border-radius:999px;background:var(--cream-000);font-weight:800;font-size:13px;color:var(--ink)}
+.sh-cot__body{display:flex;flex-direction:column;gap:8px;padding:14px 8px 6px}
+.sh-cot__top{display:flex;justify-content:space-between;align-items:baseline;gap:8px}
+.sh-cot__top b{font-family:var(--font-display);font-size:22px;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.sh-cot__keeps{padding:6px 10px;border-radius:12px;background:var(--mint-soft);font-weight:700}
+.sh-cot__why{padding:8px 12px;border-radius:12px;background:var(--gold-soft);font-weight:700}
+.sh-cot__body>.sh-cot__go{align-self:stretch;width:auto;min-height:48px;justify-content:center}
+
+/* ghosts on the lawn */
+.sh-ghosts{display:flex;flex-direction:column;gap:12px}
+.sh-ghostrow{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,260px),1fr));gap:12px}
+.sh-ghost{display:flex;align-items:center;gap:12px;padding:10px 14px 10px 10px;border-radius:20px;background:var(--cream-100);border:1px solid var(--cream-200);color:var(--ink);text-decoration:none;min-height:64px}
+.sh-ghost img{width:52px;height:52px;border-radius:50%;background:var(--lilac-soft);object-fit:contain;opacity:.8}
+.sh-ghost>span:not(.sh-ghost__go){display:flex;flex-direction:column;min-width:0;flex:1}
+.sh-ghost small{color:var(--ink-soft)}
+.sh-ghost__go{padding:8px 14px;border-radius:999px;background:var(--kibble);color:var(--on-kibble,#fff);font-weight:800;font-size:14px;white-space:nowrap}
+
+/* the take-home sheet */
+.sh-sheet{border:0;padding:0;border-radius:32px;width:min(520px,calc(100% - 24px));max-height:calc(100dvh - 24px);background:var(--cream-000);color:var(--ink);box-shadow:0 24px 64px rgba(31,26,46,.3)}
+.sh-sheet::backdrop{background:rgba(31,26,46,.55)}
+.sh-sheet__in{position:relative;display:flex;flex-direction:column;gap:14px;padding:16px 24px 24px}
+.sh-sheet__in h2{margin:0}
+.sh-sheet__x{position:absolute;top:16px;right:16px;z-index:1;width:44px;height:44px;border-radius:50%;border:1px solid var(--cream-200);background:var(--cream-000);color:var(--ink);font:inherit;font-size:16px;cursor:pointer}
+.sh-sheet__cot{position:relative;aspect-ratio:16/9;border-radius:22px;overflow:hidden;background:var(--cream-100) url(/pets/rooms/cot.webp) center 60%/cover no-repeat;margin:0 -8px}
+.sh-sheet__cot img{position:absolute;left:50%;bottom:16%;width:34%;transform:translateX(-50%);filter:drop-shadow(0 8px 8px rgba(31,26,46,.18))}
+.sh-facts{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:8px}
+.sh-facts li{display:flex;align-items:center;gap:12px;padding:8px 12px;border-radius:14px;background:var(--cream-100)}
+.sh-facts b{flex:none;width:32px;height:32px;border-radius:50%;display:grid;place-items:center;background:var(--cream-000);font-size:16px}
+.sh-bill{margin:0;display:flex;flex-direction:column;gap:6px;padding:14px 16px;border-radius:18px;background:var(--gold-soft)}
+.sh-bill div{display:flex;justify-content:space-between;gap:12px}
+.sh-bill dt{color:var(--ink-soft)}
+.sh-bill dd{margin:0;font-weight:800;font-variant-numeric:tabular-nums;text-align:right}
+.sh-bill__sub{font-size:13px;padding-left:12px}
+.sh-bill__sub dd{font-weight:600;color:var(--ink-soft)}
+.sh-bill__total{border-top:1px solid var(--cream-200);padding-top:8px;font-size:17px}
+.sh-bill__total dt{color:var(--ink);font-weight:800}
+.sh-sheet__in>.kb-btn{width:100%;justify-content:center}
+
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]) .sh-room,:root:not([data-theme="light"]) .sh-cot__room,:root:not([data-theme="light"]) .sh-sheet__cot{filter:brightness(.86)}}
+:root[data-theme="dark"] .sh-room,:root[data-theme="dark"] .sh-cot__room,:root[data-theme="dark"] .sh-sheet__cot{filter:brightness(.86)}
+@media (max-width:900px){
+  .sh-hero{grid-template-columns:1fr;padding-top:16px}
+  .sh-steps{grid-template-columns:1fr}
+}
+@media (max-width:520px){
+  .sh-hero__text h1{font-size:40px}
+  .sh-sheet__in{padding:12px 16px 20px}
+  .sh-sheet{border-radius:28px 28px 0 0;margin-bottom:0;width:100%;max-width:100%}
+}

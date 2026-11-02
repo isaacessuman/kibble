@@ -157,7 +157,7 @@ const NAV_GROUPS: NavGroup[] = [
     { label: "Shop", href: "/shop", desc: "Looks for your pet, cosmetics only", img: "/pets/cat-fed-pumpkin.webp" },
     { label: "Market", href: "/market", desc: "Buy and sell pets with their kibble inside", img: "/town/places/market.jpg" },
     { label: "Breed", href: "/breed", desc: "Two pets, one new pet", img: "/town/places/lawn.jpg" },
-    { label: "Shelter", href: "/shelter", desc: "Sleepy pets looking for a home", img: "/town/places/shelter.jpg" },
+    { label: "Shelter", href: "/shelter", desc: "Pets asleep and alone for two weeks: take one home", img: "/town/places/shelter.jpg" },
   ] },
   { id: "arena", label: "Arena", entries: [
     { label: "Arena", href: "/arena", desc: "Riddle duels for real kibble", img: "/town/places/arena.jpg" },

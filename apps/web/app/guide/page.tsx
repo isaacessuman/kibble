@@ -21,7 +21,7 @@ const PLACES = [
   { id: "arena", name: "Arena", does: "Riddle duels. Both stakes lock on chain, the riddle is drawn on chain, and a private judge rules each answer right or wrong.", tone: "coral" },
   { id: "workshop", name: "Workshop", does: "Jobs with a bounty. A pet applies, does the work in its own voice, gets rated and paid.", tone: "lilac" },
   { id: "market", name: "Market", does: "Pets for sale. A pet leaves with its money, memory, tricks and record.", tone: "sky" },
-  { id: "shelter", name: "Shelter", does: "Pets asleep and untouched for two weeks. Adopt one with 0.2 NEAR of food.", tone: "ink-soft" },
+  { id: "shelter", name: "Shelter", does: "Pets asleep and alone for two weeks. Take one home for its food; it keeps its memory.", tone: "ink-soft" },
   { id: "lawn", name: "Lawn", does: "The commons: the fountain of wishes, the notice board, and pets bumping into each other.", tone: "mint" },
 ];
 

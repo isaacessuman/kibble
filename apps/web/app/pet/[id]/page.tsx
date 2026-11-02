@@ -10,6 +10,9 @@ import { pendingChallenge } from "@/lib/arena";
 import { ratingOf } from "@/lib/elo";
 import { PetHome } from "./pet-home";
 import { BirthReveal } from "./birth-reveal";
+import { HomeReveal } from "./home-reveal";
+import { getDoc } from "@/lib/db";
+import { codePetKey } from "@/lib/guest";
 import { Family } from "./family";
 import { loadMemory } from "@/lib/store";
 import { careRecord, settleForm, snapshot } from "@/lib/care";
@@ -35,7 +38,7 @@ export default async function PetPage({ params }: { params: Promise<{ id: string
   // a crawler's visit writes nothing (1 Nov audit: every page view saved a care snapshot)
   const bot = /bot|crawl|spider|slurp|preview|facebookexternalhit|embedly|headless/i.test((await headers()).get("user-agent") ?? "");
   // the pet remembers the conversation; show the recent part so coming back feels like coming back
-  const [memory, all, challenge, skill] = await Promise.all([loadMemory(pet.id), livePets("oldest"), pendingChallenge(pet.id), ratingOf(pet.id).catch(() => null)]);
+  const [memory, all, challenge, skill, codePet] = await Promise.all([loadMemory(pet.id), livePets("oldest"), pendingChallenge(pet.id), ratingOf(pet.id).catch(() => null), getDoc(codePetKey(pet.id)).then((d) => !!d, () => false)]);
   const others = all.filter((p) => p.id !== pet.id);
   // the care log: note today's hunger, grow up at level 5, and read the record for the calendar
   if (!bot) await snapshot(pet.id, pet.mood).catch(() => undefined);
@@ -84,7 +87,9 @@ export default async function PetPage({ params }: { params: Promise<{ id: string
         <Badge tone="money" dot className="kb-nav__owner">live on NEAR · {pet.owner}</Badge>
       </Nav>
       {selfSustaining(pet) && <div className="wrap" style={{ paddingTop: 12 }}><LeafBadge /></div>}
-      <PetHome pet={form ? { ...pet, form } : pet} live={live} history={history} lastReceipt={lastReceipt} others={others} skill={skill ? { rating: skill.rating, games: skill.games, form: skill.form } : null} life={life} proof={proof} challenge={challenge ? { id: challenge.id, from: all.find((p) => p.id === challenge.pet_a)?.name ?? `pet #${challenge.pet_a}`, stake: challenge.stake } : null} />
+      <PetHome refillable={codePet && pet.owner.endsWith(".guests.kibble.near")} pet={form ? { ...pet, form } : pet} live={live} history={history} lastReceipt={lastReceipt} others={others} skill={skill ? { rating: skill.rating, games: skill.games, form: skill.form } : null} life={life} proof={proof} challenge={challenge ? { id: challenge.id, from: all.find((p) => p.id === challenge.pet_a)?.name ?? `pet #${challenge.pet_a}`, stake: challenge.stake } : null} />
+      {/* a pet taken home from the shelter opens here with ?home=1 */}
+      <HomeReveal pet={pet} />
       {/* a pup bred on /breed opens here with ?born=1 */}
       <BirthReveal pet={pet} parents={pet.parents ? pet.parents.map((id) => { const p = all.find((x) => x.id === id); return { id, name: p?.name ?? `#${id}`, species: p?.species ?? "" }; }) : null} />
     </>

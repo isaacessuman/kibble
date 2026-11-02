@@ -154,3 +154,13 @@ a.den__vital:hover,a.den__vital:focus-visible{background:var(--cream-100)}
 .fam__open{padding:5px 12px;border-radius:999px;background:var(--mint-soft);font-weight:800;font-size:13px}
 .fam__go{gap:8px;flex-wrap:wrap;align-items:center}
 .fam__go .kb-btn{min-height:44px;height:auto;flex:0 0 auto}
+
+/* asleep (the 14-day clock to the shelter), in the shelter, and the shelter's one refill (pet-home.tsx) */
+.den__sleep{display:flex;flex-direction:column;gap:8px;padding:14px 16px;border-radius:20px;background:var(--lilac-soft);border:1px solid var(--cream-200)}
+.den__sleep--shelter{background:var(--gold-soft)}
+.den__sleep-row{display:flex;justify-content:space-between;align-items:baseline;gap:10px;flex-wrap:wrap}
+.den__sleep-bar{display:block;height:8px;border-radius:9px;background:var(--cream-000);overflow:hidden}
+.den__sleep-bar i{display:block;height:100%;border-radius:9px;background:var(--lilac)}
+.den__refill{display:flex;gap:14px;align-items:flex-start;padding:14px 16px;border-radius:20px;background:var(--gold-soft);border:1px solid var(--cream-200)}
+.den__refill-ico{flex:none;width:44px;height:44px;border-radius:50%;display:grid;place-items:center;background:var(--cream-000);font-size:22px}
+.born__room--den{background:var(--cream-100) url(/pets/rooms/den.webp) center 62%/cover}

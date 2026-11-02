@@ -69,7 +69,7 @@ const TABS: Array<{ id: Tab; label: string }> = [{ id: "talk", label: "Talk" }, 
 /** NEAR as people write it: 1 NEAR, 0.05 NEAR (never "1." or trailing zeros). */
 const nearStr = (n: number) => `${+n.toFixed(4)}`;
 
-export function PetHome({ pet: initial, history = [], lastReceipt = null, others = [], challenge = null, skill = null, life = null, proof = null }: { pet: Pet; live?: boolean; history?: Msg[]; lastReceipt?: Receipt | null; others?: Pet[]; challenge?: Challenge | null; skill?: { rating: number; games: number; form?: string } | null; life?: ReactNode; proof?: ReactNode }) {
+export function PetHome({ pet: initial, history = [], lastReceipt = null, others = [], challenge = null, skill = null, life = null, proof = null, refillable = false }: { pet: Pet; live?: boolean; /** a code-adopted guest pet: the shelter fills its bowl once */ refillable?: boolean; history?: Msg[]; lastReceipt?: Receipt | null; others?: Pet[]; challenge?: Challenge | null; skill?: { rating: number; games: number; form?: string } | null; life?: ReactNode; proof?: ReactNode }) {
   const persona = personalityFor(initial.personality);
   const [outfit, setOutfit] = useState<string[]>(initial.outfit ?? []);
   // the pet in real 3D (Isaac, 27 Oct), unless it has none yet or is a ghost; a switch back to its picture
@@ -233,7 +233,7 @@ export function PetHome({ pet: initial, history = [], lastReceipt = null, others
     try {
       const r = await fetch(`/api/pet/${pet.id}/refill`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ token: access.token }) });
       const d = await r.json();
-      if (!r.ok) throw new Error(d.error ?? "The shelter could not help right now");
+      if (!r.ok || !d.ok) throw new Error(d.error ?? "The shelter could not help right now");
       setRefill("done");
       wake();
       router.refresh();
@@ -370,11 +370,40 @@ export function PetHome({ pet: initial, history = [], lastReceipt = null, others
       <div className="den__alerts">
         {isOwner && <FirstDay pet={pet} talked={msgs.some((m) => m.from === "pet")} onFeed={() => setFeeding(true)} challenge={challenge} />}
         {isOwner && challenge && <Strip tone="chain">{challenge.from} has challenged {pet.name} to a riddle duel for {nearStr(Number(BigInt(challenge.stake) / 1_000_000_000_000_000_000n) / 1_000_000)} NEAR. <a href={`/duel/${challenge.id}`}>Accept and watch live</a>.</Strip>}
-        {isOwner && pet.owner?.endsWith(".guests.kibble.near") && kibble <= 2 && refill !== "done" && (
-          <Strip tone="chain">The bowl is nearly empty. A pet adopted with a code gets one refill of 0.1 NEAR from the shelter. <button type="button" className="den__link" onClick={askRefill} disabled={refill === "busy"}>{refill === "busy" ? "Asking the shelter…" : "Ask for it"}</button></Strip>
+        {isOwner && refillable && kibble <= 2 && refill !== "done" && (
+          <div className="den__refill" role="group" aria-label="The shelter's one refill">
+            <span className="den__refill-ico" aria-hidden="true">🥣</span>
+            <div className="stack" style={{ gap: 4, minWidth: 0, flex: 1 }}>
+              <b>The bowl is nearly empty</b>
+              <span className="small muted">{pet.name} was adopted with a code, so the shelter fills its bowl once: 0.1 NEAR, about {fmtInt(Math.floor(0.1 / thoughtNear(level)))} thoughts. After that, feeding is on you. Used 0 of 1.</span>
+              <div className="row" style={{ gap: 8, flexWrap: "wrap" }}>
+                <Button onClick={askRefill} disabled={refill === "busy"}>{refill === "busy" ? "Asking the shelter…" : "Ask the shelter (once)"}</Button>
+                <Button variant="secondary" onClick={() => setFeeding(true)}>Feed it myself</Button>
+              </div>
+            </div>
+          </div>
         )}
+        {refill === "done" && <Strip tone="money">The shelter dropped 0.1 NEAR of kibble into {pet.name}&apos;s bowl. That was its one refill: next time it&apos;s on you.</Strip>}
         {mood === "hungry" && <Strip tone="warn">{pet.name} is hungry. Feed {pet.name} to keep chatting.</Strip>}
-        {mood === "asleep" && <Strip tone="warn">{isGhost({ ...pet, mood }) ? `${pet.name} faded into a ghost after ${pet.quietDays} days with an empty bowl. It drifts on the town lawn and dreams one line a day. Feed ${pet.name} to bring it back, memories and all.` : `${pet.name} is asleep. Feed ${pet.name} to wake it.`}</Strip>}
+        {mood === "asleep" && (pet.abandoned ? (
+          // in the shelter: anyone may take it home; its owner can still feed it to keep it
+          <div className="den__sleep den__sleep--shelter" role="status">
+            <div className="den__sleep-row"><b>{pet.name} is in the shelter</b><span className="small muted">asleep {pet.quietDays ?? 14} days with an empty bowl</span></div>
+            <span className="small muted">Anyone may take {pet.name} home for its food; it keeps its memory. {isOwner ? "Feed it now to keep it yours." : "Its owner can still feed it first."}</span>
+            <div className="row" style={{ gap: 8, flexWrap: "wrap" }}>
+              {!isOwner && <Button href={`/shelter?take=${pet.id}`}>Take {pet.name} home</Button>}
+              <Button variant={isOwner ? "primary" : "secondary"} onClick={() => setFeeding(true)}>Feed {pet.name} to wake it</Button>
+            </div>
+          </div>
+        ) : (
+          // asleep: the 14-day clock to the shelter, and one feed by anyone resets it
+          <div className="den__sleep" role="status">
+            <div className="den__sleep-row"><b>{isGhost({ ...pet, mood }) ? `${pet.name} is a ghost on the lawn` : `${pet.name} is asleep`}</b><span className="small muted">day {Math.min(14, pet.quietDays ?? 0)} of 14</span></div>
+            <span className="den__sleep-bar" role="meter" aria-label="Days asleep before the shelter" aria-valuemin={0} aria-valuemax={14} aria-valuenow={Math.min(14, pet.quietDays ?? 0)}><i style={{ width: `${Math.min(100, ((pet.quietDays ?? 0) / 14) * 100)}%` }} /></span>
+            <span className="small muted">{isGhost({ ...pet, mood }) ? `It faded after ${pet.quietDays} days with an empty bowl and dreams one line a day. ` : "It dreams one line a day. "}On day 14 it goes to the shelter, where anyone may take it home. One feed, by anyone, wakes it and keeps it with {isOwner ? "you" : "its owner"}.</span>
+            <div className="row" style={{ gap: 8, flexWrap: "wrap" }}><Button onClick={() => setFeeding(true)}>Feed {pet.name} to wake it</Button></div>
+          </div>
+        ))}
       </div>
 
       <div className="den__tabs" role="tablist" aria-label={`${pet.name}'s rooms`}>

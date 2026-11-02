@@ -533,6 +533,25 @@ fn an_abandoned_pet_can_be_adopted_from_the_shelter() {
 }
 
 #[test]
+fn the_shelter_lists_only_pets_that_can_leave() {
+    // v17: a pet held for an open Odds market is abandoned but can't change hands, so the shelter doesn't
+    // show it until the hold passes
+    let mut c = setup();
+    let id = mint_for(&mut c, alice(), NEAR);
+    testing_env!(ctx(brain(), 0, 20 * DAY).build());
+    c.fast_forward(id.clone(), 0, true);
+    skip_days(&mut c, &id, 15);
+    testing_env!(ctx(admin(), 1, 20 * DAY).build());
+    c.hold_for_market(id.clone(), U64(21 * DAY));
+    testing_env!(ctx(bob(), 0, 20 * DAY).build());
+    assert!(c.shelter(None).is_empty(), "held: not on the cots");
+    assert!(c.get_pet(id.clone()).unwrap().abandoned, "but abandoned all the same");
+    assert!(panics(&mut c, |c| { testing_env!(ctx(bob(), NEAR / 5, 20 * DAY).build()); c.adopt_abandoned(id.clone()); }), "the adopt call refuses it too");
+    testing_env!(ctx(bob(), 0, 22 * DAY).build());
+    assert_eq!(c.shelter(None).len(), 1, "the hold passed: waiting again");
+}
+
+#[test]
 fn a_guest_can_link_its_pet_to_a_wallet() {
     let mut c = setup();
     let id = mint_for(&mut c, alice(), NEAR);

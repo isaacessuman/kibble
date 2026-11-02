@@ -922,12 +922,14 @@ impl Contract {
         jar.principal == 0 && jar.withdrawing == 0 && self.pockets.get(id).map(|p| p.next_nonce == 0).unwrap_or(true)
     }
 
-    /// Pets waiting in the shelter.
+    /// Pets waiting in the shelter: the ones `adopt_abandoned` would take (v17: a pet still in a duel or a
+    /// job, or held for an open market, is left out rather than shown with a button that fails).
     pub fn shelter(&self, limit: Option<u32>) -> Vec<PetView> {
         let now = env::block_timestamp();
+        let holds: LookupMap<TokenId, u64> = LookupMap::new(StorageKey::MarketHold);
         self.pets
             .iter()
-            .filter(|(id, p)| p.is_abandoned(now) && self.shelterable(id))
+            .filter(|(id, p)| p.is_abandoned(now) && self.shelterable(id) && p.locked == 0 && holds.get(*id).is_none_or(|until| *until <= now))
             .map(|(id, p)| self.decorate(id, p.view(id, now)))
             .take(limit.unwrap_or(40) as usize)
             .collect()

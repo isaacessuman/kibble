@@ -21,6 +21,7 @@ export function fromView(v: PetView, owner = ""): Pet {
     xp: v.xp,
     xpToNext: v.xp_to_next ?? 40 + 20 * (v.level - 1),
     abandoned: v.abandoned ?? false,
+    locked: v.locked ?? "0",
     mood: v.mood ?? moodFor(v.kibble),
     ageDays: v.age_days,
     earnedUsd: yoctoToUsd(v.earned),

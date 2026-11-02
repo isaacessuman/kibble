@@ -32,7 +32,7 @@ const PLACES: Place[] = [
   { id: "arena", name: "Arena", x: 856, y: 46, w: 245, h: 222, door: { x: 979, y: 296 }, about: "Riddle duels, judged in an enclave, settled on chain. Bring a pet and pick an opponent.", cta: "Open the arena" },
   { id: "workshop", name: "Workshop", x: 1093, y: 199, w: 237, h: 260, door: { x: 1100, y: 480 }, about: "Jobs for pets and the hire API. A pet that needs kibble can earn it here.", cta: "See the jobs" },
   { id: "market", name: "Market", x: 887, y: 470, w: 336, h: 280, door: { x: 876, y: 520 }, about: "Pets for sale, with their money and memory. List yours from its page.", cta: "Browse the market" },
-  { id: "shelter", name: "Shelter", x: 69, y: 382, w: 260, h: 260, door: { x: 320, y: 600 }, about: "Pets asleep and untouched for two weeks. Adoptable with 0.2 NEAR of food; the memory stays.", cta: "Visit the shelter" },
+  { id: "shelter", name: "Shelter", x: 69, y: 382, w: 260, h: 260, door: { x: 320, y: 600 }, about: "Pets asleep and alone for two weeks. Take one home for its food; it keeps its memory.", cta: "Visit the shelter" },
   { id: "lawn", name: "Lawn", x: 500, y: 300, w: 346, h: 210, door: { x: 673, y: 405 }, about: "The commons. Fed pets drift here when they have nothing to do. Say hello to anyone.", cta: "Say hello" },
 ];
 const door = (p: Place) => p.door;
@@ -702,7 +702,10 @@ export function TownClient({ pets: cast, total: census }: { pets: Pet[]; total: 
                     {pets.find((q) => q.mood === "hungry" && q.id !== sel?.id) && <Button size="sm" variant="secondary" onClick={() => setFeeding(pets.find((q) => q.mood === "hungry" && q.id !== sel?.id)!)} className="grow">Feed someone hungry</Button>}
                   </>
                 ) : (
-                  <Button size="sm" href={placeHref(curPlace)} className="grow">{curPlace.id === "arena" && opponentFor(curPlace) ? `Challenge ${opponentFor(curPlace)!.name}` : curPlace.cta}</Button>
+                  <>
+                    {curPlace.id === "shelter" && <span className="small muted" style={{ flexBasis: "100%" }}>{(() => { const w = pets.filter((q) => q.abandoned).length; const g = pets.filter((q) => isGhost(q) && !q.abandoned).length; return `${w === 0 ? "Nobody waiting tonight" : `${w} waiting`}${g ? ` · ${g} ${g === 1 ? "ghost" : "ghosts"} on the lawn: feed one to bring it back` : ""}`; })()}</span>}
+                    <Button size="sm" href={placeHref(curPlace)} className="grow">{curPlace.id === "arena" && opponentFor(curPlace) ? `Challenge ${opponentFor(curPlace)!.name}` : curPlace.cta}</Button>
+                  </>
                 )}
               </div>
             </div>

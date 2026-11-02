@@ -21,6 +21,8 @@ export type Pet = {
   xp: number;
   xpToNext: number;
   abandoned: boolean;
+  /** NEAR locked in a duel or a job (yocto, as a string): such a pet can't leave the shelter yet */
+  locked?: string;
   mood: Mood;
   ageDays: number;
   earnedUsd: number;
