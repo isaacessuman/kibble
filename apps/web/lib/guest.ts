@@ -13,7 +13,7 @@ import { NETWORK, PETS, ARENA, NAME_TAKEN, accountState, accessKeyState, adoptio
 /** What a guest's pets key may call. buy_look and equip_look (28 Oct): bowl shopping is the owner's own
     signature now, never the server's; the relayer pays the gas (app/api/relay ALLOWED). */
 // (no "retire": the contract refuses it for guest owners and it needs 1 yocto, which a relayed call can't carry)
-export const PETS_GUEST_METHODS = ["link_owner", "set_outfit", "set_stud_fee", "buy_look", "equip_look"];
+export const PETS_GUEST_METHODS = ["link_owner", "set_outfit", "set_stud_fee", "buy_look", "equip_look", "save", "unsave", "gift_from_bowl", "set_orders", "clear_orders"];
 
 export const PLAYERS = process.env.PLAYERS_ACCOUNT ?? "players.kibble.near";
 /** The sponsor: a small account whose only job is to create guest accounts and mint their pets.
@@ -135,7 +135,7 @@ export async function sponsorAdoption(accountId: string, name: string, petsKey: 
     .createAccount(accountId)
     .transfer(accountId, ACCOUNT_FUND)
     .addKey(petsKey, { type: "functionCall", receiverId: PETS, methodNames: PETS_GUEST_METHODS, allowance: "0.25 NEAR" })
-    .addKey(arenaKey, { type: "functionCall", receiverId: ARENA, methodNames: ["create_duel", "accept_duel", "cancel_duel", "apply", "decline_duel", "cancel_accepted"], allowance: "0.25 NEAR" })
+    .addKey(arenaKey, { type: "functionCall", receiverId: ARENA, methodNames: ["create_duel", "accept_duel", "cancel_duel", "apply", "decline_duel", "cancel_accepted", "run_feed", "set_auto_accept"], allowance: "0.25 NEAR" })
     .send();
 
   // 2. The pet, minted to the new account with sponsored kibble.

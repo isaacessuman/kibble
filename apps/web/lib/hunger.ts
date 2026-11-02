@@ -26,7 +26,7 @@ import { republishPending } from "./nearfs";
 const PING_GAP = 12 * 60 * 60 * 1000;
 type Mark = { at: number };
 
-export const HOURLY_STEPS = ["savings", "pets", "pings", "odds", "expire", "prune", "rivals", "stats", "riddles", "riddlestats", "ledger", "elo", "oddsriddle", "orders"] as const;
+export const HOURLY_STEPS = ["savings", "pets", "pings", "odds", "expire", "prune", "rivals", "stats", "riddles", "riddlestats", "ledger", "elo", "oddsriddle", "orders", "feeds"] as const;
 export type HourlyStep = (typeof HOURLY_STEPS)[number];
 
 /** One step of the hourly check. The background town clock calls them one request at a time, so
@@ -91,6 +91,11 @@ export async function hourlyStep(step: HourlyStep, now = Date.now()): Promise<Re
       // standing orders (lib/orders.ts): the rules owners signed, run under the contract's own checks
       const { ordersTick } = await import("./orders");
       return { orders: await ordersTick(now) };
+    }
+    case "feeds": {
+      // hired errands (lib/hired.ts): the arena feeds the pets whose sitters' day is due
+      const { feedsTick } = await import("./hired");
+      return { feeds: await feedsTick(now) };
     }
     case "oddsriddle":
       return { oddsriddle: await riddleSettleTick(now) };

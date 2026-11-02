@@ -23,10 +23,11 @@ const ALLOWED: Record<string, Set<string>> = {
   // buy_look and equip_look (28 Oct): a guest shops from its pet's bowl with its own key, never through the
   // server's (only on the pets keys of guests made since; older keys are refused on chain)
   // "retire" is refused for guest owners by the contract: the relayer doesn't pay gas for a call that always fails
-  [PETS]: new Set(["link_owner", "set_outfit", "set_stud_fee", "buy_look", "equip_look"]),
+  // errands (2 Nov, pets v18): a guest's own savings, gifts and standing orders, signed with its key (0 deposit for guests)
+  [PETS]: new Set(["link_owner", "set_outfit", "set_stud_fee", "buy_look", "equip_look", "save", "unsave", "gift_from_bowl", "set_orders", "clear_orders"]),
   // decline_duel and cancel_accepted: a guest can turn a challenge down, and end a duel stuck accepted
   // for a day (both are on the arena keys of guests made since 26 Oct; older keys are refused on chain)
-  [ARENA]: new Set(["create_duel", "accept_duel", "cancel_duel", "apply", "decline_duel", "cancel_accepted"]),
+  [ARENA]: new Set(["create_duel", "accept_duel", "cancel_duel", "apply", "decline_duel", "cancel_accepted", "run_feed", "set_auto_accept"]),
 };
 const GUEST_SUFFIXES = [".guests.kibble.near", ".players.kibble.near"];
 const RPC = process.env.NEAR_RPC_URL ?? "https://rpc.mainnet.fastnear.com";

@@ -58,6 +58,8 @@ export type Job = {
   id: number; poster: string; kind: string; brief_hash: string; bounty: string;
   status: "open" | "assigned" | "delivered" | "accepted" | "refunded"; applicants: string[]; assigned: string | null;
   output_hash: string | null; revisions: number; rating: number | null; created_at: number;
+  /** a feed-daily errand (arena feed-daily release, 2 Nov): who gets fed, how much, how often, how far along */
+  feed?: { target_pet: string; per_feed: string; tip: string; days: number; fed: number; last_at: number } | null;
 };
 export type Listing = { pet_id: string; seller: string; price: string; approval_id: number; listed_at: number };
 

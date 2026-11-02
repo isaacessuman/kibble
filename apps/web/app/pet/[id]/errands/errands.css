@@ -76,3 +76,16 @@
 @media (max-width:520px){.er-purses{grid-template-columns:1fr 1fr}.er-purse:last-child{grid-column:1/-1}}
 @media (prefers-color-scheme:dark){:root:not([data-theme="light"]) .er-room img.er-room__bg{filter:brightness(.86)}}
 :root[data-theme="dark"] .er-room img.er-room__bg{filter:brightness(.86)}
+.er-num{width:72px;min-height:32px;padding:2px 8px;font-size:13px;display:inline-block;margin:0 4px}
+/* errands wanted: slips on the corkboard; a hired errand's beads */
+.er-board{display:flex;flex-direction:column;gap:12px}
+.er-slip{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:14px;padding:16px 18px;border-radius:22px;background:var(--cream-000);border:1px solid var(--cream-200);align-items:start}
+.er-slip__top{display:flex;flex-direction:column;gap:6px;min-width:0}
+.er-slip__title{font-family:var(--font-display);font-size:20px;font-weight:600;color:var(--ink);text-decoration:none;overflow-wrap:anywhere}
+.er-slip__title:hover{text-decoration:underline}
+.er-slip__side{display:flex;flex-direction:column;align-items:flex-end;gap:6px}
+.er-slip__pet{width:56px;height:56px;object-fit:contain}
+.er-beads{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.er-bead{width:28px;height:28px;border-radius:50%;display:grid;place-items:center;font-size:12px;font-weight:800;background:var(--cream-200);color:var(--ink-soft)}
+.er-bead.is-done{background:var(--mint);color:#fff}
+@media (max-width:640px){.er-slip{grid-template-columns:1fr}.er-slip__side{flex-direction:row;flex-wrap:wrap;align-items:center}}

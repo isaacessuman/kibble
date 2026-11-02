@@ -1,0 +1,67 @@
+import "server-only";
+import { ARENA, near } from "./near";
+import { arenaCall, getJob, jobsByStatus, readBrief, readJobText, storeBrief, type Job } from "./arena";
+import { addEvent } from "./store";
+import { getDoc, putDoc } from "./db";
+
+/* Hired errands (Errands v2, 2 Nov): another owner pays a sitter pet to feed their pet daily from escrow.
+   The arena's feed-daily release holds the money and does each feed itself (`run_feed`); the clock calls it
+   when a day is due; the sitter's diary gets a line per feed with the transaction. Until the release is on
+   mainnet `feedDailyAvailable` is false and the board shows only text jobs. */
+
+export const FEED_DAILY = "feed_daily";
+export type Wanted = { job: Job; kind: string; brief: string | null; output: string | null; target?: { id: string; name: string } };
+
+export async function feedDailyAvailable(): Promise<boolean> {
+  try { await near().view(ARENA, "feed_jobs_due", { now: String(BigInt(Date.now()) * 1_000_000n) }); return true; } catch { return false; }
+}
+
+/** Everything on the board: open, in progress and done, newest first, with the brief and the feed target. */
+export async function wantedBoard(): Promise<Wanted[]> {
+  const lists = await Promise.all((["open", "assigned", "delivered", "accepted"] as Job["status"][]).map((s) => jobsByStatus(s).catch(() => [] as Job[])));
+  const jobs = lists.flat().sort((a, b) => b.id - a.id);
+  return Promise.all(jobs.map(async (job) => {
+    const text = (await readJobText(job.id)) ?? (await readBrief(job.brief_hash));
+    const target = job.feed ? { id: job.feed.target_pet, name: ((await near().view("pets.kibble.near", "get_pet", { pet_id: job.feed.target_pet }).catch(() => null)) as { name?: string } | null)?.name ?? `#${job.feed.target_pet}` } : undefined;
+    return { job, kind: job.feed ? FEED_DAILY : text?.kind || job.kind, brief: text?.brief ?? null, output: text?.output ?? null, target };
+  }));
+}
+
+/** The brief record for a feed-daily errand: plain words, hashed like any brief, so the chain's brief_hash
+    points at something a person can read. */
+export async function storeFeedBrief(targetName: string, targetId: string, perFeedNear: number, days: number, tipNear: number) {
+  const brief = `Feed ${targetName} (#${targetId}) ${perFeedNear} NEAR every day for ${days} days. The sitter gets ${tipNear} NEAR per feed done.`;
+  return storeBrief(FEED_DAILY, brief);
+}
+
+/** The clock's step: every feed-daily errand whose day is due gets its feed sent by the arena. */
+export async function feedsTick(now = Date.now(), budgetMs = 40_000): Promise<string> {
+  if (!(await feedDailyAvailable())) return "feeds: not on this arena yet";
+  const due = (await near().view(ARENA, "feed_jobs_due", { now: String(BigInt(now) * 1_000_000n) }).catch(() => [])) as number[];
+  let ran = 0, failed = 0;
+  for (const id of due.slice(0, 20)) {
+    if (Date.now() - now > budgetMs) break;
+    // one try per job per hour: a failure (the target retired, the sitter sold) waits for the owner, not a loop
+    const mark = await getDoc<{ at: number }>(`misc-feedrun-${id}`).catch(() => null);
+    if (mark && now - mark.at < 50 * 60_000) continue;
+    await putDoc(`misc-feedrun-${id}`, "misc", { at: now }).catch(() => undefined);
+    try {
+      const out = (await arenaCall<{ transaction?: { hash?: string } }>("run_feed", { job_id: id }, "150 Tgas")) ?? {};
+      const job = await getJob(id).catch(() => null);
+      if (job?.feed && job.assigned) {
+        const hash = out.transaction?.hash ?? "";
+        await addEvent(job.assigned, { kind: "errand", at: Date.now(), text: `Pet-sitting for ${job.poster.split(".")[0]}: I fed pet #${job.feed.target_pet} ${Number(BigInt(job.feed.per_feed) / 10n ** 18n) / 1e6} NEAR, day ${job.feed.fed} of ${job.feed.days}. The tip is in my bowl.`, ref: `feedjob-${id}-${job.feed.fed}${hash ? `-${hash}` : ""}` }).catch(() => undefined);
+      }
+      ran++;
+    } catch { failed++; }
+  }
+  return `feeds: due ${due.length}, ran ${ran}, failed ${failed}`;
+}
+
+/** A hired errand's receipts: the sitter's diary lines for this job, newest first. */
+export async function feedReceipts(job: Job): Promise<Array<{ day: number; at: number; tx: string | null }>> {
+  if (!job.feed || !job.assigned) return [];
+  const { loadMemory } = await import("./store");
+  const m = await loadMemory(job.assigned).catch(() => null);
+  return (m?.events ?? []).filter((e) => e.ref?.startsWith(`feedjob-${job.id}-`)).map((e) => { const parts = e.ref!.split("-"); return { day: Number(parts[2]), at: e.at, tx: parts[3] ?? null }; }).sort((a, b) => b.day - a.day);
+}

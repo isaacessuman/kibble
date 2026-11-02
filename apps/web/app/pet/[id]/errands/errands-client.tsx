@@ -8,6 +8,7 @@ import { cachedToken, guestOwnerToken, walletOwnerToken } from "@/lib/chat-auth"
 import { loadSession } from "@/lib/session";
 import { PETS } from "@/lib/guest-sign";
 import { ERRANDS, fmt, type ErrandKind, type Plan, type Purse } from "@/lib/errand-plan";
+import { OrdersCard } from "./orders-card";
 import "./errands.css";
 
 /* Errands, "Clay Den Desk" (Isaac, 2 Nov): the pet at its desk, three purses, "Ask {name} to…", the approval
@@ -159,7 +160,7 @@ export function ErrandsClient({ pet }: { pet: Pet }) {
         <div className="er-head">
           <span className="label" style={{ color: "var(--kibble-deep)" }}>Errands</span>
           <h1 className="display-lg">{pet.name} does chain chores for you.</h1>
-          <p className="body muted">Ask in a sentence. {pet.name} explains what will move, you sign once, it does the rest and files the receipt in its diary. Nothing moves without your signature.</p>
+          <p className="body muted">Ask in a sentence. {pet.name} explains what will move, you sign once, it does the rest and files the receipt in its diary. Nothing moves without your signature. <a href="/errands/wanted" className="den__link" style={{ padding: 0 }}>Errands other owners pay for →</a></p>
           <div className="er-purses">
             <a className="er-purse" href={`/pet/${pet.id}/ledger`}><i aria-hidden="true">🥣</i><span className="er-purse__lbl">Bowl</span><b>{p ? `${fmt(p.bowlNear, 3)} NEAR` : "…"}</b><small>pays for thoughts</small></a>
             <a className="er-purse" href={`/pet/${pet.id}#life`}><i aria-hidden="true">🫙</i><span className="er-purse__lbl">Jar</span><b>{p ? `${fmt(p.jarNear, 2)} NEAR` : "…"}</b><small>{p ? `${fmt(p.rate * 100, 1)}% a year` : "savings"}</small></a>
@@ -196,16 +197,7 @@ export function ErrandsClient({ pet }: { pet: Pet }) {
             ); })}
           </div>
         </div>
-        <div className="er-card">
-          <div className="row" style={{ justifyContent: "space-between", alignItems: "center" }}><h2 className="display-sm">Standing orders</h2><span className="er-soon">coming with pets v18</span></div>
-          <span className="small muted">Rules {pet.name} follows on its own, enforced by the contract, with a daily budget you set.</span>
-          <div className="er-rules">
-            {[["Top up the bowl from the jar when it runs low", "up to 0.2 NEAR a day"], ["Take duels up to 0.1 NEAR", "2 a day · already on chain as auto-accept"], ["Put anything above 2 NEAR in the jar", "once a day"], ["Sit out Sundays", "no tournament seat"]].map(([r, b]) => (
-              <div className="er-rule" key={r}><span>{r}<small>{b}</small></span><button type="button" className="er-toggle" role="switch" aria-checked="false" aria-label={r} disabled /></div>
-            ))}
-          </div>
-          <button type="button" className="er-stamp" disabled>PAUSE ALL</button>
-        </div>
+        <OrdersCard petId={pet.id} petName={pet.name} isOwner={!!isOwner} isGuest={/\.(guests|players)\.kibble\.near$/.test(pet.owner)} />
       </div>
 
       <dialog ref={sheet} className="er-sheet" onClose={() => { if (phase === "ready") { setPrepared(null); setPhase(""); } }} aria-labelledby="er-sheet-title">
