@@ -87,13 +87,17 @@ export default function Adopt() {
       const before = ((await (await fetch(`/api/pets/of?account=${encodeURIComponent(account)}`)).json()) as { pets?: Array<{ id: string }> }).pets ?? [];
       const outcome = (await wallet.call(PETS, "mint", { name: name.trim() }, (mintYocto + BigInt(nearToYocto(food))).toString(), "60000000000000")) as { transaction?: { hash?: string } } | undefined;
       // the new pet is the one that was not there before
-      let mine: Array<Rolled & { id: string }> = [];
+      let mine: Array<Partial<Rolled> & { id: string; name: string; species: Rolled["species"]; palette: string; kibble: number }> = [];
       for (let i = 0; i < 6 && !mine.some((p) => !before.some((b) => b.id === p.id)); i++) {
         await new Promise((r) => setTimeout(r, 1500));
-        mine = (((await (await fetch(`/api/pets/of?account=${encodeURIComponent(account)}`)).json()) as { pets?: Array<Rolled & { id: string }> }).pets ?? []);
+        mine = (((await (await fetch(`/api/pets/of?account=${encodeURIComponent(account)}`)).json()) as { pets?: typeof mine }).pets ?? []);
       }
-      const pet = mine.filter((p) => !before.some((b) => b.id === p.id)).sort((a, b) => Number(b.id) - Number(a.id))[0];
-      if (!pet) throw new Error("The mint went through but the pet has not shown up yet. Open My pets in a moment.");
+      const found = mine.filter((p) => !before.some((b) => b.id === p.id)).sort((a, b) => Number(b.id) - Number(a.id))[0];
+      if (!found) throw new Error("The mint went through but the pet has not shown up yet. Open My pets in a moment.");
+      // /api/pets/of gives the app's shape (personality, trait); the born screen reads the contract's
+      // (personality_id, rare_trait), as the code and Stars paths return it
+      const raw = found as unknown as { personality?: string; trait?: string | null };
+      const pet: Rolled = { id: found.id, name: found.name, species: found.species, palette: found.palette, personality_id: found.personality_id ?? raw.personality ?? "", rare_trait: found.rare_trait ?? raw.trait ?? "none", kibble: found.kibble };
       fetch(`/api/pet/${pet.id}/welcome`, { method: "POST" }).catch(() => undefined);
       setRolled({ pet, accountId: account, mintTx: outcome?.transaction?.hash ?? "" });
     } catch (e) {

@@ -97,11 +97,12 @@ export async function adoptAsGuest(opts: { nick: string; name: string; petsKey: 
 
 export async function sponsorAdoption(accountId: string, name: string, petsKey: string, arenaKey: string): Promise<GuestResult> {
   // the sponsor must be able to pay for this one before anything is created
-  const sponsorBalance = Number(await near().getBalance(SPONSOR).catch(() => "0"));
-  if (!(sponsorBalance >= 0.5)) throw new Error("Sponsored adoptions are paused for a moment while the shelter is topped up. Choose 'My wallet' to mint one with your own NEAR.");
-
   // the mint's price is read first, so a failed read can't leave an account without its pet
   const price = await adoptionPrice();
+  // enough for the whole adoption (the account's fund, the mint and its food, gas), never just the first step
+  const need = 0.1 + Number((price.mintFee + price.minFood) / 10n ** 18n) / 1e6 + 0.05;
+  const sponsorBalance = Number(await near().getBalance(SPONSOR).catch(() => "0"));
+  if (!(sponsorBalance >= need)) throw new Error("Sponsored adoptions are paused for a moment while the shelter is topped up. Choose 'My wallet' to mint one with your own NEAR.");
   const mintDeposit = yoctoToNearString(price.mintFee + price.minFood);
 
   // 1. The account, paid by the sponsor, with two restricted keys and no full key.

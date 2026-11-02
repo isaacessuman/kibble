@@ -36,6 +36,8 @@ export async function POST(req: Request) {
   } catch (e) {
     const message = e instanceof Error ? e.message : "Something went wrong";
     const status = /adoption code/.test(message) ? 403 : /sponsored pets have|Slow down|Too many/.test(message) ? 429 : /taken|Nickname|format|paused|Name/.test(message) ? 400 : 500;
-    return NextResponse.json({ error: message }, { status });
+    // a 500 is ours (a key, a node, a timeout): its words stay in the log, not on the page
+    if (status === 500) console.error("guest adoption", message);
+    return NextResponse.json({ error: status === 500 ? "Something went wrong on our side. Try again in a minute; if it keeps failing, ask in @PlayKibbleBot." : message }, { status });
   }
 }
