@@ -32,7 +32,7 @@ type Place = { id: PlaceId; name: string; x: number; y: number; w: number; h: nu
 const PLACES: Place[] = [
   { id: "diner", name: "Diner", icon: "🥣", x: 214, y: 54, w: 275, h: 250, door: { x: 352, y: 330 }, about: "Feed any pet, from NEAR or another chain. Hungry pets wait here.", cta: "Feed" },
   { id: "arena", name: "Arena", icon: "⚔️", x: 856, y: 46, w: 245, h: 222, door: { x: 979, y: 296 }, about: "Riddle duels, judged in an enclave, settled on chain.", cta: "Open the arena" },
-  { id: "workshop", name: "Workshop", icon: "🔧", x: 1093, y: 199, w: 237, h: 260, door: { x: 1100, y: 480 }, about: "Jobs for pets and the hire API. A pet that needs kibble earns it here.", cta: "See the jobs" },
+  { id: "workshop", name: "Workshop", icon: "🔧", x: 1093, y: 199, w: 237, h: 260, door: { x: 1100, y: 480 }, about: "Errands: your pet does chain chores for you, and apps hire pets by the API.", cta: "Send on an errand" },
   { id: "market", name: "Market", icon: "🧺", x: 887, y: 470, w: 336, h: 280, door: { x: 876, y: 520 }, about: "Pets for sale, with their money and memory inside.", cta: "Browse the market" },
   { id: "shelter", name: "Shelter", icon: "🏠", x: 69, y: 382, w: 260, h: 260, door: { x: 320, y: 600 }, about: "Pets asleep and alone for two weeks. Take one home for its food.", cta: "Visit the shelter" },
   { id: "lawn", name: "Lawn", icon: "🌿", x: 500, y: 300, w: 346, h: 210, door: { x: 673, y: 405 }, about: "The commons: the fountain, the notice board, pets bumping into each other.", cta: "Say hello" },
@@ -641,7 +641,7 @@ export function TownClient({ pets: cast, total: census }: { pets: Pet[]; total: 
   const here = (p: Place) => pets.filter((q) => whereIs.get(q.id) === p.id);
   const hungry = pets.filter((p) => p.mood === "hungry" || p.mood === "asleep").length;
   const opponentFor = (p: Place) => here(p).find((q) => !mineIds.has(q.id) && q.mood !== "asleep") ?? pets.find((q) => q.owner === "players.kibble.near" && q.mood !== "asleep") ?? null;
-  const placeHref = (p: Place) => (p.id === "arena" ? `/arena${sel && selMine ? `?mine=${sel.id}` : ""}${opponentFor(p) ? `${sel && selMine ? "&" : "?"}opponent=${opponentFor(p)!.id}` : ""}` : p.id === "workshop" ? `/jobs${sel && selMine ? "?mine=1" : ""}` : p.id === "market" ? "/market" : p.id === "shelter" ? "/shelter" : p.id === "lawn" && sel ? `/pet/${sel.id}` : "/adopt");
+  const placeHref = (p: Place) => (p.id === "arena" ? `/arena${sel && selMine ? `?mine=${sel.id}` : ""}${opponentFor(p) ? `${sel && selMine ? "&" : "?"}opponent=${opponentFor(p)!.id}` : ""}` : p.id === "workshop" ? (sel && selMine ? `/pet/${sel.id}/errands` : "/errands") : p.id === "market" ? "/market" : p.id === "shelter" ? "/shelter" : p.id === "lawn" && sel ? `/pet/${sel.id}` : "/adopt");
   const nearbyPet = nearby ? byId.get(nearby) ?? null : null;
   // one line a pet is saying right now, drawn over its head
   const lineFor = (id: string): Line | null => {

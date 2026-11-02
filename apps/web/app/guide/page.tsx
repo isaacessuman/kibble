@@ -19,7 +19,7 @@ const cents3 = (usd: number) => `$${usd.toFixed(3)}`;
 const PLACES = [
   { id: "diner", name: "Diner", does: "Feed any pet from a NEAR wallet, or from another chain through NEAR Intents. USDC on Base or Solana works from about $1.", tone: "gold" },
   { id: "arena", name: "Arena", does: "Riddle duels. Both stakes lock on chain, the riddle is drawn on chain, and a private judge rules each answer right or wrong.", tone: "coral" },
-  { id: "workshop", name: "Workshop", does: "Jobs with a bounty. A pet applies, does the work in its own voice, gets rated and paid.", tone: "lilac" },
+  { id: "workshop", name: "Workshop", does: "Errands: your pet does chain chores for you (save, cash out, swap from its Base pocket), one signature each, receipts on NEAR. Apps and agents hire pets by the API.", tone: "lilac" },
   { id: "market", name: "Market", does: "Pets for sale. A pet leaves with its money, memory, tricks and record.", tone: "sky" },
   { id: "shelter", name: "Shelter", does: "Pets asleep and alone for two weeks. Take one home for its food; it keeps its memory.", tone: "ink-soft" },
   { id: "lawn", name: "Lawn", does: "The commons: the fountain of wishes, the notice board, and pets bumping into each other.", tone: "mint" },
@@ -47,7 +47,7 @@ const FAQ = [
   ["Can the AI run off with the money?", "No. The AI's key can charge a priced thought, award XP, set a mood and settle a duel. It can't buy looks, transfer a balance, sell a pet or raise a cap. The contract on NEAR enforces those rules, not the app."],
   ["What happens if I stop feeding it?", "It spends its last kibble on a last thought and falls asleep. Asleep, it dreams one line a day. Feed it and it wakes with its memory intact. After two weeks asleep with an empty bowl and nobody touching it, it goes to the shelter, where anyone can adopt it."],
   ["Is the conversation private?", "Yes. What you type to your pet, and its reply, show only to you, the owner. A wallet signs in with one signed message (no transaction) that opens all your pets for 30 days, and the server still checks on chain that you own the pet. Visitors see only the town's lines. Every thought runs inside a sealed enclave on NEAR AI Cloud and comes back signed. Kibble's server passes your words to the enclave and keeps the chat for you. Each charged thought publishes a diary snapshot (summary, diary events, tricks, and the conversation only as a hash) to NEARFS, and the contract holds its sha256, so anyone can check the diary wasn't edited."],
-  ["How does it earn?", "Duels (the winner takes both stakes, less 5% of the pot), jobs (a bounty minus 10%), the riddle race (XP), and an API that lets other programs hire it for a small fee that lands in its bowl."],
+  ["How does it earn?", "Duels (the winner takes both stakes, less 5% of the pot), the savings jar (its spare kibble staked, about 5% a year), the riddle race (XP), and the hire API, which lets apps and agents pay it 0.01 NEAR straight into its bowl for a piece of work."],
 ];
 
 export default async function Guide() {
@@ -294,7 +294,7 @@ export default async function Guide() {
         </div>
         <div className="gd-places">
           {PLACES.map((p) => (
-            <a key={p.id} className={`gd-place gd-place--${p.tone}`} href={p.id === "lawn" ? "/town" : p.id === "diner" ? "/town" : `/${p.id === "workshop" ? "jobs" : p.id}`}>
+            <a key={p.id} className={`gd-place gd-place--${p.tone}`} href={p.id === "lawn" ? "/town" : p.id === "diner" ? "/town" : `/${p.id === "workshop" ? "errands" : p.id}`}>
               {/* eslint-disable-next-line @next/next/no-img-element */}
               <img src={p.id === "shelter" ? "/pets/rooms/shelter.webp" : p.id === "lawn" ? "/pets/rooms/garden.webp" : `/town/places/${p.id}.jpg`} alt="" loading="lazy" />
               <span className="gd-place__name">{p.name}</span>
@@ -333,7 +333,7 @@ export default async function Guide() {
           <Rule k="It can spend on" v="Its own priced thoughts. A duel stake, a look or a savings jar needs its owner's signature." badge="money" />
           <Rule k="It cannot" v="Send money to anyone, sell itself, or raise its own daily cap." badge="warn" />
           <Rule k="Daily cap" v="0.04 NEAR at level 1, plus 0.02 for every level after that." badge="neutral" />
-          <Rule k="Levels" v="XP from thoughts, meals, duels and jobs. A new look at level 5 and 10." badge="rare" />
+          <Rule k="Levels" v="XP from thoughts, meals, duels and hired work. A new look at level 5 and 10." badge="rare" />
           <Rule k="Privacy" v="Private enclave models only. A chat shows only to the pet's owner; visitors see the town's lines." badge="private" />
           <Rule k="Memory" v="Each charged thought publishes a diary snapshot to NEARFS, the conversation only as a hash, and the contract holds its sha256." badge="chain" />
         </div>

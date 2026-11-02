@@ -1,0 +1,21 @@
+/* Hire a pet (the API for people and agents), Clay Den Desk tones. */
+.hi{display:flex;flex-direction:column;gap:22px;padding-top:28px;padding-bottom:80px}
+.hi-head{display:flex;flex-direction:column;gap:10px;max-width:70ch}
+.hi-head h1,.hi-head p{margin:0}
+.hi-steps{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+.hi-steps li{display:flex;gap:12px;padding:14px 16px;border-radius:20px;background:var(--cream-000);border:1px solid var(--cream-200);min-width:0}
+.hi-steps li>b{flex:none;width:30px;height:30px;border-radius:50%;display:grid;place-items:center;background:var(--kibble);color:var(--on-kibble,#fff)}
+.hi-steps span{font-size:14px;line-height:1.45;min-width:0;overflow-wrap:anywhere}
+.hi-steps code,.hi-kinds code{font-family:var(--font-mono,ui-monospace,monospace);font-size:12px;background:var(--cream-100);padding:1px 5px;border-radius:6px}
+.hi-grid{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr);gap:16px;align-items:start}
+.hi-card{display:flex;flex-direction:column;gap:10px;padding:16px 18px;border-radius:24px;background:var(--cream-000);border:1px solid var(--cream-200);min-width:0}
+.hi-card h2{margin:0}
+.hi-code{margin:0;padding:14px;border-radius:14px;background:var(--ink);color:var(--cream-000);font-family:var(--font-mono,ui-monospace,monospace);font-size:12.5px;line-height:1.5;overflow-x:auto;white-space:pre}
+.hi-kinds{margin:0;padding:0;list-style:none;display:flex;flex-direction:column;gap:6px}
+.hi-pets{display:flex;flex-direction:column;gap:12px}
+.hi-pets h2{margin:0}
+.hi-pets__row{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px}
+.hi-pet{display:flex;flex-direction:column;align-items:center;gap:2px;padding:12px;border-radius:20px;background:var(--cream-000);border:1px solid var(--cream-200);color:var(--ink);text-decoration:none;text-align:center}
+.hi-pet img{width:84px;height:84px;object-fit:contain}
+.hi-pet:hover{border-color:var(--kibble)}
+@media (max-width:820px){.hi-steps,.hi-grid{grid-template-columns:1fr}}

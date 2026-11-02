@@ -4,7 +4,7 @@ import { getPetsPage, getTotalPets, type PetView } from "./near";
 import { fromView } from "./live";
 import { formsIndex, settleForm, snapshot } from "./care";
 import { chatOwns, sendPing, subscriptions, telegramConfigured } from "./telegram";
-import { tickSavings } from "./savings";
+import { tickSavings, jarOf, toNear } from "./savings";
 import { oddsTick, riddleSettleTick } from "./odds-ops";
 import { expireStaleChallenges, openDuels } from "./arena";
 import { notifyChallenge } from "./duel-notify";
@@ -26,7 +26,7 @@ import { republishPending } from "./nearfs";
 const PING_GAP = 12 * 60 * 60 * 1000;
 type Mark = { at: number };
 
-export const HOURLY_STEPS = ["savings", "pets", "pings", "odds", "expire", "prune", "rivals", "stats", "riddles", "riddlestats", "ledger", "elo", "oddsriddle"] as const;
+export const HOURLY_STEPS = ["savings", "pets", "pings", "odds", "expire", "prune", "rivals", "stats", "riddles", "riddlestats", "ledger", "elo", "oddsriddle", "orders"] as const;
 export type HourlyStep = (typeof HOURLY_STEPS)[number];
 
 /** One step of the hourly check. The background town clock calls them one request at a time, so
@@ -87,6 +87,11 @@ export async function hourlyStep(step: HourlyStep, now = Date.now()): Promise<Re
       const { refreshElo } = await import("./elo");
       return { elo: await refreshElo(now).catch((e: unknown) => `elo failed: ${e instanceof Error ? e.message.slice(0, 120) : "unknown"}`) };
     }
+    case "orders": {
+      // standing orders (lib/orders.ts): the rules owners signed, run under the contract's own checks
+      const { ordersTick } = await import("./orders");
+      return { orders: await ordersTick(now) };
+    }
     case "oddsriddle":
       return { oddsriddle: await riddleSettleTick(now) };
     case "odds":
@@ -141,7 +146,10 @@ async function pings(now: number, budgetMs = 40_000): Promise<number> {
       const mark = await getDoc<Mark>(key).catch(() => null);
       // a new hungry spell only: fed since the last ping, and not within the gap
       if (mark && (now - mark.at < PING_GAP || v.last_fed_at / 1e6 <= mark.at)) continue;
-      if (await sendPing(chatId, v)) {
+      // a pet with savings can top itself up: the ping offers the errand
+      const jar = await jarOf(petId).catch(() => null);
+      const jarNear = jar ? toNear(jar.principal) : 0;
+      if (await sendPing(chatId, v, jarNear >= 0.1 ? jarNear : undefined)) {
         await putDoc(key, "misc", { at: now }).catch(() => undefined);
         pinged++;
       }

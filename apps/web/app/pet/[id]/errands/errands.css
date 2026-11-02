@@ -1,0 +1,78 @@
+/* Errands, "Clay Den Desk" (Isaac, 2 Nov): the pet at its desk in its own room, three purses, an ask box,
+   the approval sheet, B's receipt tape for what was done, and the rules. Tokens from app/tokens.css. */
+.er{display:flex;flex-direction:column;gap:18px;padding-top:16px;padding-bottom:100px}
+.er-top{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.2fr);gap:18px;align-items:stretch}
+.er-room{position:relative;border-radius:32px;overflow:hidden;min-height:260px;background:var(--cream-100);border:1px solid var(--cream-200)}
+.er-room img.er-room__bg{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:center 66%;transform:scale(1.08)}
+.er-room img.er-room__pet{position:absolute;left:50%;bottom:8%;width:46%;max-width:260px;transform:translateX(-50%);filter:drop-shadow(0 10px 10px color-mix(in srgb,var(--ink) 22%,transparent))}
+.er-room__desk{position:absolute;left:0;right:0;bottom:0;height:22%;background:linear-gradient(180deg,transparent,color-mix(in srgb,var(--gold) 28%,transparent))}
+.er-room__name{position:absolute;left:14px;bottom:14px;padding:6px 12px;border-radius:999px;background:var(--cream-000);border:1px solid var(--cream-200);font-weight:800;font-size:13px}
+.er-head{display:flex;flex-direction:column;gap:12px;min-width:0}
+.er-head h1{margin:0}
+.er-head p{margin:0;max-width:52ch}
+.er-purses{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.er-purse{display:flex;flex-direction:column;gap:2px;padding:12px 14px;border-radius:20px;background:var(--cream-000);border:1px solid var(--cream-200);min-width:0;color:var(--ink);text-decoration:none}
+.er-purse i{font-style:normal;font-size:20px}
+.er-purse .er-purse__lbl{font-size:12px;font-weight:800;letter-spacing:.06em;text-transform:uppercase;color:var(--ink-soft)}
+.er-purse b{font-size:18px;font-variant-numeric:tabular-nums}
+.er-purse small{color:var(--ink-soft)}
+.er-ask{display:flex;flex-direction:column;gap:10px;padding:16px 18px;border-radius:24px;background:var(--cream-000);border:1px solid var(--cream-200)}
+.er-ask__row{display:flex;gap:8px}
+.er-ask__row .input{flex:1;min-width:0;min-height:48px}
+.er-chips{display:flex;flex-wrap:wrap;gap:8px}
+.er-chip{display:flex;flex-direction:column;align-items:flex-start;gap:2px;padding:10px 14px;border-radius:16px;border:2px solid var(--cream-200);background:var(--cream-100);color:var(--ink);font:inherit;cursor:pointer;text-align:left;min-height:44px}
+.er-chip:hover{border-color:var(--kibble)}
+.er-chip:focus-visible{outline:3px solid var(--focus,var(--kibble));outline-offset:2px}
+.er-chip b{font-size:14px}
+.er-chip small{color:var(--ink-soft);font-size:12px}
+.er-chip[disabled]{opacity:.55;cursor:default}
+.er-chip[disabled]:hover{border-color:var(--cream-200)}
+.er-grid{display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,1fr);gap:18px;align-items:start}
+.er-card{display:flex;flex-direction:column;gap:10px;padding:16px 18px;border-radius:24px;background:var(--cream-000);border:1px solid var(--cream-200)}
+.er-card h2{margin:0;font-size:20px}
+/* B's receipt tape: a strip of monospace lines, torn edges, a check per receipt */
+.er-tape{display:flex;flex-direction:column;gap:0;background:var(--cream-100);border-radius:6px;padding:8px 0;font-family:var(--font-mono,ui-monospace,monospace);font-size:13px;-webkit-mask:radial-gradient(circle at 6px 0,transparent 4px,#000 4.5px) 0 0/12px 100% repeat-x,radial-gradient(circle at 6px 100%,transparent 4px,#000 4.5px) 0 100%/12px 100% repeat-x,linear-gradient(#000,#000);-webkit-mask-composite:source-over;mask:linear-gradient(#000,#000)}
+.er-tape__row{display:grid;grid-template-columns:20px minmax(0,1fr) auto;gap:10px;align-items:start;padding:8px 14px;border-bottom:1px dashed var(--cream-200)}
+.er-tape__row:last-child{border-bottom:0}
+.er-tape__row .ok{color:var(--mint);font-weight:800}
+.er-tape__row .when{color:var(--ink-soft);white-space:nowrap}
+.er-tape__row a{color:var(--ink)}
+.er-tape__empty{padding:10px 14px;color:var(--ink-soft)}
+.er-rules{display:flex;flex-direction:column;gap:8px}
+.er-rule{display:flex;align-items:center;gap:12px;padding:10px 12px;border-radius:16px;background:var(--cream-100);border:1px solid var(--cream-200)}
+.er-rule span{flex:1;min-width:0;font-size:14px}
+.er-rule small{display:block;color:var(--ink-soft)}
+.er-toggle{width:46px;height:26px;border-radius:999px;background:var(--cream-200);position:relative;flex:none;border:0}
+.er-toggle::after{content:"";position:absolute;top:3px;left:3px;width:20px;height:20px;border-radius:50%;background:var(--cream-000);box-shadow:0 1px 3px color-mix(in srgb,var(--ink) 25%,transparent)}
+.er-toggle[aria-checked="true"]{background:var(--mint)}
+.er-toggle[aria-checked="true"]::after{left:23px}
+.er-toggle[disabled]{opacity:.5}
+/* B's stamp: PAUSE ALL */
+.er-stamp{align-self:flex-start;font-family:var(--font-mono,ui-monospace,monospace);font-weight:800;letter-spacing:.12em;color:var(--coral);border:3px solid var(--coral);border-radius:8px;padding:6px 12px;transform:rotate(-3deg);background:transparent;cursor:pointer;min-height:44px}
+.er-stamp[disabled]{opacity:.45;cursor:default}
+.er-soon{display:inline-block;padding:2px 8px;border-radius:999px;background:var(--lilac-soft);font-size:11px;font-weight:800;letter-spacing:.06em;text-transform:uppercase}
+/* the approval sheet */
+.er-sheet{border:0;padding:0;background:transparent;max-width:min(560px,calc(100vw - 32px));width:100%}
+.er-sheet::backdrop{background:color-mix(in srgb,var(--ink) 55%,transparent);backdrop-filter:blur(3px)}
+.er-sheet__in{display:flex;flex-direction:column;gap:14px;padding:22px;border-radius:28px;background:var(--cream-000);border:1px solid var(--cream-200);box-shadow:var(--shadow-pop,var(--shadow-card));position:relative}
+.er-sheet__pet{display:flex;gap:12px;align-items:flex-start}
+.er-sheet__pet img{width:72px;height:72px;object-fit:contain;flex:none}
+.er-bubble{position:relative;flex:1;padding:12px 14px;border-radius:18px;background:var(--cream-100);border:1px solid var(--cream-200);font-size:15px;line-height:1.45}
+.er-bubble::before{content:"";position:absolute;left:-7px;top:22px;width:12px;height:12px;background:var(--cream-100);border-left:1px solid var(--cream-200);border-bottom:1px solid var(--cream-200);transform:rotate(45deg)}
+.er-sheet h2{margin:0;font-size:22px}
+.er-receipt{margin:0;display:flex;flex-direction:column;gap:6px;padding:12px 14px;border-radius:14px;background:var(--cream-100);font-family:var(--font-mono,ui-monospace,monospace);font-size:13px}
+.er-receipt div{display:flex;justify-content:space-between;gap:12px}
+.er-receipt dt{color:var(--ink-soft);flex:none}
+.er-receipt dd{margin:0;text-align:right;min-width:0;overflow-wrap:anywhere}
+.er-sheet__actions{display:flex;gap:10px;flex-wrap:wrap}
+.er-sheet__actions .kb-btn{min-height:48px;flex:1;justify-content:center}
+.er-sheet__x{position:absolute;right:12px;top:12px;width:36px;height:36px;border-radius:50%;border:1px solid var(--cream-200);background:var(--cream-100);cursor:pointer;font:inherit;font-weight:800;color:var(--ink)}
+.er-fine{font-size:12px;color:var(--ink-soft);text-align:center}
+.er-step{display:flex;align-items:center;gap:8px;font-size:14px;color:var(--ink-soft)}
+.er-step i{width:10px;height:10px;border-radius:50%;background:var(--kibble);animation:erPulse 1s ease-in-out infinite}
+@keyframes erPulse{50%{opacity:.3}}
+@media (prefers-reduced-motion:reduce){.er-step i{animation:none}}
+@media (max-width:820px){.er-top,.er-grid{grid-template-columns:1fr}.er-room{min-height:200px}.er-purses{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@media (max-width:520px){.er-purses{grid-template-columns:1fr 1fr}.er-purse:last-child{grid-column:1/-1}}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]) .er-room img.er-room__bg{filter:brightness(.86)}}
+:root[data-theme="dark"] .er-room img.er-room__bg{filter:brightness(.86)}

@@ -153,7 +153,7 @@ type NavGroup = { id: "town" | "arena" | "odds" | "learn"; label: string; entrie
 const NAV_GROUPS: NavGroup[] = [
   { id: "town", label: "Town", entries: [
     { label: "Town", href: "/town", desc: "The village: every place, every pet", img: "/town/places/lawn.jpg" },
-    { label: "Jobs", href: "/jobs", desc: "Hire a pet, or let yours earn", img: "/town/places/workshop.jpg" },
+    { label: "Errands", href: "/errands", desc: "Your pet does chain chores for you", img: "/town/places/workshop.jpg" },
     { label: "Shop", href: "/shop", desc: "Looks for your pet, cosmetics only", img: "/pets/cat-fed-pumpkin.webp" },
     { label: "Market", href: "/market", desc: "Buy and sell pets with their kibble inside", img: "/town/places/market.jpg" },
     { label: "Breed", href: "/breed", desc: "Two pets, one new pet", img: "/pets/rooms/nursery.webp" },
@@ -177,6 +177,7 @@ const NAV_GROUPS: NavGroup[] = [
     { label: "Prover", href: "/prove", desc: "Check a pet's prompt, diary and signature yourself", img: "/pets/frog-fed.webp" },
     { label: "Judges", href: "/judges", desc: "The tour for judges, stop by stop", img: "/brand/family-hero-sm.webp" },
     { label: "Stats", href: "/stats", desc: "Live usage, volume and money, from the chain", img: "/pets/owl-fed.webp" },
+    { label: "Hire a pet", href: "/hire", desc: "The API: agents and apps pay a pet to do an errand", img: "/pets/bot-fed.webp" },
   ] },
 ];
 const groupOf = (active?: string) => NAV_GROUPS.find((g) => g.entries.some((e) => e.label === active))?.id;

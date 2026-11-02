@@ -35,7 +35,16 @@ export async function POST(req: Request) {
     if (!result.proven) await refundMessage(session, cost).catch(() => undefined);
     // three days running: the pet earns a little XP, once per milestone
     const streakBonus = session.kind === "owner" || session.kind === "account" ? await payStreakBonus(petId).catch(() => 0) : 0;
-    return NextResponse.json({ ...result, messagesLeft: left, streakBonus });
+    // "save half my kibble" said to the pet is an errand: the reply carries a link to run it as one (Errands, 2 Nov)
+    let errandHref: string | undefined;
+    if (session.kind !== "paid") {
+      try {
+        const { parseErrand } = await import("@/lib/errand-plan");
+        const parsed = parseErrand(text, { petName: "", bowlNear: 1, jarNear: 1, pocketUsdc: 1, owner: "", isGuest: false, rate: 0.05, thoughtNear: 0.001 });
+        if (parsed) errandHref = `/pet/${petId}/errands?ask=${encodeURIComponent(text)}`;
+      } catch { /* talk is talk */ }
+    }
+    return NextResponse.json({ ...result, messagesLeft: left, streakBonus, errandHref });
   } catch (e) {
     const message = e instanceof Error ? e.message : "Something went wrong";
     const status = /permission|used up/.test(message) ? 403 : /asleep|No such pet|Daily cap/.test(message) ? 409 : 500;

@@ -451,3 +451,21 @@ export async function writeLetter(pet: PetView, m: PetMemory, owner: string | un
   if (!text || text.length < 20 || /^(the task|task:|key details|here is|sure)/i.test(text)) return null;
   return text;
 }
+
+/** An errand, explained by the pet before the owner signs (Errands, 2 Nov). Free, like a letter: the pet
+    says what the plan says and nothing else; every number comes from `facts` (lib/errand-plan.ts). */
+export async function explainErrand(pet: PetView, m: PetMemory | null, plan: { title: string; facts: string }): Promise<string | null> {
+  const p = personalities.personalities.find((x) => x.id === pet.personality_id) ?? personalities.personalities[0];
+  const r = await ai().chat.completions.create({
+    model: modelFor(1),
+    messages: [
+      { role: "system", content: `You are ${pet.name}, a ${pet.species} pet in a small game, telling your owner what an errand will do before they approve it. Personality: ${p.name}. ${p.prompt} Say it in your own first-person voice in two or three short sentences, using only the facts given, every number exactly as given, nothing invented, no advice about markets or prices, and end by asking "Shall I?". Under 60 words, no emoji, no preamble.` },
+      { role: "user", content: `Errand: ${plan.title}. Facts: ${plan.facts}${m?.summary ? ` What I remember about my owner: ${m.summary.slice(0, 200)}` : ""}` },
+    ],
+    max_tokens: 120,
+    temperature: 0.6,
+    ...({ chat_template_kwargs: { enable_thinking: false } } as object),
+  });
+  const text = r.choices[0]?.message?.content?.trim();
+  return text && text.length > 10 ? text : null;
+}

@@ -29,7 +29,7 @@ import { useWallet } from "@/lib/wallet";
 import { PETS } from "@/lib/guest-sign";
 import { nearAiVerifyUrl } from "@/lib/near-ai-verify";
 
-type Msg = { from: "pet" | "you"; text: string; cost?: string; chatId?: string };
+type Msg = { from: "pet" | "you"; text: string; cost?: string; chatId?: string; errandHref?: string };
 
 /** The pet home, "Cozy Den" (Isaac, 1 Nov): the pet in its room, three vitals, four tabs (Talk, Money,
  *  Life, Style) and one action bar (Feed, Talk, Play). Every reply is a real thought in a NEAR AI Cloud
@@ -269,7 +269,7 @@ export function PetHome({ pet: initial, history = [], lastReceipt = null, others
       }
       if (!r.ok) throw new Error(d.error ?? "Something went wrong");
       if (typeof d.messagesLeft === "number" && d.messagesLeft >= 0) setAccess((a) => (a ? { ...a, left: d.messagesLeft } : a));
-      setMsgs((m) => [...m, { from: "pet", text: d.reply, cost: d.proven === false ? "free, unproven" : `-${thoughtNear(level)} NEAR`, chatId: d.chatId }]);
+      setMsgs((m) => [...m, { from: "pet", text: d.reply, cost: d.proven === false ? "free, unproven" : `-${thoughtNear(level)} NEAR`, chatId: d.chatId, errandHref: typeof d.errandHref === "string" ? d.errandHref : undefined }]);
       speech.speak(d.reply);
       absorb(d.pet);
       setReceipt({ model: d.model, chatId: d.chatId, tokens: d.tokens, ...(d.signature ?? {}) });
@@ -427,7 +427,7 @@ export function PetHome({ pet: initial, history = [], lastReceipt = null, others
               if (m.from === "pet" && m.chatId && m.text !== "...") {
                 return (
                   <div key={i} className="den__line">
-                    <ChatBubble from="pet" cost={m.cost}>{m.text}</ChatBubble>
+                    <ChatBubble from="pet" cost={m.cost}>{m.text}{m.errandHref && <> <a className="den__link" href={m.errandHref}>Do it as an errand →</a></>}</ChatBubble>
                     <a className="den__share" href={`/card/${pet.id}?m=${encodeURIComponent(m.chatId)}`}
                       onClick={(e) => {
                         // chats are private: the owner's click is what makes this one line shareable
@@ -441,7 +441,7 @@ export function PetHome({ pet: initial, history = [], lastReceipt = null, others
                   </div>
                 );
               }
-              return <ChatBubble key={i} from={m.from} cost={m.cost}>{m.text}</ChatBubble>;
+              return <ChatBubble key={i} from={m.from} cost={m.cost}>{m.text}{m.errandHref && <> <a className="den__link" href={m.errandHref}>Do it as an errand →</a></>}</ChatBubble>;
             })}
             {busy && <ChatBubble from="pet">…</ChatBubble>}
             {error && <Strip tone="warn">{error}</Strip>}

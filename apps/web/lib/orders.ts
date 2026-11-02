@@ -1,0 +1,52 @@
+import "server-only";
+import { PETS, near } from "./near";
+import { addEvent } from "./store";
+
+/* Standing orders (Errands, 2 Nov): rules an owner signed once that the pet runs on its own, enforced by
+   pets v18 (`orders_of`, `orders_page`, `run_order`). The hourly clock calls `ordersTick`; until v18 is on
+   mainnet the views are missing and the step says so. The brain signs run_order with its own key
+   (BRAIN_ORDERS_KEY), which can do nothing else. */
+
+export type OrdersView = {
+  owner: string; until: string; day_budget: string; per_day_runs: number; sunday_opt_out: boolean;
+  jar_top_up: { when_bowl_below: string; amount: string } | null;
+  sweep: { when_bowl_above: string; keep: string } | null;
+  today: { runs: number; spent: string };
+};
+
+/** Whether the contract on mainnet has standing orders yet. */
+export async function ordersAvailable(): Promise<boolean> {
+  try { await near().view(PETS, "orders_paused", {}); return true; } catch { return false; }
+}
+
+export const ordersOf = async (petId: string): Promise<OrdersView | null> => (await near().view(PETS, "orders_of", { pet_id: petId }).catch(() => null)) as OrdersView | null;
+
+/** One pass over every pet with rules: the ones whose trigger holds get one run. Returns a note for the clock. */
+export async function ordersTick(now = Date.now(), budgetMs = 40_000): Promise<string> {
+  if (!(await ordersAvailable())) return "orders: not on this contract yet (pets v18)";
+  const key = process.env.BRAIN_ORDERS_KEY;
+  if (!key) return "orders: BRAIN_ORDERS_KEY is not set";
+  const { Near, InMemoryKeyStore } = await import("near-kit");
+  const { signerNetwork, signerRetry } = await import("./rpc-net");
+  const brain = process.env.BRAIN_ACCOUNT ?? "brain.kibble.near";
+  const signer = new Near({ network: signerNetwork(), retryConfig: signerRetry(), keyStore: new InMemoryKeyStore({ [brain]: key }), defaultSignerId: brain });
+  const page = (await near().view(PETS, "orders_page", { from_index: 0, limit: 200 }).catch(() => [])) as Array<[string, OrdersView]>;
+  let ran = 0, skipped = 0, failed = 0;
+  for (const [petId, o] of page) {
+    if (Date.now() - now > budgetMs) break;
+    if (o.today.runs >= o.per_day_runs) { skipped++; continue; }
+    const view = (await near().view(PETS, "get_pet", { pet_id: petId }).catch(() => null)) as { balance?: string; name?: string } | null;
+    if (!view?.balance) { skipped++; continue; }
+    const bowl = BigInt(view.balance);
+    const kind = o.jar_top_up && bowl < BigInt(o.jar_top_up.when_bowl_below) ? "jar_top_up" : o.sweep && bowl > BigInt(o.sweep.when_bowl_above) ? "sweep" : null;
+    if (!kind) { skipped++; continue; }
+    try {
+      const out = (await signer.call(PETS, "run_order", { pet_id: petId, kind }, { gas: "100 Tgas" })) as { transaction?: { hash?: string } } | undefined;
+      const hash = out?.transaction?.hash ?? "";
+      const amount = kind === "jar_top_up" ? o.jar_top_up!.amount : "";
+      await addEvent(petId, { kind: "order", at: Date.now(), text: kind === "jar_top_up" ? `My owner's standing order: the bowl ran low, so I moved ${Number(BigInt(amount) / 10n ** 18n) / 1e6} NEAR from the jar into it myself.` : "My owner's standing order: the bowl was over the line, so I put the spare kibble in the jar myself.", ref: `errand-${hash}` }).catch(() => undefined);
+      ran++;
+    } catch { failed++; }
+  }
+  return `orders: ran ${ran}, skipped ${skipped}, failed ${failed}`;
+}

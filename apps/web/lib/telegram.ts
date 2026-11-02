@@ -191,10 +191,13 @@ const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replac
 
 /** The hunger ping: the pet's hungry clip, a line in its own voice, and two buttons. Falls back to
     a plain message with the same buttons when Telegram will not take the clip. */
-export async function sendPing(chatId: string | number, view: PetView): Promise<boolean> {
+export async function sendPing(chatId: string | number, view: PetView, jarNear?: number): Promise<boolean> {
   if (!TOKEN) return false;
-  const caption = `<b>${esc(view.name)}</b>\n${LINES[Number(view.id) % LINES.length](view.kibble)}`;
-  const reply_markup = { inline_keyboard: [[{ text: `Feed ${view.name}`, url: `${SITE}/pet/${view.id}?feed=1` }], [{ text: "Say hi", url: `${SITE}/pet/${view.id}` }]] };
+  const caption = `<b>${esc(view.name)}</b>\n${LINES[Number(view.id) % LINES.length](view.kibble)}${jarNear ? `\nThere is ${jarNear.toFixed(2)} NEAR in my jar: say the word and I top the bowl up myself.` : ""}`;
+  const rows = [[{ text: `Feed ${view.name}`, url: `${SITE}/pet/${view.id}?feed=1` }]];
+  if (jarNear) rows.push([{ text: "Top up from the jar", url: `${SITE}/pet/${view.id}/errands?do=unsave` }]);
+  rows.push([{ text: "Say hi", url: `${SITE}/pet/${view.id}` }]);
+  const reply_markup = { inline_keyboard: rows };
   const clip = clipFor(view);
   if (clip) {
     const r = await fetch(`https://api.telegram.org/bot${TOKEN}/sendAnimation`, {

@@ -22,7 +22,7 @@ export type StoredMessage = {
   from?: Speaker;
 };
 export type Speaker = "owner" | "visitor" | "pet" | "town";
-export type EventKind = "born" | "fed" | "duel" | "job" | "paid" | "level" | "adopted" | "sold" | "dream";
+export type EventKind = "born" | "fed" | "duel" | "job" | "paid" | "level" | "adopted" | "sold" | "dream" | "errand" | "order";
 export type PetEvent = { kind: EventKind; at: number; text: string; ref?: string };
 /** The on-chain counters as last seen, so changes made outside the app can be noticed. */
 export type Snapshot = { balance: string; fed_by: number; duel_wins: number; duel_losses: number; jobs_done: number; earned: string; level: number; owner: string };

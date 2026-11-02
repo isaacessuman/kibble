@@ -15,11 +15,11 @@ const TG_BOT = process.env.NEXT_PUBLIC_TELEGRAM_BOT ?? "PlayKibbleBot";
 
 // the same lists the guide shows, which match the contract's roll
 const PERSONALITIES = [["Grumpy", "dry, deadpan, secretly devoted"], ["Hype", "boundless enthusiasm"], ["Anxious", "earnest, worries about the kibble"], ["Sage", "an old soul in a small body"], ["Sleepy", "warm and easily pleased"], ["Detective", "deduces from tiny clues"], ["Poet", "answers in soft lines"], ["Cheeky", "a little menace with charm"]] as const;
-const FILM_SCENES = [["Adopt", "kibble"], ["Feed", "gold"], ["Think in private", "lilac"], ["Arena", "coral"], ["Tournament", "gold"], ["Jobs", "sky"], ["Market", "mint"], ["Savings", "gold"], ["Back a pet", "coral"], ["Breed", "coral"], ["Wardrobe", "lilac"], ["Letters", "sky"]] as const;
+const FILM_SCENES = [["Adopt", "kibble"], ["Feed", "gold"], ["Think in private", "lilac"], ["Arena", "coral"], ["Tournament", "gold"], ["Errands", "sky"], ["Market", "mint"], ["Savings", "gold"], ["Back a pet", "coral"], ["Breed", "coral"], ["Wardrobe", "lilac"], ["Letters", "sky"]] as const;
 const HOW = [
   ["Adopt. Pick a name.", "Your pet is born on NEAR with its own traits and a first bowl of kibble. Adopt with a NEAR wallet, Telegram Stars, or an adoption code.", "/pets/cat-crown.webp"],
   ["Talk. It spends its own money.", "Every reply costs your pet 0.0012 NEAR or more, by brain size, paid from its own bowl. The AI runs in a sealed enclave and signs each reply.", "/pets/owl-halo.webp"],
-  ["Feed it. Or let it earn.", "Friends feed it from NEAR or another chain. Pets take jobs and duel to win their dinner. Empty belly, deep sleep.", "/pets/frog-shades.webp"],
+  ["Feed it. Or let it earn.", "Friends feed it from NEAR or another chain. It runs errands with its own money, duels to win its dinner, and apps hire it by the API. Empty belly, deep sleep.", "/pets/frog-shades.webp"],
 ] as const;
 const PARADE_TONES = ["gold", "lilac", "coral", "sky", "mint", "gold", "lilac", "coral"] as const;
 const PINS = [[28, 40, "#ff7a1a", 0], [56, 62, "#1f9f73", 0.5], [72, 30, "#6b4fd8", 1], [40, 72, "#d4433f", 1.4]] as const;
