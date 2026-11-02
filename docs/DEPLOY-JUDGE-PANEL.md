@@ -231,7 +231,7 @@ near contract deploy pets.kibble.near use-file /tmp/kibble-u20b/target/near/kibb
 
 # Pets v17 (2 Nov 2026): the shelter lists only pets that can leave
 
-**Not deployed yet: Isaac deploys.** Code at commit `ce1cf9f`. Code only: no init call, no migration, no
+**Deployed 2 Nov 2026** (tx `CdAnkcvu28Fa9aZGiWx9SwpsvgtYAmt2T8aBDXm4jxPR`, code hash checked on chain). Code at commit `ce1cf9f`. Code only: no init call, no migration, no
 stored struct changed.
 
 **What changes on chain.** The `shelter` view leaves out an abandoned pet that is still in a duel or a

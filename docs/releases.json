@@ -1,8 +1,8 @@
 {
   "pets.kibble.near": {
-    "release": "pets v16: an owner can always unlist, an XP-only crowning can be topped up once to a NEAR prize for its champion, award_amount_of (1 Nov 2026), reproducible build",
-    "code_hash": "HU4cKh8XGN74z14zWhhxRn1HhLZ2d3Z1Zvv5zosLwD9p",
-    "build": "cargo near build reproducible-wasm (sourcescan/cargo-near:0.22.0-rust-1.99.1) at 45774db3533aa1feb813be3f5f00a539b00f2cd3"
+    "release": "pets v17: the shelter lists only pets that can leave (no duel, job or market hold) (2 Nov 2026), reproducible build",
+    "code_hash": "8ycWqWJBfgAX72EVwWJf8Bh9b1DBFNwfNWt4QQmWt1Lx",
+    "build": "cargo near build reproducible-wasm (sourcescan/cargo-near:0.22.0-rust-1.99.1) at ce1cf9fff1b40fb3cf83ee47187788ebbc3fe9ac"
   },
   "arena.kibble.near": {
     "release": "arena: any two of the three judges rule a round, three verdicts taken when two agree (1 Nov 2026), reproducible build",
