@@ -53,7 +53,13 @@ export type AdoptQuote = {
   credit?: string;
   error?: string;
   result?: GuestResult;
+  /** mints tried for this deposit that failed; a few, and the sweep leaves it for the admin */
+  tries?: number;
 };
+/** A mint the chain will refuse every time: tried once, never again, the payment kept as credit. */
+const REFUSED = /cannot own a pet|Smart contract panicked|GuestPanic|FunctionCallError/i;
+/** Failed mints before the sweep stops trying (the buyer's own page still can, by hand). */
+const MINT_TRIES = 3;
 export const adoptKey = (depositAddress: string) => `intents-adopt-${depositAddress}`;
 
 /** `credit`: the deposit is kept on record (paid, nothing minted) and polling can stop; Kibble finishes or refunds it. */
@@ -85,6 +91,8 @@ async function finish(depositAddress: string, rec: AdoptQuote, s: Status, newNam
     // read again under the lease: a parallel call may have finished it a moment ago
     const cur = (await getDoc<AdoptQuote>(adoptKey(depositAddress)).catch(() => null)) ?? rec;
     if (cur.state === "done" && cur.result) return { ...s, adopt: { result: cur.result } };
+    // a credit (short, or a mint the chain refused) is settled by hand: no further mint from here
+    if (cur.state === "short") return { ...s, adopt: { credit: true, error: `${cur.error ?? "No pet was minted"}. Your payment is kept as credit for this deposit (${depositAddress.slice(0, 10)}…): write to Kibble and it is finished or refunded.` } };
 
     const d = (s.swapDetails ?? {}) as Record<string, unknown>;
     // a SUCCESS that doesn't yet say how much arrived (1-Click fills swapDetails a moment after) is asked again,
@@ -120,8 +128,8 @@ async function finish(depositAddress: string, rec: AdoptQuote, s: Status, newNam
       await putDoc(adoptKey(depositAddress), "misc", { ...cur, name, state: "paid-unminted", error: NAME_TAKEN });
       return { ...s, adopt: { needName: true, error: `${NAME_TAKEN}. Your payment is safe: choose another name to finish.` } };
     }
+    let rec2: AdoptQuote = { ...cur, name };
     try {
-      let rec2: AdoptQuote = { ...cur, name };
       let result: GuestResult;
       if (rec2.ownerAccount) result = await mintOnly(rec2.ownerAccount, name);
       else {
@@ -139,9 +147,15 @@ async function finish(depositAddress: string, rec: AdoptQuote, s: Status, newNam
       return { ...s, adopt: { result: await done(depositAddress, rec2, result) } };
     } catch (e) {
       const msg = e instanceof Error ? e.message : String(e);
-      // a name taken at the last moment, or any other failure: the payment stays here, paid and unminted
-      await putDoc(adoptKey(depositAddress), "misc", { ...cur, name, state: "paid-unminted", error: msg.slice(0, 200) });
       const taken = /name/i.test(msg) && /taken|exists|already/i.test(msg) && !/nickname/i.test(msg);
+      // a refusal the chain will repeat (an owner it will not accept) is not tried again: a paid transaction each time
+      if (!taken && REFUSED.test(msg)) {
+        await putDoc(adoptKey(depositAddress), "misc", { ...rec2, state: "short", credit: arrived.toString(), error: msg.slice(0, 200), tries: (cur.tries ?? 0) + 1 });
+        return { ...s, adopt: { credit: true, error: `The mint was refused (${msg.slice(0, 80)}), so no pet was made. Your payment is kept as credit for this deposit (${depositAddress.slice(0, 10)}…): write to Kibble and it is finished or refunded.` } };
+      }
+      // a name taken at the last moment, or any other failure: the payment stays here, paid and unminted
+      // (with the fresh account name, when the nickname race moved it, so a landed mint is found there)
+      await putDoc(adoptKey(depositAddress), "misc", { ...rec2, state: "paid-unminted", error: msg.slice(0, 200), tries: taken ? cur.tries : (cur.tries ?? 0) + 1 });
       // the shelter's own wording for a low balance tells a code holder to use a wallet; this buyer has already paid
       const said = /paused/.test(msg) ? "The shelter is being topped up for a moment." : msg;
       return { ...s, adopt: taken ? { needName: true, error: `${NAME_TAKEN}. Your payment is safe: choose another name to finish.` } : { error: `${said} Your payment is safe; this page tries again.` } };
@@ -193,16 +207,18 @@ const ENDED = ["REFUNDED", "FAILED", "EXPIRED", "INCOMPLETE_DEPOSIT"];
 /** The town clock's sweep (every two minutes, /api/adopt/intents/sweep): finishes paid adoptions whose browser
     never came back. No claim is needed to mint what was paid for; nothing is returned but counts, so no key,
     claim or pet leaves here. A name taken since the quote is left for the buyer's own page to rename. */
-export async function sweepAdoptions(now = Date.now(), max = 25): Promise<{ checked: number; minted: number; closed: number; waiting: number }> {
+export async function sweepAdoptions(now = Date.now(), max = 25, lookups = 80): Promise<{ checked: number; minted: number; closed: number; waiting: number }> {
   const out = { checked: 0, minted: 0, closed: 0, waiting: 0 };
   // the prefix also holds the locks, unwrap marks and pet claims: a quote record is the one with a claim and a price
   const docs = await listPrefix<AdoptQuote>("intents-adopt-", 500);
-  for (const { key, data: rec } of docs) {
-    if (out.checked >= max) break;
-    if (!rec?.claim || !rec.need || typeof rec.at !== "number") continue;
+  // the paid ones first (a page that died mid-mint), then the oldest quotes, so fresh unpaid quotes never starve them
+  const quotes = docs.filter(({ data: rec }) => rec?.claim && rec.need && typeof rec.at === "number").sort((a, b) => Number(b.data.state === "paid-unminted") - Number(a.data.state === "paid-unminted") || a.data.at - b.data.at);
+  let settled = 0;
+  for (const { key, data: rec } of quotes) {
+    if (settled >= max || out.checked >= lookups) break;
     if (rec.state === "done" || rec.state === "short" || rec.state === "closed") continue;
     if (now - rec.at > SWEEP_WINDOW_MS) continue;
-    if (rec.state === "paid-unminted" && rec.error === NAME_TAKEN) continue;
+    if (rec.state === "paid-unminted" && (rec.error === NAME_TAKEN || (rec.tries ?? 0) >= MINT_TRIES)) continue;
     const depositAddress = key.slice("intents-adopt-".length);
     out.checked++;
     try {
@@ -219,6 +235,7 @@ export async function sweepAdoptions(now = Date.now(), max = 25): Promise<{ chec
         continue;
       }
       if (s.status !== "SUCCESS") { out.waiting++; continue; }
+      settled++;
       const r = await finish(depositAddress, rec, s);
       if (r.adopt?.result) out.minted++;
       else out.waiting++;

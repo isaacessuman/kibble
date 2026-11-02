@@ -208,6 +208,60 @@ describe("settling an adoption deposit", () => {
   });
 });
 
+describe("refusals and retries (forensic pass, 2 Nov)", () => {
+  const DEP = "0xdeposit";
+  const need = adoptionNeed(price, false);
+  beforeEach(async () => {
+    docs.clear(); taken.clear(); minted.length = 0; accounts.clear(); foreign.clear(); statusBy.clear(); vi.mocked(unwrapWnear).mockReset();
+    swap.status = "SUCCESS"; swap.swapDetails = { amountOut: need.toString() };
+    docs.set(adoptKey(DEP), { name: "Biscuit", ownerAccount: "pets.kibble.near", claim: await sha(SECRET), at: Date.now(), need: need.toString() } satisfies AdoptQuote);
+  });
+  it("a mint the chain refuses is tried once, then kept as credit, never retried by page or sweep", async () => {
+    const { mintOnly } = await import("./guest");
+    vi.mocked(mintOnly).mockImplementationOnce(async () => { throw new Error("Smart contract panicked: That account cannot own a pet"); });
+    const r = await settleAdoption(DEP, SECRET);
+    expect(r.adopt?.credit).toBe(true);
+    expect((docs.get(adoptKey(DEP)) as AdoptQuote).state).toBe("short");
+    await settleAdoption(DEP, SECRET);
+    await sweepAdoptions();
+    expect(vi.mocked(mintOnly)).toHaveBeenCalledTimes(1);
+    expect(minted.length).toBe(0);
+  });
+  it("a passing failure is retried, but the sweep stops after three tries", async () => {
+    const { mintOnly } = await import("./guest");
+    vi.mocked(mintOnly).mockImplementation(async () => { throw new Error("RPC timed out"); });
+    for (let i = 0; i < 5; i++) await sweepAdoptions();
+    expect(vi.mocked(mintOnly)).toHaveBeenCalledTimes(3);
+    expect((docs.get(adoptKey(DEP)) as AdoptQuote).tries).toBe(3);
+    // the buyer's own page may still try by hand
+    await settleAdoption(DEP, SECRET);
+    expect(vi.mocked(mintOnly)).toHaveBeenCalledTimes(4);
+    vi.mocked(mintOnly).mockReset();
+    vi.mocked(mintOnly).mockImplementation(async (to: string, name: string) => { minted.push({ to, name }); return { accountId: to, pet: { id: "0", name, born_at: Date.now() * 1e6 } as never, createTx: "", mintTx: "m" }; });
+  });
+  it("the nickname race keeps the fresh account on the record when the mint then fails", async () => {
+    docs.set(adoptKey(DEP), { name: "Biscuit", nick: "biscuit", accountId: "biscuit.guests.kibble.near", petsKey: "ed25519:a", arenaKey: "ed25519:b", claim: await sha(SECRET), at: Date.now(), need: adoptionNeed(price, true).toString() });
+    swap.swapDetails = { amountOut: adoptionNeed(price, true).toString() };
+    foreign.add("biscuit.guests.kibble.near");
+    const { adoptPaidGuest } = await import("./guest");
+    const real = vi.mocked(adoptPaidGuest).getMockImplementation()!;
+    vi.mocked(adoptPaidGuest).mockImplementation(async (to, name, petsKey, arenaKey) => { if (foreign.has(to)) throw new Error("That nickname is taken"); throw new Error("RPC timed out"); });
+    await settleAdoption(DEP, SECRET);
+    const rec = docs.get(adoptKey(DEP)) as AdoptQuote;
+    expect(rec.state).toBe("paid-unminted");
+    expect(rec.accountId).toMatch(/^biscuit-[a-z0-9]{4}\.guests\.kibble\.near$/);
+    vi.mocked(adoptPaidGuest).mockImplementation(real);
+  });
+  it("the sweep takes paid-unminted records before fresh quotes, and counts only what it settles", async () => {
+    docs.clear();
+    for (let i = 0; i < 30; i++) { statusBy.set(`0xnew${i}`, "PENDING_DEPOSIT"); docs.set(adoptKey(`0xnew${i}`), { name: `N${i}`, ownerAccount: "alice.near", claim: "c", at: Date.now() - i, need: need.toString() }); }
+    docs.set(adoptKey("0xpaid"), { name: "Paid", ownerAccount: "alice.near", claim: "c", at: Date.now() - 3_600_000, need: need.toString(), state: "paid-unminted", error: "RPC timed out", tries: 1 });
+    const out = await sweepAdoptions();
+    expect(out.minted).toBe(1);
+    expect(minted).toEqual([{ to: "alice.near", name: "Paid" }]);
+  });
+});
+
 describe("the town clock's sweep", () => {
   const need = adoptionNeed(price, true);
   const rec = async (over: Partial<AdoptQuote> = {}): Promise<AdoptQuote> => ({ name: "Biscuit", nick: "biscuit", accountId: "biscuit.guests.kibble.near", petsKey: "ed25519:a", arenaKey: "ed25519:b", claim: await sha(SECRET), at: Date.now(), need: need.toString(), ...over });

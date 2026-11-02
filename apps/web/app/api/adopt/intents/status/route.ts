@@ -14,7 +14,8 @@ const NO_STORE = { "Cache-Control": "no-store" };
 export async function GET(req: Request) {
   const url = new URL(req.url);
   const depositAddress = url.searchParams.get("depositAddress") ?? "";
-  if (!depositAddress || depositAddress.length > 120) return NextResponse.json({ error: "depositAddress is required" }, { status: 400 });
+  // an address as 1-Click prints it: letters, digits and a little punctuation, never a path
+  if (!/^[A-Za-z0-9._:-]{2,120}$/.test(depositAddress)) return NextResponse.json({ error: "depositAddress is required" }, { status: 400 });
   const name = url.searchParams.get("name") ?? undefined;
   try {
     await rateLimit("adopt-status", callerIp(req), 600, 60 * 60 * 1000);

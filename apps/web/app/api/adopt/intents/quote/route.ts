@@ -1,9 +1,9 @@
 import { NextResponse } from "next/server";
-import { putDoc } from "@/lib/db";
+import { insertDoc } from "@/lib/db";
 import { callerIp, rateLimit } from "@/lib/ratelimit";
 import { quote } from "@/lib/intents";
-import { NAME_TAKEN, accountState, nameFree } from "@/lib/near";
-import { SPONSOR, sponsorTakesWnear, validNick } from "@/lib/guest";
+import { ARENA, NAME_TAKEN, PETS, accountState, nameFree } from "@/lib/near";
+import { PLAYERS, SPONSOR, sponsorTakesWnear, validNick } from "@/lib/guest";
 import { ADOPT_FEE_BPS, NEAR_ACCOUNT, adoptKey, adoptionDelivery, priceForAdoption, type AdoptQuote } from "@/lib/intents-adopt";
 
 export const runtime = "nodejs";
@@ -55,6 +55,9 @@ export async function POST(req: Request) {
     if (st === "yes") return NextResponse.json({ error: "That nickname is taken" }, { status: 409 });
   }
   if (ownerAccount) {
+    // the contract refuses these owners, and Kibble's own accounts must not be bought pets: refused here, before
+    // any money moves, rather than retried for ever after it has
+    if ([PETS, ARENA, SPONSOR, PLAYERS].includes(ownerAccount) || /\.(guests|players)\.kibble\.near$/.test(ownerAccount)) return NextResponse.json({ error: "That account cannot own a pet" }, { status: 400 });
     // the pet must go to an account that is there: a mint to a missing one would leave the payment unminted
     const st = await accountState(ownerAccount);
     if (st === "unknown") return NextResponse.json({ error: "NEAR didn't answer just now. Try again in a moment." }, { status: 502 });
@@ -68,8 +71,12 @@ export async function POST(req: Request) {
     // the swap must bring the whole adoption after every fee, or no address is given out
     if (!/^\d+$/.test(q.amountOut) || BigInt(q.amountOut) < need) return NextResponse.json({ error: "1-Click's quote wouldn't cover the whole adoption after fees. Try another coin." }, { status: 502 });
     if (q.depositAddress) {
+      // a chain that shares one deposit address between buyers and tells them apart by a memo (Stellar, TON, XRP)
+      // would let two adoptions share a record: not offered until the record is keyed by the memo too
+      if (q.depositMemo) return NextResponse.json({ error: "This chain uses a shared deposit address with a memo, which adoptions don't support yet. Pick USDC on Base or Solana, or another coin without a memo." }, { status: 400 });
       const rec: AdoptQuote = { name, nick: ownerAccount ? undefined : nick, accountId, petsKey: ownerAccount ? undefined : body.petsKey, arenaKey: ownerAccount ? undefined : body.arenaKey, ownerAccount, claim, at: Date.now(), need: need.toString() };
-      await putDoc(adoptKey(q.depositAddress), "misc", rec);
+      // a record is never replaced: a deposit address 1-Click handed out before keeps its first buyer
+      if (!(await insertDoc(adoptKey(q.depositAddress), "misc", rec))) return NextResponse.json({ error: "1-Click gave out an address that is already in use. Try again." }, { status: 502 });
     }
     return NextResponse.json({ ...q, dry, feeBps: ADOPT_FEE_BPS, mintFee: price.mintFee.toString(), minFood: price.minFood.toString(), need: need.toString(), accountId: ownerAccount ?? accountId });
   } catch (e) {

@@ -104,7 +104,7 @@ export function useChainAdopt({ name, nick, onBorn }: { name: string; nick: stri
 
   useEffect(() => {
     if (!pending || pending.quote.dry) return;
-    let stop = false, unknown = 0;
+    let stop = false, unknown = 0, failed = 0;
     const tick = async () => {
       try {
         const q = new URLSearchParams({ depositAddress: pending.quote.depositAddress });
@@ -126,6 +126,10 @@ export function useChainAdopt({ name, nick, onBorn }: { name: string; nick: stri
         setCredit(Boolean(a?.credit));
         setError(a?.error ?? null);
         if (a?.needName || a?.credit) { stop = true; return; }
+        // a mint that keeps failing is not asked for every ten seconds for ever: the town clock keeps trying for a
+        // while, and the payment is on record either way
+        if (a?.error && !a.pending && ++failed >= 6) { stop = true; setError(`${a.error} This page has stopped asking; the town clock keeps trying, and your payment is on record.`); return; }
+        if (!a?.error) failed = 0;
       } catch { /* keep polling */ }
       if (!stop) setTimeout(tick, 10_000);
     };
