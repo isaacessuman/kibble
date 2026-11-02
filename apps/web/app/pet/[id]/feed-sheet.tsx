@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState, useRef } from "react";
-import { rememberPaid } from "@/lib/chat-auth";
+import { paidToken, rememberPaid } from "@/lib/chat-auth";
 import { newClaim } from "@/lib/claim-code";
 import { useWallet, describeTxError } from "@/lib/wallet";
 import QRCode from "qrcode";
@@ -70,10 +70,14 @@ function WalletTab({ petId, petName, onFed }: { petId: string; petName: string; 
     setMsg({ tone: "chain", text: "Confirm the transaction in your wallet" });
     try {
       const yocto = (BigInt(Math.round(Number(amt) * 1e6)) * 10n ** 18n).toString();
-      await wallet.call(PETS, "feed", { pet_id: petId }, yocto, "30000000000000");
+      // the claim ties this feed to this browser: the feeder may then talk to the pet, as a cross-chain feeder can
+      const claim = await newClaim();
+      const out = (await wallet.call(PETS, "feed", { pet_id: petId, claim: claim.code }, yocto, "30000000000000")) as { transaction?: { hash?: string }; transaction_outcome?: { id?: string } } | undefined;
       // what lands in the bowl: the feed less its 2% (and a tiny one-off storage charge on a first feed)
       setMsg({ tone: "money", text: `About ${(Number(amt) * 0.98).toFixed(3)} NEAR of kibble arrived (2% went to Kibble's treasury). ${petName} is eating.` });
       onFed();
+      const hash = out?.transaction?.hash ?? out?.transaction_outcome?.id;
+      if (hash) paidToken(petId, hash, claim.secret).catch(() => undefined); // the feed stands either way
     } catch (e) {
       setMsg({ tone: "warn", text: describeTxError(e, "The feed did not go through") });
     } finally {

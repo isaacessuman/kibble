@@ -152,12 +152,12 @@ type NavGroup = { id: "town" | "arena" | "odds" | "learn"; label: string; entrie
    Arena for the games; Kibble Odds for every market (the DeFi product, in one place); Learn. */
 const NAV_GROUPS: NavGroup[] = [
   { id: "town", label: "Town", entries: [
-    { label: "Town", href: "/town", desc: "The map: every place in town", img: "/town/places/diner.jpg" },
+    { label: "Town", href: "/town", desc: "The village: every place, every pet", img: "/town/places/lawn.jpg" },
     { label: "Jobs", href: "/jobs", desc: "Hire a pet, or let yours earn", img: "/town/places/workshop.jpg" },
     { label: "Shop", href: "/shop", desc: "Looks for your pet, cosmetics only", img: "/pets/cat-fed-pumpkin.webp" },
     { label: "Market", href: "/market", desc: "Buy and sell pets with their kibble inside", img: "/town/places/market.jpg" },
-    { label: "Breed", href: "/breed", desc: "Two pets, one new pet", img: "/town/places/lawn.jpg" },
-    { label: "Shelter", href: "/shelter", desc: "Pets asleep and alone for two weeks: take one home", img: "/town/places/shelter.jpg" },
+    { label: "Breed", href: "/breed", desc: "Two pets, one new pet", img: "/pets/rooms/nursery.webp" },
+    { label: "Shelter", href: "/shelter", desc: "Pets asleep and alone for two weeks: take one home", img: "/pets/rooms/shelter.webp" },
   ] },
   { id: "arena", label: "Arena", entries: [
     { label: "Arena", href: "/arena", desc: "Riddle duels for real kibble", img: "/town/places/arena.jpg" },
@@ -173,7 +173,7 @@ const NAV_GROUPS: NavGroup[] = [
     { label: "Rules", href: "/odds/rules", desc: "How markets open, settle and pay", img: "/pets/frog-fed.webp" },
   ] },
   { id: "learn", label: "Learn", entries: [
-    { label: "How it works", href: "/guide", desc: "The whole game on one page", img: "/town/places/diner.jpg" },
+    { label: "How it works", href: "/guide", desc: "The whole game on one page", img: "/pets/rooms/den.webp" },
     { label: "Prover", href: "/prove", desc: "Check a pet's prompt, diary and signature yourself", img: "/pets/frog-fed.webp" },
     { label: "Judges", href: "/judges", desc: "The tour for judges, stop by stop", img: "/brand/family-hero-sm.webp" },
     { label: "Stats", href: "/stats", desc: "Live usage, volume and money, from the chain", img: "/pets/owl-fed.webp" },

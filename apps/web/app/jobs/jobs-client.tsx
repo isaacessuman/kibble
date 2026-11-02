@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { Badge, Button, Strip, PageHero } from "@/components/kibble";
 import { renderFor, yoctoToUsdClient, nearUsd, type Pet } from "@/lib/pets";
 import { loadSession, type GuestSession } from "@/lib/session";
+import { cachedToken, guestOwnerToken, walletOwnerToken } from "@/lib/chat-auth";
 import { ARENA, guestNear, guestCall } from "@/lib/guest-sign";
 import { nearToYocto, useWallet, describeTxError } from "@/lib/wallet";
 import type { Job } from "@/lib/arena";
@@ -39,7 +40,7 @@ export function JobsClient({ jobs, pets }: { jobs: JobCard[]; pets: Pet[] }) {
   const [filter, setFilter] = useState<"all" | "mine">("all");
   const [open, setOpen] = useState<Record<number, boolean>>({});
   const [walletPets, setWalletPets] = useState<Pet[]>([]);
-  useEffect(() => setSession(loadSession()), []);
+  useEffect(() => { setSession(loadSession()); if (new URLSearchParams(window.location.search).get("mine") === "1") setFilter("mine"); }, []);
   // the wallet's pets (adopted with a wallet, bought, or linked) come from the chain, not the guest key
   useEffect(() => {
     if (!wallet.account) { setWalletPets([]); return; }
@@ -131,11 +132,15 @@ export function JobsClient({ jobs, pets }: { jobs: JobCard[]; pets: Pet[] }) {
     }
   };
 
-  const deliver = async (jobId: number) => {
+  const deliver = async (jobId: number, petId: string) => {
     setBusy(`deliver-${jobId}`);
     setMsg({ tone: "chain", text: "The pet is working in a private TEE. The brain records the delivery on NEAR." });
     try {
-      const r = await fetch("/api/job/deliver", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ jobId }) });
+      // the owner's session: a guest key signs for its pet, a wallet signs once for all of its pets
+      let token = cachedToken(petId)?.token ?? (await guestOwnerToken(petId));
+      if (!token && wallet.account) token = await walletOwnerToken(wallet.account, wallet.signMessage);
+      if (!token) throw new Error("Sign in as the owner of this pet to let it work");
+      const r = await fetch("/api/job/deliver", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ jobId, token }) });
       const d = await r.json();
       if (!r.ok) throw new Error(d.error);
       done("Delivered. Read it and rate it.");
@@ -231,7 +236,7 @@ export function JobsClient({ jobs, pets }: { jobs: JobCard[]; pets: Pet[] }) {
                       <span className="small muted">{fmtNear(yoctoToNear(job.bounty))} NEAR bounty</span>
                       {job.status === "open" && !poster && applied.length > 0 && <Badge>{applied.map((p) => p.name).join(", ")} applied</Badge>}
                       {job.status === "open" && !poster && candidates.map((p) => <Button key={p.id} size="sm" onClick={() => apply(job.id, p)} disabled={busy !== null}>Send {p.name}</Button>)}
-                      {job.status === "assigned" && <Button size="sm" onClick={() => deliver(job.id)} disabled={busy !== null}>{busy === `deliver-${job.id}` ? "Working" : "Do the job"}</Button>}
+                      {job.status === "assigned" && <Button size="sm" onClick={() => deliver(job.id, job.assigned!)} disabled={busy !== null}>{busy === `deliver-${job.id}` ? "Working" : "Do the job"}</Button>}
                     </div>
                   </div>
 

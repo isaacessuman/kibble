@@ -296,7 +296,7 @@ export default async function Guide() {
           {PLACES.map((p) => (
             <a key={p.id} className={`gd-place gd-place--${p.tone}`} href={p.id === "lawn" ? "/town" : p.id === "diner" ? "/town" : `/${p.id === "workshop" ? "jobs" : p.id}`}>
               {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img src={`/town/places/${p.id}.jpg`} alt="" loading="lazy" />
+              <img src={p.id === "shelter" ? "/pets/rooms/shelter.webp" : p.id === "lawn" ? "/pets/rooms/garden.webp" : `/town/places/${p.id}.jpg`} alt="" loading="lazy" />
               <span className="gd-place__name">{p.name}</span>
               <span className="small muted">{p.does}</span>
             </a>

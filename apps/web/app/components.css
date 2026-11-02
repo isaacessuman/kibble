@@ -196,45 +196,10 @@
   .kb-sprite__img{transform:none!important}
 }
 /* Kibble Town as a game: a scaled world, buildings with doors, sprites that walk */
-.kb-town{display:grid;grid-template-columns:minmax(0,1fr) 300px;gap:20px;align-items:start}
-.kb-town__frame{position:relative;border-radius:var(--radius-lg);background:var(--cream-100);box-shadow:var(--shadow-card);overflow:auto;overscroll-behavior:contain;-webkit-overflow-scrolling:touch}
-.kb-town__scene{position:relative;outline:none;cursor:crosshair;touch-action:pan-x pan-y}
-.kb-town__scene:focus-visible{box-shadow:inset 0 0 0 3px var(--kibble)}
-.kb-town__world{position:absolute;left:0;top:0;width:1376px;height:768px;transform-origin:0 0}
-.kb-town__map{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;pointer-events:none;user-select:none}
-.kb-town__place{position:absolute;border:0;border-radius:40px;background:transparent;cursor:pointer;font:inherit;color:var(--ink);padding:0;transition:background .2s;overflow:visible}
-.kb-town__place:hover,.kb-town__place--on{background:rgba(255,122,26,.10)}
-.kb-town__place:focus-visible{outline:3px solid var(--kibble);outline-offset:-3px}
-.kb-town__sign{position:absolute;transform:translate(-50%,-50%);display:inline-flex;align-items:center;gap:6px;background:var(--cream-000);border:1px solid var(--cream-200);border-radius:var(--radius-pill);padding:4px 12px;font-family:var(--font-display);font-weight:600;font-size:16px;color:var(--ink);box-shadow:var(--shadow-card);pointer-events:none;white-space:nowrap}
-.kb-town__place--on .kb-town__sign{border-color:var(--kibble)}
-.kb-town__sign--lawn{background:transparent;border:0;box-shadow:none;color:var(--ink-soft)}
-.kb-town__sign-count{font-family:var(--font-mono,ui-monospace);font-size:12px;font-weight:800;background:var(--kibble);color:var(--on-kibble,#1f1a2e);border-radius:999px;padding:1px 7px}
-.kb-town__pet{position:absolute;transform:translate(-50%,-78%);display:flex;flex-direction:column;align-items:center;gap:4px;width:96px;cursor:pointer}
-.kb-town__pet .kb-sprite{transform:scaleX(var(--face,1))}
-.kb-town__pet--walk .kb-sprite{animation:kb-walk .36s ease-in-out infinite}
-.kb-town__pet--on .kb-sprite__img{box-shadow:0 0 0 4px var(--kibble)}
-.kb-town__pet--mine .kb-town__tag{border-color:var(--kibble)}
-.kb-town__tag{display:inline-flex;align-items:center;gap:6px;background:var(--cream-000);border:1px solid var(--cream-200);border-radius:var(--radius-pill);padding:3px 9px 3px 7px;font-size:12px;font-weight:800;white-space:nowrap;box-shadow:var(--shadow-card)}
-.kb-town__legend{position:absolute;left:16px;top:14px;gap:6px;z-index:5;pointer-events:none}
-.kb-town__side{gap:14px;position:sticky;top:84px}
-.kb-town__placecard--here{border:2px solid var(--kibble)}
-.kb-town__row{display:flex;justify-content:space-between;align-items:center;gap:10px;background:var(--cream-100);border:2px solid transparent;border-radius:var(--radius-sm,12px);padding:8px 12px;font:inherit;color:inherit;cursor:pointer;text-align:left}
-.kb-town__row--on{border-color:var(--kibble)}
-.kb-town__place--on .kb-town__sign{animation:kb-sign-bounce .55s cubic-bezier(.34,1.56,.64,1)}
-.kb-town__steam{position:absolute;width:0;height:0;pointer-events:none;z-index:1}
-.kb-town__steam i{position:absolute;left:-10px;top:-10px;width:20px;height:20px;border-radius:50%;background:var(--cream-000);box-shadow:0 0 0 1px var(--cream-200);opacity:0;animation:kb-steam 3.2s ease-out infinite}
-.kb-town__steam i:nth-child(2){animation-delay:1.05s;left:-2px}
-.kb-town__steam i:nth-child(3){animation-delay:2.1s;left:-18px}
-.kb-town__flags{position:absolute;left:0;top:0;pointer-events:none;z-index:1}
-.kb-town__flags i{position:absolute;width:18px;height:12px;background:var(--coral);clip-path:polygon(0 0,100% 50%,0 100%);transform-origin:0 50%}
-.kb-town__flags--up i{animation:kb-flag .9s ease-in-out infinite}
-.kb-town__flags i:nth-child(2n){animation-delay:.2s}.kb-town__flags i:nth-child(3n){animation-delay:.45s}
 @keyframes kb-steam{0%{opacity:0;transform:translateY(0) scale(.6)}25%{opacity:.75}100%{opacity:0;transform:translateY(-58px) scale(1.5)}}
 @keyframes kb-flag{0%,100%{transform:skewY(0) scaleX(1)}50%{transform:skewY(-9deg) scaleX(.86)}}
 @keyframes kb-sign-bounce{0%{transform:translate(-50%,-50%) scale(1)}40%{transform:translate(-50%,-62%) scale(1.08)}100%{transform:translate(-50%,-50%) scale(1)}}
 @keyframes kb-walk{0%,100%{transform:translateY(0) scaleX(var(--face,1))}50%{transform:translateY(-6%) scaleX(var(--face,1)) rotate(calc(var(--face,1) * 2deg))}}
-@media (max-width:900px){.kb-town{grid-template-columns:1fr}.kb-town__side{position:static}.kb-town__scene{cursor:pointer}}
-@media (prefers-reduced-motion: reduce){.kb-town__pet--walk .kb-sprite{animation:none}.kb-town__place{transition:none}.kb-town__steam i,.kb-town__flags i,.kb-town__place--on .kb-town__sign{animation:none}.kb-town__steam i{opacity:.5}}
 
 .kb-step{display:inline-grid;place-items:center;width:34px;height:34px;border-radius:50%;background:var(--kibble);color:var(--on-kibble,#1f1a2e);font-family:var(--font-display);font-weight:600;font-size:16px}
 

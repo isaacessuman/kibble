@@ -5,7 +5,13 @@
 
 /* the kind picker */
 .jb-kinds{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
-@media (max-width:420px){.jb-kinds{grid-template-columns:minmax(0,1fr)}}
+@media (max-width:640px){
+  /* a phone: one row to swipe instead of a 1,300px column; the blurb shows on the chosen kind only */
+  .jb-kinds{display:flex;overflow-x:auto;scroll-snap-type:x mandatory;gap:8px;padding:2px 2px 8px;-webkit-overflow-scrolling:touch;scrollbar-width:none}
+  .jb-kinds::-webkit-scrollbar{display:none}
+  .jb-kind{flex:0 0 46%;scroll-snap-align:start;min-height:44px}
+  .jb-kind:not(.jb-kind--on) .jb-kind__blurb{display:none}
+}
 .jb-kind{display:flex;flex-direction:column;gap:4px;text-align:left;padding:12px 14px;border-radius:var(--radius-md);border:2px solid var(--cream-200);background:var(--cream-000);color:var(--ink);font:inherit;cursor:pointer;min-width:0;transition:border-color .12s,transform .12s}
 .jb-kind:hover{border-color:var(--ink-soft)}
 .jb-kind:focus-visible{outline:3px solid var(--focus);outline-offset:2px}

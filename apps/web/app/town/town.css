@@ -1,69 +1,171 @@
-/* Town extras that live beside the engine: the clock's tint and the meeting bubbles.
-   Everything is a token so the dark theme and reduced motion behave. */
+/* Kibble Town, "Clay Village" (Isaac, 2 Nov). The painting is the page; one floating panel; lanterns at
+   dusk (public/town/map-evening.webp fades in through --kb-evening), a blue tint at night (--kb-night).
+   Every colour is a token from app/tokens.css, so the dark theme follows; alphas use color-mix. */
+.tw{display:flex;flex-direction:column;gap:14px;padding:12px max(12px,env(safe-area-inset-left,0px)) 40px max(12px,env(safe-area-inset-right,0px));max-width:1600px;margin:0 auto;box-sizing:border-box;width:100%}
 
-/* day and night: a tint layer over the painting, driven by --kb-night (0 = noon, 1 = midnight) */
-.kb-town__sky{position:absolute;inset:0;pointer-events:none;z-index:1;mix-blend-mode:multiply;background:linear-gradient(180deg,rgba(40,48,110,calc(var(--kb-night,0) * .55)) 0%,rgba(30,34,80,calc(var(--kb-night,0) * .62)) 100%);transition:background 2s linear}
-.kb-town__dusk{position:absolute;inset:0;pointer-events:none;z-index:1;mix-blend-mode:screen;opacity:var(--kb-dusk,0);background:linear-gradient(180deg,rgba(255,140,80,.25) 0%,rgba(255,120,120,.12) 60%,transparent 100%);transition:opacity 2s linear}
-.kb-town__lamp{position:absolute;width:140px;height:140px;border-radius:50%;transform:translate(-50%,-50%);pointer-events:none;z-index:2;opacity:var(--kb-night,0);background:radial-gradient(closest-side,rgba(255,214,120,.55),rgba(255,214,120,.18) 55%,transparent 70%);animation:kb-lamp 3.6s ease-in-out infinite}
-.kb-town__lamp:nth-child(2n){animation-delay:1.2s}
-@keyframes kb-lamp{0%,100%{transform:translate(-50%,-50%) scale(1)}50%{transform:translate(-50%,-50%) scale(1.06)}}
-.kb-town__clock{position:absolute;right:14px;top:12px;z-index:5;display:inline-flex;align-items:center;gap:8px;background:var(--cream-000);border:1px solid var(--cream-200);border-radius:var(--radius-pill);padding:5px 12px;font:inherit;font-size:12px;font-weight:800;color:var(--ink-soft);cursor:pointer;box-shadow:var(--shadow-card)}
-.kb-town__clock:hover{border-color:var(--kibble)}
-.kb-town__clock:focus-visible{outline:3px solid var(--kibble);outline-offset:2px}
-.kb-town__clock--demo{border-color:var(--kibble);color:var(--ink)}
-.kb-town__clock-dot{width:8px;height:8px;border-radius:50%;background:var(--gold-fill,var(--gold))}
-.kb-town--night .kb-town__clock-dot{background:var(--sky)}
-.kb-town__clock-hint{color:var(--kibble-deep);text-transform:uppercase;letter-spacing:.06em;font-size:10px;padding-left:8px;border-left:1px solid var(--cream-200)}
-.kb-town--night .kb-town__tag,.kb-town--night .kb-town__sign{background:var(--cream-100)}
+/* the frame and the world */
+.tw-frame{position:relative;border-radius:var(--radius-lg);background:var(--cream-100);box-shadow:var(--shadow-card);overflow:auto;overscroll-behavior:contain;-webkit-overflow-scrolling:touch;display:grid;place-items:center}
+.tw-frame:fullscreen{border-radius:0;background:var(--cream-100)}
+.tw-scene{position:relative;outline:none;cursor:crosshair;touch-action:pan-x pan-y;flex:none}
+.tw-scene:focus-visible{box-shadow:inset 0 0 0 3px var(--kibble)}
+.tw-world{position:absolute;left:0;top:0;width:1376px;height:768px;transform-origin:0 0}
+.tw-map{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;pointer-events:none;user-select:none}
+.tw-map--evening{opacity:var(--kb-evening,0);transition:opacity 2s linear}
+.tw-sky{position:absolute;inset:0;pointer-events:none;z-index:1;mix-blend-mode:multiply;background:linear-gradient(180deg,color-mix(in srgb,var(--near-blue,#1d3f8a) calc(var(--kb-night,0) * 55%),transparent) 0%,color-mix(in srgb,var(--ink) calc(var(--kb-night,0) * 62%),transparent) 100%);transition:background 2s linear}
+.tw-dusk{position:absolute;inset:0;pointer-events:none;z-index:1;mix-blend-mode:screen;opacity:var(--kb-dusk,0);background:linear-gradient(180deg,color-mix(in srgb,var(--kibble) 30%,transparent) 0%,color-mix(in srgb,var(--coral) 14%,transparent) 60%,transparent 100%);transition:opacity 2s linear}
+.tw-lamp{position:absolute;width:150px;height:150px;border-radius:50%;transform:translate(-50%,-50%);pointer-events:none;z-index:2;opacity:max(var(--kb-night,0),calc(var(--kb-evening,0) * .7));background:radial-gradient(closest-side,color-mix(in srgb,var(--gold) 60%,transparent),color-mix(in srgb,var(--gold) 20%,transparent) 55%,transparent 70%);animation:tw-lamp 3.6s ease-in-out infinite}
+.tw-lamp:nth-child(2n){animation-delay:1.2s}
+@keyframes tw-lamp{0%,100%{transform:translate(-50%,-50%) scale(1)}50%{transform:translate(-50%,-50%) scale(1.06)}}
+.tw-steam{position:absolute;width:0;height:0;pointer-events:none;z-index:1}
+.tw-steam i{position:absolute;left:-10px;top:-10px;width:20px;height:20px;border-radius:50%;background:var(--cream-000);box-shadow:0 0 0 1px var(--cream-200);opacity:0;animation:tw-steam 3.2s ease-out infinite}
+.tw-steam i:nth-child(2){animation-delay:1.05s;left:-2px}
+.tw-steam i:nth-child(3){animation-delay:2.1s;left:-18px}
+@keyframes tw-steam{0%{opacity:0;transform:translateY(0) scale(.6)}25%{opacity:.75}100%{opacity:0;transform:translateY(-58px) scale(1.5)}}
 
-/* meetings: two pets stop, face each other, one line each */
-.kb-town__bubble{position:absolute;transform:translate(-50%,-100%);max-width:220px;background:var(--cream-000);color:var(--ink);border:1px solid var(--cream-200);border-radius:14px;padding:8px 12px;font-size:13px;line-height:1.35;box-shadow:var(--shadow-pop,var(--shadow-card));z-index:1000;animation:kb-bubble .25s ease-out both;pointer-events:none}
-.kb-town__bubble::after{content:"";position:absolute;left:50%;bottom:-7px;width:12px;height:12px;background:var(--cream-000);border-right:1px solid var(--cream-200);border-bottom:1px solid var(--cream-200);transform:translateX(-50%) rotate(45deg)}
-.kb-town__bubble--thinking{color:var(--ink-soft);font-style:italic}
-.kb-town__bubble--mine{border-color:var(--kibble)}
-@keyframes kb-bubble{0%{opacity:0;transform:translate(-50%,-92%) scale(.9)}100%{opacity:1;transform:translate(-50%,-100%) scale(1)}}
-.kb-town__meet{position:absolute;transform:translate(-50%,-50%);z-index:999;width:16px;height:16px;border-radius:50%;background:var(--kibble);opacity:.0;animation:kb-meet .9s ease-out both;pointer-events:none}
-@keyframes kb-meet{0%{opacity:.6;transform:translate(-50%,-50%) scale(.4)}100%{opacity:0;transform:translate(-50%,-50%) scale(3)}}
-@media (prefers-reduced-motion: reduce){.kb-town__lamp{animation:none}.kb-town__bubble{animation:none}.kb-town__meet{display:none}.kb-town__sky,.kb-town__dusk{transition:none}}
+/* buildings and their signs (signs scale up with --boost when the map is small) */
+.tw-building{position:absolute;border:0;border-radius:40px;background:transparent;cursor:pointer;font:inherit;color:var(--ink);padding:0;overflow:visible;transition:background .2s}
+.tw-building:hover{background:color-mix(in srgb,var(--kibble) 10%,transparent)}
+.tw-building.is-on{background:color-mix(in srgb,var(--kibble) 14%,transparent);outline:5px solid var(--kibble);outline-offset:-5px;box-shadow:0 0 0 10px color-mix(in srgb,var(--kibble) 22%,transparent),0 0 40px color-mix(in srgb,var(--kibble) 35%,transparent)}
+.tw-building:focus-visible{outline:4px solid var(--kibble);outline-offset:-4px}
+.tw-sign{position:absolute;transform:translate(-50%,-50%) scale(var(--boost,1));transform-origin:50% 100%;display:inline-flex;align-items:center;gap:6px;background:var(--cream-000);border:1px solid var(--cream-200);border-radius:var(--radius-pill);padding:5px 14px;font-family:var(--font-display);font-weight:600;font-size:17px;color:var(--ink);box-shadow:var(--shadow-card);pointer-events:none;white-space:nowrap;z-index:3}
+.tw-building.is-on .tw-sign{background:var(--kibble);color:var(--on-kibble,#1f1a2e);border-color:var(--kibble);animation:tw-sign-bounce .55s cubic-bezier(.34,1.56,.64,1)}
+.tw-building.is-on .tw-sign__n{background:var(--cream-000);color:var(--ink)}
+@keyframes tw-sign-bounce{0%{transform:translate(-50%,-50%) scale(var(--boost,1))}40%{transform:translate(-50%,-62%) scale(calc(var(--boost,1) * 1.08))}100%{transform:translate(-50%,-50%) scale(var(--boost,1))}}
+.tw-sign__n{font-family:var(--font-mono,ui-monospace);font-size:12px;font-weight:800;background:var(--kibble);color:var(--on-kibble,#1f1a2e);border-radius:999px;padding:1px 7px}
+.tw-sign--lawn{z-index:2}
+.tw--night .tw-sign,.tw--night .tw-tag{background:var(--cream-100)}
 
-/* the fountain, the crowd, the pot, the newcomers */
-.kb-town__ripple{position:absolute;transform:translate(-50%,-50%);width:40px;height:40px;border-radius:50%;border:3px solid var(--sky);opacity:0;animation:kb-ripple 1.4s ease-out infinite;pointer-events:none;z-index:998}
-@keyframes kb-ripple{0%{opacity:.8;transform:translate(-50%,-50%) scale(.4)}100%{opacity:0;transform:translate(-50%,-50%) scale(3)}}
-.kb-town__bubble--crowd{background:var(--cream-100);font-size:12px;max-width:160px;animation-duration:.2s}
-.kb-town__pot{position:absolute;left:50%;top:-14px;transform:translateX(-50%);background:var(--gold-fill,var(--gold));color:var(--ink);border-radius:999px;padding:4px 10px;font-family:var(--font-mono,ui-monospace);font-size:13px;font-weight:800;white-space:nowrap;animation:kb-pot 1.6s ease-out both;box-shadow:var(--shadow-card);z-index:1001}
-@keyframes kb-pot{0%{opacity:0;transform:translate(-50%,10px) scale(.7)}30%{opacity:1;transform:translate(-50%,-10px) scale(1.1)}100%{opacity:1;transform:translate(-50%,-26px) scale(1)}}
-.kb-town__new{margin-left:6px;background:var(--mint-fill,var(--mint));color:var(--cream-000);border-radius:999px;padding:1px 7px;font-size:10px;letter-spacing:.04em;text-transform:uppercase}
-.kb-town__fountain{background:var(--sky-soft,var(--cream-100));border-radius:14px;padding:10px 12px}
-@media (prefers-reduced-motion: reduce){.kb-town__ripple{animation:none;opacity:.6}.kb-town__pot{animation:none}}
-/* on narrow frames the clock sits at the bottom so it never covers the legend */
-@media (max-width:900px){.kb-town__clock{top:auto;bottom:12px;right:12px}}
+/* the pets: cut-outs standing on the path, moved by the loop with a transform */
+.tw-pet{position:absolute;left:0;top:0;width:0;height:0;will-change:transform}
+.tw-pet__hit{position:absolute;left:0;bottom:0;width:100px;height:100px;transform:translate(-50%,-6px) scale(var(--boost,1));transform-origin:50% 100%;border:0;padding:0;background:transparent;cursor:pointer;display:block}
+.tw-pet__img{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;transform:scaleX(var(--face,1));filter:drop-shadow(0 6px 6px color-mix(in srgb,var(--ink) 22%,transparent));transition:filter .2s}
+.tw-pet--walk .tw-pet__img{animation:tw-walk .36s ease-in-out infinite}
+@keyframes tw-walk{0%,100%{transform:translateY(0) scaleX(var(--face,1))}50%{transform:translateY(-6%) scaleX(var(--face,1)) rotate(calc(var(--face,1) * 2deg))}}
+.tw-pet__ring{position:absolute;left:50%;bottom:4px;width:78%;height:22px;transform:translateX(-50%);border-radius:50%;background:radial-gradient(closest-side,color-mix(in srgb,var(--ink) 22%,transparent),transparent 80%)}
+.tw-pet--on .tw-pet__ring{background:radial-gradient(closest-side,color-mix(in srgb,var(--kibble) 55%,transparent),color-mix(in srgb,var(--kibble) 20%,transparent) 70%,transparent);box-shadow:0 0 0 3px var(--kibble)}
+.tw-pet--locate .tw-pet__ring{animation:tw-locate .8s ease-out 3}
+@keyframes tw-locate{0%{box-shadow:0 0 0 3px var(--kibble)}100%{box-shadow:0 0 0 24px transparent}}
+.tw-pet__hit:focus-visible .tw-pet__ring{box-shadow:0 0 0 4px var(--focus,var(--kibble))}
+.tw-tag{position:absolute;left:0;top:4px;transform:translateX(-50%) scale(var(--boost,1));transform-origin:50% 0;display:inline-flex;align-items:center;gap:5px;background:var(--cream-000);border:1px solid var(--cream-200);border-radius:var(--radius-pill);padding:3px 9px 3px 7px;font-size:12px;font-weight:800;white-space:nowrap;box-shadow:var(--shadow-card);pointer-events:none;color:var(--ink)}
+.tw-pet--mine .tw-tag{border-color:var(--kibble)}
+.tw-tag em{font-style:normal;color:var(--ink-soft);font-weight:700}
+.tw-tag .tw-new{background:var(--mint-fill,var(--mint));color:var(--cream-000);border-radius:999px;padding:1px 7px;font-size:10px;letter-spacing:.04em;text-transform:uppercase}
+.tw-dot{width:8px;height:8px;border-radius:50%;background:var(--mint)}
+.tw-dot--coral{background:var(--coral)}.tw-dot--gold{background:var(--gold)}.tw-dot--lilac{background:var(--lilac)}.tw-dot--ink-soft{background:var(--ink-soft)}
+.tw-pet--ghost .tw-pet__img{filter:grayscale(1) brightness(1.25) contrast(.8);opacity:.55}
+.tw-pet--ghost .tw-pet__hit{animation:tw-ghost 6s ease-in-out infinite}
+@keyframes tw-ghost{0%,100%{translate:0 0}50%{translate:0 -10px}}
+.tw-pet--asleep .tw-pet__img{filter:drop-shadow(0 6px 6px color-mix(in srgb,var(--ink) 22%,transparent)) saturate(.8)}
+.tw-pot{position:absolute;left:0;bottom:118px;transform:translateX(-50%) scale(var(--boost,1));background:var(--gold-fill,var(--gold));color:var(--ink);border-radius:999px;padding:4px 10px;font-family:var(--font-mono,ui-monospace);font-size:13px;font-weight:800;white-space:nowrap;animation:tw-pot 1.6s ease-out both;box-shadow:var(--shadow-card);z-index:1001}
+@keyframes tw-pot{0%{opacity:0;transform:translate(-50%,10px) scale(var(--boost,1))}100%{opacity:1;transform:translate(-50%,-14px) scale(var(--boost,1))}}
 
-/* the picked place: an outline you cannot miss, a sign that turns orange, a callout to the panel */
-.kb-town__place--on{background:rgba(255,122,26,.14);outline:5px solid var(--kibble);outline-offset:-5px;box-shadow:0 0 0 10px rgba(255,122,26,.22),0 0 40px rgba(255,122,26,.35);animation:kb-place-pulse 1.1s ease-out 2}
-.kb-town__place--on .kb-town__sign{background:var(--kibble);color:var(--on-kibble,#1f1a2e);border-color:var(--kibble)}
-.kb-town__place--on .kb-town__sign-count{background:var(--cream-000);color:var(--ink)}
-@keyframes kb-place-pulse{0%{box-shadow:0 0 0 4px rgba(255,122,26,.5),0 0 20px rgba(255,122,26,.3)}60%{box-shadow:0 0 0 18px rgba(255,122,26,0),0 0 50px rgba(255,122,26,.4)}100%{box-shadow:0 0 0 10px rgba(255,122,26,.22),0 0 40px rgba(255,122,26,.35)}}
-.kb-town__callout{position:absolute;transform:translate(-50%,-100%);background:var(--ink);color:var(--cream-000);border-radius:12px;padding:7px 12px;font-size:14px;font-weight:800;white-space:nowrap;box-shadow:var(--shadow-pop,var(--shadow-card));animation:kb-callout .35s cubic-bezier(.2,1.4,.4,1) both;pointer-events:none}
-.kb-town__callout::after{content:"";position:absolute;left:50%;bottom:-6px;width:12px;height:12px;background:var(--ink);transform:translateX(-50%) rotate(45deg)}
-.kb-town__callout-narrow{display:none}
-@keyframes kb-callout{0%{opacity:0;transform:translate(-50%,-80%) scale(.8)}100%{opacity:1;transform:translate(-50%,-100%) scale(1)}}
-.kb-town__placecard{animation:kb-card-pop .45s cubic-bezier(.2,1.4,.4,1) both;outline:0 solid var(--kibble)}
-@keyframes kb-card-pop{0%{opacity:0;transform:translateY(10px) scale(.98);box-shadow:0 0 0 0 rgba(255,122,26,.5)}60%{box-shadow:0 0 0 8px rgba(255,122,26,.25)}100%{opacity:1;transform:none;box-shadow:0 0 0 0 rgba(255,122,26,0)}}
-@media (max-width:900px){.kb-town__callout-wide{display:none}.kb-town__callout-narrow{display:inline}}
-@media (prefers-reduced-motion: reduce){.kb-town__place--on,.kb-town__callout,.kb-town__placecard{animation:none}}
+/* what a pet says: a bubble over its head, which moves with it */
+.tw-bubble{position:absolute;left:0;bottom:112px;transform:translate(-50%,0) scale(var(--boost,1));transform-origin:50% 100%;max-width:220px;width:max-content;background:var(--cream-000);color:var(--ink);border:1px solid var(--cream-200);border-radius:14px;padding:8px 12px;font-size:13px;line-height:1.35;box-shadow:var(--shadow-pop,var(--shadow-card));z-index:1000;animation:tw-bubble .25s ease-out both;pointer-events:none}
+.tw-bubble::after{content:"";position:absolute;left:50%;bottom:-7px;width:12px;height:12px;background:var(--cream-000);border-right:1px solid var(--cream-200);border-bottom:1px solid var(--cream-200);transform:translateX(-50%) rotate(45deg)}
+.tw-bubble--thinking,.tw-bubble--note{color:var(--ink-soft);font-style:italic}
+.tw-bubble--mine{border-color:var(--kibble)}
+.tw-bubble--crowd{background:var(--cream-100);font-size:12px;max-width:170px}
+@keyframes tw-bubble{0%{opacity:0;transform:translate(-50%,8px) scale(calc(var(--boost,1) * .9))}100%{opacity:1;transform:translate(-50%,0) scale(var(--boost,1))}}
+.tw-ripple{position:absolute;transform:translate(-50%,-50%);width:40px;height:40px;border-radius:50%;border:3px solid var(--sky);opacity:0;animation:tw-ripple 1.4s ease-out infinite;pointer-events:none;z-index:998}
+@keyframes tw-ripple{0%{opacity:.8;transform:translate(-50%,-50%) scale(.4)}100%{opacity:0;transform:translate(-50%,-50%) scale(3)}}
 
-/* bigger and fullscreen */
-.kb-town--big{grid-template-columns:1fr}
-.kb-town--big .kb-town__side{position:static;display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:14px}
-.kb-town__tools{position:absolute;right:14px;bottom:12px;z-index:5;display:flex;gap:6px}
-.kb-town__tool{font:inherit;font-size:12px;font-weight:800;letter-spacing:.04em;text-transform:uppercase;background:var(--cream-000);border:1px solid var(--cream-200);border-radius:var(--radius-pill);padding:6px 12px;color:var(--ink);cursor:pointer;box-shadow:var(--shadow-card)}
-.kb-town__tool:hover,.kb-town__tool[aria-pressed="true"]{border-color:var(--kibble)}
-.kb-town__frame:fullscreen{background:var(--cream-100);display:grid;place-items:center;overflow:auto}
-.kb-town__frame:fullscreen .kb-town__scene{margin:auto}
-@media (max-width:900px){.kb-town__tools{top:auto;bottom:12px;left:12px;right:auto}.kb-town__clock{right:12px}}
+/* pills over the map: the clock top-left, the tools top-right, all 44px tall */
+.tw-pill{display:inline-flex;align-items:center;gap:8px;min-height:44px;padding:8px 14px;border-radius:var(--radius-pill);background:var(--cream-000);border:1px solid var(--cream-200);color:var(--ink);font:inherit;font-size:13px;font-weight:800;cursor:pointer;box-shadow:var(--shadow-card);box-sizing:border-box;white-space:nowrap}
+.tw-pill:hover,.tw-pill[aria-pressed="true"],.tw-pill[aria-expanded="true"]{border-color:var(--kibble)}
+.tw-pill:focus-visible{outline:3px solid var(--kibble);outline-offset:2px}
+.tw-clock{position:absolute;left:14px;top:12px;z-index:6;color:var(--ink-soft)}
+.tw-clock.is-demo{border-color:var(--kibble);color:var(--ink)}
+.tw-clock__n{color:var(--ink);padding-left:8px;border-left:1px solid var(--cream-200)}
+.tw-clock__hint{color:var(--kibble-deep);text-transform:uppercase;letter-spacing:.06em;font-size:10px;padding-left:8px;border-left:1px solid var(--cream-200)}
+.tw-tools{position:absolute;right:14px;top:12px;z-index:6;display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end;max-width:calc(100% - 28px)}
+.tw-find{position:absolute;right:14px;top:66px;z-index:7;width:min(340px,calc(100% - 28px));display:flex;flex-direction:column;gap:8px;padding:14px;border-radius:var(--radius-md);background:var(--cream-000);border:1px solid var(--cream-200);box-shadow:var(--shadow-pop,var(--shadow-card));box-sizing:border-box}
+.tw-find__row{display:flex;gap:6px}
+.tw-find__row .input{flex:1;min-width:0;min-height:44px;padding:8px 12px}
 
-/* the afterlife: a pet asleep for a week fades to a ghost that drifts a little */
-.kb-town__pet--ghost .kb-sprite, .kb-town__pet--ghost img{filter:grayscale(1) brightness(1.25) contrast(.8);opacity:.5}
-.kb-town__pet--ghost{animation:kb-ghost-drift 6s ease-in-out infinite}
-@keyframes kb-ghost-drift{0%,100%{translate:0 0}50%{translate:0 -10px}}
-@media (prefers-reduced-motion:reduce){.kb-town__pet--ghost{animation:none}}
+/* the panel: a place as a little room, then the pet you picked, then one action */
+.tw-panelwrap--desk{position:absolute;right:14px;bottom:14px;z-index:8;width:min(400px,calc(100% - 28px));max-height:calc(100% - 80px);overflow:auto;border-radius:24px}
+.tw-panel{display:flex;flex-direction:column;gap:0;background:color-mix(in srgb,var(--cream-000) 92%,transparent);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);border:1px solid var(--cream-200);border-radius:24px;box-shadow:var(--shadow-pop,var(--shadow-card));overflow:hidden}
+.tw-place{position:relative;display:grid;grid-template-columns:120px minmax(0,1fr);gap:12px;padding:14px;border-bottom:1px solid var(--cream-200);animation:tw-pop .35s cubic-bezier(.2,1.4,.4,1) both}
+@keyframes tw-pop{0%{opacity:0;transform:translateY(8px) scale(.98)}100%{opacity:1;transform:none}}
+.tw-place__room{width:120px;aspect-ratio:1;object-fit:cover;border-radius:18px;background:var(--cream-100);border:1px solid var(--cream-200)}
+.tw-place__text{display:flex;flex-direction:column;gap:6px;min-width:0;padding-right:28px}
+.tw-place__text p{margin:0}
+.tw-place__name{margin:0;font-family:var(--font-display);font-size:22px;font-weight:600;line-height:1.1}
+.tw-x{position:absolute;right:10px;top:10px;width:36px;height:36px;border-radius:50%;border:1px solid var(--cream-200);background:var(--cream-100);color:var(--ink);font:inherit;font-weight:800;cursor:pointer;display:grid;place-items:center}
+.tw-x:focus-visible{outline:3px solid var(--kibble);outline-offset:2px}
+.tw-here{align-self:flex-start;padding:3px 10px;border-radius:999px;background:var(--mint-soft);color:var(--ink);font-size:12px;font-weight:800}
+.tw-who{display:flex;gap:6px;flex-wrap:wrap;align-items:center}
+.tw-who__pet{display:flex;flex-direction:column;align-items:center;gap:2px;width:54px;padding:4px 2px;border-radius:12px;border:2px solid transparent;background:var(--cream-100);font:inherit;font-size:11px;font-weight:800;color:var(--ink);cursor:pointer;min-width:0}
+.tw-who__pet img{width:40px;height:40px;object-fit:contain}
+.tw-who__pet span{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.tw-who__pet.is-on{border-color:var(--kibble)}
+.tw-lawn{display:flex;flex-direction:column;gap:8px}
+.tw-fountain{display:flex;flex-direction:column;gap:6px;padding:10px 12px;border-radius:14px;background:var(--sky-soft,var(--cream-100));font-size:13px}
+.tw-board{display:flex;flex-direction:column;gap:4px;font-size:13px}
+.tw-row{display:flex;justify-content:space-between;align-items:center;gap:10px;background:var(--cream-100);border:2px solid transparent;border-radius:var(--radius-sm,12px);padding:8px 12px;font:inherit;font-size:13px;color:inherit;cursor:pointer;text-align:left;min-height:44px}
+.tw-row:hover{border-color:var(--kibble)}
+.tw-selpet{display:flex;flex-direction:column;gap:10px;padding:14px}
+.tw-selpet__top{display:flex;gap:12px;align-items:center}
+.tw-selpet__img{width:72px;height:72px;object-fit:contain;flex:none;border-radius:18px;background:radial-gradient(60% 40% at 50% 85%,var(--mint-soft),transparent 70%)}
+.tw-selpet__who{display:flex;flex-direction:column;gap:3px;min-width:0;flex:1}
+.tw-selpet__name{font-family:var(--font-display);font-size:22px;font-weight:600;line-height:1.1;display:flex;align-items:center;gap:8px}
+.tw-yours{font-family:var(--font-body);font-size:10px;font-weight:800;letter-spacing:.06em;text-transform:uppercase;padding:2px 8px;border-radius:999px;background:var(--gold-soft);color:var(--ink)}
+.tw-bowl{position:relative;display:block;height:18px;border-radius:999px;background:var(--cream-200);overflow:hidden}
+.tw-bowl i{position:absolute;left:0;top:0;bottom:0;background:var(--kibble);border-radius:999px}
+.tw-bowl em{position:absolute;inset:0;display:flex;align-items:center;padding-left:8px;font-style:normal;font-family:var(--font-mono,ui-monospace);font-size:11px;font-weight:800;color:var(--ink)}
+.tw-mood{flex:none;padding:5px 11px;border-radius:999px;font-size:12px;font-weight:800;text-transform:capitalize;background:var(--mint-soft);color:var(--ink)}
+.tw-mood--coral{background:var(--coral-soft)}.tw-mood--gold{background:var(--gold-soft)}.tw-mood--lilac{background:var(--lilac-soft)}.tw-mood--ink-soft{background:var(--cream-200)}
+.tw-mine{display:flex;gap:6px;flex-wrap:wrap}
+.tw-mine__pet{width:44px;height:44px;border-radius:12px;border:2px solid transparent;background:var(--cream-100);padding:2px;cursor:pointer}
+.tw-mine__pet img{width:100%;height:100%;object-fit:contain}
+.tw-mine__pet.is-on{border-color:var(--kibble)}
+.tw-send{display:flex;flex-direction:column;gap:6px}
+.tw-chips{display:flex;gap:6px;flex-wrap:wrap}
+.tw-chips .chip{min-height:40px}
+.tw-actions{display:flex;gap:8px;flex-wrap:wrap}
+.tw-actions .kb-btn{min-height:48px;justify-content:center}
+.tw-fine{font-size:12px;color:var(--ink-soft);line-height:1.4}
+
+/* phones: the whole village fits, places are cards to swipe, the panel is a sheet */
+.tw-places{display:none}
+.tw-panelwrap--phone{display:none}
+@media (max-width:900px){
+  .tw{padding:8px max(8px,env(safe-area-inset-left,0px)) 24px max(8px,env(safe-area-inset-right,0px));gap:10px}
+  .tw-panelwrap--desk{display:none}
+  .tw-panelwrap--phone{display:block}
+  .tw-panelwrap--phone.is-sheet .tw-panel{position:fixed;left:0;right:0;bottom:0;z-index:85;max-height:min(82vh,720px);overflow:auto;border-radius:24px 24px 0 0;padding-bottom:env(safe-area-inset-bottom,0px);animation:tw-sheet .3s cubic-bezier(.2,1.2,.4,1) both}
+  @keyframes tw-sheet{from{transform:translateY(40px);opacity:0}}
+  .tw-scrim{position:fixed;inset:0;z-index:84;border:0;background:color-mix(in srgb,var(--ink) 40%,transparent);cursor:pointer}
+  .tw-places{display:flex;gap:8px;overflow-x:auto;scroll-snap-type:x mandatory;padding:4px 2px 8px;-webkit-overflow-scrolling:touch;scrollbar-width:none}
+  .tw-places::-webkit-scrollbar{display:none}
+  .tw-placecard{flex:0 0 118px;scroll-snap-align:start;display:flex;flex-direction:column;align-items:flex-start;gap:2px;padding:0 0 8px;border-radius:18px;border:2px solid var(--cream-200);background:var(--cream-000);color:var(--ink);font:inherit;font-weight:800;font-size:13px;cursor:pointer;overflow:hidden;text-align:left}
+  .tw-placecard img{width:100%;aspect-ratio:4/3;object-fit:cover;display:block;margin-bottom:6px}
+  .tw-placecard>span,.tw-placecard>small{padding:0 10px}
+  .tw-placecard small{color:var(--ink-soft);font-weight:700;font-size:11px}
+  .tw-placecard.is-on{border-color:var(--kibble)}
+  .tw-clock{left:10px;top:10px;font-size:12px;padding:6px 10px}
+  .tw-clock__hint{display:none}
+  .tw-tools{right:10px;top:10px;left:auto;max-width:calc(100% - 20px)}
+  .tw-pill{font-size:12px;padding:8px 10px}
+  .tw-pill--full{display:none}
+  .tw-find{top:60px;right:10px}
+  .tw-scene{cursor:pointer}
+  .tw-place{grid-template-columns:96px minmax(0,1fr)}
+  .tw-place__room{width:96px}
+}
+@media (max-width:480px){
+  /* the clock sits under the tools so the two never collide */
+  .tw-clock{top:62px}
+  .tw-tools{flex-wrap:nowrap;overflow-x:auto;max-width:calc(100% - 20px);scrollbar-width:none}
+  .tw-tools::-webkit-scrollbar{display:none}
+}
+.tw--big .tw-frame{max-height:calc(100vh - 110px);place-items:start}
+/* a thumbnail map: only your pets and the picked one wear a name tag */
+.tw--tiny .tw-pet:not(.tw-pet--mine):not(.tw-pet--on) .tw-tag{display:none}
+
+@media (prefers-reduced-motion:reduce){
+  .tw-lamp,.tw-bubble,.tw-pot,.tw-pet--walk .tw-pet__img,.tw-pet--ghost .tw-pet__hit,.tw-place,.tw-building.is-on .tw-sign,.tw-panelwrap--phone.is-sheet .tw-panel,.tw-pet--locate .tw-pet__ring{animation:none}
+  .tw-ripple{animation:none;opacity:.6}
+  .tw-steam i{animation:none;opacity:.5}
+  .tw-map--evening,.tw-sky,.tw-dusk{transition:none}
+}
