@@ -228,3 +228,33 @@ near contract deploy pets.kibble.near use-file /tmp/kibble-u20b/target/near/kibb
 ```
 
 **Check.** `pnpm verify` should pass. `upgrade_10` should still list three different models for each panel.
+
+# Pets v17 (2 Nov 2026): the shelter lists only pets that can leave
+
+**Not deployed yet: Isaac deploys.** Code at commit `ce1cf9f`. Code only: no init call, no migration, no
+stored struct changed.
+
+**What changes on chain.** The `shelter` view leaves out an abandoned pet that is still in a duel or a
+job (`locked > 0`) or held for an open Kibble Odds market, which `adopt_abandoned` would refuse anyway.
+Such a pet is still `abandoned` in `get_pet`, and shows on the cots once the lock or hold passes.
+Nothing about adopting, feeding or paying changes. Test: `the_shelter_lists_only_pets_that_can_leave`
+(pets 229).
+
+**Build** (reproducible, `sourcescan/cargo-near:0.22.0-rust-1.99.1`, from a clean clone of `ce1cf9f`):
+
+```bash
+rm -rf /tmp/kibble-v17 && git clone https://github.com/isaacessuman/kibble /tmp/kibble-v17 && cd /tmp/kibble-v17 && git checkout ce1cf9f && cd contracts/pets && cargo near build reproducible-wasm
+```
+
+```bash
+shasum -a 256 /tmp/kibble-v17/target/near/kibble_pets/kibble_pets.wasm
+```
+
+Expected: pets `76827d757f4a8efed14e5be3e7a95cb99b5fe5c9e80f121629f6a82c5ee5db0d` (735,129 bytes, bs58
+`8ycWqWJBfgAX72EVwWJf8Bh9b1DBFNwfNWt4QQmWt1Lx`). The built file is already at that path on Isaac's machine.
+
+```bash
+near contract deploy pets.kibble.near use-file /tmp/kibble-v17/target/near/kibble_pets/kibble_pets.wasm without-init-call network-config mainnet sign-with-keychain send
+```
+
+**Check.** `pnpm verify` passes once `docs/releases.json` records the new hash (done after the deploy).
