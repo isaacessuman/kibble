@@ -2,7 +2,7 @@ import "server-only";
 import { InMemoryKeyStore, Near } from "near-kit";
 import { bumpDoc, getDoc, putDoc, deleteDoc } from "./db";
 import { normCode, claimCode } from "./codes";
-import { NETWORK, PETS, ARENA, NAME_TAKEN, accountState, adoptionPrice, nameFree, near, yoctoToNearString, type PetView } from "./near";
+import { NETWORK, PETS, ARENA, NAME_TAKEN, accountState, accessKeyState, adoptionPrice, nameFree, near, yoctoToNearString, type PetView } from "./near";
 
 /* Guest adoption. A visitor's browser makes two keypairs; we create
    <nick>.players.kibble.near with those keys restricted to the pets and arena contracts,
@@ -106,8 +106,9 @@ export async function adoptAsGuest(opts: { nick: string; name: string; petsKey: 
   }
 }
 
-/** The mint alone, for an account already made (a resumed adoption). */
-async function mintOnly(accountId: string, name: string): Promise<GuestResult> {
+/** The mint alone, for an account already made (a resumed adoption, or a paid adoption to the buyer's own
+    NEAR account: owner_id is that account, the sponsor pays the deposit it was paid for). */
+export async function mintOnly(accountId: string, name: string): Promise<GuestResult> {
   const price = await adoptionPrice();
   const need = Number((price.mintFee + price.minFood) / 10n ** 18n) / 1e6 + 0.05;
   if (!(Number(await near().getBalance(SPONSOR).catch(() => "0")) >= need)) throw new Error("Sponsored adoptions are paused for a moment while the shelter is topped up. Try again soon.");
@@ -152,4 +153,33 @@ export async function sponsorAdoption(accountId: string, name: string, petsKey: 
     createTx: (create as { transaction?: { hash?: string } })?.transaction?.hash ?? "",
     mintTx: mint?.transaction?.hash ?? "",
   };
+}
+
+/** A paid guest adoption (NEAR Intents, app/api/adopt/intents/status): the same account and mint as a code
+    adoption, without a code, and resumable the same way. An account that already holds the buyer's pets key
+    is ours from an earlier try: its pet is returned if it has one, else only the mint runs. */
+export async function adoptPaidGuest(accountId: string, name: string, petsKey: string, arenaKey: string): Promise<GuestResult> {
+  const free = await accountState(accountId);
+  if (free === "unknown") throw new Error("NEAR didn't answer just now. Try again in a moment.");
+  if (free === "yes") {
+    if ((await accessKeyState(accountId, petsKey)) !== "yes") throw new Error("That nickname is taken");
+    const pets = (await near().view(PETS, "pets_of", { account_id: accountId }).catch(() => [])) as PetView[];
+    if (pets.length) return { accountId, pet: pets[0], createTx: "", mintTx: "" };
+    return mintOnly(accountId, name);
+  }
+  return sponsorAdoption(accountId, name, petsKey, arenaKey);
+}
+
+export const WRAP = "wrap.near";
+/** The sponsor's wNEAR back into NEAR (wrap.near near_withdraw, 1 yocto attached), so a paid adoption
+    restores the native balance it spends. */
+export async function unwrapWnear(yocto: bigint) {
+  if (yocto <= 0n) return null;
+  return signer().transaction(SPONSOR).functionCall(WRAP, "near_withdraw", { amount: yocto.toString() }, { attachedDeposit: "1 yocto", gas: "10 Tgas" }).send();
+}
+
+/** Whether the sponsor can receive wNEAR at all (a storage deposit on wrap.near): without one, 1-Click's
+    delivery would fail, so no adoption quote is given. null when NEAR didn't answer. */
+export async function sponsorTakesWnear(): Promise<boolean | null> {
+  try { return (await near().view(WRAP, "storage_balance_of", { account_id: SPONSOR })) !== null; } catch { return null; }
 }

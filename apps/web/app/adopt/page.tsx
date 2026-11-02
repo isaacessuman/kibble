@@ -11,12 +11,14 @@ import { describeTxError, nearToYocto, useWallet } from "@/lib/wallet";
 import { PETS } from "@/lib/guest-sign";
 import { loadSdk } from "../tg/tg-client";
 import { StarsSheet, type StarsItem } from "../tg/stars-sheet";
+import { ChainDetails, useChainAdopt, type Born } from "./chain-way";
 import "../tg/tg.css";
 import "./adopt.css";
 
-/* Adopt, "Nursery Garden" (Isaac, 2 Nov). The name first, then three equal ways in: a NEAR wallet (the
+/* Adopt, "Nursery Garden" (Isaac, 2 Nov). The name first, then four ways in: a NEAR wallet (the
    contract's mint fee plus the first bowl, one transaction), Telegram Stars in the mini app (the shelter
-   makes a NEAR account and mints), or a single-use adoption code (a sponsored guest account, no wallet).
+   makes a NEAR account and mints), or a single-use adoption code (a sponsored guest account, no wallet), or another chain (any coin NEAR
+   Intents takes; the server settles it and runs the same adoption, ./chain-way.tsx).
    The wallet step shows an itemised receipt; while it mints the egg warms; the pup is born in the nursery
    with its transaction, a first-day list, and a recovery file for a guest pet's keys. */
 const TG_BOT = process.env.NEXT_PUBLIC_TELEGRAM_BOT ?? "PlayKibbleBot";
@@ -29,7 +31,7 @@ const NAME_RULE = /^[A-Za-z0-9 '-]{2,24}$/;
 
 type Species = "cat" | "pup" | "frog" | "owl" | "bot" | "blob";
 type Rolled = { id: string; name: string; species: Species; palette: string; personality_id: string; rare_trait: string; kibble: number };
-type Way = "wallet" | "telegram" | "code";
+type Way = "wallet" | "telegram" | "code" | "chain";
 type Phase = null | "sign" | "account" | "mint" | "read";
 
 const cap = (s: string) => (s ? s.charAt(0).toUpperCase() + s.slice(1) : s);
@@ -129,7 +131,10 @@ export default function Adopt() {
   // three other names from the pool when the chosen one is taken
   const suggestions = useMemo(() => (nameFree === false ? [...namePool].sort(() => Math.random() - 0.5).filter((n) => n.toLowerCase() !== name.trim().toLowerCase()).slice(0, 3) : []), [nameFree, name]);
   const slug = useMemo(() => (nick ? nickFrom(nick) : nickFrom(name)), [nick, name]);
-  const busy = phase !== null;
+  const chain = useChainAdopt({ name, nick: slug, onBorn: (b: Born) => { if (b.session) saveSession(b.session); fetch(`/api/pet/${b.pet.id}/welcome`, { method: "POST" }).catch(() => undefined); setRolled(b); } });
+  // a deposit waiting from an earlier visit opens on its own way
+  useEffect(() => { if (chain.pending) setWay("chain"); }, [chain.pending]);
+  const busy = phase !== null || chain.phase !== null;
   const stepOn = rolled ? 4 : busy ? 3 : !nameOk ? 1 : 2;
 
   const adoptWithWallet = async () => {
@@ -237,10 +242,12 @@ export default function Adopt() {
   }
 
   if (busy) {
-    const steps = way === "code"
+    const steps = chain.phase
+      ? [["deposit", "Your deposit arrived"], ["swap", "Swapping it to NEAR with NEAR Intents"], ["mint", "Making its account and minting it"]]
+      : way === "code"
       ? [["account", "Making its NEAR account"], ["mint", "Minting it on NEAR"], ["read", "Reading who it is"]]
       : [["sign", wallet.account ? "Confirm in your wallet" : "Connect and confirm in your wallet"], ["mint", "Minting on NEAR"], ["read", "Reading who it is"]];
-    const at = steps.findIndex(([k]) => k === phase);
+    const at = steps.findIndex(([k]) => k === (chain.phase ?? phase));
     return (
       <>
         <Nav />
@@ -248,11 +255,12 @@ export default function Adopt() {
           <div className="ad-wait__room" role="img" aria-label="An egg warming in the nursery"><span className="ad-egg" /></div>
           <div className="stack" style={{ gap: 14 }}>
             <span className="label" style={{ color: "var(--kibble-deep)" }}>Rolling your pet on NEAR</span>
-            <h1 className="display-lg" style={{ margin: 0 }}>{name.trim()} is on its way</h1>
+            <h1 className="display-lg" style={{ margin: 0 }}>{(chain.pending?.name ?? name).trim()} is on its way</h1>
             <ol className="ad-wait__steps" aria-live="polite">
               {steps.map(([k, label], i) => <li key={k} className={i < at ? "is-done" : i === at ? "is-on" : ""}><b>{i < at ? "✓" : i + 1}</b>{label}</li>)}
             </ol>
-            <p className="small muted" style={{ margin: 0 }}>About ten seconds. Its kind, colour, personality and any rare trait come from the block it&apos;s born in. {way === "wallet" ? "If your wallet sends you away to sign, it brings you back here with your pet." : "Don't close this page."}</p>
+            {chain.phase && chain.error && <Strip tone="warn">{chain.error}</Strip>}
+            <p className="small muted" style={{ margin: 0 }}>About ten seconds. Its kind, colour, personality and any rare trait come from the block it&apos;s born in. {chain.phase ? "From another chain this takes about a minute after the deposit lands. You can close this page: the pet is minted anyway, and it is here when you come back." : way === "wallet" ? "If your wallet sends you away to sign, it brings you back here with your pet." : "Don't close this page."}</p>
           </div>
         </main>
       </>
@@ -286,7 +294,7 @@ export default function Adopt() {
         </section>
 
         <section className="wrap grid cols-2" style={{ alignItems: "start", gap: 24 }}>
-          <form className="ad-form" onSubmit={(e) => { e.preventDefault(); if (way === "wallet") void adoptWithWallet(); else if (way === "code") void adoptWithCode(); }}>
+          <form className="ad-form" onSubmit={(e) => { e.preventDefault(); if (way === "wallet") void adoptWithWallet(); else if (way === "code") void adoptWithCode(); else if (way === "chain" && !chain.pending) void chain.getAddress(); }}>
             <div className="ad-field">
               <label htmlFor="petname">1 · Name your pet</label>
               <div className="ad-name">
@@ -305,6 +313,7 @@ export default function Adopt() {
                 <button type="button" role="radio" aria-checked={way === "wallet"} className="ad-way" onClick={() => setWay("wallet")}><i aria-hidden="true">👛</i><span><b>My NEAR wallet</b><small>{total.toFixed(2).replace(/0$/, "")} NEAR · one transaction</small></span></button>
                 <button type="button" role="radio" aria-checked={way === "telegram"} className="ad-way" onClick={() => setWay("telegram")}><i aria-hidden="true">✈️</i><span><b>Telegram Stars</b><small>{inTelegram && starsPrice ? `${starsPrice} Stars, right here` : "in the Kibble mini app"}</small></span></button>
                 <button type="button" role="radio" aria-checked={way === "code"} className="ad-way" onClick={() => setWay("code")}><i aria-hidden="true">🎟️</i><span><b>Adoption code</b><small>free · no wallet needed</small></span></button>
+                <button type="button" role="radio" aria-checked={way === "chain"} className="ad-way" onClick={() => setWay("chain")}><i aria-hidden="true">🪙</i><span><b>Another chain</b><small>USDC, SOL, ETH and more, via NEAR Intents · from about $1 + fees</small></span></button>
               </div>
             </div>
 
@@ -341,6 +350,7 @@ export default function Adopt() {
                 <span className="small muted">With a code, the pet and its first bowl are on us. Each code adopts one pet. About five seconds, two transactions on NEAR.</span>
               </div>
             )}
+            {way === "chain" && <ChainDetails c={chain} petName={name.trim()} slug={slug} nick={nick} setNick={setNick} />}
             {way === "telegram" && (
               <div className="ad-field">
                 <span className="ad-lbl">3 · In Telegram</span>
@@ -354,10 +364,12 @@ export default function Adopt() {
                 <Button size="lg" onClick={() => setStarsOpen(true)} disabled={!stars || !nameOk}>{stars ? `Adopt ${name.trim() || "your pet"} with ${starsPrice ?? ""} Stars` : "Loading Stars prices…"}</Button>
               ) : way === "telegram" ? (
                 <Button size="lg" href={`https://t.me/${TG_BOT}`}>Open @{TG_BOT}</Button>
+              ) : way === "chain" ? (
+                chain.pending ? null : <Button size="lg" type="submit" disabled={!nameOk || !chain.tok || !chain.refundTo.trim() || chain.busy}>{chain.busy ? "Getting a quote…" : `Get the deposit address for ${name.trim() || "your pet"}`}</Button>
               ) : (
                 <Button size="lg" type="submit" disabled={!nameOk || (way === "code" && code.trim().length < 6)}>{way === "code" ? `Adopt ${name.trim() || "your pet"} with the code` : wallet.account ? `Adopt ${name.trim() || "your pet"} · ${+total.toFixed(4)} NEAR` : `Connect a wallet and adopt ${name.trim() || "your pet"}`}</Button>
               )}
-              <span className="small muted" style={{ textAlign: "center" }}>{!nameOk ? "Pick a free name first." : way === "code" ? (code.trim().length < 6 ? "Enter your code. No code? Ask for one in @" + TG_BOT + ", or adopt with a wallet." : "Ready.") : way === "wallet" ? "Your wallet opens to sign; nothing moves until you confirm." : "Ready."}</span>
+              <span className="small muted" style={{ textAlign: "center" }}>{way === "chain" && chain.pending ? "Nothing more to press: the page watches for your deposit." : !nameOk ? "Pick a free name first." : way === "chain" ? (!chain.refundTo.trim() ? "Add a refund address on that chain." : "You get an address and the exact total; nothing moves until you send.") : way === "code" ? (code.trim().length < 6 ? "Enter your code. No code? Ask for one in @" + TG_BOT + ", or adopt with a wallet." : "Ready.") : way === "wallet" ? "Your wallet opens to sign; nothing moves until you confirm." : "Ready."}</span>
             </div>
           </form>
 

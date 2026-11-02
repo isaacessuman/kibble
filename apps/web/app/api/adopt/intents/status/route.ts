@@ -1,0 +1,27 @@
+import { NextResponse } from "next/server";
+import { callerIp, rateLimit } from "@/lib/ratelimit";
+import { settleAdoption } from "@/lib/intents-adopt";
+
+export const runtime = "nodejs";
+
+const NO_STORE = { "Cache-Control": "no-store" };
+
+/** GET ?depositAddress[&name] with header x-claim (the quote's secret) → 1-Click's status, and once the swap has
+    landed, the adoption finished for that browser: `adopt.result` is the same shape a code adoption returns.
+    A name taken since the quote answers `adopt.needName`; the payment waits, and ?name= finishes it. */
+export async function GET(req: Request) {
+  const url = new URL(req.url);
+  const depositAddress = url.searchParams.get("depositAddress") ?? "";
+  if (!depositAddress || depositAddress.length > 120) return NextResponse.json({ error: "depositAddress is required" }, { status: 400 });
+  const name = url.searchParams.get("name") ?? undefined;
+  try {
+    await rateLimit("adopt-status", callerIp(req), 600, 60 * 60 * 1000);
+  } catch (e) {
+    return NextResponse.json({ error: e instanceof Error ? e.message : "Slow down" }, { status: 429 });
+  }
+  try {
+    return NextResponse.json(await settleAdoption(depositAddress, req.headers.get("x-claim"), name), { headers: NO_STORE });
+  } catch (e) {
+    return NextResponse.json({ error: e instanceof Error ? e.message : "Status failed" }, { status: e instanceof Error && /status: 404\b/.test(e.message) ? 404 : 502 });
+  }
+}

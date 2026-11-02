@@ -89,13 +89,17 @@ export type Quote = {
   amountOut: string;
   amountOutFormatted: string;
   amountOutUsd: string;
+  /** what the deposit is worth in dollars (fees come off this side, docs: fee-config) */
+  amountInUsd: string;
   deadline: string;
   timeEstimate: number;
 };
 
 /** Where the wNEAR goes and what the receiving contract is told. Feeding: the pets contract and the
-    pet id. Kibble Odds: the odds contract and the bet (market, outcome, whose shares). */
-export type Delivery = { recipient: string; msg: Record<string, unknown>; feeBps: number };
+    pet id. Kibble Odds: the odds contract and the bet (market, outcome, whose shares). Adoption: the
+    sponsor account with no message (a plain wNEAR ft_transfer) and an exact amount out, so the sponsor
+    gets the whole mint whatever the fees (1-Click charges every fee on the input side). */
+export type Delivery = { recipient: string; msg?: Record<string, unknown>; feeBps: number; exactOut?: boolean };
 
 /** 1-Click's refusal in a player's words: a temporary per-chain minimum names the amount and a chain that
     takes small feeds. */
@@ -105,13 +109,14 @@ export function quoteRefusal(message?: string): string | undefined {
   return message;
 }
 
-export async function quote(opts: { petId?: string; originAsset: string; amount: string; refundTo: string; dry: boolean; to?: Delivery }): Promise<Quote> {
-  const to: Delivery = opts.to ?? { recipient: PETS, msg: { pet_id: opts.petId }, feeBps: FEED_FEE_BPS };
+/** The request 1-Click is sent. No message means no customRecipientMsg at all (a plain transfer), never "{}". */
+export function quoteBody(opts: { originAsset: string; amount: string; refundTo: string; dry: boolean; to: Delivery; now?: number }) {
+  const to = opts.to;
   // an hour: long enough for a person to make an exchange withdrawal by hand
-  const deadline = new Date(Date.now() + 60 * 60 * 1000).toISOString();
-  const body = {
+  const deadline = new Date((opts.now ?? Date.now()) + 60 * 60 * 1000).toISOString();
+  return {
     dry: opts.dry,
-    swapType: "EXACT_INPUT",
+    swapType: to.exactOut ? "EXACT_OUTPUT" : "EXACT_INPUT",
     originAsset: opts.originAsset,
     destinationAsset: "nep141:wrap.near",
     amount: opts.amount,
@@ -120,19 +125,25 @@ export async function quote(opts: { petId?: string; originAsset: string; amount:
     refundType: "ORIGIN_CHAIN",
     recipient: to.recipient,
     refundTo: opts.refundTo,
-    customRecipientMsg: JSON.stringify(to.msg),
+    ...(to.msg ? { customRecipientMsg: JSON.stringify(to.msg) } : {}),
     slippageTolerance: 100,
     deadline,
     referral: "kibble",
     appFees: to.feeBps > 0 ? [{ recipient: TREASURY, fee: to.feeBps }] : [],
     quoteWaitingTimeMs: 3000,
   };
+}
+
+export async function quote(opts: { petId?: string; originAsset: string; amount: string; refundTo: string; dry: boolean; to?: Delivery }): Promise<Quote> {
+  const to: Delivery = opts.to ?? { recipient: PETS, msg: { pet_id: opts.petId }, feeBps: FEED_FEE_BPS };
+  const body = quoteBody({ ...opts, to });
   const r = await fetch(`${BASE}/quote`, { method: "POST", headers: headers(), body: JSON.stringify(body), signal: AbortSignal.timeout(15_000) });
   const j = (await r.json()) as { message?: string; correlationId?: string; quote?: Record<string, string | number | null>; quoteRequest?: Record<string, unknown>; signature?: string; timestamp?: string };
   if (!r.ok || !j.quote) throw new Error(quoteRefusal(j.message) ?? `1-Click quote failed (${r.status})`);
   // the quote must be 1-Click's own, signed by its manager key, for exactly what we asked: a deposit
   // address, recipient or pet changed on the way would not check, and nobody is shown where to send money
-  const sameAsAsked = j.quoteRequest?.recipient === body.recipient && j.quoteRequest?.customRecipientMsg === body.customRecipientMsg && j.quoteRequest?.refundTo === body.refundTo;
+  const sameAsAsked = j.quoteRequest?.recipient === body.recipient && (j.quoteRequest?.customRecipientMsg ?? undefined) === (body as { customRecipientMsg?: string }).customRecipientMsg && j.quoteRequest?.refundTo === body.refundTo
+    && (!to.exactOut || (j.quoteRequest?.swapType === body.swapType && j.quoteRequest?.amount === body.amount));
   if (!sameAsAsked || !quoteSigned(j)) throw new Error("1-Click's signature on this quote didn't check out, so it isn't shown. Try again in a moment.");
   const q = j.quote;
   return {
@@ -144,6 +155,7 @@ export async function quote(opts: { petId?: string; originAsset: string; amount:
     amountOut: String(q.amountOut),
     amountOutFormatted: String(q.amountOutFormatted),
     amountOutUsd: String(q.amountOutUsd),
+    amountInUsd: String(q.amountInUsd ?? ""),
     deadline: String(q.deadline),
     timeEstimate: Number(q.timeEstimate ?? 0),
     signed: true,

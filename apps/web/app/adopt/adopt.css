@@ -35,7 +35,7 @@
 .ad-check--no{color:var(--warn,#b3261e)}
 .ad-sugg{display:flex;gap:6px;flex-wrap:wrap}
 .ad-sugg button{min-height:40px}
-.ad-ways{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+.ad-ways{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
 .ad-way{display:flex;flex-direction:column;align-items:flex-start;gap:6px;padding:14px;border-radius:20px;border:2px solid var(--cream-200);background:var(--cream-100);color:var(--ink);font:inherit;text-align:left;cursor:pointer;min-height:112px}
 .ad-way[aria-checked="true"]{border-color:var(--kibble);background:var(--gold-soft)}
 .ad-way:focus-visible{outline:3px solid var(--focus,var(--kibble));outline-offset:2px}
@@ -55,11 +55,18 @@
 .ad-bill__total{border-top:1px solid var(--cream-200);padding-top:8px;font-size:17px}
 .ad-bill__total dt{color:var(--ink);font-weight:800}
 .ad-bill__sub{font-size:13px}
-.ad-bill__sub dd{font-weight:600;color:var(--ink-soft)}
+.ad-bill__sub dd{font-weight:600;color:var(--ink-soft);min-width:0;overflow-wrap:anywhere}
 .ad-prompts{display:flex;gap:6px;flex-wrap:wrap}
 .ad-prompts span{padding:4px 10px;border-radius:999px;background:var(--lilac-soft);font-size:13px;font-weight:700}
 .ad-go{display:flex;flex-direction:column;gap:8px;padding-top:10px;border-top:1px solid var(--cream-200)}
 .ad-go>.kb-btn{width:100%;justify-content:center;min-height:52px}
+/* another chain: the coin chips, the deposit card */
+.ad-coins{display:flex;gap:6px;flex-wrap:wrap}
+.ad-coins .chip{min-height:40px}
+.ad-deposit{display:flex;align-items:center;gap:14px;padding:14px 16px;border-radius:18px;background:var(--cream-100);border:1px dashed var(--cream-200)}
+.ad-deposit img{flex:none;border-radius:12px;background:#fff}
+.ad-deposit__addr{display:flex;flex-direction:column;gap:6px;min-width:0;flex:1}
+.ad-deposit__addr .num{word-break:break-all}
 .ad-codefield .input{font-family:var(--font-mono,ui-monospace,monospace);letter-spacing:.06em;text-transform:uppercase}
 .ad-aside{display:flex;flex-direction:column;gap:14px}
 .ad-rules{display:flex;flex-direction:column;gap:6px;padding:18px 20px;border-radius:22px;background:var(--cream-100);border:1px solid var(--cream-200)}
@@ -110,4 +117,7 @@
   .ad-way>span{display:flex;flex-direction:column}
   .ad-bowls{grid-template-columns:1fr}
   .ad-form{padding:16px}
+  .ad-deposit{flex-direction:column;align-items:stretch}
+  .ad-deposit img{align-self:center;width:144px;height:144px}
+  .ad-deposit .tab{align-self:flex-start}
 }

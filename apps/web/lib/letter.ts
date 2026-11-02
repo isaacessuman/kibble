@@ -4,10 +4,15 @@ import { loadMemory } from "./store";
 import { getDoc, insertDoc, putDoc } from "./db";
 import { writeLetter } from "./brain";
 import { feedersOf } from "./stats";
+import { careRecord } from "./care";
+import type { CareRecord } from "./care-rules";
+import type { PetMemory } from "./store";
+import type { PetView } from "./near";
 
-/* The daily letter: once a day a pet writes to its owner from its diary. Written on the first
-   request of the day (the page, the Telegram bot or the town clock), claimed in the store so a
-   burst of requests buys it once, and kept so every later reader gets the same letter. */
+/* The daily letter: once a day a pet writes to its owner from its diary, and gasses them up (Isaac,
+   2 Nov: "hype pet"). Written on the first request of the day (the page, the Telegram bot or the town
+   clock), claimed in the store so a burst of requests buys it once, and kept so every later reader
+   gets the same letter. */
 
 export type Letter = { day: string; text: string; at: number; pending?: boolean };
 
@@ -32,7 +37,8 @@ export async function dailyLetter(petId: string, day = today()): Promise<Letter 
     .filter((a) => a !== ownerId && (!/(^|\.)kibble\.near$/.test(a) || /\.(guests|players)\.kibble\.near$/.test(a)))
     .slice(0, 3)
     .map((a) => a.split(".")[0]);
-  const text = await writeLetter(pet, m, owner, day, friends).catch(() => null);
+  const care = await careRecord({ id: petId, ageDays: pet.age_days }, m).catch(() => null);
+  const text = await writeLetter(pet, m, owner, day, friends, letterFacts(pet, m, care)).catch(() => null);
   if (!text) {
     await putDoc(k, "misc", { day, at: Date.now() - 100_000, pending: true, text: "" }).catch(() => undefined);
     return null;
@@ -51,4 +57,30 @@ export async function recentLetters(petId: string, days = 7): Promise<Letter[]> 
     if (l?.text) out.push(l);
   }
   return out;
+}
+
+/** The true things a pet can hype its owner about today: a feed streak, days cared for, a duel won
+    this week, a job done, a level reached. Only what is real goes in, so the praise is never canned;
+    a pet with nothing yet gets told so and hypes the start instead. */
+export function letterFacts(pet: Pick<PetView, "level" | "duel_wins" | "duel_losses" | "jobs_done" | "age_days" | "thoughts">, m: Pick<PetMemory, "events">, care: Pick<CareRecord, "days" | "daysCared" | "longestStreak"> | null): string[] {
+  const out: string[] = [];
+  // the current streak: care days back from today
+  let streak = 0;
+  if (care) for (let i = care.days.length - 1; i >= 0 && care.days[i].care; i--) streak++;
+  if (streak >= 2) out.push(`fed or talked to me ${streak} days in a row${care && streak >= care.longestStreak && streak >= 3 ? " (my longest ever)" : ""}`);
+  if (care && care.daysCared >= 5 && care.daysCared !== streak) out.push(`looked after me on ${care.daysCared} of my ${pet.age_days} days`);
+  const week = Date.now() - 7 * 86_400_000;
+  const recent = m.events.filter((e) => e.at >= week);
+  const wins = recent.filter((e) => e.kind === "duel" && /won/.test(e.text)).length;
+  const losses = recent.filter((e) => e.kind === "duel" && /lost/.test(e.text)).length;
+  if (wins) out.push(`sent me into ${wins === 1 ? "a duel I won" : `${wins} duels I won`} this week`);
+  else if (losses) out.push(`sent me to the arena this week (I lost, and I want another go)`);
+  const jobs = recent.filter((e) => e.kind === "job").length;
+  if (jobs) out.push(`found me ${jobs === 1 ? "a job I finished" : `${jobs} jobs I finished`} this week`);
+  if (recent.some((e) => e.kind === "level")) out.push(`got me to level ${pet.level} this week`);
+  else if (pet.level >= 3) out.push(`raised me to level ${pet.level}`);
+  if (pet.duel_wins >= 3) out.push(`${pet.duel_wins} duel wins on my record, all under your name`);
+  if (pet.jobs_done >= 3) out.push(`${pet.jobs_done} jobs done for strangers because you let me work`);
+  if (!out.length) out.push(pet.age_days <= 1 ? "adopted me (today is the whole story so far)" : `kept me alive ${pet.age_days} days`);
+  return out.slice(0, 4);
 }

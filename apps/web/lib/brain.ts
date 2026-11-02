@@ -428,20 +428,22 @@ export async function maybeDream(pet: PetView): Promise<boolean> {
   return true;
 }
 
-/** The pet's daily letter to its owner: what happened, how it feels, one small ask. Not charged: it is a gift,
-    written once a day and kept. */
-/** `friends`: who fed the pet since yesterday, other than its owner; the letter thanks them by name. */
-export async function writeLetter(pet: PetView, m: PetMemory, owner: string | undefined, day: string, friends: string[] = []): Promise<string | null> {
+/** The pet's daily letter to its owner: what happened, how it feels, and the owner gassed up over something
+    real they did (the "hype pet" letter, Isaac, 2 Nov). Not charged: it is a gift, written once a day and kept.
+    `friends`: who fed the pet since yesterday, other than its owner; the letter thanks them by name.
+    `facts`: true things the owner did (lib/letter.ts letterFacts), the only things the hype may rest on. */
+export async function writeLetter(pet: PetView, m: PetMemory, owner: string | undefined, day: string, friends: string[] = [], facts: string[] = []): Promise<string | null> {
   const p = personalities.personalities.find((x) => x.id === pet.personality_id) ?? personalities.personalities[0];
   const recent = m.events.slice(-8).map((e) => e.text).join(" ");
   const bowl = pet.mood === "asleep" ? "my bowl is empty and I am asleep" : pet.mood === "hungry" || pet.mood === "sad" ? "my bowl is nearly empty" : "my bowl is fine for now";
+  const you = owner ? owner : "your owner";
   const r = await ai().chat.completions.create({
     model: modelFor(1),
     messages: [
-      { role: "system", content: `You are ${pet.name}, a ${pet.species} pet in a small game, writing today's short letter to ${owner ? owner : "your owner"}. Personality: ${p.name}. ${p.prompt} Write in your own first-person voice: what happened to you lately (from the notes), how you feel today, and one small thing you would like. Mention your bowl only if it is low. Under 90 words, plain sentences, warm, no lists, no emoji, no preamble, no subject line. Begin with a greeting and end with your name.` },
-      { role: "user", content: `Today is ${day}. Level ${pet.level}, ${pet.thoughts} thoughts so far, ${bowl}. What I remember: ${m.summary || "very little yet"}. Lately: ${recent || "a quiet few days"}.${friends.length ? ` Friends who fed me since yesterday: ${friends.join(", ")}. Thank them by name, warmly, in one sentence.` : ""}` },
+      { role: "system", content: `You are ${pet.name}, a ${pet.species} pet in a small game, writing today's short letter to ${you}. Personality: ${p.name}. ${p.prompt} Two things in your own first-person voice. First, one or two sentences of what happened to you lately (from the notes) and how you feel. Second, the heart of the letter: gas ${you} up. Take one true thing they did for you (from the facts given) and make a big deal of it, loud and proud, like a best friend who has just heard the news; then tell them whatever they are facing today is smaller than what they already did, and send them off to go be great. Keep it in your personality: a grumpy pet hypes grudgingly, a poet hypes in images, a sage hypes quietly, a hype pet shouts. Never invent a fact. Say nothing about your bowl unless it is low. Under 100 words, plain sentences, no lists, no emoji, no hashtags, no preamble, no subject line. The first words are a greeting to ${you} by name; the last word is your name.` },
+      { role: "user", content: `Today is ${day}. Level ${pet.level}, ${pet.thoughts} thoughts so far, ${bowl}. What I remember: ${m.summary || "very little yet"}. Lately: ${recent || "a quiet few days"}. What ${you} did for me (true): ${facts.length ? facts.join("; ") : "adopted me"}.${friends.length ? ` Friends who fed me since yesterday: ${friends.join(", ")}. Thank them by name, warmly, in one sentence.` : ""}` },
     ],
-    max_tokens: 200,
+    max_tokens: 220,
     temperature: 0.8,
     ...({ chat_template_kwargs: { enable_thinking: false } } as object),
   });
