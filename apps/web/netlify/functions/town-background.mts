@@ -51,6 +51,8 @@ export default async (req: Request) => {
   // every two minutes (netlify/functions/duels.mts): accepted duels nobody finished, new challenges
   if (body.job === "duels") {
     await knock("/api/duel/sweep");
+    // cross-chain adoptions paid but never finished by their page (lib/intents-adopt.ts sweepAdoptions)
+    await knock("/api/adopt/intents/sweep");
     return;
   }
   if (body.job === "hourly") {

@@ -11,10 +11,13 @@ vi.mock("./db", () => ({
   bumpDoc: async () => 1,
   takeLease: async (k: string) => { const cur = docs.get(k) as { until?: number } | undefined; if (cur && (cur.until ?? 0) > Date.now()) return false; docs.set(k, { until: Date.now() + 90_000, owner: "me" }); return "me"; },
   releaseLease: async (k: string) => { docs.set(k, { until: 0 }); },
+  listPrefix: async (prefix: string) => [...docs.entries()].filter(([k]) => k.startsWith(prefix)).map(([key, data]) => ({ key, data: structuredClone(data) })),
 }));
 
 const swap = { status: "SUCCESS", swapDetails: { amountOut: "0" } as Record<string, unknown> };
-vi.mock("./intents", async (orig) => ({ ...(await orig<typeof import("./intents")>()), status: async () => structuredClone(swap) }));
+/** a status per deposit address, else `swap` */
+const statusBy = new Map<string, string>();
+vi.mock("./intents", async (orig) => ({ ...(await orig<typeof import("./intents")>()), status: async (dep: string) => ({ ...structuredClone(swap), ...(statusBy.has(dep) ? { status: statusBy.get(dep) } : {}) }) }));
 
 const taken = new Set<string>();
 const minted: Array<{ to: string; name: string }> = [];
@@ -41,7 +44,7 @@ vi.mock("./guest", () => ({
 }));
 
 import { quoteBody } from "./intents";
-import { GAS_RESERVE, GUEST_FUND, adoptKey, adoptionDelivery, adoptionNeed, settleAdoption, type AdoptQuote } from "./intents-adopt";
+import { GAS_RESERVE, GUEST_FUND, adoptKey, adoptionDelivery, adoptionNeed, settleAdoption, sweepAdoptions, type AdoptQuote } from "./intents-adopt";
 import { unwrapWnear } from "./guest";
 
 const SECRET = "11".repeat(32);
@@ -75,7 +78,7 @@ describe("settling an adoption deposit", () => {
   const DEP = "0xdeposit";
   const need = adoptionNeed(price, true);
   beforeEach(async () => {
-    docs.clear(); taken.clear(); minted.length = 0; accounts.clear(); foreign.clear(); vi.mocked(unwrapWnear).mockReset();
+    docs.clear(); taken.clear(); minted.length = 0; accounts.clear(); foreign.clear(); statusBy.clear(); vi.mocked(unwrapWnear).mockReset();
     swap.status = "SUCCESS"; swap.swapDetails = { amountOut: need.toString() };
     const rec: AdoptQuote = { name: "Biscuit", nick: "biscuit", accountId: "biscuit.guests.kibble.near", petsKey: "ed25519:a", arenaKey: "ed25519:b", claim: await sha(SECRET), at: Date.now(), need: need.toString() };
     docs.set(adoptKey(DEP), rec);
@@ -182,5 +185,74 @@ describe("settling an adoption deposit", () => {
     const s = await settleAdoption(DEP, SECRET);
     expect(s.adopt?.pending).toBe(true);
     expect(minted.length).toBe(0);
+  });
+});
+
+describe("the town clock's sweep", () => {
+  const need = adoptionNeed(price, true);
+  const rec = async (over: Partial<AdoptQuote> = {}): Promise<AdoptQuote> => ({ name: "Biscuit", nick: "biscuit", accountId: "biscuit.guests.kibble.near", petsKey: "ed25519:a", arenaKey: "ed25519:b", claim: await sha(SECRET), at: Date.now(), need: need.toString(), ...over });
+  beforeEach(() => {
+    docs.clear(); taken.clear(); minted.length = 0; accounts.clear(); foreign.clear(); statusBy.clear(); vi.mocked(unwrapWnear).mockReset();
+    swap.status = "SUCCESS"; swap.swapDetails = { amountOut: need.toString() };
+  });
+
+  it("finishes a paid adoption whose page never came back, without the claim, and tells only counts", async () => {
+    docs.set(adoptKey("0xa"), await rec());
+    const out = await sweepAdoptions();
+    expect(out).toEqual({ checked: 1, minted: 1, closed: 0, waiting: 0 });
+    expect(minted).toEqual([{ to: "biscuit.guests.kibble.near", name: "Biscuit" }]);
+    expect(JSON.stringify(out)).not.toMatch(/ed25519|claim|Biscuit/);
+    // the buyer's page, coming back with its claim, gets that pet: no second mint
+    const back = await settleAdoption("0xa", SECRET);
+    expect(back.adopt?.result?.pet.name).toBe("Biscuit");
+    expect(minted.length).toBe(1);
+    // and the next sweep leaves it alone
+    expect((await sweepAdoptions()).checked).toBe(0);
+  });
+
+  it("mints once when a sweep and the buyer's poll arrive together", async () => {
+    docs.set(adoptKey("0xa"), await rec());
+    await Promise.all([sweepAdoptions(), settleAdoption("0xa", SECRET), sweepAdoptions(), settleAdoption("0xa", SECRET)]);
+    expect(minted.length).toBe(1);
+    expect(vi.mocked(unwrapWnear)).toHaveBeenCalledTimes(1);
+    expect((docs.get(adoptKey("0xa")) as AdoptQuote).state).toBe("done");
+  });
+
+  it("never touches a done, short or closed record, a name waiting for its buyer, or one past 48 hours", async () => {
+    docs.set(adoptKey("0xdone"), await rec({ state: "done", result: { accountId: "x", pet: { id: "9" } as never, createTx: "", mintTx: "" } }));
+    docs.set(adoptKey("0xshort"), await rec({ state: "short", credit: "1" }));
+    docs.set(adoptKey("0xclosed"), await rec({ state: "closed" }));
+    docs.set(adoptKey("0xname"), await rec({ state: "paid-unminted", error: "Another pet already has that name: pick a different one" }));
+    docs.set(adoptKey("0xold"), await rec({ at: Date.now() - 49 * 60 * 60_000 }));
+    // the prefix's other documents are not quotes
+    docs.set("intents-adopt-lock-0xa", { until: 0 });
+    docs.set("intents-adopt-unwrap-0xa", { ok: true, amount: "1" });
+    docs.set("intents-adopt-pet-7", { depositAddress: "0xa" });
+    const before = JSON.stringify([...docs.entries()]);
+    expect(await sweepAdoptions()).toEqual({ checked: 0, minted: 0, closed: 0, waiting: 0 });
+    expect(JSON.stringify([...docs.entries()])).toBe(before);
+    expect(minted.length).toBe(0);
+  });
+
+  it("closes a refunded quote and one never paid inside its hours, and waits on one still swapping", async () => {
+    docs.set(adoptKey("0xrefund"), await rec());
+    docs.set(adoptKey("0xunpaid"), await rec({ at: Date.now() - 3 * 60 * 60_000 }));
+    docs.set(adoptKey("0xfresh"), await rec());
+    docs.set(adoptKey("0xswap"), await rec());
+    statusBy.set("0xrefund", "REFUNDED"); statusBy.set("0xunpaid", "PENDING_DEPOSIT"); statusBy.set("0xfresh", "PENDING_DEPOSIT"); statusBy.set("0xswap", "PROCESSING");
+    expect(await sweepAdoptions()).toEqual({ checked: 4, minted: 0, closed: 2, waiting: 2 });
+    expect((docs.get(adoptKey("0xrefund")) as AdoptQuote).state).toBe("closed");
+    expect((docs.get(adoptKey("0xunpaid")) as AdoptQuote).state).toBe("closed");
+    expect((docs.get(adoptKey("0xfresh")) as AdoptQuote).state).toBeUndefined();
+    expect(minted.length).toBe(0);
+  });
+
+  it("leaves a name taken since the quote for the buyer to rename, the payment kept", async () => {
+    taken.add("Biscuit");
+    docs.set(adoptKey("0xa"), await rec());
+    expect((await sweepAdoptions()).minted).toBe(0);
+    expect((docs.get(adoptKey("0xa")) as AdoptQuote).state).toBe("paid-unminted");
+    expect((await sweepAdoptions()).checked).toBe(0); // not asked again every two minutes
+    expect((await settleAdoption("0xa", SECRET, "Crumpet")).adopt?.result?.pet.name).toBe("Crumpet");
   });
 });

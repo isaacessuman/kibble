@@ -1,5 +1,5 @@
 import "server-only";
-import { getDoc, insertDoc, putDoc, bumpDoc, takeLease, releaseLease } from "./db";
+import { getDoc, insertDoc, listPrefix, putDoc, bumpDoc, takeLease, releaseLease } from "./db";
 import { claimMatches } from "./claim-code";
 import { status, type Delivery, type Status } from "./intents";
 import { NAME_TAKEN, PETS, accessKeyState, adoptionPrice, nameFree, near, type PetView } from "./near";
@@ -45,7 +45,8 @@ export type AdoptQuote = {
   at: number;
   /** yocto the sponsor must receive */
   need: string;
-  state?: "paid-unminted" | "short" | "done";
+  /** closed: 1-Click refunded or expired it, so nothing is owed and the sweep stops asking */
+  state?: "paid-unminted" | "short" | "done" | "closed";
   /** yocto that arrived for a short deposit, kept as the buyer's credit */
   credit?: string;
   error?: string;
@@ -65,6 +66,12 @@ export async function settleAdoption(depositAddress: string, secret: string | nu
   if (!rec || s.status !== "SUCCESS") return s;
   // anyone can read a deposit address off the chain; only the quote's browser may finish (or rename) it
   if (!(await claimMatches({ claim: rec.claim }, secret))) return { ...s, adopt: { error: "This payment belongs to another browser's adoption." } };
+  return finish(depositAddress, rec, s, newName);
+}
+
+/** The adoption itself, once the swap has landed: for the claim holder's poll (settleAdoption) and for the town
+    clock's sweep (sweepAdoptions), under the same lease, so the two can never both mint. */
+async function finish(depositAddress: string, rec: AdoptQuote, s: Status, newName?: string): Promise<Settled> {
   if (rec.state === "done" && rec.result) return { ...s, adopt: { result: rec.result } };
 
   const lock = `intents-adopt-lock-${depositAddress}`;
@@ -168,4 +175,49 @@ async function done(depositAddress: string, rec: AdoptQuote, result: GuestResult
 export async function priceForAdoption(guest: boolean) {
   const price = await adoptionPrice();
   return { price, need: adoptionNeed(price, guest) };
+}
+
+/** How long the sweep keeps asking about a quote: its hour to deposit, a slow chain's settling, and room to spare. */
+export const SWEEP_WINDOW_MS = 48 * 60 * 60_000;
+/** The quote's deposit hour (lib/intents.ts quoteBody deadline) and an hour more for a deposit already sent. */
+const UNPAID_AFTER_MS = 2 * 60 * 60_000;
+const ENDED = ["REFUNDED", "FAILED", "EXPIRED", "INCOMPLETE_DEPOSIT"];
+
+/** The town clock's sweep (every two minutes, /api/adopt/intents/sweep): finishes paid adoptions whose browser
+    never came back. No claim is needed to mint what was paid for; nothing is returned but counts, so no key,
+    claim or pet leaves here. A name taken since the quote is left for the buyer's own page to rename. */
+export async function sweepAdoptions(now = Date.now(), max = 25): Promise<{ checked: number; minted: number; closed: number; waiting: number }> {
+  const out = { checked: 0, minted: 0, closed: 0, waiting: 0 };
+  // the prefix also holds the locks, unwrap marks and pet claims: a quote record is the one with a claim and a price
+  const docs = await listPrefix<AdoptQuote>("intents-adopt-", 500);
+  for (const { key, data: rec } of docs) {
+    if (out.checked >= max) break;
+    if (!rec?.claim || !rec.need || typeof rec.at !== "number") continue;
+    if (rec.state === "done" || rec.state === "short" || rec.state === "closed") continue;
+    if (now - rec.at > SWEEP_WINDOW_MS) continue;
+    if (rec.state === "paid-unminted" && rec.error === NAME_TAKEN) continue;
+    const depositAddress = key.slice("intents-adopt-".length);
+    out.checked++;
+    try {
+      const s = await status(depositAddress);
+      if (ENDED.includes(s.status)) {
+        await putDoc(adoptKey(depositAddress), "misc", { ...rec, state: "closed", error: s.status });
+        out.closed++;
+        continue;
+      }
+      // never paid inside its hour: 1-Click refunds a late deposit itself, so nothing will ever be owed
+      if (s.status === "PENDING_DEPOSIT" && now - rec.at > UNPAID_AFTER_MS) {
+        await putDoc(adoptKey(depositAddress), "misc", { ...rec, state: "closed", error: "never paid" });
+        out.closed++;
+        continue;
+      }
+      if (s.status !== "SUCCESS") { out.waiting++; continue; }
+      const r = await finish(depositAddress, rec, s);
+      if (r.adopt?.result) out.minted++;
+      else out.waiting++;
+    } catch {
+      out.waiting++; // 1-Click or NEAR didn't answer: the next run asks again
+    }
+  }
+  return out;
 }
