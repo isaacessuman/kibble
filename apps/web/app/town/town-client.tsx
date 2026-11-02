@@ -101,8 +101,8 @@ const blocked = (x: number, y: number) => PLACES.some((p) => solid(p) && inside(
 /** The place a point counts as: near a door, or on the lawn, or right beside a building. One rule for
     "arrived", for the counts on the signs and for "who is here", so they always agree. */
 const placeAt = (x: number, y: number): Place | null =>
-  PLACES.find((p) => { const d = door(p); return Math.hypot(x - d.x, y - d.y) < (p.id === "lawn" ? 150 : 72); })
-  ?? PLACES.find((p) => inside(x, y, p, p.id === "lawn" ? 30 : 44)) ?? null;
+  PLACES.find((p) => { const d = door(p); return Math.hypot(x - d.x, y - d.y) < (p.id === "lawn" ? 150 : 90); })
+  ?? PLACES.find((p) => inside(x, y, p, p.id === "lawn" ? 30 : 24)) ?? null;
 
 const POS_KEY = "kibble.town.pos";
 const loadPos = (): Record<string, { x: number; y: number }> => { try { return JSON.parse(localStorage.getItem(POS_KEY) ?? "{}"); } catch { return {}; } };
@@ -178,17 +178,21 @@ export function TownClient({ pets: cast, total: census }: { pets: Pet[]; total: 
   // the viewer's own pets and any pet called over by search join the cast; a pet fed here is read again
   // from the chain and the fresh copy wins over the page's cached one
   const [extra, setExtra] = useState<Pet[]>([]);
-  const [fresh, setFresh] = useState<Map<string, Pet>>(new Map());
+  const [fresh, setFresh] = useState<Map<string, { pet: Pet; at: number }>>(new Map());
   const pets = useMemo(() => {
     const seen = new Set(cast.map((p) => p.id));
-    return [...cast, ...extra.filter((p) => !seen.has(p.id))].map((p) => fresh.get(p.id) ?? p);
+    return [...cast, ...extra.filter((p) => !seen.has(p.id))].map((p) => fresh.get(p.id)?.pet ?? p);
   }, [cast, extra, fresh]);
-  const addPets = useCallback((list: Pet[]) => setExtra((e) => { const have = new Set([...cast, ...e].map((p) => p.id)); const found = list.filter((p) => !have.has(p.id)); return found.length ? [...e, ...found] : e; }), [cast]);
+  // a copy read here stands for 90 seconds; after that the page's own (re-read) copy wins again
+  useEffect(() => { setFresh((m) => { const keep = new Map([...m].filter(([, v]) => Date.now() - v.at < 90_000)); return keep.size === m.size ? m : keep; }); }, [cast]);
+  const castRef = useRef(cast);
+  castRef.current = cast;
+  const addPets = useCallback((list: Pet[]) => setExtra((e) => { const have = new Set([...castRef.current, ...e].map((p) => p.id)); const found = list.filter((p) => !have.has(p.id)); return found.length ? [...e, ...found] : e; }), []);
   const refreshPet = useCallback(async (id: string) => {
     try {
       const d = (await fetch(`/api/pet/find?q=${encodeURIComponent(id)}`, { cache: "no-store" }).then((r) => r.json())) as { pets?: Pet[] };
       const p = d.pets?.find((x) => x.id === id);
-      if (p) setFresh((m) => new Map(m).set(id, p));
+      if (p) setFresh((m) => new Map(m).set(id, { pet: p, at: Date.now() }));
     } catch { /* the optimistic copy stands until the next page load */ }
   }, []);
   useEffect(() => {
@@ -296,6 +300,7 @@ export function TownClient({ pets: cast, total: census }: { pets: Pet[]; total: 
   const arrivedRef = useRef<PlaceId | null>(null);
   arrivedRef.current = arrived;
   const [scale, setScale] = useState(1);
+  const scrolled = useRef(false);
   // the panel reads where everyone is once a second, not sixty times
   const [, tick] = useState(0);
   useEffect(() => { const t = setInterval(() => tick((n) => n + 1), 1000); return () => clearInterval(t); }, []);
@@ -324,18 +329,6 @@ export function TownClient({ pets: cast, total: census }: { pets: Pet[]; total: 
     const t = setInterval(read, 30_000);
     return () => { alive = false; clearInterval(t); };
   }, [later]);
-
-  // newcomers: a pet that joins the page's cast after the first load walks in through the shelter gate.
-  // Your own pets and the ones you call over join quietly (they are not newly adopted).
-  const known = useRef<Set<string>>(new Set(cast.map((p) => p.id)));
-  useEffect(() => { for (const p of extra) known.current.add(p.id); }, [extra]);
-  useEffect(() => {
-    const fresh = cast.filter((p) => !known.current.has(p.id));
-    if (!fresh.length) return;
-    fresh.forEach((p) => { known.current.add(p.id); const b = bodies.current.get(p.id); if (b) { b.x = GATE.x; b.y = GATE.y; const r = routeTo(b, NODES.lawn, "lawn"); const first = r.shift(); if (first) { b.tx = first.x; b.ty = first.y; b.route = r; } } });
-    setNewcomers((n) => new Set([...n, ...fresh.map((p) => p.id)]));
-    later(() => setNewcomers((n) => { const c = new Set(n); fresh.forEach((p) => c.delete(p.id)); return c; }), 120_000);
-  }, [cast, later]);
 
   // the crowd by the arena has opinions while a duel is on
   useEffect(() => {
@@ -373,8 +366,8 @@ export function TownClient({ pets: cast, total: census }: { pets: Pet[]; total: 
     const m: Meeting = { a: aId, b: bId, where, lines: null };
     setMeeting(m);
     try {
-      let token = cachedToken(aId)?.token ?? null;
-      if (!token) token = await guestOwnerToken(aId);
+      const cached = cachedToken(aId);
+      let token = cached?.kind === "owner" ? cached.token : await guestOwnerToken(aId);
       if (!token && walletRef.current.account) token = await walletOwnerToken(walletRef.current.account, walletRef.current.signMessage);
       if (!token) throw new Error("Connect the wallet that owns this pet to let it talk");
       const r = await fetch("/api/meet", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ token, petA: aId, petB: bId, where }) });
@@ -403,7 +396,8 @@ export function TownClient({ pets: cast, total: census }: { pets: Pet[]; total: 
       } else throw new Error("Connect a wallet to pay the coin: guest keys cannot carry NEAR.");
       if (!txHash) throw new Error("The coin went in but the transaction hash did not come back; refresh and check the diary");
       setWishing("Making a wish in the enclave…");
-      let token = cachedToken(petId)?.token ?? (await guestOwnerToken(petId));
+      const cached = cachedToken(petId);
+      let token = cached?.kind === "owner" ? cached.token : await guestOwnerToken(petId);
       if (!token && walletRef.current.account) token = await walletOwnerToken(walletRef.current.account, walletRef.current.signMessage);
       const r = await fetch("/api/town/wish", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ token, petId, txHash, claimSecret: claim.secret }) });
       const d = (await r.json()) as { text?: string; error?: string };
@@ -431,6 +425,19 @@ export function TownClient({ pets: cast, total: census }: { pets: Pet[]; total: 
     });
     for (const id of Array.from(m.keys())) if (!byId.has(id)) m.delete(id);
   }, [pets, mineIds, byId]);
+
+  // newcomers: a pet that joins the page's cast after the first load walks in through the shelter gate
+  // (its body exists by now: the effect above ran first). Your own pets and the ones you call over join
+  // quietly; they are not newly adopted.
+  const known = useRef<Set<string>>(new Set(cast.map((p) => p.id)));
+  useEffect(() => { for (const p of extra) known.current.add(p.id); }, [extra]);
+  useEffect(() => {
+    const joined = cast.filter((p) => !known.current.has(p.id));
+    if (!joined.length) return;
+    joined.forEach((p) => { known.current.add(p.id); const b = bodies.current.get(p.id); if (b) { b.x = GATE.x; b.y = GATE.y; const r = routeTo(b, NODES.lawn, "lawn"); const first = r.shift(); if (first) { b.tx = first.x; b.ty = first.y; b.route = r; } } });
+    setNewcomers((n) => new Set([...n, ...joined.map((p) => p.id)]));
+    later(() => setNewcomers((n) => { const c = new Set(n); joined.forEach((p) => c.delete(p.id)); return c; }), 120_000);
+  }, [cast, later]);
 
   // ownership resolves after the first render: once a pet turns out to be yours, put it where you left it
   const placed = useRef<Set<string>>(new Set());
@@ -461,27 +468,27 @@ export function TownClient({ pets: cast, total: census }: { pets: Pet[]; total: 
     setReduced(window.matchMedia("(prefers-reduced-motion: reduce)").matches);
     return () => { ro.disconnect(); window.removeEventListener("resize", fit); document.removeEventListener("fullscreenchange", fit); };
   }, [big]);
+  // the pannable world opens on your pet, or the lawn, once the scene has its zoomed size
+  useEffect(() => {
+    const el = frameRef.current;
+    if (!big) { scrolled.current = false; return; }
+    if (!el || scrolled.current || scale * W <= el.clientWidth + 1) return;
+    scrolled.current = true;
+    const own = Array.from(mineRef.current)[0];
+    const at = (own && bodies.current.get(own)) || FOUNTAIN;
+    el.scrollTo({ left: at.x * scale - el.clientWidth / 2, top: at.y * scale - el.clientHeight / 2 });
+  }, [big, scale]);
   // on a small map the cut-outs and signs are drawn bigger than the painting so they stay readable
   const boost = clamp(0.6 / scale, 1, big ? 1.5 : 2.4);
-  // the pannable world opens on your pet, or the lawn
-  const scrolled = useRef(false);
-  useEffect(() => {
-    const fr = frameRef.current;
-    if (!big || !fr) { scrolled.current = false; return; }
-    if (scrolled.current) return;
-    scrolled.current = true;
-    const own = pets.find((p) => mineIds.has(p.id));
-    const at = (own && bodies.current.get(own.id)) || FOUNTAIN;
-    fr.scrollTo({ left: at.x * scale - fr.clientWidth / 2, top: at.y * scale - fr.clientHeight / 2 });
-  }, [big, scale, pets, mineIds]);
 
   // the game loop: positions live in refs and go straight to the DOM; React renders only on events
   useEffect(() => {
-    let last = performance.now(), raf = 0, saveAt = 0;
-    const arriveAt = (b: Body, pet: Pet) => {
+    let last = performance.now(), raf = 0, saveAt = 0, lastArrived: PlaceId | null = arrivedRef.current;
+    const arriveAt = (b: Body, pet: Pet, byKeys = false) => {
       const at = placeAt(b.x, b.y);
-      if (at && at.id !== arrivedRef.current) { setArrived(at.id); setPlaceId(at.id); if (at.id !== "lawn" && interacted.current && pet.mood !== "asleep") chirp(pet.species, pet.mood); }
-      else if (!at && arrivedRef.current) setArrived(null);
+      if (at && (byKeys && at.id === "lawn")) return;
+      if (at && at.id !== lastArrived) { lastArrived = at.id; setArrived(at.id); setPlaceId(at.id); if (at.id !== "lawn" && interacted.current && pet.mood !== "asleep") chirp(pet.species, pet.mood); }
+      else if (!at && lastArrived) { lastArrived = null; setArrived(null); }
     };
     const step = (now: number) => {
       const dt = Math.min(0.05, (now - last) / 1000);
@@ -532,25 +539,7 @@ export function TownClient({ pets: cast, total: census }: { pets: Pet[]; total: 
           // a pet that still has a target but has not moved for about a second is wedged on a corner
           if (b.tx !== null && Math.hypot(nx - b.x, ny - b.y) < 0.3 * SPEED * dt * 0.2) { b.stuck += dt; if (b.stuck > 1) { const n = unstickNode(b); b.tx = n.x; b.ty = n.y; b.stuck = 0; } } else b.stuck = 0;
           b.x = nx; b.y = ny; b.moving = true;
-          if (mine && b.id === pickedRef.current && !meetingRef.current) {
-            // beside someone: a free nod the first time, then "Say hi" in the panel is the paid meeting
-            let beside: string | null = null;
-            for (const o of m.values()) {
-              if (o.id === b.id || mineRef.current.has(o.id)) continue;
-              const op = byId.get(o.id); if (!op || op.mood === "asleep") continue;
-              if (Math.hypot(o.x - b.x, o.y - b.y) < MEET_RADIUS) {
-                beside = o.id;
-                if (Date.now() - (nodded.current.get(o.id) ?? 0) > 20_000) {
-                  nodded.current.set(o.id, Date.now());
-                  setNod({ pet: o.id, text: reactionFor(op, pet.name) });
-                  later(() => setNod((cur) => (cur && cur.pet === o.id ? null : cur)), 3500);
-                }
-                break;
-              }
-            }
-            if (beside !== nearbyRef.current) { nearbyRef.current = beside; setNearby(beside); }
-          }
-          if (mine && b.id === pickedRef.current && keys.current.size > 0) arriveAt(b, pet);
+          if (mine && b.id === pickedRef.current && keys.current.size > 0) arriveAt(b, pet, true);
         } else b.moving = false;
       }
       // keep names readable: nudge wanderers apart
@@ -565,11 +554,28 @@ export function TownClient({ pets: cast, total: census }: { pets: Pet[]; total: 
           if (am && cm) { nudge(a, -ux * push * 0.5, 0); nudge(c, ux * push * 0.5, 0); }
         }
       }
-      // the picked pet's neighbour walked off: the "Say hi" button goes with it
-      if (nearbyRef.current && pickedRef.current) {
-        const a = m.get(pickedRef.current), o = m.get(nearbyRef.current);
-        if (!a || !o || Math.hypot(o.x - a.x, o.y - a.y) > MEET_RADIUS * 1.8) { nearbyRef.current = null; setNearby(null); }
-      }
+      // beside someone: a free nod the first time, then "Say hi" in the panel is the paid meeting. The
+      // neighbour is kept until it is well away, so the nudge that keeps names readable does not flicker it.
+      const me = pickedRef.current && mineRef.current.has(pickedRef.current) ? m.get(pickedRef.current) : null;
+      if (me && !meetingRef.current) {
+        let beside: string | null = null, bestD = Infinity;
+        const cur = nearbyRef.current;
+        const curBody = cur ? m.get(cur) : null, curPet = cur ? byId.get(cur) : null;
+        // the neighbour you have stays yours while it is still near; in a crowd the button does not hop
+        if (curBody && curPet && curPet.mood !== "asleep" && Math.hypot(curBody.x - me.x, curBody.y - me.y) < MEET_RADIUS * 1.8) beside = cur;
+        else for (const o of m.values()) {
+          if (o.id === me.id || mineRef.current.has(o.id)) continue;
+          const op = byId.get(o.id); if (!op || op.mood === "asleep") continue;
+          const d = Math.hypot(o.x - me.x, o.y - me.y);
+          if (d < MEET_RADIUS * 1.3 && d < bestD) { bestD = d; beside = o.id; }
+        }
+        if (beside && beside !== cur && Date.now() - (nodded.current.get(beside) ?? 0) > 20_000) {
+          nodded.current.set(beside, Date.now());
+          const op = byId.get(beside), pet = byId.get(me.id);
+          if (op && pet) { setNod({ pet: beside, text: reactionFor(op, pet.name) }); later(() => setNod((c) => (c && c.pet === beside ? null : c)), 3500); }
+        }
+        if (beside !== cur) { nearbyRef.current = beside; setNearby(beside); }
+      } else if (nearbyRef.current) { nearbyRef.current = null; setNearby(null); }
       // draw: a transform per pet, no React
       for (const b of m.values()) {
         const el = els.current.get(b.id); if (!el) continue;
@@ -597,9 +603,15 @@ export function TownClient({ pets: cast, total: census }: { pets: Pet[]; total: 
     if (!p || !b) return; const r = routeTo(b, door(p), to); const first = r.shift()!; b.tx = first.x; b.ty = first.y; b.route = r; setArrived(null); setPlaceId(to);
     sceneRef.current?.focus({ preventScroll: true });
   }, []);
-  const choosePlace = (id: PlaceId) => { interacted.current = true; setPlaceId(id); setSheet(true); if (picked && mineIds.has(picked)) walkTo(picked, id); };
+  const choosePlace = (id: PlaceId) => { interacted.current = true; setPlaceId(id); setSheet(window.innerWidth < 900); if (picked && mineIds.has(picked)) walkTo(picked, id); };
+  const downAt = useRef<{ x: number; y: number; id: number } | null>(null);
+  const onDown = (e: PointerEvent<HTMLDivElement>) => { downAt.current = { x: e.clientX, y: e.clientY, id: e.pointerId }; };
   const onGround = (e: PointerEvent<HTMLDivElement>) => {
     const el = sceneRef.current; if (!el) return;
+    const d = downAt.current; downAt.current = null;
+    // a pan of the map is not a tap on the ground; neither is a tap that a building or a pet took
+    if (!d || d.id !== e.pointerId || Math.hypot(e.clientX - d.x, e.clientY - d.y) > 8) return;
+    if ((e.target as Element).closest(".tw-building,.tw-pet")) return;
     interacted.current = true;
     const r = el.getBoundingClientRect();
     const x = clamp((e.clientX - r.left) / scale, 50, W - 50), y = clamp((e.clientY - r.top) / scale, 50, H - 30);
@@ -645,7 +657,17 @@ export function TownClient({ pets: cast, total: census }: { pets: Pet[]; total: 
     return null;
   };
   const potUsd = pot ? money(Number(BigInt(pot.pot) / 10n ** 18n) / 1e6 * (Number(typeof document !== "undefined" ? document.documentElement.dataset.nearUsd : 0) || 0)) : "";
-  const fed = (p: Pet) => { setFeeding(null); setFresh((m) => new Map(m).set(p.id, { ...p, mood: "content", kibble: Math.min(8, Math.max(p.kibble, 1) + 2) })); later(() => { void refreshPet(p.id); routerRef.current.refresh(); }, 4000); };
+  const feedingRef = useRef<Pet | null>(null);
+  feedingRef.current = feeding;
+  // stable for the sheet: its effects (focus, the cross-chain status poll) must not restart on each tick
+  const closeFeed = useCallback(() => setFeeding(null), []);
+  const openFeed = (p: Pet) => { setSheet(false); setFeeding(p); };
+  const onFed = useCallback(() => {
+    const p = feedingRef.current; if (!p) return;
+    setFeeding(null);
+    setFresh((m) => new Map(m).set(p.id, { pet: { ...p, mood: "content", kibble: Math.min(8, Math.max(p.kibble, 1) + 2) }, at: Date.now() }));
+    later(() => { void refreshPet(p.id); routerRef.current.refresh(); }, 4000);
+  }, [later, refreshPet]);
 
   const night = sky.night > 0.5;
   const panel = (
@@ -727,17 +749,18 @@ export function TownClient({ pets: cast, total: census }: { pets: Pet[]; total: 
             </div>
           )}
           <div className="tw-actions">
-            {curPlace?.id === "diner" || (!curPlace && !selMine) ? (
-              <Button onClick={() => setFeeding(sel)} className="grow">Feed {sel.name}{sel.mood === "content" ? "" : " · it's " + moodWord(sel)}</Button>
-            ) : selMine && nearbyPet && !meeting ? (
+            {selMine && nearbyPet && !meeting ? (
               <Button onClick={() => sayHi(sel.id, nearbyPet.id)} className="grow">Say hi to {nearbyPet.name} · 2 thoughts</Button>
+            ) : curPlace?.id === "diner" || (!curPlace && !selMine) ? (
+              <Button onClick={() => openFeed(sel)} className="grow">Feed {sel.name}{sel.mood === "content" ? "" : " · it's " + moodWord(sel)}</Button>
             ) : curPlace ? (
               <Button href={placeHref(curPlace)} className="grow">{curPlace.id === "arena" && opponentFor(curPlace) ? `Challenge ${opponentFor(curPlace)!.name}` : curPlace.id === "lawn" ? `Say hello to ${sel.name}` : curPlace.cta}</Button>
             ) : (
               <Button href={`/pet/${sel.id}`} className="grow">Open {sel.name}&apos;s page</Button>
             )}
-            {(curPlace?.id === "diner" || (!curPlace && !selMine)) ? <Button variant="secondary" href={`/pet/${sel.id}`} className="grow">Open</Button>
-              : curPlace && sel.mood !== "content" && !selMine ? <Button variant="secondary" onClick={() => setFeeding(sel)} className="grow">Feed</Button>
+            {selMine && nearbyPet && !meeting && curPlace ? <Button variant="secondary" href={placeHref(curPlace)} className="grow">{curPlace.id === "diner" ? "Feed" : curPlace.cta}</Button>
+              : (curPlace?.id === "diner" || (!curPlace && !selMine)) ? <Button variant="secondary" href={`/pet/${sel.id}`} className="grow">Open</Button>
+              : curPlace && sel.mood !== "content" && !selMine ? <Button variant="secondary" onClick={() => openFeed(sel)} className="grow">Feed</Button>
               : arrived && curPlace && arrived === curPlace.id ? <a className="kb-btn kb-btn--secondary grow" href={`/api/postcard/${sel.id}?at=${curPlace.id}`} target="_blank" rel="noreferrer">Postcard</a> : null}
           </div>
           <span className="tw-fine">{selMine ? "Walking and nods are free. Saying hi is two thoughts from the bowl; feeding and anything behind a door is a transaction." : "Anyone may feed any pet: one transaction, 2% to Kibble's treasury."}</span>
@@ -767,7 +790,8 @@ export function TownClient({ pets: cast, total: census }: { pets: Pet[]; total: 
           onKeyDown={(e) => { interacted.current = true; onKey(e, true); }}
           onKeyUp={(e) => onKey(e, false)}
           onBlur={() => keys.current.clear()}
-          onPointerDown={onGround}
+          onPointerDown={onDown}
+          onPointerUp={onGround}
           style={{ width: W * scale, height: H * scale }}
         >
           <div className="tw-world" style={{ transform: `scale(${scale})` }}>
@@ -841,6 +865,7 @@ export function TownClient({ pets: cast, total: census }: { pets: Pet[]; total: 
         )}
         <div className="sr-only" aria-live="polite">{pot ? `${byId.get(pot.winner)?.name ?? "A pet"} won the pot` : wish ? `${byId.get(wish.pet)?.name ?? "Your pet"} wished: ${wish.text}` : arrived && sel ? `${sel.name} arrived at the ${arrived}` : ""}</div>
         <div className="tw-panelwrap tw-panelwrap--desk">{panel}</div>
+        {feeding && <FeedSheet petId={feeding.id} petName={feeding.name} onClose={closeFeed} onFed={onFed} />}
       </div>
 
       {/* phones: the places as cards to swipe, the panel as a sheet */}
@@ -859,7 +884,6 @@ export function TownClient({ pets: cast, total: census }: { pets: Pet[]; total: 
         {panel}
       </div>
 
-      {feeding && <FeedSheet petId={feeding.id} petName={feeding.name} onClose={() => setFeeding(null)} onFed={() => fed(feeding)} />}
     </main>
   );
 }

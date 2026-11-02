@@ -28,7 +28,7 @@ export function FeedSheet({ petId, petName, onClose, onFed }: { petId: string; p
     return () => { window.removeEventListener("keydown", onKey); opener?.focus?.(); };
   }, [onClose]);
   return (
-    <div role="dialog" aria-modal="true" aria-labelledby="feed-title" style={{ position: "fixed", inset: 0, zIndex: 80, display: "grid", placeItems: "center", padding: 16, background: "rgba(31,26,46,.45)" }} onClick={onClose}>
+    <div role="dialog" aria-modal="true" aria-labelledby="feed-title" style={{ position: "fixed", inset: 0, zIndex: 90, display: "grid", placeItems: "center", padding: 16, background: "rgba(31,26,46,.45)" }} onClick={onClose}>
       <div className="card stack" style={{ width: "100%", maxWidth: 560, gap: 20, background: "var(--cream-000)", boxShadow: "var(--shadow-pop)", maxHeight: "92vh", overflowY: "auto" }} onClick={(e) => e.stopPropagation()}>
         <div className="row" style={{ justifyContent: "space-between" }}>
           <div className="stack" style={{ gap: 4 }}>
