@@ -3,13 +3,13 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 vi.mock("server-only", () => ({}));
 const docs = new Map<string, unknown>();
 let putFails = false;
-vi.mock("@/lib/db", () => ({ putDoc: async (k: string, _: string, d: unknown) => { if (putFails) throw new Error("store down"); docs.set(k, d); } }));
+vi.mock("@/lib/db", () => ({ insertDoc: async (k: string, _: string, d: unknown) => { if (putFails) throw new Error("store down"); if (docs.has(k)) return false; docs.set(k, d); return true; } }));
 vi.mock("@/lib/ratelimit", () => ({ callerIp: () => "1.2.3.4", rateLimit: async () => undefined }));
 const quoteMock = vi.fn();
 vi.mock("@/lib/intents", () => ({ quote: (...a: unknown[]) => quoteMock(...a) }));
-vi.mock("@/lib/near", () => ({ NAME_TAKEN: "taken", accountState: async (a: string) => (a === "alice.near" ? "yes" : "no"), nameFree: async () => true }));
+vi.mock("@/lib/near", () => ({ NAME_TAKEN: "taken", PETS: "pets.kibble.near", ARENA: "arena.kibble.near", accountState: async (a: string) => (a === "alice.near" ? "yes" : "no"), nameFree: async () => true }));
 let takes: boolean | null = true;
-vi.mock("@/lib/guest", () => ({ SPONSOR: "guests.kibble.near", sponsorTakesWnear: async () => takes, validNick: (n: string) => /^[a-z0-9-]{2,24}$/.test(n) }));
+vi.mock("@/lib/guest", () => ({ SPONSOR: "guests.kibble.near", PLAYERS: "players.kibble.near", sponsorTakesWnear: async () => takes, validNick: (n: string) => /^[a-z0-9-]{2,24}$/.test(n) }));
 vi.mock("@/lib/intents-adopt", async (orig) => {
   const real = await orig<typeof import("@/lib/intents-adopt")>();
   return { ...real, priceForAdoption: async (guest: boolean) => { const price = { mintFee: 3n * 10n ** 23n, minFood: 2n * 10n ** 23n }; return { price, need: real.adoptionNeed(price, guest) }; } };
