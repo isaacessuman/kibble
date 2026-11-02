@@ -1,6 +1,6 @@
 import "server-only";
 import { ARENA, near } from "./near";
-import { arenaCall, getJob, jobsByStatus, readBrief, readJobText, storeBrief, type Job } from "./arena";
+import { getJob, jobsByStatus, readBrief, readJobText, storeBrief, type Job } from "./arena";
 import { addEvent } from "./store";
 import { getDoc, putDoc } from "./db";
 
@@ -35,6 +35,18 @@ export async function storeFeedBrief(targetName: string, targetId: string, perFe
 }
 
 /** The clock's step: every feed-daily errand whose day is due gets its feed sent by the arena. */
+/** The brain's plain arena key (BRAIN_ARENA_KEY, a function-call key whose list gains run_feed and retry_tip
+    with the feed-daily release); the gas key the duels use keeps its old list. */
+async function feedSigner() {
+  const key = process.env.BRAIN_ARENA_KEY;
+  if (!key) throw new Error("BRAIN_ARENA_KEY is not set");
+  const { Near, InMemoryKeyStore } = await import("near-kit");
+  const { signerNetwork, signerRetry } = await import("./rpc-net");
+  const brain = process.env.BRAIN_ACCOUNT ?? "brain.kibble.near";
+  return new Near({ network: signerNetwork(), retryConfig: signerRetry(), keyStore: new InMemoryKeyStore({ [brain]: key }), defaultSignerId: brain });
+}
+const arenaCall = async <T,>(method: string, args: Record<string, unknown>, gas: `${number} Tgas`) => (await (await feedSigner()).call(ARENA, method, args, { gas })) as T;
+
 export async function feedsTick(now = Date.now(), budgetMs = 40_000): Promise<string> {
   if (!(await feedDailyAvailable())) return "feeds: not on this arena yet";
   const due = (await near().view(ARENA, "feed_jobs_due", { now: String(BigInt(now) * 1_000_000n) }).catch(() => [])) as number[];
