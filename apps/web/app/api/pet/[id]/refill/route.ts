@@ -31,6 +31,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
   } catch (e) {
     return NextResponse.json({ error: e instanceof Error ? e.message : "Only the owner can ask" }, { status: 403 });
   }
+  forget(`pet:${id}`);
   const [pet, token] = await Promise.all([getPetView(id), (near().view(PETS, "nft_token", { token_id: id }) as Promise<{ owner_id?: string } | null>).catch(() => null)]);
   if (!pet) return NextResponse.json({ error: "No such pet" }, { status: 404 });
   const owner = token?.owner_id ?? "";
@@ -68,7 +69,8 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     // only when it did
     forget(`pet:${id}`);
     const after = await getPetView(id).catch(() => null);
-    if (after && BigInt(after.balance) > BigInt(pet.balance)) {
+    if (!after) return NextResponse.json({ error: "The refill may still be on its way. Check the bowl in a minute; if nothing arrived, ask in @PlayKibbleBot." }, { status: 202 });
+    if (BigInt(after.balance) > BigInt(pet.balance)) {
       await addEvent(id, { kind: "fed", at: Date.now(), text: "The shelter dropped 0.1 NEAR of kibble into your bowl, its one refill, because your owner asked. Next time it is on them." }).catch(() => undefined);
       return NextResponse.json({ ok: true, amount: "0.1 NEAR", tx: null });
     }

@@ -47,7 +47,9 @@ async function rpcView<T>(method: string, args: object): Promise<T | null> {
 /** The pet a mint transaction made, from its nft_mint event (a wallet that sent us away and back). */
 async function petOfTx(hash: string, account: string): Promise<string | null> {
   const r = await fetch(RPC, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tx", params: { tx_hash: hash, sender_account_id: account, wait_until: "EXECUTED_OPTIMISTIC" } }) });
-  const j = (await r.json()) as { result?: { receipts_outcome?: Array<{ outcome?: { logs?: string[] } }> } };
+  const j = (await r.json()) as { result?: { transaction?: { signer_id?: string }; status?: { Failure?: unknown }; receipts_outcome?: Array<{ outcome?: { logs?: string[]; status?: { Failure?: unknown } } }> } };
+  // only a mint we signed, and one that went through
+  if (j.result?.transaction?.signer_id !== account || j.result?.status?.Failure || j.result?.receipts_outcome?.some((o) => o.outcome?.status?.Failure)) return null;
   for (const o of j.result?.receipts_outcome ?? []) for (const log of o.outcome?.logs ?? []) {
     if (!log.startsWith("EVENT_JSON:")) continue;
     try {
@@ -100,16 +102,20 @@ export default function Adopt() {
   }, []);
   // a wallet that sent us away to sign and came back: the mint is in the address, so the pup is read from it
   useEffect(() => {
-    const hashes = new URLSearchParams(window.location.search).get("transactionHashes");
-    if (!hashes || !wallet.ready || !wallet.account) return;
+    const q = new URLSearchParams(window.location.search);
+    const hashes = q.get("transactionHashes");
+    const errCode = q.get("errorCode");
+    if ((!hashes && !errCode) || !wallet.ready) return;
     const url = new URL(window.location.href); url.searchParams.delete("transactionHashes"); url.searchParams.delete("errorCode"); url.searchParams.delete("errorMessage");
     try { window.history.replaceState(null, "", url.pathname + url.search + url.hash); } catch { /* ignore */ }
+    if (errCode || !hashes) { setError(errCode === "userRejected" ? "You closed the wallet before signing; nothing was minted." : `The wallet came back with an error (${q.get("errorMessage") ?? errCode}); nothing was minted.`); return; }
+    if (!wallet.account) return;
     const hash = hashes.split(",").pop()!;
     setPhase("read");
     (async () => {
       const id = await petOfTx(hash, wallet.account!).catch(() => null);
       const pet = id ? await rpcView<Rolled>("get_pet", { pet_id: id }).catch(() => null) : null;
-      if (!pet) { setPhase(null); setError("The wallet came back, but we couldn't read the new pet yet. Open My pets in a moment."); return; }
+      if (!pet) { setPhase(null); setError(id === null ? "The wallet came back, but that transaction didn't mint a pet (it may have failed, or the deposit was too low). Nothing was minted." : "The pet was minted but can't be read yet. Open My pets in a moment."); return; }
       fetch(`/api/pet/${pet.id}/welcome`, { method: "POST" }).catch(() => undefined);
       setRolled({ pet, accountId: wallet.account!, mintTx: hash });
       setPhase(null);
@@ -122,7 +128,7 @@ export default function Adopt() {
   const nameOk = nameValid && nameFree !== false;
   // three other names from the pool when the chosen one is taken
   const suggestions = useMemo(() => (nameFree === false ? [...namePool].sort(() => Math.random() - 0.5).filter((n) => n.toLowerCase() !== name.trim().toLowerCase()).slice(0, 3) : []), [nameFree, name]);
-  const slug = nick ? nickFrom(nick) : nickFrom(name);
+  const slug = useMemo(() => (nick ? nickFrom(nick) : nickFrom(name)), [nick, name]);
   const busy = phase !== null;
   const stepOn = rolled ? 4 : busy ? 3 : !nameOk ? 1 : 2;
 
@@ -163,12 +169,14 @@ export default function Adopt() {
       const pair = kept ? (JSON.parse(kept) as { pets: { publicKey: string; secretKey: string }; arena: { publicKey: string; secretKey: string }; nick: string }) : null;
       const petsPair = pair?.pets ?? (() => { const k = generateKey(); return { publicKey: String(k.publicKey), secretKey: k.secretKey }; })();
       const arenaPair = pair?.arena ?? (() => { const k = generateKey(); return { publicKey: String(k.publicKey), secretKey: k.secretKey }; })();
-      const useNick = pair?.nick ?? slug;
+      const useNick = nick ? slug : (pair?.nick ?? slug);
       try { sessionStorage.setItem("kibble.adopt.keys", JSON.stringify({ pets: petsPair, arena: arenaPair, nick: useNick })); } catch { /* private mode */ }
       const t = setTimeout(() => setPhase("mint"), 4000);
       const r = await fetch("/api/guest", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ nick: useNick, name: name.trim(), petsKey: petsPair.publicKey, arenaKey: arenaPair.publicKey, code: code.trim() }) });
       clearTimeout(t);
       const d = await r.json();
+      // the keys are kept only for a half-done adoption (a 409 says press again); any other failure starts afresh
+      if (r.status !== 409) { try { sessionStorage.removeItem("kibble.adopt.keys"); } catch { /* ignore */ } }
       if (!r.ok) throw new Error(d.error ?? "Something went wrong");
       setPhase("read");
       const session: GuestSession = { accountId: d.accountId, petId: d.pet.id, petName: d.pet.name, petsKey: petsPair.secretKey, arenaKey: arenaPair.secretKey, createdAt: Date.now() };

@@ -12,14 +12,15 @@ export function HomeReveal({ pet }: { pet: Pet }) {
   const wallet = useWallet();
   const ref = useRef<HTMLDialogElement>(null);
   const [open, setOpen] = useState(false);
+  const [asked, setAsked] = useState(false);
+  useEffect(() => { if (new URLSearchParams(window.location.search).get("home") === "1") setAsked(true); }, []);
   useEffect(() => {
+    if (!asked || !wallet.ready) return;
     const url = new URL(window.location.href);
-    if (url.searchParams.get("home") !== "1") return;
     url.searchParams.delete("home");
     try { window.history.replaceState(null, "", url.pathname + url.search + url.hash); } catch { /* ignore */ }
-    if (!wallet.ready) return;
     if (wallet.account && pet.owner === wallet.account && pet.mood !== "asleep") setOpen(true);
-  }, [pet.owner, pet.mood, wallet.ready, wallet.account]);
+  }, [asked, pet.owner, pet.mood, wallet.ready, wallet.account]);
   useEffect(() => { if (open) ref.current?.showModal(); }, [open]);
   if (!open) return null;
   return (
@@ -38,7 +39,7 @@ export function HomeReveal({ pet }: { pet: Pet }) {
         </div>
         <div className="row" style={{ gap: 10, flexWrap: "wrap", justifyContent: "center" }}>
           <Button onClick={() => ref.current?.close()}>Say hello to {pet.name}</Button>
-          <Button variant="secondary" href="#life" onClick={() => ref.current?.close()}>Read its diary</Button>
+          <Button variant="secondary" onClick={() => { ref.current?.close(); window.location.hash = "life"; }}>Read its diary</Button>
         </div>
       </div>
     </dialog>

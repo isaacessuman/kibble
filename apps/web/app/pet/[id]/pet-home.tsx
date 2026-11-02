@@ -385,7 +385,7 @@ export function PetHome({ pet: initial, history = [], lastReceipt = null, others
         )}
         {refill === "done" && <Strip tone="money">The shelter dropped 0.1 NEAR of kibble into {pet.name}&apos;s bowl. That was its one refill: next time it&apos;s on you.</Strip>}
         {mood === "hungry" && <Strip tone="warn">{pet.name} is hungry. Feed {pet.name} to keep chatting.</Strip>}
-        {mood === "asleep" && (pet.abandoned ? (
+        {mood === "asleep" && (pet.abandoned && BigInt(pet.locked ?? "0") === 0n ? (
           // in the shelter: anyone may take it home; its owner can still feed it to keep it
           <div className="den__sleep den__sleep--shelter" role="status">
             <div className="den__sleep-row"><b>{pet.name} is in the shelter</b><span className="small muted">asleep {pet.quietDays ?? 14} days with an empty bowl</span></div>

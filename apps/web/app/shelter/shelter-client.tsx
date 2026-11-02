@@ -29,11 +29,14 @@ const dayWord = (n: number) => `${n} ${n === 1 ? "day" : "days"}`;
 export function ShelterClient({ pets, down, minFood, feeBps, ghosts }: { pets: Pet[]; down: boolean; minFood: string | null; feeBps: number; ghosts: Pet[] }) {
   const wallet = useWallet();
   const [sheet, setSheet] = useState<Pet | null>(null);
-  // /shelter?take=ID (a sleeping pet's page): open its sheet once the list is known
+  const [notHere, setNotHere] = useState(false);
+  // /shelter?take=ID (a sleeping pet's page): open its sheet once the list is known; a pet not on a cot (fed
+  // since, or still in a duel, a job or a market) is said so
   useEffect(() => {
     const id = new URLSearchParams(window.location.search).get("take");
-    const p = id ? pets.find((x) => x.id === id) : null;
-    if (p) setSheet(p);
+    if (!id) return;
+    const p = pets.find((x) => x.id === id && BigInt(x.locked ?? "0") === 0n);
+    if (p) setSheet(p); else setNotHere(true);
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
   const n = pets.length;
   const food = minFood ? nearStr(minFood) : null;
@@ -64,6 +67,7 @@ export function ShelterClient({ pets, down, minFood, feeBps, ghosts }: { pets: P
         </div>
       </section>
 
+      {notHere && <div className="wrap"><Strip tone="chain">That pet isn&apos;t on a cot right now: it was fed since, or it&apos;s still in a duel, a job or an open market. Its page says which.</Strip></div>}
       {!down && (
         <ol className="sh-steps wrap" aria-label="How a pet ends up here">
           <li><b>🥣</b><span><strong>The bowl runs empty</strong> and the pet falls asleep. It dreams one line a day.</span></li>
@@ -74,16 +78,17 @@ export function ShelterClient({ pets, down, minFood, feeBps, ghosts }: { pets: P
 
       {n > 0 && (
         <section className="wrap stack" id="cots" style={{ gap: 14, scrollMarginTop: 80 }}>
-          <div className="sh-head"><h2 className="display-md">On the cots tonight</h2><span className="small muted">{n} waiting · the food goes into the pet&apos;s bowl, 2% to Kibble</span></div>
+          <div className="sh-head"><h2 className="display-md">On the cots tonight</h2><span className="small muted">{n} waiting · the food goes into the pet&apos;s bowl, {feeBps / 100}% to Kibble</span></div>
           <div className="sh-cots">
             {pets.map((p) => {
               const busyLocked = BigInt(p.locked ?? "0") > 0n;
+              const mine = !!wallet.account && wallet.account === p.owner;
               return (
                 <article key={p.id} className="sh-cot">
                   <a className="sh-cot__room" href={`/pet/${p.id}`} aria-label={`${p.name}'s page`}>
                     {/* eslint-disable-next-line @next/next/no-img-element */}
                     <img src={roomArt({ ...p, mood: "asleep" })} alt="" loading="lazy" />
-                    <span className="sh-cot__tag">Asleep {dayWord(p.quietDays ?? SHELTER_DAYS)}</span>
+                    <span className="sh-cot__tag">Untouched {dayWord(p.quietDays ?? SHELTER_DAYS)}</span>
                   </a>
                   <div className="sh-cot__body">
                     <div className="sh-cot__top"><b>{p.name}</b><span className="small muted">Level {p.level} · {p.species}</span></div>
@@ -91,6 +96,8 @@ export function ShelterClient({ pets, down, minFood, feeBps, ghosts }: { pets: P
                     <span className="small sh-cot__keeps">Keeps its diary, level, friends and looks</span>
                     {busyLocked
                       ? <span className="small sh-cot__why">Still in a duel or a job: it can&apos;t leave until that settles</span>
+                      : mine
+                      ? <Button href={`/pet/${p.id}?feed=1`} variant="secondary" className="sh-cot__go">Yours: feed it to keep it</Button>
                       : <Button onClick={() => setSheet(p)} className="sh-cot__go">{food ? `Take ${p.name} home · ${food} NEAR` : `Take ${p.name} home`}</Button>}
                   </div>
                 </article>
