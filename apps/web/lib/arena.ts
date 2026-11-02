@@ -59,7 +59,7 @@ export type Job = {
   status: "open" | "assigned" | "delivered" | "accepted" | "refunded"; applicants: string[]; assigned: string | null;
   output_hash: string | null; revisions: number; rating: number | null; created_at: number;
   /** a feed-daily errand (arena feed-daily release, 2 Nov): who gets fed, how much, how often, how far along */
-  feed?: { target_pet: string; per_feed: string; tip: string; days: number; fed: number; last_at: number } | null;
+  feed?: { target_pet: string; per_feed: string; tip: string; days: number; fed: number; last_at: number; next_at?: number; owed_tip?: string } | null;
 };
 export type Listing = { pet_id: string; seller: string; price: string; approval_id: number; listed_at: number };
 
@@ -795,6 +795,7 @@ async function deliverJobNow(jobId: number): Promise<JobText> {
   // an output stands until the poster asks for a revision, which puts the job back to assigned
   if (existing?.output && (!job || job.status !== "assigned")) return existing;
   if (!job) throw new Error("No such job");
+  if (job.feed) throw new Error("A pet-sitting errand is delivered by the arena itself, one feed a day");
   if (job.status !== "assigned" || !job.assigned) throw new Error(`Job is ${job.status}, not assigned`);
   const brief = await readBrief(job.brief_hash);
   if (!brief) throw new Error("This job's brief is missing on this server. Ask the poster to post it again.");

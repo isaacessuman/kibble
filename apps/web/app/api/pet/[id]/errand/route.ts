@@ -21,7 +21,7 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
     let owner = false;
     try { await requireOwner(token, id); owner = true; } catch { /* a visitor: purses without the pocket */ }
     const purse = await purseOf(view, owner);
-    return NextResponse.json({ owner, purse, errands: await errandsOf(id), kinds: ERRANDS }, { headers: { "Cache-Control": "no-store" } });
+    return NextResponse.json({ owner, purse: { ...purse, pocketUsdc: owner ? purse.pocketUsdc : 0 }, errands: await errandsOf(id), kinds: ERRANDS }, { headers: { "Cache-Control": "no-store" } });
   } catch (e) {
     return NextResponse.json({ error: e instanceof Error ? e.message : "Could not read the purses" }, { status: 502 });
   }

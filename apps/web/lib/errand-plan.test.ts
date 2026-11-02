@@ -50,5 +50,14 @@ describe("the plan the owner signs", () => {
     expect(planErrand("pocket_swap", { amountUsdc: "9" }, purse)).toMatchObject({ error: expect.stringMatching(/holds 5/) });
     expect(planErrand("pocket_swap", { amountUsdc: "0.5" }, purse)).toMatchObject({ error: expect.stringMatching(/at least about 1/) });
     expect(planErrand("gift", { to: "dozer", amount: 0.05 }, purse)).toMatchObject({ error: expect.stringMatching(/v18/) });
+    // on v18: a guest saves with no deposit, never cashes out; a gift names the friend's pet id
+    const g = planErrand("save", { amount: 0.4 }, { ...purse, isGuest: true, v18: true });
+    if ("error" in g) throw new Error(g.error);
+    expect(g.call?.deposit).toBe("0");
+    expect(planErrand("cashout", { amount: 1 }, { ...purse, isGuest: true, v18: true })).toMatchObject({ error: expect.stringMatching(/can't cash out/) });
+    const gift = planErrand("gift", { to: "dozer", toId: "10", toName: "Dozer", amount: 0.05 }, { ...purse, v18: true });
+    if ("error" in gift) throw new Error(gift.error);
+    expect(gift.call).toMatchObject({ method: "gift_from_bowl", args: { to_pet: "10", amount: "50000000000000000000000" } });
+    expect(planErrand("gift", { to: "dozer", toId: "10", amount: 2 }, { ...purse, v18: true })).toMatchObject({ error: expect.stringMatching(/1 NEAR a day/) });
   });
 });

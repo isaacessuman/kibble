@@ -55,7 +55,15 @@ export async function feedsTick(now = Date.now(), budgetMs = 40_000): Promise<st
       ran++;
     } catch { failed++; }
   }
-  return `feeds: due ${due.length}, ran ${ran}, failed ${failed}`;
+  // a tip whose credit failed is tried again (the arena holds it as owed)
+  let tips = 0;
+  for (const st of ["assigned", "accepted"] as const) {
+    for (const job of await jobsByStatus(st).catch(() => [] as Job[])) {
+      if (!job.feed?.owed_tip || BigInt(job.feed.owed_tip) === 0n) continue;
+      try { await arenaCall("retry_tip", { job_id: job.id }, "100 Tgas"); tips++; } catch { /* next hour */ }
+    }
+  }
+  return `feeds: due ${due.length}, ran ${ran}, failed ${failed}, tips retried ${tips}`;
 }
 
 /** A hired errand's receipts: the sitter's diary lines for this job, newest first. */

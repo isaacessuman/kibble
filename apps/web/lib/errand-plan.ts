@@ -20,7 +20,7 @@ export type Plan = {
   /** the facts the pet may say, in one line (lib/brain.ts explainErrand) */
   facts: string;
 };
-export type Purse = { petName: string; bowlNear: number; jarNear: number; pocketUsdc: number; owner: string; isGuest: boolean; rate: number; thoughtNear: number };
+export type Purse = { petName: string; bowlNear: number; jarNear: number; pocketUsdc: number; owner: string; isGuest: boolean; rate: number; thoughtNear: number; /** pets v18 is on mainnet: gifts, Sundays, guest signing */ v18?: boolean };
 
 export const NEAR_YOCTO = 10n ** 24n;
 /** the jar's own rules (contracts/pets/src/savings.rs): a new jar starts at 1 NEAR, 0.1 NEAR on top of one */
@@ -40,8 +40,8 @@ export const ERRANDS: Array<{ kind: ErrandKind; label: string; hint: string; nee
   { kind: "unsave", label: "Top up the bowl from the jar", hint: "savings back into the bowl" },
   { kind: "cashout", label: "Cash out 1 NEAR to me", hint: "from the jar to your wallet" },
   { kind: "pocket_swap", label: "Swap the pocket USDC into the bowl", hint: "USDC on Base → NEAR, via NEAR Intents" },
-  { kind: "gift", label: "Feed a friend from the bowl", hint: "needs pets v18", needs: "v18" },
-  { kind: "sunday", label: "Sit out this Sunday", hint: "needs pets v18", needs: "v18" },
+  { kind: "gift", label: "Feed a friend from the bowl", hint: "0.01 NEAR or more, up to 1 NEAR a day", needs: "v18" },
+  { kind: "sunday", label: "Sit out Sundays", hint: "no seat in the tournament field", needs: "v18" },
 ];
 
 /** A sentence to the pet, read as an errand. Returns null when it is just talk. */
@@ -87,12 +87,12 @@ export function planErrand(kind: ErrandKind, args: Record<string, unknown>, p: P
     if (!(amount > 0)) return { error: "Say how much to save." };
     if (amount > max) return { error: `${p.petName} has ${fmt(p.bowlNear)} NEAR in the bowl; up to ${fmt(max)} can go in the jar.` };
     if (amount < min) return { error: p.jarNear > 0 ? `The jar takes at least ${MIN_SAVE} NEAR at a time.` : `A new jar starts at ${MIN_JAR} NEAR.` };
-    if (p.isGuest) return { error: "Saving needs the owner's wallet signature until pets v18 lets a guest key sign it. Link a wallet on the pet's page." };
+    if (p.isGuest && !p.v18) return { error: "Saving needs the owner's wallet signature until pets v18 lets a guest key sign it. Link a wallet on the pet's page." };
     const left = r2(p.bowlNear - amount);
     return {
       kind, title: `Save ${fmt(amount)} NEAR to the jar`, amountNear: amount,
       rows: [["From", `${p.petName}'s bowl (${fmt(p.bowlNear)} NEAR)`], ["Stays for thoughts", `${fmt(left)} NEAR ≈ ${thoughts(left)} thoughts`], ["Earns about", `${fmt(p.rate * 100, 1)}% a year ≈ ${fmt(yearly(amount), 3)} NEAR`], ["Undo", "takes about 2 days (one unstaking cycle)"], ["Signature", "one, from the owner's wallet"]],
-      call: { contract: "pets", method: "save", args: { pet_id: "", amount: toYocto(amount) }, deposit: "1", gas: "100000000000000" },
+      call: { contract: "pets", method: "save", args: { pet_id: "", amount: toYocto(amount) }, deposit: p.isGuest ? "0" : "1", gas: "100000000000000" },
       warnings: left < 0.05 ? [`${p.petName} would have under 0.05 NEAR left for thoughts.`] : [],
       facts: `${fmt(amount)} NEAR goes from the bowl into the jar; ${fmt(left)} NEAR stays, about ${thoughts(left)} thoughts; the jar earns about ${fmt(p.rate * 100, 1)}% a year, roughly ${fmt(yearly(amount), 3)} NEAR by next year; taking it out again takes about two days.`,
     };
@@ -103,12 +103,13 @@ export function planErrand(kind: ErrandKind, args: Record<string, unknown>, p: P
     if (amount > p.jarNear + 1e-9) return { error: `The jar holds ${fmt(p.jarNear)} NEAR.` };
     const after = r2(p.jarNear - amount);
     if (after > 1e-9 && after < MIN_JAR) return { error: `A jar keeps at least ${MIN_JAR} NEAR, or empties: take ${fmt(p.jarNear)} or leave ${MIN_JAR}.` };
-    if (p.isGuest) return { error: "Withdrawing needs the owner's wallet signature until pets v18 lets a guest key sign it." };
     const toWallet = kind === "cashout";
+    if (p.isGuest && toWallet) return { error: "A guest account can't cash out: the NEAR would be stuck on the guest key. Link a wallet on the pet's page, then cash out to it." };
+    if (p.isGuest && !p.v18) return { error: "Withdrawing needs the owner's wallet signature until pets v18 lets a guest key sign it." };
     return {
       kind, title: toWallet ? `Cash out ${fmt(amount)} NEAR to ${p.owner}` : `Top up the bowl with ${fmt(amount)} NEAR from the jar`, amountNear: amount,
       rows: [["From", `${p.petName}'s jar (${fmt(p.jarNear)} NEAR)`], ["To", toWallet ? p.owner : `${p.petName}'s bowl`], ["Arrives", "in about 2 days, when the validator releases it (about 4 if a payout is under way)"], ["Left in the jar", `${fmt(after)} NEAR`], ["Signature", "one, from the owner's wallet"]],
-      call: { contract: "pets", method: "unsave", args: { pet_id: "", amount: after === 0 ? "ALL" : toYocto(amount), to_wallet: toWallet }, deposit: "1", gas: "30000000000000" },
+      call: { contract: "pets", method: "unsave", args: { pet_id: "", amount: after === 0 ? "ALL" : toYocto(amount), to_wallet: toWallet }, deposit: p.isGuest ? "0" : "1", gas: "30000000000000" },
       warnings: [],
       facts: `${fmt(amount)} NEAR leaves the jar for ${toWallet ? "the owner's wallet" : "the bowl"}; it lands in about two days; ${fmt(after)} NEAR stays saved.`,
     };
@@ -128,7 +129,33 @@ export function planErrand(kind: ErrandKind, args: Record<string, unknown>, p: P
       facts: `${fmt(amount)} USDC leaves the pet's Base pocket, NEAR Intents swaps it to NEAR and it lands in the bowl within about a minute; the quote shows the exact NEAR after fees.`,
     };
   }
-  if (kind === "gift") return { error: "Feeding a friend from the bowl comes with pets v18 (the next contract release)." };
-  if (kind === "sunday") return { error: "Sitting out a Sunday comes with pets v18 (the next contract release)." };
+  if (kind === "gift") {
+    if (!p.v18) return { error: "Feeding a friend from the bowl comes with pets v18 (the next contract release)." };
+    const amount = r2(Number(args.amount));
+    const to = String(args.toName ?? args.to ?? "").trim();
+    if (!to) return { error: "Say who to feed." };
+    if (!(amount >= 0.01)) return { error: "A gift is at least 0.01 NEAR." };
+    if (amount > 1) return { error: "Up to 1 NEAR a day in gifts." };
+    const left = r2(p.bowlNear - amount);
+    if (left < 0.01) return { error: `${p.petName} has ${fmt(p.bowlNear)} NEAR; it keeps at least 0.01 for itself.` };
+    return {
+      kind, title: `Feed ${to} ${fmt(amount)} NEAR from the bowl`, amountNear: amount,
+      rows: [["From", `${p.petName}'s bowl (${fmt(p.bowlNear)} NEAR)`], ["To", `${to}'s bowl, less the usual 2% feed fee`], ["Stays for thoughts", `${fmt(left)} NEAR ≈ ${thoughts(left)} thoughts`], ["Limit", "1 NEAR a day in gifts"], ["Signature", p.isGuest ? "one, with your guest key" : "one, from the owner's wallet"]],
+      call: { contract: "pets", method: "gift_from_bowl", args: { pet_id: "", to_pet: String(args.toId ?? ""), amount: toYocto(amount) }, deposit: p.isGuest ? "0" : "1", gas: "60000000000000" },
+      warnings: [],
+      facts: `${fmt(amount)} NEAR goes from the bowl into ${to}'s bowl as food (2% feed fee); ${fmt(left)} NEAR stays, about ${thoughts(left)} thoughts; gifts are capped at 1 NEAR a day.`,
+    };
+  }
+  if (kind === "sunday") {
+    if (!p.v18) return { error: "Sitting out Sundays comes with pets v18 (the next contract release)." };
+    const optOut = args.optOut !== false;
+    return {
+      kind, title: optOut ? "Sit out Sundays" : "Back in for Sundays", amountNear: 0,
+      rows: [["What changes", optOut ? "no seat in the Sunday tournament field" : "eligible for the Sunday field again"], ["Money", "none moves"], ["Signature", p.isGuest ? "one, with your guest key" : "one, from the owner's wallet"]],
+      call: { contract: "pets", method: "set_orders", args: { pet_id: "", orders: args.orders ?? null }, deposit: p.isGuest ? "0" : "1", gas: "60000000000000" },
+      warnings: [],
+      facts: optOut ? "the pet is marked out of the Sunday field; no money moves; the rules it already has stay as they are" : "the pet is back in the Sunday field; no money moves",
+    };
+  }
   return { error: "Not an errand I know." };
 }

@@ -7,7 +7,9 @@ import { explainErrand } from "./brain";
 import { thoughtNear } from "./pets";
 import { pocketAddress, pocketState, prepareUsdcTransfer, type Prepared } from "./pocket";
 import { quote } from "./intents";
-import { ERRANDS, planErrand, type ErrandKind, type Plan, type Purse } from "./errand-plan";
+import { ERRANDS, planErrand, toYocto, type ErrandKind, type Plan, type Purse } from "./errand-plan";
+import { ordersAvailable, ordersOf } from "./orders";
+import { findPets } from "./near";
 import type { Session } from "./auth";
 import { WRITE_RPC } from "./rpc-net";
 
@@ -24,7 +26,7 @@ const isGuest = (owner: string) => /\.(guests|players)\.kibble\.near$/.test(owne
 
 /** The three purses and the rules, read live. */
 export async function purseOf(view: PetView, withPocket: boolean): Promise<Purse> {
-  const [jar, rate, pocket, token] = await Promise.all([jarOf(view.id).catch(() => null), savingsRate().catch(() => ({ rate: 0.05, measured: false })), withPocket ? pocketState(view.id).catch(() => null) : null, (near().view(PETS, "nft_token", { token_id: view.id }) as Promise<{ owner_id?: string } | null>).catch(() => null)]);
+  const [jar, rate, pocket, token, v18] = await Promise.all([jarOf(view.id).catch(() => null), savingsRate().catch(() => ({ rate: 0.05, measured: false })), withPocket ? pocketState(view.id).catch(() => null) : null, (near().view(PETS, "nft_token", { token_id: view.id }) as Promise<{ owner_id?: string } | null>).catch(() => null), ordersAvailable()]);
   const owner = token?.owner_id ?? "";
   return {
     petName: view.name,
@@ -35,6 +37,7 @@ export async function purseOf(view: PetView, withPocket: boolean): Promise<Purse
     isGuest: isGuest(owner),
     rate: rate.rate,
     thoughtNear: thoughtNear(view.level),
+    v18,
   };
 }
 
@@ -45,6 +48,20 @@ export async function prepareErrand(petId: string, session: Session, kind: Erran
   if (!view) throw new Error("No such pet");
   if (view.mood === "asleep" && kind !== "unsave" && kind !== "pocket_swap") throw new Error(`${view.name} is asleep: top up the bowl first.`);
   const purse = await purseOf(view, kind === "pocket_swap");
+  // a gift names a friend: by number, or by name through the contract's search
+  if (kind === "gift") {
+    const to = String(args.to ?? "").trim();
+    const target = /^\d+$/.test(to) ? await getPetView(to) : (await findPets(to, 1).catch(() => []))[0] ?? null;
+    if (!target) throw new Error(`No pet called "${to}".`);
+    if (target.id === petId) throw new Error(`${view.name} can't feed itself from its own bowl.`);
+    args = { ...args, toId: target.id, toName: target.name };
+  }
+  // sitting out Sundays is a flag on the standing orders: the rest of the rules stay as they are
+  if (kind === "sunday") {
+    const cur = await ordersOf(petId);
+    const optOut = args.optOut !== false;
+    args = { ...args, optOut, orders: { until: cur?.until ?? String(BigInt(Date.now() + 90 * 86_400_000) * 1_000_000n), jar_top_up: cur?.jar_top_up ?? null, sweep: cur?.sweep ?? null, sunday_opt_out: optOut, day_budget: cur?.day_budget ?? toYocto(0.1), per_day_runs: cur?.per_day_runs ?? 2 } };
+  }
   const planned = planErrand(kind, args, purse);
   if ("error" in planned) throw new Error(planned.error);
   if (planned.call) planned.call.args.pet_id = petId;
@@ -103,6 +120,8 @@ export async function finishErrand(petId: string, session: Session, id: string, 
     : rec.kind === "unsave" ? `Your owner asked me to move ${rec.plan.amountNear} NEAR from the jar back into my bowl. Done: it lands in about two days.`
     : rec.kind === "cashout" ? `Your owner asked me to cash out ${rec.plan.amountNear} NEAR from the jar to their wallet. Done: it lands in about two days.`
     : rec.kind === "pocket_swap" ? `Your owner asked me to swap ${rec.pocket?.amountUsdc ?? ""} USDC from my pocket on Base into my bowl. Done: NEAR Intents brought it over.`
+    : rec.kind === "gift" ? `Your owner asked me to ${rec.plan.title.toLowerCase()}. Done: it is in their bowl.`
+    : rec.kind === "sunday" ? `Your owner asked me to ${rec.plan.title.toLowerCase()}. Done.`
     : `Your owner asked me to ${rec.plan.title.toLowerCase()}. Done.`;
   await addEvent(petId, { kind: "errand", at: Date.now(), text: line, ref: `errand-${txHash}` }).catch(() => undefined);
   return { receipt: rec.plan.title, txHash };

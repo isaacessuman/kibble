@@ -6,7 +6,7 @@ import { roomArt, roomOf, type Pet } from "@/lib/pets";
 import { useWallet, describeTxError } from "@/lib/wallet";
 import { cachedToken, guestOwnerToken, walletOwnerToken } from "@/lib/chat-auth";
 import { loadSession } from "@/lib/session";
-import { PETS } from "@/lib/guest-sign";
+import { PETS, guestCall, guestNear } from "@/lib/guest-sign";
 import { ERRANDS, fmt, type ErrandKind, type Plan, type Purse } from "@/lib/errand-plan";
 import { OrdersCard } from "./orders-card";
 import "./errands.css";
@@ -94,6 +94,7 @@ export function ErrandsClient({ pet }: { pet: Pet }) {
     const p = data?.purse;
     if (!p) return;
     const half = Math.floor((p.bowlNear / 2) * 100) / 100;
+    if (kind === "gift") { setText("feed "); setNote({ tone: "chain", text: `Say who and how much: "feed Dozer 0.05".` }); document.getElementById("er-ask")?.focus(); return; }
     const args = kind === "save" ? { amount: half } : kind === "unsave" ? { amount: Math.min(p.jarNear, Math.max(0.1, Math.floor((p.jarNear / 2) * 100) / 100)) } : kind === "cashout" ? { amount: Math.min(1, p.jarNear) } : kind === "pocket_swap" ? { amountUsdc: String(Math.min(50, Math.floor(p.pocketUsdc * 100) / 100)) } : {};
     void prepare(kind, args);
   };
@@ -104,8 +105,11 @@ export function ErrandsClient({ pet }: { pet: Pet }) {
     try {
       if (plan.call) {
         setPhase("signing");
-        const out = (await wallet.call(PETS, plan.call.method, plan.call.args, plan.call.deposit, plan.call.gas)) as { transaction?: { hash?: string }; transaction_outcome?: { id?: string } } | undefined;
-        const hash = out?.transaction?.hash ?? out?.transaction_outcome?.id ?? "";
+        // a guest's own pet signs with its key through the relayer (no deposit); a wallet attaches the yocto
+        const guest = /\.(guests|players)\.kibble\.near$/.test(pet.owner) && guestNear(PETS);
+        const hash = guest
+          ? (await guestCall(PETS, plan.call.method, plan.call.args, `${Math.round(Number(plan.call.gas) / 1e12)} Tgas`)).hash ?? ""
+          : ((await wallet.call(PETS, plan.call.method, plan.call.args, plan.call.deposit, plan.call.gas)) as { transaction?: { hash?: string }; transaction_outcome?: { id?: string } } | undefined)?.transaction?.hash ?? "";
         if (!hash) throw new Error("The wallet did not return the transaction hash; check the ledger in a minute.");
         setPhase("recording");
         const r = await fetch(`/api/pet/${pet.id}/errand`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ token, step: "done", id, txHash: hash }) });
@@ -180,8 +184,8 @@ export function ErrandsClient({ pet }: { pet: Pet }) {
         {!isOwner && <span className="small muted">Only {pet.name}&apos;s owner can send it on errands. {!wallet.account && <button type="button" className="den__link" onClick={() => wallet.connect().catch(() => undefined)}>Connect the wallet that owns it</button>}</span>}
         <div className="er-chips" aria-label="Errands to pick">
           {(data?.kinds ?? ERRANDS).map((k) => (
-            <button key={k.kind} type="button" className="er-chip" onClick={() => fromChip(k.kind)} disabled={!isOwner || !!k.needs || phase === "preparing"}>
-              <b>{k.label}</b><small>{k.needs ? <span className="er-soon">coming with pets v18</span> : k.hint}</small>
+            <button key={k.kind} type="button" className="er-chip" onClick={() => fromChip(k.kind)} disabled={!isOwner || (!!k.needs && !data?.purse.v18) || phase === "preparing"}>
+              <b>{k.label}</b><small>{k.needs && !data?.purse.v18 ? <span className="er-soon">coming with pets v18</span> : k.hint}</small>
             </button>
           ))}
         </div>

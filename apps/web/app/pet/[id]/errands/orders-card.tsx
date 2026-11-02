@@ -10,7 +10,7 @@ import { fmt, toYocto } from "@/lib/errand-plan";
    pets v18 (set_orders / clear_orders / run_order) and, for duels, by the arena's auto-accept. Until v18 is
    on mainnet the card shows the rules switched off and says so. */
 
-type Orders = { until: string; day_budget: string; per_day_runs: number; sunday_opt_out: boolean; jar_top_up: { when_bowl_below: string; amount: string } | null; sweep: { when_bowl_above: string; keep: string } | null; today?: { runs: number; spent: string } };
+type Orders = { until: string; day_budget: string; per_day_runs: number; sunday_opt_out: boolean; jar_top_up: { when_bowl_below: string; amount: string } | null; sweep: { when_bowl_above: string; keep: string } | null; runs_today?: number; spent_today?: string; live?: boolean };
 type Loaded = { available: boolean; paused: boolean; orders: Orders | null; autoAccept: { max_stake: string; max_level_gap: number; enabled: boolean } | null };
 const near = (y: string) => Number(BigInt(y) / 10n ** 18n) / 1e6;
 const DAYS_90 = 90 * 24 * 60 * 60 * 1000;
@@ -89,7 +89,7 @@ export function OrdersCard({ petId, petName, isOwner, isGuest }: { petId: string
     <div className="er-card">
       <div className="row" style={{ justifyContent: "space-between", alignItems: "center" }}>
         <h2 className="display-sm">Standing orders</h2>
-        {!live ? <span className="er-soon">coming with pets v18</span> : d?.paused ? <span className="er-soon" style={{ background: "var(--coral-soft)" }}>paused by Kibble</span> : d?.orders ? <span className="er-soon" style={{ background: "var(--mint-soft)" }}>on chain · {d.orders.today?.runs ?? 0} runs today</span> : null}
+        {!live ? <span className="er-soon">coming with pets v18</span> : d?.paused ? <span className="er-soon" style={{ background: "var(--coral-soft)" }}>paused by Kibble</span> : d?.orders ? <span className="er-soon" style={{ background: "var(--mint-soft)" }}>on chain · {d.orders.runs_today ?? 0} runs today</span> : null}
       </div>
       <span className="small muted">Rules {petName} follows on its own, enforced by the contract, with a daily budget you set. Signed once, good for 90 days, off whenever you say.</span>
       {note && <Strip tone={note.tone} busy={busy !== null && note.tone === "chain"}>{note.text}</Strip>}

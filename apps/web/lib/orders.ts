@@ -11,7 +11,7 @@ export type OrdersView = {
   owner: string; until: string; day_budget: string; per_day_runs: number; sunday_opt_out: boolean;
   jar_top_up: { when_bowl_below: string; amount: string } | null;
   sweep: { when_bowl_above: string; keep: string } | null;
-  today: { runs: number; spent: string };
+  runs_today: number; spent_today: string; live: boolean; set_at?: string;
 };
 
 /** Whether the contract on mainnet has standing orders yet. */
@@ -34,15 +34,17 @@ export async function ordersTick(now = Date.now(), budgetMs = 40_000): Promise<s
   let ran = 0, skipped = 0, failed = 0;
   for (const [petId, o] of page) {
     if (Date.now() - now > budgetMs) break;
-    if (o.today.runs >= o.per_day_runs) { skipped++; continue; }
+    if (!o.live || o.runs_today >= o.per_day_runs) { skipped++; continue; }
     const view = (await near().view(PETS, "get_pet", { pet_id: petId }).catch(() => null)) as { balance?: string; name?: string } | null;
     if (!view?.balance) { skipped++; continue; }
     const bowl = BigInt(view.balance);
     const kind = o.jar_top_up && bowl < BigInt(o.jar_top_up.when_bowl_below) ? "jar_top_up" : o.sweep && bowl > BigInt(o.sweep.when_bowl_above) ? "sweep" : null;
     if (!kind) { skipped++; continue; }
     try {
-      const out = (await signer.call(PETS, "run_order", { pet_id: petId, kind }, { gas: "100 Tgas" })) as { transaction?: { hash?: string } } | undefined;
+      const out = (await signer.call(PETS, "run_order", { pet_id: petId, kind }, { gas: "150 Tgas" })) as { transaction?: { hash?: string }; status?: { SuccessValue?: string } } | undefined;
       const hash = out?.transaction?.hash ?? "";
+      // false: the orders were void or expired (a sale, the 90 days), nothing moved
+      if (out?.status?.SuccessValue && Buffer.from(out.status.SuccessValue, "base64").toString("utf8") === "false") { skipped++; continue; }
       const amount = kind === "jar_top_up" ? o.jar_top_up!.amount : "";
       await addEvent(petId, { kind: "order", at: Date.now(), text: kind === "jar_top_up" ? `My owner's standing order: the bowl ran low, so I moved ${Number(BigInt(amount) / 10n ** 18n) / 1e6} NEAR from the jar into it myself.` : "My owner's standing order: the bowl was over the line, so I put the spare kibble in the jar myself.", ref: `errand-${hash}` }).catch(() => undefined);
       ran++;
