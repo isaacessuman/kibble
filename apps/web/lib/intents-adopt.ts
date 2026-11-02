@@ -139,7 +139,7 @@ async function finish(depositAddress: string, rec: AdoptQuote, s: Status, newNam
           // another adoption took the nickname after this quote: the keys are the buyer's, so a fresh
           // account name for them is as good, and the record moves to it before anything is made
           if (!(e instanceof Error && /nickname is taken/.test(e.message))) throw e;
-          rec2 = { ...rec2, accountId: `${(rec2.nick ?? "pet").slice(0, 18)}-${Math.random().toString(36).slice(2, 6)}.${SPONSOR}` };
+          rec2 = { ...rec2, accountId: `${(rec2.nick ?? "pet").slice(0, 18).replace(/-+$/, "")}-${Math.random().toString(36).slice(2, 6)}.${SPONSOR}` };
           await putDoc(adoptKey(depositAddress), "misc", rec2);
           result = await adoptPaidGuest(rec2.accountId!, name, rec2.petsKey!, rec2.arenaKey!);
         }
@@ -171,7 +171,12 @@ async function finish(depositAddress: string, rec: AdoptQuote, s: Status, newNam
 async function mintedFor(depositAddress: string, rec: AdoptQuote): Promise<GuestResult | null> {
   const account = rec.ownerAccount ?? rec.accountId;
   if (!account) return null;
-  if (!rec.ownerAccount && (await accessKeyState(account, rec.petsKey ?? "")) !== "yes") return null;
+  if (!rec.ownerAccount) {
+    const ks = await accessKeyState(account, rec.petsKey ?? "");
+    // not knowing is not "no pet there": a second mint on a flaky RPC would be the costly answer
+    if (ks === "unknown") throw new Error("NEAR didn't answer just now. Try again in a moment.");
+    if (ks !== "yes") return null;
+  }
   const pets = (await near().view(PETS, "pets_of", { account_id: account }).catch(() => [])) as PetView[];
   const fits = rec.ownerAccount ? pets.filter((p) => p.name === rec.name && Number(p.born_at ?? 0) / 1e6 >= rec.at - 60_000) : pets;
   for (const pet of fits) {
@@ -207,7 +212,10 @@ const ENDED = ["REFUNDED", "FAILED", "EXPIRED", "INCOMPLETE_DEPOSIT"];
 /** The town clock's sweep (every two minutes, /api/adopt/intents/sweep): finishes paid adoptions whose browser
     never came back. No claim is needed to mint what was paid for; nothing is returned but counts, so no key,
     claim or pet leaves here. A name taken since the quote is left for the buyer's own page to rename. */
-export async function sweepAdoptions(now = Date.now(), max = 25, lookups = 80): Promise<{ checked: number; minted: number; closed: number; waiting: number }> {
+/** The sweep's own budget: the platform cuts a request at about a minute, and an adoption is two transactions. */
+const SWEEP_BUDGET_MS = 45_000;
+const FINISH_NEEDS_MS = 25_000;
+export async function sweepAdoptions(now = Date.now(), max = 25, lookups = 80, budgetMs = SWEEP_BUDGET_MS): Promise<{ checked: number; minted: number; closed: number; waiting: number }> {
   const out = { checked: 0, minted: 0, closed: 0, waiting: 0 };
   // the prefix also holds the locks, unwrap marks and pet claims: a quote record is the one with a claim and a price
   const docs = await listPrefix<AdoptQuote>("intents-adopt-", 500);
@@ -215,7 +223,7 @@ export async function sweepAdoptions(now = Date.now(), max = 25, lookups = 80): 
   const quotes = docs.filter(({ data: rec }) => rec?.claim && rec.need && typeof rec.at === "number").sort((a, b) => Number(b.data.state === "paid-unminted") - Number(a.data.state === "paid-unminted") || a.data.at - b.data.at);
   let settled = 0;
   for (const { key, data: rec } of quotes) {
-    if (settled >= max || out.checked >= lookups) break;
+    if (settled >= max || out.checked >= lookups || Date.now() - now > budgetMs) break;
     if (rec.state === "done" || rec.state === "short" || rec.state === "closed") continue;
     if (now - rec.at > SWEEP_WINDOW_MS) continue;
     if (rec.state === "paid-unminted" && (rec.error === NAME_TAKEN || (rec.tries ?? 0) >= MINT_TRIES)) continue;
@@ -235,6 +243,8 @@ export async function sweepAdoptions(now = Date.now(), max = 25, lookups = 80): 
         continue;
       }
       if (s.status !== "SUCCESS") { out.waiting++; continue; }
+      // an adoption cut off half-way costs a try without a real failure: not started without the time for it
+      if (Date.now() - now > budgetMs - FINISH_NEEDS_MS) { out.waiting++; break; }
       settled++;
       const r = await finish(depositAddress, rec, s);
       if (r.adopt?.result) out.minted++;

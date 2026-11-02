@@ -162,7 +162,10 @@ export async function adoptPaidGuest(accountId: string, name: string, petsKey: s
   const free = await accountState(accountId);
   if (free === "unknown") throw new Error("NEAR didn't answer just now. Try again in a moment.");
   if (free === "yes") {
-    if ((await accessKeyState(accountId, petsKey)) !== "yes") throw new Error("That nickname is taken");
+    // a flaky RPC is not a taken nickname: that would move the buyer to a second account at the sponsor's cost
+    const ks = await accessKeyState(accountId, petsKey);
+    if (ks === "unknown") throw new Error("NEAR didn't answer just now. Try again in a moment.");
+    if (ks !== "yes") throw new Error("That nickname is taken");
     const pets = (await near().view(PETS, "pets_of", { account_id: accountId }).catch(() => [])) as PetView[];
     if (pets.length) return { accountId, pet: pets[0], createTx: "", mintTx: "" };
     return mintOnly(accountId, name);
@@ -175,11 +178,18 @@ export const WRAP = "wrap.near";
     restores the native balance it spends. */
 export async function unwrapWnear(yocto: bigint) {
   if (yocto <= 0n) return null;
-  return signer().transaction(SPONSOR).functionCall(WRAP, "near_withdraw", { amount: yocto.toString() }, { attachedDeposit: "1 yocto", gas: "10 Tgas" }).send();
+  return signer().transaction(SPONSOR).functionCall(WRAP, "near_withdraw", { amount: yocto.toString() }, { attachedDeposit: "1 yocto", gas: "30 Tgas" }).send();
 }
 
 /** Whether the sponsor can receive wNEAR at all (a storage deposit on wrap.near): without one, 1-Click's
     delivery would fail, so no adoption quote is given. null when NEAR didn't answer. */
+let wrapOk = 0;
 export async function sponsorTakesWnear(): Promise<boolean | null> {
-  try { return (await near().view(WRAP, "storage_balance_of", { account_id: SPONSOR })) !== null; } catch { return null; }
+  // a registration never goes away: a yes is kept ten minutes; a no or a missed answer is asked again
+  if (Date.now() - wrapOk < 10 * 60_000) return true;
+  try {
+    const ok = (await near().view(WRAP, "storage_balance_of", { account_id: SPONSOR })) !== null;
+    if (ok) wrapOk = Date.now();
+    return ok;
+  } catch { return null; }
 }

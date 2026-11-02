@@ -62,22 +62,30 @@ export async function recentLetters(petId: string, days = 7): Promise<Letter[]> 
 /** The true things a pet can hype its owner about today: a feed streak, days cared for, a duel won
     this week, a job done, a level reached. Only what is real goes in, so the praise is never canned;
     a pet with nothing yet gets told so and hypes the start instead. */
-export function letterFacts(pet: Pick<PetView, "level" | "duel_wins" | "duel_losses" | "jobs_done" | "age_days" | "thoughts">, m: Pick<PetMemory, "events">, care: Pick<CareRecord, "days" | "daysCared" | "longestStreak"> | null): string[] {
+export function letterFacts(pet: Pick<PetView, "level" | "duel_wins" | "duel_losses" | "jobs_done" | "age_days" | "thoughts">, m: Pick<PetMemory, "events">, care: Pick<CareRecord, "days" | "daysCared" | "longestStreak" | "age"> | null): string[] {
   const out: string[] = [];
-  // the current streak: care days back from today
+  // the current streak: care days back from today, or from yesterday when today has not been touched yet
+  // (the letters go out at 09:00 UTC, before most owners have fed)
   let streak = 0;
-  if (care) for (let i = care.days.length - 1; i >= 0 && care.days[i].care; i--) streak++;
+  if (care) {
+    let i = care.days.length - 1;
+    if (i >= 0 && !care.days[i].care) i--;
+    for (; i >= 0 && care.days[i].care; i--) streak++;
+  }
   if (streak >= 2) out.push(`fed or talked to me ${streak} days in a row${care && streak >= care.longestStreak && streak >= 3 ? " (my longest ever)" : ""}`);
-  if (care && care.daysCared >= 5 && care.daysCared !== streak) out.push(`looked after me on ${care.daysCared} of my ${pet.age_days} days`);
+  // calendar days, the same count the care record uses, so "7 of my 5 days" can't happen
+  if (care && care.daysCared >= 5 && care.daysCared !== streak) out.push(`looked after me on ${care.daysCared} of my ${Math.max(care.age, care.daysCared)} days`);
   const week = Date.now() - 7 * 86_400_000;
   const recent = m.events.filter((e) => e.at >= week);
   const wins = recent.filter((e) => e.kind === "duel" && /won/.test(e.text)).length;
   const losses = recent.filter((e) => e.kind === "duel" && /lost/.test(e.text)).length;
   if (wins) out.push(`sent me into ${wins === 1 ? "a duel I won" : `${wins} duels I won`} this week`);
   else if (losses) out.push(`sent me to the arena this week (I lost, and I want another go)`);
-  const jobs = recent.filter((e) => e.kind === "job").length;
+  // the "job" kind also holds meetings and lonely walks (lib/meet.ts, lib/day.ts): only real work counts
+  const jobs = recent.filter((e) => e.kind === "job" && /^You did a /.test(e.text)).length;
   if (jobs) out.push(`found me ${jobs === 1 ? "a job I finished" : `${jobs} jobs I finished`} this week`);
-  if (recent.some((e) => e.kind === "level")) out.push(`got me to level ${pet.level} this week`);
+  // a taught trick is also written as a "level" event: only a level reached counts
+  if (recent.some((e) => e.kind === "level" && /reached level/i.test(e.text))) out.push(`got me to level ${pet.level} this week`);
   else if (pet.level >= 3) out.push(`raised me to level ${pet.level}`);
   if (pet.duel_wins >= 3) out.push(`${pet.duel_wins} duel wins on my record, all under your name`);
   if (pet.jobs_done >= 3) out.push(`${pet.jobs_done} jobs done for strangers because you let me work`);
