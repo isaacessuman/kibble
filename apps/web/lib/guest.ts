@@ -1,6 +1,6 @@
 import "server-only";
 import { InMemoryKeyStore, Near } from "near-kit";
-import { bumpDoc, getDoc, putDoc } from "./db";
+import { bumpDoc, getDoc, putDoc, deleteDoc } from "./db";
 import { claimCode } from "./codes";
 import { NETWORK, PETS, ARENA, NAME_TAKEN, accountState, adoptionPrice, nameFree, near, yoctoToNearString, type PetView } from "./near";
 
@@ -65,8 +65,18 @@ export async function adoptAsGuest(opts: { nick: string; name: string; petsKey: 
   if ((await nameFree(name)) === false) throw new Error(NAME_TAKEN);
   const accountId = `${nick}.${SPONSOR}`;
   const free = await accountState(accountId);
-  if (free === "yes") throw new Error("That nickname is taken");
   if (free === "unknown") throw new Error("NEAR didn't answer just now. Try again in a moment.");
+  // an adoption that made its account but not its pet (a timeout, a name race) is finished here on the next
+  // try with the same keys: the mint alone, and no second code (the first stays spent on this pet)
+  const half = free === "yes" ? await getDoc<{ petsKey?: string; arenaKey?: string; code?: string }>(`misc-codereview-${accountId}`).catch(() => null) : null;
+  if (free === "yes" && half?.petsKey === opts.petsKey) {
+    const result = await mintOnly(accountId, name);
+    await putDoc(codePetKey(result.pet.id), "misc", { at: Date.now() }).catch(() => undefined);
+    await deleteDoc(`misc-codereview-${accountId}`).catch(() => undefined);
+    await bumpDoc("misc-sponsored-adoptions", "misc", "n", 1).catch(() => null);
+    return result;
+  }
+  if (free === "yes") throw new Error("That nickname is taken");
 
   // the code is the limit (the admin issues them, lib/codes.ts): spent in one atomic insert before
   // anything is created, given back if the adoption fails. The count is kept for the stats.
@@ -90,9 +100,19 @@ export async function adoptAsGuest(opts: { nick: string; name: string; petsKey: 
     }
     const pets = state === "yes" ? ((await near().view(PETS, "pets_of", { account_id: accountId }).catch(() => [])) as PetView[]) : [];
     if (pets.length) return finish({ accountId, pet: pets[0], createTx: "", mintTx: "" });
-    await putDoc(`misc-codereview-${accountId}`, "misc", { at: Date.now(), accountId, state, error: e instanceof Error ? e.message.slice(0, 200) : String(e) }).catch(() => undefined);
-    throw new Error("Your pet's account was made but the pet hasn't shown up yet. Your code stays used; we'll check it. Ask in @PlayKibbleBot if it doesn't appear.");
+    // the keys (public halves) and the code are kept, so pressing Adopt again finishes this adoption
+    await putDoc(`misc-codereview-${accountId}`, "misc", { at: Date.now(), accountId, state, petsKey: opts.petsKey, arenaKey: opts.arenaKey, code: opts.code, error: e instanceof Error ? e.message.slice(0, 200) : String(e) }).catch(() => undefined);
+    throw new Error(`Your pet's account was made, but the pet itself didn't arrive (${name === opts.name.trim() ? "NEAR was slow" : "the name was taken meanwhile"}). Press Adopt again: the same code finishes it, with a new name if you like.`);
   }
+}
+
+/** The mint alone, for an account already made (a resumed adoption). */
+async function mintOnly(accountId: string, name: string): Promise<GuestResult> {
+  const price = await adoptionPrice();
+  const mint = await signer().call<{ status?: { SuccessValue?: string }; transaction?: { hash?: string } }>(PETS, "mint", { name, owner_id: accountId }, { gas: "60 Tgas", attachedDeposit: yoctoToNearString(price.mintFee + price.minFood) });
+  const encoded = mint?.status?.SuccessValue;
+  if (!encoded) throw new Error("Mint did not return a pet");
+  return { accountId, pet: JSON.parse(Buffer.from(encoded, "base64").toString("utf8")) as PetView, createTx: "", mintTx: mint?.transaction?.hash ?? "" };
 }
 
 export async function sponsorAdoption(accountId: string, name: string, petsKey: string, arenaKey: string): Promise<GuestResult> {

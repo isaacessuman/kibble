@@ -21,6 +21,8 @@ const PICK = "kibble.tg.pet";
 /** Telegram's Mini App script, loaded once; null outside Telegram (also used by /adopt). */
 export function loadSdk(): Promise<TgWebApp | null> {
   if (window.Telegram?.WebApp) return Promise.resolve(window.Telegram.WebApp);
+  // outside Telegram's mini app there is nothing to load: no third-party script for ordinary visitors
+  if (!/tgWebApp/.test(window.location.hash + window.location.search) && !/Telegram/i.test(navigator.userAgent)) return Promise.resolve(null);
   return new Promise((done) => {
     const s = document.createElement("script");
     s.src = SDK;

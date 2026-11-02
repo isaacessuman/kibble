@@ -675,7 +675,7 @@ function CodesAdmin({ wallet }: { wallet: WalletLike }) {
   const [busy, setBusy] = useState<string | null>(null);
   const [msg, setMsg] = useState<{ tone: "ok" | "bad"; text: string } | null>(null);
   const site = typeof window !== "undefined" ? window.location.origin : "";
-  const link = (c: string) => `${site}/adopt?code=${c}`;
+  const link = (c: string) => `${site}/adopt#code=${c}`;
   const post = async (body: Record<string, unknown>) => {
     const r = await fetch("/api/admin/codes", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ...body, token }) });
     const d = (await r.json().catch(() => ({}))) as { error?: string; expired?: boolean; codes?: AdoptCode[]; made?: AdoptCode[]; token?: string };

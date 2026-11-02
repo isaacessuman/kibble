@@ -22,7 +22,9 @@ export async function POST(req: Request) {
   const name = String(body.name ?? "").trim();
   if (name.length < 2 || name.length > 24) return NextResponse.json({ error: "Name must be 2 to 24 characters" }, { status: 400 });
   try {
-    await rateLimit("guest", callerIp(req), 10, 60 * 60 * 1000);
+    // per code (a wrong code tries 10 times an hour) and loosely per address, so a venue on one network isn't locked out
+    await rateLimit(`guest:${String(body.code ?? "").trim().toUpperCase().slice(0, 40) || "none"}`, "code", 10, 60 * 60 * 1000);
+    await rateLimit("guest", callerIp(req), 60, 60 * 60 * 1000);
     const result = await adoptAsGuest({
       nick: String(body.nick ?? ""),
       name,
