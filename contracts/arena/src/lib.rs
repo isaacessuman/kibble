@@ -113,6 +113,11 @@ enum StorageKey {
     AutoAccept,
     /// Marks a duel pinned at its Odds market's hold (before accept): a failed accept keeps those pins.
     DuelFrozen,
+    // hired errands (2 Nov): appended too
+    /// A feed_daily job's schedule and progress, by job id.
+    FeedJobs,
+    /// A feed_daily tip whose credit to the sitter failed after its day's feed landed, by job id.
+    OwedTips,
 }
 
 /// Totals keys: NEAR owed to accounts, the next owed-leg id, the first duel the open counters count.
@@ -142,6 +147,8 @@ const T_NEXT_SIGNER: u8 = 11;
 const T_NEXT_POOL: u8 = 12;
 /// Auto-accept deposits held for owners (refundable): owed, so never spent on storage.
 const T_AUTO_DEPOSITS: u8 = 13;
+/// feed_daily tips that left escrow but whose credit failed (`retry_tip`): owed, so never spent.
+const T_OWED_TIPS: u8 = 14;
 /// At most this many duels between the same two pets are accepted in PAIR_WINDOW_NS (no farming).
 const PAIR_CAP: usize = 3;
 const PAIR_WINDOW_NS: u64 = 7 * DAY_NS;
@@ -177,6 +184,18 @@ const JOB_RESERVE: u128 = 400;
 /// An open job nobody was assigned to can be closed by anyone after this long: the bounty goes
 /// back to the poster and the arena stops paying for the record.
 const OPEN_JOB_TTL_NS: u64 = 14 * DAY_NS;
+/// The errand job kind: a sitter pet feeds a target pet once a day, from escrow (`run_feed`).
+const FEED_KIND: &str = "feed_daily";
+/// The pets contract's smallest feed (0.001 NEAR).
+const MIN_FEED: u128 = 1_000_000_000_000_000_000_000;
+const MAX_FEED_DAYS: u8 = 30;
+/// A day's feed may run this long before 24 hours are up, so a clock that ticks a little early
+/// does not slip a day.
+const FEED_EARLY_NS: u64 = 5 * 60_000_000_000;
+/// pets.feed (internal_feed and the metadata refresh).
+const GAS_FEED: Gas = Gas::from_tgas(30);
+/// on_run_checked: the feed, then on_feed_done which schedules the tip's credit and its callback.
+const GAS_RUN_CHECKED: Gas = Gas::from_tgas(110);
 /// Fees for records made before the per-record snapshots (the rates in force until 26 Oct).
 const OLD_REFEREE_BPS: u16 = 500;
 const OLD_JOB_BPS: u16 = 500;
@@ -196,7 +215,7 @@ fn stamp_of(key: StorageKey, id: u64, fallback: u64) -> u64 {
     side_get(key, &id).unwrap_or(fallback)
 }
 fn unstamp(id: u64) {
-    for key in [StorageKey::AssignedAt, StorageKey::DeliveredAt, StorageKey::JobEndedAt, StorageKey::JobFee] {
+    for key in [StorageKey::AssignedAt, StorageKey::DeliveredAt, StorageKey::JobEndedAt, StorageKey::JobFee, StorageKey::FeedJobs] {
         side_del(key, &id);
     }
 }
@@ -349,6 +368,27 @@ fn pair_recent(a: &PetId, b: &PetId) -> Vec<u64> {
 fn pair_full(a: &PetId, b: &PetId) -> bool {
     pair_recent(a, b).len() >= PAIR_CAP
 }
+/// deliver, accept, reject and claim are for jobs that deliver work, not for errands.
+fn not_feed(job: &Job) {
+    require!(job.kind != FEED_KIND, "A feed_daily job runs day by day with run_feed: it is not delivered, accepted, rejected or claimed");
+}
+/// When an errand's next day may run (None: the first day, any time after assign).
+fn next_feed_at(f: &FeedJob) -> Option<u64> {
+    (f.last_at != 0).then(|| (f.last_at + DAY_NS).saturating_sub(FEED_EARLY_NS))
+}
+fn feed_view(job_id: JobId) -> Option<FeedJobView> {
+    let f: FeedJob = side_get(StorageKey::FeedJobs, &job_id)?;
+    Some(FeedJobView {
+        target_pet: f.target_pet.clone(),
+        per_feed: U128(f.per_feed),
+        tip: U128(f.tip),
+        days: f.days,
+        fed: f.fed,
+        last_at: (f.last_at != 0).then_some(U64(f.last_at)),
+        next_at: if f.fed < f.days { next_feed_at(&f).map(U64) } else { None },
+        owed_tip: side_get::<u64, OwedTip>(StorageKey::OwedTips, &job_id).map(|t| U128(t.pay)),
+    })
+}
 /// A job's fee (the rate it was posted under; jobs from before the snapshot were posted at 5%) and pay.
 fn job_split(job_id: JobId, bounty: u128) -> (u128, u128) {
     let bps = side_get::<u64, u16>(StorageKey::JobFee, &job_id).unwrap_or(OLD_JOB_BPS);
@@ -438,6 +478,7 @@ pub trait Pets {
     fn unlock(&mut self, pet_id: PetId, amount: U128);
     fn pay_from_locked(&mut self, from_pet: PetId, amount: U128, to: PayTo);
     fn credit(&mut self, pet_id: PetId, reason: String);
+    fn feed(&mut self, pet_id: PetId);
     fn record(&mut self, pet_id: PetId, event: String, rating: Option<u8>);
     fn is_owner(&self, pet_id: PetId, account_id: AccountId) -> bool;
     fn nft_transfer(
@@ -721,6 +762,75 @@ pub struct Job {
     pub revisions: u8,
     pub rating: Option<u8>,
     pub created_at: u64,
+}
+
+/// What `post_job` takes for a feed_daily job: feed `target_pet` `per_feed` once a day for `days`
+/// days, paying the sitter `tip` a day.
+#[near(serializers = [json])]
+#[derive(Clone, Debug)]
+pub struct FeedArgs {
+    pub target_pet: PetId,
+    pub per_feed: U128,
+    pub days: u8,
+    pub tip: U128,
+}
+
+/// A feed_daily job's side record. `last_at` is 0 until the first day ran.
+#[near(serializers = [borsh])]
+#[derive(Clone, Debug)]
+pub struct FeedJob {
+    pub target_pet: PetId,
+    pub per_feed: u128,
+    pub tip: u128,
+    pub days: u8,
+    pub fed: u8,
+    pub last_at: u64,
+}
+
+#[near(serializers = [json])]
+#[derive(Clone, Debug)]
+pub struct FeedJobView {
+    pub target_pet: PetId,
+    pub per_feed: U128,
+    pub tip: U128,
+    pub days: u8,
+    pub fed: u8,
+    /// when the last day ran (null before the first)
+    pub last_at: Option<U64>,
+    /// the earliest the next day may run (null once every day ran, or before assign: any time after it)
+    pub next_at: Option<U64>,
+    /// a day's tip (after the fee) whose credit failed, waiting for `retry_tip`
+    pub owed_tip: Option<U128>,
+}
+
+/// A job as `get_job` shows it: the stored record plus a feed_daily job's schedule.
+#[near(serializers = [json])]
+#[derive(Clone, Debug)]
+pub struct JobView {
+    #[serde(flatten)]
+    pub job: Job,
+    pub feed: Option<FeedJobView>,
+}
+impl std::ops::Deref for JobView {
+    type Target = Job;
+    fn deref(&self) -> &Job {
+        &self.job
+    }
+}
+
+/// A feed_daily tip that failed to credit: what the sitter is still owed (and the fee booked with it).
+/// Several failed days add up in one record.
+#[near(serializers = [borsh])]
+#[derive(Clone, Debug)]
+pub struct OwedTip {
+    pub pet: PetId,
+    pub poster: AccountId,
+    pub pay: u128,
+    pub fee: u128,
+    /// the last day's credit is among them: its credit counts the job done on the pet
+    pub last: bool,
+    /// when the first of them was owed
+    pub since: u64,
 }
 
 #[near(serializers = [json, borsh])]
@@ -1583,12 +1693,27 @@ impl Contract {
     /// Attach the bounty plus `JOB_POST_FEE`: the fee stays with the arena to pay for the job's own
     /// storage, so posting (even posting and cancelling) can never fill the arena's room for duels,
     /// jobs and listings; the bounty itself still comes back in full on a refund (audit 27 Oct).
+    ///
+    /// A "feed_daily" job (an errand) also takes `feed`: the sitter pet assigned to it feeds
+    /// `target_pet` `per_feed` once a day for `days` days (`run_feed`) and is tipped `tip` a day.
+    /// Attach exactly (per_feed + tip) × days plus `JOB_POST_FEE`; that bounty is the escrow.
     #[payable]
-    pub fn post_job(&mut self, kind: String, brief_hash: String) -> Job {
+    pub fn post_job(&mut self, kind: String, brief_hash: String, feed: Option<FeedArgs>) -> Job {
         let attached = env::attached_deposit().as_yoctonear();
-        require!(attached >= MIN_AMOUNT + JOB_POST_FEE, "Attach a bounty of at least 0.01 NEAR, plus 0.01 NEAR for the job's storage");
-        let bounty = attached - JOB_POST_FEE;
-        require!(["naming", "summary", "writing"].contains(&kind.as_str()), "Unknown job kind");
+        let bounty = if kind == FEED_KIND {
+            let f = feed.as_ref().unwrap_or_else(|| env::panic_str("A feed_daily job takes feed: { target_pet, per_feed, days, tip }"));
+            assert_pet_id(&f.target_pet);
+            require!((1..=MAX_FEED_DAYS).contains(&f.days), "days is 1 to 30");
+            require!(f.per_feed.0 >= MIN_FEED, "per_feed is at least 0.001 NEAR");
+            let bounty = f.per_feed.0.checked_add(f.tip.0).and_then(|d| d.checked_mul(f.days as u128)).unwrap_or_else(|| env::panic_str("Too much"));
+            require!(bounty.checked_add(JOB_POST_FEE) == Some(attached), "Attach exactly (per_feed + tip) × days, plus 0.01 NEAR for the job's storage");
+            bounty
+        } else {
+            require!(feed.is_none(), "Only a feed_daily job takes feed");
+            require!(attached >= MIN_AMOUNT + JOB_POST_FEE, "Attach a bounty of at least 0.01 NEAR, plus 0.01 NEAR for the job's storage");
+            require!(["naming", "summary", "writing"].contains(&kind.as_str()), "Unknown job kind");
+            attached - JOB_POST_FEE
+        };
         assert_short(&brief_hash, 128, "brief_hash");
         let id = self.next_job;
         self.next_job += 1;
@@ -1609,6 +1734,9 @@ impl Contract {
         self.shift_escrow(bounty, 0);
         self.jobs.insert(id, job.clone());
         side_set(StorageKey::JobFee, id, self.config.job_fee_bps);
+        if let Some(f) = feed {
+            side_set(StorageKey::FeedJobs, id, FeedJob { target_pet: f.target_pet, per_feed: f.per_feed.0, tip: f.tip.0, days: f.days, fed: 0, last_at: 0 });
+        }
         if total(T_JOB_RESERVE_FROM) == 0 {
             set_total(T_JOB_RESERVE_FROM, id as u128);
         }
@@ -1627,6 +1755,9 @@ impl Contract {
         // the applicant's owner is the caller (checked next): a poster's own pet can't take the job,
         // or the job board becomes an XP and fee mill
         require!(job.poster != env::predecessor_account_id(), "You can't hire your own pet");
+        if let Some(f) = side_get::<u64, FeedJob>(StorageKey::FeedJobs, &job_id) {
+            require!(f.target_pet != pet_id, "A pet can't be hired to feed itself");
+        }
         ext_pets::ext(self.config.pets.clone())
             .with_static_gas(GAS_PETS_CALL)
             .is_owner(pet_id.clone(), env::predecessor_account_id())
@@ -1675,6 +1806,7 @@ impl Contract {
         self.assert_brain();
         assert_short(&output_hash, 128, "output_hash");
         let job = self.jobs.get_mut(&job_id).expect("No such job");
+        not_feed(job);
         require!(job.status == JobStatus::Assigned, "Job is not assigned");
         job.output_hash = Some(output_hash);
         job.status = JobStatus::Delivered;
@@ -1685,6 +1817,7 @@ impl Contract {
     pub fn accept(&mut self, job_id: JobId, rating: u8) -> Promise {
         require!((1..=5).contains(&rating), "Rating is 1 to 5");
         let job = self.jobs.get(&job_id).expect("No such job");
+        not_feed(job);
         require!(job.poster == env::predecessor_account_id(), "Not your job");
         require!(job.status == JobStatus::Delivered, "Nothing delivered yet");
         // the bounty leaves escrow as it leaves with the credit; a failed credit puts it back
@@ -1706,6 +1839,7 @@ impl Contract {
     /// Poster rejects. The first rejection asks for one revision; the second refunds.
     pub fn reject(&mut self, job_id: JobId) -> Option<Promise> {
         let job = self.jobs.get_mut(&job_id).expect("No such job");
+        not_feed(job);
         require!(job.poster == env::predecessor_account_id(), "Not your job");
         require!(job.status == JobStatus::Delivered, "Nothing delivered yet");
         if job.revisions == 0 {
@@ -1777,8 +1911,17 @@ impl Contract {
     /// Poster cancels an open job and gets the bounty back. An assigned job that nobody delivered
     /// for three days can be cancelled too, so a bounty is never stuck. Anyone may close an open
     /// job (no worker assigned) after 14 days: the bounty goes back to the poster all the same.
+    ///
+    /// A feed_daily job's poster may cancel it any time while it runs (open or assigned, not while a
+    /// day's feed or tip is moving): the days not yet fed come back, (per_feed + tip) × (days − fed).
     pub fn cancel_job(&mut self, job_id: JobId) -> Promise {
         let job = self.jobs.get_mut(&job_id).expect("No such job");
+        if job.kind == FEED_KIND && job.poster == env::predecessor_account_id() {
+            require!(matches!(job.status, JobStatus::Open | JobStatus::Assigned), "This errand has ended");
+            require!(!in_flight(StorageKey::JobsInFlight, job_id), "Today's feed is still on its way; cancel in a moment");
+            log!("errand {} cancelled; {} comes back to the poster", job_id, job.bounty.0);
+            return self.refund(job_id);
+        }
         if job.poster != env::predecessor_account_id() {
             let stale = job.status == JobStatus::Open && env::block_timestamp().saturating_sub(job.created_at) >= OPEN_JOB_TTL_NS;
             require!(stale, "Not your job (anyone may close an open job after 14 days)");
@@ -1794,6 +1937,7 @@ impl Contract {
     /// The worker's owner may claim a delivered job the poster has ignored for a week: paid, unrated.
     pub fn claim_job(&mut self, job_id: JobId) -> Promise {
         let job = self.jobs.get(&job_id).expect("No such job");
+        not_feed(job);
         require!(job.status == JobStatus::Delivered, "Nothing delivered yet");
         let delivered_at = stamp_of(StorageKey::DeliveredAt, job_id, job.created_at);
         require!(env::block_timestamp().saturating_sub(delivered_at) >= 7 * DAY_NS, "Give the poster a week after delivery first");
@@ -1835,8 +1979,205 @@ impl Contract {
         )
     }
 
-    pub fn get_job(&self, job_id: JobId) -> Option<Job> {
-        self.jobs.get(&job_id).cloned()
+    /// A job, with a feed_daily job's schedule and progress under `feed`.
+    pub fn get_job(&self, job_id: JobId) -> Option<JobView> {
+        self.jobs.get(&job_id).map(|j| JobView { job: j.clone(), feed: feed_view(job_id) })
+    }
+
+    // ---------------------------------------------------------------- errands
+
+    /// The sitter pet's owner, or the brain (the town clock): run the next day of an assigned
+    /// feed_daily job. The arena feeds `target_pet` `per_feed` from escrow (pets.feed), and once
+    /// that lands credits the sitter the day's tip (less the job fee). The first day may run any time
+    /// after assign, each later one 24 hours (less 5 minutes) after the last.
+    ///
+    /// Ordering and failures: the feed goes first. If it fails, its NEAR comes back, nothing moves and
+    /// the day can be run again. Once it lands the day counts; then the tip is credited, and a credit
+    /// that fails is kept as owed to the sitter (`retry_tip`), never lost. The last day ends the job
+    /// (accepted, unrated) and its credit counts the job done on the sitter. 150 Tgas (100 for the brain).
+    pub fn run_feed(&mut self, job_id: JobId) -> Promise {
+        if let Some(why) = self.feed_unready(job_id) {
+            env::panic_str(&why);
+        }
+        if env::predecessor_account_id() == self.config.brain {
+            return self.start_feed(job_id);
+        }
+        let sitter = self.jobs.get(&job_id).and_then(|j| j.assigned.clone()).expect("No pet assigned");
+        ext_pets::ext(self.config.pets.clone())
+            .with_static_gas(GAS_PETS_CALL)
+            .is_owner(sitter, env::predecessor_account_id())
+            .then(Self::ext(env::current_account_id()).with_static_gas(GAS_RUN_CHECKED).on_run_checked(job_id))
+    }
+
+    #[private]
+    pub fn on_run_checked(&mut self, job_id: JobId, #[callback_result] is_owner: Result<bool, PromiseError>) -> PromiseOrValue<bool> {
+        if !is_owner.unwrap_or(false) {
+            log!("run_feed of job {} refused: not the sitter's owner", job_id);
+            return PromiseOrValue::Value(false);
+        }
+        if let Some(why) = self.feed_unready(job_id) {
+            log!("run_feed of job {} refused: {}", job_id, why);
+            return PromiseOrValue::Value(false);
+        }
+        PromiseOrValue::Promise(self.start_feed(job_id))
+    }
+
+    /// Why the next day of this errand can't run now (None: it can).
+    fn feed_unready(&self, job_id: JobId) -> Option<String> {
+        let Some(job) = self.jobs.get(&job_id) else { return Some("No such job".into()) };
+        let Some(f) = side_get::<u64, FeedJob>(StorageKey::FeedJobs, &job_id) else { return Some("Not a feed_daily job".into()) };
+        if job.status != JobStatus::Assigned || f.fed >= f.days {
+            return Some("This errand is not running: assign a sitter first (an ended one runs no more)".into());
+        }
+        if in_flight(StorageKey::JobsInFlight, job_id) {
+            return Some("Today's feed is already on its way".into());
+        }
+        if let Some(at) = next_feed_at(&f) {
+            if env::block_timestamp() < at {
+                return Some(format!("Too early: one feed a day, the next from {}", at));
+            }
+        }
+        // the feed leaves with per_feed, which escrow holds for it
+        (!self.solvent(f.per_feed, f.per_feed)).then(|| "The arena would not cover what it owes after this feed".into())
+    }
+
+    /// The feed's NEAR leaves escrow as it leaves with the feed; a failed feed puts it back.
+    fn start_feed(&mut self, job_id: JobId) -> Promise {
+        let f: FeedJob = side_get(StorageKey::FeedJobs, &job_id).expect("Not a feed_daily job");
+        self.shift_escrow(0, f.per_feed);
+        let job = self.jobs.get_mut(&job_id).expect("No such job");
+        job.bounty = U128(job.bounty.0 - f.per_feed);
+        side_set(StorageKey::JobsInFlight, job_id, true);
+        ext_pets::ext(self.config.pets.clone())
+            .with_static_gas(GAS_FEED)
+            .with_attached_deposit(NearToken::from_yoctonear(f.per_feed))
+            .feed(f.target_pet)
+            .then(Self::ext(env::current_account_id()).with_static_gas(GAS_CALLBACK_CHAIN).on_feed_done(job_id))
+    }
+
+    /// The feed's result is read raw: only a failure counts (a pet view too long to read means it fed).
+    #[private]
+    pub fn on_feed_done(&mut self, job_id: JobId) -> PromiseOrValue<bool> {
+        // only the callback of a feed this contract sent finds the job in flight
+        if !in_flight(StorageKey::JobsInFlight, job_id) {
+            return PromiseOrValue::Value(false);
+        }
+        side_del(StorageKey::JobsInFlight, &job_id);
+        let fed = env::promise_results_count() > 0 && !matches!(env::promise_result_checked(0, 16), Err(PromiseError::Failed));
+        // the job can't have gone while the feed was in flight: cancel waits for it
+        let (Some(mut f), Some(job)) = (side_get::<u64, FeedJob>(StorageKey::FeedJobs, &job_id), self.jobs.get(&job_id)) else {
+            return PromiseOrValue::Value(false);
+        };
+        if !fed {
+            self.shift_escrow(f.per_feed, 0);
+            let job = self.jobs.get_mut(&job_id).expect("No such job");
+            job.bounty = U128(job.bounty.0 + f.per_feed);
+            log!("errand {} day {} feed failed; nothing moved, run_feed again", job_id, f.fed + 1);
+            return PromiseOrValue::Value(false);
+        }
+        let (sitter, poster) = (job.assigned.clone().expect("No pet assigned"), job.poster.clone());
+        f.fed += 1;
+        f.last_at = env::block_timestamp();
+        let last = f.fed >= f.days;
+        side_set(StorageKey::FeedJobs, job_id, f.clone());
+        // the day's tip leaves escrow with its credit (or into the owed tips, if that fails)
+        self.shift_escrow(0, f.tip);
+        let job = self.jobs.get_mut(&job_id).expect("No such job");
+        job.bounty = U128(job.bounty.0.saturating_sub(f.tip));
+        if last {
+            job.status = JobStatus::Accepted;
+            stamp(StorageKey::JobEndedAt, job_id);
+        }
+        log!("{}", serde_json_event("feed_done", near_sdk::serde_json::json!({"job_id":U64(job_id),"n":f.fed,"target_pet":f.target_pet,"sitter":sitter})));
+        let (fee, pay) = job_split(job_id, f.tip);
+        if !last && f.tip == 0 {
+            return PromiseOrValue::Value(true);
+        }
+        // the last day always credits (0 with no tip): that credit counts the job done on the sitter
+        self.credit_tip(job_id, OwedTip { pet: sitter, poster, pay, fee, last, since: env::block_timestamp() }, true)
+    }
+
+    /// `first`: the day's own credit, not a retry (the last day's first outcome gives the job's
+    /// storage reservation back, once).
+    fn credit_tip(&mut self, job_id: JobId, t: OwedTip, first: bool) -> PromiseOrValue<bool> {
+        if !self.solvent(t.pay, 0) {
+            log!("errand {} tip held as owed: the arena would not cover what it owes", job_id);
+            self.owe_tip(job_id, t, first);
+            return PromiseOrValue::Value(true);
+        }
+        side_set(StorageKey::JobsInFlight, job_id, true);
+        // only the last day's reason starts with "job": the pets contract counts one job done per errand
+        let reason = if t.last { format!("job:feed:{}", job_id) } else { format!("errand:feed:{}", job_id) };
+        PromiseOrValue::Promise(
+            self.pets()
+                .with_attached_deposit(NearToken::from_yoctonear(t.pay))
+                .credit(t.pet.clone(), reason)
+                .then(Self::ext(env::current_account_id()).with_static_gas(GAS_CALLBACK).on_tip_credited(job_id, t, first)),
+        )
+    }
+
+    #[private]
+    pub fn on_tip_credited(&mut self, #[serializer(borsh)] job_id: JobId, #[serializer(borsh)] t: OwedTip, #[serializer(borsh)] first: bool) -> bool {
+        if !in_flight(StorageKey::JobsInFlight, job_id) {
+            return false;
+        }
+        side_del(StorageKey::JobsInFlight, &job_id);
+        let ok = env::promise_results_count() > 0 && !matches!(env::promise_result_checked(0, 16), Err(PromiseError::Failed));
+        if !ok {
+            log!("errand {} tip credit failed; it is owed, retry_tip({}) re-issues it", job_id, job_id);
+            self.owe_tip(job_id, t, first);
+            return false;
+        }
+        self.fees += t.fee;
+        if t.last && first {
+            // the errand can grow no more
+            release(T_JOB_RESERVE_FROM, job_id, JOB_RESERVE);
+        }
+        true
+    }
+
+    /// A tip that left escrow but was not credited stays owed (counted, so never spent), by job.
+    fn owe_tip(&mut self, job_id: JobId, t: OwedTip, first: bool) {
+        set_total(T_OWED_TIPS, total(T_OWED_TIPS) + t.pay + t.fee);
+        if t.last && first {
+            release(T_JOB_RESERVE_FROM, job_id, JOB_RESERVE);
+        }
+        let t = match side_get::<u64, OwedTip>(StorageKey::OwedTips, &job_id) {
+            Some(o) => OwedTip { pay: o.pay + t.pay, fee: o.fee + t.fee, last: o.last || t.last, since: o.since.min(t.since), ..t },
+            None => t,
+        };
+        side_set(StorageKey::OwedTips, job_id, t);
+    }
+
+    /// Anyone: credit the sitter an errand's tips whose credit failed. The tips leave the owed list
+    /// before they are sent and come back only if the credit fails again. Tips still owed 30 days
+    /// on (the sitter retired, say) the poster may take back instead.
+    pub fn retry_tip(&mut self, job_id: JobId) -> PromiseOrValue<bool> {
+        let t: OwedTip = side_get(StorageKey::OwedTips, &job_id).expect("No tip is owed for that job");
+        require!(!in_flight(StorageKey::JobsInFlight, job_id), "This job's payment is still moving");
+        side_del(StorageKey::OwedTips, &job_id);
+        set_total(T_OWED_TIPS, total(T_OWED_TIPS).saturating_sub(t.pay + t.fee));
+        if env::predecessor_account_id() == t.poster && env::block_timestamp() >= t.since + PRUNE_AFTER_NS {
+            log!("errand {} tips owed for 30 days go back to the poster", job_id);
+            match self.send(t.poster, t.pay + t.fee) {
+                PromiseOrValue::Promise(p) => PromiseOrValue::Promise(p),
+                PromiseOrValue::Value(()) => PromiseOrValue::Value(true),
+            }
+        } else {
+            self.credit_tip(job_id, t, false)
+        }
+    }
+
+    /// Assigned feed_daily jobs whose next day may run at `now` (nanoseconds; default the block's
+    /// time) and is not already on its way: the town clock calls `run_feed` for each.
+    pub fn feed_jobs_due(&self, now: Option<U64>) -> Vec<JobId> {
+        let now = now.map_or(env::block_timestamp(), |n| n.0);
+        self.jobs
+            .iter()
+            .filter(|(id, j)| j.status == JobStatus::Assigned && j.kind == FEED_KIND && !in_flight(StorageKey::JobsInFlight, **id))
+            .filter(|(id, _)| side_get::<u64, FeedJob>(StorageKey::FeedJobs, *id).is_some_and(|f| f.fed < f.days && next_feed_at(&f).is_none_or(|at| now >= at)))
+            .map(|(id, _)| *id)
+            .collect()
     }
 
     pub fn jobs_by_status(&self, status: JobStatus, limit: Option<u32>) -> Vec<Job> {
@@ -2030,7 +2371,7 @@ impl Contract {
 
     /// Escrowed bounties, fees, NEAR owed to accounts and sale prices in flight.
     fn owed_now(&self) -> u128 {
-        self.escrow() + self.fees + total(T_OWED) + total(T_SALES) + total(T_AUTO_DEPOSITS)
+        self.escrow() + self.fees + total(T_OWED) + total(T_SALES) + total(T_AUTO_DEPOSITS) + total(T_OWED_TIPS)
     }
 
     /// Bounties held for open, assigned, delivered and refunding jobs: the running total, or before
@@ -2644,3 +2985,5 @@ impl Contract {
 mod tests;
 #[cfg(all(test, not(target_arch = "wasm32")))]
 mod panel_real;
+#[cfg(all(test, not(target_arch = "wasm32")))]
+mod feed_tests;

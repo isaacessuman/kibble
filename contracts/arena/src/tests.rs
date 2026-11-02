@@ -188,7 +188,7 @@ fn an_accepted_duel_cannot_be_expired() {
 fn job_lifecycle_post_apply_assign_deliver_accept() {
     let mut c = setup();
     testing_env!(ctx(alice(), NEAR / 4).build());
-    let job = c.post_job("naming".into(), "briefhash".into());
+    let job = c.post_job("naming".into(), "briefhash".into(), None);
     assert_eq!(job.status, JobStatus::Open);
     assert_eq!(job.bounty.0, NEAR / 4);
     // bob's pet 7 applies; ownership confirmed by the pets contract
@@ -221,7 +221,7 @@ fn job_lifecycle_post_apply_assign_deliver_accept() {
 fn reject_allows_one_revision_then_refunds() {
     let mut c = setup();
     testing_env!(ctx(alice(), NEAR / 4).build());
-    c.post_job("writing".into(), "b".into());
+    c.post_job("writing".into(), "b".into(), None);
     testing_env!(ctx(arena_acct(), 0).build());
     c.on_apply_checked(1, "7".into(), Ok(true));
     testing_env!(ctx(alice(), 0).build());
@@ -249,7 +249,7 @@ fn reject_allows_one_revision_then_refunds() {
 fn only_poster_assigns() {
     let mut c = setup();
     testing_env!(ctx(alice(), NEAR / 4).build());
-    c.post_job("summary".into(), "b".into());
+    c.post_job("summary".into(), "b".into(), None);
     testing_env!(ctx(arena_acct(), 0).build());
     c.on_apply_checked(1, "7".into(), Ok(true));
     testing_env!(ctx(bob(), 0).build());
@@ -261,7 +261,7 @@ fn only_poster_assigns() {
 fn job_kinds_are_fixed() {
     let mut c = setup();
     testing_env!(ctx(alice(), NEAR / 4).build());
-    c.post_job("hacking".into(), "b".into());
+    c.post_job("hacking".into(), "b".into(), None);
 }
 
 // ---------------------------------------------------------------- market
@@ -435,7 +435,7 @@ fn duels_need_a_real_stake() {
 fn an_assigned_job_nobody_delivered_can_be_cancelled_after_three_days() {
     let mut c = setup();
     testing_env!(ctx(alice(), NEAR / 20).build());
-    let job = c.post_job("naming".into(), "h".into());
+    let job = c.post_job("naming".into(), "h".into(), None);
     testing_env!(ctx(bob(), 0).build());
     let _ = c.apply(job.id, "7".into());
     testing_env!(ctx(arena_acct(), 0).build());
@@ -524,7 +524,7 @@ fn a_stranger_cannot_draw_someone_elses_duel() {
 
 fn delivered_job(c: &mut Contract) -> JobId {
     testing_env!(ctx(alice(), NEAR / 20).build());
-    let job = c.post_job("naming".into(), "h".into());
+    let job = c.post_job("naming".into(), "h".into(), None);
     testing_env!(ctx(bob(), 0).build());
     let _ = c.apply(job.id, "7".into());
     testing_env!(ctx(arena_acct(), 0).build());
@@ -562,7 +562,7 @@ fn a_failed_payment_puts_the_job_back_to_delivered_and_returns_the_fee() {
 fn a_poster_can_drop_an_applicant() {
     let mut c = setup();
     testing_env!(ctx(alice(), NEAR / 20).build());
-    let job = c.post_job("naming".into(), "h".into());
+    let job = c.post_job("naming".into(), "h".into(), None);
     testing_env!(ctx(bob(), 0).build());
     let _ = c.apply(job.id, "7".into());
     testing_env!(ctx(arena_acct(), 0).build());
@@ -625,7 +625,7 @@ fn overpaying_for_a_pet_is_refused_rather_than_stranded() {
 fn a_second_cancel_in_the_same_block_is_refused() {
     let mut c = setup();
     testing_env!(ctx(alice(), NEAR / 20).build());
-    let job = c.post_job("naming".into(), "h".into());
+    let job = c.post_job("naming".into(), "h".into(), None);
     testing_env!(ctx(alice(), 0).build());
     let _ = c.cancel_job(job.id);
     assert_eq!(c.get_job(job.id).unwrap().status, JobStatus::Refunded);
@@ -662,7 +662,7 @@ fn a_second_refunding_reject_is_refused() {
 fn the_claim_week_counts_from_delivery_not_posting() {
     let mut c = setup();
     testing_env!(ctx(alice(), NEAR / 20).build());
-    let job = c.post_job("naming".into(), "h".into());
+    let job = c.post_job("naming".into(), "h".into(), None);
     testing_env!(ctx(bob(), 0).build());
     let _ = c.apply(job.id, "7".into());
     testing_env!(ctx(arena_acct(), 0).build());
@@ -685,7 +685,7 @@ fn the_claim_week_counts_from_delivery_not_posting() {
 fn the_stale_assignment_clock_counts_from_assignment() {
     let mut c = setup();
     testing_env!(ctx(alice(), NEAR / 20).build());
-    let job = c.post_job("naming".into(), "h".into());
+    let job = c.post_job("naming".into(), "h".into(), None);
     testing_env!(ctx(bob(), 0).build());
     let _ = c.apply(job.id, "7".into());
     testing_env!(ctx(arena_acct(), 0).build());
@@ -729,7 +729,7 @@ fn a_bounty_below_the_floor_is_refused() {
     let _c = setup();
     let mut c = _c;
     testing_env!(ctx(alice(), NEAR / 1000).build());
-    let _ = c.post_job("naming".into(), "h".into());
+    let _ = c.post_job("naming".into(), "h".into(), None);
 }
 
 #[test]
@@ -799,7 +799,7 @@ fn a_cancelled_duel_is_cleared_at_once() {
 fn a_poster_cannot_hire_their_own_pet() {
     let mut c = setup();
     testing_env!(ctx(alice(), NEAR / 4).build());
-    c.post_job("naming".into(), "briefhash".into());
+    c.post_job("naming".into(), "briefhash".into(), None);
     let _ = c.apply(1, "7".into());
 }
 
@@ -973,7 +973,7 @@ mod audit_fixes {
     fn prune_waits_for_an_inflight_refund() {
         let mut c = setup();
         testing_env!(ctx(alice(), NEAR / 20).build());
-        let job = c.post_job("naming".into(), "h".into());
+        let job = c.post_job("naming".into(), "h".into(), None);
         let t = 1_000 + 31 * DAY_NS;
         testing_env!(ctx(alice(), 0).block_timestamp(t).build());
         let _ = c.cancel_job(job.id);
@@ -1249,7 +1249,7 @@ mod audit_fixes {
     fn a_refund_that_would_leave_the_arena_short_is_refused() {
         let mut c = setup();
         testing_env!(ctx(alice(), NEAR / 20).build());
-        let job = c.post_job("naming".into(), "h".into());
+        let job = c.post_job("naming".into(), "h".into(), None);
         testing_env!(ctx(alice(), 0).account_balance(NearToken::from_yoctonear(NEAR / 20)).build());
         let _ = c.cancel_job(job.id);
     }
@@ -1400,7 +1400,7 @@ mod r3 {
     fn r3_claim_job_pays_on_live_numbers() {
         let mut c = setup();
         testing_env!(ctx(alice(), 2 * NEAR / 100).build());
-        let job = c.post_job("naming".into(), "h".into());
+        let job = c.post_job("naming".into(), "h".into(), None);
         testing_env!(ctx(arena_acct(), 0).build());
         assert!(c.on_apply_checked(job.id, "7".into(), Ok(true)));
         testing_env!(ctx(alice(), 0).build());
@@ -1485,7 +1485,7 @@ mod r3 {
     fn r3_live_numbers_refuse_growth_and_still_pay() {
         let mut c = setup();
         testing_env!(ctx(alice(), 2 * NEAR / 100).build());
-        let job = c.post_job("naming".into(), "h".into());
+        let job = c.post_job("naming".into(), "h".into(), None);
         testing_env!(ctx(arena_acct(), 0).build());
         assert!(c.on_apply_checked(job.id, "7".into(), Ok(true)));
         testing_env!(ctx(alice(), 0).build());
@@ -1499,7 +1499,7 @@ mod r3 {
         }))), "a challenge is refused");
         assert!(refused(std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
             testing_env!(live(bob(), 1_000, LIVE_STORAGE).attached_deposit(NearToken::from_yoctonear(NEAR / 100)).build());
-            let _ = c.post_job("naming".into(), "h".into());
+            let _ = c.post_job("naming".into(), "h".into(), None);
         }))), "a job is refused");
         assert!(refused(std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
             testing_env!(live(pets(), 1_000, LIVE_STORAGE).build());
@@ -1512,7 +1512,7 @@ mod r3 {
         // an applicant is refused too (a fresh contract: the mock keeps a refused write)
         let mut c = setup();
         testing_env!(ctx(alice(), 2 * NEAR / 100).build());
-        let open = c.post_job("naming".into(), "h".into());
+        let open = c.post_job("naming".into(), "h".into(), None);
         assert!(refused(std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
             testing_env!(live(arena_acct(), 1_000, LIVE_STORAGE).build());
             c.on_apply_checked(open.id, "7".into(), Ok(true));
@@ -1525,7 +1525,7 @@ mod r3 {
     fn r3_growth_stops_at_the_margin_before_payouts_are_blocked() {
         let mut c = setup();
         testing_env!(ctx(alice(), 2 * NEAR / 100).build());
-        let job = c.post_job("naming".into(), "h".into());
+        let job = c.post_job("naming".into(), "h".into(), None);
         testing_env!(ctx(arena_acct(), 0).build());
         assert!(c.on_apply_checked(job.id, "7".into(), Ok(true)));
         testing_env!(ctx(alice(), 0).build());
@@ -1533,7 +1533,7 @@ mod r3 {
         testing_env!(ctx(brain(), 0).build());
         c.deliver(job.id, "out".into());
         testing_env!(ctx(alice(), NEAR / 100).build());
-        let refundable = c.post_job("summary".into(), "h".into());
+        let refundable = c.post_job("summary".into(), "h".into(), None);
         c.jobs.flush();
         // 3,000 bytes of room above storage, what is owed and the margin
         let balance = LIVE_STORAGE as u128 * BYTE + c.owed().0 + STORAGE_MARGIN + 3_000 * BYTE;
@@ -1574,7 +1574,7 @@ mod r3 {
         for n in [10u64, 400] {
             while c.next_job <= n {
                 testing_env!(ctx(alice(), NEAR / 100).build());
-                c.post_job("naming".into(), "8535d15ad3349bd734951cee104bba9750365330059ef8a5a1d57275abc16461".into());
+                c.post_job("naming".into(), "8535d15ad3349bd734951cee104bba9750365330059ef8a5a1d57275abc16461".into(), None);
             }
             c.jobs.flush();
             env::state_write(&c);
@@ -1595,7 +1595,7 @@ mod r3 {
         let mut c = setup();
         let id = delivered_job(&mut c); // 0.05
         testing_env!(ctx(alice(), NEAR / 10).build());
-        let open = c.post_job("writing".into(), "h".into()).id;
+        let open = c.post_job("writing".into(), "h".into(), None).id;
         // as on the live contract before the upgrade: no total stored
         env::storage_remove(&side_key(StorageKey::Totals, &T_ESCROW));
         assert_eq!(c.owed().0, scan(&c), "read from a scan until the first write");
@@ -1761,7 +1761,7 @@ mod r4_fixes {
     }
     fn delivered(c: &mut Contract, poster: AccountId, bounty: u128, pet: &str) -> JobId {
         testing_env!(ctx(poster.clone(), bounty).build());
-        let job = c.post_job("naming".into(), "h".into());
+        let job = c.post_job("naming".into(), "h".into(), None);
         testing_env!(ctx(arena_acct(), 0).build());
         assert!(c.on_apply_checked(job.id, pet.into(), Ok(true)));
         testing_env!(ctx(poster, 0).build());
@@ -1846,7 +1846,7 @@ mod r4_fixes {
         let bal = 1_000 * NEAR;
         let mut su = flush(&mut c);
         testing_env!(at(alice(), NEAR / 100, 1_000, bal, su));
-        let job = c.post_job("writing".into(), "b".repeat(128)).id;
+        let job = c.post_job("writing".into(), "b".repeat(128), None).id;
         let s0 = flush(&mut c);
         su = s0;
         // the applicant is checked by apply's own room check: measure from after it
@@ -2023,7 +2023,7 @@ mod r4_fixes {
         let _ = c.on_credited(j, U128(0), Some(5), Ok(near_sdk::serde_json::Value::Null));
         assert_eq!(total(T_RESERVED), DUEL_RESERVE);
         testing_env!(ctx(alice(), NEAR / 100).build());
-        let j = c.post_job("naming".into(), "h".into()).id;
+        let j = c.post_job("naming".into(), "h".into(), None).id;
         let _ = c.cancel_job(j);
         testing_env!(ctx(arena_acct(), 0).build());
         c.on_refunded(j, JobStatus::Open, Ok(()));
@@ -2184,7 +2184,7 @@ mod r4_fixes {
     fn anyone_can_close_a_job_left_open_for_two_weeks() {
         let mut c = setup();
         testing_env!(ctx(alice(), NEAR / 100).build());
-        let job = c.post_job("naming".into(), "h".into()).id;
+        let job = c.post_job("naming".into(), "h".into(), None).id;
         let early = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
             testing_env!(ctx(bob(), 0).block_timestamp(1_000 + OPEN_JOB_TTL_NS - 1).build());
             let _ = c.cancel_job(job);
@@ -3720,7 +3720,7 @@ fn a_bounty_paid_after_a_sale_goes_to_the_pet_not_the_seller() {
     use near_sdk::test_utils::get_created_receipts;
     let mut c = setup();
     testing_env!(ctx(alice(), NEAR / 4).build());
-    c.post_job("naming".into(), "briefhash".into());
+    c.post_job("naming".into(), "briefhash".into(), None);
     testing_env!(ctx(arena_acct(), 0).build());
     assert!(c.on_apply_checked(1, "7".into(), Ok(true)));
     testing_env!(ctx(alice(), 0).build());

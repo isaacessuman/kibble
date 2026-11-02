@@ -5,9 +5,9 @@
     "build": "cargo near build reproducible-wasm (sourcescan/cargo-near:0.22.0-rust-1.99.1) at 2b451678393e9cde61756e24c6c6af0135154c0b"
   },
   "arena.kibble.near": {
-    "release": "arena: any two of the three judges rule a round, three verdicts taken when two agree (1 Nov 2026), reproducible build",
-    "code_hash": "2p4Tpa3oSSgGd4a2LPvi7cQhgZCYbMNnDj5vBcTK5TAx",
-    "build": "cargo near build reproducible-wasm (sourcescan/cargo-near:0.22.0-rust-1.99.1) at 6ddb41bd4e4988845e9bd9b5b5cde4833e22ed5c"
+    "release": "arena: feed_daily errands, a sitter pet feeds another pet daily from escrow, run_feed / retry_tip / feed_jobs_due (2 Nov 2026), reproducible build",
+    "code_hash": "4WsngUtEqhtcdBctockR7XP2tzFuFpcQikRyZCj9ShCm",
+    "build": "cargo near build reproducible-wasm (sourcescan/cargo-near:0.22.0-rust-1.99.1) at 6bffca77de2e97b20568809f1310e6ab213469f6"
   },
   "odds.kibble.near": {
     "release": "odds upgrade 20: a judge never shares its panel's model, a repin keeps a clashing panel's pins (1 Nov 2026), reproducible build",
