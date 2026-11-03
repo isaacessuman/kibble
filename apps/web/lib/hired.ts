@@ -89,3 +89,16 @@ export async function feedReceipts(job: Job): Promise<Array<{ day: number; at: n
   const m = await loadMemory(job.assigned).catch(() => null);
   return (m?.events ?? []).filter((e) => e.ref?.startsWith(`feedjob-${job.id}-`)).map((e) => { const parts = e.ref!.split("-"); return { day: Number(parts[2]), at: e.at, tx: parts[3] ?? null }; }).sort((a, b) => b.day - a.day);
 }
+
+/** Meal sponsorships (feed-daily jobs) for a pet, and the poster's own ones, newest first. Whether the arena
+    lets a sponsorship run with no sitter (the follow-up release) is `SPONSOR_LIVE=1` in the env. */
+export const sponsorLive = () => process.env.SPONSOR_LIVE === "1";
+export async function sponsorshipsOf(petId: string, poster?: string) {
+  const lists = await Promise.all((["open", "assigned", "accepted", "refunded"] as Job["status"][]).map((s) => jobsByStatus(s).catch(() => [] as Job[])));
+  const jobs = lists.flat().filter((j) => j.feed && (j.feed.target_pet === petId || (poster && j.poster === poster))).sort((a, b) => b.id - a.id).slice(0, 12);
+  return Promise.all(jobs.map(async (j) => {
+    const f = j.feed!;
+    const name = f.target_pet === petId ? null : ((await near().view("pets.kibble.near", "get_pet", { pet_id: f.target_pet }).catch(() => null)) as { name?: string } | null)?.name ?? null;
+    return { id: j.id, poster: j.poster, target: { id: f.target_pet, name: name ?? "" }, perFeed: Number(BigInt(f.per_feed) / 10n ** 18n) / 1e6, days: f.days, fed: f.fed, status: j.status, nextAt: f.next_at ? Number(BigInt(f.next_at) / 1_000_000n) : null };
+  }));
+}

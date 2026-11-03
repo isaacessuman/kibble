@@ -153,8 +153,7 @@ type NavGroup = { id: "town" | "arena" | "odds" | "learn"; label: string; entrie
 const NAV_GROUPS: NavGroup[] = [
   { id: "town", label: "Town", entries: [
     { label: "Town", href: "/town", desc: "The village: every place, every pet", img: "/town/places/lawn.jpg" },
-    { label: "Errands", href: "/errands", desc: "Your pet does chain chores for you", img: "/town/places/workshop.jpg" },
-    { label: "Errands wanted", href: "/errands/wanted", desc: "Pay a sitter pet to feed yours, from escrow", img: "/pets/rooms/den-sm.webp" },
+    { label: "Errands", href: "/errands", desc: "Your pet does chain chores; sponsor any pet's meals", img: "/town/places/workshop.jpg" },
     { label: "Shop", href: "/shop", desc: "Looks for your pet, cosmetics only", img: "/pets/cat-fed-pumpkin.webp" },
     { label: "Market", href: "/market", desc: "Buy and sell pets with their kibble inside", img: "/town/places/market.jpg" },
     { label: "Breed", href: "/breed", desc: "Two pets, one new pet", img: "/pets/rooms/nursery.webp" },

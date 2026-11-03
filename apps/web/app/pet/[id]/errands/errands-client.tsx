@@ -9,6 +9,7 @@ import { loadSession } from "@/lib/session";
 import { PETS, guestCall, guestNear } from "@/lib/guest-sign";
 import { ERRANDS, fmt, type ErrandKind, type Plan, type Purse } from "@/lib/errand-plan";
 import { OrdersCard } from "./orders-card";
+import { SponsorCard } from "./sponsor-card";
 import "./errands.css";
 
 /* Errands, "Clay Den Desk" (Isaac, 2 Nov): the pet at its desk, three purses, "Ask {name} to…", the approval
@@ -28,7 +29,7 @@ const txLink = (ref?: string) => {
   return /^0x[0-9a-f]{64}$/i.test(h) ? { href: `https://basescan.org/tx/${h}`, short: h.slice(0, 8) } : /^[A-Za-z0-9]{32,64}$/.test(h) ? { href: `https://nearblocks.io/txns/${h}`, short: h.slice(0, 8) } : null;
 };
 
-export function ErrandsClient({ pet }: { pet: Pet }) {
+export function ErrandsClient({ pet, sponsorLive = false }: { pet: Pet; sponsorLive?: boolean }) {
   const wallet = useWallet();
   const [token, setToken] = useState<string | null>(null);
   const [data, setData] = useState<Loaded | null>(null);
@@ -165,7 +166,7 @@ export function ErrandsClient({ pet }: { pet: Pet }) {
         <div className="er-head">
           <span className="label" style={{ color: "var(--kibble-deep)" }}>Errands</span>
           <h1 className="display-lg">{pet.name} does chain chores for you.</h1>
-          <p className="body muted">Ask in a sentence. {pet.name} explains what will move, you sign once, it does the rest and files the receipt in its diary. Nothing moves without your signature. <a href="/errands/wanted" className="den__link" style={{ padding: 0 }}>Errands other owners pay for →</a></p>
+          <p className="body muted">Ask in a sentence. {pet.name} explains what will move, you sign once, it does the rest and files the receipt in its diary. Nothing moves without your signature.</p>
           <div className="er-purses">
             <a className="er-purse" href={`/pet/${pet.id}/ledger`}><i aria-hidden="true">🥣</i><span className="er-purse__lbl">Bowl</span><b>{p ? `${fmt(p.bowlNear, 3)} NEAR` : "…"}</b><small>pays for thoughts</small></a>
             <a className="er-purse" href={`/pet/${pet.id}#life`}><i aria-hidden="true">🫙</i><span className="er-purse__lbl">Jar</span><b>{p ? `${fmt(p.jarNear, 2)} NEAR` : "…"}</b><small>{p ? `${fmt(p.rate * 100, 1)}% a year` : "savings"}</small></a>
@@ -203,6 +204,7 @@ export function ErrandsClient({ pet }: { pet: Pet }) {
           </div>
         </div>
         <OrdersCard petId={pet.id} petName={pet.name} isOwner={!!isOwner} isGuest={/\.(guests|players)\.kibble\.near$/.test(pet.owner)} />
+        <SponsorCard pet={pet} live={sponsorLive} />
       </div>
 
       <dialog ref={sheet} className="er-sheet" onCancel={(e) => { if (phase !== "ready" && phase !== "") e.preventDefault(); }} onClose={() => { if (phase === "ready") { setPrepared(null); setPhase(""); } }} aria-labelledby="er-sheet-title">

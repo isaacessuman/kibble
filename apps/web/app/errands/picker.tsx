@@ -8,7 +8,7 @@ import { useWallet } from "@/lib/wallet";
 import { ErrandsClient } from "../pet/[id]/errands/errands-client";
 
 /** Finds the viewer's pets (wallet and guest), shows one's errands, lets them switch. */
-export function ErrandsPicker() {
+export function ErrandsPicker({ sponsorLive = false }: { sponsorLive?: boolean }) {
   const wallet = useWallet();
   const [pets, setPets] = useState<Pet[] | null>(null);
   const [picked, setPicked] = useState<string | null>(null);
@@ -28,7 +28,7 @@ export function ErrandsPicker() {
     <main className="wrap stack" style={{ paddingTop: 40, gap: 14, maxWidth: 640 }}>
       <span className="label" style={{ color: "var(--kibble-deep)" }}>Errands</span>
       <h1 className="display-lg">Your pet does chain chores for you.</h1>
-      <p className="body muted">Savings, cash-outs, swaps from its Base pocket, friends fed from its bowl, rules it follows on its own. You ask, it explains, you sign once, it files the receipt. You need a pet first.</p>
+      <p className="body muted">Savings, cash-outs, swaps from its Base pocket, friends fed from its bowl, rules it follows on its own. You ask, it explains, you sign once, it files the receipt. You need a pet first; or sponsor any pet&apos;s meals from its own page.</p>
       <div className="row" style={{ gap: 10, flexWrap: "wrap" }}>
         {!wallet.account && <Button variant="secondary" onClick={() => wallet.connect().catch(() => undefined)}>Connect a wallet</Button>}
         <Button href="/adopt">Adopt a pet</Button>
@@ -47,7 +47,7 @@ export function ErrandsPicker() {
           ))}
         </div>
       )}
-      {pet && <ErrandsClient key={pet.id} pet={pet} />}
+      {pet && <ErrandsClient key={pet.id} pet={pet} sponsorLive={sponsorLive} />}
     </>
   );
 }

@@ -4,6 +4,7 @@ import { Nav } from "@/components/kibble";
 import { livePet } from "@/lib/live";
 import { validPetId } from "@/lib/ratelimit";
 import { ErrandsClient } from "./errands-client";
+import { sponsorLive } from "@/lib/hired";
 
 export const dynamic = "force-dynamic";
 
@@ -22,7 +23,7 @@ export default async function ErrandsPage({ params }: { params: Promise<{ id: st
   return (
     <>
       <Nav active="My pets" />
-      <ErrandsClient pet={pet} />
+      <ErrandsClient pet={pet} sponsorLive={sponsorLive()} />
     </>
   );
 }
