@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { validPetId } from "@/lib/ratelimit";
+import { callerIp, rateLimit, validPetId } from "@/lib/ratelimit";
 import { requireOwner } from "@/lib/auth";
 import { circleOf, joinCircle, leaveCircle, openCircle } from "@/lib/circle";
 
@@ -26,6 +26,11 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
   const { id } = await params;
   if (!validPetId(id)) return NextResponse.json({ error: "Bad pet id" }, { status: 400 });
   const b = (await req.json().catch(() => ({}))) as { action?: string; code?: string; name?: string; account?: string; member?: string; secret?: string };
+  try {
+    await rateLimit("circle", callerIp(req), 30, 60 * 60 * 1000);
+  } catch (e) {
+    return NextResponse.json({ error: e instanceof Error ? e.message : "Slow down" }, { status: 429 });
+  }
   try {
     if (b.action === "open") {
       const owner = await ownerOf(req, id);

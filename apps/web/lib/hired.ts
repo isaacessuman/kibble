@@ -2,7 +2,8 @@ import "server-only";
 import { ARENA, near } from "./near";
 import { getJob, jobsByStatus, readBrief, readJobText, storeBrief, type Job } from "./arena";
 import { addEvent } from "./store";
-import { getDoc, putDoc } from "./db";
+import { bumpDoc, deleteDoc, getDoc, insertDoc, putDoc } from "./db";
+import { swr } from "./swr";
 
 /* Hired errands (Errands v2, 2 Nov): another owner pays a sitter pet to feed their pet daily from escrow.
    The arena's feed-daily release holds the money and does each feed itself (`run_feed`); the clock calls it
@@ -13,7 +14,10 @@ export const FEED_DAILY = "feed_daily";
 export type Wanted = { job: Job; kind: string; brief: string | null; output: string | null; target?: { id: string; name: string } };
 
 export async function feedDailyAvailable(): Promise<boolean> {
-  try { await near().view(ARENA, "feed_jobs_due", { now: String(BigInt(Date.now()) * 1_000_000n) }); return true; } catch { return false; }
+  // one view a minute, not one per page render
+  return swr("arena:feed-daily", 60_000, async () => {
+    try { await near().view(ARENA, "feed_jobs_due", { now: String(BigInt(Date.now()) * 1_000_000n) }); return true; } catch { return false; }
+  });
 }
 
 /** Everything on the board: open, in progress and done, newest first, with the brief and the feed target. */
@@ -62,6 +66,9 @@ export async function feedsTick(now = Date.now(), budgetMs = 40_000): Promise<st
     // three failures in a row (the target retired, the pets contract refusing) and the job waits a day, not an hour
     if (mark && now - mark.at < ((mark.fails ?? 0) >= 3 ? 24 * 60 : 50) * 60_000) continue;
     const fails = mark?.fails ?? 0;
+    // one run may send a job's feed in an hour: the admin button and the clock at once would otherwise both call,
+    // and the second (refused by the arena's in-flight guard) would count as a failure
+    if (!(await insertDoc(`misc-feedclaim-${id}-${Math.floor(now / 3_600_000)}`, "misc", { at: now }).catch(() => false))) continue;
     await putDoc(`misc-feedrun-${id}`, "misc", { at: now, fails }).catch(() => undefined);
     try {
       const before = await getJob(id).catch(() => null);
@@ -91,7 +98,13 @@ export async function feedsTick(now = Date.now(), budgetMs = 40_000): Promise<st
   {
     for (const job of await hydrated(["assigned", "accepted"])) {
       if (!job.feed?.owed_tip || BigInt(job.feed.owed_tip) === 0n) continue;
-      try { await arenaCall("retry_tip", { job_id: job.id }, "100 Tgas"); tips++; } catch { /* next hour */ }
+      // counted before the call: a tip that can never land (the sitter retired) stops costing gas after five tries
+      if ((await bumpDoc(`misc-tip-try-${job.id}`, "misc", "n", 1, { max: 5 }).catch(() => null)) === null) continue;
+      try {
+        await arenaCall("retry_tip", { job_id: job.id }, "100 Tgas");
+        tips++;
+        await deleteDoc(`misc-tip-try-${job.id}`).catch(() => undefined);
+      } catch (e) { console.error("retry_tip", job.id, e instanceof Error ? e.message.slice(0, 160) : e); }
     }
   }
   return `feeds: due ${due.length}, ran ${ran}, failed ${failed}, tips retried ${tips}`;

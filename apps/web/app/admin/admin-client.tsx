@@ -382,8 +382,23 @@ function Release({ busy, onGo }: { busy: boolean; onGo: (pet: string, amount: st
 
 type Run = (key: string, fn: () => Promise<unknown>, done: string) => Promise<void>;
 type WalletLike = ReturnType<typeof useWallet>;
+/** Cut a note to the contract's limit, which counts bytes (an accented or emoji note is longer than its characters). */
+const byteCap = (v: string, max: number) => { let out = v; while (new TextEncoder().encode(out).length > max) out = out.slice(0, -1); return out; };
 function MarketRow({ m, busy, open, setOpen, run, wallet }: { m: Market; busy: boolean; open: string | null; setOpen: (k: string | null) => void; run: Run; wallet: WalletLike }) {
   const p = m.proposal;
+  // the contract's rules for an admin settlement: a result it checked itself (riddle, Sunday, season) may only be
+  // confirmed, or voided when a trader's bond is at stake; a duel's may be settled any way. And on a market with
+  // trades the ruling is announced first and carried out a day later (announce_ruling, RULING_LOCK_NS).
+  const checked = m.kind.kind !== "duel";
+  const choices: Array<number | null> = p ? (checked ? [p.outcome, ...(BigInt(p.bond ?? "0") > 0n ? [null] : [])] : [...m.outcomes.map((_, i) => i), null]) : [];
+  const traded = BigInt(m.trades ?? "0") > 0n;
+  const [ruling, setRuling] = useState<{ outcome: number | null; effectiveAt: number } | null | undefined>(undefined);
+  useEffect(() => {
+    if (!p?.flagged_by || !traded || open !== `settle-${m.id}`) return;
+    let alive = true;
+    fetch(`/api/odds/${m.id}`).then((r) => r.json()).then((j: { ruling?: { outcome: number | null; effectiveAt: number } | null }) => { if (alive) setRuling(j.ruling ?? null); }).catch(() => { if (alive) setRuling(null); });
+    return () => { alive = false; };
+  }, [p?.flagged_by, traded, open, m.id]);
   const finalAt = m.final_at ? Number(BigInt(m.final_at) / 1_000_000n) : null;
   const closeAt = Number(BigInt(m.close_at) / 1_000_000n);
   const label = (i: number | null) => (i === null ? "Void" : m.kind.kind === "riddle" ? (i === 0 ? "Yes" : "No") : `#${m.outcomes[i]}`);
@@ -404,14 +419,29 @@ function MarketRow({ m, busy, open, setOpen, run, wallet }: { m: Market; busy: b
             <span className="ac-act">
               <button type="button" className="ac-btn ac-btn--danger" aria-expanded={open === k("settle")} onClick={() => setOpen(open === k("settle") ? null : k("settle"))} disabled={busy}>Settle…</button>
               {open === k("settle") && <div className="ac-act__body ac-act__body--right">
-                <span className="ac-small">Proposed: <b>{label(p.outcome)}</b>. The flagger&apos;s bond comes back if you settle differently.</span>
-                <div className="ac-row">{[...m.outcomes.map((_, i) => i), null].map((o) => <button key={String(o)} type="button" className="ac-btn" disabled={busy} onClick={() => run(k("s"), () => wallet.call(ODDS, "settle_flagged", { market_id: m.id, outcome: o }, "1", "100000000000000"), `Market #${m.id} settled: ${label(o)}.`)}>{label(o)}</button>)}</div>
+                <span className="ac-small">Proposed: <b>{label(p.outcome)}</b>. The flagger&apos;s bond comes back if you settle differently.{checked ? " The contract checked this result itself, so it can only be confirmed" + (BigInt(p.bond ?? "0") > 0n ? " or, as a trader disputed it, voided." : "; only a trader's dispute could void it.") : ""}</span>
+                {traded ? (
+                  <>
+                    {ruling === undefined ? <span className="ac-small ac-muted">Reading the ruling on chain…</span>
+                      : ruling ? <span className="ac-small">Announced: <b>{label(ruling.outcome)}</b>, {Date.now() >= ruling.effectiveAt ? "can be carried out now" : `can be carried out from ${new Date(ruling.effectiveAt).toISOString().slice(0, 16).replace("T", " ")} UTC`}.</span>
+                      : <span className="ac-small">People traded here, so a ruling is announced first and carried out a day later (traders see it on the market).</span>}
+                    <div className="ac-row">{choices.map((o) => {
+                      const announced = ruling && ruling.outcome === o;
+                      const due = !!announced && Date.now() >= ruling!.effectiveAt;
+                      return due
+                        ? <button key={String(o)} type="button" className="ac-btn ac-btn--pri" disabled={busy} onClick={() => run(k("s"), () => wallet.call(ODDS, "settle_flagged", { market_id: m.id, outcome: o }, "1", "100000000000000"), `Market #${m.id} settled: ${label(o)}.`)}>Settle: {label(o)}</button>
+                        : <button key={String(o)} type="button" className="ac-btn" disabled={busy || !!announced} title={announced ? "Announced; it can be carried out once its day has passed" : undefined} onClick={() => run(k("a"), () => wallet.call(ODDS, "announce_ruling", { market_id: m.id, outcome: o, reason: `Admin ruling after review of the flag: ${label(o)}` }, "1", "30000000000000"), `Ruling announced on #${m.id}: ${label(o)}, in force in 24 hours.`).then(() => setRuling(undefined))}>Announce: {label(o)}</button>;
+                    })}</div>
+                  </>
+                ) : (
+                  <div className="ac-row">{choices.map((o) => <button key={String(o)} type="button" className="ac-btn" disabled={busy} onClick={() => run(k("s"), () => wallet.call(ODDS, "settle_flagged", { market_id: m.id, outcome: o }, "1", "100000000000000"), `Market #${m.id} settled: ${label(o)}.`)}>{label(o)}</button>)}</div>
+                )}
               </div>}
             </span>
           )}
           <span className="ac-act">
             <button type="button" className="ac-btn" aria-expanded={open === k("note")} onClick={() => setOpen(open === k("note") ? null : k("note"))} disabled={busy}>Clarify…</button>
-            {open === k("note") && <div className="ac-act__body ac-act__body--right"><TextAction label="Note (pauses trading 10 min)" placeholder="What the question means…" verb="Post note" busy={busy} onGo={(v) => run(k("c"), () => wallet.call(ODDS, "clarify", { market_id: m.id, text: v.slice(0, 280) }), `Note posted on #${m.id}.`)} /></div>}
+            {open === k("note") && <div className="ac-act__body ac-act__body--right"><TextAction label="Note (pauses trading 10 min)" placeholder="What the question means…" verb="Post note" busy={busy} onGo={(v) => run(k("c"), () => wallet.call(ODDS, "clarify", { market_id: m.id, text: byteCap(v, 280) }), `Note posted on #${m.id}.`)} /></div>}
           </span>
           {!m.open && !p && <button type="button" className="ac-btn" disabled={busy} title="Only if a resolve call never came back" onClick={() => run(k("r"), () => wallet.call(ODDS, "reset_resolving", { market_id: m.id }, "1"), `Market #${m.id} can be resolved again.`)}>Reset resolve</button>}
         </div>
@@ -631,7 +661,9 @@ function SafetyStrip({ s, markets, busy, run, wallet }: {
           {markets.length ? markets.map((m) => <option key={m.id} value={String(m.id)}>{name(m)}{s.paused.includes(Number(m.id)) ? " · paused" : ""}</option>) : <option value="">No open markets</option>}
         </select>
         <button type="button" className="ac-btn ac-btn--danger" disabled={busy || !market || isPaused} onClick={() => void run(`pause-${market}`, () => wallet.call(ODDS, "guardian_pause", { market_id: market, reason: "Paused by the guardian" }, "1", "30000000000000"), `Market #${market} is paused: no trading, and no result becomes final until you settle or void it.`)}>Pause</button>
-        <button type="button" className="ac-btn" disabled={busy || !isPaused} title="Refunds everyone in that market" onClick={() => void run(`void-${market}`, () => wallet.call(ODDS, "guardian_void", { market_id: market }, "1", "100000000000000"), `Market #${market} is void; everyone can claim back what they put in.`)}>Void paused</button>
+        {/* a market with trades takes its void in two steps: announced (traders see it), carried out a day later */}
+        <button type="button" className="ac-btn" disabled={busy || !isPaused} title="On a market people traded, the void is announced first and carried out a day later" onClick={() => void run(`announce-${market}`, () => wallet.call(ODDS, "announce_ruling", { market_id: market, outcome: null, reason: "Paused by the guardian; the market is voided and everyone refunded" }, "1", "30000000000000"), `Void announced on #${market}: carry it out with “Void paused” in 24 hours.`)}>Announce void</button>
+        <button type="button" className="ac-btn" disabled={busy || !isPaused} title="Refunds everyone in that market (a traded market needs its void announced a day earlier)" onClick={() => void run(`void-${market}`, () => wallet.call(ODDS, "guardian_void", { market_id: market }, "1", "100000000000000"), `Market #${market} is void; everyone can claim back what they put in.`)}>Void paused</button>
       </div>
       <form className="ac-safety__row" onSubmit={(e) => { e.preventDefault(); const a = brain.trim(); if (a) void run("brain", () => wallet.call(ODDS, "set_brain", { account_id: a }, "1", "30000000000000"), `The odds brain becomes ${a} in 24 hours.`); }}>
         <input className="ac-input ac-mono" value={brain} onChange={(e) => setBrain(e.target.value)} placeholder="New odds brain account…" aria-label="New odds brain account" />

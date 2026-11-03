@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { market, notes, riddlePreimage, riddlePreimage3, riddleSeal, riddleSeal2, riddleSeal3, riddleDrawOf, trades } from "@/lib/odds";
+import { market, notes, riddlePreimage, riddlePreimage3, riddleSeal, riddleSeal2, riddleSeal3, riddleDrawOf, rulingOf, trades } from "@/lib/odds";
 import { getDoc } from "@/lib/db";
 import { duelCommit, readDuelTranscript, storedDuelRiddle } from "@/lib/arena";
 import type { RiddleProof } from "@/lib/referee";
@@ -17,6 +17,8 @@ export async function GET(_: Request, { params }: { params: Promise<{ id: string
   try {
     const [m, t, n] = await Promise.all([market(id), trades(id), notes(id)]);
     if (!m) return NextResponse.json({ error: "No such market" }, { status: 404 });
+    // a flagged market may carry an admin ruling waiting out its day (the admin page and the Rules page show it)
+    const ruling = m.proposal?.flagged_by ? await rulingOf(id).catch(() => null) : null;
     let reveal: Reveal | null = null;
     if (m.kind.kind === "riddle") {
       const r = await getDoc<{ riddle: { id: string; text: string; answer: string; accepted: string[] }; hash: string; salt?: string; answer?: string; cracked?: boolean; reason?: string; proof?: RiddleProof }>(`odds-riddle-${id}`).catch(() => null);
@@ -49,7 +51,7 @@ export async function GET(_: Request, { params }: { params: Promise<{ id: string
     }
     // whether the riddle (a Sunday's seats and riddles) has been drawn: the Rules card's "drawn" stage. A duel's draw is its seal.
     const drawn = m.kind.kind === "duel" ? m.sealed : m.kind.kind === "season" ? false : !m.open && !!(await riddleDrawOf(id).catch(() => null))?.seed;
-    return NextResponse.json({ market: { ...m, drawn }, trades: t, reveal, notes: n }, { headers: { "Cache-Control": "no-store" } });
+    return NextResponse.json({ market: { ...m, drawn }, ruling: ruling ? { outcome: ruling[0], effectiveAt: Number(BigInt(ruling[1]) / 1_000_000n) } : null, trades: t, reveal, notes: n }, { headers: { "Cache-Control": "no-store" } });
   } catch (e) {
     return NextResponse.json({ error: e instanceof Error ? e.message.slice(0, 160) : "Odds did not answer" }, { status: 502 });
   }

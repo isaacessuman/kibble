@@ -30,19 +30,30 @@ export async function POST(req: Request) {
   } catch (e) {
     return NextResponse.json({ error: e instanceof Error ? e.message : "Slow down" }, { status: 429 });
   }
-  const tx = await finalTx(txHash);
+  let tx: Awaited<ReturnType<typeof finalTx>>;
+  try {
+    tx = await finalTx(txHash);
+  } catch {
+    return NextResponse.json({ error: "Couldn't read the chain to check the coin. Try again in a minute." }, { status: 502 });
+  }
   if (!tx) return NextResponse.json({ error: "That transaction is not final yet. Wait a few seconds and try again." }, { status: 409 });
   if (tx.transaction.receiver_id !== PETS || !("SuccessValue" in tx.status)) return NextResponse.json({ error: "That transaction did not feed a pet" }, { status: 400 });
   const call = tx.transaction.actions.find((a) => a.FunctionCall?.method_name === "feed")?.FunctionCall;
   if (!call || BigInt(call.deposit) < MIN_COIN) return NextResponse.json({ error: "A coin is a feed of at least 0.01 NEAR to the sleeping pet" }, { status: 400 });
-  const coinArgs = JSON.parse(Buffer.from(call.args, "base64").toString()) as { pet_id?: string; claim?: string };
+  let coinArgs: { pet_id?: string; claim?: string };
+  try { coinArgs = JSON.parse(Buffer.from(call.args, "base64").toString()) as { pet_id?: string; claim?: string }; } catch { return NextResponse.json({ error: "That transaction did not feed a pet" }, { status: 400 }); }
   if (!(await claimMatches(coinArgs, body.claimSecret))) return NextResponse.json({ error: NO_CLAIM }, { status: 403 });
   const fedId = coinArgs.pet_id ?? "";
-  const [wisher, fed] = await Promise.all([getPetView(petId), getPetView(fedId)]);
-  if (!wisher || !fed) return NextResponse.json({ error: "No such pet" }, { status: 404 });
-  // the coin must have gone to the fountain's pet (asleep longest), read as the town was just before it
-  // landed: any feed would do otherwise, even an owner topping up their own pet's bowl
-  const before = tx.transaction_outcome?.block_hash ? await viewBefore<PetView[]>(tx.transaction_outcome.block_hash, "leaderboard", { kind: "oldest", limit: 60 }) : null;
+  let wisher: PetView | null, fed: PetView | null, before: PetView[] | null;
+  try {
+    [wisher, fed] = await Promise.all([getPetView(petId), getPetView(fedId)]);
+    if (!wisher || !fed) return NextResponse.json({ error: "No such pet" }, { status: 404 });
+    // the coin must have gone to the fountain's pet (asleep longest), read as the town was just before it
+    // landed: any feed would do otherwise, even an owner topping up their own pet's bowl
+    before = tx.transaction_outcome?.block_hash ? await viewBefore<PetView[]>(tx.transaction_outcome.block_hash, "leaderboard", { kind: "oldest", limit: 60 }) : null;
+  } catch {
+    return NextResponse.json({ error: "Couldn't read the town from the chain. Try again in a minute." }, { status: 502 });
+  }
   if (!before) return NextResponse.json({ error: "Couldn't check where the coin went. Try again in a minute." }, { status: 503 });
   const problem = coinProblem(fedId, petId, before);
   if (problem) return NextResponse.json({ error: problem }, { status: 400 });

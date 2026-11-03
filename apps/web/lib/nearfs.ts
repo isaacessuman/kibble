@@ -3,7 +3,7 @@ import { signerNetwork, signerRetry } from "./rpc-net";
 import { InMemoryKeyStore, Near } from "near-kit";
 import { cidOfRoot, sha256hex } from "kibble-kit";
 import { BRAIN, NETWORK } from "./near";
-import { getDoc, listPrefix, putDoc } from "./db";
+import { deleteDoc, getDoc, listPrefix, putDoc } from "./db";
 
 /* Diary snapshots on NEARFS (github.com/vgrichina/nearfs): a block is stored by putting its bytes in
    the args of an `fs_store` function call, here brain.kibble.near calling itself. The account has no
@@ -92,7 +92,8 @@ export async function republishPending(): Promise<string | null> {
     if (data.done) continue;
     try {
       await storeBlock(Buffer.from(data.bytes, "base64"));
-      await putDoc(key, "misc", { ...data, done: true });
+      // gone from the list once sent: a kept row would push older failures out of the twenty read here
+      await deleteDoc(key).catch(() => putDoc(key, "misc", { ...data, done: true }));
       sent++;
     } catch {
       /* next hour */

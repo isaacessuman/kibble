@@ -69,7 +69,7 @@ let heightVal: bigint | null = null;
 async function currentHeight(): Promise<bigint | null> {
   if (Date.now() - heightAt < 5_000 && heightVal !== null) return heightVal;
   try {
-    const r = await fetch("https://rpc.mainnet.fastnear.com", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "block", params: { finality: "final" } }) });
+    const r = await fetch(RPC, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "block", params: { finality: "final" } }), signal: AbortSignal.timeout(5_000) });
     const j = (await r.json()) as { result?: { header?: { height?: number } } };
     if (j.result?.header?.height) { heightVal = BigInt(j.result.header.height); heightAt = Date.now(); }
   } catch {

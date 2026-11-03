@@ -768,6 +768,7 @@ export function TownClient({ pets: cast, total: census }: { pets: Pet[]; total: 
 
   return (
     <main className={`tw ${big ? "tw--big" : ""} ${scale < 0.45 ? "tw--tiny" : ""} ${night ? "tw--night" : ""}`}>
+      <h1 className="sr-only">Kibble Harbour</h1>
       <div className="tw-frame" ref={frameRef} style={{ "--kb-night": sky.night, "--kb-dusk": sky.dusk, "--kb-evening": sky.evening, "--boost": boost } as CSSProperties}>
         <div
           ref={sceneRef}

@@ -52,7 +52,8 @@ export function ErrandsClient({ pet, sponsorLive = false }: { pet: Pet; sponsorL
   }, [pet.id, pet.owner, wallet.account, wallet.signMessage]);
 
   const load = useCallback(async (t: string | null) => {
-    const d = (await fetch(`/api/pet/${pet.id}/errand${t ? `?token=${encodeURIComponent(t)}` : ""}`, { cache: "no-store" }).then((r) => r.json()).catch(() => null)) as Loaded | null;
+    // the owner's token goes in a header, never in the URL (logs, referrers)
+    const d = (await fetch(`/api/pet/${pet.id}/errand`, { cache: "no-store", headers: t ? { Authorization: `Bearer ${t}` } : {} }).then((r) => r.json()).catch(() => null)) as Loaded | null;
     if (d && "purse" in d) setData(d);
   }, [pet.id]);
   useEffect(() => { void load(token); }, [token, load]);

@@ -65,7 +65,7 @@ export async function prepareErrand(petId: string, session: Session, kind: Erran
     // the contract keeps the Sunday flag on a standing order, and an order needs at least one rule
     if (!cur?.jar_top_up && !cur?.sweep) throw new Error(`Sitting out Sundays is a flag on ${view.name}'s standing orders: set a top-up or a sweep rule first (the Standing orders card below).`);
     const soon = BigInt(Date.now() + 86_400_000) * 1_000_000n;
-    const until = BigInt(cur.until) > soon ? cur.until : String(BigInt(Date.now() + 90 * 86_400_000) * 1_000_000n);
+    const until = BigInt(cur.until) > soon ? cur.until : String(BigInt(Date.now() + 89 * 86_400_000) * 1_000_000n) /* the contract's 90 days, less a day of clock slack */;
     args = { ...args, optOut, orders: { until, jar_top_up: cur.jar_top_up, sweep: cur.sweep, sunday_opt_out: optOut, day_budget: cur.day_budget, per_day_runs: cur.per_day_runs } };
   }
   const planned = planErrand(kind, args, purse);

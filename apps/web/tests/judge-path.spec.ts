@@ -42,7 +42,7 @@ test("adopt (or reuse) a guest pet and see it on My pets", async ({ page }) => {
   const s = await loadOrAdopt(page);
   await withSession(page, s);
   await page.goto("/my");
-  await expect(page.getByText("Guest", { exact: true }).first()).toBeVisible();
+  await expect(page.getByText(/your guest pet/).first()).toBeVisible();
   await expect(page.getByText(s.petName, { exact: true }).first()).toBeVisible();
 });
 
@@ -66,41 +66,42 @@ test("chat: a private reply with proof, charged on chain", async ({ page }) => {
 test("diary and verify endpoint agree with the chain", async ({ page, request }) => {
   const s = await loadOrAdopt(page);
   await withSession(page, s);
-  await page.goto(`/pet/${s.petId}`);
-  await expect(page.getByText(`What ${s.petName} remembers`)).toBeVisible();
-  // the view is cached for a few seconds after a thought; poll until the chain and the diary agree
-  await expect
-    .poll(
-      async () => {
-        const v = await request.get(`/api/pet/${s.petId}/verify`);
-        const j = (await v.json()) as { matches: boolean; on_chain_memory_root: string | null };
-        return v.ok() && !!j.on_chain_memory_root && j.matches;
-      },
-      { timeout: 30_000, intervals: [2000, 3000, 5000] },
-    )
-    .toBe(true);
+  await page.goto(`/pet/${s.petId}#life`); // the diary lives in the Life room
+  await expect(page.getByText(`What ${s.petName} remembers`)).toBeVisible({ timeout: 30_000 });
+  // verify publishes the root the contract holds and where its bytes live; hash the bytes ourselves
+  const v = await request.get(`/api/pet/${s.petId}/verify`);
+  expect(v.ok()).toBe(true);
+  const j = (await v.json()) as { on_chain_memory_root: string | null; snapshot_from_chain: string | null };
+  expect(j.on_chain_memory_root).toMatch(/^[0-9a-f]{64}$/);
+  expect(j.snapshot_from_chain).toBeTruthy();
+  const bytes = await request.get(j.snapshot_from_chain!);
+  expect(bytes.ok()).toBe(true);
+  const { createHash } = await import("node:crypto");
+  expect(createHash("sha256").update(await bytes.body()).digest("hex")).toBe(j.on_chain_memory_root);
 });
 
 test("feed sheet opens with a wallet tab and a cross-chain quote", async ({ page }) => {
   const s = await loadOrAdopt(page);
   await withSession(page, s);
-  await page.goto(`/pet/${s.petId}`);
-  await page.getByRole("button", { name: `Feed ${s.petName}` }).click();
+  await page.goto(`/pet/${s.petId}?feed=1`); // the Money room's Feed button, or this link, opens the sheet
   await expect(page.getByRole("button", { name: "NEAR wallet" })).toBeVisible();
   await page.getByRole("button", { name: /Another chain/ }).click();
   await expect(page.getByText(/USDC on/).first()).toBeVisible({ timeout: 30_000 });
 });
 
-test("arena: challenge Judge, the duel settles, the replay plays", async ({ page }) => {
+test("arena: challenge a house pet, the duel settles on NEAR, the replay plays", async ({ page }) => {
   const s = await loadOrAdopt(page);
   await withSession(page, s);
   await page.goto("/arena");
-  await page.getByRole("button", { name: /^Judge · L/ }).click();
-  await page.getByRole("button", { name: /Challenge for/ }).click();
-  await expect(page.getByText(/Settled\./)).toBeVisible({ timeout: 170_000 });
-  await page.getByRole("link", { name: "Watch the replay" }).click();
-  await expect(page.getByText("The riddle")).toBeVisible();
-  await expect(page.getByText("Verdict")).toBeVisible({ timeout: 60_000 });
+  // a house pet accepts at once, so the duel runs live without another owner
+  const house = page.getByRole("button", { name: /answers at once/ }).first();
+  await expect(house).toBeVisible({ timeout: 30_000 });
+  await house.click();
+  await page.getByRole("button", { name: /^Challenge / }).click();
+  await expect(page).toHaveURL(/\/duel\/\d+/, { timeout: 60_000 });
+  // the stage plays the duel live: the riddle, the answers, the ruling, then the arena's settlement
+  await expect(page.getByText("The riddle", { exact: true }).first()).toBeVisible({ timeout: 120_000 });
+  await expect(page.getByText(/Settled by arena\.kibble\.near/)).toBeVisible({ timeout: 170_000 });
 });
 
 test("race: today's riddle runs or reports today's result", async ({ page }) => {

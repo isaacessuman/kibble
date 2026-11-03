@@ -66,7 +66,8 @@ export async function runDay(limit = ACTIONS, budgetMs = 35_000): Promise<DayRep
     if (Date.now() - t0 > budgetMs) { done = false; break; }
     const mark = `misc-day-${p.id}-${day}`;
     // claimed before the pet acts, so two rounds at once can't both stake or pay for the same pet
-    if (!(await insertDoc(mark, "misc", { at: Date.now() }).catch(() => false))) continue;
+    // `false` is "already claimed"; a store that is down throws, so the round fails loudly and is knocked again
+    if (!(await insertDoc(mark, "misc", { at: Date.now() }))) continue;
     const act = await decide(p, { awake, houseIds, featuredIds, players }).catch((e) => ({ pet: p.id, name: p.name, did: "rested" as const, why: `Something went wrong: ${e instanceof Error ? e.message.slice(0, 80) : "unknown"}` }));
     await putDoc(mark, "misc", { did: act.did, at: Date.now() });
     if (act.did !== "rested") actions.push(act);

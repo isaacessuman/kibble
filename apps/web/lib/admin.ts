@@ -173,8 +173,8 @@ export async function oddsState(): Promise<OddsState> {
 export type ClockRun = { at: number; step: string; ok: boolean; ms: number; note?: string };
 /** The town clock's last runs: each hourly step as the step route recorded it, the daily round's report. */
 export async function clock() {
-  const steps = ["savings", "pets", "pings", "odds", "expire", "prune", "rivals", "stats"];
-  const hourly = await Promise.all(steps.map((s) => getDoc<ClockRun>(`misc-clock-${s}`).catch(() => null)));
+  const { HOURLY_STEPS } = await import("./hunger");
+  const hourly = await Promise.all(HOURLY_STEPS.map((s) => getDoc<ClockRun>(`misc-clock-${s}`).catch(() => null)));
   const day = await getDoc<{ at: number; actions: unknown[] }>("misc-day-last").catch(() => null);
   const last = await getDoc<{ week: string; champion: string | null; paid: boolean; at: number }>("misc-tournament-last").catch(() => null);
   return { hourly: hourly.filter((x): x is ClockRun => !!x), day: day ? { at: day.at, actions: day.actions.length } : null, tournament: last };

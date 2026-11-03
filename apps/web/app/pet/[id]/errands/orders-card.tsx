@@ -13,7 +13,8 @@ import { fmt, toYocto } from "@/lib/errand-plan";
 type Orders = { until: string; day_budget: string; per_day_runs: number; sunday_opt_out: boolean; jar_top_up: { when_bowl_below: string; amount: string } | null; sweep: { when_bowl_above: string; keep: string } | null; runs_today?: number; spent_today?: string; live?: boolean };
 type Loaded = { available: boolean; paused: boolean; orders: Orders | null; autoAccept: { owner?: string; max_stake: string; max_level_gap: number; enabled: boolean } | null };
 const near = (y: string) => Number(BigInt(y) / 10n ** 18n) / 1e6;
-const DAYS_90 = 90 * 24 * 60 * 60 * 1000;
+// the contract allows 90 days from the chain's clock; one day of slack so a browser clock that runs ahead is not refused
+const DAYS_90 = 89 * 24 * 60 * 60 * 1000;
 
 export function OrdersCard({ petId, petName, isOwner, isGuest }: { petId: string; petName: string; isOwner: boolean; isGuest: boolean }) {
   const wallet = useWallet();
@@ -78,7 +79,9 @@ export function OrdersCard({ petId, petName, isOwner, isGuest }: { petId: string
     setBusy("pause"); setNote({ tone: "chain", text: "Two signatures: the rules, then the duels" });
     try {
       if (d?.orders) await sign(PETS, "clear_orders", { pet_id: petId }, "1", 30);
-      if (d?.autoAccept?.enabled) await sign(ARENA, "set_auto_accept", { pet_id: petId, rules: { max_stake: d.autoAccept.max_stake, max_level_gap: d.autoAccept.max_level_gap, enabled: false } }, "0", 60);
+      // a rule a previous owner set still holds their deposit: the arena wants a fresh 0.01 NEAR from the new owner
+      const mine = !!d?.autoAccept && (!d.autoAccept.owner || d.autoAccept.owner === wallet.account);
+      if (d?.autoAccept?.enabled) await sign(ARENA, "set_auto_accept", { pet_id: petId, rules: { max_stake: d.autoAccept.max_stake, max_level_gap: d.autoAccept.max_level_gap, enabled: false } }, mine ? "0" : "10000000000000000000000", 60);
       setNote({ tone: "money", text: `Everything is paused: ${petName} does nothing on its own until you set a rule again.` });
       await load();
     } catch (e) { setNote({ tone: "warn", text: describeTxError(e, "Could not pause") }); }

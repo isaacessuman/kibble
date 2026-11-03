@@ -8,5 +8,9 @@ export const runtime = "nodejs";
 export async function GET(_: Request, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   if (!validPetId(id)) return NextResponse.json({ error: "Bad pet id" }, { status: 400 });
-  return NextResponse.json(await weekOf(id));
+  try {
+    return NextResponse.json(await weekOf(id));
+  } catch (e) {
+    return NextResponse.json({ error: e instanceof Error ? e.message.slice(0, 160) : "Couldn't read the week" }, { status: 502 });
+  }
 }

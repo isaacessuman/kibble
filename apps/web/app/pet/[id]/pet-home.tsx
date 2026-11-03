@@ -267,6 +267,8 @@ export function PetHome({ pet: initial, history = [], lastReceipt = null, others
         forgetToken(pet.id);
         setAccess(null);
       }
+      // 429 is the hourly cap, not the token's fault: the token stays, the message says to come back later
+      if (r.status === 429) throw new Error(d.error ?? `${pet.name} needs a rest. Come back in a little while.`);
       if (!r.ok) throw new Error(d.error ?? "Something went wrong");
       if (typeof d.messagesLeft === "number" && d.messagesLeft >= 0) setAccess((a) => (a ? { ...a, left: d.messagesLeft } : a));
       setMsgs((m) => [...m, { from: "pet", text: d.reply, cost: d.proven === false ? "free, unproven" : `-${thoughtNear(level)} NEAR`, chatId: d.chatId, errandHref: typeof d.errandHref === "string" ? d.errandHref : undefined }]);

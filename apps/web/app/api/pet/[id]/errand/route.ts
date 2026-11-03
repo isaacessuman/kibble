@@ -10,18 +10,19 @@ export const maxDuration = 60;
 
 const KINDS = new Set<string>(ERRANDS.map((e) => e.kind));
 
-/** GET ?token → the pet's purses (bowl, jar, pocket) and its recent errands. The purses are the owner's view. */
+/** GET (Authorization: Bearer <owner token>) → the pet's purses (bowl, jar, pocket) and its recent errands.
+    The pocket is only shown to the owner. */
 export async function GET(req: Request, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   if (!validPetId(id)) return NextResponse.json({ error: "Bad pet id" }, { status: 400 });
-  const token = new URL(req.url).searchParams.get("token") ?? undefined;
+  const token = req.headers.get("authorization")?.replace(/^Bearer\s+/i, "") || undefined;
   try {
     const view = await getPetView(id);
     if (!view) return NextResponse.json({ error: "No such pet" }, { status: 404 });
     let owner = false;
     try { await requireOwner(token, id); owner = true; } catch { /* a visitor: purses without the pocket */ }
     const purse = await purseOf(view, owner);
-    return NextResponse.json({ owner, purse: { ...purse, pocketUsdc: owner ? purse.pocketUsdc : 0 }, errands: await errandsOf(id), kinds: ERRANDS }, { headers: { "Cache-Control": "no-store" } });
+    return NextResponse.json({ owner, purse: { ...purse, pocketUsdc: owner ? purse.pocketUsdc : 0 }, errands: await errandsOf(id), kinds: ERRANDS }, { headers: { "Cache-Control": "private, no-store", Vary: "Authorization" } });
   } catch (e) {
     return NextResponse.json({ error: e instanceof Error ? e.message : "Could not read the purses" }, { status: 502 });
   }

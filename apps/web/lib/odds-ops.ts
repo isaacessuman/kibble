@@ -1072,7 +1072,7 @@ export async function oddsTick(now = Date.now()): Promise<string> {
   // one request runs every step; the slow ones (a duel, a riddle) come first, and the tail steps
   // are skipped when the request is running out of time, to be done next hour
   const t0 = Date.now();
-  const left = () => Date.now() - t0 < 85_000;
+  const left = () => Date.now() - t0 < 50_000; // a request is cut at about a minute; the rest runs next hour
   if (!(await live().catch(() => false))) return "odds not deployed";
   const notes: string[] = [];
   const all = await markets(false).catch(() => [] as Market[]);

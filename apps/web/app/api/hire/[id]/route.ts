@@ -6,7 +6,7 @@ import OpenAI from "openai";
 import personalities from "@content/personalities.json";
 import { PETS, getPetView } from "@/lib/near";
 import { modelFor } from "@/lib/brain";
-import { getDoc, putDoc, takeLease } from "@/lib/db";
+import { deleteDoc, getDoc, putDoc, releaseLease, takeLease } from "@/lib/db";
 import { addEvent } from "@/lib/store";
 import { JOB_KINDS, MAX_BRIEF, isJobKind, jobInstruction, jobKindIds, jobLabel, jobMaxTokens } from "@/lib/jobs";
 
@@ -77,8 +77,15 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
 
   // verify the payment on chain
   const rpc = process.env.NEAR_RPC_URL ?? "https://rpc.mainnet.fastnear.com";
-  const r = await fetch(rpc, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tx", params: { tx_hash: txHash, sender_account_id: PETS, wait_until: "FINAL" } }), signal: AbortSignal.timeout(15_000) });
-  const tx = ((await r.json()) as { result?: RpcTx }).result;
+  let tx: RpcTx | undefined;
+  try {
+    const r = await fetch(rpc, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tx", params: { tx_hash: txHash, sender_account_id: PETS, wait_until: "FINAL" } }), signal: AbortSignal.timeout(15_000) });
+    tx = ((await r.json()) as { result?: RpcTx }).result;
+  } catch (e) {
+    // the RPC, not the payer: say so in JSON, with a status a script can retry on
+    const timedOut = e instanceof Error && e.name === "TimeoutError";
+    return NextResponse.json({ error: timedOut ? "The chain took too long to answer. Try again in a moment." : "Couldn't read the chain to check the payment. Try again in a moment." }, { status: timedOut ? 504 : 502 });
+  }
   // a fresh payment may not be final yet: ask again shortly, rather than pay again
   if (!tx) return NextResponse.json({ error: "That transaction is not final yet. Wait a few seconds and try again." }, { status: 409 });
   const call = tx?.transaction.actions.find((a) => a.FunctionCall?.method_name === "feed")?.FunctionCall;
@@ -91,6 +98,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
   // one payment buys one job: the claim is atomic, and a job whose model call failed may be
   // retried with the same payment until its output exists (the output itself is returned on replay)
   const outKey = `hire-out-${txHash}`;
+  let retryLease: string | false = false;
   // a payment recorded under the older per-use keys (talk, wish) can't buy a hire too
   const legacy = await Promise.all([getDoc(`talk-tx-${txHash}`), getDoc(`wish-tx-${txHash}`)]).catch(() => [null, null]);
   if (legacy.some(Boolean)) return NextResponse.json({ error: "That payment was already used" }, { status: 409 });
@@ -101,25 +109,39 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     if (claim?.use !== "hire") return NextResponse.json({ error: "That payment was already used" }, { status: 409 });
     if (Date.now() - (claim.at ?? 0) < 90_000) return NextResponse.json({ error: "That job is being written right now. Ask again in a minute." }, { status: 409 });
     // a retry after a failed write: one at a time, so parallel retries don't each run the model
-    if (!(await takeLease(`misc-hire-retry-${txHash}`, 120_000).catch(() => false))) return NextResponse.json({ error: "That job is being written right now. Ask again in a minute." }, { status: 409 });
+    retryLease = await takeLease(`misc-hire-retry-${txHash}`, 120_000).catch(() => false);
+    if (!retryLease) return NextResponse.json({ error: "That job is being written right now. Ask again in a minute." }, { status: 409 });
   }
 
   // the work, in the pet's own voice, inside a private enclave
   const p = personalities.personalities.find((x) => x.id === pet.personality_id) ?? personalities.personalities[0];
   const ai = new OpenAI({ apiKey: process.env.NEAR_AI_API_KEY, baseURL: process.env.NEAR_AI_BASE_URL ?? "https://cloud-api.near.ai/v1", timeout: 60_000, maxRetries: 1 });
-  const c = await ai.chat.completions.create({
-    model: modelFor(pet.level),
-    messages: [
-      { role: "system", content: `You are ${pet.name}, a ${pet.species} pet hired by another program for a small job. Personality: ${p.name}. ${p.prompt} Stay in character but do the work well. ${jobInstruction(kind)} No emoji.` },
-      { role: "user", content: brief },
-    ],
-    max_tokens: jobMaxTokens(kind),
-    temperature: 0.8,
-    ...({ chat_template_kwargs: { enable_thinking: false } } as object),
-  });
-  const output = c.choices[0]?.message?.content?.trim() || "...";
-  await addEvent(id, { kind: "job", at: Date.now(), text: `${tx.transaction.signer_id} hired you by API for a "${jobLabel(kind).toLowerCase()}" job and paid 0.01 NEAR into your bowl. You answered: "${output.slice(0, 140)}".` });
-  const result = { pet: pet.name, kind, output, paidBy: tx.transaction.signer_id, model: modelFor(pet.level), private: true };
-  await putDoc(outKey, "misc", { at: Date.now(), result }).catch(() => undefined);
-  return NextResponse.json(result);
+  let output: string;
+  try {
+    const c = await ai.chat.completions.create({
+      model: modelFor(pet.level),
+      messages: [
+        { role: "system", content: `You are ${pet.name}, a ${pet.species} pet hired by another program for a small job. Personality: ${p.name}. ${p.prompt} Stay in character but do the work well. ${jobInstruction(kind)} No emoji.` },
+        { role: "user", content: brief },
+      ],
+      max_tokens: jobMaxTokens(kind),
+      temperature: 0.8,
+      ...({ chat_template_kwargs: { enable_thinking: false } } as object),
+    });
+    output = c.choices[0]?.message?.content?.trim() || "...";
+  } catch (e) {
+    // the model failed after the payment was claimed: give the claim back, so the same txHash buys a clean retry
+    console.error("hire model", e instanceof Error ? e.message.slice(0, 300) : e);
+    await deleteDoc(`feed-tx-${txHash}`).catch(() => undefined);
+    await releaseLease(`misc-hire-retry-${txHash}`, retryLease);
+    return NextResponse.json({ error: "The pet couldn't do the job just now. Your payment is kept: POST again with the same txHash and claimSecret." }, { status: 502 });
+  }
+  try {
+    await addEvent(id, { kind: "job", at: Date.now(), text: `${tx.transaction.signer_id} hired you by API for a "${jobLabel(kind).toLowerCase()}" job and paid 0.01 NEAR into your bowl. You answered: "${output.slice(0, 140)}".` });
+    const result = { pet: pet.name, kind, output, paidBy: tx.transaction.signer_id, model: modelFor(pet.level), private: true };
+    await putDoc(outKey, "misc", { at: Date.now(), result }).catch(() => undefined);
+    return NextResponse.json(result);
+  } finally {
+    await releaseLease(`misc-hire-retry-${txHash}`, retryLease);
+  }
 }

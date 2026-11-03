@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { callerIp, rateLimit, validPetId } from "@/lib/ratelimit";
 import { getPetView } from "@/lib/near";
-import { FEED_DAILY, feedDailyAvailable, storeFeedBrief } from "@/lib/hired";
+import { FEED_DAILY, sponsorLive, storeFeedBrief } from "@/lib/hired";
 
 export const runtime = "nodejs";
 
@@ -17,7 +17,8 @@ export async function POST(req: Request) {
   if (!(Number.isInteger(days) && days >= 1 && days <= 30)) return NextResponse.json({ error: "1 to 30 days" }, { status: 400 });
   if (!(tip >= 0 && tip <= perFeed)) return NextResponse.json({ error: "The tip is up to one feed's worth" }, { status: 400 });
   if ((perFeed + tip) * days < 0.01) return NextResponse.json({ error: "An errand is at least 0.01 NEAR all told" }, { status: 400 });
-  if (!(await feedDailyAvailable())) return NextResponse.json({ error: "Pet-sitting errands arrive with the next arena release." }, { status: 503 });
+  // the same switch the page reads: a sponsorship has no sitter, so it needs the arena that feeds without one
+  if (!(await sponsorLive())) return NextResponse.json({ error: "Meal sponsorships arrive with the next arena release." }, { status: 503 });
   const target = await getPetView(targetPet);
   if (!target) return NextResponse.json({ error: "No such pet" }, { status: 404 });
   if (target.abandoned) return NextResponse.json({ error: "That pet is in the shelter: adopt it, then feed it" }, { status: 400 });

@@ -17,11 +17,16 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
   } catch (e) {
     return NextResponse.json({ error: e instanceof Error ? e.message : "Slow down" }, { status: 429 });
   }
-  const view = await getPetView(id);
-  if (!view) return NextResponse.json({ error: "No such pet" }, { status: 404 });
-  const token = (await near().view(PETS, "nft_token", { token_id: id })) as { owner_id?: string } | null;
-  let m = await syncEvents(id, view, token?.owner_id ?? "");
-  if (await maybeDream(view).catch(() => false)) m = await syncEvents(id, view, token?.owner_id ?? "");
+  let m: Awaited<ReturnType<typeof syncEvents>>;
+  try {
+    const view = await getPetView(id);
+    if (!view) return NextResponse.json({ error: "No such pet" }, { status: 404 });
+    const token = (await near().view(PETS, "nft_token", { token_id: id })) as { owner_id?: string } | null;
+    m = await syncEvents(id, view, token?.owner_id ?? "");
+    if (await maybeDream(view).catch(() => false)) m = await syncEvents(id, view, token?.owner_id ?? "");
+  } catch (e) {
+    return NextResponse.json({ error: e instanceof Error ? e.message.slice(0, 160) : "The diary is out of reach" }, { status: 502 });
+  }
   // the summary is drawn from the owner's private chats and the owner's name is theirs: both only for the
   // owner (Authorization: Bearer <owner token>); everyone else sees the diary of events (1 Nov scan)
   const owner = await requireOwner(req.headers.get("authorization")?.replace(/^Bearer\s+/i, ""), id).then(() => true, () => false);

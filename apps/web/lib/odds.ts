@@ -141,6 +141,8 @@ export function tournamentB(n: number): string {
   const micro = Math.floor((2 * Math.log(8) / Math.log(n)) * 1e6);
   return (BigInt(micro) * 10n ** 18n).toString();
 }
+/** An admin ruling announced on a market and waiting out its day: [outcome (null = void), effective at (ns)], or null. */
+export const rulingOf = (marketId: string) => view<[number | null, string] | null>("ruling_of", { market_id: marketId });
 /** A trader's bond held on a voided flag: [flagger, yocto, held at (ns)], or null. */
 export const heldBond = (marketId: string) => view<[string, string, string] | null>("held_bond", { market_id: marketId });
 /** Return a held bond to its flagger once the admin's 14 days to rule are over (anyone may call). */

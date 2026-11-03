@@ -12,9 +12,9 @@ import type { Job } from "@/lib/arena";
 import { JOB_FEE_PERCENT, JOB_KINDS, MIN_BRIEF, OPEN_KIND, familyOf, jobCost, jobKind, jobLabel } from "@/lib/jobs";
 import "./jobs.css";
 
-/** The arena keeps a small fee per job for its storage (audit 27 Oct). Switched on with the arena
-    upgrade that charges it: NEXT_PUBLIC_JOB_POST_FEE=0.01 once that arena is deployed. */
-const POST_FEE = Number(process.env.NEXT_PUBLIC_JOB_POST_FEE ?? 0) || 0;
+/** The arena keeps 0.01 NEAR per job for its storage (JOB_POST_FEE in contracts/arena, live since the 27 Oct
+    audit release); the deposit is bounty + fee, or the bounty lands 0.01 short of what the page said. */
+const POST_FEE = Number(process.env.NEXT_PUBLIC_JOB_POST_FEE ?? 0.01) || 0.01;
 
 /** One job on the board: the chain record plus what the server remembers of it. `kind` is the exact
     kind from the brief record when we have it, otherwise the on-chain family. */

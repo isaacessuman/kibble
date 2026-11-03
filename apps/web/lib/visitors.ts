@@ -63,7 +63,15 @@ export async function visitorsNow(now = Date.now()): Promise<Visitor[]> {
 }
 /** The doc is read, changed and written under a short lease, so two arrivals in the same second both land. */
 async function withDoc<T>(fn: (items: Visitor[]) => Promise<{ items: Visitor[]; out: T }>): Promise<T> {
-  const lease = await takeLease(`${DOC}-lease`, 8_000);
+  // wait up to six seconds for the lease; without it the write would drop whoever landed a moment earlier
+  const deadline = Date.now() + 6_000;
+  let lease: string | false = false;
+  for (;;) {
+    lease = await takeLease(`${DOC}-lease`, 8_000).catch(() => false as const);
+    if (lease || Date.now() > deadline) break;
+    await new Promise((r) => setTimeout(r, 400));
+  }
+  if (!lease) throw new Error("The pier is busy this second; try again");
   try {
     const d = await getDoc<{ items: Visitor[] }>(DOC).catch(() => null);
     const now = Date.now();

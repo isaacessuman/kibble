@@ -48,7 +48,8 @@ export async function POST(req: Request) {
     return NextResponse.json({ ...result, messagesLeft: left, streakBonus, errandHref });
   } catch (e) {
     const message = e instanceof Error ? e.message : "Something went wrong";
-    const status = /permission|used up/.test(message) ? 403 : /asleep|No such pet|Daily cap/.test(message) ? 409 : 500;
+    // the session's fault → 403 (the client forgets its token); too much talking → 429; the pet's state → 409
+    const status = /permission|used up|owner can do that|no longer owns|Sign in again/.test(message) ? 403 : /lot of talking/.test(message) ? 429 : /asleep|No such pet|Daily cap|don't have enough/.test(message) ? 409 : 500;
     return NextResponse.json({ error: message }, { status });
   }
 }

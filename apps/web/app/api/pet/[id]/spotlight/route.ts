@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { requireOwner } from "@/lib/auth";
-import { validPetId } from "@/lib/ratelimit";
+import { callerIp, rateLimit, validPetId } from "@/lib/ratelimit";
 import { setSpotlight, spotlightBlocker, spotlightOf } from "@/lib/spotlight";
 
 export const runtime = "nodejs";
@@ -18,6 +18,11 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
   const { id } = await params;
   if (!validPetId(id)) return NextResponse.json({ error: "Bad pet id" }, { status: 400 });
   const body = (await req.json().catch(() => ({}))) as { token?: string; on?: boolean };
+  try {
+    await rateLimit("spotlight", callerIp(req), 30, 60 * 60 * 1000);
+  } catch (e) {
+    return NextResponse.json({ error: e instanceof Error ? e.message : "Slow down" }, { status: 429 });
+  }
   let owner: string;
   try {
     owner = (await requireOwner(body.token, id)).accountId;

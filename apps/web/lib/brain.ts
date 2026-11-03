@@ -283,6 +283,13 @@ async function thinkNow(petId: string, text: string, payer: string = petId, from
       { gas: "30 Tgas" },
     )
     .catch(async (e: unknown) => {
+      // the answer can be lost after the transaction landed (an RPC timeout): if the chain now holds this turn's
+      // root, the thought was paid and remembered, and the view is read below
+      if (visitorRoot) {
+        forget(`pet:${petId}`);
+        const now = await getPetView(petId).catch(() => null);
+        if (now?.memory_root === memoryRoot) return undefined;
+      }
       // not paid, not remembered: the memory goes back to what the chain's hash still covers
       await saveMemory(petId, before).catch(() => undefined);
       throw e;

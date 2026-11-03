@@ -5,6 +5,7 @@ import { addStamp, baseNonce, broadcast, EXPLORER, pocketOf, pocketState, prepar
 import { getDoc, putDoc } from "@/lib/db";
 import { addEvent } from "@/lib/store";
 import { callerIp, rateLimit, validPetId } from "@/lib/ratelimit";
+import { swr } from "@/lib/swr";
 
 export const runtime = "nodejs";
 
@@ -14,14 +15,23 @@ export const runtime = "nodejs";
    Base and the spend gets a stamp. The signing itself happens in the owner's wallet, through
    pets.kibble.near's pocket_sign, never here. */
 
-export async function GET(_: Request, { params }: { params: Promise<{ id: string }> }) {
+export async function GET(req: Request, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   if (!validPetId(id)) return NextResponse.json({ error: "Bad pet id" }, { status: 400 });
+  // each read asks Base and the chain: a cap per caller, and one answer shared for 15 s
   try {
-    const [state, stamps, view] = await Promise.all([pocketState(id), stampsOf(id), pocketOf(id).catch(() => null)]);
-    // v11's count against Base's: signatures below inheritedBelow were an earlier owner's
-    const nonce = view ? await baseNonce(state.address).catch(() => null) : null;
-    return NextResponse.json({ ...state, stamps, epoch: view?.epoch ?? null, nextNonce: view?.next_nonce ?? null, inheritedBelow: view?.inherited_below ?? null, baseNonce: nonce });
+    await rateLimit("pocket-get", callerIp(req), 120, 60 * 60 * 1000);
+  } catch (e) {
+    return NextResponse.json({ error: e instanceof Error ? e.message : "Slow down" }, { status: 429 });
+  }
+  try {
+    const out = await swr(`pocket:${id}`, 15_000, async () => {
+      const [state, stamps, view] = await Promise.all([pocketState(id), stampsOf(id), pocketOf(id).catch(() => null)]);
+      // v11's count against Base's: signatures below inheritedBelow were an earlier owner's
+      const nonce = view ? await baseNonce(state.address).catch(() => null) : null;
+      return { ...state, stamps, epoch: view?.epoch ?? null, nextNonce: view?.next_nonce ?? null, inheritedBelow: view?.inherited_below ?? null, baseNonce: nonce };
+    });
+    return NextResponse.json(out);
   } catch (e) {
     return NextResponse.json({ error: e instanceof Error ? e.message : "The pocket is out of reach" }, { status: 502 });
   }

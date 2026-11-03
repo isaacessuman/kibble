@@ -1,6 +1,6 @@
 import "server-only";
 import { loadMemory, type PetMemory } from "./store";
-import { getDoc, insertDoc } from "./db";
+import { deleteDoc, getDoc, insertDoc } from "./db";
 import { isHungerNote } from "./care-rules";
 import { PETS, brainForPets, forget } from "./near";
 
@@ -73,12 +73,15 @@ export async function payStreakBonus(petId: string): Promise<number> {
   const m = await loadMemory(petId);
   const { streak } = streakOf(m);
   if (streak === 0 || streak % 3 !== 0) return 0;
-  if (!(await insertDoc(`misc-streak-${petId}-${streak}`, "misc", { at: Date.now() }).catch(() => false))) return 0;
+  const claim = `misc-streak-${petId}-${streak}`;
+  if (!(await insertDoc(claim, "misc", { at: Date.now() }).catch(() => false))) return 0;
   try {
     await brainForPets().call(PETS, "add_xp", { pet_id: petId, xp: STREAK_XP }, { gas: "30 Tgas" });
     forget(`pet:${petId}`);
     return STREAK_XP;
   } catch {
+    // not paid: the claim goes back so the next look pays it, rather than losing the milestone for good
+    await deleteDoc(claim).catch(() => undefined);
     return 0;
   }
 }
