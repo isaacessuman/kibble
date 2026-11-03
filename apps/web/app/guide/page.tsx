@@ -1,6 +1,6 @@
 import { HeroFilm } from "@/components/hero-film";
 import type { Metadata } from "next";
-import { Button, Nav, PageHero } from "@/components/kibble";
+import { Button, Nav } from "@/components/kibble";
 import { livePets } from "@/lib/live";
 import { ARENA, PETS, cached, near, refreshNearPrice } from "@/lib/near";
 import { SAVINGS_RATE_ESTIMATE, THOUGHT_TIERS, VISITOR_TIERS, dailyCapNear, evolutionFor, money, personalityFor, renderFor, tierFor } from "@/lib/pets";
@@ -191,12 +191,24 @@ export default async function Guide() {
   return (
     <>
       <Nav active="How it works" />
-      <PageHero eyebrow="How it works" tone="kibble" art={star ? renderFor(star) : "/town/places/diner.jpg"} artAlt={star ? star.name : "The diner"} title="A pet that pays its own bills." lede="A Kibble pet is an NFT on NEAR with a bowl of real money inside the contract. It thinks with private AI it pays for itself, gets hungry, earns its dinner, and can be fed from NEAR or another chain. Here is one day with one, and everything underneath it.">
-        <Button href="/adopt">Adopt a pet</Button>
-        <Button href="#day" variant="secondary">Start the day</Button>
-      </PageHero>
 
       <main className="g2">
+        {/* the Library band (design A, Isaac 3 Nov): the guide's own place in the harbour, the owl's library */}
+        <header className="wrap g2-hero-wrap">
+          <div className="g2-hero">
+            <div className="g2-hero__text">
+              <span className="g2-hero__eyebrow"><span aria-hidden="true">🌱</span> Learn</span>
+              <h1>How Kibble works</h1>
+              <p>One day with a pet, then everything underneath it: who it is, where its money goes, the harbour, and straight answers.</p>
+              <div className="g2-hero__actions"><Button href="#day">Start the day</Button><Button href="/adopt" variant="secondary">Adopt a pet</Button></div>
+            </div>
+            <picture className="g2-hero__art">
+              <source media="(max-width: 700px)" srcSet="/guide/hero-library-phone.webp" />
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img src="/guide/hero-library.webp" srcSet="/guide/hero-library-sm.webp 640w, /guide/hero-library.webp 1100w" sizes="(max-width: 900px) 100vw, 55vw" alt="A clay owl in glasses reads in the harbour library, a pup and a cat beside a storybook with the harbour town rising from its pages" width={1100} height={879} fetchPriority="high" />
+            </picture>
+          </div>
+        </header>
         <section className="wrap g2-ribbon" aria-label="Live from the chain">
           <div><b>{pets.length}</b><span>pets alive</span></div>
           <div><b>{money(bellies)}</b><span>in their bowls</span></div>
