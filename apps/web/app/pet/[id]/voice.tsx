@@ -4,9 +4,9 @@ import { VOICES as SHOP_VOICES } from "@/lib/looks";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { Species } from "@/components/kibble";
 
-/* Voice: hold the mic to talk. The recording goes to Whisper inside NEAR AI Cloud's enclave
+/* Voice: hold the mic to talk. The recording goes to Whisper (openai/whisper-large-v3) on NEAR AI Cloud
    and comes back as text, which is then sent as a normal paid thought. Replies are read out by
-   the browser's own speech synthesis, with a voice per species, so nothing leaves the device. */
+   the browser's own speech synthesis, with a voice per species, so the spoken reply never leaves the device. */
 
 const VOICES: Record<Species, { pitch: number; rate: number }> = {
   cat: { pitch: 1.4, rate: 1.05 },
@@ -123,7 +123,7 @@ export function MicButton({ petId, token, disabled, onText, onError }: { petId: 
     }
   };
   if (!supported) return null;
-  const label = state === "recording" ? "Listening… release to send" : state === "sending" ? "The enclave is listening" : "Hold to talk";
+  const label = state === "recording" ? "Listening… release to send" : state === "sending" ? "Turning it into text" : "Hold to talk";
   return (
     <button
       type="button"

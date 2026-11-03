@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
-import { getDuel, jobsByStatus, listings, openDuels, recentDuelTranscripts } from "@/lib/arena";
+import { getDuel, jobsByStatus, openDuels, recentDuelTranscripts } from "@/lib/arena";
+import { allListings } from "@/lib/market";
 import { getLeaderboard, near, PETS } from "@/lib/near";
 import { getDoc } from "@/lib/db";
 import { fountainOf } from "@/lib/fountain";
@@ -8,7 +9,7 @@ export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 /* The town's notice board, read live from the two contracts: who needs the fountain, open duels,
-   open jobs, pets for sale, the last settled duel, how many pets exist (so new arrivals can be
+   open jobs (the old board, kept for existing ones), pets for sale (market.kibble.near, and any left on the arena), the last settled duel, how many pets exist (so new arrivals can be
    noticed) and the latest wishes. */
 export type Board = {
   fountain: { id: string; name: string; days: number } | null;
@@ -26,7 +27,7 @@ export async function GET() {
     openDuels().catch(() => []),
     jobsByStatus("open").catch(() => []),
     jobsByStatus("assigned").catch(() => []),
-    listings().catch(() => []),
+    allListings().catch(() => []),
     recentDuelTranscripts(1).catch(() => []),
     (near().view(PETS, "nft_total_supply", {}) as Promise<string>).catch(() => "0"),
     getDoc<{ items: Board["wishes"] }>("town-wishes").catch(() => null),

@@ -4,10 +4,10 @@ import { callerIp, rateLimit, validPetId } from "@/lib/ratelimit";
 
 export const runtime = "nodejs";
 
-/* Voice in: a short recording from the browser goes to Whisper inside NEAR AI Cloud's enclave
+/* Voice in: a short recording from the browser goes to Whisper (openai/whisper-large-v3) on NEAR AI Cloud
    and comes back as text. The text is then sent as an ordinary paid thought by the client.
    Only someone with a chat session for the pet (its owner or a paying visitor) may transcribe.
-   Listening is enclave work too: a visitor spends one paid message on it (given back if it fails),
+   Listening is model work too: a visitor spends one paid message on it (given back if it fails),
    and every transcription, owner or visitor, counts against a daily cap per pet. */
 
 const BASE_URL = process.env.NEAR_AI_BASE_URL ?? "https://cloud-api.near.ai/v1";
@@ -68,7 +68,7 @@ export async function POST(req: Request) {
     const j = (await r.json().catch(() => ({}))) as { text?: string; error?: unknown };
     if (!r.ok || typeof j.text !== "string") {
       await refundMessage(session, cost);
-      return NextResponse.json({ error: "The enclave couldn't transcribe that. Try again." }, { status: 502 });
+      return NextResponse.json({ error: "NEAR AI Cloud couldn't transcribe that. Try again." }, { status: 502 });
     }
     const text = j.text.trim().slice(0, 600);
     if (!text) return NextResponse.json({ error: "No words came through. Hold the mic and try again." }, { status: 400 });

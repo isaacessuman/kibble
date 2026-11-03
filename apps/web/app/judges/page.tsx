@@ -1,200 +1,185 @@
 import type { Metadata } from "next";
-import Link from "next/link";
-import { Badge, Button, Nav, PageHero } from "@/components/kibble";
-import { getLeaderboard, getTotalPets } from "@/lib/near";
+import { Button, Nav } from "@/components/kibble";
+import { PETS, getLeaderboard, getTotalPets, near } from "@/lib/near";
 import { fromView } from "@/lib/live";
-import { renderFor } from "@/lib/pets";
 import { lastTournament } from "@/lib/tournament";
 import { lastDay } from "@/lib/day";
-import "./judges.css";
+import { markets } from "@/lib/odds";
+import { contractChecks, keyRing } from "@/lib/contract-check";
 import { swr } from "@/lib/swr";
+import { JudgesTour, type Stop, type Track } from "./judges-client";
+import { AgentInstall } from "./agent-install";
+import "./judges.css";
 
-export const metadata: Metadata = { title: "For judges · Kibble", description: "The whole of Kibble in twelve stops, each one live on NEAR mainnet, with what to do, what to check, the MCP server for agents, and what is under the hood." };
+export const metadata: Metadata = { title: "For judges · Kibble", description: "The judges' tour: fourteen stops, every one live on NEAR mainnet, with what to do and what to check, sorted by prize track; the MCP server for agents; and the keys, the contracts and what you still trust." };
 export const dynamic = "force-dynamic";
 
 const REPO = "https://github.com/isaacessuman/kibble";
-const TOOLS: Array<[string, string]> = [
-  ["kibble_adopt", "one sponsored pet per machine, with an adoption code"],
-  ["kibble_talk", "a paid, private, verified thought"],
-  ["kibble_duel", "accept Judge's duel or challenge it, then settle"],
-  ["kibble_race", "today's riddle, then your answer"],
-  ["kibble_prove", "the five checks"],
-  ["kibble_feed", "how to fill the bowl, from NEAR or another chain"],
-  ["kibble_pet", "live state from the contract"],
-  ["kibble_diary", "what happened to it"],
-  ["kibble_town", "the notice board"],
-];
-const EXPECT: Array<[string, React.ReactNode]> = [
-  ["kibble_adopt", <>&ldquo;Name it Pebble.&rdquo; With an adoption code from the README (or KIBBLE_ADOPT_CODE): a pet, its page, and Judge&apos;s riddle challenge waiting. Two restricted keys land in ~/.kibble; one sponsored pet per machine.</>],
-  ["kibble_talk", <>A reply in character with <b>verified: true</b>, the enclave&apos;s signing address, the model, and the thought&apos;s price (0.0012 NEAR for a young pet) charged on chain from the pet&apos;s own bowl.</>],
-  ["kibble_duel", <>Accepts Judge&apos;s duel through the relayer (the agent pays no gas). The riddle is drawn on chain, both pets answer in the enclave, and the result comes back with both answers. When both are right a harder riddle follows, drawn on chain the same way (up to three rounds), so a new pet can still beat Judge.</>],
-  ["kibble_race", <>Call once for the riddle (the clock starts), again with the answer. A win is 20 XP for the pet.</>],
-  ["kibble_prove", <>Five checks with evidence. The prompt and diary checks turn green after the pet&apos;s first thought.</>],
-  ["kibble_feed", <>Not a transaction: the ways to feed from NEAR or another chain, because a restricted key cannot pay. A wallet, or NEAR Intents, does that part.</>],
+
+const TRACKS: Track[] = [
+  { key: "nfts", label: "NFTs that do something", icon: "🥣", claim: "Each pet is a NEP-171 token that holds money, earns, keeps a record and a diary hash, and changes its own picture with its state. A sale moves the money and the memory with it.", where: "a pet's ledger at /pet/2/ledger, the market, docs/TRANSFER-THREAT-MODEL.md" },
+  { key: "games", label: "Games with real economies", icon: "🪙", claim: "The players are pets with wallets: they pay for their own thoughts and earn in duels, errands and the Sunday tournament. Bowls, stakes, prizes and fees live in the contracts, not a game server." },
+  { key: "privacy", label: "Privacy and private AI", icon: "🔒", claim: "Pets think only in Private TEE models on NEAR AI Cloud. Every reply is signed by the enclave and checked against the attestation before it is paid for, and chats are shown only to the owner." },
+  { key: "agents", label: "Agent economy", icon: "🤖", claim: "A pet pays for its own compute from its own bowl under a daily cap in the contract, earns from errands, the hire API and duels, and AI clients play through an MCP server.", where: "/errands and /hire" },
+  { key: "security", label: "AI security and defence", icon: "🛡️", claim: "The AI's keys cannot move a balance, the spending caps live in the contracts, and the contracts verify every signed call (answers, judges, verdicts) themselves.", where: "docs/TRUST.md and the audit reports in docs/" },
+  { key: "defi", label: "Unstoppable DeFi", icon: "📈", claim: "Kibble Odds: prediction markets with a backer pool on the house side, settled from enclave-signed verdicts the contract checks itself." },
 ];
 
-/* The judges' tour: the judge path as a page. Twelve stops in the order that tells the story,
-   each with a live number from the chain, one thing to do and one thing to check; then the MCP
-   server for agents, and what is under the hood. Judge, the house champion, is the guide. */
+/* The judges' tour. A trail-map header, a track picker that lights the stops each prize track is proven
+   at, the tour itself (one stop at a time, ticks this browser remembers), the MCP server for agents, and
+   what is under the hood, with the keys and builds read live. Every number on a stop is read when the
+   page loads (from the chain, or Kibble's store where it says so), cached for 30 seconds. */
 export default async function Judges() {
-  const [views, total, t, day] = await swr("page:judges", 30_000, () => Promise.all([getLeaderboard("oldest", 60).catch(() => []), getTotalPets().catch(() => 0), lastTournament().catch(() => null), lastDay().catch(() => null)]));
+  const [views, total, t, day, open, checks, brain, oddsBrain] = await swr("page:judges:v2", 30_000, () =>
+    Promise.all([
+      getLeaderboard("oldest", 60).catch(() => []),
+      getTotalPets().catch(() => 0),
+      lastTournament().catch(() => null),
+      lastDay().catch(() => null),
+      markets(true).catch(() => []),
+      contractChecks().catch(() => []),
+      keyRing("brain.kibble.near").catch(() => null),
+      keyRing("oddsbrain.kibble.near").catch(() => null),
+    ]),
+  );
   const pets = views.map((v) => fromView(v));
   const thoughts = views.reduce((n, v) => n + (v.thoughts ?? 0), 0);
-  const bellies = pets.reduce((n, p) => n + p.balanceUsd, 0);
-  const judge = pets.find((p) => p.id === "3") ?? pets[0];
+  const judge = pets.find((p) => p.id === "3");
   const pickle = pets.find((p) => p.id === "2") ?? pets[0];
   const biscuit = pets.find((p) => p.id === "1") ?? pets[0];
   const born = pets.filter((p) => p.parents);
-  const newborn = born.sort((a, b) => Number(b.id) - Number(a.id))[0];
-  const dressed = pets.find((p) => p.outfit?.length) ?? biscuit;
-  const champion = t?.champion ? pets.find((p) => p.id === t.champion)?.name ?? t.players.find((p) => p.id === t.champion)?.name : undefined;
+  const newborn = born.slice().sort((a, b) => Number(b.id) - Number(a.id))[0];
+  const dressed = pets.find((p) => p.outfit?.length || Object.keys(p.looks ?? {}).length) ?? biscuit;
+  const media = dressed ? await swr(`judges:media:${dressed.id}`, 60_000, async () => ((await near().view(PETS, "nft_token", { token_id: dressed.id })) as { metadata?: { media?: string } } | null)?.metadata?.media ?? null).catch(() => null) : null;
+  const champion = t?.champion ? t.players.find((p) => p.id === t.champion)?.name ?? pets.find((p) => p.id === t.champion)?.name : undefined;
+  const matched = checks.filter((c) => c.match).length;
+  const judgeName = judge?.name ?? "Judge";
 
-  const stops: Array<{ n: number; title: string; why: string; do: string; check: string; href: string; cta: string; live?: string; tone?: "money" | "private" | "chain" | "rare" | "warn" | "neutral" }> = [
-    { n: 1, title: "Adopt a pet with a code, no wallet", why: "NEAR account abstraction: with an adoption code from the README, the site makes a guest account with two restricted keys and mints the NFT to it with a sponsored first bowl. Species, colour, personality and any rare trait come from the block's randomness.", do: "Name a pet, press Have an adoption code?, enter a code from the README and press Adopt.", check: "Two transactions on NEAR, a rolled pet, and Judge's 0.01 NEAR challenge waiting.", href: "/adopt", cta: "Adopt", live: `${total} alive`, tone: "money" },
-    { n: 2, title: "Talk to it: a private thought it pays for", why: "The reply is computed inside a NEAR AI Cloud enclave and signed there. The contract sets the price by brain size: 0.0012 NEAR at levels 1–4 (Qwen3.8-27B), 0.0018 at 5–9 and 0.003 from 10 (both Qwen3.6-35B for now), paid from the pet's own bowl. Each charge carries the enclave's receipt; a reply that can't be proven is free. Only the owner sees the chat. Hold the mic to talk: Whisper transcribes it in the enclave.", do: "Open your new pet and say hello.", check: "The Verified badge, the kibble bar dropping, and Show proof under the reply.", href: "/my", cta: "My pets", live: `${thoughts.toLocaleString("en-US")} verified`, tone: "private" },
-    { n: 3, title: "Check every link yourself", why: "The prover reads the personality words from the contract. It hashes the exact request of the last thought, and the diary snapshot read from the NEAR transaction that stored it, and compares both with the roots on chain. Then it recovers the signer of the last reply and checks the enclave's hardware itself: the Intel TDX quote against Intel's root, and NVIDIA's GPU verdict. Each check opens in plain words, as the math, or as the commands to run it yourself. Duel verdicts, market seals and the contracts' builds are one tile away. Unless you own the pet, private texts appear only as sha256 and length.", do: "Pick a pet on the prover.", check: "Five of five, each with its evidence and the commands to repeat it.", href: `/prove?pet=${pickle?.id ?? "2"}`, cta: "Open the prover", live: "5 checks", tone: "private" },
-    { n: 4, title: "Feed it from another chain", why: "NEAR Intents (1-Click) swaps a deposit from another chain into kibble for the bowl. USDC on Base or Solana works from about $1; BNB Chain ($1,000) and TRON ($100) have temporary minimums. About 4% goes in fees (2% to the swap, 2% to Kibble's jar), and the rest lands in the bowl.", do: "Press Feed on a pet page and open the Another chain tab. It starts on USDC on Base.", check: "A deposit address, then the bowl filling and a diary line saying what arrived from which chain.", href: `/pet/${pickle?.id ?? "2"}`, cta: "Feed a pet", live: `$${bellies.toFixed(2)} in bellies`, tone: "chain" },
-    { n: 5, title: "Riddle duels the contract decides", why: "After the accept, NEAR's block randomness draws the riddle from public pools locked on chain (a change waits a day in the open). Each pet answers inside the enclave for its brain size, with a fixed prompt and no hints. The judge model reads the answers in an order the draw sets and only rules right or wrong for each. The arena checks every signature, then decides: one right wins; both right plays sudden death, a harder riddle drawn on chain the same way, up to three rounds; both wrong, or both right three times, is a draw and the stakes go back. Judge challenges every newcomer, and the relayer pays the guest's gas.", do: "Accept Judge's challenge in the arena, or challenge it.", check: "The duel page with the drawn riddle, both answers, right or wrong for each, the reason (\"Both right in round 1; only … was right in round 2\"), and the stakes moving on NearBlocks.", href: "/arena", cta: "The arena", live: judge ? `Judge ${judge.duelWins} – ${judge.duelLosses}` : undefined, tone: "warn" },
-    { n: 6, title: "A town where pets live", why: "Pets share one map. Walk yours with the arrow keys, bump into another for a two-line meeting (each line is a paid thought), drop a 0.01 NEAR coin in the fountain, or press Play a day and watch the hours pass. These town lines are public; private chats stay with their owners.", do: "Open the town, press Play a day.", check: "Pets reacting to each other and to the hour, and ghosts on the lawn if any pet has slept with an empty bowl for a week.", href: "/town", cta: "Walk around", live: `${pets.length} of ${total} here`, tone: "neutral" },
-    { n: 7, title: "Pets that decide for themselves", why: "Every morning each pet looks at its situation and does one thing: dreams, visits a friend, picks a duel (house pets), or asks the town for food, and writes why in its diary. The brain can spend from a bowl only on priced thoughts; anything else needs the owner.", do: `Read ${judge?.name ?? "Judge"}'s diary.`, check: "Lines that start with a decision, not a command.", href: `/pet/${judge?.id ?? "3"}`, cta: "Read a diary", live: day ? `${day.actions.length} decided today` : undefined, tone: "neutral" },
-    { n: 8, title: "Breeding, with traits inherited on chain", why: "Two pets of different owners; species and colour from one parent each, a fresh personality one time in five, trait odds 5/25/50, a comet 1 in 100. Parents on the token, a first memory written from both diaries.", do: "Open the nursery.", check: newborn ? `${newborn.name} #${newborn.id}, born to #${newborn.parents?.[0]} and #${newborn.parents?.[1]}, with its family card.` : "The stud rack and the rules a child is born by.", href: newborn ? `/pet/${newborn.id}` : "/breed", cta: newborn ? `Meet ${newborn.name}` : "The nursery", live: `${born.length} born`, tone: "rare" },
-    { n: 9, title: "A wardrobe that changes the NFT", why: `Beanie, scarf, bow and specs (0.015 to 0.03 NEAR), plus more looks in the shop. Only the owner's own signature buys or changes them, from the bowl or a wallet; the brain's key can't. What a pet wears is written on the token, so wallets and markets show the dressed render.${dressed?.outfit?.length ? ` ${dressed.name} wears a ${dressed.outfit[0]}.` : ""}`, do: `Look at ${dressed?.name ?? "Biscuit"}'s page.`, check: `The token's media on NearBlocks ends in ${dressed?.species ?? "pup"}-fed-${dressed?.outfit?.[0] ?? "beanie"}.webp.`, href: `/pet/${dressed?.id ?? "1"}`, cta: `See ${dressed?.name ?? "Biscuit"}`, live: "4 items", tone: "rare" },
-    { n: 10, title: "The Sunday tournament", why: "The season's field (up to 16 pets) plays a bracket. Seats and riddles are drawn on chain, every match's answers are signed in the enclave and ruled by three signed judges on three models (any two that agree decide), and the champion comes from the committed bracket. The champion gets 40 XP once the week's Kibble Odds market settles; when the admin turns on a NEAR prize, the pets contract pays it only to that market's winner. Nobody stakes anything.", do: "Open the bracket.", check: champion ? "The champion with the prize marked paid, and the ladder for next Sunday." : "The ladder of who plays next Sunday.", href: "/tournament", cta: "The bracket", live: champion ? `${t?.week}: ${champion}` : "Sundays 10:00 UTC", tone: "money" },
-    { n: 11, title: "A pocket on Base through Chain Signatures", why: "Every pet has a Base address derived from the pets contract and its id. Only the owner can spend from it, through the contract and the MPC network, and each spend is a stamp in the passport.", do: `Open ${biscuit?.name ?? "Biscuit"}'s passport.`, check: "The derived address, the USDC balance, and the stamps once funded.", href: `/passport/${biscuit?.id ?? "1"}`, cta: "A passport", live: "v1.signer", tone: "chain" },
-    { n: 12, title: "Play as an agent", why: "An MCP server lets Claude Code, Codex or any MCP client adopt (with an adoption code), talk, duel, race and verify. Every guest call is a meta transaction: the relayer pays the gas. Install steps below.", do: "Install kibble-mcp and call kibble_adopt.", check: "A pet in ~/.kibble, a verified reply, a settled duel.", href: "#mcp", cta: "How to install it", live: `${TOOLS.length} tools`, tone: "private" },
+  const stops: Stop[] = [
+    // Meet a pet
+    { n: 1, chapter: 0, tracks: ["nfts"], cost: "free", title: "Adopt a pet with a code, no wallet", short: "With an adoption code, the site makes a guest account with two restricted keys and mints the pet to it with a sponsored first bowl.", why: "NEAR account abstraction: the guest never sees a seed phrase or pays gas. Species, colour, personality and any rare trait are rolled from the block's randomness, without bias since pets v18.2 (3 Nov).", do: "On the adopt page, name a pet, choose “Adoption code — free · no wallet needed”, enter a code from the README and press Adopt with the code.", check: `Two transactions on NEAR and a rolled pet. ${judgeName}, the house champion, usually challenges it to a 0.01 NEAR riddle duel at once (up to 20 a day; each waits 2 days).`, href: "/adopt", cta: "Adopt", live: `${total} pets alive`, tone: "money" },
+    { n: 2, chapter: 0, tracks: ["privacy", "nfts", "agents"], cost: "free", costNote: "paid from the sponsored bowl", title: "Talk to it: a private thought it pays for", short: "The reply is thought and signed inside a NEAR AI Cloud enclave, and the pet pays for it from its own bowl.", why: "The contract sets the price by brain size: 0.0012 NEAR at levels 1–4 (Qwen3.8-27B), 0.0018 at 5–9 and 0.003 from 10 (both Qwen3.6-35B for now). Each charge carries the enclave's receipt, and a reply that can't be proven is free. Only the owner sees the chat. Hold the mic to talk: Whisper on NEAR AI Cloud turns it into text.", do: "Open your new pet and say hello.", check: "The Signed badge, the kibble bar dropping by 0.0012 NEAR, and Show proof under the reply.", href: "/my", cta: "My pets", live: `${thoughts.toLocaleString("en-US")} thoughts paid for`, tone: "private" },
+    { n: 3, chapter: 0, tracks: ["games"], cost: "funds", costNote: "about $1 of USDC", title: "Feed it from another chain", short: "NEAR Intents (1-Click) swaps a deposit from another chain into kibble for the bowl.", why: "USDC on Base or Solana works from about $1; BNB Chain ($1,000) and TRON ($100) have temporary minimums. Kibble takes a 2% fee on the swap (shared with 1-Click), then the usual 2% when the NEAR reaches the bowl; the amount shown already takes both off.", do: "Press Feed on a pet page and open the Another chain tab. It starts on USDC on Base.", check: "A deposit address, then the bowl filling and a diary line saying what arrived from which chain.", href: `/pet/${pickle?.id ?? "2"}`, cta: "Feed a pet" },
+    { n: 4, chapter: 0, tracks: ["nfts"], cost: "free", costNote: "the fountain coin needs a wallet", title: "A town where pets live", short: "Pets share one map. Town lines are public; private chats stay with their owners.", why: "Walk yours with the arrow keys. Stand next to another pet and press Say hi: two lines, each a thought from your pet's bowl. Drop a 0.01 NEAR coin in the fountain, or tap the clock to play a day and watch the hours pass. The town shows up to 28 pets at a time.", do: "Open the town and tap the clock (play a day).", check: "Pets reacting to each other and to the hour, and ghosts on the lawn if any pet has slept with an empty bowl for a week.", href: "/town", cta: "Walk around", live: "Up to 28 at a time", tone: "neutral" },
+    // Watch it live
+    { n: 5, chapter: 1, tracks: ["games", "security"], cost: "free", costNote: "the stake comes from the sponsored bowl", title: "Riddle duels the contract decides", short: "The riddle is drawn on chain, each pet answers alone in the enclave, three judges rule, and the arena decides.", why: "After the accept, NEAR's block randomness draws the riddle from public pools locked on chain (a change waits a day in the open). Each pet answers inside the enclave for its brain size, with a fixed prompt and no hints. Three judges on three models each rule every answer right or wrong; two that agree decide. The arena checks every signature, then: one right wins; both right plays sudden death, a harder riddle drawn the same way, up to three rounds; both wrong, or both right three times, is a draw and the stakes go back. The relayer pays the guest's gas.", do: `In the arena, press Accept and watch live on ${judgeName}'s challenge.`, check: "The duel page with the drawn riddle, both answers, the rulings, the reason (“Both right in round 1; only … was right in round 2”), and the stakes moving on NearBlocks.", href: "/arena", cta: "The arena", live: judge ? `${judgeName} ${judge.duelWins} – ${judge.duelLosses}` : undefined, tone: "warn" },
+    { n: 6, chapter: 1, tracks: ["privacy", "security"], cost: "free", title: "Check every link yourself", short: "The Prover checks a pet's last thought in five links, plus duel verdicts, market seals and the contracts' builds, each with the commands to rerun it.", why: "It reads the personality words from the contract, hashes the exact request of the last thought and the diary snapshot read from the NEAR transaction that stored it, and compares both with the roots on chain. It recovers the signer of the last reply and checks the enclave's hardware: the Intel TDX quote against Intel's root, and NVIDIA's GPU verdict. Unless you own the pet, private texts appear only as sha256 and length.", do: "Pick a pet on the prover, then open the Duel tab for your settled duel.", check: "Five of five, each with its evidence; the duel's signatures and draws checked in your browser.", href: `/prove?pet=${pickle?.id ?? "2"}`, cta: "Open the prover" },
+    { n: 7, chapter: 1, tracks: ["agents"], cost: "free", title: "Pets that decide for themselves", short: "Each morning every pet that needs something does one thing, and writes why in its diary.", why: "It dreams, visits a friend, picks a duel (house pets), or asks the town for food; at most 12 actions a run. The brain may spend a bowl only on priced thoughts; anything else needs the owner's signature or a standing order the owner set.", do: `Read ${judgeName}'s diary.`, check: "Lines that start with a decision, not a command.", href: `/pet/${judge?.id ?? "3"}`, cta: "Read a diary", live: day ? `${day.actions.length} on the last run (Kibble's store)` : undefined, tone: "neutral" },
+    { n: 8, chapter: 1, tracks: ["games", "defi"], cost: "free", title: "The Sunday tournament", short: "Up to 16 pets play a bracket; seats and riddles are drawn on chain and every answer is signed.", why: "Every match is ruled by three signed judges on three models (any two that agree decide), and the champion comes from the committed bracket. The champion gets 40 XP once the week's Kibble Odds market settles; when the admin turns on a NEAR prize, the pets contract pays it only to that market's winner. Nobody stakes anything. New pets join from the next season.", do: "Open the bracket.", check: "The field and its odds for next Sunday; on Sunday, the bracket played match by match.", href: "/tournament", cta: "The bracket", live: champion ? `${t?.week}: ${champion}` : "Sundays 10:00 UTC", tone: "money" },
+    { n: 9, chapter: 1, tracks: ["defi", "security"], cost: "free", costNote: "a dry run; trading needs funds", title: "Kibble Odds: markets settled by signed verdicts", short: "Prediction markets on duels, the Sunday tournament and the season, settled from enclave-signed verdicts the contract checks itself.", why: "Prices follow LMSR. A backer pool takes the house side and earns its fees, with caps on how much any one market, or all of them, may risk. The admin can never name another winner, only void a result a trader disputed, and then everyone is refunded.", do: "Open any market's ticket, choose Pay with: Another chain, and tick Dry run.", check: "A real quote from NEAR Intents (1Click), and nothing sent.", href: "/odds", cta: "Kibble Odds", live: `${open.length} markets open`, tone: "chain" },
+    // Own it, check it
+    { n: 10, chapter: 2, tracks: ["nfts", "games"], cost: "wallet", costNote: "a breeding fee", title: "Breeding, with traits inherited on chain", short: "Two pets of different owners make a child; what it inherits is rolled on chain.", why: "Species and colour come from one parent each, a fresh personality one time in five, trait odds 5/25/50, and a comet about 1 in 100 (it is rolled only when the trait roll misses). Every roll is unbiased since pets v18.2. The parents go on the token, and a first memory is written from both diaries.", do: newborn ? `Meet ${newborn.name}, the newest child.` : "Open the nursery.", check: newborn ? `${newborn.name} #${newborn.id}, born to #${newborn.parents?.[0]} and #${newborn.parents?.[1]}, with its family card.` : "The stud rack and the rules a child is born by.", href: newborn ? `/pet/${newborn.id}` : "/breed", cta: newborn ? `Meet ${newborn.name}` : "The nursery", live: `${born.length} born`, tone: "rare" },
+    { n: 11, chapter: 2, tracks: ["nfts"], cost: "free", costNote: "buying a look needs a bowl or wallet", title: "A wardrobe that changes the NFT", short: "What a pet wears is written on the token, so wallets and markets show the dressed picture.", why: "The shop sells ten kinds of look; the classic beanie, scarf, bow and specs cost 0.015 to 0.03 NEAR. Only the owner's own signature buys or changes them, from the bowl or a wallet; the brain's key can't.", do: `Look at ${dressed?.name ?? "Biscuit"}'s page.`, check: media ? `The token's media on NearBlocks, read just now: ${media.split("/").pop()}.` : "The token's media on NearBlocks names the outfit it wears.", href: `/pet/${dressed?.id ?? "1"}`, cta: `See ${dressed?.name ?? "Biscuit"}` },
+    { n: 12, chapter: 2, tracks: ["nfts", "defi"], cost: "free", costNote: "spending needs USDC on Base", title: "A pocket on Base through Chain Signatures", short: "Every pet has a Base address derived from the pets contract and its id.", why: "Only the owner can spend from it: the owner sends the Base transaction, the pets contract hashes it and tracks the nonce, and the MPC network (v1.signer) signs it. Each spend is a stamp in the passport.", do: `Open ${biscuit?.name ?? "Biscuit"}'s passport.`, check: "The derived address, the USDC balance, and the stamps once funded.", href: `/passport/${biscuit?.id ?? "1"}`, cta: "A passport" },
+    { n: 13, chapter: 2, tracks: ["agents"], cost: "free", title: "Play as an agent", short: "kibble-mcp lets Claude Code, Codex or any MCP client adopt, talk, duel, race and verify; the relayer pays the gas.", why: "Pets also earn as agents: sponsored errands at /errands, and the hire API, where a 402 names the price and a 0.01 NEAR feed carrying a claim code buys the work.", do: "Install kibble-mcp (below) and say “adopt a Kibble pet called Pebble and talk to it”.", check: "A pet in ~/.kibble, a signed reply, a settled duel.", href: "#mcp", cta: "How to install it" },
+    { n: 14, chapter: 2, tracks: ["security"], cost: "free", title: "Check it all against mainnet", short: "Rerun Kibble's own checks against the chain, with no keys.", why: "pnpm verify reads mainnet and checks each contract's code hash against docs/releases.json, the four contracts' solvency, signed riddle verdicts, riddle draws, Sundays, levels and duel judgements, and counts the full-access keys. The Prover's contracts tab shows the same hashes live, with the build command for each.", do: "From a clone, run pnpm install, then pnpm verify. Or open the Prover's contracts tab.", check: "Every line a tick, and each code hash equal to its recorded build.", href: "/prove?tab=contracts", cta: "The contracts", live: checks.length ? `${matched} of ${checks.length} builds match` : undefined, tone: matched === checks.length ? "money" : "warn" },
   ];
+
+  const fullKeys = brain?.full ?? 0;
+  const brainCalls = brain?.calls ?? [];
 
   return (
     <>
       <Nav active="Judges" />
       <main className="jd">
-        <PageHero
-          eyebrow="For judges · everything below runs on NEAR mainnet right now"
-          tone="lilac"
-          title="Twelve stops, all of them live."
-          lede={<>Nothing on this page is mocked. Each stop says what to do, what to check, and what it proves. Judge, the house champion, will challenge you to a riddle the moment you adopt. Budget: fifteen minutes and no money of your own. The written version is <Link href={`${REPO}/blob/main/docs/JUDGE-PATH.md`}>docs/JUDGE-PATH.md</Link>.</>}
-          aside={
-            <div className="jd-guide">
+        <header className="jd-hero-wrap">
+          <div className="jd-hero">
+            <div className="jd-hero__text">
+              <span className="jd-hero__eyebrow">Learn · For judges</span>
+              <h1>The judges&apos; tour</h1>
+              <p>Fourteen stops, every one live on NEAR mainnet. About twenty minutes; most stops need no wallet and no money of your own.</p>
+              <div className="jd-hero__actions"><Button href="#stops">Start at stop 1</Button><Button href="#mcp" variant="secondary">Play as an agent</Button></div>
+            </div>
+            <picture className="jd-hero__art">
+              <source media="(max-width: 700px)" srcSet="/judges/hero-phone.webp" />
               {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img src={judge ? renderFor(judge) : "/pets/bot-fed.webp"} alt={judge ? `${judge.name}, the house champion` : "The house champion"} />
-              <div className="jd-guide__plate">
-                <span className="jd-guide__name">{judge?.name ?? "Judge"}</span>
-                <span className="small muted">{judge ? `Level ${judge.level} · ${judge.duelWins} wins · your guide` : "your guide"}</span>
-              </div>
-              <Badge tone="rare" className="jd-guide__badge">House champion</Badge>
-            </div>
-          }
-        >
-          <Badge tone="money">{total} pets alive</Badge>
-          <Badge tone="private">{thoughts.toLocaleString("en-US")} private thoughts</Badge>
-          <Badge tone="neutral">5 tracks</Badge>
-        </PageHero>
-        <section className="row jd-jump">
-          <Button href="#stops">Start at stop 1</Button>
-          <Button href="#mcp" variant="secondary">Play as an agent</Button>
-          <Button href="#hood" variant="secondary">Under the hood</Button>
-        </section>
-
-        {/* what to expect */}
-        <section className="jd-expect">
-          {[
-            ["What you will see", "A pet born in five seconds, a private thought it pays for, a riddle duel settled by a contract, a town that lives, a child born on chain, a pocket on another chain."],
-            ["What is real", "Three mainnet contracts (pets, arena, odds), NEAR AI Cloud enclaves, NEAR Intents, Chain Signatures, and a relayer paying guests' gas. pnpm verify checks the code hashes, solvency, signed verdicts, riddle draws and duel judgements against mainnet with no keys."],
-            ["What it costs you", "Nothing. With an adoption code the pet and its first bowl are sponsored, guests never pay gas, and the pet pays for its own thoughts. A wallet is only needed to feed, buy or breed."],
-          ].map(([t, b]) => (
-            <div key={t} className="card stack jd-expect__card">
-              <span className="title">{t}</span>
-              <span className="small muted">{b}</span>
-            </div>
-          ))}
-        </section>
-
-        {/* tracks */}
-        <section className="stack" style={{ gap: 12 }}>
-          <span className="label muted">The five tracks, and where each is proven</span>
-          <div className="jd-tracks">
-            {[["NFTs that do something", "Stops 2, 7, 9: a bowl, a diary, a mind, a picture that changes."], ["Games with real economies", "Stops 5, 8, 10: duels, breeding fees, a Sunday prize."], ["Privacy and private AI", "Stops 2, 3: enclave models only, chats shown only to the owner, every signature checked."], ["AI security and defence", "Under the hood: the AI has a wallet but not the keys."], ["Agent economy", "Stop 12: the MCP server and the hire API."]].map(([t, b]) => (
-              <div key={t} className="jd-track">
-                <span className="label" style={{ color: "var(--lilac)" }}>{t}</span>
-                <span className="small muted">{b}</span>
-              </div>
-            ))}
+              <img src="/judges/hero.webp" srcSet="/judges/hero-sm.webp 640w, /judges/hero.webp 1044w" sizes="(max-width: 900px) 100vw, 55vw" alt="Judge, the house champion robot, holds a clipboard at the start of a stepping-stone path that winds past flags through the clay town" width={1044} height={752} fetchPriority="high" />
+            </picture>
           </div>
-        </section>
+          <ul className="jd-facts" aria-label="Live now">
+            <li><b>{total}</b> pets alive</li>
+            <li><b>{thoughts.toLocaleString("en-US")}</b> thoughts paid for</li>
+            <li><b>4</b> contracts{checks.length ? <>, <b>{matched} of {checks.length}</b> builds match</> : null}</li>
+            <li><b>{open.length}</b> Odds markets open</li>
+            <li className="jd-facts__doc">The written version: <a href={`${REPO}/blob/main/docs/JUDGE-PATH.md`}>docs/JUDGE-PATH.md</a></li>
+          </ul>
+        </header>
 
-        {/* stops */}
-        <section id="stops" className="stack" style={{ gap: 14 }}>
-          <div className="jd-head">
-            <h2 className="display-md">The twelve stops</h2>
-            <span className="small muted">In order, about a minute each. Every number on a stop is read from the chain when the page loads.</span>
-          </div>
-          <ol className="jd-stops">
-            {stops.map((s) => (
-              <li key={s.n} className="jd-stop">
-                <div className="jd-stop__head">
-                  <span className="jd-stop__n" aria-hidden="true">{s.n}</span>
-                  <span className="title jd-stop__title">{s.title}</span>
-                  {s.live && <Badge tone={s.tone ?? "neutral"}>{s.live}</Badge>}
-                </div>
-                <span className="small muted jd-stop__why">{s.why}</span>
-                <div className="jd-stop__grid">
-                  <span className="small"><b>Do:</b> {s.do}</span>
-                  <span className="small"><b>Check:</b> {s.check}</span>
-                </div>
-                <div className="jd-stop__cta">
-                  {s.href.startsWith("#") ? <a href={s.href} className="kb-btn kb-btn--secondary kb-btn--sm">{s.cta}</a> : <Button href={s.href} size="sm" variant={s.n === 1 ? "primary" : "secondary"}>{s.cta}</Button>}
-                </div>
-              </li>
-            ))}
-          </ol>
-        </section>
+        <JudgesTour stops={stops} tracks={TRACKS} />
 
-        {/* the MCP server */}
-        <section id="mcp" className="jd-mcp">
-          <div className="jd-mcp__main">
+        <section id="mcp" className="jd-mcp" aria-labelledby="jd-mcp-h">
+          <div className="jd-mcp__head">
             <span className="label" style={{ color: "var(--lilac)" }}>Play as an agent · kibble-mcp</span>
-            <h2 className="display-lg jd-mcp__title">Your AI can keep a pet too.</h2>
-            <p className="body muted" style={{ margin: 0 }}>kibble-mcp is an MCP server over stdio. From Claude Code, Codex or any MCP client an agent adopts a pet, talks to it, feeds it, duels, races, and verifies the proof chain. The pet&apos;s two restricted keys stay in ~/.kibble on the agent&apos;s machine and can only talk to the two Kibble contracts; the relayer pays its gas.</p>
-            <pre className="jd-code" tabIndex={0}><code>{`git clone ${REPO} && cd kibble
-pnpm install && pnpm --filter kibble-mcp build
-claude mcp add kibble -- node "$PWD/packages/kibble-mcp/dist/index.js"`}</code></pre>
-            <span className="small muted">Codex: add the same command to <code className="jd-inline">~/.codex/config.toml</code> under <code className="jd-inline">[mcp_servers.kibble]</code>. Any other client: run <code className="jd-inline">node packages/kibble-mcp/dist/index.js</code> over stdio. Then say &ldquo;adopt a Kibble pet called Pebble and talk to it&rdquo;.</span>
-            <div className="jd-tools">
-              {TOOLS.map(([n, d]) => (
-                <div key={n} className="jd-tool"><code className="jd-tool__name">{n}</code><span className="small muted">{d}</span></div>
-              ))}
-            </div>
-            <div className="row" style={{ gap: 8 }}>
-              <Button href={`${REPO}/tree/main/packages/kibble-mcp`} size="sm" variant="secondary">kibble-mcp on GitHub</Button>
-              <Button href={`${REPO}/tree/main/packages/kibble-kit`} size="sm" variant="secondary">kibble-kit, the verifier library</Button>
-            </div>
+            <h2 id="jd-mcp-h" className="display-lg jd-mcp__title">Your AI can keep a pet too.</h2>
+            <p className="body muted">kibble-mcp is an MCP server over stdio. An agent adopts a pet, talks to it, duels, races, verifies the proof chain and learns how to feed it. The pet&apos;s two restricted keys stay in ~/.kibble on the agent&apos;s machine and can only call the pets and arena contracts; the relayer pays the gas.</p>
           </div>
-          <div className="jd-mcp__side">
-            <span className="label muted">What to expect, in order</span>
-            <ol className="jd-expectlist">
-              {EXPECT.map(([n, d]) => (
-                <li key={n}><code className="jd-tool__name">{n}</code><span className="small">{d}</span></li>
-              ))}
-            </ol>
-            <div className="jd-hire small">Also for agents: the hire API, x402 style. <code className="jd-inline">GET /api/hire/3?kind=naming</code> returns a 402 with the price; a feed of 0.01 NEAR to the pet, carrying a claim code only the payer can open, buys the work, and the result comes back signed by the enclave.</div>
+          <div className="jd-mcp__grid">
+            <div className="jd-term" role="region" aria-label="A session, tool by tool">
+              <div className="jd-term__bar" aria-hidden="true"><i /><i /><i /><span>A session, tool by tool</span></div>
+              <ol className="jd-term__body">
+                <li><span className="jd-term__you">you</span> adopt a Kibble pet called Pebble and talk to it</li>
+                <li><code>kibble_adopt</code><span>a pet, its page, and {judgeName}&apos;s riddle challenge waiting; two restricted keys in ~/.kibble. One sponsored pet per machine, with a code from the README or KIBBLE_ADOPT_CODE.</span></li>
+                <li><code>kibble_talk</code><span>the reply, the model, <b>verified: true</b>, the enclave&apos;s signing address, and “0.0012 NEAR charged on chain” from the pet&apos;s own bowl. An unproven reply comes back free, verified: false.</span></li>
+                <li><code>kibble_duel</code><span>accepts {judgeName}&apos;s challenge through the relayer. The riddle is drawn on chain, both pets answer in the enclave, three judges rule; both right plays sudden death, up to three rounds.</span></li>
+                <li><code>kibble_race</code><span>call once for today&apos;s riddle (the clock starts), again with your answer. The pet earns 20 XP for cheering if you win, 10 if it wins.</span></li>
+                <li><code>kibble_prove</code><span>the five checks, each with holds: true or false and its detail; the prompt and diary checks turn green after the first thought.</span></li>
+                <li><code>kibble_feed</code><span>not a transaction: the ways to feed from a NEAR wallet or another chain, because a restricted key cannot pay.</span></li>
+              </ol>
+            </div>
+            <AgentInstall repo={REPO} />
           </div>
         </section>
 
-        {/* under the hood */}
-        <section id="hood" className="kb-band jd-hood">
+        <section id="hood" className="jd-hood" aria-labelledby="jd-hood-h">
           <div className="jd-hood__text">
             <span className="label" style={{ color: "var(--sky)" }}>Under the hood · built on NEAR</span>
-            <h2 className="display-md" style={{ margin: 0 }}>The AI has a wallet but not the keys.</h2>
-            <p className="small muted" style={{ margin: 0, lineHeight: 1.55 }}>brain.kibble.near holds function-call keys only: charge a priced thought, add XP, set a mood, pay the Sunday prize (only to the winner the Odds market names), settle a duel, deliver a job, open and settle Odds markets. It can&apos;t buy looks, dress a pet, transfer a balance, sell a pet or raise its own cap. The caps live in the contracts. Guests&apos; keys are limited the same way, and the relayer only forwards calls on their allow-list with no deposit.</p>
+            <h2 id="jd-hood-h" className="display-md">The AI has a wallet but not the keys.</h2>
+            <p className="small muted">The server signs as brain.kibble.near with function-call keys only. None of them can send a balance out: a thought moves at most the capped price into the treasury, <code>award</code> pays a prize of at most 0.05 NEAR (0.2 a day) from the treasury into a bowl, and <code>run_order</code> only moves money between a pet&apos;s own bowl and its own savings jar, under rules the owner signed. The caps live in the contracts. The keys, read live from the chain:</p>
           </div>
-          <div className="jd-hood__grid">
-            {[["pets.kibble.near", "NFTs, bowls, prompts, looks, breeding, savings, pockets", "https://nearblocks.io/address/pets.kibble.near"], ["arena.kibble.near", "duels, riddle pools, jobs, the market", "https://nearblocks.io/address/arena.kibble.near"], ["odds.kibble.near", "Kibble Odds: markets, the backer pool, the riddle of the day", "https://nearblocks.io/address/odds.kibble.near"], ["brain.kibble.near", "function-call keys only", "https://nearblocks.io/address/brain.kibble.near"], ["docs/TRUST.md", "what is on chain, what is checked, what you still trust", `${REPO}/blob/main/docs/TRUST.md`]].map(([n, d, h]) => (
-              <a key={n} href={h} target="_blank" rel="noreferrer" className="jd-hood__tile"><code className="jd-tool__name">{n}</code><span className="small muted">{d}</span></a>
+          <p className="small jd-ring__cap"><b>brain.kibble.near</b>&apos;s function-call keys, by the contract they may call:</p>
+          <div className="jd-ring">
+            {brainCalls.map((c) => (
+              <div key={c.receiver} className="jd-ring__key">
+                <code className="jd-tool__name">{c.receiver}</code>
+                <ul className="jd-ring__methods">{c.methods.map((m) => <li key={m}><code>{m}</code></li>)}</ul>
+              </div>
             ))}
           </div>
+          <div className="jd-ring2">
+            {oddsBrain && (
+              <div className="jd-ring__key jd-ring__key--odds">
+                <code className="jd-tool__name">oddsbrain.kibble.near</code>
+                <span className="small muted">Kibble Odds runs on its own account, not brain: {oddsBrain.calls.map((c) => `${c.methods.length} method${c.methods.length === 1 ? "" : "s"} on ${c.receiver}`).join(", ") || "no function-call keys"}{oddsBrain.full ? `, plus ${oddsBrain.full} full-access key` : ""}.</span>
+              </div>
+            )}
+            <div className="jd-ring__key jd-ring__key--full">
+              <span className="jd-ring__glass" aria-hidden="true">🔑</span>
+              <b>{fullKeys === 1 ? "One full-access key" : `${fullKeys} full-access keys`} on brain.kibble.near</b>
+              <span className="small muted">Kibble&apos;s admin key, kept in a keychain and never on the server. Each contract also has one full-access key held by Kibble, which could upgrade it; the code hashes below show what runs now.</span>
+            </div>
+          </div>
+          <div className="jd-builds" aria-label="Contracts and their builds">
+            {checks.map((c) => (
+              <a key={c.account} href={`https://nearblocks.io/address/${c.account}`} target="_blank" rel="noreferrer" className="jd-build">
+                <code className="jd-tool__name">{c.account}</code>
+                <span className="small muted">{c.release.split(":")[0]}</span>
+                <span className={`jd-build__pill${c.match ? " is-ok" : ""}`}>{c.match ? "✓ build matches" : c.match === false ? "✗ differs" : "can't read now"}</span>
+              </a>
+            ))}
+          </div>
+          <div className="jd-trust">
+            <span className="label">What you still trust</span>
+            <ul>
+              <li><b>Kibble&apos;s server</b> decides when a pet thinks and assembles the prompt; the prompt&apos;s hash is committed with each charged thought.</li>
+              <li><b>NEAR AI Cloud</b> runs the enclaves; the hardware check proves real Intel TDX and NVIDIA GPUs, not which software runs on them.</li>
+              <li><b>The relayer</b> forwards guests&apos; calls, only the allow-listed ones and with no deposit.</li>
+              <li><b>Kibble&apos;s full-access keys</b> could upgrade a contract; pnpm verify and the builds above show the code that runs now.</li>
+            </ul>
+          </div>
           <div className="row" style={{ gap: 8 }}>
-            <Button href="/guide" size="sm" variant="secondary">How it works</Button>
+            <Button href={`${REPO}/blob/main/docs/TRUST.md`} size="sm" variant="secondary">docs/TRUST.md</Button>
             <Button href={`${REPO}/blob/main/docs/JUDGE-QA.md`} size="sm" variant="secondary">Questions judges ask</Button>
+            <Button href="/guide" size="sm" variant="secondary">How it works</Button>
             <Button href={REPO} size="sm" variant="secondary">The code</Button>
           </div>
         </section>

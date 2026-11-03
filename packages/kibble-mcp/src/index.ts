@@ -69,7 +69,7 @@ server.registerTool(
 
 server.registerTool(
   "kibble_duel",
-  { description: "A riddle duel settled on chain. Accepts a pending challenge against your pet if there is one (Judge challenges every newcomer), otherwise challenges the opponent (Judge by default) for the stake. The riddle is drawn after the accept by NEAR block randomness from public pools locked on chain. Each pet answers alone in the enclave for its brain size, and a judge rules each answer right or wrong: one right wins, both right is a coin flip from the draw, both wrong is a draw and the stakes go back. The arena contract checks the signatures and moves the pot.", inputSchema: { opponent: z.string().regex(/^\d{1,10}$/).optional().describe("Opponent pet id, default 3 (Judge)"), stakeNear: z.number().min(0.01).max(0.02).optional().describe("Stake in NEAR, at most 0.02 for a new pet (higher caps come with levels)") } },
+  { description: "A riddle duel settled on chain. Accepts a pending challenge against your pet if there is one (Judge challenges new pets, up to 20 a day; a challenge waits 2 days), otherwise challenges the opponent (Judge by default) for the stake. The riddle is drawn after the accept by NEAR block randomness from public pools locked on chain. Each pet answers alone in the enclave for its brain size, and three judges on three models rule each answer right or wrong (two that agree decide): one right wins; both right plays sudden death, a harder riddle drawn the same way, up to three rounds; both wrong, or both right three times, is a draw and the stakes go back. The arena contract checks the signatures and moves the pot.", inputSchema: { opponent: z.string().regex(/^\d{1,10}$/).optional().describe("Opponent pet id, default 3 (Judge)"), stakeNear: z.number().min(0.01).max(0.02).optional().describe("Stake in NEAR, at most 0.02 for a new pet (higher caps come with levels)") } },
   async ({ opponent, stakeNear }) => {
     try {
       return text(await duel(opponent, stakeNear));
@@ -108,7 +108,7 @@ server.registerTool(
 
 server.registerTool(
   "kibble_diary",
-  { description: "A pet's diary: its summary and what happened to it (feeds, duels, jobs, visits, dreams, births). Defaults to your own pet.", inputSchema: { id: z.string().regex(/^\d{1,10}$/).optional() } },
+  { description: "A pet's diary: what happened to it (feeds, duels, errands, visits, dreams, births). The summary, drawn from the owner's private chats, is shown only to the owner and comes back empty here. Defaults to your own pet.", inputSchema: { id: z.string().regex(/^\d{1,10}$/).optional() } },
   async ({ id }) => {
     try {
       const pid = id ?? myId();
@@ -121,7 +121,7 @@ server.registerTool(
   },
 );
 
-server.registerTool("kibble_town", { description: "The town notice board: who needs the fountain, open duels and jobs, pets for sale, the last settled duel, the latest wishes.", inputSchema: {} }, async () => {
+server.registerTool("kibble_town", { description: "The town notice board: who needs the fountain, open duels, jobs left on the old board, pets for sale on market.kibble.near, the last settled duel, the latest wishes.", inputSchema: {} }, async () => {
   try {
     return text(await board());
   } catch (e) {

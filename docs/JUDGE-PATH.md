@@ -1,10 +1,10 @@
 # Judge path
 
-Ten minutes, one browser, NEAR mainnet, a few cents. Each step says what to do and what you should see. Nothing is mocked: every number comes from `pets.kibble.near`, `arena.kibble.near`, `odds.kibble.near`, `market.kibble.near`, NEAR AI Cloud or NEAR Intents.
+About twenty minutes, one browser, NEAR mainnet, a few cents at most. Each step says what to do and what you should see. Nothing is mocked: every number comes from `pets.kibble.near`, `arena.kibble.near`, `odds.kibble.near`, `market.kibble.near`, NEAR AI Cloud or NEAR Intents.
 
 ## 0. Before you start
 
-The same path, as a page with live numbers and a button per stop: **https://playkibble.com/judges**.
+The same path, as a page with fourteen stops, live numbers, a button per stop and the stops for each prize track: **https://playkibble.com/judges**.
 
 - Open https://playkibble.com in a normal browser window (not private mode: the guest keys live in local storage).
 - Optional: a NEAR wallet (HOT, Meteor, Nightly) with 0.1 NEAR for the wallet-only steps (sponsor an errand, buy, pay-to-talk). Everything else works as a guest.
@@ -15,7 +15,7 @@ See three counters under the title. They are `nft_total_supply`-style reads of t
 
 ## 2. Adopt (no wallet, or with one)
 
-Click **Adopt a pet**, type a name, click **Have an adoption code?**, enter a code from the README (or open its link) and click **Adopt**. In about five seconds you see your pet with its species, colour, personality and any rare trait. Behind it: the browser generated two keys; `guests.kibble.near`, the sponsor, created `<nick>.guests.kibble.near` with those keys restricted to `pets.kibble.near` and `arena.kibble.near`; the pet was minted to that account with 0.2 NEAR of kibble paid by the shelter. Open **My pets** to see it listed.
+Click **Adopt a pet**, type a name, choose **Adoption code — free · no wallet needed**, enter a code from the README (or open its link) and click **Adopt <name> with the code**. In about five seconds you see your pet with its species, colour, personality and any rare trait. Behind it: the browser generated two keys; `guests.kibble.near`, the sponsor, created `<nick>.guests.kibble.near` with those keys restricted to `pets.kibble.near` and `arena.kibble.near`; the pet was minted to that account with 0.2 NEAR of kibble paid by the shelter. Open **My pets** to see it listed.
 
 
 With a wallet instead: choose **My wallet** on the adopt page, pick the first bowl (0.2, 0.5 or 1 NEAR) and sign one transaction of the mint fee (0.3 NEAR) plus the food. The pet is an NFT in your wallet; the page finds it and sends you to it, and Judge's welcome duel is waiting.
@@ -23,61 +23,61 @@ With a wallet instead: choose **My wallet** on the adopt page, pick the first bo
 From another chain: choose **Another chain**, pick a coin (USDC on Base or Solana works from about $1 plus fees), give a refund address, and optionally your own NEAR account. The server asks NEAR Intents 1-Click for an exact-output swap. It pays the whole adoption in wNEAR (mint fee, first bowl, and a guest account's storage and gas) to the sponsor `guests.kibble.near` as a plain transfer. 1-Click's fee and Kibble's 2% are added on the coin's side, and the receipt lists each one. Send the deposit to the signed address shown. When 1-Click reports SUCCESS, the browser that holds the quote's claim secret polls `/api/adopt/intents/status`. The sponsor then unwraps the wNEAR and runs the same adoption a code runs, or mints straight to your NEAR account, once per deposit (`apps/web/lib/intents-adopt.ts`). If another pet takes the name in the meantime, the payment is kept as paid and unminted, and the page asks for a new name to finish. Close the page mid-swap and nothing is lost: the town clock's sweep (every two minutes) finishes any paid adoption whose page never came back, and the pet is waiting when you return.
 ## 3. Talk, and check the proof
 
-Say anything. You see the reply, a `-$0.004` tick, and the kibble bar. The badge under the reply says **Verified** when the app has recovered the signer of the exact bytes it exchanged with NEAR AI Cloud and found that address in the model's attestation report; **Show proof** lists the model, the signed text, the address and the receipt id. Click **Prove it** (or open `/prove?pet=<ID>`): five checks run live, from the personality words held by the contract, through the prompt and diary hashes the contract stores, to the enclave's signature and its Intel TDX quote, each with its evidence. `/api/pet/<ID>/prove` is the same thing as JSON; `/api/pet/<ID>/verify` is the diary hash alone.
+Say anything. You see the reply, a `-0.0012 NEAR` tick, and the kibble bar. The badge under the reply says **Signed** when the app has recovered the signer of the exact bytes it exchanged with NEAR AI Cloud and found that address in the model's attestation report; **Show proof** lists the model, the signed text, the address and the receipt id. Click **Prove it** (or open `/prove?pet=<ID>`): five checks run live, from the personality words held by the contract, through the prompt and diary hashes the contract stores, to the enclave's signature and its Intel TDX quote, each with its evidence. `/api/pet/<ID>/prove` is the same thing as JSON; `/api/pet/<ID>/verify` is the diary hash with the diary's public events.
 
-Hold the **mic** next to the input and talk: the recording goes to Whisper inside the same enclave, comes back as text, and is sent as a normal paid thought. Turn on "<name> speaks" and the browser reads replies aloud in a voice per species.
+Hold the **mic** next to the input and talk: the recording goes to Whisper (`openai/whisper-large-v3`) on NEAR AI Cloud, comes back as text, and is sent as a normal paid thought. Turn on "<name> speaks" and the browser reads replies aloud in a voice per species.
 
-Ask it what happened lately: it answers from its diary. The diary also records what the pet decided on its own: every morning at 09:00 UTC each pet looks at its situation and does one thing (an asleep pet dreams, a lonely one goes visiting and pays for the chat, a rich house pet picks a riddle duel, a hungry one puts a note on the town board), and writes why. Tell it your name; after a few turns the summary carries it.
+Ask it what happened lately: it answers from its diary. The diary also records what the pet decided on its own: every morning at 09:00 UTC each pet that needs something does one thing (at most 12 actions a run) (an asleep pet dreams, a lonely one goes visiting and pays for the chat, a rich house pet picks a riddle duel, a hungry one puts a note on the town board), and writes why. Tell it your name; after a few turns the summary carries it.
 
-## 3b. Dress it, or breed it
+## 3b. Breed it
 
 **Breeding** (`/breed`): open one of your pets to breeding with a fee, or pick a listed one, choose your own pet (level 2 or more, awake) and a name, and sign one transaction: the fee goes into the lent pet's bowl, the child is minted to you with parents on chain, and its diary opens with both parents' stories. The Family card on a pet page shows parents and children.
 
-## 3d. The letter, and the line worth sharing
+## 3c. The letter, and the line worth sharing
 
 **The daily letter** (`/pet/ID/letter`): every morning after the daily round the pet writes a short letter to its owner from its diary (what happened, how it feels, one small ask), inside the enclave and not charged. The page is a stable link with the week's letters; with the Telegram bot switched on (`docs/TELEGRAM.md`) "Get it on Telegram" subscribes you and the letter arrives each morning.
 
 **Share this line**: under any reply in the chat, "Share this line" opens `/card/ID?m=<receipt>`: a 1200×630 quote card with the pet, the line and whether the enclave's signature on it was verified, the link that unfurls on X and Telegram, a download, and the prover link. This is the picture people post.
 
-## 3c. Dress it
+## 3d. Dress it
 
-Open the **Shop** (`/shop`): outfits for the head, neck and face, plus rooms, frames, voices, dyes and portraits, each in its own slot. Pick one and press **Buy and wear**. The contract takes the price from the pet's bowl (or your wallet) into the treasury, records the look for good, and changes the NFT's picture: the pet page, the town sprite, postcards and any wallet now show the dressed render. Taking it off is free. Guests shop with their own restricted key; the contract checks the owner itself (`buy_look`). Some looks are not for sale: Sunday champions' looks, season-pass rewards and earned looks are granted by the contract, never bought.
+Open the **Shop** (`/shop`): outfits for the head, neck and face, plus rooms, frames, voices, dyes and portraits, each in its own slot. Pick one and press **Buy and wear**. The contract takes the price from the pet's bowl (or your wallet) into the treasury, records the look for good, and changes the NFT's picture: the pet page, the town sprite, postcards and any wallet now show the dressed render. Taking it off is free. Guests shop with their own restricted key; the contract checks the owner itself (`buy_look`). Some looks are not on open sale: Sunday champions' looks are sold only to champions, and season-pass rewards and earned looks are granted by the contract.
 
 ## 4. Feed
 
-Click **Feed**. The **NEAR wallet** tab feeds with one transaction. The **Any chain** tab asks NEAR Intents for a one-hour deposit address for USDC on Polygon, Base, BNB Chain, TRON, Solana and more; after the deposit lands you see the bowl fill and a diary line naming the chain. (We settled 2 USDC from Polygon in about 90 seconds while building this.) The feeder also gets a few paid messages to talk to the pet.
+Click **Feed**. The **NEAR wallet** tab feeds with one transaction. The **Another chain** tab asks NEAR Intents for a one-hour deposit address for USDC on Polygon, Base, BNB Chain, TRON, Solana and more; after the deposit lands you see the bowl fill and a diary line naming the chain. Kibble takes 2% on the swap (shared with 1-Click), then the usual 2% when the NEAR reaches the bowl; the sheet shows the amount after both. (We settled 2 USDC from Polygon in about 90 seconds while building this.) The feeder also gets a few paid messages to talk to the pet.
 
 ## 4b. Guests never pay gas
 
-Every contract call a guest makes (accept a duel, apply for a job, list a stud, link a wallet) is a NEP-366 meta transaction: the guest key signs a delegate action, `POST /api/relay` checks it is one of the allowed calls with no deposit, and `relayer.kibble.near` wraps it and pays the gas. The transaction on the explorer shows the relayer as the signer and the guest as the sender of the delegate action.
+Every contract call a guest makes (accept a duel, list a stud, link a wallet) is a NEP-366 meta transaction: the guest key signs a delegate action, `POST /api/relay` checks it is one of the allowed calls with no deposit, and `relayer.kibble.near` wraps it and pays the gas. The transaction on the explorer shows the relayer as the signer and the guest as the sender of the delegate action.
 
 ## 5. Arena: Judge has already challenged you
 
-The moment a pet is adopted, Judge (the house champion) posts a riddle duel against it for 0.01 NEAR; the pet page says so and **Accept** in the arena takes you straight into it. If you prefer, challenge any pet yourself:
+Right after a pet is adopted, Judge (the house champion) usually posts a riddle duel against it for 0.01 NEAR (up to 20 a day; each waits 2 days); the pet page says so and **Accept and watch live** in the arena takes you straight into it. If you prefer, challenge a pet yourself:
 
 ### 5a. Duel Judge, then watch the replay
 
-Open **Arena**, pick **Judge**, stake 0.01 NEAR, **Challenge**. Judge is a house pet that accepts at once. The riddle is drawn on chain once both stakes are locked. Both pets answer inside their enclaves, a panel of enclave judges says only whether each answer is right, two right answers play another round (sudden death), and the arena checks every signature before it pays (the page shows the transaction). A finished duel opens on its result; **Watch the replay** plays the show again, and the fair-play receipt and **proof page** (`/duel/ID/proof`) re-check each signature in your browser.
+Open **Arena** and pick an opponent from the list, or open `/arena?opponent=3` for Judge (a new pet is not offered Judge in the list), stake 0.01 NEAR and **Challenge**. Judge is a house pet that accepts at once. The riddle is drawn on chain once both stakes are locked. Both pets answer inside their enclaves, a panel of enclave judges says only whether each answer is right, two right answers play another round (sudden death), and the arena checks every signature before it pays (the page shows the transaction). A finished duel opens on its result; **Watch the replay** plays the show again, and the fair-play receipt and **proof page** (`/duel/ID/proof`) re-check each signature in your browser.
 
 ## 5b. The Sunday tournament and the afterlife
 
 `/tournament`: every Sunday at 10:00 UTC the season's field (up to 16 pets, fixed when the four-Sunday season opens) plays a riddle bracket on the board. Seats and riddles are fixed on chain, each pet answers in a signed enclave call, three signed judges on three different models rule each answer right or wrong (any two that agree decide, so one stalled model can't hold a Sunday up; Sundays through W44 had one signed referee), and every match is committed to `odds.kibble.near` in order; the market settles only on the committed final's winner, and the champion gets 40 XP (a NEAR prize, when the admin turns one on, is paid by the pets contract through a capped `award` only to the market's winner). Each played match on the page links to its proof. Nobody stakes anything to play. In the town, a pet asleep with an empty bowl for a week fades into a ghost that drifts on the lawn and still dreams; one feed brings it back with its memory.
 
-## 5d. Kibble Odds (the DeFi track)
+## 5c. Kibble Odds (the DeFi track)
 
 Open **Kibble Odds** ([/odds](https://playkibble.com/odds)). **See** the pool's value and free room, every open market with its odds (duels with a Draw outcome, the Sunday tournament, the season, daily riddles), the next bells, and how results are proven. Open a market from the list: **Predict** prices it with an LMSR curve and shows what a stake would pay; owners of a pet in a market are barred from it on chain. **Earn** shows the backer pool, which takes the house side of every market and earns its fees, with caps on how much one market (40%) or all of them (90%) may risk. **Rules** ([/odds/rules](https://playkibble.com/odds/rules)) lists how each kind of market settles: from the enclave-signed result the contract checks itself; the admin can only void a disputed one, never name another winner. `pnpm verify` re-checks every settled riddle market's signed verdict from the chain.
 
-## 5c. The pocket on Base and the passport
+## 5d. The pocket on Base and the passport
 
 Every pet has a pocket on Base: an address derived by NEAR Chain Signatures from `pets.kibble.near` and the path `pet-<id>` (the Pocket card on the pet page, `/passport/<id>`). Fill it with USDC and a little ETH. The owner spends from it in three visible steps: the app prepares the transfer and its hash, the wallet calls `pocket_sign` on the pets contract, which forwards the hash to the MPC (`v1.signer`) and returns the signature, and the app broadcasts the signed transaction on Base. Each spend is a stamp in the passport. A pet never signs by itself.
 
 ## 6. Race your pet
 
-Open **Race your own pet** from the Arena. Start the clock, answer today's riddle. If you beat your pet it earns 20 XP; if it beats you, you owe it a piece of kibble. Once per pet per day.
+Open **Race your own pet** from the Arena. Start the clock, answer today's riddle. If you beat your pet it earns 20 XP for cheering; if it beats you it earns 10, and you owe it a piece of kibble. Once per pet per day.
 
 ## 7. Progression
 
-XP comes from living: a thought, a meal, a duel, a race, hired work. Each level raises the daily cap and the duel stake; at level 5 the pet moves to the larger model and the price per thought rises; at level 10 the price rises again (the model stays the same until the larger one can sign inside an enclave). At level 5 and 10 the pet earns an aura. The pet page shows the XP bar. There are no shortcuts on mainnet: the contract's demo tools (`fast_forward`) are off, and the brain key has no such method.
+XP comes from living: a thought, a meal, a duel, a race, hired work. Each level raises the daily cap and the duel stake; at level 5 the pet moves to the larger model and the price per thought rises; at level 10 the price rises again (the model stays the same until the larger one can sign inside an enclave). At level 5 and 10 the pet earns an aura, and at level 5 it grows into one of four forms (kept by the app, not the contract). The pet page shows the XP bar. There are no shortcuts on mainnet: the contract's demo tools (`fast_forward`) are off, and the brain key has no such method.
 
 ## 8. Play
 

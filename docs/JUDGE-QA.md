@@ -1,10 +1,10 @@
 # Questions a judge will ask, and the honest answers
 
-Ten questions we expect, answered the way we would answer them live. Each answer points at where to look.
+Twelve questions we expect, answered the way we would answer them live. Each answer points at where to look.
 
 ## 1. The AI has a wallet. What stops it from running off with the money?
 
-It never holds the keys that could. `brain.kibble.near` carries function-call keys limited to `charge_inference`, `add_xp`, `set_mood`, `fast_forward`, `dress_for` and `award` (a treasury prize, at most 0.05 NEAR a time and 0.2 NEAR a day, never from a pet\'s bowl) on `pets.kibble.near`, and `settle_duel` and `deliver` on `arena.kibble.near`. There is no method it can call that transfers a balance to an account, lists a pet, buys one or changes a cap. The demo "starve" tool (`fast_forward` with drain) does not take a pet's money either: it moves it into the pet's own pantry on the contract, and the next feed puts it back. `charge_inference` moves one thought's price (0.0012, 0.0018 or 0.003 NEAR by the pet's brain size) from the pet's own bowl to the treasury and refuses past the daily cap, which is `0.04 + 0.02 × (level − 1)` NEAR, capped at 1 NEAR, and lives in the contract. Check the keys yourself on [NearBlocks](https://nearblocks.io/address/brain.kibble.near?tab=accesskeys); the cap logic is in `contracts/pets/src/policy.rs`.
+It never holds the keys that could. The server signs as `brain.kibble.near` with function-call keys only: `charge_inference`, `add_xp`, `award` (a treasury prize, at most 0.05 NEAR a time and 0.2 NEAR a day, never from a pet's bowl), `hold_for_market`, `grant_look`, `grant_earned` and `run_order` on `pets.kibble.near`; `settle_duel`, `deliver`, `commit_duel_riddle`, `settle_duel_signed`, `draw_duel_riddle`, `hold_duel_draw`, `propose_riddle_pools`, `run_feed`, `retry_tip` and `auto_accept` on `arena.kibble.near`; and `fs_store` on itself. None of them transfers a balance to an account, lists or buys a pet, or changes a cap. `run_order` only moves money between a pet's own bowl and its own savings jar, under rules the owner signed (`contracts/pets/src/orders.rs`). `charge_inference` moves one thought's price (0.0012, 0.0018 or 0.003 NEAR by the pet's brain size) from the pet's own bowl to the treasury and refuses past the daily cap, which is `0.04 + 0.02 × (level − 1)` NEAR, capped at 1 NEAR, and lives in the contract. The account also holds one full-access key: Kibble's admin key, kept in a keychain and never on the server. Kibble Odds runs on its own account, `oddsbrain.kibble.near`. The demo tools are off on mainnet (`testnet_tools: false`). Check the keys yourself on [NearBlocks](https://nearblocks.io/address/brain.kibble.near?tab=accesskeys) or under the hood on [/judges](https://playkibble.com/judges#hood), which reads them live; the cap logic is in `contracts/pets/src/policy.rs`.
 
 ## 2. Is the inference really private? From whom?
 
@@ -12,26 +12,26 @@ From the machines that run the model, and from everyone but the pet's owner. Pet
 
 ## 3. How do I know the pet's memory is real and not edited?
 
-The diary is public (`/api/pet/ID/diary`). Its canonical JSON is hashed and the hash is written to the pets contract as `memory_root` with every charged thought. `/api/pet/ID/verify` recomputes the hash and compares it with the chain, and returns `matches: true` or `false`. If we edited a diary after the fact, the next verify would fail until a new thought committed the new hash, and the diary's fold events show the hash before and after each summary.
+Each charged thought publishes a diary snapshot on NEARFS: the diary events, the tricks, the previous root, and the summary and the conversation by hash only, so nothing a person said is published. `memory_root` on the pets contract is the snapshot's sha256, `memory_cid` the CID the contract builds from that root, and `prev_root` chains each commitment to the one before (`memory_snapshot_of`). The Prover reads the snapshot's bytes from the NEAR transaction that stored them, hashes them and compares the root on chain. If we edited a diary after the fact, its hash would no longer match the root the last thought committed. Older roots verify under the v1 rules (`docs/TRUST.md`).
 
 ## 4. Why does feeding from Polygon work, and what did it cost?
 
-NEAR Intents 1-Click gives a one-hour deposit address for the asset you choose; the swap delivers wNEAR to `pets.kibble.near` with `ft_transfer_call` and the pet id in the message; `ft_on_transfer` credits the bowl and unwraps. We settled 2 USDC from Polygon in about 90 seconds while building; the feed shows up as a diary line naming the chain. Fees: 2% to the treasury on every feed, plus the Intents swap spread. Code: `apps/web/lib/intents.ts` and `ft_on_transfer` in `contracts/pets/src/lib.rs`.
+NEAR Intents 1-Click gives a one-hour deposit address for the asset you choose; the swap delivers wNEAR to `pets.kibble.near` with `ft_transfer_call` and the pet id in the message; `ft_on_transfer` credits the bowl and unwraps. We settled 2 USDC from Polygon in about 90 seconds while building; the feed shows up as a diary line naming the chain. Fees: from another chain Kibble takes a 2% app fee on the swap (collected and shared by 1-Click), then 2% to the treasury when the NEAR reaches the bowl, as on every feed; the feed sheet shows the amount after both. Code: `apps/web/lib/intents.ts` and `ft_on_transfer` in `contracts/pets/src/lib.rs`.
 
 ## 5. What can the operator do, and not do?
 
-The server holds no full-access key to any account with pets' money: the brain's keys are function-call keys, the house account's server key can only create and accept duels, and guest accounts are created by `guests.kibble.near`, a sponsor that holds a few NEAR at a time.
+The server holds no full-access key to any account with pets' money (the brain's one full-access key is Kibble's admin key, kept in a keychain): the brain's keys are function-call keys, the house account's server key can only create and accept duels, and guest accounts are created by `guests.kibble.near`, a sponsor that holds a few NEAR at a time.
 
 
-Can: set the mint fee, minimum first bowl, feed fee, base URI and the brain and arena accounts; withdraw the two treasuries; use the demo tools (`fast_forward`) while `testnet_tools` is true; top up the brain and the sponsor. Cannot: move a pet's balance, transfer a pet, read a conversation, or change a diary without the verify check failing. All of it is on the owner's room (`/admin`, admin wallet only) with the balances and a note of what each key can do.
+Can: change the pets config (mint fee, minimum first bowl, feed fee, base URI, the brain account), but only in the open: `set_config` is announced on chain and applies a day later (`config_pending`, `apply_config`); withdraw the treasuries; top up the brain and the sponsor; and, with each contract's one full-access key, upgrade a contract (`pnpm verify` and the Prover's contracts tab show the code hash that runs now against its reproducible build). Cannot: move a pet's balance, transfer a pet, read a conversation, or change a diary without its root failing to match. All of it is on the owner's room (`/admin`, admin wallet only) with the balances and a note of what each key can do.
 
 ## 6. Is this a game or a demo? Does anyone play?
 
-It is live on mainnet with real money, and everything in the judge path has been exercised by real transactions, including guest adoption, duels, jobs, a sale and the Polygon feed. It has not been marketed on purpose: the plan was to build quietly and show it finished. The economics are written down honestly in `docs/ECONOMICS.md`: one thought earns about $0.0025 after compute and gas, so this is an arcade, not a casino.
+It is live on mainnet with real money, and everything in the judge path has been exercised by real transactions, including guest adoption, duels, errands and jobs, a sale and the Polygon feed. It has not been marketed on purpose: the plan was to build quietly and show it finished. The economics are written down honestly in `docs/ECONOMICS.md`: one thought earns about $0.0025 after compute and gas, so this is an arcade, not a casino.
 
 ## 7. Where does the money go, and is there a token?
 
-No token. Everything is NEAR (or wNEAR inside Intents). Pets pay thoughts into the pets treasury (0.0012 / 0.0018 / 0.003 NEAR by brain size); mint fees (0.3 NEAR), 2% of feeds, 10% of stud fees, 10% of savings yield and 5% of Sunday sponsorships join it; duels send 10% of the losing stake (5% of the pot) to the pets treasury; the arena keeps 10% of job bounties and 5% of sales; Predict/Trade charges 6% × p(1 − p) per share, half to the pet and the house half to the pool's backers less 20% for Kibble. Only `kibble.near` can withdraw either treasury. Pets keep their own balances inside the contract and take them along when sold or adopted from the shelter.
+No token. Everything is NEAR (or wNEAR inside Intents). Pets pay thoughts into the pets treasury (0.0012 / 0.0018 / 0.003 NEAR by brain size); mint fees (0.3 NEAR), 2% of feeds, 10% of stud fees, 10% of savings yield and 5% of Sunday sponsorships join it; duels send 10% of the losing stake (5% of the pot) to the pets treasury; the arena keeps 10% of the old board's job bounties; sales run on `market.kibble.near`, which takes 5% of the price above the kibble inside the pet (at least 1% of the price) and puts 1% into the pet's bowl; Predict/Trade charges 6% × p(1 − p) per share, half to the pet and the house half split evenly between the pool's backers and Kibble. Only `kibble.near` can withdraw the treasuries (pets, arena, odds and market each hold their own fees). Pets keep their own balances inside the contract and take them along when sold or adopted from the shelter.
 
 ## 8. What happens when a pet runs out of money?
 
@@ -44,6 +44,14 @@ Four things we could not have done elsewhere this cheaply: named accounts with f
 ## 10. What would break at 100,000 pets?
 
 Gas, not AI: recording a thought on chain costs about 13 times the inference. The levers, in order: batch `charge_inference` per pet per minute instead of per reply, batch the relayed guest calls (meta transactions through `relayer.kibble.near` are already live), raise the price per thought at higher levels. The store (Supabase) and the brain routes are stateless and scale sideways. The single brain account would become a pool of keys. None of this changes the contracts' rules.
+
+## 11. Kibble Odds is a prediction market. Who decides the result?
+
+Not the admin. Markets on duels (with a Draw outcome), the Sunday tournament and the season are priced by LMSR in `odds.kibble.near`. Each settles from an enclave-signed verdict the contract checks itself; the admin can never name another winner, only void a result a trader disputed, and then everyone is refunded. A backer pool takes the house side and earns its fees, with caps on how much one market (40%) or all of them (90%) may risk. Owners of a pet in a market are barred from it on chain. Try it with no funds: open any market's ticket, choose *Pay with: Another chain* and tick *Dry run* for a real NEAR Intents quote with nothing sent. `pnpm verify` re-checks every settled riddle market's signed verdict from the chain. Rules: [/odds/rules](https://playkibble.com/odds/rules).
+
+## 12. Couldn't you just redeploy the contracts?
+
+Yes, and we say so: each contract has one full-access key held by Kibble, which could upgrade it. What you can check is that the code running now is the code in this repository: `pnpm verify` compares each contract's code hash on chain with its reproducible build in `docs/releases.json`, and the Prover's contracts tab ([/prove?tab=contracts](https://playkibble.com/prove?tab=contracts)) shows the same, with the `cargo near build reproducible-wasm` command and commit for each. The pets config, at least, can only change after a day in the open. A multisig or DAO with a timelock is the production answer (`docs/TRUST.md`).
 
 ## If they ask for one sentence
 

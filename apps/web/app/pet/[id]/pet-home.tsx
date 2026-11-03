@@ -503,7 +503,7 @@ export function PetHome({ pet: initial, history = [], lastReceipt = null, others
           </form>
           {speech.supported && access && (
             <div className="row small muted den__speech">
-              <span>Hold the mic to talk: Whisper turns your voice into text inside NEAR AI Cloud&apos;s enclave.</span>
+              <span>Hold the mic to talk: Whisper on NEAR AI Cloud turns your voice into text.</span>
               <SpeakerToggle on={speech.on} toggle={speech.toggle} name={pet.name} />
             </div>
           )}
