@@ -1819,6 +1819,8 @@ impl Contract {
         require!(job.poster == env::predecessor_account_id(), "Not your job");
         require!(job.status == JobStatus::Open, "Job is not open");
         require!(job.applicants.contains(&pet_id), "That pet did not apply");
+        // an errand fed with no sitter: today's feed must land first, or its tip would go to the new sitter
+        require!(!in_flight(StorageKey::JobsInFlight, job_id), "Today's feed is still on its way; assign in a moment");
         job.assigned = Some(pet_id);
         job.status = JobStatus::Assigned;
         stamp(StorageKey::AssignedAt, job_id);
@@ -1946,7 +1948,9 @@ impl Contract {
             return self.refund(job_id);
         }
         if job.poster != env::predecessor_account_id() {
-            let stale = job.status == JobStatus::Open && env::block_timestamp().saturating_sub(job.created_at) >= OPEN_JOB_TTL_NS;
+            // an errand fed with no sitter is running, not stale, however long it stays open
+            let never_fed = job.kind != FEED_KIND || side_get::<u64, FeedJob>(StorageKey::FeedJobs, &job_id).is_some_and(|f| f.fed == 0);
+            let stale = job.status == JobStatus::Open && never_fed && env::block_timestamp().saturating_sub(job.created_at) >= OPEN_JOB_TTL_NS;
             require!(stale, "Not your job (anyone may close an open job after 14 days)");
             log!("job {} closed after 14 days open; the bounty goes back to the poster", job_id);
             return self.refund(job_id);
@@ -2018,6 +2022,12 @@ impl Contract {
     /// the day can be run again. Once it lands the day counts; then the tip is credited, and a credit
     /// that fails is kept as owed to the sitter (`retry_tip`), never lost. The last day ends the job
     /// (accepted, unrated) and its credit counts the job done on the sitter. 150 Tgas (100 for the brain).
+    ///
+    /// An errand needs no sitter (2 Nov: "sponsor a pet's meals"). While it is open, with no sitter
+    /// assigned, the brain and the poster may run its days (100 Tgas, no owner check): the feed goes
+    /// as above, and the day's tip goes back to the poster with it instead of to a sitter (no fee,
+    /// no job done for anyone). The first day may run any time after the post. A sitter assigned
+    /// later takes the tips from then on. The last day ends the job accepted, as with a sitter.
     pub fn run_feed(&mut self, job_id: JobId) -> Promise {
         if let Some(why) = self.feed_unready(job_id) {
             env::panic_str(&why);
@@ -2025,7 +2035,11 @@ impl Contract {
         if env::predecessor_account_id() == self.config.brain {
             return self.start_feed(job_id);
         }
-        let sitter = self.jobs.get(&job_id).and_then(|j| j.assigned.clone()).expect("No pet assigned");
+        let job = self.jobs.get(&job_id).expect("No such job");
+        let Some(sitter) = job.assigned.clone() else {
+            require!(job.poster == env::predecessor_account_id(), "Only the poster (or the brain) feeds an errand that has no sitter");
+            return self.start_feed(job_id);
+        };
         ext_pets::ext(self.config.pets.clone())
             .with_static_gas(GAS_PETS_CALL)
             .is_owner(sitter, env::predecessor_account_id())
@@ -2049,8 +2063,8 @@ impl Contract {
     fn feed_unready(&self, job_id: JobId) -> Option<String> {
         let Some(job) = self.jobs.get(&job_id) else { return Some("No such job".into()) };
         let Some(f) = side_get::<u64, FeedJob>(StorageKey::FeedJobs, &job_id) else { return Some("Not a feed_daily job".into()) };
-        if job.status != JobStatus::Assigned || f.fed >= f.days {
-            return Some("This errand is not running: assign a sitter first (an ended one runs no more)".into());
+        if !matches!(job.status, JobStatus::Open | JobStatus::Assigned) || f.fed >= f.days {
+            return Some("This errand has ended".into());
         }
         if in_flight(StorageKey::JobsInFlight, job_id) {
             return Some("Today's feed is already on its way".into());
@@ -2099,7 +2113,7 @@ impl Contract {
             log!("errand {} day {} feed failed; nothing moved, run_feed again", job_id, f.fed + 1);
             return PromiseOrValue::Value(false);
         }
-        let (sitter, poster) = (job.assigned.clone().expect("No pet assigned"), job.poster.clone());
+        let (sitter, poster) = (job.assigned.clone(), job.poster.clone());
         f.fed += 1;
         f.last_at = env::block_timestamp();
         let last = f.fed >= f.days;
@@ -2113,6 +2127,19 @@ impl Contract {
             stamp(StorageKey::JobEndedAt, job_id);
         }
         log!("{}", serde_json_event("feed_done", near_sdk::serde_json::json!({"job_id":U64(job_id),"n":f.fed,"target_pet":f.target_pet,"sitter":sitter})));
+        let Some(sitter) = sitter else {
+            // no sitter: the day's tip goes back to the poster (no fee), and the last day just ends it
+            if last {
+                release(T_JOB_RESERVE_FROM, job_id, JOB_RESERVE);
+            }
+            if f.tip > 0 {
+                log!("errand {} day {} fed with no sitter; the day's tip ({}) goes back to the poster", job_id, f.fed, f.tip);
+            }
+            return match self.send(poster, f.tip) {
+                PromiseOrValue::Promise(p) => PromiseOrValue::Promise(p),
+                PromiseOrValue::Value(()) => PromiseOrValue::Value(true),
+            };
+        };
         let (fee, pay) = job_split(job_id, f.tip);
         if !last && f.tip == 0 {
             return PromiseOrValue::Value(true);
@@ -2205,7 +2232,7 @@ impl Contract {
         near_sdk::assert_one_yocto();
         self.assert_admin();
         let job = self.jobs.get(&job_id).expect("No such job");
-        require!(job.kind == FEED_KIND && job.status == JobStatus::Assigned, "Only a running errand can be stuck");
+        require!(job.kind == FEED_KIND && matches!(job.status, JobStatus::Open | JobStatus::Assigned), "Only a running errand can be stuck");
         require!(in_flight(StorageKey::JobsInFlight, job_id), "Nothing of this job's is moving");
         let f: FeedJob = side_get(StorageKey::FeedJobs, &job_id).expect("Not a feed_daily job");
         // a marker set before this release holds a bool: the day then counts from the last thing known
@@ -2215,13 +2242,14 @@ impl Contract {
         log!("{}", serde_json_event("job_unstuck", near_sdk::serde_json::json!({"job_id":U64(job_id),"since":U64(since),"fed":f.fed})));
     }
 
-    /// Assigned feed_daily jobs whose next day may run at `now` (nanoseconds; default the block's
-    /// time) and is not already on its way: the town clock calls `run_feed` for each.
+    /// Open or assigned feed_daily jobs whose next day may run at `now` (nanoseconds; default the
+    /// block's time) and is not already on its way: the town clock calls `run_feed` for each. An open
+    /// errand runs with no sitter (its tips go back to the poster day by day).
     pub fn feed_jobs_due(&self, now: Option<U64>) -> Vec<JobId> {
         let now = now.map_or(env::block_timestamp(), |n| n.0);
         self.jobs
             .iter()
-            .filter(|(id, j)| j.status == JobStatus::Assigned && j.kind == FEED_KIND && !in_flight(StorageKey::JobsInFlight, **id))
+            .filter(|(id, j)| matches!(j.status, JobStatus::Open | JobStatus::Assigned) && j.kind == FEED_KIND && !in_flight(StorageKey::JobsInFlight, **id))
             .filter(|(id, _)| side_get::<u64, FeedJob>(StorageKey::FeedJobs, *id).is_some_and(|f| f.fed < f.days && next_feed_at(&f).is_none_or(|at| now >= at)))
             .map(|(id, _)| *id)
             .collect()

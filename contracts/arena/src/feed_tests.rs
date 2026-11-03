@@ -343,11 +343,11 @@ fn run_feed_on_another_kind_is_refused() {
 }
 
 #[test]
-#[should_panic(expected = "This errand is not running")]
-fn run_before_assign_is_refused() {
+#[should_panic(expected = "Only the poster (or the brain) feeds an errand that has no sitter")]
+fn a_stranger_may_not_run_an_errand_that_has_no_sitter() {
     let mut w = W::new();
     let id = w.post(4 * MILLI, 3, 0);
-    w.as_(brain(), 0);
+    w.as_(carol(), 0);
     let _ = w.c.run_feed(id);
 }
 
@@ -468,7 +468,7 @@ fn the_whole_errand_ends_accepted_unrated_and_counts_one_job() {
 }
 
 #[test]
-#[should_panic(expected = "This errand is not running")]
+#[should_panic(expected = "This errand has ended")]
 fn an_ended_errand_runs_no_more() {
     let mut w = W::new();
     let id = w.post(10 * MILLI, 1, 0);
@@ -809,12 +809,11 @@ fn feed_jobs_due_lists_what_the_clock_should_run() {
     w.c.post_job("naming".into(), "h".into(), None);
     let mut due = w.c.feed_jobs_due(None);
     due.sort();
-    assert_eq!(due, vec![fresh], "not the open one, not one fed today, not one in flight");
-    assert!(!due.contains(&open));
+    assert_eq!(due, vec![open, fresh], "the open one too (it runs with no sitter); not one fed today, not one in flight");
     let t = U64(w.ts + DAY_NS - FIVE_MIN);
     let mut due = w.c.feed_jobs_due(Some(t));
     due.sort();
-    assert_eq!(due, vec![fresh, fed], "the fed one is due again 24 hours (less 5 minutes) on");
+    assert_eq!(due, vec![open, fresh, fed], "the fed one is due again 24 hours (less 5 minutes) on");
     assert!(!w.c.feed_jobs_due(Some(U64(t.0 - 1))).contains(&fed));
 }
 
@@ -1085,5 +1084,204 @@ fn an_errand_with_a_tip_still_owed_is_not_pruned() {
     assert_eq!(w.c.prunable_jobs(None, None).ids, vec![id]);
     w.c.prune_job(id);
     assert!(w.c.get_job(id).is_none());
+    w.solvent();
+}
+
+// ------------------------------------------------ errands with no sitter (2 Nov)
+
+impl W {
+    /// The feed of a day with no sitter lands: no credit; the day's tip (if any) goes back to the poster.
+    fn sitterless_feed_lands(&mut self, id: JobId) {
+        let tip = self.feed(id).tip;
+        self.cb(vec![PromiseResult::Successful(b"{\"id\":\"2\"}".to_vec())]);
+        let promised = matches!(self.c.on_feed_done(id), PromiseOrValue::Promise(_));
+        assert!(calls("credit").is_empty(), "no sitter, no credit");
+        let back = calls("transfer");
+        assert_eq!(promised, tip > 0);
+        if tip > 0 {
+            assert_eq!(back.len(), 1);
+            assert_eq!((back[0].0, back[0].1.clone()), (tip, alice()), "the day's tip goes back to the poster, whole");
+            self.bal -= tip;
+        } else {
+            assert!(back.is_empty());
+        }
+        self.solvent();
+    }
+}
+
+#[test]
+fn the_brain_feeds_an_open_errand_with_no_sitter() {
+    let mut w = W::new();
+    let id = w.post(10 * MILLI, 3, 0);
+    assert_eq!(w.c.feed_jobs_due(None), vec![id], "due at once, nobody assigned");
+    w.start(id);
+    w.sitterless_feed_lands(id);
+    let j = w.job(id);
+    assert_eq!(j.status, JobStatus::Open);
+    assert_eq!((w.feed(id).fed, j.bounty.0), (1, 20 * MILLI));
+    assert!(get_logs().iter().any(|l| l.contains("\"event\":\"feed_done\"") && l.contains("\"sitter\":null")));
+    assert!(w.c.feed_jobs_due(None).is_empty(), "fed today");
+    assert_eq!(w.c.feed_jobs_due(Some(U64(w.ts + DAY_NS))), vec![id]);
+}
+
+#[test]
+fn the_poster_feeds_an_open_errand_with_no_sitter_at_once() {
+    let mut w = W::new();
+    let id = w.post(10 * MILLI, 3, 0);
+    w.as_(alice(), 0);
+    let _ = w.c.run_feed(id);
+    let feeds = calls("feed");
+    assert_eq!(feeds.len(), 1, "no owner check: the feed goes straight out");
+    assert!(calls("is_owner").is_empty());
+    w.bal -= 10 * MILLI;
+    w.solvent();
+    w.sitterless_feed_lands(id);
+    assert_eq!(w.feed(id).fed, 1);
+}
+
+#[test]
+fn a_sitterless_days_tip_goes_back_to_the_poster_without_a_fee() {
+    let mut w = W::new();
+    let id = w.post(8 * MILLI, 2, 2 * MILLI);
+    w.start(id);
+    w.sitterless_feed_lands(id);
+    assert_eq!(w.job(id).bounty.0, 10 * MILLI, "one day of feed and tip gone");
+    assert_eq!(w.c.fees_balance().0, 0, "no fee on a tip nobody earned");
+    // the transfer lands
+    w.cb(vec![PromiseResult::Successful(vec![])]);
+    assert!(w.c.on_paid(alice(), U128(2 * MILLI), Ok(())));
+    w.solvent();
+}
+
+#[test]
+fn a_sitterless_errand_ends_accepted_with_no_job_done_for_anyone() {
+    let mut w = W::new();
+    let id = w.post(5 * MILLI, 2, MILLI);
+    assert_eq!(total(T_RESERVED), JOB_RESERVE);
+    w.start(id);
+    w.sitterless_feed_lands(id);
+    w.later(DAY_NS);
+    w.start(id);
+    w.sitterless_feed_lands(id);
+    let j = w.job(id);
+    assert_eq!((j.status, j.rating, j.assigned.clone(), j.bounty.0), (JobStatus::Accepted, None, None, 0));
+    assert_eq!(total(T_RESERVED), 0, "the errand grows no more");
+    assert!(calls("credit").is_empty());
+    assert!(w.c.feed_jobs_due(Some(U64(w.ts + 2 * DAY_NS))).is_empty(), "ended");
+    assert!(std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| { w.as_(brain(), 0); let _ = w.c.run_feed(id); })).is_err(), "runs no more");
+    // the last day's tip transfer lands
+    w.cb(vec![PromiseResult::Successful(vec![])]);
+    w.c.on_paid(alice(), U128(MILLI), Ok(()));
+    w.later(PRUNE_AFTER_NS + 1);
+    w.as_(carol(), 0);
+    w.c.prune_job(id);
+    assert!(w.c.get_job(id).is_none());
+    w.solvent();
+}
+
+#[test]
+fn a_tipless_sitterless_errand_moves_only_its_feeds() {
+    let mut w = W::new();
+    let id = w.post(10 * MILLI, 1, 0);
+    w.start(id);
+    w.cb(vec![PromiseResult::Successful(b"{}".to_vec())]);
+    assert!(matches!(w.c.on_feed_done(id), PromiseOrValue::Value(true)));
+    assert!(calls("credit").is_empty() && calls("transfer").is_empty());
+    assert_eq!(w.job(id).status, JobStatus::Accepted);
+    w.solvent();
+}
+
+#[test]
+fn cancelling_a_sitterless_errand_part_way_refunds_the_days_left() {
+    let mut w = W::new();
+    let id = w.post(3 * MILLI, 5, MILLI);
+    w.start(id);
+    w.sitterless_feed_lands(id);
+    w.later(DAY_NS);
+    w.start(id);
+    w.sitterless_feed_lands(id);
+    w.as_(alice(), 0);
+    let _ = w.c.cancel_job(id);
+    let back = calls("transfer")[0].0;
+    assert_eq!(back, 3 * (3 * MILLI + MILLI), "three days of feed and tip");
+    w.bal -= back;
+    w.cb(vec![]);
+    w.c.on_refunded(id, JobStatus::Open, Ok(()));
+    assert!(w.c.get_job(id).is_none());
+    w.solvent();
+}
+
+#[test]
+#[should_panic(expected = "Today's feed is still on its way; cancel in a moment")]
+fn a_sitterless_errand_cannot_be_cancelled_mid_feed() {
+    let mut w = W::new();
+    let id = w.post(3 * MILLI, 5, MILLI);
+    w.start(id);
+    w.as_(alice(), 0);
+    let _ = w.c.cancel_job(id);
+}
+
+#[test]
+fn a_stranger_cannot_close_an_open_errand_that_is_being_fed() {
+    let mut w = W::new();
+    let id = w.post(MILLI, 30, 0);
+    w.start(id);
+    w.sitterless_feed_lands(id);
+    w.later(OPEN_JOB_TTL_NS + 1);
+    assert!(std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| { w.as_(carol(), 0); let _ = w.c.cancel_job(id); })).is_err(), "fed, so not stale");
+    // one nobody fed in 14 days is still stale
+    let idle = w.post(MILLI, 30, 0);
+    w.later(OPEN_JOB_TTL_NS + 1);
+    w.as_(carol(), 0);
+    let _ = w.c.cancel_job(idle);
+    assert_eq!(w.job(idle).status, JobStatus::Refunded);
+}
+
+#[test]
+fn a_sitter_assigned_part_way_takes_the_tips_from_then_on() {
+    let mut w = W::new();
+    let id = w.post(8 * MILLI, 3, 2 * MILLI);
+    w.start(id);
+    w.sitterless_feed_lands(id);
+    w.assign(id);
+    assert_eq!(w.job(id).status, JobStatus::Assigned);
+    w.later(DAY_NS);
+    w.start(id);
+    let (amount, args) = w.feed_lands(id, true).expect("the sitter's tip");
+    let (fee, pay) = job_split(id, 2 * MILLI);
+    assert_eq!(amount, pay);
+    assert!(args.contains("errand:feed:"));
+    assert!(w.tip_lands(id, OwedTip { pet: SITTER.into(), poster: alice(), pay, fee, last: false, since: w.ts }, true, true));
+    assert_eq!(w.c.fees_balance().0, fee);
+    w.later(DAY_NS);
+    w.day(id);
+    assert_eq!(w.job(id).status, JobStatus::Accepted);
+    w.solvent();
+}
+
+#[test]
+#[should_panic(expected = "Today's feed is still on its way; assign in a moment")]
+fn a_sitter_is_not_assigned_while_a_sitterless_feed_is_in_flight() {
+    let mut w = W::new();
+    let id = w.post(10 * MILLI, 3, MILLI);
+    w.as_(bob(), 0);
+    let _ = w.c.apply(id, SITTER.into());
+    w.cb(vec![]);
+    assert!(w.c.on_apply_checked(id, SITTER.into(), Ok(true)));
+    w.start(id);
+    w.as_(alice(), 0);
+    w.c.assign(id, SITTER.into());
+}
+
+#[test]
+fn a_sitterless_errand_stuck_in_flight_can_be_unstuck_too() {
+    let mut w = W::new();
+    let id = w.post(10 * MILLI, 3, 0);
+    w.start(id);
+    w.later(DAY_NS);
+    w.as_(admin(), 1);
+    w.c.unstick_job(id);
+    w.bal -= 1;
+    assert_eq!(w.c.feed_jobs_due(None), vec![id]);
     w.solvent();
 }
