@@ -171,8 +171,27 @@ fn tail(max_tokens: u64, json_reply: bool) -> String {
 
 /// The exact bytes of a pet-answer request: lib/signed-rules.ts `petAnswerRequest`.
 pub fn pet_request(model: &str, system: &str, market: &str, pet: &str, riddle: &str) -> String {
-    let q = format!("{{\"market\":{},\"pet\":{},\"riddle\":{}}}", js(market), js(pet), js(riddle));
+    pet_request_as(model, system, market, None, pet, riddle)
+}
+
+/// A pet-answer request that names the pet's personality (rule 4, `RULE_PERSONAL`): the question is
+/// {market, personality, pet, riddle}, and the answer prompt (lib/signed-rules.ts PET_DUEL_PROMPT) tells
+/// the pet how each personality reasons. Without one it is `pet_request`'s {market, pet, riddle}.
+pub fn pet_request_as(model: &str, system: &str, market: &str, mind: Option<&str>, pet: &str, riddle: &str) -> String {
+    let q = match mind {
+        Some(m) => format!("{{\"market\":{},\"personality\":{},\"pet\":{},\"riddle\":{}}}", js(market), js(m), js(pet), js(riddle)),
+        None => format!("{{\"market\":{},\"pet\":{},\"riddle\":{}}}", js(market), js(pet), js(riddle)),
+    };
     format!("{}{}", head(model, system, &q), tail(PET_MAX_TOKENS, false))
+}
+
+/// A personality id as a duel records it at accept: 1 to 16 lowercase letters, else "plain" (a pet the
+/// view didn't return, or an id the answer prompt doesn't know reads as plain).
+pub fn mind_of(id: Option<&str>) -> String {
+    match id {
+        Some(m) if (1..=16).contains(&m.len()) && m.bytes().all(|b| b.is_ascii_lowercase()) => m.to_string(),
+        _ => "plain".to_string(),
+    }
 }
 
 /// The exact bytes of a referee request: lib/signed-rules.ts `matchRequest`.
@@ -302,8 +321,13 @@ fn envelope(who: &Signer, call: &SignedCall) -> Result<Checked, String> {
 /// `pet_request` byte for byte (model, prompt, temperature 0, PET_MAX_TOKENS, this duel, this pet,
 /// this riddle). Returns the answer: the reply's content, exactly as signed.
 pub fn check_answer(who: &Signer, call: &SignedCall, market: &str, pet: &str, riddle_text: &str) -> Result<(String, Checked), String> {
+    check_answer_as(who, call, market, None, pet, riddle_text)
+}
+
+/// `check_answer` for a request that names the pet's personality (rule 4): `mind` as recorded at accept.
+pub fn check_answer_as(who: &Signer, call: &SignedCall, market: &str, mind: Option<&str>, pet: &str, riddle_text: &str) -> Result<(String, Checked), String> {
     let c = envelope(who, call)?;
-    if call.request_text != pet_request(&who.model, &c.system, market, pet, riddle_text) {
+    if call.request_text != pet_request_as(&who.model, &c.system, market, mind, pet, riddle_text) {
         // say which binding failed, when the question can be read
         if let Some(q) = strict_json(&c.user) {
             if q["market"].as_str() != Some(market) {
@@ -311,6 +335,9 @@ pub fn check_answer(who: &Signer, call: &SignedCall, market: &str, pet: &str, ri
             }
             if q["pet"].as_str() != Some(pet) {
                 return Err("The answer is not from this pet".into());
+            }
+            if q["personality"].as_str() != mind {
+                return Err("The pet was not asked as the personality recorded for it at accept".into());
             }
             if q["riddle"].as_str() != Some(riddle_text) {
                 return Err("The pet was not asked the committed riddle".into());
@@ -495,6 +522,15 @@ pub fn round_label(label: &str, round: u8) -> String {
     }
 }
 
+/// One round's result under rule 3 or 4 (`wrong_plays_on`: rule 4, both wrong plays on too): None when
+/// the round is tied and the duel plays another.
+pub fn decide_round_as(correct_a: bool, correct_b: bool, wrong_plays_on: bool) -> Option<(Pick, Decided)> {
+    if wrong_plays_on && !correct_a && !correct_b {
+        return None;
+    }
+    decide_round(correct_a, correct_b)
+}
+
 /// One round's result from pet A's and pet B's correctness: None when both were right (play on).
 pub fn decide_round(correct_a: bool, correct_b: bool) -> Option<(Pick, Decided)> {
     match (correct_a, correct_b) {
@@ -509,22 +545,30 @@ pub fn decide_round(correct_a: bool, correct_b: bool) -> Option<(Pick, Decided)>
 /// and the round that decided it. Err when the rounds don't fit the rule: a round after the deciding one,
 /// a tie with no next round (before MAX_ROUNDS), more than MAX_ROUNDS, or none.
 pub fn decide_rounds(rounds: &[(bool, bool)]) -> Result<(Pick, Decided, u8), String> {
+    decide_rounds_as(rounds, false)
+}
+
+/// `decide_rounds` under rule 3 (`wrong_plays_on` false) or rule 4 (true): with rule 4 a round where
+/// both pets were wrong plays on as a round where both were right does. After MAX_ROUNDS tied rounds it
+/// is a draw: `AllTied` when the last was both right, `BothWrong` when it was both wrong.
+pub fn decide_rounds_as(rounds: &[(bool, bool)], wrong_plays_on: bool) -> Result<(Pick, Decided, u8), String> {
     if rounds.is_empty() || rounds.len() > MAX_ROUNDS as usize {
         return Err(format!("A duel plays 1 to {} rounds", MAX_ROUNDS));
     }
     for (i, (a, b)) in rounds.iter().enumerate() {
         let r = i as u8 + 1;
-        if let Some((pick, by)) = decide_round(*a, *b) {
+        if let Some((pick, by)) = decide_round_as(*a, *b, wrong_plays_on) {
             if i + 1 != rounds.len() {
                 return Err(format!("Round {} decided the duel: pass no later rounds", r));
             }
             return Ok((pick, by, r));
         }
         if r == MAX_ROUNDS {
-            return Ok((Pick::Draw, Decided::AllTied, r));
+            return Ok((Pick::Draw, if *a { Decided::AllTied } else { Decided::BothWrong }, r));
         }
         if i + 1 == rounds.len() {
-            return Err(format!("Both pets were right in round {}: play round {} (draw_duel_riddle with round {})", r, r + 1, r + 1));
+            let how = if *a { "right" } else { "wrong" };
+            return Err(format!("Both pets were {} in round {}: play round {} (draw_duel_riddle with round {})", how, r, r + 1, r + 1));
         }
     }
     unreachable!()
@@ -534,7 +578,26 @@ pub fn decide_rounds(rounds: &[(bool, bool)]) -> Result<(Pick, Decided, u8), Str
 /// "Both right in round 1; only Maple was right in round 2." `names` are the pets' names pinned at
 /// accept (pet A, pet B).
 pub fn rounds_line(pick: Pick, by: Decided, round: u8, names: (&str, &str)) -> String {
+    rounds_line_as(pick, by, round, names, false)
+}
+
+/// `rounds_line`, and under rule 4 (`personal`) its words for tied rounds, which may have been both
+/// right or both wrong: "Round 1 tied; only Maple was right in round 2." (lib/duel-rule.ts roundsLine)
+pub fn rounds_line_as(pick: Pick, by: Decided, round: u8, names: (&str, &str), personal: bool) -> String {
     let who = if pick == Pick::A { names.0 } else { names.1 };
+    if personal {
+        let tied = match round {
+            1 => String::new(),
+            2 => "Round 1 tied; ".to_string(),
+            r => format!("Rounds 1 to {} tied; ", r - 1),
+        };
+        return match by {
+            Decided::OnlyCorrect if round == 1 => format!("Only {} was right.", who),
+            Decided::OnlyCorrect => format!("{}only {} was right in round {}.", tied, who, round),
+            Decided::BothWrong if round == 1 => "Neither was right; stakes back.".to_string(),
+            _ => format!("Tied in all {} rounds; a draw, stakes back.", round),
+        };
+    }
     let tied = match round {
         1 => String::new(),
         2 => "Both right in round 1; ".to_string(),

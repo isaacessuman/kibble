@@ -23,3 +23,14 @@ describe("measured draw rate", () => {
     expect(fixed[0] / fixed[1]).toBeCloseTo(plain[0] / plain[1], 1);
   });
 });
+
+describe("personal duels (rule 4) are counted apart", () => {
+  it("by brain size and personality, the model leading until some are played", () => {
+    const stats = { same: { draws: 6, duels: 6 }, mixed: { draws: 2, duels: 7 }, personal: { same: { draws: 3, duels: 3 }, mixed: { draws: 0, duels: 6 } } };
+    // a same-size pair with different personalities is "mixed" among personal duels
+    expect(measuredDraw(stats, 1, 2, 0.3, { sameMind: false })).toBeCloseTo(Math.max(DRAW_FLOOR, (0 + 4 * 0.3) / 10), 6);
+    expect(measuredDraw(stats, 1, 2, 0.3, { sameMind: true })).toBeCloseTo((3 + 4 * 0.3) / 7, 6);
+    // no personal duels yet: the model
+    expect(measuredDraw({ same: stats.same, mixed: stats.mixed }, 1, 1, 0.3, { sameMind: false })).toBeCloseTo(0.3, 6);
+  });
+});

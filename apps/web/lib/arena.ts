@@ -20,6 +20,7 @@ import { signedDuelJudgement, signedMatchVerdict, signedPetAnswer, type AnswerPr
 import { playSignedDuel } from "./signed-match";
 import type { RiddleReveal } from "./riddle-pool-math";
 import { duelRiddleFor } from "./duel-pool-versions";
+import { pathPick } from "./duel-pools";
 import { MAX_ROUNDS, decide, decideRounds, decisionLine, judgeRound, nameReplies, panelFlags, playsOn, readJudge, roundLabel, roundsLine, type Decision, type RoundsDecision } from "./duel-rule";
 import type { Verdict } from "./signed-match";
 import { withRetry } from "./signed-match";
@@ -101,11 +102,16 @@ export type DuelTranscript = {
   rounds?: DuelRoundView[];
   /** how a sudden-death duel ended: who, how ("only_correct", "both_wrong", "all_tied") and in which round */
   decided?: RoundsDecision;
+  /** the rule the duel was pinned to (3 sudden death, 4 personal), from 3 Nov; older transcripts lack it */
+  rule?: number;
+  /** a personal duel (rule 4): each pet's personality, as the arena recorded it at accept */
+  minds?: { a: string; b: string };
 };
 /** One round of a sudden-death duel, as people see it. */
 export type DuelRoundView = {
   round: number;
-  /** 0 easy, 1 medium, 2 hard: round 1 the duel's pool, one harder each round after */
+  /** 0 easy, 1 medium, 2 hard: round 1 the duel's pool, one harder each round after (a personal duel: one
+      harder after both right, one easier after both wrong) */
   pool: number;
   riddle: { id: string; text: string; answer: string; hint: string };
   answers: { a: string; b: string };
@@ -149,8 +155,10 @@ export type DuelPins = {
   level_a: number; level_b: number; tier_a: string; tier_b: string;
   pet_a: PinnedSigner & { version: number }; pet_b: PinnedSigner & { version: number }; referee: PinnedSigner & { version: number };
   riddle_hash: string | null; label: string;
-  /** 1: the duel referee picks the winner; 2: the duel judge (seeded order, correctness only, the seed decides between two right answers); 3: the judge with sudden death */
+  /** 1: the duel referee picks the winner; 2: the duel judge (seeded order, correctness only, the seed decides between two right answers); 3: the judge with sudden death; 4: sudden death with each pet answering as its personality, both wrong playing on too */
   rule?: number;
+  /** a personal duel (rule 4): the pets' personalities read at accept, as each answer request names them */
+  minds?: [string, string] | null;
   /** a sudden-death duel: the pets' names read at accept, as the chain's reason uses them */
   names?: [string, string] | null;
   /** a judge panel: judges 1, 2 and 3 (judge 1 is also `referee`); empty or absent for one judge */
@@ -177,6 +185,19 @@ export async function duelRoundDraws(id: number): Promise<DuelDraw[]> {
     throw e;
   }
 }
+/** A registered pool set by version (`pool_set`): every pool's root and size, for a personal duel's later
+    rounds, whose pool follows the rounds before them. */
+export const poolSet = (version: number) => cached(`arena:pool-set:${version}`, 3_600_000, async () => {
+  const p = (await near().view(ARENA, "pool_set", { version })) as { roots: string[]; sizes: number[] } | null;
+  if (!p) throw new Error(`the arena has no pool set ${version}`);
+  return p;
+});
+/** Whether duels accepted now are personal (rule 4): every pet-answer signer in force answers in character. */
+export const arenaPersonal = () => cached("arena:personal", 60_000, async () => {
+  const roles = ((await near().view(ARENA, "signers", {})) as Array<{ role: string; active: { personal?: boolean } | null }> | null) ?? [];
+  const pets = roles.filter((r) => r.role.startsWith("pet_"));
+  return pets.length === 3 && pets.every((r) => r.active?.personal === true);
+});
 /** Whether the arena draws riddles for duels accepted now (pools registered). */
 export const arenaDraws = () => cached("arena:pools", 60_000, async () => {
   try {
@@ -204,10 +225,12 @@ export async function arenaCall<T = unknown>(method: string, args: Record<string
 
 /** Draw a duel's riddle on chain (anyone may; the brain does it at run time), tried again a few times,
     then read back until the draw shows. A draw another run made first counts. */
-async function drawOnArena(duelId: number, round = 1): Promise<DuelDraw & { seed: string; index: number }> {
+async function drawOnArena(duelId: number, round = 1, seedOnly = false): Promise<DuelDraw & { seed: string; index: number }> {
   const read = async () => (round === 1 ? await duelDraw(duelId) : (await duelRoundDraws(duelId)).find((d) => d.round === round) ?? null);
+  // a personal duel's later round is only a seed (its pool follows the rounds before it): index stays null
+  const done = (d: DuelDraw | null) => !!d?.seed && (seedOnly || d.index !== null);
   const have = round > 1 ? await read() : null;
-  if (have?.seed && have.index !== null) return have as DuelDraw & { seed: string; index: number };
+  if (done(have)) return have as DuelDraw & { seed: string; index: number };
   // too early (the accept's own block, or an Odds market still open) is not retried here: the next pass draws.
   // A later round in the same block as the round before is (a block later it draws)
   const early = await withRetry(async () => {
@@ -224,7 +247,7 @@ async function drawOnArena(duelId: number, round = 1): Promise<DuelDraw & { seed
   if (early) throw new Error(`duel #${duelId}: its riddle can't be drawn yet (${early.slice(0, 120)})`);
   for (let i = 0; i < 6; i++) {
     const d = await read();
-    if (d?.seed && d.index !== null) return d as DuelDraw & { seed: string; index: number };
+    if (done(d)) return d as DuelDraw & { seed: string; index: number };
     await new Promise((r) => setTimeout(r, 1_500));
   }
   throw new Error(`duel #${duelId}: round ${round}'s draw doesn't show on chain yet; trying again next pass`);
@@ -385,7 +408,7 @@ type PendingSettle = {
   /** a signed duel's proofs: settle_duel_signed is sent with exactly these */
   signed?: SignedDuelProof;
   /** a sudden-death duel: every round for the transcript, and how it ended */
-  rounds?: DuelRoundView[]; decided?: RoundsDecision;
+  rounds?: DuelRoundView[]; decided?: RoundsDecision; rule?: number; minds?: { a: string; b: string };
 };
 
 /** A signed duel's riddle commitment: a featured duel's from its market's open, else made now (first
@@ -424,15 +447,22 @@ async function playSuddenDeath(
   firstDraw: NonNullable<SignedDuelProof["draw"]>, riddleHash: string, market: string | null,
 ): Promise<PendingSettle> {
   const names = { a: pins.names?.[0] ?? pets.a.name, b: pins.names?.[1] ?? pets.b.name };
+  // a personal duel (rule 4): each pet answers as the personality recorded at accept, and both wrong plays on
+  const personal = pins.rule === 4;
+  const minds = personal ? { a: pins.minds?.[0] ?? "plain", b: pins.minds?.[1] ?? "plain" } : undefined;
   const until = Date.now() + 150_000; // inside runDuel's 180 s lease, with room to settle
   const signed: SignedRound[] = [], views: DuelRoundView[] = [];
   for (let round = 1; round <= MAX_ROUNDS; round++) {
     let riddle = first, draw = firstDraw;
     if (round > 1) {
-      const d = await drawOnArena(duelId, round);
-      const got = await duelRiddleFor({ pool: d.pool, root: d.root, size: d.size, index: d.index });
+      const d = await drawOnArena(duelId, round, personal);
+      // a personal duel's later round: the pool its tied rounds lead to, and that pool's pick from the seed
+      const at = personal
+        ? await poolSet(d.pools_version).then((set) => { const p = pathPick(signed.map((s) => ({ pool: s.draw.pool, index: s.draw.index, correct: s.correct })), d.seed, set.sizes); return { ...p, root: set.roots[p.pool], size: set.sizes[p.pool] }; })
+        : { pool: d.pool, index: d.index, root: d.root, size: d.size };
+      const got = await duelRiddleFor(at);
       riddle = got.riddle;
-      draw = { pools_version: d.pools_version, pool: d.pool, root: d.root, size: d.size, seed: d.seed, index: d.index, proof: got.proof };
+      draw = { pools_version: d.pools_version, ...at, seed: d.seed, proof: got.proof };
     }
     const reveal: RiddleReveal = { id: riddle.id, text: riddle.text, answer: riddle.answer, accepted: riddle.accepted, salt: "" };
     const label = roundLabel(pins.label, round);
@@ -446,7 +476,7 @@ async function playSuddenDeath(
     const panel = pins.judges?.length === 3 ? { second: pins.judges[1], third: pins.judges[2] } : undefined;
     const { pa, pb, v, v2, v3, rulings } = await playSignedDuel(
       { keep: { get: (k) => getDoc(k), insert: (k, d) => insertDoc(k, "misc", d) }, sign: { answer: signedPetAnswer, verdict: judge }, retry: { until: Math.min(Date.now() + 75_000, until), panelWaitMs: 0 } },
-      { duelId, round, label, a: duel.pet_a, b: duel.pet_b, signerA: pins.pet_a, signerB: pins.pet_b, referee: pins.referee, riddle: reveal, panel },
+      { duelId, round, label, a: duel.pet_a, b: duel.pet_b, signerA: pins.pet_a, signerB: pins.pet_b, referee: pins.referee, riddle: reveal, panel, minds },
     );
     // a kept verdict carries its round's ruling; one kept without it (it never should be) is read again from the seed
     const rulingOf = (x: Verdict) => x.round ?? (() => { const j = readJudgeFlags(x.proof.response_text); return judgeRound(draw.seed, j.c1, j.c2); })();
@@ -459,14 +489,14 @@ async function playSuddenDeath(
     const panelProof = v2 ? { verdict_2: v2.proof, ...(v3 ? { verdict_3: v3.proof } : {}) } : undefined;
     signed.push({ round, label, riddle: reveal, draw, answers: { a: pa, b: pb }, verdict: v.proof, order, correct, reason, ...(panelProof ? { panel: panelProof, judges } : {}) });
     views.push({ round, pool: draw.pool, riddle: { id: riddle.id, text: riddle.text, answer: riddle.answer, hint: riddle.hint }, answers: { a: shownAnswer(pa.answer), b: shownAnswer(pb.answer) }, order, correct, reason, ...(judges ? { judges } : {}) });
-    if (!playsOn(correct, round)) break;
+    if (!playsOn(correct, round, personal)) break;
   }
-  const decided = decideRounds(signed.map((r) => r.correct));
+  const decided = decideRounds(signed.map((r) => r.correct), personal);
   const one = signed[0];
   return {
     riddle: first, answers: { a: shownAnswer(one.answers.a.answer), b: shownAnswer(one.answers.b.answer) },
-    verdict: { model: pins.referee.model, winner: decided.winner, reason: `${roundsLine(decided, names)} ${signed[signed.length - 1].reason}` },
-    riddleHash, pets, market, attempts: 0, lastAt: 0, rounds: views, decided,
+    verdict: { model: pins.referee.model, winner: decided.winner, reason: `${roundsLine(decided, names, personal)} ${signed[signed.length - 1].reason}` },
+    riddleHash, pets, market, attempts: 0, lastAt: 0, rounds: views, decided, rule: pins.rule, ...(minds ? { minds } : {}),
     signed: { label: pins.label, riddle: one.riddle, riddleHash, levels: { a: pins.level_a, b: pins.level_b }, tiers: { a: pins.tier_a, b: pins.tier_b }, answers: one.answers, verdict: one.verdict, draw: firstDraw, rounds: signed },
   };
 }
@@ -538,7 +568,7 @@ async function runDuelOnce(duelId: number, owner?: { pet: string; answer: string
     const whisper = owner ? owner.answer.replace(/[^\p{L}\p{N} '-]/gu, " ").replace(/\s+/g, " ").trim().slice(0, 40) : "";
     const played = owner && side && whisper ? { side, answer: whisper, correct: isCorrect(whisper, riddle, { strict: true }) } : undefined;
     let draft: PendingSettle;
-    if (pins && committed && pins.rule === 3) {
+    if (pins && committed && (pins.rule ?? 1) >= 3) {
       if (!drawProof) throw new Error(`duel #${duelId}: a sudden-death duel needs its draw`);
       draft = await playSuddenDeath(duelId, duel, pins, { a, b }, riddle, drawProof, committed.hash, oddsMarket?.id ?? null);
     } else if (pins && committed) {
@@ -625,6 +655,8 @@ async function finishDuel(duel: Duel, p: PendingSettle, tx: string | undefined):
     owner: p.played,
     signed: p.signed,
     ...(p.rounds ? { rounds: p.rounds, decided: p.decided } : {}),
+    ...(p.rule ? { rule: p.rule } : {}),
+    ...(p.minds ? { minds: p.minds } : {}),
   };
   await putDoc(`duel-${duelId}`, "duel", transcript);
   await deleteDoc(pendingKey(duelId)).catch(() => undefined);

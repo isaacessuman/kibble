@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
+import personalities from "@content/personalities.json";
 import { createHash } from "node:crypto";
-import { DUEL_SIGNERS, drawWinner, duelModelFor, duelTier, matchRefereePromptSha, matchRequest, nextSlot, petAnswerPromptSha, petAnswerRequest, readContent, readWinner, riddleRefereeRequest, riddlesCommitment, seasonTable, slotName, slotPlan } from "./signed-rules";
+import { DUEL_SIGNERS, PET_DUEL_PROMPT, drawWinner, duelModelFor, duelTier, matchRefereePromptSha, matchRequest, nextSlot, petAnswerPromptSha, petAnswerRequest, petDuelPromptSha, readContent, readWinner, riddleRefereeRequest, riddlesCommitment, seasonTable, slotName, slotPlan } from "./signed-rules";
 
 /* Upgrade 10's rules against the contract's own vectors (contracts/odds/src/tests.rs, the v10_* tests). */
 
@@ -82,6 +83,18 @@ describe("the exact bytes (odds upgrade 11)", () => {
   });
   // contracts/arena/src/tests.rs signed_duels::the_canonical_bytes_are_the_apps: a signed duel's calls name
   // "<arena>:duel:<id>" and the arena rebuilds them byte for byte too
+  // contracts/arena/src/tests.rs the_personal_rule_is_the_apps: a personal duel's (rule 4) answer request
+  it("are the arena's for a personal duel's answer, with the pet's personality", () => {
+    const body = petAnswerRequest("m", "arena.near:duel:7", "1", "What?", "sage");
+    body.messages[0].content = "S";
+    expect(JSON.stringify(body)).toBe('{"model":"m","messages":[{"role":"system","content":"S"},{"role":"user","content":"{\\"market\\":\\"arena.near:duel:7\\",\\"personality\\":\\"sage\\",\\"pet\\":\\"1\\",\\"riddle\\":\\"What?\\"}"}],"max_tokens":120,"temperature":0,"chat_template_kwargs":{"enable_thinking":false}}');
+    expect(petAnswerRequest("m", "x", "1", "What?", "sage").messages[0].content).toBe(PET_DUEL_PROMPT);
+    expect(petAnswerRequest("m", "x", "1", "What?").messages[0].content).not.toBe(PET_DUEL_PROMPT);
+    // every personality a pet can have is named in the prompt (content/personalities.json)
+    for (const p of personalities.personalities) expect(PET_DUEL_PROMPT).toContain(`${p.id}:`);
+    expect(PET_DUEL_PROMPT).toContain("plain, or any other:");
+    expect(petDuelPromptSha()).toMatch(/^[0-9a-f]{64}$/);
+  });
   it("are the arena's for a duel's pet answer and verdict", () => {
     const pet = petAnswerRequest("m/x", "arena.kibble.near:duel:7", "3", tricky);
     pet.messages[0].content = `P ${tricky}`;

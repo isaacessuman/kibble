@@ -41,6 +41,17 @@ export const duelPick = (seedHex: string, size: number) => poolPicks(seedHex, { 
     round 1, one harder each round after, hard at most. */
 export const roundPool = (pool: number, round: number) => Math.min(pool + Math.max(round - 1, 0), 2);
 
+/** A personal duel's (arena rule 4) later round: the pool the tied rounds before it lead to
+    (`draw::path_pool`): one harder after both pets were right, one easier after both were wrong. */
+export const pathPool = (pool: number, ties: Array<{ a: boolean }>) => ties.reduce((p, t) => (t.a ? Math.min(p + 1, 2) : Math.max(p - 1, 0)), pool);
+
+/** A personal duel's round `played.length + 1`: its pool after the rounds played (each with its pool, index
+    and ruling), and that pool's fresh pick from the round's seed, as settle_duel_signed works it out. */
+export function pathPick(played: Array<{ pool: number; index: number; correct: { a: boolean } }>, seedHex: string, sizes: number[]): { pool: number; index: number } {
+  const pool = pathPool(played[0].pool, played.map((p) => p.correct));
+  return { pool, index: roundPick(seedHex, sizes[pool], played.filter((p) => p.pool === pool).map((p) => p.index)) };
+}
+
 /** A later round's index (`draw::pick_fresh`): the seed's pick, stepped past (index + 1, mod size) any
     index an earlier round drew from the same pool, while the pool has another riddle. */
 export function roundPick(seedHex: string, size: number, taken: number[]): number {

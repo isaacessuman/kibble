@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { createHash } from "node:crypto";
 import { DUEL_JUDGE_PROMPT, MAX_ROUNDS, panelFlags, decide, decideRounds, decisionLine, duelJudgePromptSha, judgeRequest, judgeRound, playsOn, readJudge, roundLabel, roundsLine, seedBit } from "./duel-rule";
-import { duelPick, roundPick, roundPool } from "./duel-pools";
+import { duelPick, pathPick, pathPool, roundPick, roundPool } from "./duel-pools";
 import { MATCH_REFEREE_PROMPT } from "./signed-rules";
 
 /* The duel judge against the arena contract's own vectors (contracts/arena/src/tests.rs,
@@ -95,5 +95,37 @@ describe("the judge panel", () => {
     expect(panelFlags([T, N, B])).toEqual(B);
     expect(panelFlags([T, T, N])).toEqual(T); // three are taken even when two agree (1 Nov)
     expect(panelFlags([B])).toEqual(B);
+  });
+});
+
+describe("personal duels (rule 4, 3 Nov): the arena's decide_rounds_as, rounds_line_as and path_pool", () => {
+  const T = { a: true, b: true }, W = { a: false, b: false }, A = { a: true, b: false }, B = { a: false, b: true };
+  it("plays on after both wrong, and draws only after three tied rounds (contracts/arena tests hold the same table)", () => {
+    expect(decideRounds([W, A], true)).toEqual({ winner: "a", by: "only_correct", round: 2 });
+    expect(decideRounds([T, W, B], true)).toEqual({ winner: "b", by: "only_correct", round: 3 });
+    expect(decideRounds([W, W, W], true)).toEqual({ winner: "draw", by: "both_wrong", round: 3 });
+    expect(decideRounds([W, W, T], true)).toEqual({ winner: "draw", by: "all_tied", round: 3 });
+    expect(() => decideRounds([W], true)).toThrow(/Both pets were wrong in round 1: play round 2/);
+    expect(() => decideRounds([T], true)).toThrow(/Both pets were right in round 1: play round 2/);
+    expect(decideRounds([W])).toEqual({ winner: "draw", by: "both_wrong", round: 1 }); // rule 3 unchanged
+    expect([playsOn(W, 1, true), playsOn(W, 1), playsOn(T, 2, true), playsOn(W, 3, true), playsOn(A, 1, true)]).toEqual([true, false, true, false, false]);
+  });
+  it("words the result as the contract does", () => {
+    const n = { a: "Judge", b: "Maple" };
+    expect(roundsLine({ winner: "a", by: "only_correct", round: 1 }, n, true)).toBe("Only Judge was right.");
+    expect(roundsLine({ winner: "b", by: "only_correct", round: 2 }, n, true)).toBe("Round 1 tied; only Maple was right in round 2.");
+    expect(roundsLine({ winner: "a", by: "only_correct", round: 3 }, n, true)).toBe("Rounds 1 to 2 tied; only Judge was right in round 3.");
+    expect(roundsLine({ winner: "draw", by: "both_wrong", round: 3 }, n, true)).toBe("Tied in all 3 rounds; a draw, stakes back.");
+    expect(roundsLine({ winner: "draw", by: "all_tied", round: 3 }, n, true)).toBe("Tied in all 3 rounds; a draw, stakes back.");
+  });
+  it("follows the tied rounds to a harder or an easier pool, never asking one riddle twice", () => {
+    expect([pathPool(1, []), pathPool(1, [W]), pathPool(0, [W]), pathPool(1, [T, T]), pathPool(2, [T]), pathPool(1, [T, W]), pathPool(2, [W, W])]).toEqual([1, 0, 0, 2, 2, 1, 0]);
+    const seed = "07".repeat(32);
+    // both missed round 1 (pool 1): round 2 is pool 0's pick; then both right: back to pool 1, past round 1's index
+    const r2 = pathPick([{ pool: 1, index: duelPick(seed, 3), correct: W }], seed, [5, 3, 4]);
+    expect(r2).toEqual({ pool: 0, index: duelPick(seed, 5) });
+    const r3 = pathPick([{ pool: 1, index: duelPick(seed, 3), correct: W }, { ...r2, correct: T }], seed, [5, 3, 4]);
+    expect(r3).toEqual({ pool: 1, index: roundPick(seed, 3, [duelPick(seed, 3)]) });
+    expect(r3.index).not.toBe(duelPick(seed, 3));
   });
 });

@@ -38,7 +38,7 @@ const ICON: Record<Step["icon"], string> = {
 type Pet = { id: string; species: string; palette?: string };
 const GROUP_TITLE = (g: string) => (g === "before" ? "Before the duel" : g === "payout" ? "The payout" : g === "hardware" ? "The hardware" : `Round ${g.split("-")[1]}`);
 
-export function ProofStory({ duelId, names, steps, signed, settled, note, pets, verdict, draws }: { duelId: number; names: { a: string; b: string }; steps: Step[]; signed: boolean; settled: boolean; note: string | null; pets: { a: Pet; b: Pet }; verdict: { winner: "a" | "b" | "draw" | null; reason: string | null }; draws: Array<{ round: number; text: string }> }) {
+export function ProofStory({ duelId, names, steps, signed, settled, note, pets, verdict, draws }: { duelId: number; names: { a: string; b: string }; steps: Step[]; signed: boolean; settled: boolean; note: string | null; pets: { a: Pet; b: Pet }; verdict: { winner: "a" | "b" | "draw" | null; reason: string | null }; draws: Array<{ round: number; text: string; correct?: { a: boolean; b: boolean } }> }) {
   const [open, setOpen] = useState<string | null>(null);
   const [groupsOpen, setGroupsOpen] = useState<Record<string, boolean>>({});
   const [checks, setChecks] = useState<Record<string, Check>>({});

@@ -52,7 +52,7 @@ export function FairReceipt({ t, duelId, names }: { t: DuelTranscript; duelId: n
       const out: Record<string, Check> = {};
       for (const l of lines) if (l.call) out[l.key] = await checkCall(l.call, l.pin?.(pins)).catch((e: unknown) => ({ ok: false, why: e instanceof Error ? e.message : "could not check" }));
       // the riddle draws, checked for real here: the pool rebuilds the root the arena locked and its seed picks this riddle
-      const shown = rounds.filter((r) => r.draw).map((r) => ({ round: r.round, text: ("riddle" in r && r.riddle ? (r.riddle as { text: string }).text : s.riddle.text) }));
+      const shown = rounds.filter((r) => r.draw).map((r) => ({ round: r.round, text: ("riddle" in r && r.riddle ? (r.riddle as { text: string }).text : s.riddle.text), ...("correct" in r && r.correct ? { correct: r.correct as { a: boolean; b: boolean } } : {}) }));
       const draws = shown.length ? await checkDraws(duelId, shown).catch(() => shown.map((x) => ({ round: x.round, ok: false, why: "the draw could not be checked right now" }))) : [];
       for (const d of draws) out[`riddle-${d.round}`] = { ok: d.ok, why: d.why };
       const hw = proof?.hardware ?? [];

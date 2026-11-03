@@ -144,45 +144,49 @@ export const riddleOpening = (level: number, signed = false) => {
     MAX_ROUNDS; both wrong in a round, or both right in every round, is a draw: a two-way market voids, a three-way one (odds upgrade 17) pays its Draw outcome (duelOpening3). So a
     pet's chance, given a winner, is its chance to be the only one right in the round that decides, from
     the two brains' measured crack rates at each round's difficulty, blended with the pets' Elo win
-    probability once they have a record (eloWeight). */
-export const duelOpening = (la: number, lb: number, elo?: DuelElo) => {
-  const avg = Math.round((la + lb) / 2);
-  const d0 = avg >= 10 ? 3 : avg >= 4 ? 2 : 1;
-  let a = 0, b = 0, tied = 1;
-  for (let round = 1; round <= MAX_ROUNDS; round++) {
-    const d = Math.min(3, d0 + round - 1) as 1 | 2 | 3;
-    const pa = crackRate(la, d), pb = crackRate(lb, d);
-    a += tied * pa * (1 - pb);
-    b += tied * pb * (1 - pa);
-    tied *= pa * pb;
-  }
+    probability once they have a record (eloWeight). A personal duel (rule 4, `personal`) plays on after
+    both wrong too (roundsSplit). */
+export const duelOpening = (la: number, lb: number, elo?: DuelElo, personal = false) => {
+  const { a, b } = roundsSplit(la, lb, personal);
   const brain = a + b > 0 ? a / (a + b) : 0.5;
   const w = elo ? eloWeight(elo) : 0;
   const p = (1 - w) * brain + w * winProb(elo?.a.rating ?? 1200, elo?.b.rating ?? 1200);
   return toPpm([p, 1 - p], 0.05);
 };
 
+/** How a sudden-death duel ends, from the two brains' crack rates at each round's difficulty: pet A the only
+    one right in the round that decides, pet B, or a draw. Rule 3: both right plays a harder round, both
+    wrong is a draw. A personal duel (rule 4, 3 Nov): both wrong plays an easier round too, and only
+    MAX_ROUNDS tied rounds draw (lib/duel-pools.ts pathPool). */
+export function roundsSplit(la: number, lb: number, personal = false): { a: number; b: number; draw: number } {
+  const avg = Math.round((la + lb) / 2);
+  const d0 = avg >= 10 ? 3 : avg >= 4 ? 2 : 1;
+  let a = 0, b = 0, draw = 0;
+  const go = (round: number, d: number, w: number) => {
+    const pa = crackRate(la, d as 1 | 2 | 3), pb = crackRate(lb, d as 1 | 2 | 3);
+    a += w * pa * (1 - pb);
+    b += w * pb * (1 - pa);
+    const right = w * pa * pb, wrong = w * (1 - pa) * (1 - pb);
+    if (round === MAX_ROUNDS) { draw += right + wrong; return; }
+    go(round + 1, Math.min(3, d + 1), right);
+    if (personal) go(round + 1, Math.max(1, d - 1), wrong);
+    else draw += wrong;
+  };
+  go(1, d0, 1);
+  return { a, b, draw };
+}
+
 /** A duel market with a Draw outcome (31 Oct, like Polymarket's Team A / Draw / Team B): opening prices for
     [pet A, pet B, draw], in ppm. The draw is the chance the duel ends with no winner under sudden death: both
     miss the same round, or both are right in all MAX_ROUNDS rounds. The winner's split is duelOpening's (the
     brains' crack rates, blended with Elo once the pets have a record). Each outcome keeps the 5% floor. */
-export const duelOpening3 = (la: number, lb: number, elo?: DuelElo, drawFrom?: (model: number) => number) => {
-  const avg = Math.round((la + lb) / 2);
-  const d0 = avg >= 10 ? 3 : avg >= 4 ? 2 : 1;
-  let a = 0, b = 0, draw = 0, tied = 1;
-  for (let round = 1; round <= MAX_ROUNDS; round++) {
-    const d = Math.min(3, d0 + round - 1) as 1 | 2 | 3;
-    const pa = crackRate(la, d), pb = crackRate(lb, d);
-    a += tied * pa * (1 - pb);
-    b += tied * pb * (1 - pa);
-    draw += tied * (1 - pa) * (1 - pb);
-    tied *= pa * pb;
-  }
-  draw += tied; // still level after the last round
+export const duelOpening3 = (la: number, lb: number, elo?: DuelElo, drawFrom?: (model: number) => number, personal = false) => {
+  let { draw } = roundsSplit(la, lb, personal);
   // the arena's measured draw rate for this kind of pairing, when given (lib/draw-rate.ts): the model above
-  // treats the two answers as independent, and for pets of one brain size they are not
+  // treats the two answers as independent, and for pets of one brain size (and, in a personal duel, one
+  // personality) they are not
   if (drawFrom) draw = drawFrom(draw);
-  const [pa, pb] = duelOpening(la, lb, elo).map((x) => x / 1_000_000);
+  const [pa, pb] = duelOpening(la, lb, elo, personal).map((x) => x / 1_000_000);
   const won = 1 - draw;
   return toPpm([won * pa, won * pb, draw], 0.05);
 };

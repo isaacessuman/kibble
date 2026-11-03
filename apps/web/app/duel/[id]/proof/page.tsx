@@ -39,7 +39,7 @@ export default async function DuelProofPage({ params }: { params: Promise<{ id: 
       <ProofStory duelId={id} names={names} steps={stepsOf(p, names, feeBps)} signed={!!p.signed} settled={p.duel.status === "settled"} note={noteOf(p)}
         pets={{ a: { id: p.duel.pet_a, species: va?.species ?? "pup", palette: va?.palette }, b: { id: p.duel.pet_b, species: vb?.species ?? "cat", palette: vb?.palette } }}
         verdict={{ winner: (p.duel.status === "settled" ? p.duel.winner ?? null : null) as "a" | "b" | "draw" | null, reason: p.duel.reason ?? null }}
-        draws={(p.signed?.rounds?.length ? p.signed.rounds : p.signed ? [{ round: 1, draw: p.signed.draw, riddle: p.signed.riddle }] : []).filter((r) => r.draw).map((r) => ({ round: r.round, text: r.riddle.text }))} />
+        draws={(p.signed?.rounds?.length ? p.signed.rounds : p.signed ? [{ round: 1, draw: p.signed.draw, riddle: p.signed.riddle }] : []).filter((r) => r.draw).map((r) => ({ round: r.round, text: r.riddle.text, ...("correct" in r ? { correct: r.correct as { a: boolean; b: boolean } } : {}) }))} />
     </>
   );
 }
@@ -78,7 +78,7 @@ function stepsOf(p: DuelProof, n: { a: string; b: string }, feeBps: number): Ste
         [`${n.a} answers with`, `${modelName(pins.pet_a.model)} · ${pins.pet_a.address}`],
         [`${n.b} answers with`, `${modelName(pins.pet_b.model)} · ${pins.pet_b.address}`],
         ...judges.map((j, i) => [`Judge ${i + 1}${judges.length === 3 && i === 2 ? " (only if 1 and 2 disagree)" : ""}`, `${modelName(j.model)} · ${j.address}`] as [string, string]),
-        ["Rule", (pins.rule ?? 1) >= 3 ? "Both right plays a harder round (sudden death, up to three)" : (pins.rule ?? 1) === 2 ? "Both right is settled by a sealed coin toss" : "The referee picks the winner"],
+        ["Rule", (pins.rule ?? 1) === 4 ? "Each pet answers as its own personality; a tied round, both right or both wrong, plays another (up to three)" : (pins.rule ?? 1) >= 3 ? "Both right plays a harder round (sudden death, up to three)" : (pins.rule ?? 1) === 2 ? "Both right is settled by a sealed coin toss" : "The referee picks the winner"],
       ],
     });
   }

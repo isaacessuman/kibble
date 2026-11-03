@@ -1,7 +1,7 @@
 import { notFound } from "next/navigation";
 import { Nav } from "@/components/kibble";
-import { duelDraw, duelRoundDraws, getDuel, readDuelTranscript, type DuelTranscript } from "@/lib/arena";
-import { duelPick, roundPick } from "@/lib/duel-pools";
+import { duelDraw, duelRoundDraws, getDuel, poolSet, readDuelTranscript, type DuelTranscript } from "@/lib/arena";
+import { duelPick, pathPick, roundPick } from "@/lib/duel-pools";
 import { decide, decideRounds, decisionLine, judgeRound, readJudge, roundsLine, panelFlags } from "@/lib/duel-rule";
 import { merkleVerify } from "@/lib/riddle-pool-math";
 import { getPetView, near, PETS } from "@/lib/near";
@@ -61,13 +61,20 @@ async function checkDraw(duelId: number, t: DuelTranscript): Promise<DrawCheck> 
     const chainRounds = await duelRoundDraws(duelId);
     const rounds: NonNullable<DrawCheck["rounds"]> = [];
     const flags: Array<{ a: boolean; b: boolean }> = [];
+    // a personal duel (rule 4): a later round's chain draw is only its seed; its pool follows the tied
+    // rounds before it, and its riddle is that pool's pick from the seed (as the contract works it out)
+    const personal = t.rule === 4;
+    const played: Array<{ pool: number; index: number; correct: { a: boolean } }> = [];
     let inOrder = true;
     for (const r of sd.rounds) {
-      const c = chainRounds.find((x) => x.round === r.round);
+      const c0 = chainRounds.find((x) => x.round === r.round);
+      const c = personal && r.round > 1 && c0?.seed && c0.index === null && played.length === r.round - 1
+        ? await poolSet(c0.pools_version).then((set) => { const p = pathPick(played, c0.seed!, set.sizes); return { ...c0, ...p, root: set.roots[p.pool], size: set.sizes[p.pool] }; }).catch(() => undefined)
+        : c0;
       const taken = chainRounds.filter((x) => (x.round ?? 1) < r.round && x.pool === r.draw.pool).map((x) => x.index ?? -1);
       const at = { round: r.round, pool: ["easy", "medium", "hard"][r.draw.pool] ?? "riddle", index: r.draw.index, size: r.draw.size };
       const why = !c?.seed || c.seed !== r.draw.seed || c.index !== r.draw.index || c.root !== r.draw.root ? "the chain shows another draw"
-        : r.round > 1 && roundPick(c.seed, c.size, taken) !== c.index ? "the seed gives another pick"
+        : r.round > 1 && !personal && roundPick(c.seed, c.size, taken) !== c.index ? "the seed gives another pick"
         : !merkleVerify(r.riddle, r.draw.index, r.draw.size, r.draw.proof, c.root) ? "the riddle isn't that leaf of the pool" : undefined;
       if (r.round > 1) rounds.push({ ...at, ok: !why, ...(why ? { why } : {}) });
       // a judge panel round: judge 2's verdict (and judge 3's when they differed) counts too, as the contract counts it
@@ -87,9 +94,10 @@ async function checkDraw(duelId: number, t: DuelTranscript): Promise<DrawCheck> 
       const agreed = (() => { try { return panelFlags(rulings); } catch { return null; } })();
       if (!agreed) { inOrder = false; break; }
       flags.push(agreed);
+      played.push({ pool: r.draw.pool, index: r.draw.index, correct: agreed });
     }
-    const again = (() => { try { return decideRounds(flags); } catch { return null; } })();
-    const line = again ? roundsLine(again, { a: t.pets.a.name, b: t.pets.b.name }) : t.decided ? roundsLine(t.decided, { a: t.pets.a.name, b: t.pets.b.name }) : "";
+    const again = (() => { try { return decideRounds(flags, personal); } catch { return null; } })();
+    const line = again ? roundsLine(again, { a: t.pets.a.name, b: t.pets.b.name }, personal) : t.decided ? roundsLine(t.decided, { a: t.pets.a.name, b: t.pets.b.name }, personal) : "";
     return { ...base, ok: true, rounds, decided: { line, ok: inOrder && !!again && again.winner === t.referee.winner } };
   }
   // a judged duel: the decision again from the signed bytes (the judge's flags) and the seed

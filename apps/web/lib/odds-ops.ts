@@ -9,7 +9,7 @@ import { ARENA, BRAIN, NETWORK, PETS, brainForAutoAccept, brainForPets, forget, 
 import { spotlightPets } from "./spotlight";
 import { autoAcceptOf } from "./auto-accept";
 import { PAIR_CAP, autoAcceptRefusal } from "./auto-accept-rules";
-import { arenaCall, arenaDraws, commitDuelRiddle, commitPosted, drawHold, duelsForPet, getDuel, petAnswer, runDuel } from "./arena";
+import { arenaCall, arenaDraws, arenaPersonal, commitDuelRiddle, commitPosted, drawHold, duelsForPet, getDuel, petAnswer, runDuel } from "./arena";
 import { dropSnapUnlessOpened, snapLevel, snapLevels, snapshot, snapKey } from "./odds-snap";
 import { BARRED_CAP, fitBarred } from "./odds-field";
 import { duelIdFromOutcome } from "./guard-rules";
@@ -22,7 +22,7 @@ import { askPanel } from "./signed-match";
 import { bracketPools, commitPending, drawBracketRiddles, dropBracketPools, dropBracketRiddles, tournamentMarketOf, tournamentOf, weekMarket, weekOf } from "./tournament";
 import { pickRiddle, type Riddle } from "./riddles";
 import { drawStats, measuredDraw } from "./draw-rate";
-import { RIDDLE_DAY_DIFFICULTY, depthB, duelOpening, duelOpening3, riddleOpening, seasonOpening, stakeOf, sundayOpening, sundayOpeningRandomSeats, tiltedB } from "./opening-odds";
+import { RIDDLE_DAY_DIFFICULTY, depthB, duelOpening, duelOpening3, type DuelElo, riddleOpening, seasonOpening, stakeOf, sundayOpening, sundayOpeningRandomSeats, tiltedB } from "./opening-odds";
 import { SEASONS, restBefore, restOverlapping, seasonCrownKey, seasonMarket, seasonOfSunday, standings, sundays, type SeasonCrown } from "./season";
 import { checkAlerts } from "./odds-alerts";
 import { duelElo } from "./elo";
@@ -251,7 +251,7 @@ async function featured(now: number): Promise<string> {
   // with Draw as a third outcome (upgrade 17) a market's worst case is b·ln 3: size it as a three-way one
   const draw = await takesDraw();
   const elo = await duelElo(petA.id, petB.id);
-  if (!(await canFund((await sizing("duel", draw ? 3 : 2, draw ? duelOpening3(petA.level, petB.level, elo, await drawFrom(petA.level, petB.level)) : duelOpening(petA.level, petB.level, elo), DUEL_B)).stake))) return "featured skipped: the house pool can't fund a duel market (fund the pool)";
+  if (!(await canFund((await sizing("duel", draw ? 3 : 2, await duelPrices(petA, petB, elo, draw), DUEL_B)).stake))) return "featured skipped: the house pool can't fund a duel market (fund the pool)";
   const spot = spotOwner.get(petB.id);
   if (!(await insertDoc(mark, "misc", { at: now, a: petA.id, b: petB.id, ...(spot ? { spot } : {}) } satisfies Slot).catch(() => false))) return "featured slot taken by another run";
   let outcome: unknown;
@@ -368,7 +368,7 @@ async function openFeatured(mark: string, s: Slot, duelId: number, bell: number,
     // upgrade 17: Pet A / Pet B / Draw once the contract takes it (a draw no longer voids the market)
     const draw = await takesDraw();
     const elo = await duelElo(petA.id, petB.id);
-    const prices = draw ? duelOpening3(petA.level, petB.level, elo, await drawFrom(petA.level, petB.level)) : duelOpening(petA.level, petB.level, elo);
+    const prices = await duelPrices(petA, petB, elo, draw);
     const { o } = await sizing("duel", draw ? 3 : 2, prices, DUEL_B);
     // a spotlight pet's owner can't bet on their own pet's duel
     await openDuelMarket(duelId, petA.id, petB.id, bell, s.spot ? [...new Set([...HOUSE_BARRED, s.spot])] : HOUSE_BARRED, o, draw);
@@ -836,6 +836,16 @@ function voidableAt(m: Market): number {
   if (m.kind.kind === "duel") return ms(m.close_at) + 7 * DAY;
   return ms(m.close_at) + (m.kind.kind === "riddle" ? DAY : 7 * DAY);
 }
+/** A duel market's opening prices, [A, B] or with `draw` [A, B, Draw]: the brains' rates, Elo, and the arena's
+    measured draw rate; personal (rule 4) when the arena's answer signers answer in character now, the draw
+    rate then counted from personal duels by whether the two pets share a personality. */
+export async function duelPrices(petA: PetView, petB: PetView, elo: DuelElo | undefined, draw: boolean): Promise<number[]> {
+  const personal = await arenaPersonal().catch(() => false);
+  if (!draw) return duelOpening(petA.level, petB.level, elo, personal);
+  const st = await drawStats().catch(() => null);
+  const mind = personal ? { sameMind: petA.personality_id === petB.personality_id } : undefined;
+  return duelOpening3(petA.level, petB.level, elo, st ? (m: number) => measuredDraw(st, petA.level, petB.level, m, mind) : undefined, personal);
+}
 /** The arena's measured draw rate for this pairing (lib/draw-rate.ts), or none when the duels can't be read. */
 const drawFrom = async (la: number, lb: number) => {
   const st = await drawStats().catch(() => null);
@@ -1162,7 +1172,7 @@ export async function openChallengeMarket(duelId: number): Promise<{ bell: numbe
   const bell = nextOpenBell();
   const draw = await takesDraw();
   const elo = await duelElo(petA.id, petB.id);
-  const prices = draw ? duelOpening3(petA.level, petB.level, elo, await drawFrom(petA.level, petB.level)) : duelOpening(petA.level, petB.level, elo);
+  const prices = await duelPrices(petA, petB, elo, draw);
   const { stake, o } = await sizing("duel", draw ? 3 : 2, prices, DUEL_B);
   // players' Showtime markets never crowd out the featured duels: at most a few open at once, and room
   // always left in the pool for one more featured market

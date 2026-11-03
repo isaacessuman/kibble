@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
-import { drawHold, duelDraw, duelExists, duelRoundDraws, duelSigners, getDuel, readDuelTranscript } from "@/lib/arena";
+import { arenaPersonal, drawHold, duelDraw, duelExists, duelRoundDraws, duelSigners, getDuel, poolSet, readDuelTranscript } from "@/lib/arena";
+import { pathPick } from "@/lib/duel-pools";
 import { panelFlags } from "@/lib/duel-rule";
 import { marketForDuel } from "@/lib/odds";
 import { cached } from "@/lib/near";
@@ -20,8 +21,10 @@ export type DuelLive = {
   answers: { a: string | null; b: string | null };
   verdict: { winner: "a" | "b" | "draw"; reason: string; correct?: { a: boolean; b: boolean } } | null;
   settled: boolean;
-  /** the round being played (sudden death: both right plays another, up to 3) */
+  /** the round being played (sudden death: both right plays another, up to 3; a personal duel, both wrong too) */
   round: number;
+  /** a personal duel (arena rule 4): each pet answers as its personality, and both wrong plays on */
+  personal?: boolean;
   /** every round so far: its riddle, the answers kept, and the ruling once the judges gave it */
   rounds: Array<{ round: number; riddle: string | null; answers: { a: string | null; b: string | null }; correct: { a: boolean; b: boolean } | null }>;
   /** a duel with a Kibble Odds market (a showtime): the bell it runs at (ms), while that is still ahead */
@@ -52,7 +55,7 @@ async function read(id: number): Promise<DuelLive | null> {
     const t = await readDuelTranscript(id);
     const rounds = (t?.rounds ?? []).map((r) => ({ round: r.round, riddle: r.riddle.text, answers: r.answers, correct: r.correct }));
     const last = t?.rounds?.[t.rounds.length - 1];
-    return { ...base, step: "settled", settled: true, round: last?.round ?? 1, rounds, riddle: t ? { text: last?.riddle.text ?? t.riddle.text } : null, answers: { a: last?.answers.a ?? t?.answers.a ?? null, b: last?.answers.b ?? t?.answers.b ?? null }, verdict: t ? { winner: t.referee.winner, reason: t.referee.reason, correct: last?.correct ?? t.signed?.decision?.correct } : null };
+    return { ...base, step: "settled", settled: true, personal: t?.rule === 4, round: last?.round ?? 1, rounds, riddle: t ? { text: last?.riddle.text ?? t.riddle.text } : null, answers: { a: last?.answers.a ?? t?.answers.a ?? null, b: last?.answers.b ?? t?.answers.b ?? null }, verdict: t ? { winner: t.referee.winner, reason: t.referee.reason, correct: last?.correct ?? t.signed?.decision?.correct } : null };
   }
   if (duel.status === "cancelled") return { ...base, step: "over" };
   // a showtime duel: betting is open until its bell, and the arena holds the riddle draw until then
@@ -60,7 +63,8 @@ async function read(id: number): Promise<DuelLive | null> {
   const showtime = hold ? Number(BigInt(hold) / 1_000_000n) : null;
   if (showtime && showtime > Date.now()) base.showtime = showtime;
   base.market = (await marketForDuel(id).catch(() => null))?.id ?? null;
-  if (duel.status === "open") return base;
+  // not pinned yet: whether the accept would make it a personal duel (the answer signers in force now)
+  if (duel.status === "open") return { ...base, personal: await arenaPersonal().catch(() => false) };
   if (duel.status === "locking" || duel.status === "accepting") return { ...base, step: "locking" };
   // accepted: each round's draw on chain (round 1 the duel's own; sudden death draws rounds 2 and 3), the
   // answers and the ruling the runner kept for it. A round both pets got right goes on to the next one.
@@ -69,8 +73,11 @@ async function read(id: number): Promise<DuelLive | null> {
   // a judge panel duel: judges 2 (and 3 when 1 and 2 differ) count too, as the contract counts them
   const pins = await cached(`duel-pins:${id}`, 60_000, () => duelSigners(id)).catch(() => null);
   const panel = (pins?.judges?.length ?? 0) === 3;
-  // only a rule-3 duel plays on when both are right; an older rule-2 duel settles that by the seed's coin toss
+  // only a rule-3 duel plays on when both are right; an older rule-2 duel settles that by the seed's coin toss.
+  // A personal duel (rule 4) plays on when both are wrong too, and its later rounds' draws are only seeds
   const sudden = (pins?.rule ?? 3) >= 3;
+  const personal = pins?.rule === 4;
+  if (personal) base.personal = true;
   type Kept = { round?: { correct?: { a: boolean; b: boolean } }; decision?: { correct?: { a: boolean; b: boolean } } } | null;
   const flags = (v: Kept) => v?.round?.correct ?? v?.decision?.correct ?? null;
   const ruling = async (r: number, v1: Kept): Promise<{ a: boolean; b: boolean } | null> => {
@@ -83,23 +90,32 @@ async function read(id: number): Promise<DuelLive | null> {
     return c3 ? panelFlags([c1, c2, c3]) : null; // they differ: judge 3 decides
   };
   const rounds: DuelLive["rounds"] = [];
+  const played: Array<{ pool: number; index: number; correct: { a: boolean; b: boolean } }> = [];
   for (let r = 1; r <= 3; r++) {
-    const draw = draws[r - 1];
-    if (!draw?.seed || draw.index === null) break;
+    const d = draws[r - 1];
+    if (!d?.seed) break;
+    // a personal duel's later round: the pool its tied rounds lead to, and that pool's pick from the seed
+    const draw = personal && r > 1 && d.index === null
+      ? played.length === r - 1 ? await poolSet(d.pools_version).then((set) => { const p = pathPick(played, d.seed!, set.sizes); return { ...d, ...p, root: set.roots[p.pool], size: set.sizes[p.pool] }; }).catch(() => null) : null
+      : d;
+    if (!draw || draw.index === null) break;
+    const index = draw.index;
     const [riddle, pa, pb, v] = await Promise.all([
-      duelRiddleFor({ pool: draw.pool, root: draw.root, size: draw.size, index: draw.index }).then((x) => x.riddle.text).catch(() => null),
+      duelRiddleFor({ pool: draw.pool, root: draw.root, size: draw.size, index }).then((x) => x.riddle.text).catch(() => null),
       getDoc<{ answer?: string }>(duelAnswerKey(id, duel.pet_a, r)).catch(() => null),
       getDoc<{ answer?: string }>(duelAnswerKey(id, duel.pet_b, r)).catch(() => null),
       getDoc<{ round?: { correct?: { a: boolean; b: boolean } }; decision?: { correct?: { a: boolean; b: boolean } } }>(duelVerdictKey(id, r)).catch(() => null),
     ]);
-    rounds.push({ round: r, riddle, answers: { a: pa?.answer ?? null, b: pb?.answer ?? null }, correct: await ruling(r, v) });
+    const correct = await ruling(r, v);
+    rounds.push({ round: r, riddle, answers: { a: pa?.answer ?? null, b: pb?.answer ?? null }, correct });
+    if (correct) played.push({ pool: draw.pool, index, correct });
   }
   if (!rounds.length) return { ...base, step: "drawing" };
   const cur = rounds[rounds.length - 1];
-  const tied = cur.correct && cur.correct.a && cur.correct.b;
+  const tied = cur.correct && cur.correct.a === cur.correct.b && (cur.correct.a || personal);
   const common = { ...base, round: cur.round, rounds, riddle: cur.riddle ? { text: cur.riddle } : null, answers: cur.answers };
-  // both right and rounds left: the next round is being drawn
-  if (tied && sudden && cur.round < 3) return { ...common, step: "drawing", round: cur.round + 1, riddle: null, answers: { a: null, b: null }, verdict: { winner: "draw", reason: "Both right: sudden death", correct: cur.correct! } };
+  // a tied round with rounds left: the next round is being drawn
+  if (tied && sudden && cur.round < 3) return { ...common, step: "drawing", round: cur.round + 1, riddle: null, answers: { a: null, b: null }, verdict: { winner: "draw", reason: cur.correct!.a ? "Both right: sudden death" : "Both missed: another round", correct: cur.correct! } };
   if (cur.correct) {
     const w: "a" | "b" | "draw" = cur.correct.a && !cur.correct.b ? "a" : cur.correct.b && !cur.correct.a ? "b" : "draw";
     return { ...common, step: "settling", verdict: { winner: w, reason: "", correct: cur.correct } };

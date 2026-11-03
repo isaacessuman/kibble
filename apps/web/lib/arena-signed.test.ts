@@ -20,6 +20,8 @@ const S = vi.hoisted(() => ({
   drawEarly: false,
   calls: [] as Array<{ method: string; args: Record<string, unknown> }>,
   asked: [] as Array<[string, string]>,
+  /** each answer's pet and the personality it was asked as (a personal duel, rule 4) */
+  minds: [] as Array<[string, string | null]>,
   markets: [] as string[],
   failSettle: 0,
   failRound: 0,
@@ -49,6 +51,7 @@ vi.mock("./near", () => ({
       if (method === "duel_draw") return structuredClone(S.draw);
       if (method === "duel_round_draws") return structuredClone(S.draw ? [{ ...S.draw, round: 1 }, ...S.roundDraws] : []);
       if (method === "get_config") return { referee_fee_bps: 1000 };
+      if (method === "pool_set") { const { duelPools } = await import("./duel-pools"); const p = duelPools(); return { roots: p.roots, sizes: p.sizes }; }
       throw new Error(`no view ${method}`);
     },
   }),
@@ -68,6 +71,11 @@ vi.mock("./near", () => ({
         const { duelPools, roundPick, roundPool } = await import("./duel-pools");
         const p = duelPools(), pool = roundPool(S.draw!.pool as number, round);
         const seed = (round === 2 ? "cd" : "ef").repeat(32);
+        // a personal duel (rule 4): only the seed is drawn, the pool following the rounds before
+        if ((S.pins as { rule?: number } | null)?.rule === 4) {
+          S.roundDraws.push({ duel_id: "31", pools_version: 1, pool: S.draw!.pool, root: S.draw!.root, size: S.draw!.size, seed, index: null, drawn_at: String(2000 + round), not_before: null, round });
+          return { transaction: { hash: "tx-draw" } };
+        }
         const taken = [{ ...S.draw!, round: 1 }, ...S.roundDraws].filter((d) => d.pool === pool).map((d) => d.index as number);
         S.roundDraws.push({ duel_id: "31", pools_version: 1, pool, root: p.roots[pool], size: p.sizes[pool], seed, index: roundPick(seed, p.sizes[pool], taken), drawn_at: String(2000 + round), not_before: null, round });
       } else if (method === "draw_duel_riddle") {
@@ -108,8 +116,9 @@ vi.mock("openai", () => ({
   },
 }));
 vi.mock("./referee", () => ({
-  signedPetAnswer: async (signer: { address: string; model: string }, market: string, pet: string, riddle: string) => {
+  signedPetAnswer: async (signer: { address: string; model: string }, market: string, pet: string, riddle: string, personality?: string) => {
     S.asked.push([pet, signer.address]);
+    S.minds.push([pet, personality ?? null]);
     S.markets.push(market);
     const r = /:round:(\d)$/.exec(market)?.[1];
     return { market, pet, answer: pet === "5" ? "A candle." : "A snowman.", model: signer.model, request_text: `req-${pet}-${riddle}`, response_text: `res-${pet}`, signature: r ? `sig-${pet}-r${r}` : `sig-${pet}`, signing_address: signer.address, signed_text: "t" };
@@ -132,6 +141,7 @@ beforeEach(() => {
   S.db.clear();
   S.calls = [];
   S.asked = [];
+  S.minds = [];
   S.markets = [];
   S.failSettle = 0;
   S.failRound = 0;
@@ -305,6 +315,30 @@ describe("runDuel on a signed duel", () => {
     expect(S.calls.map((c) => c.args.round ?? null)).toEqual([null, 2, null]);
     expect(u.referee).toMatchObject({ winner: "draw", reason: "Both right in round 1; neither was right in round 2; stakes back. Ruled on 2." });
     expect(u.decided?.by).toBe("both_wrong");
+  }, 20_000);
+
+  it("a personal duel (rule 4): each pet is asked as its personality, and both wrong plays an easier round", async () => {
+    const { runDuel } = await import("./arena");
+    const { duelPick, duelPools, pathPick } = await import("./duel-pools");
+    const { merkleVerify } = await import("./riddle-pool-math");
+    const p = duelPools();
+    Object.assign(S.pins!, { rule: 4, names: ["Mochi", "Biscuit"], minds: ["sage", "detective"] });
+    S.draw = { duel_id: "31", pools_version: 1, pool: 1, root: p.roots[1], size: p.sizes[1], seed: null, index: null, drawn_at: null, not_before: null };
+    S.rule3 = { "arena.kibble.near:duel:31": { a: false, b: false }, "arena.kibble.near:duel:31:round:2": { a: false, b: true } };
+    const t = await runDuel(31);
+    expect(S.calls.map((c) => [c.method, c.args.round ?? null])).toEqual([["draw_duel_riddle", null], ["draw_duel_riddle", 2], ["settle_duel_signed", null]]);
+    expect(S.minds.sort()).toEqual([["12", "detective"], ["12", "detective"], ["5", "sage"], ["5", "sage"]]);
+    // round 2's chain draw is a seed only; its riddle is the easier pool's pick, as the contract works it out
+    expect(S.roundDraws[0].index).toBeNull();
+    const want = pathPick([{ pool: 1, index: duelPick("ab".repeat(32), p.sizes[1]), correct: { a: false } }], "cd".repeat(32), p.sizes);
+    expect(want.pool).toBe(0);
+    const r2 = (S.calls[2].args as SettleArgs).sudden_death![0];
+    expect(r2.riddle.id).toBe(p.lists[0][want.index].id);
+    expect(merkleVerify(r2.riddle, want.index, p.sizes[0], r2.riddle_proof, p.roots[0])).toBe(true);
+    expect(t.referee).toMatchObject({ winner: "b", reason: "Round 1 tied; only Biscuit was right in round 2. Ruled on 2." });
+    expect(t.rounds?.map((r) => [r.round, r.pool])).toEqual([[1, 1], [2, 0]]);
+    expect(t.signed?.rounds?.[1].draw).toMatchObject({ pool: 0, index: want.index, root: p.roots[0], seed: "cd".repeat(32) });
+    expect([t.rule, t.minds]).toEqual([4, { a: "sage", b: "detective" }]);
   }, 20_000);
 
   it("sudden death: one right in round 1 draws no more rounds, and a run cut off at round 2 resumes there", async () => {

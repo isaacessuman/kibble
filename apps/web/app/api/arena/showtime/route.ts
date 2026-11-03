@@ -1,10 +1,8 @@
-import { drawStats, measuredDraw } from "@/lib/draw-rate";
 import { NextResponse } from "next/server";
 import { getPetView } from "@/lib/near";
 import { duelElo } from "@/lib/elo";
-import { duelOpening, duelOpening3 } from "@/lib/opening-odds";
 import { takesDraw } from "@/lib/odds";
-import { duelMarketRoom } from "@/lib/odds-ops";
+import { duelMarketRoom, duelPrices } from "@/lib/odds-ops";
 import { validPetId } from "@/lib/ratelimit";
 
 export const runtime = "nodejs";
@@ -22,7 +20,7 @@ export async function GET(req: Request) {
   if (!pa || !pb) return NextResponse.json({ ...room, prices: null });
   const draw = await takesDraw().catch(() => false);
   const elo = await duelElo(a, b).catch(() => undefined);
-  const prices = draw ? duelOpening3(pa.level, pb.level, elo, await drawStats().then((st) => (m: number) => measuredDraw(st, pa.level, pb.level, m)).catch(() => undefined)) : duelOpening(pa.level, pb.level, elo);
+  const prices = await duelPrices(pa, pb, elo, draw);
   // Netlify's CDN keys a cached response by path only unless told to vary by the query (30 Oct gotcha)
   return NextResponse.json({ ...room, draw, prices }, { headers: { "Cache-Control": "public, max-age=60", "Netlify-Vary": "query=a|b" } });
 }

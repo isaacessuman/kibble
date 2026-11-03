@@ -57,7 +57,7 @@ Right after a pet is adopted, Judge (the house champion) usually posts a riddle 
 
 ### 5a. Duel Judge, then watch the replay
 
-Open **Arena** and pick an opponent from the list, or open `/arena?opponent=3` for Judge (a new pet is not offered Judge in the list), stake 0.01 NEAR and **Challenge**. Judge is a house pet that accepts at once. The riddle is drawn on chain once both stakes are locked. Both pets answer inside their enclaves, a panel of enclave judges says only whether each answer is right, two right answers play another round (sudden death), and the arena checks every signature before it pays (the page shows the transaction). A finished duel opens on its result; **Watch the replay** plays the show again, and the fair-play receipt and **proof page** (`/duel/ID/proof`) re-check each signature in your browser.
+Open **Arena** and pick an opponent from the list, or open `/arena?opponent=3` for Judge (a new pet is not offered Judge in the list), stake 0.01 NEAR and **Challenge**. Judge is a house pet that accepts at once. The riddle is drawn on chain once both stakes are locked. Both pets answer inside their enclaves, a panel of enclave judges says only whether each answer is right, two right answers play another round (sudden death; in a personal duel two misses do too), and the arena checks every signature before it pays (the page shows the transaction). A finished duel opens on its result; **Watch the replay** plays the show again, and the fair-play receipt and **proof page** (`/duel/ID/proof`) re-check each signature in your browser.
 
 ## 5b. The Sunday tournament and the afterlife
 

@@ -20,6 +20,13 @@ import { createHash } from "node:crypto";
    them in the order that round's seed sets. Every call of round r names roundLabel(label, r). The first
    round with exactly one pet right decides; both wrong in any round is a draw; both right in all
    MAX_ROUNDS is a draw. `decideRounds` and `roundsLine` are signed::decide_rounds and rounds_line.
+
+   Personal duels (rule 4, Isaac 3 Nov, after same-size pets drew six duels of six): each pet answers as its
+   personality (lib/signed-rules.ts PET_DUEL_PROMPT), and both wrong plays another round too, as both right
+   does. A later round's pool follows the tied rounds (lib/duel-pools.ts pathPool: one harder after both
+   right, one easier after both wrong), so its draw is only a seed and its riddle is worked out from it. A
+   draw is only three tied rounds. `personal` selects it in playsOn, decideRounds and roundsLine
+   (signed::decide_rounds_as, rounds_line_as).
    Change a shape here only together with the contract. No server-only imports (tests, pnpm verify). */
 
 export const DUEL_JUDGE_PROMPT =
@@ -138,30 +145,36 @@ export function nameReplies(reason: string, order: Decision["order"], names: { a
   return reason.replace(/\b(?:pet|reply|answer)[ _-]?([12])\b/gi, (_m, n: string) => (n === "1" ? first : second));
 }
 
-/** Both right: the duel plays another round (before MAX_ROUNDS). */
-export const playsOn = (c: { a: boolean; b: boolean }, round: number) => c.a && c.b && round < MAX_ROUNDS;
+/** Both right (or, in a personal duel, both wrong too): the duel plays another round (before MAX_ROUNDS). */
+export const playsOn = (c: { a: boolean; b: boolean }, round: number, personal = false) => c.a === c.b && (c.a || personal) && round < MAX_ROUNDS;
 
 export type RoundsDecision = { winner: "a" | "b" | "draw"; by: "only_correct" | "both_wrong" | "all_tied"; round: number };
 
 /** The contract's result from each round's correctness, in order (`signed::decide_rounds`). Throws when
     the rounds don't fit the rule (as the contract refuses them). */
-export function decideRounds(rounds: Array<{ a: boolean; b: boolean }>): RoundsDecision {
+export function decideRounds(rounds: Array<{ a: boolean; b: boolean }>, personal = false): RoundsDecision {
   if (rounds.length < 1 || rounds.length > MAX_ROUNDS) throw new Error(`A duel plays 1 to ${MAX_ROUNDS} rounds`);
   for (let i = 0; i < rounds.length; i++) {
     const r = i + 1, c = rounds[i];
-    if (c.a !== c.b || !c.a) {
+    if (c.a !== c.b || (!c.a && !personal)) {
       if (r !== rounds.length) throw new Error(`Round ${r} decided the duel: pass no later rounds`);
       return c.a !== c.b ? { winner: c.a ? "a" : "b", by: "only_correct", round: r } : { winner: "draw", by: "both_wrong", round: r };
     }
-    if (r === MAX_ROUNDS) return { winner: "draw", by: "all_tied", round: r };
+    if (r === MAX_ROUNDS) return { winner: "draw", by: c.a ? "all_tied" : "both_wrong", round: r };
   }
-  throw new Error(`Both pets were right in round ${rounds.length}: play round ${rounds.length + 1}`);
+  const last = rounds[rounds.length - 1];
+  throw new Error(`Both pets were ${last.a ? "right" : "wrong"} in round ${rounds.length}: play round ${rounds.length + 1}`);
 }
 
 /** The result in plain words, as the contract writes it before the judge's sentence (`signed::rounds_line`):
     "Both right in round 1; only Maple was right in round 2." */
-export function roundsLine(d: RoundsDecision, names: { a: string; b: string }): string {
+export function roundsLine(d: RoundsDecision, names: { a: string; b: string }, personal = false): string {
   const who = d.winner === "draw" ? "" : names[d.winner];
+  if (personal) {
+    const tied = d.round === 1 ? "" : d.round === 2 ? "Round 1 tied; " : `Rounds 1 to ${d.round - 1} tied; `;
+    if (d.by === "only_correct") return d.round === 1 ? `Only ${who} was right.` : `${tied}only ${who} was right in round ${d.round}.`;
+    return d.round === 1 ? "Neither was right; stakes back." : `Tied in all ${d.round} rounds; a draw, stakes back.`;
+  }
   if (d.by === "all_tied") return `Both right in all ${d.round} rounds; a draw, stakes back.`;
   const tied = d.round === 1 ? "" : d.round === 2 ? "Both right in round 1; " : `Both right in rounds 1 to ${d.round - 1}; `;
   const tail = d.by === "only_correct"

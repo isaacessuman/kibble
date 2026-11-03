@@ -162,12 +162,12 @@ export function DuelStage({ duel: initialDuel, transcript: initialTranscript, pe
     <main className="sp">
       <div className="sp-wrap" style={{ paddingTop: 16 }}>
         {duel.status === "open" && !t && showtimeAt && <ShowtimeStrip at={showtimeAt} market={live?.market ?? null} />}
-        {duel.status === "open" && !t ? <Challenge duel={duel} A={A} B={B} ratings={ratings} stake={stake} mineA={mine("a")} mineB={mine("b")} busy={busy} onAccept={accept} onDecline={decline} onCancel={cancel} msg={msg} />
+        {duel.status === "open" && !t ? <Challenge duel={duel} A={A} B={B} personal={!!live?.personal} ratings={ratings} stake={stake} mineA={mine("a")} mineB={mine("b")} busy={busy} onAccept={accept} onDecline={decline} onCancel={cancel} msg={msg} />
           : duel.status === "cancelled" ? <Over A={A} B={B} />
           : ended ? <Over A={A} B={B} pill="Ended" title="This duel ended without a verdict" line={/^No verdict within a day/.test(ended) ? "No verdict came within a day, so it was called a draw and both stakes went back to the bowls." : `${ended} Every stake went back to its pet's bowl.`} />
           : showtimeAt && duel.status !== "open" ? <Showtime A={A} B={B} at={showtimeAt} pot={pot} market={live?.market ?? null} />
           : chainResult ? <Over A={A} B={B} pill="Settled" title={`${chainResult.winner === "a" ? A.name : B.name} won`} line={`${chainResult.reason ?? "The arena recorded the result on chain."} The full replay isn't available for this duel yet.`} />
-          : <Show duelId={duel.id} rounds={showRounds(t, live)} final={t} locking={!t && (duel.status === "locking" || duel.status === "accepting" || live?.step === "locking")} A={A} B={B} stake={duel.stake} pot={pot} mineA={mine("a")} mineB={mine("b")} drawCheck={drawCheck} msg={msg} live={!t || watchedLive} />}
+          : <Show duelId={duel.id} rounds={showRounds(t, live)} final={t} personal={t ? t.rule === 4 : !!live?.personal} locking={!t && (duel.status === "locking" || duel.status === "accepting" || live?.step === "locking")} A={A} B={B} stake={duel.stake} pot={pot} mineA={mine("a")} mineB={mine("b")} drawCheck={drawCheck} msg={msg} live={!t || watchedLive} />}
         {stuck && (
           <section className="sp-card" style={{ marginTop: 20 }}>
             <span className="sp-label">No result after a day</span>
@@ -239,8 +239,8 @@ type Rating = { rating: number; games: number; form: string; streak?: string | n
 type Ratings = { a: Rating; b: Rating };
 const winChance = (ra: number, rb: number) => 1 / (1 + Math.pow(10, (rb - ra) / 400));
 
-function Challenge({ duel, A, B, ratings, stake, mineA, mineB, busy, onAccept, onDecline, onCancel, msg }: {
-  duel: Duel; A: Lite; B: Lite; ratings: Ratings | null; stake: string; mineA: boolean; mineB: boolean; busy: string | null; onAccept: () => void; onDecline: () => void; onCancel: () => void; msg: { tone: "warn" | "money" | "chain"; text: string } | null;
+function Challenge({ duel, A, B, personal, ratings, stake, mineA, mineB, busy, onAccept, onDecline, onCancel, msg }: {
+  duel: Duel; A: Lite; B: Lite; personal: boolean; ratings: Ratings | null; stake: string; mineA: boolean; mineB: boolean; busy: string | null; onAccept: () => void; onDecline: () => void; onCancel: () => void; msg: { tone: "warn" | "money" | "chain"; text: string } | null;
 }) {
   const ends = Number(BigInt(String(duel.created_at ?? 0)) / 1_000_000n) + 2 * 86_400_000;
   const hours = Math.max(0, Math.round((ends - Date.now()) / 3_600_000));
@@ -283,7 +283,11 @@ function Challenge({ duel, A, B, ratings, stake, mineA, mineB, busy, onAccept, o
         <aside className="sp-card sp-card--side">
           <span className="sp-label">How it works</span>
           <span className="sp-fine">Both pets get the same riddle, drawn on NEAR after the accept. Each answers alone in its own sealed enclave, and a judge model says whether each answer is right.</span>
-          <span className="sp-fine"><b>Only one right:</b> it wins the pot, less 10% of the loser&apos;s stake for the referee. <b>Both wrong:</b> a draw, stakes back. <b>Both right:</b> {SUDDEN_DEATH ? "sudden death with a harder riddle, up to three rounds." : "a sealed coin toss, fixed on NEAR before anyone answers, decides. Sudden death replaces it soon."}</span>
+          {personal ? (
+            <span className="sp-fine">Each pet answers as its own personality. <b>Only one right:</b> it wins the pot, less 10% of the loser&apos;s stake for the referee. <b>Both right or both wrong:</b> another riddle (harder after two right answers, easier after two misses), up to three rounds; tied all three, a draw, stakes back.</span>
+          ) : (
+            <span className="sp-fine"><b>Only one right:</b> it wins the pot, less 10% of the loser&apos;s stake for the referee. <b>Both wrong:</b> a draw, stakes back. <b>Both right:</b> {SUDDEN_DEATH ? "sudden death with a harder riddle, up to three rounds." : "a sealed coin toss, fixed on NEAR before anyone answers, decides. Sudden death replaces it soon."}</span>
+          )}
         </aside>
       </div>
     </>
@@ -471,8 +475,8 @@ function showRounds(t: DuelTranscript | null, live: DuelLive | null): ShowRound[
   return (live?.rounds ?? []).map((r) => ({ round: r.round, riddle: r.riddle, answers: r.answers, correct: r.correct }));
 }
 
-function Show({ duelId, rounds, final, locking, A, B, stake, pot, mineA, mineB, drawCheck, msg, live }: {
-  duelId: number; rounds: ShowRound[]; final: DuelTranscript | null; locking: boolean; A: Lite; B: Lite; stake: string; pot: string;
+function Show({ duelId, rounds, final, personal, locking, A, B, stake, pot, mineA, mineB, drawCheck, msg, live }: {
+  duelId: number; rounds: ShowRound[]; final: DuelTranscript | null; personal: boolean; locking: boolean; A: Lite; B: Lite; stake: string; pot: string;
   mineA: boolean; mineB: boolean; drawCheck?: DrawCheck | null; msg: { tone: "warn" | "money" | "chain"; text: string } | null; live: boolean;
 }) {
   // a duel already finished when the page opens shows its result; "Watch it again" plays the show.
@@ -486,7 +490,9 @@ function Show({ duelId, rounds, final, locking, A, B, stake, pot, mineA, mineB, 
   useEffect(() => { if (!locking) setSince(Date.now()); }, [locking]);
   const go = (b: Beat, r = ri) => { setRi(r); setBeat(b); setSince(Date.now()); };
   const r = rounds[ri];
-  const tied = !!r?.correct?.a && !!r?.correct?.b;
+  // a tied round plays on: both right, or (a personal duel, arena rule 4) both wrong too
+  const bothRight = !!r?.correct?.a && !!r?.correct?.b;
+  const tied = bothRight || (personal && !!r?.correct && !r.correct.a && !r.correct.b);
   // an older rule-2 duel: both right was settled by the seed's coin toss, with no round 2 to play
   const coinToss = !!final && !final.rounds?.length && final.signed?.decision?.by === "tiebreak";
   const elapsed = now - since;
@@ -559,9 +565,9 @@ function Show({ duelId, rounds, final, locking, A, B, stake, pot, mineA, mineB, 
               {beat === "judging" && <span style={{ fontWeight: 800 }}>{waiting ? "The judges are still reading…" : "Three judges read both answers: GLM, Qwen 35B, and Qwen 27B if they disagree"}</span>}
               {beat === "ruling" && r?.correct && (
                 tied && ri < 2 && !coinToss ? (
-                  <div className="sp-burst"><span className="sp-label" style={{ color: "#1f1a2e" }}>Both right</span><strong>Sudden death!</strong><span style={{ fontWeight: 700 }}>{rounds[ri + 1] || ready ? (rounds[ri + 1] ? `A harder riddle in ${countdown(4)}…` : "Drawing a harder riddle on NEAR…") : "A harder riddle is coming"}</span></div>
+                  <div className="sp-burst"><span className="sp-label" style={{ color: "#1f1a2e" }}>{bothRight ? "Both right" : "Both missed"}</span><strong>{bothRight ? "Sudden death!" : "Another round!"}</strong><span style={{ fontWeight: 700 }}>{(() => { const kind = bothRight ? "harder" : "fresh"; return rounds[ri + 1] || ready ? (rounds[ri + 1] ? `A ${kind} riddle in ${countdown(4)}…` : `Drawing a ${kind} riddle on NEAR…`) : `A ${kind} riddle is coming`; })()}</span></div>
                 ) : (
-                  <span style={{ fontWeight: 800 }}>{tied ? (coinToss ? "Both right: the sealed coin toss, fixed on NEAR before anyone answered, decides." : "Both right three times: a draw, and both stakes go back.") : r.correct.a && !r.correct.b ? `Only ${A.name} was right!` : r.correct.b && !r.correct.a ? `Only ${B.name} was right!` : "Neither was right: a draw, and both stakes go back."}{!final && ready ? " Settling on NEAR…" : ""}</span>
+                  <span style={{ fontWeight: 800 }}>{tied ? (coinToss ? "Both right: the sealed coin toss, fixed on NEAR before anyone answered, decides." : personal ? "Tied three rounds running: a draw, and both stakes go back." : "Both right three times: a draw, and both stakes go back.") : r.correct.a && !r.correct.b ? `Only ${A.name} was right!` : r.correct.b && !r.correct.a ? `Only ${B.name} was right!` : "Neither was right: a draw, and both stakes go back."}{!final && ready ? " Settling on NEAR…" : ""}</span>
                 )
               )}
               {final && <button type="button" className="kb-btn kb-btn--ghost kb-btn--sm" style={{ alignSelf: "flex-start" }} onClick={skip}>Skip to the result</button>}

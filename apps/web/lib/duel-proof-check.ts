@@ -47,22 +47,42 @@ export async function checkCall(c: Call, pin: Pin | undefined): Promise<Check> {
     rebuild that root; the contract's pick formula on that seed must give that index (draw.rs pick: sha256 of
     seed ‖ u32 0 ‖ u32 0, first 8 bytes big-endian, mod size); and the riddle there must be the one shown. */
 export type DrawCheck = { round: number; ok: boolean; why: string };
-export async function checkDraws(duelId: number, shown: Array<{ round: number; text: string }>, origin = ""): Promise<DrawCheck[]> {
+/** `correct`: a round's ruling (each pet right or not), which a personal duel's (rule 4) next round follows:
+    its chain draw is only a seed, and its pool is one harder after both right, one easier after both wrong. */
+export async function checkDraws(duelId: number, shown: Array<{ round: number; text: string; correct?: { a: boolean; b: boolean } }>, origin = ""): Promise<DrawCheck[]> {
   const { poolRoot, drawPicks } = await import("./riddle-pool-browser");
-  const draws = (await arenaView<Array<{ round?: number; root: string; size: number; seed: string | null; index: number | null }>>("duel_round_draws", { duel_id: duelId })) ?? [];
+  type Draw = { round?: number; pools_version?: number; pool: number; root: string; size: number; seed: string | null; index: number | null };
+  const draws = (await arenaView<Draw[]>("duel_round_draws", { duel_id: duelId })) ?? [];
   const out: DrawCheck[] = [];
+  // the rounds as played (pool and index), for a personal duel's path
+  const played: Array<{ pool: number; index: number }> = [];
   for (const s of shown) {
-    const d = draws.find((x) => (x.round ?? 1) === s.round);
+    let d = draws.find((x) => (x.round ?? 1) === s.round);
+    let path = "";
+    if (d?.seed && d.index === null && s.round > 1 && played.length === s.round - 1) {
+      const set = await arenaView<{ roots: string[]; sizes: number[] }>("pool_set", { version: d.pools_version ?? 1 });
+      const ties = shown.filter((x) => x.round < s.round).map((x) => x.correct);
+      if (set && ties.every((t) => t && t.a === t.b)) {
+        const pool = ties.reduce((p, t) => (t!.a ? Math.min(p + 1, 2) : Math.max(p - 1, 0)), played[0].pool);
+        const [first] = await drawPicks(d.seed, [set.sizes[pool]], [0]);
+        const taken = played.filter((x) => x.pool === pool).map((x) => x.index);
+        let index = first;
+        if (taken.length < set.sizes[pool]) while (taken.includes(index)) index = (index + 1) % set.sizes[pool];
+        d = { ...d, pool, root: set.roots[pool], size: set.sizes[pool], index };
+        path = `, the pool its tied rounds lead to,`;
+      }
+    }
     if (!d || !d.seed || d.index === null) { out.push({ round: s.round, ok: false, why: "the arena holds no draw for this round" }); continue; }
+    played.push({ pool: d.pool, index: d.index });
     const pool = (await fetch(`${origin}/api/arena/riddle-pool?root=${d.root}`).then((r) => r.json()).catch(() => null)) as { riddles?: Array<{ id: string; text: string; answer: string; accepted: string[]; salt: string }> } | null;
     const list = pool?.riddles ?? [];
     if (!list.length) { out.push({ round: s.round, ok: false, why: "the pool's riddles couldn't be fetched" }); continue; }
     const root = await poolRoot(list);
     if (root !== d.root || list.length !== d.size) { out.push({ round: s.round, ok: false, why: `the published pool rebuilds to ${short(root)}, not the root ${short(d.root)} the arena locked` }); continue; }
     const [pick] = await drawPicks(d.seed, [d.size], [0]);
-    if (pick !== d.index) { out.push({ round: s.round, ok: false, why: `the seed picks riddle ${pick + 1}, but the arena recorded ${d.index + 1}` }); continue; }
+    if (!path && pick !== d.index) { out.push({ round: s.round, ok: false, why: `the seed picks riddle ${pick + 1}, but the arena recorded ${d.index + 1}` }); continue; }
     if (list[d.index].text !== s.text) { out.push({ round: s.round, ok: false, why: "the riddle at that index is not the one this duel shows" }); continue; }
-    out.push({ round: s.round, ok: true, why: `the pool rebuilds to the root the arena locked (${short(d.root)}), and the block's seed picks riddle ${d.index + 1} of ${d.size}, this one` });
+    out.push({ round: s.round, ok: true, why: `the pool${path} rebuilds to the root the arena locked (${short(d.root)}), and the block's seed picks riddle ${d.index + 1} of ${d.size}, this one` });
   }
   return out;
 }

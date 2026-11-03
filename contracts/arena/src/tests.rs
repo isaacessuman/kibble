@@ -2267,7 +2267,7 @@ mod signed_duels {
     }
     fn register(c: &mut Contract, role: &str, k: &TestKey, model: &str, prompt: &str) {
         testing_env!(ctx(admin(), 1).build());
-        c.set_signer_key(role.into(), k.address(), model.into(), sha(prompt));
+        c.set_signer_key(role.into(), k.address(), model.into(), sha(prompt), None);
     }
     /// All four roles registered (first registrations count at once).
     fn signers_on(c: &mut Contract) {
@@ -2635,10 +2635,10 @@ mod signed_duels {
     fn only_the_admin_registers_and_only_the_brain_commits_and_settles() {
         let mut c = setup();
         testing_env!(ctx(alice(), 1).build());
-        refused(|| c.set_signer_key("duel_referee".into(), key("x").address(), REF.into(), sha(REF_PROMPT)), "Only the admin");
+        refused(|| c.set_signer_key("duel_referee".into(), key("x").address(), REF.into(), sha(REF_PROMPT), None), "Only the admin");
         testing_env!(ctx(admin(), 1).build());
-        refused(|| c.set_signer_key("judge".into(), key("x").address(), REF.into(), sha(REF_PROMPT)), "role is pet_small");
-        refused(|| c.set_signer_key("duel_referee".into(), "0x12".into(), REF.into(), sha(REF_PROMPT)), "address is 0x");
+        refused(|| c.set_signer_key("judge".into(), key("x").address(), REF.into(), sha(REF_PROMPT), None), "role is pet_small");
+        refused(|| c.set_signer_key("duel_referee".into(), "0x12".into(), REF.into(), sha(REF_PROMPT), None), "address is 0x");
         signers_on(&mut c);
         let id = signed_duel(&mut c, 3, 3);
         let r = riddle();
@@ -3708,6 +3708,199 @@ mod signed_duels {
         println!("two more panel rounds add {:.2} Tgas", extra as f64 / 1e12);
         assert!(extra < 30_000_000_000_000, "two more rounds add {} gas", extra);
         assert!(spent[1] < 300_000_000_000_000);
+    }
+
+    // ---------------------------------------------------------- personal duels (rule 4, 3 Nov)
+
+    use crate::signed::{decide_rounds_as, mind_of, pet_request_as, rounds_line_as};
+
+    /// `setup_fresh_without_pools` with no signer registered yet (each test registers its own).
+    fn fresh() -> Contract {
+        testing_env!(ctx(admin(), 0).build());
+        for role in 0..=crate::signed::ROLE_JUDGE_3 {
+            near_sdk::env::storage_remove(&side_key(StorageKey::SignerSlots, &role));
+        }
+        near_sdk::env::storage_remove(&side_key(StorageKey::PairRecent, &"1|2".to_string()));
+        near_sdk::env::storage_remove(&side_key(StorageKey::PoolSlot, &0u8));
+        Contract::new(config())
+    }
+    fn pet_json_as(id: &str, level: u32, mind: &str) -> Vec<u8> {
+        format!(r#"{{"id":"{}","name":"Pet {}","species":"cat","personality_id":"{}","level":{},"xp":10,"balance":"0"}}"#, id, id, mind, level).into_bytes()
+    }
+    /// Every answer signer registered in character, with the referee, the judge and the pools.
+    fn personal_on(c: &mut Contract) {
+        for (role, k, model) in [("pet_small", "small", SMALL), ("pet_medium", "medium", MEDIUM), ("pet_big", "big", BIG)] {
+            testing_env!(ctx(admin(), 1).build());
+            c.set_signer_key(role.into(), key(k).address(), model.into(), sha(PET_PROMPT), Some(true));
+        }
+        register(c, "duel_referee", &key("referee"), REF, REF_PROMPT);
+        judge_on(c);
+        register_pools(c, &pools(), 1_000);
+    }
+    /// A personal duel (rule 4) between pet 1 (level `la`, personality `ma`) and pet 2, round 1 drawn with `seed`.
+    fn personal_duel(c: &mut Contract, la: u32, lb: u32, ma: &str, mb: &str, seed: u8) -> DuelId {
+        personal_on(c);
+        let id = open_one(c);
+        testing_env!(ctx(bob(), 0).build());
+        let _ = c.accept_duel(id);
+        callback(1_000, vec![PromiseResult::Successful(b"true".to_vec()), PromiseResult::Successful(pet_json_as("1", la, ma)), PromiseResult::Successful(pet_json_as("2", lb, mb))]);
+        assert!(matches!(c.on_accept_checked(id, bob(), None, Ok(true)), PromiseOrValue::Promise(_)));
+        testing_env!(ctx(arena_acct(), 0).build());
+        assert!(c.on_stake_locked(id, true, bob(), Ok(true)));
+        draw_at(c, id, 2_000, seed);
+        id
+    }
+    /// Round `round`'s riddle in a personal duel whose earlier rounds tied as `ties`: the pool they lead to,
+    /// and that pool's fresh pick from the round's seed. (riddle, proof, pool, index)
+    fn path_riddle(c: &Contract, id: DuelId, round: u8, ties: &[(bool, bool)]) -> (RiddleReveal, Vec<String>, u8, u32) {
+        let p = pools();
+        let first = c.duel_draw(id).unwrap();
+        let mut played = vec![(first.pool, first.index.unwrap())];
+        for r in 2..=round {
+            let pool = draw::path_pool(first.pool, &ties[..(r - 1) as usize]);
+            let taken: Vec<u32> = played.iter().filter(|x| x.0 == pool).map(|x| x.1).collect();
+            played.push((pool, draw::pick_fresh(&round_seed(c, id, r), p[pool as usize].len() as u32, &taken)));
+        }
+        let (pool, index) = *played.last().unwrap();
+        let (r, proof) = drawn(&p, pool as usize, index);
+        (r, proof, pool, index)
+    }
+    /// `play` for a personal duel: the path's riddle, each answer asked as `minds` (None: without one).
+    fn play_as(c: &Contract, id: DuelId, round: u8, ties: &[(bool, bool)], ca: bool, cb: bool, minds: Option<(&str, &str)>) -> DuelRound {
+        let (r, proof, _, _) = path_riddle(c, id, round, ties);
+        let lr = round_label(&label(id), round);
+        let (a, b) = (format!("A, round {}", round), format!("B, round {}", round));
+        let pin = c.duel_signers(id).unwrap();
+        let tier = |m: &str| key(if m == SMALL { "small" } else if m == MEDIUM { "medium" } else { "big" });
+        let (ma, mb) = (pin.pet_a.signer.model.clone(), pin.pet_b.signer.model.clone());
+        let answer_a = sign_call(&tier(&ma), &ma, pet_request_as(&ma, PET_PROMPT, &lr, minds.map(|m| m.0), "1", &r.text), reply(&a));
+        let answer_b = sign_call(&tier(&mb), &mb, pet_request_as(&mb, PET_PROMPT, &lr, minds.map(|m| m.1), "2", &r.text), reply(&b));
+        let b_first = seed_bit(&round_seed(c, id, round), "order");
+        let ((p1, r1, c1), (p2, r2, c2)) = if b_first { (("2", &b, cb), ("1", &a, ca)) } else { (("1", &a, ca), ("2", &b, cb)) };
+        let content = format!(r#"{{"correct_1": {}, "correct_2": {}, "reason": "Round {} checked."}}"#, c1, c2, round);
+        let verdict = sign_call(&key("judge"), REF, judge_request(REF, JUDGE_PROMPT, &lr, &r, p1, r1, p2, r2), reply(&content));
+        DuelRound { riddle: r, riddle_proof: proof, answer_a, answer_b, verdict, panel: None }
+    }
+
+    #[test]
+    fn the_personal_rule_is_the_apps() {
+        // lib/duel-rule.test.ts and lib/duel-pools.test.ts hold the same vectors
+        assert_eq!(decide_rounds_as(&[(false, false), (true, false)], true), Ok((Pick::A, Decided::OnlyCorrect, 2)));
+        assert_eq!(decide_rounds_as(&[(true, true), (false, false), (false, true)], true), Ok((Pick::B, Decided::OnlyCorrect, 3)));
+        assert_eq!(decide_rounds_as(&[(false, false); 3], true), Ok((Pick::Draw, Decided::BothWrong, 3)));
+        assert_eq!(decide_rounds_as(&[(false, false), (false, false), (true, true)], true), Ok((Pick::Draw, Decided::AllTied, 3)));
+        assert!(decide_rounds_as(&[(false, false)], true).unwrap_err().contains("Both pets were wrong in round 1: play round 2"));
+        assert!(decide_rounds_as(&[(true, true)], true).unwrap_err().contains("Both pets were right in round 1: play round 2"));
+        // rule 3 is unchanged: both wrong ends it
+        assert_eq!(decide_rounds_as(&[(false, false)], false), Ok((Pick::Draw, Decided::BothWrong, 1)));
+        let n = ("Judge", "Maple");
+        assert_eq!(rounds_line_as(Pick::A, Decided::OnlyCorrect, 1, n, true), "Only Judge was right.");
+        assert_eq!(rounds_line_as(Pick::B, Decided::OnlyCorrect, 2, n, true), "Round 1 tied; only Maple was right in round 2.");
+        assert_eq!(rounds_line_as(Pick::A, Decided::OnlyCorrect, 3, n, true), "Rounds 1 to 2 tied; only Judge was right in round 3.");
+        assert_eq!(rounds_line_as(Pick::Draw, Decided::BothWrong, 3, n, true), "Tied in all 3 rounds; a draw, stakes back.");
+        assert_eq!(rounds_line_as(Pick::Draw, Decided::AllTied, 3, n, true), "Tied in all 3 rounds; a draw, stakes back.");
+        // one harder after both right, one easier after both wrong, within easy to hard
+        let (r, w) = ((true, true), (false, false));
+        assert_eq!(
+            (draw::path_pool(1, &[]), draw::path_pool(1, &[w]), draw::path_pool(0, &[w]), draw::path_pool(1, &[r, r]), draw::path_pool(2, &[r]), draw::path_pool(1, &[r, w]), draw::path_pool(2, &[w, w])),
+            (1, 0, 0, 2, 2, 1, 0)
+        );
+        // the exact request bytes (lib/signed-rules.test.ts)
+        assert_eq!(
+            pet_request_as("m", "S", "arena.near:duel:7", Some("sage"), "1", "What?"),
+            r#"{"model":"m","messages":[{"role":"system","content":"S"},{"role":"user","content":"{\"market\":\"arena.near:duel:7\",\"personality\":\"sage\",\"pet\":\"1\",\"riddle\":\"What?\"}"}],"max_tokens":120,"temperature":0,"chat_template_kwargs":{"enable_thinking":false}}"#
+        );
+        assert_eq!(pet_request_as("m", "S", "x", None, "1", "What?"), pet_request("m", "S", "x", "1", "What?"));
+        assert_eq!((mind_of(None), mind_of(Some("Sage")), mind_of(Some("sage")), mind_of(Some("")), mind_of(Some("a-b"))), ("plain".into(), "plain".into(), "sage".into(), "plain".into(), "plain".into()));
+    }
+
+    #[test]
+    fn personal_signers_pin_rule_4_with_each_pets_personality() {
+        let mut c = fresh();
+        let id = personal_duel(&mut c, 5, 5, "sage", "detective", 71);
+        let pin = c.duel_signers(id).unwrap();
+        assert_eq!((pin.rule, pin.minds.clone()), (4, Some(("sage".to_string(), "detective".to_string()))));
+        assert!(pin.pet_a.personal && pin.pet_b.personal && !pin.referee.personal);
+        assert!(c.signers().iter().filter(|r| r.role.starts_with("pet_")).all(|r| r.active.as_ref().is_some_and(|a| a.personal)));
+        // only a pet-answer role answers in character
+        testing_env!(ctx(admin(), 1).build());
+        refused(|| c.set_signer_key("duel_judge".into(), key("x").address(), REF.into(), sha(JUDGE_PROMPT), Some(true)), "Only a pet-answer role");
+        // a pet view with no personality reads as plain
+        let mut c = fresh();
+        personal_on(&mut c);
+        let id = signed_duel(&mut c, 5, 3);
+        assert_eq!(c.duel_signers(id).unwrap().minds, Some(("plain".to_string(), "plain".to_string())));
+        // one of the two answer signers not in character: rule 3, no personalities
+        let mut c = fresh();
+        testing_env!(ctx(admin(), 1).build());
+        c.set_signer_key("pet_small".into(), key("small").address(), SMALL.into(), sha(PET_PROMPT), Some(true));
+        register(&mut c, "pet_medium", &key("medium"), MEDIUM, PET_PROMPT);
+        register(&mut c, "pet_big", &key("big"), BIG, PET_PROMPT);
+        register(&mut c, "duel_referee", &key("referee"), REF, REF_PROMPT);
+        judge_on(&mut c);
+        register_pools(&mut c, &pools(), 1_000);
+        let id = signed_duel(&mut c, 3, 5);
+        let pin = c.duel_signers(id).unwrap();
+        assert_eq!((pin.rule, pin.minds), (3, None));
+        let id = signed_duel(&mut c, 3, 3);
+        assert_eq!(c.duel_signers(id).unwrap().rule, 4);
+    }
+
+    #[test]
+    fn both_wrong_plays_an_easier_round_and_it_decides() {
+        let mut c = fresh();
+        let id = personal_duel(&mut c, 5, 5, "sage", "detective", 81);
+        assert_eq!(c.duel_draw(id).unwrap().pool, 1);
+        draw_round(&mut c, id, 2, 3_000, 82);
+        // round 2's draw is only a seed: its pool follows round 1, which the judges rule after
+        let v = c.duel_round_draws(id)[1].clone();
+        assert_eq!((v.index, v.seed.is_some()), (None, true));
+        let m = Some(("sage", "detective"));
+        let r1 = play_as(&c, id, 1, &[], false, false, m);
+        refused(|| { let _ = settle_rounds(&mut c, id, vec![r1.clone()]); }, "Both pets were wrong in round 1: play round 2");
+        // both missed: round 2 comes from the easier pool
+        assert_eq!(path_riddle(&c, id, 2, &[(false, false)]).2, 0);
+        // the riddle the harder pool would have given is refused
+        let harder = play_as(&c, id, 2, &[(true, true)], false, true, m);
+        refused(|| { let _ = settle_rounds(&mut c, id, vec![r1.clone(), harder]); }, "Round 2: that is not riddle");
+        // an answer asked without the pet's personality, or as another, is refused
+        let plain = play_as(&c, id, 2, &[(false, false)], false, true, None);
+        refused(|| { let _ = settle_rounds(&mut c, id, vec![r1.clone(), plain]); }, "Round 2: Pet A: The pet was not asked as the personality recorded");
+        let swapped = play_as(&c, id, 2, &[(false, false)], false, true, Some(("detective", "sage")));
+        refused(|| { let _ = settle_rounds(&mut c, id, vec![r1.clone(), swapped]); }, "Round 2: Pet A: The pet was not asked as the personality recorded");
+        // the pinned pool set, for the path's pool
+        assert_eq!(c.pool_set(v.pools_version).map(|p| p.sizes), Some(vec![5, 3, 4]));
+        assert!(c.pool_set(99).is_none());
+        // only B right in round 2: B wins
+        let r2 = play_as(&c, id, 2, &[(false, false)], false, true, m);
+        assert!(matches!(settle_rounds(&mut c, id, vec![r1, r2]), PromiseOrValue::Promise(_)));
+        let d = c.get_duel(id).unwrap();
+        assert_eq!((d.winner, d.reason.as_deref()), (Some(Winner::B), Some("Round 1 tied; only Pet 2 was right in round 2. Round 2 checked.")));
+    }
+
+    #[test]
+    fn three_tied_rounds_of_either_kind_are_a_draw() {
+        for (ties, last) in [([(false, false); 3], "both wrong"), ([(true, true), (false, false), (true, true)], "mixed")] {
+            let mut c = fresh();
+            let id = personal_duel(&mut c, 5, 5, "poet", "grumpy", 91);
+            draw_round(&mut c, id, 2, 3_000, 92);
+            draw_round(&mut c, id, 3, 4_000, 93);
+            let m = Some(("poet", "grumpy"));
+            let rounds: Vec<DuelRound> = (1..=3u8).map(|r| play_as(&c, id, r, &ties[..(r - 1) as usize], ties[r as usize - 1].0, ties[r as usize - 1].1, m)).collect();
+            // three different riddles
+            let ids: std::collections::BTreeSet<String> = rounds.iter().map(|r| r.riddle.id.clone()).collect();
+            assert_eq!(ids.len(), 3, "{}", last);
+            assert!(matches!(settle_rounds(&mut c, id, rounds), PromiseOrValue::Promise(_)), "{}", last);
+            let d = c.get_duel(id).unwrap();
+            assert_eq!(d.winner, Some(Winner::Draw), "{}", last);
+            assert!(d.reason.as_deref().unwrap().starts_with("Tied in all 3 rounds; a draw, stakes back."), "{:?}", d.reason);
+            // a pruned duel takes its personalities with it
+            testing_env!(ctx(arena_acct(), 0).build());
+            c.on_legs(id, vec![]);
+            testing_env!(ctx(alice(), 0).block_timestamp(9_000 + PRUNE_AFTER_NS + 1).build());
+            c.prune_duel(id);
+            assert!(side_get::<u64, (String, String)>(StorageKey::DuelMinds, &id).is_none());
+        }
     }
 }
 

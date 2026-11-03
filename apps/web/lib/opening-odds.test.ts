@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { bracketChances, depthB, duelOpening, seedOrder, stakeOf, sundayOpening, tiltedB, toPpm } from "./opening-odds";
+import { bracketChances, depthB, duelOpening, duelOpening3, roundsSplit, seedOrder, stakeOf, sundayOpening, tiltedB, toPpm } from "./opening-odds";
 
 describe("opening odds", () => {
   it("seeds a bracket so the top two meet only in the final", () => {
@@ -68,3 +68,14 @@ describe("judged Sundays (odds upgrade 18)", () => {
   });
 });
 
+describe("personal duels (rule 4, 3 Nov)", () => {
+  it("draw less: both wrong plays an easier round instead of ending it", () => {
+    for (const [la, lb] of [[3, 3], [6, 6], [2, 8], [12, 12]]) {
+      const old = roundsSplit(la, lb), now = roundsSplit(la, lb, true);
+      expect(now.a + now.b + now.draw).toBeCloseTo(1, 9);
+      expect(old.a + old.b + old.draw).toBeCloseTo(1, 9);
+      expect(now.draw).toBeLessThan(old.draw);
+      expect(duelOpening3(la, lb, undefined, undefined, true)[2]).toBeLessThan(duelOpening3(la, lb)[2]);
+    }
+  });
+});

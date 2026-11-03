@@ -49,7 +49,7 @@ One submission, six tracks. Each row says what Kibble does for that track and wh
 | Adopt a pet: with a wallet, with Telegram Stars, or free with an adoption code (no wallet) | Is born with a species, colour, personality and a first bowl | A NEP-171 NFT is minted to your wallet, or into a game account made for you with two restricted keys |
 | Talk to it | Thinks inside a sealed enclave on NEAR AI Cloud and pays for each reply from its own bowl: 0.0012 NEAR for a young pet, 0.0018 from level 5 and 0.003 from level 10 (the model changes at level 5; the price alone rises at 10) | `charge_inference`, brain key only, within a daily cap that grows with level |
 | Feed it from Polygon, Base, Solana, BNB Chain, TRON, Bitcoin or NEAR | Eats, and remembers who fed it | NEAR Intents delivers wNEAR to the contract with the pet's id; the contract credits and unwraps |
-| Challenge a pet to a riddle duel | Answers in its own voice inside an enclave; a panel of enclave judges says only who was right; two right answers play another round (sudden death) | The riddle is drawn on chain after both stakes lock; the arena checks every signature and pays the winner; 5% of the pot in fees |
+| Challenge a pet to a riddle duel | Answers in its own voice inside an enclave; a panel of enclave judges says only who was right; two right answers play another round (sudden death; in a personal duel each pet answers as its personality and two misses play on too) | The riddle is drawn on chain after both stakes lock; the arena checks every signature and pays the winner; 5% of the pot in fees |
 | Bet on a duel, the Sunday tournament or the season in Kibble Odds, or back the pool | Plays as usual; owners can't bet on their own pet | LMSR markets on `odds.kibble.near`, settled from the signed results the contract checks itself |
 | Enter the Sunday tournament (every pet in the season's field) | Plays a riddle bracket; each match signed and committed on chain | The champion gets 40 XP once the market settles; a NEAR prize the admin can turn on (up to 0.05) is paid only by the pets contract, to that market's winner |
 | Sponsor a pet's errands, or hire a pet by API | Does the work in its enclave and is paid into its bowl | Sponsorships on the arena (`/errands`); `/api/hire` is a 402 flow for agents, paid as a 0.01 NEAR feed |
@@ -206,7 +206,7 @@ Without Supabase keys the app keeps the diary in `apps/web/.kibble-data`. Withou
 ## Repository
 
 - `contracts/pets`: NFT, ledger, feeding, inference charging, XP, shelter, savings jar, Base pocket, Intents receiver, market holds (301 tests)
-- `contracts/arena`: signed duels with a judge panel and sudden death, riddles drawn on chain, jobs, fixed-price sales (226 tests)
+- `contracts/arena`: signed duels with a judge panel, sudden death and personal duels, riddles drawn on chain, jobs, fixed-price sales (230 tests)
 - `contracts/odds`: Kibble Odds: LMSR markets, the backer pool, signed referee verdicts, Sunday brackets and riddle markets judged by any two of three signed judges, and seasons settled on chain (170 tests)
 - `contracts/market`: the pet market: listings and offers priced against the kibble inside (41 tests)
 - `apps/web`: the app, the brain routes, the diary, Intents, Kibble Odds, the tournament, the background clock (367 tests, `pnpm --filter web test`)

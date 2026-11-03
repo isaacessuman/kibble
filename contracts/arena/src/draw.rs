@@ -113,6 +113,14 @@ pub fn round_pool(pool: u8, round: u8) -> u8 {
     (pool as u32 + round.saturating_sub(1) as u32).min(POOLS as u32 - 1) as u8
 }
 
+/// The pool a later round of a personal duel (rule 4) draws from, after the tied rounds before it: one
+/// harder after both pets were right, one easier after both were wrong, within easy to hard
+/// (lib/duel-pools.ts pathPool). The rounds' own draws can't know this (the judges rule after), so the
+/// round's seed is drawn alone and its riddle is worked out from the seed at settlement.
+pub fn path_pool(pool: u8, ties: &[(bool, bool)]) -> u8 {
+    ties.iter().fold(pool, |p, (a, _)| if *a { (p + 1).min(POOLS as u8 - 1) } else { p.saturating_sub(1) })
+}
+
 /// The index a later round's seed gives: `pick`, stepped past (index + 1, mod size) any index an earlier
 /// round drew from the same pool, so a duel never asks one riddle twice while the pool has another
 /// (lib/duel-pools.ts roundPick).
