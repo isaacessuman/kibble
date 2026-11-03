@@ -29,9 +29,23 @@ function headers(extra: Record<string, string> = {}) {
   return { apikey: KEY!, Authorization: `Bearer ${KEY}`, "Content-Type": "application/json", ...extra };
 }
 
+/** A read that a busy store or a dropped connection gets one more try at (reads only: they change nothing). */
+async function readWithRetry(url: string): Promise<Response> {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      const r = await fetch(url, { headers: headers(), cache: "no-store", signal: AbortSignal.timeout(10_000) });
+      if ((r.status === 429 || r.status >= 500) && attempt < 2) { await new Promise((ok) => setTimeout(ok, 250 * (attempt + 1))); continue; }
+      return r;
+    } catch (e) {
+      if (attempt >= 2) throw e;
+      await new Promise((ok) => setTimeout(ok, 250 * (attempt + 1)));
+    }
+  }
+}
+
 export async function getDoc<T>(key: string): Promise<T | null> {
   if (usingSupabase) {
-    const r = await fetch(`${URL_}/rest/v1/${TABLE}?key=eq.${encodeURIComponent(key)}&select=data`, { headers: headers(), cache: "no-store" });
+    const r = await readWithRetry(`${URL_}/rest/v1/${TABLE}?key=eq.${encodeURIComponent(key)}&select=data`);
     if (!r.ok) fail("read", r.status, await r.text());
     const rows = (await r.json()) as Array<{ data: T }>;
     return rows[0]?.data ?? null;

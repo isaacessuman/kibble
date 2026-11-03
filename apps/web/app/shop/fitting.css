@@ -144,3 +144,6 @@
 .ft-3d{position:absolute!important;inset:0;z-index:1}
 .ft-stage .ft-say,.ft-stage .ft-plate{z-index:2}
 .ft-tool--ar{display:inline-flex;align-items:center;gap:6px}
+/* the accent label sits on the page itself, which is dark in the dark theme (3 Nov) */
+:root[data-theme="dark"] .ft-lbl--accent{color:#b39cf7}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]) .ft-lbl--accent{color:#b39cf7}}

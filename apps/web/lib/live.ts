@@ -47,6 +47,11 @@ export function fromView(v: PetView, owner = ""): Pet {
 /** A live pet by id, or null when the contract has no such pet. */
 /** One pet with its owner, or null when there is no such pet. A busy or failing RPC is retried and,
     if it stays down, thrown: "no such pet" (a 404) and "NEAR did not answer" (try again) are different. */
+/* The last good read of each pet on this server: when every RPC refuses at once (a burst of 429s), a page
+   shows the pet as it was a few minutes ago rather than an error. Only a pet that exists is kept. */
+const lastGood = new Map<string, { at: number; pet: Pet }>();
+const STALE_OK_MS = 10 * 60_000;
+
 export async function livePet(id: string): Promise<Pet | null> {
   let last: unknown;
   for (const wait of [0, 400, 1200]) {
@@ -56,11 +61,15 @@ export async function livePet(id: string): Promise<Pet | null> {
         getPetView(id),
         near().view(PETS, "nft_token", { token_id: id }) as Promise<{ owner_id?: string } | null>,
       ]);
-      return v ? (await withForms([fromView(v, token?.owner_id ?? "")]))[0] : null;
+      const pet = v ? (await withForms([fromView(v, token?.owner_id ?? "")]))[0] : null;
+      if (pet) { lastGood.set(id, { at: Date.now(), pet }); if (lastGood.size > 500) lastGood.delete(lastGood.keys().next().value as string); }
+      return pet;
     } catch (e) {
       last = e;
     }
   }
+  const kept = lastGood.get(id);
+  if (kept && Date.now() - kept.at < STALE_OK_MS) return kept.pet;
   throw new Error(`NEAR did not answer for pet #${id}: ${last instanceof Error ? last.message.slice(0, 120) : "unknown"}`);
 }
 
