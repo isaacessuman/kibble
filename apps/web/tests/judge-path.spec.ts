@@ -139,7 +139,7 @@ test("town, shelter, market, jobs, leaderboard, duel stage all render", async ({
 
 test("admin is gated and a stranger cannot chat", async ({ page, request }) => {
   await page.goto("/admin");
-  await expect(page.getByText("Connect the admin wallet.")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Connect the admin wallet" })).toBeVisible();
   const r = await request.post("/api/chat", { data: { petId: "1", text: "hi" } });
   expect(r.status()).toBe(403);
   const missing = await page.goto("/pet/999999");
