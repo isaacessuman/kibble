@@ -1025,7 +1025,7 @@ fn children_inherit_the_way_the_rules_say() {
     for i in 0..500u32 {
         let seed = [i as u8; 32];
         let c = Pet::from_parents("C".into(), &seed, &a, &b, NEAR / 5, DAY);
-        assert!(c.rare_trait != Trait::Comet || seed[5] % 100 == 0, "a comet only ever comes from the birth roll");
+        assert!(c.rare_trait != Trait::Comet || crate::pet::pick(&seed, 29, 3, 100) == 0, "a comet only ever comes from the birth roll");
         assert!(c.rare_trait == Trait::None || c.rare_trait == Trait::Comet || matches!(c.rare_trait, Trait::Crown | Trait::Halo | Trait::Shades | Trait::Sparkle));
     }
 }
@@ -5178,4 +5178,76 @@ fn v18_retiring_a_pet_forgets_its_orders() {
     testing_env!(ctx(alice(), 1, DAY).build());
     let _ = c.retire(id.clone(), None);
     assert!(orders::orders_map().get(&id).is_none());
+}
+
+// --------------------------------------------------------------- fair birth rolls (3 Nov)
+
+/// The exact chance of each value `pick` returns from a `len`-byte window: a uniform share from the windows
+/// where some byte is accepted, plus the windows where every byte is rejected, counted by running `pick`
+/// itself on every one of them.
+fn pick_odds(len: usize, n: u32) -> Vec<f64> {
+    use crate::pet::pick;
+    let limit = 256 - 256 % n;
+    let rej = 256 - limit;
+    let total = 256f64.powi(len as i32);
+    let accepted = total - (rej as f64).powi(len as i32);
+    let mut fallback = vec![0u64; n as usize];
+    let mut w = vec![limit as u8; len];
+    if rej > 0 {
+        loop {
+            fallback[pick(&w, 0, len, n) as usize] += 1;
+            // the next window with every byte in limit..=255
+            let mut i = len;
+            loop {
+                if i == 0 { break; }
+                i -= 1;
+                if w[i] == 255 { w[i] = limit as u8; } else { w[i] += 1; break; }
+                if i == 0 { i = usize::MAX; break; }
+            }
+            if i == usize::MAX { break; }
+        }
+    }
+    (0..n as usize).map(|k| (accepted / n as f64 + fallback[k] as f64) / total).collect()
+}
+
+#[test]
+fn pick_is_uniform_and_the_accepted_part_is_exact() {
+    use crate::pet::pick;
+    // every two-byte window, run through pick: the counts are exactly the formula's
+    for n in [100u32, 6, 5, 2, 4] {
+        let mut got = vec![0u32; n as usize];
+        for a in 0..=255u8 { for b in 0..=255u8 { got[pick(&[a, b], 0, 2, n) as usize] += 1; } }
+        let want = pick_odds(2, n);
+        for k in 0..n as usize { assert!((got[k] as f64 / 65536.0 - want[k]).abs() < 1e-12, "n={n} k={k}"); }
+    }
+    // the windows the contract uses: four bytes for 100, 6 and 5, three for the comet
+    for (len, n, tol) in [(4usize, 100u32, 1e-9), (4, 6, 1e-9), (4, 5, 1e-9), (3, 100, 1e-7)] {
+        for (k, p) in pick_odds(len, n).iter().enumerate() {
+            assert!((p - 1.0 / n as f64).abs() < tol, "len={len} n={n} k={k}: {p}");
+        }
+    }
+}
+
+#[test]
+fn birth_odds_are_the_written_weights() {
+    use crate::pet::{PALETTE_WEIGHTS, PERSONALITY_WEIGHTS};
+    let p = pick_odds(4, 100);
+    let band = |weights: &[u32]| { let mut acc = 0usize; weights.iter().map(|w| { let s: f64 = p[acc..acc + *w as usize].iter().sum(); acc += *w as usize; s }).collect::<Vec<_>>() };
+    for (got, w) in band(&PALETTE_WEIGHTS).iter().zip(PALETTE_WEIGHTS.iter()) { assert!((got - *w as f64 / 100.0).abs() < 1e-8, "palette {got} vs {w}%"); }
+    for (got, w) in band(&PERSONALITY_WEIGHTS).iter().zip(PERSONALITY_WEIGHTS.iter()) { assert!((got - *w as f64 / 100.0).abs() < 1e-8, "personality {got} vs {w}%"); }
+    let trait_any: f64 = p[0..20].iter().sum();
+    assert!((trait_any - 0.20).abs() < 1e-8, "one pet in five has a trait: {trait_any}");
+    // and across real-looking seeds, the counts land where the weights say
+    let (mut ink, mut traits, n) = (0u32, 0u32, 40_000u32);
+    for i in 0..n {
+        let mut seed = [0u8; 32];
+        let mut x: u32 = i.wrapping_mul(2654435761) ^ 0x9e3779b9;
+        for s in seed.iter_mut() { x ^= x << 13; x ^= x >> 17; x ^= x << 5; *s = (x >> 8) as u8; }
+        let pet = Pet::roll("P".into(), &seed, NEAR, DAY);
+        if pet.palette == "ink" { ink += 1; }
+        if pet.rare_trait != Trait::None { traits += 1; }
+    }
+    let pct = |x: u32| x as f64 * 100.0 / n as f64;
+    assert!((4.4..=5.6).contains(&pct(ink)), "ink about 5%: {}", pct(ink));
+    assert!((19.0..=21.0).contains(&pct(traits)), "traits about 20%: {}", pct(traits));
 }

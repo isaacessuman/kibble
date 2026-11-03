@@ -145,14 +145,15 @@ pub fn shown_item(mask: u8) -> Option<&'static str> {
 const PALETTES: [&str; 6] = ["butterscotch", "mint", "lilac", "coral", "sky", "ink"];
 const PERSONALITIES: [&str; 8] = ["grumpy", "hype", "anxious", "sage", "sleepy", "detective", "poet", "cheeky"];
 /// Rarity weights from content/personalities.json, summing to 100.
-const PERSONALITY_WEIGHTS: [u32; 8] = [16, 15, 14, 12, 12, 11, 10, 10];
+pub(crate) const PERSONALITY_WEIGHTS: [u32; 8] = [16, 15, 14, 12, 12, 11, 10, 10];
 /// Species are even; palettes mirror content/seed.json; Ink is the 5% rare palette.
-const PALETTE_WEIGHTS: [u32; 6] = [24, 19, 19, 19, 14, 5];
+pub(crate) const PALETTE_WEIGHTS: [u32; 6] = [24, 19, 19, 19, 14, 5];
 
 impl Pet {
     pub fn roll(name: String, seed: &[u8], balance: u128, now: u64) -> Self {
-        let b = |i: usize| seed.get(i).copied().unwrap_or(0) as u32;
-        let species = match b(0) % 6 {
+        // each roll reads its own four bytes of the block's 32-byte seed, without bias (see `pick`): the odds
+        // are exactly the weights written below (before 3 Nov one byte modulo 100 favoured the low end)
+        let species = match pick(seed, 0, 4, 6) {
             0 => Species::Cat,
             1 => Species::Pup,
             2 => Species::Frog,
@@ -160,9 +161,9 @@ impl Pet {
             4 => Species::Bot,
             _ => Species::Blob,
         };
-        let palette = PALETTES[weighted(b(1) % 100, &PALETTE_WEIGHTS)].to_string();
-        let personality_id = PERSONALITIES[weighted(b(2) % 100, &PERSONALITY_WEIGHTS)].to_string();
-        let rare_trait = match b(3) % 100 {
+        let palette = PALETTES[weighted(pick(seed, 4, 4, 100), &PALETTE_WEIGHTS)].to_string();
+        let personality_id = PERSONALITIES[weighted(pick(seed, 8, 4, 100), &PERSONALITY_WEIGHTS)].to_string();
+        let rare_trait = match pick(seed, 12, 4, 100) {
             0..=4 => Trait::Crown,
             5..=9 => Trait::Halo,
             10..=14 => Trait::Shades,
@@ -203,12 +204,12 @@ impl Pet {
     /// 25% if one parent has one, 50% if both (then inherited); and a one-in-a-hundred comet
     /// that only happens at birth and is never passed on.
     pub fn from_parents(name: String, seed: &[u8], a: &Pet, b: &Pet, balance: u128, now: u64) -> Self {
-        let byte = |i: usize| seed.get(i).copied().unwrap_or(0) as u32;
+        // bytes 0..16 belong to the fresh roll; the inheritance reads 16..32, each choice its own bytes
         let mut child = Pet::roll(name, seed, balance, now);
-        child.species = if byte(0) % 2 == 0 { a.species } else { b.species };
-        child.palette = if byte(1) % 2 == 0 { a.palette.clone() } else { b.palette.clone() };
-        if byte(2) % 5 != 0 {
-            child.personality_id = if byte(2) % 2 == 0 { a.personality_id.clone() } else { b.personality_id.clone() };
+        child.species = if pick(seed, 16, 1, 2) == 0 { a.species } else { b.species };
+        child.palette = if pick(seed, 17, 1, 2) == 0 { a.palette.clone() } else { b.palette.clone() };
+        if pick(seed, 18, 4, 5) != 0 {
+            child.personality_id = if pick(seed, 22, 1, 2) == 0 { a.personality_id.clone() } else { b.personality_id.clone() };
         }
         let (ta, tb) = (a.rare_trait.heritable(), b.rare_trait.heritable());
         let odds = match (ta, tb) {
@@ -216,14 +217,14 @@ impl Pet {
             (Some(_), None) | (None, Some(_)) => 25,
             (None, None) => 5,
         };
-        child.rare_trait = if byte(4) % 100 < odds {
+        child.rare_trait = if pick(seed, 23, 4, 100) < odds {
             match (ta, tb) {
-                (Some(x), Some(y)) => if byte(5) % 2 == 0 { x } else { y },
+                (Some(x), Some(y)) => if pick(seed, 27, 1, 2) == 0 { x } else { y },
                 (Some(x), None) | (None, Some(x)) => x,
                 // neither parent has one: a fresh roll, the same odds per trait as at adoption
-                (None, None) => match byte(3) % 4 { 0 => Trait::Crown, 1 => Trait::Halo, 2 => Trait::Shades, _ => Trait::Sparkle },
+                (None, None) => match pick(seed, 28, 1, 4) { 0 => Trait::Crown, 1 => Trait::Halo, 2 => Trait::Shades, _ => Trait::Sparkle },
             }
-        } else if byte(5) % 100 == 0 {
+        } else if pick(seed, 29, 3, 100) == 0 {
             Trait::Comet
         } else {
             Trait::None
@@ -360,6 +361,25 @@ impl Pet {
             looks: vec![],
         }
     }
+}
+
+/// A number in 0..n from `len` bytes of the seed starting at `at`, without modulo bias: the first byte below
+/// the largest multiple of n that fits in a byte is used (below 200 for n = 100, 252 for 6, 255 for 5), so every
+/// value is equally likely. If every byte is above it (for n = 100 and four bytes, about twice in a thousand), the
+/// bytes are read as one number, whose own bias is under n in 2^(8·len). Bytes past the seed's end read as 0.
+pub(crate) fn pick(seed: &[u8], at: usize, len: usize, n: u32) -> u32 {
+    let byte = |i: usize| seed.get(i).copied().unwrap_or(0) as u32;
+    let limit = 256 - 256 % n;
+    for i in at..at + len {
+        if byte(i) < limit {
+            return byte(i) % n;
+        }
+    }
+    let mut x: u64 = 0;
+    for i in at..at + len {
+        x = (x << 8) | byte(i) as u64;
+    }
+    (x % n as u64) as u32
 }
 
 fn weighted(roll: u32, weights: &[u32]) -> usize {
