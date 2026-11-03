@@ -104,7 +104,9 @@
 .tw-board{display:flex;flex-direction:column;gap:4px;font-size:13px}
 .tw-row{display:flex;justify-content:space-between;align-items:center;gap:10px;background:var(--cream-100);border:2px solid transparent;border-radius:var(--radius-sm,12px);padding:8px 12px;font:inherit;font-size:13px;color:inherit;cursor:pointer;text-align:left;min-height:44px}
 .tw-row:hover{border-color:var(--kibble)}
-.tw-selpet{display:flex;flex-direction:column;gap:10px;padding:14px}
+.tw-selpet{position:relative;display:flex;flex-direction:column;gap:10px;padding:14px}
+.tw-selpet--none{flex-direction:row;align-items:center;justify-content:space-between;gap:10px;padding:10px 14px}
+.tw-selpet>.tw-x+.tw-selpet__top{padding-right:34px}
 .tw-selpet__top{display:flex;gap:12px;align-items:center}
 .tw-selpet__img{width:72px;height:72px;object-fit:contain;flex:none;border-radius:18px;background:radial-gradient(60% 40% at 50% 85%,var(--mint-soft),transparent 70%)}
 .tw-selpet__who{display:flex;flex-direction:column;gap:3px;min-width:0;flex:1}

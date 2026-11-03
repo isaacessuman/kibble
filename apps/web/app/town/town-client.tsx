@@ -14,7 +14,8 @@ import { useWallet } from "@/lib/wallet";
 import { FeedSheet } from "../pet/[id]/feed-sheet";
 import { markSeen } from "../pet/[id]/first-day";
 
-/* Kibble Town, "Clay Village" (Isaac, 2 Nov): the painted village is the page. Every pet in the cast is a
+/* Kibble Town, "Kibble Harbour" (Isaac, 3 Nov; the Clay Village grew into a harbour town with every place
+   on the site): the painted village is the page. Every pet in the cast is a
    cut-out standing on the paths; the ones you own walk where you send them (arrow keys, a click on the
    ground, or a place). One floating panel shows the place you picked as a little room and the pet you
    picked under it, with one action. Evenings hang lanterns (public/town/map-evening.webp) and nights
@@ -26,17 +27,25 @@ import { markSeen } from "../pet/[id]/first-day";
 
 // ------------------------------------------------------------------ the world
 const W = 1376, H = 768, SPRITE = 100, SPEED = 190, WANDER = 40;
-type PlaceId = "lawn" | "diner" | "arena" | "workshop" | "market" | "shelter";
+type PlaceId = "lawn" | "diner" | "arena" | "trophy" | "exchange" | "library" | "townhall" | "workshop" | "market" | "shop" | "nursery" | "shelter";
 type Place = { id: PlaceId; name: string; x: number; y: number; w: number; h: number; door: { x: number; y: number }; about: string; cta: string; icon: string };
 /* Rectangles traced over public/town/map.webp (1376×768). The door is where a pet stands when it has arrived. */
 const PLACES: Place[] = [
-  { id: "diner", name: "Diner", icon: "🥣", x: 214, y: 54, w: 275, h: 250, door: { x: 352, y: 330 }, about: "Feed any pet, from NEAR or another chain. Hungry pets wait here.", cta: "Feed" },
-  { id: "arena", name: "Arena", icon: "⚔️", x: 856, y: 46, w: 245, h: 222, door: { x: 979, y: 296 }, about: "Riddle duels, judged in an enclave, settled on chain.", cta: "Open the arena" },
-  { id: "workshop", name: "Workshop", icon: "🔧", x: 1093, y: 199, w: 237, h: 260, door: { x: 1100, y: 480 }, about: "Errands: your pet does chain chores for you, and apps hire pets by the API.", cta: "Send on an errand" },
-  { id: "market", name: "Market", icon: "🧺", x: 887, y: 470, w: 336, h: 280, door: { x: 876, y: 520 }, about: "Pets for sale, with their money and memory inside.", cta: "Browse the market" },
-  { id: "shelter", name: "Shelter", icon: "🏠", x: 69, y: 382, w: 260, h: 260, door: { x: 320, y: 600 }, about: "Pets asleep and alone for two weeks. Take one home for its food.", cta: "Visit the shelter" },
-  { id: "lawn", name: "Lawn", icon: "🌿", x: 500, y: 300, w: 346, h: 210, door: { x: 673, y: 405 }, about: "The commons: the fountain, the notice board, pets bumping into each other.", cta: "Say hello" },
+  { id: "arena", name: "Arena", icon: "⚔️", x: 90, y: 30, w: 220, h: 185, door: { x: 230, y: 240 }, about: "Riddle duels, judged in an enclave, settled on chain.", cta: "Open the arena" },
+  { id: "trophy", name: "Cup", icon: "🏆", x: 395, y: 20, w: 165, h: 160, door: { x: 478, y: 215 }, about: "The Sunday tournament: a riddle bracket, one cup, the whole town watching.", cta: "See the bracket" },
+  { id: "exchange", name: "Kibble Odds", icon: "📈", x: 600, y: 10, w: 170, h: 215, door: { x: 690, y: 238 }, about: "Predict duels, riddles and Sundays; trade season shares; back the pool for a cut of the fees.", cta: "Open Kibble Odds" },
+  { id: "library", name: "Library", icon: "📖", x: 800, y: 20, w: 200, h: 185, door: { x: 890, y: 235 }, about: "How it all works, the prover that checks any pet's signature, and the live numbers from the chain.", cta: "Read the guide" },
+  { id: "townhall", name: "Town hall", icon: "🏛️", x: 1090, y: 60, w: 250, h: 185, door: { x: 1210, y: 270 }, about: "The leaderboard: who leads, who is on a streak, who is hungry.", cta: "See the leaderboard" },
+  { id: "shelter", name: "Shelter", icon: "🏠", x: 345, y: 205, w: 160, h: 155, door: { x: 440, y: 385 }, about: "Pets asleep and alone for two weeks. Take one home for its food.", cta: "Visit the shelter" },
+  { id: "workshop", name: "Workshop", icon: "🔧", x: 905, y: 200, w: 190, h: 175, door: { x: 985, y: 400 }, about: "Errands: your pet does chain chores for you, anyone sponsors a pet's meals, and apps hire pets by the API.", cta: "Send on an errand" },
+  { id: "diner", name: "Diner", icon: "🥣", x: 60, y: 275, w: 260, h: 205, door: { x: 345, y: 470 }, about: "Feed any pet, from NEAR or another chain. Hungry pets wait here.", cta: "Feed" },
+  { id: "lawn", name: "Lawn", icon: "🌿", x: 530, y: 265, w: 330, h: 185, door: { x: 690, y: 365 }, about: "The commons: the fountain, the notice board, pets bumping into each other.", cta: "Say hello" },
+  { id: "market", name: "Market", icon: "🧺", x: 290, y: 440, w: 360, h: 160, door: { x: 470, y: 612 }, about: "Pets for sale, with their money and memory inside.", cta: "Browse the market" },
+  { id: "shop", name: "Shop", icon: "🎀", x: 780, y: 420, w: 210, h: 160, door: { x: 880, y: 612 }, about: "Looks for your pet: hats, scarves, collars. Cosmetics only, nothing that changes the game.", cta: "Browse the shop" },
+  { id: "nursery", name: "Nursery", icon: "🥚", x: 1070, y: 340, w: 220, h: 210, door: { x: 1030, y: 545 }, about: "Two pets, one new pet: a litter with a bit of each parent.", cta: "Breed" },
 ];
+/* The harbour: water below the boardwalk and the bays at the sides are not for walking. */
+const WATER = [{ x: 0, y: 650, w: 1376, h: 118 }, { x: 0, y: 580, w: 60, h: 70 }, { x: 1300, y: 300, w: 76, h: 250 }];
 const door = (p: Place) => p.door;
 const solid = (p: Place) => p.id !== "lawn";
 const placeById = (id: PlaceId | null) => (id ? PLACES.find((p) => p.id === id) ?? null : null);
@@ -46,23 +55,34 @@ type XY = { x: number; y: number };
 /* The walk graph, traced over the painting: a ring road around the lawn with a spur to each building's
    door. Routed walks (click-to-walk, "Send X to") follow it; arrow keys stay free movement. */
 const NODES: Record<string, XY> = {
-  lawn: { x: 673, y: 405 },
-  rt: { x: 673, y: 284 }, rtr: { x: 828, y: 298 }, rr: { x: 882, y: 412 }, rbr: { x: 828, y: 528 },
-  rb: { x: 673, y: 550 }, rbl: { x: 520, y: 528 }, rl: { x: 466, y: 412 }, rtl: { x: 520, y: 298 },
-  dinerBend: { x: 436, y: 312 }, diner: { x: 352, y: 330 },
-  arenaBend: { x: 904, y: 296 }, arena: { x: 979, y: 296 },
-  workshopBend: { x: 1008, y: 438 }, workshop: { x: 1100, y: 480 },
-  market: { x: 876, y: 520 },
-  shelterBend: { x: 428, y: 566 }, shelter: { x: 320, y: 600 },
+  lawn: { x: 690, y: 365 },
+  rt: { x: 690, y: 232 }, rtr: { x: 850, y: 250 }, rr: { x: 900, y: 365 }, rbr: { x: 850, y: 475 },
+  rb: { x: 690, y: 490 }, rbl: { x: 530, y: 475 }, rl: { x: 480, y: 365 }, rtl: { x: 530, y: 250 },
+  arenaBend: { x: 330, y: 240 }, arena: { x: 230, y: 240 },
+  trophy: { x: 478, y: 215 },
+  exchange: { x: 690, y: 238 },
+  library: { x: 890, y: 235 },
+  hallBend: { x: 1050, y: 290 }, townhall: { x: 1210, y: 270 },
+  shelter: { x: 440, y: 385 },
+  workshop: { x: 985, y: 400 },
+  dinerBend: { x: 400, y: 470 }, diner: { x: 345, y: 470 },
+  marketBend: { x: 470, y: 545 }, market: { x: 470, y: 612 },
+  shopBend: { x: 880, y: 560 }, shop: { x: 880, y: 612 },
+  nursery: { x: 1030, y: 545 },
+  pierL: { x: 180, y: 630 }, pierR: { x: 1180, y: 625 },
 };
 const EDGES: [string, string][] = [
   ["rt", "rtr"], ["rtr", "rr"], ["rr", "rbr"], ["rbr", "rb"], ["rb", "rbl"], ["rbl", "rl"], ["rl", "rtl"], ["rtl", "rt"],
   ["lawn", "rt"], ["lawn", "rb"],
-  ["rtl", "dinerBend"], ["dinerBend", "diner"],
-  ["rtr", "arenaBend"], ["arenaBend", "arena"],
-  ["rr", "workshopBend"], ["workshopBend", "workshop"],
-  ["rbr", "market"],
-  ["rbl", "shelterBend"], ["shelterBend", "shelter"],
+  ["rtl", "arenaBend"], ["arenaBend", "arena"],
+  ["rtl", "trophy"], ["rt", "exchange"], ["rtr", "library"],
+  ["rr", "hallBend"], ["hallBend", "townhall"],
+  ["rl", "shelter"], ["rr", "workshop"],
+  ["rl", "dinerBend"], ["dinerBend", "diner"], ["arenaBend", "diner"],
+  ["rbl", "marketBend"], ["marketBend", "market"],
+  ["rb", "shopBend"], ["shopBend", "shop"],
+  ["rbr", "nursery"],
+  ["market", "pierL"], ["market", "shop"], ["shop", "pierR"], ["pierR", "nursery"],
 ];
 const NEXT: Record<string, string[]> = {};
 for (const [a, b] of EDGES) { (NEXT[a] ??= []).push(b); (NEXT[b] ??= []).push(a); }
@@ -91,13 +111,13 @@ function routeTo(from: XY, target: XY, endNode?: string): XY[] {
 const clear = (a: XY, b: XY) => { for (let i = 1; i <= 8; i++) { const t = i / 8; if (blocked(a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t)) return false; } return true; };
 /** The nearest graph node a pet can walk straight to; used to unstick a pet wedged on a building corner. */
 const unstickNode = (p: XY): XY => { const ids = Object.keys(NODES).sort((a, b) => dist(NODES[a], p) - dist(NODES[b], p)); return NODES[ids.find((id) => clear(p, NODES[id])) ?? ids[0]]; };
-const RING = ["lawn", "rt", "rtr", "rr", "rbr", "rb", "rbl", "rl", "rtl"], DINER_SIDE = ["diner", "dinerBend", "rtl"];
-const ARENA_SIDE = ["arena", "arenaBend", "rtr", "rt"];
+const RING = ["lawn", "rt", "rtr", "rr", "rbr", "rb", "rbl", "rl", "rtl", "market", "shop", "pierR"], DINER_SIDE = ["diner", "dinerBend", "rl"];
+const ARENA_SIDE = ["arena", "arenaBend", "rtl", "trophy"];
 
 const hash = (s: string) => Array.from(s).reduce((h, c) => (h * 31 + c.charCodeAt(0)) >>> 0, 7);
 const clamp = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v));
 const inside = (x: number, y: number, p: Place, pad = 0) => x > p.x - pad && x < p.x + p.w + pad && y > p.y - pad && y < p.y + p.h + pad;
-const blocked = (x: number, y: number) => PLACES.some((p) => solid(p) && inside(x, y, p, -10));
+const blocked = (x: number, y: number) => PLACES.some((p) => solid(p) && inside(x, y, p, -10)) || WATER.some((r) => x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h);
 /** The place a point counts as: near a door, or on the lawn, or right beside a building. One rule for
     "arrived", for the counts on the signs and for "who is here", so they always agree. */
 const placeAt = (x: number, y: number): Place | null =>
@@ -113,12 +133,12 @@ const savePos = (m: Record<string, { x: number; y: number }>) => { try { localSt
 function spawn(p: Pet, i: number): { x: number; y: number } {
   const h = hash(p.id);
   const j = (n: number, r: number) => ((h >> n) % (r * 2)) - r;
-  if (p.abandoned) return { x: 360 + (i % 3) * 56, y: 590 + j(4, 34) };
-  if (p.mood === "hungry") return { x: 300 + (i % 4) * 78, y: (i % 8 < 4 ? 340 : 400) + j(6, 22) };
-  if (p.mood === "asleep") return { x: 520 + (i % 4) * 84, y: 640 + j(6, 34) };
+  if (p.abandoned) return { x: 380 + (i % 3) * 50, y: 395 + j(4, 20) };
+  if (p.mood === "hungry") return { x: 350 + (i % 4) * 40, y: (i % 8 < 4 ? 440 : 500) + j(6, 18) };
+  if (p.mood === "asleep") return { x: 560 + (i % 4) * 70, y: 585 + j(6, 24) };
   // fed pets: a loose ring around the lawn, spaced by the golden angle so nobody overlaps
   const a = i * 2.39996 + (h % 100) / 100, r = 90 + 30 * Math.sqrt(i + 1);
-  return { x: 673 + Math.cos(a) * Math.min(r, 250) * 1.2, y: 405 + Math.sin(a) * Math.min(r, 150) };
+  return { x: 690 + Math.cos(a) * Math.min(r, 230) * 1.2, y: 390 + Math.sin(a) * Math.min(r, 100) };
 }
 
 /** The town's clock: night is 0 at noon and 1 at midnight; evening is the lantern hour either side of sunset. */
@@ -131,7 +151,7 @@ function skyFor(d: Date) {
   return { night: clamp(night, 0, 1), dusk: clamp(dusk * 0.5, 0, 0.5), evening: clamp(evening, 0, 1), word, time: d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) };
 }
 /* Lamp posts traced over the painting; they glow from dusk. */
-const LAMPS: XY[] = [{ x: 300, y: 300 }, { x: 560, y: 235 }, { x: 775, y: 225 }, { x: 1000, y: 335 }, { x: 905, y: 405 }, { x: 710, y: 555 }, { x: 430, y: 560 }, { x: 318, y: 500 }];
+const LAMPS: XY[] = [{ x: 395, y: 150 }, { x: 545, y: 235 }, { x: 770, y: 175 }, { x: 1055, y: 170 }, { x: 340, y: 355 }, { x: 615, y: 380 }, { x: 770, y: 380 }, { x: 1090, y: 380 }, { x: 255, y: 495 }, { x: 470, y: 460 }, { x: 630, y: 460 }, { x: 755, y: 460 }, { x: 1000, y: 470 }];
 /* Free reactions. A pet you pass says one line from its personality's table: no thought, no charge. */
 const REACTIONS: Record<string, string[]> = {
   sleepy: ["*yawn* oh, hi {name}…", "mm, five more minutes…", "is it nap time yet, {name}?", "*stretches* …hello."],
@@ -148,8 +168,8 @@ function reactionFor(p: { personality?: string }, name: string) {
   return list[Math.floor(Math.random() * list.length)].replace("{name}", name);
 }
 const MEET_RADIUS = 66;
-const FOUNTAIN: XY = { x: 673, y: 405 };
-const GATE: XY = { x: 330, y: 660 };
+const FOUNTAIN: XY = { x: 690, y: 325 };
+const GATE: XY = { x: 120, y: 625 };
 const CROWD_LINES = ["Go on, answer it!", "I knew that one.", "Is it the one about keys again?", "Judge never blinks.", "Riddle me this.", "My money is on the small one.", "Think, think, think."];
 type Meeting = { a: string; b: string; where: string; lines: Array<{ pet: string; name: string; text: string }> | null; note?: string };
 type Line = { pet: string; text: string; kind: "mine" | "crowd" | "thinking" | "note" };
@@ -641,7 +661,7 @@ export function TownClient({ pets: cast, total: census }: { pets: Pet[]; total: 
   const here = (p: Place) => pets.filter((q) => whereIs.get(q.id) === p.id);
   const hungry = pets.filter((p) => p.mood === "hungry" || p.mood === "asleep").length;
   const opponentFor = (p: Place) => here(p).find((q) => !mineIds.has(q.id) && q.mood !== "asleep") ?? pets.find((q) => q.owner === "players.kibble.near" && q.mood !== "asleep") ?? null;
-  const placeHref = (p: Place) => (p.id === "arena" ? `/arena${sel && selMine ? `?mine=${sel.id}` : ""}${opponentFor(p) ? `${sel && selMine ? "&" : "?"}opponent=${opponentFor(p)!.id}` : ""}` : p.id === "workshop" ? (sel && selMine ? `/pet/${sel.id}/errands` : "/errands") : p.id === "market" ? "/market" : p.id === "shelter" ? "/shelter" : p.id === "lawn" && sel ? `/pet/${sel.id}` : "/adopt");
+  const placeHref = (p: Place) => (p.id === "arena" ? `/arena${sel && selMine ? `?mine=${sel.id}` : ""}${opponentFor(p) ? `${sel && selMine ? "&" : "?"}opponent=${opponentFor(p)!.id}` : ""}` : p.id === "workshop" ? (sel && selMine ? `/pet/${sel.id}/errands` : "/errands") : p.id === "market" ? "/market" : p.id === "shelter" ? "/shelter" : p.id === "trophy" ? "/tournament" : p.id === "exchange" ? "/odds" : p.id === "library" ? "/guide" : p.id === "townhall" ? "/leaderboard" : p.id === "shop" ? "/shop" : p.id === "nursery" ? "/breed" : p.id === "lawn" && sel ? `/pet/${sel.id}` : "/adopt");
   const nearbyPet = nearby ? byId.get(nearby) ?? null : null;
   // one line a pet is saying right now, drawn over its head
   const lineFor = (id: string): Line | null => {
@@ -721,6 +741,7 @@ export function TownClient({ pets: cast, total: census }: { pets: Pet[]; total: 
       )}
       {sel ? (
         <div className="tw-selpet">
+          {!curPlace && <button type="button" className="tw-x" onClick={() => { userPicked.current = true; setPicked(null); setPlaceId(null); setSheet(false); }} aria-label="Close">✕</button>}
           <div className="tw-selpet__top">
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img className="tw-selpet__img" src={roomArt(sel)} alt="" />
@@ -766,13 +787,9 @@ export function TownClient({ pets: cast, total: census }: { pets: Pet[]; total: 
           <span className="tw-fine">{selMine ? "Walking and nods are free. Saying hi is two thoughts from the bowl; feeding and anything behind a door is a transaction." : "Anyone may feed any pet: one transaction, 2% to Kibble's treasury."}</span>
         </div>
       ) : (
-        <div className="tw-selpet">
-          <b>Nobody picked</b>
-          <span className="small muted">{wallet.account || guest ? "Tap a pet on the map, or call one over by name." : "Connect a wallet or adopt a guest pet to drive one around; tap any pet to see it."}</span>
-          <div className="tw-actions">
-            {!wallet.account && <Button variant="secondary" onClick={() => wallet.connect().catch(() => undefined)}>Connect a wallet</Button>}
-            <Button href="/adopt">Adopt a pet</Button>
-          </div>
+        <div className="tw-selpet tw-selpet--none">
+          <span className="small muted">{wallet.account || guest ? "Tap a pet or a place on the map, or call a pet over by name." : "Tap any pet to see it. Adopt one to drive it around."}</span>
+          {!(wallet.account || guest) && <Button size="sm" href="/adopt">Adopt a pet</Button>}
         </div>
       )}
     </div>
@@ -813,7 +830,7 @@ export function TownClient({ pets: cast, total: census }: { pets: Pet[]; total: 
                 <span className="tw-sign" style={{ left: p.door.x - p.x, top: p.door.y - p.y - 40 }}><span aria-hidden="true">{p.icon}</span> {p.name}{here(p).length ? <span className="tw-sign__n">{here(p).length}</span> : null}</span>
               </button>
             ))}
-            <span className="tw-sign tw-sign--lawn" aria-hidden="true" style={{ left: 673, top: 300 }}>🌿 Lawn{here(PLACES[5]).length ? <span className="tw-sign__n">{here(PLACES[5]).length}</span> : null}</span>
+            <span className="tw-sign tw-sign--lawn" aria-hidden="true" style={{ left: 690, top: 292 }}>🌿 Lawn{here(placeById("lawn")!).length ? <span className="tw-sign__n">{here(placeById("lawn")!).length}</span> : null}</span>
             <div className="tw-sky" aria-hidden="true" />
             <div className="tw-dusk" aria-hidden="true" />
             {LAMPS.map((l) => <span key={`${l.x}-${l.y}`} className="tw-lamp" aria-hidden="true" style={{ left: l.x, top: l.y }} />)}
