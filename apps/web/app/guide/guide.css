@@ -15,7 +15,7 @@
 
 /* tints per stage and card */
 .is-mint{--tint:var(--mint-soft);--tint-ink:var(--mint)}.is-gold{--tint:var(--gold-soft);--tint-ink:var(--gold)}.is-lilac{--tint:var(--lilac-soft);--tint-ink:var(--lilac)}
-.is-coral{--tint:var(--coral-soft);--tint-ink:var(--coral)}.is-sky{--tint:var(--sky-soft);--tint-ink:var(--sky)}.is-kibble{--tint:color-mix(in srgb,var(--kibble) 20%,var(--cream-000));--tint-ink:var(--kibble-text)}
+.is-coral{--tint:var(--coral-soft);--tint-ink:var(--coral)}.is-sky{--tint:var(--sky-soft);--tint-ink:var(--sky)}.is-kibble{--tint:color-mix(in srgb,var(--kibble) 20%,var(--cream-000));--tint-ink:var(--kibble-deep)}
 
 /* a clay bead: a soft disc with a highlight and a resting shadow */
 .g2-clay{display:grid;place-items:center;flex:0 0 auto;width:56px;height:56px;border-radius:50%;font-size:26px;line-height:1;background:radial-gradient(circle at 35% 30%,color-mix(in srgb,#fff 70%,var(--tint,var(--cream-100))) 0,var(--tint,var(--cream-100)) 48%,color-mix(in srgb,var(--tint,var(--cream-100)) 72%,#8a6a4a) 100%);box-shadow:inset 0 -5px 0 rgba(90,60,30,.12),inset 0 3px 0 rgba(255,255,255,.55),0 6px 14px rgba(31,26,46,.14)}
