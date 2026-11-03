@@ -2,7 +2,7 @@
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { z } from "zod";
-import { SITE, adopt, board, diary, duel, feedInstructions, getPet, loadSession, prove, race, talk } from "./kibble.js";
+import { SITE, adopt, board, diary, duel, feedInstructions, getPet, hire, loadSession, prove, race, talk } from "./kibble.js";
 
 /* Kibble for agents: adopt a pet on NEAR, talk to it (every reply is a private TEE thought the
    pet pays for), feed it, duel, race, and verify the whole chain of proof. */
@@ -115,6 +115,18 @@ server.registerTool(
       if (!pid) return fail("No pet yet. Call kibble_adopt, or pass an id.");
       const d = await diary(pid);
       return text({ summary: d.summary, events: d.events.slice(0, 20).map((e) => ({ at: new Date(e.at).toISOString(), kind: e.kind, text: e.text })) });
+    } catch (e) {
+      return fail(e);
+    }
+  },
+);
+
+server.registerTool(
+  "kibble_hire",
+  { description: "Hire any Kibble pet for a short writing errand (naming, tagline, summary, plain_english, pros_cons, interview_questions, explain_to_child, writing, product_description, thread, poem, riddle, bedtime_story, anything), 0.01 NEAR into its bowl. Call once without txHash: you get the price and the exact NEAR feed command with a claim code (the secret stays on this machine); a wallet signs it. Call again with the transaction hash: you get the pet's reply, signed in the enclave and checked, with a link to NEAR AI's own verifier. A guest key cannot pay, so the feed comes from a wallet.", inputSchema: { pet: z.string().regex(/^\d{1,10}$/).describe("The pet's number, e.g. 3 for Judge"), kind: z.string().default("naming"), brief: z.string().min(4).max(2000).describe("What you need, in plain words"), txHash: z.string().optional().describe("The feed transaction, once paid") } },
+  async ({ pet, kind, brief, txHash }) => {
+    try {
+      return text(await hire(pet, kind, brief, txHash));
     } catch (e) {
       return fail(e);
     }

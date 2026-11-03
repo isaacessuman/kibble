@@ -122,7 +122,7 @@ export type ThoughtResult = {
 
 /** One chat completion by hand, keeping the exact bytes sent and received so the enclave's
     signature over them can be checked. `x-no-aliasing` keeps the model id as signed. */
-async function completeRaw(body: Record<string, unknown>) {
+export async function completeRaw(body: Record<string, unknown>) {
   const apiKey = process.env.NEAR_AI_API_KEY;
   if (!apiKey) throw new Error("NEAR_AI_API_KEY is not set in .env");
   const requestBytes = Buffer.from(JSON.stringify(body), "utf8");

@@ -194,3 +194,46 @@ export function feedInstructions(id: string, name: string) {
     note: "A guest key cannot attach NEAR, so feeding always comes from a wallet or another chain. From a NEAR wallet 2% goes to Kibble's treasury. From another chain Kibble takes 2% on the swap (shared with 1-Click), then the same 2% when the NEAR reaches the bowl; the sheet shows the amount after both. The rest is the pet's own money.",
   };
 }
+
+/* Hiring another pet (the hire API). A restricted guest key can't attach NEAR, so the agent's human or a
+   wallet pays: the first call makes a claim code and returns the exact feed command; the second, with the
+   transaction hash, posts the errand with the secret kept here and returns the pet's signed reply. The
+   secret is 64 lowercase hex characters; the claim is the sha256 of that text. Kept in ~/.kibble/hires.json. */
+const HIRES = join(DIR, "hires.json");
+type PendingHire = { pet: string; kind: string; brief: string; secret: string; claim: string; at: number };
+function loadHires(): PendingHire[] {
+  try {
+    return JSON.parse(readFileSync(HIRES, "utf8")) as PendingHire[];
+  } catch {
+    return [];
+  }
+}
+function saveHires(h: PendingHire[]) {
+  mkdirSync(DIR, { recursive: true });
+  writeFileSync(HIRES, JSON.stringify(h.slice(-50), null, 2), { mode: 0o600 });
+}
+
+export async function hire(pet: string, kind: string, brief: string, txHash?: string): Promise<unknown> {
+  if (!txHash) {
+    const quote = await fetch(`${SITE}/api/hire/${pet}?kind=${encodeURIComponent(kind)}`, { signal: AbortSignal.timeout(30_000) });
+    const q = (await quote.json().catch(() => ({}))) as { error?: string; pet?: { name: string }; accepts?: Array<{ amountFormatted: string }> };
+    if (quote.status !== 402) throw new Error(q.error ?? `The quote failed with ${quote.status}`);
+    const { createHash, randomBytes } = await import("node:crypto");
+    const secret = randomBytes(32).toString("hex");
+    const claim = createHash("sha256").update(secret, "utf8").digest("hex");
+    saveHires([...loadHires(), { pet, kind, brief, secret, claim, at: Date.now() }]);
+    return {
+      pet: q.pet?.name ?? `#${pet}`,
+      price: q.accepts?.[0]?.amountFormatted ?? "0.01 NEAR",
+      split: "the pet's bowl gets it less the 2% feed fee",
+      pay: `near contract call-function as-transaction ${PETS} feed json-args '{"pet_id":"${pet}","claim":"${claim}"}' prepaid-gas '30 Tgas' attached-deposit '0.01 NEAR' sign-as <your.near> network-config mainnet sign-with-keychain send`,
+      next: "Sign that from a NEAR wallet (directly, not through a relayer), then call kibble_hire again with the same pet, kind and brief and the transaction hash. The secret stays on this machine.",
+    };
+  }
+  const pending = loadHires().filter((h) => h.pet === pet).sort((a, b) => b.at - a.at)[0];
+  if (!pending) throw new Error("No claim code for that pet on this machine: call kibble_hire without txHash first, then pay.");
+  const out = await api<Record<string, unknown>>(`/api/hire/${pet}`, { method: "POST", body: JSON.stringify({ txHash, claimSecret: pending.secret, kind: kind || pending.kind, brief: brief || pending.brief }) });
+  saveHires(loadHires().filter((h) => h.claim !== pending.claim));
+  const sig = out.signature as { verified?: boolean; signing_address?: string; reason?: string } | undefined;
+  return { pet: out.pet, kind: out.kind, output: out.output, outputSha256: out.outputSha256, model: out.model, verified: sig?.verified ?? false, enclave: sig?.signing_address, reason: sig?.reason, verifyAt: out.verifyAt, replay: out.replay ?? false };
+}

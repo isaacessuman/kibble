@@ -3,11 +3,12 @@ import { checkBrief } from "@/lib/brief-check";
 import { NextResponse } from "next/server";
 import { markFeedTx } from "@/lib/auth";
 import { callerIp, rateLimit, validPetId } from "@/lib/ratelimit";
-import OpenAI from "openai";
 import personalities from "@content/personalities.json";
 import { PETS, getPetView } from "@/lib/near";
-import { modelFor } from "@/lib/brain";
-import { deleteDoc, getDoc, putDoc, releaseLease, takeLease } from "@/lib/db";
+import { completeRaw, modelFor } from "@/lib/brain";
+import { fetchSignature, sha256hex, verifyReply } from "@/lib/verify";
+import { nearAiVerifyUrl } from "@/lib/near-ai-verify";
+import { bumpDoc, deleteDoc, getDoc, putDoc, releaseLease, takeLease } from "@/lib/db";
 import { addEvent } from "@/lib/store";
 import { JOB_KINDS, MAX_BRIEF, OPEN_KIND, isJobKind, jobInstruction, jobKindIds, jobLabel, jobMaxTokens } from "@/lib/jobs";
 
@@ -118,22 +119,28 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     if (!retryLease) return NextResponse.json({ error: "That job is being written right now. Ask again in a minute." }, { status: 409 });
   }
 
-  // the work, in the pet's own voice, inside a private enclave
+  // the work, in the pet's own voice, written by the private model for its brain size; the enclave signs
+  // the exact request and response, and the signature is checked against the model's attestation
   const p = personalities.personalities.find((x) => x.id === pet.personality_id) ?? personalities.personalities[0];
-  const ai = new OpenAI({ apiKey: process.env.NEAR_AI_API_KEY, baseURL: process.env.NEAR_AI_BASE_URL ?? "https://cloud-api.near.ai/v1", timeout: 60_000, maxRetries: 1 });
+  const model = modelFor(pet.level);
   let output: string;
+  let chatId = "";
+  let requestBytes: Uint8Array, responseBytes: Uint8Array;
   try {
-    const c = await ai.chat.completions.create({
-      model: modelFor(pet.level),
+    const r = await completeRaw({
+      model,
       messages: [
-        { role: "system", content: `You are ${pet.name}, a ${pet.species} pet hired by another program for a small job. Personality: ${p.name}. ${p.prompt} Stay in character but do the work well. ${jobInstruction(kind)} No emoji.` },
+        { role: "system", content: `You are ${pet.name}, a ${pet.species} pet hired by another program for a small writing job. The job comes first: do exactly what the brief asks, well, and nothing else. Let your personality (${p.name}) show only in word choice, never by refusing, apologising, acting out actions in asterisks, or talking about yourself, your bowl or your price. ${jobInstruction(kind)} No emoji. Plain text.` },
         { role: "user", content: brief },
       ],
       max_tokens: jobMaxTokens(kind),
-      temperature: 0.8,
-      ...({ chat_template_kwargs: { enable_thinking: false } } as object),
+      temperature: 0.7,
+      chat_template_kwargs: { enable_thinking: false },
     });
-    output = c.choices[0]?.message?.content?.trim() || "...";
+    output = r.completion.choices[0]?.message?.content?.trim() || "...";
+    chatId = r.completion.id;
+    requestBytes = r.requestBytes;
+    responseBytes = r.responseBytes;
   } catch (e) {
     // the model failed after the payment was claimed: give the claim back, so the same txHash buys a clean retry
     console.error("hire model", e instanceof Error ? e.message.slice(0, 300) : e);
@@ -141,10 +148,28 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     await releaseLease(`misc-hire-retry-${txHash}`, retryLease);
     return NextResponse.json({ error: "The pet couldn't do the job just now. Your payment is kept: POST again with the same txHash and claimSecret." }, { status: 502 });
   }
+  let signature: { verified: boolean; signing_address?: string; signature?: string; kind?: string; signed_text?: string; reason?: string };
   try {
-    const result = { pet: pet.name, kind, output, paidBy: tx.transaction.signer_id, model: modelFor(pet.level), private: true };
+    const sig = await fetchSignature(chatId, model);
+    if (sig) {
+      const v = await verifyReply({ model, requestBytes, responseBytes, sig });
+      const bound = v.verified && v.signedBy === "model";
+      signature = { verified: bound, signing_address: sig.signing_address, signature: sig.signature, kind: sig.signature_kind, signed_text: sig.text, ...(bound ? {} : { reason: v.reason ?? "signed by the gateway, not the model" }) };
+    } else signature = { verified: false, reason: "no signature from the enclave" };
+  } catch (e) {
+    signature = { verified: false, reason: e instanceof Error ? e.message.slice(0, 120) : "the signature could not be checked" };
+  }
+  const checkAt = nearAiVerifyUrl({ chatId, model, kind: signature.kind, signing_address: signature.signing_address, text: signature.signed_text, signature: signature.signature });
+  try {
+    const result = {
+      pet: pet.name, kind, output, outputSha256: sha256hex(Buffer.from(output, "utf8")), paidBy: tx.transaction.signer_id, model,
+      // signed_text is "model:sha256(request):sha256(response)"; the request and response are the exact bytes
+      chatId, signature, verifyAt: checkAt, request: Buffer.from(requestBytes).toString("utf8"), response: Buffer.from(responseBytes).toString("utf8"),
+    };
     // kept first: the buyer's paid result must survive a failed diary write
     await putDoc(outKey, "misc", { at: Date.now(), result }).catch(() => undefined);
+    // errands done, per pet, for the roster on /hire (a count only: never the brief, the output or the buyer)
+    await bumpDoc("misc-hire-done", "misc", id, 1).catch(() => undefined);
     // the diary is public and feeds the pet's later prompts: it says an errand was done, never the brief, the
     // output or who paid (3 Nov: an earlier line quoted the output there)
     await addEvent(id, { kind: "job", at: Date.now(), text: `An app or agent hired you by API for a "${jobLabel(kind).toLowerCase()}" errand and paid 0.01 NEAR (less the 2% feed fee) into your bowl.` }).catch(() => undefined);
