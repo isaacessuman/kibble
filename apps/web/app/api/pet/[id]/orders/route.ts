@@ -14,7 +14,7 @@ export async function GET(_: Request, { params }: { params: Promise<{ id: string
   const [orders, paused, auto] = await Promise.all([
     available ? ordersOf(id) : Promise.resolve(null),
     available ? (near().view(PETS, "orders_paused", {}) as Promise<boolean>).catch(() => false) : Promise.resolve(false),
-    (near().view(ARENA, "auto_accept_of", { pet_id: id }) as Promise<{ max_stake: string; max_level_gap: number; enabled: boolean } | null>).catch(() => null),
+    (near().view(ARENA, "auto_accept_of", { pet_id: id }) as Promise<{ owner?: string; max_stake: string; max_level_gap: number; enabled: boolean } | null>).catch(() => null),
   ]);
   return NextResponse.json({ available, paused, orders, autoAccept: auto }, { headers: { "Cache-Control": "no-store" } });
 }

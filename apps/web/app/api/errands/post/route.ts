@@ -21,7 +21,7 @@ export async function POST(req: Request) {
   if (!target) return NextResponse.json({ error: "No such pet" }, { status: 404 });
   const brief = await storeFeedBrief(target.name, targetPet, perFeed, days, tip);
   const y = (n: number) => (BigInt(Math.round(n * 1e6)) * 10n ** 18n).toString();
-  const postFee = Number(process.env.NEXT_PUBLIC_JOB_POST_FEE ?? 0.01) || 0.01;
-  const deposit = (BigInt(y(perFeed + tip)) * BigInt(days) + BigInt(y(postFee))).toString();
+  // the arena's JOB_POST_FEE is 0.01 NEAR; the deposit must be exactly (per_feed + tip) × days + fee
+  const deposit = ((BigInt(y(perFeed)) + BigInt(y(tip))) * BigInt(days) + 10n ** 22n).toString();
   return NextResponse.json({ briefHash: brief.briefHash, brief: brief.brief, call: { method: "post_job", args: { kind: FEED_DAILY, brief_hash: brief.briefHash, feed: { target_pet: targetPet, per_feed: y(perFeed), days, tip: y(tip) } }, deposit }, target: { id: targetPet, name: target.name } });
 }

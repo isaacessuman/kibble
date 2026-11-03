@@ -58,11 +58,15 @@ export async function feedsTick(now = Date.now(), budgetMs = 40_000): Promise<st
     if (mark && now - mark.at < 50 * 60_000) continue;
     await putDoc(`misc-feedrun-${id}`, "misc", { at: now }).catch(() => undefined);
     try {
-      const out = (await arenaCall<{ transaction?: { hash?: string } }>("run_feed", { job_id: id }, "150 Tgas")) ?? {};
-      const job = await getJob(id).catch(() => null);
-      if (job?.feed && job.assigned) {
+      const before = await getJob(id).catch(() => null);
+      const out = (await arenaCall<{ transaction?: { hash?: string }; status?: { SuccessValue?: string } }>("run_feed", { job_id: id }, "150 Tgas")) ?? {};
+      // the call succeeds even when the feed did not land (the callback returns false and nothing moves)
+      const landed = !!out.status?.SuccessValue && Buffer.from(out.status.SuccessValue, "base64").toString("utf8") === "true";
+      if (!landed) { failed++; continue; }
+      if (before?.feed && before.assigned) {
         const hash = out.transaction?.hash ?? "";
-        await addEvent(job.assigned, { kind: "errand", at: Date.now(), text: `Pet-sitting for ${job.poster.split(".")[0]}: I fed pet #${job.feed.target_pet} ${Number(BigInt(job.feed.per_feed) / 10n ** 18n) / 1e6} NEAR, day ${job.feed.fed} of ${job.feed.days}. The tip is in my bowl.`, ref: `feedjob-${id}-${job.feed.fed}${hash ? `-${hash}` : ""}` }).catch(() => undefined);
+        const day = before.feed.fed + 1;
+        await addEvent(before.assigned, { kind: "errand", at: Date.now(), text: `Pet-sitting for ${before.poster.split(".")[0]}: I fed pet #${before.feed.target_pet} ${Number(BigInt(before.feed.per_feed) / 10n ** 18n) / 1e6} NEAR, day ${day} of ${before.feed.days}. The tip is in my bowl.`, ref: `feedjob-${id}-${day}${hash ? `-${hash}` : ""}` }).catch(() => undefined);
       }
       ran++;
     } catch { failed++; }

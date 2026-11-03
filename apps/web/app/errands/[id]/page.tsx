@@ -23,7 +23,7 @@ export default async function HiredErrand({ params }: { params: Promise<{ id: st
   if (!/^\d{1,9}$/.test(id)) notFound();
   const job = await getJob(Number(id)).catch(() => null);
   if (!job) notFound();
-  const [text, sitterV, targetV, receipts] = await Promise.all([readJobText(job.id).then((t) => t ?? readBrief(job.brief_hash)), job.assigned ? getPetView(job.assigned) : null, job.feed ? getPetView(job.feed.target_pet) : null, feedReceipts(job)]);
+  const [text, sitterV, targetV, receipts] = await Promise.all([readJobText(job.id).then((t) => t ?? readBrief(job.brief_hash)).catch(() => null), job.assigned ? getPetView(job.assigned).catch(() => null) : null, job.feed ? getPetView(job.feed.target_pet).catch(() => null) : null, feedReceipts(job).catch(() => [])]);
   const sitter = sitterV ? fromView(sitterV) : null, target = targetV ? fromView(targetV) : null;
   const f = job.feed;
   return (

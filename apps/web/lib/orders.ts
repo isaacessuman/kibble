@@ -1,6 +1,8 @@
 import "server-only";
 import { PETS, near } from "./near";
 import { addEvent } from "./store";
+import { getDoc, putDoc } from "./db";
+import { jarOf } from "./savings";
 
 /* Standing orders (Errands, 2 Nov): rules an owner signed once that the pet runs on its own, enforced by
    pets v18 (`orders_of`, `orders_page`, `run_order`). The hourly clock calls `ordersTick`; until v18 is on
@@ -40,6 +42,12 @@ export async function ordersTick(now = Date.now(), budgetMs = 40_000): Promise<s
     const bowl = BigInt(view.balance);
     const kind = o.jar_top_up && bowl < BigInt(o.jar_top_up.when_bowl_below) ? "jar_top_up" : o.sweep && bowl > BigInt(o.sweep.when_bowl_above) ? "sweep" : null;
     if (!kind) { skipped++; continue; }
+    // the contract's own refusals, checked here first so the brain's gas isn't spent on a call that panics
+    if (BigInt(o.spent_today ?? "0") >= BigInt(o.day_budget)) { skipped++; continue; }
+    if (kind === "jar_top_up") { const jar = await jarOf(petId).catch(() => null); if (!jar || BigInt(jar.principal) === 0n || BigInt(jar.withdrawing) > 0n) { skipped++; continue; } }
+    const failKey = `misc-orderfail-${petId}`;
+    const failed_at = (await getDoc<{ at: number }>(failKey).catch(() => null))?.at ?? 0;
+    if (now - failed_at < 6 * 60 * 60_000) { skipped++; continue; }
     try {
       const out = (await signer.call(PETS, "run_order", { pet_id: petId, kind }, { gas: "150 Tgas" })) as { transaction?: { hash?: string }; status?: { SuccessValue?: string } } | undefined;
       const hash = out?.transaction?.hash ?? "";
@@ -48,7 +56,7 @@ export async function ordersTick(now = Date.now(), budgetMs = 40_000): Promise<s
       const amount = kind === "jar_top_up" ? o.jar_top_up!.amount : "";
       await addEvent(petId, { kind: "order", at: Date.now(), text: kind === "jar_top_up" ? `My owner's standing order: the bowl ran low, so I moved ${Number(BigInt(amount) / 10n ** 18n) / 1e6} NEAR from the jar into it myself.` : "My owner's standing order: the bowl was over the line, so I put the spare kibble in the jar myself.", ref: `errand-${hash}` }).catch(() => undefined);
       ran++;
-    } catch { failed++; }
+    } catch { failed++; await putDoc(failKey, "misc", { at: now }).catch(() => undefined); }
   }
   return `orders: ran ${ran}, skipped ${skipped}, failed ${failed}`;
 }

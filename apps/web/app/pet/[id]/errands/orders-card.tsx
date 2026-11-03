@@ -11,7 +11,7 @@ import { fmt, toYocto } from "@/lib/errand-plan";
    on mainnet the card shows the rules switched off and says so. */
 
 type Orders = { until: string; day_budget: string; per_day_runs: number; sunday_opt_out: boolean; jar_top_up: { when_bowl_below: string; amount: string } | null; sweep: { when_bowl_above: string; keep: string } | null; runs_today?: number; spent_today?: string; live?: boolean };
-type Loaded = { available: boolean; paused: boolean; orders: Orders | null; autoAccept: { max_stake: string; max_level_gap: number; enabled: boolean } | null };
+type Loaded = { available: boolean; paused: boolean; orders: Orders | null; autoAccept: { owner?: string; max_stake: string; max_level_gap: number; enabled: boolean } | null };
 const near = (y: string) => Number(BigInt(y) / 10n ** 18n) / 1e6;
 const DAYS_90 = 90 * 24 * 60 * 60 * 1000;
 
@@ -55,6 +55,7 @@ export function OrdersCard({ petId, petName, isOwner, isGuest }: { petId: string
         per_day_runs: 2,
       };
       if (!topUp.on && !sweep.on && !sunday) await sign(PETS, "clear_orders", { pet_id: petId }, "1", 30);
+      else if (!topUp.on && !sweep.on) throw new Error("Sitting out Sundays is a flag on a standing order: switch on a top-up or a sweep rule with it.");
       else await sign(PETS, "set_orders", { pet_id: petId, orders }, "1", 60);
       setNote({ tone: "money", text: `${petName}'s rules are on chain for 90 days. The town clock checks them every hour; the contract refuses anything outside them.` });
       await load();
@@ -64,8 +65,10 @@ export function OrdersCard({ petId, petName, isOwner, isGuest }: { petId: string
   const saveDuels = async () => {
     setBusy("duels"); setNote({ tone: "chain", text: "Confirm in your wallet" });
     try {
-      const had = !!d?.autoAccept;
-      await sign(ARENA, "set_auto_accept", { pet_id: petId, rules: { max_stake: toYocto(duels.max), max_level_gap: 3, enabled: duels.on } }, had || isGuest ? "0" : "10000000000000000000000", 60);
+      // the arena asks 0.01 NEAR (held, back when cleared) unless the rule on file is already this owner's
+      const mine = !!d?.autoAccept && (!d.autoAccept.owner || d.autoAccept.owner === wallet.account);
+      if (isGuest && !mine) throw new Error("The duel rule holds a 0.01 NEAR deposit on the arena, which a guest key can't attach: link a wallet on the pet's page first.");
+      await sign(ARENA, "set_auto_accept", { pet_id: petId, rules: { max_stake: toYocto(duels.max), max_level_gap: 3, enabled: duels.on } }, mine ? "0" : "10000000000000000000000", 60);
       setNote({ tone: "money", text: duels.on ? `${petName} takes duels up to ${fmt(duels.max)} NEAR on its own (a 0.01 NEAR deposit, back when you clear it).` : "Duels are back to one signature each." });
       await load();
     } catch (e) { setNote({ tone: "warn", text: describeTxError(e, "The duel rule was not saved") }); }

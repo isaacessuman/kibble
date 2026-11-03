@@ -20,7 +20,7 @@ export type Plan = {
   /** the facts the pet may say, in one line (lib/brain.ts explainErrand) */
   facts: string;
 };
-export type Purse = { petName: string; bowlNear: number; jarNear: number; pocketUsdc: number; owner: string; isGuest: boolean; rate: number; thoughtNear: number; /** pets v18 is on mainnet: gifts, Sundays, guest signing */ v18?: boolean };
+export type Purse = { petName: string; bowlNear: number; /** food locked for the first month of a sponsored pet: not for saving or gifting */ lockedNear?: number; jarNear: number; pocketUsdc: number; owner: string; isGuest: boolean; rate: number; thoughtNear: number; /** pets v18 is on mainnet: gifts, Sundays, guest signing */ v18?: boolean };
 
 export const NEAR_YOCTO = 10n ** 24n;
 /** the jar's own rules (contracts/pets/src/savings.rs): a new jar starts at 1 NEAR, 0.1 NEAR on top of one */
@@ -82,10 +82,10 @@ export function planErrand(kind: ErrandKind, args: Record<string, unknown>, p: P
   const yearly = (near: number) => near * p.rate;
   if (kind === "save") {
     const amount = r2(Number(args.amount));
-    const max = r2(p.bowlNear - KEEP);
+    const max = r2(p.bowlNear - (p.lockedNear ?? 0) - KEEP);
     const min = p.jarNear > 0 ? MIN_SAVE : MIN_JAR;
     if (!(amount > 0)) return { error: "Say how much to save." };
-    if (amount > max) return { error: `${p.petName} has ${fmt(p.bowlNear)} NEAR in the bowl; up to ${fmt(max)} can go in the jar.` };
+    if (amount > max) return { error: p.lockedNear ? `${p.petName} has ${fmt(p.bowlNear)} NEAR, ${fmt(p.lockedNear)} of it locked as its first month's food; up to ${fmt(Math.max(0, max))} can go in the jar.` : `${p.petName} has ${fmt(p.bowlNear)} NEAR in the bowl; up to ${fmt(max)} can go in the jar.` };
     if (amount < min) return { error: p.jarNear > 0 ? `The jar takes at least ${MIN_SAVE} NEAR at a time.` : `A new jar starts at ${MIN_JAR} NEAR.` };
     if (p.isGuest && !p.v18) return { error: "Saving needs the owner's wallet signature until pets v18 lets a guest key sign it. Link a wallet on the pet's page." };
     const left = r2(p.bowlNear - amount);
@@ -98,10 +98,12 @@ export function planErrand(kind: ErrandKind, args: Record<string, unknown>, p: P
     };
   }
   if (kind === "unsave" || kind === "cashout") {
-    const amount = r2(Number(args.amount));
+    let amount = r2(Number(args.amount));
     if (!(amount > 0)) return { error: "Say how much." };
     if (amount > p.jarNear + 1e-9) return { error: `The jar holds ${fmt(p.jarNear)} NEAR.` };
-    const after = r2(p.jarNear - amount);
+    const all = amount >= p.jarNear - 1e-6;
+    if (all) amount = p.jarNear;
+    const after = all ? 0 : r2(p.jarNear - amount);
     if (after > 1e-9 && after < MIN_JAR) return { error: `A jar keeps at least ${MIN_JAR} NEAR, or empties: take ${fmt(p.jarNear)} or leave ${MIN_JAR}.` };
     const toWallet = kind === "cashout";
     if (p.isGuest && toWallet) return { error: "A guest account can't cash out: the NEAR would be stuck on the guest key. Link a wallet on the pet's page, then cash out to it." };
@@ -109,7 +111,7 @@ export function planErrand(kind: ErrandKind, args: Record<string, unknown>, p: P
     return {
       kind, title: toWallet ? `Cash out ${fmt(amount)} NEAR to ${p.owner}` : `Top up the bowl with ${fmt(amount)} NEAR from the jar`, amountNear: amount,
       rows: [["From", `${p.petName}'s jar (${fmt(p.jarNear)} NEAR)`], ["To", toWallet ? p.owner : `${p.petName}'s bowl`], ["Arrives", "in about 2 days, when the validator releases it (about 4 if a payout is under way)"], ["Left in the jar", `${fmt(after)} NEAR`], ["Signature", "one, from the owner's wallet"]],
-      call: { contract: "pets", method: "unsave", args: { pet_id: "", amount: after === 0 ? "ALL" : toYocto(amount), to_wallet: toWallet }, deposit: p.isGuest ? "0" : "1", gas: "30000000000000" },
+      call: { contract: "pets", method: "unsave", args: { pet_id: "", amount: all ? "ALL" : toYocto(amount), to_wallet: toWallet }, deposit: p.isGuest ? "0" : "1", gas: "30000000000000" },
       warnings: [],
       facts: `${fmt(amount)} NEAR leaves the jar for ${toWallet ? "the owner's wallet" : "the bowl"}; it lands in about two days; ${fmt(after)} NEAR stays saved.`,
     };
@@ -135,9 +137,10 @@ export function planErrand(kind: ErrandKind, args: Record<string, unknown>, p: P
     const to = String(args.toName ?? args.to ?? "").trim();
     if (!to) return { error: "Say who to feed." };
     if (!(amount >= 0.01)) return { error: "A gift is at least 0.01 NEAR." };
-    if (amount > 1) return { error: "Up to 1 NEAR a day in gifts." };
+    const room = Number(args.roomNear ?? 1);
+    if (amount > room + 1e-9) return { error: room < 1 ? `${p.petName} can gift ${fmt(room)} NEAR more today (1 NEAR a day).` : "Up to 1 NEAR a day in gifts." };
     const left = r2(p.bowlNear - amount);
-    if (left < 0.01) return { error: `${p.petName} has ${fmt(p.bowlNear)} NEAR; it keeps at least 0.01 for itself.` };
+    if (left < (p.lockedNear ?? 0) + 0.001) return { error: p.lockedNear ? `${p.petName} has ${fmt(p.bowlNear)} NEAR, ${fmt(p.lockedNear)} of it locked as its first month's food; it can gift up to ${fmt(Math.max(0, r2(p.bowlNear - p.lockedNear - 0.001)))}.` : `${p.petName} has ${fmt(p.bowlNear)} NEAR; it keeps a little for itself.` };
     return {
       kind, title: `Feed ${to} ${fmt(amount)} NEAR from the bowl`, amountNear: amount,
       rows: [["From", `${p.petName}'s bowl (${fmt(p.bowlNear)} NEAR)`], ["To", `${to}'s bowl, less the usual 2% feed fee`], ["Stays for thoughts", `${fmt(left)} NEAR ≈ ${thoughts(left)} thoughts`], ["Limit", "1 NEAR a day in gifts"], ["Signature", p.isGuest ? "one, with your guest key" : "one, from the owner's wallet"]],

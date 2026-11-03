@@ -117,6 +117,7 @@ export function ErrandsClient({ pet }: { pet: Pet }) {
         if (!r.ok) throw new Error(d.error ?? "The errand was signed but not recorded; it will show in the ledger.");
       } else if (prepared.pocket) {
         const pk = prepared.pocket;
+        if (Date.now() > Date.parse(pk.deadline) - 60_000) throw new Error("That quote has run out (they last an hour). Ask again for a fresh one.");
         setPhase("signing");
         const args = pk.version === 11 ? { pet_id: pet.id, epoch: pk.epoch, tx: pk.contractTx } : { pet_id: pet.id, payload: pk.payload };
         const outcome = (await wallet.call(PETS, "pocket_sign", args, "1", "300000000000000")) as { status?: { SuccessValue?: string } } | undefined;
@@ -204,7 +205,7 @@ export function ErrandsClient({ pet }: { pet: Pet }) {
         <OrdersCard petId={pet.id} petName={pet.name} isOwner={!!isOwner} isGuest={/\.(guests|players)\.kibble\.near$/.test(pet.owner)} />
       </div>
 
-      <dialog ref={sheet} className="er-sheet" onClose={() => { if (phase === "ready") { setPrepared(null); setPhase(""); } }} aria-labelledby="er-sheet-title">
+      <dialog ref={sheet} className="er-sheet" onCancel={(e) => { if (phase !== "ready" && phase !== "") e.preventDefault(); }} onClose={() => { if (phase === "ready") { setPrepared(null); setPhase(""); } }} aria-labelledby="er-sheet-title">
         {prepared && (
           <div className="er-sheet__in">
             <button type="button" className="er-sheet__x" onClick={() => sheet.current?.close()} aria-label="Not now" disabled={phase !== "ready"}>✕</button>

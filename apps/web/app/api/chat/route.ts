@@ -41,7 +41,8 @@ export async function POST(req: Request) {
       try {
         const { parseErrand } = await import("@/lib/errand-plan");
         const parsed = parseErrand(text, { petName: "", bowlNear: 1, jarNear: 1, pocketUsdc: 1, owner: "", isGuest: false, rate: 0.05, thoughtNear: 0.001 });
-        if (parsed) errandHref = `/pet/${petId}/errands?ask=${encodeURIComponent(text)}`;
+        const clear = parsed && (/^\s*(save|put|stake|cash|withdraw|swap|move|convert|top|refill|fill|feed|give|send|sit|skip)\b/i.test(text) || /\d/.test(text));
+        if (clear) errandHref = `/pet/${petId}/errands?ask=${encodeURIComponent(text)}`;
       } catch { /* talk is talk */ }
     }
     return NextResponse.json({ ...result, messagesLeft: left, streakBonus, errandHref });
