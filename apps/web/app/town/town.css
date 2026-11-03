@@ -16,11 +16,6 @@
 .tw-lamp{position:absolute;width:150px;height:150px;border-radius:50%;transform:translate(-50%,-50%);pointer-events:none;z-index:2;opacity:max(var(--kb-night,0),calc(var(--kb-evening,0) * .7));background:radial-gradient(closest-side,color-mix(in srgb,var(--gold) 60%,transparent),color-mix(in srgb,var(--gold) 20%,transparent) 55%,transparent 70%);animation:tw-lamp 3.6s ease-in-out infinite}
 .tw-lamp:nth-child(2n){animation-delay:1.2s}
 @keyframes tw-lamp{0%,100%{transform:translate(-50%,-50%) scale(1)}50%{transform:translate(-50%,-50%) scale(1.06)}}
-.tw-steam{position:absolute;width:0;height:0;pointer-events:none;z-index:1}
-.tw-steam i{position:absolute;left:-10px;top:-10px;width:20px;height:20px;border-radius:50%;background:var(--cream-000);box-shadow:0 0 0 1px var(--cream-200);opacity:0;animation:tw-steam 3.2s ease-out infinite}
-.tw-steam i:nth-child(2){animation-delay:1.05s;left:-2px}
-.tw-steam i:nth-child(3){animation-delay:2.1s;left:-18px}
-@keyframes tw-steam{0%{opacity:0;transform:translateY(0) scale(.6)}25%{opacity:.75}100%{opacity:0;transform:translateY(-58px) scale(1.5)}}
 
 /* buildings and their signs (signs scale up with --boost when the map is small) */
 .tw-building{position:absolute;border:0;border-radius:40px;background:transparent;cursor:pointer;font:inherit;color:var(--ink);padding:0;overflow:visible;transition:background .2s}

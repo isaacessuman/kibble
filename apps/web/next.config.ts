@@ -17,6 +17,10 @@ const nextConfig: NextConfig = {
   // The script-src CSP (W19) needs a per-request nonce, so it lives in proxy.ts (Report-Only until the
   // wallet connectors are tested with it). The directives here cannot break anything and stay enforced
   // everywhere, including API routes and static files the proxy skips.
+  async redirects() {
+    // the hired-errands board folded into Errands (3 Nov)
+    return [{ source: "/errands/wanted", destination: "/errands", permanent: true }, { source: "/errands/post", destination: "/errands", permanent: true }];
+  },
   async headers() {
     return [{
       source: "/:path*",

@@ -9,7 +9,7 @@ export const runtime = "nodejs";
     The money is attached by the poster's wallet; nothing is stored but the brief. */
 export async function POST(req: Request) {
   const body = (await req.json().catch(() => ({}))) as { targetPet?: string; perFeed?: number; days?: number; tip?: number };
-  try { await rateLimit("errand-post", callerIp(req), 30, 60 * 60 * 1000); } catch (e) { return NextResponse.json({ error: e instanceof Error ? e.message : "Slow down" }, { status: 429 }); }
+  try { await rateLimit("errand-post", callerIp(req), 8, 60 * 60 * 1000); } catch (e) { return NextResponse.json({ error: e instanceof Error ? e.message : "Slow down" }, { status: 429 }); }
   const targetPet = String(body.targetPet ?? "");
   const perFeed = Number(body.perFeed), days = Number(body.days), tip = Number(body.tip ?? 0);
   if (!validPetId(targetPet)) return NextResponse.json({ error: "Which pet should be fed?" }, { status: 400 });
@@ -20,6 +20,7 @@ export async function POST(req: Request) {
   if (!(await feedDailyAvailable())) return NextResponse.json({ error: "Pet-sitting errands arrive with the next arena release." }, { status: 503 });
   const target = await getPetView(targetPet);
   if (!target) return NextResponse.json({ error: "No such pet" }, { status: 404 });
+  if (target.abandoned) return NextResponse.json({ error: "That pet is in the shelter: adopt it, then feed it" }, { status: 400 });
   const brief = await storeFeedBrief(target.name, targetPet, perFeed, days, tip);
   const y = (n: number) => (BigInt(Math.round(n * 1e6)) * 10n ** 18n).toString();
   // the arena's JOB_POST_FEE is 0.01 NEAR; the deposit must be exactly (per_feed + tip) × days + fee

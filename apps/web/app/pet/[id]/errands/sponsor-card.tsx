@@ -62,7 +62,7 @@ export function SponsorCard({ pet, live }: { pet: Pet; live: boolean }) {
             <div className="er-tape__row" key={s.id}>
               <span className={s.status === "accepted" ? "ok" : ""} aria-hidden="true">{s.status === "accepted" ? "✓" : "·"}</span>
               <span><a href={`/errands/${s.id}`}>{fmt(s.perFeed)} NEAR a day for {s.days} days</a> · day {Math.min(s.fed + 1, s.days)} of {s.days} · by {s.poster.split(".")[0]}{s.status === "refunded" ? " · cancelled" : s.status === "accepted" ? " · done" : ""}{wallet.account === s.poster && (s.status === "open" || s.status === "assigned") && <> · <button type="button" className="den__link" onClick={() => cancel(s.id)} disabled={busy !== null}>cancel the rest</button></>}</span>
-              <span className="when">{s.nextAt ? `next ${new Date(s.nextAt).toLocaleDateString([], { weekday: "short" })}` : ""}</span>
+              <span className="when">{s.status === "accepted" || s.status === "refunded" ? "" : s.nextAt ? `next ${new Date(s.nextAt).toLocaleDateString([], { weekday: "short" })}` : "first meal within the hour"}</span>
             </div>
           ))}
         </div>

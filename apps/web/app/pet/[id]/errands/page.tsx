@@ -23,7 +23,7 @@ export default async function ErrandsPage({ params }: { params: Promise<{ id: st
   return (
     <>
       <Nav active="My pets" />
-      <ErrandsClient pet={pet} sponsorLive={sponsorLive()} />
+      <ErrandsClient pet={pet} sponsorLive={await sponsorLive()} />
     </>
   );
 }

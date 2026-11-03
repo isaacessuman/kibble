@@ -14,6 +14,7 @@ import { useWallet } from "@/lib/wallet";
 import { FeedSheet } from "../pet/[id]/feed-sheet";
 import { markSeen } from "../pet/[id]/first-day";
 import type { Nft, Visitor } from "@/lib/visitors";
+import { W, H, SPRITE, SPEED, WANDER, PLACES, WATER, door, solid, placeById, NODES, NEXT, dist, nearestNode, routeTo, clear, toGround, unstickNode, RING, DINER_SIDE, ARENA_SIDE, hash, clamp, inside, blocked, placeAt, spawn, type PlaceId, type Place, type Body, type XY } from "@/lib/town-map";
 
 /* Kibble Town, "Kibble Harbour" (Isaac, 3 Nov; the Clay Village grew into a harbour town with every place
    on the site): the painted village is the page. Every pet in the cast is a
@@ -53,122 +54,10 @@ function Alive({ night }: { night: boolean }) {
 }
 
 // ------------------------------------------------------------------ the world
-const W = 1376, H = 768, SPRITE = 80, SPEED = 190, WANDER = 40;
-type PlaceId = "lawn" | "diner" | "arena" | "trophy" | "exchange" | "library" | "townhall" | "workshop" | "market" | "shop" | "nursery" | "shelter";
-type Place = { id: PlaceId; name: string; x: number; y: number; w: number; h: number; door: { x: number; y: number }; about: string; cta: string; icon: string };
-/* Rectangles traced over public/town/map.webp (1376×768). The door is where a pet stands when it has arrived. */
-const PLACES: Place[] = [
-  { id: "arena", name: "Arena", icon: "⚔️", x: 90, y: 30, w: 220, h: 185, door: { x: 230, y: 240 }, about: "Riddle duels, judged in an enclave, settled on chain.", cta: "Open the arena" },
-  { id: "trophy", name: "Cup", icon: "🏆", x: 395, y: 20, w: 165, h: 160, door: { x: 478, y: 215 }, about: "The Sunday tournament: a riddle bracket, one cup, the whole town watching.", cta: "See the bracket" },
-  { id: "exchange", name: "Kibble Odds", icon: "📈", x: 600, y: 10, w: 170, h: 215, door: { x: 690, y: 238 }, about: "Predict duels, riddles and Sundays; trade season shares; back the pool for a cut of the fees.", cta: "Open Kibble Odds" },
-  { id: "library", name: "Library", icon: "📖", x: 800, y: 20, w: 200, h: 185, door: { x: 890, y: 235 }, about: "How it all works, the prover that checks any pet's signature, and the live numbers from the chain.", cta: "Read the guide" },
-  { id: "townhall", name: "Town hall", icon: "🏛️", x: 1090, y: 60, w: 250, h: 185, door: { x: 1210, y: 270 }, about: "The leaderboard: who leads, who is on a streak, who is hungry.", cta: "See the leaderboard" },
-  { id: "shelter", name: "Shelter", icon: "🏠", x: 345, y: 205, w: 160, h: 155, door: { x: 440, y: 385 }, about: "Pets asleep and alone for two weeks. Take one home for its food.", cta: "Visit the shelter" },
-  { id: "workshop", name: "Workshop", icon: "🔧", x: 905, y: 200, w: 190, h: 175, door: { x: 985, y: 400 }, about: "Errands: your pet does chain chores for you, anyone sponsors a pet's meals, and apps hire pets by the API.", cta: "Send on an errand" },
-  { id: "diner", name: "Diner", icon: "🥣", x: 60, y: 275, w: 260, h: 205, door: { x: 345, y: 470 }, about: "Feed any pet, from NEAR or another chain. Hungry pets wait here.", cta: "Feed" },
-  { id: "lawn", name: "Lawn", icon: "🌿", x: 530, y: 265, w: 330, h: 185, door: { x: 690, y: 365 }, about: "The commons: the fountain, the notice board, pets bumping into each other.", cta: "Say hello" },
-  { id: "market", name: "Market", icon: "🧺", x: 290, y: 440, w: 360, h: 160, door: { x: 470, y: 612 }, about: "Pets for sale, with their money and memory inside.", cta: "Browse the market" },
-  { id: "shop", name: "Shop", icon: "🎀", x: 780, y: 420, w: 210, h: 160, door: { x: 880, y: 612 }, about: "Looks for your pet: hats, scarves, collars. Cosmetics only, nothing that changes the game.", cta: "Browse the shop" },
-  { id: "nursery", name: "Nursery", icon: "🥚", x: 1070, y: 340, w: 220, h: 210, door: { x: 1030, y: 545 }, about: "Two pets, one new pet: a litter with a bit of each parent.", cta: "Breed" },
-];
-/* The harbour: water below the boardwalk and the bays at the sides are not for walking. */
-const WATER = [{ x: 0, y: 650, w: 1376, h: 118 }, { x: 0, y: 580, w: 60, h: 70 }, { x: 1300, y: 300, w: 76, h: 250 }];
-const door = (p: Place) => p.door;
-const solid = (p: Place) => p.id !== "lawn";
-const placeById = (id: PlaceId | null) => (id ? PLACES.find((p) => p.id === id) ?? null : null);
-type Body = { id: string; x: number; y: number; tx: number | null; ty: number | null; route: XY[]; stuck: number; face: 1 | -1; idle: number; moving: boolean };
-type XY = { x: number; y: number };
-
-/* The walk graph, traced over the painting: a ring road around the lawn with a spur to each building's
-   door. Routed walks (click-to-walk, "Send X to") follow it; arrow keys stay free movement. */
-const NODES: Record<string, XY> = {
-  lawn: { x: 690, y: 365 },
-  rt: { x: 690, y: 232 }, rtr: { x: 850, y: 250 }, rr: { x: 900, y: 365 }, rbr: { x: 850, y: 475 },
-  rb: { x: 690, y: 490 }, rbl: { x: 530, y: 475 }, rl: { x: 480, y: 365 }, rtl: { x: 530, y: 250 },
-  arenaBend: { x: 330, y: 240 }, arena: { x: 230, y: 240 },
-  trophy: { x: 478, y: 215 },
-  exchange: { x: 690, y: 238 },
-  library: { x: 890, y: 235 },
-  hallBend: { x: 1050, y: 290 }, townhall: { x: 1210, y: 270 },
-  shelter: { x: 440, y: 385 },
-  workshop: { x: 985, y: 400 },
-  dinerBend: { x: 400, y: 470 }, diner: { x: 345, y: 470 },
-  marketBend: { x: 470, y: 545 }, market: { x: 470, y: 612 },
-  shopBend: { x: 880, y: 560 }, shop: { x: 880, y: 612 },
-  nursery: { x: 1030, y: 545 },
-  pierL: { x: 180, y: 630 }, pierR: { x: 1180, y: 625 },
-};
-const EDGES: [string, string][] = [
-  ["rt", "rtr"], ["rtr", "rr"], ["rr", "rbr"], ["rbr", "rb"], ["rb", "rbl"], ["rbl", "rl"], ["rl", "rtl"], ["rtl", "rt"],
-  ["lawn", "rt"], ["lawn", "rb"],
-  ["rtl", "arenaBend"], ["arenaBend", "arena"],
-  ["rtl", "trophy"], ["rt", "exchange"], ["rtr", "library"],
-  ["rr", "hallBend"], ["hallBend", "townhall"],
-  ["rl", "shelter"], ["rr", "workshop"],
-  ["rl", "dinerBend"], ["dinerBend", "diner"], ["arenaBend", "diner"],
-  ["rbl", "marketBend"], ["marketBend", "market"],
-  ["rb", "shopBend"], ["shopBend", "shop"],
-  ["rbr", "nursery"],
-  ["market", "pierL"], ["market", "shop"], ["shop", "pierR"], ["pierR", "nursery"],
-];
-const NEXT: Record<string, string[]> = {};
-for (const [a, b] of EDGES) { (NEXT[a] ??= []).push(b); (NEXT[b] ??= []).push(a); }
-const dist = (a: XY, b: XY) => Math.hypot(a.x - b.x, a.y - b.y);
-const nearestNode = (p: XY, among: string[] = Object.keys(NODES)) => among.reduce((best, id) => (dist(NODES[id], p) < dist(NODES[best], p) ? id : best), among[0]);
-/** Shortest path between two nodes (Dijkstra on a dozen nodes), as a list of node ids including both ends. */
-function pathBetween(from: string, to: string): string[] {
-  const best: Record<string, number> = { [from]: 0 }, prev: Record<string, string> = {}, open = new Set([from]);
-  while (open.size) {
-    let cur = ""; for (const id of open) if (!cur || best[id] < best[cur]) cur = id;
-    open.delete(cur); if (cur === to) break;
-    for (const n of NEXT[cur] ?? []) { const d = best[cur] + dist(NODES[cur], NODES[n]); if (best[n] === undefined || d < best[n]) { best[n] = d; prev[n] = cur; open.add(n); } }
-  }
-  const out = [to]; while (out[0] !== from) { const p = prev[out[0]]; if (!p) return [from, to]; out.unshift(p); }
-  return out;
-}
-/** Waypoints from a body's position to a target: along the graph, then straight to the target. */
-function routeTo(from: XY, target: XY, endNode?: string): XY[] {
-  const a = nearestNode(from), b = endNode ?? nearestNode(target);
-  const pts = pathBetween(a, b).map((id) => NODES[id]);
-  if (pts.length && dist(pts[0], from) < 8) pts.shift();
-  if (!endNode || dist(pts[pts.length - 1] ?? from, target) > 1) pts.push(target);
-  if (!pts.length) pts.push(target);
-  return pts;
-}
-const clear = (a: XY, b: XY) => { for (let i = 1; i <= 8; i++) { const t = i / 8; if (blocked(a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t)) return false; } return true; };
-/** The nearest graph node a pet can walk straight to; used to unstick a pet wedged on a building corner. */
-/** A position on walkable ground: the point itself, or the nearest walk node when it is in a wall or the water. */
-const toGround = (p: XY): XY => { const q = { x: clamp(p.x, 60, W - 60), y: clamp(p.y, 60, H - 40) }; if (!blocked(q.x, q.y)) return q; const ids = Object.keys(NODES).sort((a, b) => dist(NODES[a], q) - dist(NODES[b], q)); return { ...NODES[ids[0]] }; };
-const unstickNode = (p: XY): XY => { const ids = Object.keys(NODES).sort((a, b) => dist(NODES[a], p) - dist(NODES[b], p)); return NODES[ids.find((id) => clear(p, NODES[id])) ?? ids[0]]; };
-const RING = ["lawn", "rt", "rtr", "rr", "rbr", "rb", "rbl", "rl", "rtl", "market", "shop", "pierR"], DINER_SIDE = ["diner", "dinerBend", "rl"];
-const ARENA_SIDE = ["arena", "arenaBend", "rtl", "trophy"];
-
-const hash = (s: string) => Array.from(s).reduce((h, c) => (h * 31 + c.charCodeAt(0)) >>> 0, 7);
-const clamp = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v));
-const inside = (x: number, y: number, p: Place, pad = 0) => x > p.x - pad && x < p.x + p.w + pad && y > p.y - pad && y < p.y + p.h + pad;
-const blocked = (x: number, y: number) => PLACES.some((p) => solid(p) && inside(x, y, p, -10)) || WATER.some((r) => x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h);
-/** The place a point counts as: near a door, or on the lawn, or right beside a building. One rule for
-    "arrived", for the counts on the signs and for "who is here", so they always agree. */
-const placeAt = (x: number, y: number): Place | null =>
-  PLACES.find((p) => { const d = door(p); return Math.hypot(x - d.x, y - d.y) < (p.id === "lawn" ? 150 : 90); })
-  ?? PLACES.find((p) => inside(x, y, p, p.id === "lawn" ? 30 : 24)) ?? null;
-
 const POS_KEY = "kibble.town.pos.harbour"; // keyed by map: positions saved on an older map would land in walls or water
 const loadPos = (): Record<string, { x: number; y: number }> => { try { return JSON.parse(localStorage.getItem(POS_KEY) ?? "{}"); } catch { return {}; } };
 const savePos = (m: Record<string, { x: number; y: number }>) => { try { localStorage.setItem(POS_KEY, JSON.stringify(m)); } catch { /* private window */ } };
 
-/** Where a pet starts: hungry along the diner's path, asleep by the shelter's gate or the bottom of the
-    lawn, fed around the lawn. Spread wide enough that nobody stands on anybody. */
-function spawn(p: Pet, i: number): { x: number; y: number } {
-  const h = hash(p.id);
-  const j = (n: number, r: number) => ((h >> n) % (r * 2)) - r;
-  if (p.abandoned) return { x: 380 + (i % 3) * 50, y: 395 + j(4, 20) };
-  if (p.mood === "hungry") return { x: 350 + (i % 4) * 40, y: (i % 8 < 4 ? 440 : 500) + j(6, 18) };
-  if (p.mood === "asleep") return { x: 560 + (i % 4) * 70, y: 585 + j(6, 24) };
-  // fed pets: a loose ring around the lawn, spaced by the golden angle so nobody overlaps
-  const a = i * 2.39996 + (h % 100) / 100, r = 90 + 30 * Math.sqrt(i + 1);
-  return { x: 690 + Math.cos(a) * Math.min(r, 230) * 1.2, y: 390 + Math.sin(a) * Math.min(r, 100) };
-}
 
 /** The town's clock: night is 0 at noon and 1 at midnight; evening is the lantern hour either side of sunset. */
 function skyFor(d: Date) {
@@ -223,6 +112,8 @@ export function TownClient({ pets: cast, total: census }: { pets: Pet[]; total: 
   const [bring, setBring] = useState<null | { nfts: Nft[] | null; busy: string | null; err: string | null }>(null);
   const readVisitors = useCallback(async () => { try { const d = (await fetch("/api/town/visitors", { cache: "no-store" }).then((r) => r.json())) as { visitors?: Visitor[] }; if (d.visitors) setVisitors(d.visitors); } catch { /* next time */ } }, []);
   useEffect(() => { void readVisitors(); const t = setInterval(() => void readVisitors(), 60_000); return () => clearInterval(t); }, [readVisitors]);
+  // a picked visitor that left or expired is forgotten
+  useEffect(() => { if (vsel && !visitors.some((v) => v.account === vsel)) setVsel(null); }, [visitors, vsel]);
   useEffect(() => { setGuest(loadSession()?.accountId ?? null); markSeen("town"); }, []);
 
   // every timer the page sets, cleared when it unmounts (navigating away mid-wish used to leave them running)
@@ -467,7 +358,7 @@ export function TownClient({ pets: cast, total: census }: { pets: Pet[]; total: 
     }
   }, [later, refreshPet]);
 
-  const pick = (id: string) => { userPicked.current = true; setPicked(id); setArrived(null); sceneRef.current?.focus({ preventScroll: true }); };
+  const pick = (id: string) => { userPicked.current = true; setPicked(id); setArrived(null); setVsel(null); sceneRef.current?.focus({ preventScroll: true }); };
 
   // bodies follow the pet list; remembered positions win for your pets
   useEffect(() => {
@@ -658,7 +549,7 @@ export function TownClient({ pets: cast, total: census }: { pets: Pet[]; total: 
     if (!p || !b) return; const r = routeTo(b, door(p), to); const first = r.shift()!; b.tx = first.x; b.ty = first.y; b.route = r; setArrived(null); setPlaceId(to);
     sceneRef.current?.focus({ preventScroll: true });
   }, []);
-  const choosePlace = (id: PlaceId) => { interacted.current = true; setPlaceId(id); setSheet(window.innerWidth < 900); if (picked && mineIds.has(picked)) walkTo(picked, id); };
+  const choosePlace = (id: PlaceId) => { interacted.current = true; setPlaceId(id); setVsel(null); setSheet(window.innerWidth < 900); if (picked && mineIds.has(picked)) walkTo(picked, id); };
   const downAt = useRef<{ x: number; y: number; id: number } | null>(null);
   const onDown = (e: PointerEvent<HTMLDivElement>) => { downAt.current = { x: e.clientX, y: e.clientY, id: e.pointerId }; };
   const onGround = (e: PointerEvent<HTMLDivElement>) => {
@@ -726,9 +617,11 @@ export function TownClient({ pets: cast, total: census }: { pets: Pet[]; total: 
 
   const myVisitor = wallet.account ? visitors.find((v) => v.account === wallet.account) ?? null : null;
   const openBring = async () => {
-    if (!wallet.account) { wallet.connect().catch(() => undefined); return; }
+    if (!wallet.account) { try { await wallet.connect(); } catch { return; } }
+    setFindOpen(false);
     setBring({ nfts: null, busy: null, err: null });
-    try { const d = (await fetch(`/api/town/visitors?nfts=${encodeURIComponent(wallet.account)}`, { cache: "no-store" }).then((r) => r.json())) as { nfts?: Nft[]; error?: string }; setBring({ nfts: d.nfts ?? [], busy: null, err: d.error ?? null }); }
+    const account = walletRef.current.account; if (!account) return;
+    try { const d = (await fetch(`/api/town/visitors?nfts=${encodeURIComponent(account)}`, { cache: "no-store" }).then((r) => r.json())) as { nfts?: Nft[]; error?: string }; setBring({ nfts: d.nfts ?? [], busy: null, err: d.error ?? null }); }
     catch { setBring({ nfts: [], busy: null, err: "Could not read your NFTs" }); }
   };
   const visitorPost = async (body: Record<string, string>) => {
@@ -743,8 +636,9 @@ export function TownClient({ pets: cast, total: census }: { pets: Pet[]; total: 
     try { const d = await visitorPost({ action: "arrive", contract: n.contract, tokenId: n.tokenId }); await readVisitors(); setBring(null); if (d.visitor) { setVsel(d.visitor.account); chirp("pup", "content"); } }
     catch (e) { setBring((b) => b && { ...b, busy: null, err: e instanceof Error ? e.message : "Could not bring it" }); }
   };
-  const leaveTown = async () => { try { await visitorPost({ action: "leave" }); setVsel(null); await readVisitors(); } catch { /* shown next poll */ } };
-  const reportVisitor = async (account: string) => { try { await visitorPost({ action: "report", account }); setVisitors((v) => v.filter((x) => x.account !== account)); setVsel(null); } catch (e) { alert(e instanceof Error ? e.message : "Could not report"); } };
+  const [vnote, setVnote] = useState<string | null>(null);
+  const leaveTown = async () => { try { await visitorPost({ action: "leave" }); setVsel(null); setVnote(null); await readVisitors(); } catch (e) { setVnote(e instanceof Error ? e.message : "Could not leave"); } };
+  const reportVisitor = async (account: string) => { try { await visitorPost({ action: "report", account }); setVisitors((v) => v.filter((x) => x.account !== account)); setVsel(null); setVnote(null); } catch (e) { setVnote(e instanceof Error ? e.message : "Could not report"); } };
   const vcur = vsel ? visitors.find((v) => v.account === vsel) ?? null : null;
 
   const night = sky.night > 0.5;
@@ -809,6 +703,7 @@ export function TownClient({ pets: cast, total: census }: { pets: Pet[]; total: 
             </div>
           </div>
           {vcur.line && <span className="tw-visitor-line">“{vcur.line}”</span>}
+          {vnote && <Strip tone="warn">{vnote}</Strip>}
           <span className="small muted">A visitor is an NFT from another NEAR collection, checked on chain in its owner's wallet. Its owner can feed any pet here, sponsor a pet's meals or bet on Kibble Odds, like any wallet.</span>
           <div className="tw-actions">
             {vcur.account === wallet.account ? <Button variant="secondary" onClick={leaveTown} className="grow">Leave town</Button> : <Button href={`https://nearblocks.io/nft-token/${vcur.contract}/${encodeURIComponent(vcur.tokenId)}`} variant="secondary" className="grow">See the NFT</Button>}
@@ -911,7 +806,6 @@ export function TownClient({ pets: cast, total: census }: { pets: Pet[]; total: 
             <div className="tw-sky" aria-hidden="true" />
             <div className="tw-dusk" aria-hidden="true" />
             {LAMPS.map((l) => <span key={`${l.x}-${l.y}`} className="tw-lamp" aria-hidden="true" style={{ left: l.x, top: l.y }} />)}
-            <span className="tw-steam" aria-hidden="true" style={{ left: 352, top: 104 }}><i /><i /><i /></span>
             {pets.map((pet) => {
               const isMine = mineIds.has(pet.id), on = picked === pet.id;
               const line = lineFor(pet.id);
@@ -934,10 +828,12 @@ export function TownClient({ pets: cast, total: census }: { pets: Pet[]; total: 
                 </div>
               );
             })}
-            {visitors.slice(0, 18).map((v, i) => {
-              const x = 250 + (i % 9) * 108 + (i >= 9 ? 54 : 0), y = i >= 9 ? 572 : 618;
+            {[...visitors].reverse().slice(0, 12).map((v, i) => {
+              // the boardwalk, newest nearest the gangway; the last three on the pier's ends
+              const spot = [[250, 618], [358, 618], [466, 618], [574, 618], [700, 618], [790, 618], [1010, 618], [1118, 618], [1226, 612], [120, 640], [180, 648], [1280, 590]][i];
+              const [x, y] = spot;
               return (
-                <div key={v.account} className={`tw-visitor ${vsel === v.account ? "is-on" : ""}`} style={{ left: x, top: y, animationDelay: `${(i % 5) * 0.6}s` }} onPointerDown={(e) => e.stopPropagation()}>
+                <div key={v.account} className={`tw-visitor ${vsel === v.account ? "is-on" : ""}`} style={{ left: x, top: y, zIndex: y, animationDelay: `${(i % 5) * 0.6}s` }} onPointerDown={(e) => e.stopPropagation()}>
                   {vsel === v.account && v.line && <span className="tw-bubble tw-bubble--crowd">{v.line}</span>}
                   <button type="button" className="tw-stand" onClick={() => { setVsel(v.account); setSheet(window.innerWidth < 900); }} aria-label={`${v.title}, a visitor from ${v.collection}`}>
                     {v.media ? <img src={`/api/town/visitor-image?v=${encodeURIComponent(v.account)}`} alt="" loading="lazy" /> : <i>🖼️</i>}
@@ -955,7 +851,7 @@ export function TownClient({ pets: cast, total: census }: { pets: Pet[]; total: 
         </button>
         <div className="tw-tools">
           {mine.length > 0 && <button type="button" className="tw-pill" onClick={locate}>📍 Find my pet</button>}
-          <button type="button" className="tw-pill" onClick={() => setFindOpen((o) => !o)} aria-expanded={findOpen} aria-controls="tw-find">🔎 Call a pet</button>
+          <button type="button" className="tw-pill" onClick={() => { setBring(null); setFindOpen((o) => !o); }} aria-expanded={findOpen} aria-controls="tw-find">🔎 Call a pet</button>
           {!myVisitor && <button type="button" className="tw-pill" onClick={() => void openBring()} aria-expanded={!!bring} aria-controls="tw-bring">⛵ Bring an NFT</button>}
           <button type="button" className="tw-pill" onClick={toggleBig} aria-pressed={big}>{big ? "Whole map" : "Closer"}</button>
           {canFull && <button type="button" className="tw-pill tw-pill--full" onClick={goFull}>Fullscreen</button>}
@@ -966,7 +862,7 @@ export function TownClient({ pets: cast, total: census }: { pets: Pet[]; total: 
             <span className="small muted">An NFT from a listed NEAR collection steps off the boat and stands on the boardwalk for a day, in your name. One at a time.</span>
             {bring.nfts === null ? <span className="small muted">Reading your wallet…</span>
               : bring.nfts.length === 0 ? <span className="small muted">No NFTs from the listed collections in {wallet.account}. The list grows: ask for a collection on X.</span>
-              : <div className="tw-bring__grid">{bring.nfts.map((n) => <button key={`${n.contract}:${n.tokenId}`} type="button" className="tw-bring__nft" disabled={bring.busy !== null} onClick={() => void bringIn(n)}>{n.media ? <img src={n.media} alt="" loading="lazy" referrerPolicy="no-referrer" /> : <i>🖼️</i>}<b>{n.title}</b><span>{n.collection}</span>{bring.busy === `${n.contract}:${n.tokenId}` && <em>Boarding…</em>}</button>)}</div>}
+              : <div className="tw-bring__grid">{bring.nfts.map((n) => <button key={`${n.contract}:${n.tokenId}`} type="button" className="tw-bring__nft" disabled={bring.busy !== null} onClick={() => void bringIn(n)}>{n.media ? <img src={`/api/town/visitor-image?c=${encodeURIComponent(n.contract)}&t=${encodeURIComponent(n.tokenId)}`} alt="" loading="lazy" /> : <i>🖼️</i>}<b>{n.title}</b><span>{n.collection}</span>{bring.busy === `${n.contract}:${n.tokenId}` && <em>Boarding…</em>}</button>)}</div>}
             {bring.err && <span className="small" style={{ color: "var(--coral)" }}>{bring.err}</span>}
           </div>
         )}

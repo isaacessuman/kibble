@@ -17,9 +17,13 @@ export async function feedDailyAvailable(): Promise<boolean> {
 }
 
 /** Everything on the board: open, in progress and done, newest first, with the brief and the feed target. */
+/** The arena's jobs_by_status returns plain jobs (no feed fields); get_job carries them. Feed jobs are read again. */
+async function hydrated(statuses: Job["status"][]): Promise<Job[]> {
+  const lists = await Promise.all(statuses.map((s) => jobsByStatus(s).catch(() => [] as Job[])));
+  return (await Promise.all(lists.flat().map((j) => (j.kind === FEED_DAILY && !j.feed ? getJob(j.id).catch(() => j) : Promise.resolve(j))))).filter((j): j is Job => Boolean(j));
+}
 export async function wantedBoard(): Promise<Wanted[]> {
-  const lists = await Promise.all((["open", "assigned", "delivered", "accepted"] as Job["status"][]).map((s) => jobsByStatus(s).catch(() => [] as Job[])));
-  const jobs = lists.flat().sort((a, b) => b.id - a.id);
+  const jobs = (await hydrated(["open", "assigned", "delivered", "accepted"])).sort((a, b) => b.id - a.id);
   return Promise.all(jobs.map(async (job) => {
     const text = (await readJobText(job.id)) ?? (await readBrief(job.brief_hash));
     const target = job.feed ? { id: job.feed.target_pet, name: ((await near().view("pets.kibble.near", "get_pet", { pet_id: job.feed.target_pet }).catch(() => null)) as { name?: string } | null)?.name ?? `#${job.feed.target_pet}` } : undefined;
@@ -54,15 +58,20 @@ export async function feedsTick(now = Date.now(), budgetMs = 40_000): Promise<st
   for (const id of due.slice(0, 20)) {
     if (Date.now() - now > budgetMs) break;
     // one try per job per hour: a failure (the target retired, the sitter sold) waits for the owner, not a loop
-    const mark = await getDoc<{ at: number }>(`misc-feedrun-${id}`).catch(() => null);
-    if (mark && now - mark.at < 50 * 60_000) continue;
-    await putDoc(`misc-feedrun-${id}`, "misc", { at: now }).catch(() => undefined);
+    const mark = await getDoc<{ at: number; fails?: number }>(`misc-feedrun-${id}`).catch(() => null);
+    // three failures in a row (the target retired, the pets contract refusing) and the job waits a day, not an hour
+    if (mark && now - mark.at < ((mark.fails ?? 0) >= 3 ? 24 * 60 : 50) * 60_000) continue;
+    const fails = mark?.fails ?? 0;
+    await putDoc(`misc-feedrun-${id}`, "misc", { at: now, fails }).catch(() => undefined);
     try {
       const before = await getJob(id).catch(() => null);
-      const out = (await arenaCall<{ transaction?: { hash?: string }; status?: { SuccessValue?: string } }>("run_feed", { job_id: id }, "150 Tgas")) ?? {};
-      // the call succeeds even when the feed did not land (the callback returns false and nothing moves)
-      const landed = !!out.status?.SuccessValue && Buffer.from(out.status.SuccessValue, "base64").toString("utf8") === "true";
-      if (!landed) { failed++; continue; }
+      const out = (await arenaCall<{ transaction?: { hash?: string }; status?: { SuccessValue?: string } }>("run_feed", { job_id: id }, "100 Tgas")) ?? {};
+      // the call succeeds even when the feed did not land (the callback returns false and nothing moves); and a feed
+      // whose tip credit failed returns false too, though the day was fed: the fed count is the truth
+      const after = await getJob(id).catch(() => null);
+      const landed = before?.feed && after?.feed ? after.feed.fed > before.feed.fed : !!out.status?.SuccessValue && Buffer.from(out.status.SuccessValue, "base64").toString("utf8") === "true";
+      if (!landed) { failed++; await putDoc(`misc-feedrun-${id}`, "misc", { at: now, fails: fails + 1 }).catch(() => undefined); continue; }
+      await putDoc(`misc-feedrun-${id}`, "misc", { at: now, fails: 0 }).catch(() => undefined);
       if (before?.feed && !before.assigned) {
         // a sponsored meal with no sitter: the receipt goes in the fed pet's own diary
         const hash = out.transaction?.hash ?? "";
@@ -79,8 +88,8 @@ export async function feedsTick(now = Date.now(), budgetMs = 40_000): Promise<st
   }
   // a tip whose credit failed is tried again (the arena holds it as owed)
   let tips = 0;
-  for (const st of ["assigned", "accepted"] as const) {
-    for (const job of await jobsByStatus(st).catch(() => [] as Job[])) {
+  {
+    for (const job of await hydrated(["assigned", "accepted"])) {
       if (!job.feed?.owed_tip || BigInt(job.feed.owed_tip) === 0n) continue;
       try { await arenaCall("retry_tip", { job_id: job.id }, "100 Tgas"); tips++; } catch { /* next hour */ }
     }
@@ -98,10 +107,9 @@ export async function feedReceipts(job: Job): Promise<Array<{ day: number; at: n
 
 /** Meal sponsorships (feed-daily jobs) for a pet, and the poster's own ones, newest first. Whether the arena
     lets a sponsorship run with no sitter (the follow-up release) is `SPONSOR_LIVE=1` in the env. */
-export const sponsorLive = () => process.env.SPONSOR_LIVE === "1";
+export const sponsorLive = async () => process.env.SPONSOR_LIVE === "1" && (await feedDailyAvailable());
 export async function sponsorshipsOf(petId: string, poster?: string) {
-  const lists = await Promise.all((["open", "assigned", "accepted", "refunded"] as Job["status"][]).map((s) => jobsByStatus(s).catch(() => [] as Job[])));
-  const jobs = lists.flat().filter((j) => j.feed && (j.feed.target_pet === petId || (poster && j.poster === poster))).sort((a, b) => b.id - a.id).slice(0, 12);
+  const jobs = (await hydrated(["open", "assigned", "accepted", "refunded"])).filter((j) => j.feed && (j.feed.target_pet === petId || (poster && j.poster === poster))).sort((a, b) => b.id - a.id).slice(0, 12);
   return Promise.all(jobs.map(async (j) => {
     const f = j.feed!;
     const name = f.target_pet === petId ? null : ((await near().view("pets.kibble.near", "get_pet", { pet_id: f.target_pet }).catch(() => null)) as { name?: string } | null)?.name ?? null;
