@@ -28,7 +28,8 @@ export const drawStats = () =>
     for (const t of ts) {
       if (!t.rounds?.length || !t.pets?.a || !t.pets?.b) continue;
       const tier = duelTier(t.pets.a.level) === duelTier(t.pets.b.level);
-      const tally = t.rule === 4 ? out.personal[tier && t.minds?.a === t.minds?.b ? "same" : "mixed"] : out[tier ? "same" : "mixed"];
+      // with moods (rule 5) two pets of one size and personality no longer answer alike: all "mixed"
+      const tally = (t.rule ?? 0) >= 4 ? out.personal[tier && t.rule === 4 && t.minds?.a === t.minds?.b ? "same" : "mixed"] : out[tier ? "same" : "mixed"];
       tally.duels++;
       if (t.referee?.winner === "draw") tally.draws++;
     }

@@ -3,7 +3,7 @@ import riddles from "@content/riddles.json";
 import { fetchSignature, sha256hex, verifyReply } from "./verify";
 import type { Riddle } from "./riddles";
 import { DUEL_JUDGE_PROMPT, judgeRequest, readJudge } from "./duel-rule";
-import { MATCH_REFEREE_PROMPT, PET_ANSWER_PROMPT, PET_DUEL_PROMPT, matchRequest, petAnswerRequest, readContent, readWinner, riddleRefereeRequest } from "./signed-rules";
+import { MATCH_REFEREE_PROMPT, PET_ANSWER_PROMPT, PET_DUEL_PROMPT, PET_MOOD_PROMPT, matchRequest, petAnswerRequest, readContent, readWinner, riddleRefereeRequest } from "./signed-rules";
 
 /* The referee for riddle markets, with proof. The odds contract settles a riddle market only on a
    verdict the referee model signed inside its enclave on NEAR AI Cloud (contracts/odds/src/referee.rs),
@@ -50,7 +50,7 @@ export type SignedRiddleVerdict = { cracked: boolean; reason: string; proof: Rid
 /** A Sunday match's signed verdict (upgrade 10). */
 export type MatchProof = CallProof & { slot: string };
 /** The enclave a market's calls must come from, as pinned on chain (`upgrade_10`). */
-export type PinnedSigner = { address: string; model: string; prompt_sha256: string; /** arena: a pet-answer signer registered as answering in character (rule 4) */ personal?: boolean };
+export type PinnedSigner = { address: string; model: string; prompt_sha256: string; /** arena: a pet-answer signer registered as answering in character (rule 4) */ personal?: boolean; /** and with each round's mood (rule 5) */ moods?: boolean };
 
 /** Read the verdict the way the contract does: the JSON object in the reply's content, "cracked": yes/no. */
 export function readCracked(responseText: string): { cracked?: boolean; reason: string } {
@@ -105,9 +105,10 @@ function checkPinned(signer: PinnedSigner, prompt: string, what: string) {
 /** Upgrade 10: the pet answers `riddle` for `market` (a riddle market, or one match slot), in a call
     signed by the pet-answer enclave the market opened with. The answer is the reply's content as signed.
     With `personality` (a personal duel, arena rule 4) it answers as that personality (PET_DUEL_PROMPT). */
-export async function signedPetAnswer(signer: PinnedSigner, market: string, pet: string, riddle: string, personality?: string): Promise<AnswerProof> {
-  checkPinned(signer, personality === undefined ? PET_ANSWER_PROMPT : PET_DUEL_PROMPT, personality === undefined ? "pet-answer" : "in-character pet-answer");
-  const { value, proof } = await signedCall(petAnswerRequest(signer.model, market, pet, riddle, personality), readContent, "the pet");
+export async function signedPetAnswer(signer: PinnedSigner, market: string, pet: string, riddle: string, personality?: string, mood?: string): Promise<AnswerProof> {
+  const [prompt, what] = personality === undefined ? [PET_ANSWER_PROMPT, "pet-answer"] : mood === undefined ? [PET_DUEL_PROMPT, "in-character pet-answer"] : [PET_MOOD_PROMPT, "in-character pet-answer with moods"];
+  checkPinned(signer, prompt, what);
+  const { value, proof } = await signedCall(petAnswerRequest(signer.model, market, pet, riddle, personality, mood), readContent, "the pet");
   if (proof.signing_address !== signer.address.toLowerCase()) throw new Error("the pet's answer was signed by another enclave than the one pinned for this market");
   return { ...proof, market, pet, answer: value };
 }

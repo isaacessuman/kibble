@@ -20,8 +20,9 @@ const S = vi.hoisted(() => ({
   drawEarly: false,
   calls: [] as Array<{ method: string; args: Record<string, unknown> }>,
   asked: [] as Array<[string, string]>,
-  /** each answer's pet and the personality it was asked as (a personal duel, rule 4) */
+  /** each answer's pet and the personality it was asked as (a personal duel, rule 4), and its mood (rule 5) */
   minds: [] as Array<[string, string | null]>,
+  moods: [] as Array<[string, string, string | null]>,
   markets: [] as string[],
   failSettle: 0,
   failRound: 0,
@@ -72,7 +73,7 @@ vi.mock("./near", () => ({
         const p = duelPools(), pool = roundPool(S.draw!.pool as number, round);
         const seed = (round === 2 ? "cd" : "ef").repeat(32);
         // a personal duel (rule 4): only the seed is drawn, the pool following the rounds before
-        if ((S.pins as { rule?: number } | null)?.rule === 4) {
+        if (((S.pins as { rule?: number } | null)?.rule ?? 0) >= 4) {
           S.roundDraws.push({ duel_id: "31", pools_version: 1, pool: S.draw!.pool, root: S.draw!.root, size: S.draw!.size, seed, index: null, drawn_at: String(2000 + round), not_before: null, round });
           return { transaction: { hash: "tx-draw" } };
         }
@@ -116,9 +117,10 @@ vi.mock("openai", () => ({
   },
 }));
 vi.mock("./referee", () => ({
-  signedPetAnswer: async (signer: { address: string; model: string }, market: string, pet: string, riddle: string, personality?: string) => {
+  signedPetAnswer: async (signer: { address: string; model: string }, market: string, pet: string, riddle: string, personality?: string, mood?: string) => {
     S.asked.push([pet, signer.address]);
     S.minds.push([pet, personality ?? null]);
+    S.moods.push([market, pet, mood ?? null]);
     S.markets.push(market);
     const r = /:round:(\d)$/.exec(market)?.[1];
     return { market, pet, answer: pet === "5" ? "A candle." : "A snowman.", model: signer.model, request_text: `req-${pet}-${riddle}`, response_text: `res-${pet}`, signature: r ? `sig-${pet}-r${r}` : `sig-${pet}`, signing_address: signer.address, signed_text: "t" };
@@ -142,6 +144,7 @@ beforeEach(() => {
   S.calls = [];
   S.asked = [];
   S.minds = [];
+  S.moods = [];
   S.markets = [];
   S.failSettle = 0;
   S.failRound = 0;
@@ -339,6 +342,25 @@ describe("runDuel on a signed duel", () => {
     expect(t.rounds?.map((r) => [r.round, r.pool])).toEqual([[1, 1], [2, 0]]);
     expect(t.signed?.rounds?.[1].draw).toMatchObject({ pool: 0, index: want.index, root: p.roots[0], seed: "cd".repeat(32) });
     expect([t.rule, t.minds]).toEqual([4, { a: "sage", b: "detective" }]);
+  }, 20_000);
+
+  it("moods (rule 5): two sages are asked in the moods each round's seed gives them", async () => {
+    const { runDuel } = await import("./arena");
+    const { duelPools } = await import("./duel-pools");
+    const { seedMoods } = await import("./duel-rule");
+    const p = duelPools();
+    Object.assign(S.pins!, { rule: 5, names: ["Mochi", "Biscuit"], minds: ["sage", "sage"] });
+    S.draw = { duel_id: "31", pools_version: 1, pool: 1, root: p.roots[1], size: p.sizes[1], seed: null, index: null, drawn_at: null, not_before: null };
+    S.rule3 = { "arena.kibble.near:duel:31": { a: true, b: true }, "arena.kibble.near:duel:31:round:2": { a: true, b: false } };
+    const t = await runDuel(31);
+    const m1 = seedMoods("ab".repeat(32)), m2 = seedMoods("cd".repeat(32));
+    expect(S.moods.sort()).toEqual([
+      ["arena.kibble.near:duel:31", "12", m1.b], ["arena.kibble.near:duel:31", "5", m1.a],
+      ["arena.kibble.near:duel:31:round:2", "12", m2.b], ["arena.kibble.near:duel:31:round:2", "5", m2.a],
+    ]);
+    expect(t.rounds?.map((r) => r.moods)).toEqual([m1, m2]);
+    expect(t.referee).toMatchObject({ winner: "a", reason: "Round 1 tied; only Mochi was right in round 2. Ruled on 2." });
+    expect(t.rule).toBe(5);
   }, 20_000);
 
   it("sudden death: one right in round 1 draws no more rounds, and a run cut off at round 2 resumes there", async () => {

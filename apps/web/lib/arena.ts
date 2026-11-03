@@ -21,7 +21,7 @@ import { playSignedDuel } from "./signed-match";
 import type { RiddleReveal } from "./riddle-pool-math";
 import { duelRiddleFor } from "./duel-pool-versions";
 import { pathPick } from "./duel-pools";
-import { MAX_ROUNDS, decide, decideRounds, decisionLine, judgeRound, nameReplies, panelFlags, playsOn, readJudge, roundLabel, roundsLine, type Decision, type RoundsDecision } from "./duel-rule";
+import { MAX_ROUNDS, seedMoods, decide, decideRounds, decisionLine, judgeRound, nameReplies, panelFlags, playsOn, readJudge, roundLabel, roundsLine, type Decision, type RoundsDecision } from "./duel-rule";
 import type { Verdict } from "./signed-match";
 import { withRetry } from "./signed-match";
 import { shownAnswer } from "./signed-rules";
@@ -113,6 +113,8 @@ export type DuelRoundView = {
   /** 0 easy, 1 medium, 2 hard: round 1 the duel's pool, one harder each round after (a personal duel: one
       harder after both right, one easier after both wrong) */
   pool: number;
+  /** a duel with moods (rule 5): the mood the round's seed gave each pet */
+  moods?: { a: string; b: string };
   riddle: { id: string; text: string; answer: string; hint: string };
   answers: { a: string; b: string };
   /** who the judge read first (the round's seed sets it) */
@@ -197,6 +199,12 @@ export const arenaPersonal = () => cached("arena:personal", 60_000, async () => 
   const roles = ((await near().view(ARENA, "signers", {})) as Array<{ role: string; active: { personal?: boolean } | null }> | null) ?? [];
   const pets = roles.filter((r) => r.role.startsWith("pet_"));
   return pets.length === 3 && pets.every((r) => r.active?.personal === true);
+});
+/** Whether duels accepted now also take moods (rule 5): every pet-answer signer in force has them. */
+export const arenaMoods = () => cached("arena:moods", 60_000, async () => {
+  const roles = ((await near().view(ARENA, "signers", {})) as Array<{ role: string; active: { moods?: boolean } | null }> | null) ?? [];
+  const pets = roles.filter((r) => r.role.startsWith("pet_"));
+  return pets.length === 3 && pets.every((r) => r.active?.moods === true);
 });
 /** Whether the arena draws riddles for duels accepted now (pools registered). */
 export const arenaDraws = () => cached("arena:pools", 60_000, async () => {
@@ -447,8 +455,10 @@ async function playSuddenDeath(
   firstDraw: NonNullable<SignedDuelProof["draw"]>, riddleHash: string, market: string | null,
 ): Promise<PendingSettle> {
   const names = { a: pins.names?.[0] ?? pets.a.name, b: pins.names?.[1] ?? pets.b.name };
-  // a personal duel (rule 4): each pet answers as the personality recorded at accept, and both wrong plays on
-  const personal = pins.rule === 4;
+  // a personal duel (rule 4, 5): each pet answers as the personality recorded at accept, and both wrong
+  // plays on; rule 5: in the mood each round's seed gives it too
+  const personal = (pins.rule ?? 0) >= 4;
+  const moody = pins.rule === 5;
   const minds = personal ? { a: pins.minds?.[0] ?? "plain", b: pins.minds?.[1] ?? "plain" } : undefined;
   const until = Date.now() + 150_000; // inside runDuel's 180 s lease, with room to settle
   const signed: SignedRound[] = [], views: DuelRoundView[] = [];
@@ -476,7 +486,7 @@ async function playSuddenDeath(
     const panel = pins.judges?.length === 3 ? { second: pins.judges[1], third: pins.judges[2] } : undefined;
     const { pa, pb, v, v2, v3, rulings } = await playSignedDuel(
       { keep: { get: (k) => getDoc(k), insert: (k, d) => insertDoc(k, "misc", d) }, sign: { answer: signedPetAnswer, verdict: judge }, retry: { until: Math.min(Date.now() + 75_000, until), panelWaitMs: 0 } },
-      { duelId, round, label, a: duel.pet_a, b: duel.pet_b, signerA: pins.pet_a, signerB: pins.pet_b, referee: pins.referee, riddle: reveal, panel, minds },
+      { duelId, round, label, a: duel.pet_a, b: duel.pet_b, signerA: pins.pet_a, signerB: pins.pet_b, referee: pins.referee, riddle: reveal, panel, minds, ...(moody ? { moods: seedMoods(draw.seed) } : {}) },
     );
     // a kept verdict carries its round's ruling; one kept without it (it never should be) is read again from the seed
     const rulingOf = (x: Verdict) => x.round ?? (() => { const j = readJudgeFlags(x.proof.response_text); return judgeRound(draw.seed, j.c1, j.c2); })();
@@ -488,7 +498,7 @@ async function playSuddenDeath(
     const reason = judges?.find((j) => j.correct.a === correct.a && j.correct.b === correct.b)?.reason ?? v.reason;
     const panelProof = v2 ? { verdict_2: v2.proof, ...(v3 ? { verdict_3: v3.proof } : {}) } : undefined;
     signed.push({ round, label, riddle: reveal, draw, answers: { a: pa, b: pb }, verdict: v.proof, order, correct, reason, ...(panelProof ? { panel: panelProof, judges } : {}) });
-    views.push({ round, pool: draw.pool, riddle: { id: riddle.id, text: riddle.text, answer: riddle.answer, hint: riddle.hint }, answers: { a: shownAnswer(pa.answer), b: shownAnswer(pb.answer) }, order, correct, reason, ...(judges ? { judges } : {}) });
+    views.push({ round, pool: draw.pool, ...(moody ? { moods: seedMoods(draw.seed) } : {}), riddle: { id: riddle.id, text: riddle.text, answer: riddle.answer, hint: riddle.hint }, answers: { a: shownAnswer(pa.answer), b: shownAnswer(pb.answer) }, order, correct, reason, ...(judges ? { judges } : {}) });
     if (!playsOn(correct, round, personal)) break;
   }
   const decided = decideRounds(signed.map((r) => r.correct), personal);

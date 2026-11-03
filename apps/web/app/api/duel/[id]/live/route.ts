@@ -55,7 +55,7 @@ async function read(id: number): Promise<DuelLive | null> {
     const t = await readDuelTranscript(id);
     const rounds = (t?.rounds ?? []).map((r) => ({ round: r.round, riddle: r.riddle.text, answers: r.answers, correct: r.correct }));
     const last = t?.rounds?.[t.rounds.length - 1];
-    return { ...base, step: "settled", settled: true, personal: t?.rule === 4, round: last?.round ?? 1, rounds, riddle: t ? { text: last?.riddle.text ?? t.riddle.text } : null, answers: { a: last?.answers.a ?? t?.answers.a ?? null, b: last?.answers.b ?? t?.answers.b ?? null }, verdict: t ? { winner: t.referee.winner, reason: t.referee.reason, correct: last?.correct ?? t.signed?.decision?.correct } : null };
+    return { ...base, step: "settled", settled: true, personal: (t?.rule ?? 0) >= 4, round: last?.round ?? 1, rounds, riddle: t ? { text: last?.riddle.text ?? t.riddle.text } : null, answers: { a: last?.answers.a ?? t?.answers.a ?? null, b: last?.answers.b ?? t?.answers.b ?? null }, verdict: t ? { winner: t.referee.winner, reason: t.referee.reason, correct: last?.correct ?? t.signed?.decision?.correct } : null };
   }
   if (duel.status === "cancelled") return { ...base, step: "over" };
   // a showtime duel: betting is open until its bell, and the arena holds the riddle draw until then
@@ -76,7 +76,7 @@ async function read(id: number): Promise<DuelLive | null> {
   // only a rule-3 duel plays on when both are right; an older rule-2 duel settles that by the seed's coin toss.
   // A personal duel (rule 4) plays on when both are wrong too, and its later rounds' draws are only seeds
   const sudden = (pins?.rule ?? 3) >= 3;
-  const personal = pins?.rule === 4;
+  const personal = (pins?.rule ?? 0) >= 4;
   if (personal) base.personal = true;
   type Kept = { round?: { correct?: { a: boolean; b: boolean } }; decision?: { correct?: { a: boolean; b: boolean } } } | null;
   const flags = (v: Kept) => v?.round?.correct ?? v?.decision?.correct ?? null;

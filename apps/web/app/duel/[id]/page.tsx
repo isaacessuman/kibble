@@ -63,7 +63,7 @@ async function checkDraw(duelId: number, t: DuelTranscript): Promise<DrawCheck> 
     const flags: Array<{ a: boolean; b: boolean }> = [];
     // a personal duel (rule 4): a later round's chain draw is only its seed; its pool follows the tied
     // rounds before it, and its riddle is that pool's pick from the seed (as the contract works it out)
-    const personal = t.rule === 4;
+    const personal = (t.rule ?? 0) >= 4;
     const played: Array<{ pool: number; index: number; correct: { a: boolean } }> = [];
     let inOrder = true;
     for (const r of sd.rounds) {

@@ -122,7 +122,8 @@ enum StorageKey {
     /// The pets' personalities read at accept (pet A, pet B) for a personal duel (rule 4): each round's
     /// answer request names its pet's.
     DuelMinds,
-    /// Marks a signer version registered as answering in character (`set_signer_key` with `personal`).
+    /// A signer version registered as answering in character (`set_signer_key`): 1 with `personal`, 2 with
+    /// `moods` too (written as a bool `true` before 3 Nov's moods release, which reads back as 1).
     PersonalSigners,
 }
 
@@ -322,9 +323,17 @@ const RULE_SUDDEN_DEATH: u8 = 3;
 /// round too, from an easier pool (`draw::path_pool`). Pinned when both pets' answer signers were
 /// registered `personal`.
 const RULE_PERSONAL: u8 = 4;
-/// Whether a duel's rule plays more than one round (sudden death, rule 3 or 4).
+/// Rule 5 (3 Nov, Isaac: two pets of one size and one personality still answered alike): rule 4, and each
+/// round's seed gives each pet a mood, never the same for both (`signed::moods_of`), named in its answer
+/// request. Pinned when both pets' answer signers were registered with `moods`.
+const RULE_MOODS: u8 = 5;
+/// Whether a duel's rule plays more than one round (sudden death, rule 3, 4 or 5).
 fn plays_rounds(rule: Option<u8>) -> bool {
-    matches!(rule, Some(RULE_SUDDEN_DEATH) | Some(RULE_PERSONAL))
+    matches!(rule, Some(RULE_SUDDEN_DEATH) | Some(RULE_PERSONAL) | Some(RULE_MOODS))
+}
+/// How a signer version answers: 0 plainly, 1 in character, 2 in character with moods.
+fn signer_mind(v: u32) -> u8 {
+    side_get::<u32, u8>(StorageKey::PersonalSigners, &v).unwrap_or(0)
 }
 /// A pet's personality from its `get_pet` view (promise result `i`), as a personal duel records it.
 fn mind_from(i: u64) -> String {
@@ -740,6 +749,8 @@ pub struct SignerAt {
     pub signer: Signer,
     /// a pet-answer signer registered as answering in character (`set_signer_key` with `personal`)
     pub personal: bool,
+    /// and with each round's mood too (`moods`: rule 5)
+    pub moods: bool,
 }
 
 /// One role's signer in force and any change still waiting out its day.
@@ -771,7 +782,8 @@ pub struct DuelPinView {
     /// 1: the duel referee picks the winner; 2: the duel judge (seeded order, correctness only, the
     /// seed decides between two right answers), whose signer is then `referee`; 3: the duel judge with
     /// sudden death (both right: another round, drawn on chain from the next harder pool, up to 3); 4:
-    /// sudden death where each pet answers as its personality (`minds`) and both wrong plays on as well
+    /// sudden death where each pet answers as its personality (`minds`) and both wrong plays on as well;
+    /// 5: rule 4, each pet also in the mood its round's seed gives it (`signed::moods_of`)
     pub rule: u8,
     /// the pets' names read at accept (sudden-death duels), as the result's reason uses them
     pub names: Option<(String, String)>,
@@ -1476,8 +1488,10 @@ impl Contract {
         let (sa, sb, sr) = (signer_version(pin.signer_a), signer_version(pin.signer_b), signer_version(pin.referee));
         let label = duel_label(duel_id);
         if plays_rounds(rule) {
-            // rule 4: each pet is asked as the personality recorded at accept, and both wrong plays on
-            let personal = rule == Some(RULE_PERSONAL);
+            // rule 4 and 5: each pet is asked as the personality recorded at accept, and both wrong plays
+            // on; rule 5: and in the mood each round's seed gives it
+            let personal = matches!(rule, Some(RULE_PERSONAL) | Some(RULE_MOODS));
+            let moody = rule == Some(RULE_MOODS);
             let minds: Option<(String, String)> = if personal { side_get(StorageKey::DuelMinds, &duel_id) } else { None };
             let (mind_a, mind_b) = minds.as_ref().map_or((None, None), |(a, b)| (Some(a.as_str()), Some(b.as_str())));
             let judges = side_get::<u64, (u32, u32)>(StorageKey::DuelPanels, &duel_id).map(|(j2, j3)| (signer_version(j2), signer_version(j3)));
@@ -1505,8 +1519,9 @@ impl Contract {
                 played.push((d.pool, d.index.unwrap_or_default()));
                 let at = |e: String| -> ! { env::panic_str(&if r > 1 { format!("Round {}: {}", r, e) } else { e }) };
                 let lr = signed::round_label(&label, r);
-                let (ans_a, ca) = signed::check_answer_as(&sa, &round.answer_a, &lr, mind_a, &duel.pet_a, &round.riddle.text).unwrap_or_else(|e| at(format!("Pet A: {}", e)));
-                let (ans_b, cb) = signed::check_answer_as(&sb, &round.answer_b, &lr, mind_b, &duel.pet_b, &round.riddle.text).unwrap_or_else(|e| at(format!("Pet B: {}", e)));
+                let moods = moody.then(|| signed::moods_of(&seed_of(&d)));
+                let (ans_a, ca) = signed::check_answer_in(&sa, &round.answer_a, &lr, moods.map(|m| m.0), mind_a, &duel.pet_a, &round.riddle.text).unwrap_or_else(|e| at(format!("Pet A: {}", e)));
+                let (ans_b, cb) = signed::check_answer_in(&sb, &round.answer_b, &lr, moods.map(|m| m.1), mind_b, &duel.pet_b, &round.riddle.text).unwrap_or_else(|e| at(format!("Pet B: {}", e)));
                 // each round's own seed sets its reading order
                 let b_first = signed::seed_bit(&seed_of(&d), "order");
                 let ((p1, r1), (p2, r2)) = if b_first { ((&duel.pet_b, &ans_b), (&duel.pet_a, &ans_a)) } else { ((&duel.pet_a, &ans_a), (&duel.pet_b, &ans_b)) };
@@ -1545,7 +1560,7 @@ impl Contract {
                 // the reason of the first judge whose ruling stands
                 why = ruled.iter().find(|x| x.1 == (correct_a, correct_b)).map(|x| x.2.clone()).unwrap_or_else(|| ruled[0].2.clone());
                 let panel_log: Vec<_> = ruled.iter().map(|x| near_sdk::serde_json::json!({"judge":x.0,"correct_a":x.1 .0,"correct_b":x.1 .1,"verdict":x.3})).collect();
-                logs.push(near_sdk::serde_json::json!({"round":r,"riddle_id":round.riddle.id,"riddle_hash":signed::seal(&round.riddle),"pool":d.pool,"index":d.index,"order":if b_first { "b_first" } else { "a_first" },
+                logs.push(near_sdk::serde_json::json!({"round":r,"riddle_id":round.riddle.id,"riddle_hash":signed::seal(&round.riddle),"pool":d.pool,"index":d.index,"moods":moods,"order":if b_first { "b_first" } else { "a_first" },
                     "correct_a":correct_a,"correct_b":correct_b,"answer_a":ca.log(),"answer_b":cb.log(),"verdict":ruled[0].3,"judges":panel_log}));
                 // a round after the deciding one is refused unchecked (no gas spent on its signatures)
                 if signed::decide_round_as(correct_a, correct_b, personal).is_some() && i + 1 < rounds.len() {
@@ -2563,9 +2578,11 @@ impl Contract {
             side_set(StorageKey::DuelDraws, duel_id, DuelDraw { pools, pool: draw::pool_for(level_a, level_b), seed: None, index: None, drawn_at: None });
         }
         if judge.is_some() {
-            // both answer signers registered as answering in character: rule 4, the pets' personalities kept
-            let personal = [signer_a, signer_b].iter().all(|v| side_get::<u32, bool>(StorageKey::PersonalSigners, v).is_some());
-            side_set(StorageKey::DuelRules, duel_id, if personal { RULE_PERSONAL } else { RULE_SUDDEN_DEATH });
+            // both answer signers registered as answering in character: rule 4, the pets' personalities kept;
+            // both with moods: rule 5
+            let mind = signer_mind(signer_a).min(signer_mind(signer_b));
+            let personal = mind >= 1;
+            side_set(StorageKey::DuelRules, duel_id, match mind { 0 => RULE_SUDDEN_DEATH, 1 => RULE_PERSONAL, _ => RULE_MOODS });
             side_set(StorageKey::DuelNames, duel_id, names);
             if personal {
                 side_set(StorageKey::DuelMinds, duel_id, minds);
@@ -2590,9 +2607,10 @@ impl Contract {
     /// registration of a role counts at once; a change waits a day in the open. A duel keeps the signers
     /// in force when it was accepted. Registering "duel_referee" turns signed duels on. `personal` (a
     /// pet-answer role): its prompt answers in character (PET_DUEL_PROMPT), so a duel whose two answer
-    /// signers are both personal is pinned to rule 4. 1 yoctoNEAR.
+    /// signers are both personal is pinned to rule 4. `moods` (implies `personal`): its prompt also takes
+    /// the pet's mood this round (PET_MOOD_PROMPT); two such signers pin rule 5. 1 yoctoNEAR.
     #[payable]
-    pub fn set_signer_key(&mut self, role: String, address: String, model: String, prompt_sha256: String, personal: Option<bool>) {
+    pub fn set_signer_key(&mut self, role: String, address: String, model: String, prompt_sha256: String, personal: Option<bool>, moods: Option<bool>) {
         near_sdk::assert_one_yocto();
         self.assert_admin();
         let r = signed::role_of(&role).unwrap_or_else(|| env::panic_str("role is pet_small, pet_medium, pet_big, duel_referee, duel_judge, duel_judge_2 or duel_judge_3"));
@@ -2603,21 +2621,22 @@ impl Contract {
         let v = total(T_NEXT_SIGNER).max(1) as u32;
         set_total(T_NEXT_SIGNER, v as u128 + 1);
         side_set(StorageKey::SignerVersions, v, Signer { address: address.clone(), model, prompt_sha256: prompt_sha256.to_ascii_lowercase() });
-        let personal = personal.unwrap_or(false);
+        let moods = moods.unwrap_or(false);
+        let personal = personal.unwrap_or(false) || moods;
         require!(!personal || r <= signed::ROLE_BIG, "Only a pet-answer role (pet_small, pet_medium, pet_big) answers in character");
         if personal {
-            side_set(StorageKey::PersonalSigners, v, true);
+            side_set(StorageKey::PersonalSigners, v, if moods { 2u8 } else { 1u8 });
         }
         let mut slot = signer_slot(r);
         let event = if slot.current.is_none() && slot.pending.is_none() {
             slot.current = Some(v);
-            serde_json_event("signer_set", near_sdk::serde_json::json!({"role":role,"version":v,"address":address,"personal":personal}))
+            serde_json_event("signer_set", near_sdk::serde_json::json!({"role":role,"version":v,"address":address,"personal":personal,"moods":moods}))
         } else {
             // a change whose day is up is the one in force: it becomes current before the next one waits
             slot.current = active_version(r);
             let at = env::block_timestamp() + SIGNER_LOCK_NS;
             slot.pending = Some((v, at));
-            serde_json_event("signer_pending", near_sdk::serde_json::json!({"role":role,"version":v,"address":address,"personal":personal,"active_at":U64(at)}))
+            serde_json_event("signer_pending", near_sdk::serde_json::json!({"role":role,"version":v,"address":address,"personal":personal,"moods":moods,"active_at":U64(at)}))
         };
         side_set(StorageKey::SignerSlots, r, slot);
         self.assert_room();
@@ -2626,7 +2645,7 @@ impl Contract {
 
     /// Every signer role: the enclave in force and any change waiting out its day.
     pub fn signers(&self) -> Vec<RoleView> {
-        let at = |v: u32| SignerAt { version: v, signer: signer_version(v), personal: side_get::<u32, bool>(StorageKey::PersonalSigners, &v).is_some() };
+        let at = |v: u32| SignerAt { version: v, signer: signer_version(v), personal: signer_mind(v) >= 1, moods: signer_mind(v) >= 2 };
         ROLES
             .iter()
             .enumerate()
@@ -2642,7 +2661,7 @@ impl Contract {
     /// signers fixed at accept, the riddle commitment once made, and the label its calls must name.
     pub fn duel_signers(&self, duel_id: DuelId) -> Option<DuelPinView> {
         let pin: DuelPin = side_get(StorageKey::DuelPins, &duel_id)?;
-        let at = |v: u32| SignerAt { version: v, signer: signer_version(v), personal: side_get::<u32, bool>(StorageKey::PersonalSigners, &v).is_some() };
+        let at = |v: u32| SignerAt { version: v, signer: signer_version(v), personal: signer_mind(v) >= 1, moods: signer_mind(v) >= 2 };
         let tier = |l: u32| ROLES[signed::tier_of(l) as usize].to_string();
         Some(DuelPinView {
             level_a: pin.level_a,

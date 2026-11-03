@@ -18,7 +18,7 @@ export type Verdict = {
 };
 export type Signers = {
   /** `personality`: a personal duel (arena rule 4) asks each pet as its own */
-  answer(signer: PinnedSigner, slot: string, pet: string, riddle: string, personality?: string): Promise<AnswerProof>;
+  answer(signer: PinnedSigner, slot: string, pet: string, riddle: string, personality?: string, mood?: string): Promise<AnswerProof>;
   verdict(signer: PinnedSigner, slot: string, petA: string, petB: string, riddle: RiddleReveal, replyA: string, replyB: string): Promise<Verdict>;
 };
 export type RetryOpts = { tries?: number; baseMs?: number; until?: number; sleep?: (ms: number) => Promise<void>; /** a panel: how long judges 1 and 2 get before judge 3 is asked too */ panelWaitMs?: number };
@@ -83,10 +83,10 @@ export const duelVerdictKey = (duelId: number, round = 1) => `misc-duel-signed-$
     `round` and its own label (lib/duel-rule.ts roundLabel). Kept and retried like a Sunday match. */
 export async function playSignedDuel(
   deps: { keep: Keep; sign: Signers; retry?: RetryOpts },
-  d: { duelId: number; round?: number; label: string; a: string; b: string; signerA: PinnedSigner; signerB: PinnedSigner; referee: PinnedSigner; riddle: RiddleReveal; panel?: Panel; minds?: { a: string; b: string } },
+  d: { duelId: number; round?: number; label: string; a: string; b: string; signerA: PinnedSigner; signerB: PinnedSigner; referee: PinnedSigner; riddle: RiddleReveal; panel?: Panel; minds?: { a: string; b: string }; moods?: { a: string; b: string } },
 ): Promise<Played> {
   const round = d.round ?? 1;
-  return playSigned(deps, { slot: d.label, a: d.a, b: d.b, signerA: d.signerA, signerB: d.signerB, referee: d.referee, riddle: d.riddle, answerKey: (pet) => duelAnswerKey(d.duelId, pet, round), verdictKey: duelVerdictKey(d.duelId, round), panel: d.panel, minds: d.minds });
+  return playSigned(deps, { slot: d.label, a: d.a, b: d.b, signerA: d.signerA, signerB: d.signerB, referee: d.referee, riddle: d.riddle, answerKey: (pet) => duelAnswerKey(d.duelId, pet, round), verdictKey: duelVerdictKey(d.duelId, round), panel: d.panel, minds: d.minds, moods: d.moods });
 }
 
 /** A judge panel's two (or three) rulings agree on both pets. */
@@ -156,13 +156,13 @@ export async function askPanel<V>(ask: (k: 0 | 1 | 2) => Promise<V>, same: (x: V
 
 async function playSigned(
   deps: { keep: Keep; sign: Signers; retry?: RetryOpts },
-  m: { slot: string; a: string; b: string; signerA: PinnedSigner; signerB: PinnedSigner; referee: PinnedSigner; riddle: RiddleReveal; answerKey: (pet: string) => string; verdictKey: string; panel?: Panel; minds?: { a: string; b: string } },
+  m: { slot: string; a: string; b: string; signerA: PinnedSigner; signerB: PinnedSigner; referee: PinnedSigner; riddle: RiddleReveal; answerKey: (pet: string) => string; verdictKey: string; panel?: Panel; minds?: { a: string; b: string }; moods?: { a: string; b: string } },
 ): Promise<Played> {
   const { keep, sign, retry } = deps;
-  const answer = (pet: string, signer: PinnedSigner, mind?: string) =>
-    once<AnswerProof>(keep, m.answerKey(pet), (p) => p.pet === pet && p.market === m.slot && typeof p.answer === "string" && !!p.signature, () => withRetry(() => sign.answer(signer, m.slot, pet, m.riddle.text, mind), retry));
+  const answer = (pet: string, signer: PinnedSigner, mind?: string, mood?: string) =>
+    once<AnswerProof>(keep, m.answerKey(pet), (p) => p.pet === pet && p.market === m.slot && typeof p.answer === "string" && !!p.signature, () => withRetry(() => sign.answer(signer, m.slot, pet, m.riddle.text, mind, mood), retry));
   // both answers are asked even when one fails, so the one that came back is kept for the next run
-  const [ra, rb] = await Promise.allSettled([answer(m.a, m.signerA, m.minds?.a), answer(m.b, m.signerB, m.minds?.b)]);
+  const [ra, rb] = await Promise.allSettled([answer(m.a, m.signerA, m.minds?.a, m.moods?.a), answer(m.b, m.signerB, m.minds?.b, m.moods?.b)]);
   if (ra.status === "rejected") throw ra.reason;
   if (rb.status === "rejected") throw rb.reason;
   const pa = ra.value, pb = rb.value;

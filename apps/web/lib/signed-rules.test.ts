@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import personalities from "@content/personalities.json";
 import { createHash } from "node:crypto";
-import { DUEL_SIGNERS, PET_DUEL_PROMPT, drawWinner, duelModelFor, duelTier, matchRefereePromptSha, matchRequest, nextSlot, petAnswerPromptSha, petAnswerRequest, petDuelPromptSha, readContent, readWinner, riddleRefereeRequest, riddlesCommitment, seasonTable, slotName, slotPlan } from "./signed-rules";
+import { DUEL_SIGNERS, PET_DUEL_PROMPT, PET_MOOD_PROMPT, petMoodPromptSha, drawWinner, duelModelFor, duelTier, matchRefereePromptSha, matchRequest, nextSlot, petAnswerPromptSha, petAnswerRequest, petDuelPromptSha, readContent, readWinner, riddleRefereeRequest, riddlesCommitment, seasonTable, slotName, slotPlan } from "./signed-rules";
 
 /* Upgrade 10's rules against the contract's own vectors (contracts/odds/src/tests.rs, the v10_* tests). */
 
@@ -95,6 +95,17 @@ describe("the exact bytes (odds upgrade 11)", () => {
     expect(PET_DUEL_PROMPT).toContain("plain, or any other:");
     // the hash set_signer_key registers (docs/DEPLOY-ARENA-PERSONAL.md): a prompt edit needs a new registration
     expect(petDuelPromptSha()).toBe("b151580931ce929b5bb8d7439ba7b181c83b144aafd212e4f0b52df65fdee106");
+  });
+  // contracts/arena/src/tests.rs moods_are_two_different_ones_from_the_seed: a rule-5 answer request
+  it("are the arena's for an answer with a mood, rule 5", () => {
+    const body = petAnswerRequest("m", "arena.near:duel:7", "1", "What?", "sage", "bold");
+    body.messages[0].content = "S";
+    expect(JSON.stringify(body)).toBe('{"model":"m","messages":[{"role":"system","content":"S"},{"role":"user","content":"{\\"market\\":\\"arena.near:duel:7\\",\\"mood\\":\\"bold\\",\\"personality\\":\\"sage\\",\\"pet\\":\\"1\\",\\"riddle\\":\\"What?\\"}"}],"max_tokens":120,"temperature":0,"chat_template_kwargs":{"enable_thinking":false}}');
+    expect(petAnswerRequest("m", "x", "1", "What?", "sage", "bold").messages[0].content).toBe(PET_MOOD_PROMPT);
+    for (const p of personalities.personalities) expect(PET_MOOD_PROMPT).toContain(`${p.id}:`);
+    for (const m of ["careful", "bold", "curious", "stubborn", "dreamy", "steady", "playful", "practical"]) expect(PET_MOOD_PROMPT).toContain(`${m}:`);
+    // the hash set_signer_key registers with moods (docs/DEPLOY-ARENA-MOODS.md)
+    expect(petMoodPromptSha()).toBe("63f49d87355e01c92b8fa9d692af4b0c37f67b6ff35a47e0a1077e086e3cd031");
   });
   it("are the arena's for a duel's pet answer and verdict", () => {
     const pet = petAnswerRequest("m/x", "arena.kibble.near:duel:7", "3", tricky);

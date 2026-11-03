@@ -78,7 +78,7 @@ function stepsOf(p: DuelProof, n: { a: string; b: string }, feeBps: number): Ste
         [`${n.a} answers with`, `${modelName(pins.pet_a.model)} · ${pins.pet_a.address}`],
         [`${n.b} answers with`, `${modelName(pins.pet_b.model)} · ${pins.pet_b.address}`],
         ...judges.map((j, i) => [`Judge ${i + 1}${judges.length === 3 && i === 2 ? " (only if 1 and 2 disagree)" : ""}`, `${modelName(j.model)} · ${j.address}`] as [string, string]),
-        ["Rule", (pins.rule ?? 1) === 4 ? "Each pet answers as its own personality; a tied round, both right or both wrong, plays another (up to three)" : (pins.rule ?? 1) >= 3 ? "Both right plays a harder round (sudden death, up to three)" : (pins.rule ?? 1) === 2 ? "Both right is settled by a sealed coin toss" : "The referee picks the winner"],
+        ["Rule", (pins.rule ?? 1) === 5 ? "Each pet answers as its own personality, in a mood each round's seed gives it (never the same for both); a tied round, both right or both wrong, plays another (up to three)" : (pins.rule ?? 1) === 4 ? "Each pet answers as its own personality; a tied round, both right or both wrong, plays another (up to three)" : (pins.rule ?? 1) >= 3 ? "Both right plays a harder round (sudden death, up to three)" : (pins.rule ?? 1) === 2 ? "Both right is settled by a sealed coin toss" : "The referee picks the winner"],
       ],
     });
   }

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { createHash } from "node:crypto";
-import { DUEL_JUDGE_PROMPT, MAX_ROUNDS, panelFlags, decide, decideRounds, decisionLine, duelJudgePromptSha, judgeRequest, judgeRound, playsOn, readJudge, roundLabel, roundsLine, seedBit } from "./duel-rule";
+import { DUEL_JUDGE_PROMPT, MAX_ROUNDS, panelFlags, decide, decideRounds, decisionLine, MOODS, seedMoods, duelJudgePromptSha, judgeRequest, judgeRound, playsOn, readJudge, roundLabel, roundsLine, seedBit } from "./duel-rule";
 import { duelPick, pathPick, pathPool, roundPick, roundPool } from "./duel-pools";
 import { MATCH_REFEREE_PROMPT } from "./signed-rules";
 
@@ -127,5 +127,19 @@ describe("personal duels (rule 4, 3 Nov): the arena's decide_rounds_as, rounds_l
     const r3 = pathPick([{ pool: 1, index: duelPick(seed, 3), correct: W }, { ...r2, correct: T }], seed, [5, 3, 4]);
     expect(r3).toEqual({ pool: 1, index: roundPick(seed, 3, [duelPick(seed, 3)]) });
     expect(r3.index).not.toBe(duelPick(seed, 3));
+  });
+});
+
+describe("moods (rule 5, 3 Nov): the arena's moods_of", () => {
+  it("gives the two pets two different moods from the round's seed (the contract's vectors)", () => {
+    expect(seedMoods("07".repeat(32))).toEqual({ a: "steady", b: "careful" });
+    expect(seedMoods("ab".repeat(32))).toEqual({ a: "curious", b: "bold" });
+    const seen = new Set<string>();
+    for (let x = 0; x < 256; x++) {
+      const m = seedMoods(x.toString(16).padStart(2, "0").repeat(32));
+      expect(m.a).not.toBe(m.b);
+      seen.add(m.a);
+    }
+    expect(seen.size).toBe(MOODS.length);
   });
 });

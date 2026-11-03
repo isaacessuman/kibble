@@ -145,6 +145,15 @@ export function nameReplies(reason: string, order: Decision["order"], names: { a
   return reason.replace(/\b(?:pet|reply|answer)[ _-]?([12])\b/gi, (_m, n: string) => (n === "1" ? first : second));
 }
 
+/** Moods (rule 5, 3 Nov; `signed::moods_of`): each round's seed gives pet A the mood at byte 0 of
+    sha256(seed ‖ "mood") mod 8, and pet B always another: (A + 1 + byte 1 mod 7) mod 8. */
+export const MOODS = ["careful", "bold", "curious", "stubborn", "dreamy", "steady", "playful", "practical"] as const;
+export function seedMoods(seedHex: string): { a: string; b: string } {
+  const h = sha(Buffer.concat([Buffer.from(seedHex, "hex"), Buffer.from("mood", "utf8")]));
+  const i = h[0] % 8;
+  return { a: MOODS[i], b: MOODS[(i + 1 + (h[1] % 7)) % 8] };
+}
+
 /** Both right (or, in a personal duel, both wrong too): the duel plays another round (before MAX_ROUNDS). */
 export const playsOn = (c: { a: boolean; b: boolean }, round: number, personal = false) => c.a === c.b && (c.a || personal) && round < MAX_ROUNDS;
 

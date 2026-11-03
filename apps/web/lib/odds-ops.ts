@@ -9,7 +9,7 @@ import { ARENA, BRAIN, NETWORK, PETS, brainForAutoAccept, brainForPets, forget, 
 import { spotlightPets } from "./spotlight";
 import { autoAcceptOf } from "./auto-accept";
 import { PAIR_CAP, autoAcceptRefusal } from "./auto-accept-rules";
-import { arenaCall, arenaDraws, arenaPersonal, commitDuelRiddle, commitPosted, drawHold, duelsForPet, getDuel, petAnswer, runDuel } from "./arena";
+import { arenaCall, arenaDraws, arenaMoods, arenaPersonal, commitDuelRiddle, commitPosted, drawHold, duelsForPet, getDuel, petAnswer, runDuel } from "./arena";
 import { dropSnapUnlessOpened, snapLevel, snapLevels, snapshot, snapKey } from "./odds-snap";
 import { BARRED_CAP, fitBarred } from "./odds-field";
 import { duelIdFromOutcome } from "./guard-rules";
@@ -843,7 +843,9 @@ export async function duelPrices(petA: PetView, petB: PetView, elo: DuelElo | un
   const personal = await arenaPersonal().catch(() => false);
   if (!draw) return duelOpening(petA.level, petB.level, elo, personal);
   const st = await drawStats().catch(() => null);
-  const mind = personal ? { sameMind: petA.personality_id === petB.personality_id } : undefined;
+  // with moods (rule 5) one personality no longer means one answer
+  const moods = personal && (await arenaMoods().catch(() => false));
+  const mind = personal ? { sameMind: !moods && petA.personality_id === petB.personality_id } : undefined;
   return duelOpening3(petA.level, petB.level, elo, st ? (m: number) => measuredDraw(st, petA.level, petB.level, m, mind) : undefined, personal);
 }
 /** The arena's measured draw rate for this pairing (lib/draw-rate.ts), or none when the duels can't be read. */

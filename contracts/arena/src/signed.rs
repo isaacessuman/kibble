@@ -178,11 +178,33 @@ pub fn pet_request(model: &str, system: &str, market: &str, pet: &str, riddle: &
 /// {market, personality, pet, riddle}, and the answer prompt (lib/signed-rules.ts PET_DUEL_PROMPT) tells
 /// the pet how each personality reasons. Without one it is `pet_request`'s {market, pet, riddle}.
 pub fn pet_request_as(model: &str, system: &str, market: &str, mind: Option<&str>, pet: &str, riddle: &str) -> String {
-    let q = match mind {
-        Some(m) => format!("{{\"market\":{},\"personality\":{},\"pet\":{},\"riddle\":{}}}", js(market), js(m), js(pet), js(riddle)),
-        None => format!("{{\"market\":{},\"pet\":{},\"riddle\":{}}}", js(market), js(pet), js(riddle)),
-    };
+    pet_request_in(model, system, market, None, mind, pet, riddle)
+}
+
+/// A pet-answer request that also names the pet's mood this round (rule 5, `RULE_MOODS`): the question
+/// is {market, mood, personality, pet, riddle}, under PET_MOOD_PROMPT. Each field only when given.
+pub fn pet_request_in(model: &str, system: &str, market: &str, mood: Option<&str>, mind: Option<&str>, pet: &str, riddle: &str) -> String {
+    let mut q = format!("{{\"market\":{}", js(market));
+    if let Some(m) = mood {
+        q.push_str(&format!(",\"mood\":{}", js(m)));
+    }
+    if let Some(m) = mind {
+        q.push_str(&format!(",\"personality\":{}", js(m)));
+    }
+    q.push_str(&format!(",\"pet\":{},\"riddle\":{}}}", js(pet), js(riddle)));
     format!("{}{}", head(model, system, &q), tail(PET_MAX_TOKENS, false))
+}
+
+/// The moods a round's seed gives (rule 5): pet A's from sha256(seed ‖ "mood") byte 0, pet B's always
+/// another one, from byte 1 (lib/duel-rule.ts seedMoods). Nobody knows them before the round is drawn.
+pub const MOODS: [&str; 8] = ["careful", "bold", "curious", "stubborn", "dreamy", "steady", "playful", "practical"];
+pub fn moods_of(seed: &[u8]) -> (&'static str, &'static str) {
+    let mut b = seed.to_vec();
+    b.extend_from_slice(b"mood");
+    let h = env::sha256_array(&b);
+    let i = (h[0] % 8) as usize;
+    let j = (i + 1 + (h[1] % 7) as usize) % 8;
+    (MOODS[i], MOODS[j])
 }
 
 /// A personality id as a duel records it at accept: 1 to 16 lowercase letters, else "plain" (a pet the
@@ -326,8 +348,13 @@ pub fn check_answer(who: &Signer, call: &SignedCall, market: &str, pet: &str, ri
 
 /// `check_answer` for a request that names the pet's personality (rule 4): `mind` as recorded at accept.
 pub fn check_answer_as(who: &Signer, call: &SignedCall, market: &str, mind: Option<&str>, pet: &str, riddle_text: &str) -> Result<(String, Checked), String> {
+    check_answer_in(who, call, market, None, mind, pet, riddle_text)
+}
+
+/// `check_answer_as` for a request that also names the pet's mood this round (rule 5).
+pub fn check_answer_in(who: &Signer, call: &SignedCall, market: &str, mood: Option<&str>, mind: Option<&str>, pet: &str, riddle_text: &str) -> Result<(String, Checked), String> {
     let c = envelope(who, call)?;
-    if call.request_text != pet_request_as(&who.model, &c.system, market, mind, pet, riddle_text) {
+    if call.request_text != pet_request_in(&who.model, &c.system, market, mood, mind, pet, riddle_text) {
         // say which binding failed, when the question can be read
         if let Some(q) = strict_json(&c.user) {
             if q["market"].as_str() != Some(market) {
@@ -338,6 +365,9 @@ pub fn check_answer_as(who: &Signer, call: &SignedCall, market: &str, mind: Opti
             }
             if q["personality"].as_str() != mind {
                 return Err("The pet was not asked as the personality recorded for it at accept".into());
+            }
+            if q["mood"].as_str() != mood {
+                return Err("The pet was not asked in the mood this round's seed gives it".into());
             }
             if q["riddle"].as_str() != Some(riddle_text) {
                 return Err("The pet was not asked the committed riddle".into());

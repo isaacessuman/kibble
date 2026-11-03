@@ -2267,7 +2267,7 @@ mod signed_duels {
     }
     fn register(c: &mut Contract, role: &str, k: &TestKey, model: &str, prompt: &str) {
         testing_env!(ctx(admin(), 1).build());
-        c.set_signer_key(role.into(), k.address(), model.into(), sha(prompt), None);
+        c.set_signer_key(role.into(), k.address(), model.into(), sha(prompt), None, None);
     }
     /// All four roles registered (first registrations count at once).
     fn signers_on(c: &mut Contract) {
@@ -2635,10 +2635,10 @@ mod signed_duels {
     fn only_the_admin_registers_and_only_the_brain_commits_and_settles() {
         let mut c = setup();
         testing_env!(ctx(alice(), 1).build());
-        refused(|| c.set_signer_key("duel_referee".into(), key("x").address(), REF.into(), sha(REF_PROMPT), None), "Only the admin");
+        refused(|| c.set_signer_key("duel_referee".into(), key("x").address(), REF.into(), sha(REF_PROMPT), None, None), "Only the admin");
         testing_env!(ctx(admin(), 1).build());
-        refused(|| c.set_signer_key("judge".into(), key("x").address(), REF.into(), sha(REF_PROMPT), None), "role is pet_small");
-        refused(|| c.set_signer_key("duel_referee".into(), "0x12".into(), REF.into(), sha(REF_PROMPT), None), "address is 0x");
+        refused(|| c.set_signer_key("judge".into(), key("x").address(), REF.into(), sha(REF_PROMPT), None, None), "role is pet_small");
+        refused(|| c.set_signer_key("duel_referee".into(), "0x12".into(), REF.into(), sha(REF_PROMPT), None, None), "address is 0x");
         signers_on(&mut c);
         let id = signed_duel(&mut c, 3, 3);
         let r = riddle();
@@ -3729,9 +3729,13 @@ mod signed_duels {
     }
     /// Every answer signer registered in character, with the referee, the judge and the pools.
     fn personal_on(c: &mut Contract) {
+        personal_on_with(c, false)
+    }
+    /// The same, `moods`: the answer signers registered with moods too (rule 5).
+    fn personal_on_with(c: &mut Contract, moods: bool) {
         for (role, k, model) in [("pet_small", "small", SMALL), ("pet_medium", "medium", MEDIUM), ("pet_big", "big", BIG)] {
             testing_env!(ctx(admin(), 1).build());
-            c.set_signer_key(role.into(), key(k).address(), model.into(), sha(PET_PROMPT), Some(true));
+            c.set_signer_key(role.into(), key(k).address(), model.into(), sha(PET_PROMPT), Some(true), Some(moods));
         }
         register(c, "duel_referee", &key("referee"), REF, REF_PROMPT);
         judge_on(c);
@@ -3739,7 +3743,10 @@ mod signed_duels {
     }
     /// A personal duel (rule 4) between pet 1 (level `la`, personality `ma`) and pet 2, round 1 drawn with `seed`.
     fn personal_duel(c: &mut Contract, la: u32, lb: u32, ma: &str, mb: &str, seed: u8) -> DuelId {
-        personal_on(c);
+        personal_duel_with(c, la, lb, ma, mb, seed, false)
+    }
+    fn personal_duel_with(c: &mut Contract, la: u32, lb: u32, ma: &str, mb: &str, seed: u8, moods: bool) -> DuelId {
+        personal_on_with(c, moods);
         let id = open_one(c);
         testing_env!(ctx(bob(), 0).build());
         let _ = c.accept_duel(id);
@@ -3767,14 +3774,20 @@ mod signed_duels {
     }
     /// `play` for a personal duel: the path's riddle, each answer asked as `minds` (None: without one).
     fn play_as(c: &Contract, id: DuelId, round: u8, ties: &[(bool, bool)], ca: bool, cb: bool, minds: Option<(&str, &str)>) -> DuelRound {
+        // a rule-5 duel: the moods the round's seed gives
+        let moods = (c.duel_signers(id).unwrap().rule == 5).then(|| crate::signed::moods_of(&round_seed(c, id, round)));
+        play_mood(c, id, round, ties, ca, cb, minds, moods)
+    }
+    #[allow(clippy::too_many_arguments)]
+    fn play_mood(c: &Contract, id: DuelId, round: u8, ties: &[(bool, bool)], ca: bool, cb: bool, minds: Option<(&str, &str)>, moods: Option<(&str, &str)>) -> DuelRound {
         let (r, proof, _, _) = path_riddle(c, id, round, ties);
         let lr = round_label(&label(id), round);
         let (a, b) = (format!("A, round {}", round), format!("B, round {}", round));
         let pin = c.duel_signers(id).unwrap();
         let tier = |m: &str| key(if m == SMALL { "small" } else if m == MEDIUM { "medium" } else { "big" });
         let (ma, mb) = (pin.pet_a.signer.model.clone(), pin.pet_b.signer.model.clone());
-        let answer_a = sign_call(&tier(&ma), &ma, pet_request_as(&ma, PET_PROMPT, &lr, minds.map(|m| m.0), "1", &r.text), reply(&a));
-        let answer_b = sign_call(&tier(&mb), &mb, pet_request_as(&mb, PET_PROMPT, &lr, minds.map(|m| m.1), "2", &r.text), reply(&b));
+        let answer_a = sign_call(&tier(&ma), &ma, crate::signed::pet_request_in(&ma, PET_PROMPT, &lr, moods.map(|m| m.0), minds.map(|m| m.0), "1", &r.text), reply(&a));
+        let answer_b = sign_call(&tier(&mb), &mb, crate::signed::pet_request_in(&mb, PET_PROMPT, &lr, moods.map(|m| m.1), minds.map(|m| m.1), "2", &r.text), reply(&b));
         let b_first = seed_bit(&round_seed(c, id, round), "order");
         let ((p1, r1, c1), (p2, r2, c2)) = if b_first { (("2", &b, cb), ("1", &a, ca)) } else { (("1", &a, ca), ("2", &b, cb)) };
         let content = format!(r#"{{"correct_1": {}, "correct_2": {}, "reason": "Round {} checked."}}"#, c1, c2, round);
@@ -3824,7 +3837,7 @@ mod signed_duels {
         assert!(c.signers().iter().filter(|r| r.role.starts_with("pet_")).all(|r| r.active.as_ref().is_some_and(|a| a.personal)));
         // only a pet-answer role answers in character
         testing_env!(ctx(admin(), 1).build());
-        refused(|| c.set_signer_key("duel_judge".into(), key("x").address(), REF.into(), sha(JUDGE_PROMPT), Some(true)), "Only a pet-answer role");
+        refused(|| c.set_signer_key("duel_judge".into(), key("x").address(), REF.into(), sha(JUDGE_PROMPT), Some(true), None), "Only a pet-answer role");
         // a pet view with no personality reads as plain
         let mut c = fresh();
         personal_on(&mut c);
@@ -3833,7 +3846,7 @@ mod signed_duels {
         // one of the two answer signers not in character: rule 3, no personalities
         let mut c = fresh();
         testing_env!(ctx(admin(), 1).build());
-        c.set_signer_key("pet_small".into(), key("small").address(), SMALL.into(), sha(PET_PROMPT), Some(true));
+        c.set_signer_key("pet_small".into(), key("small").address(), SMALL.into(), sha(PET_PROMPT), Some(true), None);
         register(&mut c, "pet_medium", &key("medium"), MEDIUM, PET_PROMPT);
         register(&mut c, "pet_big", &key("big"), BIG, PET_PROMPT);
         register(&mut c, "duel_referee", &key("referee"), REF, REF_PROMPT);
@@ -3876,6 +3889,63 @@ mod signed_duels {
         assert!(matches!(settle_rounds(&mut c, id, vec![r1, r2]), PromiseOrValue::Promise(_)));
         let d = c.get_duel(id).unwrap();
         assert_eq!((d.winner, d.reason.as_deref()), (Some(Winner::B), Some("Round 1 tied; only Pet 2 was right in round 2. Round 2 checked.")));
+    }
+
+    // ---------------------------------------------------------- moods (rule 5, 3 Nov)
+
+    #[test]
+    fn moods_are_two_different_ones_from_the_seed() {
+        use crate::signed::{moods_of, pet_request_in, MOODS};
+        for x in 0..=255u8 {
+            let (a, b) = moods_of(&[x; 32]);
+            assert_ne!(a, b, "seed {}", x);
+            assert!(MOODS.contains(&a) && MOODS.contains(&b));
+        }
+        // every mood comes up for each pet, and the vectors lib/duel-rule.test.ts holds
+        let seen: std::collections::BTreeSet<&str> = (0..=255u8).map(|x| moods_of(&[x; 32]).0).collect();
+        assert_eq!(seen.len(), 8);
+        assert_eq!((moods_of(&[7u8; 32]), moods_of(&[0xab; 32])), (("steady", "careful"), ("curious", "bold")));
+        assert_eq!(
+            pet_request_in("m", "S", "arena.near:duel:7", Some("bold"), Some("sage"), "1", "What?"),
+            r#"{"model":"m","messages":[{"role":"system","content":"S"},{"role":"user","content":"{\"market\":\"arena.near:duel:7\",\"mood\":\"bold\",\"personality\":\"sage\",\"pet\":\"1\",\"riddle\":\"What?\"}"}],"max_tokens":120,"temperature":0,"chat_template_kwargs":{"enable_thinking":false}}"#
+        );
+    }
+
+    #[test]
+    fn mood_signers_pin_rule_5_and_older_personal_ones_stay_rule_4() {
+        let mut c = fresh();
+        let id = personal_duel_with(&mut c, 5, 5, "sage", "sage", 101, true);
+        let pin = c.duel_signers(id).unwrap();
+        assert_eq!((pin.rule, pin.pet_a.moods, pin.pet_b.moods), (5, true, true));
+        assert_eq!(pin.minds, Some(("sage".to_string(), "sage".to_string())));
+        // a signer flagged before this release (stored as the bool true) reads as personal without moods
+        let v = pin.pet_a.version;
+        side_set(StorageKey::PersonalSigners, v, true);
+        assert_eq!(crate::signer_mind(v), 1);
+        let id = signed_duel(&mut c, 5, 5);
+        assert_eq!(c.duel_signers(id).unwrap().rule, 4);
+        // moods implies personal; only pet-answer roles take it
+        testing_env!(ctx(admin(), 1).build());
+        refused(|| c.set_signer_key("duel_judge".into(), key("x").address(), REF.into(), sha(JUDGE_PROMPT), None, Some(true)), "Only a pet-answer role");
+    }
+
+    #[test]
+    fn two_sages_answer_in_their_rounds_moods_and_nothing_else_settles() {
+        let mut c = fresh();
+        let id = personal_duel_with(&mut c, 5, 5, "sage", "sage", 111, true);
+        let m = Some(("sage", "sage"));
+        let (ma, mb) = crate::signed::moods_of(&round_seed(&c, id, 1));
+        // without moods, with them swapped, or with pet A's given to both: refused
+        for wrong in [None, Some((mb, ma)), Some((ma, ma))] {
+            let r1 = play_mood(&c, id, 1, &[], true, false, m, wrong);
+            refused(|| { let _ = settle_rounds(&mut c, id, vec![r1]); }, "mood this round's seed gives it");
+        }
+        // both right in round 1, then round 2 in its own seed's moods: only A right
+        draw_round(&mut c, id, 2, 3_000, 112);
+        let rounds = vec![play_as(&c, id, 1, &[], true, true, m), play_as(&c, id, 2, &[(true, true)], true, false, m)];
+        assert!(matches!(settle_rounds(&mut c, id, rounds), PromiseOrValue::Promise(_)));
+        let d = c.get_duel(id).unwrap();
+        assert_eq!((d.winner, d.reason.as_deref()), (Some(Winner::A), Some("Round 1 tied; only Pet 1 was right in round 2. Round 2 checked.")));
     }
 
     #[test]

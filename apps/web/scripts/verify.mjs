@@ -345,7 +345,7 @@ const pathPool = (pool, ties) => ties.reduce((p, t) => (t.a ? Math.min(p + 1, 2)
 async function suddenDeath(id, duel, pins, t) {
   const rounds = t?.rounds;
   if (!rounds?.length) return `duel ${id}: its rounds aren't published`;
-  const personal = pins.rule === 4;
+  const personal = pins.rule >= 4, moody = pins.rule === 5;
   const chain = (await tryView(ARENA, "duel_round_draws", { duel_id: Number(id) })) ?? [];
   const flags = [], played = [];
   for (const [i, r] of rounds.entries()) {
@@ -375,6 +375,12 @@ async function suddenDeath(id, duel, pins, t) {
     const qa = JSON.parse(JSON.parse(r.answers.a.request_text).messages[1].content), qb = JSON.parse(JSON.parse(r.answers.b.request_text).messages[1].content);
     if (qa.market !== label || qb.market !== label || qa.riddle !== r.riddle.text || qb.riddle !== r.riddle.text) return `duel ${id}: round ${n}'s answers aren't to its riddle and round`;
     if (personal && (qa.personality !== pins.minds?.[0] || qb.personality !== pins.minds?.[1])) return `duel ${id}: round ${n}'s pets weren't asked as the personalities the arena recorded`;
+    if (moody) {
+      // signed::moods_of: pet A's mood from byte 0 of sha256(seed ‖ "mood"), pet B's always another
+      const MOODS = ["careful", "bold", "curious", "stubborn", "dreamy", "steady", "playful", "practical"];
+      const h = sha(Buffer.concat([Buffer.from(c.seed, "hex"), Buffer.from("mood", "utf8")])), i = h[0] % 8;
+      if (qa.mood !== MOODS[i] || qb.mood !== MOODS[(i + 1 + (h[1] % 7)) % 8]) return `duel ${id}: round ${n}'s pets weren't asked in the moods its seed gives`;
+    }
     const bFirst = seedBit(c.seed, "order");
     const q = JSON.parse(JSON.parse(r.verdict.request_text).messages[1].content);
     if (q.duel !== label || q.pet_1 !== (bFirst ? duel.pet_b : duel.pet_a) || q.reply_1 !== (bFirst ? b : a) || q.reply_2 !== (bFirst ? a : b)) return `duel ${id}: round ${n}'s judge didn't read the answers in the order its seed set`;
