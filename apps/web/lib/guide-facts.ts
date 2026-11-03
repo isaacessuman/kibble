@@ -90,8 +90,8 @@ export function fact(key: string): number {
 }
 export const factText = (key: string) => { const f = byKey.get(key)!; return `${f.value}${f.unit ? (f.unit === "%" ? "%" : ` ${f.unit}`) : ""}`; };
 
-/* Birth odds, as the contract really rolls them. contracts/pets/src/pet.rs takes one random byte (0–255) per
-   trait and uses it modulo 100 (modulo 6 for species), so results 0–55 come up three times in 256 and 56–99
+/* Birth odds under pets v18.1 and earlier (pets born before 3 Nov 2026): one random byte (0–255) per
+   trait used modulo 100 (modulo 6 for species), so results 0–55 come up three times in 256 and 56–99
    twice. The page shows these exact numbers, worked out here by counting all 256 bytes. */
 export const PALETTES = ["Butterscotch", "Mint", "Lilac", "Coral", "Sky", "Ink"] as const;
 export const PALETTE_WEIGHTS = [24, 19, 19, 19, 14, 5] as const;
@@ -121,9 +121,9 @@ export const freshPersonalityOdds = () => pct(BYTES.filter((b) => b % 5 === 0).l
 
 /* The fair roll (pets release of 3 Nov, contracts/pets/src/pet.rs `pick`): each trait reads its own bytes and
    rejects the ones past the largest multiple of its choices, so the odds are the written weights exactly (to
-   within a billionth). Until that release is on chain the page shows the byte-modulo odds above; set
-   PETS_FAIR_ROLL=1 in the env once it is deployed. */
-export const fairRollLive = () => process.env.PETS_FAIR_ROLL === "1";
+   within a billionth). Deployed 3 Nov 2026 (pets v18.2, code hash HTCsQAzuv4F8Nv9ha6Z9cxGo9uKfTe1sZpdi9Q1LG6N6), so
+   this is the default; PETS_FAIR_ROLL=0 would show the v18.1 byte-modulo odds above (pets born before it). */
+export const fairRollLive = () => process.env.PETS_FAIR_ROLL !== "0";
 export type BirthOdds = { fair: boolean; species: number[]; palette: number[]; personality: number[]; traitAny: number; traitEach: number; breed: number[]; comet: number; fresh: number };
 export function birthOdds(fair = fairRollLive()): BirthOdds {
   if (fair) return { fair, species: SPECIES.map(() => Math.round(1000 / 6) / 10), palette: [...PALETTE_WEIGHTS], personality: [...PERSONALITY_WEIGHTS], traitAny: 20, traitEach: 5, breed: [5, 25, 50], comet: 1, fresh: 20 };

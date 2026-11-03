@@ -1,8 +1,8 @@
 {
   "pets.kibble.near": {
-    "release": "pets v18.1: run_order never panics on the jar's minimums, a top-up takes a small jar whole or waits, a sweep under the jar's minimum waits (2 Nov 2026), reproducible build",
-    "code_hash": "6Cbe6SoEH5RHbV9FYBwzFyCR9NK1dNW7NgTdqedXEFi1",
-    "build": "cargo near build reproducible-wasm (sourcescan/cargo-near:0.22.0-rust-1.99.1) at 76b60fc1c0d6a88af98527999c7fe32de04fcacc"
+    "release": "pets v18.2: unbiased birth rolls (each roll reads its own seed bytes and rejects those past the largest multiple of its choices, so colours, personalities and traits come out at their written weights) (3 Nov 2026), reproducible build",
+    "code_hash": "HTCsQAzuv4F8Nv9ha6Z9cxGo9uKfTe1sZpdi9Q1LG6N6",
+    "build": "cargo near build reproducible-wasm (sourcescan/cargo-near:0.22.0-rust-1.99.1) at 80de149e6c2602d51e98e734a960593d78a53d23"
   },
   "arena.kibble.near": {
     "release": "arena: audit follow-ups of 2 Nov (on_feed_done gets 60 Tgas, unstick_job, prune waits for owed tips, errands cost 0.01 NEAR at least) and errands with no sitter (2 Nov 2026), reproducible build",
