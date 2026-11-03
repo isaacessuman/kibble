@@ -117,7 +117,7 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
             : !last
               ? "The root on chain was committed before the prover existed, under older hash rules. The next thought commits a snapshot on NEARFS."
               : "The diary does not hash to the root on chain.",
-      data: { on_chain: pet.memory_root, computed: computedMemory, committed_with_last_thought: committed, diary: owner ? memoryPublic(memory) : { summary: memory.summary, town: publicTurns(memory.messages).map((m) => ({ role: m.role, content: m.content, at: m.at })) } },
+      data: { on_chain: pet.memory_root, computed: computedMemory, committed_with_last_thought: committed, diary: mine ? memoryPublic(memory) : { town: publicTurns(memory.messages).map((m) => ({ role: m.role, content: m.content, at: m.at })) } },
     });
   }
 
