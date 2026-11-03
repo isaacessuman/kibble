@@ -25,8 +25,34 @@ import { markSeen } from "../pet/[id]/first-day";
    Walking and the free nods are free. Saying hi (two enclave thoughts), feeding, a coin in the fountain
    and everything behind a door is a transaction, and the panel says so before you press anything. */
 
+/* The living layer, drawn over the painting in its own coordinates. Nothing here is a transaction or a
+   thought: ripples on the bay, the boat riding them, the lighthouse turning after dark, steam off the
+   diner's bowl, smoke from the shelter's chimney, gulls by day, fireflies on the lawn at night, spray
+   from the fountain. All CSS; it stops under prefers-reduced-motion. */
+function Alive({ night }: { night: boolean }) {
+  return (
+    <div className="tw-alive" aria-hidden="true">
+      <div className="tw-water" />
+      {[[640, 712], [300, 690], [1010, 700], [1215, 660], [120, 720], [860, 740]].map(([x, y], i) => <span key={i} className="tw-ring" style={{ left: x, top: y, animationDelay: `${i * 0.9}s` }} />)}
+      {/* eslint-disable-next-line @next/next/no-img-element */}
+      <span className="tw-boat" style={{ left: 575, top: 600 }}>
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img src="/town/live/boat.webp" alt="" width={170} height={168} draggable={false} />
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img className="tw-boat--evening" src="/town/live/boat-evening.webp" alt="" width={170} height={168} draggable={false} />
+      </span>
+      <span className="tw-beam" style={{ left: 690, top: 62 }} />
+      {[0, 1, 2].map((i) => <span key={`st${i}`} className="tw-steam" style={{ left: 150 + i * 22, top: 292, animationDelay: `${i * 1.1}s` }} />)}
+      {[0, 1, 2].map((i) => <span key={`sm${i}`} className="tw-smoke" style={{ left: 436, top: 212, animationDelay: `${i * 1.6}s` }} />)}
+      {[0, 1, 2, 3].map((i) => <span key={`sp${i}`} className="tw-spray" style={{ left: 684 + i * 4, top: 300, animationDelay: `${i * 0.35}s` }} />)}
+      {!night && [0, 1, 2].map((i) => <span key={`gl${i}`} className="tw-gull" style={{ top: 30 + i * 26, animationDelay: `${i * 7}s`, animationDuration: `${26 + i * 6}s` }}>︶︶</span>)}
+      {night && [[600, 330], [760, 410], [560, 420], [800, 300], [700, 450], [640, 290]].map(([x, y], i) => <span key={`ff${i}`} className="tw-firefly" style={{ left: x, top: y, animationDelay: `${i * 0.7}s` }} />)}
+    </div>
+  );
+}
+
 // ------------------------------------------------------------------ the world
-const W = 1376, H = 768, SPRITE = 100, SPEED = 190, WANDER = 40;
+const W = 1376, H = 768, SPRITE = 80, SPEED = 190, WANDER = 40;
 type PlaceId = "lawn" | "diner" | "arena" | "trophy" | "exchange" | "library" | "townhall" | "workshop" | "market" | "shop" | "nursery" | "shelter";
 type Place = { id: PlaceId; name: string; x: number; y: number; w: number; h: number; door: { x: number; y: number }; about: string; cta: string; icon: string };
 /* Rectangles traced over public/town/map.webp (1376×768). The door is where a pet stands when it has arrived. */
@@ -110,6 +136,8 @@ function routeTo(from: XY, target: XY, endNode?: string): XY[] {
 }
 const clear = (a: XY, b: XY) => { for (let i = 1; i <= 8; i++) { const t = i / 8; if (blocked(a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t)) return false; } return true; };
 /** The nearest graph node a pet can walk straight to; used to unstick a pet wedged on a building corner. */
+/** A position on walkable ground: the point itself, or the nearest walk node when it is in a wall or the water. */
+const toGround = (p: XY): XY => { const q = { x: clamp(p.x, 60, W - 60), y: clamp(p.y, 60, H - 40) }; if (!blocked(q.x, q.y)) return q; const ids = Object.keys(NODES).sort((a, b) => dist(NODES[a], q) - dist(NODES[b], q)); return { ...NODES[ids[0]] }; };
 const unstickNode = (p: XY): XY => { const ids = Object.keys(NODES).sort((a, b) => dist(NODES[a], p) - dist(NODES[b], p)); return NODES[ids.find((id) => clear(p, NODES[id])) ?? ids[0]]; };
 const RING = ["lawn", "rt", "rtr", "rr", "rbr", "rb", "rbl", "rl", "rtl", "market", "shop", "pierR"], DINER_SIDE = ["diner", "dinerBend", "rl"];
 const ARENA_SIDE = ["arena", "arenaBend", "rtl", "trophy"];
@@ -124,7 +152,7 @@ const placeAt = (x: number, y: number): Place | null =>
   PLACES.find((p) => { const d = door(p); return Math.hypot(x - d.x, y - d.y) < (p.id === "lawn" ? 150 : 90); })
   ?? PLACES.find((p) => inside(x, y, p, p.id === "lawn" ? 30 : 24)) ?? null;
 
-const POS_KEY = "kibble.town.pos";
+const POS_KEY = "kibble.town.pos.harbour"; // keyed by map: positions saved on an older map would land in walls or water
 const loadPos = (): Record<string, { x: number; y: number }> => { try { return JSON.parse(localStorage.getItem(POS_KEY) ?? "{}"); } catch { return {}; } };
 const savePos = (m: Record<string, { x: number; y: number }>) => { try { localStorage.setItem(POS_KEY, JSON.stringify(m)); } catch { /* private window */ } };
 
@@ -440,8 +468,8 @@ export function TownClient({ pets: cast, total: census }: { pets: Pet[]; total: 
     const m = bodies.current;
     pets.forEach((p, i) => {
       if (m.has(p.id)) return;
-      const s = saved[p.id] && mineIds.has(p.id) ? saved[p.id] : spawn(p, i);
-      m.set(p.id, { id: p.id, x: clamp(s.x, 60, W - 60), y: clamp(s.y, 60, H - 40), tx: null, ty: null, route: [], stuck: 0, face: 1, idle: 2 + (hash(p.id) % 5), moving: false });
+      const s = toGround(saved[p.id] && mineIds.has(p.id) ? saved[p.id] : spawn(p, i));
+      m.set(p.id, { id: p.id, x: s.x, y: s.y, tx: null, ty: null, route: [], stuck: 0, face: 1, idle: 2 + (hash(p.id) % 5), moving: false });
     });
     for (const id of Array.from(m.keys())) if (!byId.has(id)) m.delete(id);
   }, [pets, mineIds, byId]);
@@ -467,7 +495,7 @@ export function TownClient({ pets: cast, total: census }: { pets: Pet[]; total: 
       if (placed.current.has(id)) continue;
       placed.current.add(id);
       const b = bodies.current.get(id), sv = saved[id];
-      if (b && sv && !b.moving && b.tx === null) { b.x = clamp(sv.x, 60, W - 60); b.y = clamp(sv.y, 60, H - 40); }
+      if (b && sv && !b.moving && b.tx === null) { const g = toGround(sv); b.x = g.x; b.y = g.y; }
     }
   }, [mineIds]);
 
@@ -553,7 +581,7 @@ export function TownClient({ pets: cast, total: census }: { pets: Pet[]; total: 
         }
         if (vx || vy) {
           let nx = b.x + vx * dt, ny = b.y + vy * dt;
-          if (blocked(nx, ny)) { if (!blocked(nx, b.y)) ny = b.y; else if (!blocked(b.x, ny)) nx = b.x; else { nx = b.x; ny = b.y; } }
+          if (blocked(nx, ny) && !blocked(b.x, b.y)) { if (!blocked(nx, b.y)) ny = b.y; else if (!blocked(b.x, ny)) nx = b.x; else { nx = b.x; ny = b.y; } }
           nx = clamp(nx, 50, W - 50); ny = clamp(ny, 50, H - 30);
           if (vx) b.face = vx < 0 ? -1 : 1;
           // a pet that still has a target but has not moved for about a second is wedged on a corner
@@ -831,6 +859,7 @@ export function TownClient({ pets: cast, total: census }: { pets: Pet[]; total: 
               </button>
             ))}
             <span className="tw-sign tw-sign--lawn" aria-hidden="true" style={{ left: 690, top: 292 }}>🌿 Lawn{here(placeById("lawn")!).length ? <span className="tw-sign__n">{here(placeById("lawn")!).length}</span> : null}</span>
+            <Alive night={night} />
             <div className="tw-sky" aria-hidden="true" />
             <div className="tw-dusk" aria-hidden="true" />
             {LAMPS.map((l) => <span key={`${l.x}-${l.y}`} className="tw-lamp" aria-hidden="true" style={{ left: l.x, top: l.y }} />)}
