@@ -269,10 +269,16 @@ impl Contract {
     /// Otherwise the run is counted against today's runs and budget and:
     /// - jar_top_up, when the bowl is below its line and no savings are already on their way back:
     ///   up to `amount` (the whole jar if it holds less) leaves the jar for the bowl, exactly as
-    ///   `unsave` to the bowl does (returns true);
+    ///   `unsave` to the bowl does (returns true). A jar that `amount` would leave under 1 NEAR
+    ///   (but not empty) is taken whole instead, since a jar keeps 1 NEAR or empties; if that is
+    ///   more than today's budget has left, nothing moves (returns false, so the clock asks again
+    ///   another day);
     /// - sweep, when the bowl is above its line: the bowl above `keep` (and above its locked food),
     ///   at most what is left of today's budget, goes into the jar exactly as `save` does (returns
-    ///   the save's promise, whose callback says whether the pool took it).
+    ///   the save's promise, whose callback says whether the pool took it). What is left to sweep
+    ///   can be too small for the jar (under 0.1 NEAR, or under 1 NEAR for a pet with no jar yet):
+    ///   then nothing moves and the run is not counted (returns false).
+    /// A run that returns false never panics on the jar's minimums (audit 2 Nov).
     pub fn run_order(&mut self, pet_id: TokenId, kind: String) -> PromiseOrValue<bool> {
         self.assert_brain();
         require!(!paused(), "Standing orders are paused");
@@ -298,13 +304,30 @@ impl Contract {
                 require!(balance < t.when_bowl_below.0, "The bowl is not below the top-up line");
                 require!(jar.principal > 0, "Nothing in the savings jar to top up from");
                 require!(jar.withdrawing == 0, "Savings are already on their way back to the bowl");
-                t.amount.0.min(jar.principal)
+                let amount = t.amount.0.min(jar.principal);
+                let left = jar.principal - amount;
+                // `internal_unsave` lets a jar keep 1 NEAR or empty (an older, smaller jar aside): take it whole
+                let amount = if left > 0 && left < savings::MIN_JAR && jar.principal >= savings::MIN_JAR { jar.principal } else { amount };
+                if spent + amount > o.day_budget {
+                    log!("order jar_top_up of pet {} waits: the whole jar ({}) is more than today's budget has left", pet_id, amount);
+                    return PromiseOrValue::Value(false);
+                }
+                amount
             }
             "sweep" => {
                 let s = o.sweep.clone().expect("This pet has no sweep order");
                 require!(balance > s.when_bowl_above.0, "The bowl is not above the sweep line");
+                let room = o.day_budget.saturating_sub(spent);
+                require!(room > 0, "Today's budget for this pet's orders is spent");
                 let floor = s.keep.0.max(locked_food(&pet_id, balance));
-                balance.saturating_sub(floor).min(o.day_budget.saturating_sub(spent))
+                let amount = balance.saturating_sub(floor).min(room);
+                // `internal_save` takes 0.1 NEAR at least, and 1 NEAR to start a jar
+                let least = if jar.principal > 0 { savings::MIN_SAVE } else { savings::MIN_JAR };
+                if amount < least {
+                    log!("order sweep of pet {} waits: {} is under the jar's minimum of {}", pet_id, amount, least);
+                    return PromiseOrValue::Value(false);
+                }
+                amount
             }
             _ => env::panic_str("kind is jar_top_up or sweep"),
         };
