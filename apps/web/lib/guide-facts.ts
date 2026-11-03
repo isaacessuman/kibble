@@ -62,6 +62,22 @@ export const FACTS: Fact[] = [
   { key: "sponsorMin", value: 1, unit: "NEAR", says: "the least that sponsors a Sunday", file: "contracts/pets/src/looks.rs", pattern: "const MIN_SPONSOR: u128 = ([\\d_]+);", scale: "yoctoNear" },
   { key: "sponsorFeePct", value: 5, unit: "%", says: "of a Sunday sponsorship to the treasury", file: "contracts/pets/src/looks.rs", pattern: "const SPONSOR_FEE_BPS: u128 = ([\\d_]+);", scale: "bpsPct" },
   { key: "adoptIntentsPct", value: 2, unit: "%", says: "Kibble's fee on adopting from another chain", file: "apps/web/lib/intents-adopt.ts", pattern: "export const ADOPT_FEE_BPS = (\\d+);", scale: "bpsPct" },
+  { key: "xpNextBase", value: 40, says: "XP to leave level 1", file: PET, pattern: "pub fn xp_to_next\\(level: u32\\) -> u32 \\{\\s*(\\d+) \\+ 20" },
+  { key: "xpNextStep", value: 20, says: "more XP needed at each level", file: PET, pattern: "pub fn xp_to_next\\(level: u32\\) -> u32 \\{\\s*40 \\+ (\\d+)" },
+  { key: "maxLevel", value: 50, says: "the top level", file: PET, pattern: "&& self\\.level < (\\d+) \\{" },
+  // caps, moods and clocks
+  { key: "capBaseMilli", value: 40, unit: "milliNEAR", says: "a level-1 pet's daily cap, in thousandths of a NEAR", file: "contracts/pets/src/policy.rs", pattern: "let milli = (\\d+) \\+ 20 \\*" },
+  { key: "capStepMilli", value: 20, unit: "milliNEAR", says: "added to the daily cap each level", file: "contracts/pets/src/policy.rs", pattern: "let milli = 40 \\+ (\\d+) \\*" },
+  { key: "capMaxMilli", value: 1000, unit: "milliNEAR", says: "the daily cap's ceiling", file: "contracts/pets/src/policy.rs", pattern: "milli\\.min\\((\\d+)\\)" },
+  { key: "stakeCapDiv", value: 2, says: "a duel stake is the daily cap divided by", file: "contracts/pets/src/policy.rs", pattern: "daily_cap\\(level\\) / (\\d+)" },
+  { key: "piecesPerNear", value: 32, says: "pieces of kibble in a NEAR", file: PET, pattern: "const PIECE: u128 = [\\d_]+ / (\\d+);" },
+  { key: "bowlPieces", value: 8, says: "pieces a full bowl shows", file: PET, pattern: "\\(self\\.balance / PIECE\\)\\.min\\((\\d+)\\)" },
+  { key: "hungryBelow", value: 3, says: "a pet is hungry under this many pieces", file: PET, pattern: "if self\\.kibble\\(\\) < (\\d+) \\{" },
+  { key: "ghostDays", value: 7, unit: "days", says: "asleep before a pet shows as a ghost", file: "apps/web/lib/pets.ts", pattern: "export const GHOST_DAYS = (\\d+);" },
+  { key: "duelRounds", value: 3, says: "rounds of sudden death at most", file: "contracts/arena/src/signed.rs", pattern: "pub const MAX_ROUNDS: u8 = (\\d+);" },
+  { key: "signInDays", value: 30, unit: "days", says: "one wallet sign-in lasts", file: "apps/web/lib/auth.ts", pattern: "const ACCOUNT_TTL = (\\d+) \\* 24 \\* 60 \\* 60 \\* 1000;" },
+  { key: "sundayHourUtc", value: 10, unit: "UTC", says: "the hour Sunday's bracket starts", file: "apps/web/lib/tournament.ts", pattern: "d\\.getUTCDate\\(\\) \\+ \\(7 - day\\), (\\d+)\\);" },
+  { key: "unstakeEpochs", value: 4, says: "epochs (about 12 hours each) before unstaked NEAR comes back", file: "contracts/pets/src/savings.rs", pattern: "pub const UNLOCK_EPOCHS: u64 = (\\d+);" },
   { key: "hireNear", value: 0.01, unit: "NEAR", says: "an app pays to hire a pet", file: "apps/web/app/api/hire/[id]/route.ts", pattern: "const PRICE_YOCTO = ([\\d_]+)n;", scale: "yoctoNear" },
 ];
 
@@ -102,3 +118,15 @@ export const traitOdds = () => ({ any: pct(BYTES.filter((b) => b % 100 < 20).len
 export const breedTraitOdds = () => [5, 25, 50].map((o) => pct(BYTES.filter((b) => b % 100 < o).length));
 export const cometOdds = () => Math.round((BYTES.filter((b) => b % 100 === 0).length / 256) * 10000) / 100;
 export const freshPersonalityOdds = () => pct(BYTES.filter((b) => b % 5 === 0).length);
+
+/* The fair roll (pets release of 3 Nov, contracts/pets/src/pet.rs `pick`): each trait reads its own bytes and
+   rejects the ones past the largest multiple of its choices, so the odds are the written weights exactly (to
+   within a billionth). Until that release is on chain the page shows the byte-modulo odds above; set
+   PETS_FAIR_ROLL=1 in the env once it is deployed. */
+export const fairRollLive = () => process.env.PETS_FAIR_ROLL === "1";
+export type BirthOdds = { fair: boolean; species: number[]; palette: number[]; personality: number[]; traitAny: number; traitEach: number; breed: number[]; comet: number; fresh: number };
+export function birthOdds(fair = fairRollLive()): BirthOdds {
+  if (fair) return { fair, species: SPECIES.map(() => Math.round(1000 / 6) / 10), palette: [...PALETTE_WEIGHTS], personality: [...PERSONALITY_WEIGHTS], traitAny: 20, traitEach: 5, breed: [5, 25, 50], comet: 1, fresh: 20 };
+  const t = traitOdds();
+  return { fair, species: speciesOdds(), palette: weightedOdds(PALETTE_WEIGHTS), personality: weightedOdds(PERSONALITY_WEIGHTS), traitAny: t.any, traitEach: t.each, breed: breedTraitOdds(), comet: cometOdds(), fresh: freshPersonalityOdds() };
+}

@@ -4,7 +4,7 @@
 
 .g2 .card{animation:none!important}
 .g2{--g2-r:24px;display:flex;flex-direction:column;gap:0;padding-bottom:72px}
-.g2-chapter{display:flex;flex-direction:column;gap:20px;padding-top:56px;scroll-margin-top:72px}
+.g2-chapter{display:flex;flex-direction:column;gap:18px;padding-top:44px;scroll-margin-top:72px}
 .g2-anchor{display:block;position:relative;top:-80px;height:0}
 .g2>.wrap{width:100%;box-sizing:border-box}
 /* flex children shrink to the screen, so a sideways strip scrolls inside its box instead of widening the page */
@@ -19,7 +19,7 @@
 
 /* a clay bead: a soft disc with a highlight and a resting shadow */
 .g2-clay{display:grid;place-items:center;flex:0 0 auto;width:56px;height:56px;border-radius:50%;font-size:26px;line-height:1;background:radial-gradient(circle at 35% 30%,color-mix(in srgb,#fff 70%,var(--tint,var(--cream-100))) 0,var(--tint,var(--cream-100)) 48%,color-mix(in srgb,var(--tint,var(--cream-100)) 72%,#8a6a4a) 100%);box-shadow:inset 0 -5px 0 rgba(90,60,30,.12),inset 0 3px 0 rgba(255,255,255,.55),0 6px 14px rgba(31,26,46,.14)}
-.g2-clay--sm{width:44px;height:44px;font-size:20px}.g2-clay--xs{width:30px;height:30px;font-size:15px;box-shadow:inset 0 -3px 0 rgba(90,60,30,.12),inset 0 2px 0 rgba(255,255,255,.55),0 3px 8px rgba(31,26,46,.12)}
+.g2-clay--sm{width:44px;height:44px;font-size:20px}.g2-clay--lg{width:96px;height:96px;font-size:46px}.g2-clay--xs{width:30px;height:30px;font-size:15px;box-shadow:inset 0 -3px 0 rgba(90,60,30,.12),inset 0 2px 0 rgba(255,255,255,.55),0 3px 8px rgba(31,26,46,.12)}
 
 /* live ribbon */
 .g2-ribbon{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;padding-top:24px}
@@ -190,3 +190,66 @@
   .g2-bar{flex-wrap:nowrap;justify-content:flex-start;overflow-x:auto;scrollbar-width:none}.g2-bar::-webkit-scrollbar{display:none}.g2-bar a{flex:0 0 auto;padding:7px 13px;font-size:13px}
 }
 @media (prefers-reduced-motion:reduce){.g2-stage__art{animation:none}.g2-bead .g2-clay,.g2-pin{transition:none}}
+
+/* things folded away: the film, the XP list, the pocket, the plan */
+.g2-more{border-radius:18px}
+.g2-more>summary{cursor:pointer;list-style:none;display:inline-flex;align-items:center;gap:8px;font-weight:800;font-size:14px;padding:9px 16px;border-radius:999px;background:var(--cream-100);color:var(--ink);min-height:40px}
+.g2-more>summary::-webkit-details-marker{display:none}
+.g2-more>summary::after{content:"▾";font-size:12px;color:var(--ink-soft)}.g2-more[open]>summary::after{content:"▴"}
+.g2-more>summary:focus-visible{outline:3px solid var(--focus);outline-offset:2px}
+.g2-more[open]>summary{margin-bottom:12px}
+.g2-more[open]>.g2-xp+p{margin-top:8px}
+.g2-pocket.g2-more>summary{background:none;padding:0;min-height:0;font:600 20px var(--font-display,"Fredoka"),sans-serif}
+
+/* the marble run: sources on the left roll into the bowl, the bowl pays out on the right */
+.g2-mr{position:relative;display:grid;grid-template-columns:28% 44% 28%;align-items:stretch;height:476px;padding:8px 0;border-radius:28px;background:linear-gradient(180deg,color-mix(in srgb,var(--sky-soft) 55%,var(--cream-000)),var(--cream-100))}
+.g2-mr__pipes{position:absolute;inset:8px 0;width:100%;height:calc(100% - 16px);z-index:0}
+.g2-mr__pipe{fill:none;stroke-width:14;stroke-linecap:round;vector-effect:non-scaling-stroke;opacity:.9}
+.g2-mr__pipe.is-in{stroke:color-mix(in srgb,var(--mint-fill) 55%,var(--cream-200))}.g2-mr__pipe.is-out{stroke:color-mix(in srgb,var(--coral-fill) 45%,var(--cream-200))}
+.g2-mr__flow{fill:none;stroke:color-mix(in srgb,#fff 85%,transparent);stroke-width:4;stroke-linecap:round;stroke-dasharray:2 10;vector-effect:non-scaling-stroke;animation:g2-flow 1.6s linear infinite}
+@keyframes g2-flow{to{stroke-dashoffset:-24}}
+.g2-mr__col{position:relative;z-index:1;list-style:none;margin:0;padding:0 10px;display:flex;flex-direction:column;justify-content:space-around}
+.g2-mr__col li{display:flex;align-items:center;gap:10px;padding:6px 10px;border-radius:16px;background:color-mix(in srgb,var(--cream-000) 92%,transparent);box-shadow:0 2px 8px rgba(31,26,46,.08);min-width:0}
+.g2-mr__col.is-out li{flex-direction:row-reverse;text-align:right}
+.g2-mr__col li span:last-child{display:flex;flex-direction:column;min-width:0}.g2-mr__col b{font-size:14px}.g2-mr__col small{font-size:12px;color:var(--ink-soft);line-height:1.35}
+.g2-mr__col.is-in .g2-clay{--tint:var(--mint-soft)}.g2-mr__col.is-out .g2-clay{--tint:var(--coral-soft)}
+.g2-mr__bowl{position:relative;z-index:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;text-align:center;padding:0 20px}
+.g2-mr__bowl .g2-clay{--tint:color-mix(in srgb,var(--kibble) 28%,var(--cream-000))}
+.g2-mr__bowl b{font:600 22px var(--font-display,"Fredoka"),sans-serif;padding:4px 14px;border-radius:999px;background:var(--cream-000)}.g2-mr__bowl small{font-size:12.5px;color:var(--ink-soft);max-width:26ch;background:color-mix(in srgb,var(--cream-000) 85%,transparent);border-radius:10px;padding:2px 8px}
+
+/* the lock and key, tighter: the brain's list in two columns */
+.g2-lock__can ul{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
+.g2-lock{grid-template-columns:minmax(0,1.7fr) minmax(0,.7fr) minmax(0,.9fr)}
+
+/* the quest board, shorter cards */
+.g2-quests{grid-template-columns:repeat(4,minmax(0,1fr))}
+.g2-quest img{aspect-ratio:2/1}
+.g2-quest p{font-size:13px;line-height:1.5}
+.g2-legend{max-height:none}.g2-legend a{padding:6px 10px}.g2-legend small{display:-webkit-box;-webkit-line-clamp:1;-webkit-box-orient:vertical;overflow:hidden}
+.g2-map{align-items:center}
+
+@media (max-width:1100px){.g2-quests{grid-template-columns:repeat(2,minmax(0,1fr))}.g2-lock__can ul{grid-template-columns:1fr}}
+@media (max-width:900px){.g2-mr{grid-template-columns:1fr;height:auto;gap:10px;padding:14px}.g2-mr__pipes{display:none}.g2-mr__col{gap:8px;padding:0}.g2-mr__col.is-out li{flex-direction:row;text-align:left}.g2-mr__bowl{order:0;padding:10px}.g2-mr__col.is-in{order:-1}.g2-mr__col.is-in::after,.g2-mr__bowl::after{content:"↓";align-self:center;font-size:22px;color:var(--ink-soft)}.g2-legend small{-webkit-line-clamp:2}}
+@media (max-width:700px){.g2-quests{grid-template-columns:1fr}}
+@media (prefers-reduced-motion:reduce){.g2-mr__flow{animation:none}}
+.g2-quest__more>summary{padding:4px 12px;min-height:30px;font-size:12.5px}.g2-quest__more[open]>summary{margin-bottom:6px}.g2-quest__more p{margin:0;font-size:13px;line-height:1.5;color:var(--ink-soft)}
+.g2-quest{gap:6px}.g2-quest img{aspect-ratio:5/2}
+.g2-map{grid-template-columns:minmax(0,1.35fr) minmax(0,1fr)}
+.g2-legend{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:2px 6px}
+.g2-quest .kb-btn{margin-top:4px}
+@media (max-width:900px){.g2-legend{grid-template-columns:1fr}}
+/* the last trims toward half the old length */
+.g2-stage__art{max-height:330px}
+.g2-arc{height:170px}
+.g2-mr{height:430px}
+.g2-qlist button{padding:7px 12px;font-size:13.5px}
+.g2-head p{font-size:15px}
+.g2-chapter{padding-top:36px;gap:16px}
+.g2-quest img{aspect-ratio:3/1}
+@media (max-width:900px){.g2-mr{height:auto}}
+@media (max-width:700px){.g2-arc{height:auto}}
+.g2-quest img{height:auto}
+.g2-legend small{-webkit-line-clamp:2}
+.g2-mr{height:470px}
+#out{margin:-6px 0 0;scroll-margin-top:90px}
+@media (max-width:700px){.g2-quests{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;padding:10px}.g2-quest{padding:8px}.g2-quest h3{font-size:17px}.g2-quest__tag{font-size:11px}.g2-quest .kb-btn{font-size:12.5px;padding:6px 10px}}

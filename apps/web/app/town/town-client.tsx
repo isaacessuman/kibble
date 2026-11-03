@@ -550,6 +550,11 @@ export function TownClient({ pets: cast, total: census }: { pets: Pet[]; total: 
     sceneRef.current?.focus({ preventScroll: true });
   }, []);
   const choosePlace = (id: PlaceId) => { interacted.current = true; setPlaceId(id); setVsel(null); setSheet(window.innerWidth < 900); if (picked && mineIds.has(picked)) walkTo(picked, id); };
+  // /town?place=<id> (the guide's map pins, links from other pages) opens that place's panel on arrival
+  useEffect(() => {
+    const id = new URLSearchParams(window.location.search).get("place");
+    if (id && PLACES.some((p) => p.id === id)) { setPlaceId(id as PlaceId); setSheet(window.innerWidth < 900); }
+  }, []);
   const downAt = useRef<{ x: number; y: number; id: number } | null>(null);
   const onDown = (e: PointerEvent<HTMLDivElement>) => { downAt.current = { x: e.clientX, y: e.clientY, id: e.pointerId }; };
   const onGround = (e: PointerEvent<HTMLDivElement>) => {

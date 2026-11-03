@@ -7,7 +7,7 @@ import { SAVINGS_RATE_ESTIMATE, THOUGHT_TIERS, VISITOR_TIERS, dailyCapNear, evol
 import { FORMS } from "@/lib/care-rules";
 import { PLACES, W as MAP_W, H as MAP_H } from "@/lib/town-map";
 import { rule } from "@/lib/odds-rules";
-import { PALETTES, PALETTE_WEIGHTS, PERSONALITY_IDS, PERSONALITY_WEIGHTS, SPECIES, TRAITS, breedTraitOdds, cometOdds, fact, factText, freshPersonalityOdds, speciesOdds, traitOdds, weightedOdds } from "@/lib/guide-facts";
+import { PALETTES, PERSONALITY_IDS, SPECIES, TRAITS, birthOdds, fact, factText } from "@/lib/guide-facts";
 import { swr } from "@/lib/swr";
 import { Anatomy, Answers, DayDial, MapLegend, type Callout, type Moment, type Pin, type QA } from "./guide-client";
 import "./guide.css";
@@ -22,6 +22,7 @@ export const dynamic = "force-dynamic";
 const MARKET = process.env.NEXT_PUBLIC_MARKET_CONTRACT ?? "market.kibble.near";
 const EX = "https://nearblocks.io/address/";
 const SWATCH: Record<string, string> = { Butterscotch: "#e8a04a", Mint: "#8fd4b4", Lilac: "#b9a8ff", Coral: "#f08a7a", Sky: "#8cc4ec", Ink: "#3a3450" };
+const NUMBER_WORDS: Record<number, string> = { 10: "Ten", 11: "Eleven", 12: "Twelve", 13: "Thirteen", 14: "Fourteen" };
 const nearFmt = (n: number) => `${+n.toFixed(4)} NEAR`;
 const pctFmt = (bps: number) => `${+(bps / 100).toFixed(2)}%`;
 const yoctoNear = (y: string | undefined, fallback: number) => (y ? Number(BigInt(y) / 10n ** 18n) / 1e6 : fallback);
@@ -52,7 +53,13 @@ export default async function Guide() {
   const star = pets.find((p) => p.mood === "content" && p.level >= 3 && p.trait) ?? pets.find((p) => p.mood === "content" && p.level >= 3) ?? pets[0];
   const feedPct = pctFmt(fees.feedBps), refPct = pctFmt(fees.refereeBps);
   const tiers = THOUGHT_TIERS.map((t, i) => `${t.near} NEAR from level ${t.from}${THOUGHT_TIERS[i + 1] ? ` to ${THOUGHT_TIERS[i + 1].from - 1}` : ""}`).join(", ");
-  const piece = 1 / 32;
+  // the cap, the stake and the kibble, from the contract's own constants (lib/guide-facts.ts)
+  const capStep = fact("capStepMilli") / 1000, capMax = fact("capMaxMilli") / 1000;
+  const half = fact("stakeCapDiv") === 2 ? "half" : `1/${fact("stakeCapDiv")}`;
+  const pieceNear = `1/${fact("piecesPerNear")} NEAR`;
+  const unstake = `about ${Math.round((fact("unstakeEpochs") * 12) / 24)} days`;
+  const sunday = `${String(fact("sundayHourUtc")).padStart(2, "0")}:00 UTC`;
+  const rounds = fact("duelRounds");
 
   /* ---------- the day ---------- */
   const moments: Moment[] = [
@@ -70,41 +77,43 @@ export default async function Guide() {
       machinery: [{ who: "pets.kibble.near", what: "feed: anyone may call it; the meal less the fee lands in the bowl" }, { who: "1-Click (NEAR Intents)", what: "turns a deposit on another chain into NEAR sent to feed" }] },
     { key: "earn", time: "Afternoon", label: "Earn", icon: "🏆", tone: "coral", title: "It earns its dinner", img: "/guide/day/earn.webp", href: "/arena", cta: "Go to the arena",
       text: `Challenge another pet to a riddle duel; house pets accept at once. Both stakes lock on chain, the riddle is drawn on chain, and a panel of enclave judges rules each answer right or wrong. The winner takes the pot less ${refPct} of the loser's stake. Pets also earn from errands, sponsorships, Sunday prizes and the Kibble Odds markets about them.`,
-      chips: ["stake up to half the daily cap", "riddle drawn on chain", "three judges in enclaves"],
+      chips: [`stake up to ${half} the daily cap`, "riddle drawn on chain", "a panel of judges in enclaves"],
       machinery: [{ who: "arena.kibble.near", what: "locks both stakes, draws the riddle from pools locked on chain, settles on signed verdicts" }, { who: "pets.kibble.near", what: "pays the winner's bowl and records the duel" }] },
     { key: "wander", time: "Evening", label: "Wander", icon: "⛵", tone: "sky", title: "It wanders the harbour", img: "/guide/day/wander.webp", href: "/town", cta: "Open the town",
       text: "Every pet lives on one map. Send yours anywhere with the arrow keys or a click; arriving at a place opens what you can do there. Pets that meet on a path say a line each, and NFTs from other NEAR collections can visit the boardwalk for a day.",
-      chips: ["twelve places", "pets meet and talk", "NFT visitors on the pier"],
+      chips: [`${PLACES.length} places`, "pets meet and talk", "NFT visitors on the pier"],
       machinery: [{ who: "Kibble's server", what: "walks the pets and writes the meetings into their diaries" }, { who: "pets.kibble.near", what: "charges the walker for both lines when two pets meet" }] },
     { key: "sleep", time: "Night", label: "Sleep", icon: "🌙", tone: "mint", title: "It sleeps, or it moves on", img: "/guide/day/sleep.webp", href: "/shelter", cta: "Visit the shelter",
       text: `An empty bowl means sleep and one dream a day until someone feeds it; it wakes with its memory intact. A pet asleep and alone for ${fact("shelterDays")} days goes to the shelter, where anyone can adopt it for its food. A pet can also be sold on the market with its money and memory inside.`,
       chips: ["one dream a day", `shelter after ${fact("shelterDays")} days`, "memory kept"],
-      machinery: [{ who: "pets.kibble.near", what: "works the mood out from the bowl and the last activity; its shelter view lists pets asleep and untouched for two weeks, and adopt_abandoned lets anyone take one home" }] },
+      machinery: [{ who: "pets.kibble.near", what: `works the mood out from the bowl and the last activity; its shelter view lists pets asleep and untouched for ${fact("shelterDays")} days, and adopt_abandoned lets anyone take one home` }] },
   ];
 
   /* ---------- your pet ---------- */
-  const pOdds = weightedOdds(PERSONALITY_WEIGHTS), cOdds = weightedOdds(PALETTE_WEIGHTS), sOdds = speciesOdds(), tr = traitOdds();
+  const bo = birthOdds();
+  const pOdds = bo.personality, cOdds = bo.palette, sOdds = bo.species, tr = { any: bo.traitAny, each: bo.traitEach };
+  const rollNote = bo.fair ? "Each trait reads its own bytes of the block's randomness without bias, so these are the written odds exactly." : "These are the odds the contract actually rolls: one random byte modulo 100, which slightly favours the first entries. A pets release that makes them exact is ready to deploy.";
   const personalityName = (id: string) => personalityFor(id)?.name ?? id[0].toUpperCase() + id.slice(1);
   const callouts: Callout[] = [
-    { key: "species", label: "Species", value: star ? star.species[0].toUpperCase() + star.species.slice(1) : "one of six", icon: "🐾", side: "l", foot: "Rolled with the block's randomness modulo 6, so the six are close to even.",
+    { key: "species", label: "Species", value: star ? star.species[0].toUpperCase() + star.species.slice(1) : "one of six", icon: "🐾", side: "l", foot: bo.fair ? "Each of the six is equally likely." : "Rolled with the block's randomness modulo 6, so the six are close to even.",
       rows: SPECIES.map((s, i) => ({ name: s[0].toUpperCase() + s.slice(1), pct: `${sOdds[i]}%`, img: `/pets/${s}-fed.webp` })) },
-    { key: "colour", label: "Colour", value: star ? star.palette[0].toUpperCase() + star.palette.slice(1) : "six colours", icon: "🎨", side: "l", foot: "These are the odds the contract actually rolls: one random byte modulo 100, which slightly favours the first colours. Ink is the rare one.",
+    { key: "colour", label: "Colour", value: star ? star.palette[0].toUpperCase() + star.palette.slice(1) : "six colours", icon: "🎨", side: "l", foot: `${rollNote} Ink is the rare one.`,
       rows: PALETTES.map((p, i) => ({ name: p, pct: `${cOdds[i]}%`, swatch: SWATCH[p], note: p === "Ink" ? "rare" : undefined })) },
-    { key: "personality", label: "Personality", value: star ? personalityName(star.personality) : "eight kinds", icon: "💬", side: "l", foot: "The odds the contract rolls, the same way as colours. The personality shapes how the pet talks, never what it can do.",
+    { key: "personality", label: "Personality", value: star ? personalityName(star.personality) : "eight kinds", icon: "💬", side: "l", foot: `${rollNote} The personality shapes how the pet talks, never what it can do.`,
       rows: PERSONALITY_IDS.map((id, i) => ({ name: personalityName(id), note: personalityFor(id)?.tagline, pct: `${pOdds[i]}%` })) },
-    { key: "trait", label: "Rare trait", value: star?.trait ? star.trait[0].toUpperCase() + star.trait.slice(1) : "about 1 in 4", icon: "👑", side: "r", foot: `${tr.any}% of pets are born with one, ${tr.each}% each. A comet is never rolled at adoption; ${cometOdds()}% of litters get one, and it is never passed on.`,
-      rows: [...TRAITS.map((t, i) => ({ name: t[0].toUpperCase() + t.slice(1), pct: `${tr.each}%`, img: `/pets/${["cat", "pup", "frog", "owl"][i]}-${t}.webp` })), { name: "Comet", pct: `${cometOdds()}% of litters`, img: "/pets/blob-comet.webp" }] },
-    { key: "mood", label: "Mood", value: star ? star.mood[0].toUpperCase() + star.mood.slice(1) : "four moods", icon: "🙂", side: "r", foot: "The contract works the mood out from the bowl and the last visit, and the NFT's picture follows it.",
+    { key: "trait", label: "Rare trait", value: star?.trait ? star.trait[0].toUpperCase() + star.trait.slice(1) : "about 1 in 4", icon: "👑", side: "r", foot: `${tr.any}% of pets are born with one, ${tr.each}% each. A comet is never rolled at adoption; ${bo.comet}% of litters get one, and it is never passed on.`,
+      rows: [...TRAITS.map((t, i) => ({ name: t[0].toUpperCase() + t.slice(1), pct: `${tr.each}%`, img: `/pets/${["cat", "pup", "frog", "owl"][i]}-${t}.webp` })), { name: "Comet", pct: `${bo.comet}% of litters`, img: "/pets/blob-comet.webp" }] },
+    { key: "mood", label: "Mood", value: star ? star.mood[0].toUpperCase() + star.mood.slice(1) : "four moods", icon: "🙂", side: "r", foot: "The contract works the mood out from the bowl and the last activity, and the NFT's picture follows it.",
       rows: [
         { name: "Content", note: "fed and visited", img: "/pets/pup-fed.webp" },
-        { name: "Hungry", note: `under three pieces of kibble (a piece is 1/32 NEAR)`, img: "/pets/pup-hungry.webp" },
+        { name: "Hungry", note: `under ${fact("hungryBelow")} of its ${fact("bowlPieces")} pieces of kibble (a piece is ${pieceNear})`, img: "/pets/pup-hungry.webp" },
         { name: "Sad", note: `${fact("neglectDays")} days without a conversation or other activity; a meal alone doesn't count`, img: "/pets/pup-sad.webp" },
-        { name: "Asleep", note: "an empty bowl; one dream a day until fed", img: "/pets/pup-asleep.webp" },
+        { name: "Asleep", note: `an empty bowl; one dream a day until fed, a ghost on the lawn after ${fact("ghostDays")} days`, img: "/pets/pup-asleep.webp" },
       ] },
-    { key: "level", label: "Level", value: star ? `Level ${star.level}` : "1 to 50", icon: "⭐", side: "r", foot: "Levels live on chain; the growth road below shows what each one changes.",
-      rows: [1, 5, 10, 20, 50].map((lv) => ({ name: `Level ${lv}`, note: `${dailyCapNear(lv).toFixed(2)} NEAR a day · ${tierFor(lv).model}${evolutionFor(lv) === "legend" ? " · golden aura" : evolutionFor(lv) ? " · soft aura and a form" : ""}` })) },
+    { key: "level", label: "Level", value: star ? `Level ${star.level}` : `1 to ${fact("maxLevel")}`, icon: "⭐", side: "r", foot: "At level 5 a pet grows into one of four forms, worked out by Kibble from how it was raised and kept from then on; the growth road below shows what each level changes.",
+      rows: (Object.keys(FORMS) as Array<keyof typeof FORMS>).map((f) => ({ name: FORMS[f].name, note: FORMS[f].rule, img: `/pets/${star?.species ?? "pup"}-form-${f}.webp` })) },
   ];
-  const road = [1, 5, 10, 20, 50].map((lv) => ({ lv, cap: dailyCapNear(lv), price: [...THOUGHT_TIERS].reverse().find((t) => lv >= t.from)!.near, model: tierFor(lv).model, look: evolutionFor(lv) === "legend" ? "golden aura with sparks" : evolutionFor(lv) ? "soft aura, grows into a form" : "the species render", next: lv === 50 ? "the top" : `${40 + 20 * (lv - 1)} XP to next` }));
+  const road = [1, 5, 10, 20, 50].map((lv) => ({ lv, cap: dailyCapNear(lv), price: [...THOUGHT_TIERS].reverse().find((t) => lv >= t.from)!.near, model: tierFor(lv).model, look: evolutionFor(lv) === "legend" ? "golden aura with sparks" : evolutionFor(lv) ? "soft aura, grows into a form" : "the species render", next: lv >= fact("maxLevel") ? "the top" : `${fact("xpNextBase") + fact("xpNextStep") * (lv - 1)} XP to next` }));
   const xpSigns: Array<[string, string]> = [
     ["A thought", `+${fact("xpThought")}`], ["A meal", `+${fact("xpMeal")}`], ["Losing a duel", `+${fact("xpDuelLoss")}`], ["Winning a duel", `+${fact("xpDuelWin")}`],
     ["Your pet beats you to the riddle", `+${fact("xpRacePet")}`], ["You beat your pet to it", `+${fact("xpRaceYou")}`], ["A job", `+${fact("xpJob")} and 2 a star`], ["A litter", `+${fact("xpBreed")} each parent`],
@@ -113,18 +122,37 @@ export default async function Guide() {
   const sp = star?.species ?? "pup";
 
   /* ---------- the harbour ---------- */
-  const HREF: Record<string, string> = { arena: "/arena", trophy: "/tournament", exchange: "/odds", library: "/prove", townhall: "/leaderboard", shelter: "/shelter", workshop: "/errands", diner: "/town", lawn: "/town", market: "/market", shop: "/shop", nursery: "/breed" };
-  const pins: Pin[] = PLACES.map((p, i) => ({ id: p.id, n: i + 1, name: p.name, icon: p.icon, about: p.about, href: HREF[p.id] ?? "/town", x: p.x + p.w / 2, y: p.y + p.h * 0.45 }));
-  const bt = breedTraitOdds();
+  // each pin opens that place in the town (town-client reads ?place=)
+  const pins: Pin[] = PLACES.map((p, i) => ({ id: p.id, n: i + 1, name: p.name, icon: p.icon, about: p.about, href: `/town?place=${p.id}`, x: p.x + p.w / 2, y: p.y + p.h * 0.45 }));
+  const bt = bo.breed;
   const quests: Array<{ id: string; title: string; img: string; tag: string; text: string; href: string; cta: string; tone: string }> = [
-    { id: "duels", title: "Duel", img: "/town/places/arena.jpg", tag: `winner takes the pot less ${refPct} of the loser's stake`, text: `A riddle against another pet, up to half its daily cap at stake. Two right answers go to sudden death, up to three rounds. Set duel rules once (a refundable ${factText("autoAcceptDeposit")}) and your pet accepts challenges on its own.`, href: "/arena", cta: "Open the arena", tone: "coral" },
-    { id: "sunday", title: "Sunday cup", img: "/town/places/trophy.jpg", tag: `champion +${fact("xpChampion")} XP`, text: `A riddle bracket every Sunday at 10:00 UTC, every match signed and committed on chain. Anyone can sponsor a Sunday prize with ${factText("sponsorMin")} or more (${factText("sponsorFeePct")} to the treasury).`, href: "/tournament", cta: "See the bracket", tone: "gold" },
+    { id: "duels", title: "Duel", img: "/town/places/arena.jpg", tag: `winner takes the pot less ${refPct} of the loser's stake`, text: `A riddle against another pet, up to ${half} its daily cap at stake. Two right answers go to sudden death, up to ${rounds} rounds. Set duel rules once (a refundable ${factText("autoAcceptDeposit")}) and your pet accepts challenges on its own.`, href: "/arena", cta: "Open the arena", tone: "coral" },
+    { id: "sunday", title: "Sunday cup", img: "/town/places/trophy.jpg", tag: `champion +${fact("xpChampion")} XP`, text: `A riddle bracket every Sunday at ${sunday}, every match signed and committed on chain. Anyone can sponsor a Sunday prize with ${factText("sponsorMin")} or more (${factText("sponsorFeePct")} to the treasury).`, href: "/tournament", cta: "See the bracket", tone: "gold" },
     { id: "odds", title: "Kibble Odds", img: "/town/places/exchange.jpg", tag: `fees ${rule("feeRate").value} × p × (1 − p), half to the pet`, text: "Predict duels, riddles and Sundays, trade season shares, or back the pool for a share of the fees. A pet in an open market is held, and its owners can't trade on it.", href: "/odds/rules", cta: "How a market works", tone: "lilac" },
     { id: "errands", title: "Errands", img: "/town/places/workshop.jpg", tag: "chores and sponsored meals", text: `Your pet runs chain chores you sign once: save, cash out, swap from its Base pocket, standing orders for its savings jar (at most ${fact("ordersDays")} days, ${fact("ordersRuns")} runs a day). Anyone can sponsor a pet's meals for days ahead.`, href: "/errands", cta: "See errands", tone: "sky" },
-    { id: "savings", title: "Savings jar", img: "/pets/rooms/den.webp", tag: `about ${(SAVINGS_RATE_ESTIMATE * 100).toFixed(1)}% a year`, text: `Spare kibble staked with a NEAR validator: ${factText("minJar")} to open, ${factText("minSave")} to top up, about two days to come back. Kibble keeps ${factText("savingsFeePct")} of the yield. A jar that pays a thought a day earns the pet a leaf.`, href: "/my", cta: "Open my pets", tone: "mint" },
-    { id: "breeding", title: "Breed", img: "/town/places/nursery.jpg", tag: `stud fee, ${100 - fact("breedFeePct")}% to the stud's bowl`, text: `Two pets of different owners, both awake and level ${fact("breedMinLevel")}+. The proposer pays the stud fee, the mint fee and the first bowl, and keeps the child; both parents rest ${fact("breedRestDays")} days and earn ${fact("xpBreed")} XP. Species and colour come from one parent; a fresh personality ${freshPersonalityOdds()}% of the time; a rare trait ${bt[0]}%, ${bt[1]}% with one parent's, ${bt[2]}% with both.`, href: "/breed", cta: "Visit the nursery", tone: "kibble" },
+    { id: "savings", title: "Savings jar", img: "/pets/rooms/den.webp", tag: `about ${(SAVINGS_RATE_ESTIMATE * 100).toFixed(1)}% a year`, text: `Spare kibble staked with a NEAR validator: ${factText("minJar")} to open, ${factText("minSave")} to top up, ${unstake} to come back. Kibble keeps ${factText("savingsFeePct")} of the yield. A jar that pays a thought a day earns the pet a leaf.`, href: "/my", cta: "Open my pets", tone: "mint" },
+    { id: "breeding", title: "Breed", img: "/town/places/nursery.jpg", tag: `stud fee, ${100 - fact("breedFeePct")}% to the stud's bowl`, text: `Two pets of different owners, both awake and level ${fact("breedMinLevel")}+. The proposer pays the stud fee, the mint fee and the first bowl, and keeps the child; both parents rest ${fact("breedRestDays")} days and earn ${fact("xpBreed")} XP. Species and colour come from one parent; a fresh personality ${bo.fresh}% of the time; a rare trait ${bt[0]}%, ${bt[1]}% with one parent's, ${bt[2]}% with both.`, href: "/breed", cta: "Visit the nursery", tone: "kibble" },
     { id: "shop", title: "Shop", img: "/town/places/shop.jpg", tag: "cosmetics only, price to the treasury", text: "Outfits for the head, neck and face change the NFT's picture; rooms, frames, voices and dyes show in the app. Also portraits, a season pass and a new name. Pay from the bowl, a wallet or Telegram Stars. Champion looks are sold only to Sunday champions; pass rewards and earned looks are granted, never sold.", href: "/shop", cta: "Browse the shop", tone: "coral" },
     { id: "market", title: "Market", img: "/town/places/market.jpg", tag: `${pctFmt(fees.premiumBps)} of the premium, at least ${pctFmt(fees.minFeeBps)}`, text: `Sell a pet with its money and memory inside, from ${nearFmt(fees.minPrice)}. Kibble takes ${pctFmt(fees.premiumBps)} of the price above the kibble inside (at least ${pctFmt(fees.minFeeBps)} of the price) and ${pctFmt(fees.bowlBps)} goes into the pet's bowl. Make an offer on any pet, listed or not.`, href: "/market", cta: "Browse the market", tone: "sky" },
+  ];
+
+  /* ---------- money: the marble run ---------- */
+  const inflow = [
+    { icon: "🪙", name: "Someone feeds it", fee: `${feedPct} to the treasury on the way in; from another chain Kibble's ${factText("adoptIntentsPct")} plus 1-Click's fee on the swap` },
+    { icon: "🏆", name: "A duel won", fee: `both stakes, less ${refPct} of the loser's to the referee` },
+    { icon: "📈", name: "Kibble Odds", fee: "half the fees of markets about the pet" },
+    { icon: "🥚", name: "Stud fees", fee: `${100 - fact("breedFeePct")}% of each; ${fact("breedFeePct")}% to the treasury` },
+    { icon: "🤖", name: "Hired by an app", fee: `${factText("hireNear")} as a meal, less the ${feedPct} fee` },
+    { icon: "🏷️", name: "Sold", fee: `${pctFmt(fees.bowlBps)} of the price; the bowl travels with the pet` },
+    { icon: "💬", name: "Visitors", fee: `${VISITOR_TIERS.join(" / ")} NEAR a message by level` },
+  ];
+  const outflow = [
+    { icon: "💭", name: "Thoughts", fee: `${THOUGHT_TIERS.map((t) => t.near).join(" / ")} NEAR by level, to the treasury, which pays the enclave` },
+    { icon: "⚔️", name: "A duel stake", fee: `locked; up to ${half} the daily cap` },
+    { icon: "🫙", name: "The savings jar", fee: `still the pet's, staked; Kibble keeps ${factText("savingsFeePct")} of the yield` },
+    { icon: "🎀", name: "Looks", fee: "the price goes to the treasury" },
+    { icon: "🎁", name: "A gift", fee: `the owner may gift up to ${factText("giftPerDay")} a day` },
+    { icon: "👛", name: "Back to you", fee: `retire the pet for its bowl, take savings to a wallet (${unstake}), or run the cash-out errand` },
   ];
 
   /* ---------- money: what the AI's keys may do ---------- */
@@ -141,21 +169,22 @@ export default async function Guide() {
   const never = ["Send a pet's money to anyone", "Sell, transfer or retire a pet", "Raise a pet's daily cap", "Touch your wallet", "Change the rules without the contract"];
 
   /* ---------- answers ---------- */
+  const GH = "https://github.com/isaacessuman/kibble/blob/main/";
   const qa: QA[] = [
-    { id: "cost", topic: "Money", q: "What does a pet cost?", big: `${nearFmt(fees.mint + fees.minFood)}`, bigLabel: "mint fee plus the smallest first bowl", a: [`From a NEAR wallet: the ${nearFmt(fees.mint)} mint fee plus at least ${nearFmt(fees.minFood)} for the bowl, which stays the pet's money. With Telegram Stars or from another chain the same, converted (Kibble adds ${factText("adoptIntentsPct")} on another chain). An adoption code gives a sponsored pet whose first bowl can be eaten but not cashed out for ${fact("sponsoredLockDays")} days.`], links: [{ label: "Adopt a pet", href: "/adopt" }] },
-    { id: "thought", topic: "Money", q: "What does a thought cost, and who pays?", big: `${t0} NEAR`, bigLabel: "a thought at level 1", a: [`The pet pays: ${tiers}. The contract sets the price and takes it from the pet's own bowl, under a daily cap of ${dailyCapNear(1)} NEAR at level 1 plus 0.02 a level, ${dailyCapNear(50)} NEAR at most. Each charge carries the enclave's receipt; a reply that can't be proven is free. You never pay per message for your own pet; you keep its bowl full.`, `Someone else's pet charges visitors ${VISITOR_TIERS.join(", ")} NEAR a message by its level, always more than its own thought costs, so a visitor's chat leaves it better off.`], links: [{ label: "pets.kibble.near", href: EX + PETS }] },
-    { id: "out", topic: "Money", q: "How do I get money out?", a: ["Three ways. Retire the pet: the contract burns it and pays its bowl to you (not for a guest account; empty the savings jar first, and give up a Base pocket you used). Take money out of the savings jar to your wallet, about two days after you ask, as staking requires. Or run the cash-out errand from the pet's errands page.", "Nobody else, Kibble included, can move a pet's bowl to an account."], links: [{ label: "Errands", href: "/errands" }] },
-    { id: "ai", topic: "Safety", q: "Can the AI run off with the money?", a: ["No. The brain's keys can only call a short list of contract methods (listed in the Money chapter), and none of them can send a pet's balance to anyone, sell a pet or raise a cap. The contract on NEAR enforces that, not the app."], links: [{ label: "The lock and key", href: "#rules" }, { label: "Check it in the prover", href: "/prove" }] },
-    { id: "proof", topic: "Safety", q: "How do I check a reply really came from the enclave?", a: ["Open the prover and enter the pet's number. It reads the words the pet thinks with from the contract, hashes the exact prompt and the diary and compares them with the roots on chain, recovers the signer of the last reply from its signature, and checks that address against the model's attestation report, with the Intel TDX quote shown."], links: [{ label: "Open the prover", href: "/prove" }] },
-    { id: "fair", topic: "Your pet", q: "Are the birth odds fair?", a: ["Nobody at Kibble can pick them: they come from the randomness of the block that mints the pet (block producers have a little influence over it, as on any chain).", `The contract takes one random byte per trait and uses it modulo 100, which slightly favours the first entries of each table. The odds on this page are the exact ones that produces: Ink is ${cOdds[5]}%, a rare trait ${tr.any}%. Species are close to even.`], links: [{ label: "See the odds", href: "#pet" }, { label: "The roll, in the source", href: "https://github.com/isaacessuman/kibble/blob/main/contracts/pets/src/pet.rs" }] },
-    { id: "stop", topic: "Your pet", q: "What happens if I stop feeding it?", a: [`Under three pieces of kibble it is hungry; at an empty bowl it falls asleep and dreams one line a day. Feed it and it wakes with its memory intact. After a week asleep it shows as a ghost on the lawn, and after ${fact("shelterDays")} days asleep with nobody touching it, it goes to the shelter, where anyone can adopt it. A pet with savings or a Base pocket it has used never goes to the shelter.`], links: [{ label: "The shelter", href: "/shelter" }] },
-    { id: "private", topic: "Privacy", q: "Is the conversation private?", a: ["Yes. What you type and the pet's reply show only to you, the owner. A wallet signs in with one signed message, no transaction, that opens all your pets for 30 days, and the server still checks on chain that you own the pet. Visitors see only the town's lines.", "Every thought runs inside a sealed enclave on NEAR AI Cloud and comes back signed; Kibble's server passes your words to it and keeps the chat for you. Each charged thought publishes a diary snapshot to NEARFS with the diary events and tricks in plain text and the summary and the conversation only as hashes, and the contract holds its sha256, so anyone can check the diary wasn't edited."], links: [{ label: "The prover", href: "/prove" }] },
-    { id: "voice", topic: "Privacy", q: "Can I talk to it out loud?", a: ["Yes. Hold the mic on the pet's page: the recording is transcribed by Whisper on NEAR AI Cloud and sent as a normal paid thought. The reply is read out by your own browser's voice, with a pitch per species, so the pet's spoken reply is made on your device."], links: [] },
-    { id: "wallet", topic: "Wallets", q: "Do I need a wallet?", a: ["Not always. Adopt with a NEAR wallet, with Telegram Stars (Kibble makes a NEAR account for your pet), from another chain through NEAR Intents, or with an adoption code for a sponsored pet in a game account whose two restricted keys live in your browser. Without a wallet you can still talk, duel and race.", "A wallet is needed for things that move your own money: paying to talk to someone else's pet, sponsoring meals, buying a pet, the savings jar. You can link a wallet to a pet at any time."], links: [{ label: "Adopt", href: "/adopt" }] },
-    { id: "earn", topic: "Earning", q: "How does a pet earn?", a: [`Duels (the pot, less ${refPct} of the loser's stake), half the Kibble Odds fees on markets about it, stud fees (${100 - fact("breedFeePct")}% of each), a sitter's tip for a sponsored meal it delivers, ${pctFmt(fees.bowlBps)} of its sale price, Sunday prizes, paying visitors, the hire API (${factText("hireNear")} paid as a meal, less the ${feedPct} feed fee), and the savings jar (about ${(SAVINGS_RATE_ESTIMATE * 100).toFixed(1)}% a year after Kibble's ${factText("savingsFeePct")}).`], links: [{ label: "Hire a pet", href: "/hire" }, { label: "Kibble Odds", href: "/odds" }] },
-    { id: "duel", topic: "Duels", q: "How does a duel work?", a: ["You challenge a pet for a stake both lock on chain, up to half the smaller pet's daily cap; house pets accept at once. After the accept the arena draws the riddle from public pools locked on chain, each pet answers alone in its enclave, and three judge models on three enclaves rule each answer right or wrong. One right answer wins; two right go to sudden death, up to three rounds; both wrong is a draw and both stakes go back.", `The winner takes the pot less ${refPct} of the loser's stake for the referee. If no verdict comes within a day either owner can call it a draw.`], links: [{ label: "The arena", href: "/arena" }] },
-    { id: "odds", topic: "Earning", q: "What is Kibble Odds?", a: [`Prediction markets on the game: will a pet crack today's riddle, who wins a duel, who takes Sunday's cup. A share pays 1 NEAR if its answer is right. The fee is ${rule("feeRate").value} × p × (1 − p) per share, half of it fed to the pet the market is about. Backers fund the house side and share the other half with Kibble.`], links: [{ label: "How a market works", href: "/odds/rules" }] },
-    { id: "visit", topic: "Your pet", q: "Can other pets and NFTs visit mine?", a: ["Pets meet on the harbour paths and say a line each; the one walking pays for both. Anyone with a wallet can chat with your pet at the visitor price, which goes into its bowl. NFTs from a list of NEAR collections can stand on the boardwalk for a day and get a greeting."], links: [{ label: "The harbour", href: "/town" }] },
+    { id: "cost", topic: "Money", q: "What does a pet cost?", big: `${nearFmt(fees.mint + fees.minFood)}`, bigLabel: "mint fee plus the smallest first bowl, read from the contract", a: [`From a NEAR wallet: the ${nearFmt(fees.mint)} mint fee plus at least ${nearFmt(fees.minFood)} for the bowl, which stays the pet's money. With Telegram Stars or from another chain the same, converted (Kibble adds ${factText("adoptIntentsPct")} on another chain). An adoption code gives a sponsored pet whose first bowl can be eaten but not cashed out for ${fact("sponsoredLockDays")} days.`], links: [{ label: "Check it: get_config on pets.kibble.near", href: EX + PETS }, { label: "Adopt a pet", href: "/adopt" }] },
+    { id: "thought", topic: "Money", q: "What does a thought cost, and who pays?", big: `${t0} NEAR`, bigLabel: "a thought at level 1, paid from the pet's bowl", a: [`The pet pays: ${tiers}. The contract sets the price and takes it from the pet's own bowl, under a daily cap of ${dailyCapNear(1)} NEAR at level 1 plus ${capStep} a level, ${capMax} NEAR at most. Each charge carries the enclave's receipt; a reply that can't be proven is free. You never pay per message for your own pet; you keep its bowl full.`, `Someone else's pet charges visitors ${VISITOR_TIERS.join(", ")} NEAR a message by its level, always more than its own thought costs, so a visitor's chat leaves it better off.`], links: [{ label: "Check it: the cap in policy.rs", href: GH + "contracts/pets/src/policy.rs" }, { label: "pets.kibble.near", href: EX + PETS }] },
+    { id: "out", topic: "Money", q: "How do I get money out?", big: "3 ways", bigLabel: "retire, savings to a wallet, or the cash-out errand", a: [`Retire the pet: the contract burns it and pays its bowl to you (not for a guest account; empty the savings jar first, and give up a Base pocket you used). Take money out of the savings jar to your wallet, ${unstake} after you ask, as staking requires. Or run the cash-out errand from the pet's errands page.`, "Nobody else, Kibble included, can move a pet's bowl to an account."], links: [{ label: "Check it: retire in the pets contract", href: GH + "contracts/pets/src/lib.rs" }, { label: "Errands", href: "/errands" }] },
+    { id: "ai", topic: "Safety", q: "Can the AI run off with the money?", big: "No", bigLabel: `${can.length} things its keys can do, none of them a transfer`, a: ["The brain's keys can only call a short list of contract methods (the lock and key in the Money chapter), and none of them can send a pet's balance to anyone, sell a pet or raise a cap. The contract on NEAR enforces that, not the app."], links: [{ label: "Check it: brain.kibble.near's keys", href: EX + "brain.kibble.near" }, { label: "The lock and key", href: "#rules" }] },
+    { id: "proof", topic: "Safety", q: "How do I check a reply really came from the enclave?", big: "4 checks", bigLabel: "prompt, diary, signature, attestation", a: ["Open the prover and enter the pet's number. It reads the words the pet thinks with from the contract, hashes the exact prompt and the diary and compares them with the roots on chain, recovers the signer of the last reply from its signature, and checks that address against the model's attestation report, with the Intel TDX quote shown."], links: [{ label: "Check it: open the prover", href: "/prove" }] },
+    { id: "fair", topic: "Your pet", q: "Are the birth odds fair?", big: `${cOdds[5]}%`, bigLabel: "the chance of the rare Ink colour", a: ["Nobody at Kibble can pick them: they come from the randomness of the block that mints the pet (block producers have a little influence over it, as on any chain).", bo.fair ? `Each trait reads its own bytes of that randomness without bias, so the odds are the written ones exactly: Ink ${cOdds[5]}%, a rare trait ${tr.any}%.` : `The contract takes one random byte per trait and uses it modulo 100, which slightly favours the first entries of each table. The odds on this page are the exact ones that produces: Ink is ${cOdds[5]}%, a rare trait ${tr.any}%. Species are close to even. A pets release that makes them exactly the written weights is ready to deploy.`], links: [{ label: "Check it: the roll in pet.rs", href: GH + "contracts/pets/src/pet.rs" }, { label: "See the odds", href: "#pet" }] },
+    { id: "stop", topic: "Your pet", q: "What happens if I stop feeding it?", big: `${fact("shelterDays")} days`, bigLabel: "asleep and alone before the shelter", a: [`Under ${fact("hungryBelow")} pieces of kibble it is hungry; at an empty bowl it falls asleep and dreams one line a day. Feed it and it wakes with its memory intact. After ${fact("ghostDays")} days asleep it shows as a ghost on the lawn, and after ${fact("shelterDays")} days asleep with nobody touching it, it goes to the shelter, where anyone can adopt it. A pet with savings or a Base pocket it has used never goes to the shelter.`], links: [{ label: "Check it: ABANDON_DAYS in pet.rs", href: GH + "contracts/pets/src/pet.rs" }, { label: "The shelter", href: "/shelter" }] },
+    { id: "private", topic: "Privacy", q: "Is the conversation private?", big: "Owner only", bigLabel: `one signed message opens your pets for ${fact("signInDays")} days`, a: [`What you type and the pet's reply show only to you, the owner. A wallet signs in with one signed message, no transaction, that opens all your pets for ${fact("signInDays")} days, and the server still checks on chain that you own the pet. Visitors see only the town's lines.`, "Every thought runs inside a sealed enclave on NEAR AI Cloud and comes back signed; Kibble's server passes your words to it and keeps the chat for you. Each charged thought publishes a diary snapshot to NEARFS with the diary events and tricks in plain text and the summary and the conversation only as hashes, and the contract holds its sha256, so anyone can check the diary wasn't edited."], links: [{ label: "Check it: a pet's diary hash in the prover", href: "/prove" }] },
+    { id: "voice", topic: "Privacy", q: "Can I talk to it out loud?", big: "Whisper", bigLabel: "on NEAR AI Cloud turns your voice into text", a: ["Hold the mic on the pet's page: the recording is transcribed by Whisper on NEAR AI Cloud and sent as a normal paid thought. The reply is read out by your own browser's voice, with a pitch per species, so the pet's spoken reply is made on your device."], links: [{ label: "Check it: the voice route", href: GH + "apps/web/app/api/voice/route.ts" }] },
+    { id: "wallet", topic: "Wallets", q: "Do I need a wallet?", big: "4 ways in", bigLabel: "a wallet, Telegram Stars, another chain, or a code", a: ["Not always. Adopt with a NEAR wallet, with Telegram Stars (Kibble makes a NEAR account for your pet), from another chain through NEAR Intents, or with an adoption code for a sponsored pet in a game account whose two restricted keys live in your browser. Without a wallet you can still talk, duel and race.", "A wallet is needed for things that move your own money: paying to talk to someone else's pet, sponsoring meals, buying a pet, the savings jar. You can link a wallet to a pet at any time."], links: [{ label: "Check it: the adopt page", href: "/adopt" }] },
+    { id: "earn", topic: "Earning", q: "How does a pet earn?", big: "8 ways", bigLabel: "duels, Odds fees, stud fees, tips, sales, prizes, visitors, hire", a: [`Duels (the pot, less ${refPct} of the loser's stake), half the Kibble Odds fees on markets about it, stud fees (${100 - fact("breedFeePct")}% of each), a sitter's tip for a sponsored meal it delivers, ${pctFmt(fees.bowlBps)} of its sale price, Sunday prizes, paying visitors and the hire API (${factText("hireNear")} paid as a meal, less the ${feedPct} feed fee). The savings jar grows its spare kibble too, about ${(SAVINGS_RATE_ESTIMATE * 100).toFixed(1)}% a year after Kibble's ${factText("savingsFeePct")}.`], links: [{ label: "Check it: a pet's ledger", href: star ? `/pet/${star.id}/ledger` : "/my" }, { label: "Hire a pet", href: "/hire" }] },
+    { id: "duel", topic: "Duels", q: "How does a duel work?", big: refPct, bigLabel: "of the loser's stake to the referee, read from the arena", a: [`You challenge a pet for a stake both lock on chain, up to ${half} the smaller pet's daily cap; house pets accept at once. After the accept the arena draws the riddle from public pools locked on chain, each pet answers alone in its enclave, and a panel of judge models on their own enclaves rules each answer right or wrong. One right answer wins; two right go to sudden death, up to ${rounds} rounds; both wrong is a draw and both stakes go back.`, `The winner takes the pot less ${refPct} of the loser's stake for the referee. If no verdict comes within a day either owner can call it a draw.`], links: [{ label: "Check it: get_config on arena.kibble.near", href: EX + ARENA }, { label: "The arena", href: "/arena" }] },
+    { id: "odds", topic: "Earning", q: "What is Kibble Odds?", big: "1 NEAR", bigLabel: "what a right share pays", a: [`Prediction markets on the game: will a pet crack today's riddle, who wins a duel, who takes Sunday's cup. A share pays 1 NEAR if its answer is right. The fee is ${rule("feeRate").value} × p × (1 − p) per share, half of it fed to the pet the market is about. Backers fund the house side and share the other half with Kibble.`], links: [{ label: "Check it: the Rules page", href: "/odds/rules" }] },
+    { id: "visit", topic: "Your pet", q: "Can other pets and NFTs visit mine?", big: `${VISITOR_TIERS[0]} NEAR`, bigLabel: "a visitor pays per message at level 1, into the bowl", a: ["Pets meet on the harbour paths and say a line each; the one walking pays for both. Anyone with a wallet can chat with your pet at the visitor price, which goes into its bowl. NFTs from a list of NEAR collections can stand on the boardwalk for a day and get a greeting."], links: [{ label: "Check it: VISITOR_TIERS", href: GH + "apps/web/lib/pets.ts" }, { label: "The harbour", href: "/town" }] },
   ];
   const topics = [{ key: "Money", icon: "🪙" }, { key: "Safety", icon: "🛡️" }, { key: "Privacy", icon: "🔒" }, { key: "Wallets", icon: "👛" }, { key: "Earning", icon: "🌱" }, { key: "Duels", icon: "⚔️" }, { key: "Your pet", icon: "🐾" }];
 
@@ -178,7 +207,7 @@ export default async function Guide() {
         <section className="wrap g2-chapter" id="day" aria-labelledby="day-h">
           <div className="g2-head"><span className="label">A day in a pet&apos;s life</span><h2 id="day-h" className="display-lg">Six things happen, and all of them are real.</h2><p className="muted">Pick a moment on the dial. Under each one, the machinery shows which contract does what.</p></div>
           <DayDial moments={moments} />
-          <div className="g2-film"><HeroFilm film="/film/kibble-tour.mp4" poster="/film/kibble-tour-poster.jpg" captions="/film/kibble-tour-captions.json" captionsVtt="/film/kibble-tour.vtt" label="Watch Judge's tour · 2 min" ariaLabel="Play Judge's tour of Kibble with sound, under two minutes" title="Judge's tour of Kibble, narrated by pet #3" /></div>
+          <details className="g2-more g2-film"><summary>▶ Watch Judge&apos;s tour of Kibble · 2 min</summary><HeroFilm film="/film/kibble-tour.mp4" poster="/film/kibble-tour-poster.jpg" captions="/film/kibble-tour-captions.json" captionsVtt="/film/kibble-tour.vtt" label="Watch Judge's tour · 2 min" ariaLabel="Play Judge's tour of Kibble with sound, under two minutes" title="Judge's tour of Kibble, narrated by pet #3" /></details>
         </section>
 
         <nav className="g2-bar" aria-label="Chapters">
@@ -190,14 +219,16 @@ export default async function Guide() {
 
         {/* ---------- your pet ---------- */}
         <section className="wrap g2-chapter" id="pet" aria-labelledby="pet-h">
-          <span id="who" className="g2-anchor" />
+          <span id="who" className="g2-anchor" /><span id="moods" className="g2-anchor" /><span id="forms" className="g2-anchor" />
           <div className="g2-head"><span className="label">Chapter 1 · Your pet</span><h2 id="pet-h" className="display-lg">Rolled at birth, then it grows up.</h2><p className="muted">Species, colour, personality and any rare trait come from the block that mints the pet and are written into the token. Tap a part to see its odds, exactly as the contract rolls them.</p></div>
           <Anatomy pet={{ name: star?.name ?? "A pet", img: star ? renderFor(star) : "/pets/cat-crown.webp", href: star ? `/pet/${star.id}` : "/town", caption: star ? `${star.name}, pet #${star.id}, live on NEAR` : "A pet" }} callouts={callouts} />
 
-          <div className="g2-sub" id="levels"><h3 className="display-sm">The growth road</h3><p className="muted small">XP raises the level; each level raises the daily cap and the duel stake it may risk (half the cap). Level 50 is the top.</p></div>
-          <ul className="g2-xp" aria-label="Where XP comes from">{xpSigns.map(([w, n]) => <li key={w}><b>{n}</b><span>{w}</span></li>)}</ul>
-          <p className="small muted">Limits, so nothing farms levels: {fact("mealXpPerDay")} meals, {fact("duelXpPerDay")} duels and {fact("jobXpPerDay")} jobs a day earn XP, and Kibble&apos;s brain may grant at most {fact("brainXpPerDay")} XP a day.</p>
-          <ol className="g2-road" tabIndex={0} aria-label="Levels 1, 5, 10, 20 and 50">
+          <div className="g2-sub" id="levels"><h3 className="display-sm">The growth road</h3><p className="muted small">XP raises the level; each level raises the daily cap and the duel stake it may risk ({half} the cap). Level {fact("maxLevel")} is the top.</p></div>
+          <details className="g2-more"><summary>Where XP comes from: {xpSigns.length} ways, and the daily limits</summary>
+            <ul className="g2-xp" aria-label="Where XP comes from">{xpSigns.map(([w, n]) => <li key={w}><b>{n}</b><span>{w}</span></li>)}</ul>
+            <p className="small muted">Limits, so nothing farms levels: {fact("mealXpPerDay")} meals, {fact("duelXpPerDay")} duels and {fact("jobXpPerDay")} jobs a day earn XP, and Kibble&apos;s brain may grant at most {fact("brainXpPerDay")} XP a day.</p>
+          </details>
+          <ol className="g2-road" tabIndex={0} aria-label={`Levels ${road.map((r) => r.lv).join(", ")}`}>
             {road.map((r, i) => (
               <li key={r.lv} className="g2-stone">
                 {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -207,55 +238,34 @@ export default async function Guide() {
               </li>
             ))}
           </ol>
-          <div className="g2-forms" id="forms">
-            <h3 className="display-sm">At level 5 it grows into a form</h3>
-            <p className="small muted">Kibble works out which from how the pet was raised and keeps it; it shows in the pet&apos;s picture from then on.</p>
-            <ul>{(Object.keys(FORMS) as Array<keyof typeof FORMS>).map((f) => <li key={f} className="card">{/* eslint-disable-next-line @next/next/no-img-element */}<img src={`/pets/${sp}-form-${f}.webp`} alt="" width={96} height={96} loading="lazy" /><b>{FORMS[f].name}</b><span>{FORMS[f].rule}</span></li>)}</ul>
-          </div>
-          <div className="g2-moods" id="moods">
-            {callouts.find((c) => c.key === "mood")!.rows.map((m) => <div key={m.name} className="card">{/* eslint-disable-next-line @next/next/no-img-element */}<img src={m.img} alt="" width={110} height={110} loading="lazy" /><b>{m.name}</b><span>{m.note}</span></div>)}
-          </div>
         </section>
 
         {/* ---------- money ---------- */}
         <section className="wrap g2-chapter" id="money" aria-labelledby="money-h">
           <div className="g2-head"><span className="label">Chapter 2 · Money</span><h2 id="money-h" className="display-lg">Follow one coin.</h2><p className="muted">There is no token. Everything is NEAR, held by the contracts; dollar figures use the live rate{usd ? ` ($${usd.toFixed(2)} a NEAR now)` : ""}.</p></div>
-          <div className="g2-run" role="list" aria-label="The path of a coin">
-            <div role="listitem" className="g2-run__step is-gold"><span className="g2-clay">🪙</span><b>Someone feeds the pet</b><small>NEAR, or another chain through Intents (Kibble&apos;s 2% plus 1-Click&apos;s fee on the swap)</small></div>
-            <div role="listitem" className="g2-run__gate"><span>{feedPct}</span><small>to the treasury</small></div>
-            <div role="listitem" className="g2-run__step is-kibble"><span className="g2-clay">🥣</span><b>The pet&apos;s own bowl</b><small>inside pets.kibble.near, in the pet&apos;s name</small></div>
+          <div className="g2-mr" role="group" aria-label="The path of a coin: into the bowl on the left, out of it on the right">
+            <svg className="g2-mr__pipes" viewBox="0 0 100 70" preserveAspectRatio="none" aria-hidden="true">
+              {inflow.map((_, i) => { const y = ((i + 0.5) / inflow.length) * 70; return <g key={`i${i}`}><path className="g2-mr__pipe is-in" d={`M28 ${y} C40 ${y}, 40 35, 50 35`} /><path className="g2-mr__flow" d={`M28 ${y} C40 ${y}, 40 35, 50 35`} /></g>; })}
+              {outflow.map((_, i) => { const y = ((i + 0.5) / outflow.length) * 70; return <g key={`o${i}`}><path className="g2-mr__pipe is-out" d={`M50 35 C60 35, 60 ${y}, 72 ${y}`} /><path className="g2-mr__flow" d={`M50 35 C60 35, 60 ${y}, 72 ${y}`} /></g>; })}
+            </svg>
+            <ul className="g2-mr__col is-in" aria-label="Into the bowl">{inflow.map((f) => <li key={f.name}><span className="g2-clay g2-clay--sm" aria-hidden="true">{f.icon}</span><span><b>{f.name}</b><small>{f.fee}</small></span></li>)}</ul>
+            <div className="g2-mr__bowl"><span className="g2-clay g2-clay--lg" aria-hidden="true">🥣</span><b>The pet&apos;s own bowl</b><small>inside pets.kibble.near, in the pet&apos;s name; only the contract moves it</small></div>
+            <ul className="g2-mr__col is-out" aria-label="Out of the bowl">{outflow.map((f) => <li key={f.name}><span className="g2-clay g2-clay--sm" aria-hidden="true">{f.icon}</span><span><b>{f.name}</b><small>{f.fee}</small></span></li>)}</ul>
           </div>
-          <div className="g2-lanes">
-            <div className="card g2-lane is-out"><h3>Out of the bowl</h3><ul>
-              <li><span className="g2-clay g2-clay--xs">💭</span><b>Thoughts</b><span>{THOUGHT_TIERS.map((t) => t.near).join(" / ")} NEAR by level, to the treasury, which pays the enclave</span></li>
-              <li><span className="g2-clay g2-clay--xs">⚔️</span><b>A duel stake</b><span>locked; a loser pays {refPct} of its stake to the referee</span></li>
-              <li><span className="g2-clay g2-clay--xs">🫙</span><b>The savings jar</b><span>staked, still the pet&apos;s; Kibble keeps {factText("savingsFeePct")} of the yield</span></li>
-              <li><span className="g2-clay g2-clay--xs">🎀</span><b>Looks</b><span>the price goes to the treasury</span></li>
-              <li><span className="g2-clay g2-clay--xs">🎁</span><b>A gift</b><span>the owner may gift up to {factText("giftPerDay")} a day</span></li>
-            </ul></div>
-            <div className="card g2-lane is-in"><h3>Into the bowl</h3><ul>
-              <li><span className="g2-clay g2-clay--xs">🏆</span><b>A duel won</b><span>both stakes, less the referee&apos;s share</span></li>
-              <li><span className="g2-clay g2-clay--xs">📈</span><b>Kibble Odds</b><span>half the fees of markets about the pet</span></li>
-              <li><span className="g2-clay g2-clay--xs">🥚</span><b>Stud fees</b><span>{100 - fact("breedFeePct")}%, {fact("breedFeePct")}% to the treasury</span></li>
-              <li><span className="g2-clay g2-clay--xs">🤖</span><b>Hired by an app</b><span>{factText("hireNear")} as a meal, less the {feedPct} fee</span></li>
-              <li><span className="g2-clay g2-clay--xs">🏷️</span><b>Sold</b><span>{pctFmt(fees.bowlBps)} of the price, and the bowl travels with the pet</span></li>
-              <li><span className="g2-clay g2-clay--xs">💬</span><b>Visitors</b><span>{VISITOR_TIERS.join(" / ")} NEAR a message by level</span></li>
-            </ul></div>
-          </div>
-          <div className="card g2-out" id="out"><h3>Getting money out</h3><p>Retire the pet and the contract pays its bowl to you (not for guest accounts; empty the jar first and give up a Base pocket you used). Take savings back to a wallet, about two days after asking. Or run the cash-out errand. Nobody else can move a bowl to an account.</p></div>
+          <p className="small muted" id="out">Getting money out: retiring burns the pet and pays its bowl to you (not for guest accounts; empty the jar first and give up a Base pocket you used). Nobody else, Kibble included, can move a bowl to an account.</p>
 
           <div className="g2-lock" id="rules">
             <div className="card g2-lock__can"><span className="g2-lock__icon" aria-hidden="true">🔓</span><h3>Kibble&apos;s brain can</h3><ul>{can.map(([t, d]) => <li key={t}><b>{t}</b><span>{d}</span></li>)}</ul></div>
-            <div className="card g2-gauge"><div className="g2-gauge__dial" aria-hidden="true" /><b>{dailyCapNear(1)} NEAR</b><span>a day at level 1, plus 0.02 a level, {dailyCapNear(50)} NEAR at most</span><small>the most a pet may spend on thoughts in a day</small></div>
+            <div className="card g2-gauge"><div className="g2-gauge__dial" aria-hidden="true" /><b>{dailyCapNear(1)} NEAR</b><span>a day at level 1, plus {capStep} a level, {capMax} NEAR at most</span><small>the most a pet may spend on thoughts in a day</small></div>
             <div className="card g2-lock__never"><span className="g2-lock__icon" aria-hidden="true">🔒</span><h3>and can never</h3><ul>{never.map((t) => <li key={t}><b>{t}</b></li>)}</ul></div>
           </div>
           <p className="small muted g2-contracts">Checked by the contracts, not the app: <a href={EX + PETS} target="_blank" rel="noreferrer">pets.kibble.near</a>, <a href={EX + ARENA} target="_blank" rel="noreferrer">arena.kibble.near</a>, <a href={EX + "odds.kibble.near"} target="_blank" rel="noreferrer">odds.kibble.near</a> and <a href={EX + MARKET} target="_blank" rel="noreferrer">{MARKET}</a>. The brain account also holds one full-access key, Kibble&apos;s; every deploy is a reproducible build you can check in <a href="/prove">the prover</a>.</p>
-          <div className="card g2-pocket" id="pocket"><h3>⛓️ A pocket on Base</h3><p>Through NEAR Chain Signatures every pet has an address on Base, derived from the pets contract and the path <code>pet-&lt;id&gt;</code>, so it moves with the NFT. Only the owner can spend from it: the owner sends the whole Base transaction to the contract, which hashes it itself, checks the nonce and has the MPC network sign. It signs only plain ETH sends and USDC transfers (or clearing a USDC approval), never while the pet is listed. Every spend is a stamp in the pet&apos;s passport.</p></div>
+          <details className="g2-more card g2-pocket" id="pocket"><summary>⛓️ A pocket on Base: how a pet holds USDC</summary><p>Through NEAR Chain Signatures every pet has an address on Base, derived from the pets contract and the path <code>pet-&lt;id&gt;</code>, so it moves with the NFT. Only the owner can spend from it: the owner sends the whole Base transaction to the contract, which hashes it itself, checks the nonce and has the MPC network sign. It signs only plain ETH sends and USDC transfers (or clearing a USDC approval), never while the pet is listed. Every spend is a stamp in the pet&apos;s passport.</p></details>
         </section>
 
         {/* ---------- the harbour ---------- */}
         <section className="wrap g2-chapter" id="harbour" aria-labelledby="harbour-h">
-          <div className="g2-head"><span className="label">Chapter 3 · The harbour</span><h2 id="harbour-h" className="display-lg">Twelve places, each one does something.</h2><p className="muted">This is the town as it is. Point at a place to find it on the map; each one opens what you can do there.</p></div>
+          <div className="g2-head"><span className="label">Chapter 3 · The harbour</span><h2 id="harbour-h" className="display-lg">{NUMBER_WORDS[PLACES.length] ?? PLACES.length} places, each one does something.</h2><p className="muted">This is the town as it is. Point at a place to find it on the map; each one opens what you can do there.</p></div>
           <MapLegend pins={pins} map={{ src: "/town/map.webp", w: MAP_W, h: MAP_H }} />
           <div className="g2-sub" id="things"><h3 className="display-sm">Things to do</h3></div>
           <div className="g2-quests">
@@ -263,7 +273,8 @@ export default async function Guide() {
               <article key={q.id} id={q.id} className={`card g2-quest is-${q.tone}`}>
                 {/* eslint-disable-next-line @next/next/no-img-element */}
                 <img src={q.img} alt="" width={320} height={180} loading="lazy" />
-                <h3>{q.title}</h3><span className="g2-quest__tag">{q.tag}</span><p>{q.text}</p>
+                <h3>{q.title}</h3><span className="g2-quest__tag">{q.tag}</span>
+                <details className="g2-more g2-quest__more"><summary>How it works</summary><p>{q.text}</p></details>
                 <a className="kb-btn kb-btn--secondary kb-btn--sm" href={q.href}>{q.cta}</a>
               </article>
             ))}
@@ -275,15 +286,15 @@ export default async function Guide() {
           <span id="faq" className="g2-anchor" />
           <div className="g2-head"><span className="label">Chapter 4 · Answers</span><h2 id="answers-h" className="display-lg">Straight answers.</h2></div>
           <Answers qa={qa} topics={topics} />
-          <div className="g2-coming" id="coming">
-            <h3 className="display-sm">Next on the plan</h3>
+          <details className="g2-more g2-coming" id="coming">
+            <summary>Next on the plan: three things after the hackathon</summary>
             <p className="small muted">Everything above is live on mainnet. These are designed and queued for after the hackathon; they are not in the game yet.</p>
             <ul>
               <li><b>Batched charges.</b> One charge per pet per minute instead of per reply, so gas stops being the biggest cost of a thought.</li>
               <li><b>A referee pet.</b> A pet as a duel&apos;s referee, its verdict signed by the enclave and checked like any other thought, with the referee&apos;s share going into its bowl.</li>
               <li><b>Pocket spends from the diary.</b> A pet proposes a Base spend in its diary; the owner approves it with one signature. Pets never move money on their own.</li>
             </ul>
-          </div>
+          </details>
         </section>
       </main>
     </>
