@@ -125,7 +125,7 @@ near contract call-function as-read-only arena.kibble.near duel_signers json-arg
 
 5. Record the release for `pnpm verify` (`docs/releases.json` and apps/web/lib/releases.json,
    `arena.kibble.near`): `code_hash` `E7xZpubzQ6XWMieAGteu3axvgA8CTBZeHNeWyhuFn41e`, build `cargo near build
-   reproducible-wasm (sourcescan/cargo-near:0.22.0-rust-1.99.1) at` the full hash of `01f8cfe`.
+   reproducible-wasm (sourcescan/cargo-near:0.22.0-rust-1.99.1) at 01f8cfe5ce740b1f28da19fe7e8bd1a1cdbeb183`.
 
 ## Still trusted
 
