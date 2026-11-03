@@ -194,8 +194,24 @@ const MAX_FEED_DAYS: u8 = 30;
 const FEED_EARLY_NS: u64 = 5 * 60_000_000_000;
 /// pets.feed (internal_feed and the metadata refresh).
 const GAS_FEED: Gas = Gas::from_tgas(30);
-/// on_run_checked: the feed, then on_feed_done which schedules the tip's credit and its callback.
+/// on_feed_done: its own work (the day's bookkeeping and the feed_done event), then pets.credit
+/// (GAS_PETS_CALL, 20) and on_tip_credited (GAS_CALLBACK, 10). 60 leaves it 30 Tgas of its own,
+/// where the 40 of GAS_CALLBACK_CHAIN left 10 (audit 2 Nov: a callback that runs out of gas
+/// leaves the job in flight for good, see `unstick_job`).
+const GAS_FEED_DONE: Gas = Gas::from_tgas(60);
+/// on_run_checked: its own work, then start_feed's two hops, GAS_FEED + GAS_FEED_DONE = 90.
 const GAS_RUN_CHECKED: Gas = Gas::from_tgas(110);
+/// What `run_feed` needs attached, by caller. The arithmetic (checked by a unit test):
+/// - the brain: run_feed's own work + GAS_FEED (30) + GAS_FEED_DONE (60) = 90 + own ≤ 100;
+/// - the sitter's owner: run_feed's own work + the is_owner view (GAS_PETS_CALL, 20)
+///   + GAS_RUN_CHECKED (110) = 130 + own ≤ 150.
+/// Every hop keeps at least GAS_HOP_OWN for itself after what it attaches.
+#[allow(dead_code)]
+const GAS_RUN_FEED_BRAIN: Gas = Gas::from_tgas(100);
+#[allow(dead_code)]
+const GAS_RUN_FEED_OWNER: Gas = Gas::from_tgas(150);
+#[allow(dead_code)]
+const GAS_HOP_OWN: Gas = Gas::from_tgas(10);
 /// Fees for records made before the per-record snapshots (the rates in force until 26 Oct).
 const OLD_REFEREE_BPS: u16 = 500;
 const OLD_JOB_BPS: u16 = 500;
@@ -338,6 +354,11 @@ fn set_total(t: u8, v: u128) {
 }
 fn in_flight(key: StorageKey, id: u64) -> bool {
     env::storage_has_key(&side_key(key, &id))
+}
+/// When a job's in-flight marker was set, for markers that carry a time (`stamp`, the feed paths);
+/// None for the bool markers the other paths set.
+fn in_flight_since(id: u64) -> Option<u64> {
+    env::storage_read(&side_key(StorageKey::JobsInFlight, &id)).filter(|b| b.len() == 8).map(|b| u64::from_le_bytes(b.try_into().expect("8 bytes")))
 }
 /// A per-pet (or per-pair, see `pair`) open-challenge counter moved by one; a zero is deleted, not kept.
 fn bump(key: StorageKey, k: &PetId, up: bool) {
@@ -1706,6 +1727,8 @@ impl Contract {
             require!((1..=MAX_FEED_DAYS).contains(&f.days), "days is 1 to 30");
             require!(f.per_feed.0 >= MIN_FEED, "per_feed is at least 0.001 NEAR");
             let bounty = f.per_feed.0.checked_add(f.tip.0).and_then(|d| d.checked_mul(f.days as u128)).unwrap_or_else(|| env::panic_str("Too much"));
+            // the same floor as any job: a day's errand can't buy a job done (and its XP) for 0.001 NEAR (audit 2 Nov)
+            require!(bounty >= MIN_AMOUNT, "An errand is at least 0.01 NEAR all told: (per_feed + tip) × days");
             require!(bounty.checked_add(JOB_POST_FEE) == Some(attached), "Attach exactly (per_feed + tip) × days, plus 0.01 NEAR for the job's storage");
             bounty
         } else {
@@ -2047,12 +2070,13 @@ impl Contract {
         self.shift_escrow(0, f.per_feed);
         let job = self.jobs.get_mut(&job_id).expect("No such job");
         job.bounty = U128(job.bounty.0 - f.per_feed);
-        side_set(StorageKey::JobsInFlight, job_id, true);
+        // the marker carries the time it was set, so `unstick_job` can tell a day has passed
+        stamp(StorageKey::JobsInFlight, job_id);
         ext_pets::ext(self.config.pets.clone())
             .with_static_gas(GAS_FEED)
             .with_attached_deposit(NearToken::from_yoctonear(f.per_feed))
             .feed(f.target_pet)
-            .then(Self::ext(env::current_account_id()).with_static_gas(GAS_CALLBACK_CHAIN).on_feed_done(job_id))
+            .then(Self::ext(env::current_account_id()).with_static_gas(GAS_FEED_DONE).on_feed_done(job_id))
     }
 
     /// The feed's result is read raw: only a failure counts (a pet view too long to read means it fed).
@@ -2105,7 +2129,7 @@ impl Contract {
             self.owe_tip(job_id, t, first);
             return PromiseOrValue::Value(true);
         }
-        side_set(StorageKey::JobsInFlight, job_id, true);
+        stamp(StorageKey::JobsInFlight, job_id);
         // only the last day's reason starts with "job": the pets contract counts one job done per errand
         let reason = if t.last { format!("job:feed:{}", job_id) } else { format!("errand:feed:{}", job_id) };
         PromiseOrValue::Promise(
@@ -2166,6 +2190,29 @@ impl Contract {
         } else {
             self.credit_tip(job_id, t, false)
         }
+    }
+
+    /// Admin, with 1 yoctoNEAR: an errand whose feed or tip callback never came back (it ran out of
+    /// gas, say) sits assigned and in flight for good: run_feed, cancel_job, retry_tip and prune_job
+    /// all wait for it, and the poster's escrow with them. After a day, this clears the in-flight
+    /// marker and nothing else. The day that was on its way does not count (`fed` is unchanged) and
+    /// no balance moves: its feed already left escrow with the promise, and whether the pets contract
+    /// took it or sent it back, the arena's own books are what they are. The poster may then cancel
+    /// for the days left, or the day may be run again. A callback that lands late finds the job not
+    /// in flight and does nothing (`on_feed_done`, `on_tip_credited`).
+    #[payable]
+    pub fn unstick_job(&mut self, job_id: JobId) {
+        near_sdk::assert_one_yocto();
+        self.assert_admin();
+        let job = self.jobs.get(&job_id).expect("No such job");
+        require!(job.kind == FEED_KIND && job.status == JobStatus::Assigned, "Only a running errand can be stuck");
+        require!(in_flight(StorageKey::JobsInFlight, job_id), "Nothing of this job's is moving");
+        let f: FeedJob = side_get(StorageKey::FeedJobs, &job_id).expect("Not a feed_daily job");
+        // a marker set before this release holds a bool: the day then counts from the last thing known
+        let since = in_flight_since(job_id).unwrap_or_else(|| stamp_of(StorageKey::AssignedAt, job_id, job.created_at).max(f.last_at));
+        require!(env::block_timestamp().saturating_sub(since) >= DAY_NS, "Give the callback a day first");
+        side_del(StorageKey::JobsInFlight, &job_id);
+        log!("{}", serde_json_event("job_unstuck", near_sdk::serde_json::json!({"job_id":U64(job_id),"since":U64(since),"fed":f.fed})));
     }
 
     /// Assigned feed_daily jobs whose next day may run at `now` (nanoseconds; default the block's
@@ -2914,6 +2961,9 @@ impl Contract {
         }
         if in_flight(StorageKey::JobsInFlight, job_id) {
             return Some("This job's payment is still moving");
+        }
+        if in_flight(StorageKey::OwedTips, job_id) {
+            return Some("This errand's tips are still owed: retry_tip first");
         }
         let ended = stamp_of(StorageKey::JobEndedAt, job_id, job.created_at);
         (env::block_timestamp() <= ended + PRUNE_AFTER_NS).then_some("Ended jobs are cleared 30 days after they end")
