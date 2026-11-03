@@ -7,7 +7,7 @@ import { THOUGHT_NEAR, shownItem } from "./pets";
 import { cutoutFor, outfitSlug } from "./looks";
 import { tinted } from "./palette";
 import { fromView } from "./live";
-import { isTeam } from "./team";
+import { PRIVATE_TEAM_COUNT, isTeam } from "./team";
 
 /* Kibble in numbers. Two halves:
    - The index: every receipt to pets.kibble.near, read from NearBlocks' public API a few pages an hour by
@@ -116,10 +116,12 @@ export type Treasury = { account: string; label: string; held: number; filled: s
 export type Podium = { title: string; unit: string; pets: Array<{ id: string; name: string; img: string; n: number }> };
 
 export type Stats = {
-  v: 3;
+  v: 4;
   at: number;
   indexedTo: number | null;
   rows: number;
+  /** the team's own wallets counted as Kibble's but not named in lib/team.ts */
+  privateTeam: number;
   pets: { alive: number; born: number; outside: number };
   thoughts: number;
   /** every bowl together, in yocto (the home page) */
@@ -290,10 +292,11 @@ export async function computeStats(now = Date.now()): Promise<Stats> {
   ];
 
   return {
-    v: 3,
+    v: 4,
     at: now,
     indexedTo: idx.rows.length ? idx.rows[idx.rows.length - 1].t : null,
     rows: idx.rows.length,
+    privateTeam: PRIVATE_TEAM_COUNT,
     pets: { alive: views.length, born, outside: outsidePets },
     thoughts,
     kibble: views.reduce((n, v) => n + BigInt(v.balance ?? "0"), 0n).toString(),
@@ -325,7 +328,7 @@ export async function refreshStats(now = Date.now()) {
 let lastTry = 0;
 export async function readStats(): Promise<Stats> {
   const got = await getDoc<Stats>(STATS).catch(() => null);
-  const kept = got && got.v === 3 ? got : null;
+  const kept = got && got.v === 4 ? got : null;
   if (kept && Date.now() - kept.at < 3 * 60 * 60 * 1000) return kept;
   if (kept && Date.now() - lastTry < 10 * 60_000) return kept;
   lastTry = Date.now();

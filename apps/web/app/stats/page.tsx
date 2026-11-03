@@ -21,9 +21,9 @@ export default async function StatsPage() {
   // only the current shape: a copy kept from before 3 Nov is a different page's numbers
   // only the current shape is kept or shown: the cache is shared through the store, and a copy saved by an
   // older build is a different page's numbers
-  const s = await swr("page:stats:v5", 5 * 60_000, async () => {
+  const s = await swr("page:stats:v6", 5 * 60_000, async () => {
     const got = await readStats();
-    if (got?.v !== 3 || !Array.isArray(got.paths)) throw new Error("stats of an older shape");
+    if (got?.v !== 4 || !Array.isArray(got.paths)) throw new Error("stats of an older shape");
     return got;
   }).catch(() => null);
   return (
@@ -86,7 +86,7 @@ function Body({ s }: { s: Stats }) {
       <section className="st-truth" aria-label="Who these numbers are">
         <p>
           <b>{outside === 0 ? "So far, every pet was made by Kibble's own accounts." : `So far, ${outside} of ${s.paths.length} pets ${outside === 1 ? "was" : "were"} made for someone outside Kibble.`}</b>{" "}
-          The house pets, the team&apos;s tests and the server&apos;s own calls are counted apart; the accounts are listed in <a href={TEAM_FILE}>lib/team.ts</a>.
+          The house pets, the team&apos;s tests and the server&apos;s own calls are counted apart; the accounts are listed in <a href={TEAM_FILE}>lib/team.ts</a>{s.privateTeam ? `, plus ${s.privateTeam === 1 ? "one of the team's own wallets" : `${s.privateTeam} of the team's own wallets`}, kept private` : ""}.
         </p>
       </section>
 
