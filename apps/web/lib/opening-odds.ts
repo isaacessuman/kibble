@@ -166,7 +166,7 @@ export const duelOpening = (la: number, lb: number, elo?: DuelElo) => {
     [pet A, pet B, draw], in ppm. The draw is the chance the duel ends with no winner under sudden death: both
     miss the same round, or both are right in all MAX_ROUNDS rounds. The winner's split is duelOpening's (the
     brains' crack rates, blended with Elo once the pets have a record). Each outcome keeps the 5% floor. */
-export const duelOpening3 = (la: number, lb: number, elo?: DuelElo) => {
+export const duelOpening3 = (la: number, lb: number, elo?: DuelElo, drawFrom?: (model: number) => number) => {
   const avg = Math.round((la + lb) / 2);
   const d0 = avg >= 10 ? 3 : avg >= 4 ? 2 : 1;
   let a = 0, b = 0, draw = 0, tied = 1;
@@ -179,6 +179,9 @@ export const duelOpening3 = (la: number, lb: number, elo?: DuelElo) => {
     tied *= pa * pb;
   }
   draw += tied; // still level after the last round
+  // the arena's measured draw rate for this kind of pairing, when given (lib/draw-rate.ts): the model above
+  // treats the two answers as independent, and for pets of one brain size they are not
+  if (drawFrom) draw = drawFrom(draw);
   const [pa, pb] = duelOpening(la, lb, elo).map((x) => x / 1_000_000);
   const won = 1 - draw;
   return toPpm([won * pa, won * pb, draw], 0.05);

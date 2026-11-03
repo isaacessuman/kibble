@@ -21,6 +21,7 @@ import { signedPetAnswer, signedRiddleVerdict, type AnswerProof, type RiddleProo
 import { askPanel } from "./signed-match";
 import { bracketPools, commitPending, drawBracketRiddles, dropBracketPools, dropBracketRiddles, tournamentMarketOf, tournamentOf, weekMarket, weekOf } from "./tournament";
 import { pickRiddle, type Riddle } from "./riddles";
+import { drawStats, measuredDraw } from "./draw-rate";
 import { RIDDLE_DAY_DIFFICULTY, depthB, duelOpening, duelOpening3, riddleOpening, seasonOpening, stakeOf, sundayOpening, sundayOpeningRandomSeats, tiltedB } from "./opening-odds";
 import { SEASONS, restBefore, restOverlapping, seasonCrownKey, seasonMarket, seasonOfSunday, standings, sundays, type SeasonCrown } from "./season";
 import { checkAlerts } from "./odds-alerts";
@@ -250,7 +251,7 @@ async function featured(now: number): Promise<string> {
   // with Draw as a third outcome (upgrade 17) a market's worst case is b·ln 3: size it as a three-way one
   const draw = await takesDraw();
   const elo = await duelElo(petA.id, petB.id);
-  if (!(await canFund((await sizing("duel", draw ? 3 : 2, draw ? duelOpening3(petA.level, petB.level, elo) : duelOpening(petA.level, petB.level, elo), DUEL_B)).stake))) return "featured skipped: the house pool can't fund a duel market (fund the pool)";
+  if (!(await canFund((await sizing("duel", draw ? 3 : 2, draw ? duelOpening3(petA.level, petB.level, elo, await drawFrom(petA.level, petB.level)) : duelOpening(petA.level, petB.level, elo), DUEL_B)).stake))) return "featured skipped: the house pool can't fund a duel market (fund the pool)";
   const spot = spotOwner.get(petB.id);
   if (!(await insertDoc(mark, "misc", { at: now, a: petA.id, b: petB.id, ...(spot ? { spot } : {}) } satisfies Slot).catch(() => false))) return "featured slot taken by another run";
   let outcome: unknown;
@@ -367,7 +368,7 @@ async function openFeatured(mark: string, s: Slot, duelId: number, bell: number,
     // upgrade 17: Pet A / Pet B / Draw once the contract takes it (a draw no longer voids the market)
     const draw = await takesDraw();
     const elo = await duelElo(petA.id, petB.id);
-    const prices = draw ? duelOpening3(petA.level, petB.level, elo) : duelOpening(petA.level, petB.level, elo);
+    const prices = draw ? duelOpening3(petA.level, petB.level, elo, await drawFrom(petA.level, petB.level)) : duelOpening(petA.level, petB.level, elo);
     const { o } = await sizing("duel", draw ? 3 : 2, prices, DUEL_B);
     // a spotlight pet's owner can't bet on their own pet's duel
     await openDuelMarket(duelId, petA.id, petB.id, bell, s.spot ? [...new Set([...HOUSE_BARRED, s.spot])] : HOUSE_BARRED, o, draw);
@@ -835,6 +836,12 @@ function voidableAt(m: Market): number {
   if (m.kind.kind === "duel") return ms(m.close_at) + 7 * DAY;
   return ms(m.close_at) + (m.kind.kind === "riddle" ? DAY : 7 * DAY);
 }
+/** The arena's measured draw rate for this pairing (lib/draw-rate.ts), or none when the duels can't be read. */
+const drawFrom = async (la: number, lb: number) => {
+  const st = await drawStats().catch(() => null);
+  return st ? (model: number) => measuredDraw(st, la, lb, model) : undefined;
+};
+
 export const HELD_BONDS = "misc-odds-held-bonds";
 async function voidStragglers(now: number, all: Market[]): Promise<string | null> {
   const stale = all.filter((m) => m.status === "open" && now > voidableAt(m) + 60_000);
@@ -1136,7 +1143,7 @@ export function nextOpenBell(now = Date.now()): number {
 /** Whether the house pool has room for one more duel market right now (the contract's caps). */
 export async function duelMarketRoom(): Promise<{ ok: boolean; bell: number }> {
   const draw = await takesDraw().catch(() => false);
-  const { stake } = await sizing("duel", draw ? 3 : 2, draw ? duelOpening3(1, 1) : duelOpening(1, 1), DUEL_B);
+  const { stake } = await sizing("duel", draw ? 3 : 2, draw ? duelOpening3(1, 1, undefined, await drawFrom(1, 1)) : duelOpening(1, 1), DUEL_B);
   // the same checks openChallengeMarket makes, so Showtime is only offered when it can open
   const open = (await markets(false).catch(() => [] as Market[])).filter((m) => m.kind.kind === "duel" && m.status === "open").length;
   return { ok: open < MAX_OPEN_DUEL_MARKETS && (await canFund(stake * 2)), bell: nextOpenBell() };
@@ -1155,7 +1162,7 @@ export async function openChallengeMarket(duelId: number): Promise<{ bell: numbe
   const bell = nextOpenBell();
   const draw = await takesDraw();
   const elo = await duelElo(petA.id, petB.id);
-  const prices = draw ? duelOpening3(petA.level, petB.level, elo) : duelOpening(petA.level, petB.level, elo);
+  const prices = draw ? duelOpening3(petA.level, petB.level, elo, await drawFrom(petA.level, petB.level)) : duelOpening(petA.level, petB.level, elo);
   const { stake, o } = await sizing("duel", draw ? 3 : 2, prices, DUEL_B);
   // players' Showtime markets never crowd out the featured duels: at most a few open at once, and room
   // always left in the pool for one more featured market
