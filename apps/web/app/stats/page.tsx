@@ -1,132 +1,168 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { Nav } from "@/components/kibble";
-import { readStats, type Stats } from "@/lib/stats";
-import "./stats.css";
+import { Button, Nav } from "@/components/kibble";
+import { readStats, type Stats, type Tile } from "@/lib/stats";
 import { swr } from "@/lib/swr";
+import { WaysIn } from "./stats-client";
+import "./stats.css";
 
-export const metadata: Metadata = { title: "Stats · Kibble", description: "Live usage and money for Kibble, read from NEAR mainnet: pets, the newcomer's path from no wallet to a wallet, and how Kibble pays for itself." };
+export const metadata: Metadata = { title: "Stats · Kibble", description: "Kibble by the numbers, read from NEAR mainnet: pets, thoughts, meals, Kibble Odds, every way a pet arrived and what happened since, the four contracts' treasuries, and the top pets. Kibble's own accounts are counted apart." };
 export const dynamic = "force-dynamic";
 
-const NB = "https://nearblocks.io/address/pets.kibble.near";
-const pct = (n: number, of: number) => (of > 0 ? Math.round((n / of) * 100) : 0);
-const near = (n: number, digits = 2) => `${n.toFixed(digits)} NEAR`;
+const REPO = "https://github.com/isaacessuman/kibble";
+const TEAM_FILE = `${REPO}/blob/main/apps/web/lib/team.ts`;
+const when = (ms: number) => new Date(ms).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", timeZone: "UTC" }) + " UTC";
+const DAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 
-/* Stats (design C, "the newcomer's trail"): the pets walk the path a newcomer takes, from a
-   sponsored pet with no wallet to a linked wallet, every step counted on chain; then a jar that pays
-   for its own thinking, and the money in and out. Numbers come from the hourly index (lib/stats.ts). */
+/* Stats: the Learn band (an owl in its counting house), six numbers with their last seven days and the
+   NearBlocks list that counts each, every way a pet arrived and what happened since (Kibble's own pets
+   apart), the four contracts' treasuries read live, and the top pets. Numbers from lib/stats.ts. */
 export default async function StatsPage() {
-  const s = await swr("page:stats", 5 * 60_000, () => readStats()).catch(() => null);
+  // only the current shape: a copy kept from before 3 Nov is a different page's numbers
+  // only the current shape is kept or shown: the cache is shared through the store, and a copy saved by an
+  // older build is a different page's numbers
+  const s = await swr("page:stats:v5", 5 * 60_000, async () => {
+    const got = await readStats();
+    if (got?.v !== 3 || !Array.isArray(got.paths)) throw new Error("stats of an older shape");
+    return got;
+  }).catch(() => null);
   return (
     <>
       <Nav active="Stats" />
-      <main className="st">{s ? <Body s={s} /> : <p className="st-empty">The numbers are being counted. Try again in a minute.</p>}</main>
+      <main className="st">
+        <header className="st-hero-wrap">
+          <div className="st-hero">
+            <div className="st-hero__text">
+              <span className="st-hero__eyebrow">Learn · Stats</span>
+              <h1>Kibble, by the numbers</h1>
+              <p>Read from NEAR mainnet. Every number links to the list that counts it, and Kibble&apos;s own accounts are counted apart from everyone else&apos;s.</p>
+              {s && (
+                <ul className="st-chips" aria-label="At a glance">
+                  <li><b>{s.pets.alive}</b> pets</li>
+                  <li><b>{s.thoughts.toLocaleString("en-US")}</b> thoughts</li>
+                  <li><b>4</b> contracts</li>
+                  <li>counted {when(s.at)}</li>
+                </ul>
+              )}
+            </div>
+            <picture className="st-hero__art">
+              <source media="(max-width: 700px)" srcSet="/stats/hero-phone.webp" />
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img src="/stats/hero.webp" srcSet="/stats/hero-sm.webp 640w, /stats/hero.webp 1044w" sizes="(max-width: 900px) 100vw, 55vw" alt="A clay owl accountant in round glasses writes in a ledger of little charts, beside an abacus, stacks of coins and a jar of kibble" width={1044} height={752} fetchPriority="high" />
+            </picture>
+          </div>
+        </header>
+        {s ? <Body s={s} /> : (
+          <section className="st-card st-empty" role="status">
+            <h2>Couldn&apos;t count right now</h2>
+            <p>The numbers are worked out every hour from the chain and NearBlocks, and neither answered just now. Nothing is shown rather than a wrong number. Try again in a few minutes, or count on chain yourself: <a href="https://nearblocks.io/address/pets.kibble.near">pets.kibble.near on NearBlocks</a>.</p>
+          </section>
+        )}
+      </main>
     </>
   );
 }
 
+function Spark({ t }: { t: Tile }) {
+  const max = Math.max(...t.week, 0.0001);
+  const today = new Date().getUTCDay();
+  const label = t.week.map((n, i) => `${DAYS[(today - 6 + i + 7) % 7]} ${n}`).join(", ");
+  return (
+    <svg className="st-spark" viewBox="0 0 70 24" role="img" aria-label={`Last seven days, oldest first: ${label}`} preserveAspectRatio="none">
+      {t.week.map((n, i) => {
+        const h = n > 0 ? Math.max(3, (n / max) * 22) : 1.5;
+        return <rect key={i} x={i * 10 + 1} y={24 - h} width={8} height={h} rx={2} className={n > 0 ? "on" : ""} />;
+      })}
+    </svg>
+  );
+}
+
 function Body({ s }: { s: Stats }) {
-  const f = s.funnel;
-  const stops: Array<{ sp: string; v: number; title: string; note: string }> = [
-    { sp: "owl", v: f.adopted, title: "Adopted, no wallet", note: "a sponsored guest pet" },
-    { sp: "pup", v: f.cameBack, title: "Came back another day", note: "talked to it or fed it" },
-    { sp: "cat", v: f.saved, title: "Saved in the jar", note: "staked NEAR for the pet" },
-    { sp: "frog", v: f.crossChain, title: "Fed from another chain", note: "through NEAR Intents" },
-    { sp: "bot", v: f.linked, title: "Linked a real wallet", note: "the pet moved to a wallet" },
-  ];
-  const income: Array<[string, number]> = [
-    ["Feeding fees", s.money.feeding],
-    ["Thoughts paid by pets", s.money.thoughts],
-    ["Shop (looks)", s.money.shop],
-    ["Adoption fees", s.money.adoption],
-    ["Breeding", s.money.breeding],
-    ["Market fees, house treasury", s.money.markets],
-  ];
-  const costs: Array<[string, number]> = [["Sponsored guest pets", s.money.sponsored]];
-  const inTotal = income.reduce((n, [, v]) => n + v, 0);
-  const outTotal = costs.reduce((n, [, v]) => n + v, 0);
-  const max = Math.max(inTotal, outTotal, 0.0001);
-  const perDay = (s.jar.saved * (s.jar.rate || 0.045)) / 365 / s.thoughtNear;
-  const pace = perDay >= 1 ? `${perDay.toFixed(1)} thoughts a day` : perDay > 0 ? `one thought every ${Math.round(1 / perDay)} days` : "nothing yet";
-  const jars = s.jar.pets === 1 ? "1 jar holds" : `${s.jar.pets} jars hold`;
-  const tiles: Array<[string, string, string]> = [
-    [String(s.pets.alive), "pets alive", `${s.pets.active7d} active this week`],
-    [s.thoughts.toLocaleString("en-US"), "thoughts paid for", "each one a signed AI reply"],
-    [String(s.feeds.total), "meals", `${s.feeds.crossChain} from other chains`],
-    [`${s.bets.volume.toFixed(2)} Ⓝ`, "volume", `${s.bets.trades} trades on pets`],
-    [String(s.shop.sales), "looks sold", near(s.shop.near)],
-    [String(s.pets.born), "pets born", "by breeding, traits on chain"],
-  ];
+  const outside = s.paths.filter((p) => !p.team).length;
+  const held = s.treasuries.map((t) => (Number.isFinite(t.held) ? t.held : 0));
+  const top = Math.max(...held, 0.0001);
   return (
     <>
-      <header className="st-head">
-        <span className="st-lbl">Kibble stats · live from NEAR mainnet</span>
-        <h1>From &ldquo;what&apos;s NEAR?&rdquo; to a wallet.</h1>
-        <p>Follow everyone who adopted a pet with no wallet. Every step is counted from transactions on chain.</p>
-      </header>
+      <section className="st-truth" aria-label="Who these numbers are">
+        <p>
+          <b>{outside === 0 ? "So far, every pet was made by Kibble's own accounts." : `So far, ${outside} of ${s.paths.length} pets ${outside === 1 ? "was" : "were"} made for someone outside Kibble.`}</b>{" "}
+          The house pets, the team&apos;s tests and the server&apos;s own calls are counted apart; the accounts are listed in <a href={TEAM_FILE}>lib/team.ts</a>.
+        </p>
+      </section>
 
-      <section className="st-trail" aria-label="The newcomer's path">
-        <svg className="st-trail__path" viewBox="0 0 1300 120" preserveAspectRatio="none" aria-hidden="true">
-          <path d="M40 60 C 200 0, 300 120, 520 60 S 820 0, 1000 70 S 1200 40, 1260 60" />
-        </svg>
-        <ol className="st-stops">
-          {stops.map((x, i) => (
-            <li key={x.title} className="st-stop" style={{ ["--i" as string]: i }}>
-              <img src={`/pets/cut/${x.sp}-fed.webp`} alt="" width={130} height={130} />
-              <span className="st-stop__pct">{i === 0 ? x.v : `${pct(x.v, f.adopted)}%`}</span>
-              <b>{x.title}</b>
-              <span className="st-muted">{i === 0 ? x.note : `${x.v} of ${f.adopted} · ${x.note}`}</span>
-            </li>
+      <section className="st-tiles" aria-labelledby="st-tiles-h">
+        <h2 id="st-tiles-h" className="st-h2">Live numbers</h2>
+        <div className="st-tiles__grid">
+          {s.tiles.map((t) => (
+            <article key={t.key} className="st-tile">
+              <span className="st-tile__v">{t.value}</span>
+              <b className="st-tile__l">{t.label}</b>
+              <Spark t={t} />
+              <span className={`st-tile__chg${t.change.startsWith("+") ? " is-up" : ""}`}>{t.change}</span>
+              <span className="st-tile__note">{t.note}</span>
+              <a className="st-tile__link" href={t.link} target="_blank" rel="noreferrer">Check {t.linkLabel} <span aria-hidden="true">↗</span></a>
+            </article>
           ))}
-        </ol>
+        </div>
       </section>
 
-      <section className="st-tiles" aria-label="Activity">
-        {tiles.map(([v, l, n]) => (
-          <div key={l} className="st-tile">
-            <span className="st-tile__v">{v}</span>
-            <b>{l}</b>
-            <span className="st-muted">{n}</span>
-          </div>
-        ))}
+      <section className="st-ways" aria-labelledby="st-ways-h">
+        <div className="st-sec-head">
+          <h2 id="st-ways-h" className="st-h2">Every way in</h2>
+          <p className="st-muted">How each pet arrived, and what has happened since. A pet counts once, in the furthest step it reached.</p>
+        </div>
+        <WaysIn paths={s.paths} />
       </section>
 
-      <section className="st-money">
-        <div className="st-card st-jar">
-          <div className="st-jar__glass" aria-hidden="true">
-            <div className="st-jar__fill" style={{ height: `${Math.min(90, 20 + s.jar.pets * 10)}%` }} />
-            <span>{s.jar.saved.toFixed(2)} Ⓝ</span>
-          </div>
-          <div className="st-col">
-            <span className="st-lbl">Staking · pets that pay for themselves</span>
-            <h2>{jars} {near(s.jar.saved)}, staked.</h2>
-            <p className="st-muted">
-              The staking yield goes back into the pets&apos; bowls ({near(s.jar.earned, 4)} so far). {s.jar.measured ? `At last week's rate, ${(s.jar.rate * 100).toFixed(1)}% a year,` : "At about 4.5% a year (NEAR staking's 5%, less Kibble's 10% of the yield),"} and a young pet&apos;s price per thought, that buys roughly{" "}
-              <b>{pace}</b> without touching the savings. {s.jar.selfFunding} {s.jar.selfFunding === 1 ? "pet thinks" : "pets think"} for free this way.
-            </p>
-          </div>
+      <section className="st-treas" aria-labelledby="st-treas-h">
+        <div className="st-sec-head">
+          <h2 id="st-treas-h" className="st-h2">Four treasuries</h2>
+          <p className="st-muted">What each contract holds for Kibble right now, read live: fees collected, less what was paid out and withdrawn. Held, not profit.</p>
         </div>
-        <div className="st-card">
-          <span className="st-lbl">How Kibble pays for itself · all time</span>
-          <div className="st-bar" aria-label={`In ${inTotal.toFixed(2)} NEAR`}>
-            {income.map(([l, v], i) => (v > 0 ? <span key={l} className={`st-in st-in--${i}`} style={{ flexGrow: v }} title={`${l}: ${v.toFixed(3)} NEAR`} /> : null))}
-            <span style={{ flexGrow: Math.max(0, max - inTotal) }} />
-          </div>
-          <ul className="st-legend">{income.map(([l, v], i) => <li key={l}><i className={`st-in--${i}`} />{l} <b>{v.toFixed(3)}</b></li>)}</ul>
-          <div className="st-bar" aria-label={`Out ${outTotal.toFixed(2)} NEAR`}>
-            {costs.map(([l, v], i) => (v > 0 ? <span key={l} className={`st-out st-out--${i}`} style={{ flexGrow: v }} title={`${l}: ${v.toFixed(3)} NEAR`} /> : null))}
-            <span style={{ flexGrow: Math.max(0, max - outTotal) }} />
-          </div>
-          <ul className="st-legend">{costs.map(([l, v], i) => <li key={l}><i className={`st-out--${i}`} />{l} <b>{v.toFixed(3)}</b></li>)}</ul>
-          <p className="st-total">In {inTotal.toFixed(2)} · out {outTotal.toFixed(2)} · <b className={inTotal >= outTotal ? "st-up" : "st-down"}>{inTotal >= outTotal ? "kept" : "short"} {Math.abs(inTotal - outTotal).toFixed(2)} NEAR</b></p>
-          <p className="st-muted st-small">A thought costs the pet {s.thoughtNear} NEAR from its own bowl at levels 1–4, more for a bigger brain. The AI itself is billed by NEAR AI Cloud off chain, so it isn&apos;t in these bars. Not counted as spent: {near(s.money.storage)} locked for on-chain storage, which comes back when data is deleted.</p>
+        <div className="st-shelf">
+          {s.treasuries.map((t, i) => (
+            <article key={t.account} className="st-jar">
+              <div className="st-jar__glass" aria-hidden="true"><span className="st-jar__fill" style={{ height: `${Math.max(4, (held[i] / top) * 86)}%` }} /></div>
+              <span className="st-jar__tag">{Number.isFinite(t.held) ? `${t.held.toFixed(3)} Ⓝ` : "can't read now"}</span>
+              <a className="st-jar__name" href={`https://nearblocks.io/address/${t.account}`} target="_blank" rel="noreferrer">{t.label} <code>{t.account}</code></a>
+              <dl className="st-jar__dl">
+                <dt>Filled by</dt><dd>{t.filled}</dd>
+                <dt>Spent on</dt><dd>{t.spent}</dd>
+              </dl>
+              {t.extra && <span className="st-jar__extra">{t.extra}</span>}
+            </article>
+          ))}
         </div>
+        <p className="st-muted st-small">Each jar is drawn against the fullest. The AI&apos;s compute is billed to Kibble by NEAR AI Cloud off chain, so it is in none of these; a thought&apos;s price is {s.thoughtNear} NEAR at levels 1–4, more for a bigger brain, paid from the pet&apos;s own bowl into the pets treasury.</p>
+      </section>
+
+      <section className="st-pod" aria-labelledby="st-pod-h">
+        <h2 id="st-pod-h" className="st-h2">Top pets</h2>
+        <div className="st-pod__grid">
+          {s.podiums.map((p) => (
+            <article key={p.title} className="st-podium">
+              <h3>{p.title}</h3>
+              <ol className="st-podium__steps">
+                {[1, 0, 2].map((i) => p.pets[i] ? (
+                  <li key={p.pets[i].id} className={`st-step st-step--${i + 1}`} value={i + 1}>
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img src={p.pets[i].img} alt="" width={96} height={96} loading="lazy" />
+                    <span className="st-step__block" aria-hidden="true">{i + 1}</span>
+                  </li>
+                ) : <li key={`e${i}`} className={`st-step st-step--${i + 1} st-step--empty`} aria-hidden="true"><span className="st-step__block">{i + 1}</span></li>)}
+              </ol>
+              <ol className="st-podium__list">
+                {p.pets.map((x) => <li key={x.id}><Link href={`/pet/${x.id}`}>{x.name}</Link><b>{x.n.toLocaleString("en-US")} {p.unit}</b></li>)}
+                {p.pets.length === 0 && <li className="st-muted">Nobody yet.</li>}
+              </ol>
+            </article>
+          ))}
+        </div>
+        <div className="row" style={{ gap: 8, justifyContent: "center" }}><Button href="/town" size="sm" variant="secondary">Meet them in town</Button></div>
       </section>
 
       <p className="st-foot st-muted">
-        Counted from every transaction to <a href={NB} target="_blank" rel="noreferrer">pets.kibble.near</a>
-        {s.indexedTo ? `, up to ${new Date(s.indexedTo).toUTCString().slice(5, 22)} UTC` : ""}, plus a live read of the pets and the{" "}
-        <Link href="/predict">odds book</Link>. Updated {new Date(s.at).toUTCString().slice(17, 22)} UTC.
+        Counted from every receipt to <a href="https://nearblocks.io/address/pets.kibble.near" target="_blank" rel="noreferrer">pets.kibble.near</a> ({s.rows.toLocaleString("en-US")} so far{s.indexedTo ? `, up to ${when(s.indexedTo)}` : ""}, read from NearBlocks each hour), plus a live read of the pets, the four contracts and the Odds markets. Worked out {when(s.at)}; it can be up to three hours old.
       </p>
     </>
   );

@@ -176,7 +176,7 @@ const NAV_GROUPS: NavGroup[] = [
     { label: "How it works", href: "/guide", desc: "The whole game on one page", img: "/pets/rooms/den.webp" },
     { label: "Prover", href: "/prove", desc: "Check a pet's prompt, diary and signature yourself", img: "/pets/frog-fed.webp" },
     { label: "Judges", href: "/judges", desc: "The tour for judges, stop by stop", img: "/brand/family-hero-sm.webp" },
-    { label: "Stats", href: "/stats", desc: "Live usage, volume and money, from the chain", img: "/pets/owl-fed.webp" },
+    { label: "Stats", href: "/stats", desc: "Pets, thoughts, treasuries and top pets, from the chain", img: "/pets/owl-fed.webp" },
     { label: "Hire a pet", href: "/hire", desc: "The API: agents and apps pay a pet to do an errand", img: "/pets/bot-fed.webp" },
   ] },
 ];
