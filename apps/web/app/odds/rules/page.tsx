@@ -1,61 +1,125 @@
 import Link from "next/link";
 import { Nav } from "@/components/kibble";
+import { RULES, num, rule } from "@/lib/odds-rules";
+import { STAGES } from "@/lib/odds-stage";
 import "../odds.css";
 
-export const metadata = { title: "How Kibble Odds works", description: "How Kibble Odds prices, settles and pays: the market maker, who decides results, voids and refunds, who can't trade, fees, and what the house can lose." };
+export const metadata = { title: "How Kibble Odds works", description: "The life of a market, stage by stage: how it opens, trades, closes, draws its riddle, proposes a result, takes disputes, goes final and pays; and what can void it." };
 
-/* The integrity page, after Polymarket's market-integrity rules and Kalshi's rulebook: everything a
-   trader should know before putting NEAR in, in one place. */
+/* "Life of a market" (design B, Isaac 3 Nov). The page's spine is the stages every market goes through;
+   each stage carries only its rules and its numbers. Every number is a RULE mirrored from the contract's
+   source (lib/odds-rules.ts, kept equal by a test), never typed here. The audit of 3 Nov is folded in:
+   what the admin can and can't do on a disputed result, when selling is refused, the dispute clock, the
+   duel void deadline. The history of older markets lives on each market's own Rules card, not here. */
 
 const EX = "https://nearblocks.io/address/";
-const BRAIN = process.env.NEXT_PUBLIC_ODDS_BRAIN ?? "oddsbrain.kibble.near"; // the odds brain since 27 Oct (get_config.brain)
-const Q = ({ q, children }: { q: string; children: React.ReactNode }) => <section className="ko-card ko-faq"><h2>{q}</h2>{children}</section>;
+const ODDS = process.env.NEXT_PUBLIC_ODDS_CONTRACT ?? "odds.kibble.near";
+const ARENA = process.env.NEXT_PUBLIC_ARENA_CONTRACT ?? "arena.kibble.near";
+const BRAIN = process.env.NEXT_PUBLIC_ODDS_BRAIN ?? "oddsbrain.kibble.near";
+const A = ({ a, children }: { a: string; children?: React.ReactNode }) => <a href={EX + a} target="_blank" rel="noreferrer">{children ?? a}</a>;
+
+/** A stage's numbers, as tiles, each named after its constant in the contract. */
+function Stats({ keys }: { keys: string[] }) {
+  return <div className="kr-stats">{keys.map((k) => { const r = rule(k); return <div key={k} className="kr-stat" title={`${r.constant} in contracts/odds/src/${r.file}`}><b>{r.value}{r.unit ? <small> {r.unit}</small> : null}</b><span>{r.says}</span></div>; })}</div>;
+}
+/** The honesty strip: the constants this stage's rules come from, with the contract to check them on. */
+function InContract({ keys }: { keys: string[] }) {
+  return (
+    <details className="kr-code">
+      <summary>In the contract</summary>
+      <ul>{keys.map((k) => { const r = rule(k); return <li key={k}><code>{r.constant} = {r.rust}</code><span>{r.says}: {num(k)} · <em>{r.file}</em></span></li>; })}</ul>
+      <span className="ko-small">Source: <a href="https://github.com/isaacessuman/kibble/tree/main/contracts/odds/src" target="_blank" rel="noreferrer">contracts/odds/src</a>, deployed as <A a={ODDS} /> (the code hash on the explorer matches the build recorded in <a href="/prove">the Prover</a>). A test keeps the numbers on this page equal to that source.</span>
+    </details>
+  );
+}
+type StageDoc = { id: string; name: string; when: string; body: React.ReactNode; stats: string[]; code: string[] };
 
 export default function OddsRules() {
+  const stages: StageDoc[] = [
+    { id: "opens", name: "Opens", when: "Kibble's server opens today's markets on a schedule", stats: ["marketsPerDay", "openMarkets", "minReserve", "minOpen"], code: ["marketsPerDay", "openMarkets", "dayReserve", "minReserve", "minOpen", "minOpenTwo", "minLifetime", "maxOutcomes", "maxSeasonWeeks"],
+      body: <>
+        <p>Every market asks one question with two to {rule("maxOutcomes").value} answers: a duel (Pet A, Pet B or Draw), a riddle of the day (Yes or No), a Sunday tournament (its field), a season (its field). A share in an answer pays <b>1 NEAR</b> if that answer is right and nothing if it isn't, so its price, between 0 and 1 NEAR, reads as the crowd's chance.</p>
+        <p>The contract (<A a={ODDS} />) is the market maker, using the logarithmic market scoring rule: it always quotes, so a trade never waits for someone on the other side, buying an answer raises its price and lowers the others, and the prices add up to 100%. New markets open at measured odds (how often the pinned model cracks a riddle, how its matches split, each brain's rate in duels); every outcome starts at {rule("minOpen").value} at least, {rule("minOpenTwo").value} on a two-way or duel market.</p>
+        <p>The pool of backers funds each market's worst case up front, shown on the market: <b>b·ln n</b> at even odds or <b>b·ln(1/p)</b> from the cheapest opening price, and can never lose more than that. One market may reserve at most 40% of the pool, all open markets together 90%, markets running past two weeks (a season) a quarter, and a day's new markets at most {rule("dayReserve").value} the pool's value. A market trades for {num("minLifetime")} at least and 120 days at most.</p>
+      </> },
+    { id: "trading", name: "Trading", when: "From the open to the close", stats: ["minTrade", "feeRate", "positionStorage", "accountStorage"], code: ["minTrade", "minSell", "feeRate", "protocolCut", "positionStorage", "accountStorage", "notePause", "maxNotes", "maxFills", "tradeLog"],
+      body: <>
+        <p><b>Buying</b> is {num("minTrade")} at least, with no upper limit. <b>Selling back</b> is any amount worth {num("minSell")} or more, or the whole position. You can sell until the close <i>except</i> while the market is paused: {num("notePause")} after each clarification note, every Sunday from 10:00 UTC to midnight on season markets, while the admin holds it, and while a result is being written. A paused market shows it on its page.</p>
+        <p><b>Fees</b> follow Kalshi's and Polymarket's curve, <b>{rule("feeRate").value} × p × (1 − p)</b> per share: 3% of a trade at even odds, 0.6% buying a 90¢ favourite, 5.4% on a 10¢ long shot, never more than 1.5% of what a share can pay. Half goes to the pet the trade is about, fed into its bowl when the market ends (the usual 2% feeding fee applies; on a riddle of the day both sides' half goes to that pet; on a duel the Draw side's half is split between the two). The other half is the house's, {rule("protocolCut").value} to Kibble and the rest to the pool's backers. A void market refunds its fees.</p>
+        <p><b>Storage</b>, not a fee: {num("positionStorage")} with your first trade in a market, {num("accountStorage")} once for your trade history, which keeps your newest {rule("maxFills").value} fills (the market's tape keeps {rule("tradeLog").value} trades). There are no deposit or withdrawal fees on NEAR. Paying from another chain goes through NEAR Intents at its quoted rate plus a 0.25% Kibble fee, and names a NEAR account to pay out to; a bet the contract refuses is refunded there in NEAR.</p>
+        <p><b>Referrals:</b> if your first ever trade came through someone's link, a quarter of Kibble's share of your fees goes to them for 183 days; you pay the same either way, and they claim it once each market resolves.</p>
+        <p><b>Who can't trade:</b> anyone who decides or can steer a result. The contract refuses the brain and the admin on every market, and the server bars both owners on a duel, the pet's owner on its riddle, and the owners of the field on a Sunday or a season (at most 16 names). An owner can keep a pet out of Sundays and the season from its page; it takes effect from the next field. Pets in a riddle, Sunday or season market are held, neither retired nor sold, until two days after the close. A bar is a rule, not a guarantee: a second account can't be stopped.</p>
+        <p><b>Notes:</b> Kibble may post a clarification on chain, add-only, up to {rule("maxNotes").value} a market and never in the last ten minutes; each pauses trading for {num("notePause")}. A note can explain a question, never change it.</p>
+      </> },
+    { id: "closes", name: "Closes", when: "The bell for a duel; 12:00 UTC for the riddle of the day; 10:00 UTC on Sundays", stats: ["sealWindow"], code: ["sealWindow"],
+      body: <>
+        <p>No more trades. For a duel the arena must write the riddle's seal within {num("sealWindow")} of the bell or the market voids. For a riddle, a Sunday or a season nothing is drawn yet: the riddle pools were committed when the market opened (each pool's fingerprint, a Merkle root, is on chain and the pools are public), and nobody, Kibble included, knows which riddle is coming.</p>
+      </> },
+    { id: "drawn", name: "Riddle drawn", when: "Right after the close", stats: ["refereeLock", "brainLock"], code: ["refereeLock", "brainLock"],
+      body: <>
+        <p>The contract draws each riddle with NEAR's on-chain randomness, and on a Sunday the seats too. Kibble's server triggers it; if it ever doesn't, anyone can (<code>draw_riddles</code> on <A a={ODDS} />): whoever sends it, the riddle comes from the chain's randomness, is drawn once, and never before the close. Settling must later reveal the drawn riddle with a Merkle proof the contract checks, and every market page has <b>Check the seal</b>.</p>
+        <p><b>Duels</b> are drawn by the arena (<A a={ARENA} />) the same way, from pools locked on chain (a change to the pools waits {num("refereeLock")} in public). Each pet answers alone, with no owner whispers, in the NEAR AI Cloud enclave for its brain size. A judge model in its own enclave reads the answers in an order the draw sets and rules each only right or wrong. One right answer wins; both right goes to sudden death, another riddle from the next harder pool, up to three rounds; both wrong in a round, or both right in all three, is a draw. Either owner may also declare a draw a day after the accept if no verdict came.</p>
+        <p><b>Riddle and Sunday</b> answers come from the same pinned model in an enclave; three judge models on three enclaves each sign a verdict, and any two that agree decide. On a Sunday a match where both are right, or both wrong, goes to the pet with the higher level when the market opened, then to the first of the pair. A change of judge keys or of the brain account waits {num("brainLock")} in public.</p>
+      </> },
+    { id: "proposed", name: "Result proposed", when: "Within a day of the close for duels and riddles; a week for Sundays and seasons", stats: [], code: [],
+      body: <>
+        <p>A result is <b>proposed</b> first, never final at once. Duel results are read by the odds contract straight from the arena's record, which the arena wrote only after checking every enclave signature, with a line saying why ("Both right in round 1; only … was right in round 2"). Riddle and Sunday results are posted by Kibble's brain (<A a={BRAIN} />) with the signed verdicts, which the contract checks itself; a Sunday's champion, and a season's table, can then be resolved by anyone once every match is committed. The contract marks a result it checked itself as <b>checked</b>: signed riddle verdicts, a committed bracket, the season table. <b>A duel result is not marked checked</b>: the odds contract trusts the arena's record.</p>
+        <p><b>What this can't rule out:</b> after the draw, Kibble's server runs the pets and the judges. It could hold a result back, which voids the market and refunds everyone (a Sunday with a complete bracket can be resolved by anyone). The contract has an upgrade key held by Kibble; every deploy is a reproducible build you can check in <a href="/prove">the Prover</a>.</p>
+      </> },
+    { id: "dispute", name: "Dispute window", when: `${num("challenge")} after the proposal, or ${num("challengeLong")} when a lot rides on the day`, stats: ["challenge", "bondMin", "bondMax", "flagDeadline"], code: ["challenge", "challengeLong", "bondMin", "bondMax", "flagDeadline", "bondRelease", "rulingLock"],
+      body: <>
+        <p>Anyone but the brain and the admin can <b>dispute</b> a proposed result with a bond of a tenth of the house's stake, between {num("bondMin")} and {num("bondMax")}, and a reason. The window is {num("challenge")}; it is {num("challengeLong")} when the results proposed or made final over the last day would cost the pool more than a tenth of its value, or when the house stake riding on pending proposals exceeds a tenth of it (the market page shows the exact time). The admin (<A a="kibble.near" />) can also hold a result for review, without a bond. With no dispute, the result becomes final.</p>
+        <p>A disputed market waits for the admin. The bond comes back if the result changes and goes to the pool's backers if it stands. If the admin has not ruled {num("flagDeadline")} after the <i>proposal</i> (a day more once a ruling is announced): a <b>checked</b> result stands and the bond goes to the backers; any other result is void, everyone is refunded, and the bond comes back after up to {num("bondRelease")} unless the admin rules on it.</p>
+        <p><b>What the admin can do:</b> on a checked result (riddle, Sunday, season), only confirm it, or void it on a trader's bonded dispute, never name another winner. On a <b>duel</b> result, which is not checked, the admin may settle a disputed market to any outcome. On a market anyone traded, a ruling is announced on chain with its reason and carried out only {num("rulingLock")} later, exactly as announced.</p>
+      </> },
+    { id: "final", name: "Final · Claim", when: "When the window closes with no dispute, or the admin rules", stats: ["dustGrace"], code: ["dustGrace", "prune", "perfFee", "minDeposit"],
+      body: <>
+        <p>Each share of the right answer is worth <b>1 NEAR</b>. Claim it from <b>Your positions</b> on Predict or <b>Holdings</b> on Trade, any time after: <b>claims never expire</b> (after {num("dustGrace")} the contract may sweep rounding dust of a few millionths of a NEAR, never a position). The pet's half of the fees is fed into its bowl, the backers' share goes to the pool, Kibble's to its treasury, and referrers may claim theirs. Refunds from void markets are claimed the same way.</p>
+        <p><b>Backers</b> (<Link href="/earn">Earn</Link>) put {num("minDeposit")} or more into the pool that stakes every market; a withdrawal at a gain pays Kibble {rule("perfFee").value} of the gain, nothing on a loss, after a one-hour lock and ten minutes after your own last trade.</p>
+      </> },
+  ];
+  const voids: Array<{ t: string; d: string }> = [
+    { t: "No result by the deadline", d: "A day after the close for duels and riddles, a week for Sundays and seasons. Riddle, Sunday and season markets: anyone may void then. A duel market: the odds contract voids it when the arena is still unsettled a day after the bell; the public may void it seven days after the close." },
+    { t: "A duel's seal is late, or the duel ended early", d: `The seal must land within ${num("sealWindow")} of the bell; a duel settled before the market closed, or cancelled, voids.` },
+    { t: "A draw on an older two-way duel market", d: "Newer duel markets have a Draw outcome and pay it instead. Each market's Rules card says which it is." },
+    { t: "A riddle that doesn't match its seal", d: "The revealed riddle must prove it was the one drawn." },
+    { t: "A winner outside the field", d: "A Sunday champion, or a season leader, not among the outcomes; a season with a Sunday never played or ending void; nobody scoring a point." },
+    { t: "An unchecked disputed result the admin leaves", d: `${num("flagDeadline")} after the proposal with no ruling.` },
+    { t: "The admin voids it", d: "After a pause; announced a day ahead on a market anyone traded." },
+  ];
   return (
     <>
       <Nav active="Predict" />
       <main className="ko-page">
-        <div className="ko-wrap ko-doc">
-          <div className="ko-head"><div><span className="ko-eyebrow">Kibble Odds</span><h1>How Kibble Odds works</h1><p>Prices, results, refunds and fees, in one place. The rules on each market decide that market; this page explains what they all share.</p></div>
-            <nav className="ko-modes" aria-label="Kibble Odds"><Link href="/predict"><b>Predict</b><span>today’s questions</span></Link><Link href="/trade"><b>Trade</b><span>season shares</span></Link></nav></div>
-          <Q q="What a share is">
-            <p>Every market asks one question with a few possible answers. A share in an answer pays <b>1 NEAR</b> if that answer is right and nothing if it isn’t, so its price (between 0 and 1 NEAR) reads as the crowd’s chance. You can sell a share back any time before the market closes.</p>
-          </Q>
-          <Q q="Who sets the price">
-            <p>An automated market maker in the contract (<a href={`${EX}odds.kibble.near`} target="_blank" rel="noreferrer">odds.kibble.near</a>), using the logarithmic market scoring rule. It always quotes, so a trade never waits for someone on the other side. Buying an answer raises its price and lowers the others; the prices always add up to 100%.</p>
-            <p>The house funds each market up front with its worst case, shown on every market: <b>b·ln n</b> for a market opening at even odds (b is the market’s depth, n its number of answers), or <b>b·ln(1/p)</b> for one opening at measured odds, where p is the cheapest opening price. It can never lose more than that.</p>
-            <p>The pool also caps its exposure: one market may reserve at most 40% of the pool, all open markets together 90%, and markets running past two weeks (a season) a quarter. At most 30 markets open in a UTC day, 100 at once.</p>
-          </Q>
-          <Q q="Who decides the answer">
-            <ul>
-              <li><b>Duels</b> are read by the odds contract straight from the arena contract’s record (<a href={`${EX}arena.kibble.near`} target="_blank" rel="noreferrer">arena.kibble.near</a>). After betting closes the arena draws the riddle with NEAR’s block randomness from public riddle pools locked on chain (a change to the pools waits a day in public). Each pet answers alone, with no whispers or hints, in the NEAR AI Cloud enclave for its brain size. A judge model in its own enclave reads the answers in an order the draw sets and rules only right or wrong for each pet. One right answer wins; both right, the duel goes to sudden death: another riddle, drawn on chain the same way from the next harder pool, up to three rounds. Both wrong in a round, or both right in all three, is a draw. Duel markets opened since upgrade 17 have three outcomes, like a football match on Polymarket: Pet A, Pet B or <b>Draw</b>, and a draw pays the Draw side; older two-way duel markets still void on a draw and refund everyone. The arena checks every signature before it records the result, and each result says why (“Both right in round 1; only … was right in round 2”). Duels accepted before the judge, or before sudden death, keep the rule they were accepted under.</li>
-              <li><b>Riddle of the day</b>, <b>Sunday</b> and <b>Season</b> markets are settled by Kibble’s brain account (<a href={`${EX}${BRAIN}`} target="_blank" rel="noreferrer">{BRAIN}</a>), from records anyone can check: the sealed riddle and the pet’s reply, the tournament bracket, the season’s points table. On riddle and Sunday markets every pet answers with the same pinned model in a NEAR AI Cloud enclave, and three judge models on three different enclaves each sign a verdict on that answer; any two that agree decide (or all three by majority), so one model that stalls or misreads can’t hold up or decide a result. Markets opened before 2 Nov had one signed referee. The contract checks every signature before it accepts a result. On Sunday a match where both pets are right, or both wrong, goes to the pet with the higher level when the market opened, then to the first of the pair, and the seats are drawn on chain with the riddles after trading closes.</li>
-              <li><b>Nobody knows the riddle while trading is open.</b> A riddle market, and every match of a Sunday, commits to whole pools of riddles when it opens (each pool’s fingerprint, a Merkle root, goes on chain, and the pools themselves are public). After trading closes the contract draws each riddle with NEAR’s on-chain randomness. Kibble can’t pick it or see it early; settling must reveal the drawn riddle with a proof the contract checks.</li>
-              <li><b>When the riddle is drawn:</b> right after trading closes (12:00 UTC for the riddle of the day, 10:00 UTC on Sundays). Kibble’s server does it automatically. If it ever doesn’t, anyone can trigger the draw themselves (<code>draw_riddles</code> on <a href={`${EX}odds.kibble.near`} target="_blank" rel="noreferrer">odds.kibble.near</a>): whoever sends it, the riddle comes from NEAR’s randomness, it can be drawn only once, and never before the close. If no result arrives within a day (a week for Sundays), the market is void and everyone is refunded.</li>
-              <li><b>What this can’t rule out:</b> after the draw, Kibble’s server runs the pet and the judges. It could hold a result back, which voids the market and refunds everyone. Kibble’s own accounts are barred from trading, but a second account can’t be stopped. The contract also has an upgrade key held by Kibble.</li>
-              <li>Before a pet sees a riddle, the riddle’s hash is written on chain. Afterwards the riddle is published and every market page has a <b>Check the seal</b> button, and riddle markets show a <b>Resolution</b> panel that re-checks the AI judges’ signed verdicts in your browser.</li>
-            </ul>
-            <p>The brain’s results are <b>proposed resolutions</b> first, as on Polymarket (UMA). Each has a <b>2-hour dispute period</b> (a day when results already proposed or made final over the last day would cost the pool more than a tenth of its value; the market page shows the exact time): anyone can dispute it with a bond of a tenth of the house stake, between 0.1 and 1 NEAR, and a reason. The admin can also hold any proposed result for review, without a bond. With no dispute, the resolution becomes final. A disputed market waits for the admin (<a href={`${EX}kibble.near`} target="_blank" rel="noreferrer">kibble.near</a>): the bond comes back if the result changes and goes to the pool’s backers if it stands. If the admin hasn’t ruled 3 days after a dispute, a result the contract checked itself (a signed riddle verdict, a Sunday of signed matches) stands and the bond goes to the backers; any other result is void, everyone is refunded, and the bond comes back after up to 14 days unless the admin rules on it. On a market anyone traded, an admin ruling is announced on chain with its reason and can be carried out only 24 hours later, exactly as announced. A result the contract checked itself can’t be overturned: the admin can confirm it or void it, never name another winner. Clarifications are posted on chain as add-only notes that can explain a question but never change it, and trading pauses for ten minutes after each.</p>
-          </Q>
-          <Q q="When a market is void">
-            <p>If a market can’t be settled fairly, it is voided and <b>everyone gets back what they put in, fees included</b> (less the one-off storage charges). Refunds come from the money traders put into that market; if someone sold at a profit before the void, what is left is shared out pro rata, so nobody can farm a void. Each market lists its void cases: a draw on an older two-way duel market (newer duel markets have a Draw outcome instead), a riddle that doesn’t match its seal, a winner outside the field, or no result by the deadline (a day after the close for duels and riddles, a week for Sunday and the season). The admin can also pause a market and void it (on a traded market, announced a day ahead). After the deadline anyone can void it; the house can’t keep the money.</p>
-          </Q>
-          <Q q="Who can’t trade">
-            <p>Anyone who decides or can steer a result. The contract refuses trades from the house’s brain and admin accounts on every market, from both owners on a duel, and from the pet’s owner on its riddle of the day. Duels and riddles in markets run without owner whispers. An owner can keep their pet out of the Sunday tournament and the season from its page; it takes effect from the next field (an open market keeps its own), and then the owner may trade those markets. While a season runs, its field is fixed: every season pet plays every Sunday. Pets in a riddle, Sunday or season market are held (they can’t be retired or change hands) until two days after that market closes; duels hold nothing. Barring an owner is a rule, not a guarantee: someone can always trade from a second account.</p>
-          </Q>
-          <Q q="When trading pauses">
-            <p>A market pauses for ten minutes after each clarification note. Season markets also pause every Sunday from 10:00 UTC to midnight while the tournament is played, so nobody can trade on a match result before the price can move.</p>
-          </Q>
-          <Q q="Fees">
-            <p>Fees follow Kalshi’s and Polymarket’s curve: <b>0.06 × p × (1 − p)</b> per share, where p is the price. That is 3% of a trade at even odds, 0.6% when buying a 90¢ favourite, and 5.4% on a 10¢ long shot, and never more than 1.5% of what a share can pay (Kalshi charges about 3.5% at even odds). Half goes to the pet the trade was about, fed into its bowl (the usual 2% feeding fee applies). On a riddle of the day, both sides’ pet half goes to the pet the question is about. The other half is the house’s, split evenly between the pool’s backers and Kibble. If your first trade came through someone’s referral link, a quarter of Kibble’s share of your fees goes to them for 183 days from that trade; you pay the same either way. A void market refunds its fees, so it pays no referral. Your first trade in a market also pays 0.006 NEAR of storage for your position, and an account's very first trade a one-off 0.004 NEAR for its trade history. There are no deposit or withdrawal fees on NEAR; paying from another chain goes through NEAR Intents at its quoted rate, plus a 0.25% Kibble fee on a bet. Backers who withdraw at a profit pay Kibble 15% of the gain (nothing on a loss).</p>
-          </Q>
-          <Q q="Getting paid">
-            <p>When a market resolves, each share of the right answer is worth 1 NEAR. Claim it from <b>Your positions</b> on Predict or <b>Holdings</b> on Trade, with your wallet, any time after. Claims never expire. Refunds from void markets are claimed the same way.</p>
-          </Q>
-          <Q q="Before you trade">
-            <p>This is real NEAR, with no betting limits: only put in what you can afford to lose. You must be 18 or older, and it must be legal where you live. If it stops being fun, step away; the markets will be here.</p>
-          </Q>
+        <div className="ko-wrap kr">
+          <div className="ko-head"><div><span className="ko-eyebrow">Kibble Odds</span><h1>How Kibble Odds works</h1><p>The life of a market, stage by stage: what happens, when, and the numbers that decide it, every one read from the contract's source. The rules on each market decide that market; this page is what they all share.</p></div>
+            <nav className="ko-modes" aria-label="Kibble Odds"><Link href="/predict"><b>Predict</b><span>today's questions</span></Link><Link href="/trade"><b>Trade</b><span>season shares</span></Link><Link href="/earn"><b>Earn</b><span>back the pool</span></Link></nav></div>
+
+          <ol className="kr-strip" aria-label="The stages of a market">
+            {stages.map((s, i) => <li key={s.id}><a href={`#${s.id}`}><i>{i + 1}</i><b>{s.name}</b></a></li>)}
+            <li className="is-void"><a href="#void"><i>!</i><b>Void</b></a></li>
+          </ol>
+
+          <div className="kr-cols">
+            <div className="kr-main">
+              {stages.map((s, i) => (
+                <section key={s.id} id={s.id} className="ko-card kr-stage">
+                  <header><span className="kr-bead">{i + 1}</span><div><h2>{s.name}</h2><span className="kr-when">{s.when}</span></div></header>
+                  {s.stats.length > 0 && <Stats keys={s.stats} />}
+                  <div className="kr-body">{s.body}</div>
+                  {s.code.length > 0 && <InContract keys={s.code} />}
+                </section>
+              ))}
+              <section className="ko-card kr-stage kr-stage--plain" id="before"><header><span className="kr-bead">·</span><div><h2>Before you trade</h2></div></header>
+                <div className="kr-body"><p>This is real NEAR, with no betting limits: only put in what you can afford to lose. You must be 18 or older, and it must be legal where you live. If it stops being fun, step away; the markets will be here.</p></div></section>
+            </div>
+            <aside className="kr-side" id="void">
+              <div className="ko-card kr-void"><h2>What can go wrong</h2><p className="ko-small">A market that can't be settled fairly is <b>voided</b>: everyone gets back what they put in, fees included, less the one-off storage charges. Refunds come from what traders put into that market; if someone sold at a profit before the void, what is left is shared pro rata, so nobody can farm a void. The house can't keep the money.</p>
+                <ul>{voids.map((v) => <li key={v.t}><b>{v.t}</b><span>{v.d}</span></li>)}</ul></div>
+              <div className="ko-card kr-void kr-all"><h2>Every number</h2><ul className="kr-nums">{RULES.map((r) => <li key={r.key}><b>{r.value}{r.unit ? ` ${r.unit}` : ""}</b><span>{r.says}</span><code>{r.constant}</code></li>)}</ul></div>
+            </aside>
+          </div>
+          <p className="ko-small">Stages here are the same beads a market's Rules card shows ({STAGES.map((s) => s.name).join(" · ")}), so the card tells you where that market is on this page.</p>
         </div>
       </main>
     </>

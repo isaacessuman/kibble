@@ -23,6 +23,8 @@ export const sellFee = (gross: number, shares: number) => (shares > 0 ? FEE_RATE
 export const feePct = (p: number) => FEE_RATE * (1 - p) * 100;
 export { ACCOUNT_CHARGE, positionStorage } from "@/lib/odds-upgrade";
 import { ACCOUNT_CHARGE, positionStorage } from "@/lib/odds-upgrade";
+import { STAGES, stageOf } from "@/lib/odds-stage";
+import { num, rule } from "@/lib/odds-rules";
 import signedOdds from "@content/signed-odds.json";
 import { refFor } from "@/lib/referral-client";
 
@@ -789,8 +791,25 @@ export function Timeline({ m }: { m: Market }) {
 
 const acct = (a: string) => <a href={EXPLORER + a} target="_blank" rel="noreferrer">{a}</a>;
 
-/** The rules, Polymarket/Kalshi style: what decides it, the source, timing, voids, who can't trade. */
+/** The Rules card, design B (Isaac 3 Nov): where this market is on the life every market shares, the
+    three rules that matter at this stage, what happens next and when, and the whole list under "All rules".
+    The stage comes from lib/odds-stage (the same beads as /odds/rules); the numbers from lib/odds-rules. */
 export function Rules({ m, pets }: { m: Market; pets: Record<string, PetMeta> }) {
+  const now = Date.now();
+  const st = stageOf({ kind: m.kind.kind, status: m.status, open: m.open, close_at: ms(m.close_at), final_at: m.final_at ? ms(m.final_at) : null, paused_until: m.paused_until ? ms(m.paused_until) : null, guardian_paused: m.guardian_paused, sealed: m.sealed, proposal: m.proposal ? { at: ms(m.proposal.at), flagged_by: m.proposal.flagged_by } : null }, now);
+  const dueBy = when(latestResolution(m));
+  const checked = m.kind.kind !== "duel";
+  const lines: Record<string, string[]> = {
+    open: [`Buy ${num("minTrade")} or more; sell back any amount worth ${num("minSell")} or the whole position, until the close.`, `Fee ${FEE_RATE} × p × (1 − p) a share: ${+(FEE_RATE * 50).toFixed(1)}% at even odds, less on favourites, more on long shots; half to the pet, half to the house.`, `Trading pauses ${num("notePause")} after a clarification note${m.kind.kind === "season" ? " and every Sunday from 10:00 UTC to midnight" : ""}; a paused market refuses sells too.`],
+    paused: ["No trades, buying or selling, while the pause lasts.", `Pauses: ${num("notePause")} after a note, Sunday play on season markets, or the admin's hold.`, "Prices can't move during a pause: nobody trades on news first."],
+    closed: [m.kind.kind === "duel" ? `The arena must seal the riddle within ${num("sealWindow")} of the bell, or this market voids.` : "The riddle pools were committed at the open; the draw comes from NEAR's randomness, and anyone may trigger it after the close.", `No result by ${dueBy} and the market voids: everyone is refunded, fees included.`, "Shares can't be sold now; they pay 1 NEAR each if right."],
+    drawn: [m.kind.kind === "duel" ? "Each pet answers alone in its enclave; a judge model rules right or wrong in an order the draw set; sudden death up to three rounds." : "Every pet answers with the pinned model in an enclave; three judge models sign verdicts and any two that agree decide.", `A result must be proposed by ${dueBy}, or the market voids.`, "Check the seal on this page once the riddle is revealed."],
+    dispute: [`Anyone (but the brain and the admin) may dispute with a bond of a tenth of the house stake, ${num("bondMin")} to ${num("bondMax")}, and a reason.`, checked ? "This result was checked by the contract itself (signed verdicts): the admin can confirm it, or void it on a bonded dispute, never pick another winner." : "A duel result is read from the arena, not checked by this contract: on a dispute the admin may settle to any outcome, announced a day ahead.", `No dispute by the time shown and the result is final.`],
+    disputed: [`The admin rules; a ruling on a traded market is announced on chain and carried out ${num("rulingLock")} later, exactly as announced.`, `No ruling ${num("flagDeadline")} after the proposal: ${checked ? "the checked result stands and the bond goes to the backers." : "the market voids, everyone is refunded, and the bond comes back after up to " + num("bondRelease") + "."}`, "The bond comes back if the result changes; to the pool's backers if it stands."],
+    final: ["Each share of the right answer is worth 1 NEAR. Claim from Your positions; claims never expire.", "The pet's half of the fees is fed into its bowl; the backers' and Kibble's shares are paid out.", "Referrers may claim their quarter of Kibble's share now."],
+    void: ["Everyone gets back what they put in, fees included, less the one-off storage charges.", "If some traders sold at a profit before the void, refunds are shared pro rata from what is left.", "Claim the refund from Your positions; it never expires."],
+  };
+
   const s = subject(m, pets);
   const k = m.kind;
   const resolves = k.kind === "duel" ? <>This market resolves to the pet the arena contract records as the winner of duel #{k.duel_id}{m.outcomes.includes("draw") ? ", or to Draw when the arena records a draw" : ""}. After betting closes the arena draws the riddle with NEAR&rsquo;s block randomness from public pools locked on chain, so nobody can know it while trading is open. Each pet answers alone, with no owner whispers, in the enclave for its brain size. A judge model reads the answers in an order the draw sets and rules each one only right or wrong. One right answer wins; if both are right, the duel goes to sudden death: another riddle, drawn on chain the same way from the next harder pool, judged the same way, up to three rounds. If both are wrong in a round, or both right in all three, the duel is a draw{m.outcomes.includes("draw") ? <>, and this market resolves to <b>Draw</b></> : " and this market is void"}. Duels accepted earlier keep their rule: from 30 Oct two right answers went to a coin flip from the draw, before that a referee picked the better answer.</>
@@ -803,20 +822,29 @@ export function Rules({ m, pets }: { m: Market; pets: Record<string, PetMeta> })
     : k.kind === "tournament" ? "a champion outside this field, or no result within a week"
     : "one of its Sundays ending void (a Sunday never played voids too), no pet scoring any points, or no result within a week of the season’s end";
   const barred = k.kind === "duel" ? "the two pets’ owners and the house" : k.kind === "riddle" ? `${s?.name ?? "the pet"}’s owner and the house` : "the owners of the pets in it and the house";
+  const onIdx = st.at;
   return (
-    <div className="ko-card ko-rules">
-      <span className="ko-lbl">Rules</span>
-      <p>{resolves}</p>
-      <dl className="ko-dl">
-        <dt>Resolution source</dt><dd>{source}</dd>
-        <dt>Void</dt><dd>On {voids}. Everyone gets back what they put in, fees included, less the one-off storage charges (0.006 NEAR for a first position in a market, 0.002 on markets before 25 Oct, and 0.004 on an account's very first trade); if some traders already sold at a profit, refunds are shared pro rata from what is left.</dd>
-        <dt>Settling</dt><dd>{k.kind === "duel" ? "The arena contract settles the duel only on signed proofs: each pet’s answer signed by its brain size’s enclave, and the judge’s ruling signed by its own. It checks every signature and records why the duel went as it did (for example “Both right in round 1; only … was right in round 2”). The odds contract reads that record itself. The result is proposed and can be disputed for 2 hours (a day when results proposed or made final over the last day would cost the pool more than a tenth of its value; the exact time is shown above), like every market." : <>The brain posts a proposed resolution. After a 2-hour dispute period with no dispute it is final (a day when results proposed or made final over the last day would cost the pool more than a tenth of its value; the exact time is shown above). Anyone can dispute it in that time with a bond of a tenth of the house stake, at least 0.1 NEAR and at most 1 NEAR (returned if the result changes; paid to the pool&rsquo;s backers if it stands); a disputed market is settled by the admin, {acct(ADMIN)}, who can also hold any proposed result for review without a bond. If the admin hasn&rsquo;t ruled 3 days after a dispute, a result the contract checked itself (a signed riddle verdict, a Sunday of signed matches) stands and the bond goes to the backers; any other result is void and everyone is refunded. On a market anyone traded, an admin ruling is announced on chain with its reason a day before it can be carried out. On a result the contract checked itself, the admin can only confirm it or void it, never name another winner.</>}</dd>
-        <dt>Can’t trade it</dt><dd>{barred}; the contract refuses them.{m.barred?.length ? ` (${m.barred.join(", ")})` : ""}</dd>
-        <dt>Opening odds</dt><dd>New markets open at measured odds: for riddles and Sundays, how often the pinned model cracks a riddle and how its matches split (draws included), judged the same way; for duels, each brain&rsquo;s measured rate. Older markets opened at even odds. Every outcome starts at 2% at least, 5% in a two-way market.</dd>
-        <dt>Fees</dt><dd>{FEE_RATE} × p × (1 − p) per share, half to the pet and half to the house (split evenly between the pool&rsquo;s backers and Kibble): {+(FEE_RATE * 50).toFixed(1)}% of a trade at even odds, less on favourites, more on long shots.</dd>
-        <dt>Pays</dt><dd>1 NEAR for each share of the right answer, claimable any time after: claims never expire.</dd>
-        <dt>House risk</dt><dd>At most {nearFmt(yocto(m.max_house_loss))} NEAR on this market (b·ln n at even odds, b·ln(1/p) from the cheapest opening price otherwise), set aside when it opened.</dd>
-      </dl>
+    <div className="ko-card ko-rules ko-rules--b">
+      <div className="ko-rules__top"><span className="ko-lbl">Rules</span><span className={`ko-rules__now is-${st.key}`}>{st.label}</span></div>
+      <ol className="ko-beads" aria-label="Where this market is">
+        {STAGES.map((b, i) => <li key={b.key} className={i < onIdx ? "is-done" : i === onIdx ? `is-on ${st.key === "void" ? "is-void" : ""}` : ""}><i /><span>{i === 5 && st.key === "void" ? "Void" : b.name}</span></li>)}
+      </ol>
+      <ul className="ko-rules__lines">{(lines[st.key] ?? lines.open).map((t) => <li key={t}>{t}</li>)}</ul>
+      {st.next && <div className="ko-rules__next"><span className="ko-lbl">What happens next</span><b>{st.next.what}{st.next.at ? ` · ${when(st.next.at)}` : ""}</b>{st.next.at && st.next.at > now && <span className="ko-small">in {left(String(BigInt(st.next.at) * 1_000_000n))}</span>}</div>}
+      <details className="ko-rules__all">
+        <summary>All rules for this market</summary>
+        <p>{resolves}</p>
+        <dl className="ko-dl">
+          <dt>Resolution source</dt><dd>{source}</dd>
+          <dt>Void</dt><dd>On {voids}. Everyone gets back what they put in, fees included, less the one-off storage charges ({num("positionStorage")} for a first position in a market, 0.002 on markets before 25 Oct, and {num("accountStorage")} on an account's very first trade); if some traders already sold at a profit, refunds are shared pro rata from what is left.{m.kind.kind === "duel" ? " The public may void a duel market only seven days after the close; before that the odds contract voids it itself when the arena is still unsettled a day after the bell." : " After the deadline anyone may void it."}</dd>
+          <dt>Settling</dt><dd>{m.kind.kind === "duel" ? "The arena settles the duel only on signed proofs: each pet's answer signed by its brain size's enclave, the judge's ruling signed by its own. The odds contract reads that record; it does not re-check it, so a disputed duel result is the admin's to settle." : "Kibble's brain posts the result with the judges' signed verdicts and the contract checks every signature itself: a checked result can be confirmed, or voided on a bonded dispute, never changed to another winner."} The result is proposed and can be disputed for {num("challenge")} ({num("challengeLong")} when results proposed or made final over the last day, or the stake riding on pending proposals, exceed a tenth of the pool; the exact time is shown above) with a bond of a tenth of the house stake, {num("bondMin")} to {num("bondMax")}. The admin has {num("flagDeadline")} from the proposal to rule, announced {num("rulingLock")} ahead on a traded market.</dd>
+          <dt>Can't trade it</dt><dd>{barred}; the contract refuses them.{m.barred?.length ? ` (${m.barred.join(", ")})` : ""}</dd>
+          <dt>Opening odds</dt><dd>New markets open at measured odds: for riddles and Sundays, how often the pinned model cracks a riddle and how its matches split (draws included), judged the same way; for duels, each brain's measured rate. Older markets opened at even odds. Every outcome starts at {rule("minOpen").value} at least, {rule("minOpenTwo").value} in a two-way or duel market.</dd>
+          <dt>Fees</dt><dd>{FEE_RATE} × p × (1 − p) per share, half to the pet and half to the house (split evenly between the pool's backers and Kibble): {+(FEE_RATE * 50).toFixed(1)}% of a trade at even odds, less on favourites, more on long shots. Buys are {num("minTrade")} at least; partial sells {num("minSell")}.</dd>
+          <dt>Pays</dt><dd>1 NEAR for each share of the right answer, claimable any time after: claims never expire.</dd>
+          <dt>House risk</dt><dd>At most {nearFmt(yocto(m.max_house_loss))} NEAR on this market (b·ln n at even odds, b·ln(1/p) from the cheapest opening price otherwise), set aside when it opened.</dd>
+        </dl>
+      </details>
       <span className="ko-small">The rules decide, not the title. <a href="/odds/rules">How Kibble Odds works</a></span>
     </div>
   );
