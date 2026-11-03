@@ -74,6 +74,8 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     const message = e instanceof Error ? e.message : "The pocket did not answer";
     if (/hash this transaction differently/.test(message)) return NextResponse.json({ error: message }, { status: 409 });
     if (/owner|permission/.test(message)) return NextResponse.json({ error: message.slice(0, 200) }, { status: 403 });
+    // the pocket's own answers (too little USDC, Base refusing, a revert, not yet mined) are shown as they are
+    if (/pocket holds|would refuse|reverted|not yet mined/.test(message)) return NextResponse.json({ error: message.slice(0, 240) }, { status: 409 });
     console.error("pocket", message.slice(0, 500));
     return NextResponse.json({ error: "The pocket did not answer. Try again in a moment." }, { status: 500 });
   }

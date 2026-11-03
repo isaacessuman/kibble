@@ -120,7 +120,7 @@ export default async function Landing() {
 
       <section className="wrap stack" style={{ paddingTop: 56, paddingBottom: 72, gap: 24 }}>
         <div className="kb-film-head">
-          <span className="kb-film-head__eyebrow">Two minutes in Kibble Town</span>
+          <span className="kb-film-head__eyebrow">Two minutes in Kibble Harbour</span>
           <h2 className="display-lg" style={{ margin: 0 }}>What a pet can do.</h2>
           <ul className="kb-film-head__scenes" aria-label="What the film shows">
             {FILM_SCENES.map(([name, tone]) => <li key={name} className={`kb-film-head__scene kb-film-head__scene--${tone}`}>{name}</li>)}
@@ -159,7 +159,7 @@ export default async function Landing() {
           <PlayHead eyebrow="Live right now" tone="mint" id="live-title" title="The town square, right now." sub="Read from the chain every time the page loads." />
           <div className="kb-square kb-rv">
             {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img className="kb-square__map" src="/town/map.webp" alt="The Kibble Town map" loading="lazy" />
+            <img className="kb-square__map" src="/town/map.webp" alt="The Kibble Harbour map" loading="lazy" />
             {PINS.map(([x, y, c, d]) => (
               <span key={`${x}-${y}`} className="kb-pin" style={{ left: `${x}%`, top: `${y}%`, ["--pin" as string]: c, ["--pin-delay" as string]: `${d}s` }} aria-hidden="true"><span /></span>
             ))}
@@ -203,7 +203,7 @@ export default async function Landing() {
               ))}
             </div>
           </div>
-          <div style={{ alignSelf: "center" }}><Button size="lg" href="/town">Visit Kibble Town</Button></div>
+          <div style={{ alignSelf: "center" }}><Button size="lg" href="/town">Visit Kibble Harbour</Button></div>
         </section>
       )}
 
@@ -222,8 +222,12 @@ export default async function Landing() {
               <span className="kb-receipt__ok">signed</span>
             </div>
             <ReceiptRow k="Model" v={lastReply?.model ?? "Qwen/Qwen3.8-27B"} />
-            <ReceiptRow k="Enclave" v="Intel TDX + NVIDIA TEE" />
-            <ReceiptRow k="Signature" good v={lastReply?.verified && lastReply.signing_address ? `verified · ${lastReply.signing_address.slice(0, 6)}…${lastReply.signing_address.slice(-4)}` : lastReply?.signing_address ? `signed · ${lastReply.signing_address.slice(0, 6)}…` : "signed by the enclave"} />
+            <ReceiptRow k="Enclave" v="what NEAR AI Cloud attests: Intel TDX, NVIDIA TEE" />
+            {lastReply?.signing_address ? (
+              <ReceiptRow k="Signature" good={!!lastReply.verified} v={`${lastReply.verified ? "verified" : "signed, not yet verified"} · ${lastReply.signing_address.slice(0, 6)}…${lastReply.signing_address.slice(-4)}`} />
+            ) : (
+              <ReceiptRow k="Signature" v="no reply loaded yet" />
+            )}
             <ReceiptRow k="Cost" v={`-${thoughtNear(hero?.level ?? 1)} NEAR${hero ? ` · ${hero.name}'s last reply` : ""}`} />
           </div>
         </div>

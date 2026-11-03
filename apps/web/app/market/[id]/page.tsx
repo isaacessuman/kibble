@@ -5,6 +5,7 @@ import { livePet } from "@/lib/live";
 import { allListings, bookOf, MARKET, marketStats, matches, offersFor, statOffers } from "@/lib/market";
 import { ledgerOf } from "@/lib/ledger";
 import { ratingOf } from "@/lib/elo";
+import { getArenaSaleFeeBps } from "@/lib/arena";
 import { getPetView, near, PETS } from "@/lib/near";
 import { validPetId } from "@/lib/ratelimit";
 import { StallClient } from "./stall-client";
@@ -23,7 +24,7 @@ export async function generateMetadata({ params }: { params: Promise<{ id: strin
 export default async function Stall({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   if (!validPetId(id)) notFound();
-  const [pet, view, listings, offers, wanted, stats, hold, ledger, skill] = await Promise.all([livePet(id), getPetView(id), allListings(), offersFor(id), statOffers(), marketStats(), (near().view(PETS, "market_hold_of", { pet_id: id }) as Promise<string | null>).catch(() => null), ledgerOf(id).catch(() => null), ratingOf(id).catch(() => null)]);
+  const [pet, view, listings, offers, wanted, stats, hold, ledger, skill, arenaFeeBps] = await Promise.all([livePet(id), getPetView(id), allListings(), offersFor(id), statOffers(), marketStats(), (near().view(PETS, "market_hold_of", { pet_id: id }) as Promise<string | null>).catch(() => null), ledgerOf(id).catch(() => null), ratingOf(id).catch(() => null), getArenaSaleFeeBps()]);
   const heldUntil = hold && BigInt(hold) / 1_000_000n > BigInt(Date.now()) ? Number(BigInt(hold) / 1_000_000n) : null;
   if (!pet || !view) notFound();
   const book = bookOf(view as typeof view & { savings?: string }).toString();
@@ -40,6 +41,7 @@ export default async function Stall({ params }: { params: Promise<{ id: string }
         live={stats !== null}
         market={MARKET}
         fees={stats?.config ?? null}
+        arenaFeeBps={arenaFeeBps}
         heldUntil={heldUntil}
         skill={skill}
         past={ledger ? { owners: ledger.owners.map((o) => ({ owner: o.owner, since: o.since, how: o.how })), totals: ledger.totals } : null}

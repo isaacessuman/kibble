@@ -8,7 +8,7 @@
 .ad-nursery{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:32px;align-items:center;padding-top:28px}
 .ad-nursery__text{display:flex;flex-direction:column;gap:12px;min-width:0}
 .ad-nursery__text h1{margin:0;text-wrap:balance}
-.ad-nursery__text h1 em{font-style:normal;color:var(--kibble)}
+.ad-nursery__text h1 em{font-style:normal;color:var(--kibble-text)}
 .ad-nursery__text p{margin:0;max-width:46ch}
 .ad-steps{list-style:none;margin:6px 0 0;padding:0;display:flex;gap:8px;flex-wrap:wrap}
 .ad-steps li{display:flex;align-items:center;gap:8px;padding:6px 14px 6px 6px;border-radius:999px;background:var(--cream-100);border:1px solid var(--cream-200);font-weight:800;color:var(--ink-soft)}

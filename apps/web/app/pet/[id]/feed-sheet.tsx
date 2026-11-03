@@ -3,7 +3,7 @@
 import { useEffect, useState, useRef } from "react";
 import { paidToken, rememberPaid } from "@/lib/chat-auth";
 import { newClaim } from "@/lib/claim-code";
-import { useWallet, describeTxError } from "@/lib/wallet";
+import { useWallet, describeTxError, nearToYocto } from "@/lib/wallet";
 import QRCode from "qrcode";
 import { Badge, Button, Strip } from "@/components/kibble";
 
@@ -17,7 +17,17 @@ const PETS = "pets.kibble.near";
 const WALLET_AMOUNTS = ["0.1", "0.25", "0.5", "1"];
 const USD_AMOUNTS = [1, 2, 5];
 
+/** The contract's feed fee in basis points (2% unless the admin changed it); 200 until the page has asked. */
+function useFeeBps() {
+  const [bps, setBps] = useState(200);
+  useEffect(() => { fetch("/api/feed/fee").then((r) => r.json()).then((j: { bps?: number }) => { if (typeof j.bps === "number") setBps(j.bps); }).catch(() => undefined); }, []);
+  return bps;
+}
+const pct = (bps: number) => `${(bps / 100).toLocaleString("en", { maximumFractionDigits: 2 })}%`;
+const afterFee = (n: number, bps: number) => (n * (10_000 - bps)) / 10_000;
+
 export function FeedSheet({ petId, petName, onClose, onFed }: { petId: string; petName: string; onClose: () => void; onFed: () => void }) {
+  const feeBps = useFeeBps();
   const [tab, setTab] = useState<"wallet" | "chain">("wallet");
   const closeRef = useRef<HTMLButtonElement>(null);
   useEffect(() => {
@@ -41,14 +51,14 @@ export function FeedSheet({ petId, petName, onClose, onFed }: { petId: string; p
           <button type="button" className={`tab ${tab === "wallet" ? "tab--on" : ""}`} onClick={() => setTab("wallet")}>NEAR wallet</button>
           <button type="button" className={`tab ${tab === "chain" ? "tab--on" : ""}`} onClick={() => setTab("chain")}>Another chain</button>
         </div>
-        {tab === "wallet" ? <WalletTab petId={petId} petName={petName} onFed={onFed} /> : <ChainTab petId={petId} petName={petName} onFed={onFed} />}
-        <span className="small muted">{tab === "wallet" ? "2% of every feed goes to Kibble's treasury, which pays for storage and sponsored adoptions." : "From another chain there are two fees: Kibble's 2% on the swap (shared with 1-Click), then the usual 2% when the NEAR reaches the bowl. About 4% in all; the amount shown already takes both off."}</span>
+        {tab === "wallet" ? <WalletTab petId={petId} petName={petName} onFed={onFed} feeBps={feeBps} /> : <ChainTab petId={petId} petName={petName} onFed={onFed} feeBps={feeBps} />}
+        <span className="small muted">{tab === "wallet" ? `${pct(feeBps)} of every feed goes to Kibble's treasury, which pays for storage and sponsored adoptions. A first feed from a new wallet also sets aside 0.001 NEAR for its record.` : `From another chain there are two fees: Kibble's 2% on the swap (shared with 1-Click), then the usual ${pct(feeBps)} when the NEAR reaches the bowl. The amount shown already takes both off.`}</span>
       </div>
     </div>
   );
 }
 
-function WalletTab({ petId, petName, onFed }: { petId: string; petName: string; onFed: () => void }) {
+function WalletTab({ petId, petName, onFed, feeBps }: { petId: string; petName: string; onFed: () => void; feeBps: number }) {
   const [amount, setAmount] = useState("0.25");
   const wallet = useWallet(); // the one connection for the whole app; it remembers you between pages
   const account = wallet.account;
@@ -69,12 +79,12 @@ function WalletTab({ petId, petName, onFed }: { petId: string; petName: string; 
     setBusy(true);
     setMsg({ tone: "chain", text: "Confirm the transaction in your wallet" });
     try {
-      const yocto = (BigInt(Math.round(Number(amt) * 1e6)) * 10n ** 18n).toString();
+      const yocto = nearToYocto(Number(amt));
       // the claim ties this feed to this browser: the feeder may then talk to the pet, as a cross-chain feeder can
       const claim = await newClaim();
       const out = (await wallet.call(PETS, "feed", { pet_id: petId, claim: claim.code }, yocto, "30000000000000")) as { transaction?: { hash?: string }; transaction_outcome?: { id?: string } } | undefined;
-      // what lands in the bowl: the feed less its 2% (and a tiny one-off storage charge on a first feed)
-      setMsg({ tone: "money", text: `About ${(Number(amt) * 0.98).toFixed(3)} NEAR of kibble arrived (2% went to Kibble's treasury). ${petName} is eating.` });
+      // what lands in the bowl: the feed less the contract's fee (and 0.001 NEAR set aside on a wallet's first feed)
+      setMsg({ tone: "money", text: `About ${afterFee(Number(amt), feeBps).toFixed(3)} NEAR of kibble arrived (${pct(feeBps)} went to Kibble's treasury). ${petName} is eating.` });
       onFed();
       const hash = out?.transaction?.hash ?? out?.transaction_outcome?.id;
       if (hash) paidToken(petId, hash, claim.secret).catch(() => undefined); // the feed stands either way
@@ -109,7 +119,7 @@ function WalletTab({ petId, petName, onFed }: { petId: string; petName: string; 
   );
 }
 
-function ChainTab({ petId, petName, onFed }: { petId: string; petName: string; onFed: () => void }) {
+function ChainTab({ petId, petName, onFed, feeBps }: { petId: string; petName: string; onFed: () => void; feeBps: number }) {
   const [toks, setToks] = useState<Tok[]>([]);
   const [tok, setTok] = useState<Tok | null>(null);
   const [usd, setUsd] = useState(2);
@@ -194,7 +204,7 @@ function ChainTab({ petId, petName, onFed }: { petId: string; petName: string; o
           <button type="button" className="tab" onClick={() => navigator.clipboard?.writeText(quote.depositAddress).catch(() => {})}>Copy</button>
         </div>
         <div className="row small" style={{ justifyContent: "space-between" }}>
-          <span className="muted">{petName} gets about <span className="num" style={{ color: "var(--mint)" }}>{(Number(quote.amountOutFormatted) * 0.98).toFixed(3)} NEAR</span> (${(Number(quote.amountOutUsd) * 0.98).toFixed(2)}) of kibble</span>
+          <span className="muted">{petName} gets about <span className="num" style={{ color: "var(--mint)" }}>{afterFee(Number(quote.amountOutFormatted), feeBps).toFixed(3)} NEAR</span> (${afterFee(Number(quote.amountOutUsd), feeBps).toFixed(2)}) of kibble</span>
           <Badge tone="chain">NEAR Intents</Badge>
         </div>
         <Strip tone={status === "SUCCESS" ? "money" : status && /FAIL|REFUND|INCOMPLETE/.test(status) ? "warn" : "chain"} busy={!!status && !/SUCCESS|FAIL|REFUND|INCOMPLETE/.test(status)}>

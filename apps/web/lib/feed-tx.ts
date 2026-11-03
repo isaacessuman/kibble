@@ -40,7 +40,7 @@ export async function finalTx(txHash: string): Promise<FinalTx | null> {
 }
 
 /** The fee the pets contract takes from a feed, in basis points; an unread config counts as a high one. */
-const feedFeeBps = () => cached("pets:feed-fee-bps", 3_600_000, async () => Number(((await near().view(PETS, "get_config", {})) as { feed_fee_bps?: number } | null)?.feed_fee_bps ?? 200)).catch(() => 500);
+export const feedFeeBps = () => cached("pets:feed-fee-bps", 3_600_000, async () => Number(((await near().view(PETS, "get_config", {})) as { feed_fee_bps?: number } | null)?.feed_fee_bps ?? 200)).catch(() => 500);
 
 /** After paidSession: when the feed's own XP lifted the pet a price tier, the session is re-priced at
     the level before the feed (lib/feed-terms.ts). Runs before the token reaches the visitor, so no

@@ -13,7 +13,7 @@ const ODDS = "odds.kibble.near";
 const MIN = 1;
 type Pool = { total_shares: string; value: string; value_low: string; value_high: string; free: string; reserved: string; max_loss_open: string; open_markets: number };
 type Backer = { shares: string; share_ppm: number; deposited: string; withdrawn: string; value_now: string; value: string; pnl: string };
-type Data = { pool: Pool | null; backer: Backer | null; depositShares: string | null; withdrawNear: string | null; apr?: { apr: number; since: string } | null; unlock?: { deposit_at: string; withdraw_at: string } | null };
+type Data = { pool: Pool | null; backer: Backer | null; depositShares: string | null; withdrawNear: string | null; withdrawGross?: string | null; apr?: { apr: number; since: string } | null; unlock?: { deposit_at: string; withdraw_at: string } | null };
 
 const fmt = (y: string | bigint | null | undefined, d = 3) => (y == null ? "–" : yocto(y).toLocaleString("en-US", { minimumFractionDigits: d, maximumFractionDigits: d }));
 /** Rounded down, for amounts a person may type back (shares they hold): never shows more than there is. */
@@ -78,7 +78,9 @@ export function EarnClient() {
   const mineAfter = (backer ? BigInt(backer.shares) : 0n) + newShares;
   const shareAfter = totalAfter > 0n ? Number((mineAfter * 1_000_000n) / totalAfter) : 0;
   const payout = data?.withdrawNear ? BigInt(data.withdrawNear) : 0n;
-  const tooMuch = tab === "withdraw" && payout > free;
+  // the contract refuses when the gross (before the performance fee) exceeds the free pool
+  const gross = data?.withdrawGross ? BigInt(data.withdrawGross) : payout;
+  const tooMuch = tab === "withdraw" && gross > free;
   // the contract's own clock for this account: withdrawals an hour after the last deposit, either way
   // ten minutes after the account's own trade (lp_unlock_at)
   const nsMs = (ns?: string) => (ns ? Number(BigInt(ns) / 1_000_000n) : 0);

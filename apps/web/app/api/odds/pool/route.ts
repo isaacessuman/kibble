@@ -15,18 +15,20 @@ export async function GET(req: Request) {
   const amount = q.get("amount") ?? "";
   const shares = q.get("shares") ?? "";
   try {
-    const [pool, backer, depositShares, withdrawNear, unlock] = await Promise.all([
+    const [pool, backer, depositShares, withdrawNear, withdrawGross, unlock] = await Promise.all([
       poolInfo(),
       ACCOUNT.test(account) ? backerOf(account) : Promise.resolve(null),
       // with the account, the quote counts the 0.003 NEAR kept from a first deposit; an older contract
       // that doesn't know the argument gets the plain quote
       YOCTO.test(amount) && amount !== "0" ? (ACCOUNT.test(account) ? quoteDeposit(amount, account).catch(() => quoteDeposit(amount)) : quoteDeposit(amount)) : Promise.resolve(null),
       YOCTO.test(shares) && shares !== "0" ? quoteWithdraw(shares, ACCOUNT.test(account) ? account : undefined) : Promise.resolve(null),
+      // the same quote before the performance fee: the contract checks this gross amount against the free pool
+      YOCTO.test(shares) && shares !== "0" ? quoteWithdraw(shares) : Promise.resolve(null),
       // before the contract has the view, the page falls back to its general wording
       ACCOUNT.test(account) ? lpUnlockAt(account).catch(() => null) : Promise.resolve(null),
     ]);
     const apr = await klpApr7d(Date.now(), pool).catch(() => null);
-    return NextResponse.json({ pool, backer, depositShares, withdrawNear, apr, unlock }, { headers: { "Cache-Control": "no-store" } });
+    return NextResponse.json({ pool, backer, depositShares, withdrawNear, withdrawGross, apr, unlock }, { headers: { "Cache-Control": "no-store" } });
   } catch (e) {
     return NextResponse.json({ error: e instanceof Error ? e.message.slice(0, 160) : "The pool did not answer" }, { status: 502 });
   }

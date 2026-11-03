@@ -33,8 +33,8 @@ function Shield() {
 
 export type PetHistory = { owners: Array<{ owner: string; since: number; how: string }>; totals: { fed: string; won: string; spent: string; saved: string } };
 
-export function StallClient({ pet, book, savings, listing, offers, wanted, live, market, fees, heldUntil, past, skill = null }: {
-  pet: Pet; book: string; savings: string; listing: MarketListing | null; offers: Offer[]; wanted: Offer[]; live: boolean; market: string; fees: MarketFees | null; heldUntil: number | null; past: PetHistory | null; skill?: PetRating | null;
+export function StallClient({ pet, book, savings, listing, offers, wanted, live, market, fees, arenaFeeBps = 500, heldUntil, past, skill = null }: {
+  pet: Pet; book: string; savings: string; listing: MarketListing | null; offers: Offer[]; wanted: Offer[]; live: boolean; market: string; fees: MarketFees | null; arenaFeeBps?: number; heldUntil: number | null; past: PetHistory | null; skill?: PetRating | null;
 }) {
   const router = useRouter();
   const wallet = useWallet();
@@ -52,8 +52,10 @@ export function StallClient({ pet, book, savings, listing, offers, wanted, live,
   const mult = priceY !== null ? priceToBook(priceY, bookY) : null;
   const usd = (n: number) => money(n * nearUsd());
   const isOwner = !!wallet.account && wallet.account === pet.owner;
-  // the older arena market takes a flat 5% and feeds nothing to the bowl; the new market charges on the premium
-  const s = priceY === null ? null : listing?.venue === "arena" ? { fee: (priceY * 500n) / 10_000n, bowl: 0n, seller: priceY - (priceY * 500n) / 10_000n } : split(priceY, bookY, fees ?? DEFAULT_FEES);
+  // the older arena market takes its config's flat fee (sale_fee_bps, read live) and feeds nothing to the bowl;
+  // the new market charges on the premium
+  const aFee = BigInt(arenaFeeBps);
+  const s = priceY === null ? null : listing?.venue === "arena" ? { fee: (priceY * aFee) / 10_000n, bowl: 0n, seller: priceY - (priceY * aFee) / 10_000n } : split(priceY, bookY, fees ?? DEFAULT_FEES);
   const guaranteeY = (bookY * GUARANTEE) / 100n;
   const allOffers = [...offers, ...wanted].sort((a, b) => (BigInt(b.amount) > BigInt(a.amount) ? 1 : -1));
   const kibblePieces = Math.max(0, Math.min(8, pet.kibble));

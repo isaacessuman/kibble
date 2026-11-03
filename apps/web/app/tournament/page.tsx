@@ -81,7 +81,7 @@ export default async function TournamentPage({ searchParams }: { searchParams: P
               <div className="tn2-board__head">
                 <span>{v.phase === "upcoming" ? ({ seeded: "Seeded by level when the market opened, so the strongest meet late", "draw-pending": "Seats are drawn on chain when trading closes, so these pairs aren't set yet", fixed: "Seats fixed on chain", listed: "The field in its listed order" } as const)[v.seating] : v.phase === "live" ? "Filling in as winners go through" : "Final bracket"}</span>
               </div>
-              <div className="tn2-board__scroll">
+              <div className="tn2-board__scroll" tabIndex={0} aria-label="Bracket, scrolls sideways">
                 <div className="tn2-cols" style={{ gridTemplateColumns: `minmax(var(--col1), 1.3fr) repeat(${v.rounds.length - 1}, minmax(var(--col), 1fr)) 110px`, minWidth: `calc(var(--col1) + ${v.rounds.length - 1} * (var(--col) + 22px) + 132px)` }}>
                   {v.rounds.map((r, ri) => <Column key={r.round} r={r} first={ri === 0} pet={pet} seatOf={seatOf} prices={v.prices} current={cur?.k ?? null} />)}
                   <div className="tn2-cup">

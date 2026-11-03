@@ -378,7 +378,7 @@
 
 /* landing: Headline 2 (huge, orange second half) and an on-brand hackathon tag */
 .kb-home-hero__title{font-size:clamp(50px,8.6vw,128px);line-height:.92;letter-spacing:-.03em;max-width:13ch}
-.kb-home-hero__accent{color:#e2620a}
+.kb-home-hero__accent{color:#b84d08}
 .kb-home-hero__lede{font-size:clamp(17px,1.7vw,23px);line-height:1.5;max-width:54ch}
 .kb-home-hero__copy{gap:24px;padding-top:40px}
 .kb-home-hero__badge{gap:8px;padding:7px 14px 7px 10px;background:rgba(251,247,239,.85);color:#9c3f00;border:1px solid #ecd2b4;box-shadow:0 2px 10px rgba(31,26,46,.05);font-size:13px;font-weight:800;letter-spacing:.02em}
@@ -405,7 +405,7 @@
 .kb-glow{animation:kb-glow 2.4s ease-in-out infinite}
 .kb-print{animation:kb-print 1.4s steps(14) both}
 @supports (animation-timeline: view()){.kb-print{animation-timeline:view();animation-range:entry 10% cover 40%}}
-.kb-accent{color:#e2620a}
+.kb-accent{color:#b84d08}
 
 .kb-play{display:flex;flex-direction:column;gap:32px;padding-top:72px;padding-bottom:72px}
 .kb-play--flush{padding-top:0}
@@ -574,8 +574,8 @@
 .kb-sky{
   /* the sky stays light in both themes, like the landing hero, so everything inside reads on it */
   --cream-000:#fbf7ef;--cream-100:#f3ebdb;--cream-200:#e6dac3;--ink:#1f1a2e;--ink-soft:#5b5470;
-  --kibble:#ff7a1a;--kibble-deep:#9c3f00;--on-kibble:#1f1a2e;--mint:#156f50;--mint-fill:#1f9f73;--mint-soft:#d9f3e7;
-  --lilac:#6b4fd8;--lilac-soft:#ebe5fb;--gold:#7f5600;--gold-fill:#d99a0c;--gold-soft:#fbefcf;
+  --kibble:#ff7a1a;--kibble-deep:#9c3f00;--on-kibble:#1f1a2e;--kibble-text:#c4560a;--mint:#156f50;--mint-fill:#1f9f73;--mint-soft:#d9f3e7;
+  --lilac:#5f45c9;--lilac-soft:#ebe5fb;--gold:#7f5600;--gold-fill:#d99a0c;--gold-soft:#fbefcf;
   --coral:#b22d29;--coral-fill:#d4433f;--coral-soft:#fbe1df;--sky:#1f6aa8;--sky-soft:#dcedfa;--focus:#1f1a2e;
   color-scheme:light;position:relative;overflow:hidden;background:#f6e5d0;color:#1f1a2e;display:flex;flex-direction:column}
 .kb-sky__copy{position:relative;z-index:2;display:flex;flex-direction:column;align-items:center;text-align:center;gap:18px;padding-top:40px;padding-bottom:28px}
@@ -586,7 +586,7 @@
 .kb-sky__eyebrow--coral{background:#fbe1df;color:#b22d29}
 .kb-sky__eyebrow--sky{background:#dcedfa;color:#1f6aa8}
 .kb-sky__title{margin:0;max-width:15ch;font-family:var(--font-display);font-weight:600;font-size:clamp(44px,6.6vw,104px);line-height:.94;letter-spacing:-.025em;color:#1f1a2e;text-wrap:balance}
-.kb-sky__accent{color:#e2620a}
+.kb-sky__accent{color:#b84d08}
 .kb-sky__lede{margin:0;max-width:56ch;font-size:clamp(17px,1.5vw,21px);line-height:1.55;font-weight:600;color:#2b2540}
 .kb-sky__actions{display:flex;flex-wrap:wrap;justify-content:center;align-items:center;gap:10px}
 .kb-sky__band{position:relative;z-index:1;height:320px;margin-top:-36px;-webkit-mask-image:linear-gradient(to bottom,transparent 0%,#000 30%);mask-image:linear-gradient(to bottom,transparent 0%,#000 30%)}
@@ -640,7 +640,7 @@ a.card:hover{translate:0 -4px;box-shadow:0 22px 44px rgba(31,26,46,.14)}
 .kb-petspot:focus-visible{outline:3px solid #ff7a1a;outline-offset:-6px}
 .kb-petspot__ring{position:absolute;left:14%;right:14%;bottom:1%;height:8%;border-radius:50%;background:radial-gradient(closest-side,rgba(255,122,26,.45),transparent);opacity:0;transition:opacity .2s}
 .kb-petspot__bubble{position:absolute;left:50%;top:0;transform:translate(-50%,-100%) scale(.6);opacity:0;white-space:nowrap;padding:10px 16px;border-radius:18px 18px 18px 6px;background:#fbf7ef;border:2px solid #1f1a2e;box-shadow:0 10px 24px rgba(31,26,46,.16);font:inherit;font-weight:800;font-size:clamp(12px,1.1vw,16px);color:#1f1a2e;transition:opacity .2s,transform .25s cubic-bezier(.3,1.6,.5,1);pointer-events:none}
-.kb-petspot__bubble b{color:#e2620a;margin-right:6px}
+.kb-petspot__bubble b{color:#b84d08;margin-right:6px}
 .kb-petspot__heart{position:absolute;left:50%;top:22%;width:22px;height:22px;fill:#ff7a1a;opacity:0;pointer-events:none}
 .kb-petspot--on .kb-petspot__ring{opacity:1}
 .kb-petspot--on .kb-petspot__bubble{opacity:1;transform:translate(-50%,-112%) scale(1)}

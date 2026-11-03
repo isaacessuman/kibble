@@ -93,7 +93,8 @@ export function entriesOf(tx: FnTx, t: number): { entries: Array<[string, Entry]
           const fee = BigInt(str(d.fee) ?? "0");
           const child = (d.child ?? {}) as Record<string, unknown>;
           if (child.id !== undefined) owners.push([String(child.id), { owner: r.receipt.predecessor_id, since: t, how: `born to pets #${d.pet} and #${d.stud}`, hash }]);
-          add(d.pet, { kind: "breed", amount: fee.toString(), dir: -1, note: `Stud fee to pet #${d.stud}` });
+          // paid from the owner's wallet with the breed call, not from this pet's bowl: a note, not a debit
+          add(d.pet, { kind: "breed", amount: fee.toString(), dir: 0, note: `Stud fee to pet #${d.stud}, paid by your owner's wallet` });
           add(d.stud, { kind: "stud", amount: (fee - fee / 10n).toString(), dir: 1, note: `Stud fee from pet #${d.pet} (less Kibble's 10%)` });
           break;
         }
@@ -165,7 +166,8 @@ export async function ledgerOf(petId: string): Promise<PetLedger> {
     totals: {
       fed: sum((e) => e.kind === "fed"),
       won: sum((e) => e.kind === "won" || e.kind === "prize" || e.kind === "stud"),
-      spent: sum((e) => e.dir === -1 && e.kind !== "saved"),
+      // what left the bowl for thoughts, looks, stakes and fees: savings and the retire refund went to the owner, not out
+      spent: sum((e) => e.dir === -1 && e.kind !== "saved" && e.kind !== "retired"),
       saved: sum((e) => e.kind === "saved"),
     },
     at: book.at,

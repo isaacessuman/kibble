@@ -8,7 +8,7 @@
 .br-hero{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.15fr);gap:28px;align-items:center;padding-top:28px}
 .br-hero__text{display:flex;flex-direction:column;gap:14px;min-width:0}
 .br-hero__text h1{margin:0;text-wrap:balance}
-.br-hero__text h1 em{font-style:normal;color:var(--kibble)}
+.br-hero__text h1 em{font-style:normal;color:var(--kibble-text)}
 .br-hero__text p{margin:0;max-width:48ch}
 .br-garden{position:relative;aspect-ratio:16/9;border-radius:36px;overflow:hidden;border:1px solid var(--cream-200);background:var(--cream-100) url(/pets/rooms/garden.webp) center/cover no-repeat}
 .br-garden__pet{position:absolute;bottom:29%;width:21%;height:auto;filter:drop-shadow(0 8px 8px rgba(31,26,46,.18));animation:brBob 3.4s ease-in-out infinite}

@@ -774,7 +774,7 @@ export function TownClient({ pets: cast, total: census }: { pets: Pet[]; total: 
           ref={sceneRef}
           className="tw-scene"
           role="application"
-          aria-label="Kibble Town. Arrow keys move your selected pet; click the ground to send it somewhere, or a building to go there."
+          aria-label="Kibble Harbour. Arrow keys move your selected pet; click the ground to send it somewhere, or a building to go there."
           tabIndex={0}
           onKeyDown={(e) => { interacted.current = true; onKey(e, true); }}
           onKeyUp={(e) => onKey(e, false)}

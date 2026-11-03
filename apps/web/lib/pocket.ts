@@ -102,10 +102,13 @@ export async function prepareUsdcTransfer(petId: string, to: Hex, amountUsdc: st
   const units = BigInt(Math.round(Number(amountUsdc) * 1e6));
   if (units <= 0n) throw new Error("Amount must be more than zero");
   const data = encodeFunctionData({ abi: ERC20, functionName: "transfer", args: [getAddress(to), units] });
+  const balance = await c.readContract({ address: USDC_BASE, abi: ERC20, functionName: "balanceOf", args: [from] });
+  if (units > balance) throw new Error(`The pocket holds ${formatUnits(balance, 6)} USDC, less than ${amountUsdc}`);
   const [nonce, fees, gas, view] = await Promise.all([
     c.getTransactionCount({ address: from, blockTag: "pending" }),
     c.estimateFeesPerGas(),
-    c.estimateGas({ account: from, to: USDC_BASE, data }).catch(() => 80_000n),
+    // a transfer that would revert fails to estimate: that is the answer, not a reason to guess at gas
+    c.estimateGas({ account: from, to: USDC_BASE, data }).catch((e: unknown) => { throw new Error(`Base would refuse this transfer: ${e instanceof Error ? e.message.split("\n")[0].slice(0, 120) : "unknown"}`); }),
     pocketOf(petId),
   ]);
   const tx = {
@@ -136,13 +139,20 @@ export function toRsv(sig: { big_r?: { affine_point?: string }; s?: { scalar?: s
   return { r: `0x${point.slice(2).padStart(64, "0")}`, s: `0x${s.padStart(64, "0")}`, yParity: (sig.recovery_id % 2) as 0 | 1 };
 }
 
-/** Put the signature on the transaction and send it to Base. Returns the transaction hash. */
+/** Put the signature on the transaction, send it to Base and wait for it to be mined. Returns the transaction
+    hash once Base holds it as a success; a reverted transfer (the ETH for gas is still burned) throws. */
 export async function broadcast(tx: Unsigned, rsv: { r: Hex; s: Hex; yParity: 0 | 1 }): Promise<Hex> {
   const signed = serializeTransaction(
     { chainId: tx.chainId, to: tx.to, data: tx.data, value: BigInt(tx.value), nonce: tx.nonce, gas: BigInt(tx.gas), maxFeePerGas: BigInt(tx.maxFeePerGas), maxPriorityFeePerGas: BigInt(tx.maxPriorityFeePerGas), type: "eip1559" },
     { r: rsv.r, s: rsv.s, yParity: rsv.yParity },
   );
-  return client().sendRawTransaction({ serializedTransaction: signed });
+  const c = client();
+  const hash = await c.sendRawTransaction({ serializedTransaction: signed });
+  // Base blocks come every two seconds; a minute is plenty, and a slow one is reported rather than stamped
+  const receipt = await c.waitForTransactionReceipt({ hash, timeout: 60_000, confirmations: 1 }).catch(() => null);
+  if (!receipt) throw new Error(`Sent to Base as ${hash}, not yet mined; look it up before trying again`);
+  if (receipt.status !== "success") throw new Error(`Base reverted the transfer (${hash}); nothing moved but the gas`);
+  return hash;
 }
 
 export type Stamp = { at: number; chain: "base"; txHash: Hex; to: Hex; amount: string; what: string; by: string };

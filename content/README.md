@@ -1,9 +1,9 @@
 # Kibble content
 
-Data the brain service and arena load at runtime. No code here; these files move into the repo on 1 November.
+Data the brain service and arena load at runtime. No code here.
 
 - `personalities.json` — the eight launch personalities. Each has an `id` (stored onchain as `personality_id`), a system `prompt`, voice rules, one sample line per mood, the job types it is best at, and a duel style. `shared_rules` is prepended to every pet's system prompt with the live state block filled in. Rarity weights sum to 100 and are used at mint.
-- `riddles.json` — 52 riddles with canonical answers, accepted variants, difficulty 1–3, and a hint shown after the duel. The last two are about Kibble itself. `referee_prompt` is the system prompt for the referee model (`z-ai/glm-5.3-flash`, Private TEE).
+- `riddles.json` — 148 riddles (48 easy, 51 medium, 49 hard) with canonical answers, accepted variants, difficulty 1–3, and a hint shown after the duel. `referee_prompt` is the system prompt for the referee: a panel of three judge models, each in its own NEAR AI Cloud enclave, each signing a verdict; any two that agree decide (see `/odds/rules` and `judge-panel-calib.json`, the panel's agreement against the first referee over 31 duels).
 
 Rules of thumb when adding more:
 - Personalities must stay kind. Grumpy is dry, never cruel; Cheeky is a menace to itself, not to the owner.

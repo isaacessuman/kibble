@@ -3,7 +3,7 @@
 .my{display:flex;flex-direction:column;gap:22px;padding-top:32px;padding-bottom:72px}
 .my__head{display:flex;justify-content:center;align-items:center;gap:12px 24px;flex-wrap:wrap;text-align:center}
 .my__title{margin:0}
-.my__title em{font-style:normal;color:var(--kibble)}
+.my__title em{font-style:normal;color:var(--kibble-text)}
 .my__who{flex-basis:100%;text-align:center}
 .my__needs{display:flex;align-items:center;gap:12px;width:min(860px,100%);margin:0 auto;padding:8px 18px 8px 8px;border-radius:999px;background:var(--gold-soft);border:1px solid var(--cream-200);color:var(--ink);text-decoration:none;min-height:56px}
 .my__needs img{width:40px;height:40px;border-radius:50%;background:var(--cream-000);object-fit:contain}

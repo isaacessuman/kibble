@@ -75,7 +75,7 @@
 .lb-dot { width: 20px; height: 20px; border-radius: 50%; display: grid; place-items: center; font-style: normal; font-size: 10px; font-weight: 900; color: #fff; }
 .lb-dot--W { background: #2f9e62; } .lb-dot--L { background: #e05d4f; } .lb-dot--D { background: #a9a3b3; }
 .lb-move { font-size: 13px; font-weight: 900; text-align: center; font-variant-numeric: tabular-nums; }
-.lb-move--up { color: #2f9e62; } .lb-move--down { color: #e05d4f; } .lb-move--same { color: var(--ink-soft); }
+.lb-move--up { color: var(--mint); } .lb-move--down { color: var(--coral); } .lb-move--same { color: var(--ink-soft); }
 .lb-move--new { font-size: 11px; color: var(--ink-soft); text-transform: uppercase; letter-spacing: .06em; }
 .lb-visit { padding: 6px 14px; border-radius: 999px; border: 2px solid var(--cream-200); color: var(--ink); text-decoration: none; font-weight: 800; font-size: 14px; }
 @media (max-width: 640px) {

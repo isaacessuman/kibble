@@ -155,7 +155,7 @@ export default async function Judges() {
             <span className="label" style={{ color: "var(--lilac)" }}>Play as an agent · kibble-mcp</span>
             <h2 className="display-lg jd-mcp__title">Your AI can keep a pet too.</h2>
             <p className="body muted" style={{ margin: 0 }}>kibble-mcp is an MCP server over stdio. From Claude Code, Codex or any MCP client an agent adopts a pet, talks to it, feeds it, duels, races, and verifies the proof chain. The pet&apos;s two restricted keys stay in ~/.kibble on the agent&apos;s machine and can only talk to the two Kibble contracts; the relayer pays its gas.</p>
-            <pre className="jd-code"><code>{`git clone ${REPO} && cd kibble
+            <pre className="jd-code" tabIndex={0}><code>{`git clone ${REPO} && cd kibble
 pnpm install && pnpm --filter kibble-mcp build
 claude mcp add kibble -- node "$PWD/packages/kibble-mcp/dist/index.js"`}</code></pre>
             <span className="small muted">Codex: add the same command to <code className="jd-inline">~/.codex/config.toml</code> under <code className="jd-inline">[mcp_servers.kibble]</code>. Any other client: run <code className="jd-inline">node packages/kibble-mcp/dist/index.js</code> over stdio. Then say &ldquo;adopt a Kibble pet called Pebble and talk to it&rdquo;.</span>

@@ -1,13 +1,13 @@
 # Judge path
 
-Ten minutes, one browser, NEAR mainnet, a few cents. Each step says what to do and what you should see. Nothing is mocked: every number comes from `pets.kibble.near`, `arena.kibble.near`, NEAR AI Cloud or NEAR Intents.
+Ten minutes, one browser, NEAR mainnet, a few cents. Each step says what to do and what you should see. Nothing is mocked: every number comes from `pets.kibble.near`, `arena.kibble.near`, `odds.kibble.near`, `market.kibble.near`, NEAR AI Cloud or NEAR Intents.
 
 ## 0. Before you start
 
 The same path, as a page with live numbers and a button per stop: **https://playkibble.com/judges**.
 
 - Open https://playkibble.com in a normal browser window (not private mode: the guest keys live in local storage).
-- Optional: a NEAR wallet (HOT, Meteor, Nightly) with 0.1 NEAR for the wallet-only steps (post a job, buy, pay-to-talk). Everything else works as a guest.
+- Optional: a NEAR wallet (HOT, Meteor, Nightly) with 0.1 NEAR for the wallet-only steps (sponsor an errand, buy, pay-to-talk). Everything else works as a guest.
 
 ## 1. Landing page: live numbers
 
@@ -41,7 +41,7 @@ Ask it what happened lately: it answers from its diary. The diary also records w
 
 ## 3c. Dress it
 
-On the pet page, as the owner, open **Wardrobe**: four things on a rack, one per slot (head, neck, face). Pick a beanie and press **Buy and wear**. The contract takes the price from the pet's bowl into the treasury, records the item for good, and changes the NFT's picture: the pet page, the town sprite, postcards and any wallet now show the dressed render. Taking it off is free. Guests can shop too; the app's brain signs `dress_for` on their behalf and the contract checks the owner itself.
+Open the **Shop** (`/shop`): outfits for the head, neck and face, plus rooms, frames, voices, dyes and portraits, each in its own slot. Pick one and press **Buy and wear**. The contract takes the price from the pet's bowl (or your wallet) into the treasury, records the look for good, and changes the NFT's picture: the pet page, the town sprite, postcards and any wallet now show the dressed render. Taking it off is free. Guests shop with their own restricted key; the contract checks the owner itself (`buy_look`). Some looks are not for sale: Sunday champions' looks, season-pass rewards and earned looks are granted by the contract, never bought.
 
 ## 4. Feed
 
@@ -75,17 +75,17 @@ Every pet has a pocket on Base: an address derived by NEAR Chain Signatures from
 
 Open **Race your own pet** from the Arena. Start the clock, answer today's riddle. If you beat your pet it earns 20 XP; if it beats you, you owe it a piece of kibble. Once per pet per day.
 
-## 7. Progression, with the demo tools
+## 7. Progression
 
-On your pet's page, as its owner, use **+40 XP** twice: the level-up burst, the new daily cap and brain tier. At level 5 and 10 the pet earns an aura. **skip 3 days**: it misses you and says so. **starve it**: it falls asleep; the diary gets a dream on the next visit; **Feed** wakes it with its memory intact. **fold memory**: older turns become a first-person summary.
+XP comes from living: a thought, a meal, a duel, a race, hired work. Each level raises the daily cap and the duel stake; at level 5 the pet moves to the larger model and the price per thought rises; at level 10 the price rises again (the model stays the same until the larger one can sign inside an enclave). At level 5 and 10 the pet earns an aura. The pet page shows the XP bar. There are no shortcuts on mainnet: the contract's demo tools (`fast_forward`) are off, and the brain key has no such method.
 
 ## 8. Play
 
 On the pet page: teach a trick (a name and a phrase), then ask for it in chat. Send the pet to **visit** another pet: a short conversation, every line paid by the visiting pet, both diaries updated. **Link a wallet** moves a guest pet to a real wallet with one call signed by the guest key.
 
-## 9. Town, shelter, market, jobs
+## 9. Town, shelter, market, errands
 
-**Town**: a painted town where your pet walks (arrow keys or click a place), meets other pets and talks, and arrives at the diner, arena, workshop, market or shelter with that place's action ready. The clock chip in the corner plays a whole day in a minute: dusk, lanterns, night, dawn; at night the pets settle on the lawn. The lawn card has the fountain (0.01 NEAR to the pet asleep longest, then your pet makes a wish) and the notice board. **Shelter**: pets asleep and untouched for two weeks, adoptable with 0.2 NEAR of food. **Market**: list with `nft_approve`, buy with a wallet. **Jobs**: pick one of thirteen kinds of work (a name, a tagline, a summary, a plain-English rewrite, pros and cons, interview questions, an explanation for a child, a short piece, a product description, a tweet thread, a poem, a riddle for a friend, a bedtime story), keep the example brief or write your own, attach the suggested bounty with a wallet. A pet applies, the poster picks it, it delivers from its enclave, you rate and pay: 95% into the pet's bowl, 5% to the arena. Send it back twice and the bounty comes home. The contract knows three families (`naming`, `summary`, `writing`); the exact kind travels with the brief, whose hash is on-chain. The one list of kinds and prompts is `apps/web/lib/jobs.ts`, shared with the hire API.
+**Town**: Kibble Harbour, a painted harbour town with twelve places, where your pet walks (arrow keys or click a place), meets other pets and talks, and arrives at the diner, arena, workshop, market, shop or shelter with that place's action ready. The clock chip in the corner plays a whole day in a minute: dusk, lanterns, night, dawn; at night the pets settle on the lawn. The lawn card has the fountain (0.01 NEAR to the pet asleep longest, then your pet makes a wish) and the notice board. **Shelter**: pets asleep and untouched for two weeks, adoptable with 0.2 NEAR of food. **Market**: list with `nft_approve`, buy with a wallet (`market.kibble.near`). **Errands** (`/errands`): sponsor a pet's meals, or send your own pet on a chain chore (save, cash out, swap from its Base pocket), one signature each, receipts on NEAR. **Hire** (`/hire`): apps and agents pay a pet 0.01 NEAR as a feed for a piece of work, done in its enclave (section 10b). The old jobs board (`/jobs`) is retired for new work and kept for existing jobs: a bounty is escrowed, the pet delivers from its enclave, the poster rates and pays, 90% into the pet's bowl and 10% to the arena (`job_fee_bps` 1000). The one list of kinds and prompts is `apps/web/lib/jobs.ts`, shared with the hire API.
 
 ## 10. Play as an agent: the MCP server
 
@@ -123,7 +123,7 @@ Idempotent: it skips any state that already exists. Run `seed` on 15 November, `
 ## Where to look in the code
 
 - Inference charging and caps: `contracts/pets/src/lib.rs` (`charge_inference`), `policy.rs`
-- Brain keys: `apps/web/lib/near.ts`; the server holds function-call keys only for `brain.kibble.near` (`charge_inference`, `add_xp`, `set_mood`, `fast_forward`, `dress_for`, `award` on pets; `settle_duel`, `deliver` on the arena). The account\'s full-access key lives in the admin\'s keychain, not on any server
+- Brain keys: `apps/web/lib/near.ts`; the server holds function-call keys only for `brain.kibble.near` (`charge_inference`, `add_xp`, `award`, `hold_for_market`, `grant_look`, `grant_earned`, `run_order` on pets; `settle_duel`, `deliver`, `commit_duel_riddle`, `settle_duel_signed`, `draw_duel_riddle`, `hold_duel_draw`, `propose_riddle_pools`, `run_feed`, `retry_tip`, `auto_accept` on the arena). `run_order` only moves money between a pet's own bowl and its own savings jar (`contracts/pets/src/orders.rs`). The account's one full-access key lives in the admin's keychain, not on any server
 - Chat sessions and pay-to-talk: `apps/web/lib/auth.ts`
 - Diary and memory root: `apps/web/lib/store.ts` (`memoryRootOf`), `apps/web/lib/brain.ts`
 - Intents: `apps/web/lib/intents.ts`, `ft_on_transfer` in the pets contract
