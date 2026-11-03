@@ -1,13 +1,13 @@
 {
   "pets.kibble.near": {
-    "release": "pets v18: errands, gift_from_bowl, owner signatures for guests (assert_owner_sig), standing orders run by the brain (2 Nov 2026), reproducible build",
-    "code_hash": "FcnQjB7YF7CLnjBAwEBXUgPJFv7oK5Hz1JH62aEozfc7",
-    "build": "cargo near build reproducible-wasm (sourcescan/cargo-near:0.22.0-rust-1.99.1) at 2b451678393e9cde61756e24c6c6af0135154c0b"
+    "release": "pets v18.1: run_order never panics on the jar's minimums, a top-up takes a small jar whole or waits, a sweep under the jar's minimum waits (2 Nov 2026), reproducible build",
+    "code_hash": "6Cbe6SoEH5RHbV9FYBwzFyCR9NK1dNW7NgTdqedXEFi1",
+    "build": "cargo near build reproducible-wasm (sourcescan/cargo-near:0.22.0-rust-1.99.1) at 76b60fc1c0d6a88af98527999c7fe32de04fcacc"
   },
   "arena.kibble.near": {
-    "release": "arena: feed_daily errands, a sitter pet feeds another pet daily from escrow, run_feed / retry_tip / feed_jobs_due (2 Nov 2026), reproducible build",
-    "code_hash": "4WsngUtEqhtcdBctockR7XP2tzFuFpcQikRyZCj9ShCm",
-    "build": "cargo near build reproducible-wasm (sourcescan/cargo-near:0.22.0-rust-1.99.1) at 6bffca77de2e97b20568809f1310e6ab213469f6"
+    "release": "arena: audit follow-ups of 2 Nov (on_feed_done gets 60 Tgas, unstick_job, prune waits for owed tips, errands cost 0.01 NEAR at least) and errands with no sitter (2 Nov 2026), reproducible build",
+    "code_hash": "8D1vrf8Ed6Yna499CdbmssyxQRV7tmBDWESKJzR7wykF",
+    "build": "cargo near build reproducible-wasm (sourcescan/cargo-near:0.22.0-rust-1.99.1) at 8c19ab285a10280a79e61a90614378501e7c5cf5"
   },
   "odds.kibble.near": {
     "release": "odds upgrade 20: a judge never shares its panel's model, a repin keeps a clashing panel's pins (1 Nov 2026), reproducible build",

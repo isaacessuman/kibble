@@ -4803,12 +4803,65 @@ fn v18_runs_a_day_reset_with_the_utc_day() {
 }
 
 #[test]
-#[should_panic(expected = "A new savings jar starts with at least 1 NEAR")]
-fn v18_a_sweep_obeys_the_jar_minimums() {
+fn v18_a_sweep_too_small_to_start_a_jar_waits_without_a_panic() {
     let mut c = setup();
     let id = mint_for(&mut c, alice(), 16 * NEAR / 10);
+    // 0.6 NEAR above keep, but a new jar starts at 1 NEAR: nothing moves, nothing counts, no panic
     sign_orders(&mut c, alice(), 1, &id, ord(None, Some((12 * NEAR / 10, NEAR)), 10 * NEAR, 4, 31 * DAY));
+    assert_eq!(run(&mut c, &id, "sweep", DAY + 1), Some(false));
+    assert_eq!(bowl(&c, &id), 16 * NEAR / 10);
+    assert_eq!(c.savings_of(id.clone()).principal.0, 0);
+    assert_eq!(c.orders_of(id.clone()).unwrap().runs_today, 0);
+    // once the bowl holds enough, the same order sweeps
+    testing_env!(ctx(bob(), NEAR, DAY + 2).build());
+    c.feed(id.clone());
+    assert_eq!(run(&mut c, &id, "sweep", DAY + 3), None, "the save's promise");
+}
+
+#[test]
+fn v18_a_sweep_too_small_for_a_jar_it_has_waits_without_a_panic() {
+    let mut c = setup();
+    let id = mint_for(&mut c, alice(), 4 * NEAR);
+    save_ok(&mut c, alice(), &id, NEAR);
+    // above 2 keep 1, with 2.05 NEAR a day: the first sweep takes the 2 NEAR above keep
+    sign_orders(&mut c, alice(), 1, &id, ord(None, Some((2 * NEAR, NEAR)), 2 * NEAR + NEAR / 20, 4, 31 * DAY));
+    assert_eq!(run(&mut c, &id, "sweep", DAY + 1), None);
+    c.finish_save(&id, 2 * NEAR, true);
+    assert_eq!(bowl(&c, &id), NEAR);
+    // the bowl fills past the line again, but the budget has 0.05 NEAR left: under the 0.1 a save takes
+    testing_env!(ctx(bob(), 3 * NEAR / 2, DAY + 2).build());
+    c.feed(id.clone());
+    assert!(bowl(&c, &id) > 2 * NEAR);
+    assert_eq!(run(&mut c, &id, "sweep", DAY + 3), Some(false));
+    let v = c.orders_of(id.clone()).unwrap();
+    assert_eq!((v.runs_today, v.spent_today.0), (1, 2 * NEAR), "the empty run is not counted");
+    assert_eq!(c.savings_of(id).principal.0, 3 * NEAR, "nothing moved");
+}
+
+#[test]
+#[should_panic(expected = "Today's budget for this pet's orders is spent")]
+fn v18_a_budget_spent_to_the_yocto_still_says_so() {
+    let mut c = setup();
+    let id = mint_for(&mut c, alice(), 10 * NEAR);
+    sign_orders(&mut c, alice(), 1, &id, ord(None, Some((2 * NEAR, NEAR)), NEAR, 4, 31 * DAY));
     run(&mut c, &id, "sweep", DAY + 1);
+    c.finish_save(&id, NEAR, true);
+    run(&mut c, &id, "sweep", DAY + 2);
+}
+
+#[test]
+fn v18_a_sweep_cut_by_locked_food_under_the_jar_minimum_waits_without_a_panic() {
+    let mut c = setup();
+    let id = sponsored_pet(&mut c); // 0.2 NEAR locked, no jar
+    testing_env!(ctx(alice(), NEAR / 20, DAY).build());
+    c.feed(id.clone());
+    let b = bowl(&c, &id);
+    assert!(b > NEAR / 5 && b - locked_food(&id, b) < savings::MIN_JAR, "bowl {}", b);
+    // above 0.102 keep 0.002: the bowl is over the line, but only the 0.049 above the lock is free
+    sign_orders(&mut c, guest(), 0, &id, ord(None, Some((NEAR / 10 + 2 * MIN_FEED, 2 * MIN_FEED)), 10 * NEAR, 4, 31 * DAY));
+    assert_eq!(run(&mut c, &id, "sweep", DAY + 1), Some(false));
+    assert_eq!(bowl(&c, &id), b, "nothing moved");
+    assert_eq!(c.orders_of(id).unwrap().runs_today, 0);
 }
 
 #[test]
@@ -4859,13 +4912,59 @@ fn v18_a_top_up_takes_a_small_jar_whole() {
 }
 
 #[test]
-#[should_panic(expected = "Leave at least 1 NEAR in the jar, or take it all")]
-fn v18_a_top_up_obeys_the_jar_minimum() {
+fn v18_a_top_up_that_would_leave_a_jar_under_one_near_takes_it_whole() {
     let mut c = setup();
     let id = mint_for(&mut c, alice(), 3 * NEAR);
     save_ok(&mut c, alice(), &id, 3 * NEAR / 2);
+    // 1 NEAR of a 1.5 NEAR jar would leave 0.5, which a jar can't keep: the whole 1.5 comes back
     sign_orders(&mut c, alice(), 1, &id, ord(Some((2 * NEAR, NEAR)), None, 5 * NEAR, 4, 31 * DAY));
-    run(&mut c, &id, "jar_top_up", DAY + 1);
+    assert_eq!(run(&mut c, &id, "jar_top_up", DAY + 1), Some(true));
+    let jar = c.savings_of(id.clone());
+    assert_eq!((jar.principal.0, jar.withdrawing.0), (0, 3 * NEAR / 2));
+    let v = c.orders_of(id).unwrap();
+    assert_eq!((v.runs_today, v.spent_today.0), (1, 3 * NEAR / 2), "the whole jar counts against the budget");
+}
+
+#[test]
+fn v18_a_top_up_of_the_whole_jar_over_the_budget_waits_without_a_panic() {
+    let mut c = setup();
+    let id = mint_for(&mut c, alice(), 3 * NEAR);
+    save_ok(&mut c, alice(), &id, 3 * NEAR / 2);
+    // the whole 1.5 NEAR jar is over the 1.2 NEAR budget: nothing moves, nothing counts, no panic
+    sign_orders(&mut c, alice(), 1, &id, ord(Some((2 * NEAR, NEAR)), None, 12 * NEAR / 10, 4, 31 * DAY));
+    assert_eq!(run(&mut c, &id, "jar_top_up", DAY + 1), Some(false));
+    let jar = c.savings_of(id.clone());
+    assert_eq!((jar.principal.0, jar.withdrawing.0), (3 * NEAR / 2, 0));
+    let v = c.orders_of(id.clone()).unwrap();
+    assert_eq!((v.runs_today, v.spent_today.0), (0, 0), "a run that moved nothing is not counted");
+    assert!(c.orders_of(id).is_some(), "the orders stay");
+}
+
+#[test]
+fn v18_a_top_up_leaving_exactly_one_near_takes_only_its_amount() {
+    let mut c = setup();
+    let id = mint_for(&mut c, alice(), 3 * NEAR);
+    save_ok(&mut c, alice(), &id, 2 * NEAR);
+    sign_orders(&mut c, alice(), 1, &id, ord(Some((2 * NEAR, NEAR)), None, 5 * NEAR, 4, 31 * DAY));
+    assert_eq!(run(&mut c, &id, "jar_top_up", DAY + 1), Some(true));
+    let jar = c.savings_of(id);
+    assert_eq!((jar.principal.0, jar.withdrawing.0), (NEAR, NEAR));
+}
+
+#[test]
+fn v18_a_top_up_from_an_older_small_jar_takes_its_amount() {
+    // a jar already under 1 NEAR (made before the minimum) may shrink further, as `unsave` allows
+    let mut c = setup();
+    let id = mint_for(&mut c, alice(), 3 * NEAR);
+    save_ok(&mut c, alice(), &id, NEAR);
+    let mut jar = c.savings.get(&id).cloned().unwrap();
+    jar.principal = NEAR / 2;
+    c.savings.insert(id.clone(), jar);
+    c.savings_book.principal_total -= NEAR / 2;
+    sign_orders(&mut c, alice(), 1, &id, ord(Some((5 * NEAR / 2, NEAR / 5)), None, 5 * NEAR, 4, 31 * DAY));
+    assert_eq!(run(&mut c, &id, "jar_top_up", DAY + 1), Some(true));
+    let jar = c.savings_of(id);
+    assert_eq!((jar.principal.0, jar.withdrawing.0), (3 * NEAR / 10, NEAR / 5));
 }
 
 #[test]
