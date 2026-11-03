@@ -109,7 +109,7 @@
 .tw-yours{font-family:var(--font-body);font-size:10px;font-weight:800;letter-spacing:.06em;text-transform:uppercase;padding:2px 8px;border-radius:999px;background:var(--gold-soft);color:var(--ink)}
 .tw-bowl{position:relative;display:block;height:18px;border-radius:999px;background:var(--cream-200);overflow:hidden}
 .tw-bowl i{position:absolute;left:0;top:0;bottom:0;background:var(--kibble);border-radius:999px}
-.tw-bowl em{position:absolute;inset:0;display:flex;align-items:center;padding-left:8px;font-style:normal;font-family:var(--font-mono,ui-monospace);font-size:11px;font-weight:800;color:var(--ink)}
+.tw-bowl em{position:absolute;left:4px;top:50%;transform:translateY(-50%);display:inline-flex;align-items:center;padding:0 6px;border-radius:999px;background:rgba(251,247,239,.92);font-style:normal;font-family:var(--font-mono,ui-monospace);font-size:11px;line-height:14px;font-weight:800;color:#1f1a2e}
 .tw-mood{flex:none;padding:5px 11px;border-radius:999px;font-size:12px;font-weight:800;text-transform:capitalize;background:var(--mint-soft);color:var(--ink)}
 .tw-mood--coral{background:var(--coral-soft)}.tw-mood--gold{background:var(--gold-soft)}.tw-mood--lilac{background:var(--lilac-soft)}.tw-mood--ink-soft{background:var(--cream-200)}
 .tw-mine{display:flex;gap:6px;flex-wrap:wrap}

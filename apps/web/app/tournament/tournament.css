@@ -159,7 +159,7 @@ a.tn2-slot:hover { border-color: rgba(246, 239, 228, .5); }
 .tn2-trophy__pet { position: absolute; right: 0; bottom: 0; width: 64px; height: 64px; object-fit: contain; filter: drop-shadow(0 4px 6px rgba(60, 30, 0, .2)); }
 .tn2-trophy__q { position: absolute; right: 8px; bottom: 6px; width: 52px; height: 52px; border-radius: 50%; display: grid; place-items: center; background: var(--cream-100); color: var(--ink-soft); font-weight: 900; font-size: 24px; }
 .tn2-trophy small { margin-top: 6px; font-size: 12px; font-weight: 800; color: var(--ink-soft); background: var(--cream-100); border-radius: 999px; padding: 1px 9px; }
-.tn2-trophy--next { opacity: .8; }
+.tn2-trophy--next > :not(small) { opacity: .8; }
 
 /* season calendar, crown and rules */
 .tn2-cal { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
