@@ -152,11 +152,11 @@ export default async function Judges() {
                 <span className="small muted">Kibble Odds runs on its own account, not brain: {oddsBrain.calls.map((c) => `${c.methods.length} method${c.methods.length === 1 ? "" : "s"} on ${c.receiver}`).join(", ") || "no function-call keys"}{oddsBrain.full ? `, plus ${oddsBrain.full} full-access key` : ""}.</span>
               </div>
             )}
-            <div className="jd-ring__key jd-ring__key--full">
+            {brain && <div className="jd-ring__key jd-ring__key--full">
               <span className="jd-ring__glass" aria-hidden="true">🔑</span>
               <b>{fullKeys === 1 ? "One full-access key" : `${fullKeys} full-access keys`} on brain.kibble.near</b>
               <span className="small muted">Kibble&apos;s admin key, kept in a keychain and never on the server. Each contract also has one full-access key held by Kibble, which could upgrade it; the code hashes below show what runs now.</span>
-            </div>
+            </div>}
           </div>
           <div className="jd-builds" aria-label="Contracts and their builds">
             {checks.map((c) => (

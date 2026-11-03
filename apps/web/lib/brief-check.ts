@@ -20,7 +20,7 @@ The brief is between <brief> tags, after the kind of job the poster picked, if a
 /** `kind` is the job kind's label for a named kind, null for the open job. */
 export async function checkBrief(brief: string, kind: string | null = null): Promise<BriefVerdict> {
   const apiKey = process.env.NEAR_AI_API_KEY;
-  if (!apiKey) return { ok: false, reason: "Briefs can't be checked right now. Try again later." };
+  if (!apiKey) return { ok: false, retry: true, reason: "Briefs can't be checked right now. Try again later." };
   try {
     const ai = new OpenAI({ apiKey, baseURL: process.env.NEAR_AI_BASE_URL ?? "https://cloud-api.near.ai/v1", timeout: 20_000, maxRetries: 1 });
     const r = await ai.chat.completions.create({
@@ -35,6 +35,6 @@ export async function checkBrief(brief: string, kind: string | null = null): Pro
     });
     return readVerdict(r.choices[0]?.message?.content ?? "");
   } catch {
-    return { ok: false, reason: "Briefs can't be checked right now. Try again in a minute." };
+    return { ok: false, retry: true, reason: "Briefs can't be checked right now. Try again in a minute." };
   }
 }

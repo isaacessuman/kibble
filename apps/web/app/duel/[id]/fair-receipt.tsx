@@ -56,8 +56,11 @@ export function FairReceipt({ t, duelId, names }: { t: DuelTranscript; duelId: n
       const draws = shown.length ? await checkDraws(duelId, shown).catch(() => shown.map((x) => ({ round: x.round, ok: false, why: "the draw could not be checked right now" }))) : [];
       for (const d of draws) out[`riddle-${d.round}`] = { ok: d.ok, why: d.why };
       const hw = proof?.hardware ?? [];
-      const passed = hw.filter((h) => h.verified).length;
-      out.hardware = hw.length ? { ok: passed === hw.length, why: `${passed} of ${hw.length} signing enclaves pass the hardware attestation (Intel TDX and NVIDIA): Kibble's server check, the one line not run in your browser` } : { ok: false, why: "the hardware check could not be fetched right now" };
+      const passed = hw.filter((h) => h.verified === true).length;
+      const failedHw = hw.filter((h) => h.verified === false).length;
+      // a machine that has rotated out since the duel (verified: null) can't be re-checked now; that isn't a failure
+      const rotatedHw = hw.length - passed - failedHw;
+      out.hardware = hw.length ? { ok: failedHw === 0 && passed > 0, why: `${passed} of ${hw.length} signing enclaves pass the hardware attestation (Intel TDX and NVIDIA)${rotatedHw ? `; ${rotatedHw} ha${rotatedHw === 1 ? "s" : "ve"} rotated out since and can't be re-checked now` : ""}: Kibble's server check, the one line not run in your browser` } : { ok: false, why: "the hardware check could not be fetched right now" };
       out.settled = duel?.status === "settled" && duel.winner === t.referee.winner
         ? { ok: true, why: `arena.kibble.near holds this duel as settled: ${duel.winner === "draw" ? "a draw" : `${duel.winner === "a" ? names.a : names.b} won`}` }
         : { ok: false, why: `the arena holds status ${duel?.status ?? "unknown"}, winner ${duel?.winner ?? "none"}` };

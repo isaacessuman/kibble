@@ -115,7 +115,7 @@ export function ProofStory({ duelId, names, steps, signed, settled, note, pets, 
             {verdict.reason && settled && <p className="pf-lede">{verdict.reason}</p>}
             <p className="pf-lede">Nobody at Kibble, and no owner, picks the winner. Your browser checks each signature against the keys the arena pinned, and each riddle draw against the seed and pool the arena holds, straight from NEAR.</p>
             {note && <p className="pf-lede pf-note">{note}</p>}
-            {signed && <div className="pf-chips">{draws.length > 0 && chip("riddles drawn on chain", finished || drawOk ? drawOk : null)}{chip("answers and rulings signed in enclaves", finished || sigOk ? sigOk : null)}{settled && chip("paid by arena.kibble.near", true)}</div>}
+            {signed && <div className="pf-chips">{draws.length > 0 && chip("riddles drawn on chain", finished || drawOk ? drawOk : null)}{chip("answers and rulings signed in enclaves", finished || sigOk ? sigOk : null)}{settled && chip("settled on arena.kibble.near", true)}</div>}
           </div>
           {signed && (
             <div className="pf-ring-wrap">

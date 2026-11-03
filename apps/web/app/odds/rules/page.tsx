@@ -131,7 +131,7 @@ export default function OddsRules() {
             <aside className="kr-side" id="void">
               <div className="ko-card kr-void"><h2><span className="kr-clay kr-clay--xs" aria-hidden="true">⚠️</span>What can go wrong</h2><p className="ko-small">A market that can't be settled fairly is <b>voided</b>: everyone gets back what they put in, fees included, less the one-off storage charges. Refunds come from what traders put into that market; if someone sold at a profit before the void, what is left is shared pro rata, so nobody can farm a void. The house can't keep the money.</p>
                 <ul>{voids.map((v) => <li key={v.t}><i aria-hidden="true">{v.i}</i><div><b>{v.t}</b><span>{v.d}</span></div></li>)}</ul></div>
-              <div className="ko-card kr-void kr-all"><h2><span className="kr-clay kr-clay--xs" aria-hidden="true">🔢</span>Every number</h2><ul className="kr-nums">{RULES.map((r) => <li key={r.key}><b>{r.value}{r.unit ? ` ${r.unit}` : ""}</b><span>{r.says}</span><code>{r.constant}</code></li>)}</ul></div>
+              <div className="ko-card kr-void kr-all"><h2><span className="kr-clay kr-clay--xs" aria-hidden="true">🔢</span>Every number</h2><ul className="kr-nums" tabIndex={0} aria-label="Every number, scrollable">{RULES.map((r) => <li key={r.key}><b>{r.value}{r.unit ? ` ${r.unit}` : ""}</b><span>{r.says}</span><code>{r.constant}</code></li>)}</ul></div>
             </aside>
           </div>
           <p className="ko-small">Stages here are the same beads a market's Rules card shows ({STAGES.map((s) => s.name).join(" · ")}), so the card tells you where that market is on this page.</p>

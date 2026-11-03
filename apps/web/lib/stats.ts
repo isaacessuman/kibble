@@ -48,10 +48,13 @@ function compact(x: NbTxn): Tx[] {
       const args = parseArgs(a.args);
       // a cross-chain feed arrives as ft_on_transfer, with the pet's number in msg
       const msg = typeof args.msg === "string" ? parseArgs(args.msg) : {};
-      const pet = (args.pet_id ?? msg.pet_id ?? (typeof args.msg === "string" && /^\d+$/.test(args.msg) ? args.msg : undefined)) as string | undefined;
+      // NearBlocks sometimes returns msg escaped twice, so its JSON won't parse: read the pet's number from it
+      const loose = typeof args.msg === "string" ? /pet_id\D{1,6}(\d{1,10})/.exec(args.msg)?.[1] : undefined;
+      const pet = (args.pet_id ?? msg.pet_id ?? loose ?? (typeof args.msg === "string" && /^\d+$/.test(args.msg) ? args.msg : undefined)) as string | undefined;
       return {
         t: Math.floor(Number(x.block_timestamp) / 1e6),
-        from: x.predecessor_account_id,
+        // a meal from another chain arrives from the token contract (wrap.near) on behalf of its sender
+        from: a.method === "ft_on_transfer" && typeof args.sender_id === "string" ? args.sender_id : x.predecessor_account_id,
         m: a.method!,
         // this receipt's own outcome: a failed call inside a successful transaction is a failure
         ok: (x.receipt_outcome?.status ?? x.outcomes?.status) !== false,
@@ -229,7 +232,9 @@ export async function computeStats(now = Date.now()): Promise<Stats> {
   const born = views.filter((v) => v.parents).length;
   const outsidePets = [...owners.values()].filter((o) => !isTeam(o)).length; // owned outside Kibble now
   const meals = rows.filter(isMeal);
-  const outsideMeals = meals.filter((r) => !isTeam(r.from) && r.from !== "intents.near").length;
+  // a meal swapped in from another chain is sent by intents.near (or relayed by wrap.near): who paid on
+  // the other chain isn't known here, so it counts as neither Kibble's nor outside
+  const outsideMeals = meals.filter((r) => !isTeam(r.from) && r.from !== "intents.near" && r.from !== "wrap.near").length;
   const looks = rows.filter(isLook);
   const wk = { pets: series(isMint), thoughts: series((r) => r.m === "charge_inference"), meals: series(isMeal), looks: series(isLook), born: series((r) => r.m === "breed") };
   const oddsWeek = days.map((d) => Math.round((odds.byDay.get(d) ?? 0) * 1000) / 1000);
@@ -277,7 +282,7 @@ export async function computeStats(now = Date.now()): Promise<Stats> {
 
   const treasuries: Treasury[] = [
     { account: "pets.kibble.near", label: "Pets", held: petsTreasury ? toNear(petsTreasury) : NaN, filled: "mint fees, 2% of every meal, every thought's price, 5% of every duel's pot, looks, breeding's cut, the savings fee", spent: "Sunday prizes and treasury awards, withdrawals by kibble.near", extra: acct ? `plus ${(acct / 100_000).toFixed(2)} NEAR locked for the pets' storage (it comes back if data is deleted)` : undefined },
-    { account: "arena.kibble.near", label: "Arena", held: arenaFees ? toNear(arenaFees) : NaN, filled: "10% of the old jobs board's bounties", spent: "withdrawals by kibble.near" },
+    { account: "arena.kibble.near", label: "Arena", held: arenaFees ? toNear(arenaFees) : NaN, filled: "10% of the old jobs board's bounties, a cut of errand tips, and 5% of sales on the arena's old fixed-price listings", spent: "withdrawals by kibble.near" },
     { account: ODDS, label: "Kibble Odds", held: book ? toNear(book.treasury) : NaN, filled: "Kibble's share of trading fees (half the house half)", spent: "referral rewards, withdrawals by kibble.near", extra: book ? `the backers' pool, not Kibble's: ${toNear(book.pool).toFixed(2)} NEAR` : undefined },
     { account: "market.kibble.near", label: "Market", held: market ? toNear(market.fees) : NaN, filled: "5% of a sale's price above the kibble inside (at least 1%)", spent: "withdrawals by kibble.near", extra: market ? `${market.sales} sale${market.sales === 1 ? "" : "s"}, ${toNear(market.volume).toFixed(2)} NEAR in all` : undefined },
   ];

@@ -1,7 +1,7 @@
 /* Kibble Odds. Predict (ko-): the daylight Exchange layout. Trade (kt-): Binance daylight.
    Both are daylight by design and set their own ground; layouts follow the space they have. */
 
-.ko-page,.kt-page{--k-ink:#1f1a2e;--k-soft:#6b6480;--k-line:#ebe5d8;--k-card:#fff;--k-up:#0e9f6e;--k-up-soft:#e3f6ee;--k-dn:#d9364f;--k-dn-soft:#fdecef;color:var(--k-ink)}
+.ko-page,.kt-page{--k-ink:#1f1a2e;--k-soft:#6b6480;--k-line:#ebe5d8;--k-card:#fff;--k-up:#087a54;--k-up-soft:#e3f6ee;--k-dn:#d9364f;--k-dn-soft:#fdecef;color:var(--k-ink)}
 .ko-page{background:#f7f5f0;padding:28px max(16px,4vw) 64px;container:ko/inline-size}
 .ko-wrap{max-width:1240px;margin:0 auto;display:flex;flex-direction:column;gap:20px}
 .ko-card{background:var(--k-card);border:1px solid var(--k-line);border-radius:22px;box-shadow:0 1px 2px rgba(31,26,46,.05),0 12px 32px rgba(31,26,46,.07)}
@@ -126,12 +126,12 @@
 .ko-more button:last-child{border-bottom:0}.ko-more button b{font:600 16px "Fredoka",sans-serif;flex:none}
 
 /* ---------------- Trade: Binance daylight ---------------- */
-.kt-page{--k-up:#2ebd85;--k-dn:#f6465d;--k-ink:#1e2329;--k-soft:#707a8a;--k-line:#eaecef;background:#f5f5f5;padding:6px max(6px,1vw) 40px;container:kt/inline-size}
+.kt-page{--k-up:#0f7d55;--k-dn:#c42a40;--k-ink:#1e2329;--k-soft:#5c6575;--k-line:#eaecef;background:#f5f5f5;padding:6px max(6px,1vw) 40px;container:kt/inline-size}
 .kt-wrap{display:flex;flex-direction:column;gap:6px;max-width:1600px;margin:0 auto}
 .kt-panel{background:#fff;border-radius:10px;overflow:hidden}
 .kt-ticker{display:flex;gap:26px;align-items:center;padding:12px 16px;flex-wrap:wrap}
 .kt-pair{display:flex;gap:10px;align-items:center}.kt-pair img{border-radius:999px;object-fit:cover}
-.kt-pair b{display:block;font-size:18px}.kt-pair em{font-style:normal;font-size:11px;color:#c99400;font-weight:700}
+.kt-pair b{display:block;font-size:18px}.kt-pair em{font-style:normal;font-size:11px;color:#7d5c00;font-weight:700}
 .kt-big b{display:block;font:500 20px "DM Mono",monospace}.kt-big em,.kt-stat em{font-style:normal;font-size:11px;color:var(--k-soft)}
 .kt-stat{display:flex;flex-direction:column}.kt-stat b{font:500 13px "DM Mono",monospace}
 .is-up{color:var(--k-up)}.is-dn{color:var(--k-dn)}
@@ -140,14 +140,14 @@
 .kt-center,.kt-right{display:flex;flex-direction:column;gap:6px;min-width:0}
 .kt-ptitle{padding:10px 12px;font-weight:800;font-size:14px}
 .kt-lrow,.kt-trow,.kt-prow,.kt-hrow{display:grid;grid-template-columns:1fr 1fr 1fr;padding:3px 12px;font:500 12px "DM Mono",monospace;position:relative;align-items:center}
-.kt-lrow i{position:absolute;right:0;top:0;bottom:0}.kt-lrow i.is-dn{background:#f6465d1f}.kt-lrow i.is-up{background:#2ebd851f}
+.kt-lrow i{position:absolute;right:0;top:0;bottom:0}.kt-lrow i.is-dn{background:#c42a401f}.kt-lrow i.is-up{background:#0f7d551f}
 .kt-lrow span{position:relative}.kt-lrow span:not(:first-of-type),.kt-trow span:not(:first-child){text-align:right}
 .kt-lhead{color:var(--k-soft);font-family:"Nunito",sans-serif;font-size:11px}
 .kt-mid{display:flex;gap:8px;align-items:baseline;padding:8px 12px}.kt-mid b{font:500 20px "DM Mono",monospace;color:var(--k-up)}.kt-mid span{font-size:12px;color:var(--k-soft)}
 .kt-note{padding:8px 12px;margin:0;font-size:12px;color:var(--k-soft);line-height:1.45}
 .kt-ctabs{display:flex;gap:14px;align-items:center;padding:10px 14px;border-bottom:1px solid var(--k-line);font-size:13px;flex-wrap:wrap}
 .kt-ma{display:flex;gap:10px;font:500 11px "DM Mono",monospace}.kt-ma i{font-style:normal}
-.kt-buckets{margin-left:auto;display:flex;gap:4px}.kt-buckets button{border:0;background:transparent;font:700 12px "Nunito",sans-serif;color:var(--k-soft);cursor:pointer;padding:4px 8px;min-height:28px}.kt-buckets button.is-on{color:#c99400}
+.kt-buckets{margin-left:auto;display:flex;gap:4px}.kt-buckets button{border:0;background:transparent;font:700 12px "Nunito",sans-serif;color:var(--k-soft);cursor:pointer;padding:4px 8px;min-height:28px}.kt-buckets button.is-on{color:#7d5c00}
 .kt-grid{stroke:var(--k-line)}.kt-axis{font:500 10px "DM Mono",monospace;fill:var(--k-soft)}.kt-tag{font:500 11px "DM Mono",monospace;fill:#fff}
 .kt-up line,.kt-up rect{stroke:var(--k-up);fill:var(--k-up)}.kt-dn line,.kt-dn rect{stroke:var(--k-dn);fill:var(--k-dn)}
 .kt-form{padding:14px;display:flex;flex-direction:column;gap:10px;container:ktform/inline-size}
@@ -179,8 +179,8 @@
 .kt-shead>div{display:flex;flex-direction:column;gap:4px;max-width:66ch}
 .kt-shead h1,.kt-empty h1{margin:0;font-family:var(--font-display,"Fredoka"),sans-serif;font-weight:600;font-size:clamp(28px,3.4vw,40px);line-height:1.05}
 .kt-shead p,.kt-empty p{margin:0;color:var(--k-soft);font-size:14px}
-.kt-eyebrow{font-size:13px;font-weight:800;letter-spacing:.08em;text-transform:uppercase;color:#0e9f6e}
-.ko-modes a.is-on.is-trade{background:#e3f6ee;box-shadow:inset 0 0 0 2px #0e9f6e}.ko-modes a.is-on.is-trade b{color:#0e9f6e}
+.kt-eyebrow{font-size:13px;font-weight:800;letter-spacing:.08em;text-transform:uppercase;color:#087a54}
+.ko-modes a.is-on.is-trade{background:#e3f6ee;box-shadow:inset 0 0 0 2px #087a54}.ko-modes a.is-on.is-trade b{color:#087a54}
 .kt-tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(200px,100%),1fr));gap:6px}
 .kt-tile{padding:14px;display:flex;flex-direction:column;gap:4px}.kt-tile em{font-style:normal;font-size:12px;color:var(--k-soft)}.kt-tile b{font:500 22px "DM Mono",monospace;color:var(--k-ink)}.kt-tile span{font-size:12px;color:var(--k-soft)}
 .kt-table{container:ktt/inline-size}
@@ -196,13 +196,13 @@
 .kt-mono{font:500 13px "DM Mono",monospace}b.kt-mono{font-size:15px;color:var(--k-ink)}
 .kt-spark{align-items:center}.kt-sund{color:var(--k-soft);font-size:12px}
 .kt-sbtns{gap:6px}
-.kt-mbuy,.kt-msell{min-height:32px;padding:3px 14px;border:0;border-radius:8px;font:800 13px "Nunito",sans-serif;cursor:pointer}.kt-mbuy{background:var(--k-up);color:#fff}.kt-msell{background:#f6465d1f;color:var(--k-dn)}
+.kt-mbuy,.kt-msell{min-height:32px;padding:3px 14px;border:0;border-radius:8px;font:800 13px "Nunito",sans-serif;cursor:pointer}.kt-mbuy{background:var(--k-up);color:#fff}.kt-msell{background:#c42a401f;color:var(--k-dn)}
 .kt-how{padding:14px 16px;display:flex;flex-direction:column;gap:4px;font-size:13px;line-height:1.55;color:#4a4360}.kt-how b{color:var(--k-ink)}
 .kt-back{align-self:flex-start;border:0;background:transparent;padding:6px 8px;font:800 14px "Nunito",sans-serif;color:var(--k-soft);cursor:pointer;min-height:36px}
-.kt-events{display:flex;gap:6px;flex-wrap:wrap;padding:0 14px 12px}.kt-events span{padding:4px 10px;border-radius:999px;background:#f5f5f5;font-size:12px;font-weight:700;color:var(--k-soft)}.kt-events span.is-up{background:#2ebd851f;color:#1b8a5f}
+.kt-events{display:flex;gap:6px;flex-wrap:wrap;padding:0 14px 12px}.kt-events span{padding:4px 10px;border-radius:999px;background:#f5f5f5;font-size:12px;font-weight:700;color:var(--k-soft)}.kt-events span.is-up{background:#0f7d551f;color:#1b8a5f}
 .kt-chainbox{padding:10px 14px;display:flex;flex-direction:column;gap:10px}
-.kt-link{border:0;background:transparent;padding:0;font:800 13px "Nunito",sans-serif;color:#c99400;cursor:pointer;text-align:left;min-height:28px}
-.kt-empty{padding:28px;display:flex;flex-direction:column;gap:10px;align-items:flex-start;max-width:720px;margin:30px auto}.kt-empty a{font-weight:800;color:#0e9f6e}
+.kt-link{border:0;background:transparent;padding:0;font:800 13px "Nunito",sans-serif;color:#7d5c00;cursor:pointer;text-align:left;min-height:28px}
+.kt-empty{padding:28px;display:flex;flex-direction:column;gap:10px;align-items:flex-start;max-width:720px;margin:30px auto}.kt-empty a{font-weight:800;color:#087a54}
 
 /* Phones and narrow columns */
 .ko-page,.kt-page{min-height:calc(100dvh - 64px)}
@@ -245,7 +245,7 @@
 .ko-rec button{border:0;padding:4px 10px;border-radius:999px;font:800 12px "Nunito",sans-serif;cursor:pointer;min-height:30px}
 .ko-eyebrow .ko-chip{margin-left:8px;letter-spacing:0;text-transform:none;vertical-align:middle}
 .kt-rules{display:grid;grid-template-columns:minmax(0,1fr);gap:6px;container:ko/inline-size}.kt-rules .ko-card{border-radius:10px;box-shadow:none;border:0}
-.kt-foot a{color:#c99400;font-weight:700}
+.kt-foot a{color:#7d5c00;font-weight:700}
 .ko-doc{max-width:860px}
 .ko-faq{padding:20px 22px;display:flex;flex-direction:column;gap:10px;font-size:15px;line-height:1.6}
 .ko-faq h2{margin:0;font:600 22px "Fredoka",sans-serif}.ko-faq p,.ko-faq ul{margin:0}.ko-faq ul{padding-left:20px;display:flex;flex-direction:column;gap:6px}.ko-faq a{color:#0e7a55;font-weight:700}
@@ -268,7 +268,7 @@
 @keyframes koFlash{0%{opacity:0}10%,80%{opacity:1}100%{opacity:0}}
 .ko-toasts{position:fixed;right:max(16px,env(safe-area-inset-right,0px));bottom:calc(84px + env(safe-area-inset-bottom,0px));z-index:60;display:flex;flex-direction:column;gap:8px;max-width:min(380px,calc(100vw - 32px))}
 .ko-toast{display:flex;flex-direction:column;gap:4px;padding:12px 14px;border-radius:14px;background:#1f1a2e;color:#fff;font:700 14px "Nunito",sans-serif;box-shadow:0 12px 30px rgba(0,0,0,.25);animation:koToast .25s ease both}
-.ko-toast.is-ok{border-left:5px solid #2ebd85}.ko-toast.is-bad{border-left:5px solid #f6465d}.ko-toast.is-info{border-left:5px solid #9aa0aa}
+.ko-toast.is-ok{border-left:5px solid #0f7d55}.ko-toast.is-bad{border-left:5px solid #c42a40}.ko-toast.is-info{border-left:5px solid #9aa0aa}
 .ko-toast a{color:#9fe3c6;font-size:13px}
 @keyframes koToast{from{transform:translateY(8px);opacity:0}}
 @media (prefers-reduced-motion:reduce){.ko-toast,.ko-flash{animation:none}}
@@ -291,7 +291,7 @@ html[data-kt-palette="cvd"] .kt-lrow i.is-dn{background:#f2994a1f}html[data-kt-p
 .ko-steps li{display:flex;gap:8px;align-items:center;color:var(--k-soft)}.ko-steps li::before{content:"";width:10px;height:10px;border-radius:999px;border:2px solid var(--k-line);flex:none}
 .ko-steps li.is-done{color:var(--k-ink)}.ko-steps li.is-done::before{background:var(--k-up);border-color:var(--k-up)}
 .ko-steps li.is-now{color:var(--k-ink);font-weight:800}.ko-steps li.is-now::before{border-color:var(--k-up);animation:koPulse 1.2s infinite}
-.ko-steps li.is-bad{color:#b3261e;font-weight:800}.ko-steps li.is-bad::before{background:#f6465d;border-color:#f6465d}
+.ko-steps li.is-bad{color:#b3261e;font-weight:800}.ko-steps li.is-bad::before{background:#c42a40;border-color:#c42a40}
 @keyframes koPulse{50%{opacity:.35}}
 .ko-alert__row{display:flex;gap:8px;align-items:center;flex-wrap:wrap;font-size:14px}
 .ko-seg2{display:inline-flex;background:#f3efe7;border-radius:999px;padding:2px}.ko-seg2 button{border:0;background:transparent;border-radius:999px;padding:4px 12px;font:800 13px "Nunito",sans-serif;color:var(--k-soft);cursor:pointer;min-height:30px}.ko-seg2 button.is-on{background:#fff;color:var(--k-ink);box-shadow:0 1px 2px rgba(0,0,0,.08)}
@@ -369,8 +369,8 @@ html[data-kt-palette="cvd"] .kt-lrow i.is-dn{background:#f2994a1f}html[data-kt-p
    like the rest of Odds, so it sets its own colours rather than the site theme's. */
 .ko-petlink{background:none;border:0;padding:0;font:inherit;color:inherit;cursor:pointer;text-decoration:underline;text-decoration-color:#c9c3d6;text-decoration-thickness:1.5px;text-underline-offset:3px;text-align:left}
 .ko-petlink:hover{text-decoration-color:currentColor}
-.ko-petlink:focus-visible{outline:2px solid #0e9f6e;outline-offset:2px;border-radius:4px}
-.ko-prof__scrim{--k-ink:#1f1a2e;--k-soft:#6b6480;--k-line:#ebe5d8;--k-up:#0e9f6e;position:fixed;inset:0;z-index:80;background:rgba(31,26,46,.36);display:flex;justify-content:flex-end;align-items:stretch;color:var(--k-ink)}
+.ko-petlink:focus-visible{outline:2px solid #087a54;outline-offset:2px;border-radius:4px}
+.ko-prof__scrim{--k-ink:#1f1a2e;--k-soft:#6b6480;--k-line:#ebe5d8;--k-up:#087a54;position:fixed;inset:0;z-index:80;background:rgba(31,26,46,.36);display:flex;justify-content:flex-end;align-items:stretch;color:var(--k-ink)}
 .ko-prof{background:#fff;width:min(520px,100%);height:100%;overflow-y:auto;padding:22px max(22px,env(safe-area-inset-right,0px)) calc(22px + env(safe-area-inset-bottom,0px)) 22px;display:flex;flex-direction:column;gap:16px;box-shadow:-12px 0 40px rgba(31,26,46,.18);outline:none;animation:koProfIn .22s ease-out both}
 @keyframes koProfIn{from{transform:translateX(24px);opacity:0}to{transform:none;opacity:1}}
 .ko-prof__top{display:flex;justify-content:space-between;align-items:center}
@@ -479,7 +479,7 @@ html[data-kt-palette="cvd"] .kt-lrow i.is-dn{background:#f2994a1f}html[data-kt-p
 .ko-rules--b{gap:10px}
 .ko-rules__top{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap}
 .ko-rules__now{font-size:12px;font-weight:800;padding:3px 10px;border-radius:999px;background:color-mix(in srgb,var(--kibble,#f27f1b) 14%,var(--k-card));color:var(--k-ink)}
-.ko-rules__now.is-void{background:color-mix(in srgb,#d64545 14%,var(--k-card));color:#b53a3a}.ko-rules__now.is-final{background:color-mix(in srgb,var(--k-up,#0e9f6e) 14%,var(--k-card))}
+.ko-rules__now.is-void{background:color-mix(in srgb,#d64545 14%,var(--k-card));color:#b53a3a}.ko-rules__now.is-final{background:color-mix(in srgb,var(--k-up,#087a54) 14%,var(--k-card))}
 .ko-rules__title{display:flex;align-items:center;gap:8px;font:600 20px "Fredoka",sans-serif}
 .ko-beads{list-style:none;margin:2px 0;padding:0;display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:0;position:relative}
 .ko-beads li{display:flex;flex-direction:column;align-items:center;gap:5px;font-size:11px;font-weight:800;color:var(--k-soft);text-align:center;position:relative;min-width:0}

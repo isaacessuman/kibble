@@ -73,10 +73,6 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     return NextResponse.json({ error: e instanceof Error ? e.message : "Slow down" }, { status: 429 });
   }
   if (!/^[1-9A-HJ-NP-Za-km-z]{40,50}$/.test(txHash)) return NextResponse.json(requirements(id, kind), { status: 402 });
-  // every brief is read before any work, as on the jobs board (lib/brief-check.ts): a refused brief is
-  // turned away before the payment is claimed, so the same payment can carry a new brief
-  const verdict = await checkBrief(brief, kind === OPEN_KIND ? null : jobLabel(kind));
-  if (!verdict.ok) return NextResponse.json({ error: verdict.reason }, { status: 422 });
   const pet = await getPetView(id);
   if (!pet) return NextResponse.json({ error: "No such pet" }, { status: 404 });
   if (pet.mood === "asleep") return NextResponse.json({ error: `${pet.name} is asleep; the feed will wake it, try again in a moment` }, { status: 409 });
@@ -85,8 +81,15 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
   const rpc = process.env.NEAR_RPC_URL ?? "https://rpc.mainnet.fastnear.com";
   let tx: RpcTx | undefined;
   try {
+    // asked first without waiting: a hash the chain has never seen answers at once (waiting for it to be
+    // final would hang until the timeout)
+    const seen = await fetch(rpc, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tx", params: { tx_hash: txHash, sender_account_id: PETS, wait_until: "NONE" } }), signal: AbortSignal.timeout(8_000) }).then((x) => x.json() as Promise<{ error?: { cause?: { name?: string } } }>).catch(() => null);
+    if (seen?.error?.cause?.name === "UNKNOWN_TRANSACTION") return NextResponse.json({ ...requirements(id, kind), error: "No such transaction on NEAR: check the hash, or pay first" }, { status: 402 });
     const r = await fetch(rpc, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tx", params: { tx_hash: txHash, sender_account_id: PETS, wait_until: "FINAL" } }), signal: AbortSignal.timeout(15_000) });
-    tx = ((await r.json()) as { result?: RpcTx }).result;
+    const j = (await r.json()) as { result?: RpcTx; error?: { cause?: { name?: string } } };
+    tx = j.result;
+    // a hash the chain has never seen is a missing payment, not a slow one
+    if (!tx && j.error?.cause?.name === "UNKNOWN_TRANSACTION") return NextResponse.json({ ...requirements(id, kind), error: "No such transaction on NEAR: check the hash, or pay first" }, { status: 402 });
   } catch (e) {
     // the RPC, not the payer: say so in JSON, with a status a script can retry on
     const timedOut = e instanceof Error && e.name === "TimeoutError";
@@ -104,6 +107,14 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
   // one payment buys one job: the claim is atomic, and a job whose model call failed may be
   // retried with the same payment until its output exists (the output itself is returned on replay)
   const outKey = `hire-out-${txHash}`;
+  // a result already written is the payer's whatever else is down: returned before any check
+  const written = await getDoc<{ at: number; result: Record<string, unknown> }>(outKey).catch(() => null);
+  if (written) return NextResponse.json({ ...written.result, replay: true });
+  // every brief is read before any work, as on the jobs board (lib/brief-check.ts), but only for a real,
+  // matching payment (so an unpaid request costs no model call), and before the payment is claimed: a
+  // refused brief leaves the payment unused for a new one
+  const verdict = await checkBrief(brief, kind === OPEN_KIND ? null : jobLabel(kind));
+  if (!verdict.ok) return NextResponse.json({ error: verdict.reason, ...(verdict.retry ? { retry: true } : {}) }, { status: verdict.retry ? 503 : 422 });
   let retryLease: string | false = false;
   // a payment recorded under the older per-use keys (talk, wish) can't buy a hire too
   const legacy = await Promise.all([getDoc(`talk-tx-${txHash}`), getDoc(`wish-tx-${txHash}`)]).catch(() => [null, null]);
@@ -141,10 +152,14 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     chatId = r.completion.id;
     requestBytes = r.requestBytes;
     responseBytes = r.responseBytes;
+    // kept at once, before the signature check: a function cut off by its time limit after this point
+    // still leaves the payer their work (a replay returns it, with the exact bytes to check it later)
+    await putDoc(outKey, "misc", { at: Date.now(), result: { pet: pet.name, kind, output, outputSha256: sha256hex(Buffer.from(output, "utf8")), paidBy: tx.transaction.signer_id, model, chatId, signature: { verified: false, reason: "not checked yet" }, verifyAt: null, request: Buffer.from(r.requestBytes).toString("utf8"), response: Buffer.from(r.responseBytes).toString("utf8") } }).catch(() => undefined);
   } catch (e) {
     // the model failed after the payment was claimed: give the claim back, so the same txHash buys a clean retry
     console.error("hire model", e instanceof Error ? e.message.slice(0, 300) : e);
-    await deleteDoc(`feed-tx-${txHash}`).catch(() => undefined);
+    // (unless another attempt already wrote the result: then the payment stays spent)
+    if (!(await getDoc(outKey).catch(() => null))) await deleteDoc(`feed-tx-${txHash}`).catch(() => undefined);
     await releaseLease(`misc-hire-retry-${txHash}`, retryLease);
     return NextResponse.json({ error: "The pet couldn't do the job just now. Your payment is kept: POST again with the same txHash and claimSecret." }, { status: 502 });
   }

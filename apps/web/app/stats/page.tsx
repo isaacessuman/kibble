@@ -63,9 +63,10 @@ export default async function StatsPage() {
   );
 }
 
-function Spark({ t }: { t: Tile }) {
+function Spark({ t, at }: { t: Tile; at: number }) {
   const max = Math.max(...t.week, 0.0001);
-  const today = new Date().getUTCDay();
+  // the days the bars were counted for, not today's: the numbers can be a few hours old
+  const today = new Date(at).getUTCDay();
   const label = t.week.map((n, i) => `${DAYS[(today - 6 + i + 7) % 7]} ${n}`).join(", ");
   return (
     <svg className="st-spark" viewBox="0 0 70 24" role="img" aria-label={`Last seven days, oldest first: ${label}`} preserveAspectRatio="none">
@@ -97,7 +98,7 @@ function Body({ s }: { s: Stats }) {
             <article key={t.key} className="st-tile">
               <span className="st-tile__v">{t.value}</span>
               <b className="st-tile__l">{t.label}</b>
-              <Spark t={t} />
+              <Spark t={t} at={s.at} />
               <span className={`st-tile__chg${t.change.startsWith("+") ? " is-up" : ""}`}>{t.change}</span>
               <span className="st-tile__note">{t.note}</span>
               <a className="st-tile__link" href={t.link} target="_blank" rel="noreferrer">Check {t.linkLabel} <span aria-hidden="true">↗</span></a>

@@ -115,7 +115,8 @@ export function Answers({ qa, topics }: { qa: QA[]; topics: Array<{ key: string;
   const [sel, setSel] = useState(qa[0].id);
   // a link to /guide#q-<id> opens that answer
   useEffect(() => {
-    const read = () => { const h = window.location.hash.replace(/^#q-/, ""); if (qa.some((x) => x.id === h)) { setSel(h); setTopic(null); setQ(""); } };
+    // and scrolls to it: the browser can't, the answer is drawn after load
+    const read = () => { const h = window.location.hash.replace(/^#q-/, ""); if (qa.some((x) => x.id === h)) { setSel(h); setTopic(null); setQ(""); requestAnimationFrame(() => document.getElementById("answers")?.scrollIntoView({ block: "start" })); } };
     read(); window.addEventListener("hashchange", read); return () => window.removeEventListener("hashchange", read);
   }, [qa]);
   const list = useMemo(() => {

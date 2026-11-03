@@ -13,8 +13,11 @@ export type Check = { ok: boolean; why: string };
 /** Which pinned key a signed call must come from. */
 export type Role = "pet_a" | "pet_b" | "j1" | "j2" | "j3";
 
-export async function arenaView<T>(method: string, args: Record<string, unknown>): Promise<T | null> {
-  const r = await fetch(RPC, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "query", params: { request_type: "call_function", finality: "final", account_id: ARENA, method_name: method, args_base64: btoa(JSON.stringify(args)) } }) });
+export const arenaView = <T,>(method: string, args: Record<string, unknown>) => chainView<T>(ARENA, method, args);
+
+/** A view call on any contract, straight from a public RPC in the visitor's browser. */
+export async function chainView<T>(account: string, method: string, args: Record<string, unknown>): Promise<T | null> {
+  const r = await fetch(RPC, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "query", params: { request_type: "call_function", finality: "final", account_id: account, method_name: method, args_base64: btoa(JSON.stringify(args)) } }) });
   const j = (await r.json()) as { result?: { result: number[] } };
   return j.result ? (JSON.parse(new TextDecoder().decode(new Uint8Array(j.result.result))) as T) : null;
 }

@@ -1,4 +1,5 @@
-export type BriefVerdict = { ok: true } | { ok: false; reason: string };
+/** `retry`: the check itself couldn't run (an outage), so nothing is wrong with the brief: try again later. */
+export type BriefVerdict = { ok: true } | { ok: false; reason: string; retry?: boolean };
 
 /** The screener's one line, read strictly: only a clean "OK" passes; anything else is a no. */
 export function readVerdict(text: string): BriefVerdict {

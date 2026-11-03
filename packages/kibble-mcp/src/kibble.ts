@@ -213,8 +213,9 @@ function saveHires(h: PendingHire[]) {
   writeFileSync(HIRES, JSON.stringify(h.slice(-50), null, 2), { mode: 0o600 });
 }
 
-export async function hire(pet: string, kind: string, brief: string, txHash?: string): Promise<unknown> {
+export async function hire(pet: string, kind?: string, brief?: string, txHash?: string): Promise<unknown> {
   if (!txHash) {
+    if (!kind || !brief || brief.trim().length < 4) throw new Error("Say what you need: a kind (naming, poem, summary…) and a brief of at least a few words.");
     const quote = await fetch(`${SITE}/api/hire/${pet}?kind=${encodeURIComponent(kind)}`, { signal: AbortSignal.timeout(30_000) });
     const q = (await quote.json().catch(() => ({}))) as { error?: string; pet?: { name: string }; accepts?: Array<{ amountFormatted: string }> };
     if (quote.status !== 402) throw new Error(q.error ?? `The quote failed with ${quote.status}`);
@@ -230,10 +231,24 @@ export async function hire(pet: string, kind: string, brief: string, txHash?: st
       next: "Sign that from a NEAR wallet (directly, not through a relayer), then call kibble_hire again with the same pet, kind and brief and the transaction hash. The secret stays on this machine.",
     };
   }
-  const pending = loadHires().filter((h) => h.pet === pet).sort((a, b) => b.at - a.at)[0];
-  if (!pending) throw new Error("No claim code for that pet on this machine: call kibble_hire without txHash first, then pay.");
-  const out = await api<Record<string, unknown>>(`/api/hire/${pet}`, { method: "POST", body: JSON.stringify({ txHash, claimSecret: pending.secret, kind: kind || pending.kind, brief: brief || pending.brief }) });
-  saveHires(loadHires().filter((h) => h.claim !== pending.claim));
+  // every quote made a claim; the payment carries one of them: try this pet's pending claims, newest first,
+  // until the site accepts the secret (403 means that secret doesn't open the payment's claim)
+  const pending = loadHires().filter((h) => h.pet === pet).sort((a, b) => b.at - a.at);
+  if (!pending.length) throw new Error("No claim code for that pet on this machine: call kibble_hire without txHash first, then pay.");
+  let out: Record<string, unknown> | null = null;
+  let used: PendingHire | null = null;
+  for (const h of pending) {
+    const r = await fetch(`${SITE}/api/hire/${pet}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ txHash, claimSecret: h.secret, kind: kind ?? h.kind, brief: brief ?? h.brief }), signal: AbortSignal.timeout(120_000) });
+    const j = (await r.json().catch(() => ({}))) as Record<string, unknown> & { error?: string };
+    if (r.status === 403) continue;
+    if (!r.ok) throw new Error(j.error ?? `The hire failed with ${r.status}`);
+    out = j;
+    used = h;
+    break;
+  }
+  if (!out || !used) throw new Error("None of this machine's claim codes for that pet opens that payment: was it paid with the command kibble_hire gave?");
+  const done = used;
+  saveHires(loadHires().filter((h) => h.claim !== done.claim));
   const sig = out.signature as { verified?: boolean; signing_address?: string; reason?: string } | undefined;
   return { pet: out.pet, kind: out.kind, output: out.output, outputSha256: out.outputSha256, model: out.model, verified: sig?.verified ?? false, enclave: sig?.signing_address, reason: sig?.reason, verifyAt: out.verifyAt, replay: out.replay ?? false };
 }

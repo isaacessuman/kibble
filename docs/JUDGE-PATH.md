@@ -4,7 +4,7 @@ About twenty minutes, one browser, NEAR mainnet, a few cents at most. Each step 
 
 ## 0. Before you start
 
-The same path, as a page with fourteen stops, live numbers, a button per stop and the stops for each prize track: **https://playkibble.com/judges**.
+The short version of this path, as a page with fourteen stops, live numbers, a button per stop and the stops for each prize track: **https://playkibble.com/judges**.
 
 - Open https://playkibble.com in a normal browser window (not private mode: the guest keys live in local storage).
 - Optional: a NEAR wallet (HOT, Meteor, Nightly) with 0.1 NEAR for the wallet-only steps (sponsor an errand, buy, pay-to-talk). Everything else works as a guest.
@@ -123,7 +123,7 @@ Idempotent: it skips any state that already exists. Run `seed` on 15 November, `
 ## Where to look in the code
 
 - Inference charging and caps: `contracts/pets/src/lib.rs` (`charge_inference`), `policy.rs`
-- Brain keys: `apps/web/lib/near.ts`; the server holds function-call keys only for `brain.kibble.near` (`charge_inference`, `add_xp`, `award`, `hold_for_market`, `grant_look`, `grant_earned`, `run_order` on pets; `settle_duel`, `deliver`, `commit_duel_riddle`, `settle_duel_signed`, `draw_duel_riddle`, `hold_duel_draw`, `propose_riddle_pools`, `run_feed`, `retry_tip`, `auto_accept` on the arena). `run_order` only moves money between a pet's own bowl and its own savings jar (`contracts/pets/src/orders.rs`). The account's one full-access key lives in the admin's keychain, not on any server
+- Brain keys: `apps/web/lib/near.ts`; the server holds function-call keys only for `brain.kibble.near` (`charge_inference`, `add_xp`, `award`, `hold_for_market`, `grant_look`, `grant_earned`, `run_order` on pets; `settle_duel`, `deliver`, `commit_duel_riddle`, `settle_duel_signed`, `draw_duel_riddle`, `hold_duel_draw`, `propose_riddle_pools`, `run_feed`, `retry_tip`, `auto_accept` on the arena; `fs_store` on itself, for the diary snapshots). `run_order` only moves money between a pet's own bowl and its own savings jar (`contracts/pets/src/orders.rs`). The account's one full-access key lives in the admin's keychain, not on any server
 - Chat sessions and pay-to-talk: `apps/web/lib/auth.ts`
 - Diary and memory root: `apps/web/lib/store.ts` (`memoryRootOf`), `apps/web/lib/brain.ts`
 - Intents: `apps/web/lib/intents.ts`, `ft_on_transfer` in the pets contract

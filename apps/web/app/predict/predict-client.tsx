@@ -16,7 +16,7 @@ import "../odds/odds.css";
 
 type Filter = "all" | "duel" | "riddle" | "tournament" | "resolved";
 const FILTERS: Array<[Filter, string]> = [["all", "All"], ["duel", "Duels"], ["riddle", "Riddle of the day"], ["tournament", "Sunday"], ["resolved", "Resolved"]];
-const KIND_LABEL: Record<string, [string, string]> = { duel: ["Duel", "#ff6a2a"], riddle: ["Riddle of the day", "#8a6cf0"], tournament: ["Sunday", "#c49000"] };
+const KIND_LABEL: Record<string, [string, string]> = { duel: ["Duel", "#ff6a2a"], riddle: ["Riddle of the day", "#8a6cf0"], tournament: ["Sunday", "#7d5c00"] };
 const closes = (m: Market) => (tradable(m) ? (m.kind.kind === "duel" ? `bell in ${left(m.close_at)}` : `closes in ${left(m.close_at)}`)
   : m.status === "open" ? (m.guardian_paused ? "paused by the guardian" : m.proposal ? (m.proposal.flagged_by ? "result disputed · under review" : `result proposed · final in ${left(m.final_at ?? m.close_at)}`) : m.open && Date.now() < ms(m.close_at) ? "paused for a clarification" : "closed · result on its way")
   : m.status === "resolved" ? "resolved" : "void · claim your refund");
@@ -84,7 +84,7 @@ function Card({ m, pets, all, onOpen }: { m: Market; pets: Record<string, PetMet
   const order = m.kind.kind === "tournament" ? m.outcomes.map((_, i) => i).sort((a, b) => m.prices[b] - m.prices[a]).slice(0, 3) : m.outcomes.map((_, i) => i);
   return (
     <div className="ko-card ko-q">
-      <span className="ko-q__top"><span className="ko-kind" style={{ color, background: `${color}1a` }}>{label}</span><em>{closes(m)}</em></span>
+      <span className="ko-q__top"><span className="ko-kind" style={{ color: `color-mix(in srgb, ${color} 58%, #1f1a2e)`, background: `${color}1a` }}>{label}</span><em>{closes(m)}</em></span>
       {m.kind.kind === "riddle" ? <>
         <span className="ko-q__subject">{s && <PetLink id={s.id} pets={pets} m={m}><img src={s.art} alt="" width={44} height={44} /></PetLink>}<span className="ko-q__name"><button type="button" className="ko-q__open" onClick={() => onOpen()}>{title(m, pets)}</button>{s && <em>{brainLine(s)}{s.personality ? ` · ${s.personality.toLowerCase()}` : ""}{(() => { const t = riddleTally(all, s.id); return t.played ? ` · cracked ${t.cracked} of ${t.played}` : ""; })()}</em>}</span></span>
         <span className="ko-q__big"><b>{pct(m.prices[0])}%</b><em>chance</em></span>
@@ -92,7 +92,7 @@ function Card({ m, pets, all, onOpen }: { m: Market; pets: Record<string, PetMet
           : <span className="ko-q__yn"><button type="button" className="ko-q__view" onClick={() => onOpen()}>{proposedName(m, pets) ? `Proposed: ${proposedName(m, pets)} · view` : "View the result"}</button></span>}
       </> : <>
         <button type="button" className="ko-q__open ko-q__title" onClick={() => onOpen()}>{title(m, pets)}</button>
-        {order.map((i) => <span key={i} className="ko-q__row"><Face m={m} i={i} pets={pets} /><span className="ko-q__name"><b><PetLink id={m.outcomes[i]} pets={pets} m={m} /></b><em>{brainLine(pets[m.outcomes[i]])}</em></span><strong>{pct(m.prices[i])}%</strong><button type="button" style={{ color: outColor(m, i), background: `${outColor(m, i)}1f` }} onClick={() => onOpen(i)} aria-label={tradable(m) ? `Buy ${outName(m, i, pets)} at ${pct(m.prices[i])} cents` : `View ${outName(m, i, pets)}`}>{tradable(m) ? `Buy ${pct(m.prices[i])}¢` : proposedName(m, pets) === outName(m, i, pets) ? "Proposed" : "View"}</button></span>)}
+        {order.map((i) => <span key={i} className="ko-q__row"><Face m={m} i={i} pets={pets} /><span className="ko-q__name"><b><PetLink id={m.outcomes[i]} pets={pets} m={m} /></b><em>{brainLine(pets[m.outcomes[i]])}</em></span><strong>{pct(m.prices[i])}%</strong><button type="button" style={{ color: `color-mix(in srgb, ${outColor(m, i)} 58%, #1f1a2e)`, background: `${outColor(m, i)}1f` }} onClick={() => onOpen(i)} aria-label={tradable(m) ? `Buy ${outName(m, i, pets)} at ${pct(m.prices[i])} cents` : `View ${outName(m, i, pets)}`}>{tradable(m) ? `Buy ${pct(m.prices[i])}¢` : proposedName(m, pets) === outName(m, i, pets) ? "Proposed" : "View"}</button></span>)}
       </>}
       <span className="ko-q__foot">{nearFmt(yocto(m.volume))} NEAR traded{m.kind.kind === "tournament" ? ` · ${m.outcomes.length} pets` : ""}</span>
     </div>
@@ -110,7 +110,7 @@ function Home({ list, resolved, all, pets, onOpen }: { list: Market[]; resolved:
       {f === "all" && feat && (
         <div className="ko-card ko-feat">
           <span className="ko-feat__text"><span className="ko-eyebrow">Featured · {closes(feat)}</span><button type="button" className="ko-q__open" onClick={() => onOpen(feat.id)}>{title(feat, pets)}</button><span>{nearFmt(yocto(feat.volume))} NEAR traded · {feat.trades} trades · {tradable(feat) ? "sell any time before it closes" : proposedName(feat, pets) ? `proposed winner: ${proposedName(feat, pets)}` : "trading is over"}</span></span>
-          <span className="ko-feat__rows">{featOrder.map((i) => <span key={i} className="ko-q__row is-big"><Face m={feat} i={i} pets={pets} size={44} /><span className="ko-q__name"><b>{feat.kind.kind === "riddle" ? outName(feat, i, pets) : <PetLink id={feat.outcomes[i]} pets={pets} m={feat} />}</b>{feat.kind.kind !== "riddle" && <em>{brainLine(pets[feat.outcomes[i]])}</em>}</span><strong>{pct(feat.prices[i])}%</strong><button type="button" style={{ background: outColor(feat, i), color: "#fff" }} onClick={() => onOpen(feat.id, i)}>{tradable(feat) ? `${feat.kind.kind === "riddle" ? outName(feat, i, pets) : "Buy"} ${pct(feat.prices[i])}¢` : proposedName(feat, pets) === outName(feat, i, pets) ? "Proposed winner" : "View"}</button></span>)}</span>
+          <span className="ko-feat__rows">{featOrder.map((i) => <span key={i} className="ko-q__row is-big"><Face m={feat} i={i} pets={pets} size={44} /><span className="ko-q__name"><b>{feat.kind.kind === "riddle" ? outName(feat, i, pets) : <PetLink id={feat.outcomes[i]} pets={pets} m={feat} />}</b>{feat.kind.kind !== "riddle" && <em>{brainLine(pets[feat.outcomes[i]])}</em>}</span><strong>{pct(feat.prices[i])}%</strong><button type="button" style={{ background: `color-mix(in srgb, ${outColor(feat, i)} 62%, #1f1a2e)`, color: "#fff" }} onClick={() => onOpen(feat.id, i)}>{tradable(feat) ? `${feat.kind.kind === "riddle" ? outName(feat, i, pets) : "Buy"} ${pct(feat.prices[i])}¢` : proposedName(feat, pets) === outName(feat, i, pets) ? "Proposed winner" : "View"}</button></span>)}</span>
         </div>
       )}
       {shown.length ? <div className="ko-qgrid">{shown.map((m) => <Card key={m.id} m={m} pets={pets} all={all} onOpen={(o) => onOpen(m.id, o)} />)}</div>

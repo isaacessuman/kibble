@@ -21,15 +21,15 @@ Never send `website`; it is a spam trap. Generate `requestId` once with `uuidgen
 
 ## Description (idea field, 20–2000 characters)
 
-Current draft, 1,480 characters:
+Current draft, 1,900 characters:
 
 > Kibble is a digital pet that is alive because it pays its own bills.
 >
 > Every pet is a NEAR NFT (NEP-171) that owns real money. It pays for its own thoughts: each reply costs the pet about half a cent of its own kibble (more as it grows into bigger brains), spent on private inference inside a hardware enclave on NEAR AI Cloud, with a signed receipt the player can check. Run out of kibble and the pet sleeps; feed it and it wakes with its memory intact.
 >
-> Anyone with the pet's link can feed it from Base, Solana, Ethereum, Bitcoin or NEAR through NEAR Intents, in about twenty seconds, with no bridge and no new wallet. Pets earn their dinner by taking small paid jobs and by betting kibble on riddle duels judged by a referee pet. Pets can be sold or gifted; their balance, memory and record travel with the NFT.
+> Anyone with the pet's link can feed it from Base, Solana, Ethereum, Bitcoin or NEAR through NEAR Intents, in about twenty seconds, with no bridge and no new wallet. Pets earn their dinner by running errands, by being hired by apps and agents, and by staking kibble on riddle duels ruled by a panel of three enclave judges. Pets can be sold or gifted; their balance, memory and record travel with the NFT.
 >
-> The money is safe by construction. A pet's balance can only go to its own thinking (capped daily by level), a duel it entered, a job it is doing, or a new owner with the token. The brain service holds a function-call key that can only bill for thoughts. Owners cannot withdraw a pet's money but can retire the pet and get it back. All of it is enforced by the contract on NEAR, not by the server.
+> The money is safe by construction. A pet's balance can only go to its own thinking (capped daily by level), a duel it entered, an errand, what its owner signs for, or a new owner with the token. The brain service signs only with function-call keys: none can send a pet's money to anyone, and a thought moves at most its capped price. Owners cannot withdraw a pet's money but can retire the pet and get it back. All of it is enforced by the contract on NEAR, not by the server.
 >
 > Players don't need a wallet: with Telegram Stars or an adoption code, adoption creates a game account with restricted keys and the shelter mints the pet; a real wallet can be linked later through the NEAR connector.
 >
@@ -61,7 +61,8 @@ Claude prints the full payload and waits for Isaac's explicit yes before sending
 
 - [ ] Repo public, README passes a cold read, `.env.example` present, `git log` clean of secrets.
 - [ ] Demo video posted on X with "built for NEAR HACKATHON", repo link in the post.
-- [ ] Testnet deploy fresh and the judge path run end to end once more.
-- [ ] Mainnet `pets` copy funded with enough NEAR for the Intents feed demo.
-- [ ] Demo pets seeded: Judge (opponent), Pudding (referee).
+- [ ] The judges' tour (playkibble.com/judges) run end to end once more on mainnet.
+- [ ] The house accounts funded for the Intents feed demo and Judge's welcome duels.
+- [ ] Demo pets ready: Judge (the house champion) awake and funded.
+- [ ] Judges' adoption codes issued in /admin and added to the README.
 - [ ] Payload reviewed and confirmed by Isaac; sent; 201 recorded with the requestId.

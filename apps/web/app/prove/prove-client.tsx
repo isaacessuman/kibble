@@ -6,6 +6,7 @@ import { tinted } from "@/lib/palette";
 import { nearAiVerifyUrl } from "@/lib/near-ai-verify";
 import { accountToken, cachedToken, guestOwnerToken } from "@/lib/chat-auth";
 import { useWallet } from "@/lib/wallet";
+import { chainView } from "@/lib/duel-proof-check";
 
 /* The Prover (design: header A, start C with A's pet picker, result A, evidence B with A's side by side and
    C's run-it-yourself; Isaac 3 Nov). One home for every proof the code can make: a pet's thought, a duel's
@@ -128,8 +129,13 @@ function Evidence({ c, petId }: { c: Check; petId: string }) {
   );
 }
 
-function PetProof({ pets, initialId }: { pets: PickPet[]; initialId: string }) {
+function PetProof({ pets, initialId, onPet }: { pets: PickPet[]; initialId: string; onPet: (id: string) => void }) {
   const wallet = useWallet();
+  // the wallet is read when a check runs, not a reason to run it again
+  const account = useRef(wallet.account);
+  account.current = wallet.account;
+  // only the newest check may show: picking pets quickly must not show an older pet's answer
+  const seq = useRef(0);
   const [id, setId] = useState(initialId);
   const [result, setResult] = useState<Result | null>(null);
   const [busy, setBusy] = useState(false);
@@ -139,25 +145,31 @@ function PetProof({ pets, initialId }: { pets: PickPet[]; initialId: string }) {
   const [owner, setOwner] = useState(false);
   const run = useCallback(async (petId: string) => {
     if (!/^\d{1,10}$/.test(petId)) { setError("Pick a pet, or enter its number, like 2"); return; }
+    const mineSeq = ++seq.current;
     setBusy(true); setError(null); setResult(null); setRevealed(0); setOpen(null);
     try {
       // the owner's sign-in, if this browser holds one: a pet token, the wallet's account token, or a guest key
       const tok = cachedToken(petId);
-      const bearer = tok?.kind === "owner" ? tok.token : accountToken(wallet.account) ?? (await guestOwnerToken(petId).catch(() => null));
+      const bearer = tok?.kind === "owner" ? tok.token : accountToken(account.current) ?? (await guestOwnerToken(petId).catch(() => null));
       const r = await fetch(`/api/pet/${petId}/prove`, { cache: "no-store", headers: bearer ? { Authorization: `Bearer ${bearer}` } : {} });
       const d = await r.json();
+      if (mineSeq !== seq.current) return;
       if (!r.ok) throw new Error(d.error ?? "Could not check that pet");
-      setOwner(!!bearer);
+      // the server says whether this browser's sign-in is the owner's (a wallet token for another pet isn't)
+      setOwner(d.viewer_is_owner === true);
       setResult(d);
+      onPet(petId);
       history.replaceState(null, "", `/prove?pet=${petId}`);
       if (reduced()) setRevealed(d.checks.length);
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Could not check that pet");
+      if (mineSeq === seq.current) setError(e instanceof Error ? e.message : "Could not check that pet");
     } finally {
-      setBusy(false);
+      if (mineSeq === seq.current) setBusy(false);
     }
-  }, [wallet.account]);
-  useEffect(() => { if (initialId) void run(initialId); }, [initialId, run]);
+  }, [onPet]);
+  // runs once, for the pet in the link (or the one picked on another tab)
+  const ran = useRef(false);
+  useEffect(() => { if (initialId && !ran.current) { ran.current = true; void run(initialId); } }, [initialId, run]);
   // the links light one at a time, like a verifier walking the chain (at once under reduced motion)
   useEffect(() => {
     if (!result || revealed >= result.checks.length) return;
@@ -174,9 +186,9 @@ function PetProof({ pets, initialId }: { pets: PickPet[]; initialId: string }) {
     <div className="pv-panel">
       <div className="pv-pick">
         <span className="pv-k">Pick a pet</span>
-        <div className="pv-faces" role="listbox" aria-label="Pets">
+        <div className="pv-faces" role="group" aria-label="Pets">
           {pets.map((p) => (
-            <button key={p.id} type="button" role="option" aria-selected={p.id === id} className={p.id === id ? "is-on" : ""} onClick={() => { setId(p.id); void run(p.id); }}>
+            <button key={p.id} type="button" aria-pressed={p.id === id} className={p.id === id ? "is-on" : ""} onClick={() => { setId(p.id); void run(p.id); }}>
               {/* eslint-disable-next-line @next/next/no-img-element */}
               <img src={tinted(`/pets/${p.species}-fed.webp`, p.species, p.palette)} alt="" width={56} height={56} loading="lazy" />
               <span>{p.name}</span><small>#{p.id}</small>
@@ -190,7 +202,7 @@ function PetProof({ pets, initialId }: { pets: PickPet[]; initialId: string }) {
         {error && <p className="pv-error" role="alert">{error}</p>}
       </div>
 
-      <div className="pv-chain" aria-label="The five links">
+      <div className="pv-chain" role="group" aria-label="The five links">
         {LINKS.map((l, i) => {
           const c = checks.find((x) => x.id === l.id);
           const shown = !!c && checks.indexOf(c) < revealed;
@@ -261,8 +273,10 @@ function MarketSeals() {
   const check = async (id: string) => {
     setRes((x) => ({ ...x, [id]: { ok: null, why: "checking…" } }));
     try {
-      const d = await (await fetch(`/api/odds/${id}`)).json();
-      const sealedHash: string | null = d.market?.sealed_hash ?? null;
+      // the seal from the contract itself, over a public RPC; only the revealed riddle comes from Kibble
+      const [onChain, d] = await Promise.all([chainView<{ sealed_hash?: string | null }>("odds.kibble.near", "get_market", { market_id: id }), fetch(`/api/odds/${id}`).then((r) => r.json())]);
+      if (!onChain) return setRes((x) => ({ ...x, [id]: { ok: null, why: "couldn't read odds.kibble.near just now" } }));
+      const sealedHash: string | null = onChain.sealed_hash ?? null;
       const pre: string | undefined = d.reveal?.preimage;
       if (!sealedHash || !d.reveal) return setRes((x) => ({ ...x, [id]: { ok: null, why: "the riddle isn't revealed yet" } }));
       const computed = await sha256(pre ?? `riddle:${d.reveal.id}:${d.reveal.text}`);
@@ -273,7 +287,7 @@ function MarketSeals() {
   };
   return (
     <div className="pv-panel">
-      <p className="muted">Before anyone could trade, the contract stored the hash of the riddle (with its answers and a salt, or the pool it would be drawn from). Once the market settles the riddle is revealed; your browser hashes what was revealed and compares it with the seal the contract has held all along.</p>
+      <p className="muted">Before anyone could trade, the contract stored the hash of the riddle (with its answers and a salt, or the pool it would be drawn from). Once the market settles the riddle is revealed; your browser reads the seal from odds.kibble.near itself, hashes what was revealed, and compares the two.</p>
       <ul className="pv-rows">
         {list === null && <li className="muted small">Reading Kibble Odds…</li>}
         {list?.length === 0 && <li className="muted small">No settled sealed markets yet.</li>}
@@ -325,7 +339,8 @@ function Contracts() {
 export function ProveClient({ initialId, initialTab, pets }: { initialId: string; initialTab: Tab; pets: PickPet[] }) {
   const [tab, setTab] = useState<Tab>(initialTab);
   const tabsRef = useRef<Array<HTMLButtonElement | null>>([]);
-  const petId = useMemo(() => initialId, [initialId]);
+  // the pet chosen on the pet tab is the one the duel tab lists, and the one the pet tab opens on again
+  const [petId, setPetId] = useState(initialId);
   const pick = (t: Tab) => { setTab(t); const u = new URL(window.location.href); if (t === "pet") u.searchParams.delete("tab"); else u.searchParams.set("tab", t); history.replaceState(null, "", u); };
   const onKey = (e: React.KeyboardEvent, i: number) => {
     const k = e.key === "ArrowRight" ? 1 : e.key === "ArrowLeft" ? -1 : 0;
@@ -357,7 +372,7 @@ export function ProveClient({ initialId, initialTab, pets }: { initialId: string
           ))}
         </div>
         <div id="pv-panel" role="tabpanel" aria-labelledby={`pv-tab-${tab}`}>
-          {tab === "pet" && <PetProof pets={pets} initialId={petId} />}
+          {tab === "pet" && <PetProof pets={pets} initialId={petId} onPet={setPetId} />}
           {tab === "duel" && <DuelProofs petId={petId} />}
           {tab === "market" && <MarketSeals />}
           {tab === "contracts" && <Contracts />}

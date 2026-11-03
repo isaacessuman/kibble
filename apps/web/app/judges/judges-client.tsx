@@ -53,11 +53,17 @@ export function JudgesTour({ stops, tracks }: { stops: Stop[]; tracks: Track[] }
   const total = stops.length;
 
   useEffect(() => {
-    setDone(load<number[]>(DONE_KEY, []).filter((n) => n >= 1 && n <= total));
-    const fromHash = () => { const h = /^#stop-(\d{1,2})$/.exec(location.hash); return h ? Number(h[1]) : null; };
-    const want = fromHash() ?? load<number>(AT_KEY, 1);
-    if (want >= 1 && want <= total) setAt(want);
-    const onHash = () => { const n = fromHash(); if (n && n >= 1 && n <= total) { setAll(false); setAt(n); } };
+    // whatever is stored is checked: a tampered or old value must not break the page
+    const kept = load<unknown>(DONE_KEY, []);
+    setDone(Array.isArray(kept) ? kept.filter((n): n is number => typeof n === "number" && n >= 1 && n <= total) : []);
+    const fromHash = () => { const h = /^#stop-(\d{1,2})$/.exec(location.hash); const n = h ? Number(h[1]) : NaN; return n >= 1 && n <= total ? n : null; };
+    const savedAt = Number(load<unknown>(AT_KEY, 1));
+    const linked = fromHash();
+    const want = linked ?? (savedAt >= 1 && savedAt <= total ? savedAt : 1);
+    setAt(want);
+    // a link to a stop opens the tour there, scrolled into view (the browser can't: the card is drawn after load)
+    if (linked) requestAnimationFrame(() => document.getElementById("stops")?.scrollIntoView({ block: "start" }));
+    const onHash = () => { const n = fromHash(); if (n) { setAll(false); setAt(n); requestAnimationFrame(() => document.getElementById("stops")?.scrollIntoView({ behavior: "smooth", block: "start" })); } };
     addEventListener("hashchange", onHash);
     return () => removeEventListener("hashchange", onHash);
   }, [total]);
@@ -100,7 +106,7 @@ export function JudgesTour({ stops, tracks }: { stops: Stop[]; tracks: Track[] }
           <ol className="jd-lights__row" aria-label={picked ? `Stops for ${picked.label}` : "All stops"}>
             {stops.map((s) => (
               <li key={s.n}>
-                <a href={`#stop-${s.n}`} className={`jd-light${lit.has(s.n) ? " is-lit" : ""}${track && !lit.has(s.n) ? " is-dim" : ""}`} onClick={(e) => { e.preventDefault(); go(s.n); document.getElementById("stops")?.scrollIntoView({ behavior: "smooth", block: "start" }); }} aria-label={`Stop ${s.n}: ${s.title}${lit.has(s.n) ? " (proves this track)" : ""}`}>{s.n}</a>
+                <a href={`#stop-${s.n}`} className={`jd-light${lit.has(s.n) ? " is-lit" : ""}${track && !lit.has(s.n) ? " is-dim" : ""}`} onClick={(e) => { e.preventDefault(); go(s.n, !all); requestAnimationFrame(() => document.getElementById(all ? `stop-${s.n}` : "stops")?.scrollIntoView({ behavior: "smooth", block: "start" })); }} aria-label={`Stop ${s.n}: ${s.title}${lit.has(s.n) ? " (proves this track)" : ""}`}>{s.n}</a>
               </li>
             ))}
           </ol>

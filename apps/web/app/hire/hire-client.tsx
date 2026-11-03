@@ -7,10 +7,11 @@ export type HireKind = { id: string; label: string; blurb: string; example: stri
 const TABS = ["curl", "JavaScript", "Python", "MCP"] as const;
 type Tab = (typeof TABS)[number];
 
-/** A brief inside a double-quoted shell string, itself inside JSON. */
-const shellJson = (s: string) => JSON.stringify(s).slice(1, -1).replace(/[\\"$`]/g, (c) => `\\${c}`);
+/** A JSON value inside a single-quoted shell string: nothing in it is expanded (no $, `, or ! history),
+    and a single quote is closed, escaped and reopened. */
+const sq = (s: string) => s.replace(/'/g, `'\\''`);
 
-function code(tab: Tab, site: string, pet: string, kind: string, brief: string): string {
+export function code(tab: Tab, site: string, pet: string, kind: string, brief: string): string {
   const b = JSON.stringify(brief);
   if (tab === "curl")
     return `# 1. a secret only you keep, and its claim: the sha256 of the secret as text
@@ -27,8 +28,9 @@ near contract call-function as-transaction pets.kibble.near feed \\
   sign-as <you>.near network-config mainnet sign-with-keychain send
 
 # 4. the errand, with the feed's transaction hash
+TX=<the feed transaction>
 curl -s -X POST ${site}/api/hire/${pet} -H 'Content-Type: application/json' \\
-  -d "{\\"txHash\\":\\"<the feed transaction>\\",\\"claimSecret\\":\\"$SECRET\\",\\"kind\\":\\"${kind}\\",\\"brief\\":\\"${shellJson(brief)}\\"}"`;
+  -d '{"txHash":"'"$TX"'","claimSecret":"'"$SECRET"'","kind":"${kind}","brief":${sq(b)}}'`;
   if (tab === "JavaScript")
     return `// Node 20+, with near-kit for the payment
 import { createHash, randomBytes } from "node:crypto";
@@ -46,6 +48,7 @@ const r = await fetch("${site}/api/hire/${pet}", {
   body: JSON.stringify({ txHash: paid.transaction.hash, claimSecret: secret, kind: "${kind}", brief: ${b} }),
 });
 const job = await r.json();
+if (!r.ok) throw new Error(job.error);                              // 402 403 409 422 429 502 503: see the list
 console.log(job.output, job.signature.verified, job.verifyAt);`;
   if (tab === "Python")
     return `# pay with any wallet or the NEAR CLI (step 3 in the curl tab), then post
@@ -58,9 +61,12 @@ quote = requests.get("${site}/api/hire/${pet}", params={"kind": "${kind}"}).json
 print("feed pets.kibble.near", quote["accepts"][0]["amountFormatted"], "with", {"pet_id": "${pet}", "claim": claim})
 
 tx_hash = input("the feed transaction hash: ")
-job = requests.post("${site}/api/hire/${pet}", json={
+r = requests.post("${site}/api/hire/${pet}", json={
     "txHash": tx_hash, "claimSecret": secret, "kind": "${kind}", "brief": ${b},
-}).json()
+})
+job = r.json()
+if not r.ok:
+    raise SystemExit(job["error"])                             # 402 403 409 422 429 502 503: see the list
 print(job["output"], job["signature"]["verified"], job["verifyAt"])`;
   return `# in Claude Code, Codex or any MCP client with kibble-mcp installed (see the judges' tour)
 kibble_hire { "pet": "${pet}", "kind": "${kind}", "brief": ${b} }
@@ -74,7 +80,7 @@ kibble_hire { "pet": "${pet}", "kind": "${kind}", "brief": ${b}, "txHash": "<the
 const FIELDS: Array<[string, string]> = [
   ["output", "what the pet wrote"],
   ["outputSha256", "sha256 of the output, as text"],
-  ["signature.verified", "true when the enclave's signature over the exact request and response recovers to the model's attested key"],
+  ["signature.verified", "true when the enclave's signature over the exact request and response recovers to the model's attested key; false, with a reason, when it couldn't be checked (the work is still yours)"],
   ["signature.signing_address", "the enclave key that signed"],
   ["signature.signed_text", "model:sha256(request):sha256(response)"],
   ["verifyAt", "NEAR AI Cloud's own verifier, with this receipt in the link"],
@@ -84,10 +90,11 @@ const FIELDS: Array<[string, string]> = [
   ["replay", "true when the same payment is posted again: you get the stored result"],
 ];
 const ERRORS: Array<[string, string]> = [
-  ["402", "no payment yet, or too small: the quote again"],
+  ["402", "no payment yet, an unknown transaction, or too small: the quote again"],
   ["403", "the secret doesn't open the claim in the feed"],
   ["409", "that payment was used, isn't final yet, or the job is being written"],
   ["422", "the brief was turned away (the payment stays unused: send a new brief)"],
+  ["503", "the brief couldn't be checked just now: send the same request again"],
   ["429", "more than 30 posts an hour from one IP address"],
   ["502", "the model failed: post again with the same payment"],
 ];

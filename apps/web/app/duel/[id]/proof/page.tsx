@@ -13,6 +13,9 @@ export const dynamic = "force-dynamic";
 
 export async function generateMetadata({ params }: { params: Promise<{ id: string }> }): Promise<Metadata> {
   const { id } = await params;
+  // checked here too, so a duel that doesn't exist answers 404 (the page body streams after the status is sent)
+  const n = Number(id);
+  if (!Number.isInteger(n) || n < 0 || n > 1e9 || !(await duelExists(n))) notFound();
   return { title: `How duel #${id} was decided · Kibble`, description: "Every step of a Kibble riddle duel, with the signature that proves it and a check you can run in your own browser." };
 }
 
@@ -22,7 +25,8 @@ export async function generateMetadata({ params }: { params: Promise<{ id: strin
 export default async function DuelProofPage({ params }: { params: Promise<{ id: string }> }) {
   const id = Number((await params).id);
   if (!Number.isInteger(id) || id < 0 || id > 1e9) notFound();
-  if (!(await duelExists(id).catch(() => false))) notFound();
+  // the chain out of reach shows the error page (try again), never "no such duel"
+  if (!(await duelExists(id))) notFound();
   // a chain or store read that fails shows the error page (try again), never a thinned-out proof
   const p = await duelProof(id);
   if (!p) notFound();

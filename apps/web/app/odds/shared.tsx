@@ -545,7 +545,7 @@ function DryPath({ q, tok, name, account }: { q: { amountIn: string; out: string
     ticket into view, which matters on a phone where it sits below the rows. */
 export type SideRequest = { side: "buy" | "sell"; n: number };
 
-export function Ticket({ m, i, pet, pets = {}, holding, fresh, onDone, accent = "#0e9f6e", compact = false, request, buyOnly = false }: { m: Market; i: number; pet?: PetMeta; pets?: Record<string, PetMeta>; holding: number; fresh: boolean; onDone: () => void; accent?: string; compact?: boolean; request?: SideRequest; buyOnly?: boolean }) {
+export function Ticket({ m, i, pet, pets = {}, holding, fresh, onDone, accent = "#087a54", compact = false, request, buyOnly = false }: { m: Market; i: number; pet?: PetMeta; pets?: Record<string, PetMeta>; holding: number; fresh: boolean; onDone: () => void; accent?: string; compact?: boolean; request?: SideRequest; buyOnly?: boolean }) {
   const wallet = useWallet();
   const [side, setSide] = useState<"buy" | "sell">("buy");
   const box = useRef<HTMLDivElement>(null);
@@ -685,7 +685,7 @@ export function Ticket({ m, i, pet, pets = {}, holding, fresh, onDone, accent = 
 
 /** Your positions across markets: a row per outcome you hold (Sell opens the ticket on selling),
     and one Claim per position once its market has resolved or been voided. */
-export function Positions({ positions, markets, held = [], pets, onPick, onDone, accent = "#0e9f6e", only }: { positions: Position[]; markets: Market[]; held?: Market[]; pets: Record<string, PetMeta>; onPick: (marketId: string, outcome: number, side?: "buy" | "sell") => void; onDone: () => void; accent?: string; only?: (m: Market) => boolean }) {
+export function Positions({ positions, markets, held = [], pets, onPick, onDone, accent = "#087a54", only }: { positions: Position[]; markets: Market[]; held?: Market[]; pets: Record<string, PetMeta>; onPick: (marketId: string, outcome: number, side?: "buy" | "sell") => void; onDone: () => void; accent?: string; only?: (m: Market) => boolean }) {
   const wallet = useWallet();
   const [busy, setBusy] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);

@@ -247,7 +247,7 @@ function Standings({ m, pets, info, hist, onOpen }: { m: Market; pets: Record<st
         <div className="kt-htabs" role="group" aria-label="Show">{([["all", "All pets"], ["up", "Climbers"], ["down", "Sliders"]] as const).map(([k, t]) => <button key={k} type="button" aria-pressed={tab === k} className={tab === k ? "is-on" : ""} onClick={() => setTab(k)}>{t}</button>)}</div>
         <div className="kt-srow kt-lhead"><span>#</span><span>Pet</span><span>Share price</span><span>Since open</span><span>Last 7 days</span><span>Points</span><span>Sundays</span><span /></div>
         {shown.map((r, k) => (
-          <div key={r.id} className="kt-srow" role="button" tabIndex={0} aria-label={`Open ${r.p?.name ?? r.id}`} onClick={() => onOpen(r.i)} onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); onOpen(r.i); } }}>
+          <div key={r.id} className="kt-srow" onClick={() => onOpen(r.i)} title="The row opens the market; keyboards use Buy and Sell">
             <span className="kt-rank">{tab === "all" ? k + 1 : ""}</span>
             <span className="kt-spet">{r.p && <img src={r.p.art} alt="" width={34} height={34} />}<span><b><PetLink id={r.id} pets={pets} m={m} /></b><em>{sym(r.p, r.id, seasonOf(m))} · level {r.p?.level ?? "?"} · {r.p ? `${brainOf(r.p.level).tier} brain` : ""}{r.p?.personality ? ` · ${r.p.personality.toLowerCase()}` : ""}</em></span></span>
             <b className="kt-mono">{r.now.toFixed(3)}</b>
@@ -255,7 +255,7 @@ function Standings({ m, pets, info, hist, onOpen }: { m: Market; pets: Record<st
             <span className="kt-spark"><Spark pts={r.spark} /></span>
             <span className="kt-mono">{r.st?.points ?? 0}</span>
             <span className="kt-mono kt-sund">{r.st?.titles ? `${r.st.titles} title${r.st.titles > 1 ? "s" : ""}` : r.st?.played ? `played ${r.st.played}` : "–"}</span>
-            <span className="kt-sbtns"><button type="button" className="kt-mbuy" onClick={(e) => { e.stopPropagation(); onOpen(r.i); }}>Buy</button><button type="button" className="kt-msell" onClick={(e) => { e.stopPropagation(); onOpen(r.i); }}>Sell</button></span>
+            <span className="kt-sbtns"><button type="button" className="kt-mbuy" aria-label={`Buy ${r.p?.name ?? r.id}`} onClick={(e) => { e.stopPropagation(); onOpen(r.i); }}>Buy</button><button type="button" className="kt-msell" aria-label={`Sell ${r.p?.name ?? r.id}`} onClick={(e) => { e.stopPropagation(); onOpen(r.i); }}>Sell</button></span>
           </div>
         ))}
         {!shown.length && <p className="kt-note">{tab === "up" ? "Nobody has climbed this week yet." : "Nobody has slid this week."}</p>}
