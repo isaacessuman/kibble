@@ -5,9 +5,9 @@
     "build": "cargo near build reproducible-wasm (sourcescan/cargo-near:0.22.0-rust-1.99.1) at 80de149e6c2602d51e98e734a960593d78a53d23"
   },
   "arena.kibble.near": {
-    "release": "arena: audit follow-ups of 2 Nov (on_feed_done gets 60 Tgas, unstick_job, prune waits for owed tips, errands cost 0.01 NEAR at least) and errands with no sitter (2 Nov 2026), reproducible build",
-    "code_hash": "8D1vrf8Ed6Yna499CdbmssyxQRV7tmBDWESKJzR7wykF",
-    "build": "cargo near build reproducible-wasm (sourcescan/cargo-near:0.22.0-rust-1.99.1) at 8c19ab285a10280a79e61a90614378501e7c5cf5"
+    "release": "arena personal duels (rule 4): each pet answers as its personality, recorded at accept and named in every answer request; both wrong plays another round from an easier pool, so only three tied rounds draw (3 Nov 2026), reproducible build",
+    "code_hash": "E7xZpubzQ6XWMieAGteu3axvgA8CTBZeHNeWyhuFn41e",
+    "build": "cargo near build reproducible-wasm (sourcescan/cargo-near:0.22.0-rust-1.99.1) at 01f8cfe5ce740b1f28da19fe7e8bd1a1cdbeb183"
   },
   "odds.kibble.near": {
     "release": "odds upgrade 20: a judge never shares its panel's model, a repin keeps a clashing panel's pins (1 Nov 2026), reproducible build",

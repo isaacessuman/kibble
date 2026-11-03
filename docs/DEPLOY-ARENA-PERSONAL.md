@@ -1,4 +1,4 @@
-# Arena: personal duels (built 3 Nov, NOT deployed)
+# Arena: personal duels (built 3 Nov, deployed 3 Nov: tx 5Gm3NTHT…)
 
 Same-size pets drew six duels of six (3 Nov): both answer with one model, one fixed prompt, at
 temperature 0, so they give the same answer, and only the pet id label differs. Isaac chose two changes
