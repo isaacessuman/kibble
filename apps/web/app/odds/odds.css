@@ -62,7 +62,7 @@
 .ko-amount em{font-style:normal;font-weight:800;color:var(--k-soft)}
 .ko-chips{display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end}
 .ko-chips button{border:1.5px solid var(--k-line);background:#f7f5f0;border-radius:999px;padding:6px 12px;font:800 12px "Nunito",sans-serif;color:var(--k-ink);cursor:pointer;min-height:32px}
-.ko-chips button.is-on{border-color:#ff7a1a;background:#fff1e0;color:#c4500a}
+.ko-chips button.is-on{border-color:#ff7a1a;background:#fff1e0;color:#9c3f00}
 .ko-paywith{display:flex;flex-direction:column;gap:6px}.ko-paywith .ko-chips{justify-content:flex-start}
 .ko-sum{display:flex;flex-direction:column;gap:6px;padding:12px;border-radius:14px;background:var(--k-up-soft);font-size:14px}
 .ko-sum>div{display:flex;justify-content:space-between;gap:10px}.ko-sum b{font:500 14px "DM Mono",monospace}
@@ -262,7 +262,7 @@
 .ko-slip button{border:1px solid var(--k-line);background:#fff;border-radius:999px;padding:3px 10px;font:800 12px "Nunito",sans-serif;color:var(--k-ink);cursor:pointer;min-height:28px}
 .ko-slip button.is-on{border-color:var(--k-ink);background:var(--k-ink);color:#fff}
 .ko-slip em{flex-basis:100%;font-style:normal;color:#8a5a00}
-.ko-sum b.is-warn{color:#c25400}
+.ko-sum b.is-warn{color:#9c3f00}
 .ko-note.is-bad{background:#fdecef;border-color:#f6b3bf;color:#7a1027}
 .ko-flash{font-size:12px;font-weight:800;color:#8a5a00;animation:koFlash 2.5s ease both}
 @keyframes koFlash{0%{opacity:0}10%,80%{opacity:1}100%{opacity:0}}
@@ -296,7 +296,7 @@ html[data-kt-palette="cvd"] .kt-lrow i.is-dn{background:#f2994a1f}html[data-kt-p
 .ko-alert__row{display:flex;gap:8px;align-items:center;flex-wrap:wrap;font-size:14px}
 .ko-seg2{display:inline-flex;background:#f3efe7;border-radius:999px;padding:2px}.ko-seg2 button{border:0;background:transparent;border-radius:999px;padding:4px 12px;font:800 13px "Nunito",sans-serif;color:var(--k-soft);cursor:pointer;min-height:30px}.ko-seg2 button.is-on{background:#fff;color:var(--k-ink);box-shadow:0 1px 2px rgba(0,0,0,.08)}
 .ko-alert__pct{display:inline-flex;align-items:center;gap:2px;font-weight:800}.ko-alert__pct input{width:58px;min-height:34px;border:1.5px solid var(--k-line);border-radius:10px;padding:0 8px;font:600 14px "DM Mono",monospace}
-.ko-alert a.ko-mini{align-self:flex-start;text-decoration:none;display:inline-flex;align-items:center;background:#229ed9;color:#fff}
+.ko-alert a.ko-mini{align-self:flex-start;text-decoration:none;display:inline-flex;align-items:center;background:#1a6f99;color:#fff}
 .kt-alertbox{container:ko/inline-size}.kt-alertbox .ko-card{border-radius:10px;box-shadow:none;border:0}
 .ko-fills{display:flex;flex-direction:column;gap:8px;container:kofill/inline-size}
 .ko-fills__head{display:flex;justify-content:space-between;align-items:center}
@@ -498,3 +498,6 @@ html[data-kt-palette="cvd"] .kt-lrow i.is-dn{background:#f2994a1f}html[data-kt-p
 .ko-rules__next>i{display:grid;place-items:center;width:32px;height:32px;border-radius:50%;background:#ffe3cc;font-style:normal;font-size:15px;flex:0 0 auto;box-shadow:inset 0 -2px 0 rgba(90,60,30,.12)}.ko-rules__next>div{display:flex;flex-direction:column;gap:2px;min-width:0}
 .ko-rules__next b{font-size:13.5px}
 .ko-rules__all summary{cursor:pointer;font-weight:800;color:var(--k-soft);font-size:13px}.ko-rules__all p{margin:8px 0 4px}
+
+/* Kibble Odds cards are white in both themes, so their links keep the light theme's dark accent (3 Nov) */
+.ko-card a:not(.ko-mini):not(.kb-btn):not(.ko-go),.kr-in a{color:#9c3f00}

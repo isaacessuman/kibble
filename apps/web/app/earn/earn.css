@@ -29,7 +29,7 @@
 .bk-tabs button{flex:1;border:0;background:transparent;border-radius:999px;padding:10px;font:800 14px var(--font-body);color:var(--ink-soft);cursor:pointer;min-height:42px}
 .bk-tabs button.on{background:var(--ink);color:var(--cream-000)}
 .bk-input{display:flex;align-items:center;gap:10px;border:2px solid var(--cream-200);border-radius:16px;padding:10px 16px;background:var(--cream-000)}
-.bk-input:focus-within{border-color:var(--kibble)}
+.bk-input:focus-within{border-color:var(--kibble);box-shadow:0 0 0 3px var(--focus)}
 .bk-input input{flex:1;min-width:0;border:0;outline:0;background:transparent;font:600 28px var(--font-display);color:var(--ink)}
 .bk-input span{font-weight:800;color:var(--ink-soft)}
 .bk-max{border:1px solid var(--cream-200);background:var(--cream-100);border-radius:999px;padding:6px 12px;font-weight:800;cursor:pointer;color:var(--ink)}

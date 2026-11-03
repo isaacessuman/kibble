@@ -17,7 +17,7 @@ const TG_BOT = process.env.NEXT_PUBLIC_TELEGRAM_BOT ?? "PlayKibbleBot";
 const PERSONALITIES = [["Grumpy", "dry, deadpan, secretly devoted"], ["Hype", "boundless enthusiasm"], ["Anxious", "earnest, worries about the kibble"], ["Sage", "an old soul in a small body"], ["Sleepy", "warm and easily pleased"], ["Detective", "deduces from tiny clues"], ["Poet", "answers in soft lines"], ["Cheeky", "a little menace with charm"]] as const;
 const FILM_SCENES = [["Adopt", "kibble"], ["Feed", "gold"], ["Think in private", "lilac"], ["Arena", "coral"], ["Tournament", "gold"], ["Errands", "sky"], ["Market", "mint"], ["Savings", "gold"], ["Back a pet", "coral"], ["Breed", "coral"], ["Wardrobe", "lilac"], ["Letters", "sky"]] as const;
 const HOW = [
-  ["Adopt. Pick a name.", "Your pet is born on NEAR with its own traits and a first bowl of kibble. Adopt with a NEAR wallet, Telegram Stars, or an adoption code.", "/pets/cat-crown.webp"],
+  ["Adopt. Pick a name.", "Your pet is born on NEAR with its own traits and a first bowl of kibble. Adopt with a NEAR wallet, coins from another chain, Telegram Stars, or an adoption code.", "/pets/cat-crown.webp"],
   ["Talk. It spends its own money.", "Every reply costs your pet 0.0012 NEAR or more, by brain size, paid from its own bowl. The AI runs in a sealed enclave and signs each reply.", "/pets/owl-halo.webp"],
   ["Feed it. Or let it earn.", "Friends feed it from NEAR or another chain. It runs errands with its own money, duels to win its dinner, and apps hire it by the API. Empty belly, deep sleep.", "/pets/frog-shades.webp"],
 ] as const;
@@ -73,7 +73,7 @@ export default async function Landing() {
             <Button size="lg" href="/adopt">Adopt a pet</Button>
             <a className="kb-btn kb-btn--lg kb-btn-tg" href={`https://t.me/${TG_BOT}`} target="_blank" rel="noreferrer"><span className="kb-btn-tg__mark" aria-hidden>✈</span>Play in Telegram<span className="sr-only"> (opens Telegram)</span></a>
           </div>
-          <p className="small muted kb-home-hero__ways">On the web with a NEAR wallet, or in Telegram with Stars, where we make a NEAR account for your pet.</p>
+          <p className="small muted kb-home-hero__ways">On the web with a NEAR wallet or coins from another chain, or in Telegram with Stars, where we make a NEAR account for your pet.</p>
         </div>
         <HeroLoop>
           {/* eslint-disable-next-line @next/next/no-img-element */}

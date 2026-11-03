@@ -25,7 +25,10 @@ const hhmm = (ns: string | number) => new Date(Number(BigInt(String(ns)) / 1_000
 const BELLS = [12, 18];
 
 export default async function OddsHome() {
-  const [all, pool] = await Promise.all([markets(false).catch(() => [] as Market[]), poolInfo().catch(() => null)]);
+  // a failed read is "can't read now", never zero markets and nothing traded
+  const [got, pool] = await Promise.all([markets(false).catch(() => null), poolInfo().catch(() => null)]);
+  const unread = got === null;
+  const all: Market[] = got ?? [];
   const apr = pool ? await klpApr7d(Date.now(), pool).catch(() => null) : null;
   // open for trading: a market past its close is waiting to settle, not open (nor a bell still to ring)
   const nowMs = Date.now();
@@ -95,8 +98,8 @@ export default async function OddsHome() {
           <section className="oh-kpis" aria-label="The pool and markets">
             <div className="oh-kpi"><b>{value !== null ? n2(value) : "?"}</b><span>NEAR in the pool</span></div>
             <div className="oh-kpi"><b>{free !== null ? n2(free) : "?"}</b><span>NEAR free to back new markets</span></div>
-            <div className="oh-kpi"><b>{open.length}</b><span>{open.length === 1 ? "market" : "markets"} open now</span></div>
-            <div className="oh-kpi"><b>{n2(volume)}</b><span>NEAR traded so far · {trades} trades</span></div>
+            <div className="oh-kpi"><b>{unread ? "–" : open.length}</b><span>{unread ? "markets: NEAR didn't answer just now" : `${open.length === 1 ? "market" : "markets"} open now`}</span></div>
+            <div className="oh-kpi"><b>{unread ? "–" : n2(volume)}</b><span>{unread ? "traded so far: try again in a minute" : `NEAR traded so far · ${trades} trades`}</span></div>
           </section>
 
           <div className="oh-grid">

@@ -15,7 +15,8 @@ export async function GET(req: Request) {
   const amount = q.get("amount") ?? "";
   const shares = q.get("shares") ?? "";
   try {
-    const [pool, backer, depositShares, withdrawNear, withdrawGross, unlock] = await Promise.all([
+    // each part on its own: one refused view (a rate-limited RPC) must not blank the others
+    const parts = await Promise.allSettled([
       poolInfo(),
       ACCOUNT.test(account) ? backerOf(account) : Promise.resolve(null),
       // with the account, the quote counts the 0.003 NEAR kept from a first deposit; an older contract
@@ -27,6 +28,9 @@ export async function GET(req: Request) {
       // before the contract has the view, the page falls back to its general wording
       ACCOUNT.test(account) ? lpUnlockAt(account).catch(() => null) : Promise.resolve(null),
     ]);
+    const [pool, backer, depositShares, withdrawNear, withdrawGross, unlock] = parts.map((p) => (p.status === "fulfilled" ? p.value : null)) as [Awaited<ReturnType<typeof poolInfo>> | null, Awaited<ReturnType<typeof backerOf>> | null, string | null, string | null, string | null, Awaited<ReturnType<typeof lpUnlockAt>> | null];
+    // without the pool itself nothing else means anything: say so, so the page shows "unavailable", not zeros
+    if (!pool) return NextResponse.json({ error: "NEAR didn't answer just now; the pool's numbers will be back in a moment" }, { status: 503, headers: { "Cache-Control": "no-store" } });
     const apr = await klpApr7d(Date.now(), pool).catch(() => null);
     return NextResponse.json({ pool, backer, depositShares, withdrawNear, withdrawGross, apr, unlock }, { headers: { "Cache-Control": "no-store" } });
   } catch (e) {

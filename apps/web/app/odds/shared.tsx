@@ -549,7 +549,8 @@ export function Ticket({ m, i, pet, pets = {}, holding, fresh, onDone, accent = 
   const wallet = useWallet();
   const [side, setSide] = useState<"buy" | "sell">("buy");
   const box = useRef<HTMLDivElement>(null);
-  const amt = useDecimal(1);
+  // the first quick amount, not 1 NEAR: on a 2% long shot 1 NEAR would open on a huge price impact
+  const amt = useDecimal(quickAmounts(m)[0] ?? 1);
   const amount = amt.value, setAmount = amt.set;
   useEffect(() => {
     if (!request?.n) return;
@@ -639,9 +640,9 @@ export function Ticket({ m, i, pet, pets = {}, holding, fresh, onDone, accent = 
 
   return (
     <div ref={box} className={`ko-card ko-ticket${compact ? " is-compact" : ""}`} style={{ borderTopColor: accent, scrollMarginTop: 80 }}
-      onKeyDown={(e) => { if (e.key === "Enter" && (e.metaKey || e.ctrlKey) && pay === "near" && wallet.account && !busy && tradable(m)) { e.preventDefault(); void submit(); } }}>
+      onKeyDown={(e) => { if (e.key === "Enter" && (e.metaKey || e.ctrlKey) && pay === "near" && wallet.account) { const btn = (e.currentTarget as HTMLElement).querySelector<HTMLButtonElement>("button.ko-go"); if (btn && !btn.disabled) { e.preventDefault(); btn.click(); } } }}>
       <div className="ko-ticket__head">{pet && <img src={pet.art} alt="" width={44} height={44} style={{ boxShadow: `0 0 0 3px ${outColor(m, i)}` }} />}<div><b>{what}</b><span>Price {price(m.prices[i])} NEAR a share · {pct(m.prices[i])}% chance</span></div></div>
-      {!buyOnly && <div className="ko-seg" role="tablist"><button type="button" role="tab" aria-selected={side === "buy"} className={side === "buy" ? "is-on is-buy" : ""} onClick={() => setSide("buy")}>Buy</button><button type="button" role="tab" aria-selected={side === "sell"} className={side === "sell" ? "is-on is-sell" : ""} onClick={() => { setSide("sell"); setAmount(holding); setPay("near"); }}>Sell</button></div>}
+      {!buyOnly && <div className="ko-seg" role="group" aria-label="Buy or sell"><button type="button" aria-pressed={side === "buy"} className={side === "buy" ? "is-on is-buy" : ""} onClick={() => setSide("buy")}>Buy</button><button type="button" aria-pressed={side === "sell"} className={side === "sell" ? "is-on is-sell" : ""} onClick={() => { setSide("sell"); setAmount(holding); setPay("near"); }}>Sell</button></div>}
       {pay === "near" && <>
         <label className="ko-amount"><span>{side === "buy" ? "Amount" : "Shares"}</span><input inputMode="decimal" value={amt.text} onChange={(e) => amt.onChange(e.target.value)} aria-label={side === "buy" ? "NEAR to spend" : "Shares to sell"} /><em>{side === "buy" ? "NEAR" : "shares"}</em></label>
         <div className="ko-chips">{(side === "buy" ? quickAmounts(m) : [0.25, 0.5, 1]).map((v) => <button key={v} type="button" onClick={() => setAmount(side === "buy" ? +(amount + v).toFixed(3) : v === 1 ? holding : +(holding * v).toFixed(6))}>{side === "buy" ? `+${v}` : `${v * 100}%`}</button>)}</div>
@@ -719,7 +720,7 @@ export function Positions({ positions, markets, held = [], pets, onPick, onDone,
               <div key={i} className="ko-pos__row">
                 {art ? <img src={art} alt="" width={34} height={34} style={{ boxShadow: `0 0 0 2px ${outColor(m, i)}` }} /> : <span className="ko-yn is-sm" style={{ background: outColor(m, i) }}>{i === 0 ? "✓" : "✕"}</span>}
                 <span className="ko-pos__what"><b>{outName(m, i, pets)} · {nearFmt(sh)} shares</b><span>{m.status === "open" ? `pays ${nearFmt(sh)} NEAR if ${m.kind.kind === "riddle" ? (i === 0 ? "it cracks it" : "it misses") : isDraw(m, i) ? "it's a draw" : "it wins"}${tradable(m) ? ` · now ${price(m.prices[i])} a share` : " · result on its way"}` : m.status === "resolved" ? (m.winner === i ? "won: 1 NEAR a share" : "lost") : "void"}</span></span>
-                {tradable(m) && <button type="button" className="ko-mini" onClick={() => onPick(m.id, i, "sell")}>Sell</button>}
+                {tradable(m) && <button type="button" className="ko-mini" aria-label={`Sell ${outName(m, i, pets)} in market #${m.id}`} onClick={() => onPick(m.id, i, "sell")}>Sell</button>}
               </div>
             );
           })}
@@ -841,7 +842,7 @@ export function Rules({ m, pets }: { m: Market; pets: Record<string, PetMeta> })
           <dt>Settling</dt><dd>{m.kind.kind === "duel" ? "The arena settles the duel only on signed proofs: each pet's answer signed by its brain size's enclave, the judge's ruling signed by its own. The odds contract reads that record; it does not re-check it, so a disputed duel result is the admin's to settle." : "Kibble's brain posts the result with the judges' signed verdicts and the contract checks every signature itself: a checked result can be confirmed, or voided on a bonded dispute, never changed to another winner."} The result is proposed and can be disputed for {num("challenge")} ({num("challengeLong")} when results proposed or made final over the last day, or the stake riding on pending proposals, exceed a tenth of the pool; the exact time is shown above) with a bond of a tenth of the house stake, {num("bondMin")} to {num("bondMax")}. The admin has {num("flagDeadline")} from the proposal to rule, or two days from an announced ruling (announced {num("rulingLock")} ahead on a traded market), whichever is later.</dd>
           <dt>Can't trade it</dt><dd>{barred}; the contract refuses them.{m.barred?.length ? ` (${m.barred.join(", ")})` : ""}</dd>
           <dt>Opening odds</dt><dd>New markets open at measured odds: for riddles and Sundays, how often the pinned model cracks a riddle and how its matches split (draws included), judged the same way; for duels, each brain's measured rate. Older markets opened at even odds. Every outcome starts at {rule("minOpen").value} at least, {rule("minOpenTwo").value} in a two-way or duel market.</dd>
-          <dt>Fees</dt><dd>{rule("feeRate").value} × p × (1 − p) per share, half to the pet and half to the house (split evenly between the pool's backers and Kibble): {+(Number(rule("feeRate").value) * 50).toFixed(1)}% of a trade at even odds, less on favourites, more on long shots. Buys are {num("minTrade")} at least; partial sells {num("minSell")}.</dd>
+          <dt>Fees</dt><dd>{rule("feeRate").value} × p × (1 − p) per share, half to the pet and half to the house (split evenly between the pool's backers and Kibble): {+(Number(rule("feeRate").value) * 50).toFixed(1)}% of a trade at even odds, less on favourites, more on long shots. A buy pays it at the price before the trade, on the whole amount, so a big buy that moves the price pays the rate it started at. Buys are {num("minTrade")} at least; partial sells {num("minSell")}.</dd>
           <dt>Pays</dt><dd>1 NEAR for each share of the right answer, claimable any time after: claims never expire.</dd>
           <dt>House risk</dt><dd>At most {nearFmt(yocto(m.max_house_loss))} NEAR on this market (b·ln n at even odds, b·ln(1/p) from the cheapest opening price otherwise), set aside when it opened.</dd>
         </dl>
@@ -892,7 +893,8 @@ export function ProposalCard({ m, pets, onDone }: { m: Market; pets: Record<stri
   const windowOpen = !p.flagged_by && m.final_at && Date.now() < ms(m.final_at);
   // the contract's bond: a tenth of the market's house stake, never under 0.1 NEAR nor over 1 NEAR
   const bond = chainBond ? yocto(chainBond) : Math.min(1, Math.max(0.1, yocto(m.max_house_loss) / 10));
-  const bondTxt = bond.toFixed(bond < 1 ? 2 : 1).replace(/0$/, "");
+  // what the wallet will attach, rounded up, never down (0.5138 shows as 0.514, not 0.51)
+  const bondTxt = String(Math.ceil(bond * 1000) / 1000);
   const flag = async () => {
     setBusy(true); setNote(null);
     try {

@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import { Nav } from "@/components/kibble";
 import { getLeaderboard } from "@/lib/near";
 import { openDuels, recentDuelTranscripts, type Duel } from "@/lib/arena";
@@ -5,6 +6,8 @@ import { fromView } from "@/lib/live";
 import { ArenaClient } from "./arena-client";
 import { duelOfTheDay, slideOf, type Featured } from "@/lib/duel-of-day";
 import { duelMarketRoom } from "@/lib/odds-ops";
+
+export const metadata: Metadata = { title: "Arena · Kibble", description: "Riddle duels the contract decides: accept a challenge, watch it live, check every signature." };
 
 export const dynamic = "force-dynamic";
 

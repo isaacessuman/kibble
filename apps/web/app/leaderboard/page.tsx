@@ -158,7 +158,7 @@ export default async function Leaderboard({ searchParams }: { searchParams: Prom
                   <div key={id} className="lb-hungry__pet">
                     {/* eslint-disable-next-line @next/next/no-img-element */}
                     <img src={p.art} alt="" />
-                    <span><b>{p.name}</b><small>{p.mood === "asleep" ? "asleep, bowl empty" : `${p.kibble} of 10 kibble`}</small></span>
+                    <span><b>{p.name}</b><small>{p.mood === "asleep" ? "asleep, bowl empty" : `${p.kibble} of 8 kibble`}</small></span>
                     <Link href={`/pet/${id}?feed=1`} className="kb-btn kb-btn--primary lb-feed">Feed</Link>
                   </div>
                 );

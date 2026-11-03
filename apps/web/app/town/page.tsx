@@ -1,9 +1,12 @@
+import type { Metadata } from "next";
 import { Nav } from "@/components/kibble";
 import { withOwners } from "@/lib/live";
 import { getPetsOf, getPetsPage, getTotalPets, type PetView } from "@/lib/near";
 import { TownClient } from "./town-client";
 import "./town.css";
 import { swr } from "@/lib/swr";
+
+export const metadata: Metadata = { title: "The town · Kibble", description: "Kibble Harbour, where the pets live: walk, say hi, drop a coin in the fountain." };
 
 export const dynamic = "force-dynamic";
 

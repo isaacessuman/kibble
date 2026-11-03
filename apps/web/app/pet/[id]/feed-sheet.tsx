@@ -48,8 +48,8 @@ export function FeedSheet({ petId, petName, onClose, onFed }: { petId: string; p
           <button ref={closeRef} type="button" className="tab" onClick={onClose} aria-label="Close">Close</button>
         </div>
         <div className="row" style={{ gap: 8 }}>
-          <button type="button" className={`tab ${tab === "wallet" ? "tab--on" : ""}`} onClick={() => setTab("wallet")}>NEAR wallet</button>
-          <button type="button" className={`tab ${tab === "chain" ? "tab--on" : ""}`} onClick={() => setTab("chain")}>Another chain</button>
+          <button type="button" aria-pressed={tab === "wallet"} className={`tab ${tab === "wallet" ? "tab--on" : ""}`} onClick={() => setTab("wallet")}>NEAR wallet</button>
+          <button type="button" aria-pressed={tab === "chain"} className={`tab ${tab === "chain" ? "tab--on" : ""}`} onClick={() => setTab("chain")}>Another chain</button>
         </div>
         {tab === "wallet" ? <WalletTab petId={petId} petName={petName} onFed={onFed} feeBps={feeBps} /> : <ChainTab petId={petId} petName={petName} onFed={onFed} feeBps={feeBps} />}
         <span className="small muted">{tab === "wallet" ? `${pct(feeBps)} of every feed goes to Kibble's treasury, which pays for storage and sponsored adoptions. A first feed from a new wallet also sets aside 0.001 NEAR for its record.` : `From another chain there are two fees: Kibble's 2% on the swap (shared with 1-Click), then the usual ${pct(feeBps)} when the NEAR reaches the bowl. The amount shown already takes both off.`}</span>

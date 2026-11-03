@@ -23,15 +23,18 @@ export async function generateMetadata({ params }: { params: Promise<{ id: strin
   return { title, description: `Riddle: ${t.riddle.text}`, openGraph: { title, type: "website" }, twitter: { card: "summary", title, site: "@playkibble" } };
 }
 
+const twice = <T,>(read: () => Promise<T>): Promise<T> => read().catch(() => new Promise((r) => setTimeout(r, 400)).then(read));
+
 /** The duel stage: a settled duel replayed as a little show anyone can watch. */
 export default async function DuelPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   const duelId = Number(id);
   if (!Number.isInteger(duelId)) notFound();
-  const [duel, transcript] = await Promise.all([getDuel(duelId), readDuelTranscript(duelId)]);
+  // each read is tried twice: one refused RPC call under load must not crash the page (3 Nov, React #441)
+  const [duel, transcript] = await Promise.all([twice(() => getDuel(duelId)), twice(() => readDuelTranscript(duelId)).catch(() => null)]);
   if (!duel) notFound();
   const owner = (id: string) => (near().view(PETS, "nft_token", { token_id: id }) as Promise<{ owner_id?: string } | null>).then((x) => x?.owner_id ?? "").catch(() => "");
-  const [a, b, oa, ob] = await Promise.all([getPetView(duel.pet_a), getPetView(duel.pet_b), owner(duel.pet_a), owner(duel.pet_b)]);
+  const [a, b, oa, ob] = await Promise.all([twice(() => getPetView(duel.pet_a)), twice(() => getPetView(duel.pet_b)), owner(duel.pet_a), owner(duel.pet_b)]);
   const drawCheck = transcript?.signed?.draw ? await checkDraw(duelId, transcript).catch(() => null) : null;
   return (
     <>

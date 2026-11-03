@@ -19,7 +19,7 @@ const FILTERS: Array<[Filter, string]> = [["all", "All"], ["duel", "Duels"], ["r
 const KIND_LABEL: Record<string, [string, string]> = { duel: ["Duel", "#ff6a2a"], riddle: ["Riddle of the day", "#8a6cf0"], tournament: ["Sunday", "#7d5c00"] };
 const closes = (m: Market) => (tradable(m) ? (m.kind.kind === "duel" ? `bell in ${left(m.close_at)}` : `closes in ${left(m.close_at)}`)
   : m.status === "open" ? (m.guardian_paused ? "paused by the guardian" : m.proposal ? (m.proposal.flagged_by ? "result disputed · under review" : `result proposed · final in ${left(m.final_at ?? m.close_at)}`) : m.open && Date.now() < ms(m.close_at) ? "paused for a clarification" : "closed · result on its way")
-  : m.status === "resolved" ? "resolved" : "void · claim your refund");
+  : m.status === "resolved" ? "resolved" : Number(m.trades ?? 0) > 0 ? "void · traders claim refunds" : "void · nobody traded");
 /** The proposed answer of a closed market, in words, or null. */
 const proposedName = (m: Market, pets: Record<string, PetMeta>) => (m.status === "open" && m.proposal && m.proposal.outcome !== null ? (m.kind.kind === "riddle" ? (m.proposal.outcome === 0 ? "cracked it" : "missed") : outName(m, m.proposal.outcome, pets)) : null);
 
@@ -114,7 +114,7 @@ function Home({ list, resolved, all, pets, onOpen }: { list: Market[]; resolved:
         </div>
       )}
       {shown.length ? <div className="ko-qgrid">{shown.map((m) => <Card key={m.id} m={m} pets={pets} all={all} onOpen={(o) => onOpen(m.id, o)} />)}</div>
-        : <div className="ko-card ko-note">{f === "resolved" ? "Nothing resolved yet." : f === "riddle" ? "Today’s riddle markets open at midnight UTC and close at 12:00." : f === "duel" ? "Featured duels open six hours before their bells at 12:00 and 18:00 UTC." : f === "tournament" ? "The Sunday market opens on Monday." : "More questions open through the day."}</div>}
+        : <div className="ko-card ko-note">{f === "resolved" ? "Nothing resolved yet." : f === "riddle" ? "Today’s riddle markets open at midnight UTC and close at 12:00." : f === "duel" ? "Featured duels open up to six hours before their bells at 12:00 and 18:00 UTC, on the first hourly pass with room in the pool." : f === "tournament" ? "The Sunday market opens on Monday." : "More questions open through the day."}</div>}
     </>
   );
 }
@@ -276,7 +276,7 @@ export function PredictClient() {
               const p = pets[o];
               const change = Math.round((m.prices[i] / 1e6 - (first[i] ?? m.prices[i] / 1e6)) * 100);
               return (
-                <div key={o} className={`ko-row${i === pick ? " is-on" : ""}`} role="button" tabIndex={0} aria-pressed={i === pick} aria-label={`Choose ${outName(m, i, pets)}`} onClick={() => setPick(i)} onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); setPick(i); } }}>
+                <div key={o} className={`ko-row${i === pick ? " is-on" : ""}`} onClick={() => setPick(i)}>
                   <span className="ko-row__pet">{m.kind.kind === "riddle" ? <span className="ko-yn" style={{ background: outColor(m, i) }}>{i === 0 ? "✓" : "✕"}</span> : (p || isDraw(m, i)) && <img src={outArt(m, i, pets)} alt="" width={40} height={40} style={{ boxShadow: `0 0 0 3px ${outColor(m, i)}` }} />}<span><b>{m.kind.kind === "riddle" ? outName(m, i, pets) : <PetLink id={o} pets={pets} m={m} />}</b><em>{m.kind.kind === "riddle" ? (i === 0 ? `${s?.name ?? "It"} cracks it` : `${s?.name ?? "It"} misses`) : isDraw(m, i) ? "Both miss the same round, or both right in all three rounds" : `${brainLine(p)}${p?.personality ? ` · ${p.personality.toLowerCase()}` : ""} · ${p ? `${p.wins}–${p.losses}` : ""}`}</em></span></span>
                   <span className="ko-row__pct">{pct(m.prices[i])}%</span>
                   <span className={`ko-row__chg${change > 0 ? " is-up" : change < 0 ? " is-down" : ""}`}>{change > 0 ? "▲" : change < 0 ? "▼" : "•"} {Math.abs(change)}</span>

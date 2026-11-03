@@ -152,7 +152,12 @@ function OrderForm({ m, o, pet, holding, fresh, onDone, exact = false, demo = fa
     setBusy(null); setArmed(null);
     if (ok) onDone();
   };
-  const submitOnKey = (side: "buy" | "sell") => (e: React.KeyboardEvent) => { if (e.key === "Enter" && (e.metaKey || e.ctrlKey) && wallet.account && tradable(m) && !busy) { e.preventDefault(); void go(side); } };
+  // the shortcut presses the side's own button, so it is refused exactly when the button is disabled
+  const submitOnKey = (side: "buy" | "sell") => (e: React.KeyboardEvent) => {
+    if (e.key !== "Enter" || !(e.metaKey || e.ctrlKey)) return;
+    const btn = (e.currentTarget as HTMLElement).querySelector<HTMLButtonElement>(side === "buy" ? "button.kt-buy" : "button.kt-sell");
+    if (wallet.account && btn && !btn.disabled) { e.preventDefault(); btn.click(); }
+  };
   const row = (k: string, v: string, cls = "", tip?: string) => <div className="kt-qrow" title={tip}><span>{k}</span><b className={cls}>{v}</b></div>;
   return (
     <div className="kt-panel kt-form">

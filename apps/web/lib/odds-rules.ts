@@ -7,7 +7,7 @@ export type Rule = { key: string; constant: string; file: "lib.rs" | "pool.rs"; 
 export const RULES: Rule[] = [
   { key: "minTrade", constant: "MIN_TRADE", file: "lib.rs", rust: "10_000_000_000_000_000_000_000", value: "0.01", unit: "NEAR", says: "Smallest buy" },
   { key: "minSell", constant: "MIN_SELL", file: "lib.rs", rust: "1_000_000_000_000_000_000_000", value: "0.001", unit: "NEAR", says: "Smallest partial sell (or sell the whole position)" },
-  { key: "feeRate", constant: "FEE_RATE_BPS", file: "lib.rs", rust: "600", value: "0.06", says: "Fee = 0.06 × p × (1 − p) per share" },
+  { key: "feeRate", constant: "FEE_RATE_BPS", file: "lib.rs", rust: "600", value: "0.06", says: "Fee = 0.06 × p × (1 − p) per share (a sale at its average price; a buy at the price before it, 6% × (1 − p) of the amount)" },
   { key: "protocolCut", constant: "PROTOCOL_CUT_BPS", file: "lib.rs", rust: "5_000", value: "50%", says: "Kibble's share of the house half; the rest to the backers" },
   { key: "positionStorage", constant: "POSITION_STORAGE_V7", file: "lib.rs", rust: "6_000_000_000_000_000_000_000", value: "0.006", unit: "NEAR", says: "Storage for your first position in a market" },
   { key: "accountStorage", constant: "ACCOUNT_STORAGE", file: "lib.rs", rust: "4_000_000_000_000_000_000_000", value: "0.004", unit: "NEAR", says: "Storage for an account's trade history, once" },

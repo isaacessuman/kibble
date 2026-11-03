@@ -145,19 +145,19 @@ export function EarnClient() {
 
         <div className="bk-stats">
           <div className="bk-card"><span className="bk-lbl">TVL</span><b className="bk-big">{fmt(pool?.value, 2)} Ⓝ</b><span className="bk-muted">total value locked, from the contract</span></div>
-          <div className="bk-card"><span className="bk-lbl">Value per share</span><b className="bk-big">{sharePrice.toFixed(4)} Ⓝ</b><span className="bk-muted">Not a return figure: deposits and withdrawals move it as well as fees and market results</span></div>
+          <div className="bk-card"><span className="bk-lbl">Value per share</span><b className="bk-big">{pool ? `${sharePrice.toFixed(4)} Ⓝ` : "–"}</b><span className="bk-muted">Not a return figure: deposits and withdrawals move it as well as fees and market results</span></div>
           <div className="bk-card"><span className="bk-lbl">At risk</span><b className="bk-big">{fmt(pool?.max_loss_open, 3)} Ⓝ</b><span className="bk-muted">the most the bets placed so far on {pool?.open_markets ?? 0} open markets can cost. New bets can raise it up to the {fmt(pool?.reserved, 3)} Ⓝ reserved; one market may reserve at most 40% of the pool, all of them 90%, markets running past two weeks 25%</span></div>
         </div>
 
         <div className="bk-card">
-          <div className="bk-row"><span className="bk-lbl">Liquidity · {(100 - freePct).toFixed(0)}% utilization</span><Link className="bk-link" href="/predict">see the markets</Link></div>
+          <div className="bk-row"><span className="bk-lbl">Liquidity · {pool ? `${(100 - freePct).toFixed(0)}% utilization` : "can't be read right now"}</span><Link className="bk-link" href="/predict">see the markets</Link></div>
           <div className="bk-bar" role="img" aria-label={`${fmt(free, 2)} NEAR available, ${fmt(reserved, 2)} NEAR in use`}>
             <span className="bk-free" style={{ width: `${freePct}%` }} />
             <span className="bk-locked" style={{ width: `${100 - freePct}%` }} />
           </div>
           <div className="bk-row bk-small">
-            <span><b className="bk-ok">{fmt(free, 2)} Ⓝ available</b> · withdrawals come from this</span>
-            <span><b className="bk-warn">{fmt(reserved, 2)} Ⓝ in use</b> · set aside so every open market can pay out; it frees up as they end</span>
+            <span><b className="bk-ok">{pool ? `${fmt(free, 2)} Ⓝ` : "–"} available</b> · withdrawals come from this</span>
+            <span><b className="bk-warn">{pool ? `${fmt(reserved, 2)} Ⓝ` : "–"} in use</b> · set aside so every open market can pay out; it frees up as they end</span>
           </div>
         </div>
 
@@ -167,7 +167,7 @@ export function EarnClient() {
             <div className="bk-minegrid">
               <div><span className="bk-muted">Pool share</span><b>{pct(backer.share_ppm)}</b></div>
               <div><span className="bk-muted">Position value (mid)</span><b>{fmt(backer.value, 4)} Ⓝ</b></div>
-              <div><span className="bk-muted">Withdrawable now</span><b>{fmt(backer.value_now, 4)} Ⓝ</b></div>
+              <div><span className="bk-muted">Withdrawable now, before the fee on gains</span><b>{fmt(backer.value_now, 4)} Ⓝ</b></div>
               <div><span className="bk-muted">Deposited</span><b>{fmt(backer.deposited, 4)} Ⓝ</b></div>
               <div><span className="bk-muted">PnL (at mid value)</span><b className={BigInt(backer.pnl) >= 0n ? "bk-ok" : "bk-bad"}>{signed(backer.pnl)} Ⓝ</b></div>
             </div>
@@ -182,9 +182,9 @@ export function EarnClient() {
       </section>
 
       <aside className="bk-box">
-        <div className="bk-tabs" role="tablist">
-          <button role="tab" aria-selected={tab === "deposit"} className={tab === "deposit" ? "on" : ""} onClick={() => { setTab("deposit"); setDone(null); setError(null); }}>Deposit</button>
-          <button role="tab" aria-selected={tab === "withdraw"} className={tab === "withdraw" ? "on" : ""} onClick={() => { setTab("withdraw"); setDone(null); setError(null); }}>Withdraw</button>
+        <div className="bk-tabs" role="group" aria-label="Deposit or withdraw">
+          <button type="button" aria-pressed={tab === "deposit"} className={tab === "deposit" ? "on" : ""} onClick={() => { setTab("deposit"); setDone(null); setError(null); }}>Deposit</button>
+          <button type="button" aria-pressed={tab === "withdraw"} className={tab === "withdraw" ? "on" : ""} onClick={() => { setTab("withdraw"); setDone(null); setError(null); }}>Withdraw</button>
         </div>
 
         {tab === "deposit" ? (
@@ -223,7 +223,7 @@ export function EarnClient() {
           </>
         )}
         {done && <p className="bk-note bk-ok" role="status">{done}</p>}
-        {error && <p className="bk-note bk-bad" role="alert">{error}</p>}
+        {error && <p className="bk-note bk-bad" role="alert">{/HTTP \d|429|Too Many|fetch failed/i.test(error) ? "NEAR didn't answer just now; the pool's numbers will be back in a moment." : error}</p>}
         <p className="bk-risk">While markets are open, deposits are priced at the pool&apos;s best case and withdrawals at its worst, so withdrawing straight away returns less than you put in (shown above; more while many markets are open). A withdrawal is fixed at that worst case: if open markets later end well, the shares you kept get the gain, not the ones you sold. Withdrawals open an hour after your last deposit; deposits and withdrawals both wait ten minutes after your own trade. A first deposit keeps 0.003 NEAR for storage. You can lose part of what you put in if markets go against the house: as much as the reserved part, up to 90% of the pool. Reserved money frees as each market ends, which for a season is its last Sunday plus up to a day for disputes. Who runs it: kibble.near is the admin. It can pause a market, rule on a disputed result and void a paused market; on a traded market a ruling is announced a day before it takes effect, and a result the contract checked itself can only be confirmed or voided. It also holds the contract's upgrade key. Pets never move your money. <Link href="/odds/rules">How the markets work</Link></p>
       </aside>
     </div>

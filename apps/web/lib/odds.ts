@@ -61,11 +61,19 @@ async function withTilt(list: Market[]): Promise<Market[]> {
   return list.map((m) => { const t = tilts.get(m.id); return t ? { ...m, tilt: t } : m; });
 }
 export const markets = (openOnly = false) => cached(`odds:markets:${openOnly}`, 4_000, async () => {
-  const recent = await withTilt((await view<Market[]>("markets", { from_index: 0, limit: 60, open_only: openOnly })) ?? []);
-  if (openOnly) return recent;
-  const older = (await view<Market[]>("unsettled", { limit: 100 }).catch(() => null)) ?? (await view<Market[]>("markets", { from_index: 0, limit: 100, open_only: true })) ?? [];
-  const seen = new Set(recent.map((m) => m.id));
-  return [...recent, ...(await withTilt(older.filter((m) => !seen.has(m.id))))].sort((a, b) => Number(b.id) - Number(a.id));
+  if (openOnly) return withTilt((await view<Market[]>("markets", { from_index: 0, limit: 60, open_only: true })) ?? []);
+  // every market, a hundred at a time (the contract's cap on a page): history, totals and tallies must not
+  // stop at the newest few (3 Nov: it read the newest 60 and the unsettled, so older ones dropped off)
+  const all: Market[] = [];
+  for (let from = 0; from < 5_000; from += 100) {
+    const page = (await view<Market[]>("markets", { from_index: from, limit: 100, open_only: false })) ?? [];
+    all.push(...page);
+    if (page.length < 100) break;
+  }
+  // and any unsettled one the pages missed (an older contract without paging past 100)
+  const seen = new Set(all.map((m) => m.id));
+  const older = ((await view<Market[]>("unsettled", { limit: 100 }).catch(() => null)) ?? []).filter((m) => !seen.has(m.id));
+  return (await withTilt([...all, ...older])).sort((a, b) => Number(b.id) - Number(a.id));
 });
 export const market = async (id: string) => cached(`odds:market:${id}`, 4_000, async () => { const m = await view<Market>("get_market", { market_id: id }); return m ? (await withTilt([m]))[0] : m; }); // cached with trades() so the two agree (audit 28 Oct)
 export const trades = (id: string) => cached(`odds:trades:${id}`, 4_000, async () => (await view<Trade[]>("trades", { market_id: id })) ?? []);

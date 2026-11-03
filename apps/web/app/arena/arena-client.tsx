@@ -189,7 +189,7 @@ export function ArenaClient({ open, pets, recent, ladder = [], featured = null, 
           <a href={`/duel/${slide.duelId}`} className="sp-card" onMouseEnter={() => setHeld(true)} onMouseLeave={() => setHeld(false)} style={{ marginTop: -40, position: "relative", textDecoration: "none", color: "inherit", flexDirection: "row", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap" }}>
             <span style={{ display: "flex", flexDirection: "column", gap: 4 }}>
               <span className="sp-label sp-label--hot">{slide.state === "live" ? "Live now" : slide.day ? (slide.state === "open" ? "Duel of the day · waiting for an accept" : "Duel of the day · played") : slide.state === "open" ? "Open challenge · waiting for an accept" : "Recent duel · played"}</span>
-              <span className="sp-h1" style={{ fontSize: "clamp(26px, 3.4vw, 36px)" }}>{slide.a} vs {slide.b}</span>
+              <h1 className="sp-h1" style={{ fontSize: "clamp(26px, 3.4vw, 36px)", margin: 0 }}>{slide.a} vs {slide.b}</h1>
               <span className="small muted">Level {slide.levels.a} vs level {slide.levels.b}</span>
             </span>
             <span className="kb-btn kb-btn--primary">{slide.state === "live" ? "Watch live" : slide.state === "open" ? "See the challenge" : "Watch the replay"}</span>
