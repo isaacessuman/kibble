@@ -63,6 +63,12 @@ export async function feedsTick(now = Date.now(), budgetMs = 40_000): Promise<st
       // the call succeeds even when the feed did not land (the callback returns false and nothing moves)
       const landed = !!out.status?.SuccessValue && Buffer.from(out.status.SuccessValue, "base64").toString("utf8") === "true";
       if (!landed) { failed++; continue; }
+      if (before?.feed && !before.assigned) {
+        // a sponsored meal with no sitter: the receipt goes in the fed pet's own diary
+        const hash = out.transaction?.hash ?? "";
+        const day = before.feed.fed + 1;
+        await addEvent(before.feed.target_pet, { kind: "errand", at: Date.now(), text: `A sponsored meal from ${before.poster.split(".")[0]}: ${Number(BigInt(before.feed.per_feed) / 10n ** 18n) / 1e6} NEAR into my bowl, day ${day} of ${before.feed.days}.`, ref: `feedjob-${id}-${day}${hash ? `-${hash}` : ""}` }).catch(() => undefined);
+      }
       if (before?.feed && before.assigned) {
         const hash = out.transaction?.hash ?? "";
         const day = before.feed.fed + 1;
@@ -82,11 +88,11 @@ export async function feedsTick(now = Date.now(), budgetMs = 40_000): Promise<st
   return `feeds: due ${due.length}, ran ${ran}, failed ${failed}, tips retried ${tips}`;
 }
 
-/** A hired errand's receipts: the sitter's diary lines for this job, newest first. */
+/** A hired errand's receipts: the sitter's diary lines for this job (the fed pet's own, with no sitter), newest first. */
 export async function feedReceipts(job: Job): Promise<Array<{ day: number; at: number; tx: string | null }>> {
-  if (!job.feed || !job.assigned) return [];
+  if (!job.feed) return [];
   const { loadMemory } = await import("./store");
-  const m = await loadMemory(job.assigned).catch(() => null);
+  const m = await loadMemory(job.assigned ?? job.feed.target_pet).catch(() => null);
   return (m?.events ?? []).filter((e) => e.ref?.startsWith(`feedjob-${job.id}-`)).map((e) => { const parts = e.ref!.split("-"); return { day: Number(parts[2]), at: e.at, tx: parts[3] ?? null }; }).sort((a, b) => b.day - a.day);
 }
 

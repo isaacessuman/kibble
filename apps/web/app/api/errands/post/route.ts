@@ -16,6 +16,7 @@ export async function POST(req: Request) {
   if (!(perFeed >= 0.01 && perFeed <= 5)) return NextResponse.json({ error: "Each feed is 0.01 to 5 NEAR" }, { status: 400 });
   if (!(Number.isInteger(days) && days >= 1 && days <= 30)) return NextResponse.json({ error: "1 to 30 days" }, { status: 400 });
   if (!(tip >= 0 && tip <= perFeed)) return NextResponse.json({ error: "The tip is up to one feed's worth" }, { status: 400 });
+  if ((perFeed + tip) * days < 0.01) return NextResponse.json({ error: "An errand is at least 0.01 NEAR all told" }, { status: 400 });
   if (!(await feedDailyAvailable())) return NextResponse.json({ error: "Pet-sitting errands arrive with the next arena release." }, { status: 503 });
   const target = await getPetView(targetPet);
   if (!target) return NextResponse.json({ error: "No such pet" }, { status: 404 });
