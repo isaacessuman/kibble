@@ -469,3 +469,19 @@ export async function explainErrand(pet: PetView, m: PetMemory | null, plan: { t
   const text = r.choices[0]?.message?.content?.trim();
   return text && text.length > 10 ? text : null;
 }
+
+/** A visiting NFT's one free line a day (lib/visitors.ts), written only from its title, collection and description. */
+export async function greetVisitor(nft: { title: string; collection: string; description: string }): Promise<string | null> {
+  const r = await ai().chat.completions.create({
+    model: modelFor(1),
+    messages: [
+      { role: "system", content: "You are a visiting NFT character stepping off a boat into a small claymation pet town. Say one friendly line, at most 90 characters, in your own voice, drawn only from your title, collection and description. No links, no prices, no promises, no mentions of money. Plain text, no quotation marks." },
+      { role: "user", content: `Title: ${nft.title}. Collection: ${nft.collection}. Description: ${nft.description || "(none)"}` },
+    ],
+    max_tokens: 60,
+    temperature: 0.8,
+    ...({ chat_template_kwargs: { enable_thinking: false } } as object),
+  });
+  const text = r.choices[0]?.message?.content?.trim();
+  return text && text.length > 3 ? text : null;
+}

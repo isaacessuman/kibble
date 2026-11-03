@@ -13,6 +13,7 @@ import type { Board } from "../api/town/board/route";
 import { useWallet } from "@/lib/wallet";
 import { FeedSheet } from "../pet/[id]/feed-sheet";
 import { markSeen } from "../pet/[id]/first-day";
+import type { Nft, Visitor } from "@/lib/visitors";
 
 /* Kibble Town, "Kibble Harbour" (Isaac, 3 Nov; the Clay Village grew into a harbour town with every place
    on the site): the painted village is the page. Every pet in the cast is a
@@ -216,6 +217,12 @@ export function TownClient({ pets: cast, total: census }: { pets: Pet[]; total: 
   const walletRef = useRef(wallet);
   walletRef.current = wallet;
   const [guest, setGuest] = useState<string | null>(null);
+  // visitors: NFTs from other collections standing on the boardwalk for a day (lib/visitors.ts)
+  const [visitors, setVisitors] = useState<Visitor[]>([]);
+  const [vsel, setVsel] = useState<string | null>(null);
+  const [bring, setBring] = useState<null | { nfts: Nft[] | null; busy: string | null; err: string | null }>(null);
+  const readVisitors = useCallback(async () => { try { const d = (await fetch("/api/town/visitors", { cache: "no-store" }).then((r) => r.json())) as { visitors?: Visitor[] }; if (d.visitors) setVisitors(d.visitors); } catch { /* next time */ } }, []);
+  useEffect(() => { void readVisitors(); const t = setInterval(() => void readVisitors(), 60_000); return () => clearInterval(t); }, [readVisitors]);
   useEffect(() => { setGuest(loadSession()?.accountId ?? null); markSeen("town"); }, []);
 
   // every timer the page sets, cleared when it unmounts (navigating away mid-wish used to leave them running)
@@ -717,6 +724,29 @@ export function TownClient({ pets: cast, total: census }: { pets: Pet[]; total: 
     later(() => { void refreshPet(p.id); routerRef.current.refresh(); }, 4000);
   }, [later, refreshPet]);
 
+  const myVisitor = wallet.account ? visitors.find((v) => v.account === wallet.account) ?? null : null;
+  const openBring = async () => {
+    if (!wallet.account) { wallet.connect().catch(() => undefined); return; }
+    setBring({ nfts: null, busy: null, err: null });
+    try { const d = (await fetch(`/api/town/visitors?nfts=${encodeURIComponent(wallet.account)}`, { cache: "no-store" }).then((r) => r.json())) as { nfts?: Nft[]; error?: string }; setBring({ nfts: d.nfts ?? [], busy: null, err: d.error ?? null }); }
+    catch { setBring({ nfts: [], busy: null, err: "Could not read your NFTs" }); }
+  };
+  const visitorPost = async (body: Record<string, string>) => {
+    const token = await walletOwnerToken(wallet.account, wallet.signMessage);
+    const r = await fetch("/api/town/visitors", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ token, ...body }) });
+    const d = (await r.json()) as { error?: string; visitor?: Visitor };
+    if (!r.ok) throw new Error(d.error ?? "Could not do that");
+    return d;
+  };
+  const bringIn = async (n: Nft) => {
+    setBring((b) => b && { ...b, busy: `${n.contract}:${n.tokenId}`, err: null });
+    try { const d = await visitorPost({ action: "arrive", contract: n.contract, tokenId: n.tokenId }); await readVisitors(); setBring(null); if (d.visitor) { setVsel(d.visitor.account); chirp("pup", "content"); } }
+    catch (e) { setBring((b) => b && { ...b, busy: null, err: e instanceof Error ? e.message : "Could not bring it" }); }
+  };
+  const leaveTown = async () => { try { await visitorPost({ action: "leave" }); setVsel(null); await readVisitors(); } catch { /* shown next poll */ } };
+  const reportVisitor = async (account: string) => { try { await visitorPost({ action: "report", account }); setVisitors((v) => v.filter((x) => x.account !== account)); setVsel(null); } catch (e) { alert(e instanceof Error ? e.message : "Could not report"); } };
+  const vcur = vsel ? visitors.find((v) => v.account === vsel) ?? null : null;
+
   const night = sky.night > 0.5;
   const panel = (
     <div className={`tw-panel ${curPlace ? "tw-panel--place" : ""}`}>
@@ -767,7 +797,25 @@ export function TownClient({ pets: cast, total: census }: { pets: Pet[]; total: 
           </div>
         </div>
       )}
-      {sel ? (
+      {vcur ? (
+        <div className="tw-selpet tw-visitor-panel">
+          <button type="button" className="tw-x" onClick={() => setVsel(null)} aria-label="Close">✕</button>
+          <div className="tw-selpet__top">
+            <span className="tw-stand tw-stand--big">{vcur.media ? <img src={`/api/town/visitor-image?v=${encodeURIComponent(vcur.account)}`} alt="" /> : <i>🖼️</i>}</span>
+            <div className="tw-selpet__who">
+              <b className="tw-selpet__name">{vcur.title}{vcur.account === wallet.account && <span className="tw-yours">yours</span>}</b>
+              <span className="small muted">{vcur.collection} · brought by <a href={`https://nearblocks.io/address/${vcur.account}`} target="_blank" rel="noreferrer">{vcur.account.split(".")[0]}</a></span>
+              <span className="small muted">Visiting for the day. Arrived {new Date(vcur.at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}.</span>
+            </div>
+          </div>
+          {vcur.line && <span className="tw-visitor-line">“{vcur.line}”</span>}
+          <span className="small muted">A visitor is an NFT from another NEAR collection, checked on chain in its owner's wallet. Its owner can feed any pet here, sponsor a pet's meals or bet on Kibble Odds, like any wallet.</span>
+          <div className="tw-actions">
+            {vcur.account === wallet.account ? <Button variant="secondary" onClick={leaveTown} className="grow">Leave town</Button> : <Button href={`https://nearblocks.io/nft-token/${vcur.contract}/${encodeURIComponent(vcur.tokenId)}`} variant="secondary" className="grow">See the NFT</Button>}
+            {vcur.account !== wallet.account && wallet.account && <button type="button" className="den__link" onClick={() => reportVisitor(vcur.account)}>Report</button>}
+          </div>
+        </div>
+      ) : sel ? (
         <div className="tw-selpet">
           {!curPlace && <button type="button" className="tw-x" onClick={() => { userPicked.current = true; setPicked(null); setPlaceId(null); setSheet(false); }} aria-label="Close">✕</button>}
           <div className="tw-selpet__top">
@@ -886,6 +934,18 @@ export function TownClient({ pets: cast, total: census }: { pets: Pet[]; total: 
                 </div>
               );
             })}
+            {visitors.slice(0, 18).map((v, i) => {
+              const x = 250 + (i % 9) * 108 + (i >= 9 ? 54 : 0), y = i >= 9 ? 572 : 618;
+              return (
+                <div key={v.account} className={`tw-visitor ${vsel === v.account ? "is-on" : ""}`} style={{ left: x, top: y, animationDelay: `${(i % 5) * 0.6}s` }} onPointerDown={(e) => e.stopPropagation()}>
+                  {vsel === v.account && v.line && <span className="tw-bubble tw-bubble--crowd">{v.line}</span>}
+                  <button type="button" className="tw-stand" onClick={() => { setVsel(v.account); setSheet(window.innerWidth < 900); }} aria-label={`${v.title}, a visitor from ${v.collection}`}>
+                    {v.media ? <img src={`/api/town/visitor-image?v=${encodeURIComponent(v.account)}`} alt="" loading="lazy" /> : <i>🖼️</i>}
+                  </button>
+                  <span className="tw-tag"><i className="tw-dot tw-dot--visitor" />{v.title}<em>visitor</em></span>
+                </div>
+              );
+            })}
             {wishing && <span className="tw-ripple" aria-hidden="true" style={{ left: FOUNTAIN.x, top: FOUNTAIN.y }} />}
           </div>
         </div>
@@ -896,9 +956,20 @@ export function TownClient({ pets: cast, total: census }: { pets: Pet[]; total: 
         <div className="tw-tools">
           {mine.length > 0 && <button type="button" className="tw-pill" onClick={locate}>📍 Find my pet</button>}
           <button type="button" className="tw-pill" onClick={() => setFindOpen((o) => !o)} aria-expanded={findOpen} aria-controls="tw-find">🔎 Call a pet</button>
+          {!myVisitor && <button type="button" className="tw-pill" onClick={() => void openBring()} aria-expanded={!!bring} aria-controls="tw-bring">⛵ Bring an NFT</button>}
           <button type="button" className="tw-pill" onClick={toggleBig} aria-pressed={big}>{big ? "Whole map" : "Closer"}</button>
           {canFull && <button type="button" className="tw-pill tw-pill--full" onClick={goFull}>Fullscreen</button>}
         </div>
+        {bring && (
+          <div id="tw-bring" className="tw-find tw-bring" role="dialog" aria-label="Bring an NFT into town">
+            <div className="row" style={{ justifyContent: "space-between", alignItems: "center" }}><b>Bring an NFT into town</b><button type="button" className="tw-x" style={{ position: "static" }} onClick={() => setBring(null)} aria-label="Close">✕</button></div>
+            <span className="small muted">An NFT from a listed NEAR collection steps off the boat and stands on the boardwalk for a day, in your name. One at a time.</span>
+            {bring.nfts === null ? <span className="small muted">Reading your wallet…</span>
+              : bring.nfts.length === 0 ? <span className="small muted">No NFTs from the listed collections in {wallet.account}. The list grows: ask for a collection on X.</span>
+              : <div className="tw-bring__grid">{bring.nfts.map((n) => <button key={`${n.contract}:${n.tokenId}`} type="button" className="tw-bring__nft" disabled={bring.busy !== null} onClick={() => void bringIn(n)}>{n.media ? <img src={n.media} alt="" loading="lazy" referrerPolicy="no-referrer" /> : <i>🖼️</i>}<b>{n.title}</b><span>{n.collection}</span>{bring.busy === `${n.contract}:${n.tokenId}` && <em>Boarding…</em>}</button>)}</div>}
+            {bring.err && <span className="small" style={{ color: "var(--coral)" }}>{bring.err}</span>}
+          </div>
+        )}
         {findOpen && (
           <form id="tw-find" className="tw-find" onSubmit={(e) => { e.preventDefault(); void findPet(); }}>
             <label htmlFor="findpet" className="small">{census > pets.length ? `${pets.length} of ${census} pets are out now; call any pet over by name or number.` : "Every pet is here. Call one over by name or number."}</label>

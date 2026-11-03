@@ -168,7 +168,7 @@
 @media (prefers-reduced-motion:reduce){
   .tw-lamp,.tw-bubble,.tw-pot,.tw-pet--walk .tw-pet__img,.tw-pet--ghost .tw-pet__hit,.tw-place,.tw-building.is-on .tw-sign,.tw-panelwrap--phone.is-sheet .tw-panel,.tw-pet--locate .tw-pet__ring{animation:none}
   .tw-ripple{animation:none;opacity:.6}
-  .tw-water,.tw-ring,.tw-boat,.tw-beam,.tw-steam,.tw-smoke,.tw-spray,.tw-gull,.tw-firefly{animation:none}
+  .tw-water,.tw-ring,.tw-boat,.tw-beam,.tw-steam,.tw-smoke,.tw-spray,.tw-gull,.tw-firefly,.tw-visitor{animation:none}
   .tw-ring,.tw-steam,.tw-smoke,.tw-spray,.tw-gull,.tw-firefly{display:none}
   .tw-steam i{animation:none;opacity:.5}
   .tw-map--evening,.tw-sky,.tw-dusk{transition:none}
@@ -200,3 +200,22 @@
 @keyframes tw-gull{0%{transform:translateX(0) translateY(0)}25%{transform:translateX(-380px) translateY(8px)}50%{transform:translateX(-760px) translateY(-6px)}75%{transform:translateX(-1140px) translateY(6px)}100%{transform:translateX(-1560px) translateY(0)}}
 .tw-firefly{position:absolute;width:5px;height:5px;border-radius:50%;background:#ffe88a;box-shadow:0 0 8px 3px rgba(255,232,138,.55);opacity:0;animation:tw-firefly 3.6s ease-in-out infinite}
 @keyframes tw-firefly{0%,100%{opacity:0;transform:translate(0,0)}30%{opacity:1}60%{opacity:.6;transform:translate(14px,-10px)}80%{opacity:0;transform:translate(22px,-2px)}}
+
+/* visitors: NFTs from other collections on the boardwalk, each in a clay portrait stand */
+.tw-visitor{position:absolute;width:0;height:0;z-index:3;animation:tw-visitor 3.2s ease-in-out infinite}
+@keyframes tw-visitor{0%,100%{transform:translateY(0)}50%{transform:translateY(-3px)}}
+.tw-stand{position:absolute;left:-36px;bottom:0;width:72px;height:86px;padding:0;border:0;background:transparent;cursor:pointer;transform:scale(var(--boost,1));transform-origin:50% 100%}
+.tw-stand::after{content:"";position:absolute;left:8px;right:8px;bottom:-4px;height:12px;border-radius:50%;background:color-mix(in srgb,var(--ink) 22%,transparent);filter:blur(3px);z-index:-1}
+.tw-stand img,.tw-stand i{display:block;width:64px;height:64px;margin:0 auto;object-fit:cover;border-radius:16px;border:4px solid var(--cream-000);box-shadow:0 0 0 2px var(--cream-200),0 6px 10px rgba(31,26,46,.18);background:var(--cream-100);font-style:normal;font-size:30px;line-height:56px;text-align:center}
+.tw-stand::before{content:"";position:absolute;left:50%;bottom:0;width:30px;height:18px;transform:translateX(-50%);background:var(--cream-200);border-radius:6px 6px 10px 10px;box-shadow:inset 0 -3px 0 rgba(0,0,0,.08)}
+.tw-visitor.is-on .tw-stand img{box-shadow:0 0 0 3px var(--kibble),0 6px 10px rgba(31,26,46,.18)}
+.tw-visitor .tw-tag{top:6px}
+.tw-dot--visitor{background:var(--lilac,#b7a4e3)}
+.tw-stand--big{position:static;width:72px;height:72px;transform:none;flex:0 0 72px}.tw-stand--big::before,.tw-stand--big::after{display:none}.tw-stand--big img,.tw-stand--big i{width:72px;height:72px}
+.tw-visitor-line{padding:8px 12px;border-radius:14px;background:var(--cream-100);font-style:italic;font-size:14px}
+.tw-bring{width:min(520px,calc(100% - 28px));max-height:min(70vh,560px);overflow:auto}
+.tw-bring__grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(110px,1fr));gap:8px}
+.tw-bring__nft{display:flex;flex-direction:column;align-items:center;gap:4px;padding:8px 6px;border-radius:14px;border:2px solid var(--cream-200);background:var(--cream-100);font:inherit;color:var(--ink);cursor:pointer;min-width:0}
+.tw-bring__nft:hover,.tw-bring__nft:focus-visible{border-color:var(--kibble)}
+.tw-bring__nft img,.tw-bring__nft i{width:84px;height:84px;object-fit:cover;border-radius:12px;background:var(--cream-000);font-style:normal;font-size:34px;line-height:84px}
+.tw-bring__nft b{font-size:12px;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.tw-bring__nft span{font-size:11px;color:var(--ink-soft);max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.tw-bring__nft em{font-size:11px;font-style:normal;color:var(--kibble);font-weight:800}
