@@ -422,51 +422,79 @@ html[data-kt-palette="cvd"] .kt-lrow i.is-dn{background:#f2994a1f}html[data-kt-p
 
 /* How Kibble Odds works, "Life of a market" (3 Nov): a strip of stages, a card per stage, void cases beside */
 .kr{max-width:1120px}
-.kr-strip{list-style:none;margin:0;padding:6px 0 2px;display:flex;gap:6px;overflow-x:auto;scrollbar-width:none;position:sticky;top:0;z-index:4;background:var(--cream-050,var(--k-card))}
-.kr-strip::-webkit-scrollbar{display:none}
-.kr-strip li{flex:1 0 auto;min-width:0}
-.kr-strip a{display:flex;align-items:center;gap:8px;padding:8px 12px;border-radius:999px;background:var(--k-card);border:1px solid var(--k-line);color:var(--k-ink);text-decoration:none;font-size:13px;font-weight:800;white-space:nowrap}
-.kr-strip i{display:grid;place-items:center;width:22px;height:22px;border-radius:50%;background:var(--kibble,#f27f1b);color:#fff;font-style:normal;font-size:12px}
-.kr-strip .is-void i{background:#d64545}
-.kr-strip a:hover,.kr-strip a:focus-visible{border-color:var(--kibble,#f27f1b)}
-.kr-cols{display:grid;grid-template-columns:minmax(0,1fr) 320px;gap:18px;align-items:start}
+/* How Kibble Odds works: design B "Life of a market" (Isaac, 3 Nov). A clay hero, a rope timeline of clay
+   beads, stat chips, and warning cards; the same beads on each market's Rules card. Tints per stage. */
+.kr,.ko-rules--b{--tint-mint:#d9f3e7;--tint-gold:#fbefcf;--tint-lilac:#ebe5fb;--tint-kibble:#ffe3cc;--tint-sky:#dcedfa;--tint-coral:#fbe1df;--ink-mint:#156f50;--ink-gold:#7f5600;--ink-lilac:#5f45c9;--ink-kibble:#b84d08;--ink-sky:#1f6aa8;--ink-coral:#b22d29}
+.is-mint{--tint:var(--tint-mint);--tint-ink:var(--ink-mint)}.is-gold{--tint:var(--tint-gold);--tint-ink:var(--ink-gold)}.is-lilac{--tint:var(--tint-lilac);--tint-ink:var(--ink-lilac)}.is-kibble{--tint:var(--tint-kibble);--tint-ink:var(--ink-kibble)}.is-sky{--tint:var(--tint-sky);--tint-ink:var(--ink-sky)}.is-coral{--tint:var(--tint-coral);--tint-ink:var(--ink-coral)}
+/* a clay bead: a soft disc with a highlight and a resting shadow, the icon on it */
+.kr-clay{display:grid;place-items:center;width:64px;height:64px;border-radius:50%;font-size:30px;line-height:1;background:radial-gradient(circle at 35% 30%,#fff 0,var(--tint,#ffe3cc) 45%,color-mix(in srgb,var(--tint,#ffe3cc) 70%,#9a7a5a) 100%);box-shadow:inset 0 -5px 0 rgba(90,60,30,.12),inset 0 3px 0 rgba(255,255,255,.7),0 6px 14px rgba(31,26,46,.14);flex:0 0 auto}
+.kr-clay--sm{width:48px;height:48px;font-size:23px}.kr-clay--xs{width:30px;height:30px;font-size:15px;box-shadow:inset 0 -3px 0 rgba(90,60,30,.12),inset 0 2px 0 rgba(255,255,255,.7),0 3px 8px rgba(31,26,46,.12)}
+.kr-pill{display:inline-block;padding:4px 12px;border-radius:999px;background:var(--tint,#ffe3cc);color:var(--tint-ink,#b84d08);font-size:13px;font-weight:800;line-height:1.2;white-space:nowrap}
+/* hero */
+.kr-hero{position:relative;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.15fr);align-items:center;gap:0;border-radius:28px;overflow:hidden;background:linear-gradient(90deg,#fbf3e6 0,#fbf3e6 40%,#f9ecd9 100%);border:1px solid var(--k-line);box-shadow:0 1px 2px rgba(31,26,46,.05),0 12px 32px rgba(31,26,46,.07)}
+.kr-hero__text{display:flex;flex-direction:column;gap:10px;padding:34px 8px 34px 34px;z-index:1}
+.kr-hero__text h1{margin:0;font-family:var(--font-display,"Fredoka"),sans-serif;font-weight:600;font-size:clamp(32px,4.2vw,50px);line-height:1.02;text-wrap:balance}
+.kr-hero__text p{margin:0;font-size:15.5px;line-height:1.5;color:var(--k-soft);max-width:46ch}
+.kr-hero__text .ko-modes{margin-top:6px}
+.kr-hero__art{display:block;min-width:0;align-self:stretch}.kr-hero__art img{display:block;width:100%;height:100%;object-fit:cover;object-position:right center;max-height:360px}
+/* the life of a market: a rope with clay beads */
+.kr-life{padding:22px 24px 18px;display:flex;flex-direction:column;gap:18px}
+.kr-life__head{display:flex;gap:12px;align-items:center}.kr-life__bone{font-size:28px;line-height:1}
+.kr-life__head h2{margin:0;font:600 24px "Fredoka",sans-serif}.kr-life__head p{margin:2px 0 0;font-size:13.5px;color:var(--k-soft)}
+.kr-rope{list-style:none;margin:0;padding:8px 0 4px;display:grid;grid-template-columns:repeat(8,minmax(0,1fr));gap:6px;position:relative}
+.kr-rope::before{content:"";position:absolute;left:6%;right:6%;top:40px;height:6px;border-radius:3px;background:repeating-linear-gradient(90deg,#d9b98c 0 10px,#c9a574 10px 20px);box-shadow:0 2px 0 rgba(31,26,46,.08);z-index:0}
+.kr-rope__step{min-width:0;position:relative;z-index:1}
+.kr-rope__step a{display:flex;flex-direction:column;align-items:center;gap:8px;text-decoration:none;color:var(--k-ink);text-align:center;padding:0 2px;border-radius:16px}
+.kr-rope__step a:hover .kr-clay,.kr-rope__step a:focus-visible .kr-clay{transform:translateY(-3px)}.kr-clay{transition:transform .15s ease}
+.kr-rope__line{font-size:12px;line-height:1.35;color:var(--k-soft);font-weight:600}
+/* stage cards */
+.kr-cols{display:grid;grid-template-columns:minmax(0,1fr) 330px;gap:18px;align-items:start}
 .kr-main{display:flex;flex-direction:column;gap:14px;min-width:0}
-.kr-side{display:flex;flex-direction:column;gap:14px;position:sticky;top:56px}
-.kr-stage{padding:18px 20px;display:flex;flex-direction:column;gap:12px;scroll-margin-top:60px}
-.kr-stage header{display:flex;gap:12px;align-items:center}
-.kr-stage h2{margin:0;font:600 22px "Fredoka",sans-serif;line-height:1.1}
-.kr-when{font-size:12px;color:var(--k-soft);font-weight:700}
-.kr-bead{display:grid;place-items:center;flex:0 0 36px;width:36px;height:36px;border-radius:50%;background:var(--kibble,#f27f1b);color:#fff;font-weight:900;box-shadow:inset 0 -3px 0 rgba(0,0,0,.12)}
-.kr-stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:8px}
-.kr-stat{display:flex;flex-direction:column;gap:2px;padding:10px 12px;border-radius:14px;background:color-mix(in srgb,var(--kibble,#f27f1b) 9%,var(--k-card))}
-.kr-stat b{font:600 22px "Fredoka",sans-serif;line-height:1}.kr-stat b small{font-size:12px;font-weight:700;color:var(--k-soft)}.kr-stat span{font-size:12px;color:var(--k-soft);line-height:1.3}
+.kr-side{display:flex;flex-direction:column;gap:14px;position:sticky;top:12px}
+.kr-stage{padding:18px 20px;display:flex;flex-direction:column;gap:12px;scroll-margin-top:16px;border-top:5px solid var(--tint,var(--k-line))}
+.kr-stage header{display:flex;gap:14px;align-items:center}
+.kr-stage h2{margin:0;font:600 24px "Fredoka",sans-serif;line-height:1.1;display:flex;flex-direction:column}.kr-stage h2 small{font-size:11px;font-weight:800;letter-spacing:.08em;text-transform:uppercase;color:var(--tint-ink,var(--k-soft))}
+.kr-when{font-size:12.5px;color:var(--k-soft);font-weight:700}
+.kr-stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px}
+.kr-stat{display:flex;align-items:center;gap:10px;padding:10px 12px;border-radius:16px;background:color-mix(in srgb,var(--tint,#ffe3cc) 55%,var(--k-card));border:1px solid color-mix(in srgb,var(--tint,#ffe3cc) 80%,#9a7a5a)}
+.kr-stat i{display:grid;place-items:center;width:34px;height:34px;border-radius:50%;background:var(--k-card);font-style:normal;font-size:17px;flex:0 0 auto;box-shadow:inset 0 -2px 0 rgba(90,60,30,.1),0 2px 5px rgba(31,26,46,.1)}
+.kr-stat div{display:flex;flex-direction:column;gap:1px;min-width:0}
+.kr-stat b{font:600 20px "Fredoka",sans-serif;line-height:1}.kr-stat b small{font-size:11.5px;font-weight:700;color:var(--k-soft)}.kr-stat span{font-size:11.5px;color:var(--k-soft);line-height:1.3}
 .kr-body{display:flex;flex-direction:column;gap:8px;font-size:14.5px;line-height:1.6}.kr-body p{margin:0}.kr-body a{color:#0e7a55;font-weight:700}.kr-body code{font-size:12.5px}
 .kr-code{border-top:1px dashed var(--k-line);padding-top:8px;font-size:12.5px}
 .kr-code summary{cursor:pointer;font-weight:800;color:var(--k-soft)}.kr-code ul{list-style:none;margin:8px 0;padding:0;display:flex;flex-direction:column;gap:4px}
 .kr-code li{display:flex;flex-wrap:wrap;gap:4px 10px;align-items:baseline}.kr-code code{font-size:12px;background:var(--k-line);padding:1px 6px;border-radius:6px}.kr-code em{color:var(--k-soft)}
-.kr-void{padding:16px 18px;display:flex;flex-direction:column;gap:8px}.kr-void h2{margin:0;font:600 19px "Fredoka",sans-serif}
+/* what can go wrong: warning cards */
+.kr-void{padding:16px 18px;display:flex;flex-direction:column;gap:8px}.kr-void h2{margin:0;font:600 19px "Fredoka",sans-serif;display:flex;align-items:center;gap:8px}
 .kr-void ul{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px}
-.kr-void li{display:flex;flex-direction:column;gap:2px;padding:8px 10px;border-radius:12px;background:color-mix(in srgb,#d64545 8%,var(--k-card));font-size:12.5px;line-height:1.4}.kr-void li b{color:#b53a3a}.kr-void li span{color:var(--k-soft)}
-.kr-all li{background:transparent;flex-direction:row;flex-wrap:wrap;gap:2px 8px;align-items:baseline}.kr-all li b{color:var(--k-ink);min-width:72px}.kr-all li span{flex:1 1 140px}.kr-all code{font-size:10.5px;color:var(--k-soft)}
+.kr-void li{display:flex;gap:10px;align-items:flex-start;padding:9px 10px;border-radius:14px;background:color-mix(in srgb,#fbe1df 60%,var(--k-card));border:1px solid #f3cfcc;font-size:12.5px;line-height:1.4}
+.kr-void li i{display:grid;place-items:center;width:28px;height:28px;border-radius:50%;background:#fbe1df;font-style:normal;font-size:14px;flex:0 0 auto;box-shadow:inset 0 -2px 0 rgba(90,30,30,.1)}
+.kr-void li div{display:flex;flex-direction:column;gap:2px;min-width:0}.kr-void li b{color:#b22d29}.kr-void li span{color:var(--k-soft)}
+.kr-all li{background:transparent;border:0;padding:4px 2px;flex-wrap:wrap;gap:2px 8px;align-items:baseline}.kr-all li b{color:var(--k-ink);min-width:72px}.kr-all li span{flex:1 1 140px}.kr-all code{font-size:10.5px;color:var(--k-soft)}
 .kr-nums{max-height:420px;overflow:auto}
-@media (max-width:900px){.kr-cols{grid-template-columns:1fr}.kr-side{position:static}.kr-strip{top:0}}
+@media (max-width:900px){.kr-cols{grid-template-columns:1fr}.kr-side{position:static}}
+@media (max-width:760px){.kr-rope{display:flex;overflow-x:auto;scrollbar-width:none;gap:14px;padding:8px 4px 10px;scroll-snap-type:x proximity}.kr-rope::-webkit-scrollbar{display:none}.kr-rope::before{left:30px;right:30px}.kr-rope__step{flex:0 0 118px;scroll-snap-align:center}}
+@media (max-width:700px){.kr-hero{grid-template-columns:1fr}.kr-hero__text{padding:24px 20px 10px}.kr-hero__art img{max-height:240px;object-position:center 30%}}
 /* the Rules card, design B: beads, this stage's lines, what's next, all rules folded */
 .ko-rules--b{gap:10px}
 .ko-rules__top{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap}
 .ko-rules__now{font-size:12px;font-weight:800;padding:3px 10px;border-radius:999px;background:color-mix(in srgb,var(--kibble,#f27f1b) 14%,var(--k-card));color:var(--k-ink)}
 .ko-rules__now.is-void{background:color-mix(in srgb,#d64545 14%,var(--k-card));color:#b53a3a}.ko-rules__now.is-final{background:color-mix(in srgb,var(--k-up,#0e9f6e) 14%,var(--k-card))}
+.ko-rules__title{display:flex;align-items:center;gap:8px;font:600 20px "Fredoka",sans-serif}
 .ko-beads{list-style:none;margin:2px 0;padding:0;display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:0;position:relative}
-.ko-beads li{display:flex;flex-direction:column;align-items:center;gap:4px;font-size:10.5px;font-weight:800;color:var(--k-soft);text-align:center;position:relative;min-width:0}
-.ko-beads li::before{content:"";position:absolute;top:9px;left:-50%;width:100%;height:3px;background:var(--k-line);z-index:0}
+.ko-beads li{display:flex;flex-direction:column;align-items:center;gap:5px;font-size:11px;font-weight:800;color:var(--k-soft);text-align:center;position:relative;min-width:0}
+.ko-beads li::before{content:"";position:absolute;top:19px;left:-50%;width:100%;height:4px;background:repeating-linear-gradient(90deg,#e6d6bd 0 8px,#d9c6a6 8px 16px);z-index:0}
 .ko-beads li:first-child::before{display:none}
-.ko-beads li.is-done::before,.ko-beads li.is-on::before{background:var(--kibble,#f27f1b)}
-.ko-beads i{position:relative;z-index:1;width:20px;height:20px;border-radius:50%;background:var(--k-card);border:3px solid var(--k-line);box-sizing:border-box}
-.ko-beads li.is-done i{background:var(--kibble,#f27f1b);border-color:var(--kibble,#f27f1b)}
-.ko-beads li.is-on i{background:var(--kibble,#f27f1b);border-color:var(--kibble,#f27f1b);box-shadow:0 0 0 4px color-mix(in srgb,var(--kibble,#f27f1b) 25%,transparent)}
-.ko-beads li.is-on{color:var(--k-ink)}.ko-beads li.is-void i{background:#d64545;border-color:#d64545;box-shadow:0 0 0 4px rgba(214,69,69,.25)}
+.ko-beads li.is-done::before,.ko-beads li.is-on::before{background:repeating-linear-gradient(90deg,#d9b98c 0 8px,#c9a574 8px 16px)}
+.ko-beads i{position:relative;z-index:1;display:grid;place-items:center;width:42px;height:42px;border-radius:50%;font-style:normal;font-size:19px;line-height:1;background:radial-gradient(circle at 35% 30%,#fff 0,#f3ebdb 50%,#d9c9ae 100%);box-shadow:inset 0 -4px 0 rgba(90,60,30,.12),inset 0 2px 0 rgba(255,255,255,.7),0 4px 10px rgba(31,26,46,.12);filter:grayscale(1) opacity(.55)}
+.ko-beads li.is-done i{filter:none;background:radial-gradient(circle at 35% 30%,#fff 0,var(--tint,#ffe3cc) 45%,color-mix(in srgb,var(--tint,#ffe3cc) 70%,#9a7a5a) 100%)}
+.ko-beads li.is-on i{filter:none;background:radial-gradient(circle at 35% 30%,#fff 0,var(--tint,#ffe3cc) 45%,color-mix(in srgb,var(--tint,#ffe3cc) 70%,#9a7a5a) 100%);box-shadow:inset 0 -4px 0 rgba(90,60,30,.12),inset 0 2px 0 rgba(255,255,255,.7),0 0 0 5px color-mix(in srgb,var(--tint-ink,#b84d08) 22%,transparent),0 6px 14px rgba(31,26,46,.16);transform:scale(1.12)}
+.ko-beads li.is-on{color:var(--tint-ink,var(--k-ink))}.ko-beads li.is-void i{box-shadow:0 0 0 5px rgba(214,69,69,.25),0 6px 14px rgba(31,26,46,.16)}
 .ko-beads span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:100%}
 .ko-rules__lines{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px}
-.ko-rules__lines li{padding:8px 12px;border-radius:12px;background:color-mix(in srgb,var(--k-ink) 4%,var(--k-card));font-size:13px;line-height:1.45}
-.ko-rules__next{display:flex;flex-direction:column;gap:2px;padding:10px 12px;border-radius:12px;background:color-mix(in srgb,var(--kibble,#f27f1b) 9%,var(--k-card))}
+.ko-rules__lines li{display:flex;gap:10px;align-items:center;padding:8px 12px 8px 8px;border-radius:14px;background:color-mix(in srgb,var(--k-ink) 4%,var(--k-card));font-size:13px;line-height:1.45}
+.ko-rules__lines li i{display:grid;place-items:center;width:32px;height:32px;border-radius:50%;background:#ffe3cc;font-style:normal;font-size:15px;flex:0 0 auto;box-shadow:inset 0 -2px 0 rgba(90,60,30,.12),inset 0 1px 0 rgba(255,255,255,.7)}
+.ko-rules__next{display:flex;gap:10px;align-items:center;padding:10px 12px 10px 8px;border-radius:14px;background:color-mix(in srgb,var(--kibble,#f27f1b) 9%,var(--k-card))}
+.ko-rules__next>i{display:grid;place-items:center;width:32px;height:32px;border-radius:50%;background:#ffe3cc;font-style:normal;font-size:15px;flex:0 0 auto;box-shadow:inset 0 -2px 0 rgba(90,60,30,.12)}.ko-rules__next>div{display:flex;flex-direction:column;gap:2px;min-width:0}
 .ko-rules__next b{font-size:13.5px}
 .ko-rules__all summary{cursor:pointer;font-weight:800;color:var(--k-soft);font-size:13px}.ko-rules__all p{margin:8px 0 4px}

@@ -3,9 +3,11 @@
    own, no contract calls. */
 
 export type StageKey = "open" | "paused" | "closed" | "drawn" | "proposed" | "dispute" | "disputed" | "final" | "void";
-export const STAGES: Array<{ key: Exclude<StageKey, "paused" | "disputed" | "void">; name: string }> = [
-  { key: "open", name: "Open" }, { key: "closed", name: "Closed" }, { key: "drawn", name: "Drawn" }, { key: "proposed", name: "Proposed" }, { key: "dispute", name: "Dispute" }, { key: "final", name: "Final" },
+/** The six beads, with the clay icon and tint each wears on the rules page and the Rules card (design B). */
+export const STAGES: Array<{ key: Exclude<StageKey, "paused" | "disputed" | "void">; name: string; icon: string; tone: "mint" | "gold" | "lilac" | "kibble" | "sky" | "coral" }> = [
+  { key: "open", name: "Open", icon: "🐾", tone: "mint" }, { key: "closed", name: "Closed", icon: "🔒", tone: "lilac" }, { key: "drawn", name: "Drawn", icon: "📜", tone: "kibble" }, { key: "proposed", name: "Proposed", icon: "🧠", tone: "gold" }, { key: "dispute", name: "Dispute", icon: "🛡️", tone: "sky" }, { key: "final", name: "Final", icon: "✅", tone: "mint" },
 ];
+export const VOID_BEAD = { icon: "⚠️", tone: "coral" as const };
 type Kind = "duel" | "riddle" | "tournament" | "season";
 export type StageInput = { kind: Kind; status: "open" | "resolved" | "void"; open: boolean; close_at: number; final_at?: number | null; paused_until?: number | null; guardian_paused?: boolean; sealed: boolean; /** the riddle (and a Sunday's seats) drawn on chain; a duel's is its seal */ drawn?: boolean; proposal?: { at: number; flagged_by: string | null } | null };
 export type Stage = { key: StageKey; /** index on the strip (0..5); paused sits on open, disputed on dispute, void on final */ at: number; label: string; next: { what: string; at: number | null } | null };

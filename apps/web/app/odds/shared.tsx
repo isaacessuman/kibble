@@ -794,6 +794,7 @@ const acct = (a: string) => <a href={EXPLORER + a} target="_blank" rel="noreferr
 /** The Rules card, design B (Isaac 3 Nov): where this market is on the life every market shares, the
     three rules that matter at this stage, what happens next and when, and the whole list under "All rules".
     The stage comes from lib/odds-stage (the same beads as /odds/rules); the numbers from lib/odds-rules. */
+const LINE_ICONS = ["🐾", "🧾", "⛔"];
 export function Rules({ m, pets }: { m: Market; pets: Record<string, PetMeta> }) {
   const now = Date.now();
   const st = stageOf({ kind: m.kind.kind, status: m.status, open: m.open, close_at: ms(m.close_at), final_at: m.final_at ? ms(m.final_at) : null, paused_until: m.paused_until ? ms(m.paused_until) : null, guardian_paused: m.guardian_paused, sealed: m.sealed, drawn: m.drawn, proposal: m.proposal ? { at: ms(m.proposal.at), flagged_by: m.proposal.flagged_by } : null }, now);
@@ -825,12 +826,12 @@ export function Rules({ m, pets }: { m: Market; pets: Record<string, PetMeta> })
   const onIdx = st.at;
   return (
     <div className="ko-card ko-rules ko-rules--b">
-      <div className="ko-rules__top"><span className="ko-lbl">Rules</span><span className={`ko-rules__now is-${st.key}`}>{st.label}</span></div>
+      <div className="ko-rules__top"><span className="ko-rules__title"><span className="kr-clay kr-clay--xs" aria-hidden="true">🦴</span>Rules</span><span className={`ko-rules__now is-${st.key}`}>{st.label}</span></div>
       <ol className="ko-beads" aria-label="Where this market is">
-        {STAGES.map((b, i) => <li key={b.key} className={i < onIdx ? "is-done" : i === onIdx ? `is-on ${st.key === "void" ? "is-void" : ""}` : ""}><i /><span>{i === 5 && st.key === "void" ? "Void" : b.name}</span></li>)}
+        {STAGES.map((b, i) => { const isVoid = i === 5 && st.key === "void"; return <li key={b.key} className={`is-${isVoid ? "coral" : b.tone} ${i < onIdx ? "is-done" : i === onIdx ? `is-on ${st.key === "void" ? "is-void" : ""}` : ""}`}><i aria-hidden="true">{isVoid ? "⚠️" : b.icon}</i><span>{isVoid ? "Void" : b.name}</span></li>; })}
       </ol>
-      <ul className="ko-rules__lines">{(lines[st.key] ?? lines.open).map((t) => <li key={t}>{t}</li>)}</ul>
-      {st.next && <div className="ko-rules__next"><span className="ko-lbl">What happens next</span><b>{st.next.what}{st.next.at ? ` · ${when(st.next.at)}` : ""}</b>{st.next.at && st.next.at > now && <span className="ko-small">in {left(String(BigInt(st.next.at) * 1_000_000n))}</span>}</div>}
+      <ul className="ko-rules__lines">{(lines[st.key] ?? lines.open).map((t, i) => <li key={t}><i aria-hidden="true">{LINE_ICONS[i] ?? "•"}</i><span>{t}</span></li>)}</ul>
+      {st.next && <div className="ko-rules__next"><i aria-hidden="true">⏳</i><div><span className="ko-lbl">What happens next</span><b>{st.next.what}{st.next.at ? ` · ${when(st.next.at)}` : ""}</b>{st.next.at && st.next.at > now && <span className="ko-small">in {left(String(BigInt(st.next.at) * 1_000_000n))}</span>}</div></div>}
       <details className="ko-rules__all">
         <summary>All rules for this market</summary>
         <p>{resolves}</p>
