@@ -13,7 +13,7 @@ export async function GET(req: Request) {
 }
 
 export async function POST(req: Request) {
-  const body = (await req.json().catch(() => ({}))) as { petId?: string; signed?: { accountId: string; publicKey: string; signature: string }; nonce?: string; at?: number; txHash?: string; claimSecret?: string };
+  const body = ((await req.json().catch(() => null)) ?? {}) as { petId?: string; signed?: { accountId: string; publicKey: string; signature: string }; nonce?: string; at?: number; txHash?: string; claimSecret?: string };
   const petId = String(body.petId ?? "");
   if (!validPetId(petId)) return NextResponse.json({ error: "petId is required" }, { status: 400 });
   try {

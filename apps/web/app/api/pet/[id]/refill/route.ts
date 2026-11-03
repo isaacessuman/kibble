@@ -18,7 +18,7 @@ const LOW_KIBBLE = 2;
 
 export async function POST(req: Request, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
-  const body = (await req.json().catch(() => ({}))) as { token?: string };
+  const body = ((await req.json().catch(() => null)) ?? {}) as { token?: string };
   if (!validPetId(id)) return NextResponse.json({ error: "Bad pet id" }, { status: 400 });
   // counted before the owner check, which is a chain view
   try {

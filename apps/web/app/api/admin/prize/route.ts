@@ -20,7 +20,7 @@ export async function GET() {
 }
 
 export async function POST(req: Request) {
-  const body = (await req.json().catch(() => ({}))) as { yocto?: string; at?: number; nonce?: string; signed?: { accountId: string; publicKey: string; signature: string } };
+  const body = ((await req.json().catch(() => null)) ?? {}) as { yocto?: string; at?: number; nonce?: string; signed?: { accountId: string; publicKey: string; signature: string } };
   const yocto = String(body.yocto ?? ""), at = Number(body.at), signed = body.signed;
   if (!validPrize(yocto)) return NextResponse.json({ error: "The prize is 0 to 0.05 NEAR, in steps of 0.001" }, { status: 400 });
   if (!signed || signed.accountId !== ADMIN) return NextResponse.json({ error: `Sign with ${ADMIN}` }, { status: 403 });

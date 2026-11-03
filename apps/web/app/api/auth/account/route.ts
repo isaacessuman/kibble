@@ -16,7 +16,7 @@ export async function GET(req: Request) {
 }
 
 export async function POST(req: Request) {
-  const body = (await req.json().catch(() => ({}))) as { accountId?: string; signed?: { accountId: string; publicKey: string; signature: string }; nonce?: string; at?: number };
+  const body = ((await req.json().catch(() => null)) ?? {}) as { accountId?: string; signed?: { accountId: string; publicKey: string; signature: string }; nonce?: string; at?: number };
   const accountId = String(body.accountId ?? "");
   if (!ACCOUNT.test(accountId) || !body.signed || !body.nonce) return NextResponse.json({ error: "Send the account, the signed message and its nonce" }, { status: 400 });
   try {

@@ -17,7 +17,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
   } catch (e) {
     return NextResponse.json({ error: e instanceof Error ? e.message : "Slow down" }, { status: 429 });
   }
-  const body = (await req.json().catch(() => ({}))) as { chatId?: unknown };
+  const body = ((await req.json().catch(() => null)) ?? {}) as { chatId?: unknown };
   const chatId = typeof body.chatId === "string" ? body.chatId.slice(0, 120) : "";
   if (!chatId) return NextResponse.json({ error: "Which line?" }, { status: 400 });
   try {

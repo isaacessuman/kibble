@@ -28,7 +28,7 @@ export async function POST(req: Request) {
   } catch (e) {
     return NextResponse.json({ error: e instanceof Error ? e.message : "Slow down" }, { status: 429 });
   }
-  const body = ((await req.json().catch(() => ({}))) as Body) ?? {};
+  const body = (((await req.json().catch(() => null)) ?? {}) as Body) ?? {};
   const user = checkInitData(typeof body.initData === "string" ? body.initData : "");
   const ids = new Set<string>((Array.isArray(body.ids) ? body.ids : []).filter((x) => typeof x === "string" && validPetId(x)).slice(0, 6));
   const chat = user ? await chatOf(String(user.id)).catch(() => null) : null;

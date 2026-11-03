@@ -9,7 +9,7 @@ export const runtime = "nodejs";
 /* Demo tools for owners and judges, only while the contract has demo tools switched on.
    POST { petId, token, tool: "xp" | "days" | "starve" } */
 export async function POST(req: Request) {
-  const body = (await req.json().catch(() => ({}))) as { petId?: string; token?: string; tool?: string };
+  const body = ((await req.json().catch(() => null)) ?? {}) as { petId?: string; token?: string; tool?: string };
   const petId = String(body.petId ?? "");
   if (!validPetId(petId)) return NextResponse.json({ error: "Bad pet id" }, { status: 400 });
   // an IP cap before the two chain views below (owner check, demo switch)

@@ -25,7 +25,7 @@ export async function GET(_: Request, { params }: { params: Promise<{ id: string
 export async function POST(req: Request, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   if (!validPetId(id)) return NextResponse.json({ error: "Bad pet id" }, { status: 400 });
-  const b = (await req.json().catch(() => ({}))) as { action?: string; code?: string; name?: string; account?: string; member?: string; secret?: string };
+  const b = ((await req.json().catch(() => null)) ?? {}) as { action?: string; code?: string; name?: string; account?: string; member?: string; secret?: string };
   try {
     await rateLimit("circle", callerIp(req), 30, 60 * 60 * 1000);
   } catch (e) {

@@ -47,7 +47,7 @@ export async function GET(req: Request) {
   try {
     const img = await fetchImage(src);
     if (!img) return new NextResponse(null, { status: 415 });
-    return new NextResponse(new Uint8Array(img.body), { headers: { "content-type": img.type, "cache-control": "public, max-age=86400, s-maxage=86400", "content-security-policy": "default-src 'none'; style-src 'unsafe-inline'", "x-content-type-options": "nosniff" } });
+    return new NextResponse(new Uint8Array(img.body), { headers: { "content-type": img.type, "cache-control": "public, max-age=86400, s-maxage=86400", "netlify-vary": "query=v|c|t", "content-security-policy": "default-src 'none'; style-src 'unsafe-inline'", "x-content-type-options": "nosniff" } });
   } catch {
     return new NextResponse(null, { status: 502 });
   }

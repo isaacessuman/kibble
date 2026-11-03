@@ -28,7 +28,7 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
 export async function POST(req: Request, { params }: { params: Promise<{ id: string }> }) {
   const id = await idOf(params);
   if (id === null) return NextResponse.json({ error: "Bad duel id" }, { status: 400 });
-  const body = (await req.json().catch(() => ({}))) as { viewer?: string; action?: string; side?: string };
+  const body = ((await req.json().catch(() => null)) ?? {}) as { viewer?: string; action?: string; side?: string };
   if (!validViewer(body.viewer)) return NextResponse.json({ error: "Bad viewer" }, { status: 400 });
   const side = body.side === "a" || body.side === "b" ? (body.side as Side) : null;
   if (!["view", "cheer", "pick"].includes(String(body.action))) return NextResponse.json({ error: "Unknown action" }, { status: 400 });

@@ -22,7 +22,7 @@ export async function GET(req: Request) {
 }
 
 export async function POST(req: Request) {
-  const body = (await req.json().catch(() => ({}))) as { petId?: string; token?: string; answer?: string; start?: boolean };
+  const body = ((await req.json().catch(() => null)) ?? {}) as { petId?: string; token?: string; answer?: string; start?: boolean };
   const petId = String(body.petId ?? "");
   if (!validPetId(petId)) return NextResponse.json({ error: "Bad pet id" }, { status: 400 });
   // counted before the owner check, which is a chain view

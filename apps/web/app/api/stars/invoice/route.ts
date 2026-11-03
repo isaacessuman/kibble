@@ -12,7 +12,7 @@ export const runtime = "nodejs";
 type Body = { initData?: string; product?: string; pet?: string; token?: string; arg?: string; nick?: string; name?: string; petsKey?: string; arenaKey?: string };
 
 export async function POST(req: Request) {
-  const body = ((await req.json().catch(() => ({}))) as Body) ?? {};
+  const body = (((await req.json().catch(() => null)) ?? {}) as Body) ?? {};
   const user = checkInitData(body.initData ?? "");
   if (!user) return NextResponse.json({ error: "Open Kibble inside Telegram to pay with Stars" }, { status: 401 });
   await refreshAdoptCost();

@@ -1,5 +1,5 @@
 import "server-only";
-import { getDoc, putDoc } from "./db";
+import { getDoc, insertDoc, putDoc } from "./db";
 import { PETS, getPetView, near, type PetView } from "./near";
 import { jarOf, savingsRate, toNear } from "./savings";
 import { addEvent, loadMemory } from "./store";
@@ -137,6 +137,11 @@ export async function finishErrand(petId: string, session: Session, id: string, 
     const { status } = await import("./intents");
     const st = await status(rec.pocket.depositAddress).catch(() => null);
     if (st?.status !== "SUCCESS") throw new Error(`The swap hasn't landed yet (${st?.status ?? "no answer"}); the receipt is written when it does.`);
+  }
+  // one transaction finishes one errand: the same hash can't mark a second errand with the same plan done
+  if (rec.plan.call && !(await insertDoc(`misc-errand-tx-${txHash}`, "misc", { petId, id, at: Date.now() }))) {
+    const used = await getDoc<{ petId: string; id: string }>(`misc-errand-tx-${txHash}`).catch(() => null);
+    if (!used || used.petId !== petId || used.id !== id) throw new Error("That transaction already finished another errand.");
   }
   const done = { txHash, at: Date.now(), baseTx };
   await putDoc(key(petId, id), "misc", { ...rec, done });

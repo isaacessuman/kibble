@@ -30,7 +30,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
   // the token and the chain: a pet sold since the token was issued is no longer this account's to opt out
   const s = await requireOwner(req.headers.get("authorization")?.replace(/^Bearer\s+/i, ""), id).catch(() => null);
   if (!s) return NextResponse.json({ error: "Sign in as the owner first" }, { status: 401 });
-  const { out } = (await req.json().catch(() => ({}))) as { out?: boolean };
+  const { out } = ((await req.json().catch(() => null)) ?? {}) as { out?: boolean };
   try {
     await setOptOut(id, s.accountId, Boolean(out));
     const [o, season] = await Promise.all([isOptedOut(id), inSeason(id)]);

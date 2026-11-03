@@ -32,7 +32,7 @@ export async function GET(req: Request) {
 /** POST {token, action: "arrive", contract, tokenId} | {token, action: "leave"} | {token, action: "report", account}.
     The token is the wallet-wide sign-in (NEP-413): the visitor is whoever signed, never a name in the body. */
 export async function POST(req: Request) {
-  const body = (await req.json().catch(() => ({}))) as { token?: string; action?: string; contract?: string; tokenId?: string; account?: string };
+  const body = ((await req.json().catch(() => null)) ?? {}) as { token?: string; action?: string; contract?: string; tokenId?: string; account?: string };
   const session = readToken(body.token);
   if (!session || session.kind !== "account") return NextResponse.json({ error: "Sign in with your wallet first" }, { status: 403 });
   const me = session.accountId;

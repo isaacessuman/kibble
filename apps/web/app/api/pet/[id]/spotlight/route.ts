@@ -17,7 +17,7 @@ export async function GET(_req: Request, { params }: { params: Promise<{ id: str
 export async function POST(req: Request, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   if (!validPetId(id)) return NextResponse.json({ error: "Bad pet id" }, { status: 400 });
-  const body = (await req.json().catch(() => ({}))) as { token?: string; on?: boolean };
+  const body = ((await req.json().catch(() => null)) ?? {}) as { token?: string; on?: boolean };
   try {
     await rateLimit("spotlight", callerIp(req), 30, 60 * 60 * 1000);
   } catch (e) {

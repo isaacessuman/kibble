@@ -79,7 +79,7 @@ async function currentHeight(): Promise<bigint | null> {
 }
 
 export async function POST(req: Request) {
-  const body = (await req.json().catch(() => ({}))) as { payload?: string };
+  const body = ((await req.json().catch(() => null)) ?? {}) as { payload?: string };
   if (typeof body.payload !== "string" || body.payload.length > 8_000) return NextResponse.json({ error: "Send the signed delegate action as payload" }, { status: 400 });
   let signed;
   try {

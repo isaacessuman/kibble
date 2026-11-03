@@ -17,7 +17,7 @@ const ADMIN = process.env.ADMIN_ACCOUNT ?? "kibble.near";
 const JOBS = new Set(["hourly", "day", "tournament"]);
 
 export async function POST(req: Request) {
-  const body = (await req.json().catch(() => ({}))) as { job?: string; at?: number; nonce?: string; signed?: { accountId: string; publicKey: string; signature: string } };
+  const body = ((await req.json().catch(() => null)) ?? {}) as { job?: string; at?: number; nonce?: string; signed?: { accountId: string; publicKey: string; signature: string } };
   const job = String(body.job ?? ""), at = Number(body.at), signed = body.signed;
   if (!JOBS.has(job)) return NextResponse.json({ error: "Unknown job" }, { status: 400 });
   if (!signed || signed.accountId !== ADMIN) return NextResponse.json({ error: `Sign with ${ADMIN}` }, { status: 403 });

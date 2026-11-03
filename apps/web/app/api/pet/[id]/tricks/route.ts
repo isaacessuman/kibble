@@ -18,7 +18,7 @@ export async function GET(_: Request, { params }: { params: Promise<{ id: string
 /** POST { token, name, phrase } → the owner teaches a trick. */
 export async function POST(req: Request, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
-  const body = (await req.json().catch(() => ({}))) as { token?: string; name?: string; phrase?: string };
+  const body = ((await req.json().catch(() => null)) ?? {}) as { token?: string; name?: string; phrase?: string };
   if (!validPetId(id)) return NextResponse.json({ error: "Bad pet id" }, { status: 400 });
   let accountId: string;
   try { accountId = (await requireOwner(body.token, id)).accountId; } catch (e) { return NextResponse.json({ error: e instanceof Error ? e.message : "Only the owner can teach tricks" }, { status: 403 }); }

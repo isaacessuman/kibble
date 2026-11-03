@@ -34,7 +34,7 @@ const HELP = `I'm Kibble on Telegram: your pet's daily letter, hunger pings and 
 export async function POST(req: Request) {
   if (!telegramConfigured()) return NextResponse.json({ error: "The bot is not configured" }, { status: 503 });
   if (!ok(req.headers.get("x-telegram-bot-api-secret-token"))) return NextResponse.json({ error: "Not Telegram" }, { status: 403 });
-  const update = (await req.json().catch(() => ({}))) as Update;
+  const update = ((await req.json().catch(() => null)) ?? {}) as Update;
   // Telegram Stars: approve the payment before Telegram takes the Stars, then deliver once they're taken
   if (update.pre_checkout_query) {
     await answerPreCheckout(update.pre_checkout_query).catch((e) => console.error("stars pre-checkout", e instanceof Error ? e.message : e));

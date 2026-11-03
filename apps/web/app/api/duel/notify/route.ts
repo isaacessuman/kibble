@@ -14,7 +14,7 @@ export async function POST(req: Request) {
   } catch (e) {
     return NextResponse.json({ error: e instanceof Error ? e.message : "Slow down" }, { status: 429 });
   }
-  const { duelId } = (await req.json().catch(() => ({}))) as { duelId?: number };
+  const { duelId } = ((await req.json().catch(() => null)) ?? {}) as { duelId?: number };
   if (!Number.isInteger(duelId) || Number(duelId) < 0) return NextResponse.json({ error: "duelId is required" }, { status: 400 });
   const duel = await getDuel(Number(duelId)).catch(() => null);
   if (!duel) return NextResponse.json({ error: "No such duel" }, { status: 404 });

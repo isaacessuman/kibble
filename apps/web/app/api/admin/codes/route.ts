@@ -34,7 +34,7 @@ function tokenOk(token: unknown): boolean {
 type Body = { op?: string; at?: number; nonce?: string; signed?: { accountId: string; publicKey: string; signature: string }; token?: string; count?: number; note?: string; code?: string };
 
 export async function POST(req: Request) {
-  const body = ((await req.json().catch(() => ({}))) as Body) ?? {};
+  const body = (((await req.json().catch(() => null)) ?? {}) as Body) ?? {};
   const op = String(body.op ?? "");
   try {
     if (op === "open") {

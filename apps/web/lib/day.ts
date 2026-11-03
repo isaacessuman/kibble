@@ -44,7 +44,11 @@ export async function runDay(limit = ACTIONS, budgetMs = 35_000): Promise<DayRep
   const players = process.env.PLAYERS_ACCOUNT ?? "players.kibble.near";
   const total = await getTotalPets().catch(() => 0);
   const pets: PetView[] = [];
-  for (let from = 0; from < Math.min(total, 300); from += 100) pets.push(...(await getPetsPage(from, 100).catch(() => [] as PetView[])));
+  for (let from = 0; from < total + 20; from += 100) {
+    const page = await getPetsPage(from, 100).catch(() => [] as PetView[]);
+    pets.push(...page);
+    if (page.length < 100) break;
+  }
   // the house's pets, from two views rather than one owner read per pet: players.kibble.near's (which may
   // pick fights) and the featured owner's (the relayer's pets play only the featured duels, so they are
   // never challenged here)

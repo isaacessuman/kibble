@@ -60,7 +60,7 @@ type RpcTx = { transaction: { signer_id: string; receiver_id: string; actions: A
 
 export async function POST(req: Request, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
-  const body = (await req.json().catch(() => ({}))) as { kind?: string; brief?: string; txHash?: string; claimSecret?: string };
+  const body = ((await req.json().catch(() => null)) ?? {}) as { kind?: string; brief?: string; txHash?: string; claimSecret?: string };
   const kind = String(body.kind ?? "naming");
   const brief = String(body.brief ?? "").trim().slice(0, MAX_BRIEF);
   const txHash = String(body.txHash ?? "");

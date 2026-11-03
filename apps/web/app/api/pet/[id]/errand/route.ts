@@ -32,7 +32,7 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
 export async function POST(req: Request, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   if (!validPetId(id)) return NextResponse.json({ error: "Bad pet id" }, { status: 400 });
-  const body = (await req.json().catch(() => ({}))) as { token?: string; step?: string; kind?: string; args?: Record<string, unknown>; text?: string; id?: string; txHash?: string; baseTx?: string };
+  const body = ((await req.json().catch(() => null)) ?? {}) as { token?: string; step?: string; kind?: string; args?: Record<string, unknown>; text?: string; id?: string; txHash?: string; baseTx?: string };
   try {
     await rateLimit("errand", callerIp(req), 60, 60 * 60 * 1000);
   } catch (e) {

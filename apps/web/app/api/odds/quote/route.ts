@@ -14,7 +14,7 @@ export const runtime = "nodejs";
    → a 1-Click quote whose wNEAR goes to the odds contract with the bet in the message. The contract
    buys the shares for `beneficiary`; if the market has closed by the time it lands, it bounces back. */
 export async function POST(req: Request) {
-  const body = (await req.json().catch(() => ({}))) as { marketId?: string; outcome?: number; beneficiary?: string; originAsset?: string; amount?: string; refundTo?: string; dry?: boolean; referrer?: string };
+  const body = ((await req.json().catch(() => null)) ?? {}) as { marketId?: string; outcome?: number; beneficiary?: string; originAsset?: string; amount?: string; refundTo?: string; dry?: boolean; referrer?: string };
   const dry = Boolean(body.dry);
   const marketId = String(body.marketId ?? "");
   // a dry run (1 Nov) needs no wallet and no address: it is a real, signed 1Click quote with no deposit

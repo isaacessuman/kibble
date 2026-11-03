@@ -21,7 +21,7 @@ type Update = { message?: { chat: { id: number }; text?: string } };
 export async function POST(req: Request) {
   if (!OLD) return NextResponse.json({ error: "The old bot is not configured" }, { status: 503 });
   if (!ok(req.headers.get("x-telegram-bot-api-secret-token"))) return NextResponse.json({ error: "Not Telegram" }, { status: 403 });
-  const msg = ((await req.json().catch(() => ({}))) as Update).message;
+  const msg = (((await req.json().catch(() => null)) ?? {}) as Update).message;
   if (!msg) return NextResponse.json({ ok: true });
   const [cmd, arg] = (msg.text ?? "").trim().split(/\s+/, 2);
   const start = cmd?.toLowerCase().startsWith("/start") && arg && /^[\w-]{1,64}$/.test(arg) ? `?start=${arg}` : "";

@@ -1084,6 +1084,10 @@ export async function oddsTick(now = Date.now()): Promise<string> {
   if (flagged) notes.push(flagged);
   const fin = await finalizeDue(now, all).catch(() => null);
   if (fin) notes.push(fin);
+  // pets' share of trading fees, paid early in the pass: on a long pass the tail steps slip an hour, and
+  // this is money owed to pets
+  const paid = await petFees(all).catch(() => 0);
+  if (paid) notes.push(`paid ${paid} pets their fees`);
   const r = await sundayRetry(now, all).catch((e: unknown) => `Sunday retry failed: ${e instanceof Error ? e.message.slice(0, 80) : "?"}`);
   if (r) notes.push(r);
   const v = await voidStragglers(now, all).catch(() => null);
@@ -1102,14 +1106,12 @@ export async function oddsTick(now = Date.now()): Promise<string> {
   notes.push(await sunday(now).catch((e: unknown) => `sunday failed: ${e instanceof Error ? e.message.slice(0, 80) : "?"}`));
   const stalled = await tournamentWatch(now).catch(() => null);
   if (stalled) notes.push(stalled);
-  if (!left()) return [...notes, "out of time: holds, alerts and pet fees next hour"].join("; ");
+  if (!left()) return [...notes, "out of time: holds and alerts next hour"].join("; ");
   const held = await holds(now).catch(() => null);
   if (held) notes.push(held);
-  if (!left()) return [...notes, "out of time: alerts and pet fees next hour"].join("; ");
+  if (!left()) return [...notes, "out of time: alerts next hour"].join("; ");
   const alerted = await checkAlerts(all).catch(() => 0);
   if (alerted) notes.push(`sent ${alerted} price alerts`);
-  const paid = await petFees(all).catch(() => 0);
-  if (paid) notes.push(`paid ${paid} pets their fees`);
   return notes.join("; ");
 }
 

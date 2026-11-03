@@ -11,7 +11,7 @@ export const maxDuration = 120;
    pays for both thoughts (a thought's price each, lib/pets.ts THOUGHT_TIERS). One meeting per pair per hour, so a pet bumping into
    the same friend all afternoon does not drain a bowl; the second time they just nod. */
 export async function POST(req: Request) {
-  const body = (await req.json().catch(() => ({}))) as { token?: string; petA?: string; petB?: string; where?: string };
+  const body = ((await req.json().catch(() => null)) ?? {}) as { token?: string; petA?: string; petB?: string; where?: string };
   const a = String(body.petA ?? ""), b = String(body.petB ?? "");
   // one of the town's places, never free text: it is written into both pets' memories
   const where = body.where === undefined ? "the lawn" : meetPlace(body.where);

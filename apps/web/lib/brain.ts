@@ -385,7 +385,9 @@ export async function foldMemory(petId: string, count = FOLD_COUNT): Promise<Pet
 /** A newborn's first summary, written from what both parents remember. Not charged: it is a gift. */
 export async function familyStory(child: PetView, a: PetView, b: PetView): Promise<string | null> {
   const [ma, mb] = await Promise.all([loadMemory(a.id), loadMemory(b.id)]);
-  const tell = (p: PetView, m: PetMemory) => `${p.name} the ${p.species} (${p.personality_id}) remembers: ${m.summary || "very little yet"}. Lately: ${m.events.slice(-4).map((e) => e.text).join(" ")}`;
+  // from the parents' public diaries only: a summary is drawn from an owner's private chats, and the stud
+  // usually belongs to someone else, so it never reaches the child's owner (3 Nov)
+  const tell = (p: PetView, m: PetMemory) => `${p.name} the ${p.species} (${p.personality_id}). Lately: ${m.events.filter((e) => e.kind !== "dream").slice(-6).map((e) => e.text).join(" ") || "a quiet life so far"}`;
   const r = await ai().chat.completions.create({
     // the same private model the pets think with: the light model tends to narrate its task instead
     model: modelFor(1),
@@ -416,14 +418,17 @@ export async function maybeDream(pet: PetView): Promise<boolean> {
     model: modelFor(pet.level),
     messages: [
       { role: "system", content: `You are ${pet.name}, a ${pet.species} pet, asleep because your bowl is empty. Personality: ${p.name}. ${p.prompt} You answer only with the dream itself: one sentence, first person, present tense, a little strange and a little sad, touching something you remember. No preamble, no quotes, no emoji.` },
-      { role: "user", content: `Things you remember: ${m.summary || "very little yet"}. Lately: ${m.events.filter((e) => e.kind !== "dream").slice(-3).map((e) => e.text).join(" ")}\n\nTell me your dream.` },
+      // the dream goes into the public diary, so it is dreamed from the public diary only: never the
+      // summary, which is drawn from the owner's private chats (3 Nov)
+      { role: "user", content: `What happened lately: ${m.events.filter((e) => e.kind !== "dream").slice(-4).map((e) => e.text).join(" ") || "very little yet"}\n\nTell me your dream.` },
     ],
     max_tokens: 70,
     temperature: 1,
     ...({ chat_template_kwargs: { enable_thinking: false } } as object),
   });
-  const line = r.choices[0]?.message?.content?.trim().split("\n")[0];
-  if (!line || /task|preamble|first person/i.test(line)) return false;
+  const raw = r.choices[0]?.message?.content?.trim().split("\n")[0];
+  if (!raw || /task|preamble|first person/i.test(raw)) return false;
+  const [line] = await scrubPersonal([raw], [pet.name, ...(await petNames().catch(() => []))]);
   const markDream = async () => {
     const fresh = await loadMemory(pet.id);
     fresh.lastDreamAt = Date.now();

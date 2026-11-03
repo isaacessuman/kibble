@@ -8,7 +8,7 @@ export const runtime = "nodejs";
 /** POST { targetPet, perFeed (NEAR), days, tip (NEAR) } → the brief hash and the exact post_job call to sign.
     The money is attached by the poster's wallet; nothing is stored but the brief. */
 export async function POST(req: Request) {
-  const body = (await req.json().catch(() => ({}))) as { targetPet?: string; perFeed?: number; days?: number; tip?: number };
+  const body = ((await req.json().catch(() => null)) ?? {}) as { targetPet?: string; perFeed?: number; days?: number; tip?: number };
   try { await rateLimit("errand-post", callerIp(req), 8, 60 * 60 * 1000); } catch (e) { return NextResponse.json({ error: e instanceof Error ? e.message : "Slow down" }, { status: 429 }); }
   const targetPet = String(body.targetPet ?? "");
   const perFeed = Number(body.perFeed), days = Number(body.days), tip = Number(body.tip ?? 0);

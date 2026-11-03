@@ -59,7 +59,7 @@ export async function hourlyStep(step: HourlyStep, now = Date.now()): Promise<Re
       // challenges the site didn't announce (house pets, other clients): each open one, once per chat
       let challenged = 0;
       for (const d of await openDuels().catch(() => [])) challenged += await notifyChallenge(d).catch(() => 0);
-      return { pinged: await pings(now), challenged };
+      return { pinged: await pings(now).catch((e: unknown) => `pings failed: ${e instanceof Error ? e.message.slice(0, 120) : "unknown"}`), challenged };
     }
     // the weekly riddle factory: a few checked riddles per step until the week has its hundred (lib/riddle-factory.ts)
     case "riddles": {
@@ -90,15 +90,15 @@ export async function hourlyStep(step: HourlyStep, now = Date.now()): Promise<Re
     case "orders": {
       // standing orders (lib/orders.ts): the rules owners signed, run under the contract's own checks
       const { ordersTick } = await import("./orders");
-      return { orders: await ordersTick(now) };
+      return { orders: await ordersTick(now).catch((e: unknown) => `orders failed: ${e instanceof Error ? e.message.slice(0, 120) : "unknown"}`) };
     }
     case "feeds": {
       // hired errands (lib/hired.ts): the arena feeds the pets whose sitters' day is due
       const { feedsTick } = await import("./hired");
-      return { feeds: await feedsTick(now) };
+      return { feeds: await feedsTick(now).catch((e: unknown) => `feeds failed: ${e instanceof Error ? e.message.slice(0, 120) : "unknown"}`) };
     }
     case "oddsriddle":
-      return { oddsriddle: await riddleSettleTick(now) };
+      return { oddsriddle: await riddleSettleTick(now).catch((e: unknown) => `odds riddle failed: ${e instanceof Error ? e.message.slice(0, 120) : "unknown"}`) };
     case "odds":
       return { odds: await oddsTick(now).catch((e: unknown) => `odds failed: ${e instanceof Error ? e.message.slice(0, 120) : "unknown"}`) };
     case "expire":
@@ -122,6 +122,8 @@ export async function hourlyStep(step: HourlyStep, now = Date.now()): Promise<Re
         stats: await refreshStats(now).catch((e: unknown) => `stats failed: ${e instanceof Error ? e.message.slice(0, 120) : "unknown"}`),
         // one KLP price reading a day, for the Earn page's 7-day APR
         klp: await recordKlpPrice(now).catch((e: unknown) => `klp failed: ${e instanceof Error ? e.message.slice(0, 120) : "unknown"}`),
+        // the accounts that pay gas for the scheduled work: a dry one stops duels, uploads and orders together
+        gas: await lowGas(now).catch((e: unknown) => `gas check failed: ${e instanceof Error ? e.message.slice(0, 120) : "unknown"}`),
       };
   }
 }
@@ -129,7 +131,11 @@ export async function hourlyStep(step: HourlyStep, now = Date.now()): Promise<Re
 async function allPets(): Promise<PetView[]> {
   const total = await getTotalPets().catch(() => 0);
   const views: PetView[] = [];
-  for (let from = 0; from < Math.min(total, 300); from += 100) views.push(...(await getPetsPage(from, 100).catch(() => [] as PetView[])));
+  for (let from = 0; from < total + 20; from += 100) {
+    const page = await getPetsPage(from, 100).catch(() => [] as PetView[]);
+    views.push(...page);
+    if (page.length < 100) break;
+  }
   return views;
 }
 
@@ -161,6 +167,31 @@ async function pings(now: number, budgetMs = 40_000): Promise<number> {
     }
   }
   return pinged;
+}
+
+/* The signers that pay gas for scheduled work. Spendable is the balance less the storage it must keep;
+   under the floor, the step says so (the control room shows it) and, when KIBBLE_ALERT_CHAT names a
+   Telegram chat, a warning goes there at most twice a day. */
+const GAS_FLOOR_NEAR = 0.3;
+const GAS_ACCOUNTS = ["brain.kibble.near", "oddsbrain.kibble.near", "relayer.kibble.near", "players.kibble.near", "guests.kibble.near"];
+async function lowGas(now: number): Promise<{ low: Array<{ account: string; spendable: number }> }> {
+  const rpc = process.env.NEAR_RPC_URL ?? "https://rpc.mainnet.fastnear.com";
+  const low: Array<{ account: string; spendable: number }> = [];
+  for (const account of GAS_ACCOUNTS) {
+    const r = await fetch(rpc, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "query", params: { request_type: "view_account", finality: "final", account_id: account } }), signal: AbortSignal.timeout(8_000) }).then((x) => x.json() as Promise<{ result?: { amount: string; storage_usage: number } }>).catch(() => null);
+    if (!r?.result) continue;
+    const spendable = Number(BigInt(r.result.amount) / 10n ** 18n) / 1e6 - r.result.storage_usage / 100_000;
+    if (spendable < GAS_FLOOR_NEAR) low.push({ account, spendable: Math.round(spendable * 1000) / 1000 });
+  }
+  const chat = process.env.KIBBLE_ALERT_CHAT;
+  if (low.length && chat) {
+    const last = await getDoc<{ at: number }>("misc-gas-alert").catch(() => null);
+    if (!last || now - last.at > 12 * 3_600_000) {
+      const { sendTelegram } = await import("./telegram");
+      if (await sendTelegram(chat, `Kibble gas is low: ${low.map((l) => `${l.account} ${l.spendable} NEAR spendable`).join(", ")}. Top up before duels, diary uploads and orders stop.`).catch(() => false)) await putDoc("misc-gas-alert", "misc", { at: now }).catch(() => undefined);
+    }
+  }
+  return { low };
 }
 
 export async function checkHunger(now = Date.now()): Promise<Record<string, unknown>> {

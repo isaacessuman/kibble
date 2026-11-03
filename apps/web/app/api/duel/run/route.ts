@@ -15,7 +15,7 @@ export const maxDuration = 120;
     POST { duelId, peek: true } → the duel's riddle, so the owner can play along (45 seconds).
     POST { duelId, owner: { pet, answer, token } } → runs it with the owner's whisper (not on a signed duel). */
 export async function POST(req: Request) {
-  const body = (await req.json().catch(() => ({}))) as { duelId?: number; peek?: boolean; owner?: { pet?: string; answer?: string; token?: string } };
+  const body = ((await req.json().catch(() => null)) ?? {}) as { duelId?: number; peek?: boolean; owner?: { pet?: string; answer?: string; token?: string } };
   const duelId = Number(body.duelId);
   // counted before the whisper's owner check, which is a chain view
   try {

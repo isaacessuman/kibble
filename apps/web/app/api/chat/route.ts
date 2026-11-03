@@ -50,6 +50,8 @@ export async function POST(req: Request) {
     const message = e instanceof Error ? e.message : "Something went wrong";
     // the session's fault → 403 (the client forgets its token); too much talking → 429; the pet's state → 409
     const status = /permission|used up|owner can do that|no longer owns|Sign in again/.test(message) ? 403 : /lot of talking/.test(message) ? 429 : /asleep|No such pet|Daily cap|don't have enough/.test(message) ? 409 : 500;
-    return NextResponse.json({ error: message }, { status });
+    // an unexpected failure is logged, not shown: its text can carry store or node internals
+    if (status === 500) console.error("chat", message.slice(0, 300));
+    return NextResponse.json({ error: status === 500 ? "Your pet couldn't answer just now. Try again in a moment." : message }, { status });
   }
 }

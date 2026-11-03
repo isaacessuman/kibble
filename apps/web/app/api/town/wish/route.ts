@@ -18,7 +18,7 @@ const MIN_COIN = 10n ** 22n; // 0.01 NEAR
    from its own bowl, written into both diaries. One coin, one wish; the transaction is checked
    on chain and can only be used once. */
 export async function POST(req: Request) {
-  const body = (await req.json().catch(() => ({}))) as { token?: string; petId?: string; txHash?: string; claimSecret?: string };
+  const body = ((await req.json().catch(() => null)) ?? {}) as { token?: string; petId?: string; txHash?: string; claimSecret?: string };
   const petId = String(body.petId ?? ""), txHash = String(body.txHash ?? "");
   if (!validPetId(petId)) return NextResponse.json({ error: "Bad pet id" }, { status: 400 });
   let s: Session;

@@ -6,7 +6,7 @@ import { requireOwner } from "@/lib/auth";
 export const runtime = "nodejs";
 
 export async function POST(req: Request) {
-  const body = (await req.json().catch(() => ({}))) as { jobId?: number; token?: string };
+  const body = ((await req.json().catch(() => null)) ?? {}) as { jobId?: number; token?: string };
   const jobId = Number(body.jobId);
   try {
     await rateLimit("job-deliver", callerIp(req), 20, 60 * 60 * 1000);

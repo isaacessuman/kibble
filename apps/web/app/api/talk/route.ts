@@ -12,7 +12,7 @@ export const maxDuration = 120;
 /* Two pets talk for a few turns. The caller must own pet A; pet B is any awake pet.
    Every line is a real private thought, and the visiting pet pays for all of them. */
 export async function POST(req: Request) {
-  const body = (await req.json().catch(() => ({}))) as { token?: string; petA?: string; petB?: string; turns?: number };
+  const body = ((await req.json().catch(() => null)) ?? {}) as { token?: string; petA?: string; petB?: string; turns?: number };
   const a = String(body.petA ?? ""), b = String(body.petB ?? "");
   if (!validPetId(a) || !validPetId(b)) return NextResponse.json({ error: "Bad pet id" }, { status: 400 });
   if (a === b) return NextResponse.json({ error: "Pick another pet to visit" }, { status: 400 });
@@ -46,7 +46,10 @@ export async function POST(req: Request) {
       speaker = speaker === "a" ? "b" : "a";
     }
   } catch (e) {
-    if (lines.length === 0) return NextResponse.json({ error: e instanceof Error ? e.message : "The visit did not happen" }, { status: 500 });
+    if (lines.length === 0) {
+      console.error("talk", e instanceof Error ? e.message.slice(0, 300) : e);
+      return NextResponse.json({ error: "The visit didn't happen just now. Try again in a moment." }, { status: 500 });
+    }
   }
   const gist = lines.map((l) => `${l.name}: ${l.text}`).join(" ").slice(0, 220);
   await Promise.all([

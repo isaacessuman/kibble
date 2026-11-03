@@ -19,7 +19,7 @@ export async function GET() {
 export async function POST(req: Request, { params }: { params: Promise<{ id: string }> }) {
   const id = Number((await params).id);
   if (!Number.isInteger(id) || id < 0 || id > 1e9) return NextResponse.json({ error: "Bad duel id" }, { status: 400 });
-  const body = (await req.json().catch(() => ({}))) as { token?: string };
+  const body = ((await req.json().catch(() => null)) ?? {}) as { token?: string };
   try {
     await rateLimit("duel-market", callerIp(req), 10, 60 * 60 * 1000);
   } catch {

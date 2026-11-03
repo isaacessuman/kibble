@@ -42,7 +42,7 @@ type Pending = { tx: Unsigned; hash: Hex; to: Hex; amount: string; by: string; a
 export async function POST(req: Request, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   if (!validPetId(id)) return NextResponse.json({ error: "Bad pet id" }, { status: 400 });
-  const body = (await req.json().catch(() => ({}))) as { token?: string; step?: string; to?: string; amount?: string; hash?: string; signature?: unknown; what?: string };
+  const body = ((await req.json().catch(() => null)) ?? {}) as { token?: string; step?: string; to?: string; amount?: string; hash?: string; signature?: unknown; what?: string };
   try {
     await rateLimit("pocket", callerIp(req), 30, 60 * 60 * 1000);
     const session = await requireOwner(body.token, id);
