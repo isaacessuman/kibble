@@ -1,4 +1,5 @@
 import { NO_CLAIM, claimMatches } from "@/lib/claim-code";
+import { checkBrief } from "@/lib/brief-check";
 import { NextResponse } from "next/server";
 import { markFeedTx } from "@/lib/auth";
 import { callerIp, rateLimit, validPetId } from "@/lib/ratelimit";
@@ -8,7 +9,7 @@ import { PETS, getPetView } from "@/lib/near";
 import { modelFor } from "@/lib/brain";
 import { deleteDoc, getDoc, putDoc, releaseLease, takeLease } from "@/lib/db";
 import { addEvent } from "@/lib/store";
-import { JOB_KINDS, MAX_BRIEF, isJobKind, jobInstruction, jobKindIds, jobLabel, jobMaxTokens } from "@/lib/jobs";
+import { JOB_KINDS, MAX_BRIEF, OPEN_KIND, isJobKind, jobInstruction, jobKindIds, jobLabel, jobMaxTokens } from "@/lib/jobs";
 
 export const runtime = "nodejs";
 export const maxDuration = 90;
@@ -29,10 +30,10 @@ function requirements(petId: string, kind: string) {
       {
         scheme: "near-feed",
         network: "near:mainnet",
-        description: `Feed pet #${petId} on Kibble. The payment goes straight into its bowl and buys one "${jobLabel(kind).toLowerCase()}" job.`,
+        description: `Feed pet #${petId} on Kibble. The payment, less the 2% feed fee, goes into its bowl and buys one "${jobLabel(kind).toLowerCase()}" job.`,
         payTo: PETS,
         method: "feed",
-        args: { pet_id: petId, claim: "<sha256 hex of a 32-byte random secret you keep>" },
+        args: { pet_id: petId, claim: "<sha256, as 64 lowercase hex, of your secret: the secret is 64 lowercase hex characters (32 random bytes), hashed as that text>" },
         amount: PRICE_YOCTO.toString(),
         amountFormatted: "0.01 NEAR",
         maxTimeoutSeconds: 3600,
@@ -71,6 +72,10 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     return NextResponse.json({ error: e instanceof Error ? e.message : "Slow down" }, { status: 429 });
   }
   if (!/^[1-9A-HJ-NP-Za-km-z]{40,50}$/.test(txHash)) return NextResponse.json(requirements(id, kind), { status: 402 });
+  // every brief is read before any work, as on the jobs board (lib/brief-check.ts): a refused brief is
+  // turned away before the payment is claimed, so the same payment can carry a new brief
+  const verdict = await checkBrief(brief, kind === OPEN_KIND ? null : jobLabel(kind));
+  if (!verdict.ok) return NextResponse.json({ error: verdict.reason }, { status: 422 });
   const pet = await getPetView(id);
   if (!pet) return NextResponse.json({ error: "No such pet" }, { status: 404 });
   if (pet.mood === "asleep") return NextResponse.json({ error: `${pet.name} is asleep; the feed will wake it, try again in a moment` }, { status: 409 });
@@ -137,9 +142,12 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     return NextResponse.json({ error: "The pet couldn't do the job just now. Your payment is kept: POST again with the same txHash and claimSecret." }, { status: 502 });
   }
   try {
-    await addEvent(id, { kind: "job", at: Date.now(), text: `${tx.transaction.signer_id} hired you by API for a "${jobLabel(kind).toLowerCase()}" job and paid 0.01 NEAR into your bowl. You answered: "${output.slice(0, 140)}".` });
     const result = { pet: pet.name, kind, output, paidBy: tx.transaction.signer_id, model: modelFor(pet.level), private: true };
+    // kept first: the buyer's paid result must survive a failed diary write
     await putDoc(outKey, "misc", { at: Date.now(), result }).catch(() => undefined);
+    // the diary is public and feeds the pet's later prompts: it says an errand was done, never the brief, the
+    // output or who paid (3 Nov: an earlier line quoted the output there)
+    await addEvent(id, { kind: "job", at: Date.now(), text: `An app or agent hired you by API for a "${jobLabel(kind).toLowerCase()}" errand and paid 0.01 NEAR (less the 2% feed fee) into your bowl.` }).catch(() => undefined);
     return NextResponse.json(result);
   } finally {
     await releaseLease(`misc-hire-retry-${txHash}`, retryLease);
