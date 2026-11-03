@@ -47,7 +47,9 @@ export async function GET(_: Request, { params }: { params: Promise<{ id: string
         draw: d.signed?.draw ? { seed: d.signed.draw.seed, index: d.signed.draw.index, size: d.signed.draw.size, root: d.signed.draw.root } : undefined,
       };
     }
-    return NextResponse.json({ market: m, trades: t, reveal, notes: n }, { headers: { "Cache-Control": "no-store" } });
+    // whether the riddle (a Sunday's seats and riddles) has been drawn: the Rules card's "drawn" stage. A duel's draw is its seal.
+    const drawn = m.kind.kind === "duel" ? m.sealed : m.kind.kind === "season" ? false : !m.open && !!(await riddleDrawOf(id).catch(() => null))?.seed;
+    return NextResponse.json({ market: { ...m, drawn }, trades: t, reveal, notes: n }, { headers: { "Cache-Control": "no-store" } });
   } catch (e) {
     return NextResponse.json({ error: e instanceof Error ? e.message.slice(0, 160) : "Odds did not answer" }, { status: 502 });
   }

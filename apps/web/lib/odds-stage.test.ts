@@ -11,6 +11,10 @@ describe("stageOf", () => {
   });
   it("drawn once sealed, result due a day later (a week for Sundays)", () => {
     expect(stageOf({ ...base, sealed: true }, 2_000_000)).toMatchObject({ key: "drawn", at: 2, next: { at: 1_000_000 + 86_400_000 } });
+    expect(stageOf({ ...base, drawn: true }, 2_000_000).key).toBe("drawn");
+    expect(stageOf({ ...base, kind: "tournament", drawn: false }, 2_000_000).key).toBe("closed");
+    expect(stageOf({ ...base, kind: "season" }, 2_000_000)).toMatchObject({ key: "closed", label: "Closed: the Sundays play out" });
+    expect(stageOf({ ...base, kind: "duel" }, 1_000_000 + 7_300_000)).toMatchObject({ key: "closed", label: "No seal in time: this market voids", next: { at: 1_000_000 + 86_400_000 } });
     expect(resultDueBy({ kind: "tournament", close_at: 0 })).toBe(7 * 86_400_000);
   });
   it("a proposal opens the dispute window; a flag hands it to the admin with a 3-day clock from the proposal", () => {

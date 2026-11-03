@@ -422,7 +422,7 @@ html[data-kt-palette="cvd"] .kt-lrow i.is-dn{background:#f2994a1f}html[data-kt-p
 
 /* How Kibble Odds works, "Life of a market" (3 Nov): a strip of stages, a card per stage, void cases beside */
 .kr{max-width:1120px}
-.kr-strip{list-style:none;margin:0;padding:6px 0 2px;display:flex;gap:6px;overflow-x:auto;scrollbar-width:none;position:sticky;top:0;z-index:4;background:var(--k-bg,transparent)}
+.kr-strip{list-style:none;margin:0;padding:6px 0 2px;display:flex;gap:6px;overflow-x:auto;scrollbar-width:none;position:sticky;top:0;z-index:4;background:var(--cream-050,var(--k-card))}
 .kr-strip::-webkit-scrollbar{display:none}
 .kr-strip li{flex:1 0 auto;min-width:0}
 .kr-strip a{display:flex;align-items:center;gap:8px;padding:8px 12px;border-radius:999px;background:var(--k-card);border:1px solid var(--k-line);color:var(--k-ink);text-decoration:none;font-size:13px;font-weight:800;white-space:nowrap}
@@ -447,7 +447,7 @@ html[data-kt-palette="cvd"] .kt-lrow i.is-dn{background:#f2994a1f}html[data-kt-p
 .kr-void{padding:16px 18px;display:flex;flex-direction:column;gap:8px}.kr-void h2{margin:0;font:600 19px "Fredoka",sans-serif}
 .kr-void ul{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px}
 .kr-void li{display:flex;flex-direction:column;gap:2px;padding:8px 10px;border-radius:12px;background:color-mix(in srgb,#d64545 8%,var(--k-card));font-size:12.5px;line-height:1.4}.kr-void li b{color:#b53a3a}.kr-void li span{color:var(--k-soft)}
-.kr-all li{background:var(--k-bg,transparent);flex-direction:row;flex-wrap:wrap;gap:2px 8px;align-items:baseline}.kr-all li b{color:var(--k-ink);min-width:72px}.kr-all li span{flex:1 1 140px}.kr-all code{font-size:10.5px;color:var(--k-soft)}
+.kr-all li{background:transparent;flex-direction:row;flex-wrap:wrap;gap:2px 8px;align-items:baseline}.kr-all li b{color:var(--k-ink);min-width:72px}.kr-all li span{flex:1 1 140px}.kr-all code{font-size:10.5px;color:var(--k-soft)}
 .kr-nums{max-height:420px;overflow:auto}
 @media (max-width:900px){.kr-cols{grid-template-columns:1fr}.kr-side{position:static}.kr-strip{top:0}}
 /* the Rules card, design B: beads, this stage's lines, what's next, all rules folded */
