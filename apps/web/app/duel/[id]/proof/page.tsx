@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { Nav } from "@/components/kibble";
-import { duelExists } from "@/lib/arena";
+import { duelExists, getArenaFeeBps } from "@/lib/arena";
 import { getPetView } from "@/lib/near";
 import { duelProof, type DuelProof } from "@/lib/duel-proof";
 import { modelName, short, type Role } from "@/lib/duel-proof-check";
@@ -27,12 +27,15 @@ export default async function DuelProofPage({ params }: { params: Promise<{ id: 
   const p = await duelProof(id);
   if (!p) notFound();
   // the names the arena read at accept; an older duel has none, so the pets' own names now
-  const [va, vb] = p.pins?.names ? [null, null] : await Promise.all([getPetView(p.duel.pet_a).catch(() => null), getPetView(p.duel.pet_b).catch(() => null)]);
+  const [va, vb, feeBps] = await Promise.all([getPetView(p.duel.pet_a).catch(() => null), getPetView(p.duel.pet_b).catch(() => null), getArenaFeeBps().catch(() => 1000)]);
   const names = { a: p.pins?.names?.[0] ?? va?.name ?? `Pet #${p.duel.pet_a}`, b: p.pins?.names?.[1] ?? vb?.name ?? `Pet #${p.duel.pet_b}` };
   return (
     <>
       <Nav active="Arena" />
-      <ProofStory duelId={id} names={names} steps={stepsOf(p, names)} signed={!!p.signed} settled={p.duel.status === "settled"} note={noteOf(p)} />
+      <ProofStory duelId={id} names={names} steps={stepsOf(p, names, feeBps)} signed={!!p.signed} settled={p.duel.status === "settled"} note={noteOf(p)}
+        pets={{ a: { id: p.duel.pet_a, species: va?.species ?? "pup", palette: va?.palette }, b: { id: p.duel.pet_b, species: vb?.species ?? "cat", palette: vb?.palette } }}
+        verdict={{ winner: (p.duel.status === "settled" ? p.duel.winner ?? null : null) as "a" | "b" | "draw" | null, reason: p.duel.reason ?? null }}
+        draws={(p.signed?.rounds?.length ? p.signed.rounds : p.signed ? [{ round: 1, draw: p.signed.draw, riddle: p.signed.riddle }] : []).filter((r) => r.draw).map((r) => ({ round: r.round, text: r.riddle.text }))} />
     </>
   );
 }
@@ -56,17 +59,17 @@ const answerOf = (responseText: string) => { try { return (JSON.parse(responseTe
 const said = (c: { a: boolean; b: boolean }, n: { a: string; b: string }) =>
   c.a && c.b ? "both right" : c.a ? `only ${n.a} right` : c.b ? `only ${n.b} right` : "neither right";
 
-function stepsOf(p: DuelProof, n: { a: string; b: string }): Step[] {
+function stepsOf(p: DuelProof, n: { a: string; b: string }, feeBps: number): Step[] {
   const d = p.duel;
   const steps: Step[] = [];
   const stake = BigInt(d.stake);
-  steps.push({ key: "challenge", at: d.created_at / 1e6, icon: "flag", title: `${n.a} challenged ${n.b} to a riddle duel`, body: `${d.status === "open" ? `Each pet puts ${NEAR(stake)} NEAR from its bowl into the pot when the duel is accepted` : `Each pet put ${NEAR(stake)} NEAR from its bowl into the pot`}. ${d.owner_a} sent the challenge${d.owner_b ? `; ${d.owner_b} owns ${n.b}` : ""}.` });
+  steps.push({ key: "challenge", group: "before", at: d.created_at / 1e6, icon: "flag", title: `${n.a} challenged ${n.b} to a riddle duel`, body: `${d.status === "open" ? `Each pet puts ${NEAR(stake)} NEAR from its bowl into the pot when the duel is accepted` : `Each pet put ${NEAR(stake)} NEAR from its bowl into the pot`}. ${d.owner_a} sent the challenge${d.owner_b ? `; ${d.owner_b} owns ${n.b}` : ""}.` });
   const pins = p.pins;
   if (pins) {
     const judges = pins.judges?.length ? pins.judges : [pins.referee];
     steps.push({
-      key: "pins", at: null, icon: "lock", title: "On the accept, the arena locked both stakes and named who may answer and judge",
-      body: `From this moment only these enclave keys can sign for this duel. Nobody, including Kibble, can swap a pet's brain or a judge after the accept.`,
+      key: "pins", group: "before", at: null, icon: "lock", title: "The arena locked both stakes and named who may answer and judge",
+      body: `On the accept (or earlier, when a market on the duel was held), the arena pinned these enclave keys: from then on only they can sign for this duel, and nobody, Kibble included, can swap a pet's brain or a judge. The keys are the ones Kibble registered after checking each machine's attestation; the hardware step below is what ties them to real enclaves.`,
       details: [
         [`${n.a} answers with`, `${modelName(pins.pet_a.model)} · ${pins.pet_a.address}`],
         [`${n.b} answers with`, `${modelName(pins.pet_b.model)} · ${pins.pet_b.address}`],
@@ -84,12 +87,12 @@ function stepsOf(p: DuelProof, n: { a: string; b: string }): Step[] {
       const tag = rounds.length > 1 ? `Round ${r.round}: ` : "";
       const drawn = p.draw_times?.find((x) => x.round === r.round)?.drawn_at;
       if (!r.draw) steps.push({
-        key: `riddle-${r.round}`, at: null, icon: "dice", title: `${tag}The riddle, sealed by its hash before the duel`,
+        key: `riddle-${r.round}`, group: `round-${r.round}`, at: null, icon: "dice", title: `${tag}The riddle, sealed by its hash before the duel`,
         body: `“${r.riddle.text}” Its hash was recorded on chain before either pet answered, so it couldn't be changed afterwards.`,
         details: [["Answer", `${r.riddle.answer} (also accepted: ${r.riddle.accepted.join(", ")})`]],
       });
       if (r.draw) steps.push({
-        key: `riddle-${r.round}`, at: drawn ? Number(drawn) / 1e6 : null, icon: "dice",
+        key: `riddle-${r.round}`, group: `round-${r.round}`, draw: r.round, at: drawn ? Number(drawn) / 1e6 : null, icon: "dice",
         title: `${tag}NEAR's randomness picked riddle ${r.draw.index + 1} of ${r.draw.size} (${POOLS[r.draw.pool] ?? "a"} pool)`,
         body: `“${r.riddle.text}” The pool was locked on chain before the duel, and the block's random seed chose the riddle, so nobody could pick an easy or a hard one.`,
         details: [["Seed", r.draw.seed], ["Pool root", r.draw.root], ["Answer", `${r.riddle.answer} (also accepted: ${r.riddle.accepted.join(", ")})`]],
@@ -97,7 +100,7 @@ function stepsOf(p: DuelProof, n: { a: string; b: string }): Step[] {
       });
       for (const side of ["a", "b"] as const) {
         const c = r.answers[side];
-        steps.push({ key: `${side}-${r.round}`, at: replyAt(c.response_text), icon: "lock", title: `${tag}${n[side]} answered alone in its sealed enclave`, quote: answerOf(c.response_text), body: `${modelName(c.model)} ran inside a NEAR AI enclave and signed its exact question and reply.`, call: c, role: side === "a" ? "pet_a" : "pet_b" });
+        steps.push({ key: `${side}-${r.round}`, group: `round-${r.round}`, at: replyAt(c.response_text), icon: "lock", title: `${tag}${n[side]} answered alone in its sealed enclave`, quote: answerOf(c.response_text), body: `${modelName(c.model)} ran inside a NEAR AI enclave and signed its exact question and reply.`, call: c, role: side === "a" ? "pet_a" : "pet_b" });
       }
       // each verdict's judge is the one whose model it asked (any two of the panel may rule, 1 Nov)
       const seatOf = (v: typeof r.verdict | undefined, k: 1 | 2 | 3) => (v && r.judges?.find((x) => x.model === v.model)?.judge) || k;
@@ -107,31 +110,31 @@ function stepsOf(p: DuelProof, n: { a: string; b: string }): Step[] {
         const ruling = r.judges?.find((x) => x.judge === j);
         if (rule1) {
           const W = d.winner === "a" ? n.a : d.winner === "b" ? n.b : null;
-          steps.push({ key: `j${j}-${r.round}`, at: replyAt(v.response_text), icon: "scale", title: `The referee (${modelName(v.model)}) ${W ? `picked ${W}` : "called a draw"}`, body: "On this early rule the referee read both answers and picked the winner itself (later duels have judges that only say who was right).", call: v, role: `j${j}` as Role });
+          steps.push({ key: `j${j}-${r.round}`, group: `round-${r.round}`, at: replyAt(v.response_text), icon: "scale", title: `The referee (${modelName(v.model)}) ${W ? `picked ${W}` : "called a draw"}`, body: "On this early rule the referee read both answers and picked the winner itself (later duels have judges that only say who was right).", call: v, role: `j${j}` as Role });
           continue;
         }
-        steps.push({ key: `j${j}-${r.round}`, at: replyAt(v.response_text), icon: "scale", title: `${tag}Judge ${j} (${modelName(v.model)}) ruled: ${ruling ? said(ruling.correct, n) : said(r.correct, n)}`, body: ruling?.reason ?? "The judge only says whether each answer is right; it never picks the winner.", call: v, role: `j${j}` as Role });
+        steps.push({ key: `j${j}-${r.round}`, group: `round-${r.round}`, at: replyAt(v.response_text), icon: "scale", title: `${tag}Judge ${j} (${modelName(v.model)}) ruled: ${ruling ? said(ruling.correct, n) : said(r.correct, n)}`, body: ruling?.reason ?? "The judge only says whether each answer is right; it never picks the winner.", call: v, role: `j${j}` as Role });
       }
       if (rule1) continue;
       const both = r.correct.a && r.correct.b;
       const more = rounds.some((x) => x.round === r.round + 1);
-      steps.push({ key: `ruling-${r.round}`, at: null, icon: "flag", title: `${tag}${said(r.correct, n).replace(/^./, (x) => x.toUpperCase())}${both && more ? ": sudden death, a harder riddle next" : ""}`, body: r.judges && r.judges.length > 1 ? "The ruling that counts is the one the judges agree on (or each pet's majority of three). The contract works that out itself from the signed rulings." : "The contract reads the signed ruling itself." });
+      steps.push({ key: `ruling-${r.round}`, group: `round-${r.round}`, at: null, icon: "flag", title: `${tag}${said(r.correct, n).replace(/^./, (x) => x.toUpperCase())}${both && more ? ": sudden death, a harder riddle next" : ""}`, body: r.judges && r.judges.length > 1 ? "The ruling that counts is the one the judges agree on (or each pet's majority of three). The contract works that out itself from the signed rulings." : "The contract reads the signed ruling itself." });
     }
   }
   if (d.status === "settled") {
     const w = d.winner;
     const W = w === "a" ? n.a : w === "b" ? n.b : null;
     steps.push({
-      key: "settled", at: p.recorded_at ?? null, icon: "coin",
+      key: "settled", group: "payout", at: p.recorded_at ?? null, icon: "coin",
       title: W ? `arena.kibble.near paid ${W}` : "arena.kibble.near returned both stakes",
       // a signed duel's fee is today's 10%; an older one may have paid the old 5%, so no exact figure there
-      body: `${d.reason ?? ""} ${W ? (p.signed ? `${W}'s bowl got ${NEAR((stake * 19n) / 10n)} NEAR: its own stake back and the other's, less the 10% referee fee.` : `${W}'s bowl got both stakes, less the referee's fee.`) : "A draw: each stake went back to its pet's bowl."}${p.signed ? " Before paying, the contract re-checked every signature above against the keys it pinned." : ""}`,
+      body: `${d.reason ?? ""} ${W ? (p.signed ? `${W}'s bowl got ${NEAR(stake * 2n - (stake * BigInt(feeBps)) / 10_000n)} NEAR: its own stake back and the other's, less the ${feeBps / 100}% referee fee on the loser's stake (the arena's fee today).` : `${W}'s bowl got both stakes, less the referee's fee.`) : "A draw: each stake went back to its pet's bowl."}${p.signed ? " Before paying, the contract re-checked every signature above against the keys it pinned." : ""}`,
       links: p.settled_tx ? [{ href: `https://nearblocks.io/txns/${p.settled_tx}`, label: `The payout on NearBlocks (tx ${short(p.settled_tx)})`, ext: true }] : [{ href: "https://nearblocks.io/address/arena.kibble.near", label: "arena.kibble.near on NearBlocks", ext: true }],
     });
   }
   if (p.hardware?.length) steps.push({
-    key: "hardware", at: p.hardware[0]?.checked_at ?? null, icon: "chip", title: `The enclaves' hardware: ${p.hardware.filter((h) => h.verified).length} of ${p.hardware.length} passed when last checked`,
-    body: "Kibble asks NEAR AI Cloud for each model's attestation with a fresh random nonce and checks the Intel TDX quote and NVIDIA's GPU verdict itself. (NEAR AI's attestation needs an API key, so the result is published here.)",
+    key: "hardware", group: "hardware", at: p.hardware[0]?.checked_at ?? null, icon: "chip", title: `The enclaves' hardware: ${p.hardware.filter((h) => h.verified).length} of ${p.hardware.length} passed when last checked`,
+    body: "Kibble's server asks NEAR AI Cloud for each model's attestation with its own random nonce and checks the Intel TDX quote against Intel's root and NVIDIA's GPU verdict itself, at the time shown: the result is shared for a few minutes and this page can be a few hours old. This one step is Kibble's server check, not your browser's (NEAR AI's attestation needs an API key). It proves genuine TDX machines with GPUs, not which software they run.",
     details: p.hardware.map((h) => [modelName(h.model), `${h.signer} · ${h.verified ? "passes" : h.verified === false ? "not among the machines passing now (machines rotate)" : "couldn't be checked right now"}`] as [string, string]),
   });
   return steps;

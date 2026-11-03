@@ -105,17 +105,23 @@ export async function republishPending(): Promise<string | null> {
 /** The snapshot bytes behind a CID: the gateway; else the chain itself (the transaction that stored it,
     checked against the CID); else the pending copy if it hasn't been sent yet. */
 export async function fetchSnapshot(cid: string): Promise<Uint8Array | null> {
+  return (await fetchSnapshotFrom(cid))?.bytes ?? null;
+}
+/** The same, saying where the bytes came from: the NEARFS gateway, the NEAR transaction that stored them
+    (with its hash, so anyone can read it with EXPERIMENTAL_tx_status), or only Kibble's pending copy (not
+    published yet: nobody else can fetch those bytes, so the prover must not call them proven). */
+export async function fetchSnapshotFrom(cid: string): Promise<{ bytes: Uint8Array; source: "gateway" | "chain" | "pending"; tx: string | null; signer: string | null } | null> {
+  const tx = await nearfsTx(cid);
   try {
-    const r = await fetch(snapshotUrl(cid), { signal: AbortSignal.timeout(10_000) });
-    if (r.ok) return new Uint8Array(await r.arrayBuffer());
+    const r = await fetch(snapshotUrl(cid), { signal: AbortSignal.timeout(6_000) });
+    if (r.ok) return { bytes: new Uint8Array(await r.arrayBuffer()), source: "gateway", tx: tx?.hash ?? null, signer: tx?.signer ?? null };
   } catch {
     /* fall through */
   }
-  const tx = await nearfsTx(cid);
   if (tx) {
     const bytes = await bytesFromChain(tx.hash, tx.signer);
-    if (bytes && cidOfRoot(sha256hex(bytes)) === cid) return bytes;
+    if (bytes && cidOfRoot(sha256hex(bytes)) === cid) return { bytes, source: "chain", tx: tx.hash, signer: tx.signer };
   }
   const pending = await getDoc<{ bytes: string }>(pendingKey(cid)).catch(() => null);
-  return pending ? Buffer.from(pending.bytes, "base64") : null;
+  return pending ? { bytes: Buffer.from(pending.bytes, "base64"), source: "pending", tx: null, signer: null } : null;
 }

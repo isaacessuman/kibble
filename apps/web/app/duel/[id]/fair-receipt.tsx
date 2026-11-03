@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import type { DuelTranscript } from "@/lib/arena";
-import { ARENA, arenaView, checkCall, modelName, short, type Call, type Check, type Pin, type Pins } from "@/lib/duel-proof-check";
+import { ARENA, arenaView, checkCall, checkDraws, modelName, short, type Call, type Check, type Pin, type Pins } from "@/lib/duel-proof-check";
 
 /* The fair-play receipt (design B, Isaac's pick 31 Oct): under a settled duel, one line for everything
    that decided it, each with a link, and a button that checks it all again in the visitor's browser
@@ -51,10 +51,13 @@ export function FairReceipt({ t, duelId, names }: { t: DuelTranscript; duelId: n
       if (!pins) throw new Error("The arena has no pinned keys for this duel.");
       const out: Record<string, Check> = {};
       for (const l of lines) if (l.call) out[l.key] = await checkCall(l.call, l.pin?.(pins)).catch((e: unknown) => ({ ok: false, why: e instanceof Error ? e.message : "could not check" }));
-      for (const l of lines) if (!l.call) out[l.key] = { ok: true, why: "the pool and the draw are public at this link; the riddle's proof rebuilds the pool root the arena locked" };
+      // the riddle draws, checked for real here: the pool rebuilds the root the arena locked and its seed picks this riddle
+      const shown = rounds.filter((r) => r.draw).map((r) => ({ round: r.round, text: ("riddle" in r && r.riddle ? (r.riddle as { text: string }).text : s.riddle.text) }));
+      const draws = shown.length ? await checkDraws(duelId, shown).catch(() => shown.map((x) => ({ round: x.round, ok: false, why: "the draw could not be checked right now" }))) : [];
+      for (const d of draws) out[`riddle-${d.round}`] = { ok: d.ok, why: d.why };
       const hw = proof?.hardware ?? [];
       const passed = hw.filter((h) => h.verified).length;
-      out.hardware = hw.length ? { ok: passed === hw.length, why: `${passed} of ${hw.length} signing enclaves pass NEAR AI's hardware attestation (Intel TDX and NVIDIA), checked by Kibble with a fresh nonce` } : { ok: false, why: "the hardware check could not be fetched right now" };
+      out.hardware = hw.length ? { ok: passed === hw.length, why: `${passed} of ${hw.length} signing enclaves pass the hardware attestation (Intel TDX and NVIDIA): Kibble's server check, the one line not run in your browser` } : { ok: false, why: "the hardware check could not be fetched right now" };
       out.settled = duel?.status === "settled" && duel.winner === t.referee.winner
         ? { ok: true, why: `arena.kibble.near holds this duel as settled: ${duel.winner === "draw" ? "a draw" : `${duel.winner === "a" ? names.a : names.b} won`}` }
         : { ok: false, why: `the arena holds status ${duel?.status ?? "unknown"}, winner ${duel?.winner ?? "none"}` };
@@ -99,7 +102,7 @@ export function FairReceipt({ t, duelId, names }: { t: DuelTranscript; duelId: n
         {row({ k: "settled", label: "Paid by arena.kibble.near", value: t.tx ? `tx ${short(t.tx)}` : "on chain", href: t.tx ? `https://nearblocks.io/txns/${t.tx}` : `https://nearblocks.io/address/${ARENA}`, ext: true })}
       </div>
       <div className="sp-rc-foot">
-        <span className="sp-rc-stamp">{checks ? (allOk ? `All ${signedCount} signatures check · nothing was changed` : "Something didn't check · see the ✗ lines") : "No one at Kibble can change a line"}</span>
+        <span className="sp-rc-stamp">{checks ? (allOk ? `All ${signedCount} signatures and every riddle draw check against the arena` : "Something didn't check · see the ✗ lines") : "No one at Kibble can change a line"}</span>
         <div className="sp-rc-actions">
           <button type="button" className="kb-btn kb-btn--primary kb-btn--sm" onClick={run} disabled={busy}>{busy ? "Checking on NEAR…" : checks ? "Check again" : "Check it in my browser"}</button>
           <a className="kb-btn kb-btn--secondary kb-btn--sm" href={`/duel/${duelId}/proof`}>How this duel was decided →</a>
@@ -107,7 +110,7 @@ export function FairReceipt({ t, duelId, names }: { t: DuelTranscript; duelId: n
           <a className="kb-btn kb-btn--ghost kb-btn--sm" href={`https://nearblocks.io/address/${ARENA}`} target="_blank" rel="noreferrer">The arena contract ↗</a>
         </div>
         {err && <span className="sp-rc-err">{err}</span>}
-        <span className="sp-rc-fine">Tap any line to see what it proves. The check runs in your browser against NEAR itself, not our server.</span>
+        <span className="sp-rc-fine">Tap any line to see what it proves. The signatures and riddle draws are checked in your browser against NEAR itself; the hardware line is Kibble&apos;s server check.</span>
       </div>
     </section>
   );

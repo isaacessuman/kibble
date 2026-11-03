@@ -35,5 +35,31 @@ export async function checkCall(c: Call, pin: Pin | undefined): Promise<Check> {
   if (who !== c.signing_address.toLowerCase()) return { ok: false, why: `the signature recovers to ${short(who)}, not ${short(c.signing_address)}` };
   if (!pin) return { ok: false, why: "the arena pinned no key for this role" };
   if (pin.address.toLowerCase() !== who) return { ok: false, why: `signed by ${short(who)}, but the arena pinned ${short(pin.address)}` };
+  if (pin.model && c.model !== pin.model) return { ok: false, why: `made by ${modelName(c.model)}, but the arena pinned ${modelName(pin.model)} for it` };
   return { ok: true, why: `recovers to ${short(who)}, the ${modelName(pin.model)} enclave key the arena pinned before the duel` };
+}
+
+/** One round's riddle draw, checked in the browser against the arena itself: the seed, pool root, size and
+    index come from duel_round_draws on chain; the pool's riddles (published by Kibble, so not trusted) must
+    rebuild that root; the contract's pick formula on that seed must give that index (draw.rs pick: sha256 of
+    seed ‖ u32 0 ‖ u32 0, first 8 bytes big-endian, mod size); and the riddle there must be the one shown. */
+export type DrawCheck = { round: number; ok: boolean; why: string };
+export async function checkDraws(duelId: number, shown: Array<{ round: number; text: string }>, origin = ""): Promise<DrawCheck[]> {
+  const { poolRoot, drawPicks } = await import("./riddle-pool-browser");
+  const draws = (await arenaView<Array<{ round?: number; root: string; size: number; seed: string | null; index: number | null }>>("duel_round_draws", { duel_id: duelId })) ?? [];
+  const out: DrawCheck[] = [];
+  for (const s of shown) {
+    const d = draws.find((x) => (x.round ?? 1) === s.round);
+    if (!d || !d.seed || d.index === null) { out.push({ round: s.round, ok: false, why: "the arena holds no draw for this round" }); continue; }
+    const pool = (await fetch(`${origin}/api/arena/riddle-pool?root=${d.root}`).then((r) => r.json()).catch(() => null)) as { riddles?: Array<{ id: string; text: string; answer: string; accepted: string[]; salt: string }> } | null;
+    const list = pool?.riddles ?? [];
+    if (!list.length) { out.push({ round: s.round, ok: false, why: "the pool's riddles couldn't be fetched" }); continue; }
+    const root = await poolRoot(list);
+    if (root !== d.root || list.length !== d.size) { out.push({ round: s.round, ok: false, why: `the published pool rebuilds to ${short(root)}, not the root ${short(d.root)} the arena locked` }); continue; }
+    const [pick] = await drawPicks(d.seed, [d.size], [0]);
+    if (pick !== d.index) { out.push({ round: s.round, ok: false, why: `the seed picks riddle ${pick + 1}, but the arena recorded ${d.index + 1}` }); continue; }
+    if (list[d.index].text !== s.text) { out.push({ round: s.round, ok: false, why: "the riddle at that index is not the one this duel shows" }); continue; }
+    out.push({ round: s.round, ok: true, why: `the pool rebuilds to the root the arena locked (${short(d.root)}), and the block's seed picks riddle ${d.index + 1} of ${d.size}, this one` });
+  }
+  return out;
 }

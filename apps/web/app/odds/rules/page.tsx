@@ -30,7 +30,7 @@ function InContract({ keys }: { keys: string[] }) {
     <details className="kr-code">
       <summary>In the contract</summary>
       <ul>{keys.map((k) => { const r = rule(k); return <li key={k}><code>{r.constant} = {r.rust}</code><span>{r.says}: {num(k)} · <em>{r.file}</em></span></li>; })}</ul>
-      <span className="ko-small">Source: <a href="https://github.com/isaacessuman/kibble/tree/main/contracts/odds/src" target="_blank" rel="noreferrer">contracts/odds/src</a>, deployed as <A a={ODDS} /> (the code hash on the explorer matches the build recorded in <a href="/prove">the Prover</a>). A test keeps the numbers on this page equal to that source.</span>
+      <span className="ko-small">Source: <a href="https://github.com/isaacessuman/kibble/tree/main/contracts/odds/src" target="_blank" rel="noreferrer">contracts/odds/src</a>, deployed as <A a={ODDS} /> (the code hash on chain matches the reproducible build, which <a href="/prove?tab=contracts">the Prover</a> checks live). A test keeps the numbers on this page equal to that source.</span>
     </details>
   );
 }
@@ -66,7 +66,7 @@ export default function OddsRules() {
     { id: "proposed", icon: "🧠", tone: "gold", line: "A result, never final at once", name: "Result proposed", when: "Within a day of the close for duels and riddles; a week for Sundays and seasons", stats: [], code: [],
       body: <>
         <p>A result is <b>proposed</b> first, never final at once. Duel results are read by the odds contract straight from the arena's record, which the arena wrote only after checking every enclave signature, with a line saying why ("Both right in round 1; only … was right in round 2"). Riddle and Sunday results are posted by Kibble's brain (<A a={BRAIN} />) with the signed verdicts, which the contract checks itself; a Sunday's champion can then be resolved by anyone once every match of the bracket is committed, and a season's table once every Sunday of it has ended. The contract marks a result it checked itself as <b>checked</b>: signed riddle verdicts, a committed bracket, the season table. <b>A duel result is not marked checked</b>: the odds contract trusts the arena's record.</p>
-        <p><b>What this can't rule out:</b> after the draw, Kibble's server runs the pets and the judges. It could hold a result back, which voids the market and refunds everyone (a Sunday with a complete bracket can be resolved by anyone). The contract has an upgrade key held by Kibble; every deploy is a reproducible build you can check in <a href="/prove">the Prover</a>.</p>
+        <p><b>What this can't rule out:</b> after the draw, Kibble's server runs the pets and the judges. It could hold a result back, which voids the market and refunds everyone (a Sunday with a complete bracket can be resolved by anyone). The contract has an upgrade key held by Kibble; every deploy is a reproducible build you can check in <a href="/prove?tab=contracts">the Prover</a>.</p>
       </> },
     { id: "dispute", icon: "🛡️", tone: "sky", line: "Anyone may challenge with a bond", name: "Dispute window", when: `${num("challenge")} after the proposal, or ${num("challengeLong")} when a lot rides on the day`, stats: ["challenge", "bondMin", "bondMax", "flagDeadline"], code: ["challenge", "challengeLong", "bondMin", "bondMax", "flagDeadline", "bondRelease", "rulingLock"],
       body: <>

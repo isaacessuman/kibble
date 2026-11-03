@@ -4,7 +4,7 @@ import { loadMemory, memoryPublic, memoryRootOf } from "@/lib/store";
 import { recheckReceipt, sha256hex } from "@/lib/verify";
 import { attestationChecked, signerVerified } from "@/lib/attestation";
 import { checkMessages, checkSnapshot } from "kibble-kit";
-import { fetchSnapshot, snapshotUrl } from "@/lib/nearfs";
+import { fetchSnapshotFrom, snapshotUrl } from "@/lib/nearfs";
 import { getDoc } from "@/lib/db";
 import { thoughtProofKey, type ThoughtProof } from "@/lib/brain";
 import { callerIp, rateLimit, validPetId } from "@/lib/ratelimit";
@@ -19,16 +19,23 @@ export const runtime = "nodejs";
    token>); everyone else gets each private text as its sha256 and length, which is what the chain and the
    enclave's signature commit to. */
 
+/** "just now" only when it was: the hardware check is shared for 10 minutes. */
+const ageText = (at: number | null | undefined) => { if (!at) return ""; const s = Math.max(0, Math.round((Date.now() - at) / 1000)); return s < 45 ? "just now" : s < 3600 ? `${Math.round(s / 60)} min ago` : `${Math.round(s / 3600)} h ago`; };
+
 export type Check = { id: string; title: string; ok: boolean | null; detail: string; data?: Record<string, unknown> };
 
 export async function GET(req: Request, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   if (!validPetId(id)) return NextResponse.json({ error: "Bad pet id" }, { status: 400 });
   // the heaviest public check (a fresh chain read, NEARFS, and the enclave's attestation): a few a minute each
+  // an unknown number costs a chain view, not one of the caller's checks
+  const exists = await getPetView(id).catch(() => undefined);
+  if (exists === null) return NextResponse.json({ error: "No such pet" }, { status: 404 });
   try {
     await rateLimit("prove", callerIp(req), 20, 10 * 60 * 1000);
-  } catch {
-    return NextResponse.json({ error: "Slow down: try again in a few minutes" }, { status: 429, headers: { "Cache-Control": "no-store" } });
+  } catch (e) {
+    const busy = e instanceof Error && /slow|limit|many/i.test(e.message);
+    return NextResponse.json({ error: busy ? "Slow down: try again in a few minutes" : "The prover's counter is out of reach; try again in a moment" }, { status: busy ? 429 : 503, headers: { "Cache-Control": "no-store" } });
   }
   const owner = await requireOwner(req.headers.get("authorization")?.replace(/^Bearer\s+/i, ""), id).then(() => true).catch(() => false);
   // a private text, as the owner sees it or as everyone else does
@@ -40,10 +47,14 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
   const [pet, memory, promptRows] = await Promise.all([
     getPetView(id),
     loadMemory(id).then((m) => { if (m.ownerSince && (m.lastPrompt?.at ?? 0) < m.ownerSince) mine = false; return m; }),
-    (near().view(PETS, "prompts", {}) as Promise<Array<[string, string]>>).catch(() => [] as Array<[string, string]>),
+    (near().view(PETS, "prompts", {}) as Promise<Array<[string, string]>>).catch(() => null),
   ]);
   if (!pet) return NextResponse.json({ error: "No such pet" }, { status: 404 });
-  const prompts = Object.fromEntries(promptRows);
+  // a failed read is "can't check now", never "the contract has none"
+  const prompts: Record<string, string> = Object.fromEntries(promptRows ?? []);
+  // the model the contract names for this pet's level (lib/pets.ts THOUGHT_TIERS: small to 4, medium 5–9, large 10+)
+  const tier = pet.level >= 10 ? "large" : pet.level >= 5 ? "medium" : "small";
+  const tierModel = prompts[`model:${tier}`] ?? null;
   const last = memory.lastPrompt;
   const lastReply = memory.messages.slice().reverse().find((m) => m.role === "assistant" && m.chatId);
   const checks: Check[] = [];
@@ -54,10 +65,12 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
     id: "words",
     title: "The words it thinks with are on chain",
     ok: personality ? true : null,
-    detail: personality
-      ? `pets.kibble.near holds ${promptRows.length} prompt blocks. ${pet.name} is ${pet.personality_id}, and that block is below, exactly as the contract returns it.`
-      : "The contract has no prompt blocks yet (the admin writes them with set_prompts). Until then the brain reads the same words from the repository file.",
-    data: { personality_id: pet.personality_id, block: personality ?? null, blocks: promptRows.length },
+    detail: promptRows === null
+      ? "The contract's prompt blocks couldn't be read just now; try again in a moment."
+      : personality
+        ? `pets.kibble.near holds ${promptRows.length} prompt blocks. ${pet.name} is ${pet.personality_id}, and that block is below, exactly as the contract returns it.${tierModel ? ` At level ${pet.level} the contract names ${tierModel} as its model.` : ""}`
+        : "The contract has no prompt block for this personality.",
+    data: { personality_id: pet.personality_id, block: personality ?? null, blocks: promptRows?.length ?? null, tier, model_on_chain: tierModel },
   });
 
   // 2. the exact request hashes to the root on chain (before 28 Oct: the system prompt alone)
@@ -69,7 +82,7 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
     title: "The exact prompt of the last thought hashes to the root on chain",
     ok: last && onChainPromptRoot ? computedPromptRoot === onChainPromptRoot : null,
     detail: !last
-      ? `${pet.name} has not had a thought since the prover was built, so there is no stored prompt yet. Talk to it and come back.`
+      ? `${pet.name} has no charged thought on record yet, so there is no prompt to check. Talk to it and come back.`
       : !onChainPromptRoot
         ? "The contract holds no prompt root for this pet yet (it is written with the next charged thought on the v6 contract)."
         : computedPromptRoot === onChainPromptRoot
@@ -81,24 +94,31 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
   // 3. the diary hashes to memory_root: from 28 Oct, a snapshot on NEARFS whose sha256 is the root and
   // whose CID the contract built from it; before, the live diary under the v1 rules
   if (pet.memory_cid && pet.memory_root) {
-    const bytes = await fetchSnapshot(pet.memory_cid);
+    const got = await fetchSnapshotFrom(pet.memory_cid);
+    const bytes = got?.bytes ?? null;
     const snap = bytes ? checkSnapshot(bytes, pet.memory_root) : null;
-    const record = (await near().view(PETS, "memory_snapshot_of", { pet_id: id }).catch(() => null)) as { prev_root?: string | null } | null;
-    const linked = snap?.ok ? (snap.snapshot.prev_root ?? null) === (record?.prev_root ?? null) : false;
+    const record = (await near().view(PETS, "memory_snapshot_of", { pet_id: id }).catch(() => undefined)) as { prev_root?: string | null } | null | undefined;
+    // undefined: the contract couldn't be read, so the link is unknown rather than broken
+    const linked = snap?.ok && record !== undefined ? (snap.snapshot.prev_root ?? null) === (record?.prev_root ?? null) : null;
+    const where = got?.source === "gateway" ? `on the NEARFS gateway (${snapshotUrl(pet.memory_cid)})` : got?.source === "chain" ? `in the NEAR transaction that stored it (${got.tx})` : "";
     // the conversation is not published, only its hash: the diary this app holds must hash to it
     const talk = snap?.ok ? checkMessages(snap.snapshot, memory) : null;
     checks.push({
       id: "diary",
-      title: "The diary snapshot on NEARFS hashes to memory_root on chain",
-      ok: !bytes ? null : !!snap?.ok && linked,
+      title: "The diary snapshot hashes to memory_root on chain",
+      ok: !bytes || got?.source === "pending" ? null : !snap?.ok ? false : linked,
       detail: !bytes
-        ? `The snapshot ${pet.memory_cid} isn't readable from NEARFS right now; try again in a minute.`
-        : !snap?.ok
-          ? `The snapshot does not check out: ${snap?.reason}.`
-          : linked
-            ? `sha256 of the snapshot at ${snapshotUrl(pet.memory_cid)} (summary, diary events, tricks, and the conversation by its hash only) equals memory_root on chain, its CID is the one the contract built from that root, and it links to the root before it (${snap.snapshot.prev_root ? snap.snapshot.prev_root.slice(0, 12) + "…" : "the first"}).${talk ? ` The ${snap.snapshot.message_count} turns this app holds hash to its messages_root.` : " The conversation has changed since (a fold or a newer turn); the next thought commits it."}`
-            : "The snapshot hashes to the root, but its prev_root is not the one the contract recorded.",
-      data: { on_chain: pet.memory_root, cid: pet.memory_cid, url: snapshotUrl(pet.memory_cid), prev_root: snap?.ok ? snap.snapshot.prev_root : null, chain_prev_root: record?.prev_root ?? null, messages_match: talk, snapshot: snap?.ok ? snap.snapshot : null },
+        ? `The snapshot ${pet.memory_cid} couldn't be read from NEARFS or from its transaction right now; try again in a minute.`
+        : got?.source === "pending"
+          ? "The last snapshot isn't published yet (its upload is queued), so nobody but Kibble can read those bytes; the next hourly pass sends it."
+          : !snap?.ok
+            ? `The snapshot does not check out: ${snap?.reason}.`
+            : linked === null
+              ? `The snapshot ${where} hashes to memory_root on chain; the contract's record of the root before it couldn't be read just now.`
+              : linked
+                ? `sha256 of the snapshot ${where} (diary events and tricks in plain text, the summary and the conversation only by their hashes) equals memory_root on chain, its CID is the one the contract built from that root, and it links to the root before it (${snap.snapshot.prev_root ? snap.snapshot.prev_root.slice(0, 12) + "…" : "the first"}).${talk ? ` The ${snap.snapshot.message_count} turns this app holds hash to its messages_root.` : " The conversation has changed since (a fold or a newer turn); the next thought commits it."}`
+                : "The snapshot hashes to the root, but its prev_root is not the one the contract recorded.",
+      data: { on_chain: pet.memory_root, computed: snap?.ok ? pet.memory_root : null, source: got?.source ?? null, tx: got?.tx ?? null, tx_signer: got?.signer ?? null, cid: pet.memory_cid, url: snapshotUrl(pet.memory_cid), from_chain: `/api/nearfs/${pet.memory_cid}`, prev_root: snap?.ok ? snap.snapshot.prev_root : null, chain_prev_root: record?.prev_root ?? null, messages_match: talk, snapshot: snap?.ok ? snap.snapshot : null },
     });
   } else {
     const computedMemory = memoryRootOf(memory);
@@ -129,23 +149,30 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
   const recomputed = kept ? `${kept.model}:${sha256hex(kept.request)}:${sha256hex(kept.response)}` : null;
   const bytesMatch = kept && lastReply?.text ? recomputed === lastReply.text : null;
   const receiptMatches = lastReply?.receipt && lastReply.text ? sha256hex(lastReply.text) === lastReply.receipt : null;
+  // the report could not be fetched (NEAR AI down, or a cached miss): can't check, which is not a failure
+  const reportMissing = !!verdict && !verdict.verified && /attestation|report|fetch|reach|unavailable/i.test(verdict.reason ?? "");
+  // the prompt and diary checks describe the last charged thought; is the last reply that same thought?
+  const sameThought = last?.chatId && lastReply?.chatId ? last.chatId === lastReply.chatId : null;
+  const modelMatches = tierModel && lastReply?.model ? lastReply.model === tierModel : null;
   checks.push({
     id: "signature",
     title: "The last reply is signed by the model's enclave",
-    ok: !lastReply || !lastReply.text ? null : verdict ? verdict.verified && bytesMatch !== false && receiptMatches !== false : null,
+    ok: !lastReply || !lastReply.text || reportMissing ? null : verdict ? verdict.verified && bytesMatch !== false && receiptMatches !== false : null,
     detail: !lastReply
       ? "No reply yet."
       : !lastReply.text
-        ? "The last reply predates the verifier (its signature was fetched but the signed text was not kept). The next reply is checked in full."
+        ? lastReply.signature ? "The last reply's signed text wasn't kept, so it can't be checked again; the next reply is checked in full." : "The last reply carried no enclave signature, so it was free: nothing was charged and no root was committed for it."
+      : reportMissing
+        ? `NEAR AI's attestation report couldn't be fetched just now (${verdict?.reason}), so the signer can't be checked; try again in a minute.`
       : verdict?.verified
-        ? `The signature over "${lastReply.text?.slice(0, 24)}…" recovers to ${lastReply.signing_address}, and that address is in the model's attestation report right now.${bytesMatch ? " The signed text is the model and the sha256 of the exact request and response bytes kept for this reply." : ""}${receiptMatches ? " Its sha256 is the receipt the charge committed on chain." : lastReply.verified === false ? " This reply was unproven, so it was not charged." : ""}`
+        ? `The signature over the model and the hashes of the exact request and reply recovers to ${lastReply.signing_address}, and that address is in the model's attestation report Kibble fetched within the last hour.${bytesMatch ? " The signed text is the model and the sha256 of the request and response bytes kept for this reply." : ""}${receiptMatches ? " Its sha256 is the receipt Kibble recorded for the charge." : ""}${lastReply.verified === false ? " When it was made this reply couldn't be proven, so it was free." : ""}${sameThought === false ? " It is a newer reply than the charged thought checked above." : ""}${modelMatches === false ? ` It was made by ${lastReply.model}, not the ${tierModel} the contract names for this level now.` : ""}`
         : `Not verified: ${verdict?.reason ?? "no signature stored"}.${lastReply.verified ? " It did verify when the reply was made." : ""}`,
-    data: { chat_id: lastReply?.chatId ?? null, model: lastReply?.model ?? null, text: lastReply?.text ?? null, signature: lastReply?.signature ?? null, signing_address: lastReply?.signing_address ?? null, kind: lastReply?.kind ?? null, verified_at_the_time: lastReply?.verified ?? null, recovered: verdict?.recovered ?? null, receipt: lastReply?.receipt ?? null, receipt_matches: receiptMatches, bytes_match: bytesMatch, request: show(kept?.request), response: show(kept?.response) },
+    data: { chat_id: lastReply?.chatId ?? null, model: lastReply?.model ?? null, text: lastReply?.text ?? null, signature: lastReply?.signature ?? null, signing_address: lastReply?.signing_address ?? null, kind: lastReply?.kind ?? null, verified_at_the_time: lastReply?.verified ?? null, recovered: verdict?.recovered ?? null, receipt: lastReply?.receipt ?? null, receipt_matches: receiptMatches, bytes_match: bytesMatch, request: show(kept?.request), response: show(kept?.response), same_thought_as_prompt: sameThought, model_on_chain: tierModel, model_matches: modelMatches },
   });
 
   // 5. the hardware: our own check of the Intel TDX quote and the NVIDIA GPU evidence, with our own nonce
   // (lib/tee-attest.ts, cached 10 minutes), and whether the reply's signer is a machine that passed
-  const model = lastReply?.model ?? "Qwen/Qwen3.8-27B";
+  const model = lastReply?.model ?? tierModel ?? "Qwen/Qwen3.8-27B";
   const att = await attestationChecked(model).catch(() => null);
   const signer = lastReply?.signing_address ?? null;
   const machine = att?.candidates.find((c) => c.role === "model" && signer && c.signingAddress.toLowerCase() === signer.toLowerCase()) ?? att?.candidates.find((c) => c.role === "model");
@@ -154,10 +181,11 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
   checks.push({
     id: "attestation",
     title: "The enclave's hardware is checked",
-    ok: !att || att.error ? null : signer ? signerOk && (gateway?.ok ?? true) : att.ok,
+    // a signer that has rotated out isn't a failure of this reply: amber, with the reason
+    ok: !att || att.error ? null : signer ? (signerOk ? gateway?.ok ?? true : null) : att.ok,
     detail: !att || att.error
       ? `Could not check the hardware right now${att?.error ? ` (${att.error})` : ""}.`
-      : `Kibble asked NEAR AI Cloud for ${model}'s attestation with a fresh random nonce and checked it itself: the Intel TDX quote against Intel's collateral, debug mode off, the quote binding the machine's signing key and our nonce, the measured configuration and event log, and NVIDIA's verdict on the GPU. ${machine ? `${machine.checks.filter((c) => c.ok).length} of ${machine.checks.length} checks passed for the machine ${machine.signingAddress}.` : "No model machine was returned."} ${signer ? (signerOk ? "The last reply's signer is that verified machine." : "The last reply's signer is not among the machines that passed right now (machines rotate; the signature check above still holds).") : ""}`,
+      : `Kibble asked NEAR AI Cloud for ${model}'s attestation with its own random nonce ${ageText(att.at)} and checked it itself: the Intel TDX quote against Intel's root and collateral, debug mode off, the quote binding the machine's signing key and our nonce, the measured configuration and event log, and NVIDIA's verdict on the GPUs (fetched from NVIDIA over TLS). That proves a genuine Intel TDX machine with real GPUs; it does not compare the software it runs with a known-good build. ${machine ? `${machine.checks.filter((c) => c.ok).length} of ${machine.checks.length} checks passed for the machine ${machine.signingAddress}.` : "No model machine was returned."} ${signer ? (signerOk ? "The last reply's signer is that verified machine." : "The last reply's signer is not among the machines that passed right now (machines rotate; the signature check above still holds).") : ""}`,
     data: { model, nonce: att?.nonce ?? null, checked_at: att?.at ?? null, reply_signer: signer, signer_verified: signerOk, machine: machine ?? null, gateway: gateway ?? null, all_machines: att?.candidates.filter((c) => c.role === "model").map((c) => ({ signing_address: c.signingAddress, ok: c.ok, tcb: c.tcb })) ?? [] },
   });
 

@@ -1,0 +1,22 @@
+{
+  "pets.kibble.near": {
+    "release": "pets v18.2: unbiased birth rolls (each roll reads its own seed bytes and rejects those past the largest multiple of its choices, so colours, personalities and traits come out at their written weights) (3 Nov 2026), reproducible build",
+    "code_hash": "HTCsQAzuv4F8Nv9ha6Z9cxGo9uKfTe1sZpdi9Q1LG6N6",
+    "build": "cargo near build reproducible-wasm (sourcescan/cargo-near:0.22.0-rust-1.99.1) at 80de149e6c2602d51e98e734a960593d78a53d23"
+  },
+  "arena.kibble.near": {
+    "release": "arena: audit follow-ups of 2 Nov (on_feed_done gets 60 Tgas, unstick_job, prune waits for owed tips, errands cost 0.01 NEAR at least) and errands with no sitter (2 Nov 2026), reproducible build",
+    "code_hash": "8D1vrf8Ed6Yna499CdbmssyxQRV7tmBDWESKJzR7wykF",
+    "build": "cargo near build reproducible-wasm (sourcescan/cargo-near:0.22.0-rust-1.99.1) at 8c19ab285a10280a79e61a90614378501e7c5cf5"
+  },
+  "odds.kibble.near": {
+    "release": "odds upgrade 20: a judge never shares its panel's model, a repin keeps a clashing panel's pins (1 Nov 2026), reproducible build",
+    "code_hash": "J49wNtvhQqBRVkqxSBYEzmzPi59LM3Fip5UnMaJVLtM5",
+    "build": "cargo near build reproducible-wasm (sourcescan/cargo-near:0.22.0-rust-1.99.1) at 45774db3533aa1feb813be3f5f00a539b00f2cd3"
+  },
+  "market.kibble.near": {
+    "release": "market v1: listings, offers on any pet, wanted ads (stat offers), the kibble guarantee, fees on the premium over the kibble inside + 1% to the pet's bowl, pending sales with recover (31 Oct 2026), reproducible build",
+    "code_hash": "8y6mWAcgsVmCQREfxNsrPKRNjWodufYLUrz7dyNkXBEr",
+    "build": "cargo near build reproducible-wasm (sourcescan/cargo-near:0.22.0-rust-1.99.1) at 1d7c0b11cd9be8036705733a43085617b741580c"
+  }
+}
