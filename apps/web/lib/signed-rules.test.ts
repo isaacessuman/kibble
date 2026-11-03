@@ -93,7 +93,8 @@ describe("the exact bytes (odds upgrade 11)", () => {
     // every personality a pet can have is named in the prompt (content/personalities.json)
     for (const p of personalities.personalities) expect(PET_DUEL_PROMPT).toContain(`${p.id}:`);
     expect(PET_DUEL_PROMPT).toContain("plain, or any other:");
-    expect(petDuelPromptSha()).toMatch(/^[0-9a-f]{64}$/);
+    // the hash set_signer_key registers (docs/DEPLOY-ARENA-PERSONAL.md): a prompt edit needs a new registration
+    expect(petDuelPromptSha()).toBe("b151580931ce929b5bb8d7439ba7b181c83b144aafd212e4f0b52df65fdee106");
   });
   it("are the arena's for a duel's pet answer and verdict", () => {
     const pet = petAnswerRequest("m/x", "arena.kibble.near:duel:7", "3", tricky);
