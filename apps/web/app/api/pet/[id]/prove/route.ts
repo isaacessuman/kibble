@@ -161,6 +161,12 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
   // the prompt and diary checks describe the last charged thought; is the last reply that same thought?
   const sameThought = last?.chatId && lastReply?.chatId ? last.chatId === lastReply.chatId : null;
   const modelMatches = tierModel && lastReply?.model ? lastReply.model === tierModel : null;
+  // the contract's own check of that signature, made when it charged the thought (pets, 4 Nov): null on older code
+  const onChain = (await near().view(PETS, "thought_check_of", { pet_id: id }).catch(() => null)) as { chat_id: string; model: string; signer: string; registered: boolean; at: string } | null;
+  const chainChecked = onChain && lastReply?.chatId === onChain.chat_id ? onChain : null;
+  const chainLine = chainChecked
+    ? ` pets.kibble.near checked this same signature itself when it charged the thought: it rebuilt the signed text from the request hash it records, and the key it recovered, ${chainChecked.signer}, is ${chainChecked.registered ? "one registered for the model from its attestation" : "not one registered for the model yet"}.`
+    : "";
   checks.push({
     id: "signature",
     title: "The last reply is signed by the model's enclave",
@@ -174,13 +180,13 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
       : rotated
         ? `The signature recovers to ${lastReply.signing_address}, which was in the model's attestation report when the reply was made and verified then; that machine has since rotated out of today's report, so it can't be re-checked against it now.`
       : verdict?.verified && bytesMatch !== false && receiptMatches !== false
-        ? `The signature over the model and the hashes of the exact request and reply recovers to ${lastReply.signing_address}, and that address is in the model's attestation report Kibble fetched within the last hour.${bytesMatch ? " The signed text is the model and the sha256 of the request and response bytes kept for this reply." : ""}${receiptMatches ? " Its sha256 is the receipt Kibble recorded for the charge." : ""}${lastReply.verified === false ? " When it was made this reply couldn't be proven, so it was free." : ""}${sameThought === false ? " It is a newer reply than the charged thought checked above." : ""}${modelMatches === false ? ` It was made by ${lastReply.model}, not the ${tierModel} the contract names for this level now.` : ""}`
+        ? `The signature over the model and the hashes of the exact request and reply recovers to ${lastReply.signing_address}, and that address is in the model's attestation report Kibble fetched within the last hour.${chainLine}${bytesMatch ? " The signed text is the model and the sha256 of the request and response bytes kept for this reply." : ""}${receiptMatches ? " Its sha256 is the receipt Kibble recorded for the charge." : ""}${lastReply.verified === false ? " When it was made this reply couldn't be proven, so it was free." : ""}${sameThought === false ? " It is a newer reply than the charged thought checked above." : ""}${modelMatches === false ? ` It was made by ${lastReply.model}, not the ${tierModel} the contract names for this level now.` : ""}`
         : verdict?.verified && bytesMatch === false
           ? "The signature is the enclave's, but the signed text is not the hash of the request and response bytes kept for this reply."
         : verdict?.verified && receiptMatches === false
           ? "The signature is the enclave's, but its sha256 is not the receipt Kibble recorded for the charge."
         : `Not verified: ${verdict?.reason ?? "no signature stored"}.${lastReply.verified ? " It did verify when the reply was made." : ""}`,
-    data: { chat_id: lastReply?.chatId ?? null, model: lastReply?.model ?? null, text: lastReply?.text ?? null, signature: lastReply?.signature ?? null, signing_address: lastReply?.signing_address ?? null, kind: lastReply?.kind ?? null, verified_at_the_time: lastReply?.verified ?? null, recovered: verdict?.recovered ?? null, receipt: lastReply?.receipt ?? null, receipt_matches: receiptMatches, bytes_match: bytesMatch, request: show(kept?.request), response: show(kept?.response), same_thought_as_prompt: sameThought, model_on_chain: tierModel, model_matches: modelMatches },
+    data: { chat_id: lastReply?.chatId ?? null, model: lastReply?.model ?? null, text: lastReply?.text ?? null, signature: lastReply?.signature ?? null, signing_address: lastReply?.signing_address ?? null, kind: lastReply?.kind ?? null, verified_at_the_time: lastReply?.verified ?? null, recovered: verdict?.recovered ?? null, receipt: lastReply?.receipt ?? null, receipt_matches: receiptMatches, bytes_match: bytesMatch, request: show(kept?.request), response: show(kept?.response), same_thought_as_prompt: sameThought, model_on_chain: tierModel, model_matches: modelMatches, checked_on_chain: chainChecked },
   });
 
   // 5. the hardware: our own check of the Intel TDX quote and the NVIDIA GPU evidence, with our own nonce

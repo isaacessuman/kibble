@@ -160,6 +160,15 @@ export async function think(petId: string, text: string, payer: string = petId, 
   }
 }
 
+/** The enclave's signed text "<model>:<sha256 request>:<sha256 response>" taken apart for the contract's own
+    check (pets `charge_inference`, 4 Nov): the model as signed, the reply's hash, and the signature. */
+export function signedParts(text: string, signature: string): { model: string; response_sha256: string; signature: string } {
+  const parts = text.split(":");
+  const response = parts.pop() ?? "";
+  parts.pop();
+  return { model: parts.join(":"), response_sha256: response, signature };
+}
+
 /** Whether pets.kibble.near runs the 28 Oct charge (receipt, tier price, `thinker`, `memory_cid`). */
 // only "no such method" means an older contract; a failed read throws and isn't cached
 const proofContract = () => cached("pets:proof-contract", 10 * 60 * 1000, () => near().view(PETS, "thought_price_of", { level: 1 }).then(() => true, (e: unknown) => {
@@ -281,7 +290,9 @@ async function thinkNow(petId: string, text: string, payer: string = petId, from
       PETS,
       "charge_inference",
       // a visitor pays at the host's price, and the host's diary root is committed (`thinker`)
-      { pet_id: payer, cost: THOUGHT_COST_YOCTO.toString(), memory_root: visitorRoot ? memoryRoot : null, prompt_root: visitorRoot ? promptRoot : null, receipt, chat_id: chatId, thinker: payer === petId ? null : petId, memory_cid: visitorRoot ? memoryCid : null },
+      // and the enclave's signature itself, which the contract checks since 4 Nov: the model as signed, the
+      // reply's hash and the signature; the request hash is prompt_root (older contracts ignore the extras)
+      { pet_id: payer, cost: THOUGHT_COST_YOCTO.toString(), memory_root: visitorRoot ? memoryRoot : null, prompt_root: promptRoot, receipt, chat_id: chatId, thinker: payer === petId ? null : petId, memory_cid: visitorRoot ? memoryCid : null, ...signedParts(signature.text!, signature.signature ?? "") },
       { gas: "30 Tgas" },
     )
     .catch(async (e: unknown) => {

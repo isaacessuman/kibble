@@ -88,7 +88,8 @@ function Evidence({ c, petId }: { c: Check; petId: string }) {
       if (typeof d.on_chain === "string" && typeof d.computed === "string") cmp = { a: d.on_chain, b: d.computed, la: "On chain (memory_root)", lb: "sha256 of the snapshot" };
       break;
     case "signature":
-      facts = [["model", String(d.model ?? "—")], ["kind", String(d.kind ?? "—")], ["recovered signer", short(d.recovered)], ["claimed signer", short(d.signing_address)], ["same thought as the prompt", d.same_thought_as_prompt === true ? "yes" : d.same_thought_as_prompt === false ? "no, a newer reply" : "—"]];
+      facts = [["model", String(d.model ?? "—")], ["kind", String(d.kind ?? "—")], ["recovered signer", short(d.recovered)], ["claimed signer", short(d.signing_address)], ["same thought as the prompt", d.same_thought_as_prompt === true ? "yes" : d.same_thought_as_prompt === false ? "no, a newer reply" : "—"],
+        ["checked by the contract", d.checked_on_chain ? `yes${(d.checked_on_chain as { registered?: boolean }).registered ? ", a registered key" : ", key not registered yet"}` : "—"]];
       verifyUrl = nearAiVerifyUrl({ chatId: String(d.chat_id ?? ""), model: String(d.model ?? ""), kind: d.kind as string | null, signing_address: d.signing_address as string | null, text: d.text as string | null, signature: d.signature as string | null });
       break;
     case "attestation": {
