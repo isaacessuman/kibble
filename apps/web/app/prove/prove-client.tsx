@@ -7,6 +7,7 @@ import { nearAiVerifyUrl } from "@/lib/near-ai-verify";
 import { accountToken, cachedToken, guestOwnerToken } from "@/lib/chat-auth";
 import { useWallet } from "@/lib/wallet";
 import { chainView } from "@/lib/duel-proof-check";
+import { BrowserCheck } from "./browser-check";
 
 /* The Prover (design: header A, start C with A's pet picker, result A, evidence B with A's side by side and
    C's run-it-yourself; Isaac 3 Nov). One home for every proof the code can make: a pet's thought, a duel's
@@ -119,6 +120,7 @@ function Evidence({ c, petId }: { c: Check; petId: string }) {
       )}
       {view === "run" && (
         <div className="pv-ev__body">
+          {c.id === "attestation" && typeof d.model === "string" && <BrowserCheck model={d.model} />}
           {commands(c, petId).map((k) => (
             <div key={k.label} className="pv-term">
               <div className="pv-term__bar"><span>{k.label}</span><button type="button" onClick={() => copy(k.code)}>{copied === k.code ? "Copied" : "Copy"}</button></div>
