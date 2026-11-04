@@ -71,3 +71,11 @@ The platform had moved on since 23 Oct, so the film was brought up to date witho
 - **Re-recorded lines** (Arthur, Seed Audio): the Arena now names the panel of three enclave judges; the Tournament is twelve pets; the owl's workshop is Errands ("you sign once, and the contract keeps the rules"); the odds board is Kibble Odds; the trading-screen pup is Earn (back the pool, share its fees), replacing "season shares, like stocks"; plus the lottery and "don't take our word for it" lines. The 23 Oct takes are in `film-work/v1-lines-old/`.
 - **Order:** dawn, adoption, wake, feed, enclave, Arena, Tournament, Errands, Market, savings jar, Kibble Odds, Earn, lottery, breed, Wardrobe, letters, Prover, end card.
 - Delivered at 1080p (31 MB) and 720p for phones (15 MB); the 1440p master stays out of the repo. Cost: 24 credits for the two shots and about 4 for the narration.
+
+### Smoother cuts (4 Nov, later)
+
+Isaac saw the picture stop just before some cuts. The cause was in `build.py`: a line longer than its shot slowed the clip by repeating frames (up to 40%, which judders) and then froze the last frame for the rest (up to 3.5 s on the Kibble Odds shot). Now a slowed shot is motion-interpolated to new in-between frames (ffmpeg `minterpolate`, up to 1.6×, cached as `shotN-slowNNN.mp4`), nothing ever holds a frozen frame, and a line that still runs long carries on over the next shot, with the next line waiting until it ends. The Kibble Odds line was re-recorded shorter. `freezedetect` finds no still stretch in the new cut (2 min 10 s). The film is built at 1080p now.
+
+## Judge's tour (Learn page), refreshed 4 Nov
+
+The second film, narrated by Judge (Desmond, speech rate -8), is real footage of playkibble.com (`film-work/v3`: `scenes.mjs` records, `build_tour.py` cuts). Every scene was re-recorded on 4 Nov. Three lines were re-recorded: adoption (a wallet, another chain, Telegram Stars or an adoption code, where it used to say "just a name, no wallet"), earning (the Arena's three judges and Errands, where it said the Jobs board) and backing (Kibble Odds and the lottery, where it said Predict and Trade). The stage cards and address bars follow the new scenes. Each scene now has a slow push-in, so a page that has stopped moving never reads as a freeze; `freezedetect` finds none. 1 min 59 s.
