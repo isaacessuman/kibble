@@ -152,6 +152,13 @@ fn every_buy_and_payment_stays_covered() {
     // a balance that wouldn't cover storage and what is owed after this buy: refused
     testing_env!(ctx("a.near", ts, ONE_NEAR).storage_usage(10_000).account_balance(NearToken::from_yoctonear(0)).build());
     refused(|| c.buy("1".into(), 1), "storage top-up");
+    // a balance 0.05 NEAR short of storage still sells: the ticket's own 0.1 NEAR fee covers it
+    let mut c = setup();
+    let w = open(&mut c, ts, 2);
+    let byte = env::storage_byte_cost().as_yoctonear();
+    testing_env!(ctx("a.near", ts, ONE_NEAR).storage_usage(10_000).account_balance(NearToken::from_yoctonear(byte * 10_600 - ONE_NEAR / 20)).build());
+    c.buy("1".into(), 1);
+    assert_eq!(c.week(U64(w)).unwrap().tickets.0, 1);
     // (a refused call is rolled back on chain; the test harness doesn't, so start afresh)
     let mut c = setup();
     let w = open(&mut c, ts, 2);

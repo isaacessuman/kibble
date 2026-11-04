@@ -136,7 +136,8 @@ export async function lotteryTick(now = Date.now()): Promise<Record<string, unkn
   if (paid) done.paid = paid;
   forget("lottery:config");
   const after = await lotteryConfig();
-  if (after && BigInt(after.fees_owed) > 0n && BigInt(after.spare) > 0n) done.fees = await call("withdraw_fees", {}, "30 Tgas");
+  // the contract keeps 1 NEAR beyond storage and what it owes (RESERVE): only more than that can go
+  if (after && BigInt(after.fees_owed) > 0n && BigInt(after.spare) > 10n ** 24n) done.fees = await call("withdraw_fees", {}, "30 Tgas");
   forget("lottery:config");
   return Object.keys(done).length ? done : { idle: true };
 }

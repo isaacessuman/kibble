@@ -41,8 +41,11 @@ pub const ONE_NEAR: u128 = 1_000_000_000_000_000_000_000_000;
 /// At least 0.1 NEAR: the 10% fee on a ticket (0.01 NEAR) then pays the storage a new buyer's records take
 /// (about 0.003 NEAR) several times over.
 const MIN_PRICE: u128 = ONE_NEAR / 10;
-/// What fee withdrawals always leave behind, for the storage of tickets, buyers and payments to come.
+/// What fee withdrawals always leave behind, for the storage of payments and the draw.
 pub const RESERVE: u128 = ONE_NEAR;
+/// The records one call can add before NEAR counts them (the maps write when the call ends): allowed for
+/// in `assert_backed`, so the check covers the call's own writes too.
+const CALL_BYTES: u128 = 600;
 const MAX_PRICE: u128 = 100 * ONE_NEAR;
 const MAX_PER_BUY: u32 = 1_000;
 /// Pets read per `open_week` call (one `pets_page` call each, never chained), and the most a week enters.
@@ -193,6 +196,9 @@ pub struct Contract {
     fees_owed: u128,
     /// what the contract owes players: undrawn weeks' sales, the rollover, and unpaid winning shares
     held: u128,
+    /// the undrawn weeks' sales: 10% of it is the fee to come, which already pays for the storage those
+    /// tickets take (so each ticket's records are paid by its own fee, not by the reserve)
+    undrawn_sales: u128,
     next_draw: WeekId,
     weeks: LookupMap<WeekId, Week>,
     /// (week, pet, buyer) → tickets
@@ -224,6 +230,7 @@ impl Contract {
             carry: 0,
             fees_owed: 0,
             held: 0,
+            undrawn_sales: 0,
             next_draw: week_of(env::block_timestamp()),
             weeks: LookupMap::new(Key::Weeks),
             tickets: LookupMap::new(Key::Tickets),
@@ -326,6 +333,7 @@ impl Contract {
         self.pet_tickets.insert(pk, on_pet);
         week.sales = U128(week.sales.0 + cost);
         self.held += cost;
+        self.undrawn_sales += cost;
         week.tickets = U64(week.tickets.0 + count as u64);
         self.sold.insert(w, week.tickets.0);
         let pot = week.sales.0 - week.sales.0 * FEE_BPS / BPS + if self.takes_carry(w) { self.carry } else { 0 };
@@ -358,6 +366,7 @@ impl Contract {
         let (share, carry_out) = if winning == 0 { (0, prize) } else { let s = prize / winning as u128; (s, prize - s * winning as u128) };
         self.fees_owed += fee;
         self.held -= fee;
+        self.undrawn_sales -= wk.sales.0;
         self.carry = carry_out;
         self.next_draw = w + 1;
         let d = Drawn { seed: hex(&seed), block: U64(env::block_height()), at: U64(now), index: index as u32, pet, winning_tickets: U64(winning), fee: U128(fee), carry_in: U128(carry_in), prize: U128(prize), share: U128(share), carry_out: U128(carry_out) };
@@ -452,10 +461,14 @@ impl Contract {
         w >= self.next_draw && (self.next_draw..w).all(|e| self.sold.get(&e).copied().unwrap_or(0) == 0)
     }
 
-    /// After a write, with `out` about to leave: the balance still covers storage and everything owed.
+    /// After a write, with `out` about to leave: the balance still covers storage (this call's own records
+    /// included) and everything owed to players. The undrawn weeks' fee share, still inside `held`, may pay
+    /// for storage: it is Kibble's, and each ticket's fee pays its own records several times over.
     fn assert_backed(&self, out: u128) {
-        let storage = env::storage_byte_cost().as_yoctonear() * env::storage_usage() as u128;
-        require!(env::account_balance().as_yoctonear() >= storage + self.held + out, "The lottery needs a storage top-up first: what it owes players must stay covered");
+        let byte = env::storage_byte_cost().as_yoctonear();
+        let storage = byte * (env::storage_usage() as u128 + CALL_BYTES);
+        let owed = self.held - self.undrawn_sales * FEE_BPS / BPS;
+        require!(env::account_balance().as_yoctonear() >= storage + owed + out, "The lottery needs a storage top-up first: what it owes players must stay covered");
     }
 
     /// The balance beyond the contract's storage and what it owes players.
