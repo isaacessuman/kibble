@@ -98,6 +98,7 @@ Source: https://nearhackathon.com/HACKATHON.md. It says dates and rules may chan
 - [ ] Rerun the judges' tour (playkibble.com/judges) end to end on mainnet.
 - [ ] `pnpm verify` all ✓; fresh test counts match the README; the "What is built" table is still true.
 - [ ] Update the description (`idea`, 20–2000 characters) for what is live now: Kibble Odds, the lottery, errands. Recount the characters.
+- [ ] **Name the Judge pet in full** in the description, the X post and the video: "Judge (pet #3, Kibble's house champion)", never just "Judge", so it is not read as the panel of enclave judges that scores duels (or as the hackathon's judges). Also worth setting on its market.near.ai profile.
 - [ ] Push the final commit and the `hackathon-submission` tag (needs Isaac's OK to push): `git tag -a hackathon-submission -m "NEAR HACKATHON submission" && git push origin hackathon-submission`.
 - [ ] Build the payload, generate `requestId` once, and print the full JSON. **Isaac says yes**, then send it. 201 means saved; record the requestId (not in the repo, since it holds personal data).
 - [ ] Never send twice. A mistake goes through https://nearhackathon.com/request-changes. On 403 or 409, stop and tell Isaac. On 503, resend with the same requestId.

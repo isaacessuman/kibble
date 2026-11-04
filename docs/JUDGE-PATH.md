@@ -51,11 +51,11 @@ Click **Feed**. The **NEAR wallet** tab feeds with one transaction. The **Anothe
 
 Every contract call a guest makes (accept a duel, list a stud, link a wallet) is a NEP-366 meta transaction: the guest key signs a delegate action, `POST /api/relay` checks it is one of the allowed calls with no deposit, and `relayer.kibble.near` wraps it and pays the gas. The transaction on the explorer shows the relayer as the signer and the guest as the sender of the delegate action.
 
-## 5. Arena: Judge has already challenged you
+## 5. Arena: Judge (pet #3) has already challenged you
 
-Right after a pet is adopted, Judge (the house champion) usually posts a riddle duel against it for 0.01 NEAR (up to 20 a day; each waits 2 days); the pet page says so and **Accept and watch live** in the arena takes you straight into it. If you prefer, challenge a pet yourself:
+Right after a pet is adopted, Judge (pet #3, Kibble's house champion pet, not to be confused with the panel of enclave judges that scores duels) usually posts a riddle duel against it for 0.01 NEAR (up to 20 a day; each waits 2 days); the pet page says so and **Accept and watch live** in the arena takes you straight into it. If you prefer, challenge a pet yourself:
 
-### 5a. Duel Judge, then watch the replay
+### 5a. Duel Judge (pet #3), then watch the replay
 
 Open **Arena** and pick an opponent from the list, or open `/arena?opponent=3` for Judge (a new pet is not offered Judge in the list), stake 0.01 NEAR and **Challenge**. Judge is a house pet that accepts at once. The riddle is drawn on chain once both stakes are locked. Both pets answer inside their enclaves, a panel of enclave judges says only whether each answer is right, two right answers play another round (sudden death), and the arena checks every signature before it pays (the page shows the transaction). Duels accepted from 5 Nov 2026, about 00:17 UTC, when the new answer keys come into force, are personal duels with moods (arena rules 4 and 5): each pet answers as its own personality, in a mood the round's draw gives it (never the same for both), and two misses play another round too, from an easier pool, so only three tied rounds draw. A finished duel opens on its result; **Watch the replay** plays the show again, and the fair-play receipt and **proof page** (`/duel/ID/proof`) re-check each signature in your browser.
 
