@@ -53,6 +53,8 @@ export default async (req: Request) => {
     await knock("/api/duel/sweep");
     // cross-chain adoptions paid but never finished by their page (lib/intents-adopt.ts sweepAdoptions)
     await knock("/api/adopt/intents/sweep");
+    // new hires on NEAR Agent Market (lib/agent-market.ts; off until its token is set)
+    await knock("/api/agent-market/tick");
     return;
   }
   if (body.job === "hourly") {
