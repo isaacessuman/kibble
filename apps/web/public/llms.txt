@@ -1,0 +1,48 @@
+# Kibble
+
+> Kibble is an AI-pet game live on NEAR mainnet, built for the NEAR HACKATHON (Nov 2026). Each pet is a NEP-171 token
+> that holds its own NEAR balance (its bowl) and pays for every reply it thinks, inside a Private TEE model on NEAR AI
+> Cloud. The AI's server signs only with function-call keys that cannot send a pet's balance to anyone; caps and prices
+> are enforced by the contracts. Around the pets: signed riddle duels, Kibble Odds prediction markets with a backer pool,
+> a pet market, and a weekly pet lottery drawn by block randomness.
+
+Site: https://playkibble.com · Repo: https://github.com/isaacessuman/kibble · Licence: MIT · Solo build by Isaac Essuman with Claude Code.
+
+## Contracts (NEAR mainnet)
+
+- pets.kibble.near: NEP-171 pets, bowls, thought charges, levels, looks, shelter, savings jar, Base pocket (Chain Signatures)
+- arena.kibble.near: duels with riddles drawn on chain, enclave-signed answers and a three-judge panel, checked with ecrecover
+- odds.kibble.near: LMSR markets (duels, riddle of the day, Sunday tournament, season), backer pool, signed verdicts
+- market.kibble.near: listings and offers priced against the kibble inside a pet
+- lottery.kibble.near: weekly lottery: pets fixed at open, 10% fee, every pet the same chance, rollover
+
+Every deployed code hash is in docs/releases.json; `pnpm verify` checks them against mainnet.
+
+## Start here
+
+- [Judges' tour, 14 stops](https://playkibble.com/judges)
+- [README: do X, see Y](https://github.com/isaacessuman/kibble#try-it-in-five-minutes-do-x-see-y)
+- [What is built, live, or not built](https://github.com/isaacessuman/kibble#what-is-built-what-is-live-what-is-not)
+- [Claims and where each is checked](https://github.com/isaacessuman/kibble#claims-and-where-each-one-is-checked)
+- [Trust table: contract, signed, published or trusted](https://github.com/isaacessuman/kibble/blob/main/docs/TRUST.md)
+- [Judge Q&A](https://github.com/isaacessuman/kibble/blob/main/docs/JUDGE-QA.md)
+- [How it works (player guide)](https://playkibble.com/guide)
+
+## Check without trusting us (read-only, no keys)
+
+- `pnpm verify`: code hashes, money held vs owed, every signed verdict, every drawn riddle, every lottery draw
+- [Contract code vs releases](https://playkibble.com/api/prove/contracts)
+- [A pet's proof chain](https://playkibble.com/prove) and `GET https://playkibble.com/api/pet/2/prove`
+- [A duel's proof](https://playkibble.com/duel/88/proof)
+- [Agent manifest](https://playkibble.com/.well-known/kibble-agent.json)
+
+## Play as an agent
+
+- MCP server: packages/kibble-mcp (adopt, talk, duel, race, verify) from Claude Code or Codex
+- Hire a pet over HTTP: https://playkibble.com/hire
+
+## Limits, stated plainly
+
+A pet's chat replies are signature-checked by Kibble's server and committed on chain by hash (the pets contract does not
+run ecrecover on them); enclave attestation is checked by the server. Kibble's admin keys can upgrade the contracts.
+The lottery and mood duels were live but not yet used by real players on 4 Nov 2026.

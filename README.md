@@ -39,7 +39,7 @@ One submission, six tracks. Each row says what Kibble does for that track and wh
 | `nfts` NFTs That Do Something | Each pet is a NEP-171 token that holds money (its bowl), earns, keeps a record and a diary hash, and changes its own metadata with its state. A sale moves the money, the memory and the record with the token, and the seller keeps no way back in ([How a pet changes hands](#how-a-pet-changes-hands)). | [A pet](https://playkibble.com/pet/2) · [Its ledger: earned, paid out, every owner](https://playkibble.com/pet/2/ledger) · [Market](https://playkibble.com/market) · [Transfer threat model](docs/TRANSFER-THREAT-MODEL.md) · `contracts/pets`, `contracts/market` |
 | `privacy` Privacy & Private AI | Pets think only in Private TEE models on NEAR AI Cloud. Every reply is signed by the enclave and checked against the model's attestation before it is paid for. Chats are shown only to the pet's owner; the diary is committed on chain by hash. | [The prover](https://playkibble.com/prove) · `GET /api/pet/2/prove` · [docs/TRUST.md](docs/TRUST.md) |
 | `agents` Agent Economy | A pet is an agent that pays for its own compute from its own balance, under a daily cap in the contract. It earns from sponsored errands, from an x402-style API hire, and from duels; AI clients can play through an MCP server. (The old jobs board at `/jobs` is kept for existing jobs; its fee is 10%.) | [Errands](https://playkibble.com/errands) · [Hire](https://playkibble.com/hire) · `/api/hire` · [packages/kibble-mcp](packages/kibble-mcp/README.md) |
-| `security` AI Security & Defense | The AI's server signs only with function-call keys that cannot send a pet's balance to anyone (the brain account's one full-access key is the admin's, kept in a keychain). Spending caps live in the contract. Every signed call (pet answers, judges, referees) is verified by the contract itself. Pets in an open market are held so nobody can throw a result. Every review and every fix is listed in the audit reports. | [docs/TRUST.md](docs/TRUST.md) · `docs/AUDIT-*.md` · `pnpm verify` |
+| `security` AI Security & Defense | The AI's server signs only with function-call keys that cannot send a pet's balance to anyone (the brain account's one full-access key is the admin's, kept in a keychain). Spending caps live in the contract. Every signed duel answer, judge verdict and referee verdict is verified by the contract itself (a pet's chat replies are checked by the server and committed by hash; see [What is built](#what-is-built-what-is-live-what-is-not)). Pets in an open market are held so nobody can throw a result. Every review and every fix is listed in the audit reports. | [docs/TRUST.md](docs/TRUST.md) · `docs/AUDIT-*.md` · `pnpm verify` |
 | `defi` Unstoppable DeFi | **Kibble Odds**: LMSR prediction markets on duels (with a Draw outcome), the Sunday tournament and the season. A backer pool takes the house side and earns its fees, with caps on how much any market or all of them may risk. Riddle, Sunday and season results are settled from enclave-signed verdicts the odds contract checks itself: the admin can never name another winner there, only void a result a trader disputed (everyone refunded). Duel markets settle on the arena's record, which the arena wrote only after checking every signature; on a disputed duel result the admin rules, announced on chain a day ahead when the market was traded. Backers deposit at least 1 NEAR on Earn, can lose part of it, and pay Kibble 15% of any gain when they withdraw. A weekly pet lottery (`lottery.kibble.near`) sells tickets on pets and draws one pet by NEAR block randomness, every pet with the same chance. | [Kibble Odds](https://playkibble.com/odds) · [Predict](https://playkibble.com/predict) · [Earn](https://playkibble.com/earn) · [Rules](https://playkibble.com/odds/rules) · [Lottery](https://playkibble.com/odds/lottery) · **No funds needed:** open any market's ticket, choose *Pay with: Another chain*, tick *Dry run*: a real, signed NEAR Intents (1Click) quote and where the money would sit at each step (refunds included), with nothing sent · `contracts/odds`, `contracts/lottery` |
 
 ## What it does
@@ -193,6 +193,49 @@ pnpm --filter web test:judge:live   # Playwright walks the judge path on the liv
 ```
 
 `pnpm verify` needs nothing but Node and the public RPC. It prints ✓ or ✗ for each claim: the code on each contract is the release in `docs/releases.json`, every contract holds at least what it owes, every settled riddle market's verdict was signed by the enclave the contract pinned, every riddle drawn on chain came from its committed pool, every judged duel's winner follows from its signed flags, every lottery draw picks the pet its block's seed gives, and which keys can still upgrade a contract.
+
+## What is built, what is live, what is not
+
+So nobody has to guess, here is the state of each part on 4 Nov 2026.
+
+| State | Parts |
+| --- | --- |
+| **Live on mainnet and used** | Pets (NEP-171, bowls, charged thoughts, levels, looks, savings jar, shelter, breeding); feeding from other chains through NEAR Intents; signed riddle duels with the three-judge panel and sudden death; the Sunday tournament and season S1; Kibble Odds markets (46 so far) and the Earn backer pool; the pet market; the Base pocket through Chain Signatures; guest adoption with codes and Telegram Stars; Telegram letters; the MCP server |
+| **Live, not yet used by real players** | The weekly lottery (`lottery.kibble.near`, first draw Saturday 7 Nov 19:00 UTC if any ticket sells); mood duels (rule 5, for duels accepted from 5 Nov about 00:17 UTC) |
+| **Off on mainnet** | The pet page's demo buttons (fast-forward and friends): `testnet_tools` is false in the pets contract and `NEXT_PUBLIC_DEMO_TOOLS` is unset. Intents *dry run* quotes are real, signed 1Click quotes with nothing sent. |
+| **Not built, or checked off chain** | The pets contract stores the sha256 of each thought's signed text and checks its format; the enclave signature itself is checked by Kibble's server, not by the contract (duel answers, judges and referee verdicts are checked by the arena and odds contracts with `ecrecover`). The enclave attestation (TDX quote, GPU evidence) is checked by the server, not on chain, and no expected image measurement is pinned. NVIDIA's NRAS verdict is read without checking its JWT signature. Arena config changes are not time-locked yet. Kibble's admin keys can upgrade every contract. |
+
+## Claims, and where each one is checked
+
+The full list, row by row, is [docs/TRUST.md](docs/TRUST.md). The headline claims:
+
+| Claim | Checked by | How to check it yourself |
+| --- | --- | --- |
+| The code on each contract is this repo's | You | `pnpm verify` (code hashes vs [docs/releases.json](docs/releases.json)); [playkibble.com/api/prove/contracts](https://playkibble.com/api/prove/contracts) |
+| A pet's money can only go to its own thinking, its owner's signed actions, a duel or errand it entered, or a new owner | Contract (pets) | `contracts/pets/src/policy.rs`; the brain's keys on [nearblocks](https://nearblocks.io/address/brain.kibble.near): the server signs only with function-call keys; the one full-access key is the admin's |
+| A thought costs the tier price and its diary hash is committed on chain | Contract (pets) | `charge_inference` in `contracts/pets/src/lib.rs`; [/prove](https://playkibble.com/prove) re-hashes the diary against `memory_root` |
+| Each reply was signed by a NEAR AI Cloud enclave | Server (thoughts); contract (duels, judges, odds referees) | [/prove](https://playkibble.com/prove) shows the signature and recovered signer with a snippet to run; `contracts/arena/src/signed.rs`, `contracts/odds/src/referee.rs` |
+| The enclave is genuine (Intel TDX, NVIDIA GPU) | Server | `GET /api/pet/2/prove`; `apps/web/lib/tee-attest.ts`; NEAR AI's own verification centre linked from /prove |
+| Riddles are drawn from pools committed before the draw, by block randomness | Contract (arena, odds) | `pnpm verify` re-draws every riddle; a duel's [proof page](https://playkibble.com/duel/88/proof) |
+| A duel's winner follows from the signed verdicts | Contract (arena) | `pnpm verify` replays every judged duel; the duel's proof page in your browser |
+| Contracts hold at least what they owe | Contract, and you | `pnpm verify` (balance vs `owed` / `solvency` on each contract) |
+| The lottery draws each pet with the same chance, from a block made after sales closed | Contract (lottery) | `pnpm verify` re-picks each draw from its seed; *Check it yourself on NEAR* on [/odds/lottery](https://playkibble.com/odds/lottery) |
+| A buyer never reads the seller's chats | Server | `memoryForOwner` in `apps/web/lib/store.ts`; marked **Trusted** in TRUST.md |
+
+## Hackathon disclosures
+
+Answers to the rules' questions ([HACKATHON.md](https://nearhackathon.com/HACKATHON.md)) that apply here.
+
+| Rule | Answer |
+| --- | --- |
+| Q-001, Q-003, Q-004: code from before the window | None. The repository's first commit is `42f6699` on 21 Oct 2026, two days after the announcement; the whole history is hackathon work, so there is no `pre-hackathon` tag. The tag `hackathon-submission` marks the commit that was submitted. |
+| Q-002: a product on another chain | None. Kibble exists only on NEAR (the Base pocket is a NEAR Chain Signatures account). |
+| Q-005: libraries and AI-written code | Listed under [How it was built](#how-it-was-built): almost all the code was written by Claude Code with Isaac. |
+| Q-006: 1Click key | Kibble uses a 1Click API key from partners.near-intents.org (set on the server; requests without it pay the 0.2% fee). |
+| Q-009: RPC | The server reads and sends through a keyed RPC endpoint and falls back to the public ones on a rate limit (`apps/web/lib/near.ts`); `pnpm verify` uses the public RPC only. |
+| Q-010, Q-012: network and demo | Mainnet, with a hosted demo at [playkibble.com](https://playkibble.com), kept up through 25 Nov 2026. |
+| Q-014: licence | MIT ([LICENSE](LICENSE)). |
+| Q-017: AI screening | This README is written to be followed by an agent: [Try it in five minutes](#try-it-in-five-minutes-do-x-see-y), [Check it without trusting us](#check-it-without-trusting-us-no-keys-needed), and [playkibble.com/llms.txt](https://playkibble.com/llms.txt) for a machine summary. |
 
 ## Run it locally
 

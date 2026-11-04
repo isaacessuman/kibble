@@ -60,11 +60,14 @@ Claude prints the full payload and waits for Isaac's explicit yes before sending
 ## Day-14 checklist
 
 - [ ] Repo public, README passes a cold read, `.env.example` present, `git log` clean of secrets.
-- [ ] Demo video posted on X with "built for NEAR HACKATHON", repo link in the post.
+- [ ] Demo video posted on X with "built at NEAR HACKATHON", tagging @NEARProtocol and #NEARHackathon, repo link in the post.
 - [ ] The judges' tour (playkibble.com/judges) run end to end once more on mainnet.
 - [ ] The house accounts funded for the Intents feed demo and Judge's welcome duels.
 - [ ] Demo pets ready: Judge (the house champion) awake and funded.
 - [ ] Judges' adoption codes issued in /admin and added to the README.
 - [ ] Tracks agree: the README and /judges list six (with `defi`, Kibble Odds), the `tracks` field here lists five. Decide, then make all three match.
 - [ ] `pnpm verify` all ✓ on the morning of the submission.
+- [ ] Tag the submitted commit and push the tag (the README's disclosures name it): `git tag -a hackathon-submission -m "NEAR HACKATHON submission" && git push origin hackathon-submission`.
+- [ ] Test counts in the README match a fresh run (`cargo test` per contract, `pnpm --filter web test`), and the "What is built" table is still true.
+- [ ] Q-015: if Isaac submits a second project, each README names the other.
 - [ ] Payload reviewed and confirmed by Isaac; sent; 201 recorded with the requestId.
