@@ -410,11 +410,8 @@ impl Contract {
             require!(!owned.contains(&sku.to_string()), "Already owned");
         }
         let new_name = if look.kind == "rename" {
-            let name = arg.expect("A rename needs the new name");
-            require!(
-                (2..=24).contains(&name.len()) && name.chars().all(|c| c.is_ascii_alphanumeric() || c == ' ' || c == '\'' || c == '-'),
-                "Name must be 2 to 24 letters, digits, spaces, apostrophes or dashes"
-            );
+            // the same rule as a new pet's name: trimmed, and at least two letters or digits
+            let name = Self::clean_name(arg.expect("A rename needs the new name"));
             // unique like a new pet's name; a pet may change only the case or dashes of its own
             let key = Self::name_key(&name);
             let held = LookupMap::<String, TokenId>::new(StorageKey::Names).get(&key).cloned();

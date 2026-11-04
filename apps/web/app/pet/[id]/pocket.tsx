@@ -40,6 +40,8 @@ export function Pocket({ petId, petName, token, isOwner }: { petId: string; petN
       const encoded = outcome?.status?.SuccessValue;
       if (!encoded) throw new Error("The wallet did not return the signature");
       const signature = JSON.parse(atob(encoded));
+      // null: the MPC signer never answered and the contract counted nothing (pets after 5 Nov)
+      if (!signature) throw new Error("The signer didn't return a signature, so nothing was signed. Try again in a minute.");
       setStep("broadcast");
       const b = await fetch(`/api/pet/${petId}/pocket`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ token, step: "broadcast", hash: p.hash, signature, what }) }).then(async (r) => { const d = await r.json(); if (!r.ok) throw new Error(d.error); return d as { txHash: string; explorer: string }; });
       setDone(b);

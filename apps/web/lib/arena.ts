@@ -243,7 +243,7 @@ async function drawOnArena(duelId: number, round = 1, seedOnly = false): Promise
   // A later round in the same block as the round before is (a block later it draws)
   const early = await withRetry(async () => {
     try {
-      await arenaCall("draw_duel_riddle", round === 1 ? { duel_id: duelId } : { duel_id: duelId, round }, "30 Tgas");
+      await arenaCall("draw_duel_riddle", round === 1 ? { duel_id: duelId } : { duel_id: duelId, round }, "120 Tgas");
       return null;
     } catch (e) {
       const m = e instanceof Error ? e.message : String(e);

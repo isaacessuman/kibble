@@ -1,11 +1,12 @@
 //! Kibble pets contract.
 //!
 //! A pet is a NEP-171 NFT plus onchain state and a balance held by this contract in the pet's
-//! name. The balance can only leave for four reasons: inference charges (by the brain account,
-//! within a daily cap), duel stakes and job settlement (by the arena contract), transfer with
-//! the token, or retirement by the owner. The owner may also move part of it into the pet's
-//! savings jar (staked, see `savings.rs`), from which it comes back to the same bowl, or to the
-//! owner's own wallet when the owner asks.
+//! name. The balance can only leave by: inference charges (by the brain account, within a daily
+//! cap), duel stakes and job settlement (by the arena contract), looks the owner buys for it, a
+//! gift the owner sends from it to another pet's bowl, transfer with the token, or retirement by
+//! the owner. The owner may also move part of it into the pet's savings jar (staked, see
+//! `savings.rs`), by hand or by standing orders they signed, from which it comes back to the same
+//! bowl, or to the owner's own wallet when the owner asks (`PolicyView::allowed_spends` lists them).
 //! Nothing else can move a pet's money.
 
 use near_contract_standards::non_fungible_token::approval::NonFungibleTokenApproval;
@@ -616,9 +617,12 @@ impl Contract {
     // ---------------------------------------------------------------- life
 
     /// Adopt a pet. Attach `mint_fee + food`; the fee goes to the treasury and the rest becomes
-    /// the pet's starting balance. Traits are rolled from the block's random seed.
+    /// the pet's starting balance. Traits are rolled from the block's random seed. Minted for a guest
+    /// account by someone else, the starting food is locked as sponsored (eaten, never cashed out) unless
+    /// the minter says `paid`: the shelter does when the player paid for the adoption itself (NEAR Intents,
+    /// 5 Nov scan), so their own money isn't locked like a free adoption's.
     #[payable]
-    pub fn mint(&mut self, name: String, owner_id: Option<AccountId>) -> PetView {
+    pub fn mint(&mut self, name: String, owner_id: Option<AccountId>, paid: Option<bool>) -> PetView {
         let deposit = env::attached_deposit().as_yoctonear();
         let fee = self.config.mint_fee.0;
         require!(
@@ -630,7 +634,7 @@ impl Contract {
         let owner = owner_id.unwrap_or_else(env::predecessor_account_id);
         require!(owner != env::current_account_id() && owner != self.config.arena, "That account cannot own a pet");
         self.treasury += fee;
-        let sponsored = env::predecessor_account_id() != owner && is_guest(&owner);
+        let sponsored = env::predecessor_account_id() != owner && is_guest(&owner) && paid != Some(true);
         let pet = Pet::roll(name, &env::random_seed(), deposit - fee, env::block_timestamp());
         let view = self.internal_mint(owner, pet);
         if sponsored {
@@ -678,6 +682,8 @@ impl Contract {
             (2..=24).contains(&name.len()) && name.chars().all(|c| c.is_ascii_alphanumeric() || c == ' ' || c == '\'' || c == '-'),
             "Name must be 2 to 24 letters, digits, spaces, apostrophes or dashes"
         );
+        // "--" or "' '" would be a blank name, and the first would block every other symbol-only one (5 Nov scan)
+        require!(Self::name_key(&name).len() >= 2, "A name needs at least two letters or digits");
         name
     }
 
@@ -962,6 +968,15 @@ impl Contract {
             Self::assert_jars_open();
         }
         let pet = self.pets.remove(&pet_id).expect("No such pet");
+        // a retired pet's name is free again (5 Nov scan: it stayed taken for good)
+        {
+            let mut names: LookupMap<String, TokenId> = LookupMap::new(StorageKey::Names);
+            let k = Self::name_key(&pet.name);
+            if names.get(&k).map(|id| *id == pet_id).unwrap_or(false) {
+                names.remove(&k);
+                names.flush();
+            }
+        }
         require!(pet.locked == 0, "Pet is in a duel or job");
         owed_shift(&pet_id, 0, pet.balance + pet.locked);
         let jar = self.savings.get(&pet_id).cloned().unwrap_or_default();
@@ -2260,25 +2275,40 @@ impl Contract {
         let hex = pocket::to_hex(&hash);
         // a nonce below next_nonce replaces or cancels an earlier signature (a fee bump, or a new
         // owner spending the nonces an earlier owner signed); it never moves the count back
+        let before = state.next_nonce;
         state.next_nonce = state.next_nonce.max(tx.nonce + 1);
+        let after = state.next_nonce;
         self.pockets.insert(pet_id.clone(), state);
         let args = serde_json::json!({ "request": { "payload_v2": { "Ecdsa": hex }, "path": Self::pocket_path(&pet_id), "domain_id": 0 } });
         log!("EVENT_JSON:{}", serde_json::json!({"standard":"kibble","version":"1.1.0","event":"pocket_sign","data":{"pet_id":pet_id,"payload":hex,"epoch":epoch,"chain_id":tx.chain_id,"nonce":tx.nonce}}).to_string());
         Promise::new(SIGNER.parse().unwrap())
             .function_call("sign".to_string(), args.to_string().into_bytes(), env::attached_deposit(), GAS_FOR_SIGN)
-            .then(Self::ext(env::current_account_id()).with_static_gas(GAS_FOR_SIGN_CALLBACK).on_pocket_signed(pet_id))
+            .then(Self::ext(env::current_account_id()).with_static_gas(GAS_FOR_SIGN_CALLBACK).on_pocket_signed(pet_id, U64(before), U64(after)))
     }
 
     /// The signature comes back as the MPC returns it (big_r, s, recovery_id); the app turns it
     /// into the transaction's r, s, v and broadcasts it on the other chain.
+    /// A signature that never came back leaves no nonce counted for it (5 Nov scan: it did, so the pocket
+    /// showed an outstanding signature that never existed and the pet could never go to the shelter): the
+    /// count goes back to `before` when nothing signed since. Answers null then, which the app reads as a
+    /// failed sign (a panic here would undo the roll-back).
     #[private]
-    pub fn on_pocket_signed(&mut self, pet_id: TokenId, #[callback_result] signed: Result<serde_json::Value, PromiseError>) -> serde_json::Value {
+    pub fn on_pocket_signed(&mut self, pet_id: TokenId, before: U64, after: U64, #[callback_result] signed: Result<serde_json::Value, PromiseError>) -> serde_json::Value {
         match signed {
             Ok(v) => {
                 self.touch(&pet_id, env::block_timestamp());
                 v
             }
-            Err(_) => env::panic_str("The signer did not return a signature"),
+            Err(_) => {
+                if let Some(mut state) = self.pockets.get(&pet_id).copied() {
+                    if state.next_nonce == after.0 {
+                        state.next_nonce = before.0;
+                        self.pockets.insert(pet_id.clone(), state);
+                    }
+                }
+                log!("pocket of pet {}: the signer did not return a signature; nothing is counted", pet_id);
+                serde_json::Value::Null
+            }
         }
     }
 

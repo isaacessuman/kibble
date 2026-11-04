@@ -119,17 +119,20 @@ export async function adoptAsGuest(opts: { nick: string; name: string; petsKey: 
 
 /** The mint alone, for an account already made (a resumed adoption, or a paid adoption to the buyer's own
     NEAR account: owner_id is that account, the sponsor pays the deposit it was paid for). */
-export async function mintOnly(accountId: string, name: string): Promise<GuestResult> {
+export async function mintOnly(accountId: string, name: string, paid = false): Promise<GuestResult> {
   const price = await adoptionPrice();
   const need = Number((price.mintFee + price.minFood) / 10n ** 18n) / 1e6 + 0.05;
   if (!(Number(await near().getBalance(SPONSOR).catch(() => "0")) >= need)) throw new Error("Sponsored adoptions are paused for a moment while the shelter is topped up. Try again soon.");
-  const mint = await signer().call<{ status?: { SuccessValue?: string }; transaction?: { hash?: string } }>(PETS, "mint", { name, owner_id: accountId }, { gas: "60 Tgas", attachedDeposit: yoctoToNearString(price.mintFee + price.minFood) });
+  const mint = await signer().call<{ status?: { SuccessValue?: string }; transaction?: { hash?: string } }>(PETS, "mint", { name, owner_id: accountId, ...(paid ? { paid: true } : {}) }, { gas: "60 Tgas", attachedDeposit: yoctoToNearString(price.mintFee + price.minFood) });
   const encoded = mint?.status?.SuccessValue;
   if (!encoded) throw new Error("Mint did not return a pet");
   return { accountId, pet: JSON.parse(Buffer.from(encoded, "base64").toString("utf8")) as PetView, createTx: "", mintTx: mint?.transaction?.hash ?? "" };
 }
 
-export async function sponsorAdoption(accountId: string, name: string, petsKey: string, arenaKey: string): Promise<GuestResult> {
+/** `paid`: the player paid for this adoption with their own money (NEAR Intents), so the starting food is
+    theirs, not locked as sponsored (pets contract `mint`'s `paid`, 5 Nov; older code ignores it). A code or
+    Telegram Stars adoption stays sponsored. */
+export async function sponsorAdoption(accountId: string, name: string, petsKey: string, arenaKey: string, paid = false): Promise<GuestResult> {
   // the sponsor must be able to pay for this one before anything is created
   // the mint's price is read first, so a failed read can't leave an account without its pet
   const price = await adoptionPrice();
@@ -152,7 +155,7 @@ export async function sponsorAdoption(accountId: string, name: string, petsKey: 
   const mint = await signer().call<{ status?: { SuccessValue?: string }; transaction?: { hash?: string } }>(
     PETS,
     "mint",
-    { name, owner_id: accountId },
+    { name, owner_id: accountId, ...(paid ? { paid: true } : {}) },
     { gas: "60 Tgas", attachedDeposit: mintDeposit },
   );
   const encoded = mint?.status?.SuccessValue;
@@ -179,9 +182,9 @@ export async function adoptPaidGuest(accountId: string, name: string, petsKey: s
     if (ks !== "yes") throw new Error("That nickname is taken");
     const pets = (await near().view(PETS, "pets_of", { account_id: accountId }).catch(() => [])) as PetView[];
     if (pets.length) return { accountId, pet: pets[0], createTx: "", mintTx: "" };
-    return mintOnly(accountId, name);
+    return mintOnly(accountId, name, true);
   }
-  return sponsorAdoption(accountId, name, petsKey, arenaKey);
+  return sponsorAdoption(accountId, name, petsKey, arenaKey, true);
 }
 
 export const WRAP = "wrap.near";

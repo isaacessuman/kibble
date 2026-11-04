@@ -28,7 +28,10 @@ pub struct PolicyView {
     pub stake_cap: U128,
     pub brain: near_sdk::AccountId,
     pub arena: near_sdk::AccountId,
+    /// every way money can leave a pet's bowl (5 Nov scan: the list had fallen behind the contract)
     pub allowed_spends: Vec<String>,
+    /// whether the owner can take the bowl's money out directly: never. They can retire the pet (the bowl
+    /// back to them), and cash out a savings jar they asked for (`unsave`, paid about two days later)
     pub owner_can_withdraw: bool,
 }
 
@@ -45,7 +48,7 @@ impl PolicyView {
             stake_cap: U128(stake_cap(pet.level)),
             brain: config.brain.clone(),
             arena: config.arena.clone(),
-            allowed_spends: ["inference", "duel_stake", "job", "transfer_with_token", "retire"].iter().map(|s| s.to_string()).collect(),
+            allowed_spends: ["inference", "duel_stake", "job", "looks", "savings_jar", "savings_cash_out", "gift_from_bowl", "standing_orders", "transfer_with_token", "retire"].iter().map(|s| s.to_string()).collect(),
             owner_can_withdraw: false,
         }
     }

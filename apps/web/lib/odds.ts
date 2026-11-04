@@ -225,7 +225,7 @@ export const poolMode = async () => (await cached("odds:poolmode", 60_000, async
 })) === "yes";
 /** Draw a market's riddles (anyone may, once, after the close); returns each slot's pick. */
 export async function drawRiddles(marketId: string): Promise<number[] | null> {
-  const out = (await call("draw_riddles", { market_id: marketId }, "30 Tgas")) as { status?: { SuccessValue?: string } } | undefined;
+  const out = (await call("draw_riddles", { market_id: marketId }, "120 Tgas")) as { status?: { SuccessValue?: string } } | undefined;
   const v = out?.status?.SuccessValue;
   try { return v ? (JSON.parse(Buffer.from(v, "base64").toString("utf8")) as number[]) : null; } catch { return null; }
 }

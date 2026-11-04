@@ -111,7 +111,7 @@ fn sponsor_paid(c: &mut Contract, week: &str, id: &TokenId, close: u64) -> PetVi
 
 fn mint_for(c: &mut Contract, who: AccountId, food: u128) -> TokenId {
     testing_env!(ctx(who, NEAR / 10 + food, DAY).build());
-    c.mint(uniq("Biscuit"), None).id
+    c.mint(uniq("Biscuit"), None, None).id
 }
 
 #[test]
@@ -135,7 +135,7 @@ fn mint_rolls_traits_and_holds_food() {
 fn mint_needs_fee_and_food() {
     let mut c = setup();
     testing_env!(ctx(alice(), NEAR / 10, DAY).build());
-    c.mint(uniq("Biscuit"), None);
+    c.mint(uniq("Biscuit"), None, None);
 }
 
 #[test]
@@ -441,7 +441,7 @@ fn only_owner_can_retire() {
 fn neglect_makes_a_pet_sad_and_fast_forward_shows_it() {
     let mut c = setup();
     testing_env!(ctx(alice(), NEAR / 10 + NEAR, DAY * 10).build());
-    let id = c.mint(uniq("Biscuit"), None).id;
+    let id = c.mint(uniq("Biscuit"), None, None).id;
     testing_env!(ctx(admin(), 1, DAY * 10 + 1).build());
     let v = c.fast_forward(id.clone(), 3, false);
     assert_eq!(v.mood, Mood::Sad);
@@ -698,7 +698,7 @@ fn the_brain_cannot_grant_a_level_in_one_call() {
 fn names_are_plain_text() {
     let mut c = setup();
     testing_env!(ctx(alice(), NEAR / 10 + NEAR / 5, DAY).build());
-    c.mint("Bis\u{202e}cuit".into(), None);
+    c.mint("Bis\u{202e}cuit".into(), None, None);
 }
 
 #[test]
@@ -729,7 +729,7 @@ fn pets_are_readable_a_page_at_a_time_and_by_name() {
     let mut c = setup();
     for n in ["Biscuit", "Pickle", "Pudding"] {
         testing_env!(ctx(alice(), NEAR / 10 + NEAR / 5, DAY).build());
-        c.mint(n.into(), None);
+        c.mint(n.into(), None, None);
     }
     assert_eq!(c.pets_page(0, 2).len(), 2);
     assert_eq!(c.pets_page(2, 10).len(), 1);
@@ -1299,7 +1299,7 @@ fn an_intents_feed_has_the_same_minimum_as_a_wallet_feed() {
 fn the_arena_cannot_be_minted_a_pet() {
     let mut c = setup();
     testing_env!(ctx(alice(), NEAR, DAY).build());
-    c.mint(uniq("Biscuit"), Some(arena()));
+    c.mint(uniq("Biscuit"), Some(arena()), None);
 }
 
 #[test]
@@ -2157,7 +2157,7 @@ fn guest() -> AccountId { format!("ama.guests.{}", root()).parse().unwrap() }
 fn sponsor() -> AccountId { format!("guests.{}", root()).parse().unwrap() }
 fn sponsored_pet(c: &mut Contract) -> TokenId {
     testing_env!(ctx(sponsor(), NEAR / 10 + NEAR / 5, DAY).build());
-    c.mint(uniq("Pip"), Some(guest())).id
+    c.mint(uniq("Pip"), Some(guest()), None).id
 }
 
 #[test]
@@ -2570,7 +2570,7 @@ fn random_owed_run(seed: u64) {
     let mut ids: Vec<TokenId> = vec![];
     for i in 0..8 {
         at(owners[i % 2].clone(), NEAR / 10 + NEAR / 5 + rng.below(3 * NEAR as u64 / 1_000_000) as u128 * 1_000_000, ts);
-        ids.push(c.mint(uniq("Biscuit"), None).id);
+        ids.push(c.mint(uniq("Biscuit"), None, None).id);
     }
     let owner_of = |c: &Contract, id: &TokenId| c.tokens.owner_by_id.get(id).unwrap();
     let mut counting = true;
@@ -2587,7 +2587,7 @@ fn random_owed_run(seed: u64) {
         }
         if ids.is_empty() {
             at(alice(), NEAR, ts);
-            ids.push(c.mint(uniq("Biscuit"), None).id);
+            ids.push(c.mint(uniq("Biscuit"), None, None).id);
             continue;
         }
         let id = ids[rng.below(ids.len() as u64) as usize].clone();
@@ -2596,7 +2596,7 @@ fn random_owed_run(seed: u64) {
         match rng.below(17) {
             0 => {
                 at(owners[rng.below(2) as usize].clone(), NEAR / 10 + NEAR / 5 + rng.below(1000) as u128 * NEAR / 1000, ts);
-                ids.push(c.mint(uniq("Biscuit"), None).id);
+                ids.push(c.mint(uniq("Biscuit"), None, None).id);
                 ran[0] += 1;
             }
             1 => {
@@ -3146,9 +3146,9 @@ fn uniq(stem: &str) -> String {
 fn two_pets_never_share_a_name() {
     let mut c = setup();
     testing_env!(ctx(accounts(1), NEAR / 10 + NEAR, DAY).build());
-    c.mint("Mochi".into(), None);
+    c.mint("Mochi".into(), None, None);
     assert!(!c.name_free("mo-chi".into()) && !c.name_free(" MOCHI ".into()) && c.name_free("Mochi Two".into()));
-    let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| { testing_env!(ctx(accounts(2), NEAR / 10 + NEAR, DAY).build()); c.mint("mochi".into(), None); }));
+    let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| { testing_env!(ctx(accounts(2), NEAR / 10 + NEAR, DAY).build()); c.mint("mochi".into(), None, None); }));
     assert!(r.is_err(), "a second Mochi is refused, whatever the case or dashes");
 }
 
@@ -5250,4 +5250,50 @@ fn birth_odds_are_the_written_weights() {
     let pct = |x: u32| x as f64 * 100.0 / n as f64;
     assert!((4.4..=5.6).contains(&pct(ink)), "ink about 5%: {}", pct(ink));
     assert!((19.0..=21.0).contains(&pct(traits)), "traits about 20%: {}", pct(traits));
+}
+
+// ---------------------------------------------------------------- 5 Nov forensic scan
+
+#[test]
+fn a_paid_adoption_for_a_guest_is_not_locked_as_sponsored() {
+    // NEAR Intents: the player paid, so linking a wallet and retiring refunds their food, not the house
+    let mut c = setup();
+    testing_env!(ctx(sponsor(), NEAR / 10 + NEAR / 5, DAY).build());
+    let id = c.mint(uniq("Pip"), Some(guest()), Some(true)).id;
+    let treasury = c.treasury_balance().0;
+    testing_env!(ctx(guest(), 0, DAY + 1).build());
+    c.link_owner(id.clone(), alice());
+    testing_env!(ctx(alice(), 1, DAY + 2).build());
+    let _ = c.retire(id, None);
+    assert_eq!(c.treasury_balance().0, treasury, "nothing of the player's own food went to the house");
+}
+
+#[test]
+fn a_name_needs_two_letters_or_digits_and_a_retired_pets_name_is_free_again() {
+    let mut c = setup();
+    assert!(panics(&mut c, |c| { testing_env!(ctx(alice(), NEAR / 10 + NEAR, DAY).build()); c.mint("--".into(), None, None); }));
+    assert!(panics(&mut c, |c| { testing_env!(ctx(alice(), NEAR / 10 + NEAR, DAY).build()); c.mint("' '".into(), None, None); }));
+    testing_env!(ctx(alice(), NEAR / 10 + NEAR, DAY).build());
+    let id = c.mint("Waffle".into(), None, None).id;
+    assert!(!c.name_free("waffle".into()));
+    testing_env!(ctx(alice(), 1, DAY + 1).build());
+    let _ = c.retire(id, None);
+    assert!(c.name_free("waffle".into()), "retired: the name is free");
+}
+
+#[test]
+fn a_signature_that_never_came_back_counts_no_nonce() {
+    let mut c = setup();
+    let id = mint_for(&mut c, alice(), NEAR / 5);
+    sign(&mut c, alice(), &id, 0, usdc_tx(0));
+    assert_eq!(c.pocket_of(id.clone()).next_nonce, 1);
+    testing_env!(ctx(accounts(0), 0, DAY).current_account_id(accounts(0)).build());
+    let v = c.on_pocket_signed(id.clone(), U64(0), U64(1), Err(PromiseError::Failed));
+    assert!(v.is_null());
+    assert_eq!(c.pocket_of(id.clone()).next_nonce, 0, "rolled back");
+    // a later signature since: the failed one's roll-back leaves the count alone
+    sign(&mut c, alice(), &id, 0, usdc_tx(0));
+    sign(&mut c, alice(), &id, 0, usdc_tx(1));
+    let _ = c.on_pocket_signed(id.clone(), U64(0), U64(1), Err(PromiseError::Failed));
+    assert_eq!(c.pocket_of(id).next_nonce, 2);
 }

@@ -130,6 +130,8 @@ export function ErrandsClient({ pet, sponsorLive = false }: { pet: Pet; sponsorL
         const encoded = outcome?.status?.SuccessValue;
         if (!encoded) throw new Error("The wallet did not return the signature");
         const signature = JSON.parse(atob(encoded));
+        // null: the MPC signer never answered and the contract counted nothing (pets after 5 Nov)
+        if (!signature) throw new Error("The signer didn't return a signature, so nothing was signed. Try again in a minute.");
         setPhase("sending");
         const b = await fetch(`/api/pet/${pet.id}/pocket`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ token, step: "broadcast", hash: pk.hash, signature, what: "an errand: USDC into the bowl" }) }).then(async (r) => { const d = await r.json(); if (!r.ok) throw new Error(d.error); return d as { txHash: string }; });
         setPhase("waiting");

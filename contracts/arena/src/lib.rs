@@ -29,6 +29,12 @@ const GAS_PETS_VIEW: Gas = Gas::from_tgas(10);
 /// Callbacks that only write state. A callback that schedules more promises needs GAS_CALLBACK_CHAIN.
 const GAS_CALLBACK: Gas = Gas::from_tgas(10);
 const GAS_CALLBACK_CHAIN: Gas = Gas::from_tgas(40);
+/// What `draw_duel_riddle` must be given, far above its worst case, so no pick can run out of gas (5 Nov scan:
+/// with just enough gas for the picks one likes, the others would revert and anyone could steer the riddle).
+pub const DRAW_GAS: Gas = Gas::from_tgas(100);
+/// Once a riddle is drawn the result is as good as fixed (pets answer at temperature 0), so an owner may end the
+/// duel as a draw only after this long without a settle, not the plain day (5 Nov scan).
+const DRAWN_WAIT_NS: u64 = 3 * DAY_NS;
 const DAY_NS: u64 = 86_400_000_000_000;
 /// An open challenge nobody accepts expires after this long.
 const CHALLENGE_TTL_NS: u64 = 2 * DAY_NS;
@@ -1264,7 +1270,8 @@ impl Contract {
                 // nothing was locked and nothing happened: free the storage instead of keeping a dead record
                 uncount(duel_id, &duel.pet_a, &duel.pet_b);
                 self.duels.remove(&duel_id);
-                side_del(StorageKey::DuelFee, &duel_id);
+                // everything a freeze may have written while it was locking (pins, draws, holds…), not the fee alone
+                clear_duel_sides(duel_id);
                 release(T_RESERVE_FROM, duel_id, DUEL_RESERVE);
                 log!("duel {} dropped: challenger stake not locked", duel_id);
             }
@@ -1387,8 +1394,21 @@ impl Contract {
         let duel = self.duels.get_mut(&duel_id).expect("No such duel");
         require!(duel.status == DuelStatus::Accepted, "Duel is not accepted");
         require!(duel.owner_a == caller || duel.owner_b.as_ref() == Some(&caller), "Not your duel");
-        let accepted_at = stamp_of(StorageKey::AcceptedAt, duel_id, duel.created_at);
-        require!(env::block_timestamp().saturating_sub(accepted_at) >= DAY_NS, "Give the referee a day first");
+        // the clock runs from the accept, the betting close it waited for, and the last riddle drawn: a loser who
+        // has seen the drawn riddle can't end the duel as a draw while the settle is merely slow
+        let mut since = stamp_of(StorageKey::AcceptedAt, duel_id, duel.created_at);
+        if let Some(hold) = side_get::<u64, u64>(StorageKey::DrawHolds, &duel_id) {
+            since = since.max(hold);
+        }
+        let mut drawn = false;
+        for round in 1..=MAX_ROUNDS {
+            if let Some(t) = round_draw(duel_id, round).and_then(|d| d.drawn_at) {
+                since = since.max(t);
+                drawn = true;
+            }
+        }
+        let wait = if drawn { DRAWN_WAIT_NS } else { DAY_NS };
+        require!(env::block_timestamp().saturating_sub(since) >= wait, if drawn { "Its riddle is drawn: give the referee three days first" } else { "Give the referee a day first" });
         duel.status = DuelStatus::Settled;
         duel.winner = Some(Winner::Draw);
         duel.reason = Some("No verdict within a day; both stakes returned.".into());
@@ -2767,6 +2787,7 @@ impl Contract {
     /// (its view and event show no pool or index). Drawing a round the duel turns out not to need changes
     /// nothing: settlement takes only the rounds the rule plays.
     pub fn draw_duel_riddle(&mut self, duel_id: DuelId, round: Option<u8>) -> u32 {
+        require!(env::prepaid_gas() >= DRAW_GAS, "Attach at least 100 Tgas");
         let round = round.unwrap_or(1);
         require!((1..=MAX_ROUNDS).contains(&round), "round is 1, 2 or 3");
         let duel = self.duels.get(&duel_id).expect("No such duel");

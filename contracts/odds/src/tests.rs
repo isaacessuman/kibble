@@ -3209,6 +3209,13 @@ fn u14_a_riddle_market_draws_its_riddle_after_the_close_and_settles_on_it() {
         c.resolve_riddle_signed(U64(id), r, v.request_text.clone(), v.response_text.clone(), v.signature.clone(), true, None, Some(proof));
     };
     assert!(panics(&mut c, |c| settle(c, candle(), merkle_proof(&leaves, at))), "not before the draw");
+    // too little gas is refused before the seed is read (5 Nov scan): no outcome may be able to run out
+    assert!(panics(&mut c, |c| {
+        let mut b = VMContextBuilder::new();
+        b.current_account_id("odds.near".parse().unwrap()).predecessor_account_id(carol()).signer_account_id(carol()).block_timestamp(T0 + 2 * HOUR).prepaid_gas(Gas::from_tgas(40)).account_balance(NearToken::from_yoctonear(10_000 * NEAR));
+        testing_env!(b.build());
+        c.draw_riddles(U64(id));
+    }), "at least 100 Tgas");
     ctx(carol(), 0, T0 + 2 * HOUR);
     let picks = c.draw_riddles(U64(id));
     assert_eq!(picks, vec![at as u32]);

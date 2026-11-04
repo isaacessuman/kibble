@@ -13,7 +13,10 @@ use crate::referee::{self, RiddleReveal};
 use crate::{Contract, ContractExt, Key, MarketKind, Status};
 use near_sdk::json_types::U64;
 use near_sdk::store::LookupMap;
-use near_sdk::{env, log, near, require};
+use near_sdk::{env, log, near, require, Gas};
+
+/// What `draw_riddles` must be given, far above its worst case, so no outcome can run out of gas.
+pub const DRAW_GAS: Gas = Gas::from_tgas(100);
 
 /// At most three pools (easy, medium, hard) and 4096 riddles a pool (raised from 256 on 30 Oct, for a bank
 /// that grows by about a hundred riddles a week; a proof is then at most 12 hashes).
@@ -180,6 +183,10 @@ impl Contract {
     /// Anyone, once trading has closed: draw the riddles of a market opened on riddle pools (upgrade
     /// 14), from this block's on-chain randomness. Once per market. Returns each slot's pick.
     pub fn draw_riddles(&mut self, market_id: U64) -> Vec<u32> {
+        // first, before anything depends on the seed (5 Nov scan): with just enough gas attached for the picks
+        // one likes (the log and the return grow with them, a Sunday repeat costs another round), the others
+        // would run out and revert, so anyone could retry each block and steer the riddles and the seats
+        require!(env::prepaid_gas() >= DRAW_GAS, "Attach at least 100 Tgas");
         let m = self.markets.get(&market_id.0).expect("No such market");
         require!(m.status == Status::Open, "Already ended");
         require!(env::block_timestamp() >= m.close_at, "The riddles are drawn only after trading closes");

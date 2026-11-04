@@ -2719,6 +2719,24 @@ mod signed_duels {
     }
 
     #[test]
+    fn a_draw_needs_enough_gas_and_a_drawn_duel_waits_three_days_to_end_as_a_draw() {
+        // 5 Nov scan: too little gas could steer the pick; a loser who saw the riddle could end the duel a day on
+        let mut c = setup();
+        signers_on(&mut c);
+        let p = pools();
+        register_pools(&mut c, &p, 1_000);
+        let id = signed_duel(&mut c, 3, 3);
+        testing_env!(ctx(carol(), 0).block_timestamp(2_000).prepaid_gas(Gas::from_tgas(40)).build());
+        refused(|| { c.draw_duel_riddle(id, None); }, "at least 100 Tgas");
+        draw_at(&mut c, id, 2_000, 7);
+        testing_env!(ctx(alice(), 0).block_timestamp(2_000 + 2 * DAY_NS).build());
+        refused(|| { let _ = c.cancel_accepted(id); }, "give the referee three days first");
+        testing_env!(ctx(alice(), 0).block_timestamp(2_000 + 3 * DAY_NS).build());
+        let _ = c.cancel_accepted(id);
+        assert_eq!(c.get_duel(id).unwrap().status, DuelStatus::Settled);
+    }
+
+    #[test]
     fn a_drawn_duel_settles_only_on_the_drawn_riddle() {
         let mut c = setup();
         signers_on(&mut c);
