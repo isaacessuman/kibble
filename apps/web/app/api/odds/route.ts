@@ -14,12 +14,13 @@ export const runtime = "nodejs";
    in them (name, species, picture, record). { live: false } until odds.kibble.near is deployed. */
 
 /* Every Predict and Trade page polls this every 10 s. One answer is shared by every request for 3 s, and a
-   server that has none newer than 20 s serves the last saved one while it reads again (lib/swr.ts), so a
-   crowd costs one chain read, not one each. Trades don't rely on it being current: each buy and sell
+   server serves the last saved one (up to 2 minutes old) at once while it reads again (lib/swr.ts), so a
+   crowd, or the first visitor after a quiet spell, costs one chain read and nobody waits on it; the page
+   polls again 10 s later and gets the fresh one. Trades don't rely on it being current: each buy and sell
    carries its own minimum, which the contract checks against the live price. */
 export async function GET() {
   try {
-    const out = await swr("odds:api:v1", 3_000, () => cached("odds:api", 3_000, oddsNow), 20_000);
+    const out = await swr("odds:api:v1", 3_000, () => cached("odds:api", 3_000, oddsNow), 120_000);
     return NextResponse.json(out, { headers: { "Cache-Control": "no-store" } });
   } catch (e) {
     return NextResponse.json({ error: e instanceof Error ? e.message.slice(0, 160) : "Odds did not answer" }, { status: 502 });
