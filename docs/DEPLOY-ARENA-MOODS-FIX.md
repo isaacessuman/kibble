@@ -1,4 +1,4 @@
-# Arena: moods fix (built 4 Nov, to deploy before 5 Nov 00:15 UTC)
+# Arena: moods fix (built 4 Nov, deployed 4 Nov: tx HEoUNNvf…)
 
 The 4 Nov forensic scan found one bug in rule 5 (moods), the release deployed on 3 Nov
 (docs/DEPLOY-ARENA-MOODS.md). No rule 5 duel has run yet: the mood answer keys take over on
