@@ -3,8 +3,9 @@ import { DELEGATE_ACTION_PREFIX, InMemoryKeyStore, Near, decodeSignedDelegateAct
 import { ed25519 } from "@noble/curves/ed25519.js";
 import { sha256 } from "@noble/hashes/sha2.js";
 import { base58 } from "@scure/base";
-import { ARENA, NETWORK, PETS } from "@/lib/near";
+import { ARENA, PETS } from "@/lib/near";
 import { callerIp, rateLimit } from "@/lib/ratelimit";
+import { signerNetwork, signerRetry } from "@/lib/rpc-net";
 import { insertDoc } from "@/lib/db";
 
 export const runtime = "nodejs";
@@ -36,7 +37,8 @@ let relayer: Near | undefined;
 function signer(): Near {
   const key = process.env.RELAYER_PRIVATE_KEY;
   if (!key) throw new Error("The relayer is not configured");
-  if (!relayer) relayer = new Near({ network: NETWORK, keyStore: new InMemoryKeyStore({ [RELAYER]: key }), defaultSignerId: RELAYER });
+  // the keyed write endpoint (NEAR_RPC_URL) with retries, like every other server signer (lib/rpc-net.ts)
+  if (!relayer) relayer = new Near({ network: signerNetwork(), retryConfig: signerRetry(), keyStore: new InMemoryKeyStore({ [RELAYER]: key }), defaultSignerId: RELAYER });
   return relayer;
 }
 
@@ -172,6 +174,11 @@ export async function POST(req: Request) {
   } catch (e) {
     const message = e instanceof Error ? e.message : "The relayer could not send that";
     console.error("relay", message.slice(0, 500));
+    // near-kit throws when the call ran and the contract refused it (the delegate's nonce is used all the same):
+    // that is a final no, so a 409 with the contract's words; a 5xx would make the client read the used nonce as success
+    const refused = (e instanceof Error && e.name === "FunctionCallError") || /Smart contract panicked/.test(message);
+    const panic = (e as { panic?: unknown }).panic;
+    if (refused) return NextResponse.json({ error: panicMessage(message) ?? (typeof panic === "string" ? panic : null) ?? "The contract refused that call" }, { status: 409 });
     return NextResponse.json({ error: panicMessage(message) ?? "The relayer could not send that call" }, { status: 502 });
   }
 }

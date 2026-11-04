@@ -88,7 +88,7 @@ export async function feedsTick(now = Date.now(), budgetMs = 40_000): Promise<st
       if (before?.feed && before.assigned) {
         const hash = out.transaction?.hash ?? "";
         const day = before.feed.fed + 1;
-        await addEvent(before.assigned, { kind: "errand", at: Date.now(), text: `Pet-sitting for ${before.poster.split(".")[0]}: I fed pet #${before.feed.target_pet} ${Number(BigInt(before.feed.per_feed) / 10n ** 18n) / 1e6} NEAR, day ${day} of ${before.feed.days}. The tip is in my bowl.`, ref: `feedjob-${id}-${day}${hash ? `-${hash}` : ""}` }).catch(() => undefined);
+        await addEvent(before.assigned, { kind: "errand", at: Date.now(), text: `Pet-sitting for ${before.poster.split(".")[0]}: I fed pet #${before.feed.target_pet} ${Number(BigInt(before.feed.per_feed) / 10n ** 18n) / 1e6} NEAR, day ${day} of ${before.feed.days}.`, ref: `feedjob-${id}-${day}${hash ? `-${hash}` : ""}` }).catch(() => undefined);
       }
       ran++;
     } catch { failed++; }

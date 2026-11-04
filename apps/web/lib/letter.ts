@@ -1,6 +1,6 @@
 import "server-only";
 import { PETS, getPetView, near } from "./near";
-import { loadMemory } from "./store";
+import { loadMemory, memoryForOwner } from "./store";
 import { getDoc, insertDoc, putDoc } from "./db";
 import { writeLetter } from "./brain";
 import { feedersOf } from "./stats";
@@ -22,12 +22,16 @@ const key = (petId: string, day: string) => `misc-letter-${petId}-${day}`;
 /** Today's letter, writing it if nobody has yet. Null when the pet does not exist or the brain is busy. */
 export async function dailyLetter(petId: string, day = today()): Promise<Letter | null> {
   const k = key(petId, day);
-  const have = await getDoc<Letter>(k).catch(() => null);
-  if (have?.text) return have;
+  const [have, token] = await Promise.all([getDoc<Letter>(k).catch(() => null), (near().view(PETS, "nft_token", { token_id: petId }) as Promise<{ owner_id?: string } | null>).catch(() => null)]);
+  // the memory as the current owner may see it: after a sale the old owner's summary and name are sealed
+  // (memoryForOwner), and a letter written before the sale was written to them, never handed to the buyer
+  const m = token?.owner_id ? await memoryForOwner(petId, token.owner_id) : await loadMemory(petId);
+  if (token?.owner_id && m.snapshot?.owner && m.snapshot.owner !== token.owner_id) return null; // not caught up with the sale yet
+  if (have?.text && have.at >= (m.ownerSince ?? 0)) return have;
   // claim the day; a claim older than two minutes with no text is a failed attempt, so try again
   const claimed = await insertDoc(k, "misc", { day, at: Date.now(), pending: true, text: "" }).catch(() => false);
-  if (!claimed && have && Date.now() - have.at < 120_000) return null;
-  const [pet, m, token] = await Promise.all([getPetView(petId), loadMemory(petId), (near().view(PETS, "nft_token", { token_id: petId }) as Promise<{ owner_id?: string } | null>).catch(() => null)]);
+  if (!claimed && have && !have.text && Date.now() - have.at < 120_000) return null;
+  const pet = await getPetView(petId);
   if (!pet) return null;
   const owner = m.ownerName ?? (token?.owner_id ? token.owner_id.split(".")[0] : undefined);
   // friends who fed it since yesterday (not its owner), named in a thank-you line
@@ -46,6 +50,18 @@ export async function dailyLetter(petId: string, day = today()): Promise<Letter 
   const letter: Letter = { day, text, at: Date.now() };
   await putDoc(k, "misc", letter);
   return letter;
+}
+
+/** Today's letter if one is written and it is the current owner's (never one written to an earlier owner);
+    reading only, nothing is written. */
+export async function ownersLetter(petId: string, day = today()): Promise<Letter | null> {
+  const have = await getDoc<Letter>(key(petId, day)).catch(() => null);
+  if (!have?.text) return null;
+  const token = (await near().view(PETS, "nft_token", { token_id: petId }).catch(() => null)) as { owner_id?: string } | null;
+  if (!token?.owner_id) return null;
+  const m = await memoryForOwner(petId, token.owner_id).catch(() => null);
+  if (!m || (m.snapshot?.owner && m.snapshot.owner !== token.owner_id)) return null;
+  return have.at >= (m.ownerSince ?? 0) ? have : null;
 }
 
 /** The letters of the last `days` days that were written, newest first. Reading only; nothing is written. */

@@ -212,7 +212,7 @@ export async function teachTrick(petId: string, name: string, phrase: string): P
       const m = await loadMemory(petId);
       // tricks are published in the diary snapshot: emails and phone numbers never go in
       m.tricks = [...m.tricks.filter((t) => t.name.toLowerCase() !== name.toLowerCase()), { name: scrubPatterns(name), phrase: scrubPatterns(phrase), at: Date.now() }].slice(-8);
-      m.events.push({ kind: "level", at: Date.now(), text: `Your owner taught you a trick called "${name}".` });
+      m.events.push({ kind: "level", at: Date.now(), text: `Your owner taught you a trick called "${scrubPatterns(name)}".` });
       if (m.events.length > MAX_EVENTS) m.events = m.events.slice(-MAX_EVENTS);
       await saveMemory(petId, m);
       return m.tricks;

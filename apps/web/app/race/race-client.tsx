@@ -93,7 +93,7 @@ export function RaceClient({ riddle: today, seconds }: { riddle: { id: string };
           <div className="card stack" style={{ gap: 20 }}>
             <div className="row" style={{ justifyContent: "space-between" }}>
               <Badge tone="private">Riddle no. {riddle.id.replace(/^r0*/, "")}</Badge>
-              <span className="num small muted">{phase === "open" ? `0:${String(left).padStart(2, "0")} left` : phase === "idle" ? `${seconds} seconds` : "finished"}</span>
+              <span className="num small muted">{phase === "open" ? `${Math.floor(left / 60)}:${String(left % 60).padStart(2, "0")} left` : phase === "idle" ? `${seconds} seconds` : "finished"}</span>
             </div>
             <div aria-hidden style={{ height: 10, borderRadius: 999, background: "var(--cream-200)", overflow: "hidden" }}>
               <div style={{ width: `${phase === "open" ? (100 * left) / seconds : 0}%`, height: "100%", background: left < 10 && phase === "open" ? "var(--coral)" : "var(--kibble)", transition: "width .25s linear" }} />

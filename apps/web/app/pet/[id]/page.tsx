@@ -38,7 +38,10 @@ export default async function PetPage({ params }: { params: Promise<{ id: string
   // a crawler's visit writes nothing (1 Nov audit: every page view saved a care snapshot)
   const bot = /bot|crawl|spider|slurp|preview|facebookexternalhit|embedly|headless/i.test((await headers()).get("user-agent") ?? "");
   // the pet remembers the conversation; show the recent part so coming back feels like coming back
-  const [memory, all, challenge, skill, codePet] = await Promise.all([loadMemory(pet.id), livePets("oldest"), pendingChallenge(pet.id), ratingOf(pet.id).catch(() => null), getDoc(codePetKey(pet.id)).then((d) => !!d, () => false)]);
+  const [memory, all, challenge, skill, codePet] = await Promise.all([
+    // a store outage leaves the chat empty; the pet itself is read from the chain and still shows
+    loadMemory(pet.id).catch(() => ({ summary: "", messages: [], events: [], tricks: [] }) as Awaited<ReturnType<typeof loadMemory>>),
+    livePets("oldest"), pendingChallenge(pet.id), ratingOf(pet.id).catch(() => null), getDoc(codePetKey(pet.id)).then((d) => !!d, () => false)]);
   const others = all.filter((p) => p.id !== pet.id);
   // the care log: note today's hunger, grow up at level 5, and read the record for the calendar
   if (!bot) await snapshot(pet.id, pet.mood).catch(() => undefined);

@@ -2,7 +2,7 @@ import "server-only";
 import { getDoc, insertDoc, putDoc } from "./db";
 import { PETS, getPetView, near, type PetView } from "./near";
 import { jarOf, savingsRate, toNear } from "./savings";
-import { addEvent, loadMemory } from "./store";
+import { addEvent, loadMemory, memoryForOwner } from "./store";
 import { explainErrand } from "./brain";
 import { thoughtNear } from "./pets";
 import { pocketAddress, pocketState, prepareUsdcTransfer, type Prepared } from "./pocket";
@@ -89,7 +89,8 @@ export async function prepareErrand(petId: string, session: Session, kind: Erran
     pocket = { depositAddress: q.depositAddress, amountInFormatted: q.amountInFormatted, amountOutFormatted: q.amountOutFormatted, deadline: q.deadline, hash: p.hash, payload: Array.from(Buffer.from(p.hash.slice(2), "hex")), tx: p.tx, version: p.version, epoch: p.epoch, contractTx: p.contractTx };
     rec = { ...rec, pocket: { depositAddress: q.depositAddress, hash: p.hash, amountUsdc: planned.pocket.amountUsdc } };
   }
-  const memory = await loadMemory(petId).catch(() => null);
+  // as this owner may see it: after a sale the old owner's summary never reaches the prompt
+  const memory = await memoryForOwner(petId, session.accountId).catch(() => null);
   const said = (await explainErrand(view, memory, planned).catch(() => null)) ?? `${planned.title}. ${planned.facts} Shall I?`;
   rec.said = said;
   await putDoc(key(petId, id), "misc", rec);

@@ -2,7 +2,7 @@ import "server-only";
 import { think } from "./brain";
 import { getPetView } from "./near";
 import { addEvent } from "./store";
-import { getDoc, putDoc } from "./db";
+import { getDoc, insertDoc, putDoc } from "./db";
 
 /* Two pets meet somewhere in the town and say one line each. Pet A pays for both thoughts
    (a thought's price each, lib/pets.ts THOUGHT_TIERS). One meeting per pair per hour; the second time they just nod. Used by the
@@ -25,6 +25,11 @@ export async function meet(a: string, b: string, place: string): Promise<{ lines
   if (!va || !vb) throw new Error("No such pet");
   if (last && Date.now() - last.at < 60 * 60 * 1000) return { lines: last.lines, repeat: true, a: va.name, b: vb.name };
   if (va.mood === "asleep") throw new Error(`${va.name} is asleep`);
+  // one meeting per pair per hour, claimed before anyone thinks: two calls at once would both charge pet A
+  const hour = Math.floor(Date.now() / 3_600_000);
+  if (!(await insertDoc(`misc-meet-${pair}-${hour}`, "misc", { at: Date.now() }).catch(() => false))) {
+    return { lines: last?.lines ?? [], repeat: true, a: va.name, b: vb.name };
+  }
   const lines: Line[] = [];
   try {
     const first = await think(a, `[You bump into ${vb.name} the ${vb.species} at ${where}${vb.mood === "asleep" ? ", who is fast asleep" : vb.mood === "hungry" ? ", who looks hungry" : ""}.] Say one short thing to ${vb.name}, in character. One sentence.`, a, "town");

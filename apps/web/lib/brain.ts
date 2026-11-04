@@ -297,16 +297,21 @@ async function thinkNow(petId: string, text: string, payer: string = petId, from
       throw e;
     });
   const [outcome] = await Promise.all([charge, publishSnapshot(bytes)]);
+  // the charge has landed: from here nothing may throw, or the caller would refund a visitor the pet already paid for
   // the prover shows the exact request of the last thought beside the hash the chain holds
-  const m = await loadMemory(petId);
-  m.lastPrompt = { system, request: proof.request, root: promptRoot, memoryRoot, memoryCid, prevRoot: snapshot.prev_root, chatId, at: Date.now(), source: promptSource };
-  await saveMemory(petId, m);
+  try {
+    const m = await loadMemory(petId);
+    m.lastPrompt = { system, request: proof.request, root: promptRoot, memoryRoot, memoryCid, prevRoot: snapshot.prev_root, chatId, at: Date.now(), source: promptSource };
+    await saveMemory(petId, m);
+  } catch (e) {
+    console.error("thought: lastPrompt not saved", e instanceof Error ? e.message.slice(0, 160) : e);
+  }
   forget(`pet:${petId}`);
   forget(`pet:${payer}`);
   // The contract returns the updated PetView; it is base64 JSON in the outcome.
   const encoded = outcome?.status?.SuccessValue;
-  const chargedView: PetView = encoded ? (JSON.parse(Buffer.from(encoded, "base64").toString("utf8")) as PetView) : (await getPetView(petId)) ?? pet;
-  const charged = payer === petId ? chargedView : ((await getPetView(petId)) ?? pet);
+  const chargedView: PetView = encoded ? (JSON.parse(Buffer.from(encoded, "base64").toString("utf8")) as PetView) : ((await getPetView(petId).catch(() => null)) ?? pet);
+  const charged = payer === petId ? chargedView : ((await getPetView(petId).catch(() => null)) ?? pet);
 
   // fold old turns into the summary once the log is long; not charged to the pet
   if (updated.messages.length >= FOLD_AT) foldMemory(petId).catch(() => undefined);

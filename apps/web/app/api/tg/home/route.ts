@@ -1,5 +1,4 @@
 import { NextResponse } from "next/server";
-import { getDoc } from "@/lib/db";
 import { getPetView, getPetsOf } from "@/lib/near";
 import { fromView } from "@/lib/live";
 import { renderFor, shownItem } from "@/lib/pets";
@@ -8,7 +7,7 @@ import { streakOfPet } from "@/lib/streak";
 import { chatOf, chatOwns } from "@/lib/telegram";
 import { checkInitData } from "@/lib/tg-auth";
 import { markets } from "@/lib/odds";
-import { today, type Letter } from "@/lib/letter";
+import { ownersLetter, today } from "@/lib/letter";
 import { callerIp, rateLimit, validPetId } from "@/lib/ratelimit";
 import { tinted } from "@/lib/palette";
 
@@ -45,7 +44,7 @@ export async function POST(req: Request) {
         const pet = fromView(v);
         // letters are private: a line from one only for a pet this verified Telegram user owns (lib/telegram.ts)
         const mine = chat ? await chatOwns(chat, id) : false;
-        const [st, letter] = await Promise.all([streakOfPet(id).catch(() => null), mine ? getDoc<Letter>(`misc-letter-${id}-${day}`).catch(() => null) : Promise.resolve(null)]);
+        const [st, letter] = await Promise.all([streakOfPet(id).catch(() => null), mine ? ownersLetter(id, day).catch(() => null) : Promise.resolve(null)]);
         const riddle = open.find((m) => m.kind.kind === "riddle" && m.kind.pet === id && m.kind.day === day);
         // a line from today's letter for the speech bubble: the first real sentence, not the greeting
         const line = letter?.text?.split(/(?<=[.!?])\s+/).find((x) => x.length > 24 && !/^(hi|hello|hey|dear|greetings?)\b/i.test(x))?.slice(0, 96) ?? null;

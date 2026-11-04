@@ -8,9 +8,9 @@ import { NextResponse, type NextRequest } from "next/server";
 
    The wallet connector (@hot-labs/near-connect) runs each wallet (HOT, Meteor, MyNearWallet, Intear, ...)
    in a sandboxed srcdoc iframe. A srcdoc frame inherits THIS policy, so its inline scripts only run when
-   the connector is built with `cspNonce` (lib/wallet.ts). Until that lands and the wallet flows are
-   tested, the script policy ships as Report-Only; next.config.ts keeps enforcing the parts that cannot
-   break anything (frame-ancestors, object-src, base-uri, form-action). Flip ENFORCE once wallets pass. */
+   the connector is built with `cspNonce` (lib/wallet.ts). That landed and HOT and Meteor were tested with it
+   (26 Oct), so the script policy is enforced (ENFORCE); next.config.ts also enforces the parts that cannot
+   break anything (frame-ancestors, object-src, base-uri, form-action). */
 const ENFORCE = true;
 
 const dev = process.env.NODE_ENV === "development";

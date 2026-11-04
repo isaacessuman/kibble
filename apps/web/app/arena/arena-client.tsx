@@ -70,7 +70,7 @@ export function ArenaClient({ open, pets, recent, ladder = [], featured = null, 
   useEffect(() => {
     if (!mine || !opponent) { setShow(null); return; }
     let alive = true;
-    fetch(`/api/arena/showtime?a=${encodeURIComponent(mine.id)}&b=${encodeURIComponent(opponent)}`).then((r) => r.json()).then((d) => { if (alive) setShow(d); }).catch(() => { if (alive) setShow(null); });
+    fetch(`/api/arena/showtime?a=${encodeURIComponent(mine.id)}&b=${encodeURIComponent(opponent)}`).then((r) => (r.ok ? r.json() : null)).then((d) => { if (alive) setShow(d && typeof d.ok === "boolean" ? d : null); }).catch(() => { if (alive) setShow(null); });
     return () => { alive = false; };
   }, [mine?.id, opponent]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { if (show && !show.ok) setMode("now"); }, [show]);
@@ -112,9 +112,10 @@ export function ArenaClient({ open, pets, recent, ladder = [], featured = null, 
     setBusy("challenge");
     setMsg({ tone: "chain", text: `Locking ${mine.name}'s stake on NEAR…` });
     try {
-      const before = (await latestDuelFor(mine.id))?.id ?? 0;
+      const before = (await latestDuelFor(mine.id, opponent))?.id ?? 0;
       await signer.sign(mine.id, "create_duel", { pet_a: mine.id, pet_b: opponent, stake: stake.yocto });
-      const duelId = await newDuelFor(mine.id, before);
+      // the duel this pet just made against that one: not one someone else opened on it meanwhile
+      const duelId = await newDuelFor(mine.id, before, opponent);
       // the other owner hears about it in Telegram straight away
       fetch("/api/duel/notify", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ duelId }) }).catch(() => undefined);
       if (mode === "show") {
@@ -342,17 +343,17 @@ export function ArenaClient({ open, pets, recent, ladder = [], featured = null, 
   );
 }
 
-async function latestDuelFor(petId: string): Promise<{ id: number; status: string } | null> {
-  const r = await fetch(`/api/duel/latest?pet=${encodeURIComponent(petId)}`, { cache: "no-store" }).catch(() => null);
+async function latestDuelFor(petId: string, vs?: string): Promise<{ id: number; status: string } | null> {
+  const r = await fetch(`/api/duel/latest?pet=${encodeURIComponent(petId)}${vs ? `&vs=${encodeURIComponent(vs)}` : ""}`, { cache: "no-store" }).catch(() => null);
   if (!r || !r.ok) return null;
   const d = (await r.json()) as { id?: number; status?: string };
   return d.id ? { id: Number(d.id), status: String(d.status) } : null;
 }
 
 /** The duel a create_duel just made, once its stake is locked; throws when the contract dropped it. */
-async function newDuelFor(petId: string, before: number): Promise<number> {
+async function newDuelFor(petId: string, before: number, vs?: string): Promise<number> {
   for (let i = 0; i < 8; i++) {
-    const d = await latestDuelFor(petId);
+    const d = await latestDuelFor(petId, vs);
     if (d && d.id > before && d.status !== "locking") return d.id;
     await new Promise((res) => setTimeout(res, 1500));
   }

@@ -109,9 +109,13 @@ export function ErrandsClient({ pet, sponsorLive = false }: { pet: Pet; sponsorL
         setPhase("signing");
         // a guest's own pet signs with its key through the relayer (no deposit); a wallet attaches the yocto
         const guest = /\.(guests|players)\.kibble\.near$/.test(pet.owner) && guestNear(PETS);
-        const hash = guest
-          ? (await guestCall(PETS, plan.call.method, plan.call.args, `${Math.round(Number(plan.call.gas) / 1e12)} Tgas`)).hash ?? ""
-          : ((await wallet.call(PETS, plan.call.method, plan.call.args, plan.call.deposit, plan.call.gas)) as { transaction?: { hash?: string }; transaction_outcome?: { id?: string } } | undefined)?.transaction?.hash ?? "";
+        let hash: string;
+        if (guest) hash = (await guestCall(PETS, plan.call.method, plan.call.args, `${Math.round(Number(plan.call.gas) / 1e12)} Tgas`)).hash ?? "";
+        else {
+          // some wallets answer with the outcome only: its id is the transaction hash
+          const out = (await wallet.call(PETS, plan.call.method, plan.call.args, plan.call.deposit, plan.call.gas)) as { transaction?: { hash?: string }; transaction_outcome?: { id?: string } } | undefined;
+          hash = out?.transaction?.hash ?? out?.transaction_outcome?.id ?? "";
+        }
         if (!hash) throw new Error("The wallet did not return the transaction hash; check the ledger in a minute.");
         setPhase("recording");
         const r = await fetch(`/api/pet/${pet.id}/errand`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ token, step: "done", id, txHash: hash }) });

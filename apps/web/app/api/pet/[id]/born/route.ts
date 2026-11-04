@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { familyStory } from "@/lib/brain";
 import { getFamily, getPetView } from "@/lib/near";
-import { addEvent, loadMemory, saveMemory } from "@/lib/store";
+import { addEvent, loadMemory, saveMemory, withMemoryLease } from "@/lib/store";
 import { bumpDoc, getDoc, insertDoc, putDoc } from "@/lib/db";
 import { callerIp, rateLimit, validPetId } from "@/lib/ratelimit";
 
@@ -43,10 +43,18 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
   try {
     const story = await familyStory(child, a, b);
     if (story) {
-      const m = await loadMemory(id);
-      m.summary = story.slice(0, 900);
-      await saveMemory(id, m);
-      await putDoc(mark, "misc", { at: done?.at ?? now, story: true });
+      const text = story.slice(0, 900);
+      // under the pet's memory lease (a thought in flight must not lose its turn), and only into an empty
+      // summary of a pet a day or so old: a late retry never replaces what a grown pet remembers
+      await withMemoryLease(id, 20_000, async () => {
+        const m = await loadMemory(id);
+        if (!m.summary && child.age_days <= 1) {
+          m.summary = text;
+          await saveMemory(id, m);
+        }
+      }, async () => undefined);
+      // the story is kept apart too: the breed page shows it, never the summary (which later folds in private chats)
+      await putDoc(mark, "misc", { at: done?.at ?? now, story: true, text });
     }
   } catch {
     /* the diary line is enough if the brain is busy */

@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { requireOwner } from "@/lib/auth";
 import { putDoc } from "@/lib/db";
-import { loadMemory } from "@/lib/store";
+import { memoryForOwner } from "@/lib/store";
 import { sharedKey } from "@/lib/card";
 import { callerIp, rateLimit, validPetId } from "@/lib/ratelimit";
 
@@ -20,13 +20,16 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
   const body = ((await req.json().catch(() => null)) ?? {}) as { chatId?: unknown };
   const chatId = typeof body.chatId === "string" ? body.chatId.slice(0, 120) : "";
   if (!chatId) return NextResponse.json({ error: "Which line?" }, { status: 400 });
+  let account: string;
   try {
-    await requireOwner(req.headers.get("authorization")?.replace(/^Bearer\s+/i, ""), id);
+    account = (await requireOwner(req.headers.get("authorization")?.replace(/^Bearer\s+/i, ""), id)).accountId;
   } catch (e) {
     return NextResponse.json({ error: e instanceof Error ? e.message : "Only the owner can share a line" }, { status: 403 });
   }
-  const memory = await loadMemory(id);
-  if (!memory.messages.some((m) => m.role === "assistant" && m.chatId === chatId)) return NextResponse.json({ error: "No such line" }, { status: 404 });
+  // only a line from this owner's own time with the pet: replies to an earlier owner stay theirs
+  const memory = await memoryForOwner(id, account);
+  const since = memory.ownerSince ?? 0;
+  if (!memory.messages.some((m) => m.role === "assistant" && m.chatId === chatId && (m.at ?? 0) >= since)) return NextResponse.json({ error: "No such line" }, { status: 404 });
   await putDoc(sharedKey(chatId), "misc", { petId: id, at: Date.now() });
   return NextResponse.json({ ok: true, card: `/card/${id}?m=${encodeURIComponent(chatId)}` });
 }

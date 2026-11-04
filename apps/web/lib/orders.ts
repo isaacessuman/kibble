@@ -54,7 +54,7 @@ export async function ordersTick(now = Date.now(), budgetMs = 40_000): Promise<s
       // false: the orders were void or expired (a sale, the 90 days), nothing moved
       if (out?.status?.SuccessValue && Buffer.from(out.status.SuccessValue, "base64").toString("utf8") === "false") { skipped++; continue; }
       const amount = kind === "jar_top_up" ? o.jar_top_up!.amount : "";
-      await addEvent(petId, { kind: "order", at: Date.now(), text: kind === "jar_top_up" ? `My owner's standing order: the bowl ran low, so I moved ${Number(BigInt(amount) / 10n ** 18n) / 1e6} NEAR from the jar into it myself.` : "My owner's standing order: the bowl was over the line, so I put the spare kibble in the jar myself.", ref: `errand-${hash}` }).catch(() => undefined);
+      await addEvent(petId, { kind: "order", at: Date.now(), text: kind === "jar_top_up" ? `My owner's standing order: the bowl ran low, so I asked the jar for ${Number(BigInt(amount) / 10n ** 18n) / 1e6} NEAR to top it up myself. It arrives in about two days.` : "My owner's standing order: the bowl was over the line, so I put the spare kibble in the jar myself.", ref: `errand-${hash}` }).catch(() => undefined);
       ran++;
     } catch { failed++; await putDoc(failKey, "misc", { at: now }).catch(() => undefined); }
   }

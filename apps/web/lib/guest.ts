@@ -1,7 +1,7 @@
 import "server-only";
 import { signerNetwork, signerRetry } from "./rpc-net";
 import { InMemoryKeyStore, Near } from "near-kit";
-import { bumpDoc, getDoc, putDoc, deleteDoc } from "./db";
+import { bumpDoc, getDoc, putDoc, deleteDoc, insertDoc } from "./db";
 import { normCode, claimCode } from "./codes";
 import { NETWORK, PETS, ARENA, NAME_TAKEN, accountState, accessKeyState, adoptionPrice, nameFree, near, yoctoToNearString, type PetView } from "./near";
 
@@ -71,7 +71,17 @@ export async function adoptAsGuest(opts: { nick: string; name: string; petsKey: 
   // try with the same keys: the mint alone, and no second code (the first stays spent on this pet)
   const half = free === "yes" ? await getDoc<{ petsKey?: string; arenaKey?: string; code?: string }>(`misc-codereview-${accountId}`).catch(() => null) : null;
   if (free === "yes" && half?.petsKey === opts.petsKey && half.code && normCode(half.code) === normCode(opts.code)) {
-    const result = await mintOnly(accountId, name);
+    // one resume at a time (parallel presses would each mint a free pet), and none once the pet is there
+    const lock = `misc-coderesume-${accountId}`;
+    if (!(await insertDoc(lock, "misc", { at: Date.now() }))) throw new Error("Your pet is on its way: give it a minute, then refresh.");
+    let result: GuestResult;
+    try {
+      const have = (await near().view(PETS, "pets_of", { account_id: accountId })) as PetView[];
+      result = have.length ? { accountId, pet: have[0], createTx: "", mintTx: "" } : await mintOnly(accountId, name);
+    } catch (e) {
+      await deleteDoc(lock).catch(() => undefined);
+      throw e;
+    }
     await putDoc(codePetKey(result.pet.id), "misc", { at: Date.now() }).catch(() => undefined);
     await deleteDoc(`misc-codereview-${accountId}`).catch(() => undefined);
     await bumpDoc("misc-sponsored-adoptions", "misc", "n", 1).catch(() => null);

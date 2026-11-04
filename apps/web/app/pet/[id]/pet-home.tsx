@@ -178,8 +178,9 @@ export function PetHome({ pet: initial, history = [], lastReceipt = null, others
     try {
       const yocto = (BigInt(Math.round(near * 1e6)) * 10n ** 18n).toString();
       const claim = await newClaim();
-      const outcome = (await wallet.call(PETS, "feed", { pet_id: initial.id, claim: claim.code }, yocto, "30000000000000")) as { transaction?: { hash?: string } } | undefined;
-      const hash = outcome?.transaction?.hash;
+      const outcome = (await wallet.call(PETS, "feed", { pet_id: initial.id, claim: claim.code }, yocto, "30000000000000")) as { transaction?: { hash?: string }; transaction_outcome?: { id?: string } } | undefined;
+      // some wallets answer with the outcome only: its id is the transaction hash
+      const hash = outcome?.transaction?.hash ?? outcome?.transaction_outcome?.id;
       if (!hash) throw new Error("The wallet did not return a transaction hash");
       const u = { txHash: hash, claimSecret: claim.secret, petId: initial.id, at: Date.now() };
       storeUnclaimed([...unclaimed().filter((x) => x.txHash !== hash), u]);

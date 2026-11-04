@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import { Nav } from "@/components/kibble";
 import { getPetView, getStuds, getTotalPets } from "@/lib/near";
 import { fromView, withOwners } from "@/lib/live";
-import { loadMemory } from "@/lib/store";
+import { getDoc } from "@/lib/db";
 import { BreedClient, type Birth } from "./breed-client";
 import "./breed.css";
 import { swr } from "@/lib/swr";
@@ -30,7 +30,8 @@ export default async function Breed() {
       const v = found;
       const child = fromView(v);
       const [a, b] = await Promise.all(v.parents!.map((p) => getPetView(p).then((x) => (x ? fromView(x) : null), () => null)));
-      const story = (await loadMemory(child.id).catch(() => null))?.summary ?? "";
+      // the family story as written at birth, never the summary: that later folds in the owner's private chats
+      const story = (await getDoc<{ text?: string }>(`misc-born-${child.id}`).catch(() => null))?.text ?? "";
       latest = { child: { ...child, memory: story }, a, b };
     }
     return { studs, pets, latest };

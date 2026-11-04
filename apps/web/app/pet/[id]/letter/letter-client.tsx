@@ -6,7 +6,7 @@ import { accountToken, cachedToken, forgetToken, guestOwnerToken, walletOwnerTok
 import { useWallet } from "@/lib/wallet";
 
 type Letter = { day: string; text: string; at: number };
-const date = (d: string) => new Date(`${d}T12:00:00Z`).toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long" });
+const date = (d: string) => new Date(`${d}T12:00:00Z`).toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long", timeZone: "UTC" });
 
 /* The letters themselves, for the pet's owner only (Isaac, 30 Oct): the pet writes them from its whole
    memory, chats included. The owner's sign-in (wallet, or the guest key in this browser) opens them. */

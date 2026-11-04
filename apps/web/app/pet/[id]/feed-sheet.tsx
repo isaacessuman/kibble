@@ -99,7 +99,7 @@ function WalletTab({ petId, petName, onFed, feeBps }: { petId: string; petName: 
     <div className="stack" style={{ gap: 16 }}>
       <div className="row" style={{ gap: 10, alignItems: "center", background: "var(--mint-soft)", borderRadius: "var(--radius-md)", padding: "12px 14px" }}>
         <span className="small" style={{ flex: 1, minWidth: 160 }}><b>One tap:</b> 0.05 NEAR is about forty thoughts for a young pet.</span>
-        {account ? <Button size="sm" onClick={() => feed("0.05")} disabled={busy}>Feed 0.05 NEAR</Button> : <Button size="sm" onClick={connect}>Connect and feed 0.05</Button>}
+        {account ? <Button size="sm" onClick={() => feed("0.05")} disabled={busy}>Feed 0.05 NEAR</Button> : <Button size="sm" onClick={connect}>Connect a wallet to feed</Button>}
       </div>
       <p className="body muted">Or pick an amount. Works with HOT, Meteor, Nightly and any WalletConnect wallet.</p>
       <div className="stack" style={{ gap: 8 }}>

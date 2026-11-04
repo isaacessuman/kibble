@@ -152,7 +152,8 @@ function WeekLine({ petId, onWeek }: { petId: string; onWeek: (w: Week) => void 
   const [w, setW] = useState<Week | null>(null);
   useEffect(() => {
     let alive = true;
-    fetch(`/api/pet/${petId}/week`).then((r) => r.json()).then((d: Week) => { if (alive) { setW(d); onWeek(d); } }).catch(() => undefined);
+    // a failed read (a store blip answers 502 {error}) leaves the line reading, never a half-filled week
+    fetch(`/api/pet/${petId}/week`).then((r) => (r.ok ? r.json() : null)).then((d: Week | null) => { if (alive && d && d.duels) { setW(d); onWeek(d); } }).catch(() => undefined);
     return () => { alive = false; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [petId]);

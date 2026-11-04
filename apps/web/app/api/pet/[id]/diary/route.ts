@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { PETS, getPetView, near } from "@/lib/near";
-import { syncEvents } from "@/lib/store";
+import { syncEvents, memoryForOwner } from "@/lib/store";
 import { maybeDream } from "@/lib/brain";
 import { callerIp, rateLimit, validPetId } from "@/lib/ratelimit";
 import { requireOwner } from "@/lib/auth";
@@ -29,6 +29,8 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
   }
   // the summary is drawn from the owner's private chats and the owner's name is theirs: both only for the
   // owner (Authorization: Bearer <owner token>); everyone else sees the diary of events (1 Nov scan)
-  const owner = await requireOwner(req.headers.get("authorization")?.replace(/^Bearer\s+/i, ""), id).then(() => true, () => false);
-  return NextResponse.json({ events: m.events.slice().reverse(), summary: owner ? m.summary : "" }, { headers: { "Cache-Control": "private, no-store", Vary: "Authorization" } });
+  const owner = await requireOwner(req.headers.get("authorization")?.replace(/^Bearer\s+/i, ""), id).then((s) => s.accountId, () => null);
+  // read as this owner may see it: if the sync above gave up on a busy lease, the old owner's summary is sealed here
+  const summary = owner ? ((await memoryForOwner(id, owner).catch(() => null))?.summary ?? "") : "";
+  return NextResponse.json({ events: m.events.slice().reverse(), summary }, { headers: { "Cache-Control": "private, no-store", Vary: "Authorization" } });
 }

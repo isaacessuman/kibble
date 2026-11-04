@@ -77,7 +77,9 @@ function gasSigner(key: string): Near {
     so the call is sent again with the plain function-call key, which pays from the brain's own balance. A
     refusal from the contract itself (a panic) is not retried. 4 Nov: nothing switched before, so an empty
     gas key would have stopped every chat or duel settle. */
-const OUT_OF_GAS = /NotEnough(Gas)?(Key)?Balance|NotEnoughAllowance|LackBalance|gas key.*(balance|insufficient)|insufficient.*(balance|gas)/i;
+// only refusals of the transaction itself: LackBalanceForState and its kind fail a receipt after earlier ones
+// ran, so sending again could repeat them (5 Nov scan)
+const OUT_OF_GAS = /NotEnough(Gas)?(Key)?Balance|NotEnoughAllowance|gas key.*(balance|insufficient)/i;
 function brainSigner(gasKey: string | undefined, key: string | undefined, what: string): Near {
   if (!gasKey) return signer(key, what);
   const gas = gasSigner(gasKey);
@@ -89,7 +91,7 @@ function brainSigner(gasKey: string | undefined, key: string | undefined, what: 
       return await viaGas(...args);
     } catch (e) {
       const msg = e instanceof Error ? `${e.name} ${e.message}` : String(e);
-      if (!OUT_OF_GAS.test(msg) || /FunctionCallError|ExecutionError|panicked/i.test(msg)) throw e;
+      if (!OUT_OF_GAS.test(msg) || /FunctionCallError|ExecutionError|panicked|ForState/i.test(msg)) throw e;
       console.warn(`${what}: the gas key is out of prepaid gas; sent with the plain key instead`);
       plain ??= signer(key, what);
       return plain.call(...args);
