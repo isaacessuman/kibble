@@ -188,7 +188,7 @@ cd kibble
 pnpm install
 pnpm verify                    # reads NEAR mainnet: code hashes, money held vs owed, every signed verdict and drawn riddle
 pnpm --filter web test         # the app's unit tests (Vitest)
-for c in pets arena odds market lottery; do (cd contracts/$c && cargo test); done   # 759 contract tests
+for c in pets arena odds market lottery; do (cd contracts/$c && cargo test); done   # 762 contract tests
 pnpm --filter web test:judge:live   # Playwright walks the judge path on the live site
 ```
 

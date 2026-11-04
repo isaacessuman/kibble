@@ -20,8 +20,8 @@
     "build": "cargo near build reproducible-wasm (sourcescan/cargo-near:0.22.0-rust-1.99.1) at 1d7c0b11cd9be8036705733a43085617b741580c"
   },
   "lottery.kibble.near": {
-    "release": "lottery v1: the weekly pet lottery (pets fixed on chain at open, sales Monday to Saturday 18:00 UTC, a draw time fixed per week, NEAR block randomness picks one pet with equal chance, 10% fee, per-ticket split, rollover), audited (4 Nov 2026), reproducible build",
-    "code_hash": "GVuKtqX6zQKYMsZQ2GGqJwQcSLixupkrTTUJGmKzeij",
-    "build": "cargo near build reproducible-wasm (sourcescan/cargo-near:0.22.0-rust-1.99.1) at da0f6f93b43cb3d11364a89d366d672b9ea66833"
+    "release": "lottery v2: the pet is picked in its own receipt (draw asks, finish_draw picks with that later block's randomness), so no transaction can batch a draw with a claim that reverts losing picks; pay refuses in the draw's own block; a share in flight is not spare for fees (5 Nov 2026 forensic scan; deploy tx 6ZV1cUahqcFFjdyVGamzMMDC1fMs6oRaqWjZKtvc1ftQ), reproducible build",
+    "code_hash": "3wkih2Yeno4BJ2nUtqFJ8FzmHo99K9k1StpfFyNe6d8Y",
+    "build": "cargo near build reproducible-wasm (sourcescan/cargo-near:0.22.0-rust-1.99.1) at 6f785320333fffd619722f0c994b823267b8f4e1"
   }
 }
