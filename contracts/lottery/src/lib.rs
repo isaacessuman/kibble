@@ -6,8 +6,8 @@
 //! - **Tickets** (`buy`): any number on any entered pet, at the week's price (1 NEAR unless the admin set
 //!   another for the weeks after). Every NEAR paid goes into that week's pot.
 //! - **The draw** (`draw`), by anyone, from the week's draw time (an hour after sales close unless the admin
-//!   set another delay before the week opened): the block's `random_seed` picks one
-//!   entered pet, each with the same chance (`pick`: sha256(seed ‖ "lottery"), first 8 bytes big-endian,
+//!   set another delay before the week opened), in two receipts: `draw` asks, and `finish_draw`, a callback
+//!   in a later receipt, reads that receipt's `random_seed` and picks one entered pet, each with the same chance (`pick`: sha256(seed ‖ "lottery"), first 8 bytes big-endian,
 //!   modulo the number of pets). Nobody, Kibble included, knows the seed while tickets are on sale.
 //! - **The split**: 10% of the week's sales is Kibble's fee (`FEE_BPS`, fixed in code). The rest, plus any
 //!   rollover, is shared equally per winning ticket (`pay`, sent to each winner; anyone may trigger it). No
@@ -20,6 +20,12 @@
 //! page per `open_week` call, never chained, and a read that never came back can be restarted after
 //! READ_TIMEOUT; every buy and payment must leave the balance covering storage and everything owed to
 //! players, and fees keep RESERVE back for the storage tickets take; buyers are an indexed map, not one list.
+//!
+//! Forensic scan of 4 Nov, folded in: the pick used to happen inside `draw` itself, so one transaction could
+//! batch `draw` then `claim` and, when `claim` panicked on a losing pick, revert the draw with it and try again
+//! next block until it won. Now the seed is read in `finish_draw`, a separate receipt that nothing in the
+//! asking transaction can see or undo, and `pay` refuses in the draw's own block. A winner's share also counts
+//! as in flight until `on_paid` knows its transfer landed, so fees can't take a failed one's refund in between.
 
 use near_sdk::json_types::{U128, U64};
 use near_sdk::store::LookupMap;
@@ -66,6 +72,14 @@ const MAX_DRAW_DELAY_MIN: u32 = 24 * 60;
 /// A page read that hasn't come back after this can be asked again.
 const READ_TIMEOUT: u64 = 10 * 60 * NS;
 const PAY_CALLBACK_GAS: Gas = Gas::from_tgas(10);
+/// The gas `finish_draw` gets, fixed here so no caller can choose it (DRAW_GAS covers it and `draw` itself).
+const FINISH_GAS: Gas = Gas::from_tgas(60);
+/// A draw asked but never finished (it can't run out of gas, but still) may be asked again after this.
+const DRAW_RETRY_BLOCKS: u64 = 120;
+/// Raw storage key for the draw in flight: (week, block asked), kept out of the contract struct so the
+/// upgrade needs no state migration.
+const PENDING_DRAW: &[u8] = b"pending_draw";
+const IN_FLIGHT: &[u8] = b"in_flight";
 
 /// Monday 00:00 UTC of week `w`.
 pub fn week_start(w: WeekId) -> u64 {
@@ -354,9 +368,10 @@ impl Contract {
         self.assert_backed(0);
     }
 
-    /// Anyone, in any block after week `w`'s sales close: draw its pet with this block's randomness.
-    /// Weeks are drawn in order; weeks before it that sold nothing are passed over on the way.
-    pub fn draw(&mut self, week: U64) -> Drawn {
+    /// Anyone, in any block after week `w`'s sales close: ask for its draw. The pet is picked in
+    /// `finish_draw`, a later receipt, with that receipt's randomness, so nothing batched with this call can
+    /// see the pick (and revert it). Weeks are drawn in order; weeks before it that sold nothing are passed over.
+    pub fn draw(&mut self, week: U64) -> Promise {
         // first, before anything depends on the seed: no outcome may be able to run out of gas
         require!(env::prepaid_gas() >= DRAW_GAS, "Attach at least 100 Tgas");
         let w = week.0;
@@ -366,9 +381,24 @@ impl Contract {
         for earlier in self.next_draw..w {
             require!(self.sold.get(&earlier).copied().unwrap_or(0) == 0, format!("Draw week {} first", earlier));
         }
-        let mut wk = self.weeks.get(&w).cloned().unwrap_or_else(|| env::panic_str("Nothing was sold that week: there is nothing to draw"));
+        let wk = self.weeks.get(&w).unwrap_or_else(|| env::panic_str("Nothing was sold that week: there is nothing to draw"));
         require!(wk.tickets.0 > 0, "Nothing was sold that week: there is nothing to draw");
         require!(now >= wk.draw_at.0, "Not yet: the draw time fixed for that week hasn't come");
+        if let Some((pw, at)) = self.pending_draw() {
+            require!(!(pw == w && env::block_height() < at + DRAW_RETRY_BLOCKS), "That week is being drawn right now");
+        }
+        env::storage_write(PENDING_DRAW, &near_sdk::borsh::to_vec(&(w, env::block_height())).unwrap());
+        Self::ext(env::current_account_id()).with_static_gas(FINISH_GAS).finish_draw(w)
+    }
+
+    /// The draw itself, in its own receipt: this receipt's seed picks the pet.
+    #[private]
+    pub fn finish_draw(&mut self, w: WeekId) -> Drawn {
+        require!(self.pending_draw().map(|p| p.0) == Some(w), "No draw asked for that week");
+        env::storage_remove(PENDING_DRAW);
+        require!(w >= self.next_draw, "That week has been drawn");
+        let now = env::block_timestamp();
+        let mut wk = self.weeks.get(&w).cloned().unwrap_or_else(|| env::panic_str("Nothing was sold that week: there is nothing to draw"));
         let seed = env::random_seed();
         let index = pick(&seed, wk.entrants.len());
         let pet = wk.entrants[index].clone();
@@ -396,12 +426,16 @@ impl Contract {
         let w = week.0;
         let d = self.weeks.get(&w).and_then(|x| x.drawn.clone()).unwrap_or_else(|| env::panic_str("That week hasn't been drawn"));
         let t = self.tickets.get(&(w, d.pet.clone(), account.clone())).copied().unwrap_or(0);
+        require!(env::block_height() > d.block.0, "Payments start the block after the draw");
         require!(t > 0 && d.share.0 > 0, "No winning tickets for that account");
         require!(!self.paid.contains_key(&(w, account.clone())), "Already paid");
         self.paid.insert((w, account.clone()), true);
         let amount = d.share.0 * t as u128;
         self.held -= amount;
         self.assert_backed(amount);
+        // until `on_paid` runs the share counts as in flight: a failed transfer's refund comes back in its own
+        // receipt, maybe before `on_paid`, and fees must not take it in between
+        self.set_in_flight(self.in_flight() + amount);
         Promise::new(account.clone())
             .transfer(NearToken::from_yoctonear(amount))
             .then(Self::ext(env::current_account_id()).with_static_gas(PAY_CALLBACK_GAS).on_paid(w, account, U128(amount)))
@@ -418,9 +452,11 @@ impl Contract {
             // the transfer failed (the account is gone?): the share stays owed and can be paid again
             self.paid.remove(&(w, account.clone()));
             self.held += amount.0;
+            self.set_in_flight(self.in_flight().saturating_sub(amount.0));
             log!("paying {} for week {} failed; it can be paid again", account, w);
             return false;
         }
+        self.set_in_flight(self.in_flight().saturating_sub(amount.0));
         event("paid", near_sdk::serde_json::json!({"week":w,"account":account,"amount":amount}));
         true
     }
@@ -481,6 +517,10 @@ impl Contract {
 
     /// Whether week `w`'s draw takes in the rollover now waiting: every week before it that sold any
     /// ticket has been drawn.
+    fn pending_draw(&self) -> Option<(WeekId, u64)> {
+        env::storage_read(PENDING_DRAW).map(|b| near_sdk::borsh::from_slice(&b).unwrap())
+    }
+
     fn takes_carry(&self, w: WeekId) -> bool {
         w >= self.next_draw && (self.next_draw..w).all(|e| self.sold.get(&e).copied().unwrap_or(0) == 0)
     }
@@ -498,7 +538,15 @@ impl Contract {
     /// The balance beyond the contract's storage and what it owes players.
     fn spare(&self) -> u128 {
         let storage = env::storage_byte_cost().as_yoctonear() * env::storage_usage() as u128;
-        env::account_balance().as_yoctonear().saturating_sub(storage).saturating_sub(self.held)
+        env::account_balance().as_yoctonear().saturating_sub(storage).saturating_sub(self.held).saturating_sub(self.in_flight())
+    }
+
+    /// Winners' shares sent but not yet known to have landed (raw storage, like PENDING_DRAW).
+    fn in_flight(&self) -> u128 {
+        env::storage_read(IN_FLIGHT).map(|b| near_sdk::borsh::from_slice(&b).unwrap()).unwrap_or(0)
+    }
+    fn set_in_flight(&self, v: u128) {
+        env::storage_write(IN_FLIGHT, &near_sdk::borsh::to_vec(&v).unwrap());
     }
 
     fn assert_admin(&self) {

@@ -10,7 +10,7 @@ fn acct(s: &str) -> AccountId {
 }
 fn ctx(who: &str, ts: u64, deposit: u128) -> VMContextBuilder {
     let mut b = VMContextBuilder::new();
-    b.current_account_id(acct("lottery.kibble.near")).predecessor_account_id(acct(who)).signer_account_id(acct(who)).block_timestamp(ts).attached_deposit(NearToken::from_yoctonear(deposit)).account_balance(NearToken::from_near(1_000_000));
+    b.current_account_id(acct("lottery.kibble.near")).predecessor_account_id(acct(who)).signer_account_id(acct(who)).block_timestamp(ts).block_height(ts).attached_deposit(NearToken::from_yoctonear(deposit)).account_balance(NearToken::from_near(1_000_000));
     b
 }
 fn setup() -> Contract {
@@ -63,8 +63,11 @@ fn refused(f: impl FnOnce(), why: &str) {
 fn draw_at(c: &mut Contract, w: WeekId, ts: u64, seed: u8) -> Drawn {
     // the draw time: an hour after the close unless a test asks later
     let ts = ts.max(sales_close(w) + 3_600 * NS);
-    testing_env!(ctx("carol.near", ts, 0).random_seed([seed; 32]).build());
-    c.draw(U64(w))
+    testing_env!(ctx("carol.near", ts, 0).random_seed([0; 32]).build());
+    let _ = c.draw(U64(w));
+    // the pick happens in the callback, a later receipt, with that receipt's seed
+    testing_env!(ctx("lottery.kibble.near", ts + 1, 0).random_seed([seed; 32]).build());
+    c.finish_draw(w)
 }
 /// A seed whose draw among `n` pets lands on index `want`.
 fn seed_for(n: usize, want: usize) -> u8 {
@@ -221,28 +224,29 @@ fn the_drawn_pets_tickets_share_ninety_percent_and_kibble_takes_ten() {
     assert_eq!(c.payout(U64(w), acct("d.near")).unwrap().amount.0, 0);
     assert_eq!(c.config().fees_owed.0, 100 * ONE_NEAR);
     refused(|| { let _ = draw_at(&mut c, w, sales_close(w) + 1, 9); }, "has been drawn");
+    let after = sales_close(w) + 3_601 * NS;
     // paid once; a losing ticket is not paid
-    testing_env!(ctx("carol.near", sales_close(w) + 10, 0).build());
+    testing_env!(ctx("carol.near", after + 10, 0).build());
     let _ = c.pay(U64(w), acct("a.near"));
     refused(|| { let _ = c.pay(U64(w), acct("a.near")); }, "Already paid");
     refused(|| { let _ = c.pay(U64(w), acct("d.near")); }, "No winning tickets");
     assert!(c.payout(U64(w), acct("a.near")).unwrap().paid);
     // a transfer that fails can be paid again
-    testing_env!(ctx("c.near", sales_close(w) + 10, 0).build());
+    testing_env!(ctx("c.near", after + 10, 0).build());
     let _ = c.claim(U64(w));
-    callback(sales_close(w) + 11, PromiseResult::Failed);
+    callback(after + 11, PromiseResult::Failed);
     assert!(!c.on_paid(w, acct("c.near"), U128(450 * ONE_NEAR), Err(PromiseError::Failed)));
     assert!(!c.payout(U64(w), acct("c.near")).unwrap().paid);
-    testing_env!(ctx("carol.near", sales_close(w) + 12, 0).build());
+    testing_env!(ctx("carol.near", after + 12, 0).build());
     let _ = c.pay(U64(w), acct("c.near"));
     // fees go only to the treasury, and anyone can send them
-    testing_env!(ctx("anyone.near", sales_close(w) + 13, 0).build());
+    testing_env!(ctx("anyone.near", after + 13, 0).build());
     let _ = c.withdraw_fees();
     assert_eq!(c.config().fees_owed.0, 0);
     refused(|| { let _ = c.withdraw_fees(); }, "No fees owed");
     // what players are owed stays: b.near's 225 NEAR is unpaid
     assert_eq!(c.config().held.0, 225 * ONE_NEAR);
-    callback(sales_close(w) + 14, PromiseResult::Failed);
+    callback(after + 14, PromiseResult::Failed);
     assert!(!c.on_fees_sent(U128(100 * ONE_NEAR), Err(PromiseError::Failed)));
     assert_eq!(c.config().fees_owed.0, 100 * ONE_NEAR);
 }
@@ -374,4 +378,67 @@ fn the_draw_waits_for_the_weeks_draw_time() {
     let w2 = open(&mut c, ts + WEEK, 3);
     assert_eq!(c.week(U64(w2)).unwrap().draw_at.0, sales_close(w2) + 30 * 60 * NS);
     assert_eq!(c.week(U64(w)).unwrap().draw_at.0, sales_close(w) + 3_600 * NS);
+}
+
+#[test]
+fn nobody_can_see_the_pick_in_the_transaction_that_asks_for_it() {
+    // the 4 Nov forensic scan: `draw` + `claim` batched in one transaction used to revert losing picks
+    let mut c = setup();
+    let ts = MON + DAY;
+    let w = open(&mut c, ts, 3);
+    buy(&mut c, "m.near", ts, "1", 1);
+    let at = sales_close(w) + 3_600 * NS;
+    testing_env!(ctx("m.near", at, 0).random_seed([seed_for(3, 0); 32]).build());
+    let _ = c.draw(U64(w));
+    // in the same receipt nothing is drawn yet, so a claim has nothing to look at
+    refused(|| { let _ = c.claim(U64(w)); }, "hasn't been drawn");
+    // a second ask while the first is in flight is refused
+    testing_env!(ctx("m.near", at + 1, 0).build());
+    refused(|| { let _ = c.draw(U64(w)); }, "being drawn right now");
+    // (only the contract itself can call finish_draw: #[private], checked in the wasm entry point)
+    testing_env!(ctx("lottery.kibble.near", at + 3, 0).random_seed([seed_for(3, 0); 32]).build());
+    let d = c.finish_draw(w);
+    assert_eq!(d.pet, "1");
+    // and no payment in the draw's own block
+    testing_env!(ctx("m.near", at + 3, 0).build());
+    refused(|| { let _ = c.claim(U64(w)); }, "block after the draw");
+    testing_env!(ctx("m.near", at + 4, 0).build());
+    let _ = c.claim(U64(w));
+}
+
+#[test]
+fn a_draw_that_never_finished_can_be_asked_again() {
+    let mut c = setup();
+    let ts = MON + DAY;
+    let w = open(&mut c, ts, 3);
+    buy(&mut c, "a.near", ts, "1", 1);
+    let at = sales_close(w) + 3_600 * NS;
+    testing_env!(ctx("carol.near", at, 0).build());
+    let _ = c.draw(U64(w));
+    testing_env!(ctx("carol.near", at + DRAW_RETRY_BLOCKS - 1, 0).build());
+    refused(|| { let _ = c.draw(U64(w)); }, "being drawn right now");
+    testing_env!(ctx("carol.near", at + DRAW_RETRY_BLOCKS, 0).build());
+    let _ = c.draw(U64(w));
+    testing_env!(ctx("lottery.kibble.near", at + DRAW_RETRY_BLOCKS + 1, 0).build());
+    let _ = c.finish_draw(w);
+    assert_eq!(c.config().next_draw.0, w + 1);
+}
+
+#[test]
+fn a_share_in_flight_is_not_spare_for_fees() {
+    let mut c = setup();
+    let ts = MON + DAY;
+    let w = open(&mut c, ts, 1);
+    buy(&mut c, "a.near", ts, "1", 5);
+    let d = draw_at(&mut c, w, sales_close(w), 1);
+    assert_eq!(d.share.0, 9 * ONE_NEAR / 10);
+    let after = sales_close(w) + 3_601 * NS;
+    testing_env!(ctx("a.near", after, 0).build());
+    let spare_before = c.config().spare.0;
+    let _ = c.claim(U64(w));
+    // held dropped by the share, but it counts as in flight until on_paid: spare is no higher
+    assert!(c.config().spare.0 <= spare_before);
+    callback(after + 1, PromiseResult::Successful(vec![]));
+    assert!(c.on_paid(w, acct("a.near"), U128(45 * ONE_NEAR / 10), Ok(())));
+    assert_eq!(c.config().held.0, 0);
 }

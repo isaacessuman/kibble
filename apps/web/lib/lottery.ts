@@ -79,7 +79,7 @@ function brainForLottery(): Near | null {
 /** Open this week, draw any week whose sales closed, pay its winners, send the fees. Each step is safe
     to run again: the contract refuses a second open, draw or payment. */
 /** The contract's refusals that mean another pass got there first (contracts/lottery/src/lib.rs). */
-const DONE_ALREADY = /already open|being read right now|Already paid|week has been drawn/i;
+const DONE_ALREADY = /already open|being read right now|being drawn right now|Already paid|week has been drawn/i;
 
 export async function lotteryTick(now = Date.now()): Promise<Record<string, unknown>> {
   const cfg = await lotteryConfig();
