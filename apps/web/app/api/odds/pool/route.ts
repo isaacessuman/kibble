@@ -1,6 +1,5 @@
 import { NextResponse } from "next/server";
 import { backerOf, lpUnlockAt, poolInfo, quoteDeposit, quoteWithdraw } from "@/lib/odds";
-import { klpApr7d } from "@/lib/klp-history";
 
 export const runtime = "nodejs";
 
@@ -27,12 +26,14 @@ export async function GET(req: Request) {
       YOCTO.test(shares) && shares !== "0" ? quoteWithdraw(shares) : Promise.resolve(null),
       // before the contract has the view, the page falls back to its general wording
       ACCOUNT.test(account) ? lpUnlockAt(account).catch(() => null) : Promise.resolve(null),
+      // the house's own stake (kibble.near backs the pool too, and pays no fee on gains): shown so a visitor
+      // knows how much of the pool is the house's
+      backerOf("kibble.near"),
     ]);
-    const [pool, backer, depositShares, withdrawNear, withdrawGross, unlock] = parts.map((p) => (p.status === "fulfilled" ? p.value : null)) as [Awaited<ReturnType<typeof poolInfo>> | null, Awaited<ReturnType<typeof backerOf>> | null, string | null, string | null, string | null, Awaited<ReturnType<typeof lpUnlockAt>> | null];
+    const [pool, backer, depositShares, withdrawNear, withdrawGross, unlock, house] = parts.map((p) => (p.status === "fulfilled" ? p.value : null)) as [Awaited<ReturnType<typeof poolInfo>> | null, Awaited<ReturnType<typeof backerOf>> | null, string | null, string | null, string | null, Awaited<ReturnType<typeof lpUnlockAt>> | null, Awaited<ReturnType<typeof backerOf>> | null];
     // without the pool itself nothing else means anything: say so, so the page shows "unavailable", not zeros
     if (!pool) return NextResponse.json({ error: "NEAR didn't answer just now; the pool's numbers will be back in a moment" }, { status: 503, headers: { "Cache-Control": "no-store" } });
-    const apr = await klpApr7d(Date.now(), pool).catch(() => null);
-    return NextResponse.json({ pool, backer, depositShares, withdrawNear, withdrawGross, apr, unlock }, { headers: { "Cache-Control": "no-store" } });
+    return NextResponse.json({ pool, backer, depositShares, withdrawNear, withdrawGross, unlock, houseShare: house?.share_ppm ?? 0 }, { headers: { "Cache-Control": "no-store" } });
   } catch (e) {
     return NextResponse.json({ error: e instanceof Error ? e.message.slice(0, 160) : "The pool did not answer" }, { status: 502 });
   }

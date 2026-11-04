@@ -13,7 +13,7 @@ const ODDS = "odds.kibble.near";
 const MIN = 1;
 type Pool = { total_shares: string; value: string; value_low: string; value_high: string; free: string; reserved: string; max_loss_open: string; open_markets: number };
 type Backer = { shares: string; share_ppm: number; deposited: string; withdrawn: string; value_now: string; value: string; pnl: string };
-type Data = { pool: Pool | null; backer: Backer | null; depositShares: string | null; withdrawNear: string | null; withdrawGross?: string | null; apr?: { apr: number; since: string } | null; unlock?: { deposit_at: string; withdraw_at: string } | null };
+type Data = { pool: Pool | null; backer: Backer | null; depositShares: string | null; withdrawNear: string | null; withdrawGross?: string | null; unlock?: { deposit_at: string; withdraw_at: string } | null; houseShare?: number };
 
 const fmt = (y: string | bigint | null | undefined, d = 3) => (y == null ? "–" : yocto(y).toLocaleString("en-US", { minimumFractionDigits: d, maximumFractionDigits: d }));
 /** Rounded down, for amounts a person may type back (shares they hold): never shows more than there is. */
@@ -61,7 +61,8 @@ export function EarnClient() {
     // a newer input or a refresh replaces an older answer that arrives late
     let live = true;
     const t = setTimeout(() => quote().then((j) => { if (live) { setData(j); setError(null); } }).catch((e) => live && setError(e instanceof Error ? e.message : "The pool did not answer")), 250);
-    const every = setInterval(() => quote().then((j) => live && setData(j)).catch(() => undefined), 30_000);
+    // a refresh that comes back clears an earlier error, so the banner never outlives the outage
+    const every = setInterval(() => quote().then((j) => { if (live) { setData(j); setError(null); } }).catch(() => undefined), 30_000);
     return () => { live = false; clearTimeout(t); clearInterval(every); };
   }, [quote]);
 
@@ -70,7 +71,7 @@ export function EarnClient() {
   const free = pool ? BigInt(pool.free) : 0n;
   const reserved = pool ? BigInt(pool.reserved) : 0n;
   const total = free + reserved;
-  const freePct = total > 0n ? Number((free * 1000n) / total) / 10 : 100;
+  const freePct = total > 0n ? Number((free * 1000n) / total) / 10 : 0;
   const sharePrice = pool && BigInt(pool.total_shares) > 0n ? Number(BigInt(pool.value) * 1_000_000n / BigInt(pool.total_shares)) / 1_000_000 : 1;
 
   const newShares = data?.depositShares ? BigInt(data.depositShares) : 0n;
@@ -140,21 +141,22 @@ export function EarnClient() {
         <div className="bk-head">
           <span className="bk-lbl">Earn · Kibble Liquidity Pool (KLP)</span>
           <h1>Provide liquidity. Earn the house&apos;s fees.</h1>
-          <p>KLP is the counterparty to every Kibble market. Deposit NEAR and you get KLP shares. When markets make money the KLP price goes up; when they lose, it goes down. Liquidity providers earn half of the house&apos;s half of every trading fee (Kibble keeps the other half and pays referral rewards out of it; pets keep theirs), plus the bond of any dispute that fails. When you withdraw at a profit, Kibble keeps 15% of the gain; nothing is taken on a loss, and the amount you see to withdraw already has it taken off.</p>
+          <p>KLP is the counterparty to every Kibble market. Deposit NEAR and you get KLP shares. When a market ends with the house ahead the KLP price goes up; when it ends behind, it goes down. Liquidity providers earn half of the house&apos;s half of the trading fees on markets that resolve (a voided market refunds its fees; Kibble keeps the other half and pays referral rewards out of it; pets keep theirs), plus the bond of any dispute that fails. When you withdraw at a profit, Kibble keeps 15% of the gain; nothing is taken on a loss, and the amount you see to withdraw already has it taken off.</p>
+          {data?.houseShare !== undefined && pool && <p className="bk-note">{data.houseShare >= 999_000 ? "Today kibble.near is the pool's only backer: you would be the first from outside." : `Today kibble.near holds ${pct(data.houseShare)} of the pool.`} The house's own stake pays no fee on gains.</p>}
         </div>
 
         <div className="bk-stats">
-          <div className="bk-card"><span className="bk-lbl">TVL</span><b className="bk-big">{fmt(pool?.value, 2)} Ⓝ</b><span className="bk-muted">total value locked, from the contract</span></div>
+          <div className="bk-card"><span className="bk-lbl">Pool value</span><b className="bk-big">{fmt(pool?.value, 2)} Ⓝ</b><span className="bk-muted">free plus set aside, from the contract (traders&apos; money in markets is held apart)</span></div>
           <div className="bk-card"><span className="bk-lbl">Value per share</span><b className="bk-big">{pool ? `${sharePrice.toFixed(4)} Ⓝ` : "–"}</b><span className="bk-muted">Not a return figure: deposits and withdrawals move it as well as fees and market results</span></div>
-          <div className="bk-card"><span className="bk-lbl">At risk</span><b className="bk-big">{fmt(pool?.max_loss_open, 3)} Ⓝ</b><span className="bk-muted">the most the bets placed so far on {pool?.open_markets ?? 0} open markets can cost. New bets can raise it up to the {fmt(pool?.reserved, 3)} Ⓝ reserved; one market may reserve at most 40% of the pool, all of them 90%, markets running past two weeks 25%</span></div>
+          <div className="bk-card"><span className="bk-lbl">Set aside for open markets</span><b className="bk-big">{fmt(pool?.reserved, 2)} Ⓝ</b><span className="bk-muted">the most {pool?.open_markets ?? 0} open markets can take from the pool. The bets placed so far could cost {fmt(pool?.max_loss_open, 3)} Ⓝ; new bets can raise that up to the amount set aside. When a market opens it may set aside at most 40% of the pool, all markets together 90% (25% for markets running past two weeks); withdrawals since can push the share higher</span></div>
         </div>
 
         <div className="bk-card">
-          <div className="bk-row"><span className="bk-lbl">Liquidity · {pool ? `${(100 - freePct).toFixed(0)}% utilization` : "can't be read right now"}</span><Link className="bk-link" href="/predict">see the markets</Link></div>
-          <div className="bk-bar" role="img" aria-label={`${fmt(free, 2)} NEAR available, ${fmt(reserved, 2)} NEAR in use`}>
+          <div className="bk-row"><span className="bk-lbl">Liquidity · {pool ? `${(100 - freePct).toFixed(0)}% set aside` : "can't be read right now"}</span><Link className="bk-link" href="/predict">see the markets</Link></div>
+          {pool && <div className="bk-bar" role="img" aria-label={`${fmt(free, 2)} NEAR available, ${fmt(reserved, 2)} NEAR in use`}>
             <span className="bk-free" style={{ width: `${freePct}%` }} />
             <span className="bk-locked" style={{ width: `${100 - freePct}%` }} />
-          </div>
+          </div>}
           <div className="bk-row bk-small">
             <span><b className="bk-ok">{pool ? `${fmt(free, 2)} Ⓝ` : "–"} available</b> · withdrawals come from this</span>
             <span><b className="bk-warn">{pool ? `${fmt(reserved, 2)} Ⓝ` : "–"} in use</b> · set aside so every open market can pay out; it frees up as they end</span>
@@ -167,7 +169,7 @@ export function EarnClient() {
             <div className="bk-minegrid">
               <div><span className="bk-muted">Pool share</span><b>{pct(backer.share_ppm)}</b></div>
               <div><span className="bk-muted">Position value (mid)</span><b>{fmt(backer.value, 4)} Ⓝ</b></div>
-              <div><span className="bk-muted">Withdrawable now, before the fee on gains</span><b>{fmt(backer.value_now, 4)} Ⓝ</b></div>
+              <div><span className="bk-muted">Withdrawable now, before the fee on gains</span><b>{fmt(BigInt(backer.value_now) < free ? backer.value_now : free, 4)} Ⓝ</b>{BigInt(backer.value_now) > free && <span className="bk-muted">only {fmt(free, 3)} Ⓝ is free today; the rest ({fmt(BigInt(backer.value_now) - free, 3)} Ⓝ at today&apos;s worst case) frees up as markets end</span>}</div>
               <div><span className="bk-muted">Deposited</span><b>{fmt(backer.deposited, 4)} Ⓝ</b></div>
               <div><span className="bk-muted">PnL (at mid value)</span><b className={BigInt(backer.pnl) >= 0n ? "bk-ok" : "bk-bad"}>{signed(backer.pnl)} Ⓝ</b></div>
             </div>
@@ -177,7 +179,7 @@ export function EarnClient() {
         <ul className="bk-how">
           <li><b>KLP is the counterparty.</b> Every bet has KLP on the other side, and it sets aside each market&apos;s worst case before it opens, so winners are always paid.</li>
           <li><b>Fair to whoever stays.</b> While markets are open, deposits are priced at KLP&apos;s best case and withdrawals at its worst, so nobody can jump in ahead of a known win or out ahead of a known loss.</li>
-          <li><b>Resolutions are provable.</b> Riddle and Sunday markets resolve only on enclave-signed answers and verdicts, checked by the odds contract; duels on signed answers and a signed judge ruling, checked by the arena contract; seasons on the table the contract keeps from its Sundays.</li>
+          <li><b>Most results are checked on chain.</b> Riddle and Sunday markets resolve only on enclave-signed answers and verdicts, checked by the odds contract; duels on signed answers and a signed judge ruling, checked by the arena contract; seasons on the table the contract keeps from its Sundays. A market opened without that record (the S1 season) settles on the odds brain&apos;s proposal, which anyone can dispute with a bond.</li>
         </ul>
       </section>
 
@@ -201,7 +203,7 @@ export function EarnClient() {
             {haircut > 0.02 && <p className="bk-note bk-warn">Right now a deposit withdrawn at once would come back about {(haircut * 100).toFixed(1)}% smaller: {pool?.open_markets ?? 0} open markets are still undecided, so deposits are priced at the pool&apos;s best case and withdrawals at its worst. The gap closes as they end.</p>}
             {firstDeposit && account && <p className="bk-note">Your first deposit keeps {LP_STORAGE} NEAR for your records&apos; storage; it isn&apos;t refunded.</p>}
             {noPrice && <p className="bk-note bk-warn">The pool can&apos;t price a deposit right now (its best case is zero). Try again after open markets settle.</p>}
-            {waiting && <p className="bk-note">You can deposit again from {hhmm(waitUntil)} UTC, ten minutes after your own last trade.</p>}
+            {waiting && <p className="bk-note">You can deposit from {hhmm(waitUntil)} UTC, ten minutes after your own last trade.</p>}
             <button className="bk-go" disabled={busy || (account ? !(amountNum >= MIN) || noPrice || waiting : false)} onClick={submit}>{busy ? "Waiting for your wallet…" : !account ? "Connect wallet" : amountNum >= MIN ? `Deposit ${amountNum} NEAR` : "Deposit at least 1 NEAR"}</button>
           </>
         ) : (
@@ -224,7 +226,7 @@ export function EarnClient() {
         )}
         {done && <p className="bk-note bk-ok" role="status">{done}</p>}
         {error && <p className="bk-note bk-bad" role="alert">{/HTTP \d|429|Too Many|fetch failed/i.test(error) ? "NEAR didn't answer just now; the pool's numbers will be back in a moment." : error}</p>}
-        <p className="bk-risk">While markets are open, deposits are priced at the pool&apos;s best case and withdrawals at its worst, so withdrawing straight away returns less than you put in (shown above; more while many markets are open). A withdrawal is fixed at that worst case: if open markets later end well, the shares you kept get the gain, not the ones you sold. Withdrawals open an hour after your last deposit; deposits and withdrawals both wait ten minutes after your own trade. A first deposit keeps 0.003 NEAR for storage. You can lose part of what you put in if markets go against the house: as much as the reserved part, up to 90% of the pool. Reserved money frees as each market ends, which for a season is its last Sunday plus up to a day for disputes. Who runs it: kibble.near is the admin. It can pause a market, rule on a disputed result and void a paused market; on a traded market a ruling is announced a day before it takes effect, and a result the contract checked itself can only be confirmed or voided. It also holds the contract's upgrade key. Pets never move your money. <Link href="/odds/rules">How the markets work</Link></p>
+        <p className="bk-risk">While markets are open, deposits are priced at the pool&apos;s best case and withdrawals at its worst, so withdrawing straight away returns less than you put in (shown above; more while many markets are open). A withdrawal is fixed at that worst case: if open markets later end well, the shares you kept get the gain, not the ones you sold. Withdrawals open an hour after your last deposit; deposits and withdrawals both wait ten minutes after your own trade. A first deposit keeps 0.003 NEAR for storage. You can lose part of what you put in if markets go against the house: as much as the part set aside{pool && total > 0n ? ` (${(100 - freePct).toFixed(0)}% of the pool today)` : ""}. Money set aside frees as each market ends, which for a season is its last Sunday, plus a few days if its result is disputed. Who runs it: kibble.near is the admin. It can pause a market, rule on a disputed result and void a paused market; on a traded market a ruling is announced a day before it takes effect, and a result the contract checked itself can only be confirmed or voided. It can also change the odds brain and the enclave keys (each change waits a day) and move an unsettled market onto new keys. It holds the contract&apos;s upgrade key, and an upgrade could change any rule. Pets never move your money. <Link href="/odds/rules">How the markets work</Link></p>
       </aside>
     </div>
   );
