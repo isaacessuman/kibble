@@ -670,7 +670,7 @@ pub struct DuelDrawView {
     pub drawn_at: Option<U64>,
     /// the earliest time it may be drawn: its Odds market's close, if one was registered
     pub not_before: Option<U64>,
-    /// the round this riddle is for (1, or 2 and 3 in a sudden-death duel). A personal duel's (rule 4)
+    /// the round this riddle is for (1, or 2 and 3 in a sudden-death duel). A personal or moods duel's (rule 4, 5)
     /// later round has a seed and no index: its pool follows the rounds before it (`draw::path_pool`),
     /// so `pool`, `root` and `size` are then the duel's first pool's, not the round's
     pub round: u8,
@@ -2761,8 +2761,8 @@ impl Contract {
     /// closes, if one was registered with `hold_duel_draw`): draw a pinned duel's riddle from this block's
     /// randomness. Returns its index in the round's pool. `round` (default 1): a sudden-death duel (rule
     /// 3) draws round 2 and 3 the same way, each in a block after the round before was drawn, from the
-    /// next harder pool (`draw::round_pool`), never a riddle an earlier round drew. A personal duel (rule
-    /// 4) draws only the later round's seed: its pool follows the tied rounds before it (`draw::path_pool`,
+    /// next harder pool (`draw::round_pool`), never a riddle an earlier round drew. A personal or moods duel
+    /// (rule 4, 5) draws only the later round's seed: its pool follows the tied rounds before it (`draw::path_pool`,
     /// ruled after this draw), so its index is worked out from the seed at settlement, and 0 is returned
     /// (its view and event show no pool or index). Drawing a round the duel turns out not to need changes
     /// nothing: settlement takes only the rounds the rule plays.
@@ -2796,7 +2796,7 @@ impl Contract {
             let before = round_draw(duel_id, round - 1).and_then(|d| d.drawn_at).unwrap_or_else(|| env::panic_str(&format!("Draw round {} first", round - 1)));
             // a later block than the round before, so that draw's transaction can't know this seed either
             require!(now > before, "Draw in a block after the round before");
-            let d = if rule == Some(RULE_PERSONAL) {
+            let d = if matches!(rule, Some(RULE_PERSONAL) | Some(RULE_MOODS)) {
                 // rule 4: the round's pool follows how the rounds before it were tied, which the judges rule
                 // after this draw, so only the seed is drawn; settlement works out the riddle (draw::path_pool)
                 DuelDraw { pools: first.pools, pool: first.pool, seed: Some(signed::hex(&seed)), index: None, drawn_at: Some(now) }

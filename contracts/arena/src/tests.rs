@@ -3940,8 +3940,11 @@ mod signed_duels {
             let r1 = play_mood(&c, id, 1, &[], true, false, m, wrong);
             refused(|| { let _ = settle_rounds(&mut c, id, vec![r1]); }, "mood this round's seed gives it");
         }
-        // both right in round 1, then round 2 in its own seed's moods: only A right
+        // both right in round 1, then round 2 in its own seed's moods: only A right. Its draw is only a seed,
+        // as for rule 4: the pool follows the tied rounds
         draw_round(&mut c, id, 2, 3_000, 112);
+        let v = c.duel_round_draws(id)[1].clone();
+        assert_eq!((v.index, v.seed.is_some()), (None, true));
         let rounds = vec![play_as(&c, id, 1, &[], true, true, m), play_as(&c, id, 2, &[(true, true)], true, false, m)];
         assert!(matches!(settle_rounds(&mut c, id, rounds), PromiseOrValue::Promise(_)));
         let d = c.get_duel(id).unwrap();

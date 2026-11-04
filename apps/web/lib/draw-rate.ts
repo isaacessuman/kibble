@@ -28,8 +28,10 @@ export const drawStats = () =>
     for (const t of ts) {
       if (!t.rounds?.length || !t.pets?.a || !t.pets?.b) continue;
       const tier = duelTier(t.pets.a.level) === duelTier(t.pets.b.level);
-      // with moods (rule 5) two pets of one size and personality no longer answer alike: all "mixed"
-      const tally = (t.rule ?? 0) >= 4 ? out.personal[tier && t.rule === 4 && t.minds?.a === t.minds?.b ? "same" : "mixed"] : out[tier ? "same" : "mixed"];
+      // rule 4: "same" is one size and one personality (they answer alike); rule 5 (moods): one size, whatever
+      // the personalities, since one model in two moods still ties most rounds (measured ~80%)
+      const same = tier && (t.rule === 5 || t.minds?.a === t.minds?.b);
+      const tally = (t.rule ?? 0) >= 4 ? out.personal[same ? "same" : "mixed"] : out[tier ? "same" : "mixed"];
       tally.duels++;
       if (t.referee?.winner === "draw") tally.draws++;
     }

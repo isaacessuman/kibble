@@ -307,7 +307,7 @@ const contentOf = (responseText) => JSON.parse(responseText).choices[0].message.
 async function judgedDuel(id, seed, duel) {
   const chainWinner = duel.winner;
   const pins = await tryView(ARENA, "duel_signers", { duel_id: Number(id) });
-  if (!pins || ![2, 3, 4].includes(pins.rule)) return null;
+  if (!pins || ![2, 3, 4, 5].includes(pins.rule)) return null;
   const t = (await fetch(`${SITE}/api/duel/${id}`).then((r) => r.json()).catch(() => null))?.transcript?.signed;
   if (pins.rule >= 3) return suddenDeath(id, duel, pins, t);
   if (!t?.verdict || !t.answers) return `duel ${id}: its signed calls aren't published`;
@@ -354,7 +354,6 @@ async function suddenDeath(id, duel, pins, t) {
     if (!c0?.seed || c0.seed !== r.draw.seed) return `duel ${id}: round ${n}'s draw isn't the chain's`;
     let c = c0;
     if (personal && n > 1) {
-      if (c0.index !== null) return `duel ${id}: round ${n} of a personal duel should be drawn as a seed only`;
       const set = await tryView(ARENA, "pool_set", { version: c0.pools_version });
       if (!set) return `duel ${id}: the arena shows no pool set ${c0.pools_version}`;
       const pool = pathPool(played[0].pool, flags);

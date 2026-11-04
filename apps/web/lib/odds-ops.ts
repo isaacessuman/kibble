@@ -22,6 +22,7 @@ import { askPanel } from "./signed-match";
 import { bracketPools, commitPending, drawBracketRiddles, dropBracketPools, dropBracketRiddles, tournamentMarketOf, tournamentOf, weekMarket, weekOf } from "./tournament";
 import { pickRiddle, type Riddle } from "./riddles";
 import { drawStats, measuredDraw } from "./draw-rate";
+import { duelTier } from "./signed-rules";
 import { RIDDLE_DAY_DIFFICULTY, depthB, duelOpening, duelOpening3, type DuelElo, riddleOpening, seasonOpening, stakeOf, sundayOpening, sundayOpeningRandomSeats, tiltedB } from "./opening-odds";
 import { SEASONS, restBefore, restOverlapping, seasonCrownKey, seasonMarket, seasonOfSunday, standings, sundays, type SeasonCrown } from "./season";
 import { checkAlerts } from "./odds-alerts";
@@ -843,10 +844,13 @@ export async function duelPrices(petA: PetView, petB: PetView, elo: DuelElo | un
   const personal = await arenaPersonal().catch(() => false);
   if (!draw) return duelOpening(petA.level, petB.level, elo, personal);
   const st = await drawStats().catch(() => null);
-  // with moods (rule 5) one personality no longer means one answer
+  // rule 4: one size and one personality answer alike; rule 5 (moods): one size still ties most rounds, since
+  // one model in two moods split only 13-22% of rounds when measured, so three ties (a draw) is about half
   const moods = personal && (await arenaMoods().catch(() => false));
-  const mind = personal ? { sameMind: !moods && petA.personality_id === petB.personality_id } : undefined;
-  return duelOpening3(petA.level, petB.level, elo, st ? (m: number) => measuredDraw(st, petA.level, petB.level, m, mind) : undefined, personal);
+  const sameSize = duelTier(petA.level) === duelTier(petB.level);
+  const mind = personal ? { sameMind: moods ? true : petA.personality_id === petB.personality_id } : undefined;
+  const floor = moods && sameSize ? 0.5 : 0;
+  return duelOpening3(petA.level, petB.level, elo, st ? (m: number) => measuredDraw(st, petA.level, petB.level, Math.max(m, floor), mind) : floor ? () => floor : undefined, personal);
 }
 /** The arena's measured draw rate for this pairing (lib/draw-rate.ts), or none when the duels can't be read. */
 const drawFrom = async (la: number, lb: number) => {

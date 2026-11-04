@@ -35,7 +35,7 @@ export async function GET(req: Request) {
     const [pool, backer, depositShares, withdrawNear, withdrawGross, unlock, house, exposure] = parts.map((p) => (p.status === "fulfilled" ? p.value : null)) as [Awaited<ReturnType<typeof poolInfo>> | null, Awaited<ReturnType<typeof backerOf>> | null, string | null, string | null, string | null, Awaited<ReturnType<typeof lpUnlockAt>> | null, Awaited<ReturnType<typeof backerOf>> | null, Awaited<ReturnType<typeof poolExposure>> | null];
     // without the pool itself nothing else means anything: say so, so the page shows "unavailable", not zeros
     if (!pool) return NextResponse.json({ error: "NEAR didn't answer just now; the pool's numbers will be back in a moment" }, { status: 503, headers: { "Cache-Control": "no-store" } });
-    return NextResponse.json({ pool, backer, depositShares, withdrawNear, withdrawGross, unlock, houseShare: house?.share_ppm ?? 0, exposure: exposure ?? null }, { headers: { "Cache-Control": "no-store" } });
+    return NextResponse.json({ pool, backer, depositShares, withdrawNear, withdrawGross, unlock, houseShare: parts[6].status === "fulfilled" ? (house?.share_ppm ?? 0) : null, exposure: exposure ?? null }, { headers: { "Cache-Control": "no-store" } });
   } catch (e) {
     return NextResponse.json({ error: e instanceof Error ? e.message.slice(0, 160) : "The pool did not answer" }, { status: 502 });
   }

@@ -72,7 +72,7 @@ export function ProofStory({ duelId, names, steps, signed, settled, note, pets, 
         setChecks((x) => ({ ...x, [st.key]: c }));
       }
       if (draws.length) {
-        const ds = await checkDraws(duelId, draws).catch((e: unknown) => draws.map((d) => ({ round: d.round, ok: false, why: e instanceof Error ? e.message : "could not check" })));
+        const ds = await checkDraws(duelId, draws, "", (pins.rule ?? 1) >= 4).catch((e: unknown) => draws.map((d) => ({ round: d.round, ok: false, why: e instanceof Error ? e.message : "could not check" })));
         setDrawChecks(Object.fromEntries(ds.map((d) => [d.round, d])));
       }
     } catch (e) {

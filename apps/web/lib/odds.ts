@@ -304,20 +304,25 @@ export const ARENA_ACCOUNT = ARENA;
 
 /** What each unsettled market holds back from the pool, for the Earn page (Isaac's picks 4 Nov): its
     question, the most it can take (`max_house_loss`, set aside when it opened), when it closes, and how its
-    result is decided: checked on chain (a signed bracket, a season's table, signed riddle judges or the
-    arena's duel) or proposed by the odds brain, which anyone can dispute. Read from `unsettled` and
-    `upgrade_10(market)`. */
+    result is decided: checked on chain (a signed bracket, a season's table, a riddle's signed verdict:
+    the contract then marks it checked and the admin can only confirm or void it) or not (the arena's duel
+    result, or the odds brain's proposal: on a dispute the admin may rule any outcome). Read from
+    `unsettled` and `upgrade_10(market)`; a market whose rules can't be read fails the whole list, so a
+    label is never guessed. */
 export type Exposure = { id: string; kind: MarketKind["kind"]; question: string; reserve: string; close_at: string; trading: boolean; checked: boolean; how: string };
 export const poolExposure = () => cached("odds:exposure", 30_000, async (): Promise<Exposure[]> => {
   const list = ((await view<Market[]>("unsettled", { limit: 100 })) ?? []).filter((m) => m.status === "open");
   type U10 = { market?: { pet_answer?: unknown; riddle_judges?: unknown[] | null; judges?: unknown[] | null; bracket?: unknown | null; season?: unknown | null } | null };
   return Promise.all(list.map(async (m): Promise<Exposure> => {
-    const u = await view<U10>("upgrade_10", { market_id: m.id }).catch(() => null);
+    const u = m.kind.kind === "duel" ? null : await view<U10>("upgrade_10", { market_id: m.id });
     const s = u?.market ?? null;
     const signedRiddle = !!s && (!!s.pet_answer || (s.riddle_judges ?? []).some(Boolean));
     const [checked, how] =
-      m.kind.kind === "duel" ? [true, "the arena's signed result"]
-      : m.kind.kind === "riddle" ? (signedRiddle ? [true, "signed answers and judges"] : [false, "the odds brain's proposal"])
+      // the arena's result is proposed like any other and not marked checked (settle_from_duel)
+      m.kind.kind === "duel" ? [false, "the arena's result"]
+      // every riddle needs the referee's signed verdict (resolve_riddle refuses the brain's word); before
+      // upgrade 10 the pet's reply inside it was relayed by the odds brain
+      : m.kind.kind === "riddle" ? [true, signedRiddle ? "signed answers and judges" : "the referee's signed verdict"]
       : m.kind.kind === "tournament" ? (s?.bracket ? [true, "the signed bracket"] : [false, "the odds brain's proposal"])
       : s?.season ? [true, "the table of its Sundays"] : [false, "the odds brain's proposal"];
     return { id: m.id, kind: m.kind.kind, question: m.question, reserve: m.max_house_loss, close_at: m.close_at, trading: m.open, checked, how };

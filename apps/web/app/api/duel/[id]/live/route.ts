@@ -95,7 +95,8 @@ async function read(id: number): Promise<DuelLive | null> {
     const d = draws[r - 1];
     if (!d?.seed) break;
     // a personal duel's later round: the pool its tied rounds lead to, and that pool's pick from the seed
-    const draw = personal && r > 1 && d.index === null
+    // a personal or moods duel's later round follows its tied rounds, whatever index the chain stored
+    const draw = personal && r > 1
       ? played.length === r - 1 ? await poolSet(d.pools_version).then((set) => { const p = pathPick(played, d.seed!, set.sizes); return { ...d, ...p, root: set.roots[p.pool], size: set.sizes[p.pool] }; }).catch(() => null) : null
       : d;
     if (!draw || draw.index === null) break;

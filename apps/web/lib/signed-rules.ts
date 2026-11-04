@@ -95,9 +95,10 @@ type RiddleText = { text: string; answer: string; accepted: string[] };
     other: keep the key order and the values as they are. With `personality` (a personal duel, arena rule
     4) it is `signed::pet_request_as`: PET_DUEL_PROMPT and {market, personality, pet, riddle}; with `mood`
     too (rule 5) `signed::pet_request_in`: PET_MOOD_PROMPT and {market, mood, personality, pet, riddle}. */
-export function petAnswerRequest(model: string, market: string, pet: string, riddle: string, personality?: string, mood?: string) {
+export function petAnswerRequest(model: string, market: string, pet: string, riddle: string, personality?: string, mood?: string, systemPrompt?: string) {
   const question = personality === undefined ? { market, pet, riddle } : mood === undefined ? { market, personality, pet, riddle } : { market, mood, personality, pet, riddle };
-  const system = personality === undefined ? PET_ANSWER_PROMPT : mood === undefined ? PET_DUEL_PROMPT : PET_MOOD_PROMPT;
+  // the prompt the pinned signer was registered with, when given (the contract checks only its hash)
+  const system = systemPrompt ?? (personality === undefined ? PET_ANSWER_PROMPT : mood === undefined ? PET_DUEL_PROMPT : PET_MOOD_PROMPT);
   return {
     model,
     messages: [{ role: "system", content: system }, { role: "user", content: JSON.stringify(question) }],

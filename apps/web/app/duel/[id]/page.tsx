@@ -68,7 +68,7 @@ async function checkDraw(duelId: number, t: DuelTranscript): Promise<DrawCheck> 
     let inOrder = true;
     for (const r of sd.rounds) {
       const c0 = chainRounds.find((x) => x.round === r.round);
-      const c = personal && r.round > 1 && c0?.seed && c0.index === null && played.length === r.round - 1
+      const c = personal && r.round > 1 && c0?.seed && played.length === r.round - 1
         ? await poolSet(c0.pools_version).then((set) => { const p = pathPick(played, c0.seed!, set.sizes); return { ...c0, ...p, root: set.roots[p.pool], size: set.sizes[p.pool] }; }).catch(() => undefined)
         : c0;
       const taken = chainRounds.filter((x) => (x.round ?? 1) < r.round && x.pool === r.draw.pool).map((x) => x.index ?? -1);

@@ -106,9 +106,13 @@ function checkPinned(signer: PinnedSigner, prompt: string, what: string) {
     signed by the pet-answer enclave the market opened with. The answer is the reply's content as signed.
     With `personality` (a personal duel, arena rule 4) it answers as that personality (PET_DUEL_PROMPT). */
 export async function signedPetAnswer(signer: PinnedSigner, market: string, pet: string, riddle: string, personality?: string, mood?: string): Promise<AnswerProof> {
-  const [prompt, what] = personality === undefined ? [PET_ANSWER_PROMPT, "pet-answer"] : mood === undefined ? [PET_DUEL_PROMPT, "in-character pet-answer"] : [PET_MOOD_PROMPT, "in-character pet-answer with moods"];
-  checkPinned(signer, prompt, what);
-  const { value, proof } = await signedCall(petAnswerRequest(signer.model, market, pet, riddle, personality, mood), readContent, "the pet");
+  // the question's shape follows the duel's rule; the system prompt is whichever one the pinned signer was
+  // registered with (the contract checks only its hash). While the answer keys switch one by one, a duel can
+  // pin a plain rule with a newer key: it is then asked {market, pet, riddle} under that key's prompt.
+  const want = personality === undefined ? PET_ANSWER_PROMPT : mood === undefined ? PET_DUEL_PROMPT : PET_MOOD_PROMPT;
+  const prompt = [want, PET_ANSWER_PROMPT, PET_DUEL_PROMPT, PET_MOOD_PROMPT].find((p) => sha256hex(p) === signer.prompt_sha256);
+  if (!prompt) checkPinned(signer, want, "pet-answer");
+  const { value, proof } = await signedCall(petAnswerRequest(signer.model, market, pet, riddle, personality, mood, prompt), readContent, "the pet");
   if (proof.signing_address !== signer.address.toLowerCase()) throw new Error("the pet's answer was signed by another enclave than the one pinned for this market");
   return { ...proof, market, pet, answer: value };
 }

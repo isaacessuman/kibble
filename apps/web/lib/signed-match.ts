@@ -159,8 +159,15 @@ async function playSigned(
   m: { slot: string; a: string; b: string; signerA: PinnedSigner; signerB: PinnedSigner; referee: PinnedSigner; riddle: RiddleReveal; answerKey: (pet: string) => string; verdictKey: string; panel?: Panel; minds?: { a: string; b: string }; moods?: { a: string; b: string } },
 ): Promise<Played> {
   const { keep, sign, retry } = deps;
+  // a kept answer counts only if it was asked this very question (riddle, personality, mood): one asked
+  // with other bytes would fail settlement on every pass, so it is asked again instead
+  const askedThis = (p: AnswerProof, mind?: string, mood?: string) => {
+    let q: Record<string, unknown> | null = null;
+    try { q = JSON.parse((JSON.parse(p.request_text) as { messages: Array<{ content: string }> }).messages[1].content); } catch { return true; }
+    return !!q && q.riddle === m.riddle.text && q.personality === mind && q.mood === mood;
+  };
   const answer = (pet: string, signer: PinnedSigner, mind?: string, mood?: string) =>
-    once<AnswerProof>(keep, m.answerKey(pet), (p) => p.pet === pet && p.market === m.slot && typeof p.answer === "string" && !!p.signature, () => withRetry(() => sign.answer(signer, m.slot, pet, m.riddle.text, mind, mood), retry));
+    once<AnswerProof>(keep, m.answerKey(pet), (p) => p.pet === pet && p.market === m.slot && typeof p.answer === "string" && !!p.signature && askedThis(p, mind, mood), () => withRetry(() => sign.answer(signer, m.slot, pet, m.riddle.text, mind, mood), retry));
   // both answers are asked even when one fails, so the one that came back is kept for the next run
   const [ra, rb] = await Promise.allSettled([answer(m.a, m.signerA, m.minds?.a, m.moods?.a), answer(m.b, m.signerB, m.minds?.b, m.moods?.b)]);
   if (ra.status === "rejected") throw ra.reason;
