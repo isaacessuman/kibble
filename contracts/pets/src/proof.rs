@@ -9,6 +9,12 @@
 //! - Tournament prizes and Sunday sponsorships go only to the winner Kibble Odds finalized for that
 //!   week (`check_champion`), read across contracts from odds.<root>.
 //! - Config changes wait a day in the open (`ConfigNext`), like the Odds brain.
+//! - Since the 4 Nov forensic follow-up the contract checks the enclave's signature on every charged
+//!   thought itself (`check_thought_signature`): it rebuilds the signed text from the model, the request
+//!   hash it records as `prompt_root` and the reply's hash, requires its sha256 to be the receipt, and
+//!   recovers the signing key with `ecrecover`. A thought can't be charged without a signature that
+//!   recovers; whether that key is one the admin registered for the model (`set_enclave_signers`, from
+//!   NEAR AI Cloud's attestation) is recorded with it, in the `thought` event and `thought_check_of`.
 //!
 //! All state is in side maps keyed by `StorageKey`, so no migration is needed.
 
@@ -149,3 +155,81 @@ pub(crate) fn config_next() -> LookupMap<u8, (Config, u64)> {
 
 /// How long a config change (brain, fees, base URL, admin) waits before it can be applied.
 pub const CONFIG_LOCK_NS: u64 = NANOS_PER_DAY;
+
+// ---------------------------------------------------------------- the enclave's signature, on chain
+
+fn unhex(s: &str) -> Option<Vec<u8>> {
+    let s = s.strip_prefix("0x").unwrap_or(s);
+    if s.len() % 2 != 0 {
+        return None;
+    }
+    let d = |c: u8| match c {
+        b'0'..=b'9' => Some(c - b'0'),
+        b'a'..=b'f' => Some(c - b'a' + 10),
+        b'A'..=b'F' => Some(c - b'A' + 10),
+        _ => None,
+    };
+    s.as_bytes().chunks(2).map(|p| Some(d(p[0])? << 4 | d(p[1])?)).collect()
+}
+
+pub fn hex(bytes: &[u8]) -> String {
+    bytes.iter().map(|b| format!("{:02x}", b)).collect()
+}
+
+/// The lowercase 0x address that signed `text` the EIP-191 way (NEAR AI Cloud's ecdsa signatures), if
+/// the signature is well formed (the arena checks its judges the same way: arena/src/signed.rs).
+pub fn eth_signer(text: &[u8], signature: &str) -> Option<String> {
+    let sig = unhex(signature)?;
+    if sig.len() != 65 {
+        return None;
+    }
+    let v = if sig[64] >= 27 { sig[64] - 27 } else { sig[64] };
+    if v > 1 {
+        return None;
+    }
+    let mut msg = format!("\x19Ethereum Signed Message:\n{}", text.len()).into_bytes();
+    msg.extend_from_slice(text);
+    let digest = env::keccak256_array(&msg);
+    let pubkey = env::ecrecover(&digest, &sig[..64], v, false)?;
+    let addr = env::keccak256_array(pubkey);
+    Some(format!("0x{}", hex(&addr[12..])))
+}
+
+/// What the contract checked of a pet's last charged thought.
+#[near(serializers = [borsh, json])]
+#[derive(Clone, Debug, PartialEq)]
+pub struct ThoughtCheck {
+    pub chat_id: String,
+    /// the model as the enclave signed it, and the key that signed
+    pub model: String,
+    pub signer: String,
+    /// whether that key is one registered for the model (`set_enclave_signers`)
+    pub registered: bool,
+    pub at: U64,
+}
+
+pub(crate) fn signers_book() -> LookupMap<String, Vec<String>> {
+    LookupMap::new(StorageKey::EnclaveSigners)
+}
+pub(crate) fn checks_book() -> LookupMap<TokenId, ThoughtCheck> {
+    LookupMap::new(StorageKey::ThoughtChecks)
+}
+
+/// The signed text is "<model>:<sha256 request>:<sha256 response>"; its sha256 must be `receipt` and its
+/// request hash `prompt_root` (the exact request the contract records). Returns the key that signed it
+/// and whether it is registered for the model.
+pub fn check_thought_signature(model: &str, prompt_root: &str, response_sha256: &str, signature: &str, receipt: &str) -> Result<(String, bool), String> {
+    if model.is_empty() || model.len() > 128 || model.contains(':') {
+        return Err("model must be the model id the enclave signed".into());
+    }
+    if !is_hex(response_sha256, 64) {
+        return Err("response_sha256 must be 64 lowercase hex characters".into());
+    }
+    let text = format!("{}:{}:{}", model, prompt_root, response_sha256);
+    if hex(&env::sha256_array(text.as_bytes())) != receipt {
+        return Err("The receipt is not the sha256 of <model>:<prompt_root>:<response_sha256>".into());
+    }
+    let signer = eth_signer(text.as_bytes(), signature).ok_or("The enclave's signature does not recover to a key")?;
+    let registered = signers_book().get(model).map(|v| v.contains(&signer)).unwrap_or(false);
+    Ok((signer, registered))
+}

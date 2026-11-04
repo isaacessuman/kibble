@@ -168,6 +168,10 @@ enum StorageKey {
     OrdersPaused,
     /// v18: what a pet gave from its bowl to other pets today (day, total), for the daily cap.
     GiftDay,
+    /// 4 Nov: the enclave keys registered per model, and what the contract checked of each pet's last
+    /// charged thought (see `proof::check_thought_signature`).
+    EnclaveSigners,
+    ThoughtChecks,
 }
 
 /// State layout before `feeders` existed (v2).
@@ -1051,10 +1055,24 @@ impl Contract {
         chat_id: String,
         thinker: Option<TokenId>,
         memory_cid: Option<String>,
+        model: Option<String>,
+        response_sha256: Option<String>,
+        signature: Option<String>,
     ) -> PetView {
         self.assert_brain();
         require!(proof::is_hex(&receipt, 64), "receipt must be the sha256 (64 lowercase hex) of the enclave's signed text");
         require!(proof::is_chat_id(&chat_id), "chat_id must be the enclave's chat completion id");
+        // the enclave's signature, checked here (4 Nov): the request it signed is the prompt_root recorded below
+        let prompt_signed = prompt_root.clone().unwrap_or_else(|| env::panic_str("A charge names the request the enclave signed: prompt_root"));
+        let signed_model = model.unwrap_or_else(|| env::panic_str("A charge carries the enclave's signature: model, response_sha256 and signature"));
+        let (signer, registered) = proof::check_thought_signature(
+            &signed_model,
+            &prompt_signed,
+            response_sha256.as_deref().unwrap_or(""),
+            signature.as_deref().unwrap_or(""),
+            &receipt,
+        )
+        .unwrap_or_else(|e| env::panic_str(&e));
         let thinker = thinker.unwrap_or_else(|| pet_id.clone());
         let level = self.pets.get(&thinker).expect("No such pet").level;
         let price = thought_price(level);
@@ -1112,10 +1130,14 @@ impl Contract {
             self.prompt_roots.insert(thinker.clone(), root);
         }
         let model = self.prompts.get(&format!("model:{}", thought_tier(level))).cloned();
+        let mut checks = proof::checks_book();
+        checks.insert(thinker.clone(), proof::ThoughtCheck { chat_id: chat_id.clone(), model: signed_model.clone(), signer: signer.clone(), registered, at: U64(now) });
+        checks.flush();
         log!("EVENT_JSON:{}", serde_json::json!({"standard":"kibble","version":"1.0.0","event":"thought","data":{
             "pet_id": pet_id, "thinker": thinker, "cost": U128(charged), "tier": thought_tier(level), "model": model,
             "receipt": receipt, "chat_id": chat_id, "prompt_root": prompt_root,
             "memory_root": memory_root, "prev_root": prev_root, "memory_cid": memory_cid,
+            "signed_model": signed_model, "response_sha256": response_sha256, "signer": signer, "signer_registered": registered,
         }}).to_string());
         let view = self.view_of(&pet_id, now);
         self.refresh_extra(&pet_id);
@@ -1123,6 +1145,34 @@ impl Contract {
             self.refresh_extra(&thinker);
         }
         view
+    }
+
+    /// What the contract checked of a pet's last charged thought: the model the enclave signed, the key
+    /// that signed it, and whether that key is registered for the model.
+    pub fn thought_check_of(&self, pet_id: TokenId) -> Option<proof::ThoughtCheck> {
+        proof::checks_book().get(&pet_id).cloned()
+    }
+
+    /// The enclave keys registered for a model (lowercase 0x addresses).
+    pub fn enclave_signers(&self, model: String) -> Vec<String> {
+        proof::signers_book().get(&model).cloned().unwrap_or_default()
+    }
+
+    /// Admin: the enclave keys NEAR AI Cloud attests for `model` (its attestation report's signing
+    /// addresses), replacing the list. Up to 8. A thought signed by another key is still charged when its
+    /// signature recovers, but is recorded as not registered.
+    pub fn set_enclave_signers(&mut self, model: String, signers: Vec<String>) {
+        self.assert_admin();
+        require!(!model.is_empty() && model.len() <= 128 && !model.contains(':'), "model must be a model id");
+        require!(signers.len() <= 8, "At most 8 keys a model");
+        let signers: Vec<String> = signers.into_iter().map(|a| a.to_lowercase()).collect();
+        for a in &signers {
+            require!(a.len() == 42 && a.starts_with("0x") && proof::is_hex(&a[2..], 40), "A key is a 0x address of 40 hex characters");
+        }
+        log!("EVENT_JSON:{}", serde_json::json!({"standard":"kibble","version":"1.0.0","event":"enclave_signers","data":{"model":model,"signers":signers}}).to_string());
+        let mut book = proof::signers_book();
+        if signers.is_empty() { book.remove(&model); } else { book.insert(model, signers); }
+        book.flush();
     }
 
     /// What a thought costs at a level, in yoctoNEAR (the price `charge_inference` requires).

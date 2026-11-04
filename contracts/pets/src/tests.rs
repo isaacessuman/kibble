@@ -67,20 +67,32 @@ fn grant(c: &mut Contract, id: &TokenId, total: u32) {
 }
 
 /// A receipt as the app sends it: sha256 (hex) of the enclave's signed text.
-const RECEIPT: &str = "5f1d8a2c9e0b7d3f4a6c8e1b2d3f4a5c6e7d8f9a0b1c2d3e4f5a6b7c8d9e0f1a";
+const RECEIPT: &str = "a96793c6bdb1a1fa3b22b9ca8023b4c5d657291a6b788c2d2d1585d3812c3a62";
+/// A real enclave-style signature over "<SIG_MODEL>:<SIG_REQ>:<SIG_RESP>" (EIP-191, test key 0x11…11,
+/// address SIG_ADDR), whose sha256 is RECEIPT; SIG_OTHER is the same text signed by test key 0x22…22.
+const SIG_MODEL: &str = "Qwen/Qwen3-Test";
+const SIG_REQ: &str = "6b5eacc80f13368f01e2107935c6adaccd58cda3a709cc2faebe29c016ab8962";
+const SIG_RESP: &str = "79125cf4b8dd0c47e86a3efe460c702a114d36425f5007d93dba5e8d26374f7c";
+const SIG: &str = "0xd3f3256fcf5c74e1978638d11d986d4075a72efbb56fc38c40dd6516ea06d54f36dcf0ac675d55486beb9835d574e7284705d636e20375fa6b2ccd7ad5cf2e381b";
+const SIG_ADDR: &str = "0x19e7e376e7c213b7e7e7e46cc70a5dd086daff2a";
+const SIG_OTHER: &str = "0x20d8bf45e676bc3c6df053ef64f3f9de19042070c0074cdea5b5e905820000a4795a823c473e55c316b4db751d3dd60d211db0d6d9d9c8d829706f78b418156b1b";
+const SIG_OTHER_ADDR: &str = "0x1563915e194d8cfba1943570603f7606a3115508";
 /// What a thought costs at level 1 (lib/pets.ts THOUGHT_TIERS: 0.0012 NEAR).
 const L1: u128 = 1_200_000_000_000_000_000_000;
 /// A 64-hex root, different for every `n`.
 fn hex64(n: u8) -> String { format!("{:02x}", n).repeat(32) }
 /// One thought by the brain at the pet's own tier price, as the app charges it.
 fn think(c: &mut Contract, id: &TokenId) -> PetView {
+    // each charge is its own transaction on chain (its own log budget)
+    let (who, ts) = (env::predecessor_account_id(), env::block_timestamp());
+    testing_env!(ctx(who, 0, ts).build());
     let price = thought_price(c.get_pet(id.clone()).unwrap().level);
-    c.charge_inference(id.clone(), U128(price), None, None, RECEIPT.into(), "chatcmpl-test".into(), None, None)
+    c.charge_inference(id.clone(), U128(price), None, Some(SIG_REQ.into()), RECEIPT.into(), "chatcmpl-test".into(), None, None, Some(SIG_MODEL.into()), Some(SIG_RESP.into()), Some(SIG.into()))
 }
 /// A thought that commits a diary root (and a prompt root).
 fn think_root(c: &mut Contract, id: &TokenId, memory: &str, prompt: Option<&str>) -> PetView {
     let price = thought_price(c.get_pet(id.clone()).unwrap().level);
-    c.charge_inference(id.clone(), U128(price), Some(memory.into()), prompt.map(|p| p.into()), RECEIPT.into(), "chatcmpl-test".into(), None, None)
+    c.charge_inference(id.clone(), U128(price), Some(memory.into()), Some(SIG_REQ.into()), RECEIPT.into(), "chatcmpl-test".into(), None, None, Some(SIG_MODEL.into()), Some(SIG_RESP.into()), Some(SIG.into()))
 }
 /// Sunday 1 Nov 2026 10:00 UTC (2026-W44), in ns.
 const W44_NS: u64 = 1_793_527_200_000_000_000;
@@ -306,7 +318,7 @@ fn the_brain_cannot_name_its_own_price() {
     let mut c = setup();
     let id = mint_for(&mut c, alice(), NEAR);
     testing_env!(ctx(brain(), 0, DAY + 1).build());
-    c.charge_inference(id, U128(daily_cap(1)), None, None, RECEIPT.into(), "chatcmpl-1".into(), None, None);
+    c.charge_inference(id, U128(daily_cap(1)), None, Some(SIG_REQ.into()), RECEIPT.into(), "chatcmpl-1".into(), None, None, Some(SIG_MODEL.into()), Some(SIG_RESP.into()), Some(SIG.into()));
 }
 
 #[test]
@@ -766,11 +778,12 @@ fn a_thought_commits_the_prompt_root_too() {
     let mut c = setup();
     let id = mint_for(&mut c, alice(), NEAR);
     testing_env!(ctx(brain(), 0, DAY + 1).build());
+    // the prompt root is the request the enclave signed (checked against its signature since 4 Nov)
     let v = think_root(&mut c, &id, &hex64(1), Some(&hex64(2)));
-    assert_eq!(v.prompt_root, Some(hex64(2)));
-    assert_eq!(c.prompt_root_of(id.clone()), Some(hex64(2)));
+    assert_eq!(v.prompt_root, Some(SIG_REQ.to_string()));
+    assert_eq!(c.prompt_root_of(id.clone()), Some(SIG_REQ.to_string()));
     let v = think(&mut c, &id);
-    assert_eq!(v.prompt_root, Some(hex64(2)), "no root given keeps the last one");
+    assert_eq!(v.prompt_root, Some(SIG_REQ.to_string()));
 }
 
 #[test]
@@ -2397,7 +2410,7 @@ fn a_free_charge_is_refused() {
     let mut c = setup();
     let id = mint_for(&mut c, alice(), NEAR);
     testing_env!(ctx(brain(), 0, DAY + 1).build());
-    c.charge_inference(id, U128(0), None, None, RECEIPT.into(), "chatcmpl-1".into(), None, None);
+    c.charge_inference(id, U128(0), None, Some(SIG_REQ.into()), RECEIPT.into(), "chatcmpl-1".into(), None, None, Some(SIG_MODEL.into()), Some(SIG_RESP.into()), Some(SIG.into()));
 }
 
 #[test]
@@ -3253,7 +3266,8 @@ fn a_charge_carries_the_enclaves_receipt_and_the_tiers_model() {
     let thought = logs.iter().find(|l| l.contains("\"event\":\"thought\"")).expect("a thought event");
     assert!(thought.contains(RECEIPT) && thought.contains("chatcmpl-test"), "the receipt and the chat id are in the event");
     assert!(thought.contains("\"model\":\"Qwen/Qwen3.8-27B\"") && thought.contains("\"tier\":\"small\""));
-    assert!(thought.contains(&hex64(4)), "the prompt root (the request body's hash) is in the event");
+    assert!(thought.contains(SIG_REQ), "the prompt root (the request body's hash) is in the event");
+    assert!(thought.contains(SIG_ADDR) && thought.contains(SIG_RESP), "and the key that signed, and the reply's hash");
 }
 
 #[test]
@@ -3262,7 +3276,7 @@ fn a_charge_without_a_receipt_is_refused() {
     let mut c = setup();
     let id = mint_for(&mut c, alice(), NEAR);
     testing_env!(ctx(brain(), 0, DAY + 1).build());
-    c.charge_inference(id, U128(L1), None, None, "not-a-receipt".into(), "chatcmpl-1".into(), None, None);
+    c.charge_inference(id, U128(L1), None, Some(SIG_REQ.into()), "not-a-receipt".into(), "chatcmpl-1".into(), None, None, Some(SIG_MODEL.into()), Some(SIG_RESP.into()), Some(SIG.into()));
 }
 
 #[test]
@@ -3271,7 +3285,7 @@ fn a_charge_names_a_real_chat_id() {
     let mut c = setup();
     let id = mint_for(&mut c, alice(), NEAR);
     testing_env!(ctx(brain(), 0, DAY + 1).build());
-    c.charge_inference(id, U128(L1), None, None, RECEIPT.into(), "has spaces".into(), None, None);
+    c.charge_inference(id, U128(L1), None, Some(SIG_REQ.into()), RECEIPT.into(), "has spaces".into(), None, None, Some(SIG_MODEL.into()), Some(SIG_RESP.into()), Some(SIG.into()));
 }
 
 #[test]
@@ -3303,13 +3317,13 @@ fn a_visit_is_priced_by_the_host_and_commits_the_hosts_diary() {
     grant(&mut c, &host, 2_000);
     let price = thought_price(c.get_pet(host.clone()).unwrap().level);
     let host_before = c.get_pet(host.clone()).unwrap().balance.0;
-    let v = c.charge_inference(visitor.clone(), U128(price), Some(hex64(9)), Some(hex64(8)), RECEIPT.into(), "chatcmpl-v".into(), Some(host.clone()), None);
+    let v = c.charge_inference(visitor.clone(), U128(price), Some(hex64(9)), Some(SIG_REQ.into()), RECEIPT.into(), "chatcmpl-v".into(), Some(host.clone()), None, Some(SIG_MODEL.into()), Some(SIG_RESP.into()), Some(SIG.into()));
     assert_eq!(v.balance.0, NEAR - price, "the visitor pays the host's tier");
     assert_eq!(v.memory_root, None, "the payer's own diary is untouched");
     let h = c.get_pet(host.clone()).unwrap();
     assert_eq!(h.balance.0, host_before);
     assert_eq!(h.memory_root, Some(hex64(9)), "the host's diary root is committed");
-    assert_eq!(h.prompt_root, Some(hex64(8)));
+    assert_eq!(h.prompt_root, Some(SIG_REQ.to_string()));
 }
 
 #[test]
@@ -3325,7 +3339,7 @@ fn a_snapshot_is_recorded_beside_its_root_with_the_root_before_it() {
     testing_env!(ctx(brain(), 0, DAY + 1).build());
     think_root(&mut c, &id, &hex64(1), None);
     let cid = proof::cid_of_root(&hex64(2));
-    let v = c.charge_inference(id.clone(), U128(L1), Some(hex64(2)), None, RECEIPT.into(), "chatcmpl-2".into(), None, Some(cid.clone()));
+    let v = c.charge_inference(id.clone(), U128(L1), Some(hex64(2)), Some(SIG_REQ.into()), RECEIPT.into(), "chatcmpl-2".into(), None, Some(cid.clone()), Some(SIG_MODEL.into()), Some(SIG_RESP.into()), Some(SIG.into()));
     assert_eq!(v.memory_cid, Some(cid.clone()));
     let snap = c.memory_snapshot_of(id.clone()).unwrap();
     assert_eq!((snap.root.as_str(), snap.cid.as_str(), snap.prev_root.clone(), snap.version), (hex64(2).as_str(), cid.as_str(), Some(hex64(1)), 2));
@@ -3343,7 +3357,7 @@ fn a_snapshot_cid_must_name_the_root() {
     let mut c = setup();
     let id = mint_for(&mut c, alice(), NEAR);
     testing_env!(ctx(brain(), 0, DAY + 1).build());
-    c.charge_inference(id, U128(L1), Some(hex64(2)), None, RECEIPT.into(), "chatcmpl-2".into(), None, Some(proof::cid_of_root(&hex64(3))));
+    c.charge_inference(id, U128(L1), Some(hex64(2)), Some(SIG_REQ.into()), RECEIPT.into(), "chatcmpl-2".into(), None, Some(proof::cid_of_root(&hex64(3))), Some(SIG_MODEL.into()), Some(SIG_RESP.into()), Some(SIG.into()));
 }
 
 #[test]
@@ -5296,4 +5310,36 @@ fn a_signature_that_never_came_back_counts_no_nonce() {
     sign(&mut c, alice(), &id, 0, usdc_tx(1));
     let _ = c.on_pocket_signed(id.clone(), U64(0), U64(1), Err(PromiseError::Failed));
     assert_eq!(c.pocket_of(id).next_nonce, 2);
+}
+
+
+// ---------------------------------------------------------------- 4 Nov: the enclave's signature on chain
+
+#[test]
+fn a_thought_is_charged_only_with_the_enclaves_signature_and_its_key_is_recorded() {
+    let mut c = setup();
+    let id = mint_for(&mut c, alice(), NEAR);
+    testing_env!(ctx(brain(), 0, DAY + 1).build());
+    // no signature, a tampered reply hash, another request, or a signature that doesn't recover: refused
+    assert!(panics(&mut c, |c| { testing_env!(ctx(brain(), 0, DAY + 1).build()); c.charge_inference(id.clone(), U128(L1), None, Some(SIG_REQ.into()), RECEIPT.into(), "chatcmpl-s".into(), None, None, None, None, None); }));
+    assert!(panics(&mut c, |c| { testing_env!(ctx(brain(), 0, DAY + 1).build()); c.charge_inference(id.clone(), U128(L1), None, Some(SIG_REQ.into()), RECEIPT.into(), "chatcmpl-s".into(), None, None, Some(SIG_MODEL.into()), Some(hex64(7)), Some(SIG.into())); }));
+    assert!(panics(&mut c, |c| { testing_env!(ctx(brain(), 0, DAY + 1).build()); c.charge_inference(id.clone(), U128(L1), None, Some(hex64(8)), RECEIPT.into(), "chatcmpl-s".into(), None, None, Some(SIG_MODEL.into()), Some(SIG_RESP.into()), Some(SIG.into())); }));
+    assert!(panics(&mut c, |c| { testing_env!(ctx(brain(), 0, DAY + 1).build()); c.charge_inference(id.clone(), U128(L1), None, Some(SIG_REQ.into()), RECEIPT.into(), "chatcmpl-s".into(), None, None, Some(SIG_MODEL.into()), Some(SIG_RESP.into()), Some(format!("0x{}", "00".repeat(65)))); }));
+    // a good one, by a key nobody registered: charged, recorded as not registered
+    testing_env!(ctx(brain(), 0, DAY + 1).build());
+    c.charge_inference(id.clone(), U128(L1), None, Some(SIG_REQ.into()), RECEIPT.into(), "chatcmpl-s".into(), None, None, Some(SIG_MODEL.into()), Some(SIG_RESP.into()), Some(SIG.into()));
+    let chk = c.thought_check_of(id.clone()).unwrap();
+    assert_eq!((chk.signer.as_str(), chk.registered, chk.model.as_str()), (SIG_ADDR, false, SIG_MODEL));
+    // only the admin registers the enclave's keys; then the same signature is a registered one, another key isn't
+    assert!(panics(&mut c, |c| { testing_env!(ctx(brain(), 1, DAY + 2).build()); c.set_enclave_signers(SIG_MODEL.into(), vec![SIG_ADDR.into()]); }));
+    testing_env!(ctx(admin(), 1, DAY + 2).build());
+    c.set_enclave_signers(SIG_MODEL.into(), vec![SIG_ADDR.to_uppercase().replace("0X", "0x")]);
+    assert_eq!(c.enclave_signers(SIG_MODEL.into()), vec![SIG_ADDR.to_string()]);
+    testing_env!(ctx(brain(), 0, DAY + 3).build());
+    c.charge_inference(id.clone(), U128(L1), None, Some(SIG_REQ.into()), RECEIPT.into(), "chatcmpl-s2".into(), None, None, Some(SIG_MODEL.into()), Some(SIG_RESP.into()), Some(SIG.into()));
+    assert!(c.thought_check_of(id.clone()).unwrap().registered);
+    testing_env!(ctx(brain(), 0, DAY + 4).build());
+    c.charge_inference(id.clone(), U128(L1), None, Some(SIG_REQ.into()), RECEIPT.into(), "chatcmpl-s3".into(), None, None, Some(SIG_MODEL.into()), Some(SIG_RESP.into()), Some(SIG_OTHER.into()));
+    let chk = c.thought_check_of(id).unwrap();
+    assert_eq!((chk.signer.as_str(), chk.registered), (SIG_OTHER_ADDR, false));
 }
