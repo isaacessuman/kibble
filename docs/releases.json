@@ -1,8 +1,8 @@
 {
   "pets.kibble.near": {
-    "release": "pets 4 Nov: charge_inference checks the enclave's signature on chain (ecrecover over <model>:<prompt_root>:<response_sha256>, the receipt its sha256), records the signer and whether the admin registered it for the model (set_enclave_signers, thought_check_of); plus the 4 Nov follow-ups (mint paid, name rules, pocket nonce roll-back). Deploy tx 8si4N5pYqpSH2antPBJsvsPLsQLFmVhLDpzfQaNref4a, reproducible build",
-    "code_hash": "3iSDgLE8vP8CEm194BYu9S1pDd531bqa1PifPb4s82M6",
-    "build": "cargo near build reproducible-wasm (sourcescan/cargo-near:0.22.0-rust-1.99.1) at 8ee7448d66458e5dac8af16effae606fa4282e87"
+    "release": "pets 4 Nov: enclave key history (add_enclave_key with the attestation report's sha256, NEARFS CID and transaction; counts a day after it is announced; retire_enclave_key; enclave_keys), on top of the on-chain thought signature check (charge_inference ecrecover, thought_check_of). Deploy tx 853UbTxycVjcYwytJg48s4rWWCUdR1RktZBr3WwbaxZc, reproducible build",
+    "code_hash": "51HRErovZRejhTxRJtdWtkFpmjzNt37z45eDFRnFDu6J",
+    "build": "cargo near build reproducible-wasm (sourcescan/cargo-near:0.22.0-rust-1.99.1) at f75c27cbf69eabc7c727cc0209508b42ca86b2be"
   },
   "arena.kibble.near": {
     "release": "arena 4 Nov follow-up: draw_duel_riddle needs 100 Tgas; cancel_accepted counts from the accept, the betting close and the last drawn riddle, three days once a riddle is drawn; a failed lock of a frozen challenge clears every side record (deploy tx 4Sf9ymLw9eSZTyWo9JxfCdFnqTVnMfFcZpeAx8yRDJ22), reproducible build",
