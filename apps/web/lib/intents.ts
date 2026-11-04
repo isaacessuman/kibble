@@ -36,6 +36,9 @@ const CURATED: Array<{ blockchain: string; symbol: string; label: string }> = [
   { blockchain: "near", symbol: "USDT", label: "USDT on NEAR" },
   { blockchain: "doge", symbol: "DOGE", label: "Dogecoin" },
   { blockchain: "btc", symbol: "BTC", label: "Bitcoin" },
+  // Zcash (4 Nov): native ZEC, from about 0.0014 ZEC; no memo, one deposit address per quote. From a shielded
+  // wallet the deposit shows the amount, not which wallet paid
+  { blockchain: "zec", symbol: "ZEC", label: "Zcash" },
   // USDT on TON and XRP are left out (4 Nov): they share one deposit address with a memo, which feeding,
   // adoption and bets refuse, since every record and /status is keyed by the address
   { blockchain: "tron", symbol: "USDT", label: "USDT on TRON" },

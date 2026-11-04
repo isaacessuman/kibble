@@ -230,7 +230,7 @@ export function ChainDetails({ c, petName, slug, nick, setNick }: { c: ChainAdop
       </div>
       <div className="ad-field">
         <label className="small" htmlFor="refund">Your address on {chain ?? "that chain"}, for a refund if anything fails</label>
-        <input className="input" id="refund" value={c.refundTo} onChange={(e) => c.setRefundTo(e.target.value)} autoComplete="off" spellCheck={false} placeholder={tok?.blockchain === "sol" ? "Your Solana address" : tok?.blockchain === "btc" ? "Your Bitcoin address" : tok?.blockchain === "near" ? "yourname.near" : "0x…"} />
+        <input className="input" id="refund" value={c.refundTo} onChange={(e) => c.setRefundTo(e.target.value)} autoComplete="off" spellCheck={false} placeholder={tok?.blockchain === "sol" ? "Your Solana address" : tok?.blockchain === "btc" ? "Your Bitcoin address" : tok?.blockchain === "zec" ? "Your Zcash address" : tok?.blockchain === "near" ? "yourname.near" : "0x…"} />
       </div>
       <div className="ad-field">
         <label className="small" htmlFor="owner">Your NEAR account <span className="muted">(optional)</span></label>

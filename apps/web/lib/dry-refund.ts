@@ -6,6 +6,7 @@
 const EVM = "0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045"; // a well-known public Ethereum address
 const SOLANA = "So11111111111111111111111111111111111111112"; // the wrapped-SOL mint
 const BITCOIN = "bc1qar0srrr7xfkvy5l643lydnw9re59gtzzwf5mdq"; // a well-known public Bitcoin address
+const ZCASH = "t1VmmGiyjVNeCjxDZzg7vZmd99WyzVby9yC"; // a transparent address 1Click accepts as well formed
 
 // a NEAR account that exists (1Click checks it): the odds contract's own, never refunded to on a dry run
 const NEAR_ACCOUNT = "odds.kibble.near";
@@ -15,7 +16,7 @@ const EVM_CHAINS = new Set(["eth", "base", "arb", "op", "pol", "bsc", "avax", "g
     (the page then asks for any address on that chain). */
 export function dryRefundFor(assetId: string): string | null {
   const a = assetId.toLowerCase();
-  const byChain = (chain: string) => (EVM_CHAINS.has(chain) ? EVM : chain === "sol" ? SOLANA : chain === "btc" ? BITCOIN : chain === "near" ? NEAR_ACCOUNT : null);
+  const byChain = (chain: string) => (EVM_CHAINS.has(chain) ? EVM : chain === "sol" ? SOLANA : chain === "btc" ? BITCOIN : chain === "zec" ? ZCASH : chain === "near" ? NEAR_ACCOUNT : null);
   // 1cs_v1:<chain>:<kind>:<token>
   if (a.startsWith("1cs_v1:")) return byChain(a.split(":")[1] ?? "");
   if (a.startsWith("nep245:")) return /^nep245:v2_1\.omni\.hot\.tg:(10|56|137|8453|43114|42161)_/.test(a) ? EVM : null;

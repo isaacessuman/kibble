@@ -217,7 +217,7 @@ function ChainTab({ petId, petName, onFed, feeBps }: { petId: string; petName: s
 
   return (
     <div className="stack" style={{ gap: 16 }}>
-      <p className="body muted">Pay from another chain: NEAR Intents (1-Click) swaps it to NEAR for {petName}, with no bridge and no new wallet. USDC on Base or Solana works from about $1. BNB Chain and TRON have temporary 1-Click minimums ($1,000 and $100).</p>
+      <p className="body muted">Pay from another chain: NEAR Intents (1-Click) swaps it to NEAR for {petName}, with no bridge and no new wallet. USDC on Base or Solana works from about $1, Zcash from about $2: sent from a shielded Zcash wallet, the deposit shows the amount but not which wallet paid. BNB Chain and TRON have temporary 1-Click minimums ($1,000 and $100).</p>
       <div className="stack" style={{ gap: 8 }}>
         <span className="small">Pay from</span>
         <div className="row" style={{ gap: 8 }}>
@@ -237,7 +237,7 @@ function ChainTab({ petId, petName, onFed, feeBps }: { petId: string; petName: s
       </div>
       <div className="stack" style={{ gap: 6 }}>
         <label className="small" htmlFor="refund">Your address on that chain, for refunds if anything fails</label>
-        <input className="input" id="refund" value={refundTo} onChange={(e) => setRefundTo(e.target.value)} placeholder={tok?.blockchain === "sol" ? "Your Solana address" : tok?.blockchain === "btc" ? "Your Bitcoin address" : tok?.blockchain === "near" ? "yourname.near" : "0x…"} />
+        <input className="input" id="refund" value={refundTo} onChange={(e) => setRefundTo(e.target.value)} placeholder={tok?.blockchain === "sol" ? "Your Solana address" : tok?.blockchain === "btc" ? "Your Bitcoin address" : tok?.blockchain === "zec" ? "Your Zcash address" : tok?.blockchain === "near" ? "yourname.near" : "0x…"} />
       </div>
       {error && <Strip tone="warn">{error}</Strip>}
       <div className="row" style={{ justifyContent: "flex-end" }}>

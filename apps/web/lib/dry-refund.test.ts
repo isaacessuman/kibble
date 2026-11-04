@@ -9,6 +9,7 @@ describe("a dry run's placeholder refund address", () => {
     expect(dryRefundFor("nep245:v2_1.omni.hot.tg:137_qiStmoQJDQPTebaPjgx5VBxZv6L")).toMatch(/^0x/);
     expect(dryRefundFor("nep141:sol-5ce3bf3a31af18be40ba30f721101b4341690186.omft.near")).toBe("So11111111111111111111111111111111111111112");
     expect(dryRefundFor("nep141:btc.omft.near")).toMatch(/^bc1/);
+    expect(dryRefundFor("nep141:zec.omft.near")).toMatch(/^t1/);
     expect(dryRefundFor("nep141:usdt.tether-token.near")).toBe("odds.kibble.near");
     expect(dryRefundFor("nep141:wrap.near")).toBe("odds.kibble.near");
     expect(dryRefundFor("nep141:sol-0x4629c2e57ccb57f0a21e04f5b5449ef251932cec.omdep.near")).toBe("So11111111111111111111111111111111111111112");
