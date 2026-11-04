@@ -548,29 +548,40 @@ function LotterySettings({ wallet }: { wallet: WalletLike }) {
   const [now, setNow] = useState<string | null>(null);
   const [admin, setAdmin] = useState<string | null>(null);
   const [v, setV] = useState("1");
+  const [delayNow, setDelayNow] = useState<number | null>(null);
+  const [delay, setDelay] = useState("60");
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<{ tone: "ok" | "bad"; text: string } | null>(null);
-  const load = () => fetch("/api/lottery", { cache: "no-store" }).then((r) => r.json()).then((d: { live?: boolean; cfg?: { next_price: string; admin: string } }) => { if (d.live && d.cfg) { setNow(d.cfg.next_price); setAdmin(d.cfg.admin); setV(exact(d.cfg.next_price)); } else setNow("none"); }).catch(() => setNow("none"));
+  const load = () => fetch("/api/lottery", { cache: "no-store" }).then((r) => r.json()).then((d: { live?: boolean; cfg?: { next_price: string; admin: string; next_draw_delay_min: number } }) => { if (d.live && d.cfg) { setNow(d.cfg.next_price); setAdmin(d.cfg.admin); setV(exact(d.cfg.next_price)); setDelayNow(d.cfg.next_draw_delay_min); setDelay(String(d.cfg.next_draw_delay_min)); } else setNow("none"); }).catch(() => setNow("none"));
   useEffect(() => { void load(); }, []);
   let yocto: string | null = null, error: string | null = null;
   try { yocto = nearToYocto(v); if (BigInt(yocto) < 10n ** 23n || BigInt(yocto) > 100n * 10n ** 24n) throw new Error("0.1 to 100 NEAR"); } catch (e) { yocto = null; error = e instanceof Error ? e.message : "0.1 to 100 NEAR"; }
+  const minutes = /^\d{1,4}$/.test(delay.trim()) && Number(delay) <= 1440 ? Number(delay) : null;
+  const priceChanged = !!yocto && yocto !== now, delayChanged = minutes !== null && minutes !== delayNow;
   const save = async () => {
-    if (!yocto) return;
+    if (!priceChanged && !delayChanged) return;
     setBusy(true); setMsg(null);
     try {
-      await wallet.call(LOTTERY, "set_price", { price: yocto }, "1", "30000000000000");
-      setMsg({ tone: "ok", text: `Weeks opened from now on sell tickets at ${exact(yocto)} NEAR.` });
+      // both changes in one approval when both changed
+      const calls = [
+        ...(priceChanged ? [{ methodName: "set_price", args: { price: yocto }, deposit: "1", gas: "15000000000000" }] : []),
+        ...(delayChanged ? [{ methodName: "set_draw_delay", args: { minutes }, deposit: "1", gas: "15000000000000" }] : []),
+      ];
+      await wallet.callMany(LOTTERY, calls);
+      setMsg({ tone: "ok", text: `Weeks opened from now on: ${exact(yocto ?? now ?? "0")} NEAR a ticket, drawn ${minutes ?? delayNow} minutes after sales close.` });
       void load();
     } catch (e) { setMsg({ tone: "bad", text: describeTxError(e) }); } finally { setBusy(false); }
   };
   return (
     <form className="ac-panel ac-settings" onSubmit={(e) => { e.preventDefault(); void save(); }}>
-      <h3 className="ac-h3">Lottery ticket price</h3>
-      <p className="ac-small ac-muted">{now === null ? "…" : now === "none" ? `${LOTTERY} isn't live yet.` : `Next weeks: ${exact(now)} NEAR a ticket. This week keeps the price it opened with. The 10% fee is fixed in the contract.`} Signed by the lottery&apos;s admin{admin ? ` (${admin})` : ""} with 1 yoctoNEAR.</p>
+      <h3 className="ac-h3">Lottery</h3>
+      <p className="ac-small ac-muted">{now === null ? "…" : now === "none" ? `${LOTTERY} isn't live yet.` : `Next weeks: ${exact(now)} NEAR a ticket, drawn ${delayNow ?? "…"} minutes after sales close (Saturday 18:00 UTC). This week keeps the price and draw time it opened with. The 10% fee is fixed in the contract.`} Signed by the lottery&apos;s admin{admin ? ` (${admin})` : ""} with 1 yoctoNEAR.</p>
       <Field label="NEAR per ticket (0.1 to 100)" value={v} onChange={(x) => { setV(x); setMsg(null); }} />
       {error && <span className="ac-small ac-err">{error}</span>}
+      <Field label="Minutes from the close of sales to the draw (0 to 1440)" value={delay} onChange={(x) => { setDelay(x); setMsg(null); }} />
+      {minutes === null && <span className="ac-small ac-err">0 to 1440 minutes</span>}
       {msg && <span className={msg.tone === "bad" ? "ac-small ac-err" : "ac-small"} role="status">{msg.text}</span>}
-      <div className="ac-row"><button type="submit" className="ac-btn ac-btn--ink" disabled={busy || !yocto || now === "none" || yocto === now}>{busy ? "Confirm in your wallet…" : yocto === now ? "No change" : "Sign and save"}</button></div>
+      <div className="ac-row"><button type="submit" className="ac-btn ac-btn--ink" disabled={busy || now === "none" || (!priceChanged && !delayChanged) || !!error || minutes === null}>{busy ? "Confirm in your wallet…" : !priceChanged && !delayChanged ? "No change" : "Sign and save"}</button></div>
     </form>
   );
 }

@@ -5,7 +5,8 @@
 //!   time) and fixes that list and the ticket price for the week before any ticket is sold.
 //! - **Tickets** (`buy`): any number on any entered pet, at the week's price (1 NEAR unless the admin set
 //!   another for the weeks after). Every NEAR paid goes into that week's pot.
-//! - **The draw** (`draw`), by anyone, in any block after sales close: the block's `random_seed` picks one
+//! - **The draw** (`draw`), by anyone, from the week's draw time (an hour after sales close unless the admin
+//!   set another delay before the week opened): the block's `random_seed` picks one
 //!   entered pet, each with the same chance (`pick`: sha256(seed ‖ "lottery"), first 8 bytes big-endian,
 //!   modulo the number of pets). Nobody, Kibble included, knows the seed while tickets are on sale.
 //! - **The split**: 10% of the week's sales is Kibble's fee (`FEE_BPS`, fixed in code). The rest, plus any
@@ -58,6 +59,10 @@ const PAGE_CALLBACK_GAS: Gas = Gas::from_tgas(30);
 pub const OPEN_GAS: Gas = Gas::from_tgas(150);
 /// What `draw` must be given, far above its worst case, so no outcome can run out of gas.
 pub const DRAW_GAS: Gas = Gas::from_tgas(100);
+/// The wait between the close of sales and the draw, unless the admin set another (`set_draw_delay`): an
+/// hour, which the page counts down. A week fixes its draw time when it opens, and `draw` waits for it.
+const DEFAULT_DRAW_DELAY: u64 = 3_600 * NS;
+const MAX_DRAW_DELAY_MIN: u32 = 24 * 60;
 /// A page read that hasn't come back after this can be asked again.
 const READ_TIMEOUT: u64 = 10 * 60 * NS;
 const PAY_CALLBACK_GAS: Gas = Gas::from_tgas(10);
@@ -137,6 +142,8 @@ pub struct Week {
     pub cursor: u64,
     pub reading_since: Option<U64>,
     pub opened_at: U64,
+    /// when it may be drawn: the close of sales plus the draw delay in force when it opened
+    pub draw_at: U64,
     pub sales: U128,
     pub tickets: U64,
     pub drawn: Option<Drawn>,
@@ -147,6 +154,8 @@ pub struct WeekView {
     pub week: U64,
     pub opens_at: U64,
     pub closes_at: U64,
+    /// the draw may be called from this time on (the close plus the week's draw delay)
+    pub draw_at: U64,
     pub price: U128,
     pub opening: bool,
     pub sales: U128,
@@ -163,8 +172,9 @@ pub struct ConfigView {
     pub admin: AccountId,
     pub pets: AccountId,
     pub treasury: AccountId,
-    /// the price weeks opened from now on take
+    /// the price and the draw delay (minutes after the close) weeks opened from now on take
     pub next_price: U128,
+    pub next_draw_delay_min: u32,
     pub fee_bps: u16,
     /// the rollover the next draw takes in
     pub carry: U128,
@@ -192,6 +202,7 @@ pub struct Contract {
     pets: AccountId,
     treasury: AccountId,
     next_price: u128,
+    draw_delay: u64,
     carry: u128,
     fees_owed: u128,
     /// what the contract owes players: undrawn weeks' sales, the rollover, and unpaid winning shares
@@ -227,6 +238,7 @@ impl Contract {
             pets,
             treasury,
             next_price: price,
+            draw_delay: DEFAULT_DRAW_DELAY,
             carry: 0,
             fees_owed: 0,
             held: 0,
@@ -253,7 +265,7 @@ impl Contract {
         let w = week_of(now);
         require!(now < sales_close(w), "This week's sales have closed: the next week opens on Monday");
         let mut week = match self.weeks.get(&w).cloned() {
-            None => Week { price: U128(self.next_price), entrants: vec![], opening: true, cursor: 0, reading_since: None, opened_at: U64(now), sales: U128(0), tickets: U64(0), drawn: None },
+            None => Week { price: U128(self.next_price), entrants: vec![], opening: true, cursor: 0, reading_since: None, opened_at: U64(now), draw_at: U64(sales_close(w) + self.draw_delay), sales: U128(0), tickets: U64(0), drawn: None },
             Some(wk) => {
                 require!(wk.opening, "This week is already open");
                 if let Some(t) = wk.reading_since {
@@ -302,7 +314,7 @@ impl Contract {
             return;
         }
         week.opening = false;
-        event("week_opened", near_sdk::serde_json::json!({"week":w,"price":week.price,"pets":week.entrants.len(),"closes_at":U64(sales_close(w))}));
+        event("week_opened", near_sdk::serde_json::json!({"week":w,"price":week.price,"pets":week.entrants.len(),"closes_at":U64(sales_close(w)),"draw_at":week.draw_at}));
         self.weeks.insert(w, week);
     }
 
@@ -356,6 +368,7 @@ impl Contract {
         }
         let mut wk = self.weeks.get(&w).cloned().unwrap_or_else(|| env::panic_str("Nothing was sold that week: there is nothing to draw"));
         require!(wk.tickets.0 > 0, "Nothing was sold that week: there is nothing to draw");
+        require!(now >= wk.draw_at.0, "Not yet: the draw time fixed for that week hasn't come");
         let seed = env::random_seed();
         let index = pick(&seed, wk.entrants.len());
         let pet = wk.entrants[index].clone();
@@ -446,6 +459,17 @@ impl Contract {
         event("price_set", near_sdk::serde_json::json!({"next_price":price}));
     }
 
+    /// Admin: how long after the close of sales the draw waits, in minutes (0 to 24 hours), for weeks
+    /// opened from now on (a week keeps the draw time it opened with).
+    #[payable]
+    pub fn set_draw_delay(&mut self, minutes: u32) {
+        near_sdk::assert_one_yocto();
+        self.assert_admin();
+        require!(minutes <= MAX_DRAW_DELAY_MIN, "The draw delay is 0 to 1440 minutes");
+        self.draw_delay = minutes as u64 * 60 * NS;
+        event("draw_delay_set", near_sdk::serde_json::json!({"minutes":minutes}));
+    }
+
     /// Admin: where the fees go.
     #[payable]
     pub fn set_treasury(&mut self, treasury: AccountId) {
@@ -489,6 +513,7 @@ impl Contract {
             pets: self.pets.clone(),
             treasury: self.treasury.clone(),
             next_price: U128(self.next_price),
+            next_draw_delay_min: (self.draw_delay / (60 * NS)) as u32,
             fee_bps: FEE_BPS as u16,
             carry: U128(self.carry),
             fees_owed: U128(self.fees_owed),
@@ -509,7 +534,7 @@ impl Contract {
             // before the draw: the rollover waiting is this week's when no week before it is still to draw
             None => net + if self.takes_carry(w) { self.carry } else { 0 },
         };
-        Some(WeekView { week, opens_at: U64(week_start(w)), closes_at: U64(sales_close(w)), price: wk.price, opening: wk.opening, sales: wk.sales, tickets: wk.tickets, entrants, pot: U128(pot), drawn: wk.drawn.clone() })
+        Some(WeekView { week, opens_at: U64(week_start(w)), closes_at: U64(sales_close(w)), draw_at: wk.draw_at, price: wk.price, opening: wk.opening, sales: wk.sales, tickets: wk.tickets, entrants, pot: U128(pot), drawn: wk.drawn.clone() })
     }
 
     /// An account's tickets in week `w`, per pet it holds any on.

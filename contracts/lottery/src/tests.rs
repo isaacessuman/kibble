@@ -61,6 +61,8 @@ fn refused(f: impl FnOnce(), why: &str) {
 }
 /// Draw week `w` at `ts` with this block seed.
 fn draw_at(c: &mut Contract, w: WeekId, ts: u64, seed: u8) -> Drawn {
+    // the draw time: an hour after the close unless a test asks later
+    let ts = ts.max(sales_close(w) + 3_600 * NS);
     testing_env!(ctx("carol.near", ts, 0).random_seed([seed; 32]).build());
     c.draw(U64(w))
 }
@@ -348,4 +350,28 @@ fn every_pet_is_equally_likely() {
     for (k, n) in counts.iter().enumerate() {
         assert!((850..=1150).contains(n), "pet {} drawn {} times of 12000", k, n);
     }
+}
+
+#[test]
+fn the_draw_waits_for_the_weeks_draw_time() {
+    let mut c = setup();
+    let ts = MON + DAY;
+    let w = open(&mut c, ts, 3);
+    assert_eq!(c.week(U64(w)).unwrap().draw_at.0, sales_close(w) + 3_600 * NS, "an hour after the close by default");
+    buy(&mut c, "a.near", ts, "1", 1);
+    testing_env!(ctx("carol.near", sales_close(w) + 3_599 * NS, 0).build());
+    refused(|| { let _ = c.draw(U64(w)); }, "draw time fixed for that week");
+    testing_env!(ctx("carol.near", sales_close(w) + 3_600 * NS, 0).build());
+    let _ = c.draw(U64(w));
+    // the admin sets another delay: weeks opened after take it, this one kept its own
+    testing_env!(ctx("alice.near", ts, 1).build());
+    refused(|| c.set_draw_delay(30), "Only the admin");
+    testing_env!(ctx("kibble.near", ts, 1).build());
+    refused(|| c.set_draw_delay(1_441), "0 to 1440 minutes");
+    testing_env!(ctx("kibble.near", ts, 1).build());
+    c.set_draw_delay(30);
+    assert_eq!(c.config().next_draw_delay_min, 30);
+    let w2 = open(&mut c, ts + WEEK, 3);
+    assert_eq!(c.week(U64(w2)).unwrap().draw_at.0, sales_close(w2) + 30 * 60 * NS);
+    assert_eq!(c.week(U64(w)).unwrap().draw_at.0, sales_close(w) + 3_600 * NS);
 }

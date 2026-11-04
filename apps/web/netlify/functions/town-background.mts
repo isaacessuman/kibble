@@ -89,6 +89,10 @@ export default async (req: Request) => {
         if (status !== 200) await new Promise((r) => setTimeout(r, 15_000));
       }
     }
+  } else if (body.job === "lottery") {
+    // Saturday 18:00 UTC to Sunday night, every two minutes (netlify/functions/lottery.mts): the week's draw
+    // once its draw time has come, then its winners paid
+    await knock("/api/town/hunger?step=lottery");
   } else if (body.job === "tournament") {
     await tournament(Boolean(body.force));
   } else console.log("town-background: unknown job", body.job);

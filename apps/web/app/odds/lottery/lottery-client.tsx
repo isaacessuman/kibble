@@ -1,7 +1,8 @@
 "use client";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { describeTxError, useWallet } from "@/lib/wallet";
 import { lotteryPick, weekLabel } from "@/lib/lottery-math";
+import { ClayWheel, Confetti, type Spin } from "./draw-stage";
 import { chainView } from "@/lib/duel-proof-check";
 import type { LotteryPublic, LotteryPetCard } from "@/lib/lottery-view";
 import type { LotteryWeek } from "@/lib/lottery";
@@ -18,7 +19,6 @@ const near = (y: bigint | string, dp = 2) => {
 };
 const ms = (ns: string) => Number(BigInt(ns) / 1_000_000n);
 const EX = "https://nearblocks.io";
-const COLORS = ["var(--lilac-soft)", "var(--mint-soft)", "var(--gold-soft)", "var(--coral-soft)", "var(--sky-soft)", "var(--cream-200)"];
 
 function useNow(every = 1000) {
   const [now, setNow] = useState(() => Date.now());
@@ -28,7 +28,7 @@ function useNow(every = 1000) {
 const left = (to: number, now: number) => {
   const s = Math.max(0, Math.floor((to - now) / 1000));
   const d = Math.floor(s / 86400), h = Math.floor((s % 86400) / 3600), m = Math.floor((s % 3600) / 60);
-  return d ? `${d}d ${h}h` : h ? `${h}h ${m}m` : `${m}m ${s % 60}s`;
+  return d ? `${d}d ${h}h` : h ? `${h}h ${m}m` : m ? `${m}m ${s % 60}s` : `${s % 60}s`;
 };
 const utc = (t: number) => new Date(t).toLocaleString("en-GB", { weekday: "short", hour: "2-digit", minute: "2-digit", timeZone: "UTC" }) + " UTC";
 
@@ -40,7 +40,9 @@ export function LotteryClient({ initial, contract }: { initial: LotteryPublic | 
     const r = await fetch(`/api/lottery${q}`, { cache: "no-store" }).then((x) => (x.ok ? x.json() : null)).catch(() => null);
     if (r) setSt(r as State);
   }, [wallet.account]);
-  useEffect(() => { void refresh(); const h = setInterval(() => void refresh(), 12_000); return () => clearInterval(h); }, [refresh]);
+  // every 12 s; every 3 s from the close of sales until the draw is on chain, so the wheel lands promptly
+  const waiting = !!st?.live && !!st.current && !st.current.drawn && BigInt(st.current.tickets) > 0n && Date.now() >= Number(BigInt(st.current.closes_at) / 1_000_000n) - 60_000;
+  useEffect(() => { void refresh(); const h = setInterval(() => void refresh(), waiting ? 3_000 : 12_000); return () => clearInterval(h); }, [refresh, waiting]);
 
   if (!st) return <main className="lt"><section className="lt-card"><h1 className="lt-h2">The lottery can&apos;t be read right now</h1><p className="lt-muted">NEAR didn&apos;t answer. This page tries again on its own.</p></section></main>;
   if (!st.live) return <main className="lt"><Hero pot={null} closesAt={null} price={null} /><Rules /><section className="lt-card"><h2 className="lt-h2">Opening soon</h2><p className="lt-muted">The lottery&apos;s contract, {contract}, isn&apos;t live yet. Once it is, the week opens on Monday and every pet is in the draw.</p></section></main>;
@@ -53,14 +55,16 @@ function Live({ st, contract, wallet, refresh }: { st: Live & State; contract: s
   const closesAt = cur ? ms(cur.closes_at) : null;
   const open = !!cur && !cur.opening && closesAt !== null && now < closesAt;
   const [pick, setPick] = useState<string | null>(null);
-  const last = cur?.drawn ? cur : st.past[0] ?? null;
-  const reveal = last ? <Reveal week={last} pets={st.pets} contract={contract} won={st.won} wallet={wallet} refresh={refresh} /> : null;
+  // the stage: this week once its sales closed with tickets sold (countdown, spin, landing), else the last draw
+  const pending = !!cur && !cur.opening && closesAt !== null && now >= closesAt && BigInt(cur.tickets) > 0n;
+  const last = cur?.drawn || pending ? cur : st.past[0] ?? null;
+  const reveal = last ? <Reveal key={last.week} week={last} pets={st.pets} contract={contract} won={st.won} wallet={wallet} refresh={refresh} /> : null;
   return (
     <main className="lt">
-      <Hero pot={cur ? cur.pot : st.cfg.carry} closesAt={closesAt} price={cur?.price ?? st.cfg.next_price} />
+      <Hero pot={cur ? cur.pot : st.cfg.carry} closesAt={closesAt} drawAt={cur ? ms(cur.draw_at) : null} price={cur?.price ?? st.cfg.next_price} />
       {!cur && <Strip>This week opens within the hour: the contract reads every pet first, then tickets sell until Saturday 18:00 UTC.</Strip>}
       {cur?.opening && <Strip>The contract is reading this week&apos;s pets. Tickets sell in a moment.</Strip>}
-      {cur && !open && !cur.opening && !cur.drawn && <Strip>Sales closed {closesAt ? utc(closesAt) : ""}. The draw happens in the next hour, in a block after the close.</Strip>}
+      {cur && !open && !cur.opening && !cur.drawn && BigInt(cur.tickets) === 0n && <Strip>Sales closed with no tickets sold this week, so there is nothing to draw. The next week opens Monday 00:00 UTC.</Strip>}
       {/* while tickets sell, the board comes first; once sales close (and on the draw), the reveal does */}
       {!open && reveal}
       {cur && cur.entrants.length > 0 && (
@@ -80,7 +84,7 @@ function Strip({ children }: { children: React.ReactNode }) {
   return <p className="lt-strip" role="status">{children}</p>;
 }
 
-function Hero({ pot, closesAt, price }: { pot: string | null; closesAt: number | null; price: string | null }) {
+function Hero({ pot, closesAt, drawAt = null, price }: { pot: string | null; closesAt: number | null; drawAt?: number | null; price: string | null }) {
   const now = useNow();
   return (
     <section className="lt-hero">
@@ -95,7 +99,7 @@ function Hero({ pot, closesAt, price }: { pot: string | null; closesAt: number |
       </div>
       <div className="lt-chips">
         <div className="lt-chip lt-chip--pot"><span>Pot</span><b>{pot === null ? "–" : `${near(pot)} NEAR`}</b></div>
-        <div className="lt-chip lt-chip--draw"><span>Draw</span><b>{closesAt === null ? "Saturday 18:00 UTC" : now < closesAt ? `in ${left(closesAt, now)}` : "after Saturday 18:00 UTC"}</b></div>
+        <div className="lt-chip lt-chip--draw"><span>{closesAt !== null && now < closesAt ? "Sales close" : "Draw"}</span><b>{closesAt === null ? "Saturdays" : now < closesAt ? `in ${left(closesAt, now)}` : drawAt !== null && now < drawAt ? `in ${left(drawAt, now)}` : "now"}</b></div>
         <div className="lt-chip lt-chip--price"><span>1 ticket</span><b>{price === null ? "1 NEAR" : `${near(price)} NEAR`}</b></div>
       </div>
     </section>
@@ -116,7 +120,7 @@ function Board({ week, pets, pick, onPick }: { week: LotteryWeek; pets: Record<s
       <div className="lt-board__head">
         <div>
           <h2 id="lt-board-h" className="lt-h2">This week&apos;s pets</h2>
-          <p className="lt-muted lt-small">{n} pets in the draw, each with the same 1 in {n} chance. {total.toString()} ticket{total === 1n ? "" : "s"} sold. A pet with few tickets pays more per ticket if it is drawn; the payouts move as tickets sell, until Saturday 18:00 UTC.</p>
+          <p className="lt-muted lt-small">{n} pets in the draw, each with the same 1 in {n} chance: buying tickets on a pet never makes it likelier to be drawn. {total.toString()} ticket{total === 1n ? "" : "s"} sold. A pet with few tickets pays more per ticket if it is drawn; the payouts move as tickets sell, until Saturday 18:00 UTC.</p>
         </div>
         <div className="lt-seg" role="group" aria-label="Sort">
           <button type="button" aria-pressed={sort === "payout"} onClick={() => setSort("payout")}>Biggest payout</button>
@@ -191,42 +195,73 @@ function Buy({ week, pets, pick, onPick, open, contract, wallet, mine, refresh }
   );
 }
 
-/** The wheel of a drawn week's pets, turned to the one the block's seed picked. It only shows the result. */
-function Wheel({ ids, pets, index }: { ids: string[]; pets: Record<string, LotteryPetCard>; index: number }) {
-  const n = ids.length;
-  const [turned, setTurned] = useState(false);
-  useEffect(() => { const t = setTimeout(() => setTurned(true), 300); return () => clearTimeout(t); }, []);
-  const slice = 360 / n;
-  // the pointer is at the top: turn so the middle of the drawn slice sits under it, after a few full turns
-  const angle = 360 * 4 - (index * slice + slice / 2);
-  const R = 120;
-  const pt = (deg: number, r = R) => [130 + r * Math.sin((deg * Math.PI) / 180), 130 - r * Math.cos((deg * Math.PI) / 180)];
+/** The draw on its stage (design C, live): the countdown to the draw, the spin while NEAR makes the block,
+    the landing on the drawn pet, then the winner and the receipt, every row recomputed in the browser. */
+function Reveal({ week, pets, contract, won, wallet, refresh }: { week: LotteryWeek; pets: Record<string, LotteryPetCard>; contract: string; won?: State["won"]; wallet: ReturnType<typeof useWallet>; refresh: () => Promise<void> }) {
+  const now = useNow(250);
+  const d = week.drawn;
+  const ids = week.entrants.map(([id]) => id);
+  const wn = weekLabel(Number(BigInt(week.week)));
+  // the draw time the contract fixed when the week opened: it refuses any draw before it
+  const drawAt = ms(week.draw_at);
+  // seen undrawn here: when the result arrives the wheel lands on it live; otherwise it opens landed
+  const sawPending = useRef(!d);
+  const [mode, setMode] = useState<Spin>(d ? "landed" : "idle");
+  const [shown, setShown] = useState(!!d);
+  const [party, setParty] = useState(0);
+  useEffect(() => {
+    if (!d) { setMode(now < drawAt ? "idle" : "spinning"); return; }
+    if (sawPending.current) { sawPending.current = false; setMode("landing"); }
+  }, [d, now >= drawAt]); // eslint-disable-line react-hooks/exhaustive-deps
+  const replay = () => { setShown(false); setMode("spinning"); setTimeout(() => setMode("landing"), 1600); };
+  const onLanded = () => { setMode("landed"); setShown(true); setParty((x) => x + 1); };
+  const name = d ? pets[d.pet]?.name ?? `Pet #${d.pet}` : "";
   return (
-    <div className="lt-wheel" aria-hidden="true">
-      <svg viewBox="0 0 260 260" width="260" height="260">
-        <g style={{ transform: `rotate(${turned ? angle : 0}deg)`, transformOrigin: "130px 130px", transition: "transform 3.2s cubic-bezier(.17,.67,.2,1)" }}>
-          {ids.map((id, i) => {
-            const [x1, y1] = pt(i * slice), [x2, y2] = pt((i + 1) * slice), [lx, ly] = pt(i * slice + slice / 2, R * 0.66);
-            return (
-              <g key={id}>
-                <path d={`M130 130 L${x1} ${y1} A${R} ${R} 0 ${slice > 180 ? 1 : 0} 1 ${x2} ${y2} Z`} fill={COLORS[i % COLORS.length]} stroke="var(--cream-000)" strokeWidth="2" />
-                {n <= 16 && <text x={lx} y={ly} textAnchor="middle" dominantBaseline="middle" fontSize={n > 10 ? 9 : 11} fontWeight={800} fill="var(--ink)" transform={`rotate(${i * slice + slice / 2} ${lx} ${ly})`}>{(pets[id]?.name ?? `#${id}`).slice(0, 9)}</text>}
-              </g>
-            );
-          })}
-        </g>
-        <circle cx="130" cy="130" r="20" fill="var(--gold)" stroke="var(--cream-000)" strokeWidth="3" />
-        <path d="M130 4 L141 24 L119 24 Z" fill="var(--kibble)" />
-      </svg>
-    </div>
+    <section className="lt-card lt-reveal" aria-labelledby="lt-reveal-h">
+      <div className="lt-stage">
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img className="lt-stage__bg" src="/lottery/stage.webp" srcSet="/lottery/stage-sm.webp 720w, /lottery/stage.webp 1344w" sizes="(max-width: 900px) 100vw, 560px" alt="" width={1344} height={752} />
+        <ClayWheel ids={ids} pets={pets} index={d ? d.index : null} spin={mode} onLanded={onLanded} />
+        <Confetti run={party} />
+      </div>
+      <div className="lt-reveal__text" aria-live="polite">
+        {!d ? (
+          <>
+            <span className="lt-eyebrow">{wn} · sales closed {utc(ms(week.closes_at))}</span>
+            {now < drawAt ? (
+              <>
+                <h2 id="lt-reveal-h" className="lt-big">The draw happens in</h2>
+                <p className="lt-count" role="timer">{clock(drawAt - now)}</p>
+                <p className="lt-muted">At {utc(drawAt)}, the time the contract fixed when the week opened, the draw is called on NEAR: that block&apos;s randomness picks one of these {ids.length} pets, each with the same 1 in {ids.length} chance, whatever its level or tickets. The contract refuses any draw before then.</p>
+              </>
+            ) : (
+              <>
+                <h2 id="lt-reveal-h" className="lt-big">Drawing on NEAR…</h2>
+                <p className="lt-muted">Waiting for the block whose randomness picks the pet. The wheel lands on it the moment the chain has it.</p>
+              </>
+            )}
+          </>
+        ) : !shown ? (
+          <>
+            <span className="lt-eyebrow">{wn} · drawn in block {Number(d.block).toLocaleString("en-US")}</span>
+            <h2 id="lt-reveal-h" className="lt-big">And the pet is…</h2>
+          </>
+        ) : (
+          <Winner week={week} name={name} contract={contract} won={won} wallet={wallet} refresh={refresh} onReplay={replay} />
+        )}
+      </div>
+    </section>
   );
 }
+const clock = (msLeft: number) => {
+  const s = Math.max(0, Math.ceil(msLeft / 1000));
+  const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), x = s % 60;
+  const p = (v: number) => String(v).padStart(2, "0");
+  return h ? `${h}:${p(m)}:${p(x)}` : `${p(m)}:${p(x)}`;
+};
 
-/** The reveal (design C) and its receipt: every row recomputed in the browser from the chain on request. */
-function Reveal({ week, pets, contract, won, wallet, refresh }: { week: LotteryWeek; pets: Record<string, LotteryPetCard>; contract: string; won?: State["won"]; wallet: ReturnType<typeof useWallet>; refresh: () => Promise<void> }) {
+function Winner({ week, name, contract, won, wallet, refresh, onReplay }: { week: LotteryWeek; name: string; contract: string; won?: State["won"]; wallet: ReturnType<typeof useWallet>; refresh: () => Promise<void>; onReplay: () => void }) {
   const d = week.drawn!;
-  const p = pets[d.pet];
-  const name = p?.name ?? `Pet #${d.pet}`;
   const ids = week.entrants.map(([id]) => id);
   const wn = weekLabel(Number(BigInt(week.week)));
   const [check, setCheck] = useState<null | "busy" | { ok: boolean; rows: Array<[string, boolean]> }>(null);
@@ -241,7 +276,7 @@ function Reveal({ week, pets, contract, won, wallet, refresh }: { week: LotteryW
       const sales = BigInt(chain.sales), fee = (sales * 1000n) / 10000n, prize = sales - fee + BigInt(chain.drawn.carry_in);
       const win = BigInt(chain.entrants.find(([id]) => id === chain.drawn!.pet)?.[1] ?? "0");
       const rows: Array<[string, boolean]> = [
-        [`The block's seed picks place ${idx + 1} of ${chain.entrants.length}, and that is ${pets[chain.entrants[idx][0]]?.name ?? `#${chain.entrants[idx][0]}`}`, idx === chain.drawn.index && chain.entrants[idx][0] === chain.drawn.pet],
+        [`The block's seed picks place ${idx + 1} of ${chain.entrants.length}: ${chain.entrants[idx][0] === chain.drawn.pet ? name : `pet #${chain.entrants[idx][0]}`}`, idx === chain.drawn.index && chain.entrants[idx][0] === chain.drawn.pet],
         [`Drawn after sales closed (${utc(ms(chain.closes_at))})`, BigInt(chain.drawn.at) >= BigInt(chain.closes_at)],
         [`The fee is 10% of ${near(sales)} NEAR sold`, BigInt(chain.drawn.fee) === fee],
         [`The prize is the rest plus ${near(chain.drawn.carry_in)} NEAR rolled in`, BigInt(chain.drawn.prize) === prize],
@@ -254,34 +289,32 @@ function Reveal({ week, pets, contract, won, wallet, refresh }: { week: LotteryW
   };
   const claim = async () => {
     setClaiming(true);
-    try { await wallet.call(contract, "claim", { week: week.week }, "0", "30000000000000"); await refresh(); } catch { /* the server pays winners hourly anyway */ } finally { setClaiming(false); }
+    try { await wallet.call(contract, "claim", { week: week.week }, "0", "30000000000000"); await refresh(); } catch { /* the server pays winners anyway */ } finally { setClaiming(false); }
   };
   const winners = BigInt(d.winning_tickets);
   return (
-    <section className="lt-card lt-reveal" aria-labelledby="lt-reveal-h">
-      <Wheel ids={ids} pets={pets} index={d.index} />
-      <div className="lt-reveal__text">
-        <span className="lt-eyebrow">{wn} · drawn {utc(ms(d.at))}</span>
-        <h2 id="lt-reveal-h" className="lt-big">{name} wins {wn}!</h2>
-        <p className="lt-split">{winners > 0n ? <>{winners.toString()} ticket{winners === 1n ? "" : "s"} share <b>{near(d.prize)} NEAR</b>: <b>{near(d.share)} NEAR</b> each</> : <>Nobody held {name}: <b>{near(d.carry_out)} NEAR</b> rolled into the next pot</>}</p>
-        {mine && <p className="lt-ok">You won {near(mine.amount)} NEAR on {mine.tickets} ticket{mine.tickets === "1" ? "" : "s"}. {mine.paid ? "It's in your wallet." : <>It&apos;s sent within the hour, or <button type="button" className="lt-link" onClick={() => void claim()} disabled={claiming}>claim it now</button>.</>}</p>}
-        <p className="lt-small lt-muted">Drawn by the randomness of NEAR block <a href={`${EX}/blocks/${d.block}`} target="_blank" rel="noreferrer">{Number(d.block).toLocaleString("en-US")}</a>, produced after sales closed: nobody could know it while tickets sold. The wheel only shows the result.</p>
-        <details className="lt-receipt">
-          <summary>How we know</summary>
-          <dl>
-            <div><dt>Sales closed</dt><dd>{utc(ms(week.closes_at))}</dd></div>
-            <div><dt>Drawn in block</dt><dd><a href={`${EX}/blocks/${d.block}`} target="_blank" rel="noreferrer">{Number(d.block).toLocaleString("en-US")}</a></dd></div>
-            <div><dt>Block seed</dt><dd><code>{d.seed.slice(0, 10)}…{d.seed.slice(-8)}</code></dd></div>
-            <div><dt>Pets in the draw</dt><dd>{ids.length}, fixed on chain when the week opened</dd></div>
-            <div><dt>The pick</dt><dd><code>sha256(seed ‖ &quot;lottery&quot;)</code>, first 8 bytes, mod {ids.length} = {d.index} → {name}</dd></div>
-            <div><dt>The split</dt><dd>{near(week.sales)} NEAR sold · 10% fee {near(d.fee)} NEAR · {near(d.carry_in)} NEAR rolled in · {winners > 0n ? `${near(d.share)} NEAR per winning ticket` : "no winner: rolled over"}</dd></div>
-          </dl>
-          <button type="button" className="kb-btn kb-btn--secondary kb-btn--sm" onClick={() => void run()} disabled={check === "busy"}>{check === "busy" ? "Checking on NEAR…" : "Check it yourself on NEAR"}</button>
-          {check && check !== "busy" && <ul className="lt-checks">{check.rows.map(([t, ok]) => <li key={t} className={ok ? "is-ok" : "is-bad"}>{ok ? "✓" : "✗"} {t}</li>)}</ul>}
-          <p className="lt-small lt-muted">The check reads the week straight from {contract} with a public NEAR RPC and recomputes the pick in your browser. The code is <a href="https://github.com/isaacessuman/kibble/tree/main/contracts/lottery" target="_blank" rel="noreferrer">on GitHub</a>.</p>
-        </details>
-      </div>
-    </section>
+    <>
+      <span className="lt-eyebrow">{wn} · drawn {utc(ms(d.at))}</span>
+      <h2 id="lt-reveal-h" className="lt-big">{name} wins {wn}!</h2>
+      <p className="lt-split">{winners > 0n ? <>{winners.toString()} ticket{winners === 1n ? "" : "s"} share <b>{near(d.prize)} NEAR</b>: <b>{near(d.share)} NEAR</b> each</> : <>Nobody held {name}: <b>{near(d.carry_out)} NEAR</b> rolled into the next pot</>}</p>
+      {mine && <p className="lt-ok">You won {near(mine.amount)} NEAR on {mine.tickets} ticket{mine.tickets === "1" ? "" : "s"}. {mine.paid ? "It's in your wallet." : <>It&apos;s sent within the hour, or <button type="button" className="lt-link" onClick={() => void claim()} disabled={claiming}>claim it now</button>.</>}</p>}
+      <p className="lt-small lt-muted">Picked by the randomness of NEAR block <a href={`${EX}/blocks/${d.block}`} target="_blank" rel="noreferrer">{Number(d.block).toLocaleString("en-US")}</a>, made after sales closed: nobody could know it while tickets sold, and a pet&apos;s level or tickets don&apos;t change its chance. The wheel only shows the result.</p>
+      <div className="lt-row-actions"><button type="button" className="kb-btn kb-btn--secondary kb-btn--sm" onClick={onReplay}>Watch the draw again</button></div>
+      <details className="lt-receipt">
+        <summary>How we know</summary>
+        <dl>
+          <div><dt>Sales closed</dt><dd>{utc(ms(week.closes_at))}</dd></div>
+          <div><dt>Drawn in block</dt><dd><a href={`${EX}/blocks/${d.block}`} target="_blank" rel="noreferrer">{Number(d.block).toLocaleString("en-US")}</a></dd></div>
+          <div><dt>Block seed</dt><dd><code>{d.seed.slice(0, 10)}…{d.seed.slice(-8)}</code></dd></div>
+          <div><dt>Pets in the draw</dt><dd>{ids.length}, fixed on chain when the week opened</dd></div>
+          <div><dt>The pick</dt><dd><code>sha256(seed ‖ &quot;lottery&quot;)</code>, first 8 bytes, mod {ids.length} = {d.index} → {name}</dd></div>
+          <div><dt>The split</dt><dd>{near(week.sales)} NEAR sold · 10% fee {near(d.fee)} NEAR · {near(d.carry_in)} NEAR rolled in · {winners > 0n ? `${near(d.share)} NEAR per winning ticket` : "no winner: rolled over"}</dd></div>
+        </dl>
+        <button type="button" className="kb-btn kb-btn--secondary kb-btn--sm" onClick={() => void run()} disabled={check === "busy"}>{check === "busy" ? "Checking on NEAR…" : "Check it yourself on NEAR"}</button>
+        {check && check !== "busy" && <ul className="lt-checks">{check.rows.map(([t, ok]) => <li key={t} className={ok ? "is-ok" : "is-bad"}>{ok ? "✓" : "✗"} {t}</li>)}</ul>}
+        <p className="lt-small lt-muted">The check reads the week straight from {contract} with a public NEAR RPC and recomputes the pick in your browser. The code is <a href="https://github.com/isaacessuman/kibble/tree/main/contracts/lottery" target="_blank" rel="noreferrer">on GitHub</a>.</p>
+      </details>
+    </>
   );
 }
 
@@ -305,8 +338,9 @@ function Rules() {
       <ol>
         <li><b>Monday 00:00 UTC</b> the week opens: the contract reads every pet from the pets contract and fixes them and the ticket price on chain.</li>
         <li><b>All week</b> buy tickets on any pet, as many as you like. Every NEAR goes into the pot.</li>
-        <li><b>Saturday 18:00 UTC</b> sales close. In a later block anyone can call the draw, and that block&apos;s random seed picks one pet, each with the same chance.</li>
-        <li><b>The drawn pet&apos;s tickets</b> share 90% of the week&apos;s sales, plus any rollover, equally per ticket. 10% is Kibble&apos;s fee, fixed in the contract. Nobody on the drawn pet: the prize rolls into next week.</li>
+        <li><b>Saturday 18:00 UTC</b> sales close. At the draw time fixed when the week opened (an hour later unless set otherwise), anyone can call the draw, and that block&apos;s random seed picks one pet, each with the same chance, whatever its level or tickets.</li>
+        <li><b>The pick is pure chance.</b> Every pet has the same chance, whatever its level and however many tickets it has: lots of tickets on a pet don&apos;t make it likelier to win, they only split its prize more ways.</li>
+        <li><b>The drawn pet&apos;s tickets</b> share 90% of the week&apos;s sales, plus any rollover, equally per ticket. 10% of every week&apos;s sales is Kibble&apos;s fee, fixed in the contract and taken at every draw. Nobody on the drawn pet: the 90% rolls into next week&apos;s pot (with no second fee on it).</li>
       </ol>
       <p className="lt-small lt-muted">Can it be rigged? The pets and the price are fixed before any sale, and the draw uses a block made after sales close, so nobody, Kibble included, knows the result while tickets sell; the contract pays the pot only to winners. In theory a NEAR validator could skip a block to change the seed. Play only what you can lose.</p>
     </section>

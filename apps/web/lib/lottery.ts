@@ -17,11 +17,11 @@ export type Drawn = {
   fee: string; carry_in: string; prize: string; share: string; carry_out: string;
 };
 export type LotteryWeek = {
-  week: string; opens_at: string; closes_at: string; price: string; opening: boolean; sales: string; tickets: string;
+  week: string; opens_at: string; closes_at: string; draw_at: string; price: string; opening: boolean; sales: string; tickets: string;
   entrants: Array<[string, string]>; pot: string; drawn: Drawn | null;
 };
 export type LotteryConfig = {
-  admin: string; pets: string; treasury: string; next_price: string; fee_bps: number; carry: string; fees_owed: string;
+  admin: string; pets: string; treasury: string; next_price: string; next_draw_delay_min: number; fee_bps: number; carry: string; fees_owed: string;
   held: string; spare: string; next_draw: string; current_week: string;
 };
 
@@ -111,8 +111,8 @@ export async function lotteryTick(now = Date.now()): Promise<Record<string, unkn
     done[`draw ${x}`] = await call("draw", { week: String(x) }, "150 Tgas");
     break;
   }
-  // this week's own draw once its sales have closed (Saturday 18:00 to Sunday night)
-  if (cur && !cur.drawn && BigInt(cur.tickets) > 0n && now >= Number(BigInt(cur.closes_at) / 1_000_000n)) done[`draw ${w}`] = await call("draw", { week: String(w) }, "150 Tgas");
+  // this week's own draw once its draw time (fixed on chain when it opened: the close plus the delay) has come
+  if (cur && !cur.drawn && BigInt(cur.tickets) > 0n && now >= Number(BigInt(cur.draw_at) / 1_000_000n)) done[`draw ${w}`] = await call("draw", { week: String(w) }, "150 Tgas");
   forget(`lottery:week:${w}`);
   // pay the winners of the last few drawn weeks
   let paid = 0;

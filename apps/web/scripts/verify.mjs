@@ -486,7 +486,7 @@ async function lottery() {
     const h = sha(Buffer.concat([Buffer.from(d.seed, "hex"), Buffer.from("lottery", "utf8")]));
     const idx = Number(h.readBigUInt64BE(0) % BigInt(wk.entrants.length));
     if (idx !== d.index || wk.entrants[idx][0] !== d.pet) { bad(`lottery week ${x}: the seed picks place ${idx}, the contract recorded ${d.index}`); continue; }
-    if (BigInt(d.at) < BigInt(wk.closes_at)) { bad(`lottery week ${x}: drawn before its sales closed`); continue; }
+    if (BigInt(d.at) < BigInt(wk.draw_at ?? wk.closes_at)) { bad(`lottery week ${x}: drawn before its draw time`); continue; }
     const sales = BigInt(wk.sales), fee = (sales * 1000n) / 10000n, prize = sales - fee + BigInt(d.carry_in);
     const win = BigInt(wk.entrants[idx][1]);
     const split = BigInt(d.fee) === fee && BigInt(d.prize) === prize && (win > 0n ? BigInt(d.share) === prize / win && BigInt(d.carry_out) === prize - (prize / win) * win : BigInt(d.carry_out) === prize);
