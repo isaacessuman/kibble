@@ -172,6 +172,8 @@ enum StorageKey {
     /// charged thought (see `proof::check_thought_signature`).
     EnclaveSigners,
     ThoughtChecks,
+    /// 4 Nov, the attestation follow-up: each model's history of enclave keys (see `proof::EnclaveKey`).
+    EnclaveKeys,
 }
 
 /// State layout before `feeders` existed (v2).
@@ -1158,21 +1160,61 @@ impl Contract {
         proof::signers_book().get(&model).cloned().unwrap_or_default()
     }
 
-    /// Admin: the enclave keys NEAR AI Cloud attests for `model` (its attestation report's signing
-    /// addresses), replacing the list. Up to 8. A thought signed by another key is still charged when its
-    /// signature recovers, but is recorded as not registered.
-    pub fn set_enclave_signers(&mut self, model: String, signers: Vec<String>) {
+    /// A model's enclave keys: the history (announced, active from, retired), with the evidence for each.
+    pub fn enclave_keys(&self, model: String) -> Vec<proof::EnclaveKey> {
+        proof::keys_book().get(&model).cloned().unwrap_or_default()
+    }
+
+    /// Admin: announce an enclave key NEAR AI Cloud attests for `model`, with the attestation report that
+    /// shows it published on NEARFS (`evidence_sha256`, and its raw CIDv1 `evidence_cid`): anyone can fetch it
+    /// and re-check Intel's quote and that it binds this address. It counts from a day after this call.
+    pub fn add_enclave_key(&mut self, model: String, address: String, evidence_sha256: String, evidence_cid: String, evidence_tx: String) {
         self.assert_admin();
         require!(!model.is_empty() && model.len() <= 128 && !model.contains(':'), "model must be a model id");
-        require!(signers.len() <= 8, "At most 8 keys a model");
-        let signers: Vec<String> = signers.into_iter().map(|a| a.to_lowercase()).collect();
-        for a in &signers {
-            require!(a.len() == 42 && a.starts_with("0x") && proof::is_hex(&a[2..], 40), "A key is a 0x address of 40 hex characters");
-        }
-        log!("EVENT_JSON:{}", serde_json::json!({"standard":"kibble","version":"1.0.0","event":"enclave_signers","data":{"model":model,"signers":signers}}).to_string());
-        let mut book = proof::signers_book();
-        if signers.is_empty() { book.remove(&model); } else { book.insert(model, signers); }
+        let address = address.to_lowercase();
+        require!(address.len() == 42 && address.starts_with("0x") && proof::is_hex(&address[2..], 40), "A key is a 0x address of 40 hex characters");
+        require!(proof::is_hex(&evidence_sha256, 64), "evidence_sha256 must be 64 lowercase hex characters");
+        require!(evidence_cid == proof::cid_of_root(&evidence_sha256), "evidence_cid must be the raw CIDv1 of evidence_sha256");
+        require!((43..=44).contains(&evidence_tx.len()) && evidence_tx.bytes().all(|b| b.is_ascii_alphanumeric() && !b"0OIl".contains(&b)), "evidence_tx must be a NEAR transaction hash (base58)");
+        let now = env::block_timestamp();
+        let mut book = proof::keys_book();
+        let mut keys = book.get(&model).cloned().unwrap_or_default();
+        require!(!keys.iter().any(|k| k.address == address && k.retired_at.is_none()), "That key is already announced for this model");
+        require!(keys.len() < proof::MAX_KEYS_PER_MODEL, "This model's key history is full");
+        let key = proof::EnclaveKey { address, evidence_sha256, evidence_cid, evidence_tx, announced_at: U64(now), active_from: U64(now + proof::CONFIG_LOCK_NS), retired_at: None };
+        log!("EVENT_JSON:{}", serde_json::json!({"standard":"kibble","version":"1.0.0","event":"enclave_key_announced","data":{"model":model,"key":key}}).to_string());
+        keys.push(key);
+        book.insert(model, keys);
         book.flush();
+    }
+
+    /// Admin: retire a model's key now (also one registered before the history existed). Retiring only ever
+    /// makes fewer keys count, so it takes effect at once; the record stays in the history.
+    pub fn retire_enclave_key(&mut self, model: String, address: String) {
+        self.assert_admin();
+        let address = address.to_lowercase();
+        let now = env::block_timestamp();
+        let mut found = false;
+        let mut book = proof::keys_book();
+        if let Some(mut keys) = book.get(&model).cloned() {
+            for k in keys.iter_mut().filter(|k| k.address == address && k.retired_at.is_none()) {
+                k.retired_at = Some(U64(now));
+                found = true;
+            }
+            book.insert(model.clone(), keys);
+            book.flush();
+        }
+        let mut legacy = proof::signers_book();
+        if let Some(list) = legacy.get(&model).cloned() {
+            if list.contains(&address) {
+                found = true;
+                let rest: Vec<String> = list.into_iter().filter(|a| *a != address).collect();
+                if rest.is_empty() { legacy.remove(&model); } else { legacy.insert(model.clone(), rest); }
+                legacy.flush();
+            }
+        }
+        require!(found, "No such live key for this model");
+        log!("EVENT_JSON:{}", serde_json::json!({"standard":"kibble","version":"1.0.0","event":"enclave_key_retired","data":{"model":model,"address":address,"at":U64(now)}}).to_string());
     }
 
     /// What a thought costs at a level, in yoctoNEAR (the price `charge_inference` requires).

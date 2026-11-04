@@ -44,6 +44,6 @@ Every deployed code hash is in docs/releases.json; `pnpm verify` checks them aga
 ## Limits, stated plainly
 
 Since 4 Nov the pets contract checks each charged reply's enclave signature itself (ecrecover over the model and the
-request and reply hashes); which keys are the model's enclave is registered by the admin from the attestation, which the
-server checks. Kibble's admin keys can upgrade the contracts.
+request and reply hashes); which keys are the model's enclave is announced by the admin with its attestation report published
+on NEARFS, counts a day later, and anyone can re-run the hardware checks on it (apps/web/scripts/check-evidence.mts). Kibble's admin keys can upgrade the contracts.
 On 4 Nov 2026 the lottery was live but had sold no ticket yet (first draw Saturday 7 Nov 19:00 UTC), and mood duels were scheduled for duels accepted from 5 Nov about 00:17 UTC.

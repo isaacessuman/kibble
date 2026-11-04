@@ -164,8 +164,13 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
   // the contract's own check of that signature, made when it charged the thought (pets, 4 Nov): null on older code
   const onChain = (await near().view(PETS, "thought_check_of", { pet_id: id }).catch(() => null)) as { chat_id: string; model: string; signer: string; registered: boolean; at: string } | null;
   const chainChecked = onChain && lastReply?.chatId === onChain.chat_id ? onChain : null;
+  // the key's record in the contract's history (4 Nov): when it was announced, from when it counts, and the
+  // published attestation report anyone can re-check (scripts/check-evidence.mts); null on older code
+  const keyRecord = chainChecked
+    ? (((await near().view(PETS, "enclave_keys", { model: chainChecked.model }).catch(() => [])) as Array<{ address: string; evidence_cid: string; evidence_tx: string; active_from: string; retired_at: string | null }>).find((k) => k.address === chainChecked.signer) ?? null)
+    : null;
   const chainLine = chainChecked
-    ? ` pets.kibble.near checked this same signature itself when it charged the thought: it rebuilt the signed text from the request hash it records, and the key it recovered, ${chainChecked.signer}, is ${chainChecked.registered ? "one registered for the model from its attestation" : "not one registered for the model yet"}.`
+    ? ` pets.kibble.near checked this same signature itself when it charged the thought: it rebuilt the signed text from the request hash it records, and the key it recovered, ${chainChecked.signer}, is ${chainChecked.registered ? "one registered for the model from its attestation" : "not one registered for the model yet"}.${keyRecord ? ` That key's attestation report is published on NEARFS (${keyRecord.evidence_cid}), so anyone can re-run the hardware checks on it.` : ""}`
     : "";
   checks.push({
     id: "signature",
@@ -186,7 +191,7 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
         : verdict?.verified && receiptMatches === false
           ? "The signature is the enclave's, but its sha256 is not the receipt Kibble recorded for the charge."
         : `Not verified: ${verdict?.reason ?? "no signature stored"}.${lastReply.verified ? " It did verify when the reply was made." : ""}`,
-    data: { chat_id: lastReply?.chatId ?? null, model: lastReply?.model ?? null, text: lastReply?.text ?? null, signature: lastReply?.signature ?? null, signing_address: lastReply?.signing_address ?? null, kind: lastReply?.kind ?? null, verified_at_the_time: lastReply?.verified ?? null, recovered: verdict?.recovered ?? null, receipt: lastReply?.receipt ?? null, receipt_matches: receiptMatches, bytes_match: bytesMatch, request: show(kept?.request), response: show(kept?.response), same_thought_as_prompt: sameThought, model_on_chain: tierModel, model_matches: modelMatches, checked_on_chain: chainChecked },
+    data: { chat_id: lastReply?.chatId ?? null, model: lastReply?.model ?? null, text: lastReply?.text ?? null, signature: lastReply?.signature ?? null, signing_address: lastReply?.signing_address ?? null, kind: lastReply?.kind ?? null, verified_at_the_time: lastReply?.verified ?? null, recovered: verdict?.recovered ?? null, receipt: lastReply?.receipt ?? null, receipt_matches: receiptMatches, bytes_match: bytesMatch, request: show(kept?.request), response: show(kept?.response), same_thought_as_prompt: sameThought, model_on_chain: tierModel, model_matches: modelMatches, checked_on_chain: chainChecked, key_record: keyRecord },
   });
 
   // 5. the hardware: our own check of the Intel TDX quote and the NVIDIA GPU evidence, with our own nonce

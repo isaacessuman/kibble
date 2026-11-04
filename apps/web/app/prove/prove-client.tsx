@@ -63,7 +63,7 @@ function commands(c: Check, petId: string): Array<{ label: string; code: string 
       ...(d.tx ? [{ label: "The transaction that stored it", code: `curl -s https://rpc.mainnet.fastnear.com -H 'Content-Type: application/json' -d '{"jsonrpc":"2.0","id":1,"method":"EXPERIMENTAL_tx_status","params":{"tx_hash":"${d.tx}","sender_account_id":"${d.tx_signer ?? "kibble.near"}","wait_until":"FINAL"}}' | jq '.result.transaction.actions'` }] : []),
     ];
     case "prompt": return [{ label: "The root on chain", code: `${rpc("get_pet", `{"pet_id":"${petId}"}`)} | jq -r .prompt_root` }, { label: "This check, as JSON (the request text is the owner's)", code: api }];
-    case "signature": return [{ label: "This check, as JSON", code: api }, { label: "In JavaScript (ethers v6): recover the signer", code: `import { verifyMessage } from "ethers";\nconst c = (await (await fetch("${ORIGIN}/api/pet/${petId}/prove")).json()).checks.find((x) => x.id === "signature").data;\nconsole.log(verifyMessage(c.text, c.signature), "should be", c.signing_address);` }];
+    case "signature": return [{ label: "This check, as JSON", code: api }, { label: "Re-check the enclave keys' published hardware evidence (Node 22, no NEAR AI key)", code: `cd apps/web && node --experimental-strip-types scripts/check-evidence.mts "${String(d.model ?? "Qwen/Qwen3.8-27B")}"` }, { label: "In JavaScript (ethers v6): recover the signer", code: `import { verifyMessage } from "ethers";\nconst c = (await (await fetch("${ORIGIN}/api/pet/${petId}/prove")).json()).checks.find((x) => x.id === "signature").data;\nconsole.log(verifyMessage(c.text, c.signature), "should be", c.signing_address);` }];
     default: return [{ label: "This check, as JSON", code: api }, { label: "The attestation code, on GitHub", code: "apps/web/lib/tee-attest.ts and apps/web/scripts/attest.mts (needs a NEAR AI API key)" }];
   }
 }
@@ -89,7 +89,8 @@ function Evidence({ c, petId }: { c: Check; petId: string }) {
       break;
     case "signature":
       facts = [["model", String(d.model ?? "—")], ["kind", String(d.kind ?? "—")], ["recovered signer", short(d.recovered)], ["claimed signer", short(d.signing_address)], ["same thought as the prompt", d.same_thought_as_prompt === true ? "yes" : d.same_thought_as_prompt === false ? "no, a newer reply" : "—"],
-        ["checked by the contract", d.checked_on_chain ? `yes${(d.checked_on_chain as { registered?: boolean }).registered ? ", a registered key" : ", key not registered yet"}` : "—"]];
+        ["checked by the contract", d.checked_on_chain ? `yes${(d.checked_on_chain as { registered?: boolean }).registered ? ", a registered key" : ", key not registered yet"}` : "—"],
+        ["key's published evidence", d.key_record ? short((d.key_record as { evidence_cid?: string }).evidence_cid, 10, 6) : "—"]];
       verifyUrl = nearAiVerifyUrl({ chatId: String(d.chat_id ?? ""), model: String(d.model ?? ""), kind: d.kind as string | null, signing_address: d.signing_address as string | null, text: d.text as string | null, signature: d.signature as string | null });
       break;
     case "attestation": {

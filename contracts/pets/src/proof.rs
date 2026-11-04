@@ -13,8 +13,10 @@
 //!   thought itself (`check_thought_signature`): it rebuilds the signed text from the model, the request
 //!   hash it records as `prompt_root` and the reply's hash, requires its sha256 to be the receipt, and
 //!   recovers the signing key with `ecrecover`. A thought can't be charged without a signature that
-//!   recovers; whether that key is one the admin registered for the model (`set_enclave_signers`, from
-//!   NEAR AI Cloud's attestation) is recorded with it, in the `thought` event and `thought_check_of`.
+//!   recovers; whether that key is one registered for the model is recorded with it, in the `thought`
+//!   event and `thought_check_of`. A key is registered by announcing it with the published attestation
+//!   report that shows it (`add_enclave_key`: its sha256 and NEARFS CID, for anyone to re-check), and it
+//!   counts only a day later, so a key nobody can vouch for is in the open for a day before it counts.
 //!
 //! All state is in side maps keyed by `StorageKey`, so no migration is needed.
 
@@ -208,8 +210,41 @@ pub struct ThoughtCheck {
     pub at: U64,
 }
 
+/// The keys registered for a model before the delay existed (4 Nov, `set_enclave_signers`): still read, so
+/// those two keys keep counting; nothing writes here any more except a retirement.
 pub(crate) fn signers_book() -> LookupMap<String, Vec<String>> {
     LookupMap::new(StorageKey::EnclaveSigners)
+}
+
+/// An enclave key in a model's history (4 Nov, the attestation follow-up): announced by the admin with the
+/// sha256 and NEARFS CID of the attestation report that shows it (anyone can fetch and re-check it), it
+/// counts only from `active_from`, a day after it was announced, and until it is retired. Kept after
+/// retirement, so a thought signed while the key was live still shows which key that was.
+#[near(serializers = [borsh, json])]
+#[derive(Clone, Debug, PartialEq)]
+pub struct EnclaveKey {
+    pub address: String,
+    pub evidence_sha256: String,
+    pub evidence_cid: String,
+    /// the NEAR transaction whose `fs_store` args are the evidence bytes, readable from any RPC node even
+    /// where no NEARFS gateway serves the block
+    pub evidence_tx: String,
+    pub announced_at: U64,
+    pub active_from: U64,
+    pub retired_at: Option<U64>,
+}
+
+pub const MAX_KEYS_PER_MODEL: usize = 24;
+
+pub(crate) fn keys_book() -> LookupMap<String, Vec<EnclaveKey>> {
+    LookupMap::new(StorageKey::EnclaveKeys)
+}
+
+/// Whether `signer` counts for `model` at `now`: a key in its history that is active and not retired, or
+/// one of the keys registered before the history existed.
+pub fn key_counts(model: &str, signer: &str, now: u64) -> bool {
+    let live = keys_book().get(model).map(|v| v.iter().any(|k| k.address == signer && k.active_from.0 <= now && k.retired_at.map_or(true, |r| now < r.0))).unwrap_or(false);
+    live || signers_book().get(model).map(|v| v.iter().any(|a| a == signer)).unwrap_or(false)
 }
 pub(crate) fn checks_book() -> LookupMap<TokenId, ThoughtCheck> {
     LookupMap::new(StorageKey::ThoughtChecks)
@@ -230,6 +265,6 @@ pub fn check_thought_signature(model: &str, prompt_root: &str, response_sha256: 
         return Err("The receipt is not the sha256 of <model>:<prompt_root>:<response_sha256>".into());
     }
     let signer = eth_signer(text.as_bytes(), signature).ok_or("The enclave's signature does not recover to a key")?;
-    let registered = signers_book().get(model).map(|v| v.contains(&signer)).unwrap_or(false);
+    let registered = key_counts(model, &signer, env::block_timestamp());
     Ok((signer, registered))
 }

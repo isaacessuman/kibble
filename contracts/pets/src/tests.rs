@@ -77,6 +77,8 @@ const SIG: &str = "0xd3f3256fcf5c74e1978638d11d986d4075a72efbb56fc38c40dd6516ea0
 const SIG_ADDR: &str = "0x19e7e376e7c213b7e7e7e46cc70a5dd086daff2a";
 const SIG_OTHER: &str = "0x20d8bf45e676bc3c6df053ef64f3f9de19042070c0074cdea5b5e905820000a4795a823c473e55c316b4db751d3dd60d211db0d6d9d9c8d829706f78b418156b1b";
 const SIG_OTHER_ADDR: &str = "0x1563915e194d8cfba1943570603f7606a3115508";
+/// A transaction hash, as the evidence's NEARFS transaction.
+const TXH: &str = "6jSCyM3KsCeFxsrjQ2sPM9Gd3hCR5qni5PsosRFKq2Ms";
 /// What a thought costs at level 1 (lib/pets.ts THOUGHT_TIERS: 0.0012 NEAR).
 const L1: u128 = 1_200_000_000_000_000_000_000;
 /// A 64-hex root, different for every `n`.
@@ -5330,16 +5332,34 @@ fn a_thought_is_charged_only_with_the_enclaves_signature_and_its_key_is_recorded
     c.charge_inference(id.clone(), U128(L1), None, Some(SIG_REQ.into()), RECEIPT.into(), "chatcmpl-s".into(), None, None, Some(SIG_MODEL.into()), Some(SIG_RESP.into()), Some(SIG.into()));
     let chk = c.thought_check_of(id.clone()).unwrap();
     assert_eq!((chk.signer.as_str(), chk.registered, chk.model.as_str()), (SIG_ADDR, false, SIG_MODEL));
-    // only the admin registers the enclave's keys; then the same signature is a registered one, another key isn't
-    assert!(panics(&mut c, |c| { testing_env!(ctx(brain(), 1, DAY + 2).build()); c.set_enclave_signers(SIG_MODEL.into(), vec![SIG_ADDR.into()]); }));
-    testing_env!(ctx(admin(), 1, DAY + 2).build());
-    c.set_enclave_signers(SIG_MODEL.into(), vec![SIG_ADDR.to_uppercase().replace("0X", "0x")]);
-    assert_eq!(c.enclave_signers(SIG_MODEL.into()), vec![SIG_ADDR.to_string()]);
+    // only the admin announces a key, with its published evidence; it counts a day later, until it is retired
+    let ev = hex64(5);
+    assert!(panics(&mut c, |c| { testing_env!(ctx(brain(), 0, DAY + 2).build()); c.add_enclave_key(SIG_MODEL.into(), SIG_ADDR.into(), hex64(5), proof::cid_of_root(&hex64(5)), TXH.into()); }));
+    assert!(panics(&mut c, |c| { testing_env!(ctx(admin(), 0, DAY + 2).build()); c.add_enclave_key(SIG_MODEL.into(), SIG_ADDR.into(), hex64(5), proof::cid_of_root(&hex64(6)), TXH.into()); }), "the CID must be the evidence's");
+    testing_env!(ctx(admin(), 0, DAY + 2).build());
+    c.add_enclave_key(SIG_MODEL.into(), SIG_ADDR.to_uppercase().replace("0X", "0x"), ev.clone(), proof::cid_of_root(&ev), TXH.into());
+    let keys = c.enclave_keys(SIG_MODEL.into());
+    assert_eq!((keys.len(), keys[0].address.as_str(), keys[0].active_from.0), (1, SIG_ADDR, DAY + 2 + proof::CONFIG_LOCK_NS));
+    // announced but not yet in force: still not registered
     testing_env!(ctx(brain(), 0, DAY + 3).build());
     c.charge_inference(id.clone(), U128(L1), None, Some(SIG_REQ.into()), RECEIPT.into(), "chatcmpl-s2".into(), None, None, Some(SIG_MODEL.into()), Some(SIG_RESP.into()), Some(SIG.into()));
+    assert!(!c.thought_check_of(id.clone()).unwrap().registered, "a key counts only a day after it is announced");
+    testing_env!(ctx(brain(), 0, DAY * 2 + 2).build());
+    c.charge_inference(id.clone(), U128(L1), None, Some(SIG_REQ.into()), RECEIPT.into(), "chatcmpl-s3".into(), None, None, Some(SIG_MODEL.into()), Some(SIG_RESP.into()), Some(SIG.into()));
     assert!(c.thought_check_of(id.clone()).unwrap().registered);
-    testing_env!(ctx(brain(), 0, DAY + 4).build());
-    c.charge_inference(id.clone(), U128(L1), None, Some(SIG_REQ.into()), RECEIPT.into(), "chatcmpl-s3".into(), None, None, Some(SIG_MODEL.into()), Some(SIG_RESP.into()), Some(SIG_OTHER.into()));
-    let chk = c.thought_check_of(id).unwrap();
-    assert_eq!((chk.signer.as_str(), chk.registered), (SIG_OTHER_ADDR, false));
+    // another key is not
+    testing_env!(ctx(brain(), 0, DAY * 2 + 3).build());
+    c.charge_inference(id.clone(), U128(L1), None, Some(SIG_REQ.into()), RECEIPT.into(), "chatcmpl-s4".into(), None, None, Some(SIG_MODEL.into()), Some(SIG_RESP.into()), Some(SIG_OTHER.into()));
+    assert_eq!((c.thought_check_of(id.clone()).unwrap().signer.as_str(), c.thought_check_of(id.clone()).unwrap().registered), (SIG_OTHER_ADDR, false));
+    // retired: it stops counting at once, and stays in the history
+    testing_env!(ctx(admin(), 0, DAY * 2 + 4).build());
+    c.retire_enclave_key(SIG_MODEL.into(), SIG_ADDR.into());
+    testing_env!(ctx(brain(), 0, DAY * 2 + 5).build());
+    c.charge_inference(id.clone(), U128(L1), None, Some(SIG_REQ.into()), RECEIPT.into(), "chatcmpl-s5".into(), None, None, Some(SIG_MODEL.into()), Some(SIG_RESP.into()), Some(SIG.into()));
+    assert!(!c.thought_check_of(id.clone()).unwrap().registered);
+    assert_eq!(c.enclave_keys(SIG_MODEL.into())[0].retired_at, Some(U64(DAY * 2 + 4)));
+    // and it can be announced again, waiting its day once more
+    testing_env!(ctx(admin(), 0, DAY * 2 + 6).build());
+    c.add_enclave_key(SIG_MODEL.into(), SIG_ADDR.into(), ev.clone(), proof::cid_of_root(&ev), TXH.into());
+    assert_eq!(c.enclave_keys(SIG_MODEL.into()).len(), 2);
 }
