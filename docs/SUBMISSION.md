@@ -57,17 +57,51 @@ Current draft, 1,931 characters:
 
 Claude prints the full payload and waits for Isaac's explicit yes before sending. A 201 means saved. A 409 means already submitted; do not change the name to retry.
 
-## Day-14 checklist
+## Checklist (from the rules, read 4 Nov)
 
-- [ ] Repo public, README passes a cold read, `.env.example` present, `git log` clean of secrets.
-- [ ] Demo video posted on X with "built at NEAR HACKATHON", tagging @NEARProtocol and #NEARHackathon, repo link in the post.
-- [ ] The judges' tour (playkibble.com/judges) run end to end once more on mainnet.
-- [ ] The house accounts funded for the Intents feed demo and Judge's welcome duels.
-- [ ] Demo pets ready: Judge (the house champion) awake and funded.
-- [ ] Judges' adoption codes issued in /admin and added to the README.
-- [ ] Tracks agree: the README and /judges list six (with `defi`, Kibble Odds), the `tracks` field here lists five. Decide, then make all three match.
-- [ ] `pnpm verify` all ✓ on the morning of the submission.
-- [ ] Tag the submitted commit and push the tag (the README's disclosures name it): `git tag -a hackathon-submission -m "NEAR HACKATHON submission" && git push origin hackathon-submission`.
-- [ ] Test counts in the README match a fresh run (`cargo test` per contract, `pnpm --filter web test`), and the "What is built" table is still true.
-- [ ] Q-015: if Isaac submits a second project, each README names the other.
-- [ ] Payload reviewed and confirmed by Isaac; sent; 201 recorded with the requestId.
+Source: https://nearhackathon.com/HACKATHON.md. It says dates and rules may change, so read it again on the day. Deadline: **14 Nov 2026, 23:59 UTC**. After that the form answers 403. Judging runs 16–18 Nov.
+
+### Already done
+- [x] Repo is public (github.com/isaacessuman/kibble).
+- [x] LICENSE file (MIT) (Q-014).
+- [x] README written for AI screeners, with "do X, see Y" steps (Q-017).
+- [x] README disclosures: libraries, AI-written code, 1Click key, RPC, mainnet, licence (Q-002, Q-005, Q-006, Q-009, Q-010).
+- [x] Code window: the first commit (21 Oct) is after the 19 Oct announcement, so nothing counts as old work (Q-001, Q-003, Q-004).
+- [x] `.env.example` is there and no keys are in the repo.
+- [x] Hosted demo at playkibble.com, plus llms.txt.
+
+### Isaac decides (the rules forbid Claude guessing any of these)
+- [ ] **Payout account:** a mainnet NEAR account you create yourself, e.g. `isaacessuman.near` or a 64-character implicit account. Lowercase only. Tell Claude the name.
+- [ ] **Email** for the submission. One email can send at most 2 projects.
+- [ ] **Tracks:** five, or six with `defi`. The README and /judges list six; the payload above lists five. Pick one, then make all three match. Listing more tracks costs nothing, and it is still one submission.
+- [ ] **Team size:** `1`.
+- [ ] **Second project?** If yes, each README must name the other (Q-015).
+- [ ] **Consent:** read the notice word for word and say yes (see Fields above).
+
+### Isaac does
+- [ ] **Adoption codes:** issue them in /admin → Adoption codes with the note "judges". Claude pastes them into the README section "Adoption codes for judges", which is still empty. Until then the free adoption steps for judges don't work.
+- [ ] **Record the demo video** (docs/VIDEO-SCRIPT.md). The rules want one complete moment, from a real action to a visible result, with no long intro or architecture slides.
+- [ ] **Post on X** from your account. It must:
+  - say it was **built at NEAR HACKATHON**;
+  - tag **@NEARProtocol** and **#NEARHackathon** (@NearLegion and @NearBuilders are optional extra reach);
+  - have the video attached;
+  - link playkibble.com and the repo;
+  - open with the user's problem in plain words, say what NEAR does in the product concretely (not "powered by NEAR"), and end with a real question.
+
+  Claude drafts the text; you post it and send the link.
+- [ ] **Top up the house accounts** so the judges' path works: brain.kibble.near (gas), guests.kibble.near (free adoptions), players.kibble.near, and the Odds pool if featured duels should run.
+- [ ] **Your tests:** real-money and human-only tests (wallet sign-in, a $5 Base/Sol feed, the second wallet on 11–12 Nov).
+
+### Claude does, on the day (14 Nov morning)
+- [ ] Re-read the live HACKATHON.md and diff it against these rules.
+- [ ] Rerun the judges' tour (playkibble.com/judges) end to end on mainnet.
+- [ ] `pnpm verify` all ✓; fresh test counts match the README; the "What is built" table is still true.
+- [ ] Update the description (`idea`, 20–2000 characters) for what is live now: Kibble Odds, the lottery, errands. Recount the characters.
+- [ ] Push the final commit and the `hackathon-submission` tag (needs Isaac's OK to push): `git tag -a hackathon-submission -m "NEAR HACKATHON submission" && git push origin hackathon-submission`.
+- [ ] Build the payload, generate `requestId` once, and print the full JSON. **Isaac says yes**, then send it. 201 means saved; record the requestId (not in the repo, since it holds personal data).
+- [ ] Never send twice. A mistake goes through https://nearhackathon.com/request-changes. On 403 or 409, stop and tell Isaac. On 503, resend with the same requestId.
+
+### After submitting
+- [ ] Keep playkibble.com up and the house accounts funded through **25 Nov**, as the README promises (the rules' minimum is 18 Nov).
+- [ ] Keep the repo public through judging. No force-pushes that rewrite history.
+- [ ] Results by 18 Nov. Payout is one payment within 30 days, to the account above (Q-016).
