@@ -6,7 +6,7 @@ import { isGhost } from "@/lib/pets";
 import { ShelterClient } from "./shelter-client";
 import "./shelter.css";
 
-export const metadata: Metadata = { title: "The shelter · Kibble", description: "Pets asleep and alone for two weeks. Take one home for the price of its food; it keeps its memory." };
+export const metadata: Metadata = { title: "The shelter · Kibble", description: "Pets asleep and alone for two weeks. Take one home for the price of its food; it keeps its diary and level." };
 export const dynamic = "force-dynamic";
 
 /* The shelter, "Rescue Home" (Isaac, 2 Nov): pets asleep and untouched for two weeks wait on cots; anyone

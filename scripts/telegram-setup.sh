@@ -52,8 +52,8 @@ echo "Netlify: variables set"
 
 # 4. webhook and commands
 OK1="$(curl -s "https://api.telegram.org/bot${TOKEN}/setWebhook" -d "url=${SITE_URL}/api/telegram" -d "secret_token=${SECRET}" -d 'allowed_updates=["message","pre_checkout_query"]' | python3 -c 'import sys,json; print(json.load(sys.stdin).get("ok"))')"
-OK2="$(curl -s "https://api.telegram.org/bot${TOKEN}/setMyCommands" -H 'Content-Type: application/json' -d '{"commands":[{"command":"start","description":"subscribe to a pet: /start <pet number>"},{"command":"letter","description":"today'"'"'s letters now"},{"command":"pets","description":"which pets write to you"},{"command":"stop","description":"end the letters"}]}' | python3 -c 'import sys,json; print(json.load(sys.stdin).get("ok"))')"
-OK3="$(curl -s "https://api.telegram.org/bot${TOKEN}/setMyDescription" -d "description=Your Kibble pet writes to you every morning: what happened, how it feels, one small ask. Send /start and your pet's number." | python3 -c 'import sys,json; print(json.load(sys.stdin).get("ok"))')"
+OK2="$(curl -s "https://api.telegram.org/bot${TOKEN}/setMyCommands" -H 'Content-Type: application/json' -d '{"commands":[{"command":"start","description":"get your pet'"'"'s letters (open the bot from your pet'"'"'s page)"},{"command":"letter","description":"today'"'"'s letters now"},{"command":"pets","description":"which pets write to you"},{"command":"stop","description":"end the letters"},{"command":"alerts","description":"your Kibble Odds price alerts"},{"command":"feed","description":"fill a bowl with Telegram Stars: /feed <pet number>"}]}' | python3 -c 'import sys,json; print(json.load(sys.stdin).get("ok"))')"
+OK3="$(curl -s "https://api.telegram.org/bot${TOKEN}/setMyDescription" -d "description=Your Kibble pet writes to you every morning: what happened, how it feels, one small ask. Open the bot from your pet's page on playkibble.com." | python3 -c 'import sys,json; print(json.load(sys.stdin).get("ok"))')"
 echo "Webhook: $OK1 · commands: $OK2 · description: $OK3"
 
 # 5. rebuild so the site and the function see the new variables

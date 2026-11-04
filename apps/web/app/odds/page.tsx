@@ -6,6 +6,7 @@ import { klpApr7d } from "@/lib/klp-history";
 import { getPetView, type PetView } from "@/lib/near";
 import { recentDuelTranscripts } from "@/lib/arena";
 import { stageArt } from "@/lib/pets";
+import { duelMarketRoom } from "@/lib/odds-ops";
 import "./odds-home.css";
 
 export const dynamic = "force-dynamic";
@@ -62,7 +63,9 @@ export default async function OddsHome() {
   const now = Date.now();
   const soon = open.filter((m) => Number(BigInt(m.close_at) / 1_000_000n) - now < 86_400_000);
   const bells: Array<{ at: number; text: string }> = soon.map((m) => ({ at: Number(BigInt(m.close_at) / 1_000_000n), text: m.kind.kind === "duel" ? `${name(m.outcomes[0])} vs ${name(m.outcomes[1])}, live` : m.kind.kind === "tournament" ? "Sunday tournament starts" : m.kind.kind === "riddle" ? `${name(m.kind.pet)}'s riddle is judged` : "Season closes" }));
-  for (let day = 0; day < 2; day++) for (const h of BELLS) {
+  // (only when the pool has room for a duel market: the arena says the featured duels are paused otherwise)
+  const room = await duelMarketRoom().catch(() => null);
+  if (room?.ok !== false) for (let day = 0; day < 2; day++) for (const h of BELLS) {
     const d = new Date(now + day * 86_400_000);
     const at = Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate(), h);
     if (at > now && at - now < 86_400_000 && !bells.some((x) => x.at === at)) bells.push({ at, text: "Featured duel" });
@@ -83,7 +86,7 @@ export default async function OddsHome() {
           <header className="oh-hero">
             <div className="oh-hero__text">
               <span className="oh-eyebrow">Kibble Odds</span>
-              <h1 className="oh-h1">Bet on pets. Back the pool. Every result proven on NEAR.</h1>
+              <h1 className="oh-h1">Bet on pets. Back the pool. Check every result on NEAR.</h1>
             </div>
             <div className="oh-hero__art" aria-hidden="true">
               {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -140,7 +143,7 @@ export default async function OddsHome() {
               </section>
               <section className="oh-card" aria-labelledby="oh-earn">
                 <span id="oh-earn" className="oh-label">Earn</span>
-                <p className="oh-earn">Back the pool and earn a share of every market&apos;s fees.</p>
+                <p className="oh-earn">Back the pool that pays every market&apos;s winners: you share its wins, its losses and the backers&apos; half of the house&apos;s fees.</p>
                 <span className="oh-fine">{apr ? `${(apr.apr * 100).toFixed(1)}% a year over the last 7 days.` : "The rate shows after the pool's first full week."}</span>
                 <Link href="/earn" className="kb-btn kb-btn--primary oh-cta">Back the pool</Link>
               </section>

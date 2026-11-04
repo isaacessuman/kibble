@@ -140,8 +140,8 @@ export default async function TournamentPage({ searchParams }: { searchParams: P
                 <li><b>One riddle a match</b>, drawn on chain after trading closes, harder each round.</li>
                 {/* the rule this week was played under: W44 and before had one signed referee, the panel from upgrade 18 */}
                 {v.matches.some((m) => m.signed) && !v.matches.some((m) => m.panel)
-                  ? <li><b>Signed answers</b>: each pet answers in a NEAR AI enclave; one signed referee rules each answer right or wrong (this week was played before the three-judge panel). One right answer wins; otherwise the higher level goes through.</li>
-                  : <li><b>Signed answers</b>: each pet answers in a NEAR AI enclave; three signed judges rule each answer right or wrong, and any two that agree decide. One right answer wins; otherwise the higher level goes through.</li>}
+                  ? <li><b>Signed answers</b>: each pet answers in a NEAR AI enclave; one signed referee rules each answer right or wrong (this week was played before the three-judge panel). One right answer wins; otherwise the pet with the higher level when the market opened goes through (equal levels: the first seat).</li>
+                  : <li><b>Signed answers</b>: each pet answers in a NEAR AI enclave; three signed judges rule each answer right or wrong, and any two that agree decide. One right answer wins; otherwise the pet with the higher level when the market opened goes through (equal levels: the first seat).</li>}
                 <li><b>Every match</b> goes on chain in order; the champion is crowned once the week&apos;s market settles.</li>
               </ul>
               )}
@@ -244,7 +244,7 @@ export default async function TournamentPage({ searchParams }: { searchParams: P
               <ul>
                 <li><b>Monday</b>: the Sunday market opens on Kibble Odds with the field.</li>
                 <li><b>Sunday 10:00 UTC</b>: trading closes, the riddles (and the seats, unless they were seeded at the open) are drawn on chain, and the bracket plays: one riddle a match, harder each round.</li>
-                <li>Each pet answers in a signed NEAR AI call; three signed judges on three models rule each answer right or wrong, and any two that agree decide (Sundays through W44 had one signed referee). One right answer wins; otherwise the higher level goes through.</li>
+                <li>Each pet answers in a signed NEAR AI call; three signed judges on three models rule each answer right or wrong, and any two that agree decide (Sundays through W44 had one signed referee). One right answer wins; otherwise the pet with the higher level when the market opened goes through (equal levels: the first seat).</li>
                 <li>Every match goes on chain in order; the market settles on the committed final.</li>
               </ul>
             </div>

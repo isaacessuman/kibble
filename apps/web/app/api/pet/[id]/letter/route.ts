@@ -25,7 +25,9 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
   const day = today();
   const [letter, past] = await Promise.all([dailyLetter(id, day), recentLetters(id, 7)]);
   // letters written to an earlier owner stay theirs
-  // (a sale the diary hasn't seen yet is recorded first; unreadable, nothing older than now is shown)
-  const since = (await memoryForOwner(id, account).catch(() => null))?.ownerSince ?? Date.now();
+  // (a sale the diary hasn't seen yet is recorded first; a pet never sold has no ownerSince and shows all;
+  // a memory that can't be read shows nothing older than now)
+  const mem = await memoryForOwner(id, account).catch(() => null);
+  const since = mem ? (mem.ownerSince ?? 0) : Date.now();
   return NextResponse.json({ day, letter: letter && (letter.at ?? 0) >= since ? letter : null, past: past.filter((l) => l.day !== day && (l.at ?? 0) >= since) }, { headers: { "Cache-Control": "private, no-store" } });
 }

@@ -5,8 +5,8 @@ import { useEffect, useState } from "react";
 import { Badge } from "@/components/kibble";
 
 type PetEvent = { kind: string; at: number; text: string };
-const LABEL: Record<string, string> = { born: "Born", fed: "Fed", duel: "Duel", job: "Job", paid: "Paid", level: "Level up", adopted: "Adopted", sold: "Sold", dream: "Dream" };
-const TONE: Record<string, "money" | "rare" | "private" | "neutral" | "warn"> = { fed: "money", paid: "money", duel: "rare", job: "private", level: "rare", adopted: "warn", born: "neutral", sold: "warn", dream: "private" };
+const LABEL: Record<string, string> = { born: "Born", fed: "Fed", duel: "Duel", job: "Job", paid: "Paid", level: "Level up", adopted: "Adopted", sold: "Sold", dream: "Dream", errand: "Errand", order: "Order" };
+const TONE: Record<string, "money" | "rare" | "private" | "neutral" | "warn"> = { fed: "money", paid: "money", duel: "rare", job: "private", level: "rare", adopted: "warn", born: "neutral", sold: "warn", dream: "private", errand: "money", order: "money" };
 
 function ago(at: number) {
   const s = Math.max(0, Math.round((Date.now() - at) / 1000));

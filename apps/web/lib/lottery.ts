@@ -78,6 +78,9 @@ function brainForLottery(): Near | null {
 
 /** Open this week, draw any week whose sales closed, pay its winners, send the fees. Each step is safe
     to run again: the contract refuses a second open, draw or payment. */
+/** The contract's refusals that mean another pass got there first (contracts/lottery/src/lib.rs). */
+const DONE_ALREADY = /already open|being read right now|Already paid|week has been drawn/i;
+
 export async function lotteryTick(now = Date.now()): Promise<Record<string, unknown>> {
   const cfg = await lotteryConfig();
   if (!cfg) return { skipped: "lottery.kibble.near isn't deployed yet" };
@@ -93,10 +96,14 @@ export async function lotteryTick(now = Date.now()): Promise<Record<string, unkn
       const v = out?.status?.SuccessValue;
       if (!v || Buffer.from(v, "base64").toString() !== "false") return "ok";
       failures++;
-      return "the transfer failed; the share stays owed";
+      return method === "pay" ? "the transfer failed; the share stays owed" : "the call answered false";
     } catch (e) {
+      const msg = (e instanceof Error ? e.message : String(e)).slice(0, 160);
+      // the 2-minute knock and the hourly pass can overlap: a refusal because the other one just did it is
+      // not a failure (and doesn't count against a winner's payout tries)
+      if (DONE_ALREADY.test(msg)) return "ok (already done)";
       failures++;
-      return (e instanceof Error ? e.message : String(e)).slice(0, 160);
+      return msg;
     }
   };
   // a failed read (an RPC blip) skips that part of the step rather than ending the whole tick
@@ -143,6 +150,7 @@ export async function lotteryTick(now = Date.now()): Promise<Record<string, unkn
         if (tries && tries.n >= 3 && now - tries.at < 86_400_000) continue;
         const r = await call("pay", { week: String(x), account }, "30 Tgas");
         if (r === "ok") paid++;
+        else if (r.startsWith("ok")) continue;
         else {
           done[`pay ${x} ${account}`] = r;
           await putDoc(tk, "misc", { n: (tries?.n ?? 0) + 1, at: now }).catch(() => undefined);

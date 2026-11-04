@@ -12,7 +12,8 @@ export async function GET(req: Request) {
   const account = new URL(req.url).searchParams.get("account");
   const st = await lotteryPublic().catch(() => null);
   if (!st) return NextResponse.json({ error: "The lottery can't be read right now" }, { status: 503 });
-  if (!st.live || !account || !/^[a-z0-9_.-]{2,64}$/.test(account)) return NextResponse.json(st, { headers: { "Cache-Control": "no-store" } });
+  // the same for everyone without an account: the CDN may keep it 5 s, so a crowd watching the pot costs one read
+  if (!st.live || !account || !/^[a-z0-9_.-]{2,64}$/.test(account)) return NextResponse.json(st, { headers: { "Cache-Control": "public, max-age=0, s-maxage=5, stale-while-revalidate=30" } });
   const [mine, won] = await Promise.all([
     ticketsOf(st.week, account).catch(() => []),
     // this week once it is drawn (Saturday night) as well as the earlier drawn weeks

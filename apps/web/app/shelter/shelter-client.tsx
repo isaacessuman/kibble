@@ -50,7 +50,7 @@ export function ShelterClient({ pets, down, minFood, feeBps, ghosts }: { pets: P
           <p className="body-lg muted">
             {down
               ? "The chain didn't answer just now, so we can't see who is here. Try again in a moment."
-              : <>A pet comes here after two weeks asleep with an empty bowl and nobody touching it. Bring {food ? `${food} NEAR` : "a little NEAR"} of food and take one home: it wakes up yours, and keeps its memory, its level and its friends.</>}
+              : <>A pet comes here after two weeks asleep with an empty bowl and nobody touching it. Bring {food ? `${food} NEAR` : "a little NEAR"} of food and take one home: it wakes up yours, and keeps its diary, its level and its friends. What its old owner told it stays private to them.</>}
           </p>
           <div className="row" style={{ gap: 10, flexWrap: "wrap" }}>
             {n > 0 && <Button href="#cots">See who is waiting</Button>}
@@ -72,7 +72,7 @@ export function ShelterClient({ pets, down, minFood, feeBps, ghosts }: { pets: P
         <ol className="sh-steps wrap" aria-label="How a pet ends up here">
           <li><b>🥣</b><span><strong>The bowl runs empty</strong> and the pet falls asleep. It dreams one line a day.</span></li>
           <li><b>👻</b><span><strong>Day {GHOST_DAYS}</strong>: a ghost on the town lawn. One feed by anyone brings it back to its owner.</span></li>
-          <li><b>🏠</b><span><strong>Day {SHELTER_DAYS}</strong>: the shelter. Anyone may take it home for its food.</span></li>
+          <li><b>🏠</b><span><strong>Day {SHELTER_DAYS}</strong>: the shelter. Anyone may take it home for its food. A pet with savings or a used Base pocket never comes here.</span></li>
         </ol>
       )}
 

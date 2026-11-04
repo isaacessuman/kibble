@@ -1,7 +1,7 @@
 "use client";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { describeTxError, useWallet } from "@/lib/wallet";
-import { lotteryPick, weekLabel } from "@/lib/lottery-math";
+import { FEE_BPS, lotteryPick, weekLabel } from "@/lib/lottery-math";
 import { ClayWheel, Confetti, type Spin } from "./draw-stage";
 import { chainView } from "@/lib/duel-proof-check";
 import type { LotteryPublic, LotteryPetCard } from "@/lib/lottery-view";
@@ -19,6 +19,8 @@ const near = (y: bigint | string, dp = 2) => {
 };
 const ms = (ns: string) => Number(BigInt(ns) / 1_000_000n);
 const EX = "https://nearblocks.io";
+/** Kibble's fee and the pot's share of each ticket, in %, from the contract's FEE_BPS (lib/lottery-math). */
+const FEE = Number(FEE_BPS) / 100, POT = 100 - FEE;
 
 function useNow(every = 1000) {
   const [now, setNow] = useState(() => Date.now());
@@ -30,7 +32,13 @@ const left = (to: number, now: number) => {
   const d = Math.floor(s / 86400), h = Math.floor((s % 86400) / 3600), m = Math.floor((s % 3600) / 60);
   return d ? `${d}d ${h}h` : h ? `${h}h ${m}m` : m ? `${m}m ${s % 60}s` : `${s % 60}s`;
 };
-const utc = (t: number) => new Date(t).toLocaleString("en-GB", { weekday: "short", hour: "2-digit", minute: "2-digit", timeZone: "UTC" }) + " UTC";
+// built by hand: Node and the browser format toLocaleString differently, which breaks hydration (Earn, 4 Nov)
+const DAYS = "Sun Mon Tue Wed Thu Fri Sat".split(" "), MONTHS = "Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec".split(" ");
+const hm = (d: Date) => `${String(d.getUTCHours()).padStart(2, "0")}:${String(d.getUTCMinutes()).padStart(2, "0")}`;
+/** "Sat 19:00 UTC" */
+const utc = (t: number) => { const d = new Date(t); return `${DAYS[d.getUTCDay()]} ${hm(d)} UTC`; };
+/** "Sat 7 Nov, 19:00 UTC" */
+const utcDay = (t: number) => { const d = new Date(t); return `${DAYS[d.getUTCDay()]} ${d.getUTCDate()} ${MONTHS[d.getUTCMonth()]}, ${hm(d)} UTC`; };
 
 export function LotteryClient({ initial, contract }: { initial: LotteryPublic | null; contract: string }) {
   const wallet = useWallet();
@@ -92,7 +100,7 @@ function Hero({ pot, closesAt, drawAt = null, price, drawn = false, none = false
       <div className="lt-hero__text">
         <span className="lt-eyebrow">Kibble Odds · Lottery</span>
         <h1>The weekly pet lottery</h1>
-        <p>Buy tickets on the pets you like. After sales close on Saturday, NEAR&apos;s block randomness draws one pet, every pet with the same chance, and its tickets share the pot: 90% of the week&apos;s sales plus any rollover.</p>
+        <p>Buy tickets on the pets you like. After sales close on Saturday, NEAR&apos;s block randomness draws one pet, every pet with the same chance, and its tickets share the pot: {POT}% of the week&apos;s sales plus any rollover.</p>
       </div>
       <div className="lt-hero__art">
         {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -101,7 +109,7 @@ function Hero({ pot, closesAt, drawAt = null, price, drawn = false, none = false
       <div className="lt-chips">
         <div className="lt-chip lt-chip--pot"><span>Pot</span><b>{pot === null ? "–" : `${near(pot)} NEAR`}</b></div>
         <div className="lt-chip lt-chip--draw"><span>{closesAt !== null && now < closesAt ? "Sales close" : "Draw"}</span><b>{closesAt === null ? "Saturdays" : now < closesAt ? `in ${left(closesAt, now)}` : drawn ? "Drawn" : none ? "No draw: no tickets" : drawAt !== null && now < drawAt ? `in ${left(drawAt, now)}` : "now"}</b></div>
-        <div className="lt-chip lt-chip--price"><span>1 ticket</span><b>{price === null ? "1 NEAR" : `${near(price)} NEAR`}</b></div>
+        <div className="lt-chip lt-chip--price"><span>1 ticket</span><b>{price === null ? "–" : `${near(price)} NEAR`}</b></div>
       </div>
     </section>
   );
@@ -123,7 +131,7 @@ function Board({ week, pets, pick, onPick, open }: { week: LotteryWeek; pets: Re
       <div className="lt-board__head">
         <div>
           <h2 id="lt-board-h" className="lt-h2">This week&apos;s pets</h2>
-          <p className="lt-muted lt-small">{n} pets in the draw, each with the same 1 in {n} chance: buying tickets on a pet never makes it likelier to be drawn. {total.toString()} ticket{total === 1n ? "" : "s"} sold. A pet with few tickets pays more per ticket if it is drawn; {open ? " the payouts move as tickets sell, until Saturday 18:00 UTC." : " sales are closed, so these are final."}</p>
+          <p className="lt-muted lt-small">{n} pets in the draw, each with the same 1 in {n} chance: buying tickets on a pet never makes it likelier to be drawn. {total.toString()} ticket{total === 1n ? "" : "s"} sold. A pet with few tickets pays more per ticket if it is drawn;{open ? ` the payouts move as tickets sell, until ${utcDay(ms(week.closes_at))}.` : " sales are closed, so these are final."} {week.drawn ? "" : `The draw: ${utcDay(ms(week.draw_at))}, fixed on chain when the week opened.`}</p>
         </div>
         <div className="lt-seg" role="group" aria-label="Sort">
           <button type="button" aria-pressed={sort === "payout"} onClick={() => setSort("payout")}>Biggest payout</button>
@@ -194,7 +202,7 @@ function Buy({ week, pets, pick, onPick, open, opening = false, contract, wallet
       <p className="lt-est">If {p?.name ?? "this pet"} is drawn, about <b>{near(est)} NEAR</b> back, if nobody else buys on it. More tickets on it share the same pot.</p>
       <button type="button" className="kb-btn kb-btn--primary lt-go" onClick={() => void buy()} disabled={busy || !open}>{opening ? "Tickets sell in a moment" : !open ? "Sales are closed" : busy ? "Confirm in your wallet…" : wallet.account ? `Buy ${n} ticket${n === 1 ? "" : "s"}` : "Connect a wallet to buy"}</button>
       {msg && <p className={msg.tone === "bad" ? "lt-small lt-err" : "lt-small lt-ok"} role="status">{msg.text}</p>}
-      <p className="lt-small lt-muted">Paid straight to <a href={`${EX}/address/${contract}`} target="_blank" rel="noreferrer">{contract}</a>, which holds the pot; only winners can be paid from it. 10% of sales is Kibble&apos;s fee.</p>
+      <p className="lt-small lt-muted">Paid straight to <a href={`${EX}/address/${contract}`} target="_blank" rel="noreferrer">{contract}</a>, which holds the pot. The pot goes only to winners, or rolls over; the {FEE}% fee goes only to Kibble&apos;s treasury.</p>
       {mine.length > 0 && <div className="lt-mine"><span className="lt-small lt-muted">Your tickets this week</span>{mine.map(([id, t]) => <span key={id} className="lt-pill">{pets[id]?.name ?? `#${id}`} × {t}</span>)}</div>}
     </aside>
   );
@@ -237,7 +245,7 @@ function Reveal({ week, pets, contract, won, wallet, refresh }: { week: LotteryW
               <>
                 <h2 id="lt-reveal-h" className="lt-big">The draw happens in</h2>
                 <p className="lt-count" role="timer">{clock(drawAt - now)}</p>
-                <p className="lt-muted">At {utc(drawAt)}, the time the contract fixed when the week opened, the draw is called on NEAR: that block&apos;s randomness picks one of these {ids.length} pets, each with the same 1 in {ids.length} chance, whatever its level or tickets. The contract refuses any draw before then.</p>
+                <p className="lt-muted">From {utc(drawAt)}, the time the contract fixed when the week opened, anyone can call the draw on NEAR, and Kibble&apos;s server does within minutes: the randomness of the block it lands in picks one of these {ids.length} pets, each with the same 1 in {ids.length} chance, whatever its level or tickets. The contract refuses any draw before then.</p>
               </>
             ) : (
               <>
@@ -284,7 +292,7 @@ function Winner({ week, name, contract, won, wallet, refresh, onReplay }: { week
       const rows: Array<[string, boolean]> = [
         [`The block's seed picks place ${idx + 1} of ${chain.entrants.length}: ${chain.entrants[idx][0] === chain.drawn.pet ? name : `pet #${chain.entrants[idx][0]}`}`, idx === chain.drawn.index && chain.entrants[idx][0] === chain.drawn.pet],
         [`Drawn after sales closed (${utc(ms(chain.closes_at))})`, BigInt(chain.drawn.at) >= BigInt(chain.closes_at)],
-        [`The fee is 10% of ${near(sales)} NEAR sold`, BigInt(chain.drawn.fee) === fee],
+        [`The fee is ${FEE}% of ${near(sales)} NEAR sold`, BigInt(chain.drawn.fee) === fee],
         [`The prize is the rest plus ${near(chain.drawn.carry_in)} NEAR rolled in`, BigInt(chain.drawn.prize) === prize],
         [win > 0n ? `Shared by ${win} winning ticket${win === 1n ? "" : "s"}` : "Nobody held the drawn pet: it all rolled over", win > 0n ? BigInt(chain.drawn.share) === prize / win : BigInt(chain.drawn.carry_out) === prize],
       ];
@@ -301,7 +309,7 @@ function Winner({ week, name, contract, won, wallet, refresh, onReplay }: { week
   return (
     <>
       <span className="lt-eyebrow">{wn} · drawn {utc(ms(d.at))}</span>
-      <h2 id="lt-reveal-h" className="lt-big">{name} wins {wn}!</h2>
+      <h2 id="lt-reveal-h" className="lt-big">{winners > 0n ? `${name} wins ${wn}!` : `${name} is drawn for ${wn}`}</h2>
       <p className="lt-split">{winners > 0n ? <>{winners.toString()} ticket{winners === 1n ? "" : "s"} share <b>{near(d.prize)} NEAR</b>: <b>{near(d.share)} NEAR</b> each</> : <>Nobody held {name}: <b>{near(d.carry_out)} NEAR</b> rolled into the next pot</>}</p>
       {mine && <p className="lt-ok">You won {near(mine.amount)} NEAR on {mine.tickets} ticket{mine.tickets === "1" ? "" : "s"}. {mine.paid ? "It's in your wallet." : <>It&apos;s sent within the hour, or <button type="button" className="lt-link" onClick={() => void claim()} disabled={claiming}>claim it now</button>.</>}</p>}
       {claimErr && <p className="lt-small lt-err" role="status">{claimErr}</p>}
@@ -315,7 +323,7 @@ function Winner({ week, name, contract, won, wallet, refresh, onReplay }: { week
           <div><dt>Block seed</dt><dd><code>{d.seed.slice(0, 10)}…{d.seed.slice(-8)}</code></dd></div>
           <div><dt>Pets in the draw</dt><dd>{ids.length}, fixed on chain when the week opened</dd></div>
           <div><dt>The pick</dt><dd><code>sha256(seed ‖ &quot;lottery&quot;)</code>, first 8 bytes, mod {ids.length} = {d.index} → {name}</dd></div>
-          <div><dt>The split</dt><dd>{near(week.sales)} NEAR sold · 10% fee {near(d.fee)} NEAR · {near(d.carry_in)} NEAR rolled in · {winners > 0n ? `${near(d.share)} NEAR per winning ticket` : "no winner: rolled over"}</dd></div>
+          <div><dt>The split</dt><dd>{near(week.sales)} NEAR sold · {FEE}% fee {near(d.fee)} NEAR · {near(d.carry_in)} NEAR rolled in · {winners > 0n ? `${near(d.share)} NEAR per winning ticket` : "no winner: rolled over"}</dd></div>
         </dl>
         <button type="button" className="kb-btn kb-btn--secondary kb-btn--sm" onClick={() => void run()} disabled={check === "busy"}>{check === "busy" ? "Checking on NEAR…" : "Check it yourself on NEAR"}</button>
         {check && check !== "busy" && <ul className="lt-checks">{check.rows.map(([t, ok]) => <li key={t} className={ok ? "is-ok" : "is-bad"}>{ok ? "✓" : "✗"} {t}</li>)}</ul>}
@@ -343,13 +351,14 @@ function Rules() {
     <section className="lt-card lt-rules" aria-labelledby="lt-rules-h">
       <h2 id="lt-rules-h" className="lt-h3">How it works</h2>
       <ol>
-        <li><b>Monday 00:00 UTC</b> the week opens: the contract reads every pet from the pets contract and fixes them and the ticket price on chain.</li>
-        <li><b>All week</b> buy tickets on any pet, as many as you like. 90% of every ticket goes into the pot; 10% is Kibble&apos;s fee.</li>
-        <li><b>Saturday 18:00 UTC</b> sales close. At the draw time fixed when the week opened (an hour later unless set otherwise), anyone can call the draw, and that block&apos;s random seed picks one pet, each with the same chance, whatever its level or tickets.</li>
+        <li><b>Monday 00:00 UTC</b> the week opens (Kibble&apos;s server opens it within minutes; anyone can): the contract reads every pet from the pets contract and fixes that list and the ticket price on chain.</li>
+        <li><b>All week</b> buy tickets on any pet, up to 1,000 at a time and as often as you like. {POT}% of every ticket goes into the pot; {FEE}% is Kibble&apos;s fee.</li>
+        <li><b>Saturday 18:00 UTC</b> sales close. From the draw time fixed when the week opened (an hour after the close, unless the admin set another delay before the week opened), anyone can call the draw, and Kibble&apos;s server does within minutes. That block&apos;s random seed picks one pet.</li>
         <li><b>The pick is pure chance.</b> Every pet has the same chance, whatever its level and however many tickets it has: lots of tickets on a pet don&apos;t make it likelier to win, they only split its prize more ways.</li>
-        <li><b>The drawn pet&apos;s tickets</b> share 90% of the week&apos;s sales, plus any rollover, equally per ticket. 10% of every week&apos;s sales is Kibble&apos;s fee, fixed in the contract and taken at every draw. Nobody on the drawn pet: the 90% rolls into next week&apos;s pot (with no second fee on it).</li>
+        <li><b>The drawn pet&apos;s tickets</b> share {POT}% of the week&apos;s sales, plus any rollover, equally per ticket. {FEE}% of every week&apos;s sales is Kibble&apos;s fee, fixed in the contract and taken at every draw. Nobody on the drawn pet: the whole prize rolls into next week&apos;s pot, with no second fee on it (rounding dust rolls over too).</li>
+        <li><b>Winners are paid</b> by Kibble&apos;s server within the hour of the draw, straight to their wallets; any winner can also claim from this page sooner.</li>
       </ol>
-      <p className="lt-small lt-muted">Can it be rigged? The pets and the price are fixed before any sale, and the draw uses a block made after sales close, so nobody, Kibble included, knows the result while tickets sell; the contract pays the pot only to winners. In theory a NEAR validator could skip a block to change the seed. Play only what you can lose.</p>
+      <p className="lt-small lt-muted">Can it be rigged? The pets and the price are fixed before any sale, and the draw uses a block made after sales close, so nobody, Kibble included, knows the result while tickets sell; the contract pays the pot only to winners. The admin can change only the price and the draw delay of weeks not yet open, and where the fee goes. In theory a NEAR validator could skip a block to change the seed. Play only what you can lose.</p>
     </section>
   );
 }

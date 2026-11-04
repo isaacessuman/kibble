@@ -223,7 +223,7 @@ export function ChainDetails({ c, petName, slug, nick, setNick }: { c: ChainAdop
   return (
     <div className="ad-field">
       <span className="ad-lbl">3 · Pay from another chain</span>
-      <span className="small muted">NEAR Intents (1-Click) swaps your coin to NEAR for {petName || "your pet"}&apos;s mint: no bridge, no new wallet. USDC on Base or Solana works from about $1; BNB Chain and TRON have temporary 1-Click minimums.</span>
+      <span className="small muted">NEAR Intents (1-Click) swaps your coin to NEAR for {petName || "your pet"}&apos;s mint: no bridge, no new wallet. You pay the mint fee and the first bowl in your coin, plus the swap fees. BNB Chain and TRON have temporary 1-Click minimums far above an adoption, so pick another chain.</span>
       <div className="ad-coins" role="radiogroup" aria-label="Pay with">
         {c.toks.map((t) => <button key={t.assetId} type="button" role="radio" aria-checked={c.tok?.assetId === t.assetId} className={`chip ${c.tok?.assetId === t.assetId ? "chip--on" : ""}`} onClick={() => c.setTok(t)}>{t.label}</button>)}
         {c.toks.length === 0 && <span className="small muted">Loading chains…</span>}

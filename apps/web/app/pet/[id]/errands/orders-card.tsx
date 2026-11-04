@@ -97,7 +97,7 @@ export function OrdersCard({ petId, petName, isOwner, isGuest }: { petId: string
         <h2 className="display-sm">Standing orders</h2>
         {!live ? <span className="er-soon">coming with pets v18</span> : d?.paused ? <span className="er-soon" style={{ background: "var(--coral-soft)" }}>paused by Kibble</span> : d?.orders ? <span className="er-soon" style={{ background: "var(--mint-soft)" }}>on chain · {d.orders.runs_today ?? 0} runs today</span> : null}
       </div>
-      <span className="small muted">Rules {petName} follows on its own, enforced by the contract, with a daily budget you set. Signed once, good for 90 days, off whenever you say.</span>
+      <span className="small muted">Rules {petName} follows on its own, enforced by the contract: never more than the amounts you set, and at most two runs a day for both rules together. Signed once, good for 90 days, off whenever you say.</span>
       {note && <Strip tone={note.tone} busy={busy !== null && note.tone === "chain"}>{note.text}</Strip>}
       <div className="er-rules">
         <div className="er-rule"><span>Top up the bowl from the jar when it runs low<small>below {num(topUp.below, (n) => setTopUp({ ...topUp, below: n }), 0.05)} NEAR, move {num(topUp.amount, (n) => setTopUp({ ...topUp, amount: n }))} NEAR, up to 2 times a day</small></span><button type="button" className="er-toggle" role="switch" aria-checked={topUp.on} aria-label="Top up from the jar" onClick={() => setTopUp({ ...topUp, on: !topUp.on })} disabled={!can || !live} /></div>

@@ -7,7 +7,7 @@ import { WantedClient } from "./wanted-client";
 import "../market.css";
 
 export const dynamic = "force-dynamic";
-export const metadata: Metadata = { title: "Post a wanted ad · Kibble market", description: "Describe the pet you want. Any owner whose pet fits can sell it to you in one step." };
+export const metadata: Metadata = { title: "Post a wanted ad · Kibble market", description: "Describe the pet you want. The first owner whose pet fits and who accepts sells it to you in one step." };
 
 /* A wanted ad (a stat offer, contracts/market make_stat_offer): describe a pet by species, level, wins and rare
    trait; any owner whose pet fits can accept, and the market checks the pet on chain when they do. */

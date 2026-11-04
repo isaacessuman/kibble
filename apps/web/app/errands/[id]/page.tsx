@@ -35,7 +35,7 @@ export default async function HiredErrand({ params }: { params: Promise<{ id: st
             <div className="row" style={{ gap: 8, alignItems: "center" }}><Badge tone={f ? "money" : "private"}>{f ? "Meal sponsorship" : (text?.kind ?? job.kind)}</Badge><span className="small muted">#{job.id} · {job.status}</span></div>
             <h1 className="display-md" style={{ margin: 0 }}>{f ? `Feed ${target?.name ?? `#${f.target_pet}`} ${fmt(near(f.per_feed))} NEAR every day for ${f.days} days` : (text?.brief ?? `Job #${job.id}`).split("\n")[0]}</h1>
             {!f && text?.brief && text.brief.includes("\n") && <p className="body muted" style={{ margin: 0, whiteSpace: "pre-line" }}>{text.brief.split("\n").slice(1).join("\n").trim()}</p>}
-            <span className="small muted">Sponsored by {job.poster}{f ? ` · ${fmt((near(f.per_feed) + near(f.tip)) * f.days)} NEAR in escrow${near(f.tip) ? ` · the sitter gets ${fmt(near(f.tip))} per feed` : ""}` : ` · ${fmt(near(job.bounty))} NEAR bounty`}</span>
+            <span className="small muted">Sponsored by {job.poster}{f ? ` · ${fmt((near(f.per_feed) + near(f.tip)) * f.days)} NEAR put in escrow${near(f.tip) ? ` · the sitter gets ${fmt(near(f.tip))} per feed` : ""}` : ` · ${fmt(near(job.bounty))} NEAR bounty`}</span>
             {f && (
               <div className="er-beads" aria-label={`day ${f.fed} of ${f.days}`}>
                 {Array.from({ length: f.days }, (_, i) => <span key={i} className={`er-bead ${i < f.fed ? "is-done" : ""}`} aria-hidden="true">{i + 1}</span>)}

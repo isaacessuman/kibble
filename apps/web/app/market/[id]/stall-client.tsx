@@ -105,9 +105,9 @@ export function StallClient({ pet, book, savings, listing, offers, wanted, live,
     if (listing.venue === "market") await wallet.call(market, "buy", { pet_id: pet.id, approval_id: listing.approval_id, min_book: guaranteeY.toString() }, listing.price, GAS_MAX);
     else await wallet.call(ARENA, "buy", { pet_id: pet.id, approval_id: listing.approval_id }, listing.price, "120000000000000");
     return me;
-  }, `${pet.name} is yours, with its kibble, its memory and its record.`, (o, me) => !!o && o === (me ?? wallet.account), `The sale didn't go through and your NEAR was refunded: ${pet.name}'s bowl may have dropped below its guaranteed kibble, or the pet was given up. Reload to see it now.`);
+  }, `${pet.name} is yours, with its kibble, its diary, its wardrobe and its record. Its chats with the old owner stay theirs: you start a fresh page.`, (o, me) => !!o && o === (me ?? wallet.account), `The sale didn't go through and your NEAR was refunded: ${pet.name}'s bowl may have dropped below its guaranteed kibble, or the pet was given up. Reload to see it now.`);
 
-  const offer = () => run("offer", "Confirm in your wallet. Your NEAR is held by the market until the owner accepts, you take it back, or the offer ends.", async () => {
+  const offer = () => run("offer", "Confirm in your wallet. Your NEAR is held by the market until the owner accepts or you take it back.", async () => {
     await need();
     const y = BigInt(nearToYocto(Number(amount)));
     await wallet.call(market, "make_offer", { pet_id: pet.id, min_book: guaranteeY.toString(), days }, (y + OFFER_DEPOSIT).toString(), "60000000000000");
@@ -125,7 +125,7 @@ export function StallClient({ pet, book, savings, listing, offers, wanted, live,
 
   const accept = (o: Offer) => run(`accept-${o.id}`, `Confirm in your wallet. ${pet.name} and ${fmt(near(o.amount), 2)} NEAR swap in the same step.`, async () => {
     await wallet.call(PETS, "nft_approve", { token_id: pet.id, account_id: market, msg: JSON.stringify({ accept: o.id }) }, nearToYocto(0.001), GAS_MAX);
-  }, `Sold. ${fmt(near(o.amount), 2)} NEAR is on its way to you.`, (owner) => !!owner && owner !== wallet.account, `The sale didn't go through: the market refused this offer (it may no longer match, or ${pet.name}'s bowl is under the buyer's guarantee). ${pet.name} is still yours.`);
+  }, `Sold. About ${fmt(near(split(BigInt(o.amount), bookY, fees ?? DEFAULT_FEES).seller))} NEAR is on its way to you, after Kibble's fee and the bowl's share.`, (owner) => !!owner && owner !== wallet.account, `The sale didn't go through: the market refused this offer (it may no longer match, or ${pet.name}'s bowl is under the buyer's guarantee). ${pet.name} is still yours.`);
 
   const withdraw = (o: Offer) => run(`withdraw-${o.id}`, "Confirm in your wallet to take your offer back.", async () => {
     await wallet.call(market, "withdraw_offer", { offer_id: o.id });
@@ -169,8 +169,8 @@ export function StallClient({ pet, book, savings, listing, offers, wanted, live,
           <div className="ms-card" style={{ display: "flex", flexDirection: "column", gap: 4 }}>
             <span className="label muted" style={{ marginBottom: 6 }}>What comes with {pet.name}</span>
             <div className="ms-row"><span className="body">Kibble in the bowl and savings jar</span><span className="ms-num">{fmt(bookN)} NEAR</span></div>
-            <div className="ms-row"><span className="body">Its Base pocket, memories, looks and record</span><span className="small muted">move with it</span></div>
-            <div className="ms-row"><span className="body">Your chats with it</span><span className="small muted">stay private</span></div>
+            <div className="ms-row"><span className="body">Its level, diary, wardrobe, record and Base pocket</span><span className="small muted">move with it</span></div>
+            <div className="ms-row"><span className="body">Its chats and letters with the owner</span><span className="small muted">stay with that owner; a buyer starts a fresh page</span></div>
             <a href={`/pet/${pet.id}/ledger`} className="small" style={{ fontWeight: 800, marginTop: 8 }}>See {pet.name}&apos;s full ledger</a>
           </div>
         </div>
@@ -226,7 +226,7 @@ export function StallClient({ pet, book, savings, listing, offers, wanted, live,
               <div className="ms-row"><span className="body">To the seller</span><span className="ms-num">{fmt(near(s.seller))}</span></div>
               {s.bowl > 0n && <div className="ms-row"><span className="body">Into {pet.name}&apos;s bowl</span><span className="ms-num" style={{ color: "var(--mint)" }}>+{fmt(near(s.bowl), 4)}</span></div>}
               <div className="ms-row"><span className="body">Kibble&apos;s fee</span><span className="ms-num">{fmt(near(s.fee), 4)}</span></div>
-              <span className="small muted" style={{ marginTop: 6 }}>{listing?.venue === "arena" ? "Listed on the older arena market: 5% of the price goes to Kibble." : `5% of the ${fmt(Math.max(0, priceN - bookN))} NEAR above the kibble inside, at least 1%. No fee on the kibble itself.`}</span>
+              <span className="small muted" style={{ marginTop: 6 }}>{listing?.venue === "arena" ? `Listed on the older arena market: ${arenaFeeBps / 100}% of the price goes to Kibble and nothing to the bowl.` : `Kibble takes ${(fees ?? DEFAULT_FEES).premium_fee_bps / 100}% of the ${fmt(Math.max(0, priceN - bookN))} NEAR above the kibble inside, and at least ${(fees ?? DEFAULT_FEES).min_fee_bps / 100}% of the price. Both come out of the price: the buyer pays nothing on top.`}</span>
             </div>
           )}
 
@@ -269,7 +269,7 @@ export function StallClient({ pet, book, savings, listing, offers, wanted, live,
                 <span className="small muted" suppressHydrationWarning>{bookN > 0 ? `${(amountN / bookN).toFixed(2)}× its kibble · ` : ""}about {usd(amountN)}</span>
                 <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>{[3, 7, 14].map((d) => <button key={d} type="button" className={`ms-chip ${days === d ? "ms-chip--on" : ""}`} onClick={() => setDays(d)}>{d} days</button>)}</div>
                 <div className="ms-guarantee"><Shield /><span>If {pet.name} holds less than {fmt(near(guaranteeY))} NEAR when its owner accepts, the sale stops and your NEAR stays yours.</span></div>
-                <span className="small muted">Your {fmt(amountN, 2)} NEAR, plus a 0.01 NEAR deposit returned with it, is held by the market until the owner accepts, you take it back, or the offer ends.</span>
+                <span className="small muted">Your {fmt(amountN, 2)} NEAR, plus a 0.01 NEAR deposit returned with it, is held by the market. The owner can accept it for {days} days. You can take it back any time, here or on <a href="/market/offers">Your pets in the market</a>; when it ends it isn&apos;t sent back by itself, so take it back there.</span>
                 {amountN < 0.1 && <span className="small" style={{ color: "var(--coral)", fontWeight: 800 }}>Offers start at 0.1 NEAR.</span>}
                 <button type="button" className="kb-btn kb-btn--primary" style={{ width: "100%", fontSize: 18 }} onClick={offer} disabled={busy !== null || amountN < 0.1}>{busy === "offer" ? "Sending…" : `Hold ${fmt(amountN + 0.01, 2)} NEAR and send the offer`}</button>
               </>
@@ -284,7 +284,8 @@ export function StallClient({ pet, book, savings, listing, offers, wanted, live,
                     <div className="ms-row" style={{ borderBottom: "1px solid var(--cream-200)" }}><span className="body">You hand over</span><span className="body"><b>{pet.name} and its {fmt(bookN)} NEAR of kibble</b></span></div>
                   </div>
                 ); })()}
-                <span className="small muted">While listed, {pet.name} can&apos;t stake, shop or spend its pocket. Its daily letters stop coming to you once it sells.</span>
+                <span className="small muted">While listed, {pet.name} can&apos;t stake in a duel or job, shop, give from its bowl, spend its pocket or cash out its savings. Once it sells, its letters stop coming to you and any stud listing ends; your chats with it stay yours.</span>
+                {price !== "" && !(Number(price) >= 0.1) && <span className="small" style={{ color: "var(--coral)", fontWeight: 800 }}>Prices start at 0.1 NEAR.</span>}
                 <button type="button" className="kb-btn kb-btn--primary" style={{ width: "100%", fontSize: 18 }} onClick={list} disabled={busy !== null || !(Number(price) >= 0.1)}>{busy === "list" ? "Listing…" : `List ${pet.name} at ${price} NEAR`}</button>
               </>
             )}
@@ -346,7 +347,7 @@ function AboutPet({ pet, past, skill }: { pet: Pet; past: PetHistory | null; ski
       )}
       <Row k="Family">
         {pet.parents ? <>Child of <a href={`/market/${pet.parents[0]}`}>#{pet.parents[0]}</a> and <a href={`/market/${pet.parents[1]}`}>#{pet.parents[1]}</a></> : "First generation"}
-        <br /><span className="small muted">{pet.children ? `${pet.children} ${pet.children === 1 ? "child" : "children"}` : "No children yet"}{pet.studFee ? ` · offered for breeding at ${fmt(near(pet.studFee))} NEAR` : ""}</span>
+        <br /><span className="small muted">{pet.children ? `${pet.children} ${pet.children === 1 ? "child" : "children"}` : "No children yet"}{pet.studFee ? ` · offered for breeding at ${fmt(near(pet.studFee))} NEAR (ends if it sells)` : ""}</span>
       </Row>
       <Row k="Wardrobe">{items.length ? items.join(", ") : "Nothing yet"}{pet.trait ? <><br /><span className="small muted">Rare trait: {cap(pet.trait)}</span></> : null}</Row>
       {owners.length > 0 && (

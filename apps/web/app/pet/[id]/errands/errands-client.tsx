@@ -170,8 +170,8 @@ export function ErrandsClient({ pet, sponsorLive = false }: { pet: Pet; sponsorL
           <p className="body muted">Ask in a sentence. {pet.name} explains what will move, you sign once, it does the rest and files the receipt in its diary. Nothing moves without your signature.</p>
           <div className="er-purses">
             <a className="er-purse" href={`/pet/${pet.id}/ledger`}><i aria-hidden="true">🥣</i><span className="er-purse__lbl">Bowl</span><b>{p ? `${fmt(p.bowlNear, 3)} NEAR` : "…"}</b><small>pays for thoughts</small></a>
-            <a className="er-purse" href={`/pet/${pet.id}#life`}><i aria-hidden="true">🫙</i><span className="er-purse__lbl">Jar</span><b>{p ? `${fmt(p.jarNear, 2)} NEAR` : "…"}</b><small>{p ? `${fmt(p.rate * 100, 1)}% a year` : "savings"}</small></a>
-            <a className="er-purse" href={`/pet/${pet.id}#passport`}><i aria-hidden="true">👛</i><span className="er-purse__lbl">Pocket</span><b>{p && data?.owner ? `${fmt(p.pocketUsdc, 2)} USDC` : "on Base"}</b><small>{data?.owner ? "USDC on Base" : "owner sees it"}</small></a>
+            <a className="er-purse" href={`/pet/${pet.id}#money`}><i aria-hidden="true">🫙</i><span className="er-purse__lbl">Jar</span><b>{p ? `${fmt(p.jarNear, 2)} NEAR` : "…"}</b><small>{p ? `${fmt(p.rate * 100, 1)}% a year` : "savings"}</small></a>
+            <a className="er-purse" href={`/passport/${pet.id}`}><i aria-hidden="true">👛</i><span className="er-purse__lbl">Pocket</span><b>{p && data?.owner ? `${fmt(p.pocketUsdc, 2)} USDC` : "on Base"}</b><small>{data?.owner ? "USDC on Base" : "owner sees it"}</small></a>
           </div>
         </div>
       </div>

@@ -102,7 +102,7 @@ export type DuelTranscript = {
   rounds?: DuelRoundView[];
   /** how a sudden-death duel ended: who, how ("only_correct", "both_wrong", "all_tied") and in which round */
   decided?: RoundsDecision;
-  /** the rule the duel was pinned to (3 sudden death, 4 personal), from 3 Nov; older transcripts lack it */
+  /** the rule the duel was pinned to (3 sudden death, 4 personal, 5 moods), from 3 Nov; older transcripts lack it */
   rule?: number;
   /** a personal duel (rule 4): each pet's personality, as the arena recorded it at accept */
   minds?: { a: string; b: string };

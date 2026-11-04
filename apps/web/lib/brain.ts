@@ -255,6 +255,8 @@ async function thinkNow(petId: string, text: string, payer: string = petId, from
   const proof: ThoughtProof = { pet: petId, payer, model, request: Buffer.from(requestBytes).toString("utf8"), response: Buffer.from(responseBytes).toString("utf8"), signed_text: signature.text ?? null, signature: signature.signature ?? null, signing_address: signature.signing_address ?? null, kind: signature.kind ?? null, receipt, verified: proven, reason: signature.reason ?? null, at: Date.now() };
   await insertDoc(thoughtProofKey(chatId), "misc", proof).catch(() => undefined);
 
+  // read before the turn is saved: a failed read then refuses the thought cleanly, with nothing to undo
+  const visitorRoot = payer === petId || (await proofContract());
   const before = await loadMemory(petId);
   const updated = await appendMessages(petId, [
     { role: "user", content: text, at: Date.now(), ...(from ? { from } : {}) },
@@ -274,7 +276,6 @@ async function thinkNow(petId: string, text: string, payer: string = petId, from
   const memoryRoot = snapshotRoot(snapshot);
   const memoryCid = cidOfRoot(memoryRoot);
   // until the 28 Oct contract is live it ignores `thinker` and would put the host's root on the payer
-  const visitorRoot = payer === petId || (await proofContract());
   const charge = brainForPets()
     .call<{ status?: { SuccessValue?: string } }>(
       PETS,
@@ -380,8 +381,11 @@ function dropFolded(petId: string, head: StoredMessage[], summary: string, owner
     30_000,
     async () => {
       const fresh = await loadMemory(petId); // messages may have grown meanwhile
-      fresh.summary = summary.slice(0, 900);
-      if (ownerName && /^[A-Za-z][A-Za-z .'-]{0,30}$/.test(ownerName)) fresh.ownerName = ownerName.trim();
+      // a sale recorded while the summary was written: that summary is the old owner's, so it is dropped
+      if (fresh.ownerSince === m.ownerSince) {
+        fresh.summary = summary.slice(0, 900);
+        if (ownerName && /^[A-Za-z][A-Za-z .'-]{0,30}$/.test(ownerName)) fresh.ownerName = ownerName.trim();
+      }
       // drop exactly the turns we folded (matched by time, role and text), keep everything newer
       const folded = new Set(head.map((x) => `${x.at}:${x.role}:${x.content}`));
       fresh.messages = fresh.messages.filter((x) => !folded.has(`${x.at}:${x.role}:${x.content}`));

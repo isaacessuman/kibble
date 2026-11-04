@@ -15,6 +15,7 @@ import { FeedSheet } from "../pet/[id]/feed-sheet";
 import { markSeen } from "../pet/[id]/first-day";
 import type { Nft, Visitor } from "@/lib/visitors";
 import { W, H, SPRITE, SPEED, WANDER, PLACES, WATER, door, solid, placeById, NODES, NEXT, dist, nearestNode, routeTo, clear, toGround, unstickNode, RING, DINER_SIDE, ARENA_SIDE, hash, clamp, inside, blocked, placeAt, spawn, type PlaceId, type Place, type Body, type XY } from "@/lib/town-map";
+import { fact } from "@/lib/guide-facts";
 
 /* Kibble Town, "Kibble Harbour" (Isaac, 3 Nov; the Clay Village grew into a harbour town with every place
    on the site): the painted village is the page. Every pet in the cast is a
@@ -88,6 +89,7 @@ function reactionFor(p: { personality?: string }, name: string) {
 const MEET_RADIUS = 66;
 const FOUNTAIN: XY = { x: 690, y: 325 };
 const GATE: XY = { x: 120, y: 625 };
+const BOWL = fact("bowlPieces");
 const CROWD_LINES = ["Go on, answer it!", "I knew that one.", "Is it the one about keys again?", "Judge never blinks.", "Riddle me this.", "My money is on the small one.", "Think, think, think."];
 type Meeting = { a: string; b: string; where: string; lines: Array<{ pet: string; name: string; text: string }> | null; note?: string };
 type Line = { pet: string; text: string; kind: "mine" | "crowd" | "thinking" | "note" };
@@ -724,7 +726,7 @@ export function TownClient({ pets: cast, total: census }: { pets: Pet[]; total: 
             <div className="tw-selpet__who">
               <b className="tw-selpet__name">{sel.name}{selMine && <span className="tw-yours">yours</span>}</b>
               <span className="small muted">{sel.species} · Level {sel.level}</span>
-              <span className="tw-bowl" aria-label={`${sel.kibble} of 8 kibble, ${money(sel.balanceUsd)}`}><i style={{ width: `${(sel.kibble / 8) * 100}%` }} /><em>{sel.kibble}/8 · {money(sel.balanceUsd)}</em></span>
+              <span className="tw-bowl" aria-label={`${sel.kibble} of ${BOWL} kibble, ${money(sel.balanceUsd)}`}><i style={{ width: `${(sel.kibble / BOWL) * 100}%` }} /><em>{sel.kibble}/{BOWL} · {money(sel.balanceUsd)}</em></span>
             </div>
             <span className={`tw-mood tw-mood--${moodTone(sel)}`}>{moodWord(sel)}</span>
           </div>

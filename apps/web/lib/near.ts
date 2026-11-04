@@ -73,7 +73,30 @@ function gasSigner(key: string): Near {
   near.call = call;
   return near;
 }
-const brainSigner = (gasKey: string | undefined, key: string | undefined, what: string): Near => (gasKey ? gasSigner(gasKey) : signer(key, what));
+/** A gas key that has run out of prepaid gas is refused before anything runs (the transaction never lands),
+    so the call is sent again with the plain function-call key, which pays from the brain's own balance. A
+    refusal from the contract itself (a panic) is not retried. 4 Nov: nothing switched before, so an empty
+    gas key would have stopped every chat or duel settle. */
+const OUT_OF_GAS = /NotEnough(Gas)?(Key)?Balance|NotEnoughAllowance|LackBalance|gas key.*(balance|insufficient)|insufficient.*(balance|gas)/i;
+function brainSigner(gasKey: string | undefined, key: string | undefined, what: string): Near {
+  if (!gasKey) return signer(key, what);
+  const gas = gasSigner(gasKey);
+  if (!key) return gas;
+  let plain: Near | undefined;
+  const viaGas = gas.call;
+  gas.call = (async (...args: Parameters<Near["call"]>) => {
+    try {
+      return await viaGas(...args);
+    } catch (e) {
+      const msg = e instanceof Error ? `${e.name} ${e.message}` : String(e);
+      if (!OUT_OF_GAS.test(msg) || /FunctionCallError|ExecutionError|panicked/i.test(msg)) throw e;
+      console.warn(`${what}: the gas key is out of prepaid gas; sent with the plain key instead`);
+      plain ??= signer(key, what);
+      return plain.call(...args);
+    }
+  }) as Near["call"];
+  return gas;
+}
 
 let brainPets: Near | undefined;
 let brainArena: Near | undefined;
@@ -213,8 +236,10 @@ export async function cached<T>(key: string, ttlMs: number, load: () => Promise<
       if (cache.size > 500) cache.delete(cache.keys().next().value as string);
     }
     return v;
-  }).finally(() => { if (inflight.get(key) === p) inflight.delete(key); });
+  }).finally(() => { clearTimeout(stall); if (inflight.get(key) === p) inflight.delete(key); });
   inflight.set(key, p);
+  // a read stuck on a dead socket isn't shared past 10 s: later callers start their own
+  const stall = setTimeout(() => { if (inflight.get(key) === p) inflight.delete(key); }, 10_000);
   return p;
 }
 export function forget(key: string) {

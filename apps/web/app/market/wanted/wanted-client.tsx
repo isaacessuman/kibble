@@ -34,7 +34,7 @@ export function WantedClient({ pets, live, market, fee }: { pets: P[]; live: boo
 
   const post = async () => {
     setBusy(true);
-    setMsg({ tone: "chain", text: "Confirm in your wallet. Your NEAR is held by the market until an owner accepts, you take it back, or the ad ends." });
+    setMsg({ tone: "chain", text: "Confirm in your wallet. Your NEAR is held by the market until an owner accepts or you take it back." });
     try {
       if (!wallet.account) await wallet.connect();
       const y = BigInt(nearToYocto(amountN)) + OFFER_DEPOSIT + BigInt(fee);
@@ -57,7 +57,7 @@ export function WantedClient({ pets, live, market, fee }: { pets: P[]; live: boo
           <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
             <span className="label muted">Wanted ad</span>
             <h1 style={{ margin: 0, fontFamily: "var(--font-display)", fontWeight: 600, fontSize: "clamp(40px,5vw,56px)", lineHeight: 1, letterSpacing: "-0.02em" }}>Describe the pet you want.</h1>
-            <p className="body muted" style={{ margin: 0, maxWidth: "56ch" }}>Any owner whose pet fits can sell it to you in one step. The pet is checked when they accept, so it always matches what you asked for.</p>
+            <p className="body muted" style={{ margin: 0, maxWidth: "56ch" }}>The first owner whose pet fits and who accepts sells it to you in one step. The market checks the pet on chain when they accept, so it always matches what you asked for.</p>
           </div>
           <fieldset style={{ border: 0, padding: 0, margin: 0, display: "flex", flexDirection: "column", gap: 10 }}>
             <legend className="label muted" style={{ marginBottom: 10 }}>Species</legend>
@@ -76,7 +76,7 @@ export function WantedClient({ pets, live, market, fee }: { pets: P[]; live: boo
             <label style={{ flex: "1 1 220px", display: "flex", flexDirection: "column", gap: 6 }}><span className="label muted">You&apos;ll pay, in NEAR</span><input className="ms-input" inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} /></label>
             <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>{[3, 7, 14].map((d) => <button key={d} type="button" className={chip(days === d)} onClick={() => setDays(d)}>{d} days</button>)}</div>
           </div>
-          <span className="small muted">For the first pet that fits. Posting costs {feeN} NEAR; a 0.01 NEAR deposit comes back with the ad.</span>
+          <span className="small muted">For the first pet that fits. Posting costs {feeN} NEAR, which you don&apos;t get back; the 0.01 NEAR deposit comes back with the ad. A wanted ad sets no kibble floor: the pet comes with whatever it holds when its owner accepts. The ad runs {days} days; take it back any time on <a href="/market/offers">Your pets in the market</a> (when it ends it isn&apos;t sent back by itself).</span>
           {!named && <span className="small" style={{ color: "var(--coral)", fontWeight: 800 }}>Pick at least one thing the pet must have.</span>}
           {amountN < 0.1 && <span className="small" style={{ color: "var(--coral)", fontWeight: 800 }}>Wanted ads start at 0.1 NEAR.</span>}
           <button type="button" className="kb-btn kb-btn--primary" style={{ alignSelf: "flex-start", fontSize: 18 }} onClick={post} disabled={!live || busy || !named || amountN < 0.1}>{!live ? "Wanted ads open with the new market" : busy ? "Posting…" : `Hold ${(amountN + 0.01 + feeN).toFixed(2)} NEAR and post the ad`}</button>
@@ -89,7 +89,7 @@ export function WantedClient({ pets, live, market, fee }: { pets: P[]; live: boo
           </div>
           <div className="ms-card" style={{ display: "flex", flexDirection: "column", gap: 10 }}>
             <span className="label muted">Pets that fit today</span>
-            {fit.length === 0 && <span className="body muted">None yet. Your ad waits for a pet to grow into it: levels and wins change every day.</span>}
+            {fit.length === 0 && <span className="body muted">None yet. Your ad waits for a pet to grow into it, as pets level up and win duels.</span>}
             {fit.slice(0, 6).map((p) => (
               <a key={p.id} href={`/market/${p.id}`} style={{ display: "flex", gap: 12, alignItems: "center", background: "var(--cream-000)", borderRadius: 16, padding: "6px 12px", textDecoration: "none", color: "var(--ink)" }}>
                 <PetSprite src={stallArt(p.pet)} species={p.pet.species} mood={p.pet.mood} name={p.name} size={60} />

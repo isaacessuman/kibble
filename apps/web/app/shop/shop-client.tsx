@@ -10,7 +10,7 @@ import { PETS } from "@/lib/guest-sign";
 import { ownerCalls, type PetsCall } from "@/lib/owner-sign";
 import { DYES, ITEM_ART, LOOKS, OUTFIT_SLOT, SCENES, SEASON_END, SPONSOR_MIN_NEAR, VOICES, cutoutFor, layersFor, lookBySku, notSold, outfitSlug, outfitsOf, type LookDef, type Worn } from "@/lib/looks";
 import { LayeredPet } from "@/components/layered-pet";
-import { Pet3D } from "@/components/pet3d/pet3d";
+import { Pet3D } from "@/components/pet3d/pet3d-lazy";
 import { ArButton } from "@/components/pet3d/ar-button";
 import { has3d } from "@/lib/pet3d";
 import { shownItem, type Pet } from "@/lib/pets";

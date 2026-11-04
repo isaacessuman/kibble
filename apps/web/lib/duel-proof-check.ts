@@ -49,7 +49,7 @@ export async function checkCall(c: Call, pin: Pin | undefined): Promise<Check> {
 export type DrawCheck = { round: number; ok: boolean; why: string };
 /** `correct`: a round's ruling (each pet right or not), which a personal duel's (rule 4) next round follows:
     its chain draw is only a seed, and its pool is one harder after both right, one easier after both wrong. */
-export async function checkDraws(duelId: number, shown: Array<{ round: number; text: string; correct?: { a: boolean; b: boolean } }>, origin = "", path = false): Promise<DrawCheck[]> {
+export async function checkDraws(duelId: number, shown: Array<{ round: number; text: string; correct?: { a: boolean; b: boolean } }>, origin = "", pathRule = false): Promise<DrawCheck[]> {
   const { poolRoot, drawPicks } = await import("./riddle-pool-browser");
   type Draw = { round?: number; pools_version?: number; pool: number; root: string; size: number; seed: string | null; index: number | null };
   const draws = (await arenaView<Draw[]>("duel_round_draws", { duel_id: duelId })) ?? [];
@@ -59,9 +59,9 @@ export async function checkDraws(duelId: number, shown: Array<{ round: number; t
   for (const s of shown) {
     let d = draws.find((x) => (x.round ?? 1) === s.round);
     let path = "";
-    // a personal or moods duel (rule 4, 5, `path`): a later round's riddle follows the tied rounds, whatever
+    // a personal or moods duel (rule 4, 5, `pathRule`): a later round's riddle follows the tied rounds, whatever
     // index the chain stored for it (the rule-5 release before 4 Nov stored the rule-3 one)
-    if (d?.seed && (path || d.index === null) && s.round > 1 && played.length === s.round - 1) {
+    if (d?.seed && (pathRule || d.index === null) && s.round > 1 && played.length === s.round - 1) {
       const set = await arenaView<{ roots: string[]; sizes: number[] }>("pool_set", { version: d.pools_version ?? 1 });
       const ties = shown.filter((x) => x.round < s.round).map((x) => x.correct);
       if (set && ties.every((t) => t && t.a === t.b)) {

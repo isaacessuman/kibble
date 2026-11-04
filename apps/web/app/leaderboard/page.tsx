@@ -5,6 +5,7 @@ import { swr } from "@/lib/swr";
 import { rankings, type LbPet, type LbRow } from "@/lib/rankings";
 import { BOARDS, type BoardKey } from "@/lib/rankings-math";
 import { YourRanks } from "./leaderboard-client";
+import { fact } from "@/lib/guide-facts";
 import "./leaderboard.css";
 
 export const dynamic = "force-dynamic";
@@ -45,7 +46,7 @@ const COUNTED: Record<BoardKey, { lines: string[]; link: { href: string; label: 
   richest: { lines: ["The NEAR in the pet's bowl right now, on the pets contract.", "It travels with the pet when it's sold.", "Savings jars are not counted."], link: { href: "https://nearblocks.io/address/pets.kibble.near", label: "Bowls on chain" } },
   champions: { lines: ["10 points for each Sunday tournament title, 1 for each season point.", "Sundays are played and committed on chain from W44.", "Season points: 1 for playing, 1 a match won, 1 for the title."], link: { href: "/tournament", label: "The Sunday tournament" } },
   loved: { lines: ["How many different people have fed the pet, counted by the pets contract.", "From a wallet or from another chain through NEAR Intents."], link: { href: "https://nearblocks.io/address/pets.kibble.near", label: "Feeds on chain" } },
-  oldest: { lines: ["Days since the pet was born on chain.", "A pet that's given up leaves the board."], link: { href: "https://nearblocks.io/address/pets.kibble.near", label: "Births on chain" } },
+  oldest: { lines: ["Days since the pet was born on chain.", "A pet waiting in the shelter is left off every board until someone takes it home."], link: { href: "https://nearblocks.io/address/pets.kibble.near", label: "Births on chain" } },
 };
 
 export default async function Leaderboard({ searchParams }: { searchParams: Promise<{ board?: string; kind?: string; span?: string }> }) {
@@ -111,7 +112,7 @@ export default async function Leaderboard({ searchParams }: { searchParams: Prom
             </div>
           </section>
         ) : (
-          <section className="lb-card"><p className="lb-fine">{board === "champions" ? "No champions yet: the first signed Sunday tournament plays today." : "Nobody on this board yet."}</p></section>
+          <section className="lb-card"><p className="lb-fine">{board === "champions" ? `No champion yet. The Sunday tournament plays every Sunday at ${String(fact("sundayHourUtc")).padStart(2, "0")}:00 UTC.` : "Nobody on this board yet."}</p></section>
         )}
 
         <div className="lb-main">
@@ -158,7 +159,7 @@ export default async function Leaderboard({ searchParams }: { searchParams: Prom
                   <div key={id} className="lb-hungry__pet">
                     {/* eslint-disable-next-line @next/next/no-img-element */}
                     <img src={p.art} alt="" />
-                    <span><b>{p.name}</b><small>{p.mood === "asleep" ? "asleep, bowl empty" : `${p.kibble} of 8 kibble`}</small></span>
+                    <span><b>{p.name}</b><small>{p.mood === "asleep" ? "asleep, bowl empty" : `${p.kibble} of ${fact("bowlPieces")} kibble`}</small></span>
                     <Link href={`/pet/${id}?feed=1`} className="kb-btn kb-btn--primary lb-feed">Feed</Link>
                   </div>
                 );

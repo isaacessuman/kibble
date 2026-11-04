@@ -10,6 +10,13 @@ import { ARENA, arenaView, checkCall, checkDraws, modelName, short, type Call, t
    signature recovers to the enclave key the arena pinned before the duel, and the arena settled it the
    same way. Nobody at Kibble picks a winner: the contract pays out only on these signatures. */
 
+/** The rule the arena pinned this duel to, in a sentence (transcripts carry it from 3 Nov). */
+const RULE_LINE: Record<number, string> = {
+  3: "Played under rule 3: both right plays a harder riddle, up to three rounds; both wrong is a draw.",
+  4: "Played under rule 4: each pet answers as its personality, and a tied round (both right or both wrong) plays another, up to three; three ties are a draw.",
+  5: "Played under rule 5: each pet answers as its personality, in a mood each round's seed gives it (never the same for both); a tied round plays another, up to three; three ties are a draw.",
+};
+
 type Line = { key: string; label: string; value: string; href?: string; call?: Call; pin?: (p: Pins) => Pin | undefined };
 const view = arenaView;
 
@@ -97,7 +104,7 @@ export function FairReceipt({ t, duelId, names }: { t: DuelTranscript; duelId: n
     <section className="sp-card sp-receipt" aria-labelledby="sp-rc-title">
       <div className="sp-rc-head">
         <span id="sp-rc-title" className="sp-rc-title">Duel #{duelId} · fair-play receipt</span>
-        <span className="sp-rc-sub">Nobody at Kibble, and no owner, picks the winner. Each pet answers alone in a sealed NEAR AI enclave, independent judges say only who was right, and arena.kibble.near pays out only when every signature below checks.</span>
+        <span className="sp-rc-sub">Nobody at Kibble, and no owner, picks the winner. Each pet answers alone in a sealed NEAR AI enclave, {!s.rounds?.length && !s.decision ? "a referee model reads both answers and picks the winner" : "judge models say only whether each answer is right"}, and arena.kibble.near pays out only when every signature below checks.{RULE_LINE[t.rule ?? 0] ? ` ${RULE_LINE[t.rule ?? 0]}` : ""}</span>
       </div>
       <div className="sp-rc-body">
         {lines.map((l) => row({ k: l.key, label: l.label, value: l.value, href: l.href ?? `/duel/${duelId}/proof#${l.key}` }))}

@@ -9,6 +9,7 @@ import { cost as lmsrCost, prices, proceedsFor, sharesFor, toYocto, yocto } from
 import { TvChart, type ChartEvent, type ChartTrade } from "./tv-chart";
 import { AlertCard, FEE_RATE, tradable, FillsTable, NotLive, NotesCard, ODDS, useFills, ToastHost, ImpactNote, SlippagePicker, impactLevel, impactPct, runTx, useQuoteFlash, useSlippage, Positions, ProposalCard, buyFee, sellFee, Rules, SEASON_NAMES, Ticket, Timeline, useDecimal, left, ms, nearFmt, title, useHistory, useMarket, useOdds, usePositions, type Market, type PetMeta, type Trade , brainOf } from "../odds/shared";
 import { refFor } from "@/lib/referral-client";
+import { num } from "@/lib/odds-rules";
 import { PetLink, PetProfileHost, maxProfitableBuy, pauseWhy, pricedQ, quickAmounts, storageDue, useFirstTrade } from "../odds/shared";
 import "../odds/odds.css";
 
@@ -205,7 +206,7 @@ function OrderForm({ m, o, pet, holding, fresh, onDone, exact = false, demo = fa
           {impactLevel(sellImpact) > 0 && <ImpactNote pct={sellImpact} side="sell" />}
           {/* the contract refuses a partial sell under 0.001 NEAR; selling everything is always allowed */}
           {(() => { const dust = sell > 0 && sell < holding - 1e-9 && getNear < 0.001; return (
-          <button type="button" className="kt-sell" disabled={demo || blocked || busy !== null || holding <= 0 || sell <= 0 || !wallet.account || dust} onClick={() => go("sell")}>{demo ? "Opens with Season 1" : dust ? "Sell at least 0.001 NEAR worth, or All" : busy === "sell" ? "Confirm in your wallet…" : armed === "sell" ? `Sell anyway (${sellImpact.toFixed(1)}% price difference)` : `Sell ${S}`}</button>
+          <button type="button" className="kt-sell" disabled={demo || blocked || busy !== null || holding <= 0 || sell <= 0 || !wallet.account || dust} onClick={() => go("sell")}>{demo ? "Opens with Season 1" : dust ? `Sell at least ${num("minSell")} worth, or All` : busy === "sell" ? "Confirm in your wallet…" : armed === "sell" ? `Sell anyway (${sellImpact.toFixed(1)}% price difference)` : `Sell ${S}`}</button>
           ); })()}
         </div>
       </div>
@@ -234,17 +235,18 @@ function Standings({ m, pets, info, hist, onOpen }: { m: Market; pets: Record<st
   const shown = tab === "up" ? list.filter((r) => r.week > 0).sort((a, b) => b.week - a.week) : tab === "down" ? list.filter((r) => r.week < 0).sort((a, b) => a.week - b.week) : list;
   const s = info?.season;
   const daysLeft = Math.max(0, Math.ceil((ms(m.close_at) - Date.now()) / 86_400_000));
-  const top = list[0];
+  // a favourite only when one price leads by half a point or more: at even prices the first in the list isn't one
+  const top = list[0] && (!list[1] || list[0].now - list[1].now >= 0.005) ? list[0] : undefined;
   const climber = [...list].sort((a, b) => b.week - a.week)[0];
   return (
     <>
       <div className="kt-shead">
-        <div><span className="kt-eyebrow">Kibble Odds · Trade</span><h1>{s?.name ?? SEASON_NAMES[seasonOf(m)] ?? "Season"} standings</h1><p>{s ? `${new Date(s.start).toUTCString().slice(5, 11)} – ${new Date(s.end).toUTCString().slice(5, 11)} · ${info?.played ?? 0} of ${info?.total ?? 4} Sundays played · ` : ""}the pet that tops the season pays 1 NEAR a share. Sell any time before.</p></div>
+        <div><span className="kt-eyebrow">Kibble Odds · Trade</span><h1>{s?.name ?? SEASON_NAMES[seasonOf(m)] ?? "Season"} standings</h1><p>{s ? `${new Date(s.start).toUTCString().slice(5, 11)} – ${new Date(s.end).toUTCString().slice(5, 11)} · ${info?.played ?? 0} of ${info?.total ?? 4} Sundays played · ` : ""}the pet that tops the season pays 1 NEAR a share. Sell any time before the close, except on Sundays from 10:00 UTC to midnight, while the tournament is played.</p></div>
         <nav className="ko-modes" aria-label="Kibble Odds"><Link href="/predict"><b>Predict</b><span>today’s questions · pick and sell</span></Link><Link href="/trade" className="is-on is-trade"><b>Trade</b><span>season shares · candles</span></Link><Link href="/predict?view=mine"><b>Mine</b><span>positions and claims</span></Link></nav>
       </div>
       <div className="kt-tiles">
         <div className="kt-panel kt-tile"><em>Season volume</em><b>{nearFmt(yocto(m.volume))} NEAR</b><span>{m.trades} trades</span></div>
-        <div className="kt-panel kt-tile"><em>Favourite</em><b>{top?.p?.name ?? "–"}</b><span>{top ? `${Math.round(top.now * 100)}% to top the season` : ""}</span></div>
+        <div className="kt-panel kt-tile"><em>Favourite</em><b>{top?.p?.name ?? "–"}</b><span>{top ? `${Math.round(top.now * 100)}% to top the season` : "none yet: no pet leads by half a point"}</span></div>
         <div className="kt-panel kt-tile"><em>Biggest climber this week</em><b>{climber && climber.week > 0 ? climber.p?.name : "–"}</b><span className="is-up">{climber && climber.week > 0 ? `+${climber.week.toFixed(1)} pts` : "no moves yet"}</span></div>
         <div className="kt-panel kt-tile"><em>Days left</em><b>{daysLeft}</b><span>pays {new Date(ms(m.close_at)).toUTCString().slice(0, 11)}</span></div>
       </div>
@@ -256,7 +258,7 @@ function Standings({ m, pets, info, hist, onOpen }: { m: Market; pets: Record<st
             <span className="kt-rank">{tab === "all" ? k + 1 : ""}</span>
             <span className="kt-spet">{r.p && <img src={r.p.art} alt="" width={34} height={34} />}<span><b><PetLink id={r.id} pets={pets} m={m} /></b><em>{sym(r.p, r.id, seasonOf(m))} · level {r.p?.level ?? "?"} · {r.p ? `${brainOf(r.p.level).tier} brain` : ""}{r.p?.personality ? ` · ${r.p.personality.toLowerCase()}` : ""}</em></span></span>
             <b className="kt-mono">{r.now.toFixed(3)}</b>
-            <span className={`kt-mono ${r.season >= 0 ? "is-up" : "is-dn"}`}>{r.season >= 0 ? "+" : ""}{r.season.toFixed(1)}%</span>
+            <span className={`kt-mono ${Math.abs(r.season) < 0.05 ? "" : r.season > 0 ? "is-up" : "is-dn"}`}>{Math.abs(r.season) < 0.05 ? "0.0" : `${r.season > 0 ? "+" : ""}${r.season.toFixed(1)}`}%</span>
             <span className="kt-spark"><Spark pts={r.spark} /></span>
             <span className="kt-mono">{r.st?.points ?? 0}</span>
             <span className="kt-mono kt-sund">{r.st?.titles ? `${r.st.titles} title${r.st.titles > 1 ? "s" : ""}` : r.st?.played ? `played ${r.st.played}` : "–"}</span>

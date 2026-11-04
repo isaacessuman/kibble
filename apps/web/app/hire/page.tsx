@@ -63,7 +63,7 @@ export default async function Hire() {
           <ol className="hi-flow__list">
             {FLOW.map((f) => <li key={f.n}><b>{f.from} → {f.to}</b> {f.text}</li>)}
           </ol>
-          <p className="hi-muted hi-small">The bowl gets the 0.01 NEAR less the 2% feed fee (0.0098 NEAR; a first-time payer also sets aside 0.001 NEAR for its record). Only a feed signed directly counts, not one through a relayer or a proxy contract. One payment buys one errand; a feed without a claim code is just food.</p>
+          <p className="hi-muted hi-small">The bowl gets the 0.01 NEAR less the 2% feed fee (0.0098 NEAR; the first time an account feeds that pet, another 0.001 NEAR stays with the contract for its feeder record). Only a feed signed directly counts, not one through a relayer or a proxy contract. One payment buys one errand; a feed without a claim code is just food.</p>
         </section>
 
         <HireWorkbench site={SITE} pets={roster} kinds={kinds} firstPet={first?.id ?? "3"} />

@@ -2,7 +2,7 @@ import { HeroFilm } from "@/components/hero-film";
 import { readStats } from "@/lib/stats";
 import { HeroLoop } from "@/components/hero-loop";
 import { Button, KibbleBar, Nav, PetSprite } from "@/components/kibble";
-import { money, renderFor, thoughtNear } from "@/lib/pets";
+import { THOUGHT_TIERS, money, renderFor, thoughtNear } from "@/lib/pets";
 import { getLeaderboard, yoctoToUsd } from "@/lib/near";
 import { fromView } from "@/lib/live";
 import { loadMemory } from "@/lib/store";
@@ -18,8 +18,8 @@ const PERSONALITIES = [["Grumpy", "dry, deadpan, secretly devoted"], ["Hype", "b
 const FILM_SCENES = [["Adopt", "kibble"], ["Feed", "gold"], ["Think in private", "lilac"], ["Arena", "coral"], ["Tournament", "gold"], ["Errands", "sky"], ["Market", "mint"], ["Savings", "gold"], ["Back a pet", "coral"], ["Breed", "coral"], ["Wardrobe", "lilac"], ["Letters", "sky"]] as const;
 const HOW = [
   ["Adopt. Pick a name.", "Your pet is born on NEAR with its own traits and a first bowl of kibble. Adopt with a NEAR wallet, coins from another chain, Telegram Stars, or an adoption code.", "/pets/cat-crown.webp"],
-  ["Talk. It spends its own money.", "Every reply costs your pet 0.0012 NEAR or more, by brain size, paid from its own bowl. The AI runs in a sealed enclave and signs each reply.", "/pets/owl-halo.webp"],
-  ["Feed it. Or let it earn.", "Friends feed it from NEAR or another chain. It runs errands with its own money, duels to win its dinner, and apps hire it by the API. Empty belly, deep sleep.", "/pets/frog-shades.webp"],
+  ["Talk. It spends its own money.", `Every reply costs your pet ${THOUGHT_TIERS[0].near} NEAR or more, by brain size, paid from its own bowl. The AI runs in a sealed enclave and signs each reply.`, "/pets/owl-halo.webp"],
+  ["Feed it. Or let it earn.", "Friends feed it from NEAR or another chain. It runs errands with its own money, duels to win its dinner, takes half the fees of Kibble Odds markets about it, and apps hire it by the API. Empty belly, deep sleep.", "/pets/frog-shades.webp"],
 ] as const;
 const PARADE_TONES = ["gold", "lilac", "coral", "sky", "mint", "gold", "lilac", "coral"] as const;
 const PINS = [[28, 40, "#ff7a1a", 0], [56, 62, "#1f9f73", 0.5], [72, 30, "#6b4fd8", 1], [40, 72, "#d4433f", 1.4]] as const;
@@ -67,7 +67,7 @@ export default async function Landing() {
           </a>
           <h1 id="home-title" className="display-xl kb-home-hero__title">Alive because it pays <span className="kb-home-hero__accent">its own bills.</span></h1>
           <p className="kb-home-hero__lede">
-            Kibble is a digital pet that owns real money. It pays for its own thoughts, gets hungry when the kibble runs out, and can earn its dinner. It is yours, outright, for as long as it lives.
+            Kibble is a digital pet that owns real money. It pays for its own thoughts, gets hungry when the kibble runs out, and can earn its dinner. It is yours outright, for as long as you look after it.
           </p>
           <div className="row" style={{ justifyContent: "center", gap: 12, flexWrap: "wrap" }}>
             <Button size="lg" href="/adopt">Adopt a pet</Button>
@@ -293,6 +293,9 @@ export default async function Landing() {
             <a href="https://docs.near-intents.org">NEAR Intents</a>
             <a href="https://cloud.near.ai">NEAR AI Cloud</a>
             <a href="/guide">How it works</a>
+            <a href="/odds">Kibble Odds</a>
+            <a href="/odds/lottery">Weekly lottery</a>
+            <a href="/market">Market</a>
             <a href="/race">Riddle race</a>
             <a href="/shelter">The shelter</a>
             <a href={`https://t.me/${TG_BOT}`}>Telegram: @{TG_BOT}</a>

@@ -313,7 +313,7 @@ export default function Adopt() {
                 <button type="button" role="radio" aria-checked={way === "wallet"} className="ad-way" onClick={() => setWay("wallet")}><i aria-hidden="true">👛</i><span><b>My NEAR wallet</b><small>{total.toFixed(2).replace(/0$/, "")} NEAR · one transaction</small></span></button>
                 <button type="button" role="radio" aria-checked={way === "telegram"} className="ad-way" onClick={() => setWay("telegram")}><i aria-hidden="true">✈️</i><span><b>Telegram Stars</b><small>{inTelegram && starsPrice ? `${starsPrice} Stars, right here` : "in the Kibble mini app"}</small></span></button>
                 <button type="button" role="radio" aria-checked={way === "code"} className="ad-way" onClick={() => setWay("code")}><i aria-hidden="true">🎟️</i><span><b>Adoption code</b><small>free · no wallet needed</small></span></button>
-                <button type="button" role="radio" aria-checked={way === "chain"} className="ad-way" onClick={() => setWay("chain")}><i aria-hidden="true">🪙</i><span><b>Another chain</b><small>USDC, SOL, ETH and more, via NEAR Intents · from about $1 + fees</small></span></button>
+                <button type="button" role="radio" aria-checked={way === "chain"} className="ad-way" onClick={() => setWay("chain")}><i aria-hidden="true">🪙</i><span><b>Another chain</b><small>USDC, SOL, ETH and more, via NEAR Intents · {+(mintFee + minFood).toFixed(2)} NEAR and up, paid in your coin</small></span></button>
               </div>
             </div>
 
@@ -332,7 +332,7 @@ export default function Adopt() {
                   <div className="ad-bill__sub"><dt>Minted to</dt><dd className="num">{wallet.account ?? "your wallet"}</dd></div>
                 </dl>
                 {!wallet.account && <div className="ad-prompts" aria-label="What your wallet will ask"><span>1 · connect</span><span>2 · sign in (free)</span><span>3 · sign the mint</span></div>}
-                <span className="small muted">Retire it any time and the bowl comes back to you.</span>
+                <span className="small muted">Retire it and the bowl comes back to you (not while a duel, a job or an Odds market holds it).</span>
               </div>
             )}
             {way === "code" && (
@@ -378,7 +378,7 @@ export default function Adopt() {
               <span className="title">What your pet can do with its money</span>
               <ul>
                 <li><b>On its own:</b> pay for its thoughts, at a price the contract sets by brain size.</li>
-                <li><b>With your signature:</b> a duel stake, a look, a savings jar.</li>
+                <li><b>With your signature:</b> a duel stake, a look, a savings jar, food for another pet.</li>
                 <li><b>Never:</b> send money anywhere else. Retire it and the kibble comes back to you.</li>
               </ul>
             </div>

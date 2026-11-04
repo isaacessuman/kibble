@@ -31,7 +31,7 @@ export function HomeReveal({ pet }: { pet: Pet }) {
       </div>
       <div className="born__card">
         <h2 id="home-title" className="display-md">{pet.name} woke up</h2>
-        <p className="body muted" style={{ margin: 0 }}>It&apos;s yours now, and it remembers everything: its diary, its level, its friends and its looks.</p>
+        <p className="body muted" style={{ margin: 0 }}>It&apos;s yours now. It keeps its diary, its level, its friends and its looks; what its old owner told it stays private to them, so you start a fresh page together.</p>
         <div className="born__chips">
           <span>Level {pet.level} kept</span>
           <span>{pet.kibble} of 8 kibble</span>

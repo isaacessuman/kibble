@@ -4,9 +4,11 @@ import { Button, Nav } from "@/components/kibble";
 import { readStats, type Stats, type Tile } from "@/lib/stats";
 import { swr } from "@/lib/swr";
 import { WaysIn } from "./stats-client";
+import releases from "@/lib/releases.json";
+import { FEE_BPS as LOTTERY_FEE_BPS } from "@/lib/lottery-math";
 import "./stats.css";
 
-export const metadata: Metadata = { title: "Stats · Kibble", description: "Kibble by the numbers, read from NEAR mainnet: pets, thoughts, meals, Kibble Odds, every way a pet arrived and what happened since, the four contracts' treasuries, and the top pets. Kibble's own accounts are counted apart." };
+export const metadata: Metadata = { title: "Stats · Kibble", description: "Kibble by the numbers, read from NEAR mainnet: pets, thoughts, meals, Kibble Odds, every way a pet arrived and what happened since, the treasuries of the pets, arena, Odds and market contracts, and the top pets. Kibble's own accounts are counted apart." };
 export const dynamic = "force-dynamic";
 
 const REPO = "https://github.com/isaacessuman/kibble";
@@ -40,7 +42,7 @@ export default async function StatsPage() {
                 <ul className="st-chips" aria-label="At a glance">
                   <li><b>{s.pets.alive}</b> pets</li>
                   <li><b>{s.thoughts.toLocaleString("en-US")}</b> thoughts</li>
-                  <li><b>4</b> contracts</li>
+                  <li><b>{Object.keys(releases).length}</b> contracts</li>
                   <li>counted {when(s.at)}</li>
                 </ul>
               )}
@@ -134,7 +136,7 @@ function Body({ s }: { s: Stats }) {
             </article>
           ))}
         </div>
-        <p className="st-muted st-small">Each jar is drawn against the fullest. The AI&apos;s compute is billed to Kibble by NEAR AI Cloud off chain, so it is in none of these; a thought&apos;s price is {s.thoughtNear} NEAR at levels 1–4, more for a bigger brain, paid from the pet&apos;s own bowl into the pets treasury.</p>
+        <p className="st-muted st-small">Each jar is drawn against the fullest. The AI&apos;s compute is billed to Kibble by NEAR AI Cloud off chain, so it is in none of these; a thought&apos;s price is {s.thoughtNear} NEAR at levels 1–4, more for a bigger brain, paid from the pet&apos;s own bowl into the pets treasury. The weekly lottery (lottery.kibble.near) keeps no jar here: its {Number(LOTTERY_FEE_BPS) / 100}% fee is sent to the treasury account it names, kibble.near today.</p>
       </section>
 
       <section className="st-pod" aria-labelledby="st-pod-h">
@@ -163,7 +165,7 @@ function Body({ s }: { s: Stats }) {
       </section>
 
       <p className="st-foot st-muted">
-        Counted from every receipt to <a href="https://nearblocks.io/address/pets.kibble.near" target="_blank" rel="noreferrer">pets.kibble.near</a> ({s.rows.toLocaleString("en-US")} so far{s.indexedTo ? `, up to ${when(s.indexedTo)}` : ""}, read from NearBlocks each hour), plus a live read of the pets, the four contracts and the Odds markets. Worked out {when(s.at)}; it can be up to three hours old.
+        Counted from every receipt to <a href="https://nearblocks.io/address/pets.kibble.near" target="_blank" rel="noreferrer">pets.kibble.near</a> ({s.rows.toLocaleString("en-US")} so far{s.indexedTo ? `, up to ${when(s.indexedTo)}` : ""}, read from NearBlocks each hour), plus a live read of the pets, the four treasuries and the Odds markets. Worked out {when(s.at)}; it can be up to three hours old.
       </p>
     </>
   );

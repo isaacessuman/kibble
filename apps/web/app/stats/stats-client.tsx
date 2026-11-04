@@ -2,7 +2,7 @@
 import { useState } from "react";
 import type { Outcome, PetPath, Way } from "@/lib/stats";
 
-const WAYS: Array<[Way, string]> = [["sponsored", "Through the shelter (a code, Telegram Stars or another chain)"], ["wallet", "With their own wallet"], ["born", "Born by breeding"], ["kibble", "Made by Kibble (house pets, tests)"]];
+const WAYS: Array<[Way, string]> = [["sponsored", "In a guest account (a code, Telegram Stars or another chain)"], ["wallet", "With their own wallet"], ["born", "Born by breeding"], ["kibble", "Made by Kibble (house pets, tests)"]];
 const OUTS: Array<[Outcome, string]> = [["moved", "Moved to a wallet"], ["back", "Came back another day"], ["asleep", "Asleep"], ["quiet", "Not back yet"]];
 const W = 760, H = 300, NODE = 14, PAD = 10;
 

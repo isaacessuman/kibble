@@ -180,7 +180,7 @@ async function syncNow(petId: string, view: PetView, owner: string): Promise<Pet
   if (fresh.length || !s) {
     m.events.push(...fresh);
     if (m.events.length > MAX_EVENTS) m.events = m.events.slice(-MAX_EVENTS);
-    m.snapshot = snapshotOf(view, owner);
+    m.snapshot = snapshotOf(view, owner || s?.owner || "");
     return saveEventsOnly(petId, m);
   } else if (s.balance !== money(view) || (owner && !s.owner)) {
     m.snapshot = snapshotOf(view, owner || s.owner);

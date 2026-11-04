@@ -19,7 +19,7 @@ import { MicButton, SpeakerToggle, useSpeech } from "./voice";
 import { loadSession } from "@/lib/session";
 import { Badge, Button, ChatBubble, PetSprite, Strip } from "@/components/kibble";
 import { LayeredPet } from "@/components/layered-pet";
-import { Pet3D, type Pet3DHandle } from "@/components/pet3d/pet3d";
+import { Pet3D, type Pet3DHandle } from "@/components/pet3d/pet3d-lazy";
 import { ArButton } from "@/components/pet3d/ar-button";
 import { has3d } from "@/lib/pet3d";
 import { outfitsOf } from "@/lib/looks";
@@ -377,7 +377,7 @@ export function PetHome({ pet: initial, history = [], lastReceipt = null, others
             <span className="den__refill-ico" aria-hidden="true">🥣</span>
             <div className="stack" style={{ gap: 4, minWidth: 0, flex: 1 }}>
               <b>The bowl is nearly empty</b>
-              <span className="small muted">{pet.name} was adopted with a code, so the shelter fills its bowl once: 0.1 NEAR, about {fmtInt(Math.floor(0.1 / thoughtNear(level)))} thoughts. After that, feeding is on you. Used 0 of 1.</span>
+              <span className="small muted">{pet.name} was adopted with a code, so the shelter fills its bowl once, while its refill jar lasts: 0.1 NEAR, about {fmtInt(Math.floor(0.1 / thoughtNear(level)))} thoughts. After that, feeding is on you.</span>
               <div className="row" style={{ gap: 8, flexWrap: "wrap" }}>
                 <Button onClick={askRefill} disabled={refill === "busy"}>{refill === "busy" ? "Asking the shelter…" : "Ask the shelter (once)"}</Button>
                 <Button variant="secondary" onClick={() => setFeeding(true)}>Feed it myself</Button>
@@ -386,12 +386,12 @@ export function PetHome({ pet: initial, history = [], lastReceipt = null, others
           </div>
         )}
         {refill === "done" && <Strip tone="money">The shelter dropped 0.1 NEAR of kibble into {pet.name}&apos;s bowl. That was its one refill: next time it&apos;s on you.</Strip>}
-        {mood === "hungry" && <Strip tone="warn">{pet.name} is hungry. Feed {pet.name} to keep chatting.</Strip>}
+        {mood === "hungry" && <Strip tone="warn">{pet.name} is hungry: under 3 of 8 kibble left. When the bowl is empty it falls asleep and can&apos;t talk until someone feeds it.</Strip>}
         {mood === "asleep" && (pet.abandoned && BigInt(pet.locked ?? "0") === 0n ? (
           // in the shelter: anyone may take it home; its owner can still feed it to keep it
           <div className="den__sleep den__sleep--shelter" role="status">
             <div className="den__sleep-row"><b>{pet.name} is in the shelter</b><span className="small muted">asleep {pet.quietDays ?? 14} days with an empty bowl</span></div>
-            <span className="small muted">Anyone may take {pet.name} home for its food; it keeps its memory. {isOwner ? "Feed it now to keep it yours." : "Its owner can still feed it first."}</span>
+            <span className="small muted">Anyone may take {pet.name} home for its food; it keeps its diary and level. {isOwner ? "Feed it now to keep it yours." : "Its owner can still feed it first."}</span>
             <div className="row" style={{ gap: 8, flexWrap: "wrap" }}>
               {!isOwner && <Button href={`/shelter?take=${pet.id}`}>Take {pet.name} home</Button>}
               <Button variant={isOwner ? "primary" : "secondary"} onClick={() => setFeeding(true)}>Feed {pet.name} to wake it</Button>
@@ -402,7 +402,7 @@ export function PetHome({ pet: initial, history = [], lastReceipt = null, others
           <div className="den__sleep" role="status">
             <div className="den__sleep-row"><b>{isGhost({ ...pet, mood }) ? `${pet.name} is a ghost on the lawn` : `${pet.name} is asleep`}</b><span className="small muted">day {Math.min(14, pet.quietDays ?? 0)} of 14</span></div>
             <span className="den__sleep-bar" role="meter" aria-label="Days asleep before the shelter" aria-valuemin={0} aria-valuemax={14} aria-valuenow={Math.min(14, pet.quietDays ?? 0)}><i style={{ width: `${Math.min(100, ((pet.quietDays ?? 0) / 14) * 100)}%` }} /></span>
-            <span className="small muted">{isGhost({ ...pet, mood }) ? `It faded after ${pet.quietDays} days with an empty bowl and dreams one line a day. ` : "It dreams one line a day. "}On day 14 it goes to the shelter, where anyone may take it home. One feed, by anyone, wakes it and keeps it with {isOwner ? "you" : "its owner"}.</span>
+            <span className="small muted">{isGhost({ ...pet, mood }) ? `It faded after ${pet.quietDays} days with an empty bowl and dreams one line a day. ` : "It dreams one line a day. "}On day 14 it goes to the shelter, where anyone may take it home (never a pet with savings or a used Base pocket). One feed, by anyone, wakes it and keeps it with {isOwner ? "you" : "its owner"}.</span>
             <div className="row" style={{ gap: 8, flexWrap: "wrap" }}><Button onClick={() => setFeeding(true)}>Feed {pet.name} to wake it</Button></div>
           </div>
         ))}
@@ -503,7 +503,7 @@ export function PetHome({ pet: initial, history = [], lastReceipt = null, others
           </form>
           {speech.supported && access && (
             <div className="row small muted den__speech">
-              <span>Hold the mic to talk: Whisper on NEAR AI Cloud turns your voice into text.</span>
+              <span>Hold the mic to talk: Whisper on NEAR AI Cloud turns your voice into text.{access.kind === "paid" ? " Each recording uses one paid message." : ""}</span>
               <SpeakerToggle on={speech.on} toggle={speech.toggle} name={pet.name} />
             </div>
           )}
@@ -517,7 +517,7 @@ export function PetHome({ pet: initial, history = [], lastReceipt = null, others
           <div className="den__coins">
             <div className="den__coin"><span className="den__vlbl">In the bowl</span><b>{money(balance)}</b><span className="den__vsub">{bowlNear === null ? "…" : nearStr(bowlNear)} NEAR · ≈ {fmtInt(thoughtsLeft)} thoughts</span></div>
             <div className="den__coin"><span className="den__vlbl">In savings</span><b>{nearStr(pet.savingsNear ?? 0)} NEAR</b><span className="den__vsub">staked, earning for the bowl</span></div>
-            <div className="den__coin"><span className="den__vlbl">Earned so far</span><b>{money(pet.earnedUsd)}</b><span className="den__vsub">from duels, jobs, prizes and friends</span></div>
+            <div className="den__coin"><span className="den__vlbl">Earned so far</span><b>{money(pet.earnedUsd)}</b><span className="den__vsub">from duels, jobs, prizes and stud fees</span></div>
           </div>
           <span className="small muted">{pet.name} pays {thoughtNear(level)} NEAR for each thought from its bowl and may spend at most {dailyCapNear(level).toFixed(2)} NEAR a day. Anyone can feed it, from a NEAR wallet or with USDC on Base, Solana and other chains.</span>
           <div className="row" style={{ gap: 8, flexWrap: "wrap" }}>

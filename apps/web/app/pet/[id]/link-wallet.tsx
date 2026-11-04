@@ -36,7 +36,7 @@ export function LinkWallet({ petId, petName }: { petId: string; petName: string 
       await guestCall(PETS, "link_owner", { pet_id: petId, to: target }, "30 Tgas");
       forgetToken(petId);
       clearSession();
-      setMsg({ tone: "money", text: `${petName} now belongs to ${target}. Sign in with that wallet to keep talking; its memory came along.` });
+      setMsg({ tone: "money", text: `${petName} now belongs to ${target}. Sign in with that wallet to keep talking; its diary came along.` });
       setTimeout(() => router.refresh(), 1500);
     } catch (e) {
       setMsg({ tone: "warn", text: e instanceof Error ? e.message : "Could not link" });
@@ -48,7 +48,7 @@ export function LinkWallet({ petId, petName }: { petId: string; petName: string 
   return (
     <div className="stack" style={{ gap: 10, background: "var(--cream-000)", borderRadius: "var(--radius-md)", padding: "14px 16px" }}>
       <span className="label muted">Link a wallet</span>
-      <span className="small">{petName} lives in a game account whose keys are only in this browser. Move it to a wallet you control and it is yours anywhere.</span>
+      <span className="small">{petName} lives in a game account whose keys are only in this browser. Move it to a wallet you control and it is yours anywhere. Its diary, level and bowl move with it; your chats so far stay with the game account, so the wallet starts a fresh page.</span>
       {msg && <Strip tone={msg.tone} busy={busy}>{msg.text}</Strip>}
       {wallet.account ? (
         <div className="row" style={{ gap: 8 }}><Button size="sm" onClick={link} disabled={busy}>{busy ? "Moving" : `Move ${petName} to ${wallet.account}`}</Button></div>

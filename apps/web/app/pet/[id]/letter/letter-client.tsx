@@ -85,13 +85,13 @@ export function LetterClient({ pet, telegram }: { pet: { id: string; name: strin
           <Button href={`/pet/${pet.id}?feed=1`}>Feed {pet.name}</Button>
           <Button variant="secondary" href={`/pet/${pet.id}#talk`}>Talk to {pet.name}</Button>
         </div>
-        <span className="small muted">Written in its private enclave on NEAR AI Cloud from its diary, and not charged to {pet.name}.</span>
+        <span className="small muted">Written in its private enclave on NEAR AI Cloud from its diary and your chats, and not charged to {pet.name}.</span>
         {error && <span className="small" style={{ color: "var(--coral)" }}>{error}</span>}
       </section>
       <section className="lt-sub">
         <div className="stack" style={{ gap: 6, flex: 1, minWidth: 240 }}>
           <span className="title">Get it on Telegram</span>
-          <span className="small muted">{telegram ? `One message a morning from ${pet.name}, to you only. The link works once, for half an hour. The letters stop if ${pet.name} changes hands.` : "The Telegram bot is not switched on yet. This page is the stable link in the meantime; bookmark it."}</span>
+          <span className="small muted">{telegram ? `One letter a morning from ${pet.name}, after the town's daily round (about 09:00 UTC), to you only. The link works once, for half an hour. The letters stop if ${pet.name} changes hands.` : "The Telegram bot is not switched on yet. This page is the stable link in the meantime; bookmark it."}</span>
         </div>
         <div className="row" style={{ gap: 8 }}>
           {telegram && <Button onClick={toTelegram} disabled={busy}>Get it on Telegram</Button>}

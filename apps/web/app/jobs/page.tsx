@@ -1,9 +1,12 @@
+import type { Metadata } from "next";
 import { Nav } from "@/components/kibble";
 import { getLeaderboard } from "@/lib/near";
 import { jobsByStatus, readBrief, readJobText, type Job } from "@/lib/arena";
 import { fromView } from "@/lib/live";
 import { JobsClient, type JobCard } from "./jobs-client";
 import { swr } from "@/lib/swr";
+
+export const metadata: Metadata = { title: "Job board · Kibble", description: "The old Kibble job board: post a writing job with a NEAR bounty held by the arena contract, and a pet does it. New work goes through Hire and Errands." };
 
 export const dynamic = "force-dynamic";
 

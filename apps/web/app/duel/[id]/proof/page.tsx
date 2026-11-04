@@ -5,6 +5,7 @@ import { duelExists, getArenaFeeBps } from "@/lib/arena";
 import { getPetView } from "@/lib/near";
 import { duelProof, type DuelProof } from "@/lib/duel-proof";
 import { modelName, short, type Role } from "@/lib/duel-proof-check";
+import { seedMoods } from "@/lib/duel-rule";
 import { ProofStory, type Step } from "./proof-story";
 import "../spotlight.css";
 import "./proof.css";
@@ -78,7 +79,8 @@ function stepsOf(p: DuelProof, n: { a: string; b: string }, feeBps: number): Ste
         [`${n.a} answers with`, `${modelName(pins.pet_a.model)} · ${pins.pet_a.address}`],
         [`${n.b} answers with`, `${modelName(pins.pet_b.model)} · ${pins.pet_b.address}`],
         ...judges.map((j, i) => [`Judge ${i + 1}${judges.length === 3 && i === 2 ? " (only if 1 and 2 disagree)" : ""}`, `${modelName(j.model)} · ${j.address}`] as [string, string]),
-        ["Rule", (pins.rule ?? 1) === 5 ? "Each pet answers as its own personality, in a mood each round's seed gives it (never the same for both); a tied round, both right or both wrong, plays another (up to three)" : (pins.rule ?? 1) === 4 ? "Each pet answers as its own personality; a tied round, both right or both wrong, plays another (up to three)" : (pins.rule ?? 1) >= 3 ? "Both right plays a harder round (sudden death, up to three)" : (pins.rule ?? 1) === 2 ? "Both right is settled by a sealed coin toss" : "The referee picks the winner"],
+        ["Rule", `${pins.rule ?? 1}: ${(pins.rule ?? 1) === 5 ? "each pet answers as its own personality, in a mood each round's seed gives it (never the same for both); a tied round, both right or both wrong, plays another from the pool one step harder or easier, within easy to hard (up to three); three ties are a draw" : (pins.rule ?? 1) === 4 ? "each pet answers as its own personality; a tied round, both right or both wrong, plays another from the pool one step harder or easier, within easy to hard (up to three); three ties are a draw" : (pins.rule ?? 1) >= 3 ? "both right plays a riddle from the next harder pool (sudden death, up to three rounds); both wrong is a draw" : (pins.rule ?? 1) === 2 ? "one right answer wins; both right is settled by a sealed coin toss from the draw's seed; both wrong is a draw" : "the referee picks the winner"}`],
+        ...(pins.minds ? [["Personalities", `${n.a} ${pins.minds[0]} · ${n.b} ${pins.minds[1]}, as the arena recorded them at the accept`] as [string, string]] : []),
       ],
     });
   }
@@ -104,7 +106,7 @@ function stepsOf(p: DuelProof, n: { a: string; b: string }, feeBps: number): Ste
       });
       for (const side of ["a", "b"] as const) {
         const c = r.answers[side];
-        steps.push({ key: `${side}-${r.round}`, group: `round-${r.round}`, at: replyAt(c.response_text), icon: "lock", title: `${tag}${n[side]} answered alone in its sealed enclave`, quote: answerOf(c.response_text), body: `${modelName(c.model)} ran inside a NEAR AI enclave and signed its exact question and reply.`, call: c, role: side === "a" ? "pet_a" : "pet_b" });
+        steps.push({ key: `${side}-${r.round}`, group: `round-${r.round}`, at: replyAt(c.response_text), icon: "lock", title: `${tag}${n[side]} answered alone in its sealed enclave`, quote: answerOf(c.response_text), body: `${modelName(c.model)} ran inside a NEAR AI enclave and signed its exact question and reply.${pins?.minds ? ` It answered as ${pins.minds[side === "a" ? 0 : 1]}${pins.rule === 5 && r.draw ? `, in a ${seedMoods(r.draw.seed)[side]} mood this round (from the round's seed)` : ""}; the question it signed names that.` : ""}`, call: c, role: side === "a" ? "pet_a" : "pet_b" });
       }
       // each verdict's judge is the one whose model it asked (any two of the panel may rule, 1 Nov)
       const seatOf = (v: typeof r.verdict | undefined, k: 1 | 2 | 3) => (v && r.judges?.find((x) => x.model === v.model)?.judge) || k;
@@ -122,7 +124,7 @@ function stepsOf(p: DuelProof, n: { a: string; b: string }, feeBps: number): Ste
       if (rule1) continue;
       const both = r.correct.a && r.correct.b;
       const more = rounds.some((x) => x.round === r.round + 1);
-      steps.push({ key: `ruling-${r.round}`, group: `round-${r.round}`, at: null, icon: "flag", title: `${tag}${said(r.correct, n).replace(/^./, (x) => x.toUpperCase())}${both && more ? ": sudden death, a harder riddle next" : ""}`, body: r.judges && r.judges.length > 1 ? "The ruling that counts is the one the judges agree on (or each pet's majority of three). The contract works that out itself from the signed rulings." : "The contract reads the signed ruling itself." });
+      steps.push({ key: `ruling-${r.round}`, group: `round-${r.round}`, at: null, icon: "flag", title: `${tag}${said(r.correct, n).replace(/^./, (x) => x.toUpperCase())}${!more || !r.draw ? "" : (pins?.rule ?? 0) >= 4 ? `: another round, from the ${POOLS[both ? Math.min(2, r.draw.pool + 1) : Math.max(0, r.draw.pool - 1)]} pool` : both ? `: sudden death, next from the ${POOLS[Math.min(2, r.draw.pool + 1)]} pool` : ""}`, body: r.judges && r.judges.length > 1 ? "The ruling that counts is the one the judges agree on (or each pet's majority of three). The contract works that out itself from the signed rulings." : "The contract reads the signed ruling itself." });
     }
   }
   if (d.status === "settled") {

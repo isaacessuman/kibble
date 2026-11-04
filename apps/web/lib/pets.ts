@@ -44,7 +44,7 @@ export type Pet = {
   parents?: [string, string] | null;
   children?: number;
   studFee?: string | null;
-  /** block timestamp (ns) of its last birth; parents rest seven days after one */
+  /** block timestamp (ns) of its last birth; parents rest two days after one (BREED_COOLDOWN) */
   lastBredAt?: number;
   /** what it grew up into at level 5 (see care-rules.ts) */
   form?: Form;

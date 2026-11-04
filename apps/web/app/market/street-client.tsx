@@ -4,6 +4,7 @@ import { useMemo, useState } from "react";
 import { PetSprite } from "@/components/kibble";
 import type { DirectoryPet, Offer, Criteria } from "@/lib/market";
 import { cutoutFor } from "@/lib/looks";
+import { DEFAULT_FEES } from "@/lib/market-math";
 import { type Pet } from "@/lib/pets";
 
 /** The pet without its cream ground, so it sits in the stall (lib/looks.ts cut-outs). */
@@ -72,7 +73,7 @@ export function StreetClient({ pets, live, wanted }: { pets: StallPet[]; live: b
         <div className="ms-hero__copy">
           <span className="label muted">The Kibble market</span>
           <h1>Every pet comes with its kibble inside.</h1>
-          <p>Each pet holds real NEAR in its bowl and savings jar. You see exactly how much before you buy, it moves to you with the pet, and you never pay a fee on it.</p>
+          <p>Each pet holds real NEAR in its bowl and savings jar. You see exactly how much before you buy, and it moves to you with the pet. You pay the price and nothing on top: Kibble&apos;s fee comes out of the seller&apos;s share.</p>
           <label className="ms-search">
             <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true" style={{ color: "var(--ink-soft)" }}><circle cx="11" cy="11" r="7" /><path d="m20 20-3.5-3.5" /></svg>
             <span className="sr-only">Find a pet</span>
@@ -125,7 +126,7 @@ export function StreetClient({ pets, live, wanted }: { pets: StallPet[]; live: b
 
       <section className="ms-wrap" style={{ display: "flex", flexDirection: "column", gap: 18 }}>
         <div className="ms-head"><h2>All pets</h2><span className="small muted">Any pet takes offers, for sale or not.</span></div>
-        {shown.length === 0 && <p className="body muted">No pet matches that. Try another filter.</p>}
+        {shown.length === 0 && <p className="body muted">{rows.length === 0 ? "The pets couldn't be read from the chain just now. Reload in a minute." : "No pet matches that. Try another filter or clear the search."}</p>}
         <div className="ms-stalls">
           {shown.map((r) => {
             const tag = r.price !== null ? fmt(r.price, 2) : "offer";
@@ -151,7 +152,7 @@ export function StreetClient({ pets, live, wanted }: { pets: StallPet[]; live: b
         {!live ? (
           <p className="body muted">Wanted ads and offers on any pet open with the Kibble market contract. Until then, listed pets can be bought as before.</p>
         ) : wanted.length === 0 ? (
-          <p className="body muted">No wanted ads yet. Describe the pet you want and every owner whose pet fits can sell it to you in one step.</p>
+          <p className="body muted">No wanted ads yet. Describe the pet you want: the first owner whose pet fits and who accepts sells it to you in one step.</p>
         ) : (
           <div className="ms-wanted">
             {wanted.map((o) => {
@@ -160,7 +161,7 @@ export function StreetClient({ pets, live, wanted }: { pets: StallPet[]; live: b
               const left = Math.max(0, Math.ceil((Number(o.expires_at) / 1e6 - Date.now()) / 86_400_000));
               return (
                 <div key={o.id} className="ms-card" style={{ display: "flex", flexDirection: "column", gap: 10 }}>
-                  <div style={{ display: "flex", justifyContent: "space-between", gap: 8, alignItems: "baseline" }}><span className="ms-num" style={{ fontSize: 26 }}>{fmt(near(o.amount), 2)} NEAR</span><span className="ms-tag ms-tag--sky">{left} {left === 1 ? "day" : "days"} left</span></div>
+                  <div style={{ display: "flex", justifyContent: "space-between", gap: 8, alignItems: "baseline" }}><span className="ms-num" style={{ fontSize: 26 }}>{fmt(near(o.amount), 2)} NEAR</span><span className="ms-tag ms-tag--sky">{left === 0 ? "Ended" : `${left} ${left === 1 ? "day" : "days"} left`}</span></div>
                   <p className="body" style={{ margin: 0 }}>For <b>{c ? describe(c) : "a pet"}</b>{BigInt(o.min_book) > 0n ? `, holding at least ${fmt(near(o.min_book))} NEAR of kibble` : ""}.</p>
                   <span className="small" style={{ color: fits.length ? "var(--mint)" : "var(--ink-soft)", fontWeight: 800 }}>{fits.length === 0 ? "No pet fits yet" : `${fits.length} ${fits.length === 1 ? "pet fits" : "pets fit"}: ${fits.slice(0, 3).map((f) => f.name).join(", ")}`}</span>
                 </div>
@@ -173,8 +174,8 @@ export function StreetClient({ pets, live, wanted }: { pets: StallPet[]; live: b
       <section className="ms-wrap">
         <div className="ms-promises">
           <div><span className="ms-icon" style={{ background: "var(--mint-soft)", color: "var(--mint)" }}><Shield /></span><div style={{ display: "flex", flexDirection: "column", gap: 4 }}><b>The kibble guarantee</b><span className="small muted">If a pet&apos;s kibble drops before it&apos;s yours, the sale stops and you keep your NEAR.</span></div></div>
-          <div><span className="ms-icon"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true"><circle cx="12" cy="12" r="8" /><path d="M9 12h6" /></svg></span><div style={{ display: "flex", flexDirection: "column", gap: 4 }}><b>No fee on the kibble</b><span className="small muted">Kibble takes 5% of what you pay above the kibble inside, at least 1%.</span></div></div>
-          <div><span className="ms-icon"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true"><path d="M4 11h16a7 7 0 0 1-16 0z" /><path d="M8 7c0-1.5 1-2.5 2-3M13 7c0-1.5 1-2.5 2-3" /></svg></span><div style={{ display: "flex", flexDirection: "column", gap: 4 }}><b>Every sale feeds the pet</b><span className="small muted">1% of the price goes into the pet&apos;s own bowl, so pets get fuller each time they change hands.</span></div></div>
+          <div><span className="ms-icon"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true"><circle cx="12" cy="12" r="8" /><path d="M9 12h6" /></svg></span><div style={{ display: "flex", flexDirection: "column", gap: 4 }}><b>The fee is on the premium</b><span className="small muted">Kibble takes {DEFAULT_FEES.premium_fee_bps / 100}% of the price above the kibble inside, and at least {DEFAULT_FEES.min_fee_bps / 100}% of the price, out of the seller&apos;s share.</span></div></div>
+          <div><span className="ms-icon"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true"><path d="M4 11h16a7 7 0 0 1-16 0z" /><path d="M8 7c0-1.5 1-2.5 2-3M13 7c0-1.5 1-2.5 2-3" /></svg></span><div style={{ display: "flex", flexDirection: "column", gap: 4 }}><b>Every sale feeds the pet</b><span className="small muted">{DEFAULT_FEES.bowl_bps / 100}% of the price goes into the pet&apos;s own bowl, so a pet gets a little fuller each time it sells on the market.</span></div></div>
         </div>
       </section>
     </main>

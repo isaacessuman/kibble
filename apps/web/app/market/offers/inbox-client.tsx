@@ -62,7 +62,7 @@ export function InboxClient({ live, market }: { live: boolean; market: string })
       <section className="ms-wrap" style={{ display: "flex", flexDirection: "column", gap: 8 }}>
         <span className="label muted">Your pets</span>
         <h1 style={{ margin: 0, fontFamily: "var(--font-display)", fontWeight: 600, fontSize: "clamp(40px,5vw,56px)", lineHeight: 1, letterSpacing: "-0.02em" }}>Your pets in the market</h1>
-        <p className="body muted" style={{ margin: 0 }}>Sell a pet, or accept an offer on one. Every offer here is real: the NEAR is already held by the market, and accepting swaps the pet and the NEAR in the same step.</p>
+        <p className="body muted" style={{ margin: 0 }}>Sell a pet, or accept an offer on one. The NEAR in every offer is already held by the market, and accepting swaps the pet and the NEAR in one transaction. You get the offer minus Kibble&apos;s fee and the 1% that goes into the pet&apos;s bowl; the pet&apos;s kibble goes with it.</p>
       </section>
       {msg && <div className="ms-wrap"><Strip tone={msg.tone} busy={busy !== null && msg.tone === "chain"}>{msg.text}</Strip></div>}
 
@@ -72,7 +72,7 @@ export function InboxClient({ live, market }: { live: boolean; market: string })
         <>
           {(owed.arena > 0n || owed.market > 0n) && (
             <section className="ms-wrap"><div className="ms-card" style={{ display: "flex", gap: 12, alignItems: "center", flexWrap: "wrap", background: "var(--mint-soft)" }}>
-              <span className="body" style={{ flex: 1 }}><b>{fmt(near(owed.arena + owed.market), 4)} NEAR from a sale is waiting for you.</b> The payment bounced, so it was kept safe.</span>
+              <span className="body" style={{ flex: 1 }}><b>{fmt(near(owed.arena + owed.market), 4)} NEAR is waiting for you.</b> A payment to your wallet bounced, so the contract kept it for you to collect.</span>
               {owed.market > 0n && <button type="button" className="kb-btn kb-btn--primary" disabled={busy !== null} onClick={() => act("owed-m", "Confirm in your wallet.", () => wallet.call(market, "withdraw_owed", {}, "0", "50000000000000"), "On its way to your wallet.")}>Collect {fmt(near(owed.market), 4)}</button>}
               {owed.arena > 0n && <button type="button" className="kb-btn kb-btn--primary" disabled={busy !== null} onClick={() => act("owed-a", "Confirm in your wallet.", () => wallet.call(ARENA, "withdraw_owed", {}, "0", "50000000000000"), "On its way to your wallet.")}>Collect {fmt(near(owed.arena), 4)}</button>}
             </div></section>
@@ -108,7 +108,7 @@ export function InboxClient({ live, market }: { live: boolean; market: string })
 
           <section className="ms-wrap" style={{ display: "flex", flexDirection: "column", gap: 14 }}>
             <h2 style={{ margin: 0, fontFamily: "var(--font-display)", fontWeight: 600, fontSize: 30 }}>Offers</h2>
-            {mine !== null && mine.length > 0 && withOffers.length === 0 && <p className="body muted">{live ? "No offers on your pets yet. Pets with a fuller bowl and a good record draw more." : "Offers open with the new Kibble market contract."}</p>}
+            {mine !== null && mine.length > 0 && withOffers.length === 0 && <p className="body muted">{live ? "No offers on your pets yet. Any pet can get offers, listed or not; they show up here and on its stall." : "Offers open with the new Kibble market contract."}</p>}
             {withOffers.map((r) => {
               const all = [...(r.offers ?? []), ...(r.statOffers ?? [])].sort((a, b) => (BigInt(b.amount) > BigInt(a.amount) ? 1 : -1));
               return (
@@ -123,7 +123,7 @@ export function InboxClient({ live, market }: { live: boolean; market: string })
                   </div>
                   {all.map((o) => (
                     <div key={o.id} className="ms-row">
-                      <span className="body">{"Match" in o.target ? <>Wanted ad: {describe(o.target.Match)}</> : <>From {o.buyer}</>} <span className="small muted">· ends in {daysLeft(o.expires_at)} days</span></span>
+                      <span className="body">{"Match" in o.target ? <>Wanted ad: {describe(o.target.Match)}</> : <>From {o.buyer}</>} <span className="small muted">· {daysLeft(o.expires_at) === 0 ? "ended, can no longer be accepted" : `ends in ${daysLeft(o.expires_at)} ${daysLeft(o.expires_at) === 1 ? "day" : "days"}`}</span></span>
                       <span className="ms-num">{fmt(near(o.amount))} NEAR <span className="small muted">({(near(o.amount) / Math.max(near(r.book), 0.001)).toFixed(2)}× kibble)</span></span>
                     </div>
                   ))}
@@ -138,7 +138,7 @@ export function InboxClient({ live, market }: { live: boolean; market: string })
               <div className="ms-card">
                 {myOffers.map((o) => (
                   <div key={o.id} className="ms-row" style={{ alignItems: "center" }}>
-                    <span className="body">{"Pet" in o.target ? <a href={`/market/${o.target.Pet}`}>Pet #{o.target.Pet}</a> : <>Wanted ad: {describe(o.target.Match)}</>} <span className="small muted">· ends in {daysLeft(o.expires_at)} days</span></span>
+                    <span className="body">{"Pet" in o.target ? <a href={`/market/${o.target.Pet}`}>Pet #{o.target.Pet}</a> : <>Wanted ad: {describe(o.target.Match)}</>} <span className="small muted">· {daysLeft(o.expires_at) === 0 ? "ended: take it back to get your NEAR" : `ends in ${daysLeft(o.expires_at)} ${daysLeft(o.expires_at) === 1 ? "day" : "days"}`}</span></span>
                     <span style={{ display: "flex", gap: 10, alignItems: "center" }}><span className="ms-num">{fmt(near(o.amount))} NEAR</span><button type="button" className="kb-btn kb-btn--ghost kb-btn--sm" disabled={busy !== null} onClick={() => act(`w-${o.id}`, "Confirm in your wallet to take it back.", () => wallet.call(market, "withdraw_offer", { offer_id: o.id }), "Your offer and its deposit are on their way back.")}>Take back</button></span>
                   </div>
                 ))}

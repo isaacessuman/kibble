@@ -186,6 +186,7 @@ function ChainTab({ petId, petName, onFed, feeBps }: { petId: string; petName: s
     REFUNDED: "The swap could not complete; your deposit was refunded.",
     FAILED: "Something went wrong on the way. Your deposit will be refunded.",
     INCOMPLETE_DEPOSIT: "The deposit was below the quoted amount and will be refunded.",
+    EXPIRED: "This quote ran out before a deposit arrived. Nothing was taken; close this and get a new address.",
   };
 
   if (quote) {

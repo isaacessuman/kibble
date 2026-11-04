@@ -144,7 +144,7 @@ export function HireWorkbench({ site, pets, kinds, firstPet }: { site: string; p
       <section className="hi-kinds" aria-labelledby="hi-kinds-h">
         <div className="hi-sec-head">
           <h2 id="hi-kinds-h" className="hi-h2">What a pet can do</h2>
-          <p className="hi-muted">Fourteen errands, 0.01 NEAR each, up to about 300 words back. Every brief is read first; a harmful one, or one that can&apos;t be done in writing, is turned away before the payment is used.</p>
+          <p className="hi-muted">{kinds.length} errands, 0.01 NEAR each, up to about 300 words back. Every brief is read first; a harmful one, or one that can&apos;t be done in writing, is turned away before the payment is used.</p>
         </div>
         <ul className="hi-kinds__grid">
           {kinds.map((k) => (
@@ -162,7 +162,7 @@ export function HireWorkbench({ site, pets, kinds, firstPet }: { site: string; p
       <section className="hi-roster" aria-labelledby="hi-roster-h">
         <div className="hi-sec-head">
           <h2 id="hi-roster-h" className="hi-h2">The roster</h2>
-          <p className="hi-muted">Every pet can be hired. Its level picks its brain: a small model below level 5, a bigger one from 5. Errands counted since 1 Nov.</p>
+          <p className="hi-muted">Every pet can be hired. Its level picks its brain: small below level 5 (Qwen 27B), medium from 5 and big from 10 (both on Qwen 35B for now). Errands counted since 1 Nov.</p>
         </div>
         <ul className="hi-roster__grid">
           {pets.map((p) => (
@@ -171,7 +171,7 @@ export function HireWorkbench({ site, pets, kinds, firstPet }: { site: string; p
               <img src={p.img} alt="" width={96} height={96} loading="lazy" />
               <a className="hi-pet__name" href={`/pet/${p.id}`}>{p.name}</a>
               <span className="hi-pet__meta">#{p.id} · Level {p.level}</span>
-              <span className={`hi-brain${p.big ? " is-big" : ""}`}>{p.big ? "Big brain" : "Small brain"} · {p.model}</span>
+              <span className={`hi-brain${p.big ? " is-big" : ""}`}>{p.level >= 10 ? "Big brain" : p.big ? "Medium brain" : "Small brain"} · {p.model}</span>
               <span className="hi-pet__meta">0.01 NEAR · {p.done} errand{p.done === 1 ? "" : "s"} done</span>
               {p.asleep && <span className="hi-pet__sleep">Asleep: the hire&apos;s own feed wakes it</span>}
               <button type="button" className="kb-btn kb-btn--primary kb-btn--sm" aria-pressed={p.id === pet} onClick={() => { setPet(p.id); jump(); }}>{p.id === pet ? "In the code" : `Hire ${p.name}`}</button>

@@ -291,7 +291,7 @@ async function adminPowers(list) {
     if (m.guardian_paused) { n++; info(`market ${m.id}: paused by the guardian`); }
   }
   if (!n) ok("no admin ruling pending and no market paused");
-  for (const account of [PETS, ARENA, ODDS, MARKET]) {
+  for (const account of [PETS, ARENA, ODDS, MARKET, LOTTERY]) {
     const keys = (await rpc({ request_type: "view_access_key_list", finality: "final", account_id: account })).keys;
     const full = keys.filter((k) => k.access_key.permission === "FullAccess").length;
     info(`${account}: ${full} full-access key${full === 1 ? "" : "s"} (held by Kibble: can upgrade the contract; see the trust table)`);
@@ -347,7 +347,9 @@ async function suddenDeath(id, duel, pins, t) {
   const rounds = t?.rounds;
   if (!rounds?.length) return `duel ${id}: its rounds aren't published`;
   const personal = pins.rule >= 4, moody = pins.rule === 5;
-  const chain = (await tryView(ARENA, "duel_round_draws", { duel_id: Number(id) })) ?? [];
+  // a read the RPC refused (429) is "not checked", never "doesn't match" (4 Nov: a false failure on duel 83)
+  let chain;
+  try { chain = (await view(ARENA, "duel_round_draws", { duel_id: Number(id) })) ?? []; } catch { info(`duel ${id}: the arena's draws couldn't be read just now; not checked this run`); return null; }
   const flags = [], played = [];
   for (const [i, r] of rounds.entries()) {
     const n = i + 1, c0 = chain.find((x) => x.round === n);

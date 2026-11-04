@@ -27,7 +27,7 @@ const STAKES = [{ label: "0.01", yocto: "10000000000000000000000" }, { label: "0
 const stakeCapNear = (level: number) => Math.min(1000, 40 + 20 * Math.max(0, level - 1)) / 2000;
 const nearOf = (y: string) => (Number(BigInt(y) / 1_000_000_000_000_000_000n) / 1_000_000).toFixed(3).replace(/\.?0+$/, "");
 const record = (p: Pet) => (p.duelWins + p.duelLosses ? `${p.duelWins}–${p.duelLosses}` : "no duels yet");
-const NOT_LOCKED = "The stake wasn't locked, so the duel didn't start. The pet may be up for sale, asleep, short of kibble, or staking more than its level allows.";
+const NOT_LOCKED = "The stake wasn't locked, so the duel didn't start. The pet may be listed for sale, asleep, short of kibble it can stake (food from a sponsor or Telegram Stars is for eating only), or over its level's stake limit counting its other open duels.";
 
 export function ArenaClient({ open, pets, recent, ladder = [], featured = null, stage = [], poolFull = false }: { open: Duel[]; pets: Pet[]; recent: DuelTranscript[]; ladder?: Pet[]; featured?: Featured | null; stage?: Featured[]; poolFull?: boolean }) {
   const router = useRouter();
@@ -199,7 +199,7 @@ export function ArenaClient({ open, pets, recent, ladder = [], featured = null, 
         {poolFull && (
           <div className="sp-card sp-poolfull" role="status">
             <span className="sp-poolfull__dial" aria-hidden="true"><span>full</span></span>
-            <span><b>No betting duel right now</b><br /><span className="small muted">The Kibble Odds pool is full until open markets settle, so the 12:00 and 18:00 featured duels are paused. Duels and free picks work as normal.</span></span>
+            <span><b>No betting duel right now</b><br /><span className="small muted">The Kibble Odds pool is full until open markets settle, so the 12:00 and 18:00 UTC featured duels and Showtime are paused. Duels and free picks work as normal.</span></span>
           </div>
         )}
         <div className="sp-body" style={slide ? { marginTop: 20 } : undefined}>
@@ -262,7 +262,7 @@ export function ArenaClient({ open, pets, recent, ladder = [], featured = null, 
                       return <button key={s.label} type="button" disabled={tooBig} title={tooBig ? `More than a level ${Math.min(mine.level, opp?.level ?? 99)} pet can stake` : undefined} className={`chip ${stake === s ? "chip--on" : ""}`} onClick={() => setStake(s)}><span className="sp-num">{s.label}</span></button>;
                     })}
                   </div>
-                  <span className="small muted">Bigger stakes open as pets level up.</span>
+                  <span className="small muted">A pet can stake up to 0.02 NEAR at level 1 and 0.05 NEAR from level 4, counting its other open duels; the lower-level pet sets the limit. One right answer wins the pot, less 10% of the loser&apos;s stake for Kibble&apos;s treasury; each duel&apos;s page has its full rules.</span>
                   {opp && (
                     <div className="sw2">
                       <div className="sw2-seg" role="radiogroup" aria-label="When the duel runs">
@@ -284,7 +284,7 @@ export function ArenaClient({ open, pets, recent, ladder = [], featured = null, 
                     </div>
                   )}
                   <button type="button" className="kb-btn kb-btn--primary" style={{ minHeight: 56, fontSize: 18 }} onClick={challenge} disabled={!opponent || busy !== null}>{busy === "challenge" ? "Sending…" : opp ? (mode === "show" ? `Challenge ${opp.name} for ${bellAt}` : `Challenge ${opp.name}`) : "Pick an opponent"}</button>
-                  <span className="small muted" style={{ textAlign: "center" }}>{mode === "show" ? (opp && houseIds.includes(opp.id) ? `${opp.name} accepts at once; the duel waits for the bell.` : `${opp?.name ?? "The other pet"}'s owner must accept before ${bellAt} UTC, or the market is refunded.`) : opp && houseIds.includes(opp.id) ? `${opp.name} accepts at once, so the duel starts live straight away.` : "We'll show the duel live the moment the other owner accepts."}</span>
+                  <span className="small muted" style={{ textAlign: "center" }}>{mode === "show" ? (opp && houseIds.includes(opp.id) ? `${opp.name} accepts at once; the duel waits for the bell.` : `${opp?.name ?? "The other pet"}'s owner must accept before ${bellAt} UTC, or the market is refunded.`) : opp && houseIds.includes(opp.id) ? `${opp.name} accepts at once, so the duel starts live straight away.` : `We'll show the duel live the moment the other owner accepts. Not accepted within two days, it expires and the stake goes back to ${mine.name}'s bowl.`}</span>
                 </>
               )}
             </section>

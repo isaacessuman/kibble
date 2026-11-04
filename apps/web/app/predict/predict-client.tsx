@@ -88,7 +88,7 @@ function Card({ m, pets, all, onOpen }: { m: Market; pets: Record<string, PetMet
       {m.kind.kind === "riddle" ? <>
         <span className="ko-q__subject">{s && <PetLink id={s.id} pets={pets} m={m}><img src={s.art} alt="" width={44} height={44} /></PetLink>}<span className="ko-q__name"><button type="button" className="ko-q__open" onClick={() => onOpen()}>{title(m, pets)}</button>{s && <em>{brainLine(s)}{s.personality ? ` · ${s.personality.toLowerCase()}` : ""}{(() => { const t = riddleTally(all, s.id); return t.played ? ` · cracked ${t.cracked} of ${t.played}` : ""; })()}</em>}</span></span>
         <span className="ko-q__big"><b>{pct(m.prices[0])}%</b><em>chance</em></span>
-        {tradable(m) ? <span className="ko-q__yn"><button type="button" style={{ background: "#27ae60" }} onClick={() => onOpen(0)}>Yes {pct(m.prices[0])}¢</button><button type="button" style={{ background: "#e74c3c" }} onClick={() => onOpen(1)}>No {pct(m.prices[1])}¢</button></span>
+        {tradable(m) ? <span className="ko-q__yn"><button type="button" style={{ background: "#1e8449" }} onClick={() => onOpen(0)}>Yes {pct(m.prices[0])}¢</button><button type="button" style={{ background: "#c0392b" }} onClick={() => onOpen(1)}>No {pct(m.prices[1])}¢</button></span>
           : <span className="ko-q__yn"><button type="button" className="ko-q__view" onClick={() => onOpen()}>{proposedName(m, pets) ? `Proposed: ${proposedName(m, pets)} · view` : "View the result"}</button></span>}
       </> : <>
         <button type="button" className="ko-q__open ko-q__title" onClick={() => onOpen()}>{title(m, pets)}</button>
@@ -125,7 +125,7 @@ function MineView({ account, connect, positions, markets, held, pets, fills, onP
   if (!account) return (
     <div className="ko-card ko-empty">
       <b>Connect a NEAR wallet to see your positions.</b>
-      <span>Your shares live in your own account on odds.kibble.near; connecting just lets this page read them.</span>
+      <span>Your shares are kept by odds.kibble.near under your account name; connecting lets this page find them.</span>
       <button type="button" className="ko-go" onClick={() => void connect()}>Connect a NEAR wallet</button>
     </div>
   );
@@ -264,7 +264,7 @@ export function PredictClient() {
           <h1 className={s ? "ko-h1pet" : undefined}>{s && <PetLink id={s.id} pets={pets} m={m}><img src={s.art} alt="" width={56} height={56} /></PetLink>}{title(m, pets)}</h1>
           <p>{m.kind.kind === "tournament" ? "Shares in the tournament champion. Prices are the crowd’s odds and move all week. Sell any time before Sunday 10:00 UTC; the champion’s shares pay 1 NEAR each. The riddles and the seats are drawn on chain after trading closes."
             : m.kind.kind === "riddle" ? `The market commits to the whole pool of hard riddles when it opens; after the close the contract draws one with on-chain randomness, so nobody can know it while trading is open. After the 12:00 UTC close ${s?.name ?? "the pet"} answers it on its own with the same pinned, signed model every pet uses: no whispers, and level doesn’t change the odds. Yes pays 1 NEAR a share if it cracks it, No if it misses.`
-            : `Shares in the outcome of this riddle duel. Sell any time before the bell; the winning shares pay 1 NEAR each. The riddle is drawn on chain after betting closes, each pet answers alone with no whispers, and a judge rules each answer right or wrong: two right answers play a harder riddle (up to three rounds), and two wrong ones, or a tie after three, ${m.outcomes.includes("draw") ? "are a draw: the Draw shares win." : "void the market."}`}</p>
+            : `Shares in the outcome of this riddle duel. Sell any time before the bell; the winning shares pay 1 NEAR each. The riddle is drawn on chain after betting closes, each pet answers alone with no whispers, and three judge models rule each answer right or wrong (any two that agree decide). Two right answers play a harder riddle, up to three rounds; two wrong ones, or two right in all three, ${m.outcomes.includes("draw") ? "are a draw: the Draw shares win." : "are a draw, which voids the market."} In a personal duel two wrong answers play an easier riddle instead, so only three tied rounds draw.`}</p>
         </div>
         {modes}
       </div>
@@ -277,7 +277,7 @@ export function PredictClient() {
               const change = Math.round((m.prices[i] / 1e6 - (first[i] ?? m.prices[i] / 1e6)) * 100);
               return (
                 <div key={o} className={`ko-row${i === pick ? " is-on" : ""}`} onClick={() => setPick(i)}>
-                  <span className="ko-row__pet">{m.kind.kind === "riddle" ? <span className="ko-yn" style={{ background: outColor(m, i) }}>{i === 0 ? "✓" : "✕"}</span> : (p || isDraw(m, i)) && <img src={outArt(m, i, pets)} alt="" width={40} height={40} style={{ boxShadow: `0 0 0 3px ${outColor(m, i)}` }} />}<span><b>{m.kind.kind === "riddle" ? outName(m, i, pets) : <PetLink id={o} pets={pets} m={m} />}</b><em>{m.kind.kind === "riddle" ? (i === 0 ? `${s?.name ?? "It"} cracks it` : `${s?.name ?? "It"} misses`) : isDraw(m, i) ? "Both miss the same round, or both right in all three rounds" : `${brainLine(p)}${p?.personality ? ` · ${p.personality.toLowerCase()}` : ""} · ${p ? `${p.wins}–${p.losses}` : ""}`}</em></span></span>
+                  <span className="ko-row__pet">{m.kind.kind === "riddle" ? <span className="ko-yn" style={{ background: outColor(m, i) }}>{i === 0 ? "✓" : "✕"}</span> : (p || isDraw(m, i)) && <img src={outArt(m, i, pets)} alt="" width={40} height={40} style={{ boxShadow: `0 0 0 3px ${outColor(m, i)}` }} />}<span><b>{m.kind.kind === "riddle" ? outName(m, i, pets) : <PetLink id={o} pets={pets} m={m} />}</b><em>{m.kind.kind === "riddle" ? (i === 0 ? `${s?.name ?? "It"} cracks it` : `${s?.name ?? "It"} misses`) : isDraw(m, i) ? "Both miss a round, or both right in all three (a personal duel draws only after three tied rounds)" : `${brainLine(p)}${p?.personality ? ` · ${p.personality.toLowerCase()}` : ""} · ${p ? `${p.wins}–${p.losses}` : ""}`}</em></span></span>
                   <span className="ko-row__pct">{pct(m.prices[i])}%</span>
                   <span className={`ko-row__chg${change > 0 ? " is-up" : change < 0 ? " is-down" : ""}`}>{change > 0 ? "▲" : change < 0 ? "▼" : "•"} {Math.abs(change)}</span>
                   <span className="ko-row__btns"><button type="button" className="ko-buy" disabled={!tradable(m)} onClick={(e) => { e.stopPropagation(); ask(i, "buy"); }}>Buy {price(m.prices[i])}</button><button type="button" className="ko-sell" disabled={!tradable(m)} onClick={(e) => { e.stopPropagation(); ask(i, "sell"); }}>Sell {sellPrice(m, i)}</button></span>
