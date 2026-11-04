@@ -11,9 +11,10 @@ export const PETS = process.env.PETS_CONTRACT ?? "pets.kibble.near";
 export const ARENA = process.env.ARENA_CONTRACT ?? "arena.kibble.near";
 export const BRAIN = process.env.BRAIN_ACCOUNT ?? "brain.kibble.near";
 
-/* Reads go to FastNEAR's free endpoint first, which rate-limits (429) under load; a rate limit or a
-   network error is retried on the next endpoint, so a busy minute doesn't turn a pet page into
-   "not found". A contract error (a panic, a missing method) is final and not retried. */
+/* Reads go to the keyed endpoint first (NEAR_RPC_URL, Kibble's paid Ankr plan on Netlify), then to the
+   free public ones; a rate limit or a network error is retried on the next endpoint, so a busy minute
+   doesn't turn a pet page into "not found". A contract error (a panic, a missing method) is final and
+   not retried. */
 const READ_RPCS = NETWORK === "mainnet"
   ? [process.env.NEAR_RPC_URL, "https://free.rpc.fastnear.com", "https://rpc.mainnet.near.org", "https://rpc.mainnet.fastnear.com"].filter((u, i, a): u is string => Boolean(u) && a.indexOf(u) === i)
   : [];

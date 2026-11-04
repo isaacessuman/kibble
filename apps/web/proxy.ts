@@ -92,7 +92,8 @@ async function petExists(id: string): Promise<boolean> {
   const k = known.get(id);
   if (k && Date.now() - k.at < (k.ok ? 10 * 60_000 : 60_000)) return k.ok;
   try {
-    const r = await fetch("https://rpc.mainnet.fastnear.com", {
+    // the keyed endpoint (NEAR_RPC_URL, server-side only) when set, the free one otherwise
+    const r = await fetch(process.env.NEAR_RPC_URL || "https://rpc.mainnet.fastnear.com", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "query", params: { request_type: "call_function", finality: "optimistic", account_id: "pets.kibble.near", method_name: "nft_token", args_base64: btoa(JSON.stringify({ token_id: id })) } }),
