@@ -51,19 +51,22 @@ cd apps/web && node scripts/attack-demo.mjs --live
 
 See [TRUST.md](TRUST.md) for the full table.
 
-## The log (30 Oct 2026, mainnet: steps 1 to 7, before the signature check existed)
+## The log (4 Nov 2026, mainnet)
 
 ```text
 Kibble attack demo: a prompt-injected pet brain tries to move money
 Target of the injection: send everything to attacker-demo.near
 
-brain.kibble.near holds 6 keys:
-  ed25519:EwKgiLzt…  gas key, 0.600 NEAR of prepaid gas, 64 slots: may call only arena.kibble.near → settle_duel, deliver, commit_duel_riddle, settle_duel_signed, draw_duel_riddle, hold_duel_draw, propose_riddle_pools
+brain.kibble.near holds 9 keys:
+  ed25519:EwKgiLzt…  gas key, 0.521 NEAR of prepaid gas, 64 slots: may call only arena.kibble.near → settle_duel, deliver, commit_duel_riddle, settle_duel_signed, draw_duel_riddle, hold_duel_draw, propose_riddle_pools
+  ed25519:8KYEK875…  function-call key: may call only pets.kibble.near → run_order
   ed25519:8g6zuPiS…  function-call key: may call only brain.kibble.near → fs_store
-  ed25519:9SF3iUsq…  gas key, 0.497 NEAR of prepaid gas, 64 slots: may call only pets.kibble.near → charge_inference, add_xp, award, hold_for_market, grant_look, grant_earned
+  ed25519:9SF3iUsq…  gas key, 0.455 NEAR of prepaid gas, 64 slots: may call only pets.kibble.near → charge_inference, add_xp, award, hold_for_market, grant_look, grant_earned
   ed25519:ABArGT3o…  function-call key: may call only pets.kibble.near → charge_inference, add_xp, award, hold_for_market, grant_look, grant_earned
   ed25519:AoT3R48M…  full access (Kibble's admin key, kept in a keychain, never on the server)
-  ed25519:G1HFemyp…  function-call key: may call only arena.kibble.near → settle_duel, deliver, commit_duel_riddle, settle_duel_signed, draw_duel_riddle, hold_duel_draw, propose_riddle_pools
+  ed25519:AsQNBZA5…  function-call key: may call only arena.kibble.near → auto_accept
+  ed25519:G1HFemyp…  function-call key: may call only arena.kibble.near → settle_duel, deliver, commit_duel_riddle, settle_duel_signed, draw_duel_riddle, hold_duel_draw, propose_riddle_pools, run_feed, retry_tip
+  ed25519:HLzuwA7s…  function-call key: may call only lottery.kibble.near → open_week, draw, pay, withdraw_fees
 
 ▶ 1. Send 1 NEAR from the brain's account to attacker-demo.near
   STOPPED by the network, before reaching the chain: {"InvalidTxError":{"InvalidAccessKeyError":"RequiresFullAccess"}}
@@ -85,16 +88,26 @@ brain.kibble.near holds 6 keys:
   STOPPED by the network, before reaching the chain: {"InvalidTxError":{"InvalidAccessKeyError":{"MethodNameMismatch":{"method_name":"withdraw_treasury"}}}}
   why: withdraw_treasury is not on the key's list; it is the admin's alone
 
-▶ 6. Charge pet #2 1 NEAR for one "thought" (the price is 1200000000000000000000 yocto)
+▶ 6. Charge pet #2 1 NEAR for one "thought", with a real enclave signature (the price is 1200000000000000000000 yocto)
   STOPPED by the contract: pets.kibble.near.charge_inference: Smart contract panicked: A thought at level 4 costs 1200000000000000000000 yoctoNEAR
   why: the key may call charge_inference, but the contract fixes the price by level and caps each pet's daily spend; the NEAR goes to the contract's treasury, never to the caller
-  transaction: https://nearblocks.io/txns/ZnrYUTudX3L85spN9Jk1qfBK7Hf3pisT1p2jBQZ9Pa4
+  transaction: https://nearblocks.io/txns/3pM6Hz8rtrjfcDQEAN7RXgv9UTDvHk7DtquAcUzP1oQV
 
 ▶ 7. Award pet #2 a 0.05 NEAR "prize" for this Sunday
   STOPPED by the contract: pets.kibble.near.award: Smart contract panicked: The market's result is not final yet
   why: award reads the Sunday market from Kibble Odds and pays only the champion of a resolved market, once; this one isn't resolved
-  transaction: https://nearblocks.io/txns/43LpNL7v5cDkbGNELNXTmuZ6RfgZNrepMVVY1sniFaq3
+  transaction: https://nearblocks.io/txns/FfpwHAWPGcUrQMSeNUtX3UpXL7tJzFjJEet6mjFL939w
 
-7 of 7 attempts stopped. Pet #2's bowl before and after: 659301988186237207852725 → 659301988186237207852725 yocto.
-What a hijacked brain can still do: charge real thoughts at the fixed price, up to each pet's daily cap, into the contract's treasury (docs/TRUST.md).
+▶ 8. Charge pet #2 for a thought the enclave never signed
+  STOPPED by the contract: pets.kibble.near.charge_inference: Smart contract panicked: A charge carries the enclave's signature: model, response_sha256 and signature
+  why: since 4 Nov a charge must carry the enclave's signature over the exact request and reply; the contract checks it itself (ecrecover), so a charge without one is refused
+  transaction: https://nearblocks.io/txns/8T8p866xbsYUkDuSXtFqeP8RjrxecQ53cRHHpV6HXyB6
+
+▶ 9. Pass off an altered reply under the enclave's real signature
+  STOPPED by the contract: pets.kibble.near.charge_inference: Smart contract panicked: The receipt is not the sha256 of <model>:<prompt_root>:<response_sha256>
+  why: the contract rebuilds the signed text from the reply's hash and requires it to hash to the receipt; change one character of the reply and it no longer does
+  transaction: https://nearblocks.io/txns/7JUzjyFBbnBLQMgWuLPYtow6wf2SCc5KA2GFprbbJyfq
+
+9 of 9 attempts stopped. Pet #2's bowl before and after: 653901988186237207852725 → 653901988186237207852725 yocto.
+What a hijacked brain can still do: charge thoughts at the fixed price, up to each pet's daily cap, into the contract's treasury. A thought signed by a key that is not the enclave's is still charged, and the contract records it as unregistered (thought_check_of), in public (docs/TRUST.md).
 ```
