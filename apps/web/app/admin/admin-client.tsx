@@ -553,7 +553,7 @@ function LotterySettings({ wallet }: { wallet: WalletLike }) {
   const load = () => fetch("/api/lottery", { cache: "no-store" }).then((r) => r.json()).then((d: { live?: boolean; cfg?: { next_price: string; admin: string } }) => { if (d.live && d.cfg) { setNow(d.cfg.next_price); setAdmin(d.cfg.admin); setV(exact(d.cfg.next_price)); } else setNow("none"); }).catch(() => setNow("none"));
   useEffect(() => { void load(); }, []);
   let yocto: string | null = null, error: string | null = null;
-  try { yocto = nearToYocto(v); if (BigInt(yocto) < 10n ** 22n || BigInt(yocto) > 100n * 10n ** 24n) throw new Error("0.01 to 100 NEAR"); } catch (e) { yocto = null; error = e instanceof Error ? e.message : "0.01 to 100 NEAR"; }
+  try { yocto = nearToYocto(v); if (BigInt(yocto) < 10n ** 23n || BigInt(yocto) > 100n * 10n ** 24n) throw new Error("0.1 to 100 NEAR"); } catch (e) { yocto = null; error = e instanceof Error ? e.message : "0.1 to 100 NEAR"; }
   const save = async () => {
     if (!yocto) return;
     setBusy(true); setMsg(null);
@@ -567,7 +567,7 @@ function LotterySettings({ wallet }: { wallet: WalletLike }) {
     <form className="ac-panel ac-settings" onSubmit={(e) => { e.preventDefault(); void save(); }}>
       <h3 className="ac-h3">Lottery ticket price</h3>
       <p className="ac-small ac-muted">{now === null ? "…" : now === "none" ? `${LOTTERY} isn't live yet.` : `Next weeks: ${exact(now)} NEAR a ticket. This week keeps the price it opened with. The 10% fee is fixed in the contract.`} Signed by the lottery&apos;s admin{admin ? ` (${admin})` : ""} with 1 yoctoNEAR.</p>
-      <Field label="NEAR per ticket (0.01 to 100)" value={v} onChange={(x) => { setV(x); setMsg(null); }} />
+      <Field label="NEAR per ticket (0.1 to 100)" value={v} onChange={(x) => { setV(x); setMsg(null); }} />
       {error && <span className="ac-small ac-err">{error}</span>}
       {msg && <span className={msg.tone === "bad" ? "ac-small ac-err" : "ac-small"} role="status">{msg.text}</span>}
       <div className="ac-row"><button type="submit" className="ac-btn ac-btn--ink" disabled={busy || !yocto || now === "none" || yocto === now}>{busy ? "Confirm in your wallet…" : yocto === now ? "No change" : "Sign and save"}</button></div>

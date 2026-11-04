@@ -93,17 +93,26 @@ export async function lotteryTick(now = Date.now()): Promise<Record<string, unkn
     }
   };
   const cur = await lotteryWeek(w);
-  // open the week (Monday, or as soon as the step runs), never once its sales have closed
-  if (!cur && now < salesCloseMs(w)) done.open = await call("open_week", {}, "200 Tgas");
+  // open the week (Monday, or as soon as the step runs), never once its sales have closed: each call reads
+  // one page of 20 pets, so it is called until the week is open
+  if ((!cur || cur.opening) && now < salesCloseMs(w)) {
+    for (let i = 0; i < 60; i++) {
+      const r = await call("open_week", {}, "200 Tgas");
+      forget(`lottery:week:${w}`);
+      const wk = await lotteryWeek(w).catch(() => null);
+      if (wk && !wk.opening) { done.open = `open with ${wk.entrants.length} pets`; break; }
+      if (r !== "ok") { done.open = r; break; }
+    }
+  }
   // the earliest week to draw: from next_draw up to last week, the first that sold
   for (let x = Number(cfg.next_draw); x < w; x++) {
     const wk = await lotteryWeek(x);
     if (!wk || BigInt(wk.tickets) === 0n || wk.drawn) continue;
-    done[`draw ${x}`] = await call("draw", { week: String(x) }, "30 Tgas");
+    done[`draw ${x}`] = await call("draw", { week: String(x) }, "150 Tgas");
     break;
   }
   // this week's own draw once its sales have closed (Saturday 18:00 to Sunday night)
-  if (cur && !cur.drawn && BigInt(cur.tickets) > 0n && now >= Number(BigInt(cur.closes_at) / 1_000_000n)) done[`draw ${w}`] = await call("draw", { week: String(w) }, "30 Tgas");
+  if (cur && !cur.drawn && BigInt(cur.tickets) > 0n && now >= Number(BigInt(cur.closes_at) / 1_000_000n)) done[`draw ${w}`] = await call("draw", { week: String(w) }, "150 Tgas");
   forget(`lottery:week:${w}`);
   // pay the winners of the last few drawn weeks
   let paid = 0;

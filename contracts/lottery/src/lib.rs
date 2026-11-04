@@ -13,6 +13,12 @@
 //!   ticket on the drawn pet: the prize rolls into the next week's pot. Rounding dust rolls over too.
 //! - **Nothing else moves money**: the only ways out are winners' shares (`pay`) and the fees owed
 //!   (`withdraw_fees`, always to the treasury). The admin can set next weeks' price and the treasury, nothing else.
+//!
+//! Audit of 4 Nov, folded in: `draw` refuses less than DRAW_GAS (an attacker attaching just enough gas for
+//! the outcomes he likes could otherwise make the others run out and revert); the pets are read one small
+//! page per `open_week` call, never chained, and a read that never came back can be restarted after
+//! READ_TIMEOUT; every buy and payment must leave the balance covering storage and everything owed to
+//! players, and fees keep RESERVE back for the storage tickets take; buyers are an indexed map, not one list.
 
 use near_sdk::json_types::{U128, U64};
 use near_sdk::store::LookupMap;
@@ -32,14 +38,25 @@ const SALES_OPEN_FOR: u64 = 5 * DAY + 18 * 3_600 * NS;
 pub const FEE_BPS: u128 = 1_000;
 const BPS: u128 = 10_000;
 pub const ONE_NEAR: u128 = 1_000_000_000_000_000_000_000_000;
-const MIN_PRICE: u128 = ONE_NEAR / 100;
+/// At least 0.1 NEAR: the 10% fee on a ticket (0.01 NEAR) then pays the storage a new buyer's records take
+/// (about 0.003 NEAR) several times over.
+const MIN_PRICE: u128 = ONE_NEAR / 10;
+/// What fee withdrawals always leave behind, for the storage of tickets, buyers and payments to come.
+pub const RESERVE: u128 = ONE_NEAR;
 const MAX_PRICE: u128 = 100 * ONE_NEAR;
 const MAX_PER_BUY: u32 = 1_000;
-/// Pets read per `pets_page` call, and the most a week enters.
-const PAGE: u64 = 100;
+/// Pets read per `open_week` call (one `pets_page` call each, never chained), and the most a week enters.
+/// A pets view costs about 1 Tgas per pet: PAGE_GAS gives each page several times that.
+pub const PAGE: u64 = 20;
 const MAX_PETS: usize = 2_000;
-const PAGE_GAS: Gas = Gas::from_tgas(30);
-const PAGE_CALLBACK_GAS: Gas = Gas::from_tgas(60);
+const PAGE_GAS: Gas = Gas::from_tgas(100);
+const PAGE_CALLBACK_GAS: Gas = Gas::from_tgas(30);
+/// What `open_week` must be given: the page, its callback and its own work.
+pub const OPEN_GAS: Gas = Gas::from_tgas(150);
+/// What `draw` must be given, far above its worst case, so no outcome can run out of gas.
+pub const DRAW_GAS: Gas = Gas::from_tgas(100);
+/// A page read that hasn't come back after this can be asked again.
+const READ_TIMEOUT: u64 = 10 * 60 * NS;
 const PAY_CALLBACK_GAS: Gas = Gas::from_tgas(10);
 
 /// Monday 00:00 UTC of week `w`.
@@ -76,8 +93,10 @@ enum Key {
     Weeks,
     Tickets,
     PetTickets,
-    Buyers,
+    BuyerCount,
+    BuyerAt,
     Paid,
+    Sold,
 }
 
 /// How a week's draw came out.
@@ -109,8 +128,11 @@ pub struct Week {
     pub price: U128,
     /// every pet entered, in the pets contract's order, read when the week opened
     pub entrants: Vec<PetId>,
-    /// still reading the pets (no sale until done)
+    /// still reading the pets (no sale until done): the next page to read, and when the read in flight
+    /// started (None: none in flight)
     pub opening: bool,
+    pub cursor: u64,
+    pub reading_since: Option<U64>,
     pub opened_at: U64,
     pub sales: U128,
     pub tickets: U64,
@@ -145,7 +167,7 @@ pub struct ConfigView {
     pub carry: U128,
     pub fees_owed: U128,
     /// what the contract owes players (undrawn sales, the rollover, unpaid shares), and the balance beyond
-    /// that and its storage: never below zero while the books hold
+    /// that and its storage (fees take only what is beyond RESERVE of it)
     pub held: U128,
     pub spare: U128,
     /// the first week not yet drawn
@@ -177,18 +199,23 @@ pub struct Contract {
     tickets: LookupMap<(WeekId, PetId, AccountId), u64>,
     /// (week, pet) → tickets
     pet_tickets: LookupMap<(WeekId, PetId), u64>,
-    /// (week, pet) → every buyer, in order of their first ticket
-    buyers: LookupMap<(WeekId, PetId), Vec<AccountId>>,
+    /// (week, pet) → how many accounts hold tickets on it; (week, pet, i) → the i-th, by first ticket
+    buyer_count: LookupMap<(WeekId, PetId), u64>,
+    buyer_at: LookupMap<(WeekId, PetId, u64), AccountId>,
     /// (week, winner) → paid
     paid: LookupMap<(WeekId, AccountId), bool>,
+    /// week → tickets sold, kept apart from the week (which holds every entrant) so draws read it cheaply
+    sold: LookupMap<WeekId, u64>,
 }
 
 #[near]
 impl Contract {
+    /// Deploy and init in one transaction from the account itself (`#[private]`: nobody else can init it).
     #[init]
+    #[private]
     pub fn new(admin: AccountId, pets: AccountId, treasury: AccountId, price: Option<U128>) -> Self {
         let price = price.map(|p| p.0).unwrap_or(ONE_NEAR);
-        require!((MIN_PRICE..=MAX_PRICE).contains(&price), "The ticket price is 0.01 to 100 NEAR");
+        require!((MIN_PRICE..=MAX_PRICE).contains(&price), "The ticket price is 0.1 to 100 NEAR");
         Self {
             admin,
             pets,
@@ -201,54 +228,75 @@ impl Contract {
             weeks: LookupMap::new(Key::Weeks),
             tickets: LookupMap::new(Key::Tickets),
             pet_tickets: LookupMap::new(Key::PetTickets),
-            buyers: LookupMap::new(Key::Buyers),
+            buyer_count: LookupMap::new(Key::BuyerCount),
+            buyer_at: LookupMap::new(Key::BuyerAt),
             paid: LookupMap::new(Key::Paid),
+            sold: LookupMap::new(Key::Sold),
         }
     }
 
     // ------------------------------------------------------------------ the week
 
-    /// Anyone: open this week. Reads every pet from the pets contract, a page at a time, and fixes them
-    /// and the ticket price for the week; tickets sell once it is done.
+    /// Anyone: open this week, or read its next page of pets. Each call reads one page of PAGE pets from the
+    /// pets contract (attach OPEN_GAS); the week opens for tickets with the last page, its pets and price
+    /// fixed. A read that never came back may be asked again after READ_TIMEOUT.
     pub fn open_week(&mut self) -> Promise {
-        let w = week_of(env::block_timestamp());
-        require!(env::block_timestamp() < sales_close(w), "This week's sales have closed: the next week opens on Monday");
-        require!(!self.weeks.contains_key(&w), "This week is already open");
-        self.weeks.insert(w, Week { price: U128(self.next_price), entrants: vec![], opening: true, opened_at: U64(env::block_timestamp()), sales: U128(0), tickets: U64(0), drawn: None });
-        self.read_page(w, 0)
-    }
-
-    fn read_page(&self, w: WeekId, from: u64) -> Promise {
+        require!(env::prepaid_gas() >= OPEN_GAS, "Attach at least 150 Tgas");
+        let now = env::block_timestamp();
+        let w = week_of(now);
+        require!(now < sales_close(w), "This week's sales have closed: the next week opens on Monday");
+        let mut week = match self.weeks.get(&w).cloned() {
+            None => Week { price: U128(self.next_price), entrants: vec![], opening: true, cursor: 0, reading_since: None, opened_at: U64(now), sales: U128(0), tickets: U64(0), drawn: None },
+            Some(wk) => {
+                require!(wk.opening, "This week is already open");
+                if let Some(t) = wk.reading_since {
+                    require!(now >= t.0 + READ_TIMEOUT, "The pets are being read right now: try again in a few minutes");
+                }
+                wk
+            }
+        };
+        week.reading_since = Some(U64(now));
+        let from = week.cursor;
+        self.weeks.insert(w, week);
         Promise::new(self.pets.clone())
             .function_call("pets_page".to_string(), near_sdk::serde_json::to_vec(&near_sdk::serde_json::json!({"from_index": from, "limit": PAGE})).unwrap(), NearToken::from_yoctonear(0), PAGE_GAS)
-            .then(Self::ext(env::current_account_id()).with_static_gas(PAGE_CALLBACK_GAS).on_pets_page(w, from))
+            .then(Self::ext(env::current_account_id()).with_static_gas(PAGE_CALLBACK_GAS).on_pets_page(w, from, U64(now)))
     }
 
+    /// One page of pets came back. A result for a read that is no longer the one in flight (restarted after
+    /// the timeout) is ignored; a failed read just frees the week to be read again.
     #[private]
-    pub fn on_pets_page(&mut self, w: WeekId, from: u64, #[callback_result] page: Result<Vec<near_sdk::serde_json::Value>, PromiseError>) -> Option<Promise> {
-        let mut week = self.weeks.get(&w).cloned()?;
+    pub fn on_pets_page(&mut self, w: WeekId, from: u64, started: U64, #[callback_result] page: Result<Vec<near_sdk::serde_json::Value>, PromiseError>) {
+        let Some(mut week) = self.weeks.get(&w).cloned() else { return };
+        if !week.opening || week.cursor != from || week.reading_since != Some(started) {
+            return;
+        }
+        week.reading_since = None;
         let Ok(page) = page else {
-            // the pets couldn't be read: drop the half-open week, so anyone can open it again
-            self.weeks.remove(&w);
-            log!("week {} not opened: the pets contract didn't answer", w);
-            return None;
+            log!("week {}: the pets contract didn't answer; open_week reads the page again", w);
+            self.weeks.insert(w, week);
+            return;
         };
         let n = page.len() as u64;
-        week.entrants.extend(page.iter().filter_map(|p| p["id"].as_str().map(|s| s.to_string())));
-        week.entrants.truncate(MAX_PETS);
+        for id in page.iter().filter_map(|p| p["id"].as_str()) {
+            // a pet the pets contract moved while pages were read could show twice: it enters once
+            if week.entrants.len() < MAX_PETS && !week.entrants.iter().any(|e| e == id) {
+                week.entrants.push(id.to_string());
+            }
+        }
+        week.cursor = from + n;
         if n == PAGE && week.entrants.len() < MAX_PETS {
             self.weeks.insert(w, week);
-            return Some(self.read_page(w, from + PAGE));
+            return;
         }
         if week.entrants.is_empty() {
             self.weeks.remove(&w);
             log!("week {} not opened: no pets", w);
-            return None;
+            return;
         }
         week.opening = false;
-        event("week_opened", near_sdk::serde_json::json!({"week":w,"price":week.price,"entrants":week.entrants,"closes_at":U64(sales_close(w))}));
+        event("week_opened", near_sdk::serde_json::json!({"week":w,"price":week.price,"pets":week.entrants.len(),"closes_at":U64(sales_close(w))}));
         self.weeks.insert(w, week);
-        None
     }
 
     /// Buy `count` tickets on `pet_id` for this week: attach exactly `count` × the week's price.
@@ -268,9 +316,9 @@ impl Contract {
         let had = self.tickets.get(&key).copied().unwrap_or(0);
         if had == 0 {
             let bk = (w, pet_id.clone());
-            let mut list = self.buyers.get(&bk).cloned().unwrap_or_default();
-            list.push(buyer.clone());
-            self.buyers.insert(bk, list);
+            let i = self.buyer_count.get(&bk).copied().unwrap_or(0);
+            self.buyer_at.insert((w, pet_id.clone(), i), buyer.clone());
+            self.buyer_count.insert(bk, i + 1);
         }
         self.tickets.insert(key, had + count as u64);
         let pk = (w, pet_id.clone());
@@ -279,20 +327,24 @@ impl Contract {
         week.sales = U128(week.sales.0 + cost);
         self.held += cost;
         week.tickets = U64(week.tickets.0 + count as u64);
-        event("tickets_bought", near_sdk::serde_json::json!({"week":w,"pet":pet_id,"buyer":buyer,"count":count,"paid":U128(cost),"on_pet":U64(on_pet),"pot":U128(week.sales.0 - week.sales.0 * FEE_BPS / BPS + self.carry)}));
+        self.sold.insert(w, week.tickets.0);
+        let pot = week.sales.0 - week.sales.0 * FEE_BPS / BPS + if self.takes_carry(w) { self.carry } else { 0 };
+        event("tickets_bought", near_sdk::serde_json::json!({"week":w,"pet":pet_id,"buyer":buyer,"count":count,"paid":U128(cost),"on_pet":U64(on_pet),"pot":U128(pot)}));
         self.weeks.insert(w, week);
+        self.assert_backed(0);
     }
 
     /// Anyone, in any block after week `w`'s sales close: draw its pet with this block's randomness.
     /// Weeks are drawn in order; weeks before it that sold nothing are passed over on the way.
     pub fn draw(&mut self, week: U64) -> Drawn {
+        // first, before anything depends on the seed: no outcome may be able to run out of gas
+        require!(env::prepaid_gas() >= DRAW_GAS, "Attach at least 100 Tgas");
         let w = week.0;
         let now = env::block_timestamp();
         require!(w >= self.next_draw, "That week has been drawn");
         require!(now >= sales_close(w), "Ticket sales are still open for that week");
         for earlier in self.next_draw..w {
-            let sold = self.weeks.get(&earlier).map(|x| x.tickets.0).unwrap_or(0);
-            require!(sold == 0, format!("Draw week {} first", earlier));
+            require!(self.sold.get(&earlier).copied().unwrap_or(0) == 0, format!("Draw week {} first", earlier));
         }
         let mut wk = self.weeks.get(&w).cloned().unwrap_or_else(|| env::panic_str("Nothing was sold that week: there is nothing to draw"));
         require!(wk.tickets.0 > 0, "Nothing was sold that week: there is nothing to draw");
@@ -327,6 +379,7 @@ impl Contract {
         self.paid.insert((w, account.clone()), true);
         let amount = d.share.0 * t as u128;
         self.held -= amount;
+        self.assert_backed(amount);
         Promise::new(account.clone())
             .transfer(NearToken::from_yoctonear(amount))
             .then(Self::ext(env::current_account_id()).with_static_gas(PAY_CALLBACK_GAS).on_paid(w, account, U128(amount)))
@@ -353,9 +406,9 @@ impl Contract {
     /// Anyone: send the fees owed to the treasury, as far as the balance allows after the contract's own
     /// storage and everything it owes players (the storage tickets take is paid from the fees).
     pub fn withdraw_fees(&mut self) -> Promise {
-        let free = self.spare();
+        let free = self.spare().saturating_sub(RESERVE);
         let amount = self.fees_owed.min(free);
-        require!(amount > 0, "No fees owed, or none free after storage and what players are owed");
+        require!(amount > 0, "No fees owed, or none free after storage, the reserve and what players are owed");
         self.fees_owed -= amount;
         Promise::new(self.treasury.clone())
             .transfer(NearToken::from_yoctonear(amount))
@@ -379,7 +432,7 @@ impl Contract {
     pub fn set_price(&mut self, price: U128) {
         near_sdk::assert_one_yocto();
         self.assert_admin();
-        require!((MIN_PRICE..=MAX_PRICE).contains(&price.0), "The ticket price is 0.01 to 100 NEAR");
+        require!((MIN_PRICE..=MAX_PRICE).contains(&price.0), "The ticket price is 0.1 to 100 NEAR");
         self.next_price = price.0;
         event("price_set", near_sdk::serde_json::json!({"next_price":price}));
     }
@@ -396,7 +449,13 @@ impl Contract {
     /// Whether week `w`'s draw takes in the rollover now waiting: every week before it that sold any
     /// ticket has been drawn.
     fn takes_carry(&self, w: WeekId) -> bool {
-        w >= self.next_draw && (self.next_draw..w).all(|e| self.weeks.get(&e).map(|x| x.tickets.0).unwrap_or(0) == 0)
+        w >= self.next_draw && (self.next_draw..w).all(|e| self.sold.get(&e).copied().unwrap_or(0) == 0)
+    }
+
+    /// After a write, with `out` about to leave: the balance still covers storage and everything owed.
+    fn assert_backed(&self, out: u128) {
+        let storage = env::storage_byte_cost().as_yoctonear() * env::storage_usage() as u128;
+        require!(env::account_balance().as_yoctonear() >= storage + self.held + out, "The lottery needs a storage top-up first: what it owes players must stay covered");
     }
 
     /// The balance beyond the contract's storage and what it owes players.
@@ -450,10 +509,11 @@ impl Contract {
     /// The accounts holding tickets on `pet_id` in week `w`, a page at a time.
     pub fn buyers(&self, week: U64, pet_id: PetId, from_index: u64, limit: u64) -> Vec<(AccountId, U64)> {
         let w = week.0;
-        self.buyers
-            .get(&(w, pet_id.clone()))
-            .map(|l| l.iter().skip(from_index as usize).take(limit.min(200) as usize).map(|a| (a.clone(), U64(self.tickets.get(&(w, pet_id.clone(), a.clone())).copied().unwrap_or(0)))).collect())
-            .unwrap_or_default()
+        let n = self.buyer_count.get(&(w, pet_id.clone())).copied().unwrap_or(0);
+        (from_index..n.min(from_index + limit.min(200)))
+            .filter_map(|i| self.buyer_at.get(&(w, pet_id.clone(), i)).cloned())
+            .map(|a| { let t = self.tickets.get(&(w, pet_id.clone(), a.clone())).copied().unwrap_or(0); (a, U64(t)) })
+            .collect()
     }
 
     /// What `account` won in week `w`, and whether it has been paid.

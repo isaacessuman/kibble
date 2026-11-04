@@ -14,7 +14,8 @@ fn ctx(who: &str, ts: u64, deposit: u128) -> VMContextBuilder {
     b
 }
 fn setup() -> Contract {
-    testing_env!(ctx("kibble.near", MON, 0).build());
+    // init is private: the account deploys and inits itself in one transaction
+    testing_env!(ctx("lottery.kibble.near", MON, 0).build());
     Contract::new(acct("kibble.near"), acct("pets.kibble.near"), acct("treasury.kibble.near"), None)
 }
 fn page(ids: impl IntoIterator<Item = u64>) -> Vec<u8> {
@@ -23,14 +24,27 @@ fn page(ids: impl IntoIterator<Item = u64>) -> Vec<u8> {
 fn callback(ts: u64, r: PromiseResult) {
     testing_env!(ctx("lottery.kibble.near", ts, 0).build(), near_sdk::test_vm_config(), RuntimeFeesConfig::test(), Default::default(), vec![r]);
 }
-/// Open the week at `ts` with pets 1..=n.
-fn open(c: &mut Contract, ts: u64, n: u64) -> WeekId {
+/// One `open_week` call at `ts` and its page of pets `ids` coming back.
+fn read(c: &mut Contract, ts: u64, ids: Vec<u64>) {
     testing_env!(ctx("carol.near", ts, 0).build());
-    let _ = c.open_week();
     let w = week_of(ts);
-    callback(ts, PromiseResult::Successful(page(1..=n)));
-    assert!(c.on_pets_page(w, 0, Ok(near_sdk::serde_json::from_slice(&page(1..=n)).unwrap())).is_none());
-    w
+    let from = c.weeks.get(&w).map(|x| x.cursor).unwrap_or(0);
+    let _ = c.open_week();
+    callback(ts, PromiseResult::Successful(page(ids.clone())));
+    c.on_pets_page(w, from, U64(ts), Ok(near_sdk::serde_json::from_slice(&page(ids)).unwrap()));
+}
+/// Open the week at `ts` with pets 1..=n, a page of PAGE at a time.
+fn open(c: &mut Contract, ts: u64, n: u64) -> WeekId {
+    let mut from = 0;
+    loop {
+        let ids: Vec<u64> = (from + 1..=n.min(from + PAGE)).collect();
+        read(c, ts, ids);
+        from += PAGE;
+        if c.week(U64(week_of(ts))).is_some_and(|v| !v.opening) {
+            break;
+        }
+    }
+    week_of(ts)
 }
 fn buy(c: &mut Contract, who: &str, ts: u64, pet: &str, count: u32) {
     let price = c.week(U64(week_of(ts))).unwrap().price.0;
@@ -68,36 +82,85 @@ fn a_week_runs_monday_to_saturday_six_pm_utc() {
 }
 
 #[test]
-fn the_week_reads_every_pet_from_the_pets_contract_before_any_sale() {
+fn the_week_reads_every_pet_a_page_per_call_before_any_sale() {
     let mut c = setup();
     let ts = MON + DAY;
-    testing_env!(ctx("carol.near", ts, 0).build());
-    let _ = c.open_week();
     let w = week_of(ts);
-    refused(|| { let _ = c.open_week(); }, "already open");
-    // a full page asks for the next one; tickets wait until the list is done
-    callback(ts, PromiseResult::Successful(page(1..=100)));
-    assert!(c.on_pets_page(w, 0, Ok(near_sdk::serde_json::from_slice(&page(1..=100)).unwrap())).is_some());
+    // too little gas is refused before anything is written
+    testing_env!(ctx("carol.near", ts, 0).prepaid_gas(Gas::from_tgas(100)).build());
+    refused(|| { let _ = c.open_week(); }, "at least 150 Tgas");
+    // 45 pets: three calls of 20, 20 and 5; tickets wait until the last page is in
+    read(&mut c, ts, (1..=20).collect());
+    assert!(c.week(U64(w)).unwrap().opening);
     testing_env!(ctx("alice.near", ts, ONE_NEAR).build());
     refused(|| c.buy("1".into(), 1), "still reading the pets");
-    callback(ts, PromiseResult::Successful(page(101..=103)));
-    assert!(c.on_pets_page(w, 100, Ok(near_sdk::serde_json::from_slice(&page(101..=103)).unwrap())).is_none());
+    // a pet the pets contract moved between pages (20 again) enters once
+    read(&mut c, ts, (20..=39).collect());
+    read(&mut c, ts, (40..=45).collect());
     let v = c.week(U64(w)).unwrap();
-    assert_eq!((v.entrants.len(), v.opening, v.price.0), (103, false, ONE_NEAR));
-    assert!(get_logs().iter().any(|l| l.contains("\"week_opened\"")));
-    // a pets contract that doesn't answer leaves the week closed, to be opened again
+    assert_eq!((v.entrants.len(), v.opening, v.price.0), (45, false, ONE_NEAR));
+    assert!(get_logs().iter().any(|l| l.contains("\"week_opened\"") && l.contains("\"pets\":45")));
+    testing_env!(ctx("carol.near", ts, 0).build());
+    refused(|| { let _ = c.open_week(); }, "already open");
+    // a read in flight blocks another until it times out; a stale result is then ignored
+    let mut c = setup();
+    testing_env!(ctx("carol.near", ts, 0).build());
+    let _ = c.open_week();
+    testing_env!(ctx("mallory.near", ts + 60 * NS, 0).build());
+    refused(|| { let _ = c.open_week(); }, "being read right now");
+    let later = ts + 11 * 60 * NS;
+    testing_env!(ctx("carol.near", later, 0).build());
+    let _ = c.open_week();
+    callback(later, PromiseResult::Successful(page(1..=3)));
+    c.on_pets_page(w, 0, U64(ts), Ok(near_sdk::serde_json::from_slice(&page(1..=3)).unwrap()));
+    assert!(c.week(U64(w)).unwrap().opening, "the old read's answer is ignored");
+    c.on_pets_page(w, 0, U64(later), Ok(near_sdk::serde_json::from_slice(&page(1..=3)).unwrap()));
+    assert!(!c.week(U64(w)).unwrap().opening);
+    // a pets contract that doesn't answer frees the week to be read again at once
     let mut c = setup();
     testing_env!(ctx("carol.near", ts, 0).build());
     let _ = c.open_week();
     callback(ts, PromiseResult::Failed);
-    assert!(c.on_pets_page(w, 0, Err(PromiseError::Failed)).is_none());
-    assert!(c.week(U64(w)).is_none());
-    testing_env!(ctx("carol.near", ts, 0).build());
-    let _ = c.open_week();
+    c.on_pets_page(w, 0, U64(ts), Err(PromiseError::Failed));
+    assert!(c.week(U64(w)).unwrap().opening);
+    read(&mut c, ts + 1, (1..=3).collect());
     // after Saturday 18:00 the week can't open
     let mut c = setup();
     testing_env!(ctx("carol.near", sales_close(w), 0).build());
     refused(|| { let _ = c.open_week(); }, "sales have closed");
+}
+
+// `new` is #[private]: on chain only the account itself can init it (deploy and init in one
+// transaction). The unit-test harness calls the function directly, so that guard is checked on deploy.
+
+#[test]
+fn a_draw_needs_enough_gas_for_any_outcome() {
+    let mut c = setup();
+    let ts = MON + DAY;
+    let w = open(&mut c, ts, 3);
+    buy(&mut c, "a.near", ts, "1", 1);
+    testing_env!(ctx("mallory.near", sales_close(w), 0).prepaid_gas(Gas::from_tgas(40)).build());
+    refused(|| { let _ = c.draw(U64(w)); }, "at least 100 Tgas");
+    assert_eq!(c.config().next_draw.0, w, "nothing drawn");
+}
+
+#[test]
+fn every_buy_and_payment_stays_covered() {
+    let mut c = setup();
+    let ts = MON + DAY;
+    let w = open(&mut c, ts, 2);
+    // a balance that wouldn't cover storage and what is owed after this buy: refused
+    testing_env!(ctx("a.near", ts, ONE_NEAR).storage_usage(10_000).account_balance(NearToken::from_yoctonear(0)).build());
+    refused(|| c.buy("1".into(), 1), "storage top-up");
+    // (a refused call is rolled back on chain; the test harness doesn't, so start afresh)
+    let mut c = setup();
+    let w = open(&mut c, ts, 2);
+    // buyers page through an indexed list
+    for k in 0..5 {
+        buy(&mut c, &format!("b{}.near", k), ts, "1", 1);
+    }
+    assert_eq!(c.buyers(U64(w), "1".into(), 2, 2).iter().map(|x| x.0.to_string()).collect::<Vec<_>>(), vec!["b2.near", "b3.near"]);
+    assert_eq!(c.buyers(U64(w), "1".into(), 4, 10).len(), 1);
 }
 
 #[test]
@@ -204,12 +267,12 @@ fn fees_never_eat_into_what_players_are_owed() {
     let w = open(&mut c, ts, 2);
     buy(&mut c, "a.near", ts, "1", 10);
     let _ = draw_at(&mut c, w, sales_close(w), seed_for(2, 0));
-    // a balance that only just covers storage and the 9 NEAR owed: no fee can go
+    // a balance that covers storage, the 9 NEAR owed and the reserve, no more: no fee can go
     let storage = env::storage_byte_cost().as_yoctonear() * 10_000;
-    testing_env!(ctx("anyone.near", sales_close(w) + 1, 0).storage_usage(10_000).account_balance(NearToken::from_yoctonear(storage + 9 * ONE_NEAR)).build());
+    testing_env!(ctx("anyone.near", sales_close(w) + 1, 0).storage_usage(10_000).account_balance(NearToken::from_yoctonear(storage + 9 * ONE_NEAR + RESERVE)).build());
     refused(|| { let _ = c.withdraw_fees(); }, "none free");
-    // half a NEAR spare: half a NEAR of the fee goes, the rest stays owed
-    testing_env!(ctx("anyone.near", sales_close(w) + 2, 0).storage_usage(10_000).account_balance(NearToken::from_yoctonear(storage + 9 * ONE_NEAR + ONE_NEAR / 2)).build());
+    // half a NEAR beyond the reserve: half a NEAR of the fee goes, the rest stays owed
+    testing_env!(ctx("anyone.near", sales_close(w) + 2, 0).storage_usage(10_000).account_balance(NearToken::from_yoctonear(storage + 9 * ONE_NEAR + RESERVE + ONE_NEAR / 2)).build());
     let _ = c.withdraw_fees();
     assert_eq!(c.config().fees_owed.0, ONE_NEAR / 2);
 }
@@ -253,7 +316,7 @@ fn the_admin_sets_next_weeks_price_and_nothing_else_moves_money() {
     testing_env!(ctx("kibble.near", ts, 0).build());
     refused(|| c.set_price(U128(2 * ONE_NEAR)), "exactly 1 yoctoNEAR");
     testing_env!(ctx("kibble.near", ts, 1).build());
-    refused(|| c.set_price(U128(ONE_NEAR / 1000)), "0.01 to 100 NEAR");
+    refused(|| c.set_price(U128(ONE_NEAR / 20)), "0.1 to 100 NEAR");
     testing_env!(ctx("kibble.near", ts, 1).build());
     c.set_price(U128(2 * ONE_NEAR));
     // this week keeps its price; the next week opens at the new one
