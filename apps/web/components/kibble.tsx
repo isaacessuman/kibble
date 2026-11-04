@@ -169,6 +169,7 @@ const NAV_GROUPS: NavGroup[] = [
     { label: "Predict", href: "/predict", desc: "Duels, riddles and Sundays to bet on", img: "/duel/draw.webp" },
     { label: "Trade odds", href: "/trade", desc: "Season shares with candlesticks", img: "/pets/owl-form-champion.webp" },
     { label: "Earn", href: "/earn", desc: "Back the pool for a share of the fees", img: "/pets/bot-fed.webp" },
+    { label: "Lottery", href: "/odds/lottery", desc: "One pet drawn each Saturday: its tickets share the pot", img: "/pets/cat-crown.webp" },
     { label: "My positions", href: "/predict?view=mine", desc: "Your shares, fills and claims", img: "/pets/cat-fed.webp" },
     { label: "Rules", href: "/odds/rules", desc: "How markets open, settle and pay", img: "/pets/frog-fed.webp" },
   ] },

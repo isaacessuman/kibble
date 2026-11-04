@@ -1,0 +1,133 @@
+import "server-only";
+import { InMemoryKeyStore, Near } from "near-kit";
+import { BRAIN, cached, forget, getPetView, near, type PetView } from "./near";
+import { wornMap } from "./looks";
+import { signerNetwork, signerRetry } from "./rpc-net";
+import { salesCloseMs, weekOf } from "./lottery-math";
+
+/* The weekly pet lottery (Isaac, 4 Nov): reads of lottery.kibble.near for the page, and the hourly step
+   that keeps it moving (lotteryTick): open the week on Monday, draw after Saturday 18:00 UTC, send each
+   winner its share and the fees to the treasury. Every one of those calls is open to anyone on the
+   contract; the brain only pays the gas. Nothing here can pick the pet or move the pot elsewhere. */
+
+export const LOTTERY = process.env.LOTTERY_CONTRACT ?? "lottery.kibble.near";
+
+export type Drawn = {
+  seed: string; block: string; at: string; index: number; pet: string; winning_tickets: string;
+  fee: string; carry_in: string; prize: string; share: string; carry_out: string;
+};
+export type LotteryWeek = {
+  week: string; opens_at: string; closes_at: string; price: string; opening: boolean; sales: string; tickets: string;
+  entrants: Array<[string, string]>; pot: string; drawn: Drawn | null;
+};
+export type LotteryConfig = {
+  admin: string; pets: string; treasury: string; next_price: string; fee_bps: number; carry: string; fees_owed: string;
+  held: string; spare: string; next_draw: string; current_week: string;
+};
+
+const missing = (e: unknown) => /does not exist|UNKNOWN_ACCOUNT|CodeDoesNotExist|MethodNotFound|wasm code/i.test(e instanceof Error ? e.message : String(e));
+async function view<T>(method: string, args: Record<string, unknown> = {}): Promise<T | null> {
+  try {
+    return (await near().view(LOTTERY, method, args)) as T;
+  } catch (e) {
+    if (missing(e)) return null;
+    throw e;
+  }
+}
+
+/** The contract's config, or null while lottery.kibble.near isn't deployed. */
+export const lotteryConfig = () => cached("lottery:config", 5_000, () => view<LotteryConfig>("config"));
+export const lotteryWeek = (w: number) => cached(`lottery:week:${w}`, 5_000, () => view<LotteryWeek>("week", { week: String(w) }));
+export const ticketsOf = (w: number, account: string) => view<Array<[string, string]>>("tickets_of", { week: String(w), account });
+export const payoutOf = (w: number, account: string) => view<{ tickets: string; amount: string; paid: boolean }>("payout", { week: String(w), account });
+const buyersPage = (w: number, pet: string, from: number) => view<Array<[string, string]>>("buyers", { week: String(w), pet_id: pet, from_index: from, limit: 200 });
+
+export type LotteryPet = { id: string; name: string; species: PetView["species"]; palette: string; level: number; outfit: string[]; looks: ReturnType<typeof wornMap> };
+/** Every entered pet's name and look (the contract holds only ids): a retired pet shows by its number. */
+export async function entrantPets(ids: string[]): Promise<Record<string, LotteryPet | null>> {
+  const out: Record<string, LotteryPet | null> = {};
+  await Promise.all(ids.map(async (id) => {
+    const v = await cached(`lottery:pet:${id}`, 600_000, () => getPetView(id).catch(() => null));
+    out[id] = v ? { id, name: v.name, species: v.species, palette: v.palette, level: v.level, outfit: v.outfit ?? [], looks: wornMap(v.looks) } : null;
+  }));
+  return out;
+}
+
+/** The page's state: this week (null before it opens), the latest drawn week, and the config. */
+export async function lotteryState(now = Date.now()) {
+  const cfg = await lotteryConfig();
+  if (!cfg) return null;
+  const w = weekOf(now);
+  const [current, ...back] = await Promise.all([w, w - 1, w - 2, w - 3, w - 4].map((x) => lotteryWeek(x).catch(() => null)));
+  const past = back.filter((x): x is LotteryWeek => !!x?.drawn);
+  return { cfg, week: w, current, past };
+}
+
+// ------------------------------------------------------------------ the hourly step
+
+let signer: Near | undefined;
+/** brain.kibble.near's function-call key for the lottery (open_week, draw, pay, withdraw_fees: all open to
+    anyone), or null while it isn't set. */
+function brainForLottery(): Near | null {
+  const key = process.env.BRAIN_LOTTERY_KEY;
+  if (!key) return null;
+  if (!signer) signer = new Near({ network: signerNetwork(), retryConfig: signerRetry(), keyStore: new InMemoryKeyStore({ [BRAIN]: key }), defaultSignerId: BRAIN });
+  return signer;
+}
+
+/** Open this week, draw any week whose sales closed, pay its winners, send the fees. Each step is safe
+    to run again: the contract refuses a second open, draw or payment. */
+export async function lotteryTick(now = Date.now()): Promise<Record<string, unknown>> {
+  const cfg = await lotteryConfig();
+  if (!cfg) return { skipped: "lottery.kibble.near isn't deployed yet" };
+  const brain = brainForLottery();
+  if (!brain) return { skipped: "BRAIN_LOTTERY_KEY is not set" };
+  const done: Record<string, unknown> = {};
+  const w = weekOf(now);
+  const call = async (method: string, args: Record<string, unknown>, gas: `${number} Tgas`) => {
+    try {
+      await brain.call(LOTTERY, method, args, { gas });
+      return "ok";
+    } catch (e) {
+      return (e instanceof Error ? e.message : String(e)).slice(0, 160);
+    }
+  };
+  const cur = await lotteryWeek(w);
+  // open the week (Monday, or as soon as the step runs), never once its sales have closed
+  if (!cur && now < salesCloseMs(w)) done.open = await call("open_week", {}, "200 Tgas");
+  // the earliest week to draw: from next_draw up to last week, the first that sold
+  for (let x = Number(cfg.next_draw); x < w; x++) {
+    const wk = await lotteryWeek(x);
+    if (!wk || BigInt(wk.tickets) === 0n || wk.drawn) continue;
+    done[`draw ${x}`] = await call("draw", { week: String(x) }, "30 Tgas");
+    break;
+  }
+  // this week's own draw once its sales have closed (Saturday 18:00 to Sunday night)
+  if (cur && !cur.drawn && BigInt(cur.tickets) > 0n && now >= Number(BigInt(cur.closes_at) / 1_000_000n)) done[`draw ${w}`] = await call("draw", { week: String(w) }, "30 Tgas");
+  forget(`lottery:week:${w}`);
+  // pay the winners of the last few drawn weeks
+  let paid = 0;
+  for (const x of [w, w - 1, w - 2, w - 3]) {
+    forget(`lottery:week:${x}`);
+    const wk = await lotteryWeek(x);
+    const d = wk?.drawn;
+    if (!d || BigInt(d.share) === 0n) continue;
+    for (let from = 0; ; from += 200) {
+      const page = (await buyersPage(x, d.pet, from)) ?? [];
+      for (const [account] of page) {
+        const p = await payoutOf(x, account);
+        if (!p || p.paid || BigInt(p.amount) === 0n) continue;
+        const r = await call("pay", { week: String(x), account }, "30 Tgas");
+        if (r === "ok") paid++;
+        else done[`pay ${x} ${account}`] = r;
+      }
+      if (page.length < 200) break;
+    }
+  }
+  if (paid) done.paid = paid;
+  forget("lottery:config");
+  const after = await lotteryConfig();
+  if (after && BigInt(after.fees_owed) > 0n && BigInt(after.spare) > 0n) done.fees = await call("withdraw_fees", {}, "30 Tgas");
+  forget("lottery:config");
+  return Object.keys(done).length ? done : { idle: true };
+}

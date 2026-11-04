@@ -1,0 +1,120 @@
+/* The weekly pet lottery: the prize-wheel header, the payout table, the side panel, the reveal and its receipt. */
+.lt{display:flex;flex-direction:column;gap:28px;padding:22px 0 72px}
+.lt>*{width:min(1180px,100% - 32px);margin-inline:auto;box-sizing:border-box;min-width:0}
+.lt-card{background:var(--cream-000);border:1px solid var(--cream-200);border-radius:28px;box-shadow:var(--shadow-card);padding:24px;display:flex;flex-direction:column;gap:14px;min-width:0}
+.lt-h2{margin:0;font:600 clamp(24px,2.8vw,32px)/1.1 var(--font-display,"Fredoka"),sans-serif;color:var(--ink)}
+.lt-h3{margin:0;font:600 22px/1.15 var(--font-display,"Fredoka"),sans-serif;color:var(--ink)}
+.lt-muted{color:var(--ink-soft)}
+.lt-small{font-size:13.5px;line-height:1.55;margin:0}
+.lt p{margin:0;line-height:1.55}
+.lt a:not(.kb-btn){color:var(--kibble-deep)}
+.lt-eyebrow{align-self:flex-start;padding:4px 12px;border-radius:999px;background:color-mix(in srgb,var(--kibble) 16%,var(--cream-000));color:var(--kibble-deep);font-size:12.5px;font-weight:800;letter-spacing:.08em;text-transform:uppercase}
+.lt-strip{padding:12px 16px;border-radius:16px;background:color-mix(in srgb,var(--sky) 14%,var(--cream-000));border:1px solid color-mix(in srgb,var(--sky) 40%,var(--cream-200));font-weight:700;color:var(--ink)}
+.lt-pill{display:inline-flex;align-items:center;padding:3px 10px;border-radius:999px;background:var(--lilac-soft);color:var(--ink);font-size:13px;font-weight:800}
+.lt-ok{color:var(--kibble-text,var(--ink));font-weight:700}
+.lt-err{color:var(--coral);font-weight:700}
+.lt-sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
+
+/* header (design B): the wheel art, the title over the sky, the three chips over the square */
+.lt-hero{position:relative;border-radius:32px;overflow:hidden;display:flex;flex-direction:column;border:1px solid var(--cream-200);box-shadow:0 1px 2px rgba(31,26,46,.05),0 14px 36px rgba(31,26,46,.08);background:linear-gradient(180deg,color-mix(in srgb,var(--sky) 16%,var(--cream-000)),var(--cream-000))}
+.lt-hero__text{display:flex;flex-direction:column;align-items:center;text-align:center;gap:10px;padding:28px 20px 18px;margin-inline:auto;max-width:760px}
+.lt-hero__text h1{margin:0;font:600 clamp(34px,4.6vw,56px)/1.05 var(--font-display,"Fredoka"),sans-serif;color:var(--ink);text-wrap:balance}
+.lt-hero__text p{color:var(--ink-soft);font-size:16px;max-width:62ch}
+.lt-hero__text .lt-eyebrow{align-self:center}
+.lt-hero__art{position:relative;aspect-ratio:1344/520;max-width:100%;overflow:hidden}
+.lt-hero__art img{display:block;width:100%;height:100%;object-fit:cover;object-position:center 62%;-webkit-mask-image:linear-gradient(180deg,transparent 0,#000 14%);mask-image:linear-gradient(180deg,transparent 0,#000 14%)}
+.lt-chips{position:relative;display:flex;flex-wrap:wrap;justify-content:center;gap:10px;margin:-56px auto 22px;padding:10px;border-radius:24px;background:color-mix(in srgb,var(--cream-000) 90%,transparent);box-shadow:var(--shadow-card)}
+.lt-chip{display:flex;flex-direction:column;gap:2px;padding:8px 18px;border-radius:16px;min-width:140px}
+.lt-chip span{font-size:12.5px;font-weight:800;color:var(--ink-soft)}
+.lt-chip b{font:600 20px/1.15 var(--font-display,"Fredoka"),sans-serif;color:var(--ink);font-variant-numeric:tabular-nums}
+.lt-chip--pot{background:var(--gold-soft)}
+.lt-chip--draw{background:var(--lilac-soft)}
+.lt-chip--price{background:var(--mint-soft)}
+
+/* board and buy side by side */
+.lt-grid{display:grid;grid-template-columns:minmax(0,1.7fr) minmax(300px,1fr);gap:20px;align-items:start}
+.lt-board__head{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:flex-end;gap:12px}
+.lt-board__head>div:first-child{display:flex;flex-direction:column;gap:6px;max-width:62ch}
+.lt-seg{display:inline-flex;gap:4px;padding:4px;border-radius:999px;background:var(--cream-100)}
+.lt-seg button{border:0;background:transparent;padding:7px 14px;border-radius:999px;font:inherit;font-weight:800;font-size:13.5px;color:var(--ink-soft);cursor:pointer}
+.lt-seg button[aria-pressed="true"]{background:var(--kibble);color:var(--on-kibble,#fff)}
+.lt-table{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:8px}
+.lt-row{display:grid;grid-template-columns:minmax(0,1.5fr) 70px minmax(0,1.2fr) minmax(0,1.3fr);align-items:center;gap:12px;width:100%;text-align:left;padding:10px 14px;border-radius:18px;border:1px solid var(--cream-200);background:var(--cream-100);font:inherit;color:var(--ink);cursor:pointer}
+.lt-row--head{background:transparent;border:0;padding:0 14px;font-size:12.5px;font-weight:800;color:var(--ink-soft);cursor:default}
+.lt-row.is-on{border-color:var(--kibble);background:color-mix(in srgb,var(--kibble) 9%,var(--cream-000));box-shadow:0 0 0 2px color-mix(in srgb,var(--kibble) 35%,transparent)}
+.lt-row:focus-visible{outline:3px solid var(--focus);outline-offset:2px}
+.lt-pet{display:flex;align-items:center;gap:10px;min-width:0}
+.lt-pet img{width:40px;height:40px;object-fit:contain;border-radius:12px;background:var(--cream-000)}
+.lt-pet b{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.lt-pet small{color:var(--ink-soft);font-size:12px}
+.lt-num{font-weight:800;font-variant-numeric:tabular-nums}
+.lt-bar{display:flex;align-items:center;gap:8px;min-width:0}
+.lt-bar i{display:block;height:8px;border-radius:9px;background:var(--lilac);min-width:3px;flex:0 0 auto;max-width:70%}
+.lt-bar small{font-size:12.5px;color:var(--ink-soft);font-variant-numeric:tabular-nums}
+.lt-pay{padding:6px 12px;border-radius:14px;background:var(--mint-soft);font-size:13.5px}
+.lt-pay b{font-size:15px;font-variant-numeric:tabular-nums}
+.lt-pay em{font-style:normal;font-size:12.5px;color:var(--ink-soft)}
+
+/* the side panel (design A) */
+.lt-buy{position:sticky;top:80px}
+.lt-buy__pet{display:flex;align-items:center;gap:14px}
+.lt-buy__pet img{width:96px;height:96px;object-fit:contain;border-radius:22px;background:var(--cream-100)}
+.lt-buy__pet>div{display:flex;flex-direction:column;gap:2px}
+.lt-buy__pet b{font:600 24px/1.1 var(--font-display,"Fredoka"),sans-serif}
+.lt-select{font:inherit;padding:10px 12px;border-radius:14px;border:1px solid var(--cream-200);background:var(--cream-100);color:var(--ink)}
+.lt-step{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:8px;border-radius:999px;background:var(--cream-100)}
+.lt-step button{width:44px;height:44px;border-radius:50%;border:0;background:var(--kibble);color:var(--on-kibble,#fff);font-size:22px;font-weight:800;cursor:pointer}
+.lt-step button:disabled{opacity:.4;cursor:default}
+.lt-step input{width:80px;text-align:center;border:0;background:transparent;font:600 28px var(--font-display,"Fredoka"),sans-serif;color:var(--ink)}
+.lt-quick{display:flex;gap:8px;justify-content:center}
+.lt-quick button{min-width:60px;padding:8px 14px;border-radius:999px;border:1px solid var(--cream-200);background:var(--cream-100);font:inherit;font-weight:800;color:var(--ink);cursor:pointer}
+.lt-quick button[aria-pressed="true"]{background:var(--lilac-soft);border-color:var(--lilac)}
+.lt-total{display:flex;justify-content:space-between;align-items:center;padding:12px 16px;border-radius:16px;background:var(--cream-100)}
+.lt-total b{font:600 22px var(--font-display,"Fredoka"),sans-serif;font-variant-numeric:tabular-nums}
+.lt-est{padding:10px 14px;border-radius:16px;background:var(--mint-soft);font-size:14px}
+.lt-go{width:100%;justify-content:center}
+.lt-mine{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+
+/* the reveal (design C) and its receipt */
+.lt-reveal{display:grid;grid-template-columns:auto minmax(0,1fr);gap:28px;align-items:center;background:linear-gradient(120deg,color-mix(in srgb,var(--gold) 12%,var(--cream-000)),var(--cream-000) 60%)}
+.lt-wheel svg{display:block;width:min(260px,70vw);height:auto}
+.lt-reveal__text{display:flex;flex-direction:column;gap:10px;min-width:0}
+.lt-big{margin:0;font:600 clamp(32px,4vw,48px)/1.05 var(--font-display,"Fredoka"),sans-serif;color:var(--ink);text-wrap:balance}
+.lt-split{font-size:17px}
+.lt-link{border:0;background:none;padding:0;font:inherit;color:var(--kibble-deep);text-decoration:underline;cursor:pointer}
+.lt-receipt{border-top:1px solid var(--cream-200);padding-top:10px}
+.lt-receipt summary{cursor:pointer;font-weight:800;color:var(--kibble-deep)}
+.lt-receipt dl{display:flex;flex-direction:column;gap:6px;margin:12px 0}
+.lt-receipt dl>div{display:grid;grid-template-columns:150px minmax(0,1fr);gap:10px;padding:8px 12px;border-radius:12px;background:var(--cream-100)}
+.lt-receipt dt{font-weight:800;color:var(--ink-soft);font-size:13.5px}
+.lt-receipt dd{margin:0;font-size:14px;overflow-wrap:anywhere}
+.lt-checks{list-style:none;margin:10px 0;padding:0;display:flex;flex-direction:column;gap:6px}
+.lt-checks li{padding:8px 12px;border-radius:12px;font-weight:700;font-size:14px}
+.lt-checks .is-ok{background:var(--mint-soft)}
+.lt-checks .is-bad{background:var(--coral-soft)}
+
+.lt-past{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:8px}
+.lt-past li{display:flex;flex-wrap:wrap;gap:10px;align-items:center;padding:10px 14px;border-radius:16px;background:var(--cream-100)}
+.lt-rules ol{margin:0;padding-left:20px;display:flex;flex-direction:column;gap:8px;line-height:1.55}
+
+@media (max-width:900px){
+  .lt-grid{grid-template-columns:minmax(0,1fr)}
+  .lt-buy{position:static}
+  .lt-reveal{grid-template-columns:minmax(0,1fr);justify-items:center;text-align:center}
+  .lt-reveal__text{align-items:center}
+  .lt-receipt{text-align:left;width:100%}
+}
+@media (max-width:640px){
+  .lt-hero__art{aspect-ratio:4/3}
+  .lt-hero__art img{object-position:center 70%}
+  .lt-chips{margin:-40px 12px 16px}
+  .lt-chip{min-width:0;flex:1 1 30%;padding:8px 10px}
+  .lt-chip b{font-size:16px}
+  .lt-row--head{display:none}
+  .lt-row{grid-template-columns:minmax(0,1fr) auto;row-gap:8px}
+  .lt-bar{grid-column:1 / -1}
+  .lt-pay{grid-column:1 / -1}
+  .lt-receipt dl>div{grid-template-columns:minmax(0,1fr)}
+  .lt-card{padding:18px;border-radius:22px}
+}
+@media (prefers-reduced-motion:reduce){.lt-wheel g{transition:none!important}}

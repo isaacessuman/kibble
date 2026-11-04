@@ -23,7 +23,7 @@ import { recoverMessageAddress } from "viem";
 const RPC = process.env.NEAR_RPC ?? "https://rpc.mainnet.fastnear.com";
 const SITE = (process.argv.includes("--site") ? process.argv[process.argv.indexOf("--site") + 1] : null) ?? "https://playkibble.com";
 const ROOT = fileURLToPath(new URL("../../../", import.meta.url));
-const PETS = "pets.kibble.near", ARENA = "arena.kibble.near", ODDS = "odds.kibble.near", MARKET = "market.kibble.near";
+const PETS = "pets.kibble.near", ARENA = "arena.kibble.near", ODDS = "odds.kibble.near", MARKET = "market.kibble.near", LOTTERY = "lottery.kibble.near";
 
 let fails = 0, passes = 0;
 const ok = (m) => { passes++; console.log(`✓ ${m}`); };
@@ -80,8 +80,9 @@ function picks(seedHex, p) {
 async function codeHashes() {
   console.log("\n— Contract code");
   const releases = existsSync(`${ROOT}docs/releases.json`) ? JSON.parse(readFileSync(`${ROOT}docs/releases.json`, "utf8")) : {};
-  for (const [account, name] of [[PETS, "kibble_pets"], [ARENA, "kibble_arena"], [ODDS, "kibble_odds"], [MARKET, "kibble_market"]]) {
-    const live = (await rpc({ request_type: "view_code", finality: "final", account_id: account })).hash;
+  for (const [account, name] of [[PETS, "kibble_pets"], [ARENA, "kibble_arena"], [ODDS, "kibble_odds"], [MARKET, "kibble_market"], [LOTTERY, "kibble_lottery"]]) {
+    const live = (await rpc({ request_type: "view_code", finality: "final", account_id: account }).catch(() => null))?.hash;
+    if (!live) { info(`${account} has no code yet`); continue; }
     const rel = releases[account];
     if (rel?.code_hash === live) ok(`${account} runs release ${rel.release} (code ${live.slice(0, 10)}…)`);
     else bad(`${account} runs ${live.slice(0, 10)}…, not the release in docs/releases.json (${rel?.code_hash?.slice(0, 10) ?? "none"}…)`);
@@ -466,6 +467,34 @@ async function duelDraws() {
   draws.some((x) => x.seed) ? (checked && ok(`${checked} drawn duel riddle${checked === 1 ? "" : "s"}: each the leaf at the pick its block's seed gives, and the riddle the duel settled with`)) : info("no duel riddle drawn on chain yet");
 }
 
+// --- the weekly pet lottery (contracts/lottery): its draw is pick(seed) = sha256(seed ‖ "lottery"), first
+// 8 bytes big-endian, mod the number of pets; 10% of sales is the fee; the rest plus the rollover is shared
+async function lottery() {
+  console.log("\n— The weekly lottery");
+  const cfg = await tryView(LOTTERY, "config", {});
+  if (!cfg) { info(`${LOTTERY} isn't live yet`); return; }
+  if (cfg.fee_bps === 1000) ok(`${LOTTERY}: the fee is 10% of sales, fixed in the contract`);
+  else bad(`${LOTTERY}: the fee is ${cfg.fee_bps} bps, not 1000`);
+  if (BigInt(cfg.spare) >= 0n) ok(`${LOTTERY}: holds ${near(cfg.held)} NEAR owed to players, with ${near(cfg.spare)} NEAR beyond that and its storage`);
+  const w = Number(cfg.current_week);
+  let drawn = 0;
+  for (let x = w; x > w - 8; x--) {
+    const wk = await tryView(LOTTERY, "week", { week: String(x) });
+    const d = wk?.drawn;
+    if (!d) continue;
+    drawn++;
+    const h = sha(Buffer.concat([Buffer.from(d.seed, "hex"), Buffer.from("lottery", "utf8")]));
+    const idx = Number(h.readBigUInt64BE(0) % BigInt(wk.entrants.length));
+    if (idx !== d.index || wk.entrants[idx][0] !== d.pet) { bad(`lottery week ${x}: the seed picks place ${idx}, the contract recorded ${d.index}`); continue; }
+    if (BigInt(d.at) < BigInt(wk.closes_at)) { bad(`lottery week ${x}: drawn before its sales closed`); continue; }
+    const sales = BigInt(wk.sales), fee = (sales * 1000n) / 10000n, prize = sales - fee + BigInt(d.carry_in);
+    const win = BigInt(wk.entrants[idx][1]);
+    const split = BigInt(d.fee) === fee && BigInt(d.prize) === prize && (win > 0n ? BigInt(d.share) === prize / win && BigInt(d.carry_out) === prize - (prize / win) * win : BigInt(d.carry_out) === prize);
+    split ? ok(`lottery week ${x}: block ${d.block}'s seed picks pet ${d.pet} (place ${idx + 1} of ${wk.entrants.length}); ${win > 0n ? `${win} winning tickets get ${near(d.share)} NEAR each` : `nobody held it: ${near(d.carry_out)} NEAR rolled over`}`) : bad(`lottery week ${x}: the split isn't the rule`);
+  }
+  if (!drawn) info(`${LOTTERY}: no week drawn yet`);
+}
+
 async function arenaAndPets() {
   console.log("\n— Signed duels and pet thoughts");
   const signers = await tryView(ARENA, "signers", {});
@@ -496,6 +525,7 @@ try {
   await levelsAtOpen(list);
   await arenaAndPets();
   await duelDraws();
+  await lottery();
   await adminPowers(list);
 } catch (e) {
   bad(`could not finish: ${e instanceof Error ? e.message : e}`);

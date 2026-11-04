@@ -26,7 +26,7 @@ import { republishPending } from "./nearfs";
 const PING_GAP = 12 * 60 * 60 * 1000;
 type Mark = { at: number };
 
-export const HOURLY_STEPS = ["savings", "pets", "pings", "odds", "expire", "prune", "rivals", "stats", "riddles", "riddlestats", "ledger", "elo", "oddsriddle", "orders", "feeds"] as const;
+export const HOURLY_STEPS = ["savings", "pets", "pings", "odds", "expire", "prune", "rivals", "stats", "riddles", "riddlestats", "ledger", "elo", "oddsriddle", "orders", "feeds", "lottery"] as const;
 export type HourlyStep = (typeof HOURLY_STEPS)[number];
 
 /** One step of the hourly check. The background town clock calls them one request at a time, so
@@ -91,6 +91,11 @@ export async function hourlyStep(step: HourlyStep, now = Date.now()): Promise<Re
       // standing orders (lib/orders.ts): the rules owners signed, run under the contract's own checks
       const { ordersTick } = await import("./orders");
       return { orders: await ordersTick(now).catch((e: unknown) => `orders failed: ${e instanceof Error ? e.message.slice(0, 120) : "unknown"}`) };
+    }
+    case "lottery": {
+      // the weekly pet lottery (lib/lottery.ts): open the week, draw after Saturday 18:00 UTC, pay winners
+      const { lotteryTick } = await import("./lottery");
+      return { lottery: await lotteryTick(now).catch((e: unknown) => `lottery failed: ${e instanceof Error ? e.message.slice(0, 120) : "unknown"}`) };
     }
     case "feeds": {
       // hired errands (lib/hired.ts): the arena feeds the pets whose sitters' day is due

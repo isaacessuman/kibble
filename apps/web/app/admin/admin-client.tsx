@@ -298,6 +298,7 @@ export function AdminClient(p: Props) {
           <PetsSettings cfg={cfg.pets} busy={busy !== null} onSave={(next) => run("pc", () => wallet.call(PETS, "set_config", { config: next }, "1"), "Pets settings saved.")} />
           <ArenaSettings cfg={cfg.arena} busy={busy !== null} onSave={(next) => run("ac", () => wallet.call(ARENA, "set_config", { config: next }, "1"), "Arena settings saved.")} />
           <PrizeSettings wallet={wallet} />
+          <LotterySettings wallet={wallet} />
         </div>
         <p className="ac-small ac-muted">Fixed in code, not settings: odds fees (0.06·p·(1−p), 20% of the house half to the treasury), flag bond 0.1 NEAR and windows, minimum trades; breeding share (10%), savings fee (10% of yield), sponsorship fee (5%), rest and level; the pets contract&apos;s arena and wNEAR accounts and the arena&apos;s pets account can&apos;t be changed. Off chain: free adoption only with an adoption code (Adoption codes below), thought price 0.0012 / 0.0018 / 0.003 NEAR by level (lib/pets.ts THOUGHT_TIERS).</p>
 
@@ -536,6 +537,40 @@ function PrizeSettings({ wallet }: { wallet: WalletLike }) {
       {error && <span className="ac-small ac-err">{error}</span>}
       {msg && <span className={msg.tone === "bad" ? "ac-small ac-err" : "ac-small"} role="status">{msg.text}</span>}
       <div className="ac-row"><button type="submit" className="ac-btn ac-btn--ink" disabled={busy || !yocto || yocto === now}>{busy ? "Confirm in your wallet…" : yocto === now ? "No change" : "Sign and save"}</button></div>
+    </form>
+  );
+}
+
+const LOTTERY = process.env.NEXT_PUBLIC_LOTTERY_CONTRACT ?? "lottery.kibble.near";
+/** The lottery's ticket price (Isaac, 4 Nov): the admin signs set_price on lottery.kibble.near; it applies
+    from the next week opened (a week keeps the price it opened with). 0.01 to 100 NEAR. */
+function LotterySettings({ wallet }: { wallet: WalletLike }) {
+  const [now, setNow] = useState<string | null>(null);
+  const [admin, setAdmin] = useState<string | null>(null);
+  const [v, setV] = useState("1");
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState<{ tone: "ok" | "bad"; text: string } | null>(null);
+  const load = () => fetch("/api/lottery", { cache: "no-store" }).then((r) => r.json()).then((d: { live?: boolean; cfg?: { next_price: string; admin: string } }) => { if (d.live && d.cfg) { setNow(d.cfg.next_price); setAdmin(d.cfg.admin); setV(exact(d.cfg.next_price)); } else setNow("none"); }).catch(() => setNow("none"));
+  useEffect(() => { void load(); }, []);
+  let yocto: string | null = null, error: string | null = null;
+  try { yocto = nearToYocto(v); if (BigInt(yocto) < 10n ** 22n || BigInt(yocto) > 100n * 10n ** 24n) throw new Error("0.01 to 100 NEAR"); } catch (e) { yocto = null; error = e instanceof Error ? e.message : "0.01 to 100 NEAR"; }
+  const save = async () => {
+    if (!yocto) return;
+    setBusy(true); setMsg(null);
+    try {
+      await wallet.call(LOTTERY, "set_price", { price: yocto }, "1", "30000000000000");
+      setMsg({ tone: "ok", text: `Weeks opened from now on sell tickets at ${exact(yocto)} NEAR.` });
+      void load();
+    } catch (e) { setMsg({ tone: "bad", text: describeTxError(e) }); } finally { setBusy(false); }
+  };
+  return (
+    <form className="ac-panel ac-settings" onSubmit={(e) => { e.preventDefault(); void save(); }}>
+      <h3 className="ac-h3">Lottery ticket price</h3>
+      <p className="ac-small ac-muted">{now === null ? "…" : now === "none" ? `${LOTTERY} isn't live yet.` : `Next weeks: ${exact(now)} NEAR a ticket. This week keeps the price it opened with. The 10% fee is fixed in the contract.`} Signed by the lottery&apos;s admin{admin ? ` (${admin})` : ""} with 1 yoctoNEAR.</p>
+      <Field label="NEAR per ticket (0.01 to 100)" value={v} onChange={(x) => { setV(x); setMsg(null); }} />
+      {error && <span className="ac-small ac-err">{error}</span>}
+      {msg && <span className={msg.tone === "bad" ? "ac-small ac-err" : "ac-small"} role="status">{msg.text}</span>}
+      <div className="ac-row"><button type="submit" className="ac-btn ac-btn--ink" disabled={busy || !yocto || now === "none" || yocto === now}>{busy ? "Confirm in your wallet…" : yocto === now ? "No change" : "Sign and save"}</button></div>
     </form>
   );
 }
