@@ -245,7 +245,7 @@ function Reveal({ week, pets, contract, won, wallet, refresh }: { week: LotteryW
               <>
                 <h2 id="lt-reveal-h" className="lt-big">The draw happens in</h2>
                 <p className="lt-count" role="timer">{clock(drawAt - now)}</p>
-                <p className="lt-muted">From {utc(drawAt)}, the time the contract fixed when the week opened, anyone can call the draw on NEAR, and Kibble&apos;s server does within minutes: the randomness of the block it lands in picks one of these {ids.length} pets, each with the same 1 in {ids.length} chance, whatever its level or tickets. The contract refuses any draw before then.</p>
+                <p className="lt-muted">From {utc(drawAt)}, the time the contract fixed when the week opened, anyone can ask NEAR for the draw, and Kibble&apos;s server does within minutes: the contract then picks in a separate step, a block later, and that block&apos;s randomness picks one of these {ids.length} pets, each with the same 1 in {ids.length} chance, whatever its level or tickets. The contract refuses any draw before then.</p>
               </>
             ) : (
               <>
@@ -291,7 +291,7 @@ function Winner({ week, name, contract, won, wallet, refresh, onReplay }: { week
       const win = BigInt(chain.entrants.find(([id]) => id === chain.drawn!.pet)?.[1] ?? "0");
       const rows: Array<[string, boolean]> = [
         [`The block's seed picks place ${idx + 1} of ${chain.entrants.length}: ${chain.entrants[idx][0] === chain.drawn.pet ? name : `pet #${chain.entrants[idx][0]}`}`, idx === chain.drawn.index && chain.entrants[idx][0] === chain.drawn.pet],
-        [`Drawn after sales closed (${utc(ms(chain.closes_at))})`, BigInt(chain.drawn.at) >= BigInt(chain.closes_at)],
+        [`Drawn after the draw time (${utc(ms(chain.draw_at))})`, BigInt(chain.drawn.at) >= BigInt(chain.draw_at)],
         [`The fee is ${FEE}% of ${near(sales)} NEAR sold`, BigInt(chain.drawn.fee) === fee],
         [`The prize is the rest plus ${near(chain.drawn.carry_in)} NEAR rolled in`, BigInt(chain.drawn.prize) === prize],
         [win > 0n ? `Shared by ${win} winning ticket${win === 1n ? "" : "s"}` : "Nobody held the drawn pet: it all rolled over", win > 0n ? BigInt(chain.drawn.share) === prize / win : BigInt(chain.drawn.carry_out) === prize],
@@ -353,7 +353,7 @@ function Rules() {
       <ol>
         <li><b>Monday 00:00 UTC</b> the week opens (Kibble&apos;s server opens it within minutes; anyone can): the contract reads every pet from the pets contract and fixes that list and the ticket price on chain.</li>
         <li><b>All week</b> buy tickets on any pet, up to 1,000 at a time and as often as you like. {POT}% of every ticket goes into the pot; {FEE}% is Kibble&apos;s fee.</li>
-        <li><b>Saturday 18:00 UTC</b> sales close. From the draw time fixed when the week opened (an hour after the close, unless the admin set another delay before the week opened), anyone can call the draw, and Kibble&apos;s server does within minutes. That block&apos;s random seed picks one pet.</li>
+        <li><b>Saturday 18:00 UTC</b> sales close. From the draw time fixed when the week opened (an hour after the close, unless the admin set another delay before the week opened), anyone can ask for the draw, and Kibble&apos;s server does within minutes. The contract picks in a separate step a block later, so the transaction that asked can&apos;t see the pick or undo it: that block&apos;s random seed picks one pet.</li>
         <li><b>The pick is pure chance.</b> Every pet has the same chance, whatever its level and however many tickets it has: lots of tickets on a pet don&apos;t make it likelier to win, they only split its prize more ways.</li>
         <li><b>The drawn pet&apos;s tickets</b> share {POT}% of the week&apos;s sales, plus any rollover, equally per ticket. {FEE}% of every week&apos;s sales is Kibble&apos;s fee, fixed in the contract and taken at every draw. Nobody on the drawn pet: the whole prize rolls into next week&apos;s pot, with no second fee on it (rounding dust rolls over too).</li>
         <li><b>Winners are paid</b> by Kibble&apos;s server within the hour of the draw, straight to their wallets; any winner can also claim from this page sooner.</li>
