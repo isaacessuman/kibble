@@ -5,9 +5,9 @@
     "build": "cargo near build reproducible-wasm (sourcescan/cargo-near:0.22.0-rust-1.99.1) at 80de149e6c2602d51e98e734a960593d78a53d23"
   },
   "arena.kibble.near": {
-    "release": "arena personal duels (rule 4): each pet answers as its personality, recorded at accept and named in every answer request; both wrong plays another round from an easier pool, so only three tied rounds draw (3 Nov 2026), reproducible build",
-    "code_hash": "E7xZpubzQ6XWMieAGteu3axvgA8CTBZeHNeWyhuFn41e",
-    "build": "cargo near build reproducible-wasm (sourcescan/cargo-near:0.22.0-rust-1.99.1) at 01f8cfe5ce740b1f28da19fe7e8bd1a1cdbeb183"
+    "release": "arena moods (rule 5): each round's draw seed gives each pet a mood, never the same for both, named in its answer request with its personality; personal duels as before (3 Nov 2026), reproducible build",
+    "code_hash": "23Ngdv8JRBh4dALcM11FnKkdwF6Nzb8ML473cj8XRm9N",
+    "build": "cargo near build reproducible-wasm (sourcescan/cargo-near:0.22.0-rust-1.99.1) at 3c84c30a74d32c98a19d3cb7f63a1d50f64e3229"
   },
   "odds.kibble.near": {
     "release": "odds upgrade 20: a judge never shares its panel's model, a repin keeps a clashing panel's pins (1 Nov 2026), reproducible build",

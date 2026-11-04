@@ -1,4 +1,4 @@
-# Arena: moods (built 3 Nov, NOT deployed)
+# Arena: moods (built 3 Nov, deployed 3 Nov: tx CRY9UUj6…)
 
 Personal duels (docs/DEPLOY-ARENA-PERSONAL.md) made pets of one brain size answer differently when their
 personalities differ. Two pets of one size **and** one personality (four of the eight pets are sages) still
