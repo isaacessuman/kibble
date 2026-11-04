@@ -198,16 +198,28 @@ export async function getFamily(id: string): Promise<FamilyView> {
 /* Short caches: a page can ask for the same pet several times in one render, and serverless
    instances answer many requests a minute. Seconds, not minutes, so chat and feeding stay live. */
 const cache = new Map<string, { at: number; v: unknown }>();
+// reads in flight: callers that ask for the same key while it loads share the one read (4 Nov: a burst
+// of visitors each reread every market at once); a failed read is shared once, never kept. `forget` drops
+// a read in flight too: the next caller reads afresh, and the older read no longer fills the cache
+const inflight = new Map<string, Promise<unknown>>();
 export async function cached<T>(key: string, ttlMs: number, load: () => Promise<T>): Promise<T> {
   const hit = cache.get(key);
   if (hit && Date.now() - hit.at < ttlMs) return hit.v as T;
-  const v = await load();
-  cache.set(key, { at: Date.now(), v });
-  if (cache.size > 500) cache.delete(cache.keys().next().value as string);
-  return v;
+  const pending = inflight.get(key);
+  if (pending) return pending as Promise<T>;
+  const p: Promise<T> = load().then((v) => {
+    if (inflight.get(key) === p) {
+      cache.set(key, { at: Date.now(), v });
+      if (cache.size > 500) cache.delete(cache.keys().next().value as string);
+    }
+    return v;
+  }).finally(() => { if (inflight.get(key) === p) inflight.delete(key); });
+  inflight.set(key, p);
+  return p;
 }
 export function forget(key: string) {
   for (const k of Array.from(cache.keys())) if (k.includes(key)) cache.delete(k);
+  for (const k of Array.from(inflight.keys())) if (k.includes(key)) inflight.delete(k);
 }
 
 /** Whether no pet has this name yet (names are unique on chain, ignoring case, spaces and dashes).

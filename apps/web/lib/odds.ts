@@ -42,7 +42,7 @@ async function view<T>(method: string, args: Record<string, unknown> = {}): Prom
 }
 
 export const live = async () => (await cached("odds:live", 60_000, async () => ((await view<Book>("book")) ? "yes" : "no"))) === "yes";
-export const book = () => view<Book>("book");
+export const book = () => cached("odds:book", 4_000, () => view<Book>("book"));
 /** The newest markets, plus every unsettled one however old: a season market outlives the newest
     60, and a market past its close still has to be settled. (`unsettled` arrived with the contract
     upgrade of 24 Oct; before it, the trading ones are the best available.) */
