@@ -18,5 +18,10 @@
     "release": "market v1: listings, offers on any pet, wanted ads (stat offers), the kibble guarantee, fees on the premium over the kibble inside + 1% to the pet's bowl, pending sales with recover (31 Oct 2026), reproducible build",
     "code_hash": "8y6mWAcgsVmCQREfxNsrPKRNjWodufYLUrz7dyNkXBEr",
     "build": "cargo near build reproducible-wasm (sourcescan/cargo-near:0.22.0-rust-1.99.1) at 1d7c0b11cd9be8036705733a43085617b741580c"
+  },
+  "lottery.kibble.near": {
+    "release": "lottery v1: the weekly pet lottery (pets fixed on chain at open, sales Monday to Saturday 18:00 UTC, a draw time fixed per week, NEAR block randomness picks one pet with equal chance, 10% fee, per-ticket split, rollover), audited (4 Nov 2026), reproducible build",
+    "code_hash": "GVuKtqX6zQKYMsZQ2GGqJwQcSLixupkrTTUJGmKzeij",
+    "build": "cargo near build reproducible-wasm (sourcescan/cargo-near:0.22.0-rust-1.99.1) at da0f6f93b43cb3d11364a89d366d672b9ea66833"
   }
 }
