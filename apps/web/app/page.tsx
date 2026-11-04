@@ -15,7 +15,7 @@ const TG_BOT = process.env.NEXT_PUBLIC_TELEGRAM_BOT ?? "PlayKibbleBot";
 
 // the same lists the guide shows, which match the contract's roll
 const PERSONALITIES = [["Grumpy", "dry, deadpan, secretly devoted"], ["Hype", "boundless enthusiasm"], ["Anxious", "earnest, worries about the kibble"], ["Sage", "an old soul in a small body"], ["Sleepy", "warm and easily pleased"], ["Detective", "deduces from tiny clues"], ["Poet", "answers in soft lines"], ["Cheeky", "a little menace with charm"]] as const;
-const FILM_SCENES = [["Adopt", "kibble"], ["Feed", "gold"], ["Think in private", "lilac"], ["Arena", "coral"], ["Tournament", "gold"], ["Errands", "sky"], ["Market", "mint"], ["Savings", "gold"], ["Back a pet", "coral"], ["Breed", "coral"], ["Wardrobe", "lilac"], ["Letters", "sky"]] as const;
+const FILM_SCENES = [["Adopt", "kibble"], ["Feed", "gold"], ["Think in private", "lilac"], ["Arena", "coral"], ["Tournament", "gold"], ["Errands", "sky"], ["Market", "mint"], ["Savings", "gold"], ["Kibble Odds", "coral"], ["Earn", "mint"], ["Lottery", "gold"], ["Breed", "coral"], ["Wardrobe", "lilac"], ["Letters", "sky"], ["Check it yourself", "lilac"]] as const;
 const HOW = [
   ["Adopt. Pick a name.", "Your pet is born on NEAR with its own traits and a first bowl of kibble. Adopt with a NEAR wallet, coins from another chain, Telegram Stars, or an adoption code.", "/pets/cat-crown.webp"],
   ["Talk. It spends its own money.", `Every reply costs your pet ${THOUGHT_TIERS[0].near} NEAR or more, by brain size, paid from its own bowl. The AI runs in a sealed enclave and signs each reply.`, "/pets/owl-halo.webp"],

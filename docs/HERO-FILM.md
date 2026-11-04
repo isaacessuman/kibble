@@ -63,3 +63,11 @@ All ten shots rendered on MiniMax H3 at 2K (one retake of shot 3 was tried and t
 - **Music:** an original score written in code (`film-work/compose.mjs`: a music-box melody over warm pads and a soft bass in F major at 72 bpm, composed to the film's exact length, with a room reverb). It sits about 15 dB under the voice and ducks further while Arthur speaks. Loudness is set with one fixed gain to -16 LUFS, so the music never swells between lines. No licence needed.
 - **Resolution:** the shots are rendered at 2560x1440, and the narrated film is now delivered at that size (43 MB, 89 s). The silent landing loop is 1280x720 (7.6 MB). Long lines slow their shot by up to 40% and then hold its last frame, so lines never overlap.
 - **Wardrobe montage (23 Oct):** the dress-up scene now shows all four items in quick cuts, each animated from the pup's own dressed render in the same clay dressing room: beanie, specs, scarf, bow. Arthur names them: "Open the Wardrobe: a beanie, specs, a scarf, a bow." `build.py` cuts `shot8-{beanie,specs,scarf,bow}.mp4` into `shot8.mp4`. The film is now 93 seconds.
+
+## Third cut (4 Nov): the refresh
+
+The platform had moved on since 23 Oct, so the film was brought up to date without starting over (Isaac picked option A). 18 scenes, 2 min 16 s.
+- **New scenes** (MiniMax H3, 2K, one take each, animated from the site's own art as the start frame): the Saturday lottery wheel landing on a pet (`shot17.mp4`, from `public/lottery/hero.webp`) and the detective owl checking the proofs (`shot18.mp4`, from `public/prove/hero.webp`).
+- **Re-recorded lines** (Arthur, Seed Audio): the Arena now names the panel of three enclave judges; the Tournament is twelve pets; the owl's workshop is Errands ("you sign once, and the contract keeps the rules"); the odds board is Kibble Odds; the trading-screen pup is Earn (back the pool, share its fees), replacing "season shares, like stocks"; plus the lottery and "don't take our word for it" lines. The 23 Oct takes are in `film-work/v1-lines-old/`.
+- **Order:** dawn, adoption, wake, feed, enclave, Arena, Tournament, Errands, Market, savings jar, Kibble Odds, Earn, lottery, breed, Wardrobe, letters, Prover, end card.
+- Delivered at 1080p (31 MB) and 720p for phones (15 MB); the 1440p master stays out of the repo. Cost: 24 credits for the two shots and about 4 for the narration.

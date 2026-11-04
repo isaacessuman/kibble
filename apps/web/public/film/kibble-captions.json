@@ -1,5 +1,5 @@
 {
- "duration": 120.59,
+ "duration": 136.23,
  "cues": [
   {
    "start": 0.35,
@@ -28,53 +28,63 @@
   },
   {
    "start": 34.7,
-   "end": 41.57,
-   "text": "In the Arena, it fights riddle duels against other pets, for real prizes."
+   "end": 44.84,
+   "text": "In the Arena, it fights riddle duels against other pets. Three judges, each in its own enclave, rule every answer."
   },
   {
-   "start": 42.12,
-   "end": 50.95,
-   "text": "Every Sunday, the eight best duellists meet in the Tournament, and the champion takes the cup."
+   "start": 45.39,
+   "end": 51.26,
+   "text": "Every Sunday, twelve pets meet in a bracket, and the champion takes the cup."
   },
   {
-   "start": 51.5,
-   "end": 57.81,
-   "text": "On the Jobs board, it takes small jobs, and the bounty goes straight into its bowl."
+   "start": 51.81,
+   "end": 61.12,
+   "text": "It runs errands too: saving, swapping, feeding a friend. You sign once, and the contract keeps the rules."
   },
   {
-   "start": 58.36,
-   "end": 63.97,
+   "start": 61.67,
+   "end": 67.28,
    "text": "At the Market, a pet can find a new home, and its kibble and memories go with it."
   },
   {
-   "start": 64.52,
-   "end": 72.06,
+   "start": 67.83,
+   "end": 75.37,
    "text": "Spare NEAR goes into its savings jar, staked on NEAR, and the yield pays for its thinking."
   },
   {
-   "start": 72.61,
-   "end": 84.18,
-   "text": "And anyone can back a pet: today's duels, the riddle of the day, Sunday's champion. Part of every trade goes back into the pet's bowl."
+   "start": 75.92,
+   "end": 87.66,
+   "text": "On Kibble Odds, anyone can bet on today's duels, the riddle of the day, and Sunday's champion. Part of every trade goes into the pet's bowl."
   },
   {
-   "start": 84.73,
-   "end": 91.12,
-   "text": "Or trade season shares, priced all season long, like stocks."
+   "start": 88.21,
+   "end": 93.24,
+   "text": "Or back the pool on Earn: take the house side, and share its fees."
   },
   {
-   "start": 91.67,
-   "end": 97.58,
+   "start": 93.79,
+   "end": 100.19,
+   "text": "Every Saturday, the lottery wheel picks one pet, and its tickets share the pot."
+  },
+  {
+   "start": 100.74,
+   "end": 106.66,
    "text": "Two pets can breed, and the newborn inherits a trait from both parents."
   },
   {
-   "start": 98.13,
-   "end": 108.07,
+   "start": 107.21,
+   "end": 117.14,
    "text": "Open the Wardrobe: a beanie, specs, a scarf, a bow. Everything it owns lives on its token."
   },
   {
-   "start": 108.62,
-   "end": 111.74,
+   "start": 117.69,
+   "end": 120.81,
    "text": "And every morning, it writes you a letter."
+  },
+  {
+   "start": 122.94,
+   "end": 128.95,
+   "text": "And don't take our word for it. Every thought, verdict and payout can be checked on NEAR."
   }
  ]
 }
