@@ -62,7 +62,7 @@ Claude prints the full payload and waits for Isaac's explicit yes before sending
 Source: https://nearhackathon.com/HACKATHON.md. It says dates and rules may change, so read it again on the day. Deadline: **14 Nov 2026, 23:59 UTC**. After that the form answers 403. Judging runs 16–18 Nov.
 
 ### Already done
-- [x] Repo is public (github.com/isaacessuman/kibble).
+- [x] LICENSE, README, disclosures and llms.txt in the repo (see below).
 - [x] LICENSE file (MIT) (Q-014).
 - [x] README written for AI screeners, with "do X, see Y" steps (Q-017).
 - [x] README disclosures: libraries, AI-written code, 1Click key, RPC, mainnet, licence (Q-002, Q-005, Q-006, Q-009, Q-010).
@@ -79,6 +79,7 @@ Source: https://nearhackathon.com/HACKATHON.md. It says dates and rules may chan
 - [ ] **Consent:** read the notice word for word and say yes (see Fields above).
 
 ### Isaac does
+- [ ] **Make the repo public again** before anything else on submission day (it was public 1–4 Nov, made private on 4 Nov at Isaac's request). Judges, the README's links, llms.txt and `pnpm verify`'s "clone and check" all need it, and the rules require it public by 14 Nov 23:59 UTC. Command: `gh repo edit isaacessuman/kibble --visibility public --accept-visibility-change-consequences`, then open github.com/isaacessuman/kibble signed out to check.
 - [ ] **Adoption codes:** issue them in /admin → Adoption codes with the note "judges". Claude pastes them into the README section "Adoption codes for judges", which is still empty. Until then the free adoption steps for judges don't work.
 - [ ] **Record the demo video** (docs/VIDEO-SCRIPT.md). The rules want one complete moment, from a real action to a visible result, with no long intro or architecture slides.
 - [ ] **Post on X** from your account. It must:
