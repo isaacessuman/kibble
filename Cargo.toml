@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["contracts/pets", "contracts/arena", "contracts/odds", "contracts/market"]
+members = ["contracts/pets", "contracts/arena", "contracts/odds", "contracts/market", "contracts/lottery"]
 
 [workspace.dependencies]
 near-sdk = "5.29.1"

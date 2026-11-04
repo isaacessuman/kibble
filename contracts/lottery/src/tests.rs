@@ -1,0 +1,281 @@
+use super::*;
+use near_sdk::test_utils::{get_logs, VMContextBuilder};
+use near_sdk::{testing_env, PromiseResult, RuntimeFeesConfig};
+
+/// Monday 2 Nov 2026 00:00 UTC, in ns.
+const MON: u64 = 1_793_577_600 * NS;
+
+fn acct(s: &str) -> AccountId {
+    s.parse().unwrap()
+}
+fn ctx(who: &str, ts: u64, deposit: u128) -> VMContextBuilder {
+    let mut b = VMContextBuilder::new();
+    b.current_account_id(acct("lottery.kibble.near")).predecessor_account_id(acct(who)).signer_account_id(acct(who)).block_timestamp(ts).attached_deposit(NearToken::from_yoctonear(deposit)).account_balance(NearToken::from_near(1_000_000));
+    b
+}
+fn setup() -> Contract {
+    testing_env!(ctx("kibble.near", MON, 0).build());
+    Contract::new(acct("kibble.near"), acct("pets.kibble.near"), acct("treasury.kibble.near"), None)
+}
+fn page(ids: impl IntoIterator<Item = u64>) -> Vec<u8> {
+    near_sdk::serde_json::to_vec(&ids.into_iter().map(|i| near_sdk::serde_json::json!({"id": i.to_string(), "name": format!("Pet {}", i), "level": 1})).collect::<Vec<_>>()).unwrap()
+}
+fn callback(ts: u64, r: PromiseResult) {
+    testing_env!(ctx("lottery.kibble.near", ts, 0).build(), near_sdk::test_vm_config(), RuntimeFeesConfig::test(), Default::default(), vec![r]);
+}
+/// Open the week at `ts` with pets 1..=n.
+fn open(c: &mut Contract, ts: u64, n: u64) -> WeekId {
+    testing_env!(ctx("carol.near", ts, 0).build());
+    let _ = c.open_week();
+    let w = week_of(ts);
+    callback(ts, PromiseResult::Successful(page(1..=n)));
+    assert!(c.on_pets_page(w, 0, Ok(near_sdk::serde_json::from_slice(&page(1..=n)).unwrap())).is_none());
+    w
+}
+fn buy(c: &mut Contract, who: &str, ts: u64, pet: &str, count: u32) {
+    let price = c.week(U64(week_of(ts))).unwrap().price.0;
+    testing_env!(ctx(who, ts, price * count as u128).build());
+    c.buy(pet.into(), count);
+}
+fn refused(f: impl FnOnce(), why: &str) {
+    let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(f));
+    let msg = match r {
+        Ok(_) => panic!("expected a refusal containing {:?}", why),
+        Err(e) => e.downcast_ref::<String>().cloned().or_else(|| e.downcast_ref::<&str>().map(|s| s.to_string())).unwrap_or_default(),
+    };
+    assert!(msg.contains(why), "refused with {:?}, expected {:?}", msg, why);
+}
+/// Draw week `w` at `ts` with this block seed.
+fn draw_at(c: &mut Contract, w: WeekId, ts: u64, seed: u8) -> Drawn {
+    testing_env!(ctx("carol.near", ts, 0).random_seed([seed; 32]).build());
+    c.draw(U64(w))
+}
+/// A seed whose draw among `n` pets lands on index `want`.
+fn seed_for(n: usize, want: usize) -> u8 {
+    (0..=255u8).find(|x| pick(&[*x; 32], n) == want).expect("a seed for that pet")
+}
+
+#[test]
+fn a_week_runs_monday_to_saturday_six_pm_utc() {
+    let w = week_of(MON);
+    assert_eq!(week_start(w), MON);
+    assert_eq!(sales_close(w), MON + 5 * DAY + 18 * 3_600 * NS);
+    assert_eq!(week_of(MON - 1), w - 1, "Sunday night is the week before");
+    assert_eq!(week_of(MON + WEEK - 1), w);
+    assert_eq!(week_of(MON + WEEK), w + 1);
+    // the vector lib/lottery-math.test.ts holds
+    assert_eq!((pick(&[7u8; 32], 5), pick(&[7u8; 32], 12), pick(&[0xab; 32], 12)), (0, 10, 0));
+}
+
+#[test]
+fn the_week_reads_every_pet_from_the_pets_contract_before_any_sale() {
+    let mut c = setup();
+    let ts = MON + DAY;
+    testing_env!(ctx("carol.near", ts, 0).build());
+    let _ = c.open_week();
+    let w = week_of(ts);
+    refused(|| { let _ = c.open_week(); }, "already open");
+    // a full page asks for the next one; tickets wait until the list is done
+    callback(ts, PromiseResult::Successful(page(1..=100)));
+    assert!(c.on_pets_page(w, 0, Ok(near_sdk::serde_json::from_slice(&page(1..=100)).unwrap())).is_some());
+    testing_env!(ctx("alice.near", ts, ONE_NEAR).build());
+    refused(|| c.buy("1".into(), 1), "still reading the pets");
+    callback(ts, PromiseResult::Successful(page(101..=103)));
+    assert!(c.on_pets_page(w, 100, Ok(near_sdk::serde_json::from_slice(&page(101..=103)).unwrap())).is_none());
+    let v = c.week(U64(w)).unwrap();
+    assert_eq!((v.entrants.len(), v.opening, v.price.0), (103, false, ONE_NEAR));
+    assert!(get_logs().iter().any(|l| l.contains("\"week_opened\"")));
+    // a pets contract that doesn't answer leaves the week closed, to be opened again
+    let mut c = setup();
+    testing_env!(ctx("carol.near", ts, 0).build());
+    let _ = c.open_week();
+    callback(ts, PromiseResult::Failed);
+    assert!(c.on_pets_page(w, 0, Err(PromiseError::Failed)).is_none());
+    assert!(c.week(U64(w)).is_none());
+    testing_env!(ctx("carol.near", ts, 0).build());
+    let _ = c.open_week();
+    // after Saturday 18:00 the week can't open
+    let mut c = setup();
+    testing_env!(ctx("carol.near", sales_close(w), 0).build());
+    refused(|| { let _ = c.open_week(); }, "sales have closed");
+}
+
+#[test]
+fn tickets_cost_exactly_the_weeks_price_and_only_entered_pets_sell() {
+    let mut c = setup();
+    let ts = MON + DAY;
+    testing_env!(ctx("alice.near", ts, ONE_NEAR).build());
+    refused(|| c.buy("1".into(), 1), "isn't open yet");
+    let w = open(&mut c, ts, 5);
+    testing_env!(ctx("alice.near", ts, ONE_NEAR).build());
+    refused(|| c.buy("9".into(), 1), "isn't in this week's lottery");
+    testing_env!(ctx("alice.near", ts, ONE_NEAR).build());
+    refused(|| c.buy("1".into(), 2), "Attach exactly");
+    testing_env!(ctx("alice.near", ts, 0).build());
+    refused(|| c.buy("1".into(), 0), "1 to 1000");
+    buy(&mut c, "alice.near", ts, "1", 3);
+    buy(&mut c, "alice.near", ts, "1", 2);
+    buy(&mut c, "bob.near", ts, "2", 1);
+    let v = c.week(U64(w)).unwrap();
+    assert_eq!((v.sales.0, v.tickets.0), (6 * ONE_NEAR, 6));
+    assert_eq!(v.entrants[0], ("1".to_string(), U64(5)));
+    assert_eq!(v.pot.0, 6 * ONE_NEAR * 9 / 10);
+    assert_eq!(c.tickets_of(U64(w), acct("alice.near")), vec![("1".to_string(), U64(5))]);
+    assert_eq!(c.buyers(U64(w), "1".into(), 0, 10), vec![(acct("alice.near"), U64(5))]);
+    // Saturday 18:00: sales close
+    testing_env!(ctx("alice.near", sales_close(w), ONE_NEAR).build());
+    refused(|| c.buy("1".into(), 1), "sales have closed");
+}
+
+#[test]
+fn the_drawn_pets_tickets_share_ninety_percent_and_kibble_takes_ten() {
+    // Isaac's example: 1000 NEAR in the week, Biscuit (pet 2) drawn, three people on Biscuit
+    let mut c = setup();
+    let ts = MON + DAY;
+    let w = open(&mut c, ts, 4);
+    buy(&mut c, "a.near", ts, "2", 1);
+    buy(&mut c, "b.near", ts, "2", 1);
+    buy(&mut c, "c.near", ts, "2", 2);
+    buy(&mut c, "d.near", ts, "1", 996);
+    testing_env!(ctx("carol.near", sales_close(w) - 1, 0).build());
+    refused(|| { let _ = c.draw(U64(w)); }, "still open");
+    let d = draw_at(&mut c, w, sales_close(w), seed_for(4, 1));
+    assert_eq!(d.pet, "2");
+    assert_eq!(d.index, 1);
+    assert_eq!((d.fee.0, d.prize.0, d.winning_tickets.0), (100 * ONE_NEAR, 900 * ONE_NEAR, 4));
+    // per ticket: c.near holds two of the four
+    assert_eq!((d.share.0, d.carry_out.0), (225 * ONE_NEAR, 0));
+    assert_eq!(c.payout(U64(w), acct("c.near")).unwrap().amount.0, 450 * ONE_NEAR);
+    assert_eq!(c.payout(U64(w), acct("d.near")).unwrap().amount.0, 0);
+    assert_eq!(c.config().fees_owed.0, 100 * ONE_NEAR);
+    refused(|| { let _ = draw_at(&mut c, w, sales_close(w) + 1, 9); }, "has been drawn");
+    // paid once; a losing ticket is not paid
+    testing_env!(ctx("carol.near", sales_close(w) + 10, 0).build());
+    let _ = c.pay(U64(w), acct("a.near"));
+    refused(|| { let _ = c.pay(U64(w), acct("a.near")); }, "Already paid");
+    refused(|| { let _ = c.pay(U64(w), acct("d.near")); }, "No winning tickets");
+    assert!(c.payout(U64(w), acct("a.near")).unwrap().paid);
+    // a transfer that fails can be paid again
+    testing_env!(ctx("c.near", sales_close(w) + 10, 0).build());
+    let _ = c.claim(U64(w));
+    callback(sales_close(w) + 11, PromiseResult::Failed);
+    assert!(!c.on_paid(w, acct("c.near"), U128(450 * ONE_NEAR), Err(PromiseError::Failed)));
+    assert!(!c.payout(U64(w), acct("c.near")).unwrap().paid);
+    testing_env!(ctx("carol.near", sales_close(w) + 12, 0).build());
+    let _ = c.pay(U64(w), acct("c.near"));
+    // fees go only to the treasury, and anyone can send them
+    testing_env!(ctx("anyone.near", sales_close(w) + 13, 0).build());
+    let _ = c.withdraw_fees();
+    assert_eq!(c.config().fees_owed.0, 0);
+    refused(|| { let _ = c.withdraw_fees(); }, "No fees owed");
+    // what players are owed stays: b.near's 225 NEAR is unpaid
+    assert_eq!(c.config().held.0, 225 * ONE_NEAR);
+    callback(sales_close(w) + 14, PromiseResult::Failed);
+    assert!(!c.on_fees_sent(U128(100 * ONE_NEAR), Err(PromiseError::Failed)));
+    assert_eq!(c.config().fees_owed.0, 100 * ONE_NEAR);
+}
+
+#[test]
+fn nobody_on_the_drawn_pet_rolls_the_prize_into_next_week() {
+    let mut c = setup();
+    let ts = MON + DAY;
+    let w = open(&mut c, ts, 3);
+    buy(&mut c, "a.near", ts, "1", 10);
+    let d = draw_at(&mut c, w, sales_close(w), seed_for(3, 2));
+    assert_eq!((d.pet.as_str(), d.winning_tickets.0, d.share.0), ("3", 0, 0));
+    assert_eq!((d.fee.0, d.carry_out.0), (ONE_NEAR, 9 * ONE_NEAR));
+    assert_eq!(c.config().carry.0, 9 * ONE_NEAR);
+    // the next week's pot shows the rollover, and its draw pays it with no second fee on it
+    let ts2 = ts + WEEK;
+    let w2 = open(&mut c, ts2, 3);
+    buy(&mut c, "b.near", ts2, "1", 10);
+    assert_eq!(c.week(U64(w2)).unwrap().pot.0, 9 * ONE_NEAR + 9 * ONE_NEAR);
+    let d2 = draw_at(&mut c, w2, sales_close(w2), seed_for(3, 0));
+    assert_eq!((d2.carry_in.0, d2.fee.0, d2.prize.0, d2.share.0), (9 * ONE_NEAR, ONE_NEAR, 18 * ONE_NEAR, 18 * ONE_NEAR / 10));
+    assert_eq!(c.config().carry.0, 0);
+    // owed: the ten winning tickets' shares, unpaid
+    assert_eq!(c.config().held.0, 18 * ONE_NEAR);
+}
+
+#[test]
+fn fees_never_eat_into_what_players_are_owed() {
+    let mut c = setup();
+    let ts = MON + DAY;
+    let w = open(&mut c, ts, 2);
+    buy(&mut c, "a.near", ts, "1", 10);
+    let _ = draw_at(&mut c, w, sales_close(w), seed_for(2, 0));
+    // a balance that only just covers storage and the 9 NEAR owed: no fee can go
+    let storage = env::storage_byte_cost().as_yoctonear() * 10_000;
+    testing_env!(ctx("anyone.near", sales_close(w) + 1, 0).storage_usage(10_000).account_balance(NearToken::from_yoctonear(storage + 9 * ONE_NEAR)).build());
+    refused(|| { let _ = c.withdraw_fees(); }, "none free");
+    // half a NEAR spare: half a NEAR of the fee goes, the rest stays owed
+    testing_env!(ctx("anyone.near", sales_close(w) + 2, 0).storage_usage(10_000).account_balance(NearToken::from_yoctonear(storage + 9 * ONE_NEAR + ONE_NEAR / 2)).build());
+    let _ = c.withdraw_fees();
+    assert_eq!(c.config().fees_owed.0, ONE_NEAR / 2);
+}
+
+#[test]
+fn rounding_dust_rolls_over_and_weeks_are_drawn_in_order() {
+    let mut c = setup();
+    let ts = MON + DAY;
+    let w = open(&mut c, ts, 2);
+    buy(&mut c, "a.near", ts, "1", 1);
+    buy(&mut c, "b.near", ts, "1", 1);
+    buy(&mut c, "c.near", ts, "1", 1);
+    // a later week that sold can't be drawn before this one
+    let ts2 = ts + WEEK;
+    let w2 = open(&mut c, ts2, 2);
+    buy(&mut c, "a.near", ts2, "2", 1);
+    refused(|| { let _ = draw_at(&mut c, w2, sales_close(w2), 1); }, &format!("Draw week {} first", w));
+    let d = draw_at(&mut c, w, sales_close(w2), seed_for(2, 0));
+    // 2.7 NEAR over three tickets divides exactly; dust, when there is any, is kept for next week
+    assert_eq!(d.share.0 * 3 + d.carry_out.0, d.prize.0);
+    // a week that sold nothing is passed over on the way
+    let mut c = setup();
+    let w = week_of(MON);
+    let ts3 = MON + 2 * WEEK + DAY;
+    let w3 = open(&mut c, ts3, 2);
+    buy(&mut c, "a.near", ts3, "2", 1);
+    let d = draw_at(&mut c, w3, sales_close(w3), seed_for(2, 1));
+    assert_eq!(d.pet, "2");
+    assert_eq!(c.config().next_draw.0, w3 + 1);
+    refused(|| { let _ = draw_at(&mut c, w, sales_close(w3), 1); }, "has been drawn");
+    refused(|| { let _ = draw_at(&mut c, w3 + 1, sales_close(w3 + 1), 1); }, "Nothing was sold");
+}
+
+#[test]
+fn the_admin_sets_next_weeks_price_and_nothing_else_moves_money() {
+    let mut c = setup();
+    let ts = MON + DAY;
+    let w = open(&mut c, ts, 2);
+    testing_env!(ctx("alice.near", ts, 1).build());
+    refused(|| c.set_price(U128(2 * ONE_NEAR)), "Only the admin");
+    testing_env!(ctx("kibble.near", ts, 0).build());
+    refused(|| c.set_price(U128(2 * ONE_NEAR)), "exactly 1 yoctoNEAR");
+    testing_env!(ctx("kibble.near", ts, 1).build());
+    refused(|| c.set_price(U128(ONE_NEAR / 1000)), "0.01 to 100 NEAR");
+    testing_env!(ctx("kibble.near", ts, 1).build());
+    c.set_price(U128(2 * ONE_NEAR));
+    // this week keeps its price; the next week opens at the new one
+    assert_eq!(c.week(U64(w)).unwrap().price.0, ONE_NEAR);
+    buy(&mut c, "a.near", ts, "1", 1);
+    let w2 = open(&mut c, ts + WEEK, 2);
+    assert_eq!(c.week(U64(w2)).unwrap().price.0, 2 * ONE_NEAR);
+    testing_env!(ctx("kibble.near", ts, 1).build());
+    c.set_treasury(acct("new.kibble.near"));
+    assert_eq!(c.config().treasury, acct("new.kibble.near"));
+}
+
+#[test]
+fn every_pet_is_equally_likely() {
+    // the draw over many seeds spreads evenly over 12 pets
+    let mut counts = [0u32; 12];
+    for i in 0..12_000u32 {
+        let mut seed = [0u8; 32];
+        seed[..4].copy_from_slice(&i.to_be_bytes());
+        counts[pick(&seed, 12)] += 1;
+    }
+    for (k, n) in counts.iter().enumerate() {
+        assert!((850..=1150).contains(n), "pet {} drawn {} times of 12000", k, n);
+    }
+}
