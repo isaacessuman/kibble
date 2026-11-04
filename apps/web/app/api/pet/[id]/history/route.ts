@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { requireOwner } from "@/lib/auth";
-import { loadMemory } from "@/lib/store";
+import { memoryForOwner } from "@/lib/store";
 import { callerIp, rateLimit, validPetId } from "@/lib/ratelimit";
 
 export const runtime = "nodejs";
@@ -16,12 +16,14 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
     return NextResponse.json({ error: e instanceof Error ? e.message : "Slow down" }, { status: 429 });
   }
   const token = req.headers.get("authorization")?.replace(/^Bearer\s+/i, "");
+  let account: string;
   try {
-    await requireOwner(token, id);
+    account = (await requireOwner(token, id)).accountId;
   } catch (e) {
     return NextResponse.json({ error: e instanceof Error ? e.message : "Only the owner can read this chat" }, { status: 403 });
   }
-  const memory = await loadMemory(id);
+  // a sale the diary hasn't seen yet is recorded first, so the buyer never reads the old owner's chats
+  const memory = await memoryForOwner(id, account);
   // only what was said since this owner got the pet: the old owner's chats stay theirs
   const history = memory.messages
     .filter((m) => !memory.ownerSince || m.at >= memory.ownerSince)

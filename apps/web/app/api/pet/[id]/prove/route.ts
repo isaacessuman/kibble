@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { PETS, forget, getPetView, near } from "@/lib/near";
-import { loadMemory, memoryPublic, memoryRootOf } from "@/lib/store";
+import { loadMemory, memoryForOwner, memoryPublic, memoryRootOf } from "@/lib/store";
 import { recheckReceipt, sha256hex } from "@/lib/verify";
 import { attestationChecked, signerVerified } from "@/lib/attestation";
 import { checkMessages, checkSnapshot } from "kibble-kit";
@@ -37,7 +37,8 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
     const busy = e instanceof Error && /slow|limit|many/i.test(e.message);
     return NextResponse.json({ error: busy ? "Slow down: try again in a few minutes" : "The prover's counter is out of reach; try again in a moment" }, { status: busy ? 429 : 503, headers: { "Cache-Control": "no-store" } });
   }
-  const owner = await requireOwner(req.headers.get("authorization")?.replace(/^Bearer\s+/i, ""), id).then(() => true).catch(() => false);
+  const session = await requireOwner(req.headers.get("authorization")?.replace(/^Bearer\s+/i, ""), id).catch(() => null);
+  const owner = !!session;
   // a private text, as the owner sees it or as everyone else does
   // (the last thought, if it was the previous owner's, stays sealed for the new one too)
   let mine = owner;
@@ -47,7 +48,8 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
   const [pet, memory, promptRows] = await Promise.all([
     // the chain out of reach is "try again", not a crash
     getPetView(id).catch(() => undefined),
-    loadMemory(id).then((m) => { if (m.ownerSince && (m.lastPrompt?.at ?? 0) < m.ownerSince) mine = false; return m; }),
+    // the owner's view records a sale the diary hasn't seen yet first (memoryForOwner)
+    (session ? memoryForOwner(id, session.accountId) : loadMemory(id)).then((m) => { if (m.ownerSince && (m.lastPrompt?.at ?? 0) < m.ownerSince) mine = false; return m; }),
     (near().view(PETS, "prompts", {}) as Promise<Array<[string, string]>>).catch(() => null),
   ]);
   if (pet === undefined) return NextResponse.json({ error: "The chain is out of reach just now; try again in a minute" }, { status: 503, headers: { "Cache-Control": "no-store" } });

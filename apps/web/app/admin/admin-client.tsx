@@ -543,7 +543,7 @@ function PrizeSettings({ wallet }: { wallet: WalletLike }) {
 
 const LOTTERY = process.env.NEXT_PUBLIC_LOTTERY_CONTRACT ?? "lottery.kibble.near";
 /** The lottery's ticket price (Isaac, 4 Nov): the admin signs set_price on lottery.kibble.near; it applies
-    from the next week opened (a week keeps the price it opened with). 0.01 to 100 NEAR. */
+    from the next week opened (a week keeps the price it opened with). 0.1 to 100 NEAR. */
 function LotterySettings({ wallet }: { wallet: WalletLike }) {
   const [now, setNow] = useState<string | null>(null);
   const [admin, setAdmin] = useState<string | null>(null);
@@ -581,7 +581,7 @@ function LotterySettings({ wallet }: { wallet: WalletLike }) {
       <Field label="Minutes from the close of sales to the draw (0 to 1440)" value={delay} onChange={(x) => { setDelay(x); setMsg(null); }} />
       {minutes === null && <span className="ac-small ac-err">0 to 1440 minutes</span>}
       {msg && <span className={msg.tone === "bad" ? "ac-small ac-err" : "ac-small"} role="status">{msg.text}</span>}
-      <div className="ac-row"><button type="submit" className="ac-btn ac-btn--ink" disabled={busy || now === "none" || (!priceChanged && !delayChanged) || !!error || minutes === null}>{busy ? "Confirm in your wallet…" : !priceChanged && !delayChanged ? "No change" : "Sign and save"}</button></div>
+      <div className="ac-row"><button type="submit" className="ac-btn ac-btn--ink" disabled={busy || now === null || now === "none" || (!priceChanged && !delayChanged) || !!error || minutes === null}>{busy ? "Confirm in your wallet…" : !priceChanged && !delayChanged ? "No change" : "Sign and save"}</button></div>
     </form>
   );
 }

@@ -28,7 +28,11 @@ const LP_STORAGE = 0.003;
 const DUST = 10n ** 21n;
 const pct = (ppm: number) => `${(ppm / 10_000).toFixed(ppm < 10_000 ? 2 : 1)}%`;
 const big = (s?: string | null) => (s ? BigInt(s) : 0n);
-const utc = (ms: number) => new Date(ms).toLocaleString("en-GB", { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", timeZone: "UTC" }) + " UTC";
+/** "Wed 4 Nov, 04:30 UTC", built by hand: Node and the browser format toLocaleString differently, which broke hydration. */
+const utc = (ms: number) => {
+  const d = new Date(ms), two = (n: number) => String(n).padStart(2, "0");
+  return `${"Sun Mon Tue Wed Thu Fri Sat".split(" ")[d.getUTCDay()]} ${d.getUTCDate()} ${"Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec".split(" ")[d.getUTCMonth()]}, ${two(d.getUTCHours())}:${two(d.getUTCMinutes())} UTC`;
+};
 const nsMs = (ns?: string) => (ns ? Number(BigInt(ns) / 1_000_000n) : 0);
 const KIND: Record<string, string> = { duel: "Duel", riddle: "Riddle of the day", tournament: "Sunday", season: "Season" };
 
@@ -168,7 +172,7 @@ export function EarnClient() {
             <div><dt>You get</dt><dd>{newShares > 0n ? `${fmt(newShares, 4)} KLP` : "–"}</dd></div>
             <div><dt>Your share of the pool</dt><dd>{newShares > 0n ? pct(shareAfter) : "–"}</dd></div>
             <div><dt>If you withdrew at once</dt><dd>{worthNow > 0n ? `${fmt(worthNow, 4)} NEAR${haircut > 0.001 ? ` (−${(haircut * 100).toFixed(1)}%)` : ""}` : "–"}</dd></div>
-            <div><dt>You can withdraw from</dt><dd>{utc(withdrawFrom)}</dd></div>
+            <div><dt>You can withdraw from</dt><dd>{data ? utc(withdrawFrom) : "–"}</dd></div>
             <div><dt>Price a share</dt><dd>{pool ? `${priceIn.toFixed(4)} in · ${priceOut.toFixed(4)} out` : "–"}</dd></div>
           </dl>
           {firstDeposit && account && <p className="bk-note">Your first deposit keeps {LP_STORAGE} NEAR for your records&apos; storage; it isn&apos;t refunded{haircut > 0.001 ? ", and that is most of the −% above" : ""}.</p>}
@@ -238,7 +242,7 @@ export function EarnClient() {
                   <span><i className="bk-dot bk-dot--set" /> <b>{fmt(reserved, 2)} NEAR set aside</b> ({setAsidePct.toFixed(0)}%) for {pool.open_markets} open market{pool.open_markets === 1 ? "" : "s"}</span>
                 </div>
               </>
-            ) : <p className="bk-muted">The pool can&apos;t be read right now; this tries again on its own.</p>}
+            ) : <p className="bk-muted">{data ? "The pool can\u2019t be read right now; this tries again on its own." : "Reading the pool\u2026"}</p>}
             {pool && data && data.exposure === null && <p className="bk-muted">The open markets couldn&apos;t be read just now; this list comes back on its own.</p>}
             {data?.exposure && data.exposure.length > 0 && (
               <ul className="bk-markets">

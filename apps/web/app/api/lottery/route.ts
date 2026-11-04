@@ -15,7 +15,8 @@ export async function GET(req: Request) {
   if (!st.live || !account || !/^[a-z0-9_.-]{2,64}$/.test(account)) return NextResponse.json(st, { headers: { "Cache-Control": "no-store" } });
   const [mine, won] = await Promise.all([
     ticketsOf(st.week, account).catch(() => []),
-    Promise.all(st.past.map(async (p) => ({ week: p.week, ...((await payoutOf(Number(p.week), account).catch(() => null)) ?? { tickets: "0", amount: "0", paid: false }) }))),
+    // this week once it is drawn (Saturday night) as well as the earlier drawn weeks
+    Promise.all([...(st.current?.drawn ? [st.current] : []), ...st.past].map(async (p) => ({ week: p.week, ...((await payoutOf(Number(p.week), account).catch(() => null)) ?? { tickets: "0", amount: "0", paid: false }) }))),
   ]);
   return NextResponse.json({ ...st, mine: mine ?? [], won: won.filter((x) => BigInt(x.amount) > 0n) }, { headers: { "Cache-Control": "no-store" } });
 }

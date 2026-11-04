@@ -53,9 +53,10 @@ export function ClayWheel({ ids, pets, index, spin, onLanded }: { ids: string[];
       if (g.current) g.current.style.transform = `rotate(${s.angle}deg)`;
       if (spin !== "landed" || s.land) raf = requestAnimationFrame(tick);
     };
-    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches && (spin === "landing" || spin === "landed")) {
-      s.angle = rest; s.land = null;
-      if (g.current) g.current.style.transform = `rotate(${rest}deg)`;
+    // reduced motion: the wheel never turns; it stands still, then shows the drawn pet at once
+    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      if (spin === "landing" || spin === "landed") { s.angle = rest; s.land = null; }
+      if (g.current) g.current.style.transform = `rotate(${s.angle}deg)`;
       if (spin === "landing") landed.current?.();
       return;
     }

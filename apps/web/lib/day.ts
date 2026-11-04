@@ -25,7 +25,8 @@ import { getDoc, insertDoc, putDoc } from "./db";
 const ACTIONS = 12;
 const DAY = 86_400_000;
 const STAKE = "10000000000000000000000"; // 0.01 NEAR
-const THOUGHT = 800_000_000_000_000_000_000n;
+// the biggest brain's thought (lib/pets.ts tiers: 0.0012, 0.0018, 0.003 NEAR), so a visit never runs short
+const THOUGHT = 3_000_000_000_000_000_000_000n;
 // each is one of lib/meet.ts MEET_PLACES
 const PLACES = ["the fountain", "the lawn", "the market", "the gate", "the arena steps", "the workshop"];
 

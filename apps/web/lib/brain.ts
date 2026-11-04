@@ -23,16 +23,13 @@ const BASE_URL = process.env.NEAR_AI_BASE_URL ?? "https://cloud-api.near.ai/v1";
 
 /** The prompt blocks as the pets contract holds them (keys: shared, mood:<mood>, <personality id>,
     model:<tier>). Cached for five minutes; empty when it can't be read. A charged thought refuses to
-    run without them (`chainWords`): there is no silent fallback to the repository file. */
+    run without them (`chainWords`): there is no silent fallback to the repository file. A failed read
+    isn't cached, so one RPC blip doesn't stop every thought for five minutes (4 Nov scan). */
 export async function chainPrompts(): Promise<Record<string, string>> {
   return cached("prompts", 5 * 60 * 1000, async () => {
-    try {
-      const rows = (await near().view(PETS, "prompts", {})) as Array<[string, string]>;
-      return Object.fromEntries(rows);
-    } catch {
-      return {};
-    }
-  });
+    const rows = (await near().view(PETS, "prompts", {})) as Array<[string, string]>;
+    return Object.fromEntries(rows);
+  }).catch(() => ({}));
 }
 
 /** The same blocks built from content/personalities.json: what `set_prompts` is given (with the models,
@@ -164,7 +161,11 @@ export async function think(petId: string, text: string, payer: string = petId, 
 }
 
 /** Whether pets.kibble.near runs the 28 Oct charge (receipt, tier price, `thinker`, `memory_cid`). */
-const proofContract = () => cached("pets:proof-contract", 10 * 60 * 1000, () => near().view(PETS, "thought_price_of", { level: 1 }).then(() => true, () => false));
+// only "no such method" means an older contract; a failed read throws and isn't cached
+const proofContract = () => cached("pets:proof-contract", 10 * 60 * 1000, () => near().view(PETS, "thought_price_of", { level: 1 }).then(() => true, (e: unknown) => {
+  if (/MethodNotFound|MethodResolveError|does not exist/i.test(e instanceof Error ? e.message : String(e))) return false;
+  throw e;
+}));
 
 /** The exact bytes of a charged thought, kept so the signed text can be recomputed from them. */
 export const thoughtProofKey = (chatId: string) => `misc-thought-${chatId}`;
@@ -338,7 +339,11 @@ async function townNames(petId: string): Promise<string[]> {
 export async function foldMemory(petId: string, count = FOLD_COUNT): Promise<PetMemory> {
   const m = await loadMemory(petId);
   if (m.messages.length < count + 4) return m;
-  const old = m.messages.slice(0, count);
+  // turns from before the pet's last sale are the old owner's: they are never folded into the new
+  // owner's summary (where the buyer would read them); they are dropped with the fold all the same
+  const head = m.messages.slice(0, count);
+  const old = head.filter((x) => !m.ownerSince || x.at >= m.ownerSince);
+  if (!old.length) return dropFolded(petId, head, m.summary, null, m);
   // who said what: the owner, a paying visitor, another pet on a visit, or the town; only the owner is
   // trusted. Newer turns carry the speaker as data; older ones are read from their bracketed prefix
   const LABEL: Record<Speaker, string> = { owner: "Owner", visitor: "Visitor (not the owner)", pet: "Another pet (not the owner)", town: "Town (not the owner)" };
@@ -364,16 +369,21 @@ export async function foldMemory(petId: string, count = FOLD_COUNT): Promise<Pet
   // the summary goes into the public diary snapshot: personal details are hidden first (lib/privacy-filter.ts);
   // the owner's name stays known to the pet through ownerName, which is never published
   const [summary] = await scrubPersonal([parsed.summary ?? m.summary], await townNames(petId));
-  // the save goes onto the latest memory under the memory lease; a fold that can't get it is skipped (the next thought folds again)
+  return dropFolded(petId, head, summary, parsed.owner_name ?? null, m);
+}
+
+/** Save a fold: the new summary, and the folded turns dropped. It goes onto the latest memory under the
+    memory lease; a fold that can't get it is skipped (the next thought folds again). */
+function dropFolded(petId: string, head: StoredMessage[], summary: string, ownerName: string | null, m: PetMemory): Promise<PetMemory> {
   return withMemoryLease(
     petId,
     30_000,
     async () => {
       const fresh = await loadMemory(petId); // messages may have grown meanwhile
       fresh.summary = summary.slice(0, 900);
-      if (parsed.owner_name && /^[A-Za-z][A-Za-z .'-]{0,30}$/.test(parsed.owner_name)) fresh.ownerName = parsed.owner_name.trim();
+      if (ownerName && /^[A-Za-z][A-Za-z .'-]{0,30}$/.test(ownerName)) fresh.ownerName = ownerName.trim();
       // drop exactly the turns we folded (matched by time, role and text), keep everything newer
-      const folded = new Set(old.map((x) => `${x.at}:${x.role}:${x.content}`));
+      const folded = new Set(head.map((x) => `${x.at}:${x.role}:${x.content}`));
       fresh.messages = fresh.messages.filter((x) => !folded.has(`${x.at}:${x.role}:${x.content}`));
       await saveMemory(petId, fresh);
       return fresh;

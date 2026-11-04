@@ -1,4 +1,4 @@
-import { loadMemory } from "@/lib/store";
+import { memoryForOwner } from "@/lib/store";
 import { NextResponse } from "next/server";
 import { requireOwner } from "@/lib/auth";
 import { dailyLetter, recentLetters, today } from "@/lib/letter";
@@ -16,14 +16,16 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
   } catch (e) {
     return NextResponse.json({ error: e instanceof Error ? e.message : "Slow down" }, { status: 429 });
   }
+  let account: string;
   try {
-    await requireOwner(req.headers.get("authorization")?.replace(/^Bearer\s+/i, ""), id);
+    account = (await requireOwner(req.headers.get("authorization")?.replace(/^Bearer\s+/i, ""), id)).accountId;
   } catch (e) {
     return NextResponse.json({ error: e instanceof Error ? e.message : "Only the owner can read its letters" }, { status: 403 });
   }
   const day = today();
   const [letter, past] = await Promise.all([dailyLetter(id, day), recentLetters(id, 7)]);
   // letters written to an earlier owner stay theirs
-  const since = (await loadMemory(id).catch(() => null))?.ownerSince ?? 0;
+  // (a sale the diary hasn't seen yet is recorded first; unreadable, nothing older than now is shown)
+  const since = (await memoryForOwner(id, account).catch(() => null))?.ownerSince ?? Date.now();
   return NextResponse.json({ day, letter: letter && (letter.at ?? 0) >= since ? letter : null, past: past.filter((l) => l.day !== day && (l.at ?? 0) >= since) }, { headers: { "Cache-Control": "private, no-store" } });
 }

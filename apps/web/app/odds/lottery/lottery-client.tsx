@@ -40,8 +40,9 @@ export function LotteryClient({ initial, contract }: { initial: LotteryPublic | 
     const r = await fetch(`/api/lottery${q}`, { cache: "no-store" }).then((x) => (x.ok ? x.json() : null)).catch(() => null);
     if (r) setSt(r as State);
   }, [wallet.account]);
-  // every 12 s; every 3 s from the close of sales until the draw is on chain, so the wheel lands promptly
-  const waiting = !!st?.live && !!st.current && !st.current.drawn && BigInt(st.current.tickets) > 0n && Date.now() >= Number(BigInt(st.current.closes_at) / 1_000_000n) - 60_000;
+  // every 12 s; every 3 s from a minute before the draw time until the draw is on chain, so the wheel lands promptly
+  const now = useNow(15_000);
+  const waiting = !!st?.live && !!st.current && !st.current.drawn && BigInt(st.current.tickets) > 0n && now >= Number(BigInt(st.current.draw_at) / 1_000_000n) - 60_000;
   useEffect(() => { void refresh(); const h = setInterval(() => void refresh(), waiting ? 3_000 : 12_000); return () => clearInterval(h); }, [refresh, waiting]);
 
   if (!st) return <main className="lt"><section className="lt-card"><h1 className="lt-h2">The lottery can&apos;t be read right now</h1><p className="lt-muted">NEAR didn&apos;t answer. This page tries again on its own.</p></section></main>;
@@ -61,7 +62,7 @@ function Live({ st, contract, wallet, refresh }: { st: Live & State; contract: s
   const reveal = last ? <Reveal key={last.week} week={last} pets={st.pets} contract={contract} won={st.won} wallet={wallet} refresh={refresh} /> : null;
   return (
     <main className="lt">
-      <Hero pot={cur ? cur.pot : st.cfg.carry} closesAt={closesAt} drawAt={cur ? ms(cur.draw_at) : null} price={cur?.price ?? st.cfg.next_price} />
+      <Hero pot={cur ? cur.pot : st.cfg.carry} closesAt={closesAt} drawAt={cur ? ms(cur.draw_at) : null} price={cur?.price ?? st.cfg.next_price} drawn={!!cur?.drawn} none={!!cur && BigInt(cur.tickets) === 0n} />
       {!cur && <Strip>This week opens within the hour: the contract reads every pet first, then tickets sell until Saturday 18:00 UTC.</Strip>}
       {cur?.opening && <Strip>The contract is reading this week&apos;s pets. Tickets sell in a moment.</Strip>}
       {cur && !open && !cur.opening && !cur.drawn && BigInt(cur.tickets) === 0n && <Strip>Sales closed with no tickets sold this week, so there is nothing to draw. The next week opens Monday 00:00 UTC.</Strip>}
@@ -69,8 +70,8 @@ function Live({ st, contract, wallet, refresh }: { st: Live & State; contract: s
       {!open && reveal}
       {cur && cur.entrants.length > 0 && (
         <section className="lt-grid">
-          <Board week={cur} pets={st.pets} pick={pick} onPick={(id) => { setPick(id); if (window.matchMedia("(max-width: 900px)").matches) document.getElementById("lt-buy-h")?.scrollIntoView({ behavior: "smooth", block: "start" }); }} />
-          <Buy week={cur} pets={st.pets} pick={pick ?? cur.entrants[0][0]} onPick={setPick} open={open} contract={contract} wallet={wallet} mine={st.mine ?? []} refresh={refresh} />
+          <Board week={cur} pets={st.pets} open={open} pick={pick} onPick={(id) => { setPick(id); if (window.matchMedia("(max-width: 900px)").matches) document.getElementById("lt-buy-h")?.scrollIntoView({ behavior: "smooth", block: "start" }); }} />
+          <Buy week={cur} pets={st.pets} pick={pick ?? cur.entrants[0][0]} onPick={setPick} open={open} opening={cur.opening} contract={contract} wallet={wallet} mine={st.mine ?? []} refresh={refresh} />
         </section>
       )}
       {open && reveal}
@@ -84,14 +85,14 @@ function Strip({ children }: { children: React.ReactNode }) {
   return <p className="lt-strip" role="status">{children}</p>;
 }
 
-function Hero({ pot, closesAt, drawAt = null, price }: { pot: string | null; closesAt: number | null; drawAt?: number | null; price: string | null }) {
+function Hero({ pot, closesAt, drawAt = null, price, drawn = false, none = false }: { pot: string | null; closesAt: number | null; drawAt?: number | null; price: string | null; drawn?: boolean; none?: boolean }) {
   const now = useNow();
   return (
     <section className="lt-hero">
       <div className="lt-hero__text">
         <span className="lt-eyebrow">Kibble Odds · Lottery</span>
         <h1>The weekly pet lottery</h1>
-        <p>Buy tickets on the pets you like. On Saturday NEAR&apos;s block randomness draws one pet, every pet with the same chance, and its tickets share 90% of the pot.</p>
+        <p>Buy tickets on the pets you like. After sales close on Saturday, NEAR&apos;s block randomness draws one pet, every pet with the same chance, and its tickets share the pot: 90% of the week&apos;s sales plus any rollover.</p>
       </div>
       <div className="lt-hero__art">
         {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -99,7 +100,7 @@ function Hero({ pot, closesAt, drawAt = null, price }: { pot: string | null; clo
       </div>
       <div className="lt-chips">
         <div className="lt-chip lt-chip--pot"><span>Pot</span><b>{pot === null ? "–" : `${near(pot)} NEAR`}</b></div>
-        <div className="lt-chip lt-chip--draw"><span>{closesAt !== null && now < closesAt ? "Sales close" : "Draw"}</span><b>{closesAt === null ? "Saturdays" : now < closesAt ? `in ${left(closesAt, now)}` : drawAt !== null && now < drawAt ? `in ${left(drawAt, now)}` : "now"}</b></div>
+        <div className="lt-chip lt-chip--draw"><span>{closesAt !== null && now < closesAt ? "Sales close" : "Draw"}</span><b>{closesAt === null ? "Saturdays" : now < closesAt ? `in ${left(closesAt, now)}` : drawn ? "Drawn" : none ? "No draw: no tickets" : drawAt !== null && now < drawAt ? `in ${left(drawAt, now)}` : "now"}</b></div>
         <div className="lt-chip lt-chip--price"><span>1 ticket</span><b>{price === null ? "1 NEAR" : `${near(price)} NEAR`}</b></div>
       </div>
     </section>
@@ -107,7 +108,9 @@ function Hero({ pot, closesAt, drawAt = null, price }: { pot: string | null; clo
 }
 
 /** The payout table (design B): every pet in the draw, its tickets, and what a ticket pays if it is drawn now. */
-function Board({ week, pets, pick, onPick }: { week: LotteryWeek; pets: Record<string, LotteryPetCard>; pick: string | null; onPick: (id: string) => void }) {
+function Board({ week, pets, pick, onPick, open }: { week: LotteryWeek; pets: Record<string, LotteryPetCard>; pick: string | null; onPick: (id: string) => void; open: boolean }) {
+  // "if drawn now" only while tickets sell; after the close the payouts are final, and after the draw only one pays
+  const when = week.drawn ? "if it was drawn" : open ? "if drawn now" : "if drawn";
   const [sort, setSort] = useState<"payout" | "popular">("payout");
   const pot = BigInt(week.pot), total = BigInt(week.tickets);
   const rows = useMemo(() => {
@@ -120,20 +123,20 @@ function Board({ week, pets, pick, onPick }: { week: LotteryWeek; pets: Record<s
       <div className="lt-board__head">
         <div>
           <h2 id="lt-board-h" className="lt-h2">This week&apos;s pets</h2>
-          <p className="lt-muted lt-small">{n} pets in the draw, each with the same 1 in {n} chance: buying tickets on a pet never makes it likelier to be drawn. {total.toString()} ticket{total === 1n ? "" : "s"} sold. A pet with few tickets pays more per ticket if it is drawn; the payouts move as tickets sell, until Saturday 18:00 UTC.</p>
+          <p className="lt-muted lt-small">{n} pets in the draw, each with the same 1 in {n} chance: buying tickets on a pet never makes it likelier to be drawn. {total.toString()} ticket{total === 1n ? "" : "s"} sold. A pet with few tickets pays more per ticket if it is drawn; {open ? " the payouts move as tickets sell, until Saturday 18:00 UTC." : " sales are closed, so these are final."}</p>
         </div>
         <div className="lt-seg" role="group" aria-label="Sort">
           <button type="button" aria-pressed={sort === "payout"} onClick={() => setSort("payout")}>Biggest payout</button>
           <button type="button" aria-pressed={sort === "popular"} onClick={() => setSort("popular")}>Most popular</button>
         </div>
       </div>
-      <div className="lt-row lt-row--head" aria-hidden="true"><span>Pet</span><span>Tickets</span><span>Share of tickets</span><span>Pays per ticket if drawn now</span></div>
+      <div className="lt-row lt-row--head" aria-hidden="true"><span>Pet</span><span>Tickets</span><span>Share of tickets</span><span>Pays per ticket {when}</span></div>
       <ul className="lt-table" aria-label="Tickets and payouts per pet: pick one to buy">
         {rows.map((r) => {
           const p = pets[r.id];
           const share = total > 0n ? Number((r.t * 1000n) / total) / 10 : 0;
           return (
-            <li key={r.id}><button type="button" className={`lt-row${pick === r.id ? " is-on" : ""}`} onClick={() => onPick(r.id)} aria-pressed={pick === r.id} aria-label={`${p?.name ?? `Pet #${r.id}`}: ${r.t} tickets, ${r.pay === null ? "no ticket yet" : `${near(r.pay)} NEAR per ticket if drawn now`}`}>
+            <li key={r.id}><button type="button" className={`lt-row${pick === r.id ? " is-on" : ""}`} onClick={() => onPick(r.id)} aria-pressed={pick === r.id} aria-label={`${p?.name ?? `Pet #${r.id}`}: ${r.t} tickets, ${r.pay === null ? "no ticket yet" : `${near(r.pay)} NEAR per ticket ${when}`}`}>
               <span className="lt-pet">{p?.img ? /* eslint-disable-next-line @next/next/no-img-element */ <img src={p.img} alt="" width={40} height={40} loading="lazy" /> : <i aria-hidden="true">🐾</i>}<b>{p?.name ?? `Pet #${r.id}`}</b><small>#{r.id}</small></span>
               <span className="lt-num">{r.t.toString()}</span>
               <span className="lt-bar"><i style={{ width: `${Math.min(100, share)}%` }} /><small>{share.toFixed(1)}%</small></span>
@@ -147,8 +150,10 @@ function Board({ week, pets, pick, onPick }: { week: LotteryWeek; pets: Record<s
 }
 
 /** The side panel (design A): choose how many, see the total and the estimate, buy in one wallet approval. */
-function Buy({ week, pets, pick, onPick, open, contract, wallet, mine, refresh }: { week: LotteryWeek; pets: Record<string, LotteryPetCard>; pick: string; onPick: (id: string) => void; open: boolean; contract: string; wallet: ReturnType<typeof useWallet>; mine: Array<[string, string]>; refresh: () => Promise<void> }) {
+function Buy({ week, pets, pick, onPick, open, opening = false, contract, wallet, mine, refresh }: { week: LotteryWeek; pets: Record<string, LotteryPetCard>; pick: string; onPick: (id: string) => void; open: boolean; opening?: boolean; contract: string; wallet: ReturnType<typeof useWallet>; mine: Array<[string, string]>; refresh: () => Promise<void> }) {
   const [n, setN] = useState(1);
+  // what the box shows: it may be empty while typing; the count itself stays 1 to 1000
+  const [typed, setTyped] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<{ tone: "ok" | "bad"; text: string } | null>(null);
   const p = pets[pick];
@@ -180,14 +185,14 @@ function Buy({ week, pets, pick, onPick, open, contract, wallet, mine, refresh }
         {week.entrants.map(([id]) => <option key={id} value={id}>{pets[id]?.name ?? `Pet #${id}`} (#{id})</option>)}
       </select>
       <div className="lt-step" role="group" aria-label="How many tickets">
-        <button type="button" aria-label="One fewer" onClick={() => setN((x) => Math.max(1, x - 1))} disabled={n <= 1}>−</button>
-        <input aria-label="Tickets" inputMode="numeric" value={n} onChange={(e) => { const v = parseInt(e.target.value.replace(/\D/g, "") || "1", 10); setN(Math.min(1000, Math.max(1, v))); }} />
-        <button type="button" aria-label="One more" onClick={() => setN((x) => Math.min(1000, x + 1))} disabled={n >= 1000}>+</button>
+        <button type="button" aria-label="One fewer" onClick={() => { setTyped(null); setN((x) => Math.max(1, x - 1)); }} disabled={n <= 1}>−</button>
+        <input aria-label="Tickets" inputMode="numeric" value={typed ?? n} onBlur={() => setTyped(null)} onChange={(e) => { const t = e.target.value.replace(/\D/g, "").slice(0, 4); setTyped(t); if (t) setN(Math.min(1000, Math.max(1, parseInt(t, 10)))); }} />
+        <button type="button" aria-label="One more" onClick={() => { setTyped(null); setN((x) => Math.min(1000, x + 1)); }} disabled={n >= 1000}>+</button>
       </div>
-      <div className="lt-quick" role="group" aria-label="Quick amounts">{[1, 5, 10].map((q) => <button key={q} type="button" aria-pressed={n === q} onClick={() => setN(q)}>{q}</button>)}</div>
+      <div className="lt-quick" role="group" aria-label="Quick amounts">{[1, 5, 10].map((q) => <button key={q} type="button" aria-pressed={n === q} onClick={() => { setTyped(null); setN(q); }}>{q}</button>)}</div>
       <div className="lt-total"><span>Total</span><b>Pay {near(cost)} NEAR</b></div>
       <p className="lt-est">If {p?.name ?? "this pet"} is drawn, about <b>{near(est)} NEAR</b> back, if nobody else buys on it. More tickets on it share the same pot.</p>
-      <button type="button" className="kb-btn kb-btn--primary lt-go" onClick={() => void buy()} disabled={busy || !open}>{!open ? "Sales are closed" : busy ? "Confirm in your wallet…" : wallet.account ? `Buy ${n} ticket${n === 1 ? "" : "s"}` : "Connect a wallet to buy"}</button>
+      <button type="button" className="kb-btn kb-btn--primary lt-go" onClick={() => void buy()} disabled={busy || !open}>{opening ? "Tickets sell in a moment" : !open ? "Sales are closed" : busy ? "Confirm in your wallet…" : wallet.account ? `Buy ${n} ticket${n === 1 ? "" : "s"}` : "Connect a wallet to buy"}</button>
       {msg && <p className={msg.tone === "bad" ? "lt-small lt-err" : "lt-small lt-ok"} role="status">{msg.text}</p>}
       <p className="lt-small lt-muted">Paid straight to <a href={`${EX}/address/${contract}`} target="_blank" rel="noreferrer">{contract}</a>, which holds the pot; only winners can be paid from it. 10% of sales is Kibble&apos;s fee.</p>
       {mine.length > 0 && <div className="lt-mine"><span className="lt-small lt-muted">Your tickets this week</span>{mine.map(([id, t]) => <span key={id} className="lt-pill">{pets[id]?.name ?? `#${id}`} × {t}</span>)}</div>}
@@ -266,6 +271,7 @@ function Winner({ week, name, contract, won, wallet, refresh, onReplay }: { week
   const wn = weekLabel(Number(BigInt(week.week)));
   const [check, setCheck] = useState<null | "busy" | { ok: boolean; rows: Array<[string, boolean]> }>(null);
   const [claiming, setClaiming] = useState(false);
+  const [claimErr, setClaimErr] = useState<string | null>(null);
   const mine = won?.find((x) => x.week === week.week);
   const run = async () => {
     setCheck("busy");
@@ -288,8 +294,8 @@ function Winner({ week, name, contract, won, wallet, refresh, onReplay }: { week
     }
   };
   const claim = async () => {
-    setClaiming(true);
-    try { await wallet.call(contract, "claim", { week: week.week }, "0", "30000000000000"); await refresh(); } catch { /* the server pays winners anyway */ } finally { setClaiming(false); }
+    setClaiming(true); setClaimErr(null);
+    try { await wallet.call(contract, "claim", { week: week.week }, "0", "30000000000000"); await refresh(); } catch (e) { setClaimErr(`${describeTxError(e)} The server still sends it within the hour.`); } finally { setClaiming(false); }
   };
   const winners = BigInt(d.winning_tickets);
   return (
@@ -298,6 +304,7 @@ function Winner({ week, name, contract, won, wallet, refresh, onReplay }: { week
       <h2 id="lt-reveal-h" className="lt-big">{name} wins {wn}!</h2>
       <p className="lt-split">{winners > 0n ? <>{winners.toString()} ticket{winners === 1n ? "" : "s"} share <b>{near(d.prize)} NEAR</b>: <b>{near(d.share)} NEAR</b> each</> : <>Nobody held {name}: <b>{near(d.carry_out)} NEAR</b> rolled into the next pot</>}</p>
       {mine && <p className="lt-ok">You won {near(mine.amount)} NEAR on {mine.tickets} ticket{mine.tickets === "1" ? "" : "s"}. {mine.paid ? "It's in your wallet." : <>It&apos;s sent within the hour, or <button type="button" className="lt-link" onClick={() => void claim()} disabled={claiming}>claim it now</button>.</>}</p>}
+      {claimErr && <p className="lt-small lt-err" role="status">{claimErr}</p>}
       <p className="lt-small lt-muted">Picked by the randomness of NEAR block <a href={`${EX}/blocks/${d.block}`} target="_blank" rel="noreferrer">{Number(d.block).toLocaleString("en-US")}</a>, made after sales closed: nobody could know it while tickets sold, and a pet&apos;s level or tickets don&apos;t change its chance. The wheel only shows the result.</p>
       <div className="lt-row-actions"><button type="button" className="kb-btn kb-btn--secondary kb-btn--sm" onClick={onReplay}>Watch the draw again</button></div>
       <details className="lt-receipt">
@@ -337,7 +344,7 @@ function Rules() {
       <h2 id="lt-rules-h" className="lt-h3">How it works</h2>
       <ol>
         <li><b>Monday 00:00 UTC</b> the week opens: the contract reads every pet from the pets contract and fixes them and the ticket price on chain.</li>
-        <li><b>All week</b> buy tickets on any pet, as many as you like. Every NEAR goes into the pot.</li>
+        <li><b>All week</b> buy tickets on any pet, as many as you like. 90% of every ticket goes into the pot; 10% is Kibble&apos;s fee.</li>
         <li><b>Saturday 18:00 UTC</b> sales close. At the draw time fixed when the week opened (an hour later unless set otherwise), anyone can call the draw, and that block&apos;s random seed picks one pet, each with the same chance, whatever its level or tickets.</li>
         <li><b>The pick is pure chance.</b> Every pet has the same chance, whatever its level and however many tickets it has: lots of tickets on a pet don&apos;t make it likelier to win, they only split its prize more ways.</li>
         <li><b>The drawn pet&apos;s tickets</b> share 90% of the week&apos;s sales, plus any rollover, equally per ticket. 10% of every week&apos;s sales is Kibble&apos;s fee, fixed in the contract and taken at every draw. Nobody on the drawn pet: the 90% rolls into next week&apos;s pot (with no second fee on it).</li>

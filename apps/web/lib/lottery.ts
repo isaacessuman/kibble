@@ -3,6 +3,7 @@ import { InMemoryKeyStore, Near } from "near-kit";
 import { BRAIN, cached, forget, getPetView, near, type PetView } from "./near";
 import { wornMap } from "./looks";
 import { signerNetwork, signerRetry } from "./rpc-net";
+import { getDoc, putDoc } from "./db";
 import { salesCloseMs, weekOf } from "./lottery-math";
 
 /* The weekly pet lottery (Isaac, 4 Nov): reads of lottery.kibble.near for the page, and the hourly step
@@ -83,19 +84,27 @@ export async function lotteryTick(now = Date.now()): Promise<Record<string, unkn
   const brain = brainForLottery();
   if (!brain) return { skipped: "BRAIN_LOTTERY_KEY is not set" };
   const done: Record<string, unknown> = {};
+  let failures = 0;
   const w = weekOf(now);
   const call = async (method: string, args: Record<string, unknown>, gas: `${number} Tgas`) => {
     try {
-      await brain.call(LOTTERY, method, args, { gas });
-      return "ok";
+      // pay's transfer can fail and its callback then answers false: the share stays owed, so say so
+      const out = (await brain.call(LOTTERY, method, args, { gas })) as { status?: { SuccessValue?: string } } | undefined;
+      const v = out?.status?.SuccessValue;
+      if (!v || Buffer.from(v, "base64").toString() !== "false") return "ok";
+      failures++;
+      return "the transfer failed; the share stays owed";
     } catch (e) {
+      failures++;
       return (e instanceof Error ? e.message : String(e)).slice(0, 160);
     }
   };
-  const cur = await lotteryWeek(w);
+  // a failed read (an RPC blip) skips that part of the step rather than ending the whole tick
+  const miss = (what: string) => (e: unknown) => { failures++; done[`read ${what}`] = (e instanceof Error ? e.message : String(e)).slice(0, 160); return undefined; };
+  const cur = await lotteryWeek(w).catch(miss(`week ${w}`));
   // open the week (Monday, or as soon as the step runs), never once its sales have closed: each call reads
   // one page of 20 pets, so it is called until the week is open
-  if ((!cur || cur.opening) && now < salesCloseMs(w)) {
+  if (cur !== undefined && (!cur || cur.opening) && now < salesCloseMs(w)) {
     for (let i = 0; i < 60; i++) {
       const r = await call("open_week", {}, "200 Tgas");
       forget(`lottery:week:${w}`);
@@ -106,7 +115,8 @@ export async function lotteryTick(now = Date.now()): Promise<Record<string, unkn
   }
   // the earliest week to draw: from next_draw up to last week, the first that sold
   for (let x = Number(cfg.next_draw); x < w; x++) {
-    const wk = await lotteryWeek(x);
+    const wk = await lotteryWeek(x).catch(miss(`week ${x}`));
+    if (wk === undefined) break;
     if (!wk || BigInt(wk.tickets) === 0n || wk.drawn) continue;
     done[`draw ${x}`] = await call("draw", { week: String(x) }, "150 Tgas");
     break;
@@ -118,26 +128,36 @@ export async function lotteryTick(now = Date.now()): Promise<Record<string, unkn
   let paid = 0;
   for (const x of [w, w - 1, w - 2, w - 3]) {
     forget(`lottery:week:${x}`);
-    const wk = await lotteryWeek(x);
+    const wk = await lotteryWeek(x).catch(miss(`week ${x}`));
     const d = wk?.drawn;
     if (!d || BigInt(d.share) === 0n) continue;
     for (let from = 0; ; from += 200) {
-      const page = (await buyersPage(x, d.pet, from)) ?? [];
+      const page = (await buyersPage(x, d.pet, from).catch(miss(`buyers ${x}`))) ?? [];
       for (const [account] of page) {
-        const p = await payoutOf(x, account);
+        const p = await payoutOf(x, account).catch(miss(`payout ${x} ${account}`));
         if (!p || p.paid || BigInt(p.amount) === 0n) continue;
+        // a winner whose transfer keeps failing (a deleted account) is tried three times, then once a day,
+        // so it doesn't cost the brain gas every tick; anyone can still call pay for it
+        const tk = `lottery-pay-tries:${x}:${account}`;
+        const tries = await getDoc<{ n: number; at: number }>(tk).catch(() => null);
+        if (tries && tries.n >= 3 && now - tries.at < 86_400_000) continue;
         const r = await call("pay", { week: String(x), account }, "30 Tgas");
         if (r === "ok") paid++;
-        else done[`pay ${x} ${account}`] = r;
+        else {
+          done[`pay ${x} ${account}`] = r;
+          await putDoc(tk, "misc", { n: (tries?.n ?? 0) + 1, at: now }).catch(() => undefined);
+        }
       }
       if (page.length < 200) break;
     }
   }
   if (paid) done.paid = paid;
   forget("lottery:config");
-  const after = await lotteryConfig();
+  const after = await lotteryConfig().catch(miss("config"));
   // the contract keeps 1 NEAR beyond storage and what it owes (RESERVE): only more than that can go
   if (after && BigInt(after.fees_owed) > 0n && BigInt(after.spare) > 10n ** 24n) done.fees = await call("withdraw_fees", {}, "30 Tgas");
   forget("lottery:config");
+  // the control room (app/api/town/hunger) marks a step red on a "… failed: …" line
+  if (failures) done.problem = `lottery failed: ${failures} call${failures === 1 ? "" : "s"} or read${failures === 1 ? "" : "s"} went wrong`;
   return Object.keys(done).length ? done : { idle: true };
 }

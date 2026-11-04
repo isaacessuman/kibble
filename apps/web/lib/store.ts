@@ -2,7 +2,7 @@ import "server-only";
 import { scrubPatterns } from "./privacy-filter";
 import { memoryPublic as kitMemoryPublic, memoryRootOf as kitMemoryRoot } from "kibble-kit";
 import { getDoc, putDoc, releaseLease, takeLease } from "./db";
-import type { PetView } from "./near";
+import { getPetView, type PetView } from "./near";
 
 /* Message memory and the diary live off-chain; their hash is committed on-chain as memory_root.
    The diary is what makes a pet feel alive: it knows who fed it, who it beat, what it earned. */
@@ -126,7 +126,8 @@ export async function addEvent(petId: string, event: PetEvent, view?: PetView, o
     if (!m.snapshot && view) m.events.push(...firstLook(view, Date.now()));
     m.events.push(event);
     if (m.events.length > MAX_EVENTS) m.events = m.events.slice(-MAX_EVENTS);
-    if (view) m.snapshot = snapshotOf(view, owner ?? m.snapshot?.owner ?? "");
+    // an empty owner (the birth line) never blanks a known one: a blank owner hides the next sale
+    if (view) m.snapshot = snapshotOf(view, owner || m.snapshot?.owner || "");
     return saveEventsOnly(petId, m);
   };
   return withMemoryLease(petId, 25_000, write, write);
@@ -141,7 +142,7 @@ export async function syncEvents(petId: string, view: PetView, owner: string, he
   // most looks find nothing new: those only read, without touching the lease
   const peek = await loadMemory(petId);
   const s = peek.snapshot;
-  const moved = !s || view.jobs_done > s.jobs_done || view.duel_wins > s.duel_wins || view.duel_losses > s.duel_losses || view.level > s.level || (owner && s.owner && owner !== s.owner) || s.balance !== money(view);
+  const moved = !s || view.jobs_done > s.jobs_done || view.duel_wins > s.duel_wins || view.duel_losses > s.duel_losses || view.level > s.level || (owner && s.owner && owner !== s.owner) || (owner && !s.owner) || s.balance !== money(view);
   if (!moved) return peek;
   return withMemoryLease(petId, 3_000, () => syncNow(petId, view, owner), async () => peek);
 }
@@ -181,11 +182,24 @@ async function syncNow(petId: string, view: PetView, owner: string): Promise<Pet
     if (m.events.length > MAX_EVENTS) m.events = m.events.slice(-MAX_EVENTS);
     m.snapshot = snapshotOf(view, owner);
     return saveEventsOnly(petId, m);
-  } else if (s.balance !== money(view)) {
-    m.snapshot = snapshotOf(view, owner);
+  } else if (s.balance !== money(view) || (owner && !s.owner)) {
+    m.snapshot = snapshotOf(view, owner || s.owner);
     return saveEventsOnly(petId, m);
   }
   return m;
+}
+
+/** The memory as its current owner may read it (history, letter, prove). `owner` is the account that
+    requireOwner just checked on chain. When the diary last saw someone else own the pet, the sale is recorded
+    first (ownerSince moves on), so a buyer never reads the old owner's chats; if a thought holds the memory
+    and the sale can't be written yet, nothing from before now is shown (5 Nov scan). */
+export async function memoryForOwner(petId: string, owner: string): Promise<PetMemory> {
+  const m = await loadMemory(petId);
+  if (!m.snapshot?.owner || m.snapshot.owner === owner) return m;
+  const view = await getPetView(petId).catch(() => null);
+  const synced = view ? await syncEvents(petId, view, owner) : m;
+  if (synced.snapshot?.owner === owner) return synced;
+  return { ...synced, ownerSince: Date.now(), summary: "", ownerName: undefined };
 }
 
 /** Teach a trick: a name and the phrase the pet performs. Up to eight; a repeated name replaces. */

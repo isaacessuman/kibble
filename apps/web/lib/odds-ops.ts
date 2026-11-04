@@ -16,7 +16,7 @@ import { duelIdFromOutcome } from "./guard-rules";
 import { deleteDoc, getDoc, insertDoc, putDoc, releaseLease, takeLease } from "./db";
 import { sendTelegram } from "./telegram";
 import { poolMode } from "./odds";
-import { DUEL_B, RIDDLE_B, SEASON_B, takesOpening, type Opening, tournamentB, book, clarify, marketForDuel, finalize, live, markets, notesStrict, openDuelMarket, openRiddleMarket, takesDraw, riddleSeal2, riddleSeal3, openSeasonMarket, openTournamentMarket, payPet, resolveDuel, refereeOf, heldBond, releaseBond, resolveRiddleSigned, resolveRiddlePanel, resolveTournament, commitRiddle as commitOnChain, sealHeld, sealRiddle, signedMode, upgrade10, judgesReady, voidStale, ODDS, type Market } from "./odds";
+import { DUEL_B, RIDDLE_B, SEASON_B, takesOpening, type Opening, tournamentB, book, clarify, marketForDuel, marketForDuelStrict, finalize, live, markets, notesStrict, openDuelMarket, openRiddleMarket, takesDraw, riddleSeal2, riddleSeal3, openSeasonMarket, openTournamentMarket, payPet, resolveDuel, refereeOf, heldBond, releaseBond, resolveRiddleSigned, resolveRiddlePanel, resolveTournament, commitRiddle as commitOnChain, sealHeld, sealRiddle, signedMode, upgrade10, judgesReady, voidStale, ODDS, type Market } from "./odds";
 import { signedPetAnswer, signedRiddleVerdict, type AnswerProof, type RiddleProof, type SignedRiddleVerdict } from "./referee";
 import { askPanel } from "./signed-match";
 import { bracketPools, commitPending, drawBracketRiddles, dropBracketPools, dropBracketRiddles, tournamentMarketOf, tournamentOf, weekMarket, weekOf } from "./tournament";
@@ -297,6 +297,16 @@ async function resumeFeatured(mark: string, had: Slot, bell: number, now: number
     // gone (its stake never locked) or ended before a market opened: the slot is free again
     if (!(await marketForDuel(id).catch(() => null))) await deleteDoc(mark).catch(() => undefined);
     return `featured: duel #${id} is ${d?.status ?? "gone"}`;
+  }
+  if (d?.status === "accepted") {
+    // accepted before any market opened (an auto-accept while a pass was cut off): its riddle draw was never
+    // held, so anyone could draw it and know the result; no market opens on it, and the slot is free (4 Nov scan)
+    const m = await marketForDuelStrict(id).catch(() => undefined);
+    if (m === undefined) return `featured: duel #${id} is accepted; its market can't be read right now`;
+    if (m === null) {
+      await deleteDoc(mark).catch(() => undefined);
+      return `featured: duel #${id} was accepted before its market opened, so it runs as a plain duel; the slot is free`;
+    }
   }
   return openFeatured(mark, had, id, bell, now, fs, d?.status === "accepted");
 }

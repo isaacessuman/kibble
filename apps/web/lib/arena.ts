@@ -884,10 +884,9 @@ async function finishDelivery(job: Job, p: PendingDelivery): Promise<JobText> {
   await putDoc(`job-${job.id}`, "job", rec);
   await deleteDoc(deliveryKey(job.id)).catch(() => undefined);
   if (job.assigned) {
-    // the diary is public: the brief and the answer lose any personal details on the way in
-    const { petNames, scrubPersonal } = await import("./privacy-filter");
-    const [b, o] = await scrubPersonal([brief.brief.slice(0, 120), p.output.slice(0, 160)], await petNames().catch(() => []));
-    await addEvent(job.assigned, { kind: "job", at: Date.now(), text: `You did a "${jobLabel(p.kind).toLowerCase()}" job for ${job.poster}. The brief: "${b}". You answered: "${o}". Payment comes if they accept.`, ref: `job-${job.id}` });
+    // the diary is public and feeds the pet's later prompts: a stranger's brief and the answer stay out of
+    // it, only a neutral line goes in (as /api/hire does since 3 Nov)
+    await addEvent(job.assigned, { kind: "job", at: Date.now(), text: `You did a "${jobLabel(p.kind).toLowerCase()}" job for ${job.poster.split(".")[0]}. Payment comes if they accept.`, ref: `job-${job.id}` });
   }
   return rec;
 }
