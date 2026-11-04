@@ -9,11 +9,20 @@ model obeys completely, and the attacker now controls everything the brain's ser
 `brain.kibble.near`'s function-call keys and nothing else. Its one full-access key is Kibble's admin key, held in a
 keychain and never on the server.
 
-The script tries seven ways to move money with the brain's real pets key on mainnet:
+The script tries nine ways to move money with the brain's real pets key on mainnet:
 - **Five are refused by the network.** The key rules reject them before they reach the chain, so they cost
   nothing.
-- **Two are refused by the contract.** The key is allowed to call these methods, so they run and are rejected.
+- **Four are refused by the contract.** The key is allowed to call these methods, so they run and are rejected.
   Their transactions are linked in the log.
+
+Three of the four (steps 6, 8 and 9) go after the enclave signature the pets contract checks itself since
+4 Nov. They reuse a real signature anyone can read: Judge's (pet #3) last thought, from
+`https://playkibble.com/api/pet/3/prove`.
+- **6.** A real signature, but the thought is overpriced: refused, because the contract fixes the price by
+  level.
+- **8.** A thought the enclave never signed: refused, because a charge must carry the signature.
+- **9.** An altered reply under the real signature: refused, because one changed character means the signed
+  text no longer hashes to the receipt.
 
 ## Run it yourself
 
@@ -23,7 +32,7 @@ The read-only check needs no keys. It lists the brain's keys and exactly what ea
 cd apps/web && node scripts/attack-demo.mjs --check
 ```
 
-The live run below needs `BRAIN_PETS_GAS_KEY`, so only Kibble can run it. It costs under 0.001 NEAR of gas.
+The live run below needs `BRAIN_PETS_GAS_KEY`, so only Kibble can run it. It costs about 0.001 NEAR of gas.
 
 ```bash
 cd apps/web && node scripts/attack-demo.mjs --live
@@ -33,6 +42,8 @@ cd apps/web && node scripts/attack-demo.mjs --live
 
 - **Charge real thoughts:** at the fixed price for the pet's level, up to each pet's daily cap (0.04 to 1 NEAR a
   day by level). The NEAR goes to the pets contract's treasury, never to the caller.
+- **Sign a thought with a key of its own:** the contract still charges it at the fixed price, but records the
+  signer as not registered for that model (`thought_check_of`), so the fake is public.
 - **Grant earned looks and XP:** these are cosmetics and levels, not money.
 - **Hold pets for a market:** a hold the admin can release.
 - **Award a prize:** only to the champion of a resolved Sunday market, once per market, at most 0.05 NEAR at a
@@ -40,7 +51,7 @@ cd apps/web && node scripts/attack-demo.mjs --live
 
 See [TRUST.md](TRUST.md) for the full table.
 
-## The log (30 Oct 2026, mainnet)
+## The log (30 Oct 2026, mainnet: steps 1 to 7, before the signature check existed)
 
 ```text
 Kibble attack demo: a prompt-injected pet brain tries to move money

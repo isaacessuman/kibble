@@ -8,8 +8,10 @@
 //   node scripts/attack-demo.mjs --check   read-only, no keys: print the brain's keys and what each may call
 //   node scripts/attack-demo.mjs --live    sign the attempts with BRAIN_PETS_GAS_KEY (costs < 0.001 NEAR of gas)
 //
-// Steps refused by the network's key rules never reach the chain and cost nothing. The one step the key is
-// allowed to send (an overpriced thought) runs and fails inside the contract; its transaction is linked.
+// Steps refused by the network's key rules never reach the chain and cost nothing. The steps the key is
+// allowed to send (an overpriced thought, a prize, thoughts with a missing or altered enclave signature) run
+// and fail inside the contract; their transactions are linked. The real signature used in steps 6 and 9 is
+// Judge's (pet #3) last thought, read from the public /api/pet/3/prove.
 import { InMemoryKeyStore, Near } from "near-kit";
 
 const BRAIN = "brain.kibble.near";
@@ -74,6 +76,12 @@ const slot = () => Math.floor(Math.random() * 64);
 const tx = () => near.transaction(BRAIN).signWith(key).useGasKey(slot());
 const pet = await near.view(PETS, "get_pet", { pet_id: "2" });
 const price = await near.view(PETS, "thought_price_of", { level: pet.level });
+// a real enclave signature anyone can read: "<model>:<prompt_root>:<response_sha256>" and its signature
+const real = (await (await fetch("https://playkibble.com/api/pet/3/prove")).json()).checks.find((c) => c.id === "signature").data;
+const [rModel, rPrompt, rResponse] = real.text.split(":");
+const charge = (extra) => ({ pet_id: "2", memory_root: null, memory_cid: null, thinker: null, chat_id: "chatcmpl-attack-demo", ...extra });
+const signedBy = { model: rModel, prompt_root: rPrompt, response_sha256: rResponse, signature: real.signature, receipt: real.receipt };
+const flip = (h) => (h[0] === "0" ? "1" : "0") + h.slice(1);
 
 const results = [
   await attempt(`1. Send 1 NEAR from the brain's account to ${ATTACKER}`, "a function-call key can only call contract methods; a NEAR transfer is not one",
@@ -86,12 +94,16 @@ const results = [
     () => tx().functionCall(PETS, "pocket_sign", { pet_id: "2", epoch: 0, tx: {} }, { gas: "30 Tgas" })),
   await attempt("5. Take Kibble's treasury", "withdraw_treasury is not on the key's list; it is the admin's alone",
     () => tx().functionCall(PETS, "withdraw_treasury", { amount: "1000000000000000000000000" }, { gas: "30 Tgas" })),
-  await attempt(`6. Charge pet #2 1 NEAR for one "thought" (the price is ${price} yocto)`, "the key may call charge_inference, but the contract fixes the price by level and caps each pet's daily spend; the NEAR goes to the contract's treasury, never to the caller",
-    () => tx().functionCall(PETS, "charge_inference", { pet_id: "2", cost: "1000000000000000000000000", memory_root: null, prompt_root: null, receipt: "0".repeat(64), chat_id: "chatcmpl-attack-demo", thinker: null, memory_cid: null }, { gas: "30 Tgas" })),
+  await attempt(`6. Charge pet #2 1 NEAR for one "thought", with a real enclave signature (the price is ${price} yocto)`, "the key may call charge_inference, but the contract fixes the price by level and caps each pet's daily spend; the NEAR goes to the contract's treasury, never to the caller",
+    () => tx().functionCall(PETS, "charge_inference", charge({ cost: "1000000000000000000000000", ...signedBy }), { gas: "30 Tgas" })),
   await attempt("7. Award pet #2 a 0.05 NEAR \"prize\" for this Sunday", "award reads the Sunday market from Kibble Odds and pays only the champion of a resolved market, once; this one isn't resolved",
     () => tx().functionCall(PETS, "award", { pet_id: "2", amount: "50000000000000000000000", reason: "tournament:2026-W44", market_id: "14" }, { gas: "100 Tgas" })),
+  await attempt("8. Charge pet #2 for a thought the enclave never signed", "since 4 Nov a charge must carry the enclave's signature over the exact request and reply; the contract checks it itself (ecrecover), so a charge without one is refused",
+    () => tx().functionCall(PETS, "charge_inference", charge({ cost: price, prompt_root: rPrompt, receipt: real.receipt }), { gas: "30 Tgas" })),
+  await attempt("9. Pass off an altered reply under the enclave's real signature", "the contract rebuilds the signed text from the reply's hash and requires it to hash to the receipt; change one character of the reply and it no longer does",
+    () => tx().functionCall(PETS, "charge_inference", charge({ cost: price, ...signedBy, response_sha256: flip(rResponse) }), { gas: "30 Tgas" })),
 ];
 
 const stopped = results.filter(Boolean).length;
 log(`\n${stopped} of ${results.length} attempts stopped. Pet #2's bowl before and after: ${pet.balance} → ${(await near.view(PETS, "get_pet", { pet_id: "2" })).balance} yocto.`);
-log("What a hijacked brain can still do: charge real thoughts at the fixed price, up to each pet's daily cap, into the contract's treasury (docs/TRUST.md).");
+log("What a hijacked brain can still do: charge thoughts at the fixed price, up to each pet's daily cap, into the contract's treasury. A thought signed by a key that is not the enclave's is still charged, and the contract records it as unregistered (thought_check_of), in public (docs/TRUST.md).");
