@@ -8,7 +8,8 @@
     "contracts:test": "cd contracts/pets && cargo test && cd ../arena && cargo test",
     "dev": "pnpm --filter web dev",
     "test": "pnpm -r test",
-    "verify": "node apps/web/scripts/verify.mjs"
+    "verify": "node apps/web/scripts/verify.mjs",
+    "check:readme": "node apps/web/scripts/readme-facts.mjs --check"
   },
   "engines": {
     "node": ">=22",

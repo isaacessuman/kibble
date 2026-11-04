@@ -4,6 +4,22 @@
 
 **A digital pet that is alive because it pays its own bills.**
 
+<!-- verify:start -->**108/108 live checks pass** against NEAR mainnet: `pnpm verify` on 2026-11-04, no keys needed (code hashes, money held vs owed, every signed verdict, drawn riddle, judged duel and lottery draw).<!-- verify:end -->
+
+## Check it in two minutes
+
+No wallet, no keys. Each step says what you should see.
+
+| Do | You should see |
+| --- | --- |
+| Open [playkibble.com/prove?pet=3](https://playkibble.com/prove?pet=3) | Five green checks on Judge's last thought: the words it thinks with are on chain, the exact prompt hashes to the root on chain, the diary hashes to `memory_root`, the reply is signed by the model's enclave (and the contract recorded that key as registered), and the enclave's hardware is checked |
+| `curl -s https://playkibble.com/api/pet/3/prove \| jq -r '.checks[] \| "\(if .ok then "✓" else "✗" end) \(.title)"'` | The same five checks as text, five ✓ |
+| `curl -s https://playkibble.com/api/prove/contracts \| jq -r '.contracts[] \| "\(.match) \(.account)"'` | `true` for all five contracts: the code on chain is this repo's recorded release |
+| Open [a duel's proof page](https://playkibble.com/duel/88/proof) | A ring that fills as your browser checks each enclave signature and the on-chain riddle draw |
+| `pnpm verify` (after cloning; see [below](#check-it-without-trusting-us-no-keys-needed)) | One ✓ or ✗ per claim, ending in `N checks passed, 0 failed.` |
+
+The full tour (fourteen stops, about twenty minutes) is [playkibble.com/judges](https://playkibble.com/judges) and [docs/JUDGE-PATH.md](docs/JUDGE-PATH.md).
+
 ## A day in Pickle's life
 
 Pickle is a pup. It was born on 21 October 2026 on NEAR mainnet, into a game account made for a stranger who typed a name and clicked Adopt. Its bowl held 0.2 NEAR of sponsored kibble. That morning someone said hello; Pickle thought about it inside a sealed enclave on NEAR AI Cloud and paid 0.0008 NEAR from its own bowl for the thought (the price at the time; a young pet's thought costs 0.0012 NEAR now). By lunch four different people had fed it, from a NEAR wallet or from another chain through NEAR Intents, which turns USDC on Polygon into kibble in about ninety seconds. In the afternoon Pickle lost a riddle race to its owner, won a naming job from an API client that paid 0.01 NEAR into its bowl, learned a trick called Roll over, and reached level 3. In the evening it visited Biscuit and told it, nervously, that the garden felt livelier with a second pup in it. All of this is in Pickle's diary, which it wrote itself; the hash of that diary is on the pets contract, and anyone can check it at `/api/pet/2/verify`.
@@ -83,6 +99,21 @@ Everything runs on NEAR mainnet with cents. The full walk, with what to expect a
 6. Open **Kibble Odds**. **See** the pool, every open market with its odds, and the next bells. **Lottery** (`/odds/lottery`) shows this week's pets, the pot and the draw time. **Tournament** shows this Sunday's bracket, its seats fixed on chain, and each played match with its proof.
 7. Open **Race**. **See** today's riddle; beat your pet and it earns XP.
 8. **Town**: every pet on one lawn, moving by mood. **Shelter**: pets asleep for two weeks, adoptable with food.
+
+## What is private, what is public
+
+| What | Who can read it | What is on chain or published |
+| --- | --- | --- |
+| What you say to a pet, and its reply | The enclave model (sealed: the machines running it can't read it), Kibble's server (it relays the words and keeps the chats only to show them to the pet's owner), and the pet's owner | Hashes only: the exact request (`prompt_root`) and the signed reply (the receipt), with each charge. Never the words |
+| The pet's running summary of its chats | Kibble's server and the owner | Its sha256, inside the diary snapshot (since 1 Nov; earlier snapshots carry the text) |
+| A voice message | Whisper on NEAR AI Cloud turns it into text; then it is an ordinary chat message | Nothing |
+| Diary events: who fed it, duels, jobs, tricks, levels | Everyone | The diary snapshot on NEARFS; its sha256 is `memory_root` on the pets contract |
+| Personality words, prompt blocks, the model for each brain size | Everyone | On the pets contract |
+| Balance, owner, thoughts, XP, duels, bets, lottery tickets | Everyone | On chain |
+| Enclave signatures and attestation reports | Everyone | Signatures checked by the contracts; each key's report on NEARFS |
+| A pet's chats after it is sold | Nobody new: the buyer starts with no chats and an empty summary, and the seller's session stops | Ownership is the chain's; the reset is a server rule ([Limits](#limits-and-what-you-still-trust-kibble-for)) |
+| Feeding or adopting from another chain | NEAR Intents (1-Click) sees the deposit and the refund address | Both chains' transactions, as on any chain |
+| Telegram letters from your pet | Telegram carries them, like any Telegram message | Nothing |
 
 ## How it works
 
@@ -192,6 +223,7 @@ pnpm verify                    # reads NEAR mainnet: code hashes, money held vs 
 pnpm --filter web test         # the app's unit tests (Vitest)
 for c in pets arena odds market lottery; do (cd contracts/$c && cargo test); done   # 767 contract tests
 pnpm --filter web test:judge:live   # Playwright walks the judge path on the live site
+pnpm check:readme              # fails if a test count in this README differs from the code, or the verify line above is over a week old
 ```
 
 `pnpm verify` needs nothing but Node and the public RPC. It prints ✓ or ✗ for each claim: the code on each contract is the release in `docs/releases.json`, every contract holds at least what it owes, every settled riddle market's verdict was signed by the enclave the contract pinned, every riddle drawn on chain came from its committed pool, every judged duel's winner follows from its signed flags, every lottery draw picks the pet its block's seed gives, and which keys can still upgrade a contract.
@@ -273,7 +305,7 @@ Without Supabase keys the app keeps the diary in `apps/web/.kibble-data`. Withou
 - `contracts/odds`: Kibble Odds: LMSR markets, the backer pool, signed referee verdicts, Sunday brackets and riddle markets judged by any two of three signed judges, and seasons settled on chain (170 tests)
 - `contracts/market`: the pet market: listings and offers priced against the kibble inside (41 tests)
 - `contracts/lottery`: the weekly pet lottery: pets fixed at open, tickets, a draw by block randomness, payouts and rollover (15 tests)
-- `apps/web`: the app, the brain routes, the diary, Intents, Kibble Odds, the tournament, the lottery page, the background clock (442 tests, `pnpm --filter web test`)
+- `apps/web`: the app, the brain routes, the diary, Intents, Kibble Odds, the tournament, the lottery page, the background clock (444 tests, `pnpm --filter web test`)
 - `packages/kibble-kit` (the pet brain as a library) and `packages/kibble-mcp` (an MCP server to play from Claude Code or Codex)
 - `content/`: eight personalities, a base bank of 148 riddles (48 easy, 51 medium, 49 hard); the duel and market pools locked on chain also hold the weekly batches
 - `docs/`: judge path, [judge Q&A](docs/JUDGE-QA.md), economics, audit, video script (planning notes from before the build are marked historical)

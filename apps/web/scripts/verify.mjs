@@ -13,10 +13,11 @@
      judge's signed flags and, when both pets were right, the seed's tie-break; a sudden-death duel (31 Oct)
      the same for every round, each drawn on chain with its own seed, and its winner from the rounds;
    - which admin rulings are announced and waiting, and which keys can still upgrade a contract.
-   Usage: pnpm verify            (or: node apps/web/scripts/verify.mjs --site https://playkibble.com) */
+   Usage: pnpm verify            (or: node apps/web/scripts/verify.mjs --site https://playkibble.com)
+          pnpm verify --readme   also writes the result into README.md's verify line (only when nothing failed) */
 
 import { createHash } from "node:crypto";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { recoverMessageAddress } from "viem";
 
@@ -532,4 +533,13 @@ try {
   bad(`could not finish: ${e instanceof Error ? e.message : e}`);
 }
 console.log(`\n${passes} checks passed, ${fails} failed.`);
+if (process.argv.includes("--readme") && !fails) {
+  // the README's one proof line, written from this run so it can't drift (scripts/readme-facts.mjs checks its age)
+  const path = fileURLToPath(new URL("../../../README.md", import.meta.url));
+  const day = new Date().toISOString().slice(0, 10);
+  const line = `<!-- verify:start -->**${passes}/${passes} live checks pass** against NEAR mainnet: \`pnpm verify\` on ${day}, no keys needed (code hashes, money held vs owed, every signed verdict, drawn riddle, judged duel and lottery draw).<!-- verify:end -->`;
+  const readme = readFileSync(path, "utf8");
+  if (!readme.includes("<!-- verify:start -->")) console.log("README.md has no verify line to update");
+  else { writeFileSync(path, readme.replace(/<!-- verify:start -->[\s\S]*?<!-- verify:end -->/, line)); console.log("README.md verify line updated"); }
+}
 process.exit(fails ? 1 : 0);
