@@ -75,9 +75,9 @@ near account add-key brain.kibble.near grant-function-call-access --allowance '1
 Optional: brain.kibble.near holds 0.66 NEAR spendable; the lottery adds a few calls a week (well under 0.01
 NEAR), but the account is low overall.
 
-## v2 (5 Nov): the pick in its own receipt
+## v2 (4 Nov): the pick in its own receipt
 
-The 5 Nov forensic scan found that `draw` read `random_seed` in the same receipt, so one transaction of
+The 4 Nov forensic scan found that `draw` read `random_seed` in the same receipt, so one transaction of
 `draw` then `claim` reverted whenever `claim` panicked on a losing pick: anyone holding a ticket could retry
 every block from the draw time until they won. Nobody had bought a ticket yet (week 2966: 0 sales).
 
@@ -88,7 +88,7 @@ it never finished). `pay` refuses in the draw's own block, and a share sent but 
 flight, so fees can't take a failed transfer's refund. No state migration (the new markers are raw keys).
 
 Reproducible build: 228,306 bytes, sha256 hex `2bbe2ba8a31ecc9d7e3590b34e8c9207944162a23b50a7511382d7a7cfee97fd`,
-bs58 `3wkih2Yeno4BJ2nUtqFJ8FzmHo99K9k1StpfFyNe6d8Y`. Deployed by Isaac 5 Nov, tx `6ZV1cUahqcFFjdyVGamzMMDC1fMs6oRaqWjZKtvc1ftQ`:
+bs58 `3wkih2Yeno4BJ2nUtqFJ8FzmHo99K9k1StpfFyNe6d8Y`. Deployed by Isaac 4 Nov (15:59 UTC), tx `6ZV1cUahqcFFjdyVGamzMMDC1fMs6oRaqWjZKtvc1ftQ`:
 
 ```bash
 near contract deploy lottery.kibble.near use-file kibble_lottery.wasm without-init-call network-config mainnet sign-with-keychain send

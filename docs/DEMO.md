@@ -1,3 +1,5 @@
+> **Historical (Oct 2026).** An early video plan; the current script is [docs/VIDEO-SCRIPT.md](VIDEO-SCRIPT.md). What is live now is in the [README](../README.md) and [docs/TRUST.md](TRUST.md).
+
 # Kibble demo: video script and X post
 
 ## The 80-second video

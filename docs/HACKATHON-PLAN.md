@@ -1,3 +1,5 @@
+> **Historical (25 Oct 2026).** Kept for the record; numbers, networks and plans here are out of date. What is live now is in the [README](../README.md) and [docs/TRUST.md](TRUST.md).
+
 # Kibble: the hackathon build plan (1–14 Nov 2026)
 
 Goal: answer the two questions a judge will ask, in plain sight.

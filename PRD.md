@@ -1,3 +1,5 @@
+> **Historical (20 Oct 2026).** Kept for the record; numbers, networks and plans here are out of date. What is live now is in the [README](README.md) and [docs/TRUST.md](docs/TRUST.md).
+
 # Kibble — Product Requirements Document
 
 Name: **Kibble** (pet food = money). Decided 20 Oct. NEAR accounts `kibble.near` / `kibble.testnet`; X handle `@playkibble` (free as of 20 Oct, to be claimed by Isaac).

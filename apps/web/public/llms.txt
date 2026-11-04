@@ -45,4 +45,4 @@ Every deployed code hash is in docs/releases.json; `pnpm verify` checks them aga
 
 A pet's chat replies are signature-checked by Kibble's server and committed on chain by hash (the pets contract does not
 run ecrecover on them); enclave attestation is checked by the server. Kibble's admin keys can upgrade the contracts.
-The lottery and mood duels were live but not yet used by real players on 4 Nov 2026.
+On 4 Nov 2026 the lottery was live but had sold no ticket yet (first draw Saturday 7 Nov 19:00 UTC), and mood duels were scheduled for duels accepted from 5 Nov about 00:17 UTC.

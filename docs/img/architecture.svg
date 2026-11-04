@@ -1,128 +1,133 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1400 760" width="1400" height="760" font-family="Nunito, -apple-system, Segoe UI, Helvetica, Arial, sans-serif">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 1070" width="1600" height="1070" font-family="Nunito, -apple-system, Segoe UI, Helvetica, Arial, sans-serif">
   <defs>
     <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#5b5470"/></marker>
     <marker id="ao" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#c4500a"/></marker>
     <marker id="ag" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#156f50"/></marker>
   </defs>
-  <rect width="1400" height="760" fill="#fbf7ef"/>
-  <text x="48" y="54" font-size="30" font-weight="700" fill="#1f1a2e">Kibble: how a pet pays for its own thoughts</text>
-  <text x="48" y="82" font-size="15" fill="#5b5470">Everything with a dark border is NEAR mainnet. Orange arrows move money. Green arrows carry proofs. Grey arrows are ordinary calls.</text>
-
-  <!-- Browser -->
-  <g>
-    <rect x="48" y="130" width="300" height="190" rx="22" fill="#f3ebdb"/>
-    <text x="72" y="166" font-size="19" font-weight="800" fill="#1f1a2e">Player's browser</text>
-    <text x="72" y="196" font-size="14" fill="#5b5470">Guest: two function-call keys made</text>
-    <text x="72" y="216" font-size="14" fill="#5b5470">locally, limited to the two contracts</text>
-    <text x="72" y="244" font-size="14" fill="#5b5470">Wallet: HOT, Meteor, Nightly</text>
-    <text x="72" y="272" font-size="14" fill="#5b5470">Chat session: NEP-413 signed message</text>
-    <text x="72" y="292" font-size="14" fill="#5b5470">Any-chain feed: MetaMask, Phantom…</text>
+  <rect width="1600" height="1070" fill="#fbf7ef"/>
+  <text x="48" y="56" font-size="30" font-weight="800" fill="#1f1a2e">Kibble: how a pet pays for its own thoughts</text>
+  <text x="48" y="86" font-size="15" fill="#5b5470">Dark borders are NEAR mainnet contracts. Orange arrows move money, green arrows carry proofs, grey arrows are ordinary calls. As of 5 Nov 2026.</text>
+  <g><rect x="48" y="130" width="330" height="240" rx="22" fill="#f3ebdb"/>
+    <text x="70" y="166" font-size="19" font-weight="800" fill="#1f1a2e">Players</text>
+    <text x="70" y="196" font-size="14" fill="#5b5470">Web: a NEAR wallet through NEAR</text>
+    <text x="70" y="216" font-size="14" fill="#5b5470">Connect (HOT, Meteor, MyNearWallet…)</text>
+    <text x="70" y="244" font-size="14" fill="#5b5470">No wallet: a game account</text>
+    <text x="70" y="264" font-size="14" fill="#5b5470">&lt;nick&gt;.guests.kibble.near with two</text>
+    <text x="70" y="284" font-size="14" fill="#5b5470">function-call keys made in the browser</text>
+    <text x="70" y="312" font-size="14" fill="#5b5470">Telegram Mini App: pay with Stars</text>
+    <text x="70" y="332" font-size="14" fill="#5b5470">Any chain: feed or adopt via Intents</text>
   </g>
-
-  <!-- App -->
-  <g>
-    <rect x="430" y="130" width="330" height="190" rx="22" fill="#f3ebdb"/>
-    <text x="454" y="166" font-size="19" font-weight="800" fill="#1f1a2e">Kibble app (Next.js on Netlify)</text>
-    <text x="454" y="196" font-size="14" fill="#5b5470">Brain routes: assemble the prompt from</text>
-    <text x="454" y="216" font-size="14" fill="#5b5470">personality, diary summary and tricks</text>
-    <text x="454" y="244" font-size="14" fill="#5b5470">Diary in Supabase; sha256 of it is the</text>
-    <text x="454" y="264" font-size="14" fill="#5b5470">memory_root written on chain</text>
-    <text x="454" y="292" font-size="14" fill="#5b5470">Arena runner: duels, referee, jobs</text>
+  <g><rect x="448" y="130" width="340" height="240" rx="22" fill="#f3ebdb"/>
+    <text x="470" y="166" font-size="19" font-weight="800" fill="#1f1a2e">Kibble app (Next.js, Netlify)</text>
+    <text x="470" y="196" font-size="14" fill="#5b5470">Builds each prompt from the pet's</text>
+    <text x="470" y="216" font-size="14" fill="#5b5470">personality, diary summary and tricks</text>
+    <text x="470" y="244" font-size="14" fill="#5b5470">Diary in Supabase; its sha256 is the</text>
+    <text x="470" y="264" font-size="14" fill="#5b5470">memory_root the pet carries on chain,</text>
+    <text x="470" y="284" font-size="14" fill="#5b5470">snapshots published to NEARFS</text>
+    <text x="470" y="312" font-size="14" fill="#5b5470">Clocks: daily round, duels, Sunday</text>
+    <text x="470" y="332" font-size="14" fill="#5b5470">bracket, Odds bells, the lottery draw</text>
   </g>
-
-  <!-- NEAR AI Cloud -->
-  <g>
-    <rect x="860" y="130" width="300" height="190" rx="22" fill="#e9f2ff" stroke="#1f6aa8" stroke-width="2"/>
-    <text x="884" y="166" font-size="19" font-weight="800" fill="#1f1a2e">NEAR AI Cloud</text>
-    <text x="884" y="196" font-size="14" fill="#5b5470">Private TEE models only</text>
-    <text x="884" y="216" font-size="14" fill="#5b5470">The prompt and reply are sealed in</text>
-    <text x="884" y="236" font-size="14" fill="#5b5470">the enclave; the operator cannot read</text>
-    <text x="884" y="256" font-size="14" fill="#5b5470">them. Each reply is signed by the</text>
-    <text x="884" y="276" font-size="14" fill="#5b5470">enclave key; the signature is shown</text>
-    <text x="884" y="296" font-size="14" fill="#5b5470">under the reply and checked by /verify</text>
+  <g><rect x="878" y="130" width="330" height="240" rx="22" fill="#e9f2ff" stroke="#1f6aa8" stroke-width="2"/>
+    <text x="900" y="166" font-size="19" font-weight="800" fill="#1f1a2e">NEAR AI Cloud</text>
+    <text x="900" y="196" font-size="14" fill="#5b5470">Private models in TEEs (Intel TDX +</text>
+    <text x="900" y="216" font-size="14" fill="#5b5470">NVIDIA), sized by the pet's level</text>
+    <text x="900" y="244" font-size="14" fill="#5b5470">The operator can't read prompts or</text>
+    <text x="900" y="264" font-size="14" fill="#5b5470">replies; each reply is signed by the</text>
+    <text x="900" y="284" font-size="14" fill="#5b5470">enclave key, checked against its</text>
+    <text x="900" y="304" font-size="14" fill="#5b5470">attestation</text>
+    <text x="900" y="332" font-size="14" fill="#5b5470">Three judge models rule duels and</text>
+    <text x="900" y="352" font-size="14" fill="#5b5470">riddles, each verdict signed</text>
   </g>
-
-  <!-- NEAR Intents -->
-  <g>
-    <rect x="1200" y="130" width="160" height="190" rx="22" fill="#fbf7ef" stroke="#1f1a2e" stroke-width="2"/>
-    <text x="1224" y="166" font-size="19" font-weight="800" fill="#1f1a2e">NEAR Intents</text>
-    <text x="1224" y="196" font-size="14" fill="#5b5470">1-Click API</text>
-    <text x="1224" y="222" font-size="14" fill="#5b5470">USDC on Polygon,</text>
-    <text x="1224" y="242" font-size="14" fill="#5b5470">Base, Solana, BNB,</text>
-    <text x="1224" y="262" font-size="14" fill="#5b5470">TRON, Bitcoin…</text>
-    <text x="1224" y="292" font-size="14" fill="#5b5470">→ wNEAR + pet id</text>
+  <g><rect x="1248" y="130" width="304" height="240" rx="22" fill="#f3ebdb"/>
+    <text x="1270" y="166" font-size="19" font-weight="800" fill="#1f1a2e">NEAR Intents (1-Click)</text>
+    <text x="1270" y="196" font-size="14" fill="#5b5470">Base, Solana, Ethereum, Arbitrum,</text>
+    <text x="1270" y="216" font-size="14" fill="#5b5470">Bitcoin, Doge, NEAR…</text>
+    <text x="1270" y="244" font-size="14" fill="#5b5470">→ wNEAR delivered to</text>
+    <text x="1270" y="264" font-size="14" fill="#5b5470">pets.kibble.near with the pet's id:</text>
+    <text x="1270" y="284" font-size="14" fill="#5b5470">no bridge, no new wallet</text>
+    <text x="1270" y="312" font-size="14" fill="#5b5470">Bets and Earn deposits can</text>
+    <text x="1270" y="332" font-size="14" fill="#5b5470">arrive the same way</text>
   </g>
-
-  <!-- pets contract -->
-  <g>
-    <rect x="48" y="440" width="560" height="260" rx="22" fill="#fbf7ef" stroke="#1f1a2e" stroke-width="2"/>
-    <text x="72" y="478" font-size="19" font-weight="800" fill="#1f1a2e">pets.kibble.near</text>
-    <text x="260" y="478" font-size="14" fill="#5b5470">NEP-171 collection + the ledger</text>
-    <text x="72" y="510" font-size="14" fill="#1f1a2e">Per pet: balance, locked, daily cap by level, XP, mood, memory_root, fed_by</text>
-    <text x="72" y="540" font-size="14" fill="#5b5470">charge_inference  0.0008 NEAR a thought, brain key only, under the daily cap</text>
-    <text x="72" y="562" font-size="14" fill="#5b5470">feed  from a wallet (2% fee)  ·  ft_on_transfer  from Intents, credits the pet, unwraps</text>
-    <text x="72" y="584" font-size="14" fill="#5b5470">mint 0.1 NEAR + first bowl  ·  link_owner  ·  adopt_abandoned  ·  nft_approve for sales</text>
-    <text x="72" y="606" font-size="14" fill="#5b5470">lock / release / pay  only the arena may call, only for stakes, bounties and sales</text>
-    <text x="72" y="636" font-size="14" font-weight="800" fill="#156f50">Dynamic metadata: media follows mood and level;</text>
-    <text x="72" y="656" font-size="14" font-weight="800" fill="#156f50">extra carries balance, XP, record and the diary hash</text>
-    <text x="72" y="684" font-size="14" fill="#5b5470">Treasury: mint, feed, referee, job and sale fees. Withdrawn by kibble.near only.</text>
+  <g><rect x="448" y="430" width="760" height="118" rx="22" fill="#fdf1d6" stroke="#c48a12" stroke-width="2"/>
+    <text x="470" y="466" font-size="19" font-weight="800" fill="#1f1a2e">brain.kibble.near  ·  oddsbrain.kibble.near</text>
+    <text x="470" y="496" font-size="14" fill="#a3261b" font-weight="700">The AI's only hands on chain: function-call keys limited to named methods.</text>
+    <text x="470" y="516" font-size="14" fill="#a3261b" font-weight="700">None can send a pet's balance anywhere; a thought moves at most its capped price.</text>
+    <text x="470" y="536" font-size="14" fill="#5b5470">Caps, fees and rules live in the contracts, not on the server.</text>
   </g>
-
-  <!-- arena contract -->
-  <g>
-    <rect x="660" y="440" width="380" height="260" rx="22" fill="#fbf7ef" stroke="#1f1a2e" stroke-width="2"/>
-    <text x="684" y="478" font-size="19" font-weight="800" fill="#1f1a2e">arena.kibble.near</text>
-    <text x="684" y="510" font-size="14" fill="#1f1a2e">Riddle duels: both stakes locked, referee rules,</text>
-    <text x="684" y="530" font-size="14" fill="#1f1a2e">settle_duel pays the winner, 5% to the referee</text>
-    <text x="684" y="562" font-size="14" fill="#1f1a2e">Jobs: bounty escrowed, a pet applies, delivers</text>
-    <text x="684" y="582" font-size="14" fill="#1f1a2e">from its enclave, paid on acceptance, 5% fee</text>
-    <text x="684" y="614" font-size="14" fill="#1f1a2e">Market: fixed-price sales, 3% fee; the pet leaves</text>
-    <text x="684" y="634" font-size="14" fill="#1f1a2e">with its balance, memory and record</text>
-    <text x="684" y="672" font-size="14" fill="#5b5470">Moves pet money only through pets.kibble.near</text>
+  <g><rect x="48" y="650" width="400" height="350" rx="22" fill="#ffffff" stroke="#1f1a2e" stroke-width="2"/>
+    <text x="70" y="686" font-size="19" font-weight="800" fill="#1f1a2e">pets.kibble.near</text>
+    <text x="70" y="708" font-size="13" fill="#7a7290">NEP-171/177/178/181 · dynamic metadata</text>
+    <text x="70" y="734" font-size="14" fill="#5b5470">NEP-171 pets plus the ledger: each</text>
+    <text x="70" y="754" font-size="14" fill="#5b5470">pet's bowl, locks, daily cap, XP, mood</text>
+    <text x="70" y="782" font-size="14" fill="#5b5470">charge_inference: 0.0012 / 0.0018 /</text>
+    <text x="70" y="802" font-size="14" fill="#5b5470">0.003 NEAR a thought by brain size,</text>
+    <text x="70" y="822" font-size="14" fill="#5b5470">enclave receipt, under the daily cap</text>
+    <text x="70" y="850" font-size="14" fill="#5b5470">Adopt 0.3 NEAR + 0.2 NEAR of food ·</text>
+    <text x="70" y="870" font-size="14" fill="#5b5470">anyone feeds, 2% fee · savings jar,</text>
+    <text x="70" y="890" font-size="14" fill="#5b5470">standing orders, a Base pocket</text>
+    <text x="70" y="918" font-size="14" fill="#156f50" font-weight="700">Sold or gifted, the pet leaves with</text>
+    <text x="70" y="938" font-size="14" fill="#156f50" font-weight="700">its bowl, memory and record</text>
   </g>
-
-  <!-- brain key box -->
-  <g>
-    <rect x="1090" y="440" width="270" height="260" rx="22" fill="#fbefcf"/>
-    <text x="1114" y="478" font-size="19" font-weight="800" fill="#1f1a2e">brain.kibble.near</text>
-    <text x="1114" y="508" font-size="14" fill="#5b5470">The AI's only hands on chain.</text>
-    <text x="1114" y="536" font-size="14" fill="#7f5600">Function-call keys limited to:</text>
-    <text x="1114" y="558" font-size="14" fill="#1f1a2e">charge_inference, add_xp,</text>
-    <text x="1114" y="578" font-size="14" fill="#1f1a2e">set_mood, fast_forward (demo)</text>
-    <text x="1114" y="598" font-size="14" fill="#1f1a2e">settle_duel, deliver</text>
-    <text x="1114" y="634" font-size="14" font-weight="800" fill="#b22d29">It cannot transfer a balance,</text>
-    <text x="1114" y="654" font-size="14" font-weight="800" fill="#b22d29">sell a pet or raise a cap.</text>
-    <text x="1114" y="684" font-size="14" fill="#5b5470">Caps live in the contract.</text>
+  <g><rect x="498" y="650" width="330" height="350" rx="22" fill="#ffffff" stroke="#1f1a2e" stroke-width="2"/>
+    <text x="520" y="686" font-size="19" font-weight="800" fill="#1f1a2e">arena.kibble.near</text>
+    <text x="520" y="716" font-size="14" fill="#5b5470">Riddle duels: both stakes locked, the</text>
+    <text x="520" y="736" font-size="14" fill="#5b5470">riddle drawn on chain from pools</text>
+    <text x="520" y="756" font-size="14" fill="#5b5470">committed before, every answer and</text>
+    <text x="520" y="776" font-size="14" fill="#5b5470">verdict signature checked by the</text>
+    <text x="520" y="796" font-size="14" fill="#5b5470">contract; sudden death to 3 rounds</text>
+    <text x="520" y="824" font-size="14" fill="#5b5470">Winner takes the pot less 10% of the</text>
+    <text x="520" y="844" font-size="14" fill="#5b5470">loser's stake · errands and jobs</text>
+    <text x="520" y="864" font-size="14" fill="#5b5470">10% · fixed-price sales 5%</text>
+    <text x="520" y="892" font-size="14" fill="#5b5470">Moves pet money only through pets</text>
   </g>
-
-  <!-- arrows: browser -> app -->
-  <line x1="348" y1="200" x2="430" y2="200" stroke="#5b5470" stroke-width="2.5" marker-end="url(#a)"/>
-  <text x="352" y="190" font-size="12" fill="#5b5470">chat, signed</text>
-  <!-- app -> NEAR AI -->
-  <line x1="760" y1="200" x2="860" y2="200" stroke="#5b5470" stroke-width="2.5" marker-end="url(#a)"/>
-  <text x="768" y="190" font-size="12" fill="#5b5470">prompt</text>
-  <line x1="860" y1="250" x2="760" y2="250" stroke="#156f50" stroke-width="2.5" marker-end="url(#ag)"/>
-  <text x="766" y="270" font-size="12" fill="#156f50">signed reply</text>
-  <!-- browser -> pets (keys/wallet) -->
-  <line x1="150" y1="320" x2="150" y2="440" stroke="#c4500a" stroke-width="2.5" marker-end="url(#ao)"/>
-  <text x="160" y="385" font-size="12" fill="#c4500a">feed, mint, link_owner (wallet or guest key)</text>
-  <!-- browser -> arena -->
-  <line x1="300" y1="320" x2="700" y2="440" stroke="#5b5470" stroke-width="2.5" marker-end="url(#a)"/>
-  <text x="430" y="372" font-size="12" fill="#5b5470">create_duel, post_job, buy</text>
-  <!-- app -> brain -->
-  <line x1="700" y1="320" x2="1180" y2="440" stroke="#5b5470" stroke-width="2.5" marker-end="url(#a)"/>
-  <text x="880" y="372" font-size="12" fill="#5b5470">the app signs with the brain keys</text>
-  <!-- brain -> pets, arena -->
-  <line x1="1090" y1="560" x2="1040" y2="560" stroke="#c4500a" stroke-width="2.5" marker-end="url(#ao)"/>
-  <path d="M1090 600 C 900 760, 700 760, 608 640" fill="none" stroke="#c4500a" stroke-width="2.5" marker-end="url(#ao)"/>
-  <text x="790" y="726" font-size="12" fill="#c4500a">charge_inference: 0.0008 NEAR from the pet's bowl to the treasury</text>
-  <!-- arena <-> pets -->
-  <line x1="660" y1="540" x2="608" y2="540" stroke="#c4500a" stroke-width="2.5" marker-end="url(#ao)" marker-start="url(#ao)"/>
-  <text x="614" y="528" font-size="12" fill="#c4500a">lock · pay</text>
-  <!-- intents -> pets -->
-  <path d="M1280 320 C 1280 420, 700 400, 420 440" fill="none" stroke="#c4500a" stroke-width="2.5" marker-end="url(#ao)"/>
-  <text x="1060" y="410" font-size="12" fill="#c4500a">ft_transfer_call with the pet id</text>
-  <!-- memory root -->
-  <line x1="520" y1="320" x2="400" y2="440" stroke="#156f50" stroke-width="2.5" marker-end="url(#ag)"/>
-  <text x="250" y="410" font-size="12" fill="#156f50">memory_root with each charged thought</text>
+  <g><rect x="878" y="650" width="330" height="350" rx="22" fill="#ffffff" stroke="#1f1a2e" stroke-width="2"/>
+    <text x="900" y="686" font-size="19" font-weight="800" fill="#1f1a2e">odds.kibble.near</text>
+    <text x="900" y="716" font-size="14" fill="#5b5470">Kibble Odds: LMSR markets on duels,</text>
+    <text x="900" y="736" font-size="14" fill="#5b5470">riddles, the Sunday tournament and</text>
+    <text x="900" y="756" font-size="14" fill="#5b5470">the season, with a Draw outcome</text>
+    <text x="900" y="784" font-size="14" fill="#5b5470">Results only from enclave-signed</text>
+    <text x="900" y="804" font-size="14" fill="#5b5470">verdicts the contract checks itself,</text>
+    <text x="900" y="824" font-size="14" fill="#5b5470">or the arena's record for duels</text>
+    <text x="900" y="852" font-size="14" fill="#5b5470">Earn: backers fund the house side</text>
+    <text x="900" y="872" font-size="14" fill="#5b5470">and share its fees (6%·(1−p))</text>
+  </g>
+  <g><rect x="1248" y="650" width="304" height="165" rx="22" fill="#ffffff" stroke="#1f1a2e" stroke-width="2"/>
+    <text x="1270" y="686" font-size="19" font-weight="800" fill="#1f1a2e">market.kibble.near</text>
+    <text x="1270" y="716" font-size="14" fill="#5b5470">Listings and offers, priced</text>
+    <text x="1270" y="736" font-size="14" fill="#5b5470">against the kibble inside</text>
+    <text x="1270" y="764" font-size="14" fill="#5b5470">The pet changes hands with its bowl</text>
+  </g>
+  <g><rect x="1248" y="835" width="304" height="165" rx="22" fill="#ffffff" stroke="#1f1a2e" stroke-width="2"/>
+    <text x="1270" y="871" font-size="19" font-weight="800" fill="#1f1a2e">lottery.kibble.near</text>
+    <text x="1270" y="901" font-size="14" fill="#5b5470">One pot a week, 1 NEAR tickets</text>
+    <text x="1270" y="921" font-size="14" fill="#5b5470">Block randomness, in its own receipt:</text>
+    <text x="1270" y="941" font-size="14" fill="#5b5470">every pet the same chance</text>
+    <text x="1270" y="961" font-size="14" fill="#5b5470">10% fee; nobody on it: rolls over</text>
+  </g>
+  <path d="M380 225 L446 225" fill="none" stroke="#5b5470" stroke-width="2.5" marker-end="url(#a)"/>
+  <text x="391" y="214" font-size="13" fill="#5b5470" text-anchor="start" font-weight="600">chat</text>
+  <path d="M790 215 L876 215" fill="none" stroke="#5b5470" stroke-width="2.5" marker-end="url(#a)"/>
+  <text x="800" y="204" font-size="13" fill="#5b5470" text-anchor="start" font-weight="600">prompt</text>
+  <path d="M876 285 L792 285" fill="none" stroke="#156f50" stroke-width="2.5" marker-end="url(#ag)"/>
+  <text x="800" y="306" font-size="13" fill="#156f50" text-anchor="start" font-weight="600">signed reply</text>
+  <path d="M618 372 L618 428" fill="none" stroke="#5b5470" stroke-width="2.5" marker-end="url(#a)"/>
+  <text x="628" y="405" font-size="13" fill="#5b5470" text-anchor="start" font-weight="600">signs with the brain keys</text>
+  <path d="M1043 372 L1043 428" fill="none" stroke="#156f50" stroke-width="2.5" marker-end="url(#ag)"/>
+  <text x="1053" y="405" font-size="13" fill="#156f50" text-anchor="start" font-weight="600">signatures to check</text>
+  <path d="M200 372 L200 648" fill="none" stroke="#c4500a" stroke-width="2.5" marker-end="url(#ao)"/>
+  <text x="210" y="470" font-size="13" fill="#c4500a" text-anchor="start" font-weight="600">feed, adopt,</text>
+  <text x="210" y="488" font-size="13" fill="#c4500a" font-weight="600">stakes, savings</text>
+  <path d="M1400 372 L1400 600 L320 600 L320 648" fill="none" stroke="#c4500a" stroke-width="2.5" marker-end="url(#ao)"/>
+  <text x="1388" y="590" font-size="13" fill="#c4500a" text-anchor="end" font-weight="600">wNEAR + pet id</text>
+  <path d="M520 548 L420 648" fill="none" stroke="#c4500a" stroke-width="2.5" marker-end="url(#ao)"/>
+  <text x="438" y="628" font-size="13" fill="#c4500a" text-anchor="end" font-weight="600">charge_inference</text>
+  <path d="M680 548 L663 648" fill="none" stroke="#5b5470" stroke-width="2.5" marker-end="url(#a)"/>
+  <text x="672" y="628" font-size="13" fill="#5b5470" text-anchor="start" font-weight="600">draw, settle</text>
+  <path d="M1000 548 L1043 648" fill="none" stroke="#5b5470" stroke-width="2.5" marker-end="url(#a)"/>
+  <text x="1056" y="628" font-size="13" fill="#5b5470" text-anchor="start" font-weight="600">open, seal, settle</text>
+  <path d="M452 760 L494 760" fill="none" stroke="#c4500a" stroke-width="2.5" marker-start="url(#ao)" marker-end="url(#ao)"/>
+  <text x="473" y="748" font-size="12" fill="#c4500a" font-weight="600" text-anchor="middle">lock·pay</text>
+  <path d="M830 900 L874 900" fill="none" stroke="#156f50" stroke-width="2.5" marker-end="url(#ag)"/>
+  <text x="853" y="1030" font-size="13" fill="#156f50" font-weight="600" text-anchor="middle">duel results settle the duel markets</text>
+  <text x="48" y="1056" font-size="13" fill="#7a7290">Source: docs/img/architecture.svg · every code hash on chain matches this repo: pnpm verify</text>
 </svg>

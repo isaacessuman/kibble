@@ -1,4 +1,6 @@
-# Contract follow-ups from the 5 Nov forensic scan (odds, arena, pets)
+# Contract follow-ups from the 4 Nov forensic scan (odds, arena, pets)
+
+Deployed by Isaac on 4 Nov 2026 (UTC): odds tx `7fNBs9yLG1P51htFzSyAEa8hD2ywdtnFdLKvXvponNC6`, arena tx `4Sf9ymLw9eSZTyWo9JxfCdFnqTVnMfFcZpeAx8yRDJ22`, pets tx `EkP88X5fgesmTAYSFvRrr7u2u5R9uvU7mZEynmzdGKwm`; `pnpm verify` 106/106 after.
 
 Built from commit `6b305aa` (branch `contract-followups-5nov`), reproducibly (`cargo near build reproducible-wasm`,
 sourcescan/cargo-near:0.22.0-rust-1.99.1). No state migration: no stored struct changed.

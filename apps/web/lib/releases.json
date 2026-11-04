@@ -1,16 +1,16 @@
 {
   "pets.kibble.near": {
-    "release": "pets 5 Nov follow-up: mint(paid) so NEAR Intents adoptions aren't locked as sponsored; names need two letters or digits, retire frees the name; a pocket signature that never came back rolls its nonce back; the policy view lists every spend (deploy tx EkP88X5fgesmTAYSFvRrr7u2u5R9uvU7mZEynmzdGKwm), reproducible build",
+    "release": "pets 4 Nov follow-up: mint(paid) so NEAR Intents adoptions aren't locked as sponsored; names need two letters or digits, retire frees the name; a pocket signature that never came back rolls its nonce back; the policy view lists every spend (deploy tx EkP88X5fgesmTAYSFvRrr7u2u5R9uvU7mZEynmzdGKwm), reproducible build",
     "code_hash": "8vL5qwgEjmYtfr3kmGxcDRCkqe7di9Z3Sz4iQag2FNE",
     "build": "cargo near build reproducible-wasm (sourcescan/cargo-near:0.22.0-rust-1.99.1) at 6b305aa1f340f1408233658e29c668915d8bf046"
   },
   "arena.kibble.near": {
-    "release": "arena 5 Nov follow-up: draw_duel_riddle needs 100 Tgas; cancel_accepted counts from the accept, the betting close and the last drawn riddle, three days once a riddle is drawn; a failed lock of a frozen challenge clears every side record (deploy tx 4Sf9ymLw9eSZTyWo9JxfCdFnqTVnMfFcZpeAx8yRDJ22), reproducible build",
+    "release": "arena 4 Nov follow-up: draw_duel_riddle needs 100 Tgas; cancel_accepted counts from the accept, the betting close and the last drawn riddle, three days once a riddle is drawn; a failed lock of a frozen challenge clears every side record (deploy tx 4Sf9ymLw9eSZTyWo9JxfCdFnqTVnMfFcZpeAx8yRDJ22), reproducible build",
     "code_hash": "3KKrvAiaMSKnRFnzfYbe7v9r7BMxaT83MMdxGyHJkZCu",
     "build": "cargo near build reproducible-wasm (sourcescan/cargo-near:0.22.0-rust-1.99.1) at 6b305aa1f340f1408233658e29c668915d8bf046"
   },
   "odds.kibble.near": {
-    "release": "odds 5 Nov follow-up: draw_riddles refuses less than 100 Tgas before reading the seed, so nobody can attach just enough gas to steer the drawn riddles or Sunday seats (deploy tx 7fNBs9yLG1P51htFzSyAEa8hD2ywdtnFdLKvXvponNC6), reproducible build",
+    "release": "odds 4 Nov follow-up: draw_riddles refuses less than 100 Tgas before reading the seed, so nobody can attach just enough gas to steer the drawn riddles or Sunday seats (deploy tx 7fNBs9yLG1P51htFzSyAEa8hD2ywdtnFdLKvXvponNC6), reproducible build",
     "code_hash": "HxsZzZAgwwGYi2upWGZej6LbUDLMPzpSPx83W4umAUT9",
     "build": "cargo near build reproducible-wasm (sourcescan/cargo-near:0.22.0-rust-1.99.1) at 6b305aa1f340f1408233658e29c668915d8bf046"
   },
@@ -20,7 +20,7 @@
     "build": "cargo near build reproducible-wasm (sourcescan/cargo-near:0.22.0-rust-1.99.1) at 1d7c0b11cd9be8036705733a43085617b741580c"
   },
   "lottery.kibble.near": {
-    "release": "lottery v2: the pet is picked in its own receipt (draw asks, finish_draw picks with that later block's randomness), so no transaction can batch a draw with a claim that reverts losing picks; pay refuses in the draw's own block; a share in flight is not spare for fees (5 Nov 2026 forensic scan; deploy tx 6ZV1cUahqcFFjdyVGamzMMDC1fMs6oRaqWjZKtvc1ftQ), reproducible build",
+    "release": "lottery v2: the pet is picked in its own receipt (draw asks, finish_draw picks with that later block's randomness), so no transaction can batch a draw with a claim that reverts losing picks; pay refuses in the draw's own block; a share in flight is not spare for fees (4 Nov 2026 forensic scan; deploy tx 6ZV1cUahqcFFjdyVGamzMMDC1fMs6oRaqWjZKtvc1ftQ), reproducible build",
     "code_hash": "3wkih2Yeno4BJ2nUtqFJ8FzmHo99K9k1StpfFyNe6d8Y",
     "build": "cargo near build reproducible-wasm (sourcescan/cargo-near:0.22.0-rust-1.99.1) at 6f785320333fffd619722f0c994b823267b8f4e1"
   }

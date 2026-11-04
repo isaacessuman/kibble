@@ -36,8 +36,8 @@ const CURATED: Array<{ blockchain: string; symbol: string; label: string }> = [
   { blockchain: "near", symbol: "USDT", label: "USDT on NEAR" },
   { blockchain: "doge", symbol: "DOGE", label: "Dogecoin" },
   { blockchain: "btc", symbol: "BTC", label: "Bitcoin" },
-  { blockchain: "ton", symbol: "USDT", label: "USDT on TON" },
-  { blockchain: "xrp", symbol: "XRP", label: "XRP" },
+  // USDT on TON and XRP are left out (4 Nov): they share one deposit address with a memo, which feeding,
+  // adoption and bets refuse, since every record and /status is keyed by the address
   { blockchain: "tron", symbol: "USDT", label: "USDT on TRON" },
   { blockchain: "bsc", symbol: "USDT", label: "USDT on BNB Chain" },
   { blockchain: "bsc", symbol: "USDC", label: "USDC on BNB Chain" },

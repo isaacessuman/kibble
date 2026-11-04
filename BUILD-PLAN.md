@@ -1,3 +1,5 @@
+> **Historical (20 Oct 2026).** Kept for the record; numbers, networks and plans here are out of date. What is live now is in the [README](README.md) and [docs/TRUST.md](docs/TRUST.md).
+
 # Kibble — Build Plan
 
 Rule (revised 21 Oct): **building before 1 November is allowed.** Community consensus in NearBuilders Chat, including the group owner, is that only submissions open on 1 Nov and that judges expect significant development during the window. So: start now, keep an honest commit history, say so in the README, and make sure the NEAR-specific work (contracts, Intents, TEE attestation, duels, jobs, market) visibly lands between 1 and 14 Nov. The official FAQ is still pending; re-read HACKATHON.md before submitting.

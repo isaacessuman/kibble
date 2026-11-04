@@ -7,7 +7,7 @@ About twenty minutes, one browser, NEAR mainnet, a few cents at most. Each step 
 The short version of this path, as a page with fourteen stops, live numbers, a button per stop and the stops for each prize track: **https://playkibble.com/judges**.
 
 - Open https://playkibble.com in a normal browser window (not private mode: the guest keys live in local storage).
-- Optional: a NEAR wallet (HOT, Meteor, Nightly) with 0.1 NEAR for the wallet-only steps (sponsor an errand, buy, pay-to-talk; a lottery ticket is 1 NEAR). Everything else works as a guest.
+- Optional: a NEAR wallet (HOT, Meteor, MyNearWallet, Intear, Nightly or WalletConnect) for the wallet-only steps: about 0.1 NEAR covers sponsoring an errand and pay-to-talk; adopting with a wallet is 0.5 NEAR (0.3 fee + 0.2 of food) and a lottery ticket is 1 NEAR. Everything else works as a guest.
 
 ## 1. Landing page: live numbers
 
@@ -73,7 +73,7 @@ Every pet has a pocket on Base: an address derived by NEAR Chain Signatures from
 
 ## 5e. The weekly lottery
 
-Open **Lottery** in Kibble Odds ([/odds/lottery](https://playkibble.com/odds/lottery)). **See** this week's pets, the pot, the ticket price and the draw time. Each Monday 00:00 UTC anyone can open the week: `lottery.kibble.near` reads every pet from the pets contract itself and fixes that list and the price (1 NEAR now; the admin can change it for later weeks) before a ticket sells. With a wallet, buy tickets on any pet until Saturday 18:00 UTC. At the draw time fixed when the week opened (an hour after sales close unless the admin set another delay, 0 to 1440 minutes, beforehand), anyone can call `draw`: that block's random seed, hashed with the word `lottery`, picks one pet, each with the same chance whatever its level or tickets. Its tickets share 90% of the week's sales plus any rollover; 10% is Kibble's fee, fixed in the code. If nobody held the drawn pet, the prize rolls into next week. The page reads the drawn week from the chain and recomputes the pick from the seed in your browser, and `pnpm verify` recomputes every drawn week. Play only what you can lose.
+Open **Lottery** in Kibble Odds ([/odds/lottery](https://playkibble.com/odds/lottery)). **See** this week's pets, the pot, the ticket price and the draw time. Each Monday 00:00 UTC anyone can open the week: `lottery.kibble.near` reads every pet from the pets contract itself and fixes that list and the price (1 NEAR now; the admin can change it for later weeks) before a ticket sells. With a wallet, buy tickets on any pet until Saturday 18:00 UTC. At the draw time fixed when the week opened (an hour after sales close unless the admin set another delay, 0 to 1440 minutes, beforehand), anyone can call `draw` (with at least 100 Tgas), which only asks: the contract picks in `finish_draw`, a later receipt nothing in the asking transaction can see or undo, and that block's random seed, hashed with the word `lottery`, picks one pet, each with the same chance whatever its level or tickets. Its tickets share 90% of the week's sales plus any rollover; 10% is Kibble's fee, fixed in the code. If nobody held the drawn pet, the prize rolls into next week. The page reads the drawn week from the chain and recomputes the pick from the seed in your browser, and `pnpm verify` recomputes every drawn week. Play only what you can lose.
 
 ## 6. Race your pet
 
@@ -118,7 +118,7 @@ The claim code binds the payment to whoever made it: the transaction carries onl
 cd apps/web
 pnpm seed:status   # every pet, its mood, the market, open duels, delivered jobs
 pnpm seed:dry      # the plan, nothing sent
-pnpm seed          # mint Crumb (hungry) and Dozer (asleep, dreaming), list Pudding, Judge challenges Biscuit, a delivered naming job waits for a rating; ~0.75 NEAR from players.kibble.near
+pnpm seed          # fills in what is missing (Crumb, Dozer, Pudding listed, Judge's challenge, a delivered job); skips what exists, so on mainnet today (Crumb, Dozer and Mochi all awake and fed) it mostly does nothing
 pnpm seed:wake     # feed every sleeping pet 0.05 NEAR, except Mochi (shelter) and Dozer (the dreamer)
 ```
 

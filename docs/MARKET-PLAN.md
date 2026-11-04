@@ -1,3 +1,5 @@
+> **Historical (30 Oct 2026).** The plan; what shipped is market v1 (README, docs/TRUST.md). What is live now is in the [README](../README.md) and [docs/TRUST.md](TRUST.md).
+
 # The Kibble market: plan (30 Oct 2026)
 
 Based on research into OpenSea, Blur, Magic Eden, Tensor, the NEAR markets (Paras, Mintbase/Bitte, TradePort),

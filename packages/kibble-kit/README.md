@@ -9,7 +9,7 @@ What it does, in one call (`think`):
 3. **Hands you the roots to commit**: your `commit` callback charges the pet on your contract with `memoryRoot` and `promptRoot`.
 4. **Verifies the reply**: fetches the enclave's signature, checks it is over `model:sha256(request):sha256(response)`, recovers the EIP-191 signer and requires that address in the model's attestation report.
 
-`think` charges (step 3) before it verifies (step 4), so check `out.signature.verified` yourself. The live Kibble app works differently: it verifies first and charges only a proven thought, hashes the whole request body rather than the system prompt, and commits a diary snapshot on NEARFS (summary, events, tricks, and the conversation as a hash) whose sha256 is the memory root. The snapshot helpers below let you do the same.
+`think` charges (step 3) before it verifies (step 4), so check `out.signature.verified` yourself. The live Kibble app works differently: it verifies first and charges only a proven thought, hashes the whole request body rather than the system prompt, and commits a diary snapshot on NEARFS (events, tricks, and the summary and the conversation as hashes only, so nothing private is published) whose sha256 is the memory root. The snapshot helpers below let you do the same.
 
 The kit never touches NEAR itself. You bring the contract reads and the charge, so it fits any contract and any store.
 

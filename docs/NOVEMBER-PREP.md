@@ -1,3 +1,5 @@
+> **Historical (late Oct 2026).** Kept for the record; numbers, networks and plans here are out of date. What is live now is in the [README](../README.md) and [docs/TRUST.md](TRUST.md).
+
 # November prep (October item 6, done 22 Oct)
 
 What was checked or made ahead of the build window, so the November items start with answers.

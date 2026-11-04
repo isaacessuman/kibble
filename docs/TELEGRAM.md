@@ -29,7 +29,11 @@ pets - which pets write to you
 stop - end the letters
 alerts - your Kibble Odds price alerts
 feed - fill a bowl with Telegram Stars: /feed <pet number>
+terms - the terms for Stars payments
+paysupport - help with a Stars payment
 ```
+
+The webhook also answers `/today` (same as `/letter`), `/subscribe` and `/unsubscribe` (Odds alerts) and `/clearalerts`; they are left out of the menu to keep it short. Telegram asks every bot that sells for Stars to answer `/terms` and `/paysupport`.
 
 ## 2. Pick a webhook secret and register the webhook
 

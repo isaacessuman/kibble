@@ -1,3 +1,5 @@
+> **Historical (20 Oct 2026).** Kept for the record; numbers, networks and plans here are out of date. What is live now is in the [README](README.md) and [docs/TRUST.md](docs/TRUST.md).
+
 # Kibble — Research Spikes (20 Oct 2026)
 
 Findings from the pre-hackathon research, with the decision taken for each. Sources are the NEAR agent skills installed in `.agents/skills` (NEAR's own, current docs), live API calls, and the linked pages.

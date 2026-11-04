@@ -57,6 +57,8 @@ export async function POST(req: Request) {
       msg.min_shares = toYocto(shares * 0.95);
     }
     const q = await quote({ ...base, dry, to: { recipient: ODDS, msg, feeBps: CROSS_CHAIN_FEE_BPS } });
+    // a shared deposit address with a memo (XRP, TON): the bet's records and /status are keyed by the address
+    if (q.depositMemo) return NextResponse.json({ error: "This chain uses a shared deposit address with a memo, which bets don't support yet. Pick another coin." }, { status: 400 });
     if (dry) {
       // what the arriving NEAR would buy at today's price, after the fee (at most 6%) and a first trade's storage
       const shares = sharesFor(m.shares.map((x, k) => yocto(x) + (m.tilt?.[k] ? microShares(m.tilt[k]) : 0)), yocto(m.b), outcome, Math.max(0, yocto(q.amountOut) - 0.01) * 0.94);
