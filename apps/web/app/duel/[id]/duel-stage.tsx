@@ -67,6 +67,10 @@ export function DuelStage({ duel: initialDuel, transcript: initialTranscript, pe
     return /^No verdict within a day/.test(initialDuel.reason ?? "") ? initialDuel.reason : null;
   });
   const settledSeen = useRef(0);
+  // a run that stops (an enclave slow to answer, a request cut off) is carried on from here rather than by the
+  // next sweep: no progress for 20 s asks the runner again, a few times (each is "already running" if it is)
+  const progress = useRef({ key: "", at: Date.now(), kicks: 0 });
+  const [stalled, setStalled] = useState(false);
   const [chainResult, setChainResult] = useState<Duel | null>(null);
   // a showtime whose market couldn't open: the arena page sends its reason along (the duel stands as normal)
   useEffect(() => {
@@ -81,6 +85,16 @@ export function DuelStage({ duel: initialDuel, transcript: initialTranscript, pe
       if (!alive || !r) return;
       setLive(r);
       if (r.step !== "waiting" && r.step !== "over") setWatchedLive(true);
+      const key = `${r.step}|${r.round}|${r.rounds.map((x) => `${!!x.riddle}${!!x.answers.a}${!!x.answers.b}${!!x.correct}`).join(",")}`;
+      const p = progress.current;
+      if (key !== p.key) { p.key = key; p.at = Date.now(); setStalled(false); }
+      else if (r.status === "accepted" && !r.settled && !(r.showtime && r.showtime > Date.now()) && Date.now() - p.at > 20_000) {
+        setStalled(true);
+        if (p.kicks < 8) {
+          p.kicks++; p.at = Date.now();
+          fetch("/api/duel/run", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ duelId: duel.id }) }).catch(() => undefined);
+        }
+      }
       setDuel((d) => (d.status === r.status ? d : { ...d, status: r.status as Duel["status"] }));
       if (r.settled) {
         const full = await fetch(`/api/duel/${duel.id}`, { cache: "no-store" }).then((x) => x.json()).catch(() => null);
@@ -167,7 +181,7 @@ export function DuelStage({ duel: initialDuel, transcript: initialTranscript, pe
           : ended ? <Over A={A} B={B} pill="Ended" title="This duel ended without a verdict" line={/^No verdict within a day/.test(ended) ? "No verdict came within a day, so it was called a draw and both stakes went back to the bowls." : `${ended} Every stake went back to its pet's bowl.`} />
           : showtimeAt && duel.status !== "open" ? <Showtime A={A} B={B} at={showtimeAt} pot={pot} market={live?.market ?? null} />
           : chainResult ? <Over A={A} B={B} pill="Settled" title={`${chainResult.winner === "a" ? A.name : B.name} won`} line={`${chainResult.reason ?? "The arena recorded the result on chain."} The full replay isn't available for this duel yet.`} />
-          : <Show duelId={duel.id} rounds={showRounds(t, live)} final={t} personal={t ? (t.rule ?? 0) >= 4 : !!live?.personal} locking={!t && (duel.status === "locking" || duel.status === "accepting" || live?.step === "locking")} A={A} B={B} stake={duel.stake} pot={pot} mineA={mine("a")} mineB={mine("b")} drawCheck={drawCheck} msg={msg} live={!t || watchedLive} />}
+          : <Show duelId={duel.id} rounds={showRounds(t, live)} final={t} personal={t ? (t.rule ?? 0) >= 4 : !!live?.personal} locking={!t && (duel.status === "locking" || duel.status === "accepting" || live?.step === "locking")} A={A} B={B} stake={duel.stake} pot={pot} mineA={mine("a")} mineB={mine("b")} drawCheck={drawCheck} msg={msg} live={!t || watchedLive} stalled={!t && stalled} />}
         {stuck && (
           <section className="sp-card" style={{ marginTop: 20 }}>
             <span className="sp-label">No result after a day</span>
@@ -469,6 +483,12 @@ type ShowRound = { round: number; riddle: string | null; answer?: string; answer
 type Beat = "count" | "riddle" | "thinking" | "answerA" | "answerB" | "judging" | "ruling" | "result";
 const MIN: Record<Beat, number> = { count: 3600, riddle: 6000, thinking: 5000, answerA: 3200, answerB: 3200, judging: 3600, ruling: 4200, result: 0 };
 
+/** Said when a live duel stands still: who is slow, and that it is being asked again (never silent dots). */
+const slowLine = (r: ShowRound | undefined, A: Lite, B: Lite) =>
+  r?.answers.a && !r.answers.b ? `${B.name}'s enclave is slow to answer; asking it again…`
+  : r?.answers.b && !r.answers.a ? `${A.name}'s enclave is slow to answer; asking it again…`
+  : "The enclaves are slow to answer; asking them again…";
+
 /** The rounds the show plays: the transcript's when settled, else what the live feed has so far. */
 function showRounds(t: DuelTranscript | null, live: DuelLive | null): ShowRound[] {
   if (t) {
@@ -479,9 +499,11 @@ function showRounds(t: DuelTranscript | null, live: DuelLive | null): ShowRound[
   return (live?.rounds ?? []).map((r) => ({ round: r.round, riddle: r.riddle, answers: r.answers, correct: r.correct }));
 }
 
-function Show({ duelId, rounds, final, personal, locking, A, B, stake, pot, mineA, mineB, drawCheck, msg, live }: {
+function Show({ duelId, rounds, final, personal, locking, A, B, stake, pot, mineA, mineB, drawCheck, msg, live, stalled }: {
   duelId: number; rounds: ShowRound[]; final: DuelTranscript | null; personal: boolean; locking: boolean; A: Lite; B: Lite; stake: string; pot: string;
   mineA: boolean; mineB: boolean; drawCheck?: DrawCheck | null; msg: { tone: "warn" | "money" | "chain"; text: string } | null; live: boolean;
+  /** live, and nothing has moved for a while: the page has asked the runner to carry on */
+  stalled?: boolean;
 }) {
   // a duel already finished when the page opens shows its result; "Watch it again" plays the show.
   // One watched live (no transcript at first) plays out as it happens.
@@ -556,7 +578,7 @@ function Show({ duelId, rounds, final, personal, locking, A, B, stake, pot, mine
               <div className="sp-board"><span className="sp-label">{(r?.round ?? 1) > 1 ? (personal ? `Round ${r?.round}` : `Sudden death · round ${r?.round}`) : "The riddle"}</span><p>{r?.riddle}</p></div>
               {(beat === "riddle" || beat === "thinking") && (
                 <div className="stack" style={{ gap: 6 }}>
-                  <span style={{ fontWeight: 800 }}>{beat === "riddle" ? "Read it with them…" : waiting ? "Both pets are still thinking…" : "Both pets are thinking, each in its own sealed enclave"}</span>
+                  <span style={{ fontWeight: 800 }}>{beat === "riddle" ? "Read it with them…" : waiting && stalled ? slowLine(r, A, B) : waiting ? "Both pets are still thinking…" : "Both pets are thinking, each in its own sealed enclave"}</span>
                   <div style={{ height: 8, borderRadius: 9, background: "var(--cream-200)", overflow: "hidden" }}><div style={{ height: "100%", width: `${Math.min(100, (elapsed / min) * 100)}%`, background: "var(--kibble)", transition: "width .25s linear" }} /></div>
                 </div>
               )}

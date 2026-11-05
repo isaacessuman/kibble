@@ -78,7 +78,9 @@ async function signedCall<T>(body: { model: string }, accept: (responseText: str
       method: "POST",
       headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json", Accept: "application/json", "Accept-Encoding": "identity", "x-no-aliasing": "true" },
       body: requestBytes,
-      signal: AbortSignal.timeout(60_000),
+      // 30 s: an enclave answers a riddle or a verdict in a few seconds; one that hangs is asked again
+      // rather than holding a duel's run until the request is cut off (5 Nov)
+      signal: AbortSignal.timeout(30_000),
     });
     const responseBytes = new Uint8Array(await r.arrayBuffer());
     const responseText = Buffer.from(responseBytes).toString("utf8");

@@ -396,7 +396,9 @@ export async function runDuel(duelId: number, owner?: { pet: string; answer: str
   // one run per duel at a time: a burst of requests can't make the house pay for the same duel's
   // model calls and settle transaction many times over
   const lock = `misc-duel-run-${duelId}`;
-  const held = await takeLease(lock, 180_000).catch(() => false as const);
+  // 75 s, just past what a web request may run (5 Nov: a run cut off mid-call kept a 180 s lease, and duel #96
+  // stood still for minutes): a run that dies frees the duel quickly, and the page or the sweep carries on
+  const held = await takeLease(lock, 75_000).catch(() => false as const);
   if (!held) throw new Error("This duel is being run right now. Try again in a minute.");
   try {
     const again = await readDuelTranscript(duelId);
@@ -460,11 +462,15 @@ async function playSuddenDeath(
   const personal = (pins.rule ?? 0) >= 4;
   const moody = pins.rule === 5;
   const minds = personal ? { a: pins.minds?.[0] ?? "plain", b: pins.minds?.[1] ?? "plain" } : undefined;
-  const until = Date.now() + 150_000; // inside runDuel's 180 s lease, with room to settle
+  // each run plays what it can in 40 s and stops cleanly (every answer and verdict is kept), so it ends inside
+  // a web request and its lease; the next run, from the watching page or the sweep, carries on from there
+  const until = Date.now() + 40_000;
   const signed: SignedRound[] = [], views: DuelRoundView[] = [];
   for (let round = 1; round <= MAX_ROUNDS; round++) {
     let riddle = first, draw = firstDraw;
     if (round > 1) {
+      // too little time left for a draw, two answers and the judges: stop here, kept; the next run plays it
+      if (Date.now() > until - 15_000) throw new Error(`duel #${duelId}: round ${round} is played on the next pass`);
       const d = await drawOnArena(duelId, round, personal);
       // a personal duel's later round: the pool its tied rounds lead to, and that pool's pick from the seed
       const at = personal
@@ -595,7 +601,7 @@ async function runDuelOnce(duelId: number, owner?: { pet: string; answer: string
         return { winner: d.winner, reason: `${decisionLine(d, { a: a.name, b: b.name })}. ${nameReplies(j.reason, d.order, { a: a.name, b: b.name })}`, proof: j.proof, decision: d };
       };
       const { pa, pb, v } = await playSignedDuel(
-        { keep: { get: (k) => getDoc(k), insert: (k, d) => insertDoc(k, "misc", d) }, sign: { answer: signedPetAnswer, verdict: pins.rule === 2 ? judge : signedMatchVerdict }, retry: { until: Date.now() + 75_000 } },
+        { keep: { get: (k) => getDoc(k), insert: (k, d) => insertDoc(k, "misc", d) }, sign: { answer: signedPetAnswer, verdict: pins.rule === 2 ? judge : signedMatchVerdict }, retry: { until: Date.now() + 40_000 } },
         { duelId, label: pins.label, a: duel.pet_a, b: duel.pet_b, signerA: pins.pet_a, signerB: pins.pet_b, referee: pins.referee, riddle: reveal },
       );
       draft = {
