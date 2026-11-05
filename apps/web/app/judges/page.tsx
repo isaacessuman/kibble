@@ -50,6 +50,7 @@ const ALSO: { key: string; icon: string; title: string; parts: Part[] }[] = [
   ] },
   { key: "town", icon: "🏘️", title: "Around town", parts: [
     { name: "The town", what: "Walk, let two pets meet, drop a coin in the fountain, get a postcard", href: "/town", code: "apps/web/app/api/meet/route.ts" },
+    { name: "Your NFT visits town", what: "Any NFT from a listed NEAR collection (Paras, Mintbase, ASAC, NEAR Punks…) spends a day on the boardwalk; its owner can feed, sponsor and bet", href: "/town", code: "apps/web/lib/visitors.ts" },
     { name: "Daily race", what: "Beat your pet to today's riddle for 20 XP", href: "/race", code: "apps/web/app/race/page.tsx" },
     { name: "Voice", what: "Speak to a pet; Whisper on NEAR AI Cloud writes it down", href: "/pet/2", code: "apps/web/app/api/voice/route.ts" },
     { name: "Passport on Base", what: "A pet's own Base address through Chain Signatures", href: "/passport/2", code: "contracts/pets/src/pocket.rs" },
@@ -64,7 +65,7 @@ const ALSO: { key: string; icon: string; title: string; parts: Part[] }[] = [
   ] },
 ];
 const ALSO_COUNT = ALSO.reduce((n, g) => n + g.parts.length, 0);
-const STRIP = ["Telegram Mini App", "Daily letters", "Judge on Agent Market", "Hire API (402)", "MCP server", "Voice", "The town", "Passport on Base", "Telegram Stars"];
+const STRIP = ["Telegram Mini App", "Daily letters", "Judge on Agent Market", "Hire API (402)", "MCP server", "Voice", "Your NFT visits town", "The town", "Passport on Base", "Telegram Stars"];
 const codeHref = (path: string) => `${REPO}/blob/main/${path}`;
 const ext = (href: string) => href.startsWith("http") ? { target: "_blank", rel: "noreferrer" } : {};
 
