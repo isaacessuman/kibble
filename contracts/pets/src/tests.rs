@@ -26,9 +26,14 @@ fn config() -> Config {
     }
 }
 
+/// The contract's own account in tests: a .testnet one, as the demo tools only run there (5 Nov audit).
+fn home() -> AccountId { "pets.kibble.testnet".parse().unwrap() }
+/// The contract's account on mainnet, where the demo tools must stay off.
+fn mainnet() -> AccountId { "pets.kibble.near".parse().unwrap() }
+
 fn ctx(predecessor: AccountId, deposit: u128, ts: u64) -> VMContextBuilder {
     let mut b = VMContextBuilder::new();
-    b.current_account_id(accounts(0))
+    b.current_account_id(home())
         .signer_account_id(predecessor.clone())
         .predecessor_account_id(predecessor)
         .attached_deposit(NearToken::from_yoctonear(deposit))
@@ -1659,7 +1664,7 @@ fn a_function_call_key_cannot_move_or_retire_a_wallet_owners_pet() {
 #[test]
 fn a_guest_account_links_without_a_deposit() {
     let mut c = setup();
-    let guest: AccountId = "kid.guests.alice".parse().unwrap();
+    let guest: AccountId = format!("kid.guests.{}", root()).parse().unwrap();
     let id = mint_for(&mut c, guest.clone(), NEAR / 5);
     testing_env!(ctx(guest, 0, DAY).build());
     c.link_owner(id.clone(), bob());
@@ -1720,7 +1725,7 @@ fn a_pet_cannot_be_sent_into_a_contract_that_cannot_hand_it_on() {
     let mut c = setup();
     let id = mint_for(&mut c, alice(), NEAR / 5);
     assert!(panics(&mut c, |c| { testing_env!(ctx(alice(), 1, DAY).build()); c.nft_transfer(arena(), id.clone(), None, None); }));
-    assert!(panics(&mut c, |c| { testing_env!(ctx(alice(), 1, DAY).build()); c.nft_transfer(accounts(0), id.clone(), None, None); }));
+    assert!(panics(&mut c, |c| { testing_env!(ctx(alice(), 1, DAY).build()); c.nft_transfer(home(), id.clone(), None, None); }));
 }
 
 #[test]
@@ -1730,7 +1735,7 @@ fn an_emptied_jar_is_cleared_and_its_earnings_kept() {
     save_ok(&mut c, alice(), &a, 6 * NEAR);
     testing_env!(ctx(alice(), 1, DAY).build());
     // the first count matures the savings; the second pays a little yield
-    testing_env!(ctx(accounts(0), 0, DAY).build());
+    testing_env!(ctx(home(), 0, DAY).build());
     c.begin_cycle(6 * NEAR);
     c.savings_book.cycle = None;
     c.begin_cycle(6 * NEAR + NEAR / 10);
@@ -1738,7 +1743,7 @@ fn an_emptied_jar_is_cleared_and_its_earnings_kept() {
     // then everything is asked back and paid back: the jar is empty and cleared
     testing_env!(ctx(alice(), 1, DAY).build());
     c.unsave(a.clone(), U128(6 * NEAR), None);
-    testing_env!(ctx(accounts(0), 0, DAY).build());
+    testing_env!(ctx(home(), 0, DAY).build());
     c.begin_cycle(6 * NEAR);
     c.finish_withdraw(true);
     assert_eq!(c.savings_book().principal_total.0, 0);
@@ -3006,7 +3011,7 @@ fn fresh_savings_asked_back_take_no_yield() {
 
 /// The pet comes back from `nft_transfer_call`: the receiver's resolution says "give it back".
 fn resolve_returned(c: &mut Contract, id: &TokenId, returned: bool) -> bool {
-    let b = ctx(accounts(0), 0, DAY + 20);
+    let b = ctx(home(), 0, DAY + 20);
     testing_env!(
         b.build(),
         near_sdk::test_vm_config(),
@@ -5326,7 +5331,7 @@ fn a_signature_that_never_came_back_counts_no_nonce() {
     let id = mint_for(&mut c, alice(), NEAR / 5);
     sign(&mut c, alice(), &id, 0, usdc_tx(0));
     assert_eq!(c.pocket_of(id.clone()).next_nonce, 1);
-    testing_env!(ctx(accounts(0), 0, DAY).current_account_id(accounts(0)).build());
+    testing_env!(ctx(home(), 0, DAY).build());
     let v = c.on_pocket_signed(id.clone(), U64(0), U64(1), Err(PromiseError::Failed));
     assert!(v.is_null());
     assert_eq!(c.pocket_of(id.clone()).next_nonce, 0, "rolled back");
@@ -5512,13 +5517,13 @@ fn a_rolled_back_signature_still_counts_for_the_buyer() {
     let mut c = setup();
     let id = mint_for(&mut c, alice(), NEAR / 5);
     sign(&mut c, alice(), &id, 0, usdc_tx(0));
-    testing_env!(ctx(accounts(0), 0, DAY).build());
+    testing_env!(ctx(home(), 0, DAY).build());
     let _ = c.on_pocket_signed(id.clone(), U64(0), U64(1), Err(PromiseError::Failed));
     let v = c.pocket_of(id.clone());
     assert_eq!((v.next_nonce, v.issued_below), (0, 1), "the count goes back, the mark of what the signer was sent does not");
     // the owner may sign nonce 0 again; a second failure leaves the mark where it was
     sign(&mut c, alice(), &id, 0, usdc_tx(0));
-    testing_env!(ctx(accounts(0), 0, DAY).build());
+    testing_env!(ctx(home(), 0, DAY).build());
     let _ = c.on_pocket_signed(id.clone(), U64(0), U64(1), Err(PromiseError::Failed));
     assert_eq!(c.pocket_of(id.clone()).issued_below, 1);
     // sold: the buyer is told nonce 0 may carry the seller's signature, though next_nonce says 0
@@ -5539,7 +5544,7 @@ fn a_rolled_back_signature_keeps_the_pet_out_of_the_shelter() {
     let mut c = setup();
     let id = mint_for(&mut c, alice(), NEAR);
     sign(&mut c, alice(), &id, 0, usdc_tx(0));
-    testing_env!(ctx(accounts(0), 0, DAY).build());
+    testing_env!(ctx(home(), 0, DAY).build());
     let _ = c.on_pocket_signed(id.clone(), U64(0), U64(1), Err(PromiseError::Failed));
     testing_env!(ctx(brain(), 0, 20 * DAY).build());
     c.fast_forward(id.clone(), 0, true);
@@ -5557,7 +5562,7 @@ fn a_rolled_back_signature_still_asks_retirement_to_give_up_the_pocket() {
     let mut c = setup();
     let id = mint_for(&mut c, alice(), NEAR / 5);
     sign(&mut c, alice(), &id, 0, usdc_tx(0));
-    testing_env!(ctx(accounts(0), 0, DAY).build());
+    testing_env!(ctx(home(), 0, DAY).build());
     let _ = c.on_pocket_signed(id.clone(), U64(0), U64(1), Err(PromiseError::Failed));
     testing_env!(ctx(alice(), 1, DAY + 1).build());
     let _ = c.retire(id, None);
@@ -5576,4 +5581,179 @@ fn announcing_or_retiring_an_enclave_key_takes_one_yocto() {
     testing_env!(ctx(admin(), 1, DAY + 1).build());
     c.retire_enclave_key(SIG_MODEL.into(), SIG_ADDR.into());
     assert!(c.enclave_keys(SIG_MODEL.into())[0].retired_at.is_some());
+}
+
+// ---------------------------------------------------------------- 5 Nov audit: demo tools stay on testnet
+
+/// A contract on the mainnet account, demo tools off, as pets.kibble.near runs.
+fn mainnet_setup() -> Contract {
+    testing_env!(ctx(admin(), 1, DAY).current_account_id(mainnet()).build());
+    Contract::new(Config { testnet_tools: false, ..config() })
+}
+
+#[test]
+#[should_panic(expected = "Demo tools are for testnet only")]
+fn a_mainnet_contract_cannot_start_with_demo_tools() {
+    testing_env!(ctx(admin(), 1, DAY).current_account_id(mainnet()).build());
+    Contract::new(config());
+}
+
+#[test]
+#[should_panic(expected = "Demo tools are for testnet only")]
+fn the_admin_cannot_announce_demo_tools_on_mainnet() {
+    let mut c = mainnet_setup();
+    testing_env!(ctx(admin(), 1, DAY).current_account_id(mainnet()).build());
+    c.set_config(config());
+}
+
+/// A change announced before the rule (or slipped into the waiting slot some other way) is checked again
+/// when anyone applies it, so it can't switch the tools on after its day.
+#[test]
+fn a_waiting_change_with_demo_tools_cannot_be_applied_on_mainnet() {
+    let mut c = mainnet_setup();
+    let mut next = proof::config_next();
+    next.insert(0, (config(), 2 * DAY));
+    next.flush();
+    assert!(panics(&mut c, |c| { testing_env!(ctx(alice(), 0, 3 * DAY).current_account_id(mainnet()).build()); c.apply_config(); }));
+    assert!(!c.get_config().testnet_tools);
+    // the admin replaces it with a change that keeps them off, and that one applies
+    testing_env!(ctx(admin(), 1, 3 * DAY).current_account_id(mainnet()).build());
+    c.set_config(Config { testnet_tools: false, feed_fee_bps: 500, ..config() });
+    testing_env!(ctx(alice(), 0, 4 * DAY).current_account_id(mainnet()).build());
+    assert_eq!(c.apply_config().feed_fee_bps, 500);
+    assert!(!c.get_config().testnet_tools);
+}
+
+/// Belt and braces: even with the flag true in state, the tools refuse on an account that isn't .testnet.
+#[test]
+fn the_demo_tools_refuse_on_mainnet_even_with_the_flag_on() {
+    let mut c = mainnet_setup();
+    c.config.testnet_tools = true;
+    let id = mint_for(&mut c, alice(), NEAR);
+    assert!(panics(&mut c, |c| { testing_env!(ctx(admin(), 0, DAY).current_account_id(mainnet()).build()); c.fast_forward(id.clone(), 3, false); }), "no skipping time");
+    assert!(panics(&mut c, |c| { testing_env!(ctx(brain(), 0, DAY).current_account_id(mainnet()).build()); c.fast_forward(id.clone(), 0, true); }), "no draining a bowl");
+    assert!(panics(&mut c, |c| { testing_env!(ctx(admin(), 1, DAY).current_account_id(mainnet()).build()); c.set_savings_pool("mine.testnet".parse().unwrap()); }), "no pool of the admin's own making");
+    let sepolia = PocketTx { chain_id: pocket::BASE_SEPOLIA_CHAIN_ID, ..usdc_tx(0) };
+    assert!(panics(&mut c, |c| { testing_env!(ctx(alice(), 1, DAY).current_account_id(mainnet()).build()); let _ = c.pocket_sign(id.clone(), 0, sepolia.clone()); }), "no Base Sepolia");
+    assert_eq!(c.get_pet(id).unwrap().balance.0, NEAR, "the bowl is untouched");
+}
+
+#[test]
+#[should_panic(expected = "Demo tools are off")]
+fn fast_forward_names_why_it_refuses_on_mainnet() {
+    let mut c = mainnet_setup();
+    c.config.testnet_tools = true;
+    let id = mint_for(&mut c, alice(), NEAR);
+    testing_env!(ctx(admin(), 0, DAY).current_account_id(mainnet()).build());
+    c.fast_forward(id, 1, false);
+}
+
+#[test]
+#[should_panic(expected = "Savings go to a staking pool made by NEAR's pool factory")]
+fn any_pool_stays_refused_on_mainnet_even_with_the_flag_on() {
+    let mut c = mainnet_setup();
+    c.config.testnet_tools = true;
+    testing_env!(ctx(admin(), 1, DAY).current_account_id(mainnet()).build());
+    c.set_savings_pool("mine.testnet".parse().unwrap());
+}
+
+#[test]
+#[should_panic(expected = "The pocket signs Base transactions only")]
+fn base_sepolia_stays_refused_on_mainnet_even_with_the_flag_on() {
+    let mut c = mainnet_setup();
+    c.config.testnet_tools = true;
+    let id = mint_for(&mut c, alice(), NEAR);
+    testing_env!(ctx(alice(), 1, DAY).current_account_id(mainnet()).build());
+    let _ = c.pocket_sign(id, 0, PocketTx { chain_id: pocket::BASE_SEPOLIA_CHAIN_ID, ..usdc_tx(0) });
+}
+
+/// On a .testnet account nothing changes: the tools can be announced, applied and used.
+#[test]
+fn on_testnet_the_demo_tools_still_switch_on_and_work() {
+    testing_env!(ctx(admin(), 1, DAY).build());
+    let mut c = Contract::new(Config { testnet_tools: false, ..config() });
+    c.set_config(config());
+    testing_env!(ctx(alice(), 0, 2 * DAY).build());
+    assert!(c.apply_config().testnet_tools);
+    let id = mint_for(&mut c, alice(), NEAR);
+    testing_env!(ctx(admin(), 0, DAY).build());
+    let v = c.fast_forward(id.clone(), 0, true);
+    assert_eq!(v.balance.0, 0);
+    assert_eq!(c.pantry_of(id).0, NEAR);
+    testing_env!(ctx(admin(), 1, DAY).build());
+    c.set_savings_pool("mine.testnet".parse().unwrap());
+}
+
+// ---------------------------------------------------------------- 5 Nov audit: the resolver's gas
+
+/// The receiver hands the pet back: it comes home to its old owner with that owner's approvals, none
+/// of the receiver's, no stud listing, and a pocket epoch past the one the receiver could sign with.
+#[test]
+fn a_pet_handed_back_through_transfer_call_comes_home_clean() {
+    let mut c = setup();
+    let id = mint_for(&mut c, alice(), NEAR);
+    testing_env!(ctx(alice(), NEAR / 100, DAY + 1).build());
+    c.nft_approve(id.clone(), arena(), None);
+    let before = c.nft_token(id.clone()).unwrap().approved_account_ids.unwrap();
+    let e0 = c.pocket_of(id.clone()).epoch;
+    testing_env!(ctx(alice(), 1, DAY + 10).build());
+    let _ = c.nft_transfer_call(bob(), id.clone(), None, None, "".into());
+    assert_eq!(c.nft_token(id.clone()).unwrap().owner_id, bob());
+    assert!(c.nft_token(id.clone()).unwrap().approved_account_ids.unwrap().is_empty(), "the transfer clears approvals");
+    assert_eq!(c.pocket_of(id.clone()).epoch, e0 + 1);
+    // while it held the pet, the receiver approved a market of its own and listed it at stud
+    testing_env!(ctx(bob(), NEAR / 100, DAY + 11).build());
+    c.nft_approve(id.clone(), wrap(), None);
+    c.studs.insert(id.clone(), NEAR / 10);
+    testing_env!(
+        ctx(home(), 0, DAY + 20).build(),
+        near_sdk::test_vm_config(),
+        near_sdk::RuntimeFeesConfig::test(),
+        Default::default(),
+        vec![near_sdk::PromiseResult::Successful(b"true".to_vec())]
+    );
+    assert!(!c.nft_resolve_transfer(alice(), bob(), id.clone(), Some(before.clone())), "false: the receiver did not keep it");
+    let t = c.nft_token(id.clone()).unwrap();
+    assert_eq!(t.owner_id, alice());
+    assert_eq!(t.approved_account_ids.unwrap(), before, "the old owner's approvals are back, the receiver's gone");
+    assert!(stud_fee(&c, &id).is_none(), "the receiver's stud listing is dropped");
+    assert_eq!(c.pocket_of(id.clone()).epoch, e0 + 2, "a new epoch again on the way back");
+    assert!(c.nft_tokens_for_owner(bob(), None, None).is_empty());
+}
+
+/// The resolver is scheduled with GAS_FOR_RESOLVE_TRANSFER (30 Tgas), not the standard's 5, and gets
+/// none of the leftover gas; the receiver's call gets the rest.
+#[test]
+fn transfer_call_gives_the_resolver_thirty_tgas() {
+    let mut c = setup();
+    let id = mint_for(&mut c, alice(), NEAR);
+    testing_env!(ctx(alice(), 1, DAY + 10).prepaid_gas(Gas::from_tgas(100)).build());
+    let _ = c.nft_transfer_call(bob(), id.clone(), None, None, "".into());
+    let calls: Vec<(AccountId, String, Gas, u64)> = near_sdk::test_utils::get_created_receipts()
+        .into_iter()
+        .flat_map(|r| {
+            let to = r.receiver_id.clone();
+            r.actions.into_iter().filter_map(move |a| match a {
+                near_sdk::mock::MockAction::FunctionCallWeight { method_name, prepaid_gas, gas_weight, .. } => {
+                    Some((to.clone(), String::from_utf8(method_name).unwrap(), prepaid_gas, gas_weight.0))
+                }
+                _ => None,
+            })
+        })
+        .collect();
+    let on = calls.iter().find(|c| c.1 == "nft_on_transfer").expect("the receiver is called");
+    assert_eq!((&on.0, on.3), (&bob(), 1), "the receiver gets the leftover gas");
+    let back = calls.iter().find(|c| c.1 == "nft_resolve_transfer").expect("the resolver is scheduled");
+    assert_eq!(back.0, home());
+    assert!(back.2 >= Gas::from_tgas(30), "resolver gas {:?}", back.2);
+    assert_eq!(back.3, 0, "and no share of the leftover");
+}
+
+#[test]
+#[should_panic(expected = "Attach at least 60 Tgas")]
+fn transfer_call_wants_gas_for_the_way_back() {
+    let mut c = setup();
+    let id = mint_for(&mut c, alice(), NEAR);
+    testing_env!(ctx(alice(), 1, DAY + 10).prepaid_gas(Gas::from_tgas(50)).build());
+    let _ = c.nft_transfer_call(bob(), id, None, None, "".into());
 }

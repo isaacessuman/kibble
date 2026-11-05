@@ -29,12 +29,13 @@ const yesNo = [400_000, 600_000];
 
 describe("the room under the caps", () => {
   it("is the 90% cap's 0.46 NEAR on 5 Nov", () => {
-    expect(poolRoom(liveBook, 2.02)).toBeCloseTo(0.9 * 11.22 - 9.64, 6);
+    // the room leaves the market's own storage (STORAGE_ALLOWANCE_NEAR, 5 Nov upgrade) out of the value
+    expect(poolRoom(liveBook, 2.02)).toBeCloseTo(0.9 * (11.22 - 0.012) - 9.64, 6);
   });
   it("is the tightest of free pool, 40% per market, 90% in all and four times the value a day", () => {
-    expect(poolRoom({ pool: Y(1), reserved: Y(0) }, 0)).toBeCloseTo(0.4, 6); // 40% of a 1 NEAR pool
-    expect(poolRoom({ pool: Y(10), reserved: Y(0) }, 39.5)).toBeCloseTo(0.5, 6); // the day's cap
-    expect(poolRoom({ pool: Y(10), reserved: Y(0) }, null)).toBeCloseTo(4, 6); // unread: left to the contract
+    expect(poolRoom({ pool: Y(1), reserved: Y(0) }, 0)).toBeCloseTo(0.4 * 0.988, 6); // 40% of a 1 NEAR pool, less storage
+    expect(poolRoom({ pool: Y(10), reserved: Y(0) }, 39.5)).toBeCloseTo(4 * 9.988 - 39.5, 6); // the day's cap
+    expect(poolRoom({ pool: Y(10), reserved: Y(0) }, null)).toBeCloseTo(0.4 * 9.988, 6); // unread: left to the contract
     expect(poolRoom({ pool: Y(1), reserved: Y(9.5) }, 0)).toBe(0); // over 90% already
   });
   it("counts only markets opened this UTC day, at what they reserve", () => {

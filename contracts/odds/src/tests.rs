@@ -60,6 +60,13 @@ fn duel_market(c: &mut Contract, b: u128) -> u64 {
     open_duel(c, U64(31), "3".into(), "1".into(), U64(T0 + 2 * HOUR), U128(b), vec![owner_a()])
 }
 
+/// What the market just opened in this context paid out of the treasury and pool for its storage (5 Nov):
+/// ctx() starts each context's storage counter at the builder's default, and a create call writes nothing
+/// before open_market, so everything written since is the market's.
+fn storage_just_paid() -> u128 {
+    (env::storage_usage() - VMContextBuilder::new().build().storage_usage) as u128 * env::storage_byte_cost().as_yoctonear()
+}
+
 fn buy(c: &mut Contract, who: AccountId, id: u64, outcome: u8, near: u128, ts: u64) -> PositionView {
     ctx(who, near, ts);
     c.buy(U64(id), outcome, U128(0), None)
@@ -244,7 +251,8 @@ fn a_market_reserves_its_worst_case_from_the_pool() {
     assert_eq!(m.prices, vec![500_000, 500_000]);
     let reserve = m.max_house_loss.0;
     assert!(reserve > NEAR / 4 * 69 / 100 && reserve < NEAR / 4 * 70 / 100, "b ln 2");
-    assert_eq!(c.book().pool.0 + c.book().reserved.0, 20 * NEAR);
+    // 5 Nov: less the market's own storage, which the pool now pays
+    assert_eq!(c.book().pool.0 + c.book().reserved.0, 20 * NEAR - storage_just_paid());
     assert!(panics(&mut c, |c| { ctx(alice(), 0, T0); c.create_duel_market(U64(32), "1".into(), "2".into(), U64(T0 + HOUR), U128(NEAR), vec![], None, None); }), "only the brain");
     assert!(panics(&mut c, |c| { ctx(brain(), 0, T0); c.create_duel_market(U64(31), "3".into(), "1".into(), U64(T0 + HOUR), U128(NEAR), vec![], None, None); }), "one open market per duel");
     assert!(panics(&mut c, |c| { ctx(brain(), 0, T0); c.create_tournament_market("W44".into(), (1..=8).map(|i| i.to_string()).collect(), U64(T0 + HOUR), U128(100 * NEAR), None, None, None, None, None, None); }), "the pool can't fund it");
@@ -752,6 +760,8 @@ fn a_wash_trade_into_a_void_cannot_drain_the_house() {
     let mut c = setup();
     let pool_before = c.book().pool.0;
     let id = duel_market(&mut c, NEAR);
+    // the market's storage is the pool's cost from its open (5 Nov), whatever happens to it after
+    let pool_before = pool_before - storage_just_paid();
     // alice buys cheap, bob (her other account) pushes the price up, alice sells into it
     let a = buy(&mut c, alice(), id, 0, NEAR / 2, T0 + 1);
     buy(&mut c, bob(), id, 0, 5 * NEAR, T0 + 2);
@@ -888,6 +898,7 @@ fn void_refunds_never_pay_out_more_than_went_in() {
     let pool0 = c.book().pool.0;
     ctx(brain(), 0, T0);
     let id = c.create_tournament_market("W50".into(), (1..=8).map(|i| i.to_string()).collect(), U64(T0 + HOUR), U128(2 * NEAR), None, None, None, None, None, None).0;
+    let pool0 = pool0 - storage_just_paid(); // the market's storage, paid at its open (5 Nov)
     let a = buy(&mut c, alice(), id, 0, NEAR / 2, T0 + 1);
     let b = buy(&mut c, bob(), id, 0, 3 * NEAR, T0 + 2);
     let k = buy(&mut c, carol(), id, 3, NEAR, T0 + 3);
@@ -1145,6 +1156,7 @@ fn money_reserved_for_open_markets_stays_until_they_end() {
     // reserves 7 ln 2 ≈ 4.85 of the 20 (a day's new markets may take 25% since O18; the admin's
     // withdraw takes 1 yoctoNEAR since O22)
     let id = duel_market(&mut c, 7 * NEAR);
+    let paid = storage_just_paid(); // the market's storage, paid by the pool at its open (5 Nov)
     let info = c.pool_info();
     assert!(info.free.0 < 16 * NEAR && info.reserved.0 > 4 * NEAR);
     assert_eq!(info.max_loss_open.0, info.value.0 - info.value_low.0);
@@ -1164,7 +1176,7 @@ fn money_reserved_for_open_markets_stays_until_they_end() {
     let back = c.quote_withdraw(U128(rest), None).0;
     let _ = c.withdraw(U128(rest), None);
     assert!(c.backer(admin()).is_none(), "an emptied backer's record goes");
-    assert!(back + 5 * NEAR >= 20 * NEAR - 10 * MICRO - 2 * NEAR / 1000, "everything back but dust: {}", back);
+    assert!(back + 5 * NEAR + paid >= 20 * NEAR - 10 * MICRO - 2 * NEAR / 1000, "everything back but dust and the market's storage: {}", back);
     assert!(c.open_market_ids().is_empty());
 }
 
@@ -1444,6 +1456,7 @@ fn audit_brain_key_alone_can_no_longer_drain_a_market_reserve() {
     assert!(panics(&mut c, |c| { ctx(brain(), 0, T0); c.create_tournament_market("X".into(), p3, U64(T0 + HOUR - 1), U128(86 * NEAR), None, None, None, None, None, None); }), "not a nanosecond less");
     ctx(brain(), 0, T0);
     let id = c.create_tournament_market("X".into(), pets, U64(T0 + HOUR), U128(86 * NEAR), None, None, None, None, None, None).0;
+    let before = before - storage_just_paid(); // the market's storage, paid at its open (5 Nov)
     let pv = buy(&mut c, bob(), id, 15, 300 * NEAR, T0 + 1_000_000_000);
     ctx(brain(), 0, T0 + HOUR);
     c.resolve_tournament(U64(id), "16".into());
@@ -2590,6 +2603,8 @@ fn random_play_never_leaves_the_contract_owing_more_than_it_holds() {
                 // open a market
                 0..=5 if open.len() < 6 => {
                     ctx(brain(), 0, now);
+                    // a market's storage is paid out of what is owed and stays on the account behind it (5 Nov)
+                    let owed0 = owed(&c);
                     if rnd(2) == 0 {
                         next_duel += 1;
                         let b = (rnd(4) + 1) as u128 * NEAR / 4;
@@ -2604,6 +2619,7 @@ fn random_play_never_leaves_the_contract_owing_more_than_it_holds() {
                         let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| c.create_tournament_market(wk, pets, U64(now + 400 * HOUR), U128(b), None, None, None, None, None, None)));
                         if let Ok(id) = r { open.push((id.0, n)); }
                     }
+                    kept += owed0 - owed(&c);
                 }
                 // buy
                 6..=55 if !open.is_empty() => {
@@ -3773,7 +3789,9 @@ fn u20_a_repin_moves_a_markets_judges_to_the_keys_in_force() {
     let mut c = setup();
     register_signers(&mut c);
     register_judges(&mut c, JUDGE_MODELS);
-    let id = v10_sunday(&mut c, vec!["11".into(), "12".into()], vec![3, 3]);
+    // closing in three days, not one: a market past its close keeps its signers (5 Nov)
+    ctx(brain(), 0, T0);
+    let id = c.create_tournament_market("W45".into(), vec!["11".into(), "12".into()], U64(T0 + 3 * NS_DAY), U128(NEAR / 2), None, Some(riddles_hash(2)), Some(vec![3, 3]), None, None, None).0;
     let pinned = c.upgrade_10(Some(U64(id))).market.unwrap().judges.unwrap();
     assert_eq!(pinned[2].address, judge_key(3).address());
     // judge 3's enclave gets a new key on the same model; a day later it is in force
@@ -3899,4 +3917,227 @@ fn u19_three_judges_settle_by_majority_and_old_markets_keep_the_referee() {
     ctx(brain(), 0, T0);
     let id = c.create_riddle_market("2026-11-02".into(), "3".into(), U64(T0 + HOUR), U128(NEAR), vec![], None, None, None).0;
     assert!(c.upgrade_10(Some(U64(id))).market.unwrap().riddle_judges.is_none());
+}
+
+// ===================================================================== the 5 Nov review: four fixes, each proved
+
+/// A context like ctx(), but with the account holding `balance`, for the checks that compare it with what
+/// is owed.
+fn ctx_holding(who: AccountId, deposit: u128, ts: u64, balance: u128) {
+    let mut b = VMContextBuilder::new();
+    b.current_account_id("odds.near".parse().unwrap())
+        .predecessor_account_id(who.clone())
+        .signer_account_id(who)
+        .attached_deposit(NearToken::from_yoctonear(deposit))
+        .account_balance(NearToken::from_yoctonear(balance))
+        .block_timestamp(ts);
+    testing_env!(b.build());
+}
+
+/// The storage the context's counter stands at, in yoctoNEAR.
+fn storage_now() -> u128 {
+    env::storage_usage() as u128 * env::storage_byte_cost().as_yoctonear()
+}
+
+/// Fix 1: a withdrawal counts unclaimed referral rewards in what it must leave covered, as solvency() and
+/// headroom() do. Before, it left them out, so the treasury or the pool could pay out NEAR they were owed.
+#[test]
+fn nov5_a_withdrawal_leaves_unclaimed_referral_rewards_covered() {
+    // 2 NEAR of fees in the treasury, and 1 NEAR of referral rewards nobody has claimed yet
+    let with_rewards = || {
+        let mut c = setup();
+        c.treasury = 2 * NEAR;
+        let mut t: LookupMap<u8, u128> = LookupMap::new(Key::RefOwedTotal);
+        t.insert(0, NEAR);
+        t.flush();
+        ctx(admin(), 1, T0);
+        let owed = c.owed_total();
+        assert_eq!(c.solvency().0 .0, owed, "solvency counts the same things");
+        assert_eq!(owed, 20 * NEAR + 2 * NEAR + NEAR, "pool, treasury and the rewards");
+        (c, storage_now() + owed)
+    };
+    // the account holds everything it owes but half the rewards: headroom says so, and no withdrawal goes out
+    let (mut c, need) = with_rewards();
+    ctx_holding(admin(), 1, T0, need - NEAR / 2);
+    assert!(c.headroom().starts_with('-'), "headroom counts the rewards");
+    assert!(panics(&mut c, |c| { ctx_holding(admin(), 1, T0, need - NEAR / 2); let _ = c.withdraw_treasury(U128(NEAR)); }), "the treasury can't spend the referrers' NEAR");
+    let (mut c, need) = with_rewards();
+    assert!(panics(&mut c, |c| { ctx_holding(admin(), 1, T0, need - NEAR / 2); let _ = c.withdraw_pool(U128(NEAR)); }), "nor can the pool");
+    // with the rewards covered, both go through
+    let (mut c, need) = with_rewards();
+    ctx_holding(admin(), 1, T0, need);
+    let _ = c.withdraw_treasury(U128(NEAR));
+    ctx_holding(admin(), 1, T0, need);
+    let _ = c.withdraw_pool(U128(NEAR));
+    assert_eq!(c.treasury, NEAR);
+}
+
+/// Fix 2: a new market pays for its own storage out of what the contract owes, the treasury first and then
+/// the free pool, whichever kind of market it is.
+#[test]
+fn nov5_a_new_market_pays_for_its_storage_treasury_first() {
+    let mut c = setup();
+    c.treasury = NEAR;
+    let (pool0, reserved0) = (c.pool, c.reserved);
+    duel_market(&mut c, NEAR);
+    let cost = storage_just_paid();
+    assert!(cost > 0);
+    assert_eq!(c.treasury, NEAR - cost, "the treasury pays first, exactly the storage");
+    assert_eq!(c.pool + c.reserved, pool0 + reserved0, "and the pool nothing while the treasury can");
+    // a treasury short of it pays what it has, and the free pool the rest
+    c.treasury = cost / 3;
+    let (pool1, reserved1) = (c.pool, c.reserved);
+    ctx(brain(), 0, T0);
+    c.create_tournament_market("W1".into(), (1..=4).map(|i| i.to_string()).collect(), U64(T0 + 2 * HOUR), U128(NEAR / 2), None, None, None, None, None, None);
+    let cost2 = storage_just_paid();
+    assert_eq!(c.treasury, 0);
+    assert_eq!(pool1 + reserved1 - (c.pool + c.reserved), cost2 - cost / 3, "the pool pays the rest, to the yocto");
+    // riddle and season markets pay too
+    let total = |c: &Contract| c.pool + c.reserved + c.treasury;
+    let t0 = total(&c);
+    ctx(brain(), 0, T0);
+    c.create_riddle_market("2026-11-05".into(), "3".into(), U64(T0 + 2 * HOUR), U128(NEAR / 2), vec![], None, None, None);
+    assert!(storage_just_paid() > 0);
+    assert_eq!(t0 - total(&c), storage_just_paid());
+    let t1 = total(&c);
+    ctx(brain(), 0, T0);
+    c.create_season_market("S9".into(), (1..=4).map(|i| i.to_string()).collect(), U64(T0 + 28 * NS_DAY), U128(NEAR / 2), None, None, None);
+    assert!(storage_just_paid() > 0);
+    assert_eq!(t1 - total(&c), storage_just_paid());
+}
+
+/// Fix 2: market after market, what the account holds beyond its storage still covers everything it owes,
+/// to the yocto, although the markets' storage together costs far more than the margin it started with.
+#[test]
+fn nov5_solvency_holds_however_many_markets_open() {
+    let mut c = setup();
+    ctx(brain(), 0, T0);
+    let owed0 = c.owed_total();
+    let margin = NEAR / 100;
+    // the account holds exactly its storage, what it owes, and a hundredth of a NEAR
+    ctx_holding(brain(), 0, T0, storage_now() + owed0 + margin);
+    for k in 0..25 {
+        // one context throughout, so the storage counter keeps every market's bytes
+        c.create_tournament_market(format!("N{k}"), vec!["1".into(), "2".into()], U64(T0 + 2 * HOUR), U128(NEAR / 10), None, None, None, None, None, None);
+        let (owed, have) = c.solvency();
+        assert_eq!(have.0 - owed.0, margin, "market {k}: the storage came out of what is owed, not out of the margin");
+    }
+    let paid = owed0 - c.owed_total();
+    assert!(paid > 10 * margin, "the markets' storage ({paid} yocto) would have eaten the margin ten times over");
+}
+
+/// Fix 2: a market whose storage neither the treasury nor the free pool can pay is refused. Through the
+/// create functions the exposure caps always leave a tenth of the pool's value free, more than any market
+/// the contract opens takes, so this books a pretend market of several megabytes.
+#[test]
+fn nov5_a_market_nothing_can_pay_for_is_refused() {
+    let mut c = setup();
+    let id = duel_market(&mut c, NEAR);
+    c.treasury = NEAR / 10;
+    let (pool, treasury) = (c.pool, c.treasury);
+    let mut taken = std::mem::replace(&mut c, blank());
+    let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        let mut b = VMContextBuilder::new();
+        b.current_account_id("odds.near".parse().unwrap()).predecessor_account_id(brain()).block_timestamp(T0).storage_usage(5_000_000);
+        testing_env!(b.build());
+        // 4 MB more than the market began at: 40 NEAR, against 0.1 in the treasury and about 19 free in the pool
+        let _ = taken.pay_market_storage(Opened { id: U64(id), storage_before: 1_000_000 });
+    }));
+    c = taken;
+    let msg = r.err().and_then(|e| e.downcast_ref::<String>().cloned()).unwrap_or_default();
+    assert!(msg.contains("The pool can't pay for this market's storage"), "refused: {msg}");
+    assert_eq!((c.pool, c.treasury), (pool, treasury), "nothing was taken");
+}
+
+/// A duel market, from upgrade 7, that the arena has settled for pet A (bob's side) and is now proposed.
+fn arena_says_a(c: &mut Contract) -> u64 {
+    upgrade7(c);
+    let id = duel_market(c, NEAR);
+    buy(c, bob(), id, 0, 3 * NEAR, T0 + 1);
+    buy(c, alice(), id, 1, NEAR, T0 + 2);
+    sealed(c, id);
+    ctx(carol(), 0, T0 + 3 * HOUR);
+    assert_eq!(c.settle_from_duel(U64(id), Some(Some(settled("A", &H[..64])))), "resolved");
+    assert_eq!(c.proposal(U64(id)).unwrap().outcome, Some(0));
+    id
+}
+
+/// Fix 3: a duel market's result comes from the arena's record and is checked like a signed verdict. The
+/// admin's guardian flag can hold it, but the admin can't name another winner nor void it without a
+/// trader's dispute, and a hold that lapses lets the arena's result stand.
+#[test]
+fn nov5_the_admin_cannot_overrule_the_arena() {
+    let mut c = setup();
+    let id = arena_says_a(&mut c);
+    assert!(is_checked(id));
+    ctx(admin(), 1, T0 + 3 * HOUR + 1);
+    c.guardian_flag(U64(id), "looks wrong".into());
+    ctx(admin(), 1, T0 + 3 * HOUR + 2);
+    rule_now(&mut c, id, Some(1));
+    assert!(panics(&mut c, |c| { ctx(admin(), 1, T0 + 3 * HOUR + 2 + RULING_LOCK_NS); c.settle_flagged(U64(id), Some(1)); }), "the arena said A: the admin can't settle B");
+    ctx(admin(), 1, T0 + 3 * HOUR + 3 + RULING_LOCK_NS);
+    rule_now(&mut c, id, None);
+    assert!(panics(&mut c, |c| { ctx(admin(), 1, T0 + 3 * HOUR + 3 + 2 * RULING_LOCK_NS); c.settle_flagged(U64(id), None); }), "nor void it on the guardian's own flag");
+    // the admin never rules as allowed: three days on, the arena's result stands, not a void
+    ctx(alice(), 0, T0 + 3 * HOUR + 4 + 3 * NS_DAY);
+    c.void_stale(U64(id));
+    let m = c.get_market(U64(id)).unwrap();
+    assert_eq!((m.status, m.winner), (Status::Resolved, Some(0)));
+    assert!(c.position(U64(id), bob()).unwrap().claimable.0 > 0, "bob's winning shares pay");
+}
+
+/// Fix 3: a trader's bonded dispute of a duel result may still end in a void (everyone refunded), as on
+/// the other checked markets; and a dispute the admin never rules on is no free void for the flagger.
+#[test]
+fn nov5_a_traders_dispute_of_the_arena_voids_only_on_a_ruling() {
+    let mut c = setup();
+    let id = arena_says_a(&mut c);
+    let bond = c.dispute_bond(U64(id)).0;
+    ctx(alice(), bond, T0 + 3 * HOUR + 1);
+    c.flag(U64(id), "the arena misread the replies".into());
+    ctx(admin(), 1, T0 + 3 * HOUR + 2);
+    rule_now(&mut c, id, Some(1));
+    assert!(panics(&mut c, |c| { ctx(admin(), 1, T0 + 3 * HOUR + 2 + RULING_LOCK_NS); c.settle_flagged(U64(id), Some(1)); }), "a dispute can't hand B the win either");
+    ctx(admin(), 1, T0 + 3 * HOUR + 3 + RULING_LOCK_NS);
+    rule_now(&mut c, id, None);
+    c.settle_flagged(U64(id), None);
+    assert_eq!(c.get_market(U64(id)).unwrap().status, Status::Void, "on a trader's dispute the admin may void it");
+    // the same dispute with nobody ruling: three days on, the arena's result stands and the bond is the pool's
+    let mut c = setup();
+    let id = arena_says_a(&mut c);
+    ctx(alice(), bond, T0 + 3 * HOUR + 1);
+    c.flag(U64(id), "the arena misread the replies".into());
+    let pool = c.pool;
+    ctx(alice(), 0, T0 + 3 * HOUR + 1 + 3 * NS_DAY);
+    c.void_stale(U64(id));
+    let m = c.get_market(U64(id)).unwrap();
+    assert_eq!((m.status, m.winner), (Status::Resolved, Some(0)), "no void for waiting out an absent admin");
+    assert!(c.held_bond(U64(id)).is_none(), "and no bond held to come back after 14 days");
+    assert!(c.pool >= pool + bond, "the bond went to the pool");
+}
+
+/// Fix 4: a market moves onto the signers in force only before anyone has traded it and before its close.
+#[test]
+fn nov5_a_repin_only_before_the_first_trade() {
+    let mut c = setup();
+    upgrade7(&mut c);
+    register(&mut c, &yes().signing_address, &prompt_sha());
+    let h = referee::hex(&env::sha256_array(referee::preimage_v3(&candle()).as_bytes()));
+    ctx(brain(), 0, T0);
+    let fresh = c.create_riddle_market("d".into(), "3".into(), U64(T0 + 3 * NS_DAY), U128(NEAR), vec![], Some(h.clone()), None, None).0;
+    let traded = c.create_riddle_market("d".into(), "4".into(), U64(T0 + 3 * NS_DAY), U128(NEAR), vec![], Some(h.clone()), None, None).0;
+    let closed = c.create_riddle_market("d".into(), "5".into(), U64(T0 + 2 * HOUR), U128(NEAR), vec![], Some(h), None, None).0;
+    let b = buy(&mut c, alice(), traded, 0, NEAR / 10, T0 + 1);
+    // even a trade sold back counts: someone traded on the judge it opened with
+    ctx(alice(), 0, T0 + 2);
+    let _ = c.sell(U64(traded), 0, b.shares[0], U128(0));
+    // the referee's enclave restarts with a new key, in force from three hours on
+    ctx(admin(), 1, T0 + 3 * HOUR);
+    register(&mut c, "0x1111111111111111111111111111111111111111", &prompt_sha());
+    assert!(panics(&mut c, |c| { ctx(admin(), 1, T0 + 3 * HOUR + 1); c.repin_signers(U64(traded)); }), "a traded market keeps its judge");
+    assert!(panics(&mut c, |c| { ctx(admin(), 1, T0 + 3 * HOUR + 1); c.repin_signers(U64(closed)); }), "so does a closed one");
+    ctx(admin(), 1, T0 + 3 * HOUR + 1);
+    c.repin_signers(U64(fresh));
+    assert_eq!(c.referee_of(U64(fresh)).unwrap().address, "0x1111111111111111111111111111111111111111");
+    assert_eq!(c.referee_of(U64(traded)).unwrap().address, yes().signing_address);
 }

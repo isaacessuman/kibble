@@ -914,7 +914,8 @@ fn qa13_the_admin_can_move_an_unsettled_market_only_onto_the_signers_in_force() 
     let r = candle();
     let h = referee::hex(&env::sha256_array(referee::preimage_v3(&r).as_bytes()));
     ctx(brain(), 0, T0);
-    let id = c.create_riddle_market("d".into(), "3".into(), U64(T0 + HOUR), U128(NEAR), vec![], Some(h), None, None).0;
+    // closing in three days: a repin waits out the new key's day, and a market past its close keeps its signers (5 Nov)
+    let id = c.create_riddle_market("d".into(), "3".into(), U64(T0 + 3 * NS_DAY), U128(NEAR), vec![], Some(h), None, None).0;
     assert!(panics(&mut c, |c| { ctx(admin(), 1, T0 + 1); c.repin_signers(U64(id)); }), "nothing to move");
     ctx(admin(), 1, T0 + 2);
     c.set_referee_key("0x1111111111111111111111111111111111111111".into(), MODEL.into(), prompt_sha());

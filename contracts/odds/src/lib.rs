@@ -717,6 +717,15 @@ pub struct Contract {
     treasury: u128,
 }
 
+/// A market `open_market` has just opened whose storage is not booked yet; `pay_market_storage` books it
+/// and gives back the id (5 Nov).
+#[must_use = "a new market's storage must be booked with pay_market_storage"]
+struct Opened {
+    id: U64,
+    /// env::storage_usage() when open_market began
+    storage_before: u64,
+}
+
 fn micro(yocto: u128) -> i128 {
     (yocto / MICRO) as i128
 }
@@ -868,10 +877,12 @@ impl Contract {
         require!(!self.kind_taken(&MarketKind::Duel { duel_id: duel_id.0 }, true), "This duel already has an open market");
         if draw == Some(true) {
             let q = format!("Who wins duel #{}: {}, {}, or is it a draw?", duel_id.0, pet_a, pet_b);
-            return self.open_market(MarketKind::Duel { duel_id: duel_id.0 }, q, vec![pet_a, pet_b, DRAW.into()], close_at.0, b.0, barred, prices);
+            let opened = self.open_market(MarketKind::Duel { duel_id: duel_id.0 }, q, vec![pet_a, pet_b, DRAW.into()], close_at.0, b.0, barred, prices);
+            return self.pay_market_storage(opened);
         }
         let q = format!("Who wins duel #{}: {} or {}?", duel_id.0, pet_a, pet_b);
-        self.open_market(MarketKind::Duel { duel_id: duel_id.0 }, q, vec![pet_a, pet_b], close_at.0, b.0, barred, prices)
+        let opened = self.open_market(MarketKind::Duel { duel_id: duel_id.0 }, q, vec![pet_a, pet_b], close_at.0, b.0, barred, prices);
+        self.pay_market_storage(opened)
     }
 
     /// Brain: open the week's tournament market over `pets`, closing when the tournament starts.
@@ -912,7 +923,8 @@ impl Contract {
             seen.sort();
             require!(signers.is_some() && seen == (0..pets.len() as u8).collect::<Vec<u8>>(), "The bracket order must list every pet of the field once");
         }
-        let id = self.open_market(kind, q, pets, close_at.0, b.0, barred.unwrap_or_default(), prices);
+        let opened = self.open_market(kind, q, pets, close_at.0, b.0, barred.unwrap_or_default(), prices);
+        let id = opened.id;
         if let Some(o) = order {
             let mut orders: LookupMap<u64, Vec<u8>> = LookupMap::new(Key::BracketOrder);
             orders.insert(id.0, o);
@@ -946,7 +958,7 @@ impl Contract {
             brackets.flush();
             log!("EVENT_JSON:{}", serde_json::json!({"standard":"kibble-odds","version":"1.0.0","event":"bracket_open","data":{"id":id,"season":season_id}}));
         }
-        id
+        self.pay_market_storage(opened)
     }
 
     /// The open upgrade-10 season market a Sunday starting at `start` counts for, and its outcomes.
@@ -1014,7 +1026,8 @@ impl Contract {
         let kind = MarketKind::Riddle { day: day.clone(), pet: pet.clone() };
         require!(!self.kind_taken(&kind, false), "This pet already has a market for that day");
         let q = format!("Will pet {} crack the riddle of {}?", pet, day);
-        let id = self.open_market(kind, q, vec!["yes".into(), "no".into()], close_at.0, b.0, barred, prices);
+        let opened = self.open_market(kind, q, vec!["yes".into(), "no".into()], close_at.0, b.0, barred, prices);
+        let id = opened.id;
         // the referee in force now is the one this market's verdict must come from (O16): a key change
         // after the open, time-locked or not, can't pick the judge of a market already trading
         if let Some(r) = self.active_referee() {
@@ -1041,7 +1054,7 @@ impl Contract {
             commits.flush();
             log!("EVENT_JSON:{}", serde_json::json!({"standard":"kibble-odds","version":"1.0.0","event":"riddle_committed","data":{"id":id,"hash":h.to_ascii_lowercase()}}));
         }
-        id
+        self.pay_market_storage(opened)
     }
 
     /// Brain: open a season market over `pets`; trading runs until the season ends at `close_at`.
@@ -1057,16 +1070,22 @@ impl Contract {
             require!(levels.as_ref().is_some_and(|l| l.len() == pets.len()), "Pass one level per pet of the field");
         }
         let q = format!("Which pet tops {}?", season);
-        let id = self.open_market(kind, q, pets, close_at.0, b.0, barred.unwrap_or_default(), prices);
+        let opened = self.open_market(kind, q, pets, close_at.0, b.0, barred.unwrap_or_default(), prices);
+        let id = opened.id;
         if v10 {
             let mut seasons: LookupMap<u64, SeasonBook> = LookupMap::new(Key::Seasons);
             seasons.insert(id.0, SeasonBook { levels: levels.unwrap(), weeks: vec![] });
             seasons.flush();
         }
-        id
+        self.pay_market_storage(opened)
     }
 
-    fn open_market(&mut self, kind: MarketKind, question: String, outcomes: Vec<String>, close_at: u64, b: u128, mut barred: Vec<AccountId>, prices: Option<Vec<u32>>) -> U64 {
+    /// Open a market and put its stake aside. What comes back is not the id but an `Opened`, which only
+    /// `pay_market_storage` turns into one: a create function has to book the market's storage to
+    /// return at all (5 Nov).
+    fn open_market(&mut self, kind: MarketKind, question: String, outcomes: Vec<String>, close_at: u64, b: u128, mut barred: Vec<AccountId>, prices: Option<Vec<u32>>) -> Opened {
+        // every create function writes nothing before this, so the market's storage is all counted from here
+        let storage_before = env::storage_usage();
         require!(outcomes.len() >= 2 && outcomes.len() <= MAX_OUTCOMES, "Between 2 and 16 outcomes");
         let mut seen = outcomes.clone();
         seen.sort();
@@ -1162,7 +1181,38 @@ impl Contract {
             tilts.flush();
         }
         log!("EVENT_JSON:{}", serde_json::json!({"standard":"kibble-odds","version":"1.0.0","event":"market_open","data":{"id":U64(id)}}));
-        U64(id)
+        Opened { id: U64(id), storage_before }
+    }
+
+    /// Book the storage a market just opened takes (5 Nov). Markets are opened by the brain with a
+    /// function-call key, which can't attach a deposit, and only positions paid for their storage: the
+    /// rest came out of the NEAR behind what the contract owes, until `pnpm verify` found it short
+    /// (holds 11.312, owes 11.354). So the bytes the market and its side entries (index, commitment,
+    /// pinned signers, bracket, season link, tilt, …) added since `open_market` began are paid out of
+    /// what is owed: the treasury first, then the free pool, whose backers fund the markets and earn
+    /// their fees. The NEAR stays on the account, locked behind those bytes. The stake was taken out of
+    /// the pool before this, so the storage never eats into it. If neither can pay, nothing opens.
+    fn pay_market_storage(&mut self, opened: Opened) -> U64 {
+        // the market map holds its new entry in memory until flushed: write it now, so it is counted
+        self.markets.flush();
+        let bytes = env::storage_usage().saturating_sub(opened.storage_before);
+        let cost = bytes as u128 * env::storage_byte_cost().as_yoctonear();
+        let from_treasury = cost.min(self.treasury);
+        let from_pool = cost - from_treasury;
+        require!(from_pool <= self.pool, "The pool can't pay for this market's storage");
+        self.treasury -= from_treasury;
+        self.pool -= from_pool;
+        // the exposure caps were checked before the charge, on a pool's value up to `from_pool` higher: the
+        // two that keep backers' money free to withdraw are checked again on what is left (the long-market
+        // and daily caps may be off by that much, a few milliNEAR, which they can bear)
+        if from_pool > 0 {
+            let value = self.pool + self.reserved;
+            let reserve = self.markets.get(&opened.id.0).map(|m| m.reserve).unwrap_or(0);
+            require!(reserve * 10 <= value * 4, "One market may reserve at most 40% of the pool");
+            require!(self.reserved * 10 <= value * 9, "Open markets may reserve at most 90% of the pool");
+        }
+        log!("EVENT_JSON:{}", serde_json::json!({"standard":"kibble-odds","version":"1.0.0","event":"market_storage","data":{"id":opened.id,"bytes":U64(bytes),"from_treasury":U128(from_treasury),"from_pool":U128(from_pool)}}));
+        opened.id
     }
 
     // ---------------------------------------------------------------- trading
@@ -1521,7 +1571,13 @@ impl Contract {
             if LookupMap::<u64, Proposal>::new(Key::Proposals).contains_key(&market_id.0) {
                 return "a result is already proposed".into();
             }
-            if market_id.0 >= upgrade7_from() || guarded(market_id.0) { self.propose(market_id.0, None) } else { self.end(market_id.0, None) }
+            // read from the arena's record like any duel result, so checked the same way (5 Nov)
+            if market_id.0 >= upgrade7_from() || guarded(market_id.0) {
+                mark_checked(market_id.0);
+                self.propose(market_id.0, None)
+            } else {
+                self.end(market_id.0, None)
+            }
             log!("EVENT_JSON:{}", serde_json::json!({"standard":"kibble-odds","version":"1.0.0","event":"void_at_seal","data":{"id":market_id}}));
             return "void: the arena had settled the duel before the seal".into();
         }
@@ -1561,7 +1617,17 @@ impl Contract {
         // can be disputed for two hours; older markets keep settling at once
         // (a market the guardian paused is always proposed, so its result waits for the admin)
         let windowed = market_id.0 >= upgrade7_from() || guarded(market_id.0);
-        let settle = |c: &mut Self, w: Option<u8>| if windowed { c.propose(market_id.0, w) } else { c.end(market_id.0, w) };
+        // a duel market resolves only from the arena's record (the file header), so what is proposed from it
+        // is checked like a signed verdict (5 Nov): the admin may confirm it, or void it on a trader's bonded
+        // dispute, never name another winner, and a dispute nobody rules on lets it stand (void_stale)
+        let settle = |c: &mut Self, w: Option<u8>| {
+            if windowed {
+                mark_checked(market_id.0);
+                c.propose(market_id.0, w)
+            } else {
+                c.end(market_id.0, w)
+            }
+        };
         let d = match duel {
             None => return "the arena did not answer".into(),
             // the arena deletes a challenge that was cancelled or expired: there is no duel to settle
@@ -1943,12 +2009,17 @@ impl Contract {
     /// Admin: move a market that has not been settled onto the signers in force now (each of which went
     /// through its own time lock when it was registered). For an enclave that restarted with a new key, so
     /// its markets can still settle instead of voiding. Never an arbitrary key: only the active ones.
+    /// Only before anyone has traded it and before its close (5 Nov): a key change after the open can't
+    /// pick the judge of a market already trading (as create_riddle_market says), so once a trade is in,
+    /// the market keeps the signers it opened with and voids if they can't settle it.
     #[payable]
     pub fn repin_signers(&mut self, market_id: U64) {
         assert_one_yocto();
         self.assert_admin();
         let m = self.markets.get(&market_id.0).cloned().expect("No such market");
         require!(m.status == Status::Open && !m.resolving, "Already ended or resolving");
+        require!(m.trades == 0, "This market has been traded: it keeps the signers it opened with");
+        require!(env::block_timestamp() < m.close_at, "This market has closed: it keeps the signers it opened with");
         require!(!LookupMap::<u64, Proposal>::new(Key::Proposals).contains_key(&market_id.0), "A result is already proposed");
         let mut changed = vec![];
         let mut ref_at: LookupMap<u64, Referee> = LookupMap::new(Key::RefereeAt);
@@ -2833,7 +2904,7 @@ impl Contract {
     /// withdrawal or a storage-hungry burst of trades can still use. Iterates the markets (a view).
     pub fn headroom(&self) -> String {
         let storage = env::storage_byte_cost().as_yoctonear() * env::storage_usage() as u128;
-        let owed = self.pool + self.reserved + self.treasury + self.pet_fees_total + self.held_by_markets() + referral::owed_total();
+        let owed = self.owed_total();
         let have = env::account_balance().as_yoctonear();
         if have >= storage + owed { (have - storage - owed).to_string() } else { format!("-{}", storage + owed - have) }
     }
@@ -2868,13 +2939,18 @@ impl Contract {
     /// the first (`pnpm verify`).
     pub fn solvency(&self) -> (U128, U128) {
         let storage = env::storage_byte_cost().as_yoctonear() * env::storage_usage() as u128;
-        let owed = self.pool + self.reserved + self.treasury + self.pet_fees_total + self.held_by_markets() + referral::owed_total();
-        (U128(owed), U128(env::account_balance().as_yoctonear().saturating_sub(storage)))
+        (U128(self.owed_total()), U128(env::account_balance().as_yoctonear().saturating_sub(storage)))
+    }
+
+    /// Everything the contract owes, the one sum headroom, solvency and assert_solvent_after all use
+    /// (5 Nov: the withdrawal check had left out referral rewards, so a withdrawal could spend them).
+    fn owed_total(&self) -> u128 {
+        self.pool + self.reserved + self.treasury + self.pet_fees_total + self.held_by_markets() + referral::owed_total()
     }
 
     fn assert_solvent_after(&self, out: u128) {
         let storage = env::storage_byte_cost().as_yoctonear() * env::storage_usage() as u128;
-        let owed = self.pool + self.reserved + self.treasury + self.pet_fees_total + self.held_by_markets();
+        let owed = self.owed_total();
         require!(env::account_balance().as_yoctonear() >= storage + owed + out, "That would leave too little for storage and what the markets owe");
     }
 

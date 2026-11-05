@@ -145,16 +145,20 @@ export function stakedToday(list: Pick<Market, "created_at" | "max_house_loss">[
   return list.filter((m) => Math.floor(Number(BigInt(m.created_at) / 1_000_000n) / 86_400_000) === day).reduce((t, m) => t + toNear(m.max_house_loss), 0);
 }
 /** The most a new market may stake under every cap (NEAR); `today`: null when it couldn't be read. */
+/** What a new market's own storage may cost (NEAR): the contract books it from the treasury, then the pool,
+    and checks the caps again on what is left (5 Nov upgrade); a market is about 600 bytes, 0.006 NEAR. */
+export const STORAGE_ALLOWANCE_NEAR = 0.012;
 export function poolRoom(bk: Pick<Book, "pool" | "reserved">, today: number | null): number {
-  const pool = toNear(bk.pool), reserved = toNear(bk.reserved), value = pool + reserved;
-  return Math.max(0, Math.min(pool, 0.4 * value, 0.9 * value - reserved, today == null ? Infinity : 4 * value - today));
+  const pool = toNear(bk.pool), reserved = toNear(bk.reserved), value = pool + reserved - STORAGE_ALLOWANCE_NEAR;
+  return Math.max(0, Math.min(pool - STORAGE_ALLOWANCE_NEAR, 0.4 * value, 0.9 * value - reserved, today == null ? Infinity : 4 * value - today));
 }
 /** b for a market that fits `room`: b itself when its stake fits, a smaller b when the room is short of
     it but holds the contract's least stake, null when it can't open at all. The fitted stake aims half a
     percent under the room, so the contract's fixed-point maths can't round it over a cap. */
 export function fitB(b: bigint, n: number, ppm: number[] | undefined, room: number): bigint | null {
   const stake = reserveOf(b, n, ppm);
-  if (stake <= room) return b;
+  // the same half-percent margin as a fitted market: a stake right at the room can round over a cap on chain
+  if (stake <= Math.min(room * 0.995, room - 0.0005)) return b;
   const target = Math.min(room * 0.995, room - 0.0005);
   if (target < MIN_STAKE_NEAR * 1.01) return null;
   const micro = (b / 10n ** 18n) * BigInt(Math.floor((target / stake) * 1e6)) / 1_000_000n;

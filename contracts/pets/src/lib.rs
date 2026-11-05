@@ -11,7 +11,7 @@
 
 use near_contract_standards::non_fungible_token::approval::NonFungibleTokenApproval;
 use near_contract_standards::non_fungible_token::core::{
-    NonFungibleTokenCore, NonFungibleTokenResolver,
+    ext_nft_receiver, ext_nft_resolver, NonFungibleTokenCore, NonFungibleTokenResolver,
 };
 use near_contract_standards::non_fungible_token::enumeration::NonFungibleTokenEnumeration;
 use near_contract_standards::non_fungible_token::metadata::{
@@ -87,6 +87,13 @@ const SIGNER: &str = "v1.signer";
 const GAS_FOR_SIGN: Gas = Gas::from_tgas(250);
 const GAS_FOR_SIGN_CALLBACK: Gas = Gas::from_tgas(10);
 const GAS_FOR_UNWRAP: Gas = Gas::from_tgas(10);
+/// The hand-back callback after `nft_transfer_call`. near-contract-standards gives it 5 Tgas, enough for
+/// its own bookkeeping but not for ours (dropping the stud listing, a new pocket epoch, the activity
+/// stamp); a resolver that runs out of gas leaves the pet with the receiver, so it gets 30 (5 Nov audit).
+pub(crate) const GAS_FOR_RESOLVE_TRANSFER: Gas = Gas::from_tgas(30);
+/// What `nft_transfer_call` needs besides the resolver's share: its own work and a fair minimum for the
+/// receiver's `nft_on_transfer` (which also gets whatever gas is left over).
+const GAS_FOR_NFT_TRANSFER_CALL: Gas = Gas::from_tgas(30);
 
 #[derive(BorshStorageKey)]
 #[near]
@@ -591,6 +598,7 @@ impl Contract {
     #[init]
     pub fn new(config: Config) -> Self {
         require!(!env::state_exists(), "Already initialized");
+        assert_tools_fit(&config);
         let metadata = NFTContractMetadata {
             spec: NFT_METADATA_SPEC.to_string(),
             name: "Kibble".to_string(),
@@ -1687,6 +1695,7 @@ impl Contract {
             log!("EVENT_JSON:{}", serde_json::json!({"standard":"kibble","version":"1.0.0","event":"config_cancelled","data":{}}).to_string());
             return;
         }
+        assert_tools_fit(&config);
         let at = env::block_timestamp() + proof::CONFIG_LOCK_NS;
         log!("EVENT_JSON:{}", serde_json::json!({"standard":"kibble","version":"1.0.0","event":"config_pending","data":{"config":config,"active_at":U64(at)}}).to_string());
         next.insert(0, (config, at));
@@ -1698,6 +1707,9 @@ impl Contract {
         let mut next = proof::config_next();
         let (config, at) = next.get(&0).cloned().expect("No config change is waiting");
         require!(env::block_timestamp() >= at, "The config change waits a day after it was announced");
+        // checked again here, so a change announced before this rule (or on a copy of the code without it)
+        // can't switch the demo tools on for mainnet; the admin replaces it with `set_config`
+        assert_tools_fit(&config);
         next.remove(&0);
         next.flush();
         if let Some(mut md) = self.metadata.get() {
@@ -1755,7 +1767,7 @@ impl Contract {
     /// hungry and asleep states without waiting.
     pub fn fast_forward(&mut self, pet_id: TokenId, days: u32, drain: bool) -> PetView {
         self.assert_admin_or_brain();
-        require!(self.config.testnet_tools, "Demo tools are off");
+        require!(self.demo_tools(), "Demo tools are off");
         require!(days <= MAX_SKIP_DAYS, "At most three days at a time");
         let now = env::block_timestamp();
         let pet = self.pets.get_mut(&pet_id).expect("No such pet");
@@ -2404,7 +2416,7 @@ impl Contract {
         let mut state = self.pockets.get(&pet_id).copied().unwrap_or_default();
         require!(epoch == state.epoch, "The pet changed hands since this request was built; read pocket_of and build it again");
         require!(!self.is_listed(&pet_id), "Take the pet off the market before spending from its pocket");
-        let chain_ok = tx.chain_id == pocket::BASE_CHAIN_ID || (self.config.testnet_tools && tx.chain_id == pocket::BASE_SEPOLIA_CHAIN_ID);
+        let chain_ok = tx.chain_id == pocket::BASE_CHAIN_ID || (self.demo_tools() && tx.chain_id == pocket::BASE_SEPOLIA_CHAIN_ID);
         require!(chain_ok, "The pocket signs Base transactions only");
         // no gaps: a signature is for the next nonce or replaces an earlier one, so a seller can't leave
         // far-future signatures behind for a buyer to race. The one exception is a pocket's first signature,
@@ -2738,7 +2750,7 @@ impl Contract {
         require!(b.principal_total == 0 && b.queued == 0 && b.cycle.is_none() && b.busy_since.is_none() && read_run().is_none(), "Savings are staked with the current pool");
         // only a staking pool from NEAR's pool factory: the contract believes what the pool reports, so a pool
         // of the admin's own making could report yield that never existed and pay it out of other bowls (audit P5-1)
-        require!(pool.as_str().ends_with(".poolv1.near") || pool.as_str().ends_with(".pool.near") || self.config.testnet_tools, "Savings go to a staking pool made by NEAR's pool factory (*.poolv1.near or *.pool.near)");
+        require!(pool.as_str().ends_with(".poolv1.near") || pool.as_str().ends_with(".pool.near") || self.demo_tools(), "Savings go to a staking pool made by NEAR's pool factory (*.poolv1.near or *.pool.near)");
         self.savings_book.pool = pool;
     }
 
@@ -3015,12 +3027,30 @@ impl NonFungibleTokenCore for Contract {
         memo: Option<String>,
         msg: String,
     ) -> PromiseOrValue<bool> {
+        assert_one_yocto();
+        require!(
+            env::prepaid_gas() >= GAS_FOR_NFT_TRANSFER_CALL.saturating_add(GAS_FOR_RESOLVE_TRANSFER),
+            "Attach at least 60 Tgas: the pet's way back needs gas set aside"
+        );
         self.assert_transferable(&token_id, &receiver_id);
         self.studs.remove(&token_id);
         // bumped even if the receiver hands the pet back: a refused request can be built again
         self.bump_pocket(&token_id);
         self.touch(&token_id, env::block_timestamp());
-        self.tokens.nft_transfer_call(receiver_id, token_id, approval_id, memo, msg)
+        // the standard's nft_transfer_call, step for step (same transfer, approvals cleared, nft_transfer
+        // event, same return value), except that the resolver gets GAS_FOR_RESOLVE_TRANSFER, not 5 Tgas
+        let sender_id = env::predecessor_account_id();
+        let (old_owner, old_approvals) = self.tokens.internal_transfer(&sender_id, &receiver_id, &token_id, approval_id, memo);
+        ext_nft_receiver::ext(receiver_id.clone())
+            .with_unused_gas_weight(1)
+            .nft_on_transfer(sender_id, old_owner.clone(), token_id.clone(), msg)
+            .then(
+                ext_nft_resolver::ext(env::current_account_id())
+                    .with_static_gas(GAS_FOR_RESOLVE_TRANSFER)
+                    .with_unused_gas_weight(0)
+                    .nft_resolve_transfer(old_owner, receiver_id, token_id, old_approvals),
+            )
+            .into()
     }
 
     fn nft_token(&self, token_id: TokenId) -> Option<Token> {
@@ -3029,6 +3059,13 @@ impl NonFungibleTokenCore for Contract {
 }
 
 impl Contract {
+    /// Whether the demo tools (`fast_forward`, Base Sepolia in the pocket, any staking pool) are on.
+    /// The flag alone is not enough: on an account that isn't a .testnet one they stay off even if
+    /// the flag were somehow true in state (5 Nov audit).
+    fn demo_tools(&self) -> bool {
+        self.config.testnet_tools && on_testnet()
+    }
+
     /// A pet mid-duel or mid-job cannot change hands until the arena releases its lock.
     fn assert_transferable(&self, token_id: &TokenId, receiver: &AccountId) {
         // neither contract can ever hand a pet on: one sent there would be stuck for good
@@ -3241,6 +3278,18 @@ fn days_from_civil(y: i64, m: u32, d: u32) -> i64 {
     let doy = (153 * mp + 2) / 5 + d as i64 - 1;
     let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
     era * 146_097 + doe - 719_468
+}
+
+/// Whether this contract lives on a .testnet account (pets.kibble.testnet), the only place the demo tools may run.
+fn on_testnet() -> bool {
+    env::current_account_id().as_str().ends_with(".testnet")
+}
+
+/// The demo tools skip time, drain bowls into the pantry, sign for Base Sepolia and stake with any pool.
+/// None of that belongs on mainnet, so a config that turns them on is refused unless this contract is
+/// on a .testnet account: at `new`, when a change is announced, and again when it is applied (5 Nov audit).
+fn assert_tools_fit(config: &Config) {
+    require!(!config.testnet_tools || on_testnet(), "Demo tools are for testnet only: testnet_tools must be false on this account");
 }
 
 /// The shelter: guests.<root>, the account that pays for guest pets and Telegram Stars purchases.
