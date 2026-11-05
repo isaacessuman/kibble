@@ -36,6 +36,8 @@ export default async (req: Request) => {
     for (let i = 0; i < 45; i++) {
       const { status, text } = await knock(`/api/town/tournament?step=1${i === 0 && force ? "&force=1" : ""}`);
       if (status === 200 && text.includes('"done":true')) return;
+      // the run's time is used up: stop here, the next clock pass carries on (5 Nov scan: it slept on until killed)
+      if (text === "out of time") return;
       // nothing to play yet (no unfinished bracket, Sunday not come): stop rather than knock 25 times. A
       // knock that lands a moment before Sunday 10:00 waits out the seconds (here, not in the request)
       if (text.includes("plays from Sunday")) {

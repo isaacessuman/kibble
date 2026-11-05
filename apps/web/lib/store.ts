@@ -191,7 +191,9 @@ export async function drainDiaryQueue(petId: string): Promise<void> {
     const queued = await listPrefix<QueuedEvent>(queuePrefix(petId), 40);
     if (!queued.length) return;
     const m = await loadMemory(petId);
-    for (const { data: q } of [...queued].sort((a, b) => a.data.at - b.data.at)) placeEvent(m, q.event, q.view, q.owner, q.at);
+    // each queued line carries its queue key as its ref when it has none, so a queue doc whose delete failed is
+    // never merged twice by the next holder (5 Nov scan)
+    for (const { key, data: q } of [...queued].sort((a, b) => a.data.at - b.data.at)) placeEvent(m, { ...q.event, ref: q.event.ref ?? `q:${key}` }, q.view, q.owner, q.at);
     await saveMemory(petId, m);
     for (const { key } of queued) await deleteDoc(key).catch(() => undefined);
   } catch (e) {

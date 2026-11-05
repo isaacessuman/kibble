@@ -120,7 +120,7 @@ export async function ownerSession(petId: string, signed: { accountId: string; p
 type RpcTx = { transaction: { signer_id: string; receiver_id: string; actions: Array<{ FunctionCall?: { method_name: string; args: string; deposit: string } }> }; status: Record<string, unknown> };
 
 /** A stranger's `feed` transaction → a session with one message per visitor price (by the pet's level), once. */
-export async function paidSession(petId: string, txHash: string, claimSecret?: string): Promise<{ token: string; messages: number }> {
+export async function paidSession(petId: string, txHash: string, claimSecret?: string): Promise<{ token: string; messages: number; replay?: boolean }> {
   if (!/^[1-9A-HJ-NP-Za-km-z]{40,50}$/.test(txHash)) throw new Error("Bad transaction hash");
   const rpc = process.env.NEAR_RPC_URL ?? "https://rpc.mainnet.fastnear.com";
   const r = await fetch(rpc, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tx", params: { tx_hash: txHash, sender_account_id: PETS, wait_until: "FINAL" } }), signal: AbortSignal.timeout(15_000) });
@@ -141,7 +141,8 @@ export async function paidSession(petId: string, txHash: string, claimSecret?: s
     const sid0 = txHash.slice(0, 16);
     const left = prior?.use === "talk" && prior.petId === petId ? await getDoc<{ remaining?: number }>(`talk-${sid0}`).catch(() => null) : null;
     if (!left) throw new Error("That payment was already used");
-    return { token: issueToken({ petId, accountId: tx.transaction.signer_id, kind: "paid", sid: sid0, exp: Date.now() + 7 * 24 * 60 * 60 * 1000 }), messages: left.remaining ?? 0 };
+    // a replay never re-prices: the session keeps what it has left (5 Nov scan: re-pricing on every replay refilled it)
+    return { token: issueToken({ petId, accountId: tx.transaction.signer_id, kind: "paid", sid: sid0, exp: Date.now() + 7 * 24 * 60 * 60 * 1000 }), messages: left.remaining ?? 0, replay: true };
   }
   const view = await getPetView(petId);
   const price = paidMessageYocto(view?.level ?? 1);

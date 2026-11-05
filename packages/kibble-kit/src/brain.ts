@@ -32,12 +32,13 @@ export type ThinkOutput = {
   tokens: { prompt: number; completion: number };
   /** the memory whose hash was committed: store exactly this, or the root will never reproduce */
   memory: PetMemory;
+  /** the signed text's parts, as `charge_inference` takes them (model, response_sha256, signature) with its receipt */
+  charge: { model: string; response_sha256: string; signature: string; receipt: string } | null;
   signature: { signing_address?: string; signature?: string; kind?: string; text?: string } & Verdict;
 };
 
 export async function think(input: ThinkInput): Promise<ThinkOutput> {
   const system = assemblePrompt(input.blocks, input.pet, input.memory, { waking: input.waking, fallback: input.fallback });
-  const promptRoot = sha256hex(system);
   const body = {
     model: input.model,
     messages: [
@@ -50,6 +51,9 @@ export async function think(input: ThinkInput): Promise<ThinkOutput> {
     chat_template_kwargs: { enable_thinking: false },
   };
   const requestBytes = Buffer.from(JSON.stringify(body), "utf8");
+  // the hash of the exact request the enclave signs: the pets contract rebuilds "<model>:<prompt_root>:<response>"
+  // from it (5 Nov: the kit hashed the system prompt alone, which no signature covers)
+  const promptRoot = sha256hex(requestBytes.toString("utf8"));
   const r = await fetch(`${input.cloud.baseUrl ?? "https://cloud-api.near.ai/v1"}/chat/completions`, {
     method: "POST",
     headers: { Authorization: `Bearer ${input.cloud.apiKey}`, "Content-Type": "application/json", Accept: "application/json", "Accept-Encoding": "identity", "x-no-aliasing": "true" },
@@ -69,5 +73,10 @@ export async function think(input: ThinkInput): Promise<ThinkOutput> {
   await input.commit({ memoryRoot, promptRoot, reply, chatId });
   const sig = await fetchSignature(input.cloud, chatId, input.model);
   const verdict: Verdict = sig ? await verifyReply(input.cloud, { model: input.model, requestBytes, responseBytes, sig }) : { verified: false, reason: "no signature yet" };
-  return { reply, chatId, system, promptRoot, memoryRoot, tokens, memory: next, signature: { signing_address: sig?.signing_address, signature: sig?.signature, kind: sig?.signature_kind, text: sig?.text, ...verdict } };
+  // the signed text is "<model>:<sha256 request>:<sha256 response>"; the contract wants its parts and its sha256
+  const parts = sig?.text?.split(":") ?? [];
+  const charge = sig?.text && sig.signature && parts.length >= 3
+    ? { model: parts.slice(0, -2).join(":"), response_sha256: parts[parts.length - 1], signature: sig.signature, receipt: sha256hex(sig.text) }
+    : null;
+  return { reply, chatId, system, promptRoot, memoryRoot, tokens, memory: next, charge, signature: { signing_address: sig?.signing_address, signature: sig?.signature, kind: sig?.signature_kind, text: sig?.text, ...verdict } };
 }

@@ -23,9 +23,10 @@ export async function POST(req: Request) {
   }
   try {
     if (body.txHash) {
-      const { token, messages } = await paidSession(petId, String(body.txHash), typeof body.claimSecret === "string" ? body.claimSecret : undefined);
-      // paidSession prices at the level after the feed, whose XP can cross a price tier: re-priced at the level before when that's fair to the pet
-      const repriced = await repriceAtFeed(petId, String(body.txHash)).catch(() => null);
+      const { token, messages, replay } = await paidSession(petId, String(body.txHash), typeof body.claimSecret === "string" ? body.claimSecret : undefined);
+      // paidSession prices at the level after the feed, whose XP can cross a price tier: re-priced at the level before when that's fair to the pet,
+      // once, when the session is first made (never on a replay of it)
+      const repriced = replay ? null : await repriceAtFeed(petId, String(body.txHash)).catch(() => null);
       return NextResponse.json({ token, kind: "paid", messages: repriced ?? messages });
     }
     if (body.signed && body.nonce) {

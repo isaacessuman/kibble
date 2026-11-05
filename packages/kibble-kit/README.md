@@ -32,7 +32,7 @@ Also exported: `assemblePrompt`, `memoryRootOf` / `memoryPublic` / `canonical` (
 
 ## Example
 
-`examples/think.mjs` runs one thought for a Kibble pet and charges it on `pets.kibble.near` with the brain's restricted key. It still sends the charge from before 28 Oct: the pets contract now also needs the receipt (sha256 of the enclave's signed text), the chat id and the exact price for the pet's level, so mainnet refuses that call until the example is updated.
+`examples/think.mjs` runs one thought for a Kibble pet and charges it on `pets.kibble.near` with the brain's restricted key, the way the contract takes it since 4 Nov: the exact price for the pet's level, the receipt, the chat id, the request hash as `prompt_root`, and the signed text's parts (`out.charge`), which the contract checks itself with `ecrecover`.
 
 ```bash
 pnpm --filter kibble-kit build

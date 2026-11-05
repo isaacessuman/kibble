@@ -54,7 +54,7 @@ export async function weekOf(petId: string): Promise<Week> {
   const fedBy = Array.from(new Set(recent.filter((e) => e.kind === "fed").map((e) => feederOf(e.text)).filter((x): x is string => !!x)));
   const duels = recent.filter((e) => e.kind === "duel");
   const { streak, today } = streakOf(m);
-  const bonusDue = streak > 0 && streak % 3 === 0 && !(await getDoc(`misc-streak-${petId}-${streak}`).catch(() => null));
+  const bonusDue = streak > 0 && streak % 3 === 0 && !(await getDoc(streakClaim(petId, streak, today)).catch(() => null));
   return {
     streak,
     today,
@@ -68,20 +68,25 @@ export async function weekOf(petId: string): Promise<Week> {
   };
 }
 
+/** One claim per milestone of one streak: the day the streak began is in the key, so a new streak earns its
+    3-day bonus again after a broken one (5 Nov scan: keyed by length alone, it paid once per pet, ever). */
+const streakClaim = (petId: string, streak: number, today: boolean) => `misc-streak-${petId}-${dayOf(Date.now()) - (today ? 0 : 1) - streak + 1}-${streak}`;
+
 /** Pay the streak bonus once per milestone (3, 6, 9 days…). Returns the XP paid, or 0. */
 export async function payStreakBonus(petId: string): Promise<number> {
   const m = await loadMemory(petId);
-  const { streak } = streakOf(m);
+  const { streak, today } = streakOf(m);
   if (streak === 0 || streak % 3 !== 0) return 0;
-  const claim = `misc-streak-${petId}-${streak}`;
+  const claim = streakClaim(petId, streak, today);
   if (!(await insertDoc(claim, "misc", { at: Date.now() }).catch(() => false))) return 0;
   try {
     await brainForPets().call(PETS, "add_xp", { pet_id: petId, xp: STREAK_XP }, { gas: "30 Tgas" });
     forget(`pet:${petId}`);
     return STREAK_XP;
-  } catch {
-    // not paid: the claim goes back so the next look pays it, rather than losing the milestone for good
-    await deleteDoc(claim).catch(() => undefined);
+  } catch (e) {
+    // refused by the contract: not paid, so the claim goes back and the next look pays it. Any other error (a
+    // timeout) may have landed: the claim stays, so the bonus is never paid twice (5 Nov scan)
+    if (/panicked|Exceeded|NotEnoughBalance|InvalidAccessKey/i.test(e instanceof Error ? e.message : String(e))) await deleteDoc(claim).catch(() => undefined);
     return 0;
   }
 }

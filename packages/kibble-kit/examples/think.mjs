@@ -1,9 +1,9 @@
-// One verified thought for a Kibble pet, from the command line, charged the way the pets contract
-// requires since 28 Oct: only after the enclave's signature checks out, at the price the contract sets for
-// the pet's level, with the receipt (sha256 of the signed text) and the chat id.
+// One verified thought for a Kibble pet, from the command line, charged the way the pets contract requires
+// since 4 Nov: only after the enclave's signature checks out, at the price the contract sets for the pet's
+// level, with the receipt, the chat id, the request hash (prompt_root) and the signature's parts, which the
+// contract checks itself with ecrecover.
 // Needs NEAR_AI_API_KEY and BRAIN_PETS_KEY in the environment (the brain's restricted key for pets.kibble.near).
 //   node examples/think.mjs 2 "Hello, who are you?"
-import { createHash } from "node:crypto";
 import { InMemoryKeyStore, Near } from "near-kit";
 import { think } from "../dist/index.js";
 
@@ -31,11 +31,11 @@ const out = await think({
   commit: async () => {}, // charge below, once the signature is checked
 });
 console.log(out.reply);
-if (!out.signature.verified || !out.signature.text) {
+if (!out.signature.verified || !out.charge) {
   console.log("Not proven, so not charged:", out.signature.reason ?? "no signature yet");
 } else {
   const cost = await reader.view(PETS, "thought_price_of", { level: pet.level });
-  const receipt = createHash("sha256").update(out.signature.text).digest("hex");
-  await brain.call(PETS, "charge_inference", { pet_id: petId, cost, memory_root: out.memoryRoot, prompt_root: out.promptRoot, receipt, chat_id: out.chatId, thinker: null, memory_cid: null }, { gas: "30 Tgas" });
+  const { receipt, ...signed } = out.charge;
+  await brain.call(PETS, "charge_inference", { pet_id: petId, cost, memory_root: out.memoryRoot, prompt_root: out.promptRoot, receipt, chat_id: out.chatId, thinker: null, memory_cid: null, ...signed }, { gas: "60 Tgas" });
   console.log({ charged: cost, receipt: receipt.slice(0, 16), enclave: out.signature.signing_address, promptRoot: out.promptRoot.slice(0, 16), memoryRoot: out.memoryRoot.slice(0, 16) });
 }

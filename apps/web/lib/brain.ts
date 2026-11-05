@@ -342,7 +342,7 @@ async function thinkNow(petId: string, text: string, payer: string = petId, from
       // and the enclave's signature itself, which the contract checks since 4 Nov: the model as signed, the
       // reply's hash and the signature; the request hash is prompt_root (older contracts ignore the extras)
       { pet_id: payer, cost: THOUGHT_COST_YOCTO.toString(), memory_root: visitorRoot ? memoryRoot : null, prompt_root: promptRoot, receipt, chat_id: chatId, thinker: payer === petId ? null : petId, memory_cid: visitorRoot ? memoryCid : null, ...signedParts(signature.text!, signature.signature ?? "") },
-      { gas: "30 Tgas" },
+      { gas: "60 Tgas" } /* 5 Nov: the 64-receipt ring and ecrecover; unused gas is refunded */,
     )
     .catch(async (e: unknown) => {
       // a retry of a charge that already landed: the contract refuses a receipt it has charged (5 Nov), so this

@@ -28,6 +28,9 @@ async function prunable(view: "prunable_duels" | "prunable_jobs", want: number):
 
 /** Never throws: errors are logged and counted, so the hourly run goes on. */
 export async function pruneArena(): Promise<{ duels: number; jobs: number; failed: number } | string> {
+  // nothing is pruned before 1 Dec 2026 (5 Nov scan): the first duels would start going from about 21 Nov, while
+  // judges are still replaying them and `pnpm verify` re-checks them; the site is promised as-is through 25 Nov
+  if (Date.now() < Date.UTC(2026, 11, 1)) return "pruning resumes on 1 Dec 2026";
   const account = process.env.RELAYER_ACCOUNT ?? "relayer.kibble.near";
   const key = process.env.RELAYER_PRIVATE_KEY;
   if (!key) return "no relayer key";

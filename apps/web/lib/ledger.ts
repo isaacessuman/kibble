@@ -1,5 +1,5 @@
 import "server-only";
-import { getDoc, putDoc } from "./db";
+import { getDoc, putDoc, releaseLease, takeLease } from "./db";
 import { ARENA, PETS } from "./near";
 
 /* Each pet's ledger, from the chain (30 Oct): what it was fed, what it spent, what it won and lost, what went
@@ -131,6 +131,17 @@ export function entriesOf(tx: FnTx, t: number): { entries: Array<[string, Entry]
 
 /** Read new transactions since the last pass and fold them in. Returns how many it added. */
 export async function refreshLedger(maxTx = 400, now = Date.now()): Promise<{ added: number; total: number }> {
+  // one pass at a time: every stale ledger view starts one (5 Nov scan: unlocked, they piled onto FastNEAR)
+  const lease = await takeLease("misc-ledger-refresh", 120_000).catch(() => false as const);
+  if (!lease) return { added: 0, total: 0 };
+  try {
+    return await refreshOnce(maxTx, now);
+  } finally {
+    await releaseLease("misc-ledger-refresh", lease);
+  }
+}
+
+async function refreshOnce(maxTx: number, now: number): Promise<{ added: number; total: number }> {
   const book = (await getDoc<Book>(KEY).catch(() => null)) ?? { done: [], resume: null, pets: {}, owners: {}, at: 0 };
   const done = new Set(book.done);
   // FastNEAR lists the account's transactions oldest first; resume where the last pass stopped. The ones a
@@ -175,7 +186,8 @@ export async function refreshLedger(maxTx = 400, now = Date.now()): Promise<{ ad
   // only move the cursor once everything before it is folded in or kept to retry
   if (all) book.resume = resume;
   // caught up once: the whole listing read, with only the last hour's transactions still to come
-  if (all && ended && book.retry.every((x) => now - x.t < 3_600_000)) book.caught = true;
+  // (transactions FastNEAR hasn't returned yet are retried later, but don't hold the switch: 5 Nov scan)
+  if (all && ended && later.every((x) => now - x.t < 3_600_000)) book.caught = true;
   book.at = Date.now();
   await putDoc(KEY, "misc", book);
   return { added: read.size, total: done.size };
@@ -207,6 +219,7 @@ export async function ledgerOf(petId: string): Promise<PetLedger> {
       spent: sum((e) => e.dir === -1 && e.kind !== "saved" && e.kind !== "retired"),
       saved: sum((e) => e.kind === "saved"),
     },
-    at: book.at,
+    // when the rebuilt book was last read, even while the first one is shown: a page doesn't start a refresh for nothing
+    at: Math.max(book.at, fresh?.at ?? 0),
   };
 }

@@ -41,8 +41,13 @@ export async function GET(_req: Request, { params }: { params: Promise<{ id: str
   const id = Number((await params).id);
   if (!Number.isInteger(id) || id < 0 || id > 1e9) return NextResponse.json({ error: "Bad duel id" }, { status: 400 });
   // only a real duel is cached: a made-up number never writes to the store
-  if (!(await duelExists(id).catch(() => false))) return NextResponse.json({ error: "No such duel" }, { status: 404 });
-  const live = await swr(`duel-live:${id}`, 1_500, () => read(id)).catch(() => null);
+  // 404 only when the chain says the duel isn't there; a read that failed is a 503 to try again (5 Nov scan: a
+  // rate-limited view read as "gone" and the page showed an open challenge as called off)
+  const exists = await duelExists(id).catch(() => null);
+  if (exists === null) return NextResponse.json({ error: "NEAR didn't answer just now" }, { status: 503 });
+  if (!exists) return NextResponse.json({ error: "No such duel" }, { status: 404 });
+  let live: DuelLive | null;
+  try { live = await swr(`duel-live:${id}`, 1_500, () => read(id)); } catch { return NextResponse.json({ error: "NEAR didn't answer just now" }, { status: 503 }); }
   if (!live) return NextResponse.json({ error: "No such duel" }, { status: 404 });
   return NextResponse.json(live, { headers: { "cache-control": "no-store" } });
 }

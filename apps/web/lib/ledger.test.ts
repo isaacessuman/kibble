@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 vi.mock("server-only", () => ({}));
-vi.mock("./db", () => ({ getDoc: vi.fn(), putDoc: vi.fn() }));
+vi.mock("./db", () => ({ getDoc: vi.fn(), putDoc: vi.fn(), takeLease: vi.fn(async () => "t"), releaseLease: vi.fn() }));
 vi.mock("./near", () => ({ PETS: "pets.kibble.near", ARENA: "arena.kibble.near" }));
 const { entriesOf } = await import("./ledger");
 

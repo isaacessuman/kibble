@@ -5,7 +5,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const F = vi.hoisted(() => ({ docs: new Map<string, unknown>() }));
 vi.mock("server-only", () => ({}));
-vi.mock("./db", () => ({ getDoc: async (k: string) => F.docs.get(k) ?? null, putDoc: async (k: string, _kind: string, d: unknown) => { F.docs.set(k, structuredClone(d)); } }));
+vi.mock("./db", () => ({ getDoc: async (k: string) => F.docs.get(k) ?? null, putDoc: async (k: string, _kind: string, d: unknown) => { F.docs.set(k, structuredClone(d)); }, takeLease: async () => "t", releaseLease: async () => undefined }));
 vi.mock("./near", () => ({ PETS: "pets.kibble.near", ARENA: "arena.kibble.near" }));
 const { entriesOf, ledgerOf, refreshLedger, splitSettled } = await import("./ledger");
 
@@ -42,8 +42,10 @@ describe("ledger income and missed transactions", () => {
     let book = F.docs.get("misc-ledger-v2") as { retry: Array<{ hash: string }>; caught?: boolean; pets: Record<string, Array<{ amount: string }>> };
     expect(book.pets["1"].map((e) => e.amount)).toEqual(["7"]);
     expect(book.retry.map((x) => x.hash).sort()).toEqual(["B", "C"]);
-    // not caught up yet: the first book is still what pages show
-    expect((await ledgerOf("1")).entries.map((e) => e.hash)).toEqual(["OLD"]);
+    // the whole listing is read and only a transaction FastNEAR didn't return (B) is left to retry: that no longer
+    // holds the switch (5 Nov), so pages show the rebuilt book while B is read on a later pass
+    expect(book.caught).toBe(true);
+    expect((await ledgerOf("1")).entries.map((e) => e.hash)).toEqual(["A"]);
     returnB = true;
     await refreshLedger(400, now + 600_000);
     book = F.docs.get("misc-ledger-v2") as typeof book;

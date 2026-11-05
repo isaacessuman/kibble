@@ -80,8 +80,9 @@ export async function adopt(name: string, nick?: string, code?: string): Promise
       body: JSON.stringify({ nick: slug, name: pending?.name ?? name, petsKey: String(petsPair.publicKey), arenaKey: String(arenaPair.publicKey), code: code ?? process.env.KIBBLE_ADOPT_CODE ?? "" }),
     });
   } catch (e) {
-    // only "press Adopt again" resumes; anything else (a used code, a taken name) starts afresh next time
-    if (!/again/i.test(e instanceof Error ? e.message : String(e))) clearPending();
+    // a refusal that will repeat (a used or bad code, a taken or bad name) starts afresh next time; anything else
+    // (a timeout, a network error, "press Adopt again") keeps the keys, so an account made meanwhile is resumed
+    if (/already been used|isn't valid|taken|must be|needs an adoption code/i.test(e instanceof Error ? e.message : String(e))) clearPending();
     throw e;
   }
   saveSession({ accountId: d.accountId, petId: d.pet.id, petName: d.pet.name, petsKey: String(petsPair.secretKey), arenaKey: String(arenaPair.secretKey), createdAt: Date.now() });

@@ -3,7 +3,6 @@ import { payStreakBonus } from "@/lib/week";
 import { think } from "@/lib/brain";
 import { refundMessage, spendMessage } from "@/lib/auth";
 import { validPetId } from "@/lib/ratelimit";
-import { bumpDoc, getDoc } from "@/lib/db";
 
 export const runtime = "nodejs";
 // several enclave thoughts can run in one call; the platform default would cut them off mid-way
@@ -11,7 +10,6 @@ export const maxDuration = 120;
 /** The platform cuts a web request off at about 60 s whatever maxDuration says: the thought (the wait for
     the pet, the enclave, its signature, the charge) is kept inside this (5 Nov scan). */
 const THOUGHT_BUDGET_MS = 45_000;
-const USED_UP = "Your paid messages are used up. Feed the pet again to keep talking.";
 
 /** POST { petId, text, token } → the pet's reply, the on-chain charge, and the TEE receipt.
     The token is a chat session: the owner's, or a visitor's paid one (see /api/chat/session). */
@@ -29,32 +27,15 @@ export async function POST(req: Request) {
   try {
     const spent = await spendMessage(petId, body.token);
     const { session } = spent;
-    let left = spent.left;
+    const left = spent.left;
     const cost = spent.cost ?? 1;
     const said = session.kind === "paid" ? `[A visitor who paid to talk, not your owner, says] ${text}` : text;
-    // A visitor's credit is spent only once the thought is charged on chain (5 Nov scan): spendMessage checked
-    // and took it, and it goes straight back; the thought checks it again holding the pet's lease (one thought
-    // at a time per pet, and a paid session talks to one pet, so no two thoughts can spend the same credit) and
-    // takes it when the charge lands. A request the platform kills mid-thought then costs the visitor nothing.
-    const talkKey = `talk-${session.sid}`;
-    const paid = session.kind === "paid" && !!session.sid;
-    // still held if it couldn't be given back: then the old way, a refund on every path that wasn't charged
-    let reserved = paid;
-    if (paid) {
-      const back = await bumpDoc(talkKey, "talk", "remaining", cost).catch(() => null);
-      if (back !== null) { reserved = false; left = back; }
-    }
-    const gate = paid && !reserved ? async () => {
-      const rec = await getDoc<{ remaining?: number }>(talkKey);
-      if (Number(rec?.remaining ?? 0) < cost) throw new Error(USED_UP);
-    } : undefined;
-    const onCharged = paid && !reserved ? async () => {
-      const n = await bumpDoc(talkKey, "talk", "remaining", -cost, { min: 0 });
-      if (n === null) console.error("chat: a charged visitor message found no credit to spend", petId);
-      else left = n;
-    } : undefined;
+    // A visitor's credit is taken up front (spendMessage, atomic) and given back on every path that wasn't
+    // charged. (5 Nov scan: giving it back first and taking it after the charge let a second request in the gap
+    // keep a credit the pet had paid for; the thought now ends well inside the request, so a kill is rare.)
+    const reserved = session.kind === "paid";
     // a thought that fails was not charged on chain: a held message is given back
-    const result = await think(petId, said, petId, session.kind === "paid" ? "visitor" : "owner", { budgetMs: THOUGHT_BUDGET_MS, gate, onCharged }).catch(async (e: unknown) => {
+    const result = await think(petId, said, petId, session.kind === "paid" ? "visitor" : "owner", { budgetMs: THOUGHT_BUDGET_MS }).catch(async (e: unknown) => {
       if (reserved) await refundMessage(session, cost);
       throw e;
     });

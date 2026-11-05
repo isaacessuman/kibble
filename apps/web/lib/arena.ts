@@ -768,7 +768,10 @@ export async function challengeNewcomer(petId: string): Promise<number | null> {
   try {
     outcome = await signer.call(ARENA, "create_duel", { pet_a: JUDGE, pet_b: petId, stake: WELCOME_STAKE }, { gas: "80 Tgas" });
   } catch (e) {
-    await deleteDoc(claim).catch(() => undefined);
+    // a send whose answer was lost may still have landed: the claim is freed only when the chain shows no welcome
+    // challenge for this pet (a second one would lock another stake and another of Judge's three slots)
+    const landed = await duelsForPet(petId).then((ds) => ds.some((d) => d.pet_a === JUDGE && d.pet_b === petId && (d.status === "open" || d.status === "locking")), () => true);
+    if (!landed) await deleteDoc(claim).catch(() => undefined);
     console.warn(`welcome duel for pet ${petId} not sent:`, e instanceof Error ? e.message : e);
     return null;
   }
