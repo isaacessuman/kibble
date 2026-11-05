@@ -90,7 +90,7 @@ export default async function PetPage({ params }: { params: Promise<{ id: string
         <Badge tone="money" dot className="kb-nav__owner">live on NEAR · {pet.owner}</Badge>
       </Nav>
       {selfSustaining(pet) && <div className="wrap" style={{ paddingTop: 12 }}><LeafBadge /></div>}
-      <PetHome refillable={codePet && pet.owner.endsWith(".guests.kibble.near")} pet={form ? { ...pet, form } : pet} live={live} history={history} lastReceipt={lastReceipt} others={others} skill={skill ? { rating: skill.rating, games: skill.games, form: skill.form } : null} life={life} proof={proof} challenge={challenge ? { id: challenge.id, from: all.find((p) => p.id === challenge.pet_a)?.name ?? `pet #${challenge.pet_a}`, stake: challenge.stake } : null} />
+      <PetHome refillable={codePet && pet.owner.endsWith(".guests.kibble.near")} pet={form ? { ...pet, form } : pet} live={live} history={history} lastReceipt={lastReceipt} others={others} skill={skill ? { rating: skill.rating, games: skill.games, form: skill.form, wins: skill.wins, losses: skill.losses, draws: skill.draws } : null} life={life} proof={proof} challenge={challenge ? { id: challenge.id, from: all.find((p) => p.id === challenge.pet_a)?.name ?? `pet #${challenge.pet_a}`, stake: challenge.stake } : null} />
       {/* a pet taken home from the shelter opens here with ?home=1 */}
       <HomeReveal pet={pet} />
       {/* a pup bred on /breed opens here with ?born=1 */}

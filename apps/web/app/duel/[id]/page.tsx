@@ -1,6 +1,6 @@
 import { notFound } from "next/navigation";
 import { Nav } from "@/components/kibble";
-import { duelDraw, duelRoundDraws, getDuel, poolSet, readDuelTranscript, type DuelTranscript } from "@/lib/arena";
+import { duelDraw, duelRoundDraws, getDuel, poolSet, readDuelTranscript, recentDuelTranscripts, type DuelTranscript } from "@/lib/arena";
 import { duelPick, pathPick, roundPick } from "@/lib/duel-pools";
 import { decide, decideRounds, decisionLine, judgeRound, readJudge, roundsLine, panelFlags } from "@/lib/duel-rule";
 import { merkleVerify } from "@/lib/riddle-pool-math";
@@ -32,7 +32,25 @@ export default async function DuelPage({ params }: { params: Promise<{ id: strin
   if (!Number.isInteger(duelId)) notFound();
   // each read is tried twice: one refused RPC call under load must not crash the page (3 Nov, React #441)
   const [duel, transcript] = await Promise.all([twice(() => getDuel(duelId)), twice(() => readDuelTranscript(duelId)).catch(() => null)]);
-  if (!duel) notFound();
+  if (!duel) {
+    // the arena deletes a duel that is called off, turned down or expires: an id below the newest settled one
+    // existed, so its link (a Telegram challenge, a shared page) says what happened instead of "not found"
+    const newest = (await recentDuelTranscripts(1).catch(() => []))[0]?.duelId ?? 0;
+    if (duelId > 0 && duelId < newest) return (
+      <>
+        <Nav active="Arena" />
+        <main className="sp"><div className="sp-wrap" style={{ paddingTop: 32 }}>
+          <section className="sp-card stack" style={{ gap: 10 }}>
+            <span className="sp-label">Duel #{duelId}</span>
+            <h1 className="display-lg" style={{ margin: 0 }}>This duel is no longer on the arena</h1>
+            <p className="body" style={{ margin: 0 }}>It was called off, turned down or expired before it was played, so the arena removed it. Any stake that was locked went back to its pet&apos;s bowl.</p>
+            <a className="kb-btn kb-btn--primary" href="/arena" style={{ alignSelf: "flex-start" }}>Find another duel</a>
+          </section>
+        </div></main>
+      </>
+    );
+    notFound();
+  }
   const owner = (id: string) => (near().view(PETS, "nft_token", { token_id: id }) as Promise<{ owner_id?: string } | null>).then((x) => x?.owner_id ?? "").catch(() => "");
   const [a, b, oa, ob] = await Promise.all([twice(() => getPetView(duel.pet_a)), twice(() => getPetView(duel.pet_b)), owner(duel.pet_a), owner(duel.pet_b)]);
   const drawCheck = transcript?.signed?.draw ? await checkDraw(duelId, transcript).catch(() => null) : null;

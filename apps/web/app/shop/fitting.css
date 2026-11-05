@@ -147,3 +147,7 @@
 /* the accent label sits on the page itself, which is dark in the dark theme (3 Nov) */
 :root[data-theme="dark"] .ft-lbl--accent{color:#b39cf7}
 @media (prefers-color-scheme:dark){:root:not([data-theme="light"]) .ft-lbl--accent{color:#b39cf7}}
+/* the holo cards in the dark theme: a dark lilac with light ink, as --lilac-soft does (5 Nov scan: light lilac
+   behind light text hid the limited items' names) */
+[data-theme="dark"] .ft, [data-theme="dark"] .sh { --holo-soft: #2b2345; --holo-ink: #c9b8ff; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .ft, :root:not([data-theme="light"]) .sh { --holo-soft: #2b2345; --holo-ink: #c9b8ff; } }

@@ -1,4 +1,5 @@
 import "server-only";
+import { createHash } from "node:crypto";
 import { getCollateral, PHALA_PCCS_URL, type Collateral } from "@phala/dcap-qvl";
 import { near, PETS } from "./near";
 
@@ -22,14 +23,16 @@ export const enclaveKeys = (model: string) => near().view(PETS, "enclave_keys", 
 async function evidenceBytes(k: EnclaveKey): Promise<Buffer> {
   const hit = bytesBySha.get(k.evidence_sha256);
   if (hit) return hit;
+  // only bytes that hash to the sha256 on chain count (a gateway error page doesn't), at most 2 MB
+  const good = (b: Buffer | null) => (b && b.length <= 2_000_000 && createHash("sha256").update(b).digest("hex") === k.evidence_sha256 ? b : null);
   let bytes: Buffer | null = null;
   const g = await fetch(`https://ipfs.web4.near.page/ipfs/${k.evidence_cid}`, { signal: AbortSignal.timeout(10_000) }).catch(() => null);
-  if (g?.ok) bytes = Buffer.from(await g.arrayBuffer());
+  if (g?.ok) bytes = good(Buffer.from(await g.arrayBuffer()));
   for (const url of RPCS()) {
     if (bytes) break;
-    const t = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, signal: AbortSignal.timeout(15_000), body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "EXPERIMENTAL_tx_status", params: { tx_hash: k.evidence_tx, sender_account_id: "brain.kibble.near", wait_until: "NONE" } }) }).then((x) => x.json()).catch(() => null);
+    const t = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, signal: AbortSignal.timeout(15_000), body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "EXPERIMENTAL_tx_status", params: { tx_hash: k.evidence_tx, sender_account_id: process.env.NEARFS_ACCOUNT ?? "brain.kibble.near", wait_until: "NONE" } }) }).then((x) => x.json()).catch(() => null);
     const args = t?.result?.transaction?.actions?.[0]?.FunctionCall?.args;
-    if (args) bytes = Buffer.from(args, "base64");
+    if (args) bytes = good(Buffer.from(args, "base64"));
   }
   if (!bytes) throw new Error("The evidence could not be read from NEARFS or the chain");
   bytesBySha.set(k.evidence_sha256, bytes);

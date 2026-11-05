@@ -66,7 +66,7 @@ export async function allPets(): Promise<PetView[]> {
 export type DirectoryPet = {
   /** the pet as the app draws it (lib/live.ts fromView) */
   view: PetView;
-  id: string; name: string; species: string; level: number; wins: number; losses: number; ageDays: number; rare: string; mood: string;
+  id: string; name: string; species: string; level: number; wins: number; losses: number; ageDays: number; rare: string; mood: string; shown?: { wins: number; losses: number; draws: number };
   book: string; earned: string; listing: MarketListing | null; bestOffer: string | null; offers: number; matchingStatOffers: number;
   /** skill rating (lib/elo.ts): 1200 before its first counted duel; form is the last five results, oldest first */
   elo: number; eloRank: number | null; form: string; streak: string;
@@ -90,6 +90,8 @@ export async function directory(): Promise<{ pets: DirectoryPet[]; live: boolean
         listing: byPet.get(p.id) ?? null, bestOffer: best === null ? null : best.toString(), offers: mine.length,
         matchingStatOffers: wanted.filter((o) => "Match" in o.target && matches(o.target.Match, p)).length,
         elo: r.rating, eloRank: r.rank, form: r.form, streak: r.streak,
+        // the record to show: the rating's when it has seen more duels than the pets contract's counters (wanted ads still match on the contract's)
+        shown: r.games > (p.duel_wins ?? 0) + (p.duel_losses ?? 0) ? { wins: r.wins, losses: r.losses, draws: r.draws } : { wins: p.duel_wins ?? 0, losses: p.duel_losses ?? 0, draws: 0 },
       };
     }),
   };

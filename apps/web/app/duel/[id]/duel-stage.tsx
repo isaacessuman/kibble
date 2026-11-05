@@ -22,6 +22,8 @@ import { sameAnswer } from "@/lib/duel-text";
     until then a tie is settled by the sealed coin toss, and the page says so. Flip with the deploy. */
 export const SUDDEN_DEATH = true;
 
+/** How far along a duel's status is, so a stale read never moves the page backwards. */
+const STAGE: Record<string, number> = { open: 0, locking: 0, accepting: 1, accepted: 2, settled: 3, cancelled: 3 };
 const nearOf = (y: string | bigint) => (Number(BigInt(y) / 1_000_000_000_000_000_000n) / 1_000_000).toFixed(3).replace(/\.?0+$/, "");
 
 /** A drawn duel's riddle, checked on the server against the chain (app/duel/[id]/page.tsx). */
@@ -82,7 +84,10 @@ export function DuelStage({ duel: initialDuel, transcript: initialTranscript, pe
     if (t || ended || chainResult || duel.status === "cancelled") return;
     let alive = true;
     const tick = async () => {
-      const r = (await fetch(`/api/duel/${duel.id}/live`, { cache: "no-store" }).then((x) => (x.ok ? x.json() : null)).catch(() => null)) as DuelLive | null;
+      const res = await fetch(`/api/duel/${duel.id}/live`, { cache: "no-store" }).catch(() => null);
+      // an open challenge the arena no longer has was called off, turned down or expired elsewhere
+      if (alive && res?.status === 404) { setDuel((d) => (d.status === "open" || d.status === "locking" ? { ...d, status: "cancelled" } : d)); return; }
+      const r = (res?.ok ? await res.json().catch(() => null) : null) as DuelLive | null;
       if (!alive || !r) return;
       setLive(r);
       if (r.step !== "waiting" && r.step !== "over") setWatchedLive(true);
@@ -96,7 +101,8 @@ export function DuelStage({ duel: initialDuel, transcript: initialTranscript, pe
           fetch("/api/duel/run", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ duelId: duel.id }) }).catch(() => undefined);
         }
       }
-      setDuel((d) => (d.status === r.status ? d : { ...d, status: r.status as Duel["status"] }));
+      // a cached reply can be a step behind: the status only ever moves forward here (no Accept button again)
+      setDuel((d) => (d.status === r.status || STAGE[r.status] === undefined || STAGE[r.status] < (STAGE[d.status] ?? 0) ? d : { ...d, status: r.status as Duel["status"] }));
       if (r.settled) {
         const full = await fetch(`/api/duel/${duel.id}`, { cache: "no-store" }).then((x) => x.json()).catch(() => null);
         if (alive && full?.transcript) { setT(full.transcript); if (full.duel) setDuel(full.duel); }
@@ -165,7 +171,9 @@ export function DuelStage({ duel: initialDuel, transcript: initialTranscript, pe
   const decline = () => act("decline", "Turning it down on NEAR…", "decline_duel", duel.pet_b, () => setDuel((d) => ({ ...d, status: "cancelled" })), "Could not turn it down");
   const cancel = () => act("cancel", "Taking the challenge back…", "cancel_duel", duel.pet_a, () => setDuel((d) => ({ ...d, status: "cancelled" })), "Could not cancel");
   // the contract's way out of a duel that never got a verdict: after a day either owner may call it a draw
-  const stuck = !t && !ended && duel.status === "accepted" && Date.now() - duel.created_at / 1e6 > 24 * 3600_000 && (mine("a") || mine("b"));
+  // the arena allows it three days after the riddle is drawn (a day before any draw); every signed duel is drawn
+  // at its start, so the button waits three days (5 Nov scan: it showed after one and failed)
+  const stuck = !t && !ended && duel.status === "accepted" && Date.now() - duel.created_at / 1e6 > 3 * 24 * 3600_000 && (mine("a") || mine("b"));
   const endDraw = () => act("end", "Ending it as a draw on NEAR…", "cancel_accepted", mine("a") ? duel.pet_a : duel.pet_b, () => setEnded("No verdict within a day; both stakes returned."), "Could not end it yet");
 
   const stake = nearOf(duel.stake);
@@ -185,8 +193,8 @@ export function DuelStage({ duel: initialDuel, transcript: initialTranscript, pe
           : <Show duelId={duel.id} rounds={showRounds(t, live)} final={t} personal={t ? (t.rule ?? 0) >= 4 : !!live?.personal} locking={!t && (duel.status === "locking" || duel.status === "accepting" || live?.step === "locking")} A={A} B={B} stake={duel.stake} pot={pot} mineA={mine("a")} mineB={mine("b")} drawCheck={drawCheck} msg={msg} live={!t || watchedLive} stalled={!t && stalled} />}
         {stuck && (
           <section className="sp-card" style={{ marginTop: 20 }}>
-            <span className="sp-label">No result after a day</span>
-            <span className="body">No verdict reached the arena for this duel. As one of its owners you can end it as a draw, and both stakes go straight back to the bowls. The arena contract allows this once a full day has passed since the accept; if NEAR answers &ldquo;Give the referee a day first&rdquo;, the accept came later than the challenge, so try again a little later.</span>
+            <span className="sp-label">No result after three days</span>
+            <span className="body">No verdict reached the arena for this duel. As one of its owners you can end it as a draw, and both stakes go straight back to the bowls. The arena contract allows this three days after the duel&apos;s riddle was drawn; if NEAR refuses, the last riddle was drawn later than the challenge, so try again a little later.</span>
             <button type="button" className="kb-btn kb-btn--secondary" onClick={endDraw} disabled={busy !== null} style={{ alignSelf: "flex-start" }}>{busy === "end" ? "Ending it…" : "End it as a draw"}</button>
           </section>
         )}
@@ -196,7 +204,7 @@ export function DuelStage({ duel: initialDuel, transcript: initialTranscript, pe
             A={A}
             B={B}
             live={!t}
-            pickOpen={!t && (duel.status === "open" || ["waiting", "locking", "drawing"].includes(live?.step ?? (duel.status === "accepted" ? "drawing" : "locking")))}
+            pickOpen={!t && (duel.status === "open" || ["waiting", "locking", "drawing"].includes(live?.step ?? (duel.status === "accepted" ? "drawing" : "locking"))) && !(live?.rounds?.[0]?.riddle)}
             winner={t ? t.referee.winner : null}
             market={live?.market ?? null}
             personal={t ? (t.rule ?? 0) >= 4 : !!live?.personal}

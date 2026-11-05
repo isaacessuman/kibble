@@ -18,7 +18,7 @@ See three counters under the title. They are `nft_total_supply`-style reads of t
 Click **Adopt a pet**, type a name, choose **Adoption code — free · no wallet needed**, enter a code from the README (or open its link) and click **Adopt <name> with the code**. In about five seconds you see your pet with its species, colour, personality and any rare trait. Behind it: the browser generated two keys; `guests.kibble.near`, the sponsor, created `<nick>.guests.kibble.near` with those keys restricted to `pets.kibble.near` and `arena.kibble.near`; the pet was minted to that account with 0.2 NEAR of kibble paid by the shelter. Open **My pets** to see it listed.
 
 
-With a wallet instead: choose **My wallet** on the adopt page, pick the first bowl (0.2, 0.5 or 1 NEAR) and sign one transaction of the mint fee (0.3 NEAR) plus the food. The pet is an NFT in your wallet; the page finds it and sends you to it, and Judge's welcome duel is waiting.
+With a wallet instead: choose **My wallet** on the adopt page, pick the first bowl (0.2, 0.5 or 1 NEAR) and sign one transaction of the mint fee (0.3 NEAR) plus the food. The pet is an NFT in your wallet; the page finds it and sends you to it, and the welcome duel from Judge (pet #3, Kibble's house champion) is waiting.
 
 From another chain: choose **Another chain**, pick a coin (USDC on Base or Solana works from about $1 plus fees), give a refund address, and optionally your own NEAR account. The server asks NEAR Intents 1-Click for an exact-output swap. It pays the whole adoption in wNEAR (mint fee, first bowl, and a guest account's storage and gas) to the sponsor `guests.kibble.near` as a plain transfer. 1-Click's fee and Kibble's 2% are added on the coin's side, and the receipt lists each one. Send the deposit to the signed address shown. When 1-Click reports SUCCESS, the browser that holds the quote's claim secret polls `/api/adopt/intents/status`. The sponsor then unwraps the wNEAR and runs the same adoption a code runs, or mints straight to your NEAR account, once per deposit (`apps/web/lib/intents-adopt.ts`). If another pet takes the name in the meantime, the payment is kept as paid and unminted, and the page asks for a new name to finish. Close the page mid-swap and nothing is lost: the town clock's sweep (every two minutes) finishes any paid adoption whose page never came back, and the pet is waiting when you return.
 ## 3. Talk, and check the proof
@@ -118,8 +118,8 @@ The claim code binds the payment to whoever made it: the transaction carries onl
 cd apps/web
 pnpm seed:status   # every pet, its mood, the market, open duels, delivered jobs
 pnpm seed:dry      # the plan, nothing sent
-pnpm seed          # fills in what is missing (Crumb, Dozer, Pudding listed, Judge's challenge, a delivered job); skips what exists, so on mainnet today (Crumb, Dozer and Mochi all awake and fed) it mostly does nothing
-pnpm seed:wake     # feed every sleeping pet 0.05 NEAR, except Mochi (shelter) and Dozer (the dreamer)
+pnpm seed          # fills in what is missing (Crumb, Dozer, Pudding listed, Judge's challenge, a delivered job); skips what exists, so on mainnet today (Crumb and Dozer awake and fed) it mostly does nothing
+pnpm seed:wake     # feed every sleeping pet 0.05 NEAR, except Mochi (a house pet) and Dozer (the dreamer)
 ```
 
 Idempotent: it skips any state that already exists. Run `seed` on 15 November, `seed:wake` on the morning of 16 November, and `seed:status` before each.

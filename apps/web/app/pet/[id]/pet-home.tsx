@@ -69,7 +69,13 @@ const TABS: Array<{ id: Tab; label: string }> = [{ id: "talk", label: "Talk" }, 
 /** NEAR as people write it: 1 NEAR, 0.05 NEAR (never "1." or trailing zeros). */
 const nearStr = (n: number) => `${+n.toFixed(4)}`;
 
-export function PetHome({ pet: initial, history = [], lastReceipt = null, others = [], challenge = null, skill = null, life = null, proof = null, refillable = false }: { pet: Pet; live?: boolean; /** a code-adopted guest pet: the shelter fills its bowl once */ refillable?: boolean; history?: Msg[]; lastReceipt?: Receipt | null; others?: Pet[]; challenge?: Challenge | null; skill?: { rating: number; games: number; form?: string } | null; life?: ReactNode; proof?: ReactNode }) {
+/** Won – lost (– drawn): the rating's count when it has seen more duels than the pets contract's counters. */
+function recordOf(pet: { duelWins: number; duelLosses: number }, skill?: { games: number; wins?: number; losses?: number; draws?: number } | null): string {
+  if (skill?.wins !== undefined && skill.losses !== undefined && skill.games > pet.duelWins + pet.duelLosses) return `${skill.wins} – ${skill.losses}${skill.draws ? ` – ${skill.draws}` : ""}`;
+  return `${pet.duelWins} – ${pet.duelLosses}`;
+}
+
+export function PetHome({ pet: initial, history = [], lastReceipt = null, others = [], challenge = null, skill = null, life = null, proof = null, refillable = false }: { pet: Pet; live?: boolean; /** a code-adopted guest pet: the shelter fills its bowl once */ refillable?: boolean; history?: Msg[]; lastReceipt?: Receipt | null; others?: Pet[]; challenge?: Challenge | null; skill?: { rating: number; games: number; form?: string; wins?: number; losses?: number; draws?: number } | null; life?: ReactNode; proof?: ReactNode }) {
   const persona = personalityFor(initial.personality);
   const [outfit, setOutfit] = useState<string[]>(initial.outfit ?? []);
   // the pet in real 3D (Isaac, 27 Oct), unless it has none yet or is a ghost; a switch back to its picture
@@ -363,10 +369,13 @@ export function PetHome({ pet: initial, history = [], lastReceipt = null, others
           <span className="den__ring" style={{ "--p": `${Math.min(100, (100 * xp.xp) / Math.max(1, xp.next))}` } as React.CSSProperties} role="progressbar" aria-label="XP to the next level" aria-valuemin={0} aria-valuemax={xp.next} aria-valuenow={xp.xp}><b>{level}</b></span>
           <span className="den__vtext"><span className="den__vlbl">Level</span><b>{tier.name}</b><span className="den__vsub">{xp.xp} / {xp.next} XP</span></span>
         </div>
-        <a className="den__vital" href={`/pet/${pet.id}/ledger?show=duels`} aria-label={`Duels: ${pet.duelWins} won, ${pet.duelLosses} lost${skill?.games ? `, rated ${skill.rating}` : ""}`}>
+        {/* the rating counts every duel the arena settled; the pets contract's counters began later (5 Nov scan:
+            Pickle showed 0 – 0 next to four results), so the fuller record is the one shown */}
+        {(() => { const rec = recordOf(pet, skill); return (
+        <a className="den__vital" href={`/pet/${pet.id}/ledger?show=duels`} aria-label={`Duels: ${rec}${skill?.games ? `, rated ${skill.rating}` : ""}`}>
           <span className="den__ico den__ico--star" aria-hidden="true">★</span>
-          <span className="den__vtext"><span className="den__vlbl">{skill?.games ? "Rated" : "Duels"}</span><b>{skill?.games ? skill.rating : `${pet.duelWins} – ${pet.duelLosses}`}</b><span className="den__vsub">{skill?.games ? `${pet.duelWins} – ${pet.duelLosses}${skill.form ? ` · ${skill.form}` : ""}` : "no rated duels yet"}</span></span>
-        </a>
+          <span className="den__vtext"><span className="den__vlbl">{skill?.games ? "Rated" : "Duels"}</span><b>{skill?.games ? skill.rating : rec}</b><span className="den__vsub">{skill?.games ? `${rec}${skill.form ? ` · ${skill.form}` : ""}` : "no rated duels yet"}</span></span>
+        </a>); })()}
       </div>
 
       {/* what needs the owner now, above everything else */}

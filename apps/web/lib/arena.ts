@@ -11,7 +11,7 @@ import { snapKey, snapLevels } from "./odds-snap";
 import personalities from "@content/personalities.json";
 import { ARENA, NETWORK, PETS, brainForArena, brainForArenaPrev, cached, getPetView, near, type PetView } from "./near";
 import { modelFor } from "./brain";
-import { deleteDoc, getDoc, insertDoc, listDocs, putDoc, releaseLease, takeLease } from "./db";
+import { deleteDoc, getDoc, insertDoc, listDocs, putDoc, releaseLease, renewLease, takeLease } from "./db";
 import { duelIdFromOutcome, retryGate } from "./guard-rules";
 import { addEvent } from "./store";
 import { rateLimit } from "./ratelimit";
@@ -400,11 +400,16 @@ export async function runDuel(duelId: number, owner?: { pet: string; answer: str
   // stood still for minutes): a run that dies frees the duel quickly, and the page or the sweep carries on
   const held = await takeLease(lock, 75_000).catch(() => false as const);
   if (!held) throw new Error("This duel is being run right now. Try again in a minute.");
+  // a live run renews its lease every 20 s, so a slow one is never overlapped by the next kick, and one the
+  // platform cuts off stops renewing and frees the duel within 75 s; a run that lost its lease never settles
+  let mine = true;
+  const beat = setInterval(() => { void renewLease(lock, held, 75_000).then((ok) => { if (!ok) mine = false; }, () => undefined); }, 20_000);
   try {
     const again = await readDuelTranscript(duelId);
     if (again) return again;
-    return await runDuelOnce(duelId, owner);
+    return await runDuelOnce(duelId, owner, () => mine);
   } finally {
+    clearInterval(beat);
     await releaseLease(lock, held);
   }
 }
@@ -522,7 +527,7 @@ const pendingKey = (duelId: number) => `misc-duel-settle-${duelId}`;
 /** A settle sent and kept but never finished (its call errored though it landed): the runner finishes it. */
 export const hasPendingSettle = (duelId: number) => getDoc(pendingKey(duelId)).then((d) => !!d).catch(() => false);
 
-async function runDuelOnce(duelId: number, owner?: { pet: string; answer: string }): Promise<DuelTranscript> {
+async function runDuelOnce(duelId: number, owner?: { pet: string; answer: string }, stillMine: () => boolean = () => true): Promise<DuelTranscript> {
   const duel = await getDuel(duelId);
   if (!duel) throw new Error("No such duel");
   let pending = await getDoc<PendingSettle>(pendingKey(duelId)).catch(() => null);
@@ -549,7 +554,9 @@ async function runDuelOnce(duelId: number, owner?: { pet: string; answer: string
     const la = snap?.[a.id] ?? a.level, lb = snap?.[b.id] ?? b.level;
     const level = Math.round((la + lb) / 2);
     if (oddsMarket && Date.now() < Number(BigInt(oddsMarket.close_at) / 1_000_000n)) throw new Error("This duel has an Odds market; it runs at the bell");
-    if (!oddsMarket && isHouseDuel(duel)) throw new Error("This is a featured duel; it runs at its bell");
+    // a featured duel's market opens before its accept, so a house duel with no market half an hour on never gets
+    // one (lib/odds-ops.ts drops it as a plain duel): it runs as one rather than holding both stakes (5 Nov scan)
+    if (!oddsMarket && isHouseDuel(duel) && Date.now() - duel.created_at / 1e6 < 30 * 60_000) throw new Error("This is a featured duel; it runs at its bell");
     // a signed duel's pets answer alone: the contract can't check a whisper
     if (oddsMarket || hasHousePet(duel) || pins) owner = undefined;
     // a drawn duel's riddle comes from the chain's draw (made now if nobody has yet), never from here
@@ -629,6 +636,7 @@ async function runDuelOnce(duelId: number, owner?: { pet: string; answer: string
   const gate = retryGate(pending.attempts, pending.lastAt, Date.now(), SETTLE_TRIES);
   if (gate.spent) throw new Error(`Settling this duel failed ${SETTLE_TRIES} times (${pending.error ?? "unknown"}); it waits for the admin.`);
   if (!gate.ok) throw new Error(`Settling this duel failed; it is tried again in ${Math.ceil(gate.waitMs / 60_000)} minutes.`);
+  if (!stillMine()) throw new Error(`duel #${duelId}: another run holds it now; settled on the next pass`);
   const winnerArg = pending.verdict.winner === "a" ? "a" : pending.verdict.winner === "b" ? "b" : "draw";
   let outcome: { transaction?: { hash?: string } } | undefined;
   try {
@@ -752,11 +760,21 @@ export async function challengeNewcomer(petId: string): Promise<number | null> {
     return null;
   }
   const signer = new Near({ network: signerNetwork(), retryConfig: signerRetry(), keyStore: new InMemoryKeyStore({ [players]: key }), defaultSignerId: players });
-  const outcome = await signer.call(ARENA, "create_duel", { pet_a: JUDGE, pet_b: petId, stake: WELCOME_STAKE }, { gas: "80 Tgas" });
+  // a challenge the arena refuses (Judge already has its three open challenges, a stake that won't lock) frees
+  // the claim, so this newcomer is welcomed on a later pass instead of never (5 Nov scan)
+  let outcome: unknown;
+  try {
+    outcome = await signer.call(ARENA, "create_duel", { pet_a: JUDGE, pet_b: petId, stake: WELCOME_STAKE }, { gas: "80 Tgas" });
+  } catch (e) {
+    await deleteDoc(claim).catch(() => undefined);
+    console.warn(`welcome duel for pet ${petId} not sent:`, e instanceof Error ? e.message : e);
+    return null;
+  }
   // the duel id from the arena's own log in this transaction; else read it back from the pet's duels
-  const made = duelIdFromOutcome(outcome);
+  const made = duelIdFromOutcome(outcome as Parameters<typeof duelIdFromOutcome>[0]);
   const mine = made.id === null && !made.dropped ? await duelsForPet(petId).catch(() => [] as Duel[]) : [];
   const duelId = made.id ?? mine.find((d) => d.pet_a === JUDGE && d.pet_b === petId && (d.status === "open" || d.status === "locking"))?.id ?? null;
+  if (duelId === null && made.dropped) { await deleteDoc(claim).catch(() => undefined); return null; }
   await putDoc(mark, "misc", { duelId, at: Date.now() });
   if (duelId !== null) await addEvent(petId, { kind: "duel", at: Date.now(), text: `Judge, the house champion, challenged you to a riddle duel for 0.01 NEAR the day you arrived.`, ref: `welcome-${duelId}` });
   return duelId;
