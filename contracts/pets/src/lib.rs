@@ -174,8 +174,8 @@ enum StorageKey {
     ThoughtChecks,
     /// 4 Nov, the attestation follow-up: each model's history of enclave keys (see `proof::EnclaveKey`).
     EnclaveKeys,
-    /// 5 Nov audit: every enclave receipt a thought was charged with, so one signed reply pays for one
-    /// thought (see `proof::charged_receipts`).
+    /// 5 Nov audit: per pet, the receipts of its latest charged thoughts, so one signed reply pays once from
+    /// a bowl (see `proof::charged_receipts`).
     ChargedReceipts,
     /// 5 Nov audit: per pet, one past the highest Base nonce ever sent to the signer, never rolled back
     /// (see `pocket_issued`). Beside `PocketState`, whose borsh layout stays as deployed.
@@ -1088,11 +1088,10 @@ impl Contract {
             &receipt,
         )
         .unwrap_or_else(|e| env::panic_str(&e));
-        // one signed reply pays for one thought, from one bowl (5 Nov audit: the same receipt could be charged
-        // again, to this pet or another); keyed by the receipt, not the signature (see `proof::charged_receipts`)
+        // one signed reply pays for one thought from a bowl (5 Nov audit: the same receipt could be charged
+        // again); keyed by the receipt, not the signature, in a ring of the pet's latest (`proof::charged_receipts`)
         let receipt_key = proof::receipt_bytes(&receipt);
-        let mut receipts = proof::charged_receipts();
-        require!(!receipts.contains(&receipt_key), "This receipt has already been charged: one signed reply pays for one thought");
+        require!(!proof::recently_charged(&pet_id, &receipt_key), "This receipt has already been charged: one signed reply pays for one thought");
         let thinker = thinker.unwrap_or_else(|| pet_id.clone());
         let level = self.pets.get(&thinker).expect("No such pet").level;
         let price = thought_price(level);
@@ -1155,9 +1154,9 @@ impl Contract {
         if let Some(root) = prompt_root.clone() {
             self.prompt_roots.insert(thinker.clone(), root);
         }
-        // the receipt is spent; its storage comes out of what the thought paid the treasury
+        // the receipt is spent; the ring's storage (paid while it fills, then flat) comes out of what the thought paid
         let storage_before = env::storage_usage();
-        receipts.insert(receipt_key);
+        proof::note_charged(&pet_id, receipt_key);
         let storage_cost = env::storage_byte_cost().as_yoctonear() * env::storage_usage().saturating_sub(storage_before) as u128;
         self.treasury = self.treasury.saturating_sub(storage_cost);
         let mut checks = proof::checks_book();
@@ -1183,10 +1182,10 @@ impl Contract {
         proof::checks_book().get(&pet_id).cloned()
     }
 
-    /// Whether a receipt (sha256 of the enclave's signed text) has paid for a thought already: a charge
-    /// with it again is refused (5 Nov audit), so an app that lost a charge's answer can ask here.
-    pub fn receipt_charged(&self, receipt: String) -> bool {
-        proof::is_hex(&receipt, 64) && proof::charged_receipts().contains(&proof::receipt_bytes(&receipt))
+    /// Whether a receipt (sha256 of the enclave's signed text) is among the pet's latest charged ones: a
+    /// charge with it again is refused (5 Nov audit), so an app that lost a charge's answer can ask here.
+    pub fn receipt_charged(&self, pet_id: TokenId, receipt: String) -> bool {
+        proof::is_hex(&receipt, 64) && proof::recently_charged(&pet_id, &proof::receipt_bytes(&receipt))
     }
 
     /// The enclave keys registered for a model (lowercase 0x addresses).

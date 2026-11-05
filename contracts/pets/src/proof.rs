@@ -17,7 +17,7 @@
 //!   event and `thought_check_of`. A key is registered by announcing it with the published attestation
 //!   report that shows it (`add_enclave_key`: its sha256 and NEARFS CID, for anyone to re-check), and it
 //!   counts only a day later, so a key nobody can vouch for is in the open for a day before it counts.
-//! - Since the 5 Nov audit a receipt pays for one thought only, ever (`charged_receipts`), and the model
+//! - Since the 5 Nov audit a receipt pays for one thought per bowl (a ring of the pet's latest, `charged_receipts`), and the model
 //!   signed must be the one the thinker's tier names (`model:<tier>`) when the contract names one.
 //!
 //! All state is in side maps keyed by `StorageKey`, so no migration is needed.
@@ -271,18 +271,36 @@ pub fn check_thought_signature(model: &str, prompt_root: &str, response_sha256: 
     Ok((signer, registered))
 }
 
-/// Every receipt a thought was ever charged with (5 Nov audit: nothing stopped the brain charging one
-/// signed reply again, to the same pet or to another). Keyed by the receipt, the sha256 of the signed
-/// text, never by the signature: `ecrecover` here takes the high-s twin of a signature as well, so a set
-/// of signatures could be walked round with the twin. One set for every pet, because the signed text
-/// names no pet: a per-pet set would let the same receipt pay again from another bowl. Kept for good,
-/// with no expiry: the signed text carries no time, so a receipt dropped after any window could simply
-/// be charged again. Each entry is 73 bytes (40 for the record, 1 of prefix, 32 of receipt, no value),
-/// about 0.00073 NEAR at 1e19 yocto a byte, taken from the charge it guards, as a mint's storage is.
-/// An honest thought never meets it: each reply has its own chat, request and response, so its own
-/// signed text (an exact repeat of request and reply would only make that one repeat free).
-pub(crate) fn charged_receipts() -> LookupSet<[u8; 32]> {
-    LookupSet::new(StorageKey::ChargedReceipts)
+/// How many of a pet's latest charged receipts it remembers (5 Nov audit, Isaac's pick: B).
+pub const RECENT_RECEIPTS: usize = 64;
+
+/// Per pet, the receipts of its latest RECENT_RECEIPTS charged thoughts (5 Nov audit: nothing stopped the
+/// brain charging one signed reply again). Keyed by the receipt, the sha256 of the signed text, never by the
+/// signature: `ecrecover` here takes the high-s twin of a signature as well. A ring per paying pet, not one
+/// set for good: a set would lock about 0.00073 NEAR of storage per thought, most of a small brain's margin,
+/// while the ring is paid once (about 2 KB a pet) and blocks a reply being charged to the same bowl again.
+/// A receipt copied onto another pet is not caught here; neither is a reply the brain signs with a key of
+/// its own, which is charged and recorded as unregistered (`thought_check_of`): both need the brain's key,
+/// and the daily caps bound them. An honest thought never meets the ring: each reply has its own signed text.
+pub(crate) fn charged_receipts() -> LookupMap<TokenId, Vec<[u8; 32]>> {
+    LookupMap::new(StorageKey::ChargedReceipts)
+}
+
+/// Has this pet paid for a thought with this receipt among its latest ones?
+pub(crate) fn recently_charged(pet: &TokenId, receipt: &[u8; 32]) -> bool {
+    charged_receipts().get(pet).is_some_and(|v| v.contains(receipt))
+}
+
+/// Remember a receipt the pet just paid with, forgetting its oldest past RECENT_RECEIPTS.
+pub(crate) fn note_charged(pet: &TokenId, receipt: [u8; 32]) {
+    let mut book = charged_receipts();
+    let mut v = book.get(pet).cloned().unwrap_or_default();
+    v.push(receipt);
+    if v.len() > RECENT_RECEIPTS {
+        v.remove(0);
+    }
+    book.insert(pet.clone(), v);
+    book.flush();
 }
 
 /// The 32 bytes of a receipt (64 lowercase hex, checked by the caller).

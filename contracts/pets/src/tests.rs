@@ -86,7 +86,15 @@ fn hex64(n: u8) -> String { format!("{:02x}", n).repeat(32) }
 /// Every test thought carries the one signed text these constants hold, so before a charge that stands for a
 /// new reply the receipt is made unspent again (5 Nov audit: on chain a receipt pays once; see the replay tests).
 fn fresh_receipt() {
-    proof::charged_receipts().remove(&proof::receipt_bytes(RECEIPT));
+    let r = proof::receipt_bytes(RECEIPT);
+    let mut book = proof::charged_receipts();
+    for n in 0..64u32 {
+        let id: TokenId = n.to_string();
+        if let Some(v) = book.get(&id).cloned() {
+            book.insert(id, v.into_iter().filter(|x| *x != r).collect());
+        }
+    }
+    book.flush();
 }
 /// One thought by the brain at the pet's own tier price, as the app charges it.
 fn think(c: &mut Contract, id: &TokenId) -> PetView {
@@ -5407,41 +5415,62 @@ fn charge_again(c: &mut Contract, id: &TokenId, sig: &str, chat: &str) {
 }
 
 #[test]
-fn a_receipt_pays_for_one_thought_and_its_storage_comes_from_the_charge() {
+fn a_receipt_pays_once_from_a_bowl_and_its_storage_comes_from_the_charge() {
     let mut c = setup();
     let id = mint_for(&mut c, alice(), NEAR);
     testing_env!(ctx(brain(), 0, DAY + 1).build());
-    assert!(!c.receipt_charged(RECEIPT.into()));
+    assert!(!c.receipt_charged(id.clone(), RECEIPT.into()));
     let before = c.treasury_balance().0;
     let used = env::storage_usage();
     think(&mut c, &id);
-    assert!(c.receipt_charged(RECEIPT.into()));
-    assert!(!c.receipt_charged(hex64(1)) && !c.receipt_charged("nope".into()));
-    // 73 bytes: 40 for the record, 1 of prefix, 32 of receipt
-    assert!(env::storage_usage() - used >= 73);
-    assert_eq!(c.treasury_balance().0 - before, L1 - 73 * env::storage_byte_cost().as_yoctonear(), "the receipt's storage comes out of the charge");
-    // the same receipt again, to the same pet, to another, or with the high-s twin: refused, and nothing moves
-    let other = mint_for(&mut c, bob(), NEAR);
-    let bowl = (c.get_pet(id.clone()).unwrap().balance.0, c.get_pet(other.clone()).unwrap().balance.0);
+    assert!(c.receipt_charged(id.clone(), RECEIPT.into()));
+    assert!(!c.receipt_charged(id.clone(), hex64(1)) && !c.receipt_charged(id.clone(), "nope".into()));
+    let grew = (env::storage_usage() - used) as u128;
+    assert!(grew >= 32, "the ring holds the receipt");
+    assert!(c.treasury_balance().0 - before <= L1 - 32 * env::storage_byte_cost().as_yoctonear(), "the ring's storage comes out of the charge");
+    // the same receipt again to the same pet, or with the high-s twin, or recovered to another key: refused
+    let bowl = c.get_pet(id.clone()).unwrap().balance.0;
     let twin = high_s_twin(SIG);
     assert_eq!(proof::eth_signer(format!("{}:{}:{}", SIG_MODEL, SIG_REQ, SIG_RESP).as_bytes(), &twin).as_deref(), Some(SIG_ADDR), "ecrecover takes the twin too");
     assert!(panics(&mut c, |c| charge_again(c, &id, SIG, "chatcmpl-again")));
-    assert!(panics(&mut c, |c| charge_again(c, &other, SIG, "chatcmpl-test")));
-    assert!(panics(&mut c, |c| charge_again(c, &other, &twin, "chatcmpl-twin")));
+    assert!(panics(&mut c, |c| charge_again(c, &id, &twin, "chatcmpl-twin")));
     assert!(panics(&mut c, |c| charge_again(c, &id, SIG_OTHER, "chatcmpl-other-key")));
-    assert_eq!(bowl, (c.get_pet(id.clone()).unwrap().balance.0, c.get_pet(other).unwrap().balance.0));
+    assert_eq!(bowl, c.get_pet(id.clone()).unwrap().balance.0);
     assert_eq!(c.get_pet(id).unwrap().thoughts, 1);
 }
 
 #[test]
-#[should_panic(expected = "This receipt has already been charged")]
-fn a_receipt_charged_to_one_pet_cannot_be_charged_to_another() {
+fn the_ring_keeps_a_pets_latest_receipts_and_is_paid_once() {
+    let mut c = setup();
+    let id = mint_for(&mut c, alice(), NEAR);
+    testing_env!(ctx(brain(), 0, DAY + 1).build());
+    think(&mut c, &id);
+    // fill the ring with other receipts: the oldest falls out once there are more than RECENT_RECEIPTS
+    for n in 0..proof::RECENT_RECEIPTS as u32 {
+        let mut r = [0u8; 32];
+        r[..4].copy_from_slice(&n.to_le_bytes());
+        r[31] = 0xee;
+        proof::note_charged(&id, r);
+    }
+    assert!(!c.receipt_charged(id.clone(), RECEIPT.into()), "the oldest receipt has left the ring");
+    let full = env::storage_usage();
+    let mut r = [0xabu8; 32];
+    r[0] = 1;
+    proof::note_charged(&id, r);
+    assert_eq!(env::storage_usage(), full, "a full ring costs nothing more");
+}
+
+#[test]
+fn a_receipt_on_another_pet_is_a_known_limit_of_the_ring() {
+    // the ring is per bowl (Isaac's pick B, 5 Nov): copying a reply onto another pet needs the brain's key, is
+    // bounded by the daily caps, and is as open as a reply the brain signs itself (recorded as unregistered)
     let mut c = setup();
     let a = mint_for(&mut c, alice(), NEAR);
     let b = mint_for(&mut c, bob(), NEAR);
     testing_env!(ctx(brain(), 0, DAY + 1).build());
     think(&mut c, &a);
-    charge_again(&mut c, &b, &high_s_twin(SIG), "chatcmpl-b");
+    charge_again(&mut c, &b, SIG, "chatcmpl-b");
+    assert_eq!(c.get_pet(b).unwrap().thoughts, 1);
 }
 
 #[test]
