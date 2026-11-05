@@ -41,7 +41,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
         <link rel="preconnect" href="https://fonts.googleapis.com" />
         <link
           rel="stylesheet"
-          href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600&family=Nunito:wght@500;600;700;800&family=DM+Mono:wght@500&display=swap"
+          href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600&family=Nunito:wght@500;600;700;800&family=DM+Mono:wght@500&family=Patrick+Hand&display=swap"
         />
       </head>
       <body>{children}<InstallPrompt /><MoveBar /><RefCapture /><ModalFocus /></body>

@@ -157,7 +157,7 @@ export function StallClient({ pet, book, savings, listing, offers, wanted, live,
       <section className="ms-wrap ms-pet">
         <div className="ms-pet__stall">
           <div style={{ position: "relative" }}>
-            <StallArt p={pet} tag={priceN !== null ? fmt(priceN, 2) : "offer"} />
+            <StallArt p={pet} tag={priceN !== null ? fmt(priceN, 2) : "offers welcome"} />
             {pet.trait && <span className="ms-tag ms-tag--gold ms-stall__badge">{cap(pet.trait)}</span>}
           </div>
           <div style={{ display: "grid", gridTemplateColumns: "repeat(3, minmax(0, 1fr))", gap: 12 }}>

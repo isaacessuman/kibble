@@ -36,7 +36,8 @@ export function StallArt({ p, tag, size }: { p: Pet; tag: string; size?: string 
   return (
     <div className="ms-stall__art">
       <div className="ms-stall__pet"><PetSprite src={stallArt(p)} species={p.species} mood={p.mood} name={p.name} size={size ?? "100%"} /></div>
-      <span className="ms-stall__tag">{tag}</span>
+      {/* a paper price tag on a string (Isaac's pick, 4 Nov): the price when listed, else "offers welcome" */}
+      <span className="ms-stall__tag">{/^[\d.,]+$/.test(tag) ? <><b>{tag}</b><small>NEAR</small></> : tag}</span>
     </div>
   );
 }
@@ -129,7 +130,7 @@ export function StreetClient({ pets, live, wanted }: { pets: StallPet[]; live: b
         {shown.length === 0 && <p className="body muted">{rows.length === 0 ? "The pets couldn't be read from the chain just now. Reload in a minute." : "No pet matches that. Try another filter or clear the search."}</p>}
         <div className="ms-stalls">
           {shown.map((r) => {
-            const tag = r.price !== null ? fmt(r.price, 2) : "offer";
+            const tag = r.price !== null ? fmt(r.price, 2) : "offers welcome";
             const status = r.price !== null ? `For sale · ${fmt(r.price, 2)} NEAR` : r.bestOffer ? `Best offer · ${fmt(near(r.bestOffer), 2)} NEAR` : "Not for sale";
             const pill = r.price !== null && r.mult !== null ? `${r.mult.toFixed(2)}× kibble` : "Make an offer";
             return (
