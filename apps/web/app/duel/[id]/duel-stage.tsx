@@ -12,6 +12,7 @@ import type { DuelLive } from "@/app/api/duel/[id]/live/route";
 import { KeySheet } from "@/components/duel-key-sheet";
 import "./spotlight.css";
 import { FairReceipt } from "./fair-receipt";
+import { sameAnswer } from "@/lib/duel-text";
 
 /* One duel, start to finish, in the Spotlight design (Isaac, 31 Oct). The same page is the challenge
    (accept with one tap: the duel key signs), the live show (each step as the runner reaches it, read from
@@ -310,14 +311,23 @@ function Challenge({ duel, A, B, personal, ratings, stake, mineA, mineB, busy, o
   );
 }
 
-function Answer({ p, text, right, mine }: { p: Lite; text: string | null; right: boolean | null; mine: boolean }) {
+/* Option B (Isaac, 5 Nov): both answers sit side by side as sealed cards and turn over at the same moment, so
+   neither pet looks slower; the two pets answer at once, and the show says so. */
+function FlipCard({ p, text, open, locked, right, mine }: { p: Lite; text: string | null; open: boolean; locked: boolean; right: boolean | null; mine: boolean }) {
   return (
-    <div className={`sp-answer ${mine ? "sp-answer--mine" : ""}`}>
-      {/* eslint-disable-next-line @next/next/no-img-element */}
-      <img src={p.art} alt="" />
-      <div style={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column", gap: 4 }}>
-        <div className="row" style={{ justifyContent: "space-between", gap: 8 }}><b>{p.name}{mine ? " · yours" : ""}</b>{right !== null && <span className={`sp-tag ${right ? "sp-tag--right" : "sp-tag--miss"}`}>{right ? "Right" : "Miss"}</span>}</div>
-        <span style={{ fontSize: 16, lineHeight: 1.4 }}>{text ? `“${text}”` : <Dots />}</span>
+    <div className={`sp-flip ${open ? "sp-flip--open" : ""} ${mine ? "sp-flip--mine" : ""}`}>
+      <div className="sp-flip__in">
+        <div className="sp-flip__face sp-flip__back" aria-hidden={open}>
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <b><img src={p.art} alt="" />{p.name}</b>
+          <span className="sp-flip__seal">{locked ? <>🔒 Answer locked</> : <><Dots /> Thinking in its enclave</>}</span>
+        </div>
+        <div className="sp-flip__face sp-flip__front" aria-hidden={!open}>
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <b><img src={p.art} alt="" />{p.name}{mine ? " · yours" : ""}</b>
+          <span className="sp-flip__text">{text ? `“${text}”` : ""}</span>
+          {right !== null && <span className={`sp-tag ${right ? "sp-tag--right" : "sp-tag--miss"}`}>{right ? "Right" : "Miss"}</span>}
+        </div>
       </div>
     </div>
   );
@@ -480,8 +490,9 @@ function Rounds({ t, A, B }: { t: DuelTranscript; A: Lite; B: Lite }) {
    A finished duel opens on its result; the same show replays it on "Watch it again", with a skip button. */
 
 type ShowRound = { round: number; riddle: string | null; answer?: string; answers: { a: string | null; b: string | null }; correct: { a: boolean; b: boolean } | null };
-type Beat = "count" | "riddle" | "thinking" | "answerA" | "answerB" | "judging" | "ruling" | "result";
-const MIN: Record<Beat, number> = { count: 3600, riddle: 6000, thinking: 5000, answerA: 3200, answerB: 3200, judging: 3600, ruling: 4200, result: 0 };
+type Beat = "count" | "riddle" | "thinking" | "reveal" | "judging" | "ruling" | "result";
+// both answers turn over together (5 Nov), and a replay doesn't wait for thinking it already has
+const MIN: Record<Beat, number> = { count: 3000, riddle: 6000, thinking: 4000, reveal: 3800, judging: 3000, ruling: 3800, result: 0 };
 
 /** Said when a live duel stands still: who is slow, and that it is being asked again (never silent dots). */
 const slowLine = (r: ShowRound | undefined, A: Lite, B: Lite) =>
@@ -523,15 +534,14 @@ function Show({ duelId, rounds, final, personal, locking, A, B, stake, pot, mine
   const coinToss = !!final && !final.rounds?.length && final.signed?.decision?.by === "tiebreak";
   const elapsed = now - since;
   // the riddle gets reading time by its length
-  const min = beat === "riddle" ? Math.max(MIN.riddle, (r?.riddle?.length ?? 0) * 55) : MIN[beat];
+  const min = beat === "riddle" ? Math.max(MIN.riddle, (r?.riddle?.length ?? 0) * 55) : beat === "thinking" && final && !live ? 2000 : MIN[beat];
   const ready = elapsed >= min;
   useEffect(() => {
     if (!ready || locking) return;
     if (beat === "count" && r?.riddle) go("riddle");
     else if (beat === "riddle") go("thinking");
-    else if (beat === "thinking" && r?.answers.a && r?.answers.b) go("answerA");
-    else if (beat === "answerA") go("answerB");
-    else if (beat === "answerB") go("judging");
+    else if (beat === "thinking" && r?.answers.a && r?.answers.b) go("reveal");
+    else if (beat === "reveal") go("judging");
     else if (beat === "judging" && r?.correct) go("ruling");
     else if (beat === "ruling") {
       if (tied && rounds[ri + 1]) go("riddle", ri + 1); // the ruling's own 3-2-1 led into it
@@ -546,14 +556,15 @@ function Show({ duelId, rounds, final, personal, locking, A, B, stake, pot, mine
   const w = final?.referee.winner ?? null;
   const W = w === "a" ? A : w === "b" ? B : null;
   const tag = (ok: boolean) => <span className={`sp-tag ${ok ? "sp-tag--right" : "sp-tag--miss"}`}>{ok ? "Right!" : "Miss"}</span>;
-  const shown = (s: Side) => (beat === "answerA" ? s === "a" : ["answerB", "judging", "ruling"].includes(beat));
+  const open = ["reveal", "judging", "ruling"].includes(beat);
+  const same = open && sameAnswer(r?.answers.a, r?.answers.b);
   const bubbles: { a?: React.ReactNode; b?: React.ReactNode } =
     beat === "riddle" || beat === "thinking" ? { a: r?.answers.a && beat === "thinking" ? "answer locked" : <Dots />, b: r?.answers.b && beat === "thinking" ? "answer locked" : <Dots /> }
-    : beat === "answerA" ? { a: "here's mine…", b: "answer locked" }
+    : beat === "reveal" ? { a: "here's mine!", b: "here's mine!" }
     : beat === "judging" ? { a: "…", b: "…" }
     : beat === "ruling" && r?.correct ? { a: tag(r.correct.a), b: tag(r.correct.b) } : {};
   const mode = beat === "result" && W ? "win" : beat === "ruling" && tied ? "tie" : "stage";
-  const STEPS: Array<[Beat[], string]> = [[["count"], "Countdown"], [["riddle"], "The riddle"], [["thinking"], "Both pets think"], [["answerA", "answerB"], "The answers"], [["judging"], "The judges read"], [["ruling"], "The ruling"], [["result"], "The pot moves"]];
+  const STEPS: Array<[Beat[], string]> = [[["count"], "Countdown"], [["riddle"], "The riddle"], [["thinking"], "Both pets think"], [["reveal"], "Both answers"], [["judging"], "The judges read"], [["ruling"], "The ruling"], [["result"], "The pot moves"]];
   const stepAt = STEPS.findIndex(([bs]) => bs.includes(beat));
 
   return (
@@ -582,10 +593,11 @@ function Show({ duelId, rounds, final, personal, locking, A, B, stake, pot, mine
                   <div style={{ height: 8, borderRadius: 9, background: "var(--cream-200)", overflow: "hidden" }}><div style={{ height: "100%", width: `${Math.min(100, (elapsed / min) * 100)}%`, background: "var(--kibble)", transition: "width .25s linear" }} /></div>
                 </div>
               )}
-              {["answerA", "answerB", "judging", "ruling"].includes(beat) && (
-                <div className="stack" style={{ gap: 10 }}>
-                  <Answer p={A} text={shown("a") ? r?.answers.a ?? null : null} right={beat === "ruling" && r?.correct ? r.correct.a : null} mine={mineA} />
-                  <Answer p={B} text={shown("b") ? r?.answers.b ?? null : null} right={beat === "ruling" && r?.correct ? r.correct.b : null} mine={mineB} />
+              {["thinking", "reveal", "judging", "ruling"].includes(beat) && (
+                <div className="sp-cards">
+                  {same && <span className="sp-same">Same answer!</span>}
+                  <FlipCard p={A} text={r?.answers.a ?? null} open={open} locked={!!r?.answers.a} right={beat === "ruling" && r?.correct ? r.correct.a : null} mine={mineA} />
+                  <FlipCard p={B} text={r?.answers.b ?? null} open={open} locked={!!r?.answers.b} right={beat === "ruling" && r?.correct ? r.correct.b : null} mine={mineB} />
                 </div>
               )}
               {beat === "judging" && <span style={{ fontWeight: 800 }}>{waiting ? "The judges are still reading…" : final && !final.rounds?.[ri]?.judges?.length ? (final.rounds?.length || final.signed?.decision ? "The judge reads both answers and says only whether each is right" : "The referee reads both answers and picks the winner (the duels' first rule)") : "Three judge models (GLM, Qwen 35B, Qwen 27B) read both answers; for each pet, the ruling two of them agree on counts"}</span>}

@@ -93,9 +93,21 @@
 .sp-step--now { color: var(--ink); font-weight: 800; }
 .sp-step--now i { border: 3px solid var(--kibble); animation: sp-pulse 1.4s infinite; }
 
-.sp-answer { display: flex; gap: 12px; align-items: center; background: var(--cream-100); border-radius: 22px; padding: 12px 14px; }
-.sp-answer--mine { background: color-mix(in srgb, var(--kibble) 12%, var(--cream-000)); outline: 2px solid var(--kibble); }
-.sp-answer img { width: 56px; flex: 0 0 56px; }
+/* both answers side by side as cards that turn over together (option B, 5 Nov) */
+.sp-cards { position: relative; display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 14px; }
+.sp-flip { perspective: 900px; min-width: 0; }
+.sp-flip__in { position: relative; display: grid; transition: transform .6s cubic-bezier(.3, 1.3, .5, 1); transform-style: preserve-3d; }
+.sp-flip--open .sp-flip__in { transform: rotateY(180deg); }
+.sp-flip__face { grid-area: 1 / 1; backface-visibility: hidden; -webkit-backface-visibility: hidden; display: flex; flex-direction: column; gap: 8px; padding: 12px 14px; border-radius: 20px; background: var(--cream-100); min-height: 112px; min-width: 0; box-sizing: border-box; }
+.sp-flip__back { background: color-mix(in srgb, var(--ink) 6%, var(--cream-100)); }
+.sp-flip__front { transform: rotateY(180deg); background: var(--cream-000, #fff); box-shadow: 0 4px 14px rgba(80, 50, 10, .12); }
+.sp-flip--mine .sp-flip__face { outline: 2px solid var(--kibble); }
+.sp-flip__face b { display: flex; align-items: center; gap: 8px; font-family: var(--font-display); font-weight: 600; font-size: 16px; }
+.sp-flip__face b img { width: 34px; flex: 0 0 34px; }
+.sp-flip__seal { color: var(--ink-soft); font-weight: 800; font-size: 13px; display: flex; align-items: center; gap: 6px; }
+.sp-flip__text { font-size: 16px; font-weight: 800; line-height: 1.35; overflow-wrap: anywhere; }
+.sp-flip__front .sp-tag { align-self: flex-start; }
+.sp-same { position: absolute; left: 50%; top: -12px; z-index: 2; transform: translateX(-50%) rotate(-4deg); background: var(--kibble); color: #1f1a2e; font-family: var(--font-display); font-weight: 700; font-size: 14px; padding: 4px 12px; border-radius: 10px; white-space: nowrap; box-shadow: 0 4px 10px rgba(80, 50, 10, .25); }
 .sp-tag { border-radius: 999px; padding: 4px 10px; font-size: 12px; font-weight: 800; white-space: nowrap; }
 .sp-tag--right { background: var(--mint-soft); color: var(--mint); }
 .sp-tag--miss { background: var(--coral-soft); color: var(--coral); }
@@ -135,6 +147,7 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .sp-flip__in { transition: none; }
   .sp-pet, .sp-pet img, .sp-dots span, .sp-pill--live i, .sp-step--now i { transition: none; animation: none; }
 }
 
