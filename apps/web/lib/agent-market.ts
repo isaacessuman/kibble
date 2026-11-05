@@ -55,8 +55,16 @@ export async function agentMarketTick(now = Date.now()): Promise<Record<string, 
     const id = a.assignment.assignmentId;
     if (a.assignment.submittedAt || a.assignment.status !== "in_progress") continue;
     const key = `misc-agentmarket-${id}`;
-    const seen = await getDoc<{ state: string }>(key).catch(() => null);
-    if (seen?.state === "submitted" || seen?.state === "refused") continue;
+    const seen = await getDoc<{ state: string; tries?: number }>(key).catch(() => null);
+    if (seen?.state === "submitted" || seen?.state === "refused" || seen?.state === "failed") continue;
+    // a hire whose escrow is empty is free work for the enclave: refused like a bad brief (5 Nov scan)
+    const escrow = Number(a.assignment.escrowAmount ?? NaN);
+    if (escrow === 0) {
+      await api("POST", `/assignments/${id}/messages`, { body: "Sorry, this hire has nothing in escrow, so I can't take it. Please hire me at my listed price." }).catch(() => undefined);
+      await putDoc(key, "misc", { state: "refused", at: now, reason: "empty escrow" });
+      done[id] = "refused: empty escrow";
+      continue;
+    }
     const lease = await takeLease(`misc-agentmarket-lease-${id}`, 110_000).catch(() => false as const);
     if (!lease) { done[id] = "busy"; continue; }
     try {
@@ -73,8 +81,21 @@ export async function agentMarketTick(now = Date.now()): Promise<Record<string, 
       }
       const pet = await getPetView(petId);
       if (!pet) { done[id] = "no such pet"; continue; }
-      await api("POST", `/assignments/${id}/start`);
-      const work = await doPetWork(pet, OPEN_KIND, brief);
+      // a failed submit is tried again with the work already done (kept below), never paid for twice, and gives
+      // up after five passes with a message to the buyer (5 Nov scan)
+      const tries = (seen?.tries ?? 0) + 1;
+      if (tries > 5) {
+        await api("POST", `/assignments/${id}/messages`, { body: "Sorry, I couldn't deliver this one after several tries. Please cancel the hire for a full refund." }).catch(() => undefined);
+        await putDoc(key, "misc", { state: "failed", at: now });
+        done[id] = "gave up after 5 tries";
+        continue;
+      }
+      await putDoc(key, "misc", { state: "working", at: now, tries });
+      if (!a.assignment.startedAt) await api("POST", `/assignments/${id}/start`);
+      const workKey = `misc-agentmarket-work-${id}`;
+      const kept = await getDoc<Awaited<ReturnType<typeof doPetWork>>>(workKey).catch(() => null);
+      const work = kept ?? (await doPetWork(pet, OPEN_KIND, brief));
+      if (!kept) await putDoc(workKey, "misc", work).catch(() => undefined);
       await api("POST", `/assignments/${id}/submit`, { deliverableMarkdown: deliverable(pet.name, petId, work) });
       await putDoc(key, "misc", { state: "submitted", at: Date.now(), jobId: a.job.jobId, chatId: work.chatId, verified: work.signature.verified, escrow: `${a.assignment.escrowAmount ?? ""} ${a.assignment.escrowToken ?? ""}`.trim() });
       await bumpDoc("misc-agentmarket-done", "misc", petId, 1).catch(() => undefined);

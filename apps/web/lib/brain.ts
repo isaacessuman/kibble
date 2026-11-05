@@ -296,6 +296,9 @@ async function thinkNow(petId: string, text: string, payer: string = petId, from
       { gas: "30 Tgas" },
     )
     .catch(async (e: unknown) => {
+      // a retry of a charge that already landed: the contract refuses a receipt it has charged (5 Nov), so this
+      // thought was paid once and is not paid again
+      if (/already been charged/i.test(e instanceof Error ? e.message : String(e))) return undefined;
       // the answer can be lost after the transaction landed (an RPC timeout): if the chain now holds this turn's
       // root, the thought was paid and remembered, and the view is read below
       if (visitorRoot) {

@@ -6,6 +6,7 @@ import { useEffect, useRef, useState, type MouseEvent, type ReactNode } from "re
 import { loadSession } from "@/lib/session";
 import { idleClipFor, placeClipFor, reactionClipFor, type Reaction } from "@/lib/motion";
 import { connectedWalletName, useWallet } from "@/lib/wallet";
+import { rpcPost } from "@/lib/browser-rpc";
 
 /* TSX ports of the Kibble design system components (see design-system/project/components).
    Styles come from app/components.css; tokens from app/tokens.css. */
@@ -384,7 +385,7 @@ function WalletChip({ wallet }: { wallet: ReturnType<typeof useWallet> }) {
     if (!open || !account) return;
     let live = true;
     void connectedWalletName().then((name) => live && setInfo((i) => ({ ...i, name })));
-    void fetch("https://rpc.mainnet.fastnear.com", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "query", params: { request_type: "view_account", finality: "final", account_id: account } }) })
+    void rpcPost({ method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "query", params: { request_type: "view_account", finality: "final", account_id: account } }) })
       .then((r) => r.json())
       .then((j: { result?: { amount?: string } }) => { if (live && j.result?.amount) setInfo((i) => ({ ...i, near: (Number(BigInt(j.result!.amount!) / 10n ** 20n) / 1e4).toFixed(2) })); })
       .catch(() => undefined);

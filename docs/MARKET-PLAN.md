@@ -21,7 +21,7 @@ session; fee numbers marked unverified there stay unverified.
 4. **Selling yield as an investment is the legal trap.** DraftKings closed its player-card market, and NBA Top
    Shot paid $4M to settle, over claims that the cards were securities. We show stats as game facts, never as
    returns.
-5. **NEAR has no strong NFT market today.** There is little competition, and few buyers to borrow either.
+5. **NEAR has no strong NFT market today.** There are few buyers to borrow either.
 
 ## The idea: a market where every pet has a floor
 

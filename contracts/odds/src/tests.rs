@@ -3205,7 +3205,7 @@ fn u14_a_riddle_market_draws_its_riddle_after_the_close_and_settles_on_it() {
     let leaves = pool_leaves(&rs);
     let settle = |c: &mut Contract, r: RiddleReveal, proof: Vec<String>| {
         let v = yes();
-        ctx(brain(), 0, T0 + 2 * HOUR);
+        ctx(brain(), 0, T0 + 3 * HOUR);
         c.resolve_riddle_signed(U64(id), r, v.request_text.clone(), v.response_text.clone(), v.signature.clone(), true, None, Some(proof));
     };
     assert!(panics(&mut c, |c| settle(c, candle(), merkle_proof(&leaves, at))), "not before the draw");
@@ -3216,8 +3216,7 @@ fn u14_a_riddle_market_draws_its_riddle_after_the_close_and_settles_on_it() {
         testing_env!(b.build());
         c.draw_riddles(U64(id));
     }), "at least 100 Tgas");
-    ctx(carol(), 0, T0 + 2 * HOUR);
-    let picks = c.draw_riddles(U64(id));
+    let picks = draw_now(&mut c, id, T0 + 2 * HOUR);
     assert_eq!(picks, vec![at as u32]);
     assert!(panics(&mut c, |c| { ctx(carol(), 0, T0 + 2 * HOUR); c.draw_riddles(U64(id)); }), "once");
     let d = c.riddle_draw_of(U64(id)).unwrap();
@@ -3243,8 +3242,7 @@ fn u14_a_sunday_on_pools_plays_the_riddles_the_draw_gave_each_match() {
     let (r, i, pa, pb) = c.upgrade_10(Some(U64(id))).market.unwrap().bracket.unwrap().next.unwrap();
     let early = match_proof(id, 4, 0, r, i, &pa, &pb, "A");
     assert!(panics(&mut c, |c| { commit_proof(c, id, r, i, &early); }), "nothing to play before the draw");
-    ctx(carol(), 0, T0 + 24 * HOUR);
-    let picks = c.draw_riddles(U64(id));
+    let picks = draw_now(&mut c, id, T0 + 24 * HOUR);
     let mut k = 0;
     while let Some((r, i, pa, pb)) = c.upgrade_10(Some(U64(id))).market.unwrap().bracket.unwrap().next {
         let at = picks[k] as usize;
@@ -3261,6 +3259,153 @@ fn u14_a_sunday_on_pools_plays_the_riddles_the_draw_gave_each_match() {
     ctx(brain(), 0, T0 + 26 * HOUR);
     c.resolve_tournament(U64(id), champ);
     assert!(c.get_market(U64(id)).unwrap().proposal.is_some());
+}
+
+/// `who` calling at `ts` in block `height` (block heights matter to the draw's re-ask guard).
+fn ctx_block(who: AccountId, ts: u64, height: u64) {
+    let mut b = VMContextBuilder::new();
+    b.current_account_id("odds.near".parse().unwrap()).predecessor_account_id(who.clone()).signer_account_id(who)
+        .account_balance(NearToken::from_yoctonear(10_000 * NEAR)).block_timestamp(ts).block_height(height);
+    testing_env!(b.build());
+}
+
+/// Carol asks for market `id`'s draw at `ts` (block 10), and the callback runs as the chain runs it, a
+/// block later, from the contract itself (5 Nov: the pick is made in its own receipt). Returns the picks.
+fn draw_now(c: &mut Contract, id: u64, ts: u64) -> Vec<u32> {
+    ctx_block(carol(), ts, 10);
+    let _ = c.draw_riddles(U64(id));
+    ctx_block("odds.near".parse().unwrap(), ts + 1, 11);
+    c.finish_riddle_draw(U64(id))
+}
+
+/// A riddle market opened on a pool of three, one slot; `rs` is the pool. Trading closes at T0 + HOUR.
+fn pool_market(c: &mut Contract) -> (u64, Vec<RiddleReveal>) {
+    let rs: Vec<RiddleReveal> = (0..3).map(slot_riddle).collect();
+    ctx(brain(), 0, T0);
+    let id = c.create_riddle_market("2026-11-02".into(), "3".into(), U64(T0 + HOUR), U128(NEAR), vec![], None, None, Some(pools_of(&rs, vec![0]))).0;
+    (id, rs)
+}
+
+#[test]
+fn draw_the_ask_picks_nothing_and_the_callback_picks_from_its_own_seed() {
+    let mut c = setup();
+    let (id, rs) = pool_market(&mut c);
+    ctx_block(carol(), T0 + 2 * HOUR, 10);
+    let _ = c.draw_riddles(U64(id));
+    let d = c.riddle_draw_of(U64(id)).unwrap();
+    assert_eq!((d.seed, d.picks, d.drawn_at), (None, vec![], None), "the ask reads no randomness");
+    assert_eq!(draw::pending_of(id), Some(10));
+    // the callback's receipt has its own seed, and that is the one that picks
+    let mut b = VMContextBuilder::new();
+    b.current_account_id("odds.near".parse().unwrap()).predecessor_account_id("odds.near".parse().unwrap())
+        .block_timestamp(T0 + 2 * HOUR + 1).block_height(11).random_seed([9; 32]);
+    testing_env!(b.build());
+    let picks = c.finish_riddle_draw(U64(id));
+    assert_eq!(picks, draw::picks(&[9; 32], &pools_of(&rs, vec![0])));
+    let d = c.riddle_draw_of(U64(id)).unwrap();
+    assert_eq!((d.seed, d.picks, d.drawn_at), (Some(referee::hex(&[9; 32])), picks, Some(U64(T0 + 2 * HOUR + 1))));
+    assert_eq!(draw::pending_of(id), None, "the pending draw is cleared");
+}
+
+#[test]
+fn draw_a_second_ask_is_refused_until_the_first_is_taken_as_lost() {
+    let mut c = setup();
+    let (id, _) = pool_market(&mut c);
+    ctx_block(carol(), T0 + 2 * HOUR, 10);
+    let _ = c.draw_riddles(U64(id));
+    assert!(panics(&mut c, |c| { ctx_block(alice(), T0 + 2 * HOUR, 10); let _ = c.draw_riddles(U64(id)); }), "not in the same block");
+    assert!(panics(&mut c, |c| { ctx_block(alice(), T0 + 3 * HOUR, 10 + draw::DRAW_RETRY_BLOCKS - 1); let _ = c.draw_riddles(U64(id)); }), "not while it may still land");
+    // a draw whose callback never landed may be asked again; whichever callback lands first draws, once
+    ctx_block(alice(), T0 + 3 * HOUR, 10 + draw::DRAW_RETRY_BLOCKS);
+    let _ = c.draw_riddles(U64(id));
+    assert_eq!(draw::pending_of(id), Some(10 + draw::DRAW_RETRY_BLOCKS));
+    ctx_block("odds.near".parse().unwrap(), T0 + 3 * HOUR + 1, 11 + draw::DRAW_RETRY_BLOCKS);
+    let picks = c.finish_riddle_draw(U64(id));
+    assert!(panics(&mut c, |c| { c.finish_riddle_draw(U64(id)); }), "a late second callback finds nothing pending");
+    assert_eq!(c.riddle_draw_of(U64(id)).unwrap().picks, picks);
+    assert!(panics(&mut c, |c| { ctx_block(alice(), T0 + 4 * HOUR, 500); let _ = c.draw_riddles(U64(id)); }), "drawn once");
+}
+
+#[test]
+fn draw_the_callback_needs_a_pending_ask() {
+    // #[private] isn't enforced in unit tests: the pending check is what refuses a stray call
+    let mut c = setup();
+    let (id, _) = pool_market(&mut c);
+    assert!(panics(&mut c, |c| { ctx_block("odds.near".parse().unwrap(), T0 + 2 * HOUR, 10); c.finish_riddle_draw(U64(id)); }), "nothing asked");
+    assert!(panics(&mut c, |c| { ctx_block(carol(), T0 + 2 * HOUR, 10); c.finish_riddle_draw(U64(id)); }), "nothing asked, whoever calls");
+    assert_eq!(c.riddle_draw_of(U64(id)).unwrap().seed, None);
+}
+
+#[test]
+fn draw_nothing_that_depends_on_it_runs_while_it_is_in_flight() {
+    let mut c = setup();
+    register(&mut c, &yes().signing_address, &prompt_sha());
+    let mut rs: Vec<RiddleReveal> = (0..3).map(slot_riddle).collect();
+    let at = draw::picks(&[0; 32], &pools_of(&rs, vec![0]))[0] as usize;
+    rs[at] = candle();
+    let leaves = pool_leaves(&rs);
+    ctx(brain(), 0, T0);
+    let id = c.create_riddle_market("2026-11-02".into(), "3".into(), U64(T0 + HOUR), U128(NEAR), vec![], None, None, Some(pools_of(&rs, vec![0]))).0;
+    buy(&mut c, alice(), id, 0, NEAR, T0 + 1);
+    let settle = |c: &mut Contract, ts: u64, h: u64| {
+        let v = yes();
+        ctx_block(brain(), ts, h);
+        c.resolve_riddle_signed(U64(id), candle(), v.request_text.clone(), v.response_text.clone(), v.signature.clone(), true, None, Some(merkle_proof(&leaves, at)));
+    };
+    // asked a day after the close, when the market could also be voided as stale
+    let t = T0 + HOUR + 25 * HOUR;
+    ctx_block(carol(), t, 10);
+    let _ = c.draw_riddles(U64(id));
+    assert!(panics(&mut c, |c| settle(c, t, 10)), "no verdict in the ask's block");
+    assert!(panics(&mut c, |c| { ctx_block(carol(), t, 10); c.void_stale(U64(id)); }), "no void in the ask's block");
+    assert!(panics(&mut c, |c| { ctx_block(carol(), t + 5, 50); c.void_stale(U64(id)); }), "nor while the draw is in flight");
+    assert_eq!(c.get_market(U64(id)).unwrap().status, Status::Open);
+    ctx_block("odds.near".parse().unwrap(), t + 1, 11);
+    assert_eq!(c.finish_riddle_draw(U64(id)), vec![at as u32]);
+    assert!(panics(&mut c, |c| settle(c, t + 1, 11)), "nor in the draw's own block");
+    settle(&mut c, t + 2, 12);
+    assert_eq!(c.get_market(U64(id)).unwrap().proposal.unwrap().outcome, Some(0));
+}
+
+#[test]
+fn draw_the_guardian_voids_nothing_while_a_draw_is_in_flight() {
+    let mut c = setup();
+    let (id, _) = pool_market(&mut c);
+    buy(&mut c, alice(), id, 0, NEAR, T0 + 1);
+    ctx(admin(), 1, T0 + 2 * HOUR);
+    c.guardian_pause(U64(id), "checking".into());
+    rule_now(&mut c, id, None);
+    let t = env::block_timestamp();
+    ctx_block(carol(), t, 10);
+    let _ = c.draw_riddles(U64(id));
+    let void = |c: &mut Contract, h: u64| { let mut b = VMContextBuilder::new(); b.current_account_id("odds.near".parse().unwrap()).predecessor_account_id(admin()).signer_account_id(admin()).attached_deposit(NearToken::from_yoctonear(1)).account_balance(NearToken::from_yoctonear(10_000 * NEAR)).block_timestamp(t + h).block_height(h); testing_env!(b.build()); c.guardian_void(U64(id)); };
+    assert!(panics(&mut c, |c| void(c, 10)), "not in the ask's block");
+    ctx_block("odds.near".parse().unwrap(), t + 11, 11);
+    c.finish_riddle_draw(U64(id));
+    void(&mut c, 12);
+    assert_eq!(c.get_market(U64(id)).unwrap().status, Status::Void);
+}
+
+#[test]
+fn draw_a_sunday_commits_no_match_while_its_draw_is_in_flight() {
+    let mut c = setup();
+    register_signers(&mut c);
+    let field: Vec<String> = ["2", "4", "6", "9"].iter().map(|s| s.to_string()).collect();
+    let rs: Vec<RiddleReveal> = (0..13).map(slot_riddle).collect();
+    let leaves = pool_leaves(&rs);
+    ctx(brain(), 0, T0);
+    let id = c.create_tournament_market("W46".into(), field, U64(T0 + 24 * HOUR), U128(NEAR / 2), None, None, Some(vec![5; 4]), None, Some(vec![0, 1, 2, 3]), Some(pools_of(&rs, vec![0, 0, 0]))).0;
+    ctx_block(carol(), T0 + 24 * HOUR, 10);
+    let _ = c.draw_riddles(U64(id));
+    let (r, i, pa, pb) = c.upgrade_10(Some(U64(id))).market.unwrap().bracket.unwrap().next.unwrap();
+    let at = draw::picks(&[0; 32], &pools_of(&rs, vec![0, 0, 0]))[0] as usize;
+    let p = match_proof(id, 4, at, r, i, &pa, &pb, "A");
+    let commit = |c: &mut Contract, ts: u64, h: u64| { ctx_block(brain(), ts, h); c.commit_match(U64(id), r, i, p.riddle.clone(), vec![], Some(p.verdict.clone()), p.a.clone(), p.b.clone(), Some(merkle_proof(&leaves, at)), None); };
+    assert!(panics(&mut c, |c| commit(c, T0 + 24 * HOUR, 10)), "not in the ask's block");
+    assert!(panics(&mut c, |c| commit(c, T0 + 25 * HOUR, 40)), "not while in flight");
+    ctx_block("odds.near".parse().unwrap(), T0 + 24 * HOUR + 1, 11);
+    c.finish_riddle_draw(U64(id));
+    commit(&mut c, T0 + 25 * HOUR, 40);
 }
 
 #[test]
@@ -3329,7 +3474,7 @@ fn u14_a_sunday_without_seats_is_seated_by_the_draw() {
     assert_eq!(c.bracket_order_of(U64(id)), vec![0, 1, 2, 3], "as listed until the draw");
     ctx(carol(), 0, T0 + 24 * HOUR);
     let seed = env::random_seed();
-    c.draw_riddles(U64(id));
+    draw_now(&mut c, id, T0 + 24 * HOUR);
     let order = c.bracket_order_of(U64(id));
     assert_eq!(order, draw::shuffle(&seed, 4));
     let mut sorted = order.clone(); sorted.sort();

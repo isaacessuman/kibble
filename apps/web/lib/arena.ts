@@ -231,8 +231,10 @@ export async function arenaCall<T = unknown>(method: string, args: Record<string
   }
 }
 
-/** Draw a duel's riddle on chain (anyone may; the brain does it at run time), tried again a few times,
-    then read back until the draw shows. A draw another run made first counts. */
+/** Ask for a duel's riddle to be drawn on chain (anyone may; the brain does it at run time), tried again a
+    few times, then read back until the draw shows. The call returns nothing: the arena picks in its own
+    later receipt (`finish_duel_draw`), so the draw is only ever read from the chain. A draw another run
+    asked for or made first counts. */
 async function drawOnArena(duelId: number, round = 1, seedOnly = false): Promise<DuelDraw & { seed: string; index: number }> {
   const read = async () => (round === 1 ? await duelDraw(duelId) : (await duelRoundDraws(duelId)).find((d) => d.round === round) ?? null);
   // a personal duel's later round is only a seed (its pool follows the rounds before it): index stays null
@@ -247,7 +249,7 @@ async function drawOnArena(duelId: number, round = 1, seedOnly = false): Promise
       return null;
     } catch (e) {
       const m = e instanceof Error ? e.message : String(e);
-      if (/Already drawn/i.test(m)) return null;
+      if (/Already drawn|being drawn right now/i.test(m)) return null;
       if (/only after betting closes|a block after the accept/i.test(m)) return m;
       throw e;
     }
@@ -536,7 +538,7 @@ async function runDuelOnce(duelId: number, owner?: { pet: string; answer: string
   // result is the transcript, and the unsent verdict and its proofs are not presented as what decided it
   if (duel.status === "settled" && pending) {
     const same = duel.winner === pending.verdict.winner && !/^No verdict within a day/.test(duel.reason ?? "");
-    return finishDuel(duel, same ? pending : { ...pending, verdict: { ...pending.verdict, winner: duel.winner ?? "draw", reason: duel.reason ?? "Ended on chain." }, signed: undefined, rounds: undefined, decided: undefined }, undefined);
+    return finishDuel(duel, same ? pending : { ...pending, verdict: { ...pending.verdict, winner: duel.winner ?? "draw", reason: duel.reason ?? "Ended on chain." }, signed: undefined, rounds: undefined, decided: undefined, rule: undefined }, undefined);
   }
   if (duel.status !== "accepted") throw new Error(`Duel is ${duel.status}, not accepted`);
 

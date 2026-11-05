@@ -2682,9 +2682,21 @@ mod signed_duels {
         testing_env!(ctx(admin(), 1).block_timestamp(ts).build());
         c.set_riddle_pools(commit_of(p));
     }
+    /// Ask for a draw at `ts` (block 10, its own seed unlike any test's), then make it in its own receipt a
+    /// block later with `seed`, as the chain runs `finish_duel_draw`; the index drawn.
     fn draw_at(c: &mut Contract, id: DuelId, ts: u64, seed: u8) -> u32 {
-        testing_env!(ctx(carol(), 0).block_timestamp(ts).random_seed([seed; 32]).build());
-        c.draw_duel_riddle(id, None)
+        ask_draw(c, id, None, ts);
+        finish_draw(c, id, 1, ts, seed).expect("drawn")
+    }
+    /// The ask alone (`draw_duel_riddle`), by carol in block 10.
+    fn ask_draw(c: &mut Contract, id: DuelId, round: Option<u8>, ts: u64) {
+        testing_env!(ctx(carol(), 0).block_timestamp(ts).block_index(10).random_seed([0xEE; 32]).build());
+        let _ = c.draw_duel_riddle(id, round);
+    }
+    /// `finish_duel_draw` as the chain runs it: from the arena itself, in block 11, with `seed`.
+    fn finish_draw(c: &mut Contract, id: DuelId, round: u8, ts: u64, seed: u8) -> Option<u32> {
+        testing_env!(ctx(arena_acct(), 0).block_timestamp(ts).block_index(11).random_seed([seed; 32]).build());
+        c.finish_duel_draw(id, round)
     }
     fn carol() -> AccountId {
         accounts(1)
@@ -2771,6 +2783,96 @@ mod signed_duels {
         let duel = c.get_duel(id).unwrap();
         assert_eq!(duel.riddle_hash, Some(signed::seal(&r)), "the arena records the drawn riddle's seal (what a duel market seals)");
         assert_eq!(duel.settled_at, Some(U64(2_000)), "a drawn duel counts as settled from its draw");
+    }
+
+    /// A signed duel (levels 3 and 3: the easy pool of 5) with pools in force, accepted at 1_000.
+    fn drawn_duel(c: &mut Contract) -> DuelId {
+        signers_on(c);
+        register_pools(c, &pools(), 1_000);
+        signed_duel(c, 3, 3)
+    }
+
+    #[test]
+    fn the_pick_is_made_in_its_own_receipt_so_nothing_batched_with_the_ask_can_choose_it() {
+        // 5 Nov audit: [draw_duel_riddle, X] with X panicking for picks one dislikes reverted the draw, to retry
+        let mut c = setup();
+        let id = drawn_duel(&mut c);
+        ask_draw(&mut c, id, None, 2_000);
+        // the ask's receipt has drawn nothing: whatever is batched with it sees no seed and no index
+        let d = c.duel_draw(id).unwrap();
+        assert_eq!((d.seed, d.index, d.drawn_at), (None, None, None));
+        assert_eq!(c.duel_draw_asked(id, None), Some(U64(10)));
+        // the draw is never made in the ask's own block, even by the arena itself
+        testing_env!(ctx(arena_acct(), 0).block_timestamp(2_000).block_index(10).random_seed([3; 32]).build());
+        refused(|| { c.finish_duel_draw(id, 1); }, "a block after it was asked");
+        // the callback's seed picks, not the ask's ([0xEE; 32])
+        assert_eq!(finish_draw(&mut c, id, 1, 2_000, 7), Some(draw::pick(&[7u8; 32], 5)));
+        let d = c.duel_draw(id).unwrap();
+        assert_eq!((d.seed.as_deref(), d.index, d.drawn_at), (Some(signed::hex(&[7u8; 32]).as_str()), Some(draw::pick(&[7u8; 32], 5)), Some(U64(2_000))));
+        assert_eq!(c.duel_draw_asked(id, None), None, "the ask is cleared");
+        // and it can't be asked or made again
+        refused(|| { ask_draw(&mut c, id, None, 3_000); }, "Already drawn");
+        refused(|| { finish_draw(&mut c, id, 1, 3_000, 9); }, "No draw asked");
+    }
+
+    #[test]
+    fn a_second_ask_is_refused_while_one_is_on_its_way_and_allowed_once_it_never_landed() {
+        let mut c = setup();
+        let id = drawn_duel(&mut c);
+        ask_draw(&mut c, id, None, 2_000);
+        testing_env!(ctx(bob(), 0).block_timestamp(2_000).block_index(129).build());
+        refused(|| { let _ = c.draw_duel_riddle(id, None); }, "being drawn right now");
+        // 120 blocks on, its finish_duel_draw never came: ask again, and that one draws
+        testing_env!(ctx(bob(), 0).block_timestamp(2_500).block_index(130).build());
+        let _ = c.draw_duel_riddle(id, None);
+        assert_eq!(c.duel_draw_asked(id, None), Some(U64(130)));
+        testing_env!(ctx(arena_acct(), 0).block_timestamp(2_500).block_index(131).random_seed([4; 32]).build());
+        assert_eq!(c.finish_duel_draw(id, 1), Some(draw::pick(&[4u8; 32], 5)));
+    }
+
+    #[test]
+    fn a_draw_nobody_asked_for_is_refused() {
+        // #[private] keeps everyone but the arena out on chain (not in unit tests): the ask is checked too
+        let mut c = setup();
+        let id = drawn_duel(&mut c);
+        refused(|| { finish_draw(&mut c, id, 1, 2_000, 7); }, "No draw asked");
+        // an ask for round 1 doesn't let round 2 be made
+        ask_draw(&mut c, id, None, 2_000);
+        refused(|| { finish_draw(&mut c, id, 2, 2_000, 7); }, "No draw asked");
+        assert_eq!(c.duel_draw(id).unwrap().seed, None);
+    }
+
+    #[test]
+    fn nothing_settles_or_ends_on_a_draw_still_on_its_way() {
+        let mut c = setup();
+        let p = pools();
+        let id = drawn_duel(&mut c);
+        ask_draw(&mut c, id, None, 2_000);
+        let (r, proof) = drawn(&p, 0, draw::pick(&[7u8; 32], 5));
+        refused(|| { let _ = settle_drawn(&mut c, id, &r, Some(proof.clone()), true); }, "being drawn right now");
+        // a day after the accept, an owner can't end it as a draw in the ask's shadow either
+        testing_env!(ctx(alice(), 0).block_timestamp(2_000 + DAY_NS).block_index(11).build());
+        refused(|| { let _ = c.cancel_accepted(id); }, "being drawn right now");
+        // once made, the drawn riddle settles, and ending it as a draw waits three days from the draw
+        finish_draw(&mut c, id, 1, 2_000, 7);
+        testing_env!(ctx(alice(), 0).block_timestamp(2_000 + DAY_NS).block_index(12).build());
+        refused(|| { let _ = c.cancel_accepted(id); }, "three days first");
+        assert!(matches!(settle_drawn(&mut c, id, &r, Some(proof), true), PromiseOrValue::Promise(_)));
+    }
+
+    #[test]
+    fn an_ask_that_never_landed_holds_nothing_up_and_counts_as_no_draw() {
+        let mut c = setup();
+        let id = drawn_duel(&mut c);
+        ask_draw(&mut c, id, None, 2_000);
+        // 120 blocks on with no draw: the duel is undrawn, so a day after the accept an owner may end it
+        testing_env!(ctx(alice(), 0).block_timestamp(1_000 + DAY_NS).block_index(130).build());
+        let _ = c.cancel_accepted(id);
+        assert_eq!(c.get_duel(id).unwrap().status, DuelStatus::Settled);
+        // a late finish_duel_draw finds the duel ended: it draws nothing and clears the ask
+        testing_env!(ctx(arena_acct(), 0).block_timestamp(1_000 + DAY_NS).block_index(131).random_seed([7; 32]).build());
+        assert_eq!(c.finish_duel_draw(id, 1), None);
+        assert_eq!((c.duel_draw(id).unwrap().seed, c.duel_draw_asked(id, None)), (None, None));
     }
 
     #[test]
@@ -3138,8 +3240,8 @@ mod signed_duels {
     }
     /// Draw `round` at `ts` with `seed` (round 1 is drawn by `sudden_duel`).
     fn draw_round(c: &mut Contract, id: DuelId, round: u8, ts: u64, seed: u8) -> u32 {
-        testing_env!(ctx(carol(), 0).block_timestamp(ts).random_seed([seed; 32]).build());
-        c.draw_duel_riddle(id, Some(round))
+        ask_draw(c, id, Some(round), ts);
+        finish_draw(c, id, round, ts, seed).expect("drawn")
     }
     /// The drawn riddle of `round`, with its proof, from the round's view.
     fn round_riddle(c: &Contract, id: DuelId, round: u8) -> (RiddleReveal, Vec<String>) {

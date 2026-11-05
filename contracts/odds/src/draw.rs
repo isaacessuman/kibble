@@ -2,8 +2,9 @@
 //! (which let whoever runs the brain ask the pinned model early and know the result). It opens on a
 //! fingerprint of whole riddle pools, public in advance: a Merkle root per pool (`roots`, with each
 //! pool's `sizes`) and, per slot (one for a riddle of the day, n − 1 matches for a Sunday), the pool it
-//! draws from (`plan`). After trading closes anyone calls `draw_riddles`, which takes NEAR's on-chain
-//! randomness from that block and fixes which riddle each slot gets. Nobody, the brain included, can
+//! draws from (`plan`). After trading closes anyone calls `draw_riddles`, which asks for the draw; the
+//! callback `finish_riddle_draw`, a later receipt, takes NEAR's on-chain randomness from its own block and
+//! fixes which riddle each slot gets (5 Nov: nothing batched with the ask can see the picks and revert them). Nobody, the brain included, can
 //! know a slot's riddle while trading is open. Settling then reveals each riddle with its Merkle proof.
 //!
 //! Leaves are sha256(0x00 ‖ riddle3 preimage) and nodes sha256(0x01 ‖ left ‖ right), so a node can
@@ -13,10 +14,38 @@ use crate::referee::{self, RiddleReveal};
 use crate::{Contract, ContractExt, Key, MarketKind, Status};
 use near_sdk::json_types::U64;
 use near_sdk::store::LookupMap;
-use near_sdk::{env, log, near, require, Gas};
+use near_sdk::{env, log, near, require, Gas, Promise};
 
 /// What `draw_riddles` must be given, far above its worst case, so no outcome can run out of gas.
 pub const DRAW_GAS: Gas = Gas::from_tgas(100);
+/// The gas `finish_riddle_draw` gets, fixed here so no caller can choose it (DRAW_GAS covers it and the ask).
+pub const FINISH_GAS: Gas = Gas::from_tgas(70);
+/// A draw asked but never finished (it can't run out of gas, but still) may be asked again after this.
+pub const DRAW_RETRY_BLOCKS: u64 = 120;
+
+/// Raw storage key of market `id`'s draw in flight (the block it was asked in), outside the contract
+/// struct and every existing map, so the upgrade needs no state migration (as the lottery's PENDING_DRAW).
+fn pending_key(id: u64) -> Vec<u8> {
+    let mut k = b"riddle_draw_pending:".to_vec();
+    k.extend_from_slice(&id.to_le_bytes());
+    k
+}
+
+/// The block market `id`'s draw was asked in, if its callback hasn't run yet.
+pub(crate) fn pending_of(id: u64) -> Option<u64> {
+    env::storage_read(&pending_key(id)).map(|b| near_sdk::borsh::from_slice(&b).unwrap())
+}
+
+/// Whether market `id` has a draw asked within the last DRAW_RETRY_BLOCKS whose callback hasn't run (an
+/// older one is taken as lost: it may be asked again, and no longer holds anything up).
+pub(crate) fn drawing(id: u64) -> bool {
+    pending_of(id).is_some_and(|at| env::block_height() < at + DRAW_RETRY_BLOCKS)
+}
+
+/// Nothing that depends on the draw runs while it is in flight, the ask's own block included.
+pub(crate) fn assert_not_drawing(id: u64) {
+    require!(!drawing(id), "The riddles are being drawn right now: try again in a moment");
+}
 
 /// At most three pools (easy, medium, hard) and 4096 riddles a pool (raised from 256 on 30 Oct, for a bank
 /// that grows by about a hundred riddles a week; a proof is then at most 12 hashes).
@@ -168,7 +197,14 @@ pub(crate) fn set_draw(id: u64, d: RiddleDraw) {
 pub(crate) fn check_drawn(id: u64, slot: usize, riddle: &RiddleReveal, proof: &[String]) -> Result<(), String> {
     let d = draw_of(id).ok_or("This market wasn't opened on a riddle pool")?;
     if d.seed.is_none() {
+        if pending_of(id).is_some() {
+            return Err("The riddles are being drawn right now: try again in a moment".into());
+        }
         return Err("The riddles haven't been drawn yet: call draw_riddles after the close".into());
+    }
+    // never in the draw's own block (as the lottery's `pay`): block timestamps strictly increase
+    if d.drawn_at.is_some_and(|t| env::block_timestamp() <= t.0) {
+        return Err("The riddles were drawn in this block: settle from the next one".into());
     }
     let pool = *d.pools.plan.get(slot).ok_or("No such slot")? as usize;
     let index = d.picks[slot];
@@ -180,19 +216,39 @@ pub(crate) fn check_drawn(id: u64, slot: usize, riddle: &RiddleReveal, proof: &[
 
 #[near]
 impl Contract {
-    /// Anyone, once trading has closed: draw the riddles of a market opened on riddle pools (upgrade
-    /// 14), from this block's on-chain randomness. Once per market. Returns each slot's pick.
-    pub fn draw_riddles(&mut self, market_id: U64) -> Vec<u32> {
-        // first, before anything depends on the seed (5 Nov scan): with just enough gas attached for the picks
-        // one likes (the log and the return grow with them, a Sunday repeat costs another round), the others
-        // would run out and revert, so anyone could retry each block and steer the riddles and the seats
+    /// Anyone, once trading has closed: ask for the draw of a market opened on riddle pools (upgrade 14).
+    /// The riddles are picked in `finish_riddle_draw`, a later receipt, from that receipt's on-chain
+    /// randomness, so nothing batched with this call can see the picks (and revert them). Once per market;
+    /// asked again only if a draw asked DRAW_RETRY_BLOCKS ago never finished. Read the picks with
+    /// `riddle_draw_of` (the promise resolves to them too).
+    pub fn draw_riddles(&mut self, market_id: U64) -> Promise {
+        // first (5 Nov scan): the callback's gas is fixed, and this floor covers it and the ask
         require!(env::prepaid_gas() >= DRAW_GAS, "Attach at least 100 Tgas");
         let m = self.markets.get(&market_id.0).expect("No such market");
         require!(m.status == Status::Open, "Already ended");
         require!(env::block_timestamp() >= m.close_at, "The riddles are drawn only after trading closes");
         require!(matches!(m.kind, MarketKind::Riddle { .. } | MarketKind::Tournament { .. }), "Only riddle and Sunday markets draw riddles");
-        let mut d = draw_of(market_id.0).expect("This market wasn't opened on a riddle pool");
+        let d = draw_of(market_id.0).expect("This market wasn't opened on a riddle pool");
         require!(d.seed.is_none(), "Already drawn");
+        require!(!drawing(market_id.0), "The riddles are being drawn right now");
+        env::storage_write(&pending_key(market_id.0), &near_sdk::borsh::to_vec(&env::block_height()).unwrap());
+        Self::ext(env::current_account_id()).with_static_gas(FINISH_GAS).finish_riddle_draw(market_id)
+    }
+
+    /// The draw itself, in its own receipt: this receipt's seed picks each slot's riddle (and a Sunday's
+    /// seats). Returns each slot's pick.
+    #[private]
+    pub fn finish_riddle_draw(&mut self, market_id: U64) -> Vec<u32> {
+        require!(pending_of(market_id.0).is_some(), "No draw asked for that market");
+        env::storage_remove(&pending_key(market_id.0));
+        let m = self.markets.get(&market_id.0).cloned().expect("No such market");
+        let mut d = draw_of(market_id.0).expect("This market wasn't opened on a riddle pool");
+        // a draw asked twice (the first long late) finishes once; a market ended meanwhile is not drawn.
+        // Neither panics, so the pending record goes either way
+        if d.seed.is_some() || m.status != Status::Open {
+            log!("riddle draw for market {} not needed (drawn or ended)", market_id.0);
+            return d.picks;
+        }
         let seed = env::random_seed();
         d.picks = picks(&seed, &d.pools);
         d.seed = Some(referee::hex(&seed));

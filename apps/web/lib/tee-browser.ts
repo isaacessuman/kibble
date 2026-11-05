@@ -8,8 +8,8 @@
    - the GPU evidence carries the nonce. NVIDIA's own verdict needs NVIDIA's server, which a browser page
      can't call under its CSP: that one line says so and points at scripts/check-evidence.mts. */
 import { verify, type Collateral } from "@phala/dcap-qvl";
+import { rpcPost } from "./browser-rpc";
 
-const RPC = "https://rpc.mainnet.fastnear.com";
 const PETS = "pets.kibble.near";
 const ACCEPTED_TCB = ["UpToDate"];
 
@@ -35,7 +35,7 @@ const ns = (t: string | null) => (t ? Number(BigInt(t) / 1_000_000n) : null);
 /** A model's key history, straight from the contract through a public RPC. */
 export async function chainKeys(model: string): Promise<ChainKey[]> {
   const args = btoa(JSON.stringify({ model }));
-  const r = await fetch(RPC, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "query", params: { request_type: "call_function", finality: "final", account_id: PETS, method_name: "enclave_keys", args_base64: args } }) });
+  const r = await rpcPost({ method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "query", params: { request_type: "call_function", finality: "final", account_id: PETS, method_name: "enclave_keys", args_base64: args } }) });
   const j = await r.json();
   if (!j.result?.result) throw new Error("The chain did not answer: try again");
   return JSON.parse(new TextDecoder().decode(Uint8Array.from(j.result.result as number[])));

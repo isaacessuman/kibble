@@ -32,6 +32,11 @@ const GAS_CALLBACK_CHAIN: Gas = Gas::from_tgas(40);
 /// What `draw_duel_riddle` must be given, far above its worst case, so no pick can run out of gas (5 Nov scan:
 /// with just enough gas for the picks one likes, the others would revert and anyone could steer the riddle).
 pub const DRAW_GAS: Gas = Gas::from_tgas(100);
+/// The draw's own receipt (`finish_duel_draw`): a few reads, one pick, one write and an event, far below this.
+const FINISH_GAS: Gas = Gas::from_tgas(60);
+/// An asked draw whose `finish_duel_draw` never landed (it can't fail but for the room check) may be asked
+/// again after this many blocks; until then a second ask is refused.
+const DRAW_RETRY_BLOCKS: u64 = 120;
 /// Once a riddle is drawn the result is as good as fixed (pets answer at temperature 0), so an owner may end the
 /// duel as a draw only after this long without a settle, not the plain day (5 Nov scan).
 const DRAWN_WAIT_NS: u64 = 3 * DAY_NS;
@@ -131,6 +136,10 @@ enum StorageKey {
     /// A signer version registered as answering in character (`set_signer_key`): 1 with `personal`, 2 with
     /// `moods` too (written as a bool `true` before 3 Nov's moods release, which reads back as 1).
     PersonalSigners,
+    // two-step draws (5 Nov): appended too
+    /// A riddle draw asked for and not yet made, by (duel, round 1, 2 or 3): the block it was asked in.
+    /// `finish_duel_draw` picks in its own later receipt and clears it.
+    DrawAsks,
 }
 
 /// Totals keys: NEAR owed to accounts, the next owed-leg id, the first duel the open counters count.
@@ -354,6 +363,15 @@ fn check_drawn(d: &DuelDraw, round: u8, riddle: &RiddleReveal, proof: &[String])
         env::panic_str(&if round > 1 { format!("Round {}: that is not riddle {} of the pool drawn for it", round, index) } else { format!("That is not riddle {} of the pool drawn for this duel", index) });
     }
 }
+/// The block a draw of `round` was asked in, if it is still waiting for `finish_duel_draw`.
+fn draw_asked(duel_id: DuelId, round: u8) -> Option<u64> {
+    side_get(StorageKey::DrawAsks, &(duel_id, round))
+}
+/// Is a draw of any of the duel's rounds asked for and (as far as anyone can tell) still on its way?
+/// One older than DRAW_RETRY_BLOCKS never landed and holds nothing up.
+fn draw_under_way(duel_id: DuelId) -> bool {
+    (1..=MAX_ROUNDS).any(|r| draw_asked(duel_id, r).is_some_and(|at| env::block_height() < at + DRAW_RETRY_BLOCKS))
+}
 /// A drawn round's 32-byte seed.
 fn seed_of(d: &DuelDraw) -> Vec<u8> {
     let h = d.seed.as_deref().unwrap_or_else(|| env::panic_str("Draw the duel's riddle first (draw_duel_riddle)"));
@@ -457,6 +475,9 @@ fn clear_duel_sides(duel_id: DuelId) {
     }
     for round in 2..=MAX_ROUNDS {
         side_del(StorageKey::DuelRounds, &(duel_id, round));
+    }
+    for round in 1..=MAX_ROUNDS {
+        side_del(StorageKey::DrawAsks, &(duel_id, round));
     }
 }
 /// Does this duel (job) hold a storage reservation? Only those made after the upgrade do.
@@ -1394,6 +1415,7 @@ impl Contract {
         let duel = self.duels.get_mut(&duel_id).expect("No such duel");
         require!(duel.status == DuelStatus::Accepted, "Duel is not accepted");
         require!(duel.owner_a == caller || duel.owner_b.as_ref() == Some(&caller), "Not your duel");
+        require!(!draw_under_way(duel_id), "Its riddle is being drawn right now: try again in a few blocks");
         // the clock runs from the accept, the betting close it waited for, and the last riddle drawn: a loser who
         // has seen the drawn riddle can't end the duel as a draw while the settle is merely slow
         let mut since = stamp_of(StorageKey::AcceptedAt, duel_id, duel.created_at);
@@ -1490,6 +1512,7 @@ impl Contract {
         let duel = self.duels.get(&duel_id).cloned().expect("No such duel");
         require!(duel.status == DuelStatus::Accepted, "Duel is not accepted");
         let pin: DuelPin = side_get(StorageKey::DuelPins, &duel_id).expect("This duel is not signed: it settles with settle_duel");
+        require!(!draw_under_way(duel_id), "Its riddle is being drawn right now: settle once the draw shows");
         let rule = side_get::<u64, u8>(StorageKey::DuelRules, &duel_id);
         let more = sudden_death.unwrap_or_default();
         require!(more.is_empty() || plays_rounds(rule), "Only a sudden-death duel plays more rounds");
@@ -2778,33 +2801,49 @@ impl Contract {
     }
 
     /// Anyone, once per duel and round, in a block after it was accepted (and not before its Odds market
-    /// closes, if one was registered with `hold_duel_draw`): draw a pinned duel's riddle from this block's
-    /// randomness. Returns its index in the round's pool. `round` (default 1): a sudden-death duel (rule
-    /// 3) draws round 2 and 3 the same way, each in a block after the round before was drawn, from the
-    /// next harder pool (`draw::round_pool`), never a riddle an earlier round drew. A personal or moods duel
-    /// (rule 4, 5) draws only the later round's seed: its pool follows the tied rounds before it (`draw::path_pool`,
-    /// ruled after this draw), so its index is worked out from the seed at settlement, and 0 is returned
-    /// (its view and event show no pool or index). Drawing a round the duel turns out not to need changes
-    /// nothing: settlement takes only the rounds the rule plays.
-    pub fn draw_duel_riddle(&mut self, duel_id: DuelId, round: Option<u8>) -> u32 {
+    /// closes, if one was registered with `hold_duel_draw`): ask for a pinned duel's riddle to be drawn.
+    /// The riddle is picked in `finish_duel_draw`, a later receipt, with that receipt's randomness, so nothing
+    /// batched with this call can see the pick (and revert it to try again); read it back with
+    /// `duel_round_draws`. A second ask while one is on its way is refused (for DRAW_RETRY_BLOCKS).
+    /// `round` (default 1): a sudden-death duel (rule 3) draws round 2 and 3 the same way, each after the
+    /// round before was drawn, from the next harder pool (`draw::round_pool`), never a riddle an earlier round
+    /// drew. A personal or moods duel (rule 4, 5) draws only the later round's seed: its pool follows the tied
+    /// rounds before it (`draw::path_pool`, ruled after this draw), so its index is worked out from the seed at
+    /// settlement (its view and event show no pool or index). Drawing a round the duel turns out not to need
+    /// changes nothing: settlement takes only the rounds the rule plays.
+    pub fn draw_duel_riddle(&mut self, duel_id: DuelId, round: Option<u8>) -> Promise {
         require!(env::prepaid_gas() >= DRAW_GAS, "Attach at least 100 Tgas");
         let round = round.unwrap_or(1);
-        require!((1..=MAX_ROUNDS).contains(&round), "round is 1, 2 or 3");
-        let duel = self.duels.get(&duel_id).expect("No such duel");
-        require!(duel.status == DuelStatus::Accepted, "Duel is not accepted");
-        let first: DuelDraw = side_get(StorageKey::DuelDraws, &duel_id).expect("This duel doesn't draw its riddle");
-        let now = env::block_timestamp();
-        if let Some(t) = side_get::<u64, u64>(StorageKey::DrawHolds, &duel_id) {
-            require!(now >= t, "This duel has an Odds market: its riddle is drawn only after betting closes");
+        self.drawable(duel_id, round).unwrap_or_else(|e| env::panic_str(&e));
+        if let Some(at) = draw_asked(duel_id, round) {
+            require!(env::block_height() >= at + DRAW_RETRY_BLOCKS, "This riddle is being drawn right now");
         }
+        side_set(StorageKey::DrawAsks, (duel_id, round), env::block_height());
+        self.assert_room();
+        Self::ext(env::current_account_id()).with_static_gas(FINISH_GAS).finish_duel_draw(duel_id, round)
+    }
+
+    /// The draw itself, in its own receipt (never the ask's block): this receipt's seed picks the riddle.
+    /// Everything the ask checked is checked again; a draw that can no longer be made (the duel ended, an
+    /// Odds market now holds it) is dropped and returns None, else the riddle's index in the round's pool
+    /// (0 for a personal duel's later round, drawn as a seed alone).
+    #[private]
+    pub fn finish_duel_draw(&mut self, duel_id: DuelId, round: u8) -> Option<u32> {
+        let asked = draw_asked(duel_id, round).unwrap_or_else(|| env::panic_str("No draw asked for that duel and round"));
+        require!(env::block_height() > asked, "The draw is made in a block after it was asked");
+        side_del(StorageKey::DrawAsks, &(duel_id, round));
+        let first = match self.drawable(duel_id, round) {
+            Ok(first) => first,
+            Err(e) => {
+                log!("draw of duel {} round {} dropped: {}", duel_id, round, e);
+                return None;
+            }
+        };
+        let now = env::block_timestamp();
         let pools = pool_version(first.pools);
         let seed = env::random_seed();
         let d = if round == 1 {
             let mut d = first;
-            require!(d.seed.is_none(), "Already drawn");
-            // a later block than the accept: the accepting transaction can't know the seed it is drawn with
-            let accepted_at = stamp_of(StorageKey::AcceptedAt, duel_id, duel.created_at);
-            require!(now > accepted_at, "Draw in a block after the accept");
             d.index = Some(draw::pick(&seed, pools.sizes[d.pool as usize]));
             d.seed = Some(signed::hex(&seed));
             d.drawn_at = Some(now);
@@ -2812,11 +2851,6 @@ impl Contract {
             d
         } else {
             let rule = side_get::<u64, u8>(StorageKey::DuelRules, &duel_id);
-            require!(plays_rounds(rule), "Only a sudden-death duel plays more rounds");
-            require!(round_draw(duel_id, round).is_none(), "Already drawn");
-            let before = round_draw(duel_id, round - 1).and_then(|d| d.drawn_at).unwrap_or_else(|| env::panic_str(&format!("Draw round {} first", round - 1)));
-            // a later block than the round before, so that draw's transaction can't know this seed either
-            require!(now > before, "Draw in a block after the round before");
             let d = if matches!(rule, Some(RULE_PERSONAL) | Some(RULE_MOODS)) {
                 // rule 4: the round's pool follows how the rounds before it were tied, which the judges rule
                 // after this draw, so only the seed is drawn; settlement works out the riddle (draw::path_pool)
@@ -2833,7 +2867,50 @@ impl Contract {
         self.assert_room();
         let index = d.index.unwrap_or_default();
         log!("{}", serde_json_event("duel_riddle_drawn", near_sdk::serde_json::json!({"duel_id":duel_id,"round":round,"pools_version":d.pools,"pool":d.index.map(|_| d.pool),"seed":d.seed,"index":d.index})));
-        index
+        Some(index)
+    }
+
+    /// Can `round` of the duel be drawn now? Its round-1 record (pinned pools and pool) if so.
+    fn drawable(&self, duel_id: DuelId, round: u8) -> Result<DuelDraw, String> {
+        if !(1..=MAX_ROUNDS).contains(&round) {
+            return Err("round is 1, 2 or 3".into());
+        }
+        let duel = self.duels.get(&duel_id).ok_or("No such duel")?;
+        if duel.status != DuelStatus::Accepted {
+            return Err("Duel is not accepted".into());
+        }
+        let first: DuelDraw = side_get(StorageKey::DuelDraws, &duel_id).ok_or("This duel doesn't draw its riddle")?;
+        let now = env::block_timestamp();
+        if side_get::<u64, u64>(StorageKey::DrawHolds, &duel_id).is_some_and(|t| now < t) {
+            return Err("This duel has an Odds market: its riddle is drawn only after betting closes".into());
+        }
+        if round == 1 {
+            if first.seed.is_some() {
+                return Err("Already drawn".into());
+            }
+            // a later block than the accept: the accepting transaction can't know the seed it is drawn with
+            if now <= stamp_of(StorageKey::AcceptedAt, duel_id, duel.created_at) {
+                return Err("Draw in a block after the accept".into());
+            }
+        } else {
+            if !plays_rounds(side_get::<u64, u8>(StorageKey::DuelRules, &duel_id)) {
+                return Err("Only a sudden-death duel plays more rounds".into());
+            }
+            if round_draw(duel_id, round).is_some() {
+                return Err("Already drawn".into());
+            }
+            let before = round_draw(duel_id, round - 1).and_then(|d| d.drawn_at).ok_or_else(|| format!("Draw round {} first", round - 1))?;
+            // a later block than the round before, so that draw's transaction can't know this seed either
+            if now <= before {
+                return Err("Draw in a block after the round before".into());
+            }
+        }
+        Ok(first)
+    }
+
+    /// The block a draw of `round` (default 1) was asked in, while it waits for its own receipt.
+    pub fn duel_draw_asked(&self, duel_id: DuelId, round: Option<u8>) -> Option<U64> {
+        draw_asked(duel_id, round.unwrap_or(1)).map(U64)
     }
 
     /// Anyone, before a duel's riddle is drawn: hold the draw until the close of Odds market `market_id`

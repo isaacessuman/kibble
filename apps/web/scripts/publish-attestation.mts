@@ -49,4 +49,4 @@ await tx.sign();
 const hash = tx.getHash();
 try { await tx.send(); } catch (e) { if (!/CodeDoesNotExist|Cannot find contract code|MethodNotFound|Contract method is not found|CompilationError/i.test(e instanceof Error ? e.message : String(e))) throw e; }
 console.log(`\nevidence: ${bytes.length} bytes, sha256 ${sha}\nCID ${cid}\nstored in tx ${hash} (read it at https://ipfs.web4.near.page/ipfs/${cid})\n`);
-console.log(`near contract call-function as-transaction pets.kibble.near add_enclave_key json-args '${JSON.stringify({ model, address: target, evidence_sha256: sha, evidence_cid: cid, evidence_tx: hash })}' prepaid-gas '30.0 Tgas' attached-deposit '0 NEAR' sign-as kibble.near network-config mainnet sign-with-keychain send`);
+console.log(`near contract call-function as-transaction pets.kibble.near add_enclave_key json-args '${JSON.stringify({ model, address: target, evidence_sha256: sha, evidence_cid: cid, evidence_tx: hash })}' prepaid-gas '30.0 Tgas' attached-deposit '1 yoctoNEAR' sign-as kibble.near network-config mainnet sign-with-keychain send`);

@@ -27,6 +27,7 @@ import { STAGES, stageOf } from "@/lib/odds-stage";
 import { num, rule } from "@/lib/odds-rules";
 import signedOdds from "@content/signed-odds.json";
 import { refFor } from "@/lib/referral-client";
+import { rpcPost } from "@/lib/browser-rpc";
 
 export type Kind = { kind: "duel"; duel_id: number } | { kind: "tournament"; week: string } | { kind: "riddle"; day: string; pet: string } | { kind: "season"; season: string };
 /** The riddle a duel or riddle market used, published once the answer is in. */
@@ -1026,7 +1027,7 @@ export function ReferCard() {
   const load = useCallback(() => {
     if (!wallet.account) return;
     const args = btoa(JSON.stringify({ account_id: wallet.account }));
-    fetch("https://rpc.mainnet.fastnear.com", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "query", params: { request_type: "call_function", finality: "final", account_id: ODDS, method_name: "referral_of", args_base64: args } }) })
+    rpcPost({ method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "query", params: { request_type: "call_function", finality: "final", account_id: ODDS, method_name: "referral_of", args_base64: args } }) })
       .then((r) => r.json())
       .then((j: { result?: { result?: number[] } }) => { const v = j.result?.result ? JSON.parse(String.fromCharCode(...j.result.result)) as { claimable?: string } : null; setClaimable(BigInt(v?.claimable ?? "0")); })
       .catch(() => setClaimable(0n));

@@ -17,6 +17,8 @@
 //!   event and `thought_check_of`. A key is registered by announcing it with the published attestation
 //!   report that shows it (`add_enclave_key`: its sha256 and NEARFS CID, for anyone to re-check), and it
 //!   counts only a day later, so a key nobody can vouch for is in the open for a day before it counts.
+//! - Since the 5 Nov audit a receipt pays for one thought only, ever (`charged_receipts`), and the model
+//!   signed must be the one the thinker's tier names (`model:<tier>`) when the contract names one.
 //!
 //! All state is in side maps keyed by `StorageKey`, so no migration is needed.
 
@@ -267,4 +269,26 @@ pub fn check_thought_signature(model: &str, prompt_root: &str, response_sha256: 
     let signer = eth_signer(text.as_bytes(), signature).ok_or("The enclave's signature does not recover to a key")?;
     let registered = key_counts(model, &signer, env::block_timestamp());
     Ok((signer, registered))
+}
+
+/// Every receipt a thought was ever charged with (5 Nov audit: nothing stopped the brain charging one
+/// signed reply again, to the same pet or to another). Keyed by the receipt, the sha256 of the signed
+/// text, never by the signature: `ecrecover` here takes the high-s twin of a signature as well, so a set
+/// of signatures could be walked round with the twin. One set for every pet, because the signed text
+/// names no pet: a per-pet set would let the same receipt pay again from another bowl. Kept for good,
+/// with no expiry: the signed text carries no time, so a receipt dropped after any window could simply
+/// be charged again. Each entry is 73 bytes (40 for the record, 1 of prefix, 32 of receipt, no value),
+/// about 0.00073 NEAR at 1e19 yocto a byte, taken from the charge it guards, as a mint's storage is.
+/// An honest thought never meets it: each reply has its own chat, request and response, so its own
+/// signed text (an exact repeat of request and reply would only make that one repeat free).
+pub(crate) fn charged_receipts() -> LookupSet<[u8; 32]> {
+    LookupSet::new(StorageKey::ChargedReceipts)
+}
+
+/// The 32 bytes of a receipt (64 lowercase hex, checked by the caller).
+pub fn receipt_bytes(receipt: &str) -> [u8; 32] {
+    let v = unhex(receipt).filter(|v| v.len() == 32).unwrap_or_else(|| env::panic_str("receipt must be the sha256 (64 lowercase hex) of the enclave's signed text"));
+    let mut out = [0u8; 32];
+    out.copy_from_slice(&v);
+    out
 }

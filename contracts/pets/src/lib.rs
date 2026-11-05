@@ -174,6 +174,19 @@ enum StorageKey {
     ThoughtChecks,
     /// 4 Nov, the attestation follow-up: each model's history of enclave keys (see `proof::EnclaveKey`).
     EnclaveKeys,
+    /// 5 Nov audit: every enclave receipt a thought was charged with, so one signed reply pays for one
+    /// thought (see `proof::charged_receipts`).
+    ChargedReceipts,
+    /// 5 Nov audit: per pet, one past the highest Base nonce ever sent to the signer, never rolled back
+    /// (see `pocket_issued`). Beside `PocketState`, whose borsh layout stays as deployed.
+    PocketIssued,
+}
+
+/// Per pet, one past the highest Base nonce ever sent to the signer (5 Nov audit). A separate map, so
+/// `PocketState` keeps its deployed borsh layout; absent means no signature was asked since this landed,
+/// and `next_nonce` alone covers what came before.
+fn pocket_issued() -> LookupMap<TokenId, u64> {
+    LookupMap::new(StorageKey::PocketIssued)
 }
 
 /// State layout before `feeders` existed (v2).
@@ -894,7 +907,7 @@ impl Contract {
         let jar = self.savings.get(&pet_id).cloned().unwrap_or_default();
         require!(jar.principal == 0 && jar.withdrawing == 0, "This pet still has savings; it is not in the shelter");
         // nor a pet whose Base pocket was ever used: what may be in it belongs to its owner
-        require!(self.pockets.get(&pet_id).map(|p| p.next_nonce == 0).unwrap_or(true), "This pet has a pocket on Base; it is not in the shelter");
+        require!(self.pocket_reach(&pet_id) == 0, "This pet has a pocket on Base; it is not in the shelter");
         let old_owner = self.owner_of(&pet_id);
         let new_owner = env::predecessor_account_id();
         require!(old_owner != new_owner, "You already own this pet");
@@ -940,7 +953,7 @@ impl Contract {
     /// Savings and a used Base pocket keep a pet out of the shelter, however long it sleeps.
     fn shelterable(&self, id: &TokenId) -> bool {
         let jar = self.savings.get(id).cloned().unwrap_or_default();
-        jar.principal == 0 && jar.withdrawing == 0 && self.pockets.get(id).map(|p| p.next_nonce == 0).unwrap_or(true)
+        jar.principal == 0 && jar.withdrawing == 0 && self.pocket_reach(id) == 0
     }
 
     /// Pets waiting in the shelter: the ones `adopt_abandoned` would take (v17: a pet still in a duel or a
@@ -990,7 +1003,7 @@ impl Contract {
         // a used Base pocket can't sign again once the pet is gone: whatever is in it is lost, so the
         // owner says so in as many words (audit P-L1)
         require!(
-            give_up_pocket == Some(true) || self.pockets.get(&pet_id).map(|p| p.next_nonce == 0).unwrap_or(true),
+            give_up_pocket == Some(true) || self.pocket_reach(&pet_id) == 0,
             "This pet has a pocket on Base: empty it first, then retire with give_up_pocket: true"
         );
         self.savings.remove(&pet_id);
@@ -1075,10 +1088,21 @@ impl Contract {
             &receipt,
         )
         .unwrap_or_else(|e| env::panic_str(&e));
+        // one signed reply pays for one thought, from one bowl (5 Nov audit: the same receipt could be charged
+        // again, to this pet or another); keyed by the receipt, not the signature (see `proof::charged_receipts`)
+        let receipt_key = proof::receipt_bytes(&receipt);
+        let mut receipts = proof::charged_receipts();
+        require!(!receipts.contains(&receipt_key), "This receipt has already been charged: one signed reply pays for one thought");
         let thinker = thinker.unwrap_or_else(|| pet_id.clone());
         let level = self.pets.get(&thinker).expect("No such pet").level;
         let price = thought_price(level);
         require!(cost.0 == price, format!("A thought at level {} costs {} yoctoNEAR", level, price));
+        // the enclave signed the model it ran: it must be the one the thinker's tier thinks with, when the
+        // contract names one (5 Nov audit: a cheaper model could be charged at a dearer tier's price)
+        let model = self.prompts.get(&format!("model:{}", thought_tier(level))).cloned();
+        if let Some(tier_model) = &model {
+            require!(*tier_model == signed_model, format!("The {} tier thinks with {}, but the enclave signed {}", thought_tier(level), tier_model, signed_model));
+        }
         if let Some(root) = &prompt_root {
             require!(proof::is_hex(root, 64), "prompt_root must be the sha256 (64 lowercase hex) of the request body");
         }
@@ -1131,7 +1155,11 @@ impl Contract {
         if let Some(root) = prompt_root.clone() {
             self.prompt_roots.insert(thinker.clone(), root);
         }
-        let model = self.prompts.get(&format!("model:{}", thought_tier(level))).cloned();
+        // the receipt is spent; its storage comes out of what the thought paid the treasury
+        let storage_before = env::storage_usage();
+        receipts.insert(receipt_key);
+        let storage_cost = env::storage_byte_cost().as_yoctonear() * env::storage_usage().saturating_sub(storage_before) as u128;
+        self.treasury = self.treasury.saturating_sub(storage_cost);
         let mut checks = proof::checks_book();
         checks.insert(thinker.clone(), proof::ThoughtCheck { chat_id: chat_id.clone(), model: signed_model.clone(), signer: signer.clone(), registered, at: U64(now) });
         checks.flush();
@@ -1155,6 +1183,12 @@ impl Contract {
         proof::checks_book().get(&pet_id).cloned()
     }
 
+    /// Whether a receipt (sha256 of the enclave's signed text) has paid for a thought already: a charge
+    /// with it again is refused (5 Nov audit), so an app that lost a charge's answer can ask here.
+    pub fn receipt_charged(&self, receipt: String) -> bool {
+        proof::is_hex(&receipt, 64) && proof::charged_receipts().contains(&proof::receipt_bytes(&receipt))
+    }
+
     /// The enclave keys registered for a model (lowercase 0x addresses).
     pub fn enclave_signers(&self, model: String) -> Vec<String> {
         proof::signers_book().get(&model).cloned().unwrap_or_default()
@@ -1168,8 +1202,11 @@ impl Contract {
     /// Admin: announce an enclave key NEAR AI Cloud attests for `model`, with the attestation report that
     /// shows it published on NEARFS (`evidence_sha256`, and its raw CIDv1 `evidence_cid`): anyone can fetch it
     /// and re-check Intel's quote and that it binds this address. It counts from a day after this call.
+    /// 1 yoctoNEAR, a full-access signature, like the other admin calls that move trust (5 Nov audit).
+    #[payable]
     pub fn add_enclave_key(&mut self, model: String, address: String, evidence_sha256: String, evidence_cid: String, evidence_tx: String) {
         self.assert_admin();
+        assert_one_yocto();
         require!(!model.is_empty() && model.len() <= 128 && !model.contains(':'), "model must be a model id");
         let address = address.to_lowercase();
         require!(address.len() == 42 && address.starts_with("0x") && proof::is_hex(&address[2..], 40), "A key is a 0x address of 40 hex characters");
@@ -1189,9 +1226,11 @@ impl Contract {
     }
 
     /// Admin: retire a model's key now (also one registered before the history existed). Retiring only ever
-    /// makes fewer keys count, so it takes effect at once; the record stays in the history.
+    /// makes fewer keys count, so it takes effect at once; the record stays in the history. 1 yoctoNEAR.
+    #[payable]
     pub fn retire_enclave_key(&mut self, model: String, address: String) {
         self.assert_admin();
+        assert_one_yocto();
         let address = address.to_lowercase();
         let now = env::block_timestamp();
         let mut found = false;
@@ -1955,10 +1994,21 @@ impl Contract {
     /// Every change of hands starts a new pocket epoch: requests built before it are refused, and
     /// every signature made so far is marked as the earlier owners'.
     fn bump_pocket(&mut self, pet_id: &TokenId) {
+        // every nonce ever sent to the signer, not only the ones still counted: a sign that "failed" may
+        // still have been answered late (5 Nov audit), so the buyer is told about it too
+        let reach = self.pocket_reach(pet_id);
         let mut s = self.pockets.get(pet_id).copied().unwrap_or_default();
         s.epoch += 1;
-        s.inherited_below = s.next_nonce;
+        s.inherited_below = reach;
         self.pockets.insert(pet_id.clone(), s);
+    }
+
+    /// One past the highest nonce a signature may exist for: `next_nonce`, or higher when a sign the
+    /// signer didn't answer in time was rolled back (5 Nov audit: the MPC can still answer a timed-out
+    /// request in a later receipt, so that signature may be out there). Zero for a pocket never used.
+    fn pocket_reach(&self, pet_id: &TokenId) -> u64 {
+        let next = self.pockets.get(pet_id).map(|p| p.next_nonce).unwrap_or(0);
+        next.max(pocket_issued().get(pet_id).copied().unwrap_or(0))
     }
 
     fn assert_savings_idle(&self) {
@@ -2371,6 +2421,12 @@ impl Contract {
         state.next_nonce = state.next_nonce.max(tx.nonce + 1);
         let after = state.next_nonce;
         self.pockets.insert(pet_id.clone(), state);
+        // the high-water mark of nonces sent to the signer, which no roll-back touches (5 Nov audit)
+        let mut issued = pocket_issued();
+        if issued.get(&pet_id).copied().unwrap_or(0) < after {
+            issued.insert(pet_id.clone(), after);
+            issued.flush();
+        }
         let args = serde_json::json!({ "request": { "payload_v2": { "Ecdsa": hex }, "path": Self::pocket_path(&pet_id), "domain_id": 0 } });
         log!("EVENT_JSON:{}", serde_json::json!({"standard":"kibble","version":"1.1.0","event":"pocket_sign","data":{"pet_id":pet_id,"payload":hex,"epoch":epoch,"chain_id":tx.chain_id,"nonce":tx.nonce}}).to_string());
         Promise::new(SIGNER.parse().unwrap())
@@ -2383,7 +2439,9 @@ impl Contract {
     /// A signature that never came back leaves no nonce counted for it (5 Nov scan: it did, so the pocket
     /// showed an outstanding signature that never existed and the pet could never go to the shelter): the
     /// count goes back to `before` when nothing signed since. Answers null then, which the app reads as a
-    /// failed sign (a panic here would undo the roll-back).
+    /// failed sign (a panic here would undo the roll-back). The owner may sign those nonces again; but the
+    /// signer can still answer a timed-out request later, so `issued_below` keeps them, and a buyer, the
+    /// shelter and retirement go by it (5 Nov audit).
     #[private]
     pub fn on_pocket_signed(&mut self, pet_id: TokenId, before: U64, after: U64, #[callback_result] signed: Result<serde_json::Value, PromiseError>) -> serde_json::Value {
         match signed {
@@ -2415,11 +2473,11 @@ impl Contract {
 
     /// The pocket's epoch and nonce count. On Base, a pocket whose nonce has reached
     /// `inherited_below` carries no signature from an earlier owner, and one whose nonce has
-    /// reached `next_nonce` carries no unspent signature at all.
+    /// reached `issued_below` (never below `next_nonce`) carries no unspent signature at all.
     pub fn pocket_of(&self, pet_id: TokenId) -> PocketView {
         require!(self.pets.get(&pet_id).is_some() || self.pockets.get(&pet_id).is_some(), "No such pet");
         let s = self.pockets.get(&pet_id).copied().unwrap_or_default();
-        PocketView { path: Self::pocket_path(&pet_id), epoch: s.epoch, next_nonce: s.next_nonce, inherited_below: s.inherited_below }
+        PocketView { path: Self::pocket_path(&pet_id), epoch: s.epoch, next_nonce: s.next_nonce, inherited_below: s.inherited_below, issued_below: self.pocket_reach(&pet_id) }
     }
 
     /// The hash `pocket_sign` would have signed for `tx`, so an app can check its own serializer.

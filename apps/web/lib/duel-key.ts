@@ -3,6 +3,7 @@
 import { signerNetwork, signerRetry } from "./rpc-net";
 import { generateKey, InMemoryKeyStore, Near, parseKey } from "near-kit";
 import { ARENA } from "./guest-sign";
+import { rpcPost } from "./browser-rpc";
 
 /* The one-time duel key (Isaac, 31 Oct): a wallet owner approves once, and their account gets a
    function-call key for the arena kept in this browser. After that, sending, accepting and turning
@@ -13,7 +14,6 @@ import { ARENA } from "./guest-sign";
 export const DUEL_METHODS = ["create_duel", "accept_duel", "decline_duel", "cancel_duel", "cancel_accepted"];
 /** Gas the key may spend in all, from the owner's account: about a hundred duels at 100 TGas. */
 export const DUEL_ALLOWANCE = "250000000000000000000000";
-const RPC = "https://rpc.mainnet.fastnear.com";
 const store = (account: string) => `kibble.duelkey.v1.${account}`;
 
 function saved(account: string): string | null {
@@ -27,7 +27,7 @@ function saved(account: string): string | null {
 /** Whether the chain holds this key for the account as an arena-only function-call key. */
 async function onChain(account: string, secret: string): Promise<boolean> {
   try {
-    const r = await fetch(RPC, {
+    const r = await rpcPost({
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "query", params: { request_type: "view_access_key", finality: "optimistic", account_id: account, public_key: String(parseKey(secret).publicKey) } }),

@@ -179,7 +179,7 @@ The README must let a judge do the following with expected results, on testnet, 
 
 | Risk | Mitigation |
 | --- | --- |
-| Other teams build the same idea (it is public) | Depth of loop, duels, verified privacy in UI, judge-grade README |
+| The idea is public | Depth of loop, duels, verified privacy in UI, judge-grade README |
 | Social login tooling unclear | Research in prep week; fallback is wallet selector + sponsored mint via relayer |
 | Intents settlement is slow on testnet or lacks testnet | Demo Intents on mainnet with tiny amounts; everything else on testnet. Document clearly. |
 | NEAR AI Cloud cost or rate limits | Cheapest model tier for low levels; cap daily calls; prepay $20 |

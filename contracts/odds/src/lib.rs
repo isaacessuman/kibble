@@ -2280,6 +2280,7 @@ impl Contract {
         let m = self.markets.get(&market_id.0).expect("No such market");
         require!(m.status == Status::Open, "This market has already ended");
         require!(guarded(market_id.0), "Pause the market with guardian_pause first");
+        draw::assert_not_drawing(market_id.0);
         // a result the contract checked itself is voided only on a trader's dispute (verifiability, 28 Oct)
         if let Some(p) = LookupMap::<u64, Proposal>::new(Key::Proposals).get(&market_id.0) {
             require!(!is_checked(market_id.0) || p.bond.0 > 0, "This result was checked by the contract: only a trader's dispute can void it");
@@ -2420,6 +2421,8 @@ impl Contract {
     /// after the start for a tournament).
     pub fn void_stale(&mut self, market_id: U64) {
         let m = self.markets.get(&market_id.0).cloned().expect("No such market");
+        // never while its riddles are being drawn, the ask's block included (5 Nov)
+        draw::assert_not_drawing(market_id.0);
         // a resolution whose callback never came back (resolving left set) no longer holds the market a
         // week after its bell: with no admin to reset it, holders could otherwise never get out (qa, 26 Oct)
         require!(m.status == Status::Open && (!m.resolving || env::block_timestamp() > m.close_at + 7 * NS_DAY), "Already ended or resolving");

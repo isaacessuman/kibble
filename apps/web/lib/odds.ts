@@ -223,11 +223,10 @@ export const poolMode = async () => (await cached("odds:poolmode", 60_000, async
   try { await near().view(ODDS, "riddle_draw_of", { market_id: "0" }); return "yes"; }
   catch (e) { if (/MethodNotFound|MethodResolveError|does not exist/i.test(e instanceof Error ? e.message : String(e))) return "no"; throw e; }
 })) === "yes";
-/** Draw a market's riddles (anyone may, once, after the close); returns each slot's pick. */
-export async function drawRiddles(marketId: string): Promise<number[] | null> {
-  const out = (await call("draw_riddles", { market_id: marketId }, "120 Tgas")) as { status?: { SuccessValue?: string } } | undefined;
-  const v = out?.status?.SuccessValue;
-  try { return v ? (JSON.parse(Buffer.from(v, "base64").toString("utf8")) as number[]) : null; } catch { return null; }
+/** Ask for a market's riddle draw (anyone may, once, after the close). Since 5 Nov the contract picks in a
+    callback receipt of its own, so read the picks from `riddleDrawOf` once its seed is set, not from here. */
+export async function drawRiddles(marketId: string): Promise<void> {
+  await call("draw_riddles", { market_id: marketId }, "120 Tgas");
 }
 export type ChainVerdict = { cracked: boolean; model: string; signer: string; signature: string; request_sha256: string; response_sha256: string; riddle_id: string; at: string };
 export const verdictOf = (marketId: string) => view<ChainVerdict>("verdict_of", { market_id: marketId });

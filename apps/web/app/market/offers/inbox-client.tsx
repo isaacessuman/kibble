@@ -7,6 +7,7 @@ import type { MarketListing, Offer } from "@/lib/market";
 import type { Pet } from "@/lib/pets";
 import { describeTxError, useWallet } from "@/lib/wallet";
 import { describe, stallArt } from "../street-client";
+import { rpcPost } from "@/lib/browser-rpc";
 
 type PetMarket = { pet: Pet; book: string; listing: MarketListing | null; offers: Offer[]; statOffers: Offer[]; heldUntil: number | null };
 const near = (y: string | bigint | null | undefined) => (y == null ? 0 : Number(BigInt(y) / 10n ** 18n) / 1e6);
@@ -14,7 +15,7 @@ const fmt = (n: number, d = 2) => n.toLocaleString("en-US", { minimumFractionDig
 const daysLeft = (ns: string) => Math.max(0, Math.ceil((Number(ns) / 1e6 - Date.now()) / 86_400_000));
 
 async function view<T>(contract: string, method: string, args: Record<string, unknown>): Promise<T | null> {
-  const r = await fetch("https://rpc.mainnet.fastnear.com", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "query", params: { request_type: "call_function", finality: "final", account_id: contract, method_name: method, args_base64: btoa(JSON.stringify(args)) } }) }).then((x) => x.json()).catch(() => null);
+  const r = await rpcPost({ method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "query", params: { request_type: "call_function", finality: "final", account_id: contract, method_name: method, args_base64: btoa(JSON.stringify(args)) } }) }).then((x) => x.json()).catch(() => null);
   const bytes = r?.result?.result as number[] | undefined;
   return bytes ? (JSON.parse(String.fromCharCode(...bytes)) as T) : null;
 }

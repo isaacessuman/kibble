@@ -3,7 +3,8 @@
 //! Until v10 `pocket_sign` took any 32-byte hash, so nobody could tell which Base transactions a
 //! previous owner held signatures for. From v11 the owner sends the transaction itself and the
 //! contract hashes it (EIP-1559, the hash Base checks), which lets it count nonces: every
-//! signature ever made for a pocket is for a Base transaction with a nonce below `next_nonce`,
+//! signature ever made for a pocket is for a Base transaction with a nonce below `issued_below`
+//! (`next_nonce`, unless a sign the signer didn't answer in time was rolled back: 5 Nov audit),
 //! and every signature made by an earlier owner has a nonce below `inherited_below`. A Base
 //! nonce is spent once, so once the pocket's nonce on Base reaches `inherited_below`, nothing an
 //! earlier owner asked for can ever be broadcast.
@@ -28,7 +29,8 @@ pub const MAX_DATA: usize = 2048;
 pub struct PocketState {
     /// Changes of hands since v11. A request names the epoch it was built in.
     pub epoch: u32,
-    /// One past the highest nonce ever signed for this pocket.
+    /// One past the highest nonce signed for this pocket (lowered again when the signer didn't answer;
+    /// the mark that never goes back is `issued_below`, in its own map).
     pub next_nonce: u64,
     /// `next_nonce` when the pet last changed hands: earlier owners' signatures are all below it.
     pub inherited_below: u64,
@@ -41,6 +43,9 @@ pub struct PocketView {
     pub epoch: u32,
     pub next_nonce: u64,
     pub inherited_below: u64,
+    /// One past the highest nonce ever sent to the signer, at least `next_nonce`: a roll-back after a
+    /// sign that timed out lowers `next_nonce`, not this (5 Nov audit), since the signer may still answer.
+    pub issued_below: u64,
 }
 
 /// An unsigned EIP-1559 transaction on Base, as viem's `serializeTransaction` takes it, with an

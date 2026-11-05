@@ -75,19 +75,22 @@ async function read(id: number): Promise<DuelLive | null> {
   const panel = (pins?.judges?.length ?? 0) === 3;
   // only a rule-3 duel plays on when both are right; an older rule-2 duel settles that by the seed's coin toss.
   // A personal duel (rule 4) plays on when both are wrong too, and its later rounds' draws are only seeds
-  const sudden = (pins?.rule ?? 3) >= 3;
+  // a duel with no pinned rule (an unsigned one, or pins that can't be read) never plays on: no "drawing" forever
+  const sudden = (pins?.rule ?? 0) >= 3;
   const personal = (pins?.rule ?? 0) >= 4;
   if (personal) base.personal = true;
   type Kept = { round?: { correct?: { a: boolean; b: boolean } }; decision?: { correct?: { a: boolean; b: boolean } } } | null;
   const flags = (v: Kept) => v?.round?.correct ?? v?.decision?.correct ?? null;
   const ruling = async (r: number, v1: Kept): Promise<{ a: boolean; b: boolean } | null> => {
     const c1 = flags(v1);
-    if (!panel || !c1) return c1;
-    const c2 = flags(await getDoc<Kept>(`${duelVerdictKey(id, r)}-j2`).catch(() => null));
-    if (!c2) return null; // judge 2 still reading
-    if (c1.a === c2.a && c1.b === c2.b) return c1;
-    const c3 = flags(await getDoc<Kept>(`${duelVerdictKey(id, r)}-j3`).catch(() => null));
-    return c3 ? panelFlags([c1, c2, c3]) : null; // they differ: judge 3 decides
+    if (!panel) return c1;
+    // any two judges that agree rule the round, as the contract counts them, even when judge 1 never answered
+    // (5 Nov scan: such a round showed "judging" until the duel settled); all three: each pet's majority
+    const [c2, c3] = await Promise.all([1, 2].map(async (k) => flags(await getDoc<Kept>(`${duelVerdictKey(id, r)}-j${k + 1}`).catch(() => null))));
+    const got = [c1, c2, c3].filter((c): c is { a: boolean; b: boolean } => !!c);
+    if (got.length === 3) return panelFlags(got);
+    if (got.length === 2 && got[0].a === got[1].a && got[0].b === got[1].b) return got[0];
+    return null;
   };
   const rounds: DuelLive["rounds"] = [];
   const played: Array<{ pool: number; index: number; correct: { a: boolean; b: boolean } }> = [];

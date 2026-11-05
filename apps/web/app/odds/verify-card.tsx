@@ -4,6 +4,7 @@ import { useState } from "react";
 import { recoverMessageAddress, sha256, toBytes } from "viem";
 import { drawPicks, poolRoot, type PoolRiddle } from "@/lib/riddle-pool-browser";
 import type { Market, Note, Reveal } from "./shared";
+import { rpcPost } from "@/lib/browser-rpc";
 
 /* Resolution (design B: Committed → Judged → Verified). Everything is re-checked
    here, in the visitor's browser, against odds.kibble.near itself (read straight from a public RPC,
@@ -11,7 +12,6 @@ import type { Market, Note, Reveal } from "./shared";
    reply against the hashes the contract stored, and the signature against the enclave key the
    contract trusts. */
 
-const RPC = "https://rpc.mainnet.fastnear.com";
 const ODDS = "odds.kibble.near";
 
 type Proof = { market: string; model: string; request_text: string; response_text: string; signature: string; signing_address: string; signed_text: string; salt?: string };
@@ -20,7 +20,7 @@ type Referee = { address: string; model: string; prompt_sha256: string };
 type Step = { ok: boolean; detail: string };
 
 async function view<T>(method: string, args: Record<string, unknown>): Promise<T | null> {
-  const r = await fetch(RPC, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "query", params: { request_type: "call_function", finality: "final", account_id: ODDS, method_name: method, args_base64: btoa(JSON.stringify(args)) } }) });
+  const r = await rpcPost({ method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "query", params: { request_type: "call_function", finality: "final", account_id: ODDS, method_name: method, args_base64: btoa(JSON.stringify(args)) } }) });
   const j = (await r.json()) as { result?: { result: number[] } };
   if (!j.result) return null;
   return JSON.parse(new TextDecoder().decode(new Uint8Array(j.result.result))) as T;

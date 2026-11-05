@@ -6,6 +6,7 @@ import { sha256 } from "@noble/hashes/sha2.js";
 import { base58 } from "@scure/base";
 import { functionCallTx, signedTxBytes } from "./guest-tx";
 import { loadSession } from "./session";
+import { rpcPost } from "./browser-rpc";
 
 /* Guests sign arena and pets calls in the browser with their restricted keys. A function-call
    key cannot attach NEAR, so anything that costs money (post a job, buy, list) needs a wallet. */
@@ -21,12 +22,11 @@ export function guestNear(contract: typeof ARENA | typeof PETS): { near: Near; a
   return { near, accountId: s.accountId };
 }
 
-const RPC = "https://rpc.mainnet.fastnear.com";
 
 /** The guest key's nonce as the chain holds it now, or null when the RPC can't say. */
 async function keyNonce(accountId: string, secretKey: string): Promise<bigint | null> {
   try {
-    const r = await fetch(RPC, {
+    const r = await rpcPost({
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "query", params: { request_type: "view_access_key", finality: "optimistic", account_id: accountId, public_key: String(parseKey(secretKey).publicKey) } }),

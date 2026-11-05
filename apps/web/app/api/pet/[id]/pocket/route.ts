@@ -29,7 +29,8 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
       const [state, stamps, view] = await Promise.all([pocketState(id), stampsOf(id), pocketOf(id).catch(() => null)]);
       // v11's count against Base's: signatures below inheritedBelow were an earlier owner's
       const nonce = view ? await baseNonce(state.address).catch(() => null) : null;
-      return { ...state, stamps, epoch: view?.epoch ?? null, nextNonce: view?.next_nonce ?? null, inheritedBelow: view?.inherited_below ?? null, baseNonce: nonce };
+      return { ...state, stamps, epoch: view?.epoch ?? null, // a nonce sent to the signer may have been signed even if the call failed (issued_below, 5 Nov): counted as out
+      nextNonce: view ? Math.max(view.next_nonce, view.issued_below ?? 0) : null, inheritedBelow: view?.inherited_below ?? null, baseNonce: nonce };
     });
     return NextResponse.json(out);
   } catch (e) {

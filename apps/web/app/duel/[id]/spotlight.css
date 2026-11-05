@@ -73,7 +73,7 @@
 .sp-rc-actions { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; }
 .sp-rc-err { color: var(--sp-live); font-size: 13px; }
 .sp-rc-fine { color: var(--ink-soft); font-size: 12px; }
-@media (max-width: 520px) { .sp-rc-row { font-size: 12px; flex-wrap: wrap; } .sp-rc-label { max-width: 62%; } }
+@media (max-width: 520px) { .sp-rc-row { font-size: 12px; flex-wrap: wrap; } .sp-rc-label { max-width: 100%; white-space: normal; overflow-wrap: anywhere; } }
 .sp-label { font-size: 12px; font-weight: 800; letter-spacing: .08em; text-transform: uppercase; color: var(--ink-soft); }
 .sp-label--hot { color: var(--kibble-deep); }
 .sp-h1 { margin: 0; font-family: var(--font-display); font-weight: 600; font-size: clamp(30px, 4.4vw, 46px); line-height: 1.04; letter-spacing: -.01em; text-wrap: balance; }

@@ -65,7 +65,7 @@ export type Unsigned = { to: Hex; data: Hex; value: string; nonce: number; gas: 
    next). Which one is deployed is read from the chain: v10 has no pocket_of. */
 
 /** What pocket_of shows on v11; v10 answers nothing. */
-export type PocketView = { path: string; epoch: number; next_nonce: number; inherited_below: number };
+export type PocketView = { path: string; epoch: number; next_nonce: number; inherited_below: number; issued_below?: number };
 
 /** The transaction as v11's pocket_sign takes it: numbers as decimal strings, hex as 0x. */
 export type ContractTx = { chain_id: number; nonce: number; max_priority_fee_per_gas: string; max_fee_per_gas: string; gas_limit: string; to: string; value: string; data: string };

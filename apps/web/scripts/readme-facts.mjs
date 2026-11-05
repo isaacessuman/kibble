@@ -32,7 +32,7 @@ function contractTests() {
   const n = {};
   for (const c of CONTRACTS) {
     n[c] = ["src", "tests"].flatMap((d) => rustFiles(join(ROOT, "contracts", c, d)))
-      .reduce((s, f) => s + (readFileSync(f, "utf8").match(/#\[(test|tokio::test)\]/g) ?? []).length, 0);
+      .reduce((s, f) => s + (readFileSync(f, "utf8").match(/^[ \t]*#\[(test|tokio::test)\]/gm) ?? []).length, 0);
   }
   return n;
 }
@@ -46,7 +46,8 @@ function webTests() {
   const r = JSON.parse(readFileSync(file, "utf8"));
   rmSync(file, { force: true });
   if (r.numFailedTests) throw new Error(`${r.numFailedTests} web tests fail: fix them before writing the README`);
-  return r.numTotalTests;
+  // the tests that run: skipped and todo ones aren't counted
+  return r.numTotalTests - (r.numPendingTests ?? 0) - (r.numTodoTests ?? 0);
 }
 
 /** Every place the README states a count, as [label, pattern, expected]. */

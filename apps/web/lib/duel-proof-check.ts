@@ -1,9 +1,9 @@
 import { recoverMessageAddress, sha256, toBytes } from "viem";
+import { rpcPost } from "./browser-rpc";
 
 /* Checking a duel's signatures in the visitor's browser (the fair-play receipt and /duel/ID/proof):
    against arena.kibble.near itself, read straight from a public RPC, not from our server. */
 
-const RPC = "https://rpc.mainnet.fastnear.com";
 export const ARENA = "arena.kibble.near";
 
 export type Call = { model: string; request_text: string; response_text: string; signature: string; signing_address: string; signed_text: string };
@@ -17,7 +17,7 @@ export const arenaView = <T,>(method: string, args: Record<string, unknown>) => 
 
 /** A view call on any contract, straight from a public RPC in the visitor's browser. */
 export async function chainView<T>(account: string, method: string, args: Record<string, unknown>): Promise<T | null> {
-  const r = await fetch(RPC, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "query", params: { request_type: "call_function", finality: "final", account_id: account, method_name: method, args_base64: btoa(JSON.stringify(args)) } }) });
+  const r = await rpcPost({ method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "query", params: { request_type: "call_function", finality: "final", account_id: account, method_name: method, args_base64: btoa(JSON.stringify(args)) } }) });
   const j = (await r.json()) as { result?: { result: number[] } };
   return j.result ? (JSON.parse(new TextDecoder().decode(new Uint8Array(j.result.result))) as T) : null;
 }

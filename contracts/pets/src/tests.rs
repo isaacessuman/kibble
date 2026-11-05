@@ -83,17 +83,24 @@ const TXH: &str = "6jSCyM3KsCeFxsrjQ2sPM9Gd3hCR5qni5PsosRFKq2Ms";
 const L1: u128 = 1_200_000_000_000_000_000_000;
 /// A 64-hex root, different for every `n`.
 fn hex64(n: u8) -> String { format!("{:02x}", n).repeat(32) }
+/// Every test thought carries the one signed text these constants hold, so before a charge that stands for a
+/// new reply the receipt is made unspent again (5 Nov audit: on chain a receipt pays once; see the replay tests).
+fn fresh_receipt() {
+    proof::charged_receipts().remove(&proof::receipt_bytes(RECEIPT));
+}
 /// One thought by the brain at the pet's own tier price, as the app charges it.
 fn think(c: &mut Contract, id: &TokenId) -> PetView {
     // each charge is its own transaction on chain (its own log budget)
     let (who, ts) = (env::predecessor_account_id(), env::block_timestamp());
     testing_env!(ctx(who, 0, ts).build());
     let price = thought_price(c.get_pet(id.clone()).unwrap().level);
+    fresh_receipt();
     c.charge_inference(id.clone(), U128(price), None, Some(SIG_REQ.into()), RECEIPT.into(), "chatcmpl-test".into(), None, None, Some(SIG_MODEL.into()), Some(SIG_RESP.into()), Some(SIG.into()))
 }
 /// A thought that commits a diary root (and a prompt root).
 fn think_root(c: &mut Contract, id: &TokenId, memory: &str, prompt: Option<&str>) -> PetView {
     let price = thought_price(c.get_pet(id.clone()).unwrap().level);
+    fresh_receipt();
     c.charge_inference(id.clone(), U128(price), Some(memory.into()), Some(SIG_REQ.into()), RECEIPT.into(), "chatcmpl-test".into(), None, None, Some(SIG_MODEL.into()), Some(SIG_RESP.into()), Some(SIG.into()))
 }
 /// Sunday 1 Nov 2026 10:00 UTC (2026-W44), in ns.
@@ -320,6 +327,7 @@ fn the_brain_cannot_name_its_own_price() {
     let mut c = setup();
     let id = mint_for(&mut c, alice(), NEAR);
     testing_env!(ctx(brain(), 0, DAY + 1).build());
+    fresh_receipt();
     c.charge_inference(id, U128(daily_cap(1)), None, Some(SIG_REQ.into()), RECEIPT.into(), "chatcmpl-1".into(), None, None, Some(SIG_MODEL.into()), Some(SIG_RESP.into()), Some(SIG.into()));
 }
 
@@ -2412,6 +2420,7 @@ fn a_free_charge_is_refused() {
     let mut c = setup();
     let id = mint_for(&mut c, alice(), NEAR);
     testing_env!(ctx(brain(), 0, DAY + 1).build());
+    fresh_receipt();
     c.charge_inference(id, U128(0), None, Some(SIG_REQ.into()), RECEIPT.into(), "chatcmpl-1".into(), None, None, Some(SIG_MODEL.into()), Some(SIG_RESP.into()), Some(SIG.into()));
 }
 
@@ -3261,13 +3270,14 @@ fn a_charge_carries_the_enclaves_receipt_and_the_tiers_model() {
     let mut c = setup();
     let id = mint_for(&mut c, alice(), NEAR);
     testing_env!(ctx(admin(), 1, DAY).build());
-    c.set_prompts(vec![("model:small".into(), "Qwen/Qwen3.8-27B".into())]);
+    // the tier's model is the one the enclave signed (a charge with another is refused since 5 Nov)
+    c.set_prompts(vec![("model:small".into(), SIG_MODEL.into())]);
     testing_env!(ctx(brain(), 0, DAY + 1).build());
     think_root(&mut c, &id, &hex64(3), Some(&hex64(4)));
     let logs = near_sdk::test_utils::get_logs();
     let thought = logs.iter().find(|l| l.contains("\"event\":\"thought\"")).expect("a thought event");
     assert!(thought.contains(RECEIPT) && thought.contains("chatcmpl-test"), "the receipt and the chat id are in the event");
-    assert!(thought.contains("\"model\":\"Qwen/Qwen3.8-27B\"") && thought.contains("\"tier\":\"small\""));
+    assert!(thought.contains("\"model\":\"Qwen/Qwen3-Test\"") && thought.contains("\"tier\":\"small\""));
     assert!(thought.contains(SIG_REQ), "the prompt root (the request body's hash) is in the event");
     assert!(thought.contains(SIG_ADDR) && thought.contains(SIG_RESP), "and the key that signed, and the reply's hash");
 }
@@ -3278,6 +3288,7 @@ fn a_charge_without_a_receipt_is_refused() {
     let mut c = setup();
     let id = mint_for(&mut c, alice(), NEAR);
     testing_env!(ctx(brain(), 0, DAY + 1).build());
+    fresh_receipt();
     c.charge_inference(id, U128(L1), None, Some(SIG_REQ.into()), "not-a-receipt".into(), "chatcmpl-1".into(), None, None, Some(SIG_MODEL.into()), Some(SIG_RESP.into()), Some(SIG.into()));
 }
 
@@ -3287,6 +3298,7 @@ fn a_charge_names_a_real_chat_id() {
     let mut c = setup();
     let id = mint_for(&mut c, alice(), NEAR);
     testing_env!(ctx(brain(), 0, DAY + 1).build());
+    fresh_receipt();
     c.charge_inference(id, U128(L1), None, Some(SIG_REQ.into()), RECEIPT.into(), "has spaces".into(), None, None, Some(SIG_MODEL.into()), Some(SIG_RESP.into()), Some(SIG.into()));
 }
 
@@ -3319,6 +3331,7 @@ fn a_visit_is_priced_by_the_host_and_commits_the_hosts_diary() {
     grant(&mut c, &host, 2_000);
     let price = thought_price(c.get_pet(host.clone()).unwrap().level);
     let host_before = c.get_pet(host.clone()).unwrap().balance.0;
+    fresh_receipt();
     let v = c.charge_inference(visitor.clone(), U128(price), Some(hex64(9)), Some(SIG_REQ.into()), RECEIPT.into(), "chatcmpl-v".into(), Some(host.clone()), None, Some(SIG_MODEL.into()), Some(SIG_RESP.into()), Some(SIG.into()));
     assert_eq!(v.balance.0, NEAR - price, "the visitor pays the host's tier");
     assert_eq!(v.memory_root, None, "the payer's own diary is untouched");
@@ -3341,6 +3354,7 @@ fn a_snapshot_is_recorded_beside_its_root_with_the_root_before_it() {
     testing_env!(ctx(brain(), 0, DAY + 1).build());
     think_root(&mut c, &id, &hex64(1), None);
     let cid = proof::cid_of_root(&hex64(2));
+    fresh_receipt();
     let v = c.charge_inference(id.clone(), U128(L1), Some(hex64(2)), Some(SIG_REQ.into()), RECEIPT.into(), "chatcmpl-2".into(), None, Some(cid.clone()), Some(SIG_MODEL.into()), Some(SIG_RESP.into()), Some(SIG.into()));
     assert_eq!(v.memory_cid, Some(cid.clone()));
     let snap = c.memory_snapshot_of(id.clone()).unwrap();
@@ -3359,6 +3373,7 @@ fn a_snapshot_cid_must_name_the_root() {
     let mut c = setup();
     let id = mint_for(&mut c, alice(), NEAR);
     testing_env!(ctx(brain(), 0, DAY + 1).build());
+    fresh_receipt();
     c.charge_inference(id, U128(L1), Some(hex64(2)), Some(SIG_REQ.into()), RECEIPT.into(), "chatcmpl-2".into(), None, Some(proof::cid_of_root(&hex64(3))), Some(SIG_MODEL.into()), Some(SIG_RESP.into()), Some(SIG.into()));
 }
 
@@ -5329,37 +5344,207 @@ fn a_thought_is_charged_only_with_the_enclaves_signature_and_its_key_is_recorded
     assert!(panics(&mut c, |c| { testing_env!(ctx(brain(), 0, DAY + 1).build()); c.charge_inference(id.clone(), U128(L1), None, Some(SIG_REQ.into()), RECEIPT.into(), "chatcmpl-s".into(), None, None, Some(SIG_MODEL.into()), Some(SIG_RESP.into()), Some(format!("0x{}", "00".repeat(65)))); }));
     // a good one, by a key nobody registered: charged, recorded as not registered
     testing_env!(ctx(brain(), 0, DAY + 1).build());
+    fresh_receipt();
     c.charge_inference(id.clone(), U128(L1), None, Some(SIG_REQ.into()), RECEIPT.into(), "chatcmpl-s".into(), None, None, Some(SIG_MODEL.into()), Some(SIG_RESP.into()), Some(SIG.into()));
     let chk = c.thought_check_of(id.clone()).unwrap();
     assert_eq!((chk.signer.as_str(), chk.registered, chk.model.as_str()), (SIG_ADDR, false, SIG_MODEL));
     // only the admin announces a key, with its published evidence; it counts a day later, until it is retired
     let ev = hex64(5);
     assert!(panics(&mut c, |c| { testing_env!(ctx(brain(), 0, DAY + 2).build()); c.add_enclave_key(SIG_MODEL.into(), SIG_ADDR.into(), hex64(5), proof::cid_of_root(&hex64(5)), TXH.into()); }));
-    assert!(panics(&mut c, |c| { testing_env!(ctx(admin(), 0, DAY + 2).build()); c.add_enclave_key(SIG_MODEL.into(), SIG_ADDR.into(), hex64(5), proof::cid_of_root(&hex64(6)), TXH.into()); }), "the CID must be the evidence's");
-    testing_env!(ctx(admin(), 0, DAY + 2).build());
+    assert!(panics(&mut c, |c| { testing_env!(ctx(admin(), 1, DAY + 2).build()); c.add_enclave_key(SIG_MODEL.into(), SIG_ADDR.into(), hex64(5), proof::cid_of_root(&hex64(6)), TXH.into()); }), "the CID must be the evidence's");
+    testing_env!(ctx(admin(), 1, DAY + 2).build());
     c.add_enclave_key(SIG_MODEL.into(), SIG_ADDR.to_uppercase().replace("0X", "0x"), ev.clone(), proof::cid_of_root(&ev), TXH.into());
     let keys = c.enclave_keys(SIG_MODEL.into());
     assert_eq!((keys.len(), keys[0].address.as_str(), keys[0].active_from.0), (1, SIG_ADDR, DAY + 2 + proof::CONFIG_LOCK_NS));
     // announced but not yet in force: still not registered
     testing_env!(ctx(brain(), 0, DAY + 3).build());
+    fresh_receipt();
     c.charge_inference(id.clone(), U128(L1), None, Some(SIG_REQ.into()), RECEIPT.into(), "chatcmpl-s2".into(), None, None, Some(SIG_MODEL.into()), Some(SIG_RESP.into()), Some(SIG.into()));
     assert!(!c.thought_check_of(id.clone()).unwrap().registered, "a key counts only a day after it is announced");
     testing_env!(ctx(brain(), 0, DAY * 2 + 2).build());
+    fresh_receipt();
     c.charge_inference(id.clone(), U128(L1), None, Some(SIG_REQ.into()), RECEIPT.into(), "chatcmpl-s3".into(), None, None, Some(SIG_MODEL.into()), Some(SIG_RESP.into()), Some(SIG.into()));
     assert!(c.thought_check_of(id.clone()).unwrap().registered);
     // another key is not
     testing_env!(ctx(brain(), 0, DAY * 2 + 3).build());
+    fresh_receipt();
     c.charge_inference(id.clone(), U128(L1), None, Some(SIG_REQ.into()), RECEIPT.into(), "chatcmpl-s4".into(), None, None, Some(SIG_MODEL.into()), Some(SIG_RESP.into()), Some(SIG_OTHER.into()));
     assert_eq!((c.thought_check_of(id.clone()).unwrap().signer.as_str(), c.thought_check_of(id.clone()).unwrap().registered), (SIG_OTHER_ADDR, false));
     // retired: it stops counting at once, and stays in the history
-    testing_env!(ctx(admin(), 0, DAY * 2 + 4).build());
+    testing_env!(ctx(admin(), 1, DAY * 2 + 4).build());
     c.retire_enclave_key(SIG_MODEL.into(), SIG_ADDR.into());
     testing_env!(ctx(brain(), 0, DAY * 2 + 5).build());
+    fresh_receipt();
     c.charge_inference(id.clone(), U128(L1), None, Some(SIG_REQ.into()), RECEIPT.into(), "chatcmpl-s5".into(), None, None, Some(SIG_MODEL.into()), Some(SIG_RESP.into()), Some(SIG.into()));
     assert!(!c.thought_check_of(id.clone()).unwrap().registered);
     assert_eq!(c.enclave_keys(SIG_MODEL.into())[0].retired_at, Some(U64(DAY * 2 + 4)));
     // and it can be announced again, waiting its day once more
-    testing_env!(ctx(admin(), 0, DAY * 2 + 6).build());
+    testing_env!(ctx(admin(), 1, DAY * 2 + 6).build());
     c.add_enclave_key(SIG_MODEL.into(), SIG_ADDR.into(), ev.clone(), proof::cid_of_root(&ev), TXH.into());
     assert_eq!(c.enclave_keys(SIG_MODEL.into()).len(), 2);
+}
+
+// ---------------------------------------------------------------- 5 Nov audit: replay, tier model, pocket mark, key yocto
+
+/// The other signature ecrecover takes for the same text: s -> n - s, v flipped.
+fn high_s_twin(sig: &str) -> String {
+    const N: [u8; 32] = [0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xfe, 0xba, 0xae, 0xdc, 0xe6, 0xaf, 0x48, 0xa0, 0x3b, 0xbf, 0xd2, 0x5e, 0x8c, 0xd0, 0x36, 0x41, 0x41];
+    let h = sig.strip_prefix("0x").unwrap();
+    let mut b: Vec<u8> = (0..h.len()).step_by(2).map(|i| u8::from_str_radix(&h[i..i + 2], 16).unwrap()).collect();
+    let mut borrow = 0i16;
+    for i in (0..32).rev() {
+        let d = N[i] as i16 - b[32 + i] as i16 - borrow;
+        borrow = if d < 0 { 1 } else { 0 };
+        b[32 + i] = (d + if d < 0 { 256 } else { 0 }) as u8;
+    }
+    b[64] = if b[64] == 27 { 28 } else { 27 };
+    format!("0x{}", proof::hex(&b))
+}
+
+fn charge_again(c: &mut Contract, id: &TokenId, sig: &str, chat: &str) {
+    testing_env!(ctx(brain(), 0, DAY + 2).build());
+    c.charge_inference(id.clone(), U128(L1), None, Some(SIG_REQ.into()), RECEIPT.into(), chat.into(), None, None, Some(SIG_MODEL.into()), Some(SIG_RESP.into()), Some(sig.into()));
+}
+
+#[test]
+fn a_receipt_pays_for_one_thought_and_its_storage_comes_from_the_charge() {
+    let mut c = setup();
+    let id = mint_for(&mut c, alice(), NEAR);
+    testing_env!(ctx(brain(), 0, DAY + 1).build());
+    assert!(!c.receipt_charged(RECEIPT.into()));
+    let before = c.treasury_balance().0;
+    let used = env::storage_usage();
+    think(&mut c, &id);
+    assert!(c.receipt_charged(RECEIPT.into()));
+    assert!(!c.receipt_charged(hex64(1)) && !c.receipt_charged("nope".into()));
+    // 73 bytes: 40 for the record, 1 of prefix, 32 of receipt
+    assert!(env::storage_usage() - used >= 73);
+    assert_eq!(c.treasury_balance().0 - before, L1 - 73 * env::storage_byte_cost().as_yoctonear(), "the receipt's storage comes out of the charge");
+    // the same receipt again, to the same pet, to another, or with the high-s twin: refused, and nothing moves
+    let other = mint_for(&mut c, bob(), NEAR);
+    let bowl = (c.get_pet(id.clone()).unwrap().balance.0, c.get_pet(other.clone()).unwrap().balance.0);
+    let twin = high_s_twin(SIG);
+    assert_eq!(proof::eth_signer(format!("{}:{}:{}", SIG_MODEL, SIG_REQ, SIG_RESP).as_bytes(), &twin).as_deref(), Some(SIG_ADDR), "ecrecover takes the twin too");
+    assert!(panics(&mut c, |c| charge_again(c, &id, SIG, "chatcmpl-again")));
+    assert!(panics(&mut c, |c| charge_again(c, &other, SIG, "chatcmpl-test")));
+    assert!(panics(&mut c, |c| charge_again(c, &other, &twin, "chatcmpl-twin")));
+    assert!(panics(&mut c, |c| charge_again(c, &id, SIG_OTHER, "chatcmpl-other-key")));
+    assert_eq!(bowl, (c.get_pet(id.clone()).unwrap().balance.0, c.get_pet(other).unwrap().balance.0));
+    assert_eq!(c.get_pet(id).unwrap().thoughts, 1);
+}
+
+#[test]
+#[should_panic(expected = "This receipt has already been charged")]
+fn a_receipt_charged_to_one_pet_cannot_be_charged_to_another() {
+    let mut c = setup();
+    let a = mint_for(&mut c, alice(), NEAR);
+    let b = mint_for(&mut c, bob(), NEAR);
+    testing_env!(ctx(brain(), 0, DAY + 1).build());
+    think(&mut c, &a);
+    charge_again(&mut c, &b, &high_s_twin(SIG), "chatcmpl-b");
+}
+
+#[test]
+#[should_panic(expected = "The small tier thinks with Qwen/Qwen3.8-27B, but the enclave signed Qwen/Qwen3-Test")]
+fn a_thought_signed_by_another_model_than_its_tiers_is_refused() {
+    let mut c = setup();
+    let id = mint_for(&mut c, alice(), NEAR);
+    testing_env!(ctx(admin(), 1, DAY).build());
+    c.set_prompts(vec![("model:small".into(), "Qwen/Qwen3.8-27B".into())]);
+    testing_env!(ctx(brain(), 0, DAY + 1).build());
+    think(&mut c, &id);
+}
+
+#[test]
+fn the_signed_model_is_checked_against_the_thinkers_own_tier() {
+    let mut c = setup();
+    let small = mint_for(&mut c, alice(), NEAR);
+    let big = mint_for(&mut c, bob(), NEAR);
+    testing_env!(ctx(brain(), 0, DAY + 1).build());
+    grant(&mut c, &big, 300);
+    assert_eq!(c.get_pet(big.clone()).unwrap().level, 5);
+    // no model named for a tier: any model the enclave signed is charged, as before
+    think(&mut c, &big);
+    let ts = env::block_timestamp();
+    testing_env!(ctx(admin(), 1, ts).build());
+    c.set_prompts(vec![("model:small".into(), SIG_MODEL.into()), ("model:medium".into(), "Qwen/Qwen3.6-35B-A3B-FP8".into())]);
+    testing_env!(ctx(brain(), 0, ts + 1).build());
+    think(&mut c, &small);
+    assert!(panics(&mut c, |c| { testing_env!(ctx(brain(), 0, ts + 1).build()); think(c, &big); }), "the medium tier's model is not the one signed");
+    testing_env!(ctx(admin(), 1, ts + 2).build());
+    c.set_prompts(vec![("model:medium".into(), SIG_MODEL.into())]);
+    testing_env!(ctx(brain(), 0, ts + 3).build());
+    think(&mut c, &big);
+    assert_eq!(c.get_pet(big).unwrap().thoughts, 2);
+}
+
+#[test]
+fn a_rolled_back_signature_still_counts_for_the_buyer() {
+    let mut c = setup();
+    let id = mint_for(&mut c, alice(), NEAR / 5);
+    sign(&mut c, alice(), &id, 0, usdc_tx(0));
+    testing_env!(ctx(accounts(0), 0, DAY).build());
+    let _ = c.on_pocket_signed(id.clone(), U64(0), U64(1), Err(PromiseError::Failed));
+    let v = c.pocket_of(id.clone());
+    assert_eq!((v.next_nonce, v.issued_below), (0, 1), "the count goes back, the mark of what the signer was sent does not");
+    // the owner may sign nonce 0 again; a second failure leaves the mark where it was
+    sign(&mut c, alice(), &id, 0, usdc_tx(0));
+    testing_env!(ctx(accounts(0), 0, DAY).build());
+    let _ = c.on_pocket_signed(id.clone(), U64(0), U64(1), Err(PromiseError::Failed));
+    assert_eq!(c.pocket_of(id.clone()).issued_below, 1);
+    // sold: the buyer is told nonce 0 may carry the seller's signature, though next_nonce says 0
+    testing_env!(ctx(alice(), 1, DAY).build());
+    c.nft_transfer(bob(), id.clone(), None, None);
+    let v = c.pocket_of(id.clone());
+    assert_eq!((v.epoch, v.next_nonce, v.inherited_below, v.issued_below), (1, 0, 1, 1));
+    // and a signature that came back counts in both, as before
+    sign(&mut c, bob(), &id, 1, usdc_tx(0));
+    sign(&mut c, bob(), &id, 1, usdc_tx(1));
+    let v = c.pocket_of(id);
+    assert_eq!((v.next_nonce, v.inherited_below, v.issued_below), (2, 1, 2));
+}
+
+#[test]
+#[should_panic(expected = "This pet has a pocket on Base; it is not in the shelter")]
+fn a_rolled_back_signature_keeps_the_pet_out_of_the_shelter() {
+    let mut c = setup();
+    let id = mint_for(&mut c, alice(), NEAR);
+    sign(&mut c, alice(), &id, 0, usdc_tx(0));
+    testing_env!(ctx(accounts(0), 0, DAY).build());
+    let _ = c.on_pocket_signed(id.clone(), U64(0), U64(1), Err(PromiseError::Failed));
+    testing_env!(ctx(brain(), 0, 20 * DAY).build());
+    c.fast_forward(id.clone(), 0, true);
+    skip_days(&mut c, &id, 15);
+    testing_env!(ctx(bob(), 0, 20 * DAY).build());
+    assert!(!c.get_pet(id.clone()).unwrap().abandoned, "not shown as abandoned");
+    assert!(c.shelter(None).is_empty(), "its pocket may hold a signature the signer answered late");
+    testing_env!(ctx(bob(), NEAR / 5, 20 * DAY).build());
+    c.adopt_abandoned(id);
+}
+
+#[test]
+#[should_panic(expected = "This pet has a pocket on Base")]
+fn a_rolled_back_signature_still_asks_retirement_to_give_up_the_pocket() {
+    let mut c = setup();
+    let id = mint_for(&mut c, alice(), NEAR / 5);
+    sign(&mut c, alice(), &id, 0, usdc_tx(0));
+    testing_env!(ctx(accounts(0), 0, DAY).build());
+    let _ = c.on_pocket_signed(id.clone(), U64(0), U64(1), Err(PromiseError::Failed));
+    testing_env!(ctx(alice(), 1, DAY + 1).build());
+    let _ = c.retire(id, None);
+}
+
+#[test]
+fn announcing_or_retiring_an_enclave_key_takes_one_yocto() {
+    let mut c = setup();
+    let ev = hex64(5);
+    assert!(panics(&mut c, |c| { testing_env!(ctx(admin(), 0, DAY).build()); c.add_enclave_key(SIG_MODEL.into(), SIG_ADDR.into(), ev.clone(), proof::cid_of_root(&ev), TXH.into()); }));
+    assert!(c.enclave_keys(SIG_MODEL.into()).is_empty());
+    testing_env!(ctx(admin(), 1, DAY).build());
+    c.add_enclave_key(SIG_MODEL.into(), SIG_ADDR.into(), ev.clone(), proof::cid_of_root(&ev), TXH.into());
+    assert!(panics(&mut c, |c| { testing_env!(ctx(admin(), 0, DAY + 1).build()); c.retire_enclave_key(SIG_MODEL.into(), SIG_ADDR.into()); }));
+    assert!(c.enclave_keys(SIG_MODEL.into())[0].retired_at.is_none());
+    testing_env!(ctx(admin(), 1, DAY + 1).build());
+    c.retire_enclave_key(SIG_MODEL.into(), SIG_ADDR.into());
+    assert!(c.enclave_keys(SIG_MODEL.into())[0].retired_at.is_some());
 }

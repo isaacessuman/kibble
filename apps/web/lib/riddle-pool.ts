@@ -30,8 +30,12 @@ export async function drawnRiddle(marketId: string, set: PoolSet, slot: number):
   let d = await riddleDrawOf(marketId);
   if (!d) throw new Error("this market has no riddle pools on chain");
   if (!d.seed) {
-    await drawRiddles(marketId).catch((e) => { if (!/Already drawn/i.test(e instanceof Error ? e.message : String(e))) throw e; });
-    d = await riddleDrawOf(marketId);
+    await drawRiddles(marketId).catch((e) => { if (!/Already drawn|being drawn right now/i.test(e instanceof Error ? e.message : String(e))) throw e; });
+    // the pick lands in the contract's own callback, a block or two after the ask: watch the chain for it
+    for (let i = 0; i < 10 && !d?.seed; i++) {
+      d = await riddleDrawOf(marketId);
+      if (!d?.seed) await new Promise((r) => setTimeout(r, 1500));
+    }
   }
   if (!d?.seed) throw new Error("the riddles are not drawn yet");
   if (d.pools.roots.join() !== set.commit.roots.join()) throw new Error("the stored pools don't match the chain's");

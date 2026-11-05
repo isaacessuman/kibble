@@ -14,6 +14,7 @@ import { StarsSheet, type StarsItem } from "../tg/stars-sheet";
 import { ChainDetails, useChainAdopt, type Born } from "./chain-way";
 import "../tg/tg.css";
 import "./adopt.css";
+import { rpcPost } from "@/lib/browser-rpc";
 
 /* Adopt, "Nursery Garden" (Isaac, 2 Nov). The name first, then four ways in: a NEAR wallet (the
    contract's mint fee plus the first bowl, one transaction), Telegram Stars in the mini app (the shelter
@@ -22,7 +23,6 @@ import "./adopt.css";
    The wallet step shows an itemised receipt; while it mints the egg warms; the pup is born in the nursery
    with its transaction, a first-day list, and a recovery file for a guest pet's keys. */
 const TG_BOT = process.env.NEXT_PUBLIC_TELEGRAM_BOT ?? "PlayKibbleBot";
-const RPC = "https://rpc.mainnet.fastnear.com";
 /** The contract's mint fee, read when the page opens (get_config); 0.3 NEAR until then. Anything above
     the fee goes into the bowl, so a stale value never loses money. */
 const MINT_FEE_DEFAULT = 0.3;
@@ -42,13 +42,13 @@ function nickFrom(name: string): string {
   return base.length >= 2 ? base : `${base || "pet"}-${Math.random().toString(36).slice(2, 6)}`;
 }
 async function rpcView<T>(method: string, args: object): Promise<T | null> {
-  const r = await fetch(RPC, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "query", params: { request_type: "call_function", finality: "final", account_id: PETS, method_name: method, args_base64: btoa(JSON.stringify(args)) } }) });
+  const r = await rpcPost({ method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "query", params: { request_type: "call_function", finality: "final", account_id: PETS, method_name: method, args_base64: btoa(JSON.stringify(args)) } }) });
   const j = (await r.json()) as { result?: { result?: number[] } };
   return j.result?.result ? (JSON.parse(new TextDecoder().decode(new Uint8Array(j.result.result))) as T) : null;
 }
 /** The pet a mint transaction made, from its nft_mint event (a wallet that sent us away and back). */
 async function petOfTx(hash: string, account: string): Promise<string | null> {
-  const r = await fetch(RPC, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tx", params: { tx_hash: hash, sender_account_id: account, wait_until: "EXECUTED_OPTIMISTIC" } }) });
+  const r = await rpcPost({ method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tx", params: { tx_hash: hash, sender_account_id: account, wait_until: "EXECUTED_OPTIMISTIC" } }) });
   const j = (await r.json()) as { result?: { transaction?: { signer_id?: string }; status?: { Failure?: unknown }; receipts_outcome?: Array<{ outcome?: { logs?: string[]; status?: { Failure?: unknown } } }> } };
   // only a mint we signed, and one that went through
   if (j.result?.transaction?.signer_id !== account || j.result?.status?.Failure || j.result?.receipts_outcome?.some((o) => o.outcome?.status?.Failure)) return null;

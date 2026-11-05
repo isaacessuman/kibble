@@ -12,6 +12,7 @@ import { describeTxError, nearToYocto, useWallet } from "@/lib/wallet";
 import { describe, StallArt } from "../street-client";
 import { FormChips, streakWords } from "@/components/skill";
 import type { PetRating } from "@/lib/elo-math";
+import { rpcPost } from "@/lib/browser-rpc";
 
 const GAS_MAX = "300000000000000";
 /** A plain listing only stores the price (contracts/market nft_on_approve): far less than an accept, and some wallets balk at 300 TGas. */
@@ -65,7 +66,7 @@ export function StallClient({ pet, book, savings, listing, offers, wanted, live,
     for (let i = 0; i < 4; i++) {
       if (i) await new Promise((r) => setTimeout(r, 1500));
       try {
-        const r = await fetch("https://rpc.mainnet.fastnear.com", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "query", params: { request_type: "call_function", finality: "final", account_id: PETS, method_name: "nft_token", args_base64: btoa(JSON.stringify({ token_id: pet.id })) } }) });
+        const r = await rpcPost({ method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "query", params: { request_type: "call_function", finality: "final", account_id: PETS, method_name: "nft_token", args_base64: btoa(JSON.stringify({ token_id: pet.id })) } }) });
         const j = (await r.json()) as { result?: { result: number[] } };
         if (j.result) return (JSON.parse(new TextDecoder().decode(new Uint8Array(j.result.result))) as { owner_id?: string } | null)?.owner_id ?? null;
       } catch { /* try again */ }
