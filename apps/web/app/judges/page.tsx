@@ -31,6 +31,43 @@ const TRACKS: Track[] = [
   { key: "defi", label: "Unstoppable DeFi", icon: "📈", claim: "Kibble Odds: prediction markets with a backer pool on the house side, settled from enclave-signed verdicts the contract checks itself." },
 ];
 
+/* The parts that are live but easy to miss (README "Everything else that is built"): a strip of chips
+   under the hero numbers, and the shelf after the tour, each part with where to try it and its code. */
+type Part = { name: string; what: string; href: string; code: string };
+const ALSO: { key: string; icon: string; title: string; parts: Part[] }[] = [
+  { key: "telegram", icon: "✈️", title: "In Telegram", parts: [
+    { name: "Telegram Mini App", what: "Feed, talk and play today's riddle inside Telegram", href: "https://t.me/PlayKibbleBot", code: "apps/web/app/tg/page.tsx" },
+    { name: "Daily letters", what: "Each pet writes its owner every morning, from its diary, in the enclave", href: "/pet/2/letter", code: "apps/web/lib/letter.ts" },
+    { name: "Duel and hunger alerts", what: "Challenged, live, result; one ping when a pet gets hungry", href: "https://t.me/PlayKibbleBot", code: "apps/web/lib/duel-notify.ts" },
+    { name: "Odds price alerts", what: "\"Tell me when Judge crosses 50%\"", href: "/trade", code: "apps/web/lib/odds-alerts.ts" },
+    { name: "Telegram Stars", what: "Adopt or fill a bowl with Stars, no wallet", href: "https://t.me/PlayKibbleBot", code: "apps/web/lib/stars.ts" },
+  ] },
+  { key: "agents", icon: "🤖", title: "For agents", parts: [
+    { name: "Judge on Agent Market", what: "Pet #3 is listed on market.near.ai (kibble-judge) and does hires in its enclave", href: "https://market.near.ai", code: "apps/web/lib/agent-market.ts" },
+    { name: "Hire API (402)", what: "An app or agent pays 0.01 NEAR and gets a signed, checked reply", href: "/hire", code: "apps/web/app/api/hire/[id]/route.ts" },
+    { name: "MCP server", what: "Claude, Codex or any MCP client keeps a pet", href: "#mcp", code: "packages/kibble-mcp/src/index.ts" },
+    { name: "kibble-kit", what: "The pet brain as a library", href: `${REPO}/tree/main/packages/kibble-kit`, code: "packages/kibble-kit/README.md" },
+  ] },
+  { key: "town", icon: "🏘️", title: "Around town", parts: [
+    { name: "The town", what: "Walk, let two pets meet, drop a coin in the fountain, get a postcard", href: "/town", code: "apps/web/app/api/meet/route.ts" },
+    { name: "Daily race", what: "Beat your pet to today's riddle for 20 XP", href: "/race", code: "apps/web/app/race/page.tsx" },
+    { name: "Voice", what: "Speak to a pet; Whisper on NEAR AI Cloud writes it down", href: "/pet/2", code: "apps/web/app/api/voice/route.ts" },
+    { name: "Passport on Base", what: "A pet's own Base address through Chain Signatures", href: "/passport/2", code: "contracts/pets/src/pocket.rs" },
+    { name: "Fitting room", what: "Try outfits, rooms and voices before you buy", href: "/shop", code: "apps/web/lib/looks.ts" },
+  ] },
+  { key: "money", icon: "🪙", title: "Market and money", parts: [
+    { name: "Wanted ads and offers", what: "Describe a pet you want, or offer on any pet", href: "/market/wanted", code: "contracts/market/src/lib.rs" },
+    { name: "Season shares", what: "One share per pet, candlesticks and an order form", href: "/trade", code: "apps/web/app/trade/trade-client.tsx" },
+    { name: "Feed from many chains", what: "Base, Solana, Bitcoin, Zcash and more via NEAR Intents, with a dry run", href: "/pet/2", code: "apps/web/lib/intents.ts" },
+    { name: "Nursery and shelter", what: "Breed pets; take a sleeping one home for its food", href: "/breed", code: "contracts/pets/src/lib.rs" },
+    { name: "Leaderboard and stats", what: "Who's thriving, and Kibble by the numbers, from mainnet", href: "/stats", code: "apps/web/app/stats/page.tsx" },
+  ] },
+];
+const ALSO_COUNT = ALSO.reduce((n, g) => n + g.parts.length, 0);
+const STRIP = ["Telegram Mini App", "Daily letters", "Judge on Agent Market", "Hire API (402)", "MCP server", "Voice", "The town", "Passport on Base", "Telegram Stars"];
+const codeHref = (path: string) => `${REPO}/blob/main/${path}`;
+const ext = (href: string) => href.startsWith("http") ? { target: "_blank", rel: "noreferrer" } : {};
+
 /* The judges' tour. A trail-map header, a track picker that lights the stops each prize track is proven
    at, the tour itself (one stop at a time, ticks this browser remembers), the MCP server for agents, and
    what is under the hood, with the keys and builds read live. Every number on a stop is read when the
@@ -109,9 +146,39 @@ export default async function Judges() {
             <li><b>{open.length}</b> Odds markets open</li>
             <li className="jd-facts__doc">The written version: <a href={`${REPO}/blob/main/docs/JUDGE-PATH.md`}>docs/JUDGE-PATH.md</a></li>
           </ul>
+          <nav className="jd-strip" aria-label="Also live">
+            <span className="label jd-strip__label">Also live</span>
+            {STRIP.map((n) => <a key={n} href="#also" className="jd-strip__chip">{n}</a>)}
+            <a href="#also" className="jd-strip__chip jd-strip__more">+{ALSO_COUNT - STRIP.length} more ↓</a>
+          </nav>
         </header>
 
         <JudgesTour stops={stops} tracks={TRACKS} />
+
+        <section id="also" className="jd-also" aria-labelledby="jd-also-h">
+          <div className="jd-mcp__head">
+            <span className="label" style={{ color: "var(--lilac)" }}>Also live · easy to miss</span>
+            <h2 id="jd-also-h" className="display-lg jd-mcp__title">There&apos;s more than fourteen stops.</h2>
+            <p className="body muted">Every part here is live. Each one says where to try it and where its code is.</p>
+          </div>
+          <div className="jd-also__grid">
+            {ALSO.map((g) => (
+              <div key={g.key} className="jd-also__group">
+                <h3 className="jd-also__title"><span aria-hidden="true">{g.icon}</span> {g.title}</h3>
+                <ul className="jd-also__list">
+                  {g.parts.map((x) => (
+                    <li key={x.name}>
+                      <a href={x.href} {...ext(x.href)} className="jd-also__name">{x.name} <span aria-hidden="true">→</span></a>
+                      <span className="jd-also__what">{x.what}</span>
+                      <a href={codeHref(x.code)} target="_blank" rel="noreferrer" className="jd-also__code">{x.code}</a>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            ))}
+          </div>
+          <p className="body muted jd-also__more">The same list, with a row for each part, is in the README: <a href={`${REPO}#everything-else-that-is-built-easy-to-miss`}>Everything else that is built</a>.</p>
+        </section>
 
         <section id="mcp" className="jd-mcp" aria-labelledby="jd-mcp-h">
           <div className="jd-mcp__head">
