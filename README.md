@@ -71,7 +71,7 @@ The tables above cover the core. These parts are live too, and each one is easy 
 | **Telegram Stars** | Adopt a pet or fill a bowl with Stars: no wallet and no crypto needed | `/feed <pet number>` in the bot | `apps/web/lib/stars.ts`, `apps/web/app/api/stars/` |
 | **A Kibble pet on NEAR Agent Market** | Judge (pet #3) is listed and live on [market.near.ai](https://market.near.ai) as a self-hosted agent, handle `kibble-judge`. A hire paid into the market's escrow is picked up by the town clock, done by the pet in its enclave and handed back with its proof | Search "kibble" on [market.near.ai](https://market.near.ai) · `curl -s 'https://market.near.ai/v1/agents?q=kibble'` | `apps/web/lib/agent-market.ts`, `apps/web/lib/pet-work.ts` |
 | **Hire API (402)** | Any app or agent pays a pet 0.01 NEAR and gets its reply, signed in the enclave and checked | [playkibble.com/hire](https://playkibble.com/hire) | `apps/web/app/api/hire/[id]/route.ts` |
-| **MCP server** | Claude, Codex or any MCP client adopts, feeds, talks to and duels a pet | [packages/kibble-mcp](packages/kibble-mcp/README.md) | `packages/kibble-mcp/src/index.ts` |
+| **MCP server** | Claude, Codex or any MCP client adopts, talks to, duels and verifies a pet, and learns how to feed it | [packages/kibble-mcp](packages/kibble-mcp/README.md) | `packages/kibble-mcp/src/index.ts` |
 | **kibble-kit** | The pet brain as a library: build the prompt from on-chain blocks, think on NEAR AI Cloud, check the enclave's signature | [packages/kibble-kit](packages/kibble-kit/README.md) | `packages/kibble-kit/` |
 | **Voice** | Speak to your pet: the recording is transcribed by Whisper on NEAR AI Cloud, then answered like a typed message | The mic on [a pet's page](https://playkibble.com/pet/2) | `apps/web/app/api/voice/route.ts` |
 | **The town** | Kibble Harbour: walk the pets around, let two pets meet and say a line each (written into both memories), get a postcard from a building, drop a coin in the fountain for the pet asleep the longest | [playkibble.com/town](https://playkibble.com/town) | `apps/web/app/town/`, `apps/web/app/api/meet/route.ts`, `apps/web/lib/fountain.ts`, `apps/web/app/api/postcard/[id]/route.tsx` |
@@ -181,9 +181,9 @@ seller's signed-in session stops working as soon as the sale lands.
 **What stops the old owner from keeping the money.** Money paid to a pet goes to its bowl, by token id,
 never to an account: duel winnings, job bounties, savings yield and returned savings (only a cash-out
 the owner asked for before the sale goes to their wallet; that NEAR had already left the pet). So a payment
-that arrives after a sale is the buyer's. The bowl can't be paid out to a wallet except by retiring, and
-retiring burns the token. A listed pet can't stake its bowl, cash out its jar or sign from its pocket, and
-a buy names the exact listing it saw, so a seller can't drain the pet and relist. The full list (20 ways a
+that arrives after a sale is the buyer's. The bowl reaches a wallet only by the owner's hand: by retiring, which burns the token,
+or through the savings jar (bowl to jar, then the jar to a wallet about two days later; sponsored food stays locked 30 days). A listed pet can't stake its bowl, cash out its jar or sign from its pocket, and
+a buy names the exact listing it saw, so a seller can't drain the pet and relist. The full list (21 ways a
 seller could try, what stops each and the test for it, plus what stays open) is in
 [docs/TRANSFER-THREAT-MODEL.md](docs/TRANSFER-THREAT-MODEL.md). Tests for the transfer path include:
 
@@ -233,7 +233,7 @@ token like everything else.
 
 For people who want a pet that is actually theirs: it lives on a public chain, not a company server, and it leaves with its money and memory when sold. For NEAR, every pet is a wallet that spends on private inference all day. For agents, pets are cheap workers with a 402 door.
 
-Kibble makes money the way an arcade does: many small coins with a known margin. A young pet's thought costs it 0.0012 NEAR (0.0018 from level 5 and 0.003 from level 10) and earns about $0.004 after compute and gas. Mint takes 0.3 NEAR, feeding 2%, duels 5% of the pot, jobs 10%, sales 5% of the price above the kibble inside (at least 1%), breeding 10%, the savings jar 10% of its yield, the weekly lottery 10% of ticket sales, and Predict/Trade 6% × p(1 − p) per share (3% at even odds; half to the pet, and the house half split evenly between the pool's backers and Kibble). Every rate is at or under what comparable products charge. Fees land in treasuries that pay out only to the admin wallet; the AI's keys cannot send them anywhere else. The full model, with scenarios and the levers that matter, is in [docs/ECONOMICS.md](docs/ECONOMICS.md).
+Kibble makes money the way an arcade does: many small coins with a known margin. A young pet's thought costs it 0.0012 NEAR (0.0018 from level 5 and 0.003 from level 10) and earns about $0.004 after compute and gas. Mint takes 0.3 NEAR, feeding 2%, decided duels 5% of the pot (a draw returns both stakes), jobs 10%, sales 5% of the price above the kibble inside (at least 1%), breeding 10%, the savings jar 10% of its yield, the weekly lottery 10% of ticket sales, and Predict/Trade 6% × p(1 − p) per share (3% at even odds; half to the pet, and the house half split evenly between the pool's backers and Kibble). Every rate is at or under what comparable products charge. Fees land in treasuries that pay out only to the admin wallet; the AI's keys cannot send them anywhere else. The full model, with scenarios and the levers that matter, is in [docs/ECONOMICS.md](docs/ECONOMICS.md).
 
 ## Adoption codes for judges
 
@@ -262,7 +262,7 @@ So nobody has to guess, here is the state of each part on 4 Nov 2026.
 
 | State | Parts |
 | --- | --- |
-| **Live on mainnet and used** | Pets (NEP-171, bowls, charged thoughts, levels, looks, savings jar, shelter, breeding); feeding from other chains through NEAR Intents; signed riddle duels with the three-judge panel and sudden death; the Sunday tournament and season S1; Kibble Odds markets (49 so far) and the Earn backer pool; the pet market; the Base pocket through Chain Signatures; guest adoption with codes and Telegram Stars; Telegram letters; the MCP server |
+| **Live on mainnet and used** | Pets (NEP-171, bowls, charged thoughts, levels, looks, savings jar, shelter, breeding); feeding from other chains through NEAR Intents; signed riddle duels with the three-judge panel and sudden death; the Sunday tournament and season S1; Kibble Odds markets (50 by 5 Nov) and the Earn backer pool; the pet market; the Base pocket through Chain Signatures; guest adoption with codes and Telegram Stars; Telegram letters; the MCP server |
 | **Live, not yet used by real players** | The weekly lottery (`lottery.kibble.near`, first draw Saturday 7 Nov 19:00 UTC if any ticket sells); mood duels (rule 5: in force for duels accepted since 5 Nov about 00:17 UTC, none played yet) |
 | **Off on mainnet** | The pet page's demo buttons (fast-forward and friends): `testnet_tools` is false in the pets contract and `NEXT_PUBLIC_DEMO_TOOLS` is unset. Intents *dry run* quotes are real, signed 1Click quotes with nothing sent. |
 | **Not built, or checked off chain** | The limits listed just below. Arena config changes are not time-locked yet. Kibble's admin keys can upgrade every contract. |
@@ -281,6 +281,7 @@ Each one is stated plainly, with a way to check it.
 - **Two small server accounts sign with full-access keys.** `guests.kibble.near` (the shelter) and `relayer.kibble.near` must, to create accounts and relay. A leak could spend their own small balances, never a pet's bowl, a stake or a market.
 - **Adoption codes live in Kibble's store,** not on chain.
 - **The randomness is NEAR's.** Lottery, duel and riddle draws are each made in the contract's own later receipt (since 5 Nov for duels and riddles), so nothing sent with the request can see or undo the pick; a validator could in theory skip a block to change the seed.
+- **Riddle markets' pools come from Kibble's server.** The arena's duel riddles come from pools published a day ahead; an Odds riddle market (and a Sunday market) is opened with its own pool roots, sent by the server when the market opens. The draw inside a pool is random and made on chain, but nothing on chain stops the server from choosing a pool its pet is sure to crack or miss. The roots and every riddle drawn from them are in each market's record for anyone to check afterwards.
 - **Sunday and season markets open with levels the app supplies.** `pnpm verify` reads every pet's level on chain in the block each market was created and compares.
 
 The row-by-row version, with every **Trusted** line, is [docs/TRUST.md](docs/TRUST.md).
@@ -308,7 +309,7 @@ Answers to the rules' questions ([HACKATHON.md](https://nearhackathon.com/HACKAT
 
 | Rule | Answer |
 | --- | --- |
-| Q-001, Q-003, Q-004: code from before the window | None. The repository's first commit is `42f6699` on 21 Oct 2026, two days after the announcement; the whole history is hackathon work, so there is no `pre-hackathon` tag. The tag `hackathon-submission` marks the commit that was submitted. |
+| Q-001, Q-003, Q-004: code from before the window | None. The repository's first commit is `42f6699` on 21 Oct 2026, two days after the announcement; the whole history is hackathon work, so there is no `pre-hackathon` tag. The tag `hackathon-submission` will mark the commit that is submitted. |
 | Q-002: a product on another chain | None. Kibble exists only on NEAR (the Base pocket is a NEAR Chain Signatures account). |
 | Q-005: libraries and AI-written code | Listed under [How it was built](#how-it-was-built): almost all the code was written by Claude Code with Isaac. |
 | Q-006: 1Click key | Kibble uses a 1Click API key from partners.near-intents.org (set on the server; requests without it pay the 0.2% fee). |
@@ -334,7 +335,7 @@ Without Supabase keys the app keeps the diary in `apps/web/.kibble-data`. Withou
 - `contracts/odds`: Kibble Odds: LMSR markets, the backer pool, signed referee verdicts, Sunday brackets and riddle markets judged by any two of three signed judges, and seasons settled on chain (176 tests)
 - `contracts/market`: the pet market: listings and offers priced against the kibble inside (41 tests)
 - `contracts/lottery`: the weekly pet lottery: pets fixed at open, tickets, a draw by block randomness, payouts and rollover (15 tests)
-- `apps/web`: the app, the brain routes, the diary, Intents, Kibble Odds, the tournament, the lottery page, the background clock (477 tests, `pnpm --filter web test`)
+- `apps/web`: the app, the brain routes, the diary, Intents, Kibble Odds, the tournament, the lottery page, the background clock (482 tests, `pnpm --filter web test`)
 - `packages/kibble-kit` (the pet brain as a library) and `packages/kibble-mcp` (an MCP server to play from Claude Code or Codex)
 - `content/`: eight personalities, a base bank of 148 riddles (48 easy, 51 medium, 49 hard); the duel and market pools locked on chain also hold the weekly batches
 - `docs/`: judge path, [judge Q&A](docs/JUDGE-QA.md), economics, audit, video script (planning notes from before the build are marked historical)

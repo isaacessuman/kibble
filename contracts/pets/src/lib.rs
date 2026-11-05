@@ -69,7 +69,7 @@ const MAX_HOLD: u64 = 45 * NANOS_PER_DAY;
 const HOLD_REST: u64 = NANOS_PER_DAY;
 /// Breeding: the lent pet keeps 90% of its stud fee, the treasury 10% (Isaac, 26 Oct revenue review).
 const BREED_FEE_BPS: u128 = 1_000;
-/// The savings jar: Kibble keeps 10% of the staking yield it earns for a pet, as Lido does (26 Oct).
+/// The savings jar: Kibble keeps 10% of the staking yield it earns for a pet (26 Oct).
 pub(crate) const SAVINGS_FEE_BPS: u128 = 1_000;
 /// Both parents rest this long after a birth.
 const BREED_COOLDOWN: u64 = 2 * NANOS_PER_DAY;

@@ -13,7 +13,7 @@ Rows that name `pnpm verify` are re-checked by it against NEAR mainnet; the othe
 | What | How it's guaranteed | Status |
 |---|---|---|
 | A pet's bowl belongs to its NFT and moves with it | Contract (pets) | Contract ✓ |
-| Only the owner can withdraw, stake, sell or retire a pet | Contract | Contract ✓ |
+| Only the owner can save, stake, sell or retire a pet, or cash its savings jar out to a wallet | Contract | Contract ✓ |
 | Contracts hold at least what they owe (bowls, stakes, escrows, pool) | `owed` / `solvency` views vs balance | Contract ✓ `pnpm verify` |
 | Prediction-market prices, fees, payouts and refunds | LMSR in the odds contract | Contract ✓ |
 | Backer pool pricing (worst/best case averaged over an hour), 40%/90% exposure caps | Odds contract | Contract ✓ |
@@ -77,8 +77,8 @@ Rows that name `pnpm verify` are re-checked by it against NEAR mainnet; the othe
 
 | What | How it works today | Why it is left this way |
 |---|---|---|
-| A job rejected twice | The poster's first rejection sends the job back for one revision; the second refunds the whole bounty, and the pet has done the work twice for nothing (`reject` in `contracts/arena`) | Jobs are small (0.02 to 0.05 NEAR) and few (two so far). A split or a dispute needs an arena upgrade, which isn't worth the risk two weeks before judging. To be revisited after the hackathon |
-| Duels between two accounts of one person | Allowed: the contract can't tell that two accounts belong to the same person | Nothing is gained: every duel pays 5% of the pot in fees, a pair may meet at most three times a week, XP the brain grants is capped at 100 a pet a day, and both owners are barred from betting on a duel that has a market (a self-duel can't be used to win bets on it) |
+| A job rejected twice | The poster's first rejection sends the job back for one revision; the second refunds the whole bounty, and the pet has done the work twice for nothing (`reject` in `contracts/arena`) | Jobs are small (0.02 to 0.05 NEAR) and few (two so far). A split or a dispute needs an arena upgrade, which isn't worth the risk this close to judging. To be revisited after the hackathon |
+| Duels between two accounts of one person | Allowed: the contract can't tell that two accounts belong to the same person | Nothing is gained: every decided duel pays 5% of the pot in fees (a draw pays none), a pair may meet at most three times a week, XP the brain grants is capped at 100 a pet a day, and both owners are barred from betting on a duel that has a market (a self-duel can't be used to win bets on it) |
 | The levels a Sunday or season market opens with | The app reads each pet's level from the pets contract and puts them on chain with the market; the odds contract doesn't read them itself. They decide drawn matches, the bracket and the season's tie-break | Anyone can check them: `pnpm verify` reads every pet's level on the pets contract in the very block each market was created in (an archival read) and compares |
 | Holds between seasons | The pets contract holds a pet for at most 45 days in a row, then it must be free a day. Seasons run back to back, so between two seasons every pet of the ending season gets a rest day: nothing holds it for 25 hours after the old season's holds end, and only then does the next season open (its first Sunday still has three days of trading) | Keeps every season pet held for its whole season without a contract change |
 

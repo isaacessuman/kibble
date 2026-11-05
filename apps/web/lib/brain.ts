@@ -355,6 +355,16 @@ async function thinkNow(petId: string, text: string, payer: string = petId, from
         const now = await getPetView(petId).catch(() => null);
         if (now?.memory_root === memoryRoot) return undefined;
       }
+      // a timeout is not a refusal: the transaction may land seconds later, and the contract keeps each pet's
+      // latest charged receipts, so ask it a few times before the turns come out (5 Nov scan)
+      const msg = e instanceof Error ? e.message : String(e);
+      if (/timed? ?out|may still be processed|network|fetch failed|ECONNRESET|socket|50[234]\b/i.test(msg) && !/panicked|ExecutionError/i.test(msg)) {
+        for (let i = 0; i < 4; i++) {
+          await new Promise((r) => setTimeout(r, 2500));
+          const paid = await near().view(PETS, "receipt_charged", { pet_id: payer, receipt }).catch(() => null);
+          if (paid === true) return undefined;
+        }
+      }
       // not paid, not remembered: this thought's two turns come out of the latest memory (5 Nov scan: restoring
       // the copy read before the thought erased diary lines written meanwhile, and errand lines never come back)
       await Promise.resolve().then(() => undoTurns(petId, turns, dropped)).catch(() => undefined);

@@ -160,7 +160,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     // kept first: the buyer's paid result must survive a failed diary write
     await putDoc(outKey, "misc", { at: Date.now(), result }).catch(() => undefined);
     // errands done, per pet, for the roster on /hire (a count only: never the brief, the output or the buyer)
-    await bumpDoc("misc-hire-done", "misc", id, 1).catch(() => undefined);
+    await bumpDoc("misc-hire-done", "misc", `p${id}`, 1).catch(() => undefined);
     // the diary is public and feeds the pet's later prompts: it says an errand was done, never the brief, the
     // output or who paid (3 Nov: an earlier line quoted the output there)
     await addEvent(id, { kind: "job", at: Date.now(), text: `An app or agent hired you by API for a "${jobLabel(kind).toLowerCase()}" errand and paid 0.01 NEAR (less the 2% feed fee) into your bowl.` }).catch(() => undefined);

@@ -33,10 +33,12 @@ export async function meet(a: string, b: string, place: string): Promise<{ lines
   }
   const lines: Line[] = [];
   try {
-    const first = await think(a, `[You bump into ${vb.name} the ${vb.species} at ${where}${vb.mood === "asleep" ? ", who is fast asleep" : vb.mood === "hungry" ? ", who looks hungry" : ""}.] Say one short thing to ${vb.name}, in character. One sentence.`, a, "town");
+    // both thoughts inside about 50 s, the second only with room left (the platform cuts a request off at ~60 s)
+    const until = Date.now() + 50_000;
+    const first = await think(a, `[You bump into ${vb.name} the ${vb.species} at ${where}${vb.mood === "asleep" ? ", who is fast asleep" : vb.mood === "hungry" ? ", who looks hungry" : ""}.] Say one short thing to ${vb.name}, in character. One sentence.`, a, "town", { budgetMs: 30_000 });
     lines.push({ pet: a, name: va.name, text: first.reply });
-    if (vb.mood !== "asleep") {
-      const second = await think(b, `[${va.name} says, bumping into you at ${where}] ${first.reply} (Answer in one short sentence.)`, a, "pet");
+    if (vb.mood !== "asleep" && until - Date.now() >= 18_000) {
+      const second = await think(b, `[${va.name} says, bumping into you at ${where}] ${first.reply} (Answer in one short sentence.)`, a, "pet", { budgetMs: until - Date.now() });
       lines.push({ pet: b, name: vb.name, text: second.reply });
     }
   } catch (e) {

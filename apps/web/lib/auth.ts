@@ -137,9 +137,14 @@ export async function paidSession(petId: string, txHash: string, claimSecret?: s
   // the same payer asking again (an answer that never reached the browser) gets the same session back, never a
   // "used" refusal that leaves them paid and without a chat (5 Nov scan); any other use of the payment is refused
   if (await feedTxUsed(txHash)) {
-    const prior = await getDoc<{ use?: string; petId?: string }>(`feed-tx-${txHash}`).catch(() => null);
+    const prior = await getDoc<{ use?: string; petId?: string; messages?: number; paid?: string }>(`feed-tx-${txHash}`).catch(() => null);
     const sid0 = txHash.slice(0, 16);
-    const left = prior?.use === "talk" && prior.petId === petId ? await getDoc<{ remaining?: number }>(`talk-${sid0}`).catch(() => null) : null;
+    let left = prior?.use === "talk" && prior.petId === petId ? await getDoc<{ remaining?: number }>(`talk-${sid0}`).catch(() => null) : null;
+    // claimed, but the run died before the session was written: write it now from the claim, once (5 Nov scan)
+    if (!left && prior?.use === "talk" && prior.petId === petId && typeof prior.messages === "number" && prior.messages >= 1) {
+      await insertDoc(`talk-${sid0}`, "talk", { remaining: prior.messages, paid: prior.paid ?? visitorMessageNear(1) }).catch(() => false);
+      left = await getDoc<{ remaining?: number }>(`talk-${sid0}`).catch(() => null);
+    }
     if (!left) throw new Error("That payment was already used");
     // a replay never re-prices: the session keeps what it has left (5 Nov scan: re-pricing on every replay refilled it)
     return { token: issueToken({ petId, accountId: tx.transaction.signer_id, kind: "paid", sid: sid0, exp: Date.now() + 7 * 24 * 60 * 60 * 1000 }), messages: left.remaining ?? 0, replay: true };
@@ -149,7 +154,7 @@ export async function paidSession(petId: string, txHash: string, claimSecret?: s
   const messages = Math.min(MAX_PAID, Number(BigInt(call.deposit) / price));
   if (messages < 1) throw new Error(`Feed at least ${visitorMessageNear(view?.level ?? 1)} NEAR per message`);
   const sid = txHash.slice(0, 16);
-  if (!(await markFeedTx(txHash, "talk", { petId, by: tx.transaction.signer_id, messages }))) throw new Error("That payment was already used");
+  if (!(await markFeedTx(txHash, "talk", { petId, by: tx.transaction.signer_id, messages, paid: visitorMessageNear(view?.level ?? 1) }))) throw new Error("That payment was already used");
   // the price paid per message is kept, so a pet that grows a bigger brain later is never out of pocket
   await putDoc(`talk-${sid}`, "talk", { remaining: messages, paid: visitorMessageNear(view?.level ?? 1) });
   return { token: issueToken({ petId, accountId: tx.transaction.signer_id, kind: "paid", sid, exp: Date.now() + 7 * 24 * 60 * 60 * 1000 }), messages };

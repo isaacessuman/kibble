@@ -126,9 +126,9 @@ Build: 299,927 bytes, sha256 `4361a64eac02ccc1359e44bb9071010794ba95876657830320
 cd "/Users/isaacessuman/Near Hackathon Project" && near contract deploy odds.kibble.near use-file target/near/kibble_odds/kibble_odds.wasm without-init-call network-config mainnet sign-with-keychain send
 ```
 
-## Upgrade 4 (24 Oct): settle like Polymarket, charge like Kalshi
+## Upgrade 4 (24 Oct): propose then finalise, fees shaped by the price
 
-From the study in docs/ODDS-RESEARCH.md section 10:
+From the design review in docs/ODDS-RESEARCH.md section 10:
 - **Propose, then finalise.** `resolve_riddle` and `resolve_tournament` (Sunday and season) now *propose* the result. Anyone can `flag(market_id, reason)` with a 0.1 NEAR bond within 2 hours. An unflagged proposal becomes final via `finalize` (anyone; the app calls it every hour). A flagged market is settled by the admin with `settle_flagged(market_id, outcome | null)`; the bond goes back to the flagger if the result changes, and to the treasury otherwise. Duels still settle straight from the arena.
 - **Fee curve.** Per share the fee is 0.04 × p × (1 − p), split half house, half pet. On a buy it is priced at the price before the trade; on a sale at its average price.
 - **Clarifications.** `clarify(market_id, text)` (brain or admin) adds an add-only note on chain, and trading pauses for 10 minutes. `notes(market_id)` lists them.
@@ -148,7 +148,7 @@ near contract call-function as-transaction odds.kibble.near settle_flagged json-
 
 ## Upgrade 5 (24 Oct): your fills on chain, buy exact shares
 
-From docs/ODDS-RESEARCH.md section 11 (Binance's Trade History and quantity orders):
+From docs/ODDS-RESEARCH.md section 11 (a per-account trade history and exact-share orders):
 - **Every trade is recorded per account**: time, market, outcome, side, shares, NEAR, fee. `fills_of(account_id, from_index?, limit?)` returns them newest first, and the newest 100 are kept per account. This feeds the trade history and CSV export on Predict and Trade.
 - **`buy_shares(market_id, outcome, shares, max_cost)`** (payable) buys exactly that many shares. The cost includes the same fee rule as `buy` (0.04 × (1 − p) on the market maker's cost) and any first-position storage. It refuses if the cost exceeds `max_cost`, and returns the attached change. `quote_buy_shares(market_id, outcome, shares, account_id)` prices it.
 - Buys now share one booking path, `apply_buy`, and the books are unchanged.

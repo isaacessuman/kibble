@@ -172,7 +172,7 @@ export type Opening = { prices: number[]; b: string; order?: number[] };
 const opening = (o?: Opening) => (o ? { prices: o.prices, ...(o.order ? { order: o.order } : {}) } : {});
 
 /** Upgrade 17 (31 Oct): whether the contract opens duel markets with a third outcome, Draw (Team A / Draw /
-    Team B, like Polymarket's football). Before the upgrade the view is missing and markets stay two-way. */
+    Team B). Before the upgrade the view is missing and markets stay two-way. */
 export const takesDraw = () => cached("odds:draw", 600_000, () => near().view(ODDS, "duel_draw_outcome", {}).then((v) => v === true).catch(() => false));
 
 export const openDuelMarket = (duelId: number, petA: string, petB: string, closeAtMs: number, barred: string[], o?: Opening, draw = false) =>

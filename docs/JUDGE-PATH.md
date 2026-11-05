@@ -69,7 +69,7 @@ Open **Kibble Odds** ([/odds](https://playkibble.com/odds)). **See** the pool's 
 
 ## 5d. The pocket on Base and the passport
 
-Every pet has a pocket on Base: an address derived by NEAR Chain Signatures from `pets.kibble.near` and the path `pet-<id>` (the Pocket card on the pet page, `/passport/<id>`). Fill it with USDC and a little ETH. The owner spends from it in three visible steps: the app prepares the transfer and its hash, the wallet calls `pocket_sign` on the pets contract, which forwards the hash to the MPC (`v1.signer`) and returns the signature, and the app broadcasts the signed transaction on Base. Each spend is a stamp in the passport. A pet never signs by itself.
+Every pet has a pocket on Base: an address derived by NEAR Chain Signatures from `pets.kibble.near` and the path `pet-<id>` (the Pocket card on the pet page, `/passport/<id>`). Fill it with USDC and a little ETH. The owner spends from it in three visible steps: the app prepares the transfer, the wallet calls `pocket_sign` on the pets contract with the transaction's fields, and the contract checks its shape, hashes it itself and sends the hash to the MPC (`v1.signer`), which returns the signature; and the app broadcasts the signed transaction on Base. Each spend is a stamp in the passport. A pet never signs by itself.
 
 ## 5e. The weekly lottery
 

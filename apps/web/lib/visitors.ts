@@ -101,6 +101,9 @@ export async function leave(account: string): Promise<void> {
 export async function report(account: string, reporter: string): Promise<number> {
   const { getPetsOf } = await import("./near");
   if (!(await getPetsOf(reporter).catch(() => [])).length) throw new Error("Only a pet's owner can report a visitor");
+  // only a visitor in town now: a report is about what is on the boardwalk, never a way to bar a wallet
+  // before it ever comes (5 Nov scan)
+  if (!(await visitorsNow()).some((v) => v.account === account)) throw new Error("That visitor isn't in town");
   const by = await reportsOf();
   by[account] = Array.from(new Set([...(by[account] ?? []), reporter]));
   await putDoc(REPORTS, "misc", { by });

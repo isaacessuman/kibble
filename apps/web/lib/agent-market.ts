@@ -53,8 +53,10 @@ export async function agentMarketTick(now = Date.now()): Promise<Record<string, 
   const done: Record<string, string> = {};
   for (const a of list.assignments ?? []) {
     const id = a.assignment.assignmentId;
-    // a pass stops in time to end cleanly inside its request; the rest wait for the next one (5 Nov scan)
-    if (Date.now() - now > 80_000) { done[id] = "next pass"; continue; }
+    // a pass runs in one request, cut off at about 60 s, and one job's work can take most of that: a new job
+    // starts only in the pass's first 15 s, the rest wait for the next knock two minutes on (5 Nov scan: 80 s
+    // let a slow job be cut off before its work was kept, and paid for again on every pass)
+    if (Date.now() - now > 15_000) { done[id] = "next pass"; continue; }
     if (a.assignment.submittedAt || a.assignment.status !== "in_progress") continue;
     const key = `misc-agentmarket-${id}`;
     const seen = await getDoc<{ state: string; tries?: number }>(key).catch(() => null);
@@ -102,7 +104,7 @@ export async function agentMarketTick(now = Date.now()): Promise<Record<string, 
       if (!kept) await putDoc(workKey, "misc", work).catch(() => undefined);
       await api("POST", `/assignments/${id}/submit`, { deliverableMarkdown: deliverable(pet.name, petId, work) });
       await putDoc(key, "misc", { state: "submitted", at: Date.now(), jobId: a.job.jobId, chatId: work.chatId, verified: work.signature.verified, escrow: `${a.assignment.escrowAmount ?? ""} ${a.assignment.escrowToken ?? ""}`.trim() });
-      await bumpDoc("misc-agentmarket-done", "misc", petId, 1).catch(() => undefined);
+      await bumpDoc("misc-agentmarket-done", "misc", `p${petId}`, 1).catch(() => undefined);
       // the diary is public: it says a job was done and for how much, never the brief or the output
       await addEvent(petId, { kind: "job", at: Date.now(), text: `Someone hired you on NEAR Agent Market${a.assignment.escrowAmount ? ` for ${a.assignment.escrowAmount} ${a.assignment.escrowToken ?? ""}`.trimEnd() : ""} and you delivered the job.` }).catch(() => undefined);
       done[id] = "submitted";

@@ -10,7 +10,7 @@ import { PET_COLORS, history, microShares, prices, sharesFor, proceedsFor, toYoc
    Intents. The contract decides every price; the numbers drawn here are previews of it. */
 
 export const ODDS = process.env.NEXT_PUBLIC_ODDS_CONTRACT ?? "odds.kibble.near";
-/** Fees on the Kalshi/Polymarket curve (the contract's buy_fee and sell_fee): per share
+/** Fees shaped by the price (the contract's buy_fee and sell_fee): per share
     FEE_RATE × p × (1 − p), half to the pet and half to the house. As a share of the money that is
     FEE_RATE × (1 − p): 3% at even odds at 0.06, less on favourites, more on long shots. */
 /** The odds contract's fee rate (FEE_RATE_BPS 600 since 26 Oct; NEXT_PUBLIC_ODDS_FEE_RATE on Netlify). */
@@ -384,7 +384,7 @@ export function useDecimal(initial: number) {
   return { text, value, onChange, set };
 }
 
-/** Max slippage, after Uniswap and Rhea: Auto (1%) or a preset, remembered on this device. The
+/** Max slippage: Auto (1%) or a preset, remembered on this device. The
     trade's guard (min_shares / min_near) is the quote less this much; past it nothing trades. */
 export const SLIPPAGES = [0.5, 1, 3] as const;
 export function useSlippage() {
@@ -411,7 +411,7 @@ export function SlippagePicker({ className = "ko-slip" }: { className?: string }
 }
 
 /** Price impact of a trade: how far its average price is from the price before it, in %.
-    Warn from 5%, ask for a second click from 10% (Uniswap's thresholds). */
+    Warn from 5%, ask for a second click from 10%. */
 export const impactPct = (before: number, avg: number, side: "buy" | "sell") => (before > 0 && avg > 0 ? Math.max(0, side === "buy" ? (avg - before) / before : (before - avg) / before) * 100 : 0);
 export const impactLevel = (pct: number) => (pct >= 10 ? 2 : pct >= 5 ? 1 : 0);
 export function ImpactNote({ pct, side }: { pct: number; side: "buy" | "sell" }) {
@@ -431,7 +431,7 @@ export function useQuoteFlash(marketKey: string, quote: number) {
   return flash;
 }
 
-/* Transactions, after Uniswap: Review → Confirm in your wallet → Pending → a toast with an
+/* Transactions: Review → Confirm in your wallet → Pending → a toast with an
    explorer link. A rejection is neutral, a tripped guard says nothing traded, and the last few
    transactions are kept on this device. */
 export type Toast = { id: number; kind: "ok" | "info" | "bad"; text: string; hash?: string };
@@ -777,7 +777,7 @@ export function stage(m: Market): { key: "open" | "settling" | "resolved" | "voi
   return m.open && Date.now() < ms(m.close_at) ? { key: "open", label: "Open" } : { key: "settling", label: "Closed · settling" };
 }
 
-/** Kalshi-style timeline: opened, trading closes, result by, claim. */
+/** A timeline: opened, trading closes, result by, claim. */
 export function Timeline({ m }: { m: Market }) {
   const st = stage(m).key;
   const steps = [
@@ -937,7 +937,7 @@ export function NotesCard({ notes }: { notes: Note[] }) {
   );
 }
 
-/** A price alert over Telegram (Binance-style): pick above/below and a percentage, then open the
+/** A price alert over Telegram: pick above/below and a percentage, then open the
     bot, which records it; the hourly check messages you once when it's crossed. */
 export function AlertCard({ m, i, pets }: { m: Market; i: number; pets: Record<string, PetMeta> }) {
   const bot = process.env.NEXT_PUBLIC_TELEGRAM_BOT;
@@ -969,7 +969,7 @@ export function useFills(account: string | null | undefined) {
   return { ...state, reload: load };
 }
 
-/** Binance's Trade History: your fills with price and fee, and a CSV export. */
+/** Trade history: your fills with price and fee, and a CSV export. */
 export function FillsTable({ fills, markets, pets, only, compact = false }: { fills: Fill[]; markets: Market[]; pets: Record<string, PetMeta>; only?: (m: Market | undefined) => boolean; compact?: boolean }) {
   const rows = fills.filter((f) => !only || only(markets.find((m) => m.id === f.market_id)));
   const nameOf = (f: Fill) => { const m = markets.find((x) => x.id === f.market_id); return m ? `${outName(m, f.outcome, pets)}${m.kind.kind === "riddle" ? ` (${subject(m, pets)?.name ?? "riddle"})` : ""}` : `market ${f.market_id} · ${f.outcome}`; };

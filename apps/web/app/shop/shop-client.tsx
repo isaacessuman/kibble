@@ -18,8 +18,7 @@ import type { Species } from "@/components/kibble";
 import { tinted } from "@/lib/palette";
 import { validPetName } from "@/lib/name-rule";
 
-/* The fitting room (the looks shop). Built on how the big avatar editors work (Roblox, Pokémon GO's
-   style shop, Animal Crossing's Able Sisters, ZEPETO): the pet stands centre stage in its room,
+/* The fitting room (the looks shop): the pet stands centre stage in its room,
    alive and turnable; a category rail on the left; the items as products on the right; trying on is
    free and instant; whatever is tried on and not owned sits in one basket that buys for the chosen
    pet. Any species can be tried on; only your own pets can be bought for. Looks only: nothing here

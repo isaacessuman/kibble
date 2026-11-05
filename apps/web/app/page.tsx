@@ -42,9 +42,12 @@ export default async function Landing() {
   const live = views.reduce((a, v) => a + yoctoToUsd(v.balance), 0);
   // kept stats with no pets in them are a failed read, not an empty town: fall back to the live bowls
   const totalKibble = all?.kibble && all.pets.alive > 0 ? Math.max(yoctoToUsd(all.kibble), live) : live;
-  // the hero: the pet with the most private thoughts (the most alive), a rare trait as tiebreaker
+  // the hero: the pet with the most private thoughts (the most alive), a rare trait as tiebreaker; a pet that
+  // is asleep, hungry or down to its last few thoughts comes after the fed ones (5 Nov scan: the "most alive"
+  // pet was the one asking for a meal)
+  const fed = (v: (typeof views)[number]) => v.mood !== "asleep" && v.mood !== "hungry" && BigInt(v.balance) >= 10n * BigInt(Math.round(thoughtNear(v.level) * 1e6)) * 10n ** 18n;
   const hero = views.length
-    ? fromView(views.slice().sort((a, b) => b.thoughts - a.thoughts || (b.rare_trait !== "none" ? 1 : 0) - (a.rare_trait !== "none" ? 1 : 0))[0])
+    ? fromView(views.slice().sort((a, b) => Number(fed(b)) - Number(fed(a)) || b.thoughts - a.thoughts || (b.rare_trait !== "none" ? 1 : 0) - (a.rare_trait !== "none" ? 1 : 0))[0])
     : null;
   const heroMemory = hero ? await loadMemory(hero.id).catch(() => null) : null;
   const lastReply = heroMemory?.messages.slice().reverse().find((m) => m.role === "assistant" && m.signing_address);
@@ -228,7 +231,8 @@ export default async function Landing() {
             ) : (
               <ReceiptRow k="Signature" v="no reply loaded yet" />
             )}
-            <ReceiptRow k="Cost" v={`-${thoughtNear(hero?.level ?? 1)} NEAR${hero ? ` · ${hero.name}'s last reply` : ""}`} />
+            {/* what that reply was charged, as its turn recorded it; today's price only when the turn doesn't say */}
+            <ReceiptRow k="Cost" v={`-${lastReply?.cost && lastReply.cost !== "0" ? (Number(BigInt(lastReply.cost) / 10n ** 18n) / 1e6).toString() : thoughtNear(hero?.level ?? 1)} NEAR${hero ? ` · ${hero.name}'s last reply` : ""}`} />
           </div>
         </div>
       </section>

@@ -107,7 +107,11 @@ export async function bumpDoc(key: string, kind: DocKind, field: string, by: num
     const next = old + by;
     if (!within(next)) return null;
     if (usingSupabase) {
-      const r = await fetch(`${URL_}/rest/v1/${TABLE}?key=eq.${encodeURIComponent(key)}&data->>${field}=eq.${old}`, {
+      // a field the doc doesn't have yet is NULL, never 0 (5 Nov scan: such a bump looped and threw "busy");
+      // a field named by digits alone would read as an array index, so callers use a letter first
+      if (/^\d/.test(field)) throw new Error(`bumpDoc: field "${field}" must not start with a digit`);
+      const match = field in cur ? `data->>${field}=eq.${old}` : `data->${field}=is.null`;
+      const r = await fetch(`${URL_}/rest/v1/${TABLE}?key=eq.${encodeURIComponent(key)}&${match}`, {
         method: "PATCH",
         headers: headers({ Prefer: "return=representation" }),
         body: JSON.stringify({ data: { ...cur, [field]: next }, updated_at: new Date().toISOString() }),

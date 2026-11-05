@@ -1,6 +1,6 @@
 import "server-only";
 import { loadMemory, type PetMemory } from "./store";
-import { deleteDoc, getDoc, insertDoc } from "./db";
+import { deleteDoc, getDoc, insertDoc, putDoc } from "./db";
 import { isHungerNote } from "./care-rules";
 import { PETS, brainForPets, forget } from "./near";
 
@@ -53,8 +53,11 @@ export async function weekOf(petId: string): Promise<Week> {
   const recent = m.events.filter((e) => e.at >= since && !isHungerNote(e.text));
   const fedBy = Array.from(new Set(recent.filter((e) => e.kind === "fed").map((e) => feederOf(e.text)).filter((x): x is string => !!x)));
   const duels = recent.filter((e) => e.kind === "duel");
-  const { streak, today } = streakOf(m);
-  const bonusDue = streak > 0 && streak % 3 === 0 && !(await getDoc(streakClaim(petId, streak, today)).catch(() => null));
+  const seen = streakOf(m);
+  const { today } = seen;
+  const run = carriedStreak(seen, await getDoc<Run>(runKey(petId)).catch(() => null));
+  const streak = run?.streak ?? 0;
+  const bonusDue = !!run && streak % 3 === 0 && !(await getDoc(streakClaim(petId, run.start, streak)).catch(() => null));
   return {
     streak,
     today,
@@ -70,14 +73,30 @@ export async function weekOf(petId: string): Promise<Week> {
 
 /** One claim per milestone of one streak: the day the streak began is in the key, so a new streak earns its
     3-day bonus again after a broken one (5 Nov scan: keyed by length alone, it paid once per pet, ever). */
-const streakClaim = (petId: string, streak: number, today: boolean) => `misc-streak-${petId}-${dayOf(Date.now()) - (today ? 0 : 1) - streak + 1}-${streak}`;
+const streakClaim = (petId: string, start: number, streak: number) => `misc-streak-${petId}-${start}-${streak}`;
+type Run = { start: number; last: number };
+const runKey = (petId: string) => `misc-streak-run-${petId}`;
+/** The streak as the memory shows it, carried back to where it really began: the memory keeps only its last
+    messages, so a long streak's first days fall out of it and the streak seemed to start later each day,
+    with a fresh milestone key every day (5 Nov scan). The run kept per pet remembers the true start. */
+export function carriedStreak(seen: { streak: number; today: boolean }, run: Run | null, now = Date.now()): { start: number; end: number; streak: number } | null {
+  if (seen.streak === 0) return null;
+  const end = dayOf(now) - (seen.today ? 0 : 1);
+  let start = end - seen.streak + 1;
+  if (run && run.start < start && start <= run.last + 1) start = run.start;
+  return { start, end, streak: end - start + 1 };
+}
 
 /** Pay the streak bonus once per milestone (3, 6, 9 days…). Returns the XP paid, or 0. */
 export async function payStreakBonus(petId: string): Promise<number> {
   const m = await loadMemory(petId);
-  const { streak, today } = streakOf(m);
-  if (streak === 0 || streak % 3 !== 0) return 0;
-  const claim = streakClaim(petId, streak, today);
+  const run = carriedStreak(streakOf(m), await getDoc<Run>(runKey(petId)).catch(() => null));
+  if (!run) return 0;
+  // the run is kept on every thought, so its start survives the memory forgetting it
+  await putDoc(runKey(petId), "misc", { start: run.start, last: run.end } satisfies Run).catch(() => undefined);
+  const { streak } = run;
+  if (streak % 3 !== 0) return 0;
+  const claim = streakClaim(petId, run.start, streak);
   if (!(await insertDoc(claim, "misc", { at: Date.now() }).catch(() => false))) return 0;
   try {
     await brainForPets().call(PETS, "add_xp", { pet_id: petId, xp: STREAK_XP }, { gas: "30 Tgas" });

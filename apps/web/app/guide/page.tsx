@@ -268,7 +268,7 @@ export default async function Guide() {
             <div className="g2-mr__bowl"><span className="g2-clay g2-clay--lg" aria-hidden="true">🥣</span><b>The pet&apos;s own bowl</b><small>inside pets.kibble.near, in the pet&apos;s name; only the contract moves it</small></div>
             <ul className="g2-mr__col is-out" aria-label="Out of the bowl">{outflow.map((f) => <li key={f.name}><span className="g2-clay g2-clay--sm" aria-hidden="true">{f.icon}</span><span><b>{f.name}</b><small>{f.fee}</small></span></li>)}</ul>
           </div>
-          <p className="small muted" id="out">Getting money out: retiring burns the pet and pays its bowl to you (not for guest accounts; empty the jar first and give up a Base pocket you used). Nobody else, Kibble included, can move a bowl to an account.</p>
+          <p className="small muted" id="out">Getting money out: retiring burns the pet and pays its bowl to you (not for guest accounts; empty the jar first and give up a Base pocket you used). Under the code that runs now, nobody else, Kibble included, can move a bowl to an account; <code>pnpm verify</code> shows which code runs.</p>
 
           <div className="g2-lock" id="rules">
             <div className="card g2-lock__can"><span className="g2-lock__icon" aria-hidden="true">🔓</span><h3>Kibble&apos;s brain can</h3><ul>{can.map(([t, d]) => <li key={t}><b>{t}</b><span>{d}</span></li>)}</ul></div>

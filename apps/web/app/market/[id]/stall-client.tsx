@@ -366,12 +366,12 @@ function AboutPet({ pet, past, skill }: { pet: Pet; past: PetHistory | null; ski
         {tier.name}: {tier.model}
         <br /><span className="small muted">{thoughtNear(pet.level)} NEAR a thought from its bowl, at most {dailyCapNear(pet.level).toFixed(2)} NEAR a day</span>
       </Row>
-      <Row k="Duels">{duels === 0 ? "None yet" : <>{pet.duelWins} won, {pet.duelLosses} lost <span className="small muted">({Math.round((pet.duelWins / duels) * 100)}% wins)</span></>}</Row>
+      <Row k="Duels">{duels === 0 ? "None won or lost yet" : <>{pet.duelWins} won, {pet.duelLosses} lost <span className="small muted">({Math.round((pet.duelWins / duels) * 100)}% wins; draws not counted)</span></>}</Row>
       {skill && (
         <>
           <Row k="Rating">
             <b>{skill.rating}</b>{skill.rank ? ` · #${skill.rank} in town` : ""}
-            <br /><span className="small muted">{skill.games === 0 ? "Not rated yet: every pet starts at 1200" : `skill rating from ${skill.games} counted duel${skill.games === 1 ? "" : "s"}${skill.change7d ? ` · ${skill.change7d > 0 ? "+" : ""}${skill.change7d} this week` : ""}`}</span>
+            <br /><span className="small muted">{skill.games === 0 ? "Not rated yet: every pet starts at 1200" : `skill rating from ${skill.games} rated game${skill.games === 1 ? "" : "s"} (draws and Sunday matches count too)${skill.change7d ? ` · ${skill.change7d > 0 ? "+" : ""}${skill.change7d} this week` : ""}`}</span>
           </Row>
           <Row k="Form">{skill.form ? <FormChips form={skill.form} /> : "No duels yet"}<br /><span className="small muted">last five, newest on the right</span></Row>
           <Row k="Streak">{streakWords(skill.streak)}</Row>

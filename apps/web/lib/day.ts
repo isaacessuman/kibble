@@ -60,6 +60,9 @@ export async function runDay(limit = ACTIONS, budgetMs = 35_000): Promise<DayRep
   // unknown (the view failed): nobody picks a fight today rather than risk challenging one of them
   const featuredIds = featured ? new Set(featured.map((p) => p.id)) : null;
   const awake = pets.filter((p) => p.mood !== "asleep");
+  // house pets that staked in this step: the pets were read once, so their locks aren't in `awake` (5 Nov:
+  // one round's three challenges locked every house pet, and no featured duel could run for a day)
+  const staked = new Set<string>();
   // the day's report so far: every step adds to it
   const reportKey = `misc-day-report-${day}`;
   const actions: DayAction[] = (await getDoc<DayReport>(reportKey).catch(() => null))?.actions ?? [];
@@ -74,7 +77,7 @@ export async function runDay(limit = ACTIONS, budgetMs = 35_000): Promise<DayRep
     // claimed before the pet acts, so two rounds at once can't both stake or pay for the same pet
     // `false` is "already claimed"; a store that is down throws, so the round fails loudly and is knocked again
     if (!(await insertDoc(mark, "misc", { at: Date.now() }))) continue;
-    const act = await decide(p, { awake, houseIds, featuredIds, players }).catch((e) => ({ pet: p.id, name: p.name, did: "rested" as const, why: `Something went wrong: ${e instanceof Error ? e.message.slice(0, 80) : "unknown"}` }));
+    const act = await decide(p, { awake, houseIds, featuredIds, players, staked }).catch((e) => ({ pet: p.id, name: p.name, did: "rested" as const, why: `Something went wrong: ${e instanceof Error ? e.message.slice(0, 80) : "unknown"}` }));
     await putDoc(mark, "misc", { did: act.did, at: Date.now() });
     if (act.did !== "rested") actions.push(act);
   }
@@ -84,7 +87,7 @@ export async function runDay(limit = ACTIONS, budgetMs = 35_000): Promise<DayRep
   return { ...report, done };
 }
 
-async function decide(p: PetView, ctx: { awake: PetView[]; houseIds: Set<string>; featuredIds: Set<string> | null; players: string }): Promise<DayAction> {
+async function decide(p: PetView, ctx: { awake: PetView[]; houseIds: Set<string>; featuredIds: Set<string> | null; players: string; staked: Set<string> }): Promise<DayAction> {
   const now = Date.now();
   const sinceActive = now - p.last_active_at / 1e6;
   const balance = BigInt(p.balance);
@@ -97,7 +100,7 @@ async function decide(p: PetView, ctx: { awake: PetView[]; houseIds: Set<string>
 
   // a house pet with money to spare picks a fight
   // (only while two other house pets stay free, so the featured duels always have a house pet to stake)
-  const freeHouse = ctx.awake.filter((o) => o.id !== p.id && ctx.houseIds.has(o.id) && BigInt(o.locked ?? "0") === 0n).length;
+  const freeHouse = ctx.awake.filter((o) => o.id !== p.id && ctx.houseIds.has(o.id) && !ctx.staked.has(o.id) && BigInt(o.locked ?? "0") === 0n).length;
   if (house && ctx.featuredIds && balance >= BigInt(STAKE) * 5n && freeHouse >= 2) {
     const mine = await duelsForPet(p.id).catch(() => []);
     if (!mine.some((d) => d.status === "open" || d.status === "accepted" || d.status === "locking" || d.status === "accepting")) {
@@ -106,6 +109,8 @@ async function decide(p: PetView, ctx: { awake: PetView[]; houseIds: Set<string>
       if (others.length && key && (await isOwner(p.id, ctx.players))) {
         const o = pick(others);
         const signer = new Near({ network: signerNetwork(), retryConfig: signerRetry(), keyStore: new InMemoryKeyStore({ [ctx.players]: key }), defaultSignerId: ctx.players });
+        // counted before the call: a create that errors may still have locked the stake
+        ctx.staked.add(p.id);
         const out = await signer.call(ARENA, "create_duel", { pet_a: p.id, pet_b: o.id, stake: STAKE }, { gas: "80 Tgas" });
         // a stake that didn't lock (a listed pet, say) makes no duel: no diary line for a challenge that never was
         const made = duelIdFromOutcome(out);

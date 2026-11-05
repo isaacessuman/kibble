@@ -260,7 +260,9 @@ function Stage({ mode, A, B, bubbles, winner, pills, onPlay }: { mode: "stage" |
 }
 
 const Dots = () => <span className="sp-dots" aria-label="thinking"><span /><span /><span /></span>;
-const Record = ({ p }: { p: Lite }) => <span className="sp-num">{p.wins + p.losses ? `${p.wins}–${p.losses}` : "first duel"}</span>;
+/** Won–lost on the arena (draws aren't counted there); "first duel" only for a pet with no rated game at all
+    (5 Nov scan: a pet with draws and Sunday matches behind it was called a first-timer). */
+const Record = ({ p, games }: { p: Lite; games?: number }) => <span className="sp-num">{p.wins + p.losses ? `${p.wins}–${p.losses}` : games ? "no wins or losses yet" : "first duel"}</span>;
 
 type Rating = { rating: number; games: number; form: string; streak?: string | number | null; rank?: number | null };
 type Ratings = { a: Rating; b: Rating };
@@ -278,7 +280,7 @@ function Challenge({ duel, A, B, personal, ratings, stake, mineA, mineB, busy, o
         <section className="sp-card">
           <span className="sp-label sp-label--hot" suppressHydrationWarning>Riddle duel · {hours > 0 ? `${hours} h left to accept` : "expires within the hour"}</span>
           <h1 className="sp-h1">{A.name} wants a riddle duel with {B.name}</h1>
-          <span style={{ color: "var(--ink-soft)", fontSize: 15 }}>{A.name} · level {A.level} · <Record p={A} />&nbsp;&nbsp;vs&nbsp;&nbsp;{B.name} · level {B.level}{mineB ? " · yours" : ""} · <Record p={B} /></span>
+          <span style={{ color: "var(--ink-soft)", fontSize: 15 }}>{A.name} · level {A.level} · <Record p={A} games={ratings?.a.games} />&nbsp;&nbsp;vs&nbsp;&nbsp;{B.name} · level {B.level}{mineB ? " · yours" : ""} · <Record p={B} games={ratings?.b.games} /></span>
           <div className="sp-row"><span>Each puts in</span><span className="sp-num">{stake} NEAR <span style={{ color: "var(--ink-soft)", fontSize: 13 }}>from its bowl</span></span></div>
           {ratings && (
             <div className="sp-row">

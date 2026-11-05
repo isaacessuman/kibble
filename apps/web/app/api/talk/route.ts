@@ -29,7 +29,10 @@ export async function POST(req: Request) {
   } catch (e) {
     return NextResponse.json({ error: e instanceof Error ? e.message : "Slow down" }, { status: 429 });
   }
-  const turns = Math.min(2, Math.max(1, Number(body.turns) || 1)); // each turn is two enclave thoughts; two turns fit a serverless call
+  const turns = Math.min(2, Math.max(1, Number(body.turns) || 1)); // each turn is two enclave thoughts
+  // the platform cuts a request off at about 60 s: every thought gets what is left of 50 s, and none starts
+  // with less than 18 s, so a thought is never cut off between its diary lines and its charge (5 Nov scan)
+  const until = Date.now() + 50_000;
   const [va, vb] = await Promise.all([getPetView(a), getPetView(b)]);
   if (!va || !vb) return NextResponse.json({ error: "No such pet" }, { status: 404 });
   if (vb.mood === "asleep") return NextResponse.json({ error: `${vb.name} is asleep` }, { status: 409 });
@@ -38,9 +41,10 @@ export async function POST(req: Request) {
     let last = `${va.name} the ${va.species} has come over to visit you. Say hello in one or two short sentences.`;
     let speaker: "a" | "b" = "b";
     for (let i = 0; i < turns * 2; i++) {
+      if (until - Date.now() < 18_000) break;
       const me = speaker === "a" ? va : vb;
       const other = speaker === "a" ? vb : va;
-      const r = await think(me.id, `[${other.name} says] ${last}`, a, "pet"); // the visitor pays for both sides
+      const r = await think(me.id, `[${other.name} says] ${last}`, a, "pet", { budgetMs: until - Date.now() }); // the visitor pays for both sides
       lines.push({ pet: me.id, name: me.name, text: r.reply });
       last = r.reply;
       speaker = speaker === "a" ? "b" : "a";

@@ -28,7 +28,7 @@ pub const MIN_DEPOSIT: u128 = 1_000_000_000_000_000_000_000_000; // 1 NEAR
 /// A pool deposit or withdrawal waits this long after the account's own trade, so nobody can move a
 /// market's bounds with a trade and price their pool action off it in the same breath.
 pub const TRADE_COOLDOWN_NS: u64 = 10 * 60_000_000_000;
-/// A backer withdraws no sooner than this after depositing (GMX's GLP cooldown is 15 minutes).
+/// A backer withdraws no sooner than this after depositing.
 pub const DEPOSIT_LOCK_NS: u64 = 60 * 60_000_000_000;
 /// How far back the pool's bounds look (O11).
 pub const RANGE_NS: u64 = 60 * 60_000_000_000;

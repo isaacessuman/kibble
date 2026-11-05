@@ -44,7 +44,7 @@ Nothing in the repo or on chain was changed by the audit.
 |---|---|---|---|
 | O9 | **High** | Brain key + second account: a market closing 2 s after opening, buy the long shot, propose it; 300 → 669 NEAR on a 1000 NEAR pool; disputing needs a 39.9 NEAR bond (`audit_brain_key_alone…`) | Minimum market lifetime (e.g. 1 h) and markets/day limit; bond capped (e.g. 1 NEAR); **admin guardian can pause or dispute without a bond**; longer window when the house loss is large |
 | O10 | **High** | Riddle verdicts are not bound to the pet's actual reply; the brain can pick which signed verdict to submit (existing test settles one market both ways) | Commit the reply hash on chain before close (pets/arena contract, key the odds brain doesn't hold); require the verdict's reply to match; one canonical request per market |
-| O11 | Med | KLP deposit/withdraw priced off share counts a second account can move (+127 shares for 4.6 NEAR of fees; exit at 996 instead of 972) | Price from the worst range seen over the last hour, or queue withdrawals until markets end (Azuro/HLP style) |
+| O11 | Med | KLP deposit/withdraw priced off share counts a second account can move (+127 shares for 4.6 NEAR of fees; exit at 996 instead of 972) | Price from the worst range seen over the last hour, or queue withdrawals until markets end |
 | O12 | Med | Duel seal has no deadline: brain can wait for the result, then seal right or wrong (void) | Seal only within a short window after close, from a different key |
 | O13 | Low/Med | A wNEAR bet's `beneficiary` restarts the victim's 10-minute cooldown (`audit_anyone_can_reset…`) | Cooldown on the sender |
 | O14 | Low/Med | Storage: pool entries free (274 B), 2.4 KB per active trader vs 0.006 NEAR charged, trade logs kept forever | Charge on first deposit, delete zero entries, charge per account once, prune ended markets |
@@ -77,21 +77,19 @@ Nothing in the repo or on chain was changed by the audit.
 | S17 | Info | `X-Frame-Options: SAMEORIGIN` likely blocks the Mini App in Telegram Web; no `script-src` CSP | Allow `frame-ancestors https://web.telegram.org`; add a script CSP |
 | S2 | High (open) | Relayer key is guests' gas payer, odds brain, featured owner and expirer | Odds brain on its own account with a function-call key |
 
-## How Kibble compares (round 2)
-- **Market maker:** same capped-loss LMSR as Augur/Gnosis, and it held up under fuzzing. One
-  difference: a shared pool funds every market, where Gnosis funds each separately. That is what
-  exposes KLP pricing (O11).
-- **Resolution:** same propose-dispute-settle model as Polymarket/UMA. UMA settles disputes by token
-  vote with fixed bonds. Here one admin decides, the bond grows with the stake, and one brain key
-  proposes everything. O9 and O10 close the gap (guardian, capped bond, committed replies).
-- **KLP pool:** Azuro caps each market's exposure and queues withdrawals until games end. GMX GLP
-  prices from oracles nobody can move and adds a cooldown. Hyperliquid HLP has a 4-day lock. Kibble
-  has the caps; it needs queued or hour-window pricing (O11).
-- **Savings jar:** a per-pet ledger on one validator, with yield paid into the bowl. That is simpler
-  than Lido/LiNEAR share tokens, but more centralised and slower to exit.
-- **Escrow:** a standard full-up-front escrow like Gitcoin bounties. It lacks fee snapshots, owed
-  records for failed payouts, and storage deposits (A3, A4, A7). Pull-style crediting to bowls, which
-  winners already get, is the right pattern to extend.
+## The design, part by part (round 2)
+- **Market maker:** a capped-loss LMSR, and it held up under fuzzing. A shared pool funds every
+  market rather than each market funding itself. That is what exposes KLP pricing (O11).
+- **Resolution:** propose, dispute, settle. One admin decides disputes, the bond grows with the
+  stake, and one brain key proposes everything. O9 and O10 close the gap (guardian, capped bond,
+  committed replies).
+- **KLP pool:** Kibble caps each market's exposure; it needs queued withdrawals or hour-window
+  pricing (O11), since share counts a second account can move set the price today.
+- **Savings jar:** a per-pet ledger on one validator, with yield paid into the bowl. That is simple,
+  but centralised on one validator and slower to exit than a share token.
+- **Escrow:** a full-up-front escrow. It lacks fee snapshots, owed records for failed payouts, and
+  storage deposits (A3, A4, A7). Pull-style crediting to bowls, which winners already get, is the
+  right pattern to extend.
 
 ## Trust assumptions to state openly (README)
 - The admin (kibble.near) can upgrade all three contracts and settles disputes. Plan: multisig.

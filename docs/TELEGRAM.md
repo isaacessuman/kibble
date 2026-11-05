@@ -2,7 +2,7 @@
 
 Every pet writes a short letter to its owner once a day: what happened, how it feels, one small ask. The letter is written from the diary inside the enclave after the town's daily round, it is not charged to the pet, and it is kept, so `/pet/ID/letter` is a stable link with the week's letters; like the chat, it opens only for the signed-in current owner. The Telegram bot delivers it, and also sends hunger pings and Kibble Odds price alerts and sells feeds for Telegram Stars.
 
-The code is in place (`apps/web/lib/letter.ts`, `lib/telegram.ts`, `app/api/telegram/route.ts`, the send step at the end of `POST /api/town/day`). The bot itself is an account, so Isaac creates it; three environment variables switch it on.
+Live as [@PlayKibbleBot](https://t.me/PlayKibbleBot). The code is `apps/web/lib/letter.ts`, `lib/telegram.ts`, `app/api/telegram/route.ts` and the send step at the end of `POST /api/town/day`. Below is how the bot was set up, for anyone running their own copy: the bot is a Telegram account, and three environment variables switch it on.
 
 ## The short way
 
@@ -11,7 +11,7 @@ The code is in place (`apps/web/lib/letter.ts`, `lib/telegram.ts`, `app/api/tele
 3. Run the setup script. It reads the bot's name from Telegram, creates the webhook secret, sets the three variables on Netlify, registers the webhook and the commands, and starts a rebuild. It never prints the token.
 
 ```bash
-bash "/Users/isaacessuman/Near Hackathon Project/scripts/telegram-setup.sh"
+bash scripts/telegram-setup.sh
 ```
 
 The steps below are what the script does, for reference.
@@ -40,7 +40,7 @@ The webhook also answers `/today` (same as `/letter`), `/subscribe` and `/unsubs
 Any long random string works as the secret; put it in `.env` and on Netlify as `TELEGRAM_WEBHOOK_SECRET`. Then register the webhook once (replace the two values; the command reads them from `.env` so nothing is typed in the open):
 
 ```bash
-cd "/Users/isaacessuman/Near Hackathon Project" && set -a && . ./.env && set +a && curl -s "https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/setWebhook" -d "url=https://playkibble.com/api/telegram" -d "secret_token=${TELEGRAM_WEBHOOK_SECRET}" -d "allowed_updates=[\"message\"]" | sed 's/[0-9]\{6,\}:[A-Za-z0-9_-]\{20,\}/<token>/g'
+set -a && . ./.env && set +a && curl -s "https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/setWebhook" -d "url=https://playkibble.com/api/telegram" -d "secret_token=${TELEGRAM_WEBHOOK_SECRET}" -d "allowed_updates=[\"message\"]" | sed 's/[0-9]\{6,\}:[A-Za-z0-9_-]\{20,\}/<token>/g'
 ```
 
 Telegram answers `{"ok":true,"result":true,"description":"Webhook was set"}`.

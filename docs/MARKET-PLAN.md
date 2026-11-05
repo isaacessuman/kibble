@@ -2,31 +2,22 @@
 
 # The Kibble market: plan (30 Oct 2026)
 
-Based on research into OpenSea, Blur, Magic Eden, Tensor, the NEAR markets (Paras, Mintbase/Bitte, TradePort),
-Axie, Sorare, DraftKings Reignmakers and Pudgy Party, as of Oct 2026. Sources are in the research notes in this
-session; fee numbers marked unverified there stay unverified.
+## Design principles
 
-## What the industry taught us
-
-1. **Trading fees alone don't pay.**
-   - NFT volume fell about 37% in 2025.
-   - Blur (0% fees, paid in points) closes its website on 12 Nov 2026.
-   - Magic Eden quit Bitcoin and EVM because 80% of its costs earned 20% of its revenue.
-   - OpenSea's token is delayed.
-2. **Points and airdrops create fake volume.** Studies flagged 25–30% of OpenSea and Blur volume, and 94% on
-   LooksRare, as wash trading. Kibble should never reward trading volume.
-3. **Every big market prices NFTs on hype**, because a JPEG holds nothing. A Kibble pet holds real money (its
-   bowl, its savings jar, its Base pocket) and a provable record (level, wins, earnings, age). Nobody else can
-   price on that.
-4. **Selling yield as an investment is the legal trap.** DraftKings closed its player-card market, and NBA Top
-   Shot paid $4M to settle, over claims that the cards were securities. We show stats as game facts, never as
-   returns.
-5. **NEAR has no strong NFT market today.** There are few buyers to borrow either.
+1. **Trading fees alone don't pay.** NFT trading volume fell about 37% in 2025, and markets that lived on trading
+   fees alone have shrunk or closed.
+2. **Points and airdrops create fake volume.** Rewards for trading volume invite wash trading. Kibble should never
+   reward trading volume.
+3. **A picture holds nothing, so NFTs are usually priced on hype.** A Kibble pet holds real money (its bowl, its
+   savings jar, its Base pocket) and a provable record (level, wins, earnings, age), and Kibble can price on that.
+4. **Selling yield as an investment is the legal trap.** Collectibles sold on the promise of returns draw
+   securities claims. We show stats as game facts, never as returns.
+5. **NEAR has few NFT buyers today.** There is little outside demand to borrow.
 
 ## The idea: a market where every pet has a floor
 
-A Kibble pet's **book value** is the NEAR inside it: bowl + savings (+ its Base pocket). No other NFT market can
-show a floor that is real money. Everything below builds on that.
+A Kibble pet's **book value** is the NEAR inside it: bowl + savings (+ its Base pocket). That floor is real money.
+Everything below builds on that.
 
 ### Before 14 November (one new contract, `market.kibble.near`, plus pages)
 
@@ -43,7 +34,7 @@ show a floor that is real money. Everything below builds on that.
 4. **Stat offers, the new thing.**
    - Example: "I'll pay 3 NEAR for any pup at level 8 or above with at least 10 duel wins."
    - Any owner whose pet matches can accept it. The contract checks the stats on chain at the moment of sale.
-   - These are like OpenSea's trait offers, but on live, provable stats instead of pictures.
+   - They price live, provable stats, not pictures.
 5. **Fair fees, charged on the premium.**
    - No fee on the money already inside the pet: 5% of (price − book value), with a minimum of 1% of the price.
    - 1% of every sale goes into the pet's own bowl, so pets get richer each time they change hands.
@@ -76,7 +67,7 @@ show a floor that is real money. Everything below builds on that.
 | Later: sell-to-book exits | 3% | Liquidity that always exists |
 | Later: rentals, loans | 10% of rental fees / interest | Doesn't depend on hype |
 
-Trading fees stay modest, as the research warns. The money that compounds comes from the things that make pets
+Trading fees stay modest. The money that compounds comes from the things that make pets
 useful: duels, breeding, looks, staking, and later rentals and loans.
 
 ## What we avoid

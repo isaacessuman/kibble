@@ -13,7 +13,7 @@ import { num } from "@/lib/odds-rules";
 import { PetLink, PetProfileHost, maxProfitableBuy, pauseWhy, pricedQ, quickAmounts, storageDue, useFirstTrade } from "../odds/shared";
 import "../odds/odds.css";
 
-/* Trade (Binance daylight, Trade B), after the split Isaac chose on 24 Oct: season shares only.
+/* Trade (daylight, Trade B), after the split Isaac chose on 24 Oct: season shares only.
    The home is the season's standings table (share price, change, sparkline, Sunday points); a pet
    opens as a pair (JUDGE-S1/NEAR) with candles, the season's events, a price ladder and a two-sided
    order form. There is no order book: the market maker always quotes, so the ladder lists the real
@@ -34,7 +34,7 @@ function sundayOf(week: string): number {
   return monday + 6 * 86_400_000 + 10 * 3_600_000;
 }
 
-/** Green/red, or Binance's colour-vision palette (blue/orange), remembered on this device. */
+/** Green/red, or a colour-vision palette (blue/orange), remembered on this device. */
 const PALETTES = { classic: { up: "#2ebd85", dn: "#f6465d" }, cvd: { up: "#2f80ed", dn: "#f2994a" } } as const;
 function usePalette() {
   const [name, setName] = useState<keyof typeof PALETTES>("classic");
@@ -100,7 +100,7 @@ function OrderForm({ m, o, pet, holding, fresh, onDone, exact = false, demo = fa
   const barredMe = !!wallet.account && (m.barred ?? []).includes(wallet.account);
   const blocked = barredMe || !tradable(m);
   const spendBox = useDecimal(1), sellBox = useDecimal(0), qtyBox = useDecimal(1);
-  // Binance's two buy inputs: Total (spend NEAR) or Amount (exact shares, contract upgrade 5)
+  // two buy inputs: Total (spend NEAR) or Amount (exact shares, contract upgrade 5)
   const [mode, setMode] = useState<"near" | "shares">("near");
   const byShares = exact && mode === "shares";
   const spend = spendBox.value, setSpend = spendBox.set, sell = sellBox.value, setSell = sellBox.set;
@@ -110,7 +110,7 @@ function OrderForm({ m, o, pet, holding, fresh, onDone, exact = false, demo = fa
   useEffect(() => setArmed(null), [spend, sell, o]);
   const slip = useSlippage();
   const q = pricedQ(m), b = yocto(m.b), p0 = m.prices[o] / 1e6;
-  // buy: the Uniswap quote rows from the market maker's own maths
+  // buy: the quote rows from the market maker's own maths
   const firstTrade = useFirstTrade();
   const storage = storageDue(m.id, fresh, firstTrade);
   // the contract needs at least 0.01 NEAR, and more than the storage it takes first
@@ -376,7 +376,7 @@ export function TradeClient() {
   const series = hist.map((h) => ({ at: h.at, p: h.p[o] ?? 0 }));
   const now = m.prices[o] / 1e6, start = series[0]?.p ?? now;
   const hi = Math.max(...series.map((s) => s.p)), lo = Math.min(...series.map((s) => s.p));
-  // Binance's rolling 24h ticker, from the trade log
+  // a rolling 24h ticker, from the trade log
   const dayAgo = Date.now() - 86_400_000;
   const day = series.filter((s) => s.at >= dayAgo);
   const open24 = [...series].reverse().find((s) => s.at <= dayAgo)?.p ?? series[0]?.p ?? now;

@@ -274,11 +274,27 @@ export async function onPaid(userId: number, paid: Paid): Promise<{ order: Order
       await supportRequest(userId, String(userId), `[auto] order ${o.id} (${o.product}) paid, delivery never finished`).catch(() => undefined);
       return { order: { ...o, status: "review" }, text: "Your payment arrived, but the delivery is taking longer than usual. The team will check it and make it right: either it arrives or your Stars come back." };
     }
+    // the first run died after taking this payment but before its order said "paid" (a store blip): the
+    // Stars are taken and nothing will deliver or refund them, so a person looks (5 Nov scan)
+    if (o && o.status === "open") {
+      const seen = await getDoc<{ at: number }>(`stars-paid-${charge}`).catch(() => null);
+      if (seen && Date.now() - seen.at > 120_000) {
+        await putDoc(orderKey(o.id), "misc", { ...o, status: "review", charge, error: "payment taken, order never marked paid" } satisfies Order);
+        await supportRequest(userId, String(userId), `[auto] order ${o.id} (${o.product}) paid with ${charge}, never marked paid`).catch(() => undefined);
+        return { order: { ...o, status: "review" }, text: "Your payment arrived, but the delivery is taking longer than usual. The team will check it and make it right: either it arrives or your Stars come back." };
+      }
+    }
     return { order: o, text: "" };
   }
   // `record`: write the refund onto the order; never when the order belongs to another payment
   const refund = async (why: string, record = true) => {
-    await tgApi("refundStarPayment", { user_id: userId, telegram_payment_charge_id: charge }).catch((e) => console.error("stars refund", e instanceof Error ? e.message : e));
+    const back = await tgApi("refundStarPayment", { user_id: userId, telegram_payment_charge_id: charge }).then(() => true, (e) => { console.error("stars refund", e instanceof Error ? e.message : e); return false; });
+    if (!back) {
+      // the refund itself failed: never written as refunded, so a person sends it (5 Nov scan)
+      if (o && record) await putDoc(orderKey(o.id), "misc", { ...o, status: "review", charge, error: `${why}; the refund failed` } satisfies Order);
+      await supportRequest(userId, String(userId), `[auto] refund failed for ${charge} (${why})`).catch(() => undefined);
+      return { order: o, text: `Sorry, that didn't work (${why}), and the refund didn't go through yet. The team will send your ${paid.total_amount} Stars back.` };
+    }
     if (o && record) await putDoc(orderKey(o.id), "misc", { ...o, status: "refunded", charge, error: why } satisfies Order);
     return { order: o, text: `Sorry, that didn't work (${why}). Your ${paid.total_amount} Stars are refunded.` };
   };

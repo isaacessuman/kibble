@@ -75,13 +75,13 @@ Each finding below was checked against the code before it went on this list.
   2-hour dispute window.
 - Barring owners from their pets' markets is a rule, not a guarantee: a second account can trade.
 
-## How Kibble compares
-- **Market maker:** same fixed-subsidy LMSR as Augur/Gnosis, with stricter rounding and solvency checks.
-- **Resolution:** propose → 2h dispute → final, like Polymarket/UMA; riddle markets go further with a
-  signed AI verdict checked on chain. Gaps: small bonds, admin decides disputes, duels skip the window.
-- **KLP:** deposits at best case and withdrawals at worst case is more conservative than GMX GLP or
-  Hyperliquid HLP; missing their cooldowns/lockups and Azuro's per-market exposure caps (O5, O6).
-- **Savings jar:** a per-pet ledger rather than shares (Lido/stNEAR/LiNEAR); P5 closes the fairness gap.
+## The design, part by part
+- **Market maker:** a fixed-subsidy LMSR, with strict rounding and solvency checks.
+- **Resolution:** propose → 2h dispute → final; riddle markets go further with a signed AI verdict checked on
+  chain. Gaps: small bonds, admin decides disputes, duels skip the window.
+- **KLP:** deposits at best case and withdrawals at worst case is conservative pricing; missing a
+  cooldown/lockup and per-market exposure caps (O5, O6).
+- **Savings jar:** a per-pet ledger rather than shares; P5 closes the fairness gap.
 
 ## Status (25 Oct, end of day)
 

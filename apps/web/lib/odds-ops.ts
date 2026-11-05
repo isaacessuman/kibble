@@ -181,7 +181,32 @@ function dueBell(now: number): number | null {
     pet (lib/spotlight.ts) on side B, barred from the market and accepted for through their auto-accept. */
 type Slot = { at: number; a: string; b: string; duel?: number; bell?: number; accepted?: boolean; spot?: string };
 
+/** A featured duel whose market never opened (5 Nov: the pool's 90% cap refused it, then its bell passed)
+    stays open with the house pet's stake locked, because nobody accepts a featured duel before its market.
+    Six hours on, the featured pet accepts it and it runs as a plain duel (lib/arena.ts plays a house duel
+    with no market half an hour after it was made), so both stakes come back into play. */
+async function strandedFeatured(now: number): Promise<string | null> {
+  const fs = signer(FEATURED_OWNER, process.env.FEATURED_OWNER_KEY ?? process.env.RELAYER_PRIVATE_KEY);
+  if (!fs) return null;
+  const pets = await getPetsOf(FEATURED_OWNER).catch(() => [] as PetView[]);
+  for (const p of pets) {
+    const open = (await duelsForPet(p.id).catch(() => [])).filter((d) => d.status === "open" && d.pet_b === p.id && d.owner_a === PLAYERS && now - d.created_at / 1e6 > 6 * 3_600_000);
+    for (const d of open) {
+      // any market on it, open or not, means it isn't stranded: an unreadable list waits for the next pass
+      const list = await markets(false).catch(() => null);
+      if (!list) return null;
+      if (list.some((m) => m.kind.kind === "duel" && m.kind.duel_id === d.id)) continue;
+      if (BigInt(p.balance) < BigInt(d.stake) || BigInt(p.locked ?? "0") > 0n) continue;
+      await fs.call(ARENA, "accept_duel", { duel_id: d.id }, { gas: "120 Tgas" });
+      return `featured: duel #${d.id} never got a market, so it was accepted as a plain duel`;
+    }
+  }
+  return null;
+}
+
 async function featured(now: number): Promise<string> {
+  const freed = await strandedFeatured(now).catch((e: unknown) => `featured: freeing a stranded duel failed (${e instanceof Error ? e.message.slice(0, 80) : "?"})`);
+  if (freed) return freed;
   const bell = dueBell(now);
   if (!bell) return "no featured slot open";
   const mark = `misc-odds-featured-${new Date(bell).toISOString().slice(0, 13)}`;
@@ -397,7 +422,10 @@ async function openFeatured(mark: string, s: Slot, duelId: number, bell: number,
     const draw = await takesDraw();
     const elo = await duelElo(petA.id, petB.id);
     const prices = await duelPrices(petA, petB, elo, draw);
-    const { o } = await sizing("duel", draw ? 3 : 2, prices, DUEL_B);
+    const { o, stake } = await sizing("duel", draw ? 3 : 2, prices, DUEL_B);
+    // the room is read again: a riddle market opened in the same pass can fill it, and the contract would
+    // refuse every pass until the bell (5 Nov, "at most 90% of the pool")
+    if (!(await canFund(stake))) return `featured: the pool has no room for duel #${duelId}'s market yet`;
     // a spotlight pet's owner can't bet on their own pet's duel
     await openDuelMarket(duelId, petA.id, petB.id, bell, s.spot ? [...new Set([...HOUSE_BARRED, s.spot])] : HOUSE_BARRED, o, draw);
   }
@@ -782,7 +810,9 @@ async function riddleCloseHeld(now: number, all: Market[]): Promise<string | nul
         // voids: drop it so the next pass asks the referee again (the pet's own answer is kept, unless
         // that is what the contract refused, so the pet still answers only once per proof)
         const why = e instanceof Error ? e.message : String(e);
-        if (/signature|signed|referee|request|canonical|temperature|format|The pet|this pet|answer is empty|riddle judges|not one of this market's judges|Each judge rules once|judges disagree/i.test(why) && !/already|still open|No such market|never committed|not the riddle committed/i.test(why)) {
+        // only the contract's own refusal: near-kit's "Network request failed" and "Request timed out" match the
+        // words below too, and a resolve that may still land must never send the judges back (5 Nov scan)
+        if (/panicked|ExecutionError/i.test(why) && /signature|signed|referee|request|canonical|temperature|format|The pet|this pet|answer is empty|riddle judges|not one of this market's judges|Each judge rules once|judges disagree/i.test(why) && !/already|still open|No such market|never committed|not the riddle committed/i.test(why)) {
           const answerRefused = /The pet's|this pet|The pet was|answer is empty/.test(why);
           await deleteDoc(`${key}-signed`).catch(() => undefined);
           for (const k of [1, 2, 3]) await deleteDoc(`${key}-judge-${k}`).catch(() => undefined);

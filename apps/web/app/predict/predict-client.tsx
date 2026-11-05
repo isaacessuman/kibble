@@ -119,7 +119,7 @@ function Home({ list, resolved, all, pets, onOpen }: { list: Market[]; resolved:
   );
 }
 
-/** Mine: a portfolio page (Polymarket's Portfolio, Binance's Assets): totals, every position with
+/** Mine: a portfolio page: totals, every position with
     its claim, and the full trade history. */
 function MineView({ account, connect, positions, markets, held, pets, fills, onPick, onDone }: { account: string | null; connect: () => Promise<unknown>; positions: Position[]; markets: Market[]; held: Market[]; pets: Record<string, PetMeta>; fills: Fill[]; onPick: (id: string, o: number, side?: "buy" | "sell") => void; onDone: () => void }) {
   if (!account) return (

@@ -176,7 +176,7 @@ export function roundsSplit(la: number, lb: number, personal = false): { a: numb
   return { a, b, draw };
 }
 
-/** A duel market with a Draw outcome (31 Oct, like Polymarket's Team A / Draw / Team B): opening prices for
+/** A duel market with a Draw outcome (31 Oct, Team A / Draw / Team B): opening prices for
     [pet A, pet B, draw], in ppm. The draw is the chance the duel ends with no winner under sudden death: both
     miss the same round, or both are right in all MAX_ROUNDS rounds. The winner's split is duelOpening's (the
     brains' crack rates, blended with Elo once the pets have a record). Each outcome keeps the 5% floor. */

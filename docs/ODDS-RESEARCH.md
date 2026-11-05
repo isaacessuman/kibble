@@ -1,6 +1,6 @@
 # Kibble Odds: research and design rules
 
-Research for the prediction and trading feature ("Kibble Odds"), done 24 Oct 2026 before any design or code. It covers how these markets work, how real ones have failed, what is specific to NEAR, and the rules Kibble Odds will follow. Nothing here is built yet.
+Research for the prediction and trading feature ("Kibble Odds"), done 24 Oct 2026 before any design or code. It covers how these markets work, where they tend to break, what is specific to NEAR, and the rules Kibble Odds will follow. Nothing here is built yet.
 
 **Scope agreed with Isaac:** two kinds of market on one page, payable from any chain through NEAR Intents.
 
@@ -36,7 +36,7 @@ Horse racing takes 15% to 30% off the top ([Betting USA](https://www.bettingusa.
 
 ### 1b. The tournament market uses an automated market maker (LMSR)
 
-Trading needs a price that moves and someone always willing to buy or sell. With a handful of players, an order book would sit empty, so the standard answer is an **automated market maker**. The textbook one is Hanson's **Logarithmic Market Scoring Rule** (LMSR), which Gnosis and many others use ([Gnosis LMSR primer](https://gnosis-pm-js.readthedocs.io/en/v1.3.0/lmsr-primer.html), [visual guide](https://bwuebben.github.io/lsmr_demo/)).
+Trading needs a price that moves and someone always willing to buy or sell. With a handful of players, an order book would sit empty, so the standard answer is an **automated market maker**. The textbook one is Hanson's **Logarithmic Market Scoring Rule** (LMSR) ([visual guide](https://bwuebben.github.io/lsmr_demo/)).
 
 The market keeps a count `q_i` of shares sold for each pet `i`, and one number `b` sets the market's depth.
 
@@ -52,12 +52,12 @@ What this gives Kibble:
 
 - **There is always a price, and you can always buy or sell.** Prices start equal (1/n each) and move with every trade.
 - **The house's worst case is fixed in advance: `b × ln(n)`** for n pets ([LMSR sources](https://github.com/xuy/pile/issues/2), [NeurIPS 2015](http://papers.neurips.cc/paper/5840-market-scoring-rules-act-as-opinion-pools-for-risk-averse-agents.pdf)). With 8 pets and b = 0.5 NEAR, the treasury can lose at most 0.5 × ln 8 ≈ **1.04 NEAR** per week, whatever traders do. That is the cost of having a market at all, and it is paid only if the crowd turns out to be right.
-- A smaller `b` makes prices jumpier and the worst case smaller; a larger `b` makes the market deeper and the worst case bigger ([Zeitgeist](https://medium.com/zeitgeistseer/introducing-zeitgeists-rikiddo-scoring-rule-89c8222e31c)).
+- A smaller `b` makes prices jumpier and the worst case smaller; a larger `b` makes the market deeper and the worst case bigger.
 
 Why not the alternatives:
 
-- **An order book** (Polymarket's main engine) needs many active traders. Kibble has a dozen pets.
-- **A constant-product pool** (Gnosis FPMM / Omen) is the modern default, but selling needs an iterative solver, and its liquidity providers lose most of their value as the market nears its end ([Paradigm pm-AMM](https://www.paradigm.xyz/writing/pm-amm)). LMSR has closed-form buy and sell, and no outside liquidity providers, because the treasury's fixed subsidy is the only "LP".
+- **An order book** needs many active traders. Kibble has a dozen pets.
+- **A constant-product pool** (FPMM) is common, but selling needs an iterative solver, and its liquidity providers lose most of their value as the market nears its end. LMSR has closed-form buy and sell, and no outside liquidity providers, because the treasury's fixed subsidy is the only "LP".
 
 ---
 
@@ -71,7 +71,7 @@ How a duel is decided today (`apps/web/lib/arena.ts`, `contracts/arena/src/lib.r
 
 So the result a market pays out on is **written by Kibble's server**. That is the honest trust point. The same is true of the tournament, which the app runs and pays through `award`.
 
-How real markets failed here: in March 2025, Polymarket's $7M market on a Ukraine minerals deal resolved "Yes" with no deal signed, after a large UMA token holder reportedly cast about 25% of the dispute vote. Polymarket did not refund ([The Defiant](https://thedefiant.io/news/defi/polymarket-s-usd7m-ukraine-mineral-deal-debacle-traced-to-oracle-whale), [Yahoo Finance](https://finance.yahoo.com/news/polymarket-faces-backlash-7m-ukraine-010306627.html), [OddsShopper on UMA disputes](https://www.oddsshopper.com/articles/prediction-markets/uma-oracle-polymarket-disputes)). The lesson: **whoever writes the result is the market**, so their power must be narrow, visible and checkable.
+How markets fail here: a market settled by a token-holder vote can pay out on an event that never happened when one large holder carries a big share of the dispute vote, and traders on the wrong side of that call have no refund. The lesson: **whoever writes the result is the market**, so their power must be narrow, visible and checkable.
 
 Rules for Kibble Odds:
 
@@ -152,7 +152,7 @@ From NEAR's own security docs and the Kibble contracts:
 
 ## 7. Legal
 
-Real-money prediction markets are contested law. In the US the CFTC is suing nine states over event contracts, and courts disagree: the Third Circuit sided with Kalshi, while the Ninth and Sixth went the other way, the Sixth on 25 Sep 2026 ([CNBC](https://www.cnbc.com/2026/09/25/appeals-court-rules-states-can-regulate-sports-prediction-markets.html), [DLA Piper](https://www.dlapiper.com/en-us/insights/publications/2026/09/legal-status-at-odds-tracking-developments-in-prediction-markets-and-sports-betting), [Holland & Knight](https://www.hklaw.com/en/insights/publications/2026/02/prediction-markets-at-a-crossroads-the-continued-jurisdictional-battle), [Rotowire timeline](https://www.rotowire.com/prediction-markets/legal-timeline)). Most other countries treat betting on outcomes as gambling, which needs a licence. This research found nothing specific on the UK, Ghana or Nigeria, so those are unverified. This is not legal advice.
+Real-money prediction markets are contested law. In the US the CFTC is suing nine states over event contracts, and courts disagree: the Third Circuit sided with an event-contract exchange, while the Ninth and Sixth went the other way, the Sixth on 25 Sep 2026 ([CNBC](https://www.cnbc.com/2026/09/25/appeals-court-rules-states-can-regulate-sports-prediction-markets.html), [DLA Piper](https://www.dlapiper.com/en-us/insights/publications/2026/09/legal-status-at-odds-tracking-developments-in-prediction-markets-and-sports-betting), [Holland & Knight](https://www.hklaw.com/en/insights/publications/2026/02/prediction-markets-at-a-crossroads-the-continued-jurisdictional-battle), [Rotowire timeline](https://www.rotowire.com/prediction-markets/legal-timeline)). Most other countries treat betting on outcomes as gambling, which needs a licence. This research found nothing specific on the UK, Ghana or Nigeria, so those are unverified. This is not legal advice.
 
 What Kibble does about it:
 
@@ -175,44 +175,44 @@ What Kibble does about it:
 
 ## 9. Sources
 
-Mechanisms: [Parimutuel betting (Wikipedia)](https://en.wikipedia.org/wiki/Parimutuel_betting) · [Betting USA](https://www.bettingusa.com/racing/pari-mutuel/) · [Covers](https://www.covers.com/horse-racing/pari-mutuel-betting-guide) · [Gnosis LMSR primer](https://gnosis-pm-js.readthedocs.io/en/v1.3.0/lmsr-primer.html) · [LMSR visual guide](https://bwuebben.github.io/lsmr_demo/) · [LMSR demo issue (xuy/pile)](https://github.com/xuy/pile/issues/2) · [Gensyn on LMSR](https://blog.gensyn.ai/lmsr-logarithmic-market-scoring-rule/) · [Zeitgeist Rikiddo](https://medium.com/zeitgeistseer/introducing-zeitgeists-rikiddo-scoring-rule-89c8222e31c) · [NeurIPS 2015, market scoring rules](http://papers.neurips.cc/paper/5840-market-scoring-rules-act-as-opinion-pools-for-risk-averse-agents.pdf) · [Uniform-loss AMM (arXiv)](https://arxiv.org/html/2607.17428) · [Paradigm pm-AMM](https://www.paradigm.xyz/writing/pm-amm) · [Comparing market structures (arXiv)](https://arxiv.org/pdf/1009.1446)
+Mechanisms: [Parimutuel betting (Wikipedia)](https://en.wikipedia.org/wiki/Parimutuel_betting) · [Betting USA](https://www.bettingusa.com/racing/pari-mutuel/) · [Covers](https://www.covers.com/horse-racing/pari-mutuel-betting-guide) · [LMSR visual guide](https://bwuebben.github.io/lsmr_demo/) · [LMSR demo issue (xuy/pile)](https://github.com/xuy/pile/issues/2) · [NeurIPS 2015, market scoring rules](http://papers.neurips.cc/paper/5840-market-scoring-rules-act-as-opinion-pools-for-risk-averse-agents.pdf) · [Uniform-loss AMM (arXiv)](https://arxiv.org/html/2607.17428) · [Comparing market structures (arXiv)](https://arxiv.org/pdf/1009.1446)
 
-Failures and manipulation: [The Defiant](https://thedefiant.io/news/defi/polymarket-s-usd7m-ukraine-mineral-deal-debacle-traced-to-oracle-whale) · [Yahoo Finance](https://finance.yahoo.com/news/polymarket-faces-backlash-7m-ukraine-010306627.html) · [OddsShopper](https://www.oddsshopper.com/articles/prediction-markets/uma-oracle-polymarket-disputes) · [Orochi](https://orochi.network/blog/oracle-manipulation-in-polymarket-2025) · [Event-linked market manipulation](https://www.researchgate.net/publication/404740040_Manipulation_Insider_Information_and_Regulation_in_Leveraged_Event-Linked_Markets) · [ECGI working paper](https://www.ecgi.global/publications/working-papers/different-markets-different-regulatory-priorities-insider-trading) · [Newswise](https://www.newswise.com/articles/what-effects-could-insider-trading-have-on-prediction-markets) · [Settlement manipulation (arXiv)](https://arxiv.org/html/2606.31675v1) · [Precision-loss exploits](https://dev.to/antfarm-tech/precision-loss-and-rounding-exploits-in-financial-smart-contracts-4c93) · [Olympix post-mortems](https://olympix.security/resources/exploits) · [TokenToolHub](https://tokentoolhub.com/smart-contract-risks-re-entrancy-oracles-upgrades/)
+Manipulation: [Event-linked market manipulation](https://www.researchgate.net/publication/404740040_Manipulation_Insider_Information_and_Regulation_in_Leveraged_Event-Linked_Markets) · [ECGI working paper](https://www.ecgi.global/publications/working-papers/different-markets-different-regulatory-priorities-insider-trading) · [Newswise](https://www.newswise.com/articles/what-effects-could-insider-trading-have-on-prediction-markets) · [Settlement manipulation (arXiv)](https://arxiv.org/html/2606.31675v1) · [Precision-loss exploits](https://dev.to/antfarm-tech/precision-loss-and-rounding-exploits-in-financial-smart-contracts-4c93) · [Olympix post-mortems](https://olympix.security/resources/exploits) · [TokenToolHub](https://tokentoolhub.com/smart-contract-risks-re-entrancy-oracles-upgrades/)
 
-NEAR: [Callbacks can fail](https://docs.near.org/smart-contracts/security/cross-contract-calls/callback-failures) · [Do not panic in callbacks](https://docs.near.org/smart-contracts/security/cross-contract-calls/callback-panics) · [Reentrancy](https://docs.near.org/smart-contracts/security/reentrancy) · [Security checklist](https://docs.near.org/smart-contracts/security/checklist) · [Sigma Prime on NEAR calls](https://sigmaprime.io/blog/near-sharding-cross-contract-calls/) · [Flux on NEAR (The Block)](https://www.theblock.co/linked/44552/flux-now-enables-users-to-create-their-own-markets-that-bet-on-anything)
+NEAR: [Callbacks can fail](https://docs.near.org/smart-contracts/security/cross-contract-calls/callback-failures) · [Do not panic in callbacks](https://docs.near.org/smart-contracts/security/cross-contract-calls/callback-panics) · [Reentrancy](https://docs.near.org/smart-contracts/security/reentrancy) · [Security checklist](https://docs.near.org/smart-contracts/security/checklist) · [Sigma Prime on NEAR calls](https://sigmaprime.io/blog/near-sharding-cross-contract-calls/)
 
 Legal: [CNBC, 25 Sep 2026](https://www.cnbc.com/2026/09/25/appeals-court-rules-states-can-regulate-sports-prediction-markets.html) · [DLA Piper](https://www.dlapiper.com/en-us/insights/publications/2026/09/legal-status-at-odds-tracking-developments-in-prediction-markets-and-sports-betting) · [Holland & Knight](https://www.hklaw.com/en/insights/publications/2026/02/prediction-markets-at-a-crossroads-the-continued-jurisdictional-battle) · [Norton Rose Fulbright](https://www.nortonrosefulbright.com/en-us/knowledge/publications/ad8a494a/prediction-markets-at-a-crossroads-preemption-enforcement-and-rulemaking) · [Rotowire timeline](https://www.rotowire.com/prediction-markets/legal-timeline)
 
-## 10. What the leading markets do, and what Kibble adopts (24 Oct)
+## 10. Design review of Kibble Odds, and what changes (24 Oct)
 
-This section is a study of Polymarket (docs, CTF/neg-risk/UMA adapter code, help centre), Kalshi (API, CFTC filings, help centre), Manifold (source and FAQ), Gnosis FPMM, Reality.eth, Augur v2, Flux on NEAR, Azuro, Drift BET, Limitless and Myriad. Two research passes, sources inline below.
+A second pass over the design above: what already holds up, what the app and the contract should add, and what Kibble deliberately leaves out.
 
-### Already the same as the leaders
-- **One n-outcome LMSR per question.** Prices sum to exactly 1, so it needs none of Polymarket's neg-risk adapter or Manifold's multi-choice arbitrage. Those exist because they price each answer separately ([Polymarket neg-risk](https://docs.polymarket.com/developers/neg-risk/overview), [Manifold arbitrage](https://raw.githubusercontent.com/manifoldmarkets/manifold/main/common/src/calculate-cpmm-arbitrage.ts)).
-- **Duels resolve from a contract record with no human step.** Polymarket's Chainlink markets and Augur Turbo work the same way.
-- **The riddle is committed before the answer.** Its hash is sealed on chain at the bell, which is commit-reveal as used by Reality.eth.
-- **Void refunds the cost basis**, as Manifold's N/A does.
+### Already in place
+- **One n-outcome LMSR per question.** Prices sum to exactly 1, so no extra machinery is needed to keep separately priced answers consistent with each other.
+- **Duels resolve from a contract record with no human step.**
+- **The riddle is committed before the answer.** Its hash is sealed on chain at the bell (commit-reveal).
+- **Void refunds the cost basis.**
 - **Stale markets void automatically.**
-- **Trading stops at the event.** Polymarket clears sports books at kickoff.
-- **The people who decide the result can't trade**, the same rule as Polymarket's 2026 integrity rules.
+- **Trading stops at the event.**
+- **The people who decide the result can't trade.**
 
-### Adopt: app only (no deploy)
-1. **A rules block per market, in the Kalshi/Polymarket format.**
+### Add: app only (no deploy)
+1. **A rules block per market.**
    - "This market resolves Yes if …"
    - The resolution source: the arena contract and duel id, or the sealed riddle.
    - Close time and latest resolution time.
    - What happens if the source is unavailable (void, with refunds).
    - The resolver account, linked to the explorer.
    - "The rules decide, not the title."
-2. **A lifecycle timeline and status chip**: Open → Closed → Settling → Resolved, or Void → Claim. Kalshi shows open/close/expected/latest times, Manifold shows Open/Closed/Resolved.
+2. **A lifecycle timeline and status chip**: Open → Closed → Settling → Resolved, or Void → Claim, with the open, close, expected and latest times.
 3. **A fuller ticket and a position panel.**
-   - Ticket: the fee line, cost, "to win", new probability (Manifold and Kalshi tickets).
-   - Positions: average price, value now and P&L (Polymarket's portfolio).
+   - Ticket: the fee line, cost, "to win", new probability.
+   - Positions: average price, value now and P&L.
 4. **Verify the seal**: a button that hashes the revealed riddle in the browser and compares it with the hash on chain.
 5. **Activity and series.**
    - An activity feed of trades on Predict.
    - Chart ranges up to 1W and ALL.
-   - A "Riddle of the day" series page with past results (Kalshi's daily series).
+   - A "Riddle of the day" series page with past results.
 6. **A published integrity page**:
    - who can't trade;
    - how results are decided;
@@ -220,80 +220,76 @@ This section is a study of Polymarket (docs, CTF/neg-risk/UMA adapter code, help
    - 18+ and "only where legal";
    - what the house can lose (b·ln n for each market).
 
-### Adopt: one contract upgrade
-1. **Propose, then finalise, for house-resolved markets** (riddle, Sunday, season). Polymarket uses UMA's 2-hour challenge and Kalshi a determination-to-settlement gap.
+### Add: one contract upgrade
+1. **Propose, then finalise, for house-resolved markets** (riddle, Sunday, season).
    - The brain *proposes* the outcome, and claims unlock after a 2-hour window.
    - During the window anyone can *flag* it, with a small bond refunded if the flag is upheld.
-   - A flagged market waits for the admin, as Polymarket's `resolveManually` does after its safety period.
+   - A flagged market waits for the admin.
    - Duel markets keep resolving straight from the arena.
-2. **Fees on the Kalshi/Polymarket curve**: fee per share = rate · p · (1 − p).
+2. **Fees shaped by the price**: fee per share = rate · p · (1 − p), highest at even odds and shrinking toward certainty.
    - It is still split 1% house / 1% pet.
    - At rate 0.04 it matches today's 2% at even odds; a 90¢ favourite pays 0.4% of the stake, a 10¢ longshot 3.6%.
    - On any share the fee is at most 1% of what the share pays out.
-3. **An on-chain clarification log** (Polymarket's bulletin board): an append-only note per market, which can never change the question. Trading pauses briefly when a note is added.
-4. **No claim deadline** (Polymarket has none). Today `sweep` can take unclaimed winnings after 90 days. Either remove it or extend it to a year and show the date on every claim.
+3. **An on-chain clarification log**: an append-only note per market, which can never change the question. Trading pauses briefly when a note is added.
+4. **No claim deadline.** Today `sweep` can take unclaimed winnings after 90 days. Either remove it or extend it to a year and show the date on every claim.
 
 ### Not adopted, and why
-- **An order book with limit orders and order types** (Polymarket, Kalshi, Limitless). Kibble has no counterparties to match. The market maker always quotes, and min-shares or min-NEAR slippage limits do the job of FOK/FAK.
+- **An order book with limit orders and order types.** Kibble has no counterparties to match. The market maker always quotes, and min-shares or min-NEAR slippage limits do the job of fill-or-kill orders.
 - **Liquidity rewards and maker rebates.** The house is the only maker.
-- **Neg-risk, split/merge, complete sets.** These solve a problem LMSR doesn't have.
-- **UMA votes, Augur forks, Reality.eth bond escalation.** They take days, need a token or an outside arbitrator, and the UMA vote was attacked in March 2025. A house market's honest equivalent is the propose-then-finalise window above.
+- **Split/merge and complete sets.** These solve a problem LMSR doesn't have.
+- **Token votes, forks and bond escalation for disputes.** They take days, need a token or an outside arbitrator, and a token vote can be captured by one large holder. A house market's honest equivalent is the propose-then-finalise window above.
 - **Position caps.** Isaac's decision is no limits. The house's risk is bounded by b·ln n per market instead.
 - **LS-LMSR (depth that grows with volume).** A later option if fixed b proves too shallow for busy markets.
 
-## 11. What the leading trading platforms do, and what Kibble Trade adopts (24 Oct)
+## 11. Design review of Kibble Trade, and what changes (24 Oct)
 
-Two research passes on primary sources:
-- **Centralised exchanges:** Binance Spot (API docs: filters, klines, 24h ticker, the 2026 Price Range Execution Rule), Coinbase Advanced, Kraken Pro and Robinhood (crypto and event contracts).
-- **On-chain trading:** Uniswap's open-source interface (slippage, price-impact thresholds, error copy, quote polling), Hyperliquid (positions, P&L definitions, data streams), Jupiter, Rhea on NEAR (slippage UI, wallet redirects, its April 2026 slippage-check exploit), and TradingView Lightweight Charts v5.
-
-Our Trade page is one always-quoting LMSR per season with about 12 outcome shares, low volume and wallet-signed trades. So what transfers is market data, the order ticket, safety, charts and portfolio. Order books do not transfer.
+Our Trade page is one always-quoting LMSR per season with about 12 outcome shares, low volume and wallet-signed trades. So what matters is market data, the order ticket, safety, charts and portfolio. Order books do not apply.
 
 ### Already in place
-- Binance's layout: ticker, ladder in place of the book, chart, two-sided order form, pairs list, trade tape and holdings.
-- Spend NEAR / sell shares fields, which are Binance's `quoteOrderQty` and `quantity`.
-- Min-shares and min-NEAR guards, which are Robinhood's collar and Uniswap's `amountOutMinimum`. They are single-step, so the Rhea multi-hop bug can't happen here.
-- A p(1−p) fee shape. Robinhood's event contracts use the same.
-- Prices read as probabilities, and a share pays 1 NEAR, as on Robinhood.
+- The layout: ticker, ladder in place of the book, chart, two-sided order form, pairs list, trade tape and holdings.
+- Two inputs on the order form: spend an amount of NEAR, or sell a number of shares.
+- Min-shares and min-NEAR guards. They are single-step, so there is no multi-hop path where a slippage check could be skipped.
+- A p(1−p) fee shape.
+- Prices read as probabilities, and a share pays 1 NEAR.
 
-### Adopt: app only
-1. **A real chart (TradingView Lightweight Charts v5.2.1, Apache-2.0, about 62 KB gzipped, as Uniswap uses).**
+### Add: app only
+1. **A real chart (TradingView Lightweight Charts v5.2.1, Apache-2.0, about 62 KB gzipped).**
    - Candles with a volume histogram in the bottom 30%.
    - A crosshair legend showing O/H/L/C/Vol.
    - The price scale pinned to 0–1 at three decimals, and a last-price line.
    - **Season event markers on the bars** ("Won Sunday", "lost in round 2").
    - With few trades, a step line of the last price with a marker on each trade, because one-trade candles look broken. Candles appear once a timeframe has enough trades.
-   - The live candle marked open, as Kraken's "not committed" candle is.
+   - The live candle marked as still open.
    - TradingView attribution, which the licence requires.
-2. **Uniswap's quote block in the order form.**
+2. **A quote block in the order form.**
    - Rows: You pay, You receive (est.), *Receive at least*, Avg price, Price after, *Price impact*, Fee, *Max slippage*, Pays if it tops the season.
-   - Uniswap's tooltip text for "Receive at least".
-3. **Slippage settings.** Auto (about 0.5–1%) plus 0.5%, 1% and 3% presets, remembered on the device, with a warning above Auto. Rhea defaults to 0.5%; we hard-code 3% today.
+   - A tooltip explaining "Receive at least".
+3. **Slippage settings.** Auto (about 0.5–1%) plus 0.5%, 1% and 3% presets, remembered on the device, with a warning above Auto. We hard-code 3% today.
 4. **Price-impact safety.**
    - A "Large price difference" warning from 5%.
-   - At 10% or more, a "Trade anyway" confirm step (Uniswap thresholds; Kraken's fat-finger confirm starts at 3%).
-5. **Uniswap's transaction states and plain-language errors.**
+   - At 10% or more, a "Trade anyway" confirm step.
+5. **Transaction states and plain-language errors.**
    - The sequence Review → Confirm in your wallet → Pending → a toast with an explorer link.
    - A wallet rejection is neutral ("Transaction rejected"), not an error.
    - "Price moved; nothing was traded, your NEAR stayed with you" when the guard trips, with a fresh quote.
    - A recent-activity list.
 6. **Quote freshness.** Re-quote locally from the contract's q values every 1–2 seconds at a slightly random interval, and show "Quote updated" when the minimum received changes during review.
-7. **Binance ticker fields.** Last price, 24h change and %, 24h high and low, 24h volume in shares and NEAR, and trade count, labelled "24h rolling". Season change stays alongside.
-8. **Hyperliquid/Binance positions.**
-   - Shares, average entry (fees included, as Coinbase does), current price, value, unrealised P&L and %, realised P&L, "pays if it wins".
+7. **Ticker fields.** Last price, 24h change and %, 24h high and low, 24h volume in shares and NEAR, and trade count, labelled "24h rolling". Season change stays alongside.
+8. **Positions.**
+   - Shares, average entry (fees included), current price, value, unrealised P&L and %, realised P&L, "pays if it wins".
    - One-click "Sell all" with a partial slider.
-9. **Ladder clarity.** Label it "Market-maker quote after buying/selling N NEAR" and add Binance's Amount/Cumulative toggle.
+9. **Ladder clarity.** Label it "Market-maker quote after buying/selling N NEAR" and add an Amount/Cumulative toggle.
 10. **Professional touches.**
-    - A colour-blind palette toggle (Binance's blue/orange).
+    - A colour-blind palette toggle (blue/orange).
     - Tabular digits throughout.
-    - Cmd/Ctrl+Enter to submit (Kraken).
+    - Cmd/Ctrl+Enter to submit.
     - A favourites star on pairs.
     - A NEAR Intents status stepper using the 1Click states.
-11. **Price alerts over Telegram** (Binance's alerts): "tell me when Judge crosses 50%". This reuses the hunger-ping bot and the hourly check.
+11. **Price alerts over Telegram**: "tell me when Judge crosses 50%". This reuses the hunger-ping bot and the hourly check.
 
-### Adopt: contract (one small upgrade)
-1. **Your fills on chain.** A per-account trade log (time, outcome, side, shares, NEAR, fee) with a `fills_of(account)` view. It feeds the trade history, realised P&L and a CSV export, as Binance's Trade History does. Today the trade log records no trader.
-2. **Buy an exact number of shares** (`buy_shares(market, outcome, shares, max_cost)`, refunding the change). This is Binance's `quantity` order alongside our spend-NEAR order.
+### Add: contract (one small upgrade)
+1. **Your fills on chain.** A per-account trade log (time, outcome, side, shares, NEAR, fee) with a `fills_of(account)` view. It feeds the trade history, realised P&L and a CSV export. Today the trade log records no trader.
+2. **Buy an exact number of shares** (`buy_shares(market, outcome, shares, max_cost)`, refunding the change), alongside our spend-NEAR order.
 
 ### Not adopted, and why
 - **Limit, stop, OCO, post-only, TWAP, TP/SL orders and self-trade prevention.** Nothing rests on a book; the market maker always quotes. A "sell above X" would need a keeper.

@@ -28,7 +28,7 @@ export default async function Hire() {
     .map((p) => ({
       id: p.id, name: p.name, level: p.level, asleep: p.mood === "asleep",
       img: tinted(cutoutFor(p.species, outfitSlug(p.looks ?? {}, shownItem(p.outfit))), p.species, p.palette),
-      model: modelFor(p.level).split("/").pop()!.replace(/-A3B-FP8$/, ""), big: p.level >= 5, done: done?.[p.id] ?? 0,
+      model: modelFor(p.level).split("/").pop()!.replace(/-A3B-FP8$/, ""), big: p.level >= 5, done: done?.[`p${p.id}`] ?? done?.[p.id] ?? 0,
     }))
     .sort((a, b) => Number(a.asleep) - Number(b.asleep) || b.done - a.done || b.level - a.level);
   const kinds: HireKind[] = JOB_KINDS.map((k) => ({ id: k.id, label: k.label, blurb: k.blurb, example: k.example }));

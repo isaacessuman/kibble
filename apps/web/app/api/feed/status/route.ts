@@ -54,9 +54,21 @@ export async function GET(req: Request) {
       const outYocto = BigInt(String(d.amountOut ?? "0"));
       const terms = view && quoted?.level ? feedTierTerms(outYocto, quoted.level, view.level, await feedFeeBps().catch(() => 200)) : null;
       const messages = !view ? 0 : terms ? terms.messages : Math.min(50, Number(outYocto / paidMessageYocto(view.level)));
-      if (messages >= 1 && (await claimMatches({ claim: quoted?.claim }, req.headers.get("x-claim"))) && (await insertDoc(key, "talk", { petId, messages, at: Date.now() }))) {
+      const sid = `i${depositAddress.slice(2, 16)}`;
+      const claimed = messages >= 1 && (await claimMatches({ claim: quoted?.claim }, req.headers.get("x-claim")));
+      // the same browser asking again (an answer that never reached it): the session it was given, never a fresh one
+      if (claimed && !(await insertDoc(key, "talk", { petId, messages, at: Date.now() }))) {
+        const granted = await getDoc<{ petId?: string; messages?: number }>(key).catch(() => null);
+        if (granted?.petId === petId && (granted.messages ?? 0) >= 1) {
+          await insertDoc(`talk-${sid}`, "talk", { remaining: granted.messages, paid: terms ? terms.paid : visitorMessageNear(view?.level ?? 1) }).catch(() => false);
+          const left = await getDoc<{ remaining?: number }>(`talk-${sid}`).catch(() => null);
+          if (left) {
+            const token = issueToken({ petId, accountId: `intents:${depositAddress.slice(0, 10)}`, kind: "paid", sid, exp: Date.now() + 7 * 24 * 60 * 60 * 1000 });
+            return NextResponse.json({ ...s, talk: { token, messages: left.remaining ?? 0 } }, { headers: NO_STORE });
+          }
+        }
+      } else if (claimed) {
         {
-          const sid = `i${depositAddress.slice(2, 16)}`;
           // the price paid is kept, as paidSession does: without it a pet whose price rises later is charged
           // its bigger thought for one credit a message
           await putDoc(`talk-${sid}`, "talk", { remaining: messages, paid: terms ? terms.paid : visitorMessageNear(view?.level ?? 1) });

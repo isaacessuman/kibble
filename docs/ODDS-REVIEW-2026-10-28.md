@@ -1,7 +1,7 @@
-# Kibble Odds review: Predict, Trade, Earn against industry standards (28 Oct 2026)
+# Kibble Odds review: Predict, Trade, Earn (28 Oct 2026)
 
 Four reviews ran side by side:
-- an industry comparison (Polymarket, Kalshi, Augur, Manifold, Gnosis/Omen, Azuro, Overtime, GMX, Hyperliquid);
+- a design review of market making, fees, resolution, disputes, voids, the backer pool and insider controls;
 - a forensic pass on each of Predict, Trade and Earn.
 
 Everything was read-only on chain. Findings were checked against the code and live state before anything was changed.
@@ -13,21 +13,21 @@ Everything was read-only on chain. Findings were checked against the code and li
 
 The problems were about presentation, fairness and trust: numbers or rules that told users something untrue, and a few rules a user or insider could game.
 
-## How Kibble compares
+## Kibble's design, area by area
 
-| Area | Industry | Kibble | Verdict |
-|---|---|---|---|
-| Market making | Order books (Polymarket, Kalshi), CPMM (Manifold), LMSR (Gnosis) | One LMSR per market, always quoting, slippage limits, impact warnings | Different, fine |
-| Fees | Kalshi 0.07·p(1−p); Polymarket category rates × p(1−p) | 0.06·p(1−p); half to the pet, half to the house (80% backers, 20% Kibble) | Same level |
-| Resolution | UMA optimistic oracle and vote (Polymarket); rulebook (Kalshi); REP (Augur) | Riddle and Sunday: an enclave-signed pet answer and referee verdict, checked byte for byte by the contract. Duels: written by Kibble's brain | Ahead for signed markets, behind for duels |
-| Disputes | UMA bond about $750, 2 h, escalation | Bond 0.1–1 NEAR, 2 h (a day for big results), admin rules | Cheaper to dispute; one adjudicator |
-| Void | Augur "Invalid"; Manifold N/A | Cost-basis refunds, pro rata (can't be farmed); anyone can void a stale market | Ahead |
-| LP / house pool | GMX GLP min/max pricing; Overtime rounds; Azuro free-liquidity exits | Deposits at best case, withdrawals at worst case, caps 40% per market and 90% total | Pricing ahead; no exit queue |
-| Insider controls | Identity checks and surveillance (Kalshi) | Contract bars owners, brain and admin; pinned model so owners can't throw signed markets | Better on outcome steering; operator foresight disclosed |
-| Admin powers | Regulated custody, DVM | Full-access key, pause, void, settle disputes | Weaker; disclosed on Rules and Earn |
-| Responsible gambling | Identity checks, geofencing, limits | Notice only | Fine for a hackathon, not for a public launch |
+| Area | Kibble | Assessment |
+|---|---|---|
+| Market making | One LMSR per market, always quoting, slippage limits, impact warnings | Right for thin markets: no order book to fill |
+| Fees | 0.06·p(1−p); half to the pet, half to the house (80% backers, 20% Kibble) | Highest at even odds, shrinking toward certainty |
+| Resolution | Riddle and Sunday: an enclave-signed pet answer and referee verdict, checked byte for byte by the contract. Duels: written by Kibble's brain | Strong for signed markets, weaker for duels |
+| Disputes | Bond 0.1–1 NEAR, 2 h (a day for big results), admin rules | Cheap to dispute; one adjudicator |
+| Void | Cost-basis refunds, pro rata (can't be farmed); anyone can void a stale market | Strong |
+| LP / house pool | Deposits at best case, withdrawals at worst case, caps 40% per market and 90% total | Conservative pricing; no exit queue |
+| Insider controls | Contract bars owners, brain and admin; pinned model so owners can't throw signed markets | Strong on outcome steering; operator foresight disclosed |
+| Admin powers | Full-access key, pause, void, settle disputes | Weak point; disclosed on Rules and Earn |
+| Responsible gambling | Notice only | Fine for a hackathon, not for a public launch |
 
-**Ahead of the industry:**
+**Strengths:**
 - contract-checked AI verdicts, with a seal before trading and a check in the browser;
 - owners can't throw signed markets;
 - the house's worst case is capped per market;
@@ -74,7 +74,7 @@ The problems were about presentation, fairness and trust: numbers or rules that 
 1. **W44 (#14, Sunday 1 Nov) opened at an even 8% each.** By Kibble's own measured model Judge is about 41% and four pets are under 1%. It has 0 trades, so voiding it costs nobody anything; the server then reopens it at measured odds. Admin action.
 2. **The operator can know signed results early.** Riddles are drawn and stored by Kibble's server, and the model answers at temperature 0. This is disclosed on the Rules page. A full fix commits a riddle list before the open and picks with on-chain randomness after the close.
 3. **Backer-pool pricing can be pushed for an hour.** Fixed 28 Oct (evening): deposits and withdrawals now price at the worse of now and the bounds averaged over about an hour, so a momentary push costs a withdrawing backer almost nothing (test: −4.7% before, under 0.2% after). Needs the odds deploy.
-4. **No withdrawal queue or rounds** (Overtime/Azuro style).
+4. **No withdrawal queue or rounds** (backers can't be made to wait until open markets end).
 5. **Duels aren't enclave-signed** like riddles. Disclosed.
 6. **Admin powers** (pause, void, settle disputes, upgrade key). Kept by decision and disclosed.
 7. **Smaller items:**

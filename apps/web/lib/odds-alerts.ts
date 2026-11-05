@@ -3,7 +3,7 @@ import { chatOf, chatOrNew, saveChat, sendTelegram, subscriptions, type ChatAler
 import { getPetView } from "./near";
 import type { Market } from "./odds";
 
-/* Price alerts, after Binance's: "tell me when Judge crosses 50%". Set from the Trade page through
+/* Price alerts: "tell me when Judge crosses 50%". Set from the Trade page through
    a Telegram deep link (start=a_<market>_<outcome>_<u|d>_<percent>), checked by the hourly check,
    sent once, then removed. At most ten per chat, kept on the chat's own record. */
 

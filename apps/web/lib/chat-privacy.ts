@@ -9,8 +9,11 @@ import type { PetMemory } from "./store";
 type Turn = PetMemory["messages"][number];
 const PUBLIC_EVENT = /^\[(You bump into|You visited|You drop|[^\]]*says, bumping)/;
 
-/** Whether a turn is the town talking (public), as opposed to a person (private). */
-export const isGameLine = (m: Turn) => m.role === "user" && PUBLIC_EVENT.test(m.content);
+/** Whether a turn is the town talking (public), as opposed to a person (private). The words alone aren't
+    enough: an owner who types "[You visited the bank] …" would publish a reply made with the private
+    context (5 Nov scan). A turn that says who spoke must come from the town or another pet; turns from
+    before `from` was kept are judged by their words, as they were. */
+export const isGameLine = (m: Turn) => m.role === "user" && PUBLIC_EVENT.test(m.content) && (m.from === undefined || m.from === "town" || m.from === "pet");
 
 /** The turns anyone may read: game lines and the pet's reply to each, nothing a person said. */
 export function publicTurns(messages: Turn[]): Turn[] {

@@ -53,20 +53,20 @@ const MIN_TRADE: u128 = 10_000_000_000_000_000_000_000; // 0.01 NEAR
 /// on the account as the storage it pays for; it is never booked as treasury.
 const POSITION_STORAGE: u128 = 2_000_000_000_000_000_000_000; // 0.002 NEAR (before upgrade 7)
 const POSITION_STORAGE_V7: u128 = 6_000_000_000_000_000_000_000; // 0.006 NEAR
-/// Fees follow Kalshi and Polymarket: per share, rate × p × (1 − p). As a share of the money that
-/// changes hands that is rate × (1 − p): 3% at even odds (Kalshi charges about 3.5%), less on
+/// Fees: per share, rate × p × (1 − p), highest at even odds and shrinking toward certainty. As a share
+/// of the money that changes hands that is rate × (1 − p): 3% at even odds, less on
 /// favourites, more on long shots, never more than 1.5% of what a share can pay. Half to the pet,
 /// half to the house (the pool's backers, less PROTOCOL_CUT_BPS for the treasury).
 const FEE_RATE_BPS: u128 = 600;
 /// Of the house's half of a resolved market's fees, Kibble keeps this share for its treasury and the
-/// pool's backers get the rest (26 Oct revenue review; GMX sends 30% of fees to its own stakers).
+/// pool's backers get the rest (26 Oct revenue review).
 /// Kibble's share of the house's half of every fee (28 Oct: 50%, it was 20%); the rest goes to the pool's
 /// backers. Referral rewards come out of this share, never out of the backers' or the pets'.
 pub(crate) const PROTOCOL_CUT_BPS: u128 = 5_000;
 const BPS: u128 = 10_000;
 /// House-settled markets (riddle, Sunday, season): the brain proposes, anyone may flag within this
-/// window with a bond, and an unflagged proposal becomes final after it (Polymarket's UMA flow,
-/// without the token vote). Duels settle straight from the arena and skip it.
+/// window with a bond, and an unflagged proposal becomes final after it (an optimistic challenge
+/// window, with no token vote). Duels settle straight from the arena and skip it.
 const CHALLENGE_NS: u64 = 2 * 3_600_000_000_000;
 /// A proposal on a market whose house stake is more than a tenth of the pool's value waits a day
 /// instead (the 26 Oct audit, O9): a large result gets time for the admin and backers to look at it.
@@ -85,7 +85,7 @@ const MIN_LIFETIME_NS: u64 = 3_600_000_000_000;
 const SEAL_WINDOW_NS: u64 = 2 * 3_600_000_000_000;
 /// Ended markets' trade logs can be pruned by anyone this long after the close (O14).
 const PRUNE_AFTER_NS: u64 = 30 * NS_DAY;
-/// Trading pauses this long after a clarification is posted (Polymarket clears its book on one).
+/// Trading pauses this long after a clarification is posted, so nobody trades on the old reading.
 const NOTE_PAUSE_NS: u64 = 10 * 60_000_000_000;
 const MAX_NOTES: usize = 20;
 const MAX_OUTCOMES: usize = 16;
@@ -407,7 +407,7 @@ fn account_charge(who: &AccountId) -> u128 {
     if LookupMap::<AccountId, Vec<Fill>>::new(Key::Fills).contains_key(who) { 0 } else { ACCOUNT_STORAGE }
 }
 
-/// One of your trades, kept on chain for your trade history (Binance's Trade History): what, when,
+/// One of your trades, kept on chain for your trade history: what, when,
 /// how much, and the fee. The newest 100 per account.
 #[near(serializers = [json, borsh])]
 #[derive(Clone, Debug)]
@@ -1108,7 +1108,7 @@ impl Contract {
         let mut open = pool::open_ids();
         require!(open.len() < MAX_OPEN_MARKETS, "Too many markets open (100 at most); settle some first");
         require!(reserve <= self.pool, "The pool cannot fund this market; fund() first");
-        // Azuro-style exposure caps: one market may take at most 40% of the pool's value, all markets
+        // Exposure caps: one market may take at most 40% of the pool's value, all markets
         // together at most 90%, so some of the backers' money is always free to withdraw
         let value = self.pool + self.reserved;
         require!(reserve * 10 <= value * 4, "One market may reserve at most 40% of the pool");
@@ -1339,7 +1339,7 @@ impl Contract {
         self.apply_buy(market_id, i, who, sender, sh, cost, fee, amount)
     }
 
-    /// Buy exactly `shares` of `outcome` (Binance's quantity order), paying at most `max_cost`
+    /// Buy exactly `shares` of `outcome` (an exact-quantity order), paying at most `max_cost`
     /// (fee and any storage included). The attached NEAR beyond the cost comes back.
     #[payable]
     pub fn buy_shares(&mut self, market_id: U64, outcome: u8, shares: U128, max_cost: U128, referrer: Option<AccountId>) -> PositionView {
@@ -2690,7 +2690,7 @@ impl Contract {
         false
     }
 
-    // Claims never expire (Polymarket has no redeem deadline): what a market owes stays owed.
+    // Claims never expire (there is no redeem deadline): what a market owes stays owed.
 
     /// Anyone: free the storage of an ended market's bookkeeping nobody needs any more (O14), once it
     /// closed more than 30 days ago and owes nothing. Only the recent-trades log (up to 60 trades) and
