@@ -6,6 +6,7 @@ import { generateKey } from "near-kit";
 import { Badge, Button, Strip } from "@/components/kibble";
 import { newClaim } from "@/lib/claim-code";
 import type { GuestSession } from "@/lib/session";
+import { validPetName } from "@/lib/name-rule";
 
 /* "Another chain" on /adopt: pay the adoption with any coin NEAR Intents 1-Click takes. The server asks
    1-Click for an exact-output swap into wNEAR for the sponsor (app/api/adopt/intents/quote); when it lands,
@@ -206,7 +207,7 @@ export function ChainDetails({ c, petName, slug, nick, setNick }: { c: ChainAdop
             <label className="small" htmlFor="rename">A new name for your pet</label>
             <div className="ad-name">
               <input className="input" id="rename" value={newName} onChange={(e) => setNewName(e.target.value)} maxLength={24} placeholder="Another name" autoComplete="off" />
-              <Button onClick={() => c.rename(newName)} disabled={!/^[A-Za-z0-9 '-]{2,24}$/.test(newName.trim())}>Finish</Button>
+              <Button onClick={() => c.rename(newName)} disabled={!validPetName(newName.trim())}>Finish</Button>
             </div>
           </div>
         ) : (

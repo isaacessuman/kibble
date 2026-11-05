@@ -1,10 +1,10 @@
-import { insertDoc, takeLease, releaseLease } from "./db";
+import { insertDoc, takeLease, releaseLease, renewLease } from "./db";
 import "server-only";
 import { publicTurns } from "./chat-privacy";
 import OpenAI from "openai";
 import personalities from "@content/personalities.json";
 import { PETS, brainForPets, cached, forget, getPetView, near, yoctoToUsd, type PetView } from "./near";
-import { FOLD_AT, FOLD_COUNT, addEvent, ago, appendMessages, loadMemory, memoryLease, saveMemory, syncEvents, withMemoryLease, type PetMemory, type Speaker, type StoredMessage } from "./store";
+import { FOLD_AT, FOLD_COUNT, addEvent, ago, appendMessages, drainDiaryQueue, loadMemory, memoryLease, saveMemory, syncEvents, undoTurns, withMemoryLease, type PetMemory, type Speaker, type StoredMessage } from "./store";
 import { assemblePrompt, cidOfRoot, snapshotBytes, snapshotOf, snapshotRoot } from "kibble-kit";
 import { formsIndex } from "./care";
 import { THOUGHT_TIERS, thoughtNear } from "./pets";
@@ -119,7 +119,7 @@ export type ThoughtResult = {
 
 /** One chat completion by hand, keeping the exact bytes sent and received so the enclave's
     signature over them can be checked. `x-no-aliasing` keeps the model id as signed. */
-export async function completeRaw(body: Record<string, unknown>) {
+export async function completeRaw(body: Record<string, unknown>, timeoutMs = 60_000) {
   const apiKey = process.env.NEAR_AI_API_KEY;
   if (!apiKey) throw new Error("NEAR_AI_API_KEY is not set in .env");
   const requestBytes = Buffer.from(JSON.stringify(body), "utf8");
@@ -127,7 +127,7 @@ export async function completeRaw(body: Record<string, unknown>) {
     method: "POST",
     headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json", Accept: "application/json", "Accept-Encoding": "identity", "x-no-aliasing": "true" },
     body: requestBytes,
-    signal: AbortSignal.timeout(60_000),
+    signal: AbortSignal.timeout(timeoutMs),
   });
   const responseBytes = new Uint8Array(await r.arrayBuffer());
   // kept as text too, byte for byte, so anyone can recompute sha256(request):sha256(response)
@@ -140,24 +140,57 @@ export async function completeRaw(body: Record<string, unknown>) {
   return { completion, requestBytes, responseBytes };
 }
 
+/** `budgetMs`: the whole thought (the wait for the pet, the enclave, its signature, the charge) must fit in it;
+    a web request is cut off at about 60 s whatever maxDuration says (5 Nov scan). Without it, the old limits.
+    `gate`: runs holding the pet's lease, before the enclave is asked (a visitor's credit is checked there).
+    `onCharged`: runs once the charge has landed, still holding the lease (the credit is spent there); it
+    must not throw, and its failure never undoes the thought. */
+export type ThinkOptions = { budgetMs?: number; gate?: () => Promise<void>; onCharged?: () => Promise<void> };
+
+/** The pet's lease: short, renewed while the thought runs, so a run the platform kills frees the pet within
+    about 45 s instead of the 130 s the old lease held it for ("still answering" for two minutes, 5 Nov scan). */
+const THINK_LEASE_MS = 45_000;
+const THINK_RENEW_MS = 15_000;
+
 /** `payer`: which pet is charged for this thought (defaults to the thinker). Visits charge the visitor. */
 /** One thought at a time per pet: overlapping thoughts would each commit a memory hash over a different
     memory, and the prover would show a hard "fails" until the next thought. A second caller waits for
-    the first (up to 20 s); the lease ends by itself after 90 s if a holder dies. */
+    the first (up to 20 s, 8 s within a budget); the lease ends by itself 45 s after its holder dies. */
 /** `from`: who is speaking (owner, visitor, another pet, the town), kept with the turn for the memory fold. */
-export async function think(petId: string, text: string, payer: string = petId, from?: Speaker): Promise<ThoughtResult> {
+export async function think(petId: string, text: string, payer: string = petId, from?: Speaker, opts: ThinkOptions = {}): Promise<ThoughtResult> {
+  const started = Date.now();
   const key = memoryLease(petId);
-  const deadline = Date.now() + 20_000;
+  const waitUntil = started + (opts.budgetMs ? 8_000 : 20_000);
   let held: string | false;
-  while (!(held = await takeLease(key, 130_000))) {
-    if (Date.now() > deadline) throw new Error("Your pet is still answering the last message. Try again in a moment.");
+  while (!(held = await takeLease(key, THINK_LEASE_MS))) {
+    if (Date.now() > waitUntil) throw new Error("Your pet is still answering the last message. Try again in a moment.");
     await new Promise((r) => setTimeout(r, 700));
   }
+  const owner = held;
+  const renew = setInterval(() => {
+    try {
+      renewLease(key, owner, THINK_LEASE_MS).catch(() => false);
+    } catch { /* it runs out by itself */ }
+  }, THINK_RENEW_MS);
   try {
-    return await thinkNow(petId, text, payer, from);
+    // diary lines that arrived while another thought held the pet (lib/store.ts addEvent)
+    try { await drainDiaryQueue(petId); } catch { /* they wait for the next holder */ }
+    return await thinkNow(petId, text, payer, from, { ...opts, deadline: opts.budgetMs ? started + opts.budgetMs : undefined });
   } finally {
+    clearInterval(renew);
     await releaseLease(key, held);
   }
+}
+
+/** Time to keep for the charge after the signature (the transaction and its view). */
+const CHARGE_RESERVE_MS = 8_000;
+
+/** The signature fetch's tries that fit in `ms`: each can take its 6 s timeout and a growing pause
+    (kibble-kit fetchSignature). At least one. */
+export function signatureTries(ms: number): number {
+  let tries = 0, used = 0;
+  while (tries < 4 && used + 6_000 + 700 * (tries + 1) <= ms) used += 6_000 + 700 * ++tries;
+  return Math.max(1, tries);
 }
 
 /** The enclave's signed text "<model>:<sha256 request>:<sha256 response>" taken apart for the contract's own
@@ -180,7 +213,8 @@ const proofContract = () => cached("pets:proof-contract", 10 * 60 * 1000, () => 
 export const thoughtProofKey = (chatId: string) => `misc-thought-${chatId}`;
 export type ThoughtProof = { pet: string; payer: string; model: string; request: string; response: string; signed_text: string | null; signature: string | null; signing_address: string | null; kind: string | null; receipt: string | null; verified: boolean; reason: string | null; at: number };
 
-async function thinkNow(petId: string, text: string, payer: string = petId, from?: Speaker): Promise<ThoughtResult> {
+async function thinkNow(petId: string, text: string, payer: string = petId, from?: Speaker, opts: ThinkOptions & { deadline?: number } = {}): Promise<ThoughtResult> {
+  const { deadline } = opts;
   // fresh: its memory_root is the snapshot's prev_root, which must be the one the chain holds now
   forget(`pet:${petId}`);
   const pet = await getPetView(petId);
@@ -225,7 +259,13 @@ async function thinkNow(petId: string, text: string, payer: string = petId, from
   if (spentToday + THOUGHT_COST_YOCTO > cap) throw new Error(`Daily cap reached: ${payerView.name} has spent its thinking budget for today.`);
   // paying visitors may use at most half of the day's budget, so the owner can always still talk to it
   if (from === "visitor" && spentToday + THOUGHT_COST_YOCTO > cap / 2n) throw new Error(`Daily cap reached for visitors: ${payerView.name} has talked to visitors enough for today. Come back tomorrow.`);
+  // the caller's own check, holding the lease (a visitor's credit)
+  if (opts.gate) await opts.gate();
 
+  // within a budget the enclave gets at most 35 s, leaving room for the signature and the charge; too little
+  // left and the thought isn't started (nothing is charged)
+  const enclaveMs = deadline ? Math.min(35_000, deadline - Date.now() - CHARGE_RESERVE_MS - 4_000) : 60_000;
+  if (enclaveMs < 8_000) throw new Error("Your pet is still answering the last message. Try again in a moment.");
   // how much it may say: by level, and hunger makes it brief
   const maxTokens = replyBudget(pet.level, pet.mood);
   const { completion, requestBytes, responseBytes } = await completeRaw({
@@ -235,7 +275,7 @@ async function thinkNow(petId: string, text: string, payer: string = petId, from
     temperature: 0.9,
     // NEAR AI Cloud extension: skip the thinking phase for a quick in-character reply
     chat_template_kwargs: { enable_thinking: false },
-  });
+  }, enclaveMs);
   // the prompt root covers everything the enclave was sent: model, parameters and every message
   const promptRoot = sha256hex(requestBytes);
   const reply = completion.choices[0]?.message?.content?.trim() || "...";
@@ -244,17 +284,23 @@ async function thinkNow(petId: string, text: string, payer: string = petId, from
 
   // The TEE signs every reply. Check the signature against the bytes we exchanged and the model's
   // attestation BEFORE any charge: only a proven thought is paid for, with the receipt on chain.
+  // Within a budget the retries stop in time for the charge: a reply whose signature comes too late is free.
   let signature: ThoughtResult["signature"];
   try {
-    const sig = await fetchSignature(chatId, model);
-    if (sig) {
+    const sigMs = deadline ? deadline - Date.now() - CHARGE_RESERVE_MS : undefined;
+    const check = async (): Promise<NonNullable<ThoughtResult["signature"]>> => {
+      const sig = await fetchSignature(chatId, model, sigMs === undefined ? undefined : signatureTries(sigMs));
+      if (!sig) return { verified: false, reason: "no signature from the enclave" };
       const verdict = await verifyReply({ model, requestBytes, responseBytes, sig });
       // a gateway signature doesn't bind the model, so it doesn't prove which brain thought
       const bound = verdict.verified && verdict.signedBy === "model";
-      signature = { signing_address: sig.signing_address, signature: sig.signature, kind: sig.signature_kind, text: sig.text, verified: bound, reason: bound ? undefined : verdict.reason ?? "signed by the gateway, not the model" };
-    } else {
-      signature = { verified: false, reason: "no signature from the enclave" };
-    }
+      return { signing_address: sig.signing_address, signature: sig.signature, kind: sig.signature_kind, text: sig.text, verified: bound, reason: bound ? undefined : verdict.reason ?? "signed by the gateway, not the model" };
+    };
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    signature = sigMs === undefined ? await check() : await Promise.race([
+      check(),
+      new Promise<never>((_, no) => { timer = setTimeout(() => no(new Error("the signature came too late to charge")), Math.max(1_000, sigMs)); }),
+    ]).finally(() => clearTimeout(timer));
   } catch (e) {
     signature = { verified: false, reason: e instanceof Error ? e.message.slice(0, 120) : "the signature could not be checked" };
   }
@@ -267,10 +313,13 @@ async function thinkNow(petId: string, text: string, payer: string = petId, from
   // read before the turn is saved: a failed read then refuses the thought cleanly, with nothing to undo
   const visitorRoot = payer === petId || (await proofContract());
   const before = await loadMemory(petId);
-  const updated = await appendMessages(petId, [
+  const turns: StoredMessage[] = [
     { role: "user", content: text, at: Date.now(), ...(from ? { from } : {}) },
     { role: "assistant", content: reply, at: Date.now(), cost: proven ? THOUGHT_COST_YOCTO.toString() : "0", chatId, model, tokens, promptRoot, ...(receipt ? { receipt } : {}), ...signature },
-  ]);
+  ];
+  const updated = await appendMessages(petId, turns);
+  // older turns the append pushed past the cap, put back if the charge fails
+  const dropped = before.messages.slice(0, Math.max(0, before.messages.length + turns.length - updated.messages.length));
 
   if (!proven) {
     // free and marked unproven: nothing is charged, and no root is committed for a turn the chain can't back
@@ -306,12 +355,20 @@ async function thinkNow(petId: string, text: string, payer: string = petId, from
         const now = await getPetView(petId).catch(() => null);
         if (now?.memory_root === memoryRoot) return undefined;
       }
-      // not paid, not remembered: the memory goes back to what the chain's hash still covers
-      await saveMemory(petId, before).catch(() => undefined);
+      // not paid, not remembered: this thought's two turns come out of the latest memory (5 Nov scan: restoring
+      // the copy read before the thought erased diary lines written meanwhile, and errand lines never come back)
+      await Promise.resolve().then(() => undoTurns(petId, turns, dropped)).catch(() => undefined);
       throw e;
     });
   const [outcome] = await Promise.all([charge, publishSnapshot(bytes)]);
   // the charge has landed: from here nothing may throw, or the caller would refund a visitor the pet already paid for
+  if (opts.onCharged) {
+    try {
+      await opts.onCharged();
+    } catch (e) {
+      console.error("thought: onCharged failed", e instanceof Error ? e.message.slice(0, 160) : e);
+    }
+  }
   // the prover shows the exact request of the last thought beside the hash the chain holds
   try {
     const m = await loadMemory(petId);

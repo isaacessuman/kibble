@@ -34,8 +34,8 @@ function Shield() {
 
 export type PetHistory = { owners: Array<{ owner: string; since: number; how: string }>; totals: { fed: string; won: string; spent: string; saved: string } };
 
-export function StallClient({ pet, book, savings, listing, offers, wanted, live, market, fees, arenaFeeBps = 500, heldUntil, past, skill = null }: {
-  pet: Pet; book: string; savings: string; listing: MarketListing | null; offers: Offer[]; wanted: Offer[]; live: boolean; market: string; fees: MarketFees | null; arenaFeeBps?: number; heldUntil: number | null; past: PetHistory | null; skill?: PetRating | null;
+export function StallClient({ pet, book, savings, toBowl = "0", marketApproved = false, listing, offers, wanted, live, market, fees, arenaFeeBps = 500, heldUntil, past, skill = null }: {
+  pet: Pet; book: string; savings: string; toBowl?: string; marketApproved?: boolean; listing: MarketListing | null; offers: Offer[]; wanted: Offer[]; live: boolean; market: string; fees: MarketFees | null; arenaFeeBps?: number; heldUntil: number | null; past: PetHistory | null; skill?: PetRating | null;
 }) {
   const router = useRouter();
   const wallet = useWallet();
@@ -45,6 +45,11 @@ export function StallClient({ pet, book, savings, listing, offers, wanted, live,
   const [amount, setAmount] = useState("");
   const [days, setDays] = useState(7);
   const [price, setPrice] = useState("");
+  // (5 Nov scan) the market's permission left on the pet with no listing behind it (an accept the market refused):
+  // pets counts any approval as listed, so it blocks duels, the shop, gifts and cashing out until revoked
+  const [stray, setStray] = useState(marketApproved && listing?.venue !== "market");
+  const [justRefused, setJustRefused] = useState(false);
+  useEffect(() => setStray(marketApproved && listing?.venue !== "market"), [marketApproved, listing]);
 
   const bookY = BigInt(book);
   const bookN = near(book);
@@ -60,6 +65,9 @@ export function StallClient({ pet, book, savings, listing, offers, wanted, live,
   const guaranteeY = (bookY * GUARANTEE) / 100n;
   const allOffers = [...offers, ...wanted].sort((a, b) => (BigInt(b.amount) > BigInt(a.amount) ? 1 : -1));
   const kibblePieces = Math.max(0, Math.min(8, pet.kibble));
+  // (5 Nov scan) savings already asked back to the bowl land in the buyer's bowl after a sale, on top of the book value
+  const toBowlY = BigInt(toBowl);
+  const handOver = `${pet.name} and its ${fmt(bookN)} NEAR of kibble${toBowlY > 0n ? `, plus ${fmt(near(toBowlY))} NEAR on its way from its savings jar to its bowl` : ""}`;
 
   /** Who owns the pet now, read straight from the chain (a few tries: the transfer lands a block or two later). */
   const ownerNow = async (): Promise<string | null | undefined> => {
@@ -73,10 +81,23 @@ export function StallClient({ pet, book, savings, listing, offers, wanted, live,
     }
     return undefined; // the chain didn't answer: unknown, not "refused"
   };
+  /** Whether the pets contract still shows the market's permission on the pet (null: the chain didn't answer). */
+  const approvedNow = async (): Promise<boolean | null> => {
+    try {
+      const r = await rpcPost({ method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "query", params: { request_type: "call_function", finality: "final", account_id: PETS, method_name: "nft_token", args_base64: btoa(JSON.stringify({ token_id: pet.id })) } }) });
+      const j = (await r.json()) as { result?: { result: number[] } };
+      if (!j.result) return null;
+      const t = JSON.parse(new TextDecoder().decode(new Uint8Array(j.result.result))) as { owner_id?: string; approved_account_ids?: Record<string, number> } | null;
+      return t?.owner_id === wallet.account && !!t?.approved_account_ids && market in t.approved_account_ids;
+    } catch {
+      return null;
+    }
+  };
   // the market refuses a sale it can't honour (the bowl under its guarantee, the pet given up) by refunding,
   // which still looks like a successful transaction: a sale is only announced once the chain shows it
-  const run = async (key: string, text: string, fn: () => Promise<unknown>, done: string, sold?: (owner: string | null, result: unknown) => boolean, refused?: string) => {
+  const run = async (key: string, text: string, fn: () => Promise<unknown>, done: string, sold?: (owner: string | null, result: unknown) => boolean, refused?: string, failed?: () => void) => {
     setBusy(key);
+    setJustRefused(false);
     setMsg({ tone: "chain", text });
     try {
       const result = await fn();
@@ -95,6 +116,7 @@ export function StallClient({ pet, book, savings, listing, offers, wanted, live,
       setTimeout(() => router.refresh(), 1500);
     } catch (e) {
       setMsg({ tone: "warn", text: (e as { plain?: boolean }).plain ? (e as Error).message : describeTxError(e, "That didn't go through") });
+      failed?.();
     } finally {
       setBusy(null);
     }
@@ -124,9 +146,16 @@ export function StallClient({ pet, book, savings, listing, offers, wanted, live,
     await wallet.call(PETS, "nft_revoke", { token_id: pet.id, account_id: venue }, "1");
   }, `${pet.name} is off the market.`);
 
-  const accept = (o: Offer) => run(`accept-${o.id}`, `Confirm in your wallet. ${pet.name} and ${fmt(near(o.amount), 2)} NEAR swap in the same step.`, async () => {
+  const accept = (o: Offer) => run(`accept-${o.id}`, `Confirm in your wallet. ${pet.name} and ${fmt(near(o.amount), 2)} NEAR swap in the same step. You hand over ${handOver}.`, async () => {
     await wallet.call(PETS, "nft_approve", { token_id: pet.id, account_id: market, msg: JSON.stringify({ accept: o.id }) }, nearToYocto(0.001), GAS_MAX);
-  }, `Sold. About ${fmt(near(split(BigInt(o.amount), bookY, fees ?? DEFAULT_FEES).seller))} NEAR is on its way to you, after Kibble's fee and the bowl's share.`, (owner) => !!owner && owner !== wallet.account, `The sale didn't go through: the market refused this offer (it may no longer match, or ${pet.name}'s bowl is under the buyer's guarantee). ${pet.name} is still yours.`);
+  }, `Sold. About ${fmt(near(split(BigInt(o.amount), bookY, fees ?? DEFAULT_FEES).seller))} NEAR is on its way to you, after Kibble's fee and the bowl's share.`, (owner) => !!owner && owner !== wallet.account, `The sale didn't go through: the market refused this offer (it may no longer match, or ${pet.name}'s bowl is under the buyer's guarantee). ${pet.name} is still yours.`,
+    // (5 Nov scan) a refused accept leaves the market's permission on the pet: offer to clear it right away
+    () => void approvedNow().then((a) => { if (a) { setStray(true); setJustRefused(true); } }));
+
+  const revoke = () => run("revoke", "Confirm in your wallet to take back the market's permission.", async () => {
+    await wallet.call(PETS, "nft_revoke", { token_id: pet.id, account_id: market }, "1");
+    setStray(false);
+  }, `The market's permission is cleared: ${pet.name} can duel, shop, give and cash out again.`);
 
   const withdraw = (o: Offer) => run(`withdraw-${o.id}`, "Confirm in your wallet to take your offer back.", async () => {
     await wallet.call(market, "withdraw_offer", { offer_id: o.id });
@@ -154,6 +183,7 @@ export function StallClient({ pet, book, savings, listing, offers, wanted, live,
       </div>
 
       {msg && <div className="ms-wrap"><Strip tone={msg.tone} busy={busy !== null && msg.tone === "chain"}>{msg.text}</Strip></div>}
+      {isOwner && stray && justRefused && <div className="ms-wrap" style={{ paddingTop: 8 }}><ClearPermission name={pet.name} onClick={revoke} disabled={busy !== null} /></div>}
 
       <section className="ms-wrap ms-pet">
         <div className="ms-pet__stall">
@@ -196,6 +226,7 @@ export function StallClient({ pet, book, savings, listing, offers, wanted, live,
               <span className="body"><b>Not for sale.</b> {pet.name} still takes offers: if its owner likes yours, it&apos;s yours in one step.</span>
             )}
             <KibbleBar filled={kibblePieces} amount={`${fmt(bookN)} NEAR inside`} name={pet.name} size="lg" />
+            {isOwner && stray && !justRefused && <ClearPermission name={pet.name} onClick={revoke} disabled={busy !== null} />}
             {isOwner ? (
               priceN !== null ? (
                 <>
@@ -282,7 +313,7 @@ export function StallClient({ pet, book, savings, listing, offers, wanted, live,
                     <div className="ms-row"><span className="body">You get</span><span className="ms-num" style={{ color: "var(--mint)" }}>{fmt(near(q.seller))} NEAR</span></div>
                     <div className="ms-row"><span className="body">Into {pet.name}&apos;s bowl (goes with it)</span><span className="ms-num">{fmt(near(q.bowl), 4)}</span></div>
                     <div className="ms-row"><span className="body">Kibble&apos;s fee</span><span className="ms-num">{fmt(near(q.fee), 4)}</span></div>
-                    <div className="ms-row" style={{ borderBottom: "1px solid var(--cream-200)" }}><span className="body">You hand over</span><span className="body"><b>{pet.name} and its {fmt(bookN)} NEAR of kibble</b></span></div>
+                    <div className="ms-row" style={{ borderBottom: "1px solid var(--cream-200)" }}><span className="body">You hand over</span><span className="body"><b>{handOver}</b></span></div>
                   </div>
                 ); })()}
                 <span className="small muted">While listed, {pet.name} can&apos;t stake in a duel or job, shop, give from its bowl, spend its pocket or cash out its savings. Once it sells, its letters stop coming to you and any stud listing ends; your chats with it stay yours.</span>
@@ -294,6 +325,16 @@ export function StallClient({ pet, book, savings, listing, offers, wanted, live,
         </div>
       )}
     </main>
+  );
+}
+
+/** The way out of a half-listing: the market's permission is on the pet but it has no listing (5 Nov scan). */
+function ClearPermission({ name, onClick, disabled }: { name: string; onClick: () => void; disabled: boolean }) {
+  return (
+    <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+      <span className="small muted">The market still has permission to move {name} but no listing, so {name} counts as listed: no duels, shop, gifts, pocket or cashing out until you clear it.</span>
+      <button type="button" className="kb-btn kb-btn--secondary" style={{ width: "100%" }} onClick={onClick} disabled={disabled}>Clear market permission</button>
+    </div>
   );
 }
 

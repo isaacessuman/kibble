@@ -37,9 +37,14 @@ export async function allListings(): Promise<MarketListing[]> {
   ];
 }
 
-export const offersFor = (petId: string) => view<Offer[]>("offers_for", { pet_id: petId }).catch(() => [] as Offer[]);
+/** Whether an offer can still be accepted: the contract refuses one at or past `expires_at` (block time, in ns).
+    (5 Nov scan: ended offers stayed on the board with a live Accept and in every count.) */
+export const openOffer = (o: Pick<Offer, "expires_at">, nowMs = Date.now()): boolean => BigInt(o.expires_at) > BigInt(Math.floor(nowMs)) * 1_000_000n;
+
+export const offersFor = (petId: string) => view<Offer[]>("offers_for", { pet_id: petId }).then((os) => os.filter((o) => openOffer(o))).catch(() => [] as Offer[]);
+/** A buyer's own offers, ended ones included: an ended offer isn't sent back by itself, so its buyer still needs it to take it back. */
 export const offersBy = (buyer: string) => view<Offer[]>("offers_by", { buyer }).catch(() => [] as Offer[]);
-export const statOffers = () => view<Offer[]>("stat_offers", { from_index: 0, limit: 200 }).catch(() => [] as Offer[]);
+export const statOffers = () => view<Offer[]>("stat_offers", { from_index: 0, limit: 200 }).then((os) => os.filter((o) => openOffer(o))).catch(() => [] as Offer[]);
 
 /** Whether a pet meets a stat offer's criteria (the contract checks the same on chain at acceptance). */
 export function matches(c: Criteria, p: PetView): boolean {
@@ -47,7 +52,9 @@ export function matches(c: Criteria, p: PetView): boolean {
   if (c.min_level != null && p.level < c.min_level) return false;
   if (c.min_wins != null && (p.duel_wins ?? 0) < c.min_wins) return false;
   if (c.min_age_days != null && (p.age_days ?? 0) < c.min_age_days) return false;
-  if (c.rare_trait && (!p.rare_trait || p.rare_trait === "none")) return false;
+  const rare = !!p.rare_trait && String(p.rare_trait).toLowerCase() !== "none";
+  if (c.rare_trait && !rare) return false;
+  if (c.rare_trait === false && rare) return false; // (5 Nov scan: "no rare trait" ads matched rare pets the contract then refused)
   return true;
 }
 
@@ -76,7 +83,7 @@ export type DirectoryPet = {
 export async function directory(): Promise<{ pets: DirectoryPet[]; live: boolean; stats: MarketStats | null }> {
   const [pets, ls, stats, wanted, elo] = await Promise.all([allPets(), allListings(), marketStats(), statOffers(), eloTable().catch(() => null)]);
   const byPet = new Map(ls.map((l) => [l.pet_id, l]));
-  const offers = stats ? await view<Offer[]>("offers", { from_index: 0, limit: 200 }).catch(() => [] as Offer[]) : [];
+  const offers = stats ? await view<Offer[]>("offers", { from_index: 0, limit: 200 }).then((os) => os.filter((o) => openOffer(o))).catch(() => [] as Offer[]) : [];
   return {
     live: stats !== null,
     stats,

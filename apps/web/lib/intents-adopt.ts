@@ -4,6 +4,7 @@ import { claimMatches } from "./claim-code";
 import { status, type Delivery, type Status } from "./intents";
 import { NAME_TAKEN, PETS, accessKeyState, adoptionPrice, nameFree, near, type PetView } from "./near";
 import { SPONSOR, adoptPaidGuest, mintOnly, unwrapWnear, type GuestResult } from "./guest";
+import { validPetName } from "./name-rule";
 
 /* Adopt from another chain, server-settled (Isaac, 2 Nov; no contract change). 1-Click swaps the buyer's
    coin into wNEAR and sends it, as a plain ft_transfer with no message, to the sponsor account. When the
@@ -92,7 +93,7 @@ async function finish(depositAddress: string, rec: AdoptQuote, s: Status, newNam
     const cur = (await getDoc<AdoptQuote>(adoptKey(depositAddress)).catch(() => null)) ?? rec;
     if (cur.state === "done" && cur.result) return { ...s, adopt: { result: cur.result } };
     // a credit (short, or a mint the chain refused) is settled by hand: no further mint from here
-    if (cur.state === "short") return { ...s, adopt: { credit: true, error: `${cur.error ?? "No pet was minted"}. Your payment is kept as credit for this deposit (${depositAddress.slice(0, 10)}…): write to Kibble and it is finished or refunded.` } };
+    if (cur.state === "short") return { ...s, adopt: { credit: true, error: `${cur.error ?? "No pet was minted"}. Your payment is kept as credit for this deposit (${depositAddress.slice(0, 10)}…): send /paysupport to the Kibble bot on Telegram with this deposit address, and it is finished or refunded.` } };
 
     const d = (s.swapDetails ?? {}) as Record<string, unknown>;
     // a SUCCESS that doesn't yet say how much arrived (1-Click fills swapDetails a moment after) is asked again,
@@ -116,11 +117,11 @@ async function finish(depositAddress: string, rec: AdoptQuote, s: Status, newNam
       // never minted short, never dropped: the deposit stays on record as the buyer's credit
       await putDoc(adoptKey(depositAddress), "misc", { ...cur, state: "short", credit: arrived.toString(), error: `arrived ${arrived}, needed ${cur.need}` });
       const fmt = (y: bigint) => (Number(y / 10n ** 18n) / 1e6).toString();
-      return { ...s, adopt: { credit: true, error: `Only ${fmt(arrived)} of the ${fmt(BigInt(cur.need))} NEAR the adoption costs arrived, so no pet was minted. It is kept as your credit for this deposit (${depositAddress.slice(0, 10)}…): write to Kibble and it is finished or refunded.` } };
+      return { ...s, adopt: { credit: true, error: `Only ${fmt(arrived)} of the ${fmt(BigInt(cur.need))} NEAR the adoption costs arrived, so no pet was minted. It is kept as your credit for this deposit (${depositAddress.slice(0, 10)}…): send /paysupport to the Kibble bot on Telegram with this deposit address, and it is finished or refunded.` } };
     }
 
     const name = (newName ?? cur.name).trim();
-    if (!/^[A-Za-z0-9 '-]{2,24}$/.test(name)) return { ...s, adopt: { needName: true, error: "Name must be 2 to 24 letters, digits, spaces, apostrophes or dashes" } };
+    if (!validPetName(name)) return { ...s, adopt: { needName: true, error: "Name must be 2 to 24 letters, digits, spaces, apostrophes or dashes" } };
     // a pet already made for this deposit (a mint that timed out after landing) is the answer, not a second mint
     const already = await mintedFor(depositAddress, { ...cur, name });
     if (already) return { ...s, adopt: { result: await done(depositAddress, { ...cur, name }, already) } };
@@ -151,11 +152,12 @@ async function finish(depositAddress: string, rec: AdoptQuote, s: Status, newNam
       // a refusal the chain will repeat (an owner it will not accept) is not tried again: a paid transaction each time
       if (!taken && REFUSED.test(msg)) {
         await putDoc(adoptKey(depositAddress), "misc", { ...rec2, state: "short", credit: arrived.toString(), error: msg.slice(0, 200), tries: (cur.tries ?? 0) + 1 });
-        return { ...s, adopt: { credit: true, error: `The mint was refused (${msg.slice(0, 80)}), so no pet was made. Your payment is kept as credit for this deposit (${depositAddress.slice(0, 10)}…): write to Kibble and it is finished or refunded.` } };
+        return { ...s, adopt: { credit: true, error: `The mint was refused (${msg.slice(0, 80)}), so no pet was made. Your payment is kept as credit for this deposit (${depositAddress.slice(0, 10)}…): send /paysupport to the Kibble bot on Telegram with this deposit address, and it is finished or refunded.` } };
       }
-      // a name taken at the last moment, or any other failure: the payment stays here, paid and unminted
+      // a name taken at the last moment, or any other failure: the payment stays here, paid and unminted. A shelter
+      // being topped up or an RPC that didn't answer isn't a failed try (5 Nov scan: three of those gave up on a paid pet)
       // (with the fresh account name, when the nickname race moved it, so a landed mint is found there)
-      await putDoc(adoptKey(depositAddress), "misc", { ...rec2, state: "paid-unminted", error: msg.slice(0, 200), tries: taken ? cur.tries : (cur.tries ?? 0) + 1 });
+      await putDoc(adoptKey(depositAddress), "misc", { ...rec2, state: "paid-unminted", error: msg.slice(0, 200), tries: taken || /paused|didn't answer|try again in a moment/i.test(msg) ? cur.tries : (cur.tries ?? 0) + 1 });
       // the shelter's own wording for a low balance tells a code holder to use a wallet; this buyer has already paid
       const said = /paused/.test(msg) ? "The shelter is being topped up for a moment." : msg;
       return { ...s, adopt: taken ? { needName: true, error: `${NAME_TAKEN}. Your payment is safe: choose another name to finish.` } : { error: `${said} Your payment is safe; this page tries again.` } };

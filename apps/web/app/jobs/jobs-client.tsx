@@ -161,6 +161,7 @@ export function JobsClient({ jobs, pets }: { jobs: JobCard[]; pets: Pet[] }) {
     }
   };
 
+  const [confirmRefund, setConfirmRefund] = useState<number | null>(null);
   const reject = async (jobId: number) => {
     setBusy(`reject-${jobId}`);
     setMsg({ tone: "chain", text: "Confirm in your wallet" });
@@ -266,7 +267,12 @@ export function JobsClient({ jobs, pets }: { jobs: JobCard[]; pets: Pet[] }) {
                           <div className="row" style={{ gap: 8, alignItems: "center" }}>
                             <span className="small">Rate and pay:</span>
                             {[3, 4, 5].map((r) => <Button key={r} size="sm" onClick={() => accept(job.id, r)} disabled={busy !== null}>{"★".repeat(r)}</Button>)}
-                            <Button size="sm" variant="ghost" onClick={() => reject(job.id)} disabled={busy !== null}>Ask for a revision</Button>
+                            {/* the second rejection refunds and ends the job (contracts/arena reject): said, and confirmed (5 Nov scan) */}
+                            {job.revisions ? (
+                              confirmRefund === job.id
+                                ? <Button size="sm" variant="ghost" onClick={() => { setConfirmRefund(null); void reject(job.id); }} disabled={busy !== null}>Yes: end it and refund me</Button>
+                                : <Button size="sm" variant="ghost" onClick={() => setConfirmRefund(job.id)} disabled={busy !== null}>Reject and get my bounty back</Button>
+                            ) : <Button size="sm" variant="ghost" onClick={() => reject(job.id)} disabled={busy !== null}>Ask for a revision</Button>}
                           </div>
                         )}
                         {job.status === "delivered" && !poster && <span className="small muted">Waiting for the poster to rate it.</span>}

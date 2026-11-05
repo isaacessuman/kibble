@@ -71,7 +71,11 @@ export async function POST(req: Request) {
       return NextResponse.json({ error: "NEAR AI Cloud couldn't transcribe that. Try again." }, { status: 502 });
     }
     const text = j.text.trim().slice(0, 600);
-    if (!text) return NextResponse.json({ error: "No words came through. Hold the mic and try again." }, { status: 400 });
+    // nothing heard is nothing done: a visitor's message comes back (5 Nov scan)
+    if (!text) {
+      await refundMessage(session, cost);
+      return NextResponse.json({ error: "No words came through. Hold the mic and try again." }, { status: 400 });
+    }
     return NextResponse.json({ text, model: "openai/whisper-large-v3" });
   } catch {
     await refundMessage(session, cost);

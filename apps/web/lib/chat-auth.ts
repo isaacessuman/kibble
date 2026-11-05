@@ -1,7 +1,7 @@
 "use client";
 
 import { generateNonce, parseKey } from "near-kit";
-import { loadSession } from "./session";
+import { focusSession, loadSession } from "./session";
 
 /* The browser side of chat sessions. A token is cached per pet; owners get one by signing
    with the guest key or the wallet, visitors by paying the pet. */
@@ -43,7 +43,7 @@ async function exchange(petId: string, body: Record<string, unknown>) {
 
 /** Owner session with the guest key, if this browser's guest account owns the pet. */
 export async function guestOwnerToken(petId: string): Promise<string | null> {
-  const s = loadSession();
+  const s = focusSession(petId) ?? loadSession();
   if (!s || s.petId !== petId) return null;
   const { message, recipient, at } = (await fetch(`/api/chat/session?pet=${encodeURIComponent(petId)}`, { cache: "no-store" }).then((r) => r.json())) as { message: string; recipient: string; at: number };
   const nonce = generateNonce();

@@ -28,14 +28,15 @@ export async function POST(req: Request) {
   } catch (e) {
     return NextResponse.json({ error: e instanceof Error ? e.message : "Slow down" }, { status: 429 });
   }
-  if (!(await getPetView(petId))) return NextResponse.json({ error: "No such pet" }, { status: 404 });
+  const petNow = await getPetView(petId);
+  if (!petNow) return NextResponse.json({ error: "No such pet" }, { status: 404 });
   try {
     const q = await quote({ petId, originAsset, amount, refundTo, dry: Boolean(body.dry) });
     // a chain with one shared deposit address and a memo (XRP, TON): the records below and /status are keyed by
     // address, so two feeders would read each other's deposit and messages; refused as adoptions are
     if (q.depositMemo) return NextResponse.json({ error: "This chain uses a shared deposit address with a memo, which feeding doesn't support yet. Pick another coin." }, { status: 400 });
     const claim = typeof body.claim === "string" && /^[0-9a-f]{64}$/.test(body.claim) ? body.claim : undefined;
-    if (q.depositAddress) await putDoc(`intents-quote-${q.depositAddress}`, "misc", { petId, claim, at: Date.now() }).catch(() => undefined);
+    if (q.depositAddress) await putDoc(`intents-quote-${q.depositAddress}`, "misc", { petId, claim, level: petNow.level, at: Date.now() }).catch(() => undefined);
     return NextResponse.json(q);
   } catch (e) {
     return NextResponse.json({ error: e instanceof Error ? e.message : "Quote failed" }, { status: 502 });

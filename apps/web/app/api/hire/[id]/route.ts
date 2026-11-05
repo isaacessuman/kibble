@@ -107,7 +107,12 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
   const outKey = `hire-out-${txHash}`;
   // a result already written is the payer's whatever else is down: returned before any check
   const written = await getDoc<{ at: number; result: Record<string, unknown> }>(outKey).catch(() => null);
-  if (written) return NextResponse.json({ ...written.result, replay: true });
+  // a job cut off between writing and checking its signature says so plainly on replay, with the chat id to
+  // check it by, instead of a "not checked yet" that never changes (5 Nov scan)
+  const settled = (r: Record<string, unknown>) => ((r.signature as { reason?: string } | undefined)?.reason === "not checked yet"
+    ? { ...r, signature: { verified: false, reason: "not checked: the job was cut off before its signature was checked; check it by its chatId on NEAR AI's Verification Center" } }
+    : r);
+  if (written) return NextResponse.json({ ...settled(written.result), replay: true });
   // every brief is read before any work, as on the jobs board (lib/brief-check.ts), but only for a real,
   // matching payment (so an unpaid request costs no model call), and before the payment is claimed: a
   // refused brief leaves the payment unused for a new one
@@ -119,7 +124,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
   if (legacy.some(Boolean)) return NextResponse.json({ error: "That payment was already used" }, { status: 409 });
   if (!(await markFeedTx(txHash, "hire", { petId: id, by: tx.transaction.signer_id, kind }))) {
     const done = await getDoc<{ at: number; result: Record<string, unknown> }>(outKey);
-    if (done) return NextResponse.json({ ...done.result, replay: true });
+    if (done) return NextResponse.json({ ...settled(done.result), replay: true });
     const claim = await getDoc<{ at: number; use: string }>(`feed-tx-${txHash}`);
     if (claim?.use !== "hire") return NextResponse.json({ error: "That payment was already used" }, { status: 409 });
     if (Date.now() - (claim.at ?? 0) < 90_000) return NextResponse.json({ error: "That job is being written right now. Ask again in a minute." }, { status: 409 });

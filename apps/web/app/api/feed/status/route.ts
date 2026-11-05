@@ -7,6 +7,8 @@ import { getDoc, insertDoc, putDoc } from "@/lib/db";
 import { claimMatches } from "@/lib/claim-code";
 import { issueToken, paidMessageYocto } from "@/lib/auth";
 import { visitorMessageNear } from "@/lib/pets";
+import { feedTierTerms } from "@/lib/feed-terms";
+import { feedFeeBps } from "@/lib/feed-tx";
 
 export const runtime = "nodejs";
 
@@ -23,7 +25,7 @@ const NO_STORE = { "Cache-Control": "no-store" };
 export async function GET(req: Request) {
   const url = new URL(req.url);
   const depositAddress = url.searchParams.get("depositAddress") ?? "";
-  if (!depositAddress || depositAddress.length > 120) return NextResponse.json({ error: "depositAddress is required" }, { status: 400 });
+  if (!/^[A-Za-z0-9._:-]{2,120}$/.test(depositAddress)) return NextResponse.json({ error: "depositAddress is required" }, { status: 400 });
   // each look asks 1-Click: the feed sheet polls every few seconds while a swap runs, so the limit is generous
   try {
     await rateLimit("feed-status", callerIp(req), 600, 60 * 60 * 1000);
@@ -32,7 +34,7 @@ export async function GET(req: Request) {
   }
   // only deposits for quotes this site issued count, and the pet was fixed when the quote was made:
   // anyone can read a deposit address off the chain, so nothing here trusts the query string
-  const quoted = await getDoc<{ petId: string; claim?: string }>(`intents-quote-${depositAddress}`).catch(() => null);
+  const quoted = await getDoc<{ petId: string; claim?: string; level?: number }>(`intents-quote-${depositAddress}`).catch(() => null);
   const petId = quoted?.petId && validPetId(quoted.petId) ? quoted.petId : "";
   try {
     const s = await status(depositAddress);
@@ -47,13 +49,17 @@ export async function GET(req: Request) {
       // the feeder may talk to the pet: one message per visitor price (by its level) that arrived, granted once per deposit,
       // and only to the browser holding the secret behind the quote's claim code
       const key = `talk-intents-${depositAddress}`;
-      const messages = Math.min(50, Number(BigInt(String(d.amountOut ?? "0")) / paidMessageYocto(view?.level ?? 1)));
+      // priced at the level the feeder saw when quoting when the feed lifted the pet a tier (as wallet feeds are,
+      // lib/feed-terms.ts), and nothing for a pet that is gone: its kibble went back to 1-Click (5 Nov scan)
+      const outYocto = BigInt(String(d.amountOut ?? "0"));
+      const terms = view && quoted?.level ? feedTierTerms(outYocto, quoted.level, view.level, await feedFeeBps().catch(() => 200)) : null;
+      const messages = !view ? 0 : terms ? terms.messages : Math.min(50, Number(outYocto / paidMessageYocto(view.level)));
       if (messages >= 1 && (await claimMatches({ claim: quoted?.claim }, req.headers.get("x-claim"))) && (await insertDoc(key, "talk", { petId, messages, at: Date.now() }))) {
         {
           const sid = `i${depositAddress.slice(2, 16)}`;
           // the price paid is kept, as paidSession does: without it a pet whose price rises later is charged
           // its bigger thought for one credit a message
-          await putDoc(`talk-${sid}`, "talk", { remaining: messages, paid: visitorMessageNear(view?.level ?? 1) });
+          await putDoc(`talk-${sid}`, "talk", { remaining: messages, paid: terms ? terms.paid : visitorMessageNear(view?.level ?? 1) });
           const token = issueToken({ petId, accountId: `intents:${depositAddress.slice(0, 10)}`, kind: "paid", sid, exp: Date.now() + 7 * 24 * 60 * 60 * 1000 });
           // carries a chat token: never stored by a browser or proxy cache
           return NextResponse.json({ ...s, talk: { token, messages } }, { headers: NO_STORE });

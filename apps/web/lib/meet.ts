@@ -2,7 +2,7 @@ import "server-only";
 import { think } from "./brain";
 import { getPetView } from "./near";
 import { addEvent } from "./store";
-import { getDoc, insertDoc, putDoc } from "./db";
+import { deleteDoc, getDoc, insertDoc, putDoc } from "./db";
 
 /* Two pets meet somewhere in the town and say one line each. Pet A pays for both thoughts
    (a thought's price each, lib/pets.ts THOUGHT_TIERS). One meeting per pair per hour; the second time they just nod. Used by the
@@ -27,7 +27,8 @@ export async function meet(a: string, b: string, place: string): Promise<{ lines
   if (va.mood === "asleep") throw new Error(`${va.name} is asleep`);
   // one meeting per pair per hour, claimed before anyone thinks: two calls at once would both charge pet A
   const hour = Math.floor(Date.now() / 3_600_000);
-  if (!(await insertDoc(`misc-meet-${pair}-${hour}`, "misc", { at: Date.now() }).catch(() => false))) {
+  const claim = `misc-meet-${pair}-${hour}`;
+  if (!(await insertDoc(claim, "misc", { at: Date.now() }).catch(() => false))) {
     return { lines: last?.lines ?? [], repeat: true, a: va.name, b: vb.name };
   }
   const lines: Line[] = [];
@@ -39,7 +40,12 @@ export async function meet(a: string, b: string, place: string): Promise<{ lines
       lines.push({ pet: b, name: vb.name, text: second.reply });
     }
   } catch (e) {
-    if (lines.length === 0) throw e instanceof Error ? e : new Error("They did not get a word out");
+    if (lines.length === 0) {
+      // nobody said a word, so nothing was charged: the hour's claim goes back and they can meet again
+      // (5 Nov scan: a failed first thought kept the pair apart for the rest of the hour)
+      await deleteDoc(claim).catch(() => undefined);
+      throw e instanceof Error ? e : new Error("They did not get a word out");
+    }
   }
   const gist = lines.map((l) => `${l.name}: ${l.text}`).join(" ").slice(0, 200);
   await Promise.all([

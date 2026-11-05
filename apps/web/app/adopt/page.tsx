@@ -15,6 +15,7 @@ import { ChainDetails, useChainAdopt, type Born } from "./chain-way";
 import "../tg/tg.css";
 import "./adopt.css";
 import { rpcPost } from "@/lib/browser-rpc";
+import { validPetName } from "@/lib/name-rule";
 
 /* Adopt, "Nursery Garden" (Isaac, 2 Nov). The name first, then four ways in: a NEAR wallet (the
    contract's mint fee plus the first bowl, one transaction), Telegram Stars in the mini app (the shelter
@@ -27,7 +28,7 @@ const TG_BOT = process.env.NEXT_PUBLIC_TELEGRAM_BOT ?? "PlayKibbleBot";
     the fee goes into the bowl, so a stale value never loses money. */
 const MINT_FEE_DEFAULT = 0.3;
 const WALLET_FOOD = [0.2, 0.5, 1] as const;
-const NAME_RULE = /^[A-Za-z0-9 '-]{2,24}$/;
+const NAME_RULE = { test: validPetName };
 
 type Species = "cat" | "pup" | "frog" | "owl" | "bot" | "blob";
 type Rolled = { id: string; name: string; species: Species; palette: string; personality_id: string; rare_trait: string; kibble: number };
@@ -180,8 +181,8 @@ export default function Adopt() {
       const r = await fetch("/api/guest", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ nick: useNick, name: name.trim(), petsKey: petsPair.publicKey, arenaKey: arenaPair.publicKey, code: code.trim() }) });
       clearTimeout(t);
       const d = await r.json();
-      // the keys are kept only for a half-done adoption (a 409 says press again); any other failure starts afresh
-      if (r.status !== 409) { try { sessionStorage.removeItem("kibble.adopt.keys"); } catch { /* ignore */ } }
+      // the keys stay until the adoption succeeds (5 Nov scan: clearing them after a failed resume left the made
+      // account unreachable and the code spent); unused keys with a new nickname cost nothing
       if (!r.ok) throw new Error(d.error ?? "Something went wrong");
       setPhase("read");
       const session: GuestSession = { accountId: d.accountId, petId: d.pet.id, petName: d.pet.name, petsKey: petsPair.secretKey, arenaKey: arenaPair.secretKey, createdAt: Date.now() };

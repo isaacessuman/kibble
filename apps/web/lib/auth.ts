@@ -122,7 +122,6 @@ type RpcTx = { transaction: { signer_id: string; receiver_id: string; actions: A
 /** A stranger's `feed` transaction → a session with one message per visitor price (by the pet's level), once. */
 export async function paidSession(petId: string, txHash: string, claimSecret?: string): Promise<{ token: string; messages: number }> {
   if (!/^[1-9A-HJ-NP-Za-km-z]{40,50}$/.test(txHash)) throw new Error("Bad transaction hash");
-  if (await feedTxUsed(txHash)) throw new Error("That payment was already used");
   const rpc = process.env.NEAR_RPC_URL ?? "https://rpc.mainnet.fastnear.com";
   const r = await fetch(rpc, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tx", params: { tx_hash: txHash, sender_account_id: PETS, wait_until: "FINAL" } }), signal: AbortSignal.timeout(15_000) });
   const j = (await r.json()) as { result?: RpcTx; error?: unknown };
@@ -135,6 +134,15 @@ export async function paidSession(petId: string, txHash: string, claimSecret?: s
   const args = JSON.parse(Buffer.from(call.args, "base64").toString()) as { pet_id?: string; claim?: string };
   if (args.pet_id !== petId) throw new Error("That payment fed a different pet");
   if (!(await claimMatches(args, claimSecret))) throw new Error(NO_CLAIM);
+  // the same payer asking again (an answer that never reached the browser) gets the same session back, never a
+  // "used" refusal that leaves them paid and without a chat (5 Nov scan); any other use of the payment is refused
+  if (await feedTxUsed(txHash)) {
+    const prior = await getDoc<{ use?: string; petId?: string }>(`feed-tx-${txHash}`).catch(() => null);
+    const sid0 = txHash.slice(0, 16);
+    const left = prior?.use === "talk" && prior.petId === petId ? await getDoc<{ remaining?: number }>(`talk-${sid0}`).catch(() => null) : null;
+    if (!left) throw new Error("That payment was already used");
+    return { token: issueToken({ petId, accountId: tx.transaction.signer_id, kind: "paid", sid: sid0, exp: Date.now() + 7 * 24 * 60 * 60 * 1000 }), messages: left.remaining ?? 0 };
+  }
   const view = await getPetView(petId);
   const price = paidMessageYocto(view?.level ?? 1);
   const messages = Math.min(MAX_PAID, Number(BigInt(call.deposit) / price));

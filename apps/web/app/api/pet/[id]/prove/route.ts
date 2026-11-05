@@ -213,5 +213,8 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
     data: { model, nonce: att?.nonce ?? null, checked_at: att?.at ?? null, reply_signer: signer, signer_verified: signerOk, machine: machine ?? null, gateway: gateway ?? null, all_machines: att?.candidates.filter((c) => c.role === "model").map((c) => ({ signing_address: c.signingAddress, ok: c.ok, tcb: c.tcb })) ?? [] },
   });
 
-  return NextResponse.json({ pet: { id: pet.id, name: pet.name, species: pet.species, palette: pet.palette, personality_id: pet.personality_id, thoughts: pet.thoughts, level: pet.level }, checks, viewer_is_owner: mine, checked_at: Date.now() }, { headers: { "Cache-Control": "private, no-store", Vary: "Authorization" } });
+  return NextResponse.json({ pet: { id: pet.id, name: pet.name, species: pet.species, palette: pet.palette, personality_id: pet.personality_id, thoughts: pet.thoughts, level: pet.level }, checks, viewer_is_owner: mine, checked_at: Date.now() }, { headers: session
+    ? { "Cache-Control": "private, no-store", Vary: "Authorization" }
+    // anyone's view holds no private text: the CDN keeps it 30 s, so a crowd of checks costs one run (5 Nov scan: 4-5 s each)
+    : { "Cache-Control": "public, max-age=0, must-revalidate", "Netlify-CDN-Cache-Control": "public, s-maxage=30, stale-while-revalidate=60", Vary: "Authorization" } });
 }

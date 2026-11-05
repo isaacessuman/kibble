@@ -1,4 +1,4 @@
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { InMemoryKeyStore, Near, generateKey, generateNonce, parseKey } from "near-kit";
@@ -23,6 +23,19 @@ export function loadSession(): Session | null {
     return null;
   }
 }
+type Pending = { nick: string; name: string; petsKey: string; arenaKey: string };
+const PENDING = join(DIR, "pending-adoption.json");
+function loadPending(): Pending | null {
+  try { return JSON.parse(readFileSync(PENDING, "utf8")) as Pending; } catch { return null; }
+}
+function savePending(p: Pending) {
+  mkdirSync(DIR, { recursive: true });
+  writeFileSync(PENDING, JSON.stringify(p, null, 2), { mode: 0o600 });
+}
+function clearPending() {
+  try { rmSync(PENDING); } catch { /* none */ }
+}
+
 function saveSession(s: Session) {
   mkdirSync(DIR, { recursive: true });
   writeFileSync(FILE, JSON.stringify(s, null, 2), { mode: 0o600 });
@@ -53,14 +66,26 @@ export async function getPet(id: string): Promise<Pet> {
 /** Adopt a sponsored guest pet with an adoption code (README). Two keys are generated here; the site makes the account and mints. */
 export async function adopt(name: string, nick?: string, code?: string): Promise<{ pet: Pet; accountId: string; challenge: number | null }> {
   if (loadSession()) throw new Error("This machine already has a pet. Use kibble_pet to see it, or delete ~/.kibble/session.json to start over.");
-  const petsPair = generateKey();
-  const arenaPair = generateKey();
-  const slug = (nick ?? name).toLowerCase().replace(/[^a-z0-9-]/g, "").slice(0, 24) || "pet";
-  const d = await api<{ accountId: string; pet: { id: string; name: string }; challenge?: number | null }>("/api/guest", {
-    method: "POST",
-    body: JSON.stringify({ nick: slug, name, petsKey: String(petsPair.publicKey), arenaKey: String(arenaPair.publicKey), code: code ?? process.env.KIBBLE_ADOPT_CODE ?? "" }),
-  });
-  saveSession({ accountId: d.accountId, petId: d.pet.id, petName: d.pet.name, petsKey: petsPair.secretKey, arenaKey: arenaPair.secretKey, createdAt: Date.now() });
+  // the keys and nickname are kept before asking, so a half-done adoption ("Press Adopt again") resumes with the
+  // same account and code instead of burning the code on a new nickname (5 Nov scan)
+  const pending = loadPending();
+  const petsPair = pending ? parseKey(pending.petsKey) : generateKey();
+  const arenaPair = pending ? parseKey(pending.arenaKey) : generateKey();
+  const slug = pending?.nick ?? ((nick ?? name).toLowerCase().replace(/[^a-z0-9-]/g, "").slice(0, 24) || "pet");
+  if (!pending) savePending({ nick: slug, name, petsKey: String(petsPair.secretKey), arenaKey: String(arenaPair.secretKey) });
+  let d: { accountId: string; pet: { id: string; name: string }; challenge?: number | null };
+  try {
+    d = await api("/api/guest", {
+      method: "POST",
+      body: JSON.stringify({ nick: slug, name: pending?.name ?? name, petsKey: String(petsPair.publicKey), arenaKey: String(arenaPair.publicKey), code: code ?? process.env.KIBBLE_ADOPT_CODE ?? "" }),
+    });
+  } catch (e) {
+    // only "press Adopt again" resumes; anything else (a used code, a taken name) starts afresh next time
+    if (!/again/i.test(e instanceof Error ? e.message : String(e))) clearPending();
+    throw e;
+  }
+  saveSession({ accountId: d.accountId, petId: d.pet.id, petName: d.pet.name, petsKey: String(petsPair.secretKey), arenaKey: String(arenaPair.secretKey), createdAt: Date.now() });
+  clearPending();
   return { pet: await getPet(d.pet.id), accountId: d.accountId, challenge: d.challenge ?? null };
 }
 
@@ -69,13 +94,15 @@ export async function ownerToken(): Promise<{ token: string; s: Session }> {
   const s = loadSession();
   if (!s) throw new Error("No pet on this machine yet. Call kibble_adopt first.");
   if (s.token && s.tokenExp && s.tokenExp > Date.now() + 60_000) return { token: s.token, s };
-  const { message, recipient } = await api<{ message: string; recipient: string }>(`/api/chat/session?pet=${s.petId}`);
+  // the server signs the time into the message and needs it back with the signature (5 Nov scan: without it
+  // every sign-in read as expired, so kibble_talk and kibble_race always failed)
+  const { message, recipient, at } = await api<{ message: string; recipient: string; at: number }>(`/api/chat/session?pet=${s.petId}`);
   const nonce = generateNonce();
   const signer = parseKey(s.petsKey);
   if (!signer.signNep413Message) throw new Error("This key cannot sign messages");
   const raw = await signer.signNep413Message(s.accountId, { message, recipient, nonce });
   const signed = { accountId: raw.accountId, publicKey: String(raw.publicKey), signature: String(raw.signature) };
-  const d = await api<{ token: string }>("/api/chat/session", { method: "POST", body: JSON.stringify({ petId: s.petId, signed, nonce: Buffer.from(nonce).toString("base64") }) });
+  const d = await api<{ token: string }>("/api/chat/session", { method: "POST", body: JSON.stringify({ petId: s.petId, signed, nonce: Buffer.from(nonce).toString("base64"), at }) });
   s.token = d.token;
   s.tokenExp = Date.now() + 23 * 60 * 60 * 1000;
   saveSession(s);

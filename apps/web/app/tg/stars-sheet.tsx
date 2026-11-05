@@ -4,6 +4,7 @@ import { useNameFree } from "@/lib/use-name-free";
 import { useEffect, useState } from "react";
 import { generateKey } from "near-kit";
 import { saveSession, type GuestSession } from "@/lib/session";
+import { validPetName } from "@/lib/name-rule";
 
 /* Telegram Stars, design A (the sheet), made explicit: every Stars price and button says "Telegram
    Stars", and a Telegram-blue note says what Stars are. The sheet makes the invoice, Telegram's own
@@ -124,7 +125,7 @@ export function StarsSheet(props: {
 
   const chosen = mode === "adopt" ? price("adopt") : price(pack);
   const nameFree = useNameFree(mode === "adopt" ? name : "");
-  const nameOk = /^[A-Za-z0-9 '-]{2,24}$/.test(name.trim()) && nameFree !== false;
+  const nameOk = validPetName(name.trim()) && nameFree !== false;
 
   const payStars = async () => {
     const invoice = openInvoice();

@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import { Button, Strip, LeafBadge } from "@/components/kibble";
 import { money, roomArt, roomOf, type Pet, selfSustaining } from "@/lib/pets";
-import { loadSession, type GuestSession } from "@/lib/session";
+import { allSessions, loadSession, type GuestSession } from "@/lib/session";
 import { useWallet } from "@/lib/wallet";
 
 /* Every pet this person can act for: the ones their NEAR wallet owns, and the guest pet that
@@ -32,14 +32,16 @@ export function MyPets() {
     petsOf(wallet.account).then(setWalletPets).catch((e) => setError(e.message));
   }, [wallet.account]);
 
+  // every guest pet this browser keeps, not only the latest adoption (5 Nov scan)
   useEffect(() => {
     if (!session) return setGuestPets(null);
-    petsOf(session.accountId).then(setGuestPets).catch((e) => setError(e.message));
+    const accounts = [...new Set(allSessions().map((x) => x.accountId))];
+    Promise.all(accounts.map((a) => petsOf(a).catch(() => [] as Pet[]))).then((lists) => setGuestPets(lists.flat())).catch((e) => setError(e.message));
   }, [session]);
 
   const groups: Group[] = [];
   if (wallet.account) groups.push({ title: "Owned by your wallet", who: wallet.account, pets: walletPets });
-  if (session) groups.push({ title: "Your guest pet", who: session.accountId, pets: guestPets });
+  if (session) groups.push({ title: (guestPets?.length ?? 0) > 1 ? "Your guest pets" : "Your guest pet", who: session.accountId, pets: guestPets });
   const total = groups.reduce((n, g) => n + (g.pets?.length ?? 0), 0);
 
   const all = groups.flatMap((g) => (g.pets ?? []).map((p) => ({ p, wallet: g.who === wallet.account })));

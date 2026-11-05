@@ -5,6 +5,7 @@ import { quote } from "@/lib/intents";
 import { ARENA, NAME_TAKEN, PETS, accountState, nameFree } from "@/lib/near";
 import { PLAYERS, SPONSOR, sponsorTakesWnear, validNick } from "@/lib/guest";
 import { ADOPT_FEE_BPS, NEAR_ACCOUNT, adoptKey, adoptionDelivery, priceForAdoption, type AdoptQuote } from "@/lib/intents-adopt";
+import { validPetName } from "@/lib/name-rule";
 
 export const runtime = "nodejs";
 // a 1-Click quote can take its 15 s, after a few RPC views
@@ -34,7 +35,7 @@ export async function POST(req: Request) {
   // checks it against the chain too and refuses a wrong one before any address is given
   if (!/^[A-Za-z0-9._:-]{2,128}$/.test(refundTo)) return NextResponse.json({ error: "That refund address doesn't look like an address" }, { status: 400 });
   if (!/^[0-9a-f]{64}$/.test(claim)) return NextResponse.json({ error: "A claim code is required" }, { status: 400 });
-  if (!/^[A-Za-z0-9 '-]{2,24}$/.test(name)) return NextResponse.json({ error: "Name must be 2 to 24 letters, digits, spaces, apostrophes or dashes" }, { status: 400 });
+  if (!validPetName(name)) return NextResponse.json({ error: "Name must be 2 to 24 letters, digits, spaces, apostrophes or dashes" }, { status: 400 });
   if (ownerAccount && !NEAR_ACCOUNT.test(ownerAccount)) return NextResponse.json({ error: "That isn't a NEAR account name" }, { status: 400 });
   const nick = String(body.nick ?? "").toLowerCase();
   if (!ownerAccount) {

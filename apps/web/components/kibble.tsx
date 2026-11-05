@@ -269,7 +269,9 @@ export function Nav({ active, children }: { active?: string; children?: ReactNod
         </div>
         <ThemeSwitch />
         <WalletChip wallet={wallet} />
-        {children}
+        {/* a page's own nav button (the home page's Adopt): hidden on phones, where it wrapped to a second row
+            under the logo and the page shows the same action large (5 Nov scan) */}
+        {children && <span className="kb-nav__extra">{children}</span>}
       </nav>
       <BackBar hasPet={hasPet} />
       {/* phones: the same five places as a bottom bar; the three groups open as a sheet */}

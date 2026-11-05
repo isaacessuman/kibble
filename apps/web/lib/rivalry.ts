@@ -1,7 +1,7 @@
 import "server-only";
-import { getDoc, insertDoc, putDoc } from "./db";
+import { getDoc, insertDoc, listPrefix, putDoc } from "./db";
 import { getPetView, getPetsPage, getTotalPets, type PetView } from "./near";
-import { loadMemory } from "./store";
+import { chatCountKey, isOwnChat, loadMemory } from "./store";
 import { markets } from "./odds";
 import { mondayOf, pairByLevel, tally, type Tally } from "./rivalry-rules";
 import { grantEarned } from "./shop";
@@ -51,11 +51,26 @@ export async function pointsOf(petId: string, monday: string): Promise<Tally> {
     const d = (days[dayOf(r.t)] ??= {});
     d.meals = (d.meals ?? 0) + 1;
   }
+  // chats from the per-day counts kept as turns are saved (lib/store.ts appendMessages), which never shrink;
+  // the message log folds at 28 and is capped at 40, so a chatty pet's score fell mid-week when counted from
+  // it (5 Nov scan). The log still counts for days from before the counts were kept: a day takes the larger.
+  const live: Record<string, number> = {};
   const mem = await loadMemory(petId).catch(() => null);
   for (const m of mem?.messages ?? []) {
-    if (m.role !== "user" || /^\[/.test(m.content) || m.at < start || m.at >= end) continue;
-    const d = (days[dayOf(m.at)] ??= {});
-    d.chats = (d.chats ?? 0) + 1;
+    if (!isOwnChat(m) || m.at < start || m.at >= end) continue;
+    live[dayOf(m.at)] = (live[dayOf(m.at)] ?? 0) + 1;
+  }
+  const prefix = chatCountKey(petId, "");
+  const counted = await listPrefix<{ n?: number }>(prefix, 30).catch(() => []);
+  const kept: Record<string, number> = {};
+  for (const { key, data } of counted) {
+    const day = key.slice(prefix.length);
+    const t = Date.parse(`${day}T00:00:00Z`);
+    if (t >= start && t < end) kept[day] = Number(data?.n ?? 0);
+  }
+  for (const day of new Set([...Object.keys(live), ...Object.keys(kept)])) {
+    const n = Math.max(live[day] ?? 0, kept[day] ?? 0);
+    if (n > 0) (days[day] ??= {}).chats = n;
   }
   const all = await markets(false).catch(() => []);
   const cracked = all.filter((m) => m.kind.kind === "riddle" && m.kind.pet === petId && m.status === "resolved" && m.winner === 0 && m.kind.day >= monday && Date.parse(`${m.kind.day}T00:00:00Z`) < end).length;

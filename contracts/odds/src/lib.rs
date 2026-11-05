@@ -2474,7 +2474,7 @@ impl Contract {
     }
 
     /// Admin: rule on the bond of a flag whose market voided because the admin never settled it (A6):
-    /// `upheld` sends it back to the flagger (the proposal was wrong), otherwise it goes to the treasury.
+    /// `upheld` sends it back to the flagger (the proposal was wrong), otherwise it joins the house pool (5 Nov scan: not the treasury).
     /// 1 yoctoNEAR attached.
     #[payable]
     pub fn rule_bond(&mut self, market_id: U64, upheld: bool) {

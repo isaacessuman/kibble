@@ -53,13 +53,17 @@ export async function agentMarketTick(now = Date.now()): Promise<Record<string, 
   const done: Record<string, string> = {};
   for (const a of list.assignments ?? []) {
     const id = a.assignment.assignmentId;
+    // a pass stops in time to end cleanly inside its request; the rest wait for the next one (5 Nov scan)
+    if (Date.now() - now > 80_000) { done[id] = "next pass"; continue; }
     if (a.assignment.submittedAt || a.assignment.status !== "in_progress") continue;
     const key = `misc-agentmarket-${id}`;
     const seen = await getDoc<{ state: string; tries?: number }>(key).catch(() => null);
     if (seen?.state === "submitted" || seen?.state === "refused" || seen?.state === "failed") continue;
     // a hire whose escrow is empty is free work for the enclave: refused like a bad brief (5 Nov scan)
     const escrow = Number(a.assignment.escrowAmount ?? NaN);
-    if (escrow === 0) {
+    // an amount the market didn't show is waited on, not worked for free (nor refused on a format change)
+    if (!Number.isFinite(escrow)) { done[id] = "escrow not shown yet, next pass"; continue; }
+    if (escrow <= 0) {
       await api("POST", `/assignments/${id}/messages`, { body: "Sorry, this hire has nothing in escrow, so I can't take it. Please hire me at my listed price." }).catch(() => undefined);
       await putDoc(key, "misc", { state: "refused", at: now, reason: "empty escrow" });
       done[id] = "refused: empty escrow";

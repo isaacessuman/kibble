@@ -7,6 +7,7 @@ import { SPONSOR, signer, sponsorAdoption, validNick } from "./guest";
 import { subscribe, tgApi } from "./telegram";
 import { addEvent } from "./store";
 import { STALE_PAID_MS, orderNeedsReview } from "./guard-rules";
+import { validPetName } from "./name-rule";
 
 /* Telegram Stars: players without crypto pay in Stars and the shelter (guests.kibble.near) delivers on
    chain with its own NEAR. What Stars buy: a guest pet, food for any pet's bowl, and looks for a pet you
@@ -110,13 +111,13 @@ export async function newOrder(user: number, productId: string, opts: { pet?: st
   if (p.kind !== "adopt" && !opts.pet) throw new Error("Which pet?");
   if (p.kind === "adopt") {
     const a = opts.adopt;
-    if (!a || !validNick(a.nick) || !/^[A-Za-z0-9 '-]{2,24}$/.test(a.name.trim())) throw new Error("Pick a name for your pet (2 to 24 letters)");
+    if (!a || !validNick(a.nick) || !validPetName(a.name.trim())) throw new Error("Pick a name for your pet (2 to 24 letters)");
     if (!/^ed25519:[1-9A-HJ-NP-Za-km-z]{43,44}$/.test(a.petsKey) || !/^ed25519:[1-9A-HJ-NP-Za-km-z]{43,44}$/.test(a.arenaKey) || a.petsKey === a.arenaKey) throw new Error("Bad key format");
     if (await near().accountExists(`${a.nick}.${SPONSOR}`)) throw new Error("That nickname is taken");
     // checked before the invoice: a name taken after payment would leave a paid adoption the chain refuses
     if ((await nameFree(a.name)) === false) throw new Error(NAME_TAKEN);
   }
-  if (p.kind === "look" && p.sku === "rename" && !/^[A-Za-z0-9 '-]{2,24}$/.test(opts.arg?.trim() ?? "")) throw new Error("Name must be 2 to 24 letters, digits, spaces, apostrophes or dashes");
+  if (p.kind === "look" && p.sku === "rename" && !validPetName(opts.arg?.trim() ?? "")) throw new Error("Name must be 2 to 24 letters, digits, spaces, apostrophes or dashes");
   if (p.kind === "look" && p.sku === "rename" && (await nameFree(opts.arg ?? "")) === false) throw new Error(NAME_TAKEN);
   const usd = await freshNearPrice();
   if (!usd) throw new Error("Stars prices are paused for a moment while the NEAR price is checked. Try again in a few minutes.");
@@ -178,6 +179,9 @@ async function deliver(o: Order): Promise<Order["result"]> {
   if (!p) throw new Error("The product left the shop");
   if (p.kind === "adopt") {
     const a = o.adopt!;
+    // the name again, before anything is created: one taken since the invoice fails here cleanly (nothing made,
+    // so the Stars go back) instead of making the account and leaving the order for review (5 Nov scan)
+    if ((await nameFree(a.name)) === false) throw new Error(NAME_TAKEN);
     const r = await sponsorAdoption(`${a.nick}.${SPONSOR}`, a.name, a.petsKey, a.arenaKey);
     // the buyer adopted it, so this chat is its owner's: letters may go here (lib/telegram.ts chatOwns)
     await subscribe(String(o.user), r.pet.id, undefined, true, r.accountId).catch(() => undefined);

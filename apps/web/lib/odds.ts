@@ -124,6 +124,47 @@ export const TOURNAMENT_B = (2n * NEAR).toString(); // 2 NEAR
 export const RIDDLE_B = NEAR.toString();
 export const SEASON_B = NEAR.toString();
 
+/* The room a new market has in the house pool (5 Nov scan: a pool 86% reserved skipped the day's third
+   riddle market and the noon featured duel, though 0.46 NEAR was free under every cap). The contract's
+   caps (contracts/odds open_market): the free pool funds the stake; one market at most 40% of the pool's
+   value; all open markets at most 90%; a day's new stakes at most four times the value; and a stake of
+   0.05 NEAR at least (MIN_RESERVE). Markets past two weeks (seasons) have a 25% cap of their own, not
+   counted here: only duel and riddle markets are fitted to the room. */
+export const MIN_STAKE_NEAR = 0.05;
+const toNear = (yocto: string) => Number(BigInt(yocto) / 10n ** 18n) / 1e6;
+/** What the contract reserves for a market (NEAR): opened at prices, C(tilt) = b·ln(Σp/p_min); at even
+    odds b·ln n; plus the micro-NEAR it adds. */
+export function reserveOf(b: bigint, n: number, ppm?: number[]): number {
+  const bn = Number(b / 10n ** 18n) / 1e6;
+  const ln = ppm ? Math.log(ppm.reduce((x, y) => x + y, 0) / Math.min(...ppm)) : Math.log(n);
+  return bn * ln + 1e-6;
+}
+/** Today's new stakes (NEAR) as the contract counts them: markets opened on this UTC day. */
+export function stakedToday(list: Pick<Market, "created_at" | "max_house_loss">[], nowMs: number): number {
+  const day = Math.floor(nowMs / 86_400_000);
+  return list.filter((m) => Math.floor(Number(BigInt(m.created_at) / 1_000_000n) / 86_400_000) === day).reduce((t, m) => t + toNear(m.max_house_loss), 0);
+}
+/** The most a new market may stake under every cap (NEAR); `today`: null when it couldn't be read. */
+export function poolRoom(bk: Pick<Book, "pool" | "reserved">, today: number | null): number {
+  const pool = toNear(bk.pool), reserved = toNear(bk.reserved), value = pool + reserved;
+  return Math.max(0, Math.min(pool, 0.4 * value, 0.9 * value - reserved, today == null ? Infinity : 4 * value - today));
+}
+/** b for a market that fits `room`: b itself when its stake fits, a smaller b when the room is short of
+    it but holds the contract's least stake, null when it can't open at all. The fitted stake aims half a
+    percent under the room, so the contract's fixed-point maths can't round it over a cap. */
+export function fitB(b: bigint, n: number, ppm: number[] | undefined, room: number): bigint | null {
+  const stake = reserveOf(b, n, ppm);
+  if (stake <= room) return b;
+  const target = Math.min(room * 0.995, room - 0.0005);
+  if (target < MIN_STAKE_NEAR * 1.01) return null;
+  const micro = (b / 10n ** 18n) * BigInt(Math.floor((target / stake) * 1e6)) / 1_000_000n;
+  const fit = micro * 10n ** 18n;
+  // the contract's b floor (0.01 NEAR), and a last check the fit is inside the room and over the floor
+  if (micro < 10_000n) return null;
+  const s = reserveOf(fit, n, ppm);
+  return s <= room && s >= MIN_STAKE_NEAR ? fit : null;
+}
+
 /** Upgrade 13: whether the contract opens markets at given prices (lib/opening-odds.ts). */
 export const takesOpening = () => cached("odds:tilt", 600_000, () => near().view(ODDS, "tilt_of", { market_id: "0" }).then(() => true).catch(() => false));
 /** A market's opening prices (ppm), b scaled to keep its stake (tiltedB), and a Sunday's seeding. */
@@ -168,7 +209,13 @@ export async function openRiddleMarket(day: string, pet: string, closeAtMs: numb
 export const openSeasonMarket = (season: string, pets: string[], closeAtMs: number, barred: string[] = [], levels?: number[], o?: Opening) =>
   call("create_season_market", { season, pets, close_at: String(BigInt(closeAtMs) * 1_000_000n), b: o?.b ?? SEASON_B, barred, ...(levels ? { levels } : {}), ...opening(o) });
 /** Upgrade 13: the order a Sunday bracket's first round is paired in (outcome indexes). */
-export const bracketOrderOf = (marketId: string) => view<number[]>("bracket_order_of", { market_id: marketId }).catch(() => null);
+/** `strict` (5 Nov scan): null only when the contract has no such view (before upgrade 13: the listed
+    order), and a read that fails throws, so a rate-limited read can't pass for "no order". Pages read
+    it loosely (null on any error). */
+export const bracketOrderOf = (marketId: string, strict = false) => {
+  const read = view<number[]>("bracket_order_of", { market_id: marketId });
+  return strict ? read : read.catch(() => null);
+};
 /** The riddle behind a market's commitment, revealed at settlement (see riddlePreimage). */
 export type RiddleReveal = { id: string; text: string; answer: string; accepted: string[]; salt: string };
 import type { PoolCommit } from "./riddle-pool-math";

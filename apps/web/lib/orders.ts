@@ -32,7 +32,13 @@ export async function ordersTick(now = Date.now(), budgetMs = 40_000): Promise<s
   const { signerNetwork, signerRetry } = await import("./rpc-net");
   const brain = process.env.BRAIN_ACCOUNT ?? "brain.kibble.near";
   const signer = new Near({ network: signerNetwork(), retryConfig: signerRetry(), keyStore: new InMemoryKeyStore({ [brain]: key }), defaultSignerId: brain });
-  const page = (await near().view(PETS, "orders_page", { from_index: 0, limit: 200 }).catch(() => [])) as Array<[string, OrdersView]>;
+  // every page of orders, not only the first 200 (5 Nov scan: pets from #200 up never ran)
+  const page: Array<[string, OrdersView]> = [];
+  // the view walks token numbers (500 a call), so pages run up to past the newest pet: supply plus a margin for retired ones
+  const supply = Number((await near().view(PETS, "nft_total_supply", {}).catch(() => "0")) as string);
+  for (let from = 0; from < supply + 500 && from < 20_000; from += 500) {
+    page.push(...((await near().view(PETS, "orders_page", { from_index: from, limit: 500 }).catch(() => [])) as Array<[string, OrdersView]>));
+  }
   let ran = 0, skipped = 0, failed = 0;
   for (const [petId, o] of page) {
     if (Date.now() - now > budgetMs) break;
@@ -54,7 +60,7 @@ export async function ordersTick(now = Date.now(), budgetMs = 40_000): Promise<s
       // false: the orders were void or expired (a sale, the 90 days), nothing moved
       if (out?.status?.SuccessValue && Buffer.from(out.status.SuccessValue, "base64").toString("utf8") === "false") { skipped++; continue; }
       const amount = kind === "jar_top_up" ? o.jar_top_up!.amount : "";
-      await addEvent(petId, { kind: "order", at: Date.now(), text: kind === "jar_top_up" ? `My owner's standing order: the bowl ran low, so I asked the jar for ${Number(BigInt(amount) / 10n ** 18n) / 1e6} NEAR to top it up myself. It arrives in about two days.` : "My owner's standing order: the bowl was over the line, so I put the spare kibble in the jar myself.", ref: `errand-${hash}` }).catch(() => undefined);
+      await addEvent(petId, { kind: "order", at: Date.now(), text: kind === "jar_top_up" ? `My owner's standing order: the bowl ran low, so I asked the jar for up to ${Number(BigInt(amount) / 10n ** 18n) / 1e6} NEAR to top it up myself. It arrives in about two days.` : "My owner's standing order: the bowl was over the line, so I put the spare kibble in the jar myself.", ref: `errand-${hash}` }).catch(() => undefined);
       ran++;
     } catch { failed++; await putDoc(failKey, "misc", { at: now }).catch(() => undefined); }
   }

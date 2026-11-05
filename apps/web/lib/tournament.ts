@@ -246,8 +246,15 @@ async function playFor(week: string, force: boolean, t0: number, budgetMs: numbe
     // matches played here are the ones it expects (signed::next_slot_in)
     // a pool bracket is seated by the draw (upgrade 14): draw first, so the seats read are the final ones
     if (pinned && (await getDoc<PoolSet>(poolsKey(week)).catch(() => null))) await drawnBracket(week, pinned.marketId);
-    const order = pinned ? await bracketOrderOf(pinned.marketId) : null;
-    const alive = order && order.length === players.length ? order.map((k) => players[k].id) : players.map((p) => p.id);
+    // (5 Nov scan: a rate-limited read right after the draw fell back to the listed seats and saved the
+    // run, so the chain refused every match and the champion never reached it) a pinned bracket's order
+    // is read strictly: a failed read or a wrong-length order throws before anything is saved, and the
+    // next knock reads it again. Only a contract without the view (before upgrade 13) plays as listed.
+    const order = pinned ? await bracketOrderOf(pinned.marketId, true) : null;
+    if (pinned && order && (order.length !== players.length || order.some((k) => !Number.isInteger(k) || k < 0 || k >= players.length) || new Set(order).size !== order.length)) {
+      throw new Error(`the bracket order on chain (${order.length} seats) does not seat these ${players.length} pets; trying again next knock`);
+    }
+    const alive = order ? order.map((k) => players[k].id) : players.map((p) => p.id);
     run = { t, alive, next: [], i: 0, round: 1, done: false, signed: pinned };
     await putDoc(runKey(week), "misc", run);
   }

@@ -75,3 +75,11 @@ export async function claimCode(raw: string): Promise<{ release: () => Promise<v
     done: async (pet, account) => { await putDoc(key(code), "misc", { ...c, used: { at: Date.now(), pet, account } } satisfies AdoptCode).catch(() => undefined); },
   };
 }
+
+/** Give back a code an adoption claimed but never used (the claim stood while the chain couldn't say whether
+    the account was made): only while no pet was recorded against it (5 Nov scan). */
+export async function releaseUnusedClaim(raw: string): Promise<void> {
+  const code = normCode(raw);
+  const c = validShape(code) ? await getDoc<AdoptCode>(key(code)).catch(() => null) : null;
+  if (c && !c.used) await deleteDoc(usedKey(code)).catch(() => undefined);
+}

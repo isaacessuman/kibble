@@ -16,7 +16,7 @@ import { duelIdFromOutcome } from "./guard-rules";
 import { deleteDoc, getDoc, insertDoc, putDoc, releaseLease, takeLease } from "./db";
 import { sendTelegram } from "./telegram";
 import { poolMode } from "./odds";
-import { DUEL_B, RIDDLE_B, SEASON_B, takesOpening, type Opening, tournamentB, book, clarify, marketForDuel, marketForDuelStrict, finalize, live, markets, notesStrict, openDuelMarket, openRiddleMarket, takesDraw, riddleSeal2, riddleSeal3, openSeasonMarket, openTournamentMarket, payPet, resolveDuel, refereeOf, heldBond, releaseBond, resolveRiddleSigned, resolveRiddlePanel, resolveTournament, commitRiddle as commitOnChain, sealHeld, sealRiddle, signedMode, upgrade10, judgesReady, voidStale, ODDS, type Market } from "./odds";
+import { DUEL_B, RIDDLE_B, SEASON_B, fitB, poolRoom, reserveOf, stakedToday, takesOpening, type Opening, tournamentB, book, clarify, marketForDuel, marketForDuelStrict, finalize, live, markets, notesStrict, openDuelMarket, openRiddleMarket, takesDraw, riddleSeal2, riddleSeal3, openSeasonMarket, openTournamentMarket, payPet, resolveDuel, refereeOf, heldBond, releaseBond, resolveRiddleSigned, resolveRiddlePanel, resolveTournament, commitRiddle as commitOnChain, sealHeld, sealRiddle, signedMode, upgrade10, judgesReady, voidStale, ODDS, type Market } from "./odds";
 import { signedPetAnswer, signedRiddleVerdict, type AnswerProof, type RiddleProof, type SignedRiddleVerdict } from "./referee";
 import { askPanel } from "./signed-match";
 import { bracketPools, commitPending, drawBracketRiddles, dropBracketPools, dropBracketRiddles, tournamentMarketOf, tournamentOf, weekMarket, weekOf } from "./tournament";
@@ -110,7 +110,6 @@ async function holdAhead(ids: string[], now: number): Promise<void> {
   }
 }
 
-/** Whether the house pool can set aside a new market's worst case (b·ln n). */
 /** The first market id opened under odds upgrade 7 (set after the deploy; older riddle markets keep their old commit path). */
 const UPGRADE7_FROM = ODDS_UPGRADE7_FROM;
 
@@ -119,9 +118,20 @@ async function poolValue(): Promise<number | null> {
   const bk = await book().catch(() => null);
   return bk ? (Number(BigInt(bk.pool) / 10n ** 18n) + Number(BigInt(bk.reserved) / 10n ** 18n)) / 1e6 : null;
 }
+/** The room a new market has under every cap of the contract (lib/odds.ts poolRoom), NEAR, read fresh
+    (a market opened seconds ago is counted); null when the pool can't be read (the contract decides). */
+async function room(): Promise<number | null> {
+  forget("odds:book");
+  const bk = await book().catch(() => null);
+  if (!bk) return null;
+  // today's new stakes for the four-times-the-pool cap; unread, that cap is left to the contract
+  const today = await markets(false).then((l) => stakedToday(l, Date.now()), () => null);
+  return poolRoom(bk, today);
+}
 /** A new market's depth and opening: b from the pool's size (depthB), shrunk to keep its stake when it
-    opens at measured odds (tiltedB), and the stake it will take. */
-async function sizing(kind: "duel" | "riddle" | "tournament" | "season", n: number, ppm: number[], fallbackB: string, order?: number[]): Promise<{ o: Opening | undefined; stake: number }> {
+    opens at measured odds (tiltedB), and the stake it will take. `split` (Showtime): the market must
+    leave room for that many like it, so it is fitted to that share of the room. */
+async function sizing(kind: "duel" | "riddle" | "tournament" | "season", n: number, ppm: number[], fallbackB: string, order?: number[], split = 1): Promise<{ o: Opening | undefined; stake: number }> {
   const v = await poolValue();
   const b0 = v ? depthB(kind, n, v) : BigInt(fallbackB);
   if (!(await takesOpening())) return { o: undefined, stake: stakeOf(BigInt(fallbackB), n) };
@@ -130,17 +140,24 @@ async function sizing(kind: "duel" | "riddle" | "tournament" | "season", n: numb
   // market (28 Oct: W44 at measured odds needed 7.6 of a 6.8 NEAR cap): its depth shrinks to fit, at 38%
   const stake = stakeOf(b, n, ppm);
   if (v && stake > 0.38 * v) b = (b * BigInt(Math.floor(((0.38 * v) / stake) * 1e6))) / 1_000_000n;
+  if (kind === "duel" || kind === "riddle") {
+    // (5 Nov scan: a pool 86% reserved skipped the third riddle market and the noon featured duel with
+    // 0.46 NEAR free under every cap) a duel or riddle market too big for the room opens shallower, at
+    // what fits, while that holds the contract's least stake (lib/odds.ts fitB); Sundays and seasons don't
+    const r = await room();
+    const fit = r == null ? null : fitB(b, n, ppm, r / split);
+    if (fit) b = fit;
+    return { o: { prices: ppm, b: b.toString(), ...(order ? { order } : {}) }, stake: reserveOf(b, n, ppm) };
+  }
   return { o: { prices: ppm, b: b.toString(), ...(order ? { order } : {}) }, stake: stakeOf(b, n, ppm) };
 }
 
-async function canFund(stake: number): Promise<boolean> {
-  const bk = await book().catch(() => null);
-  if (!bk) return true; // let the contract decide
-  const need = stake;
-  const pool = Number(BigInt(bk.pool) / 10n ** 18n) / 1e6, reserved = Number(BigInt(bk.reserved) / 10n ** 18n) / 1e6;
-  // the contract's exposure caps (upgrade 7): one market at most 40% of the pool, all at most 90%
-  const value = pool + reserved;
-  return pool >= need && need <= 0.4 * value && reserved + need <= 0.9 * value;
+/** Whether the house pool can set aside `need` NEAR: the contract's caps (upgrade 7: one market at most
+    40% of the pool, all at most 90%; O18: a day's new stakes at most four times the pool's value). */
+async function canFund(need: number): Promise<boolean> {
+  const r = await room();
+  if (r == null) return true; // let the contract decide
+  return need <= r;
 }
 
 function signer(account: string, key: string | undefined) {
@@ -1169,7 +1186,8 @@ export function nextOpenBell(now = Date.now()): number {
 /** Whether the house pool has room for one more duel market right now (the contract's caps). */
 export async function duelMarketRoom(): Promise<{ ok: boolean; bell: number }> {
   const draw = await takesDraw().catch(() => false);
-  const { stake } = await sizing("duel", draw ? 3 : 2, draw ? duelOpening3(1, 1, undefined, await drawFrom(1, 1)) : duelOpening(1, 1), DUEL_B);
+  // fitted to half the room (5 Nov scan), so the stake·2 check below holds whenever a shallower one fits
+  const { stake } = await sizing("duel", draw ? 3 : 2, draw ? duelOpening3(1, 1, undefined, await drawFrom(1, 1)) : duelOpening(1, 1), DUEL_B, undefined, 2);
   // the same checks openChallengeMarket makes, so Showtime is only offered when it can open
   const open = (await markets(false).catch(() => [] as Market[])).filter((m) => m.kind.kind === "duel" && m.status === "open").length;
   return { ok: open < MAX_OPEN_DUEL_MARKETS && (await canFund(stake * 2)), bell: nextOpenBell() };
@@ -1189,7 +1207,7 @@ export async function openChallengeMarket(duelId: number): Promise<{ bell: numbe
   const draw = await takesDraw();
   const elo = await duelElo(petA.id, petB.id);
   const prices = await duelPrices(petA, petB, elo, draw);
-  const { stake, o } = await sizing("duel", draw ? 3 : 2, prices, DUEL_B);
+  const { stake, o } = await sizing("duel", draw ? 3 : 2, prices, DUEL_B, undefined, 2);
   // players' Showtime markets never crowd out the featured duels: at most a few open at once, and room
   // always left in the pool for one more featured market
   const openShows = (await markets(false).catch(() => [] as Market[])).filter((m) => m.kind.kind === "duel" && m.status === "open").length;

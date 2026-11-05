@@ -16,7 +16,7 @@ import { RivalryCard } from "./rivalry-card";
 import { CompeteCard } from "./compete-card";
 import { Diary } from "./diary";
 import { MicButton, SpeakerToggle, useSpeech } from "./voice";
-import { loadSession } from "@/lib/session";
+import { focusSession, loadSession } from "@/lib/session";
 import { Badge, Button, ChatBubble, PetSprite, Strip } from "@/components/kibble";
 import { LayeredPet } from "@/components/layered-pet";
 import { Pet3D, type Pet3DHandle } from "@/components/pet3d/pet3d-lazy";
@@ -163,7 +163,8 @@ export function PetHome({ pet: initial, history = [], lastReceipt = null, others
     if (t) setAccess((a) => (a?.kind === "owner" ? a : { token: t, kind: "owner" }));
   }, [isWalletOwner, wallet.account]);
   const [guestOwns, setGuestOwns] = useState(false);
-  useEffect(() => setGuestOwns(loadSession()?.petId === initial.id), [initial.id]);
+  // an earlier guest pet kept in this browser becomes the current one on its own page, so its keys act for it
+  useEffect(() => setGuestOwns((focusSession(initial.id) ?? loadSession())?.petId === initial.id), [initial.id]);
 
   const signInWithWallet = async () => {
     setAccessBusy(true);

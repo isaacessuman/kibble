@@ -2,8 +2,9 @@ import "server-only";
 import { signerNetwork, signerRetry } from "./rpc-net";
 import { InMemoryKeyStore, Near } from "near-kit";
 import { bumpDoc, getDoc, putDoc, deleteDoc, insertDoc } from "./db";
-import { normCode, claimCode } from "./codes";
+import { normCode, claimCode, releaseUnusedClaim } from "./codes";
 import { NETWORK, PETS, ARENA, NAME_TAKEN, accountState, accessKeyState, adoptionPrice, nameFree, near, yoctoToNearString, type PetView } from "./near";
+import { validPetName } from "./name-rule";
 
 /* Guest adoption. A visitor's browser makes two keypairs; we create
    <nick>.players.kibble.near with those keys restricted to the pets and arena contracts,
@@ -62,7 +63,7 @@ export async function adoptAsGuest(opts: { nick: string; name: string; petsKey: 
   if (opts.petsKey === opts.arenaKey) throw new Error("The two keys must be different");
   // the contract's own rule for names, checked before anything is spent or counted
   const name = opts.name.trim();
-  if (!/^[A-Za-z0-9 '-]{2,24}$/.test(name)) throw new Error("Name must be 2 to 24 letters, digits, spaces, apostrophes or dashes");
+  if (!validPetName(name)) throw new Error("Name must be 2 to 24 letters, digits, spaces, apostrophes or dashes");
   if ((await nameFree(name)) === false) throw new Error(NAME_TAKEN);
   const accountId = `${nick}.${SPONSOR}`;
   const free = await accountState(accountId);
@@ -88,6 +89,13 @@ export async function adoptAsGuest(opts: { nick: string; name: string; petsKey: 
     return result;
   }
   if (free === "yes") throw new Error("That nickname is taken");
+  // an earlier press whose account the chain couldn't confirm kept its code claimed for review: the account was
+  // never made after all, so the same keys and code carry on instead of reading "already used" (5 Nov scan)
+  const stale = await getDoc<{ petsKey?: string; code?: string }>(`misc-codereview-${accountId}`).catch(() => null);
+  if (stale?.petsKey === opts.petsKey && stale.code && normCode(stale.code) === normCode(opts.code)) {
+    await releaseUnusedClaim(opts.code);
+    await deleteDoc(`misc-codereview-${accountId}`).catch(() => undefined);
+  }
 
   // the code is the limit (the admin issues them, lib/codes.ts): spent in one atomic insert before
   // anything is created, given back if the adoption fails. The count is kept for the stats.
@@ -121,7 +129,8 @@ export async function adoptAsGuest(opts: { nick: string; name: string; petsKey: 
     NEAR account: owner_id is that account, the sponsor pays the deposit it was paid for). */
 export async function mintOnly(accountId: string, name: string, paid = false): Promise<GuestResult> {
   const price = await adoptionPrice();
-  const need = Number((price.mintFee + price.minFood) / 10n ** 18n) / 1e6 + 0.05;
+  // a paid adoption brought its own NEAR: only a gas margin is asked of the shelter beyond it (5 Nov scan)
+  const need = Number((price.mintFee + price.minFood) / 10n ** 18n) / 1e6 + (paid ? 0.01 : 0.05);
   if (!(Number(await near().getBalance(SPONSOR).catch(() => "0")) >= need)) throw new Error("Sponsored adoptions are paused for a moment while the shelter is topped up. Try again soon.");
   const mint = await signer().call<{ status?: { SuccessValue?: string }; transaction?: { hash?: string } }>(PETS, "mint", { name, owner_id: accountId, ...(paid ? { paid: true } : {}) }, { gas: "60 Tgas", attachedDeposit: yoctoToNearString(price.mintFee + price.minFood) });
   const encoded = mint?.status?.SuccessValue;
@@ -137,7 +146,7 @@ export async function sponsorAdoption(accountId: string, name: string, petsKey: 
   // the mint's price is read first, so a failed read can't leave an account without its pet
   const price = await adoptionPrice();
   // enough for the whole adoption (the account's fund, the mint and its food, gas), never just the first step
-  const need = 0.1 + Number((price.mintFee + price.minFood) / 10n ** 18n) / 1e6 + 0.05;
+  const need = 0.1 + Number((price.mintFee + price.minFood) / 10n ** 18n) / 1e6 + (paid ? 0.01 : 0.05);
   const sponsorBalance = Number(await near().getBalance(SPONSOR).catch(() => "0"));
   if (!(sponsorBalance >= need)) throw new Error("Sponsored adoptions are paused for a moment while the shelter is topped up. Choose 'My wallet' to mint one with your own NEAR.");
   const mintDeposit = yoctoToNearString(price.mintFee + price.minFood);

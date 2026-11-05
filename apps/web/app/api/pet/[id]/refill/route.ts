@@ -74,8 +74,8 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
       await addEvent(id, { kind: "fed", at: Date.now(), text: "The shelter dropped 0.1 NEAR of kibble into your bowl, its one refill, because your owner asked. Next time it is on them." }).catch(() => undefined);
       return NextResponse.json({ ok: true, amount: "0.1 NEAR", tx: null });
     }
-    await deleteDoc(`misc-refill-${id}`).catch(() => undefined);
-    await bumpDoc("misc-sponsored-refills", "misc", "n", -1, { min: 0 }).catch(() => undefined);
-    return NextResponse.json({ error: "The refill did not go through. Try again in a minute." }, { status: 502 });
+    // the bowl hasn't moved yet, but a send whose answer was lost may still land: the one refill stays spent rather
+    // than risk paying it twice on a retry (5 Nov scan); a refill that truly never arrived is put right by hand
+    return NextResponse.json({ error: "The refill may still be on its way. Check the bowl in a minute; if nothing arrived, ask in @PlayKibbleBot." }, { status: 202 });
   }
 }

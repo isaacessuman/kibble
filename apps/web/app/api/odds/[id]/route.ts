@@ -3,6 +3,7 @@ import { market, notes, riddlePreimage, riddlePreimage3, riddleSeal, riddleSeal2
 import { getDoc } from "@/lib/db";
 import { duelCommit, readDuelTranscript, storedDuelRiddle } from "@/lib/arena";
 import type { RiddleProof } from "@/lib/referee";
+import { shownAnswer } from "@/lib/signed-rules";
 
 export const runtime = "nodejs";
 
@@ -30,7 +31,10 @@ export async function GET(_: Request, { params }: { params: Promise<{ id: string
         const salt = ver === 4 ? "" : r.salt;
         const hash = ver === 4 || r.salt ? (v3 ? riddleSeal3(r.riddle, salt ?? "") : riddleSeal2(r.riddle, salt ?? "")) : riddleSeal(r.riddle);
         const d = ver === 4 ? await riddleDrawOf(id).catch(() => null) : null;
-        reveal = { id: r.riddle.id, text: r.riddle.text, answer: r.riddle.answer, replies: [{ label: "The pet", text: r.answer, right: r.cracked }], verdict: r.cracked ? "Cracked it" : "Missed", hash, preimage: ver === 4 || r.salt ? (v3 ? riddlePreimage3(r.riddle, salt ?? "") : riddlePreimage(r.riddle, salt ?? "")) : undefined, recomputed: hash === (m.sealed_hash ?? r.hash),
+        // (5 Nov scan: /api/odds/46 showed "An encore.</think>An encore — …") the answer as the Sunday
+        // matches show it, after the model's leaked reasoning (lib/signed-rules.ts shownAnswer); the
+        // signed bytes in the proof are untouched
+        reveal = { id: r.riddle.id, text: r.riddle.text, answer: r.riddle.answer, replies: [{ label: "The pet", text: shownAnswer(r.answer), right: r.cracked }], verdict: r.cracked ? "Cracked it" : "Missed", hash, preimage: ver === 4 || r.salt ? (v3 ? riddlePreimage3(r.riddle, salt ?? "") : riddlePreimage(r.riddle, salt ?? "")) : undefined, recomputed: hash === (m.sealed_hash ?? r.hash),
           draw: d?.seed ? { seed: d.seed, index: d.picks[0], size: d.pools.sizes[d.pools.plan[0]], root: d.pools.roots[d.pools.plan[0]] } : undefined,
           // the referee's signed verdict, so the Resolution panel can check it in the browser:
           // sha256 both texts, recover the EIP-191 signer of signed_text, compare with the key on chain
@@ -44,7 +48,7 @@ export async function GET(_: Request, { params }: { params: Promise<{ id: string
       const hash = d ? (salted ? riddleSeal3(salted.r, salted.salt) : riddleSeal(d.riddle)) : "";
       if (d) reveal = {
         id: d.riddle.id, text: d.riddle.text, answer: d.riddle.answer,
-        replies: [{ label: d.pets.a.name, text: d.answers.a, right: d.referee.winner === "a" }, { label: d.pets.b.name, text: d.answers.b, right: d.referee.winner === "b" }],
+        replies: [{ label: d.pets.a.name, text: shownAnswer(d.answers.a), right: d.referee.winner === "a" }, { label: d.pets.b.name, text: shownAnswer(d.answers.b), right: d.referee.winner === "b" }],
         verdict: d.referee.reason, hash, preimage: salted ? riddlePreimage3(salted.r, salted.salt) : undefined, recomputed: hash === m.sealed_hash,
         draw: d.signed?.draw ? { seed: d.signed.draw.seed, index: d.signed.draw.index, size: d.signed.draw.size, root: d.signed.draw.root } : undefined,
       };

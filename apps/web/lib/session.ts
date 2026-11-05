@@ -46,6 +46,21 @@ export function clearSession() {
   }
 }
 
+/** Make the guest pet `petId` the current one, when this browser keeps its keys among earlier ones, so every
+    guest action (chat, duels, link) works for it (5 Nov scan: a second adoption left the first unreachable). */
+export function focusSession(petId: string): GuestSession | null {
+  const cur = loadSession();
+  if (cur?.petId === petId) return cur;
+  const kept = allSessions().find((k) => k.petId === petId);
+  if (!kept) return null;
+  saveSession(kept);
+  try {
+    const rest = (JSON.parse(localStorage.getItem(`${KEY}.archive`) ?? "[]") as GuestSession[]).filter((k) => k.accountId !== kept.accountId);
+    localStorage.setItem(`${KEY}.archive`, JSON.stringify(rest));
+  } catch { /* ignore */ }
+  return kept;
+}
+
 /** Every guest pet kept in this browser: the current one first, then any earlier ones. */
 export function allSessions(): GuestSession[] {
   const cur = loadSession();

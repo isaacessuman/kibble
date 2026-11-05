@@ -16,6 +16,7 @@ import { has3d } from "@/lib/pet3d";
 import { shownItem, type Pet } from "@/lib/pets";
 import type { Species } from "@/components/kibble";
 import { tinted } from "@/lib/palette";
+import { validPetName } from "@/lib/name-rule";
 
 /* The fitting room (the looks shop). Built on how the big avatar editors work (Roblox, Pokémon GO's
    style shop, Animal Crossing's Able Sisters, ZEPETO): the pet stands centre stage in its room,
@@ -59,6 +60,10 @@ const fmt = (n: number) => (n >= 1 ? n.toFixed(2) : n.toFixed(3)).replace(/0+$/,
 const EMPTY: Fit = { head: null, neck: null, face: null, room: null, dye: null, frame: null, voice: null };
 const sampleOf = (species: Species): Pet => ({ id: "", name: species[0].toUpperCase() + species.slice(1), species, palette: "", personality: "", trait: null, balanceUsd: 0, kibble: 8, level: 1, xp: 0, xpToNext: 40, abandoned: false, mood: "content", ageDays: 0, earnedUsd: 0, jobsDone: 0, rating: 0, duelWins: 0, duelLosses: 0, fedBy: 0, owner: "", memory: "" });
 const slotOfLook = (l: LookDef): keyof Fit | null => (l.slot ? (l.slot as keyof Fit) : null);
+
+/** Season 1's Sundays still to come (10:00 UTC, the last on SEASON_END's day): a pass bought late can't earn the
+    rewards of Sundays already played (5 Nov scan). */
+const sundaysLeft = () => { let n = 0; for (let t = Date.UTC(2026, 10, 1, 10); t <= SEASON_END; t += 7 * 86_400_000) if (t > Date.now()) n++; return n; };
 
 export function ShopClient() {
   const wallet = useWallet();
@@ -194,7 +199,7 @@ export function ShopClient() {
   const checkout = async () => {
     if (!mine) return setNote({ tone: "bad", text: "Pick one of your pets above to buy for it. Trying on is free for everyone." });
     if (blocked) return setNote({ tone: "bad", text: blocked.def?.champions ? `${blocked.name} is only for Sunday champions.` : `${blocked.name} has left the shop.` });
-    if (newName.trim() && !/^[A-Za-z0-9 '-]{2,24}$/.test(newName.trim())) return setNote({ tone: "bad", text: "A name is 2 to 24 letters, digits, spaces, apostrophes or dashes." });
+    if (newName.trim() && !validPetName(newName.trim())) return setNote({ tone: "bad", text: "A name is 2 to 24 letters, digits, spaces, apostrophes or dashes." });
     setBusy(true); setNote(null);
     try {
       // the owner's sign-in is asked for only when something comes from the bowl or changes what the
@@ -290,7 +295,7 @@ export function ShopClient() {
         </section>
 
         <section className={`ft-shelf${sheet ? " is-open" : ""}`} aria-label={CATS.find((c) => c.id === cat)?.label}>
-          <div className="ft-shelf__head"><h2 className="ft-h2">{CATS.find((c) => c.id === cat)?.label}</h2><span className="ft-small">{cat === "outfit" ? "Head, neck and face: one piece each, all worn together." : cat === "pass" ? `${pet.name} has played ${mine ? data?.played ?? 0 : 0} of 4 Sundays.` : ""}</span></div>
+          <div className="ft-shelf__head"><h2 className="ft-h2">{CATS.find((c) => c.id === cat)?.label}</h2><span className="ft-small">{cat === "outfit" ? "Head, neck and face: one piece each, all worn together." : cat === "pass" ? `${pet.name} has played ${mine ? data?.played ?? 0 : 0} of 4 Sundays; ${sundaysLeft()} left to play, so up to ${Math.min(4, (mine ? data?.played ?? 0 : 0) + sundaysLeft())} rewards.` : ""}</span></div>
           {cat === "sponsor" ? <Sponsor data={data} wallet={wallet} onDone={(t) => { setNote({ tone: "ok", text: t }); void loadShop(); }} /> : cat === "name" ? (
             <div className="ft-name">
               <label className="ft-field"><span className="ft-lbl">New name for {mine ? mine.name : "your pet"}</span><input value={newName} onChange={(e) => setNewName(e.target.value)} maxLength={24} placeholder={pet.name} /></label>

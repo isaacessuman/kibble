@@ -1,7 +1,8 @@
 import "server-only";
 import { scrubPatterns } from "./privacy-filter";
 import { memoryPublic as kitMemoryPublic, memoryRootOf as kitMemoryRoot } from "kibble-kit";
-import { getDoc, putDoc, releaseLease, takeLease } from "./db";
+import { randomUUID } from "node:crypto";
+import { bumpDoc, deleteDoc, getDoc, insertDoc, listPrefix, putDoc, releaseLease, takeLease } from "./db";
 import { getPetView, type PetView } from "./near";
 
 /* Message memory and the diary live off-chain; their hash is committed on-chain as memory_root.
@@ -25,7 +26,10 @@ export type Speaker = "owner" | "visitor" | "pet" | "town";
 export type EventKind = "born" | "fed" | "duel" | "job" | "paid" | "level" | "adopted" | "sold" | "dream" | "errand" | "order";
 export type PetEvent = { kind: EventKind; at: number; text: string; ref?: string };
 /** The on-chain counters as last seen, so changes made outside the app can be noticed. */
-export type Snapshot = { balance: string; fed_by: number; duel_wins: number; duel_losses: number; jobs_done: number; earned: string; level: number; owner: string };
+export type Snapshot = { balance: string; fed_by: number; duel_wins: number; duel_losses: number; jobs_done: number; earned: string; level: number; owner: string;
+  /** the savings jar as last seen (yocto): what is in it or on its way out, and the yield it has paid. Money
+      coming back from the jar is not a feed (5 Nov scan). Absent until first read. */
+  jar?: { held: string; earned: string } };
 export type Trick = { name: string; phrase: string; at: number };
 /** The exact words the enclave was given for the last charged thought, so the prover can show them beside the hash on chain. */
 /** `request`: the exact request body (from 28 Oct), whose sha256 is `root`; before, `root` was sha256 of `system`.
@@ -56,6 +60,38 @@ export async function appendMessages(petId: string, msgs: StoredMessage[]): Prom
   // the brain folds old turns into the summary (see brain.foldMemory); this is only the hard cap
   if (m.messages.length > MAX_MESSAGES) m.messages = m.messages.slice(-MAX_MESSAGES);
   await saveMemory(petId, m);
+  await countChats(petId, msgs, 1);
+  return m;
+}
+
+/** The owner's own words (not a visitor, a pet or the town, whose turns open with a bracket): what the
+    rivalry counts as a chat. */
+export const isOwnChat = (x: StoredMessage) => x.role === "user" && !/^\[/.test(x.content);
+/** Chats per pet and UTC day, counted as turns are saved (5 Nov scan): the message log folds at 28 and is
+    capped at 40, so a chatty pet's week can't be counted from it (lib/rivalry.ts). */
+export const chatCountKey = (petId: string, day: string) => `misc-chats-${petId}-${day}`;
+async function countChats(petId: string, msgs: StoredMessage[], by: 1 | -1) {
+  const days = new Map<string, number>();
+  for (const x of msgs) if (isOwnChat(x)) { const d = new Date(x.at).toISOString().slice(0, 10); days.set(d, (days.get(d) ?? 0) + by); }
+  for (const [d, n] of days) {
+    try { await bumpDoc(chatCountKey(petId, d), "misc", "n", n, { min: 0 }); } catch { /* a missed count only costs a rivalry point */ }
+  }
+}
+
+const turnKey = (x: StoredMessage) => `${x.at}:${x.role}:${x.chatId ?? ""}:${x.content}`;
+
+/** Take back the turns one thought appended (a charge that didn't land), on the latest memory: anything
+    written since (a diary line, a fold) stays. `dropped`: older turns the append pushed past the cap, put
+    back so the memory is again what the chain's hash covers (5 Nov scan: restoring a copy read before the
+    thought erased lines written meanwhile). Call it holding the memory lease. */
+export async function undoTurns(petId: string, turns: StoredMessage[], dropped: StoredMessage[] = []): Promise<PetMemory> {
+  const m = await loadMemory(petId);
+  const ours = new Set(turns.map(turnKey));
+  const kept = m.messages.filter((x) => !ours.has(turnKey(x)));
+  const have = new Set(kept.map(turnKey));
+  m.messages = [...dropped.filter((x) => !have.has(turnKey(x))), ...kept];
+  await saveMemory(petId, m);
+  await countChats(petId, turns, -1);
   return m;
 }
 
@@ -64,8 +100,19 @@ const near = (yocto: string) => (Number(BigInt(yocto) / 1_000_000_000_000_000_00
 /** Balance plus locked stake: a duel locking or unlocking money is not a feed. */
 const money = (v: PetView) => (BigInt(v.balance) + BigInt(v.locked ?? "0")).toString();
 
-export function snapshotOf(view: PetView, owner: string): Snapshot {
-  return { balance: money(view), fed_by: view.fed_by, duel_wins: view.duel_wins, duel_losses: view.duel_losses, jobs_done: view.jobs_done, earned: view.earned, level: view.level, owner };
+export function snapshotOf(view: PetView, owner: string, jar?: Snapshot["jar"]): Snapshot {
+  return { balance: money(view), fed_by: view.fed_by, duel_wins: view.duel_wins, duel_losses: view.duel_losses, jobs_done: view.jobs_done, earned: view.earned, level: view.level, owner, ...(jar ? { jar } : {}) };
+}
+
+/** The jar as the snapshot keeps it, or undefined when it can't be read. */
+async function jarMark(petId: string): Promise<Snapshot["jar"]> {
+  try {
+    const { jarOf } = await import("./savings");
+    const j = await jarOf(petId);
+    return j ? { held: (BigInt(j.principal) + BigInt(j.withdrawing)).toString(), earned: j.earned } : undefined;
+  } catch {
+    return undefined;
+  }
 }
 
 /** The first look at a pet: one line for its birth, one for everything that happened before the diary began. */
@@ -110,27 +157,67 @@ export async function withMemoryLease<T>(petId: string, waitMs: number, fn: () =
   }
   if (!held) return busy();
   try {
+    await drainDiaryQueue(petId);
     return await fn();
   } finally {
     await releaseLease(key, held);
   }
 }
 
+/** Diary lines that couldn't get the memory lease wait here, one doc each, for the next holder to merge. */
+const queuePrefix = (petId: string) => `misc-diaryq-${petId}-`;
+type QueuedEvent = { event: PetEvent; view?: PetView; owner?: string; at: number };
+
+/** Whether a view seen earlier may still move the snapshot: not behind it on any counter. */
+const notBehind = (v: PetView, s: Snapshot) => v.fed_by >= s.fed_by && v.jobs_done >= s.jobs_done && v.duel_wins >= s.duel_wins && v.duel_losses >= s.duel_losses && v.level >= s.level;
+
+/** Put one line into the diary, in time order; a repeated ref is skipped. False when it was a repeat. */
+function placeEvent(m: PetMemory, event: PetEvent, view: PetView | undefined, owner: string | undefined, now: number): boolean {
+  if (event.ref && m.events.some((e) => e.ref === event.ref)) return false;
+  if (!m.snapshot && view) m.events.push(...firstLook(view, now));
+  const i = m.events.findIndex((e) => e.at > event.at);
+  if (i < 0) m.events.push(event);
+  else m.events.splice(i, 0, event);
+  if (m.events.length > MAX_EVENTS) m.events = m.events.slice(-MAX_EVENTS);
+  // an empty owner (the birth line) never blanks a known one: a blank owner hides the next sale
+  if (view && (!m.snapshot || notBehind(view, m.snapshot))) m.snapshot = snapshotOf(view, owner || m.snapshot?.owner || "", m.snapshot?.jar);
+  return true;
+}
+
+/** Merge the queued diary lines (addEvent while a thought held the lease). Call it holding the lease;
+    a failure leaves them queued for the next holder. */
+export async function drainDiaryQueue(petId: string): Promise<void> {
+  try {
+    const queued = await listPrefix<QueuedEvent>(queuePrefix(petId), 40);
+    if (!queued.length) return;
+    const m = await loadMemory(petId);
+    for (const { data: q } of [...queued].sort((a, b) => a.data.at - b.data.at)) placeEvent(m, q.event, q.view, q.owner, q.at);
+    await saveMemory(petId, m);
+    for (const { key } of queued) await deleteDoc(key).catch(() => undefined);
+  } catch (e) {
+    console.error("diary queue", petId, e instanceof Error ? e.message.slice(0, 120) : e);
+  }
+}
+
 /** Write one diary entry. With a `view`, the snapshot moves to it so the chain diff will not repeat the news.
-    Under the memory lease; if a long thought keeps it past the wait, the line is still written (as before
-    the lease) rather than dropped. */
+    Under the memory lease. If a long thought keeps it past the wait, the line is queued in its own doc for
+    the next lease holder to merge (5 Nov scan: writing the whole memory without the lease could erase a
+    chat turn saved at the same moment, or be erased by the thought). */
 export async function addEvent(petId: string, event: PetEvent, view?: PetView, owner?: string): Promise<PetMemory> {
   const write = async () => {
     const m = await loadMemory(petId);
-    if (event.ref && m.events.some((e) => e.ref === event.ref)) return m;
-    if (!m.snapshot && view) m.events.push(...firstLook(view, Date.now()));
-    m.events.push(event);
-    if (m.events.length > MAX_EVENTS) m.events = m.events.slice(-MAX_EVENTS);
-    // an empty owner (the birth line) never blanks a known one: a blank owner hides the next sale
-    if (view) m.snapshot = snapshotOf(view, owner || m.snapshot?.owner || "");
+    if (!placeEvent(m, event, view, owner, Date.now())) return m;
     return saveEventsOnly(petId, m);
   };
-  return withMemoryLease(petId, 25_000, write, write);
+  const queue = async () => {
+    const m = await loadMemory(petId);
+    if (event.ref && m.events.some((e) => e.ref === event.ref)) return m;
+    const q: QueuedEvent = { event, ...(view ? { view } : {}), ...(owner ? { owner } : {}), at: Date.now() };
+    await insertDoc(`${queuePrefix(petId)}${Date.now()}-${randomUUID().slice(0, 8)}`, "misc", q).catch((e: unknown) => console.error("diary queue: line not kept", petId, e instanceof Error ? e.message.slice(0, 120) : e));
+    // what the caller sees: the line as it will read once merged
+    return { ...m, events: [...m.events, event].slice(-MAX_EVENTS) };
+  };
+  return withMemoryLease(petId, 25_000, write, queue);
 }
 
 /** Compare the pet's on-chain counters with the last snapshot and turn the differences into diary entries.
@@ -147,11 +234,15 @@ export async function syncEvents(petId: string, view: PetView, owner: string, he
   return withMemoryLease(petId, 3_000, () => syncNow(petId, view, owner), async () => peek);
 }
 
+/** 0.001 NEAR: less than this arriving is dust, not a feed. */
+const FEED_MIN = 1_000_000_000_000_000_000_000n;
+
 async function syncNow(petId: string, view: PetView, owner: string): Promise<PetMemory> {
   const m = await loadMemory(petId);
   const now = Date.now();
   const s = m.snapshot;
   const fresh: PetEvent[] = [];
+  let jar = s?.jar;
   if (!s) {
     fresh.push(...firstLook(view, now));
   } else {
@@ -163,9 +254,22 @@ async function syncNow(petId: string, view: PetView, owner: string): Promise<Pet
       fresh.push({ kind: "duel", at: now, text: `You won a riddle duel and ate the pot: ${near(earnedUp.toString())} NEAR.` });
     } else if (view.duel_losses > s.duel_losses) {
       fresh.push({ kind: "duel", at: now, text: "You lost a riddle duel and your stake went to the winner." });
-    } else if (balUp > 1_000_000_000_000_000_000_000n) {
-      // more than 0.001 NEAR arrived with no job or duel: someone fed the pet
-      fresh.push({ kind: "fed", at: now, text: `Someone fed you ${near(balUp.toString())} NEAR of kibble.` });
+    } else if (balUp > FEED_MIN) {
+      // more than 0.001 NEAR arrived with no job or duel: someone fed the pet, unless it was a prize or a stud
+      // fee (earned rose) or savings coming back (the jar's holdings fell or it paid yield): those are not
+      // care and must not light a care day (5 Nov scan). A new feeder (fed_by rose) is always a feed.
+      // What is left after those is the feed (a feed and a prize in the same hour keep the feed's line).
+      const newFeeder = view.fed_by > s.fed_by;
+      let rest = balUp - (earnedUp > 0n ? earnedUp : 0n);
+      if (!newFeeder && rest > FEED_MIN) {
+        const seen = await jarMark(petId);
+        if (seen && s.jar) {
+          const out = BigInt(s.jar.held) - BigInt(seen.held), paid = BigInt(seen.earned) - BigInt(s.jar.earned);
+          rest -= (out > 0n ? out : 0n) + (paid > 0n ? paid : 0n);
+        }
+        jar = seen ?? jar;
+      }
+      if (newFeeder || rest > FEED_MIN) fresh.push({ kind: "fed", at: now, text: `Someone fed you ${near((rest > FEED_MIN ? rest : balUp).toString())} NEAR of kibble.` });
     }
     if (view.level > s.level) fresh.push({ kind: "level", at: now, text: `You reached level ${view.level}. You think with a ${view.level >= 10 ? "much bigger" : view.level >= 5 ? "bigger" : "small"} brain now.` });
     if (owner && s.owner && owner !== s.owner) {
@@ -177,13 +281,17 @@ async function syncNow(petId: string, view: PetView, owner: string): Promise<Pet
       m.ownerName = undefined;
     }
   }
+  // the jar as the next rise is compared with: read when there is none yet, or when the bowl fell by more
+  // than a few thoughts (money saved into the jar)
+  const fell = s ? BigInt(s.balance) - BigInt(money(view)) : 0n;
+  const baseline = async () => (jar && fell <= 5n * FEED_MIN ? jar : ((await jarMark(petId)) ?? jar));
   if (fresh.length || !s) {
     m.events.push(...fresh);
     if (m.events.length > MAX_EVENTS) m.events = m.events.slice(-MAX_EVENTS);
-    m.snapshot = snapshotOf(view, owner || s?.owner || "");
+    m.snapshot = snapshotOf(view, owner || s?.owner || "", await baseline());
     return saveEventsOnly(petId, m);
   } else if (s.balance !== money(view) || (owner && !s.owner)) {
-    m.snapshot = snapshotOf(view, owner || s.owner);
+    m.snapshot = snapshotOf(view, owner || s.owner, await baseline());
     return saveEventsOnly(petId, m);
   }
   return m;

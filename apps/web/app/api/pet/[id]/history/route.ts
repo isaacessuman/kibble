@@ -24,11 +24,12 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
   }
   // a sale the diary hasn't seen yet is recorded first, so the buyer never reads the old owner's chats
   const memory = await memoryForOwner(id, account);
-  // only what was said since this owner got the pet: the old owner's chats stay theirs
+  // only what was said since this owner got the pet: the old owner's chats stay theirs. Past prices aren't shown
+  // (the page dropped them on 1 Nov; 5 Nov scan: this said "-$0.004" on every reply, free ones included)
   const history = memory.messages
     .filter((m) => !memory.ownerSince || m.at >= memory.ownerSince)
     .slice(-12)
     .filter((m) => !m.content.startsWith("[asleep]"))
-    .map((m) => ({ from: m.role === "user" ? ("you" as const) : ("pet" as const), text: m.content, cost: m.role === "assistant" ? "-$0.004" : undefined, chatId: m.role === "assistant" ? m.chatId : undefined }));
+    .map((m) => ({ from: m.role === "user" ? ("you" as const) : ("pet" as const), text: m.content, cost: m.role === "assistant" && (m.verified === false || m.cost === "0") ? "free, unproven" : undefined, chatId: m.role === "assistant" ? m.chatId : undefined }));
   return NextResponse.json({ history }, { headers: { "Cache-Control": "private, no-store" } });
 }
