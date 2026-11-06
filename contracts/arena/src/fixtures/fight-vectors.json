@@ -5,15 +5,18 @@
       "species": "cat",
       "mind": "grumpy",
       "rare": "none",
-      "mood": "content"
+      "mood": "content",
+      "stance": "aggressive"
     },
     "b": {
       "level": 1,
       "species": "cat",
       "mind": "grumpy",
       "rare": "none",
-      "mood": "content"
+      "mood": "content",
+      "stance": "aggressive"
     },
+    "mode": 0,
     "seed": "c5d7aff76d2d1407b502d223e7eafd6b63bc8cbc6056d57ce7d0f471b1025c1f",
     "winner": 0,
     "knockout": true,
@@ -23,7 +26,7 @@
       163
     ],
     "steps": 14,
-    "digest": "8cf47d8361bc639e"
+    "digest": "1064a9b0902a8e26"
   },
   {
     "a": {
@@ -31,25 +34,28 @@
       "species": "pup",
       "mind": "hype",
       "rare": "crown",
-      "mood": "hungry"
+      "mood": "hungry",
+      "stance": "balanced"
     },
     "b": {
       "level": 12,
       "species": "cat",
       "mind": "grumpy",
       "rare": "none",
-      "mood": "content"
+      "mood": "content",
+      "stance": "aggressive"
     },
+    "mode": 0,
     "seed": "72bdd43f0d83a18145a103b4317ee5b6cc1ac79d78055348bb2a8597eede0ccf",
     "winner": 1,
     "knockout": true,
     "turns": 5,
     "max_hp": [
-      198,
+      201,
       196
     ],
     "steps": 9,
-    "digest": "bba4368771d007a7"
+    "digest": "e8da4e0b24e533e0"
   },
   {
     "a": {
@@ -57,25 +63,28 @@
       "species": "frog",
       "mind": "anxious",
       "rare": "halo",
-      "mood": "sad"
+      "mood": "sad",
+      "stance": "defensive"
     },
     "b": {
       "level": 23,
       "species": "cat",
       "mind": "grumpy",
       "rare": "none",
-      "mood": "hungry"
+      "mood": "hungry",
+      "stance": "aggressive"
     },
+    "mode": 0,
     "seed": "a1e8db0515932d7f5ef357b8355381a29f2aa809473bda826ee9cb46d8dc6ebe",
     "winner": 1,
     "knockout": true,
-    "turns": 9,
+    "turns": 22,
     "max_hp": [
-      215,
+      230,
       229
     ],
-    "steps": 17,
-    "digest": "531968a5adc242e8"
+    "steps": 43,
+    "digest": "e945878174f7a3e9"
   },
   {
     "a": {
@@ -83,25 +92,28 @@
       "species": "owl",
       "mind": "sage",
       "rare": "shades",
-      "mood": "asleep"
+      "mood": "asleep",
+      "stance": "aggressive"
     },
     "b": {
       "level": 34,
       "species": "cat",
       "mind": "hype",
       "rare": "none",
-      "mood": "hungry"
+      "mood": "hungry",
+      "stance": "balanced"
     },
+    "mode": 0,
     "seed": "fc08e320cb62f59591de166300294ce0d655be72d2fe65d535503a014d168c91",
-    "winner": 0,
+    "winner": 1,
     "knockout": true,
-    "turns": 11,
+    "turns": 10,
     "max_hp": [
-      232,
+      259,
       262
     ],
-    "steps": 21,
-    "digest": "39470298f7db47c8"
+    "steps": 19,
+    "digest": "5a7629e258aaa099"
   },
   {
     "a": {
@@ -109,25 +121,28 @@
       "species": "bot",
       "mind": "sleepy",
       "rare": "sparkle",
-      "mood": "content"
+      "mood": "content",
+      "stance": "balanced"
     },
     "b": {
       "level": 45,
       "species": "cat",
       "mind": "hype",
       "rare": "crown",
-      "mood": "sad"
+      "mood": "sad",
+      "stance": "balanced"
     },
+    "mode": 0,
     "seed": "2b6e526a5bbfdc5efba126ed5b44272487f4d41cd9d95b79dcdc295d5d64b688",
-    "winner": 1,
+    "winner": 0,
     "knockout": true,
-    "turns": 9,
+    "turns": 6,
     "max_hp": [
-      263,
+      302,
       295
     ],
-    "steps": 17,
-    "digest": "d56be6442f49269e"
+    "steps": 12,
+    "digest": "2f12003f70a7eb3d"
   },
   {
     "a": {
@@ -135,25 +150,28 @@
       "species": "blob",
       "mind": "detective",
       "rare": "comet",
-      "mood": "hungry"
+      "mood": "hungry",
+      "stance": "defensive"
     },
     "b": {
       "level": 6,
       "species": "cat",
       "mind": "hype",
       "rare": "crown",
-      "mood": "sad"
+      "mood": "sad",
+      "stance": "balanced"
     },
+    "mode": 0,
     "seed": "bd51a0c4eda3856ba89f31c47d3f0f01a455aa5ad322e5a7bdbb9a8bf603daec",
     "winner": 0,
     "knockout": true,
-    "turns": 5,
+    "turns": 6,
     "max_hp": [
       298,
-      178
+      259
     ],
-    "steps": 10,
-    "digest": "6629cf454352f5f7"
+    "steps": 12,
+    "digest": "3939aa9bec52a2ae"
   },
   {
     "a": {
@@ -161,25 +179,28 @@
       "species": "cat",
       "mind": "poet",
       "rare": "none",
-      "mood": "sad"
+      "mood": "sad",
+      "stance": "aggressive"
     },
     "b": {
       "level": 17,
       "species": "pup",
       "mind": "anxious",
       "rare": "crown",
-      "mood": "asleep"
+      "mood": "asleep",
+      "stance": "defensive"
     },
+    "mode": 0,
     "seed": "5b06d300318936dad56a1cfb2e276d2012c39ec9ce363ff5f45f0afc7efb3916",
     "winner": 0,
     "knockout": true,
-    "turns": 7,
+    "turns": 8,
     "max_hp": [
       289,
-      225
+      294
     ],
-    "steps": 13,
-    "digest": "e274708268eebc3e"
+    "steps": 16,
+    "digest": "efcbd9bc86cab0de"
   },
   {
     "a": {
@@ -187,25 +208,28 @@
       "species": "pup",
       "mind": "cheeky",
       "rare": "crown",
-      "mood": "asleep"
+      "mood": "asleep",
+      "stance": "balanced"
     },
     "b": {
       "level": 28,
       "species": "pup",
       "mind": "anxious",
       "rare": "crown",
-      "mood": "asleep"
+      "mood": "asleep",
+      "stance": "defensive"
     },
+    "mode": 0,
     "seed": "dd375afdd8d41d9cd0667295b9df43c883bf6e4db542a645af2081fa78a1d9bc",
     "winner": 0,
     "knockout": true,
-    "turns": 10,
+    "turns": 14,
     "max_hp": [
       324,
-      258
+      315
     ],
-    "steps": 19,
-    "digest": "8d8e629ed279ae6e"
+    "steps": 27,
+    "digest": "ef7ecc952736b936"
   },
   {
     "a": {
@@ -213,25 +237,28 @@
       "species": "frog",
       "mind": "grumpy",
       "rare": "halo",
-      "mood": "content"
+      "mood": "content",
+      "stance": "defensive"
     },
     "b": {
       "level": 39,
       "species": "pup",
       "mind": "anxious",
       "rare": "halo",
-      "mood": "content"
+      "mood": "content",
+      "stance": "defensive"
     },
+    "mode": 0,
     "seed": "652eb11d75952a24d15b6c58b173d57f4ab912d276a6482896ff43ea1c4334f3",
-    "winner": 1,
+    "winner": 0,
     "knockout": true,
-    "turns": 10,
+    "turns": 21,
     "max_hp": [
-      191,
+      278,
       291
     ],
-    "steps": 19,
-    "digest": "3cf055c485cd0493"
+    "steps": 41,
+    "digest": "4a164c66f8cacb45"
   },
   {
     "a": {
@@ -239,25 +266,28 @@
       "species": "owl",
       "mind": "hype",
       "rare": "shades",
-      "mood": "hungry"
+      "mood": "hungry",
+      "stance": "aggressive"
     },
     "b": {
       "level": 50,
       "species": "pup",
       "mind": "sage",
       "rare": "halo",
-      "mood": "content"
+      "mood": "content",
+      "stance": "aggressive"
     },
+    "mode": 0,
     "seed": "e45525b5de52936d5175c3e672c92c3d21a3a24d68d12991339d3ef0125afdbd",
     "winner": 1,
     "knockout": true,
-    "turns": 8,
+    "turns": 6,
     "max_hp": [
-      208,
+      307,
       324
     ],
-    "steps": 15,
-    "digest": "ed33459e53ea27be"
+    "steps": 11,
+    "digest": "ca3770a7c8f440eb"
   },
   {
     "a": {
@@ -265,25 +295,28 @@
       "species": "bot",
       "mind": "anxious",
       "rare": "sparkle",
-      "mood": "sad"
+      "mood": "sad",
+      "stance": "balanced"
     },
     "b": {
       "level": 11,
       "species": "pup",
       "mind": "sage",
       "rare": "halo",
-      "mood": "hungry"
+      "mood": "hungry",
+      "stance": "aggressive"
     },
+    "mode": 0,
     "seed": "e7de28b44c9eeae219933574f856ebc4c6d760d9003c52ff0914d7725481d553",
     "winner": 0,
     "knockout": true,
     "turns": 9,
     "max_hp": [
       239,
-      207
+      228
     ],
     "steps": 17,
-    "digest": "7f971b32bae0e20b"
+    "digest": "8392eaaa19361421"
   },
   {
     "a": {
@@ -291,25 +324,28 @@
       "species": "blob",
       "mind": "sage",
       "rare": "comet",
-      "mood": "asleep"
+      "mood": "asleep",
+      "stance": "defensive"
     },
     "b": {
       "level": 22,
       "species": "pup",
       "mind": "sage",
       "rare": "halo",
-      "mood": "hungry"
+      "mood": "hungry",
+      "stance": "aggressive"
     },
+    "mode": 0,
     "seed": "6f02228eb0cbb1039e2461ec83aee77fab1c2501c2dcb41226176af841797a15",
     "winner": 0,
     "knockout": true,
-    "turns": 14,
+    "turns": 15,
     "max_hp": [
       274,
-      240
+      249
     ],
-    "steps": 28,
-    "digest": "ee7055c0d2c57fca"
+    "steps": 30,
+    "digest": "78c0f44600cfa68f"
   },
   {
     "a": {
@@ -317,25 +353,28 @@
       "species": "cat",
       "mind": "sleepy",
       "rare": "none",
-      "mood": "content"
+      "mood": "content",
+      "stance": "aggressive"
     },
     "b": {
       "level": 33,
       "species": "frog",
       "mind": "sleepy",
       "rare": "shades",
-      "mood": "sad"
+      "mood": "sad",
+      "stance": "balanced"
     },
+    "mode": 0,
     "seed": "518fbe6bffcd99aedcad69d8ead2a4ddf99b1521e62f4efca568cd7fe9a546da",
-    "winner": 0,
+    "winner": 1,
     "knockout": true,
-    "turns": 11,
+    "turns": 9,
     "max_hp": [
       265,
       269
     ],
-    "steps": 21,
-    "digest": "d1a8b2975e496847"
+    "steps": 17,
+    "digest": "3e8600d62e6c14ed"
   },
   {
     "a": {
@@ -343,15 +382,18 @@
       "species": "pup",
       "mind": "detective",
       "rare": "crown",
-      "mood": "hungry"
+      "mood": "hungry",
+      "stance": "balanced"
     },
     "b": {
       "level": 44,
       "species": "frog",
       "mind": "sleepy",
       "rare": "shades",
-      "mood": "sad"
+      "mood": "sad",
+      "stance": "balanced"
     },
+    "mode": 0,
     "seed": "9e00eb4d3ccb44ef06fd0f4ba9b8249402aa4878b997fe6b952d1bdf96686f45",
     "winner": 1,
     "knockout": true,
@@ -369,25 +411,28 @@
       "species": "frog",
       "mind": "poet",
       "rare": "halo",
-      "mood": "sad"
+      "mood": "sad",
+      "stance": "defensive"
     },
     "b": {
       "level": 5,
       "species": "frog",
       "mind": "sleepy",
       "rare": "shades",
-      "mood": "asleep"
+      "mood": "asleep",
+      "stance": "balanced"
     },
+    "mode": 0,
     "seed": "2df49b8b7995b0b89a2e7f29ab4f59be775a2255858f53ccdd99dde1fc650bd6",
     "winner": 0,
     "knockout": true,
-    "turns": 9,
+    "turns": 23,
     "max_hp": [
       317,
-      185
+      308
     ],
-    "steps": 18,
-    "digest": "1cdfbef850e09a93"
+    "steps": 48,
+    "digest": "b7bbcdd1eed1039a"
   },
   {
     "a": {
@@ -395,25 +440,28 @@
       "species": "owl",
       "mind": "cheeky",
       "rare": "shades",
-      "mood": "asleep"
+      "mood": "asleep",
+      "stance": "aggressive"
     },
     "b": {
       "level": 16,
       "species": "frog",
       "mind": "detective",
       "rare": "shades",
-      "mood": "asleep"
+      "mood": "asleep",
+      "stance": "defensive"
     },
+    "mode": 0,
     "seed": "7a022a974aedc2c870b7ae7eef2069422924334933023650312f1c5126250876",
-    "winner": 1,
+    "winner": 0,
     "knockout": true,
-    "turns": 13,
+    "turns": 12,
     "max_hp": [
-      184,
+      205,
       218
     ],
-    "steps": 25,
-    "digest": "f8734e63aa98cc92"
+    "steps": 24,
+    "digest": "db8584eb1d419e66"
   },
   {
     "a": {
@@ -421,25 +469,28 @@
       "species": "bot",
       "mind": "grumpy",
       "rare": "sparkle",
-      "mood": "content"
+      "mood": "content",
+      "stance": "balanced"
     },
     "b": {
       "level": 27,
       "species": "frog",
       "mind": "detective",
       "rare": "sparkle",
-      "mood": "content"
+      "mood": "content",
+      "stance": "defensive"
     },
+    "mode": 0,
     "seed": "0a758018bc56ed99504106b7afefb607f6db75cc83e7c51e4e190188ea1f88db",
-    "winner": 1,
+    "winner": 0,
     "knockout": true,
-    "turns": 5,
+    "turns": 7,
     "max_hp": [
-      215,
+      248,
       251
     ],
-    "steps": 9,
-    "digest": "5f745a416f7851a6"
+    "steps": 14,
+    "digest": "3c05e17ea2d455c0"
   },
   {
     "a": {
@@ -447,25 +498,28 @@
       "species": "blob",
       "mind": "hype",
       "rare": "comet",
-      "mood": "hungry"
+      "mood": "hungry",
+      "stance": "defensive"
     },
     "b": {
       "level": 38,
       "species": "frog",
       "mind": "detective",
       "rare": "sparkle",
-      "mood": "content"
+      "mood": "content",
+      "stance": "defensive"
     },
+    "mode": 0,
     "seed": "0acc368481eb886eb7dbebacf70ead1c904c48478bb878307b4aca88793fd805",
     "winner": 1,
     "knockout": true,
-    "turns": 7,
+    "turns": 12,
     "max_hp": [
-      250,
+      295,
       284
     ],
-    "steps": 13,
-    "digest": "34ae49ac16c4de3c"
+    "steps": 23,
+    "digest": "af4f7eb68f02bd82"
   },
   {
     "a": {
@@ -473,25 +527,28 @@
       "species": "cat",
       "mind": "anxious",
       "rare": "none",
-      "mood": "sad"
+      "mood": "sad",
+      "stance": "aggressive"
     },
     "b": {
       "level": 49,
       "species": "owl",
       "mind": "poet",
       "rare": "sparkle",
-      "mood": "hungry"
+      "mood": "hungry",
+      "stance": "aggressive"
     },
+    "mode": 0,
     "seed": "abd13fc1c4006e7f2beb430a024d28ce858ce3b07a7e3662d8ab798fc3596048",
-    "winner": 1,
+    "winner": 0,
     "knockout": true,
-    "turns": 4,
+    "turns": 9,
     "max_hp": [
-      241,
+      298,
       313
     ],
-    "steps": 9,
-    "digest": "1217f233cc07c8c3"
+    "steps": 18,
+    "digest": "3b1da5599a5e37b6"
   },
   {
     "a": {
@@ -499,25 +556,28 @@
       "species": "pup",
       "mind": "sage",
       "rare": "crown",
-      "mood": "asleep"
+      "mood": "asleep",
+      "stance": "balanced"
     },
     "b": {
       "level": 10,
       "species": "owl",
       "mind": "poet",
       "rare": "sparkle",
-      "mood": "hungry"
+      "mood": "hungry",
+      "stance": "aggressive"
     },
+    "mode": 0,
     "seed": "f23559490f25bb84a98c696d467851a5baf7ccaa37a286bbcccb1343e493c516",
-    "winner": 0,
+    "winner": 1,
     "knockout": true,
-    "turns": 5,
+    "turns": 6,
     "max_hp": [
       276,
-      196
+      259
     ],
-    "steps": 10,
-    "digest": "5940ed0942149100"
+    "steps": 13,
+    "digest": "10461669a1a40424"
   },
   {
     "a": {
@@ -525,25 +585,28 @@
       "species": "frog",
       "mind": "sleepy",
       "rare": "halo",
-      "mood": "content"
+      "mood": "content",
+      "stance": "defensive"
     },
     "b": {
       "level": 21,
       "species": "owl",
       "mind": "poet",
       "rare": "comet",
-      "mood": "sad"
+      "mood": "sad",
+      "stance": "aggressive"
     },
+    "mode": 1,
     "seed": "08048c7757c20b2183311a4292c6c4c04960a9b2d822b4ac701ee8847ab94642",
     "winner": 0,
     "knockout": true,
-    "turns": 7,
+    "turns": 9,
     "max_hp": [
-      293,
-      229
+      245,
+      241
     ],
-    "steps": 13,
-    "digest": "036ecf5d9612c7bf"
+    "steps": 17,
+    "digest": "0da03e6c402ea4c0"
   },
   {
     "a": {
@@ -551,25 +614,28 @@
       "species": "owl",
       "mind": "detective",
       "rare": "shades",
-      "mood": "hungry"
+      "mood": "hungry",
+      "stance": "aggressive"
     },
     "b": {
       "level": 32,
       "species": "owl",
       "mind": "cheeky",
       "rare": "comet",
-      "mood": "sad"
+      "mood": "sad",
+      "stance": "balanced"
     },
+    "mode": 1,
     "seed": "d93653d24c25cde01deda24dc41c37aeffd7ca38e5e1f491c55fc45273702b97",
     "winner": 0,
     "knockout": true,
-    "turns": 10,
+    "turns": 11,
     "max_hp": [
-      310,
-      262
+      241,
+      241
     ],
-    "steps": 19,
-    "digest": "ea7ece825da6aecd"
+    "steps": 21,
+    "digest": "ef4fe806e77305fa"
   },
   {
     "a": {
@@ -577,25 +643,28 @@
       "species": "bot",
       "mind": "poet",
       "rare": "sparkle",
-      "mood": "sad"
+      "mood": "sad",
+      "stance": "balanced"
     },
     "b": {
       "level": 43,
       "species": "owl",
       "mind": "cheeky",
       "rare": "comet",
-      "mood": "asleep"
+      "mood": "asleep",
+      "stance": "balanced"
     },
+    "mode": 1,
     "seed": "30b998d53af1957f08db29745f52ea9dd7ec423c10fdee114930d7687ce190dd",
     "winner": 1,
     "knockout": true,
-    "turns": 4,
+    "turns": 6,
     "max_hp": [
-      191,
-      295
+      251,
+      241
     ],
-    "steps": 8,
-    "digest": "e783baa2a0840f51"
+    "steps": 12,
+    "digest": "a8648541f8d7d327"
   },
   {
     "a": {
@@ -603,25 +672,28 @@
       "species": "blob",
       "mind": "cheeky",
       "rare": "comet",
-      "mood": "asleep"
+      "mood": "asleep",
+      "stance": "defensive"
     },
     "b": {
       "level": 4,
       "species": "owl",
       "mind": "cheeky",
       "rare": "comet",
-      "mood": "asleep"
+      "mood": "asleep",
+      "stance": "balanced"
     },
+    "mode": 1,
     "seed": "5e98ecf59c9126d5cfe0d1b2e68e709eb7b5dc1e7de28318c246622abfa341f1",
     "winner": 0,
     "knockout": true,
-    "turns": 8,
+    "turns": 16,
     "max_hp": [
-      226,
-      178
+      265,
+      241
     ],
-    "steps": 16,
-    "digest": "ecfb694ef3658e2c"
+    "steps": 32,
+    "digest": "ee136cba2efe8b29"
   },
   {
     "a": {
@@ -629,25 +701,28 @@
       "species": "cat",
       "mind": "grumpy",
       "rare": "none",
-      "mood": "content"
+      "mood": "content",
+      "stance": "aggressive"
     },
     "b": {
       "level": 15,
       "species": "bot",
       "mind": "grumpy",
       "rare": "none",
-      "mood": "content"
+      "mood": "content",
+      "stance": "defensive"
     },
+    "mode": 1,
     "seed": "774a0aef0b2dfad8658ba3db09e235dc5c213ebe499ee1f6cb23dcf35899ec87",
-    "winner": 0,
+    "winner": 1,
     "knockout": true,
-    "turns": 5,
+    "turns": 4,
     "max_hp": [
-      217,
-      221
+      235,
+      251
     ],
-    "steps": 9,
-    "digest": "1489d315a06805a5"
+    "steps": 8,
+    "digest": "6884bc6d1cfa83bd"
   },
   {
     "a": {
@@ -655,25 +730,28 @@
       "species": "pup",
       "mind": "hype",
       "rare": "crown",
-      "mood": "hungry"
+      "mood": "hungry",
+      "stance": "balanced"
     },
     "b": {
       "level": 26,
       "species": "bot",
       "mind": "grumpy",
       "rare": "none",
-      "mood": "content"
+      "mood": "content",
+      "stance": "defensive"
     },
+    "mode": 1,
     "seed": "f9bf9e38b614241082ba7e9f3ea1f792d96416f05b2d9e9ab08c8814b7092fb8",
-    "winner": 0,
+    "winner": 1,
     "knockout": true,
-    "turns": 9,
+    "turns": 10,
     "max_hp": [
-      252,
-      254
+      249,
+      251
     ],
-    "steps": 17,
-    "digest": "62562bbdf19b2a52"
+    "steps": 19,
+    "digest": "6ee595dbbc4eeccb"
   },
   {
     "a": {
@@ -681,25 +759,28 @@
       "species": "frog",
       "mind": "anxious",
       "rare": "halo",
-      "mood": "sad"
+      "mood": "sad",
+      "stance": "defensive"
     },
     "b": {
       "level": 37,
       "species": "bot",
       "mind": "grumpy",
       "rare": "none",
-      "mood": "hungry"
+      "mood": "hungry",
+      "stance": "defensive"
     },
+    "mode": 1,
     "seed": "da1fcb8c80bdef6d5557b5c207e41648614ee4397eae88bd2e0b0cf51b56f493",
     "winner": 1,
     "knockout": true,
-    "turns": 10,
+    "turns": 17,
     "max_hp": [
-      269,
-      287
+      245,
+      251
     ],
-    "steps": 20,
-    "digest": "3a9e36af886e4a09"
+    "steps": 34,
+    "digest": "bdbc88c686d421c9"
   },
   {
     "a": {
@@ -707,25 +788,28 @@
       "species": "owl",
       "mind": "sage",
       "rare": "shades",
-      "mood": "asleep"
+      "mood": "asleep",
+      "stance": "aggressive"
     },
     "b": {
       "level": 48,
       "species": "bot",
       "mind": "hype",
       "rare": "none",
-      "mood": "hungry"
+      "mood": "hungry",
+      "stance": "aggressive"
     },
+    "mode": 1,
     "seed": "55402e62e208209a709c95adcb31a34cc8a98f88af37d7352f9d4c5bce00ccef",
-    "winner": 1,
+    "winner": 0,
     "knockout": true,
-    "turns": 16,
+    "turns": 11,
     "max_hp": [
-      286,
-      320
+      241,
+      251
     ],
-    "steps": 32,
-    "digest": "9e78c860b27defb6"
+    "steps": 21,
+    "digest": "e3527432aa6aa4d2"
   },
   {
     "a": {
@@ -733,25 +817,28 @@
       "species": "bot",
       "mind": "sleepy",
       "rare": "sparkle",
-      "mood": "content"
+      "mood": "content",
+      "stance": "balanced"
     },
     "b": {
       "level": 9,
       "species": "bot",
       "mind": "hype",
       "rare": "crown",
-      "mood": "sad"
+      "mood": "sad",
+      "stance": "aggressive"
     },
+    "mode": 1,
     "seed": "a2e6eb20efdb01980f8259b98670ec1947c600f03e2e631c5dcd92cc35052d29",
     "winner": 0,
     "knockout": true,
-    "turns": 5,
+    "turns": 6,
     "max_hp": [
-      317,
-      203
+      251,
+      251
     ],
-    "steps": 9,
-    "digest": "12c88fb83c117f99"
+    "steps": 11,
+    "digest": "719a9de5b10aee2f"
   },
   {
     "a": {
@@ -759,25 +846,28 @@
       "species": "blob",
       "mind": "detective",
       "rare": "comet",
-      "mood": "hungry"
+      "mood": "hungry",
+      "stance": "defensive"
     },
     "b": {
       "level": 20,
       "species": "bot",
       "mind": "hype",
       "rare": "crown",
-      "mood": "sad"
+      "mood": "sad",
+      "stance": "aggressive"
     },
+    "mode": 1,
     "seed": "42eb8ff07ed4a4aa2e632f6560b522be8439d8a60a949139fb645ad10450abaa",
     "winner": 1,
     "knockout": true,
-    "turns": 7,
+    "turns": 8,
     "max_hp": [
-      202,
-      236
+      265,
+      251
     ],
-    "steps": 13,
-    "digest": "f058ca7b24b0e6c6"
+    "steps": 16,
+    "digest": "55d84b81a0b0c74d"
   },
   {
     "a": {
@@ -785,25 +875,28 @@
       "species": "cat",
       "mind": "poet",
       "rare": "none",
-      "mood": "sad"
+      "mood": "sad",
+      "stance": "aggressive"
     },
     "b": {
       "level": 31,
       "species": "blob",
       "mind": "anxious",
       "rare": "crown",
-      "mood": "asleep"
+      "mood": "asleep",
+      "stance": "balanced"
     },
+    "mode": 1,
     "seed": "cb3ca14c7ba0473ac0684b5071e299e5bafad78d7aef063894438ae511102d76",
     "winner": 1,
     "knockout": true,
-    "turns": 10,
+    "turns": 9,
     "max_hp": [
-      193,
-      283
+      235,
+      265
     ],
-    "steps": 22,
-    "digest": "0e70ffa463ea3ab0"
+    "steps": 19,
+    "digest": "d20e7e6e275807a7"
   },
   {
     "a": {
@@ -811,25 +904,28 @@
       "species": "pup",
       "mind": "cheeky",
       "rare": "crown",
-      "mood": "asleep"
+      "mood": "asleep",
+      "stance": "balanced"
     },
     "b": {
       "level": 42,
       "species": "blob",
       "mind": "anxious",
       "rare": "crown",
-      "mood": "asleep"
+      "mood": "asleep",
+      "stance": "balanced"
     },
+    "mode": 1,
     "seed": "c029b0ed39bae57ab6e13e0cbaa9fa03b3d79601d0d5d356451e4dc9ade9d96f",
     "winner": 1,
     "knockout": true,
-    "turns": 12,
+    "turns": 14,
     "max_hp": [
-      228,
-      316
+      249,
+      265
     ],
-    "steps": 23,
-    "digest": "dcbbd4f06926e444"
+    "steps": 28,
+    "digest": "abec0c3cf0db9bbf"
   },
   {
     "a": {
@@ -837,25 +933,28 @@
       "species": "frog",
       "mind": "grumpy",
       "rare": "halo",
-      "mood": "content"
+      "mood": "content",
+      "stance": "defensive"
     },
     "b": {
       "level": 3,
       "species": "blob",
       "mind": "anxious",
       "rare": "halo",
-      "mood": "content"
+      "mood": "content",
+      "stance": "balanced"
     },
+    "mode": 1,
     "seed": "0ddc17cd23586d512fc0c18e9cb1175125a94e1fdc1acee60a1793190b497a70",
-    "winner": 0,
+    "winner": 1,
     "knockout": true,
-    "turns": 10,
+    "turns": 16,
     "max_hp": [
       245,
-      199
+      265
     ],
-    "steps": 19,
-    "digest": "677063dc4ed48de1"
+    "steps": 32,
+    "digest": "fd1a219bd599952e"
   },
   {
     "a": {
@@ -863,25 +962,28 @@
       "species": "owl",
       "mind": "hype",
       "rare": "shades",
-      "mood": "hungry"
+      "mood": "hungry",
+      "stance": "aggressive"
     },
     "b": {
       "level": 14,
       "species": "blob",
       "mind": "sage",
       "rare": "halo",
-      "mood": "content"
+      "mood": "content",
+      "stance": "defensive"
     },
+    "mode": 1,
     "seed": "6d161040262ce1057849b4ab44f02b95616ab77f957e8330718ccd04179c8d4e",
-    "winner": 0,
+    "winner": 1,
     "knockout": true,
-    "turns": 14,
+    "turns": 11,
     "max_hp": [
-      262,
-      232
+      241,
+      265
     ],
-    "steps": 27,
-    "digest": "01896151806143d8"
+    "steps": 22,
+    "digest": "1032321d8367f607"
   },
   {
     "a": {
@@ -889,25 +991,28 @@
       "species": "bot",
       "mind": "anxious",
       "rare": "sparkle",
-      "mood": "sad"
+      "mood": "sad",
+      "stance": "balanced"
     },
     "b": {
       "level": 25,
       "species": "blob",
       "mind": "sage",
       "rare": "halo",
-      "mood": "hungry"
+      "mood": "hungry",
+      "stance": "defensive"
     },
+    "mode": 1,
     "seed": "b8765a14835dc1dfbe43a319660e2b998a1636f906479ede793a5f4cf628ba32",
     "winner": 0,
     "knockout": true,
-    "turns": 11,
+    "turns": 8,
     "max_hp": [
-      293,
+      251,
       265
     ],
-    "steps": 21,
-    "digest": "7961f7081fd24ad8"
+    "steps": 15,
+    "digest": "23346970d9bc4020"
   },
   {
     "a": {
@@ -915,25 +1020,28 @@
       "species": "blob",
       "mind": "sage",
       "rare": "comet",
-      "mood": "asleep"
+      "mood": "asleep",
+      "stance": "defensive"
     },
     "b": {
       "level": 36,
       "species": "blob",
       "mind": "sage",
       "rare": "halo",
-      "mood": "hungry"
+      "mood": "hungry",
+      "stance": "defensive"
     },
+    "mode": 1,
     "seed": "5da168cbff49add626c73d1758d99eda208255166960ad64c588891f84b98059",
     "winner": 0,
     "knockout": true,
-    "turns": 16,
+    "turns": 26,
     "max_hp": [
-      328,
-      298
+      265,
+      265
     ],
-    "steps": 32,
-    "digest": "3541417929e4dd32"
+    "steps": 51,
+    "digest": "e90bfe4261b17344"
   },
   {
     "a": {
@@ -941,25 +1049,28 @@
       "species": "cat",
       "mind": "sleepy",
       "rare": "none",
-      "mood": "content"
+      "mood": "content",
+      "stance": "aggressive"
     },
     "b": {
       "level": 47,
       "species": "cat",
       "mind": "sleepy",
       "rare": "shades",
-      "mood": "sad"
+      "mood": "sad",
+      "stance": "aggressive"
     },
+    "mode": 1,
     "seed": "acb3dd39bbc530c44171dc61f9fe608646d4327f580a3b9b213e42b738773205",
-    "winner": 1,
+    "winner": 0,
     "knockout": true,
-    "turns": 5,
+    "turns": 7,
     "max_hp": [
-      169,
-      301
+      235,
+      235
     ],
-    "steps": 9,
-    "digest": "cb0fbe811aff9730"
+    "steps": 13,
+    "digest": "58f35adcc208577f"
   },
   {
     "a": {
@@ -967,25 +1078,28 @@
       "species": "pup",
       "mind": "detective",
       "rare": "crown",
-      "mood": "hungry"
+      "mood": "hungry",
+      "stance": "balanced"
     },
     "b": {
       "level": 8,
       "species": "cat",
       "mind": "sleepy",
       "rare": "shades",
-      "mood": "sad"
+      "mood": "sad",
+      "stance": "aggressive"
     },
+    "mode": 1,
     "seed": "4a0ed5f41e08d87dd4948f9f2373eaa239fe21b5a9378341ceed0581c91bcfa8",
     "winner": 1,
     "knockout": true,
     "turns": 9,
     "max_hp": [
-      204,
-      184
+      249,
+      235
     ],
     "steps": 17,
-    "digest": "2d58f14a7fefecf3"
+    "digest": "cf6fadaae56721bb"
   },
   {
     "a": {
@@ -993,25 +1107,28 @@
       "species": "frog",
       "mind": "poet",
       "rare": "halo",
-      "mood": "sad"
+      "mood": "sad",
+      "stance": "defensive"
     },
     "b": {
       "level": 19,
       "species": "cat",
       "mind": "sleepy",
       "rare": "shades",
-      "mood": "asleep"
+      "mood": "asleep",
+      "stance": "aggressive"
     },
+    "mode": 1,
     "seed": "52fa40ae6c73de39a57070492a73b37475d790582c751aa96d91a713fd1c92f8",
     "winner": 1,
     "knockout": true,
-    "turns": 9,
+    "turns": 13,
     "max_hp": [
-      221,
-      217
+      245,
+      235
     ],
-    "steps": 17,
-    "digest": "c77490644588cbd1"
+    "steps": 25,
+    "digest": "666f3f917a67a85a"
   },
   {
     "a": {
@@ -1019,25 +1136,28 @@
       "species": "owl",
       "mind": "cheeky",
       "rare": "shades",
-      "mood": "asleep"
+      "mood": "asleep",
+      "stance": "aggressive"
     },
     "b": {
       "level": 30,
       "species": "cat",
       "mind": "detective",
       "rare": "shades",
-      "mood": "asleep"
+      "mood": "asleep",
+      "stance": "balanced"
     },
+    "mode": 1,
     "seed": "8934b16ff0d138da80051969d6bd4fa2c25f9fbfb33bfd30ebf2258eb27a2b57",
-    "winner": 1,
+    "winner": 0,
     "knockout": true,
-    "turns": 11,
+    "turns": 7,
     "max_hp": [
-      238,
-      250
+      241,
+      235
     ],
-    "steps": 21,
-    "digest": "c2a21dc3c0a913a6"
+    "steps": 14,
+    "digest": "4626abdeff7c27f0"
   },
   {
     "a": {
@@ -1045,25 +1165,28 @@
       "species": "bot",
       "mind": "grumpy",
       "rare": "sparkle",
-      "mood": "content"
+      "mood": "content",
+      "stance": "balanced"
     },
     "b": {
       "level": 41,
       "species": "cat",
       "mind": "detective",
       "rare": "sparkle",
-      "mood": "content"
+      "mood": "content",
+      "stance": "balanced"
     },
+    "mode": 2,
     "seed": "be0cf7f41403ebfc0bacae40ba77be6766912dc223b4df817b6f87cbe7f44acd",
     "winner": 1,
     "knockout": true,
-    "turns": 4,
+    "turns": 5,
     "max_hp": [
-      269,
-      283
+      251,
+      263
     ],
-    "steps": 7,
-    "digest": "b18f3185f9e0a380"
+    "steps": 9,
+    "digest": "96863fd53f59ad4e"
   },
   {
     "a": {
@@ -1071,25 +1194,28 @@
       "species": "blob",
       "mind": "hype",
       "rare": "comet",
-      "mood": "hungry"
+      "mood": "hungry",
+      "stance": "defensive"
     },
     "b": {
       "level": 2,
       "species": "cat",
       "mind": "detective",
       "rare": "sparkle",
-      "mood": "content"
+      "mood": "content",
+      "stance": "balanced"
     },
+    "mode": 2,
     "seed": "a3409b492f8440064578440ffac52b8c5070710a7a19ba6f04ea623f4d419edd",
-    "winner": 0,
+    "winner": 1,
     "knockout": true,
-    "turns": 9,
+    "turns": 10,
     "max_hp": [
-      304,
-      166
+      302,
+      235
     ],
-    "steps": 18,
-    "digest": "bf2ffdc77244dbd1"
+    "steps": 19,
+    "digest": "9ba0f7b7b3b89665"
   },
   {
     "a": {
@@ -1097,25 +1223,28 @@
       "species": "cat",
       "mind": "anxious",
       "rare": "none",
-      "mood": "sad"
+      "mood": "sad",
+      "stance": "aggressive"
     },
     "b": {
       "level": 13,
       "species": "pup",
       "mind": "poet",
       "rare": "sparkle",
-      "mood": "hungry"
+      "mood": "hungry",
+      "stance": "defensive"
     },
+    "mode": 2,
     "seed": "0d00faa102753ffd79d587e622293c70476ab0306d1adf16812b4b10e5dd97c0",
-    "winner": 0,
+    "winner": 1,
     "knockout": true,
-    "turns": 7,
+    "turns": 8,
     "max_hp": [
-      295,
-      213
+      235,
+      288
     ],
-    "steps": 13,
-    "digest": "5efdbbc40c14dd1e"
+    "steps": 17,
+    "digest": "7786b21948227471"
   },
   {
     "a": {
@@ -1123,25 +1252,28 @@
       "species": "pup",
       "mind": "sage",
       "rare": "crown",
-      "mood": "asleep"
+      "mood": "asleep",
+      "stance": "balanced"
     },
     "b": {
       "level": 24,
       "species": "pup",
       "mind": "poet",
       "rare": "sparkle",
-      "mood": "hungry"
+      "mood": "hungry",
+      "stance": "defensive"
     },
+    "mode": 2,
     "seed": "0c96f2f100ec2dc19659353d1f23ddfd8784013ac0ee0ec698eb882f89b9d5ff",
-    "winner": 1,
+    "winner": 0,
     "knockout": true,
-    "turns": 4,
+    "turns": 11,
     "max_hp": [
-      180,
-      246
+      249,
+      249
     ],
-    "steps": 7,
-    "digest": "21bcf042c26b82e6"
+    "steps": 23,
+    "digest": "c415bfb7fd60b746"
   },
   {
     "a": {
@@ -1149,25 +1281,28 @@
       "species": "frog",
       "mind": "sleepy",
       "rare": "halo",
-      "mood": "content"
+      "mood": "content",
+      "stance": "defensive"
     },
     "b": {
       "level": 35,
       "species": "pup",
       "mind": "poet",
       "rare": "comet",
-      "mood": "sad"
+      "mood": "sad",
+      "stance": "defensive"
     },
+    "mode": 2,
     "seed": "5ef252e995ad99a19bdb4ba7bfd517039ef5de7d6919cc765b1984132237e1cc",
-    "winner": 1,
+    "winner": 0,
     "knockout": true,
-    "turns": 7,
+    "turns": 12,
     "max_hp": [
-      197,
-      279
+      245,
+      296
     ],
-    "steps": 15,
-    "digest": "0c1678c61d2070d9"
+    "steps": 24,
+    "digest": "04dce25ab5065037"
   },
   {
     "a": {
@@ -1175,25 +1310,28 @@
       "species": "owl",
       "mind": "detective",
       "rare": "shades",
-      "mood": "hungry"
+      "mood": "hungry",
+      "stance": "aggressive"
     },
     "b": {
       "level": 46,
       "species": "pup",
       "mind": "cheeky",
       "rare": "comet",
-      "mood": "sad"
+      "mood": "sad",
+      "stance": "aggressive"
     },
+    "mode": 2,
     "seed": "778494829cd19285d4c92b60ede04cf75f92348dc84f14b6af124f302275a08f",
     "winner": 1,
     "knockout": true,
-    "turns": 7,
+    "turns": 9,
     "max_hp": [
-      214,
-      312
+      265,
+      249
     ],
-    "steps": 13,
-    "digest": "66280c056c0db684"
+    "steps": 18,
+    "digest": "e24ff27abb847925"
   },
   {
     "a": {
@@ -1201,25 +1339,28 @@
       "species": "bot",
       "mind": "poet",
       "rare": "sparkle",
-      "mood": "sad"
+      "mood": "sad",
+      "stance": "balanced"
     },
     "b": {
       "level": 7,
       "species": "pup",
       "mind": "cheeky",
       "rare": "comet",
-      "mood": "asleep"
+      "mood": "asleep",
+      "stance": "aggressive"
     },
+    "mode": 2,
     "seed": "94d94753e3df06bfcd3bec1682c16e0e7cafab66d555ebe2769cb255db753d86",
     "winner": 0,
     "knockout": true,
-    "turns": 4,
+    "turns": 9,
     "max_hp": [
-      245,
-      195
+      303,
+      249
     ],
-    "steps": 9,
-    "digest": "78fb16dc37722211"
+    "steps": 19,
+    "digest": "631800ea29da95ed"
   },
   {
     "a": {
@@ -1227,24 +1368,375 @@
       "species": "blob",
       "mind": "cheeky",
       "rare": "comet",
-      "mood": "asleep"
+      "mood": "asleep",
+      "stance": "defensive"
     },
     "b": {
       "level": 18,
       "species": "pup",
       "mind": "cheeky",
       "rare": "comet",
-      "mood": "asleep"
+      "mood": "asleep",
+      "stance": "aggressive"
     },
+    "mode": 2,
     "seed": "65c3d31247db8146a8f3339a13f85f98f9657c37cccf043c14c07a051b6b48a0",
     "winner": 1,
     "knockout": true,
-    "turns": 20,
+    "turns": 11,
     "max_hp": [
-      280,
-      228
+      283,
+      249
     ],
-    "steps": 39,
-    "digest": "f3b3ce23ab28768e"
+    "steps": 21,
+    "digest": "73762d8672fa17e1"
+  },
+  {
+    "a": {
+      "level": 37,
+      "species": "cat",
+      "mind": "grumpy",
+      "rare": "none",
+      "mood": "content",
+      "stance": "aggressive"
+    },
+    "b": {
+      "level": 29,
+      "species": "frog",
+      "mind": "grumpy",
+      "rare": "none",
+      "mood": "content",
+      "stance": "balanced"
+    },
+    "mode": 2,
+    "seed": "e44f09f2cd5cbe005bf3c19be89244077f38ca620924b54b256233393277fff1",
+    "winner": 0,
+    "knockout": true,
+    "turns": 5,
+    "max_hp": [
+      235,
+      252
+    ],
+    "steps": 9,
+    "digest": "c5cc8b843621cebd"
+  },
+  {
+    "a": {
+      "level": 44,
+      "species": "pup",
+      "mind": "hype",
+      "rare": "crown",
+      "mood": "hungry",
+      "stance": "balanced"
+    },
+    "b": {
+      "level": 40,
+      "species": "frog",
+      "mind": "grumpy",
+      "rare": "none",
+      "mood": "content",
+      "stance": "balanced"
+    },
+    "mode": 2,
+    "seed": "4cf6cc3636257fa01a9b4c7ffba52f904d9b15f068ddd9cd86aa69a324b59532",
+    "winner": 1,
+    "knockout": true,
+    "turns": 6,
+    "max_hp": [
+      296,
+      245
+    ],
+    "steps": 11,
+    "digest": "90f0fca1b410b32a"
+  },
+  {
+    "a": {
+      "level": 1,
+      "species": "frog",
+      "mind": "anxious",
+      "rare": "halo",
+      "mood": "sad",
+      "stance": "defensive"
+    },
+    "b": {
+      "level": 1,
+      "species": "frog",
+      "mind": "grumpy",
+      "rare": "none",
+      "mood": "hungry",
+      "stance": "balanced"
+    },
+    "mode": 2,
+    "seed": "23fb0c2af14be7ab9beb26ecc6db58387bf1640ae5493efe471f52adc8b030a1",
+    "winner": 0,
+    "knockout": true,
+    "turns": 25,
+    "max_hp": [
+      245,
+      245
+    ],
+    "steps": 49,
+    "digest": "af3d9066cf4f80e3"
+  },
+  {
+    "a": {
+      "level": 8,
+      "species": "owl",
+      "mind": "sage",
+      "rare": "shades",
+      "mood": "asleep",
+      "stance": "aggressive"
+    },
+    "b": {
+      "level": 12,
+      "species": "frog",
+      "mind": "hype",
+      "rare": "none",
+      "mood": "hungry",
+      "stance": "defensive"
+    },
+    "mode": 2,
+    "seed": "9a6460ced4c6965dd0f52e4846249cdd7444d8ed6b6a3bb002e804757ca0ab36",
+    "winner": 1,
+    "knockout": true,
+    "turns": 13,
+    "max_hp": [
+      241,
+      276
+    ],
+    "steps": 25,
+    "digest": "81a2e619c6e23d9f"
+  },
+  {
+    "a": {
+      "level": 15,
+      "species": "bot",
+      "mind": "sleepy",
+      "rare": "sparkle",
+      "mood": "content",
+      "stance": "balanced"
+    },
+    "b": {
+      "level": 23,
+      "species": "frog",
+      "mind": "hype",
+      "rare": "crown",
+      "mood": "sad",
+      "stance": "defensive"
+    },
+    "mode": 2,
+    "seed": "224f88e2b897b24844deaa947560dbb0b84a61642b12171bce2ae043adbf44a6",
+    "winner": 0,
+    "knockout": true,
+    "turns": 8,
+    "max_hp": [
+      251,
+      271
+    ],
+    "steps": 16,
+    "digest": "26f0e6a5ffcdb7c3"
+  },
+  {
+    "a": {
+      "level": 22,
+      "species": "blob",
+      "mind": "detective",
+      "rare": "comet",
+      "mood": "hungry",
+      "stance": "defensive"
+    },
+    "b": {
+      "level": 34,
+      "species": "frog",
+      "mind": "hype",
+      "rare": "crown",
+      "mood": "sad",
+      "stance": "defensive"
+    },
+    "mode": 2,
+    "seed": "59ef7ee190ba1cfc31f1444fee9885be1810cf5f2a1087f9b9e29daf55a986ce",
+    "winner": 1,
+    "knockout": true,
+    "turns": 11,
+    "max_hp": [
+      312,
+      245
+    ],
+    "steps": 21,
+    "digest": "42c1d56c830b0056"
+  },
+  {
+    "a": {
+      "level": 29,
+      "species": "cat",
+      "mind": "poet",
+      "rare": "none",
+      "mood": "sad",
+      "stance": "aggressive"
+    },
+    "b": {
+      "level": 45,
+      "species": "owl",
+      "mind": "anxious",
+      "rare": "crown",
+      "mood": "asleep",
+      "stance": "aggressive"
+    },
+    "mode": 2,
+    "seed": "a63cc1a5fc51160f28f923093a3397d6f7852fa2294e776f6b13761a4b6159eb",
+    "winner": 0,
+    "knockout": true,
+    "turns": 11,
+    "max_hp": [
+      263,
+      241
+    ],
+    "steps": 26,
+    "digest": "adf057eec217ea7a"
+  },
+  {
+    "a": {
+      "level": 36,
+      "species": "pup",
+      "mind": "cheeky",
+      "rare": "crown",
+      "mood": "asleep",
+      "stance": "balanced"
+    },
+    "b": {
+      "level": 6,
+      "species": "owl",
+      "mind": "anxious",
+      "rare": "crown",
+      "mood": "asleep",
+      "stance": "aggressive"
+    },
+    "mode": 2,
+    "seed": "9567cfcef5fa54861f8e14a85b81f4d26d5b89a4463976c0ee1135deaf481621",
+    "winner": 1,
+    "knockout": true,
+    "turns": 9,
+    "max_hp": [
+      249,
+      265
+    ],
+    "steps": 17,
+    "digest": "4ada97fe2337e6ac"
+  },
+  {
+    "a": {
+      "level": 43,
+      "species": "frog",
+      "mind": "grumpy",
+      "rare": "halo",
+      "mood": "content",
+      "stance": "defensive"
+    },
+    "b": {
+      "level": 17,
+      "species": "owl",
+      "mind": "anxious",
+      "rare": "halo",
+      "mood": "content",
+      "stance": "aggressive"
+    },
+    "mode": 2,
+    "seed": "f68eb84f617c73e4472f6399d3836ab2f79063d71ddfd7d2330d5f4fa11e7162",
+    "winner": 0,
+    "knockout": true,
+    "turns": 9,
+    "max_hp": [
+      276,
+      241
+    ],
+    "steps": 17,
+    "digest": "4759aa7577a59241"
+  },
+  {
+    "a": {
+      "level": 50,
+      "species": "owl",
+      "mind": "hype",
+      "rare": "shades",
+      "mood": "hungry",
+      "stance": "aggressive"
+    },
+    "b": {
+      "level": 28,
+      "species": "owl",
+      "mind": "sage",
+      "rare": "halo",
+      "mood": "content",
+      "stance": "balanced"
+    },
+    "mode": 2,
+    "seed": "d02858ae84c40b0ee1f1e80c2dc1fbbdf7a414743df6b28658ebe1ff8c716c3e",
+    "winner": 1,
+    "knockout": true,
+    "turns": 11,
+    "max_hp": [
+      241,
+      241
+    ],
+    "steps": 21,
+    "digest": "937c41e563ce868f"
+  },
+  {
+    "a": {
+      "level": 7,
+      "species": "bot",
+      "mind": "anxious",
+      "rare": "sparkle",
+      "mood": "sad",
+      "stance": "balanced"
+    },
+    "b": {
+      "level": 39,
+      "species": "owl",
+      "mind": "sage",
+      "rare": "halo",
+      "mood": "hungry",
+      "stance": "balanced"
+    },
+    "mode": 2,
+    "seed": "ee351f42170b814b29b20f00aa6804638e0e76da99ced8e23e84445a7e023639",
+    "winner": 1,
+    "knockout": true,
+    "turns": 19,
+    "max_hp": [
+      263,
+      241
+    ],
+    "steps": 37,
+    "digest": "9f27f841b7a62d6e"
+  },
+  {
+    "a": {
+      "level": 14,
+      "species": "blob",
+      "mind": "sage",
+      "rare": "comet",
+      "mood": "asleep",
+      "stance": "defensive"
+    },
+    "b": {
+      "level": 50,
+      "species": "owl",
+      "mind": "sage",
+      "rare": "halo",
+      "mood": "hungry",
+      "stance": "balanced"
+    },
+    "mode": 2,
+    "seed": "5082291537c73b7d82084a108d0338ff19f66bae66ced7b0410d6ef88cb9da76",
+    "winner": 1,
+    "knockout": true,
+    "turns": 16,
+    "max_hp": [
+      265,
+      257
+    ],
+    "steps": 31,
+    "digest": "e7b8451826af65f6"
   }
 ]

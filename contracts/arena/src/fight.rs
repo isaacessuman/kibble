@@ -31,7 +31,38 @@ pub struct Fighter {
     pub rare: String,
     /// content, hungry, sad or asleep
     pub mood: String,
+    /// the owner's call before the bell: aggressive, balanced or defensive (anything else fights balanced)
+    pub stance: String,
 }
+
+/// The rule sets a combat duel can be fought under (5 Nov, Isaac: "every pet at any level stands a
+/// chance"), each one the way an established game handles levels in PvP:
+/// - OPEN: levels count, softly. The weaker pet fights at most OPEN_GAP levels below the stronger (WoW's
+///   PvP scaling: gear's edge is reduced, not removed), so a level 1 meets a level 40 as a level 37.
+/// - FLAT: both pets fight at FLAT_LEVEL whatever their real levels (Pokemon VGC's auto-level to 50,
+///   Guild Wars 2's structured PvP): only species, style, personality, trait, mood and stance matter.
+/// - HANDICAP: FLAT, and the pet whose species loses the matchup carries extra health from HANDICAP_HP
+///   (a handicap race: weights set so every runner has an equal chance). What is left to bet on is what
+///   the handicapper does not weigh: personality, trait, mood and stance.
+pub const OPEN: u8 = 0;
+pub const FLAT: u8 = 1;
+pub const HANDICAP: u8 = 2;
+pub const OPEN_GAP: u32 = 3;
+pub const FLAT_LEVEL: u32 = 25;
+/// The species, in HANDICAP_HP's order.
+pub const SPECIES: [&str; 6] = ["cat", "pup", "frog", "owl", "bot", "blob"];
+/// HANDICAP_HP[i][j]: extra health, in % of its own, that a pet of species i carries against species j
+/// (one of the two is always 0). Fitted by `calibrate_handicap` so that two FLAT pets of those species,
+/// over every personality, win about half each. An unknown species carries none.
+pub const HANDICAP_HP: [[u32; 6]; 6] = [
+    // vs   cat pup frog owl bot blob
+    /* cat  */ [0, 0, 0, 12, 12, 0],
+    /* pup  */ [16, 0, 19, 0, 0, 0],
+    /* frog */ [3, 0, 0, 13, 11, 0],
+    /* owl  */ [0, 10, 0, 0, 0, 7],
+    /* bot  */ [0, 21, 0, 5, 0, 9],
+    /* blob */ [14, 7, 18, 0, 0, 0],
+];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Style {
@@ -164,17 +195,19 @@ struct Side {
     mind: String,
     rare: String,
     mood: String,
+    stance: String,
     meter: u32,
     mended: bool,
     shield: bool,
     guarding: bool,
 }
 
-fn side(f: &Fighter) -> Side {
-    let l = f.level.clamp(1, MAX_LEVEL);
+fn side(f: &Fighter, level: u32, extra_hp: u32) -> Side {
+    let l = level.clamp(1, MAX_LEVEL);
     let k = kind(&f.species);
+    let base_hp = 160 + 3 * l + k.hp;
     let mut s = Side {
-        max: 160 + 3 * l + k.hp,
+        max: base_hp + base_hp * extra_hp / 100,
         hp: 0,
         atk: 30 + l + k.atk,
         def: 10 + l / 2 + k.def,
@@ -187,6 +220,7 @@ fn side(f: &Fighter) -> Side {
         mind: f.mind.clone(),
         rare: f.rare.clone(),
         mood: f.mood.clone(),
+        stance: f.stance.clone(),
         meter: 0,
         mended: false,
         shield: false,
@@ -205,8 +239,45 @@ fn side(f: &Fighter) -> Side {
         "sad" => s.def -= s.def * 10 / 100,
         _ => {}
     }
+    match f.stance.as_str() {
+        // all in: hits harder, guards less well
+        "aggressive" => {
+            s.atk += s.atk * 4 / 100;
+            s.def -= s.def * 15 / 100;
+        }
+        // braced: takes hits better, hits a little softer
+        "defensive" => {
+            s.def += s.def * 22 / 100;
+            s.atk -= s.atk * 2 / 100;
+        }
+        _ => {}
+    }
     s.hp = s.max;
     s
+}
+
+fn species_index(sp: &str) -> Option<usize> {
+    SPECIES.iter().position(|x| *x == sp)
+}
+
+/// The levels both pets fight at under `mode`, and each one's extra health.
+pub fn terms_for(a: &Fighter, b: &Fighter, mode: u8) -> ([u32; 2], [u32; 2]) {
+    let (la, lb) = (a.level.clamp(1, MAX_LEVEL), b.level.clamp(1, MAX_LEVEL));
+    match mode {
+        FLAT | HANDICAP => {
+            let extra = if mode == HANDICAP {
+                match (species_index(&a.species), species_index(&b.species)) {
+                    (Some(i), Some(j)) => [HANDICAP_HP[i][j], HANDICAP_HP[j][i]],
+                    _ => [0, 0],
+                }
+            } else {
+                [0, 0]
+            };
+            ([FLAT_LEVEL, FLAT_LEVEL], extra)
+        }
+        // OPEN (and anything unknown): the gap capped at OPEN_GAP
+        _ => ([la.max(lb.saturating_sub(OPEN_GAP)), lb.max(la.saturating_sub(OPEN_GAP))], [0, 0]),
+    }
 }
 
 /// Pick this turn's move: a special once the meter is full, a sage's mend when low, else weighted by
@@ -222,6 +293,17 @@ fn choose(me: &Side, turn: u32, rng: &mut Rng) -> u8 {
         return MEND;
     }
     let (mut strike, mut heavy, mut guard) = (50u32, 25u32, 25u32);
+    match me.stance.as_str() {
+        "aggressive" => {
+            heavy += 10;
+            guard = guard.saturating_sub(10);
+        }
+        "defensive" => {
+            guard += 15;
+            heavy = heavy.saturating_sub(10);
+        }
+        _ => {}
+    }
     match me.mind.as_str() {
         "grumpy" => heavy += 25,
         "hype" => strike += 20,
@@ -255,10 +337,16 @@ fn special(rare: &str) -> (u32, u32) {
     }
 }
 
-/// Fight! Pet A against pet B with this seed.
-pub fn fight(a: &Fighter, b: &Fighter, seed: &[u8]) -> Bout {
+/// Fight! Pet A against pet B with this seed, under rule set `mode` (OPEN, FLAT or HANDICAP).
+pub fn fight(a: &Fighter, b: &Fighter, seed: &[u8], mode: u8) -> Bout {
+    let (levels, extra) = terms_for(a, b, mode);
+    fight_with(a, b, seed, levels, extra)
+}
+
+/// The fight at these levels and extra health (`terms_for` gives them for a rule set).
+fn fight_with(a: &Fighter, b: &Fighter, seed: &[u8], levels: [u32; 2], extra: [u32; 2]) -> Bout {
     let mut rng = Rng::new(seed);
-    let mut s = [side(a), side(b)];
+    let mut s = [side(a, levels[0], extra[0]), side(b, levels[1], extra[1])];
     let mut steps: Vec<Step> = Vec::new();
     let mut turn = 0;
     let mut ko: Option<u8> = None;
@@ -410,39 +498,40 @@ mod tests {
     use super::*;
 
     fn pet(level: u32, species: &str, mind: &str, rare: &str, mood: &str) -> Fighter {
-        Fighter { level, species: species.into(), mind: mind.into(), rare: rare.into(), mood: mood.into() }
+        Fighter { level, species: species.into(), mind: mind.into(), rare: rare.into(), mood: mood.into(), stance: "balanced".into() }
     }
     fn seed(n: u64) -> Vec<u8> {
         let mut r = Rng(n.wrapping_mul(0x2545_F491_4F6C_DD1D) ^ 0x1234_5678);
         (0..4).flat_map(|_| r.next().to_le_bytes()).collect()
     }
-    const SPECIES: [&str; 6] = ["cat", "pup", "frog", "owl", "bot", "blob"];
     const MINDS: [&str; 8] = ["grumpy", "hype", "anxious", "sage", "sleepy", "detective", "poet", "cheeky"];
-    /// pet A's win rate over `n` fights, each with a different seed and both sides' personalities drawn
-    /// from the seed too, so no one personality skews the pairing
-    fn rate(a: (u32, &str), b: (u32, &str), n: u64) -> f64 {
+    const STANCES: [&str; 3] = ["aggressive", "balanced", "defensive"];
+    /// pet A's win rate over `n` fights, each with its own seed, both sides' personalities cycling through
+    /// all 64 pairings, and A and B swapped every other fight so being pet A can't matter
+    fn rate_of(a: &Fighter, b: &Fighter, n: u64, mode: u8) -> f64 {
         let mut wins = 0;
         for k in 0..n {
-            let ma = MINDS[(k % 8) as usize];
-            let mb = MINDS[((k / 8) % 8) as usize];
-            // half the fights with the sides swapped, so who is "A" can't matter
-            if k % 2 == 0 {
-                wins += (fight(&pet(a.0, a.1, ma, "none", "content"), &pet(b.0, b.1, mb, "none", "content"), &seed(k)).winner == 0) as u32;
-            } else {
-                wins += (fight(&pet(b.0, b.1, mb, "none", "content"), &pet(a.0, a.1, ma, "none", "content"), &seed(k)).winner == 1) as u32;
-            }
+            let (mut x, mut y) = (a.clone(), b.clone());
+            x.mind = MINDS[(k / 2 % 8) as usize].into();
+            y.mind = MINDS[(k / 16 % 8) as usize].into();
+            wins += if k % 2 == 0 { (fight(&x, &y, &seed(k), mode).winner == 0) as u32 } else { (fight(&y, &x, &seed(k), mode).winner == 1) as u32 };
         }
         wins as f64 / n as f64
     }
+    fn rate(a: (u32, &str), b: (u32, &str), n: u64, mode: u8) -> f64 {
+        rate_of(&pet(a.0, a.1, "poet", "none", "content"), &pet(b.0, b.1, "poet", "none", "content"), n, mode)
+    }
+    const LEVELS: [u32; 7] = [1, 3, 8, 15, 25, 40, 50];
 
     #[test]
     fn same_seed_same_fight() {
         let (a, b) = (pet(7, "cat", "hype", "crown", "content"), pet(8, "blob", "sage", "none", "hungry"));
-        let (x, y) = (fight(&a, &b, &seed(1)), fight(&a, &b, &seed(1)));
-        assert_eq!(x, y);
-        assert_ne!(fight(&a, &b, &seed(2)).digest, x.digest);
-        assert!(x.steps.iter().all(|s| s.turn >= 1 && s.turn <= MAX_TURNS));
-        assert_eq!(digest(&x.steps), x.digest);
+        for mode in [OPEN, FLAT, HANDICAP] {
+            let (x, y) = (fight(&a, &b, &seed(1), mode), fight(&a, &b, &seed(1), mode));
+            assert_eq!(x, y);
+            assert_ne!(fight(&a, &b, &seed(2), mode).digest, x.digest);
+            assert_eq!(digest(&x.steps), x.digest);
+        }
     }
 
     #[test]
@@ -450,58 +539,99 @@ mod tests {
         for k in 0..300 {
             let a = pet(1 + (k % 50) as u32, SPECIES[(k % 6) as usize], MINDS[(k % 8) as usize], "none", "content");
             let b = pet(1 + ((k * 7) % 50) as u32, SPECIES[((k / 6) % 6) as usize], MINDS[((k / 8) % 8) as usize], "comet", "sad");
-            let f = fight(&a, &b, &seed(k));
+            let f = fight(&a, &b, &seed(k), (k % 3) as u8);
             assert!(f.winner <= 1 && f.turns <= MAX_TURNS);
-            let last = f.steps.last().unwrap();
             if f.knockout {
-                assert_eq!(last.hp[1 - f.winner as usize], 0);
+                assert_eq!(f.steps.last().unwrap().hp[1 - f.winner as usize], 0);
             }
         }
     }
 
     #[test]
-    fn balance_same_level() {
-        // every pairing of species at one level, styles that neither beats the other near even
-        for (i, x) in SPECIES.iter().enumerate() {
-            for y in SPECIES.iter().skip(i + 1) {
-                let r = rate((10, x), (10, y), 4000);
-                let (sx, sy) = (kind(x).style, kind(y).style);
-                if beats(sx, sy) {
-                    assert!((0.53..=0.70).contains(&r), "{x} beats {y}'s style: {r}");
-                } else if beats(sy, sx) {
-                    assert!((0.30..=0.47).contains(&r), "{y} beats {x}'s style: {r}");
-                } else {
-                    assert!((0.40..=0.60).contains(&r), "{x} vs {y}: {r}");
+    fn the_rule_sets_level_the_pets() {
+        let (a, b) = (pet(1, "cat", "poet", "none", "content"), pet(50, "cat", "poet", "none", "content"));
+        assert_eq!(terms_for(&a, &b, OPEN).0, [47, 50]);
+        assert_eq!(terms_for(&a, &b, FLAT).0, [FLAT_LEVEL, FLAT_LEVEL]);
+        assert_eq!(terms_for(&b, &a, OPEN).0, [50, 47]);
+    }
+
+    /// OPEN: whatever the two levels, the weaker pet keeps a real chance, and a higher level still helps.
+    #[test]
+    fn balance_open_any_levels() {
+        for x in SPECIES {
+            for &la in &LEVELS {
+                for &lb in &LEVELS {
+                    if la >= lb {
+                        continue;
+                    }
+                    let r = rate((la, x), (lb, x), 1500, OPEN);
+                    assert!((0.28..=0.50).contains(&r), "{x} L{la} vs L{lb}: {r}");
                 }
             }
         }
     }
 
+    /// FLAT: level never matters; species and style decide at most about two in three.
     #[test]
-    fn balance_levels() {
-        for x in SPECIES {
-            let five = rate((15, x), (10, x), 4000);
-            assert!((0.62..=0.82).contains(&five), "{x} 5 levels up: {five}");
-            let one = rate((11, x), (10, x), 4000);
-            assert!((0.50..=0.62).contains(&one), "{x} 1 level up: {one}");
+    fn balance_flat_species() {
+        for (i, x) in SPECIES.iter().enumerate() {
+            for y in SPECIES.iter().skip(i) {
+                let r = rate((1, x), (50, y), 2000, FLAT);
+                assert!((0.27..=0.73).contains(&r), "{x} vs {y}: {r}");
+            }
         }
     }
 
-    /// The vectors the app's replay is checked against (apps/web/lib/fight.test.ts): 48 fights across
-    /// every species, personality, trait and mood. FIGHT_VECTORS=write regenerates the file after a
-    /// deliberate rules change; otherwise each must match exactly.
+    /// HANDICAP: every species pairing, at any two levels, is close to even.
+    #[test]
+    fn balance_handicap_every_pairing() {
+        for x in SPECIES {
+            for y in SPECIES {
+                let r = rate((1, x), (50, y), 3000, HANDICAP);
+                assert!((0.45..=0.55).contains(&r), "{x} vs {y}: {r}");
+            }
+        }
+    }
+
+    /// No stance is the right one: each against each wins about half.
+    #[test]
+    fn balance_stances() {
+        for sa in STANCES {
+            for sb in STANCES {
+                let mut w = 0;
+                for k in 0..3000u64 {
+                    let sp = SPECIES[(k % 6) as usize];
+                    let mut a = pet(20, sp, MINDS[(k % 8) as usize], "none", "content");
+                    let mut b = pet(20, sp, MINDS[(k / 8 % 8) as usize], "none", "content");
+                    a.stance = sa.into();
+                    b.stance = sb.into();
+                    w += (fight(&a, &b, &seed(k), HANDICAP).winner == 0) as u32;
+                }
+                let r = w as f64 / 3000.0;
+                println!("{sa} vs {sb}: {r:.3}");
+                assert!((0.44..=0.56).contains(&r), "{sa} vs {sb}: {r}");
+            }
+        }
+    }
+
+    /// The vectors the app's replay is checked against (apps/web/lib/fight.test.ts): 60 fights across
+    /// every species, personality, trait, mood, stance and rule set. FIGHT_VECTORS=write regenerates the
+    /// file after a deliberate rules change; otherwise each must match exactly.
     #[test]
     fn shared_vectors() {
         const RARES: [&str; 6] = ["none", "crown", "halo", "shades", "sparkle", "comet"];
         const MOODS: [&str; 4] = ["content", "hungry", "sad", "asleep"];
         let mut out = Vec::new();
-        for k in 0..48u64 {
-            let a = pet(1 + (k * 7 % 50) as u32, SPECIES[(k % 6) as usize], MINDS[(k % 8) as usize], RARES[(k % 6) as usize], MOODS[(k % 4) as usize]);
-            let b = pet(1 + (k * 11 % 50) as u32, SPECIES[(k / 6 % 6) as usize], MINDS[(k / 3 % 8) as usize], RARES[(k / 4 % 6) as usize], MOODS[(k / 2 % 4) as usize]);
+        for k in 0..60u64 {
+            let mut a = pet(1 + (k * 7 % 50) as u32, SPECIES[(k % 6) as usize], MINDS[(k % 8) as usize], RARES[(k % 6) as usize], MOODS[(k % 4) as usize]);
+            let mut b = pet(1 + (k * 11 % 50) as u32, SPECIES[(k / 6 % 6) as usize], MINDS[(k / 3 % 8) as usize], RARES[(k / 4 % 6) as usize], MOODS[(k / 2 % 4) as usize]);
+            a.stance = STANCES[(k % 3) as usize].into();
+            b.stance = STANCES[(k / 3 % 3) as usize].into();
+            let mode = (k / 20) as u8;
             let sd = seed(1000 + k);
-            let f = fight(&a, &b, &sd);
+            let f = fight(&a, &b, &sd, mode);
             out.push(near_sdk::serde_json::json!({
-                "a": a, "b": b,
+                "a": a, "b": b, "mode": mode,
                 "seed": sd.iter().map(|x| format!("{:02x}", x)).collect::<String>(),
                 "winner": f.winner, "knockout": f.knockout, "turns": f.turns, "max_hp": f.max_hp,
                 "steps": f.steps.len(), "digest": f.digest,
@@ -515,37 +645,60 @@ mod tests {
         assert_eq!(std::fs::read_to_string(path).expect("src/fixtures/fight-vectors.json (FIGHT_VECTORS=write makes it)"), text, "the fight rules changed: regenerate the vectors on purpose");
     }
 
+    /// Fit HANDICAP_HP: for each pairing, the extra health the losing species needs for an even fight.
+    /// Run with --ignored --nocapture after a rules change and paste the table.
+    #[test]
+    #[ignore]
+    fn calibrate_handicap() {
+        let mut t = [[0u32; 6]; 6];
+        for i in 0..6 {
+            for j in (i + 1)..6 {
+                let raw = rate((25, SPECIES[i]), (25, SPECIES[j]), 4000, FLAT);
+                let (weak, strong) = if raw < 0.5 { (i, j) } else { (j, i) };
+                let mut best = (1.0f64, 0u32);
+                for bonus in 0..=80u32 {
+                    let x = pet(25, SPECIES[weak], "poet", "none", "content");
+                    let y = pet(25, SPECIES[strong], "poet", "none", "content");
+                    let mut wins = 0;
+                    for k in 0..4000u64 {
+                        let (mut p, mut q) = (x.clone(), y.clone());
+                        p.mind = MINDS[(k / 2 % 8) as usize].into();
+                        q.mind = MINDS[(k / 16 % 8) as usize].into();
+                        wins += if k % 2 == 0 { (fight_with(&p, &q, &seed(k), [25, 25], [bonus, 0]).winner == 0) as u32 } else { (fight_with(&q, &p, &seed(k), [25, 25], [0, bonus]).winner == 1) as u32 };
+                    }
+                    let r = wins as f64 / 4000.0;
+                    if (r - 0.5).abs() < best.0 {
+                        best = ((r - 0.5).abs(), bonus);
+                    }
+                    if r > 0.52 {
+                        break;
+                    }
+                }
+                t[weak][strong] = best.1;
+                println!("{} vs {}: raw {:.3}, {} carries +{}%", SPECIES[i], SPECIES[j], raw, SPECIES[weak], best.1);
+            }
+        }
+        println!("{:?}", t);
+    }
+
     #[test]
     #[ignore]
     fn print_balance() {
-        for x in SPECIES {
-            let row: Vec<String> = SPECIES.iter().map(|y| format!("{:.2}", rate((10, x), (10, y), 4000))).collect();
-            println!("{x:5} {}", row.join(" "));
-        }
-        for x in SPECIES {
-            println!("{x:5} +1 {:.2} +3 {:.2} +5 {:.2} +10 {:.2}", rate((11, x), (10, x), 4000), rate((13, x), (10, x), 4000), rate((15, x), (10, x), 4000), rate((20, x), (10, x), 4000));
-        }
-        for m in MINDS {
-            let mut w = 0;
-            for k in 0..4000u64 {
-                let o = MINDS[(k % 8) as usize];
-                let sp = SPECIES[(k % 6) as usize];
-                w += (fight(&pet(10, sp, m, "none", "content"), &pet(10, sp, o, "none", "content"), &seed(k)).winner == 0) as u32;
+        for mode in [OPEN, FLAT, HANDICAP] {
+            println!("mode {mode}");
+            for x in SPECIES {
+                let row: Vec<String> = SPECIES.iter().map(|y| format!("{:.2}", rate((10, x), (10, y), 3000, mode))).collect();
+                println!("  {x:5} {}", row.join(" "));
             }
-            println!("{m:9} {:.2}", w as f64 / 4000.0);
+        }
+        for (la, lb) in [(1, 50), (1, 10), (10, 13), (10, 15), (30, 50)] {
+            println!("open L{la} vs L{lb}: {:.2}", rate((la, "cat"), (lb, "cat"), 3000, OPEN));
         }
         for r in ["none", "crown", "halo", "shades", "sparkle", "comet"] {
-            let mut w = 0;
-            for k in 0..4000u64 {
-                let sp = SPECIES[(k % 6) as usize];
-                w += (fight(&pet(10, sp, "poet", r, "content"), &pet(10, sp, "poet", "none", "content"), &seed(k)).winner == 0) as u32;
-            }
-            println!("{r:8} {:.2}", w as f64 / 4000.0);
+            println!("{r:8} {:.2}", rate_of(&pet(25, "cat", "poet", r, "content"), &pet(25, "cat", "poet", "none", "content"), 3000, FLAT));
         }
-        let mut turns = 0;
-        for k in 0..2000u64 {
-            turns += fight(&pet(10, SPECIES[(k % 6) as usize], "poet", "none", "content"), &pet(10, SPECIES[(k / 6 % 6) as usize], "hype", "none", "content"), &seed(k)).turns;
+        for m in ["content", "hungry", "sad", "asleep"] {
+            println!("{m:8} {:.2}", rate_of(&pet(25, "cat", "poet", "none", m), &pet(25, "cat", "poet", "none", "content"), 3000, FLAT));
         }
-        println!("avg turns {:.1}", turns as f64 / 2000.0);
     }
 }

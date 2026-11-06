@@ -361,8 +361,43 @@ pub const FIGHT_GAS: Gas = Gas::from_tgas(200);
 /// The fight's own receipt (`finish_fight`): the fight itself is a few thousand integer steps; the payouts
 /// it schedules take the rest.
 const FIGHT_FINISH_GAS: Gas = Gas::from_tgas(150);
+/// What a combat duel's challenge asks for (`create_duel`'s `combat`): the rule set (fight::OPEN, FLAT or
+/// HANDICAP) and the challenger's stance.
+#[near(serializers = [json])]
+#[derive(Clone, Debug)]
+pub struct CombatTerms {
+    pub rules: u8,
+    pub stance: Option<String>,
+}
+/// A combat duel as challenged: its rule set and both owners' stances (pet B's from the accept).
+#[near(serializers = [json, borsh])]
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CombatSet {
+    pub rules: u8,
+    pub stance_a: String,
+    pub stance_b: String,
+}
+/// A stance as the fight reads it: aggressive or defensive, anything else balanced.
+fn stance_of(s: Option<&str>) -> String {
+    match s {
+        Some("aggressive") => "aggressive".into(),
+        Some("defensive") => "defensive".into(),
+        _ => "balanced".into(),
+    }
+}
+fn combat_of(duel_id: DuelId) -> Option<CombatSet> {
+    side_get(StorageKey::CombatDuels, &duel_id)
+}
 fn is_combat(duel_id: DuelId) -> bool {
-    side_get::<u64, bool>(StorageKey::CombatDuels, &duel_id).is_some()
+    combat_of(duel_id).is_some()
+}
+/// A combat duel's fighters as they fight: as pinned, with the owners' stances.
+fn fighters_of(duel_id: DuelId) -> Option<(fight::Fighter, fight::Fighter)> {
+    let set = combat_of(duel_id)?;
+    let (mut a, mut b): (fight::Fighter, fight::Fighter) = side_get(StorageKey::DuelFights, &duel_id)?;
+    a.stance = set.stance_a;
+    b.stance = set.stance_b;
+    Some((a, b))
 }
 /// A pet as it fights, from its `get_pet` view (promise result `i`), if it came back with a level.
 fn fighter_from(i: u64) -> Option<fight::Fighter> {
@@ -377,15 +412,16 @@ fn fighter_from(i: u64) -> Option<fight::Fighter> {
         mind: word("personality_id", "none"),
         rare: word("rare_trait", "none"),
         mood: word("mood", "content"),
+        stance: "balanced".into(),
     })
 }
 /// The terms a combat duel is fought on, as its Odds market seals them at the bell: sha256 of
-/// "<arena>:duel:<id>:fight" and both fighters' level, species, personality, trait and mood, "|"-joined
-/// (lib/fight.ts fightTerms), 64 hex. It stands in for the riddle hash, so a market settles only on the
-/// fighters it was traded on.
-fn fight_terms(duel_id: DuelId, f: &(fight::Fighter, fight::Fighter)) -> String {
-    let one = |x: &fight::Fighter| format!("{}|{}|{}|{}|{}", x.level, x.species, x.mind, x.rare, x.mood);
-    signed::hex(&env::sha256(format!("{}:fight|{}|{}", duel_label(duel_id), one(&f.0), one(&f.1)).as_bytes()))
+/// "<arena>:duel:<id>:fight|r<rules>" and both fighters' level, species, personality, trait, mood and
+/// stance, "|"-joined (lib/fight.ts fightTerms), 64 hex. It stands in for the riddle hash, so a market
+/// settles only on the fighters and rules it was traded on.
+fn fight_terms(duel_id: DuelId, rules: u8, f: &(fight::Fighter, fight::Fighter)) -> String {
+    let one = |x: &fight::Fighter| format!("{}|{}|{}|{}|{}|{}", x.level, x.species, x.mind, x.rare, x.mood, x.stance);
+    signed::hex(&env::sha256(format!("{}:fight|r{}|{}|{}", duel_label(duel_id), rules, one(&f.0), one(&f.1)).as_bytes()))
 }
 /// Whether a duel's rule plays more than one round (sudden death, rule 3, 4 or 5).
 fn plays_rounds(rule: Option<u8>) -> bool {
@@ -1089,8 +1125,12 @@ impl Contract {
     /// Challenge another pet. The caller must own `pet_a`; the pets contract checks that
     /// when it locks the stake. The challenged pet must exist: that is checked first, and
     /// only then is the challenger's stake locked. `combat` (5 Nov): a combat duel, rule 6, where the pets
-    /// fight instead of answering a riddle (`fight_duel`).
-    pub fn create_duel(&mut self, pet_a: PetId, pet_b: PetId, stake: U128, combat: Option<bool>) -> Promise {
+    /// fight instead of answering a riddle (`fight_duel`), under `rules` (0 open, 1 flat, 2 handicap:
+    /// src/fight.rs) with the challenger's `stance` (aggressive, balanced or defensive).
+    pub fn create_duel(&mut self, pet_a: PetId, pet_b: PetId, stake: U128, combat: Option<CombatTerms>) -> Promise {
+        if let Some(c) = &combat {
+            require!(c.rules <= fight::HANDICAP, "rules is 0 (open), 1 (flat) or 2 (handicap)");
+        }
         assert_pet_id(&pet_a);
         assert_pet_id(&pet_b);
         require!(pet_a != pet_b, "A pet cannot duel itself");
@@ -1121,8 +1161,8 @@ impl Contract {
         bump(StorageKey::OpenPair, &pair(&pet_a, &pet_b), true);
         set_total(T_OPEN_ALL, total(T_OPEN_ALL) + 1);
         side_set(StorageKey::DuelFee, id, self.config.referee_fee_bps);
-        if combat == Some(true) {
-            side_set(StorageKey::CombatDuels, id, true);
+        if let Some(c) = combat {
+            side_set(StorageKey::CombatDuels, id, CombatSet { rules: c.rules, stance_a: stance_of(c.stance.as_deref()), stance_b: stance_of(None) });
         }
         stamp(StorageKey::BusySince, id);
         self.duels.insert(
@@ -1185,8 +1225,9 @@ impl Contract {
 
     /// The opponent's owner accepts; their stake is locked too. Refused when the same account owns both
     /// pets, and when the two pets already had PAIR_CAP duels accepted in the last 7 days.
-    pub fn accept_duel(&mut self, duel_id: DuelId) -> Promise {
-        self.start_accept(duel_id, env::predecessor_account_id(), false)
+    /// `stance` (a combat duel): pet B's stance, aggressive, balanced or defensive (default balanced).
+    pub fn accept_duel(&mut self, duel_id: DuelId, stance: Option<String>) -> Promise {
+        self.start_accept(duel_id, env::predecessor_account_id(), false, stance)
     }
 
     /// Anyone (the site's runner): accept a challenge on behalf of the challenged pet's owner, under the
@@ -1198,10 +1239,10 @@ impl Contract {
         let rules: AutoAccept = side_get(StorageKey::AutoAccept, &duel.pet_b).unwrap_or_else(|| env::panic_str("That pet has no auto-accept rules"));
         require!(rules.enabled, "That pet's auto-accept is off");
         require!(duel.stake.0 <= rules.max_stake.0, "The stake is above that pet's auto-accept limit");
-        self.start_accept(duel_id, rules.owner, true)
+        self.start_accept(duel_id, rules.owner, true, None)
     }
 
-    fn start_accept(&mut self, duel_id: DuelId, owner: AccountId, auto: bool) -> Promise {
+    fn start_accept(&mut self, duel_id: DuelId, owner: AccountId, auto: bool, stance: Option<String>) -> Promise {
         let duel = self.duels.get(&duel_id).expect("No such duel");
         require!(duel.status == DuelStatus::Open, "Duel is not open");
         require!(duel.owner_a != owner, "You cannot accept your own challenge");
@@ -1219,14 +1260,14 @@ impl Contract {
             .and(owns(&duel.pet_a))
             .and(pet(&duel.pet_a))
             .and(pet(&duel.pet_b))
-            .then(Self::ext(env::current_account_id()).with_static_gas(GAS_CALLBACK_CHAIN.saturating_add(Gas::from_tgas(5))).on_accept_checked(duel_id, owner, Some(auto)))
+            .then(Self::ext(env::current_account_id()).with_static_gas(GAS_CALLBACK_CHAIN.saturating_add(Gas::from_tgas(5))).on_accept_checked(duel_id, owner, Some(auto), stance.map(|s| stance_of(Some(&s)))))
     }
 
     /// Results: 0 the acceptor owns pet B, 1 the acceptor owns pet A (refused), 2 and 3 both pets'
     /// `get_pet` views, whose levels pin the duel's signers (`pin_duel`) and check auto-accept rules.
     /// (An accept sent before this upgrade has results 0 owner, 1 and 2 the pets.)
     #[private]
-    pub fn on_accept_checked(&mut self, duel_id: DuelId, owner: AccountId, auto: Option<bool>, #[callback_result] is_owner: Result<bool, PromiseError>) -> PromiseOrValue<bool> {
+    pub fn on_accept_checked(&mut self, duel_id: DuelId, owner: AccountId, auto: Option<bool>, stance: Option<String>, #[callback_result] is_owner: Result<bool, PromiseError>) -> PromiseOrValue<bool> {
         let old = env::promise_results_count() == 3;
         let (pa, pb) = if old { (1, 2) } else { (2, 3) };
         if !is_owner.unwrap_or(false) {
@@ -1261,7 +1302,10 @@ impl Contract {
         }
         // pins frozen at the duel's market hold stand: levels and signers (or fighters) as betting opened
         let frozen = side_get::<u64, bool>(StorageKey::DuelFrozen, &duel_id).is_some();
-        if is_combat(duel_id) {
+        if let Some(mut set) = combat_of(duel_id) {
+            // the acceptor's stance is theirs to choose, even on fighters frozen when betting opened
+            set.stance_b = stance_of(stance.as_deref());
+            side_set(StorageKey::CombatDuels, duel_id, set);
             if !frozen {
                 if let Err(why) = self.pin_fight(duel_id, pa, pb, &duel) {
                     log!("accept of duel {} refused: {}", duel_id, why);
@@ -2908,7 +2952,8 @@ impl Contract {
             }
         };
         let seed = env::random_seed();
-        let bout = fight::fight(&fighters.0, &fighters.1, &seed);
+        let rules = combat_of(duel_id).map_or(fight::OPEN, |c| c.rules);
+        let bout = fight::fight(&fighters.0, &fighters.1, &seed, rules);
         let seed_hex = signed::hex(&seed);
         side_set(StorageKey::FightSeeds, duel_id, seed_hex.clone());
         let (na, nb) = side_get::<u64, (String, String)>(StorageKey::DuelNames, &duel_id).unwrap_or_else(|| ("pet A".into(), "pet B".into()));
@@ -2917,9 +2962,9 @@ impl Contract {
         let reason = signed::byte_cut(&format!("{} {} (fight {})", w, how, &bout.digest), 200);
         log!("{}", serde_json_event("duel_fought", near_sdk::serde_json::json!({
             "duel_id":duel_id,"seed":seed_hex,"winner":if bout.winner == 0 { "a" } else { "b" },"knockout":bout.knockout,
-            "turns":bout.turns,"digest":bout.digest,"fighters":[fighters.0, fighters.1],
+            "turns":bout.turns,"digest":bout.digest,"rules":rules,"fighters":[fighters.0, fighters.1],
         })));
-        let terms = fight_terms(duel_id, &fighters);
+        let terms = fight_terms(duel_id, rules, &fighters);
         self.settle(duel_id, terms, None, if bout.winner == 0 { Winner::A } else { Winner::B }, reason)
     }
 
@@ -2932,7 +2977,7 @@ impl Contract {
         if duel.status != DuelStatus::Accepted {
             return Err("Duel is not accepted".into());
         }
-        let fighters = side_get::<u64, (fight::Fighter, fight::Fighter)>(StorageKey::DuelFights, &duel_id).ok_or("This duel's fighters were not pinned")?;
+        let fighters = fighters_of(duel_id).ok_or("This duel's fighters were not pinned")?;
         let now = env::block_timestamp();
         if side_get::<u64, u64>(StorageKey::DrawHolds, &duel_id).is_some_and(|t| now < t) {
             return Err("This duel has an Odds market: it is fought only after betting closes".into());
@@ -2950,11 +2995,14 @@ impl Contract {
         if !is_combat(duel_id) {
             return None;
         }
-        let fighters = side_get::<u64, (fight::Fighter, fight::Fighter)>(StorageKey::DuelFights, &duel_id);
+        let set = combat_of(duel_id)?;
+        let fighters = fighters_of(duel_id);
         Some(near_sdk::serde_json::json!({
             "combat": true,
+            "rules": set.rules,
+            "stances": [set.stance_a, set.stance_b],
             "fighters": fighters.as_ref().map(|f| [f.0.clone(), f.1.clone()]),
-            "terms": fighters.as_ref().map(|f| fight_terms(duel_id, f)),
+            "terms": fighters.as_ref().map(|f| fight_terms(duel_id, set.rules, f)),
             "seed": side_get::<u64, String>(StorageKey::FightSeeds, &duel_id),
             "asked_at": side_get::<u64, u64>(StorageKey::FightAsks, &duel_id).map(U64),
             "not_before": side_get::<u64, u64>(StorageKey::DrawHolds, &duel_id).map(U64),

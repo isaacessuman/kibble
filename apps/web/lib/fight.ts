@@ -9,7 +9,22 @@ import { bytesToHex } from "@noble/hashes/utils.js";
 export const MAX_TURNS = 40;
 export const MAX_LEVEL = 50;
 
-export type Fighter = { level: number; species: string; mind: string; rare: string; mood: string };
+export type Fighter = { level: number; species: string; mind: string; rare: string; mood: string; stance: string };
+
+/** The rule sets (contracts/arena/src/fight.rs): OPEN levels count but the gap is capped at OPEN_GAP;
+    FLAT both fight at FLAT_LEVEL; HANDICAP is FLAT with the losing species carrying HANDICAP_HP. */
+export const OPEN = 0, FLAT = 1, HANDICAP = 2;
+export const OPEN_GAP = 3, FLAT_LEVEL = 25;
+export const SPECIES = ["cat", "pup", "frog", "owl", "bot", "blob"];
+export const HANDICAP_HP: number[][] = [
+  [0, 0, 0, 12, 12, 0],
+  [16, 0, 19, 0, 0, 0],
+  [3, 0, 0, 13, 11, 0],
+  [0, 10, 0, 0, 0, 7],
+  [0, 21, 0, 5, 0, 9],
+  [14, 7, 18, 0, 0, 0],
+];
+export const RULE_NAMES = ["Open", "Flat", "Handicap"];
 export type Style = "power" | "swift" | "counter";
 
 export const STRIKE = 0, HEAVY = 1, GUARD = 2, SPECIAL = 3, MEND = 4, WAKE = 5, COMBO = 6;
@@ -66,18 +81,19 @@ class Rng {
 
 type Side = {
   max: number; hp: number; atk: number; def: number; spd: number; crit: number; dodge: number;
-  acc: number; jinx: number; style: Style; mind: string; rare: string; mood: string;
+  acc: number; jinx: number; style: Style; mind: string; rare: string; mood: string; stance: string;
   meter: number; mended: boolean; shield: boolean; guarding: boolean;
 };
 
 const div = (a: number, b: number) => Math.floor(a / b);
 
-function side(f: Fighter): Side {
-  const l = Math.min(Math.max(f.level, 1), MAX_LEVEL);
+function side(f: Fighter, level: number, extraHp: number): Side {
+  const l = Math.min(Math.max(level, 1), MAX_LEVEL);
   const k = KINDS[f.species] ?? PLAIN;
+  const baseHp = 160 + 3 * l + k.hp;
   const s: Side = {
-    max: 160 + 3 * l + k.hp, hp: 0, atk: 30 + l + k.atk, def: 10 + div(l, 2) + k.def, spd: k.spd + div(l, 10),
-    crit: k.crit, dodge: k.dodge, acc: 0, jinx: 0, style: k.style, mind: f.mind, rare: f.rare, mood: f.mood,
+    max: baseHp + div(baseHp * extraHp, 100), hp: 0, atk: 30 + l + k.atk, def: 10 + div(l, 2) + k.def, spd: k.spd + div(l, 10),
+    crit: k.crit, dodge: k.dodge, acc: 0, jinx: 0, style: k.style, mind: f.mind, rare: f.rare, mood: f.mood, stance: f.stance,
     meter: 0, mended: false, shield: false, guarding: false,
   };
   if (f.mind === "hype") s.crit += 7;
@@ -87,8 +103,27 @@ function side(f: Fighter): Side {
   if (f.mood === "content") s.atk += div(s.atk, 20);
   else if (f.mood === "hungry") s.atk -= div(s.atk * 8, 100);
   else if (f.mood === "sad") s.def -= div(s.def * 10, 100);
+  if (f.stance === "aggressive") {
+    s.atk += div(s.atk * 4, 100);
+    s.def -= div(s.def * 15, 100);
+  } else if (f.stance === "defensive") {
+    s.def += div(s.def * 22, 100);
+    s.atk -= div(s.atk * 2, 100);
+  }
   s.hp = s.max;
   return s;
+}
+
+const clampLevel = (l: number) => Math.min(Math.max(l, 1), MAX_LEVEL);
+/** The levels both pets fight at under `mode`, and each one's extra health (the arena's terms_for). */
+export function termsFor(a: Fighter, b: Fighter, mode: number): { levels: [number, number]; extra: [number, number] } {
+  const la = clampLevel(a.level), lb = clampLevel(b.level);
+  if (mode === FLAT || mode === HANDICAP) {
+    const i = SPECIES.indexOf(a.species), j = SPECIES.indexOf(b.species);
+    const extra: [number, number] = mode === HANDICAP && i >= 0 && j >= 0 ? [HANDICAP_HP[i][j], HANDICAP_HP[j][i]] : [0, 0];
+    return { levels: [FLAT_LEVEL, FLAT_LEVEL], extra };
+  }
+  return { levels: [Math.max(la, lb - OPEN_GAP), Math.max(lb, la - OPEN_GAP)], extra: [0, 0] };
 }
 
 function choose(me: Side, turn: number, rng: Rng): number {
@@ -96,6 +131,13 @@ function choose(me: Side, turn: number, rng: Rng): number {
   if (me.meter >= 100) return SPECIAL;
   if (me.mind === "sage" && !me.mended && me.hp * 100 < me.max * 35) return MEND;
   let strike = 50, heavy = 25, guard = 25;
+  if (me.stance === "aggressive") {
+    heavy += 10;
+    guard = Math.max(0, guard - 10);
+  } else if (me.stance === "defensive") {
+    guard += 15;
+    heavy = Math.max(0, heavy - 10);
+  }
   if (me.mind === "grumpy") heavy += 25;
   else if (me.mind === "hype") strike += 20;
   else if (me.mind === "anxious") guard += 25;
@@ -182,10 +224,11 @@ export function seedBytes(hex: string): Uint8Array {
   return out;
 }
 
-/** Fight! Pet A against pet B with this seed (32 bytes, or 64 hex). */
-export function fight(a: Fighter, b: Fighter, seed: Uint8Array | string): Bout {
+/** Fight! Pet A against pet B with this seed (32 bytes, or 64 hex), under rule set `mode`. */
+export function fight(a: Fighter, b: Fighter, seed: Uint8Array | string, mode: number): Bout {
   const rng = new Rng(typeof seed === "string" ? seedBytes(seed) : seed);
-  const s = [side(a), side(b)];
+  const { levels, extra } = termsFor(a, b, mode);
+  const s = [side(a, levels[0], extra[0]), side(b, levels[1], extra[1])];
   const steps: Step[] = [];
   let turn = 0;
   let ko: 0 | 1 | null = null;
@@ -238,10 +281,36 @@ export function digest(steps: Step[]): string {
 /** The terms a combat duel is fought on, as its Odds market seals them at the bell (the arena's
     `fight_terms`): sha256 of "<arena>:duel:<id>:fight|" and both fighters' level, species, personality,
     trait and mood, "|"-joined, 64 hex. */
-export function fightTermsText(arena: string, duelId: number | string, a: Fighter, b: Fighter): string {
-  const one = (x: Fighter) => `${x.level}|${x.species}|${x.mind}|${x.rare}|${x.mood}`;
-  return `${arena}:duel:${duelId}:fight|${one(a)}|${one(b)}`;
+export function fightTermsText(arena: string, duelId: number | string, rules: number, a: Fighter, b: Fighter): string {
+  const one = (x: Fighter) => `${x.level}|${x.species}|${x.mind}|${x.rare}|${x.mood}|${x.stance}`;
+  return `${arena}:duel:${duelId}:fight|r${rules}|${one(a)}|${one(b)}`;
 }
-export function fightTerms(arena: string, duelId: number | string, a: Fighter, b: Fighter): string {
-  return bytesToHex(sha256(new TextEncoder().encode(fightTermsText(arena, duelId, a, b))));
+export function fightTerms(arena: string, duelId: number | string, rules: number, a: Fighter, b: Fighter): string {
+  return bytesToHex(sha256(new TextEncoder().encode(fightTermsText(arena, duelId, rules, a, b))));
 }
+
+/** A pet as it fights, from its view: the words the arena keeps (contracts/arena fighter_from), anything
+    odd falling back the same way. */
+export function fighterOf(p: { level: number; species?: string; personality_id?: string; rare_trait?: string; mood?: string }, stance = "balanced"): Fighter {
+  const word = (w: string | undefined, or: string) => (w && w.length <= 16 && /^[a-z]+$/.test(w) ? w : or);
+  return { level: p.level, species: word(p.species, "blob"), mind: word(p.personality_id, "none"), rare: word(p.rare_trait, "none"), mood: word(p.mood, "content"), stance: stanceOf(stance) };
+}
+/** A stance as the fight reads it (the arena's stance_of). */
+export const stanceOf = (s: string | undefined) => (s === "aggressive" || s === "defensive" ? s : "balanced");
+
+/** Pet A's chance to win, from `n` fights on fixed practice seeds (the same every time, so a market's
+    opening price can be recomputed by anyone). The real fight's seed is drawn on chain after betting. */
+export function fightOdds(a: Fighter, b: Fighter, mode: number, n = 2000): number {
+  let wins = 0;
+  for (let i = 0; i < n; i++) {
+    const seed = new Uint8Array(32);
+    new DataView(seed.buffer).setUint32(0, i, true);
+    seed.set(new TextEncoder().encode("kibble-practice"), 8);
+    if (fight(a, b, seed, mode).winner === 0) wins++;
+  }
+  return wins / n;
+}
+
+export const STYLE_NAMES: Record<Style, string> = { power: "Power", swift: "Swift", counter: "Counter" };
+export const MOVE_NAMES = ["Strike", "Heavy blow", "Guard", "Special", "Mend", "Wakes up", "Combo"];
+export const SPECIAL_NAMES: Record<string, string> = { none: "Big Pounce", crown: "Royal Stomp", halo: "Halo Mend", shades: "Cool Counter", sparkle: "Sparkle Burst", comet: "Comet Fall" };
