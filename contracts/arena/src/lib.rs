@@ -14,6 +14,7 @@ use near_sdk::{
 };
 
 mod draw;
+pub mod fight;
 mod signed;
 #[cfg(all(test, not(target_arch = "wasm32")))]
 mod testsig;
@@ -140,6 +141,15 @@ enum StorageKey {
     /// A riddle draw asked for and not yet made, by (duel, round 1, 2 or 3): the block it was asked in.
     /// `finish_duel_draw` picks in its own later receipt and clears it.
     DrawAsks,
+    // combat duels (rule 6, 5 Nov): appended too
+    /// A duel challenged as a combat duel (`create_duel` with `combat`): its pets fight (src/fight.rs).
+    CombatDuels,
+    /// A combat duel's two fighters, as the pets contract recorded them when the duel was pinned.
+    DuelFights,
+    /// A fight asked for and not yet fought, by duel: the block it was asked in (`fight_duel`).
+    FightAsks,
+    /// A fought duel's seed, 64 hex: with `DuelFights` it replays the whole fight (lib/fight.ts).
+    FightSeeds,
 }
 
 /// Totals keys: NEAR owed to accounts, the next owed-leg id, the first duel the open counters count.
@@ -342,6 +352,41 @@ const RULE_PERSONAL: u8 = 4;
 /// round's seed gives each pet a mood, never the same for both (`signed::moods_of`), named in its answer
 /// request. Pinned when both pets' answer signers were registered with `moods`.
 const RULE_MOODS: u8 = 5;
+/// Rule 6 (5 Nov, Isaac: combat duels): no riddle and no signers. The pets fight (src/fight.rs) with
+/// what the pets contract recorded for them when the duel was pinned, on a seed drawn on chain after
+/// betting closes (`fight_duel`), and the fight's result settles the duel in the same receipt.
+const RULE_COMBAT: u8 = 6;
+/// What `fight_duel` must be given: the fight, its event and the settlement's payouts.
+pub const FIGHT_GAS: Gas = Gas::from_tgas(200);
+/// The fight's own receipt (`finish_fight`): the fight itself is a few thousand integer steps; the payouts
+/// it schedules take the rest.
+const FIGHT_FINISH_GAS: Gas = Gas::from_tgas(150);
+fn is_combat(duel_id: DuelId) -> bool {
+    side_get::<u64, bool>(StorageKey::CombatDuels, &duel_id).is_some()
+}
+/// A pet as it fights, from its `get_pet` view (promise result `i`), if it came back with a level.
+fn fighter_from(i: u64) -> Option<fight::Fighter> {
+    let v = pet_from(i)?;
+    let word = |k: &str, or: &str| -> String {
+        let w = v[k].as_str().unwrap_or(or);
+        if !w.is_empty() && w.len() <= 16 && w.bytes().all(|c| c.is_ascii_lowercase()) { w.to_string() } else { or.to_string() }
+    };
+    Some(fight::Fighter {
+        level: u32::try_from(v["level"].as_u64()?).ok()?,
+        species: word("species", "blob"),
+        mind: word("personality_id", "none"),
+        rare: word("rare_trait", "none"),
+        mood: word("mood", "content"),
+    })
+}
+/// The terms a combat duel is fought on, as its Odds market seals them at the bell: sha256 of
+/// "<arena>:duel:<id>:fight" and both fighters' level, species, personality, trait and mood, "|"-joined
+/// (lib/fight.ts fightTerms), 64 hex. It stands in for the riddle hash, so a market settles only on the
+/// fighters it was traded on.
+fn fight_terms(duel_id: DuelId, f: &(fight::Fighter, fight::Fighter)) -> String {
+    let one = |x: &fight::Fighter| format!("{}|{}|{}|{}|{}", x.level, x.species, x.mind, x.rare, x.mood);
+    signed::hex(&env::sha256(format!("{}:fight|{}|{}", duel_label(duel_id), one(&f.0), one(&f.1)).as_bytes()))
+}
 /// Whether a duel's rule plays more than one round (sudden death, rule 3, 4 or 5).
 fn plays_rounds(rule: Option<u8>) -> bool {
     matches!(rule, Some(RULE_SUDDEN_DEATH) | Some(RULE_PERSONAL) | Some(RULE_MOODS))
@@ -379,7 +424,7 @@ fn seed_of(d: &DuelDraw) -> Vec<u8> {
 }
 /// Drop a duel's pins (an accept that failed, unless they were frozen at its market's hold).
 fn unpin(duel_id: DuelId) {
-    for key in [StorageKey::DuelPins, StorageKey::DuelDraws, StorageKey::DuelRules, StorageKey::DuelNames, StorageKey::DuelPanels, StorageKey::DuelFrozen, StorageKey::DuelMinds] {
+    for key in [StorageKey::DuelPins, StorageKey::DuelDraws, StorageKey::DuelRules, StorageKey::DuelNames, StorageKey::DuelPanels, StorageKey::DuelFrozen, StorageKey::DuelMinds, StorageKey::DuelFights] {
         side_del(key, &duel_id);
     }
 }
@@ -470,7 +515,7 @@ fn job_split(job_id: JobId, bounty: u128) -> (u128, u128) {
 }
 /// Everything a duel keeps beside its record, dropped with it.
 fn clear_duel_sides(duel_id: DuelId) {
-    for key in [StorageKey::AcceptedAt, StorageKey::DuelEndedAt, StorageKey::BusySince, StorageKey::DuelFee, StorageKey::SettledAt, StorageKey::DuelPins, StorageKey::DuelDraws, StorageKey::DrawHolds, StorageKey::DuelRules, StorageKey::DuelNames, StorageKey::DuelPanels, StorageKey::DuelFrozen, StorageKey::DuelMinds] {
+    for key in [StorageKey::AcceptedAt, StorageKey::DuelEndedAt, StorageKey::BusySince, StorageKey::DuelFee, StorageKey::SettledAt, StorageKey::DuelPins, StorageKey::DuelDraws, StorageKey::DrawHolds, StorageKey::DuelRules, StorageKey::DuelNames, StorageKey::DuelPanels, StorageKey::DuelFrozen, StorageKey::DuelMinds, StorageKey::CombatDuels, StorageKey::DuelFights, StorageKey::FightAsks, StorageKey::FightSeeds] {
         side_del(key, &duel_id);
     }
     for round in 2..=MAX_ROUNDS {
@@ -1043,8 +1088,9 @@ impl Contract {
 
     /// Challenge another pet. The caller must own `pet_a`; the pets contract checks that
     /// when it locks the stake. The challenged pet must exist: that is checked first, and
-    /// only then is the challenger's stake locked.
-    pub fn create_duel(&mut self, pet_a: PetId, pet_b: PetId, stake: U128) -> Promise {
+    /// only then is the challenger's stake locked. `combat` (5 Nov): a combat duel, rule 6, where the pets
+    /// fight instead of answering a riddle (`fight_duel`).
+    pub fn create_duel(&mut self, pet_a: PetId, pet_b: PetId, stake: U128, combat: Option<bool>) -> Promise {
         assert_pet_id(&pet_a);
         assert_pet_id(&pet_b);
         require!(pet_a != pet_b, "A pet cannot duel itself");
@@ -1075,6 +1121,9 @@ impl Contract {
         bump(StorageKey::OpenPair, &pair(&pet_a, &pet_b), true);
         set_total(T_OPEN_ALL, total(T_OPEN_ALL) + 1);
         side_set(StorageKey::DuelFee, id, self.config.referee_fee_bps);
+        if combat == Some(true) {
+            side_set(StorageKey::CombatDuels, id, true);
+        }
         stamp(StorageKey::BusySince, id);
         self.duels.insert(
             id,
@@ -1210,8 +1259,16 @@ impl Contract {
                 return PromiseOrValue::Value(false);
             }
         }
-        // pins frozen at the duel's market hold stand: levels and signers as betting opened
-        if self.signed_on() && side_get::<u64, bool>(StorageKey::DuelFrozen, &duel_id).is_none() {
+        // pins frozen at the duel's market hold stand: levels and signers (or fighters) as betting opened
+        let frozen = side_get::<u64, bool>(StorageKey::DuelFrozen, &duel_id).is_some();
+        if is_combat(duel_id) {
+            if !frozen {
+                if let Err(why) = self.pin_fight(duel_id, pa, pb, &duel) {
+                    log!("accept of duel {} refused: {}", duel_id, why);
+                    return PromiseOrValue::Value(false);
+                }
+            }
+        } else if self.signed_on() && !frozen {
             let (Some(level_a), Some(level_b)) = levels else {
                 log!("accept of duel {} refused: a pet's level could not be read", duel_id);
                 return PromiseOrValue::Value(false);
@@ -1460,6 +1517,7 @@ impl Contract {
             assert_pet_id(r);
         }
         require!(side_get::<u64, DuelPin>(StorageKey::DuelPins, &duel_id).is_none(), "This duel is signed: it settles only with settle_duel_signed");
+        require!(!is_combat(duel_id), "This is a combat duel: it settles only by its fight (fight_duel)");
         self.settle(duel_id, riddle_hash, referee, winner, reason)
     }
 
@@ -2800,6 +2858,109 @@ impl Contract {
         }
     }
 
+    /// A combat duel's pin (at accept, or at its Odds market's hold): both pets as they fight, read from
+    /// their `get_pet` views (promise results `ia`, `ib`), their names, and rule 6. Fails (and the accept
+    /// is refused, nothing locked) when a view did not come back or the arena has no room.
+    fn pin_fight(&mut self, duel_id: DuelId, ia: u64, ib: u64, duel: &Duel) -> Result<(fight::Fighter, fight::Fighter), &'static str> {
+        let (Some(a), Some(b)) = (fighter_from(ia), fighter_from(ib)) else {
+            return Err("a pet could not be read");
+        };
+        side_set(StorageKey::DuelFights, duel_id, (a.clone(), b.clone()));
+        side_set(StorageKey::DuelRules, duel_id, RULE_COMBAT);
+        side_set(StorageKey::DuelNames, duel_id, (name_from(ia, &duel.pet_a), name_from(ib, &duel.pet_b)));
+        if !self.has_room() {
+            unpin(duel_id);
+            return Err("the arena is out of storage room");
+        }
+        Ok((a, b))
+    }
+
+    /// Anyone, in a block after a combat duel was accepted (and not before its Odds market closes, if one
+    /// was registered with `hold_duel_draw`): ask for the fight. It is fought in `finish_fight`, a later
+    /// receipt, on that receipt's randomness, so nothing batched with this call can see the seed (and revert
+    /// to try again), and the result settles the duel there and then. Attach at least 200 Tgas. A second
+    /// ask while one is on its way is refused (for DRAW_RETRY_BLOCKS).
+    pub fn fight_duel(&mut self, duel_id: DuelId) -> Promise {
+        require!(env::prepaid_gas() >= FIGHT_GAS, "Attach at least 200 Tgas");
+        self.fightable(duel_id).unwrap_or_else(|e| env::panic_str(&e));
+        if let Some(at) = side_get::<u64, u64>(StorageKey::FightAsks, &duel_id) {
+            require!(env::block_height() >= at + DRAW_RETRY_BLOCKS, "This fight is being fought right now");
+        }
+        side_set(StorageKey::FightAsks, duel_id, env::block_height());
+        self.assert_room();
+        Self::ext(env::current_account_id()).with_static_gas(FIGHT_FINISH_GAS).finish_fight(duel_id)
+    }
+
+    /// The fight itself, in its own receipt (never the ask's block): this receipt's seed decides every roll.
+    /// Everything the ask checked is checked again; a fight that can no longer be fought (the duel ended,
+    /// an Odds market now holds it) is dropped. Settles the duel: the winner takes the pot as in any duel,
+    /// with the fight's terms hash where a riddle duel has its riddle hash.
+    #[private]
+    pub fn finish_fight(&mut self, duel_id: DuelId) -> PromiseOrValue<bool> {
+        let asked = side_get::<u64, u64>(StorageKey::FightAsks, &duel_id).unwrap_or_else(|| env::panic_str("No fight asked for that duel"));
+        require!(env::block_height() > asked, "The fight is fought in a block after it was asked");
+        side_del(StorageKey::FightAsks, &duel_id);
+        let fighters = match self.fightable(duel_id) {
+            Ok(f) => f,
+            Err(e) => {
+                log!("fight of duel {} dropped: {}", duel_id, e);
+                return PromiseOrValue::Value(false);
+            }
+        };
+        let seed = env::random_seed();
+        let bout = fight::fight(&fighters.0, &fighters.1, &seed);
+        let seed_hex = signed::hex(&seed);
+        side_set(StorageKey::FightSeeds, duel_id, seed_hex.clone());
+        let (na, nb) = side_get::<u64, (String, String)>(StorageKey::DuelNames, &duel_id).unwrap_or_else(|| ("pet A".into(), "pet B".into()));
+        let (w, l) = if bout.winner == 0 { (&na, &nb) } else { (&nb, &na) };
+        let how = if bout.knockout { format!("knocked out {} in {} turns", l, bout.turns) } else { format!("outlasted {} over {} turns", l, bout.turns) };
+        let reason = signed::byte_cut(&format!("{} {} (fight {})", w, how, &bout.digest), 200);
+        log!("{}", serde_json_event("duel_fought", near_sdk::serde_json::json!({
+            "duel_id":duel_id,"seed":seed_hex,"winner":if bout.winner == 0 { "a" } else { "b" },"knockout":bout.knockout,
+            "turns":bout.turns,"digest":bout.digest,"fighters":[fighters.0, fighters.1],
+        })));
+        let terms = fight_terms(duel_id, &fighters);
+        self.settle(duel_id, terms, None, if bout.winner == 0 { Winner::A } else { Winner::B }, reason)
+    }
+
+    /// Can the combat duel be fought now? Its fighters if so.
+    fn fightable(&self, duel_id: DuelId) -> Result<(fight::Fighter, fight::Fighter), String> {
+        let duel = self.duels.get(&duel_id).ok_or("No such duel")?;
+        if !is_combat(duel_id) {
+            return Err("Not a combat duel".into());
+        }
+        if duel.status != DuelStatus::Accepted {
+            return Err("Duel is not accepted".into());
+        }
+        let fighters = side_get::<u64, (fight::Fighter, fight::Fighter)>(StorageKey::DuelFights, &duel_id).ok_or("This duel's fighters were not pinned")?;
+        let now = env::block_timestamp();
+        if side_get::<u64, u64>(StorageKey::DrawHolds, &duel_id).is_some_and(|t| now < t) {
+            return Err("This duel has an Odds market: it is fought only after betting closes".into());
+        }
+        // a later block than the accept: the accepting transaction can't know the seed it is fought with
+        if now <= stamp_of(StorageKey::AcceptedAt, duel_id, duel.created_at) {
+            return Err("Fight in a block after the accept".into());
+        }
+        Ok(fighters)
+    }
+
+    /// A combat duel's fighters as pinned (pet A, pet B), its terms hash (what its Odds market seals), and
+    /// once fought its seed: with lib/fight.ts these replay the whole fight. None for any other duel.
+    pub fn duel_fight(&self, duel_id: DuelId) -> Option<near_sdk::serde_json::Value> {
+        if !is_combat(duel_id) {
+            return None;
+        }
+        let fighters = side_get::<u64, (fight::Fighter, fight::Fighter)>(StorageKey::DuelFights, &duel_id);
+        Some(near_sdk::serde_json::json!({
+            "combat": true,
+            "fighters": fighters.as_ref().map(|f| [f.0.clone(), f.1.clone()]),
+            "terms": fighters.as_ref().map(|f| fight_terms(duel_id, f)),
+            "seed": side_get::<u64, String>(StorageKey::FightSeeds, &duel_id),
+            "asked_at": side_get::<u64, u64>(StorageKey::FightAsks, &duel_id).map(U64),
+            "not_before": side_get::<u64, u64>(StorageKey::DrawHolds, &duel_id).map(U64),
+        }))
+    }
+
     /// Anyone, once per duel and round, in a block after it was accepted (and not before its Odds market
     /// closes, if one was registered with `hold_duel_draw`): ask for a pinned duel's riddle to be drawn.
     /// The riddle is picked in `finish_duel_draw`, a later receipt, with that receipt's randomness, so nothing
@@ -2957,7 +3118,15 @@ impl Contract {
         let duel = self.duels.get(&duel_id).cloned()?;
         let frozen = side_get::<u64, bool>(StorageKey::DuelFrozen, &duel_id).is_some();
         let before_accept = matches!(duel.status, DuelStatus::Locking | DuelStatus::Open);
-        if self.signed_on() && !frozen && before_accept && env::promise_results_count() >= 3 {
+        if is_combat(duel_id) && !frozen && before_accept && env::promise_results_count() >= 3 {
+            match self.pin_fight(duel_id, 1, 2, &duel) {
+                Ok(f) => {
+                    side_set(StorageKey::DuelFrozen, duel_id, true);
+                    log!("{}", serde_json_event("duel_frozen", near_sdk::serde_json::json!({"duel_id":duel_id,"level_a":f.0.level,"level_b":f.1.level,"fighters":[f.0, f.1]})));
+                }
+                Err(why) => log!("duel {} not frozen at its hold: {}", duel_id, why),
+            }
+        } else if self.signed_on() && !frozen && before_accept && env::promise_results_count() >= 3 {
             if let (Some(la), Some(lb)) = (level_from(1), level_from(2)) {
                 match self.pin_duel(duel_id, la, lb, (name_from(1, &duel.pet_a), name_from(2, &duel.pet_b)), (mind_from(1), mind_from(2))) {
                     Ok(()) => {

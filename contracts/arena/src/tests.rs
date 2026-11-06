@@ -45,7 +45,7 @@ fn setup() -> Contract {
 fn duel_lifecycle_open_accept_settle() {
     let mut c = setup();
     testing_env!(ctx(alice(), 0).build());
-    let _ = c.create_duel("1".into(), "2".into(), U128(NEAR / 100));
+    let _ = c.create_duel("1".into(), "2".into(), U128(NEAR / 100), None);
     let d = c.get_duel(1).unwrap();
     assert_eq!(d.status, DuelStatus::Locking, "nothing can happen until the stake is locked");
     assert_eq!(d.owner_a, alice());
@@ -78,14 +78,14 @@ fn duel_lifecycle_open_accept_settle() {
 fn duel_is_cancelled_when_the_challenger_cannot_stake() {
     let mut c = setup();
     testing_env!(ctx(alice(), 0).build());
-    let _ = c.create_duel("1".into(), "2".into(), U128(NEAR));
+    let _ = c.create_duel("1".into(), "2".into(), U128(NEAR), None);
     testing_env!(ctx(arena_acct(), 0).build());
     assert!(!c.on_stake_locked(1, false, alice(), Ok(false)));
     assert!(c.get_duel(1).is_none(), "a challenge that never locked leaves no record behind");
     assert!(c.duels_for_pet("1".into(), None).is_empty());
     // a failed promise counts as not locked too
     testing_env!(ctx(alice(), 0).build());
-    let _ = c.create_duel("1".into(), "2".into(), U128(NEAR));
+    let _ = c.create_duel("1".into(), "2".into(), U128(NEAR), None);
     testing_env!(ctx(arena_acct(), 0).build());
     assert!(!c.on_stake_locked(2, false, alice(), Err(PromiseError::Failed)));
     assert!(c.get_duel(2).is_none());
@@ -96,7 +96,7 @@ fn duel_is_cancelled_when_the_challenger_cannot_stake() {
 fn cannot_accept_own_duel() {
     let mut c = setup();
     testing_env!(ctx(alice(), 0).build());
-    let _ = c.create_duel("1".into(), "2".into(), U128(NEAR / 100));
+    let _ = c.create_duel("1".into(), "2".into(), U128(NEAR / 100), None);
     testing_env!(ctx(arena_acct(), 0).build());
     assert!(c.on_stake_locked(1, false, alice(), Ok(true)));
     testing_env!(ctx(alice(), 0).build());
@@ -108,7 +108,7 @@ fn cannot_accept_own_duel() {
 fn only_brain_settles() {
     let mut c = setup();
     testing_env!(ctx(alice(), 0).build());
-    let _ = c.create_duel("1".into(), "2".into(), U128(NEAR / 100));
+    let _ = c.create_duel("1".into(), "2".into(), U128(NEAR / 100), None);
     testing_env!(ctx(arena_acct(), 0).build());
     c.on_stake_locked(1, false, alice(), Ok(true));
     testing_env!(ctx(bob(), 0).build());
@@ -124,7 +124,7 @@ fn only_brain_settles() {
 fn cannot_settle_an_open_duel() {
     let mut c = setup();
     testing_env!(ctx(alice(), 0).build());
-    let _ = c.create_duel("1".into(), "2".into(), U128(NEAR / 100));
+    let _ = c.create_duel("1".into(), "2".into(), U128(NEAR / 100), None);
     testing_env!(ctx(brain(), 0).build());
     let _ = c.settle_duel(1, "h".into(), None, Winner::A, "x".into());
 }
@@ -133,7 +133,7 @@ fn cannot_settle_an_open_duel() {
 fn challenger_can_cancel_an_open_duel() {
     let mut c = setup();
     testing_env!(ctx(alice(), 0).build());
-    let _ = c.create_duel("1".into(), "2".into(), U128(NEAR / 100));
+    let _ = c.create_duel("1".into(), "2".into(), U128(NEAR / 100), None);
     testing_env!(ctx(arena_acct(), 0).build());
     assert!(c.on_stake_locked(1, false, alice(), Ok(true)));
     testing_env!(ctx(alice(), 0).build());
@@ -145,7 +145,7 @@ fn challenger_can_cancel_an_open_duel() {
 fn anyone_can_expire_a_challenge_nobody_accepted_in_two_days() {
     let mut c = setup();
     testing_env!(ctx(alice(), 0).build());
-    let _ = c.create_duel("1".into(), "2".into(), U128(NEAR / 100));
+    let _ = c.create_duel("1".into(), "2".into(), U128(NEAR / 100), None);
     testing_env!(ctx(arena_acct(), 0).build());
     assert!(c.on_stake_locked(1, false, alice(), Ok(true)));
     testing_env!(ctx(bob(), 0).block_timestamp(1_000 + 2 * DAY_NS).build());
@@ -159,7 +159,7 @@ fn anyone_can_expire_a_challenge_nobody_accepted_in_two_days() {
 fn a_fresh_challenge_cannot_be_expired() {
     let mut c = setup();
     testing_env!(ctx(alice(), 0).build());
-    let _ = c.create_duel("1".into(), "2".into(), U128(NEAR / 100));
+    let _ = c.create_duel("1".into(), "2".into(), U128(NEAR / 100), None);
     testing_env!(ctx(arena_acct(), 0).build());
     assert!(c.on_stake_locked(1, false, alice(), Ok(true)));
     testing_env!(ctx(bob(), 0).block_timestamp(1_000 + 2 * DAY_NS - 1).build());
@@ -171,7 +171,7 @@ fn a_fresh_challenge_cannot_be_expired() {
 fn an_accepted_duel_cannot_be_expired() {
     let mut c = setup();
     testing_env!(ctx(alice(), 0).build());
-    let _ = c.create_duel("1".into(), "2".into(), U128(NEAR / 100));
+    let _ = c.create_duel("1".into(), "2".into(), U128(NEAR / 100), None);
     testing_env!(ctx(arena_acct(), 0).build());
     assert!(c.on_stake_locked(1, false, alice(), Ok(true)));
     testing_env!(ctx(bob(), 0).build());
@@ -351,7 +351,7 @@ fn seller_can_unlist() {
 
 fn open_duel(c: &mut Contract) -> DuelId {
     testing_env!(ctx(alice(), 0).build());
-    let _ = c.create_duel("1".into(), "2".into(), U128(NEAR / 100));
+    let _ = c.create_duel("1".into(), "2".into(), U128(NEAR / 100), None);
     testing_env!(ctx(arena_acct(), 0).build());
     assert!(c.on_stake_locked(1, false, alice(), Ok(true)));
     1
@@ -362,7 +362,7 @@ fn open_duel(c: &mut Contract) -> DuelId {
 fn cannot_cancel_while_the_stake_is_still_locking() {
     let mut c = setup();
     testing_env!(ctx(alice(), 0).build());
-    let _ = c.create_duel("1".into(), "2".into(), U128(NEAR / 100));
+    let _ = c.create_duel("1".into(), "2".into(), U128(NEAR / 100), None);
     // the lock callback has not arrived; cancelling now would unlock money that was never locked
     let _ = c.cancel_duel(1);
 }
@@ -420,7 +420,7 @@ fn the_accept_callback_records_the_caller_not_the_signer() {
 fn duels_refuse_pet_ids_that_are_not_token_ids() {
     let mut c = setup();
     testing_env!(ctx(alice(), 0).build());
-    let _ = c.create_duel("x".repeat(5000), "2".into(), U128(NEAR / 100));
+    let _ = c.create_duel("x".repeat(5000), "2".into(), U128(NEAR / 100), None);
 }
 
 #[test]
@@ -428,7 +428,7 @@ fn duels_refuse_pet_ids_that_are_not_token_ids() {
 fn duels_need_a_real_stake() {
     let mut c = setup();
     testing_env!(ctx(alice(), 0).build());
-    let _ = c.create_duel("1".into(), "2".into(), U128(1));
+    let _ = c.create_duel("1".into(), "2".into(), U128(1), None);
 }
 
 #[test]
@@ -706,7 +706,7 @@ fn the_stale_assignment_clock_counts_from_assignment() {
 fn the_draw_clock_counts_from_acceptance() {
     let mut c = setup();
     testing_env!(ctx(alice(), 0).build());
-    let _ = c.create_duel("1".into(), "2".into(), U128(NEAR / 100));
+    let _ = c.create_duel("1".into(), "2".into(), U128(NEAR / 100), None);
     testing_env!(ctx(arena_acct(), 0).build());
     assert!(c.on_stake_locked(1, false, alice(), Ok(true)));
     // accepted after 36 hours: a draw 2 days after creation is only 12 hours after acceptance
@@ -736,7 +736,7 @@ fn a_bounty_below_the_floor_is_refused() {
 fn a_strangers_accept_never_holds_the_duel() {
     let mut c = setup();
     testing_env!(ctx(alice(), 0).build());
-    let _ = c.create_duel("1".into(), "2".into(), U128(NEAR / 100));
+    let _ = c.create_duel("1".into(), "2".into(), U128(NEAR / 100), None);
     testing_env!(ctx(arena_acct(), 0).build());
     assert!(c.on_stake_locked(1, false, alice(), Ok(true)));
     // a stranger accepts: the duel stays open while ownership is checked, and stays open after the "no"
@@ -760,7 +760,7 @@ fn a_challenge_that_never_locked_leaves_no_index_behind() {
     let before = env::storage_usage();
     for i in 0..5u64 {
         testing_env!(ctx(alice(), 0).build());
-        let _ = c.create_duel("99999991".into(), "99999992".into(), U128(NEAR / 100));
+        let _ = c.create_duel("99999991".into(), "99999992".into(), U128(NEAR / 100), None);
         testing_env!(ctx(arena_acct(), 0).build());
         assert!(!c.on_stake_locked(i + 1, false, alice(), Ok(false)));
     }
@@ -776,7 +776,7 @@ fn a_pet_has_at_most_three_open_challenges() {
     let mut c = setup();
     for i in 0..4u64 {
         testing_env!(ctx(alice(), 0).build());
-        let _ = c.create_duel("1".into(), format!("{}", i + 2), U128(NEAR / 100));
+        let _ = c.create_duel("1".into(), format!("{}", i + 2), U128(NEAR / 100), None);
         testing_env!(ctx(arena_acct(), 0).build());
         assert!(c.on_stake_locked(i + 1, false, alice(), Ok(true)));
     }
@@ -866,20 +866,20 @@ mod audit_fixes {
         testing_env!(ctx(alice(), 0).build());
         // three different targets: two at the same pet is the per-pair cap (round 3, A13)
         for t in ["2", "4", "5"] {
-            let _ = c.create_duel("1".into(), t.into(), U128(NEAR / 100));
+            let _ = c.create_duel("1".into(), t.into(), U128(NEAR / 100), None);
         }
         let fourth = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-            let _ = c.create_duel("1".into(), "2".into(), U128(NEAR / 100));
+            let _ = c.create_duel("1".into(), "2".into(), U128(NEAR / 100), None);
         }));
         assert!(fourth.is_err(), "the fourth create in the same block is refused, before any lock landed");
         // ten challengers at one pet, then the eleventh is refused
         for i in 0..10 {
             // a fresh transaction each (one call's gas can't schedule fourteen creates' checks)
             testing_env!(ctx(alice(), 0).build());
-            let _ = c.create_duel(format!("{}", 100 + i), "3".into(), U128(NEAR / 100));
+            let _ = c.create_duel(format!("{}", 100 + i), "3".into(), U128(NEAR / 100), None);
         }
         let eleventh = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-            let _ = c.create_duel("200".into(), "3".into(), U128(NEAR / 100));
+            let _ = c.create_duel("200".into(), "3".into(), U128(NEAR / 100), None);
         }));
         assert!(eleventh.is_err(), "pet 3 has ten challenges waiting");
     }
@@ -890,14 +890,14 @@ mod audit_fixes {
         let count = || (open_count(StorageKey::OpenByPet, &"1".to_string()), open_count(StorageKey::OpenAtPet, &"2".to_string()));
         // lock failure
         testing_env!(ctx(alice(), 0).build());
-        let _ = c.create_duel("1".into(), "2".into(), U128(NEAR / 100));
+        let _ = c.create_duel("1".into(), "2".into(), U128(NEAR / 100), None);
         assert_eq!(count(), (1, 1), "counted from create_duel, while still locking");
         testing_env!(ctx(arena_acct(), 0).build());
         assert!(!c.on_stake_locked(1, false, alice(), Ok(false)));
         assert_eq!(count(), (0, 0));
         // cancel: the slot comes back only once the stake is unlocked
         testing_env!(ctx(alice(), 0).build());
-        let _ = c.create_duel("1".into(), "2".into(), U128(NEAR / 100));
+        let _ = c.create_duel("1".into(), "2".into(), U128(NEAR / 100), None);
         testing_env!(ctx(arena_acct(), 0).build());
         assert!(c.on_stake_locked(2, false, alice(), Ok(true)));
         testing_env!(ctx(alice(), 0).build());
@@ -913,7 +913,7 @@ mod audit_fixes {
         assert_eq!(count(), (0, 0));
         // accept (a failed accept keeps it counted)
         testing_env!(ctx(alice(), 0).build());
-        let _ = c.create_duel("1".into(), "2".into(), U128(NEAR / 100));
+        let _ = c.create_duel("1".into(), "2".into(), U128(NEAR / 100), None);
         testing_env!(ctx(arena_acct(), 0).build());
         assert!(c.on_stake_locked(3, false, alice(), Ok(true)));
         testing_env!(ctx(bob(), 0).build());
@@ -928,7 +928,7 @@ mod audit_fixes {
         assert_eq!(count(), (0, 0));
         // expire
         testing_env!(ctx(alice(), 0).build());
-        let _ = c.create_duel("1".into(), "2".into(), U128(NEAR / 100));
+        let _ = c.create_duel("1".into(), "2".into(), U128(NEAR / 100), None);
         testing_env!(ctx(arena_acct(), 0).build());
         assert!(c.on_stake_locked(4, false, alice(), Ok(true)));
         testing_env!(ctx(bob(), 0).block_timestamp(1_000 + 2 * DAY_NS).build());
@@ -938,7 +938,7 @@ mod audit_fixes {
         assert_eq!(count(), (0, 0));
         // decline
         testing_env!(ctx(alice(), 0).build());
-        let _ = c.create_duel("1".into(), "2".into(), U128(NEAR / 100));
+        let _ = c.create_duel("1".into(), "2".into(), U128(NEAR / 100), None);
         testing_env!(ctx(arena_acct(), 0).build());
         assert!(c.on_stake_locked(5, false, alice(), Ok(true)));
         assert!(matches!(c.on_decline_checked(5, bob(), Ok(true)), PromiseOrValue::Promise(_)));
@@ -1260,7 +1260,7 @@ mod audit_fixes {
     fn a_duel_stuck_locking_is_dropped_without_unlocking_anything() {
         let mut c = setup();
         testing_env!(ctx(alice(), 0).build());
-        let _ = c.create_duel("1".into(), "2".into(), U128(NEAR / 100));
+        let _ = c.create_duel("1".into(), "2".into(), U128(NEAR / 100), None);
         let early = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
             testing_env!(ctx(admin(), 1).block_timestamp(1_000 + DAY_NS - 1).build());
             let _ = c.unstick_duel(1);
@@ -1422,7 +1422,7 @@ mod r3 {
     fn r3_a_challenge_at_a_pet_that_does_not_exist_leaves_nothing() {
         let mut c = setup();
         testing_env!(ctx(alice(), 0).build());
-        let _ = c.create_duel("1".into(), "99999999999".into(), U128(NEAR / 100));
+        let _ = c.create_duel("1".into(), "99999999999".into(), U128(NEAR / 100), None);
         assert!(called("nft_token") && !called("lock_stake_for"), "the target is checked first, nothing is locked yet");
         assert_eq!(counts("1", "99999999999"), (1, 1, 1, 1));
         callback_with(PromiseResult::Successful(b"null".to_vec()));
@@ -1434,13 +1434,13 @@ mod r3 {
         assert!(!in_flight(StorageKey::DuelFee, 1) && !in_flight(StorageKey::BusySince, 1), "no side record left behind");
         // a failed check drops it too
         testing_env!(ctx(alice(), 0).build());
-        let _ = c.create_duel("1".into(), "99999999999".into(), U128(NEAR / 100));
+        let _ = c.create_duel("1".into(), "99999999999".into(), U128(NEAR / 100), None);
         callback_with(PromiseResult::Failed);
         assert!(matches!(c.on_target_checked(2, alice()), PromiseOrValue::Value(false)));
         assert!(c.get_duel(2).is_none());
         // a real pet: the challenger's stake is locked next, and the duel opens as before
         testing_env!(ctx(alice(), 0).build());
-        let _ = c.create_duel("1".into(), "2".into(), U128(NEAR / 100));
+        let _ = c.create_duel("1".into(), "2".into(), U128(NEAR / 100), None);
         callback_with(PromiseResult::Successful(br#"{"token_id":"2","owner_id":"bob.near","metadata":{}}"#.to_vec()));
         assert!(matches!(c.on_target_checked(3, alice()), PromiseOrValue::Promise(_)));
         let lock = methods().into_iter().find(|m| m.0 == "lock_stake_for").expect("lock");
@@ -1464,7 +1464,7 @@ mod r3 {
         set_total(T_OPEN_ALL, MAX_OPEN_ALL);
         let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
             testing_env!(ctx(bob(), 0).build());
-            let _ = c.create_duel("8".into(), "9".into(), U128(NEAR / 100));
+            let _ = c.create_duel("8".into(), "9".into(), U128(NEAR / 100), None);
         }));
         assert!(r.is_err(), "the 201st is refused");
         // a challenge ending gives the slot back
@@ -1474,7 +1474,7 @@ mod r3 {
         c.on_cancel_unlocked(1, Ok(()));
         assert_eq!(total(T_OPEN_ALL), MAX_OPEN_ALL - 1);
         testing_env!(ctx(bob(), 0).build());
-        let _ = c.create_duel("8".into(), "9".into(), U128(NEAR / 100));
+        let _ = c.create_duel("8".into(), "9".into(), U128(NEAR / 100), None);
     }
 
     // ---- A10 (c): growth stops at the storage reserve, so payouts never freeze
@@ -1495,7 +1495,7 @@ mod r3 {
         let refused = |r: std::thread::Result<()>| r.err().and_then(|e| e.downcast_ref::<String>().cloned()).unwrap_or_default().contains("out of storage room");
         assert!(refused(std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
             testing_env!(live(arena_acct(), 1_000, LIVE_STORAGE).build());
-            let _ = c.create_duel("50".into(), "51".into(), U128(NEAR / 100));
+            let _ = c.create_duel("50".into(), "51".into(), U128(NEAR / 100), None);
         }))), "a challenge is refused");
         assert!(refused(std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
             testing_env!(live(bob(), 1_000, LIVE_STORAGE).attached_deposit(NearToken::from_yoctonear(NEAR / 100)).build());
@@ -1541,7 +1541,7 @@ mod r3 {
         let (mut made, mut last_good) = (0, env::storage_usage());
         for i in 0..50u64 {
             let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                let _ = c.create_duel(format!("{}", 100 + i), format!("{}", 200 + i), U128(NEAR / 100));
+                let _ = c.create_duel(format!("{}", 100 + i), format!("{}", 200 + i), U128(NEAR / 100), None);
                 assert!(c.on_stake_locked(c.next_duel - 1, false, arena_acct(), Ok(true)));
                 c.duels.flush();
                 c.open_ids.flush();
@@ -1635,22 +1635,22 @@ mod r3 {
     fn r3_two_open_challenges_per_pair() {
         let mut c = setup();
         testing_env!(ctx(alice(), 0).build());
-        let _ = c.create_duel("1".into(), "2".into(), U128(NEAR / 100));
-        let _ = c.create_duel("1".into(), "2".into(), U128(NEAR / 100));
+        let _ = c.create_duel("1".into(), "2".into(), U128(NEAR / 100), None);
+        let _ = c.create_duel("1".into(), "2".into(), U128(NEAR / 100), None);
         assert_eq!(counts("1", "2"), (2, 2, 2, 2));
         let third = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
             testing_env!(ctx(alice(), 0).build());
-            let _ = c.create_duel("1".into(), "2".into(), U128(NEAR / 100));
+            let _ = c.create_duel("1".into(), "2".into(), U128(NEAR / 100), None);
         }));
         assert!(third.is_err(), "a third at the same pet is refused");
         // another target is fine; a dropped challenge gives the pair slot back
         testing_env!(ctx(alice(), 0).build());
-        let _ = c.create_duel("1".into(), "4".into(), U128(NEAR / 100));
+        let _ = c.create_duel("1".into(), "4".into(), U128(NEAR / 100), None);
         testing_env!(ctx(arena_acct(), 0).build());
         assert!(!c.on_stake_locked(1, false, alice(), Ok(false)));
         assert_eq!(counts("1", "2"), (2, 1, 1, 2));
         testing_env!(ctx(alice(), 0).build());
-        let _ = c.create_duel("1".into(), "2".into(), U128(NEAR / 100));
+        let _ = c.create_duel("1".into(), "2".into(), U128(NEAR / 100), None);
     }
 
     // ---- A15: stale listings, and the fee withdrawal's yocto
@@ -1703,7 +1703,7 @@ mod r3 {
         let mut c = setup();
         testing_env!(ctx(arena_acct(), 0).build());
         let s0 = env::storage_usage();
-        let _ = c.create_duel("1".into(), "2".into(), U128(NEAR / 100));
+        let _ = c.create_duel("1".into(), "2".into(), U128(NEAR / 100), None);
         assert!(c.on_stake_locked(1, false, arena_acct(), Ok(true)));
         let _ = c.on_accept_checked(1, bob(), None, Ok(true));
         assert!(c.on_stake_locked(1, true, bob(), Ok(true)));
@@ -1772,7 +1772,7 @@ mod r4_fixes {
     }
     fn accepted(c: &mut Contract, a: &str, b: &str, ts: u64) -> DuelId {
         testing_env!(ctx(alice(), 0).block_timestamp(ts).build());
-        let _ = c.create_duel(a.into(), b.into(), U128(NEAR / 100));
+        let _ = c.create_duel(a.into(), b.into(), U128(NEAR / 100), None);
         let id = c.next_duel - 1;
         testing_env!(ctx(arena_acct(), 0).block_timestamp(ts).build());
         assert!(c.on_stake_locked(id, false, alice(), Ok(true)));
@@ -1783,7 +1783,7 @@ mod r4_fixes {
     /// An open challenge from `a` (alice's) at `b`, with its real id.
     fn open_one(c: &mut Contract, a: &str, b: &str) -> DuelId {
         testing_env!(ctx(alice(), 0).build());
-        let _ = c.create_duel(a.into(), b.into(), U128(NEAR / 100));
+        let _ = c.create_duel(a.into(), b.into(), U128(NEAR / 100), None);
         let id = c.next_duel - 1;
         testing_env!(ctx(arena_acct(), 0).build());
         assert!(c.on_stake_locked(id, false, alice(), Ok(true)));
@@ -1805,11 +1805,11 @@ mod r4_fixes {
         let mut su = flush(&mut c);
         for (x, y) in [(a.as_str(), "3"), ("4", b.as_str()), (a.as_str(), b.as_str())] {
             testing_env!(at(alice(), 0, 1_000, bal, su));
-            let _ = c.create_duel(x.into(), y.into(), U128(NEAR / 100));
+            let _ = c.create_duel(x.into(), y.into(), U128(NEAR / 100), None);
             su = flush(&mut c);
         }
         testing_env!(at(alice(), 0, 1_000, bal, su));
-        let _ = c.create_duel(a.clone(), b.clone(), U128(NEAR / 100));
+        let _ = c.create_duel(a.clone(), b.clone(), U128(NEAR / 100), None);
         let id = c.next_duel - 1;
         let s0 = flush(&mut c);
         let mut peak = 0u64;
@@ -1897,7 +1897,7 @@ mod r4_fixes {
         for i in 0..200u64 {
             testing_env!(at(alice(), 0, 1_000, balance, su));
             let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                let _ = c.create_duel(format!("{}", 100 + i), format!("{}", 400 + i), U128(NEAR / 100));
+                let _ = c.create_duel(format!("{}", 100 + i), format!("{}", 400 + i), U128(NEAR / 100), None);
             }));
             if r.is_err() {
                 // on chain the refused create is rolled back; the mock keeps its writes, so undo the
@@ -1951,14 +1951,14 @@ mod r4_fixes {
         set_total(T_RESERVE_FROM, c.next_duel as u128);
         // dropped: the challenged pet doesn't exist
         testing_env!(ctx(alice(), 0).build());
-        let _ = c.create_duel("1".into(), "5".into(), U128(NEAR / 100));
+        let _ = c.create_duel("1".into(), "5".into(), U128(NEAR / 100), None);
         assert_eq!(total(T_RESERVED), DUEL_RESERVE);
         callback(1_000, 100 * NEAR, env::storage_usage(), vec![PromiseResult::Successful(b"null".to_vec())]);
         assert!(matches!(c.on_target_checked(c.next_duel - 1, alice()), PromiseOrValue::Value(false)));
         assert_eq!(total(T_RESERVED), 0);
         // dropped: the challenger's lock failed
         testing_env!(ctx(alice(), 0).build());
-        let _ = c.create_duel("1".into(), "5".into(), U128(NEAR / 100));
+        let _ = c.create_duel("1".into(), "5".into(), U128(NEAR / 100), None);
         testing_env!(ctx(arena_acct(), 0).build());
         assert!(!c.on_stake_locked(c.next_duel - 1, false, alice(), Ok(false)));
         assert_eq!(total(T_RESERVED), 0);
@@ -1999,7 +1999,7 @@ mod r4_fixes {
         c.on_cancel_unlocked(id, Ok(()));
         // unstuck from locking
         testing_env!(ctx(alice(), 0).build());
-        let _ = c.create_duel("1".into(), "6".into(), U128(NEAR / 100));
+        let _ = c.create_duel("1".into(), "6".into(), U128(NEAR / 100), None);
         testing_env!(ctx(admin(), 1).block_timestamp(1_000 + DAY_NS).build());
         let _ = c.unstick_duel(c.next_duel - 1);
         assert_eq!(total(T_RESERVED), 0);
@@ -2067,7 +2067,7 @@ mod r4_fixes {
         let su = flush(&mut c);
         testing_env!(at(alice(), 0, 1_000, with_price, su));
         let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-            let _ = c.create_duel("100".into(), "400".into(), U128(NEAR / 100));
+            let _ = c.create_duel("100".into(), "400".into(), U128(NEAR / 100), None);
         }));
         assert!(r.is_err(), "the buyer's 5 NEAR is not room");
         // nor can the fees be taken out of it
@@ -2148,7 +2148,7 @@ mod r4_fixes {
         assert!(r.is_err(), "a function-call key can no longer swap the brain");
         assert_eq!(c.get_config().brain, brain());
         testing_env!(ctx(alice(), 0).build());
-        let _ = c.create_duel("1".into(), "2".into(), U128(NEAR / 100));
+        let _ = c.create_duel("1".into(), "2".into(), U128(NEAR / 100), None);
         testing_env!(ctx(admin(), 0).block_timestamp(1_000 + DAY_NS).build());
         assert!(std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
             let _ = c.unstick_duel(1);
@@ -2298,7 +2298,7 @@ mod signed_duels {
         let ts = env::block_timestamp();
         testing_env!(ctx(alice(), 0).block_timestamp(ts).build());
         let id = c.next_duel;
-        let _ = c.create_duel("1".into(), "2".into(), U128(NEAR / 100));
+        let _ = c.create_duel("1".into(), "2".into(), U128(NEAR / 100), None);
         testing_env!(ctx(arena_acct(), 0).block_timestamp(ts).build());
         assert!(c.on_stake_locked(id, false, alice(), Ok(true)));
         id
@@ -3629,7 +3629,7 @@ mod signed_duels {
         // create: the challenger owns the challenged pet too, the challenge is dropped before any lock
         testing_env!(ctx(alice(), 0).build());
         let id = c.next_duel;
-        let _ = c.create_duel("1".into(), "2".into(), U128(NEAR / 100));
+        let _ = c.create_duel("1".into(), "2".into(), U128(NEAR / 100), None);
         testing_env!(ctx(arena_acct(), 0).build(), near_sdk::test_vm_config(), RuntimeFeesConfig::test(), Default::default(), vec![PromiseResult::Successful(b"{\"token_id\":\"2\"}".to_vec()), PromiseResult::Successful(b"true".to_vec())]);
         assert!(matches!(c.on_target_checked(id, alice()), PromiseOrValue::Value(false)));
         assert!(c.get_duel(id).is_none());
@@ -3658,16 +3658,16 @@ mod signed_duels {
         assert_eq!(c.pair_duels("2".into(), "1".into()), 3, "either way round");
         // a fourth challenge between them is refused at create, and an open one at accept
         testing_env!(ctx(alice(), 0).block_timestamp(2_000).build());
-        refused(|| { let _ = c.create_duel("1".into(), "2".into(), U128(NEAR / 100)); }, "duelled three times this week");
+        refused(|| { let _ = c.create_duel("1".into(), "2".into(), U128(NEAR / 100), None); }, "duelled three times this week");
         testing_env!(ctx(bob(), 0).block_timestamp(2_000).build());
-        refused(|| { let _ = c.create_duel("2".into(), "1".into(), U128(NEAR / 100)); }, "duelled three times this week");
+        refused(|| { let _ = c.create_duel("2".into(), "1".into(), U128(NEAR / 100), None); }, "duelled three times this week");
         // a week after the first, one more fits
         let later = 1_000 + PAIR_WINDOW_NS;
         testing_env!(ctx(alice(), 0).block_timestamp(later).build());
         let id = open_one(&mut c);
         assert!(accepted(&mut c, id, later));
         testing_env!(ctx(alice(), 0).block_timestamp(later).build());
-        refused(|| { let _ = c.create_duel("1".into(), "2".into(), U128(NEAR / 100)); }, "duelled three times this week");
+        refused(|| { let _ = c.create_duel("1".into(), "2".into(), U128(NEAR / 100), None); }, "duelled three times this week");
         assert!(side_get::<PetId, Vec<u64>>(StorageKey::PairRecent, &"1|2".to_string()).unwrap().len() <= PAIR_CAP, "only the last three are kept");
         // another pair isn't affected
         assert_eq!(c.pair_duels("1".into(), "3".into()), 0);
@@ -4134,4 +4134,186 @@ fn a_bounty_paid_after_a_sale_goes_to_the_pet_not_the_seller() {
     assert!(!args.contains(bob().as_str()), "never to the owner's account");
     assert_eq!(*amount, NEAR / 4 - NEAR / 4 * 500 / 10_000, "the bounty less the 5% fee");
     assert!(transfers.iter().all(|(to, _)| to != &bob()), "nothing goes to the seller");
+}
+
+// ------------------------------------------------- combat duels (rule 6, 5 Nov)
+mod combat_duels {
+    use super::*;
+    use crate::fight::{self, Fighter};
+    use near_sdk::{PromiseResult, RuntimeFeesConfig};
+
+    fn pet_json(id: &str, level: u32, species: &str, mind: &str, rare: &str, mood: &str) -> Vec<u8> {
+        format!(
+            r#"{{"id":"{}","name":"Pet {}","species":"{}","personality_id":"{}","rare_trait":"{}","mood":"{}","level":{},"xp":10,"balance":"0"}}"#,
+            id, id, species, mind, rare, mood, level
+        )
+        .into_bytes()
+    }
+    fn callback(ts: u64, results: Vec<PromiseResult>) {
+        testing_env!(ctx(arena_acct(), 0).block_timestamp(ts).build(), near_sdk::test_vm_config(), RuntimeFeesConfig::test(), Default::default(), results);
+    }
+    fn ok(b: Vec<u8>) -> PromiseResult {
+        PromiseResult::Successful(b)
+    }
+    fn refused(f: impl FnOnce(), why: &str) {
+        let e = std::panic::catch_unwind(std::panic::AssertUnwindSafe(f)).expect_err("must be refused");
+        let msg = e.downcast_ref::<String>().cloned().or_else(|| e.downcast_ref::<&str>().map(|s| s.to_string())).unwrap_or_default();
+        assert!(msg.contains(why), "refused for {:?}, expected {:?}", msg, why);
+    }
+    /// Pet 1 (alice's) challenges pet 2 as a combat duel (or not); the stake locks.
+    fn open_one(c: &mut Contract, combat: Option<bool>) -> DuelId {
+        testing_env!(ctx(alice(), 0).build());
+        let _ = c.create_duel("1".into(), "2".into(), U128(NEAR / 100), combat);
+        let id = c.next_duel - 1;
+        testing_env!(ctx(arena_acct(), 0).build());
+        assert!(c.on_stake_locked(id, false, alice(), Ok(true)));
+        id
+    }
+    /// Bob accepts with these two pet views (the accept's four results); whether the accept went on.
+    fn accept_with(c: &mut Contract, id: DuelId, a: Vec<u8>, b: Vec<u8>) -> bool {
+        testing_env!(ctx(bob(), 0).build());
+        let _ = c.accept_duel(id);
+        callback(1_000, vec![ok(b"true".to_vec()), ok(b"false".to_vec()), ok(a), ok(b)]);
+        let went = matches!(c.on_accept_checked(id, bob(), None, Ok(true)), PromiseOrValue::Promise(_));
+        if went {
+            testing_env!(ctx(arena_acct(), 0).build());
+            assert!(c.on_stake_locked(id, true, bob(), Ok(true)));
+        }
+        went
+    }
+    fn fighters() -> (Fighter, Fighter) {
+        (
+            Fighter { level: 7, species: "cat".into(), mind: "hype".into(), rare: "crown".into(), mood: "content".into() },
+            Fighter { level: 9, species: "blob".into(), mind: "sage".into(), rare: "none".into(), mood: "hungry".into() },
+        )
+    }
+    fn views() -> (Vec<u8>, Vec<u8>) {
+        (pet_json("1", 7, "cat", "hype", "crown", "content"), pet_json("2", 9, "blob", "sage", "none", "hungry"))
+    }
+    /// carol asks for the fight at `ts` in block 10; the arena fights it in block 11 with `seed`.
+    fn fight_at(c: &mut Contract, id: DuelId, ts: u64, seed: u8) -> PromiseOrValue<bool> {
+        testing_env!(ctx(carol(), 0).block_timestamp(ts).block_index(10).random_seed([0xEE; 32]).build());
+        let _ = c.fight_duel(id);
+        testing_env!(ctx(arena_acct(), 0).block_timestamp(ts).block_index(11).random_seed([seed; 32]).build());
+        c.finish_fight(id)
+    }
+    fn carol() -> AccountId {
+        accounts(1)
+    }
+
+    #[test]
+    fn a_combat_duel_is_fought_and_settled_by_its_fight() {
+        let mut c = setup();
+        let id = open_one(&mut c, Some(true));
+        let (a, b) = views();
+        assert!(accept_with(&mut c, id, a, b));
+        let v = c.duel_fight(id).expect("a combat duel");
+        let f = fighters();
+        assert_eq!(v["fighters"], near_sdk::serde_json::json!([f.0, f.1]));
+        assert_eq!(v["terms"].as_str().unwrap(), fight_terms(id, &f));
+        assert!(v["seed"].is_null());
+        // no brain, riddle or signer settles it
+        testing_env!(ctx(brain(), 0).build());
+        refused(|| { let _ = c.settle_duel(id, "h".into(), None, Winner::A, "r".into()); }, "combat duel");
+        // too little gas, or the accept's own block: refused
+        testing_env!(ctx(carol(), 0).block_timestamp(5_000).prepaid_gas(Gas::from_tgas(150)).build());
+        refused(|| { let _ = c.fight_duel(id); }, "200 Tgas");
+        testing_env!(ctx(carol(), 0).block_timestamp(1_000).build());
+        refused(|| { let _ = c.fight_duel(id); }, "a block after the accept");
+        // the fight: the winner is the one the replay names for that seed
+        let _ = fight_at(&mut c, id, 5_000, 7);
+        let bout = fight::fight(&f.0, &f.1, &[7u8; 32]);
+        let d = c.get_duel(id).unwrap();
+        assert_eq!(d.status, DuelStatus::Settled);
+        assert_eq!(d.winner, Some(if bout.winner == 0 { Winner::A } else { Winner::B }));
+        assert_eq!(d.riddle_hash.as_deref(), Some(fight_terms(id, &f).as_str()), "the terms stand where the riddle hash goes, as the market sealed them");
+        assert!(d.reason.as_deref().unwrap().contains(&bout.digest));
+        assert!(d.reason.as_deref().unwrap().starts_with(if bout.winner == 0 { "Pet 1" } else { "Pet 2" }));
+        assert_eq!(c.duel_fight(id).unwrap()["seed"].as_str(), Some(signed::hex(&[7u8; 32]).as_str()));
+        // fought once
+        testing_env!(ctx(carol(), 0).block_timestamp(6_000).build());
+        refused(|| { let _ = c.fight_duel(id); }, "not accepted");
+    }
+
+    #[test]
+    fn the_seed_decides_and_both_sides_win_sometimes() {
+        // three fights through the contract (the pair cap allows three a week), each as the replay plays it
+        let f = fighters();
+        let mut c = setup();
+        for seed in [1u8, 2, 3] {
+            let id = open_one(&mut c, Some(true));
+            let (a, b) = views();
+            assert!(accept_with(&mut c, id, a, b));
+            let _ = fight_at(&mut c, id, 5_000, seed);
+            let w = fight::fight(&f.0, &f.1, &[seed; 32]).winner;
+            assert_eq!(c.get_duel(id).unwrap().winner, Some(if w == 0 { Winner::A } else { Winner::B }));
+        }
+        // and over many seeds, the lower-level pet still wins its share
+        let wins = (0..200u8).filter(|s| fight::fight(&f.0, &f.1, &[*s; 32]).winner == 0).count();
+        assert!((20..=180).contains(&wins), "{}", wins);
+    }
+
+    #[test]
+    fn a_fight_waits_for_its_market_and_keeps_the_fighters_betting_opened_on() {
+        let mut c = setup();
+        testing_env!(ctx(admin(), 1).build());
+        c.set_odds_contract("odds.kibble.near".parse().unwrap());
+        let id = open_one(&mut c, Some(true));
+        // the featured flow: the market holds the duel before accept, and the fighters freeze then
+        testing_env!(ctx(carol(), 0).build());
+        let _ = c.hold_duel_draw(id, U64(14));
+        let (a, b) = views();
+        let market = format!(r#"{{"id":"14","kind":{{"kind":"duel","duel_id":{}}},"close_at":"50000","status":"open"}}"#, id).into_bytes();
+        callback(1_000, vec![ok(market), ok(a), ok(b)]);
+        assert_eq!(c.on_market_seen(id), Some(U64(50_000)));
+        // pet 2 levels up and cheers up before the accept: it still fights as it was when betting opened
+        assert!(accept_with(&mut c, id, pet_json("1", 7, "cat", "hype", "crown", "content"), pet_json("2", 30, "blob", "sage", "none", "content")));
+        let f = fighters();
+        assert_eq!(c.duel_fight(id).unwrap()["terms"].as_str().unwrap(), fight_terms(id, &f));
+        // before the bell: refused, at the ask and in the fight's own receipt
+        testing_env!(ctx(carol(), 0).block_timestamp(40_000).build());
+        refused(|| { let _ = c.fight_duel(id); }, "after betting closes");
+        let _ = fight_at(&mut c, id, 50_000, 3);
+        assert_eq!(c.get_duel(id).unwrap().status, DuelStatus::Settled);
+    }
+
+    #[test]
+    fn a_fight_that_cannot_be_read_is_never_accepted_and_riddle_duels_never_fight() {
+        let mut c = setup();
+        let id = open_one(&mut c, Some(true));
+        let (a, _) = views();
+        assert!(!accept_with(&mut c, id, a, b"{\"name\":\"no level\"}".to_vec()));
+        assert_eq!(c.get_duel(id).unwrap().status, DuelStatus::Open);
+        assert!(c.duel_fight(id).unwrap()["fighters"].is_null());
+        let plain = open_one(&mut c, None);
+        assert!(c.duel_fight(plain).is_none());
+        let (a, b) = views();
+        assert!(accept_with(&mut c, plain, a, b));
+        testing_env!(ctx(carol(), 0).block_timestamp(5_000).build());
+        refused(|| { let _ = c.fight_duel(plain); }, "Not a combat duel");
+    }
+
+    #[test]
+    fn the_terms_hash_is_the_apps() {
+        // apps/web/lib/fight.test.ts hashes the same text to the same value
+        testing_env!(ctx(alice(), 0).build());
+        let f = fighters();
+        assert_eq!(
+            fight_terms(4, &f),
+            signed::hex(&env::sha256(format!("{}:duel:4:fight|7|cat|hype|crown|content|9|blob|sage|none|hungry", arena_acct()).as_bytes()))
+        );
+        assert_eq!(fight_terms(4, &f), "de2434ba5a69221975d5132adb798c855653cf01bc275902093e97c889975c8b");
+    }
+
+    #[test]
+    fn odd_view_words_fight_as_plain_pets() {
+        let mut c = setup();
+        let id = open_one(&mut c, Some(true));
+        let weird = pet_json("2", 4, "Dragon!!", "", "crown\u{202e}", "content");
+        assert!(accept_with(&mut c, id, views().0, weird));
+        let v = c.duel_fight(id).unwrap();
+        assert_eq!(v["fighters"][1]["species"], "blob");
+        assert_eq!(v["fighters"][1]["mind"], "none");
+        assert_eq!(v["fighters"][1]["rare"], "none");
+    }
 }
