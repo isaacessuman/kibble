@@ -1,0 +1,53 @@
+/* The combat replay (components/fight-film.tsx): a dark stage, whatever the page's theme, like a broadcast. */
+.ff { display: flex; flex-direction: column; gap: 10px; }
+.ff-meta { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; flex-wrap: wrap; }
+.ff-note { font-size: 13px; color: var(--ink-soft, #6b6470); }
+.ff-proof { margin: 0; font-size: 13px; line-height: 1.5; color: var(--ink-soft, #6b6470); }
+.ff-proof code { font-size: 12px; }
+
+.ff-stage { position: relative; width: 100%; aspect-ratio: 16 / 9; max-width: 100%; border-radius: 18px; overflow: hidden; background: #1b1622; color: #fff8ea; }
+.ff-video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; transition: opacity 60ms linear; }
+.ff-stage--hit { animation: ff-shake 0.28s linear; }
+.ff-stage--big { animation: ff-shake-big 0.5s linear; }
+.ff-stage--hit::after, .ff-stage--big::after { content: ""; position: absolute; inset: 0; pointer-events: none; animation: ff-flash 0.32s ease-out forwards; }
+.ff-stage--big::after { background: #fff0b8; animation-duration: 0.5s; }
+.ff-stage--hit::after { background: #ffffff; }
+@keyframes ff-flash { from { opacity: 0.85; } to { opacity: 0; } }
+@keyframes ff-shake { 0%, 100% { transform: translate(0, 0); } 20% { transform: translate(-6px, 3px); } 40% { transform: translate(5px, -4px); } 60% { transform: translate(-4px, -2px); } 80% { transform: translate(3px, 3px); } }
+@keyframes ff-shake-big { 0%, 100% { transform: translate(0, 0); } 15% { transform: translate(-12px, 6px); } 30% { transform: translate(10px, -8px); } 45% { transform: translate(-8px, -4px); } 60% { transform: translate(7px, 6px); } 80% { transform: translate(-3px, 2px); } }
+
+.ff-hud { position: absolute; top: 3%; left: 3%; right: 3%; display: flex; gap: 6%; z-index: 2; pointer-events: none; }
+.ff-side { flex: 1; display: flex; flex-direction: column; gap: 4px; }
+.ff-side--b { align-items: flex-end; }
+.ff-bar { position: relative; width: 100%; height: clamp(8px, 2.2vw, 16px); border-radius: 99px; background: rgba(10, 8, 20, 0.7); box-shadow: inset 0 0 0 2px rgba(255, 255, 255, 0.25); overflow: hidden; }
+.ff-trail, .ff-fill { position: absolute; top: 0; bottom: 0; border-radius: 99px; transition: width 0.25s ease-out; }
+.ff-side--a .ff-trail, .ff-side--a .ff-fill { left: 0; }
+.ff-side--b .ff-trail, .ff-side--b .ff-fill { right: 0; }
+.ff-trail { background: rgba(255, 255, 255, 0.9); transition: none; }
+.ff-side--a .ff-fill { background: linear-gradient(90deg, #ff7a3d, #ffb347); }
+.ff-side--b .ff-fill { background: linear-gradient(270deg, #ff6f6a, #ffa08c); }
+.ff-name { font: 800 clamp(11px, 2.4vw, 16px) / 1 system-ui, sans-serif; letter-spacing: 0.04em; text-transform: uppercase; text-shadow: 0 2px 4px rgba(0, 0, 0, 0.6); }
+
+.ff-call { position: absolute; left: 0; right: 0; top: 38%; text-align: center; z-index: 3; pointer-events: none; font: 900 clamp(22px, 7vw, 56px) / 1 Impact, "Arial Black", system-ui, sans-serif; letter-spacing: 0.03em; color: #ffe26a; -webkit-text-stroke: 2px #8f3a0a; text-shadow: 0 5px 0 rgba(0, 0, 0, 0.45); animation: ff-pop 1.1s cubic-bezier(0.3, 1.6, 0.5, 1) forwards; }
+.ff-call--small { font-size: clamp(14px, 3.6vw, 26px); color: #fff8ea; -webkit-text-stroke: 1px #3a2a48; top: 70%; }
+.ff-call--ko { font-size: clamp(48px, 17vw, 150px); top: 30%; animation: ff-slam 0.45s cubic-bezier(0.3, 1.5, 0.5, 1) forwards; }
+@keyframes ff-pop { 0% { opacity: 0; transform: scale(1.7); } 18% { opacity: 1; transform: scale(1); } 80% { opacity: 1; } 100% { opacity: 0; } }
+@keyframes ff-slam { 0% { opacity: 0; transform: scale(2.6) rotate(-8deg); } 100% { opacity: 1; transform: scale(1) rotate(-4deg); } }
+
+.ff-play { position: absolute; left: 50%; bottom: 7%; transform: translateX(-50%); z-index: 4; font: 800 15px system-ui, sans-serif; background: #ffb347; color: #2a1a0a; border: 0; border-radius: 999px; padding: 12px 22px; cursor: pointer; box-shadow: 0 4px 0 #b4600f; }
+
+/* the 2D bout */
+.ff-stage--2d { background: radial-gradient(ellipse at 50% 28%, #4a3760 0%, #221a2d 70%); }
+.ff-arena { position: absolute; left: 8%; right: 8%; bottom: 8%; height: 22%; border-radius: 50%; background: radial-gradient(ellipse at center, #6b5287 0%, #4a3a5c 70%); box-shadow: 0 0 0 3px #ffb347, 0 0 28px rgba(255, 179, 71, 0.55); }
+.ff-pet { position: absolute; bottom: 14%; height: 58%; transition: transform 0.18s ease-out, filter 0.18s; filter: drop-shadow(0 10px 8px rgba(0, 0, 0, 0.35)); }
+.ff-pet--a { left: 14%; }
+.ff-pet--b { right: 14%; transform: scaleX(-1); }
+.ff-pet--a.ff-pet--lunge { transform: translateX(28%) rotate(4deg); }
+.ff-pet--b.ff-pet--lunge { transform: scaleX(-1) translateX(28%) rotate(4deg); }
+.ff-pet--hit { animation: ff-recoil 0.4s ease-out; filter: drop-shadow(0 10px 8px rgba(0, 0, 0, 0.35)) brightness(1.6); }
+.ff-pet--a.ff-pet--guard { transform: scale(0.94) translateX(-4%); }
+.ff-pet--b.ff-pet--guard { transform: scaleX(-1) scale(0.94) translateX(-4%); }
+.ff-pet--a.ff-pet--ko { transform: translate(-10%, 18%) rotate(-88deg); filter: grayscale(0.4); }
+.ff-pet--b.ff-pet--ko { transform: scaleX(-1) translate(-10%, 18%) rotate(-88deg); filter: grayscale(0.4); }
+@keyframes ff-recoil { 0% { translate: 0 0; } 30% { translate: 0 -4%; } 100% { translate: 0 0; } }
+@media (prefers-reduced-motion: reduce) { .ff-stage--hit, .ff-stage--big { animation: none; } }

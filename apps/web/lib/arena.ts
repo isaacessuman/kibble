@@ -778,6 +778,10 @@ async function runFightOnce(duel: Duel, v: DuelFight): Promise<DuelTranscript> {
   };
   await putDoc(`duel-${duelId}`, "duel", transcript);
   const m = await duelMarket(duelId).catch(() => null);
+  // the evening featured duel gets a fight film (lib/fight-film.ts: one a day, off until FIGHT_FILMS=1)
+  if (m && new Date(Number(BigInt(m.close_at) / 1_000_000n)).getUTCHours() === Number(process.env.FILM_BELL_HOUR ?? 18)) {
+    await import("./fight-film").then((x) => x.queueFilm({ duelId, names: [a.name, b.name], fighters: after.fighters!, seed: after.seed!, rules: after.rules })).catch(() => undefined);
+  }
   if (m) await resolveDuel(m.id).catch(() => undefined);
   void import("./elo").then((x) => x.refreshElo()).catch(() => undefined);
   const nearStr = (y: bigint) => (Number(y / 1_000_000_000_000_000_000n) / 1_000_000).toFixed(4).replace(/\.?0+$/, "");

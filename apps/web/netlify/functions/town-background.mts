@@ -53,6 +53,8 @@ export default async (req: Request) => {
   // every two minutes (netlify/functions/duels.mts): accepted duels nobody finished, new challenges
   if (body.job === "duels") {
     await knock("/api/duel/sweep");
+    // fight films in progress: one step each (lib/fight-film.ts; off until FIGHT_FILMS=1)
+    await knock("/api/duel/films");
     // cross-chain adoptions paid but never finished by their page (lib/intents-adopt.ts sweepAdoptions)
     await knock("/api/adopt/intents/sweep");
     // new hires on NEAR Agent Market (lib/agent-market.ts; off until its token is set)

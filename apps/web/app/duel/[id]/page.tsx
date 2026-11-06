@@ -6,6 +6,8 @@ import { decide, decideRounds, decisionLine, judgeRound, readJudge, roundsLine, 
 import { merkleVerify } from "@/lib/riddle-pool-math";
 import { getPetView, near, PETS } from "@/lib/near";
 import { DuelStage, type DrawCheck } from "./duel-stage";
+import { readFilm } from "@/lib/fight-film";
+import type { FilmView } from "@/components/fight-film";
 
 export const dynamic = "force-dynamic";
 
@@ -54,10 +56,13 @@ export default async function DuelPage({ params }: { params: Promise<{ id: strin
   const owner = (id: string) => (near().view(PETS, "nft_token", { token_id: id }) as Promise<{ owner_id?: string } | null>).then((x) => x?.owner_id ?? "").catch(() => "");
   const [a, b, oa, ob] = await Promise.all([twice(() => getPetView(duel.pet_a)), twice(() => getPetView(duel.pet_b)), owner(duel.pet_a), owner(duel.pet_b)]);
   const drawCheck = transcript?.signed?.draw ? await checkDraw(duelId, transcript).catch(() => null) : null;
+  // a combat duel's fight film, once rendered (lib/fight-film.ts); only what the player needs goes to the page
+  const f = transcript?.fight ? await readFilm(duelId).catch(() => null) : null;
+  const film: FilmView = f ? { status: f.status, shots: f.shots.map((s) => s.url ?? "").filter(Boolean), beats: f.plan.beats, maxHp: f.plan.maxHp } : null;
   return (
     <>
       <Nav active="Arena" />
-      <DuelStage duel={duel} transcript={transcript} pets={{ a, b }} owners={{ a: oa, b: ob }} drawCheck={drawCheck} />
+      <DuelStage duel={duel} transcript={transcript} pets={{ a, b }} owners={{ a: oa, b: ob }} drawCheck={drawCheck} film={film} />
     </>
   );
 }

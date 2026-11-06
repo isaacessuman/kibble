@@ -13,6 +13,7 @@ import { KeySheet } from "@/components/duel-key-sheet";
 import "./spotlight.css";
 import { FairReceipt } from "./fair-receipt";
 import { sameAnswer } from "@/lib/duel-text";
+import { CombatReplay, type FilmView } from "@/components/fight-film";
 
 /* One duel, start to finish, in the Spotlight design (Isaac, 31 Oct). The same page is the challenge
    (accept with one tap: the duel key signs), the live show (each step as the runner reaches it, read from
@@ -37,8 +38,8 @@ type Lite = { id: string; name: string; species: string; level: number; wins: nu
 const lite = (v: PetView | DuelTranscript["pets"]["a"] | null, id: string): Lite =>
   v ? { id: v.id, name: v.name, species: v.species, level: v.level, wins: (v as { duel_wins?: number }).duel_wins ?? 0, losses: (v as { duel_losses?: number }).duel_losses ?? 0, art: stageArt(v) } : { id, name: `Pet #${id}`, species: "blob", level: 1, wins: 0, losses: 0, art: cutoutFor("blob", null) };
 
-export function DuelStage({ duel: initialDuel, transcript: initialTranscript, pets, owners, drawCheck }: {
-  duel: Duel; transcript: DuelTranscript | null; pets: { a: PetView | null; b: PetView | null }; owners: { a: string; b: string }; drawCheck?: DrawCheck | null;
+export function DuelStage({ duel: initialDuel, transcript: initialTranscript, pets, owners, drawCheck, film }: {
+  duel: Duel; transcript: DuelTranscript | null; pets: { a: PetView | null; b: PetView | null }; owners: { a: string; b: string }; drawCheck?: DrawCheck | null; film?: FilmView;
 }) {
   const signer = useDuelSigner();
   const [duel, setDuel] = useState(initialDuel);
@@ -193,6 +194,7 @@ export function DuelStage({ duel: initialDuel, transcript: initialTranscript, pe
           : ended || ownerDraw ? <Over A={A} B={B} pill="Ended" title="This duel ended without a verdict" line={/^No verdict within a day/.test(ended ?? ownerDraw ?? "") ? "No verdict came within a day, so it was called a draw and both stakes went back to the bowls." : `${ended ?? ownerDraw} Every stake went back to its pet's bowl.`} />
           : showtimeAt && duel.status !== "open" ? <Showtime A={A} B={B} at={showtimeAt} pot={pot} market={live?.market ?? null} />
           : chainResult ? <Over A={A} B={B} pill="Settled" title={`${chainResult.winner === "a" ? A.name : B.name} won`} line={`${chainResult.reason ?? "The arena recorded the result on chain."} The full replay isn't available for this duel yet.`} />
+          : t?.fight ? <CombatReplay record={t.fight} film={film ?? null} names={[A.name, B.name]} winner={t.referee.winner === "b" ? "b" : "a"} />
           : <Show duelId={duel.id} rounds={showRounds(t, live)} final={t} personal={t ? (t.rule ?? 0) >= 4 : !!live?.personal} locking={!t && (duel.status === "locking" || duel.status === "accepting" || live?.step === "locking")} A={A} B={B} stake={duel.stake} pot={pot} mineA={mine("a")} mineB={mine("b")} drawCheck={drawCheck} msg={msg} live={!t || watchedLive} stalled={!t && stalled} />}
         {stuck && (
           <section className="sp-card" style={{ marginTop: 20 }}>
