@@ -5,9 +5,9 @@
     "build": "cargo near build reproducible-wasm (sourcescan/cargo-near:0.22.0-rust-1.99.1) at 2ca67394ec64bb6747f2edfd260a98dd1411d837"
   },
   "arena.kibble.near": {
-    "release": "arena 5 Nov audit: two-step riddle draws (draw_duel_riddle asks, finish_duel_draw picks in its own later receipt, so nothing batched with the ask can see or undo the pick); settle and owner draws wait while a draw is pending (deploy tx DQmbDi5mm6kHJibEHZbQw8DpdmwfPZUVcZPYfbSbfDsF), reproducible build",
-    "code_hash": "3JpHqB9ZPYR4pJchThbTs44n3ZipEEWzRQbyDHJ1eYUm",
-    "build": "cargo near build reproducible-wasm (sourcescan/cargo-near:0.22.0-rust-1.99.1) at 000001d3a6fb2a45937f0175a0c45e48734552db"
+    "release": "arena 6 Nov combat duels (rule 6): pets fight turn by turn on a seed drawn on chain after betting closes (fight_duel asks, finish_fight fights and settles in its own later receipt); Open, Flat and Handicap rule sets and owner stances; fighters pinned when betting opens; markets settle on the fight's terms hash (deploy tx DvTq9H2thAco7dVjpcfb5jEbAUbobM7NfdbGi3tW6oaS), reproducible build",
+    "code_hash": "n4w2MYLq3seUMPHtyDN7jmdLS7bfsbcsHt49XepisQt",
+    "build": "cargo near build reproducible-wasm (sourcescan/cargo-near:0.22.0-rust-1.99.1) at 62ba069fa30dd2b4aab27a0071eb5c1f95b7fe4a"
   },
   "odds.kibble.near": {
     "release": "odds 5 Nov third scan: each new market pays for its own storage (treasury first, then the pool); withdrawals count unclaimed referral rewards; a duel market settled from the arena's record is checked (the admin can't name another winner); repin_signers only before the first trade (deploy tx 6xb23ytHRaHZQFxQkMQUtDfbVy784Gze4GXeqSQD4jBk), reproducible build",
