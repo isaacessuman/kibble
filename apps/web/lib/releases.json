@@ -1,8 +1,8 @@
 {
   "pets.kibble.near": {
-    "release": "pets 5 Nov audit: a charge is refused when its receipt is among the pet's latest 64 charged ones (one signed reply pays once from a bowl) or when the signed model isn't its tier's; every Base nonce ever sent to the signer counts for buyers, the shelter and retirement (issued_below); add_enclave_key and retire_enclave_key take 1 yoctoNEAR (deploy tx 7WfJ8ZNX9fRJ1uhAUDuF93ozrxujio5H9DinKxcPPXnf), reproducible build",
-    "code_hash": "42kWU5xiQNobgDpeQxcN4Cv1QfQcrDBE1Uqt5XS2PUPv",
-    "build": "cargo near build reproducible-wasm (sourcescan/cargo-near:0.22.0-rust-1.99.1) at 274869b679b7007385a37b0b774c165f0b3b8dcc"
+    "release": "pets 5 Nov third scan: testnet_tools is refused on a mainnet account (at new, when announced and when applied) and the demo tools check the account themselves; nft_transfer_call gives the hand-back 30 Tgas (deploy tx Ag4xmMCQu14qRwbixpsrjXEBvS83KcJWSANsRGYm4vrM), reproducible build",
+    "code_hash": "1TJzkgBNNyGhqCfkoNx7NpXDLdK4KRoWzgBmjeiQv4Z",
+    "build": "cargo near build reproducible-wasm (sourcescan/cargo-near:0.22.0-rust-1.99.1) at 2ca67394ec64bb6747f2edfd260a98dd1411d837"
   },
   "arena.kibble.near": {
     "release": "arena 5 Nov audit: two-step riddle draws (draw_duel_riddle asks, finish_duel_draw picks in its own later receipt, so nothing batched with the ask can see or undo the pick); settle and owner draws wait while a draw is pending (deploy tx DQmbDi5mm6kHJibEHZbQw8DpdmwfPZUVcZPYfbSbfDsF), reproducible build",
@@ -10,9 +10,9 @@
     "build": "cargo near build reproducible-wasm (sourcescan/cargo-near:0.22.0-rust-1.99.1) at 000001d3a6fb2a45937f0175a0c45e48734552db"
   },
   "odds.kibble.near": {
-    "release": "odds 5 Nov audit: two-step riddle draws (draw_riddles asks, finish_riddle_draw picks the riddles and Sunday seats in its own later receipt); settling, Sunday matches and voids wait while a draw is pending (deploy tx 6DDpk61ynTaR1DTdosgDLiaYsEH8zkE7NEyWhDshQjFY), reproducible build",
-    "code_hash": "JCj3vcSj7VJSTGQ6joRsrUhimEFqQYJMkkihn96oCmSS",
-    "build": "cargo near build reproducible-wasm (sourcescan/cargo-near:0.22.0-rust-1.99.1) at 274869b679b7007385a37b0b774c165f0b3b8dcc"
+    "release": "odds 5 Nov third scan: each new market pays for its own storage (treasury first, then the pool); withdrawals count unclaimed referral rewards; a duel market settled from the arena's record is checked (the admin can't name another winner); repin_signers only before the first trade (deploy tx 6xb23ytHRaHZQFxQkMQUtDfbVy784Gze4GXeqSQD4jBk), reproducible build",
+    "code_hash": "13Nc2hp3G8wCXRYHFQjiaujZr5KVdV9tRvSiyGG1sLoV",
+    "build": "cargo near build reproducible-wasm (sourcescan/cargo-near:0.22.0-rust-1.99.1) at 2ca67394ec64bb6747f2edfd260a98dd1411d837"
   },
   "market.kibble.near": {
     "release": "market v1: listings, offers on any pet, wanted ads (stat offers), the kibble guarantee, fees on the premium over the kibble inside + 1% to the pet's bowl, pending sales with recover (31 Oct 2026), reproducible build",
