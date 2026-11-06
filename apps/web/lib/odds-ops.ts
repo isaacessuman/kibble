@@ -9,7 +9,8 @@ import { ARENA, BRAIN, NETWORK, PETS, brainForAutoAccept, brainForPets, forget, 
 import { spotlightPets } from "./spotlight";
 import { autoAcceptOf } from "./auto-accept";
 import { PAIR_CAP, autoAcceptRefusal } from "./auto-accept-rules";
-import { arenaCall, arenaDraws, arenaMoods, arenaPersonal, commitDuelRiddle, commitPosted, drawHold, duelsForPet, getDuel, petAnswer, runDuel } from "./arena";
+import { HANDICAP, fightOdds, fighterOf } from "./fight";
+import { arenaCall, arenaDraws, arenaMoods, arenaPersonal, commitDuelRiddle, commitPosted, drawHold, duelFight, duelsForPet, getDuel, petAnswer, runDuel } from "./arena";
 import { dropSnapUnlessOpened, snapLevel, snapLevels, snapshot, snapKey } from "./odds-snap";
 import { BARRED_CAP, fitBarred } from "./odds-field";
 import { duelIdFromOutcome } from "./guard-rules";
@@ -23,7 +24,7 @@ import { bracketPools, commitPending, drawBracketRiddles, dropBracketPools, drop
 import { pickRiddle, type Riddle } from "./riddles";
 import { drawStats, measuredDraw } from "./draw-rate";
 import { duelTier } from "./signed-rules";
-import { RIDDLE_DAY_DIFFICULTY, depthB, duelOpening, duelOpening3, type DuelElo, riddleOpening, seasonOpening, stakeOf, sundayOpening, sundayOpeningRandomSeats, tiltedB } from "./opening-odds";
+import { RIDDLE_DAY_DIFFICULTY, depthB, duelOpening, duelOpening3, toPpm, type DuelElo, riddleOpening, seasonOpening, stakeOf, sundayOpening, sundayOpeningRandomSeats, tiltedB } from "./opening-odds";
 import { SEASONS, restBefore, restOverlapping, seasonCrownKey, seasonMarket, seasonOfSunday, standings, sundays, type SeasonCrown } from "./season";
 import { checkAlerts } from "./odds-alerts";
 import { duelElo } from "./elo";
@@ -70,6 +71,14 @@ const OPEN_BEFORE = 6 * 3_600_000;
    the transaction and clock skew. */
 const MIN_MARKET_LIFE = 65 * 60_000;
 const STAKE = "10000000000000000000000"; // 0.01 NEAR
+/** Combat duels (rule 6): featured duels are fought under Handicap rules once the arena has them and this
+    is switched on (COMBAT_DUELS=1); the two house stances take turns by bell. */
+const COMBAT = process.env.COMBAT_DUELS === "1";
+const STANCES = ["aggressive", "balanced", "defensive"];
+/** A combat duel's opening prices [A, B]: pet A's chance over the simulator's practice fights (lib/fight.ts),
+    the same for anyone who reruns it. A fight never ends level, so its market has no Draw. */
+const combatPrices = (petA: PetView, petB: PetView, rules: number, stances: [string, string]) =>
+  toPpm(((p) => [p, 1 - p])(fightOdds(fighterOf(petA, stances[0]), fighterOf(petB, stances[1]), rules)), 0.05);
 const PLAYERS = process.env.PLAYERS_ACCOUNT ?? "players.kibble.near";
 const FEATURED_OWNER = process.env.FEATURED_OWNER ?? process.env.RELAYER_ACCOUNT ?? "relayer.kibble.near";
 const ms = (ns: string) => Number(BigInt(ns) / 1_000_000n);
@@ -179,7 +188,7 @@ function dueBell(now: number): number | null {
 /** A featured slot's claim and how far it got: "creating" (claimed, create_duel sent), then the duel's
     id once known, then `bell` once its market is open, then `accepted`. `spot`: the owner of a spotlight
     pet (lib/spotlight.ts) on side B, barred from the market and accepted for through their auto-accept. */
-type Slot = { at: number; a: string; b: string; duel?: number; bell?: number; accepted?: boolean; spot?: string };
+type Slot = { at: number; a: string; b: string; duel?: number; bell?: number; accepted?: boolean; spot?: string; stances?: [string, string] };
 
 /** A featured duel whose market never opened (5 Nov: the pool's 90% cap refused it, then its bell passed)
     stays open with the house pet's stake locked, because nobody accepts a featured duel before its market.
@@ -292,14 +301,16 @@ async function featured(now: number): Promise<string> {
   // the market must be fundable before the duel exists: the house key can't cancel a duel it made,
   // so a market that then fails to open would strand the duel and its stake until it expires
   // with Draw as a third outcome (upgrade 17) a market's worst case is b·ln 3: size it as a three-way one
-  const draw = await takesDraw();
+  const stances: [string, string] | undefined = COMBAT ? [STANCES[slot % 3], STANCES[(slot + 1) % 3]] : undefined;
+  const draw = !stances && (await takesDraw());
   const elo = await duelElo(petA.id, petB.id);
-  if (!(await canFund((await sizing("duel", draw ? 3 : 2, await duelPrices(petA, petB, elo, draw), DUEL_B)).stake))) return "featured skipped: the house pool can't fund a duel market (fund the pool)";
+  const prices = stances ? combatPrices(petA, petB, HANDICAP, stances) : await duelPrices(petA, petB, elo, draw);
+  if (!(await canFund((await sizing("duel", draw ? 3 : 2, prices, DUEL_B)).stake))) return "featured skipped: the house pool can't fund a duel market (fund the pool)";
   const spot = spotOwner.get(petB.id);
-  if (!(await insertDoc(mark, "misc", { at: now, a: petA.id, b: petB.id, ...(spot ? { spot } : {}) } satisfies Slot).catch(() => false))) return "featured slot taken by another run";
+  if (!(await insertDoc(mark, "misc", { at: now, a: petA.id, b: petB.id, ...(spot ? { spot } : {}), ...(stances ? { stances } : {}) } satisfies Slot).catch(() => false))) return "featured slot taken by another run";
   let outcome: unknown;
   try {
-    outcome = await ps.call(ARENA, "create_duel", { pet_a: petA.id, pet_b: petB.id, stake: STAKE }, { gas: "80 Tgas" });
+    outcome = await ps.call(ARENA, "create_duel", { pet_a: petA.id, pet_b: petB.id, stake: STAKE, ...(stances ? { combat: { rules: HANDICAP, stance: stances[0] } } : {}) }, { gas: "80 Tgas" });
   } catch (e) {
     // nothing was made unless the chain says so: look for it, and free the slot if it isn't there
     return resumeFeatured(mark, { at: now, a: petA.id, b: petB.id, ...(spot ? { spot } : {}) }, bell, now, fs, e);
@@ -311,7 +322,7 @@ async function featured(now: number): Promise<string> {
     return "featured: the challenger's stake didn't lock; the slot is free for the next pass";
   }
   if (made.id === null) return resumeFeatured(mark, { at: now, a: petA.id, b: petB.id, ...(spot ? { spot } : {}) }, bell, now, fs);
-  const s: Slot = { at: now, a: petA.id, b: petB.id, duel: made.id, ...(spot ? { spot } : {}) };
+  const s: Slot = { at: now, a: petA.id, b: petB.id, duel: made.id, ...(spot ? { spot } : {}), ...(stances ? { stances } : {}) };
   await putDoc(mark, "misc", s);
   return openFeatured(mark, s, made.id, bell, now, fs);
 }
@@ -364,6 +375,9 @@ async function commitFeatured(duelId: number, petA: PetView, petB: PetView, wait
     m = await marketForDuel(duelId).catch(() => null);
   }
   if (!m) return false;
+  // a combat duel has no riddle: its fight is held until the bell, as a drawn riddle is
+  const combat = await duelFight(duelId);
+  if (combat) return holdFeatured(duelId, m, true);
   // the arena draws the riddle itself (pools registered): Kibble commits none, it holds the draw instead
   if (await arenaDraws()) return holdFeatured(duelId, m);
   // done only when the note is on the market (a store record alone isn't the public proof)
@@ -379,7 +393,8 @@ async function commitFeatured(duelId: number, petA: PetView, petB: PetView, wait
     `hold_duel_draw` has the arena read this market from the Odds contract and hold the draw until its
     close; the duel is accepted only once the hold shows, and a note tells traders where the riddle comes from. */
 const DRAW_NOTE = "Riddle: drawn on chain by the arena after betting closes (draw_duel_riddle), from its locked public pools";
-async function holdFeatured(duelId: number, m: Market): Promise<boolean> {
+const FIGHT_NOTE = "Fight: fought on chain by the arena after betting closes (fight_duel), on a seed drawn then; both pets as they were when betting opened, Handicap rules";
+async function holdFeatured(duelId: number, m: Market, combat = false): Promise<boolean> {
   const held = async () => BigInt((await drawHold(duelId)) ?? "0") >= BigInt(m.close_at);
   if (!(await held())) {
     // 80 Tgas: the hold also reads both pets and freezes the duel's pins as betting opened (arena, 31 Oct)
@@ -387,11 +402,13 @@ async function holdFeatured(duelId: number, m: Market): Promise<boolean> {
     for (let i = 0; i < 5 && !(await held()); i++) await new Promise((r) => setTimeout(r, 1_500));
     if (!(await held())) return false;
   }
-  if (!(await notesStrict(m.id)).some((n) => n.text.startsWith(DRAW_NOTE))) await clarify(m.id, `${DRAW_NOTE} (/api/arena/riddle-pool).`);
+  const note = combat ? FIGHT_NOTE : DRAW_NOTE;
+  if (!(await notesStrict(m.id)).some((n) => n.text.startsWith(note))) await clarify(m.id, combat ? `${FIGHT_NOTE}. Replay it: /duel/${duelId}.` : `${DRAW_NOTE} (/api/arena/riddle-pool).`);
   return true;
 }
 /** Whether a featured duel's riddle is settled before its accept: held on chain (drawn riddles) or committed. */
 async function featuredReady(duelId: number, m: Market): Promise<boolean> {
+  if (await duelFight(duelId)) return BigInt((await drawHold(duelId)) ?? "0") >= BigInt(m.close_at) && (await notesStrict(m.id)).some((n) => n.text.startsWith(FIGHT_NOTE));
   if (await arenaDraws()) return BigInt((await drawHold(duelId)) ?? "0") >= BigInt(m.close_at) && (await notesStrict(m.id)).some((n) => n.text.startsWith(DRAW_NOTE));
   return commitPosted(duelId, m.id);
 }
@@ -402,7 +419,7 @@ async function featuredReady(duelId: number, m: Market): Promise<boolean> {
 /** Accept a featured duel: the featured owner's key for its own pet, or, for a spotlight pet, the arena's
     auto_accept through the brain's auto-accept key (the arena checks the owner's own rules again). */
 async function acceptFeatured(s: Slot, duelId: number, fs: Near) {
-  if (!s.spot) return fs.call(ARENA, "accept_duel", { duel_id: duelId }, { gas: "120 Tgas" });
+  if (!s.spot) return fs.call(ARENA, "accept_duel", { duel_id: duelId, ...(s.stances ? { stance: s.stances[1] } : {}) }, { gas: "120 Tgas" });
   const auto = brainForAutoAccept();
   if (!auto) throw new Error("featured: no auto-accept key to accept for the spotlight pet");
   return auto.call(ARENA, "auto_accept", { duel_id: duelId }, { gas: "120 Tgas" });
@@ -419,9 +436,10 @@ async function openFeatured(mark: string, s: Slot, duelId: number, bell: number,
     // upgrade 13: the market opens at the measured odds of these two brains, not at 50/50, leaning on the
     // pets' skill ratings as their records grow (31 Oct, lib/opening-odds.ts eloWeight)
     // upgrade 17: Pet A / Pet B / Draw once the contract takes it (a draw no longer voids the market)
-    const draw = await takesDraw();
+    const fv = await duelFight(duelId);
+    const draw = !fv && (await takesDraw());
     const elo = await duelElo(petA.id, petB.id);
-    const prices = await duelPrices(petA, petB, elo, draw);
+    const prices = fv ? combatPrices(petA, petB, fv.rules, fv.stances) : await duelPrices(petA, petB, elo, draw);
     const { o, stake } = await sizing("duel", draw ? 3 : 2, prices, DUEL_B);
     // the room is read again: a riddle market opened in the same pass can fill it, and the contract would
     // refuse every pass until the bell (5 Nov, "at most 90% of the pool")

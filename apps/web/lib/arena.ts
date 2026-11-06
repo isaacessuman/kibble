@@ -25,6 +25,7 @@ import { MAX_ROUNDS, seedMoods, decide, decideRounds, decisionLine, judgeRound, 
 import type { Verdict } from "./signed-match";
 import { withRetry } from "./signed-match";
 import { shownAnswer } from "./signed-rules";
+import { RULE_NAMES, fight, type Fighter } from "./fight";
 
 /* The arena runner. The brain settles duels and delivers jobs; it holds a key that can only
    call settle_duel, commit_duel_riddle, settle_duel_signed and deliver on the arena contract.
@@ -106,6 +107,8 @@ export type DuelTranscript = {
   rule?: number;
   /** a personal duel (rule 4): each pet's personality, as the arena recorded it at accept */
   minds?: { a: string; b: string };
+  /** a combat duel (rule 6): what replays it (lib/fight.ts) and how it went */
+  fight?: { rules: number; seed: string; digest: string; knockout: boolean; turns: number; fighters: [Fighter, Fighter]; replayMatches: boolean };
 };
 /** One round of a sudden-death duel, as people see it. */
 export type DuelRoundView = {
@@ -275,6 +278,22 @@ export async function duelMarket(duelId: number): Promise<Market | null> {
 export async function duelSigners(id: number): Promise<DuelPins | null> {
   try {
     return (await near().view(ARENA, "duel_signers", { duel_id: id })) as DuelPins | null;
+  } catch (e) {
+    if (missingMethod(e)) return null;
+    throw e;
+  }
+}
+
+/** A combat duel (rule 6) as the arena keeps it: the rule set, both stances, the fighters as pinned, the
+    terms its market seals, and once fought its seed. None for a riddle duel, and on an arena from before
+    combat duels (no such view). Any other error throws. */
+export type DuelFight = {
+  combat: true; rules: number; stances: [string, string]; fighters: [Fighter, Fighter] | null; terms: string | null;
+  seed: string | null; asked_at: string | null; not_before: string | null;
+};
+export async function duelFight(id: number): Promise<DuelFight | null> {
+  try {
+    return (await near().view(ARENA, "duel_fight", { duel_id: id })) as DuelFight | null;
   } catch (e) {
     if (missingMethod(e)) return null;
     throw e;
@@ -532,6 +551,9 @@ export const hasPendingSettle = (duelId: number) => getDoc(pendingKey(duelId)).t
 async function runDuelOnce(duelId: number, owner?: { pet: string; answer: string }, stillMine: () => boolean = () => true): Promise<DuelTranscript> {
   const duel = await getDuel(duelId);
   if (!duel) throw new Error("No such duel");
+  // a combat duel (rule 6) has no riddle, answers or verdict: the arena fights it
+  const combat = await duelFight(duelId);
+  if (combat) return runFightOnce(duel, combat);
   let pending = await getDoc<PendingSettle>(pendingKey(duelId)).catch(() => null);
   // a settle sent earlier may have landed although its call errored: write the transcript from what was sent,
   // unless the chain ended it some other way (an owner's cancel_accepted draw after a day): then the chain's
@@ -708,6 +730,66 @@ async function finishDuel(duel: Duel, p: PendingSettle, tx: string | undefined):
   await Promise.all([
     addEvent(duel.pet_a, { kind: "duel", at: Date.now(), text: line(a, b, "a"), ref: `duel-${duelId}` }, fa ?? undefined, duel.owner_a),
     addEvent(duel.pet_b, { kind: "duel", at: Date.now(), text: line(b, a, "b"), ref: `duel-${duelId}` }, fb ?? undefined, duel.owner_b ?? undefined),
+  ]);
+  return transcript;
+}
+
+/** A combat duel: at its bell (with a market) seal the fight's terms, ask the arena to fight it (the arena
+    draws the seed in a later receipt and settles there), then replay the fight from the chain's record and
+    keep it. A duel someone else already fought is only recorded. */
+async function runFightOnce(duel: Duel, v: DuelFight): Promise<DuelTranscript> {
+  const duelId = duel.id;
+  if (duel.status === "accepted") {
+    if (!v.fighters || !v.terms) throw new Error(`duel #${duelId}: its fighters weren't pinned`);
+    const m = await duelMarket(duelId);
+    if (m && Date.now() < Number(BigInt(m.close_at) / 1_000_000n)) throw new Error("This duel has an Odds market; it is fought at the bell");
+    if (!m && isHouseDuel(duel) && Date.now() - duel.created_at / 1e6 < 30 * 60_000) throw new Error("This is a featured duel; it is fought at its bell");
+    // the market is sealed on the fight's terms before the seed exists: it settles only on these fighters
+    if (m && !m.sealed) {
+      const said = await sealRiddle(m.id, v.terms);
+      if (!sealHeld(said) && !(await duelMarket(duelId).then((x) => !x || x.sealed).catch(() => false))) throw new Error(`duel #${duelId}: not sealed (${said || "no reply"}); trying again next pass`);
+    }
+    try {
+      await arenaCall("fight_duel", { duel_id: duelId }, "250 Tgas");
+    } catch (e) {
+      // another run asked first: its fight lands in a block or two
+      if (!/being fought right now/.test(e instanceof Error ? e.message : String(e))) throw e;
+    }
+    const now = await getDuel(duelId);
+    if (!now) throw new Error(`duel #${duelId} is gone`);
+    duel = now;
+  }
+  if (duel.status !== "settled") throw new Error(`duel #${duelId} is ${duel.status}; not fought yet`);
+  const after = await duelFight(duelId);
+  if (!after?.fighters || !after.seed) throw new Error(`duel #${duelId}: settled without a fight on record`);
+  const bout = fight(after.fighters[0], after.fighters[1], after.seed, after.rules);
+  const winner: "a" | "b" = bout.winner === 0 ? "a" : "b";
+  const [a, b] = await Promise.all([getPetView(duel.pet_a), getPetView(duel.pet_b)]);
+  if (!a || !b) throw new Error(`duel #${duelId}: a pet is gone`);
+  const transcript: DuelTranscript = {
+    duelId,
+    riddle: { id: "fight", text: `A combat duel under ${RULE_NAMES[after.rules] ?? "Open"} rules`, answer: "", hint: "" },
+    answers: { a: "", b: "" },
+    referee: { pet: null, model: "arena fight (rule 6)", winner: duel.winner ?? winner, reason: duel.reason ?? "" },
+    pets: { a, b },
+    settledAt: Date.now(),
+    rule: 6,
+    fight: { rules: after.rules, seed: after.seed, digest: bout.digest, knockout: bout.knockout, turns: bout.turns, fighters: after.fighters, replayMatches: duel.winner === winner && (duel.reason ?? "").includes(bout.digest) },
+  };
+  await putDoc(`duel-${duelId}`, "duel", transcript);
+  const m = await duelMarket(duelId).catch(() => null);
+  if (m) await resolveDuel(m.id).catch(() => undefined);
+  void import("./elo").then((x) => x.refreshElo()).catch(() => undefined);
+  const nearStr = (y: bigint) => (Number(y / 1_000_000_000_000_000_000n) / 1_000_000).toFixed(4).replace(/\.?0+$/, "");
+  const potNear = nearStr(2n * BigInt(duel.stake));
+  const how = bout.knockout ? `by knockout in ${bout.turns} turns` : `on health left after ${bout.turns} turns`;
+  const line = (other: PetView, mine: "a" | "b") =>
+    (duel.winner ?? winner) === mine
+      ? `You beat ${other.name} in a combat duel, ${how}, and won a pot of ${potNear} NEAR.`
+      : `You lost a combat duel to ${other.name}, ${how}: your ${nearStr(BigInt(duel.stake))} NEAR stake went to them, less the referee's fee.`;
+  await Promise.all([
+    addEvent(duel.pet_a, { kind: "duel", at: Date.now(), text: line(b, "a"), ref: `duel-${duelId}` }, undefined, duel.owner_a),
+    addEvent(duel.pet_b, { kind: "duel", at: Date.now(), text: line(a, "b"), ref: `duel-${duelId}` }, undefined, duel.owner_b ?? undefined),
   ]);
   return transcript;
 }

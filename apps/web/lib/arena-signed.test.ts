@@ -52,6 +52,8 @@ vi.mock("./near", () => ({
       if (method === "duel_draw") return structuredClone(S.draw);
       if (method === "duel_round_draws") return structuredClone(S.draw ? [{ ...S.draw, round: 1 }, ...S.roundDraws] : []);
       if (method === "get_config") return { referee_fee_bps: 1000 };
+      // a riddle duel: no combat record (lib/arena.ts duelFight)
+      if (method === "duel_fight") return null;
       if (method === "pool_set") { const { duelPools } = await import("./duel-pools"); const p = duelPools(); return { roots: p.roots, sizes: p.sizes }; }
       throw new Error(`no view ${method}`);
     },
