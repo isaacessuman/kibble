@@ -2,11 +2,13 @@
 
 import { useCallback, useSyncExternalStore } from "react";
 import { forgetAccount, signInAccount } from "./chat-auth";
+import { nearAuthLogout, nearAuthSend, nearAuthUser, useNearAuth, wireCall } from "./near-auth";
 
 /* One wallet connection for the whole app (HOT, Meteor, Nightly, WalletConnect via near-connect).
    The connector and the connected account live at module level, so the nav chip, the feed sheet
    and the town all see the same connection. Anything that attaches NEAR goes through here;
-   guests' restricted keys cannot carry a deposit. */
+   guests' restricted keys cannot carry a deposit. With no wallet connected, a Google or email sign-in
+   (lib/near-auth.ts) stands in: its account is the account, and each call is approved at NEAR Auth. */
 
 type Connector = import("@hot-labs/near-connect").NearConnector;
 
@@ -62,8 +64,13 @@ export async function connectedWalletName(): Promise<string | null> {
 }
 
 export function useWallet() {
-  const current = useSyncExternalStore(subscribe, getSnapshot, getServerSnapshot);
+  const connected = useSyncExternalStore(subscribe, getSnapshot, getServerSnapshot);
   const restoredYet = useSyncExternalStore(subscribe, getReady, getServerReady);
+  const social = useNearAuth().user;
+  // a connected wallet wins; otherwise the NEAR Auth account (null until a code adoption made one)
+  const current = connected ?? social?.accountId ?? null;
+  /** Calls go to NEAR Auth when no wallet is connected and a sign-in with an account is. */
+  const viaNearAuth = () => account === null && nearAuthUser()?.accountId != null;
 
   const connect = useCallback(async () => {
     const c = await connector();
@@ -78,6 +85,11 @@ export function useWallet() {
   }, []);
 
   const disconnect = useCallback(async () => {
+    if (account === null && nearAuthUser()) {
+      forgetAccount();
+      await nearAuthLogout();
+      return;
+    }
     const c = await connector();
     await c.disconnect().catch(() => undefined);
     forgetAccount();
@@ -86,6 +98,12 @@ export function useWallet() {
 
   /** Sign one function call. `deposit` is yoctoNEAR as a string. */
   const call = useCallback(async (receiverId: string, methodName: string, args: Record<string, unknown>, deposit = "0", gas = "60000000000000") => {
+    if (viaNearAuth()) {
+      const out = await nearAuthSend(receiverId, [wireCall(methodName, args, gas, deposit)]);
+      const failure = txFailure(out);
+      if (failure) throw new Error(failure);
+      return out;
+    }
     const c = await connector();
     const w = await c.wallet();
     const out = await w.signAndSendTransaction({ receiverId, actions: [{ type: "FunctionCall", params: { methodName, args, gas, deposit } }] });
@@ -97,6 +115,12 @@ export function useWallet() {
 
   /** Several function calls to one contract in one transaction (one approval). */
   const callMany = useCallback(async (receiverId: string, calls: Array<{ methodName: string; args: Record<string, unknown>; gas?: string; deposit?: string }>) => {
+    if (viaNearAuth()) {
+      const out = await nearAuthSend(receiverId, calls.map((x) => wireCall(x.methodName, x.args, x.gas ?? "10000000000000", x.deposit ?? "0")));
+      const failure = txFailure(out);
+      if (failure) throw new Error(failure);
+      return out;
+    }
     const c = await connector();
     const w = await c.wallet();
     const out = await w.signAndSendTransaction({ receiverId, actions: calls.map((x) => ({ type: "FunctionCall" as const, params: { methodName: x.methodName, args: x.args, gas: x.gas ?? "10000000000000", deposit: x.deposit ?? "0" } })) });
@@ -107,6 +131,12 @@ export function useWallet() {
 
   /** Add a function-call key to the connected account (the one-time duel key, lib/duel-key.ts). */
   const addKey = useCallback(async (accountId: string, publicKey: string, receiverId: string, methodNames: string[], allowance: string) => {
+    if (viaNearAuth()) {
+      const out = await nearAuthSend(accountId, [{ kind: "addKey", publicKey, permission: { receiverId, methodNames, allowance } }]);
+      const failure = txFailure(out);
+      if (failure) throw new Error(failure);
+      return out;
+    }
     const c = await connector();
     const w = await c.wallet();
     const out = await w.signAndSendTransaction({ receiverId: accountId, actions: [{ type: "AddKey", params: { publicKey, accessKey: { permission: { receiverId, methodNames, allowance } } } }] });
@@ -117,6 +147,7 @@ export function useWallet() {
 
   /** Send NEAR to an account. `yocto` as a string. */
   const transfer = useCallback(async (receiverId: string, yocto: string) => {
+    if (viaNearAuth()) return nearAuthSend(receiverId, [{ kind: "transfer", deposit: yocto }]);
     const c = await connector();
     const w = await c.wallet();
     return w.signAndSendTransaction({ receiverId, actions: [{ type: "Transfer", params: { deposit: yocto } }] });
@@ -124,12 +155,13 @@ export function useWallet() {
 
   /** NEP-413: sign a message to prove the account, no transaction. */
   const signMessage = useCallback(async (p: { message: string; recipient: string; nonce: Uint8Array }) => {
+    if (viaNearAuth()) throw new Error("Signing in to a pet's chat needs a NEAR wallet for now; Google sign-in signs transactions.");
     const c = await connector();
     const w = await c.wallet();
     return w.signMessage({ message: p.message, recipient: p.recipient, nonce: p.nonce });
   }, []);
 
-  return { account: current, ready: restoredYet || current !== null, connect, disconnect, call, callMany, addKey, transfer, signMessage };
+  return { account: current, ready: restoredYet || current !== null, via: connected ? ("wallet" as const) : social ? ("nearauth" as const) : null, connect, disconnect, call, callMany, addKey, transfer, signMessage };
 }
 
 /** Decimal NEAR (number or string) to yoctoNEAR, exactly, up to 24 decimals. Throws on anything that is not a positive amount. */

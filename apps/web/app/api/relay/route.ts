@@ -1,11 +1,11 @@
 import { NextResponse } from "next/server";
-import { DELEGATE_ACTION_PREFIX, InMemoryKeyStore, Near, decodeSignedDelegateAction } from "near-kit";
+import { DELEGATE_ACTION_PREFIX, decodeSignedDelegateAction } from "near-kit";
 import { ed25519 } from "@noble/curves/ed25519.js";
 import { sha256 } from "@noble/hashes/sha2.js";
 import { base58 } from "@scure/base";
 import { ARENA, PETS } from "@/lib/near";
 import { callerIp, rateLimit } from "@/lib/ratelimit";
-import { signerNetwork, signerRetry } from "@/lib/rpc-net";
+import { RELAYER, relayerSigner } from "@/lib/relayer";
 import { insertDoc } from "@/lib/db";
 
 export const runtime = "nodejs";
@@ -18,7 +18,6 @@ export const runtime = "nodejs";
    signature really comes from a function-call key the sender holds for that receiver. The
    guest's key permissions are enforced by the protocol as well. */
 
-const RELAYER = process.env.RELAYER_ACCOUNT ?? "relayer.kibble.near";
 const MAX_GAS = 100_000_000_000_000n;
 const ALLOWED: Record<string, Set<string>> = {
   // buy_look and equip_look (28 Oct): a guest shops from its pet's bowl with its own key, never through the
@@ -32,15 +31,6 @@ const ALLOWED: Record<string, Set<string>> = {
 };
 const GUEST_SUFFIXES = [".guests.kibble.near", ".players.kibble.near"];
 const RPC = process.env.NEAR_RPC_URL ?? "https://rpc.mainnet.fastnear.com";
-
-let relayer: Near | undefined;
-function signer(): Near {
-  const key = process.env.RELAYER_PRIVATE_KEY;
-  if (!key) throw new Error("The relayer is not configured");
-  // the keyed write endpoint (NEAR_RPC_URL) with retries, like every other server signer (lib/rpc-net.ts)
-  if (!relayer) relayer = new Near({ network: signerNetwork(), retryConfig: signerRetry(), keyStore: new InMemoryKeyStore({ [RELAYER]: key }), defaultSignerId: RELAYER });
-  return relayer;
-}
 
 /** The contract's own words out of a panic: "Smart contract panicked: panicked at src/lib.rs:1:1:\nNo such duel". */
 function panicMessage(text: string): string | null {
@@ -160,7 +150,7 @@ export async function POST(req: Request) {
     return NextResponse.json({ error: e instanceof Error ? e.message : "Slow down" }, { status: 429 });
   }
   try {
-    const outcome = await signer().transaction(RELAYER).signedDelegateAction(signed).send();
+    const outcome = await relayerSigner().transaction(RELAYER).signedDelegateAction(signed).send();
     const status = (outcome as { status?: Record<string, unknown> }).status ?? {};
     const failure = "Failure" in status ? JSON.stringify(status.Failure).slice(0, 300) : null;
     const receipts = (outcome as { receipts_outcome?: Array<{ outcome?: { status?: Record<string, unknown> } }> }).receipts_outcome ?? [];

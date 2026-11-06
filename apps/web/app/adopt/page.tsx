@@ -8,6 +8,7 @@ import { Button, Nav, Strip } from "@/components/kibble";
 import { THOUGHT_NEAR, namePool, roomArt } from "@/lib/pets";
 import { loadSession, saveSession, type GuestSession } from "@/lib/session";
 import { describeTxError, nearToYocto, useWallet } from "@/lib/wallet";
+import { nearAuthRefresh, useNearAuth } from "@/lib/near-auth";
 import { PETS } from "@/lib/guest-sign";
 import { loadSdk } from "../tg/tg-client";
 import { StarsSheet, type StarsItem } from "../tg/stars-sheet";
@@ -66,6 +67,9 @@ async function petOfTx(hash: string, account: string): Promise<string | null> {
 export default function Adopt() {
   const router = useRouter();
   const wallet = useWallet();
+  // signed in with Google or email (and no wallet connected): a code adoption gives that sign-in's key full access
+  const nearAuth = useNearAuth().user;
+  const ownerKey = wallet.via === "nearauth" ? nearAuth?.publicKey : undefined;
   // the contract's prices, exact yocto for the deposit
   const [mintYocto, setMintYocto] = useState<bigint>(BigInt(Math.round(MINT_FEE_DEFAULT * 1e6)) * 10n ** 18n);
   const [minFood, setMinFood] = useState(0.2);
@@ -178,7 +182,7 @@ export default function Adopt() {
       const useNick = nick ? slug : (pair?.nick || slug);
       try { sessionStorage.setItem("kibble.adopt.keys", JSON.stringify({ pets: petsPair, arena: arenaPair, nick: useNick })); } catch { /* private mode */ }
       const t = setTimeout(() => setPhase("mint"), 4000);
-      const r = await fetch("/api/guest", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ nick: useNick, name: name.trim(), petsKey: petsPair.publicKey, arenaKey: arenaPair.publicKey, code: code.trim() }) });
+      const r = await fetch("/api/guest", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ nick: useNick, name: name.trim(), petsKey: petsPair.publicKey, arenaKey: arenaPair.publicKey, code: code.trim(), ownerKey }) });
       clearTimeout(t);
       const d = await r.json();
       // the keys stay until the adoption succeeds (5 Nov scan: clearing them after a failed resume left the made
@@ -190,6 +194,7 @@ export default function Adopt() {
       setPhase("read");
       const session: GuestSession = { accountId: d.accountId, petId: d.pet.id, petName: d.pet.name, petsKey: petsPair.secretKey, arenaKey: arenaPair.secretKey, createdAt: Date.now() };
       saveSession(session);
+      if (ownerKey) void nearAuthRefresh();
       try { sessionStorage.removeItem("kibble.adopt.keys"); } catch { /* ignore */ }
       setRolled({ pet: d.pet, accountId: d.accountId, mintTx: d.mintTx, session });
     } catch (e) {
@@ -349,7 +354,7 @@ export default function Adopt() {
                 <div className="ad-field">
                   <label className="small" htmlFor="nick">Account nickname <span className="muted">(optional)</span></label>
                   <input className="input" id="nick" value={nick} onChange={(e) => setNick(e.target.value)} maxLength={24} placeholder={slug} />
-                  <span className="small muted">Its NEAR account will be <span className="num">{slug}.guests.kibble.near</span>, made for you. Its keys are made here and stay in this browser.</span>
+                  <span className="small muted">Its NEAR account will be <span className="num">{slug}.guests.kibble.near</span>, made for you. {ownerKey ? <>Its play keys are made here and stay in this browser; your {nearAuth?.via} sign-in holds its full key, so it opens on any device.</> : "Its keys are made here and stay in this browser."}</span>
                 </div>
                 <span className="small muted">With a code, the pet and its first bowl are on us. Each code adopts one pet. About five seconds, two transactions on NEAR.</span>
               </div>

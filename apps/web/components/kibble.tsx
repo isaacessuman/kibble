@@ -6,6 +6,7 @@ import { useEffect, useRef, useState, type MouseEvent, type ReactNode } from "re
 import { loadSession } from "@/lib/session";
 import { idleClipFor, placeClipFor, reactionClipFor, type Reaction } from "@/lib/motion";
 import { connectedWalletName, useWallet } from "@/lib/wallet";
+import { nearAuthLogin, useNearAuth } from "@/lib/near-auth";
 import { rpcPost } from "@/lib/browser-rpc";
 
 /* TSX ports of the Kibble design system components (see design-system/project/components).
@@ -364,15 +365,19 @@ function ThemeSwitch() {
   );
 }
 
-/** The wallet, on every page: guests never need it, owners find their pets through it. Connected, the
-    account name opens a menu (a sheet on phones) with My pets, the address and Disconnect. */
+/** The wallet, on every page: guests never need it, owners find their pets through it. Signed out, it is
+    "Sign in" with two ways in: Google or email (NEAR Auth, lib/near-auth.ts) and a NEAR wallet; with no
+    NEAR Auth client id set it stays "Connect wallet". Signed in, the account name opens a menu (a sheet
+    on phones) with My pets, the address and Disconnect or Sign out. */
 function WalletChip({ wallet }: { wallet: ReturnType<typeof useWallet> }) {
   const [err, setErr] = useState<string | null>(null);
   const [open, setOpen] = useState(false);
   const [info, setInfo] = useState<{ name: string | null; near: string | null }>({ name: null, near: null });
   const [copied, setCopied] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
+  const nearAuth = useNearAuth();
   const account = wallet.account;
+  const social = wallet.via === "nearauth" ? nearAuth.user : null;
   // close on a click elsewhere or on Escape
   useEffect(() => {
     if (!open) return;
@@ -386,47 +391,58 @@ function WalletChip({ wallet }: { wallet: ReturnType<typeof useWallet> }) {
   useEffect(() => {
     if (!open || !account) return;
     let live = true;
-    void connectedWalletName().then((name) => live && setInfo((i) => ({ ...i, name })));
+    if (!social) void connectedWalletName().then((name) => live && setInfo((i) => ({ ...i, name })));
     void rpcPost({ method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "query", params: { request_type: "view_account", finality: "final", account_id: account } }) })
       .then((r) => r.json())
       .then((j: { result?: { amount?: string } }) => { if (live && j.result?.amount) setInfo((i) => ({ ...i, near: (Number(BigInt(j.result!.amount!) / 10n ** 20n) / 1e4).toFixed(2) })); })
       .catch(() => undefined);
     return () => { live = false; };
-  }, [open, account]);
-  if (account) {
+  }, [open, account, social]);
+  const chevron = <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M7 10l5 5 5-5" /></svg>;
+  if (account || social) {
     const copy = () => {
+      if (!account) return;
       navigator.clipboard.writeText(account).then(() => { setCopied(true); setTimeout(() => setCopied(false), 1500); }).catch(() => undefined);
     };
     return (
       <div className="kb-acct" ref={ref}>
         <button type="button" className={cx("kb-nav__wallet kb-nav__wallet--on", open && "kb-nav__wallet--open")} aria-expanded={open} aria-controls="kb-acct-menu" onClick={() => setOpen(!open)}>
           <span className="kb-nav__dot" />
-          <span className="kb-acct__name">{account}</span>
-          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M7 10l5 5 5-5" /></svg>
+          <span className="kb-acct__name">{account ?? social?.email ?? "Signed in"}</span>
+          {chevron}
         </button>
         {open && (
           <>
             <div className="kb-acct__scrim" aria-hidden="true" />
-            <div id="kb-acct-menu" className="kb-acct__panel" role="menu" aria-label="Your wallet">
+            <div id="kb-acct-menu" className="kb-acct__panel" role="menu" aria-label="Your account">
               <span className="kb-tabbar__grip kb-acct__grip" aria-hidden="true" />
               <div className="kb-acct__head">
-                <span className="kb-acct__label">{info.name ? `Connected with ${info.name}` : "Connected"}</span>
-                <span className="kb-acct__id">{account}</span>
-                {info.near && <span className="kb-acct__bal">{info.near} NEAR</span>}
+                <span className="kb-acct__label">{social ? `Signed in with ${social.via}` : info.name ? `Connected with ${info.name}` : "Connected"}</span>
+                {social?.email && account && <span className="kb-acct__bal">{social.email}</span>}
+                {account ? <span className="kb-acct__id">{account}</span> : <span className="kb-acct__bal">No NEAR account yet. Adopt a pet with a code and its NEAR account is made for this sign-in.</span>}
+                {account && info.near && <span className="kb-acct__bal">{info.near} NEAR</span>}
               </div>
               <hr className="kb-acct__hr" />
-              <Link role="menuitem" className="kb-acct__item" href="/my" onClick={() => setOpen(false)}>
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true"><circle cx="12" cy="8" r="4" /><path d="M4 21c1.5-4 4.5-6 8-6s6.5 2 8 6" /></svg>My pets
-              </Link>
-              <button role="menuitem" type="button" className="kb-acct__item" onClick={copy}>
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2" /><path d="M5 15V5a1 1 0 0 1 1-1h10" /></svg>{copied ? "Copied" : "Copy address"}
-              </button>
-              <a role="menuitem" className="kb-acct__item" href={`https://nearblocks.io/address/${account}`} target="_blank" rel="noreferrer" onClick={() => setOpen(false)}>
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true"><path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5" /></svg>View on NearBlocks
-              </a>
+              {account ? (
+                <>
+                  <Link role="menuitem" className="kb-acct__item" href="/my" onClick={() => setOpen(false)}>
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true"><circle cx="12" cy="8" r="4" /><path d="M4 21c1.5-4 4.5-6 8-6s6.5 2 8 6" /></svg>My pets
+                  </Link>
+                  <button role="menuitem" type="button" className="kb-acct__item" onClick={copy}>
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2" /><path d="M5 15V5a1 1 0 0 1 1-1h10" /></svg>{copied ? "Copied" : "Copy address"}
+                  </button>
+                  <a role="menuitem" className="kb-acct__item" href={`https://nearblocks.io/address/${account}`} target="_blank" rel="noreferrer" onClick={() => setOpen(false)}>
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true"><path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5" /></svg>View on NearBlocks
+                  </a>
+                </>
+              ) : (
+                <Link role="menuitem" className="kb-acct__item" href="/adopt" onClick={() => setOpen(false)}>
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>Adopt a pet
+                </Link>
+              )}
               <hr className="kb-acct__hr" />
               <button role="menuitem" type="button" className="kb-acct__item kb-acct__item--out" onClick={() => { setOpen(false); void wallet.disconnect(); }}>
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true"><path d="M15 4h4a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1h-4M10 16l-4-4 4-4M6 12h10" /></svg>Disconnect
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true"><path d="M15 4h4a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1h-4M10 16l-4-4 4-4M6 12h10" /></svg>{social ? "Sign out" : "Disconnect"}
               </button>
             </div>
           </>
@@ -434,10 +450,37 @@ function WalletChip({ wallet }: { wallet: ReturnType<typeof useWallet> }) {
       </div>
     );
   }
+  const connect = () => wallet.connect().catch((e: unknown) => setErr(e instanceof Error ? e.message : "Could not connect"));
+  if (!nearAuth.enabled) {
+    return (
+      <button type="button" className="kb-nav__wallet" title={err ?? "Connect a NEAR wallet"} onClick={connect}>
+        Connect wallet
+      </button>
+    );
+  }
   return (
-    <button type="button" className="kb-nav__wallet" title={err ?? "Connect a NEAR wallet"} onClick={() => wallet.connect().catch((e: unknown) => setErr(e instanceof Error ? e.message : "Could not connect"))}>
-      Connect wallet
-    </button>
+    <div className="kb-acct" ref={ref}>
+      <button type="button" className={cx("kb-nav__wallet", open && "kb-nav__wallet--open")} title={err ?? "Sign in with Google, email or a NEAR wallet"} aria-expanded={open} aria-controls="kb-signin-menu" onClick={() => setOpen(!open)}>
+        Sign in
+        {chevron}
+      </button>
+      {open && (
+        <>
+          <div className="kb-acct__scrim" aria-hidden="true" />
+          <div id="kb-signin-menu" className="kb-acct__panel" role="menu" aria-label="Sign in">
+            <span className="kb-tabbar__grip kb-acct__grip" aria-hidden="true" />
+            {/* the popup has to open inside this click, so nothing is awaited before nearAuthLogin */}
+            <button role="menuitem" type="button" className="kb-acct__item" onClick={() => { setOpen(false); nearAuthLogin().catch((e: unknown) => { setErr(e instanceof Error ? e.message : "Could not sign in"); setOpen(true); }); }}>
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2" /><path d="M3 7l9 6 9-6" /></svg>Continue with Google or email
+            </button>
+            <button role="menuitem" type="button" className="kb-acct__item" onClick={() => { setOpen(false); void connect(); }}>
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true"><rect x="3" y="6" width="18" height="13" rx="2" /><path d="M16 12h2M3 9h15" /></svg>Connect a NEAR wallet
+            </button>
+            {err && <span className="kb-acct__bal" role="alert" style={{ padding: "6px 12px" }}>{err}</span>}
+          </div>
+        </>
+      )}
+    </div>
   );
 }
 

@@ -53,7 +53,18 @@ export async function sponsorRefill(petId: string, near_: string = "0.1 NEAR") {
   return signer().transaction(SPONSOR).functionCall(PETS, "gift_food", { pet_id: petId }, { attachedDeposit: near_ as `${number} NEAR`, gas: "30 Tgas" }).send();
 }
 
-export async function adoptAsGuest(opts: { nick: string; name: string; petsKey: string; arenaKey: string; code: string }): Promise<GuestResult> {
+/** Where the Kibble accounts made for a NEAR Auth key are listed (app/api/auth/near/account reads it). */
+export const nearAuthKeyDoc = (publicKey: string) => `misc-nearauth-key-${publicKey}`;
+export type NearAuthAccounts = { accounts: string[] };
+async function recordNearAuthAccount(publicKey: string, accountId: string) {
+  const doc = await getDoc<NearAuthAccounts>(nearAuthKeyDoc(publicKey)).catch(() => null);
+  const accounts = [...(doc?.accounts ?? []).filter((a) => a !== accountId), accountId].slice(-20);
+  await putDoc(nearAuthKeyDoc(publicKey), "misc", { accounts }).catch(() => undefined);
+}
+
+/** `ownerKey`: the player's NEAR Auth key (a Google or email sign-in, lib/near-auth.ts), added as the account's
+    full-access key so the account is theirs from any device. The two play keys stay restricted, as for every guest. */
+export async function adoptAsGuest(opts: { nick: string; name: string; petsKey: string; arenaKey: string; code: string; ownerKey?: string }): Promise<GuestResult> {
   if (!opts.code.trim()) throw new Error("A free pet needs an adoption code. Adopt with your own wallet, or with Telegram Stars in the Kibble Mini App.");
   const nick = opts.nick.toLowerCase();
   if (!validNick(nick)) throw new Error("Nickname must be 2 to 24 lowercase letters, digits or dashes");
@@ -61,6 +72,8 @@ export async function adoptAsGuest(opts: { nick: string; name: string; petsKey: 
     throw new Error("Bad key format");
   }
   if (opts.petsKey === opts.arenaKey) throw new Error("The two keys must be different");
+  const ownerKey = opts.ownerKey || undefined;
+  if (ownerKey && (!/^ed25519:[1-9A-HJ-NP-Za-km-z]{43,44}$/.test(ownerKey) || ownerKey === opts.petsKey || ownerKey === opts.arenaKey)) throw new Error("Bad key format");
   // the contract's own rule for names, checked before anything is spent or counted
   const name = opts.name.trim();
   if (!validPetName(name)) throw new Error("Name must be 2 to 24 letters, digits, spaces, apostrophes or dashes");
@@ -84,6 +97,7 @@ export async function adoptAsGuest(opts: { nick: string; name: string; petsKey: 
       throw e;
     }
     await putDoc(codePetKey(result.pet.id), "misc", { at: Date.now() }).catch(() => undefined);
+    if (ownerKey && (await accessKeyState(accountId, ownerKey)) === "yes") await recordNearAuthAccount(ownerKey, accountId);
     await deleteDoc(`misc-codereview-${accountId}`).catch(() => undefined);
     await bumpDoc("misc-sponsored-adoptions", "misc", "n", 1).catch(() => null);
     return result;
@@ -102,12 +116,13 @@ export async function adoptAsGuest(opts: { nick: string; name: string; petsKey: 
   const claim = await claimCode(opts.code);
   const finish = async (result: GuestResult) => {
     await putDoc(codePetKey(result.pet.id), "misc", { at: Date.now() }).catch(() => undefined);
+    if (ownerKey) await recordNearAuthAccount(ownerKey, result.accountId);
     await claim.done(result.pet.id, result.accountId);
     await bumpDoc("misc-sponsored-adoptions", "misc", "n", 1).catch(() => null);
     return result;
   };
   try {
-    return await finish(await sponsorAdoption(accountId, name, opts.petsKey, opts.arenaKey));
+    return await finish(await sponsorAdoption(accountId, name, opts.petsKey, opts.arenaKey, false, ownerKey));
   } catch (e) {
     // a step may have landed even though its call errored (a timeout after broadcast): the code goes
     // back only when the chain says the account was never made. A made account with a pet is a
@@ -141,7 +156,7 @@ export async function mintOnly(accountId: string, name: string, paid = false): P
 /** `paid`: the player paid for this adoption with their own money (NEAR Intents), so the starting food is
     theirs, not locked as sponsored (pets contract `mint`'s `paid`, 5 Nov; older code ignores it). A code or
     Telegram Stars adoption stays sponsored. */
-export async function sponsorAdoption(accountId: string, name: string, petsKey: string, arenaKey: string, paid = false): Promise<GuestResult> {
+export async function sponsorAdoption(accountId: string, name: string, petsKey: string, arenaKey: string, paid = false, ownerKey?: string): Promise<GuestResult> {
   // the sponsor must be able to pay for this one before anything is created
   // the mint's price is read first, so a failed read can't leave an account without its pet
   const price = await adoptionPrice();
@@ -151,14 +166,16 @@ export async function sponsorAdoption(accountId: string, name: string, petsKey: 
   if (!(sponsorBalance >= need)) throw new Error("Sponsored adoptions are paused for a moment while the shelter is topped up. Choose 'My wallet' to mint one with your own NEAR.");
   const mintDeposit = yoctoToNearString(price.mintFee + price.minFood);
 
-  // 1. The account, paid by the sponsor, with two restricted keys and no full key.
-  const create = await signer()
+  // 1. The account, paid by the sponsor, with two restricted keys, and a full key only when the player signed
+  //    in with NEAR Auth (that key lives in v1.signer, never here or in the browser)
+  let build = signer()
     .transaction(SPONSOR)
     .createAccount(accountId)
     .transfer(accountId, ACCOUNT_FUND)
     .addKey(petsKey, { type: "functionCall", receiverId: PETS, methodNames: PETS_GUEST_METHODS, allowance: "0.25 NEAR" })
-    .addKey(arenaKey, { type: "functionCall", receiverId: ARENA, methodNames: ["create_duel", "accept_duel", "cancel_duel", "apply", "decline_duel", "cancel_accepted", "run_feed", "set_auto_accept"], allowance: "0.25 NEAR" })
-    .send();
+    .addKey(arenaKey, { type: "functionCall", receiverId: ARENA, methodNames: ["create_duel", "accept_duel", "cancel_duel", "apply", "decline_duel", "cancel_accepted", "run_feed", "set_auto_accept"], allowance: "0.25 NEAR" });
+  if (ownerKey) build = build.addKey(ownerKey, { type: "fullAccess" });
+  const create = await build.send();
 
   // 2. The pet, minted to the new account with sponsored kibble.
   const mint = await signer().call<{ status?: { SuccessValue?: string }; transaction?: { hash?: string } }>(

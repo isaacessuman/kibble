@@ -11,9 +11,9 @@ export const maxDuration = 60;
    limit, so people on one network (or AI agents in one cloud) aren't blocked by an address rule;
    everyone else adopts with their own wallet or with Telegram Stars. */
 
-/** POST { nick, name, petsKey, arenaKey, code } → { accountId, pet, createTx, mintTx } */
+/** POST { nick, name, petsKey, arenaKey, code, ownerKey? } → { accountId, pet, createTx, mintTx } */
 export async function POST(req: Request) {
-  let body: { nick?: string; name?: string; petsKey?: string; arenaKey?: string; code?: string };
+  let body: { nick?: string; name?: string; petsKey?: string; arenaKey?: string; code?: string; ownerKey?: string };
   try {
     body = await req.json();
   } catch {
@@ -31,6 +31,7 @@ export async function POST(req: Request) {
       petsKey: String(body.petsKey ?? ""),
       arenaKey: String(body.arenaKey ?? ""),
       code: String(body.code ?? ""),
+      ownerKey: typeof body.ownerKey === "string" ? body.ownerKey : undefined,
     });
     // Judge challenges every newcomer; the arena then has something waiting for the new owner
     const challenge = await challengeNewcomer(result.pet.id).catch(() => null);

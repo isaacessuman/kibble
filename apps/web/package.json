@@ -19,6 +19,7 @@
     "check:layout": "node scripts/layout-check.mjs"
   },
   "dependencies": {
+    "@auth0/auth0-spa-js": "2.29.0",
     "@gltf-transform/core": "4.5.1",
     "@gltf-transform/extensions": "4.5.1",
     "@gltf-transform/functions": "4.5.1",

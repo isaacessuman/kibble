@@ -44,6 +44,11 @@ const WALLET_CONNECT = [
   "https://nearrpc.aurora.dev",
   "https://relmn.aurora.dev",
 ];
+/* NEAR Auth (lib/near-auth.ts): the Google or email sign-in and each approval are popups (window.open, which this
+   policy doesn't govern); the page itself only fetches Auth0's token endpoint on that one host. Listed only
+   when the app's client id is set. */
+const NEAR_AUTH_DOMAIN = process.env.NEXT_PUBLIC_NEAR_AUTH_DOMAIN || "login.auth.near.org";
+const NEAR_AUTH = process.env.NEXT_PUBLIC_NEAR_AUTH_CLIENT_ID && /^[a-z0-9.-]+$/.test(NEAR_AUTH_DOMAIN) ? [`https://${NEAR_AUTH_DOMAIN}`] : [];
 /* wallet icons shown by the picker (near-connect renders them in the page) */
 const WALLET_IMG = [
   "https://app.hot-labs.org",
@@ -70,7 +75,7 @@ function policy(nonce: string): string {
     `font-src 'self' data: https://fonts.gstatic.com ${WALLET_FONT_CSS.join(" ")}`,
     `img-src 'self' data: blob: ${WALLET_IMG.join(" ")}`,
     "media-src 'self' blob:",
-    `connect-src 'self' ${[...RPC, ...WALLET_CONNECT].join(" ")}`,
+    `connect-src 'self' ${[...RPC, ...WALLET_CONNECT, ...NEAR_AUTH].join(" ")}`,
     `frame-src 'self' ${WALLET_APP_SCHEMES.join(" ")}`,
     "worker-src 'self' blob:",
     "object-src 'none'",

@@ -32,18 +32,40 @@ const concat = (parts: Uint8Array[]) => {
 
 /** borsh(Transaction) with a single FunctionCall action: what the key signs (as its sha256). */
 export function functionCallTx(t: FunctionCallTx): Uint8Array {
+  return transactionBytes({ ...t, actions: [{ kind: "functionCall", methodName: t.methodName, args: t.args, gas: t.gas, deposit: t.deposit }] });
+}
+
+/** The actions a NEAR Auth (MPC) signed transaction can carry (lib/near-auth.ts): the ones lib/wallet.ts sends. */
+export type TxAction =
+  | { kind: "functionCall"; methodName: string; args: Uint8Array; gas: bigint; deposit: bigint }
+  | { kind: "transfer"; deposit: bigint }
+  | { kind: "addKey"; publicKey: Uint8Array; permission: "fullAccess" | { receiverId: string; methodNames: string[]; allowance: bigint | null } };
+
+export type Tx = Omit<FunctionCallTx, "methodName" | "args" | "gas" | "deposit"> & { actions: TxAction[] };
+
+const action = (a: TxAction): Uint8Array[] => {
+  if (a.kind === "functionCall") return [Uint8Array.of(2), ...str(a.methodName), ...vec(a.args), le(a.gas, 8), le(a.deposit, 16)];
+  if (a.kind === "transfer") return [Uint8Array.of(3), le(a.deposit, 16)];
+  if (a.publicKey.length !== 32) throw new Error("Bad key");
+  const p = a.permission;
+  const permission = p === "fullAccess"
+    ? [Uint8Array.of(1)]
+    : [Uint8Array.of(0), ...(p.allowance === null ? [Uint8Array.of(0)] : [Uint8Array.of(1), le(p.allowance, 16)]), ...str(p.receiverId), u32(p.methodNames.length), ...p.methodNames.flatMap(str)];
+  return [Uint8Array.of(5), Uint8Array.of(0), a.publicKey, le(0n, 8), ...permission];
+};
+
+/** borsh(Transaction), V0: what the key signs (as its sha256). */
+export function transactionBytes(t: Tx): Uint8Array {
   if (t.publicKey.length !== 32 || t.blockHash.length !== 32) throw new Error("Bad key or block hash");
+  if (!t.actions.length) throw new Error("No actions");
   return concat([
     ...str(t.signerId),
     Uint8Array.of(0), t.publicKey, // PublicKey::ED25519
     le(t.nonce, 8),
     ...str(t.receiverId),
     t.blockHash,
-    u32(1), Uint8Array.of(2), // one action: Action::FunctionCall
-    ...str(t.methodName),
-    ...vec(t.args),
-    le(t.gas, 8),
-    le(t.deposit, 16),
+    u32(t.actions.length),
+    ...t.actions.flatMap(action),
   ]);
 }
 
