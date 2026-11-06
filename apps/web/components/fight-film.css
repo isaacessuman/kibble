@@ -36,18 +36,10 @@
 
 .ff-play { position: absolute; left: 50%; bottom: 7%; transform: translateX(-50%); z-index: 4; font: 800 15px system-ui, sans-serif; background: #ffb347; color: #2a1a0a; border: 0; border-radius: 999px; padding: 12px 22px; cursor: pointer; box-shadow: 0 4px 0 #b4600f; }
 
-/* the 2D bout */
-.ff-stage--2d { background: radial-gradient(ellipse at 50% 28%, #4a3760 0%, #221a2d 70%); }
-.ff-arena { position: absolute; left: 8%; right: 8%; bottom: 8%; height: 22%; border-radius: 50%; background: radial-gradient(ellipse at center, #6b5287 0%, #4a3a5c 70%); box-shadow: 0 0 0 3px #ffb347, 0 0 28px rgba(255, 179, 71, 0.55); }
-.ff-pet { position: absolute; bottom: 14%; height: 58%; transition: transform 0.18s ease-out, filter 0.18s; filter: drop-shadow(0 10px 8px rgba(0, 0, 0, 0.35)); }
+/* waiting for the film: the face-off frame (or both designs) and a note */
+.ff-stage--wait { background: radial-gradient(ellipse at 50% 28%, #4a3760 0%, #221a2d 70%); }
+.ff-pet { position: absolute; bottom: 10%; height: 62%; filter: drop-shadow(0 10px 8px rgba(0, 0, 0, 0.35)); }
 .ff-pet--a { left: 14%; }
 .ff-pet--b { right: 14%; transform: scaleX(-1); }
-.ff-pet--a.ff-pet--lunge { transform: translateX(28%) rotate(4deg); }
-.ff-pet--b.ff-pet--lunge { transform: scaleX(-1) translateX(28%) rotate(4deg); }
-.ff-pet--hit { animation: ff-recoil 0.4s ease-out; filter: drop-shadow(0 10px 8px rgba(0, 0, 0, 0.35)) brightness(1.6); }
-.ff-pet--a.ff-pet--guard { transform: scale(0.94) translateX(-4%); }
-.ff-pet--b.ff-pet--guard { transform: scaleX(-1) scale(0.94) translateX(-4%); }
-.ff-pet--a.ff-pet--ko { transform: translate(-10%, 18%) rotate(-88deg); filter: grayscale(0.4); }
-.ff-pet--b.ff-pet--ko { transform: scaleX(-1) translate(-10%, 18%) rotate(-88deg); filter: grayscale(0.4); }
-@keyframes ff-recoil { 0% { translate: 0 0; } 30% { translate: 0 -4%; } 100% { translate: 0 0; } }
-@media (prefers-reduced-motion: reduce) { .ff-stage--hit, .ff-stage--big { animation: none; } }
+.ff-wait { position: absolute; left: 50%; bottom: 7%; transform: translateX(-50%); z-index: 3; display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 10px 16px; border-radius: 14px; background: rgba(20, 14, 28, 0.78); text-align: center; max-width: 86%; font-size: 13px; }
+.ff-wait strong { font-size: 15px; }

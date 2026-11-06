@@ -2,15 +2,15 @@
 /* A combat duel's replay (Isaac, 6 Nov). With a finished fight film (lib/fight-film.ts) it plays the four shots
    back to back with what fighting games use to sell a hit: the health bars from the arena's record, a held frame
    on each impact (hit-stop), a flash and a shake, slow motion into the knockout and the call-outs. Without one
-   (most duels, or a film still rendering) it plays the same record as a 2D bout with the pets' battle designs.
-   Either way the result shown is the chain's; the pictures only show it. */
+   (still rendering) it shows the fight's face-off frame and the result. The result shown is the chain's; the
+   film only shows it. */
 
-import { useEffect, useMemo, useRef, useState } from "react";
-import { CRIT, GUARD, MEND, MISS, BLOCKED, SPECIAL, SPECIAL_NAMES, WAKE, RULE_NAMES, fight, type Fighter, type Step } from "@/lib/fight";
+import { useEffect, useRef, useState } from "react";
+import { RULE_NAMES, type Fighter } from "@/lib/fight";
 import type { Beat } from "@/lib/film-plan";
 import "./fight-film.css";
 
-export type FilmView = { status: string; shots: string[]; beats: Beat[]; maxHp: [number, number] } | null;
+export type FilmView = { status: string; shots: string[]; beats: Beat[]; maxHp: [number, number]; poster?: string } | null;
 export type CombatRecord = { rules: number; seed: string; fighters: [Fighter, Fighter]; knockout: boolean; turns: number; digest: string };
 
 type Tg = { WebApp?: { HapticFeedback?: { impactOccurred: (s: string) => void; notificationOccurred: (s: string) => void } } };
@@ -62,9 +62,9 @@ export function CombatReplay({ record, film, names, winner }: { record: CombatRe
     <section className="ff">
       <div className="ff-meta">
         <span className="sp-label">{RULE_NAMES[record.rules] ?? "Open"} rules · fought on NEAR</span>
-        <span className="ff-note">{ready ? "Fight film of the arena's fight" : film && film.status !== "failed" ? "Fight film rendering… here is the fight in the meantime" : "The arena's fight, move by move"}</span>
+        <span className="ff-note">{ready ? "Fight film of the arena's fight" : film && film.status !== "failed" ? "Fight film rendering" : "The arena's result"}</span>
       </div>
-      {ready ? <FilmPlayer film={film!} names={names} /> : <Bout2D record={record} names={names} />}
+      {ready ? <FilmPlayer film={film!} names={names} /> : <Waiting film={film} record={record} names={names} />}
       <p className="ff-proof">
         {names[winner === "a" ? 0 : 1]} won{record.knockout ? ` by knockout in ${record.turns} turns` : ` on health left after ${record.turns} turns`}. The result is the arena contract&apos;s:
         anyone can replay this fight from its seed <code>{record.seed.slice(0, 12)}…</code> (digest <code>{record.digest}</code>).
@@ -136,41 +136,21 @@ function FilmPlayer({ film, names }: { film: NonNullable<FilmView>; names: [stri
   );
 }
 
-const MOVE = ["Strike", "Heavy blow", "Guard", "Special", "Mend", "Wakes up", "Combo"];
-
-/** The fight as a 2D bout: the arena's record, step by step, with both pets' battle designs. */
-function Bout2D({ record, names }: { record: CombatRecord; names: [string, string] }) {
-  const bout = useMemo(() => fight(record.fighters[0], record.fighters[1], record.seed, record.rules), [record]);
-  const [k, setK] = useState(-1);
-  const [playing, setPlaying] = useState(false);
-  const steps = bout.steps;
-  const s: Step | null = k >= 0 && k < steps.length ? steps[k] : null;
-  const hp: [number, number] = k < 0 ? bout.max_hp : steps[Math.min(k, steps.length - 1)].hp;
-  const trail = useTrail(hp);
-  const done = k >= steps.length;
-  useEffect(() => {
-    if (!playing) return;
-    if (k >= steps.length) { setPlaying(false); return; }
-    const st = k >= 0 ? steps[k] : null;
-    if (st && st.dmg > 0) { thump(st.outcome === CRIT || st.mv === SPECIAL ? 1.2 : 0.7); buzz(st.outcome === CRIT || st.mv === SPECIAL ? "big" : "hit"); }
-    if (k === steps.length - 1 && bout.knockout) setTimeout(() => buzz("ko"), 400);
-    const id = setTimeout(() => setK((x) => x + 1), k < 0 ? 700 : st && (st.outcome === CRIT || st.mv === SPECIAL) ? 1300 : 950);
-    return () => clearTimeout(id);
-  }, [k, playing, steps, bout.knockout]);
-  const label = s ? (s.mv === SPECIAL ? `${SPECIAL_NAMES[record.fighters[s.actor].rare] ?? "Special"}!` : s.mv === WAKE ? "Wakes up" : MOVE[s.mv]) : "";
-  const hitSide = s && s.dmg > 0 ? 1 - s.actor : -1;
-  const loser = 1 - bout.winner;
+/** Before the film is ready (or if none could be made): the fight's face-off frame, or both pets' battle designs, and
+    the result in words. No stand-in animation: the film is the replay (Isaac, 6 Nov). */
+function Waiting({ film, record, names }: { film: FilmView; record: CombatRecord; names: [string, string] }) {
+  const rendering = !!film && film.status !== "failed";
   return (
-    <div className="ff-stage ff-stage--2d">
-      <div className="ff-arena" />
-      {[0, 1].map((i) => (
-        <img key={i} alt={names[i]} src={`/pets/battle/${/^[a-z]+$/.test(record.fighters[i].species) ? record.fighters[i].species : "blob"}.webp`}
-          className={`ff-pet ff-pet--${i ? "b" : "a"} ${s?.actor === i && s.mv !== GUARD && s.mv !== MEND && s.mv !== WAKE ? "ff-pet--lunge" : ""} ${hitSide === i ? "ff-pet--hit" : ""} ${s?.actor === i && s.mv === GUARD ? "ff-pet--guard" : ""} ${done && bout.knockout && loser === i ? "ff-pet--ko" : ""}`} />
-      ))}
-      <Hud names={names} hp={hp} max={bout.max_hp} trail={trail} />
-      {s && <div key={k} className={`ff-call ${s.outcome === CRIT || s.mv === SPECIAL ? "" : "ff-call--small"}`}>{s.outcome === MISS ? `${label} · missed` : s.outcome === BLOCKED ? `${label} · blocked` : s.outcome === CRIT ? `CRITICAL! ${s.dmg}` : s.dmg ? `${label} · ${s.dmg}` : label}</div>}
-      {done && <div className="ff-call ff-call--ko">{bout.knockout ? "K.O.!" : "TIME!"}</div>}
-      {!playing && <button className="ff-play" onClick={() => { setK(-1); setPlaying(true); }}>{done ? "↻ Watch again" : "▶ Watch the fight"}</button>}
+    <div className="ff-stage ff-stage--wait">
+      {film?.poster ? <img className="ff-video" alt={`${names[0]} vs ${names[1]}`} src={film.poster} />
+        : [0, 1].map((i) => (
+          <img key={i} alt={names[i]} className={`ff-pet ff-pet--${i ? "b" : "a"}`}
+            src={`/pets/battle/${/^[a-z]+$/.test(record.fighters[i].species) ? record.fighters[i].species : "blob"}.webp`} />
+        ))}
+      <div className="ff-wait">
+        <strong>{rendering ? "Fight film rendering" : "No film for this fight"}</strong>
+        <span>{rendering ? "It's made from the arena's fight and is ready about 15 minutes after the bell. Come back in a bit." : "The result below is the arena's."}</span>
+      </div>
     </div>
   );
 }

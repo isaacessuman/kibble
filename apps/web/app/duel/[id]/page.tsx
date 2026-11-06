@@ -58,7 +58,7 @@ export default async function DuelPage({ params }: { params: Promise<{ id: strin
   const drawCheck = transcript?.signed?.draw ? await checkDraw(duelId, transcript).catch(() => null) : null;
   // a combat duel's fight film, once rendered (lib/fight-film.ts); only what the player needs goes to the page
   const f = transcript?.fight ? await readFilm(duelId).catch(() => null) : null;
-  const film: FilmView = f ? { status: f.status, shots: f.shots.map((s) => s.url ?? "").filter(Boolean), beats: f.plan.beats, maxHp: f.plan.maxHp } : null;
+  const film: FilmView = f ? { status: f.status, shots: f.shots.map((s) => s.url ?? "").filter(Boolean), beats: f.plan.beats, maxHp: f.plan.maxHp, poster: f.frames[0]?.url } : null;
   return (
     <>
       <Nav active="Arena" />

@@ -1,10 +1,10 @@
 import "server-only";
-/* Fight films (Isaac, 6 Nov): one featured combat duel a day gets a cinematic replay. After the arena fights it,
+/* Fight films (Isaac, 6 Nov): every combat duel gets a cinematic replay (up to FILMS_PER_DAY a UTC day). After the arena fights it,
    the duel's record is planned into five key frames and four shots (lib/film-plan.ts); the frames are drawn by
    Meshy's image model from each pet's battle design (public/pets/battle), the shots by Kling 3.0 Pro on the
    Higgsfield API (each shot starts on one frame and ends on the next), and every file is copied into our own
    storage. The duel page plays the shots with the HUD, hit-stops and call-outs (components/fight-film.tsx).
-   The record alone decides the duel; a film only shows it, and a duel without one shows the 2D replay.
+   The record alone decides the duel; a film only shows it.
 
    A film is a small state machine in the store (`film-<duel>`), advanced one step per call of `filmStep` (the
    duel clock, every two minutes): no request waits on a render. Off unless FIGHT_FILMS=1 and both keys are set;
@@ -21,7 +21,8 @@ const HIGGS = "https://api.higgsfield.ai";
 const KLING = "kling-video/v3.0/pro/image-to-video";
 const BUCKET = "films";
 const TRIES = 2;
-export const FILMS_PER_DAY = Number(process.env.FILMS_PER_DAY ?? 1);
+// about $1.70 of Higgsfield per film: 3 a day keeps 11–20 Nov inside the $45 funded (Isaac, 6 Nov)
+export const FILMS_PER_DAY = Number(process.env.FILMS_PER_DAY ?? 3);
 
 export type Film = {
   duelId: number;
@@ -108,12 +109,14 @@ async function keep(url: string, name: string, type: string): Promise<string> {
     site may not have it yet), else its public address. */
 async function designRef(species: string): Promise<string> {
   const safe = /^[a-z]+$/.test(species) ? species : "blob";
-  try {
-    const b = await readFile(join(process.cwd(), "public", "pets", "battle", `${safe}.webp`));
-    return `data:image/webp;base64,${b.toString("base64")}`;
-  } catch {
-    return `${site()}/pets/battle/${safe}.webp`;
+  // the app's folder or the repo's (next start may run from either)
+  for (const dir of [process.cwd(), join(process.cwd(), "apps", "web")]) {
+    try {
+      const b = await readFile(join(dir, "public", "pets", "battle", `${safe}.webp`));
+      return `data:image/webp;base64,${b.toString("base64")}`;
+    } catch { /* try the next */ }
   }
+  return `${site()}/pets/battle/${safe}.webp`;
 }
 const site = () => (process.env.URL ?? process.env.NEXT_PUBLIC_SITE_URL ?? "https://playkibble.com").replace(/\/$/, "");
 
