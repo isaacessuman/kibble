@@ -26,6 +26,13 @@ const yoctoToNear = (y: string) => Number(BigInt(y) / 1_000_000_000_000_000_000n
 const fmtNear = (n: number) => n.toFixed(4).replace(/\.?0+$/, "");
 const usd = (near: number) => `$${(near * nearUsd()).toFixed(2)}`;
 const BRIEF_FOLD = 180;
+/** A dollar figure at the browser's live NEAR price, drawn after the page mounts: the server's fallback price ($5)
+    was kept by hydration and showed every bounty a third too high (7 Nov scan). */
+function Usd({ near }: { near: number }) {
+  const [rate, setRate] = useState<number | null>(null);
+  useEffect(() => setRate(nearUsd()), []);
+  return <>{rate === null ? "…" : `$${(near * rate).toFixed(2)}`}</>;
+}
 type Msg = { tone: "warn" | "money" | "chain"; text: string };
 
 export function JobsClient({ jobs, pets }: { jobs: JobCard[]; pets: Pet[] }) {
@@ -236,7 +243,7 @@ export function JobsClient({ jobs, pets }: { jobs: JobCard[]; pets: Pet[] }) {
                     </div>
                     <div className="jb-job__side">
                       {/* the price reaches the client on the html tag, so the dollar figure may differ from the server's */}
-                      <span className="num-lg" style={{ color: "var(--mint)" }} suppressHydrationWarning>${yoctoToUsd(job.bounty).toFixed(2)}</span>
+                      <span className="num-lg" style={{ color: "var(--mint)" }}><Usd near={yoctoToNear(job.bounty)} /></span>
                       <span className="small muted">{fmtNear(yoctoToNear(job.bounty))} NEAR bounty</span>
                       {job.status === "open" && !poster && applied.length > 0 && <Badge>{applied.map((p) => p.name).join(", ")} applied</Badge>}
                       {job.status === "open" && !poster && candidates.map((p) => <Button key={p.id} size="sm" onClick={() => apply(job.id, p)} disabled={busy !== null}>Send {p.name}</Button>)}
@@ -339,7 +346,7 @@ export function JobsClient({ jobs, pets }: { jobs: JobCard[]; pets: Pet[] }) {
               <div className="jb-bill__row"><span className="small muted">To the pet&apos;s bowl when you accept ({100 - JOB_FEE_PERCENT}%)</span><span className="num muted">{fmtNear(cost.toPet)} NEAR</span></div>
               <div className="jb-bill__row"><span className="small muted">Job fee to the arena when you accept ({JOB_FEE_PERCENT}%)</span><span className="num muted">{fmtNear(cost.fee)} NEAR</span></div>
               {POST_FEE > 0 && <div className="jb-bill__row"><span className="small muted">Storage for the job, kept by the arena</span><span className="num muted">{fmtNear(POST_FEE)} NEAR</span></div>}
-              <div className="jb-bill__row jb-bill__row--total"><span className="small" suppressHydrationWarning>Total, about {usd(cost.bounty + POST_FEE)}</span><span className="num">{fmtNear(cost.bounty + POST_FEE)} NEAR</span></div>
+              <div className="jb-bill__row jb-bill__row--total"><span className="small">Total, about <Usd near={cost.bounty + POST_FEE} /></span><span className="num">{fmtNear(cost.bounty + POST_FEE)} NEAR</span></div>
               <span className="small muted">Nothing moves until you rate the work. Send it back twice, or cancel an open job, and the whole bounty comes back to you{POST_FEE > 0 ? " (the storage fee stays with the arena)" : ""}.</span>
             </div>
 

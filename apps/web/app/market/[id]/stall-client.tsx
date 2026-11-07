@@ -194,7 +194,7 @@ export function StallClient({ pet, book, savings, toBowl = "0", marketApproved =
           <div style={{ display: "grid", gridTemplateColumns: "repeat(3, minmax(0, 1fr))", gap: 12 }}>
             <div className="ms-card" style={{ padding: 16, borderRadius: 20 }}><span className="label muted">Bowl</span><div className="ms-num" style={{ fontSize: 22 }}>{fmt(near(BigInt(book) - BigInt(savings)))}</div></div>
             <div className="ms-card" style={{ padding: 16, borderRadius: 20 }}><span className="label muted">Savings jar</span><div className="ms-num" style={{ fontSize: 22 }}>{fmt(near(savings))}</div></div>
-            <div className="ms-card" style={{ padding: 16, borderRadius: 20 }}><span className="label muted">Record</span><div className="ms-num" style={{ fontSize: 22 }}>{pet.duelWins + pet.duelLosses > 0 ? `${pet.duelWins}–${pet.duelLosses}` : "No duels"}</div></div>
+            <div className="ms-card" style={{ padding: 16, borderRadius: 20 }}><span className="label muted">Staked record</span><div className="ms-num" style={{ fontSize: 22 }}>{pet.duelWins + pet.duelLosses > 0 ? `${pet.duelWins}–${pet.duelLosses}` : "No duels"}</div></div>
           </div>
           <AboutPet pet={pet} past={past} skill={skill} />
           <div className="ms-card" style={{ display: "flex", flexDirection: "column", gap: 4 }}>
@@ -366,7 +366,7 @@ function AboutPet({ pet, past, skill }: { pet: Pet; past: PetHistory | null; ski
         {tier.name}: {tier.model}
         <br /><span className="small muted">{thoughtNear(pet.level)} NEAR a thought from its bowl, at most {dailyCapNear(pet.level).toFixed(2)} NEAR a day</span>
       </Row>
-      <Row k="Duels">{duels === 0 ? "None won or lost yet" : <>{pet.duelWins} won, {pet.duelLosses} lost <span className="small muted">({Math.round((pet.duelWins / duels) * 100)}% wins; draws not counted)</span></>}</Row>
+      <Row k="Staked duels">{duels === 0 ? "None won or lost yet" : <>{pet.duelWins} won, {pet.duelLosses} lost <span className="small muted">({Math.round((pet.duelWins / duels) * 100)}% wins; draws not counted)</span></>}</Row>
       {skill && (
         <>
           <Row k="Rating">

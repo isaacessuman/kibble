@@ -324,7 +324,7 @@ function Contracts() {
           const cmd = `git clone https://github.com/isaacessuman/kibble && cd kibble && git checkout ${r.commit} && cd contracts/${dir(r.account)} && cargo near build reproducible-wasm`;
           return (
             <li key={r.account} className="pv-row--code">
-              <div><b>{r.account}</b><span>{r.release}</span></div>
+              <div style={{ minWidth: 0 }}><b>{r.account}</b><span style={{ overflowWrap: "anywhere" }}>{r.release}</span></div>
               <div className="pv-facts">
                 <div className="pv-fact"><span className="pv-k">code hash on chain</span><span className="pv-v">{r.on_chain ?? "couldn't read"}</span></div>
                 <div className="pv-fact"><span className="pv-k">recorded build</span><span className="pv-v">{r.recorded}</span></div>

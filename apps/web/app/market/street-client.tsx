@@ -140,7 +140,7 @@ export function StreetClient({ pets, live, wanted }: { pets: StallPet[]; live: b
                   {r.rare !== "none" && <span className="ms-tag ms-tag--gold ms-stall__badge">{cap(r.rare)}</span>}
                 </div>
                 <div className="ms-stall__name"><b>{r.name}</b><span className="label muted">{cap(r.species)} · Lv {r.level}</span></div>
-                <span className="ms-stall__line">{(() => { const x = r.shown ?? { wins: r.wins, losses: r.losses, draws: 0 }; return x.wins + x.losses + x.draws > 0 ? `${x.wins} ${x.wins === 1 ? "win" : "wins"}, ${x.losses} ${x.losses === 1 ? "loss" : "losses"}${x.draws ? `, ${x.draws} ${x.draws === 1 ? "draw" : "draws"}` : ""}` : "No duels yet"; })()} · {r.ageDays} days · <span className="ms-num">{fmt(r.bookN)}</span> NEAR inside</span>
+                <span className="ms-stall__line">{(() => { const x = r.shown ?? { wins: r.wins, losses: r.losses, draws: 0 }; return x.wins + x.losses + x.draws > 0 ? `${r.shown ? "all duels: " : "staked duels: "}${x.wins} ${x.wins === 1 ? "win" : "wins"}, ${x.losses} ${x.losses === 1 ? "loss" : "losses"}${x.draws ? `, ${x.draws} ${x.draws === 1 ? "draw" : "draws"}` : ""}` : "No duels yet"; })()} · {r.ageDays} days · <span className="ms-num">{fmt(r.bookN)}</span> NEAR inside</span>
                 <span className="ms-stall__status"><span>{status}</span><span className={`ms-tag ${r.mult !== null && r.mult < 1 ? "ms-tag--mint" : ""}`}>{pill}</span></span>
               </a>
             );

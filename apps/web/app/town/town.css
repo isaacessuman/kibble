@@ -153,7 +153,8 @@
 @media (max-width:480px){
   /* the clock sits under the tools so the two never collide */
   .tw-clock{top:62px}
-  .tw-tools{flex-wrap:nowrap;overflow-x:auto;max-width:calc(100% - 20px);scrollbar-width:none}
+  /* flex-end with an overflow cut the first pills off the left, out of reach (7 Nov scan): start them at the left */
+  .tw-tools{flex-wrap:nowrap;overflow-x:auto;max-width:calc(100% - 20px);scrollbar-width:none;justify-content:flex-start;left:10px}
   .tw-tools::-webkit-scrollbar{display:none}
 }
 .tw--big .tw-frame{max-height:calc(100vh - 110px);place-items:start}

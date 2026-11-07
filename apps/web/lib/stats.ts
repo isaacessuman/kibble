@@ -212,7 +212,7 @@ export async function computeStats(now = Date.now()): Promise<Stats> {
     oddsActivity(),
     view<string>(PETS, "treasury_balance").catch(() => null),
     view<string>("arena.kibble.near", "fees_balance").catch(() => null),
-    view<{ pool: string; treasury: string }>(ODDS, "book").catch(() => null),
+    view<{ pool: string; treasury: string; reserved: string }>(ODDS, "book").catch(() => null),
     view<{ fees: string; sales: number; volume: string }>("market.kibble.near", "stats").catch(() => null),
     storageOf(PETS),
   ]);
@@ -283,7 +283,7 @@ export async function computeStats(now = Date.now()): Promise<Stats> {
   const treasuries: Treasury[] = [
     { account: "pets.kibble.near", label: "Pets", held: petsTreasury ? toNear(petsTreasury) : NaN, filled: "mint fees, 2% of every meal, every thought's price, 5% of every duel's pot, looks, breeding's cut, the savings fee", spent: "Sunday prizes and treasury awards, withdrawals by kibble.near", extra: acct ? `plus ${(acct / 100_000).toFixed(2)} NEAR locked for the pets' storage (it comes back if data is deleted)` : undefined },
     { account: "arena.kibble.near", label: "Arena", held: arenaFees ? toNear(arenaFees) : NaN, filled: "10% of the old jobs board's bounties, a cut of errand tips, and 5% of sales on the arena's old fixed-price listings", spent: "withdrawals by kibble.near" },
-    { account: ODDS, label: "Kibble Odds", held: book ? toNear(book.treasury) : NaN, filled: "Kibble's share of trading fees (half the house half)", spent: "referral rewards, withdrawals by kibble.near", extra: book ? `the backers' pool, not Kibble's: ${toNear(book.pool).toFixed(2)} NEAR` : undefined },
+    { account: ODDS, label: "Kibble Odds", held: book ? toNear(book.treasury) : NaN, filled: "Kibble's share of trading fees (half the house half)", spent: "referral rewards, withdrawals by kibble.near", extra: book ? `the backers' pool, not Kibble's: ${(toNear(book.pool) + toNear(book.reserved)).toFixed(2)} NEAR, ${toNear(book.reserved).toFixed(2)} of it set aside for open markets` : undefined },
     { account: "market.kibble.near", label: "Market", held: market ? toNear(market.fees) : NaN, filled: "5% of a sale's price above the kibble inside (at least 1%)", spent: "withdrawals by kibble.near", extra: market ? `${market.sales} sale${market.sales === 1 ? "" : "s"}, ${toNear(market.volume).toFixed(2)} NEAR in all` : undefined },
   ];
 

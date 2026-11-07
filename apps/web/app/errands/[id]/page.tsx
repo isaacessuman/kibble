@@ -48,7 +48,7 @@ export default async function HiredErrand({ params }: { params: Promise<{ id: st
           <div className="er-card">
             <h2 className="display-sm">{f ? (sitter ? "The sitter and the pet" : "The pet") : "The pet"}</h2>
             <div className="row" style={{ gap: 18, alignItems: "flex-end" }}>
-              {sitter && <div className="stack" style={{ alignItems: "center", gap: 4 }}>{/* eslint-disable-next-line @next/next/no-img-element */}<img src={roomArt(sitter)} alt="" width={120} height={120} style={{ objectFit: "contain" }} /><b>{sitter.name}</b><span className="small muted">sitter · L{sitter.level} · {sitter.jobsDone} jobs{sitter.rating ? ` · ${sitter.rating} rating` : ""}</span></div>}
+              {sitter && <div className="stack" style={{ alignItems: "center", gap: 4 }}>{/* eslint-disable-next-line @next/next/no-img-element */}<img src={roomArt(sitter)} alt="" width={120} height={120} style={{ objectFit: "contain" }} /><b>{sitter.name}</b><span className="small muted">sitter · L{sitter.level} · {sitter.jobsDone} {sitter.jobsDone === 1 ? "job" : "jobs"}{sitter.rating ? ` · ${sitter.rating} rating` : ""}</span></div>}
               {target && <div className="stack" style={{ alignItems: "center", gap: 4 }}>{/* eslint-disable-next-line @next/next/no-img-element */}<img src={roomArt(target)} alt="" width={120} height={120} style={{ objectFit: "contain" }} /><b>{target.name}</b><span className="small muted">{target.mood} · bowl {fmt(target.balanceUsd)} USD</span></div>}
               {!sitter && !f && <span className="small muted">Nobody took this one yet.</span>}
             </div>

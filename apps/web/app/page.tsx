@@ -223,7 +223,7 @@ export default async function Landing() {
             </a>
             <a className="kb-square__card kb-square__card--lawn kb-lift" href="/town">
               <span className="kb-dot" aria-hidden="true" />
-              <span style={{ fontWeight: 800 }}>{pets.length} pets on the lawn · {pets.filter((p) => p.mood !== "content").length} hungry</span>
+              <span style={{ fontWeight: 800 }}>{pets.length} pets on the lawn · {pets.filter((p) => p.mood === "hungry").length} hungry</span>
             </a>
           </div>
           <div className="stack kb-rv" style={{ gap: 12 }}>
