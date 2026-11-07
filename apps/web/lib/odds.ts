@@ -368,8 +368,8 @@ export const poolExposure = () => cached("odds:exposure", 30_000, async (): Prom
     const s = u?.market ?? null;
     const signedRiddle = !!s && (!!s.pet_answer || (s.riddle_judges ?? []).some(Boolean));
     const [checked, how] =
-      // the arena's result is proposed like any other and not marked checked (settle_from_duel)
-      m.kind.kind === "duel" ? [false, "the arena's result"]
+      // the arena's result, marked checked on markets from upgrade 7 (#10, settle_from_duel's mark_checked)
+      m.kind.kind === "duel" ? [Number(m.id) >= 10, "the arena's result"]
       // every riddle needs the referee's signed verdict (resolve_riddle refuses the brain's word); before
       // upgrade 10 the pet's reply inside it was relayed by the odds brain
       : m.kind.kind === "riddle" ? [true, signedRiddle ? "signed answers and judges" : "the referee's signed verdict"]

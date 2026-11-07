@@ -63,8 +63,14 @@ fn duel_market(c: &mut Contract, b: u128) -> u64 {
 /// What the market just opened in this context paid out of the treasury and pool for its storage (5 Nov):
 /// ctx() starts each context's storage counter at the builder's default, and a create call writes nothing
 /// before open_market, so everything written since is the market's.
+/// What one market opened in this context paid for storage: the bytes it wrote, and the bytes it will write
+/// later, reserved at the open (`POST_OPEN_BYTES`, 7 Nov).
 fn storage_just_paid() -> u128 {
-    (env::storage_usage() - VMContextBuilder::new().build().storage_usage) as u128 * env::storage_byte_cost().as_yoctonear()
+    (env::storage_usage() - VMContextBuilder::new().build().storage_usage + crate::POST_OPEN_BYTES) as u128 * env::storage_byte_cost().as_yoctonear()
+}
+/// The storage reserved at each open for the market's later writes.
+fn post_open_cost() -> u128 {
+    crate::POST_OPEN_BYTES as u128 * env::storage_byte_cost().as_yoctonear()
 }
 
 fn buy(c: &mut Contract, who: AccountId, id: u64, outcome: u8, near: u128, ts: u64) -> PositionView {
@@ -4020,7 +4026,8 @@ fn nov5_solvency_holds_however_many_markets_open() {
         // one context throughout, so the storage counter keeps every market's bytes
         c.create_tournament_market(format!("N{k}"), vec!["1".into(), "2".into()], U64(T0 + 2 * HOUR), U128(NEAR / 10), None, None, None, None, None, None);
         let (owed, have) = c.solvency();
-        assert_eq!(have.0 - owed.0, margin, "market {k}: the storage came out of what is owed, not out of the margin");
+        // the margin grows by each market's reserve for its later writes: NEAR kept on the account for them
+        assert_eq!(have.0 - owed.0, margin + (k + 1) as u128 * post_open_cost(), "market {k}: the storage came out of what is owed, not out of the margin");
     }
     let paid = owed0 - c.owed_total();
     assert!(paid > 10 * margin, "the markets' storage ({paid} yocto) would have eaten the margin ten times over");

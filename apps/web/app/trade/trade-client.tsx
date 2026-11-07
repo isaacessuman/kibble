@@ -267,10 +267,13 @@ function Standings({ m, pets, info, hist, onOpen }: { m: Market; pets: Record<st
         ))}
         {!shown.length && <p className="kt-note">{tab === "up" ? "Nobody has climbed this week yet." : "Nobody has slid this week."}</p>}
       </div>
-      <div className="kt-panel kt-how"><b>How a season pays</b><span>Each price is the market’s chance that the pet finishes the season with the most Sunday-tournament points: 1 for playing, 1 for each match won, 1 more for the title. Every season pet plays every Sunday, with no owner whispers; each match is signed and committed on chain, and the contract keeps the table. Ties go to more titles, more matches won, the higher level when the season opened, then the older pet. At the end the top pet’s shares pay 1 NEAR each; if no pet scores or a Sunday ends void, everyone is refunded.</span></div>
+      <div className="kt-panel kt-how"><b>How a season pays</b><span>Each price is the market’s chance that the pet finishes the season with the most Sunday-tournament points: 1 for playing, 1 for each match won, 1 more for the title. Every season pet plays every Sunday, with no owner whispers; each Sunday's matches are signed and committed on chain, and the season's result is the odds brain's proposal from them, which anyone can dispute. Ties go to more titles, more matches won, the higher level when the season opened, then the older pet. At the end the top pet’s shares pay 1 NEAR each; if no pet scores or a Sunday ends void, everyone is refunded.</span></div>
     </>
   );
 }
+
+/** One decimal with its sign, and no "-0.0" for a change that rounds to nothing (7 Nov scan). */
+const signed1 = (x: number) => { const t = x.toFixed(1); return t === "-0.0" || t === "0.0" ? "0.0" : x > 0 ? `+${t}` : t; };
 
 export function TradeClient() {
   const params = useSearchParams();
@@ -401,7 +404,7 @@ export function TradeClient() {
       <div className="kt-panel kt-ticker">
         <span className="kt-pair">{pet && <img src={pet.art} alt="" width={30} height={30} />}<span><b>{sym(pet, m.outcomes[o], seasonOf(m))}/NEAR</b><em>{title(m, pets)} · ends {new Date(ms(m.close_at)).toUTCString().slice(5, 11)}{pet ? <> · <PetLink id={m.outcomes[o]} pets={pets} m={m}>About {pet.name}</PetLink></> : null}</em></span></span>
         <span className="kt-big"><b className={chg >= 0 ? "is-up" : "is-dn"}>{now.toFixed(3)}</b><em>{Math.round(now * 100)}% chance to top the season</em></span>
-        {[["24h change", cut ? na : `${ch24 >= 0 ? "+" : ""}${ch24.toFixed(1)} pts · ${ch24pct >= 0 ? "+" : ""}${ch24pct.toFixed(1)}%`, cut ? "" : ch24 >= 0 ? "is-up" : "is-dn"], ["24h high", cut ? na : hi24.toFixed(3), ""], ["24h low", cut ? na : lo24.toFixed(3), ""], ["24h vol (shares · NEAR)", cut ? na : `${nearFmt(sh24)} · ${nearFmt(vol24)}`, ""], ["24h trades", cut ? na : String(own24.length), ""], ["Season change", `${chg >= 0 ? "+" : ""}${chg.toFixed(1)} pts`, chg >= 0 ? "is-up" : "is-dn"], ["Season high · low", `${hi.toFixed(3)} · ${lo.toFixed(3)}`, ""], ["Points", String(st?.points ?? 0), ""], ["Closes", m.open ? `in ${left(m.close_at)}` : "closed", ""]].map(([k, v, c]) => <span key={k} className="kt-stat"><em>{k}</em><b className={c}>{v}</b></span>)}
+        {[["24h change", cut ? na : `${signed1(ch24)} pts · ${signed1(ch24pct)}%`, cut || Math.abs(ch24) < 0.05 ? "" : ch24 > 0 ? "is-up" : "is-dn"], ["24h high", cut ? na : hi24.toFixed(3), ""], ["24h low", cut ? na : lo24.toFixed(3), ""], ["24h vol (shares · NEAR)", cut ? na : `${nearFmt(sh24)} · ${nearFmt(vol24)}`, ""], ["24h trades", cut ? na : String(own24.length), ""], ["Season change", `${chg >= 0 ? "+" : ""}${chg.toFixed(1)} pts`, chg >= 0 ? "is-up" : "is-dn"], ["Season high · low", `${hi.toFixed(3)} · ${lo.toFixed(3)}`, ""], ["Points", String(st?.points ?? 0), ""], ["Closes", m.open ? `in ${left(m.close_at)}` : "closed", ""]].map(([k, v, c]) => <span key={k} className="kt-stat"><em>{k}</em><b className={c}>{v}</b></span>)}
         <span className="kt-stat kt-rolling"><em>24h is rolling, times UTC</em><button type="button" className="kt-link" onClick={() => setPalette(palette.up === "#2ebd85" ? "cvd" : "classic")}>{palette.up === "#2ebd85" ? "Colour-blind colours" : "Green/red colours"}</button></span>
       </div>
       <div className="kt-main">

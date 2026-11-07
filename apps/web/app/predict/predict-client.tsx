@@ -198,6 +198,8 @@ export function PredictClient() {
     window.scrollTo({ top: 0 });
   };
   const { data: md, reload: reloadM } = useMarket(sel);
+  // a season market lives on the trading page: a link to it here goes there (7 Nov scan)
+  useEffect(() => { if (md?.market?.kind.kind === "season") window.location.replace(`/trade?m=${md.market.id}`); }, [md]);
   const m = md?.market ?? (data?.markets ?? []).find((x) => x.id === sel);
   const pick = m && pickRaw < m.outcomes.length ? pickRaw : 0; // a link can name an outcome the market doesn't have
   const hist = useHistory(m, md?.trades ?? []);
@@ -293,7 +295,7 @@ export function PredictClient() {
           <ProposalCard m={m} pets={pets} onDone={done} />
           <NotesCard notes={md?.notes ?? []} />
           {reveal?.proof && <VerifyCard m={m} r={reveal} notes={md?.notes ?? []} />}
-          {reveal && <RevealCard r={reveal} sealed={m.sealed} onChain={m.sealed_hash} marketId={m.id} />}
+          {reveal && <RevealCard r={reveal} sealed={m.sealed} onChain={m.sealed_hash} marketId={m.id} duelId={m.kind.kind === "duel" ? m.kind.duel_id : undefined} />}
           <Rules m={m} pets={pets} />
           {rec.length > 0 && <div className="ko-card ko-rules"><span className="ko-lbl">{s?.name ?? "This pet"}’s riddles of the day</span><span className="ko-rec">{rec.map((r) => <button key={r.id} type="button" className={r.cracked ? "is-ok" : "is-miss"} onClick={() => open(r.id)}>{r.day.slice(5)} · {r.cracked ? "cracked" : "missed"}</button>)}</span></div>}
           <Activity m={m} trades={md?.trades ?? []} pets={pets} />

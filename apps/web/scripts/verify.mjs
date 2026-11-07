@@ -121,8 +121,14 @@ async function solvency() {
 }
 
 async function markets() {
-  const list = await view(ODDS, "markets", { from_index: 0, limit: 60, open_only: false });
-  return list;
+  // every market, a page of 50 at a time (7 Nov scan: one page of 60 would soon miss the newest)
+  const all = [];
+  for (let from = 0; ; from += 50) {
+    const page = await view(ODDS, "markets", { from_index: from, limit: 50, open_only: false });
+    all.push(...page);
+    if (page.length < 50) break;
+  }
+  return all;
 }
 
 async function riddleVerdicts(list) {

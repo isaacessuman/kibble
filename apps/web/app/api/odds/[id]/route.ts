@@ -49,8 +49,10 @@ export async function GET(_: Request, { params }: { params: Promise<{ id: string
       const hash = d ? (salted ? riddleSeal3(salted.r, salted.salt) : riddleSeal(d.riddle)) : "";
       if (d) reveal = {
         id: d.riddle.id, text: d.riddle.text, answer: d.riddle.answer,
-        replies: [{ label: d.pets.a.name, text: shownAnswer(d.answers.a), right: d.referee.winner === "a" }, { label: d.pets.b.name, text: shownAnswer(d.answers.b), right: d.referee.winner === "b" }],
-        verdict: d.referee.reason, hash, preimage: salted ? riddlePreimage3(salted.r, salted.salt) : undefined, recomputed: hash === m.sealed_hash,
+        // the sealed riddle is round 1's: its answers are marked by round 1's ruling, not by the duel's result (7 Nov
+        // scan: a duel won in round 2 marked the round-1 answers ✕); the rounds after it are told in the verdict
+        replies: [{ label: d.pets.a.name, text: shownAnswer(d.answers.a), right: d.rounds?.[0]?.correct?.a ?? d.referee.winner === "a" }, { label: d.pets.b.name, text: shownAnswer(d.answers.b), right: d.rounds?.[0]?.correct?.b ?? d.referee.winner === "b" }],
+        verdict: (d.rounds?.length ?? 0) > 1 ? `Round 1 of ${d.estimate ? 4 : d.rounds!.length}, the riddle sealed with this market. ${d.referee.reason} Every round: /duel/${m.kind.duel_id}.` : d.referee.reason, hash, preimage: salted ? riddlePreimage3(salted.r, salted.salt) : undefined, recomputed: hash === m.sealed_hash,
         draw: d.signed?.draw ? { seed: d.signed.draw.seed, index: d.signed.draw.index, size: d.signed.draw.size, root: d.signed.draw.root } : undefined,
       };
     }

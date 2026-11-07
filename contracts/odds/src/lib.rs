@@ -346,6 +346,9 @@ fn set_closed_owed(v: u128) {
     m.flush();
 }
 
+/// The storage a market writes after it opens, reserved when it opens (`pay_market_storage`).
+pub(crate) const POST_OPEN_BYTES: u64 = 1_500;
+
 /// While a Sunday tournament is played (Sunday 10:00 UTC to midnight), when that pause ends: a season
 /// market doesn't trade then, so nobody can buy on a match result before its price can move (audit 28 Oct).
 pub(crate) fn sunday_play_ends(now: u64) -> Option<u64> {
@@ -1195,7 +1198,10 @@ impl Contract {
     fn pay_market_storage(&mut self, opened: Opened) -> U64 {
         // the market map holds its new entry in memory until flushed: write it now, so it is counted
         self.markets.flush();
-        let bytes = env::storage_usage().saturating_sub(opened.storage_before);
+        // and the bytes it writes later, paid now (7 Nov scan): its trade log (up to 60 entries), its verdicts (a
+        // panel's three), its draw, refunds, referrals and checks come to about 1.5 KB a market, which drew the
+        // books below what is owed again within weeks. The NEAR stays on the account for them
+        let bytes = env::storage_usage().saturating_sub(opened.storage_before) + POST_OPEN_BYTES;
         let cost = bytes as u128 * env::storage_byte_cost().as_yoctonear();
         let from_treasury = cost.min(self.treasury);
         let from_pool = cost - from_treasury;

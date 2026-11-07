@@ -644,7 +644,8 @@ export function Ticket({ m, i, pet, pets = {}, holding, fresh, onDone, accent = 
       onKeyDown={(e) => { if (e.key === "Enter" && (e.metaKey || e.ctrlKey) && pay === "near" && wallet.account) { const btn = (e.currentTarget as HTMLElement).querySelector<HTMLButtonElement>("button.ko-go"); if (btn && !btn.disabled) { e.preventDefault(); btn.click(); } } }}>
       <div className="ko-ticket__head">{pet && <img src={pet.art} alt="" width={44} height={44} style={{ boxShadow: `0 0 0 3px ${outColor(m, i)}` }} />}<div><b>{what}</b><span>Price {price(m.prices[i])} NEAR a share · {pct(m.prices[i])}% chance</span></div></div>
       {!buyOnly && <div className="ko-seg" role="group" aria-label="Buy or sell"><button type="button" aria-pressed={side === "buy"} className={side === "buy" ? "is-on is-buy" : ""} onClick={() => setSide("buy")}>Buy</button><button type="button" aria-pressed={side === "sell"} className={side === "sell" ? "is-on is-sell" : ""} onClick={() => { setSide("sell"); setAmount(holding); setPay("near"); }}>Sell</button></div>}
-      {pay === "near" && <>
+      {/* an ended market shows no quote: it can't be traded (7 Nov scan) */}
+      {pay === "near" && !closed && <>
         <label className="ko-amount"><span>{side === "buy" ? "Amount" : "Shares"}</span><input inputMode="decimal" value={amt.text} onChange={(e) => amt.onChange(e.target.value)} aria-label={side === "buy" ? "NEAR to spend" : "Shares to sell"} /><em>{side === "buy" ? "NEAR" : "shares"}</em></label>
         <div className="ko-chips">{(side === "buy" ? quickAmounts(m) : [0.25, 0.5, 1]).map((v) => <button key={v} type="button" onClick={() => setAmount(side === "buy" ? +(amount + v).toFixed(3) : v === 1 ? holding : +(holding * v).toFixed(6))}>{side === "buy" ? `+${v}` : `${v * 100}%`}</button>)}</div>
         <div className="ko-sum">{side === "buy" ? <>
@@ -802,9 +803,9 @@ export function Rules({ m, pets }: { m: Market; pets: Record<string, PetMeta> })
   const st = stageOf({ kind: m.kind.kind, status: m.status, open: m.open, close_at: ms(m.close_at), final_at: m.final_at ? ms(m.final_at) : null, paused_until: m.paused_until ? ms(m.paused_until) : null, guardian_paused: m.guardian_paused, sealed: m.sealed, drawn: m.drawn, proposal: m.proposal ? { at: ms(m.proposal.at), flagged_by: m.proposal.flagged_by } : null }, now);
   const dueBy = when(latestResolution(m));
   // what the contract checks itself: a riddle's signed verdicts always; a Sunday only with its signed bracket and
-  // a season only with its table (lib/odds.ts poolExposure reads which); a duel never (the arena's result)
-  const checked: boolean | null = m.kind.kind === "riddle" ? true : m.kind.kind === "duel" ? false : null;
-  const unchecked = m.kind.kind === "duel" ? "A duel result is read from the arena, not checked by this contract" : "Without them it is the odds brain's proposal";
+  // a season only with its table (lib/odds.ts poolExposure reads which); a duel from market #10 (the arena's checked record)
+  const checked: boolean | null = m.kind.kind === "riddle" ? true : m.kind.kind === "duel" ? Number(m.id) >= 10 : null;
+  const unchecked = m.kind.kind === "duel" ? "A duel result on the first nine markets is read from the arena without being marked checked" : "Without them it is the odds brain's proposal";
   const lines: Record<string, string[]> = {
     open: [`Buy ${num("minTrade")} or more; sell back any amount worth ${num("minSell")} or the whole position, until the close.`, `Fee ${rule("feeRate").value} × p × (1 − p) a share: ${+(Number(rule("feeRate").value) * 50).toFixed(1)}% at even odds, less on favourites, more on long shots; half to the pet, half to the house.`, `Trading pauses ${num("notePause")} after a clarification note${m.kind.kind === "season" ? " and every Sunday from 10:00 UTC to midnight" : ""}; a paused market refuses sells too.`],
     paused: ["No trades, buying or selling, while the pause lasts.", `Pauses: ${num("notePause")} after a note, Sunday play on season markets, or the admin's hold.`, "Prices can't move during a pause: nobody trades on news first."],
@@ -857,7 +858,7 @@ export function Rules({ m, pets }: { m: Market; pets: Record<string, PetMeta> })
 }
 
 /** The revealed riddle, with a check anyone can run: hash it here and compare with the seal. */
-export function RevealCard({ r, sealed, onChain, marketId }: { r: Reveal; sealed: boolean; onChain?: string | null; marketId?: string }) {
+export function RevealCard({ r, sealed, onChain, marketId, duelId }: { r: Reveal; sealed: boolean; onChain?: string | null; marketId?: string; /** a duel market: its pool is the arena's */ duelId?: number }) {
   const [check, setCheck] = useState<null | boolean>(null);
   const verify = async () => {
     // newer riddle markets seal the riddle, its answers and a salt when they open; older ones the riddle alone
@@ -869,7 +870,7 @@ export function RevealCard({ r, sealed, onChain, marketId }: { r: Reveal; sealed
     <div className="ko-card ko-rules">
       <span className="ko-lbl">The riddle</span>
       <p><b>“{r.text}”</b> The answer: <b>{r.answer}</b>.</p>
-      {r.draw && <p className="ko-small">Drawn on chain after trading closed, from NEAR&rsquo;s block randomness (seed {r.draw.seed.slice(0, 10)}…): riddle {r.draw.index + 1} of the {r.draw.size} in the pool fingerprinted when the market opened (root {r.draw.root.slice(0, 10)}…). Nobody, Kibble included, could know it while trading was open.{marketId ? <> <a href={`/api/odds/riddle-pool/${marketId}`} target="_blank" rel="noreferrer">See the whole pool</a></> : null}</p>}
+      {r.draw && <p className="ko-small">Drawn on chain after trading closed, from NEAR&rsquo;s block randomness (seed {r.draw.seed.slice(0, 10)}…): riddle {r.draw.index + 1} of the {r.draw.size} in the pool fingerprinted when the market opened (root {r.draw.root.slice(0, 10)}…). Nobody, Kibble included, could know it while trading was open.{marketId ? <> <a href={duelId !== undefined ? `/api/arena/riddle-pool?duel=${duelId}` : `/api/odds/riddle-pool/${marketId}`} target="_blank" rel="noreferrer">See the whole pool</a></> : null}</p>}
       {r.replies.map((x) => <p key={x.label} className="ko-reply"><b>{x.label}{x.right === undefined ? "" : x.right ? " ✓" : " ✕"}</b> “{x.text}”</p>)}
       <p className="ko-small">{r.verdict}</p>
       <div className="ko-verify">
