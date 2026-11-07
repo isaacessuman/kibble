@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { publicError } from "@/lib/public-error";
 import { PETS, getPetView, near } from "@/lib/near";
 import { syncEvents, memoryForOwner } from "@/lib/store";
 import { maybeDream } from "@/lib/brain";
@@ -15,7 +16,7 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
   try {
     await rateLimit("diary", callerIp(req), 120, 60 * 60 * 1000);
   } catch (e) {
-    return NextResponse.json({ error: e instanceof Error ? e.message : "Slow down" }, { status: 429 });
+    return NextResponse.json({ error: publicError(e, "Slow down") }, { status: 429 });
   }
   let m: Awaited<ReturnType<typeof syncEvents>>;
   try {

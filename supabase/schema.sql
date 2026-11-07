@@ -13,3 +13,5 @@ create index if not exists docs_kind_updated_idx on public.docs (kind, updated_a
 
 alter table public.docs enable row level security;
 -- no policies on purpose: only the service role (server side) can read or write
+-- prefix lookups (listPrefix, key LIKE 'misc-…%'): the database's collation isn't C, so the primary key can't serve them (7 Nov scan)
+create index if not exists docs_key_prefix_idx on public.docs (key text_pattern_ops);

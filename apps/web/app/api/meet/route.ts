@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { publicError } from "@/lib/public-error";
 import { requireOwner, type Session } from "@/lib/auth";
 import { meet, meetPlace } from "@/lib/meet";
 import { callerIp, rateLimit, validPetId } from "@/lib/ratelimit";
@@ -21,20 +22,20 @@ export async function POST(req: Request) {
   try {
     await rateLimit("meet-ip", callerIp(req), 40, 60 * 60 * 1000, "Slow down a little.");
   } catch (e) {
-    return NextResponse.json({ error: e instanceof Error ? e.message : "Slow down" }, { status: 429 });
+    return NextResponse.json({ error: publicError(e, "Slow down") }, { status: 429 });
   }
   let s: Session;
-  try { s = await requireOwner(body.token, a); } catch (e) { return NextResponse.json({ error: e instanceof Error ? e.message : "Only the owner of a pet can start a meeting" }, { status: 403 }); }
+  try { s = await requireOwner(body.token, a); } catch (e) { return NextResponse.json({ error: publicError(e, "Only the owner of a pet can start a meeting") }, { status: 403 }); }
   try {
     await rateLimit("meet", s.accountId, 20, 60 * 60 * 1000, "Twenty meetings an hour is plenty.");
   } catch (e) {
-    return NextResponse.json({ error: e instanceof Error ? e.message : "Slow down" }, { status: 429 });
+    return NextResponse.json({ error: publicError(e, "Slow down") }, { status: 429 });
   }
   try {
     const r = await meet(a, b, where);
     return NextResponse.json(r);
   } catch (e) {
-    const message = e instanceof Error ? e.message : "They did not get a word out";
+    const message = publicError(e, "They did not get a word out");
     return NextResponse.json({ error: message }, { status: /No such pet/.test(message) ? 404 : /asleep/.test(message) ? 409 : 500 });
   }
 }

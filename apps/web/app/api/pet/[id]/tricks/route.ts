@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { publicError } from "@/lib/public-error";
 import { requireOwner } from "@/lib/auth";
 import { rateLimit, validPetId } from "@/lib/ratelimit";
 import { loadMemory, teachTrick } from "@/lib/store";
@@ -21,12 +22,12 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
   const body = ((await req.json().catch(() => null)) ?? {}) as { token?: string; name?: string; phrase?: string };
   if (!validPetId(id)) return NextResponse.json({ error: "Bad pet id" }, { status: 400 });
   let accountId: string;
-  try { accountId = (await requireOwner(body.token, id)).accountId; } catch (e) { return NextResponse.json({ error: e instanceof Error ? e.message : "Only the owner can teach tricks" }, { status: 403 }); }
+  try { accountId = (await requireOwner(body.token, id)).accountId; } catch (e) { return NextResponse.json({ error: publicError(e, "Only the owner can teach tricks") }, { status: 403 }); }
   // each lesson rewrites the pet's memory and adds a diary line
   try {
     await rateLimit("tricks", accountId, 20, 60 * 60 * 1000, "That is a lot of lessons for one hour.");
   } catch (e) {
-    return NextResponse.json({ error: e instanceof Error ? e.message : "Slow down" }, { status: 429 });
+    return NextResponse.json({ error: publicError(e, "Slow down") }, { status: 429 });
   }
   const name = String(body.name ?? "").trim().slice(0, 24);
   const phrase = String(body.phrase ?? "").trim().slice(0, 160);

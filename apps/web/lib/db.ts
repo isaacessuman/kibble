@@ -206,6 +206,24 @@ export async function deleteDoc(key: string): Promise<void> {
   if (existsSync(f)) unlinkSync(f);
 }
 
+/** Delete documents whose key starts with `prefix` and that were last written before `beforeMs`: the store's
+    clean-up for short-lived rows (rate-limit buckets, spent sign-in nonces), which otherwise only ever grow
+    (7 Nov scan). Returns how many went (the local store: files by modification time). */
+export async function deleteOlder(prefix: string, beforeMs: number): Promise<number> {
+  if (!/^[a-z0-9-]+$/.test(prefix)) throw new Error("Bad prefix");
+  if (usingSupabase) {
+    const r = await fetch(`${URL_}/rest/v1/${TABLE}?key=like.${prefix}*&updated_at=lt.${new Date(beforeMs).toISOString()}`, { method: "DELETE", headers: headers({ Prefer: "return=representation" }) });
+    if (!r.ok) fail("delete", r.status, await r.text());
+    return ((await r.json()) as unknown[]).length;
+  }
+  if (!existsSync(DIR)) return 0;
+  let n = 0;
+  for (const f of readdirSync(DIR)) {
+    if (f.startsWith(prefix) && f.endsWith(".json") && statSync(join(DIR, f)).mtimeMs < beforeMs) { unlinkSync(join(DIR, f)); n++; }
+  }
+  return n;
+}
+
 /** Documents whose key starts with `prefix` (letters, digits and dashes), most recent first. */
 export async function listPrefix<T>(prefix: string, limit = 10): Promise<Array<{ key: string; data: T }>> {
   if (!/^[a-z0-9-]+$/.test(prefix)) throw new Error("Bad prefix");

@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { publicError } from "@/lib/public-error";
 import { putDoc } from "@/lib/db";
 import { callerIp, rateLimit, validPetId } from "@/lib/ratelimit";
 import { quote } from "@/lib/intents";
@@ -26,7 +27,7 @@ export async function POST(req: Request) {
   try {
     await rateLimit("quote", callerIp(req), 30, 60 * 60 * 1000);
   } catch (e) {
-    return NextResponse.json({ error: e instanceof Error ? e.message : "Slow down" }, { status: 429 });
+    return NextResponse.json({ error: publicError(e, "Slow down") }, { status: 429 });
   }
   const petNow = await getPetView(petId);
   if (!petNow) return NextResponse.json({ error: "No such pet" }, { status: 404 });
@@ -39,6 +40,6 @@ export async function POST(req: Request) {
     if (q.depositAddress) await putDoc(`intents-quote-${q.depositAddress}`, "misc", { petId, claim, level: petNow.level, at: Date.now() }).catch(() => undefined);
     return NextResponse.json(q);
   } catch (e) {
-    return NextResponse.json({ error: e instanceof Error ? e.message : "Quote failed" }, { status: 502 });
+    return NextResponse.json({ error: publicError(e, "Quote failed") }, { status: 502 });
   }
 }

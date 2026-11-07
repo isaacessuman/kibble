@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { publicError } from "@/lib/public-error";
 import { insertDoc } from "@/lib/db";
 import { callerIp, rateLimit } from "@/lib/ratelimit";
 import { quote } from "@/lib/intents";
@@ -46,7 +47,7 @@ export async function POST(req: Request) {
   try {
     await rateLimit("adopt-quote", callerIp(req), 30, 60 * 60 * 1000);
   } catch (e) {
-    return NextResponse.json({ error: e instanceof Error ? e.message : "Slow down" }, { status: 429 });
+    return NextResponse.json({ error: publicError(e, "Slow down") }, { status: 429 });
   }
   if ((await nameFree(name)) === false) return NextResponse.json({ error: NAME_TAKEN }, { status: 409 });
   const accountId = ownerAccount ? undefined : `${nick}.${SPONSOR}`;
@@ -81,6 +82,6 @@ export async function POST(req: Request) {
     }
     return NextResponse.json({ ...q, dry, feeBps: ADOPT_FEE_BPS, mintFee: price.mintFee.toString(), minFood: price.minFood.toString(), need: need.toString(), accountId: ownerAccount ?? accountId });
   } catch (e) {
-    return NextResponse.json({ error: e instanceof Error ? e.message : "Quote failed" }, { status: 502 });
+    return NextResponse.json({ error: publicError(e, "Quote failed") }, { status: 502 });
   }
 }

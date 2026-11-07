@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { publicError } from "@/lib/public-error";
 import { callerIp, rateLimit, validPetId } from "@/lib/ratelimit";
 import { status } from "@/lib/intents";
 import { getPetView } from "@/lib/near";
@@ -30,7 +31,7 @@ export async function GET(req: Request) {
   try {
     await rateLimit("feed-status", callerIp(req), 600, 60 * 60 * 1000);
   } catch (e) {
-    return NextResponse.json({ error: e instanceof Error ? e.message : "Slow down" }, { status: 429 });
+    return NextResponse.json({ error: publicError(e, "Slow down") }, { status: 429 });
   }
   // only deposits for quotes this site issued count, and the pet was fixed when the quote was made:
   // anyone can read a deposit address off the chain, so nothing here trusts the query string
@@ -80,6 +81,6 @@ export async function GET(req: Request) {
     }
     return NextResponse.json(s, { headers: NO_STORE });
   } catch (e) {
-    return NextResponse.json({ error: e instanceof Error ? e.message : "Status failed" }, { status: e instanceof Error && /status: 404\b/.test(e.message) ? 404 : 502 });
+    return NextResponse.json({ error: publicError(e, "Status failed") }, { status: e instanceof Error && /status: 404\b/.test(e.message) ? 404 : 502 });
   }
 }

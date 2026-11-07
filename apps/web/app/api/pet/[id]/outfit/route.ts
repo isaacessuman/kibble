@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { publicError } from "@/lib/public-error";
 import { requireOwner } from "@/lib/auth";
 import { PETS, forget, getPetView, near, type PetView } from "@/lib/near";
 import { addEvent } from "@/lib/store";
@@ -21,7 +22,7 @@ export async function GET(_: Request, { params }: { params: Promise<{ id: string
     if (!pet) return NextResponse.json({ error: "No such pet" }, { status: 404 });
     return NextResponse.json({ items, outfit: pet.outfit ?? [], wardrobe: pet.wardrobe ?? [] });
   } catch (e) {
-    return NextResponse.json({ error: e instanceof Error ? e.message : "The shop is closed" }, { status: 502 });
+    return NextResponse.json({ error: publicError(e, "The shop is closed") }, { status: 502 });
   }
 }
 
@@ -50,7 +51,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     if (landed && worn.length) await addEvent(id, { kind: "level", at: Date.now(), text: `Your owner dressed you in ${worn.length === 1 ? `a ${worn[0]}` : worn.join(" and ")}.` });
     return NextResponse.json({ pet, noted: landed });
   } catch (e) {
-    const message = e instanceof Error ? e.message : "Could not note that";
+    const message = publicError(e, "Could not note that");
     return NextResponse.json({ error: message }, { status: /owner|permission/.test(message) ? 403 : 500 });
   }
 }

@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { publicError } from "@/lib/public-error";
 import { requireOwner } from "@/lib/auth";
 import { callerIp, rateLimit, validPetId } from "@/lib/ratelimit";
 import { errandsOf, finishErrand, prepareErrand, purseOf } from "@/lib/errands";
@@ -24,7 +25,7 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
     const purse = await purseOf(view, owner);
     return NextResponse.json({ owner, purse: { ...purse, pocketUsdc: owner ? purse.pocketUsdc : 0 }, errands: await errandsOf(id), kinds: ERRANDS }, { headers: { "Cache-Control": "private, no-store", Vary: "Authorization" } });
   } catch (e) {
-    return NextResponse.json({ error: e instanceof Error ? e.message : "Could not read the purses" }, { status: 502 });
+    return NextResponse.json({ error: publicError(e, "Could not read the purses") }, { status: 502 });
   }
 }
 
@@ -36,10 +37,10 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
   try {
     await rateLimit("errand", callerIp(req), 60, 60 * 60 * 1000);
   } catch (e) {
-    return NextResponse.json({ error: e instanceof Error ? e.message : "Slow down" }, { status: 429 });
+    return NextResponse.json({ error: publicError(e, "Slow down") }, { status: 429 });
   }
   let session;
-  try { session = await requireOwner(body.token, id); } catch (e) { return NextResponse.json({ error: e instanceof Error ? e.message : "Only the pet's owner can send it on errands" }, { status: 403 }); }
+  try { session = await requireOwner(body.token, id); } catch (e) { return NextResponse.json({ error: publicError(e, "Only the pet's owner can send it on errands") }, { status: 403 }); }
   try {
     if (body.step === "parse") {
       const view = await getPetView(id);
@@ -62,7 +63,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     }
     return NextResponse.json({ error: "step must be parse, prepare or done" }, { status: 400 });
   } catch (e) {
-    const message = e instanceof Error ? e.message : "The errand did not go through";
+    const message = publicError(e, "The errand did not go through");
     return NextResponse.json({ error: message }, { status: /No such/.test(message) ? 404 : /isn't final|not the errand|failed on chain/.test(message) ? 409 : 400 });
   }
 }

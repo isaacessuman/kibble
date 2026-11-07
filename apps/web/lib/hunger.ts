@@ -1,5 +1,5 @@
 import "server-only";
-import { getDoc, putDoc } from "./db";
+import { deleteOlder, getDoc, putDoc } from "./db";
 import { getPetsPage, getTotalPets, type PetView } from "./near";
 import { fromView } from "./live";
 import { formsIndex, settleForm, snapshot } from "./care";
@@ -37,6 +37,10 @@ export async function hourlyStep(step: HourlyStep, now = Date.now()): Promise<Re
     case "savings":
       return { savings: await tickSavings().catch((e) => `tick failed: ${e instanceof Error ? e.message.slice(0, 120) : "unknown"}`) };
     case "pets": {
+      // prizes and NEARFS uploads first: the loop over every pet below may run into the request's cut-off
+      // as the town grows, and these two must not wait behind it (7 Nov scan)
+      const prize = await retryPrizes(now).catch((e: unknown) => `prize retry failed: ${e instanceof Error ? e.message.slice(0, 120) : "unknown"}`);
+      const nearfs = await republishPending().catch(() => null);
       const views = await allPets();
       const grown = await formsIndex().catch(() => ({} as Record<string, string>));
       let hungry = 0, grew = 0, earned = 0;
@@ -49,10 +53,6 @@ export async function hourlyStep(step: HourlyStep, now = Date.now()): Promise<Re
         // streak looks (7 and 30 days): earned, never sold
         earned += (await grantStreakLooks(v.id).catch(() => [] as string[])).length;
       }
-      // a Sunday prize is paid once its Odds market is final, and a failed one sent again (lib/tournament.ts)
-      const prize = await retryPrizes(now).catch((e: unknown) => `prize retry failed: ${e instanceof Error ? e.message.slice(0, 120) : "unknown"}`);
-      // diary snapshots whose NEARFS upload failed: their CID is already on chain, so the bytes must follow
-      const nearfs = await republishPending().catch(() => null);
       return { looked: views.length, hungry, grew, earned, ...(prize ? { prize } : {}), ...(nearfs ? { nearfs } : {}) };
     }
     case "pings": {
@@ -114,6 +114,9 @@ export async function hourlyStep(step: HourlyStep, now = Date.now()): Promise<Re
       return {
         pruned: await pruneArena().catch((e: unknown) => `prune failed: ${e instanceof Error ? e.message.slice(0, 120) : "unknown"}`),
         legs: await retryOwedLegs().catch((e: unknown) => `leg retry failed: ${e instanceof Error ? e.message.slice(0, 120) : "unknown"}`),
+        // short-lived store rows: rate-limit buckets (the longest window is a day) and spent sign-in nonces
+        // (a signed message is good for ten minutes), both kept two days to be safe
+        store: await Promise.all(["misc-rate-", "misc-nep413-"].map((p) => deleteOlder(p, now - 2 * 86_400_000))).then(([rate, nonces]) => ({ rate, nonces })).catch((e: unknown) => `store clean-up failed: ${e instanceof Error ? e.message.slice(0, 120) : "unknown"}`),
       };
     case "rivals":
       return {

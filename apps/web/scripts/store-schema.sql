@@ -8,3 +8,5 @@ create table if not exists public.docs (
 );
 create index if not exists docs_kind_updated_idx on public.docs (kind, updated_at desc);
 alter table public.docs enable row level security;
+-- prefix lookups (listPrefix, key LIKE 'misc-…%'): the database's collation isn't C, so the primary key can't serve them (7 Nov scan)
+create index if not exists docs_key_prefix_idx on public.docs (key text_pattern_ops);

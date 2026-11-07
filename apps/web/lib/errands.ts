@@ -105,13 +105,16 @@ async function readCall(txHash: string, signer: string): Promise<{ receiver: str
   // a wallet signs its own transaction; a guest's rides inside the relayer's delegate action (NEP-366)
   for (const sender of [signer, RELAYER]) {
     const r = await fetch(WRITE_RPC, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tx", params: { tx_hash: txHash, sender_account_id: sender, wait_until: "FINAL" } }), signal: AbortSignal.timeout(20_000) }).catch(() => null);
-    const j = (await r?.json().catch(() => null)) as { result?: { transaction?: { receiver_id?: string; actions?: TxAction[] }; status?: Record<string, unknown>; receipts_outcome?: Array<{ outcome?: { status?: Record<string, unknown> } }> } } | null;
+    const j = (await r?.json().catch(() => null)) as { result?: { transaction?: { signer_id?: string; receiver_id?: string; actions?: TxAction[] }; status?: Record<string, unknown>; receipts_outcome?: Array<{ outcome?: { status?: Record<string, unknown> } }> } } | null;
     const t = j?.result?.transaction;
     if (!t) continue;
     const del = t.actions?.find((a) => a.Delegate)?.Delegate?.delegate_action;
     const fc = del ? del.actions?.find((a) => a.FunctionCall)?.FunctionCall : t.actions?.find((a) => a.FunctionCall)?.FunctionCall;
     if (!fc) return null;
     if (del && del.sender_id !== signer) return null;
+    // the transaction must be the owner's own (or the relayer's carrying the owner's delegate action): the RPC's
+    // sender only routes the lookup, so another account's identical call could otherwise close the errand
+    if (t.signer_id !== (del ? RELAYER : signer)) return null;
     let args: Record<string, unknown> = {};
     try { args = JSON.parse(Buffer.from(fc.args ?? "", "base64").toString("utf8")); } catch { /* not JSON */ }
     const failed = (st?: Record<string, unknown>) => !!st && "Failure" in st;
