@@ -5,6 +5,7 @@ import { bumpDoc, getDoc, putDoc, deleteDoc, insertDoc } from "./db";
 import { normCode, claimCode, releaseUnusedClaim } from "./codes";
 import { NETWORK, PETS, ARENA, NAME_TAKEN, accountState, accessKeyState, adoptionPrice, nameFree, near, yoctoToNearString, type PetView } from "./near";
 import { validPetName } from "./name-rule";
+import { provenOwnerKey } from "./near-auth-verify";
 
 /* Guest adoption. A visitor's browser makes two keypairs; we create
    <nick>.players.kibble.near with those keys restricted to the pets and arena contracts,
@@ -62,9 +63,11 @@ async function recordNearAuthAccount(publicKey: string, accountId: string) {
   await putDoc(nearAuthKeyDoc(publicKey), "misc", { accounts }).catch(() => undefined);
 }
 
-/** `ownerKey`: the player's NEAR Auth key (a Google or email sign-in, lib/near-auth.ts), added as the account's
-    full-access key so the account is theirs from any device. The two play keys stay restricted, as for every guest. */
-export async function adoptAsGuest(opts: { nick: string; name: string; petsKey: string; arenaKey: string; code: string; ownerKey?: string }): Promise<GuestResult> {
+/** `ownerToken`: the player's NEAR Auth ID token (a Google or email sign-in, lib/near-auth.ts). Its signature is
+    checked here and the key v1.signer derives for that sign-in becomes the account's full-access key, so the
+    account is theirs from any device; a key the browser merely names is never added or recorded. The two play
+    keys stay restricted, as for every guest. */
+export async function adoptAsGuest(opts: { nick: string; name: string; petsKey: string; arenaKey: string; code: string; ownerToken?: string }): Promise<GuestResult> {
   if (!opts.code.trim()) throw new Error("A free pet needs an adoption code. Adopt with your own wallet, or with Telegram Stars in the Kibble Mini App.");
   const nick = opts.nick.toLowerCase();
   if (!validNick(nick)) throw new Error("Nickname must be 2 to 24 lowercase letters, digits or dashes");
@@ -72,12 +75,14 @@ export async function adoptAsGuest(opts: { nick: string; name: string; petsKey: 
     throw new Error("Bad key format");
   }
   if (opts.petsKey === opts.arenaKey) throw new Error("The two keys must be different");
-  const ownerKey = opts.ownerKey || undefined;
-  if (ownerKey && (!/^ed25519:[1-9A-HJ-NP-Za-km-z]{43,44}$/.test(ownerKey) || ownerKey === opts.petsKey || ownerKey === opts.arenaKey)) throw new Error("Bad key format");
+  if (opts.ownerToken !== undefined && (typeof opts.ownerToken !== "string" || !opts.ownerToken || opts.ownerToken.length > 20_000)) throw new Error("Sign in with Google or email again");
   // the contract's own rule for names, checked before anything is spent or counted
   const name = opts.name.trim();
   if (!validPetName(name)) throw new Error("Name must be 2 to 24 letters, digits, spaces, apostrophes or dashes");
   if ((await nameFree(name)) === false) throw new Error(NAME_TAKEN);
+  // the sign-in is proven before anything is spent or counted
+  const ownerKey = opts.ownerToken ? await provenOwnerKey(opts.ownerToken) : undefined;
+  if (ownerKey && (ownerKey === opts.petsKey || ownerKey === opts.arenaKey)) throw new Error("Bad key format");
   const accountId = `${nick}.${SPONSOR}`;
   const free = await accountState(accountId);
   if (free === "unknown") throw new Error("NEAR didn't answer just now. Try again in a moment.");

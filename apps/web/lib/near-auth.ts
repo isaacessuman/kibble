@@ -132,6 +132,20 @@ export async function nearAuthLogout() {
   await c.logout({ openUrl: false }).catch(() => undefined);
 }
 
+/** The signed-in player's ID token, for the server to check that they hold this sign-in (a code adoption
+    adds its key only then). Renewed quietly when it is close to expiring. */
+export async function nearAuthIdToken(): Promise<string> {
+  if (!user) throw new Error("Sign in with Google or email first.");
+  const c = await client();
+  let claims = await c.getIdTokenClaims();
+  if (!claims?.__raw || typeof claims.exp !== "number" || claims.exp * 1000 < Date.now() + 60_000) {
+    await c.getTokenSilently({ cacheMode: "off" }).catch(() => undefined);
+    claims = await c.getIdTokenClaims();
+  }
+  if (!claims?.__raw || claims.sub !== user.sub) throw new Error("Your Google or email sign-in has expired. Sign in again, then adopt.");
+  return claims.__raw;
+}
+
 /** Look the account up again (after a code adoption made one for this key). */
 export async function nearAuthRefresh() {
   if (!user) return;

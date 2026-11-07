@@ -8,6 +8,7 @@ import { near } from "@/lib/near";
 import { insertDoc } from "@/lib/db";
 import { callerIp, rateLimit } from "@/lib/ratelimit";
 import { RELAYER, relayerSigner } from "@/lib/relayer";
+import { verifiedNearAuthClaims } from "@/lib/near-auth-verify";
 import { WRITE_RPC } from "@/lib/rpc-net";
 
 export const runtime = "nodejs";
@@ -20,8 +21,8 @@ export const maxDuration = 60;
    returns. The transaction's own gas and deposit come from the player's account. Before the relayer spends
    anything: the JWT is NEAR Auth's, for signing, unexpired, and for these bytes; the signer is a Kibble account
    whose full-access key is the one v1.signer derives for this sign-in; the call goes to Kibble (or the account
-   itself); and the nonce is unused. fast-auth.near checks the JWT's signature itself, so a forged one fails on
-   chain, after the per-account and site-wide limits below have counted it. */
+   itself); and the nonce is unused. The JWT's signature is checked here against NEAR Auth's published keys
+   before any of that, and fast-auth.near checks it again on chain. */
 
 type Permission = "FullAccess" | { FunctionCall: unknown };
 
@@ -57,6 +58,15 @@ export async function POST(req: Request) {
   } catch (e) {
     return NextResponse.json({ error: e instanceof Error ? e.message : "Slow down" }, { status: 429 });
   }
+  // the token's signature, checked here against NEAR Auth's published keys, so a made-up token never costs the
+  // relayer a sign call (fast-auth.near checks it again on chain)
+  try {
+    claims = await verifiedNearAuthClaims(body.token, NEAR_AUTH.signingAudience);
+  } catch (e) {
+    return NextResponse.json({ error: e instanceof Error ? e.message : "That approval didn't check out" }, { status: 403 });
+  }
+  const again = signingTokenProblem(claims, bytes);
+  if (again) return NextResponse.json({ error: again }, { status: 403 });
 
   // the key is the one this sign-in derives, and the signer holds it as a full-access key with an older nonce
   const derived = await near().view<string>(NEAR_AUTH.mpcContract, "derived_public_key", { path: nearAuthPath(String(claims.sub)), predecessor: NEAR_AUTH.fastAuthContract, domain_id: 1 }).catch(() => null);

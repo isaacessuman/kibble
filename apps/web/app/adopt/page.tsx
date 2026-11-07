@@ -8,7 +8,7 @@ import { Button, Nav, Strip } from "@/components/kibble";
 import { THOUGHT_NEAR, namePool, roomArt } from "@/lib/pets";
 import { loadSession, saveSession, type GuestSession } from "@/lib/session";
 import { describeTxError, nearToYocto, useWallet } from "@/lib/wallet";
-import { nearAuthRefresh, useNearAuth } from "@/lib/near-auth";
+import { nearAuthIdToken, nearAuthRefresh, useNearAuth } from "@/lib/near-auth";
 import { PETS } from "@/lib/guest-sign";
 import { loadSdk } from "../tg/tg-client";
 import { StarsSheet, type StarsItem } from "../tg/stars-sheet";
@@ -183,8 +183,10 @@ export default function Adopt() {
       const arenaPair = pair?.arena ?? (() => { const k = generateKey(); return { publicKey: String(k.publicKey), secretKey: k.secretKey }; })();
       const useNick = nick ? slug : (pair?.nick || slug);
       try { sessionStorage.setItem("kibble.adopt.keys", JSON.stringify({ pets: petsPair, arena: arenaPair, nick: useNick })); } catch { /* private mode */ }
+      // the server checks this sign-in is the player's before it adds the sign-in's key to the account
+      const ownerToken = ownerKey ? await nearAuthIdToken() : undefined;
       const t = setTimeout(() => setPhase("mint"), 4000);
-      const r = await fetch("/api/guest", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ nick: useNick, name: name.trim(), petsKey: petsPair.publicKey, arenaKey: arenaPair.publicKey, code: code.trim(), ownerKey }) });
+      const r = await fetch("/api/guest", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ nick: useNick, name: name.trim(), petsKey: petsPair.publicKey, arenaKey: arenaPair.publicKey, code: code.trim(), ownerToken }) });
       clearTimeout(t);
       const d = await r.json();
       // the keys stay until the adoption succeeds (5 Nov scan: clearing them after a failed resume left the made
