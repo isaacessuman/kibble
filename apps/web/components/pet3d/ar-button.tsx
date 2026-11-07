@@ -14,7 +14,7 @@ import { createPortal } from "react-dom";
 
 type Mode = "android" | "ios" | "other";
 
-export function ArButton({ species, wear = [], dye = null, palette = null, name, className }: { species: string; wear?: string[]; dye?: string | null; palette?: string | null; name: string; className?: string }) {
+export function ArButton({ species, wear = [], dye = null, palette = null, name, className, label = "See it in my room" }: { species: string; wear?: string[]; dye?: string | null; palette?: string | null; name: string; className?: string; label?: string }) {
   const [mode, setMode] = useState<Mode | null>(null);
   const [note, setNote] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -81,6 +81,7 @@ export function ArButton({ species, wear = [], dye = null, palette = null, name,
     if (tg.TelegramWebviewProxy || tg.Telegram?.WebApp?.initData) {
       const page = new URL(location.href);
       page.searchParams.set("ar", "open");
+      if (page.pathname.startsWith("/pet/")) page.hash = "style";
       if (tg.Telegram?.WebApp?.openLink) tg.Telegram.WebApp.openLink(page.href);
       else window.open(page.href, "_blank");
       setNote(`Opening ${name}'s page outside Telegram: tap See it in my room there.`);
@@ -114,7 +115,7 @@ export function ArButton({ species, wear = [], dye = null, palette = null, name,
     <>
       <button type="button" className={className} onClick={open} disabled={busy} aria-label={`See ${name} in your room`}>
         <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M12 2l8 4.5v9L12 20l-8-4.5v-9z" /><path d="M12 11l8-4.5M12 11v9M12 11L4 6.5" /></svg>
-        {busy ? "Getting ready…" : "See it in my room"}
+        {busy ? "Getting ready…" : label}
       </button>
       {/* drawn on the page itself, at the top of the screen, so no bar or panel of the page can cover it */}
       {note && createPortal(

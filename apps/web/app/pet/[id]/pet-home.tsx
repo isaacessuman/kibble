@@ -207,8 +207,9 @@ export function PetHome({ pet: initial, history = [], lastReceipt = null, others
   const [tab, setTab] = useState<Tab>("talk");
   // the tab follows the address's #hash, on load and when a link on the page changes it
   useEffect(() => {
-    const read = () => { const h = window.location.hash.slice(1); if (TABS.some((t) => t.id === h)) setTab(h as Tab); };
-    read();
+    const read = () => { const h = window.location.hash.slice(1); if (TABS.some((t) => t.id === h)) { setTab(h as Tab); return true; } return false; };
+    // arriving on a tab's address (#style from the home page's AR section): show that tab, not the top of the page
+    if (read()) setTimeout(() => document.getElementById("den-tab-talk")?.parentElement?.scrollIntoView({ block: "start" }), 60);
     window.addEventListener("hashchange", read);
     return () => window.removeEventListener("hashchange", read);
   }, []);
