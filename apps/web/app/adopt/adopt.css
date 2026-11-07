@@ -97,6 +97,8 @@
 .ad-first{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;width:min(720px,100%)}
 .ad-first a{display:flex;align-items:center;gap:10px;padding:12px 14px;border-radius:18px;background:var(--cream-000);border:1px solid var(--cream-200);color:var(--ink);text-decoration:none;font-weight:800;min-height:56px}
 .ad-first a b{flex:none;width:28px;height:28px;border-radius:50%;display:grid;place-items:center;background:var(--mint-soft);font-size:14px}
+.ad-ar{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;width:min(720px,100%);padding:14px 16px;border-radius:20px;background:var(--sky-soft);border:1px solid var(--cream-200);text-align:left}
+.ad-ar__btn{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--cream-200);border-radius:999px;padding:6px 16px;background:var(--cream-000);font:inherit;font-weight:800;font-size:14px;cursor:pointer;color:var(--ink);min-height:44px}
 .ad-keys{display:flex;flex-direction:column;gap:8px;width:min(720px,100%);padding:14px 16px;border-radius:20px;background:var(--gold-soft);border:1px solid var(--cream-200);text-align:left}
 
 @media (prefers-color-scheme:dark){:root:not([data-theme="light"]) .ad-born,:root:not([data-theme="light"]) .ad-wait__room{filter:brightness(.86)}}

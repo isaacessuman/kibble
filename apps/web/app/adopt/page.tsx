@@ -16,6 +16,8 @@ import { ChainDetails, useChainAdopt, type Born } from "./chain-way";
 import "../tg/tg.css";
 import "./adopt.css";
 import { rpcPost } from "@/lib/browser-rpc";
+import { ArButton } from "@/components/pet3d/ar-button";
+import { has3d } from "@/lib/pet3d";
 import { validPetName } from "@/lib/name-rule";
 
 /* Adopt, "Nursery Garden" (Isaac, 2 Nov). The name first, then four ways in: a NEAR wallet (the
@@ -235,6 +237,15 @@ export default function Adopt() {
             <a href={`/pet/${p.id}?feed=1`}><b>2</b>Feed it once</a>
             <a href={`/pet/${p.id}/letter`}><b>3</b>Read its letter tomorrow</a>
           </div>
+          {has3d(p.species) && (
+            <div className="ad-ar">
+              <span className="stack" style={{ gap: 2, minWidth: 0 }}>
+                <b>Put {p.name} on your table</b>
+                <span className="small muted">On a phone, the camera opens and {p.name} stands in your room, toy-sized. Nothing to install.</span>
+              </span>
+              <ArButton species={p.species} palette={p.palette} wear={trait ? [`trait-${trait}`] : []} name={p.name} className="ad-ar__btn" />
+            </div>
+          )}
           {guest && rolled.session ? (
             <div className="ad-keys">
               <b>Keep {p.name} reachable</b>

@@ -2,11 +2,14 @@ import { HeroFilm } from "@/components/hero-film";
 import { readStats } from "@/lib/stats";
 import { HeroLoop } from "@/components/hero-loop";
 import { Button, KibbleBar, Nav, PetSprite } from "@/components/kibble";
-import { THOUGHT_TIERS, money, renderFor, thoughtNear } from "@/lib/pets";
+import { THOUGHT_TIERS, money, renderFor, roomArt, thoughtNear } from "@/lib/pets";
 import { getLeaderboard, yoctoToUsd } from "@/lib/near";
 import { fromView } from "@/lib/live";
 import { loadMemory } from "@/lib/store";
 import { recentDuelTranscripts } from "@/lib/arena";
+import { ArButton } from "@/components/pet3d/ar-button";
+import { has3d } from "@/lib/pet3d";
+import { outfitsOf } from "@/lib/looks";
 
 export const dynamic = "force-dynamic";
 
@@ -53,6 +56,10 @@ export default async function Landing() {
   const lastReply = heroMemory?.messages.slice().reverse().find((m) => m.role === "assistant" && m.signing_address);
   const [latestDuel] = await recentDuelTranscripts(1).catch(() => []);
   const postcards = pets.slice(0, 3);
+  // "See it in my room": the hero pet when it has a 3D model, else the first that does, in what it wears
+  const arPet = hero && has3d(hero.species) ? hero : pets.find((p) => has3d(p.species)) ?? null;
+  const arWorn = arPet ? outfitsOf(arPet.looks ?? {}, arPet.outfit) : {};
+  const arWear = arPet ? [arWorn.head, arWorn.neck, arWorn.face, arPet.form && `form-${arPet.form}`, arPet.trait && `trait-${arPet.trait}`].filter((x): x is string => !!x) : [];
   return (
     <>
       <Nav>
@@ -152,10 +159,34 @@ export default async function Landing() {
       </section>
 
       <section id="meet" className="kb-play kb-play--bleed" aria-labelledby="species-title">
-        <div className="wrap"><PlayHead eyebrow="Meet the pets" tone="lilac" id="species-title" title="Every pet is born with a personality." sub="It changes how your pet talks and what it worries about." /></div>
+        <div className="wrap"><PlayHead eyebrow="Meet the pets" tone="lilac" id="species-title" title="Every pet is born with a personality." sub="It changes how your pet talks and what it worries about. On a phone, you can see it in your room too." /></div>
         <Parade />
         <Parade reverse />
       </section>
+
+      {arPet && (
+        <section className="wrap kb-play kb-play--flush" aria-labelledby="room-title">
+          <div className="kb-room kb-rv">
+            <div className="stack" style={{ gap: 16 }}>
+              <span className="kb-eyebrow kb-eyebrow--onsky">In your room, in AR</span>
+              <h2 id="room-title" className="display-lg" style={{ margin: 0 }}>Put your pet on the kitchen table.</h2>
+              <p className="body-lg" style={{ margin: 0, color: "var(--ink-soft)" }}>On a phone, tap <b>See it in my room</b>: the camera opens and your pet stands on your real floor or table, toy-sized, in its own outfit and colour. It uses the phone&apos;s own AR viewer, so there&apos;s nothing to install, on iPhone, iPad or Android.</p>
+              <div className="row" style={{ gap: 12, flexWrap: "wrap", alignItems: "center" }}>
+                <ArButton species={arPet.species} palette={arPet.palette} wear={arWear} name={arPet.name} className="kb-btn kb-btn--primary kb-btn--lg" />
+                <a href={`/pet/${arPet.id}`} className="kb-standalone" style={{ fontWeight: 800, color: "var(--sky)" }}>Try it with {arPet.name}</a>
+              </div>
+            </div>
+            <div className="kb-room__phone" aria-hidden="true">
+              <span className="kb-room__screen">
+                <span className="kb-room__ring" />
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img className="kb-room__pet kb-bob" src={roomArt({ ...arPet, mood: "content" })} alt="" width={300} height={300} loading="lazy" />
+                <span className="kb-room__tag">30 cm</span>
+              </span>
+            </div>
+          </div>
+        </section>
+      )}
 
       {pets.length > 0 && (
         <section className="wrap kb-play" aria-labelledby="live-title">
