@@ -19,13 +19,17 @@ const h = (extra = {}) => ({ apikey: key, Authorization: `Bearer ${key}`, ...ext
 async function ok(r, what) { if (!r.ok) throw new Error(`${what}: ${r.status} ${(await r.text()).slice(0, 300)}`); return r; }
 
 async function listAll(bucket, prefix = "") {
-  const r = await ok(await fetch(`${url}/storage/v1/object/list/${bucket}`, { method: "POST", headers: h({ "Content-Type": "application/json" }), body: JSON.stringify({ prefix, limit: 1000 }) }), `list ${bucket}/${prefix}`);
   const out = [];
-  for (const o of await r.json()) {
-    if (o.id == null) out.push(...(await listAll(bucket, `${prefix}${o.name}/`)));
-    else out.push({ path: `${prefix}${o.name}`, type: o.metadata?.mimetype ?? "application/octet-stream" });
+  // a folder lists 1,000 entries a page: read every page, or a big folder is backed up short
+  for (let offset = 0; ; offset += 1000) {
+    const r = await ok(await fetch(`${url}/storage/v1/object/list/${bucket}`, { method: "POST", headers: h({ "Content-Type": "application/json" }), body: JSON.stringify({ prefix, limit: 1000, offset }) }), `list ${bucket}/${prefix}`);
+    const page = await r.json();
+    for (const o of page) {
+      if (o.id == null) out.push(...(await listAll(bucket, `${prefix}${o.name}/`)));
+      else out.push({ path: `${prefix}${o.name}`, type: o.metadata?.mimetype ?? "application/octet-stream" });
+    }
+    if (page.length < 1000) return out;
   }
-  return out;
 }
 const walk = (d) => readdirSync(d).flatMap((f) => (statSync(join(d, f)).isDirectory() ? walk(join(d, f)) : [join(d, f)]));
 
