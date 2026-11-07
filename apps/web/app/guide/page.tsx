@@ -47,6 +47,13 @@ async function liveFees() {
   };
 }
 
+/** Sample fight films for the combat duels still to come (Isaac, 6 Nov): made by lib/fight-film.ts from test fights. */
+const COMBAT_FILMS = [
+  { file: "cat-vs-pup", label: "Mochi the cat vs Biscuit the pup" },
+  { file: "frog-vs-owl", label: "Pip the frog vs Hoot the owl" },
+  { file: "bot-vs-blob", label: "Bolt the bot vs Gloop the blob" },
+];
+
 export default async function Guide() {
   const [pets, nearUsd, fees] = await swr("page:guide2", 30_000, () => Promise.all([livePets("oldest").catch(() => []), refreshNearPrice().catch(() => null), liveFees()]));
   const usd = nearUsd ?? 0;
@@ -303,8 +310,19 @@ export default async function Guide() {
           <div className="g2-head"><span className="label">Chapter 4 · Answers</span><h2 id="answers-h" className="display-lg">Straight answers.</h2></div>
           <Answers qa={qa} topics={topics} />
           <details className="g2-more g2-coming" id="coming">
-            <summary>Next on the plan: three things after the hackathon</summary>
+            <summary>Next on the plan: four things after the hackathon</summary>
             <p className="small muted">Everything above is live on mainnet. These are designed and queued for after the hackathon; they are not in the game yet.</p>
+            <ul>
+              <li><b>Combat duels, coming in Q4 2026.</b> Two pets fight it out blow by blow. The arena contract plays every hit from a seed anyone can replay, and each fight gets a short film. The fight rules are already in the arena contract on mainnet; they switch on after the hackathon. These three films are from test fights, not real duels.</li>
+            </ul>
+            <div className="g2-films">
+              {COMBAT_FILMS.map((f) => (
+                <figure key={f.file}>
+                  <video src={`/coming/${f.file}.mp4`} poster={`/coming/${f.file}.jpg`} controls playsInline preload="none" />
+                  <figcaption className="small muted">{f.label}</figcaption>
+                </figure>
+              ))}
+            </div>
             <ul>
               <li><b>Batched charges.</b> One charge per pet per minute instead of per reply, so gas stops being the biggest cost of a thought.</li>
               <li><b>A referee pet.</b> A pet as a duel&apos;s referee, its verdict signed by the enclave and checked like any other thought, with the referee&apos;s share going into its bowl.</li>
