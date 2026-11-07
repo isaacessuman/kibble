@@ -205,8 +205,10 @@ impl Contract {
 
     /// The owner buys a look. Attach the exact price to pay from the wallet; attach 1 yoctoNEAR
     /// (nothing, from a guest account) to pay from the pet's bowl. `arg` is the new name for a rename.
+    /// `expected_price`: the price the owner saw; from the bowl, a look whose price changed since is refused
+    /// (7 Nov scan: `set_look` reprices at once, so a leaked admin key could empty a bowl on the next buy).
     #[payable]
-    pub fn buy_look(&mut self, pet_id: TokenId, sku: String, arg: Option<String>) -> PetView {
+    pub fn buy_look(&mut self, pet_id: TokenId, sku: String, arg: Option<String>, expected_price: Option<U128>) -> PetView {
         let owner = env::predecessor_account_id();
         let deposit = env::attached_deposit().as_yoctonear();
         let price = catalogue().get(&sku).map(|l| l.price.0).expect("No such look");
@@ -216,6 +218,9 @@ impl Contract {
             require!(deposit == 1 || (is_guest(&owner) && deposit == 0), "Attach the price to pay from your wallet, or 1 yoctoNEAR to pay from the bowl");
             true
         };
+        if let Some(seen) = expected_price {
+            require!(seen.0 == price, "This look's price changed since you saw it; look again before buying");
+        }
         self.internal_buy_look(&pet_id, &sku, arg, &owner, from_bowl)
     }
 

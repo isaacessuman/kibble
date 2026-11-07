@@ -223,7 +223,9 @@ export function ShopClient() {
         }
       }
       // from the bowl, everything is signed by the owner (wallet or guest key): the server can't spend a bowl
-      const calls: PetsCall[] = pay === "wallet" ? [] : shopBuys.map((b) => ({ method: "buy_look", args: { pet_id: mine.id, sku: b.sku, arg: b.kind === "rename" ? newName.trim() : null } }));
+      // the price the owner saw goes with the buy: a look repriced since is refused, never paid from the bowl
+      // (pets 7 Nov; an older contract ignores the extra argument)
+      const calls: PetsCall[] = pay === "wallet" ? [] : shopBuys.map((b) => ({ method: "buy_look", args: { pet_id: mine.id, sku: b.sku, arg: b.kind === "rename" ? newName.trim() : null, ...(data?.catalogue?.[b.sku]?.price ? { expected_price: data.catalogue[b.sku].price } : {}) } }));
       // classic pieces always come from the bowl (the classic wardrobe), and putting one on buys it
       const outfits = classicBuy || wears.some((w) => (OUTFIT_SLOTS as readonly string[]).includes(w)) ? outfitCalls() : { calls: [], classic: null };
       calls.push(...outfits.calls);

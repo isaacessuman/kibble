@@ -1921,7 +1921,7 @@ fn a_look_bought_from_the_bowl_is_worn_and_paid_to_the_treasury() {
     shop(&mut c);
     let before = (c.get_pet(id.clone()).unwrap().balance.0, c.treasury);
     testing_env!(ctx(alice(), 1, DAY + 10).build());
-    let v = c.buy_look(id.clone(), "pumpkin".into(), None);
+    let v = c.buy_look(id.clone(), "pumpkin".into(), None, None);
     assert_eq!(v.balance.0, before.0 - NEAR / 25);
     assert_eq!(c.treasury, before.1 + NEAR / 25);
     let l = c.looks_of(id.clone());
@@ -1931,13 +1931,28 @@ fn a_look_bought_from_the_bowl_is_worn_and_paid_to_the_treasury() {
 }
 
 #[test]
+fn a_look_whose_price_changed_since_the_owner_saw_it_is_refused() {
+    // 7 Nov scan: set_look reprices at once; the owner's seen price guards the bowl
+    let mut c = setup();
+    let id = mint_for(&mut c, alice(), NEAR);
+    shop(&mut c);
+    testing_env!(ctx(alice(), 1, DAY + 10).build());
+    let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| { c.buy_look(id.clone(), "pumpkin".into(), None, Some(U128(NEAR / 100))); }));
+    assert!(r.is_err(), "a price other than the catalogue's is refused");
+    testing_env!(ctx(alice(), 1, DAY + 10).build());
+    let v = c.buy_look(id.clone(), "pumpkin".into(), None, Some(U128(NEAR / 25)));
+    assert_eq!(c.looks_of(id).owned, vec!["pumpkin".to_string()]);
+    assert!(v.balance.0 < NEAR);
+}
+
+#[test]
 fn a_look_bought_from_the_wallet_leaves_the_bowl_alone() {
     let mut c = setup();
     let id = mint_for(&mut c, alice(), NEAR);
     shop(&mut c);
     let bowl = c.get_pet(id.clone()).unwrap().balance.0;
     testing_env!(ctx(alice(), NEAR * 3 / 100, DAY + 10).build());
-    let v = c.buy_look(id.clone(), "lawn".into(), None);
+    let v = c.buy_look(id.clone(), "lawn".into(), None, None);
     assert_eq!(v.balance.0, bowl);
     assert_eq!(c.looks_of(id).worn, vec![("room".to_string(), "lawn".to_string())]);
 }
@@ -1949,8 +1964,8 @@ fn a_look_is_bought_once() {
     let id = mint_for(&mut c, alice(), NEAR);
     shop(&mut c);
     testing_env!(ctx(alice(), 1, DAY + 10).build());
-    c.buy_look(id.clone(), "lawn".into(), None);
-    c.buy_look(id, "lawn".into(), None);
+    c.buy_look(id.clone(), "lawn".into(), None, None);
+    c.buy_look(id, "lawn".into(), None, None);
 }
 
 #[test]
@@ -1960,7 +1975,7 @@ fn a_season_look_leaves_the_shop() {
     let id = mint_for(&mut c, alice(), NEAR);
     shop(&mut c);
     testing_env!(ctx(alice(), 1, 4 * DAY).build());
-    c.buy_look(id, "pumpkin".into(), None);
+    c.buy_look(id, "pumpkin".into(), None, None);
 }
 
 #[test]
@@ -1970,7 +1985,7 @@ fn only_the_owner_shops() {
     let id = mint_for(&mut c, alice(), NEAR);
     shop(&mut c);
     testing_env!(ctx(bob(), 1, DAY + 10).build());
-    c.buy_look(id, "lawn".into(), None);
+    c.buy_look(id, "lawn".into(), None, None);
 }
 
 #[test]
@@ -1980,7 +1995,7 @@ fn the_crown_needs_a_title() {
     let id = mint_for(&mut c, alice(), NEAR);
     shop(&mut c);
     testing_env!(ctx(alice(), 1, DAY + 10).build());
-    c.buy_look(id, "crown".into(), None);
+    c.buy_look(id, "crown".into(), None, None);
 }
 
 #[test]
@@ -1993,7 +2008,7 @@ fn a_sunday_prize_makes_a_champion() {
     award_won(&mut c, &id, NEAR / 20, "2026-W44", 1);
     assert_eq!(c.looks_of(id.clone()).titles, 1);
     testing_env!(ctx(alice(), 1, DAY + 30).build());
-    c.buy_look(id, "crown".into(), None);
+    c.buy_look(id, "crown".into(), None, None);
 }
 
 #[test]
@@ -2003,7 +2018,7 @@ fn a_rename_changes_the_name_and_nothing_else() {
     shop(&mut c);
     let before = c.get_pet(id.clone()).unwrap();
     testing_env!(ctx(alice(), 1, DAY + 10).build());
-    let v = c.buy_look(id.clone(), "rename".into(), Some("Sir Biscuit".into()));
+    let v = c.buy_look(id.clone(), "rename".into(), Some("Sir Biscuit".into()), None);
     assert_eq!(v.name, "Sir Biscuit");
     assert_eq!((v.level, v.xp, v.personality_id.clone()), (before.level, before.xp, before.personality_id));
     assert!(c.looks_of(id).owned.is_empty());
@@ -2017,7 +2032,7 @@ fn a_classic_item_and_a_shop_outfit_share_a_slot() {
     testing_env!(ctx(alice(), 1, DAY + 10).build());
     c.set_outfit(id.clone(), vec!["beanie".into()]);
     testing_env!(ctx(alice(), 1, DAY + 20).build());
-    let v = c.buy_look(id.clone(), "pumpkin".into(), None);
+    let v = c.buy_look(id.clone(), "pumpkin".into(), None, None);
     assert!(v.outfit.is_empty(), "the pumpkin replaced the beanie");
     testing_env!(ctx(alice(), 1, DAY + 30).build());
     c.set_outfit(id.clone(), vec!["beanie".into()]);
@@ -2035,7 +2050,7 @@ fn pass_rewards_need_the_pass() {
     let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| { let mut c2 = setup(); let id2 = mint_for(&mut c2, alice(), NEAR); shop(&mut c2); testing_env!(ctx(brain(), 0, DAY + 10).build()); c2.grant_look(id2, "frost-room".into()); }));
     assert!(r.is_err(), "no pass, no reward");
     testing_env!(ctx(alice(), 1, DAY + 10).build());
-    c.buy_look(id.clone(), "pass-s1".into(), None);
+    c.buy_look(id.clone(), "pass-s1".into(), None, None);
     testing_env!(ctx(brain(), 0, DAY + 20).build());
     c.grant_look(id.clone(), "frost-room".into());
     testing_env!(ctx(alice(), 1, DAY + 30).build());
@@ -2089,7 +2104,7 @@ fn earned_and_minted() -> (Contract, TokenId) {
 fn an_earned_look_cannot_be_bought_from_the_bowl() {
     let (mut c, id) = earned_and_minted();
     testing_env!(ctx(alice(), 1, DAY + 10).build());
-    c.buy_look(id, "streak-bandana".into(), None);
+    c.buy_look(id, "streak-bandana".into(), None, None);
 }
 
 #[test]
@@ -2097,7 +2112,7 @@ fn an_earned_look_cannot_be_bought_from_the_bowl() {
 fn an_earned_look_cannot_be_taken_for_its_zero_price() {
     let (mut c, id) = earned_and_minted();
     testing_env!(ctx(alice(), 0, DAY + 10).build());
-    c.buy_look(id, "streak-bandana".into(), None);
+    c.buy_look(id, "streak-bandana".into(), None, None);
 }
 
 #[test]
@@ -2107,7 +2122,7 @@ fn the_brain_cannot_buy_from_a_bowl() {
     let id = mint_for(&mut c, alice(), NEAR);
     shop(&mut c);
     testing_env!(ctx(brain(), 1, DAY + 10).build());
-    c.buy_look(id, "crown".into(), None);
+    c.buy_look(id, "crown".into(), None, None);
 }
 
 #[test]
@@ -2515,7 +2530,7 @@ fn a_rename_shows_in_the_token_title() {
     shop(&mut c);
     let id = mint_for(&mut c, alice(), NEAR);
     testing_env!(ctx(alice(), 1, DAY + 1).build());
-    c.buy_look(id.clone(), "rename".into(), Some("Mochi".into()));
+    c.buy_look(id.clone(), "rename".into(), Some("Mochi".into()), None);
     assert_eq!(c.nft_token(id).unwrap().metadata.unwrap().title.as_deref(), Some("Mochi"));
 }
 
@@ -2756,7 +2771,7 @@ fn random_owed_run(seed: u64) {
             15 => {
                 if pet.mood != Mood::Asleep && pet.balance >= NEAR / 100 && !looks::owned_looks(&id).contains(&"tophat".to_string()) {
                     at(owner.clone(), 1, ts);
-                    c.buy_look(id.clone(), "tophat".into(), None); ran[15] += 1;
+                    c.buy_look(id.clone(), "tophat".into(), None, None); ran[15] += 1;
                 }
             }
             _ => {
@@ -3197,10 +3212,10 @@ fn a_rename_cannot_take_another_pets_name_and_frees_the_old_one() {
     let b = mint_for(&mut c, bob(), NEAR);
     let a_name = c.get_pet(a.clone()).unwrap().name;
     testing_env!(ctx(bob(), 1, DAY + 1).build());
-    let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| { let _ = c.buy_look(b.clone(), "rename".into(), Some(a_name.to_uppercase())); }));
+    let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| { let _ = c.buy_look(b.clone(), "rename".into(), Some(a_name.to_uppercase()), None); }));
     assert!(r.is_err(), "bob can't rename his pet to alice's pet's name");
     testing_env!(ctx(alice(), 1, DAY + 2).build());
-    c.buy_look(a.clone(), "rename".into(), Some("Sir Waffle".into()));
+    c.buy_look(a.clone(), "rename".into(), Some("Sir Waffle".into()), None);
     assert!(c.name_free(a_name) && !c.name_free("sir-waffle".into()), "the old name is free again, the new one taken");
 }
 
@@ -3402,7 +3417,7 @@ fn the_brain_has_no_way_into_a_bowl_but_thoughts() {
             let mut c2 = std::mem::replace(&mut c, setup());
             testing_env!(ctx(brain(), 1, DAY + 10).build());
             match attempt {
-                0 => { c2.buy_look(id.clone(), "crown".into(), None); }
+                0 => { c2.buy_look(id.clone(), "crown".into(), None, None); }
                 1 => { c2.set_outfit(id.clone(), vec!["beanie".into()]); }
                 _ => { c2.equip_look(id.clone(), "head".into(), None); }
             }

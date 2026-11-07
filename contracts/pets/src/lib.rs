@@ -2750,7 +2750,8 @@ impl Contract {
         require!(b.principal_total == 0 && b.queued == 0 && b.cycle.is_none() && b.busy_since.is_none() && read_run().is_none(), "Savings are staked with the current pool");
         // only a staking pool from NEAR's pool factory: the contract believes what the pool reports, so a pool
         // of the admin's own making could report yield that never existed and pay it out of other bowls (audit P5-1)
-        require!(pool.as_str().ends_with(".poolv1.near") || pool.as_str().ends_with(".pool.near") || self.demo_tools(), "Savings go to a staking pool made by NEAR's pool factory (*.poolv1.near or *.pool.near)");
+        // only *.poolv1.near (7 Nov scan): pool.near holds full-access keys, so its sub-accounts can run any code
+        require!(pool.as_str().ends_with(".poolv1.near") || self.demo_tools(), "Savings go to a staking pool made by NEAR's pool factory (*.poolv1.near)");
         self.savings_book.pool = pool;
     }
 
