@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { publicError } from "@/lib/public-error";
 import { callerIp, rateLimit } from "@/lib/ratelimit";
 import { quote } from "@/lib/intents";
 import { market, ODDS } from "@/lib/odds";
@@ -29,7 +30,7 @@ export async function POST(req: Request) {
   try {
     await rateLimit("odds-quote", callerIp(req), 30, 60 * 60 * 1000);
   } catch (e) {
-    return NextResponse.json({ error: e instanceof Error ? e.message : "Slow down" }, { status: 429 });
+    return NextResponse.json({ error: publicError(e, "Slow down") }, { status: 429 });
   }
   // a chain read that fails is said as such, not as a closed market
   const m = await market(marketId).catch(() => undefined);
@@ -68,6 +69,6 @@ export async function POST(req: Request) {
     }
     return NextResponse.json(q);
   } catch (e) {
-    return NextResponse.json({ error: e instanceof Error ? e.message : "Quote failed" }, { status: 502 });
+    return NextResponse.json({ error: publicError(e, "Quote failed") }, { status: 502 });
   }
 }

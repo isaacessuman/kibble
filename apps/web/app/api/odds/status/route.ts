@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { publicError } from "@/lib/public-error";
 import { status } from "@/lib/intents";
 import { callerIp, rateLimit } from "@/lib/ratelimit";
 
@@ -12,11 +13,11 @@ export async function GET(req: Request) {
   try {
     await rateLimit("odds-status", callerIp(req), 600, 60 * 60 * 1000);
   } catch (e) {
-    return NextResponse.json({ error: e instanceof Error ? e.message : "Slow down" }, { status: 429 });
+    return NextResponse.json({ error: publicError(e, "Slow down") }, { status: 429 });
   }
   try {
     return NextResponse.json(await status(a), { headers: { "Cache-Control": "no-store" } });
   } catch (e) {
-    return NextResponse.json({ error: e instanceof Error ? e.message.slice(0, 160) : "Status failed" }, { status: e instanceof Error && /status: 404\b/.test(e.message) ? 404 : 502 });
+    return NextResponse.json({ error: publicError(e, "Status failed") }, { status: e instanceof Error && /status: 404\b/.test(e.message) ? 404 : 502 });
   }
 }

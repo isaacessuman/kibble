@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { publicError } from "@/lib/public-error";
 import { book, live, markets, ODDS } from "@/lib/odds";
 import { cached, getPetView } from "@/lib/near";
 import { swr } from "@/lib/swr";
@@ -23,7 +24,7 @@ export async function GET() {
     const out = await swr("odds:api:v1", 3_000, () => cached("odds:api", 3_000, oddsNow), 120_000);
     return NextResponse.json(out, { headers: { "Cache-Control": "no-store" } });
   } catch (e) {
-    return NextResponse.json({ error: e instanceof Error ? e.message.slice(0, 160) : "Odds did not answer" }, { status: 502 });
+    return NextResponse.json({ error: publicError(e, "Odds did not answer") }, { status: 502 });
   }
 }
 

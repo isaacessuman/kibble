@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { publicError } from "@/lib/public-error";
 import { backerOf, lpUnlockAt, poolExposure, poolInfo, quoteDeposit, quoteWithdraw } from "@/lib/odds";
 
 export const runtime = "nodejs";
@@ -37,6 +38,6 @@ export async function GET(req: Request) {
     if (!pool) return NextResponse.json({ error: "NEAR didn't answer just now; the pool's numbers will be back in a moment" }, { status: 503, headers: { "Cache-Control": "no-store" } });
     return NextResponse.json({ pool, backer, depositShares, withdrawNear, withdrawGross, unlock, houseShare: parts[6].status === "fulfilled" ? (house?.share_ppm ?? 0) : null, exposure: exposure ?? null }, { headers: { "Cache-Control": "no-store" } });
   } catch (e) {
-    return NextResponse.json({ error: e instanceof Error ? e.message.slice(0, 160) : "The pool did not answer" }, { status: 502 });
+    return NextResponse.json({ error: publicError(e, "The pool did not answer") }, { status: 502 });
   }
 }

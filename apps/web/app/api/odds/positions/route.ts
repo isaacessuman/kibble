@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { publicError } from "@/lib/public-error";
 import { market, positionsOf, type Market } from "@/lib/odds";
 
 export const runtime = "nodejs";
@@ -19,6 +20,6 @@ export async function GET(req: Request) {
     const markets = (await Promise.all(ids.map((id) => ended.get(id) ?? market(id).then((m) => { if (m && m.status !== "open") ended.set(id, m); return m; }).catch(() => null)))).filter((m): m is Market => !!m);
     return NextResponse.json({ positions, markets }, { headers: { "Cache-Control": "no-store" } });
   } catch (e) {
-    return NextResponse.json({ error: e instanceof Error ? e.message.slice(0, 160) : "Odds did not answer" }, { status: 502 });
+    return NextResponse.json({ error: publicError(e, "Odds did not answer") }, { status: 502 });
   }
 }

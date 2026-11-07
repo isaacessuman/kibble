@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { publicError } from "@/lib/public-error";
 import { getDuel } from "@/lib/arena";
 import { requireOwner } from "@/lib/auth";
 import { duelMarketRoom, openChallengeMarket } from "@/lib/odds-ops";
@@ -30,12 +31,12 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
   try {
     await requireOwner(body.token, duel.pet_a);
   } catch (e) {
-    return NextResponse.json({ error: e instanceof Error ? e.message : "Only the challenger can open its market" }, { status: 403 });
+    return NextResponse.json({ error: publicError(e, "Only the challenger can open its market") }, { status: 403 });
   }
   try {
     const r = await openChallengeMarket(id);
     return NextResponse.json({ ok: true, ...r });
   } catch (e) {
-    return NextResponse.json({ error: e instanceof Error ? e.message.slice(0, 240) : "The market couldn't open" }, { status: 409 });
+    return NextResponse.json({ error: publicError(e, "The market couldn't open") }, { status: 409 });
   }
 }

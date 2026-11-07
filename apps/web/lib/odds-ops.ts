@@ -79,6 +79,14 @@ const STANCES = ["aggressive", "balanced", "defensive"];
     isn't rule 7 (its estimate round all but never ends level: a Draw there is free money against the pool). The
     duel's pinned rule when it has one, else whether duels pinned now are rule 7. One rule for every duel market
     and its preview (7 Nov scan: Showtime opened with a Draw at about 50% on rule-7 duels). */
+/** Whether a duel market's outcomes fit the rule its duel is pinned to: Draw for rules that can draw, none for rule
+    7. An unpinned duel fits either way (it is checked again once the hold pins it). */
+export async function marketFitsRule(duelId: number, m: Market): Promise<boolean> {
+  const { duelSigners } = await import("./arena");
+  const p = await duelSigners(duelId);
+  if (!p?.rule || p.rule === 6) return true;
+  return (p.rule === 7) === !m.outcomes.includes("draw");
+}
 export async function marketTakesDraw(duelId?: number): Promise<boolean> {
   if (!(await takesDraw())) return false;
   if (duelId !== undefined) {
@@ -171,8 +179,17 @@ async function sizing(kind: "duel" | "riddle" | "tournament" | "season", n: numb
     if (fit) b = fit;
     return { o: { prices: ppm, b: b.toString(), ...(order ? { order } : {}) }, stake: reserveOf(b, n, ppm) };
   }
+  // a Sunday or a season holds its stake for days: at most a quarter of the pool, and never so much that the
+  // day's featured duels and riddle markets find no room (7 Nov scan: W45 sized at 38% of a bigger pool held 50%
+  // of it, and with the season the pool was 95% reserved: both 7 Nov bells were skipped)
+  if (v && stakeOf(b, n, ppm) > 0.25 * v) b = (b * BigInt(Math.floor(((0.25 * v) / stakeOf(b, n, ppm)) * 1e6))) / 1_000_000n;
+  const r = await room();
+  const fit = r == null || !v ? null : fitB(b, n, ppm, Math.max(0, r - DAILY_ROOM * v));
+  if (fit) b = fit;
   return { o: { prices: ppm, b: b.toString(), ...(order ? { order } : {}) }, stake: stakeOf(b, n, ppm) };
 }
+/** The share of the pool a Sunday or season market leaves free for a day of featured duels and riddle markets. */
+const DAILY_ROOM = 0.2;
 
 /** Whether the house pool can set aside `need` NEAR: the contract's caps (upgrade 7: one market at most
     40% of the pool, all at most 90%; O18: a day's new stakes at most four times the pool's value). */
@@ -466,7 +483,17 @@ async function openFeatured(mark: string, s: Slot, duelId: number, bell: number,
   // the duel is accepted only once its commitment note is on the market; otherwise the next pass retries
   if (!accepted && !(await commitFeatured(duelId, petA, petB, true).catch(() => false))) return `featured: duel #${duelId}'s riddle isn't committed yet; trying again next pass`;
   await putDoc(mark, "misc", { ...s, duel: duelId, bell, accepted } satisfies Slot);
-  if (!accepted) await acceptFeatured(s, duelId, fs);
+  if (!accepted) {
+    // the hold pinned the duel's rule: a market whose outcomes don't fit it is never played into (a Draw priced on a
+    // rule-7 duel, or no Draw on one that can draw): it voids and refunds instead (7 Nov scan)
+    const m = await marketForDuel(duelId).catch(() => null);
+    if (m && !(await marketFitsRule(duelId, m))) return `featured: duel #${duelId}'s market doesn't fit the rule its hold pinned; not accepting (it voids)`;
+    await acceptFeatured(s, duelId, fs);
+    // the arena refuses some accepts without failing the transaction (a spotlight owner's rules, the pair cap,
+    // a stake that wouldn't lock): read the duel back before calling it accepted, so the next pass retries
+    const after = await getDuel(duelId).catch(() => null);
+    if (!after || !["accepted", "accepting", "locking"].includes(after.status)) return `featured: duel #${duelId}'s accept didn't take (${after?.status ?? "unreadable"}); trying again next pass`;
+  }
   await putDoc(mark, "misc", { ...s, duel: duelId, bell, accepted: true } satisfies Slot);
   if (s.spot) await addEventSafe(petB.id, `${petA.name} challenged you to the featured duel at ${new Date(bell).toISOString().slice(11, 16)} UTC, and your auto-accept took it. People are betting on it in Kibble Odds.`);
   return `featured: ${petA.name} vs ${petB.name}, duel #${duelId}, bell ${new Date(bell).toISOString().slice(11, 16)} UTC`;
@@ -748,8 +775,12 @@ async function riddleCloseHeld(now: number, all: Market[]): Promise<string | nul
   const due = all.filter((x) => x.kind.kind === "riddle" && x.status === "open" && !x.proposal && now >= ms(x.close_at) && now < ms(x.close_at) + 86_400_000)
     .sort((a, b) => ms(a.close_at) - ms(b.close_at) || Number(a.id) - Number(b.id));
   const notes: string[] = [];
+  // as many as fit in about 30 s of the pass, not one an hour: three markets close together and the last lagged
+  // three hours (7 Nov scan)
+  const t0 = Date.now();
   for (const m of due) {
     if (m.kind.kind !== "riddle") continue;
+    if (notes.length && Date.now() - t0 > 30_000) break;
     const key = `odds-riddle-${m.id}`;
     try {
       let rec = await getDoc<RiddleRecord>(key).catch(() => null);
@@ -855,7 +886,7 @@ async function riddleCloseHeld(now: number, all: Market[]): Promise<string | nul
         }
         throw e;
       }
-      return [...notes, `riddle market ${m.id}: ${rec.cracked ? "cracked" : "missed"}`].join("; ");
+      notes.push(`riddle market ${m.id}: ${rec.cracked ? "cracked" : "missed"}`);
     } catch (e) {
       notes.push(`riddle market ${m.id}: ${e instanceof Error ? e.message.slice(0, 60) : "failed"}`);
     }
@@ -889,10 +920,11 @@ https://playkibble.com/admin`).catch(() => false);
     often closes seconds after the pass checks it: a window closing within the next three minutes is
     waited out (this runs as a background job), rather than left for another hour. */
 async function finalizeDue(now: number, all: Market[]): Promise<string | null> {
-  const SOON = 3 * 60_000;
+  // at most 20 s: a longer wait inside a request cut off at about a minute killed the rest of the pass (7 Nov scan)
+  const SOON = 20_000;
   const due = all.filter((m) => m.status === "open" && m.proposal && !m.proposal.flagged_by && m.final_at && now + SOON >= ms(m.final_at)).slice(0, 5);
   const last = Math.max(0, ...due.map((m) => ms(m.final_at!)));
-  if (last > Date.now()) await new Promise((r) => setTimeout(r, Math.min(SOON, last - Date.now()) + 8_000)); // the chain's clock, plus a margin
+  if (last > Date.now()) await new Promise((r) => setTimeout(r, Math.min(SOON, last - Date.now()) + 3_000)); // the chain's clock, plus a margin
   const done: string[] = [];
   for (const m of due) { try { await finalize(m.id); done.push(m.id); } catch { /* next hour */ } }
   return done.length ? `finalised ${done.join(", ")}` : null;
@@ -1188,7 +1220,9 @@ export async function oddsTick(now = Date.now()): Promise<string> {
   const left = () => Date.now() - t0 < 50_000; // a request is cut at about a minute; the rest runs next hour
   if (!(await live().catch(() => false))) return "odds not deployed";
   const notes: string[] = [];
-  const all = await markets(false).catch(() => [] as Market[]);
+  // a failed read is not "no markets": opening on it would send opens the contract refuses (7 Nov scan)
+  const all = await markets(false).catch(() => null);
+  if (!all) return "odds: the markets couldn't be read; trying again next pass";
   const rung = await bells(now, all);
   notes.push(...rung);
   // one model-heavy step a pass: a riddle settles only on a pass that ran no duel
@@ -1290,7 +1324,9 @@ export async function openChallengeMarket(duelId: number): Promise<{ bell: numbe
   // the draw is held until the bell (a duel accepted before then waits; lib/arena.ts runs it at the bell).
   // Only a held duel is accepted: one accepted without the hold could have its riddle drawn early.
   const held = await commitFeatured(duelId, petA, petB, true).catch(() => false);
-  const accepted = house && held ? await import("./arena").then((m) => m.autoAccept(duelId)).catch(() => false) : false;
+  // a house pet takes it only when the market's outcomes fit the rule the hold pinned (7 Nov scan)
+  const fits = held ? await marketForDuel(duelId).then((m) => (m ? marketFitsRule(duelId, m) : false)).catch(() => false) : false;
+  const accepted = house && held && fits ? await import("./arena").then((m) => m.autoAccept(duelId)).catch(() => false) : false;
   return { bell, accepted, held };
 }
 

@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { publicError } from "@/lib/public-error";
 import { cached } from "@/lib/near";
 import { SEASONS, seasonMarket, seasonNow, standings, sundays } from "@/lib/season";
 import { snapKey, snapLevels } from "@/lib/odds-snap";
@@ -27,6 +28,6 @@ export async function GET(req: Request) {
     });
     return NextResponse.json(out, { headers: { "Cache-Control": "no-store" } });
   } catch (e) {
-    return NextResponse.json({ error: e instanceof Error ? e.message.slice(0, 160) : "Season did not answer" }, { status: 502 });
+    return NextResponse.json({ error: publicError(e, "Season did not answer") }, { status: 502 });
   }
 }

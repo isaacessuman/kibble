@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { publicError } from "@/lib/public-error";
 import { fillsOf } from "@/lib/odds";
 
 export const runtime = "nodejs";
@@ -12,6 +13,6 @@ export async function GET(req: Request) {
     const fills = await fillsOf(account);
     return NextResponse.json({ supported: fills !== null, fills: fills ?? [] }, { headers: { "Cache-Control": "no-store" } });
   } catch (e) {
-    return NextResponse.json({ error: e instanceof Error ? e.message.slice(0, 160) : "Odds did not answer" }, { status: 502 });
+    return NextResponse.json({ error: publicError(e, "Odds did not answer") }, { status: 502 });
   }
 }
