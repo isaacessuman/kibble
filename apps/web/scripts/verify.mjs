@@ -11,7 +11,9 @@
      the pick its block's randomness gave (and the one the duel settled with);
    - every judged duel (30 Oct rule) was read in the order its seed set, and its winner follows from the
      judge's signed flags and, when both pets were right, the seed's tie-break; a sudden-death duel (31 Oct)
-     the same for every round, each drawn on chain with its own seed, and its winner from the rounds;
+     the same for every round, each drawn on chain with its own seed, and its winner from the rounds; a rule-7
+     duel tied in all three (7 Nov) the same for its estimate round: each pet's own question from the seed,
+     its leaf, both signed answers, and the winner from the numbers read off them;
    - which admin rulings are announced and waiting, and which keys can still upgrade a contract.
    Usage: pnpm verify            (or: node apps/web/scripts/verify.mjs --site https://playkibble.com)
           pnpm verify --readme   also writes the result into README.md's verify line (only when nothing failed) */
@@ -308,7 +310,7 @@ const contentOf = (responseText) => JSON.parse(responseText).choices[0].message.
 async function judgedDuel(id, seed, duel) {
   const chainWinner = duel.winner;
   const pins = await tryView(ARENA, "duel_signers", { duel_id: Number(id) });
-  if (!pins || ![2, 3, 4, 5].includes(pins.rule)) return null;
+  if (!pins || ![2, 3, 4, 5, 7].includes(pins.rule)) return null;
   const t = (await fetch(`${SITE}/api/duel/${id}`).then((r) => r.json()).catch(() => null))?.transcript?.signed;
   if (pins.rule >= 3) return suddenDeath(id, duel, pins, t);
   if (!t?.verdict || !t.answers) return `duel ${id}: its signed calls aren't published`;
@@ -347,7 +349,7 @@ const pathPool = (pool, ties) => ties.reduce((p, t) => (t.a ? Math.min(p + 1, 2)
 async function suddenDeath(id, duel, pins, t) {
   const rounds = t?.rounds;
   if (!rounds?.length) return `duel ${id}: its rounds aren't published`;
-  const personal = pins.rule >= 4, moody = pins.rule === 5;
+  const personal = pins.rule >= 4, moody = pins.rule === 5 || pins.rule === 7;
   // a read the RPC refused (429) is "not checked", never "doesn't match" (4 Nov: a false failure on duel 83)
   let chain;
   try { chain = (await view(ARENA, "duel_round_draws", { duel_id: Number(id) })) ?? []; } catch { info(`duel ${id}: the arena's draws couldn't be read just now; not checked this run`); return null; }
@@ -379,10 +381,8 @@ async function suddenDeath(id, duel, pins, t) {
     if (qa.market !== label || qb.market !== label || qa.riddle !== r.riddle.text || qb.riddle !== r.riddle.text) return `duel ${id}: round ${n}'s answers aren't to its riddle and round`;
     if (personal && (qa.personality !== pins.minds?.[0] || qb.personality !== pins.minds?.[1])) return `duel ${id}: round ${n}'s pets weren't asked as the personalities the arena recorded`;
     if (moody) {
-      // signed::moods_of: pet A's mood from byte 0 of sha256(seed ‖ "mood"), pet B's always another
-      const MOODS = ["careful", "bold", "curious", "stubborn", "dreamy", "steady", "playful", "practical"];
-      const h = sha(Buffer.concat([Buffer.from(c.seed, "hex"), Buffer.from("mood", "utf8")])), i = h[0] % 8;
-      if (qa.mood !== MOODS[i] || qb.mood !== MOODS[(i + 1 + (h[1] % 7)) % 8]) return `duel ${id}: round ${n}'s pets weren't asked in the moods its seed gives`;
+      const m = moodsOf(c.seed);
+      if (qa.mood !== m.a || qb.mood !== m.b) return `duel ${id}: round ${n}'s pets weren't asked in the moods its seed gives`;
     }
     const bFirst = seedBit(c.seed, "order");
     const q = JSON.parse(JSON.parse(r.verdict.request_text).messages[1].content);
@@ -411,9 +411,67 @@ async function suddenDeath(id, duel, pins, t) {
   if (flags.slice(0, -1).some((f) => !tied(f))) return `duel ${id}: a round after the deciding one was played`;
   if (tied(last) && n < MAX_ROUNDS) return `duel ${id}: round ${n} was tied, but no round ${n + 1}`;
   const winner = last.a !== last.b ? (last.a ? "a" : "b") : "draw";
+  // rule 7: three tied rounds go to the estimate round
+  if (pins.rule === 7 && winner === "draw" && n === MAX_ROUNDS) return estimateRound(id, duel, pins, t, chain);
   if (winner !== duel.winner) return `duel ${id}: the rounds give ${winner}, the chain says ${duel.winner}`;
   const how = last.a !== last.b ? `only ${winner.toUpperCase()} right in round ${n}` : personal && n === MAX_ROUNDS ? `tied in all ${n} rounds, a draw` : last.a ? `both right in all ${n} rounds, a draw` : `both wrong in round ${n}, a draw`;
   return { ok: `duel ${id}: ${n} round${n === 1 ? "" : "s"}, each drawn on chain and read in its seed's order; ${how}` };
+}
+
+// --- the estimate round (rule 7, 7 Nov): signed::guess_of, closer_of and draw::estimate_picks
+/** signed::moods_of: pet A's mood from byte 0 of sha256(seed ‖ "mood"), pet B's always another. */
+function moodsOf(seedHex) {
+  const MOODS = ["careful", "bold", "curious", "stubborn", "dreamy", "steady", "playful", "practical"];
+  const h = sha(Buffer.concat([Buffer.from(seedHex, "hex"), Buffer.from("mood", "utf8")])), i = h[0] % 8;
+  return { a: MOODS[i], b: MOODS[(i + 1 + (h[1] % 7)) % 8] };
+}
+/** Every number in a text, in thousandths (null over the cap): digits, "," before three digits, one ".", and a
+    following thousand / million / billion. */
+function numbersIn(t) {
+  const MAX = 10n ** 18n, dig = (c) => c >= "0" && c <= "9", let_ = (c) => !!c && /[A-Za-z]/.test(c), out = [];
+  let i = 0;
+  while (i < t.length) {
+    if (!dig(t[i]) || (i > 0 && (let_(t[i - 1]) || t[i - 1] === "_"))) { i++; continue; }
+    let w = 0n, over = false, j = i;
+    for (;;) { while (j < t.length && dig(t[j])) { w = w * 10n + BigInt(t[j]); if (w > MAX) over = true; j++; } if (t[j] === "," && dig(t[j + 1] ?? "") && dig(t[j + 2] ?? "") && dig(t[j + 3] ?? "") && !dig(t[j + 4] ?? "")) j++; else break; }
+    let m = 0n;
+    if (t[j] === "." && dig(t[j + 1] ?? "")) { j++; let p = 0; while (j < t.length && dig(t[j])) { if (p < 3) { m = m * 10n + BigInt(t[j]); p++; } j++; } while (p < 3) { m *= 10n; p++; } }
+    let k = j; while (t[k] === " ") k++;
+    let word = ""; while (let_(t[k])) word += t[k++].toLowerCase();
+    const v = (w * 1000n + m) * ({ thousand: 1000n, million: 1000000n, billion: 1000000000n }[word] ?? 1n);
+    out.push(over || v > MAX ? null : v);
+    i = Math.max(j, i + 1);
+  }
+  return out;
+}
+const guessOf = (t) => { const at = t.replace(/[A-Z]/g, (c) => c.toLowerCase()).lastIndexOf("answer:"); if (at >= 0) return numbersIn(t.slice(at + 7))[0] ?? null; const all = numbersIn(t); return all.length ? all[all.length - 1] : null; };
+const closerOf = (a, b) => {
+  const r = (x) => (x.guess === null || x.guess === 0n || x.truth === 0n ? null : x.guess > x.truth ? [x.guess, x.truth] : [x.truth, x.guess]);
+  const ra = r(a), rb = r(b);
+  if (ra && rb) { const x = ra[0] * rb[1], y = rb[0] * ra[1]; return x < y ? "a" : y < x ? "b" : "draw"; }
+  return ra ? "a" : rb ? "b" : "draw";
+};
+/** A rule-7 duel's estimate round again: the chain's round-4 seed gives each pet its question (draw::estimate_picks),
+    each the leaf of the estimate pool, each pet's answer signed by its pinned enclave to its own question in that
+    round's moods, and the winner from the smaller proportional error. */
+async function estimateRound(id, duel, pins, t, chain) {
+  const e = t?.estimate, c = chain.find((x) => x.round === 4);
+  if (!e) return `duel ${id}: three tied rounds, but its estimate round isn't published`;
+  if (!c?.seed || c.seed !== e.draw.seed || c.root !== e.draw.root || c.size !== e.draw.size) return `duel ${id}: the estimate round's draw isn't the chain's`;
+  const ia = picks(c.seed, { sizes: [c.size], plan: [0] })[0];
+  const ib = roundPick(sha(Buffer.concat([Buffer.from(c.seed, "hex"), Buffer.from("b")])).toString("hex"), c.size, [ia]);
+  if (ia !== c.index || ia !== e.draw.index.a || ib !== e.draw.index.b) return `duel ${id}: the estimate round's seed gives other questions`;
+  if (!merkle(e.questions.a, ia, c.size, e.draw.proof.a, c.root) || !merkle(e.questions.b, ib, c.size, e.draw.proof.b, c.root)) return `duel ${id}: an estimate question isn't that leaf of the estimate pool`;
+  const label = roundLabel(pins.label, 4), m = moodsOf(c.seed);
+  for (const [side, call, signer, q, mood, mind] of [["pet A", e.answers.a, pins.pet_a, e.questions.a, m.a, pins.minds?.[0]], ["pet B", e.answers.b, pins.pet_b, e.questions.b, m.b, pins.minds?.[1]]]) {
+    if ((await signerOf(signer.model, call)) !== signer.address.toLowerCase()) return `duel ${id}: the estimate round, ${side}'s call isn't signed by its pinned enclave`;
+    const asked = JSON.parse(JSON.parse(call.request_text).messages[1].content);
+    if (asked.market !== label || asked.riddle !== q.text || asked.mood !== mood || asked.personality !== mind) return `duel ${id}: the estimate round, ${side} wasn't asked its own question in its round's mood`;
+  }
+  const truth = (q) => guessOf(q.answer);
+  const winner = closerOf({ truth: truth(e.questions.a), guess: guessOf(contentOf(e.answers.a.response_text)) }, { truth: truth(e.questions.b), guess: guessOf(contentOf(e.answers.b.response_text)) });
+  if (winner !== duel.winner) return `duel ${id}: the estimates give ${winner}, the chain says ${duel.winner}`;
+  return { ok: `duel ${id}: tied in all 3 rounds, then each pet's own estimate question from the round-4 seed; ${winner === "draw" ? "just as close, a draw" : `${winner.toUpperCase()} was proportionally closer`}` };
 }
 
 async function duelDraws() {

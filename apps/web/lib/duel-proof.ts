@@ -25,7 +25,7 @@ async function build(id: number) {
   if (!duel) return null;
   const signed = t?.signed ?? null;
   // every enclave that signed something in this duel, checked against its model's attestation now
-  const calls = signed ? (signed.rounds?.length ? signed.rounds : [{ answers: signed.answers, verdict: signed.verdict, panel: undefined }]).flatMap((r) => [r.answers.a, r.answers.b, r.verdict, r.panel?.verdict_2, r.panel?.verdict_3]) : [];
+  const calls = signed ? (signed.rounds?.length ? signed.rounds : [{ answers: signed.answers, verdict: signed.verdict, panel: undefined }]).flatMap((r) => [r.answers.a, r.answers.b, r.verdict, r.panel?.verdict_2, r.panel?.verdict_3]).concat(signed.estimate ? [signed.estimate.answers.a, signed.estimate.answers.b] : []) : [];
   const signers = [...new Map(calls.filter((c): c is NonNullable<typeof c> => !!c).map((c) => [`${c.model}|${c.signing_address.toLowerCase()}`, { model: c.model, signer: c.signing_address.toLowerCase() }])).values()];
   const hardware = await Promise.all(signers.map(async (s) => {
     const att = await attestationChecked(s.model).catch(() => null);
@@ -50,6 +50,8 @@ async function build(id: number) {
     // (the arena's round list already holds round 1 on newer duels: keep it once)
     draw_times: [first ?? later.find((d) => (d?.round ?? 1) === 1), ...later.filter((d) => (d?.round ?? 1) !== 1)].filter((d): d is NonNullable<typeof d> => !!d?.drawn_at).map((d) => ({ round: d.round ?? 1, drawn_at: d.drawn_at })),
     signed,
+    // a rule-7 duel's estimate round as the transcript read it (the numbers off each signed reply)
+    transcript_estimate: t?.estimate ? { guesses: t.estimate.guesses } : null,
     hardware,
   };
 }

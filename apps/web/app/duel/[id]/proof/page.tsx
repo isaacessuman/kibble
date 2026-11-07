@@ -79,7 +79,7 @@ function stepsOf(p: DuelProof, n: { a: string; b: string }, feeBps: number): Ste
         [`${n.a} answers with`, `${modelName(pins.pet_a.model)} · ${pins.pet_a.address}`],
         [`${n.b} answers with`, `${modelName(pins.pet_b.model)} · ${pins.pet_b.address}`],
         ...judges.map((j, i) => [`Judge ${i + 1}${judges.length === 3 && i === 2 ? " (only if 1 and 2 disagree)" : ""}`, `${modelName(j.model)} · ${j.address}`] as [string, string]),
-        ["Rule", `${pins.rule ?? 1}: ${(pins.rule ?? 1) === 5 ? "each pet answers as its own personality, in a mood each round's seed gives it (never the same for both); a tied round, both right or both wrong, plays another from the pool one step harder or easier, within easy to hard (up to three); three ties are a draw" : (pins.rule ?? 1) === 4 ? "each pet answers as its own personality; a tied round, both right or both wrong, plays another from the pool one step harder or easier, within easy to hard (up to three); three ties are a draw" : (pins.rule ?? 1) >= 3 ? "both right plays a riddle from the next harder pool (sudden death, up to three rounds); both wrong is a draw" : (pins.rule ?? 1) === 2 ? "one right answer wins; both right is settled by a sealed coin toss from the draw's seed; both wrong is a draw" : "the referee picks the winner"}`],
+        ["Rule", `${pins.rule ?? 1}: ${(pins.rule ?? 1) === 7 ? "each pet answers as its own personality, in a mood each round's seed gives it (never the same for both); a tied round, both right or both wrong, plays another from the pool one step harder or easier (up to three); after three ties each pet answers its own estimate question, both drawn by NEAR's randomness, and the smaller proportional error wins" : (pins.rule ?? 1) === 5 ? "each pet answers as its own personality, in a mood each round's seed gives it (never the same for both); a tied round, both right or both wrong, plays another from the pool one step harder or easier, within easy to hard (up to three); three ties are a draw" : (pins.rule ?? 1) === 4 ? "each pet answers as its own personality; a tied round, both right or both wrong, plays another from the pool one step harder or easier, within easy to hard (up to three); three ties are a draw" : (pins.rule ?? 1) >= 3 ? "both right plays a riddle from the next harder pool (sudden death, up to three rounds); both wrong is a draw" : (pins.rule ?? 1) === 2 ? "one right answer wins; both right is settled by a sealed coin toss from the draw's seed; both wrong is a draw" : "the referee picks the winner"}`],
         ...(pins.minds ? [["Personalities", `${n.a} ${pins.minds[0]} · ${n.b} ${pins.minds[1]}, as the arena recorded them at the accept`] as [string, string]] : []),
       ],
     });
@@ -106,7 +106,7 @@ function stepsOf(p: DuelProof, n: { a: string; b: string }, feeBps: number): Ste
       });
       for (const side of ["a", "b"] as const) {
         const c = r.answers[side];
-        steps.push({ key: `${side}-${r.round}`, group: `round-${r.round}`, at: replyAt(c.response_text), icon: "lock", title: `${tag}${n[side]} answered alone in its sealed enclave`, quote: answerOf(c.response_text), body: `${modelName(c.model)} ran inside a NEAR AI enclave and signed its exact question and reply.${pins?.minds ? ` It answered as ${pins.minds[side === "a" ? 0 : 1]}${pins.rule === 5 && r.draw ? `, in a ${seedMoods(r.draw.seed)[side]} mood this round (from the round's seed)` : ""}; the question it signed names that.` : ""}`, call: c, role: side === "a" ? "pet_a" : "pet_b" });
+        steps.push({ key: `${side}-${r.round}`, group: `round-${r.round}`, at: replyAt(c.response_text), icon: "lock", title: `${tag}${n[side]} answered alone in its sealed enclave`, quote: answerOf(c.response_text), body: `${modelName(c.model)} ran inside a NEAR AI enclave and signed its exact question and reply.${pins?.minds ? ` It answered as ${pins.minds[side === "a" ? 0 : 1]}${(pins.rule === 5 || pins.rule === 7) && r.draw ? `, in a ${seedMoods(r.draw.seed)[side]} mood this round (from the round's seed)` : ""}; the question it signed names that.` : ""}`, call: c, role: side === "a" ? "pet_a" : "pet_b" });
       }
       // each verdict's judge is the one whose model it asked (any two of the panel may rule, 1 Nov)
       const seatOf = (v: typeof r.verdict | undefined, k: 1 | 2 | 3) => (v && r.judges?.find((x) => x.model === v.model)?.judge) || k;
@@ -126,6 +126,26 @@ function stepsOf(p: DuelProof, n: { a: string; b: string }, feeBps: number): Ste
       const more = rounds.some((x) => x.round === r.round + 1);
       steps.push({ key: `ruling-${r.round}`, group: `round-${r.round}`, at: null, icon: "flag", title: `${tag}${said(r.correct, n).replace(/^./, (x) => x.toUpperCase())}${!more || !r.draw ? "" : (pins?.rule ?? 0) >= 4 ? `: another round, from the ${POOLS[both ? Math.min(2, r.draw.pool + 1) : Math.max(0, r.draw.pool - 1)]} pool` : both ? `: sudden death, next from the ${POOLS[Math.min(2, r.draw.pool + 1)]} pool` : ""}`, body: r.judges && r.judges.length > 1 ? "The ruling that counts is the one the judges agree on (or each pet's majority of three). The contract works that out itself from the signed rulings." : "The contract reads the signed ruling itself." });
     }
+  }
+  // a rule-7 duel tied in all three rounds: the estimate round
+  const e = s?.estimate;
+  if (e) {
+    const drawn = p.draw_times?.find((x) => x.round === 4)?.drawn_at;
+    const km = (x: string) => Number(x).toLocaleString("en-US");
+    const plain = (t: string) => t.replace(/^This is not a riddle, just a guess: /, "").replace(/ Give one number\.$/, "");
+    steps.push({
+      key: "estimate-draw", group: "round-4", at: drawn ? Number(drawn) / 1e6 : null, icon: "dice",
+      title: `Round 4: three ties, so NEAR's randomness gave each pet its own estimate question`,
+      body: `Two pets on one brain give the same answer to the same question, so each gets its own, from a pool of ${e.draw.size} straight-line distances locked on chain. One block seed picks both (${n.b}'s never the same as ${n.a}'s), so nobody chose who got which.`,
+      details: [["Seed", e.draw.seed], ["Pool root", e.draw.root], [`${n.a}'s question`, `${e.draw.index.a + 1} of ${e.draw.size}: ${plain(e.questions.a.text)} (${km(e.questions.a.answer)} km)`], [`${n.b}'s question`, `${e.draw.index.b + 1} of ${e.draw.size}: ${plain(e.questions.b.text)} (${km(e.questions.b.answer)} km)`]],
+      links: [{ href: `/api/arena/riddle-pool?root=${e.draw.root}`, label: "The estimate pool (raw data)" }],
+    });
+    for (const side of ["a", "b"] as const) {
+      const c = e.answers[side];
+      steps.push({ key: `${side}-4`, group: "round-4", at: replyAt(c.response_text), icon: "lock", title: `Round 4: ${n[side]} estimated alone in its sealed enclave`, quote: answerOf(c.response_text), body: `${modelName(c.model)} signed its exact question and reply${pins?.minds ? `, as ${pins.minds[side === "a" ? 0 : 1]} in a ${seedMoods(e.draw.seed)[side]} mood` : ""}. The contract reads the number on its "Answer:" line itself.`, call: c, role: side === "a" ? "pet_a" : "pet_b" });
+    }
+    const t = p.transcript_estimate;
+    steps.push({ key: "ruling-4", group: "round-4", at: null, icon: "flag", title: `Round 4: ${d.winner === "draw" ? "just as close, a draw" : `${d.winner === "a" ? n.a : n.b} was proportionally closer`}`, body: `${t ? `${n.a} said ${t.guesses.a ?? "no number"} (it is ${km(e.questions.a.answer)}), ${n.b} said ${t.guesses.b ?? "no number"} (it is ${km(e.questions.b.answer)}). ` : ""}The smaller proportional error wins: how many times too high or too low. The contract works it out from the signed replies; no judge is asked.` });
   }
   if (d.status === "settled") {
     const w = d.winner;
