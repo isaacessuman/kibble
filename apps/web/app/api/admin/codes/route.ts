@@ -6,6 +6,7 @@ import { insertDoc } from "@/lib/db";
 import { near } from "@/lib/near";
 import { ADMIN_RECIPIENT, codesMessage } from "@/lib/admin-message";
 import { issueCodes, listCodes, revokeCode } from "@/lib/codes";
+import { reviewOrders, settleReview } from "@/lib/stars";
 import { callerIp, rateLimit } from "@/lib/ratelimit";
 
 export const runtime = "nodejs";
@@ -31,7 +32,7 @@ function tokenOk(token: unknown): boolean {
   return want.length === got.length && timingSafeEqual(want, got);
 }
 
-type Body = { op?: string; at?: number; nonce?: string; signed?: { accountId: string; publicKey: string; signature: string }; token?: string; count?: number; note?: string; code?: string };
+type Body = { op?: string; at?: number; nonce?: string; signed?: { accountId: string; publicKey: string; signature: string }; token?: string; count?: number; note?: string; code?: string; order?: string; tx?: string };
 
 export async function POST(req: Request) {
   const body = (((await req.json().catch(() => null)) ?? {}) as Body) ?? {};
@@ -60,6 +61,12 @@ export async function POST(req: Request) {
       if (!Number.isFinite(count) || count < 1 || count > 200) return NextResponse.json({ error: "Issue 1 to 200 codes at a time" }, { status: 400 });
       const made = await issueCodes(count, typeof body.note === "string" ? body.note.trim() : undefined);
       return NextResponse.json({ made, codes: await listCodes() }, { headers: { "Cache-Control": "no-store" } });
+    }
+    // Stars orders a person must settle, with the same admin token (7 Nov scan)
+    if (op === "stars-review") return NextResponse.json({ orders: await reviewOrders() }, { headers: { "Cache-Control": "no-store" } });
+    if (op === "stars-refund" || op === "stars-delivered") {
+      await settleReview(String(body.order ?? ""), op === "stars-refund" ? "refund" : "delivered", typeof body.tx === "string" ? body.tx.slice(0, 64) : undefined);
+      return NextResponse.json({ orders: await reviewOrders() }, { headers: { "Cache-Control": "no-store" } });
     }
     if (op === "revoke") {
       await revokeCode(String(body.code ?? ""));

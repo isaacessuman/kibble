@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { publicError } from "@/lib/public-error";
 import { requireOwner } from "@/lib/auth";
 import { addEvent } from "@/lib/store";
 import { callerIp, rateLimit, validPetId } from "@/lib/ratelimit";
@@ -33,7 +34,7 @@ export async function POST(req: Request) {
     if (sku === PASS) await grantPassRewards([pet]).catch(() => undefined);
     return NextResponse.json({ pet: view, noted: true });
   } catch (e) {
-    const message = e instanceof Error ? e.message : "Could not note that";
+    const message = publicError(e, "Could not note that");
     return NextResponse.json({ error: message }, { status: /owner|permission/i.test(message) ? 403 : 500 });
   }
 }

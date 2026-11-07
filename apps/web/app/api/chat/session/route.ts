@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { publicError } from "@/lib/public-error";
 import { callerIp, rateLimit, validPetId } from "@/lib/ratelimit";
 import { chatMessage, CHAT_RECIPIENT, ownerSession, paidSession } from "@/lib/auth";
 import { repriceAtFeed } from "@/lib/feed-tx";
@@ -19,7 +20,7 @@ export async function POST(req: Request) {
   try {
     await rateLimit("session", callerIp(req), 60, 60 * 60 * 1000);
   } catch (e) {
-    return NextResponse.json({ error: e instanceof Error ? e.message : "Slow down" }, { status: 429 });
+    return NextResponse.json({ error: publicError(e, "Slow down") }, { status: 429 });
   }
   try {
     if (body.txHash) {
@@ -35,7 +36,7 @@ export async function POST(req: Request) {
     }
     return NextResponse.json({ error: "Send a signed message or a payment transaction" }, { status: 400 });
   } catch (e) {
-    const message = e instanceof Error ? e.message : "Could not start a session";
+    const message = publicError(e, "Could not start a session");
     // a payment that isn't final yet is worth asking about again in a moment; anything else is refused
     return NextResponse.json({ error: message }, { status: /not final yet/i.test(message) ? 409 : 403 });
   }

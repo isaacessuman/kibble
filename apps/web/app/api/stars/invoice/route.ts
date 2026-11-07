@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { publicError } from "@/lib/public-error";
 import { checkInitData } from "@/lib/tg-auth";
 import { requireOwner } from "@/lib/auth";
 import { rateLimit, validPetId } from "@/lib/ratelimit";
@@ -30,7 +31,7 @@ export async function POST(req: Request) {
     });
     return NextResponse.json({ order: order.id, link: await invoiceLink(order), stars: order.stars });
   } catch (e) {
-    const message = e instanceof Error ? e.message : "Could not make the invoice";
+    const message = publicError(e, "Could not make the invoice");
     return NextResponse.json({ error: message }, { status: /owner/i.test(message) ? 403 : /paused|soon/.test(message) ? 503 : 400 });
   }
 }

@@ -208,6 +208,10 @@ async function deliver(o: Order): Promise<Order["result"]> {
       await putDoc(orderKey(o.id), "misc", { ...o, status: "paid", result: { pet: o.pet, tx: sent } } satisfies Order);
     }
   } catch (e) {
+    // a transaction the RPC refused outright never reached the chain: a failure (the buyer is refunded), not a
+    // "maybe" for a person to sort out (7 Nov scan: a short shelter sent such orders to review)
+    const m = e instanceof Error ? e.message : String(e);
+    if (/NotEnoughBalance|LackBalanceForState|InvalidTxError|InvalidAccessKeyError|NotEnoughAllowance/i.test(m)) throw e;
     const landed = await txOutcome(hash);
     if (landed === "failed") throw e;
     if (landed === "unknown") throw new Unclear(e instanceof Error ? e.message : String(e), hash);
@@ -278,6 +282,10 @@ export async function onPaid(userId: number, paid: Paid): Promise<{ order: Order
     // Stars are taken and nothing will deliver or refund them, so a person looks (5 Nov scan)
     if (o && o.status === "open") {
       const seen = await getDoc<{ at: number }>(`stars-paid-${charge}`).catch(() => null);
+      // younger than that, the first run may still be going, or may have died just now: never answer 200 here, or
+      // Telegram stops retrying and the order sits "open" with the Stars taken (7 Nov scan). An error makes it
+      // retry later, when this branch sees the payment old enough to hand to a person
+      if (seen && Date.now() - seen.at <= 120_000) throw new Error(`payment ${charge} for order ${o.id} is still being handled; retry later`);
       if (seen && Date.now() - seen.at > 120_000) {
         await putDoc(orderKey(o.id), "misc", { ...o, status: "review", charge, error: "payment taken, order never marked paid" } satisfies Order);
         await supportRequest(userId, String(userId), `[auto] order ${o.id} (${o.product}) paid with ${charge}, never marked paid`).catch(() => undefined);
@@ -363,6 +371,33 @@ export async function ordersInReview(): Promise<number> {
   const rows = await listPrefix<Order>("stars-order-", 200).catch(() => []);
   const now = Date.now();
   return rows.filter((r) => orderNeedsReview(r.data, now)).length;
+}
+
+/** The orders a person must settle (7 Nov scan: the queue showed only a count), newest first: what was bought, by
+    whom, the charge to refund and the transaction to check. */
+export async function reviewOrders(): Promise<Array<Pick<Order, "id" | "user" | "product" | "stars" | "pet" | "status" | "charge" | "error" | "at"> & { tx?: string }>> {
+  const rows = await listPrefix<Order>("stars-order-", 200).catch(() => []);
+  const now = Date.now();
+  return rows.map((r) => r.data).filter((o) => orderNeedsReview(o, now)).sort((a, b) => b.at - a.at)
+    .map((o) => ({ id: o.id, user: o.user, product: o.product, stars: o.stars, pet: o.pet, status: o.status, charge: o.charge, error: o.error, at: o.at, tx: o.result?.tx }));
+}
+
+/** The admin settles an order in review: "refund" gives the buyer's Stars back (once: the order says refunded, and
+    Telegram refuses a second refund of one charge), "delivered" records that it arrived after all. */
+export async function settleReview(orderId: string, how: "refund" | "delivered", tx?: string): Promise<Order> {
+  const o = await orderOf(orderId);
+  if (!o) throw new Error("No such order");
+  if (!orderNeedsReview(o, Date.now())) throw new Error(`That order is ${o.status}, not waiting for review`);
+  if (how === "delivered") {
+    const done: Order = { ...o, status: "delivered", result: { pet: o.pet, tx: tx ?? o.result?.tx } };
+    await putDoc(orderKey(o.id), "misc", done);
+    return done;
+  }
+  if (!o.charge) throw new Error("That order has no Stars charge to refund");
+  await tgApi("refundStarPayment", { user_id: o.user, telegram_payment_charge_id: o.charge });
+  const back: Order = { ...o, status: "refunded", error: `${o.error ?? "review"}; refunded by the admin` };
+  await putDoc(orderKey(o.id), "misc", back);
+  return back;
 }
 
 /** The last week's support requests, newest first. */

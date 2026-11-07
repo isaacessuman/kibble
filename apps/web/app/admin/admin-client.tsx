@@ -736,6 +736,29 @@ function SafetyStrip({ s, markets, busy, run, wallet }: {
 /** Adoption codes (option B, Isaac 26 Oct): issue on the left, the list on the right. Codes are
     secrets, so nothing is in the page until the admin signs once with kibble.near; the server answers
     with the codes and a 30-minute token for issuing and revoking (app/api/admin/codes). */
+/** Stars orders a person must settle (7 Nov scan): each with what was bought, the buyer, the charge and the
+    transaction to check on NearBlocks first, then refund the Stars or record that it arrived. */
+type ReviewOrder = { id: string; user: number; product: string; stars: number; pet?: string; status: string; charge?: string; error?: string; at: number; tx?: string };
+function StarsReview({ post, busy, go }: { post: (b: Record<string, unknown>) => Promise<{ orders?: ReviewOrder[] } & Record<string, unknown>>; busy: string | null; go: (key: string, fn: () => Promise<void>) => Promise<void> }) {
+  const [orders, setOrders] = useState<ReviewOrder[] | null>(null);
+  useEffect(() => { void post({ op: "stars-review" }).then((d) => setOrders((d.orders as ReviewOrder[]) ?? [])).catch(() => setOrders([])); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  if (!orders?.length) return null;
+  const act = (o: ReviewOrder, op: "stars-refund" | "stars-delivered") => go(`${op}-${o.id}`, async () => { const d = await post({ op, order: o.id }); setOrders((d.orders as ReviewOrder[]) ?? []); });
+  return (
+    <section className="ac-panel">
+      <h3 className="ac-h3">Stars orders to settle</h3>
+      <p className="ac-muted">Check the transaction first. Refund gives the buyer's Stars back; Arrived records that the delivery landed.</p>
+      {orders.map((o) => (
+        <div key={o.id} className="ac-row" style={{ flexWrap: "wrap", gap: 8 }}>
+          <span className="ac-small">{new Date(o.at).toISOString().slice(0, 16).replace("T", " ")} · {o.product}{o.pet ? ` for pet #${o.pet}` : ""} · {o.stars} Stars · Telegram user {o.user} · {o.status}{o.error ? ` (${o.error})` : ""}{o.tx ? <> · <a href={`https://nearblocks.io/txns/${o.tx}`} target="_blank" rel="noreferrer">tx</a></> : ""}</span>
+          <button type="button" className="ac-btn" disabled={busy !== null || !o.charge} onClick={() => void act(o, "stars-refund")}>{busy === `stars-refund-${o.id}` ? "Refunding…" : "Refund"}</button>
+          <button type="button" className="ac-btn" disabled={busy !== null} onClick={() => void act(o, "stars-delivered")}>{busy === `stars-delivered-${o.id}` ? "Saving…" : "Arrived"}</button>
+        </div>
+      ))}
+    </section>
+  );
+}
+
 function CodesAdmin({ wallet }: { wallet: WalletLike }) {
   const [token, setToken] = useState<string | null>(null);
   const [codes, setCodes] = useState<AdoptCode[]>([]);
@@ -796,6 +819,7 @@ function CodesAdmin({ wallet }: { wallet: WalletLike }) {
   }
   return (
     <div className="ac-codes">
+      <StarsReview post={post} busy={busy} go={go} />
       <section className="ac-panel ac-codes__issue">
         <h3 className="ac-h3">Issue codes</h3>
         <div className="ac-row" role="radiogroup" aria-label="How many">

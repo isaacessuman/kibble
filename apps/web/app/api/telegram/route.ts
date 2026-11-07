@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { insertDoc } from "@/lib/db";
 import { safeEqual } from "@/lib/safe-equal";
 import { getPetView } from "@/lib/near";
 import { dailyLetter, today } from "@/lib/letter";
@@ -25,7 +26,8 @@ const ok = (given: string | null) => {
 
 type Paid = { currency: string; total_amount: number; invoice_payload: string; telegram_payment_charge_id: string };
 type Update = {
-  message?: { chat: { id: number; first_name?: string }; from?: { id: number }; text?: string; successful_payment?: Paid };
+  update_id?: number;
+  message?: { chat: { id: number; first_name?: string; type?: string }; from?: { id: number }; text?: string; successful_payment?: Paid };
   pre_checkout_query?: { id: string; from: { id: number }; currency: string; total_amount: number; invoice_payload: string };
 };
 
@@ -52,6 +54,15 @@ export async function POST(req: Request) {
   const chatId = String(msg.chat.id);
   const [cmd, arg] = msg.text.trim().split(/\s+/, 2);
   const command = cmd.toLowerCase().replace(/@.+$/, "");
+  // a pet's letters and pings are its owner's: only in a private chat with the bot, never a group where every
+  // member would read them and anyone could /stop them (7 Nov scan)
+  if (msg.chat.type && msg.chat.type !== "private" && ["/start", "/subscribe", "/letter", "/today", "/pets", "/stop", "/feed"].includes(command)) {
+    await sendTelegram(chatId, "Pet letters and Stars are private: open a chat with me directly to use them.").catch(() => undefined);
+    return NextResponse.json({ ok: true });
+  }
+  // Telegram sends an update again when a reply is slow: each is handled once (7 Nov scan: a slow /start answered
+  // "links are private" after subscribing, and a slow /feed sent a second invoice)
+  if (update.update_id !== undefined && !(await insertDoc(`misc-tg-update-${update.update_id}`, "misc", { at: Date.now() }).catch(() => true))) return NextResponse.json({ ok: true });
   // commands read the chain and /feed writes an order: thirty an hour per Telegram user, and past that
   // the bot stays quiet (a reply per spammed message would only be more work)
   const underCap = await rateLimit("tg-cmd", String(msg.from?.id ?? chatId), 30, 60 * 60 * 1000).then(() => true, () => false);

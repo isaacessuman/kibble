@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { publicError } from "@/lib/public-error";
 import { callerIp, rateLimit } from "@/lib/ratelimit";
 import { accountMessage, accountSession, CHAT_RECIPIENT } from "@/lib/auth";
 
@@ -22,12 +23,12 @@ export async function POST(req: Request) {
   try {
     await rateLimit("session", callerIp(req), 60, 60 * 60 * 1000);
   } catch (e) {
-    return NextResponse.json({ error: e instanceof Error ? e.message : "Slow down" }, { status: 429 });
+    return NextResponse.json({ error: publicError(e, "Slow down") }, { status: 429 });
   }
   try {
     const token = await accountSession(accountId, body.signed, String(body.nonce), Number(body.at));
     return NextResponse.json({ token, kind: "account" });
   } catch (e) {
-    return NextResponse.json({ error: e instanceof Error ? e.message : "Could not sign in" }, { status: 403 });
+    return NextResponse.json({ error: publicError(e, "Could not sign in") }, { status: 403 });
   }
 }

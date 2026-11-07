@@ -8,7 +8,7 @@ import { safeEqual } from "./safe-equal";
 
 export type TgUser = { id: number; first_name?: string; last_name?: string; username?: string; language_code?: string };
 
-const MAX_AGE_S = 24 * 60 * 60;
+const MAX_AGE_S = 6 * 60 * 60;
 
 export function checkInitData(initData: string, token = process.env.TELEGRAM_BOT_TOKEN ?? "", now = Date.now()): TgUser | null {
   if (!initData || !token) return null;

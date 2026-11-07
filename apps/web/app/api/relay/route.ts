@@ -3,7 +3,7 @@ import { DELEGATE_ACTION_PREFIX, decodeSignedDelegateAction } from "near-kit";
 import { ed25519 } from "@noble/curves/ed25519.js";
 import { sha256 } from "@noble/hashes/sha2.js";
 import { base58 } from "@scure/base";
-import { ARENA, PETS } from "@/lib/near";
+import { ARENA, PETS, cached, near } from "@/lib/near";
 import { callerIp, rateLimit } from "@/lib/ratelimit";
 import { RELAYER, relayerSigner } from "@/lib/relayer";
 import { insertDoc } from "@/lib/db";
@@ -69,6 +69,9 @@ async function currentHeight(): Promise<bigint | null> {
   }
   return heightVal;
 }
+
+/** The relayer's balance (NEAR) under which guests' calls are refused. */
+const RELAY_FLOOR_NEAR = 0.3;
 
 export async function POST(req: Request) {
   const body = ((await req.json().catch(() => null)) ?? {}) as { payload?: string };
@@ -136,6 +139,11 @@ export async function POST(req: Request) {
   // each signed payload is relayed once, even if two requests race past the nonce check
   // keyed on what the chain treats as one call (sender, key, nonce), not on the payload text, so two encodings can't both pass;
   // claimed before the limits below, so concurrent copies of one call are counted once and can't burn the site's daily budget
+  // the relayer also pays the site's own jobs (savings ticks, duel expiry, pruning): guests' calls stop at a floor
+  // so those keep running (7 Nov scan: 1.07 NEAR left). Checked before the call is claimed, so a refused one can be
+  // sent again later
+  const spendable = await cached("relayer:balance", 60_000, async () => Number(await near().getBalance(RELAYER))).catch(() => null);
+  if (spendable !== null && spendable < RELAY_FLOOR_NEAR) return NextResponse.json({ error: "Kibble's relayer is low on gas right now. Try again later, or link a wallet to sign it yourself." }, { status: 503 });
   const once = Buffer.from(sha256(new TextEncoder().encode(`${d.senderId}|${publicKey}|${String(d.nonce ?? 0)}`))).toString("hex");
   if (!(await insertDoc(`misc-relay-${once}`, "misc", { by: d.senderId, at: Date.now() }))) return NextResponse.json({ error: "That signed call was already sent" }, { status: 409 });
   try {
