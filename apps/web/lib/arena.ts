@@ -21,9 +21,10 @@ import { playSignedDuel } from "./signed-match";
 import type { RiddleReveal } from "./riddle-pool-math";
 import { duelRiddleFor } from "./duel-pool-versions";
 import { pathPick } from "./duel-pools";
-import { MAX_ROUNDS, seedMoods, decide, decideRounds, decisionLine, judgeRound, nameReplies, panelFlags, playsOn, readJudge, roundLabel, roundsLine, type Decision, type RoundsDecision } from "./duel-rule";
+import { ESTIMATE_ROUND, closest, estimateLine, guessOf, guessWords } from "./estimate";
+import { MAX_ROUNDS, seedBit, seedMoods, decide, decideRounds, decisionLine, judgeRound, nameReplies, panelFlags, playsOn, readJudge, roundLabel, roundsLine, type Decision, type RoundsDecision } from "./duel-rule";
 import type { Verdict } from "./signed-match";
-import { withRetry } from "./signed-match";
+import { duelAnswerKey, withRetry } from "./signed-match";
 import { shownAnswer } from "./signed-rules";
 import { RULE_NAMES, fight, type Fighter } from "./fight";
 
@@ -107,6 +108,8 @@ export type DuelTranscript = {
   rule?: number;
   /** a personal duel (rule 4): each pet's personality, as the arena recorded it at accept */
   minds?: { a: string; b: string };
+  /** a rule-7 duel whose three rounds tied: the estimate round that decided it */
+  estimate?: EstimateView;
   /** a combat duel (rule 6): what replays it (lib/fight.ts) and how it went */
   fight?: { rules: number; seed: string; digest: string; knockout: boolean; turns: number; fighters: [Fighter, Fighter]; replayMatches: boolean };
 };
@@ -129,6 +132,22 @@ export type DuelRoundView = {
   /** a judge panel duel: each judge's ruling, judge 1 first (judge 3 only when 1 and 2 differed); the
       round's `correct` is the agreeing ruling, or each pet's majority of the three */
   judges?: JudgeRuling[];
+};
+/** A rule-7 duel's estimate round, as people see it: the question, both answers and the numbers read from
+    them (lib/estimate.ts guessOf, as the contract reads them), and who was closer. */
+export type EstimateView = {
+  question: { id: string; text: string; answer: string };
+  moods: { a: string; b: string };
+  answers: { a: string; b: string };
+  guesses: { a: string | null; b: string | null };
+  winner: "a" | "b";
+  by: "closer" | "only_guess" | "seed";
+};
+/** A rule-7 duel's estimate round, as settle_duel_signed checks it. */
+export type SignedEstimate = {
+  label: string; question: RiddleReveal;
+  draw: { pools_version: number; pool: number; root: string; size: number; seed: string; index: number; proof: string[] };
+  answers: { a: AnswerProof; b: AnswerProof };
 };
 /** One judge's ruling on one round. */
 export type JudgeRuling = { judge: 1 | 2 | 3; model: string; correct: { a: boolean; b: boolean }; reason: string };
@@ -153,6 +172,8 @@ export type SignedDuelProof = {
   decision?: Decision;
   /** a sudden-death duel (rule 3): every round's proofs (round 1 repeats the fields above) */
   rounds?: SignedRound[];
+  /** a rule-7 duel tied in all three rounds: its estimate round's proofs */
+  estimate?: SignedEstimate;
 };
 
 /** What a signed duel is pinned to on the arena (`duel_signers`), or null for a duel on the old path. */
@@ -160,7 +181,7 @@ export type DuelPins = {
   level_a: number; level_b: number; tier_a: string; tier_b: string;
   pet_a: PinnedSigner & { version: number }; pet_b: PinnedSigner & { version: number }; referee: PinnedSigner & { version: number };
   riddle_hash: string | null; label: string;
-  /** 1: the duel referee picks the winner; 2: the duel judge (seeded order, correctness only, the seed decides between two right answers); 3: the judge with sudden death; 4: sudden death with each pet answering as its personality, both wrong playing on too */
+  /** 1: the duel referee picks the winner; 2: the duel judge (seeded order, correctness only, the seed decides between two right answers); 3: the judge with sudden death; 4: sudden death with each pet answering as its personality, both wrong playing on too; 5: 4 with moods; 7: 5, three tied rounds going to an estimate round (6 is combat) */
   rule?: number;
   /** a personal duel (rule 4): the pets' personalities read at accept, as each answer request names them */
   minds?: [string, string] | null;
@@ -208,6 +229,12 @@ export const arenaMoods = () => cached("arena:moods", 60_000, async () => {
   const roles = ((await near().view(ARENA, "signers", {})) as Array<{ role: string; active: { moods?: boolean } | null }> | null) ?? [];
   const pets = roles.filter((r) => r.role.startsWith("pet_"));
   return pets.length === 3 && pets.every((r) => r.active?.moods === true);
+});
+/** Whether duels accepted now are rule 7 (three tied rounds go to an estimate round): moods signers, and the
+    pools in force have the estimate pool. Such a duel can't end level, so its market opens without a Draw. */
+export const arenaEstimates = () => cached("arena:estimates", 60_000, async () => {
+  const pools = (await near().view(ARENA, "riddle_pools", {}).catch(() => null)) as { active?: { roots?: string[] } | null } | null;
+  return (pools?.active?.roots?.length ?? 0) > 3 && (await arenaMoods());
 });
 /** Whether the arena draws riddles for duels accepted now (pools registered). */
 export const arenaDraws = () => cached("arena:pools", 60_000, async () => {
@@ -445,6 +472,8 @@ type PendingSettle = {
   signed?: SignedDuelProof;
   /** a sudden-death duel: every round for the transcript, and how it ended */
   rounds?: DuelRoundView[]; decided?: RoundsDecision; rule?: number; minds?: { a: string; b: string };
+  /** a rule-7 duel tied in all three rounds: the estimate round that decided it */
+  estimate?: EstimateView;
 };
 
 /** A signed duel's riddle commitment: a featured duel's from its market's open, else made now (first
@@ -486,7 +515,8 @@ async function playSuddenDeath(
   // a personal duel (rule 4, 5): each pet answers as the personality recorded at accept, and both wrong
   // plays on; rule 5: in the mood each round's seed gives it too
   const personal = (pins.rule ?? 0) >= 4;
-  const moody = pins.rule === 5;
+  // rule 7: rule 5, and three tied rounds go to an estimate round
+  const moody = pins.rule === 5 || pins.rule === 7;
   const minds = personal ? { a: pins.minds?.[0] ?? "plain", b: pins.minds?.[1] ?? "plain" } : undefined;
   // each run plays what it can in 40 s and stops cleanly (every answer and verdict is kept), so it ends inside
   // a web request and its lease; the next run, from the watching page or the sweep, carries on from there
@@ -535,12 +565,51 @@ async function playSuddenDeath(
   }
   const decided = decideRounds(signed.map((r) => r.correct), personal);
   const one = signed[0];
-  return {
+  const base = {
     riddle: first, answers: { a: shownAnswer(one.answers.a.answer), b: shownAnswer(one.answers.b.answer) },
-    verdict: { model: pins.referee.model, winner: decided.winner, reason: `${roundsLine(decided, names, personal)} ${signed[signed.length - 1].reason}` },
     riddleHash, pets, market, attempts: 0, lastAt: 0, rounds: views, decided, rule: pins.rule, ...(minds ? { minds } : {}),
-    signed: { label: pins.label, riddle: one.riddle, riddleHash, levels: { a: pins.level_a, b: pins.level_b }, tiers: { a: pins.tier_a, b: pins.tier_b }, answers: one.answers, verdict: one.verdict, draw: firstDraw, rounds: signed },
   };
+  const proofs = { label: pins.label, riddle: one.riddle, riddleHash, levels: { a: pins.level_a, b: pins.level_b }, tiers: { a: pins.tier_a, b: pins.tier_b }, answers: one.answers, verdict: one.verdict, draw: firstDraw, rounds: signed };
+  // rule 7: three tied rounds go to the estimate round, which always has a winner
+  if (pins.rule === 7 && decided.winner === "draw" && signed.length === MAX_ROUNDS) {
+    if (Date.now() > until - 12_000) throw new Error(`duel #${duelId}: the estimate round is played on the next pass`);
+    const e = await playEstimate(duelId, duel, pins, minds);
+    return { ...base, verdict: { model: pins.referee.model, winner: e.view.winner, reason: estimateLine(e.view.winner, e.view.by, names, e.guesses, e.truth) }, estimate: e.view, signed: { ...proofs, estimate: e.signed } };
+  }
+  return { ...base, verdict: { model: pins.referee.model, winner: decided.winner, reason: `${roundsLine(decided, names, personal)} ${signed[signed.length - 1].reason}` }, signed: proofs };
+}
+
+/** A rule-7 duel's estimate round: its question drawn on chain from the estimate pool (round 4), both pets'
+    signed answers (each kept the moment it comes back, so a run cut off resumes), and the numbers read from
+    them as the contract reads them. No judge: the closer guess wins (lib/estimate.ts). */
+async function playEstimate(duelId: number, duel: Duel, pins: DuelPins, minds: { a: string; b: string } | undefined) {
+  const d = await drawOnArena(duelId, ESTIMATE_ROUND);
+  const got = await duelRiddleFor({ pool: d.pool, root: d.root, size: d.size, index: d.index });
+  const question: RiddleReveal = { id: got.riddle.id, text: got.riddle.text, answer: got.riddle.answer, accepted: [], salt: "" };
+  const label = roundLabel(pins.label, ESTIMATE_ROUND);
+  const moods = seedMoods(d.seed);
+  const answer = async (side: "a" | "b"): Promise<AnswerProof> => {
+    const pet = side === "a" ? duel.pet_a : duel.pet_b;
+    const k = duelAnswerKey(duelId, pet, ESTIMATE_ROUND);
+    const have = await getDoc<AnswerProof>(k).catch(() => null);
+    if (have && have.market === label && have.pet === pet) return have;
+    const fresh = await withRetry(() => signedPetAnswer(side === "a" ? pins.pet_a : pins.pet_b, label, pet, question.text, minds?.[side], moods[side]), { tries: 3, baseMs: 2_000 });
+    await insertDoc(k, "misc", fresh).catch(() => false);
+    return (await getDoc<AnswerProof>(k).catch(() => null)) ?? fresh;
+  };
+  const [pa, pb] = await Promise.all([answer("a"), answer("b")]);
+  const truth = guessOf(question.answer);
+  if (truth === null) throw new Error(`duel #${duelId}: estimate question ${question.id} has no number for its answer`);
+  const guesses = { a: guessOf(pa.answer), b: guessOf(pb.answer) };
+  const won = closest(truth, guesses.a, guesses.b, seedBit(d.seed, "tie"));
+  const view: EstimateView = {
+    question: { id: question.id, text: question.text, answer: question.answer }, moods,
+    answers: { a: shownAnswer(pa.answer), b: shownAnswer(pb.answer) },
+    guesses: { a: guesses.a === null ? null : guessWords(guesses.a), b: guesses.b === null ? null : guessWords(guesses.b) },
+    winner: won.winner, by: won.by,
+  };
+  const signed: SignedEstimate = { label, question, draw: { pools_version: d.pools_version, pool: d.pool, root: d.root, size: d.size, seed: d.seed, index: d.index, proof: got.proof }, answers: { a: pa, b: pb } };
+  return { view, signed, guesses, truth };
 }
 const readJudgeFlags = (responseText: string) => { const j = readJudge(responseText); if (j.correct1 === undefined || j.correct2 === undefined) throw new Error("a kept verdict doesn't say who was right"); return { c1: j.correct1, c2: j.correct2 }; };
 const SETTLE_TRIES = 3;
@@ -560,7 +629,7 @@ async function runDuelOnce(duelId: number, owner?: { pet: string; answer: string
   // result is the transcript, and the unsent verdict and its proofs are not presented as what decided it
   if (duel.status === "settled" && pending) {
     const same = duel.winner === pending.verdict.winner && !/^No verdict within a day/.test(duel.reason ?? "");
-    return finishDuel(duel, same ? pending : { ...pending, verdict: { ...pending.verdict, winner: duel.winner ?? "draw", reason: duel.reason ?? "Ended on chain." }, signed: undefined, rounds: undefined, decided: undefined, rule: undefined }, undefined);
+    return finishDuel(duel, same ? pending : { ...pending, verdict: { ...pending.verdict, winner: duel.winner ?? "draw", reason: duel.reason ?? "Ended on chain." }, signed: undefined, rounds: undefined, decided: undefined, rule: undefined, estimate: undefined }, undefined);
   }
   if (duel.status !== "accepted") throw new Error(`Duel is ${duel.status}, not accepted`);
 
@@ -673,7 +742,8 @@ async function runDuelOnce(duelId: number, owner?: { pet: string; answer: string
     outcome = sp
       ? await arenaCall<{ transaction?: { hash?: string } }>(
           "settle_duel_signed",
-          { duel_id: duelId, riddle: sp.riddle, answer_a: call(sp.answers.a), answer_b: call(sp.answers.b), verdict: call(sp.verdict), ...(sp.draw ? { riddle_proof: sp.draw.proof } : {}), ...(later?.length ? { sudden_death: later } : {}), ...(firstPanel ? { panel: firstPanel } : {}) },
+          { duel_id: duelId, riddle: sp.riddle, answer_a: call(sp.answers.a), answer_b: call(sp.answers.b), verdict: call(sp.verdict), ...(sp.draw ? { riddle_proof: sp.draw.proof } : {}), ...(later?.length ? { sudden_death: later } : {}), ...(firstPanel ? { panel: firstPanel } : {}),
+            ...(sp.estimate ? { estimate: { question: sp.estimate.question, question_proof: sp.estimate.draw.proof, answer_a: call(sp.estimate.answers.a), answer_b: call(sp.estimate.answers.b) } } : {}) },
           "300 Tgas",
         )
       : await arenaCall<{ transaction?: { hash?: string } }>(
@@ -704,6 +774,7 @@ async function finishDuel(duel: Duel, p: PendingSettle, tx: string | undefined):
     signed: p.signed,
     ...(p.rounds ? { rounds: p.rounds, decided: p.decided } : {}),
     ...(p.rule ? { rule: p.rule } : {}),
+    ...(p.estimate ? { estimate: p.estimate } : {}),
     ...(p.minds ? { minds: p.minds } : {}),
   };
   await putDoc(`duel-${duelId}`, "duel", transcript);

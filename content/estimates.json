@@ -1,0 +1,1006 @@
+{
+ "note": "Estimate questions for a rule-7 duel's fourth round (arena signed::ESTIMATE_ROUND). Built by apps/web/scripts/estimate-bank.mjs: every answer is computed there, or a fixed measurement with its source. The closer guess wins.",
+ "questions": [
+  {
+   "id": "e001",
+   "category": "geography",
+   "text": "Estimate: how far is it from Accra to London in a straight line, in kilometres? Give one number.",
+   "answer": "5100",
+   "how": "haversine on 6371.0088 km between the city centres (5.6037, -0.187) and (51.5074, -0.1278), to the nearest 10 km"
+  },
+  {
+   "id": "e002",
+   "category": "geography",
+   "text": "Estimate: how far is it from Lagos to Paris in a straight line, in kilometres? Give one number.",
+   "answer": "4710",
+   "how": "haversine on 6371.0088 km between the city centres (6.5244, 3.3792) and (48.8566, 2.3522), to the nearest 10 km"
+  },
+  {
+   "id": "e003",
+   "category": "geography",
+   "text": "Estimate: how far is it from Nairobi to Cairo in a straight line, in kilometres? Give one number.",
+   "answer": "3530",
+   "how": "haversine on 6371.0088 km between the city centres (-1.2921, 36.8219) and (30.0444, 31.2357), to the nearest 10 km"
+  },
+  {
+   "id": "e004",
+   "category": "geography",
+   "text": "Estimate: how far is it from Johannesburg to Cape Town in a straight line, in kilometres? Give one number.",
+   "answer": "1260",
+   "how": "haversine on 6371.0088 km between the city centres (-26.2041, 28.0473) and (-33.9249, 18.4241), to the nearest 10 km"
+  },
+  {
+   "id": "e005",
+   "category": "geography",
+   "text": "Estimate: how far is it from Accra to Kumasi in a straight line, in kilometres? Give one number.",
+   "answer": "200",
+   "how": "haversine on 6371.0088 km between the city centres (5.6037, -0.187) and (6.6885, -1.6244), to the nearest 10 km"
+  },
+  {
+   "id": "e006",
+   "category": "geography",
+   "text": "Estimate: how far is it from Dakar to Lisbon in a straight line, in kilometres? Give one number.",
+   "answer": "2790",
+   "how": "haversine on 6371.0088 km between the city centres (14.7167, -17.4677) and (38.7223, -9.1393), to the nearest 10 km"
+  },
+  {
+   "id": "e007",
+   "category": "geography",
+   "text": "Estimate: how far is it from Kinshasa to Addis Ababa in a straight line, in kilometres? Give one number.",
+   "answer": "3000",
+   "how": "haversine on 6371.0088 km between the city centres (-4.4419, 15.2663) and (9.03, 38.74), to the nearest 10 km"
+  },
+  {
+   "id": "e008",
+   "category": "geography",
+   "text": "Estimate: how far is it from Cairo to Istanbul in a straight line, in kilometres? Give one number.",
+   "answer": "1240",
+   "how": "haversine on 6371.0088 km between the city centres (30.0444, 31.2357) and (41.0082, 28.9784), to the nearest 10 km"
+  },
+  {
+   "id": "e009",
+   "category": "geography",
+   "text": "Estimate: how far is it from Accra to New York in a straight line, in kilometres? Give one number.",
+   "answer": "8240",
+   "how": "haversine on 6371.0088 km between the city centres (5.6037, -0.187) and (40.7128, -74.006), to the nearest 10 km"
+  },
+  {
+   "id": "e010",
+   "category": "geography",
+   "text": "Estimate: how far is it from Lagos to Nairobi in a straight line, in kilometres? Give one number.",
+   "answer": "3810",
+   "how": "haversine on 6371.0088 km between the city centres (6.5244, 3.3792) and (-1.2921, 36.8219), to the nearest 10 km"
+  },
+  {
+   "id": "e011",
+   "category": "geography",
+   "text": "Estimate: how far is it from London to Paris in a straight line, in kilometres? Give one number.",
+   "answer": "340",
+   "how": "haversine on 6371.0088 km between the city centres (51.5074, -0.1278) and (48.8566, 2.3522), to the nearest 10 km"
+  },
+  {
+   "id": "e012",
+   "category": "geography",
+   "text": "Estimate: how far is it from Madrid to Berlin in a straight line, in kilometres? Give one number.",
+   "answer": "1870",
+   "how": "haversine on 6371.0088 km between the city centres (40.4168, -3.7038) and (52.52, 13.405), to the nearest 10 km"
+  },
+  {
+   "id": "e013",
+   "category": "geography",
+   "text": "Estimate: how far is it from Rome to Athens in a straight line, in kilometres? Give one number.",
+   "answer": "1050",
+   "how": "haversine on 6371.0088 km between the city centres (41.9028, 12.4964) and (37.9838, 23.7275), to the nearest 10 km"
+  },
+  {
+   "id": "e014",
+   "category": "geography",
+   "text": "Estimate: how far is it from Oslo to Helsinki in a straight line, in kilometres? Give one number.",
+   "answer": "790",
+   "how": "haversine on 6371.0088 km between the city centres (59.9139, 10.7522) and (60.1699, 24.9384), to the nearest 10 km"
+  },
+  {
+   "id": "e015",
+   "category": "geography",
+   "text": "Estimate: how far is it from Stockholm to Moscow in a straight line, in kilometres? Give one number.",
+   "answer": "1230",
+   "how": "haversine on 6371.0088 km between the city centres (59.3293, 18.0686) and (55.7558, 37.6173), to the nearest 10 km"
+  },
+  {
+   "id": "e016",
+   "category": "geography",
+   "text": "Estimate: how far is it from Reykjavik to London in a straight line, in kilometres? Give one number.",
+   "answer": "1890",
+   "how": "haversine on 6371.0088 km between the city centres (64.1466, -21.9426) and (51.5074, -0.1278), to the nearest 10 km"
+  },
+  {
+   "id": "e017",
+   "category": "geography",
+   "text": "Estimate: how far is it from Lisbon to Moscow in a straight line, in kilometres? Give one number.",
+   "answer": "3910",
+   "how": "haversine on 6371.0088 km between the city centres (38.7223, -9.1393) and (55.7558, 37.6173), to the nearest 10 km"
+  },
+  {
+   "id": "e018",
+   "category": "geography",
+   "text": "Estimate: how far is it from Istanbul to Tehran in a straight line, in kilometres? Give one number.",
+   "answer": "2040",
+   "how": "haversine on 6371.0088 km between the city centres (41.0082, 28.9784) and (35.6892, 51.389), to the nearest 10 km"
+  },
+  {
+   "id": "e019",
+   "category": "geography",
+   "text": "Estimate: how far is it from Dubai to Mumbai in a straight line, in kilometres? Give one number.",
+   "answer": "1940",
+   "how": "haversine on 6371.0088 km between the city centres (25.2048, 55.2708) and (19.076, 72.8777), to the nearest 10 km"
+  },
+  {
+   "id": "e020",
+   "category": "geography",
+   "text": "Estimate: how far is it from Delhi to Karachi in a straight line, in kilometres? Give one number.",
+   "answer": "1100",
+   "how": "haversine on 6371.0088 km between the city centres (28.6139, 77.209) and (24.8607, 67.0011), to the nearest 10 km"
+  },
+  {
+   "id": "e021",
+   "category": "geography",
+   "text": "Estimate: how far is it from Beijing to Shanghai in a straight line, in kilometres? Give one number.",
+   "answer": "1070",
+   "how": "haversine on 6371.0088 km between the city centres (39.9042, 116.4074) and (31.2304, 121.4737), to the nearest 10 km"
+  },
+  {
+   "id": "e022",
+   "category": "geography",
+   "text": "Estimate: how far is it from Tokyo to Seoul in a straight line, in kilometres? Give one number.",
+   "answer": "1150",
+   "how": "haversine on 6371.0088 km between the city centres (35.6895, 139.6917) and (37.5665, 126.978), to the nearest 10 km"
+  },
+  {
+   "id": "e023",
+   "category": "geography",
+   "text": "Estimate: how far is it from Hong Kong to Manila in a straight line, in kilometres? Give one number.",
+   "answer": "1120",
+   "how": "haversine on 6371.0088 km between the city centres (22.3193, 114.1694) and (14.5995, 120.9842), to the nearest 10 km"
+  },
+  {
+   "id": "e024",
+   "category": "geography",
+   "text": "Estimate: how far is it from Singapore to Jakarta in a straight line, in kilometres? Give one number.",
+   "answer": "910",
+   "how": "haversine on 6371.0088 km between the city centres (1.3521, 103.8198) and (-6.2088, 106.8456), to the nearest 10 km"
+  },
+  {
+   "id": "e025",
+   "category": "geography",
+   "text": "Estimate: how far is it from Bangkok to Singapore in a straight line, in kilometres? Give one number.",
+   "answer": "1430",
+   "how": "haversine on 6371.0088 km between the city centres (13.7563, 100.5018) and (1.3521, 103.8198), to the nearest 10 km"
+  },
+  {
+   "id": "e026",
+   "category": "geography",
+   "text": "Estimate: how far is it from Sydney to Perth in a straight line, in kilometres? Give one number.",
+   "answer": "3290",
+   "how": "haversine on 6371.0088 km between the city centres (-33.8688, 151.2093) and (-31.9505, 115.8605), to the nearest 10 km"
+  },
+  {
+   "id": "e027",
+   "category": "geography",
+   "text": "Estimate: how far is it from Sydney to Auckland in a straight line, in kilometres? Give one number.",
+   "answer": "2160",
+   "how": "haversine on 6371.0088 km between the city centres (-33.8688, 151.2093) and (-36.8485, 174.7633), to the nearest 10 km"
+  },
+  {
+   "id": "e028",
+   "category": "geography",
+   "text": "Estimate: how far is it from Tokyo to Sydney in a straight line, in kilometres? Give one number.",
+   "answer": "7830",
+   "how": "haversine on 6371.0088 km between the city centres (35.6895, 139.6917) and (-33.8688, 151.2093), to the nearest 10 km"
+  },
+  {
+   "id": "e029",
+   "category": "geography",
+   "text": "Estimate: how far is it from Mumbai to Singapore in a straight line, in kilometres? Give one number.",
+   "answer": "3900",
+   "how": "haversine on 6371.0088 km between the city centres (19.076, 72.8777) and (1.3521, 103.8198), to the nearest 10 km"
+  },
+  {
+   "id": "e030",
+   "category": "geography",
+   "text": "Estimate: how far is it from Dubai to London in a straight line, in kilometres? Give one number.",
+   "answer": "5470",
+   "how": "haversine on 6371.0088 km between the city centres (25.2048, 55.2708) and (51.5074, -0.1278), to the nearest 10 km"
+  },
+  {
+   "id": "e031",
+   "category": "geography",
+   "text": "Estimate: how far is it from New York to Los Angeles in a straight line, in kilometres? Give one number.",
+   "answer": "3940",
+   "how": "haversine on 6371.0088 km between the city centres (40.7128, -74.006) and (34.0522, -118.2437), to the nearest 10 km"
+  },
+  {
+   "id": "e032",
+   "category": "geography",
+   "text": "Estimate: how far is it from Chicago to Toronto in a straight line, in kilometres? Give one number.",
+   "answer": "700",
+   "how": "haversine on 6371.0088 km between the city centres (41.8781, -87.6298) and (43.6532, -79.3832), to the nearest 10 km"
+  },
+  {
+   "id": "e033",
+   "category": "geography",
+   "text": "Estimate: how far is it from Vancouver to San Francisco in a straight line, in kilometres? Give one number.",
+   "answer": "1280",
+   "how": "haversine on 6371.0088 km between the city centres (49.2827, -123.1207) and (37.7749, -122.4194), to the nearest 10 km"
+  },
+  {
+   "id": "e034",
+   "category": "geography",
+   "text": "Estimate: how far is it from Miami to Havana in a straight line, in kilometres? Give one number.",
+   "answer": "370",
+   "how": "haversine on 6371.0088 km between the city centres (25.7617, -80.1918) and (23.1136, -82.3666), to the nearest 10 km"
+  },
+  {
+   "id": "e035",
+   "category": "geography",
+   "text": "Estimate: how far is it from Mexico City to Bogota in a straight line, in kilometres? Give one number.",
+   "answer": "3170",
+   "how": "haversine on 6371.0088 km between the city centres (19.4326, -99.1332) and (4.711, -74.0721), to the nearest 10 km"
+  },
+  {
+   "id": "e036",
+   "category": "geography",
+   "text": "Estimate: how far is it from Lima to Santiago in a straight line, in kilometres? Give one number.",
+   "answer": "2470",
+   "how": "haversine on 6371.0088 km between the city centres (-12.0464, -77.0428) and (-33.4489, -70.6693), to the nearest 10 km"
+  },
+  {
+   "id": "e037",
+   "category": "geography",
+   "text": "Estimate: how far is it from Buenos Aires to Rio de Janeiro in a straight line, in kilometres? Give one number.",
+   "answer": "1970",
+   "how": "haversine on 6371.0088 km between the city centres (-34.6037, -58.3816) and (-22.9068, -43.1729), to the nearest 10 km"
+  },
+  {
+   "id": "e038",
+   "category": "geography",
+   "text": "Estimate: how far is it from Anchorage to Honolulu in a straight line, in kilometres? Give one number.",
+   "answer": "4480",
+   "how": "haversine on 6371.0088 km between the city centres (61.2181, -149.9003) and (21.3069, -157.8583), to the nearest 10 km"
+  },
+  {
+   "id": "e039",
+   "category": "geography",
+   "text": "Estimate: how far is it from San Francisco to Tokyo in a straight line, in kilometres? Give one number.",
+   "answer": "8270",
+   "how": "haversine on 6371.0088 km between the city centres (37.7749, -122.4194) and (35.6895, 139.6917), to the nearest 10 km"
+  },
+  {
+   "id": "e040",
+   "category": "geography",
+   "text": "Estimate: how far is it from London to New York in a straight line, in kilometres? Give one number.",
+   "answer": "5570",
+   "how": "haversine on 6371.0088 km between the city centres (51.5074, -0.1278) and (40.7128, -74.006), to the nearest 10 km"
+  },
+  {
+   "id": "e041",
+   "category": "geography",
+   "text": "Estimate: how far is it from Paris to Tokyo in a straight line, in kilometres? Give one number.",
+   "answer": "9710",
+   "how": "haversine on 6371.0088 km between the city centres (48.8566, 2.3522) and (35.6895, 139.6917), to the nearest 10 km"
+  },
+  {
+   "id": "e042",
+   "category": "geography",
+   "text": "Estimate: how far is it from Cape Town to Buenos Aires in a straight line, in kilometres? Give one number.",
+   "answer": "6870",
+   "how": "haversine on 6371.0088 km between the city centres (-33.9249, 18.4241) and (-34.6037, -58.3816), to the nearest 10 km"
+  },
+  {
+   "id": "e043",
+   "category": "geography",
+   "text": "Estimate: how far is it from Moscow to Beijing in a straight line, in kilometres? Give one number.",
+   "answer": "5790",
+   "how": "haversine on 6371.0088 km between the city centres (55.7558, 37.6173) and (39.9042, 116.4074), to the nearest 10 km"
+  },
+  {
+   "id": "e044",
+   "category": "geography",
+   "text": "Estimate: how far is it from Cairo to Dubai in a straight line, in kilometres? Give one number.",
+   "answer": "2420",
+   "how": "haversine on 6371.0088 km between the city centres (30.0444, 31.2357) and (25.2048, 55.2708), to the nearest 10 km"
+  },
+  {
+   "id": "e045",
+   "category": "geography",
+   "text": "Estimate: how far is it from Nairobi to Mumbai in a straight line, in kilometres? Give one number.",
+   "answer": "4540",
+   "how": "haversine on 6371.0088 km between the city centres (-1.2921, 36.8219) and (19.076, 72.8777), to the nearest 10 km"
+  },
+  {
+   "id": "e046",
+   "category": "geography",
+   "text": "Estimate: how far is it from Lagos to Rio de Janeiro in a straight line, in kilometres? Give one number.",
+   "answer": "6030",
+   "how": "haversine on 6371.0088 km between the city centres (6.5244, 3.3792) and (-22.9068, -43.1729), to the nearest 10 km"
+  },
+  {
+   "id": "e047",
+   "category": "geography",
+   "text": "Estimate: how far is it from Seoul to Singapore in a straight line, in kilometres? Give one number.",
+   "answer": "4670",
+   "how": "haversine on 6371.0088 km between the city centres (37.5665, 126.978) and (1.3521, 103.8198), to the nearest 10 km"
+  },
+  {
+   "id": "e048",
+   "category": "geography",
+   "text": "Estimate: how far is it from Honolulu to Auckland in a straight line, in kilometres? Give one number.",
+   "answer": "7080",
+   "how": "haversine on 6371.0088 km between the city centres (21.3069, -157.8583) and (-36.8485, 174.7633), to the nearest 10 km"
+  },
+  {
+   "id": "e049",
+   "category": "geography",
+   "text": "Estimate: how far is it from Johannesburg to Perth in a straight line, in kilometres? Give one number.",
+   "answer": "8310",
+   "how": "haversine on 6371.0088 km between the city centres (-26.2041, 28.0473) and (-31.9505, 115.8605), to the nearest 10 km"
+  },
+  {
+   "id": "e050",
+   "category": "geography",
+   "text": "Estimate: how far is it from Reykjavik to New York in a straight line, in kilometres? Give one number.",
+   "answer": "4200",
+   "how": "haversine on 6371.0088 km between the city centres (64.1466, -21.9426) and (40.7128, -74.006), to the nearest 10 km"
+  },
+  {
+   "id": "e051",
+   "category": "geography",
+   "text": "Estimate: how far is it from Toronto to Mexico City in a straight line, in kilometres? Give one number.",
+   "answer": "3260",
+   "how": "haversine on 6371.0088 km between the city centres (43.6532, -79.3832) and (19.4326, -99.1332), to the nearest 10 km"
+  },
+  {
+   "id": "e052",
+   "category": "geography",
+   "text": "Estimate: how far is it from Delhi to Beijing in a straight line, in kilometres? Give one number.",
+   "answer": "3780",
+   "how": "haversine on 6371.0088 km between the city centres (28.6139, 77.209) and (39.9042, 116.4074), to the nearest 10 km"
+  },
+  {
+   "id": "e053",
+   "category": "geography",
+   "text": "Estimate: how far is it from Athens to Cairo in a straight line, in kilometres? Give one number.",
+   "answer": "1120",
+   "how": "haversine on 6371.0088 km between the city centres (37.9838, 23.7275) and (30.0444, 31.2357), to the nearest 10 km"
+  },
+  {
+   "id": "e054",
+   "category": "geography",
+   "text": "Estimate: how far is it from Berlin to Rome in a straight line, in kilometres? Give one number.",
+   "answer": "1180",
+   "how": "haversine on 6371.0088 km between the city centres (52.52, 13.405) and (41.9028, 12.4964), to the nearest 10 km"
+  },
+  {
+   "id": "e055",
+   "category": "maths",
+   "text": "Estimate: what is 218 times 470? Give one number.",
+   "answer": "102460",
+   "how": "218 × 470"
+  },
+  {
+   "id": "e056",
+   "category": "maths",
+   "text": "Estimate: what is 852 times 762? Give one number.",
+   "answer": "649224",
+   "how": "852 × 762"
+  },
+  {
+   "id": "e057",
+   "category": "maths",
+   "text": "Estimate: what is 703 times 749? Give one number.",
+   "answer": "526547",
+   "how": "703 × 749"
+  },
+  {
+   "id": "e058",
+   "category": "maths",
+   "text": "Estimate: what is 512 times 625? Give one number.",
+   "answer": "320000",
+   "how": "512 × 625"
+  },
+  {
+   "id": "e059",
+   "category": "maths",
+   "text": "Estimate: what is 844 times 353? Give one number.",
+   "answer": "297932",
+   "how": "844 × 353"
+  },
+  {
+   "id": "e060",
+   "category": "maths",
+   "text": "Estimate: what is 985 times 735? Give one number.",
+   "answer": "723975",
+   "how": "985 × 735"
+  },
+  {
+   "id": "e061",
+   "category": "maths",
+   "text": "Estimate: what is 658 times 955? Give one number.",
+   "answer": "628390",
+   "how": "658 × 955"
+  },
+  {
+   "id": "e062",
+   "category": "maths",
+   "text": "Estimate: what is 373 times 879? Give one number.",
+   "answer": "327867",
+   "how": "373 × 879"
+  },
+  {
+   "id": "e063",
+   "category": "maths",
+   "text": "Estimate: what is 981 times 680? Give one number.",
+   "answer": "667080",
+   "how": "981 × 680"
+  },
+  {
+   "id": "e064",
+   "category": "maths",
+   "text": "Estimate: what is 865 times 941? Give one number.",
+   "answer": "813965",
+   "how": "865 × 941"
+  },
+  {
+   "id": "e065",
+   "category": "maths",
+   "text": "Estimate: what is 635 times 680? Give one number.",
+   "answer": "431800",
+   "how": "635 × 680"
+  },
+  {
+   "id": "e066",
+   "category": "maths",
+   "text": "Estimate: what is 876 times 347? Give one number.",
+   "answer": "303972",
+   "how": "876 × 347"
+  },
+  {
+   "id": "e067",
+   "category": "maths",
+   "text": "Estimate: what is 414 times 585? Give one number.",
+   "answer": "242190",
+   "how": "414 × 585"
+  },
+  {
+   "id": "e068",
+   "category": "maths",
+   "text": "Estimate: what is 349 times 616? Give one number.",
+   "answer": "214984",
+   "how": "349 × 616"
+  },
+  {
+   "id": "e069",
+   "category": "maths",
+   "text": "Estimate: what is 38 times 96 times 14? Give one number.",
+   "answer": "51072",
+   "how": "38 × 96 × 14"
+  },
+  {
+   "id": "e070",
+   "category": "maths",
+   "text": "Estimate: what is 90 times 73 times 21? Give one number.",
+   "answer": "137970",
+   "how": "90 × 73 × 21"
+  },
+  {
+   "id": "e071",
+   "category": "maths",
+   "text": "Estimate: what is 41 times 44 times 30? Give one number.",
+   "answer": "54120",
+   "how": "41 × 44 × 30"
+  },
+  {
+   "id": "e072",
+   "category": "maths",
+   "text": "Estimate: what is 77 times 38 times 38? Give one number.",
+   "answer": "111188",
+   "how": "77 × 38 × 38"
+  },
+  {
+   "id": "e073",
+   "category": "maths",
+   "text": "Estimate: what is 92 times 77 times 28? Give one number.",
+   "answer": "198352",
+   "how": "92 × 77 × 28"
+  },
+  {
+   "id": "e074",
+   "category": "maths",
+   "text": "Estimate: what is 64 times 41 times 34? Give one number.",
+   "answer": "89216",
+   "how": "64 × 41 × 34"
+  },
+  {
+   "id": "e075",
+   "category": "maths",
+   "text": "Estimate: what is 82 times 38 times 37? Give one number.",
+   "answer": "115292",
+   "how": "82 × 38 × 37"
+  },
+  {
+   "id": "e076",
+   "category": "maths",
+   "text": "Estimate: what is 70 times 54 times 21? Give one number.",
+   "answer": "79380",
+   "how": "70 × 54 × 21"
+  },
+  {
+   "id": "e077",
+   "category": "maths",
+   "text": "Estimate: what is 3,226 divided by 18, to one decimal place? Give one number.",
+   "answer": "179.2",
+   "how": "3226 ÷ 18, rounded to 0.1"
+  },
+  {
+   "id": "e078",
+   "category": "maths",
+   "text": "Estimate: what is 7,299 divided by 58, to one decimal place? Give one number.",
+   "answer": "125.8",
+   "how": "7299 ÷ 58, rounded to 0.1"
+  },
+  {
+   "id": "e079",
+   "category": "maths",
+   "text": "Estimate: what is 6,105 divided by 34, to one decimal place? Give one number.",
+   "answer": "179.6",
+   "how": "6105 ÷ 34, rounded to 0.1"
+  },
+  {
+   "id": "e080",
+   "category": "maths",
+   "text": "Estimate: what is 7,484 divided by 24, to one decimal place? Give one number.",
+   "answer": "311.8",
+   "how": "7484 ÷ 24, rounded to 0.1"
+  },
+  {
+   "id": "e081",
+   "category": "maths",
+   "text": "Estimate: what is 7,321 divided by 19, to one decimal place? Give one number.",
+   "answer": "385.3",
+   "how": "7321 ÷ 19, rounded to 0.1"
+  },
+  {
+   "id": "e082",
+   "category": "maths",
+   "text": "Estimate: what is 5,200 divided by 37, to one decimal place? Give one number.",
+   "answer": "140.5",
+   "how": "5200 ÷ 37, rounded to 0.1"
+  },
+  {
+   "id": "e083",
+   "category": "maths",
+   "text": "Estimate: what is 7,269 divided by 24, to one decimal place? Give one number.",
+   "answer": "302.9",
+   "how": "7269 ÷ 24, rounded to 0.1"
+  },
+  {
+   "id": "e084",
+   "category": "maths",
+   "text": "Estimate: what is 1,862 divided by 33, to one decimal place? Give one number.",
+   "answer": "56.4",
+   "how": "1862 ÷ 33, rounded to 0.1"
+  },
+  {
+   "id": "e085",
+   "category": "science",
+   "text": "Estimate: how many seconds are there in 37 days? Give one number.",
+   "answer": "3196800",
+   "how": "37 × 86,400"
+  },
+  {
+   "id": "e086",
+   "category": "science",
+   "text": "Estimate: how many seconds are there in 20 days? Give one number.",
+   "answer": "1728000",
+   "how": "20 × 86,400"
+  },
+  {
+   "id": "e087",
+   "category": "science",
+   "text": "Estimate: how many seconds are there in 78 days? Give one number.",
+   "answer": "6739200",
+   "how": "78 × 86,400"
+  },
+  {
+   "id": "e088",
+   "category": "science",
+   "text": "Estimate: how many seconds are there in 92 days? Give one number.",
+   "answer": "7948800",
+   "how": "92 × 86,400"
+  },
+  {
+   "id": "e089",
+   "category": "science",
+   "text": "Estimate: how many seconds are there in 12 days? Give one number.",
+   "answer": "1036800",
+   "how": "12 × 86,400"
+  },
+  {
+   "id": "e090",
+   "category": "science",
+   "text": "Estimate: how many seconds are there in 66 days? Give one number.",
+   "answer": "5702400",
+   "how": "66 × 86,400"
+  },
+  {
+   "id": "e091",
+   "category": "science",
+   "text": "Estimate: how many seconds are there in 53 days? Give one number.",
+   "answer": "4579200",
+   "how": "53 × 86,400"
+  },
+  {
+   "id": "e092",
+   "category": "science",
+   "text": "Estimate: how many seconds are there in 42 days? Give one number.",
+   "answer": "3628800",
+   "how": "42 × 86,400"
+  },
+  {
+   "id": "e093",
+   "category": "science",
+   "text": "Estimate: light travels about 299,792 kilometres a second. How many kilometres does it travel in 48 minutes? Give one number.",
+   "answer": "863400960",
+   "how": "48 × 60 × 299,792"
+  },
+  {
+   "id": "e094",
+   "category": "science",
+   "text": "Estimate: light travels about 299,792 kilometres a second. How many kilometres does it travel in 10 minutes? Give one number.",
+   "answer": "179875200",
+   "how": "10 × 60 × 299,792"
+  },
+  {
+   "id": "e095",
+   "category": "science",
+   "text": "Estimate: light travels about 299,792 kilometres a second. How many kilometres does it travel in 36 minutes? Give one number.",
+   "answer": "647550720",
+   "how": "36 × 60 × 299,792"
+  },
+  {
+   "id": "e096",
+   "category": "science",
+   "text": "Estimate: light travels about 299,792 kilometres a second. How many kilometres does it travel in 50 minutes? Give one number.",
+   "answer": "899376000",
+   "how": "50 × 60 × 299,792"
+  },
+  {
+   "id": "e097",
+   "category": "science",
+   "text": "Estimate: light travels about 299,792 kilometres a second. How many kilometres does it travel in 46 minutes? Give one number.",
+   "answer": "827425920",
+   "how": "46 × 60 × 299,792"
+  },
+  {
+   "id": "e098",
+   "category": "science",
+   "text": "Estimate: light travels about 299,792 kilometres a second. How many kilometres does it travel in 44 minutes? Give one number.",
+   "answer": "791450880",
+   "how": "44 × 60 × 299,792"
+  },
+  {
+   "id": "e099",
+   "category": "science",
+   "text": "Estimate: what is 266 degrees Fahrenheit in degrees Celsius, to one decimal place? Give one number.",
+   "answer": "130",
+   "how": "(266 − 32) × 5 ÷ 9, rounded to 0.1"
+  },
+  {
+   "id": "e100",
+   "category": "science",
+   "text": "Estimate: what is 177 degrees Fahrenheit in degrees Celsius, to one decimal place? Give one number.",
+   "answer": "80.6",
+   "how": "(177 − 32) × 5 ÷ 9, rounded to 0.1"
+  },
+  {
+   "id": "e101",
+   "category": "science",
+   "text": "Estimate: what is 242 degrees Fahrenheit in degrees Celsius, to one decimal place? Give one number.",
+   "answer": "116.7",
+   "how": "(242 − 32) × 5 ÷ 9, rounded to 0.1"
+  },
+  {
+   "id": "e102",
+   "category": "science",
+   "text": "Estimate: what is 129 degrees Fahrenheit in degrees Celsius, to one decimal place? Give one number.",
+   "answer": "53.9",
+   "how": "(129 − 32) × 5 ÷ 9, rounded to 0.1"
+  },
+  {
+   "id": "e103",
+   "category": "science",
+   "text": "Estimate: what is 335 degrees Fahrenheit in degrees Celsius, to one decimal place? Give one number.",
+   "answer": "168.3",
+   "how": "(335 − 32) × 5 ÷ 9, rounded to 0.1"
+  },
+  {
+   "id": "e104",
+   "category": "science",
+   "text": "Estimate: what is 402 degrees Fahrenheit in degrees Celsius, to one decimal place? Give one number.",
+   "answer": "205.6",
+   "how": "(402 − 32) × 5 ÷ 9, rounded to 0.1"
+  },
+  {
+   "id": "e105",
+   "category": "science",
+   "text": "Estimate: one pound is 453.592 grams. How many grams are 29 pounds, to the nearest gram? Give one number.",
+   "answer": "13154",
+   "how": "29 × 453.592"
+  },
+  {
+   "id": "e106",
+   "category": "science",
+   "text": "Estimate: one pound is 453.592 grams. How many grams are 265 pounds, to the nearest gram? Give one number.",
+   "answer": "120202",
+   "how": "265 × 453.592"
+  },
+  {
+   "id": "e107",
+   "category": "science",
+   "text": "Estimate: one pound is 453.592 grams. How many grams are 445 pounds, to the nearest gram? Give one number.",
+   "answer": "201848",
+   "how": "445 × 453.592"
+  },
+  {
+   "id": "e108",
+   "category": "science",
+   "text": "Estimate: one pound is 453.592 grams. How many grams are 441 pounds, to the nearest gram? Give one number.",
+   "answer": "200034",
+   "how": "441 × 453.592"
+  },
+  {
+   "id": "e109",
+   "category": "science",
+   "text": "Estimate: one pound is 453.592 grams. How many grams are 335 pounds, to the nearest gram? Give one number.",
+   "answer": "151953",
+   "how": "335 × 453.592"
+  },
+  {
+   "id": "e110",
+   "category": "science",
+   "text": "Estimate: one pound is 453.592 grams. How many grams are 471 pounds, to the nearest gram? Give one number.",
+   "answer": "213642",
+   "how": "471 × 453.592"
+  },
+  {
+   "id": "e111",
+   "category": "science",
+   "text": "Estimate: sound travels about 343 metres a second in air. How far does it travel in 38 minutes, in metres? Give one number.",
+   "answer": "782040",
+   "how": "38 × 60 × 343"
+  },
+  {
+   "id": "e112",
+   "category": "science",
+   "text": "Estimate: sound travels about 343 metres a second in air. How far does it travel in 30 minutes, in metres? Give one number.",
+   "answer": "617400",
+   "how": "30 × 60 × 343"
+  },
+  {
+   "id": "e113",
+   "category": "science",
+   "text": "Estimate: sound travels about 343 metres a second in air. How far does it travel in 28 minutes, in metres? Give one number.",
+   "answer": "576240",
+   "how": "28 × 60 × 343"
+  },
+  {
+   "id": "e114",
+   "category": "science",
+   "text": "Estimate: sound travels about 343 metres a second in air. How far does it travel in 36 minutes, in metres? Give one number.",
+   "answer": "740880",
+   "how": "36 × 60 × 343"
+  },
+  {
+   "id": "e115",
+   "category": "geography",
+   "text": "Estimate: how tall is Mount Kilimanjaro, in metres? Give one number.",
+   "answer": "5895",
+   "how": "fixed: Tanzania National Parks"
+  },
+  {
+   "id": "e116",
+   "category": "geography",
+   "text": "Estimate: how tall is Aconcagua, in metres? Give one number.",
+   "answer": "6961",
+   "how": "fixed: Instituto Geográfico Nacional (Argentina)"
+  },
+  {
+   "id": "e117",
+   "category": "geography",
+   "text": "Estimate: how tall is Denali, in metres? Give one number.",
+   "answer": "6190",
+   "how": "fixed: USGS, 2015 survey"
+  },
+  {
+   "id": "e118",
+   "category": "geography",
+   "text": "Estimate: how tall is K2, in metres? Give one number.",
+   "answer": "8611",
+   "how": "fixed: Survey of Pakistan"
+  },
+  {
+   "id": "e119",
+   "category": "geography",
+   "text": "Estimate: how tall is Mount Elbrus, in metres? Give one number.",
+   "answer": "5642",
+   "how": "fixed: Encyclopaedia Britannica"
+  },
+  {
+   "id": "e120",
+   "category": "geography",
+   "text": "Estimate: how tall is Mount Fuji, in metres? Give one number.",
+   "answer": "3776",
+   "how": "fixed: Geospatial Information Authority of Japan"
+  },
+  {
+   "id": "e121",
+   "category": "geography",
+   "text": "Estimate: how tall is Ben Nevis, in metres? Give one number.",
+   "answer": "1345",
+   "how": "fixed: Ordnance Survey"
+  },
+  {
+   "id": "e122",
+   "category": "geography",
+   "text": "Estimate: how tall is Mount Kenya, in metres? Give one number.",
+   "answer": "5199",
+   "how": "fixed: Kenya Wildlife Service"
+  },
+  {
+   "id": "e123",
+   "category": "geography",
+   "text": "Estimate: how high is Angel Falls, the tallest waterfall, in metres? Give one number.",
+   "answer": "979",
+   "how": "fixed: Encyclopaedia Britannica"
+  },
+  {
+   "id": "e124",
+   "category": "geography",
+   "text": "Estimate: how deep is Lake Baikal at its deepest, in metres? Give one number.",
+   "answer": "1642",
+   "how": "fixed: Encyclopaedia Britannica"
+  },
+  {
+   "id": "e125",
+   "category": "geography",
+   "text": "Estimate: how tall is Mount Everest, in metres? Give one number.",
+   "answer": "8849",
+   "how": "fixed: China–Nepal joint survey, 2020"
+  },
+  {
+   "id": "e126",
+   "category": "geography",
+   "text": "Estimate: how tall is the Matterhorn, in metres? Give one number.",
+   "answer": "4478",
+   "how": "fixed: swisstopo"
+  },
+  {
+   "id": "e127",
+   "category": "science",
+   "text": "Estimate: how tall is the Burj Khalifa, in metres? Give one number.",
+   "answer": "828",
+   "how": "fixed: CTBUH"
+  },
+  {
+   "id": "e128",
+   "category": "science",
+   "text": "Estimate: how far is the Moon from Earth on average, in kilometres? Give one number.",
+   "answer": "384400",
+   "how": "fixed: NASA"
+  },
+  {
+   "id": "e129",
+   "category": "science",
+   "text": "Estimate: how long is Earth's equator, in kilometres? Give one number.",
+   "answer": "40075",
+   "how": "fixed: NASA Earth fact sheet"
+  },
+  {
+   "id": "e130",
+   "category": "science",
+   "text": "Estimate: how many days does Mars take to go round the Sun? Give one number.",
+   "answer": "687",
+   "how": "fixed: NASA Mars fact sheet"
+  },
+  {
+   "id": "e131",
+   "category": "science",
+   "text": "Estimate: what is Jupiter's diameter at its equator, in kilometres? Give one number.",
+   "answer": "142984",
+   "how": "fixed: NASA Jupiter fact sheet"
+  },
+  {
+   "id": "e132",
+   "category": "science",
+   "text": "Estimate: how many bones are in an adult human body? Give one number.",
+   "answer": "206",
+   "how": "fixed: standard anatomy"
+  },
+  {
+   "id": "e133",
+   "category": "science",
+   "text": "Estimate: how many teeth does an adult dog have? Give one number.",
+   "answer": "42",
+   "how": "fixed: standard veterinary anatomy"
+  },
+  {
+   "id": "e134",
+   "category": "science",
+   "text": "Estimate: at what temperature does iron melt, in degrees Celsius? Give one number.",
+   "answer": "1538",
+   "how": "fixed: CRC Handbook"
+  },
+  {
+   "id": "e135",
+   "category": "science",
+   "text": "Estimate: what is the boiling point of ethanol, in degrees Celsius, to one decimal place? Give one number.",
+   "answer": "78.4",
+   "how": "fixed: CRC Handbook (78.37)"
+  },
+  {
+   "id": "e136",
+   "category": "history",
+   "text": "Estimate: in what year was Magna Carta sealed? Give one number.",
+   "answer": "1215",
+   "how": "fixed: British Library"
+  },
+  {
+   "id": "e137",
+   "category": "history",
+   "text": "Estimate: in what year did Ghana become independent? Give one number.",
+   "answer": "1957",
+   "how": "fixed: 6 March 1957"
+  },
+  {
+   "id": "e138",
+   "category": "history",
+   "text": "Estimate: in what year did the Berlin Wall fall? Give one number.",
+   "answer": "1989",
+   "how": "fixed: 9 November 1989"
+  },
+  {
+   "id": "e139",
+   "category": "history",
+   "text": "Estimate: in what year did the Titanic sink? Give one number.",
+   "answer": "1912",
+   "how": "fixed: 15 April 1912"
+  },
+  {
+   "id": "e140",
+   "category": "history",
+   "text": "Estimate: how many years did the Hundred Years' War actually last? Give one number.",
+   "answer": "116",
+   "how": "fixed: 1337 to 1453"
+  },
+  {
+   "id": "e141",
+   "category": "animals",
+   "text": "Estimate: how many legs does a lobster have, counting its claws? Give one number.",
+   "answer": "10",
+   "how": "fixed: decapod: ten legs"
+  },
+  {
+   "id": "e142",
+   "category": "animals",
+   "text": "Estimate: how many hearts does an octopus have? Give one number.",
+   "answer": "3",
+   "how": "fixed: standard zoology"
+  },
+  {
+   "id": "e143",
+   "category": "animals",
+   "text": "Estimate: how many vertebrae are in a giraffe's neck? Give one number.",
+   "answer": "7",
+   "how": "fixed: standard zoology"
+  }
+ ]
+}
